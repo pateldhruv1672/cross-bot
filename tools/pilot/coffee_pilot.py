@@ -31,6 +31,9 @@ ap.add_argument("--no-go2-cam", action="store_true", help="skip the Go2 front D4
 ap.add_argument("--cam-hz", type=float, default=10.0)
 ap.add_argument("--ros", default="none", choices=["none", "go2", "g1"],
                 help="bridge one robot to ROS 2 (crossbot/pilot/ros_io.py): /clock, lidar, /odom, IMU, /ground_truth/odom, /cmd_vel in")
+ap.add_argument("--ros-lidar-mode", default="cloud15", choices=["cloud15", "cloud10", "scan10"],
+                help="what crosses to Nav2: cloud15 (default, driver-like re-cut PointCloud2), cloud10 (native 10 Hz PointCloud2), "
+                     "scan10 (LaserScan made on the laptop, port of pointcloud_to_laserscan; Nav2 launch with scan_source:=external)")
 ap.add_argument("--ros-timeout", type=float, default=0.5, help="drop /cmd_vel after this many sim seconds without a message")
 ap.add_argument("--go2-yaw-deg", type=float, default=None, help="override the Go2 dock yaw (session layer only; layout file untouched)")
 ap.add_argument("--ros-cam-hz", type=float, default=2.0, help="RGB-D keyframes published to ROS per sim second (compressed)")
@@ -333,7 +336,7 @@ if args.ros != "none":
     try:
         from crossbot.pilot.ros_io import PilotRos
         _lid = next((v["sensor"] for v in LIDARS.values() if v["robot"] == args.ros), None)
-        ROS = PilotRos(args.ros, _lid, timeout_s=args.ros_timeout)
+        ROS = PilotRos(args.ros, _lid, timeout_s=args.ros_timeout, lidar_mode=args.ros_lidar_mode)
         # perception input: the bridged robot's RGB-D camera, compressed + throttled (Tailscale DERP ~2 MB/s)
         _cam = {"go2": "go2_front_d435i", "g1": "g1_head_d435i"}[args.ros]
         if _cam in cams:

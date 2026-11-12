@@ -205,7 +205,19 @@ def _quat_z(yaw: float):
 class PilotRos:
     """rclpy side. Create after enabling isaacsim.ros2.bridge; call spin() once per app frame."""
 
-    def __init__(self, robot: str, lidar_sensor=None, timeout_s: float = 0.5, rechunk_hz: Optional[float] = 15.0):
+    LIDAR_MODES = ("cloud15", "cloud10", "scan10")
+
+    def __init__(self, robot: str, lidar_sensor=None, timeout_s: float = 0.5, rechunk_hz: Optional[float] = 15.0,
+                 lidar_mode: str = "cloud15"):
+        """lidar_mode (what crosses the laptop->Spark link; default unchanged):
+        cloud15  PointCloud2 /utlidar/cloud re-cut to ~15 Hz (the real Go2 driver's rate)
+        cloud10  PointCloud2 at the simulated rotor's native 10 Hz (whole rotations, no re-cut)
+        scan10   LaserScan /scan made HERE by crossbot.pilot.laser_projection (port of pointcloud_to_laserscan 2.0.2, same
+                 params and static transform as the Spark node; equivalence checked), one per 10 Hz rotation; the Spark Nav2
+                 launch then runs with scan_source:=external and no cloud crosses the link."""
+        if lidar_mode not in self.LIDAR_MODES:
+            raise ValueError(f"lidar_mode must be one of {self.LIDAR_MODES}")
+        self.lidar_mode = lidar_mode
         import rclpy
         from rclpy.qos import qos_profile_sensor_data
         from rosgraph_msgs.msg import Clock
@@ -239,10 +251,18 @@ class PilotRos:
         self.lidar = None
         self.rechunker = None
         self.counts = {"clock": 0, "odom": 0, "imu": 0, "cloud": 0, "gt": 0}
+        self.pub_scan = None
         if lidar_sensor is not None:
-            from crossbot.sensors.isaac_rig import LidarRosPublisher
-            self.lidar = LidarRosPublisher(self.node, lidar_sensor)
-            if robot == "go2" and rechunk_hz:
+            if lidar_mode == "scan10":
+                from sensor_msgs.msg import LaserScan
+                from crossbot.pilot.laser_projection import CloudToScan
+                self.LaserScan, self.c2s = LaserScan, CloudToScan.for_robot(robot)
+                self.pub_scan = self.node.create_publisher(LaserScan, "/scan", qos_profile_sensor_data)   # as the real node
+                self.counts["scan"] = 0
+            else:
+                from crossbot.sensors.isaac_rig import LidarRosPublisher
+                self.lidar = LidarRosPublisher(self.node, lidar_sensor)
+            if robot == "go2" and rechunk_hz and lidar_mode == "cloud15":
                 self.rechunker = Rechunk(1.0 / rechunk_hz)
 
     # ------------------------------------------------------------------ RGB-D cameras (perception input)
@@ -348,19 +368,23 @@ class PilotRos:
         self.pub_imu.publish(i); self.counts["imu"] += 1
 
     def scans(self, scans):
-        if self.lidar is None:
+        if self.lidar is None and self.pub_scan is None:
             return
         import time as _time
         out = scans if self.rechunker is None else self.rechunker.feed(scans)
         for sc in out:
             w0 = _time.time()
-            self.lidar.publish(sc); self.counts["cloud"] += 1
+            if self.pub_scan is not None:
+                self.pub_scan.publish(self.c2s.to_msg(self.LaserScan, sc.xyz, sc.stamp_ns * 1e-9)); self.counts["scan"] += 1
+            else:
+                self.lidar.publish(sc); self.counts["cloud"] += 1
             rec = (round(sc.stamp_ns * 1e-9, 6), round(self.now, 4), round(w0, 4), round(_time.time() - w0, 5), int(len(sc.xyz)))
             self.cloud_log.append(rec)
             if getattr(self, "cloud_log_path", None):        # incremental: survives a simulator crash (live7)
                 if getattr(self, "_cloud_f", None) is None:
                     self._cloud_f = open(self.cloud_log_path, "a", encoding="utf-8")
-                self._cloud_f.write('{"stamp": %s, "sim_t": %s, "wall": %s, "publish_s": %s, "points": %d}\n' % rec)
+                self._cloud_f.write('{"stamp": %s, "sim_t": %s, "wall": %s, "publish_s": %s, "points": %d, "msg": "%s"}\n'
+                                    % (rec + ("scan" if self.pub_scan is not None else "cloud",)))
                 if len(self.cloud_log) % 10 == 0:
                     self._cloud_f.flush()
 
@@ -381,7 +405,7 @@ class PilotRos:
     def report(self):
         cams = {n: {"ns": c["ns"], "frame": c["frame"], "offered": c["thr"].offered, "accepted": c["thr"].accepted, "published": c["published"]}
                 for n, c in getattr(self, "cams", {}).items()}
-        return {"robot": self.robot, "topics": self.tp, "published": dict(self.counts), "cameras": cams,
+        return {"robot": self.robot, "lidar_mode": self.lidar_mode, "topics": self.tp, "published": dict(self.counts), "cameras": cams,
                 "static_tf": getattr(self, "static_frames", []), "cmd_vel_received": self.gate.received,
                 "cmd_vel_clamped": self.gate.clamped, "cmd_vel_rejected": self.gate.rejected, "timeout_s": self.gate.timeout}
 

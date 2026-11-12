@@ -188,3 +188,46 @@ def test_executor_sweep_becomes_right_turn_survey_chunks():
         t += 0.5
     assert e.phase == "RUN" and spins and abs(sum(spins)) <= ExecutorConfig().sweep_max_rad + 1e-6
     assert abs(sum(spins)) >= ExecutorConfig().sweep_min_rad - 1e-6
+
+
+# ---------------------------------------------------------------- laptop LaserScan (port of pointcloud_to_laserscan 2.0.2)
+def _c2s():
+    from crossbot.pilot.laser_projection import CloudToScan
+    p = {"target_frame": "base_footprint", "min_height": 0.08, "max_height": 0.6, "angle_min": -math.pi, "angle_max": math.pi,
+         "angle_increment": math.radians(0.5), "scan_time": 0.1, "range_min": 0.4, "range_max": 12.0, "use_inf": True, "inf_epsilon": 1.0}
+    import numpy as np
+    return CloudToScan(p, np.eye(4))
+
+
+def test_scan_port_rays_band_range_and_minimum():
+    import numpy as np
+    c = _c2s()
+    assert c.n == 720 and c.target_frame == "base_footprint"
+    pts = np.array([[2.0, 0.0, 0.3],     # ray at 0 rad (index 360), kept
+                    [1.5, 0.0, 0.3],     # same ray, closer -> minimum wins
+                    [3.0, 0.0, 0.7],     # above max_height
+                    [3.0, 0.0, 0.05],    # below min_height
+                    [0.3, 0.0, 0.3],     # below range_min
+                    [13.0, 0.0, 0.3],    # above range_max
+                    [0.0, 1.0, float("nan")],
+                    [0.0, 2.0, 0.2]], np.float32)   # +90 deg
+    r = c.ranges(pts)
+    assert r[360] == np.float32(1.5) and r[540] == np.float32(2.0)
+    assert np.isinf(r).sum() == 718 and r.dtype == np.float32
+
+
+def test_scan_port_applies_the_target_transform_in_float32():
+    import numpy as np
+    from crossbot.pilot.laser_projection import CloudToScan
+    base = _c2s()
+    T = np.eye(4); T[:3, 3] = [1.0, 0.0, 0.3]                      # lidar 1 m ahead, 0.3 m up
+    c = CloudToScan({**{k: getattr(base, k) for k in ()}, "target_frame": "base_footprint", "min_height": 0.08, "max_height": 0.6,
+                     "angle_min": -math.pi, "angle_max": math.pi, "angle_increment": math.radians(0.5), "scan_time": 0.1,
+                     "range_min": 0.4, "range_max": 12.0, "use_inf": False, "inf_epsilon": 1.0}, T)
+    r = c.ranges(np.array([[1.0, 0.0, 0.0]], np.float32))          # -> (2, 0, 0.3) in the target frame
+    assert r[360] == np.float32(2.0) and r[0] == np.float32(13.0)   # use_inf false: range_max + inf_epsilon
+
+
+def test_pilot_ros_lidar_modes_are_closed_set():
+    from crossbot.pilot.ros_io import PilotRos
+    assert PilotRos.LIDAR_MODES == ("cloud15", "cloud10", "scan10")
