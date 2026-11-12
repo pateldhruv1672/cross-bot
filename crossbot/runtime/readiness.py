@@ -1,29 +1,26 @@
 """Runtime readiness: may this robot's adapter be trusted for takeover, code-as-policy fallback or restart reconciliation?
 Not a replacement HAL, not proof of physical safety, and it authorizes no hardware motion.
 
-Evidence is a crossbot.body_contract/v1 REPORT produced by crossbot.agent.body_contract.run_contract() against the
-adapter (PR #57). A list of capability names declared by the adapter is NOT evidence and is refused. The report must
-  * have schema crossbot.body_contract/v1 and every one of body_contract.CAPABILITIES PASSED (missing_capabilities);
-  * be for THIS robot (report.robot == the runtime's robot id);
-  * be for THIS adapter's backend kind: report.backend == contract['backend_kind'] (symbolic | physics | real);
-  * be recent: a finite report.at, not in the future, at most max_report_age_s old.
-Backend policy, decided explicitly:
-  * symbolic: accepted ONLY in a privileged_evaluation runtime with a privileged adapter (labelled protocol tests);
-    a symbolic report never enables takeover/fallback/reconciliation in deployment;
-  * physics (simulated physics adapter): accepted;
-  * real: refused here; hardware takeover/fallback needs separate per-run authorization and is not enabled.
-Session binding: body_contract/v1 reports carry no adapter-instance or session field, so a report cannot yet be bound to
-the actuator session that is running; recency is the only time binding available. Binding to the session needs a
-schema change in crossbot.agent.body_contract (owner: agent_safety) and is an open item.
+A thin wrapper over the ONE shared checker in crossbot.agent.body_contract (session binding, #62):
+  * evidence is a crossbot.body_contract/v1.1 report from run_contract(case, bind=<this adapter>) held in the adapter's
+    declaration (contract['body_contract'] or the declaration itself). A declared capability list is NOT evidence;
+    v1 and unbound reports are refused;
+  * report_problem() binds it to THIS robot and the live ContractSession of the concrete adapter (instance, actuator
+    session, code, checker, process; latest report of the session only; non-moving live probe in the report) and
+    applies the backend policy: symbolic only for a privileged adapter in a privileged_evaluation runtime, physics
+    accepted (simulation only), real ALWAYS refused. The adapter's declared backend_kind is passed only to RESTRICT the
+    kind bound in its session (they must agree);
+  * at FEATURE START (gate=the robot's ActuatorGate) feature_problem() additionally re-runs the non-moving live probe
+    (fresh, advancing sensor-clock observations; idle stop acknowledged and quiescent) through the gate, never during
+    an ongoing command. A failed refresh refuses the feature and revokes the report.
+A passing check never authorizes hardware motion: that needs a separate per-run, bench-present user authorization.
 """
-import math, time
 from collections.abc import Mapping
 
-from ..agent.body_contract import CAPABILITIES, SCHEMA, missing_capabilities
+from ..agent.body_contract import (BACKEND_KINDS, CAPABILITIES, MAX_REPORT_AGE_S, SCHEMA, contract_session_of,
+                                   feature_problem, probe_problem, report_problem)
 
 REQUIRED = frozenset(CAPABILITIES)
-BACKEND_KINDS = ("symbolic", "physics", "real")
-MAX_REPORT_AGE_S = 7 * 24 * 3600.0
 
 
 class BackendNotReady(ValueError):
@@ -31,7 +28,7 @@ class BackendNotReady(ValueError):
 
 
 def contract_report(contract):
-    """The adapter's body_contract/v1 report: the declaration itself when it is a report, else contract['body_contract']."""
+    """The adapter's body_contract report: the declaration itself when it is a report, else contract['body_contract']."""
     if not isinstance(contract, Mapping):
         return None
     if contract.get("schema") is not None:
@@ -40,7 +37,11 @@ def contract_report(contract):
     return rep if isinstance(rep, Mapping) else None
 
 
-def require_backend(body, feature, robot=None, execution_mode="deployment", now=None, max_report_age_s=MAX_REPORT_AGE_S):
+def require_backend(body, feature, robot=None, execution_mode="deployment", now=None, max_report_age_s=MAX_REPORT_AGE_S,
+                    *, gate=None):
+    """body: the CONCRETE adapter (runtime: GuardedBody.b). Without gate: the pure, repeatable report_problem() check
+    (no actuator call). With gate (the robot's ActuatorGate commanding this adapter): feature start via
+    feature_problem(), which also refreshes the non-moving live probe through the gate. Raises BackendNotReady."""
     def refuse(why):
         raise BackendNotReady(f"{feature} blocked: {why}")
     contract = getattr(body, "contract", None)
@@ -48,35 +49,40 @@ def require_backend(body, feature, robot=None, execution_mode="deployment", now=
         refuse("backend declares no contract")
     rep = contract_report(contract)
     if rep is None:
-        refuse("no crossbot.body_contract/v1 report (run_contract); declared capability names are not evidence")
-    if rep.get("schema") != SCHEMA:
-        refuse(f"contract report schema {rep.get('schema')!r} is not {SCHEMA}")
-    missing = sorted(missing_capabilities(dict(rep)))
-    if missing:
-        refuse("backend lacks tested capabilities: " + ", ".join(missing))
+        refuse(f"no crossbot.body_contract report (run_contract(case, bind=adapter)); declared capability names are not evidence")
     if not robot:
         refuse("no robot id to bind the contract report to")
-    if rep.get("robot") != robot:
-        refuse(f"contract report is for robot {rep.get('robot')!r}, not {robot!r}")
     kind = contract.get("backend_kind")
     if kind not in BACKEND_KINDS:
         refuse(f"adapter declares no backend kind ({', '.join(BACKEND_KINDS)})")
-    if rep.get("backend") != kind:
-        refuse(f"contract report backend {rep.get('backend')!r} does not match the adapter's backend kind {kind!r}")
-    if kind == "symbolic" and not (execution_mode == "privileged_evaluation" and contract.get("privileged") is True):
-        refuse("a symbolic contract report is accepted only for a privileged adapter in a privileged_evaluation runtime")
-    if kind == "real":
-        refuse("hardware takeover/fallback/reconciliation is not authorized in this runtime")
-    try:
-        at = float(rep.get("at"))
-    except (TypeError, ValueError):
-        at = float("nan")
-    t = time.time() if now is None else float(now)
-    if not math.isfinite(at) or at > t + 60.0:
-        refuse("contract report has no valid time")
-    if t - at > max_report_age_s:
-        refuse(f"contract report is {(t - at) / 3600:.1f} h old (> {max_report_age_s / 3600:.0f} h)")
+    kw = dict(execution_mode=execution_mode, privileged=contract.get("privileged") is True, max_age_s=max_report_age_s)
+    if gate is not None:
+        s = contract_session_of(body)
+        if s is None:
+            refuse("no genuine ContractSession on the concrete adapter (adapter-provided sessions are not accepted)")
+        if contract_session_of(gate) is not s:
+            refuse("the actuator gate does not command this adapter's contract session")
+        why = feature_problem(rep, gate, robot, kind, now, **kw)
+    else:
+        why = report_problem(rep, body, robot, kind, now, **kw)
+    if why:
+        refuse(why)
     for method in ("observe_full", "safe_stop"):
         if not callable(getattr(body, method, None)):
             refuse(f"backend passed its contract but lacks {method}()")
     return dict(contract)
+
+
+def session_dispatch_problem(body, gate, robot, execution_mode="deployment", now=None, max_report_age_s=MAX_REPORT_AGE_S):
+    """Pure per-command check (no actuator call) for every step of a session-bound feature (takeover, restart
+    reconciliation, fallback), evaluated by the ActuatorGate INSIDE its command lock right before dispatch: the shared
+    report_problem() + probe_problem() (passing feature-start probe since the current report, 600 s window). None = ok."""
+    contract = getattr(body, "contract", None)
+    if not isinstance(contract, Mapping):
+        return "backend declares no contract"
+    kind = contract.get("backend_kind")
+    if kind not in BACKEND_KINDS:
+        return f"adapter declares no backend kind ({', '.join(BACKEND_KINDS)})"
+    why = report_problem(contract_report(contract), gate, robot, kind, now, execution_mode=execution_mode,
+                         privileged=contract.get("privileged") is True, max_age_s=max_report_age_s)
+    return why or probe_problem(gate)

@@ -28,7 +28,7 @@ from ..skills.catalog import load_catalog
 from ..skills.registry import load_registry
 from ..tasks import handover as H
 from ..agent.actuation import call_stop
-from .readiness import require_backend, BackendNotReady
+from .readiness import require_backend, BackendNotReady, session_dispatch_problem
 
 OBSERVE_SKILLS = {"survey", "inspect", "explore_frontier"}
 SPATIAL = ("reach", "near")
@@ -274,6 +274,26 @@ class RobotRuntime:
             out += param_gaps(self.resume, sp, p, attrs)
         return sorted(set(out))
 
+    def _feature_gate(self):
+        """The robot's single ActuatorGate: feature-start readiness (takeover, fallback, restart reconciliation)
+        refreshes the non-moving live probe through it (body_contract.feature_problem). Before own_actuators() there is
+        no gate and require_backend refuses."""
+        gate = getattr(self, "actuator", None)
+        if gate is None:
+            raise BackendNotReady("feature start blocked: no actuator gate owns this robot's adapter yet")
+        return gate
+
+    def _session_dispatch_guard(self, step):
+        """Evaluated by the ActuatorGate INSIDE its command lock right before each dispatch. Steps of a task started by
+        actuator takeover or restart reconciliation (active['session_feature']) and fallback dispatches
+        (self._fallback_feature) must still hold a current session-bound report and the feature-start live probe
+        (shared readiness.session_dispatch_problem); other work is not session-gated. Pure: no actuator call."""
+        feature = getattr(self, "_fallback_feature", None) or (self.state.d.get("active") or {}).get("session_feature")
+        if not feature:
+            return None
+        why = session_dispatch_problem(self.body.b, self.actuator, self.me, self.execution_mode)
+        return f"{feature} per-command session check: {why}" if why else None
+
     # ---------------- startup ----------------
     def own_actuators(self):
         from ..agent.actuation import ActuatorGate, Fence, EffectVerifier, catalog_effects
@@ -283,6 +303,7 @@ class RobotRuntime:
             return Fence(self.log.log, a["task"], self.me, a["token"], lease_margin_s=3) if a else None
         self.actuator = ActuatorGate(self.me, self.body, str(self.state.path.parent), fence_provider=fence, verifier=self.verifier,
                                      stop_ack_timeout_s=1.0)   # stop must be acknowledged well inside the 3 s lease margin
+        self.actuator.dispatch_guard = self._session_dispatch_guard   # per-command session check inside the gate lock
         self.agent.body = self.actuator
         if self.llm_agent:
             self.llm_agent.body = self.actuator
@@ -332,12 +353,13 @@ class RobotRuntime:
                     self.state.d["active"] = None
                 self.state.save()
             else:
-                require_backend(self.body.b, "restart reconciliation", self.me, self.execution_mode)
+                require_backend(self.body.b, "restart reconciliation", self.me, self.execution_mode, gate=self._feature_gate())
+                act["session_feature"] = "restart reconciliation"; self.state.save()   # every later step re-checked
                 self.note("recover_continue", task=act["task"], step=act.get("step", 0), status=t.get("status"))
                 if t.get("status") == "claimed":
                     act["phase"] = "reverify"; self.state.save()
         elif mine:
-            require_backend(self.body.b, "restart reconciliation", self.me, self.execution_mode)
+            require_backend(self.body.b, "restart reconciliation", self.me, self.execution_mode, gate=self._feature_gate())
             t = mine[0]
             self.note("recover_adopt", task=t["task_id"], status=t["status"], reason="store says the claim is mine; local checkpoint lost")
             if t["status"] != "claimed":
@@ -347,7 +369,8 @@ class RobotRuntime:
                 self.state.d["active"] = None
             else:
                 self.state.d["active"] = {"task": t["task_id"], "token": t["claim_token"], "kind": t["payload"]["kind"], "env": t["payload"]["params"],
-                                          "payload": t["payload"], "step": None, "phase": "reverify"}
+                                          "payload": t["payload"], "step": None, "phase": "reverify",
+                                          "session_feature": "restart reconciliation"}
             self.state.save()
 
     # ---------------- main loop ----------------
@@ -441,11 +464,12 @@ class RobotRuntime:
     def reverify(self, a, k):
         if a.get("takeover_from"):
             try:
-                require_backend(self.body.b, "actuator takeover", self.me, self.execution_mode)
+                require_backend(self.body.b, "actuator takeover", self.me, self.execution_mode, gate=self._feature_gate())
             except BackendNotReady as e:
                 self.log.reject(a["task"], self.me, str(e), token=a["token"])
                 self.note("takeover_blocked", task=a["task"], reason=str(e))
                 self.state.d["active"] = None; self.state.save(); return
+            a["session_feature"] = "actuator takeover"; self.state.save()       # every later step re-checked in the gate
             from ..agent.actuation import prior_actuation, takeover_check, IDEMPOTENT
             history = self.log.history(a["task"])
             prior = [x for x in prior_actuation(history) if x.get("action") not in IDEMPOTENT]
@@ -676,7 +700,7 @@ class RobotRuntime:
 
     def run_fallback(self, a, skill: str, params: Dict[str, Any], trigger: str, reason: str) -> Dict[str, Any]:
         try:
-            require_backend(self.body.b, "code-as-policy fallback", self.me, self.execution_mode)
+            require_backend(self.body.b, "code-as-policy fallback", self.me, self.execution_mode, gate=self._feature_gate())
         except BackendNotReady as e:
             self.note("fallback_blocked", task=a["task"], reason=str(e))
             return {"status": "declined", "reason": str(e), "commands": []}
@@ -698,10 +722,13 @@ class RobotRuntime:
             "backend_mode": contract.get("mode"),
             "fallback_execution": contract.get("fallback_execution") is True})
         self.note("fallback_started", task=a["task"], skill=skill, trigger=trigger, reason=reason[:300])
+        self._fallback_feature = "code-as-policy fallback"     # its dispatches are re-checked inside the gate lock
         try:
             out = self.fallback.run(ctx, skill, params, {"trigger": trigger, "reason": reason})
         except Exception as e:
             out = {"status": "ambiguous", "reason": f"{type(e).__name__}: {e}", "evidence": [], "commands": []}
+        finally:
+            self._fallback_feature = None
         if out.get("status") not in ("succeeded", "failed", "ambiguous", "declined"):
             out = {"status": "ambiguous", "reason": f"invalid fallback status {out.get('status')!r}", "evidence": [], "commands": []}
         self.note("fallback_finished", task=a["task"], skill=skill, trigger=trigger, result=out)
