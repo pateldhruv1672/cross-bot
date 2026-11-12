@@ -32,13 +32,16 @@ ap.add_argument("--broadphase", default="MBP", help="CPU physics broadphase: MBP
 ap.add_argument("--planner-timeout-s", type=float, default=180.0, help="a planner reply slower than this aborts the run (run_v4 batch 6: :18751 hung, reply never came)")
 ap.add_argument("--no-partitions", action="store_true", help="omit the visual-only walls between table cells")
 ap.add_argument("--no-rigs", action="store_true", help="diagnostic only: build without the D435i rigs (never for recording)")
+ap.add_argument("--replay-cases", default="", help="diagnostic replay (laptop_cupcheck): JSON {cases:[...]} of recorded multitable cases; with --replay-layout, builds ONE table "
+                "with that layout at its original table offset/rig seeds and runs each case of that layout as its own batch (same job, seed, fill, experts, gates)")
+ap.add_argument("--replay-layout", default="", help="layout id (L0..L7, R0..R7) whose cases to replay; requires --replay-cases")
 a, _ = ap.parse_known_args()
 
 from isaacsim import SimulationApp
 app = SimulationApp({"headless": a.headless, "width": 1600, "height": 900})
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "tools" / "envs"), str(ROOT / "tools" / "datagen")]
-deps = Path.home() / "Dhruv/envs/multitable_deps"
+deps = Path(os.environ.get("CROSSBOT_MT_DEPS") or (Path.home() / "Dhruv/envs/multitable_deps"))     # greenlet (Windows: CROSSBOT_MT_DEPS)
 if deps.exists():
     sys.path.insert(0, str(deps))
 import greenlet
@@ -66,7 +69,8 @@ class PlannerTimeout(RuntimeError):
 LOG = open(OUT / "run_log.jsonl", "a")
 import faulthandler, signal
 _STACKS = open(OUT / "stacks.txt", "a")
-faulthandler.register(signal.SIGUSR1, file=_STACKS, all_threads=True)      # kill -USR1 <pid> dumps every Python stack
+if hasattr(signal, "SIGUSR1"):                     # POSIX only (the laptop replay runs on Windows)
+    faulthandler.register(signal.SIGUSR1, file=_STACKS, all_threads=True)      # kill -USR1 <pid> dumps every Python stack
 
 
 def log(kind, **kw):
@@ -83,7 +87,21 @@ CODE = {"commit": git("rev-parse", "HEAD"), "branch": git("rev-parse", "--abbrev
 SETUP_SHA_LF = MT.setup_sha_lf()
 
 
+def _meminfo_windows():
+    """Windows has no /proc: GlobalMemoryStatusEx (physical RAM; swap/page file not reported -> None)."""
+    import ctypes
+    class MS(ctypes.Structure):
+        _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong), ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong), ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong), ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+    m = MS(); m.dwLength = ctypes.sizeof(MS); ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+    g = 1024.0 ** 3
+    return {"avail_gib": round(m.ullAvailPhys / g, 2), "used_gib": round((m.ullTotalPhys - m.ullAvailPhys) / g, 2), "swap_used_gib": None, "rss_gib": None}
+
+
 def meminfo():
+    if not os.path.exists("/proc/meminfo"):
+        return _meminfo_windows()
     d = {}
     for line in open("/proc/meminfo"):
         k, v = line.split(":"); d[k] = int(v.split()[0]) / 1048576
@@ -116,10 +134,24 @@ def scan_kit_log(path, start):
 
 
 # ------------------------------------------------------------------------------------------------ build
-layouts = [l for f in a.layouts.split(",") for l in json.loads((ROOT / f).read_text())["layouts"]][: a.tables]
+REPLAY = None
+if a.replay_cases:
+    # Diagnostic replay of recorded cases, one table: the case's layout, its ORIGINAL table offset (offsets(n_tables)[table])
+    # and rig seeds, the same Job (task, variant, index -> seed, split) and fill. Experts, planner, gates are untouched.
+    _cases = [c for c in json.loads(Path(a.replay_cases).read_text())["cases"] if c["layout"] == a.replay_layout]
+    if not _cases:
+        raise SystemExit(f"no replay cases for layout {a.replay_layout!r} in {a.replay_cases}")
+    if len({(c["layout_file"], c["table"], c["n_tables"]) for c in _cases}) != 1:
+        raise SystemExit("replay cases of one layout must share layout_file, original table and n_tables")
+    _c0 = _cases[0]
+    layouts = [l for l in json.loads((ROOT / _c0["layout_file"]).read_text())["layouts"] if l["id"] == a.replay_layout]
+    a.tables = 1
+    REPLAY = {"cases": _cases, "orig_table": int(_c0["table"]), "orig_offset": MT.offsets(int(_c0["n_tables"]))[int(_c0["table"])], "file": a.replay_cases}
+else:
+    layouts = [l for f in a.layouts.split(",") for l in json.loads((ROOT / f).read_text())["layouts"]][: a.tables]
 if len(layouts) < a.tables:
     raise SystemExit(f"only {len(layouts)} feasible layouts in {a.layouts}")
-offsets = MT.offsets(a.tables)
+offsets = [REPLAY["orig_offset"]] if REPLAY else MT.offsets(a.tables)
 cfg = CL.cfg
 cfg["tasks"]["press_button"]["variants"].setdefault("ground_coffee", {"weight": 0.0, "machine_state": {"power": True}, "expect": {"ground_coffee": True}})
 cfg["tasks"]["press_button"]["instructions"].setdefault("ground_coffee", ["press the ground coffee button", "select ground coffee on the coffee machine",
@@ -163,7 +195,7 @@ for i in range(a.tables):
     ASSET_FIXES = {"deactivated_stray_physics_scenes": [str(p.GetPath()).replace(root, "<env>") for p in stray],
                    "removed_nested_articulation_roots": [str(p.GetPath()).replace(root, "<env>") for p in nested]}
     cps = scene.camera_poses(root)
-    rigs = {} if a.no_rigs else {n: D435iRig(stage, f"{pp}/d435i_{n}", pos, q, fps=CL.REC_HZ, seed=1000 + 10 * i + k) for k, (n, (pp, pos, q)) in enumerate(cps.items())}
+    rigs = {} if a.no_rigs else {n: D435iRig(stage, f"{pp}/d435i_{n}", pos, q, fps=CL.REC_HZ, seed=1000 + 10 * (REPLAY["orig_table"] if REPLAY else i) + k) for k, (n, (pp, pos, q)) in enumerate(cps.items())}
     c = Ctx(); c.i = i; c.root = root; c.offset = off; c.layout = lay; c.geo = geo; c.T = T; c.arms = arms; c.rigs = rigs
     c.rig_nominal = {n: (pos, q) for n, (pp, pos, q) in cps.items()}; c.S = randomize.SceneSampler(cfg, geo)
     c.make_ctl = (lambda o: (lambda path: LocalArm(Articulation(path), XformPrim(f"{path}/gripper/xarm_gripper_base_link"), o)))(off)
@@ -416,15 +448,19 @@ def _mt_yield():
 
 CL._MT_YIELD = _mt_yield
 stop_reason = None
-for b in range(a.start_batch, a.start_batch + a.batches):
+BATCH_PLAN = [(int(c["batch"]), c) for c in REPLAY["cases"]] if REPLAY else [(b, None) for b in range(a.start_batch, a.start_batch + a.batches)]
+for b, case in BATCH_PLAN:
     if stop_reason:
         break
-    bdir = OUT / f"batch_{b:03d}"; bdir.mkdir(exist_ok=True)
+    bdir = OUT / (f"case_{case['case_id']}" if case else f"batch_{b:03d}"); bdir.mkdir(exist_ok=True)
     tl.stop(); app.update()
     scs, jobs, fills = {}, {}, {}
     for c in ctxs:
         install(c)
-        task, var, fill = assignment(b, c.i); idx = a.index_base + 16 * b + c.i
+        if case:
+            task, var, fill = case["task"], case["variant"], case["fill"]; idx = int(case["index"])
+        else:
+            task, var, fill = assignment(b, c.i); idx = a.index_base + 16 * b + c.i
         j = config.Job(task, var, idx, config.split_of(task, var, idx, cfg["splits"])); sc = MT_sample(c, j)
         if "error" in sc:
             log("sampler_error", table=c.i, job=j.name, error=sc["error"]); continue
@@ -458,6 +494,9 @@ for b in range(a.start_batch, a.start_batch + a.batches):
             "skill": {"task": j.task, "variant": j.variant, "name": SKILL_NAME.get(j.variant, "press_button(%s)" % j.variant) if j.task == "press_button" or j.variant in SKILL_NAME else j.variant},
             "privileged_fields": "object_pose, buttons, machine, lid pose, task-state fields are simulator ground truth: labels/verification only, never policy inputs",
         })
+        if case:
+            meta["replay"] = {"case": case, "orig_table": REPLAY["orig_table"], "orig_offset": REPLAY["orig_offset"], "physics_backend": a.physics,
+                              "note": "diagnostic replay of a recorded multitable case on ONE table; never pool with the original batch results"}
         if held:
             meta.update({"diagnostic": "held_object_pre_validation", "purpose": "diagnostic attempt: held-object planner fixes (1e7f80b) not yet validated in sim; no training claim",
                          "excluded_from_training": True})
@@ -467,7 +506,7 @@ for b in range(a.start_batch, a.start_batch + a.batches):
         ep = CL.Episode(j, sc, w); eps[c.i] = ep; writers[c.i] = w
         gls[c.i] = greenlet.greenlet(lambda c=c, ep=ep: table_run(c, ep), parent=SCHED)
     home_all(eps)
-    log("batch_start", batch=b, tables={i: jobs[i].name for i in eps}, fills=fills, mem=meminfo())
+    log("batch_start", batch=b, case=(case or {}).get("case_id"), tables={i: jobs[i].name for i in eps}, fills=fills, mem=meminfo())
     alive = set(gls); tick = 0; step_ms, render_ms, round_ms = [], [], []; flushed = False; mem_min = 1e9; t_batch = time.time(); abort_tick = None
     while alive:
         t_round = time.perf_counter(); vals = {}
@@ -505,7 +544,7 @@ for b in range(a.start_batch, a.start_batch + a.batches):
     summary = []; tracking = 0
     for i in sorted(eps):
         install(ctxs[i]); ep, w, res = eps[i], writers[i], results.get(i) or {"ok": False, "failure": "no result"}
-        res.update({"table": i, "episode": jobs[i].name, "task": jobs[i].task, "variant": jobs[i].variant, "fill": fills[i], "layout": ctxs[i].layout["id"],
+        res.update({"case_id": case["case_id"] if case else None, "physics_backend": a.physics, "table": i, "episode": jobs[i].name, "task": jobs[i].task, "variant": jobs[i].variant, "fill": fills[i], "layout": ctxs[i].layout["id"],
                     "sim_s": round(ep.k / CL.PHYS_HZ, 2), "frames": len(ep.track), "recorded": w is not None})
         res["held_cup_accel"] = ep.accel.summary()
         if "TrackingError" in str(res.get("failure")) or "did not reach the end of the planned trajectory" in str(res.get("failure")):
@@ -520,7 +559,7 @@ for b in range(a.start_batch, a.start_batch + a.batches):
         summary.append(res); log("episode", **{k: v for k, v in res.items() if k != "trace"})
     pct = lambda v, q: round(float(np.percentile(v, q)), 1) if v else None
     kit_off, hits = scan_kit_log(KIT_LOG, kit_off)
-    stats = {"batch": b, "ticks": tick, "sim_s": round(tick / CL.PHYS_HZ, 2), "wall_s": round(time.time() - t_batch, 1),
+    stats = {"batch": b, "case_id": (case or {}).get("case_id"), "physics": PHYSX_GPU, "ticks": tick, "sim_s": round(tick / CL.PHYS_HZ, 2), "wall_s": round(time.time() - t_batch, 1),
              "physics_step_ms": {"p50": pct(step_ms, 50), "p95": pct(step_ms, 95)}, "render_ms": {"p50": pct(render_ms, 50), "p95": pct(render_ms, 95), "n": len(render_ms)},
              "round_ms_incl_experts_record_planner": {"p50": pct(round_ms, 50), "p95": pct(round_ms, 95), "max": pct(round_ms, 100)},
              "mem_end": meminfo(), "mem_min_avail_gib": mem_min if mem_min < 1e9 else None, "kit_error_count": len(hits), "kit_errors": hits[:20],
