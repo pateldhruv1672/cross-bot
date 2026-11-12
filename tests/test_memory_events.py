@@ -1,12 +1,13 @@
 """Shared event memory / task handover (crossbot/memory/events.py). The in-memory backend runs everywhere; the same
-scenarios run against the disposable Neo4j test container (:7688) when it is up, including separate OS processes."""
+scenarios run against this agent's disposable Neo4j test container (crossbot/memory/testdb.py) when it is up,
+including separate OS processes."""
 import json, os, subprocess, sys, textwrap, threading, time, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import pytest
 from crossbot.memory.events import EventLog, LocalCursor, EventConsumer, TransitionRefused, TERMINAL
 from crossbot.memory.graph import MemoryGraph
 
-ENV = os.path.expanduser(os.environ.get("CROSSBOT_NEO4J_TEST_ENV", "~/.config/crossbot/neo4j-test.env"))
+from crossbot.memory.testdb import open_test_store, TestDBUnavailable
 PRE = {"preconditions_checked": [{"atom": "on(tray_1, handover_spot)", "fact_ids": ["f1"], "age_s": 2.0}], "checked_at": 0}
 
 
@@ -24,16 +25,9 @@ def mem_log(**kw):
 
 
 def _neo_store():
-    if not os.path.exists(ENV):
-        return None
-    from crossbot.memory.store_neo4j import Neo4jStore
     try:
-        s = Neo4jStore.from_env(ENV)
-        if ":7688" not in s.uri:
-            return None
-        s.run("RETURN 1"); s.ensure_schema()
-        return s
-    except Exception:
+        return open_test_store()
+    except TestDBUnavailable:
         return None
 
 
@@ -272,7 +266,7 @@ def test_neo4j_duplicates_concurrency_and_seq_order(store, ns):
     log = EventLog(store, ns)
     log.offer("t1", "k", "xarm", event_id="cup_ready#1")
     assert log.offer("t1", "k", "xarm", event_id="cup_ready#1")["duplicate"]
-    stores = [Neo4jStore.from_env(ENV) for _ in range(8)]
+    stores = [open_test_store(schema=False) for _ in range(8)]
     wins, errs = [], []
 
     def go(i):
@@ -318,22 +312,22 @@ def test_neo4j_separate_processes_sender_exit_and_recipient_restart(store, ns, t
     """Producer process offers and exits; recipient process handles it, crashes before marking its cursor, restarts
     as a new process and finishes without double execution."""
     root = os.path.join(os.path.dirname(__file__), "..")
-    env = dict(os.environ, PYTHONPATH=root, CROSSBOT_NS=ns, CROSSBOT_ENV=ENV, CURSOR=str(tmp_path / "g1.json"))
+    env = dict(os.environ, PYTHONPATH=root, CROSSBOT_NS=ns, CURSOR=str(tmp_path / "g1.json"))
     env.pop("PYTHONHASHSEED", None)
     producer = textwrap.dedent("""
         import os
-        from crossbot.memory.store_neo4j import Neo4jStore
+        from crossbot.memory.testdb import open_test_store
         from crossbot.memory.events import EventLog
-        log = EventLog(Neo4jStore.from_env(os.environ['CROSSBOT_ENV']), os.environ['CROSSBOT_NS'])
+        log = EventLog(open_test_store(schema=False), os.environ['CROSSBOT_NS'])
         for i in range(3):
             log.offer(f'deliver_{i}', 'deliver_tray', 'xarm', required_capabilities=['carry_tray'], event_id=f'xarm:offer:{i}')
         print('producer exits')
     """)
     recipient = textwrap.dedent("""
         import os, sys
-        from crossbot.memory.store_neo4j import Neo4jStore
+        from crossbot.memory.testdb import open_test_store
         from crossbot.memory.events import EventLog, LocalCursor, EventConsumer, TransitionRefused
-        log = EventLog(Neo4jStore.from_env(os.environ['CROSSBOT_ENV']), os.environ['CROSSBOT_NS'])
+        log = EventLog(open_test_store(schema=False), os.environ['CROSSBOT_NS'])
         crash_after = int(sys.argv[1])
         handled = []
         def handler(ev, task):

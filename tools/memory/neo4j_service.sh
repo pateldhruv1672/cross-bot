@@ -3,10 +3,18 @@
 #   tools/memory/neo4j_service.sh start|stop|status|backup|test-start|test-stop
 # live:  container crossbot-neo4j, bolt 127.0.0.1:7687 + <tailscale-ip>:7687, browser 127.0.0.1:7474,
 #        data ~/Dhruv/neo4j/data, credentials ~/.config/crossbot/neo4j.env (chmod 600, never in git).
-# test:  container crossbot-neo4j-test, bolt 127.0.0.1:7688 only, data on tmpfs (disposable), creds neo4j-test.env.
+# test:  disposable tmpfs container, loopback only. One container PER AGENT, each stops only its own:
+#        CROSSBOT_NEO4J_TEST_NAME (default crossbot-neo4j-test) / CROSSBOT_NEO4J_TEST_PORT (default 7688);
+#        creds ~/.config/crossbot/neo4j-test.env for the default name, else ~/.config/crossbot/<name>.env.
+#        Tests read CROSSBOT_NEO4J_TEST_ENV (+ optional CROSSBOT_NEO4J_TEST_URI); see crossbot/memory/testdb.py.
+#        test-start REUSES a running container (never removes it); test-stop removes only the named one.
 set -euo pipefail
 IMAGE="${CROSSBOT_NEO4J_IMAGE:-neo4j:5.26.33-community@sha256:577eb43120e8688e62e753e962c47d30044ecaa95147ee5386c29f226b878008}"
 CFG="$HOME/.config/crossbot"; ROOT="$HOME/Dhruv/neo4j"
+TNAME="${CROSSBOT_NEO4J_TEST_NAME:-crossbot-neo4j-test}"; TPORT="${CROSSBOT_NEO4J_TEST_PORT:-7688}"
+TTMPFS="${CROSSBOT_NEO4J_TEST_TMPFS:-4g}"; THEAP="${CROSSBOT_NEO4J_TEST_HEAP:-2g}"; TPAGE="${CROSSBOT_NEO4J_TEST_PAGECACHE:-1g}"
+TIMAGE="${CROSSBOT_NEO4J_TEST_IMAGE:-$IMAGE}"
+if [ "$TNAME" = "crossbot-neo4j-test" ]; then TENV="$CFG/neo4j-test.env"; TDENV="$CFG/neo4j-test.docker.env"; else TENV="$CFG/$TNAME.env"; TDENV="$CFG/$TNAME.docker.env"; fi
 TS_IP="${CROSSBOT_TS_IP:-$(ip -4 -o addr show tailscale0 2>/dev/null | awk '{print $4}' | cut -d/ -f1)}"
 mkdir -p "$CFG" "$ROOT/data" "$ROOT/logs" "$ROOT/backups"; chmod 700 "$CFG"
 
@@ -51,11 +59,22 @@ case "${1:-status}" in
       neo4j-admin database dump neo4j --to-path=/backups --overwrite-destination=true && mv "$ROOT/backups/neo4j.dump" "$ROOT/backups/neo4j_$ts.dump"
     docker start crossbot-neo4j >/dev/null; wait_bolt crossbot-neo4j; ls -la "$ROOT/backups/neo4j_$ts.dump" ;;
   test-start)
-    ensure_creds "$CFG/neo4j-test.env" "$CFG/neo4j-test.docker.env" "bolt://127.0.0.1:7688"
-    docker rm -f crossbot-neo4j-test >/dev/null 2>&1 || true
-    docker run -d --name crossbot-neo4j-test -p 127.0.0.1:7688:7687 --tmpfs /data:size=4g \
-      --env-file "$CFG/neo4j-test.docker.env" $(mem_env 2g 1g) "$IMAGE" >/dev/null
-    wait_bolt crossbot-neo4j-test ;;
-  test-stop) docker rm -f crossbot-neo4j-test ;;
-  *) echo "usage: $0 start|stop|status|backup|test-start|test-stop"; exit 1 ;;
+    case "$TNAME" in crossbot-neo4j|crossbot-neo4j-bak*) echo "refusing: $TNAME is not a test container name"; exit 2;; esac
+    [ "$TPORT" != "7687" ] || { echo "refusing: 7687 is the shared Neo4j port"; exit 2; }
+    ensure_creds "$TENV" "$TDENV" "bolt://127.0.0.1:$TPORT"
+    if [ "$(docker inspect -f '{{.State.Running}}' "$TNAME" 2>/dev/null)" = "true" ]; then
+      echo "$TNAME already running: reusing it (never removed by test-start; stop it with test-stop when it is yours)"
+      wait_bolt "$TNAME"; echo "CROSSBOT_NEO4J_TEST_ENV=$TENV"; exit 0
+    fi
+    docker rm "$TNAME" >/dev/null 2>&1 || true      # a stopped leftover only
+    docker run -d --name "$TNAME" -p "127.0.0.1:$TPORT:7687" --tmpfs "/data:size=$TTMPFS" \
+      --label crossbot.disposable=true --env-file "$TDENV" $(mem_env "$THEAP" "$TPAGE") "$TIMAGE" >/dev/null
+    wait_bolt "$TNAME"; echo "CROSSBOT_NEO4J_TEST_ENV=$TENV" ;;
+  test-stop)
+    case "$TNAME" in crossbot-neo4j|crossbot-neo4j-bak*) echo "refusing: $TNAME is not a test container"; exit 2;; esac
+    [ "$(docker inspect -f '{{index .Config.Labels "crossbot.disposable"}}' "$TNAME" 2>/dev/null)" = "true" ] || \
+      [ "$TNAME" = "crossbot-neo4j-test" ] || { echo "refusing: $TNAME is not a disposable test container"; exit 2; }
+    docker rm -f "$TNAME" ;;
+  test-status) docker ps -a --filter label=crossbot.disposable=true --filter name=crossbot-neo4j-test --format '{{.Names}} {{.Status}} {{.Ports}}' ;;
+  *) echo "usage: $0 start|stop|status|backup|test-start|test-stop|test-status  (test-*: CROSSBOT_NEO4J_TEST_NAME/PORT)"; exit 1 ;;
 esac
