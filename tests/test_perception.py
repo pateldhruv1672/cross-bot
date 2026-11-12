@@ -540,3 +540,129 @@ def test_memory_bridge_sends_people_as_dynamic_person_type():
     types = {e.label: e.type for e in g.entities.values()}
     assert g.is_dynamic(next(e.id for e in g.entities.values() if e.type == "person"))
     assert sorted(e.type for e in g.entities.values()) == ["object", "person"], types
+
+
+
+# ----------------------------------------------------------------------------------------------- continuous service
+class _Clock:
+    def __init__(self, t=1_794_470_000.0):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
+class _Seg:
+    """Fixture segmenter: returns the detections queued for the next call, or raises."""
+    name = "fixture"
+
+    def __init__(self):
+        self.next, self.fail = [], 0
+
+    def segment(self, rgb, concepts):
+        if self.fail:
+            self.fail -= 1
+            raise RuntimeError("CUDA error (fixture)")
+        out, self.next = self.next, []
+        return [d for d in out if d.concept in concepts]
+
+
+PERSON_A = ((2.0, -0.2, 0.0), (2.4, 0.2, 1.7))
+PERSON_B = ((2.0, 0.8, 0.0), (2.4, 1.2, 1.7))
+
+
+def _svc(graph=None, **kw):
+    from crossbot.perception.live_service import ContinuousPerception, LiveConfig
+    clk, seg = _Clock(), _Seg()
+    pipe = PerceptionPipeline(segmenter=seg, cfg=PipelineConfig(save_artifacts=False))
+    cfg = LiveConfig(concepts=("person",), clock_offset_s=1_794_460_000.0, declared_identity=True, **kw)
+    return ContinuousPerception(pipe, graph, cfg, clock=clk), clk, seg
+
+
+def _person_frame(box, t, eye=(0.0, 0.5, 0.8)):
+    T = look_at(eye, (2.2, 0.5, 0.8))
+    depth, lab = render(T, [box])
+    return frame(T, depth, colored(lab, {0: (40, 160, 200)}), t=t, robot="go2", sensor="front_d435i"), lab
+
+
+def test_live_service_keeps_only_the_latest_frame_and_respects_the_rate():
+    svc, clk, seg = _svc(max_rate_hz=1.0)
+    for i in range(5):                                   # 5 frames arrive while SAM 3 is busy
+        f, lab = _person_frame(PERSON_A, 1.0 + 0.1 * i)
+        svc.offer(f)
+    seg.next = [det(lab == 0, "person")]
+    rep = svc.step()
+    assert rep["stamp_s"] == pytest.approx(1.4) and svc.c["dropped_superseded"] == 4 and svc.c["keyframes"] == 1
+    f, lab = _person_frame(PERSON_A, 1.6); svc.offer(f)  # 0.2 s later, same pose: not a keyframe (rate)
+    assert svc.step() is None and svc.c["skipped_not_due"] == 1
+    f, lab = _person_frame(PERSON_A, 3.0); svc.offer(f)  # static camera, 1.6 s later: not due until revisit_s (3 s)
+    assert svc.step() is None
+    f, lab = _person_frame(PERSON_A, 4.5); seg.next = [det(lab == 0, "person")]; svc.offer(f)
+    assert svc.step()["detections"] == 1                 # revisit after 3.1 s even without camera motion
+    f, lab = _person_frame(PERSON_A, 5.6, eye=(0.0, 0.0, 0.8)); seg.next = [det(lab == 0, "person")]; svc.offer(f)
+    assert svc.step() is not None                        # camera moved 0.5 m: keyframe after 1.1 s
+
+
+def test_live_service_pause_stop_and_degraded_health():
+    svc, clk, seg = _svc(max_consecutive_errors=2, health_timeout_s=6.0)
+    assert svc.healthy()
+    svc.control("pause"); f, lab = _person_frame(PERSON_A, 1.0); svc.offer(f)
+    assert svc.step() is None and svc.c["dropped_paused"] == 1 and not svc.healthy()
+    svc.control("resume")
+    seg.fail = 2
+    for t in (2.0, 3.5):
+        f, lab = _person_frame(PERSON_A, t); svc.offer(f); clk.t += 1.5
+        assert "error" in svc.step()
+    assert svc.state == "degraded" and not svc.healthy() and "CUDA" in svc.status()["last_error"]
+    f, lab = _person_frame(PERSON_A, 5.0); seg.next = [det(lab == 0, "person")]; svc.offer(f)
+    assert "error" not in svc.step() and svc.state == "running" and svc.healthy()
+    clk.t += 7.0                                         # nothing reached memory for 7 s: unhealthy
+    assert not svc.healthy()
+    svc.control("stop"); svc.offer(f)
+    assert svc.step() is None and svc.state == "stopped"
+
+
+def test_live_service_moved_person_updates_memory_and_goes_stale():
+    pytest.importorskip("crossbot.memory.spatial")
+    from crossbot.memory.graph import MemoryGraph
+    g = MemoryGraph(None, "test:live")
+    svc, clk, seg = _svc(graph=g)
+    T0 = 1_794_460_000.0
+    f, lab = _person_frame(PERSON_A, 1.0); seg.next = [det(lab == 0, "person")]; svc.offer(f); clk.t = T0 + 1.0
+    svc.step()
+    pid = next(e for e in g.entities if g.is_dynamic(e))
+    a = np.array(g.poses[pid].position)
+    f, lab = _person_frame(PERSON_B, 5.0); seg.next = [det(lab == 0, "person")]; svc.offer(f); clk.t = T0 + 5.0
+    svc.step()
+    f, lab = _person_frame(PERSON_B, 8.5); seg.next = [det(lab == 0, "person")]; svc.offer(f); clk.t = T0 + 8.5
+    svc.step()                                            # second clear view of the old place without anyone there
+    people = [e for e in g.entities if g.is_dynamic(e) and g.poses[e].status != "merged"]
+    pos = {e: np.array(g.poses[e].position) for e in people}
+    at_b = [e for e, p in pos.items() if abs(p[1] - 1.0) < 0.25]
+    at_a = [e for e, p in pos.items() if abs(p[1] - 0.0) < 0.25]
+    assert at_b and all(g.poses[e].status == "confirmed" for e in at_b), {e: g.poses[e].status for e in people}
+    # perception cannot tell whether it is the same person, so the old sighting is not deleted: memory marks it
+    # last_seen after two clear views of the empty spot (negative evidence), never a confident location
+    assert all(g.poses[e].status == "last_seen" for e in at_a), {e: g.poses[e].status for e in people}
+    st = svc.status()
+    assert st["people"] and all(v["age_s"] is not None for v in st["people"].values())
+    clk.t = T0 + 20.0                                     # no observation for 15 s
+    svc.step()
+    assert all(g.poses[e].status == "last_seen" for e in people)
+    assert a[1] < 0.25
+
+
+
+def test_compressed_color_and_depth_decoders_roundtrip():
+    cv2 = pytest.importorskip("cv2")
+    from crossbot.perception.adapters.ros_live import decode_compressed_color, decode_compressed_depth
+    rgb = np.zeros((48, 64, 3), np.uint8); rgb[:, :32] = (200, 30, 30)
+    ok, jpg = cv2.imencode(".jpg", rgb[..., ::-1], [cv2.IMWRITE_JPEG_QUALITY, 95])
+    out = decode_compressed_color("rgb8; jpeg compressed bgr8", jpg.tobytes())
+    assert out.shape == rgb.shape and abs(int(out[10, 10, 0]) - 200) < 8 and abs(int(out[10, 10, 2]) - 30) < 8
+    d = (np.arange(48 * 64, dtype=np.uint16).reshape(48, 64) % 5000) + 300
+    ok, png = cv2.imencode(".png", d)
+    payload = bytes(12) + png.tobytes()                   # compressed_depth_image_transport ConfigHeader + PNG
+    assert np.array_equal(decode_compressed_depth("16UC1; compressedDepth png", payload), d)   # lossless, mm
+    with pytest.raises(ValueError):
+        decode_compressed_depth("32FC1; compressedDepth rvl", payload)

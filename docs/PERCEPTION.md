@@ -105,6 +105,56 @@ env -u PYTHONPATH .venv_crossbot/bin/python -m pytest -q tests/test_perception.p
 
 Shared DGX Spark: start SAM 3 only with >= 12 GB MemAvailable and stop it below 4 GB (the run wrappers do this).
 
+## Continuous ingestion (live service)
+
+`crossbot/perception/live_service.py` `ContinuousPerception` runs for the whole mission, for example the Go2 exploring
+while the xArm and G1 serve. It owns ingestion and identity only. Where the robot goes is the exploration
+scheduler's job (integration workstream).
+
+* **Input.** Latest-only per sensor: frames arriving while SAM 3 is busy replace the pending one (`dropped_superseded`).
+* **Keyframes.** At most `max_rate_hz` (default 1 Hz), and only when the camera moved 0.25 m or turned 12 degrees, or
+  3 s have passed (`revisit_s`, people move in front of a parked robot).
+* **Per keyframe.** SAM 3 image model on the env pack's concept vocabulary (`envs/<pack>/pack.yaml` `concepts`), then
+  the normal geometry and association, then `memory_bridge`. That means map frame from TF at the colour stamp, unix
+  stamps, a `ViewObservation` as negative evidence, and people as the dynamic `person` type.
+* **Memory refresh.** `graph.refresh_dynamic(now)` runs every second, so unseen people become `last_seen` with an age.
+* **Health.** Unhealthy when:
+  - nothing reached memory for `health_timeout_s` (6 s);
+  - processing lags arrival by more than `max_lag_s` (3 s);
+  - three consecutive failures put it in `degraded` (it keeps trying and recovers on success);
+  - it is paused or stopped.
+  The scheduler must treat unhealthy as "perception unavailable": pause exploration, and do not count areas driven
+  through as seen.
+* **Control.** `pause` / `resume` / `stop`. Paused frames are dropped, never queued.
+* **Status** (`crossbot-perception/live-status-v1`): state, healthy, counters, lag, latency p50/p95, last error,
+  per-concept counts, and people with status / age / position.
+
+`tools/perception/live_ingest.py`:
+
+* `--source ros` subscribes the rigs in `configs/perception/cameras.yaml`. It publishes `/perception/status`
+  (std_msgs/String JSON, 1 Hz) and takes `/perception/control`. Simulator-time stamps need `--sim-epoch-unix`.
+* `--source replay` plays a recording at its real rate through the same service. Memory stamps are re-based to the
+  replay wall clock; the capture time stays in provenance. This is a service test, not live.
+* Both write `status.json`, `keyframes.jsonl` and `control.json` under `--out`.
+* The SAM 3 venv needs `neo4j` and `pydantic` (added to `requirements-sam3.txt`). ROS works by sourcing Jazzy before
+  the venv python.
+
+**Measured on the Go2 v5 recording played back in real time** (Spark, real SAM 3 image model, Neo4j test namespaces;
+recorded data, not a live robot):
+
+| Concepts | Keyframes in 20.5 s | SAM 3 per keyframe | Lag max | Errors |
+|---|---|---|---|---|
+| 10 (coffee_lab pack) | 12 | p50 0.94 s, p95 1.1 s | 1.6 s | 0 |
+| person, chair, table | 12 | p50 0.60 s, p95 0.71 s | 1.2 s | 0 |
+
+* All 4 layout people were found (0.12-0.36 m, visible legs). Guests the Go2 turned away from became `last_seen` with
+  ages of 16-17 s.
+* The (5.18, 4.02) "person" seen by the video tracker reappears with the image model (likely a false positive).
+* Keyframe overlays: Mana Storage `crossbot/perception/live_v5_keyframes.jpg`.
+
+**Not verified.** No robot publishes these topics yet, so there is no live run. There is no multi-lap exploration with
+a moved customer and no other agent querying the results: that needs the integration scheduler + Nav2 in the pilot.
+
 ## Measured results (2026-11-11/12, DGX Spark GB10, recorded data only)
 
 Runs under `~/Dhruv/xarm_bimanual/runs/perception/` (gitignored; overlays, masks, clouds, `memory_ingest.jsonl`,

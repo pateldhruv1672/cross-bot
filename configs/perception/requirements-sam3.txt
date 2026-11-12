@@ -67,3 +67,10 @@ truststore==0.10.5
 typing-extensions==4.16.0
 tzdata==2026.6
 wcwidth==0.9.4
+# added 2026-11-12 for the live service (memory client + env packs in the SAM 3 process)
+annotated-types==0.8.0
+neo4j==5.28.8
+pydantic==2.14.3
+pydantic-core==2.50.4
+pytz==2026.6
+typing-inspection==0.4.5
