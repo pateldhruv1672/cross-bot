@@ -80,20 +80,26 @@ contract). Each scan is recorded (`lidar/<name>/<idx>.npz`: xyz in the sensor fr
 sensor pose in the world from the PhysX parent-link pose at fetch time, and per-scan statistics; the run ends with
 `lidar_topdown.png` (returns 0.05–2.0 m high over the Nav2 map). `--no-lidar` skips them.
 
-Measured on the laptop (run `pilot_20261111_v3_lidar`, commit 91d88a8, 20.6 s, 206 scans each, 0.32× real time with
-lidars + cameras):
+Measured on the laptop with the sensors fix (dc629c1; run `pilot_20261111_v4_lidarfix`, launcher 889e204, 20.6 s,
+206 scans each, 0.38× real time with lidars + cameras). The rigs now mount under the assets' own `mid360_link` /
+`radar` links; mount check against the URDF: 1.5e-16 m / 1e-4° (G1), 1.0e-8 m / 2e-6° (Go2). This run used the
+rebuilt coffee lab v2 (layout commits b85b9c9..cad3288, USD written 22:58): the G1 dock is now at (1.85, 11.25).
 
-| | scans | points / scan | elevation of returns | world z of returns | returns 0.05–1.0 m within 1.5 m of the robot |
+| | points / scan | elevation (sensor frame) | range | point-time span | returns 0.05–1.0 m within 1.5 m of the robot |
 |---|---|---|---|---|---|
-| G1 MID-360 | 10 Hz | 2,700 (Spark box room: 19,899) | −7.3 … +6.8° (spec −7 … 52°) | −0.08 … 1.96 m | 0 per scan |
-| Go2 L1 | 10 Hz | 236 (expected ~2,160) | 0.4 … 89.6°, but only 11 ms of the 100 ms per scan | −0.03 … 0.26 m | 38 per scan, nearest 0.18 m |
+| G1 MID-360 | 19,829 (19,793–19,857) | −7.2 … 52.2° | 1.14 … 12.3 m | 100 ms | 0 per scan |
+| Go2 L1 | 2,064 (2,042–2,134) | 0.8 … 89.3°, roughly uniform (no gap from the Go2 head) | 0.16 … 12.2 m | 100 ms | 150 per scan, nearest 0.15 m |
 
-The G1 MID-360 returns trace the walls, kitchenette, xArm station, desk and table edges at about its own height, but
-nothing above about 7° elevation comes back (no ceiling or upper-wall hits), and nothing low near the G1. The L1
-returns are a short arc of floor near the Go2. Both discrepancies are reported to the sensors workstream; until they
-are explained, neither lidar output from the laptop is a valid input for SLAM or a costmap. The near-field gap for
-the G1 (no low returns within 1.5 m) is also expected from the head mount (`docs/NAVIGATION.md`), so the head D435i
-depth has to feed the G1 local costmap in addition to the MID-360, not instead of it.
+World heights of the returns (every 20th scan): MID-360 43 % ceiling (2.65–2.75 m), 0.06 % above 2.75 m, 2 points
+below the floor (main entrance threshold). L1 1.3 % below −0.05 m, spread over the whole room at long range: the
+scan is projected with one pose (the parent link at fetch time) while its points span 100 ms of a walking, turning,
+tilting Go2, so these are motion-distortion residuals of the pilot's projection, not sensor error. A consumer that
+needs metric accuracy at range must de-skew per point (`t_offset_ns`) with the odometry.
+
+The G1 MID-360 now sees the whole room (walls, ceiling, kitchenette, station, desk, tables), and still nothing low
+within 1.5 m of the G1 (no return closer than 1.14 m). That is the head-mount geometry (`docs/NAVIGATION.md`), so the
+head D435i depth must feed the G1 local costmap in addition to the MID-360. The lidars are recorded only: not
+published on ROS and not consumed by SLAM or Nav2 yet.
 
 ## Hooks for the other workstreams
 
@@ -115,7 +121,7 @@ depth has to feed the G1 local costmap in addition to the MID-360, not instead o
 | Recording (states, actions, RGB, D435i depth / aligned / truth, poses, preview) | **runs** for the pilot cameras |
 | G1 walking in the scene | not exercised in the default schedule (verified headless on the Spark only) |
 | Coffee manipulation (cups, tray, espresso machine, xArm station) | **not started** |
-| G1 MID-360 / Go2 L1 lidars | **attached and recorded** in the scene (sensors workstream API); coverage on the laptop is far below spec (above), under investigation; not published on ROS, not consumed by SLAM/Nav2 |
+| G1 MID-360 / Go2 L1 lidars | **attached and recorded** in the scene (sensors workstream API, dc629c1): full coverage on the laptop (19.8k / 2.1k points per scan); not published on ROS, not consumed by SLAM/Nav2 |
 | Other sensors (IMUs, Go2 cameras) | IMU rig exists in `crossbot/sensors` but has not been run; not attached here. The pilot's head D435i is the repo's D435i rig at the URDF mount, not a sensors-workstream G1 profile. |
 | Nav2 | published (`docs/NAVIGATION.md`, 8d19835), verified only in the kinematic test world on the Spark. **Not connected to this launcher.** |
 | Agents (LangGraph + AgentCanvas) | code exists (`crossbot/agent`, `crossbot/bodies`); not driving this pilot |
@@ -126,7 +132,7 @@ depth has to feed the G1 local costmap in addition to the MID-360, not instead o
 Nav2 runs on the Spark (ROS 2 Jazzy). The laptop simulation already reached the Spark over Tailscale with ROS 2
 (`sim_node.py`, `ROS_DOMAIN_ID=43`, `fastdds.xml`), so the transport exists. Still needed, in this order:
 
-1. **Lidar on ROS**: the lidars are attached (above); still missing are full-coverage scans on the laptop, publishing
+1. **Lidar on ROS**: the lidars are attached with full coverage (above); still missing is publishing
    with `LidarRosPublisher` (`/livox/lidar` frame `livox_frame`, `/utlidar/cloud` frame `utlidar_lidar`, Go2 re-cut
    to 15 Hz with `ScanRechunker`), `/clock`, and the TFs `torso_link → mid360_link → livox_frame`,
    `base → radar → utlidar_lidar`. The G1 head D435i depth must join the G1 local costmap.
