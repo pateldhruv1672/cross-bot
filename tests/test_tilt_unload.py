@@ -194,3 +194,80 @@ def test_retreat_progress_and_decision():
     assert "missing contact" in TR.retreat_decision(0.10, 2.0, None, 0.0)
     assert "non-finite" in TR.retreat_decision(float("nan"), 2.0, ok, 0.0)
     assert TR.retreat_decision(0.25, 3.0, ok, 0.0, dict(TR.RETREAT_LIMITS, target_m=0.25)) == "done"
+
+
+
+# ---- dev29: margin as a torso-frame translation; stillness gate before the place ----
+def test_margin_translation_target():
+    T = np.eye(4); T[:3, :3] = TR._axis_rot([0, 1, 0], 0.3); T[:3, 3] = [0.3, 0.2, -0.1]
+    z = np.array([0.0, 0.02, 0.9998])
+    W = TR.margin_translation_target(T, 2 * z, 0.009, 0.006)
+    assert np.allclose(W[:3, :3], T[:3, :3])                                # orientation held in the torso frame
+    assert np.allclose(W[:3, 3], T[:3, 3] - z / np.linalg.norm(z) * 0.003)  # 3 mm down the measured tray -z
+    assert np.allclose(TR.margin_translation_target(T, z, 0.005, 0.006), T)  # never moves up before the clear
+    with pytest.raises(ValueError):
+        TR.margin_translation_target(T, [0, 0, 0], 0.01, 0.0)
+    with pytest.raises(ValueError):
+        TR.margin_translation_target(T, z, float("nan"), 0.0)
+
+
+def test_stillness_gate():
+    g = TR.StillnessGate(0.0)
+    assert g.step(0.2, [0.0, 0.0]) == "wait"            # before min_s
+    assert g.step(1.0, [0.0, 0.0]) == "wait"
+    assert g.step(1.6, [0.0, 0.0]) == "ready"           # still since 0.2 s, >= 1.5 s after the stop
+    g = TR.StillnessGate(0.0)
+    for t in np.arange(0.0, 2.0, 0.02):
+        g.step(t, [0.0, 0.0])
+    assert g.step(2.0, [0.02, 0.0]) == "wait"           # a sway spike resets the hold
+    assert g.step(2.3, [0.0, 0.01]) == "wait"
+    assert g.step(2.84, [0.0, 0.01]) == "ready"
+    g = TR.StillnessGate(0.0)
+    g.step(1.0, [0.0, 0.0]); assert g.step(1.6, [np.nan, 0.0]) == "wait"   # missing data never counts as still
+    g = TR.StillnessGate(0.0)
+    assert g.step(6.1, [0.05, 0.0]) == "timeout"
+    assert TR.StillnessGate(0.0).step(0.5, None) == "wait"
+
+
+def _dev28_seed1_draws(fx, mode, draws=30, scale=1.0):
+    """dev28 seed-1 left servo ticks with the recorded torso-tray motion; draws perturb the reconstructed start
+    (0.01 rad, 0.3 deg, 1 mm) and add a linear torso-tray rotation drift (0.3 deg) as in the offline Monte Carlo
+    (tools/g1_dev28_mc.py, rng 28). mode 'tray' = dev28 path, 'torso' = dev29 margin. Returns abort reasons."""
+    from crossbot.robots.g1.ik import axis_angle
+    ik = ArmIK("left"); rng = np.random.default_rng(28)
+    seq, Ts = fx["seq"], [np.array(T) for T in fx["T_torso_tray"]]; axis = TR.tilt_axis(fx["finger_dir"]); nT = len(seq)
+    qc0 = np.array(fx["q_cmd0"]); out = []
+    for j in range(draws):
+        nom = j == 0
+        dq0 = np.zeros(7) if nom else rng.normal(0, 0.01 * scale, 7)
+        dR = np.eye(3) if nom else axis_angle(rng.normal(size=3), np.radians(rng.normal(0, 0.3 * scale)))
+        dp = np.zeros(3) if nom else rng.normal(0, 0.001 * scale, 3)
+        da = rng.normal(size=3); dd = 0.0 if nom else rng.normal(0, 0.3 * scale)
+        Toff = np.eye(4); Toff[:3, :3] = dR; Toff[:3, 3] = dp
+        q = np.clip(qc0 + dq0, ik.lo, ik.hi); W0 = np.linalg.inv(Toff @ Ts[0]) @ ik.fk(q); why = None; Tc = None
+        for i, ((t, d), T) in enumerate(zip(seq, Ts)):
+            Td = np.eye(4); Td[:3, :3] = axis_angle(da, np.radians(dd * i / max(1, nT - 1))); Tt = Toff @ T @ Td
+            if mode == "torso" and t >= fx["clear_t"]:
+                if Tc is None:
+                    Tc, dc = ik.fk(q), d
+                Wt = TR.margin_translation_target(Tc, Tt[:3, 2], d, dc)
+            else:
+                Wt = Tt @ TR.tilt_unload_target(W0, d, axis)
+            qn, info = ik.solve(Wt, q0=q, iters=200, rot_weight=2.0)
+            qn, c = TR.cap_joint_step(q, qn)
+            if c:
+                info = TR.pose_error(Wt, ik.fk(qn))
+            why = TR.tilt_ik_guard(info, q, qn, ik.lo, ik.hi)
+            if why:
+                break
+            q = qn
+        out.append(why)
+    return out
+
+
+def test_dev28_seed1_perturbations_reproduce_failure_and_torso_margin_holds():
+    fx = json.load(open(os.path.join(os.path.dirname(__file__), "data", "g1_unload_seed1_left_dev28.json")))
+    tray = _dev28_seed1_draws(fx, "tray")
+    assert sum(w is not None for w in tray) >= 1                          # the set reproduces the dev28 abort
+    assert any("orientation" in w for w in tray if w)
+    assert all(w is None for w in _dev28_seed1_draws(fx, "torso"))      # dev29 margin: no guard abort

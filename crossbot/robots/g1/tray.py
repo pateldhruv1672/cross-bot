@@ -705,3 +705,47 @@ def retreat_decision(along_m, elapsed_s, hand_force_N, tray_move_m, limits: dict
     if elapsed_s > L["timeout_s"]:
         return f"stop: timeout {elapsed_s:.1f} s at {along_m * 1000:.0f} mm"
     return "continue"
+
+
+# ---- dev29: unload margin as a pure torso-frame translation after the measured clear ----
+def margin_translation_target(T_clear_torso: np.ndarray, tray_z_in_torso, d_m: float, d_clear_m: float) -> np.ndarray:
+    """Wrist target (torso frame) for the unload after the measured contact clear: keep the orientation commanded at
+    the clear FIXED in the torso frame (no tilt, no re-expression of torso-tray rotation, which drove a near-singular
+    arm in dev27/dev28) and only translate down the CURRENT measured tray -z by the travel since the clear."""
+    z = np.asarray(tray_z_in_torso, float); n = float(np.linalg.norm(z))
+    if not (np.isfinite(n) and n > 1e-9 and math.isfinite(d_m) and math.isfinite(d_clear_m)):
+        raise ValueError("non-finite margin input")
+    T = np.array(T_clear_torso, float).copy()
+    T[:3, 3] = T[:3, 3] - (z / n) * max(0.0, float(d_m) - float(d_clear_m))
+    return T
+
+
+# ---- dev29: plan the place only once the base has stopped swaying ----
+STILL_LIMITS = {"v_max_m_s": 0.015, "hold_s": 0.5, "min_s": 1.5, "timeout_s": 6.0}
+
+
+class StillnessGate:
+    """After the walking stop the G1 pelvis sways (dev28: up to 48 mm, decaying over ~3 s); a place planned in the
+    torso frame during the sway lands where the sway carries it (seed 2: +24 mm). Plan only when the measured
+    horizontal base speed has stayed <= v_max for hold_s (and at least min_s after the stop). Missing/non-finite data
+    resets the hold. After timeout_s it returns 'timeout': the caller must NOT lower (hold)."""
+
+    def __init__(self, t0: float, limits: dict = STILL_LIMITS):
+        self.t0, self.L, self.ok_since = float(t0), dict(limits), None
+
+    def step(self, t: float, v_xy) -> str:
+        L = self.L
+        try:
+            a = np.asarray(v_xy, float)
+            v = float(np.linalg.norm(a[:2])) if a.ndim == 1 and a.size >= 2 else float("nan")
+        except (TypeError, ValueError):
+            v = float("nan")
+        if not math.isfinite(v) or v > L["v_max_m_s"]:
+            self.ok_since = None
+        elif self.ok_since is None:
+            self.ok_since = float(t)
+        if self.ok_since is not None and t - self.ok_since >= L["hold_s"] and t - self.t0 >= L["min_s"]:
+            return "ready"
+        if t - self.t0 > L["timeout_s"]:
+            return "timeout"
+        return "wait"

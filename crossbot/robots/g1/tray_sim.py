@@ -88,6 +88,14 @@ p.add_argument("--release-unload", choices=["planned", "servo", "servo_tilt"], d
 p.add_argument("--tilt-step-cap", type=float, default=0.0,
                help="servo_tilt: cap the IK joint step per tick (rad, e.g. 0.02) via tray.cap_joint_step; the achieved pose "
                     "error is re-checked against the unchanged tilt_ik_guard. 0 = off (dev27)")
+p.add_argument("--tilt-margin", choices=["tray", "torso"], default="tray",
+               help="servo_tilt after the first measured contact clear (<= 0.5 N): tray = keep following the tilt path "
+                    "re-expressed in the tray frame (dev27/dev28); torso = tray.margin_translation_target: hold the "
+                    "orientation commanded at the clear in the torso frame and translate down the measured tray -z")
+p.add_argument("--settle-still", action="store_true",
+               help="place: plan the lowering only when tray.StillnessGate passes (measured horizontal base speed from "
+                    "the sim root state, stand-in for odometry, <= 0.015 m/s for 0.5 s, >= 1.5 s after the stop); "
+                    "timeout 6 s = hold, never lower. Off = legacy fixed 1.5 s settle")
 p.add_argument("--retreat-dist", type=float, default=0.0,
                help="release check: step back until the MEASURED backward base displacement (sim root state, stand-in for "
                     "base odometry) reaches this distance (m), via tray.retreat_decision (contact > 1 N, tray > 5 mm, missing "
@@ -837,7 +845,20 @@ def control(e, t):
     elif e["phase"] in ("p_settle", "p_lower", "p_release", "p_unload", "p_squat", "p_out", "p_retreat", "p_stand"):
         ph = e["phase"]; tp = t - e["t_ph"]
         cmd = W.BaseCommand(); up = W.UpperBodyCommand("carry") if ph == "p_settle" else up
-        if ph == "p_settle" and tp >= 1.5:
+        settle_ok = tp >= 1.5
+        if ph == "p_settle" and args.settle_still:
+            if "still_gate" not in e:
+                e["still_gate"] = TR.StillnessGate(e["t_ph"]); e["settle_log"] = []
+            g_s = e["still_gate"].step(t, vel[:2]) if not e.get("place_blocked") else "timeout"
+            e["settle_log"].append([round(t, 2), round(1000 * float(np.linalg.norm(vel[:2])), 1), g_s])
+            settle_ok = g_s == "ready"
+            if g_s == "timeout" and not e.get("place_blocked"):
+                e["place_blocked"] = {"t": round(t, 2), "reason": "base still swaying after timeout; not lowering"}
+                print("PLACE_BLOCKED", e["k"], e["place_blocked"], flush=True)
+            if settle_ok:
+                e["settle_ready"] = {"t": round(t, 2), "after_stop_s": round(tp, 2)}
+                print("SETTLE_READY", e["k"], e["settle_ready"], flush=True)
+        if ph == "p_settle" and settle_ok:
             # tray pose in torso from FK of the commanded arms and the grasp-time closed chain (proprioceptive, assumes
             # no slip); lower by the measured height above the destination top (privileged fixture height) + 3 mm
             tc_ = ctrl.carry
@@ -943,8 +964,15 @@ def control(e, t):
                 if args.release_unload == "servo_tilt":
                     e["unload_dz"] += dz
                     tl_ = [round(t, 2), round(1000 * e["unload_dz"], 2), round(TR.tilt_angle_deg(1000 * e["unload_dz"]), 2)]
+                    if args.tilt_margin == "torso" and "tilt_clear" not in e and fm_ is not None and fm_ <= TR.UNLOAD_LIMITS["force_N"]:
+                        e["tilt_clear"] = {"t": round(t, 2), "d_mm": round(1000 * e["unload_dz"], 2),
+                                           "T": {s_: ctrl.ik[s_].fk(e["q_unload"][s_]) for s_ in ("left", "right")}, "d": e["unload_dz"]}
+                        print("TILT_CLEAR", e["k"], e["tilt_clear"]["d_mm"], "mm: margin as torso-frame translation", flush=True)
                     for s_ in ("left", "right"):
-                        Wt_ = T_torso_tray_meas @ TR.tilt_unload_target(e["W0_tray"][s_], e["unload_dz"], e["tilt_axis"][s_])
+                        if "tilt_clear" in e:
+                            Wt_ = TR.margin_translation_target(e["tilt_clear"]["T"][s_], T_torso_tray_meas[:3, 2], e["unload_dz"], e["tilt_clear"]["d"])
+                        else:
+                            Wt_ = T_torso_tray_meas @ TR.tilt_unload_target(e["W0_tray"][s_], e["unload_dz"], e["tilt_axis"][s_])
                         q_, inf_ = ctrl.ik[s_].solve(Wt_, q0=e["q_unload"][s_], iters=200, rot_weight=2.0)
                         if args.tilt_step_cap > 0:
                             q_, capped_ = TR.cap_joint_step(e["q_unload"][s_], q_, args.tilt_step_cap)
@@ -1519,6 +1547,8 @@ def place_metrics(e):
     rel_info = {"release_log": e.get("release_log"), "retreat_blocked": e.get("retreat_blocked"), "squat_log": e.get("squat_log"), "unload_log": e.get("unload_log"), "tilt_log": e.get("tilt_log"),
                 "tilt_finger_dir": e.get("tilt_finger_dir"), "tilt_capped_ticks": e.get("tilt_capped", 0),
                 "retreat_log": e.get("retreat_log"), "retreat_done": e.get("retreat_done"),
+                "tilt_clear": None if "tilt_clear" not in e else {k_: v_ for k_, v_ in e["tilt_clear"].items() if k_ in ("t", "d_mm")},
+                "settle_ready": e.get("settle_ready"), "place_blocked": e.get("place_blocked"), "settle_log": e.get("settle_log"),
                 "retreat_stopped": e.get("retreat_stopped"), "lift_trim": e.get("lift_trim"), "final_phase": fin_ph}
     if e["phase"] not in ("placed_done", "p_stand", "p_retreat"):
         return {"done": False, "phase": e["phase"], **rel_info}
