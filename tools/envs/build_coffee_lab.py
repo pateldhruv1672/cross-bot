@@ -287,6 +287,16 @@ def build_station_layer(lay, usd_dir):
     return out
 
 
+def _handover_marker(stage, lay, setup):
+    """Marked cup handover spot on the station table (thin non-colliding disc, station frame)."""
+    h = lay["xarm_station"].get("handover_spot")
+    if not h:
+        return
+    m = _material(stage, "HandoverMark", (0.90, 0.45, 0.15), 0.6)
+    _cyl(stage, "/World/XArmStation/handover_spot", (h["pos"][0], h["pos"][1], setup["table"]["top_height"] + 0.0006), h["radius"], 0.0012, "Z", m)
+    _tag(stage.GetPrimAtPath("/World/XArmStation/handover_spot"), "handover_spot", "handover_spot")
+
+
 def place_station(stage, lay, usd_dir, proxy, mats):
     p, yaw = cl.station_pose(lay)
     setup = cl.station_setup(lay)
@@ -300,10 +310,12 @@ def place_station(stage, lay, usd_dir, proxy, mats):
             _cyl(stage, f"/World/XArmStation/{side}_base_proxy", (a["base_xy"][0], a["base_xy"][1], t["top_height"] + 0.15), 0.06, 0.3, "Z", mats["proxy"])
         import coffee_station
         coffee_station.build_stand(stage, "/World/XArmStation/BirdEyeStand", setup, mats)
+        _handover_marker(stage, lay, setup)
         return
     layer = build_station_layer(lay, usd_dir)
     inner = stage.DefinePrim("/World/XArmStation/cell", "Xform")
     inner.GetReferences().AddReference("./" + layer.name)
+    _handover_marker(stage, lay, setup)
 
 
 # ---------------------------------------------------------------- people and robots

@@ -216,24 +216,25 @@ def test_bird_eye_camera_follows_stand():
     assert abs(cx - mach["pos"][0]) > dims[0] / 2 + 0.03 or abs(cy - mach["pos"][1]) > dims[1] / 2 + 0.03
 
 
-def test_machine_far_left_corner_and_buttons(tmp_path):
-    """User 2026-11-11 23:12: machine on the far-left table corner (operator view), front towards the operator."""
+def test_machine_sw_corner_and_buttons(tmp_path):
+    """User 2026-11-11 23:55: option A, south-west table corner, front rotated 90 deg anticlockwise (faces +x)."""
     import coffee_station as cs
     setup = json.loads((ROOT / "setup.json").read_text())
     half_w, half_d = setup["table"]["size"][0] / 2, setup["table"]["size"][1] / 2
     mach = next(i for i in LAY["xarm_station"]["items"] if i["semantic"] == "coffee_machine")
     w, d, _ = LAY["assets"][mach["asset"]]["dims"]
-    assert mach["facing"] == -90
-    assert abs(mach["pos"][1] + d / 2 - half_d) < 0.005                      # back face on the back edge
-    assert -half_w <= mach["pos"][0] - w / 2 <= -half_w + 0.02               # left side at the left edge
-    lb = setup["arms"]["left"]["base_xy"]
-    assert mach["pos"][0] + w / 2 < lb[0] - 0.063                            # clear of the left xArm base (126 mm)
+    assert mach["facing"] == 0                                                 # front towards the arms' workspace
+    assert -half_w <= mach["pos"][0] - d / 2 <= -half_w + 0.02                # back on the west (left) edge
+    assert -half_d <= mach["pos"][1] - w / 2 <= -half_d + 0.05                # on the south (operator) side
+    for s in ("left", "right"):                                                 # base plates flush to the back edge
+        assert abs(setup["arms"][s]["base_xy"][1] + 0.068 - half_d) < 1e-6
     pytest.importorskip("pxr")
     from pxr import Usd, UsdPhysics
     import build_coffee_lab as bcl
     st = Usd.Stage.Open(bcl.build(out_dir=tmp_path, proxy=True)["usd"])
     base = f"/World/Props/{mach['id']}/asset"
     assert st.GetPrimAtPath(base).HasAPI(UsdPhysics.ArticulationRootAPI)
+    assert st.GetPrimAtPath("/World/XArmStation/handover_spot")
     for lab in cs.MAGNIFICA["buttons"]["labels"]:
         j = UsdPhysics.PrismaticJoint(st.GetPrimAtPath(f"{base}/btn_{lab}_joint"))
         assert j and j.GetAxisAttr().Get() == "Z"

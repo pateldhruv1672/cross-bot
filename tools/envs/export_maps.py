@@ -188,7 +188,8 @@ def _machine(it, lay):
     f = cs.magnifica_features(it["pos"], it["facing"])
     bt = cs.MAGNIFICA["buttons"]
     return {"model": lay["assets"][it["asset"]].get("desc"), "prim": f"/World/Props/{it['id']}/asset", "pos": r3(it["pos"]), "facing_deg": it["facing"],
-            "placement": "far-left corner of the xArm table (operator view), back edge, front towards the operator",
+            "placement": "option A: south-west corner of the xArm table (south = operator edge, west = operator's left), front facing +x towards the arms",
+            "visual_model": "SimReady PalatialSim D00154 espresso machine (CC-BY-4.0) scaled to the ESAM3300 envelope; stand-in, not a Magnifica",
             "dims_m": lay["assets"][it["asset"]]["dims"], "spout": r3(f["spout"]), "cup_place": r3(f["cup_place"]),
             "max_cup_height_m": 0.109, "top_height": round(f["top"], 3),
             "buttons": [{"label": lab, "pos": r3(p), "link": f"/World/Props/{it['id']}/asset/btn_{lab}",

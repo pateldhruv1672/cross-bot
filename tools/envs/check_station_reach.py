@@ -68,13 +68,17 @@ try:
     f = cs.magnifica_features((mach["pos"][0], mach["pos"][1], top), float(mach["facing"]))
     items = {i["id"]: i for i in lay["xarm_station"]["items"]}
     tray = np.array(items["tray"]["pos"]); m1 = np.array(items["mug_1"]["pos"]); m2 = np.array(items["mug_2"]["pos"])
+    hs = np.array(lay["xarm_station"]["handover_spot"]["pos"])
     front = -np.array([math.cos(math.radians(mach["facing"])), math.sin(math.radians(mach["facing"]))])   # into the machine
     cup_mid = 0.05                                                            # grasp height on a 0.10 m paper cup
     targets = {
         "cup_under_spout": {"pos": [f["cup_place"][0], f["cup_place"][1], f["cup_place"][2] + cup_mid], "approach": front.tolist(), "rolls": [0, 90, 180, 270]},
+        "cup_under_spout_diag": {"pos": [f["cup_place"][0], f["cup_place"][1], f["cup_place"][2] + cup_mid],
+                                 "approach": (front * 0.8 + np.array([0.0, -0.6])).tolist(), "rolls": [0, 90, 180, 270]},
         **{f"button_{lab}": {"pos": [f["buttons"][lab][0], f["buttons"][lab][1], f["buttons"][lab][2] + 0.012], "approach": "down", "rolls": [0, 90, 180, 270]}
            for lab in ("power", "one_cup", "two_cups", "ground_coffee")},
         "tray_cup_slot": {"pos": [tray[0], tray[1], top + 0.015 + cup_mid], "approach": "down", "rolls": [0, 90, 180, 270]},
+        "handover_spot_place_pick": {"pos": [hs[0], hs[1], top + cup_mid], "approach": "down", "rolls": [0, 90, 180, 270]},
         "mug_1_pick": {"pos": [m1[0], m1[1], top + 0.045], "approach": "down", "rolls": [0, 90, 180, 270]},
         "mug_2_pick": {"pos": [m2[0], m2[1], top + 0.045], "approach": "down", "rolls": [0, 90, 180, 270]},
     }

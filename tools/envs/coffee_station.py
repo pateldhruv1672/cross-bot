@@ -141,6 +141,30 @@ def build_magnifica(stage, path, mats, spec=MAGNIFICA, collide=True, articulated
     b._cyl(stage, f"{bp}/steam_wand", (w / 2 - 0.03, yf - 0.018, 0.16), 0.005, 0.16, "Z", mats["silver"])
     b._cyl(stage, f"{bp}/steam_knob", (w / 2 - 0.03, yf - 0.012, 0.30), 0.012, 0.03, "Z", mats["black"])
     box("bean_lid", (-w / 2 + 0.075, d / 2 - 0.12, h + 0.006), (0.11, 0.14, 0.008), "black", False)
+    # Real espresso mesh, explicitly a stand-in (not an exact Magnifica). Preserve its portafilter, steam wand and
+    # textured fascia. Replace only the obsolete procedural body visuals/colliders; the labelled pressable controls
+    # below remain our task interface. Normalized outer dimensions follow the ESAM3300 envelope.
+    import coffee_layout as cl
+    lay = cl.load()
+    try:
+        file = b._asset_file(lay, "espresso_visual") if "espresso_visual" in lay["assets"] else None
+    except FileNotFoundError:
+        file = None            # proxy builds without downloaded assets keep the dimensioned body
+    if file is not None:
+        import os
+        lo, hi, mpu = b._asset_bounds(file)
+        scale = np.array(spec["dims"], float) / (np.array(hi) - np.array(lo))
+        for child in list(body.GetPrim().GetChildren()):
+            stage.RemovePrim(child.GetPath())
+        visual = stage.DefinePrim(bp + "/EspressoMesh", "Xform")
+        rp = stage.GetRootLayer().realPath
+        visual.GetReferences().AddReference(os.path.relpath(file, Path(rp).parent).replace(os.sep, "/") if rp else Path(file).as_posix())
+        b._select_physics_variant(visual)
+        b._localize_reset_xforms(visual)
+        off = (-(lo[0] + hi[0]) / 2 * scale[0], -(lo[1] + hi[1]) / 2 * scale[1], -lo[2] * scale[2])
+        b._xf(visual, tuple(map(float, off)), 0.0, tuple(map(float, scale)))
+        b._apply_physics_mode(stage, visual, "static", None)
+        root.GetPrim().SetCustomDataByKey("crossbot:visual_model", "PalatialSim D00154 espresso machine, CC-BY-4.0; scaled stand-in, NOT DeLonghi Magnifica")
     bt = spec["buttons"]
     if not articulated:
         for lab, x in zip(bt["labels"], bt["x"]):
@@ -228,6 +252,14 @@ def build_stand(stage, path, setup, mats):
         b._cyl(stage, f"{path}/gear_joint_{i}", tuple(p1), r + 0.012, 0.05, "X" if abs(zax[2]) > 0.7 else "Z", mats["stand"], collide=True)
     tip = np.array(sp["tip"]); cam = np.array(sp["camera"])
     b._cyl(stage, f"{path}/ball_head", tuple((tip + cam) / 2), 0.018, float(np.linalg.norm(cam - tip)) * 0.9, "Z", mats["stand"])
+    # D435i body (90 x 25 x 25 mm) on the ball head, long axis horizontal, looking at the target
+    look = np.array(sp["look_at"]) - cam; look /= np.linalg.norm(look)
+    body = UsdGeom.Cube.Define(stage, f"{path}/d435i_body"); body.CreateSizeAttr(1.0)
+    xf = UsdGeom.Xformable(body); xf.ClearXformOpOrder()
+    xf.AddTranslateOp().Set(Gf.Vec3d(*map(float, cam)))
+    q = Gf.Rotation(Gf.Vec3d(0, 0, -1), Gf.Vec3d(*map(float, look))).GetQuat()
+    xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Quatd(q)); xf.AddScaleOp().Set(Gf.Vec3f(0.090, 0.025, 0.025))
+    b._bind(body.GetPrim(), mats["stand"])
     return sp
 
 

@@ -14,20 +14,20 @@
   "left": {
    "base_xy": [
     -0.5,
-    0.25
+    0.387
    ],
    "pedestal_height": 0.0,
    "yaw_deg": -60.0,
-   "source": "placeholder from photo; reach-limited so both arms share a central workspace; pedestal removed (user 2026-11-11: real setup has no pedestals, arm bases sit directly on the table top)"
+   "source": "PROVISIONAL (user 2026-11-11 23:52: bases at the table edge, not inset). Base plate (UFactory mounting plate 185x136 mm, CAD uploads/files/5tyv9dhhu) flush with the back edge: y = 0.455-0.068. Lateral +/-0.5 m kept (coordinator 00:03: edge, not extreme corners); not measured."
   },
   "right": {
    "base_xy": [
     0.5,
-    0.25
+    0.387
    ],
    "pedestal_height": 0.0,
    "yaw_deg": -120.0,
-   "source": "placeholder mirror of left; pedestal removed (user 2026-11-11: real setup has no pedestals, arm bases sit directly on the table top)"
+   "source": "PROVISIONAL (user 2026-11-11 23:52: bases at the table edge, not inset). Base plate (UFactory mounting plate 185x136 mm, CAD uploads/files/5tyv9dhhu) flush with the back edge: y = 0.455-0.068. Lateral +/-0.5 m kept (coordinator 00:03: edge, not extreme corners); not measured."
   }
  },
  "home_joints_deg": [

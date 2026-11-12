@@ -709,28 +709,29 @@
   }
  },
  "coffee_machine": {
-  "model": "De'Longhi Magnifica ESAM3300 procedural stand-in (279 x 389 x 367 mm, manufacturer dimensions)",
+  "model": "SimReady stainless espresso machine D00154 scaled to ESAM3300 envelope; NOT an exact Magnifica",
   "prim": "/World/Props/coffee_machine/asset",
   "pos": [
-   4.684,
-   11.511,
+   4.74,
+   10.964,
    0.9
   ],
-  "facing_deg": -90.0,
-  "placement": "far-left corner of the xArm table (operator view), back edge, front towards the operator",
+  "facing_deg": 0.0,
+  "placement": "option A: south-west corner of the xArm table (south = operator edge, west = operator's left), front facing +x towards the arms",
+  "visual_model": "SimReady PalatialSim D00154 espresso machine (CC-BY-4.0) scaled to the ESAM3300 envelope; stand-in, not a Magnifica",
   "dims_m": [
    0.279,
    0.389,
    0.367
   ],
   "spout": [
-   4.684,
-   11.364,
+   4.886,
+   10.964,
    1.05
   ],
   "cup_place": [
-   4.684,
-   11.364,
+   4.886,
+   10.964,
    0.932
   ],
   "max_cup_height_m": 0.109,
@@ -739,8 +740,8 @@
    {
     "label": "power",
     "pos": [
-     4.607,
-     11.351,
+     4.899,
+     10.887,
      1.273
     ],
     "link": "/World/Props/coffee_machine/asset/btn_power",
@@ -749,8 +750,8 @@
    {
     "label": "one_cup",
     "pos": [
-     4.638,
-     11.351,
+     4.899,
+     10.918,
      1.273
     ],
     "link": "/World/Props/coffee_machine/asset/btn_one_cup",
@@ -759,8 +760,8 @@
    {
     "label": "two_cups",
     "pos": [
-     4.669,
-     11.351,
+     4.899,
+     10.949,
      1.273
     ],
     "link": "/World/Props/coffee_machine/asset/btn_two_cups",
@@ -769,8 +770,8 @@
    {
     "label": "hot_water_steam",
     "pos": [
-     4.7,
-     11.351,
+     4.899,
+     10.98,
      1.273
     ],
     "link": "/World/Props/coffee_machine/asset/btn_hot_water_steam",
@@ -779,8 +780,8 @@
    {
     "label": "rinse",
     "pos": [
-     4.731,
-     11.351,
+     4.899,
+     11.011,
      1.273
     ],
     "link": "/World/Props/coffee_machine/asset/btn_rinse",
@@ -789,8 +790,8 @@
    {
     "label": "ground_coffee",
     "pos": [
-     4.762,
-     11.351,
+     4.899,
+     11.042,
      1.273
     ],
     "link": "/World/Props/coffee_machine/asset/btn_ground_coffee",
@@ -815,28 +816,36 @@
   {
    "id": "mug_1",
    "pos": [
-    5.2,
-    11.17,
+    5.15,
+    11.3,
     0.9
    ]
   },
   {
    "id": "mug_2",
    "pos": [
-    5.7,
-    11.17,
+    5.05,
+    11.2,
+    0.9
+   ]
+  },
+  {
+   "id": "mug_3",
+   "pos": [
+    5.23,
+    11.13,
     0.9
    ]
   }
  ],
  "tray_pickup": {
   "tray_pos": [
-   5.4,
-   10.98,
+   5.8,
+   11.1,
    0.9
   ],
   "robot_pose": [
-   5.4,
+   5.8,
    10.35,
    90.0
   ]

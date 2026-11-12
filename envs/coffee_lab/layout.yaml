@@ -54,7 +54,8 @@ door_physics: {panel_thickness: 0.045, panel_mass: 22.0, closer_stiffness: 0.25,
 assets:
   # The lab's machine is a De'Longhi Magnifica (ESAM3300-class). No Magnifica exists in NVIDIA SimReady (searched
   # 2026-11-11), so this is a PROCEDURAL STAND-IN with the manufacturer's outer dimensions; see docs/COFFEE_LAB.md.
-  magnifica: {source: procedural, builder: coffee_station.build_magnifica, license: "generated geometry (no third-party asset)", dims: [0.279, 0.389, 0.367], front_yaw: -90, desc: "De'Longhi Magnifica ESAM3300 procedural stand-in (279 x 389 x 367 mm, manufacturer dimensions)"}
+  espresso_visual: {source: simready, url: "https://huggingface.co/datasets/PalatialSim/palatial-nv-asset-library/blob/69a87329036cec0440403351c12230970c4e67d8/D00154/simready_usd/D00154.usd", license: CC-BY-4.0, dims: [0.174, 0.415, 0.304], front_yaw: -90, desc: "Textured stainless espresso machine with portafilter and steam wand; stand-in, NOT Magnifica"}
+  magnifica: {source: procedural, builder: coffee_station.build_magnifica, license: "generated geometry (no third-party asset)", dims: [0.279, 0.389, 0.367], front_yaw: -90, desc: "SimReady stainless espresso machine D00154 scaled to ESAM3300 envelope; NOT an exact Magnifica"}
   mug_red:        {source: simready, url: "https://huggingface.co/datasets/nvidia/simready-assets/blob/653d91e182011f357cf1644013cc94ddf194d349/dishware_mug_coffee_a01/simready_usd/sm_dishware_mug_coffee_a01_01.usd", license: CC-BY-4.0, dims: [0.121, 0.081, 0.097], front_yaw: 0, desc: "Red ceramic coffee mug"}
   mug_white:      {source: simready, url: "https://huggingface.co/datasets/PalatialSim/palatial-nv-asset-library/blob/69a87329036cec0440403351c12230970c4e67d8/D00160/simready_usd/D00160.usd", license: CC-BY-4.0, dims: [0.097, 0.068, 0.080], front_yaw: 0, desc: "Plain white ceramic mug"}
   tray:           {source: simready, url: "https://huggingface.co/datasets/PalatialSim/palatial-nv-asset-library/blob/69a87329036cec0440403351c12230970c4e67d8/D00951/simready_usd/D00951.usd", license: CC-BY-4.0, dims: [0.448, 0.329, 0.064], front_yaw: -90, desc: "Wooden serving tray with cut-out handles"}
@@ -135,15 +136,17 @@ xarm_station:                  # moved to the north-east corner (user 2026-11-11
   pos: [5.45, 11.25]
   yaw: 0
   items:                       # station-local [x, y]; z = table top from setup.json (+x = operator's right, +y = back edge)
-    # De'Longhi Magnifica on the FAR-LEFT corner of the xArm table as seen by the operator (user 2026-11-11 23:12,
-    # confirmed: table corner, not lab corner): back face on the back edge, left side 10 mm from the left edge, front
-    # (spout, drip tray, top-front buttons) facing the operator / workspace. Reachable by the LEFT arm only; see
-    # docs/COFFEE_LAB.md for the measured reach.
-    - {id: coffee_machine, asset: magnifica, pos: [-0.7655, 0.2605], facing: -90, physics: static, semantic: coffee_machine}
-    - {id: mug_1, asset: mug_white, pos: [-0.25, -0.08], facing: 0, physics: dynamic, mass: 0.30, semantic: cup}
-    - {id: mug_2, asset: mug_red, pos: [0.25, -0.08], facing: 0, physics: dynamic, mass: 0.35, semantic: cup}
-    - {id: tray, asset: tray, pos: [-0.05, -0.27], facing: -90, physics: dynamic, mass: 0.9, semantic: tray}
-  serving: {tray_pickup_robot_pose: [5.40, 10.35, 90]}
+    # Option A selected by the user (2026-11-11 23:55): SOUTH-WEST table corner (south = operator/front edge, west =
+    # operator's left), rotated 90 deg ANTICLOCKWISE from the 23:40 pose -> front (spout, drip tray, panel) faces +x,
+    # towards the arms' shared workspace. Visual: SimReady stainless espresso machine scaled to the ESAM3300 envelope
+    # (stand-in, not a Magnifica); pressable buttons + spout pose from coffee_station.py.
+    - {id: coffee_machine, asset: magnifica, pos: [-0.7105, -0.2855], facing: 0, physics: static, semantic: coffee_machine}
+    - {id: mug_1, asset: mug_white, pos: [-0.30, 0.05], facing: 0, physics: dynamic, mass: 0.30, semantic: cup}
+    - {id: mug_2, asset: mug_red, pos: [-0.40, -0.05], facing: 0, physics: dynamic, mass: 0.35, semantic: cup}
+    - {id: mug_3, asset: mug_white, pos: [-0.22, -0.12], facing: 30, physics: dynamic, mass: 0.30, semantic: cup}
+    - {id: tray, asset: tray, pos: [0.35, -0.15], facing: -90, physics: dynamic, mass: 0.9, semantic: tray}
+  handover_spot: {pos: [0.0, 0.10], radius: 0.06, note: "cup set down by arm A, picked by arm B"}
+  serving: {tray_pickup_robot_pose: [5.80, 10.35, 90]}
 
 people:                        # guests (static, posed); capsule colliders so lidar/physics see them
   - {id: guest_1, asset: person_f_business, seat: chair_a_w1, pose: sit}
