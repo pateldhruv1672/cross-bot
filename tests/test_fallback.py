@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import numpy as np
 import pytest
 
-from crossbot.agent.actuation import ActuatorGate
+from crossbot.agent.actuation import ActuatorGate, Fence
 from crossbot.fallback import BudgetExceeded, CodePolicyFallback, FallbackTrigger, SandboxError, run_program, validate_program
 from crossbot.fallback.agent import record_fallback_event
 from crossbot.fallback.api import PrimitiveFailed
@@ -142,6 +142,7 @@ class FakePlanner:
 class Ctx:
     robot = "xarm7_bimanual"
     fallback_execution = True
+    backend_mode = "simulation"
 
     def __init__(self, body, gate, perception_ok=True, privileged=False, t=100.0):
         self.body_raw, self.body, self.t = body, gate, t
@@ -175,7 +176,11 @@ class Ctx:
 @pytest.fixture
 def cell(tmp_path):
     body = FakeBody()
-    gate = ActuatorGate("xarm7_bimanual", body, state_dir=str(tmp_path / "act"), fence_provider=lambda: None)
+    log = EventLog()
+    log.offer("fallback_test", "test", "operator", recipient="xarm7_bimanual")
+    claim = log.claim("fallback_test", "xarm7_bimanual", [], lease_s=3600)
+    fence = Fence(log, "fallback_test", "xarm7_bimanual", claim["token"])
+    gate = ActuatorGate("xarm7_bimanual", body, state_dir=str(tmp_path / "act"), fence_provider=lambda: fence)
     yield body, gate
     gate.close()
 
@@ -380,3 +385,71 @@ def test_execution_requires_gate_stop_fence_and_enable(tmp_path):
             gate.close()
     body = NoStop(); gate = ActuatorGate("x3", body, state_dir=str(tmp_path / "a3"), fence_provider=lambda: None)
     assert "stop" in execution_blocker(Ctx(body, gate)); gate.close()
+
+
+@pytest.mark.parametrize("changes,expected", [
+    ({"robot_id": "g1"}, "another robot"),
+    ({"sensor_id": "head_d435i"}, "unrequested sensor"),
+    ({"stamp_s": None}, "timestamp"),
+    ({"stamp_s": float("nan")}, "timestamp"),
+    ({"stamp_s": 102.0}, "future timestamp"),
+    ({"centroid_m": [float("nan"), 0, 1]}, "position"),
+    ({"covariance_m2": [[float("nan"),0,0],[0,0,0],[0,0,0]]}, "covariance"),
+    ({"covariance_m2": [[-0.01,0,0],[0,0,0],[0,0,0]]}, "positive semidefinite"),
+    ({"covariance_m2": [[1,0.2,0],[0,1,0],[0,0,1]]}, "covariance"),
+    ({"map_frame": "other_map"}, "frame"),
+    ({"obs_id": None}, "observation id"),
+])
+def test_perception_invalid_contract_records_refused(cell, changes, expected):
+    body, gate = cell
+    ctx = Ctx(body, gate)
+    r = rec("white cup", [0.3, 0.1, 0.8], **changes)
+    ctx.perceive = lambda *a: [r]
+    with pytest.raises(PrimitiveFailed, match=expected):
+        perceive(ctx, "detect", "white cup", ["bird_eye"])
+
+
+def test_gate_none_stale_foreign_fence_and_hardware_refused(cell):
+    from crossbot.fallback.api import execution_blocker
+    body, gate = cell
+    ctx = Ctx(body, gate)
+    assert execution_blocker(ctx) is None
+    provider = gate.fence_provider
+    ctx.backend_mode = "hardware"
+    assert "no hardware" in execution_blocker(ctx)
+    ctx.backend_mode = "simulation"
+    gate.fence_provider = lambda: None
+    assert "no active claim" in execution_blocker(ctx)
+    gate.fence_provider = provider
+    fence = provider()
+    fence.log.release(fence.task_id, fence.agent, fence.token)
+    assert "active claim refused" in execution_blocker(ctx)
+    gate.fence_provider = lambda: Fence(fence.log, fence.task_id, "g1", fence.token)
+    assert "another robot" in execution_blocker(ctx)
+
+
+@pytest.mark.parametrize("code", [
+    "x = 'a'\nfor i in range(30):\n    x = x + x",
+    "x = [1]\nfor i in range(30):\n    x += x",
+    "x = 100\nfor i in range(100):\n    x *= x",
+    "s = '%1000000000s' % 'a'",
+    "s = f'{1:1000000000}'",
+    "for move in range(5):\n    pass",
+])
+def test_sandbox_more_resource_and_shadowing_refusals(code):
+    with pytest.raises(SandboxError):
+        run_program(code, API)
+
+
+def test_dispatch_exception_after_motion_is_ambiguous_never_regenerated(cell):
+    body, gate = cell
+    def execute(step):
+        body.steps.append(step)
+        raise RuntimeError("connection lost after command")
+    body.execute = execute
+    vlm = scripted("move_to('right', [0.3, 0.1, 1.0])")
+    fb = CodePolicyFallback(xarm_factory(FakePlanner(body)), vlm)
+    res = fb.run(Ctx(body, gate), "move_arm_to", {"arm": "right", "target": "tray"}, "timeout")
+    assert res["status"] == "ambiguous" and len(vlm.calls) == 1 and len(body.steps) == 1
+    assert "outcome unknown" in res["reason"]
+    assert gate.journal.unresolved()                    # dispatch intent remains for fresh-observation reconciliation

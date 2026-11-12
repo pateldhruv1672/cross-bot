@@ -122,9 +122,14 @@ class RobotAPI:
         why = execution_blocker(self.ctx)
         if why:
             raise PrimitiveFailed(prim, f"execution disabled: {why}")
-        res = body.execute(step)                          # ActuatorGate: {success, failure_reason, not_executed?, ambiguous?, cmd_id?}
+        before = self.actuated
+        self.actuated = True                               # dispatch can move and then throw; never regenerate in that case
+        try:
+            res = body.execute(step)                      # ActuatorGate: {success, failure_reason, not_executed?, ambiguous?, cmd_id?}
+        except Exception as e:
+            raise PrimitiveFailed(prim, "dispatch outcome unknown: " + type(e).__name__, actuated=True) from None
         moved = (not res.get("not_executed")) or bool(res.get("ambiguous"))
-        self.actuated = self.actuated or moved
+        self.actuated = before or moved
         cid = res.get("cmd_id") or res.get("ambiguous")
         if cid:
             self.commands.append(cid)
@@ -143,12 +148,26 @@ def execution_blocker(ctx) -> Optional[str]:
     body = getattr(ctx, "body", None)
     if body is None or not hasattr(body, "execute"):
         return "no actuator gate in the context"
-    if not (hasattr(body, "journal") and hasattr(body, "reconcile")):
-        return "ctx.body is not an ActuatorGate (no journal / reconciliation)"
+    from crossbot.agent.actuation import ActuatorGate
+    if not isinstance(body, ActuatorGate):
+        return "ctx.body is not an ActuatorGate"
     if not callable(getattr(getattr(body, "body", None), "stop", None)):
         return "backend under the gate has no acknowledged stop()"
     if getattr(body, "fence_provider", None) is None:
         return "gate has no claim fence (stale-session rejection)"
+    try:
+        fence = body.fence_provider()
+        if fence is None:
+            return "gate fence provider returned no active claim"
+        if fence.agent != body.robot or fence.agent != getattr(ctx, "robot", None):
+            return "active claim belongs to another robot"
+        why = fence.check()
+        if why:
+            return "active claim refused: " + why
+    except Exception as e:
+        return "cannot verify active claim: " + type(e).__name__
+    if getattr(ctx, "backend_mode", None) != "simulation":
+        return "only explicitly labelled simulation execution is enabled in this workstream; no hardware motion authorized"
     if getattr(ctx, "fallback_execution", False) is not True:
         return "fallback execution not enabled for this backend by the runtime"
     return None

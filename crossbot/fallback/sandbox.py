@@ -58,7 +58,21 @@ def _capped_range(*a):
     return r
 
 
+def _cap_add(a, b):
+    if isinstance(a, (str, list, tuple)) and isinstance(b, type(a)) and len(a) + len(b) > MAX_SEQ:
+        raise BudgetExceeded("sequence concatenation too large")
+    return a + b
+
+
+def _cap_mod(a, b):
+    if isinstance(a, str):
+        raise SandboxError("percent string formatting is not allowed")
+    return a % b
+
+
 def _cap_mul(a, b):
+    if isinstance(a, int) and isinstance(b, int) and a.bit_length() + b.bit_length() > 4096:
+        raise BudgetExceeded("integer multiplication too large")
     for x, n in ((a, b), (b, a)):
         if isinstance(x, (str, list, tuple)) and isinstance(n, int) and len(x) * max(n, 0) > MAX_SEQ:
             raise BudgetExceeded("sequence repetition too large")
@@ -68,9 +82,16 @@ def _cap_mul(a, b):
 class _MulGuard(ast.NodeTransformer):
     def visit_BinOp(self, node):
         self.generic_visit(node)
-        if isinstance(node.op, ast.Mult):
-            return ast.copy_location(ast.Call(func=ast.Name("__cap_mul", ast.Load()), args=[node.left, node.right], keywords=[]), node)
+        helper = {ast.Mult: "__cap_mul", ast.Add: "__cap_add", ast.Mod: "__cap_mod"}.get(type(node.op))
+        if helper:
+            return ast.copy_location(ast.Call(func=ast.Name(helper, ast.Load()), args=[node.left, node.right], keywords=[]), node)
         return node
+
+    def visit_AugAssign(self, node):
+        if not isinstance(node.target, ast.Name):
+            raise SandboxError("augmented assignment requires a plain variable")
+        expr = ast.BinOp(left=ast.Name(node.target.id, ast.Load()), op=node.op, right=node.value)
+        return ast.copy_location(ast.Assign(targets=[node.target], value=self.visit_BinOp(expr)), node)
 
 
 def strip_code_fences(code: str) -> str:
@@ -101,6 +122,17 @@ def validate_program(code: str, callables: Iterable[str], allow_defs: bool = Fal
             why = _REASON.get(type(node), f"{type(node).__name__} is not allowed")
             raise SandboxError(f"line {getattr(node, 'lineno', '?')}: {why}")
     for node in nodes:                                    # pass 2: definitions, names, calls
+        if isinstance(node, ast.Constant):
+            if isinstance(node.value, str) and len(node.value) > MAX_SEQ:
+                raise BudgetExceeded("string literal too large")
+            if isinstance(node.value, int) and node.value.bit_length() > 4096:
+                raise BudgetExceeded("integer literal too large")
+        if isinstance(node, ast.FormattedValue) and node.format_spec is not None:
+            raise SandboxError("f-string format specifications are not allowed")
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store) and node.id in known:
+            raise SandboxError(f"cannot rebind whitelisted name {node.id!r}")
+        if isinstance(node, (ast.FunctionDef, ast.arg)) and (getattr(node, "name", None) or getattr(node, "arg", "")) in known:
+            raise SandboxError("cannot shadow whitelisted function names")
         if isinstance(node, _DEF_ONLY):
             if not allow_defs:
                 raise SandboxError(f"line {getattr(node, 'lineno', '?')}: function definitions are only allowed in generated helper functions")
@@ -140,7 +172,7 @@ def run_program(code: str, api: Dict[str, Callable], max_steps: int = 20_000, ma
     tree = ast.fix_missing_locations(_MulGuard().visit(tree))
     compiled = compile(tree, "<fallback_program>", "exec")
     g: Dict[str, Any] = {"__builtins__": {}}
-    g.update(SAFE_BUILTINS); g["range"] = _capped_range; g["__cap_mul"] = _cap_mul
+    g.update(SAFE_BUILTINS); g["range"] = _capped_range; g["__cap_mul"] = _cap_mul; g["__cap_add"] = _cap_add; g["__cap_mod"] = _cap_mod
     g.update(variables or {}); g.update(api)
     state = {"steps": 0}
     t0 = clock()
