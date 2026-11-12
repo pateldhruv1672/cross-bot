@@ -165,6 +165,11 @@ class CoffeeStationTask:
             c = UsdGeom.Cylinder.Define(st, TASK_PATH + "/spot"); c.CreateRadiusAttr(sp["radius"]); c.CreateHeightAttr(0.001); c.CreateAxisAttr("Z")
             _set_pose(c.GetPrim(), (sp["pos"][0], sp["pos"][1], sp["pos"][2] + 0.0006)); c.CreateDisplayColorAttr([Gf.Vec3f(0.92, 0.92, 0.9)])
 
+        if "handover_spot" in fx:     # serving workflow: cork coaster where arm A leaves the cup for arm B
+            hs = fx["handover_spot"]
+            c = UsdGeom.Cylinder.Define(st, TASK_PATH + "/handover_spot"); c.CreateRadiusAttr(hs["radius"]); c.CreateHeightAttr(0.002); c.CreateAxisAttr("Z")
+            _set_pose(c.GetPrim(), (hs["pos"][0], hs["pos"][1], hs["pos"][2] + 0.0011)); c.CreateDisplayColorAttr([Gf.Vec3f(0.62, 0.45, 0.30)])
+
     def add_object(self, o: Dict) -> str:
         st = self.stage; path = f"{TASK_PATH}/{o['id']}"
         root = UsdGeom.Xform.Define(st, path); _set_pose(root.GetPrim(), o["pos"], o["yaw_deg"])

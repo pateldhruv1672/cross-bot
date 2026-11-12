@@ -9,6 +9,9 @@ import json, math, sys
 from pathlib import Path
 from typing import Dict, List, Optional
 import numpy as np
+
+TRAY_BASE_M = 0.008          # tray floor thickness (coffee_station_task tray base box): objects rest on it, not on the rims
+HANDOVER_REACH_M = 0.62      # xArm-7 reach ~0.70 m; keep handover grasps away from the limit
 import yaml
 from . import objects as O
 
@@ -95,10 +98,11 @@ class SceneSampler:
         tray = {"pos": [float(tn[0]), float(tn[1]), top], "size": [0.40, 0.28, 0.018], "yaw_deg": float(rng.uniform(-10, 10))}
         out["fixtures"]["tray"] = tray; placed.append((tn, 0.22))
         # handover spot between the arms (serving workflow): coaster-sized marker, reachable by both arms
-        hs = None
-        for _ in range(200):
-            c = np.array([rng.uniform(-0.12, 0.12), rng.uniform(-0.22, -0.02)])
-            if self._free(c, 0.06, placed):
+        hs = None                 # anywhere both arms reach comfortably (<= HANDOVER_REACH_M from each base, layout-adaptive)
+        bases = [np.asarray(b, float) for b in self.geo["arm_bases"].values()]
+        for _ in range(400):
+            c = np.array([rng.uniform(-0.15, 0.15), rng.uniform(*WORK["y"])])
+            if all(np.linalg.norm(c - b) <= HANDOVER_REACH_M for b in bases) and self._free(c, 0.06, placed):
                 hs = c; break
         if hs is not None:
             out["fixtures"]["handover_spot"] = {"pos": [float(hs[0]), float(hs[1]), top], "radius": 0.055}
@@ -143,7 +147,7 @@ class SceneSampler:
             elif to == "under_spout":
                 goal = {"type": "place", "xy": spout.tolist(), "z_base": spout_z}
             elif to == "tray":
-                gp = tn + rng.uniform(-0.06, 0.06, 2) * np.array([1, 0.5]); goal = {"type": "place", "xy": gp.tolist(), "z_base": top + tray["size"][2]}
+                gp = tn + rng.uniform(-0.06, 0.06, 2) * np.array([1, 0.5]); goal = {"type": "place", "xy": gp.tolist(), "z_base": top + TRAY_BASE_M}
             elif to == "mat" and "mat" in out["fixtures"]:
                 goal = {"type": "place", "xy": out["fixtures"]["mat"]["pos"][:2], "z_base": top + 0.004}
             elif to == "counter_spot":

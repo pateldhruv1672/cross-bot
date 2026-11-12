@@ -73,6 +73,7 @@ class PlannerService:
         # would make every start state "in collision". It never moves, so drop it from world collision (self-collision
         # with the rest of the arm is unaffected).
         self.mp.disable_link_collision(["link_base"])
+        self._attached = False
         self.joint_names = list(self.mp.joint_names)
         self.dof = len(self.joint_names)
 
@@ -133,10 +134,16 @@ class PlannerService:
         return {"dt": dt, "q": pos[:n, :7].cpu().numpy().round(6).tolist()}
 
     def _prep(self, side, obstacles, other_spheres, attach: Optional[Dict], q_start):
+        if self._attached:                       # detach BEFORE swapping the world: detach re-enables the named obstacle
+            try:
+                self.mp.attachment_manager.detach()
+            except Exception:
+                pass
+            self._attached = False
         self.mp.update_world(self._scene(side, obstacles + ([attach["box"]] if attach else []), other_spheres))
-        self.mp.attachment_manager.detach() if hasattr(self.mp.attachment_manager, "detach") else None
         if attach:     # carried object: obstacle by name -> spheres on attached_object at the current joints
             self.mp.attachment_manager.attach_from_scene(self._js(q_start), [attach["box"]["name"]], link_name="attached_object")
+            self._attached = True
 
     # ---------------------------------------------------------------- ops
     def plan_pose(self, side, q_start, goal, obstacles, other_spheres=None, attach=None, max_attempts=8):
