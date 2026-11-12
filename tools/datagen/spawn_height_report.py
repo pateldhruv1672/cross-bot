@@ -47,6 +47,8 @@ def main(argv=None):
     ap.add_argument("--layouts", default="", help="comma list of layout ids (default: all L0-L7, R0-R7)")
     ap.add_argument("--jitter", type=float, default=0.008, help="SceneSampler under-spout xy jitter half-range (m)")
     ap.add_argument("--clearance", type=float, default=None)
+    ap.add_argument("--random", type=int, default=0, help="N uniform jitter samples per layout x scale (SceneSampler: uniform +-jitter per axis) instead of centre + 4 corners")
+    ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--yaws", default="0", help="cup yaw values (deg); D00864 colliders are near-symmetric")
     a = ap.parse_args(argv)
     from pxr import Usd, UsdGeom
@@ -76,11 +78,13 @@ def main(argv=None):
                 sig = hashlib.sha256(np.round(np.vstack([o.points for o in obj]), 9).tobytes()).hexdigest()[:16]
                 fills[fill] = {"collider_points_sha": sig, "usd": b["usd"], "derived_usd_sha256_config": b.get("derived_usd_sha256")}
             obj = SH.object_shapes_from_usd(cups[(s, "empty")]["usd"])
-            for jx, jy in ((0, 0), (-1, -1), (-1, 1), (1, -1), (1, 1)):
+            rng = np.random.default_rng([a.seed, int(s * 100), sum(map(ord, lay['id']))])
+            jits = [tuple(v) for v in rng.uniform(-1, 1, (a.random, 2))] if a.random else ((0, 0), (-1, -1), (-1, 1), (1, -1), (1, 1))
+            for jx, jy in jits:
                 xy = [cp[0] + jx * a.jitter, cp[1] + jy * a.jitter]
                 for yaw in [float(v) for v in a.yaws.split(",") if v.strip()]:
                     r = SH.plan_spawn(obj, shapes, xy, float(cp[2]), yaw_deg=yaw, frame_base_z=0.0, clearance=clearance)
-                    rows.append({"layout": lay["id"], "side": lay["side"], "pose": lay["pose"], "scale": s, "jitter": [jx * a.jitter, jy * a.jitter],
+                    rows.append({"layout": lay["id"], "side": lay["side"], "pose": lay["pose"], "scale": s, "jitter": [round(float(jx * a.jitter), 6), round(float(jy * a.jitter), 6)],
                                  "yaw_deg": yaw, "cup_place": cp, "fills_collider_identity": fills, **{k: r.get(k) for k in (
                                      "ok", "reason", "legacy_signed_gap_m", "spawn_base_z", "spawn_signed_gap_m", "delta_from_nominal_m",
                                      "active_supports", "support_height_under_footprint", "footprint_points", "footprint_unsupported",
