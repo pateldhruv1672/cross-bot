@@ -78,3 +78,27 @@ def test_fail_nth_hook_fails_only_that_dispatch(tmp_path):
     b.fail_nth["press"] = 2
     outs = [b.execute({"action": "press", "target": "coffee_machine", "args": {}})["success"] for _ in range(3)]
     assert outs == [True, False, True]
+
+
+# Regressions from the held-out S13 run at 3b8b976 (v1 rule mis-attributed these; v2 = time-ordered latest failure).
+def test_v2_takeover_refusal_after_restart_beats_the_earlier_process_crash():
+    r = S.run_e4_scenario("F5_g1_crash_restart_takeover_refused", S.E4_SCENARIOS()["F5_g1_crash_restart_takeover_refused"], S.E4_PARAMS[1])
+    assert r["per_stage"] == {"robot": "g1", "task_kind": "deliver_tray", "stage": "takeover", "cause": "takeover_refused"}
+
+
+def test_v2_failed_continuation_is_attributed_to_the_continuing_robot():
+    r = S.run_e4_scenario("F4_go2_crash_survey_continued", S.E4_SCENARIOS()["F4_go2_crash_survey_continued"], S.E4_PARAMS[1])
+    if r["e4"]["completed"]:
+        pytest.skip("continuation completed in this run")
+    assert r["per_stage"]["robot"] == "g1" and r["per_stage"]["cause"] == "success_not_verified"
+
+
+def test_v1_rule_is_still_selectable():
+    import crossbot.runtime.attribution as A
+    old = A.ORDER
+    try:
+        A.ORDER = "v1"
+        r = S.run_e4_scenario("F5_g1_crash_restart_takeover_refused", S.E4_SCENARIOS()["F5_g1_crash_restart_takeover_refused"], S.E4_PARAMS[1])
+        assert r["per_stage"]["stage"] == "process"          # the pre-registered rule's documented error
+    finally:
+        A.ORDER = old

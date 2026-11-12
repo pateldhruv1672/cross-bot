@@ -428,7 +428,8 @@ def run_e4_scenario(name: str, sc: Dict[str, Any], params: Dict[str, Any], max_r
                "recovered_found": rec_found, "recovered_hit": {"per_stage": recovered_hit, "terminal_event": not rec_truth, "outcome_only": not rec_truth},
                "secondary_hit": (sc.get("secondary") in [s["cause"] for s in ((att["attribution"] or {}).get("secondary") or [])]) if sc.get("secondary") else None,
                "e4": att["e4"], "tasks": [(t.get("kind") or t.get("task_kind"), t["status"], t.get("claimed_by"), t.get("rejected_by")) for t in tasks],
-               "robot_errors": errors, "phase": phase}
+               "robot_errors": errors, "phase": phase, "attribution_order": __import__("crossbot.runtime.attribution", fromlist=["ORDER"]).ORDER,
+               "raw": {"events": evs, "journals": f.journals(), "tasks": tasks}}
         return out
     finally:
         f.close()
@@ -484,7 +485,10 @@ def main(argv=None):
     ap.add_argument("--tasks", default="")
     ap.add_argument("--seed0", type=int, default=1000)
     ap.add_argument("--temperature", type=float, default=0.0)
+    ap.add_argument("--attribution", default="time", choices=["time", "v1"], help="attribution selection rule (v1 = pre-registered)")
     a = ap.parse_args(argv)
+    from ..runtime import attribution as _A
+    _A.ORDER = a.attribution
     if a.what == "e4":
         r = run_e4(a.out); print(json.dumps(r["summary"], indent=1, default=str))
     elif a.what == "graphdiff":

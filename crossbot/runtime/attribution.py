@@ -25,6 +25,7 @@ from collections import defaultdict
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 TERMINAL = {"completed", "failed", "cancelled", "expired", "rejected"}
+ORDER = "time"            # "time" = v2 (default after the held-out finding); "v1" = the pre-registered selection rule
 STEP_RE = re.compile(r"^step (\d+) ([a-z_]+)")
 
 CAUSES = (  # ordered: first match wins (reason text -> cause class)
@@ -147,7 +148,7 @@ def _event_records(task: str, evs: List[Dict[str, Any]]) -> List[Dict[str, Any]]
     recs = []
     for e in evs:
         k, prod, why = e.get("kind"), e.get("producer"), e.get("reason") or ""
-        base = {"robot": prod, "task": task, "seq": e.get("seq"), "source": "event"}
+        base = {"robot": prod, "task": task, "seq": e.get("seq"), "t": e.get("client_stamp"), "source": "event"}
         if k == "offer":
             recs.append(dict(base, stage="offer", outcome="ok", cause=None, detail=""))
         elif k == "claim":
@@ -192,6 +193,13 @@ def attribute_request(events: List[Dict[str, Any]], root: str, journals: Optiona
     journals = journals or {}
     snap = {(t.get("task_id") or t.get("id")): t for t in (tasks or [])}
     tree = request_tree(events, root)
+    # system events (lease_expired, expire) carry no client stamp: give them the time of the preceding event (by seq)
+    tmap, last_t = {}, None
+    for e in sorted(events, key=lambda e: e.get("seq") or 0):
+        if e.get("client_stamp") is not None:
+            last_t = float(e["client_stamp"])
+        tmap[e.get("seq")] = last_t
+    events = [dict(e, client_stamp=tmap.get(e.get("seq"))) if e.get("client_stamp") is None else e for e in events]
     per_task = []
     stages_all: List[Dict[str, Any]] = []
     acts_all = []
@@ -210,6 +218,8 @@ def attribute_request(events: List[Dict[str, Any]], root: str, journals: Optiona
         merged = recs + [dict(j, kind=kind) for j in jrecs]
         for m in merged:
             m.setdefault("kind", kind)
+        if ORDER == "time":                  # v2: one timeline across the shared log (client stamp) and robot journals
+            merged.sort(key=lambda m: (m.get("t") is None, m.get("t") or 0.0, 0 if m["source"] == "journal" else 1))
         stages_all += merged
         per_task.append({"task": tid, "kind": kind, "status": status, "claimants": claimants, "distinct_claimants": len(dict.fromkeys(claimants)),
                          "records": merged, "actuations": acts})
@@ -231,11 +241,21 @@ def attribute_request(events: List[Dict[str, Any]], root: str, journals: Optiona
         bad = terminal_fail or next((t for t in per_task if t["status"] != "completed"), None)
         if bad is not None:
             fails = [r for r in bad["records"] if r["outcome"] == "fail"]
-            # most specific record: a journal step/fallback failure of the last claimant beats the bare fail event
             last_claimant = bad["claimants"][-1] if bad["claimants"] else None
-            jf = [r for r in fails if r["source"] == "journal" and r["stage"].startswith(("step:", "executive:", "reconcile:"))
-                  and (last_claimant is None or r["robot"] == last_claimant)]
-            pick = jf[0] if jf else (fails[-1] if fails else None)
+            if ORDER == "time":
+                # v2 (post hoc, docs/results/strategies/S13_*): the LATEST failure on the shared timeline decides; if it is
+                # the bare fail event of a step/executive, the same robot's journal record of that stage carries the root cause
+                pick = fails[-1] if fails else None
+                if pick is not None and pick["source"] == "event":
+                    same = [r for r in fails if r["source"] == "journal" and r["robot"] == pick["robot"]
+                            and (r["stage"] == pick["stage"] or (pick["stage"] == "executive" and r["stage"].startswith("executive:")))]
+                    pick = same[-1] if same else pick
+            else:
+                # v1 (pre-registered 3b8b976): a journal step/executive/reconcile failure of the last claimant beats the
+                # bare fail event, else the last failing record in (events, then journals) order
+                jf = [r for r in fails if r["source"] == "journal" and r["stage"].startswith(("step:", "executive:", "reconcile:"))
+                      and (last_claimant is None or r["robot"] == last_claimant)]
+                pick = jf[0] if jf else (fails[-1] if fails else None)
             if pick is not None:
                 secondary = [r for r in fails if r is not pick and r["source"] == "journal"]
                 attribution = {"robot": pick["robot"], "task": bad["task"], "task_kind": bad["kind"], "stage": _stage_key(pick["stage"]),
