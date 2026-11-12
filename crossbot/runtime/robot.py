@@ -29,6 +29,8 @@ from ..skills.registry import load_registry
 from ..tasks import handover as H
 from ..agent.actuation import call_stop
 from .readiness import require_backend, BackendNotReady, session_dispatch_problem
+from ..memory.filters import MemoryFilter
+from ..memory.view import filtered_view
 
 OBSERVE_SKILLS = {"survey", "inspect", "explore_frontier"}
 SPATIAL = ("reach", "near")
@@ -226,8 +228,16 @@ class RobotRuntime:
         rf = retriever_factory or (lambda: None)
         local = MemoryGraph()
         b = self.body = GuardedBody(body, robot, canvas, self.state, clock)
-        self.agent = RobotAgent(self.manifest, b, canvas, self.pinned, retriever=rf(), local=local, analyze_with_vlm=False, clock=clock)
-        self.llm_agent = RobotAgent(self.manifest, b, canvas, llm, retriever=rf(), local=local, analyze_with_vlm=False, clock=clock) if llm else None
+        # Memory evidence admitted for decisions that ALLOW actuation (crossbot/memory/view.py): deployment reads only
+        # measured sources (MemoryFilter.deployment(): no privileged_sim, layout or unknown); privileged_evaluation is the
+        # labelled protocol-test mode whose world facts ARE privileged_sim, so it explicitly admits everything.
+        if execution_mode not in ("deployment", "privileged_evaluation"):
+            raise ValueError("execution_mode must be deployment or privileged_evaluation")
+        self.memory_filter = MemoryFilter.deployment() if execution_mode == "deployment" else MemoryFilter.including_privileged()
+        self.agent = RobotAgent(self.manifest, b, canvas, self.pinned, retriever=rf(), local=local, analyze_with_vlm=False, clock=clock,
+                                memory_filter=self.memory_filter)
+        self.llm_agent = RobotAgent(self.manifest, b, canvas, llm, retriever=rf(), local=local, analyze_with_vlm=False, clock=clock,
+                                    memory_filter=self.memory_filter) if llm else None
         self.caps = sorted(s for s in self.catalog.skills if not skill_gaps(self.resume, s, self.catalog, self.registry))
         self.jitter = claim_jitter_s
         if execution_mode not in ("deployment", "privileged_evaluation"):
@@ -255,6 +265,11 @@ class RobotRuntime:
         self.canvas.g.reload()
         if self.canvas.store is not None:
             self.canvas.ledger = self.canvas.store.load_ledger(self.canvas.ns)
+
+    def mem(self) -> MemoryGraph:
+        """Provenance-filtered view of the shared canvas for decisions that allow actuation (positive preconditions,
+        effects, success, navigation prerequisites). Facts stamped after now are not evidence yet."""
+        return filtered_view(self.canvas.g, self.memory_filter, now=time.time() + 1.0)
 
     def memory_ids(self):
         return set(self.canvas.g.entities) | set(self.canvas.g.regions)
@@ -480,7 +495,7 @@ class RobotRuntime:
                 self.log.reject(a["task"], self.me, "prior claimant may have actuated; partial-task takeover needs fresh backend/operator reconciliation",
                                 token=a["token"], event_id=f"{a['task']}:takeover-refused:{self.me}:{a['token']}")
                 self.state.d["active"] = None; self.state.save(); return
-        res = H.check_atoms(self.canvas.g, k.preconditions, a["env"], time.time(), k.freshness_s)
+        res = H.check_atoms(self.mem(), k.preconditions, a["env"], time.time(), k.freshness_s, block_g=self.canvas.g)
         if res.ok:
             self.log.ack(a["task"], self.me, a["token"], payload={"preconditions_checked": res.checked, "env": res.env, "checked_at": time.time(),
                                                                  "takeover_from": a.get("takeover_from")},
@@ -514,7 +529,7 @@ class RobotRuntime:
         tgt = next((params.get(c.b) for c in spec.pre if c.pred in SPATIAL and c.a == "self" and c.b in params), None)
         if tgt is None or skill in ("navigate_to", "carry"):
             return []
-        near = self.canvas.g.current(self.me, "near")
+        near = self.mem().current(self.me, "near")      # skipping navigation needs trusted evidence of being there
         return [] if (near is not None and near.obj == tgt) else [{"action": "navigate_to", "target": tgt, "args": {}}]
 
     def act(self, a, skill: str, params: Dict[str, Any]) -> Dict[str, Any]:
@@ -530,7 +545,7 @@ class RobotRuntime:
             try:
                 out = self.llm_agent.run(goal, task_id=a["task"], max_steps=len(seq) + 2)
                 self.refresh()
-                if H.effects_hold(self.canvas.g, self.catalog, skill, params, self.me)[0]:
+                if H.effects_hold(self.mem(), self.catalog, skill, params, self.me, block_g=self.canvas.g)[0]:
                     return {"agent": "llm", "history": out.get("history", [])}
                 self.note("llm_unverified", task=a["task"], skill=skill, reason="effects not verified; no automatic pinned replay")
                 return {"agent": "llm", "history": out.get("history", [])}
@@ -581,10 +596,21 @@ class RobotRuntime:
         def fresh_enough(st):
             return measured_after is None or (st is not None and st > float(measured_after))
 
-        facts, stale = [], []
+        facts, stale, untrusted = [], [], []
+        privileged = bool((getattr(self.body.b, "contract", {}) or {}).get("privileged"))
         for f in obs.get("facts", []):
+            # the BACKEND's provenance, never relabelled (same rule as GuardedBody.ingest): privileged adapters are
+            # privileged_sim, otherwise the fact's / observation's own source, else unknown
+            src = "privileged_sim" if privileged else (f.get("source") or obs.get("source") or "unknown")
+            f = {**f, "_source": src}
+            if not self.memory_filter.accepts_evidence(SimpleNamespace(source=src, observer=f.get("observer") or self.me,
+                                                                       valid_from=-math.inf, valid_to=None)):
+                untrusted.append(f); continue
             (facts if fresh_enough(stamp_of(f)) else stale).append(f)
         missing: List[str] = []
+        if untrusted:
+            missing.append(f"ignored {len(untrusted)} observed fact(s) whose provenance this execution mode does not admit "
+                           f"({sorted({x['_source'] for x in untrusted})})")
         if measured_after is not None and stale:
             missing.append(f"ambiguous: {len(stale)} observed fact(s) with stamp not after the action end {measured_after} "
                            f"(adapter sensor clock; observation stamp {obs_stamp}) ignored")
@@ -592,8 +618,13 @@ class RobotRuntime:
         for e in obs.get("entities", []):
             fresh.add_entity(**{k: e[k] for k in ("id", "type", "label", "aliases", "attrs") if k in e})
         for f in facts:
-            fresh.assert_fact(f["subject"], f["predicate"], f["obj"], self.clock(), observer=self.me)
-        ok, ev, held_missing = H.effects_hold(fresh, self.catalog, skill, params, self.me)
+            fresh.assert_fact(f["subject"], f["predicate"], f["obj"], self.clock(), observer=self.me, source=f["_source"])
+        blocking = MemoryGraph()                         # negated effects: any observed fact (trusted or not) still blocks
+        for e in obs.get("entities", []):
+            blocking.add_entity(**{k: e[k] for k in ("id", "type", "label", "aliases", "attrs") if k in e})
+        for f in facts + untrusted:
+            blocking.assert_fact(f["subject"], f["predicate"], f["obj"], self.clock(), observer=self.me, source=f["_source"])
+        ok, ev, held_missing = H.effects_hold(fresh, self.catalog, skill, params, self.me, block_g=blocking)
         missing += held_missing
         measured = set()
         for f in facts:
@@ -793,7 +824,7 @@ class RobotRuntime:
                         self.block(f"{unacked} during {skill} on {a['task']}")
                     return
                 self.refresh()
-                ok, ev, missing = H.effects_hold(self.canvas.g, self.catalog, skill, params, self.me)
+                ok, ev, missing = H.effects_hold(self.mem(), self.catalog, skill, params, self.me, block_g=self.canvas.g)
                 fails = [h.get("failure_reason") for h in r["history"] if not h.get("success")]
                 why = "; ".join(missing + [f for f in fails if f])
                 trigger = self.fallback_trigger(r, ok, time.monotonic() - t_step)
@@ -835,7 +866,7 @@ class RobotRuntime:
             a["step"] = i + 1; self.state.save()                             # robot-local step checkpoint
             self.log.progress(a["task"], self.me, a["token"], payload={"step": i + 1, "of": len(k.recipe), "skill": skill},
                               lease_s=k.lease_s, event_id=f"{a['task']}:step{i + 1}:{self.me}:{a['token']}")
-        res = H.check_atoms(self.canvas.g, k.success, a["env"], time.time(), k.freshness_s)
+        res = H.check_atoms(self.mem(), k.success, a["env"], time.time(), k.freshness_s, block_g=self.canvas.g)
         if not res.ok:
             self.log.fail(a["task"], self.me, a["token"], "success not verified in memory: " + "; ".join(res.missing + res.stale),
                           event_id=f"{a['task']}:fail:{self.me}")
@@ -856,7 +887,7 @@ class RobotRuntime:
     def emit_followons(self, a):
         k = self.pack.handovers[a["kind"]]
         for e in k.emits:
-            res = H.check_atoms(self.canvas.g, e.when, a["env"], time.time())
+            res = H.check_atoms(self.mem(), e.when, a["env"], time.time(), block_g=self.canvas.g)
             if not res.ok:
                 self.note("emit_skipped", task=a["task"], kind=e.kind, reason=res.missing); continue
             params = H.subst(e.params, res.env)

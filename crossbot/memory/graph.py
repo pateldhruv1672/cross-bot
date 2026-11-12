@@ -66,7 +66,8 @@ class Fact:
     valid_to: Optional[float] = None
     observer: str = ""
     confidence: float = 0.8
-    source: str = "perception"    # perception | interaction | affordance | promotion | user | layout
+    source: str = "unknown"       # perception | interaction | affordance | promotion | user | layout | privileged_sim | unknown
+                                  # (no default provenance: a writer that does not say where a fact came from gets 'unknown')
     scope: str = "world"          # world | body
     body: Optional[str] = None    # robot id when scope == body
     capability_context: Dict[str, Any] = field(default_factory=dict)
@@ -77,25 +78,46 @@ class Fact:
         return self.valid_from <= t and (self.valid_to is None or t < self.valid_to)
 
 
-def decide_assert(open_facts: List[Fact], predicate: str, obj: Any, t: float, scope: str, body: Optional[str]):
+def trusted_source(source: Optional[str]) -> bool:
+    """Measured provenance (the deployment allow-list core: perception, interaction, affordance)."""
+    from .filters import MEASURED_SOURCES
+    return (source or "unknown") in MEASURED_SOURCES
+
+
+def may_supersede(new_source: Optional[str], old_source: Optional[str]) -> bool:
+    """Supersession is trust-monotone: an UNTRUSTED fact (privileged_sim, layout, promotion, user, unknown, ...) never
+    closes, truncates or extends a TRUSTED (measured) one. Trusted evidence may supersede anything; untrusted evidence
+    may supersede untrusted. Consequence: across trust classes a subject can have two current values of one exclusive
+    group (e.g. trusted held_by(cup, g1) and unknown on(cup, table)); the deployment view sees only the trusted one and
+    blocking checks on the full graph see both, so untrusted writes can neither add nor remove deployment evidence."""
+    return trusted_source(new_source) or not trusted_source(old_source)
+
+
+def decide_assert(open_facts: List[Fact], predicate: str, obj: Any, t: float, scope: str, body: Optional[str],
+                  source: Optional[str] = None):
     """Supersession rule shared by the in-memory graph and the Neo4j transaction (one implementation of the semantics).
     open_facts: the subject's facts in insertion order. Returns (action, fact_to_extend, facts_to_close, later) where
     `later` is the earliest open fact of the group that starts AFTER t: an out-of-order (late-arriving) assertion is
-    stored already closed at later.valid_from, so a subject never has two current values (found by the concurrent
-    writer test against Neo4j)."""
+    stored already closed at later.valid_from, so a subject never has two current values of the same trust class (found
+    by the concurrent writer test against Neo4j). `source` is the NEW fact's provenance: see may_supersede (an
+    untrusted fact never closes or extends a trusted one, and a trusted fact is never truncated by an untrusted later
+    one); extending (same value re-observed) also requires the same source, so freshness / evidence never crosses
+    provenance."""
     if predicate not in FUNCTIONAL:
         return "create", None, [], None
     group = next((grp for grp in EXCLUSIVE_GROUPS if predicate in grp), {predicate})
+    src = source or "unknown"
     closes, later = [], None
     for old in open_facts:
         if old.predicate in group and old.valid_to is None and old.scope == scope and old.body == body:
             if old.valid_from > t:
-                if later is None or old.valid_from < later.valid_from:
+                if may_supersede(old.source, src) and (later is None or old.valid_from < later.valid_from):
                     later = old
                 continue
-            if old.obj == obj and old.predicate == predicate:          # same value re-observed: extend, keep the original start
-                return "extend", old, closes, None
-            closes.append(old)
+            if old.obj == obj and old.predicate == predicate and (old.source or "unknown") == src:
+                return "extend", old, closes, None              # same value, same provenance: keep the original start
+            if may_supersede(src, old.source):
+                closes.append(old)
     return "create", None, closes, later
 
 
@@ -166,9 +188,13 @@ class MemoryGraph:
         return e
 
     def assert_fact(self, subject: str, predicate: str, obj: Any, t: Optional[float] = None, observer: str = "", confidence: float = 0.8,
-                    source: str = "perception", scope: str = "world", body: Optional[str] = None,
+                    source: Optional[str] = None, scope: str = "world", body: Optional[str] = None,
                     capability_context: Optional[Dict[str, Any]] = None, evidence: Optional[List[str]] = None, id: Optional[str] = None,
                     valid_from: Optional[float] = None, **_ignored) -> Fact:
+        """source: the fact's provenance. Omitted / None / '' is stored as 'unknown' (never perception): producers must
+        say what they measured (perception, interaction, affordance), derived (promotion), authored (layout), or
+        simulated (privileged_sim). MemoryFilter.deployment() refuses 'unknown'."""
+        source = source or "unknown"
         t = valid_from if valid_from is not None else (time.time() if t is None else t)
         f = Fact(id or self._new_id(), subject, predicate, obj, t, None, observer, confidence, source, scope, body,
                  dict(capability_context or {}), list(evidence or []))
@@ -185,7 +211,8 @@ class MemoryGraph:
                 return ext
             self._index(f)
             return f
-        action, old, closes, later = decide_assert([self.facts[i] for i in self.by_subject.get(subject, [])], predicate, obj, t, scope, body)
+        action, old, closes, later = decide_assert([self.facts[i] for i in self.by_subject.get(subject, [])], predicate, obj, t, scope, body,
+                                                   source)
         for c in closes:
             c.valid_to = t; c.superseded_by = old.id if action == "extend" else f.id
         if action == "extend":
@@ -302,6 +329,20 @@ class MemoryGraph:
         prev = self.poses.get(eid)
         if prev is not None and prev.status == "layout":
             prev = None          # an authored prior is replaced by the first measurement, never averaged into it
+        if prev is not None and obs.stamp < float(prev.last_seen):
+            # Out of order: older than the newest observation already fused for this entity. It is kept as an
+            # :Observation record (history, footprint queries at its own time) but changes neither the fused pose nor
+            # any location fact: a late view must not drag the estimate or close a located_in that newer evidence holds.
+            oid = f"obs_{uuid.uuid4().hex[:12]}"
+            rec = {"id": oid, "entity": eid, "robot": obs.robot, "sensor": obs.sensor, "stamp": obs.stamp, "frame_id": S.MAP_FRAME,
+                   "source_frame": obs.frame_id, "position": z.tolist(), "cov": R.reshape(-1).tolist(), "orientation": q, "extent": obs.extent,
+                   "label": obs.label, "score": obs.score, "track_id": obs.track_id, "identity_confidence": obs.identity_confidence,
+                   "evidence": list(obs.evidence), "model": obs.model, "mahalanobis2": None, "relocated": False, "held": False,
+                   "moved_at": obs.stamp, "source": obs.source, "out_of_order": True}
+            if self.store is not None:
+                self.store.add_observation(self.ns, rec, prev, None)
+            return {"entity": eid, "observation": oid, "relocated": False, "mahalanobis2": None, "located_in": None, "facts": [],
+                    "held": False, "out_of_order": True, "newest_fused_stamp": float(prev.last_seen)}
         if self.is_dynamic(eid):
             est, closed, d2 = S.track(prev, z, R, obs.stamp, obs.robot, obs.extent, q, sensor=obs.sensor, window_s=self.track_window_s,
                                       min_std_m=self.min_std_m)
@@ -317,7 +358,7 @@ class MemoryGraph:
                "source_frame": obs.frame_id, "position": z.tolist(), "cov": R.reshape(-1).tolist(), "orientation": q, "extent": obs.extent,
                "label": obs.label, "score": obs.score, "track_id": obs.track_id, "identity_confidence": obs.identity_confidence,
                "evidence": list(obs.evidence), "model": obs.model, "mahalanobis2": d2, "relocated": closed is not None,
-               "held": held, "moved_at": t_move}
+               "held": held, "moved_at": t_move, "source": obs.source}
         was = self.poses.get(eid)
         self.poses[eid] = est
         if self.store is not None:
@@ -344,6 +385,17 @@ class MemoryGraph:
             for f in self.facts_of(eid, include_incoming=False):
                 if f.predicate in LOCATION and f.valid_to is None:
                     self.retract(f.id, t_move)
+        elif reg is None:
+            # Not a detected move, but the fused position (this observation included) now lies outside every known
+            # region: a located_in that was itself DERIVED FROM COORDINATES is contradicted by the same kind of
+            # evidence and is closed. Scope: only open located_in facts with capability_context.from_coordinates whose
+            # region no longer contains the position; on/inside/held_by/sitting_at, layout or interaction location facts
+            # and coordinate facts whose region still contains the point are untouched.
+            for f in self.facts_of(eid, include_incoming=False, predicate="located_in"):
+                if (f.valid_to is None and (f.capability_context or {}).get("from_coordinates") and f.valid_from <= obs.stamp
+                        and f.obj in self.regions and not self.regions[f.obj].contains(est.position)):
+                    self.retract(f.id, obs.stamp)
+                    out.setdefault("closed_located_in", []).append(f.id)
         return out
 
     def ingest_view(self, view: ViewObservation, transform: Optional[S.Transform] = None, decay: float = 0.5, missing_conf: float = 0.2) -> Dict[str, List[str]]:
@@ -440,14 +492,16 @@ class MemoryGraph:
         return eid
 
     def merge_entities(self, keep: str, retire: str, t: float, observer: str = "perception", confidence: float = 0.9,
-                       evidence: Optional[List[str]] = None, source: str = "perception") -> Dict[str, Any]:
+                       evidence: Optional[List[str]] = None, source: Optional[str] = None) -> Dict[str, Any]:
         """Perception decided `retire` is the same physical thing as `keep`. Afterwards:
           * identity: retire same_as keep (fact + SAME_AS edge), retire.attrs.merged_into, keep gets retire's names as aliases;
             later observations / views naming `retire` are redirected to `keep`;
           * pose: retire's estimate is fused into keep's (covariance intersection, never a relocation) and retire's is
             marked 'merged' (kept for history, excluded from views, nearest and region queries, so it never goes 'missing');
           * facts: retire's open functional facts are closed; values keep lacks (e.g. a location) move to keep with
-            transferred_from; open relational facts pointing AT retire (mug on B) are re-asserted pointing at keep.
+            transferred_from (through assert_fact, so the trust rule of decide_assert / may_supersede applies: a keep
+            value counts as 'already there' only if it may supersede the retired fact, i.e. an untrusted keep value never
+            causes a trusted retired fact to be dropped); open relational facts pointing AT retire (mug on B) are re-asserted pointing at keep.
         History is never deleted."""
         keep, retire_c = self.canonical(keep), self.canonical(retire)
         if keep not in self.entities or retire not in self.entities:
@@ -488,7 +542,13 @@ class MemoryGraph:
             if f.valid_to is not None or f.predicate == "same_as" or f.predicate not in FUNCTIONAL:
                 continue
             same_group = group if f.predicate in group else {f.predicate}
+            # Same trust rule as assert_fact (may_supersede): only a keep fact that is ALLOWED to supersede the retired
+            # fact can make it redundant. An untrusted keep value (privileged_sim / unknown / layout ...) never causes a
+            # trusted retired fact to be dropped: the retired fact is moved across through assert_fact / decide_assert,
+            # keeping its own source, time and evidence, so a trusted value is never closed by a merge without transfer
+            # unless keep already holds a trusted value of the same group (keep wins; both trusted).
             has = any(x.valid_to is None and x.predicate in same_group and x.scope == f.scope and x.body == f.body
+                      and may_supersede(x.source, f.source)
                       for x in self.facts_of(keep, include_incoming=False))
             if not has:
                 n = self.assert_fact(keep, f.predicate, f.obj, f.valid_from, observer=f.observer, confidence=f.confidence, source=f.source,
