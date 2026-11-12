@@ -922,14 +922,34 @@ class RobotRuntime:
 
 
 # ---------------- process entry ----------------
-def main(argv=None):
+def planning_retriever(name: str = "graphrag"):
+    """Retriever class for the planner's memory context (RobotAgent.retrieve applies the runtime's MemoryFilter view
+    first). 'graphrag' (default since e2e 2026-11-12): query-relevant facts; 'recent' (RecentRetriever, protocol tests only):
+    the k newest facts regardless of the goal, measured at recall@15 0.09 for an entity's current location among
+    ~300 facts (docs/evidence/agentic_e2e_20261112, area C)."""
+    if name == "recent":
+        from .retrieval import RecentRetriever
+        return RecentRetriever
+    if name == "graphrag":
+        from ..retrieval.graphrag import GraphRAGRetriever
+        return GraphRAGRetriever
+    raise ValueError(f"unknown planning retriever {name!r}")
+
+
+def build_arg_parser():
     ap = argparse.ArgumentParser(description="One robot's own runtime process")
     ap.add_argument("--robot", required=True); ap.add_argument("--pack", required=True); ap.add_argument("--ns", required=True)
     ap.add_argument("--world", required=True, help="host:port of the body backend service (symbolic world or physics bridge)")
     ap.add_argument("--state-dir", required=True); ap.add_argument("--agents", choices=["pinned", "llm"], default="pinned")
     ap.add_argument("--execution-mode", choices=["deployment", "privileged_evaluation"], default="deployment")
     ap.add_argument("--tick-s", type=float, default=1.0); ap.add_argument("--max-s", type=float, default=900)
-    a = ap.parse_args(argv)
+    ap.add_argument("--retriever", choices=["graphrag", "recent"], default="graphrag",
+                    help="planner memory retrieval (graphrag: query-relevant; recent: newest facts, protocol tests only)")
+    return ap
+
+
+def main(argv=None):
+    a = build_arg_parser().parse_args(argv)
     from ..memory.store_neo4j import Neo4jStore
     from ..memory.events import EventLog
     from .world_service import WorldClient
@@ -953,7 +973,7 @@ def main(argv=None):
     validator = lambda kind, payload, refs: (("; ".join(H.validate_payload(pack, payload, known=set(canvas.g.entities) | set(canvas.g.regions))) or None)
                                              if payload.get("schema") else None)
     rt = RobotRuntime(a.robot, pack, HandoverLog(EventLog(store, a.ns, validator=validator)), canvas, agent_body, llm=llm, state_dir=a.state_dir, execution_mode=a.execution_mode,
-                      say=lambda s: print(s, flush=True), retriever_factory=RecentRetriever)
+                      say=lambda s: print(s, flush=True), retriever_factory=planning_retriever(a.retriever))
     stop = {"v": False}
     signal.signal(signal.SIGTERM, lambda *_: stop.update(v=True))
     rt.start()

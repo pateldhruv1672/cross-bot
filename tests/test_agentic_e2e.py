@@ -120,3 +120,29 @@ def test_retry_guard_escalation_reaches_the_escalation_trigger(tmp_path):
     _run(f, "t-esc")
     E.close(f)
     assert [c["trigger"] for c in fb.calls] == ["escalation"]
+
+
+
+# ---------------------------------------------------------------- planner memory retrieval in the robot process (e2e C)
+def test_runtime_process_plans_with_query_relevant_memory_by_default():
+    """RobotRuntime.main injected RecentRetriever (k newest facts): the target's location was in the planner prompt for
+    0.09 of current-location queries among ~300 facts (area C), 0.39 of the runtime's own step goals."""
+    from crossbot.memory.graph import MemoryGraph
+    from crossbot.runtime.robot import build_arg_parser, planning_retriever
+    a = build_arg_parser().parse_args(["--robot", "g1", "--pack", "coffee_lab", "--ns", "test:x", "--world", "h:1", "--state-dir", "/tmp/x"])
+    assert a.retriever == "graphrag"
+    g = MemoryGraph()
+    g.add_entity("mug_1", "object", "mug 1"); g.add_entity("table_b", "fixture", "table b")
+    for r in ("g1", "go2"):
+        g.add_entity(r, "robot", r)
+    f = g.assert_fact("mug_1", "on", "table_b", 1000.0, observer="xarm7_bimanual", source="perception")
+    for i in range(40):                                             # newer facts about other things
+        g.add_entity(f"chair_{i}", "fixture", f"chair {i}")
+        g.assert_fact(f"chair_{i}", "located_in", "seating_area", 2000.0 + i, observer="go2", source="perception")
+    fid = f.id if hasattr(f, "id") else f
+    goal = 'Handover task t1 (serve_coffee). Do exactly: action "pick" with target "mug_1" and args {}.'
+    got = {}
+    for name in ("graphrag", "recent"):
+        r = planning_retriever(name)(); r.index(g)
+        got[name] = fid in [h.fact_id for h in r.search(goal, 3000.0, 15)]
+    assert got == {"graphrag": True, "recent": False}
