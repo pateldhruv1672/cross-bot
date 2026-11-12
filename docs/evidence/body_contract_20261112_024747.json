@@ -1,0 +1,107 @@
+{
+ "schema": "crossbot.body_contract_report/v1",
+ "at": 1794480469.3191986,
+ "capabilities": [
+  "single_actuator_owner",
+  "session_fencing",
+  "safe_stop_ack",
+  "observe_full",
+  "ambiguous_outcome_reconciliation"
+ ],
+ "note": "Protocol conformance of existing adapters (symbolic, no physics). A pass is not physical stop or task success; no physics or real-robot adapter exists yet to test.",
+ "bodies": [
+  {
+   "body": "SymbolicLab xarm7_bimanual (crossbot/bodies/symbolic.py)",
+   "schema": "crossbot.body_contract/v1",
+   "robot": "xarm7_bimanual",
+   "backend": "symbolic",
+   "at": 1794480469.2096605,
+   "results": {
+    "single_actuator_owner": {
+     "passed": true,
+     "detail": "second gate and second process refused; another robot independent"
+    },
+    "session_fencing": {
+     "passed": true,
+     "detail": "foreign and stale-token commands refused before the body; valid claim executed once"
+    },
+    "safe_stop_ack": {
+     "passed": false,
+     "detail": "body has no stop(): a lost lease cannot stop motion"
+    },
+    "observe_full": {
+     "passed": true,
+     "detail": "effects [('white_coffee_cup', 'on', 'coffee_machine')] visible on repeated and restarted observations; before the step: unknown (no fresh observation of on(white_coffee_cup))",
+     "pre": "unknown (no fresh observation of on(white_coffee_cup))"
+    },
+    "ambiguous_outcome_reconciliation": {
+     "passed": true,
+     "detail": "crash-after reconciled to done without re-dispatch; crash-before blocked (absence not observable): safe, needs inspection",
+     "live_after_crash_before": false,
+     "after": {
+      "dispatched_again": 0,
+      "reconciled": true,
+      "reason": null
+     },
+     "before": {
+      "dispatched": 0,
+      "first": "blocked"
+     }
+    }
+   },
+   "capabilities": [
+    "single_actuator_owner",
+    "session_fencing",
+    "observe_full",
+    "ambiguous_outcome_reconciliation"
+   ],
+   "takeover_ready": false,
+   "note": "protocol conformance on the 'symbolic' backend only; not physical stop or task success"
+  },
+  {
+   "body": "SymbolicWorld coffee_lab xarm7_bimanual (crossbot/core/world.py, delta observe)",
+   "schema": "crossbot.body_contract/v1",
+   "robot": "xarm7_bimanual",
+   "backend": "symbolic",
+   "at": 1794480469.3191662,
+   "results": {
+    "single_actuator_owner": {
+     "passed": true,
+     "detail": "second gate and second process refused; another robot independent"
+    },
+    "session_fencing": {
+     "passed": true,
+     "detail": "foreign and stale-token commands refused before the body; valid claim executed once"
+    },
+    "safe_stop_ack": {
+     "passed": false,
+     "detail": "body has no stop(): a lost lease cannot stop motion"
+    },
+    "observe_full": {
+     "passed": false,
+     "detail": "effects not in every fresh observation (same adapter twice: ['unknown (no fresh observation of state(coffee_machine))', 'unknown (no fresh observation of state(coffee_machine))']; restarted adapter: unknown (no fresh observation of state(coffee_machine))); reconciliation would stay unknown and block",
+     "pre": "unknown (no fresh observation of state(coffee_machine))"
+    },
+    "ambiguous_outcome_reconciliation": {
+     "passed": false,
+     "detail": "crash after actuation: not reconciled to done (ambiguous earlier command press(coffee_machine) [contract-after]: outcome unknown (no fresh observation of state(coffee_machine)); not repeating a side-effecting action without proof (fresh observation required)); safe but the task cannot progress",
+     "after": {
+      "dispatched_again": 0,
+      "reconciled": false,
+      "reason": "ambiguous earlier command press(coffee_machine) [contract-after]: outcome unknown (no fresh observation of state(coffee_machine)); not repeating a side-effecting action without proof (fresh observation required)"
+     },
+     "before": {
+      "dispatched": 0,
+      "first": "blocked"
+     }
+    }
+   },
+   "capabilities": [
+    "single_actuator_owner",
+    "session_fencing"
+   ],
+   "takeover_ready": false,
+   "note": "protocol conformance on the 'symbolic' backend only; not physical stop or task success"
+  }
+ ]
+}
