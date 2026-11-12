@@ -2,7 +2,7 @@
 """S5: render Cloak gripper masks for recorded xArm wrist frames into per-episode sidecars.
 
 Runs in the Cloak (openpi) environment, which has MuJoCo and the patched xArm-7 embodiment (integrations/cloak 0003):
-  MUJOCO_GL=egl ~/Dhruv/cloak/.venv/bin/python tools/strategies/render_gripper_masks.py QA.jsonl OUT_DIR [--limit N]
+  MUJOCO_GL=egl ~/Dhruv/cloak/.venv/bin/python tools/strategies/render_gripper_masks.py QA.jsonl OUT_DIR [--split train] [--limit N]
 
 Same code path as Cloak inference (InjectGripperMask): XArm7MaskRenderer.forward_qpos(q, gripper) -> attachment-site
 pose -> compose_cam_to_base(XARM7_CAM_TO_GRIPPER_LEFT/RIGHT) -> segmentation render at the recorded colour resolution
@@ -30,9 +30,10 @@ C2G = {"left": XARM7_CAM_TO_GRIPPER_LEFT, "right": XARM7_CAM_TO_GRIPPER_RIGHT}
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("qa"); ap.add_argument("out"); ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--cams", nargs="*", default=["left_wrist", "right_wrist"])
+    ap.add_argument("--split", default="train", choices=["train", "heldout", "all"], help="pre-registration: stage 0 uses train only")
     a = ap.parse_args()
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
-    sel = [q for q in (json.loads(l) for l in open(a.qa)) if q.get("decision") == "accept_candidate"]
+    sel = [q for q in (json.loads(l) for l in open(a.qa)) if q.get("decision") == "accept_candidate" and (a.split == "all" or q["split"] == a.split)]
     if a.limit:
         sel = sel[: a.limit]
     cloak_commit = subprocess.run(["git", "-C", str(CLOAK), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
