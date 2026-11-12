@@ -351,7 +351,7 @@ class Neo4jStore:
                 rows = tx.run("MATCH (:Entity {ns:$ns, id:$sid})<-[:SUBJECT]-(x:Fact) WHERE x.valid_to IS NULL AND x.predicate IN $grp "
                               "RETURN x{.*, embedding: null} AS x ORDER BY x.seq", ns=ns, sid=f.subject, grp=group)
                 open_facts = [self.to_fact(r["x"]) for r in rows]
-            action, ext, closes, later = decide_assert(open_facts, f.predicate, f.obj, f.valid_from, f.scope, f.body)
+            action, ext, closes, later = decide_assert(open_facts, f.predicate, f.obj, f.valid_from, f.scope, f.body, f.source)
             if action == "create" and later is not None:
                 f.valid_to, f.superseded_by = later.valid_from, later.id
             closed = []

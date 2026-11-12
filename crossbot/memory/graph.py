@@ -78,25 +78,46 @@ class Fact:
         return self.valid_from <= t and (self.valid_to is None or t < self.valid_to)
 
 
-def decide_assert(open_facts: List[Fact], predicate: str, obj: Any, t: float, scope: str, body: Optional[str]):
+def trusted_source(source: Optional[str]) -> bool:
+    """Measured provenance (the deployment allow-list core: perception, interaction, affordance)."""
+    from .filters import MEASURED_SOURCES
+    return (source or "unknown") in MEASURED_SOURCES
+
+
+def may_supersede(new_source: Optional[str], old_source: Optional[str]) -> bool:
+    """Supersession is trust-monotone: an UNTRUSTED fact (privileged_sim, layout, promotion, user, unknown, ...) never
+    closes, truncates or extends a TRUSTED (measured) one. Trusted evidence may supersede anything; untrusted evidence
+    may supersede untrusted. Consequence: across trust classes a subject can have two current values of one exclusive
+    group (e.g. trusted held_by(cup, g1) and unknown on(cup, table)); the deployment view sees only the trusted one and
+    blocking checks on the full graph see both, so untrusted writes can neither add nor remove deployment evidence."""
+    return trusted_source(new_source) or not trusted_source(old_source)
+
+
+def decide_assert(open_facts: List[Fact], predicate: str, obj: Any, t: float, scope: str, body: Optional[str],
+                  source: Optional[str] = None):
     """Supersession rule shared by the in-memory graph and the Neo4j transaction (one implementation of the semantics).
     open_facts: the subject's facts in insertion order. Returns (action, fact_to_extend, facts_to_close, later) where
     `later` is the earliest open fact of the group that starts AFTER t: an out-of-order (late-arriving) assertion is
-    stored already closed at later.valid_from, so a subject never has two current values (found by the concurrent
-    writer test against Neo4j)."""
+    stored already closed at later.valid_from, so a subject never has two current values of the same trust class (found
+    by the concurrent writer test against Neo4j). `source` is the NEW fact's provenance: see may_supersede (an
+    untrusted fact never closes or extends a trusted one, and a trusted fact is never truncated by an untrusted later
+    one); extending (same value re-observed) also requires the same source, so freshness / evidence never crosses
+    provenance."""
     if predicate not in FUNCTIONAL:
         return "create", None, [], None
     group = next((grp for grp in EXCLUSIVE_GROUPS if predicate in grp), {predicate})
+    src = source or "unknown"
     closes, later = [], None
     for old in open_facts:
         if old.predicate in group and old.valid_to is None and old.scope == scope and old.body == body:
             if old.valid_from > t:
-                if later is None or old.valid_from < later.valid_from:
+                if may_supersede(old.source, src) and (later is None or old.valid_from < later.valid_from):
                     later = old
                 continue
-            if old.obj == obj and old.predicate == predicate:          # same value re-observed: extend, keep the original start
-                return "extend", old, closes, None
-            closes.append(old)
+            if old.obj == obj and old.predicate == predicate and (old.source or "unknown") == src:
+                return "extend", old, closes, None              # same value, same provenance: keep the original start
+            if may_supersede(src, old.source):
+                closes.append(old)
     return "create", None, closes, later
 
 
@@ -190,7 +211,8 @@ class MemoryGraph:
                 return ext
             self._index(f)
             return f
-        action, old, closes, later = decide_assert([self.facts[i] for i in self.by_subject.get(subject, [])], predicate, obj, t, scope, body)
+        action, old, closes, later = decide_assert([self.facts[i] for i in self.by_subject.get(subject, [])], predicate, obj, t, scope, body,
+                                                   source)
         for c in closes:
             c.valid_to = t; c.superseded_by = old.id if action == "extend" else f.id
         if action == "extend":
@@ -307,6 +329,20 @@ class MemoryGraph:
         prev = self.poses.get(eid)
         if prev is not None and prev.status == "layout":
             prev = None          # an authored prior is replaced by the first measurement, never averaged into it
+        if prev is not None and obs.stamp < float(prev.last_seen):
+            # Out of order: older than the newest observation already fused for this entity. It is kept as an
+            # :Observation record (history, footprint queries at its own time) but changes neither the fused pose nor
+            # any location fact: a late view must not drag the estimate or close a located_in that newer evidence holds.
+            oid = f"obs_{uuid.uuid4().hex[:12]}"
+            rec = {"id": oid, "entity": eid, "robot": obs.robot, "sensor": obs.sensor, "stamp": obs.stamp, "frame_id": S.MAP_FRAME,
+                   "source_frame": obs.frame_id, "position": z.tolist(), "cov": R.reshape(-1).tolist(), "orientation": q, "extent": obs.extent,
+                   "label": obs.label, "score": obs.score, "track_id": obs.track_id, "identity_confidence": obs.identity_confidence,
+                   "evidence": list(obs.evidence), "model": obs.model, "mahalanobis2": None, "relocated": False, "held": False,
+                   "moved_at": obs.stamp, "source": obs.source, "out_of_order": True}
+            if self.store is not None:
+                self.store.add_observation(self.ns, rec, prev, None)
+            return {"entity": eid, "observation": oid, "relocated": False, "mahalanobis2": None, "located_in": None, "facts": [],
+                    "held": False, "out_of_order": True, "newest_fused_stamp": float(prev.last_seen)}
         if self.is_dynamic(eid):
             est, closed, d2 = S.track(prev, z, R, obs.stamp, obs.robot, obs.extent, q, sensor=obs.sensor, window_s=self.track_window_s,
                                       min_std_m=self.min_std_m)
