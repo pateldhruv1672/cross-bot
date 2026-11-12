@@ -25,7 +25,7 @@ priors:
   singletons:
     - {key: xarm_station, id: xarm_station, type: workstation, pos: pos, z: table_top_height, yaw: yaw_deg, z_offset_from: table_top_height}
     - {key: coffee_machine, id: coffee_machine, type: device, pos: pos, place_point: cup_place}
-    - {key: tray_pickup, id: tray, type: object, pos: tray_pos, approach: robot_pose, attrs: {mass_kg: 0.6, min_grippers: 2}, facts: [["on", "@id", xarm_station]]}
+    - {key: tray_pickup, id: tray, type: object, pos: tray_pos, approach: robot_pose, attrs: {mass_kg: 0.6, min_grippers: 2, support: true}, facts: [["on", "@id", xarm_station]]}
   regions: regions
   extra_entities:                 # handover spot (user serving workflow 23:52); placeholder offset until the station re-layout lands
     - {id: handover_spot, type: surface, label: "cup handover spot on the station table", pos: [0, 0, 0], parent: xarm_station, offset: [0.0, -0.15, 0.0],

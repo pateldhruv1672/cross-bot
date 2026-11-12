@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 REPO = Path(__file__).resolve().parents[2]
 CATALOG_PATH = REPO / "configs" / "skills" / "catalog.yaml"
 PARAM_TYPES = ("entity", "object", "place", "door", "robot", "slot", "device", "string", "entity_list")
-DERIVED = {"reach", "sees", "free_hand", "empty", "loose"}          # computed by the world/executor, never stored
+DERIVED = {"reach", "sees", "free_hand", "empty", "loose", "supports"}          # computed by the world/executor, never stored
 _COND = re.compile(r"^\s*(not\s+)?([a-z_][a-z0-9_]*)\(\s*([^,()]+?)\s*(?:,\s*([^,()]+?)\s*)?\)\s*$")
 
 

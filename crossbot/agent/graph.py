@@ -1,7 +1,14 @@
 """Per-robot agent as a LangGraph StateGraph. The same builder serves G1, the bimanual xArm-7 and Go2; only the
 manifest (limits, primitives) and the body (AgentCanvas body graph or another Body) differ.
 
-    observe -> retrieve -> plan -> [END if plan empty] -> act -> analyze -> remember -> [observe | END]
+    observe -> retrieve -> plan -> [END if plan empty] -> guard -> act -> analyze -> remember -> assess -> [observe | END]
+                                                         guard -> (suppressed) remember / (escalated) END
+
+guard (issue #12) runs in code before the body executes anything: it refuses placements on entities the shared memory
+marks as non-support surfaces (crossbot.core.support) and suppresses retries of actions that already failed while
+nothing relevant changed (crossbot.agent.retry). assess updates the retry counters after every attempt and ends the run
+with the explicit terminal outcome "escalated" when the robot is stuck. run() returns outcome in
+{"completed", "escalated", "step_limit"}.
 
 Memory: each robot writes to its LOCAL MemoryGraph and pushes to the SharedCanvas; retrieval runs GraphRAG over the
 canvas (which includes everything pushed by every robot), optionally followed by MessyMem visual-evidence selection.
@@ -16,8 +23,10 @@ from ..memory import analyzer as A
 from ..memory.retriever import select_frames
 from ..retrieval.graphrag import GraphRAGRetriever
 from . import planner as P
+from .retry import RetryGuard, RetryPolicy, new_state, relevant_entities, state_digest
 
 MANIPULATION = {"pick", "place", "press", "open_door", "carry_tray", "handover", "swipe_left", "swipe_right"}
+PLACE_ACTIONS = {"place"}          # actions whose target must be a support surface (catalog skill place)
 
 
 class AgentState(TypedDict, total=False):
@@ -35,16 +44,22 @@ class AgentState(TypedDict, total=False):
     last_event: Optional[str]
     done: bool
     warnings: Annotated[List[str], operator.add]
+    retry: Dict[str, Any]
+    suppressed: bool
+    escalation: Optional[Dict[str, Any]]
 
 
 class RobotAgent:
     def __init__(self, manifest, body, canvas: SharedCanvas, llm, retriever: Optional[GraphRAGRetriever] = None,
-                 local: Optional[MemoryGraph] = None, keyframes=None, top_k: int = 15, analyze_with_vlm: bool = True, clock=time.time):
+                 local: Optional[MemoryGraph] = None, keyframes=None, top_k: int = 15, analyze_with_vlm: bool = True, clock=time.time,
+                 retry_policy: Optional[RetryPolicy] = None, place_actions=PLACE_ACTIONS):
         self.m, self.body, self.canvas, self.llm = manifest, body, canvas, llm
         self.local = local or MemoryGraph()
         self.retriever = retriever or GraphRAGRetriever()
         self.keyframes, self.k, self.analyze_vlm, self.clock = keyframes, top_k, analyze_with_vlm, clock
         self._indexed_n = -1
+        self.guard_policy = RetryGuard(retry_policy)
+        self.place_actions = set(place_actions)
 
     def self_state(self) -> str:
         g, me = self.local, self.m.robot
@@ -125,21 +140,102 @@ class RobotAgent:
         self.canvas.push(self.m.robot, self.local)
         return {}
 
+    # ---------------- issue #12: retry suppression and placement validation ----------------
+    def _entity(self, eid):
+        for g in (self.local, self.canvas.g):
+            e = g.entities.get(eid) if eid else None
+            if e is not None:
+                return e
+        return None
+
+    def _digest(self, action: Dict[str, Any], reason: Optional[str]) -> str:
+        known = set(self.local.entities) | set(self.canvas.g.entities)
+        return state_digest((self.local, self.canvas.g), relevant_entities(self.m.robot, action, known, reason))
+
+    def placement_refusal(self, action: Dict[str, Any]) -> Optional[str]:
+        """Refuse a placement before execution when memory SAYS the target is not a support surface (explicit
+        support=false from the env pack / perception). Unknown targets are left to the body, which checks again."""
+        if action.get("action") not in self.place_actions:
+            return None
+        args = action.get("args") or {}
+        # catalog form place(object, target): the step target is the object and args.target the surface;
+        # short form (no args.target): the step target is the surface
+        surface = args.get("target") if isinstance(args.get("target"), str) else action.get("target")
+        e = self._entity(surface) if surface else None
+        if e is not None and e.attrs.get("support") is False:
+            return f"{surface} ({e.type}) is not a support surface according to memory (support=false); choose a surface that supports objects"
+        return None
+
+    def guard(self, s: AgentState) -> AgentState:
+        a = s["action"]
+        why = self.placement_refusal(a)
+        st = s.get("retry") or new_state()
+        if why is None:
+            ok, why, st = self.guard_policy.check(st, a, lambda reason: self._digest(a, reason))
+            if ok:
+                return {"retry": st, "suppressed": False}
+            kind = "suppressed"
+        else:
+            kind = "refused"
+        t = self.clock()
+        entry = {"action": a["action"], "target": a.get("target"), "success": False, "suppressed": True,
+                 "failure_reason": f"not executed ({kind}): {why}", "t": t}
+        st, esc = self.guard_policy.record(st, a, False, entry["failure_reason"], self._digest(a, why), suppressed=True)
+        out = {"history": [entry], "retry": st, "suppressed": True, "step": s.get("step", 0) + 1,
+               "warnings": [f"{self.m.robot}: {entry['failure_reason']}"]}
+        if esc:
+            out["escalation"] = self._escalate(s, a, esc, t)
+        return out
+
+    def assess(self, s: AgentState) -> AgentState:
+        a, h = s["action"], (s.get("history") or [{}])[-1]
+        reason = h.get("failure_reason")
+        st, esc = self.guard_policy.record(s.get("retry") or new_state(), a, bool(h.get("success")), reason, self._digest(a, reason))
+        out: Dict[str, Any] = {"retry": st}
+        if esc:
+            out["escalation"] = self._escalate(s, a, esc, self.clock())
+        return out
+
+    def _escalate(self, s: AgentState, a: Dict[str, Any], reason: str, t: float) -> Dict[str, Any]:
+        """Terminal outcome: stop, record why in memory so the planner/team (or a human) can take over."""
+        fails = [h for h in (s.get("history") or []) if not h.get("success")][-3:]
+        esc = {"robot": self.m.robot, "goal": s.get("goal"), "task_id": s.get("task_id"), "reason": reason,
+               "last_action": {"action": a.get("action"), "target": a.get("target"), "args": a.get("args") or {}},
+               "recent_failures": [h.get("failure_reason") for h in fails], "step": s.get("step", 0),
+               "needs": "replanning by the task layer, another robot, or a human operator"}
+        ev = f"ev_{self.m.robot}_{int(t * 1000)}_escalated"
+        self.local.add_entity(ev, "event", f"{self.m.robot} escalated: {s.get('goal')}"[:200], ["escalation"],
+                              {"robot": self.m.robot, "outcome": "escalated"}, t)
+        self.local.assert_fact(self.m.robot, "did", ev, t, observer=self.m.robot, source="interaction")
+        self.local.assert_fact(ev, "outcome", "escalated: " + reason[:300], t, observer=self.m.robot, source="interaction")
+        if s.get("last_event"):
+            self.local.assert_fact(s["last_event"], "next", ev, t, observer=self.m.robot, source="interaction")
+        self.canvas.push(self.m.robot, self.local)
+        return esc
+
     # ---------------- graph ----------------
     def build(self, checkpointer=None):
         g = StateGraph(AgentState)
-        for name in ("observe", "retrieve", "plan", "act", "analyze", "remember"):
+        for name in ("observe", "retrieve", "plan", "guard", "act", "analyze", "remember", "assess"):
             g.add_node(name, getattr(self, name))
         g.set_entry_point("observe")
         g.add_edge("observe", "retrieve"); g.add_edge("retrieve", "plan")
-        g.add_conditional_edges("plan", lambda s: END if s.get("done") else "act", {END: END, "act": "act"})
+        g.add_conditional_edges("plan", lambda s: END if s.get("done") else "guard", {END: END, "guard": "guard"})
+        g.add_conditional_edges("guard", lambda s: END if s.get("escalation") else ("remember" if s.get("suppressed") else "act"),
+                                {END: END, "remember": "remember", "act": "act"})
         g.add_edge("act", "analyze"); g.add_edge("analyze", "remember")
-        g.add_conditional_edges("remember", lambda s: END if s.get("step", 0) >= s.get("max_steps", 20) else "observe", {END: END, "observe": "observe"})
+        nxt = lambda s: END if (s.get("escalation") or s.get("step", 0) >= s.get("max_steps", 20)) else "observe"
+        g.add_conditional_edges("remember", lambda s: nxt(s) if s.get("suppressed") else "assess",   # suppressed: already counted
+                                {END: END, "observe": "observe", "assess": "assess"})
+        g.add_conditional_edges("assess", nxt, {END: END, "observe": "observe"})
         return g.compile(checkpointer=checkpointer)
 
     def run(self, goal: str, task_id: Optional[str] = None, max_steps: int = 20, checkpointer=None, thread_id: Optional[str] = None) -> AgentState:
         app = self.build(checkpointer)
-        cfg = {"recursion_limit": 8 * max_steps + 20}
+        cfg = {"recursion_limit": 10 * max_steps + 20}
         if checkpointer is not None:
             cfg["configurable"] = {"thread_id": thread_id or f"{self.m.robot}:{goal}"}
-        return app.invoke({"goal": goal, "task_id": task_id, "step": 0, "max_steps": max_steps, "history": [], "warnings": []}, cfg)
+        out = app.invoke({"goal": goal, "task_id": task_id, "step": 0, "max_steps": max_steps, "history": [], "warnings": [],
+                          "retry": new_state(), "suppressed": False, "escalation": None}, cfg)
+        out["outcome"] = "escalated" if out.get("escalation") else ("completed" if out.get("done") else "step_limit")
+        return out

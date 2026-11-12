@@ -1,8 +1,12 @@
 """Symbolic lab backend for tests and logic checks (no physics, no images). Each robot sees only its region and
 can only change the world through its own primitives. This verifies memory flow and coordination logic; it says
-nothing about physical capability."""
+nothing about physical capability. Placements are checked against the same support-surface semantics as the
+env-pack world (crossbot.core.support): each fixture/object declares support true/false, and that attribute is what
+robots observe into memory."""
 from __future__ import annotations
 from typing import Any, Dict, List
+
+from ..core.support import support_verdict
 
 
 class SymbolicLab:
@@ -14,14 +18,18 @@ class SymbolicLab:
         self.people = {"alice": "seat_3", "bob": "seat_8"}
         self.doors = {"kitchen_door": "open", "office_door": "closed"}
         self.robot_at = {"go2": "main_lab", "g1": "main_lab", "xarm7_bimanual": "kitchenette"}
+        # placement semantics of this test lab (data, not code): work tops and the tray carry things; seats do not
+        self.support = {"counter": True, "coffee_machine": True, "table_3": True, "table_1": True, "seat_3": False, "seat_8": False,
+                        "cabinet": True, "serving_tray": True, "white_coffee_cup": False}
         self.held: Dict[str, str] = {}
         self.near: Dict[str, str] = {}
 
     def entities(self) -> List[Dict[str, Any]]:
         E = [dict(id=k, type="place", label=v) for k, v in self.places.items()]
-        E += [dict(id=k, type="fixture", label=k.replace("_", " ")) for k in self.fixtures]
-        E += [dict(id="cabinet", type="fixture", label="cabinet"), dict(id="serving_tray", type="object", label="serving tray", aliases=["tray"]),
-              dict(id="white_coffee_cup", type="object", label="white coffee cup", aliases=["coffee", "coffee cup"])]
+        E += [dict(id=k, type="fixture", label=k.replace("_", " "), attrs={"support": self.support[k]}) for k in self.fixtures]
+        E += [dict(id="cabinet", type="fixture", label="cabinet", attrs={"support": True}),
+              dict(id="serving_tray", type="object", label="serving tray", aliases=["tray"], attrs={"support": True}),
+              dict(id="white_coffee_cup", type="object", label="white coffee cup", aliases=["coffee", "coffee cup"], attrs={"support": False})]
         E += [dict(id=p, type="person", label=p.capitalize()) for p in self.people]
         E += [dict(id=d, type="door", label=d.replace("_", " ")) for d in self.doors]
         E += [dict(id=r, type="robot", label=r) for r in self.robot_at]
@@ -43,12 +51,20 @@ class SymbolicLab:
             facts += [dict(subject=o, predicate="on", obj=sup) for o, sup in self.loc.items() if self.fixtures.get(sup) == self.robot_at["g1"] or sup == "serving_tray"]
         return {"entities": self.entities(), "facts": facts}
 
+    def _surface(self, tgt: str):
+        if tgt in self.people:                              # "place it for Alice" resolves to her table below
+            return support_verdict("fixture", {"support": True}, eid=tgt)
+        typ = "fixture" if tgt in self.fixtures or tgt == "cabinet" else ("object" if tgt in self.loc else None)
+        return support_verdict(typ, {"support": self.support[tgt]} if tgt in self.support else {}, eid=tgt)
+
     def execute(self, robot: str, step: Dict[str, Any]) -> Dict[str, Any]:
         a, tgt, args = step.get("action"), step.get("target"), step.get("args") or {}
         fx: List[Dict[str, Any]] = []
         ok, why = True, None
         if robot == "xarm7_bimanual" and a == "press" and tgt == "coffee_machine":
             self.loc["white_coffee_cup"] = "coffee_machine"; fx.append(dict(subject="white_coffee_cup", predicate="on", obj="coffee_machine"))
+        elif a == "place" and tgt is not None and not self._surface(tgt).ok:
+            ok, why = False, self._surface(tgt).reason
         elif robot == "xarm7_bimanual" and a == "place" and tgt == "serving_tray":
             if self.loc.get("white_coffee_cup") != "coffee_machine":
                 ok, why = False, "cup not at coffee machine"
