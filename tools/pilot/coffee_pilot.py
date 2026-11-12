@@ -31,10 +31,16 @@ ap.add_argument("--no-go2-cam", action="store_true", help="skip the Go2 front D4
 ap.add_argument("--cam-hz", type=float, default=10.0)
 ap.add_argument("--ros", default="none", choices=["none", "go2", "g1"],
                 help="bridge one robot to ROS 2 (crossbot/pilot/ros_io.py): /clock, lidar, /odom, IMU, /ground_truth/odom, /cmd_vel in")
+ap.add_argument("--ros-lidar-mode", default="cloud15", choices=["cloud15", "cloud10", "scan10"],
+                help="what crosses to Nav2: cloud15 (default, driver-like re-cut PointCloud2), cloud10 (native 10 Hz PointCloud2), "
+                     "scan10 (LaserScan made on the laptop, port of pointcloud_to_laserscan; Nav2 launch with scan_source:=external)")
 ap.add_argument("--ros-timeout", type=float, default=0.5, help="drop /cmd_vel after this many sim seconds without a message")
+ap.add_argument("--go2-yaw-deg", type=float, default=None, help="override the Go2 dock yaw (session layer only; layout file untouched)")
 ap.add_argument("--ros-cam-hz", type=float, default=2.0, help="RGB-D keyframes published to ROS per sim second (compressed)")
 ap.add_argument("--duration", type=float, default=0.0, help="minimum sim seconds to run (for externally commanded runs)")
 ap.add_argument("--go2-actuator", default="dcmotor", choices=["dcmotor", "implicit"])
+ap.add_argument("--go2-sim-shaper", default="", help="SIM-ONLY, default off: surrogate deadband shaper config (crossbot/pilot/command_shaper.py, "
+                "e.g. configs/pilot/go2_sim_shaper.json) applied to ROS /cmd_vel for the Go2; needs --ros go2 and Nav2's scan_guard")
 ap.add_argument("--gate-timeout", type=float, default=5.0)
 ap.add_argument("--hold", type=float, default=0.0, help="keep the window open (robots keep balancing, not recorded)")
 ap.add_argument("--max-wall", type=float, default=900.0)
@@ -196,6 +202,26 @@ if use_g1:   # fingertip joints with lower == upper (left ones at 1 rad while si
 REPORT["g1_locked_zero_range_joints"] = locked
 G1_ART = art_root(G1_ROOT) if use_g1 else None
 GO2_ART = art_root(GO2_ROOT) if use_go2 else None
+if use_go2 and args.go2_yaw_deg is not None:
+    _gp = GO2_ROOT.rsplit("/", 1)[0]
+    session_set(_gp, "xformOp:rotateZ", float(args.go2_yaw_deg), Sdf.ValueTypeNames.Float)
+    REPORT["go2_dock_yaw_override_deg"] = float(args.go2_yaw_deg)
+# Go2 contact counter for evaluation (/ground_truth/collisions): PhysX contact reports on every Go2 rigid body except
+# the feet; a contact counts when the other body is not part of the Go2 and not the floor. Evaluation only.
+CONTACTS = {"count": 0, "by_body": {}, "errors": None, "enabled": False}
+if use_go2:
+    try:
+        from pxr import PhysxSchema
+        _n = 0
+        for _pr in Usd.PrimRange(stage.GetPrimAtPath(GO2_ROOT)):
+            if _pr.HasAPI(UsdPhysics.RigidBodyAPI) and "foot" not in _pr.GetName().lower():
+                with Usd.EditContext(stage, session):
+                    _api = PhysxSchema.PhysxContactReportAPI.Apply(_pr)
+                    _api.CreateThresholdAttr().Set(0.0)
+                _n += 1
+        CONTACTS["bodies"] = _n
+    except Exception:
+        CONTACTS["errors"] = traceback.format_exc()[-600:]
 REPORT["articulations"] = {"g1": G1_ART, "go2": GO2_ART}
 log("articulations", REPORT["articulations"], "locked", len(locked))
 
@@ -310,7 +336,7 @@ if args.ros != "none":
     try:
         from crossbot.pilot.ros_io import PilotRos
         _lid = next((v["sensor"] for v in LIDARS.values() if v["robot"] == args.ros), None)
-        ROS = PilotRos(args.ros, _lid, timeout_s=args.ros_timeout)
+        ROS = PilotRos(args.ros, _lid, timeout_s=args.ros_timeout, lidar_mode=args.ros_lidar_mode)
         # perception input: the bridged robot's RGB-D camera, compressed + throttled (Tailscale DERP ~2 MB/s)
         _cam = {"go2": "go2_front_d435i", "g1": "g1_head_d435i"}[args.ros]
         if _cam in cams:
@@ -330,6 +356,21 @@ from isaacsim.core.utils.viewports import set_camera_view  # noqa: E402
 _vp = view_from_centre(START_XY["g1"] or START_XY["go2"] or ROOM_CENTRE_XY, 2.3, 1.75, 0.8)
 set_camera_view(eye=np.array(_vp[0]), target=np.array(_vp[1]), camera_prim_path="/OmniverseKit_Persp")
 
+if ROS is not None:
+    ROS.cloud_log_path = os.path.join(RUN, "ros_cloud_pub.jsonl")     # publish-side lidar log, written as it goes
+
+# SIM-ONLY surrogate command shaper (default off; coordinator decision 2026-11-12). Never on the hardware path.
+SHAPER, GUARD_STALE = None, None
+if args.go2_sim_shaper:
+    from crossbot.pilot.command_shaper import ShaperConfig, SurrogateCommandShaper, guard_is_stale as GUARD_STALE
+    if ROS is None or args.ros != "go2":
+        raise SystemExit("--go2-sim-shaper needs --ros go2 (it shapes Nav2's /cmd_vel behind scan_guard)")
+    SHAPER = SurrogateCommandShaper(ShaperConfig.load(args.go2_sim_shaper))
+    REPORT["go2_sim_shaper"] = {"enabled": True, "config": args.go2_sim_shaper, **SHAPER.report()}
+    log("go2 SIM-ONLY command shaper ON", REPORT["go2_sim_shaper"])
+else:
+    REPORT["go2_sim_shaper"] = {"enabled": False}
+
 # ------------------------------------------------------------------------------------------------ recorder + hooks
 policy_dir = os.environ.get("CROSSBOT_G1_POLICY_DIR", os.path.join(os.path.expanduser("~"), "Dhruv", "policies", "g1"))
 policy_files = {}
@@ -339,7 +380,8 @@ policy_files["go2/go2_flat_policy.npz"] = RC.sha256(os.path.join(os.path.expandu
 meta = {"schema": "crossbot-pilot/v1", "stamp": STAMP, "git_head": git("rev-parse", "HEAD"), "git_dirty": git("status", "--porcelain")[:2000],
         "usd": USD, "usd_sha256": RC.sha256(USD), "layout_status": "placeholder floor plan (docs/COFFEE_LAB.md)",
         "physics_hz": PHYS_HZ, "controller_hz": CTRL_HZ, "g1_lower": args.lower, "g1_schedule": g1_sched.spec, "go2_schedule": go2_sched.spec,
-        "go2_actuator": args.go2_actuator, "go2_mass": "standard (no randomization)", "policy_sha256": policy_files,
+        "go2_actuator": args.go2_actuator, "go2_mass": "standard (no randomization)",
+        "go2_sim_shaper": REPORT["go2_sim_shaper"], "policy_sha256": policy_files,
         "cameras": {k: {"status": CAM_STATUS.get(k), "K": v.get("K")} for k, v in cams.items()},
         "workstreams": HK.workstream_status(REPO),
         "lidars": {k: {"model": v["sensor"].model, "parent_link": v["sensor"].parent_link, "xyz": v["sensor"].xyz, "rpy": v["sensor"].rpy,
@@ -347,6 +389,9 @@ meta = {"schema": "crossbot-pilot/v1", "stamp": STAMP, "git_head": git("rev-pars
         "not_claimed": ["coffee manipulation", "navigation (Nav2) control", "agent control", "robot sensor suites (lidar, IMU noise)",
                         "real-robot behaviour"]}
 rec = RC.EpisodeRecorder(RUN, meta)
+if ROS is not None:
+    ROS.publish_meta({"run": os.path.basename(RUN), "created_wall": rec.meta["created_wall"], "robot": args.ros,
+                      "note": "created_wall = unix time of the recorder start, just before sim t=0 (laptop clock, NTP)"})
 inbox = HK.CommandInbox(os.path.join(RUN, "commands.jsonl"))
 live = HK.LiveState(os.path.join(RUN, "live_state.json"))
 stop = SF.StopRequest(RUN)
@@ -354,6 +399,27 @@ stop = SF.StopRequest(RUN)
 # ------------------------------------------------------------------------------------------------ play + bind
 tl = omni.timeline.get_timeline_interface()
 tl.play()
+if use_go2 and CONTACTS.get("bodies"):
+    try:
+        from omni.physx import get_physx_simulation_interface
+        from pxr import PhysicsSchemaTools
+        _floorish = ("floor", "ground", "dock")
+
+        def _on_contacts(headers, data):
+            for h in headers:
+                if int(h.type) != 0:          # 0 = CONTACT_FOUND
+                    continue
+                a0, a1 = str(PhysicsSchemaTools.intToSdfPath(h.actor0)), str(PhysicsSchemaTools.intToSdfPath(h.actor1))
+                mine, other = (a0, a1) if a0.startswith(GO2_ROOT) else (a1, a0)
+                if not mine.startswith(GO2_ROOT) or other.startswith(GO2_ROOT) or any(k in other.lower() for k in _floorish):
+                    continue
+                CONTACTS["count"] += 1
+                key = mine.rsplit("/", 1)[-1] + "|" + other.rsplit("/", 1)[-1]
+                CONTACTS["by_body"][key] = CONTACTS["by_body"].get(key, 0) + 1
+        CONTACTS["_sub"] = get_physx_simulation_interface().subscribe_contact_report_events(_on_contacts)
+        CONTACTS["enabled"] = True
+    except Exception:
+        CONTACTS["errors"] = traceback.format_exc()[-600:]
 from isaacsim.core.simulation_manager import SimulationManager  # noqa: E402
 
 
@@ -564,6 +630,7 @@ def g1_tick(t):
 
 
 def go2_tick(t):
+    sh_info = None
     o = H["go2"]
     qq, qd, tr, vel = o.state()
     R = quat_xyzw_to_matrix(tr[3:7])
@@ -576,11 +643,22 @@ def go2_tick(t):
         pname = "stopped"
     elif phase is not None and phase.name != "external":
         vx, vy, wz = phase.vx, phase.vy, phase.wz
+    elif SHAPER is not None:
+        # SIM-ONLY surrogate shaper (default off): ROS /cmd_vel only; watchdog (no fresh /cmd_vel) and scan_guard (not ok /
+        # not heard) stops override it and give exact zero. Commands.jsonl is not used in this mode.
+        raw = ROS.command(t)
+        stale, why = GUARD_STALE(ROS.guard_state, t, SHAPER.cfg.guard_state_max_age_s)
+        (vx, vy, wz), sh_info = SHAPER.shape(None if raw is None else (raw["vx"], raw["vy"], raw["wz"]), watchdog_stop=raw is None,
+                                             scan_stale=stale)
+        sh_info.update(shaped=[vx, vy, wz], stale_reason=why if stale else "")
+        if stale and not S.get("go2_shaper_stale"):
+            rec.event(t, "go2_shaper_override_scan_stale", reason=why)
+        S["go2_shaper_stale"] = stale
     else:
         ext = (ROS.command(t) if ROS is not None and args.ros == "go2" else None) or inbox.command("go2", t)
         if ext is not None:
             vx, vy, wz = ext["vx"], ext["vy"], ext["wz"]
-    cmd_req = [vx, vy, wz]
+    cmd_req = list(sh_info["requested"] or [0.0, 0.0, 0.0]) if sh_info else [vx, vy, wz]
     guarded = False
     if guard is not None and not S["go2_dead"]:
         vx, vy, wz, guarded = guard.filter(t, tr[:2], SF.yaw_from_quat_xyzw(tr[3:7]), vx, vy, wz)
@@ -607,6 +685,9 @@ def go2_tick(t):
          "pos": tr[:3], "quat_xyzw": tr[3:7], "yaw": SF.yaw_from_quat_xyzw(tr[3:7]), "lin_vel_b": lin_b, "ang_vel_b": ang_b,
          "gravity_b": grav_b, "tilt_deg": round(tilt, 3), "joint_names": pol.joint_names if S["go2_ticks"] == 0 else None,
          "q": qq[o.idx], "qd": qd[o.idx], "action": act, "q_target": o.pt, "tau": o.tau[0, o.idx], "dead": S["go2_dead"]}
+    if sh_info is not None:
+        r["sim_shaper"] = sh_info          # requested (raw /cmd_vel) / shaped / override; achieved = lin_vel_b, ang_vel_b
+    
     S["last_phase"]["go2"] = pname
     S["go2_last"] = {"pos": np.round(tr[:3], 3).tolist(), "yaw_deg": round(math.degrees(r["yaw"]), 1), "phase": pname, "tilt_deg": round(tilt, 1),
                      "cmd": [vx, vy, wz], "meas_body": [round(float(lin_b[0]), 3), round(float(lin_b[1]), 3), round(float(ang_b[2]), 3)]}
@@ -769,7 +850,10 @@ try:
                 S["ros_static_sent"] = True
                 REPORT.setdefault("ros", {})["world_to_map"] = {"xy": np.round(_tr0[:2], 4).tolist(), "yaw": round(yaw0, 5), "t": round(t, 3),
                     "note": "SLAM map origin = robot start footprint; declared from the simulator start pose (hardware: calibrate)"}
-            ROS.flush_cameras(); ROS.spin()
+            ROS.flush_cameras()
+            if CONTACTS.get("enabled"):
+                ROS.collisions(CONTACTS["count"])
+            ROS.spin()
         if S["err"]:
             REPORT["errors"].append({"step_callback": S["err"]}); rec.event(t, "error", trace=S["err"][-2000:]); stop.request(t, "controller exception")
             S["err"] = None
@@ -801,8 +885,14 @@ REPORT["timing"] = {"sim_seconds": round(S["sim_t"], 3), "wall_seconds": round(w
                     "g1_controller_ms_median": round(float(np.median(S["g1_ms"])), 3) if S["g1_ms"] else None,
                     "go2_policy_ms_median": round(float(np.median(S["go2_ms"])), 3) if S["go2_ms"] else None}
 log("timing", REPORT["timing"])
+if SHAPER is not None:
+    REPORT["go2_sim_shaper"].update(SHAPER.report())
 if ROS is not None:
     REPORT.setdefault("ros", {}).update(ROS.report())
+    try:
+        ROS.dump_cloud_log(os.path.join(RUN, "ros_cloud_pub.jsonl"))
+    except Exception as e:
+        REPORT["errors"].append(f"cloud publish log: {e}")
     ROS.close()
 
 # ------------------------------------------------------------------------------------------------ hold + close
@@ -866,6 +956,15 @@ try:
         REPORT["lidar_topdown"] = LS.topdown(os.path.join(RUN, "lidar_topdown.png"), mp, layers, rb)
 except Exception:
     REPORT["errors"].append({"lidar_summary": traceback.format_exc()})
+REPORT["go2_contacts"] = {k: v for k, v in CONTACTS.items() if k != "_sub"}
+try:   # final viewport screenshot (the visible Isaac window)
+    from omni.kit.viewport.utility import get_active_viewport, capture_viewport_to_file
+    capture_viewport_to_file(get_active_viewport(), os.path.join(RUN, "viewport_end.png"))
+    for _ in range(20):
+        app.update()
+    REPORT["viewport_end"] = os.path.exists(os.path.join(RUN, "viewport_end.png"))
+except Exception:
+    REPORT["errors"].append({"viewport_capture": traceback.format_exc()[-400:]})
 REPORT["frames"] = rec.meta.get("frames"); REPORT["frames_dropped"] = rec.meta.get("frames_dropped"); REPORT["write_errors"] = rec.meta.get("write_errors")
 REPORT["inbox"] = {"accepted": inbox.accepted, "rejected": inbox.rejected[:10]}
 REPORT["workstreams"] = meta["workstreams"]

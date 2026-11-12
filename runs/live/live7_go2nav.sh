@@ -1,0 +1,28 @@
+#!/bin/bash
+# live7 (go2nav): Nav2 #43 with scan_guard + scan-link probe + waypoint mission, Spark side. $1 = run id.
+# Laptop: coffee_pilot.py --ros go2 --go2-yaw-deg 0 --go2-sim-shaper configs/pilot/go2_sim_shaper.json (SIM-ONLY).
+RUNID=$1; WT=$HOME/Dhruv/wt/pilot-exploration; NAVWT=$HOME/Dhruv/wt/nav2-rolling-global; OUT=$WT/runs/live/$RUNID; mkdir -p $OUT
+source $WT/bridge/spark/ros_env.sh; export ROS_DOMAIN_ID=44
+export PYTHONPATH=$NAVWT:$PYTHONPATH
+cd $NAVWT; git log --oneline -1 > $OUT/nav2_commit.txt; (cd $WT; git log --oneline -1) > $OUT/pilot_commit.txt
+setsid systemd-run --user --scope -q -p MemoryMax=6G -p MemorySwapMax=0 ros2 launch launch/nav_go2.launch.py use_sim_time:=true slam_mode:=mapping \
+  cloud_topic:=/utlidar/cloud imu_topic:=/utlidar/imu odom_topic:=/odom lidar_frame:=utlidar_lidar guard_event_log:=$OUT/scan_guard_events.jsonl > $OUT/nav2.log 2>&1 &
+NAVPID=$!; echo $NAVPID > $OUT/nav2.pid
+/usr/bin/python3 -m crossbot.nav_stack.scan_link_probe --out $OUT/scan_link.json --duration 1500 > $OUT/probe.log 2>&1 &
+PROBEPID=$!; echo $PROBEPID > $OUT/probe.pid
+(timeout 900 ros2 topic echo /cmd_vel geometry_msgs/msg/Twist --csv > $OUT/cmd_vel.csv 2>/dev/null &)
+(timeout 900 ros2 topic echo /ground_truth/collisions std_msgs/msg/Int32 --csv > $OUT/collisions.csv 2>/dev/null &)
+META=""
+for i in $(seq 1 300); do M=$(timeout 8 ros2 topic echo /pilot/meta --once --qos-durability transient_local --qos-reliability reliable --field data 2>/dev/null | grep created_wall | head -1); if [ -n "$M" ]; then META="$M"; break; fi; sleep 3; done
+echo "$META" > $OUT/pilot_meta.txt; echo "meta_wall=$(date +%s)" >> $OUT/timeline.txt
+sleep 45
+timeout 20 ros2 run tf2_ros tf2_echo world map --ros-args -p use_sim_time:=true > $OUT/world_to_map.txt 2>&1
+echo "mission_start_wall=$(date +%s)" >> $OUT/timeline.txt
+timeout 700 /usr/bin/python3 -m crossbot.nav_stack.mission --robot go2 --phase mapping --map-origin 0.5,1.7,0.0 \
+  --waypoints "1.6,1.7,0.0;1.6,0.9,-1.5708" --score-map none --timeout 540 --ready-timeout 240 --out $OUT/mission.json > $OUT/mission.log 2>&1
+echo "mission_exit=$? wall=$(date +%s)" >> $OUT/timeline.txt
+sleep 5
+kill -INT $PROBEPID; sleep 8
+kill -INT -- -$NAVPID 2>/dev/null; sleep 10; kill -TERM -- -$NAVPID 2>/dev/null; sleep 3
+pkill -TERM -f "params-file $NAVWT/configs/nav2/go2" -U $(id -u) 2>/dev/null   # only this worktree's Nav2 configs
+echo done > $OUT/live_done

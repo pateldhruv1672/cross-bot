@@ -1,0 +1,1714 @@
+{
+ "real_node": "ros-jazzy-pointcloud-to-laserscan 2.0.2 (Spark), params configs/nav2/go2/scan.yaml, static TFs from launch_desc",
+ "port": "crossbot/pilot/laser_projection.py",
+ "clouds": 100,
+ "compared": 100,
+ "rays_total": 72000,
+ "finite_rays_total": 10161,
+ "mismatched_rays_total": 0,
+ "max_abs_diff_finite_m": 9.5367431640625e-07,
+ "all_meta_equal": true,
+ "frames": [
+  {
+   "file": "000000.npz",
+   "points": 2059,
+   "rays": 720,
+   "finite_rays": 71,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000012.npz",
+   "points": 2132,
+   "rays": 720,
+   "finite_rays": 89,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000024.npz",
+   "points": 2128,
+   "rays": 720,
+   "finite_rays": 86,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000036.npz",
+   "points": 2128,
+   "rays": 720,
+   "finite_rays": 87,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000048.npz",
+   "points": 2131,
+   "rays": 720,
+   "finite_rays": 86,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000060.npz",
+   "points": 2131,
+   "rays": 720,
+   "finite_rays": 88,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000072.npz",
+   "points": 2138,
+   "rays": 720,
+   "finite_rays": 91,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000084.npz",
+   "points": 2129,
+   "rays": 720,
+   "finite_rays": 86,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000096.npz",
+   "points": 2133,
+   "rays": 720,
+   "finite_rays": 86,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000108.npz",
+   "points": 2126,
+   "rays": 720,
+   "finite_rays": 87,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000120.npz",
+   "points": 2127,
+   "rays": 720,
+   "finite_rays": 87,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000132.npz",
+   "points": 2124,
+   "rays": 720,
+   "finite_rays": 88,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000144.npz",
+   "points": 2115,
+   "rays": 720,
+   "finite_rays": 89,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000156.npz",
+   "points": 2121,
+   "rays": 720,
+   "finite_rays": 86,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000168.npz",
+   "points": 2116,
+   "rays": 720,
+   "finite_rays": 83,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000180.npz",
+   "points": 2126,
+   "rays": 720,
+   "finite_rays": 87,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000192.npz",
+   "points": 2123,
+   "rays": 720,
+   "finite_rays": 86,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000204.npz",
+   "points": 2127,
+   "rays": 720,
+   "finite_rays": 88,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000216.npz",
+   "points": 2138,
+   "rays": 720,
+   "finite_rays": 88,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000228.npz",
+   "points": 2125,
+   "rays": 720,
+   "finite_rays": 86,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000240.npz",
+   "points": 2130,
+   "rays": 720,
+   "finite_rays": 87,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000252.npz",
+   "points": 2125,
+   "rays": 720,
+   "finite_rays": 86,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000264.npz",
+   "points": 2124,
+   "rays": 720,
+   "finite_rays": 87,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000276.npz",
+   "points": 2123,
+   "rays": 720,
+   "finite_rays": 86,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000288.npz",
+   "points": 2120,
+   "rays": 720,
+   "finite_rays": 97,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000300.npz",
+   "points": 2115,
+   "rays": 720,
+   "finite_rays": 105,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000312.npz",
+   "points": 2121,
+   "rays": 720,
+   "finite_rays": 101,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000324.npz",
+   "points": 2137,
+   "rays": 720,
+   "finite_rays": 119,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000336.npz",
+   "points": 2137,
+   "rays": 720,
+   "finite_rays": 139,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 1.1920928955078125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000348.npz",
+   "points": 2136,
+   "rays": 720,
+   "finite_rays": 136,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 1.1920928955078125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000360.npz",
+   "points": 2148,
+   "rays": 720,
+   "finite_rays": 138,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 1.1920928955078125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000372.npz",
+   "points": 2151,
+   "rays": 720,
+   "finite_rays": 133,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 2.384185791015625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000384.npz",
+   "points": 2143,
+   "rays": 720,
+   "finite_rays": 122,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 2.384185791015625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000396.npz",
+   "points": 2132,
+   "rays": 720,
+   "finite_rays": 107,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 2.384185791015625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000408.npz",
+   "points": 2136,
+   "rays": 720,
+   "finite_rays": 86,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000420.npz",
+   "points": 2133,
+   "rays": 720,
+   "finite_rays": 68,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000432.npz",
+   "points": 2144,
+   "rays": 720,
+   "finite_rays": 78,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000444.npz",
+   "points": 2131,
+   "rays": 720,
+   "finite_rays": 91,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 9.5367431640625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000456.npz",
+   "points": 2114,
+   "rays": 720,
+   "finite_rays": 76,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 9.5367431640625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000468.npz",
+   "points": 2125,
+   "rays": 720,
+   "finite_rays": 72,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 9.5367431640625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000480.npz",
+   "points": 2117,
+   "rays": 720,
+   "finite_rays": 87,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000492.npz",
+   "points": 2116,
+   "rays": 720,
+   "finite_rays": 76,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000504.npz",
+   "points": 2122,
+   "rays": 720,
+   "finite_rays": 86,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000516.npz",
+   "points": 2127,
+   "rays": 720,
+   "finite_rays": 90,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000528.npz",
+   "points": 2122,
+   "rays": 720,
+   "finite_rays": 86,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000540.npz",
+   "points": 2121,
+   "rays": 720,
+   "finite_rays": 92,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000552.npz",
+   "points": 2136,
+   "rays": 720,
+   "finite_rays": 104,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 2.384185791015625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000564.npz",
+   "points": 2139,
+   "rays": 720,
+   "finite_rays": 115,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 1.1920928955078125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000576.npz",
+   "points": 2133,
+   "rays": 720,
+   "finite_rays": 119,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 2.384185791015625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000588.npz",
+   "points": 2141,
+   "rays": 720,
+   "finite_rays": 149,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 1.1920928955078125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000600.npz",
+   "points": 2130,
+   "rays": 720,
+   "finite_rays": 177,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 1.1920928955078125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000612.npz",
+   "points": 2139,
+   "rays": 720,
+   "finite_rays": 148,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 2.384185791015625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000624.npz",
+   "points": 2142,
+   "rays": 720,
+   "finite_rays": 147,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 2.384185791015625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000636.npz",
+   "points": 2120,
+   "rays": 720,
+   "finite_rays": 190,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 1.1920928955078125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000648.npz",
+   "points": 2146,
+   "rays": 720,
+   "finite_rays": 160,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 2.384185791015625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000660.npz",
+   "points": 2145,
+   "rays": 720,
+   "finite_rays": 134,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 2.384185791015625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000672.npz",
+   "points": 2143,
+   "rays": 720,
+   "finite_rays": 125,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 2.384185791015625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000684.npz",
+   "points": 2138,
+   "rays": 720,
+   "finite_rays": 116,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 2.384185791015625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000696.npz",
+   "points": 2143,
+   "rays": 720,
+   "finite_rays": 114,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 2.384185791015625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000708.npz",
+   "points": 2138,
+   "rays": 720,
+   "finite_rays": 118,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 2.384185791015625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000720.npz",
+   "points": 2140,
+   "rays": 720,
+   "finite_rays": 114,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 9.5367431640625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000732.npz",
+   "points": 2134,
+   "rays": 720,
+   "finite_rays": 93,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 9.5367431640625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000744.npz",
+   "points": 2118,
+   "rays": 720,
+   "finite_rays": 75,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 9.5367431640625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000756.npz",
+   "points": 2117,
+   "rays": 720,
+   "finite_rays": 78,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000768.npz",
+   "points": 2122,
+   "rays": 720,
+   "finite_rays": 67,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000780.npz",
+   "points": 2125,
+   "rays": 720,
+   "finite_rays": 78,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 9.5367431640625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000792.npz",
+   "points": 2120,
+   "rays": 720,
+   "finite_rays": 79,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000804.npz",
+   "points": 2109,
+   "rays": 720,
+   "finite_rays": 74,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 9.5367431640625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000816.npz",
+   "points": 2126,
+   "rays": 720,
+   "finite_rays": 80,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 9.5367431640625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000828.npz",
+   "points": 2125,
+   "rays": 720,
+   "finite_rays": 70,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 9.5367431640625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000840.npz",
+   "points": 2110,
+   "rays": 720,
+   "finite_rays": 77,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 9.5367431640625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000852.npz",
+   "points": 2120,
+   "rays": 720,
+   "finite_rays": 92,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000864.npz",
+   "points": 2130,
+   "rays": 720,
+   "finite_rays": 87,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000876.npz",
+   "points": 2116,
+   "rays": 720,
+   "finite_rays": 94,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000888.npz",
+   "points": 2141,
+   "rays": 720,
+   "finite_rays": 105,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 2.384185791015625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000900.npz",
+   "points": 2132,
+   "rays": 720,
+   "finite_rays": 115,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 2.384185791015625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000912.npz",
+   "points": 2134,
+   "rays": 720,
+   "finite_rays": 125,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 1.1920928955078125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000924.npz",
+   "points": 2141,
+   "rays": 720,
+   "finite_rays": 132,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 2.384185791015625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000936.npz",
+   "points": 2140,
+   "rays": 720,
+   "finite_rays": 128,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 2.384185791015625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000948.npz",
+   "points": 2133,
+   "rays": 720,
+   "finite_rays": 129,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 1.1920928955078125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000960.npz",
+   "points": 2139,
+   "rays": 720,
+   "finite_rays": 135,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 1.1920928955078125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000972.npz",
+   "points": 2140,
+   "rays": 720,
+   "finite_rays": 117,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 2.384185791015625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000984.npz",
+   "points": 2130,
+   "rays": 720,
+   "finite_rays": 96,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 2.384185791015625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "000996.npz",
+   "points": 2122,
+   "rays": 720,
+   "finite_rays": 80,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 9.5367431640625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "001008.npz",
+   "points": 2124,
+   "rays": 720,
+   "finite_rays": 78,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 9.5367431640625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "001020.npz",
+   "points": 2126,
+   "rays": 720,
+   "finite_rays": 85,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 9.5367431640625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "001032.npz",
+   "points": 2120,
+   "rays": 720,
+   "finite_rays": 77,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "001044.npz",
+   "points": 2114,
+   "rays": 720,
+   "finite_rays": 92,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 9.5367431640625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "001056.npz",
+   "points": 2123,
+   "rays": 720,
+   "finite_rays": 93,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "001068.npz",
+   "points": 2128,
+   "rays": 720,
+   "finite_rays": 99,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 4.76837158203125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "001080.npz",
+   "points": 2131,
+   "rays": 720,
+   "finite_rays": 105,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 2.384185791015625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "001092.npz",
+   "points": 2139,
+   "rays": 720,
+   "finite_rays": 110,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 2.384185791015625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "001104.npz",
+   "points": 2143,
+   "rays": 720,
+   "finite_rays": 108,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 2.384185791015625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "001116.npz",
+   "points": 2145,
+   "rays": 720,
+   "finite_rays": 110,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 2.384185791015625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "001128.npz",
+   "points": 2137,
+   "rays": 720,
+   "finite_rays": 107,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 2.384185791015625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "001140.npz",
+   "points": 2135,
+   "rays": 720,
+   "finite_rays": 111,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 2.384185791015625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "001152.npz",
+   "points": 2136,
+   "rays": 720,
+   "finite_rays": 105,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 2.384185791015625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "001164.npz",
+   "points": 2139,
+   "rays": 720,
+   "finite_rays": 120,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 1.1920928955078125e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "001176.npz",
+   "points": 2142,
+   "rays": 720,
+   "finite_rays": 130,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 2.384185791015625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "file": "001188.npz",
+   "points": 2145,
+   "rays": 720,
+   "finite_rays": 139,
+   "mismatched_rays": 0,
+   "max_abs_diff_finite": 2.384185791015625e-07,
+   "len_equal": true,
+   "frame": "base_footprint",
+   "meta_equal": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  }
+ ],
+ "source_clouds": "pilot_20261112_live7b_nav lidar/go2_l1 (every 12th rotor scan, sensor frame utlidar_lidar)"
+}

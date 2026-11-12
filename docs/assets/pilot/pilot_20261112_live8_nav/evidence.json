@@ -1,0 +1,155 @@
+{
+ "run": "pilot_20261112_live8_nav",
+ "label": "SIMULATION ONLY: laptop Isaac Sim 6.0.1 (pilot 9e9c432, --ros-lidar-mode scan10, SIM-ONLY shaper), Go2 = Isaac Lab SURROGATE; Nav2 #43 1fbb15e with nav2_overlay:=configs/nav2/go2/nav2_sim_surrogate.yaml (SIM-ONLY), scan_source:=external; ROS domain 46 (preflight empty); ground truth for evaluation only",
+ "world_to_map": "0.5,1.7,0 (tf2_echo identity rotation, translation 0.5 1.7 0)",
+ "mission": {
+  "waypoints_world": [
+   [
+    1.6,
+    1.7,
+    0.0
+   ],
+   [
+    1.6,
+    0.9,
+    -1.5708
+   ]
+  ],
+  "nav2_result": "SUCCEEDED",
+  "navigation_action_succeeded": true,
+  "verification": "failed",
+  "waypoints": [
+   {
+    "world": [
+     1.6,
+     1.7,
+     0.0
+    ],
+    "min_dist": 0.03249024146304037,
+    "reached": true
+   },
+   {
+    "world": [
+     1.6,
+     0.9,
+     -1.5708
+    ],
+    "min_dist": 0.2655576294345259,
+    "reached": false
+   }
+  ],
+  "collisions": 0,
+  "path_length_m": 5.183,
+  "straight_line_m": 1.9,
+  "final_position_error_m": 0.27,
+  "final_yaw_error_rad": 0.123,
+  "sim_time_s": 25.12,
+  "wall_time_s": 407.0,
+  "scan_stream": {
+   "messages": 251,
+   "rate_hz": 10.0,
+   "max_gap_s": 0.1,
+   "gap_p99_s": 0.1,
+   "gaps_over_0p5s": 0,
+   "lag_p50_s": 0.085,
+   "lag_p95_s": 0.085,
+   "lag_max_s": 0.12
+  },
+  "slam_pose_error_during_run_m": {
+   "median": 0.031,
+   "p95": 0.076,
+   "max": 0.24,
+   "samples": 3625
+  },
+  "slam_pose_error_end_m": 0.049,
+  "scan_guard": {
+   "final": {
+    "state": "ok",
+    "fresh": true,
+    "t": 26.15,
+    "scan_age_s": 0.15,
+    "slam_age_s": 0.15,
+    "reason": "",
+    "transition": null,
+    "stale_events": 0,
+    "stale_time_s": 0.0,
+    "future_rejected": 0,
+    "cancel_requests": 0,
+    "heartbeats": 519,
+    "active": [
+     "follow_waypoints"
+    ],
+    "max_scan_age_ok_s": 0.2,
+    "max_slam_age_ok_s": 0.2
+   },
+   "transitions": [],
+   "mission_resends": [],
+   "note": "stale /scan or SLAM input -> collision_monitor stop + goal cancel; resend only after state ok"
+  }
+ },
+ "gt_closest_any_order": {
+  "wp1": [
+   0.032,
+   20.94
+  ],
+  "wp2": [
+   0.073,
+   8.52
+  ],
+  "note": "wp2 was passed at 0.073 m BEFORE wp1 (t 8.5 s); the ordered mission evaluation counts only after wp1 (0.266 m)"
+ },
+ "scan_link_window": {
+  "window_sim": [
+   0.02,
+   26.35
+  ],
+  "published": 263,
+  "received": 263,
+  "lost_fraction": 0.0,
+  "longest_loss_run": 0,
+  "loss_runs": 0,
+  "max_gap_s": 0.1,
+  "gaps_over_0p5": 0,
+  "p99_gap": 0.1,
+  "rtf_probe": 0.056
+ },
+ "scan_link_full_run_note": "probe stopped after the mission; the full-run transport numbers in scan_link_joined.json include publishes after the probe stopped",
+ "pilot": {
+  "timing": {
+   "sim_seconds": 150.0,
+   "wall_seconds": 1277.37,
+   "real_time_factor": 0.117,
+   "render_fps": 7.0,
+   "physics_steps": 30000,
+   "g1_controller_ms_median": 2.05,
+   "go2_policy_ms_median": 0.067
+  },
+  "shaper_counts": {
+   "ticks": 7351,
+   "boosted": {
+    "vx": 826,
+    "vy": 0,
+    "wz": 393
+   },
+   "zeroed_small": {
+    "vx": 34,
+    "vy": 53,
+    "wz": 16
+   },
+   "override_watchdog": 6151,
+   "override_scan_stale": 0,
+   "passed": 240
+  },
+  "ros_published": {
+   "clock": 8999,
+   "odom": 7499,
+   "imu": 7499,
+   "cloud": 0,
+   "gt": 7499,
+   "scan": 1500
+  },
+  "lidar_mode": "scan10",
+  "forward_guard_events": 4,
+  "gpu_shared_with": "perception outlet capture (laptop_isaac_1) for part of the run"
+ }
+}

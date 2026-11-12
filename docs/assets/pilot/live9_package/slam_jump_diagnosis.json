@@ -1,0 +1,33 @@
+{
+ "question": "live9 SLAM estimate jump ~0.22 m in -x at sim 28.3 s",
+ "method": "offline only, recorded live9 data; ground truth used for analysis only",
+ "hypotheses": {
+  "tf_composition_or_reset": {
+   "verdict": "rejected",
+   "evidence": "Decomposition estimate = (world<-map)(map->odom)(odom->base): the step is entirely in map->odom (world<-odom x 0.484 -> 0.352 at 28.38 s -> 0.260 at 28.60 s); reconstructed leg odometry (LegOdometry algorithm on recorded body twist) stays within 0.02 m of GT through 30 s; nav2.log: 0 'jump back in time', 0 slam message-filter drops (only startup extrapolation waits before the mission)"
+  },
+  "initial_pose_or_map_origin": {
+   "verdict": "rejected",
+   "evidence": "tf2_echo world->map = (0.5,1.7,0) identity rotation; EST-GT <= 0.02 m from mission start (25.93 s) until 28.28 s"
+  },
+  "clock_or_transport": {
+   "verdict": "rejected",
+   "evidence": "/clock max gap 0.02 s and /scan max gap 0.10 s in 27-30 s; slam input stamps every 0.1 s; 759/760 scans received over the run"
+  },
+  "scan_registration": {
+   "verdict": "supported (mechanism reproduced offline; magnitude only partly)",
+   "evidence": [
+    "scan geometry: the LaserScan band (0.08-0.6 m) keeps 83-104 of 720 rays; at 28.4 s 71/93 points lie on the south wall (y~0, parallel to x, 1.4-5 m), 6 on the far east wall (5.6-8.4 m, the only structure constraining x), 16 on furniture",
+    "registration cost (scan at 28.4 s vs GT-placed scans 26.0-28.2 s, mean nearest-neighbour distance capped 0.2 m): shifting -0.22 m in x raises it only 0.028 -> 0.038 m; shifting -0.2 m in y raises it to 0.159 m",
+    "local line-normal information matrix (points with >=5 neighbours within 0.15 m; ignores the sparse far wall): weak direction world x (175-177 deg), condition 150-880 for scans 26.0-28.5 s (27.0 s: 18.6)",
+    "offline replay with the REAL slam_toolbox (live params) on the recorded scans: with reconstructed leg odometry 3/3 identical: -0.079 m at 27.6 s, -0.129 m at 29.0 s, then recovers to -0.03 m by 30.5 s; with the REAL robot_localization EKF (odom twist + IMU from recorded states) 3/3 identical: -0.089 m at 27.6 s, -0.11 to -0.13 m through 31.4 s (persistent)",
+    "live: -0.13 m at 28.38 s, -0.22 m at 28.6 s, -0.22..-0.28 m for the rest of the run"
+   ],
+   "not_confirmed": "slam_toolbox's internal match responses were not logged live; the replay reproduces direction, timing window and persistence (with EKF) but about half the magnitude; the remaining 0.1 m gap (live scheduling under load, scan arrival timing, start of mapping at 20 s vs 0 s in the replay) is not explained"
+  }
+ },
+ "proposed_fix_not_implemented": [
+  "Sim-only, needs approval and a fresh pre-registered run: make x observable or trust odometry more along weak directions, e.g. (a) slam_toolbox distance_variance_penalty / correlation_search_space_dimension so a 0.2 m slide along a degenerate direction is penalised against the (accurate, 0.02 m) odometry; (b) a wider LaserScan height band or a 3D/projected scan with more rays; (c) a degeneracy check that flags/rejects corrections along the weak direction. Each must be checked first with the offline replay tool (tools/pilot/live9_slam_replay.sh) before any simulator time."
+ ],
+ "code_defect": "none identified in go2nav code (evaluator, transport, TF, scan port); no regression test added"
+}
