@@ -193,14 +193,17 @@ SPAWN_LIFT_M = float(os.environ.get("MT_SPAWN_LIFT_M", "0.0"))      # diag: +6 m
 
 
 def adjust_spout_cup(sc):
-    """CPU-PhysX spawn fix (multitable only; the sampler is unchanged). randomize.SceneSampler puts an under-spout D00864
+    """DISABLED by default (MT_SPOUT_ADJUST=1 to enable; diagnostic only). It was motivated by cups being pushed out of the
+    slot, which turned out to be the PROCEDURAL proxy body (the D00154 mesh was not fetched on the Spark): with the real
+    mesh the sampler pose is stable (<1 mm drift, diag_mesh_t2_cpu_adj0) and this adjustment THROWS the cup out
+    (180/400 mm, diag_mesh_t2_cpu_adj1). Original note: CPU-PhysX spawn fix (multitable only; the sampler is unchanged). randomize.SceneSampler puts an under-spout D00864
     cup within 8 mm of the outlet FEATURE, which overlaps the machine body by ~4 mm (round 6: 'cup 3.9-4.2 mm into body
     block'); at reset PhysX pushes it out (diag: 28 mm on GPU, 94 mm on CPU in 2 s). Start such cups at the reviewed
     in-slot target instead (collect.spout_targets(profile=True): 14 mm out from the body, 4 mm away from the wand, the
     pose the to_spout expert places to), keeping the sampled jitter clipped to 4 mm. Logged in scene and meta.
     Needs the table's context installed."""
     tgt = next((o for o in sc.get("objects", []) if o.get("role") == "target" and (o.get("asset") or {}).get("part") == "cup"), None)
-    if tgt is None:
+    if tgt is None or os.environ.get("MT_SPOUT_ADJUST", "0") != "1":     # OFF: see note above
         return None
     f = CL.geo["machine"]["features"]; sp = np.array(f["cup_place"][:2], float); z0 = float(f["cup_place"][2])
     if abs(float(tgt["pos"][2]) - z0) > 1e-6 or np.linalg.norm(np.asarray(tgt["pos"][:2], float) - sp) > 0.012:
@@ -319,7 +322,7 @@ def table_run(c, ep):
         wr, ep.w = ep.w, None
         ep.phase = "settle_start"; ep.step(30)
         cup0 = None
-        if ep.obj_path:
+        if ep.obj_path and ep.sc["objects"][0].get("role") == "target":
             o0 = ep.sc["objects"][0]; pz = CL.T.body_pose(ep.obj_path)["pos"]
             f = CL.geo["machine"]["features"]["cup_place"]
             cup0 = {"spawn": [round(float(v), 4) for v in o0["pos"]], "at_record_start": [round(float(v), 4) for v in pz],
