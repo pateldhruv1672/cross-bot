@@ -25,6 +25,7 @@ p.add_argument("--speed", type=float, default=0.3)
 p.add_argument("--distance", type=float, default=5.0)
 p.add_argument("--seeds", type=int, default=3)
 p.add_argument("--seed0", type=int, default=0)
+p.add_argument("--seed-list", default="", help="comma-separated seeds (overrides --seed0/--seeds)")
 p.add_argument("--variants", default="before,after")
 p.add_argument("--lower", default="gr00t", choices=["gr00t", "agile"])
 p.add_argument("--headless", action="store_true")
@@ -96,6 +97,14 @@ p.add_argument("--settle-still", action="store_true",
                help="place: plan the lowering only when tray.StillnessGate passes (measured horizontal base speed from "
                     "the sim root state, stand-in for odometry, <= 0.015 m/s for 0.5 s, >= 1.5 s after the stop); "
                     "timeout 6 s = hold, never lower. Off = legacy fixed 1.5 s settle")
+p.add_argument("--insertion", choices=["joint", "staged"], default="joint",
+               help="grasp insertion: joint = joint-space interpolation pre -> grasp (dev20-dev30; in ~half the seeds the left "
+                    "fingertips reach the floor underside 35-40 mm outboard and friction-lock there); staged = tray.staged_"
+                    "insertion_offsets: pre at --staged-down below, move IN at that height, then rise straight up (dense IK chain)")
+p.add_argument("--staged-down", type=float, default=0.018, help="staged insertion: wrist height below the grasp while moving in (m)")
+p.add_argument("--grasp-envelope", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "configs", "g1", "grasp_envelope.json"),
+               help="pre-lift grasp check envelope (training seeds only); the check is ALWAYS on unless --no-grasp-check")
+p.add_argument("--no-grasp-check", action="store_true", help="diagnosis only: lift without the pre-lift grasp check")
 p.add_argument("--retreat-dist", type=float, default=0.0,
                help="release check: step back until the MEASURED backward base displacement (sim root state, stand-in for "
                     "base odometry) reaches this distance (m), via tray.retreat_decision (contact > 1 N, tray > 5 mm, missing "
@@ -163,7 +172,7 @@ if args.cups_visual == "mesh":
     CUP_ASSET_DIGESTS = {_aid: _lk["assets"][_aid]["content_manifest_sha256"] for _aid in ("mug_red", "mug_white")}
 DT = 0.02
 variants = [v for v in args.variants.split(",") if v]
-envs = [(v, s) for v in variants for s in range(args.seed0, args.seed0 + args.seeds)]
+envs = [(v, s) for v in variants for s in ([int(x) for x in args.seed_list.split(",")] if args.seed_list else range(args.seed0, args.seed0 + args.seeds))]
 OFFSETS = [None] * len(envs)
 if args.grasp_offsets:
     OFFSETS = [tuple(float(x) for x in o.split(",")) for o in args.grasp_offsets.split(";") if o.strip()]
@@ -256,6 +265,7 @@ TRAY_X, TRAY_TORSO_Z = 0.30, 0.02   # grasp-time tray centre in torso_link (offl
 # The tray (0.329 m deep) would overlap the torso if spawned at grasp distance, so it is spawned farther away and the
 # G1 walks up to it (approach phase) and stops when the MEASURED tray centre is at TRAY_X in its torso frame.
 TRAY_SPAWN_X = 0.60
+GRASP_ENV = None if args.no_grasp_check else json.load(open(os.path.abspath(args.grasp_envelope)))
 PRE_OUT, PRE_DOWN = 0.02, 0.035   # pre-grasp: hands outboard and below the tray floor, thumbs open
 APPROACH_V, APPROACH_A, T_APPROACH_MAX, T_STOP = 0.3, 0.3, 12.0, 2.0
 
@@ -635,7 +645,9 @@ def plan_grasp(e, T_tt, ctrl):
     """Solve the pre / grasp / lift wrist poses once (multi-seed DLS, chained seeds) for both arms."""
     g = TR.TrayCarry.nominal_grasp(TRAY)
     press = np.array([0.0, 0.0, args.preload]); pre = np.array([0.0, PRE_OUT, -PRE_DOWN])
-    out = {"start": {}, "pre": {}, "grasp": {}, "lift": {}}
+    if args.insertion == "staged":
+        pre = np.array([0.0, PRE_OUT, -args.staged_down])
+    out = {"start": {}, "pre": {}, "grasp": {}, "lift": {}, "in_path": {}, "in_path_err_mm": {}}
     errs = {}
     for s_, sy in (("left", 1.0), ("right", -1.0)):
         ik = ctrl.ik[s_]
@@ -655,7 +667,16 @@ def plan_grasp(e, T_tt, ctrl):
             if best is None or sc < best[0]:
                 best = (sc, qp, qg, ql, (ip["pos_err"], ig["pos_err"], il["pos_err"]))
         _, out["pre"][s_], out["grasp"][s_], out["lift"][s_], errs[s_] = best
-    print("PLAN", e["k"], {k: [round(x * 1000, 1) for x in v] for k, v in errs.items()}, flush=True)
+        if args.insertion == "staged":
+            # dense IK chain along the staged insertion (in at the low height, then straight up); joint steps between
+            # consecutive points are small, so joint interpolation between them tracks the Cartesian path
+            qc = out["pre"][s_].copy(); path = []; perr = []
+            for off_ in TR.staged_insertion_offsets(PRE_OUT, args.staged_down, args.preload, n=10):
+                qc, ic = ik.solve(pose(off_, 0.0), q0=qc, iters=200)
+                path.append(qc.copy()); perr.append(ic["pos_err"])
+            out["in_path"][s_] = path; out["in_path_err_mm"][s_] = round(1000 * max(perr), 2)
+            out["grasp"][s_] = path[-1]
+    print("PLAN", e["k"], {k: [round(x * 1000, 1) for x in v] for k, v in errs.items()}, "in_path_err_mm", out["in_path_err_mm"], flush=True)
     return out
 
 
@@ -755,7 +776,7 @@ def control(e, t):
         e["T_torso_tray_g"] = T_g
         e["grasp"] = TR.TrayCarry.nominal_grasp(TRAY)
         e["t_ph"] = t; e["phase"] = ph = "pre"
-    if ph in ("pre", "in", "close", "lift", "remove", "hold"):
+    if ph in ("pre", "in", "close", "lift", "remove", "hold", "grasp_refused"):
         tg = e["T_torso_tray_g"].copy()
         tp = t - e["t_ph"]
         off, lift = np.zeros(3), 0.0      # hand offset in the tray frame (y applied outboard per side)
@@ -778,6 +799,19 @@ def control(e, t):
             ctrl.hands.command("left", up_h); ctrl.hands.command("right", up_h)
             if tp >= T_CLOSE:
                 e["phase"], e["t_ph"] = "lift", t
+                # pre-lift grasp check (always on): measured wrist-in-tray (sim link poses; tray pose privileged,
+                # evaluation-only) and hand contact vs the training-seed envelope. A refused grasp is never lifted.
+                if not args.no_grasp_check:
+                    Ti_g = np.linalg.inv(T_tray)
+                    wit_ = {s_: (Ti_g @ link_T(lt, e["L"][f"{s_}_wrist_yaw_link"]))[:3, 3] for s_ in ("left", "right")}
+                    lc_g = e.get("last_contact") if e.get("cv") is not None and t - e.get("last_contact_t", -1e9) <= 0.1 else None
+                    ok_g, why_g = TR.grasp_check(wit_, lc_g or {}, GRASP_ENV)
+                    e["grasp_check"] = {"t": round(t, 2), "ok": ok_g, "reasons": why_g, "wrist_in_tray_mm": {s_: np.round(1000 * v_, 1).tolist() for s_, v_ in wit_.items()},
+                                        "contact_N": None if not lc_g else {s_: round(float(np.linalg.norm(lc_g[s_])), 2) for s_ in lc_g}}
+                    print("GRASP_CHECK", e["k"], "PASS" if ok_g else "REFUSED", why_g, flush=True)
+                    if not ok_g:
+                        e["phase"], e["t_ph"] = "grasp_refused", t
+                        ctrl.hands.command("left", e["hand0"]); ctrl.hands.command("right", e["hand0"])
                 # tray disturbance by the hands before the lift (stand still supports it): pushing = bad approach/contact
                 _d = np.linalg.inv(e["tray_at_plan"]) @ T_tray
                 e["pre_lift_disp"] = {"xy_mm": round(1000 * float(np.linalg.norm(_d[:2, 3])), 1), "z_mm": round(1000 * float(_d[2, 3]), 1),
@@ -789,6 +823,12 @@ def control(e, t):
                 for _pr in (e["stand"], stage.GetPrimAtPath(e["root"] + "/StandPillar")):
                     UsdPhysics.CollisionAPI(_pr).CreateCollisionEnabledAttr(False)
                     UsdGeom.Imageable(_pr).MakeInvisible()
+        elif ph == "grasp_refused":
+            # safe hold: thumbs open (lock released), arms keep the grasp pose, no lift; the stand carries the tray
+            off = press
+            ctrl.hands.command("left", e["hand0"]); ctrl.hands.command("right", e["hand0"])
+            if tp >= 3.0:
+                e["refused_done"] = True
         elif ph in ("remove", "hold"):
             off = press; lift = LIFT
             if ph == "remove" and tp >= T_REMOVE:
@@ -800,8 +840,15 @@ def control(e, t):
         wp = e["wp"]
         if ph == "pre":
             a_ = min(1.0, tp / T_PRE); qs = {s_: (1 - a_) * wp["start"][s_] + a_ * wp["pre"][s_] for s_ in wp["pre"]}
+        elif ph == "in" and wp.get("in_path"):
+            a_ = min(1.0, tp / T_IN); qs = {}
+            for s_ in wp["pre"]:
+                pts_ = [wp["pre"][s_]] + list(wp["in_path"][s_]); u_ = a_ * (len(pts_) - 1); i_ = min(int(u_), len(pts_) - 2)
+                qs[s_] = pts_[i_] + (u_ - i_) * (pts_[i_ + 1] - pts_[i_])
         elif ph == "in":
             a_ = min(1.0, tp / T_IN); qs = {s_: (1 - a_) * wp["pre"][s_] + a_ * wp["grasp"][s_] for s_ in wp["pre"]}
+        elif ph == "grasp_refused":
+            qs = wp["grasp"]
         elif ph == "close":
             qs = wp["grasp"]
         elif ph == "lift":
@@ -1190,7 +1237,7 @@ def control(e, t):
         e["_last_ph"] = e["phase"]
     if e["fell_at"] is None and (tr[2] < 0.4 or R[2, 2] < 0.5):
         e["fell_at"] = round(t, 2)
-    return e["phase"] in ("end", "dead", "placed_done")
+    return e["phase"] in ("end", "dead", "placed_done") or bool(e.get("refused_done"))
 
 
 def start_carry(e, t, st, R, tr):
@@ -1562,6 +1609,8 @@ def place_metrics(e):
                 "retreat_log": e.get("retreat_log"), "retreat_done": e.get("retreat_done"),
                 "tilt_clear": None if "tilt_clear" not in e else {k_: v_ for k_, v_ in e["tilt_clear"].items() if k_ in ("t", "d_mm")},
                 "settle_ready": e.get("settle_ready"), "place_blocked": e.get("place_blocked"), "settle_log": e.get("settle_log"),
+                "grasp_check": e.get("grasp_check"), "grasp_refused": bool(e.get("refused_done") or e.get("phase") == "grasp_refused"),
+                "in_path_err_mm": (e.get("wp") or {}).get("in_path_err_mm"),
                 "retreat_stopped": e.get("retreat_stopped"), "lift_trim": e.get("lift_trim"), "final_phase": fin_ph}
     if e["phase"] not in ("placed_done", "p_stand", "p_retreat"):
         return {"done": False, "phase": e["phase"], **rel_info}

@@ -771,3 +771,43 @@ def foot_motion(samples) -> dict:
     out["lift_m"] = max(out["left"]["lift_m"], out["right"]["lift_m"])
     out["slip_m"] = max(out["left"]["slip_m"], out["right"]["slip_m"])
     return out
+
+
+# ---- dev31: pre-lift grasp check against the good-grasp envelope from TRAINING seeds ----
+def grasp_check(wrist_in_tray: dict, contact_N: dict, envelope: dict) -> tuple:
+    """(ok, reasons) for the measured grasp at the end of the close, BEFORE the lift. wrist_in_tray: side -> wrist
+    position in the tray frame (m; privileged tray pose in the harness, evaluation-only); contact_N: side -> hand-tray
+    contact force vector (N). envelope: {'side': {'lo': [x,y,z] m, 'hi': [x,y,z] m}, 'min_contact_N': f}. Any missing
+    or non-finite value refuses. A refused grasp must not be lifted."""
+    reasons = []
+    for s in ("left", "right"):
+        try:
+            p = np.asarray(wrist_in_tray[s], float); lo = np.asarray(envelope[s]["lo"], float); hi = np.asarray(envelope[s]["hi"], float)
+        except (KeyError, TypeError, ValueError):
+            reasons.append(f"{s}: missing wrist/envelope"); continue
+        if p.shape != (3,) or not np.all(np.isfinite(p)):
+            reasons.append(f"{s}: non-finite wrist"); continue
+        for i, ax in enumerate("xyz"):
+            if not lo[i] <= p[i] <= hi[i]:
+                reasons.append(f"{s} wrist {ax} {p[i] * 1000:.1f} mm outside [{lo[i] * 1000:.1f}, {hi[i] * 1000:.1f}]")
+        f = None
+        try:
+            f = float(np.linalg.norm(np.asarray(contact_N[s], float)))
+        except (KeyError, TypeError, ValueError):
+            pass
+        if f is None or not math.isfinite(f):
+            reasons.append(f"{s}: missing contact")
+        elif f < envelope.get("min_contact_N", 1.0):
+            reasons.append(f"{s} contact {f:.2f} N < {envelope.get('min_contact_N', 1.0)} N")
+    return (not reasons), reasons
+
+
+def staged_insertion_offsets(out_m: float, down_m: float, press_m: float, n: int = 10) -> list:
+    """Tray-frame wrist offsets (per-side y sign applied by the caller) for the staged insertion: first move IN at the
+    low height (fingertips stay below the floor underside, so they cannot touch it while outboard), then RISE straight
+    up to the press. Returns 2n offsets ending at (0, 0, press)."""
+    if not (n >= 1 and out_m >= 0 and down_m > 0):
+        raise ValueError("bad staged insertion parameters")
+    path = [np.array([0.0, out_m * (1 - i / n), -down_m]) for i in range(1, n + 1)]
+    path += [np.array([0.0, 0.0, -down_m + (down_m + press_m) * i / n]) for i in range(1, n + 1)]
+    return path

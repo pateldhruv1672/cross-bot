@@ -300,3 +300,49 @@ def test_tray_sim_logs_feet_for_every_robot():
     assert 'rec["feet"]' in body and "ankle_roll_link" in body
     # logged before any phase gate, i.e. for every robot on every tick
     assert body.index('rec["feet"]') < body.index('if e["phase"] not in')
+
+
+
+# ---- dev31: staged insertion and the pre-lift grasp check ----
+def test_staged_insertion_offsets_stay_low_while_outboard():
+    P = TR.staged_insertion_offsets(0.02, 0.018, 0.01, n=10)
+    assert len(P) == 20 and np.allclose(P[-1], [0, 0, 0.01])
+    for p in P:
+        if p[1] > 1e-9:                 # still outboard: never above the low height
+            assert p[2] == pytest.approx(-0.018)
+    ys = [p[1] for p in P[:10]]; zs = [p[2] for p in P[10:]]
+    assert all(a >= b for a, b in zip(ys, ys[1:])) and all(a <= b for a, b in zip(zs, zs[1:]))
+    with pytest.raises(ValueError):
+        TR.staged_insertion_offsets(0.02, 0.0, 0.01)
+
+
+ENV_PATH = os.path.join(os.path.dirname(__file__), "..", "configs", "g1", "grasp_envelope.json")
+
+
+def test_grasp_envelope_separates_training_clusters():
+    env = json.load(open(ENV_PATH))
+    good = {"left": [-0.1475, 0.2678, -0.0139], "right": [-0.1540, -0.2740, -0.0174]}
+    bad = {"left": [-0.1563, 0.2883, -0.0142], "right": [-0.1545, -0.2876, -0.0159]}   # train seed 15
+    F = {"left": [0, 0, 10.0], "right": [0, 0, 2.0]}
+    assert TR.grasp_check(good, F, env) == (True, [])
+    ok, why = TR.grasp_check(bad, F, env)
+    assert not ok and any("left wrist y" in w for w in why)
+    assert "held-out" in env["source"] and "8-14" in env["source"]
+
+
+def test_grasp_check_fails_closed():
+    env = json.load(open(ENV_PATH))
+    good = {"left": [-0.1475, 0.2678, -0.0139], "right": [-0.1540, -0.2740, -0.0174]}
+    assert not TR.grasp_check(good, {}, env)[0]                                   # no contact data
+    assert not TR.grasp_check(good, {"left": [0, 0, 10.0], "right": [0, 0, 0.2]}, env)[0]   # right not touching
+    assert not TR.grasp_check({"left": [np.nan, 0, 0], "right": good["right"]}, {"left": [0, 0, 5], "right": [0, 0, 5]}, env)[0]
+    assert not TR.grasp_check({"right": good["right"]}, {"left": [0, 0, 5], "right": [0, 0, 5]}, env)[0]
+
+
+def test_tray_sim_never_lifts_a_refused_grasp():
+    src = open(os.path.join(os.path.dirname(__file__), "..", "crossbot", "robots", "g1", "tray_sim.py")).read()
+    i = src.index("ok_g, why_g = TR.grasp_check(")
+    blk = src[i:i + 1200]
+    assert 'e["phase"], e["t_ph"] = "grasp_refused", t' in blk
+    j = src.index('elif ph == "grasp_refused":\n            # safe hold')
+    assert "lift" not in src[j:j + 400].split("elif")[0].replace("no lift", "")
