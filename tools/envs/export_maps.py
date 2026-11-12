@@ -35,6 +35,16 @@ def _box_corners(cx, cy, sx, sy):
     return np.array([[cx - sx / 2, cy - sy / 2], [cx + sx / 2, cy - sy / 2], [cx + sx / 2, cy + sy / 2], [cx - sx / 2, cy + sy / 2]])
 
 
+def _leaf_mid(g, lf, t):
+    """Centre of a leaf's part of the opening, at mid wall thickness."""
+    along_c = lf["hinge"] + lf["latch_dir"] * lf["width"] / 2
+    n = g["normal_in"]
+    # project onto the wall centre line
+    base = g["centre"] - n * t / 2
+    a = g["along"]
+    return base + a * float(np.dot(along_c - g["centre"], a))
+
+
 def obstacle_polygons(lay):
     t = lay["room"]["wall_thickness"]
     fw = lay["door_physics"]["frame_width"]
@@ -46,12 +56,14 @@ def obstacle_polygons(lay):
     for d in lay["doors"]:
         g = cl.door_geometry(lay, d)
         a, n = g["along"], g["normal_in"]
+        W = g["width"]
         for side in (-1, 1):   # jambs
-            c = g["centre"] + a * side * (d["width"] / 2 + fw / 2) - n * t / 2
+            c = g["centre"] + a * side * (W / 2 + fw / 2) - n * t / 2
             polys.append((f"{d['id']}_jamb", _box_corners(c[0], c[1], abs(a[0]) * fw + abs(n[0]) * t, abs(a[1]) * fw + abs(n[1]) * t)))
-        if d["locked"]:   # a locked, closed door blocks the whole opening through the wall thickness
-            c = g["centre"] - n * t / 2
-            polys.append((f"{d['id']}_panel", _box_corners(c[0], c[1], abs(a[0]) * d["width"] + abs(n[0]) * t, abs(a[1]) * d["width"] + abs(n[1]) * t)))
+        for lf in g["leaves"]:   # a locked or bolted leaf blocks its part of the opening through the wall thickness
+            if lf["locked"]:
+                c = _leaf_mid(g, lf, t)
+                polys.append((f"{d['id']}_{lf['name']}_leaf", _box_corners(c[0], c[1], abs(a[0]) * lf["width"] + abs(n[0]) * t, abs(a[1]) * lf["width"] + abs(n[1]) * t)))
     for o in cl.obstacle_footprints(lay):
         polys.append((o["id"], o["corners"]))
     return polys
@@ -84,13 +96,14 @@ def rasterize(lay, supersample=3):
     door_free = np.zeros(X.shape, bool)
     if lay["map"].get("unlocked_doors", "free") == "free":
         for d in lay["doors"]:
-            if d["locked"]:
-                continue
             g = cl.door_geometry(lay, d)
             a, n = g["along"], g["normal_in"]
-            c = g["centre"] - n * t / 2
-            poly = _box_corners(c[0], c[1], abs(a[0]) * d["width"] + abs(n[0]) * (t + 2 * res), abs(a[1]) * d["width"] + abs(n[1]) * (t + 2 * res))
-            door_free |= _poly_mask(X, Y, poly)
+            for lf in g["leaves"]:
+                if lf["locked"]:
+                    continue
+                c = _leaf_mid(g, lf, t)
+                poly = _box_corners(c[0], c[1], abs(a[0]) * lf["width"] + abs(n[0]) * (t + 2 * res), abs(a[1]) * lf["width"] + abs(n[1]) * (t + 2 * res))
+                door_free |= _poly_mask(X, Y, poly)
     door_c = door_free.reshape(ny, k, nx, k).mean(axis=(1, 3)) >= 0.5
     grid = np.full((ny, nx), UNKNOWN, np.uint8)
     grid[inside | door_c] = FREE
@@ -125,19 +138,89 @@ def read_pgm(path):
     return np.flipud(np.frombuffer(data[i + 1:i + 1 + w * h], np.uint8).reshape(h, w))
 
 
+def _badge_door_spec(lay, d, g, face_in, face_out):
+    """Lockset hardware, poses and behaviour of a badge door (positions in the map frame, door closed)."""
+    import coffee_doors as cd
+    r3 = lambda v: [round(float(x), 3) for x in v]
+    act = next(lf for lf in g["leaves"] if lf["active"])
+    pt = lay["door_physics"]["panel_thickness"]
+    t = lay["room"]["wall_thickness"]
+    n = g["normal_in"]
+    xs = act["width"] - cd.GAP - 0.065
+    spindle = act["hinge"] + act["latch_dir"] * xs                  # on the hinge line = room face for swing-in
+    room_face = spindle if d["swing"] == "in" else spindle + n * (t - pt) * 0 + n * 0.0
+    corr_face = room_face - n * pt
+    L = cd.LEVER
+    toward_hinge = -act["latch_dir"]
+    def lever(face, out):
+        grip_c = face + out * L["offset"] + toward_hinge * (L["length"] / 2)
+        return {"spindle": r3(list(face + out * L["offset"]) + [cd.LEVER_Z]), "grip_centre": r3(list(grip_c) + [cd.LEVER_Z]),
+                "grip_end": r3(list(face + out * L["offset"] + toward_hinge * L["length"]) + [cd.LEVER_Z]),
+                "points_toward": "hinge side", "press": "rotate the free end DOWN", "retract_deg": 20.0, "travel_deg": L["travel_deg"]}
+    lev_in, lev_out = lever(room_face, n), lever(corr_face, -n)
+    # G1 stands ~0.45 m from the face, offset so the chosen hand is in line with the grip; yaw faces the door
+    def g1_poses(face, out, yaw):
+        grip = face + out * L["offset"] + toward_hinge * (L["length"] / 2)
+        right = np.array([math.cos(math.radians(yaw - 90)), math.sin(math.radians(yaw - 90))])
+        base = grip + out * 0.45
+        return {"right_hand": r3(list(base - right * 0.20) + [yaw]), "left_hand": r3(list(base + right * 0.20) + [yaw])}
+    return {
+        "outside": "badge", "inside": "free egress", "unlock_seconds": float(d.get("unlock_seconds", 5.0)),
+        "active_leaf": act["name"], "active_leaf_seen_from_corridor": "left", "inactive_leaf": "bolted, no hardware (flush bolts at the meeting edge)",
+        "card_reader": {"pos": r3(list(corr_face - n * 0.011) + [cd.READER_Z]), "accept_radius_m": 0.04, "led": "red locked / green unlocked",
+                        "mount": "on the corridor face of the active leaf, 18 cm above the lever"},
+        "key_cylinder": r3(list(corr_face - n * 0.006) + [cd.CYLINDER_Z]),
+        "lever_inside": lev_in, "lever_outside": lev_out,
+        "lever_trim_estimate": {"length_m": L["length"], "grip_diameter_m": L["grip_d"], "rose_diameter_m": L["rose_d"],
+                                "projection_from_face_m": L["offset"], "spring_nm_per_deg": L["stiffness_nm_per_deg"],
+                                "source": "typical commercial mortise lever trim and ADA 404.2.7 (<= 22 N operating force); not measured on the lab door"},
+        "sequence_outside": ["present badge within 4 cm of the reader (LED turns green, 5 s)", "press the corridor lever down past 20 deg",
+                             "push the leaf into the room", "release; the overhead closer returns it and the latch re-engages"],
+        "sequence_inside": ["press the room-side lever down past 20 deg", "pull the leaf into the room", "release"],
+        "g1_approach_inside": g1_poses(room_face, n, face_in), "g1_approach_outside": g1_poses(corr_face, -n, face_out),
+        "badge_cards": [{"id": c["id"], "pos": r3(c["pos"])} for c in lay.get("badge_cards", []) if c["door"] == d["id"]],
+    }
+
+
+def _machine(it, lay):
+    import coffee_station as cs
+    r3 = lambda v: [round(float(x), 3) for x in v]
+    f = cs.magnifica_features(it["pos"], it["facing"])
+    return {"model": lay["assets"][it["asset"]].get("desc"), "pos": r3(it["pos"]), "facing_deg": it["facing"],
+            "dims_m": lay["assets"][it["asset"]]["dims"], "spout": r3(f["spout"]), "cup_place": r3(f["cup_place"]),
+            "buttons": [r3(b) for b in f["buttons"]], "top_height": round(f["top"], 3)}
+
+
+def _stand(setup, st_p, st_yaw):
+    import coffee_station as cs
+    sp = cs.stand_pose(setup)
+    R = cl.yaw_rot(st_yaw)
+    w = lambda p: [round(float(v), 3) for v in list(st_p + R @ np.array(p[:2])) + [p[2]]]
+    return {"model": "TARION TKA01-L", "clamp": setup["bird_eye_stand"]["clamp"], "joints": [w(p) for p in sp["joints"]],
+            "camera": w(sp["camera"]), "look_at": w(sp["look_at"]), "estimates": "segment lengths and joint angles"}
+
+
 def semantic(lay, origin, res, shape):
     r3 = lambda v: [round(float(x), 3) for x in v]
     doors = []
     for d in lay["doors"]:
         g = cl.door_geometry(lay, d)
-        doors.append({
-            "id": d["id"], "label": d.get("label", d["id"]), "wall": d["wall"], "centre": r3(g["centre"]), "width": d["width"],
+        face_in = math.degrees(math.atan2(-g["normal_in"][1], -g["normal_in"][0]))
+        face_out = math.degrees(math.atan2(g["normal_in"][1], g["normal_in"][0]))
+        e = {
+            "id": d["id"], "label": d.get("label", d["id"]), "wall": d["wall"], "centre": r3(g["centre"]), "width": g["width"],
             "height": d["height"], "hinge": r3(g["hinge"]), "opens": "into the lab" if d["swing"] == "in" else "into the corridor",
             "push_from": g["push_from"], "pull_from": g["pull_from"], "locked": bool(d["locked"]),
+            "swing_by_side": {"inside": "pull" if d["swing"] == "in" else "push", "outside": "push" if d["swing"] == "in" else "pull"},
             "hinge_limits_deg": list(g["limits_deg"]),
-            "approach_inside": r3(list(g["approach_inside"]) + [math.degrees(math.atan2(-g["normal_in"][1], -g["normal_in"][0]))]),
-            "approach_outside": r3(list(g["approach_outside"]) + [math.degrees(math.atan2(g["normal_in"][1], g["normal_in"][0]))]),
-        })
+            "leaves": [{"name": lf["name"], "active": lf["active"], "locked": lf["locked"], "width": lf["width"], "hinge": r3(lf["hinge"]),
+                        "hinge_limits_deg": list(lf["limits_deg"])} for lf in g["leaves"]],
+            "approach_inside": r3(list(g["approach_inside"]) + [face_in]),
+            "approach_outside": r3(list(g["approach_outside"]) + [face_out]),
+        }
+        if d.get("access"):
+            e["access"] = _badge_door_spec(lay, d, g, face_in, face_out)
+        doors.append(e)
     props = {p["id"]: p for p in cl.all_props(lay)}
     items = cl.station_items_world(lay)
     by_sem = {}
@@ -180,9 +263,9 @@ def semantic(lay, origin, res, shape):
                                     "front_y": round(cabinets[0]["pos"][1] - cab[1] / 2, 3), "top_height": cab[2]},
                         "fridge": r3(props["fridge"]["pos"][:2])},
         "xarm_station": {"pos": r3(st_p), "yaw_deg": st_yaw, "table_top_height": setup["table"]["top_height"],
-                         "table_size": setup["table"]["size"][:2], "arms": ["left", "right"], "cameras": list(setup["cameras"].keys())},
-        "coffee_machine": {"pos": r3(by_sem["coffee_machine"][0]["pos"]), "facing_deg": by_sem["coffee_machine"][0]["facing"],
-                           "cup_fill_pos": r3(list(st_p + cl.yaw_rot(st_yaw) @ np.array(serving["cup_fill_pos"])) + [setup["table"]["top_height"]])},
+                         "table_size": setup["table"]["size"][:2], "arms": ["left", "right"], "cameras": list(setup["cameras"].keys()),
+                         "bird_eye_stand": _stand(setup, st_p, st_yaw)},
+        "coffee_machine": _machine(by_sem["coffee_machine"][0], lay),
         "cups": [{"id": c["id"], "pos": r3(c["pos"])} for c in by_sem.get("cup", [])],
         "tray_pickup": {"tray_pos": r3(by_sem["tray"][0]["pos"]), "robot_pose": r3(serving["tray_pickup_robot_pose"])},
         "people": people,

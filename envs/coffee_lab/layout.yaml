@@ -35,9 +35,15 @@ room:
 #   The side the door swings AWAY from is the push side: swing in -> push from outside, pull from inside.
 #   locked: true -> hinge limits [0, 0] (cannot open); false -> 0..max_open_deg with a light door-closer drive.
 doors:
-  - {id: main_entrance, wall: south, offset: 1.30, width: 0.914, height: 2.134, swing: in,  hinge: west,  locked: false, max_open_deg: 100, label: "Main entrance"}
+  # Main entrance = the real lab door (photo uploads/files/eb5vqq9c9): double door, maple leaves with large dark vision
+  # panels, steel kick plates, white frame, overhead closers on the corridor face. Active leaf = LEFT seen from the
+  # corridor (west): lever trim both faces, card reader + key cylinder above the corridor lever. Inactive leaf bolted,
+  # no hardware. Swings into the room: push from the corridor after a badge read, pull from inside (free egress).
+  - {id: main_entrance, wall: south, offset: 1.45, leaves: double, leaf_width: 0.914, active_leaf: west, height: 2.134, swing: in,
+     locked: false, max_open_deg: 100, style: maple_vision, access: {outside: badge, inside: free}, unlock_seconds: 5.0,
+     label: "Main entrance (badge access)"}
   - {id: side_door,     wall: east,  offset: 6.40, width: 0.914, height: 2.134, swing: out, hinge: south, locked: false, max_open_deg: 100, label: "Side door to corridor"}
-  - {id: storage_door,  wall: north, offset: 5.60, width: 0.914, height: 2.134, swing: in,  hinge: east,  locked: true,  max_open_deg: 100, label: "Storage room (locked)"}
+  - {id: storage_door,  wall: north, offset: 4.75, width: 0.914, height: 2.134, swing: out, hinge: east,  locked: true,  max_open_deg: 100, label: "Storage room (locked)"}
   - {id: fire_exit,     wall: west,  offset: 9.20, width: 0.914, height: 2.134, swing: out, hinge: north, locked: true,  max_open_deg: 100, label: "Fire exit (locked)"}
 door_physics: {panel_thickness: 0.045, panel_mass: 22.0, closer_stiffness: 0.15, closer_damping: 0.6, frame_width: 0.05}
 
@@ -46,7 +52,9 @@ door_physics: {panel_thickness: 0.045, panel_mass: 22.0, closer_stiffness: 0.15,
 # dims: bounding box [x, y, z] of the unrotated asset (SimReady metadata), used for footprints and proxies.
 # front_yaw: yaw (deg) of the asset's front in its own frame; verified visually in Isaac (see docs/COFFEE_LAB.md).
 assets:
-  coffee_machine: {source: simready, url: "https://huggingface.co/datasets/PalatialSim/palatial-nv-asset-library/blob/69a87329036cec0440403351c12230970c4e67d8/D00154/simready_usd/D00154.usd", license: CC-BY-4.0, dims: [0.174, 0.415, 0.304], front_yaw: -90, desc: "Compact silver espresso machine with steam wand"}
+  # The lab's machine is a De'Longhi Magnifica (ESAM3300-class). No Magnifica exists in NVIDIA SimReady (searched
+  # 2026-11-11), so this is a PROCEDURAL STAND-IN with the manufacturer's outer dimensions; see docs/COFFEE_LAB.md.
+  magnifica: {source: procedural, builder: coffee_station.build_magnifica, license: "generated geometry (no third-party asset)", dims: [0.279, 0.389, 0.367], front_yaw: -90, desc: "De'Longhi Magnifica ESAM3300 procedural stand-in (279 x 389 x 367 mm, manufacturer dimensions)"}
   mug_red:        {source: simready, url: "https://huggingface.co/datasets/nvidia/simready-assets/blob/653d91e182011f357cf1644013cc94ddf194d349/dishware_mug_coffee_a01/simready_usd/sm_dishware_mug_coffee_a01_01.usd", license: CC-BY-4.0, dims: [0.121, 0.081, 0.097], front_yaw: 0, desc: "Red ceramic coffee mug"}
   mug_white:      {source: simready, url: "https://huggingface.co/datasets/PalatialSim/palatial-nv-asset-library/blob/69a87329036cec0440403351c12230970c4e67d8/D00160/simready_usd/D00160.usd", license: CC-BY-4.0, dims: [0.097, 0.068, 0.080], front_yaw: 0, desc: "Plain white ceramic mug"}
   tray:           {source: simready, url: "https://huggingface.co/datasets/PalatialSim/palatial-nv-asset-library/blob/69a87329036cec0440403351c12230970c4e67d8/D00951/simready_usd/D00951.usd", license: CC-BY-4.0, dims: [0.448, 0.329, 0.064], front_yaw: -90, desc: "Wooden serving tray with cut-out handles"}
@@ -89,7 +97,7 @@ props:
   - {id: fridge, asset: fridge, pos: [3.62, 12.40, 0.0], facing: -90, physics: static, semantic: fridge}
   - {id: kettle, asset: kettle, pos: [0.55, 12.50, 0.908], facing: -90, physics: dynamic, mass: 1.1}
   - {id: counter_plant, asset: plant, pos: [2.95, 12.55, 0.908], facing: -90, physics: static}
-  - {id: trash_bin, asset: trash_bin, pos: [4.28, 12.55, 0.0], facing: -90, physics: static}
+  - {id: trash_bin, asset: trash_bin, pos: [0.30, 10.95, 0.0], facing: 0, physics: static}
   # Seating area (guests)
   - {id: table_a, asset: table, pos: [1.55, 3.40, 0.0], facing: 0, physics: static, semantic: delivery_table}
   - {id: chair_a_w1, asset: chair, pos: [0.86, 2.95, 0.0], facing: 0, physics: static, semantic: seat, table: table_a}
@@ -110,34 +118,35 @@ props:
   - {id: sofa, asset: sofa, pos: [0.52, 6.60, 0.0], facing: 0, physics: static, semantic: seat}
   - {id: coffee_table, asset: coffee_table, pos: [1.35, 6.60, 0.0], facing: 0, physics: static}
   # Work desk on the east wall
-  - {id: desk_east, asset: table, pos: [6.20, 9.40, 0.0], facing: 180, physics: static}
-  - {id: desk_monitor, asset: monitor, pos: [6.42, 9.40, 0.759], facing: 180, physics: static}
-  - {id: desk_chair, asset: office_chair, pos: [5.50, 9.40, 0.0], facing: 0, physics: static, semantic: seat}
+  - {id: desk_east, asset: table, pos: [6.20, 8.90, 0.0], facing: 180, physics: static}
+  - {id: desk_monitor, asset: monitor, pos: [6.42, 8.90, 0.759], facing: 180, physics: static}
+  - {id: desk_chair, asset: office_chair, pos: [5.50, 8.90, 0.0], facing: 0, physics: static, semantic: seat}
   # Plants
   - {id: plant_se, asset: plant, pos: [6.42, 0.30, 0.0], facing: 135, physics: static}
-  - {id: plant_ne, asset: plant, pos: [6.42, 11.30, 0.0], facing: 180, physics: static}
+  - {id: plant_ne, asset: plant, pos: [6.45, 12.50, 0.0], facing: 180, physics: static}
   - {id: plant_sw, asset: plant, pos: [0.30, 4.90, 0.0], facing: 0, physics: static}
 
 # Bimanual xArm-7 coffee station: the repo's scene.py work cell (table, two xArm-7 + grippers, three D435i, UFactory
 # camera stands) written to envs/coffee_lab/usd/xarm_station.usda and REFERENCED into the lab.
 # Local frame = scene.py frame (origin on the floor under the table centre, +y towards the arms). Arms sit on the
 # north (+y) side, the operator/serving side faces south into the room.
-xarm_station:
-  setup: setup.json
-  pos: [1.70, 11.25]
+xarm_station:                  # moved to the north-east corner (user 2026-11-11 22:32: "shift the xarm-7 to other corner")
+  setup: setup.json            # the TARION bird-eye stand and the bird-eye D435i pose live in setup.json (bird_eye_stand)
+  pos: [5.45, 11.25]
   yaw: 0
-  items:                       # station-local [x, y]; z = table top from setup.json
-    - {id: coffee_machine, asset: coffee_machine, pos: [0.0, 0.20], facing: -90, physics: static, semantic: coffee_machine}
-    - {id: mug_1, asset: mug_white, pos: [-0.27, -0.05], facing: 0, physics: dynamic, mass: 0.30, semantic: cup}
-    - {id: mug_2, asset: mug_red, pos: [-0.40, -0.20], facing: 0, physics: dynamic, mass: 0.35, semantic: cup}
-    - {id: tray, asset: tray, pos: [0.38, -0.24], facing: -90, physics: dynamic, mass: 0.9, semantic: tray}
-  serving: {tray_pickup_robot_pose: [2.08, 10.35, 90], cup_fill_pos: [0.0, -0.08]}
+  items:                       # station-local [x, y]; z = table top from setup.json. Machine at the back edge, centred
+    # between the arms, front (spout, drip tray, buttons) facing the operator side, as in the lab photos.
+    - {id: coffee_machine, asset: magnifica, pos: [0.0, 0.2605], facing: -90, physics: static, semantic: coffee_machine}
+    - {id: mug_1, asset: mug_white, pos: [0.30, -0.10], facing: 0, physics: dynamic, mass: 0.30, semantic: cup}
+    - {id: mug_2, asset: mug_red, pos: [0.42, -0.25], facing: 0, physics: dynamic, mass: 0.35, semantic: cup}
+    - {id: tray, asset: tray, pos: [-0.30, -0.25], facing: -90, physics: dynamic, mass: 0.9, semantic: tray}
+  serving: {tray_pickup_robot_pose: [5.15, 10.35, 90]}
 
 people:                        # guests (static, posed); capsule colliders so lidar/physics see them
   - {id: guest_1, asset: person_f_business, seat: chair_a_w1, pose: sit}
   - {id: guest_2, asset: person_f_medical,  seat: chair_a_e2, pose: sit}
   - {id: guest_3, asset: person_m_constr,   seat: chair_b_e1, pose: sit}
-  - {id: visitor_1, asset: person_m_medical, pos: [2.10, 1.25], facing: 90, pose: stand}
+  - {id: visitor_1, asset: person_m_medical, pos: [2.60, 1.30], facing: 90, pose: stand}
 
 deliveries:                    # where G1 puts the tray down for each table (top surface point) and stands
   - {table: table_a, tray_place: [1.55, 2.68], robot_pose: [1.55, 1.95, 90]}
@@ -146,7 +155,10 @@ deliveries:                    # where G1 puts the tray down for each table (top
 
 docks:
   - {id: go2_dock, robot: go2, pos: [0.50, 1.70], facing: 90, size: [0.9, 0.6], color: [0.95, 0.55, 0.15]}
-  - {id: g1_dock,  robot: g1,  pos: [4.95, 10.85], facing: 180, size: [0.9, 0.9], color: [0.20, 0.55, 0.95]}
+  - {id: g1_dock,  robot: g1,  pos: [1.85, 11.25], facing: -90, size: [0.9, 0.9], color: [0.20, 0.55, 0.95]}
+
+badge_cards:                   # G1-holdable badge (card in a rigid 86 x 54 x 3 mm holder), on the counter next to G1's dock
+  - {id: badge_card, door: main_entrance, pos: [1.67, 12.35, 0.908], facing: 0}
 
 robots:                        # spawn_z = root link height (Go2 base / G1 pelvis) at the default joint targets
   go2: {asset: go2, dock: go2_dock, spawn_z: 0.34, pinned: false}
@@ -155,11 +167,12 @@ robots:                        # spawn_z = root link height (Go2 base / G1 pelvi
   g1:  {asset: g1_revo2, dock: g1_dock, spawn_z: 0.785, pinned: true}
 
 regions:                       # axis-aligned [xmin, ymin, xmax, ymax] for language grounding
-  kitchenette: [0.0, 10.4, 4.6, 12.802]
+  kitchenette: [0.0, 10.4, 4.3, 12.802]
+  coffee_station: [4.3, 10.3, 6.706, 12.802]
   seating_area: [0.0, 1.9, 6.706, 8.3]
   lounge: [0.0, 5.6, 1.9, 7.6]
   entrance: [0.0, 0.0, 2.6, 1.9]
-  work_desk: [5.0, 8.4, 6.706, 10.4]
+  work_desk: [5.0, 7.9, 6.706, 9.9]
 
 map:
   resolution: 0.05

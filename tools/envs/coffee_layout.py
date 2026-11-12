@@ -51,11 +51,14 @@ def validate(lay):
             raise ValueError(f"{d['id']}: swing must be in|out")
         lo = LOW_END[d["wall"]]
         hi = {"west": "east", "south": "north"}[lo]
-        if d["hinge"] not in (lo, hi):
+        if is_double(d):
+            if d.get("active_leaf") not in (lo, hi):
+                raise ValueError(f"{d['id']}: active_leaf on a {d['wall']} wall must be {lo} or {hi}")
+        elif d["hinge"] not in (lo, hi):
             raise ValueError(f"{d['id']}: hinge on a {d['wall']} wall must be {lo} or {hi}")
         span = W if d["wall"] in ("south", "north") else L
         fw = lay["door_physics"]["frame_width"]
-        if not (d["width"] / 2 + fw <= d["offset"] <= span - d["width"] / 2 - fw):
+        if not (door_width(d) / 2 + fw <= d["offset"] <= span - door_width(d) / 2 - fw):
             raise ValueError(f"{d['id']}: door does not fit on the {d['wall']} wall")
     people_seats = [p["seat"] for p in lay.get("people", []) if p.get("seat")]
     props = {p["id"]: p for p in lay["props"]}
@@ -76,8 +79,35 @@ def wall_face(lay, wall):
     return {"south": (1, 0.0), "north": (1, L), "west": (0, 0.0), "east": (0, W)}[wall]
 
 
+def is_double(d):
+    return d.get("leaves", "single") == "double"
+
+
+def door_width(d):
+    """Clear width of the whole doorway (both leaves for a double door)."""
+    return 2 * float(d["leaf_width"]) if is_double(d) else float(d["width"])
+
+
+def _leaf(lay, d, centre, a, n, low, name, active, width):
+    t = lay["room"]["wall_thickness"]
+    hinge_along = centre - a * width if low else centre + a * width
+    if not is_double(d):
+        hinge_along = centre - a * width / 2 if low else centre + a * width / 2
+    latch_dir = a if low else -a
+    swing_dir = n if d["swing"] == "in" else -n
+    # Hinge axis on the face the door swings towards (interior face for swing-in, exterior face for swing-out).
+    hinge = hinge_along if d["swing"] == "in" else hinge_along - n * t
+    sign = float(np.sign(latch_dir[0] * swing_dir[1] - latch_dir[1] * swing_dir[0]))   # (z x latch) . swing
+    locked = bool(d["locked"]) or not active
+    lo, hi = (0.0, sign * d["max_open_deg"]) if not locked else (0.0, 0.0)
+    return {"name": name, "active": bool(active), "width": float(width), "hinge": hinge, "latch_dir": latch_dir,
+            "yaw_deg": math.degrees(math.atan2(latch_dir[1], latch_dir[0])), "open_sign": sign,
+            "limits_deg": (min(lo, hi), max(lo, hi)), "locked": locked}
+
+
 def door_geometry(lay, d):
-    """World geometry of one door. All points at floor level (z = 0)."""
+    """World geometry of one door (single or double). All points at floor level (z = 0).
+    Top-level hinge/latch/limits describe the active leaf (the only leaf of a single door)."""
     t = lay["room"]["wall_thickness"]
     a = np.array(WALLS[d["wall"]]["along"])
     n = np.array(WALLS[d["wall"]]["normal"])
@@ -85,21 +115,27 @@ def door_geometry(lay, d):
     centre = np.zeros(2)
     centre[axis] = face
     centre[1 - axis] = d["offset"]
-    low = d["hinge"] == LOW_END[d["wall"]]
-    hinge_along = centre - a * d["width"] / 2 if low else centre + a * d["width"] / 2
-    latch_dir = a if low else -a
+    lo_name = LOW_END[d["wall"]]
+    hi_name = {"west": "east", "south": "north"}[lo_name]
+    if is_double(d):
+        lw = float(d["leaf_width"])
+        leaves = [_leaf(lay, d, centre, a, n, True, lo_name, d["active_leaf"] == lo_name, lw),
+                  _leaf(lay, d, centre, a, n, False, hi_name, d["active_leaf"] == hi_name, lw)]
+    else:
+        low = d["hinge"] == lo_name
+        leaves = [_leaf(lay, d, centre, a, n, low, lo_name if low else hi_name, True, float(d["width"]))]
+    act = next(lf for lf in leaves if lf["active"])
     swing_dir = n if d["swing"] == "in" else -n
-    # Hinge axis on the face the door swings towards (interior face for swing-in, exterior face for swing-out).
-    hinge = hinge_along if d["swing"] == "in" else hinge_along - n * t
-    sign = float(np.sign(latch_dir[0] * swing_dir[1] - latch_dir[1] * swing_dir[0]))   # (z x latch) . swing
-    lo, hi = (0.0, sign * d["max_open_deg"]) if not d["locked"] else (0.0, 0.0)
+    act_centre = act["hinge"] + act["latch_dir"] * act["width"] / 2
+    act_centre = act_centre + n * (t if d["swing"] == "out" else 0.0)       # back on the interior wall face
     return {
-        "centre": centre, "along": a, "normal_in": n, "hinge": hinge, "latch_dir": latch_dir, "swing_dir": swing_dir,
-        "yaw_deg": math.degrees(math.atan2(latch_dir[1], latch_dir[0])), "open_sign": sign,
-        "limits_deg": (min(lo, hi), max(lo, hi)),
+        "centre": centre, "along": a, "normal_in": n, "swing_dir": swing_dir, "leaves": leaves, "width": door_width(d),
+        "hinge": act["hinge"], "latch_dir": act["latch_dir"], "yaw_deg": act["yaw_deg"], "open_sign": act["open_sign"],
+        "limits_deg": act["limits_deg"],
         "push_from": "outside" if d["swing"] == "in" else "inside",
         "pull_from": "inside" if d["swing"] == "in" else "outside",
-        "approach_inside": centre + n * 0.9, "approach_outside": centre - n * (t + 0.9),
+        "active_centre": act_centre,
+        "approach_inside": act_centre + n * 0.9, "approach_outside": act_centre - n * (t + 0.9),
     }
 
 
@@ -114,7 +150,7 @@ def wall_boxes(lay):
         axis, face = wall_face(lay, wall)
         n = np.array(WALLS[wall]["normal"])
         mid = face - n[axis] * t / 2            # wall centre line (outside the interior face)
-        openings = sorted((d["offset"] - d["width"] / 2 - fw, d["offset"] + d["width"] / 2 + fw, d["height"] + fw)
+        openings = sorted((d["offset"] - door_width(d) / 2 - fw, d["offset"] + door_width(d) / 2 + fw, d["height"] + fw)
                           for d in lay["doors"] if d["wall"] == wall)
         cur = s0
         pieces = []

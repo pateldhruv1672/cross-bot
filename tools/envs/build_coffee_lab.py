@@ -121,58 +121,8 @@ def build_shell(stage, lay, mats):
 
 # ---------------------------------------------------------------- doors
 def build_door(stage, lay, d, mats):
-    dp = lay["door_physics"]
-    g = cl.door_geometry(lay, d)
-    t = lay["room"]["wall_thickness"]
-    w, h, pt, fw = d["width"], d["height"], dp["panel_thickness"], dp["frame_width"]
-    s = g["open_sign"]                      # local +y (= z x latch) points to the swing side when s > 0
-    root = f"/World/Doors/{d['id']}"
-    door = UsdGeom.Xform.Define(stage, root)
-    _tag(door.GetPrim(), d["id"], "door", locked=bool(d["locked"]), push_from=g["push_from"], pull_from=g["pull_from"],
-         opens="in" if d["swing"] == "in" else "out", label=d.get("label", d["id"]))
-    UsdPhysics.ArticulationRootAPI.Apply(door.GetPrim())
-    pose = (float(g["hinge"][0]), float(g["hinge"][1]), 0.0)
-    # Frame link: jambs + head across the wall thickness, fixed to the world.
-    frame = UsdGeom.Xform.Define(stage, root + "/Frame")
-    _xf(frame, pose, g["yaw_deg"])
-    UsdPhysics.RigidBodyAPI.Apply(frame.GetPrim())
-    UsdPhysics.MassAPI.Apply(frame.GetPrim()).CreateMassAttr(15.0)
-    ty = -s * t / 2                         # wall body lies on the side away from the swing direction
-    _box(stage, root + "/Frame/jamb_hinge", (-fw / 2, ty, (h + fw) / 2), (fw, t, h + fw), mats["frame"])
-    _box(stage, root + "/Frame/jamb_latch", (w + fw / 2, ty, (h + fw) / 2), (fw, t, h + fw), mats["frame"])
-    _box(stage, root + "/Frame/head", (w / 2, ty, h + fw / 2), (w + 2 * fw, t, fw), mats["frame"])
-    fj = UsdPhysics.FixedJoint.Define(stage, root + "/WorldFixed")
-    fj.CreateBody1Rel().SetTargets([frame.GetPath()])
-    fj.CreateLocalPos0Attr(Gf.Vec3f(*pose)); fj.CreateLocalRot0Attr(_quat_yaw(g["yaw_deg"]))
-    fj.CreateLocalPos1Attr(Gf.Vec3f(0, 0, 0)); fj.CreateLocalRot1Attr(Gf.Quatf(1, 0, 0, 0))
-    # Panel link.
-    panel = UsdGeom.Xform.Define(stage, root + "/Panel")
-    _xf(panel, pose, g["yaw_deg"])
-    UsdPhysics.RigidBodyAPI.Apply(panel.GetPrim())
-    UsdPhysics.MassAPI.Apply(panel.GetPrim()).CreateMassAttr(float(dp["panel_mass"]))
-    gap = 0.004
-    _box(stage, root + "/Panel/leaf", (w / 2, -s * pt / 2, h / 2 + 0.006), (w - 2 * gap, pt, h - 0.012 - gap), mats["door"])
-    hx = w - 0.09
-    pull_y, push_y = s * 1.0, -s * 1.0      # pull hardware on the swing-side face, push plate on the other face
-    _cyl(stage, root + "/Panel/pull_bar", (hx, pull_y * 0.055, 1.05), 0.0125, 0.32, "Z", mats["metal"], collide=True)
-    for k, zz in enumerate((0.92, 1.18)):
-        _cyl(stage, root + f"/Panel/pull_standoff_{k}", (hx, pull_y * 0.0275, zz), 0.008, 0.055, "Y", mats["metal"])
-    _box(stage, root + "/Panel/push_plate", (hx - 0.01, -s * (pt + 0.0015), 1.10), (0.10, 0.003, 0.30), mats["metal"], collide=False)
-    if d["locked"]:
-        for k, yy in enumerate((s * 0.006, -s * (pt + 0.006))):
-            _box(stage, root + f"/Panel/lock_indicator_{k}", (w - 0.06, yy, 1.32), (0.05, 0.012, 0.08), mats["lock"], collide=False)
-    hinge = UsdPhysics.RevoluteJoint.Define(stage, root + "/Hinge")
-    hinge.CreateBody0Rel().SetTargets([frame.GetPath()]); hinge.CreateBody1Rel().SetTargets([panel.GetPath()])
-    hinge.CreateAxisAttr("Z")
-    hinge.CreateLocalPos0Attr(Gf.Vec3f(0, 0, h / 2)); hinge.CreateLocalRot0Attr(Gf.Quatf(1, 0, 0, 0))
-    hinge.CreateLocalPos1Attr(Gf.Vec3f(0, 0, h / 2)); hinge.CreateLocalRot1Attr(Gf.Quatf(1, 0, 0, 0))
-    lo, hi = g["limits_deg"]
-    hinge.CreateLowerLimitAttr(float(lo)); hinge.CreateUpperLimitAttr(float(hi))
-    if not d["locked"]:   # door closer: weak spring to the closed position plus damping
-        drv = UsdPhysics.DriveAPI.Apply(hinge.GetPrim(), "angular")
-        drv.CreateTypeAttr("force"); drv.CreateTargetPositionAttr(0.0)
-        drv.CreateStiffnessAttr(float(dp["closer_stiffness"])); drv.CreateDampingAttr(float(dp["closer_damping"]))
-    return root
+    import coffee_doors
+    return coffee_doors.build_door(stage, lay, d, mats)
 
 
 # ---------------------------------------------------------------- props
@@ -266,6 +216,15 @@ def place_prop(stage, lay, p, usd_dir, proxy, mats):
     _xf(holder, p["pos"], p["asset_yaw"])
     _tag(holder.GetPrim(), p["id"], p.get("semantic"), asset=p["asset"], physics=p.get("physics", "static"))
     dims = a["dims"]
+    if a["source"] == "procedural":
+        import coffee_station
+        inner = path + "/asset"
+        coffee_station.build_magnifica(stage, inner, mats)
+        f = coffee_station.magnifica_features(p["pos"], float(p.get("facing", 0.0)))
+        holder.GetPrim().SetCustomDataByKey("crossbot:spout", Gf.Vec3d(*map(float, f["spout"])))
+        holder.GetPrim().SetCustomDataByKey("crossbot:cup_place", Gf.Vec3d(*map(float, f["cup_place"])))
+        holder.GetPrim().SetCustomDataByKey("crossbot:model", a.get("desc", ""))
+        return path
     if proxy:
         b = _box(stage, path + "/proxy", (0, 0, dims[2] / 2), dims, mats["proxy"])
         if p.get("physics") == "dynamic":
@@ -301,6 +260,9 @@ def build_station_layer(lay, usd_dir):
         st.RemovePrim(p)
     scene.add_wrist_hardware(st)
     setup = scene.SETUP
+    import coffee_station
+    smats = {k: _material(st, k, c, r, m) for k, c, r, m in (("stand", (0.05, 0.05, 0.055), 0.45, 0.4),)}
+    coffee_station.build_stand(st, "/World/BirdEyeStand", setup, smats)
     home = [float(v) for v in setup.get("home_joints_deg", [0] * 7)]
     rel_arm = os.path.relpath(scene.ARM_USD, usd_dir).replace("\\", "/")
     for side in setup["arms"]:
@@ -336,6 +298,8 @@ def place_station(stage, lay, usd_dir, proxy, mats):
         _box(stage, "/World/XArmStation/table_proxy", (0, 0, t["top_height"] / 2), (t["size"][0], t["size"][1], t["top_height"]), mats["proxy"])
         for side, a in setup["arms"].items():
             _cyl(stage, f"/World/XArmStation/{side}_base_proxy", (a["base_xy"][0], a["base_xy"][1], t["top_height"] + 0.15), 0.06, 0.3, "Z", mats["proxy"])
+        import coffee_station
+        coffee_station.build_stand(stage, "/World/XArmStation/BirdEyeStand", setup, mats)
         return
     layer = build_station_layer(lay, usd_dir)
     inner = stage.DefinePrim("/World/XArmStation/cell", "Xform")
@@ -572,6 +536,21 @@ def build(out_dir=None, proxy=False, people=True, robots=True, layout=None):
         "lock": _material(stage, "LockRed", (0.75, 0.08, 0.06), 0.4, 0.0, (0.35, 0.02, 0.0)),
         "fixture": _material(stage, "LightPanel", (0.95, 0.95, 0.95), 0.3, 0.0, (1.0, 0.98, 0.94)),
         "proxy": _material(stage, "Proxy", (0.62, 0.62, 0.66), 0.7),
+        "maple": _material(stage, "Maple", (0.80, 0.62, 0.40), 0.45),
+        "glass": _material(stage, "VisionGlass", (0.05, 0.06, 0.07), 0.05, 0.3),
+        "steel": _material(stage, "KickPlate", (0.72, 0.72, 0.74), 0.35, 1.0),
+        "brushed": _material(stage, "BrushedSteelLever", (0.80, 0.80, 0.82), 0.28, 1.0),
+        "closer": _material(stage, "CloserSilver", (0.62, 0.63, 0.65), 0.4, 0.7),
+        "closer_black": _material(stage, "ReaderBlack", (0.04, 0.04, 0.045), 0.35),
+        "frame_white": _material(stage, "FrameWhite", (0.92, 0.92, 0.90), 0.5),
+        "sign": _material(stage, "RoomSign", (0.15, 0.17, 0.20), 0.5),
+        "led_red": _material(stage, "LedRed", (0.9, 0.05, 0.03), 0.3, 0.0, (4.0, 0.1, 0.05)),
+        "led_green": _material(stage, "LedGreen", (0.05, 0.9, 0.1), 0.3, 0.0, (0.1, 4.0, 0.2)),
+        "card": _material(stage, "BadgeCard", (0.93, 0.93, 0.95), 0.4),
+        "silver": _material(stage, "ApplianceSilver", (0.74, 0.75, 0.77), 0.32, 0.85),
+        "black": _material(stage, "GlossBlack", (0.03, 0.03, 0.035), 0.25),
+        "darkgrey": _material(stage, "GridGrey", (0.16, 0.16, 0.17), 0.5, 0.5),
+        "stand": _material(stage, "StandBlack", (0.05, 0.05, 0.055), 0.45, 0.4),
     }
     build_shell(stage, lay, mats)
     for d in lay["doors"]:
@@ -580,6 +559,9 @@ def build(out_dir=None, proxy=False, people=True, robots=True, layout=None):
     for p in cl.all_props(lay):
         place_prop(stage, lay, p, usd_dir, proxy, mats)
     build_docks(stage, lay)
+    import coffee_doors
+    for card in lay.get("badge_cards", []):
+        coffee_doors.build_badge_card(stage, lay, card, mats)
     report = {"usd": str(out), "proxy": proxy, "props": len(cl.all_props(lay)), "doors": len(lay["doors"])}
     if not proxy and people:
         report["people"] = place_people(stage, lay)

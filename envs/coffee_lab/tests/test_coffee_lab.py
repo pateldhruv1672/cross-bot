@@ -49,9 +49,10 @@ def test_map_doorways_and_walls():
     grid, origin, res = em.rasterize(LAY)
     for d in LAY["doors"]:
         g = cl.door_geometry(LAY, d)
-        c = g["centre"] - g["normal_in"] * LAY["room"]["wall_thickness"] / 2
-        r, k = world_to_cell(c[0], c[1], origin, res)
-        assert grid[r, k] == (em.OCC if d["locked"] else em.FREE), d["id"]
+        for lf in g["leaves"]:   # each leaf's part of the opening: free if it can open, occupied if locked/bolted
+            c = em._leaf_mid(g, lf, LAY["room"]["wall_thickness"])
+            r, k = world_to_cell(c[0], c[1], origin, res)
+            assert grid[r, k] == (em.OCC if lf["locked"] else em.FREE), (d["id"], lf["name"])
     # a wall point away from doors is occupied, the room centre is free
     r, k = world_to_cell(3.0, -0.07, origin, res)
     assert grid[r, k] == em.OCC
@@ -128,11 +129,88 @@ def test_proxy_usd_doors_and_physics(tmp_path):
     rep = bcl.build(out_dir=tmp_path, proxy=True)
     st = Usd.Stage.Open(rep["usd"])
     for d in LAY["doors"]:
-        h = UsdPhysics.RevoluteJoint(st.GetPrimAtPath(f"/World/Doors/{d['id']}/Hinge"))
-        lo, hi = h.GetLowerLimitAttr().Get(), h.GetUpperLimitAttr().Get()
-        assert (lo, hi) == ((0.0, 0.0) if d["locked"] else cl.door_geometry(LAY, d)["limits_deg"])
+        g = cl.door_geometry(LAY, d)
+        for lf in g["leaves"]:
+            name = "Hinge" if len(g["leaves"]) == 1 else f"Hinge_{lf['name']}"
+            h = UsdPhysics.RevoluteJoint(st.GetPrimAtPath(f"/World/Doors/{d['id']}/{name}"))
+            lo, hi = h.GetLowerLimitAttr().Get(), h.GetUpperLimitAttr().Get()
+            assert (lo, hi) == ((0.0, 0.0) if lf["locked"] else lf["limits_deg"]), (d["id"], lf["name"])
         assert st.GetPrimAtPath(f"/World/Doors/{d['id']}").HasAPI(UsdPhysics.ArticulationRootAPI)
         assert st.GetPrimAtPath(f"/World/Doors/{d['id']}").GetCustomDataByKey("crossbot:push_from") in ("inside", "outside")
     scenes = [p for p in st.Traverse() if p.IsA(UsdPhysics.Scene)]
     assert len(scenes) == 1
     assert st.GetPrimAtPath("/World/Room/Floor").HasAPI(UsdPhysics.CollisionAPI)
+
+
+def test_double_badge_door_hardware(tmp_path):
+    pytest.importorskip("pxr")
+    from pxr import Usd, UsdPhysics
+    import build_coffee_lab as bcl
+    d = next(x for x in LAY["doors"] if x.get("access"))
+    g = cl.door_geometry(LAY, d)
+    act = [lf for lf in g["leaves"] if lf["active"]]
+    assert len(g["leaves"]) == 2 and len(act) == 1 and act[0]["name"] == d["active_leaf"]
+    # active leaf is LEFT seen from the corridor (looking along +normal_in, left = z x normal_in)
+    n = g["normal_in"]; left = np.array([-n[1], n[0]])
+    assert np.dot(act[0]["hinge"] - g["centre"], left) > 0
+    st = Usd.Stage.Open(bcl.build(out_dir=tmp_path, proxy=True)["usd"])
+    root = f"/World/Doors/{d['id']}"
+    ap, ip = f"{root}/Panel_{act[0]['name']}", next(f"{root}/Panel_{lf['name']}" for lf in g["leaves"] if not lf["active"])
+    for j in ("LeverInJoint", "LeverOutJoint"):
+        lj = UsdPhysics.RevoluteJoint(st.GetPrimAtPath(f"{ap}/{j}"))
+        assert lj and (lj.GetLowerLimitAttr().Get(), lj.GetUpperLimitAttr().Get()) == (-45.0, 0.0)
+    bj = UsdPhysics.PrismaticJoint(st.GetPrimAtPath(f"{ap}/BoltJoint"))
+    assert bj and bj.GetLowerLimitAttr().Get() < -0.02 and bj.GetUpperLimitAttr().Get() == 0.0
+    assert st.GetPrimAtPath(f"{ap}/CardReader") and st.GetPrimAtPath(f"{ip}/strike_lip")
+    for leaf in (ap, ip):   # the badge door has no pull bars or push plates
+        names = [p.GetName() for p in Usd.PrimRange(st.GetPrimAtPath(leaf))]
+        assert not any(n.startswith(("pull_bar", "push_plate")) for n in names), names
+    ihp = UsdPhysics.RevoluteJoint(st.GetPrimAtPath(f"{root}/Hinge_{[lf['name'] for lf in g['leaves'] if not lf['active']][0]}"))
+    assert (ihp.GetLowerLimitAttr().Get(), ihp.GetUpperLimitAttr().Get()) == (0.0, 0.0)
+    # reader is on the corridor face, 15-20 cm above the lever
+    import coffee_doors as cd
+    assert 0.15 <= cd.READER_Z - cd.LEVER_Z <= 0.20
+
+
+def test_latch_logic_badge_and_egress():
+    from coffee_door_runtime import LatchLogic
+    L = LatchLogic(unlock_seconds=5.0)
+    assert not L.update(0.0, 0.0, 0.0, -45.0, None)["bolt_retracted"]          # corridor lever without badge: denied
+    assert any(e["event"] == "outside_lever_denied" for e in L.events)
+    assert L.update(0.1, 0.0, -45.0, 0.0, None)["bolt_retracted"]               # room lever: free egress
+    L.update(0.2, 0.0, 0.0, 0.0, None)
+    assert not L.update(0.3, 0.0, 0.0, 0.0, None)["bolt_retracted"]             # closed, released: thrown again
+    L.update(1.0, 0.0, 0.0, 0.0, 0.02)                                           # badge within 4 cm
+    assert L.update(1.1, 0.0, 0.0, -45.0, 0.5)["bolt_retracted"]                # unlocked: corridor lever works
+    st = L.update(1.5, 30.0, 0.0, 0.0, 0.5)
+    assert st["bolt_retracted"]                                                  # held back while the door is open
+    st = L.update(3.0, 0.5, 0.0, 0.0, 0.5)
+    assert not st["bolt_retracted"]                                              # closer brought it back: relatched
+    st = L.update(6.5, 0.0, 0.0, -45.0, 0.5)
+    assert not st["unlocked"] and not st["bolt_retracted"]                       # 5 s window expired
+    assert [e["event"] for e in L.events].count("badge_accepted") == 1
+
+
+def test_bird_eye_camera_follows_stand():
+    import coffee_station as cs
+    setup = json.loads((ROOT / "setup.json").read_text())
+    sp = cs.stand_pose(setup)
+    cam = setup["cameras"]["bird_eye"]
+    assert np.allclose(cam["pos"], sp["camera"], atol=1e-3) and np.allclose(cam["look_at"], sp["look_at"], atol=1e-3)
+    assert sp["height_above_table"] <= sp["max_height_above_table"]
+    assert len(setup["cameras"]) == 3 and {"left_wrist", "right_wrist", "bird_eye"} == set(setup["cameras"])
+    # clamp on a table edge, pole clear of the coffee machine footprint
+    mach = next(i for i in LAY["xarm_station"]["items"] if i["semantic"] == "coffee_machine")
+    dims = LAY["assets"][mach["asset"]]["dims"]
+    cx, cy = sp["clamp_xy"]
+    assert abs(cx - mach["pos"][0]) > dims[0] / 2 + 0.03 or abs(cy - mach["pos"][1]) > dims[1] / 2 + 0.03
+
+
+def test_machine_back_edge_centred_between_arms():
+    setup = json.loads((ROOT / "setup.json").read_text())
+    mach = next(i for i in LAY["xarm_station"]["items"] if i["semantic"] == "coffee_machine")
+    dims = LAY["assets"][mach["asset"]]["dims"]
+    xl, xr = (setup["arms"][s]["base_xy"][0] for s in ("left", "right"))
+    assert abs(mach["pos"][0] - (xl + xr) / 2) < 0.02
+    assert abs(mach["pos"][1] + dims[1] / 2 - setup["table"]["size"][1] / 2) < 0.005     # back face at the back edge
+    assert mach["facing"] == -90                                                          # front towards the operator

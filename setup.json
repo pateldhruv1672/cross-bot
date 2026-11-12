@@ -105,13 +105,13 @@
   "bird_eye": {
    "parent": "world",
    "pos": [
-    0.0,
-    0.0,
-    2.1
+    -0.0935,
+    0.1543,
+    1.8333
    ],
    "look_at": [
     0.0,
-    0.0,
+    -0.05,
     0.9
    ],
    "up_hint": [
@@ -119,7 +119,7 @@
     1,
     0
    ],
-   "source": "placeholder: pose not visible in photo"
+   "source": "derived from setup.json bird_eye_stand (TARION TKA01-L forward kinematics, tools/envs/coffee_station.py --write-setup); stand segment lengths and joint angles are estimates, not measured"
   }
  },
  "workspace_centre": [
@@ -138,5 +138,33 @@
  "lighting": {
   "dome": 450,
   "key": 1200
+ },
+ "bird_eye_stand": {
+  "model": "TARION TKA01-L desk mount camera stand (C-clamp, three 30 mm steel tubes with gear joints, ball head)",
+  "clamp": {
+   "edge": "back",
+   "along": -0.215
+  },
+  "clamp_inset_m": 0.035,
+  "clamp_height_m": 0.05,
+  "segments_m": [
+   0.36,
+   0.36,
+   0.36
+  ],
+  "segment_elevation_deg": [
+   90.0,
+   90.0,
+   40.0
+  ],
+  "reach_toward_target": true,
+  "tube_diameter_m": 0.03,
+  "ball_head_m": 0.07,
+  "look_at": [
+   0.0,
+   -0.05,
+   0.9
+  ],
+  "source": "Product (user photos, box label TKA01-L): C-clamp on the table edge, vertical pole, two articulated segments, ball head. Retailer specs: 30 mm (1.18 in) steel tubes, 3 gear joints (180 deg tilt / 360 deg rotation), height range 14-100 cm (Digital Camera World review), folded height 36.5 cm (original) / 42.5 cm (upgraded), clamp opening up to 5-6.8 cm. ESTIMATES: segment length 0.36 m each (from the folded height), clamp position and joint angles (chosen, not measured). Clamp moved from directly behind the coffee machine to the back edge 0.215 m left of the table centre so the pole does not block the machine (user: the stand can be turned to the other side); the arm reaches diagonally so the camera sits above the machine's front-left looking at the shared workspace. Change clamp.edge/along to move it."
  }
 }
