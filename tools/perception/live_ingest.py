@@ -79,6 +79,9 @@ def main():
     ap.add_argument("--duration-s", type=float, default=0.0)
     ap.add_argument("--out", required=True)
     ap.add_argument("--save-artifacts", action="store_true")
+    ap.add_argument("--frontier-scoring", action="store_true",
+                    help="ros: answer /explore/frontiers (String JSON) on /perception/frontier_scores with VLM scores")
+    ap.add_argument("--frontier-timeout", type=float, default=8.0)
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     concepts = concepts_of(a)
@@ -173,6 +176,35 @@ def main():
             cfg.clock_offset_s = a.sim_epoch_unix
             svc.clock = lambda: a.sim_epoch_unix + (simnow["t"] if simnow["t"] is not None else 0.0)
             svc.started = None
+        if a.frontier_scoring:
+            from crossbot.perception.frontier_scoring import FrontierScorer, FrontierScoringConfig
+            from crossbot.vlm import OpenAICompatibleVLM
+            scorer = FrontierScorer(OpenAICompatibleVLM(timeout=a.frontier_timeout + 2), FrontierScoringConfig(
+                targets=list(concepts), environment=a.env_pack.replace("_", " "), timeout_s=a.frontier_timeout))
+            svc.keyframe_hooks.append(scorer.add_frame)
+            fpub = node.create_publisher(String, "/perception/frontier_scores", 10)
+            busy = {"on": False}
+
+            def on_frontiers(m):
+                if busy["on"]:                      # one request at a time; the executor re-sends with its next decision
+                    return
+                try:
+                    req = json.loads(m.data)
+                except Exception:
+                    return
+                busy["on"] = True
+
+                def work():
+                    try:
+                        out = scorer.score(req.get("frontiers", []), request_stamp=req.get("stamp"))
+                        out["stamp"] = (svc.clock() - cfg.clock_offset_s) if cfg.clock_offset_s else req.get("stamp")
+                        out["frame"] = req.get("frame", "world")
+                        fpub.publish(String(data=json.dumps(out, default=float)))
+                        log.write(json.dumps({"frontier_scores": out}, default=float) + "\n"); log.flush()
+                    finally:
+                        busy["on"] = False
+                threading.Thread(target=work, daemon=True).start()
+            node.create_subscription(String, "/explore/frontiers", on_frontiers, 10)
         from rclpy.executors import MultiThreadedExecutor
         ex = MultiThreadedExecutor(); ex.add_node(node)
         th = threading.Thread(target=ex.spin, daemon=True); th.start()

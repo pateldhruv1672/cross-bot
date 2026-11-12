@@ -157,6 +157,56 @@ detections, SAM 3 time and lag.
   RGB-only cameras never create metric memory poses.
 * On the right, the G1 humanoid is mislabelled "quadruped robot": a known label error.
 
+## VLM frontier scoring (Go2 exploration without a prior map)
+
+`crossbot/perception/frontier_scoring.py` `FrontierScorer` gives the exploration executor (integration PR #38) a
+semantic score for each frontier, based on what the Go2 camera actually saw. Perception does not extract frontiers,
+pick goals or build maps. The navigation map is built online by SLAM, and the authored coffee_lab map is evaluation
+ground truth only.
+
+* **Input.** The executor publishes `/explore/frontiers` (`std_msgs/String` JSON):
+  `{"stamp": <sim s>, "frame": "world", "frontiers": [{"key", "x", "y", "cells"}]}`.
+* **Keyframes.** The live perception process stores recent keyframes, each with its world<-optical TF.
+* **Matching a frontier to a view.** For each frontier it picks the newest keyframe that sees the frontier point
+  (probed at 0.15 m above the floor, then 0.5 m; in front of the camera; within 8 m; inside the image). Keyframes
+  older than 60 s on the sim clock are not used.
+* **The VLM call.** It draws numbered markers on that keyframe and makes one bounded call per keyframe (at most 2) to
+  Qwen3.5 on the Spark. The question: how likely is driving toward each marker to reveal the env pack's targets or
+  unexplored space? It also asks whether the marker is blocked and how confident that is (`blocked_confidence`).
+* **Output.** Published on `/perception/frontier_scores` (`crossbot-perception/frontier-scores-v1`). Per frontier:
+  `vlm` 0..1 or null, `blocked`, `blocked_confidence`, `source` (`vlm` | `no_view` | `timeout` | `error` | `budget`),
+  `keyframe_stamp`, `age_s` and `reason`.
+* **Clocks.** `stamp`, `request_stamp` and `age_s` are on the ROS/sim clock. Wall time is used only for the VLM
+  timeout (default 8 s).
+* **Reference combination** (`combine`):
+  - a fresh VLM score multiplies the geometric score by `0.5 + vlm`;
+  - a frontier is dropped only when `blocked` and `blocked_confidence >= 0.8`, never from the bool alone;
+  - `no_view`, timeout, error or stale (> 10 s) frontiers keep the geometric score, so unseen frontiers are still
+    explored.
+* **Running it.** `tools/perception/live_ingest.py --source ros --frontier-scoring`. The executor owns the scheduling
+  and should send one request per decision.
+
+![Qwen frontier markers on Go2 frames](assets/perception/frontier_probe_v5/qwen_frontier_markers.jpg)
+
+**Offline probe on real Go2 v5 keyframes.** These are NOT SLAM frontiers. Recording `pilot_20261112_v5_go2cam`,
+frames 1, 60, 120 and 200, Qwen3.5-35B-A3B at Spark :8000, branch `perception/frontier-vlm`. The candidate points are
+geometric probes 3 m away at −30°, 0° and +30° from the camera heading, 1.2 m ahead, and 3 m behind (no layout data
+used).
+* **Latency:** 5.6–6.2 s per call (512 px, 5 markers) on the shared Spark. That is above the first 4 s proposal, so
+  the default timeout is 8 s.
+* **Behind the camera:** always `no_view`.
+* **Plausible calls:**
+  - frame 1: marker 3 on the chair, table legs and a person's legs is blocked (0.8), and open floor scores 0.6–0.7;
+  - frames 120/200: open floor ahead 0.7–0.9, marker 1 on a chair leg blocked 0.8.
+* **Noise:**
+  - marker 3 on a standing person's leg got `blocked_confidence` 0.6 in frame 120 but 0.3 in frame 200, for nearly
+    the same image;
+  - some reasons mention objects next to, not at, the marker.
+* **Limits:**
+  - whether VLM scoring makes exploration better than size/distance alone is unmeasured;
+  - live frontiers, coverage over time, and Go2 exploration in physics all need the executor + Nav2 run (#8, #14);
+  - VLM region labels (seating area, door) for the semantic layer are not implemented.
+
 ## Continuous ingestion (live service)
 
 `crossbot/perception/live_service.py` `ContinuousPerception` runs for the whole mission, for example the Go2 exploring

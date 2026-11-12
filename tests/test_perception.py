@@ -666,3 +666,53 @@ def test_compressed_color_and_depth_decoders_roundtrip():
     assert np.array_equal(decode_compressed_depth("16UC1; compressedDepth png", payload), d)   # lossless, mm
     with pytest.raises(ValueError):
         decode_compressed_depth("32FC1; compressedDepth rvl", payload)
+
+
+
+# ----------------------------------------------------------------------------------------------- VLM frontier scoring
+def _kf(t=10.0):
+    from crossbot.perception.frontier_scoring import Keyframe
+    T = look_at((0.0, 0.0, 0.4), (3.0, 0.0, 0.4))           # camera at 0.4 m looking along +x
+    return Keyframe(t, np.full((K.height, K.width, 3), 120, np.uint8), T, K.fx, K.fy, K.cx, K.cy, "go2", "front_d435i")
+
+
+def test_frontier_scorer_projects_scores_and_falls_back():
+    pytest.importorskip("cv2")
+    import time as _t
+    from crossbot.perception.frontier_scoring import FrontierScorer, FrontierScoringConfig
+    from crossbot.vlm import ScriptedVLM
+    seen = {}
+
+    def h(prompt, images):
+        seen["n"] = prompt.count("markers 1..")
+        return {"markers": [{"id": 1, "score": 0.9, "blocked": False, "blocked_confidence": 0.1, "reason": "seating"},
+                            {"id": 2, "score": 0.1, "blocked": True, "blocked_confidence": 0.95, "reason": "wall"}]}
+    s = FrontierScorer(ScriptedVLM({"frontier_scores": h}), FrontierScoringConfig(targets=("person", "table")))
+    s.add_keyframe(_kf(10.0))
+    fr = [{"key": "ahead", "x": 3.0, "y": 0.2}, {"key": "ahead_right", "x": 3.0, "y": -0.6},
+          {"key": "behind", "x": -3.0, "y": 0.0}, {"key": "far", "x": 30.0, "y": 0.0}]
+    out = s.score(fr, request_stamp=12.0)
+    sc = out["scores"]
+    assert sc["behind"]["source"] == "no_view" and sc["far"]["source"] == "no_view"      # behind camera / beyond range
+    assert sc["ahead"]["source"] == "vlm" and sc["ahead"]["vlm"] == 0.9 and sc["ahead"]["age_s"] == 2.0
+    assert sc["ahead_right"]["blocked"] and sc["ahead_right"]["blocked_confidence"] == 0.95
+    assert out["schema"] == "crossbot-perception/frontier-scores-v1" and len(out["images"]) == 0
+
+    def slow(prompt, images):
+        _t.sleep(1.0); return {"markers": []}
+    s2 = FrontierScorer(ScriptedVLM({"frontier_scores": slow}), FrontierScoringConfig(timeout_s=0.2))
+    s2.add_keyframe(_kf(10.0))
+    o2 = s2.score(fr[:1], request_stamp=10.5)
+    assert o2["scores"]["ahead"]["source"] == "timeout" and o2["scores"]["ahead"]["vlm"] is None and o2["latency_s"] < 0.6
+    s3 = FrontierScorer(ScriptedVLM({"frontier_scores": h}), FrontierScoringConfig(max_keyframe_age_s=5.0))
+    s3.add_keyframe(_kf(10.0))
+    assert s3.score(fr[:1], request_stamp=20.0)["scores"]["ahead"]["source"] == "no_view"   # keyframe too old (sim clock)
+
+
+def test_frontier_combination_never_prunes_on_blocked_bool_alone():
+    from crossbot.perception.frontier_scoring import combine
+    assert combine(2.0, None) == 2.0 and combine(2.0, {"source": "timeout", "vlm": None}) == 2.0
+    assert combine(2.0, {"source": "vlm", "vlm": 0.9, "age_s": 1.0}) == pytest.approx(2.8)
+    assert combine(2.0, {"source": "vlm", "vlm": 0.9, "age_s": 30.0}) == 2.0                 # stale: geometric
+    assert combine(2.0, {"source": "vlm", "vlm": 0.0, "blocked": True, "blocked_confidence": 0.5, "age_s": 1}) == pytest.approx(1.0)
+    assert combine(2.0, {"source": "vlm", "vlm": 0.0, "blocked": True, "blocked_confidence": 0.9, "age_s": 1}) is None
