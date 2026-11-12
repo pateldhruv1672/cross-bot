@@ -148,9 +148,11 @@ docks:
   - {id: go2_dock, robot: go2, pos: [0.50, 1.70], facing: 90, size: [0.9, 0.6], color: [0.95, 0.55, 0.15]}
   - {id: g1_dock,  robot: g1,  pos: [4.95, 10.85], facing: 180, size: [0.9, 0.9], color: [0.20, 0.55, 0.95]}
 
-robots:
-  go2: {asset: go2, dock: go2_dock}
-  g1:  {asset: g1_revo2, dock: g1_dock}
+robots:                        # spawn_z = root link height (Go2 base / G1 pelvis) at the default joint targets
+  go2: {asset: go2, dock: go2_dock, spawn_z: 0.34, pinned: false}
+  # G1 starts held by its URDF world joint (a docking gantry) because it cannot stand without the WBC policy;
+  # the G1 controller frees it (physics:jointEnabled = false on the pin joint) when the policy takes over.
+  g1:  {asset: g1_revo2, dock: g1_dock, spawn_z: 0.785, pinned: true}
 
 regions:                       # axis-aligned [xmin, ymin, xmax, ymax] for language grounding
   kitchenette: [0.0, 10.4, 4.6, 12.802]

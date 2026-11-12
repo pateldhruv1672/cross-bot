@@ -168,8 +168,9 @@ def check_physics():
         for q in Usd.PrimRange(stage.GetPrimAtPath(f"/World/Props/{p['id']}")):
             if q.HasAPI(UsdPhysics.RigidBodyAPI):
                 bodies[p["id"]] = str(q.GetPath()); break
-    for name, link in (("g1", {"pelvis"}), ("go2", {"base"})):
-        b = find_body(f"/World/Robots/{name}", link)
+    for name, link in (("g1", {"pelvis"}), ("go2", {"base"}), ("g1_left_ankle", {"left_ankle_roll_link"}), ("g1_right_ankle", {"right_ankle_roll_link"}),
+                       ("go2_FL_foot", {"FL_foot"}), ("go2_RR_foot", {"RR_foot"}), ("go2_FL_calf", {"FL_calf"})):
+        b = find_body(f"/World/Robots/{name.split('_')[0]}", link)
         if b:
             bodies["robot_" + name] = b
     panels = {d["id"]: f"/World/Doors/{d['id']}/Panel" for d in lay["doors"]}

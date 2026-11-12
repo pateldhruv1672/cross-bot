@@ -228,6 +228,31 @@ def _apply_physics_mode(stage, root_prim, mode, mass=None):
     return len(bodies)
 
 
+def _localize_reset_xforms(root_prim):
+    """Some SimReady packages (ForgeCAD) author nested rigid bodies with !resetXformStack! and a transform that is a
+    world pose in the asset's own frame. Referenced anywhere but the origin, those parts (drawers, doors) would stay
+    at the world origin. Re-author them as ordinary local transforms relative to their parent."""
+    fixed = 0
+    for p in Usd.PrimRange(root_prim):
+        if p == root_prim or not p.IsA(UsdGeom.Xformable):
+            continue
+        xf = UsdGeom.Xformable(p)
+        if not xf.GetResetXformStack():
+            continue
+        M = xf.GetLocalTransformation()
+        T = Gf.Matrix4d(1.0)
+        q = p.GetParent()
+        while q and q != root_prim:
+            T = T * UsdGeom.Xformable(q).GetLocalTransformation() if q.IsA(UsdGeom.Xformable) else T
+            q = q.GetParent()
+        local = M * T.GetInverse()
+        xf.ClearXformOpOrder()
+        xf.SetResetXformStack(False)
+        xf.AddTransformOp(opSuffix="local").Set(local)
+        fixed += 1
+    return fixed
+
+
 def _double_sided(root_prim):
     for p in Usd.PrimRange(root_prim):
         if p.IsA(UsdGeom.Mesh):
@@ -253,6 +278,7 @@ def place_prop(stage, lay, p, usd_dir, proxy, mats):
     inner = stage.DefinePrim(path + "/asset", "Xform")
     inner.GetReferences().AddReference(os.path.relpath(f, usd_dir).replace("\\", "/"))
     _select_physics_variant(inner)
+    _localize_reset_xforms(inner)
     off = (-(lo[0] + hi[0]) / 2 * s, -(lo[1] + hi[1]) / 2 * s, -lo[2] * s)
     _xf(inner, off, 0.0, (s, s, s) if abs(s - 1.0) > 1e-9 else None)
     _apply_physics_mode(stage, inner, p.get("physics", "static"), p.get("mass"))
@@ -448,6 +474,9 @@ def _robot_defaults(name):
 
 
 def place_robots(stage, lay):
+    """Robots at their docks. spawn_z puts the root link (G1 pelvis / Go2 base) at that height with the default
+    joint targets; pinned: true keeps the URDF world fixed joint (a docking gantry) until a controller frees it by
+    setting physics:jointEnabled = false on that joint (see docs/COFFEE_LAB.md)."""
     docks = {d["id"]: d for d in lay["docks"]}
     out = {}
     for name, r in lay["robots"].items():
@@ -457,35 +486,47 @@ def place_robots(stage, lay):
         path = f"/World/Robots/{name}"
         holder = UsdGeom.Xform.Define(stage, path)
         _xf(holder, (d["pos"][0], d["pos"][1], 0.0), d["facing"])
-        _tag(holder.GetPrim(), name, "robot", dock=d["id"])
+        _tag(holder.GetPrim(), name, "robot", dock=d["id"], pinned=bool(r.get("pinned", False)))
         rp = stage.DefinePrim(path + "/robot", "Xform")
         rp.GetReferences().AddReference(src)
-        freed = []
-        for jp in Usd.PrimRange(rp):   # URDF imports may pin the base to the world: free it
+        root_link = next((p for p in Usd.PrimRange(rp) if p.GetName() in ("pelvis", "base") and p.HasAPI(UsdPhysics.RigidBodyAPI)), None)
+        pins = []
+        for jp in Usd.PrimRange(rp):   # URDF imports may pin the base to the world
             if jp.IsA(UsdPhysics.FixedJoint):
                 j = UsdPhysics.Joint(jp)
                 b0 = j.GetBody0Rel().GetTargets(); b1 = j.GetBody1Rel().GetTargets()
                 b0_rigid = bool(b0) and stage.GetPrimAtPath(b0[0]).HasAPI(UsdPhysics.RigidBodyAPI)
                 if b1 and b1[0].name in ("pelvis", "base") and not b0_rigid:
-                    j.CreateJointEnabledAttr(False); freed.append(jp.GetName())
+                    pins.append(jp)
+        for jp in pins:
+            UsdPhysics.Joint(jp).CreateJointEnabledAttr(bool(r.get("pinned", False)))
         pos, kp, kd = _robot_defaults(name)
-        n_set = 0
+        n_set = n_hand = 0
         for jp in Usd.PrimRange(rp):
-            if not jp.IsA(UsdPhysics.RevoluteJoint) or jp.GetName() not in pos:
+            if not jp.IsA(UsdPhysics.RevoluteJoint):
                 continue
-            deg = math.degrees(pos[jp.GetName()])
-            drv = UsdPhysics.DriveAPI.Apply(jp, "angular")
-            drv.CreateTargetPositionAttr(deg)
-            if jp.GetName() in kp:   # Nm/rad -> Nm/deg
-                drv.CreateStiffnessAttr(float(kp[jp.GetName()]) * math.pi / 180)
-                drv.CreateDampingAttr(float(kd.get(jp.GetName(), 1.0)) * math.pi / 180)
-            jp.CreateAttribute("state:angular:physics:position", Sdf.ValueTypeNames.Float).Set(deg)
-            n_set += 1
-        # lift so the lowest geometry touches the floor at the default pose (approximation: rest-pose bounds)
-        rng = UsdGeom.BBoxCache(Usd.TimeCode.Default(), ["default", "render"]).ComputeWorldBound(rp).ComputeAlignedRange()
-        dz = 0.0 if rng.IsEmpty() else -rng.GetMin()[2] + float(r.get("spawn_clearance", 0.02))
+            jn = jp.GetName()
+            if jn in pos:
+                deg = math.degrees(pos[jn])
+                drv = UsdPhysics.DriveAPI.Apply(jp, "angular")
+                drv.CreateTargetPositionAttr(deg)
+                if jn in kp:   # Nm/rad -> Nm/deg
+                    drv.CreateStiffnessAttr(float(kp[jn]) * math.pi / 180)
+                    drv.CreateDampingAttr(float(kd.get(jn, 1.0)) * math.pi / 180)
+                jp.CreateAttribute("state:angular:physics:position", Sdf.ValueTypeNames.Float).Set(deg)
+                n_set += 1
+            elif jn.endswith(("_metacarpal_joint", "_proximal_joint")) and any(f in jn for f in ("thumb", "index", "middle", "ring", "pinky")):
+                drv = UsdPhysics.DriveAPI.Apply(jp, "angular")   # the raw Revo2 asset ships limp finger drives (Simwright)
+                if (drv.GetStiffnessAttr().Get() or 0.0) < 1.0 * math.pi / 180:
+                    drv.CreateStiffnessAttr(5.0 * math.pi / 180); drv.CreateDampingAttr(0.5 * math.pi / 180)
+                n_hand += 1
+        dz = 0.0
+        if root_link is not None and r.get("spawn_z") is not None:
+            z_rest = UsdGeom.XformCache().GetLocalToWorldTransform(root_link).ExtractTranslation()[2]
+            dz = float(r["spawn_z"]) - float(z_rest)
         _xf(rp, (0, 0, dz))
-        out[name] = {"src": src, "joints_set": n_set, "lift_m": round(dz, 3), "freed_root_joints": freed}
+        out[name] = {"src": src, "joints_set": n_set, "finger_drives": n_hand, "root_link": str(root_link.GetPath()) if root_link else None,
+                     "spawn_z": r.get("spawn_z"), "pinned": bool(r.get("pinned", False)), "pin_joints": [str(p.GetPath()) for p in pins]}
     return out
 
 
