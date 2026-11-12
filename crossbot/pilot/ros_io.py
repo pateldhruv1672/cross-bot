@@ -274,6 +274,17 @@ class PilotRos:
             ci.p = [fx, 0.0, cx, 0.0, 0.0, fy, cy, 0.0, 0.0, 0.0, 1.0, 0.0]
             c["rgb"].publish(m); c["depth"].publish(d); c["info"].publish(ci); c["published"] += 1
 
+    def publish_meta(self, meta: dict):
+        """Latched /pilot/meta (std_msgs/String JSON): run id and created_wall (unix time of the recorder start, just
+        before sim t=0), so live consumers can map sim stamps to unix time (memory clock rule) without file access."""
+        import json
+        from std_msgs.msg import String
+        from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy
+        qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
+        self.pub_meta = getattr(self, "pub_meta", None) or self.node.create_publisher(String, "/pilot/meta", qos)
+        self.meta = dict(meta)
+        self.pub_meta.publish(String(data=json.dumps(self.meta)))
+
     def static_tf(self, transforms):
         """Latched /tf_static (TRANSIENT_LOCAL); transforms = [(T 4x4, parent, child)]."""
         from tf2_msgs.msg import TFMessage

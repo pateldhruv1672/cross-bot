@@ -347,6 +347,9 @@ meta = {"schema": "crossbot-pilot/v1", "stamp": STAMP, "git_head": git("rev-pars
         "not_claimed": ["coffee manipulation", "navigation (Nav2) control", "agent control", "robot sensor suites (lidar, IMU noise)",
                         "real-robot behaviour"]}
 rec = RC.EpisodeRecorder(RUN, meta)
+if ROS is not None:
+    ROS.publish_meta({"run": os.path.basename(RUN), "created_wall": rec.meta["created_wall"], "robot": args.ros,
+                      "note": "created_wall = unix time of the recorder start, just before sim t=0 (laptop clock, NTP)"})
 inbox = HK.CommandInbox(os.path.join(RUN, "commands.jsonl"))
 live = HK.LiveState(os.path.join(RUN, "live_state.json"))
 stop = SF.StopRequest(RUN)
