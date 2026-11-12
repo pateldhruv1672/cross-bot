@@ -6,4 +6,4 @@ libalignment.so
 alignment.dll
 bridge/local/
 .venv_crossbot/
-results/
+/results/
