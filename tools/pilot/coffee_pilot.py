@@ -27,6 +27,7 @@ ap.add_argument("--no-g1", action="store_true")
 ap.add_argument("--no-go2", action="store_true")
 ap.add_argument("--no-cameras", action="store_true")
 ap.add_argument("--no-lidar", action="store_true", help="skip the robots' lidars (crossbot.sensors: G1 MID-360, Go2 L1)")
+ap.add_argument("--no-go2-cam", action="store_true", help="skip the Go2 front D435i rig")
 ap.add_argument("--cam-hz", type=float, default=10.0)
 ap.add_argument("--go2-actuator", default="dcmotor", choices=["dcmotor", "implicit"])
 ap.add_argument("--gate-timeout", type=float, default=5.0)
@@ -200,7 +201,31 @@ torso_prim = None
 if use_g1:
     tp = find(G1_ROOT, lambda p: p.GetName() == "torso_link" and p.HasAPI(UsdPhysics.RigidBodyAPI))
     torso_prim = str(tp[0].GetPath()) if tp else None
-SCENE_CAMS = {"scene_g1": ((3.35, 9.55, 2.1), (4.95, 10.85, 0.85)), "scene_go2": ((3.2, 3.9, 2.4), (1.0, 1.7, 0.2))}
+ROOM_CENTRE_XY = (3.353, 6.40)      # coffee lab 22 x 42 ft interior centre (envs/coffee_lab/layout.yaml room)
+
+
+def robot_start_xy(root):
+    try:
+        p = UsdGeom.XformCache().GetLocalToWorldTransform(stage.GetPrimAtPath(root)).ExtractTranslation()
+        return float(p[0]), float(p[1])
+    except Exception:
+        return None
+
+
+def view_from_centre(xy, dist, eye_z, tgt_z):
+    """Eye placed `dist` m from the robot toward the room centre, so the view stays inside the room whatever the layout."""
+    dx, dy = ROOM_CENTRE_XY[0] - xy[0], ROOM_CENTRE_XY[1] - xy[1]
+    n = math.hypot(dx, dy) or 1.0
+    return (xy[0] + dist * dx / n, xy[1] + dist * dy / n, eye_z), (xy[0], xy[1], tgt_z)
+
+
+START_XY = {"g1": robot_start_xy(G1_ART) if use_g1 else None, "go2": robot_start_xy(GO2_ART) if use_go2 else None}
+SCENE_CAMS = {}
+if START_XY["g1"]:
+    SCENE_CAMS["scene_g1"] = view_from_centre(START_XY["g1"], 2.1, 2.1, 0.85)
+if START_XY["go2"]:
+    SCENE_CAMS["scene_go2"] = view_from_centre(START_XY["go2"], 3.0, 2.4, 0.2)
+REPORT["robot_start_xy"] = START_XY
 if not args.no_cameras:
     try:
         from isaacsim.sensors.experimental.rtx import CameraSensor, RtxCamera
@@ -229,10 +254,24 @@ if not args.no_cameras:
             rig = RIG.D435iRig(stage, f"{torso_prim}/pilot_head_d435i", p, quat_wxyz_from_R(T_torso_rig[:3, :3]), args.cam_hz, 0)
             T_rig_color = np.eye(4); T_rig_color[0, 3] = RIG.PROFILE["rgb_to_depth_offset_m"]
             cams["g1_head_d435i"] = {"kind": "rig", "rig": rig, "T_rig_color_optical": T_rig_color @ RX180, "K": RIG.K,
-                                     "align_backend": RIG.ALIGN_BACKEND}
+                                     "align_backend": RIG.ALIGN_BACKEND, "robot": "g1", "link": "torso_link", "T_link_rig": T_torso_rig}
             CAM_STATUS["g1_head_d435i"] = ("D435i rig (d435i_rig.py, documented observation model, colour-aligned depth) at the G1 URDF "
                                            f"d435_link mount on torso_link {np.round(p, 4).tolist()}, pitch {mount['rpy'][1]:.4f} rad; "
                                            f"{RIG.W}x{RIG.H}; alignment backend {RIG.ALIGN_BACKEND}")
+        if use_go2 and not args.no_go2_cam:
+            # Go2 front D435i (user addition on the real robot): mount from the sensors suite (configs/robots/go2_sensors.yaml,
+            # d435: base -> d435_link, status estimate). Used to find customers (serving workflow step 1).
+            import d435i_rig as RIG
+            from crossbot.sensors.specs import load_suite
+            sen = load_suite("go2").sensors["d435"]
+            T_base_rig = np.array(sen.T_parent_sensor, float).copy()
+            T_base_rig[:3, :3] = T_base_rig[:3, :3] @ C_LINK_TO_USDCAM
+            rig = RIG.D435iRig(stage, f"{GO2_ART}/pilot_front_d435i", T_base_rig[:3, 3], quat_wxyz_from_R(T_base_rig[:3, :3]), args.cam_hz, 1)
+            T_rig_color = np.eye(4); T_rig_color[0, 3] = RIG.PROFILE["rgb_to_depth_offset_m"]
+            cams["go2_front_d435i"] = {"kind": "rig", "rig": rig, "T_rig_color_optical": T_rig_color @ RX180, "K": RIG.K,
+                                       "align_backend": RIG.ALIGN_BACKEND, "robot": "go2", "link": sen.parent_link, "T_link_rig": T_base_rig}
+            CAM_STATUS["go2_front_d435i"] = (f"D435i rig on Go2 {sen.parent_link} at the sensors-suite mount {list(sen.xyz)} rpy {list(sen.rpy)} "
+                                             f"(estimate, user-added camera); {RIG.W}x{RIG.H}")
     except Exception:
         REPORT["errors"].append({"cameras": traceback.format_exc()})
         log("camera setup failed:\n" + traceback.format_exc())
@@ -258,7 +297,8 @@ if not args.no_lidar:
         log("lidar setup failed:\n" + traceback.format_exc())
 
 from isaacsim.core.utils.viewports import set_camera_view  # noqa: E402
-set_camera_view(eye=np.array((3.0, 8.9, 1.75)), target=np.array((4.6, 10.5, 0.8)), camera_prim_path="/OmniverseKit_Persp")
+_vp = view_from_centre(START_XY["g1"] or START_XY["go2"] or ROOM_CENTRE_XY, 2.3, 1.75, 0.8)
+set_camera_view(eye=np.array(_vp[0]), target=np.array(_vp[1]), camera_prim_path="/OmniverseKit_Persp")
 
 # ------------------------------------------------------------------------------------------------ recorder + hooks
 policy_dir = os.environ.get("CROSSBOT_G1_POLICY_DIR", os.path.join(os.path.expanduser("~"), "Dhruv", "policies", "g1"))
@@ -659,10 +699,12 @@ def capture(t):
                 raw = c["rig"].fetch()
                 if raw is None:
                     continue
-                g = H["g1"]
-                lt = npy(g.art.get_link_transforms())[0]
-                Tt = T_from(lt[g.L["torso_link"], :3], lt[g.L["torso_link"], 3:7])
-                rec.frame(name, t, raw, Tt @ T_torso_rig @ c["T_rig_color_optical"], process=c["rig"].process)
+                h = H[c["robot"]]
+                if "link_idx" not in c:
+                    c["link_idx"] = h.links.index(c["link"])
+                lt = npy(h.art.get_link_transforms())[0]
+                Tl = T_from(lt[c["link_idx"], :3], lt[c["link_idx"], 3:7])
+                rec.frame(name, t, raw, Tl @ c["T_link_rig"] @ c["T_rig_color_optical"], process=c["rig"].process)
         except Exception as e:
             if len(REPORT["errors"]) < 50:
                 REPORT["errors"].append(f"capture {name}: {type(e).__name__}: {e}")
