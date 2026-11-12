@@ -40,6 +40,13 @@ class TraySpec:
     mu_top: float = 0.45        # glazed ceramic on varnished wood (static, typical handbook range 0.4-0.5)
 
 
+# Flat serving tray the Revo2 can hold from below with the thumbs over the rim (user 2026-11-12: "flat tray holdable
+# by Revo2 hands"; reference uploads/files/mjne0jef7). Same footprint as D00951 so the grasp/arm workspace is unchanged;
+# low 35 mm rim and 14 mm lip: URDF FK gives a thumb-lock window with ~5 mm margin to both wall faces (the 64 mm
+# D00951 rim leaves the thumb on its outer edge in physics). Procedural box geometry; mass of a light laminate tray.
+FLAT_TRAY = TraySpec(height=0.035, wall=0.014, bottom=0.008, mass=0.6)
+
+
 @dataclass(frozen=True)
 class CupSpec:
     """Full cup as a rigid proxy: ceramic body + liquid, centre of mass of the filled cup, rim freeboard."""
@@ -183,6 +190,46 @@ class TrayCarry:
     # up into the floor; they support the tray from below.
     THUMB_SWING = (0.0, 0.95, 0.05, 0.05, 0.05, 0.05)
     GRASP_CLOSURE = (0.4, 0.95, 0.05, 0.05, 0.05, 0.05)
+
+    @staticmethod
+    def thumb_lock(tray: TraySpec = TraySpec(), side: str = "left", press_m: float = 0.002, clear_m: float = 0.003,
+                   model=None, **grasp_kw) -> Optional[dict]:
+        """Revo2 thumb commands for the bottom-support grasp on `tray`, chosen by FK on the URDF (no contact model).
+
+        swing = (0, rot, fingers straight): the thumb tip must clear the rim (>= clear_m outside the outer wall face
+        and >= 5 mm above the rim top). lock = (flex, rot, ...): the tip lies over the wall band (inner..outer face)
+        and press_m into the rim top. Picks the candidate with the largest margin to the wall faces. Returns
+        {"swing", "lock", "tip_swing", "tip_lock", "margin_m"} or None when the thumb cannot lock this tray.
+        """
+        from crossbot.robots.revo2 import Revo2Hand
+        from .model import default_model
+        m = model or default_model()
+        hand = Revo2Hand(side, m)
+        T = TrayCarry.nominal_grasp(tray, **grasp_kw)[side]
+        sy = 1.0 if side == "left" else -1.0
+        yo, yi, H = tray.length_y / 2, tray.length_y / 2 - tray.wall, tray.height
+        tipn = f"{side}_thumb_tip_Link" if side == "left" else f"{side}_thumb_tip"
+        if tipn not in {j.child for j in m.joints.values()}:
+            tipn = f"{side}_thumb_tip_Link"
+
+        def tip(cmd):
+            return (T @ m.transform(f"{side}_wrist_yaw_link", tipn, hand.to_joint_targets(cmd)))[:3, 3]
+        best = None
+        for r in np.arange(0.40, 1.0001, 0.025):
+            sw = tip((0.0, r, 0.05, 0.05, 0.05, 0.05))
+            if not (sy * sw[1] > yo + clear_m and sw[2] > H + 0.005):
+                continue
+            for f in np.arange(0.0, 1.0001, 0.0125):
+                p = tip((f, r, 0.05, 0.05, 0.05, 0.05))
+                y = sy * p[1]
+                if yi <= y <= yo and abs(p[2] - (H - press_m)) <= 0.0015:
+                    margin = min(y - yi, yo - y)
+                    if best is None or margin > best["margin_m"]:
+                        best = {"swing": (0.0, round(float(r), 4), 0.05, 0.05, 0.05, 0.05),
+                                "lock": (round(float(f), 4), round(float(r), 4), 0.05, 0.05, 0.05, 0.05),
+                                "tip_swing": sw, "tip_lock": p, "margin_m": float(margin)}
+        return best
+
 
     # ---------- targets ----------
     def tray_target(self, p_pelvis, R_pelvis, omega_b, waist_q: dict, dt: float = 0.02) -> np.ndarray:
