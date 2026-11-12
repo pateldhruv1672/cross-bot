@@ -83,7 +83,7 @@ def iter_pilot_frames(run_dir: str, cam: str, robot_id: Optional[str] = None, st
                         depth_model=depth_model or DepthModel(),
                         pose_sigma_m=0.0 if is_scene else _pose_sigma(Ts, i),
                         source={"kind": "crossbot-pilot/v1", "run": os.path.basename(run_dir.rstrip("/")), "idx": r["idx"],
-                                "rgb_path": rgb_p, "depth_path": dpath, "pose_source": "fixed external camera" if is_scene else "pose_at_fetch_time",
+                                "rgb_path": rgb_p, "depth_path": dpath, "pose_source": "fixed external camera" if is_scene else "pose_at_fetch_time", "wall": r.get("wall"),
                                 "git_head": meta.get("git_head")})
 
 
@@ -114,5 +114,6 @@ def iter_hal_frames(ep_dir: str, cams=("left_wrist", "right_wrist", "bird_eye"),
                                  depth_stamp_s=float(s["sim_time"]), depth_model=depth_model or DepthModel(),
                                  source={"kind": "crossbot/hal episode", "episode": meta.get("episode"), "idx": i,
                                          "rgb_path": p + f"::{c}_rgb", "depth_path": p + f"::{c}_aligned_mm",
-                                         "pose_source": "render-time pose (sim_node HIST[-1-render_lag])", "git": meta.get("git")}))
+                                         "pose_source": "render-time pose (sim_node HIST[-1-render_lag])", "git": meta.get("git"),
+                                         "wall": s.get("wall_time")}))
         yield out

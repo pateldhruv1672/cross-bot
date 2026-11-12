@@ -28,14 +28,16 @@ def load(run):
     return json.load(open(os.path.join(run, "summary.json"))), recs
 
 
-def identity(recs):
+def identity(recs, alias=None):
+    """Per local track: distinct GLOBAL entities after following merges (alias: merged id -> surviving id)."""
+    alias = alias or {}
     tr = defaultdict(list)
     for r in recs:
         if r["kind"] == "observation" and r.get("track_namespace") is not None:
             tr[(r["track_namespace"], r["local_track_id"])].append(r)
     rows = []
     for (ns, lid), rs in sorted(tr.items(), key=lambda kv: (kv[0][0], kv[0][1])):
-        ents = [r["entity_id"] for r in rs if r["entity_id"]]
+        ents = [alias.get(r["entity_id"], r["entity_id"]) for r in rs if r["entity_id"]]
         rows.append({"track": f"{ns}#{lid}", "frames": len(rs), "measured": sum(r["measured"] for r in rs),
                      "distinct_entities": len(set(ents)), "entities": sorted(set(ents)),
                      "unresolved": sum(r["decision"] == "unresolved" for r in rs),
@@ -96,7 +98,15 @@ def eval_truth_depth(run, recs, src_dir):
         mp = r["refs"].get("mask")
         if not (os.path.exists(tp) and mp and os.path.exists(mp)):
             continue
-        z = cv2.imread(tp, cv2.IMREAD_UNCHANGED).astype(np.float32) / 1000.0
+        # truth.png is the clean rendered depth in the DEPTH imager frame (d435i_rig.py); register it to colour with
+        # the same alignment the rig uses for the observation, so only the stereo observation model differs
+        sys.path.insert(0, REPO)
+        from alignment import align_depth_mm
+        Kdd = meta["cameras"]["g1_head_d435i"]["K"]["depth"]
+        tz = cv2.imread(tp, cv2.IMREAD_UNCHANGED)
+        kd = np.array([Kdd[k] for k in ("fx", "fy", "cx", "cy")], np.float32)
+        kc = np.array([Kd[k] for k in ("fx", "fy", "cx", "cy")], np.float32)
+        z = align_depth_mm(tz, tz.shape[1], tz.shape[0], kd, kc, 0.015).astype(np.float32) / 1000.0
         m = cv2.imread(mp, cv2.IMREAD_UNCHANGED) > 0
         K = CameraIntrinsics.from_dict(Kd, z.shape[1], z.shape[0])
         T = None
@@ -167,12 +177,15 @@ def main():
     ap.add_argument("--src", default="")
     a = ap.parse_args()
     summ, recs = load(a.run)
-    res = {"run": a.run, "identity": identity(recs)}
+    alias = {m: e["entity_id"] for e in summ["entities"] for m in e.get("merged_from", [])}
+    res = {"run": a.run, "identity": identity(recs, alias), "entities_final": [
+        {k: e[k] for k in ("entity_id", "concept", "centroid_m", "sigma_m", "n_obs", "status", "observers", "merged_from") if k in e}
+        for e in summ["entities"]]}
     byc = obs_by_concept(recs)
     res["detections"] = {c: {"observations": len(v), "measured": sum(r["measured"] for r in v),
                              "no_depth_or_insufficient": sum(not r["measured"] for r in v),
                              "frames": len({(r["sensor_id"], r["stamp_s"]) for r in v}),
-                             "entities": len({r["entity_id"] for r in v if r["entity_id"]}),
+                             "entities": len({alias.get(r["entity_id"], r["entity_id"]) for r in v if r["entity_id"]}),
                              "decisions": {d: sum(r["decision"] == d for r in v) for d in {r["decision"] for r in v}},
                              "quality": {q: sum(q in r["quality"] for r in v) for q in {q for r in v for q in r["quality"]}}}
                          for c, v in byc.items()}

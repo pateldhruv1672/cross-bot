@@ -27,6 +27,9 @@ class PipelineConfig:
     out_dir: Optional[str] = None
     cloud_stride: int = 2
     provenance: Dict[str, Any] = field(default_factory=dict)   # segmenter model/revision, code commit, ...
+    merge_duplicates: bool = True
+    self_body_concepts: Sequence[str] = ()      # e.g. ("robot hand", "robot arm") for a robot that sees its own body
+    self_overlap: float = 0.6                   # fraction of a detection's mask inside self-body masks -> rejected
 
 
 class PerceptionPipeline:
@@ -78,6 +81,19 @@ class PerceptionPipeline:
                 raise ValueError("no segmenter and no detections")
             detections = self.seg.segment(frame.rgb, concepts)
         detections = [d for d in detections if d.score >= self.cfg.min_score]
+        self_rejects = []
+        if self.cfg.self_body_concepts:
+            body = [d.mask for d in detections if d.concept in self.cfg.self_body_concepts]
+            if body:
+                bm = np.logical_or.reduce(body)
+                keep = []
+                for d in detections:
+                    if d.concept not in self.cfg.self_body_concepts and d.mask.sum() and (d.mask & bm).sum() / d.mask.sum() >= self.cfg.self_overlap:
+                        self_rejects.append({"concept": d.concept, "score": d.score, "local_track_id": d.local_track_id,
+                                             "reason": "mask lies on the robot's own body (self-body concept masks)"})
+                    else:
+                        keep.append(d)
+                detections = keep
         stem = tag or f"{frame.robot_id}_{frame.sensor_id}_{frame.stamp_s:09.3f}"
         fdir = os.path.join(self.cfg.out_dir, stem) if (self.cfg.out_dir and self.cfg.save_artifacts) else None
         if fdir:
@@ -90,7 +106,11 @@ class PerceptionPipeline:
                         ("image", frame.source.get("rgb_path", "")), ("depth", frame.source.get("depth_path", ""))]
             obs, geo = self.observe(frame, d, refs)
             app = color_hist(frame.rgb, d.mask)
-            a = self.assoc.associate(obs, app)
+            if d.concept in self.cfg.self_body_concepts:
+                from .association import Association
+                a = Association(obs.obs_id, "self_body", None, 1.0, [], "robot's own body; not a world entity")
+            else:
+                a = self.assoc.associate(obs, app)
             if fdir:
                 artifacts.save_mask(refs[0][1], d.mask)
                 if geo.get("measured"):
@@ -98,7 +118,10 @@ class PerceptionPipeline:
                     artifacts.save_cloud(p, geo["points_map"][::self.cfg.cloud_stride], frame.rgb, geo["pixels"][::self.cfg.cloud_stride], frame.map_frame)
             obs_list.append(obs); assoc_list.append(a); geos.append(geo)
         matched = {a.entity_id for a in assoc_list if a.entity_id}
-        vis = self.assoc.check_missing(frame, set(concepts), matched) if frame.depth_m is not None else []
+        self.assoc.note_frame([a.entity_id for a in assoc_list if a.decision in ("matched", "new", "moved")])
+        vis = self.assoc.check_missing(frame, set(concepts), matched, obs_list) if frame.depth_m is not None else []
+        if self.cfg.merge_duplicates:
+            self.assoc.merge_duplicates(frame.stamp_s)
         if fdir:
             artifacts.overlay(os.path.join(fdir, "overlay.png"), frame, detections, obs_list, assoc_list)
         if self.cfg.out_dir:
@@ -106,8 +129,9 @@ class PerceptionPipeline:
             write_jsonl(os.path.join(self.cfg.out_dir, "memory_ingest.jsonl"), recs)
             new_ev = self.assoc.events[self._ev_written:]; self._ev_written = len(self.assoc.events)
             write_jsonl(os.path.join(self.cfg.out_dir, "memory_ingest.jsonl"), [event_record(e) for e in new_ev])
+        # self-body detections are measured for the record but never become world entities
         return {"frame": frame.key, "rejected": None, "observations": obs_list, "associations": assoc_list,
-                "visibility": vis, "dir": fdir}
+                "visibility": vis, "dir": fdir, "self_rejected": self_rejects}
 
     def flush_entities(self, now_s: float) -> List[dict]:
         rows = self.assoc.query(None, now_s, include_stale=True)

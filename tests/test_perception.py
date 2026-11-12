@@ -344,3 +344,112 @@ def test_concepts_from_task_default_and_vlm():
             return {"concepts": ["Coffee Cup", "serving tray", "go to the door!!", "x" * 80]}
     r = concepts_from_task("bring coffee", V())
     assert r["source"] == "vlm" and r["concepts"][:2] == ["coffee cup", "serving tray"] and all(len(c) <= 40 for c in r["concepts"])
+
+
+def test_duplicate_entities_from_opposite_views_are_merged_unless_co_observed():
+    from crossbot.perception.association import Entity
+    a = ObjectAssociator()
+    S = np.eye(3) * 0.002 ** 2
+    a.entities["e1"] = Entity("e1", "cube", np.array([0.0, 0.0, 0.95]), S.copy(), None, 0.0, 1.0, size_m=0.05)
+    a.entities["e2"] = Entity("e2", "cube", np.array([0.024, 0.0, 0.905]), S.copy(), None, 2.0, 3.0, size_m=0.05)
+    a.entities["e3"] = Entity("e3", "cube", np.array([0.0, 0.03, 0.95]), S.copy(), None, 2.0, 3.0, size_m=0.05)
+    a.note_frame(["e1", "e3"])                     # two cubes seen side by side in one frame: distinct
+    ev = a.merge_duplicates(4.0)
+    assert [e["merged"] for e in ev] == ["e2"] and set(a.entities) == {"e1", "e3"} and a.resolve("e2") == "e1"
+    assert "e2" in a.entities["e1"].merged_from
+
+
+def test_miss_not_counted_when_a_detection_explains_the_entity():
+    p = PerceptionPipeline(cfg=PipelineConfig(save_artifacts=False, merge_duplicates=False))
+    T = look_at((1.2, -1.0, 1.2), (1.2, 0.2, 0.06))
+    r = observe(p, T, [CUP_A], {0: (200, 30, 30)}, [0], 1.0)
+    eid = r["associations"][0].entity_id
+    e2 = p.assoc._new_id("cup")
+    from crossbot.perception.association import Entity
+    p.assoc.entities[e2] = Entity(e2, "cup", p.assoc.entities[eid].centroid + [0.0, 0.0, 0.0], np.eye(3) * 1e-6, None, 0.0, 0.0, size_m=0.1)
+    for t in (2.0, 3.0, 4.0):
+        observe(p, T, [CUP_A], {0: (200, 30, 30)}, [0], t)
+    assert all(e.status != "missing" for e in p.assoc.entities.values())
+
+
+def test_self_body_filter_rejects_detections_on_the_robot():
+    T = look_at((1.2, -1.0, 1.2), (1.2, 0.2, 0.06))
+    depth, lab = render(T, [CUP_A])
+    f = frame(T, depth)
+    hand = np.zeros_like(lab, bool); hand[80:, :] = True
+    person_on_hand = np.zeros_like(lab, bool); person_on_hand[90:, 10:60] = True
+    p = PerceptionPipeline(cfg=PipelineConfig(save_artifacts=False, self_body_concepts=("robot hand",)))
+    r = p.process(f, ["person", "cup", "robot hand"], detections=[det(person_on_hand, "person"), det(lab == 0, "cup"), det(hand, "robot hand")])
+    assert [x["concept"] for x in r["self_rejected"]] == ["person"]
+    dec = {o.concept: a.decision for o, a in zip(r["observations"], r["associations"])}
+    assert dec == {"cup": "new", "robot hand": "self_body"}
+    assert all(e.concept == "cup" for e in p.assoc.entities.values())
+
+
+# ----------------------------------------------------------------------------------------------- memory bridge
+class _FakeGraph:
+    def __init__(self):
+        self.obs, self.views = [], []
+
+    def ingest_observation(self, o, transform=None):
+        o.validate(); self.obs.append((o, transform)); return {"entity": o.entity_id}
+
+    def ingest_view(self, v, transform=None):
+        self.views.append((v, transform)); return {}
+
+
+def test_memory_bridge_requires_explicit_frame_and_keeps_unresolved_separate():
+    pytest.importorskip("crossbot.memory.spatial")
+    from crossbot.perception.memory_bridge import ingest_frame_result, to_spatial
+    p = PerceptionPipeline(cfg=PipelineConfig(save_artifacts=False))
+    T = look_at((0.2, -0.5, 1.2), (1.0, 0, 0.06))
+    depth, lab = render(T, [CUP_A]); f = frame(T, depth, colored(lab, {0: (200, 30, 30)}), t=1.0)
+    r = p.process(f, ["cup"], detections=[det(lab == 0)])
+    g = _FakeGraph()
+    T0 = 1_794_460_000.0
+    with pytest.raises(FrameRejected):
+        ingest_frame_result(g, f, r, p.assoc, clock_offset_s=T0)            # world -> map never assumed
+    with pytest.raises(FrameRejected):
+        ingest_frame_result(g, f, r, p.assoc, declared_identity=True)       # sim clock never treated as unix time
+    out = ingest_frame_result(g, f, r, p.assoc, declared_identity=True, clock_offset_s=T0)
+    so, tf = g.obs[0]
+    assert out["sent"] == 1 and so.source == "perception" and so.frame_id == "world" and tf.child == "world" and tf.stamp == so.stamp == T0 + 1.0
+    assert so.entity_id == r["associations"][0].entity_id and len(so.covariance) == 9 and g.views[0][0].hfov_deg > 0
+    o = r["observations"][0]
+    assert to_spatial(o, "unresolved", "ent_x", 0.9).entity_id is None
+    assert to_spatial(o, "self_body", None, 1.0) is None and to_spatial(o, "not_measured", None, 0) is None
+
+
+def test_memory_bridge_into_neo4j_test_store():
+    """Real MemoryGraph on the disposable Neo4j test container (:7688); skipped when it is not running."""
+    env = os.path.expanduser(os.environ.get("CROSSBOT_NEO4J_TEST_ENV", "~/.config/crossbot/neo4j-test.env"))
+    if not os.path.exists(env):
+        pytest.skip("no Neo4j test credentials")
+    import uuid
+    from crossbot.memory.graph import MemoryGraph
+    from crossbot.memory.store_neo4j import Neo4jStore
+    from crossbot.perception.memory_bridge import ingest_frame_result
+    s = Neo4jStore.from_env(env)
+    if ":7688" not in s.uri:
+        pytest.skip("not the disposable test store")
+    try:
+        s.run("RETURN 1")
+    except Exception as e:
+        pytest.skip(f"Neo4j test server unreachable: {e}")
+    s.ensure_schema()
+    ns = f"test:perc{uuid.uuid4().hex[:6]}"
+    try:
+        g = MemoryGraph(s, ns)
+        p = PerceptionPipeline(cfg=PipelineConfig(save_artifacts=False))
+        T = look_at((1.2, -1.0, 1.2), (1.2, 0.2, 0.06))
+        r = observe(p, T, [CUP_A], {0: (200, 30, 30)}, [0], 1.0)
+        depth, lab = render(T, [CUP_A]); f = frame(T, depth, colored(lab, {0: (200, 30, 30)}), t=1.0)
+        out = ingest_frame_result(g, f, r, p.assoc, declared_identity=True, clock_offset_s=1_794_460_000.0)
+        eid = r["associations"][0].entity_id
+        assert out["sent"] == 1 and eid in g.poses
+        np.testing.assert_allclose(g.poses[eid].position, r["observations"][0].centroid_m, atol=1e-6)
+        g2 = MemoryGraph(s, ns); g2.reload()                                 # reload from Neo4j: persisted
+        assert eid in g2.poses
+        np.testing.assert_allclose(g2.poses[eid].position, g.poses[eid].position, atol=1e-6)
+    finally:
+        s.wipe_namespace(ns); s.close()

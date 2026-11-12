@@ -50,6 +50,8 @@ class AssociationConfig:
     missing_after: int = 2                # VISIBLE_CLEAR non-detections before declaring an entity missing
     stale_after_s: float = 120.0          # freshness for queries
     track_weight: float = 0.25            # bonus for continuing the same per-video track
+    size_floor_k: float = 0.35            # entity position floor sigma = k * object size (fusing many surface centroids
+                                          # from different views must not shrink below the view-dependent spread)
 
 
 @dataclass
@@ -68,6 +70,9 @@ class Entity:
     missing_count: int = 0
     history: List[dict] = field(default_factory=list)
     possibly_same_as: List[str] = field(default_factory=list)
+    size_m: float = 0.0                               # largest median extent seen (visible-surface size)
+    per_sensor: Dict[str, list] = field(default_factory=dict)   # "robot/sensor" -> [centroid, cov] fused within one sensor
+    merged_from: List[str] = field(default_factory=list)
 
     def summary(self, now_s: float, stale_after_s: float) -> dict:
         return {"entity_id": self.entity_id, "concept": self.concept, "centroid_m": np.round(self.centroid, 4).tolist(),
@@ -75,7 +80,8 @@ class Entity:
                 "last_seen_s": self.last_seen_s, "age_s": round(now_s - self.last_seen_s, 3),
                 "fresh": (now_s - self.last_seen_s) <= stale_after_s, "n_obs": self.n_obs, "status": self.status,
                 "observers": sorted("/".join(o) for o in self.observers),
-                "tracks": sorted(f"{a}#{b}" for a, b in self.tracks), "possibly_same_as": self.possibly_same_as}
+                "tracks": sorted(f"{a}#{b}" for a, b in self.tracks), "possibly_same_as": self.possibly_same_as,
+                "size_m": round(self.size_m, 4), "merged_from": self.merged_from}
 
 
 @dataclass
@@ -96,14 +102,20 @@ class ObjectAssociator:
         self.events: List[dict] = []
         self._n = itertools.count(1)
         self.id_prefix = id_prefix
+        self.co_observed = set()   # frozenset({eid_a, eid_b}): seen as two distinct objects in one frame -> never merged
 
     # ------------------------------------------------------------------ helpers
     def _new_id(self, concept: str) -> str:
         slug = "".join(ch if ch.isalnum() else "_" for ch in concept.lower()).strip("_")[:24]
         return f"{self.id_prefix}_{slug}_{next(self._n):04d}"
 
+    def ecov(self, e: Entity) -> np.ndarray:
+        if e.per_sensor:                       # _combine already floors each sensor at the view-dependence scale
+            return e.cov
+        return e.cov + (self.cfg.size_floor_k * e.size_m) ** 2 * np.eye(3)
+
     def _score(self, e: Entity, c, S, app, track) -> dict:
-        d2 = mahalanobis2(c, S, e.centroid, e.cov)
+        d2 = mahalanobis2(c, S, e.centroid, self.ecov(e))
         dist = float(np.linalg.norm(np.asarray(c) - e.centroid))
         geo_ok = d2 <= self.cfg.gate_chi2 or dist <= self.cfg.min_gate_floor_m
         sim = hist_similarity(app, e.appearance)
@@ -115,11 +127,32 @@ class ObjectAssociator:
         return {"entity_id": e.entity_id, "d2": round(d2, 3), "dist_m": round(dist, 4), "geo_ok": bool(geo_ok),
                 "appearance": None if sim is None else round(sim, 3), "same_track": same_track, "score": round(s, 4)}
 
+    def _combine(self, e: Entity) -> None:
+        """Fuse within each sensor (information form), then across sensors with each sensor's covariance floored at
+        the view-dependence scale: repeated views from one camera share its viewpoint bias and must not outvote other
+        cameras (e.g. 60 top-down frames vs 30 side views of one cube)."""
+        floor = (self.cfg.size_floor_k * e.size_m) ** 2 * np.eye(3)
+        info = np.zeros((3, 3)); vec = np.zeros(3)
+        for c, S in e.per_sensor.values():
+            I = np.linalg.inv(S + floor); info += I; vec += I @ c
+        cov = np.linalg.inv(info)
+        e.centroid = cov @ vec
+        e.cov = 0.5 * (cov + cov.T) + 1e-8 * np.eye(3)      # already contains the per-sensor view floor
+
+    def _fuse_sensor(self, e: Entity, key: str, c, S) -> None:
+        if key in e.per_sensor:
+            c0, S0 = e.per_sensor[key]
+            I0, I1 = np.linalg.inv(S0), np.linalg.inv(S)
+            cov = np.linalg.inv(I0 + I1)
+            e.per_sensor[key] = [cov @ (I0 @ c0 + I1 @ c), cov]
+        else:
+            e.per_sensor[key] = [np.asarray(c, float).copy(), np.asarray(S, float).copy()]
+        self._combine(e)
+
     def _update(self, e: Entity, o: ObjectObservation, c, S, app, track):
-        # information-form fusion of the static position estimate
-        Ie = np.linalg.inv(e.cov); Io = np.linalg.inv(S)
-        cov = np.linalg.inv(Ie + Io)
-        e.centroid = cov @ (Ie @ e.centroid + Io @ c); e.cov = cov
+        if o.extent_m is not None:
+            e.size_m = max(e.size_m, float(np.median(o.extent_m)))
+        self._fuse_sensor(e, f"{o.robot_id}/{o.sensor_id}", c, S)
         if app is not None:
             e.appearance = app if e.appearance is None else 0.8 * e.appearance + 0.2 * app
         e.last_seen_s = max(e.last_seen_s, o.stamp_s); e.n_obs += 1; e.missing_count = 0
@@ -164,6 +197,7 @@ class ObjectAssociator:
                 old = e.centroid.copy()
                 e.history.append({"t": o.stamp_s, "from": old.round(4).tolist(), "to": c.round(4).tolist()})
                 e.centroid = c.copy(); e.cov = S.copy(); e.status = "moved"; e.last_seen_s = o.stamp_s; e.n_obs += 1
+                e.per_sensor = {f"{o.robot_id}/{o.sensor_id}": [c.copy(), S.copy()]}
                 e.missing_count = 0; e.observers.add((o.robot_id, o.sensor_id))
                 if track: e.tracks.add(track)
                 if appearance is not None: e.appearance = appearance
@@ -173,7 +207,9 @@ class ObjectAssociator:
                                    "moved: " + ("same per-video track" if r["same_track"] else "previous position seen empty"))
         eid = self._new_id(o.concept)
         e = Entity(eid, o.concept, c.copy(), S.copy(), appearance, o.stamp_s, o.stamp_s,
-                   observers={(o.robot_id, o.sensor_id)}, tracks={track} if track else set())
+                   observers={(o.robot_id, o.sensor_id)}, tracks={track} if track else set(),
+                   size_m=float(np.median(o.extent_m)) if o.extent_m is not None else 0.0,
+                   per_sensor={f"{o.robot_id}/{o.sensor_id}": [c.copy(), S.copy()]})
         if movers:
             e.status = "provisional"; e.possibly_same_as = [r["entity_id"] for r in movers]
         self.entities[eid] = e
@@ -182,13 +218,17 @@ class ObjectAssociator:
         return Association(o.obs_id, "new", eid, 0.5 if movers else 0.7, cands[:4],
                            "no entity within the gate" + ("; possible move of " + ",".join(e.possibly_same_as) + " not confirmed" if movers else ""))
 
-    def check_missing(self, frame, concepts_queried, matched_entity_ids) -> List[dict]:
+    def check_missing(self, frame, concepts_queried, matched_entity_ids, frame_obs=()) -> List[dict]:
         """For entities of queried concepts that this frame could see clearly but did not match: count a miss.
-        Occluded / out-of-view / no-depth positions are NOT evidence of absence."""
+        Occluded / out-of-view / no-depth positions are NOT evidence of absence, and neither is a frame with a
+        same-concept observation inside the entity's gate (it may have been left unresolved or matched elsewhere)."""
         out = []
         for e in self.entities.values():
             if e.concept not in concepts_queried or e.entity_id in matched_entity_ids or e.status == "missing":
                 continue
+            if any(o.concept == e.concept and o.measured and mahalanobis2(o.centroid_m, o.covariance_m2, e.centroid, self.ecov(e)) <= self.cfg.gate_chi2
+                   for o in frame_obs):
+                out.append({"entity_id": e.entity_id, "visibility": "explained_by_detection"}); continue
             vis = visibility(frame, e.centroid)
             out.append({"entity_id": e.entity_id, "visibility": vis["status"]})
             if vis["status"] != VISIBLE_CLEAR:
@@ -200,6 +240,61 @@ class ObjectAssociator:
                                     "last_position": e.centroid.round(4).tolist(), "sensor": f"{frame.robot_id}/{frame.sensor_id}",
                                     "evidence": f"{e.missing_count} clear views without a detection"})
         return out
+
+    def note_frame(self, entity_ids) -> None:
+        """Entities matched to distinct detections in one frame are distinct objects."""
+        ids = sorted({x for x in entity_ids if x})
+        for i in range(len(ids)):
+            for j in range(i + 1, len(ids)):
+                self.co_observed.add(frozenset((ids[i], ids[j])))
+
+    def merge_duplicates(self, now_s: float) -> List[dict]:
+        """Merge same-concept entities that are statistically the same place, look alike and were never seen as two
+        objects in one frame (typically one object first seen from two very different viewpoints)."""
+        merged = []
+        changed = True
+        while changed:
+            changed = False
+            ents = sorted(self.entities.values(), key=lambda e: e.first_seen_s)
+            for i, A in enumerate(ents):
+                for B in ents[i + 1:]:
+                    if A.concept != B.concept or frozenset((A.entity_id, B.entity_id)) in self.co_observed:
+                        continue
+                    d2 = mahalanobis2(A.centroid, self.ecov(A), B.centroid, self.ecov(B))
+                    sim = hist_similarity(A.appearance, B.appearance)
+                    if d2 > self.cfg.gate_chi2 or (sim is not None and sim < self.cfg.appearance_min):
+                        continue
+                    A.size_m = max(A.size_m, B.size_m)
+                    if A.per_sensor or B.per_sensor:
+                        for k, (cb, Sb) in B.per_sensor.items():
+                            self._fuse_sensor(A, k, cb, Sb)
+                    else:
+                        Ia, Ib = np.linalg.inv(A.cov), np.linalg.inv(B.cov)
+                        cov = np.linalg.inv(Ia + Ib)
+                        A.centroid = cov @ (Ia @ A.centroid + Ib @ B.centroid); A.cov = cov
+                    A.n_obs += B.n_obs; A.observers |= B.observers; A.tracks |= B.tracks
+                    A.last_seen_s = max(A.last_seen_s, B.last_seen_s); A.size_m = max(A.size_m, B.size_m)
+                    A.merged_from.append(B.entity_id); A.missing_count = 0
+                    if A.status == "missing" or B.status != "missing":
+                        A.status = "active" if B.status != "missing" else A.status
+                    self.co_observed = {frozenset(A.entity_id if x == B.entity_id else x for x in p) for p in self.co_observed}
+                    del self.entities[B.entity_id]
+                    ev = {"t": now_s, "kind": "merged", "entity_id": A.entity_id, "merged": B.entity_id, "d2": round(d2, 3),
+                          "appearance": None if sim is None else round(sim, 3), "evidence": "same place within gate, never co-observed"}
+                    self.events.append(ev); merged.append(ev); changed = True
+                    break
+                if changed:
+                    break
+        return merged
+
+    def resolve(self, entity_id: str) -> Optional[str]:
+        """Follow merges: the current entity id for an id that may have been merged away."""
+        if entity_id in self.entities:
+            return entity_id
+        for e in self.entities.values():
+            if entity_id in e.merged_from:
+                return e.entity_id
+        return None
 
     def query(self, concept: Optional[str], now_s: float, include_stale: bool = False) -> List[dict]:
         rows = [e.summary(now_s, self.cfg.stale_after_s) for e in self.entities.values() if concept in (None, e.concept)]
