@@ -30,6 +30,7 @@ ap.add_argument("--max-ticks", type=int, default=120 * 600, help="per batch (sim
 ap.add_argument("--physics", choices=["gpu", "cpu"], default="cpu", help="cpu: PhysX CPU dynamics + MBP broadphase (build_v2: GPU simulate() hung after 33 steps with 8 tables)")
 ap.add_argument("--broadphase", default="MBP", help="CPU physics broadphase: MBP|SAP")
 ap.add_argument("--planner-timeout-s", type=float, default=180.0, help="a planner reply slower than this aborts the run (run_v4 batch 6: :18751 hung, reply never came)")
+ap.add_argument("--table-plan", default="", help="explicit per-table plan JSON (layout, task, variant, index, fill, scale, baseline); runs ONE batch")
 ap.add_argument("--no-partitions", action="store_true", help="omit the visual-only walls between table cells")
 ap.add_argument("--no-rigs", action="store_true", help="diagnostic only: build without the D435i rigs (never for recording)")
 a, _ = ap.parse_known_args()
@@ -116,7 +117,14 @@ def scan_kit_log(path, start):
 
 
 # ------------------------------------------------------------------------------------------------ build
-layouts = [l for f in a.layouts.split(",") for l in json.loads((ROOT / f).read_text())["layouts"]][: a.tables]
+ALL_LAYOUTS = [l for f in a.layouts.split(",") for l in json.loads((ROOT / f).read_text())["layouts"]]
+# NOT "--plan": collect.py's argparse (parsed again on import) would prefix-match it to --planner-host
+PLAN = json.loads(Path(a.table_plan).expanduser().read_text()) if a.table_plan else None
+if PLAN:                       # plan mode: tables and their layouts come from the plan (layouts may repeat across tables)
+    by_id = {l["id"]: l for l in ALL_LAYOUTS}; a.tables = len(PLAN["tables"]); a.batches = 1
+    layouts = [by_id[t["layout"]] for t in PLAN["tables"]]
+else:
+    layouts = ALL_LAYOUTS[: a.tables]
 if len(layouts) < a.tables:
     raise SystemExit(f"only {len(layouts)} feasible layouts in {a.layouts}")
 offsets = MT.offsets(a.tables)
@@ -221,9 +229,28 @@ tl = omni.timeline.get_timeline_interface()
 KIT_LOG = kit_log_path(); kit_off = os.path.getsize(KIT_LOG) if KIT_LOG and os.path.exists(KIT_LOG) else 0
 
 
+SIZE_DEFAULTS = {k: getattr(CL, k) for k in ("ACFG", "HELD_LAYOUT", "LID_FRAME_BASE", "LIDDED_H", "LID_GRIP", "LID_SPHERE_LAYOUT", "LID_SEAT_PLANE_Z")}
+
+
+def size_context(scale):
+    """Collector globals for a D00864 size variant: asset config, held-cup and held-lid sphere models generated from the
+    SCALED profile, lid frame base, lidded height, lid grip dims, seat plane. 1.00x = the collector's own defaults."""
+    if scale is None or abs(float(scale) - 1.0) < 1e-9:
+        return dict(SIZE_DEFAULTS, scale=1.0)
+    from crossbot.datagen import held_spheres as HS_
+    cfg = OBJ.asset_config("D00864", scale)
+    return {"scale": float(scale), "ACFG": cfg, "HELD_LAYOUT": HS_.scaled_layout(SIZE_DEFAULTS["HELD_LAYOUT"], scale),
+            "LID_FRAME_BASE": cfg["lid"]["flange_bottom_z_m"], "LIDDED_H": cfg["lid"]["top_z_m"], "LID_GRIP": cfg["lid_grip"],
+            "LID_SPHERE_LAYOUT": HS_.scaled_layout(HS_.LID_LAYOUT, scale, HS_.LID_LAYOUT_LENGTH_KEYS),
+            "LID_SEAT_PLANE_Z": LIDM.SEAT_PLANE_Z * float(scale)}
+
+
 def install(c):
     CL.geo, CL.S, CL.T, CL.arms, CL.rigs, CL.rig_nominal = c.geo, c.S, c.T, c.arms, c.rigs, c.rig_nominal
     CL.ENV_OFFSET = c.offset; CL._make_ctl = c.make_ctl
+    for k, v in (getattr(c, "size", None) or dict(SIZE_DEFAULTS)).items():
+        if k != "scale":
+            setattr(CL, k, v)
 
 SPAWN_LIFT_M = float(os.environ.get("MT_SPAWN_LIFT_M", "0.0"))      # diag: +6 mm made the slide worse (29/65 mm vs 15/20 mm)
 
@@ -254,6 +281,43 @@ def adjust_spout_cup(sc):
            "spawn_lift_m": SPAWN_LIFT_M}
     tgt["pos"] = new; sc.setdefault("multitable_adjustments", []).append(rec)
     return rec
+
+
+def spawn_fix(c, sc):
+    """Collider-derived under-spout cup reset height (crossbot.datagen.spawn_height, reset only): replaces the spec
+    drip-tray height by the D00864 collider base resting 0.75 mm above the highest point of the machine's support
+    collider under its footprint; xy/yaw untouched. Call after fill/scale are final, before T.reset. Records
+    sc['spawn_height']; ok=False is an INVALID RESET (logged, expert not run). CROSSBOT_SPAWN_HEIGHT=legacy keeps the
+    spec height (pre-fix behaviour) but still records the geometry."""
+    from crossbot.datagen import spawn_height as SH_
+    try:
+        rec = SH_.apply_under_spout_spawn(sc, c.T.stage, c.T.machine_path, CL.geo["machine"]["features"]["cup_place"], table_offset=c.offset)
+    except Exception as e:                      # never silently fall back: an unverifiable reset is an invalid reset
+        rec = {"ok": False, "reason": "exception: " + repr(e), "mode": os.environ.get(SH_.MODE_ENV, "collider")}; sc["spawn_height"] = rec
+    if rec is not None:
+        log("spawn_height", table=c.i, **{k: rec.get(k) for k in ("ok", "reason", "mode", "legacy_signed_gap_m", "spawn_base_z", "spawn_signed_gap_m",
+                                                                  "delta_from_nominal_m", "active_supports", "support_surface", "solver_rest_separation_m",
+                                                                  "expected_rest_tilt_deg", "active_supports_over_hull_vertex_limit", "applied_pos")})
+    return rec
+
+
+def cup_size_meta(c, sc, plan_row):
+    """Per-episode size-variant record: scale, derived asset sha256 (cup + lid), payload mass/COM/inertia and fill volume,
+    lid model, held-object sphere layouts actually used, and the matched-seed group / 1.00x baseline it pairs with."""
+    cup = next((o for o in sc.get("objects", []) if (o.get("asset") or {}).get("part") == "cup" and o.get("role") == "target"), None)
+    lid = next((o for o in sc.get("objects", []) if o.get("role") == "lid"), None)
+    sz = c.size or {}
+    if cup is None:
+        return {"scale": c.scale, "note": "no D00864 cup in this scene"}
+    a_ = cup["asset"]
+    return {"scale": c.scale, "variant_explicit": True, "asset_config": a_.get("asset_config"), "cup_usd_sha256": a_.get("derived_usd_sha256"),
+            "lid_usd_sha256": (lid or {}).get("asset", {}).get("derived_usd_sha256"), "fill": a_.get("fill"), "fill_volume_ml": a_.get("liquid_volume_ml"),
+            "payload_mass_kg": a_.get("payload_mass_kg"), "payload_com_m": a_.get("payload_com_m"), "principal_inertia": a_.get("principal_inertia"),
+            "dims_m": cup.get("dims"), "lid_model": (lid or {}).get("asset", {}).get("lid_model"), "lid_mass_kg": (lid or {}).get("asset", {}).get("mass_kg"),
+            "held_cup_layout": sz.get("HELD_LAYOUT"), "held_lid_layout": sz.get("LID_SPHERE_LAYOUT") or "held_spheres.LID_LAYOUT (1.00x)",
+            "lid_frame_base_m": sz.get("LID_FRAME_BASE"), "lidded_height_m": sz.get("LIDDED_H"),
+            "matched_seed_group": (plan_row or {}).get("group"), "baseline_1x": (plan_row or {}).get("baseline"),
+            "rules": "uniform scale about the cup base centre; scanned thicknesses scale, assumed 0.4 mm paper wall physical; full headspace s x 10 mm; shell mass = 1.00x areal density x scaled area; liquid 1000 kg/m3 quasi-static"}
 
 
 def MT_sample(c, job):
@@ -291,10 +355,17 @@ if a.stage == "build":
     log("phase", name="reset_tables"); eps = {}
     for c in ctxs:
         install(c)
-        sc = MT_sample(c, config.Job("press_button", "one_cup", 7000 + c.i, "train"))
+        sc = MT_sample(c, config.Job("press_button", "one_cup", 7000 + (0 if os.environ.get("MT_BUILD_SAME_SEED") else c.i), "train"))
         c.build_sc = sc if "error" not in sc else None
+        _bs = [float(x) for x in os.environ.get("MT_BUILD_SCALES", "").split(",") if x.strip()]
+        c.scale = _bs[c.i % len(_bs)] if _bs else 1.0; c.size = size_context(c.scale)
+        if c.build_sc and abs(c.scale - 1.0) > 1e-9:          # spawn-drift check of the size variants (same seed per table)
+            for o_ in sc["objects"]:
+                if o_.get("family") in OBJ.ASSET_FAMILIES:
+                    OBJ.set_scale(o_, c.scale)
         if c.build_sc:
             c.adjust = adjust_spout_cup(sc)
+            spawn_fix(c, sc)
             c.T.reset(sc, {n: rg.path for n, rg in c.rigs.items()}, c.rig_nominal, lights=(c.i == 0))
     log("phase", name="play"); tl.play(); app.update(); app.update()
     log("phase", name="episodes")
@@ -325,7 +396,7 @@ if a.stage == "build":
         if c.build_sc and c.build_sc["objects"]:
             o0 = c.build_sc["objects"][0]
             cup = {"id": o0["id"], "start": [round(v, 4) for v in o0["pos"]], "adjust": c.adjust, "physx_local": [round(v, 4) for v in c.T.body_pose(f"{c.T.task_path}/{o0['id']}")["pos"]]}
-        place.append({"table": c.i, "offset": c.offset.tolist(), "layout": c.layout["id"], "machine_body_local": (mb - c.offset).round(4).tolist(),
+        place.append({"table": c.i, "scale": getattr(c, "scale", 1.0), "offset": c.offset.tolist(), "layout": c.layout["id"], "machine_body_local": (mb - c.offset).round(4).tolist(),
                       "machine_expected_xy_facing": [*c.geo["machine"]["pos"], c.geo["machine"]["facing"]], "tcp_local_at_home": tcp, "cup_local": cup,
                       "button_travel_mm": {b_: round(v * 1000, 2) for b_, v in c.T.button_travel().items()}})
     shot = screenshot("build_overview.png")
@@ -349,6 +420,8 @@ FILLS = ("empty", "half", "full")
 
 
 def assignment(b, i):
+    if PLAN:
+        t = PLAN["tables"][i]; return t["task"], t["variant"], t.get("fill")
     task, var = SKILLS[(i + 8 * b) % len(SKILLS)]
     needs_cup = task == "cup_place" or cfg["tasks"][task]["variants"][var].get("needs_cup_under_spout")
     return task, var, (FILLS[(b + i) % 3] if needs_cup else None)
@@ -364,11 +437,17 @@ def table_run(c, ep):
         ep.phase = "settle_start"; ep.step(30)
         cup0 = None
         if ep.obj_path and ep.sc["objects"][0].get("role") == "target":
-            o0 = ep.sc["objects"][0]; pz = CL.T.body_pose(ep.obj_path)["pos"]
+            o0 = ep.sc["objects"][0]; bp = CL.T.body_pose(ep.obj_path); pz = bp["pos"]
             f = CL.geo["machine"]["features"]["cup_place"]
             cup0 = {"spawn": [round(float(v), 4) for v in o0["pos"]], "at_record_start": [round(float(v), 4) for v in pz],
                     "drift_xy_mm": round(float(np.linalg.norm(np.asarray(pz[:2]) - np.asarray(o0["pos"][:2]))) * 1000, 1),
                     "axis_to_outlet_mm": round(float(np.linalg.norm(np.asarray(pz[:2]) - np.asarray(f[:2]))) * 1000, 1)}
+            cup0.update(settle_metrics(ep, o0, bp))
+        shr = ep.sc.get("spawn_height")
+        if shr is not None and not shr.get("ok", False):
+            SCHED.switch("warm_done")
+            return {"ok": False, "failure": "invalid_reset: spawn_height " + str(shr.get("reason")), "invalid_reset": True, "cup_start": cup0,
+                    "note": "reset rejected before the expert ran; counted and logged, never dropped"}
         SCHED.switch("warm_done")
         ep.w = wr; t0 = time.time()
         try:
@@ -381,6 +460,25 @@ def table_run(c, ep):
     except MemoryPressure as e:
         res = {"ok": False, "failure": "aborted: " + str(e), "aborted": True}
     return res
+
+
+def settle_metrics(ep, o0, bp):
+    """Reset-settle record (station frame): spawn->settled dz, tilt, and finite-difference speeds over the last two
+    15 Hz track samples (if recorded during the settle). Labels/diagnostics only."""
+    from crossbot.datagen import spawn_height as SH_
+    out = {"settled_xyz": [round(float(v), 5) for v in bp["pos"]], "settled_tilt_deg": round(SH_.tilt_deg(bp["quat"]), 3),
+           "dz_spawn_to_settled_mm": round((float(bp["pos"][2]) - float(o0["pos"][2])) * 1000, 2)}
+    tr = [p for p in getattr(ep, "track", []) if p is not None]
+    if len(tr) >= 2:
+        dt = CL.SUB / CL.PHYS_HZ
+        out["settle_speed_mps"] = round(float(np.linalg.norm(np.subtract(tr[-1]["pos"], tr[-2]["pos"]))) / dt, 5)
+        q0, q1 = np.asarray(tr[-2]["quat"], float), np.asarray(tr[-1]["quat"], float)
+        out["settle_ang_speed_dps"] = round(math.degrees(2 * math.acos(min(1.0, abs(float(q0 @ q1))))) / dt, 3)
+    shr = ep.sc.get("spawn_height") or {}
+    if shr:
+        out["spawn_height"] = {k: shr.get(k) for k in ("ok", "mode", "legacy_signed_gap_m", "spawn_signed_gap_m", "required_origin_z_contact",
+                                                        "solver_rest_separation_m", "support_surface", "expected_rest_tilt_deg")}
+    return out
 
 
 SCHED = greenlet.getcurrent()
@@ -416,7 +514,7 @@ def _mt_yield():
 
 CL._MT_YIELD = _mt_yield
 stop_reason = None
-for b in range(a.start_batch, a.start_batch + a.batches):
+for b in ([int(PLAN["batch"])] if PLAN else range(a.start_batch, a.start_batch + a.batches)):
     if stop_reason:
         break
     bdir = OUT / f"batch_{b:03d}"; bdir.mkdir(exist_ok=True)
@@ -424,7 +522,8 @@ for b in range(a.start_batch, a.start_batch + a.batches):
     scs, jobs, fills = {}, {}, {}
     for c in ctxs:
         install(c)
-        task, var, fill = assignment(b, c.i); idx = a.index_base + 16 * b + c.i
+        task, var, fill = assignment(b, c.i); idx = PLAN["tables"][c.i]["index"] if PLAN else a.index_base + 16 * b + c.i
+        c.scale = float(PLAN["tables"][c.i].get("scale", 1.0)) if PLAN else 1.0; c.size = size_context(c.scale); install(c)
         j = config.Job(task, var, idx, config.split_of(task, var, idx, cfg["splits"])); sc = MT_sample(c, j)
         if "error" in sc:
             log("sampler_error", table=c.i, job=j.name, error=sc["error"]); continue
@@ -433,6 +532,11 @@ for b in range(a.start_batch, a.start_batch + a.batches):
             for o_ in sc["objects"]:
                 if (o_.get("asset") or {}).get("part") == "cup" and o_["role"] == "target":
                     OBJ.set_fill(o_, fill)
+        if abs(c.scale - 1.0) > 1e-9:        # same seed/placement, size variant swapped in (cup AND lid, same factor)
+            for o_ in sc["objects"]:
+                if o_.get("family") in OBJ.ASSET_FAMILIES:
+                    OBJ.set_scale(o_, c.scale)
+        spawn_fix(c, sc)
         c.T.reset(sc, {n: rg.path for n, rg in c.rigs.items()}, c.rig_nominal, lights=False)
         scs[c.i], jobs[c.i], fills[c.i] = sc, j, fill
     lighting = scs[min(scs)]["lighting"]; ctxs[0].T.apply_lighting(lighting)      # ONE stage-wide light per batch
@@ -451,8 +555,10 @@ for b in range(a.start_batch, a.start_batch + a.batches):
                            "layout_precheck": c.layout.get("precheck"), "scheduler": "cooperative greenlets: one physics step + one render per tick for all tables; planner calls pause sim time for every table",
                            "lighting_applied": lighting, "lighting_note": "stage-wide dome/key light shared by all tables: this batch applied table %d's draw; scene.lighting of other tables NOT applied" % min(scs),
                            "fill_override": fills[c.i], "physx": PHYSX_GPU, "machine_asset_fixes": ASSET_FIXES, "cell_partitions": PARTITIONS, "spawn_adjustments": sc.get("multitable_adjustments", [])},
+            "spawn_height": sc.get("spawn_height"),
             "arm_roles": {"A": c.S.arm_a(), "B": "right" if c.S.arm_a() == "left" else "left", "rule": "A = arm nearest the control panel (SceneSampler.arm_a)"},
             "machine_side": c.layout.get("side", "left"), "mirrored_fixture_regions": c.geo.get("mirrored"),
+            "cup_size": cup_size_meta(c, sc, PLAN["tables"][c.i] if PLAN else None),
             "table_id": c.i, "table_offset_world_m": c.offset.tolist(), "setup_sha256_lf": SETUP_SHA_LF, "code": CODE,
             "split_group": MT.split_group(j.seed, c.layout["id"]), "scene_seed": j.seed,
             "skill": {"task": j.task, "variant": j.variant, "name": SKILL_NAME.get(j.variant, "press_button(%s)" % j.variant) if j.task == "press_button" or j.variant in SKILL_NAME else j.variant},

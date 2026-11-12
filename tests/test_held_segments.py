@@ -126,7 +126,10 @@ def test_lid_model_fits_slots_and_never_extends_below_the_lid():
     assert (S[:, 2] - S[:, 3]).min() >= 0.0933 - 1e-9                # nothing below the skirt bottom
     assert (S[:, 2] + S[:, 3]).max() <= 0.0933 + 0.0181 + 1e-9         # nothing above the dome top
     assert (np.hypot(S[:, 0], S[:, 1]) + S[:, 3]).max() <= 0.041 + 0.002 + 1e-9
-    assert "HS.lid_spheres(LID_FRAME_BASE)" in COLLECT and "LID_ALIGN_ABOVE_M = 0.022" in COLLECT
+    # size variants pass the scaled layout; None (the 1.00x default) means held_spheres.LID_LAYOUT
+    assert "HS.lid_spheres(LID_FRAME_BASE, LID_SPHERE_LAYOUT)" in COLLECT and "LID_ALIGN_ABOVE_M = 0.022" in COLLECT
+    assert "LID_SPHERE_LAYOUT = None" in COLLECT
+    assert np.allclose(HS.lid_spheres(0.0933, None), S)
 
 
 def test_spout_target_shifts_away_from_the_wand():
@@ -161,7 +164,7 @@ def test_other_arm_held_models_are_typed_and_fail_closed():
     from crossbot.datagen import held_spheres as HS
     from crossbot.datagen.objects import asset_config
     poses = {"/cup": {"pos": [0.1, 0.2, 0.9], "quat": [1, 0, 0, 0]}, "/lid": {"pos": [0.3, 0.2, 0.9], "quat": [1, 0, 0, 0]}}
-    ns = {"np": np, "math": math, "HS": HS, "ACFG": asset_config("D00864"), "HELD_LAYOUT": HS.LAYOUT_32, "LID_FRAME_BASE": 0.0933,
+    ns = {"np": np, "math": math, "HS": HS, "ACFG": asset_config("D00864"), "HELD_LAYOUT": HS.LAYOUT_32, "LID_FRAME_BASE": 0.0933, "LID_SPHERE_LAYOUT": None,
           "T": types.SimpleNamespace(body_pose=lambda p: poses[p])}
     tree = ast.parse(COLLECT); body = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ("_other_held", "_holding")]
     exec(compile(ast.Module(body=body, type_ignores=[]), "c", "exec"), ns)

@@ -22,6 +22,17 @@ LAYOUT_32 = {"n_axis": 4, "z_lo": 0.034, "z_hi": 0.066, "n_ring": 16, "rho": 0.0
              "n_ring_bottom": 10, "rho_bottom": 0.012, "ring_bottom_inset": 0.002, "ring_bottom_z": 0.008}
 
 
+LAYOUT_LENGTH_KEYS = ("z_lo", "z_hi", "rho", "ring_inset", "ring_drop", "rho_bottom", "ring_bottom_inset", "ring_bottom_z")
+LID_LAYOUT_LENGTH_KEYS = ("r_skirt", "skirt_outer", "radial_over", "r_dome", "dome_radius", "r_centre", "top")
+
+
+def scaled_layout(layout: Dict, scale: float, keys=LAYOUT_LENGTH_KEYS) -> Dict:
+    """A sphere layout for a cup/lid uniformly scaled by `scale`: every length scales, counts stay (same 32 slots). The
+    spheres are then generated from the SCALED measured profile (cup_spheres(scaled cfg, ...)), never reused from 1.00x;
+    coverage is re-measured per size (tools/assets/cup_size_measure.py)."""
+    return {k: (v * float(scale) if k in keys else v) for k, v in layout.items()}
+
+
 def layout_for_slots(slots: int) -> Dict:
     """The densest profile layout that fits the planner's attached_object slots (fail closed below 16)."""
     n32 = LAYOUT_32["n_axis"] + LAYOUT_32["n_ring"] + LAYOUT_32["n_ring_bottom"]
