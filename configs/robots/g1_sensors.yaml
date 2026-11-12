@@ -1,0 +1,100 @@
+# Unitree G1 (29 DoF + BrainCo Revo2 hands) sensor suite as on the real robot. Loaded by crossbot.sensors.specs.
+# status: official = vendor doc/source; official_example = vendor example code; community_observed = third-party
+# observation of the real robot; estimate = our choice, verify on hardware; sim_only = simulator-internal.
+robot: g1
+description: Unitree G1 29-DoF with BrainCo Revo2 hands (Livox MID-360 lidar, head RealSense D435i, IMUs in torso and pelvis)
+urdf:
+  file: g1_29dof_mode_15_brainco_hand.urdf
+  url: https://github.com/unitreerobotics/unitree_ros/blob/master/robots/g1_with_brainco_hand/g1_29dof_mode_15_brainco_hand.urdf
+  caution: >-
+    g1_29dof_rev_1_0.urdf mounts the MID-360 upside down (mid360_joint xyz 0.0002835 0.00003 0.428434,
+    rpy 3.14159 0.05112 0; https://github.com/unitreerobotics/unitree_ros/blob/master/robots/g1_description/g1_29dof_rev_1_0.urdf). This suite uses the BrainCo URDF that matches
+    the user's robot (rpy 0 0.04014 0). Confirm the hardware revision: an inverted lidar flips the cloud.
+ros:
+  dds: Unitree robots publish over CycloneDDS; DDS topic rt/<name> appears in ROS 2 as /<name>
+  multi_robot_sim: real robots are not namespaced; run each simulated robot on its own ROS_DOMAIN_ID
+  state_topics:
+    - {name: /lowstate, type: unitree_hg/msg/LowState, frame_id: null, rate_hz: 500, status: official_example,
+       source: "https://github.com/unitreerobotics/unitree_sdk2/blob/main/example/g1/low_level/g1_ankle_swing_example.cpp",
+       notes: "imu_state = pelvis IMU (unitree_rl_gym g1.yaml imu_type pelvis); quaternion w,x,y,z; motor_state[0..28] in G1 joint order; crc = Crc32Core over the packed struct (consumers drop messages with a wrong crc)"}
+    - {name: /secondary_imu, type: unitree_hg/msg/IMUState, frame_id: null, rate_hz: 500, status: official_example,
+       source: "https://github.com/unitreerobotics/unitree_sdk2/blob/main/example/g1/low_level/g1_ankle_swing_example.cpp",
+       notes: "torso IMU (HG_IMU_TORSO = rt/secondary_imu); rate assumed equal to lowstate"}
+sensors:
+  mid360:
+    kind: lidar
+    model: Livox MID-360
+    mount: {parent_link: torso_link, child_link: mid360_link, xyz: [0.0002835, 0.00003, 0.41618], rpy: [0.0, 0.04014257279586953, 0.0],
+            status: official, source: "https://github.com/unitreerobotics/unitree_ros/blob/master/robots/g1_with_brainco_hand/g1_29dof_mode_15_brainco_hand.urdf"}
+    spec: {horizontal_fov_deg: 360, vertical_fov_deg: [-7, 52], point_rate_hz: 200000, frame_rate_hz: 10, blind_zone_m: 0.1,
+           range_m: "40 @10% / 70 @80% reflectivity", range_precision_1sigma_m: 0.02, angular_precision_1sigma_deg: 0.15,
+           source: "https://www.livoxtech.com/mid-360/specs"}
+    isaac: {profile: Livox_MID360, frame_id: livox_frame, layout: livox,
+            pattern: "repeating staggered 40-row pattern (real scan is non-repetitive); verified numbers in docs/SENSORS.md"}
+    topics:
+      - {name: /livox/lidar, type: sensor_msgs/msg/PointCloud2, frame_id: livox_frame, rate_hz: 10, status: official,
+         source: "https://github.com/Livox-SDK/livox_ros_driver2/blob/master/src/lddc.cpp",
+         notes: "xfer_format 0 (rviz_MID360_launch.py); fields x y z intensity tag line timestamp, point_step 26; with xfer_format 1 the type is livox_ros_driver2/msg/CustomMsg"}
+  mid360_imu:
+    kind: lidar_imu
+    model: TDK ICM-40609-D (inside MID-360)
+    mount: {parent_link: mid360_link, child_link: mid360_imu, xyz: [-0.011, -0.02329, 0.04412], rpy: [0, 0, 0],
+            status: community_observed, source: "https://github.com/hku-mars/FAST_LIO/blob/main/config/mid360.yaml"}
+    spec: {rate_hz: 200, source: "https://www.livoxtech.com/mid-360/specs", notes: "IMU rate 200 Hz commonly reported; not on the spec page"}
+    noise: {chip: ICM-40609-D, gyro_random_walk: 2.0e-5, accel_random_walk: 3.0e-4, status: estimate,
+            notes: "white noise from the datasheet; random walk is an estimate (not in the datasheet)"}
+    isaac: {frame_id: livox_frame, accel_unit: g}
+    topics:
+      - {name: /livox/imu, type: sensor_msgs/msg/Imu, frame_id: livox_frame, rate_hz: 200, status: official,
+         source: "https://github.com/Livox-SDK/livox_ros_driver2/blob/master/src/lddc.cpp",
+         notes: "frame hard-coded livox_frame; linear_acceleration in g (Livox SDK2 raw), orientation unset"}
+  d435:
+    kind: rgbd_camera
+    model: Intel RealSense D435i
+    mount: {parent_link: torso_link, child_link: d435_link, xyz: [0.0576235, 0.01753, 0.42987], rpy: [0.0, 0.8307767239493009, 0.0],
+            status: official, source: "https://github.com/unitreerobotics/unitree_ros/blob/master/robots/g1_with_brainco_hand/g1_29dof_mode_15_brainco_hand.urdf"}
+    spec: {depth_fov_deg: [87, 58], color_fov_deg: [69, 42], depth_min_m: 0.195, source: "https://www.intelrealsense.com/depth-camera-d435i/"}
+    isaac: {rig: d435i_rig.D435iRig, frame_id: camera_link, notes: "reuse the repo D435iRig (same observation model as the xArm bench)"}
+    topics:
+      - {name: /camera/camera/color/image_raw, type: sensor_msgs/msg/Image, frame_id: camera_color_optical_frame, rate_hz: 30, status: official,
+         source: "https://github.com/IntelRealSense/realsense-ros/blob/ros2-master/realsense2_camera/src/rs_node_setup.cpp"}
+      - {name: /camera/camera/depth/image_rect_raw, type: sensor_msgs/msg/Image, frame_id: camera_depth_optical_frame, rate_hz: 30, status: official,
+         source: "https://github.com/IntelRealSense/realsense-ros/blob/ros2-master/realsense2_camera/src/rs_node_setup.cpp", notes: "16UC1 mm"}
+      - {name: /camera/camera/aligned_depth_to_color/image_raw, type: sensor_msgs/msg/Image, frame_id: camera_color_optical_frame, rate_hz: 30, status: official,
+         source: "https://github.com/IntelRealSense/realsense-ros/blob/ros2-master/realsense2_camera/src/rs_node_setup.cpp", notes: "align_depth.enable:=true"}
+      - {name: /camera/camera/depth/color/points, type: sensor_msgs/msg/PointCloud2, frame_id: camera_depth_optical_frame, rate_hz: 30, status: official,
+         source: "https://github.com/IntelRealSense/realsense-ros/blob/ros2-master/realsense2_camera/launch/rs_launch.py", notes: "pointcloud.enable:=true; local near-field obstacle source for Nav2"}
+  d435_imu:
+    kind: imu
+    model: Bosch BMI055 (inside D435i)
+    mount: {parent_link: d435_link, child_link: d435_imu, xyz: [0, 0, 0], rpy: [0, 0, 0], status: estimate, source: estimate}
+    noise: {chip: BMI055, gyro_random_walk: 3.0e-5, accel_random_walk: 6.0e-4, status: estimate}
+    isaac: {frame_id: camera_imu_optical_frame}
+    topics:
+      - {name: /camera/camera/imu, type: sensor_msgs/msg/Imu, frame_id: camera_imu_optical_frame, rate_hz: 200, status: official,
+         source: "https://github.com/IntelRealSense/realsense-ros/blob/ros2-master/realsense2_camera/src/rs_node_setup.cpp", notes: "unite_imu_method:=2"}
+  imu_pelvis:
+    kind: imu
+    model: Unitree G1 pelvis IMU (model not published)
+    mount: {parent_link: pelvis, child_link: imu_in_pelvis, xyz: [0.04525, 0.0, -0.08339], rpy: [0, 0, 0],
+            status: official, source: "https://github.com/unitreerobotics/unitree_ros/blob/master/robots/g1_with_brainco_hand/g1_29dof_mode_15_brainco_hand.urdf"}
+    noise: {gyro_noise_density: 1.0e-4, accel_noise_density: 1.5e-3, gyro_random_walk: 2.0e-5, accel_random_walk: 3.0e-4, status: estimate,
+            notes: "generic MEMS values; Unitree does not publish the IMU model"}
+    isaac: {frame_id: imu_in_pelvis}
+    topics: []
+  imu_torso:
+    kind: imu
+    model: Unitree G1 torso IMU (model not published)
+    mount: {parent_link: torso_link, child_link: imu_in_torso, xyz: [-0.03959, -0.00224, 0.14792], rpy: [0, 0, 0],
+            status: official, source: "https://github.com/unitreerobotics/unitree_ros/blob/master/robots/g1_with_brainco_hand/g1_29dof_mode_15_brainco_hand.urdf"}
+    noise: {gyro_noise_density: 1.0e-4, accel_noise_density: 1.5e-3, gyro_random_walk: 2.0e-5, accel_random_walk: 3.0e-4, status: estimate}
+    isaac: {frame_id: imu_in_torso}
+    topics: []
+joints:
+  motor_order: [left_hip_pitch, left_hip_roll, left_hip_yaw, left_knee, left_ankle_pitch, left_ankle_roll,
+                right_hip_pitch, right_hip_roll, right_hip_yaw, right_knee, right_ankle_pitch, right_ankle_roll,
+                waist_yaw, waist_roll, waist_pitch,
+                left_shoulder_pitch, left_shoulder_roll, left_shoulder_yaw, left_elbow, left_wrist_roll, left_wrist_pitch, left_wrist_yaw,
+                right_shoulder_pitch, right_shoulder_roll, right_shoulder_yaw, right_elbow, right_wrist_roll, right_wrist_pitch, right_wrist_yaw]
+  joint_name_suffix: _joint
+  source: "https://github.com/unitreerobotics/unitree_mujoco/blob/main/unitree_robots/g1/g1_29dof.xml (actuator order = LowState motor index)"

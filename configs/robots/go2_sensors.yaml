@@ -1,0 +1,84 @@
+# Unitree Go2 sensor suite as on the real robot (+ a front D435i added by the user). See g1_sensors.yaml for status values.
+robot: go2
+description: Unitree Go2 (Unitree 4D LiDAR L1, front camera, body IMU, 4 foot force sensors, 12 joints) + front RealSense D435i
+urdf:
+  file: go2_description.urdf
+  url: https://github.com/unitreerobotics/unitree_ros/blob/master/robots/go2_description/urdf/go2_description.urdf
+ros:
+  dds: Unitree robots publish over CycloneDDS; DDS topic rt/<name> appears in ROS 2 as /<name>
+  multi_robot_sim: real robots are not namespaced; run each simulated robot on its own ROS_DOMAIN_ID
+  state_topics:
+    - {name: /lowstate, type: unitree_go/msg/LowState, frame_id: null, rate_hz: 500, status: estimate,
+       source: estimate, notes: "message from unitree_ros2 (official); rate assumed. foot_force is raw int16 (not Newtons); crc as unitree_sdk2_python CRC"}
+    - {name: /sportmodestate, type: unitree_go/msg/SportModeState, frame_id: null, rate_hz: 500, status: official_example,
+       source: "https://github.com/unitreerobotics/unitree_ros2/blob/master/README.md", notes: "rate assumed; position/velocity in the odom frame of the onboard estimator"}
+    - {name: /utlidar/robot_odom, type: nav_msgs/msg/Odometry, frame_id: odom, rate_hz: 150, status: community_observed,
+       source: "https://forum.mybotshop.de/t/unitree-go2-l1-saved-map-localization-only-no-slam/1789", notes: "~150 Hz reported; child frame not verified"}
+sensors:
+  l1:
+    kind: lidar
+    model: Unitree 4D LiDAR L1
+    mount: {parent_link: base, child_link: radar, xyz: [0.28945, 0.0, -0.046825], rpy: [0.0, 2.8782, 0.0],
+            status: official, source: "https://github.com/unitreerobotics/unitree_ros/blob/master/robots/go2_description/urdf/go2_description.urdf"}
+    spec: {horizontal_fov_deg: 360, vertical_fov_deg: 90, effective_point_rate_hz: 21600, rotor_hz: 11, vertical_scan_hz: 180,
+           blind_zone_m: 0.05, range_m: "30 @90% (L1 RM)", accuracy_m: 0.02, imu_rate_hz: 250,
+           source: "https://oss-global-cdn.unitree.com/static/f5ca3e9038d44ca29f711f90005a2185.pdf"}
+    isaac: {profile: Unitree_L1, frame_id: utlidar_lidar, layout: unilidar, republish_hz: 15,
+            pattern: "18 slanted 120-sample sweeps per rev on a 10 Hz rotor (real 11 Hz, non-repetitive); verified numbers in docs/SENSORS.md"}
+    topics:
+      - {name: /utlidar/cloud, type: sensor_msgs/msg/PointCloud2, frame_id: utlidar_lidar, rate_hz: 15, status: official,
+         source: "https://support.unitree.com/home/en/developer/LiDAR_service",
+         notes: "Unitree example output: ~1,400 points per message at ~67 ms spacing; field layout follows unilidar_sdk (not checked on a Go2)"}
+      - {name: /utlidar/cloud_deskewed, type: sensor_msgs/msg/PointCloud2, frame_id: odom, rate_hz: 15, status: official,
+         source: "https://support.unitree.com/home/en/developer/LiDAR_service", notes: "not produced by the sim yet"}
+  l1_imu:
+    kind: lidar_imu
+    model: L1 built-in 6-axis IMU (model not published)
+    mount: {parent_link: radar, child_link: utlidar_imu, xyz: [0, 0, 0], rpy: [0, 0, 0], status: estimate, source: estimate}
+    noise: {gyro_noise_density: 1.0e-4, accel_noise_density: 1.5e-3, gyro_random_walk: 2.0e-5, accel_random_walk: 3.0e-4, status: estimate}
+    isaac: {frame_id: utlidar_imu, accel_unit: m/s^2}
+    topics:
+      - {name: /utlidar/imu, type: sensor_msgs/msg/Imu, frame_id: utlidar_imu, rate_hz: 250, status: community_observed,
+         source: "https://github.com/Unitree-Go2-Robot/go2_robot/issues/41", notes: "250 Hz is the L1 spec push rate; Go2 rate not verified"}
+  front_camera:
+    kind: camera
+    model: Go2 front camera (model not published)
+    mount: {parent_link: base, child_link: front_camera, xyz: [0.32715, -0.00003, 0.04297], rpy: [0, 0, 0],
+            status: official, source: "https://github.com/unitreerobotics/unitree_ros/blob/master/robots/go2_description/urdf/go2_description.urdf"}
+    spec: {notes: "Real access is the video service (unitree_sdk2 VideoClient JPEG / /frontvideostream unitree_go/Go2FrontVideoData); FOV and resolution not published"}
+    isaac: {frame_id: front_camera, resolution: [1280, 720], horizontal_fov_deg: 120, status: estimate}
+    topics:
+      - {name: /frontvideostream, type: unitree_go/msg/Go2FrontVideoData, frame_id: null, rate_hz: 30, status: official,
+         source: "https://github.com/unitreerobotics/unitree_ros2/blob/master/cyclonedds_ws/src/unitree/unitree_go/msg/Go2FrontVideoData.msg",
+         notes: "H.264 payload on hardware; sim publishes frames to the agents directly (not encoded yet)"}
+  d435:
+    kind: rgbd_camera
+    model: Intel RealSense D435i (user addition)
+    mount: {parent_link: base, child_link: d435_link, xyz: [0.30, 0.0, 0.10], rpy: [0.0, 0.26, 0.0], status: estimate, source: estimate}
+    spec: {depth_fov_deg: [87, 58], color_fov_deg: [69, 42], depth_min_m: 0.195, source: "https://www.intelrealsense.com/depth-camera-d435i/"}
+    isaac: {rig: d435i_rig.D435iRig, frame_id: camera_link}
+    topics:
+      - {name: /camera/camera/color/image_raw, type: sensor_msgs/msg/Image, frame_id: camera_color_optical_frame, rate_hz: 30, status: official,
+         source: "https://github.com/IntelRealSense/realsense-ros/blob/ros2-master/realsense2_camera/src/rs_node_setup.cpp"}
+      - {name: /camera/camera/depth/image_rect_raw, type: sensor_msgs/msg/Image, frame_id: camera_depth_optical_frame, rate_hz: 30, status: official,
+         source: "https://github.com/IntelRealSense/realsense-ros/blob/ros2-master/realsense2_camera/src/rs_node_setup.cpp"}
+      - {name: /camera/camera/depth/color/points, type: sensor_msgs/msg/PointCloud2, frame_id: camera_depth_optical_frame, rate_hz: 30, status: official,
+         source: "https://github.com/IntelRealSense/realsense-ros/blob/ros2-master/realsense2_camera/launch/rs_launch.py"}
+  imu:
+    kind: imu
+    model: Go2 body IMU (model not published)
+    mount: {parent_link: base, child_link: imu, xyz: [-0.02557, 0.0, 0.04232], rpy: [0, 0, 0],
+            status: official, source: "https://github.com/unitreerobotics/unitree_ros/blob/master/robots/go2_description/urdf/go2_description.urdf"}
+    noise: {gyro_noise_density: 1.0e-4, accel_noise_density: 1.5e-3, gyro_random_walk: 2.0e-5, accel_random_walk: 3.0e-4, status: estimate}
+    isaac: {frame_id: imu}
+    topics: []
+  foot_force:
+    kind: foot_force
+    model: Go2 foot contact sensors (4)
+    mount: {parent_link: base, child_link: base, xyz: [0, 0, 0], rpy: [0, 0, 0], status: sim_only, source: sim_only}
+    spec: {order: [FR, FL, RR, RL], unit: "raw int16 counts on hardware; scale to Newtons unknown", sim_scale_counts_per_newton: 1.0, status: estimate}
+    topics: []
+joints:
+  motor_order: [FR_hip, FR_thigh, FR_calf, FL_hip, FL_thigh, FL_calf, RR_hip, RR_thigh, RR_calf, RL_hip, RL_thigh, RL_calf]
+  joint_name_suffix: _joint
+  source: "https://github.com/unitreerobotics/unitree_mujoco/blob/main/unitree_robots/go2/go2.xml (sensor/actuator order = LowState motor index)"
