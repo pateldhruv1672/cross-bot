@@ -1,0 +1,166 @@
+"""Whitelisted robot API exposed to generated programs.
+
+A RobotAPI subclass declares primitives with @primitive. Generated code sees only the wrapped primitives plus pure
+utilities (offset, distance, say). Wrappers enforce a primitive budget, record a trace (arguments, result summary,
+duration, evidence ids) and convert backend refusals into PrimitiveFailed, which stops the program. Results are plain
+dicts/lists/floats so the program needs no attribute access.
+
+Actuating primitives never touch a body directly: they call self.ctx.body.execute(step), and ctx.body is the robot's
+ActuatorGate (crossbot/agent/actuation.py: single owner, journal, claim fence, watchdog stop).
+"""
+from __future__ import annotations
+import math, time
+from typing import Any, Callable, Dict, List, Optional
+
+ARMS = ("left", "right")
+
+
+class PrimitiveFailed(Exception):
+    def __init__(self, primitive: str, reason: str, actuated: bool = False, evidence: Optional[List[str]] = None):
+        super().__init__(f"{primitive}: {reason}")
+        self.primitive, self.reason, self.actuated, self.evidence = primitive, reason, actuated, list(evidence or [])
+
+
+def primitive(doc: str, actuates: bool = False):
+    """Mark a method as a program-callable primitive. doc = one-line signature + meaning for the prompt."""
+    def deco(fn):
+        fn._primitive = {"doc": doc, "actuates": actuates}
+        return fn
+    return deco
+
+
+def offset(pose, dx=0.0, dy=0.0, dz=0.0):
+    """pose dict or [x, y, z] -> same kind shifted in the world frame (orientation unchanged)."""
+    if isinstance(pose, dict):
+        q = dict(pose); p = list(pose["pos"]); q["pos"] = [p[0] + dx, p[1] + dy, p[2] + dz]; return q
+    return [pose[0] + dx, pose[1] + dy, pose[2] + dz]
+
+
+def distance(a, b):
+    pa = a["pos"] if isinstance(a, dict) else a
+    pb = b["pos"] if isinstance(b, dict) else b
+    return math.sqrt(sum((float(x) - float(y)) ** 2 for x, y in zip(pa, pb)))
+
+
+class RobotAPI:
+    robot_label = "robot"
+    skills: Dict[str, str] = {}                     # skill -> instruction template (str.format(**params))
+    max_primitives = 40
+
+    def __init__(self, ctx, clock: Callable[[], float] = time.monotonic):
+        self.ctx, self.clock = ctx, clock
+        self.trace: List[Dict[str, Any]] = []
+        self.said: List[str] = []
+        self.actuated = False
+        self.commands: List[str] = []
+        self.evidence: List[str] = []
+
+    # -------- introspection used by the prompt / sandbox
+    def _prims(self) -> Dict[str, Any]:
+        out = {}
+        for k in dir(type(self)):
+            f = getattr(type(self), k, None)
+            if callable(f) and hasattr(f, "_primitive"):
+                out[k] = f
+        return out
+
+    def primitive_names(self) -> List[str]:
+        return sorted(self._prims())
+
+    def utility_names(self) -> List[str]:
+        return ["distance", "offset", "say"]
+
+    def callable_names(self) -> List[str]:
+        return self.primitive_names() + self.utility_names()
+
+    def signatures(self) -> List[str]:
+        return [f._primitive["doc"] for _, f in sorted(self._prims().items())] + [
+            "offset(pose, dx, dy, dz) -> pose shifted in the world frame (metres)", "distance(a, b) -> metres",
+            "say(text) -> report progress"]
+
+    def examples(self) -> str:
+        return ""
+
+    def instruction(self, skill: str, params: Dict[str, Any]) -> str:
+        if skill not in self.skills:
+            raise KeyError(skill)
+        return self.skills[skill].format(**{k: v for k, v in params.items()})
+
+    def verify_skill(self, skill: str, params: Dict[str, Any]) -> Dict[str, Any]:
+        """Fresh-observation check of the skill effect after the program. {'verified': True|False|None, 'reason', 'evidence'}."""
+        return {"verified": None, "reason": "no skill-level verifier", "evidence": []}
+
+    # -------- runtime
+    def exported(self) -> Dict[str, Callable]:
+        api = {name: self._wrap(name, getattr(self, name), meta._primitive) for name, meta in self._prims().items()}
+        api["offset"], api["distance"] = offset, distance
+        api["say"] = lambda text: (self.said.append(str(text)[:300]), None)[1]
+        return api
+
+    def _wrap(self, name, fn, meta):
+        def call(*args, **kwargs):
+            n = sum(1 for t in self.trace if t["kind"] == "primitive")
+            if n >= self.max_primitives:
+                raise PrimitiveFailed(name, f"primitive budget of {self.max_primitives} calls exceeded", self.actuated)
+            t0 = self.clock()
+            rec = {"kind": "primitive", "name": name, "args": _short(args), "kwargs": _short(kwargs), "actuates": meta["actuates"]}
+            self.trace.append(rec)
+            try:
+                res = fn(*args, **kwargs)
+            except PrimitiveFailed as e:
+                rec.update(ok=False, reason=e.reason, s=round(self.clock() - t0, 3), evidence=e.evidence)
+                e.actuated = e.actuated or self.actuated
+                raise
+            rec.update(ok=True, s=round(self.clock() - t0, 3), result=_short(res))
+            return res
+        call.__name__ = name
+        return call
+
+    def _execute(self, prim: str, step: Dict[str, Any]) -> Dict[str, Any]:
+        """Send one validated command through the ActuatorGate; refuse unless the gate reports success."""
+        body = getattr(self.ctx, "body", None)
+        why = execution_blocker(self.ctx)
+        if why:
+            raise PrimitiveFailed(prim, f"execution disabled: {why}")
+        res = body.execute(step)                          # ActuatorGate: {success, failure_reason, not_executed?, ambiguous?, cmd_id?}
+        moved = (not res.get("not_executed")) or bool(res.get("ambiguous"))
+        self.actuated = self.actuated or moved
+        cid = res.get("cmd_id") or res.get("ambiguous")
+        if cid:
+            self.commands.append(cid)
+        if not res.get("success"):
+            raise PrimitiveFailed(prim, f"{step.get('action')} not successful: {res.get('failure_reason') or res.get('error') or 'no reason'}",
+                                  actuated=moved)
+        return res
+
+
+def execution_blocker(ctx) -> Optional[str]:
+    """Fallback programs may command a body only when (integration 2026-11-12 02:40): ctx.body is the robot's
+    ActuatorGate (single local actuator owner + journal), the body under it implements stop() with an acknowledgement
+    (lease-loss safe stop before takeover), the gate has a claim fence provider (stale-session rejection), and the
+    runtime explicitly enabled fallback execution for this backend (ctx.fallback_execution is True). Otherwise every
+    actuating primitive refuses before the body moves; planning, perception and dry runs still work."""
+    body = getattr(ctx, "body", None)
+    if body is None or not hasattr(body, "execute"):
+        return "no actuator gate in the context"
+    if not (hasattr(body, "journal") and hasattr(body, "reconcile")):
+        return "ctx.body is not an ActuatorGate (no journal / reconciliation)"
+    if not callable(getattr(getattr(body, "body", None), "stop", None)):
+        return "backend under the gate has no acknowledged stop()"
+    if getattr(body, "fence_provider", None) is None:
+        return "gate has no claim fence (stale-session rejection)"
+    if getattr(ctx, "fallback_execution", False) is not True:
+        return "fallback execution not enabled for this backend by the runtime"
+    return None
+
+
+def _short(v, depth=0):
+    if isinstance(v, float):
+        return round(v, 4)
+    if isinstance(v, dict):
+        return {k: _short(x, depth + 1) for k, x in list(v.items())[:12]} if depth < 3 else "{...}"
+    if isinstance(v, (list, tuple)):
+        return [_short(x, depth + 1) for x in list(v)[:12]] if depth < 3 else "[...]"
+    if isinstance(v, (int, str, bool)) or v is None:
+        return v if not isinstance(v, str) else v[:200]
+    return type(v).__name__
