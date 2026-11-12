@@ -24,7 +24,7 @@ flowchart TB
 | Agent loop | LangGraph `StateGraph`, identical for all robots; any LangGraph checkpointer can be passed to `build()` (no SQLite dependency) | `crossbot/agent/graph.py` |
 | Body | One AgentCanvas graph per robot system; only the bridge node differs (`graph_diff` = adaptation cost) | `crossbot/bodies/agentcanvas_body.py` |
 | Memory store | **Neo4j 5.26** property graph on the DGX Spark: reified temporal facts, HNSW vector + full-text indexes, cartesian-3d points (map frame); Python facade `MemoryGraph(store, namespace)` | `crossbot/memory/store_neo4j.py`, `graph.py` |
-| Spatial memory | Map-frame observations (frame-checked, with covariance), Kalman pose fusion, relocation gate, located_in from region footprints, OCC4M-style possibly_moved | `crossbot/memory/spatial.py` |
+| Spatial memory | Map-frame observations (frame-checked, with covariance), per-sensor pose fusion (view bias does not average away), entity merge, relocation gate, located_in from region footprints, OCC4M-style possibly_moved | `crossbot/memory/spatial.py` |
 | Layout priors | Coffee-lab semantic map imported as `source='layout'` facts and pose priors | `crossbot/memory/layout.py`, `tools/memory/load_coffee_lab.py` |
 | Shared memory | Shared canvas: merge of all robots' facts, `locked` promotion rule, cross-body transfer verdicts, task ledger | `crossbot/memory/canvas.py` |
 | Retrieval | GraphRAG (entity linking + time-aware graph walk + relation awareness), in Neo4j via `neo4j-graphrag` hybrid seed search + Cypher expansion; baselines BM25, dense, hybrid, temporal (in Neo4j and in-process) | `crossbot/retrieval/` |
@@ -92,8 +92,28 @@ always the current answer and history stays in the reified facts.
   `pilot/interfaces/perceptionMemory`): robot, sensor, stamp, frame, position, mandatory covariance or std, optional
   orientation and extent, label, score, track id, global entity id + identity confidence, evidence ids, model. An
   identity below 0.5 confidence becomes a separate candidate entity; it is never merged silently.
-- **Fusion.** Static-object Kalman update with full 3x3 covariance; a chi-square gate (99.9 %, 3 dof) plus a 0.15 m
-  minimum move detects relocation: the old estimate becomes a `:PoseSegment`, the old location fact is closed.
+- **Fusion.** Static-object update with full 3x3 covariance, `MemoryGraph(fusion="per_sensor")` by default. Views from
+  one robot/sensor stream share that viewpoint's bias (visible-surface centroid, depth bias), so they are not independent:
+  perception measured one cube collapsing to 1.1 mm sigma after 116 Kalman updates while the three cameras' means differ
+  by 16.7 mm. Each stream keeps sufficient statistics (information-weighted mean, mean view-correlated covariance, mean
+  independent covariance, n); a stream contributes `P_s = C_dependent + C_independent / n` and streams are fused as
+  independent estimates. `ObjectObservation.independent_std` (scalar or per-axis, e.g. perception's
+  `measurement_sigma_m`) declares the share of the covariance that does average down; without it the whole covariance
+  is treated as view bias. Results are order-independent and clamped to `min_std_m` (3 mm). `fusion="kalman"` treats
+  every view as independent. Streams persist on the Neo4j entity as `pos_streams` (JSON); older estimates without
+  streams are read as one legacy stream. A chi-square gate (99.9 %, 3 dof) plus a 0.15 m minimum move detects
+  relocation: the old estimate becomes a `:PoseSegment`, the old location fact is closed.
+  Replay of the real SAM 3 cube run (`runs/perception/xarm_demo_s5_r3`, 115 resolved views, 3 cameras): Kalman
+  sigma 1.3 mm (xy error vs authored pose 3.1 mm); per-sensor sigma 7.9 mm (xy error 2.9 mm), identical under shuffled
+  view order. Regression tests: `test_repeated_views_do_not_collapse_uncertainty`, `test_cross_view_bias_stays_consistent`,
+  `test_independent_share_averages_down`, `test_fusion_is_order_independent`.
+- **Entity merge.** `MemoryGraph.merge_entities(keep, retire, t)` is called when perception decides B is A. Identity:
+  `B same_as A` fact and `SAME_AS` edge, `B.merged_into = A`, B's names become A's aliases, and later observations or
+  views naming B are redirected to A (`canonical()`). Pose: B's sensor streams are pooled into A's (never a relocation),
+  B's estimate is kept for history with status `merged` and excluded from views, `nearest`, `entities_in` and the Neo4j
+  point queries, so it never goes `missing`. Facts: B's open functional facts are closed; values A lacks move to A with
+  `transferred_from`; open relations pointing at B are re-asserted to A with `repointed_from`. Idempotent; nothing is
+  deleted.
 - **Regions.** Places carry polygon footprints; `located_in` is the smallest region containing the fused position,
   asserted only when it contradicts the current containment chain or after a relocation (a cup on a tray keeps
   `on tray`). Queries: `nearest(position)` = Cypher `point.distance` over the point index; `entities_in(region)` =

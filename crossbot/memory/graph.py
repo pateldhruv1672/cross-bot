@@ -43,7 +43,7 @@ PREDICATE_DESCRIPTIONS = {
     "next": "the action that came right after another action",
 }
 RELATIONAL = {"located_in", "on", "inside", "sitting_at", "held_by", "connects", "part_of", "depicts", "next", "target",
-              "by", "about_step", "near", "occupied_by"}
+              "by", "about_step", "near", "occupied_by", "same_as"}
 
 
 @dataclass
@@ -100,7 +100,7 @@ def decide_assert(open_facts: List[Fact], predicate: str, obj: Any, t: float, sc
 
 
 class MemoryGraph:
-    def __init__(self, store=None, namespace: str = "local"):
+    def __init__(self, store=None, namespace: str = "local", fusion: str = "per_sensor", min_std_m: float = 0.003):
         if isinstance(store, str):
             raise TypeError("MemoryGraph no longer takes a file path (SQLite was removed); pass a crossbot.memory.store_neo4j.Neo4jStore")
         self.entities: Dict[str, Entity] = {}
@@ -112,6 +112,7 @@ class MemoryGraph:
         self.regions: Dict[str, S.Region] = {}
         self._ids = itertools.count(1)
         self.store, self.ns = store, namespace
+        self.fusion, self.min_std_m = fusion, min_std_m
         if store is not None:
             store.ensure_schema()
             self._load()
@@ -280,7 +281,7 @@ class MemoryGraph:
         z, R, q = S.to_map(obs.frame_id, obs.position, R, obs.orientation, transform)
         if transform is not None and transform.stamp is not None and abs(transform.stamp - obs.stamp) > 0.1:
             raise S.FrameError(f"transform stamp differs from observation stamp by {abs(transform.stamp - obs.stamp):.3f} s (> 0.1 s)")
-        eid = obs.entity_id if (obs.entity_id and obs.identity_confidence >= identity_threshold) else None
+        eid = self.canonical(obs.entity_id) if (obs.entity_id and obs.identity_confidence >= identity_threshold) else None
         if eid is None:      # identity unresolved: keep the observation as a candidate of its own, never merge silently
             eid = f"cand_{obs.robot}_{obs.track_id or uuid.uuid4().hex[:8]}"
             self.add_entity(eid, entity_type, obs.label, [], {"identity": "unresolved", "track_id": obs.track_id}, obs.stamp)
@@ -289,7 +290,8 @@ class MemoryGraph:
         prev = self.poses.get(eid)
         if prev is not None and prev.status == "layout":
             prev = None          # an authored prior is replaced by the first measurement, never averaged into it
-        est, closed, d2 = S.fuse(prev, z, R, obs.stamp, obs.robot, obs.extent, q)
+        est, closed, d2 = S.fuse(prev, z, R, obs.stamp, obs.robot, obs.extent, q, mode=self.fusion, min_std_m=self.min_std_m,
+                                 R_ind=obs.independent_cov(), sensor=obs.sensor)
         if closed is not None:
             self.pose_history.setdefault(eid, []).append((obs.stamp, closed))
         oid = f"obs_{uuid.uuid4().hex[:12]}"
@@ -326,10 +328,10 @@ class MemoryGraph:
         cov = np.eye(3) * 1e-6
         cpos, _, cq = S.to_map(view.frame_id, view.camera_position, cov, view.camera_orientation, transform)
         cR = S.quat_to_R(cq)
-        seen, occl = set(view.seen_entity_ids), set(view.occluded_entity_ids)
+        seen = {self.canonical(x) for x in view.seen_entity_ids}; occl = {self.canonical(x) for x in view.occluded_entity_ids}
         out = {"possibly_moved": [], "missing": [], "confirmed": []}
         for eid, est in list(self.poses.items()):
-            if est.status == "layout" or eid in occl or eid in self.regions:
+            if est.status in ("layout", "merged") or eid in occl or eid in self.regions:
                 continue
             if eid in seen:
                 continue
@@ -351,7 +353,7 @@ class MemoryGraph:
             return self.store.nearest(self.ns, position, k, types, max_dist)
         p = np.asarray(position, float); out = []
         for eid, est in self.poses.items():
-            if types and self.entities.get(eid) and self.entities[eid].type not in types:
+            if est.status == "merged" or (types and self.entities.get(eid) and self.entities[eid].type not in types):
                 continue
             d = float(np.linalg.norm(np.asarray(est.position) - p))
             if max_dist is None or d <= max_dist:
@@ -363,7 +365,78 @@ class MemoryGraph:
         r = self.regions[region_id]
         if self.store is not None:
             return [e for e, pos in self.store.in_bbox(self.ns, *r.bbox) if e != region_id and r.contains(pos)]
-        return sorted(e for e, est in self.poses.items() if e != region_id and r.contains(est.position))
+        return sorted(e for e, est in self.poses.items() if e != region_id and est.status != "merged" and r.contains(est.position))
+
+    # ---------------- identity ----------------
+    def canonical(self, eid: str, max_hops: int = 16) -> str:
+        """Follow merged_into links (B merged into A -> A)."""
+        seen = set()
+        while eid in self.entities and self.entities[eid].attrs.get("merged_into") and eid not in seen and len(seen) < max_hops:
+            seen.add(eid); eid = self.entities[eid].attrs["merged_into"]
+        return eid
+
+    def merge_entities(self, keep: str, retire: str, t: float, observer: str = "perception", confidence: float = 0.9,
+                       evidence: Optional[List[str]] = None, source: str = "perception") -> Dict[str, Any]:
+        """Perception decided `retire` is the same physical thing as `keep`. Afterwards:
+          * identity: retire same_as keep (fact + SAME_AS edge), retire.attrs.merged_into, keep gets retire's names as aliases;
+            later observations / views naming `retire` are redirected to `keep`;
+          * pose: retire's estimate is fused into keep's (covariance intersection, never a relocation) and retire's is
+            marked 'merged' (kept for history, excluded from views, nearest and region queries, so it never goes 'missing');
+          * facts: retire's open functional facts are closed; values keep lacks (e.g. a location) move to keep with
+            transferred_from; open relational facts pointing AT retire (mug on B) are re-asserted pointing at keep.
+        History is never deleted."""
+        keep, retire_c = self.canonical(keep), self.canonical(retire)
+        if keep not in self.entities or retire not in self.entities:
+            raise KeyError(f"unknown entity {keep if keep not in self.entities else retire!r}")
+        if retire_c == keep or retire == keep:
+            return {"merged": False, "reason": "already the same entity", "keep": keep}
+        ek, er = self.entities[keep], self.entities[retire]
+        ev = list(evidence or [])
+        self.add_entity(keep, ek.type, ek.label, [n for n in [er.label, *er.aliases, retire] if n != ek.label],
+                        {"merged_from": sorted(set(ek.attrs.get("merged_from", [])) | {retire})})
+        self.add_entity(retire, er.type, er.label, [], {"merged_into": keep, "merged_at": t})
+        if not any(f.valid_to is None and f.obj == keep for f in self.facts_of(retire, include_incoming=False, predicate="same_as")):
+            self.assert_fact(retire, "same_as", keep, t, observer=observer, confidence=confidence, source=source, evidence=ev)
+        out = {"merged": True, "keep": keep, "retired": retire, "pose": None, "transferred": [], "repointed": [], "closed": []}
+        pr, pk = self.poses.get(retire), self.poses.get(keep)
+        if pr is not None and pr.status not in ("layout", "merged"):
+            if pk is None or pk.status == "layout":
+                new = S.PoseEstimate(list(pr.position), list(pr.cov), pr.last_seen, pr.first_seen, pr.n_obs, pr.extent, pr.orientation,
+                                     pr.confidence, "confirmed", list(pr.observers), streams=pr.streams)
+                out["pose"] = "taken from retired entity"
+            else:
+                new = S.merge_estimates(pk, pr, self.min_std_m)
+                out["pose"] = "fused (per-sensor streams pooled)"
+            self.poses[keep] = new
+            if self.store is not None:
+                self.store.set_pose(self.ns, keep, new)
+        if pr is not None:
+            pr.status = "merged"
+            if self.store is not None:
+                self.store.set_pose(self.ns, retire, pr, source="merged")
+        group = EXCLUSIVE_GROUPS[0]
+        for f in list(self.facts_of(retire, include_incoming=False)):
+            if f.valid_to is not None or f.predicate == "same_as" or f.predicate not in FUNCTIONAL:
+                continue
+            same_group = group if f.predicate in group else {f.predicate}
+            has = any(x.valid_to is None and x.predicate in same_group and x.scope == f.scope and x.body == f.body
+                      for x in self.facts_of(keep, include_incoming=False))
+            if not has:
+                n = self.assert_fact(keep, f.predicate, f.obj, f.valid_from, observer=f.observer, confidence=f.confidence, source=f.source,
+                                     scope=f.scope, body=f.body, capability_context={**f.capability_context, "transferred_from": retire},
+                                     evidence=f.evidence)
+                out["transferred"].append(n.id)
+            if self.facts[f.id].valid_to is None:
+                self.retract(f.id, t); out["closed"].append(f.id)
+        for f in list(self.facts_of(retire)):
+            if f.valid_to is None and f.obj == retire and f.subject != retire and f.predicate in RELATIONAL:
+                n = self.assert_fact(f.subject, f.predicate, keep, t, observer=f.observer, confidence=f.confidence, source=f.source,
+                                     scope=f.scope, body=f.body, capability_context={**f.capability_context, "repointed_from": retire},
+                                     evidence=f.evidence + ev)
+                if self.facts[f.id].valid_to is None:
+                    self.retract(f.id, t)
+                out["repointed"].append(n.id)
+        return out
 
     # ---------------- text views (retrieval documents) ----------------
     def name(self, x: Any) -> str:

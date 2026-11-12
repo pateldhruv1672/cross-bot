@@ -112,7 +112,7 @@ def test_spatial_in_neo4j(store, ns):
     g.ingest_observation(mk([5.77, 11.13, 0.91], T0 + 1, "mug_1", "g1"))
     g.ingest_observation(mk([5.87, 11.0, 0.92], T0, "mug_2"))
     est = store.pose(ns, "mug_1")
-    assert est.n_obs == 2 and abs(est.position[0] - 5.76) < 1e-9 and est.std < 0.03
+    assert est.n_obs == 2 and abs(est.position[0] - 5.76) < 1e-9 and est.std <= 0.03 + 1e-9
     assert store.run("MATCH (o:Observation {ns:$ns})-[:OF]->(:Entity {id:'mug_1'}) RETURN count(o) AS n", ns=ns)[0]["n"] == 2
     assert [e for e, _ in g.nearest([5.8, 11.1, 0.9], k=2)] == ["mug_1", "mug_2"]
     mem = MemoryGraph(); mem.poses = g.poses
@@ -188,3 +188,27 @@ def test_three_robot_coffee_service_on_neo4j(store, ns):
     assert again.ledger["coffee"]["steps"]["map_people"]["status"] == "done_verified" and again.ledger["coffee"]["steps"]["brew"]["evidence"] == ["obs"]
     for suf in (":shared", ":robot:go2", ":robot:xarm7_bimanual", ":robot:g1"):
         store.wipe_namespace(ns + suf)
+
+
+
+def test_merge_and_negative_evidence_after_reload(store, ns):
+    """Perception merge on Neo4j: retired duplicate persisted as merged, SAME_AS edge, excluded from spatial queries and
+    from view negative evidence in another process that reloads the namespace."""
+    g = MemoryGraph(store, ns)
+    g.add_place("coffee_station", "coffee station", S.bbox_polygon(4.3, 10.3, 6.706, 12.802))
+    mk = lambda p, t, eid, r: S.ObjectObservation(r, "cam", t, "map", p, "cube", 0.9, position_std=0.02, entity_id=eid, identity_confidence=0.9)
+    for i in range(30):                                                          # repeated correlated views of A
+        g.ingest_observation(mk([5.765, 11.15, 0.92], T0 + i, "cube_a", "xarm7_bimanual"))
+    g.ingest_observation(mk([5.77, 11.16, 0.92], T0 + 40, "cube_b", "g1"))
+    assert store.pose(ns, "cube_a").std >= 0.0199                                # not collapsed by 30 views
+    g.merge_entities("cube_a", "cube_b", T0 + 50)
+    h = MemoryGraph(store, ns)                                                   # another process
+    assert h.poses["cube_b"].status == "merged" and h.poses["cube_a"].n_obs == 31 and h.canonical("cube_b") == "cube_a"
+    assert store.run("MATCH (:Entity {ns:$ns, id:'cube_b'})-[r:SAME_AS]->(:Entity {id:'cube_a'}) RETURN count(r) AS n", ns=ns)[0]["n"] == 1
+    assert [e for e, _ in h.nearest([5.77, 11.15, 0.92], k=5)] == ["cube_a"] and h.entities_in("coffee_station") == ["cube_a"]
+    R = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float)
+    out = h.ingest_view(S.ViewObservation("go2", "front", T0 + 90, "map", [5.75, 9.6, 1.3], S.R_to_quat(R), 87, 58, 4.0))
+    assert out["possibly_moved"] == ["cube_a"]                                   # the duplicate is not penalised
+    k = MemoryGraph(store, ns)
+    assert k.current("cube_a", "presence").obj == "possibly_moved" and k.current("cube_b", "presence") is None
+    assert k.poses["cube_a"].status == "possibly_moved" and k.poses["cube_b"].status == "merged"
