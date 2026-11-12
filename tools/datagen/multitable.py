@@ -30,7 +30,7 @@ ap.add_argument("--max-ticks", type=int, default=120 * 600, help="per batch (sim
 ap.add_argument("--physics", choices=["gpu", "cpu"], default="cpu", help="cpu: PhysX CPU dynamics + MBP broadphase (build_v2: GPU simulate() hung after 33 steps with 8 tables)")
 ap.add_argument("--broadphase", default="MBP", help="CPU physics broadphase: MBP|SAP")
 ap.add_argument("--planner-timeout-s", type=float, default=180.0, help="a planner reply slower than this aborts the run (run_v4 batch 6: :18751 hung, reply never came)")
-ap.add_argument("--plan", default="", help="explicit per-table plan JSON (layout, task, variant, index, fill, scale, baseline); runs ONE batch")
+ap.add_argument("--table-plan", default="", help="explicit per-table plan JSON (layout, task, variant, index, fill, scale, baseline); runs ONE batch")
 ap.add_argument("--no-partitions", action="store_true", help="omit the visual-only walls between table cells")
 ap.add_argument("--no-rigs", action="store_true", help="diagnostic only: build without the D435i rigs (never for recording)")
 a, _ = ap.parse_known_args()
@@ -118,7 +118,8 @@ def scan_kit_log(path, start):
 
 # ------------------------------------------------------------------------------------------------ build
 ALL_LAYOUTS = [l for f in a.layouts.split(",") for l in json.loads((ROOT / f).read_text())["layouts"]]
-PLAN = json.loads(Path(a.plan).expanduser().read_text()) if a.plan else None
+# NOT "--plan": collect.py's argparse (parsed again on import) would prefix-match it to --planner-host
+PLAN = json.loads(Path(a.table_plan).expanduser().read_text()) if a.table_plan else None
 if PLAN:                       # plan mode: tables and their layouts come from the plan (layouts may repeat across tables)
     by_id = {l["id"]: l for l in ALL_LAYOUTS}; a.tables = len(PLAN["tables"]); a.batches = 1
     layouts = [by_id[t["layout"]] for t in PLAN["tables"]]
