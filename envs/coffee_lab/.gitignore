@@ -1,0 +1,4 @@
+# Downloaded SimReady packages (CC-BY-4.0, large); fetch with tools/envs/fetch_assets.py
+assets/
+# Screenshots and run logs
+runs/
