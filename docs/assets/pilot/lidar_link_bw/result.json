@@ -1,0 +1,83 @@
+{
+ "date": "2026-11-12",
+ "what": "bandwidth-only lidar link test, Go2 standing (no commands), laptop Isaac pilot 67ebd60 -> Spark (ROS domain 46, empty preflight), Nav2 launch slam/nav off; Spark probe subscribes /scan only (one cloud reader = pointcloud_to_laserscan)",
+ "loss_within_probe_window": {
+  "cloud15": {
+   "window_sim": [
+    0.07,
+    53.22
+   ],
+   "published": 797,
+   "received": 785,
+   "lost_fraction": 0.0151,
+   "longest_loss_run": 2,
+   "loss_runs": 11,
+   "max_gap_s": 0.2,
+   "gaps_over_0p5": 0,
+   "p99_gap": 0.133,
+   "rtf_probe": 0.188
+  },
+  "cloud10": {
+   "window_sim": [
+    0.02,
+    36.35
+   ],
+   "published": 363,
+   "received": 126,
+   "lost_fraction": 0.6529,
+   "longest_loss_run": 39,
+   "loss_runs": 72,
+   "max_gap_s": 4.0,
+   "gaps_over_0p5": 10,
+   "p99_gap": 3.228,
+   "rtf_probe": 0.129
+  },
+  "scan10": {
+   "window_sim": [
+    0.02,
+    26.45
+   ],
+   "published": 264,
+   "received": 264,
+   "lost_fraction": 0.0,
+   "longest_loss_run": 0,
+   "loss_runs": 0,
+   "max_gap_s": 0.1,
+   "gaps_over_0p5": 0,
+   "p99_gap": 0.1,
+   "rtf_probe": 0.099
+  }
+ },
+ "note": "window = sim interval the Spark probe was listening; RTF differed between runs (perception's Isaac shared the laptop GPU): 0.19 / 0.13 / 0.10; one short run per mode; Tailscale path state not controlled",
+ "full_run_raw": {
+  "cloud15": {
+   "published": 898,
+   "received": 790,
+   "lost": 108,
+   "lost_fraction": 0.1203,
+   "relative_wall_delay_p50_s": 0.012,
+   "relative_wall_delay_p99_s": 0.052,
+   "relative_wall_delay_max_s": 0.107
+  },
+  "cloud10": {
+   "published": 600,
+   "received": 126,
+   "lost": 474,
+   "lost_fraction": 0.79,
+   "relative_wall_delay_p50_s": 0.007,
+   "relative_wall_delay_p99_s": 0.018,
+   "relative_wall_delay_max_s": 0.053
+  },
+  "scan10": {
+   "published": 600,
+   "received": 267,
+   "lost": 333,
+   "lost_fraction": 0.555,
+   "relative_wall_delay_p50_s": 0.008,
+   "relative_wall_delay_p99_s": 0.016,
+   "relative_wall_delay_max_s": 0.037
+  }
+ },
+ "choice": "scan10 (laptop LaserScan, port verified equal to the real node on 100 recorded clouds): 0/264 lost, max gap 0.1 s; cloud15 with a single reader 1.5 % lost, max gap 0.2 s; cloud10 65 % lost in bursts up to 3.9 s (larger messages)",
+ "live7b_context": "live7b cloud15 had TWO cloud readers on the Spark (pointcloud_to_laserscan + scan_link_probe); unicast DDS sends one copy per reader, so its 35.9 % loss included probe-doubled traffic"
+}
