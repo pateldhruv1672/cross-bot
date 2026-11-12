@@ -1,0 +1,265 @@
+{
+ "scenario": "place",
+ "speed": 0.15,
+ "lower": "gr00t",
+ "preload_m": 0.01,
+ "payload_kg": 2.18,
+ "cups": [
+  {
+   "name": "mug",
+   "mass": 0.61,
+   "spill_angle_deg": 18.0
+  },
+  {
+   "name": "mug",
+   "mass": 0.61,
+   "spill_angle_deg": 18.0
+  },
+  {
+   "name": "espresso_cup",
+   "mass": 0.18,
+   "spill_angle_deg": 23.2
+  },
+  {
+   "name": "espresso_cup",
+   "mass": 0.18,
+   "spill_angle_deg": 23.2
+  }
+ ],
+ "mat": false,
+ "push_n": null,
+ "push_method": "force",
+ "tray": "flat",
+ "tray_spec": {
+  "length_y": 0.448,
+  "depth_x": 0.329,
+  "height": 0.035,
+  "wall": 0.014,
+  "bottom": 0.008,
+  "mass": 0.6,
+  "mu_top": 0.45
+ },
+ "thumb_swing": [
+  0.0,
+  0.525,
+  0.05,
+  0.05,
+  0.05,
+  0.05
+ ],
+ "thumb_lock": [
+  0.6375,
+  0.525,
+  0.05,
+  0.05,
+  0.05,
+  0.05
+ ],
+ "target_source": {
+  "approach": "privileged_sim_state",
+  "grasp": "perceived",
+  "carry": "privileged_sim_state",
+  "torso_orientation": "sim_link_state (IMU stand-in)",
+  "view_to_grasp_odometry": "sim torso pose (privileged stand-in for leg/IMU odometry)",
+  "place_destination": "authored evaluation fixture (privileged)",
+  "place_lowering": "hand FK of the held tray + privileged destination height",
+  "eval_gate": "perceived-vs-privileged (evaluation only, not deployable)"
+ },
+ "view_x": 0.45,
+ "cups_visual": "mesh",
+ "place_d": 0.5,
+ "eval_gate": [
+  0.02,
+  0.005,
+  0.002,
+  1.5
+ ],
+ "grasp_offsets": null,
+ "perceive": "closed",
+ "error": null,
+ "sim_s": 32.8,
+ "wall_s": 88.9,
+ "headless": false,
+ "results": [
+  {
+   "variant": "after",
+   "seed": 0,
+   "fell_at_s": null,
+   "arrived_s": 4.26,
+   "phase_reached": "placed_done",
+   "grasp_source": "perceived",
+   "offset": null,
+   "pre_lift_disp": {
+    "xy_mm": 1.0,
+    "z_mm": -0.0,
+    "yaw_deg": -0.34
+   },
+   "abort": null,
+   "place": {
+    "done": true,
+    "arrive_err": {
+     "dx_mm": -13.9,
+     "dy_mm": 13.9,
+     "yaw_deg": 2.41
+    },
+    "drop_mm": 44.4,
+    "held_fk_vs_priv_mm": 37.7,
+    "tray_vs_dest_mm": [
+     57.7,
+     -9.9,
+     0.0
+    ],
+    "tray_vs_dest_yaw_deg": -0.48,
+    "tray_bottom_above_stand_mm": 0.0,
+    "tray_tilt_deg": 0.0,
+    "tray_speed_mps": 0.0,
+    "wrist_in_tray_m": {
+     "left": [
+      -0.447,
+      0.229,
+      -0.05
+     ],
+     "right": [
+      -0.459,
+      -0.314,
+      -0.057
+     ]
+    },
+    "cups_upright": 4,
+    "cups_on_tray": 4,
+    "robot_fell": false,
+    "success": false,
+    "criteria": "done, no fall, tray bottom within 6 mm of the stand top, tilt < 3 deg, speed < 2 cm/s, all cups upright and on the tray, tray within 40 mm of the destination centre in x/y, both wrists below the floor or outboard"
+   },
+   "carry_s": 4.24,
+   "distance_m": 0.53,
+   "tray_tilt_max_deg": 10.05,
+   "tray_tilt_p95_deg": 9.89,
+   "tray_acc_h_max": 2.182,
+   "tray_acc_h_p95": 2.087,
+   "cup_slide_max_mm": 3.0,
+   "hand_slip_max_mm": 5.6,
+   "spill_ratio_max": 1.352,
+   "cups_upright": 4,
+   "cups_on_tray": 4,
+   "pelvis_z_min": 0.729,
+   "pelvis_z_mean": 0.737,
+   "tray_z_end": 0.818,
+   "tray_held": true,
+   "success": false,
+   "failure": "spill_risk,place_failed"
+  }
+ ],
+ "success_after": "0/1",
+ "perception": {
+  "mode": "closed",
+  "calls": 22,
+  "ok": 22,
+  "control_target_vs_privileged_error": {
+   "pos_m": 0.005683984484681376,
+   "pos_tray_m": [
+    0.0035,
+    0.0045,
+    -0.0002
+   ],
+   "rot_deg": 0.42443524433432955,
+   "yaw_deg": -0.345506431206266,
+   "normal_deg": 0.24688750977404703
+  },
+  "perceived_grasp_samples": [
+   {
+    "t": 8.64,
+    "tag": "grasp",
+    "phase": "stop",
+    "odom_prior_err_tray_mm": [
+     -0.3,
+     5.1,
+     1.2
+    ],
+    "odom_prior_yaw_err_deg": 0.24,
+    "base_moved_mm": 138.0,
+    "ok": true,
+    "score": 0.953,
+    "n_pts": 110614,
+    "partial": {
+     "x": true,
+     "y": false
+    },
+    "resolved_by_prior": {
+     "x": true,
+     "y": false
+    },
+    "mask_border": {
+     "top": false,
+     "bottom": false,
+     "left": false,
+     "right": false
+    },
+    "prior_consistency": {
+     "dpos_tray_m": [
+      -0.0023,
+      -0.0074,
+      -0.0012
+     ],
+     "dyaw_deg": -1.0,
+     "ok": true,
+     "gate": [
+      0.02,
+      2.0
+     ]
+    },
+    "pos_err_mm": 3.4,
+    "pos_err_tray_mm": [
+     -2.5,
+     -2.3,
+     -0.0
+    ],
+    "yaw_err_deg": -0.76,
+    "normal_err_deg": 0.05,
+    "tilt_perc_deg": 0.05,
+    "cups_seen": 4,
+    "cups_on_tray": 4,
+    "cup_scores": [
+     0.953,
+     0.953,
+     0.953,
+     0.945,
+     0.945,
+     0.941,
+     0.938,
+     0.934
+    ],
+    "footprint_mm": [
+     266.2,
+     444.8
+    ],
+    "rim_check_mm": 27.8,
+    "no_prior_err_tray_mm": [
+     60.3,
+     -3.1,
+     -0.0
+    ],
+    "grasp_observable": true,
+    "latency_s": 1.376
+   }
+  ],
+  "pos_err_mm": {
+   "median": 46.599999999999994,
+   "max": 75.6
+  },
+  "yaw_err_deg": {
+   "median": 0.395,
+   "max": 1.61
+  },
+  "normal_err_deg": {
+   "median": 0.63,
+   "max": 2.7
+  },
+  "latency_s_median": 1.1135000000000002,
+  "note": "error vs privileged sim tray pose; torso orientation from sim link state; sim D435i observation model, not a real sensor"
+ },
+ "episode": {
+  "dir": "runs/g1_tray/perceived_place_dev22/episodes/g1_tray_place_after_s0",
+  "frames": 328
+ }
+}
