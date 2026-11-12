@@ -17,7 +17,7 @@ wall, z up; metres, yaw in degrees counter-clockwise from +x. The Nav2 `map` fra
 ## Coffee station v2 (2026-11-12, PR `coffee/station-option-a`)
 
 The xArm station in the north-east corner of the lab, as the user specified on 2026-11-11/12. Every number below comes
-from the visible Isaac Sim 6.0.1 run `runs/reach_station/layout` on commit `b783cc8` (laptop RTX 5080,
+from the visible Isaac Sim 6.0.1 run `runs/reach_station/layout` on commit `b783cc8` (pre-rebase; identical code as `7d27de5` on this branch) (laptop RTX 5080,
 `tools/envs/check_station_reach.py --bird-eye --updates 300`, 699 s wall), raw report:
 [docs/assets/coffee_station/b783cc8/report.json](assets/coffee_station/b783cc8/report.json).
 That run uses the scene.py work cell with **proxy** tray and mugs (exact footprint boxes and cylinders, static
@@ -52,11 +52,11 @@ damped-least-squares IK on the simulated arms, not cuRobo and not a learned poli
 | tray cup slot | B | yes, 8.8 mm / 0.9° | 0.55 m | 82° | pose only |
 | mug_1 / mug_2 pick | A | yes, 3.5 / 8.1 mm | 0.37 / 0.64 m | 42° / 67° | pose only |
 
-Presses push horizontally along −`button_normal` with the closed gripper. Before `d7bac6d` they failed (0.1-1.4 mm):
+Presses push horizontally along −`button_normal` with the closed gripper. Before `d7bac6d` (`dfebd53` after rebase) they failed (0.1-1.4 mm):
 the D00154 parts kept their own disabled rigid bodies, so their convex hulls were separate static actors and the
 control-housing hull, 1.8 mm proud of the visual strip, jammed the caps. The hulls are now colliders of the machine's
 Body link; the articulation's disabled self-collision frees the caps while the fingers still collide with the housing.
-Datagen's recorded press pilot v3 on `d7bac6d` independently reports 5/5 presses at 4.01 mm with no neighbour motion
+Datagen's recorded press pilot v3 on `d7bac6d` (= `dfebd53`) independently reports 5/5 presses at 4.01 mm with no neighbour motion
 (docs/datagen/EVIDENCE.md on `datagen/pipeline`).
 
 | | |
