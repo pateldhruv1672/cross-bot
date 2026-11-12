@@ -56,6 +56,8 @@ class PrivilegedSymbolicBody:
         self.w, self.r = w, r
         self.calls: List[str] = []
         self.fail_on: set = set()
+        self.fail_nth: Dict[str, int] = {}          # skill -> fail its n-th dispatch (1-based)
+        self._dispatches: Dict[str, int] = {}
         self.crash_after: Optional[str] = None
         self.freeze = None
         self._stopped = threading.Event()
@@ -83,7 +85,9 @@ class PrivilegedSymbolicBody:
             self._stopped.clear()
             self._stopped.wait(float((step.get("args") or {}).get("s", 3.0)))
             return {"success": True, "failure_reason": None, "facts": [], "entities": [], "evidence": []}
-        if step.get("action") in self.fail_on:
+        a = step.get("action")
+        self._dispatches[a] = self._dispatches.get(a, 0) + 1
+        if a in self.fail_on or self.fail_nth.get(a) == self._dispatches[a]:
             return {"success": False, "failure_reason": "injected actuator fault", "facts": [], "entities": [], "evidence": []}
         self.calls.append(step["action"])
         out = self.w.execute(self.r, step)

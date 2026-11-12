@@ -62,3 +62,19 @@ def test_repeats_inside_one_attempt_are_not_repeated_work():
 def test_score_exact_match():
     t = {"robot": "g1", "task_kind": "k", "stage": "s", "cause": "c"}
     assert score(dict(t), t)["all"] and not score(dict(t, stage=None), t)["all"] and score(None, None)["all"]
+
+
+def test_process_error_notes_attach_to_the_robots_open_task():
+    from crossbot.runtime.attribution import _error_tasks
+    notes = [{"kind": "claimed", "task": "a"}, {"kind": "completed", "task": "a"}, {"kind": "error", "reason": "x"},
+             {"kind": "claimed", "task": "b"}, {"kind": "error", "reason": "RuntimeError: injected process crash after sending press"}]
+    assert [t for _, t in _error_tasks(notes)] == [None, "b"]
+    assert cause_of(notes[-1]["reason"]) == "process_crash"
+
+
+def test_fail_nth_hook_fails_only_that_dispatch(tmp_path):
+    from crossbot.experiments.symbolic_fleet import PrivilegedSymbolicBody, new_world
+    b = PrivilegedSymbolicBody(new_world(), "xarm7_bimanual")
+    b.fail_nth["press"] = 2
+    outs = [b.execute({"action": "press", "target": "coffee_machine", "args": {}})["success"] for _ in range(3)]
+    assert outs == [True, False, True]

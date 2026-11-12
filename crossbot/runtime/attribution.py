@@ -84,8 +84,27 @@ def request_tree(events, root: str) -> List[str]:
     return out
 
 
+def _error_tasks(notes: List[Dict[str, Any]]) -> List[Tuple[Dict[str, Any], Optional[str]]]:
+    """Process-level 'error' notes carry no task id (the runtime's main loop writes them). Associate each with the task
+    this robot had claimed most recently before it and not finished before it (None if idle)."""
+    out, cur = [], None
+    for n in notes:
+        k = n.get("kind")
+        if k in ("claimed", "recover_continue", "recover_adopt"):
+            cur = n.get("task")
+        elif k in ("completed", "failed", "rejected", "released", "refused", "recover_drop") and n.get("task") == cur:
+            cur = None
+        elif k == "error":
+            out.append((n, cur))
+    return out
+
+
 def _step_records(task: str, notes: List[Dict[str, Any]], robot: str) -> List[Dict[str, Any]]:
     recs = []
+    for n, t in _error_tasks(notes):
+        if t == task:
+            recs.append({"robot": robot, "task": task, "t": n.get("t"), "source": "journal", "stage": "process", "outcome": "fail",
+                         "cause": cause_of(n.get("reason")) or "process_error", "detail": str(n.get("reason"))[:300]})
     primary: Dict[str, str] = {}                 # skill -> the primary failure that triggered its fallback
     for n in notes:
         if n.get("task") != task:

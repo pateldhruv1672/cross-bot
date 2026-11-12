@@ -325,6 +325,16 @@ def E4_SCENARIOS():
                                    truth={"robot": "xarm7_bimanual", "task_kind": "serve_coffee", "stage": "precondition", "cause": "precondition_unsafe"}),
         "F7_stale_guest_located_by_go2": dict(request="serve_coffee", setup=lambda f: _f7_setup(f), during="stale_wait",
                                               truth=None, recovered=[{"robot": "g1", "stage": "precondition", "cause": "precondition_stale"}]),
+        # ---- held-out scenario types, defined in S13_PREREG.md before their first run
+        "F8_xarm_fault_late_pick": dict(request="serve_coffee", setup=lambda f: f.bodies["xarm7_bimanual"].fail_nth.update(pick=3),
+                                        truth={"robot": "xarm7_bimanual", "task_kind": "serve_coffee", "stage": "step:5:pick", "cause": "actuator_fault"}),
+        "F9_g1_place_fault": dict(request="serve_coffee", setup=lambda f: f.bodies["g1"].fail_on.add("place"),
+                                  truth={"robot": "g1", "task_kind": "deliver_tray", "stage": "step:2:place", "cause": "actuator_fault"}),
+        "F10_go2_crash_no_survivor": dict(request="locate_person", setup=lambda f: _f4_setup(f), during="lease_jump_g1_down",
+                                          truth={"robot": "go2", "task_kind": "locate_person", "stage": "lease", "cause": "lease_expired"}),
+        "F11_xarm_crash_after_press_restart": dict(request="serve_coffee", setup=lambda f: setattr(f.bodies["xarm7_bimanual"], "crash_after", "press"),
+                                                   during="restart_xarm", truth=None,
+                                                   recovered=[{"robot": "xarm7_bimanual", "stage": "process", "cause": "process_crash"}]),
     }
 
 
@@ -358,6 +368,8 @@ def run_e4_scenario(name: str, sc: Dict[str, Any], params: Dict[str, Any], max_r
         rp = {"person": params["person"]} if kind == "locate_person" else params
         tid = f.request(kind, rp)
         skip, errors, phase = set(), [], {"jumped": False, "restarted": False, "waited": False}
+        if sc.get("during") == "lease_jump_g1_down":
+            skip.add("g1")                                       # g1 is down for the whole run (never ticks)
 
         def finished():
             ts = {(t.get("kind") or t.get("task_kind")): t for t in f.log.tasks()}
@@ -371,6 +383,14 @@ def run_e4_scenario(name: str, sc: Dict[str, Any], params: Dict[str, Any], max_r
         for i in range(max_rounds):
             _tick_all(f, skip, errors)
             dur = sc.get("during")
+            if dur == "restart_xarm" and "xarm7_bimanual" in skip and not phase["restarted"]:
+                _restart(f, "xarm7_bimanual"); skip.discard("xarm7_bimanual"); phase["restarted"] = True
+            if dur == "lease_jump_g1_down" and "go2" in skip and not phase["jumped"]:
+                f.clock.t += 400.0; phase["jumped"] = True
+            if dur == "lease_jump_g1_down" and phase["jumped"]:
+                time.sleep(0.25)
+                if i > 30:
+                    break
             if dur in ("lease_jump", "lease_jump_restart_g1") and skip and not phase["jumped"]:
                 f.clock.t += 400.0                            # the dead robot's lease runs out (store clock)
                 phase["jumped"] = True
