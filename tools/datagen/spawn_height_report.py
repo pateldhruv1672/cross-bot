@@ -47,6 +47,7 @@ def main(argv=None):
     ap.add_argument("--layouts", default="", help="comma list of layout ids (default: all L0-L7, R0-R7)")
     ap.add_argument("--jitter", type=float, default=0.008, help="SceneSampler under-spout xy jitter half-range (m)")
     ap.add_argument("--clearance", type=float, default=None)
+    ap.add_argument("--yaws", default="0", help="cup yaw values (deg); D00864 colliders are near-symmetric")
     a = ap.parse_args(argv)
     from pxr import Usd, UsdGeom
     from crossbot.datagen import multitable as MT, objects as OBJ, spawn_height as SH
@@ -77,7 +78,7 @@ def main(argv=None):
             obj = SH.object_shapes_from_usd(cups[(s, "empty")]["usd"])
             for jx, jy in ((0, 0), (-1, -1), (-1, 1), (1, -1), (1, 1)):
                 xy = [cp[0] + jx * a.jitter, cp[1] + jy * a.jitter]
-                for yaw in (0.0, 37.0):
+                for yaw in [float(v) for v in a.yaws.split(",") if v.strip()]:
                     r = SH.plan_spawn(obj, shapes, xy, float(cp[2]), yaw_deg=yaw, frame_base_z=0.0, clearance=clearance)
                     rows.append({"layout": lay["id"], "side": lay["side"], "pose": lay["pose"], "scale": s, "jitter": [jx * a.jitter, jy * a.jitter],
                                  "yaw_deg": yaw, "cup_place": cp, "fills_collider_identity": fills, **{k: r.get(k) for k in (
