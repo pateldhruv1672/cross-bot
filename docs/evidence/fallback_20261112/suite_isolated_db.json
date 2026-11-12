@@ -1,0 +1,24 @@
+{
+  "tested_code_commit": "fa821f5a0ab88e39b6ea3098eb10d76afd0878d3",
+  "command": "env -u PYTHONPATH -u AMENT_PREFIX_PATH CROSSBOT_NEO4J_TEST_ENV=<named test env> python -m pytest -q -rs -p no:cacheprovider tests",
+  "location": "DGX Spark fallback-cap worktree",
+  "database": "crossbot-neo4j-test-fallback",
+  "bolt_port": 7693,
+  "test_database_removed_after_run": true,
+  "shared_canvas_used": false,
+  "passed": 344,
+  "skipped": 3,
+  "seconds": 67.94,
+  "skips": [
+    "Cosmos endpoint opt-in",
+    "unitree_hg.msg not installed",
+    "kiss_icp not installed"
+  ],
+  "prior_sandbox_skip_audit": {
+    "db_integration": 15,
+    "model_checkpoints": 8,
+    "stored_sim_episode": 1,
+    "optional_components": 3
+  },
+  "initial_spark_environment_failure": "pytest collection imported ROS Jazzy Python3.12 launch via inherited PYTHONPATH into Python3.11. Removed ROS PYTHONPATH/AMENT_PREFIX_PATH for the isolated successful test; no source defect inferred."
+}

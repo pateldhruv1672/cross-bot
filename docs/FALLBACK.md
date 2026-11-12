@@ -89,7 +89,7 @@ recorded real-sensor replay, shadow mode, then explicitly approved guarded motio
 
 ## Evidence
 
-* `tests/test_fallback.py`, 62 tests, all passing (logic only, fake perception, planner and body under the real
+* `tests/test_fallback.py`, 63 tests, all passing (logic only, fake perception, planner and body under the real
   `ActuatorGate`):
   * 21 sandbox escape attempts refused, plus budget and malformed-code cases;
   * privileged, unmeasured, stale and uncertain observations refused;
@@ -125,6 +125,11 @@ Qwen3.5-35B-A3B: three generation-only cases (cup to tray, button press, Go2 nav
 (raise, try/except, attribute access): 0/3 then 2/3 valid. These are iterative development smoke checks, not held-out
 benchmark performance and not evidence the instructions complete in physics.
 
+Full branch suite after rebase on current main: **319 passed, 27 skipped**. Focused fallback suite: **63 passed**.
+
+The AST guard is a restricted robot-program language, not an OS-level isolation boundary for arbitrary Python.
+Native probes run under hard process memory caps. API/backend timeouts and execution readiness remain separate checks.
+
 **Still not verified:**
 * Sensor replay into the native mapper, calibrated world bounds, unknown-space coverage, fresh-world enforcement throughout execution.
 * End-to-end runtime/ActuatorGate integration with concrete robot adapters.
@@ -134,3 +139,29 @@ benchmark performance and not evidence the instructions complete in physics.
 
 Spark connectivity was unavailable temporarily around 02:31–02:38 PST; uptime and service checks showed no reboot.
 Testing resumed after the coordinator verified access. Execution on the unready pilot remains disabled.
+
+## Latest full-suite audit and freeze
+
+At code `fa821f5`, the full suite on Spark with its own disposable **crossbot-neo4j-test-fallback** database
+(loopback port 7693, PR #56 tooling) passed **344 tests, 3 skipped, 67.94 s**. The container was removed after the run;
+shared canvas port 7687 was not used. The remaining skips are Cosmos opt-in, Unitree HG messages and kiss_icp.
+The earlier sandbox's 27 skips were 15 DB/integration, 8 unavailable robot checkpoints, 1 absent recorded simulation
+episode and those 3 optional components. See [suite audit](evidence/fallback_20261112/suite_isolated_db.json).
+The first Spark collection was invalid due to inherited ROS Python paths; rerun with ROS PYTHONPATH removed passed.
+
+Prompt source is now [hash-frozen](evidence/fallback_20261112/prompt_freeze.json) for future held-out tests. All available
+development logs are retained beside it. Earlier refused programs predate source auditing: their errors and timing were
+retained, **their raw code was not**. No missing raw response is reconstructed. AST validity alone establishes neither
+safe execution nor recovery success. No further live-model retries were run after the freeze.
+
+## Ownership and next gates
+
+Datagen confirmed it will reuse this native mapper, not implement a second depth-world service. After #53 lands,
+datagen owns calibrated bounds, fail-closed unknown space, depth/TF/calibration freshness, robot carving/held geometry,
+collision margin/swept checks, and perceived grasp/press/place/insert primitives. Perception owns pose-v1, with unknown
+orientation axes explicitly unmeasured. The xArm fallback will call those shared primitives rather than duplicate them.
+
+PR #58 runtime boundary review found missing fresh-effect timestamp/evidence flooring and a post-fallback lease check
+(`robot.py:544-545` with `handover.effects_hold`, and `robot.py:543-550` at reviewed head c1f199a). The architecture owner
+was notified. The reason mapping and note callback mismatch are fixed in #53; sensor-backed context wiring is still
+pending. **PR #53 remains draft, all physical execution OFF, no hardware motion authorized.**
