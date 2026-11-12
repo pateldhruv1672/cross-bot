@@ -370,3 +370,70 @@ pair), where the small white Go2 leaves its dock near the seated guest's table a
 Evidence: `docs/assets/pilot/pilot_20261112_live7b_nav/evidence.json` (mission result, scan-link analysis, guard
 transitions, shaper counts). Raw runs: Spark `~/Dhruv/wt/pilot-exploration/runs/live/pilot_20261112_live7{,b}_nav/`, laptop
 `C:/Users/Dhruv/robotics/wt/pilot-ros-bridge/runs/pilot/pilot_20261112_live7{,b}_nav/`.
+
+
+### Lidar link, the 419.5 s map->odom, goal looping, and live8 (2026-11-12, go2nav)
+
+**Transport (L1).** Isaac Sim's bundled ROS 2 libraries on Windows do not include `pointcloud_to_laserscan`, so
+`crossbot/pilot/laser_projection.py` ports its 2.0.2 `cloudCallback` line for line with the same parameters
+(`configs/nav2/go2/scan.yaml`) and the same static transform. Checked against the real node on the Spark on 100 recorded
+live7b L1 clouds (`tools/pilot/scan_port_equivalence.py`, `docs/assets/pilot/scan_port_equivalence/result.json`):
+**0 of 72,000 rays differ** (10,161 finite, max difference 9.5e-7 m), identical metadata and frame. `coffee_pilot.py
+--ros-lidar-mode` selects what crosses the link: `cloud15` (default, unchanged), `cloud10` (native 10 Hz clouds) or
+`scan10` (LaserScan made on the laptop; the Spark launch then uses `scan_source:=external`). Bandwidth-only test, Go2
+standing, no commands, one cloud reader on the Spark (the probe listens to `/scan` only), ROS domain 46
+(`docs/assets/pilot/lidar_link_bw/result.json`):
+
+| mode | published (probe window) | lost | longest loss burst | max gap | gaps > 0.5 s | RTF |
+|---|---|---|---|---|---|---|
+| cloud15 | 797 | 1.5 % | 2 msgs | 0.20 s | 0 | 0.19 |
+| cloud10 | 363 | **65 %** | 39 msgs (3.9 s) | 4.0 s | 10 | 0.13 |
+| **scan10** | 264 | **0 %** | 0 | 0.10 s | 0 | 0.10 |
+
+Chosen: `scan10`. Caveats: one short run each, RTF differed (perception's Isaac shared the GPU), the Tailscale path was
+not controlled. live7b's 35.9 % loss had TWO cloud readers on the Spark (`pointcloud_to_laserscan` and the probe); unicast
+DDS sends one copy per reader, so the probe doubled the cloud traffic there. The 0.5 s guard is unchanged.
+
+**The 419.5 s map->odom in live7.** Reproduced the mechanism on an isolated domain with the test world
+(`runs/nav2/go2nav/stale_tf_demo.sh` in #43): after the simulation stops, `slam_toolbox` keeps republishing its last
+map->odom (last scan + 0.5 s) at 50 Hz (151 messages in 3 s, one unique stamp, no /clock); when a new simulation starts
+from t = 0 that stamp is ahead of the clock. live6 ended at sim ~420 s (last scan 419.0 s) and its launch was stopped in a
+way that left processes behind: its three static_transform_publishers (started 02:53) are still running on domain 44 and
+`runs/live/navkill.sh` only matched pilot-worktree params, not the Nav2 nodes' (nav2 worktree). The most likely source is
+therefore live6's orphaned `slam_toolbox`, publishing until shortly after live7 started (it was gone when checked; its exit
+time is not logged). Fixes: the guard rejects stamps ahead of the clock (#43 ac1644a + test of the republishing
+pattern), live scripts run a preflight that refuses a non-empty ROS domain, use a fresh domain (46) and stop by process
+group. Not killed: live6's leftover static TF publishers (PIDs 248857-248859, not started by this workstream).
+
+**Goal looping in live7b.** Near both waypoints Nav2 asked for |vx| 0.05 to 0.07 m/s (p50) which the shaper raised 4 to 5x
+to 0.25 m/s; the goal heading (0.3 rad tolerance) needed LEFT turns (median 28 to 32 deg), but MPPI requested right turns
+92 to 98 % of the time near the goals (GoalAngle/PreferForward critics with overshoot) and left turns are ineffective on
+the surrogate, so the robot circled. SLAM also drifted 0.33 m (p50) after ~30 s. SIM-ONLY overlay
+(`configs/nav2/go2/nav2_sim_surrogate.yaml`, #43, applied only with `nav2_overlay:=...`; shared/hardware configs
+unchanged): position-only arrival (xy 0.25 m, yaw ignored), no backward motion, vx_max 0.30 / wz_max 0.6, GoalAngleCritic off.
+
+**live8 (`pilot_20261112_live8_nav`, pilot 9e9c432, nav2 1fbb15e, scan10, overlay, shaper, domain 46):**
+
+| | live7b | live8 |
+|---|---|---|
+| GT arrival wp1 / wp2 (ordered, 0.25 m) | yes 0.059 / yes 0.051 | **yes 0.032 / no 0.266** (wp2 passed at 0.073 m before wp1) |
+| Nav2 result | CANCELED (4 guard cancels) | **SUCCEEDED** (0 missed) |
+| path (straight line 1.9 m) | 14.7 m | **5.2 m** |
+| scan loss / gaps > 0.5 s | 35.9 % / 8 | **0 / 263, 0** (max gap 0.1 s) |
+| scan_guard trips | 6 | **0** |
+| collisions / pilot forward-guard interventions | 0 / 19 | 0 / 4 |
+| SLAM error during run p50 / p95 / max | 0.33 / 0.45 / 0.55 m | **0.031 / 0.076 / 0.24 m** |
+| RTF | 0.345 | 0.117 (GPU shared with perception's capture) |
+
+Nav2 declared wp2 reached on its estimate (0.23 m from the goal, inside the 0.25 m overlay tolerance) while ground truth was
+0.266 m away, so the run is **not** a GT success. Next, untested: an overlay xy tolerance below the evaluation tolerance
+(0.15 m leaves margin for the 0.05 to 0.08 m SLAM error), and the first loop (the robot swung south past wp2 before wp1).
+
+![live8 ground-truth path and distances](assets/pilot/pilot_20261112_live8_nav/trajectory.png)
+
+*Left: ground-truth path (blue) and SLAM estimate (orange dotted), waypoint circles 0.25 m, layout people discs. Right:
+ground-truth distance to each waypoint; wp1 reached at 21 s, wp2 ends 0.27 m away. From mission.npz and states/go2.jsonl.*
+
+![live8 scene cameras](assets/pilot/pilot_20261112_live8_nav/contact_sheet.jpg)
+
+Evidence: `docs/assets/pilot/pilot_20261112_live8_nav/evidence.json`; viewport capture `viewport_end.jpg` (frames the G1).
