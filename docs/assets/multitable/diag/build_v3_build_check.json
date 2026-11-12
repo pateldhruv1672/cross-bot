@@ -1,0 +1,464 @@
+{
+ "t": 1794513863.467,
+ "kind": "build_check",
+ "mem": {
+  "avail_gib": 19.68,
+  "used_gib": 101.95,
+  "swap_used_gib": 9.2,
+  "rss_gib": 7.56
+ },
+ "physics_gpu_capacities": {
+  "gpuTotalAggregatePairsCapacity": 32768,
+  "gpuFoundLostAggregatePairsCapacity": 32768,
+  "gpuFoundLostPairsCapacity": 1048576,
+  "gpuMaxRigidContactCount": 2097152,
+  "gpuMaxRigidPatchCount": 524288,
+  "mode": "cpu"
+ },
+ "physics_step_ms": {
+  "p50": 33.2,
+  "p95": 41.1,
+  "first": [
+   43.7,
+   46.8,
+   40.7
+  ]
+ },
+ "render_ms": {
+  "p50": 243.8,
+  "p95": 2282.7,
+  "first": [
+   320.5,
+   474.7,
+   301.5
+  ],
+  "n": 30
+ },
+ "fetch_all_rigs_ms": {
+  "p50": 119.0,
+  "p95": 1551.4
+ },
+ "rigs_ready_last": 24,
+ "placement": [
+  {
+   "table": 0,
+   "offset": [
+    -3.9,
+    1.2,
+    0.0
+   ],
+   "layout": "L0",
+   "machine_body_local": [
+    -0.72,
+    -0.036,
+    0.9
+   ],
+   "machine_expected_xy_facing": [
+    -0.72,
+    -0.036,
+    0.0
+   ],
+   "tcp_local_at_home": {
+    "left": [
+     -0.3033,
+     0.1329,
+     1.2563
+    ],
+    "right": [
+     0.3033,
+     0.1329,
+     1.2563
+    ]
+   },
+   "cup_local": {
+    "id": "target",
+    "sampled": [
+     -0.6307,
+     -0.0624,
+     0.9426
+    ],
+    "physx_local": [
+     -0.5436,
+     -0.0164,
+     0.9436
+    ]
+   },
+   "button_travel_mm": {
+    "power": 0.0,
+    "one_cup": 0.0,
+    "two_cups": 0.0,
+    "hot_water_steam": 0.0,
+    "rinse": 0.0,
+    "ground_coffee": 0.0
+   }
+  },
+  {
+   "table": 1,
+   "offset": [
+    -1.3,
+    1.2,
+    0.0
+   ],
+   "layout": "L1",
+   "machine_body_local": [
+    -0.683,
+    0.055,
+    0.9
+   ],
+   "machine_expected_xy_facing": [
+    -0.683,
+    0.055,
+    -17.8
+   ],
+   "tcp_local_at_home": {
+    "left": [
+     -0.3033,
+     0.1329,
+     1.2563
+    ],
+    "right": [
+     0.3033,
+     0.1329,
+     1.2563
+    ]
+   },
+   "cup_local": {
+    "id": "target",
+    "sampled": [
+     -0.6107,
+     0.0115,
+     0.9426
+    ],
+    "physx_local": [
+     -0.567,
+     -0.009,
+     0.9436
+    ]
+   },
+   "button_travel_mm": {
+    "power": 0.0,
+    "one_cup": 0.0,
+    "two_cups": 0.0,
+    "hot_water_steam": 0.0,
+    "rinse": 0.0,
+    "ground_coffee": 0.0
+   }
+  },
+  {
+   "table": 2,
+   "offset": [
+    1.3,
+    1.2,
+    0.0
+   ],
+   "layout": "L2",
+   "machine_body_local": [
+    -0.601,
+    -0.072,
+    0.9
+   ],
+   "machine_expected_xy_facing": [
+    -0.601,
+    -0.072,
+    -12.2
+   ],
+   "tcp_local_at_home": {
+    "left": [
+     -0.3033,
+     0.1329,
+     1.2563
+    ],
+    "right": [
+     0.3033,
+     0.1329,
+     1.2563
+    ]
+   },
+   "cup_local": {
+    "id": "target",
+    "sampled": [
+     -0.5211,
+     -0.114,
+     0.9426
+    ],
+    "physx_local": [
+     -0.491,
+     -0.1245,
+     0.9524
+    ]
+   },
+   "button_travel_mm": {
+    "power": 0.0,
+    "one_cup": 0.0,
+    "two_cups": 0.0,
+    "hot_water_steam": 0.0,
+    "rinse": 0.0,
+    "ground_coffee": 0.0
+   }
+  },
+  {
+   "table": 3,
+   "offset": [
+    3.9,
+    1.2,
+    0.0
+   ],
+   "layout": "L3",
+   "machine_body_local": [
+    -0.651,
+    -0.093,
+    0.9
+   ],
+   "machine_expected_xy_facing": [
+    -0.651,
+    -0.093,
+    -6.2
+   ],
+   "tcp_local_at_home": {
+    "left": [
+     -0.3033,
+     0.1329,
+     1.2563
+    ],
+    "right": [
+     0.3033,
+     0.1329,
+     1.2563
+    ]
+   },
+   "cup_local": {
+    "id": "target",
+    "sampled": [
+     -0.5719,
+     -0.1159,
+     0.9426
+    ],
+    "physx_local": [
+     -0.5648,
+     -0.1119,
+     0.94
+    ]
+   },
+   "button_travel_mm": {
+    "power": 0.0,
+    "one_cup": 0.0,
+    "two_cups": 0.0,
+    "hot_water_steam": 0.0,
+    "rinse": 0.0,
+    "ground_coffee": 0.0
+   }
+  },
+  {
+   "table": 4,
+   "offset": [
+    -3.9,
+    -1.2,
+    0.0
+   ],
+   "layout": "L4",
+   "machine_body_local": [
+    -0.682,
+    -0.095,
+    0.9
+   ],
+   "machine_expected_xy_facing": [
+    -0.682,
+    -0.095,
+    6.2
+   ],
+   "tcp_local_at_home": {
+    "left": [
+     -0.3033,
+     0.1329,
+     1.2563
+    ],
+    "right": [
+     0.3033,
+     0.1329,
+     1.2563
+    ]
+   },
+   "cup_local": {
+    "id": "target",
+    "sampled": [
+     -0.5896,
+     -0.1024,
+     0.9426
+    ],
+    "physx_local": [
+     -0.5507,
+     -0.0898,
+     0.9436
+    ]
+   },
+   "button_travel_mm": {
+    "power": 0.0,
+    "one_cup": 0.0,
+    "two_cups": 0.0,
+    "hot_water_steam": 0.0,
+    "rinse": 0.0,
+    "ground_coffee": 0.0
+   }
+  },
+  {
+   "table": 5,
+   "offset": [
+    -1.3,
+    -1.2,
+    0.0
+   ],
+   "layout": "L5",
+   "machine_body_local": [
+    -0.683,
+    -0.024,
+    0.9
+   ],
+   "machine_expected_xy_facing": [
+    -0.683,
+    -0.024,
+    12.7
+   ],
+   "tcp_local_at_home": {
+    "left": [
+     -0.3033,
+     0.1329,
+     1.2563
+    ],
+    "right": [
+     0.3033,
+     0.1329,
+     1.2563
+    ]
+   },
+   "cup_local": {
+    "id": "target",
+    "sampled": [
+     -0.6015,
+     -0.0334,
+     0.9426
+    ],
+    "physx_local": [
+     -0.4979,
+     -0.0425,
+     1.0262
+    ]
+   },
+   "button_travel_mm": {
+    "power": 0.0,
+    "one_cup": 0.0,
+    "two_cups": 0.0,
+    "hot_water_steam": 0.0,
+    "rinse": 0.0,
+    "ground_coffee": 0.0
+   }
+  },
+  {
+   "table": 6,
+   "offset": [
+    1.3,
+    -1.2,
+    0.0
+   ],
+   "layout": "L6",
+   "machine_body_local": [
+    -0.669,
+    -0.069,
+    0.9
+   ],
+   "machine_expected_xy_facing": [
+    -0.669,
+    -0.069,
+    17.0
+   ],
+   "tcp_local_at_home": {
+    "left": [
+     -0.3033,
+     0.1329,
+     1.2563
+    ],
+    "right": [
+     0.3033,
+     0.1329,
+     1.2563
+    ]
+   },
+   "cup_local": {
+    "id": "target",
+    "sampled": [
+     -0.5814,
+     -0.0708,
+     0.9426
+    ],
+    "physx_local": [
+     -0.5422,
+     -0.0654,
+     0.9551
+    ]
+   },
+   "button_travel_mm": {
+    "power": 0.0,
+    "one_cup": 0.0,
+    "two_cups": 0.0,
+    "hot_water_steam": 0.0,
+    "rinse": 0.0,
+    "ground_coffee": 0.0
+   }
+  },
+  {
+   "table": 7,
+   "offset": [
+    3.9,
+    -1.2,
+    0.0
+   ],
+   "layout": "L7",
+   "machine_body_local": [
+    -0.624,
+    0.042,
+    0.9
+   ],
+   "machine_expected_xy_facing": [
+    -0.624,
+    0.042,
+    -1.4
+   ],
+   "tcp_local_at_home": {
+    "left": [
+     -0.3033,
+     0.1329,
+     1.2564
+    ],
+    "right": [
+     0.3033,
+     0.1329,
+     1.2563
+    ]
+   },
+   "cup_local": {
+    "id": "target",
+    "sampled": [
+     -0.538,
+     0.0248,
+     0.9426
+    ],
+    "physx_local": [
+     -0.5019,
+     0.0204,
+     0.9448
+    ]
+   },
+   "button_travel_mm": {
+    "power": 0.0,
+    "one_cup": 0.0,
+    "two_cups": 0.0,
+    "hot_water_steam": 0.0,
+    "rinse": 0.0,
+    "ground_coffee": 0.0
+   }
+  }
+ ],
+ "screenshot": "/home/digital-twin-admin/Dhruv/data/multitable/build_v3/build_overview.png",
+ "kit_log": "/home/digital-twin-admin/.cache/packman/chk/kit-kernel/110.1.2+production.manylinux_2_35_aarch64.release/logs/Kit/Isaac-Sim Python/6.0/kit_20261112_120259.log",
+ "kit_errors": [],
+ "kit_error_count": 0
+}

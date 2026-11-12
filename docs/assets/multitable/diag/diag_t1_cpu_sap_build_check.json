@@ -1,0 +1,101 @@
+{
+ "t": 1794514188.77,
+ "kind": "build_check",
+ "mem": {
+  "avail_gib": 33.17,
+  "used_gib": 88.46,
+  "swap_used_gib": 9.2,
+  "rss_gib": 5.41
+ },
+ "physics_gpu_capacities": {
+  "gpuTotalAggregatePairsCapacity": 32768,
+  "gpuFoundLostAggregatePairsCapacity": 32768,
+  "gpuFoundLostPairsCapacity": 1048576,
+  "gpuMaxRigidContactCount": 2097152,
+  "gpuMaxRigidPatchCount": 524288,
+  "mode": "cpu",
+  "broadphase": "SAP"
+ },
+ "physics_step_ms": {
+  "p50": 3.8,
+  "p95": 6.9,
+  "first": [
+   6.4,
+   7.4,
+   5.2
+  ]
+ },
+ "render_ms": {
+  "p50": 63.8,
+  "p95": 160.4,
+  "first": [
+   20.4,
+   34.5,
+   120.2
+  ],
+  "n": 30
+ },
+ "fetch_all_rigs_ms": {
+  "p50": 10.0,
+  "p95": 202.6
+ },
+ "rigs_ready_last": 3,
+ "placement": [
+  {
+   "table": 0,
+   "offset": [
+    -3.9,
+    0.0,
+    0.0
+   ],
+   "layout": "L0",
+   "machine_body_local": [
+    -0.72,
+    -0.036,
+    0.9
+   ],
+   "machine_expected_xy_facing": [
+    -0.72,
+    -0.036,
+    0.0
+   ],
+   "tcp_local_at_home": {
+    "left": [
+     -0.3033,
+     0.1329,
+     1.2563
+    ],
+    "right": [
+     0.3033,
+     0.1329,
+     1.2563
+    ]
+   },
+   "cup_local": {
+    "id": "target",
+    "sampled": [
+     -0.6307,
+     -0.0624,
+     0.9426
+    ],
+    "physx_local": [
+     -0.5372,
+     -0.0015,
+     0.9436
+    ]
+   },
+   "button_travel_mm": {
+    "power": 0.0,
+    "one_cup": 0.0,
+    "two_cups": 0.0,
+    "hot_water_steam": 0.0,
+    "rinse": 0.0,
+    "ground_coffee": 0.0
+   }
+  }
+ ],
+ "screenshot": "/home/digital-twin-admin/Dhruv/data/multitable/diag_t1_cpu_sap/build_overview.png",
+ "kit_log": "/home/digital-twin-admin/.cache/packman/chk/kit-kernel/110.1.2+production.manylinux_2_35_aarch64.release/logs/Kit/Isaac-Sim Python/6.0/kit_20261112_120930.log",
+ "kit_errors": [],
+ "kit_error_count": 0
+}
