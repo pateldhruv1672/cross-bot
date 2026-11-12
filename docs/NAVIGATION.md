@@ -107,8 +107,13 @@ Real robots (`use_sim_time:=false`, `publish_sensor_tf:=false` when robot_state_
 * Go2: `ros2 launch launch/nav_go2.launch.py use_sim_time:=false odom_topic:=/utlidar/robot_odom lidar_frame:=utlidar_lidar`.
   Whether `/utlidar/robot_odom` fills its twist has not been checked on the robot; the EKF reads only the twist, so
   if it is empty, fuse its pose differentially instead (`odom0_config` x, y, yaw with `odom0_differential: true`). A
-  `/cmd_vel` → sport-mode bridge (`VelocityCommand.from_twist` in `crossbot/robots/go2/locomotion.py`, or the
-  go2_robot_sdk driver) must be running. Check that `/utlidar/cloud` is stamped in a frame that has a TF to
+  `/cmd_vel` must feed the **stock onboard Unitree Sport controller**, via `Move(vx,vy,vyaw)`.
+  The canonical command type is `VelocityCommand.from_twist` in
+  `crossbot/robots/go2/sport_interface.py` (introduced by PR #46; the old `locomotion` import stays compatible).
+  The `go2_robot_sdk_move()` function there reproduces the actual driver's shaping, including configured minimum
+  nonzero boosts of 0.08 m/s and 0.18 rad/s. These affect near-goal speed/turn precision; validate the complete
+  driver chain rather than assuming Nav2's raw command is the applied velocity. This is shaping above the stock
+  controller, not a replacement policy. The go2_robot_sdk driver must be running. Check that `/utlidar/cloud` is stamped in a frame that has a TF to
   `base_link`; publish the radar mount for that frame name if it does not.
 * G1: the robot has no `sensor_msgs/Imu` or `nav_msgs/Odometry` topic of its own. The pelvis IMU comes from
   `unitree_hg/LowState.imu_state` (quaternion w,x,y,z, gyroscope) and the twist from the WBC's state estimator; both
@@ -309,8 +314,9 @@ customers found, G1 navigation, collision avoidance, or localization quality. Th
 
 No Go2 locomotion RL training, fine-tuning, weight changes or low-level policy replacement is authorized or implemented
 by this navigation work. Hardware must retain the default Unitree onboard controller and use its supported high-level
-Sport/velocity interface. The concrete adapter and supported command ranges need the Go2 owner's interface audit;
-Nav2 limits in this repo are navigation caps, not verified manufacturer limits. Real motion requires per-run user approval.
+Sport/velocity interface. PR #46 audits the command path and documented ranges in `sport_interface.py`;
+the physical dog's variant/firmware and applied response remain unverified. Nav2 limits are conservative navigation
+caps, not manufacturer limits or a demonstrated safe operating envelope. Real motion requires per-run user approval.
 
 The current Isaac Lab flat/rough checkpoint is a **simulation surrogate**, not established as the proprietary stock
 physical-dog policy and not an exact locomotion twin. Any reported left-turn stall and collision-gated forward-arc
