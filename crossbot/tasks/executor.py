@@ -1,3 +1,7 @@
+# CENTRALIZED BASELINE ONLY (user architecture correction 2026-11-12, issue #47).
+# Kept for historical generalization tests; NEVER launch this as the fleet runtime.
+# Runtime: python -m crossbot.runtime.robot (one process per robot).
+# Launch/monitor-only symbolic harness: python -m crossbot.runtime.harness.
 """TaskRunner: goal -> task graph -> allocation -> execution through each robot's LangGraph agent and AgentCanvas
 body graph -> verification in shared memory -> task ledger with evidence. Nothing here names a robot or a site.
 

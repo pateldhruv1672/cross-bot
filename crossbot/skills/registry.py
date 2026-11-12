@@ -26,7 +26,7 @@ STATUS = ("verified_hw", "verified_sim", "implemented", "untrained", "planned")
 
 class PolicyImpl(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    kind: Literal["classical", "vla", "scripted", "teleop"]
+    kind: Literal["classical", "vla", "scripted", "teleop", "code_policy"]   # code_policy: LLM-written fallback (crossbot.fallback)
     backend: str                                   # nav2 | wbc_ik | curobo | openpi | gr00t | cloak | sport_mode | ...
     embodiment: Optional[str] = None               # robot id this policy was built/trained for
     endpoint: Optional[str] = None                 # e.g. ws://host:port of a policy endpoint, or a ROS action name

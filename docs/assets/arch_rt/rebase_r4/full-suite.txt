@@ -1,0 +1,14 @@
+HEAD 7a2ad9a05b397c2cee7ab4f394cc7ed46d6517a7 (code; docs/ARCHITECTURE.md edit uncommitted, not imported by tests) 2026-11-12T03:40:41-08:00
+CMD: CROSSBOT_NEO4J_TEST_ENV=~/.config/crossbot/crossbot-neo4j-test-runtime.env systemd-run --user --scope -p MemoryMax=6G -p MemorySwapMax=0 env -u PYTHONPATH -u AMENT_PREFIX_PATH .venv_crossbot/bin/python -m pytest -q -rs -p no:cacheprovider tests envs/coffee_lab/tests  (disposable crossbot-neo4j-test-runtime 127.0.0.1:7689)
+........................................................s............... [ 17%]
+........................................................................ [ 34%]
+........................................................................ [ 51%]
+........................................................................ [ 68%]
+..................................................................s...s. [ 85%]
+...............................................................          [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_cosmos_client.py:63: live endpoint test is opt-in
+SKIPPED [1] tests/test_sensors.py:174: could not import 'unitree_hg.msg': No module named 'unitree_hg'
+SKIPPED [1] tests/test_sensors.py:234: could not import 'kiss_icp': No module named 'kiss_icp'
+420 passed, 3 skipped in 111.80s (0:01:51)
+EXIT 0 SECONDS 113

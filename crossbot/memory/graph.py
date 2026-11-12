@@ -317,7 +317,7 @@ class MemoryGraph:
                "source_frame": obs.frame_id, "position": z.tolist(), "cov": R.reshape(-1).tolist(), "orientation": q, "extent": obs.extent,
                "label": obs.label, "score": obs.score, "track_id": obs.track_id, "identity_confidence": obs.identity_confidence,
                "evidence": list(obs.evidence), "model": obs.model, "mahalanobis2": d2, "relocated": closed is not None,
-               "held": held, "moved_at": t_move}
+               "held": held, "moved_at": t_move, "source": obs.source}
         was = self.poses.get(eid)
         self.poses[eid] = est
         if self.store is not None:

@@ -1,0 +1,9 @@
+{
+  "file": "crossbot/fallback/codegen.py",
+  "source_sha256": "d35d2eb8af0286bbdcf4ffcd6a5296318377fed022dd0786ff6a5d6877aae49e",
+  "frozen_at": "2026-11-12T11:06:36.952981+00:00",
+  "tested_code_commit": "fa821f5a0ab88e39b6ea3098eb10d76afd0878d3",
+  "held_out_run": false,
+  "generation_only": true,
+  "development_raw_response_gap": "Early invalid responses were rejected before source capture was added. Retained logs contain exact errors/latencies but not their raw source; not reconstructed. All later attempts include generated source."
+}

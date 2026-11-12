@@ -218,6 +218,15 @@ class SymbolicWorld:
         return [d for d in doors if d == "<unreachable>" or not self.facts.holds(d, "door_state", "open")]
 
     def approach_pose(self, rid: str, target: str) -> Tuple[float, float, float]:
+        # PRIVILEGED, symbolic only: self.regions are AUTHORED layout regions. Entity ids take precedence; a region with
+        # no waypoints uses its rect centre (not checked against furniture). Deployment navigation must take region goals
+        # from memory / SLAM-map places and must never call SymbolicWorld.approach_pose.
+        if target in self.regions and target not in self.E:
+            reg = self.regions[target]
+            wps = list(getattr(reg, "waypoints", None) or [])
+            x, y = (wps[0][0], wps[0][1]) if wps else ((reg.rect[0] + reg.rect[2]) / 2, (reg.rect[1] + reg.rect[3]) / 2)
+            rp = self.pos(rid)
+            return (x, y, math.degrees(math.atan2(y - rp[1], x - rp[0])))
         e = self.E.get(target, {})
         if e.get("approach"):
             return tuple(e["approach"])
@@ -468,7 +477,8 @@ class SymbolicWorld:
         missing = [k for k, t in spec.params.items() if k not in params]
         if missing:
             out["failure_reason"] = f"missing parameters {missing} for {spec.signature()}"; return out
-        unknown = [v for k, v in params.items() if spec.params[k] in ("entity", "object", "door", "slot", "device", "robot") and v not in self.E]
+        unknown = [v for k, v in params.items() if spec.params[k] in ("entity", "object", "door", "slot", "device", "robot") and v not in self.E
+                   and not (skill == "navigate_to" and v in self.regions)]       # navigation executes region waypoints
         unknown += [v for k, v in params.items() if spec.params[k] == "entity_list" for v in (v if isinstance(v, list) else [v]) if v not in self.E and v not in self.regions]
         if unknown:
             out["failure_reason"] = f"unknown entities {unknown}"; return out

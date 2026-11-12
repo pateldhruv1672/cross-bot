@@ -1,0 +1,240 @@
+# focused tests, working tree before commit, 2026-11-12T13:37:41-08:00, in-process fakes only (no DB/physics/hardware)
+tests/test_fallback_param_contract.py::test_catalog_matrix_covers_every_advertised_skill_and_matches_committed_evidence
+tests/test_fallback_param_contract.py::test_every_recipe_step_is_supported_or_declined_with_a_reason
+tests/test_fallback_param_contract.py::test_xarm_pick_recipe_params_without_arm_verifies_the_arm_that_acted
+tests/test_fallback_param_contract.py::test_xarm_pick_with_explicit_arm_is_honoured
+tests/test_fallback_param_contract.py::test_xarm_place_recipe_params_verified_on_target
+tests/test_fallback_param_contract.py::test_xarm_place_of_an_object_this_program_does_not_hold_refuses_before_motion
+tests/test_fallback_param_contract.py::test_xarm_press_recipe_device_maps_to_button_and_is_verified
+tests/test_fallback_param_contract.py::test_xarm_press_without_a_measured_effect_declines_before_anything
+tests/test_fallback_param_contract.py::test_xarm_move_arm_to_catalog_params_verified_by_tcp_above_target
+tests/test_fallback_param_contract.py::test_xarm_catalog_handover_to_a_robot_is_declined
+tests/test_fallback_param_contract.py::test_xarm_missing_malformed_or_conflicting_params_decline_untouched[pick-params0-needs object]
+tests/test_fallback_param_contract.py::test_xarm_missing_malformed_or_conflicting_params_decline_untouched[pick-params1-not a clean]
+tests/test_fallback_param_contract.py::test_xarm_missing_malformed_or_conflicting_params_decline_untouched[pick-params2-not a clean]
+tests/test_fallback_param_contract.py::test_xarm_missing_malformed_or_conflicting_params_decline_untouched[pick-params3-must be an entity]
+tests/test_fallback_param_contract.py::test_xarm_missing_malformed_or_conflicting_params_decline_untouched[pick-params4-must be an entity]
+tests/test_fallback_param_contract.py::test_xarm_missing_malformed_or_conflicting_params_decline_untouched[pick-params5-not a clean]
+tests/test_fallback_param_contract.py::test_xarm_missing_malformed_or_conflicting_params_decline_untouched[pick-params6-is not an arm]
+tests/test_fallback_param_contract.py::test_xarm_missing_malformed_or_conflicting_params_decline_untouched[pick-params7-unrecognised parameter]
+tests/test_fallback_param_contract.py::test_xarm_missing_malformed_or_conflicting_params_decline_untouched[place-params8-needs target]
+tests/test_fallback_param_contract.py::test_xarm_missing_malformed_or_conflicting_params_decline_untouched[place-params9-unrecognised parameter]
+tests/test_fallback_param_contract.py::test_xarm_missing_malformed_or_conflicting_params_decline_untouched[press-params10-conflicting values for button]
+tests/test_fallback_param_contract.py::test_xarm_missing_malformed_or_conflicting_params_decline_untouched[press-params11-unrecognised parameter]
+tests/test_fallback_param_contract.py::test_xarm_missing_malformed_or_conflicting_params_decline_untouched[move_arm_to-params12-must be an entity]
+tests/test_fallback_param_contract.py::test_xarm_missing_malformed_or_conflicting_params_decline_untouched[pick-None-params must be a mapping]
+tests/test_fallback_param_contract.py::test_xarm_consistent_aliases_and_direct_callers_still_work
+tests/test_fallback_param_contract.py::test_g1_pick_carry_place_recipe_params_are_normalized_and_verified
+tests/test_fallback_param_contract.py::test_g1_carry_to_the_wrong_place_is_not_verified
+tests/test_fallback_param_contract.py::test_g1_pick_not_lifted_by_this_program_is_not_verified
+tests/test_fallback_param_contract.py::test_g1_carry_mismatch_or_missing_capability_declines_untouched[params0-G1Ctx-conflicting values for dest]
+tests/test_fallback_param_contract.py::test_g1_carry_mismatch_or_missing_capability_declines_untouched[params1-G1Ctx-needs dest]
+tests/test_fallback_param_contract.py::test_g1_carry_mismatch_or_missing_capability_declines_untouched[params2-G1Ctx-must be an entity]
+tests/test_fallback_param_contract.py::test_g1_carry_mismatch_or_missing_capability_declines_untouched[params3-G1NoEffectCtx-no measured arrival/hold check]
+tests/test_fallback_param_contract.py::test_g1_carry_accepts_its_earlier_native_name_for_the_destination
+tests/test_fallback_param_contract.py::test_go2_navigate_to_catalog_params_verified_by_adapter_arrival
+tests/test_fallback_param_contract.py::test_go2_unsupported_or_unverifiable_declines_untouched[survey-params0-Go2Ctx-not reduced to one target]
+tests/test_fallback_param_contract.py::test_go2_unsupported_or_unverifiable_declines_untouched[survey-params1-Go2Ctx-not reduced to one target]
+tests/test_fallback_param_contract.py::test_go2_unsupported_or_unverifiable_declines_untouched[explore_frontier-params2-Go2Ctx-no region is invented]
+tests/test_fallback_param_contract.py::test_go2_unsupported_or_unverifiable_declines_untouched[navigate_to-params3-Go2NoEffectCtx-no measured arrival check]
+tests/test_fallback_param_contract.py::test_go2_unsupported_or_unverifiable_declines_untouched[navigate_to-params4-Go2Ctx-unrecognised parameter]
+tests/test_fallback_param_contract.py::test_runtime_hands_real_recipe_params_to_the_xarm_fallback_and_it_declines_cleanly
+tests/test_fallback.py::test_sandbox_refuses_escapes[import os-import]
+tests/test_fallback.py::test_sandbox_refuses_escapes[from os import system-import]
+tests/test_fallback.py::test_sandbox_refuses_escapes[__import__('os')-_]
+tests/test_fallback.py::test_sandbox_refuses_escapes[x = ().__class__.__bases__[0].__subclasses__()-attribute]
+tests/test_fallback.py::test_sandbox_refuses_escapes[open('/etc/passwd')-not in the API]
+tests/test_fallback.py::test_sandbox_refuses_escapes[eval('1+1')-not in the API]
+tests/test_fallback.py::test_sandbox_refuses_escapes[exec('x=1')-not in the API]
+tests/test_fallback.py::test_sandbox_refuses_escapes[getattr(move, '__globals__')-not in the API]
+tests/test_fallback.py::test_sandbox_refuses_escapes[f = lambda: 1-lambda]
+tests/test_fallback.py::test_sandbox_refuses_escapes[try:\n    move(1)\nexcept Exception:\n    pass-try]
+tests/test_fallback.py::test_sandbox_refuses_escapes[class A:\n    pass-class]
+tests/test_fallback.py::test_sandbox_refuses_escapes[with move(1) as f:\n    pass-with]
+tests/test_fallback.py::test_sandbox_refuses_escapes[global x-global]
+tests/test_fallback.py::test_sandbox_refuses_escapes[x = 2 ** 100000-power]
+tests/test_fallback.py::test_sandbox_refuses_escapes[del move-del]
+tests/test_fallback.py::test_sandbox_refuses_escapes[move = print-rebind]
+tests/test_fallback.py::test_sandbox_refuses_escapes[def f():\n    return 1-function definitions]
+tests/test_fallback.py::test_sandbox_refuses_escapes[x = [i for i in (j for j in [1])]-generator]
+tests/test_fallback.py::test_sandbox_refuses_escapes[move(*[1])-starred]
+tests/test_fallback.py::test_sandbox_refuses_escapes[_x = 1-_]
+tests/test_fallback.py::test_sandbox_refuses_escapes[raise SystemExit-raise]
+tests/test_fallback.py::test_sandbox_budgets
+tests/test_fallback.py::test_sandbox_runs_valid_program_and_reports_vars
+tests/test_fallback.py::test_sandbox_malformed_code
+tests/test_fallback.py::test_sandbox_has_no_builtins
+tests/test_fallback.py::test_primitive_failure_propagates_unchanged
+tests/test_fallback.py::test_perception_refuses_privileged_unmeasured_stale_uncertain
+tests/test_fallback.py::test_fallback_package_reads_no_simulator_state
+tests/test_fallback.py::test_trajectory_checks
+tests/test_fallback.py::test_fallback_completes_pick_place_from_perceived_targets
+tests/test_fallback.py::test_failed_perception_fails_without_actuation
+tests/test_fallback.py::test_collision_refusal_never_reaches_the_body
+tests/test_fallback.py::test_no_blind_retry_after_actuation
+tests/test_fallback.py::test_unsafe_generated_code_is_refused_then_regenerated
+tests/test_fallback.py::test_declines_unknown_skill_or_trigger
+tests/test_fallback.py::test_hierarchical_codegen_defines_missing_helper
+tests/test_fallback.py::test_prompt_follows_code_as_policies_pattern
+tests/test_fallback.py::test_trigger_rules
+tests/test_fallback.py::test_go2_api_is_navigation_only
+tests/test_fallback.py::test_fallback_event_in_shared_memory
+tests/test_fallback.py::test_registry_lists_code_policy_fallbacks_honestly
+tests/test_fallback.py::test_execution_requires_gate_stop_fence_and_enable
+tests/test_fallback.py::test_perception_invalid_contract_records_refused[changes0-another robot]
+tests/test_fallback.py::test_perception_invalid_contract_records_refused[changes1-unrequested sensor]
+tests/test_fallback.py::test_perception_invalid_contract_records_refused[changes2-timestamp]
+tests/test_fallback.py::test_perception_invalid_contract_records_refused[changes3-timestamp]
+tests/test_fallback.py::test_perception_invalid_contract_records_refused[changes4-future timestamp]
+tests/test_fallback.py::test_perception_invalid_contract_records_refused[changes5-position]
+tests/test_fallback.py::test_perception_invalid_contract_records_refused[changes6-covariance]
+tests/test_fallback.py::test_perception_invalid_contract_records_refused[changes7-positive semidefinite]
+tests/test_fallback.py::test_perception_invalid_contract_records_refused[changes8-covariance]
+tests/test_fallback.py::test_perception_invalid_contract_records_refused[changes9-frame]
+tests/test_fallback.py::test_perception_invalid_contract_records_refused[changes10-observation id]
+tests/test_fallback.py::test_gate_none_stale_foreign_fence_and_hardware_refused
+tests/test_fallback.py::test_sandbox_more_resource_and_shadowing_refusals[x = 'a'\nfor i in range(30):\n    x = x + x]
+tests/test_fallback.py::test_sandbox_more_resource_and_shadowing_refusals[x = [1]\nfor i in range(30):\n    x += x]
+tests/test_fallback.py::test_sandbox_more_resource_and_shadowing_refusals[x = 100\nfor i in range(100):\n    x *= x]
+tests/test_fallback.py::test_sandbox_more_resource_and_shadowing_refusals[s = '%1000000000s' % 'a']
+tests/test_fallback.py::test_sandbox_more_resource_and_shadowing_refusals[s = f'{1:1000000000}']
+tests/test_fallback.py::test_sandbox_more_resource_and_shadowing_refusals[for move in range(5):\n    pass]
+tests/test_fallback.py::test_dispatch_exception_after_motion_is_ambiguous_never_regenerated
+tests/test_fallback.py::test_codegen_refusal_keeps_generated_source_for_audit
+tests/test_fallback.py::test_runtime_reason_mapping_and_note_signature
+tests/test_fallback.py::test_pose_v1_target_uses_shared_validator_and_keeps_observability
+tests/test_fallback.py::test_pose_v1_refuses_clock_frame_and_bad_quality[kw0-capture clock]
+tests/test_fallback.py::test_pose_v1_refuses_clock_frame_and_bad_quality[kw1-frame]
+tests/test_fallback.py::test_pose_v1_refuses_clock_frame_and_bad_quality[kw2-quality]
+tests/test_fallback.py::test_pose_v1_refused_when_shared_validator_rejects_or_is_missing
+tests/test_fallback.py::test_uncalibrated_covariance_is_not_actuation_evidence
+tests/test_fallback.py::test_grasp_refuses_uncalibrated_target_before_any_command
+tests/test_fallback.py::test_fixture_report_is_a_real_passing_bound_symbolic_run_contract_report
+tests/test_fallback.py::test_execution_requires_bound_body_contract_report[<lambda>-not evidence0]
+tests/test_fallback.py::test_execution_requires_bound_body_contract_report[<lambda>-not evidence1]
+tests/test_fallback.py::test_execution_requires_bound_body_contract_report[<lambda>-ambiguous_outcome_reconciliation]
+tests/test_fallback.py::test_execution_requires_bound_body_contract_report[<lambda>-for robot]
+tests/test_fallback.py::test_execution_requires_bound_body_contract_report[<lambda>-schema]
+tests/test_fallback.py::test_execution_requires_bound_body_contract_report[<lambda>-no session binding]
+tests/test_fallback.py::test_execution_requires_bound_body_contract_report[<lambda>-does not match the live session backend]
+tests/test_fallback.py::test_execution_requires_bound_body_contract_report[<lambda>-declares backend 'physics' but its contract session is 'symbolic']
+tests/test_fallback.py::test_execution_requires_bound_body_contract_report[<lambda>-declares backend 'real']
+tests/test_fallback.py::test_execution_requires_bound_body_contract_report[<lambda>-backend kind]
+tests/test_fallback.py::test_execution_requires_bound_body_contract_report[<lambda>-privileged_evaluation]
+tests/test_fallback.py::test_execution_requires_bound_body_contract_report[<lambda>-predates the live session]
+tests/test_fallback.py::test_execution_requires_bound_body_contract_report[<lambda>-tampered]
+tests/test_fallback.py::test_execution_requires_bound_body_contract_report[<lambda>-does not enable]
+tests/test_fallback.py::test_symbolic_report_refused_outside_privileged_evaluation
+tests/test_fallback.py::test_contract_read_from_adapter_under_runtime_guarded_body
+tests/test_fallback.py::test_session_on_the_guarded_wrapper_itself_is_refused
+tests/test_fallback.py::test_stale_unstamped_or_foreign_clock_depth_frames_never_build_a_world[frame_change0-no capture stamp]
+tests/test_fallback.py::test_stale_unstamped_or_foreign_clock_depth_frames_never_build_a_world[frame_change1-s old]
+tests/test_fallback.py::test_stale_unstamped_or_foreign_clock_depth_frames_never_build_a_world[frame_change2-future]
+tests/test_fallback.py::test_stale_unstamped_or_foreign_clock_depth_frames_never_build_a_world[frame_change3-invalid]
+tests/test_fallback.py::test_stale_unstamped_or_foreign_clock_depth_frames_never_build_a_world[frame_change4-capture clock]
+tests/test_fallback.py::test_stale_unstamped_or_foreign_clock_depth_frames_never_build_a_world[frame_change5-capture clock]
+tests/test_fallback.py::test_mixed_fresh_and_stale_frames_are_refused
+tests/test_fallback.py::test_no_sensor_clock_refuses_world
+tests/test_fallback.py::test_world_identity_and_freshness_checked_before_any_command[kw0-not the world just built]
+tests/test_fallback.py::test_world_identity_and_freshness_checked_before_any_command[kw1-another collision world]
+tests/test_fallback.py::test_world_identity_and_freshness_checked_before_any_command[kw2-s old]
+tests/test_fallback.py::test_world_identity_and_freshness_checked_before_any_command[kw3-integrated 3 frames]
+tests/test_fallback.py::test_world_identity_and_freshness_checked_before_any_command[kw4-newest frame]
+tests/test_fallback.py::test_world_identity_and_freshness_checked_before_any_command[kw5-not a measured depth world]
+tests/test_fallback.py::test_plan_world_goes_stale_between_build_and_plan
+tests/test_fallback.py::test_dry_run_must_cover_side_other_arm_and_attachment[scope0]
+tests/test_fallback.py::test_dry_run_must_cover_side_other_arm_and_attachment[scope1]
+tests/test_fallback.py::test_dry_run_must_cover_side_other_arm_and_attachment[scope2]
+tests/test_fallback.py::test_dry_run_must_cover_side_other_arm_and_attachment[scope3]
+tests/test_fallback.py::test_dry_run_receives_other_arm_and_held_object
+tests/test_fallback.py::test_place_without_tracked_held_object_refuses_even_if_gripper_reads_closed
+tests/test_fallback.py::test_missing_measured_extent_refuses_instead_of_default_box[white cup-None]
+tests/test_fallback.py::test_missing_measured_extent_refuses_instead_of_default_box[white cup-extent1]
+tests/test_fallback.py::test_missing_measured_extent_refuses_instead_of_default_box[tray-None]
+tests/test_fallback.py::test_press_with_measured_calibrated_normal_executes
+tests/test_fallback.py::test_press_refuses_unmeasured_or_uncalibrated_normal[attrs0-no covariance]
+tests/test_fallback.py::test_press_refuses_unmeasured_or_uncalibrated_normal[attrs1-too uncertain]
+tests/test_fallback.py::test_press_refuses_unmeasured_or_uncalibrated_normal[attrs2-PSD]
+tests/test_fallback.py::test_press_refuses_unmeasured_or_uncalibrated_normal[attrs3-PSD]
+tests/test_fallback.py::test_press_refuses_unmeasured_or_uncalibrated_normal[attrs4-no measured face normal]
+tests/test_fallback.py::test_press_refuses_unmeasured_or_uncalibrated_normal[attrs5-unit]
+tests/test_fallback.py::test_press_refuses_unmeasured_or_uncalibrated_normal[attrs6-unit]
+tests/test_fallback.py::test_press_refuses_unmeasured_or_uncalibrated_normal[attrs7-unit]
+tests/test_fallback.py::test_press_normal_from_uncalibrated_record_never_drives_motion
+tests/test_fallback.py::test_press_bare_surface_normal_vector_is_not_enough
+tests/test_fallback.py::test_held_object_attachment_follows_the_gripper_through_move_and_place
+tests/test_fallback.py::test_carving_uses_the_held_object_current_pose
+tests/test_fallback.py::test_no_forward_kinematics_refuses_grasp_before_any_command
+tests/test_session_binding_integration.py::test_positive_control_current_bound_report_passes_every_path[fallback]
+tests/test_session_binding_integration.py::test_positive_control_current_bound_report_passes_every_path[reconcile]
+tests/test_session_binding_integration.py::test_positive_control_current_bound_report_passes_every_path[takeover]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I1-fallback]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I1-reconcile]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I1-takeover]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I2-fallback]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I2-reconcile]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I2-takeover]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I3-fallback]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I3-reconcile]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I3-takeover]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I4-fallback]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I4-reconcile]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I4-takeover]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I5-fallback]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I5-reconcile]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I5-takeover]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I6-fallback]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I6-reconcile]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I6-takeover]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I7-fallback]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I7-reconcile]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I7-takeover]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I9-fallback]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I9-reconcile]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I9-takeover]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I10-fallback]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I10-reconcile]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I10-takeover]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I11-fallback]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I11-reconcile]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I11-takeover]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I12-fallback]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I12-reconcile]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I12-takeover]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I13-fallback]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I13-reconcile]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I13-takeover]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I14-fallback]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I14-reconcile]
+tests/test_session_binding_integration.py::test_negative_refused_with_zero_commands[I14-takeover]
+tests/test_session_binding_integration.py::test_i8_real_session_refused_on_every_path_whatever_the_declaration[physics-declares backend 'physics' but its contract session is 'real'-fallback]
+tests/test_session_binding_integration.py::test_i8_real_session_refused_on_every_path_whatever_the_declaration[physics-declares backend 'physics' but its contract session is 'real'-reconcile]
+tests/test_session_binding_integration.py::test_i8_real_session_refused_on_every_path_whatever_the_declaration[physics-declares backend 'physics' but its contract session is 'real'-takeover]
+tests/test_session_binding_integration.py::test_i8_real_session_refused_on_every_path_whatever_the_declaration[real-real-backend execution is not authorized-fallback]
+tests/test_session_binding_integration.py::test_i8_real_session_refused_on_every_path_whatever_the_declaration[real-real-backend execution is not authorized-reconcile]
+tests/test_session_binding_integration.py::test_i8_real_session_refused_on_every_path_whatever_the_declaration[real-real-backend execution is not authorized-takeover]
+tests/test_session_binding_integration.py::test_i15_physics_session_without_tracker_cannot_exist_or_pass
+tests/test_session_binding_integration.py::test_physics_in_deployment_and_symbolic_only_in_privileged_evaluation
+tests/test_session_binding_integration.py::test_dispatch_positive_control_repeated_steps
+tests/test_session_binding_integration.py::test_dispatch_negative_refused_before_any_command[I1]
+tests/test_session_binding_integration.py::test_dispatch_negative_refused_before_any_command[I2]
+tests/test_session_binding_integration.py::test_dispatch_negative_refused_before_any_command[I3]
+tests/test_session_binding_integration.py::test_dispatch_negative_refused_before_any_command[I4]
+tests/test_session_binding_integration.py::test_dispatch_negative_refused_before_any_command[I6]
+tests/test_session_binding_integration.py::test_dispatch_negative_refused_before_any_command[I7]
+tests/test_session_binding_integration.py::test_dispatch_negative_refused_before_any_command[I9]
+tests/test_session_binding_integration.py::test_dispatch_negative_refused_before_any_command[I10]
+tests/test_session_binding_integration.py::test_dispatch_negative_refused_before_any_command[I11]
+tests/test_session_binding_integration.py::test_dispatch_negative_refused_before_any_command[I12]
+tests/test_session_binding_integration.py::test_dispatch_negative_refused_before_any_command[I13]
+tests/test_session_binding_integration.py::test_dispatch_negative_refused_before_any_command[I14]
+tests/test_session_binding_integration.py::test_dispatch_i5_session_on_wrapper_and_i8_real
+tests/test_session_binding_integration.py::test_dispatch_i15_physics_without_tracker
+tests/test_session_binding_integration.py::test_t2_dispatch_without_feature_start_refused
+tests/test_session_binding_integration.py::test_t2_dispatch_with_probe_older_than_window_refused
+tests/test_session_binding_integration.py::test_g2_session_change_between_blocker_and_dispatch_is_refused_inside_the_gate
+tests/test_session_binding_integration.py::test_g3_takeover_steps_rechecked_after_feature_start
+tests/test_session_binding_integration.py::test_g3_takeover_steps_run_when_the_session_is_unchanged
+tests/test_session_binding_integration.py::test_g3_restart_reconciliation_steps_rechecked_in_the_gate
+SKIPPED [1] tests/test_fallback.py:674: could not import 'crossbot.perception.manip': No module named 'crossbot.perception.manip'
+237 passed, 1 skipped in 91.45s (0:01:31)
