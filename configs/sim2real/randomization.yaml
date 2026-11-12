@@ -1,0 +1,22 @@
+# Domain randomization for training data. Initial ranges are guesses; each one is replaced by a measured value
+# (source in brackets) as calibration, system identification and gap measurements come in.
+camera:
+  wrist_extrinsic_noise: {trans_mm: 3.0, rot_deg: 0.5}     # [hand-eye residual, TODO]
+  bird_extrinsic_noise:  {trans_mm: 5.0, rot_deg: 0.5}     # [eye-to-hand residual, TODO]
+  exposure_scale: [0.7, 1.3]
+  white_balance_k: [3800, 6500]
+  depth_model: d435i_profile.json                          # stereo noise, holes, min range already simulated
+lighting:
+  dome_intensity: [250, 700]
+  key_intensity: [600, 1800]
+  key_direction_deg: 30
+scene:
+  table_texture: [maple, light_wood, grey_laminate, white]
+  distractors: [0, 6]
+  object_pose: {xy_m: 0.10, yaw_deg: 180}
+  object_mass_scale: [0.7, 1.3]
+  friction: [0.5, 1.2]
+control:
+  action_delay_s: [0.03, 0.12]                             # [sysid real vs twin, TODO]
+  control_rate_jitter_ms: 15                               # [timing gap, TODO]
+  joint_tracking_tau_scale: [0.8, 1.5]                     # [sysid, TODO]

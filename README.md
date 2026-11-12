@@ -42,6 +42,7 @@ flowchart LR
 | `pointcloud.py` | Metric pointmaps and coloured world-frame point clouds from aligned depth |
 | `bridge/` | Distributed setup: shared config, laptop PowerShell scripts, Spark scripts, keys |
 | `crossbot/` | Memory (temporal graph, shared canvas, MessyMem analyzer/keyframes), GraphRAG retrieval, MessyNav navigation, LangGraph agents, AgentCanvas body graphs, retrieval benchmark. See `docs/MEMORY_AND_AGENTS.md` |
+| `crossbot/hal/`, `crossbot/sim2real/`, `configs/sim2real/`, `tools/real/` | Sim-to-real: shared episode contract, safety filter, runner (shadow/execute), real xArm + RealSense drivers, hand-eye calibration, real-to-sim overlay, system identification, gap metrics. See `docs/SIM_TO_REAL.md` |
 | `configs/bench/`, `data/bench/` | Benchmark configs and frozen held-out paraphrases |
 | `integrations/cloak/` | Cloak xArm-7 embodiment as a patch series on upstream Cloak |
 | `tools/` | Runtime and render-lag probes |

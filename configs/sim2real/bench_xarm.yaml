@@ -1,0 +1,23 @@
+# Real bimanual xArm-7 bench. Values marked TODO must be confirmed at the bench.
+arms:
+  left:  {ip: 192.168.1.220}      # from xarm-teleop
+  right: {ip: 192.168.1.241}
+cameras:                          # D435i serials; mapping to physical positions TODO (xarm-teleop knows only "front" and "bird")
+  left_wrist:  {serial: TODO}
+  right_wrist: {serial: TODO}
+  bird_eye:    {serial: "109622070191"}   # "bird" in xarm-teleop
+  unassigned:  {serial: "134322070512"}   # "front" in xarm-teleop: which position?
+record_hz: 15
+image: {width: 848, height: 480}
+calibration: calibration/latest.json      # written by the hand-eye procedure, also applied to the twin
+board: {squares: [7, 5], square_m: 0.04, marker_m: 0.03, dictionary: DICT_5X5_100}   # print at exact scale, measure squares
+safety:                           # first real runs use tighter values than crossbot.hal.safety defaults
+  max_joint_step_rad: 0.015       # 0.225 rad/s at 15 Hz
+  max_gripper_step: 0.10
+  min_arm_separation_m: 0.15
+  workspace_min: [-0.70, -0.45, 0.905]
+  workspace_max: [0.70, 0.60, 1.50]
+controller_side:                  # set on each xArm controller as well (hard limits independent of this software)
+  reduced_mode: true
+  tcp_boundary_mm: TODO
+  collision_sensitivity: 3

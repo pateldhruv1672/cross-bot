@@ -7,3 +7,5 @@ numpy>=1.24,<2.0
 pyyaml>=6.0
 pytest>=8.0
 agentcanvas @ git+https://github.com/jianzhou0420/AgentCanvas.git@086e11983027d3eb86509331eba3ea10476d6efb
+opencv-python-headless>=4.8,<5   # OpenCV 5 moved calibrateHandEye; ChArUco detection + hand-eye (crossbot/sim2real)
+# real bench only (lab machine): xarm-python-sdk, pyrealsense2

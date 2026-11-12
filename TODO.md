@@ -219,7 +219,23 @@ Metrics: task completion, repeated work, handoff errors, stale-memory failures, 
 
 Each condition: same seeds and scenes, enough trials for confidence intervals, recorded episodes.
 
-### Phase 8: Real robot (optional, after sim results)
+### Phase 8: Sim-to-real (REQUIRED, user 2026-11-11) - runs alongside Phases 2-7, not after them
+
+Design and status: `docs/SIM_TO_REAL.md`. The twin and the real bench are two backends of one system (same episode
+format, safety filter, runner, converter, evaluation).
+- [x] Episode contract v1 + validator (accepts existing sim v0 episodes); shared safety filter; runner with shadow/execute modes; fake bench tests.
+- [x] Real drivers written (xArm SDK, pyrealsense2) - untested on hardware; motion double-gated.
+- [x] ChArUco hand-eye (wrist) and eye-to-hand (bird) calibration, verified on synthetic data; system identification and gap metrics.
+- [x] Real-to-sim overlay: twin uses measured arm bases and camera poses (verified on the composed USD stage).
+- [ ] Read-only bench probe in the lab (`tools/real/probe_bench.py`); confirm third camera serial and camera positions.
+- [ ] Calibrate the real bench; measure table and fixtures; apply to the twin.
+- [ ] Wire the shared safety filter and v1 writer into `sim_node.py`; twin `Bench` adapter for the runner.
+- [ ] Port the xarm-teleop recorder to the v1 writer (raw depth via pyrealsense2, both arms).
+- [ ] System identification (same command sequence on twin and real); gap measurement; update randomization ranges.
+- [ ] Shadow mode on the real bench, then guarded execution; paired twin/real evaluation.
+- [ ] G1 and Go2 real backends (Unitree SDK2 / unitree_ros2; go2_ros Nav2).
+
+### Phase 8b: Real robot experiments (formerly "optional")
 
 - [ ] xArm SDK client + RealSense reader feeding the same L1 contract.
 - [ ] Wrist extrinsic via silhouette calibration; small real pilot of the Phase 2 policy.

@@ -9,6 +9,15 @@ SETUP = json.loads((ROOT / 'setup.json').read_text())
 ARM_USD = str(ROOT / 'assets/ufactory/xarm7/xarm7.usd')
 TCP_IN_GRIPPER_BASE = np.array([0.0, 0.0, 0.172])   # link_tcp in xarm_gripper_base_link (xarm_gripper.urdf joint_tcp)
 
+# Real-to-sim: a measured bench calibration (crossbot.sim2real.handeye output) overrides the photo-estimated arm
+# bases and camera poses. Set CROSSBOT_CALIBRATION=<file> or setup.json "calibration_file". None = placeholders.
+import os as _os, sys as _sys
+_sys.path.insert(0, str(ROOT))
+from crossbot.sim2real import twin_sync as _twin_sync
+_cal_path = _os.environ.get('CROSSBOT_CALIBRATION') or SETUP.get('calibration_file')
+CALIBRATION = _twin_sync.load(str(ROOT / _cal_path) if _cal_path and not _os.path.isabs(_cal_path) else _cal_path)
+SETUP['calibration_id'] = CALIBRATION['id'] if CALIBRATION else 'none (photo placeholders)'
+
 
 def quat_from_yaw(deg):
     h = math.radians(deg) / 2
@@ -70,8 +79,13 @@ def build(stage):
         arm = stage.DefinePrim(f'/World/{side}', 'Xform')
         arm.GetReferences().AddReference(ARM_USD)
         xf = UsdGeom.Xformable(arm); xf.ClearXformOpOrder()
-        xf.AddTranslateOp().Set(Gf.Vec3d(bx, by, top + ph))
-        xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Quatd(*quat_from_yaw(cfg['yaw_deg'])))
+        cal = CALIBRATION['arms'].get(side) if CALIBRATION else None
+        if cal:   # measured base pose
+            xf.AddTranslateOp().Set(Gf.Vec3d(*map(float, cal['pos'])))
+            xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Quatd(*map(float, cal['quat'])))
+        else:
+            xf.AddTranslateOp().Set(Gf.Vec3d(bx, by, top + ph))
+            xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Quatd(*quat_from_yaw(cfg['yaw_deg'])))
         arms[side] = f'/World/{side}'
     return arms
 
@@ -80,6 +94,11 @@ def camera_poses():
     """(parent path, local translation, local quat wxyz) for each rig."""
     out = {}
     for name, c in SETUP['cameras'].items():
+        cal = CALIBRATION['cameras'].get(name) if CALIBRATION else None
+        if cal:   # measured pose (optical frame converted to the USD camera frame in twin_sync)
+            parent = '/World' if cal['parent'] == 'world' else f"/World/{cal['parent'].split('/')[0]}/gripper/xarm_gripper_base_link"
+            out[name] = (parent, cal['pos'], tuple(cal['quat']))
+            continue
         if c['parent'] == 'world':
             fwd = np.subtract(c['look_at'], c['pos'])
             out[name] = ('/World', c['pos'], look_quat(fwd, c['up_hint']))
