@@ -47,6 +47,8 @@ class AssociationConfig:
     appearance_min: float = 0.55          # Bhattacharyya coefficient below which a geometric match is doubted
     ambiguity_margin: float = 0.15        # |score1 - score2| below this -> unresolved
     move_min_m: float = 0.10              # displacement that counts as a move (and beyond the gate)
+    max_track_speed_m_s: float = 1.5      # a per-video track that implies a faster jump has switched objects (SAM 3 re-id)
+    max_track_gap_s: float = 0.5          # after a longer gap, a reappearing track id is re-identification, not move evidence
     missing_after: int = 2                # VISIBLE_CLEAR non-detections before declaring an entity missing
     stale_after_s: float = 120.0          # freshness for queries
     track_weight: float = 0.25            # bonus for continuing the same per-video track
@@ -190,8 +192,13 @@ class ObjectAssociator:
         # now confirmed empty -> moved. Otherwise a new entity (provisional if a far same-concept entity could be it).
         movers = [r for r in cands if (r["same_track"] or (r["appearance"] is not None and r["appearance"] >= 0.8))
                   and r["dist_m"] >= self.cfg.move_min_m]
-        for r in movers:
+        for r in list(movers):
             e = self.entities[r["entity_id"]]
+            jump = r["same_track"] and self._track_jump(e, c, S, o.stamp_s)
+            if jump and e.status != "missing":   # look-alikes (identical chairs) defeat appearance; need the old spot seen empty
+                self.events.append({"t": o.stamp_s, "kind": "track_jump", "entity_id": e.entity_id, "obs_id": o.obs_id,
+                                    "dist_m": round(r["dist_m"], 3), "dt_s": round(o.stamp_s - e.last_seen_s, 3)})
+                movers.remove(r); continue
             confirmed = e.status == "missing" or r["same_track"]
             if confirmed and len(movers) == 1:
                 old = e.centroid.copy()
@@ -217,6 +224,18 @@ class ObjectAssociator:
                             "provisional": bool(movers), "possibly_same_as": e.possibly_same_as})
         return Association(o.obs_id, "new", eid, 0.5 if movers else 0.7, cands[:4],
                            "no entity within the gate" + ("; possible move of " + ",".join(e.possibly_same_as) + " not confirmed" if movers else ""))
+
+    def _track_jump(self, e, c, S, t) -> bool:
+        """Same per-video track, but either the entity was out of sight longer than max_track_gap_s (the tracker
+        re-identified something after a gap; v5 Go2 run: a chair track re-attached to another chair 6 m away after
+        4.7 s) or the displacement is faster than any object here moves (beyond 3 sigma of both estimates). Either way
+        track continuity is not evidence of a move; the old place must be seen empty instead."""
+        gap = float(t) - float(e.last_seen_s)
+        if gap > self.cfg.max_track_gap_s:
+            return True
+        dt = max(gap, 0.1)
+        slack = 3.0 * float(np.sqrt(max(np.trace(np.asarray(S)) + np.trace(np.asarray(self.ecov(e))), 0.0)))
+        return float(np.linalg.norm(np.asarray(c) - e.centroid)) > self.cfg.max_track_speed_m_s * dt + slack
 
     def check_missing(self, frame, concepts_queried, matched_entity_ids, frame_obs=()) -> List[dict]:
         """For entities of queried concepts that this frame could see clearly but did not match: count a miss.

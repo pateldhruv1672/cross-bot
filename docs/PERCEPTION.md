@@ -73,8 +73,15 @@ artifacts: overlay.png, mask_NN.png, cloud_NN.npz (map-frame xyz + rgb, metres)
   explicit stamped transform (`declared_identity=True` is for the simulator only: coffee-lab `world` == Nav2 `map`) and
   refuses sim-clock stamps without an explicit offset to unix time (recordings: capture wall - sim time per frame, which
   the adapters put into `provenance.frame_source.wall`). Sends `ViewObservation` negative evidence (camera pose, FOV,
-  range, seen and occluded entities). `source` is always `perception`. The integration glue
-  `crossbot/pilot/perception_to_memory.py` consumes the same JSONL records.
+  range, seen and occluded entities). `source` is always `perception`. Each observation carries
+  `independent_std` = the per-view measurement noise (`measurement_sigma_m`, capped by the total sigma), so memory's
+  per-sensor fusion (memory PR #28) treats the rest of the covariance as viewpoint bias shared within a stream.
+  Perception merges (B is A) are forwarded once to `MemoryGraph.merge_entities(A, B, t)` (identity, pooled pose, B
+  marked `merged`); a merge naming an entity memory has not seen yet stays pending in `state` and is retried.
+* **entities.json** (`artifacts.entity_digest`, schema `crossbot-perception/entities-v1`), written by `run_recorded.py`
+  and `replay.py`: final entities with `reliable` = at least 5 measured observations and not provisional/missing.
+  Single-frame entities from image-edge detections stay in the file but are not reliable. Positions are visible-surface
+  centroids, not object centres or approach/grasp poses.
 * **Adapters** (read only): `iter_pilot_frames` (crossbot-pilot/v1 runs; head pose is the simulator torso-link pose at
   fetch time, `pose_source=pose_at_fetch_time`, with a pose sigma from the neighbouring pose change because the render
   can lag a frame), `iter_hal_frames` (crossbot/hal episodes; render-time pose), `adapters/ros_live.py` (live ROS 2:
@@ -98,7 +105,7 @@ env -u PYTHONPATH .venv_crossbot/bin/python -m pytest -q tests/test_perception.p
 
 Shared DGX Spark: start SAM 3 only with >= 12 GB MemAvailable and stop it below 4 GB (the run wrappers do this).
 
-## Measured results (2026-11-11, DGX Spark GB10, recorded data only)
+## Measured results (2026-11-11/12, DGX Spark GB10, recorded data only)
 
 Runs under `~/Dhruv/xarm_bimanual/runs/perception/` (gitignored; overlays, masks, clouds, `memory_ingest.jsonl`,
 `summary.json`, `eval.json` per run). Overlay sheet: Mana Storage `crossbot/perception/overlays_v1.jpg`.
@@ -132,6 +139,27 @@ never detected. Layout projection check (eval only): both people in the scene_go
 frames; main entrance 46/52, storage door 52/52 inside a door box. The G1 humanoid in scene_g1 was labelled
 "quadruped robot" (wrong label).
 
+**Coffee lab, Go2 front D435i** (`pilot_20261112_v5_go2cam`, 205 frames at 10 Hz, camera 0.40 m high, concepts
+person / chair / table, all frames; SAM 3 run `pilot_v5_go2`, replay `pilot_v5_go2_r` into Neo4j `test:pilot_v5`):
+* SAM 3 video tracking: person 205/205 frames with detections (5 tracks), chair 204 (10 tracks), table 167 (2 tracks);
+  129 / 428 / 224 s per concept for 205 frames (0.6-2.1 s per frame per concept on a contended Spark).
+* Geometry vs rendered depth (same masks): centroid difference median 7.9 mm person, 22 mm chair, 19 mm table
+  (p90 35 / 56 / 38 mm); 87-95 % within 3 measurement sigma (sigma median 22-27 mm at 2-3.3 m).
+* 15 reliable entities (>= 5 observations). Against the authored layout at the recording's commit (eval only,
+  horizontal distance): all 4 people found (visitor_1 0.11 m, guest_2 0.20 m, guest_1 0.30 m, guest_3 0.33 m; the
+  camera sees legs/knees, so the visible-surface centroid sits in front of the seat), both tables inside their table
+  rectangles, 8 chairs 0.05-0.35 m from a seat, 1 "chair" is the red armchair by the sofa (0.80 m). One reliable
+  "person" at (5.12, 4.11) matches no layout person (a small red vertical strip between far chairs; likely a false
+  positive). 5 non-reliable single-frame entities came from detections cut by the image edge.
+* Fixed here: SAM 3 re-attached a chair track id to another chair 6.1 m away after 4.6 s out of view, and two person
+  tracks jumped 1.3-1.7 m in 0.1 s; the associator used to call these moves (4 false "moved" events, guest_2 merged into
+  guest_1's position). Same-track continuity now counts only for gaps <= 0.5 s and speeds <= 1.5 m/s (beyond 3 sigma);
+  otherwise it is a `track_jump` and the old place must be seen empty. After the fix: 0 moves, 3 track_jump events,
+  guest_2 recovered. xArm replay unchanged (1 entity, xy median 2.6 mm).
+* Memory (`test:pilot_v5`, persistent store, wipeable test namespace): 1373 observations + 205 views; 13 of 15
+  reliable entities have the same pose and count in memory as in perception; for 2 chairs memory relocated the pose
+  to a single later observation (n_obs 45 -> 1 and 264 -> 30; 0.39 m shift), reported to the memory workstream.
+
 **Memory (Neo4j test store, `test:` namespace, wiped afterwards):** the xArm replay sent 126 observations + 183 view
 records through `memory_bridge`; poses reload from Neo4j; perception merges arrive as `same_as` facts + aliases.
 Found: memory's fusion shrinks the cube's sigma to 1.1 mm over 116 views (it treats repeated views as independent,
@@ -145,4 +173,6 @@ side can merge entities. The xArm cell `world` was declared as the test namespac
   recording where the G1 head (or Go2 D435i) looks at them. Scene cameras have no depth.
 * Mask centroids are not grasp poses (handles need local geometry + collision checks).
 * Cross-robot association needs one shared, published map frame per robot (localisation); different frames are refused.
-* Memory-side: entity merge API and correlated-view covariance handling (reported to the memory workstream).
+* Memory-side (resolved in memory PR #28): entity merge API and correlated-view covariance handling; perception now
+  uses both. Open: memory relocates two v5 chairs whose visible-surface centroid shifts 0.4 m with viewpoint.
+* No robot has driven to a goal resolved from these entities (issue #10).

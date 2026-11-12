@@ -455,18 +455,71 @@ def test_memory_bridge_into_neo4j_test_store():
         s.wipe_namespace(ns); s.close()
 
 
-def test_memory_bridge_forwards_merges_once():
+def test_memory_bridge_forwards_merges_to_memory_merge_api_once():
     pytest.importorskip("crossbot.memory.spatial")
-    from crossbot.perception.memory_bridge import forward_merges
+    from crossbot.memory.graph import MemoryGraph
+    from crossbot.perception.memory_bridge import forward_merges, frame_transform, to_spatial
+    p = PerceptionPipeline(cfg=PipelineConfig(save_artifacts=False))
+    T = look_at((0.2, -0.5, 1.2), (1.0, 0, 0.06))
+    depth, lab = render(T, [CUP_A]); f = frame(T, depth, colored(lab, {0: (200, 30, 30)}), t=1.0)
+    r = p.process(f, ["cup"], detections=[det(lab == 0)])
+    o, A = r["observations"][0], r["associations"][0].entity_id
+    t0 = 1_794_460_000.0
+    tf = frame_transform("world", t0, declared_identity=True)
+    g = MemoryGraph(None, "test:bridge")
+    g.ingest_observation(to_spatial(o, "new", A, 0.9, stamp=t0), transform=tf)
+    st = {}
+    p.assoc.events.append({"kind": "merged", "entity_id": A, "merged": "cup_ghost", "d2": 1.0, "appearance": 0.9})
+    assert forward_merges(g, p.assoc, st, t0 + 1) == [] and len(st["pending_merges"]) == 1   # memory has no B yet
+    g.ingest_observation(to_spatial(o, "new", "cup_ghost", 0.9, stamp=t0 + 2), transform=frame_transform("world", t0 + 2, declared_identity=True))
+    assert forward_merges(g, p.assoc, st, t0 + 3) == [f"cup_ghost->{A}"] and st["pending_merges"] == []
+    assert g.canonical("cup_ghost") == A and g.poses["cup_ghost"].status == "merged"
+    assert any(f.predicate == "same_as" and f.obj == A for f in g.facts_of("cup_ghost", include_incoming=False))
+    assert forward_merges(g, p.assoc, st, t0 + 4) == []                                       # forwarded once
 
-    class G:
-        entities = {}
-        facts = []
 
-        def add_entity(self, *a): pass
+def test_memory_bridge_passes_measurement_noise_as_independent_std():
+    pytest.importorskip("crossbot.memory.spatial")
+    from crossbot.perception.memory_bridge import to_spatial
+    p = PerceptionPipeline(cfg=PipelineConfig(save_artifacts=False))
+    T = look_at((0.2, -0.5, 1.2), (1.0, 0, 0.06))
+    depth, lab = render(T, [CUP_A]); f = frame(T, depth, colored(lab, {0: (200, 30, 30)}), t=1.0)
+    o = p.process(f, ["cup"], detections=[det(lab == 0)])["observations"][0]
+    so = to_spatial(o, "new", "e", 0.9, stamp=1_794_460_000.0)
+    tot = np.sqrt(np.diag(np.asarray(o.covariance_m2).reshape(3, 3)))
+    assert so.independent_std is not None and np.allclose(so.independent_std, np.minimum(o.measurement_sigma_m, tot))
+    assert all(s <= t + 1e-12 for s, t in zip(so.independent_std, tot)) and max(so.independent_std) < max(tot)
+    so.validate()
 
-        def assert_fact(self, s, p, o, t, **kw): self.facts.append((s, p, o, t))
-    a = ObjectAssociator(); a.events = [{"kind": "new_entity"}, {"kind": "merged", "entity_id": "A", "merged": "B", "d2": 1.0}]
-    g = G(); st = {}
-    assert forward_merges(g, a, st, 5.0) == ["B->A"] and g.facts == [("B", "same_as", "A", 5.0)]
-    assert forward_merges(g, a, st, 6.0) == [] and len(g.facts) == 1
+
+def test_same_track_jump_faster_than_any_object_is_not_a_move():
+    import dataclasses
+    from crossbot.perception.association import Entity
+    p = PerceptionPipeline(cfg=PipelineConfig(save_artifacts=False))
+    T = look_at((0.2, -0.5, 1.2), (1.0, 0, 0.06))
+    depth, lab = render(T, [CUP_A]); f = frame(T, depth, colored(lab, {0: (200, 30, 30)}), t=1.0)
+    base = p.process(f, ["cup"], detections=[det(lab == 0)])["observations"][0]
+    S = np.eye(3) * 1e-4
+    a = ObjectAssociator()
+    a.entities["e1"] = Entity("e1", "cup", np.array([0.6, 5.8, 0.4]), S.copy(), None, 0.0, 1.0, size_m=0.1, tracks={("v", 2)})
+
+    def ob(pos, t):
+        return dataclasses.replace(base, obs_id=f"o{t}", stamp_s=t, map_frame=a.map_frame, centroid_m=tuple(pos),
+                                   covariance_m2=tuple(map(tuple, S)), track_namespace="v", local_track_id=2)
+    r = a.associate(ob((6.7, 5.85, 0.4), 1.2))            # 6 m in 0.2 s with the same SAM 3 track id: re-identification
+    assert r.decision == "new" and a.entities["e1"].status != "moved" and any(e["kind"] == "track_jump" for e in a.events)
+    c = ObjectAssociator()
+    c.entities["e1"] = Entity("e1", "cup", np.array([0.6, 5.8, 0.4]), S.copy(), None, 0.0, 1.0, size_m=0.1, tracks={("v", 2)})
+    assert c.associate(ob((1.4, 5.8, 0.4), 5.7)).decision == "new"   # same track back after 4.7 s out of view: re-id
+    b = ObjectAssociator()
+    b.entities["e1"] = Entity("e1", "cup", np.array([0.6, 5.8, 0.4]), S.copy(), None, 0.0, 2.8, size_m=0.1, tracks={("v", 2)})
+    r2 = b.associate(ob((0.85, 5.8, 0.4), 3.0))           # 0.25 m in 0.2 s, track seen continuously: a plausible move
+    assert r2.decision == "moved" and r2.entity_id == "e1" and not any(e["kind"] == "track_jump" for e in b.events)
+
+
+def test_entity_digest_flags_single_frame_and_provisional_entities():
+    from crossbot.perception.artifacts import entity_digest
+    d = entity_digest([{"entity_id": "a", "concept": "person", "centroid_m": [1, 2, 0.3], "n_obs": 54, "status": "active"},
+                       {"entity_id": "b", "concept": "person", "centroid_m": [1, 2, 0.3], "n_obs": 1, "status": "active"},
+                       {"entity_id": "c", "concept": "chair", "centroid_m": [1, 2, 0.3], "n_obs": 9, "status": "provisional"}], memory_namespace="test:x")
+    assert [e["reliable"] for e in d["entities"]] == [True, False, False] and d["memory_namespace"] == "test:x"

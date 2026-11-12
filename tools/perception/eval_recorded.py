@@ -84,17 +84,17 @@ def eval_hal(run, recs):
     return res
 
 
-def eval_truth_depth(run, recs, src_dir):
-    """Re-measure each G1-head observation with the rendered depth and the same mask."""
+def eval_truth_depth(run, recs, src_dir, cam="g1_head_d435i"):
+    """Re-measure each depth-camera observation with the rendered depth and the same mask."""
     meta = json.load(open(os.path.join(src_dir, "meta.json")))
-    Kd = meta["cameras"]["g1_head_d435i"]["K"]["color"]
+    Kd = meta["cameras"][cam]["K"]["color"]
     rows = defaultdict(list)
     import cv2
     for r in recs:
-        if r["kind"] != "observation" or not r["measured"] or r["sensor_id"] != "g1_head_d435i":
+        if r["kind"] != "observation" or not r["measured"] or r["sensor_id"] != cam:
             continue
         idx = r["provenance"]["frame_source"]["idx"]
-        tp = os.path.join(src_dir, "frames", "g1_head_d435i", f"{idx:06d}_truth.png")
+        tp = os.path.join(src_dir, "frames", cam, f"{idx:06d}_truth.png")
         mp = r["refs"].get("mask")
         if not (os.path.exists(tp) and mp and os.path.exists(mp)):
             continue
@@ -102,7 +102,7 @@ def eval_truth_depth(run, recs, src_dir):
         # the same alignment the rig uses for the observation, so only the stereo observation model differs
         sys.path.insert(0, REPO)
         from alignment import align_depth_mm
-        Kdd = meta["cameras"]["g1_head_d435i"]["K"]["depth"]
+        Kdd = meta["cameras"][cam]["K"]["depth"]
         tz = cv2.imread(tp, cv2.IMREAD_UNCHANGED)
         kd = np.array([Kdd[k] for k in ("fx", "fy", "cx", "cy")], np.float32)
         kc = np.array([Kd[k] for k in ("fx", "fy", "cx", "cy")], np.float32)
@@ -112,7 +112,7 @@ def eval_truth_depth(run, recs, src_dir):
         T = None
         for l in open(os.path.join(src_dir, "frames", "index.jsonl")):
             q = json.loads(l)
-            if q["cam"] == "g1_head_d435i" and q["idx"] == idx:
+            if q["cam"] == cam and q["idx"] == idx:
                 T = np.array(q["T_world_optical"]); break
         g = measure_object(z, K, m, T, DepthModel())
         if not g["measured"]:
@@ -126,6 +126,44 @@ def eval_truth_depth(run, recs, src_dir):
                 "measurement_sigma_m_median": float(np.median([x[2] for x in v])),
                 "within_3_measurement_sigma": float(np.mean([x[0] <= 3 * x[2] for x in v])),
                 "range_m_median": float(np.median([x[3] for x in v]))} for c, v in rows.items()}
+
+
+def _layout(src_dir):
+    meta = json.load(open(os.path.join(src_dir, "meta.json")))
+    head = meta.get("git_head")
+    try:
+        return json.loads(subprocess.check_output(["git", "-C", REPO, "show", f"{head}:envs/coffee_lab/maps/coffee_lab_semantic.json"], text=True)), f"git {head[:7]}"
+    except Exception:
+        return json.load(open(os.path.join(REPO, "envs/coffee_lab/maps/coffee_lab_semantic.json"))), "HEAD (recording commit unavailable)"
+
+
+def eval_layout_3d(summ, src_dir):
+    """Final entities vs the authored layout (eval only): horizontal distance to the nearest layout item of the same
+    kind (people: pos; chairs: seat pos; tables: distance to the table rectangle, 0 inside). Layout poses are where the
+    scene was authored, not measured truth for dynamic people."""
+    lay, src = _layout(src_dir)
+    kinds = {"person": [(p["id"], p["pos"][:2], None) for p in lay.get("people", [])],
+             "chair": [(s["id"], s["pos"][:2], None) for s in lay.get("seats", []) if s.get("pos")],
+             "table": [(t["id"], t["centre"][:2], t.get("size")) for t in lay.get("delivery_tables", [])]}
+    rows = []
+    for e in summ["entities"]:
+        refs = kinds.get(e["concept"])
+        if not refs:
+            continue
+        c = np.array(e["centroid_m"][:2])
+        best = None
+        for rid, p, size in refs:
+            p = np.array(p, float)
+            if size:
+                half = np.array(size[:2], float) / 2
+                d = float(np.linalg.norm(np.maximum(np.abs(c - p) - half, 0)))
+            else:
+                d = float(np.linalg.norm(c - p))
+            if best is None or d < best[1]:
+                best = (rid, d)
+        rows.append({"entity_id": e["entity_id"], "concept": e["concept"], "centroid_m": e["centroid_m"], "sigma_m": e.get("sigma_m"),
+                     "n_obs": e["n_obs"], "status": e["status"], "nearest_layout": best[0], "xy_dist_m": round(best[1], 3)})
+    return {"layout_source": src, "entities": rows}
 
 
 def eval_scene_projection(run, recs, src_dir):
@@ -173,7 +211,8 @@ def eval_scene_projection(run, recs, src_dir):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("run")
-    ap.add_argument("--kind", choices=["hal", "g1head", "scene"], required=True)
+    ap.add_argument("--kind", choices=["hal", "g1head", "depthcam", "scene"], required=True)
+    ap.add_argument("--cam", default="g1_head_d435i")
     ap.add_argument("--src", default="")
     a = ap.parse_args()
     summ, recs = load(a.run)
@@ -192,8 +231,9 @@ def main():
     res["missed_concepts"] = [c for c in summ["concepts"] if c not in byc]
     if a.kind == "hal":
         res["reference"] = eval_hal(a.run, recs)
-    elif a.kind == "g1head":
-        res["vs_rendered_depth"] = eval_truth_depth(a.run, recs, os.path.expanduser(a.src))
+    elif a.kind in ("g1head", "depthcam"):
+        res["vs_rendered_depth"] = eval_truth_depth(a.run, recs, os.path.expanduser(a.src), a.cam)
+        res["layout_3d"] = eval_layout_3d(summ, os.path.expanduser(a.src))
     else:
         res["projection_check"] = eval_scene_projection(a.run, recs, os.path.expanduser(a.src))
     res["latency"] = {"video": summ["video_tracking"], "image": summ["image_latency"], "gpu_peak_gb": summ["gpu_peak_gb"],

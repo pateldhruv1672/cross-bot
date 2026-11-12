@@ -54,3 +54,18 @@ def overlay(path, frame, dets, obs, assocs):
     cv2.putText(img, f"{frame.robot_id}/{frame.sensor_id} t={frame.stamp_s:.2f}s [{frame.clock}] frame={frame.map_frame}",
                 (6, frame.intrinsics.height - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (255, 255, 255), 2, cv2.LINE_AA)
     cv2.imwrite(path, img)
+
+
+def entity_digest(entities, min_obs: int = 5, memory_namespace: str = "") -> dict:
+    """Consumer view of a run's final entities (entities.json). `reliable` = seen in at least `min_obs` measured
+    observations and not provisional/missing; single-frame entities from image-edge detections are kept but flagged.
+    Positions are visible-surface centroids in the map frame, not object centres or grasp/approach poses."""
+    rows = []
+    for e in entities:
+        st = e.get("status")
+        rows.append({"entity_id": e["entity_id"], "concept": e["concept"], "centroid_m": e.get("centroid_m"),
+                     "sigma_m": e.get("sigma_m"), "n_obs": e.get("n_obs"), "status": st,
+                     "observers": e.get("observers"), "merged_from": e.get("merged_from", []),
+                     "reliable": bool(e.get("n_obs", 0) >= min_obs and st not in ("provisional", "missing"))})
+    return {"schema": "crossbot-perception/entities-v1", "min_obs": min_obs, "memory_namespace": memory_namespace or None,
+            "note": "visible-surface centroids (map frame); not object centres, approach or grasp poses", "entities": rows}
