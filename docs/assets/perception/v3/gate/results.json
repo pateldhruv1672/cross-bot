@@ -1008,7 +1008,8 @@
     },
     "accepted_on_visible_gated": 0,
     "n_visible": 0,
-    "note": "no visible outlet exists in this capture: the gate's refusal of TRUE outlet views is untested"
+    "actionable_targets": 0,
+    "note": "evidence-quality gate, not outlet identity (a small sideways patch passes). No visible outlet exists in this capture: true-accept is untested. Thresholds are in-sample (introduced after 73/270 on this capture). Readiness OFF."
    },
    "totals": {
     "n_visible": 0,
@@ -1831,15 +1832,17 @@
   "button_identity": {
    "n_frames": 30,
    "n_all6_visible": 23,
-   "identified": 20,
-   "identified_correct": 20,
-   "identified_wrong": 0,
+   "slots_identified": 20,
+   "slot_order_matches_asset_labels_CIRCULAR": 20,
+   "slot_order_mismatch": 0,
    "refused": {
     "incomplete_row": 6,
     "no_row": 3,
     "non_contiguous_row": 1
    },
-   "identified_with_<6_visible": 1
+   "slots_identified_with_<6_visible": 1,
+   "semantic_names_emitted": 0,
+   "press_targets_actionable": 0
   }
  },
  "sam3_latency_s": {
@@ -1863,108 +1866,129 @@
    "pitch_m": 0.0256,
    "source": "coffee station asset d7bac6d (panel-relative)",
    "verified": false,
-   "note": "identity comes from the panel model only (no label/icon reading); thresholds fixed a priori, nothing fitted on this capture, so per-viewpoint results are all held-out"
+   "note": "slot ids are measured geometry; names come only from a VERIFIED model (none here). The slot-order check against the eval labels is CIRCULAR (model and labels from the same station asset). Row/pitch/gate tolerances were introduced after the first v3 result and evaluated on the same capture: in-sample, not independent validation."
+  },
+  "press_refusal_reasons": {
+   "press_readiness_off_pending_held_out_true_visible_capture": 1620
   },
   "all": {
    "n_frames": 30,
    "n_all6_visible": 23,
-   "identified": 20,
-   "identified_correct": 20,
-   "identified_wrong": 0,
+   "slots_identified": 20,
+   "slot_order_matches_asset_labels_CIRCULAR": 20,
+   "slot_order_mismatch": 0,
    "refused": {
     "incomplete_row": 6,
     "no_row": 3,
     "non_contiguous_row": 1
    },
-   "identified_with_<6_visible": 1
+   "slots_identified_with_<6_visible": 1,
+   "semantic_names_emitted": 0,
+   "press_targets_actionable": 0
   },
   "per_camera_range": {
    "left_wrist|0.28-0.42m": {
     "n_frames": 11,
     "n_all6_visible": 6,
-    "identified": 6,
-    "identified_correct": 6,
-    "identified_wrong": 0,
+    "slots_identified": 6,
+    "slot_order_matches_asset_labels_CIRCULAR": 6,
+    "slot_order_mismatch": 0,
     "refused": {
      "incomplete_row": 2,
      "no_row": 2,
      "non_contiguous_row": 1
     },
-    "identified_with_<6_visible": 0
+    "slots_identified_with_<6_visible": 0,
+    "semantic_names_emitted": 0,
+    "press_targets_actionable": 0
    },
    "left_wrist|0.42-0.70m": {
     "n_frames": 12,
     "n_all6_visible": 11,
-    "identified": 12,
-    "identified_correct": 12,
-    "identified_wrong": 0,
+    "slots_identified": 12,
+    "slot_order_matches_asset_labels_CIRCULAR": 12,
+    "slot_order_mismatch": 0,
     "refused": {},
-    "identified_with_<6_visible": 1
+    "slots_identified_with_<6_visible": 1,
+    "semantic_names_emitted": 0,
+    "press_targets_actionable": 0
    },
    "left_wrist|<=0.28m": {
     "n_frames": 7,
     "n_all6_visible": 6,
-    "identified": 2,
-    "identified_correct": 2,
-    "identified_wrong": 0,
+    "slots_identified": 2,
+    "slot_order_matches_asset_labels_CIRCULAR": 2,
+    "slot_order_mismatch": 0,
     "refused": {
      "incomplete_row": 4,
      "no_row": 1
     },
-    "identified_with_<6_visible": 0
+    "slots_identified_with_<6_visible": 0,
+    "semantic_names_emitted": 0,
+    "press_targets_actionable": 0
    }
   },
   "per_viewpoint": {
    "left_wrist#3": {
     "n_frames": 6,
     "n_all6_visible": 5,
-    "identified": 6,
-    "identified_correct": 6,
-    "identified_wrong": 0,
+    "slots_identified": 6,
+    "slot_order_matches_asset_labels_CIRCULAR": 6,
+    "slot_order_mismatch": 0,
     "refused": {},
-    "identified_with_<6_visible": 1
+    "slots_identified_with_<6_visible": 1,
+    "semantic_names_emitted": 0,
+    "press_targets_actionable": 0
    },
    "left_wrist#4": {
     "n_frames": 6,
     "n_all6_visible": 6,
-    "identified": 6,
-    "identified_correct": 6,
-    "identified_wrong": 0,
+    "slots_identified": 6,
+    "slot_order_matches_asset_labels_CIRCULAR": 6,
+    "slot_order_mismatch": 0,
     "refused": {},
-    "identified_with_<6_visible": 0
+    "slots_identified_with_<6_visible": 0,
+    "semantic_names_emitted": 0,
+    "press_targets_actionable": 0
    },
    "left_wrist#5": {
     "n_frames": 6,
     "n_all6_visible": 6,
-    "identified": 2,
-    "identified_correct": 2,
-    "identified_wrong": 0,
+    "slots_identified": 2,
+    "slot_order_matches_asset_labels_CIRCULAR": 2,
+    "slot_order_mismatch": 0,
     "refused": {
      "incomplete_row": 4
     },
-    "identified_with_<6_visible": 0
+    "slots_identified_with_<6_visible": 0,
+    "semantic_names_emitted": 0,
+    "press_targets_actionable": 0
    },
    "left_wrist#6": {
     "n_frames": 6,
     "n_all6_visible": 6,
-    "identified": 6,
-    "identified_correct": 6,
-    "identified_wrong": 0,
+    "slots_identified": 6,
+    "slot_order_matches_asset_labels_CIRCULAR": 6,
+    "slot_order_mismatch": 0,
     "refused": {},
-    "identified_with_<6_visible": 0
+    "slots_identified_with_<6_visible": 0,
+    "semantic_names_emitted": 0,
+    "press_targets_actionable": 0
    },
    "left_wrist#7": {
     "n_frames": 6,
     "n_all6_visible": 0,
-    "identified": 0,
-    "identified_correct": 0,
-    "identified_wrong": 0,
+    "slots_identified": 0,
+    "slot_order_matches_asset_labels_CIRCULAR": 0,
+    "slot_order_mismatch": 0,
     "refused": {
      "incomplete_row": 2,
      "no_row": 3,
      "non_contiguous_row": 1
     },
-    "identified_with_<6_visible": 0
+    "slots_identified_with_<6_visible": 0,
+    "semantic_names_emitted": 0,
+    "press_targets_actionable": 0
    }
   },
   "instances": {
@@ -1973,9 +1997,9 @@
    "false": 49,
    "false_refused_by_gate": 37,
    "false_rejected_off_row_or_unidentified": 12,
-   "false_assigned_a_name": 0,
+   "false_given_a_slot": 0,
    "real_refused_by_gate": 0,
-   "real_assigned": 120,
+   "real_given_a_slot": 120,
    "gate_reasons_false": {
     "occluded_boundary": 34,
     "extent_too_large": 37
@@ -2142,10 +2166,10 @@
     "wooden tray"
    ]
   },
-  "repo_head": "4c5bd7d7ded4320809418f0d4b249165d0ee6489",
+  "repo_head": "056f5c22da4ecd9accf76587140623a1cde8ffdb",
   "repo_code_dirty": false,
-  "script_sha256": "12aaf2fa6e92ce0ba5aba6ff91a5bcd6326667d6b6335b7bb450b011a5ef0627",
-  "evaluated_at": "2026-11-12T04:44:16-0800"
+  "script_sha256": "fb0e376bcd2fd470d0744a44db95bf9c425016760a8145e79e1642a6b6cefb3a",
+  "evaluated_at": "2026-11-12T04:57:56-0800"
  },
  "overlays": [
   "cup_left_wrist_50cm_f000.jpg",

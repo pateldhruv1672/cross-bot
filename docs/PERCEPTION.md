@@ -417,7 +417,7 @@ Real SAM 3 masks and recorded colour-aligned D435i depth, K and capture-time opt
 | handover marker (`planar_disc`, prompt `beige circle`) | 84/84 = 1.00 (5); prompt study held-out 5/5 viewpoints | Wrist p50 2.0–2.7 mm; bird-eye 4.0 mm; z +2 to +4 mm (marker thickness) | 0.97 (α = 1) | 0/162 |
 | tray top (`planar_box`, xy scored) | 99/102 = 0.97 (4) | xy p50: wrist 0.7–1.5 mm, bird-eye 2.1 mm (p90 4.3); yaw ≤ 0.6°; z −7 to −10 mm (label = rim top, measured surface = tray floor) | 1.00 (α = 1). Close wrist view is cut by the border: flagged, σ inflated to 130–190 mm | 0/102 |
 | spout outlet (`surface_point`) | **no visible instance in the capture** | n/a | n/a | **73/270**: 72 from prompt `coffee outlet` (mask = machine body or unrelated objects, error p50 70 mm, extent ~136 mm); 1 from `coffee spout` |
-| button panel (coarse) | 24/24 | ~7 mm (mask centroid ≠ button-row centre: a label-definition offset) | 0.67 (not a manipulation target) | 0/246 |
+| button panel (coarse) | 24/24 | ~7 mm, almost all in x: median error (−6.4, +1.7, +0.1) mm. The label is the cap-tip row centre (x = −0.5799); the panel mask centroid lies on the panel face (x = −0.5859), ~6 mm behind. This is a label-definition offset, not noise | **Undercovers: raw joint 0.042 (x-axis 0.042, y 0.92, z 0.96)**. The 0.667 is only after fitting α ≈ 1.45 on the other folds, and still below 0.95. Not a manipulation target | 0/246 |
 
 SAM 3 server time is 0.78 s per image p50 (0.80 s p95) for the 12-prompt set, about 1.3 Hz. It is not wrist-rate; wrist-rate refresh must come from `track()`.
 
@@ -462,18 +462,19 @@ SAM 3 server time is 0.78 s per image p50 (0.80 s p95) for the 12-prompt set, ab
   - concept-size extent bound;
   - upward-facing surface (outlets open downward);
   - σ bound.
-- Bounds are physical concept properties: an outlet is ≤ 45 mm; a cap is ≤ the 25.6 mm pitch. No layout or privileged input is used.
+- Bounds have a physical rationale (an outlet is ≤ 45 mm; a cap is ≤ the 25.6 mm pitch), and no layout or privileged input is used. **But the thresholds were introduced after the 73/270 result and evaluated on the same capture, so they are in-sample.** They must not be re-tuned on these negatives, and the 0/270 below is not independent validation. The 4–45 mm outlet band has not been checked against the station's outlet geometry.
+- **This is an evidence-quality gate, not outlet identity.** Any small, well-measured, unoccluded, sideways- or downward-facing patch that SAM 3 calls "spout" passes, for example a knob or a handle end seen from the side; a test documents this. `faces_up` decided only 1 of the 73 refusals.
 - Re-evaluation of the same SAM 3 masks: **accepted spout poses on negatives went from 73/270 to 0/270.**
   - Refusal reasons over the 73 formerly accepted candidates: extent 72, image border 68, occluded boundary 45, invalid depth 41, faces up 1.
 - The capture contains **no visible outlet**, so whether the gate accepts a TRUE outlet is shown only on synthetic geometry (downward outlet seen from below: accepted). The supplemental capture must test this.
 
 **2. Button instance identity** (`crossbot/perception/panel.py`).
-- Names are assigned only to one horizontal, collinear row with the panel pitch, exactly six slots, one instance per slot. Order is left→right with viewer-right = up × outward normal.
+- **Geometric slot ids** (`slot_0`…`slot_5`, left→right with viewer-right = up × outward normal) are assigned only to one horizontal, collinear row with the panel pitch: exactly six slots, one instance per slot. **Semantic command names are never emitted for an unverified model** (see the round-2 changes below).
 - Anything else refuses: `incomplete_row`, `duplicate_slot`, `extra_inline_instance`, `ambiguous_row`, `no_row`, `non_contiguous_row`. The top-confidence button is never selected.
 - The panel model comes from the station asset and is marked `verified=False`. There is no label or icon reading, so identity is only as good as that model.
-- Thresholds were fixed before scoring and nothing was fitted, so each viewpoint is a held-out test. Results:
+- The row, pitch and gate tolerances were introduced after the first v3 result and evaluated on this same capture, so **these results are in-sample, not held-out**. The "correct" column compares slot order with the eval labels. Both come from the same station asset, so it is **circular**: it shows geometric consistency, not real-machine semantics. Results:
 
-| Viewpoint (left wrist) | Frames | Identified, all 6 correct | Wrong | Refused |
+| Viewpoint (left wrist) | Frames | Slots identified, order matches asset labels (circular) | Mismatch | Refused |
 |---|---|---|---|---|
 | panel 0.50 m (#3) | 6 | 6 | 0 | 0 |
 | panel 0.35 m (#4) | 6 | 6 | 0 | 0 |
@@ -482,8 +483,8 @@ SAM 3 server time is 0.78 s per image p50 (0.80 s p95) for the 12-prompt set, ab
 | spout 0.50 m, buttons at the image edge (#7) | 6 | 0 | 0 | 6 (`no_row` / `incomplete_row` / `non_contiguous_row`) |
 
 - Instance level, across all frames: 193 instances with a pose, 144 real and 49 false.
-  - False instances: 37 refused by the gate (extent and occlusion), 12 rejected as off-row or unidentified, **0 given a name**.
-  - Real instances: 0 refused by the gate, 120 assigned a name.
+  - False instances: 37 refused by the gate (extent and occlusion), 12 rejected as off-row or unidentified, **0 given a slot**.
+  - Real instances: 0 refused by the gate, 120 given a slot. No semantic names were emitted, and 0 press targets were actionable.
   - Every instance is kept in `records.jsonl.gz` (`fam=button_instance`).
 - Positional accuracy (nearest-label association, NOT identity) is unchanged: 143/143, p50 1.0 mm.
 
@@ -497,7 +498,7 @@ SAM 3 server time is 0.78 s per image p50 (0.80 s p95) for the 12-prompt set, ab
   - **Visibility truth:** rim-only cup samples, the visible/(visible + occluded) fraction, and the `occluded_near` and `below_min_range` classes.
   - **Scoring:** handover is scored in xyz, tray in xy.
   - **Prompt:** the handover prompt was chosen by the leave-one-viewpoint-out study; the full-data choice was the same.
-  - **Gate bounds:** the outlet and button bounds were set from physical size after inspecting the failures, not swept.
+  - **Gate and identity tolerances:** set after inspecting the failures, from a physical rationale, without sweeping. They are still in-sample on this capture.
   - These changes affect classes and denominators, not the estimator. Held-out confirmation needs the new capture.
 
 **4. Supplemental capture: plan only** ([supplemental_capture_plan.json](assets/perception/v3/supplemental_capture_plan.json)). No Isaac job has been launched: `laptop_isaac_1` is held by coffee and `laptop_isaac_2` by go2nav.
@@ -514,8 +515,25 @@ SAM 3 server time is 0.78 s per image p50 (0.80 s p95) for the 12-prompt set, ab
 - **Readiness bar:** ≥ 10 viewpoint groups per family.
 - The bird-eye stand is unchanged pending the user's decision.
 
-Evidence: [assets/perception/v3/gate](assets/perception/v3/gate) contains `results.json`, `records.jsonl.gz`, overlays, and the suite log. Its provenance records `repo_head`; head `4c5bd7d`, clean.
+Evidence: [assets/perception/v3/gate](assets/perception/v3/gate) contains `results.json`, `records.jsonl.gz`, and overlays. Its provenance records `repo_head` `056f5c2` (round 2, code clean). It was re-evaluated from the cached SAM 3 masks: no re-segmentation and no threshold change.
 
 Tests:
 - `tests/test_perception_target_gate.py`: synthetic gate and identity cases, plus a real-data regression on 3 v3 frames with real SAM 3 masks (`tests/fixtures/perception_v3_regression.npz`).
-- Full suite at `4c5bd7d`: 354 passed, 3 skipped (disposable Neo4j :7696).
+- Full-suite evidence for the final local commit: the log is outside the repo, so the SHA stays exact. Path and counts are in the workstream status and the final report.
+
+### Round 2 after independent review (local, not pushed)
+
+The review (`/workspace/crossbot/reviews/perception_22aa750_pr61_92fbe98.md`) cleared this as **fail-closed evaluation tooling only, not manipulation readiness**. Changes:
+- **Unverified model → no semantic press target.**
+  - `identify_buttons` returns `status=slots_identified` with geometric `slots`. `semantic` (command names) is filled only for a `PanelModel` with `verified=True` *and* non-empty `verification` evidence. `MAGNIFICA_PANEL` is unverified, so `semantic=()` and `semantic_status=unverified_model`.
+  - `press_target(command, identity, observations, model)` is the only command→press-pose API. It refuses when:
+    - `PRESS_READINESS_ENABLED=False`, the module default (reason `press_readiness_off_pending_held_out_true_visible_capture`);
+    - the model is unverified (`panel_model_unverified`);
+    - the identity did not come from that verified model (`semantic_identity_not_verified`);
+    - the command is unknown (`unknown_or_ambiguous_command`).
+  - `request_press(…, execute)` calls `execute` only for an actionable decision.
+  - Zero-actuation tests cover: unverified model with readiness off or on, a verified flag without evidence, mismatched identity, and real v3 frames (all six commands, 0 calls). Only a verified model with readiness patched on reaches `execute`, and exactly once; this shows the API is not a constant refusal.
+- **Outlet readiness stays OFF.** `target_gate.TARGET_READINESS = {"outlet": False, "button": False}`. `actionable_target()` refuses every gated observation until a held-out capture with true-visible targets passes. The small-sideways-patch ambiguity is documented in code and tested.
+- **The evaluator sends every command through `press_target`** on each frame and counts actionable decisions: 0. The slot-order check is reported as `…_CIRCULAR`.
+- **Panel coverage.** See the corrected table row. The 0.042 is the raw joint (and x-axis) fraction within 2σ for the coarse panel family. It comes from a ~6 mm label-definition offset (panel face vs. cap-tip row) against σ ≈ 2 mm. Panel 2σ coverage is not high.
+- **No re-tuning.** No threshold changed in this round, and no result here is independent validation. That requires the Phase A/B capture, which is not started: both laptop slots are busy, and the Spark slot is held by g1.

@@ -44,6 +44,9 @@ python tools/perception/eval_validation_v3.py prompt-study --episode $E --cache 
 
 ## Versions in this directory
 - `results.json` / `records.jsonl.gz` / `overlays/`: first evaluation (head f23a2b1). It has no target gate and no identity. Spout accepted on negatives: 73/270.
-- `gate/`: re-evaluation of the SAM 3 cache **without re-segmenting**, using the fail-closed target gate and panel identity (head 4c5bd7d). Spout accepted on negatives: 0/270. Button identity: 20 frames identified and all correct, 0 wrong, 10 refused. 0 false instances named.
+- `gate/`: re-evaluation of the SAM 3 cache **without re-segmenting** (head 056f5c2, round 2).
+  - **Spout:** accepted on negatives 0/270. This is an evidence-quality gate, not identity; the thresholds are in-sample.
+  - **Buttons:** slots identified on 20 frames, 0 mismatches, 10 refused. The slot-order check against the asset labels is **circular**.
+  - **No semantic actions:** 0 false instances given a slot, 0 semantic names emitted, and 0 of 1620 press-target requests actionable (readiness OFF, model unverified).
 - `supplemental_capture_plan.json`: the next capture (plan only).
 - All of it is **old-mug** evidence, not valid for D00864.
