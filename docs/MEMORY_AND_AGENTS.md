@@ -31,6 +31,8 @@ flowchart TB
 | Interactive navigation | MessyNav affordance reasoner (can / should move), planner, VLM pointing + depth grounding | `crossbot/nav/` |
 | Capabilities | Per-robot manifests written into prompts and used for transfer verdicts | `crossbot/robots/manifests.py` |
 
+Diagram sources (Mermaid): `docs/diagrams/implementation_status.mmd` (done vs pending), `model.mmd` (one robot, components by paper), `paper_strategies.mmd` (paper -> strategy -> experiment E-Mem, E1-E9). The same diagrams are in the Google Doc review (2026-11-11 section).
+
 ## Where each idea comes from, and what we changed
 
 | Source | Taken | Changed for several robots |

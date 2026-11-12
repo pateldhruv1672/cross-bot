@@ -1,0 +1,51 @@
+flowchart LR
+  classDef done fill:#dcfce7,stroke:#15803d,color:#14532d
+  classDef part fill:#fef3c7,stroke:#b45309,color:#78350f
+  classDef todo fill:#f4f4f5,stroke:#a1a1aa,color:#3f3f46,stroke-dasharray:4 3
+  subgraph SIM["Simulation and sensing"]
+    S1["xArm-7 bimanual twin<br/>Isaac Sim 6 on RTX laptop<br/>arms on table top"]:::done
+    S2["3 x D435i: RGB, raw + aligned depth,<br/>coloured point clouds"]:::done
+    S3["Recorder + SHA-256 push to Spark<br/>ROS 2 over Tailscale"]:::done
+    S4["Motion: interpolated targets<br/>19 updates/s, 0.32x real time"]:::part
+    S5["G1 + Revo2 and Go2 scenes<br/>real lab floor plan"]:::todo
+    S6["cuRobo motion generation"]:::todo
+  end
+  subgraph SK["Skills"]
+    K1["Cloak xarm7 embodiment<br/>retargeting verified,<br/>checkpoint downloaded, not served"]:::part
+    K2["RGB vs RGB-D pi0.5 fine-tune<br/>(SeeR-style pointmaps)"]:::todo
+    K3["G1 arm + locomotion,<br/>Go2 Nav2 (from go2_ros)"]:::todo
+  end
+  subgraph PER["Perception"]
+    P1["SAM3 + OCC4M-style tracker<br/>cross-robot entity association"]:::todo
+  end
+  subgraph MEM["Memory"]
+    M1["Temporal memory graph<br/>validity intervals, provenance,<br/>world vs body scope"]:::done
+    M2["Shared canvas: locked promotion,<br/>transfer verdicts, task ledger"]:::done
+    M3["MessyMem analyzer, keyframes,<br/>visual evidence (scripted VLM tests)"]:::done
+    M4["GraphRAG + BM25/dense/hybrid/temporal<br/>held-out benchmark"]:::done
+    M5["Learned temporal intent,<br/>scale + perception noise, answer accuracy"]:::todo
+  end
+  subgraph AG["Agents"]
+    A1["LangGraph agent per robot<br/>(symbolic lab, 3-robot coffee test)"]:::done
+    A2["AgentCanvas body graph per robot<br/>(only the bridge differs)"]:::done
+    A3["MessyNav affordance, planner,<br/>grounding; Go2 no-arm guard"]:::done
+    A4["Real VLM endpoint, Isaac/ROS bridges,<br/>peer negotiation (EMOS resumes)"]:::todo
+  end
+  subgraph EV["Evaluation"]
+    E1["Experiments E1-E9 on robots"]:::todo
+  end
+  S2 --> S3 --> P1 --> M1
+  S1 --> A2
+  A2 --> A1
+  A1 <--> M2
+  M1 --> M2 --> M4 --> A1
+  M3 --> M1
+  A3 --> A1
+  K1 --> A2
+  K2 --> A2
+  K3 --> A2
+  S6 --> K1
+  A1 --> E1
+  L1["done and verified"]:::done
+  L2["partly done"]:::part
+  L3["pending"]:::todo

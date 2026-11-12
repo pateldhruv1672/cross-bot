@@ -1,0 +1,76 @@
+%%{init: {"flowchart": {"wrappingWidth": 520, "nodeSpacing": 18, "rankSpacing": 60}}}%%
+flowchart LR
+  classDef paper fill:#eef2ff,stroke:#4f46e5,color:#1e1b4b
+  classDef strat fill:#f4f4f5,stroke:#71717a,color:#27272a
+  classDef run fill:#dcfce7,stroke:#15803d,color:#14532d
+  classDef exp fill:#fff7ed,stroke:#c2410c,color:#431407
+  P1["MessyMem"]:::paper
+  P2["MessyNav"]:::paper
+  P3["OCC4M"]:::paper
+  P4["SeeR-VLA"]:::paper
+  P5["ZETA"]:::paper
+  P6["Cloak"]:::paper
+  P7["EMOS"]:::paper
+  P8["MAESTRO"]:::paper
+  P9["AgentCanvas + KDLoop"]:::paper
+  P10["Evidence-Gated Memory, SimpleARM, Home routines"]:::paper
+  P11["Referent Drift, MoMa-SG"]:::paper
+  P12["MIRA, Astra on RoboMME"]:::paper
+  P13["GEMA"]:::paper
+  P14["Go2 scene-graph study"]:::paper
+  S0["GraphRAG time-aware vs BM25, dense, hybrid, temporal (running)"]:::run
+  S1["memory ablation: scene graph / + analyzer / + keyframes / full"]:::strat
+  S2["keep source frames vs rewrite; evidence-gated writes; routine reversal"]:::strat
+  S3["EEF-origin pointmap encoder vs RGB-only pi0.5"]:::strat
+  S4["gripper-frame state/actions vs joint space"]:::strat
+  S5["mask on vs off; zero-shot vs fine-tuned on flat-mount demos"]:::strat
+  S6["persistent object tracks vs stateless re-detection; containment"]:::strat
+  S7["shared memory: none / objects / objects + task ledger"]:::strat
+  S8["fixed allocation vs discussion with robot resumes vs peer negotiation"]:::strat
+  S9["capability-filtered retrieval; per-body can/should labels"]:::strat
+  S10["replan every step vs progress-triggered vs completion detector"]:::strat
+  S11["facts in prompt vs generated reference vs none"]:::strat
+  S12["code-agent executive vs fixed primitives; graph diff"]:::strat
+  S13["per-stage failure attribution"]:::strat
+  EM["E-Mem retrieval: hit@k, MRR, stale-above-gold"]:::exp
+  E1["E1 depth for the policy: closed-loop task success"]:::exp
+  E2["E2 flat-mount transfer: task success"]:::exp
+  E3["E3 object memory: ID switches, position error, PRA"]:::exp
+  E4["E4 cross-robot continuation: completion, repeated work"]:::exp
+  E5["E5 coordination: completion, conflicts"]:::exp
+  E6["E6 capability-aware sharing: capability violations"]:::exp
+  E7["E7 planner calls: success vs VLM cost"]:::exp
+  E8["E8 memory to policy: task success"]:::exp
+  E9["E9 adaptation cost: graph diff, KDLoop budget"]:::exp
+  P1 --> S0
+  P1 --> S1
+  P10 --> S2
+  P4 --> S3
+  P5 --> S4
+  P6 --> S5
+  P3 --> S6
+  P11 --> S6
+  P3 --> S7
+  P7 --> S8
+  P2 --> S9
+  P7 --> S9
+  P1 --> S10
+  P12 --> S10
+  P13 --> S11
+  P8 --> S12
+  P9 --> S12
+  P14 --> S13
+  S0 --> EM
+  S1 --> EM
+  S2 --> EM
+  S3 --> E1
+  S4 --> E1
+  S5 --> E2
+  S6 --> E3
+  S7 --> E4
+  S13 --> E4
+  S8 --> E5
+  S9 --> E6
+  S10 --> E7
+  S11 --> E8
+  S12 --> E9

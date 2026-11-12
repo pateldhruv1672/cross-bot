@@ -1,0 +1,31 @@
+flowchart LR
+  classDef paper fill:#eef2ff,stroke:#4f46e5,color:#1e1b4b
+  classDef mem fill:#ecfeff,stroke:#0e7490,color:#083344
+  classDef body fill:#fff7ed,stroke:#c2410c,color:#431407
+  subgraph BODY["AgentCanvas body graph (one per robot) [AgentCanvas]"]
+    direction TB
+    SEN["Sensors<br/>xArm: 2 wrist + bird's-eye D435i<br/>G1: head D435i, Go2: front D435i"]:::body
+    BR["robot bridge node<br/>(only robot-specific part)"]:::body
+    PC["perceive node<br/>masks to world facts<br/>[OCC4M tracker, pending]"]:::body
+    SKL["skills<br/>xArm: Cloak pi0.5 [Cloak], RGB-D pi0.5 [SeeR-VLA],<br/>cuRobo [MAESTRO]<br/>G1: arm + walking, Go2: Nav2 [MessyNav, go2_ros]"]:::body
+    SEN --> BR --> PC
+    BR --> SKL
+  end
+  subgraph AGENT["LangGraph agent (same code for every robot)"]
+    direction TB
+    OB["observe"] --> RT["retrieve<br/>GraphRAG over shared memory<br/>+ visual evidence [MessyMem]"]
+    RT --> PL["plan: closed loop,<br/>execute first step, replan [MessyMem]<br/>can/should affordance [MessyNav]"]
+    PL --> AC["act"] --> AN["analyze: failed grasp vs locked,<br/>contents, outcome [MessyMem]"]
+    AN --> RM["remember: scoped facts,<br/>task progress"] --> OB
+  end
+  MAN["capability manifest<br/>limits + primitives<br/>[EMOS resume, MessyNav limits]"]:::paper
+  LOC[("local memory graph")]:::mem
+  CAN[("shared canvas: temporal graph<br/>world facts + body-tagged evidence<br/>task ledger [OCC4M extension]")]:::mem
+  NEG["peer negotiation between robots<br/>[EMOS discussion, pending]"]:::paper
+  PC --> OB
+  AC --> BR
+  RM --> LOC --> CAN
+  CAN --> RT
+  MAN --> PL
+  MAN --> RT
+  PL <--> NEG
