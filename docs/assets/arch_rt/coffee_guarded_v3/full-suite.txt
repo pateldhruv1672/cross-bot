@@ -1,0 +1,10 @@
+.............................................s.......................... [ 22%]
+........................................................................ [ 45%]
+........................................................................ [ 68%]
+........................................................................ [ 90%]
+...........s...s.............                                            [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_cosmos_client.py:63: live endpoint test is opt-in
+SKIPPED [1] tests/test_sensors.py:174: could not import 'unitree_hg.msg': No module named 'unitree_hg'
+SKIPPED [1] tests/test_sensors.py:234: could not import 'kiss_icp': No module named 'kiss_icp'
+314 passed, 3 skipped in 57.60s

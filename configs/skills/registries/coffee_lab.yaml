@@ -13,6 +13,14 @@ policies:
   g1/pick: {kind: vla, backend: gr00t, embodiment: g1, config: {upper_body: crossbot.robots.g1.wbc UpperBodyCommand, hands: revo2}, status: untrained}
   g1/place: {kind: vla, backend: gr00t, embodiment: g1, status: untrained}
   g1/carry: {kind: classical, backend: wbc_agile+nav2, embodiment: g1, config: {upper_body: hold pose}, status: implemented, notes: "walking with a held object not tested"}
+  # Per-robot fallback programs (user 2026-11-12 02:21). Not bound as primary skills; RobotRuntime(fallback=...) calls
+  # them only after the primary skill fails verification/escalates/times out/has low confidence. Not implemented yet.
+  xarm7_bimanual/pick/code_policy: {kind: code_policy, backend: crossbot.fallback, embodiment: xarm7_bimanual, status: planned, notes: "perception-driven IK via ActuatorGate; no evidence yet"}
+  xarm7_bimanual/place/code_policy: {kind: code_policy, backend: crossbot.fallback, embodiment: xarm7_bimanual, status: planned, notes: "perception-driven IK via ActuatorGate; no evidence yet"}
+  xarm7_bimanual/press/code_policy: {kind: code_policy, backend: crossbot.fallback, embodiment: xarm7_bimanual, status: planned, notes: "perception-driven IK via ActuatorGate; no evidence yet"}
+  g1/pick/code_policy: {kind: code_policy, backend: crossbot.fallback, embodiment: g1, status: planned, notes: "tray grasp fallback; no evidence yet"}
+  g1/place/code_policy: {kind: code_policy, backend: crossbot.fallback, embodiment: g1, status: planned, notes: "tray placement fallback; no evidence yet"}
+  g1/carry/code_policy: {kind: code_policy, backend: crossbot.fallback, embodiment: g1, status: planned, notes: "tray-level carry fallback; no evidence yet"}
   g1/handover: {kind: vla, backend: gr00t, embodiment: g1, status: planned}
   g1/press: {kind: classical, backend: wbc_ik, embodiment: g1, status: implemented}
   g1/open_door: {kind: vla, backend: gr00t, embodiment: g1, config: {doors: "badge double door, levers, closers"}, status: planned}
@@ -20,6 +28,27 @@ policies:
   generic/cloak_pick: {kind: vla, backend: cloak, applies_to: {end_effector: [parallel_gripper]}, checkpoint: "~/Dhruv/checkpoints/cloak_vla",
                        config: {model: pi05_droid + end-effector masking}, status: planned, notes: "zero-shot success unmeasured"}
   generic/cloak_place: {kind: vla, backend: cloak, applies_to: {end_effector: [parallel_gripper]}, checkpoint: "~/Dhruv/checkpoints/cloak_vla", status: planned}
+  # per-robot code-as-policy fallback subagents (crossbot/fallback, issue #52). Not bound to any skill: the robot's own runtime
+  # runs them after its primary policy fails (FallbackTrigger). config.skills = skills the runtime may hand over with their
+  # CATALOG params (parameter contract, docs/FALLBACK.md); config.declined = advertised skills/inputs declined before any
+  # generation or motion, with the reason. Execution is OFF everywhere (no adapter sets fallback_execution).
+  xarm7_bimanual/fallback/code_policy: {kind: code_policy, backend: "qwen3.5-35b-a3b + curobo depth ESDF", embodiment: xarm7_bimanual,
+                        endpoint: "http://100.104.2.79:8000/v1", config: {api: crossbot.fallback.robots.xarm.XArmCellAPI, planner_service: "crossbot.fallback.curobo_depth (port 18740)",
+                        skills: [pick, place, press, move_arm_to],
+                        declined: {handover: "catalog handover(object, robot) (pass to another robot) has no equivalent; the API-native handover(object, target) moves an object onto a measured place"},
+                        requires_from_adapter: {press: check_effect, pick: perceive, place: perceive, move_arm_to: perceive}},
+                        status: implemented, evidence: "tests/test_fallback.py (logic only, fake bodies; catalog-to-fallback matrix docs/evidence/fallback_20261112/param_contract_matrix.json)",
+                        notes: "cuRobo depth-world path and physics recovery not yet verified; arm optional (catalog names none); press declines without an adapter press-effect check"}
+  g1/fallback/code_policy: {kind: code_policy, backend: "qwen3.5-35b-a3b + g1 tray controller", embodiment: g1, endpoint: "http://100.104.2.79:8000/v1",
+                        config: {api: crossbot.fallback.robots.g1.G1API, skills: [pick, carry, place],
+                        requires_from_adapter: {carry: check_effect, pick: perceive, place: perceive}}, status: planned,
+                        notes: "tray controller adapter owned by the G1 tray workstream; not wired; carry declines without adapter arrival/hold checks"}
+  go2/fallback/code_policy: {kind: code_policy, backend: "qwen3.5-35b-a3b + nav2", embodiment: go2, endpoint: "http://100.104.2.79:8000/v1",
+                        config: {api: crossbot.fallback.robots.go2.Go2API, skills: [navigate_to],
+                        declined: {survey: "catalog survey(targets: entity_list) is not reduced to one target; no per-target inspection check",
+                                   explore_frontier: "catalog explore_frontier names no region; no coverage measurement"},
+                        requires_from_adapter: {navigate_to: check_effect}}, status: implemented,
+                        notes: "Nav2 goals only; no locomotion changes; navigate_to declines without an adapter arrival check; Nav2 arrival in physics not verified"}
 defaults:
   pick: [generic/cloak_pick]
   place: [generic/cloak_place]

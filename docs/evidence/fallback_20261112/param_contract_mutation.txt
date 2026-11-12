@@ -1,0 +1,7 @@
+# targeted mutants of the parameter-contract fix, run on a scratch copy of the working tree before commit (tests/test_fallback_param_contract.py)
+M1 no normalization: 22 failed, 18 passed in 16.72s
+M2 pick ignores explicit arm: 1 failed, 39 passed in 16.61s
+M3 conflicts accepted: 2 failed, 38 passed in 16.70s
+M4 no verification precheck: 4 failed, 36 passed in 16.47s
+M5 unknown inputs ignored: 6 failed, 34 passed in 16.32s
+baseline: 40 passed in 16.30s

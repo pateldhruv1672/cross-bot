@@ -1,0 +1,3 @@
+{"instruction": "move the white cup from the handover area onto the tray using the right arm", "error": "SandboxError: line 5: raise is not allowed", "valid": false, "executed": false, "wall_s": 2.184}
+{"instruction": "press the brew button with the left arm", "error": "SandboxError: line 2: try/except is not allowed (refused primitives must propagate)", "valid": false, "executed": false, "wall_s": 4.232}
+{"instruction": "navigate to the memory entity region_lounge and look for customer", "error": "SandboxError: line 8: try/except is not allowed (refused primitives must propagate)", "valid": false, "executed": false, "wall_s": 4.043}

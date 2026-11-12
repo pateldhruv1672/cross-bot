@@ -1,0 +1,199 @@
+{
+  "baselineRun": "locate_llm_guarded_v2",
+  "baseline": "failed verification: unknown seating_area; original raw model response was not recorded",
+  "diagnosticReplay": "locate_llm_repro_v1 (prompt, raw model text, parsed response and memory captured)",
+  "postFixTrials": [
+    {
+      "trial": 1,
+      "run": "locate_llm_fix_t1",
+      "namespace": "test:arch_rt:1794480735:a6adfe89",
+      "completed": false,
+      "wall_s": 152.3,
+      "events": [
+        {
+          "t": 1794480771.499,
+          "robot": "go2",
+          "kind": "llm_error",
+          "task": "duty:go2:0",
+          "skill": "survey",
+          "reason": "JSONDecodeError: Unterminated string starting at: line 5 column 1 (char 53)"
+        },
+        {
+          "t": 1794480795.215,
+          "robot": "go2",
+          "kind": "llm_error",
+          "task": "locate_person-eb24052795ac1c94",
+          "skill": "survey",
+          "reason": "ValueError: VLM reply has no JSON object: {\n\"plan\": [],\n\"ledger_updates\": [],\n\"assumptions\": [],\n\"warnings\": [\n\"The goal instruction explicitly commands the action 'survey' with target 'seating_area' despite the "
+        },
+        {
+          "t": 1794480795.228,
+          "robot": "go2",
+          "kind": "step",
+          "task": "locate_person-eb24052795ac1c94",
+          "i": 0,
+          "skill": "survey",
+          "params": {
+            "targets": [
+              "seating_area"
+            ]
+          },
+          "ok": false,
+          "agent": "llm",
+          "reason": "memory has no inspected_by(seating_area, go2); ValueError: VLM reply has no JSON object: {\n\"plan\": [],\n\"ledger_updates\": [],\n\"assumptions\": [],\n\"warnings\": [\n\"The goal instruction explicitly commands the action 'survey' with target 'seating_area' despite the ",
+          "evidence": []
+        },
+        {
+          "t": 1794480795.234,
+          "robot": "go2",
+          "kind": "failed",
+          "task": "locate_person-eb24052795ac1c94",
+          "reason": "memory has no inspected_by(seating_area, go2); ValueError: VLM reply has no JSON object: {\n\"plan\": [],\n\"ledger_updates\": [],\n\"assumptions\": [],\n\"warnings\": [\n\"The goal instruction explicitly commands the action 'survey' with target 'seating_area' despite the "
+        },
+        {
+          "t": 1794480799.672,
+          "robot": "go2",
+          "kind": "llm_unverified",
+          "task": "duty:go2:0",
+          "skill": "survey",
+          "reason": "effects not verified; no automatic pinned replay"
+        },
+        {
+          "t": 1794480821.421,
+          "robot": "go2",
+          "kind": "llm_unverified",
+          "task": "duty:go2:0",
+          "skill": "survey",
+          "reason": "effects not verified; no automatic pinned replay"
+        },
+        {
+          "t": 1794480842.38,
+          "robot": "go2",
+          "kind": "llm_unverified",
+          "task": "duty:go2:0",
+          "skill": "survey",
+          "reason": "effects not verified; no automatic pinned replay"
+        },
+        {
+          "t": 1794480864.08,
+          "robot": "go2",
+          "kind": "llm_unverified",
+          "task": "duty:go2:0",
+          "skill": "survey",
+          "reason": "effects not verified; no automatic pinned replay"
+        },
+        {
+          "t": 1794480879.253,
+          "robot": "go2",
+          "kind": "llm_unverified",
+          "task": "duty:go2:0",
+          "skill": "survey",
+          "reason": "effects not verified; no automatic pinned replay"
+        }
+      ]
+    },
+    {
+      "trial": 2,
+      "run": "locate_llm_fix_t2",
+      "namespace": "test:arch_rt:1794480888:7035ca29",
+      "completed": true,
+      "wall_s": 21.8,
+      "events": [
+        {
+          "t": 1794480907.655,
+          "robot": "go2",
+          "kind": "step",
+          "task": "locate_person-5c3cd6bda9941b7f",
+          "i": 0,
+          "skill": "survey",
+          "params": {
+            "targets": [
+              "seating_area"
+            ]
+          },
+          "ok": true,
+          "agent": "llm",
+          "reason": "",
+          "evidence": [
+            "fc34777143072"
+          ]
+        },
+        {
+          "t": 1794480907.675,
+          "robot": "go2",
+          "kind": "completed",
+          "task": "locate_person-5c3cd6bda9941b7f",
+          "evidence": [
+            "f2be5512793f6"
+          ]
+        }
+      ]
+    },
+    {
+      "trial": 3,
+      "run": "locate_llm_fix_t3",
+      "namespace": "test:arch_rt:1794480910:37543a80",
+      "completed": false,
+      "wall_s": 155.2,
+      "events": [
+        {
+          "t": 1794480919.708,
+          "robot": "go2",
+          "kind": "llm_unverified",
+          "task": "duty:go2:0",
+          "skill": "survey",
+          "reason": "effects not verified; no automatic pinned replay"
+        },
+        {
+          "t": 1794480924.186,
+          "robot": "go2",
+          "kind": "llm_unverified",
+          "task": "locate_person-c67cdbbb0c4f3f8e",
+          "skill": "survey",
+          "reason": "effects not verified; no automatic pinned replay"
+        },
+        {
+          "t": 1794480924.204,
+          "robot": "go2",
+          "kind": "step",
+          "task": "locate_person-c67cdbbb0c4f3f8e",
+          "i": 0,
+          "skill": "survey",
+          "params": {
+            "targets": [
+              "seating_area"
+            ]
+          },
+          "ok": false,
+          "agent": "llm",
+          "reason": "memory has no inspected_by(seating_area, go2)",
+          "evidence": []
+        },
+        {
+          "t": 1794480924.212,
+          "robot": "go2",
+          "kind": "failed",
+          "task": "locate_person-c67cdbbb0c4f3f8e",
+          "reason": "memory has no inspected_by(seating_area, go2)"
+        },
+        {
+          "t": 1794480954.287,
+          "robot": "go2",
+          "kind": "llm_error",
+          "task": "duty:go2:0",
+          "skill": "survey",
+          "reason": "JSONDecodeError: Unterminated string starting at: line 6 column 1 (char 69)"
+        },
+        {
+          "t": 1794481018.169,
+          "robot": "go2",
+          "kind": "llm_error",
+          "task": "duty:go2:0",
+          "skill": "survey",
+          "reason": "JSONDecodeError: Unterminated string starting at: line 5 column 5 (char 63)"
+        }
+      ]
+    }
+  ],
+  "conclusion": "OPEN: region-navigation/null-target regressions fixed deterministically, but live model reliability remains 1/3, with truncated/invalid JSON and unverified effects. Not production-ready."
+}
