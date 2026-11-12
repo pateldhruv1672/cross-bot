@@ -328,7 +328,39 @@ def area_A(out, tmp, store=None):
     res["G_positive_control"] = map_positive_control(Path(tmp) / "gpc")
     if store is not None:
         res["A5"] = area_A5(store)
+        res["A6"] = area_A6(Path(tmp) / "a6")
     return res
+
+
+def area_A6(tmp, runs=2):
+    """Three robot OS processes via crossbot.runtime.harness on the disposable store (privileged symbolic protocol)."""
+    import subprocess
+    envf = os.environ["CROSSBOT_NEO4J_TEST_ENV"]
+    assert ":7701" in open(envf).read(), "A6 must use the disposable e2e container"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("NEO4J_")}
+    env.update(CROSSBOT_NEO4J_ENV=envf, PYTHONHASHSEED="0"); env.pop("PYTHONPATH", None)
+    out = []
+    for i in range(runs):
+        od = Path(tmp) / f"run{i}"
+        t0 = time.time()
+        p = subprocess.run([sys.executable, "-m", "crossbot.runtime.harness", "--out", str(od), "--timeout", "240"], cwd=REPO, env=env,
+                           capture_output=True, text=True, timeout=600)
+        rep = json.loads((od / "report.json").read_text()) if (od / "report.json").exists() else None
+        if rep is None:
+            out.append({"run": i, "rc": p.returncode, "stderr": p.stderr[-800:]}); continue
+        per = []
+        for t in rep["tasks"]:
+            evs = [e for e in rep["timeline"] if e.get("task_id") == t.get("task_id")]
+            claimants = [e.get("producer") for e in evs if e.get("kind") == "claim"]
+            actors = sorted({e.get("producer") for e in evs if e.get("kind") in ("accept", "progress", "complete", "fail")})
+            per.append({"task": t.get("task_id"), "kind": (t.get("payload") or {}).get("kind"), "status": t.get("status"), "claimed_by": t.get("claimed_by"),
+                        "claimants": claimants, "actors": actors, "one_owner": len(actors) <= 1})
+        out.append({"run": i, "rc": p.returncode, "wall_s": round(time.time() - t0, 1), "delivered": bool(rep.get("done_event")),
+                    "harness_transitions_other_than_offer": len(rep.get("harness_transitions_other_than_offer") or []),
+                    "world_calls_by_robot": rep.get("world_calls_by_robot"), "tasks": per, "namespace": rep.get("namespace"),
+                    "ground_truth": rep.get("privileged_evaluation_ground_truth")})
+    return {"runs": out, "delivered": sum(1 for r in out if r.get("delivered")), "n": runs,
+            "one_owner": sum(t["one_owner"] for r in out for t in r.get("tasks", [])), "tasks": sum(len(r.get("tasks", [])) for r in out)}
 
 
 def _counts(xs):
