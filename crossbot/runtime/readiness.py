@@ -18,7 +18,7 @@ A passing check never authorizes hardware motion: that needs a separate per-run,
 from collections.abc import Mapping
 
 from ..agent.body_contract import (BACKEND_KINDS, CAPABILITIES, MAX_REPORT_AGE_S, SCHEMA, contract_session_of,
-                                   feature_problem, report_problem)
+                                   feature_problem, probe_problem, report_problem)
 
 REQUIRED = frozenset(CAPABILITIES)
 
@@ -71,3 +71,18 @@ def require_backend(body, feature, robot=None, execution_mode="deployment", now=
         if not callable(getattr(body, method, None)):
             refuse(f"backend passed its contract but lacks {method}()")
     return dict(contract)
+
+
+def session_dispatch_problem(body, gate, robot, execution_mode="deployment", now=None, max_report_age_s=MAX_REPORT_AGE_S):
+    """Pure per-command check (no actuator call) for every step of a session-bound feature (takeover, restart
+    reconciliation, fallback), evaluated by the ActuatorGate INSIDE its command lock right before dispatch: the shared
+    report_problem() + probe_problem() (passing feature-start probe since the current report, 600 s window). None = ok."""
+    contract = getattr(body, "contract", None)
+    if not isinstance(contract, Mapping):
+        return "backend declares no contract"
+    kind = contract.get("backend_kind")
+    if kind not in BACKEND_KINDS:
+        return f"adapter declares no backend kind ({', '.join(BACKEND_KINDS)})"
+    why = report_problem(contract_report(contract), gate, robot, kind, now, execution_mode=execution_mode,
+                         privileged=contract.get("privileged") is True, max_age_s=max_report_age_s)
+    return why or probe_problem(gate)
