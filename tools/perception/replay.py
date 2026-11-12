@@ -85,6 +85,8 @@ def main():
         out["memory_ingest"] = mem
         print("MEMORY", json.dumps(mem, default=float)[:3000])
     json.dump(out, open(os.path.join(a.out, "summary.json"), "w"), indent=1, default=float)
+    from crossbot.perception.artifacts import entity_digest
+    json.dump(entity_digest(ents, memory_namespace=a.memory_ns), open(os.path.join(a.out, "entities.json"), "w"), indent=1, default=float)
     print("REPLAY", a.out, "entities", len(ents), {k: sum(e["kind"] == k for e in pipe.assoc.events) for k in {e["kind"] for e in pipe.assoc.events}}, "self_rejected", n_self)
 
 

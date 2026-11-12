@@ -130,6 +130,9 @@ def main():
                "torch": torch.__version__}
     with open(os.path.join(out, "summary.json"), "w") as fh:
         json.dump(summary, fh, indent=1, default=float)
+    from crossbot.perception.artifacts import entity_digest
+    with open(os.path.join(out, "entities.json"), "w") as fh:
+        json.dump(entity_digest(ents), fh, indent=1, default=float)
     print("DONE", out, "entities", len(ents), "events", len(pipe.assoc.events), flush=True)
 
 

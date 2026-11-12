@@ -6,7 +6,10 @@ MemoryGraph.ingest_observation / ingest_view. Rules:
     world->map is used only when the caller declares it (simulation) - never assumed;
   * entity ids go through only for resolved decisions (matched/new/moved, after merges); UNRESOLVED observations are
     sent without an entity id so memory keeps them as separate candidates and never merges them;
-  * covariance is the full 3x3 (including view dependence); source is always "perception" (layout priors use "layout").
+  * covariance is the full 3x3 (including view dependence); independent_std is the per-view measurement noise only
+    (measurement_sigma_m), so memory's per-sensor fusion treats the rest as viewpoint bias shared by a stream;
+  * perception merges (B is A) go to MemoryGraph.merge_entities, which pools poses and retires B;
+  * source is always "perception" (layout priors use "layout").
 The memory package is imported lazily so crossbot.perception stays importable without the neo4j driver."""
 from __future__ import annotations
 
@@ -60,7 +63,20 @@ def to_spatial(obs: ObjectObservation, decision: str, entity_id: Optional[str], 
                                track_id=(f"{obs.track_namespace}#{obs.local_track_id}" if obs.track_namespace is not None else None),
                                entity_id=entity_id if decision in RESOLVED else None,
                                identity_confidence=float(confidence) if decision in RESOLVED else 0.0,
-                               evidence=[obs.obs_id] + [p for k, p in obs.refs if k == "mask"], model=model, source="perception")
+                               evidence=[obs.obs_id] + [p for k, p in obs.refs if k == "mask"], model=model, source="perception",
+                               independent_std=_independent_std(obs))
+
+
+def _independent_std(obs: ObjectObservation):
+    """Per-view random noise for memory fusion: measurement_sigma_m (scalar or per-axis), capped by the total
+    position uncertainty so memory never rejects it. None when perception did not measure it."""
+    s = getattr(obs, "measurement_sigma_m", None)
+    if s is None:
+        return None
+    s = np.atleast_1d(np.asarray(s, float))
+    tot = np.sqrt(np.clip(np.diag(np.asarray(obs.covariance_m2, float).reshape(3, 3)), 0, None))
+    s = np.minimum(np.broadcast_to(s, (3,)) if s.size == 1 else s, tot)
+    return [float(v) for v in s]
 
 
 def view_of(frame: RGBDFrame, seen: List[str], occluded: List[str], stamp: Optional[float] = None):
@@ -107,20 +123,24 @@ def ingest_frame_result(graph, frame: RGBDFrame, result: Dict[str, Any], associa
 
 
 def forward_merges(graph, associator, state: Dict[str, Any], stamp: float) -> List[str]:
-    """Perception merged entity B into A after memory may already hold B. MemoryGraph has no entity-merge API (memory
-    workstream), so record the identity explicitly: alias on A and a world fact B same_as A. B's pose estimate stays in
-    memory until the memory side merges or retires it."""
+    """Forward perception merges (entity B is entity A) to memory once each via MemoryGraph.merge_entities: identity
+    (same_as fact + alias, later ids redirected), pooled pose, B marked 'merged' (never 'missing'). A merge whose
+    entities memory has not seen yet (all their observations were unresolved) is left pending and retried later."""
     sent = []
     evs = associator.events
+    pending = state.setdefault("pending_merges", [])
     for ev in evs[state.get("ev_idx", 0):]:
-        if ev.get("kind") != "merged":
-            continue
-        a, bb = ev["entity_id"], ev["merged"]
-        ent = graph.entities.get(a) if hasattr(graph, "entities") else None
-        if ent is not None:
-            graph.add_entity(a, ent.type, ent.label, [bb], {}, stamp)
-        graph.assert_fact(bb, "same_as", a, stamp, observer="perception", confidence=0.9, source="perception",
-                          evidence=[f"merged d2={ev.get('d2')} appearance={ev.get('appearance')}"])
-        sent.append(f"{bb}->{a}")
+        if ev.get("kind") == "merged":
+            pending.append(ev)
     state["ev_idx"] = len(evs)
+    still = []
+    for ev in pending:
+        a, bb = associator.resolve(ev["entity_id"]), ev["merged"]
+        ents = getattr(graph, "entities", {})
+        if a not in ents or bb not in ents:
+            still.append(ev); continue
+        r = graph.merge_entities(a, bb, stamp, observer="perception", confidence=0.9,
+                                 evidence=[f"perception merge d2={ev.get('d2')} appearance={ev.get('appearance')}"])
+        sent.append(f"{bb}->{a}" + ("" if r.get("merged", True) else " (already same)"))
+    state["pending_merges"] = still
     return sent
