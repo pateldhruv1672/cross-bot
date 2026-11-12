@@ -201,7 +201,7 @@ def test_staging_roundtrip_resume_and_prune(tmp_path):
     assert st.verify_raw_episode(ep)["ok"]
     (ep / "frames" / "000001.npz").write_bytes(b"corrupt")
     assert not st.verify_raw_episode(ep)["ok"]
-    shard = tmp_path / "shard"; (shard / "data").mkdir(parents=True)
+    shard = tmp_path / "shards" / "rgb" / "s0"; (shard / "data").mkdir(parents=True)   # the CLI layout: staging/shards/<variant>/<shard>
     (shard / "data" / "a.bin").write_bytes(np.random.default_rng(1).bytes(300_000))
     out = tmp_path / "outbox"; inbox = tmp_path / "inbox"
     import tarfile, hashlib

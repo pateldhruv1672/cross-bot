@@ -6,7 +6,7 @@
   python tools/datasets/stage.py push    --staging D --shard S --variant rgbd --host spark --inbox ~/Dhruv/data/lerobot_inbox
   python tools/datasets/stage.py prune   --staging D --shard S --variant rgbd     # only after a verified receipt
   python tools/datasets/stage.py receive-status|receive-finish --inbox DIR --name NAME  (receiver)
-Raw recordings are never deleted.
+Raw recordings are never deleted: unsafe shard/variant/name values exit 2 with status "refused" before any I/O.
 """
 import argparse, json, sys
 from pathlib import Path
@@ -29,6 +29,15 @@ def main():
             s.add_argument("--host", default="spark"); s.add_argument("--inbox", default="~/Dhruv/data/lerobot_inbox")
             s.add_argument("--remote-py", default="python3"); s.add_argument("--remote-tool", default="~/Dhruv/wt/dataset-lerobot/tools/datasets/stage.py")
     a = ap.parse_args()
+    try:
+        run(a)
+    except Exception as e:                       # UnsafeStagingPath and any other failure: nonzero exit, never "converted"
+        if type(e).__name__ != "UnsafeStagingPath":
+            raise
+        print(json.dumps({"status": "refused", "cmd": a.cmd, "error": str(e)})); sys.exit(2)
+
+
+def run(a):
     if a.cmd.startswith("receive"):
         import importlib.util
         spec = importlib.util.spec_from_file_location("staging", REPO / "crossbot" / "datasets" / "staging.py")
@@ -36,7 +45,10 @@ def main():
         fn = st.receive_status if a.cmd == "receive-status" else st.receive_finish
         print(json.dumps(fn(Path(a.inbox).expanduser(), a.name))); return
     from crossbot.datasets import staging as st
-    sd = Path(getattr(a, "staging", ".")); name = f"{getattr(a, 'shard', '')}-{getattr(a, 'variant', '')}"
+    sd = Path(getattr(a, "staging", "."))
+    if a.cmd in ("pack", "push", "prune"):
+        st.safe_token(a.shard, "shard"); st.safe_token(a.variant, "variant")
+    name = f"{getattr(a, 'shard', '')}-{getattr(a, 'variant', '')}"
     if a.cmd == "merge":
         print(json.dumps(st.merge_shards(a.roots, a.out, a.repo_id), indent=1)); return
     if a.cmd == "convert":
