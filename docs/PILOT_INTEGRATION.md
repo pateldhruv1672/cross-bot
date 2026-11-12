@@ -125,6 +125,15 @@ checked) pass its frame checks (11/11 sampled; 93 % valid aligned depth).
 Not done: SAM 3 on these frames, ingestion into the shared Neo4j namespace, and a robot driving to a memory-resolved
 goal (needs the Nav2 bridge above). Nothing here is an end-to-end spatial integration yet.
 
+Go2 front D435i check (run `pilot_20261112_v5_go2cam`, 60320b7, committed station baseline 3df3c88, which is NOT the
+settled coffee station): 205 frames at 10 Hz alongside the G1 head D435i, two scene cameras and both lidars; aligned
+depth 94–98 % valid, median 0.93–1.11 m; optical axis at start (0.03, 0.955, −0.295), i.e. along the Go2's +y heading
+and pitched down ~17° (0.26 rad mount + body pitch), camera 0.40 m above the floor. At t = 10 s it sees a standing
+person's legs at close range and a seated guest's table with chairs further away: from 0.4 m the camera sees people's
+lower bodies, which the `person` detector must handle. Scene cameras now frame the G1 at its new dock (1.85, 11.25) and
+the Go2 at (0.50, 1.70). Controllers and lidars as before (G1 0.747 m, Go2 right turn −77.5°, 19.8k / 2.1k points per
+scan); 0.36× real time with 4 camera rigs and 2 lidars. No SAM 3, memory or navigation in this run.
+
 ## Serving workflow (user, 2026-11-11 23:52) and what integration provides
 
 Recorded at Firebase `apps/xarm-bimanual/state/servingWorkflow`. The task definition (steps, preconditions, effects,
@@ -134,7 +143,7 @@ actually verified today. Nothing below runs as a flow yet.
 
 | step | robot / skill (manifest primitive) | reads from memory | writes to memory (effect) | verified today |
 |---|---|---|---|---|
-| 1 locate customers | Go2: survey (Nav2 waypoints) + perceive `person`, `chair` (front camera, SAM 3) | seat/region priors (`source: layout`) | `person` entities with map-frame pose, σ, `located_in` seat region (`source: perception`) | Go2 stand/walk/right turn in the scene; left in-place turn stalls (needs user decision); L1 lidar full coverage; Go2 front camera not in the pilot; Nav2 not in physics; SAM 3 `person` on Go2 frames not run |
+| 1 locate customers | Go2: survey (Nav2 waypoints) + perceive `person`, `chair` (front camera, SAM 3) | seat/region priors (`source: layout`) | `person` entities with map-frame pose, σ, `located_in` seat region (`source: perception`) | Go2 stand/walk/right turn in the scene; left in-place turn stalls (needs user decision); L1 lidar full coverage; Go2 front D435i recorded in the pilot (v5); Nav2 not in physics; SAM 3 `person` on Go2 frames not run |
 | 2 make coffee | xArm arm nearest the machine: pick cup → place under spout → `press` → wait → place on handover spot | machine, cup, handover-spot poses | cup at handover spot, filled | station being re-laid out (coffee_env); reach + button-press check exists (3df3c88); no episode, no policy |
 | 3 cup to tray | other xArm arm: `pick` at handover spot → `place` on tray | cup, tray poses | cup on tray | datagen task family planned; nothing run |
 | 4 deliver | G1: bimanual tray pick (Revo2) → navigate to a memory-resolved goal near the customer → hand over / set down | tray pose; customer `person` entity | tray delivered; customer served | G1 stands in the scene (GR00T, 0.747 m, no falls); walking verified only headless on the Spark, not in this scene; tray grasp not started; goal from memory: `goal_resolver` offline only |
