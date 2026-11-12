@@ -27,6 +27,10 @@ Scan model (both sensors are modelled as ROTARY scanners; the vendors' internal 
   republishes the cloud at about 15 Hz anyway (crossbot.sensors.ros_contract.ScanRechunker reproduces that).
   Isaac repeats the same pattern every revolution; the real L1 is non-repetitive.
 
+minDistBetweenEchosM is set to 0.01 m: the OmniSensorGenericLidarCoreAPI default (0.4 m) silently drops every
+return closer than ~0.4 m (measured on the Spark: a surface at 0.15 / 0.30 m gave no returns, at 0.5 m it did);
+with 0.01 m both lidars return at 0.15 m. The key is not in NVIDIA's shipped JSON files.
+
 Sources are listed in SOURCES and in configs/robots/*_sensors.yaml.
 """
 from __future__ import annotations
@@ -103,6 +107,7 @@ def mid360_profile() -> Dict:
             "elevationErrorMean": 0.0,
             "elevationErrorStd": 0.15,
             "maxReturns": 1,
+            "minDistBetweenEchosM": 0.01,
             "scanRateBaseHz": scan_hz,
             "patternFiringRateHz": fire_hz,
             "numberOfEmitters": n,
@@ -158,6 +163,7 @@ def l1_profile() -> Dict:
             "elevationErrorMean": 0.0,
             "elevationErrorStd": 0.0,
             "maxReturns": 1,
+            "minDistBetweenEchosM": 0.01,
             "scanRateBaseHz": scan_hz,
             "patternFiringRateHz": fire_hz,
             "numberOfEmitters": n,
@@ -222,6 +228,7 @@ def profile_to_usda(profile: Dict, prim_name: str) -> str:
         ("token", "intensityMappingType", '"%s"' % p["intensityMappingType"]),
         ("token", "intensityProcessing", '"%s"' % _TOKEN[p["intensityProcessing"]]),
         ("uint", "maxReturns", int(p["maxReturns"])),
+        ("float", "minDistBetweenEchosM", float(p.get("minDistBetweenEchosM", 0.4))),
         ("float", "minReflectance", float(p["minReflectance"])),
         ("float", "minReflectionRangeM", float(p["minReflectanceRange"])),
         ("float", "nearRangeM", float(p["nearRangeM"])),

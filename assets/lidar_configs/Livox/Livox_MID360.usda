@@ -19,6 +19,7 @@ def OmniLidar "Livox_MID360" (
     token omni:sensor:Core:intensityMappingType = "LINEAR"
     token omni:sensor:Core:intensityProcessing = "NORMALIZATION"
     uint omni:sensor:Core:maxReturns = 1
+    float omni:sensor:Core:minDistBetweenEchosM = 0.01
     float omni:sensor:Core:minReflectance = 0.1
     float omni:sensor:Core:minReflectionRangeM = 40
     float omni:sensor:Core:nearRangeM = 0.1

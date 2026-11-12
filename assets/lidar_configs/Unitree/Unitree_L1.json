@@ -23,6 +23,7 @@
     "elevationErrorMean": 0.0,
     "elevationErrorStd": 0.0,
     "maxReturns": 1,
+    "minDistBetweenEchosM": 0.01,
     "scanRateBaseHz": 10,
     "patternFiringRateHz": 180,
     "numberOfEmitters": 120,

@@ -22,7 +22,8 @@ SHIPPED_PROFILE_KEYS = {
     "elevationErrorMean", "elevationErrorStd", "maxReturns", "scanRateBaseHz", "patternFiringRateHz",
     "numberOfEmitters", "numberOfChannels", "rangeCount", "ranges", "stateResolutionStep", "emitterStateCount",
     "emitterStates", "intensityMappingType", "validStartAzimuthDeg", "validEndAzimuthDeg", "reflectionPowerFraction",
-    "effectiveApertureSize", "focusDistM", "avgPowerW", "reportRateBaseHz", "numLines", "numRaysPerLine"}
+    "effectiveApertureSize", "focusDistM", "avgPowerW", "reportRateBaseHz", "numLines", "numRaysPerLine",
+    "minDistBetweenEchosM"}  # last key: USD schema attribute, needed for returns closer than 0.4 m
 
 
 @pytest.mark.parametrize("fn,pps,vfov", [(lp.mid360_profile, 200000, (-7, 52)), (lp.l1_profile, 21600, (0, 90))])

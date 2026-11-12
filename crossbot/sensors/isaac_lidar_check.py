@@ -19,7 +19,8 @@ ROOT = Path(__file__).resolve().parents[2]
 ap = argparse.ArgumentParser()
 ap.add_argument("--out", default=str(ROOT / "runs/sensors/lidar_check.json"))
 ap.add_argument("--near", action="store_true", help="blind-zone test: lidar inside a small closed box")
-ap.add_argument("--blind-probe", action="store_true", help="add a 4 cm cube whose near face is 7 cm in front of the lidar (room scene)")
+ap.add_argument("--blind-probe", action="store_true", help="add a cube in front of the lidar (room scene) to find the closest returned range")
+ap.add_argument("--probe-dist", type=float, default=0.07, help="distance of the probe cube near face [m]")
 ap.add_argument("--near-half", type=float, default=0.08, help="half size of the --near box [m]")
 ap.add_argument("--frames", type=int, default=12, help="complete scans to evaluate per lidar")
 ap.add_argument("--max-updates", type=int, default=900)
@@ -70,8 +71,9 @@ for i, (axis, side) in enumerate([(0, -1), (0, 1), (1, -1), (1, 1), (2, -1), (2,
 
 if a.blind_probe and not a.near:
     probe = UsdGeom.Cube.Define(stage, "/World/blind_probe")
-    probe.GetSizeAttr().Set(0.04)
-    UsdGeom.XformCommonAPI(probe).SetTranslate(Gf.Vec3d(float(origin[0] + 0.09), float(origin[1]), float(origin[2])))
+    side = max(0.04, 0.6 * a.probe_dist)  # subtends ~33 deg so the +-12 deg cone is fully covered
+    probe.GetSizeAttr().Set(side)
+    UsdGeom.XformCommonAPI(probe).SetTranslate(Gf.Vec3d(float(origin[0] + a.probe_dist + side / 2), float(origin[1]), float(origin[2])))
 
 # (name, profile key, mount rpy) - rpy is the URDF mount rotation on the robot (G1 torso / Go2 base)
 CASES = [
@@ -202,9 +204,10 @@ for key, prof, rpy in CASES:
             for i in range(1, len(frames))],
     })
     if a.blind_probe:
-        hit = (np.abs(az) < 12) & (np.abs(el) < 12)  # rays towards the probe cube (face 0.07 m away, 4 cm wide)
+        hit = (np.abs(az) < 8) & (np.abs(el) < 8)  # rays towards the probe cube
         out["probe_cone_returns"] = int(hit.sum())
-        out["probe_cone_returns_below_0p1m"] = int((hit & (r < 0.1)).sum())
+        out["probe_dist_m"] = a.probe_dist
+        out["probe_cone_returns_on_probe"] = int((hit & (r < a.probe_dist + 0.05)).sum())
         out["probe_cone_range_min_m"] = round(float(r[hit].min()), 4) if hit.any() else None
     report["cases"][key] = out
     print(key, json.dumps({k: v for k, v in out.items() if k != "timestamps_ns"}), flush=True)
