@@ -77,6 +77,19 @@ if not MULTI:
     else:
         S = randomize.SceneSampler(cfg); geo = S.geo; geo["stand"] = cs.stand_pose(scene.SETUP)
     T = CoffeeStationTask(stage); arms = T.build(geo)
+    # cup-reliability: the same D00154 fix as tools/datagen/multitable.py (single station had it missing: the referenced
+    # machine adds a second /World/physicsScene -> "Physics scenes stepping is not the same" and a nested articulation root)
+    from pxr import Usd as _Usd, UsdPhysics as _UsdPhysics
+    _stray = [p for p in _Usd.PrimRange(stage.GetPrimAtPath(T.machine_path)) if p.IsA(_UsdPhysics.Scene)]
+    _nested = [p for p in _Usd.PrimRange(stage.GetPrimAtPath(T.machine_path)) if p.HasAPI(_UsdPhysics.ArticulationRootAPI)
+               and p.GetPath() != stage.GetPrimAtPath(T.machine_path + "/asset").GetPath()]
+    for _p in _stray:
+        _p.SetActive(False)
+    for _p in _nested:
+        _p.RemoveAPI(_UsdPhysics.ArticulationRootAPI)
+    SINGLE_ASSET_FIXES = {"deactivated_stray_physics_scenes": [str(p.GetPath()) for p in _stray], "removed_nested_articulation_roots": [str(p.GetPath()) for p in _nested],
+                          "active_physics_scenes": [str(p.GetPath()) for p in stage.Traverse() if p.IsA(_UsdPhysics.Scene) and p.IsActive()]}
+    print("ASSET_FIXES", json.dumps(SINGLE_ASSET_FIXES), flush=True)
     rigs = {n: D435iRig(stage, f"{pp}/d435i_{n}", pos, q, fps=REC_HZ, seed=100 + i) for i, (n, (pp, pos, q)) in enumerate(scene.camera_poses().items())}
     rig_nominal = {n: (pos, q) for n, (pp, pos, q) in scene.camera_poses().items()}
 else:
@@ -1369,7 +1382,7 @@ def episode_meta(j, att, sc):
             "task": j.task, "variant": j.variant, "index": j.index, "attempt": att, "split": j.split, "seed": j.seed,
             "instruction": sc["instruction"], "scene": sc, "expert": "curobo-0.9.0 plan_grasp/plan_pose/plan_waypoints",
             "physics_hz": PHYS_HZ, "machine_pose": geo["machine"], "machine_override": geo.get("machine_override", False), "station": randomize.setup_fingerprint(), "render_lag_frames": "unmeasured (explicit render after each physics step at record time)",
-            "physics_backend": _physics_backend(), "cup_reliability": {"under_spout_spawn": randomize.UNDER_SPOUT_SPAWN_VERSION, "tray_collision_model": "floor+rims v2",
+            "physics_backend": _physics_backend(), "machine_asset_fixes_single": globals().get("SINGLE_ASSET_FIXES"), "cup_reliability": {"under_spout_spawn": randomize.UNDER_SPOUT_SPAWN_VERSION, "tray_collision_model": "floor+rims v2",
                                                                        "grasp_yaw_search": "v1 (slot-yaw first, re-yawed second)"},
             "target_source": "privileged", "collision_world_source": "authored_mesh_boxes", "expert_type": "curobo_scripted",
             "excluded_from_training": True, "purpose": "pilot (privileged scripted expert; not a deployment input)"}

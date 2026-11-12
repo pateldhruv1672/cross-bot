@@ -212,3 +212,10 @@ def test_open_cup_tray_variant_is_a_separate_task_and_runs_the_open_side_place()
     assert att.get("spheres") and att["contact"]["kind"] == "place"          # open cup: profile spheres, not the lidded box
     src = (ROOT / "tools/datagen/collect.py").read_text()
     assert 'run_side_place(ep, _obj_now(ep, o0), tray_goal, b_arm, lidded=False)' in src
+
+
+def test_single_station_deactivates_the_stray_machine_physics_scene_like_multitable():
+    src = (ROOT / "tools/datagen/collect.py").read_text()
+    i = src.index("T = CoffeeStationTask(stage); arms = T.build(geo)"); blk = src[i:i + 1400]
+    assert "p.IsA(_UsdPhysics.Scene)" in blk and "_p.SetActive(False)" in blk and "RemoveAPI(_UsdPhysics.ArticulationRootAPI)" in blk
+    assert '"machine_asset_fixes_single"' in src

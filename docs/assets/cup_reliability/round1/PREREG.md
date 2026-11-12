@@ -54,3 +54,17 @@ than 20 valid attempts -> reported as insufficient for the bar. Composed set: re
 ## Stop rules
 Stop the run on an unexpected failure mode affecting safety (collision violation, GPU OOM) and report; no tuning,
 retries or code changes on held-out cases. Any code change after a held-out attempt starts a new pre-registered round.
+
+
+## Revision 2 (committed before any further held-out run)
+- VOID: the first launch (HL1, cup_place table_to_spout+spout_to_handover, indices 60-64, fill empty, code dc2513d,
+  laptop GPU PhysX, 15:39-15:43 PT) was stopped by me after 2 table_to_spout episodes: single-station collect.py did not
+  deactivate the second physics scene and nested articulation root that the referenced D00154 machine brings in
+  ("Physics scenes stepping is not the same"; multitable already fixed this). Observed before the stop: index 60 failed
+  "plan slide in: none" (held-cup acceleration peak 0.72 m/s2 > 0.5 budget), index 61 succeeded (xy 4.0 mm, tilt
+  4.2 deg, slide-out after release NOT planned). Both are void, kept in the run folder, not counted.
+- Fix: the same deactivation in single-station mode (recorded per episode as `machine_asset_fixes_single`). Environment
+  only; no planner, gate or verifier change.
+- Because indices 60-61 were observed, round 1 uses FRESH indices: S1 and S2 `cup_place` indices 40+5k..44+5k;
+  S3 `cup_place_open` indices 0+5k..4+5k; composed `make_coffee` index 34+k. Layouts, fills, outcomes and bar unchanged.
+- Additionally reported per S1 episode (no change to success): `slide_out_planned` (gripper withdrawn from the slot).
