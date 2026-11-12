@@ -342,3 +342,15 @@ Full suite on code head `f49a85c` (local, not pushed), disposable `crossbot-neo4
 **429 passed, 3 skipped** for `tests envs/coffee_lab/tests` (skips: opt-in Cosmos, `unitree_hg`, `kiss_icp`).
 Raw output: [full-suite.txt](assets/arch_rt/rebase_r5/full-suite.txt). The reviewer's probe file run against `f49a85c`:
 P1 now returns ambiguous and P2 raises `BackendNotReady` (both probe asserts, which assert the gap, fail); P3 unchanged.
+
+
+### Round 6 (re-review of `8ef7858`, 2026-11-12): fallback context fields from the adapter
+
+`run_fallback` now forwards the concrete adapter's `sensor_clock` (non-empty string), `surface_normal` and `check_effect`
+(callables) into the fallback context, unchanged; when the adapter does not provide them the fields are `None`, never
+synthesized. Without them the r5 xArm fallback (#53) refuses every depth-world and pose-v1 primitive (fail closed).
+Tests: `test_fallback_ctx_forwards_sensor_clock_normal_and_effect_check_from_adapter`,
+`test_fallback_needing_a_sensor_clock_refuses_when_the_adapter_has_none` (4 cases), and the absent case in
+`test_fallback_context_optional_fields_come_only_from_adapter`.
+Full suite on code head `89e3834`, disposable :7689: **434 passed, 3 skipped**
+([raw](assets/arch_rt/rebase_r6/full-suite.txt)).
