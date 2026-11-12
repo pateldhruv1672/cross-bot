@@ -47,12 +47,26 @@ def _load(path):
     return out, json.loads(str(z["extra"]))
 
 
+def usable(a, st):
+    """Frame filter from --sets and --integrity (void viewpoints are never segmented or scored)."""
+    pv = st.get("perception_validation") or {}
+    if pv.get("set") not in a.sets.split(","):
+        return False
+    if a.integrity:
+        vp = json.load(open(a.integrity))["viewpoints"].get(pv.get("viewpoint_id"))
+        if vp is None or not vp["valid"]:
+            return False
+    return True
+
+
 def cmd_segment(a):
     ep, cache = Path(a.episode), Path(a.cache); cache.mkdir(parents=True, exist_ok=True)
     meta, steps = ev.load_episode(ep)
     key = (os.environ.get("SAM3_SERVER_KEY") or open(os.path.expanduser("~/.config/crossbot/sam3_server.key")).read().strip()).encode()
     conn, n = None, 0
     for i in range(len(steps)):
+        if not usable(a, steps[i]):
+            continue
         z = np.load(ep / "frames" / f"{i:06d}.npz")
         for cam in ev.CAMS:
             fw, fc = cache / f"{i:06d}_{cam}_whole.npz", cache / f"{i:06d}_{cam}_crop.npz"
@@ -167,7 +181,7 @@ def cmd_evaluate(a):
     for i, st in enumerate(steps):
         pv = st.get("perception_validation") or {}
         vset = pv.get("set")
-        if vset not in ("train", "heldout"):
+        if vset not in ("train", "heldout") or not usable(a, st):
             continue
         if planned.get(pv.get("viewpoint_id")) != vset:
             raise SystemExit(f"frame {i}: viewpoint {pv.get('viewpoint_id')!r} set {vset!r} not in the pre-registration")
@@ -223,6 +237,7 @@ def cmd_evaluate(a):
            "heldout_independent_visible_groups": groups, "heldout_excluded_too_close_to_train": leak,
            "capture_summary": capture_summary,
            "readiness_flag_in_code": TARGET_READINESS.get("outlet"), "table": table,
+           "sets_scored": a.sets, "integrity": a.integrity,
            "provenance": {"repo_head": subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip(),
                           "repo_code_dirty": bool(subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "--", "crossbot", "tools", "tests"], capture_output=True, text=True).stdout.strip()),
                           "episode": str(ep), "cache": str(cache), "script_sha256": hashlib.sha256(open(__file__, "rb").read()).hexdigest()}}
@@ -234,8 +249,11 @@ def main():
     ap = argparse.ArgumentParser(); sp = ap.add_subparsers(dest="cmd", required=True)
     s = sp.add_parser("segment"); s.add_argument("--episode", required=True); s.add_argument("--cache", required=True)
     s.add_argument("--port", type=int, default=18741); s.add_argument("--force", action="store_true"); s.set_defaults(f=cmd_segment)
+    for p_ in (s,):
+        p_.add_argument("--sets", default="train,heldout"); p_.add_argument("--integrity", default=None)
     e = sp.add_parser("evaluate"); e.add_argument("--episode", required=True); e.add_argument("--cache", required=True)
     e.add_argument("--prereg", required=True); e.add_argument("--out", required=True); e.set_defaults(f=cmd_evaluate)
+    e.add_argument("--sets", default="train,heldout"); e.add_argument("--integrity", default=None)
     a = ap.parse_args(); a.f(a)
 
 

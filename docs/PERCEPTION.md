@@ -636,3 +636,21 @@ The simulator harness (`docs/assets/perception/outlet_v2/harness/`) wires this p
   - A reset that does not restore home gives `home_failed`.
   - Tracking failures are not recorded, and the capture summary lists them in `excluded_tracking_failure`.
 - **Status:** no Isaac was polled or launched. The capture waits for the coordinator to resume it after coffee releases `laptop_isaac_1`; `laptop_isaac_2` is not used (Go2 live8).
+
+
+### Outlet v2 capture run 1 (2026-11-12 06:36–07:27): stopped under GPU memory exhaustion; held-out NOT scored
+
+- **Slot:** `laptop_isaac_1` was rechecked (empty), claimed at 06:36 and released at 07:27 after I stopped my own process tree (`taskkill /T` on my `python.bat`/`kit.exe` only).
+- **Why it stopped.** A second Isaac instance started on the 16 GB laptop GPU at 07:08. It was Go2's live8 run, in its own slot. From then on my capture process logged continuous renderer `ERROR_OUT_OF_DEVICE_MEMORY` and allocation failures: 346 errors by 07:17, and one earlier cluster at 06:37 during startup.
+  - Recording slowed to about 5.6 min per viewpoint.
+  - A held-out frame inspected only for render integrity showed denoiser artifacts.
+  - Continuing would have held the slot for about 2 h while producing compromised held-out frames.
+- **Recorded before the stop:** 130 steps.
+  - Training: 20 of 24 viewpoints recorded. Three at az −45° were `infeasible_by_plan`. One, `r31_e-4_az+60`, was not recorded; its outcome line was truncated in the log.
+  - Held-out: 2 bursts, `r26_e-4_az-30` (6 frames) and `r26_e-12_az-30` (4 frames, cut mid-burst).
+  - The per-viewpoint JSON record was lost with the kill. Outcomes survive only as 700-character log lines (`outlet_v2_r2.out.log`).
+- **Integrity rule** (`tools/perception/capture_integrity.py`, committed before any SAM 3 call or scoring on this capture). It is label-free and uses only the capture's own logs and timestamps.
+  - A burst is void if it has fewer than 6 frames, or if a renderer GPU-memory error falls within its wall-clock window ± 2 s.
+  - Void bursts are excluded from both selection and held-out scoring.
+- **Held-out: void and never scored.** Both held-out bursts are render-compromised or incomplete. Because they are never scored, a later held-out capture is not a retry after held-out scoring.
+- **Harness defect seen:** almost every planned return home ended `home_tracking_failed` (joint error 0.6–3.8 rad) and was followed by an evaluation-only reset. The likely cause is that the home plan targets the home TCP *pose*, and cuRobo reaches it in a different IK branch, so the joint-space check fails. Resets are logged per viewpoint and are not deployment recovery evidence. No change was made in this run.
