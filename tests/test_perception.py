@@ -1,0 +1,346 @@
+"""Perception tests: metric geometry, transforms, invalid data, uncertainty, synchronisation, association
+(cross-view, ambiguity, per-video track ids), moved/missing objects, freshness, memory contract, live adapter.
+All inputs are explicit synthetic fixtures (ray-cast boxes); no SAM 3 weights or simulator needed."""
+import json
+import os
+
+import numpy as np
+import pytest
+
+from crossbot.perception import (CameraIntrinsics, DepthModel, Detection2D, FrameRejected, ObjectAssociator,
+                                 PerceptionPipeline, PipelineConfig, RGBDFrame, measure_object)
+from crossbot.perception.adapters.ros_live import CameraRig, LiveRGBDAssembler
+from crossbot.perception.concepts import concepts_from_task
+from crossbot.perception.memory_contract import validate
+from crossbot.perception.sync import RGBDPairer, TransformBuffer, check_frame
+from crossbot.perception.visibility import OCCLUDED, VISIBLE_CLEAR, visibility
+
+K = CameraIntrinsics(200.0, 200.0, 80.0, 60.0, 160, 120)
+DM = DepthModel(min_m=0.195, max_m=6.0, depth_fx_px=200.0)
+
+
+def look_at(eye, target, up=(0, 0, 1)):
+    """Colour optical frame (+Z forward, +Y down) at eye looking at target, in map coordinates."""
+    eye, target, up = map(lambda v: np.asarray(v, float), (eye, target, up))
+    z = target - eye; z /= np.linalg.norm(z)
+    x = np.cross(z, up); x /= np.linalg.norm(x)
+    y = np.cross(z, x)
+    T = np.eye(4); T[:3, :3] = np.stack([x, y, z], 1); T[:3, 3] = eye
+    return T
+
+
+def render(T, boxes, K=K, floor=True):
+    """Ray-cast axis-aligned boxes (and a floor z=0). Returns depth (z along optical axis), label map (-1 floor/none)."""
+    v, u = np.mgrid[0:K.height, 0:K.width]
+    d_cam = np.stack([(u - K.cx) / K.fx, (v - K.cy) / K.fy, np.ones_like(u, float)], -1).reshape(-1, 3)
+    R, o = T[:3, :3], T[:3, 3]
+    d = d_cam @ R.T
+    tbest = np.full(len(d), np.inf); lab = np.full(len(d), -1)
+    for k, (lo, hi) in enumerate(boxes):
+        lo, hi = np.asarray(lo, float), np.asarray(hi, float)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            t1 = (lo - o) / d; t2 = (hi - o) / d
+        tn = np.nanmax(np.minimum(t1, t2), 1); tf = np.nanmin(np.maximum(t1, t2), 1)
+        hit = (tn <= tf) & (tf > 0) & (tn > 0) & (tn < tbest)
+        tbest[hit] = tn[hit]; lab[hit] = k
+    if floor:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            tf_ = -o[2] / d[:, 2]
+        hit = (tf_ > 0) & (tf_ < tbest)
+        tbest[hit] = tf_[hit]; lab[hit] = -2
+    z = np.where(np.isfinite(tbest), tbest, 0.0)          # d_cam has unit z -> t equals optical depth
+    return z.reshape(K.height, K.width).astype(np.float32), lab.reshape(K.height, K.width)
+
+
+def frame(T, depth, rgb=None, t=0.0, robot="g1", sensor="head", pose_t=None, sigma=0.0):
+    rgb = rgb if rgb is not None else np.full((K.height, K.width, 3), 128, np.uint8)
+    return RGBDFrame(robot, sensor, t, "sim", rgb, depth, K, T, t if pose_t is None else pose_t, "world",
+                     f"{sensor}_color_optical_frame", t, DM, sigma, {"kind": "test"})
+
+
+def colored(lab, colors):
+    rgb = np.full(lab.shape + (3,), 120, np.uint8)
+    for k, c in colors.items():
+        rgb[lab == k] = c
+    return rgb
+
+
+def det(mask, concept="cup", score=0.9, ns=None, tid=None):
+    ys, xs = np.nonzero(mask)
+    return Detection2D(concept, score, (float(xs.min()), float(ys.min()), float(xs.max()), float(ys.max())), mask, ns, tid, "fixture")
+
+
+# ----------------------------------------------------------------------------------------------- metric geometry
+def test_fronto_parallel_plane_centroid_and_extent():
+    z = np.zeros((K.height, K.width), np.float32); z[40:80, 60:100] = 1.2
+    m = z > 0
+    g = measure_object(z, K, m, np.eye(4), DM, erode_px=0)
+    assert g["measured"]
+    # pixels 60..99 / 40..79 -> mean u 79.5, v 59.5
+    np.testing.assert_allclose(g["centroid"], [(79.5 - 80) * 1.2 / 200, (59.5 - 60) * 1.2 / 200, 1.2], atol=1e-6)
+    np.testing.assert_allclose(g["extent"][:2], [39 * 1.2 / 200 * 0.96, 39 * 1.2 / 200 * 0.96], rtol=0.05)
+
+
+def test_box_in_map_frame_with_offset_and_rotation():
+    box = ((0.9, -0.1, 0.0), (1.1, 0.1, 0.30))            # top face centre (1.0, 0, 0.30)
+    T = look_at((1.0, 0.0, 1.5), (1.0, 0.001, 0.0))        # straight down from 1.2 m above the top
+    depth, lab = render(T, [box])
+    g = measure_object(depth, K, lab == 0, T, DM, erode_px=1)
+    assert g["measured"] and "mixed_depth_layers" not in g["quality"]
+    np.testing.assert_allclose(g["centroid"], [1.0, 0.0, 0.30], atol=0.004)
+    # 2-98 percentile + 1 px erosion: extent is a slight underestimate (lower-bound flavour)
+    assert 0.17 <= g["extent"][0] <= 0.205 and 0.17 <= g["extent"][1] <= 0.205
+
+
+def test_oblique_view_matches_and_known_plane_offset():
+    box = ((0.9, -0.1, 0.0), (1.1, 0.1, 0.30))
+    T = look_at((0.2, -0.6, 1.0), (1.0, 0.0, 0.2))
+    depth, lab = render(T, [box])
+    g = measure_object(depth, K, lab == 0, T, DM, erode_px=1)
+    assert g["measured"]
+    # visible-surface centroid lies inside the box and nearer the camera than the volumetric centre
+    c = g["centroid"]
+    assert 0.88 <= c[0] <= 1.11 and -0.11 <= c[1] <= 0.11 and 0.0 <= c[2] <= 0.31
+    assert np.linalg.norm(c - T[:3, 3]) < np.linalg.norm(np.array([1.0, 0, 0.15]) - T[:3, 3])
+
+
+def test_invalid_depth_and_out_of_range_are_not_measured():
+    z = np.zeros((K.height, K.width), np.float32); m = np.zeros_like(z, bool); m[40:80, 60:100] = True
+    assert not measure_object(z, K, m, np.eye(4), DM)["measured"]
+    z[:] = np.nan
+    assert "insufficient_valid_depth" in measure_object(z, K, m, np.eye(4), DM)["quality"]
+    z[:] = 0.10                                            # closer than D435i min-Z
+    assert not measure_object(z, K, m, np.eye(4), DM)["measured"]
+    assert "empty_mask" in measure_object(z, K, np.zeros_like(m), np.eye(4), DM)["quality"]
+
+
+def test_mask_bleed_into_background_is_rejected_by_robust_depth():
+    z = np.full((K.height, K.width), 2.0, np.float32); z[40:80, 60:100] = 0.8
+    m = np.zeros_like(z, bool); m[36:84, 56:104] = True     # mask 4 px too large on each side
+    g = measure_object(z, K, m, np.eye(4), DM, erode_px=0)
+    assert g["centroid"][2] == pytest.approx(0.8, abs=1e-6)
+    m2 = np.zeros_like(m); m2[20:100, 60:100] = True        # half background
+    g2 = measure_object(z, K, m2, np.eye(4), DM, erode_px=0)
+    assert "mixed_depth_layers" in g2["quality"] and g2["centroid"][2] == pytest.approx(0.8, abs=1e-6)
+
+
+def test_uncertainty_grows_with_range_and_pose_sigma():
+    def sig(depth_val, pose=0.0, size=40, key="cov"):
+        z = np.zeros((K.height, K.width), np.float32); z[60 - size // 2:60 + size // 2, 80 - size // 2:80 + size // 2] = depth_val
+        g = measure_object(z, K, z > 0, np.eye(4), DM, erode_px=0, pose_sigma_m=pose)
+        return float(np.sqrt(np.max(np.diag(g[key]))))
+    assert sig(2.5) > sig(0.6)   # includes the view-dependence term (same object size in pixels -> larger at range)
+    assert sig(1.0, pose=0.02, key="cov_measurement") > 0.019
+    assert sig(1.0, size=12, key="cov_measurement") > sig(1.0, size=40, key="cov_measurement")   # fewer points
+    assert sig(2.5, key="cov_measurement") > sig(0.6, key="cov_measurement")                     # stereo z^2 noise
+    assert DM.sigma_z(np.array([2.0]))[0] == pytest.approx(4 * 0.08 / (200 * 0.05))
+
+
+def test_border_mask_flags_lower_bound_extent():
+    z = np.full((K.height, K.width), 1.0, np.float32); m = np.zeros_like(z, bool); m[0:30, 0:30] = True
+    g = measure_object(z, K, m, np.eye(4), DM)
+    assert g["extent_lower_bound"] and "mask_touches_image_border" in g["quality"]
+
+
+# ----------------------------------------------------------------------------------------------- frame checks / sync
+def test_frame_rejections():
+    T = look_at((0, 0, 1.0), (0.001, 0, 0))
+    depth, _ = render(T, [])
+    with pytest.raises(FrameRejected):
+        check_frame(frame(T, depth, t=1.0, pose_t=1.05))                       # pose not at capture time
+    with pytest.raises(FrameRejected):
+        check_frame(frame(T, depth[:, :100]))                                   # depth not registered
+    bad = T.copy(); bad[:3, :3] *= 1.1
+    with pytest.raises(FrameRejected):
+        check_frame(frame(bad, depth))
+    p = PerceptionPipeline(cfg=PipelineConfig(save_artifacts=False))
+    r = p.process(frame(T, depth, t=1.0, pose_t=1.2), ["cup"], detections=[])
+    assert r["rejected"] and not r["observations"] and len(p.rejected) == 1
+
+
+def test_transform_buffer_interpolates_never_extrapolates():
+    tb = TransformBuffer(max_gap_s=0.2)
+    A = look_at((0, 0, 1), (1, 0, 1)); B = A.copy(); B[:3, 3] += [0.2, 0, 0]
+    tb.add("map", "cam", 1.0, A); tb.add("map", "cam", 1.1, B)
+    np.testing.assert_allclose(tb.lookup("map", "cam", 1.05)[:3, 3], [0.1, 0, 1], atol=1e-9)
+    with pytest.raises(FrameRejected):
+        tb.lookup("map", "cam", 1.2)
+    tb.add("map", "cam", 2.0, B)
+    with pytest.raises(FrameRejected):
+        tb.lookup("map", "cam", 1.5)                                            # gap 0.9 s > 0.2 s
+
+
+def test_rgbd_pairer_pairs_by_stamp_and_drops_stale():
+    p = RGBDPairer(slop_s=0.005, horizon_s=0.2)
+    assert p.push_color(1.000, "c1") == []
+    out = p.push_depth(1.003, "d1")
+    assert out and out[0][1] == "c1" and out[0][3] == "d1"
+    p.push_color(2.0, "c2"); p.push_depth(2.02, "d2")                          # 20 ms apart -> never paired
+    p.push_color(3.0, "c3")
+    assert p.stats["paired"] == 1 and p.stats["dropped_color"] + p.stats["dropped_depth"] >= 2
+
+
+# ----------------------------------------------------------------------------------------------- association
+CUP_A = ((0.95, -0.05, 0.0), (1.05, 0.05, 0.12))
+CUP_B = ((1.45, 0.45, 0.0), (1.55, 0.55, 0.12))
+
+
+def observe(p, T, boxes, colors, which, t, robot="g1", sensor="head", ns=None, tid=None, concept="cup"):
+    depth, lab = render(T, boxes)
+    f = frame(T, depth, colored(lab, colors), t=t, robot=robot, sensor=sensor)
+    dets = [det(lab == k, concept, ns=ns, tid=None if tid is None else tid[k]) for k in which if (lab == k).sum() > 50]
+    return p.process(f, [concept], detections=dets)
+
+
+def test_same_object_from_two_robots_and_views_gets_one_entity():
+    p = PerceptionPipeline(cfg=PipelineConfig(save_artifacts=False))
+    r1 = observe(p, look_at((0.2, -0.5, 1.2), (1.0, 0, 0.06)), [CUP_A], {0: (200, 30, 30)}, [0], 1.0, "g1", "head")
+    r2 = observe(p, look_at((1.8, 0.4, 0.9), (1.0, 0, 0.06)), [CUP_A], {0: (200, 30, 30)}, [0], 1.5, "go2", "front")
+    a1, a2 = r1["associations"][0], r2["associations"][0]
+    assert a1.decision == "new" and a2.decision == "matched" and a1.entity_id == a2.entity_id
+    ent = p.assoc.entities[a1.entity_id]
+    assert {("g1", "head"), ("go2", "front")} <= ent.observers
+
+
+def test_per_video_track_ids_are_not_global_ids():
+    p = PerceptionPipeline(cfg=PipelineConfig(save_artifacts=False))
+    T = look_at((1.2, -1.0, 1.2), (1.2, 0.2, 0.06))
+    r1 = observe(p, T, [CUP_A], {0: (200, 30, 30)}, [0], 1.0, ns="sam3video:seqA:cup", tid={0: 1})
+    r2 = observe(p, T, [CUP_B], {0: (30, 30, 200)}, [0], 2.0, ns="sam3video:seqB:cup", tid={0: 1})
+    assert r1["associations"][0].entity_id != r2["associations"][0].entity_id
+
+
+def test_ambiguity_explicit_entities():
+    """Deterministic version: two remembered cups 4 cm apart, observation exactly between them."""
+    from crossbot.perception.association import Entity
+    from crossbot.perception.types import ObjectObservation
+    a = ObjectAssociator()
+    S = np.eye(3) * 0.03 ** 2
+    for k, x in enumerate((0.98, 1.02)):
+        a.entities[f"e{k}"] = Entity(f"e{k}", "cup", np.array([x, 0, 0.1]), S.copy(), None, 0.0, 0.0)
+    o = ObjectObservation("obs_x", "g1", "head", 1.0, "sim", "world", "f", "cup", 0.9, (0, 0, 1, 1), None, None,
+                          (1.0, 0.0, 0.1), tuple(map(tuple, S)), (0.1, 0.1, 0.1), False, 100, 100, 100, 1.0, 1.0, (), True)
+    r = a.associate(o, None)
+    assert r.decision == "unresolved" and r.entity_id is None and {c["entity_id"] for c in r.candidates} == {"e0", "e1"}
+
+
+def test_missing_only_when_visible_and_moved_detected():
+    p = PerceptionPipeline(cfg=PipelineConfig(save_artifacts=False))
+    T = look_at((1.2, -1.0, 1.2), (1.2, 0.2, 0.06))
+    r = observe(p, T, [CUP_A], {0: (200, 30, 30)}, [0], 1.0)
+    eid = r["associations"][0].entity_id
+    # occluder between camera and cup: not evidence of absence
+    occl = ((0.9, -0.5, 0.0), (1.1, -0.35, 0.6))
+    for t in (2.0, 3.0, 4.0):
+        observe(p, T, [occl], {0: (90, 90, 90)}, [], t)
+    assert p.assoc.entities[eid].status == "active"
+    # clear view, cup gone: missing after two clear views
+    for t in (5.0, 6.0):
+        observe(p, T, [], {}, [], t)
+    assert p.assoc.entities[eid].status == "missing"
+    # same-looking cup appears 0.7 m away -> moved (old position confirmed empty)
+    r = observe(p, T, [CUP_B], {0: (200, 30, 30)}, [0], 7.0)
+    a = r["associations"][0]
+    assert a.decision == "moved" and a.entity_id == eid
+    assert any(e["kind"] == "moved" and e["entity_id"] == eid for e in p.assoc.events)
+
+
+def test_visibility_classifies_occlusion():
+    T = look_at((1.2, -1.0, 1.2), (1.2, 0.2, 0.06))
+    occl = ((0.9, -0.5, 0.0), (1.1, -0.35, 0.6))
+    d0, _ = render(T, []); d1, _ = render(T, [occl])
+    assert visibility(frame(T, d0), (1.0, 0.0, 0.06))["status"] == VISIBLE_CLEAR
+    assert visibility(frame(T, d1), (1.0, 0.0, 0.06))["status"] == OCCLUDED
+
+
+def test_freshness_gating():
+    p = PerceptionPipeline(cfg=PipelineConfig(save_artifacts=False))
+    observe(p, look_at((0.2, -0.5, 1.2), (1.0, 0, 0.06)), [CUP_A], {0: (200, 30, 30)}, [0], 1.0)
+    assert len(p.assoc.query("cup", now_s=10.0)) == 1
+    assert p.assoc.query("cup", now_s=1000.0) == []
+    assert len(p.assoc.query("cup", now_s=1000.0, include_stale=True)) == 1
+
+
+def test_artifacts_and_memory_records(tmp_path):
+    pytest.importorskip("cv2")
+    p = PerceptionPipeline(cfg=PipelineConfig(out_dir=str(tmp_path)))
+    r = observe(p, look_at((0.2, -0.5, 1.2), (1.0, 0, 0.06)), [CUP_A], {0: (200, 30, 30)}, [0], 1.0)
+    p.flush_entities(2.0)
+    assert os.path.exists(os.path.join(r["dir"], "overlay.png")) and os.path.exists(os.path.join(r["dir"], "cloud_00.npz"))
+    recs = [json.loads(l) for l in open(tmp_path / "memory_ingest.jsonl")]
+    kinds = {x["kind"] for x in recs}
+    assert {"observation", "entity", "event"} <= kinds and all(not validate(x) for x in recs)
+    o = [x for x in recs if x["kind"] == "observation"][0]
+    assert o["point"]["crs"] == "cartesian-3d" and o["units"]["centroid_m"] == "m" and o["map_frame"] == "world"
+    cloud = np.load(os.path.join(r["dir"], "cloud_00.npz"))
+    assert cloud["xyz_m"].shape[1] == 3 and np.all((cloud["xyz_m"][:, 2] > -0.005) & (cloud["xyz_m"][:, 2] < 0.125))
+
+
+def test_rgb_only_detection_is_not_measured():
+    T = look_at((0.2, -0.5, 1.2), (1.0, 0, 0.06))
+    _, lab = render(T, [CUP_A])
+    f = frame(T, None)
+    p = PerceptionPipeline(cfg=PipelineConfig(save_artifacts=False))
+    r = p.process(f, ["cup"], detections=[det(lab == 0)])
+    o, a = r["observations"][0], r["associations"][0]
+    assert not o.measured and o.centroid_m is None and a.decision == "not_measured" and "rgb_only_no_depth" in o.quality
+
+
+# ----------------------------------------------------------------------------------------------- live adapter
+def test_live_assembler_uses_capture_time_tf_and_rejects():
+    seen = []
+
+    def tf(parent, child, t):
+        if t > 5:
+            raise RuntimeError("extrapolation into the future")
+        seen.append(t); T = np.eye(4); T[0, 3] = t; return T
+    rig = CameraRig("g1", "head_d435i", "/c", "/d", "/i", "camera_color_optical_frame", "map")
+    a = LiveRGBDAssembler(rig, tf, max_out=2)
+    rgb = np.zeros((120, 160, 3), np.uint8); dep = np.full((120, 160), 1000, np.uint16)
+    a.on_color(1.0, "camera_color_optical_frame", rgb)
+    assert a.pop() is None and a.stats["rejected"] == 0
+    a.on_depth(1.002, "camera_color_optical_frame", dep)
+    assert a.stats["rejected"] == 1                                              # no camera_info yet
+    a.on_info(K)
+    a.on_color(2.0, "camera_color_optical_frame", rgb); a.on_depth(2.001, "camera_color_optical_frame", dep)
+    f = a.pop()
+    assert f is not None and f.T_map_optical[0, 3] == 2.0 and seen[-1] == 2.0 and f.depth_m[0, 0] == pytest.approx(1.0)
+    check_frame(f, max_depth_dt_s=0.005)
+    a.on_color(6.0, "camera_color_optical_frame", rgb); a.on_depth(6.0, "camera_color_optical_frame", dep)
+    assert a.pop() is None and "tf" in a.stats["reasons"]
+    a.on_depth(7.0, "camera_depth_optical_frame", dep)                          # unaligned depth refused
+    assert "depth frame_id" in a.stats["reasons"]
+    for t in (8.0, 8.1, 8.2):
+        a.tf_lookup = lambda p_, c_, t_: np.eye(4)
+        a.on_color(t, "camera_color_optical_frame", rgb); a.on_depth(t, "camera_color_optical_frame", dep)
+    assert len(a.out) == 2 and a.stats["dropped_out"] == 1
+
+
+def test_pilot_adapter_reads_recording_without_truth(tmp_path):
+    cv2 = pytest.importorskip("cv2")
+    from crossbot.perception.adapters.recordings import iter_pilot_frames
+    run = tmp_path / "run"; (run / "frames" / "g1_head_d435i").mkdir(parents=True)
+    meta = {"git_head": "x", "cameras": {"g1_head_d435i": {"K": {"color": {"fx": 200, "fy": 200, "cx": 80, "cy": 60}}}}}
+    (run / "meta.json").write_text(json.dumps(meta))
+    rows = []
+    for i in range(3):
+        T = look_at((0.1 * i, 0, 1.2), (0.1 * i + 0.001, 0, 0)).tolist()
+        cv2.imwrite(str(run / "frames" / "g1_head_d435i" / f"{i:06d}_rgb.png"), np.zeros((120, 160, 3), np.uint8))
+        cv2.imwrite(str(run / "frames" / "g1_head_d435i" / f"{i:06d}_aligned.png"), np.full((120, 160), 1200, np.uint16))
+        cv2.imwrite(str(run / "frames" / "g1_head_d435i" / f"{i:06d}_truth.png"), np.full((120, 160), 9999, np.uint16))
+        rows.append({"cam": "g1_head_d435i", "idx": i, "sim_t": 0.1 * i, "files": {"rgb": f"{i:06d}_rgb.png", "aligned": f"{i:06d}_aligned.png", "truth": f"{i:06d}_truth.png"}, "T_world_optical": T})
+    (run / "frames" / "index.jsonl").write_text("\n".join(json.dumps(r) for r in rows))
+    fr = list(iter_pilot_frames(str(run), "g1_head_d435i"))
+    assert len(fr) == 3 and fr[0].robot_id == "g1" and float(fr[1].depth_m.max()) == pytest.approx(1.2)
+    assert fr[1].pose_sigma_m == pytest.approx(0.05) and "truth" not in json.dumps(fr[1].source)
+    check_frame(fr[1])
+
+
+def test_concepts_from_task_default_and_vlm():
+    assert concepts_from_task("bring coffee")["source"] == "default"
+
+    class V:
+        def json(self, prompt, images=None, kind=""):
+            return {"concepts": ["Coffee Cup", "serving tray", "go to the door!!", "x" * 80]}
+    r = concepts_from_task("bring coffee", V())
+    assert r["source"] == "vlm" and r["concepts"][:2] == ["coffee cup", "serving tray"] and all(len(c) <= 40 for c in r["concepts"])

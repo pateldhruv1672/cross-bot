@@ -1,0 +1,23 @@
+# Official Meta SAM 3 pins for crossbot/perception (docs/PERCEPTION.md). Verified 2026-11-11 on the DGX Spark (GB10).
+code:
+  repo: https://github.com/facebookresearch/sam3
+  commit: f92a5efc4001ebfe9d050d43e61f6fb10e02d73c      # 2026-11-10, includes SAM 3.1 code; we use the SAM 3 checkpoint
+  checkout: ~/Dhruv/third_party/sam3                       # editable install into the isolated env
+  license: "SAM License (last updated 2025-11-19), see LICENSE in the repo; not MIT despite the pyproject classifier"
+weights:
+  hf_repo: facebook/sam3                                   # gated (manual approval); access already granted to HF user dhruv1672
+  revision: 3c879f39826c281e95690f02c7821c4de09afae7
+  file: sam3.pt
+  bytes: 3450062241
+  sha256: 9999e2341ceef5e136daa386eecb55cb414446a00ac2b55eb2dfd2f7c3cf8c9e
+  token: HF_TOKEN (saved Mana key; injected per command, never written to disk or logs)
+  alternative: facebook/sam3.1 (sam3.1_multiplex.pt, Object Multiplex tracker) - not used/evaluated here
+env:
+  path: ~/Dhruv/envs/sam3                                  # uv venv, Python 3.12; isolated from Isaac and .venv_crossbot
+  torch: 2.10.0+cu130                                      # download.pytorch.org/whl/cu130 aarch64; runs GB10 sm_121 via sm_120 cubins (warning only)
+  requirements: configs/perception/requirements-sam3.txt
+  setup: tools/perception/setup_sam3_env.sh
+inference:
+  image_confidence: 0.4
+  video_output_prob_thresh: 0.5
+  autocast: bfloat16

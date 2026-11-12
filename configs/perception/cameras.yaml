@@ -1,0 +1,22 @@
+# RGB-D rigs for the live ROS 2 adapter (crossbot/perception/adapters/ros_live.py). Colour + colour-ALIGNED depth +
+# colour camera_info; pose looked up with tf2 at the colour header stamp in map_frame. Keep every D435i rig.
+rigs:
+  - {robot_id: g1, sensor_id: head_d435i, map_frame: map, optical_frame: camera_color_optical_frame,
+     color_topic: /camera/camera/color/image_raw, depth_topic: /camera/camera/aligned_depth_to_color/image_raw,
+     info_topic: /camera/camera/color/camera_info,
+     status: "realsense-ros default names per docs/SENSORS.md (torso_link->d435_link); not yet published by the sim pilot"}
+  - {robot_id: go2, sensor_id: front_d435i, map_frame: map, optical_frame: camera_color_optical_frame,
+     color_topic: /camera/camera/color/image_raw, depth_topic: /camera/camera/aligned_depth_to_color/image_raw,
+     info_topic: /camera/camera/color/camera_info,
+     status: "user-added D435i, mount ESTIMATE base->d435_link 0.30 0 0.10 (docs/SENSORS.md); needs its own namespace/domain from the G1 camera"}
+  - {robot_id: xarm_bimanual, sensor_id: left_wrist, map_frame: world, optical_frame: left_wrist_color_optical_frame,
+     color_topic: /left_wrist/color/image_raw, depth_topic: /left_wrist/aligned_depth_to_color/image_raw,
+     info_topic: /left_wrist/color/camera_info, status: "xArm twin topics (camera_stream.py / sim_node.py, ROS_DOMAIN_ID 43)"}
+  - {robot_id: xarm_bimanual, sensor_id: right_wrist, map_frame: world, optical_frame: right_wrist_color_optical_frame,
+     color_topic: /right_wrist/color/image_raw, depth_topic: /right_wrist/aligned_depth_to_color/image_raw,
+     info_topic: /right_wrist/color/camera_info, status: "xArm twin topics"}
+  - {robot_id: xarm_bimanual, sensor_id: bird_eye, map_frame: world, optical_frame: bird_eye_color_optical_frame,
+     color_topic: /bird_eye/color/image_raw, depth_topic: /bird_eye/aligned_depth_to_color/image_raw,
+     info_topic: /bird_eye/color/camera_info, status: "xArm twin topics"}
+# A shared map frame across robots (map <-> world for the xArm cell) is required before cross-robot association; until
+# the localisation workstream publishes it, observations in different frames are never associated.
