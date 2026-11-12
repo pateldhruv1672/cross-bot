@@ -70,7 +70,7 @@ def cmd_segment(a):
         z = np.load(ep / "frames" / f"{i:06d}.npz")
         for cam in ev.CAMS:
             fw, fc = cache / f"{i:06d}_{cam}_whole.npz", cache / f"{i:06d}_{cam}_crop.npz"
-            if fw.exists() and fc.exists() and not a.force:
+            if fw.exists() and fc.exists() and (cache / f"{i:06d}_{cam}_hcrop.npz").exists() and not a.force:
                 continue
             if conn is None:
                 conn = ev.Sam3Conn(a.port, key)
@@ -85,6 +85,14 @@ def cmd_segment(a):
                 _save(fc, rc["dets"], list(crop.shape[:2]), {"box": list(box), "scale": s, "latency_s": rc["latency_s"]})
             else:
                 _save(fc, [], [1, 1], {"box": None})
+            fh = cache / f"{i:06d}_{cam}_hcrop.npz"
+            hb = O.handle_roi_box(whole)
+            if hb is not None:
+                hc, hs_ = O.crop_upscale(rgb, hb)
+                rh = conn.segment(hc, list(O.HANDLE_CROP_PROMPTS))
+                _save(fh, rh["dets"], list(hc.shape[:2]), {"box": list(hb), "scale": hs_, "latency_s": rh["latency_s"]})
+            else:
+                _save(fh, [], [1, 1], {"box": None})
             n += 1
             if n % 9 == 0:
                 conn.close(); conn = None; time.sleep(0.5); print(f"  {n} images", flush=True)
@@ -93,15 +101,22 @@ def cmd_segment(a):
     print("SEGMENT_DONE", flush=True)
 
 
-def frame_candidates(cache, i, cam, frame):
+def frame_candidates(cache, i, cam, frame, names=O.CANDIDATES):
     whole, _ = _load(cache / f"{i:06d}_{cam}_whole.npz")
     crop, ex = _load(cache / f"{i:06d}_{cam}_crop.npz")
+    hf = cache / f"{i:06d}_{cam}_hcrop.npz"
+    hcrop, hex_ = _load(hf) if hf.exists() else ([], {"box": None})
 
     def crop_dets(box):
         if ex.get("box") is None or tuple(ex["box"]) != tuple(box):
             return []
         return [dict(d, mask=O.uncrop_mask(d["mask"], box, ex["scale"], frame.depth_m.shape)) for d in crop]
-    return {c: O.candidate_masks(c, frame, whole, crop_dets) for c in O.CANDIDATES}
+
+    def handle_crop_dets(box):
+        if hex_.get("box") is None or tuple(hex_["box"]) != tuple(box):
+            return []
+        return [dict(d, mask=O.uncrop_mask(d["mask"], box, hex_["scale"], frame.depth_m.shape)) for d in hcrop]
+    return {c: O.candidate_masks(c, frame, whole, crop_dets, handle_crop_dets) for c in names}
 
 
 def deploy(frame, cands, spec, limit=4):
@@ -113,6 +128,9 @@ def deploy(frame, cands, spec, limit=4):
         except (FrameRejected, ValueError, np.linalg.LinAlgError) as e:
             tried.append({"concept": d["concept"], "err": type(e).__name__}); continue
         g = gate_target(frame, d["mask"], o, spec)
+        if d.get("position_world") is not None:            # candidate-defined point (e.g. twin-tip midpoint), label-free
+            T = o.T_np.copy(); T[:3, 3] = np.asarray(d["position_world"], float)
+            o = dataclasses.replace(o, T=tuple(tuple(float(v) for v in row) for row in T))
         tried.append({"concept": d["concept"], "accepted": g.accepted, "reasons": list(g.reasons)})
         if g.accepted:
             return o, tried

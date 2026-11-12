@@ -680,3 +680,41 @@ The simulator harness (`docs/assets/perception/outlet_v2/harness/`) wires this p
   - C0 behaved as in Phase A.
 - **Outlet readiness stays OFF.**
 - **Next candidates need a new pre-registration revision** and a training-plus-held-out capture with an exclusive GPU. Examples: a portafilter ROI from a different prompt or from geometry such as the brew-group region below the machine head; a spout-tip step on that ROI.
+
+
+### Outlet v3 package (offline; capture NOT run)
+
+**1. Home move in joint space.** `capture_protocol.joint_path`, `path_report` and `same_branch` (tests).
+- The arm goes home by a straight joint-space path to the fixed HOME joint vector, with every waypoint collision-checked against the physical boxes and the other arm. It never uses a gripper-pose goal, so it ends in the same IK branch by construction.
+- A pose-equivalent configuration in a different branch is *not* accepted as home (tested).
+- If the path collides or tracking fails, the viewpoint gets the logged, evaluation-only reset.
+- Harness: `docs/assets/perception/outlet_v3/harness/` (`outlet_patch_v3.py`, `outlet_capture_v3.py`).
+
+**2. New candidates, developed on run-1 TRAINING frames only.** These are the 17 valid training viewpoints. The run-1 held-out bursts were not touched.
+- **Steam-wand hypothesis: confirmed visually.** C1's `spout` masks lie on the steam wand's bent tube, and `metal nozzle` on the wand. Those are the 88–174 mm wrong-location accepts.
+- **Training prompt study** (15 prompts):
+  - SAM 3 never returns a portafilter, basket or group-head mask.
+  - `black handle` / `handle` are found on all 34 visible frames. They also hit the steam-wand knob.
+  - `steam wand` fires on only 3 of 34 frames, so a prompt-based wand rejection would be unreliable.
+- **Handle crop:** upscaling a crop around the handle masks and prompting `metal tip` segments the **two spout tips separately**, about 19–20 mm apart. Each tip sits about 10 mm from the outlet point, and no single tip is within 10 mm.
+- **New candidates:**
+  - `C6_handle_crop`: the `metal tip` masks from the handle crop.
+  - `C7_handle_crop_tip`: C6 reduced to its lowest compact depth cluster.
+  - `C8_twin_tip`: a pair of tips 12–30 mm apart horizontally and within 6 mm in height; the outlet is their midpoint. It refuses when there is no pair or when pairs are ambiguous. The pairing itself rejects the steam wand.
+  - `C9_twin_tip_zoff`: C8 with a gravity-frame offset of −6.1 mm, fitted on training.
+- **In-sample development numbers (not validation):**
+  - Twin midpoint: 31/34 visible training frames within 10 mm (5.4–8.1 mm), 0 wrong-location accepts, 0/205 negatives, with the occluded-boundary check off.
+  - With the frozen gate, every twin mask is refused (`occluded_boundary`). That is why the gate grid now includes `occl050` and `occl_off`, to be chosen on training only.
+
+**3. Pre-registration revision 3** (`docs/assets/perception/outlet_v3/prereg.json`):
+- **Viewpoints:** 51 in total, 18 training and 33 held-out. They are greedy fresh poses around the region where run-1 saw the outlet, plus negative views.
+- **Independence:** every r3 pose is independent (30 mm and 5°) of every prior Phase A and r2 planned pose, and of each other. The 33 held-out poses are 33 planned independent groups.
+- **Candidates:** C0–C3 and C6–C9.
+- **Gate grid:** frozen, ext60, occl050 and occl_off.
+- **Selection:** candidate and gate variant are chosen on the new capture's training views only.
+- **Bar, unchanged:** ≥ 10 independent visible held-out groups, ≥ 80 % within 10 mm, and 0 negative or wrong-location accepts. Fewer groups means inconclusive.
+- **Outlet readiness stays OFF.**
+
+**4. Capture placement.**
+- `spark_isaac` is **not equivalent**. The Spark `datagen-pipeline` (`d8c655b`) differs from the laptop capture tree (`c1f6561` plus its uncommitted state): 43 files differ, 74 are Spark-only and 545 are laptop-only, including the simready station assets (`spark_vs_laptop_datagen.json`).
+- So the capture needs the laptop GPU exclusively, with both laptop slots free, and is never preempted. The integrity rule screens it before scoring.

@@ -58,3 +58,34 @@ def test_candidates_use_only_their_prompts_and_top_roi():
     assert O.candidate_masks("C2_roi_crop", None, dets[:2], crop) == []        # no ROI -> nothing, no fallback
     with pytest.raises(ValueError):
         O.candidate_masks("C9", None, dets)
+
+
+
+def _frame_horizontal(depth):
+    return frame_looking_horizontally(depth)
+
+
+def test_twin_tip_pairs_two_tips_and_refuses_singletons_and_ambiguity():
+    H, W = 480, 848; z = np.full((H, W), np.nan, np.float32)
+    # camera at z=1.0 looking along +x; image right = world -y; depth 0.30 m
+    a = np.zeros((H, W), bool); a[230:240, 400:410] = True
+    b = np.zeros((H, W), bool); b[230:240, 425:435] = True            # 25 px * 0.30/400 = 18.75 mm apart
+    z[a | b] = 0.30
+    f = _frame_horizontal(z)
+    out = O.twin_tip(f, [{"score": 0.7, "mask": a}, {"score": 0.6, "mask": b}])
+    assert len(out) == 1 and 0.012 <= out[0]["twin"]["sep_m"] <= 0.030
+    mid = np.asarray(out[0]["position_world"])
+    assert mid[0] == pytest.approx(0.30)                                            # 0.30 m in front of the camera
+    assert np.allclose(mid, (np.median(O.backproject(f, a)[0], 0) + np.median(O.backproject(f, b)[0], 0)) / 2)
+    assert O.twin_tip(f, [{"score": 0.7, "mask": a}]) == []                       # a single tip is refused
+    far = np.zeros((H, W), bool); far[230:240, 600:610] = True; z[far] = 0.30   # 150 mm away: not a twin
+    assert O.twin_tip(_frame_horizontal(z), [{"score": 0.7, "mask": a}, {"score": 0.6, "mask": far}]) == []
+    c = np.zeros((H, W), bool); c[100:110, 425:435] = True; z[c] = 0.30          # second, vertically distant pair member
+    d = np.zeros((H, W), bool); d[100:110, 400:410] = True; z[d] = 0.30
+    amb = O.twin_tip(_frame_horizontal(z), [{"score": 0.7, "mask": a}, {"score": 0.6, "mask": b},
+                                             {"score": 0.65, "mask": c}, {"score": 0.62, "mask": d}])
+    assert amb == []                                                              # two disagreeing pairs -> ambiguous
+
+
+def test_twin_z_offset_is_gravity_only_training_fit():
+    assert O.TWIN_Z_OFFSET_M == pytest.approx(-0.0061)

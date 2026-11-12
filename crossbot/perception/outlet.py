@@ -24,8 +24,24 @@ C0_PROMPTS = ("coffee spout", "coffee outlet")
 C1_PROMPTS = ("portafilter spout", "spout", "coffee spout tip", "metal nozzle")
 ROI_PROMPTS = ("portafilter",)
 CROP_PROMPTS = ("spout", "portafilter spout", "nozzle")
-WHOLE_IMAGE_PROMPTS = C0_PROMPTS + C1_PROMPTS + ROI_PROMPTS
-CANDIDATES = ("C0_base", "C1_prompts", "C2_roi_crop", "C3_roi_tip")
+WHOLE_IMAGE_PROMPTS = C0_PROMPTS + C1_PROMPTS + ROI_PROMPTS + ("black handle", "handle", "coffee machine handle")
+HANDLE_PROMPTS = ("black handle", "handle", "coffee machine handle")
+HANDLE_CROP_PROMPTS = ("metal tip",)
+HANDLE_CROP_EXPAND = 2.5
+CANDIDATES = ("C0_base", "C1_prompts", "C2_roi_crop", "C3_roi_tip", "C6_handle_crop", "C7_handle_crop_tip", "C8_twin_tip",
+              "C9_twin_tip_zoff")
+TWIN_Z_OFFSET_M = -0.0061  # run-1 TRAINING fit: median (twin midpoint z - outlet z) = +6.1 mm over 31 visible training frames
+                           # (tip-surface centroid sits above the opening); gravity frame only, no x/y correction
+# Twin-tip rule (double-spout portafilter class prior): two tip masks whose robust 3D centroids are 12-30 mm apart
+# horizontally and within 6 mm in height; the outlet is their midpoint (union mask). Developed on run-1 training
+# frames, where SAM 3 segments the two tips separately (~20 mm apart) and a single tip sits ~10 mm off the outlet.
+TWIN_SEP_M = (0.012, 0.030)
+TWIN_DZ_M = 0.006
+TWIN_MIN_PTS = 15
+TWIN_AMBIG_M = 0.010
+# r3 additions (developed on run-1 TRAINING frames only; see docs): SAM 3 finds the black portafilter handle in every
+# visible training frame but never a basket/portafilter mask; "metal tip" on an upscaled crop around the handle masks
+# lands on the spout tips in about half the visible training frames. C7 keeps only the lowest compact cluster.
 
 # Pre-registered constants (set before any capture with a visible outlet was inspected; not tuned).
 ROI_EXPAND = 1.6          # crop = ROI box scaled about its centre
@@ -106,14 +122,74 @@ def whole_image(dets: Sequence[Dict[str, Any]], prompts: Sequence[str], source: 
     return [dict(d, source=source) for d in sorted((d for d in dets if d["concept"] in prompts), key=lambda d: -d["score"])]
 
 
+def twin_tip(frame, cands: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Pair two tip masks into one outlet candidate (union mask). Refuses (returns []) without a pair, or when
+    qualifying pairs disagree by more than TWIN_AMBIG_M (ambiguous)."""
+    cen = []
+    for k, d in enumerate(cands):
+        P, _ = backproject(frame, d["mask"])
+        if len(P) >= TWIN_MIN_PTS:
+            cen.append((k, np.median(P, 0)))
+    pairs = []
+    for a in range(len(cen)):
+        for b in range(a + 1, len(cen)):
+            (ka, pa), (kb, pb) = cen[a], cen[b]
+            sep = float(np.linalg.norm((pa - pb)[:2])); dz = abs(float(pa[2] - pb[2]))
+            if TWIN_SEP_M[0] <= sep <= TWIN_SEP_M[1] and dz <= TWIN_DZ_M:
+                pairs.append((cands[ka]["score"] + cands[kb]["score"], ka, kb, (pa + pb) / 2, sep, dz))
+    if not pairs:
+        return []
+    pairs.sort(key=lambda t: -t[0])
+    mids = np.array([p[3] for p in pairs])
+    if float(np.max(np.linalg.norm(mids - mids[0], axis=1))) > TWIN_AMBIG_M:
+        return []
+    s, ka, kb, mid, sep, dz = pairs[0]
+    return [{"concept": "twin_tip", "score": s / 2, "mask": cands[ka]["mask"] | cands[kb]["mask"], "source": "C8_twin_tip",
+             "position_world": [float(x) for x in mid], "twin": {"sep_m": round(sep, 4), "dz_m": round(dz, 4), "n_pairs": len(pairs)}}]
+
+
+def handle_roi_box(dets: Sequence[Dict[str, Any]], expand: float = HANDLE_CROP_EXPAND):
+    """Crop box around the UNION of all handle-prompt masks (label-free), or None."""
+    hs = [d for d in dets if d["concept"] in HANDLE_PROMPTS]
+    if not hs:
+        return None
+    m = np.zeros_like(hs[0]["mask"])
+    for d in hs:
+        m |= d["mask"]
+    return roi_crop_box(m, expand=expand)
+
+
 def candidate_masks(name: str, frame, dets: Sequence[Dict[str, Any]],
-                    crop_dets: Callable[[Tuple[int, int, int, int]], Sequence[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+                    crop_dets: Callable[[Tuple[int, int, int, int]], Sequence[Dict[str, Any]]] = None,
+                    handle_crop_dets: Callable[[Tuple[int, int, int, int]], Sequence[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
     """Candidate masks for one frame, best first. `dets`: whole-image SAM 3 detections (full-image masks) for
     WHOLE_IMAGE_PROMPTS. `crop_dets(box)`: SAM 3 on the crop for CROP_PROMPTS, masks already in full-image coordinates."""
     if name == "C0_base":
         return whole_image(dets, C0_PROMPTS, name)
     if name == "C1_prompts":
         return whole_image(dets, C1_PROMPTS, name)
+    if name in ("C6_handle_crop", "C7_handle_crop_tip", "C8_twin_tip", "C9_twin_tip_zoff"):
+        box = handle_roi_box(dets)
+        if box is None or handle_crop_dets is None:
+            return []
+        cand = [dict(d, source=name, roi_box=box) for d in sorted(handle_crop_dets(box), key=lambda d: -d["score"])
+                if d["concept"] in HANDLE_CROP_PROMPTS]
+        if name == "C6_handle_crop":
+            return cand
+        if name == "C8_twin_tip":
+            return twin_tip(frame, cand[:6])
+        if name == "C9_twin_tip_zoff":
+            out = twin_tip(frame, cand[:6])
+            for d in out:
+                d["position_world"] = [d["position_world"][0], d["position_world"][1], d["position_world"][2] + TWIN_Z_OFFSET_M]
+                d["source"] = name
+            return out
+        out = []
+        for d in cand:
+            m, info = tip_mask_from_roi(frame, d["mask"])
+            if m.any():
+                out.append(dict(d, mask=m, tip=info))
+        return out
     rois = whole_image(dets, ROI_PROMPTS, "roi")
     if not rois:
         return []

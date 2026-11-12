@@ -2,7 +2,8 @@ import numpy as np
 import pytest
 
 from crossbot.perception.capture_protocol import (ReachTolerance, ViewpointOps, pose_error, run_viewpoints,
-                                                  sphere_box_signed, start_state_report, summarize)
+                                                  sphere_box_signed, start_state_report, summarize,
+                                                  joint_path, path_report, same_branch)
 
 
 def T(pos, z_axis=(0, 0, 1)):
@@ -121,3 +122,33 @@ def test_failed_reset_is_home_failed_and_logged_with_status():
     out = run_viewpoints([vp(0)], ops)
     assert out[0]["outcome"] == "home_failed" and "plan" not in out[0] and s.recorded == []
     assert out[0]["home_attempt"]["status"] == "none" and out[0]["harness_reset"]["q_err_rad"] == 0.31
+
+
+HOME = np.array([0.0, -0.6, 0.0, 1.0, 0.0, 1.6, 0.0])
+
+
+def fk_spheres(q):
+    """Toy FK: one sphere per joint along a planar chain; enough to make the path check exercise geometry."""
+    pts, p, a = [], np.zeros(3), 0.0
+    for qi in q:
+        a += qi; p = p + 0.1 * np.array([np.cos(a), np.sin(a), 0.0]); pts.append([*p, 0.02])
+    return pts
+
+
+def test_joint_home_ends_exactly_at_home_in_same_branch():
+    q_far = HOME + np.array([1.2, -0.8, 2.5, -1.3, 3.0, -0.9, 1.7])          # a different branch (wrist flipped)
+    qs = joint_path(q_far, HOME)
+    assert np.array_equal(qs[-1], HOME) and np.allclose(qs[0], q_far)
+    assert np.max(np.abs(np.diff(qs, axis=0))) <= 0.02 + 1e-12
+    assert same_branch(qs[-1], HOME) and not same_branch(q_far, HOME)
+    # a pose-equivalent but joint-different configuration is NOT accepted as home
+    alt = HOME.copy(); alt[4] += 2 * np.pi
+    assert not same_branch(alt, HOME)
+
+
+def test_path_report_detects_a_colliding_waypoint_and_passes_a_clear_path():
+    qs = joint_path(np.zeros(7), np.full(7, 0.3))
+    assert path_report(qs, fk_spheres, [])["clear"]
+    box = {"name": "machine", "pos": [0.35, 0.45, 0.0], "quat": [1, 0, 0, 0], "dims": [0.1, 0.1, 0.1]}
+    hit = path_report(qs, fk_spheres, [box])
+    assert not hit["clear"] and hit["closest"] == "machine" and 0 < hit["first_collision_index"] < len(qs)

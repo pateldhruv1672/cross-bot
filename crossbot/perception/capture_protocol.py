@@ -1,7 +1,8 @@
 """Viewpoint capture protocol for evaluation-only perception captures (pure logic, no simulator imports).
 
 Each viewpoint is processed in a fixed order and gets exactly one outcome:
-  1. return to HOME by a planned move; if that is impossible, a logged, UNRECORDED simulator harness reset to HOME.
+  1. return to HOME by a JOINT-SPACE move to the fixed HOME joint vector (collision-checked straight joint path,
+     never a gripper-pose goal, so it cannot land in another IK branch); if that is impossible, a logged, UNRECORDED simulator harness reset to HOME.
      Every planned-home failure and every reset is written to the viewpoint record (`home_attempt`, `harness_reset`)
      as provenance. Resets are EVALUATION-ONLY capture harness actions: they are not deployment recovery evidence and
      must never be cited as such. A reset that does not restore HOME -> `home_failed` (nothing else attempted);
@@ -93,6 +94,29 @@ class ViewpointOps:
     execute: Callable[[Dict[str, Any]], None]
     measured: Callable[[], Tuple[np.ndarray, np.ndarray]]         # (T_world_optical measured, q measured)
     record: Callable[[Dict[str, Any], Dict[str, Any]], None]      # (viewpoint, outcome record) -> burst
+
+
+def joint_path(q0, q1, max_step_rad: float = 0.02) -> np.ndarray:
+    """Straight joint-space path from q0 to the FIXED joint target q1 (endpoints included). Ending exactly at q1 means
+    HOME is reached in the same IK branch by construction (no pose goal, no IK)."""
+    q0, q1 = np.asarray(q0, float), np.asarray(q1, float)
+    n = max(1, int(np.ceil(np.max(np.abs(q1 - q0)) / max_step_rad)))
+    return q0 + (q1 - q0) * np.linspace(0.0, 1.0, n + 1)[:, None]
+
+
+def path_report(qs, spheres_at: Callable[[Sequence[float]], list], boxes, other_spheres=(),
+                tol: ReachTolerance = ReachTolerance()) -> Dict[str, Any]:
+    """Collision check of every waypoint (arm spheres at q vs physical boxes and the other arm)."""
+    for k, q in enumerate(qs):
+        r = start_state_report(spheres_at(q), boxes, other_spheres, tol)
+        if r["collides"]:
+            return {"clear": False, "first_collision_index": k, "n": len(qs), "closest": r["closest"],
+                    "min_clearance_m": r["min_clearance_m"]}
+    return {"clear": True, "n": len(qs)}
+
+
+def same_branch(q, q_ref, tol_rad: float = 0.05) -> bool:
+    return bool(np.max(np.abs(np.asarray(q, float) - np.asarray(q_ref, float))) <= tol_rad)
 
 
 def run_viewpoints(viewpoints: Sequence[Dict[str, Any]], ops: ViewpointOps,
