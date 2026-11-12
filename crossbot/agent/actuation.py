@@ -207,8 +207,26 @@ class ActuatorGate:
         self._cmd_lock = threading.Lock()
         self.in_flight: Optional[Dict[str, Any]] = None
         self.last_stop: Optional[Dict[str, Any]] = None
+        self._closed = False
+        # Optional pre-dispatch check evaluated INSIDE the command lock immediately before body.execute (after the claim
+        # fence): callable(step) -> None (ok) or a refusal reason. Owners arm it for session-bound features.
+        self.dispatch_guard: Optional[Callable[[Dict[str, Any]], Optional[str]]] = None
+        self._session = None
+        try:                                                    # body_contract session binding (#62): lazy, no import cycle
+            from .body_contract import contract_session_of
+            self._session = contract_session_of(self)
+            if self._session is not None:
+                self._session._attach_gate(self)
+        except Exception:
+            self._session = None
 
     def close(self):
+        self._closed = True
+        if self._session is not None:
+            try:
+                self._session._detach_gate(self)
+            except Exception:
+                pass
         try:
             fcntl.flock(self._lockf.fileno(), fcntl.LOCK_UN)
         finally:
@@ -231,15 +249,29 @@ class ActuatorGate:
             return c
         return None
 
-    def execute(self, step: Dict[str, Any]) -> Dict[str, Any]:
+    def execute(self, step: Dict[str, Any], check: Optional[Callable[[], Optional[str]]] = None) -> Dict[str, Any]:
+        """check: optional per-call pre-dispatch check (None = ok, else refusal reason) evaluated inside the command lock
+        right before the body is commanded, together with dispatch_guard (closes the check-then-dispatch window)."""
         if not self._cmd_lock.acquire(blocking=False):
             return self._refuse(f"{self.robot}: another command is in flight on this robot")
         try:
-            return self._execute(step)
+            return self._execute(step, check)
         finally:
             self._cmd_lock.release()
 
-    def _execute(self, step: Dict[str, Any]) -> Dict[str, Any]:
+    def _predispatch(self, step: Dict[str, Any], check) -> Optional[str]:
+        for fn in (self.dispatch_guard, (lambda s: check()) if check is not None else None):
+            if fn is None:
+                continue
+            try:
+                why = fn(step)
+            except Exception as e:                              # a crashing check never lets the command through
+                why = f"pre-dispatch check raised {type(e).__name__}: {e}"
+            if why:
+                return str(why)
+        return None
+
+    def _execute(self, step: Dict[str, Any], check=None) -> Dict[str, Any]:
         blk = self.blocking(step)
         if blk is not None:
             v = self.reconcile(blk)
@@ -257,6 +289,9 @@ class ActuatorGate:
             why = fence.check()
             if why:
                 return self._refuse(f"refused before actuation: {why}", stale=True)
+        why = self._predispatch(step, check)
+        if why:
+            return self._refuse(f"refused before actuation: {why}", session_refused=True)
         cmd = {"cmd_id": f"{self.robot}-{uuid.uuid4().hex[:12]}", "robot": self.robot, "action": step.get("action"),
                "target": step.get("target"), "args": step.get("args") or {}, "task_id": fence.task_id if fence else None,
                "token": fence.token if fence else None}
