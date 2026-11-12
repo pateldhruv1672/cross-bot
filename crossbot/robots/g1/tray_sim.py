@@ -909,15 +909,11 @@ def control(e, t):
                 drift = float(np.linalg.norm(tr[:2] - s0["pelvis_xy"]))
                 dpitch = float(np.degrees(abs(np.arcsin(-T_w_torso[2, 0]) - s0["torso_pitch"])))
                 tmove = float(np.linalg.norm(T_tray[:3, 3] - s0["tray"]))
-                lc = e.get("last_contact") or {}
-                fmax = max([float(np.linalg.norm(lc[s_])) for s_ in lc] or [float("inf")])
-                e.setdefault("squat_log", []).append([round(t, 2), round(depth * 1000, 1), round(float(tr[2]), 4), round(drift * 1000, 1),
-                                                      round(dpitch, 2), round(tmove * 1000, 1), round(fmax, 2)])
-                why_ = None
-                if drift > 0.010: why_ = f"pelvis drift {drift * 1000:.1f} mm"
-                elif dpitch > 3.0: why_ = f"torso pitch change {dpitch:.1f} deg"
-                elif tmove > 0.002: why_ = f"tray moved {tmove * 1000:.1f} mm"
-                elif depth >= 0.010 and fmax > 0.5: why_ = f"hand contact {fmax:.2f} N after {depth * 1000:.0f} mm"
+                lc = e.get("last_contact") if e.get("cv") is not None else None
+                fmax = max([float(np.linalg.norm(lc[s_])) for s_ in lc] or [float("inf")]) if lc else float("inf")
+                e.setdefault("squat_log", []).append([round(t, 2), round(depth * 1000, 1), round(e["h_cmd"], 4), round(float(tr[2]), 4),
+                                                      round(drift * 1000, 1), round(dpitch, 2), round(tmove * 1000, 1), round(fmax, 2)])
+                why_ = TR.squat_guard(depth, drift, dpitch, tmove, lc)
                 if why_:
                     e["retreat_blocked"] = "squat aborted: " + why_; e["h_hold"] = e["h_cmd"]; e["phase"] = "retreat_blocked"
                     print("SQUAT_ABORT", e["k"], why_, flush=True)
@@ -932,7 +928,7 @@ def control(e, t):
                                              provenance={"T_torso_tray": "privileged sim", "q_arm": "measured", "hand_q": "measured",
                                                          "stand": "privileged layout"})
                     ok1, why1 = RP.release_clear(ctx_, ctx_.q_arm, T_torso_tray_meas)
-                    ok2, why2 = TR.hands_clear(T_tw, lc, TRAY)
+                    ok2, why2 = TR.hands_clear(T_tw, lc or {}, TRAY)
                     e["release_log"].append({"squat_mm": round(depth * 1000, 1), "release_clear": [ok1, why1], "hands_clear": [ok2, why2], "t": round(t, 2)})
                     print("SQUAT_RELEASE_CHECK", e["k"], ok1, why1, ok2, why2, flush=True)
                     if ok1 and ok2:
@@ -992,7 +988,9 @@ def control(e, t):
         if t - e["t_term"] >= 2.0:
             e["phase_final"] = e["phase"]; e["phase"] = "placed_done"
     if e["phase"] == "placed_done":
-        return True
+        # keep balancing until the batch ends (the lower policy keeps running): after a blocked/stopped release hold the
+        # lowered height and the arm targets; after a completed place stand at the default height
+        cmd = W.BaseCommand(height=e.get("h_hold") if e.get("phase_final") else None)
     if e["phase"] == "carry" and args.scenario != "place":
         tc = t - e["t_carry"]
         des, finished = scenario_cmd(e, tc, tr[:2], yaw_of(R))
@@ -1106,6 +1104,11 @@ def log(e, t, tr, R, lt, T_tray, cmd, out):
                                           for n in (f"{s_}_wrist_roll_joint", f"{s_}_wrist_pitch_joint", f"{s_}_wrist_yaw_joint")] for s_ in ("left", "right")}
         except Exception:  # noqa: BLE001
             pass
+        if e["phase"].startswith("p_") or e["phase"] in ("retreat_blocked", "retreat_stopped", "placed_done"):
+            _qa = npy(e["art"].get_dof_positions())[0]
+            rec["q_body"] = [round(float(_qa[i]), 4) for i in e["body"]]
+            rec["q_hand"] = [round(float(_qa[i]), 4) for i in e["hand"]]
+            rec["h_cmd"] = e.get("h_cmd")
         if e.get("cv") is not None:
             try:
                 M_ = npy(e["cv"].get_contact_force_matrix(1.0 / 200))[0]       # (filters, 3) N on the tray

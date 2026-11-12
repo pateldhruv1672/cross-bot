@@ -175,3 +175,20 @@ def test_hands_clear_rejects_contact_and_hands_under_the_floor():
 def test_retreat_candidates_start_with_the_planned_pre_pose():
     assert TR.RETREAT_CANDIDATES[0] == (0.02, -0.035)
     assert all(d <= 0.0 and o >= 0.0 for o, d in TR.RETREAT_CANDIDATES)
+
+
+
+# ---- dev25 squat release guard ----
+def test_squat_guard_stops_on_missing_measurements_and_limits():
+    z = {"left": np.zeros(3), "right": np.zeros(3)}
+    assert TR.squat_guard(0.02, 0.0, 0.0, 0.0, z) is None
+    assert TR.squat_guard(0.02, 0.0, 0.0, 0.0, None) == "missing contact measurement"
+    assert TR.squat_guard(0.02, 0.0, 0.0, 0.0, {"left": np.zeros(3)}) == "missing contact measurement"
+    assert TR.squat_guard(0.02, 0.0, 0.0, 0.0, {"left": np.zeros(3), "right": np.array([np.nan, 0, 0])}) == "missing contact measurement"
+    assert TR.squat_guard(float("nan"), 0.0, 0.0, 0.0, z) == "missing body/tray measurement"
+    assert "drift" in TR.squat_guard(0.02, 0.011, 0.0, 0.0, z)
+    assert "pitch" in TR.squat_guard(0.02, 0.0, 3.1, 0.0, z)
+    assert "tray moved" in TR.squat_guard(0.02, 0.0, 0.0, 0.0021, z)
+    touching = {"left": np.array([0.0, 0.0, 0.6]), "right": np.zeros(3)}
+    assert TR.squat_guard(0.005, 0.0, 0.0, 0.0, touching) is None          # still separating: allowed before 10 mm
+    assert "hand contact" in TR.squat_guard(0.010, 0.0, 0.0, 0.0, touching)

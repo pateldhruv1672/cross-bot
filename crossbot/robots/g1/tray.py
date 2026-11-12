@@ -435,3 +435,31 @@ def hands_clear(T_tray_wrist: dict, hand_force_N: dict, tray: "TraySpec", z_belo
 # tray-frame hand offsets tried in order after release (y outboard per side, z down): the planned pre-grasp pose first,
 # then straight down, then outboard-first variants for when the arm cannot reach low enough
 RETREAT_CANDIDATES = ((0.02, -0.035), (0.0, -0.045), (0.0, -0.035), (0.04, -0.02), (0.07, -0.01), (0.10, 0.0))
+
+
+SQUAT_LIMITS = {"drift_m": 0.010, "pitch_deg": 3.0, "tray_move_m": 0.002, "force_N": 0.5, "separate_after_m": 0.010}
+
+
+def squat_guard(depth_m: float, drift_m: float, dpitch_deg: float, tray_move_m: float, hand_force_N) -> Optional[str]:
+    """Abort reason for the squat release (None = continue). Any missing or non-finite measurement aborts, a hand still
+    touching the tray once the pelvis has descended separate_after_m aborts, and so do pelvis drift, torso pitch change
+    and tray motion beyond SQUAT_LIMITS. The caller then HOLDS the current height (never rises with hands under the tray)."""
+    vals = (depth_m, drift_m, dpitch_deg, tray_move_m)
+    if any(v is None or not math.isfinite(float(v)) for v in vals):
+        return "missing body/tray measurement"
+    if not hand_force_N or any(hand_force_N.get(s) is None for s in ("left", "right")):
+        return "missing contact measurement"
+    f = [np.asarray(hand_force_N[s], float) for s in ("left", "right")]
+    if not all(np.all(np.isfinite(x)) for x in f):
+        return "missing contact measurement"
+    L = SQUAT_LIMITS
+    if drift_m > L["drift_m"]:
+        return f"pelvis drift {drift_m * 1000:.1f} mm > {L['drift_m'] * 1000:.0f} mm"
+    if dpitch_deg > L["pitch_deg"]:
+        return f"torso pitch change {dpitch_deg:.1f} deg > {L['pitch_deg']} deg"
+    if tray_move_m > L["tray_move_m"]:
+        return f"tray moved {tray_move_m * 1000:.1f} mm > {L['tray_move_m'] * 1000:.0f} mm"
+    fmax = max(float(np.linalg.norm(x)) for x in f)
+    if depth_m >= L["separate_after_m"] and fmax > L["force_N"]:
+        return f"hand contact {fmax:.2f} N after {depth_m * 1000:.0f} mm descent"
+    return None
