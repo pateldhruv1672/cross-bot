@@ -316,6 +316,30 @@ def check_all(path: Path = SCENARIOS) -> List[Dict[str, Any]]:
     return [check_scenario(s) for s in load_scenarios(path)["scenarios"]]
 
 
+# ---------------- report tables (markdown) from result JSON ----------------
+def report_tables(doc: Dict[str, Any]) -> str:
+    e, s = doc["experiment"], doc["summary"]
+    L = [f"**{e} {doc['set']}** · evidence class: {doc['evidence_class']} · scenarios sha256 `{doc['scenarios_sha256'][:12]}` · head `{doc['git_head'][:7]}` · "
+         f"{doc['llm']['model']} T={doc['llm']['temperature']} top_p={doc['llm']['top_p']} top_k={doc['llm']['top_k']} seeds {doc['llm']['seeds']}", "",
+         "| condition | success | Wilson 95% | false compl. | errors | LLM calls/run | plan | complete | reference | prompt tok/run | compl. tok/run | LLM s/run (median) | executed/run | failed exec/run | trunc. | parse err. |",
+         "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for c, v in s["conditions"].items():
+        L.append(f"| `{c}` | {v['success']}/{v['n']} ({v['success_rate']}) | {v['wilson95'][0]}-{v['wilson95'][1]} | {v['false_completion']} | {v['errors']} | "
+                 f"{v['llm_calls_mean']} | {v['planner_calls_mean']} | {v['detector_calls_mean']} | {v['reference_calls_mean']} | {v['prompt_tokens_mean']} | "
+                 f"{v['completion_tokens_mean']} | {v['llm_latency_s_median']} | {v['executed_mean']} | {v['exec_failed_mean']} | {v['truncated']} | {v['parse_errors']} |")
+    L += ["", "| vs baseline | baseline-only successes | condition-only successes | exact McNemar p |", "|---|---|---|---|"]
+    for c, v in s["paired_vs_baseline"].items():
+        L.append(f"| `{c}` vs `{v['baseline']}` | {v['baseline_only_success']} | {v['condition_only_success']} | {v['mcnemar_exact_p']} |")
+    conds = list(s["conditions"])
+    L += ["", "| scenario | " + " | ".join(f"`{c}`" for c in conds) + " |", "|---|" + "---|" * len(conds)]
+    for sc, v in s["per_scenario"].items():
+        L.append(f"| {sc} | " + " | ".join(v[c] for c in conds) + " |")
+    L += ["", "| condition | outcomes |", "|---|---|"]
+    for c, v in s["conditions"].items():
+        L.append(f"| `{c}` | " + ", ".join(f"{k}: {n}" for k, n in v["outcomes"].items()) + " |")
+    return "\n".join(L)
+
+
 def _worker(args):
     scn, experiment, condition, seed = args
     try:
@@ -328,6 +352,7 @@ def _worker(args):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true", help="scenario validity only (oracle plans, memory checks); no LLM")
+    ap.add_argument("--report", default=None, help="print markdown tables for a result JSON")
     ap.add_argument("--experiment", choices=list(CONDITIONS))
     ap.add_argument("--set", choices=["dev", "heldout"])
     ap.add_argument("--seeds", default="1")
@@ -336,6 +361,9 @@ def main(argv=None):
     ap.add_argument("--scenarios", default=str(SCENARIOS))
     ap.add_argument("--out", default=None)
     a = ap.parse_args(argv)
+    if a.report:
+        print(report_tables(json.loads(Path(a.report).read_text())))
+        return
     if a.check:
         res = check_all(Path(a.scenarios))
         for r in res:

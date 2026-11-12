@@ -203,3 +203,12 @@ def test_summarize_paired_and_ci():
     assert s["conditions"]["every_step"]["success"] == 1 and s["conditions"]["every_step"]["wilson95"][0] < 0.5 < s["conditions"]["every_step"]["wilson95"][1]
     assert s["paired_vs_baseline"]["progress"] == {"baseline": "every_step", "baseline_only_success": 1, "condition_only_success": 0, "mcnemar_exact_p": 1.0}
     assert s["paired_vs_baseline"]["detector"]["condition_only_success"] == 1
+
+
+def test_report_tables_render():
+    r = run("E7-D1", "E7", "progress", {"plan": remaining_plan(SC["E7-D1"]["oracle_plan"])})
+    r.pop("calls")
+    doc = {"experiment": "E7", "set": "dev", "evidence_class": "symbolic", "scenarios_sha256": "x" * 64, "git_head": "abcdef0",
+           "llm": {"model": "m", "temperature": 0.7, "top_p": 0.8, "top_k": 20, "seeds": [1]}, "summary": PS.summarize([r], "E7")}
+    md = PS.report_tables(doc)
+    assert "| `progress` | 1/1" in md and "E7-D1" in md
