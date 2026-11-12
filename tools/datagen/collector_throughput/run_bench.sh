@@ -18,8 +18,17 @@ tools/datagen/run_planner.sh $PORT 14G > "$OUT/planner.log" 2>&1 &
 PL=$!
 for i in $(seq 1 180); do grep -q CUROBO_SERVICE_READY "$OUT/planner.log" && break; sleep 2; done
 grep -q CUROBO_SERVICE_READY "$OUT/planner.log" || { echo "planner did not start"; pkill -P $PL; kill $PL; exit 4; }
+SW0=$(awk '/SwapTotal/{t=$2}/SwapFree/{f=$2}END{print t-f}' /proc/meminfo)
+( while sleep 10; do      # stop rules: swap growth > 0.5 GiB over launch, MemAvailable < 12 GiB -> stop OUR Isaac only
+    sw=$(awk '/SwapTotal/{t=$2}/SwapFree/{f=$2}END{print t-f}' /proc/meminfo); av=$(awk '/MemAvailable/{print $2}' /proc/meminfo)
+    echo "$(date +%s) swap_kib=$sw avail_kib=$av" >> "$OUT/watch.log"
+    if [ $((sw - SW0)) -gt 524288 ] || [ "$av" -lt 12582912 ]; then echo "STOP RULE swap_growth_kib=$((sw - SW0)) avail_kib=$av" >> "$OUT/watch.log"
+      pkill -INT -f -- "--out $OUT" ; sleep 20; pkill -KILL -f -- "--out $OUT"; break; fi
+  done ) &
+WATCH=$!
 systemd-run --user --scope -q -p MemoryMax=$CAP -p MemorySwapMax=0 ./isaac.sh tools/datagen/multitable.py --port $PORT --out "$OUT" "$@" > "$OUT/isaac.log" 2>&1
 RC=$?
+kill $WATCH 2>/dev/null
 PPID_PL=$(pgrep -f "curobo_service --port $PORT " | head -1)
 [ -n "$PPID_PL" ] && kill $PPID_PL; sleep 2; pkill -f "curobo_service --port $PORT " 2>/dev/null
 echo "{\"isaac_exit\": $RC}" > "$OUT/exit.json"; echo "isaac exit $RC"
