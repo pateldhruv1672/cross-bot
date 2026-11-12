@@ -107,3 +107,11 @@ def test_skill_export_round_trip(tmp_path):
     assert it["task"] == "press the one_cup button" and int(it["source.frame_index"]) == 1 and int(it["skill.arg"]) == 1
     prov = [json.loads(l) for l in (tmp_path / "ds" / "meta" / "crossbot_episodes.jsonl").read_text().splitlines()]
     assert prov[0]["segment"] == {"start": 1, "end": N, "source_steps": N} and prov[0]["source_episode_id"].startswith("p0@")
+
+
+def test_normalize_meta_parses_repr_fields():
+    m = lx.normalize_meta({"scene": "{'goal': {'type': 'press', 'button': 'rinse', 'arm': 'right'}}", "multitable": "{'layout_id': 'R3'}",
+                           "machine_pose": "not a dict", "instruction": "x"})
+    assert m["scene"]["goal"]["button"] == "rinse" and m["multitable"]["layout_id"] == "R3"
+    assert m["machine_pose"] == "not a dict" and set(m["_repr_fields_parsed"]) == {"scene", "multitable"}
+    assert lx.normalize_meta({"scene": "{__import__('os')}"})["scene"] == "{__import__('os')}"     # never evaluated

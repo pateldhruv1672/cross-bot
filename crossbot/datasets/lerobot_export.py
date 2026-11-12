@@ -72,9 +72,31 @@ def sha256_file(p: Path) -> str:
     return h.hexdigest()
 
 
+REPR_META_FIELDS = ("scene", "machine_pose", "multitable")
+
+
+def normalize_meta(meta: Dict[str, Any]) -> Dict[str, Any]:
+    """Multitable recorders (datagen/multitable cec9976/97f98a0) store scene, machine_pose and multitable as Python
+    repr strings instead of JSON objects. Parse them with ast.literal_eval (no code execution); record which fields
+    were parsed; leave unparsable strings untouched."""
+    import ast
+    parsed = []
+    for k in REPR_META_FIELDS:
+        v = meta.get(k)
+        if isinstance(v, str) and v[:1] in "{[":
+            try:
+                meta[k] = ast.literal_eval(v); parsed.append(k)
+            except (ValueError, SyntaxError):
+                pass
+    if parsed:
+        meta["_repr_fields_parsed"] = parsed
+    return meta
+
+
 def load_episode(path) -> Dict[str, Any]:
     d = Path(path)
     meta = json.loads((d / "meta.json").read_text())
+    meta = normalize_meta(meta)
     rows = [json.loads(l) for l in (d / "steps.jsonl").read_text().splitlines() if l.strip()]
     man_p = d / "manifest.json"
     manifest = json.loads(man_p.read_text()) if man_p.exists() else None

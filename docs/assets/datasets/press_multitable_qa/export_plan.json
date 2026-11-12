@@ -1,0 +1,527 @@
+{
+ "selected": 86,
+ "variant": "rgb",
+ "splits": {
+  "train": 76,
+  "heldout": 10
+ },
+ "items": [
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v4/batch_002/t5__press_button__hot_water_steam__7037__a0",
+   "start": 0,
+   "split_group": "layout:L5",
+   "split": "heldout"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v4/batch_004/t5__press_button__one_cup__7069__a0",
+   "start": 2,
+   "split_group": "layout:L5",
+   "split": "heldout"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v4/batch_001/t5__press_button__rinse__7021__a0",
+   "start": 0,
+   "split_group": "layout:L5",
+   "split": "heldout"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v4/batch_003/t5__press_button__two_cups__7053__a0",
+   "start": 2,
+   "split_group": "layout:L5",
+   "split": "heldout"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_005/t1__press_button__ground_coffee__8081__a0",
+   "start": 2,
+   "split_group": "layout:R1",
+   "split": "heldout"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_007/t1__press_button__hot_water_steam__8113__a0",
+   "start": 2,
+   "split_group": "layout:R1",
+   "split": "heldout"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_000/t1__press_button__one_cup__8001__a0",
+   "start": 2,
+   "split_group": "layout:R1",
+   "split": "heldout"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_001/t1__press_button__power__8017__a0",
+   "start": 2,
+   "split_group": "layout:R1",
+   "split": "heldout"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_006/t1__press_button__rinse__8097__a0",
+   "start": 2,
+   "split_group": "layout:R1",
+   "split": "heldout"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_008/t1__press_button__two_cups__8129__a0",
+   "start": 2,
+   "split_group": "layout:R1",
+   "split": "heldout"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v4/batch_004/t0__press_button__ground_coffee__7064__a0",
+   "start": 2,
+   "split_group": "layout:L0",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v6_left/batch_006/t0__press_button__hot_water_steam__7096__a0",
+   "start": 2,
+   "split_group": "layout:L0",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v6_left/batch_008/t0__press_button__one_cup__7128__a0",
+   "start": 2,
+   "split_group": "layout:L0",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v4/batch_005/t0__press_button__rinse__7080__a0",
+   "start": 0,
+   "split_group": "layout:L0",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v6_left/batch_007/t0__press_button__two_cups__7112__a0",
+   "start": 2,
+   "split_group": "layout:L0",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v4/batch_005/t1__press_button__ground_coffee__7081__a0",
+   "start": 2,
+   "split_group": "layout:L1",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v6_left/batch_007/t1__press_button__hot_water_steam__7113__a0",
+   "start": 2,
+   "split_group": "layout:L1",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v4/batch_001/t1__press_button__power__7017__a0",
+   "start": 2,
+   "split_group": "layout:L1",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v6_left/batch_006/t1__press_button__rinse__7097__a0",
+   "start": 2,
+   "split_group": "layout:L1",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v6_left/batch_008/t1__press_button__two_cups__7129__a0",
+   "start": 2,
+   "split_group": "layout:L1",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v6_left/batch_006/t2__press_button__ground_coffee__7098__a0",
+   "start": 2,
+   "split_group": "layout:L2",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v6_left/batch_008/t2__press_button__hot_water_steam__7130__a0",
+   "start": 0,
+   "split_group": "layout:L2",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v4/batch_002/t2__press_button__power__7034__a0",
+   "start": 2,
+   "split_group": "layout:L2",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v6_left/batch_007/t2__press_button__rinse__7114__a0",
+   "start": 2,
+   "split_group": "layout:L2",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v6_left/batch_007/t3__press_button__ground_coffee__7115__a0",
+   "start": 2,
+   "split_group": "layout:L3",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v4/batch_002/t3__press_button__one_cup__7035__a0",
+   "start": 0,
+   "split_group": "layout:L3",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v4/batch_003/t3__press_button__power__7051__a0",
+   "start": 2,
+   "split_group": "layout:L3",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v6_left/batch_008/t3__press_button__rinse__7131__a0",
+   "start": 2,
+   "split_group": "layout:L3",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v4/batch_001/t3__press_button__two_cups__7019__a0",
+   "start": 0,
+   "split_group": "layout:L3",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v6_left/batch_008/t4__press_button__ground_coffee__7132__a0",
+   "start": 0,
+   "split_group": "layout:L4",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v4/batch_001/t4__press_button__hot_water_steam__7020__a0",
+   "start": 2,
+   "split_group": "layout:L4",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v4/batch_003/t4__press_button__one_cup__7052__a0",
+   "start": 0,
+   "split_group": "layout:L4",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v4/batch_004/t4__press_button__power__7068__a0",
+   "start": 2,
+   "split_group": "layout:L4",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v4/batch_002/t4__press_button__two_cups__7036__a0",
+   "start": 0,
+   "split_group": "layout:L4",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v4/batch_001/t6__press_button__ground_coffee__7022__a0",
+   "start": 0,
+   "split_group": "layout:L6",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v4/batch_003/t6__press_button__hot_water_steam__7054__a0",
+   "start": 2,
+   "split_group": "layout:L6",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v4/batch_005/t6__press_button__one_cup__7086__a0",
+   "start": 2,
+   "split_group": "layout:L6",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v6_left/batch_006/t6__press_button__power__7102__a0",
+   "start": 2,
+   "split_group": "layout:L6",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v4/batch_002/t6__press_button__rinse__7038__a0",
+   "start": 2,
+   "split_group": "layout:L6",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v4/batch_004/t6__press_button__two_cups__7070__a0",
+   "start": 2,
+   "split_group": "layout:L6",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v4/batch_002/t7__press_button__ground_coffee__7039__a0",
+   "start": 2,
+   "split_group": "layout:L7",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v4/batch_004/t7__press_button__hot_water_steam__7071__a0",
+   "start": 2,
+   "split_group": "layout:L7",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v6_left/batch_006/t7__press_button__one_cup__7103__a0",
+   "start": 2,
+   "split_group": "layout:L7",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v6_left/batch_007/t7__press_button__power__7119__a0",
+   "start": 2,
+   "split_group": "layout:L7",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v4/batch_005/t7__press_button__two_cups__7087__a0",
+   "start": 2,
+   "split_group": "layout:L7",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_004/t0__press_button__ground_coffee__8064__a0",
+   "start": 0,
+   "split_group": "layout:R0",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_006/t0__press_button__hot_water_steam__8096__a0",
+   "start": 2,
+   "split_group": "layout:R0",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_008/t0__press_button__one_cup__8128__a0",
+   "start": 2,
+   "split_group": "layout:R0",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_000/t0__press_button__power__8000__a0",
+   "start": 2,
+   "split_group": "layout:R0",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_005/t0__press_button__rinse__8080__a0",
+   "start": 0,
+   "split_group": "layout:R0",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_007/t0__press_button__two_cups__8112__a0",
+   "start": 2,
+   "split_group": "layout:R0",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_006/t2__press_button__ground_coffee__8098__a0",
+   "start": 2,
+   "split_group": "layout:R2",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_008/t2__press_button__hot_water_steam__8130__a0",
+   "start": 2,
+   "split_group": "layout:R2",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_001/t2__press_button__one_cup__8018__a0",
+   "start": 2,
+   "split_group": "layout:R2",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_002/t2__press_button__power__8034__a0",
+   "start": 2,
+   "split_group": "layout:R2",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_007/t2__press_button__rinse__8114__a0",
+   "start": 2,
+   "split_group": "layout:R2",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_000/t2__press_button__two_cups__8002__a0",
+   "start": 2,
+   "split_group": "layout:R2",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_007/t3__press_button__ground_coffee__8115__a0",
+   "start": 0,
+   "split_group": "layout:R3",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_000/t3__press_button__hot_water_steam__8003__a0",
+   "start": 0,
+   "split_group": "layout:R3",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_002/t3__press_button__one_cup__8035__a0",
+   "start": 2,
+   "split_group": "layout:R3",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_003/t3__press_button__power__8051__a0",
+   "start": 2,
+   "split_group": "layout:R3",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_008/t3__press_button__rinse__8131__a0",
+   "start": 2,
+   "split_group": "layout:R3",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_001/t3__press_button__two_cups__8019__a0",
+   "start": 2,
+   "split_group": "layout:R3",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_008/t4__press_button__ground_coffee__8132__a0",
+   "start": 2,
+   "split_group": "layout:R4",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_001/t4__press_button__hot_water_steam__8020__a0",
+   "start": 2,
+   "split_group": "layout:R4",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_003/t4__press_button__one_cup__8052__a0",
+   "start": 2,
+   "split_group": "layout:R4",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_004/t4__press_button__power__8068__a0",
+   "start": 2,
+   "split_group": "layout:R4",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_000/t4__press_button__rinse__8004__a0",
+   "start": 2,
+   "split_group": "layout:R4",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_002/t4__press_button__two_cups__8036__a0",
+   "start": 2,
+   "split_group": "layout:R4",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_000/t5__press_button__ground_coffee__8005__a0",
+   "start": 2,
+   "split_group": "layout:R5",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_002/t5__press_button__hot_water_steam__8037__a0",
+   "start": 2,
+   "split_group": "layout:R5",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_004/t5__press_button__one_cup__8069__a0",
+   "start": 2,
+   "split_group": "layout:R5",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_005/t5__press_button__power__8085__a0",
+   "start": 2,
+   "split_group": "layout:R5",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_001/t5__press_button__rinse__8021__a0",
+   "start": 2,
+   "split_group": "layout:R5",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_003/t5__press_button__two_cups__8053__a0",
+   "start": 2,
+   "split_group": "layout:R5",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_001/t6__press_button__ground_coffee__8022__a0",
+   "start": 2,
+   "split_group": "layout:R6",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_003/t6__press_button__hot_water_steam__8054__a0",
+   "start": 2,
+   "split_group": "layout:R6",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_005/t6__press_button__one_cup__8086__a0",
+   "start": 2,
+   "split_group": "layout:R6",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_006/t6__press_button__power__8102__a0",
+   "start": 2,
+   "split_group": "layout:R6",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_002/t6__press_button__rinse__8038__a0",
+   "start": 2,
+   "split_group": "layout:R6",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_004/t6__press_button__two_cups__8070__a0",
+   "start": 2,
+   "split_group": "layout:R6",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_002/t7__press_button__ground_coffee__8039__a0",
+   "start": 2,
+   "split_group": "layout:R7",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_004/t7__press_button__hot_water_steam__8071__a0",
+   "start": 2,
+   "split_group": "layout:R7",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_007/t7__press_button__power__8119__a0",
+   "start": 2,
+   "split_group": "layout:R7",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_003/t7__press_button__rinse__8055__a0",
+   "start": 2,
+   "split_group": "layout:R7",
+   "split": "train"
+  },
+  {
+   "dir": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_005/t7__press_button__two_cups__8087__a0",
+   "start": 2,
+   "split_group": "layout:R7",
+   "split": "train"
+  }
+ ],
+ "export_seconds": 652.57
+}
