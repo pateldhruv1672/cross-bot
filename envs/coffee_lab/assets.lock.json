@@ -1,0 +1,148 @@
+{
+ "base_cabinet": {
+  "url": "https://huggingface.co/datasets/ForgeCAD/simready-assets/blob/0573053fa2c9174ca2a4678a462ec4dfd3035d59/kitchen_base_cabinet/simready_usd/kitchen_base_cabinet.usda",
+  "license": "CC-BY-4.0",
+  "root_usd": "kitchen_base_cabinet/simready_usd/kitchen_base_cabinet.usda",
+  "zip_sha256": "7554771dda890446da43f6d73df33bbe8367203225f7bf0fabf1e9732666672e",
+  "zip_bytes": 7252435,
+  "license_files": []
+ },
+ "chair": {
+  "url": "https://huggingface.co/datasets/ForgeCAD/simready-assets/blob/0573053fa2c9174ca2a4678a462ec4dfd3035d59/dining_chair/simready_usd/dining_chair.usda",
+  "license": "CC-BY-4.0",
+  "root_usd": "dining_chair/simready_usd/dining_chair.usda",
+  "zip_sha256": "4e86b7f5a1b41eb93e44bf17347d2d28fb6e9ac51b6199d4103bc18ba4e49a74",
+  "zip_bytes": 6827400,
+  "license_files": []
+ },
+ "coffee_machine": {
+  "url": "https://huggingface.co/datasets/PalatialSim/palatial-nv-asset-library/blob/69a87329036cec0440403351c12230970c4e67d8/D00154/simready_usd/D00154.usd",
+  "license": "CC-BY-4.0",
+  "root_usd": "D00154/simready_usd/D00154.usd",
+  "zip_sha256": "51848b3f48daec325a6d84757da47a36dd5b7dab673af201eaae53503e732a60",
+  "zip_bytes": 6616686,
+  "license_files": []
+ },
+ "coffee_table": {
+  "url": "https://huggingface.co/datasets/nvidia/simready-assets/blob/653d91e182011f357cf1644013cc94ddf194d349/furniture_table_coffee_low_a01/simready_usd/sm_furniture_table_coffee_low_a01_01.usd",
+  "license": "CC-BY-4.0",
+  "root_usd": "furniture_table_coffee_low_a01/simready_usd/sm_furniture_table_coffee_low_a01_01.usd",
+  "zip_sha256": "ce7f787d9e1128e9ae42ff01f17d96a696503adec9d4f98d1001762bf8ed257c",
+  "zip_bytes": 505646215,
+  "license_files": [
+   "furniture_table_coffee_low_a01\\.metadata\\LICENSE.txt"
+  ]
+ },
+ "fridge": {
+  "url": "https://huggingface.co/datasets/nvidia/simready-assets/blob/653d91e182011f357cf1644013cc94ddf194d349/refrigerator_e01/simready_usd/sm_refrigerator_e01_01.usd",
+  "license": "CC-BY-4.0",
+  "root_usd": "refrigerator_e01/simready_usd/sm_refrigerator_e01_01.usd",
+  "zip_sha256": "e6d14c9680af21f231178dc3b6f6063740fe77ea2e36321fadd2bac50586a6bd",
+  "zip_bytes": 498487246,
+  "license_files": [
+   "refrigerator_e01\\.metadata\\LICENSE.txt"
+  ]
+ },
+ "kettle": {
+  "url": "https://huggingface.co/datasets/ForgeCAD/simready-assets/blob/0573053fa2c9174ca2a4678a462ec4dfd3035d59/electric_kettle/simready_usd/electric_kettle.usda",
+  "license": "CC-BY-4.0",
+  "root_usd": "electric_kettle/simready_usd/electric_kettle.usda",
+  "zip_sha256": "487e87584558a9f9c70ef01c4a5200770bb6b61be91a7abdf2d0d4f30bd81c6c",
+  "zip_bytes": 5354938,
+  "license_files": []
+ },
+ "monitor": {
+  "url": "https://huggingface.co/datasets/nvidia/simready-assets/blob/653d91e182011f357cf1644013cc94ddf194d349/computer_monitor_office_a01/simready_usd/sm_computer_monitor_office_a01_01.usd",
+  "license": "CC-BY-4.0",
+  "root_usd": "computer_monitor_office_a01/simready_usd/sm_computer_monitor_office_a01_01.usd",
+  "zip_sha256": "3fef119e0a0cb97b4adec257cf5226e9fe5a143aa32c20db0e17b753c4d3739b",
+  "zip_bytes": 20421112,
+  "license_files": [
+   "computer_monitor_office_a01\\.metadata\\LICENSE.txt"
+  ]
+ },
+ "mug_red": {
+  "url": "https://huggingface.co/datasets/nvidia/simready-assets/blob/653d91e182011f357cf1644013cc94ddf194d349/dishware_mug_coffee_a01/simready_usd/sm_dishware_mug_coffee_a01_01.usd",
+  "license": "CC-BY-4.0",
+  "root_usd": "dishware_mug_coffee_a01/simready_usd/sm_dishware_mug_coffee_a01_01.usd",
+  "zip_sha256": "3575d87c3bda1cdaef2c12bd3dcc545bac4ef1cee7e398e0a603c49860ac474d",
+  "zip_bytes": 58300881,
+  "license_files": [
+   "dishware_mug_coffee_a01\\.metadata\\LICENSE.txt"
+  ]
+ },
+ "mug_white": {
+  "url": "https://huggingface.co/datasets/PalatialSim/palatial-nv-asset-library/blob/69a87329036cec0440403351c12230970c4e67d8/D00160/simready_usd/D00160.usd",
+  "license": "CC-BY-4.0",
+  "root_usd": "D00160/simready_usd/D00160.usd",
+  "zip_sha256": "f49be9aad9d7effc478b178eeeee7b3b91fa13b56fca94d0b9041a97b0417ff6",
+  "zip_bytes": 31561328,
+  "license_files": []
+ },
+ "office_chair": {
+  "url": "https://huggingface.co/datasets/nvidia/simready-assets/blob/653d91e182011f357cf1644013cc94ddf194d349/chair_office_fabric_manager_a01/simready_usd/sm_chair_office_fabric_manager_a01_01.usd",
+  "license": "CC-BY-4.0",
+  "root_usd": "chair_office_fabric_manager_a01/simready_usd/sm_chair_office_fabric_manager_a01_01.usd",
+  "zip_sha256": "d1f995e241fcbb9756ae21170ddbe62b8c9a558d56d5657ffba3d7a53e9d6af9",
+  "zip_bytes": 61344274,
+  "license_files": [
+   "chair_office_fabric_manager_a01\\.metadata\\LICENSE.txt"
+  ]
+ },
+ "plant": {
+  "url": "https://huggingface.co/datasets/PalatialSim/palatial-nv-asset-library/blob/69a87329036cec0440403351c12230970c4e67d8/D00655/simready_usd/D00655.usd",
+  "license": "CC-BY-4.0",
+  "root_usd": "D00655/simready_usd/D00655.usd",
+  "zip_sha256": "d2d7a989b23408066ce5f9a9b326e4739effbb5e39b542be16773898f314eb64",
+  "zip_bytes": 21171978,
+  "license_files": []
+ },
+ "sofa": {
+  "url": "https://huggingface.co/datasets/nvidia/simready-assets/blob/653d91e182011f357cf1644013cc94ddf194d349/sofa_soft_b02/simready_usd/sm_sofa_soft_b02_01.usd",
+  "license": "CC-BY-4.0",
+  "root_usd": "sofa_soft_b02/simready_usd/sm_sofa_soft_b02_01.usd",
+  "zip_sha256": "c29a380c52413f7f59937f3491d6f8e3eaa4571d8375d2000fc97fc6c38299a8",
+  "zip_bytes": 255464138,
+  "license_files": [
+   "sofa_soft_b02\\.metadata\\LICENSE.txt"
+  ]
+ },
+ "table": {
+  "url": "https://huggingface.co/datasets/nvidia/simready-assets/blob/653d91e182011f357cf1644013cc94ddf194d349/desk_a01/simready_usd/sm_desk_a01_01.usd",
+  "license": "CC-BY-4.0",
+  "root_usd": "desk_a01/simready_usd/sm_desk_a01_01.usd",
+  "zip_sha256": "95204a0025f7d9602f16ecce4338e8fa022e239407c4401eb0f12f535cc2396f",
+  "zip_bytes": 233753416,
+  "license_files": [
+   "desk_a01\\.metadata\\LICENSE.txt"
+  ]
+ },
+ "trash_bin": {
+  "url": "https://huggingface.co/datasets/nvidia/simready-assets/blob/653d91e182011f357cf1644013cc94ddf194d349/furniture_trashBin_lid_a01/simready_usd/sm_furniture_trashBin_lid_a01_01.usd",
+  "license": "CC-BY-4.0",
+  "root_usd": "furniture_trashBin_lid_a01/simready_usd/sm_furniture_trashBin_lid_a01_01.usd",
+  "zip_sha256": "8fb57cb0fd8b0acf314eb36db4385801c373f3d080e494534d0e2fa6f24039f4",
+  "zip_bytes": 238923721,
+  "license_files": [
+   "furniture_trashBin_lid_a01\\.metadata\\LICENSE.txt"
+  ]
+ },
+ "tray": {
+  "url": "https://huggingface.co/datasets/PalatialSim/palatial-nv-asset-library/blob/69a87329036cec0440403351c12230970c4e67d8/D00951/simready_usd/D00951.usd",
+  "license": "CC-BY-4.0",
+  "root_usd": "D00951/simready_usd/D00951.usd",
+  "zip_sha256": "a38625b12726f507a639fa126da10f51b49edee1077077848ce7a87ae29b5f8b",
+  "zip_bytes": 28889209,
+  "license_files": []
+ },
+ "wall_cabinet": {
+  "url": "https://huggingface.co/datasets/nvidia/simready-assets/blob/653d91e182011f357cf1644013cc94ddf194d349/fixture_cabinet_a01/simready_usd/sm_fixture_cabinet_a01_01.usd",
+  "license": "CC-BY-4.0",
+  "root_usd": "fixture_cabinet_a01/simready_usd/sm_fixture_cabinet_a01_01.usd",
+  "zip_sha256": "f5d67388a255c3916d31e2b0ddfde10bffbd4c93407b4efbd44b85796f929c59",
+  "zip_bytes": 259192594,
+  "license_files": [
+   "fixture_cabinet_a01\\.metadata\\LICENSE.txt"
+  ]
+ }
+}
