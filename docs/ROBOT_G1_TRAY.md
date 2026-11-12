@@ -1482,3 +1482,64 @@ None of this is run or enabled.
 
 ### dev31 held-out batch
 Pre-registered in [PREREGISTRATION.md](assets/g1_tray/heldout_dev31/PREREGISTRATION.md) before the run: seeds 8-14, unchanged R0-R6, frozen evaluator v2, one batch, no retries. Results below.
+
+**Result (frozen evaluator v2): release 6/7, full 4/7.**
+
+| seed | grasp check | release | full | unload separated | foot lift / slip (exact) | step-back | R5 (dx, dy) | spill | guard stop |
+|---|---|---|---|---|---|---|---|---|---|
+| 8 | **refused** | fail | fail | – | – | – | – | – | grasp refused: tray launched during the initial settle |
+| 9 | pass | pass | **pass** | 8.6 mm | 0.00 / 0.01 mm | 300.2 mm | (16.8, −18.2) | 0.926 | none |
+| 10 | pass | pass | **pass** | 8.6 mm | 0.00 / 0.01 mm | 301.1 mm | (18.5, −2.8) | 0.966 | none |
+| 11 | pass | pass | fail | 8.8 mm | 0.00 / 0.02 mm | 300.8 mm | **(21.2, 10.4)** | 0.984 | none |
+| 12 | pass | pass | **pass** | 8.8 mm | 0.01 / 0.02 mm | 300.3 mm | (14.6, −4.9) | 0.952 | none |
+| 13 | pass | pass | fail | 9.2 mm | 0.00 / 0.03 mm | 300.2 mm | **(22.0, −10.5)** | 0.933 | none |
+| 14 | pass | pass | **pass** | 8.2 mm | 0.01 / 0.03 mm | 300.4 mm | (19.2, 1.1) | 0.924 | none |
+
+**Grasped seeds (6):**
+- Squat ≥ 73 mm in 1.40-1.46 s; drift 5.5-8.5 mm.
+- All on the low-yaw branch (left shoulder yaw 0.10-0.21 rad); seed 13 used the 15/15 mm pre option.
+- Carry median tilt 2.1-2.5°.
+- No contact, tray motion, retreat stop or fall.
+
+**Seed 8.** The tray launched at t = 0.2-0.6 s during the initial settle, before any robot motion. It started 12 mm above
+nominal and fell about 0.7 m to the floor. Training seed 20 had the same signature, and the cause of this spawn transient
+is not identified. The grasp check refused it (no contact, wrists far from the envelope); nothing was lifted and the robot
+did not fall.
+
+**Placement.** The x residual is +14.6 to +22.0 mm on all six grasped seeds, which matches the training decomposition
+(FK-held bias plus lowering sway). It is now the main limit: seeds 11 and 13 fail R5 by 1-2 mm.
+
+**Against dev30.** Spill > 1 and unload aborts from the bad-grasp cluster went from 3/5 seeds to 0/6. The remaining failures
+are the setup transient (1) and placement (2).
+
+![dev31 traces](assets/g1_tray/heldout_dev31/traces.png)
+
+Four panels from the recorded trace:
+1. **Left wrist y during the grasp.** During the pre-grasp approach the staged hands bulge outward (297-309 mm), then move in
+   at the low height to 268-272 mm and stay there. The dev30 joint-path failures (dotted) peak at 317 mm during the insertion
+   and stay at 288 mm.
+2. **Tray tilt.** All six stay at 2-3.5° after a 4-5° spike at lift.
+3. **Placement.** Four seeds inside the ±20 mm box; seeds 11 and 13 just outside in x.
+4. **Seed 8's tray height during the initial settle.** It rises about 60 mm, then drops about 700 mm by 0.6 s.
+
+![dev31 frames](assets/g1_tray/heldout_dev31/inspection.jpg)
+
+Real frames from the run video, robots in a diagonal row at the teal stands:
+- t ≈ 9.5 s: staged insertion;
+- t ≈ 15 s: carry;
+- t ≈ 28 s: squats at the destination;
+- t ≈ 40 s: end.
+
+**Evidence:** `docs/assets/g1_tray/heldout_dev31/` (`PREREGISTRATION.md`, `evaluation_frozen.json`, `evaluation.json` with
+the post-hoc notes, `traces.png`, `inspection.jpg`, `summary.json`). Spark `runs/g1_tray/heldout_dev31/`: trace `b81b2fb1…`,
+video `1c22cfff…`, log `1d85031e…`.
+
+**Next (not run):**
+- **Spawn transient:** check initial interpenetration and guard it at setup, failing closed.
+- **Placement:**
+  - use the measured tray pose (perceived in deployment) for the shift instead of the FK-held estimate;
+  - compensate the lowering sway;
+  - re-step when the arrival error exceeds the 25 mm arm shift.
+- **Training release failures (3/12):** hands under the tray after the squat, unload IK 2.2 mm, squat drift 10.1 mm.
+- **Pressure-relief hold:** proposal above.
+- **New held-out seeds:** 8-14 are spent.
