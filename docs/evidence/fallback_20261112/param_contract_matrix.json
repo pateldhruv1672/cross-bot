@@ -1,0 +1,584 @@
+{
+ "env": {
+  "cup": "mug_1",
+  "person": "guest_1",
+  "table": "table_3"
+ },
+ "pack": "coffee_lab",
+ "rows": [
+  {
+   "api": "XArmCellAPI",
+   "outcome": "declined",
+   "params": {
+    "object": "<object>",
+    "robot": "<robot>"
+   },
+   "reason": "handover: robot: catalog handover(object, robot) passes the object to another robot's gripper (effect held_by(object, robot)); this fallback only moves an object onto a measured place and has no receiver-grasp check, so it is not mapped",
+   "robot": "xarm7_bimanual",
+   "skill": "handover",
+   "source": "catalog"
+  },
+  {
+   "api": "XArmCellAPI",
+   "declined_if_adapter_lacks": "the adapter provides no perception service for a fresh after-check",
+   "instruction": "move either arm (choose the one that reaches it) above the <target>",
+   "normalized": {
+    "target": "<target>"
+   },
+   "outcome": "supported",
+   "params": {
+    "target": "<target>"
+   },
+   "robot": "xarm7_bimanual",
+   "skill": "move_arm_to",
+   "source": "catalog"
+  },
+  {
+   "api": "XArmCellAPI",
+   "declined_if_adapter_lacks": "the adapter provides no perception service for a fresh after-check",
+   "instruction": "pick up the <object> with either arm (choose the one that reaches it)",
+   "normalized": {
+    "object": "<object>"
+   },
+   "outcome": "supported",
+   "params": {
+    "object": "<object>"
+   },
+   "robot": "xarm7_bimanual",
+   "skill": "pick",
+   "source": "catalog"
+  },
+  {
+   "api": "XArmCellAPI",
+   "declined_if_adapter_lacks": "the adapter provides no perception service for a fresh after-check",
+   "instruction": "put the <object> held by the arm that holds it on the <target>",
+   "normalized": {
+    "object": "<object>",
+    "target": "<target>"
+   },
+   "outcome": "supported",
+   "params": {
+    "object": "<object>",
+    "target": "<target>"
+   },
+   "robot": "xarm7_bimanual",
+   "skill": "place",
+   "source": "catalog"
+  },
+  {
+   "api": "XArmCellAPI",
+   "declined_if_adapter_lacks": "no measured press effect from the adapter (ctx.check_effect: machine state / button travel)",
+   "instruction": "press the <device> with either arm (choose the one that reaches it)",
+   "normalized": {
+    "button": "<device>"
+   },
+   "outcome": "supported",
+   "params": {
+    "device": "<device>"
+   },
+   "robot": "xarm7_bimanual",
+   "skill": "press",
+   "source": "catalog"
+  },
+  {
+   "api": "G1API",
+   "declined_if_adapter_lacks": "no measured arrival/hold check from the adapter (ctx.check_effect near(dest) and held_by(object)); the G1 fallback API has no localisation of its own",
+   "instruction": "carry the <object> to <dest>",
+   "normalized": {
+    "dest": "<dest>",
+    "object": "<object>"
+   },
+   "outcome": "supported",
+   "params": {
+    "dest": "<dest>",
+    "object": "<object>"
+   },
+   "robot": "g1",
+   "skill": "carry",
+   "source": "catalog"
+  },
+  {
+   "api": "G1API",
+   "declined_if_adapter_lacks": "the adapter provides no perception service for a fresh after-check",
+   "instruction": "pick up the <object> with both hands, keeping it level",
+   "normalized": {
+    "object": "<object>"
+   },
+   "outcome": "supported",
+   "params": {
+    "object": "<object>"
+   },
+   "robot": "g1",
+   "skill": "pick",
+   "source": "catalog"
+  },
+  {
+   "api": "G1API",
+   "declined_if_adapter_lacks": "the adapter provides no perception service for a fresh after-check",
+   "instruction": "put the <object> down on the <target>, keeping it level",
+   "normalized": {
+    "object": "<object>",
+    "target": "<target>"
+   },
+   "outcome": "supported",
+   "params": {
+    "object": "<object>",
+    "target": "<target>"
+   },
+   "robot": "g1",
+   "skill": "place",
+   "source": "catalog"
+  },
+  {
+   "api": "Go2API",
+   "outcome": "declined",
+   "params": {},
+   "reason": "catalog explore_frontier names no region and succeeds on increased map coverage; the explore() primitive needs a region id and there is no coverage measurement here, so no region is invented",
+   "robot": "go2",
+   "skill": "explore_frontier",
+   "source": "catalog"
+  },
+  {
+   "api": "Go2API",
+   "declined_if_adapter_lacks": "no measured arrival check from the adapter (ctx.check_effect near(target): Nav2 goal result + localisation)",
+   "instruction": "go to <target>",
+   "normalized": {
+    "target": "<target>"
+   },
+   "outcome": "supported",
+   "params": {
+    "target": "<target>"
+   },
+   "robot": "go2",
+   "skill": "navigate_to",
+   "source": "catalog"
+  },
+  {
+   "api": "Go2API",
+   "outcome": "declined",
+   "params": {
+    "targets": [
+     "<targets_1>"
+    ]
+   },
+   "reason": "catalog survey(targets: entity_list) visits EVERY listed area and looks at everything there (effect inspected_by(targets, self)); the earlier template took one target and one named object, and this API has no per-target inspection check, so a list is not reduced to one target",
+   "robot": "go2",
+   "skill": "survey",
+   "source": "catalog"
+  },
+  {
+   "api": "XArmCellAPI",
+   "declined_if_adapter_lacks": "the adapter provides no perception service for a fresh after-check",
+   "instruction": "pick up the mug_1 with either arm (choose the one that reaches it)",
+   "normalized": {
+    "object": "mug_1"
+   },
+   "outcome": "supported",
+   "params": {
+    "object": "mug_1"
+   },
+   "recipe_skill": "pick",
+   "robot": "xarm7_bimanual",
+   "skill": "pick",
+   "source": "handover:serve_coffee[0]"
+  },
+  {
+   "api": "XArmCellAPI",
+   "declined_if_adapter_lacks": "the adapter provides no perception service for a fresh after-check",
+   "instruction": "put the mug_1 held by the arm that holds it on the coffee_machine",
+   "normalized": {
+    "object": "mug_1",
+    "target": "coffee_machine"
+   },
+   "outcome": "supported",
+   "params": {
+    "object": "mug_1",
+    "target": "coffee_machine"
+   },
+   "recipe_skill": "place",
+   "robot": "xarm7_bimanual",
+   "skill": "place",
+   "source": "handover:serve_coffee[1]"
+  },
+  {
+   "api": "XArmCellAPI",
+   "declined_if_adapter_lacks": "no measured press effect from the adapter (ctx.check_effect: machine state / button travel)",
+   "instruction": "press the coffee_machine with either arm (choose the one that reaches it)",
+   "normalized": {
+    "button": "coffee_machine"
+   },
+   "outcome": "supported",
+   "params": {
+    "device": "coffee_machine"
+   },
+   "recipe_skill": "press",
+   "robot": "xarm7_bimanual",
+   "skill": "press",
+   "source": "handover:serve_coffee[2]"
+  },
+  {
+   "api": "XArmCellAPI",
+   "declined_if_adapter_lacks": "the adapter provides no perception service for a fresh after-check",
+   "instruction": "pick up the mug_1 with either arm (choose the one that reaches it)",
+   "normalized": {
+    "object": "mug_1"
+   },
+   "outcome": "supported",
+   "params": {
+    "object": "mug_1"
+   },
+   "recipe_skill": "pick",
+   "robot": "xarm7_bimanual",
+   "skill": "pick",
+   "source": "handover:serve_coffee[3]"
+  },
+  {
+   "api": "XArmCellAPI",
+   "declined_if_adapter_lacks": "the adapter provides no perception service for a fresh after-check",
+   "instruction": "put the mug_1 held by the arm that holds it on the handover_spot",
+   "normalized": {
+    "object": "mug_1",
+    "target": "handover_spot"
+   },
+   "outcome": "supported",
+   "params": {
+    "object": "mug_1",
+    "target": "handover_spot"
+   },
+   "recipe_skill": "place",
+   "robot": "xarm7_bimanual",
+   "skill": "place",
+   "source": "handover:serve_coffee[4]"
+  },
+  {
+   "api": "XArmCellAPI",
+   "declined_if_adapter_lacks": "the adapter provides no perception service for a fresh after-check",
+   "instruction": "pick up the mug_1 with either arm (choose the one that reaches it)",
+   "normalized": {
+    "object": "mug_1"
+   },
+   "outcome": "supported",
+   "params": {
+    "object": "mug_1"
+   },
+   "recipe_skill": "pick",
+   "robot": "xarm7_bimanual",
+   "skill": "pick",
+   "source": "handover:serve_coffee[5]"
+  },
+  {
+   "api": "XArmCellAPI",
+   "declined_if_adapter_lacks": "the adapter provides no perception service for a fresh after-check",
+   "instruction": "put the mug_1 held by the arm that holds it on the tray",
+   "normalized": {
+    "object": "mug_1",
+    "target": "tray"
+   },
+   "outcome": "supported",
+   "params": {
+    "object": "mug_1",
+    "target": "tray"
+   },
+   "recipe_skill": "place",
+   "robot": "xarm7_bimanual",
+   "skill": "place",
+   "source": "handover:serve_coffee[6]"
+  },
+  {
+   "api": "G1API",
+   "declined_if_adapter_lacks": "the adapter provides no perception service for a fresh after-check",
+   "instruction": "pick up the tray with both hands, keeping it level",
+   "normalized": {
+    "object": "tray"
+   },
+   "outcome": "supported",
+   "params": {
+    "object": "tray"
+   },
+   "recipe_skill": "pick",
+   "robot": "g1",
+   "skill": "pick",
+   "source": "handover:deliver_tray[0]"
+  },
+  {
+   "api": "G1API",
+   "declined_if_adapter_lacks": "no measured arrival/hold check from the adapter (ctx.check_effect near(dest) and held_by(object)); the G1 fallback API has no localisation of its own",
+   "instruction": "carry the tray to table_3",
+   "normalized": {
+    "dest": "table_3",
+    "object": "tray"
+   },
+   "outcome": "supported",
+   "params": {
+    "dest": "table_3",
+    "object": "tray"
+   },
+   "recipe_skill": "carry",
+   "robot": "g1",
+   "skill": "carry",
+   "source": "handover:deliver_tray[1]"
+  },
+  {
+   "api": "G1API",
+   "declined_if_adapter_lacks": "the adapter provides no perception service for a fresh after-check",
+   "instruction": "put the tray down on the table_3, keeping it level",
+   "normalized": {
+    "object": "tray",
+    "target": "table_3"
+   },
+   "outcome": "supported",
+   "params": {
+    "object": "tray",
+    "target": "table_3"
+   },
+   "recipe_skill": "place",
+   "robot": "g1",
+   "skill": "place",
+   "source": "handover:deliver_tray[2]"
+  },
+  {
+   "api": "Go2API",
+   "outcome": "declined",
+   "params": {
+    "targets": [
+     "seating_area"
+    ]
+   },
+   "reason": "catalog survey(targets: entity_list) visits EVERY listed area and looks at everything there (effect inspected_by(targets, self)); the earlier template took one target and one named object, and this API has no per-target inspection check, so a list is not reduced to one target",
+   "recipe_skill": "survey",
+   "robot": "go2",
+   "skill": "survey",
+   "source": "handover:locate_person[0]"
+  },
+  {
+   "api": "Go2API",
+   "outcome": "declined",
+   "params": {
+    "targets": [
+     "seating_area"
+    ]
+   },
+   "reason": "catalog survey(targets: entity_list) visits EVERY listed area and looks at everything there (effect inspected_by(targets, self)); the earlier template took one target and one named object, and this API has no per-target inspection check, so a list is not reduced to one target",
+   "recipe_skill": "survey",
+   "robot": "go2",
+   "skill": "survey",
+   "source": "duty[0]"
+  },
+  {
+   "api": "Go2API",
+   "outcome": "declined",
+   "params": {
+    "targets": [
+     "seating_area"
+    ]
+   },
+   "reason": "catalog survey(targets: entity_list) visits EVERY listed area and looks at everything there (effect inspected_by(targets, self)); the earlier template took one target and one named object, and this API has no per-target inspection check, so a list is not reduced to one target",
+   "recipe_skill": "survey",
+   "robot": "go2",
+   "skill": "survey",
+   "source": "task:serve_coffee.survey_seating"
+  },
+  {
+   "api": "Go2API",
+   "outcome": "declined",
+   "params": {
+    "finding": "seated at table_3",
+    "target": "guest_1"
+   },
+   "reason": "no program template",
+   "recipe_skill": "report",
+   "robot": "go2",
+   "skill": "report",
+   "source": "task:serve_coffee.report_guest"
+  },
+  {
+   "api": "XArmCellAPI",
+   "declined_if_adapter_lacks": "the adapter provides no perception service for a fresh after-check",
+   "instruction": "pick up the mug_1 with either arm (choose the one that reaches it)",
+   "normalized": {
+    "object": "mug_1"
+   },
+   "outcome": "supported",
+   "params": {
+    "object": "mug_1"
+   },
+   "recipe_skill": "pick",
+   "robot": "xarm7_bimanual",
+   "skill": "pick",
+   "source": "task:serve_coffee.pick_cup"
+  },
+  {
+   "api": "XArmCellAPI",
+   "declined_if_adapter_lacks": "the adapter provides no perception service for a fresh after-check",
+   "instruction": "put the mug_1 held by the arm that holds it on the coffee_machine",
+   "normalized": {
+    "object": "mug_1",
+    "target": "coffee_machine"
+   },
+   "outcome": "supported",
+   "params": {
+    "object": "mug_1",
+    "target": "coffee_machine"
+   },
+   "recipe_skill": "place",
+   "robot": "xarm7_bimanual",
+   "skill": "place",
+   "source": "task:serve_coffee.cup_to_machine"
+  },
+  {
+   "api": "XArmCellAPI",
+   "declined_if_adapter_lacks": "no measured press effect from the adapter (ctx.check_effect: machine state / button travel)",
+   "instruction": "press the coffee_machine with either arm (choose the one that reaches it)",
+   "normalized": {
+    "button": "coffee_machine"
+   },
+   "outcome": "supported",
+   "params": {
+    "device": "coffee_machine"
+   },
+   "recipe_skill": "press",
+   "robot": "xarm7_bimanual",
+   "skill": "press",
+   "source": "task:serve_coffee.brew"
+  },
+  {
+   "api": "XArmCellAPI",
+   "declined_if_adapter_lacks": "the adapter provides no perception service for a fresh after-check",
+   "instruction": "pick up the mug_1 with either arm (choose the one that reaches it)",
+   "normalized": {
+    "object": "mug_1"
+   },
+   "outcome": "supported",
+   "params": {
+    "object": "mug_1"
+   },
+   "recipe_skill": "pick",
+   "robot": "xarm7_bimanual",
+   "skill": "pick",
+   "source": "task:serve_coffee.pick_brewed"
+  },
+  {
+   "api": "XArmCellAPI",
+   "declined_if_adapter_lacks": "the adapter provides no perception service for a fresh after-check",
+   "instruction": "put the mug_1 held by the arm that holds it on the handover_spot",
+   "normalized": {
+    "object": "mug_1",
+    "target": "handover_spot"
+   },
+   "outcome": "supported",
+   "params": {
+    "object": "mug_1",
+    "target": "handover_spot"
+   },
+   "recipe_skill": "place",
+   "robot": "xarm7_bimanual",
+   "skill": "place",
+   "source": "task:serve_coffee.cup_to_handover"
+  },
+  {
+   "api": "XArmCellAPI",
+   "declined_if_adapter_lacks": "the adapter provides no perception service for a fresh after-check",
+   "instruction": "pick up the mug_1 with either arm (choose the one that reaches it)",
+   "normalized": {
+    "object": "mug_1"
+   },
+   "outcome": "supported",
+   "params": {
+    "object": "mug_1"
+   },
+   "recipe_skill": "pick",
+   "robot": "xarm7_bimanual",
+   "skill": "pick",
+   "source": "task:serve_coffee.pick_from_handover"
+  },
+  {
+   "api": "XArmCellAPI",
+   "declined_if_adapter_lacks": "the adapter provides no perception service for a fresh after-check",
+   "instruction": "put the mug_1 held by the arm that holds it on the tray",
+   "normalized": {
+    "object": "mug_1",
+    "target": "tray"
+   },
+   "outcome": "supported",
+   "params": {
+    "object": "mug_1",
+    "target": "tray"
+   },
+   "recipe_skill": "place",
+   "robot": "xarm7_bimanual",
+   "skill": "place",
+   "source": "task:serve_coffee.cup_to_tray"
+  },
+  {
+   "api": "G1API",
+   "declined_if_adapter_lacks": "the adapter provides no perception service for a fresh after-check",
+   "instruction": "pick up the tray with both hands, keeping it level",
+   "normalized": {
+    "object": "tray"
+   },
+   "outcome": "supported",
+   "params": {
+    "object": "tray"
+   },
+   "recipe_skill": "pick",
+   "robot": "g1",
+   "skill": "pick",
+   "source": "task:serve_coffee.pick_tray"
+  },
+  {
+   "api": "G1API",
+   "declined_if_adapter_lacks": "no measured arrival/hold check from the adapter (ctx.check_effect near(dest) and held_by(object)); the G1 fallback API has no localisation of its own",
+   "instruction": "carry the tray to table_3",
+   "normalized": {
+    "dest": "table_3",
+    "object": "tray"
+   },
+   "outcome": "supported",
+   "params": {
+    "dest": "table_3",
+    "object": "tray"
+   },
+   "recipe_skill": "carry",
+   "robot": "g1",
+   "skill": "carry",
+   "source": "task:serve_coffee.carry_tray"
+  },
+  {
+   "api": "XArmCellAPI",
+   "declined_if_adapter_lacks": "the adapter provides no perception service for a fresh after-check",
+   "instruction": "put the tray held by the arm that holds it on the table_3",
+   "normalized": {
+    "object": "tray",
+    "target": "table_3"
+   },
+   "outcome": "supported",
+   "params": {
+    "object": "tray",
+    "target": "table_3"
+   },
+   "recipe_skill": "place",
+   "robot": "xarm7_bimanual",
+   "skill": "place",
+   "source": "task:serve_coffee.deliver"
+  },
+  {
+   "api": "G1API",
+   "declined_if_adapter_lacks": "the adapter provides no perception service for a fresh after-check",
+   "instruction": "put the tray down on the table_3, keeping it level",
+   "normalized": {
+    "object": "tray",
+    "target": "table_3"
+   },
+   "outcome": "supported",
+   "params": {
+    "object": "tray",
+    "target": "table_3"
+   },
+   "recipe_skill": "place",
+   "robot": "g1",
+   "skill": "place",
+   "source": "task:serve_coffee.deliver"
+  }
+ ],
+ "schema": "crossbot.fallback.param_contract_matrix/v1"
+}

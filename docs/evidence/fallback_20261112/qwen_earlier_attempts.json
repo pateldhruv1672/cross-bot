@@ -1,0 +1,8 @@
+{
+  "generation_only": true,
+  "initial_prompt_accepted": 0,
+  "initial_prompt_cases": 3,
+  "grammar_revision_accepted": 2,
+  "grammar_revision_cases": 3,
+  "notes": "Earlier Qwen programs used raise/try/attribute access. Refused before execution; the final stricter prompt generation smoke is separate, not held-out performance."
+}

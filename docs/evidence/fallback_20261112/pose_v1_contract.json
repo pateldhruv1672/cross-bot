@@ -1,0 +1,24 @@
+{
+  "perception_commit": "3c814a8",
+  "fallback_parent": "abdd540",
+  "merged_checkout": "fallback working tree + perception/manip-pose manip.py",
+  "real_validator_probe": {
+    "valid_record_errors": [],
+    "accepted_target_orientation_measured": [
+      true,
+      true,
+      false
+    ],
+    "stale_tf_99.9_vs_100.0": "refused: stale or mismatched source transform",
+    "optical_frame": "refused: adapter must re-express with capture-matched transform",
+    "uncalibrated_cov": "refused for actuation",
+    "in_frame_rotation_with_free_axis": "flags all False, validator []"
+  },
+  "tests": {
+    "focused_branch": "70 passed, 1 skipped (real-validator contract skips until pose-v1 lands)",
+    "focused_merged": "71 passed",
+    "perception_manip_merged": "included; 80 passed with focused",
+    "full_sandbox": "327 passed, 28 skipped"
+  },
+  "not_shown": "no RGB-D frames, no actuation, no physical or simulated recovery"
+}
