@@ -1,0 +1,274 @@
+"""Decentralized runtime (issue #47): each robot's own loop, shared memory + durable handover only.
+Protocol tests on the symbolic world; they do not establish physical task success."""
+import time
+import pytest
+
+from crossbot.core.envpack import load_envpack
+from crossbot.core.resume import load_resumes
+from crossbot.core.world import SymbolicWorld
+from crossbot.memory.canvas import SharedCanvas
+from crossbot.memory.events import EventLog
+from crossbot.runtime.logclient import HandoverLog
+from crossbot.runtime.robot import RobotRuntime
+from crossbot.skills.catalog import load_catalog
+from crossbot.skills.registry import load_registry
+from crossbot.tasks import handover as H
+from crossbot.runtime.retrieval import RecentRetriever as _RecentRetriever
+
+
+class Crash(Exception):
+    pass
+
+
+class Body:
+    def __init__(self, w, r):
+        self.w, self.r, self.calls, self.fail, self.crash_after = w, r, [], False, None
+
+    def observe(self):
+        return self.w.observe(self.r)
+
+    def observe_full(self):
+        return self.w.observe(self.r, delta=False)
+
+    def execute(self, step):
+        if self.fail:
+            return {"success": False, "failure_reason": "simulated actuator fault", "facts": [], "entities": [], "evidence": []}
+        self.calls.append(step["action"])
+        out = self.w.execute(self.r, step)
+        if out.get("success") and out.get("skill") in ("survey", "inspect"):
+            out["seen_facts"] = self.w.observe(self.r, delta=False)["facts"]
+        if self.crash_after == step["action"]:
+            self.crash_after = None
+            raise Crash(f"process died after sending {step['action']}")
+        return out
+
+
+class Clock:
+    def __init__(self):
+        self.t = 1.0e9
+
+    def __call__(self):
+        return self.t
+
+
+@pytest.fixture
+def fleet(tmp_path):
+    def make(robots=("go2", "g1", "xarm7_bimanual"), duty_every=None, defer=None):
+        pack = load_envpack("coffee_lab").model_copy(deep=True)
+        if duty_every is not None:
+            for d in pack.duties:
+                d.every_s = duty_every
+        if defer is not None:
+            for k in pack.handovers.values():
+                k.defer_s = defer
+        cat, res = load_catalog(), load_resumes()
+        reg = load_registry(pack.registry)
+        w = SymbolicWorld(pack, res, cat, reg)
+        clock = Clock()
+        ev = EventLog(None, "t", clock=clock,
+                      validator=lambda kind, p, refs: ("; ".join(H.validate_payload(pack, p)) or None) if p.get("schema") else None)
+        log, canvas = HandoverLog(ev), SharedCanvas()
+        bodies = {r: Body(w, r) for r in robots}
+        rts = {r: RobotRuntime(r, pack, log, canvas, bodies[r], state_dir=tmp_path, retriever_factory=_RecentRetriever, claim_jitter_s=0)
+               for r in robots}
+        for rt in rts.values():
+            rt.start()
+        return type("F", (), dict(pack=pack, w=w, log=log, ev=ev, canvas=canvas, rts=rts, bodies=bodies, clock=clock, dir=tmp_path,
+                                  cat=cat, reg=reg, res=res))
+    return make
+
+
+def spin(f, until, n=80):
+    for _ in range(n):
+        for rt in list(f.rts.values()):
+            rt.tick()
+        if until():
+            return True
+    return False
+
+
+def events(f):
+    return f.log.poll_all(0, 5000)
+
+
+def request(f, kind="serve_coffee", params=None, producer="operator"):
+    pl = H.make_payload(f.pack, kind, params or {})
+    tid = H.task_id_for(producer, kind, pl["params"], "test")
+    f.log.offer(tid, kind, producer, payload=pl, required_capabilities=pl["required_skills"], refs=pl["refs"], event_id=f"{tid}:offer")
+    return tid
+
+
+def delivered(f):
+    return any(e["kind"] == "delivered" for e in events(f))
+
+
+def test_serving_flow_has_no_central_runner(fleet):
+    f = fleet()
+    request(f)
+    assert spin(f, lambda: delivered(f))
+    evs = events(f)
+    assert [e["kind"] for e in evs if e["producer"] == "operator"] == ["offer"]          # the operator only asked
+    deliver_offer = next(e for e in evs if e["kind"] == "offer" and e["task_kind"] == "deliver_tray")
+    assert deliver_offer["producer"] == "xarm7_bimanual"                                 # follow-on offered by its producer
+    for t in f.log.tasks():
+        acts = [e for e in f.log.history(t["task_id"]) if e["kind"] in ("claim", "accept", "progress", "complete")]
+        assert {e["producer"] for e in acts} == {t["claimed_by"]}                         # only the claimant acted on it
+    acc = next(e for e in f.log.history(deliver_offer["task_id"]) if e["kind"] == "accept")
+    assert any(c["atom"].startswith("sitting_at(guest_1") for c in acc["payload"]["preconditions_checked"])
+    table = next(e for e in evs if e["kind"] == "delivered")["payload"]["params"]["table"]
+    assert f.w.facts.holds("tray", "on", table) and f.w.facts.holds("mug_1", "contents", "coffee")
+
+
+def test_repeated_and_reordered_delivery_does_not_reexecute(fleet):
+    f = fleet()
+    request(f)
+    assert spin(f, lambda: delivered(f))
+    before = {r: list(b.calls) for r, b in f.bodies.items() if r != "go2"}
+    evs = events(f)
+    for rt in f.rts.values():                                    # at-least-once: redeliver everything, reversed and twice
+        rt.state.d["cursor"], rt.state.d["processed"] = 0, []
+        rt.log = type("L", (), {**{k: getattr(f.log, k) for k in dir(f.log) if not k.startswith("_")},
+                                "poll": staticmethod(lambda *a, **k: list(reversed(evs)) * 2)})()
+    for _ in range(5):
+        for r in ("g1", "xarm7_bimanual"):
+            f.rts[r].tick()
+    assert {r: b.calls for r, b in f.bodies.items() if r != "go2"} == before
+
+
+@pytest.mark.parametrize("outcome_saved", [False, True])
+def test_crash_after_actuation_before_outcome_is_reconciled_not_repeated(fleet, outcome_saved):
+    f = fleet(robots=("xarm7_bimanual",))
+    xa = f.rts["xarm7_bimanual"]
+    f.bodies["xarm7_bimanual"].crash_after = "press"
+    tid = request(f)
+    with pytest.raises(Crash):
+        spin(f, lambda: False, n=3)
+    pend = [a for a in xa.state.d["actions"].values() if a["status"] == "dispatched"]
+    assert [a["action"] for a in pend] == ["press"]
+    if outcome_saved:
+        pend[0]["status"] = "succeeded"; xa.state.save()
+    xa.actuator.close()                                             # the process is gone; its OS lock with it
+    xa2 = RobotRuntime("xarm7_bimanual", f.pack, f.log, f.canvas, f.bodies["xarm7_bimanual"], state_dir=f.dir,
+                       retriever_factory=_RecentRetriever, claim_jitter_s=0)
+    xa2.start()
+    f.rts = {"xarm7_bimanual": xa2}
+    assert spin(f, lambda: f.log.get(tid)["status"] == "completed", n=5)
+    assert sum(1 for l in f.w.log if l["skill"] == "press") == 1                        # pressed once, not twice
+    assert any(j for j in xa2.state.d["actions"].values() if j["status"] == "reconciled:done")
+
+
+def test_ambiguous_interrupted_pick_fails_explicitly(fleet):
+    f = fleet(robots=("xarm7_bimanual",))
+    xa = f.rts["xarm7_bimanual"]
+    f.bodies["xarm7_bimanual"].crash_after = "pick"
+    tid = request(f)
+    with pytest.raises(Crash):
+        spin(f, lambda: False, n=2)
+    f.w.facts.remove("mug_1", "held_by"); f.w.facts.add("mug_1", "held_by", "g1")        # someone else has the cup now
+    xa.actuator.close()
+    xa2 = RobotRuntime("xarm7_bimanual", f.pack, f.log, f.canvas, f.bodies["xarm7_bimanual"], state_dir=f.dir,
+                       retriever_factory=_RecentRetriever, claim_jitter_s=0)
+    xa2.start(); xa2.tick()
+    t = f.log.get(tid)
+    assert t["status"] == "failed"
+    assert "ambiguous" in [e for e in f.log.history(tid) if e["kind"] == "fail"][0]["reason"]
+    assert sum(1 for l in f.w.log if l["skill"] == "pick") == 1
+
+
+def test_second_runtime_cannot_own_the_same_robot(fleet):
+    f = fleet(robots=("g1",))
+    with pytest.raises(RuntimeError, match="already owned"):
+        RobotRuntime("g1", f.pack, f.log, f.canvas, f.bodies["g1"], state_dir=f.dir, retriever_factory=_RecentRetriever).start()
+
+
+def test_stale_actuator_session_is_refused():
+    from crossbot.runtime.world_service import WorldClient, WorldServer
+    pack, cat, res = load_envpack("coffee_lab"), load_catalog(), load_resumes()
+    w = SymbolicWorld(pack, res, cat, load_registry(pack.registry))
+    srv = WorldServer(w, b"k").start()
+    try:
+        old = WorldClient(srv.address, b"k", "go2"); old.observe()
+        new = WorldClient(srv.address, b"k", "go2")          # restarted runtime takes the actuators
+        new.observe()
+        r = old.execute({"action": "navigate_to", "target": "table_a", "args": {}})
+        assert not r["success"] and "stale actuator session" in r["failure_reason"] and not w.log
+        assert new.execute({"action": "navigate_to", "target": "table_a", "args": {}})["success"]
+    finally:
+        srv.close()
+
+
+def test_lease_loss_blocks_the_next_command(fleet):
+    f = fleet(robots=("go2", "g1"), defer=0)
+    tid = request(f, "locate_person", {"person": "guest_1"})
+    go2 = f.rts["go2"]
+    tok = f.log.claim(tid, "go2", go2.caps, 30)
+    go2.state.d["active"] = {"task": tid, "token": tok, "kind": "locate_person", "env": {"person": "guest_1"}, "step": 0, "phase": "running",
+                             "payload": f.log.get(tid)["payload"]}
+    f.log.ack(tid, "go2", tok, {"preconditions_checked": []}, lease_s=30)
+    f.clock.t += 31                                                # go2 stalls; its lease expires (DB time)
+    g1 = f.rts["g1"]
+    assert g1.tick() == "task"                                     # g1 takes over and re-verifies before acting
+    acc = [e for e in f.log.history(tid) if e["kind"] == "accept"][-1]
+    assert acc["producer"] == "g1" and acc["payload"]["takeover_from"] == "go2" and "preconditions_checked" in acc["payload"]
+    n = len(f.bodies["go2"].calls)
+    go2.work()                                                     # the stale holder wakes up: no command reaches the body
+    assert len(f.bodies["go2"].calls) == n and go2.state.d["active"] is None
+
+
+def test_unsafe_offer_is_rejected_but_stays_open(fleet):
+    f = fleet(robots=("g1",))
+    c = f.canvas.g
+    for eid, typ in (("mug_1", "object"), ("tray", "object"), ("guest_1", "person"), ("table_b", "table"), ("go2", "robot")):
+        c.add_entity(eid, typ, eid)
+    now = time.time()
+    c.assert_fact("mug_1", "on", "tray", now, observer="xarm7_bimanual"); c.assert_fact("mug_1", "contents", "coffee", now, observer="xarm7_bimanual")
+    c.assert_fact("guest_1", "sitting_at", "table_b", now, observer="go2"); c.assert_fact("tray", "held_by", "go2", now, observer="go2")
+    tid = request(f, "deliver_tray", {"cup": "mug_1", "person": "guest_1"}, producer="xarm7_bimanual")
+    f.rts["g1"].tick()
+    t = f.log.get(tid)
+    assert t["status"] == "offered" and t["rejected_by"] == ["g1"]
+    assert "unsafe" in [e for e in f.log.history(tid) if e["kind"] == "reject"][0]["reason"]
+
+
+def test_stale_customer_location_asks_for_fresh_evidence(fleet):
+    f = fleet(robots=("g1",))
+    c = f.canvas.g
+    for eid, typ in (("mug_1", "object"), ("tray", "object"), ("guest_1", "person"), ("table_b", "table")):
+        c.add_entity(eid, typ, eid)
+    now = time.time()
+    c.assert_fact("mug_1", "on", "tray", now, observer="xarm7_bimanual"); c.assert_fact("mug_1", "contents", "coffee", now, observer="xarm7_bimanual")
+    c.assert_fact("guest_1", "sitting_at", "table_b", now - 900, observer="go2")
+    tid = request(f, "deliver_tray", {"cup": "mug_1", "person": "guest_1"}, producer="xarm7_bimanual")
+    f.rts["g1"].tick()
+    assert f.log.get(tid)["status"] == "offered" and not f.bodies["g1"].calls
+    rel = [e for e in f.log.history(tid) if e["kind"] == "release"][0]
+    assert "stale" in rel["reason"]
+    asks = [t for t in f.log.tasks() if t["task_kind"] == "locate_person"]
+    assert len(asks) == 1 and asks[0]["created_by"] == "g1"
+
+
+def test_go2_keeps_exploring_while_another_robot_fails(fleet):
+    f = fleet(duty_every=0)
+    f.bodies["xarm7_bimanual"].fail = True
+    tid = request(f)
+    assert spin(f, lambda: f.log.get(tid)["status"] == "failed", n=20)
+    fail_seq = next(e["seq"] for e in events(f) if e["kind"] == "fail")
+    spin(f, lambda: False, n=3)
+    assert sum(1 for e in events(f) if e["kind"] == "duty_done" and e["producer"] == "go2" and e["seq"] > fail_seq) >= 2
+
+
+def test_capability_check_comes_from_the_resume(fleet):
+    f = fleet(robots=("g1",))
+    k = f.pack.handovers["deliver_tray"]
+    params = {"cup": "mug_1", "person": "guest_1"}
+    assert f.rts["g1"].gaps_for(k, params) == []
+    h1 = RobotRuntime("h1", f.pack, f.log, f.canvas, Body(f.w, "h1"), state_dir=f.dir, retriever_factory=_RecentRetriever)
+    assert h1.gaps_for(k, params)                                   # no hands: it never claims the delivery
+
+
+def test_payload_schema_is_enforced(fleet):
+    f = fleet(robots=("g1",))
+    bad = H.make_payload(f.pack, "locate_person", {"person": "guest_1"})
+    bad["params"]["person"] = "nobody_99"
+    with pytest.raises(f.log.Refused, match="not an entity"):
+        f.log.offer("x1", "locate_person", "operator", payload=bad, required_capabilities=bad["required_skills"])

@@ -21,6 +21,7 @@ class WorldServer:
         self.listener = Listener(address, authkey=authkey)
         self.address = self.listener.address
         self.calls = []                      # (robot, op, skill, success) for the report
+        self.sessions: Dict[str, str] = {}   # robot -> current actuator session; older sessions' commands are refused
         self._stop = False
 
     def start(self):
@@ -50,12 +51,28 @@ class WorldServer:
 
     def handle(self, op: str, *a):
         with self.lock:
+            if op == "hello":                                          # a (re)started robot runtime takes its actuators
+                robot, session = a
+                self.sessions[robot] = session
+                return True
+            if op == "safe_stop":
+                robot, session = a
+                # This lock serializes stop/hello with in-flight synchronous symbolic commands: acknowledgment
+                # means the earlier command returned and this session cannot issue another. NOT a physics driver.
+                if self.sessions.get(robot) == session:
+                    self.sessions[robot] = "stopped:" + session
+                return {"acknowledged": True, "robot": robot, "session": session, "backend": "symbolic"}
             if op == "observe":
                 robot, delta = a[0], (a[1] if len(a) > 1 else True)
                 self.calls.append((robot, "observe", None, True))
                 return self.world.observe(robot, delta=delta)
             if op == "execute":
-                robot, step = a
+                robot, step = a[0], a[1]
+                session = a[2] if len(a) > 2 else None
+                if robot in self.sessions and self.sessions[robot] != session:
+                    self.calls.append((robot, "stale_command", step.get("action"), False))
+                    return {"success": False, "failure_reason": "stale actuator session: command refused (a newer runtime owns this robot)",
+                            "facts": [], "entities": [], "evidence": []}
                 out = self.world.execute(robot, step)
                 if out.get("success") and out.get("skill") in OBSERVE_SKILLS:
                     full = self.world.observe(robot, delta=False)      # everything currently seen, for freshness
@@ -88,6 +105,9 @@ class WorldClient:
         self.address, self.key, self.robot = tuple(address), authkey, robot
         self.conn = None
         self.lock = threading.Lock()
+        import uuid
+        self.session = uuid.uuid4().hex
+        self.ready = False
 
     def _call(self, *req):
         with self.lock:
@@ -105,13 +125,27 @@ class WorldClient:
                     if attempt:
                         raise
 
+    def _ready(self):
+        if not self.ready:
+            self._call("hello", self.robot, self.session); self.ready = True
+
     def observe(self, robot: Optional[str] = None) -> Dict[str, Any]:
+        self._ready()
         return self._call("observe", robot or self.robot)
 
     def execute(self, step, robot: Optional[str] = None) -> Dict[str, Any]:
+        self._ready()
         if robot is not None and not isinstance(step, dict):        # backend form execute(robot, step)
             step, robot = robot, step
-        return self._call("execute", robot or self.robot, step)
+        return self._call("execute", robot or self.robot, step, self.session)
+
+    def observe_full(self) -> Dict[str, Any]:
+        self._ready()
+        return self._call("observe", self.robot, False)
+
+    def safe_stop(self) -> Dict[str, Any]:
+        self._ready()
+        return self._call("safe_stop", self.robot, self.session)
 
     def truth(self, atom: str) -> bool:
         return self._call("truth", atom)

@@ -95,6 +95,8 @@ handovers:              # decentralized task handover kinds (crossbot.handover/v
     lease_s: 90
     recipe:
       - {skill: survey, params: {targets: [seating_area]}}
+    emits:
+      - {kind: person_located, offer: false, when: ["sitting_at($person, ?table)"], params: {person: $person, table: $table}}
 duties:                 # standing self-initiated work, taken up by capable robots matching prefer
   - {skill: survey, params: {targets: [seating_area]}, every_s: 20, prefer: [quadruped]}
 tasks:

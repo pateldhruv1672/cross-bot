@@ -86,6 +86,10 @@ def validate_payload(pack, payload: Dict[str, Any], extra_known: Iterable[str] =
         k = kind_spec(pack, payload.get("kind", ""))
     except KeyError as e:
         return [str(e)]
+    if payload.get("pack") != pack.name:
+        errs.append("payload pack does not match this environment")
+    if set(payload) - {"schema", "pack", "kind", "params", "refs", "required_skills"}:
+        errs.append("unknown envelope fields (use entity/map references, not copied state)")
     params = payload.get("params") or {}
     known = known_ids(pack) | set(extra_known)
     for name, spec in k.params.items():
@@ -141,7 +145,7 @@ class CheckResult:
 
 
 def check_atoms(g, atoms: Iterable[str], env: Dict[str, Any], now: float, freshness_s: Optional[Dict[str, float]] = None) -> CheckResult:
-    """Evaluate atoms like on($cup, tray), sitting_at($person, ?table), not held_by(tray, *) against CURRENT memory facts.
+    """Evaluate atoms like on($item, surface), sitting_at($person, ?table), not held_by(item, *) against CURRENT memory facts.
     ?vars bind to the most recently confirmed match and are returned in env. Freshness bounds are per predicate."""
     env, fr = dict(env), dict(freshness_s or {})
     res = CheckResult(True, env)

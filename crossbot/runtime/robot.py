@@ -37,14 +37,20 @@ class LocalState:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.d: Dict[str, Any] = {"cursor": 0, "processed": [], "active": None, "duty_last": {}, "releases": {},
-                                  "first_seen": {}, "waiting": {}, "runs": 0}
+                                  "first_seen": {}, "waiting": {}, "runs": 0, "actions": {}}
         if self.path.exists():
             self.d.update(json.loads(self.path.read_text()))
 
     def save(self):
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.d, default=str))
+        with open(tmp, "w") as f:
+            f.write(json.dumps(self.d, default=str)); f.flush(); os.fsync(f.fileno())
         os.replace(tmp, self.path)
+        fd = os.open(self.path.parent, os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
 
     def seen(self, event_id: str) -> bool:
         return event_id in set(self.d["processed"])
@@ -64,17 +70,62 @@ class PinnedPlanner:
         return {"plan": [self.q.pop(0)] if self.q else [], "ledger_updates": []}
 
 
-class ObservingBody:
-    """Wraps the robot's body: after an observation skill it writes what the robot saw to the shared canvas with the
-    current time (re-observation refreshes freshness), as the robot's own perception output."""
-    def __init__(self, body, robot: str, canvas: SharedCanvas, clock=time.time):
-        self.b, self.r, self.canvas, self.clock = body, robot, canvas, clock
+class LeaseLost(Exception):
+    pass
+
+
+class GuardedBody:
+    """The robot's single actuator gateway.
+    * before every command: the runtime's gate() renews the task lease; if the store refuses (lease lost, task taken
+      over or cancelled) the command is NOT sent and the agent sees a failed step (safe stop);
+    * write-ahead action journal (robot-local): intent is durable before the command, outcome after it, so a crash in
+      between leaves an explicit 'dispatched' record that recovery must reconcile from body + memory state;
+    * after observation skills, what the robot saw is written to the shared canvas with the current time (freshness)."""
+    def __init__(self, body, robot: str, canvas: SharedCanvas, state: "LocalState", clock=time.time):
+        self.b, self.r, self.canvas, self.state, self.clock = body, robot, canvas, state, clock
+        self.gate = lambda step: None          # set by the runtime: raises LeaseLost to block a command
+        self.context = None                    # (task, step index) of the active recipe step, or None (duty)
 
     def observe(self):
         return self.b.observe()
 
+    def observe_full(self) -> Dict[str, Any]:
+        f = getattr(self.b, "observe_full", None)
+        obs = f() if f else self.b.observe()
+        t = self.clock()
+        for e in obs.get("entities", []):
+            self.canvas.g.add_entity(**e)
+        for x in obs.get("facts", []):
+            self.canvas.g.assert_fact(x["subject"], x["predicate"], x["obj"], t, observer=self.r, source="perception")
+        return obs
+
+    def stop(self):
+        stop = getattr(self.b, "safe_stop", None) or getattr(self.b, "stop", None)
+        if not stop:
+            return False
+        result = stop()
+        return bool(result.get("acknowledged")) if isinstance(result, dict) else result is True
+
     def execute(self, step):
+        try:
+            self.gate(step)
+        except LeaseLost as e:
+            stop = getattr(self.b, "safe_stop", None)
+            ack = stop() if stop else {"acknowledged": False, "reason": "backend has no stop/ack contract"}
+            self.state.d["last_safe_stop"] = ack; self.state.save()
+            return {"success": False, "failure_reason": f"not executed: {e}", "facts": [], "entities": [], "evidence": []}
+        aid = None
+        if self.context is not None:
+            aid = f"{self.context[0]}:{self.context[1]}:{len(self.state.d['actions'])}"
+            self.state.d["actions"][aid] = {"task": self.context[0], "step": self.context[1], "action": step.get("action"),
+                                            "target": step.get("target"), "args": step.get("args") or {}, "status": "dispatched",
+                                            "t": self.clock()}
+            self.state.save()                                  # durable BEFORE the actuator moves
         out = self.b.execute(step)
+        if aid is not None:
+            self.state.d["actions"][aid].update(status="succeeded" if out.get("success") else "failed",
+                                                reason=out.get("failure_reason"))
+            self.state.save()
         if out.get("success") and (step.get("action") in OBSERVE_SKILLS):
             t = self.clock()
             for e in out.get("entities", []):
@@ -101,7 +152,7 @@ class RobotRuntime:
         self.llm = llm
         rf = retriever_factory or (lambda: None)
         local = MemoryGraph()
-        b = ObservingBody(body, robot, canvas, clock)
+        b = self.body = GuardedBody(body, robot, canvas, self.state, clock)
         self.agent = RobotAgent(self.manifest, b, canvas, self.pinned, retriever=rf(), local=local, analyze_with_vlm=False, clock=clock)
         self.llm_agent = RobotAgent(self.manifest, b, canvas, llm, retriever=rf(), local=local, analyze_with_vlm=False, clock=clock) if llm else None
         self.caps = sorted(s for s in self.catalog.skills if not skill_gaps(self.resume, s, self.catalog, self.registry))
@@ -109,6 +160,8 @@ class RobotRuntime:
 
     # ---------------- bookkeeping ----------------
     def note(self, event_type: str, **kw):
+        if "kind" in kw:
+            kw["task_kind"] = kw.pop("kind")
         rec = {"t": round(self.clock(), 3), "robot": self.me, "kind": event_type, **kw}
         with open(self.journal, "a") as fh:
             fh.write(json.dumps(rec, default=str) + "\n")
@@ -135,7 +188,19 @@ class RobotRuntime:
         return sorted(set(out))
 
     # ---------------- startup ----------------
+    def own_actuators(self):
+        from ..agent.actuation import ActuatorGate, Fence, EffectVerifier, catalog_effects
+        self.verifier = EffectVerifier(catalog_effects(self.catalog, self.me), self.body.observe_full)
+        def fence():
+            a = self.state.d.get("active")
+            return Fence(self.log.log, a["task"], self.me, a["token"], lease_margin_s=2) if a else None
+        self.actuator = ActuatorGate(self.me, self.body, str(self.state.path.parent), fence_provider=fence, verifier=self.verifier)
+        self.agent.body = self.actuator
+        if self.llm_agent:
+            self.llm_agent.body = self.actuator
+
     def start(self):
+        self.own_actuators()
         self.state.d["runs"] += 1; self.state.save()
         self.agent.observe({})
         self.log.publish("robot_online", self.me, payload={"skills": self.caps, "embodiment": self.resume.embodiment_class,
@@ -165,8 +230,14 @@ class RobotRuntime:
         elif mine:
             t = mine[0]
             self.note("recover_adopt", task=t["task_id"], status=t["status"], reason="store says the claim is mine; local checkpoint lost")
-            self.state.d["active"] = {"task": t["task_id"], "token": t["claim_token"], "kind": t["payload"]["kind"], "env": t["payload"]["params"],
-                                      "payload": t["payload"], "step": None, "phase": "reverify"}
+            if t["status"] != "claimed":
+                self.body.observe_full(); self.refresh()
+                self.log.fail(t["task_id"], self.me, t["claim_token"],
+                              "local execution checkpoint missing after acceptance; body inspected, automatic replay refused")
+                self.state.d["active"] = None
+            else:
+                self.state.d["active"] = {"task": t["task_id"], "token": t["claim_token"], "kind": t["payload"]["kind"], "env": t["payload"]["params"],
+                                          "payload": t["payload"], "step": None, "phase": "reverify"}
             self.state.save()
 
     # ---------------- main loop ----------------
@@ -225,6 +296,9 @@ class RobotRuntime:
         if not token:
             return False
         prev = t.get("claimed_by")
+        if prev in (None, self.me):                          # after a lease expiry the store reopened it: who held it?
+            exp = [e for e in self.log.history(t["task_id"]) if e.get("kind") == "lease_expired"]
+            prev = exp[-1].get("expired_claim_of") if exp else None
         self.state.d["active"] = {"task": t["task_id"], "token": token, "kind": p["kind"], "env": dict(p["params"]), "payload": p,
                                   "step": None, "phase": "reverify", "takeover_from": prev}
         self.state.save()
@@ -246,6 +320,17 @@ class RobotRuntime:
             self.note("refused", task=a["task"], reason=str(e)); self.state.d["active"] = None; self.state.save()
 
     def reverify(self, a, k):
+        if a.get("takeover_from"):
+            from ..agent.actuation import prior_actuation, takeover_check, IDEMPOTENT
+            history = self.log.history(a["task"])
+            prior = [x for x in prior_actuation(history) if x.get("action") not in IDEMPOTENT]
+            verdict = takeover_check(history, self.verifier)
+            self.note("takeover_checked", task=a["task"], result=verdict)
+            if prior:
+                self.body.observe_full(); self.refresh()
+                self.log.reject(a["task"], self.me, "prior claimant may have actuated; partial-task takeover needs fresh backend/operator reconciliation",
+                                token=a["token"], event_id=f"{a['task']}:takeover-refused:{self.me}:{a['token']}")
+                self.state.d["active"] = None; self.state.save(); return
         res = H.check_atoms(self.canvas.g, k.preconditions, a["env"], time.time(), k.freshness_s)
         if res.ok:
             self.log.ack(a["task"], self.me, a["token"], payload={"preconditions_checked": res.checked, "env": res.env, "checked_at": time.time(),
@@ -298,14 +383,63 @@ class RobotRuntime:
                 self.refresh()
                 if H.effects_hold(self.canvas.g, self.catalog, skill, params, self.me)[0]:
                     return {"agent": "llm", "history": out.get("history", [])}
-                self.note("llm_fallback", task=a["task"], skill=skill, reason="effects not verified after the LLM plan")
+                self.note("llm_unverified", task=a["task"], skill=skill, reason="effects not verified; no automatic pinned replay")
+                return {"agent": "llm", "history": out.get("history", [])}
             except Exception as e:
-                self.note("llm_fallback", task=a["task"], skill=skill, reason=f"{type(e).__name__}: {str(e)[:200]}")
+                why = f"{type(e).__name__}: {str(e)[:200]}"
+                self.note("llm_error", task=a["task"], skill=skill, reason=why)
+                return {"agent": "llm", "history": [{"success": False, "failure_reason": why}]}
         self.pinned.q = [{"step": i + 1, **x} for i, x in enumerate(seq)]
         out = self.agent.run(f"{label}: " + "; ".join(f"{x['action']}({x['target']})" for x in seq), task_id=a["task"], max_steps=len(seq) + 1)
         return {"agent": "pinned", "history": out.get("history", [])}
 
+    def gate_for(self, a, k):
+        def gate(step):
+            try:
+                self.log.progress(a["task"], self.me, a["token"], payload={"about_to": step.get("action"), "target": step.get("target")},
+                                  lease_s=k.lease_s)
+            except self.log.Refused as e:
+                self.lease_lost = str(e)
+                raise LeaseLost(f"lease/claim lost before {step.get('action')}: {e}")
+        return gate
+
+    def pending_actions(self, task: str, i: int) -> List[Dict[str, Any]]:
+        return [x for x in self.state.d["actions"].values() if x["task"] == task and x["step"] == i and x["status"] in ("dispatched", "succeeded")]
+
+    def reconcile(self, a, i: int, skill: str, params: Dict[str, Any]) -> str:
+        """An earlier process sent a command for this step and died before recording the outcome. Never repeat it
+        blindly: observe the body now, then decide from memory. Returns done | retry | ambiguous: <why>."""
+        obs = self.body.observe_full(); self.refresh()
+        fresh = MemoryGraph()                             # only facts from THIS observation count for reconciliation
+        for e in obs.get("entities", []):
+            fresh.add_entity(**e)
+        for f in obs.get("facts", []):
+            fresh.assert_fact(f["subject"], f["predicate"], f["obj"], self.clock(), observer=self.me)
+        spec = self.catalog.get(skill)
+        ok, ev, _ = H.effects_hold(fresh, self.catalog, skill, params, self.me)
+        if ok and ev:                                     # positive, freshly sensed outcome, not absence of evidence
+            return "done"
+        return "ambiguous: fresh body observation does not prove the interrupted action's outcome; operator/backend reconciliation required"
+
     def execute(self, a, k):
+        import threading
+        self.lease_lost = None
+        self.body.gate = self.gate_for(a, k)
+        stop = threading.Event()
+        def renew():
+            while not stop.wait(max(0.1, k.lease_s / 3)):
+                try:
+                    self.log.progress(a["task"], self.me, a["token"], lease_s=k.lease_s, payload={"heartbeat": True})
+                except self.log.Refused as e:
+                    self.lease_lost = str(e); return
+        heartbeat = threading.Thread(target=renew, daemon=True); heartbeat.start()
+        try:
+            return self._execute(a, k)
+        finally:
+            stop.set(); heartbeat.join(timeout=2)
+            self.body.gate = lambda step: None; self.body.context = None
+
+    def _execute(self, a, k):
         if a["phase"] == "accepted":
             self.log.progress(a["task"], self.me, a["token"], payload={"phase": "started"}, lease_s=k.lease_s, event_id=f"{a['task']}:start:{self.me}:{a['token']}")
             a["phase"] = "running"; self.state.save()
@@ -313,8 +447,27 @@ class RobotRuntime:
             st = k.recipe[i]
             skill, params = self.catalog.canonical(st.skill), H.subst(st.params, a["env"])
             ok, why = False, ""
-            for attempt in range(2):
+            pend = self.pending_actions(a["task"], i)
+            if pend:
+                verdict = self.reconcile(a, i, skill, params)
+                for x in pend:
+                    x["status"] = "reconciled:" + verdict.split(":")[0]
+                self.state.save(); self.note("reconciled", task=a["task"], i=i, skill=skill, reason=verdict)
+                if verdict.startswith("ambiguous"):
+                    self.log.fail(a["task"], self.me, a["token"], f"ambiguous outcome of interrupted step {i} {skill}: {verdict}",
+                                  event_id=f"{a['task']}:fail:{self.me}")
+                    self.state.d["active"] = None; self.state.save(); return
+                if verdict == "done":
+                    for cmd in self.actuator.journal.unresolved():
+                        if cmd.get("task_id") == a["task"]:
+                            self.actuator.reconcile(cmd)
+                    a["step"] = i + 1; self.state.save(); continue
+            self.body.context = (a["task"], i)
+            for attempt in range(1):                 # no blind replay of potentially-effectful actions
                 r = self.act(a, skill, params)
+                if self.lease_lost:
+                    self.note("safe_stop", task=a["task"], i=i, reason=self.lease_lost)
+                    self.state.d["active"] = None; self.state.save(); return
                 self.refresh()
                 ok, ev, missing = H.effects_hold(self.canvas.g, self.catalog, skill, params, self.me)
                 fails = [h.get("failure_reason") for h in r["history"] if not h.get("success")]
@@ -376,7 +529,7 @@ class RobotRuntime:
             r = self.act({"task": f"duty:{self.me}:{i}", "kind": "duty"}, self.catalog.canonical(d.skill), d.params)
             okk = all(h.get("success") for h in r["history"]) and bool(r["history"])
             self.log.publish("duty_done" if okk else "duty_failed", self.me, payload={"skill": d.skill, "params": d.params},
-                             event_id=f"duty:{self.me}:{i}:{int(now)}")
+                             event_id=f"duty:{self.me}:{i}:{time.time_ns()}")
             self.note("duty", skill=d.skill, ok=okk)
             return True
         return False
@@ -402,11 +555,16 @@ def main(argv=None):
     if a.agents == "llm":
         from ..vlm import OpenAICompatibleVLM
         llm = OpenAICompatibleVLM.from_env() if hasattr(OpenAICompatibleVLM, "from_env") else OpenAICompatibleVLM()
-    from ..tasks.executor import _RecentRetriever
+    from .retrieval import RecentRetriever
+    from ..bodies.agentcanvas_body import AgentCanvasBody, register_backend
+    register_backend("runtime_body", body)
+    agent_body = AgentCanvasBody(a.robot, backend="runtime_body")
+    agent_body.observe_full = body.observe_full
+    agent_body.safe_stop = body.safe_stop
     pack = load_envpack(a.pack)
     validator = lambda kind, payload, refs: ("; ".join(H.validate_payload(pack, payload)) or None) if payload.get("schema") else None
-    rt = RobotRuntime(a.robot, pack, HandoverLog(EventLog(store, a.ns, validator=validator)), canvas, body, llm=llm, state_dir=a.state_dir,
-                      say=lambda s: print(s, flush=True), retriever_factory=_RecentRetriever)
+    rt = RobotRuntime(a.robot, pack, HandoverLog(EventLog(store, a.ns, validator=validator)), canvas, agent_body, llm=llm, state_dir=a.state_dir,
+                      say=lambda s: print(s, flush=True), retriever_factory=RecentRetriever)
     stop = {"v": False}
     signal.signal(signal.SIGTERM, lambda *_: stop.update(v=True))
     rt.start()
