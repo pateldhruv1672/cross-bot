@@ -318,6 +318,18 @@ class ActuatorGate:
                              "detail": verdict})
         return verdict
 
+    def mark_reconciled(self, cmd_id: str, verdict: str, detail: str) -> Dict[str, Any]:
+        """Record a reconciliation the robot's runtime made at a higher level (for example a recipe step whose effects it
+        verified from a fresh observation), instead of re-verifying this one command with the gate's verifier. Only
+        'done' or 'not_done' with a non-empty detail (the evidence) are accepted; anything else leaves it ambiguous."""
+        cmds = self.journal.state()
+        if cmd_id not in cmds or "intent_t" not in cmds[cmd_id]:
+            raise KeyError(f"{self.robot}: no journaled command {cmd_id}")
+        if verdict not in ("done", "not_done") or not str(detail).strip():
+            raise ValueError("mark_reconciled needs verdict 'done' or 'not_done' and the evidence in detail")
+        self.journal.append({"cmd_id": cmd_id, "phase": "reconciled", "verdict": verdict, "detail": str(detail), "by": "runtime"})
+        return self.journal.state()[cmd_id]
+
     def ready_to_release(self) -> bool:
         """The claim may be handed back only when nothing is moving and the last stop (if any) was acknowledged."""
         return self.in_flight is None and (self.last_stop is None or self.last_stop["acked"])

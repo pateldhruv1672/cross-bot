@@ -255,3 +255,24 @@ def test_sigkill_after_actuation_before_outcome_real_process(tmp_path):
     res = json.loads(out.split("RESULT", 1)[1])
     assert res == {"success": True, "reconciled": res["reconciled"], "not_executed": True} and res["reconciled"]
     assert json.load(open(state))["presses"] == 1                           # the button was pressed once, not twice
+
+
+def test_runtime_can_record_step_level_reconciliation(tmp_path):
+    arm = FakeArm(crash_after_effect=True)
+    g = ActuatorGate("xarm7_bimanual", arm, state_dir=str(tmp_path))
+    with pytest.raises(Crash):
+        g.execute({"action": "press", "target": "machine"})
+    g.close(); arm.crash_after = False
+    g2 = ActuatorGate("xarm7_bimanual", arm, state_dir=str(tmp_path))            # no verifier: gate alone would say unknown
+    cmd = g2.journal.unresolved()[0]
+    with pytest.raises(ValueError):
+        g2.mark_reconciled(cmd["cmd_id"], "unknown", "x")
+    with pytest.raises(ValueError):
+        g2.mark_reconciled(cmd["cmd_id"], "done", "  ")                            # evidence is required
+    with pytest.raises(KeyError):
+        g2.mark_reconciled("nope", "done", "x")
+    g2.mark_reconciled(cmd["cmd_id"], "done", "step 0 effects state(machine)=activated in fresh observe_full")
+    assert g2.journal.unresolved() == []
+    r = g2.execute({"action": "press", "target": "machine"})                       # not blocked; a NEW press is a new command
+    assert r["success"] and arm.actuations == [("press", "machine"), ("press", "machine")]
+    g2.close()
