@@ -945,3 +945,30 @@ def test_no_forward_kinematics_refuses_grasp_before_any_command(cell):
     res = CodePolicyFallback(xarm_factory(FakePlanner(body, fk=False)), scripted("grasp('right', 'white cup')")).run(
         Ctx(body, gate), "pick", {"object": "white cup", "arm": "right"}, "primary_failed")
     assert res["status"] == "failed" and "forward kinematics" in json.dumps(res) and not body.steps
+
+
+
+# ---- deployment memory integration (issue #11 x #53): target provenance negatives, zero commands ----
+@pytest.mark.parametrize("mutate,why", [
+    (lambda r: (r.pop("provenance"), r.pop("source", None)), "unknown provenance"),
+    (lambda r: r.update(provenance={"source": "layout_prior"}), "privileged"),
+    (lambda r: r.update(provenance={"source": "privileged_sim"}), "privileged"),
+    (lambda r: r.update(source="authored"), "privileged"),
+    (lambda r: r.update(robot_id="g1"), "another robot"),
+    (lambda r: r.update(stamp_s=r["stamp_s"] - 60.0), "old"),
+], ids=["unknown", "layout", "privileged_sim", "authored", "wrong_robot", "stale"])
+def test_untrusted_target_refused_before_any_command(cell, mutate, why):
+    body, gate = cell
+    fb = CodePolicyFallback(xarm_factory(FakePlanner(body)), scripted("grasp('right', 'white cup')"))
+    ctx = Ctx(body, gate)
+    orig = ctx.perceive
+
+    def bad(concept, sensors, since):
+        out = []
+        for r in orig(concept, sensors, since):
+            r = dict(r); mutate(r); out.append(r)
+        return out
+    ctx.perceive = bad
+    res = fb.run(ctx, "pick", {"object": "white cup", "arm": "right"}, "verification_failed")
+    assert res["status"] == "failed" and not body.steps and not res["commands"]
+    assert why in json.dumps(res)
