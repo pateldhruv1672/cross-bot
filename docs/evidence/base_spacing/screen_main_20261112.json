@@ -1,0 +1,391 @@
+{
+ "stage": "screen",
+ "station": {
+  "sha256": "b4f4b873dc2144e8",
+  "separation_m": "1.000"
+ },
+ "machine": [
+  -0.7105,
+  -0.2855
+ ],
+ "levels": [
+  {
+   "separation_m": 0.7,
+   "arm_a": "left",
+   "arm_b": "right",
+   "layout_valid": true,
+   "layout_problems": [],
+   "required_out_of_reach": [
+    "left:button_power out_of_reach (0.843 m)",
+    "left:button_one_cup out_of_reach (0.815 m)",
+    "left:button_two_cups out_of_reach (0.788 m)",
+    "left:button_hot_water_steam out_of_reach (0.761 m)",
+    "left:button_rinse out_of_reach (0.735 m)",
+    "left:button_ground_coffee out_of_reach (0.709 m)",
+    "left:cup_place out_of_reach (0.706 m)"
+   ],
+   "required_marginal": [],
+   "screen_pass": false,
+   "reach": {
+    "left": {
+     "button_power": {
+      "dist_m": 0.843,
+      "verdict": "out_of_reach",
+      "required": true
+     },
+     "button_one_cup": {
+      "dist_m": 0.815,
+      "verdict": "out_of_reach",
+      "required": true
+     },
+     "button_two_cups": {
+      "dist_m": 0.788,
+      "verdict": "out_of_reach",
+      "required": true
+     },
+     "button_hot_water_steam": {
+      "dist_m": 0.761,
+      "verdict": "out_of_reach",
+      "required": true
+     },
+     "button_rinse": {
+      "dist_m": 0.735,
+      "verdict": "out_of_reach",
+      "required": true
+     },
+     "button_ground_coffee": {
+      "dist_m": 0.709,
+      "verdict": "out_of_reach",
+      "required": true
+     },
+     "cup_place": {
+      "dist_m": 0.706,
+      "verdict": "out_of_reach",
+      "required": true
+     },
+     "spout": {
+      "dist_m": 0.713,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "handover_spot": {
+      "dist_m": 0.455,
+      "verdict": "ok",
+      "required": true
+     },
+     "tray": {
+      "dist_m": 0.883,
+      "verdict": "out_of_reach",
+      "required": false
+     }
+    },
+    "right": {
+     "button_power": {
+      "dist_m": 1.217,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_one_cup": {
+      "dist_m": 1.198,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_two_cups": {
+      "dist_m": 1.18,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_hot_water_steam": {
+      "dist_m": 1.162,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_rinse": {
+      "dist_m": 1.145,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_ground_coffee": {
+      "dist_m": 1.128,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "cup_place": {
+      "dist_m": 1.135,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "spout": {
+      "dist_m": 1.14,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "handover_spot": {
+      "dist_m": 0.455,
+      "verdict": "ok",
+      "required": true
+     },
+     "tray": {
+      "dist_m": 0.538,
+      "verdict": "ok",
+      "required": true
+     }
+    }
+   },
+   "note": "geometric screening only: spherical reach to a top-down pre-pose flange; no IK, joint limits or collisions"
+  },
+  {
+   "separation_m": 0.85,
+   "arm_a": "left",
+   "arm_b": "right",
+   "layout_valid": true,
+   "layout_problems": [],
+   "required_out_of_reach": [
+    "left:button_power out_of_reach (0.828 m)",
+    "left:button_one_cup out_of_reach (0.8 m)",
+    "left:button_two_cups out_of_reach (0.773 m)",
+    "left:button_hot_water_steam out_of_reach (0.745 m)",
+    "left:button_rinse out_of_reach (0.718 m)"
+   ],
+   "required_marginal": [
+    "left:button_ground_coffee (0.691 m)",
+    "left:cup_place (0.687 m)"
+   ],
+   "screen_pass": false,
+   "reach": {
+    "left": {
+     "button_power": {
+      "dist_m": 0.828,
+      "verdict": "out_of_reach",
+      "required": true
+     },
+     "button_one_cup": {
+      "dist_m": 0.8,
+      "verdict": "out_of_reach",
+      "required": true
+     },
+     "button_two_cups": {
+      "dist_m": 0.773,
+      "verdict": "out_of_reach",
+      "required": true
+     },
+     "button_hot_water_steam": {
+      "dist_m": 0.745,
+      "verdict": "out_of_reach",
+      "required": true
+     },
+     "button_rinse": {
+      "dist_m": 0.718,
+      "verdict": "out_of_reach",
+      "required": true
+     },
+     "button_ground_coffee": {
+      "dist_m": 0.691,
+      "verdict": "marginal",
+      "required": true
+     },
+     "cup_place": {
+      "dist_m": 0.687,
+      "verdict": "marginal",
+      "required": true
+     },
+     "spout": {
+      "dist_m": 0.695,
+      "verdict": "marginal",
+      "required": false
+     },
+     "handover_spot": {
+      "dist_m": 0.515,
+      "verdict": "ok",
+      "required": true
+     },
+     "tray": {
+      "dist_m": 0.943,
+      "verdict": "out_of_reach",
+      "required": false
+     }
+    },
+    "right": {
+     "button_power": {
+      "dist_m": 1.274,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_one_cup": {
+      "dist_m": 1.256,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_two_cups": {
+      "dist_m": 1.238,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_hot_water_steam": {
+      "dist_m": 1.221,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_rinse": {
+      "dist_m": 1.205,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_ground_coffee": {
+      "dist_m": 1.189,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "cup_place": {
+      "dist_m": 1.196,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "spout": {
+      "dist_m": 1.201,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "handover_spot": {
+      "dist_m": 0.515,
+      "verdict": "ok",
+      "required": true
+     },
+     "tray": {
+      "dist_m": 0.543,
+      "verdict": "ok",
+      "required": true
+     }
+    }
+   },
+   "note": "geometric screening only: spherical reach to a top-down pre-pose flange; no IK, joint limits or collisions"
+  },
+  {
+   "separation_m": 1.0,
+   "arm_a": "left",
+   "arm_b": "right",
+   "layout_valid": true,
+   "layout_problems": [],
+   "required_out_of_reach": [
+    "left:button_power out_of_reach (0.82 m)",
+    "left:button_one_cup out_of_reach (0.792 m)",
+    "left:button_two_cups out_of_reach (0.764 m)",
+    "left:button_hot_water_steam out_of_reach (0.736 m)",
+    "left:button_rinse out_of_reach (0.709 m)"
+   ],
+   "required_marginal": [
+    "left:button_ground_coffee (0.681 m)",
+    "left:cup_place (0.676 m)"
+   ],
+   "screen_pass": false,
+   "reach": {
+    "left": {
+     "button_power": {
+      "dist_m": 0.82,
+      "verdict": "out_of_reach",
+      "required": true
+     },
+     "button_one_cup": {
+      "dist_m": 0.792,
+      "verdict": "out_of_reach",
+      "required": true
+     },
+     "button_two_cups": {
+      "dist_m": 0.764,
+      "verdict": "out_of_reach",
+      "required": true
+     },
+     "button_hot_water_steam": {
+      "dist_m": 0.736,
+      "verdict": "out_of_reach",
+      "required": true
+     },
+     "button_rinse": {
+      "dist_m": 0.709,
+      "verdict": "out_of_reach",
+      "required": true
+     },
+     "button_ground_coffee": {
+      "dist_m": 0.681,
+      "verdict": "marginal",
+      "required": true
+     },
+     "cup_place": {
+      "dist_m": 0.676,
+      "verdict": "marginal",
+      "required": true
+     },
+     "spout": {
+      "dist_m": 0.684,
+      "verdict": "marginal",
+      "required": false
+     },
+     "handover_spot": {
+      "dist_m": 0.578,
+      "verdict": "ok",
+      "required": true
+     },
+     "tray": {
+      "dist_m": 1.006,
+      "verdict": "out_of_reach",
+      "required": false
+     }
+    },
+    "right": {
+     "button_power": {
+      "dist_m": 1.332,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_one_cup": {
+      "dist_m": 1.315,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_two_cups": {
+      "dist_m": 1.298,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_hot_water_steam": {
+      "dist_m": 1.282,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_rinse": {
+      "dist_m": 1.267,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_ground_coffee": {
+      "dist_m": 1.251,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "cup_place": {
+      "dist_m": 1.259,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "spout": {
+      "dist_m": 1.263,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "handover_spot": {
+      "dist_m": 0.578,
+      "verdict": "ok",
+      "required": true
+     },
+     "tray": {
+      "dist_m": 0.558,
+      "verdict": "ok",
+      "required": true
+     }
+    }
+   },
+   "note": "geometric screening only: spherical reach to a top-down pre-pose flange; no IK, joint limits or collisions"
+  }
+ ],
+ "at": "2026-11-12T01:14:54-0800"
+}

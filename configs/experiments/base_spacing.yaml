@@ -1,0 +1,75 @@
+# Bimanual base-spacing ablation (issue #27). User 2026-11-12 01:10 PST: xArm-7 bases too far apart; horizontal
+# centre-to-centre base distance must not exceed 1.0 m; include an ablation study.
+# This file is the experiment definition. Code: crossbot/experiments/base_spacing.py, CLI tools/experiments/base_spacing.py,
+# protocol docs/experiments/BASE_SPACING_ABLATION.md. Nothing here runs trials by itself.
+schema: crossbot.experiment/v1
+id: base_spacing_v1
+issue: 27
+status: protocol (no trials run)
+
+independent_variable:
+  name: base_separation_m
+  definition: >-
+    Horizontal (x-y) distance between the two arm base-frame origins (link_base, on the table top), in metres.
+    Operational definition chosen for the sim; not a measured hardware calibration.
+  levels: [0.70, 0.85, 1.00]       # 1.00 = current setup.json (+-0.5 m); user cap 1.0 m
+  reference: 1.00                  # scenes are frozen at this layout
+  max_allowed: 1.00
+  parameterization: >-
+    Both bases move symmetrically along the table's x axis about their current midpoint. Base y (flush with the back
+    edge), yaw, z (table top, no pedestals), table, machine, props, cameras' intrinsics and the bird-eye stand stay
+    fixed. Wrist cameras ride on the grippers, so their world extrinsics change only through the arm pose.
+
+conditions:
+  fixed_layout_sweep:              # PRIMARY
+    description: >-
+      Same frozen controllers/policies, same world-frame object poses (scenes frozen once at the reference spacing),
+      same seeds. Only the bases move. A configuration that collides is rejected, never clipped or teleported.
+  per_layout_adaptation:           # SECONDARY, reported separately with its cost
+    description: >-
+      Props/machine placement and/or policies re-optimised or retrained per spacing. Not run until the primary sweep
+      and the integrated baseline are reliable; report adaptation cost (planning, data, GPU hours) next to results.
+    enabled: false
+
+controls:
+  frozen: [controllers, policies, object_assets, masses, friction, camera_intrinsics, bird_eye_pose, table, machine_pose,
+           tray_nominal, handover_spot, tasks, seeds, physics_dt, solver]
+  derived_per_level: [arm_base_transforms, planner_world_model (other-arm spheres), render-time wrist extrinsics, dual-arm URDF]
+  station_fingerprint: required    # sha256 of setup.json + layout.yaml xarm_station; results are tied to one station version
+
+roles:                             # serving workflow (state/servingWorkflow): arm A = nearest the machine's buttons
+  arm_a: [buttons, cup_place, handover_spot]
+  arm_b: [handover_spot, tray]
+
+screening:                         # stage 1: geometry only, no simulator (seconds)
+  shoulder_height_m: 0.267         # xArm-7 link1 above link_base (UFactory URDF)
+  reach_m: 0.700                   # UFactory xArm-7 spec (flange)
+  tcp_offset_m: 0.172              # xarm_gripper link_tcp from gripper base (scene.py TCP_IN_GRIPPER_BASE)
+  approach_clearance_m: 0.05       # flange above the TCP target for a top-down pre-pose
+  reach_margin_m: 0.05             # "comfortable" if distance <= reach - margin; else "marginal"
+  base_plate_m: [0.185, 0.136]     # UFactory mounting plate (uploads/files/5tyv9dhhu)
+  base_keepout_radius_m: 0.09      # link_base / link1 housing radius used for prop overlap
+kinematic_check:                   # stage 2: cuRobo IK + collision through the datagen planner service (no physics)
+  service: crossbot.datagen.curobo_service   # one-off instance on its own port; variant bases emulated by frame mapping
+  port: 18734
+  memory_cap: 6G
+  approach_heights_m: [0.10, 0.03]
+  orientation: tool_down
+physical_pilot:                    # stage 3: visible Isaac pilot, after stages 1-2 and the station commit
+  episodes_per_level_task: 3
+  tasks: [handover_to_tray]        # add press_button / make_coffee once the station's reach fix (#1) lands
+  seeds: heldout_v1[:3]
+evaluation:                        # stage 4: matched sweep (NOT approved yet)
+  approved: false
+  episodes_per_level_task: 30
+  seeds: heldout_v1
+  metrics:
+    feasibility: [screen_reach_per_arm_target, ik_success, joint_limit_margin_rad, min_inter_arm_distance_m]
+    physical: [cup_handover_success, full_task_success, planning_failures, execution_time_s, cup_drops, contact_violations]
+    perception: [target_visible_fraction_bird_eye, target_visible_fraction_wrist, arm_occlusion_of_tray_bird_eye]
+  statistics: >-
+    Report successes/attempts per level and task, Wilson 95% intervals, and paired differences on matched seeds
+    (exact McNemar test). Feasibility (stages 1-2) is never reported as task success.
+
+seeds:
+  heldout_v1: {namespace: "base_spacing/heldout/v1", count: 30, split: test}

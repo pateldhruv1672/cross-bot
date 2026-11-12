@@ -1,0 +1,366 @@
+{
+ "stage": "screen",
+ "station": {
+  "sha256": "ba02a8f4f2880e28",
+  "separation_m": "1.000"
+ },
+ "station_ref": "github/coffee/station-option-a 8b8501d",
+ "machine": [
+  -0.72,
+  -0.036
+ ],
+ "levels": [
+  {
+   "separation_m": 0.7,
+   "arm_a": "left",
+   "arm_b": "right",
+   "layout_valid": true,
+   "layout_problems": [],
+   "required_out_of_reach": [],
+   "required_marginal": [],
+   "screen_pass": true,
+   "reach": {
+    "left": {
+     "button_power": {
+      "dist_m": 0.634,
+      "verdict": "ok",
+      "required": true
+     },
+     "button_one_cup": {
+      "dist_m": 0.61,
+      "verdict": "ok",
+      "required": true
+     },
+     "button_two_cups": {
+      "dist_m": 0.587,
+      "verdict": "ok",
+      "required": true
+     },
+     "button_hot_water_steam": {
+      "dist_m": 0.564,
+      "verdict": "ok",
+      "required": true
+     },
+     "button_rinse": {
+      "dist_m": 0.542,
+      "verdict": "ok",
+      "required": true
+     },
+     "button_ground_coffee": {
+      "dist_m": 0.521,
+      "verdict": "ok",
+      "required": true
+     },
+     "cup_place": {
+      "dist_m": 0.479,
+      "verdict": "ok",
+      "required": true
+     },
+     "spout": {
+      "dist_m": 0.49,
+      "verdict": "ok",
+      "required": false
+     },
+     "handover_spot": {
+      "dist_m": 0.455,
+      "verdict": "ok",
+      "required": true
+     },
+     "tray": {
+      "dist_m": 0.883,
+      "verdict": "out_of_reach",
+      "required": false
+     }
+    },
+    "right": {
+     "button_power": {
+      "dist_m": 1.09,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_one_cup": {
+      "dist_m": 1.076,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_two_cups": {
+      "dist_m": 1.062,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_hot_water_steam": {
+      "dist_m": 1.05,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_rinse": {
+      "dist_m": 1.038,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_ground_coffee": {
+      "dist_m": 1.028,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "cup_place": {
+      "dist_m": 1.016,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "spout": {
+      "dist_m": 1.021,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "handover_spot": {
+      "dist_m": 0.455,
+      "verdict": "ok",
+      "required": true
+     },
+     "tray": {
+      "dist_m": 0.538,
+      "verdict": "ok",
+      "required": true
+     }
+    }
+   },
+   "note": "geometric screening only: spherical reach to a top-down pre-pose flange; no IK, joint limits or collisions"
+  },
+  {
+   "separation_m": 0.85,
+   "arm_a": "left",
+   "arm_b": "right",
+   "layout_valid": true,
+   "layout_problems": [],
+   "required_out_of_reach": [],
+   "required_marginal": [],
+   "screen_pass": true,
+   "reach": {
+    "left": {
+     "button_power": {
+      "dist_m": 0.614,
+      "verdict": "ok",
+      "required": true
+     },
+     "button_one_cup": {
+      "dist_m": 0.589,
+      "verdict": "ok",
+      "required": true
+     },
+     "button_two_cups": {
+      "dist_m": 0.564,
+      "verdict": "ok",
+      "required": true
+     },
+     "button_hot_water_steam": {
+      "dist_m": 0.54,
+      "verdict": "ok",
+      "required": true
+     },
+     "button_rinse": {
+      "dist_m": 0.517,
+      "verdict": "ok",
+      "required": true
+     },
+     "button_ground_coffee": {
+      "dist_m": 0.495,
+      "verdict": "ok",
+      "required": true
+     },
+     "cup_place": {
+      "dist_m": 0.448,
+      "verdict": "ok",
+      "required": true
+     },
+     "spout": {
+      "dist_m": 0.46,
+      "verdict": "ok",
+      "required": false
+     },
+     "handover_spot": {
+      "dist_m": 0.515,
+      "verdict": "ok",
+      "required": true
+     },
+     "tray": {
+      "dist_m": 0.943,
+      "verdict": "out_of_reach",
+      "required": false
+     }
+    },
+    "right": {
+     "button_power": {
+      "dist_m": 1.153,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_one_cup": {
+      "dist_m": 1.14,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_two_cups": {
+      "dist_m": 1.127,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_hot_water_steam": {
+      "dist_m": 1.116,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_rinse": {
+      "dist_m": 1.105,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_ground_coffee": {
+      "dist_m": 1.095,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "cup_place": {
+      "dist_m": 1.084,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "spout": {
+      "dist_m": 1.089,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "handover_spot": {
+      "dist_m": 0.515,
+      "verdict": "ok",
+      "required": true
+     },
+     "tray": {
+      "dist_m": 0.543,
+      "verdict": "ok",
+      "required": true
+     }
+    }
+   },
+   "note": "geometric screening only: spherical reach to a top-down pre-pose flange; no IK, joint limits or collisions"
+  },
+  {
+   "separation_m": 1.0,
+   "arm_a": "left",
+   "arm_b": "right",
+   "layout_valid": true,
+   "layout_problems": [],
+   "required_out_of_reach": [],
+   "required_marginal": [],
+   "screen_pass": true,
+   "reach": {
+    "left": {
+     "button_power": {
+      "dist_m": 0.601,
+      "verdict": "ok",
+      "required": true
+     },
+     "button_one_cup": {
+      "dist_m": 0.576,
+      "verdict": "ok",
+      "required": true
+     },
+     "button_two_cups": {
+      "dist_m": 0.551,
+      "verdict": "ok",
+      "required": true
+     },
+     "button_hot_water_steam": {
+      "dist_m": 0.527,
+      "verdict": "ok",
+      "required": true
+     },
+     "button_rinse": {
+      "dist_m": 0.503,
+      "verdict": "ok",
+      "required": true
+     },
+     "button_ground_coffee": {
+      "dist_m": 0.48,
+      "verdict": "ok",
+      "required": true
+     },
+     "cup_place": {
+      "dist_m": 0.43,
+      "verdict": "ok",
+      "required": true
+     },
+     "spout": {
+      "dist_m": 0.442,
+      "verdict": "ok",
+      "required": false
+     },
+     "handover_spot": {
+      "dist_m": 0.578,
+      "verdict": "ok",
+      "required": true
+     },
+     "tray": {
+      "dist_m": 1.006,
+      "verdict": "out_of_reach",
+      "required": false
+     }
+    },
+    "right": {
+     "button_power": {
+      "dist_m": 1.218,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_one_cup": {
+      "dist_m": 1.205,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_two_cups": {
+      "dist_m": 1.194,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_hot_water_steam": {
+      "dist_m": 1.182,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_rinse": {
+      "dist_m": 1.172,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "button_ground_coffee": {
+      "dist_m": 1.163,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "cup_place": {
+      "dist_m": 1.154,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "spout": {
+      "dist_m": 1.159,
+      "verdict": "out_of_reach",
+      "required": false
+     },
+     "handover_spot": {
+      "dist_m": 0.578,
+      "verdict": "ok",
+      "required": true
+     },
+     "tray": {
+      "dist_m": 0.558,
+      "verdict": "ok",
+      "required": true
+     }
+    }
+   },
+   "note": "geometric screening only: spherical reach to a top-down pre-pose flange; no IK, joint limits or collisions"
+  }
+ ],
+ "at": "2026-11-12T01:15:20-0800"
+}
