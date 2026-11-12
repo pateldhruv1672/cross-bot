@@ -24,9 +24,10 @@ class RecordingBody:
 
 @pytest.fixture
 def readiness(monkeypatch):
-    """Stand-in with the documented require_backend contract (crossbot/runtime/readiness.py is not on main yet)."""
+    """PRIVILEGED PROTOCOL FIXTURE, not a real adapter: stand-in for the PR #58 require_backend contract (readiness.py is
+    not on main yet). Capability names follow crossbot.body_contract/v1 (PR #57). Never copy this list into an adapter."""
     m = types.ModuleType("crossbot.runtime.readiness")
-    REQUIRED = {"single_actuator_owner", "safe_stop_ack", "session_fencing", "observe_full"}
+    REQUIRED = {"single_actuator_owner", "session_fencing", "safe_stop_ack", "observe_full", "ambiguous_outcome_reconciliation"}
     class BackendNotReady(ValueError):
         pass
     def require_backend(body, feature):
@@ -65,7 +66,7 @@ def test_unready_backend_is_refused_and_body_untouched(tmp_path, readiness):
 
 
 def test_declared_caps_without_methods_refused(tmp_path, readiness):
-    body = RecordingBody({"capabilities": sorted(readiness.REQUIRED)})   # claims caps but lacks observe_full/safe_stop
+    body = RecordingBody({"backend": "fixture", "privileged": True, "capabilities": sorted(readiness.REQUIRED)})   # claims caps but lacks observe_full/safe_stop
     gate = ActuatorGate("g1_test", body, state_dir=str(tmp_path))
     try:
         r = TS.dispatch(gate, STEP)
@@ -76,7 +77,7 @@ def test_declared_caps_without_methods_refused(tmp_path, readiness):
 
 def test_missing_readiness_module_fails_closed(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "crossbot.runtime.readiness", None)   # import raises ImportError
-    body = RecordingBody({"capabilities": ["single_actuator_owner", "safe_stop_ack", "session_fencing", "observe_full"]})
+    body = RecordingBody({"backend": "fixture", "privileged": True, "capabilities": ["single_actuator_owner", "session_fencing", "safe_stop_ack", "observe_full", "ambiguous_outcome_reconciliation"]})
     gate = ActuatorGate("g1_test", body, state_dir=str(tmp_path))
     try:
         r = TS.dispatch(gate, STEP)
@@ -90,8 +91,8 @@ def test_ready_backend_goes_through_gate_journal(tmp_path, readiness):
         def observe_full(self):
             return {}
         def safe_stop(self):
-            return True
-    body = Ready({"capabilities": sorted(readiness.REQUIRED)})
+            return {"acknowledged": True, "quiescent": True}
+    body = Ready({"backend": "fixture", "privileged": True, "capabilities": sorted(readiness.REQUIRED)})
     gate = ActuatorGate("g1_test", body, state_dir=str(tmp_path))
     try:
         r = TS.dispatch(gate, STEP)
@@ -100,3 +101,20 @@ def test_ready_backend_goes_through_gate_journal(tmp_path, readiness):
     assert ("execute", STEP["action"]) in body.calls
     journal = (tmp_path / "g1_test.journal.jsonl").read_text()
     assert '"phase": "intent"' in journal or '"phase":"intent"' in journal
+
+
+def test_old_four_capability_declaration_fails_closed(tmp_path, readiness):
+    """Pre-#58 four-name declarations lack ambiguous_outcome_reconciliation and must be refused."""
+    class Old(RecordingBody):
+        def observe_full(self):
+            return {}
+        def safe_stop(self):
+            return {"acknowledged": True}
+    body = Old({"backend": "fixture", "privileged": True,
+                "capabilities": ["single_actuator_owner", "safe_stop_ack", "session_fencing", "observe_full"]})
+    gate = ActuatorGate("g1_test", body, state_dir=str(tmp_path))
+    try:
+        r = TS.dispatch(gate, STEP)
+    finally:
+        gate.close()
+    assert r["success"] is False and body.calls == []
