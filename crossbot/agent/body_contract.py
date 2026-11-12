@@ -75,6 +75,7 @@ MAX_REPORT_AGE_S = 8 * 3600.0
 FUTURE_TOLERANCE_S = 60.0
 PROBE_MAX_OBS_AGE_S = 2.0      # live probe: capture stamp at most this old in the adapter's OWN sensor clock (never wall)
 PROBE_TIMEOUT_S = 2.0          # live probe: bound for each observe/now/stop answer and for the stamp to advance
+FEATURE_PROBE_MAX_AGE_S = 600.0  # per-command checks (fallback execution_blocker) need a passing feature-start probe this recent
 IDENTITY_FIELDS = ("adapter_id", "code_hash", "backend_kind", "instance_id", "session_id", "session_started_at", "clock", "pid")
 HARDWARE_NOTE = ("a body contract report never authorizes hardware motion; physical motion needs a separate per-run, "
                  "bench-present user authorization and backend 'real' is refused by report_problem")
@@ -265,6 +266,20 @@ class ContractSession:
         with self.__lock:
             return dict(self.__last_probe) if self.__last_probe else None
 
+    def _probe_problem(self, max_age_s: float) -> Optional[str]:
+        with self.__lock:
+            lp, latest = self.__last_probe, self.__latest
+        if latest is None:
+            return "no current contract report in this session"
+        if lp is None or lp["mono"] < latest[2]:
+            return "no feature-start live probe since the current contract report (call feature_problem at feature start)"
+        if not lp.get("passed"):
+            return "the last feature-start live probe failed: " + str(lp.get("detail"))
+        age = time.monotonic() - lp["mono"]
+        if age > max_age_s:
+            return f"the feature-start live probe is {age:.0f} s old (> {max_age_s:.0f} s); start the feature again"
+        return None
+
     def _record_probe(self, result: Dict[str, Any]):
         """Feature-start probe outcome. A failed probe revokes the current report: the contract must run again."""
         with self.__lock:
@@ -331,19 +346,37 @@ class ContractSession:
         return None
 
 
+def _wraps(obj) -> bool:
+    return getattr(obj, "b", None) is not None or getattr(obj, "body", None) is not None
+
+
 def contract_session_of(adapter) -> Optional[ContractSession]:
-    """The live ContractSession of an adapter, or of the adapter inside a runtime wrapper (GuardedBody.b,
-    ActuatorGate.body / _Counted.body). Only a genuine ContractSession (exact type, owned by the object that holds it)
-    counts: adapters cannot supply their own identity or verification."""
+    """The live ContractSession of the CONCRETE adapter, found directly or through runtime wrappers (ActuatorGate.body,
+    GuardedBody.b, _Counted.body). Only a genuine ContractSession (exact type, owned by the object that holds it) on an
+    object that wraps nothing counts: a session held by a wrapper (an object with a .b/.body) is refused, so a report
+    is always bound to the unwrapped adapter that actually drives the actuators. Adapters cannot supply their own
+    identity or verification."""
     seen = 0
     while adapter is not None and seen < 4:
         s = getattr(adapter, "contract_session", None)
         if type(s) is ContractSession:
-            return s if s.owner() is adapter else None
+            return s if (s.owner() is adapter and not _wraps(adapter)) else None
+        if s is not None:
+            return None                                    # a non-genuine session object anywhere in the chain refuses
         nxt = getattr(adapter, "b", None)
         adapter = nxt if nxt is not None else getattr(adapter, "body", None)
         seen += 1
     return None
+
+
+def probe_problem(adapter, max_age_s: float = FEATURE_PROBE_MAX_AGE_S) -> Optional[str]:
+    """Pure per-command check (no actuator call): None when the adapter's session holds a PASSING feature-start live
+    probe taken after its current report and at most max_age_s ago (monotonic). Use with report_problem() before each
+    dispatch of a feature that feature_problem() started."""
+    s = contract_session_of(adapter)
+    if s is None:
+        return "no genuine ContractSession on the unwrapped adapter"
+    return s._probe_problem(max_age_s)
 
 
 def _declared_kind(obj) -> Optional[str]:
