@@ -40,10 +40,15 @@ def attach_sphere_budgets(slots: int) -> List[int]:
     return out
 
 
-def attach_capped(manager, joint_state, name: str, link_name: str = ATTACHED_LINK) -> Dict:
+def attach_capped(manager, joint_state, name: str, link_name: str = ATTACHED_LINK, frame_pose=None) -> Dict:
     """attach_from_scene with num_spheres bounded by the link's slots. A failed fit leaves the manager unchanged
     (cuRobo checks the slot count before disabling the obstacle), so the next budget can be tried; if none fits the
-    request fails closed with the last error."""
+    request fails closed with the last error.
+
+    frame_pose: cuRobo Pose of the frame the fitted spheres are expressed in (the planning frame: fit_spheres builds the
+    mesh at the obstacle's scene pose). cuRobo 0.9 writes the fitted centres UNCHANGED as link-local coordinates when
+    world_objects_pose_offset is None; that put the held object's spheres ~0.5 m away from the gripper (lid_v14 probe:
+    under the table, so every carry with the lid attached was unplannable; earlier carries checked misplaced spheres)."""
     try:
         slots = int(manager.kinematics_params.get_sphere_index_from_link_name(link_name).shape[0])
     except Exception:
@@ -51,7 +56,10 @@ def attach_capped(manager, joint_state, name: str, link_name: str = ATTACHED_LIN
     errors = []
     for n in attach_sphere_budgets(slots):
         try:
-            manager.attach_from_scene(joint_state, [name], link_name=link_name, num_spheres=n)
+            if frame_pose is None:
+                manager.attach_from_scene(joint_state, [name], link_name=link_name, num_spheres=n)
+            else:
+                manager.attach_from_scene(joint_state, [name], link_name=link_name, num_spheres=n, world_objects_pose_offset=frame_pose)
         except Exception as ex:          # noqa: BLE001 (cuRobo raises a plain ValueError/RuntimeError via log_and_raise)
             errors.append(f"{n}: {ex}")
             continue
@@ -173,6 +181,15 @@ class PlannerService:
         dt = float(traj.dt.reshape(-1)[0].item()) if getattr(traj, "dt", None) is not None else 1 / 60
         return {"dt": dt, "q": pos[:n, :7].cpu().numpy().round(6).tolist()}
 
+    def _planning_frame_pose(self):
+        """Identity Pose = the arm's planning (base) frame, in which the scene and so the fitted spheres are expressed."""
+        try:
+            from curobo.types import Pose
+        except ImportError:                       # cuRobo 0.9 layout
+            from curobo._src.types.pose import Pose
+        t = self.torch
+        return Pose(position=t.zeros(1, 3, device="cuda"), quaternion=t.tensor([[1.0, 0.0, 0.0, 0.0]], device="cuda"))
+
     def _prep(self, side, obstacles, other_spheres, attach: Optional[Dict], q_start):
         if self._attached:                       # detach BEFORE swapping the world: detach re-enables the named obstacle
             try:
@@ -182,7 +199,7 @@ class PlannerService:
             self._attached = False
         self.mp.update_world(self._scene(side, obstacles + ([attach["box"]] if attach else []), other_spheres))
         if attach:     # carried object: obstacle by name -> spheres on attached_object at the current joints
-            self.last_attach = attach_capped(self.mp.attachment_manager, self._js(q_start), attach["box"]["name"])
+            self.last_attach = attach_capped(self.mp.attachment_manager, self._js(q_start), attach["box"]["name"], frame_pose=self._planning_frame_pose())
             self._attached = True
 
     # ---------------------------------------------------------------- ops

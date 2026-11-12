@@ -21,7 +21,8 @@ class FakeManager:
     def __init__(self, slots=16, overshoot=0, auto=53):
         self.kinematics_params = _Params(slots); self.slots = slots; self.overshoot = overshoot; self.auto = auto
         self.calls = []; self.disabled = []; self._last_fit_result = None
-    def attach_from_scene(self, js, names, link_name="attached_object", num_spheres=None):
+    def attach_from_scene(self, js, names, link_name="attached_object", num_spheres=None, world_objects_pose_offset="MISSING"):
+        self.offsets = getattr(self, "offsets", []) + [world_objects_pose_offset]
         n = self.auto if num_spheres is None else num_spheres + self.overshoot
         self.calls.append(num_spheres)
         if n > self.slots:
@@ -53,3 +54,11 @@ def test_fails_closed_when_nothing_fits():
     with pytest.raises(RuntimeError, match="no sphere fit within 4 slots"):
         attach_capped(m, None, "carried")
     assert m.disabled == []                      # obstacle never disabled
+
+
+def test_frame_pose_is_passed_as_world_objects_pose_offset():
+    m = FakeManager(16); marker = object()
+    attach_capped(m, None, "carried", frame_pose=marker)
+    assert m.offsets == [marker]
+    m2 = FakeManager(16); attach_capped(m2, None, "carried")
+    assert m2.offsets == ["MISSING"]                      # legacy call path unchanged when no frame is given
