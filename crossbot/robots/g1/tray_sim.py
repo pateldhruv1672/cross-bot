@@ -77,6 +77,11 @@ p.add_argument("--release-squat", type=float, default=0.0,
                     "of dev24); abort to hold on contact after 10 mm, pelvis drift > 10 mm, torso pitch change > 3 deg or "
                     "tray motion > 2 mm; step back at the lowered height only if release_plan.release_clear AND "
                     "tray.hands_clear pass on the measured state; rise after the retreat. 0 = off")
+p.add_argument("--release-unload", choices=["planned", "servo"], default="planned",
+               help="planned = dev24/dev25 unload to the planned pose 5 mm under the floor; servo = tray.UnloadServo: "
+                    "lower the hands along the measured tray -z until measured contact <= 0.5 N for 0.2 s, then 3 mm more "
+                    "(max 15 mm travel; abort/hold on rising contact, tray motion, missing or stale data). With servo the "
+                    "squat starts only after a measured separation and any re-contact aborts it (strict)")
 p.add_argument("--payload-ab", action="store_true",
                help="A/B: every seed twice, once with rigid_half + centre (dev22 model) and once with --payload-split/--payload-com")
 p.add_argument("--place-d", type=float, default=0.5, help="place: destination stand this far beyond the pick stand (m)")
@@ -883,6 +888,39 @@ def control(e, t):
                         e["phase"], e["t_ph"] = "p_unload", t
                     else:
                         e["phase"], e["t_ph"] = "p_out", t
+            elif ph == "p_unload" and args.release_unload == "servo":
+                # contact-servoed unload: lower both wrists along the MEASURED tray -z until the measured contact clears
+                if "unload_servo" not in e:
+                    e["unload_servo"] = TR.UnloadServo(t); e["unload_dz"] = 0.0; e["q_unload"] = {s_: np.asarray(wp["grasp"][s_], float).copy() for s_ in wp["grasp"]}
+                    e["W_unload0"] = {s_: ctrl.ik[s_].fk(e["q_unload"][s_]) for s_ in e["q_unload"]}
+                    e["tray0_unload"] = T_tray[:3, 3].copy(); e["unload_log"] = []
+                lc_ = e.get("last_contact") if e.get("cv") is not None else None
+                st_u, dz, why_u = e["unload_servo"].step(t, lc_, e.get("last_contact_t", float("nan")),
+                                                         float(np.linalg.norm(T_tray[:3, 3] - e["tray0_unload"])))
+                fm_ = TR._fmax(lc_) if lc_ else None
+                e["unload_log"].append([round(t, 2), st_u, round(1000 * e["unload_dz"], 2), None if fm_ is None else round(fm_, 2)])
+                if dz > 0:
+                    e["unload_dz"] += dz
+                    zt_ = T_torso_tray_meas[:3, 2]
+                    for s_ in ("left", "right"):
+                        Wt_ = e["W_unload0"][s_].copy(); Wt_[:3, 3] -= zt_ * e["unload_dz"]
+                        q_, inf_ = ctrl.ik[s_].solve(Wt_, q0=e["q_unload"][s_], iters=100)
+                        if inf_["pos_err"] > 0.002:
+                            st_u, why_u = "abort", f"{s_} arm IK {inf_['pos_err'] * 1000:.1f} mm at unload {e['unload_dz'] * 1000:.1f} mm"
+                            break
+                        e["q_unload"][s_] = q_
+                qs = e["q_unload"]
+                if st_u == "abort":
+                    e["retreat_blocked"] = "unload aborted: " + why_u; e["phase"] = "retreat_blocked"
+                    print("UNLOAD_ABORT", e["k"], why_u, flush=True)
+                elif st_u == "separated":
+                    print("UNLOAD_SEPARATED", e["k"], round(1000 * e["unload_dz"], 1), "mm", flush=True)
+                    e["q_from"] = e["q_unload"]
+                    if args.release_squat > 0:
+                        e["squat0"] = {"pelvis_xy": tr[:2].copy(), "torso_pitch": float(np.arcsin(-T_w_torso[2, 0])), "tray": T_tray[:3, 3].copy()}
+                        e["phase"], e["t_ph"] = "p_squat", t
+                    else:
+                        e["phase"], e["t_ph"] = "p_out", t
             elif ph == "p_unload":
                 # relieve the grasp preload: hands to the placed pose without the press, 5 mm under the floor
                 if "q_unload" not in e:
@@ -901,23 +939,31 @@ def control(e, t):
                     else:
                         e["phase"], e["t_ph"] = "p_out", t
             elif ph == "p_squat":
-                # arms held at the unloaded joint targets; only the GR00T pelvis height changes (0.05 m/s)
+                # arms held; GR00T pelvis height command limited by the MEASURED descent (tray.SquatMonitor)
                 qs = e["q_unload"]
-                H0 = 0.74; depth = min(args.release_squat, 0.05 * tp); e["h_cmd"] = H0 - depth
+                H0 = 0.74; s0 = e["squat0"]
+                if "squat_mon" not in e:
+                    e["squat_mon"] = TR.SquatMonitor(float(tr[2]), t, args.release_squat, strict=args.release_unload == "servo")
+                    e["squat_cmd"] = 0.0; e["squat_t"] = t
+                mon = e["squat_mon"]
+                e["squat_cmd"] = min(e["squat_cmd"] + 0.05 * max(0.0, t - e["squat_t"]), mon.command(float(tr[2]))); e["squat_t"] = t
+                depth = e["squat_cmd"]; e["h_cmd"] = H0 - depth
                 cmd = W.BaseCommand(height=e["h_cmd"])
-                s0 = e["squat0"]
                 drift = float(np.linalg.norm(tr[:2] - s0["pelvis_xy"]))
                 dpitch = float(np.degrees(abs(np.arcsin(-T_w_torso[2, 0]) - s0["torso_pitch"])))
                 tmove = float(np.linalg.norm(T_tray[:3, 3] - s0["tray"]))
                 lc = e.get("last_contact") if e.get("cv") is not None else None
-                fmax = max([float(np.linalg.norm(lc[s_])) for s_ in lc] or [float("inf")]) if lc else float("inf")
+                st_s, why_, d_meas = mon.update(t, depth, float(tr[2]), t, lc, e.get("last_contact_t", float("nan")), drift, dpitch, tmove)
+                fmax = TR._fmax(lc) if lc else float("nan")
                 e.setdefault("squat_log", []).append([round(t, 2), round(depth * 1000, 1), round(e["h_cmd"], 4), round(float(tr[2]), 4),
-                                                      round(drift * 1000, 1), round(dpitch, 2), round(tmove * 1000, 1), round(fmax, 2)])
-                why_ = TR.squat_guard(depth, drift, dpitch, tmove, lc)
-                if why_:
+                                                      None if d_meas is None else round(d_meas * 1000, 1), round(drift * 1000, 1),
+                                                      round(dpitch, 2), round(tmove * 1000, 1), None if fmax != fmax else round(fmax, 2)])
+                if st_s == "reached" and e.get("t_reached") is None:
+                    e["t_reached"] = t
+                if st_s == "abort":
                     e["retreat_blocked"] = "squat aborted: " + why_; e["h_hold"] = e["h_cmd"]; e["phase"] = "retreat_blocked"
                     print("SQUAT_ABORT", e["k"], why_, flush=True)
-                elif tp >= args.release_squat / 0.05 + 1.0:
+                elif e.get("t_reached") is not None and t - e["t_reached"] >= 1.0:
                     # measured-state release decision: planner clearance + base sweep, and the unchanged contact check
                     hn_ = [n for n in e["dof"] if any(f_ in n for f_ in ("thumb", "index", "middle", "ring", "pinky"))]
                     qm = npy(e["art"].get_dof_positions())[0]
@@ -1114,7 +1160,7 @@ def log(e, t, tr, R, lt, T_tray, cmd, out):
                 M_ = npy(e["cv"].get_contact_force_matrix(1.0 / 200))[0]       # (filters, 3) N on the tray
                 k_ = e["cv_split"]
                 rec["tray_contact_N"] = {"left": np.round(M_[:k_].sum(0), 2).tolist(), "right": np.round(M_[k_:].sum(0), 2).tolist()}
-                e["last_contact"] = {"left": M_[:k_].sum(0), "right": M_[k_:].sum(0)}
+                e["last_contact"] = {"left": M_[:k_].sum(0), "right": M_[k_:].sum(0)}; e["last_contact_t"] = t
             except Exception as ex:  # noqa: BLE001
                 e["contact_err"] = f"contact read: {ex}"; e["cv"] = None
     if e["phase"] in ("carry", "end", "p_settle", "p_lower", "p_release", "p_unload", "p_squat", "p_out", "p_retreat", "p_stand", "placed_done",
@@ -1391,7 +1437,7 @@ def metrics(e):
 def place_metrics(e):
     """Final state after release + retreat, against the destination fixture (privileged evaluation)."""
     fin_ph = e.get("phase_final") or e["phase"]
-    rel_info = {"release_log": e.get("release_log"), "retreat_blocked": e.get("retreat_blocked"), "squat_log": e.get("squat_log"),
+    rel_info = {"release_log": e.get("release_log"), "retreat_blocked": e.get("retreat_blocked"), "squat_log": e.get("squat_log"), "unload_log": e.get("unload_log"),
                 "retreat_stopped": e.get("retreat_stopped"), "lift_trim": e.get("lift_trim"), "final_phase": fin_ph}
     if e["phase"] not in ("placed_done", "p_stand", "p_retreat"):
         return {"done": False, "phase": e["phase"], **rel_info}

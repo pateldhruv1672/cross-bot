@@ -437,20 +437,93 @@ def hands_clear(T_tray_wrist: dict, hand_force_N: dict, tray: "TraySpec", z_belo
 RETREAT_CANDIDATES = ((0.02, -0.035), (0.0, -0.045), (0.0, -0.035), (0.04, -0.02), (0.07, -0.01), (0.10, 0.0))
 
 
-SQUAT_LIMITS = {"drift_m": 0.010, "pitch_deg": 3.0, "tray_move_m": 0.002, "force_N": 0.5, "separate_after_m": 0.010}
+SQUAT_LIMITS = {"drift_m": 0.010, "pitch_deg": 3.0, "tray_move_m": 0.002, "force_N": 0.5, "separate_after_m": 0.010,
+                "lead_m": 0.010, "stall_s": 1.5, "stall_progress_m": 0.001, "max_age_s": 0.10, "rise_m": 0.003,
+                "reach_tol_m": 0.002}
+
+
+def _finite(*vals) -> bool:
+    try:
+        return all(v is not None and math.isfinite(float(v)) for v in vals)
+    except (TypeError, ValueError):
+        return False
+
+
+def _fmax(hand_force_N) -> Optional[float]:
+    if not hand_force_N or any(hand_force_N.get(s) is None for s in ("left", "right")):
+        return None
+    f = [np.asarray(hand_force_N[s], float) for s in ("left", "right")]
+    if not all(x.shape == (3,) and np.all(np.isfinite(x)) for x in f):
+        return None
+    return max(float(np.linalg.norm(x)) for x in f)
+
+
+class SquatMonitor:
+    """Squat release supervisor driven by MEASURED pelvis height, never by the commanded ramp (dev25 lesson: the GR00T
+    pelvis lagged a 0.05 m/s ramp and settled ~10 mm above the held command).
+
+    * command(target_depth, z_meas): the height command may lead the measured descent by at most lead_m, so a lagging
+      or biased response cannot run the command away from the body;
+    * update(...): returns ('abort', reason, descent) | ('continue', None, descent) | ('reached', None, descent).
+      Aborts on: missing / non-finite / stale (older than max_age_s) pelvis or contact measurement; pelvis drift, torso
+      pitch change or tray motion beyond SQUAT_LIMITS; the pelvis RISING more than rise_m; hand contact above force_N
+      (strict=True: at any time, because the squat starts only after a measured separation; strict=False: once the
+      MEASURED descent reaches separate_after_m); no measured progress (stall_progress_m) for stall_s while the command
+      leads the body (no actual motion although the command changed).
+    The caller holds the current height on abort (never rises with hands beneath the tray)."""
+
+    def __init__(self, z0: float, t0: float, target_depth: float, strict: bool = True, limits: dict = SQUAT_LIMITS):
+        if not _finite(z0, t0, target_depth) or target_depth <= 0:
+            raise ValueError("SquatMonitor needs a finite measured baseline height, start time and positive depth")
+        self.z0, self.t_best, self.target, self.strict, self.L = float(z0), float(t0), float(target_depth), strict, dict(limits)
+        self.best = 0.0
+
+    def command(self, z_meas: Optional[float]) -> float:
+        """Depth (m, >= 0) to command now: never more than lead_m beyond the measured descent, never beyond target."""
+        if not _finite(z_meas):
+            return max(0.0, self.best)               # no measurement: do not advance
+        return float(min(self.target, max(0.0, self.z0 - float(z_meas)) + self.L["lead_m"]))
+
+    def update(self, t, cmd_depth, z_meas, z_stamp, hand_force_N, f_stamp, drift_m, dpitch_deg, tray_move_m):
+        L = self.L
+        if not _finite(t, cmd_depth, z_meas, z_stamp, f_stamp, drift_m, dpitch_deg, tray_move_m):
+            return "abort", "missing or non-finite body/tray measurement", None
+        if t - z_stamp > L["max_age_s"]:
+            return "abort", f"stale pelvis height ({t - z_stamp:.2f} s old)", None
+        fmax = _fmax(hand_force_N)
+        if fmax is None:
+            return "abort", "missing contact measurement", None
+        if t - f_stamp > L["max_age_s"]:
+            return "abort", f"stale contact measurement ({t - f_stamp:.2f} s old)", None
+        d = self.z0 - float(z_meas)
+        if drift_m > L["drift_m"]:
+            return "abort", f"pelvis drift {drift_m * 1000:.1f} mm > {L['drift_m'] * 1000:.0f} mm", d
+        if dpitch_deg > L["pitch_deg"]:
+            return "abort", f"torso pitch change {dpitch_deg:.1f} deg > {L['pitch_deg']} deg", d
+        if tray_move_m > L["tray_move_m"]:
+            return "abort", f"tray moved {tray_move_m * 1000:.1f} mm > {L['tray_move_m'] * 1000:.0f} mm", d
+        if d < -L["rise_m"]:
+            return "abort", f"pelvis rose {-d * 1000:.1f} mm", d
+        if fmax > L["force_N"] and (self.strict or d >= L["separate_after_m"]):
+            return "abort", (f"hand contact {fmax:.2f} N " + ("during squat (re-contact)" if self.strict
+                                                             else f"after {d * 1000:.1f} mm measured descent")), d
+        if d > self.best + L["stall_progress_m"]:
+            self.best, self.t_best = d, float(t)
+        elif cmd_depth > d + L["stall_progress_m"] and t - self.t_best > L["stall_s"]:
+            return "abort", (f"no measured descent for {t - self.t_best:.1f} s while commanded {cmd_depth * 1000:.0f} mm "
+                             f"(measured {d * 1000:.1f} mm)"), d
+        if d >= self.target - L["reach_tol_m"]:
+            return "reached", None, d
+        return "continue", None, d
 
 
 def squat_guard(depth_m: float, drift_m: float, dpitch_deg: float, tray_move_m: float, hand_force_N) -> Optional[str]:
-    """Abort reason for the squat release (None = continue). Any missing or non-finite measurement aborts, a hand still
-    touching the tray once the pelvis has descended separate_after_m aborts, and so do pelvis drift, torso pitch change
-    and tray motion beyond SQUAT_LIMITS. The caller then HOLDS the current height (never rises with hands under the tray)."""
-    vals = (depth_m, drift_m, dpitch_deg, tray_move_m)
-    if any(v is None or not math.isfinite(float(v)) for v in vals):
+    """DEPRECATED (dev25 harness): `depth_m` must be the MEASURED pelvis descent; kept for the recorded dev25 semantics
+    in tests only. Use SquatMonitor."""
+    if not _finite(depth_m, drift_m, dpitch_deg, tray_move_m):
         return "missing body/tray measurement"
-    if not hand_force_N or any(hand_force_N.get(s) is None for s in ("left", "right")):
-        return "missing contact measurement"
-    f = [np.asarray(hand_force_N[s], float) for s in ("left", "right")]
-    if not all(np.all(np.isfinite(x)) for x in f):
+    fmax = _fmax(hand_force_N)
+    if fmax is None:
         return "missing contact measurement"
     L = SQUAT_LIMITS
     if drift_m > L["drift_m"]:
@@ -459,7 +532,58 @@ def squat_guard(depth_m: float, drift_m: float, dpitch_deg: float, tray_move_m: 
         return f"torso pitch change {dpitch_deg:.1f} deg > {L['pitch_deg']} deg"
     if tray_move_m > L["tray_move_m"]:
         return f"tray moved {tray_move_m * 1000:.1f} mm > {L['tray_move_m'] * 1000:.0f} mm"
-    fmax = max(float(np.linalg.norm(x)) for x in f)
     if depth_m >= L["separate_after_m"] and fmax > L["force_N"]:
         return f"hand contact {fmax:.2f} N after {depth_m * 1000:.0f} mm descent"
     return None
+
+
+UNLOAD_LIMITS = {"force_N": 0.5, "hold_s": 0.2, "rate_m_s": 0.010, "max_travel_m": 0.015, "margin_m": 0.003,
+                 "force_rise_N": 1.0, "tray_move_m": 0.002, "max_age_s": 0.10}
+
+
+class UnloadServo:
+    """Contact-servoed unload (the support transfer from the hands to the stand), the step BEFORE any squat.
+
+    dev25: the unload target was planned from the placement pose, 2-6 mm above where the hands actually were, so the arm
+    PD kept pushing the tray up (1.7-2.5 N) and the release never separated. Here the hands are lowered along the tray
+    -z at rate_m_s while the MEASURED hand contact is above force_N; support has transferred when both hands stay at or
+    below force_N for hold_s, then the hands go margin_m lower and the servo reports 'separated'. Aborts (hold, do not
+    squat, do not retreat) on missing / stale measurements, travel beyond max_travel_m (an arm that cannot separate is
+    snagged or the tray is resting on the hands), contact RISING by force_rise_N over its start (pushing instead of
+    leaving), or tray motion beyond tray_move_m. step() returns (state, lower_by_m, reason)."""
+
+    def __init__(self, t0: float, limits: dict = UNLOAD_LIMITS):
+        self.L = dict(limits); self.t_last = float(t0); self.travel = 0.0; self.f0 = None; self.t_low = None
+        self.margin_done = 0.0
+
+    def step(self, t, hand_force_N, f_stamp, tray_move_m):
+        L = self.L
+        if not _finite(t, f_stamp, tray_move_m):
+            return "abort", 0.0, "missing or non-finite measurement"
+        fmax = _fmax(hand_force_N)
+        if fmax is None:
+            return "abort", 0.0, "missing contact measurement"
+        if t - f_stamp > L["max_age_s"]:
+            return "abort", 0.0, f"stale contact measurement ({t - f_stamp:.2f} s old)"
+        if tray_move_m > L["tray_move_m"]:
+            return "abort", 0.0, f"tray moved {tray_move_m * 1000:.1f} mm"
+        if self.f0 is None:
+            self.f0 = fmax
+        if fmax > self.f0 + L["force_rise_N"]:
+            return "abort", 0.0, f"contact rising {fmax:.2f} N (start {self.f0:.2f} N): pushing, not leaving"
+        dt = max(0.0, float(t) - self.t_last); self.t_last = float(t)
+        if fmax <= L["force_N"]:
+            self.t_low = self.t_low if self.t_low is not None else float(t)
+            if float(t) - self.t_low >= L["hold_s"]:
+                step = min(L["rate_m_s"] * dt, L["margin_m"] - self.margin_done)
+                if step <= 1e-9:
+                    return "separated", 0.0, None
+                self.margin_done += step; self.travel += step
+                return "lower", step, None
+            return "settle", 0.0, None
+        self.t_low = None
+        step = L["rate_m_s"] * dt
+        if self.travel + step > L["max_travel_m"]:
+            return "abort", 0.0, f"no separation after {self.travel * 1000:.1f} mm of unload travel ({fmax:.2f} N)"
+        self.travel += step
+        return "lower", step, None
