@@ -72,6 +72,10 @@ class _Counted:
     def stop(self):
         return getattr(self.body, "stop", None)
 
+    @property
+    def safe_stop(self):
+        return getattr(self.body, "safe_stop", None)
+
 
 class _ClaimLog:
     """Minimal EventLog stand-in for the fence: one task with claim token and lease, wall-clock time."""
@@ -147,8 +151,8 @@ def check_session_fencing(case: ContractCase, state_dir: str) -> Dict[str, Any]:
 def check_safe_stop_ack(case: ContractCase, state_dir: str) -> Dict[str, Any]:
     make = case.setup()
     raw = make()
-    if not callable(getattr(raw, "stop", None)):
-        return _res(False, "body has no stop(): a lost lease cannot stop motion")
+    if not callable(getattr(raw, "safe_stop", None)) and not callable(getattr(raw, "stop", None)):
+        return _res(False, "body has no safe_stop()/stop(): a lost lease cannot stop motion")
     body = _Counted(raw)
     step = case.long_step or case.step
     margin, lead = 1.0, 0.3                                    # watchdog fires ~lead s into the command

@@ -71,7 +71,7 @@ def test_conforming_body_passes_every_capability():
 def test_body_without_stop_fails_only_safe_stop():
     rep = run_contract(case(has_stop=False))
     assert failed(rep) == ["safe_stop_ack"] and not rep["takeover_ready"]
-    assert "no stop()" in rep["results"]["safe_stop_ack"]["detail"]
+    assert "no safe_stop()/stop()" in rep["results"]["safe_stop_ack"]["detail"]
 
 
 def test_unacknowledged_stop_keeps_the_claim():
@@ -141,3 +141,26 @@ def test_envpack_symbolic_world_report():
     rep = run_contract(ContractCase("xarm7_bimanual", setup, {"action": "press", "target": "coffee_machine"}, eff))
     assert failed(rep) == ["ambiguous_outcome_reconciliation", "observe_full", "safe_stop_ack"]
     assert rep["results"]["ambiguous_outcome_reconciliation"]["after"]["dispatched_again"] == 0
+
+
+class SafeStopArm(Arm):
+    """Readiness-contract backend: safe_stop() returns a dict; plain stop() is absent."""
+    def __init__(self, w, refuse=False, **kw):
+        super().__init__(w, has_stop=False, **kw); self.refuse = refuse
+
+    def safe_stop(self):
+        self._stop.set()
+        return {"acknowledged": not self.refuse, "quiescent": not self.refuse, "reason": "drive fault" if self.refuse else ""}
+
+
+def _safe_case(refuse):
+    def setup():
+        w = World()
+        return lambda: SafeStopArm(w, refuse=refuse)
+    return ContractCase("xarm7_bimanual", setup, {"action": "press", "target": "machine"}, EFFECTS, stop_ack_timeout_s=0.5)
+
+
+def test_safe_stop_dict_backend():
+    assert failed(run_contract(_safe_case(False))) == []
+    rep = run_contract(_safe_case(True))                      # {"acknowledged": False, ...} must not count as a stop
+    assert failed(rep) == ["safe_stop_ack"] and "not acknowledged" in rep["results"]["safe_stop_ack"]["detail"]
