@@ -23,6 +23,7 @@ ap.add_argument("--headless", action="store_true")
 ap.add_argument("--physhz", type=int, default=200)
 ap.add_argument("--seconds", type=float, default=3.0)
 ap.add_argument("--out", default=str(ROOT / "runs/sensors/imu_check.json"))
+ap.add_argument("--ros", action="store_true", help="publish the resting box's IMU as the G1 /livox/imu (g, livox_frame)")
 a, _ = ap.parse_known_args()
 
 from isaacsim import SimulationApp  # noqa: E402
@@ -81,6 +82,14 @@ for name, xyz in (("rest", [0.05, 0.0, 0.1]), ("spin", [0.2, 0.0, 0.0]), ("fall"
     cases[name] = attach_imu(stage, f"/World/{name}", s)
 
 samples = {k: [] for k in cases}
+imu_pub = node = None
+if a.ros:
+    from isaacsim.core.experimental.utils.app import enable_extension
+    enable_extension("isaacsim.ros2.bridge"); app.update()
+    import rclpy
+    from crossbot.sensors.isaac_rig import ImuRosPublisher
+    rclpy.init(); node = rclpy.create_node("crossbot_imu_check")
+    imu_pub = ImuRosPublisher(node, load_suite("g1").sensors["mid360_imu"])
 started = {"t": None}
 
 
@@ -88,6 +97,8 @@ def on_step(dt):
     for k, rig in cases.items():
         d = rig.read()
         samples[k].append((d["time"], d["accel"].copy(), d["gyro"].copy()))
+        if imu_pub is not None and k == "rest":
+            imu_pub.publish(dict(d, frame_id=imu_pub.sensor.isaac.get("frame_id", "livox_frame")))
 
 
 sub = omni.physx.get_physx_interface().subscribe_physics_step_events(on_step)
@@ -129,4 +140,7 @@ for k, lst in samples.items():
         rep[k]["damping_model_wz_end"] = round(W_SPIN * float(np.exp(-0.05 * tt[-1])), 4)
 Path(a.out).parent.mkdir(parents=True, exist_ok=True); Path(a.out).write_text(json.dumps(rep, indent=2))
 print("IMU", json.dumps(rep), flush=True)
-tl.stop(); app.close()
+tl.stop()
+if node is not None:
+    node.destroy_node(); rclpy.shutdown()
+app.close()

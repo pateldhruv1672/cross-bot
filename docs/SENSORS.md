@@ -86,6 +86,59 @@ livox_ros_driver2 (step 26); /utlidar/cloud 1,200 messages (15 Hz in sim time), 
 example shows ~1,400), frame utlidar_lidar, step 32. Stamps are simulation time; consumers need use_sim_time and the
 /clock the rig publishes.
 
+## Motion: deskew, lidar odometry, IMU (issue #6)
+
+Measured on the DGX Spark, Isaac Sim 6.0.1, PhysX 200 Hz, `crossbot/sensors/isaac_motion_check.py`: G1 MID-360 on a
+torso stand-in on a 1.5 m circle at 0.5 m/s with a 2 Hz bob; Go2 L1 on a base stand-in on a figure-eight at 0.6 m/s
+with 3 Hz roll/pitch wobble; 10 x 8 x 3 m room with five pillars; 30 s, 294 scans each.
+
+| Robot | Points to true surface, median / p95, one pose per scan | same, per-point deskew (`deskew.points_to_world`) | Below floor (z < -5 cm), one pose / deskew |
+|---|---|---|---|
+| G1 MID-360 (headless, run motion_ros) | 10.1 / 60.3 mm | 2.9 / 11.7 mm | 0 / 0 |
+| Go2 L1 (headless) | 4.4 / 49.5 mm | 1.4 / 10.8 mm | 1.03 % / 0.002 % |
+| Visible window run (ceiling hidden for the view, so G1 has ~10k pts/scan) | G1 14.8 / 81.7, Go2 4.4 / 49.4 mm | G1 5.3 / 15.8, Go2 1.4 / 10.8 mm | Go2 1.04 % / 0.002 % |
+
+The 1 % below-floor Go2 points match the laptop pilot's 1.3 % from projecting each scan with one pose; deskew removes
+them. Deskew needs sensor poses over the scan: record T_world_sensor every update into a `PoseHistory`, stamped with the
+time the pose is rendered. A pose authored before `app.update()` is rendered at the time after it; stamping it with
+the time before shifts ground truth by one 1/60 s frame (G1 residual 7.1 / 29.7 mm instead of 2.9 / 11.7 mm).
+Screenshots of the visible run: Storage `crossbot/sensors/motion_visible/view_t016.0.png`, `view_t024.0.png`
+(orange = G1 MID-360 deskewed scan, blue = Go2 L1).
+
+**Estimated odometry** (`lidar_odometry.py`, KISS-ICP 1.3.0, voxel 0.25 m, deskew on; `lidar_odometry_node.py` for ROS):
+
+| | Scans | Distance | ATE (RMSE) | Final error | Max yaw error |
+|---|---|---|---|---|---|
+| G1, live ROS node on /livox/lidar (sim time, ROS_DOMAIN_ID 78) | 300 | 16.2 m | 2.8 cm | 2.1 cm (0.13 %) | 0.69 deg |
+| G1, offline, same scans | 294 | 15.8 m | 3.7 cm (mid-scan stamp; 4.9 start, 4.3 end) | 1.6 cm (0.10 %) | 0.93 deg |
+| G1, offline, KISS deskew off | 294 | 15.8 m | 2.6 cm | 3.2 cm (0.20 %) | 1.39 deg |
+| Go2 L1, offline | 294 | 16.8 m | 1.12 m | 1.24 m (7.4 %) | 179 deg (failed) |
+
+The Go2's L1 looks down: 92 % of its points hit the floor within about 1 m (median range 0.40 m), which leaves yaw and
+planar translation unconstrained, and KISS-ICP stays near the origin. The real Go2 fuses legs, IMU and lidar on board
+(/sportmodestate, /utlidar/robot_odom); the simulated Go2 needs leg-inertial odometry (Go2 controller workstream), not
+this node. The node publishes `nav_msgs/Odometry` on /odom (odom -> lidar parent link, G1 torso_link) and optionally the
+TF; with `--base-frame pelvis` it maps through TF from robot_state_publisher.
+
+**IMU** (`isaac_imu_check.py`, `isaac_rig.ImuRig`, read in a physics-step callback):
+
+| Case | Rate | Accel (mean) vs expected | Gyro |
+|---|---|---|---|
+| Box at rest on the floor | 200 Hz, 404 samples | (0, 0, 9.8067) vs (0, 0, 9.8066), max error 0.0 | 0 |
+| Free fall | 200 Hz, 180 samples | max error 0.0002 m/s^2 | 0 |
+| Spinning, gravity off, IMU 0.2 m from the centre of mass | 200 Hz | (-0.655, -0.018, 9.807); Isaac alone reported (0, 0, 9.807) | 1.7196 rad/s at the end vs body 1.7192 (USD), damping model 1.7197 |
+
+Isaac Sim 6's IMU omits the lever-arm terms; `ImuRig` adds alpha x r + w x (w x r) (`lever_arm_correction`), with r
+from the body's authored centre of mass (else its origin). The spin row's expected acceleration uses the same formula
+with the measured rate, so it checks the correction's wiring; the independent checks are rest, free fall, and the gyro
+against the body's angular velocity. `ImuRosPublisher` publishes /livox/imu (acceleration in g, frame livox_frame) and /utlidar/imu. On the wire
+(`isaac_imu_check.py --ros`, 20 simulated s, probe on ROS_DOMAIN_ID 79): 3,994 /livox/imu messages (200 Hz in sim
+time), all frame livox_frame. Message values were not inspected on the wire.
+
+**/livox/lidar point times** are now absolute ns in the `timestamp` field, like livox_ros_driver2
+(src/lddc.cpp writes pkg.points[i].offset_time, which its CustomMsg path turns into an offset by subtracting base_time);
+header.stamp stays the first point's time.
+
 ## Usage (Isaac Sim 6, `SimulationApp({..., "enable_motion_bvh": True})`)
 
 ```python
@@ -111,7 +164,7 @@ the unitree_sdk2_python reference). Messages: `crossbot/sensors/build_unitree_ms
   with accumulated output. Measured, not understood; worth re-testing on newer Isaac builds.
 * Go2 self-occlusion not tested (only the G1 asset was available on the Spark); the 0.025 m L1 offset may be too
   small for the Go2 head shell. Laptop pilot numbers above are the integration workstream's measurements.
-* Not verified: the final profiles on the laptop Isaac; the IMU rigs (attach_imu is written, not run), the D435i on the G1/Go2
+* Not verified: the motion/odometry/IMU checks on the laptop Isaac (all Spark; laptop had three windows claimed); IMU ROS values on the wire (count and frame checked), the D435i on the G1/Go2
   (reuses the repo D435iRig, not attached to the robots yet), /utlidar/cloud_deskewed, /utlidar/robot_odom, the
   front camera stream, Unitree state node against a running sim, real hardware.
 * Unitree onboard rates for /lowstate (Go2) and /sportmodestate are assumed; Go2 foot_force counts-to-Newton scale

@@ -24,6 +24,8 @@ ap.add_argument("--physhz", type=int, default=200)
 ap.add_argument("--speed", type=float, default=1.0, help="scale both trajectories' speed")
 ap.add_argument("--out", default=str(ROOT / "runs/sensors/motion"))
 ap.add_argument("--ros", action="store_true", help="also publish /clock, /livox/lidar, /utlidar/cloud (sim time)")
+ap.add_argument("--draw", action="store_true", help="draw each robot's latest deskewed scan in the viewport")
+ap.add_argument("--screenshot", default="", help="save viewport PNGs at these sim times, e.g. 10,20 (into --out)")
 a, _ = ap.parse_known_args()
 
 from isaacsim import SimulationApp  # noqa: E402
@@ -139,6 +141,26 @@ if a.ros:
     clock_pub = node.create_publisher(Clock, "/clock", 10)
 
 out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
+draw = None
+if a.draw or a.screenshot:
+    from isaacsim.core.experimental.utils.app import enable_extension
+    enable_extension("isaacsim.util.debug_draw"); app.update()
+    from isaacsim.util.debug_draw import _debug_draw
+    draw = _debug_draw.acquire_debug_draw_interface()
+    cam = UsdGeom.Camera.Define(stage, "/World/ViewCam")
+    UsdGeom.XformCommonAPI(cam).SetTranslate(Gf.Vec3d(-0.5, -9.5, 8.0))
+    UsdGeom.XformCommonAPI(cam).SetRotate(Gf.Vec3f(48.0, 0.0, 0.0))
+    cam.CreateFocalLengthAttr(14.0)
+    try:
+        from omni.kit.viewport.utility import get_active_viewport
+        get_active_viewport().camera_path = "/World/ViewCam"
+    except Exception as e:  # headless without a viewport
+        print("no viewport:", e)
+    for i in range(6):  # hide the ceiling so the scene is visible from above
+        if i == 5:
+            UsdGeom.Imageable(stage.GetPrimAtPath(f"/World/room_{i}")).MakeInvisible()
+shots = sorted(float(s) for s in a.screenshot.split(",") if s.strip())
+COLORS = {"g1": (0.95, 0.55, 0.1, 1.0), "go2": (0.1, 0.75, 0.95, 1.0)}
 scans = {r: [] for r in ROBOTS}
 tl = omni.timeline.get_timeline_interface(); tl.play()
 t0 = time.time(); upd = 0
@@ -157,11 +179,25 @@ while True:
         hist[r].add(t_new, posed[r] @ T_ls[r])
     if clock_pub is not None:
         tn = float(tl.get_current_time()); clock_pub.publish(Clock(clock=Time(sec=int(tn), nanosec=int((tn % 1) * 1e9))))
+    latest = {}
     for r, rig in rigs.items():
         for sc in rig.fetch():
             scans[r].append(sc)
+            latest[r] = sc
             if pubs is not None:
                 pubs[r].publish(sc)
+    if draw is not None and latest:
+        for r, sc in latest.items():
+            ts = sc.stamp_ns * 1e-9
+            if hist[r].covers(ts, ts + 0.1):
+                pw = points_to_world(sc.xyz, ts + sc.t_offset_ns * 1e-9, hist[r], bins=50)[::2]
+                if r == "g1":
+                    draw.clear_points()
+                draw.draw_points([tuple(map(float, p)) for p in pw], [COLORS[r]] * len(pw), [3.0] * len(pw))
+    if shots and t_new >= shots[0]:
+        from omni.kit.viewport.utility import capture_viewport_to_file, get_active_viewport
+        capture_viewport_to_file(get_active_viewport(), str(out / f"view_t{shots[0]:05.1f}.png"))
+        shots.pop(0)
     if node is not None:
         rclpy.spin_once(node, timeout_sec=0.0)
     if t >= a.seconds or time.time() - t0 > 900:
