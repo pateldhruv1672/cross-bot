@@ -159,3 +159,81 @@ def test_truncated_tray_axis_refused_before_planning():
         _tray_pose(), np.eye(6) * 1e-5, stamp_s=100.0, score=0.9, estimate=est)
     with pytest.raises(TraySkillError, match="unobservable"):
         skill.plan_grasp(tp, now=100.5)
+
+
+
+# ---- truncated near edge at the grasp standoff (dev20): whole-tray prior + odometry, cup/mug merge, border flags ----
+def _near_cut_view(T_tt):
+    T_to, _ = _head_setup()
+    K = np.array([[650.0, 0, 320.0], [0, 650.0, 240.0], [0, 0, 1]])     # narrower FOV: ~75 mm of the near side below the image
+    mm, mask = _render(np.linalg.inv(T_to) @ T_tt, K, 480, 640)
+    frame = {"rgb": np.zeros((480, 640, 3), np.uint8), "aligned_mm": mm, "depth_mm": mm}
+    hf = HeadFrame.from_hal(frame, K, T_to, np.eye(3), stamp_s=time.time())
+    ys, xs = np.nonzero(mask)
+    seg = FixtureSegmenter({"*": [Detection2D("tray", 0.9, (xs.min(), ys.min(), xs.max(), ys.max()), mask)]})
+    return hf, seg, mask
+
+
+def test_near_cut_view_is_flagged_and_refused_without_prior():
+    T_tt = _tray_pose()
+    hf, seg, mask = _near_cut_view(T_tt)
+    assert mask[-1].any() and not mask[0].any()
+    skill = G1TraySkill(ctrl=None)
+    tp = skill.perceive_tray(hf, seg, with_cups=False)
+    assert tp.estimate.partial["x"] and not tp.estimate.resolved_by_prior["x"]
+    assert tp.mask_border["bottom"] and not tp.mask_border["top"]
+    assert TP.pose_error(tp.T_torso_tray, T_tt)["pos_tray_m"][0] > 0.04     # the dev20 failure: near-edge fallback biased outward
+    with pytest.raises(TraySkillError, match="no prior"):
+        skill.check_grasp_observable(tp)
+
+
+@pytest.mark.parametrize("odo_dx,odo_dy", [(0.0, 0.0), (0.008, -0.005), (-0.012, 0.004)])
+def test_near_cut_view_with_whole_view_prior_recovers_centre(odo_dx, odo_dy):
+    T_tt = _tray_pose(0.0, -0.01, 2.0)
+    hf, seg, _ = _near_cut_view(T_tt)
+    prior = T_tt.copy(); prior[:3, 3] += [odo_dx, odo_dy, 0.0]          # whole-view estimate moved by imperfect odometry
+    skill = G1TraySkill(ctrl=None)
+    tp = skill.perceive_tray(hf, seg, prior=prior, with_cups=False)
+    assert tp.estimate.partial["x"] and tp.estimate.resolved_by_prior["x"]
+    e = TP.pose_error(tp.T_torso_tray, T_tt)
+    assert abs(e["pos_tray_m"][0]) < 0.006 and abs(e["pos_tray_m"][1]) < 0.006 and abs(e["yaw_deg"]) < 1.0, e
+    assert tp.prior_consistency["ok"]
+    skill.check_grasp_observable(tp)          # accepted
+
+
+def test_near_cut_view_inconsistent_prior_refused():
+    T_tt = _tray_pose()
+    hf, seg, _ = _near_cut_view(T_tt)
+    prior = T_tt.copy(); prior[:3, 3] += [0.035, 0.0, 0.0]               # odometry/prior off by more than the gate
+    skill = G1TraySkill(ctrl=None)
+    tp = skill.perceive_tray(hf, seg, prior=prior, with_cups=False)
+    assert not tp.prior_consistency["ok"]
+    with pytest.raises(TraySkillError, match="disagrees"):
+        skill.check_grasp_observable(tp)
+
+
+def test_cup_and_mug_masks_of_one_object_count_once():
+    T_to, K = _head_setup()
+    T_tt = _tray_pose()
+    mm, mask = _render(np.linalg.inv(T_to) @ T_tt, K, 480, 640)
+    ys, xs = np.nonzero(mask)
+    tray = Detection2D("tray", 0.9, (xs.min(), ys.min(), xs.max(), ys.max()), mask)
+    # a cup standing on the floor patch at tray (0.08, -0.10): mask = small disc of tray pixels around its projection
+    c = np.linalg.inv(T_to) @ T_tt @ np.array([0.08, -0.10, SPEC.bottom + 0.03, 1.0])
+    u0, v0 = K[0, 0] * c[0] / c[2] + K[0, 2], K[1, 1] * c[1] / c[2] + K[1, 2]
+    vv, uu = np.mgrid[0:480, 0:640]
+    disc = ((uu - u0) ** 2 + (vv - v0) ** 2 < 15 ** 2) & mask
+    disc2 = ((uu - u0 - 2) ** 2 + (vv - v0) ** 2 < 15 ** 2) & mask
+    cup = Detection2D("cup", 0.8, (0, 0, 1, 1), disc)
+    mug = Detection2D("mug", 0.7, (0, 0, 1, 1), disc2)
+    frame = {"rgb": np.zeros((480, 640, 3), np.uint8), "aligned_mm": mm, "depth_mm": mm}
+    hf = HeadFrame.from_hal(frame, K, T_to, np.eye(3), stamp_s=time.time())
+    tp = G1TraySkill(ctrl=None).perceive_tray(hf, FixtureSegmenter({"*": [tray, cup, mug]}), with_cups=True)
+    assert tp.cup_scores == [0.8, 0.7]
+    assert len(tp.cups) == 1 and tp.cups[0]["concept"] == "cup" and tp.cups[0]["on_tray"], tp.cups
+
+
+def test_mask_border_flags():
+    m = np.zeros((10, 12), bool); m[4:10, 0:3] = True
+    assert TP.mask_border(m) == {"top": False, "bottom": True, "left": True, "right": False}
+    assert TP.mask_border(np.zeros((5, 5), bool)) == {"top": False, "bottom": False, "left": False, "right": False}
