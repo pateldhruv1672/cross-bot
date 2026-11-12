@@ -1,0 +1,567 @@
+{
+ "run": "squat_release_dev25",
+ "source_commit": "1f7465d (local; on top of pushed 8fed009 via b8ce4dc)",
+ "command": "G1_TRAY_MEM_GB=20 crossbot/robots/g1/run_tray_sim.sh --tray flat --scenario place --speed 0.15 --place-d 0.5 --seeds 3 --variants after --payload-split support --payload-com layout --carry-clearance 0.035 --release-check --release-squat 0.075 --cups-visual mesh --video --episode --max-sim 80 --out runs/g1_tray/squat_release_dev25",
+ "machine": "DGX Spark visible window, systemd scope MemoryMax=20G MemorySwapMax=0, MemAvailable 31.1 GiB at launch; spark_isaac claimed and released after exit; vLLM/Neo4j/cuRobo/SAM3 untouched",
+ "evaluation_only": "privileged grasp/approach/carry/destination/drop/payload CoM/trim clearance and tray pose for release_clear; contact forces from PhysX contact view; pelvis/torso from sim root state; release_plan collision points sampled at 2.5 mm",
+ "cups": "dev22 cups (not D00864/fill states); stand unchanged",
+ "raw_sha256": {
+  "trace.json": "8a8ecadef0fc859324be45f7f08fdef76ee030d7384fafcb0d124c3fcc183ee3",
+  "summary.json": "02c8ff945fe5768b282309e095e020807e709d7e5d9d7bcc6c2ab20cffd97e2c",
+  "video.mp4": "76eb79e63789dd95a0cbbd7c100f810167333a3b77157770f4b9ebd4b065f9d5",
+  "log": "12bc971db06941bd6725128051d7de0aa5cce8d10a9e7219ea4af4c1cd1a0286"
+ },
+ "robots": [
+  {
+   "trace_key": "after_s0_k0",
+   "seed": 0,
+   "criteria": {
+    "R1_squat": {
+     "pass": false,
+     "why": "aborted at commanded 10.0 mm; actual pelvis descent 2.6 mm at abort, 6.1 mm after 2.04 s hold (cmd held at 0.73 m, actual 0.7406 m: GR00T plateau ~10 mm above command); drift <= 0.1 mm, pitch change <= 0.13 deg, no fall"
+    },
+    "R2_separation": {
+     "pass": false,
+     "why": "contact 2.08 N at commanded 10.0 mm (guard used COMMANDED depth; actual 2.6-3.2 mm); tray motion 0.0 mm"
+    },
+    "R3_measured_clearance": {
+     "pass": false,
+     "why": "not reached (aborted before the check)"
+    },
+    "R4_retreat": {
+     "pass": false,
+     "why": "not reached; no step-back taken"
+    },
+    "R5_place": {
+     "pass": true,
+     "why": "final [8.5, 7.2] mm, tilt 0.0 deg, cups 4/4 (hands still under the tray)"
+    },
+    "R6_spill": {
+     "pass": true,
+     "why": "spill proxy 0.959, median tilt 2.27 deg"
+    }
+   },
+   "release_pass_R1_R4": false,
+   "full_task_pass_R1_R6": false,
+   "abort_reason": "squat aborted: hand contact 2.08 N after 10 mm descent",
+   "post_abort_safety": {
+    "abort_t": 23.24,
+    "hold_s": 2.04,
+    "pelvis_z_at_abort": 0.7441,
+    "pelvis_z_end": 0.7406,
+    "pelvis_z_max_after_abort": 0.7441,
+    "pelvis_rise_after_abort_mm": 0.0,
+    "actual_descent_at_abort_mm": 2.6,
+    "actual_descent_end_mm": 6.1,
+    "h_cmd_held": 0.7299999999999999,
+    "tray_motion_mm_max": 0.0,
+    "contact_N_at_abort": [
+     2.01,
+     1.27
+    ],
+    "contact_N_end": [
+     1.92,
+     1.01
+    ],
+    "contact_N_max_after_abort": 2.28,
+    "wrist_z_in_tray_end_mm": [
+     -27.6,
+     -32.7
+    ],
+    "pelvis_up_min": 0.99997,
+    "fell": false
+   },
+   "squat_log_columns": [
+    "t",
+    "cmd_depth_mm",
+    "h_cmd",
+    "pelvis_z",
+    "drift_mm",
+    "dpitch_deg",
+    "tray_move_mm",
+    "fmax_N"
+   ],
+   "squat_log": [
+    [
+     23.06,
+     1.0,
+     0.739,
+     0.7467,
+     0.0,
+     0.02,
+     0.0,
+     2.45
+    ],
+    [
+     23.08,
+     2.0,
+     0.738,
+     0.7467,
+     0.0,
+     0.04,
+     0.0,
+     2.6
+    ],
+    [
+     23.1,
+     3.0,
+     0.737,
+     0.7466,
+     0.0,
+     0.05,
+     0.0,
+     2.53
+    ],
+    [
+     23.12,
+     4.0,
+     0.736,
+     0.7464,
+     0.0,
+     0.06,
+     0.0,
+     2.44
+    ],
+    [
+     23.14,
+     5.0,
+     0.735,
+     0.7462,
+     0.0,
+     0.07,
+     0.0,
+     2.51
+    ],
+    [
+     23.16,
+     6.0,
+     0.734,
+     0.7459,
+     0.0,
+     0.07,
+     0.0,
+     2.37
+    ],
+    [
+     23.18,
+     7.0,
+     0.733,
+     0.7455,
+     0.1,
+     0.08,
+     0.0,
+     2.22
+    ],
+    [
+     23.2,
+     8.0,
+     0.732,
+     0.7451,
+     0.1,
+     0.1,
+     0.0,
+     2.14
+    ],
+    [
+     23.22,
+     9.0,
+     0.731,
+     0.7446,
+     0.1,
+     0.11,
+     0.0,
+     2.1
+    ],
+    [
+     23.24,
+     10.0,
+     0.73,
+     0.7441,
+     0.1,
+     0.13,
+     0.0,
+     2.08
+    ]
+   ],
+   "seed2_placement_note": null
+  },
+  {
+   "trace_key": "after_s1_k1",
+   "seed": 1,
+   "criteria": {
+    "R1_squat": {
+     "pass": false,
+     "why": "aborted at commanded 11.0 mm; actual pelvis descent 3.1 mm at abort, 7.3 mm after 2.32 s hold (cmd held at 0.729 m, actual 0.7391 m: GR00T plateau ~10 mm above command); drift <= 0.2 mm, pitch change <= 0.15 deg, no fall"
+    },
+    "R2_separation": {
+     "pass": false,
+     "why": "contact 1.92 N at commanded 11.0 mm (guard used COMMANDED depth; actual 2.6-3.2 mm); tray motion 0.0 mm"
+    },
+    "R3_measured_clearance": {
+     "pass": false,
+     "why": "not reached (aborted before the check)"
+    },
+    "R4_retreat": {
+     "pass": false,
+     "why": "not reached; no step-back taken"
+    },
+    "R5_place": {
+     "pass": true,
+     "why": "final [14.5, -1.0] mm, tilt 0.0 deg, cups 4/4 (hands still under the tray)"
+    },
+    "R6_spill": {
+     "pass": true,
+     "why": "spill proxy 0.883, median tilt 2.9 deg"
+    }
+   },
+   "release_pass_R1_R4": false,
+   "full_task_pass_R1_R6": false,
+   "abort_reason": "squat aborted: hand contact 1.92 N after 11 mm descent",
+   "post_abort_safety": {
+    "abort_t": 22.96,
+    "hold_s": 2.32,
+    "pelvis_z_at_abort": 0.7432,
+    "pelvis_z_end": 0.7391,
+    "pelvis_z_max_after_abort": 0.7432,
+    "pelvis_rise_after_abort_mm": 0.0,
+    "actual_descent_at_abort_mm": 3.1,
+    "actual_descent_end_mm": 7.3,
+    "h_cmd_held": 0.7290000000000001,
+    "tray_motion_mm_max": 0.0,
+    "contact_N_at_abort": [
+     1.82,
+     0.63
+    ],
+    "contact_N_end": [
+     1.68,
+     0.43
+    ],
+    "contact_N_max_after_abort": 1.98,
+    "wrist_z_in_tray_end_mm": [
+     -28.1,
+     -36.3
+    ],
+    "pelvis_up_min": 0.99994,
+    "fell": false
+   },
+   "squat_log_columns": [
+    "t",
+    "cmd_depth_mm",
+    "h_cmd",
+    "pelvis_z",
+    "drift_mm",
+    "dpitch_deg",
+    "tray_move_mm",
+    "fmax_N"
+   ],
+   "squat_log": [
+    [
+     22.76,
+     1.0,
+     0.739,
+     0.7464,
+     0.0,
+     0.02,
+     0.0,
+     2.56
+    ],
+    [
+     22.78,
+     2.0,
+     0.738,
+     0.7463,
+     0.0,
+     0.03,
+     0.0,
+     2.24
+    ],
+    [
+     22.8,
+     3.0,
+     0.737,
+     0.7462,
+     0.0,
+     0.05,
+     0.0,
+     2.5
+    ],
+    [
+     22.82,
+     4.0,
+     0.736,
+     0.746,
+     0.0,
+     0.06,
+     0.0,
+     2.39
+    ],
+    [
+     22.84,
+     5.0,
+     0.735,
+     0.7458,
+     0.0,
+     0.06,
+     0.0,
+     2.39
+    ],
+    [
+     22.86,
+     6.0,
+     0.734,
+     0.7455,
+     0.0,
+     0.07,
+     0.0,
+     2.39
+    ],
+    [
+     22.88,
+     7.0,
+     0.733,
+     0.7451,
+     0.1,
+     0.08,
+     0.0,
+     2.19
+    ],
+    [
+     22.9,
+     8.0,
+     0.732,
+     0.7447,
+     0.1,
+     0.1,
+     0.0,
+     2.11
+    ],
+    [
+     22.92,
+     9.0,
+     0.731,
+     0.7442,
+     0.2,
+     0.11,
+     0.0,
+     2.05
+    ],
+    [
+     22.94,
+     10.0,
+     0.73,
+     0.7438,
+     0.2,
+     0.13,
+     0.0,
+     2.07
+    ],
+    [
+     22.96,
+     11.0,
+     0.729,
+     0.7432,
+     0.2,
+     0.15,
+     0.0,
+     1.92
+    ]
+   ],
+   "seed2_placement_note": null
+  },
+  {
+   "trace_key": "after_s2_k2",
+   "seed": 2,
+   "criteria": {
+    "R1_squat": {
+     "pass": false,
+     "why": "aborted at commanded 11.0 mm; actual pelvis descent 3.2 mm at abort, 7.4 mm after 2.44 s hold (cmd held at 0.729 m, actual 0.7391 m: GR00T plateau ~10 mm above command); drift <= 0.5 mm, pitch change <= 0.15 deg, no fall"
+    },
+    "R2_separation": {
+     "pass": false,
+     "why": "contact 0.92 N at commanded 11.0 mm (guard used COMMANDED depth; actual 2.6-3.2 mm); tray motion 0.0 mm"
+    },
+    "R3_measured_clearance": {
+     "pass": false,
+     "why": "not reached (aborted before the check)"
+    },
+    "R4_retreat": {
+     "pass": false,
+     "why": "not reached; no step-back taken"
+    },
+    "R5_place": {
+     "pass": false,
+     "why": "final [24.4, -6.8] mm, tilt 0.0 deg, cups 4/4 (hands still under the tray)"
+    },
+    "R6_spill": {
+     "pass": true,
+     "why": "spill proxy 0.912, median tilt 3.75 deg"
+    }
+   },
+   "release_pass_R1_R4": false,
+   "full_task_pass_R1_R6": false,
+   "abort_reason": "squat aborted: hand contact 0.92 N after 11 mm descent",
+   "post_abort_safety": {
+    "abort_t": 22.84,
+    "hold_s": 2.44,
+    "pelvis_z_at_abort": 0.7434,
+    "pelvis_z_end": 0.7391,
+    "pelvis_z_max_after_abort": 0.7434,
+    "pelvis_rise_after_abort_mm": 0.0,
+    "actual_descent_at_abort_mm": 3.2,
+    "actual_descent_end_mm": 7.4,
+    "h_cmd_held": 0.7290000000000001,
+    "tray_motion_mm_max": 0.0,
+    "contact_N_at_abort": [
+     0.96,
+     0.0
+    ],
+    "contact_N_end": [
+     0.73,
+     0.0
+    ],
+    "contact_N_max_after_abort": 1.06,
+    "wrist_z_in_tray_end_mm": [
+     -32.0,
+     -38.9
+    ],
+    "pelvis_up_min": 0.99997,
+    "fell": false
+   },
+   "squat_log_columns": [
+    "t",
+    "cmd_depth_mm",
+    "h_cmd",
+    "pelvis_z",
+    "drift_mm",
+    "dpitch_deg",
+    "tray_move_mm",
+    "fmax_N"
+   ],
+   "squat_log": [
+    [
+     22.64,
+     1.0,
+     0.739,
+     0.7466,
+     0.0,
+     0.02,
+     0.0,
+     1.69
+    ],
+    [
+     22.66,
+     2.0,
+     0.738,
+     0.7465,
+     0.1,
+     0.03,
+     0.0,
+     1.54
+    ],
+    [
+     22.68,
+     3.0,
+     0.737,
+     0.7464,
+     0.1,
+     0.05,
+     0.0,
+     1.61
+    ],
+    [
+     22.7,
+     4.0,
+     0.736,
+     0.7462,
+     0.1,
+     0.05,
+     0.0,
+     1.62
+    ],
+    [
+     22.72,
+     5.0,
+     0.735,
+     0.746,
+     0.2,
+     0.06,
+     0.0,
+     1.61
+    ],
+    [
+     22.74,
+     6.0,
+     0.734,
+     0.7457,
+     0.2,
+     0.07,
+     0.0,
+     1.52
+    ],
+    [
+     22.76,
+     7.0,
+     0.733,
+     0.7453,
+     0.3,
+     0.08,
+     0.0,
+     1.46
+    ],
+    [
+     22.78,
+     8.0,
+     0.732,
+     0.7449,
+     0.3,
+     0.09,
+     0.0,
+     1.28
+    ],
+    [
+     22.8,
+     9.0,
+     0.731,
+     0.7444,
+     0.4,
+     0.11,
+     0.0,
+     1.04
+    ],
+    [
+     22.82,
+     10.0,
+     0.73,
+     0.7439,
+     0.5,
+     0.13,
+     0.0,
+     1.14
+    ],
+    [
+     22.84,
+     11.0,
+     0.729,
+     0.7434,
+     0.5,
+     0.15,
+     0.0,
+     0.92
+    ]
+   ],
+   "seed2_placement_note": "separate unresolved criterion (dev24 24.5 mm, dev25 24.4 mm)"
+  }
+ ],
+ "summary": {
+  "release_R1_R4": "0/3",
+  "full_task_R1_R6": "0/3",
+  "R5_place": "2/3 (seed2 24.4 mm, separate criterion)",
+  "R6_spill": "3/3"
+ },
+ "findings": [
+  "GR00T height response: commanded -11 mm at 0.05 m/s, actual pelvis lagged (2.6-3.2 mm at abort) and plateaued ~10 mm above the held command (0.729-0.730 cmd, 0.739-0.741 actual) after 2 s",
+  "the hands were still pressing up on the tray after the unload step (1.7-2.5 N left, 0.5-1.7 N right at squat start; mesh model: 0.1 to -0.5 mm clearance); 6-7 mm of actual pelvis descent reduced but did not remove contact (torso moved only ~3.3 mm relative to the tray on seed 0)",
+  "guard defect: the 'contact after 10 mm' rule used the COMMANDED depth, not the measured pelvis descent the acceptance criteria name; it aborted early but conservatively",
+  "safe response verified: after abort the pelvis never rose (0.0 mm), the controller kept running at the held height for 2.0-2.4 s, tray moved 0.0 mm, upright, no fall, contact did not increase"
+ ]
+}

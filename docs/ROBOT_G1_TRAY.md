@@ -638,3 +638,81 @@ Per seed:
 - The squat assumes the torso moves straight down; drift tolerance is computed, not measured.
 - GR00T balance during the squat is unverified until dev25.
 - The stand is unchanged.
+
+
+## dev25: squat release, one planned batch (2026-11-12, evaluation-only)
+
+**Result: release 0/3 (R1-R4), full task 0/3 (R1-R6).** On every seed the squat stopped at a commanded depth of 10-11 mm
+because a hand was still touching the tray. Nothing was dragged and the robot never rose. The release-only and full-task
+outcomes are reported separately below.
+
+**Run.** Commit `1f7465d` (local).
+`G1_TRAY_MEM_GB=20 crossbot/robots/g1/run_tray_sim.sh --tray flat --scenario place --speed 0.15 --place-d 0.5 --seeds 3
+--variants after --payload-split support --payload-com layout --carry-clearance 0.035 --release-check --release-squat 0.075
+--cups-visual mesh --video --episode --max-sim 80`.
+- Visible Spark window, 20 GiB scope, no swap, MemAvailable 31.1 GiB at launch. Slot claimed and released after exit.
+  Other services untouched. One batch, not repeated.
+- Same cups as dev22-dev24 and an unchanged stand.
+- Evaluation only:
+  - privileged grasp, targets, destination, drop height, payload CoM, trim clearance, and the tray pose used by `release_clear`;
+  - contact forces from the PhysX contact view;
+  - pelvis and torso from the sim root state;
+  - collision points sampled at 2.5 mm.
+
+![dev25 actual visible frames](assets/g1_tray/squat_release_dev25/inspection.jpg)
+
+Real frames from the run video, three robots at the teal destination stands:
+- carry;
+- trays lowered and thumbs released;
+- squat started;
+- at the end every robot is still holding its lowered height with the hands at the tray. Trays rest on the stands with the
+  cups upright; no robot stepped back.
+
+![dev25 recorded traces](assets/g1_tray/squat_release_dev25/traces.png)
+
+From the recorded `trace.json`:
+- **Pelvis height** (solid: actual; dashed: GR00T command). The command ramps down 10-11 mm in about 0.2 s and is held.
+  The actual pelvis lags, then levels off at 739-741 mm, about 10 mm above the held command.
+- **Hand contact force.** It falls from about 4 N (left) and 2-3.5 N (right) to about 2 N / 1 N on seed 0 and 1.7 /
+  0.4 N on seed 1. On seed 2 it reaches 0.6-0.7 N left and 0 N right. Above the 0.5 N line on every seed except seed 2's right hand.
+- **Tray height** stays at 0 mm on the stand throughout.
+
+| seed | R1 squat | R2 separation | R3 measured clearance | R4 retreat | R5 place | R6 spill | release R1-R4 | full R1-R6 |
+|---|---|---|---|---|---|---|---|---|
+| 0 | FAIL: stopped at 10 mm commanded, 2.6 mm actual (6.1 mm after hold); drift 0.1 mm, pitch 0.13° | FAIL: 2.08 N; tray 0 mm | not reached | not reached | pass: +8.5, +7.2 mm, tilt 0°, 4/4 | 0.959 | **no** | **no** |
+| 1 | FAIL: 11 mm commanded, 3.1 mm actual (7.3 mm); drift 0.2 mm | FAIL: 1.92 N; tray 0 mm | not reached | not reached | pass: +14.5, -1.0 mm | 0.883 | **no** | **no** |
+| 2 | FAIL: 11 mm commanded, 3.2 mm actual (7.4 mm); drift 0.5 mm | FAIL: 0.92 N; tray 0 mm | not reached | not reached | **FAIL: +24.4 mm** (separate unresolved criterion; dev24 24.5 mm) | 0.912 | **no** | **no** |
+
+R5 is reported with the hands still under the tray.
+
+**Findings.**
+1. **GR00T height response.** At a 0.05 m/s ramp the pelvis lagged the command (2.6-3.2 mm of actual descent when the
+   squat stopped) and then levelled off about 10 mm above the held command: 0.729-0.730 m commanded, 0.739-0.741 m actual
+   after 2 s. The release analysis assumed the pelvis follows the command. Here a 10 mm command produced 6-7 mm. How it
+   tracks a deeper command is unmeasured.
+2. **The hands were still pressing up after the unload.** At the start of the squat the contact force was 1.7-2.5 N left
+   and 0.5-1.7 N right. On the seed-0 episode the mesh model gives 0.1 to −0.5 mm clearance. The 6-7 mm of actual pelvis
+   descent lowered the torso only about 3.3 mm relative to the tray (seed 0). The force fell but did not reach 0.5 N.
+3. **Guard defect, fail-safe direction.** The "contact after 10 mm" rule measured descent from the **commanded** depth,
+   not the measured pelvis descent that the acceptance criteria name. So it stopped while the pelvis had actually moved
+   only about 3 mm. It stopped early, never late. Not changed after the run.
+4. **Safe response confirmed (all seeds).** After the stop:
+   - the pelvis never rose (+0.0 mm) and the controller kept balancing at the held height for 2.0-2.4 s until the batch ended;
+   - the tray moved 0.0 mm and the pelvis stayed upright (up-vector at least 0.9999), with no fall;
+   - contact force did not increase (maximum after the stop at or below the value at the stop);
+   - no step-back was attempted while in contact.
+
+**Next options, not run:**
+- measure the GR00T height step response, including steady-state error;
+- fix the guard to use measured pelvis descent;
+- make the unload actually separate the hands (contact force ≤ 0.5 N) before any squat or retreat, for example by
+  commanding the arms lower by the measured residual deflection under the same release check;
+- seed 2 placement is still open.
+
+**Evidence:**
+- [evaluation.json](assets/g1_tray/squat_release_dev25/evaluation.json): per-seed R1-R6, squat logs, post-stop safety.
+- [summary.json](assets/g1_tray/squat_release_dev25/summary.json) and the episode manifest. The seed-0 episode has
+  253 steps; `validate_episode` passes.
+- `runs/g1_tray/squat_release_dev25/` on the Spark: `trace.json` sha256 `8a8ecade…` (per tick for all three robots
+  under unique keys: body and hand joints, commanded height, pelvis, tray, wrists in the tray frame, per-hand contact
+  forces), `video.mp4` sha256 `76eb79e6…`, log sha256 `12bc971d…`.
