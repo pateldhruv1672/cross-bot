@@ -73,3 +73,19 @@ def test_lid_is_staged_separately_and_never_a_distractor():
         assert len(lids) == 1 and lids[0]["role"] == "lid" and sc["lid"]["initial_state"] == "staged_on_table"
         assert lids[0]["asset"]["frame_base_z"] > 0.09
         assert all(o["role"] != "distractor" or o["family"] not in ("d00864_cup", "d00864_lid") for o in sc["objects"])
+
+
+def test_lid_is_staged_near_the_handover_spot_off_the_cup_path():
+    import math
+    cfg = config.load(); S = randomize.SceneSampler(cfg); n = 0
+    for j in _jobs(cfg, "handover_to_tray", 12):
+        sc = S.sample(j)
+        if "error" in sc:
+            continue
+        n += 1
+        lid = [o for o in sc["objects"] if o["role"] == "lid"][0]; hs = np.asarray(sc["fixtures"]["handover_spot"]["pos"][:2])
+        d = np.asarray(lid["pos"][:2]) - hs; r = float(np.linalg.norm(d)); ang = math.degrees(math.atan2(d[1], d[0]))
+        assert randomize.LID_NEAR["r"][0] - 1e-9 <= r <= randomize.LID_NEAR["r"][1] + 1e-9
+        assert randomize.LID_NEAR["ang_deg"][0] - 1e-6 <= ang <= randomize.LID_NEAR["ang_deg"][1] + 1e-6   # +x side: not toward the spout
+        assert r >= 0.0376 + 0.0406 + 0.02
+    assert n >= 6

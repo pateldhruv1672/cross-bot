@@ -7,7 +7,7 @@ import numpy as np
 from crossbot.datagen import lid as LIDM, world as W, success, objects as O
 
 SRC = (Path(__file__).resolve().parents[1] / "tools/datagen/collect.py").read_text()
-NEED_FN = {"run_lid_close", "lid_relation", "_seated", "_lid_now"}
+NEED_FN = {"run_lid_close", "lid_relation", "_seated", "_lid_now", "held_follow"}
 CLOSED, OPEN = 0.85, 0.0
 
 
@@ -29,13 +29,19 @@ class FakeEp:
         self.tcp = {"left": np.array([-0.3, 0.2, 1.2]), "right": np.array([0.3, 0.2, 1.2])}
         self.lid_frame = np.array([0.15, 0.0, 0.9 - 0.0933]); self.cup = np.array([0.0, 0.1, 0.9])
         self.held = False; self.motion_grips = []; self.phase = None; self.lid_state = None; self.serving = None; self.k = 0
+        self.dts = []; ep = self
+        class _Ctl:                                     # measured gripper drive = contact angle (0.087 rad)
+            grip_idx = [7]
+            def q(self_inner):
+                v = np.zeros(8); v[7] = 0.087 if ep.held else 0.0; return v
+        self.ctl = {"left": _Ctl(), "right": _Ctl()}
     def q(self, s): return np.zeros(7)
     def step(self, n=1): self.k += n
     def follow(self, side, traj, grip):
-        self.tgt[side] = (np.zeros(7), grip); self.motion_grips.append((self.phase, grip))
+        self.tgt[side] = (np.zeros(7), grip); self.motion_grips.append((self.phase, grip)); self.dts.append((self.phase, traj.get("dt")))
         d = np.asarray(traj["_pos"]) - self.tcp[side]; self.tcp[side] = np.asarray(traj["_pos"], float)
         if self.held:
-            if grip > self.hold + 1e-9:          # a full re-close ejects the 3.9 g lid (lid_v12)
+            if grip > 0.087 + LIDM.hold_lead_bound(LIDM.TAPER_DEG["dome"]) + 1e-9:   # beyond the safe hold (e.g. full re-close, lid_v12) ejects
                 self.held = False; self.lid_frame = self.lid_frame + np.array([0.3, 0.0, 0.0])
             else:
                 self.lid_frame = self.lid_frame + d
@@ -58,9 +64,12 @@ def _world(ep):
         want["p"] = np.asarray(grasps[0]["pos"], float)
         return {"success": True, "goal_index": 0, "approach": {"q": [list(want["p"] + [0, 0, 0.06]) + [0] * 4], "_pos": want["p"] + [0, 0, 0.06]}}
     pl.plan_grasp = plan_grasp
-    pl.fk = lambda side, q: {"pos": list(q[:3])}
-    pl.plan_waypoints = lambda side, q_start, waypoints, **kw: {"success": True, "traj": {"_pos": waypoints[0]["pos"]}}
-    pl.plan_pose = lambda side, q_start, goal, **kw: {"success": True, "traj": {"_pos": goal["pos"]}, "attach_info": {"slots": 16}}
+    pl.fk = lambda side, q: {"pos": list(q[:3]), "quat": [1.0, 0.0, 0.0, 0.0]}
+    def line(goal_pos, side="right", n=30, dt=1 / 60):     # straight line from the current TCP, 0.5 s
+        a = ep.tcp[side].copy(); b = np.asarray(goal_pos, float)
+        return {"_pos": list(b), "dt": dt, "q": [list(a + (b - a) * k / (n - 1)) + [0.0] * 4 for k in range(n)]}
+    pl.plan_waypoints = lambda side, q_start, waypoints, **kw: {"success": True, "traj": line(waypoints[0]["pos"], side)}
+    pl.plan_pose = lambda side, q_start, goal, **kw: {"success": True, "traj": line(goal["pos"], side), "attach_info": {"slots": 16}}
     T = types.SimpleNamespace()
     def body_pose(path):
         if path == ep.lid_path:
@@ -93,11 +102,14 @@ def test_g_hold_after_close_never_full_close_and_lid_verified():
     out = ns["run_lid_close"](ep, sc["objects"][0], "right")
     after_close = [g for (ph, g) in ep.motion_grips if ph in ("lid_lift", "lid_carry", "lid_align_descend", "lid_seat")]
     assert after_close, ep.motion_grips
-    assert all(abs(g - ep.hold) < 1e-12 for g in after_close), after_close
+    g_hold = 0.087 + LIDM.LID_HOLD_LEAD
+    assert all(abs(g - g_hold) < 1e-12 for g in after_close), after_close
     assert all(g < CLOSED for g in after_close)
     assert out["ok"], out.get("failure")
     assert ep.lid_state == "verified_closed" and ep.serving["lid_verified_after_release"] is True
-    assert abs(out["g_hold"] - ep.hold / CLOSED) < 1e-3
+    assert abs(out["g_hold"] - (0.087 + LIDM.LID_HOLD_LEAD) / CLOSED) < 1e-3        # measured contact + bounded lead
+    carry = [dt for (ph, dt) in ep.dts if ph == "lid_carry"]
+    assert carry and carry[0] > 1 / 60 and out["time_scaling"] and all(t["v_scaled"] <= LIDM.CARRY_LIMITS["v_max"] + 1e-9 for t in out["time_scaling"])
 
 
 def test_full_close_during_motion_would_be_caught():
@@ -108,7 +120,7 @@ def test_full_close_during_motion_would_be_caught():
     code = ast.parse(ast.get_source_segment(SRC, next(n for n in ast.parse(SRC).body if isinstance(n, ast.FunctionDef) and n.name == "run_lid_close")))
     base = ast.unparse(code)
     for name in ("rl", "r2"):                     # lift and carry, one mutation at a time
-        txt = base.replace(f"ep.follow(side, {name}['traj'], g_hold)", f"ep.follow(side, {name}['traj'], C.GRIPPER_CLOSED)")
+        txt = base.replace(f"held_follow(ep, side, {name}['traj'], g_hold, out['time_scaling'])", f"ep.follow(side, {name}['traj'], C.GRIPPER_CLOSED)")
         assert txt != base, name
         ep = FakeEp(sc); ns = _world(ep); exec(compile(txt, "mut", "exec"), ns)
         out = ns["run_lid_close"](ep, sc["objects"][0], "right")

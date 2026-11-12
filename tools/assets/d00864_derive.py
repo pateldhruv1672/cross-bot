@@ -161,8 +161,16 @@ def preview_material(stage, path, rgb, rough, metal=0.0, opacity=1.0):
     mat.CreateSurfaceOutput().ConnectToSource(sh.ConnectableAPI(), "surface"); return mat
 
 
+# usd-core has no PhysxSchema classes: apply the PhysX API schemas by name. Without the applied schema the parser ignores
+# the physx* attributes (round-3 finding: maxDepenetrationVelocity, solver iterations, contact offsets and the friction
+# combine mode were authored but never applied).
+def apply_physx(prim, api_name):
+    if api_name not in prim.GetAppliedSchemas():
+        prim.AddAppliedSchema(api_name)
+
+
 def physics_material(stage, path, sf, df, rest):
-    mat = UsdShade.Material.Define(stage, path); api = UsdPhysics.MaterialAPI.Apply(mat.GetPrim())
+    mat = UsdShade.Material.Define(stage, path); api = UsdPhysics.MaterialAPI.Apply(mat.GetPrim()); apply_physx(mat.GetPrim(), "PhysxMaterialAPI")
     api.CreateStaticFrictionAttr(sf); api.CreateDynamicFrictionAttr(df); api.CreateRestitutionAttr(rest)
     mat.GetPrim().CreateAttribute("physxMaterial:frictionCombineMode", Sdf.ValueTypeNames.Token).Set("average")
     return mat
@@ -171,6 +179,7 @@ def physics_material(stage, path, sf, df, rest):
 def collider(stage, path, P, F):
     m = write_mesh(stage, path, P, F, purpose="guide")
     UsdPhysics.CollisionAPI.Apply(m.GetPrim()); UsdPhysics.MeshCollisionAPI.Apply(m.GetPrim()).CreateApproximationAttr("convexHull")
+    apply_physx(m.GetPrim(), "PhysxCollisionAPI")
     m.GetPrim().CreateAttribute("physxCollision:contactOffset", Sdf.ValueTypeNames.Float).Set(0.002)
     m.GetPrim().CreateAttribute("physxCollision:restOffset", Sdf.ValueTypeNames.Float).Set(0.0)
     return m
@@ -255,7 +264,8 @@ def main():
     s.GetRootLayer().customLayerData = {"crossbot_derived": {"source": f"{REPO}@{REVISION}/{ASSET}", "source_usd_sha256": sha(usd),
                                          "tool": "tools/assets/d00864_derive.py", "license": "CC-BY-4.0", "attribution": "To Go Cup (D00864), Palatial Platforms, CC-BY-4.0",
                                          "part": "open cup body (lid removed); interior synthesized", "liquid_model": LIQUID_MODEL}}
-    UsdPhysics.RigidBodyAPI.Apply(rootp); rootp.CreateAttribute("physxRigidBody:solverPositionIterationCount", Sdf.ValueTypeNames.Int).Set(16)
+    UsdPhysics.RigidBodyAPI.Apply(rootp); apply_physx(rootp, "PhysxRigidBodyAPI")
+    rootp.CreateAttribute("physxRigidBody:solverPositionIterationCount", Sdf.ValueTypeNames.Int).Set(16)
     looks = s.DefinePrim("/Cup/Looks", "Scope"); scanned = s.DefinePrim("/Cup/Looks/Scanned", "Material")
     scanned.GetReferences().AddReference(str(rel_src).replace("\\", "/"), "/World/Looks/SharedTextureMaterial")
     paper = preview_material(s, "/Cup/Looks/PaperInside", (0.86, 0.85, 0.82), 0.7)
@@ -329,7 +339,8 @@ def main():
                                           "tool": "tools/assets/d00864_derive.py", "license": "CC-BY-4.0", "attribution": "To Go Cup (D00864), Palatial Platforms, CC-BY-4.0",
                                           "part": "lid split from the scan in its seated pose (frame = cup frame); underside synthesized",
                                           "retention_model": "slip fit: no snap undercut in the scan; held only by gravity and the flange (measured radial clearance)"}}
-    UsdPhysics.RigidBodyAPI.Apply(lr); lr.CreateAttribute("physxRigidBody:solverPositionIterationCount", Sdf.ValueTypeNames.Int).Set(16)
+    UsdPhysics.RigidBodyAPI.Apply(lr); apply_physx(lr, "PhysxRigidBodyAPI")
+    lr.CreateAttribute("physxRigidBody:solverPositionIterationCount", Sdf.ValueTypeNames.Int).Set(16)
     s2.DefinePrim("/Lid/Looks", "Scope"); sc2 = s2.DefinePrim("/Lid/Looks/Scanned", "Material")
     sc2.GetReferences().AddReference(str(rel_src).replace("\\", "/"), "/World/Looks/SharedTextureMaterial")
     under = preview_material(s2, "/Lid/Looks/Underside", (0.05, 0.05, 0.055), 0.4)

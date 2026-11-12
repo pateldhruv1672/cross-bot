@@ -83,7 +83,11 @@ def _in_rect(p, c, half, yaw, r=0.0):
 WORK = {"x": (-0.42, 0.42), "y": (-0.36, 0.12)}
 
 
-LID_STAGING = {"x": (0.05, 0.40), "y": (-0.05, 0.08)}     # arm B side of the table, clear of the tray and the handover spot
+LID_STAGING = {"x": (0.05, 0.40), "y": (-0.05, 0.08)}     # fallback region (arm B side), used only if the annulus is blocked
+# Lid next to the handover spot: 0.11-0.15 m from its centre (>= cup 37.6 + lid 40.6 + 30 mm clearance), 0
+# to -60 deg from +x (arm B side, inside the sampler WORK band y <= 0.12 - r, away from the cup's approach from the spout
+# on -x). lid_v13-v15 carried it 0.17 m.
+LID_NEAR = {"r": (0.11, 0.15), "ang_deg": (-60.0, 0.0)}
 
 
 def task_cups(cfg: Dict) -> List[str]:
@@ -256,7 +260,17 @@ class SceneSampler:
         if var.get("lid") == "staged" and out["objects"] and (out["objects"][0].get("asset") or {}).get("part") == "cup":
             lrng = np.random.default_rng(job.seed + 7919)
             lid = O.sample_instance(lrng, "d00864_lid", "lid"); lid.role = "lid"
-            p = self._place(lrng, lid.footprint_radius(), placed, region=LID_STAGING)
+            hs = (out.get("fixtures") or {}).get("handover_spot")
+            p = None
+            if hs:      # round 4: close to where the lid is closed (short carry), on arm B's side, off the cup's path
+                c0 = np.asarray(hs["pos"][:2], float)
+                for _ in range(400):
+                    r_ = float(lrng.uniform(*LID_NEAR["r"])); a_ = math.radians(float(lrng.uniform(*LID_NEAR["ang_deg"])))
+                    q = c0 + r_ * np.array([math.cos(a_), math.sin(a_)])
+                    if self._free(q, lid.footprint_radius(), placed):
+                        p = q; break
+            if p is None:
+                p = self._place(lrng, lid.footprint_radius(), placed, region=LID_STAGING)
             if p is None:
                 return {"error": "could not stage the lid", **out}
             lid.pos = [float(p[0]), float(p[1]), top]; lid.yaw_deg = float(lrng.uniform(-180, 180))

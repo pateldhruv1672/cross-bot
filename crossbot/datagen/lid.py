@@ -103,6 +103,43 @@ def grasp_ready(measured_tcp, target_tcp, lid_base_z: float, lateral_tol: float,
     return {"ok": bool(ok), "lateral_err_m": lat, "tip_above_lid_base_m": tip, "tip_band_m": list(tip_band), "lateral_tol_m": lateral_tol}
 
 
+# ---- carry with the lid held (round 4) -----------------------------------------------------------------------------
+# lid_v15 trace (15 Hz): the lid stayed at 1.1-1.2 deg to the tool axis (no slip in the pinch) while the TCP reached
+# v_xy 0.46 m/s, a_xy 2.5 m/s^2 and a tool rotation rate of 24-33 deg/s, then escaped in the frame where v_xy was
+# 0.56 m/s and the tool rotated at 69 deg/s (tracking error 6.9 deg). Limits are set well inside the held envelope:
+# v <= 0.15 m/s (~1/3 of the last held speed), a <= 0.5 m/s^2 (1/5 of the held peak), rotation <= 10 deg/s (~1/3).
+CARRY_LIMITS = {"v_max": 0.15, "a_max": 0.5, "w_max_deg": 10.0}
+
+
+def _quat_angle_deg(q1, q2):
+    d = abs(float(np.dot(np.asarray(q1, float), np.asarray(q2, float))))
+    return math.degrees(2 * math.acos(min(1.0, d)))
+
+
+def time_scale_factor(pos, quat, dt: float, v_max: float = CARRY_LIMITS["v_max"], a_max: float = CARRY_LIMITS["a_max"],
+                      w_max_deg: float = CARRY_LIMITS["w_max_deg"]) -> Dict:
+    """Uniform time scaling s >= 1 for a TCP path sampled every `dt` s: speeds scale by 1/s, accelerations by 1/s^2,
+    rotation rates by 1/s. Returns s and the original/scaled peaks."""
+    P = np.asarray(pos, float); n = len(P)
+    if n < 2:
+        return {"s": 1.0, "v": 0.0, "a": 0.0, "w_deg": 0.0}
+    V = np.diff(P, axis=0) / dt; v = float(np.linalg.norm(V, axis=1).max())
+    a = float(np.linalg.norm(np.diff(V, axis=0) / dt, axis=1).max()) if n > 2 else 0.0
+    w = max(_quat_angle_deg(quat[i], quat[i + 1]) for i in range(n - 1)) / dt
+    s = max(1.0, v / v_max, math.sqrt(a / a_max) if a > 0 else 1.0, w / w_max_deg)
+    return {"s": float(s), "v": v, "a": a, "w_deg": w, "v_scaled": v / s, "a_scaled": a / s ** 2, "w_scaled_deg": w / s}
+
+
+# Hold force bound from lid_v13: the outside-flange pinch with a 0.02 rad lead squirted out on a contact taper >= 17 deg.
+# The upward (wedge) push is ~ N * tan(taper) with N ~ lead (stiff drive): keep the dome's wedge push at <= 50 % of
+# v13's minimum, i.e. lead <= 0.5 * 0.02 * tan(17) / tan(taper). Dome (7 deg): <= 0.0249 rad -> 0.02 (2x lid_v15's 0.01).
+def hold_lead_bound(taper_deg: float, v13_lead: float = 0.02, v13_taper_deg: float = 17.0, safety: float = 0.5) -> float:
+    return float(safety * v13_lead * math.tan(math.radians(v13_taper_deg)) / math.tan(math.radians(taper_deg)))
+
+
+LID_HOLD_LEAD = min(0.02, hold_lead_bound(TAPER_DEG["dome"]))
+
+
 # ---- recorder task-state contract (docs/DATASETS.md, dataset/lerobot-export round 2) --------------------------------
 LID_STATES = ("staged", "grasped", "aligned", "seated", "released", "verified_closed", "failed")
 STAGE_OF_PHASE = {

@@ -1,4 +1,5 @@
 """crossbot.datagen.lid: grasp choice, pre-grasp correction, recorder contract helpers."""
+import math
 import numpy as np
 import pytest
 from crossbot.datagen import lid as L
@@ -55,3 +56,26 @@ def test_recorder_contract_values():
         L.lid_record("staged_on_table", None)
     m = L.serving_manifest(True, {"z_mm": 0.3})
     assert m["lid_verified_after_release"] is True and m["verification"]["method"] not in L.NON_VERIFYING
+
+
+def test_time_scaling_brings_v15_like_carry_inside_limits():
+    dt = 1 / 60; t = np.arange(0, 0.6, dt)
+    x = 0.20 * (1 - np.cos(np.pi * t / 0.6)) / 2                      # 0.2 m in 0.6 s: peak ~0.52 m/s, like lid_v15
+    pos = np.c_[x, np.zeros_like(x), np.full_like(x, 1.0)]
+    quat = [[math.cos(a / 2), 0, 0, math.sin(a / 2)] for a in np.linspace(0, math.radians(20), len(t))]
+    r = L.time_scale_factor(pos, quat, dt)
+    lim = L.CARRY_LIMITS
+    assert r["s"] > 3 and r["v_scaled"] <= lim["v_max"] + 1e-9 and r["a_scaled"] <= lim["a_max"] + 1e-9 and r["w_scaled_deg"] <= lim["w_max_deg"] + 1e-9
+    slow = L.time_scale_factor(pos[::1] * 0.01, [quat[0]] * len(t), dt)
+    assert slow["s"] == 1.0                                         # already slow: never sped up
+
+
+def test_carry_limits_are_inside_the_v15_held_envelope():
+    lim = L.CARRY_LIMITS
+    assert lim["v_max"] <= 0.46 / 3 + 1e-9 and lim["a_max"] <= 2.5 / 5 + 1e-9 and lim["w_max_deg"] <= 33 / 3 + 1e-9
+
+
+def test_hold_lead_bound_from_v13():
+    assert abs(L.hold_lead_bound(17.0) - 0.01) < 1e-12              # same taper as v13: half its lead
+    assert 0.024 < L.hold_lead_bound(L.TAPER_DEG["dome"]) < 0.026
+    assert L.LID_HOLD_LEAD == 0.02 and L.LID_HOLD_LEAD > 0.01       # firmer than lid_v15, inside the bound
