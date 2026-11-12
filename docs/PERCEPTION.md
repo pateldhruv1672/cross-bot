@@ -537,3 +537,45 @@ The review (`/workspace/crossbot/reviews/perception_22aa750_pr61_92fbe98.md`) cl
 - **The evaluator sends every command through `press_target`** on each frame and counts actionable decisions: 0. The slot-order check is reported as `…_CIRCULAR`.
 - **Panel coverage.** See the corrected table row. The 0.042 is the raw joint (and x-axis) fraction within 2σ for the coarse panel family. It comes from a ~6 mm label-definition offset (panel face vs. cap-tip row) against σ ≈ 2 mm. Panel 2σ coverage is not high.
 - **No re-tuning.** No threshold changed in this round, and no result here is independent validation. That requires the Phase A/B capture, which is not started: both laptop slots are busy, and the Spark slot is held by g1.
+
+
+### Phase A: held-out outlet capture (2026-11-12 06:10, local, not pushed)
+
+**Capture.** One bounded visible Isaac run on the laptop. The slot `laptop_isaac_1` was claimed only after confirming it was free, and released at 06:14 when the run exited.
+- **Code:** the shared datagen worktree (`c1f6561` plus its existing uncommitted state, unchanged since v3) was run read-only. My wrapper `outlet_capture.py` lives outside the worktree and patches only the expert function in memory. sha256 values for `collect.py`, the wrapper, the patch, the plan and the worktree status are in `capture_provenance.json`.
+- **Scene:** the same scene and seed as v3, with the old mug on the table and no D00864 cup. The outlet label is a privileged, eval-only point (the station `spout` feature).
+- **Transfer:** 30 files, sha256-verified on the Spark. All 26 manifest entries match.
+
+**Viewpoints reached: 4 of the 17 planned.** Infeasible poses were logged and not substituted.
+
+| Viewpoint | cuRobo plan | Reached camera pose | Outlet by depth consistency |
+|---|---|---|---|
+| r 0.28, e −10°, az +35 (roll π) | ok | 1.4 mm / 0.23° | visible (6/6 frames) |
+| r 0.28, e −10°, az +55 (roll π/2) | ok | 1.3 mm / 0.24° | visible 2, partial 4 |
+| r 0.28, e −10°, az −35 (roll π) | ok | 9.3 mm / 1.2° | visible (6/6) |
+| r 0.28, e −10°, az −55 | **infeasible** | n/a | n/a |
+| r 0.28, e −20°, az +35 | planned, **not reached** | **537 mm / 76° off**: the arm did not follow the plan, possibly geometry missing from the planner world (unverified) | out of view (recorded as is) |
+| remaining 12 (r 0.35 all; e −20 at r 0.28; straight-in) | **infeasible** | n/a | n/a |
+
+- **Infeasible results after the failed reach are confounded.** All 12 failed in about 0.11 s, right after the arm ended 537 mm off its goal. They are probably caused by an invalid start state rather than true infeasibility. The harness does not return home between viewpoints, so these need a re-run with a home reset and a start-state collision check (not done: the slot is released for coffee).
+- **What the views show** (overlays and `overlays_sheet.jpg`):
+  - From below and in front, the portafilter basket with its handle, the steam wand, and the small silver spout tips. The outlet label sits at the spout tips, which are visible.
+  - The az +55 view also shows the button panel from below and the drip-tray grille.
+  - The failed reach looks at the wall, with the other arm's gripper and the tray edge in view.
+
+**Gate evaluation (frozen thresholds).** The evaluator ran at `ebb3be4`, whose code is byte-identical to `056f5c2` (`git diff 056f5c2 -- crossbot tools tests` is empty). No threshold or prompt changed. SAM 3 used the same 12 + 7 prompt sets.
+- **True-visible outlet acceptance within 10 mm: 0/13 frames, 0/3 viewpoints.** This is a SAM 3 detection failure, not a gate refusal of a correct mask:
+  - 5 frames: no spout mask at all;
+  - 8 frames: the only `coffee outlet` mask covers the whole machine front (extent about 0.30 × 0.26 m). The gate refused it (`extent_too_large`, `cut_by_image_border`, `occluded_boundary`). Ungated, it would have been accepted 8 times as a wrong-location target;
+  - `coffee spout` never fired.
+- **Negatives: 0/54 accepted gated.** These are right-wrist and bird-eye frames where the outlet is out of view; ungated, 18 would have been accepted. The 5 partially occluded frames had no accepts.
+- **Readiness bar not met** (≥ 80 % of visible views accepted within 10 mm, 0 negatives). Outlet readiness stays OFF.
+- **The gate's behaviour on a correct outlet mask remains untested**, because SAM 3 produced none.
+- **Buttons, incidental.** Of 26 real button instances seen from below, the gate refused 18 (mostly `occluded_boundary`). No false instance got a slot, and 0 press targets were actionable.
+
+**Next, not run:**
+1. Re-run Phase A with a return to home between viewpoints and a start-state collision check, to separate real infeasibility from harness state. The planned r 0.35 and e −20° views may need a different approach.
+2. Fix the outlet detector itself, through a prompt or part-level segmentation (e.g. "portafilter spout"). Any prompt change must be chosen on training viewpoints and validated on a new held-out capture, not on this one.
+3. Phase B waits for coffee's D00864 work.
+
+Evidence: [assets/perception/phaseA](assets/perception/phaseA) contains `results.json` (provenance `repo_head ebb3be4`, clean), `records.jsonl.gz`, overlays and sheet, `capture_viewpoints.json`, `capture_provenance.json`, and capture and asset sha256 sums. Raw capture: Spark `~/Dhruv/data/perception_phaseA/outlet_phaseA_v1` and laptop `C:/Users/Dhruv/robotics/perception_capture/runs/outlet_phaseA_v1` (evaluation only, excluded from training).
