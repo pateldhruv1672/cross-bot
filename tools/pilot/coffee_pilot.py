@@ -32,6 +32,7 @@ ap.add_argument("--cam-hz", type=float, default=10.0)
 ap.add_argument("--ros", default="none", choices=["none", "go2", "g1"],
                 help="bridge one robot to ROS 2 (crossbot/pilot/ros_io.py): /clock, lidar, /odom, IMU, /ground_truth/odom, /cmd_vel in")
 ap.add_argument("--ros-timeout", type=float, default=0.5, help="drop /cmd_vel after this many sim seconds without a message")
+ap.add_argument("--go2-yaw-deg", type=float, default=None, help="override the Go2 dock yaw (session layer only; layout file untouched)")
 ap.add_argument("--ros-cam-hz", type=float, default=2.0, help="RGB-D keyframes published to ROS per sim second (compressed)")
 ap.add_argument("--duration", type=float, default=0.0, help="minimum sim seconds to run (for externally commanded runs)")
 ap.add_argument("--go2-actuator", default="dcmotor", choices=["dcmotor", "implicit"])
@@ -196,6 +197,26 @@ if use_g1:   # fingertip joints with lower == upper (left ones at 1 rad while si
 REPORT["g1_locked_zero_range_joints"] = locked
 G1_ART = art_root(G1_ROOT) if use_g1 else None
 GO2_ART = art_root(GO2_ROOT) if use_go2 else None
+if use_go2 and args.go2_yaw_deg is not None:
+    _gp = GO2_ROOT.rsplit("/", 1)[0]
+    session_set(_gp, "xformOp:rotateZ", float(args.go2_yaw_deg), Sdf.ValueTypeNames.Float)
+    REPORT["go2_dock_yaw_override_deg"] = float(args.go2_yaw_deg)
+# Go2 contact counter for evaluation (/ground_truth/collisions): PhysX contact reports on every Go2 rigid body except
+# the feet; a contact counts when the other body is not part of the Go2 and not the floor. Evaluation only.
+CONTACTS = {"count": 0, "by_body": {}, "errors": None, "enabled": False}
+if use_go2:
+    try:
+        from pxr import PhysxSchema
+        _n = 0
+        for _pr in Usd.PrimRange(stage.GetPrimAtPath(GO2_ROOT)):
+            if _pr.HasAPI(UsdPhysics.RigidBodyAPI) and "foot" not in _pr.GetName().lower():
+                with Usd.EditContext(stage, session):
+                    _api = PhysxSchema.PhysxContactReportAPI.Apply(_pr)
+                    _api.CreateThresholdAttr().Set(0.0)
+                _n += 1
+        CONTACTS["bodies"] = _n
+    except Exception:
+        CONTACTS["errors"] = traceback.format_exc()[-600:]
 REPORT["articulations"] = {"g1": G1_ART, "go2": GO2_ART}
 log("articulations", REPORT["articulations"], "locked", len(locked))
 
@@ -357,6 +378,27 @@ stop = SF.StopRequest(RUN)
 # ------------------------------------------------------------------------------------------------ play + bind
 tl = omni.timeline.get_timeline_interface()
 tl.play()
+if use_go2 and CONTACTS.get("bodies"):
+    try:
+        from omni.physx import get_physx_simulation_interface
+        from pxr import PhysicsSchemaTools
+        _floorish = ("floor", "ground", "dock")
+
+        def _on_contacts(headers, data):
+            for h in headers:
+                if int(h.type) != 0:          # 0 = CONTACT_FOUND
+                    continue
+                a0, a1 = str(PhysicsSchemaTools.intToSdfPath(h.actor0)), str(PhysicsSchemaTools.intToSdfPath(h.actor1))
+                mine, other = (a0, a1) if a0.startswith(GO2_ROOT) else (a1, a0)
+                if not mine.startswith(GO2_ROOT) or other.startswith(GO2_ROOT) or any(k in other.lower() for k in _floorish):
+                    continue
+                CONTACTS["count"] += 1
+                key = mine.rsplit("/", 1)[-1] + "|" + other.rsplit("/", 1)[-1]
+                CONTACTS["by_body"][key] = CONTACTS["by_body"].get(key, 0) + 1
+        CONTACTS["_sub"] = get_physx_simulation_interface().subscribe_contact_report_events(_on_contacts)
+        CONTACTS["enabled"] = True
+    except Exception:
+        CONTACTS["errors"] = traceback.format_exc()[-600:]
 from isaacsim.core.simulation_manager import SimulationManager  # noqa: E402
 
 
@@ -772,7 +814,10 @@ try:
                 S["ros_static_sent"] = True
                 REPORT.setdefault("ros", {})["world_to_map"] = {"xy": np.round(_tr0[:2], 4).tolist(), "yaw": round(yaw0, 5), "t": round(t, 3),
                     "note": "SLAM map origin = robot start footprint; declared from the simulator start pose (hardware: calibrate)"}
-            ROS.flush_cameras(); ROS.spin()
+            ROS.flush_cameras()
+            if CONTACTS.get("enabled"):
+                ROS.collisions(CONTACTS["count"])
+            ROS.spin()
         if S["err"]:
             REPORT["errors"].append({"step_callback": S["err"]}); rec.event(t, "error", trace=S["err"][-2000:]); stop.request(t, "controller exception")
             S["err"] = None
@@ -869,6 +914,15 @@ try:
         REPORT["lidar_topdown"] = LS.topdown(os.path.join(RUN, "lidar_topdown.png"), mp, layers, rb)
 except Exception:
     REPORT["errors"].append({"lidar_summary": traceback.format_exc()})
+REPORT["go2_contacts"] = {k: v for k, v in CONTACTS.items() if k != "_sub"}
+try:   # final viewport screenshot (the visible Isaac window)
+    from omni.kit.viewport.utility import get_active_viewport, capture_viewport_to_file
+    capture_viewport_to_file(get_active_viewport(), os.path.join(RUN, "viewport_end.png"))
+    for _ in range(20):
+        app.update()
+    REPORT["viewport_end"] = os.path.exists(os.path.join(RUN, "viewport_end.png"))
+except Exception:
+    REPORT["errors"].append({"viewport_capture": traceback.format_exc()[-400:]})
 REPORT["frames"] = rec.meta.get("frames"); REPORT["frames_dropped"] = rec.meta.get("frames_dropped"); REPORT["write_errors"] = rec.meta.get("write_errors")
 REPORT["inbox"] = {"accepted": inbox.accepted, "rejected": inbox.rejected[:10]}
 REPORT["workstreams"] = meta["workstreams"]

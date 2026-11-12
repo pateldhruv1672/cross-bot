@@ -274,6 +274,13 @@ class PilotRos:
             ci.p = [fx, 0.0, cx, 0.0, 0.0, fy, cy, 0.0, 0.0, 0.0, 1.0, 0.0]
             c["rgb"].publish(m); c["depth"].publish(d); c["info"].publish(ci); c["published"] += 1
 
+    def collisions(self, count: int):
+        """/ground_truth/collisions (std_msgs/Int32): cumulative Go2 contact count from PhysX contact reports.
+        Evaluation only, like /ground_truth/odom; never an input to navigation or agents."""
+        from std_msgs.msg import Int32
+        self.pub_col = getattr(self, "pub_col", None) or self.node.create_publisher(Int32, "/ground_truth/collisions", 10)
+        self.pub_col.publish(Int32(data=int(count)))
+
     def publish_meta(self, meta: dict):
         """Latched /pilot/meta (std_msgs/String JSON): run id and created_wall (unix time of the recorder start, just
         before sim t=0), so live consumers can map sim stamps to unix time (memory clock rule) without file access."""
