@@ -108,3 +108,37 @@ prefers `body.safe_stop()` (the readiness contract) over `stop()`. Each command 
 `step["_cmd"] = {cmd_id, robot, task_id, token, token_version}` so an actuator-side bridge can refuse a stale session
 itself. Tests: `tests/test_stop_ack.py`.
 
+## Body contract: which adapters may take over a task (`crossbot/agent/body_contract.py`)
+
+`ActuatorGate` can only be as safe as the body under it. A stop nobody acknowledges, or an observation that never shows
+the effect again, leaves every ambiguous command blocked or, worse, lets it look finished. `run_contract(case)` drives an
+adapter through five checks and returns a report the robot's own runtime can store and gate on with
+`missing_capabilities(report)`. These are the five capabilities the runtime guard requires before an EventLog takeover
+or a fallback (`state/pilotBackendGate`):
+
+| capability | what the check does |
+|---|---|
+| `single_actuator_owner` | a second gate, and a second process, for the same robot are refused; another robot is unaffected |
+| `session_fencing` | commands under a foreign claim, or with an older token than one already executed, never reach `body.execute` |
+| `safe_stop_ack` | the lease runs out during a long command: `stop()` must be acknowledged within the timeout **and** the command must actually end within it; only then is the claim released, and the cut-off command stays ambiguous |
+| `observe_full` | after the step, the effect is in every observation from the same adapter and from a freshly constructed one (restart); before it, the effect is not claimed |
+| `ambiguous_outcome_reconciliation` | crash after actuation, before the outcome: the restarted gate reconciles to done and does not dispatch again; crash before actuation: never dispatched twice |
+
+Checks command the body for real, so `backend="real"` raises `MotionNotAuthorized` unless the caller passes
+`allow_motion=True` for that run.
+
+![Contract matrix for the existing adapters](assets/agents/body_contract_20261112_024747/matrix.png)
+
+*Run `body_contract_20261112_024747` (`tools/arch/body_contract_report.py`, base main 5927702), evidence
+[`docs/evidence/body_contract_20261112_024747.json`](evidence/body_contract_20261112_024747.json). Neither adapter in the repo is
+takeover-ready. Both lack `stop()`: their commands are instantaneous, so there is no motion to stop and no ack to give.
+The `SymbolicWorld` adapter that `TaskRunner` uses observes with `delta=True`, so a second observation no longer shows
+the pressed machine: a crash after the press is reconciled as **unknown**, which blocks the robot (it does not press
+again, but it cannot progress either). `SymbolicLab` reports full state and reconciles correctly. These are symbolic
+backends: passing says nothing about a physical stop or task success, and no physics or real-robot adapter exists yet
+to test.*
+
+What a new backend adapter (Isaac, real xArm/G1/Go2) needs to pass: a `safe_stop()` that returns
+`{"acknowledged": True, "quiescent": True, "speed": ...}` only after the controller reports zero commanded velocity, an `execute()` that returns promptly once stopped, and an `observe()` that reports
+current state (not deltas) from the robot's own sensors. Tests: `tests/test_body_contract.py` (9), including bodies that
+ack a stop but keep moving, never ack, finish too fast to prove a stop, or observe deltas only.
