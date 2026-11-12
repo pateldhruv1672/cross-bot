@@ -34,7 +34,8 @@ p.add_argument("--preload", type=float, default=0.010)
 p.add_argument("--hand-kp", type=float, default=3.0)
 p.add_argument("--hand-kd", type=float, default=0.05)
 p.add_argument("--hand-armature", type=float, default=1e-3)
-p.add_argument("--grasp", default=None, help="Revo2 closure thumb_flex,thumb_rot,index,middle,ring,pinky (default TrayCarry.GRASP_CLOSURE)")
+p.add_argument("--tray", default="flat", choices=["flat", "d00951"], help="flat = TR.FLAT_TRAY (35 mm rim, Revo2 thumb lock); d00951 = SimReady D00951 dims (64 mm rim, dev2-dev19)")
+p.add_argument("--grasp", default=None, help="Revo2 closure thumb_flex,thumb_rot,index,middle,ring,pinky (default: FK thumb lock for the tray; d00951 keeps TrayCarry.GRASP_CLOSURE)")
 p.add_argument("--mat", action="store_true", help="non-slip rubber mat on the tray (mu 0.9)")
 p.add_argument("--push-n", type=float, default=60.0)
 p.add_argument("--video", action="store_true")
@@ -43,6 +44,11 @@ p.add_argument("--handcam", action="store_true", help="video camera on the first
 p.add_argument("--episode", action="store_true", help="record the first 'after' robot in the episode v1 format with its head D435i")
 p.add_argument("--max-sim", type=float, default=90.0)
 p.add_argument("--stop-after-grasp", action="store_true")
+p.add_argument("--perceive", default="off", choices=["off", "shadow", "closed"],
+               help="head D435i + SAM 3 tray pose. shadow: log perceived vs privileged, control unchanged. closed: the grasp "
+                    "plan uses the perceived pose (approach and carry still privileged; one robot only)")
+p.add_argument("--sam3-port", type=int, default=18741)
+p.add_argument("--perc-period", type=float, default=0.5, help="sim seconds between shadow perception calls in hold/carry")
 args = p.parse_args()
 
 from isaacsim import SimulationApp  # noqa: E402
@@ -62,7 +68,7 @@ from crossbot.robots.g1 import wbc as W  # noqa: E402
 from crossbot.robots.g1 import tray as TR  # noqa: E402
 from crossbot.robots.g1.ik import quat_xyzw_to_matrix, rot_log  # noqa: E402
 
-TRAY = TR.TraySpec()
+TRAY = TR.FLAT_TRAY if args.tray == "flat" else TR.TraySpec()
 CUPS = [(TR.MUG, (0.08, 0.10)), (TR.MUG, (-0.08, 0.10)), (TR.ESPRESSO, (0.08, -0.10)), (TR.ESPRESSO, (-0.08, -0.10))]
 PAYLOAD = TRAY.mass + sum(c.mass for c, _ in CUPS)
 DT = 0.02
@@ -260,6 +266,27 @@ if args.episode and any(e["variant"] == "after" for e in ENV):
     torso_path = next(str(q.GetPath()) for q in stage.Traverse() if str(q.GetPath()).startswith(REC["root"] + "/G1") and q.GetName() == "d435_link")
     REC["rig"] = D435iRig(stage, torso_path + "/d435i_head", (0, 0, 0), (lr.GetReal(), *lr.GetImaginary()), fps=10, seed=7)
     REC["rig_color"] = torso_path + "/d435i_head/color"
+# head D435i + SAM 3 tray perception (deploy-path code from tray_skill; sim supplies only the camera and FK frames)
+PERC = None
+if args.perceive != "off":
+    sys.path.insert(0, REPO)
+    from d435i_rig import D435iRig, K as DK  # noqa: E402
+    from crossbot.robots.g1.tray_skill import G1TraySkill, HeadFrame, TraySkillError  # noqa: E402
+    from crossbot.robots.g1 import tray_perception as TPm  # noqa: E402
+    from crossbot.perception.sam3_client import Sam3Client  # noqa: E402
+    if args.perceive == "closed" and len(ENV) != 1:
+        raise SystemExit("--perceive closed needs exactly one robot (--seeds 1 --variants after)")
+    PE = REC if REC is not None else ENV[0]
+    if REC is None:
+        R_lr = np.array([[0, 0, -1], [-1, 0, 0], [0, 1, 0]], float)
+        lr = Gf.Matrix3d(*R_lr.T.flatten().tolist()).ExtractRotation().GetQuat()
+        _tp = next(str(q.GetPath()) for q in stage.Traverse() if str(q.GetPath()).startswith(PE["root"] + "/G1") and q.GetName() == "d435_link")
+        PE["rig"] = D435iRig(stage, _tp + "/d435i_head", (0, 0, 0), (lr.GetReal(), *lr.GetImaginary()), fps=10, seed=7)
+        PE["rig_color"] = _tp + "/d435i_head/color"
+    _kc = DK["color"]
+    PERC = {"env": PE, "K": np.array([[_kc["fx"], 0, _kc["cx"]], [0, _kc["fy"], _kc["cy"]], [0, 0, 1.0]]),
+            "skill": G1TraySkill(ctrl=None, spec=TRAY), "seg": Sam3Client(args.sam3_port, timeout_s=30), "log": [], "last_t": -1e9}
+    print("PERCEIVE", args.perceive, "env", PE["k"], "sam3 port", args.sam3_port, flush=True)
 VIDEO = None
 if args.video:
     from isaacsim.sensors.experimental.rtx import CameraSensor, RtxCamera  # noqa: E402
@@ -307,7 +334,14 @@ for _s, _sy in (("left", 1.0), ("right", -1.0)):
             _best = (_q, _inf)
     Q_INIT[_s] = _best[0]
     print("QINIT", _s, round(_best[1]["pos_err"] * 1000, 2), np.round(_best[0], 2).tolist(), flush=True)
-grasp_cmd = np.array([float(x) for x in args.grasp.split(",")]) if args.grasp else np.array(TR.TrayCarry.GRASP_CLOSURE)
+THUMB = TR.TrayCarry.thumb_lock(TRAY, "left") if args.tray == "flat" else None
+if args.tray == "flat" and THUMB is None:
+    raise SystemExit("no FK thumb lock for this tray")
+swing_cmd = np.array(THUMB["swing"]) if THUMB else np.array(TR.TrayCarry.THUMB_SWING)
+grasp_cmd = (np.array([float(x) for x in args.grasp.split(",")]) if args.grasp
+             else np.array(THUMB["lock"]) if THUMB else np.array(TR.TrayCarry.GRASP_CLOSURE))
+print("THUMB", args.tray, "swing", swing_cmd.tolist(), "lock", grasp_cmd.tolist(),
+      "fk_margin_mm", None if THUMB is None else round(THUMB["margin_m"] * 1000, 1), flush=True)
 for e in ENV:
     art = view.create_articulation_view(e["art_root"])
     assert art is not None and art.count == 1, e["art_root"]
@@ -499,13 +533,30 @@ def control(e, t):
             ph = "stop"
     if ph == "stop":
         cmd = W.BaseCommand()
+        closed = PERC is not None and args.perceive == "closed" and PERC["env"] is e
+        if closed:
+            e["need_perc"] = e["t_ph"] + 1.0          # perceive after standing still >= 1 s; plan only on a frame newer than that
         if t - e["t_ph"] >= T_STOP:
-            ph = "plan"
+            if not closed:
+                ph = "plan"
+            elif e.get("perc") is not None and e["perc"]["t"] >= e["need_perc"]:
+                ph = "plan"
+            elif t - e["t_ph"] >= T_STOP + 10.0:
+                e["fail"] = "no_perceived_tray_pose"; e["phase"] = "dead"
+                print("PERC_FAIL", e["k"], "no fresh perceived tray pose within 10 s", flush=True)
+                return True
     if ph == "plan":
         # grasp planned on the MEASURED tray pose (ground truth here; perception on the robot)
-        print("GRASP_AT", e["k"], np.round(T_torso_tray_meas[:3, 3], 3).tolist(), flush=True)
-        e["wp"] = plan_grasp(e, T_torso_tray_meas, ctrl)
-        e["T_torso_tray_g"] = T_torso_tray_meas.copy()
+        if PERC is not None and args.perceive == "closed" and PERC["env"] is e:
+            T_g, src = e["perc"]["T"].copy(), "perceived"
+            e["need_perc"] = None
+        else:
+            T_g, src = T_torso_tray_meas.copy(), "privileged"
+        e["grasp_source"] = src
+        e["grasp_err"] = TPm.pose_error(T_g, T_torso_tray_meas) if PERC is not None else None
+        print("GRASP_AT", e["k"], src, np.round(T_g[:3, 3], 3).tolist(), "priv", np.round(T_torso_tray_meas[:3, 3], 3).tolist(), flush=True)
+        e["wp"] = plan_grasp(e, T_g, ctrl)
+        e["T_torso_tray_g"] = T_g
         e["grasp"] = TR.TrayCarry.nominal_grasp(TRAY)
         e["t_ph"] = t; e["phase"] = ph = "pre"
     if ph in ("pre", "in", "close", "lift", "remove", "hold"):
@@ -526,7 +577,7 @@ def control(e, t):
         elif ph == "close":
             # thumbs swing up outside the end walls, then flex over the rims and press down (the lock)
             off = press
-            h1 = np.array(TR.TrayCarry.THUMB_SWING); h2 = grasp_cmd
+            h1 = swing_cmd; h2 = grasp_cmd
             up_h = h1 * min(1.0, tp / (0.5 * T_CLOSE)) if tp < 0.5 * T_CLOSE else h1 + (h2 - h1) * min(1.0, (tp - 0.5 * T_CLOSE) / (0.5 * T_CLOSE))
             ctrl.hands.command("left", up_h); ctrl.hands.command("right", up_h)
             if tp >= T_CLOSE:
@@ -679,6 +730,48 @@ def log(e, t, tr, R, lt, T_tray, cmd, out):
     e["log"].append(rec)
 
 
+def perceive_now(tag, with_cups):
+    """One head-D435i frame -> tray pose via the deploy-path skill; logged against the privileged tray pose."""
+    e = PERC["env"]
+    d = e["rig"].read()
+    if d is None:
+        return False
+    t = S["ticks"] * DT
+    lt = npy(e["art"].get_link_transforms())[0]
+    T_w_torso = link_T(lt, e["L"]["torso_link"])
+    cache.Clear()
+    m4 = cache.GetLocalToWorldTransform(stage.GetPrimAtPath(e["rig_color"]))
+    rq = m4.ExtractRotationQuat() * QX
+    Tc = np.eye(4); Tc[:3, :3] = quat_xyzw_to_matrix([*rq.GetImaginary(), rq.GetReal()]); Tc[:3, 3] = list(m4.ExtractTranslation())
+    # torso orientation from sim link state stands in for the IMU + waist FK estimate (labelled privileged in the summary)
+    hf = HeadFrame.from_hal(d, PERC["K"], np.linalg.inv(T_w_torso) @ Tc, T_w_torso[:3, :3], stamp_s=t)
+    T_priv = np.linalg.inv(T_w_torso) @ pose(e["tray_v"])
+    rec = {"t": round(t, 2), "tag": tag, "phase": e["phase"]}
+    t0 = time.time()
+    try:
+        tp = PERC["skill"].perceive_tray(hf, PERC["seg"], prior=None, with_cups=with_cups)
+        err = TPm.pose_error(tp.T_torso_tray, T_priv)
+        rec.update(ok=True, score=round(tp.score, 3), n_pts=int(tp.estimate.n_points) if hasattr(tp.estimate, "n_points") else None,
+                   partial=dict(tp.estimate.partial), pos_err_mm=round(err["pos_m"] * 1000, 1),
+                   pos_err_tray_mm=[round(v * 1000, 1) for v in err["pos_tray_m"]], yaw_err_deg=round(err["yaw_deg"], 2),
+                   normal_err_deg=round(err["normal_deg"], 2), tilt_perc_deg=round(tp.tilt_deg, 2),
+                   cups_seen=len(tp.cups) if with_cups else None,
+                   footprint_mm=[round(v * 1000, 1) for v in tp.estimate.footprint_m],
+                   rim_check_mm=None if tp.estimate.rim_check_m is None else round(tp.estimate.rim_check_m * 1000, 1))
+        if tag == "grasp":
+            e["perc"] = {"t": t, "T": tp.T_torso_tray}
+            e["shadow_grasp"] = True
+    except TraySkillError as ex:
+        rec.update(ok=False, reason=str(ex))
+        if tag == "grasp" and args.perceive == "shadow":
+            e["shadow_grasp"] = True
+    rec["latency_s"] = round(time.time() - t0, 3)
+    PERC["last_t"] = t
+    PERC["log"].append(rec)
+    print("PERC " + json.dumps(rec), flush=True)
+    return True
+
+
 sub = omni.physx.get_physx_interface().subscribe_physics_step_events(on_step)
 
 # ---------------- run ----------------
@@ -703,8 +796,19 @@ frame_i = 0
 QX = Gf.Quatd(0.0, Gf.Vec3d(1, 0, 0))
 cache = UsdGeom.XformCache()
 while not S["done"] and S["err"] is None and S["ticks"] * DT < t_carry0 + args.max_sim and time.time() - wall0 < 3600:
-    sim.step(render=not args.headless or VIDEO is not None or REC is not None)
+    sim.step(render=not args.headless or VIDEO is not None or REC is not None or PERC is not None)
     frame_i += 1
+    if PERC is not None:
+        _e, _t = PERC["env"], S["ticks"] * DT
+        _want = None
+        if _e.get("need_perc") is not None and _t >= _e["need_perc"] and (_e.get("perc") is None or _e["perc"]["t"] < _e["need_perc"]):
+            _want = ("grasp", False)
+        elif args.perceive == "shadow" and _e["phase"] == "stop" and _t - _e["t_ph"] >= 1.0 and not _e.get("shadow_grasp"):
+            _want = ("grasp", False)
+        elif _e["phase"] in ("hold", "carry", "end") and _t - PERC["last_t"] >= args.perc_period:
+            _want = ("monitor", True)
+        if _want is not None:
+            perceive_now(*_want)
     if VIDEO is not None and frame_i % 2 == 0:
         cen = np.mean([npy(e["art"].get_root_transforms())[0][:3] for e in ENV], axis=0)
         span = max(4.0, spread * len(ENV) * 0.6)
@@ -809,11 +913,20 @@ results = [metrics(e) for e in ENV]
 summary = {"scenario": args.scenario, "speed": args.speed, "lower": args.lower, "preload_m": args.preload,
            "payload_kg": round(PAYLOAD, 3), "cups": [{"name": c.name, "mass": round(c.mass, 3), "spill_angle_deg": round(math.degrees(c.spill_angle), 1)} for c, _ in CUPS],
            "mat": args.mat, "push_n": args.push_n if args.scenario == "push" else None, "push_method": "force" if HAS_FORCE else "velocity_impulse",
-           "error": S["err"], "sim_s": round(S["ticks"] * DT, 2), "wall_s": round(time.time() - wall0, 1), "headless": args.headless,
+           "tray": args.tray, "tray_spec": TRAY.__dict__ if hasattr(TRAY, "__dict__") else str(TRAY), "thumb_swing": swing_cmd.tolist(), "thumb_lock": grasp_cmd.tolist(), "target_source": {"approach": "privileged_sim_state", "grasp": ENV[0].get("grasp_source", "privileged"), "carry": "privileged_sim_state", "torso_orientation": "sim_link_state (IMU stand-in)"}, "perceive": args.perceive, "error": S["err"], "sim_s": round(S["ticks"] * DT, 2), "wall_s": round(time.time() - wall0, 1), "headless": args.headless,
            "results": results}
 for v in variants:
     rs = [r for r in results if r["variant"] == v]
     summary[f"success_{v}"] = f"{sum(r['success'] for r in rs)}/{len(rs)}"
+if PERC is not None:
+    json.dump(PERC["log"], open(os.path.join(out_dir, "perception.json"), "w"), indent=1)
+    _ok = [r for r in PERC["log"] if r.get("ok")]
+    _st = lambda k: (None if not _ok else {"median": float(np.median([abs(r[k]) for r in _ok])), "max": float(np.max([abs(r[k]) for r in _ok]))})
+    summary["perception"] = {"mode": args.perceive, "calls": len(PERC["log"]), "ok": len(_ok),
+                             "grasp_pose_error": PERC["env"].get("grasp_err"),
+                             "pos_err_mm": _st("pos_err_mm"), "yaw_err_deg": _st("yaw_err_deg"), "normal_err_deg": _st("normal_err_deg"),
+                             "latency_s_median": None if not PERC["log"] else float(np.median([r["latency_s"] for r in PERC["log"]])),
+                             "note": "error vs privileged sim tray pose; torso orientation from sim link state; sim D435i observation model, not a real sensor"}
 json.dump(summary, open(os.path.join(out_dir, "summary.json"), "w"), indent=1)
 json.dump({f"{e['variant']}_s{e['seed']}": e["log"] for e in ENV}, open(os.path.join(out_dir, "trace.json"), "w"))
 if writer is not None:
