@@ -96,11 +96,23 @@ def side_grasp_candidates(o: Dict, theta: float, spread_deg=(0, -15, 15, -30, 30
     return [{"pos": [x, y, z0 + z_frac * h], "quat": side_quat(theta + math.radians(dd)), "yaw": theta + math.radians(dd)} for dd in spread_deg]
 
 
+TRAY_FLOOR_M = 0.008      # == coffee_station_task tray base box == randomize.TRAY_BASE_M
+TRAY_RIM_M = 0.012        # rim thickness (coffee_station_task)
+
+
 def fixture_obstacles(sc: Dict) -> List[Dict]:
     out = []; fx = sc.get("fixtures", {})
     if "tray" in fx:
-        t = fx["tray"]; Lt, Wt, Ht = t["size"]
-        out.append({"name": "tray", "dims": [Lt, Wt, Ht], "pos": [t["pos"][0], t["pos"][1], t["pos"][2] + Ht / 2], "quat": yaw_quat(t["yaw_deg"])})
+        # cup-reliability round 1 (model correction, not a padding change): the authored tray (envs/tasks/
+        # coffee_station_task.py) is an 8 mm floor plus four 12 mm rims of full height. It used to be one SOLID box of rim
+        # height, which put every tray goal (on the floor, randomize.TRAY_BASE_M) 10 mm inside the obstacle: all lidded-cup
+        # tray descends were unplannable. Floor keeps the name "tray" (whitelisted place support); rims are obstacles.
+        t = fx["tray"]; Lt, Wt, Ht = t["size"]; yaw = math.radians(t["yaw_deg"]); q = yaw_quat(t["yaw_deg"])
+        c, s = math.cos(yaw), math.sin(yaw); base = TRAY_FLOOR_M
+        out.append({"name": "tray", "dims": [Lt, Wt, base], "pos": [t["pos"][0], t["pos"][1], t["pos"][2] + base / 2], "quat": q})
+        for k, (cx, cy, sx, sy) in enumerate([(0, Wt / 2 - TRAY_RIM_M / 2, Lt, TRAY_RIM_M), (0, -Wt / 2 + TRAY_RIM_M / 2, Lt, TRAY_RIM_M),
+                                              (Lt / 2 - TRAY_RIM_M / 2, 0, TRAY_RIM_M, Wt), (-Lt / 2 + TRAY_RIM_M / 2, 0, TRAY_RIM_M, Wt)]):
+            out.append({"name": f"tray_rim_{k}", "dims": [sx, sy, Ht], "pos": [t["pos"][0] + c * cx - s * cy, t["pos"][1] + s * cx + c * cy, t["pos"][2] + Ht / 2], "quat": q})
     return out
 
 

@@ -7,7 +7,7 @@ import numpy as np
 from crossbot.datagen import lid as LIDM, world as W, success, objects as O
 
 SRC = (Path(__file__).resolve().parents[1] / "tools/datagen/collect.py").read_text()
-NEED_FN = {"run_lid_close", "lid_relation", "_seated", "_lid_now", "held_follow", "support_under", "place_contact", "_other_held"}
+NEED_FN = {"run_lid_close", "lid_relation", "_seated", "_lid_now", "held_follow", "support_under", "place_contact", "_other_held", "lid_grasp_order"}
 CLOSED, OPEN = 0.85, 0.0
 
 
@@ -62,7 +62,8 @@ def _world(ep):
     want = {}
     def plan_grasp(side, q_start, grasps, **kw):
         want["p"] = np.asarray(grasps[0]["pos"], float)
-        return {"success": True, "goal_index": 0, "approach": {"q": [list(want["p"] + [0, 0, 0.06]) + [0] * 4], "_pos": want["p"] + [0, 0, 0.06]}}
+        return {"success": True, "goal_index": 0, "approach": {"q": [list(want["p"] + [0, 0, 0.06]) + [0] * 4], "_pos": want["p"] + [0, 0, 0.06]},
+                "grasp": {"q": [list(want["p"]) + [0] * 4], "_pos": want["p"]}}
     pl.plan_grasp = plan_grasp
     pl.fk = lambda side, q: {"pos": list(q[:3]), "quat": [1.0, 0.0, 0.0, 0.0]}
     def line(goal_pos, side="right", n=30, dt=1 / 60):     # straight line from the current TCP, 0.5 s

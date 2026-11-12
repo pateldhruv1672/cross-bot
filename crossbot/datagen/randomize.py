@@ -82,6 +82,20 @@ def _in_rect(p, c, half, yaw, r=0.0):
 
 WORK = {"x": (-0.42, 0.42), "y": (-0.36, 0.12)}
 
+UNDER_SPOUT_SPAWN_VERSION = "v2-reviewed-slot-target"
+UNDER_SPOUT_TARGET = {"away_m": 0.014, "lateral_away_from_wand_m": 0.004}   # == collect.SPOUT_PROFILE (tested)
+UNDER_SPOUT_JITTER_M = 0.003
+
+
+def under_spout_target(geo: Dict, spout_xy) -> np.ndarray:
+    """In-slot cup position used by the reviewed placement: outlet + 14 mm along the machine facing + 4 mm sideways away
+    from the steam-wand obstacle (same rule as collect.spout_targets with profile=True)."""
+    from crossbot.datagen import world as W
+    fy = math.radians(geo["machine"]["facing"]); md = np.array([math.cos(fy), math.sin(fy)]); lat = np.array([-md[1], md[0]])
+    wand = next((b for b in W.static_obstacles(geo) if b["name"] == "machine_steam_wand"), None)
+    s = float(np.sign(np.dot(np.asarray(wand["pos"][:2], float) - np.asarray(spout_xy[:2], float), lat))) if wand else 0.0
+    return np.asarray(spout_xy[:2], float) + UNDER_SPOUT_TARGET["away_m"] * md - s * UNDER_SPOUT_TARGET["lateral_away_from_wand_m"] * lat
+
 
 LID_STAGING = {"x": (0.05, 0.40), "y": (-0.05, 0.08)}     # fallback region (arm B side), used only if the annulus is blocked
 # Lid next to the handover spot: 0.11-0.15 m from its centre (>= cup 37.6 + lid 40.6 + 30 mm clearance), 0
@@ -185,7 +199,13 @@ class SceneSampler:
         spout = np.array(feats["cup_place"][:2]); spout_z = float(feats["cup_place"][2])
         if target is not None:
             r = target.footprint_radius()
-            if job.task == "press_button" or frm == "under_spout":
+            if job.task == "cup_place" and frm == "under_spout" and target.asset and target.asset.get("part") == "cup":
+                # UNDER_SPOUT_SPAWN v2 (cup-reliability 2026-11-12, distribution change): the D00864 cup starts where the
+                # reviewed placement puts it (14 mm out from the outlet along the facing axis, 4 mm away from the steam
+                # wand; collect.SPOUT_PROFILE), +-3 mm. v1 (outlet +-8 mm) put the cup 3.9-4.2 mm inside the machine-body
+                # block and its profile model 9-16 mm inside the padded body: every retrieval was unplannable.
+                p = under_spout_target(geo, spout) + rng.uniform(-UNDER_SPOUT_JITTER_M, UNDER_SPOUT_JITTER_M, 2); z = spout_z
+            elif job.task == "press_button" or frm == "under_spout":
                 p = spout + rng.uniform(-0.008, 0.008, 2); z = spout_z
             elif frm == "tray":
                 p = tn + rng.uniform(-0.08, 0.08, 2) * np.array([1, 0.6]); z = top + tray["size"][2]
