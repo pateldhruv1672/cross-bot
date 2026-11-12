@@ -475,3 +475,54 @@ abort 11.44 deg; <= 0.9 fill: 15/20. TiltGuard's limit follows the live fill. Qu
 not spill-safe; no fluid simulation.
 
 **Not changed:** base geometry; shared :18733 (still lacks every round-5/6 fix); tolerances of past runs.
+
+
+## 10. Round 7 offline (2026-11-12): review 8b3ec64 F1-F3
+
+Review `/workspace/crossbot/reviews/coffee_8b3ec64.md`. Offline only (in-process cuRobo on the Spark, 14 GiB scope, no
+swap); no Isaac, no shared service restart, no geometry change.
+
+**F1, bounded intended contact.** A held segment may declare a support only with an explicit contact spec, validated by
+the planner service (`curobo_service.validate_contact`):
+- identity whitelist `SUPPORT_KINDS` (table, tray, machine_drip_tray, machine_base_plinth = place; cup = lid_seat); a steam
+  wand, an unknown name, a tilted box, a kind mismatch, a missing band/containment, or a band allowing more than 1 mm
+  below the support top are refused (`invalid_support`) before the world is touched;
+- the support stays in cuRobo's world for every link with only its top lowered by the band (`trimmed_support`, 15 mm
+  place, 18 mm lid seat); it is never removed;
+- gate (`contact_check`): the held object may overlap the padded full support only while its reference point is inside
+  the vertical band, never below `ref_min_z`, and only with lateral containment (place: base centre inside the support
+  footprint shrunk by 10 mm; lid seat: lid base within 1.5 mm of the tilt-aware cup rim centre); the gripper is gated
+  against the support unpadded.
+- Collector: `place_contact` / `held_on` (cup descents, lid lift off the table) and `lid_held("seat")`; the penetration
+  tolerance is 1 mm (resting contact: lid_v16's lid rests 0.76 mm below the table top).
+
+GPU probes (`docs/assets/cup_asset/round7/`, `tests/test_gpu_contact_probes.py`, opt-in, 2/2 passed in a 14 GiB scope):
+
+| probe | result |
+|---|---|
+| spout lower, nominal (positive) | plans; contact 13 overlap samples, 0 violations, base 4.1 mm above the top |
+| cup lowered 10 mm into the tray (negative) | refused (cuRobo, trimmed tray; the gate's own refusal is unit-tested) |
+| steam wand declared as support (negative) | refused: `invalid_support` (not whitelisted) |
+| lid lift off the table (positive) | 3/3 plans; contact 13 overlap samples, 0 violations |
+| lid seat from the align-end state (positive) | 3/3 plans; lateral max 1.08 mm, 0 violations |
+| lid seat 15 mm off-centre (negative) | 0/3: `contact_violation` (lateral containment) |
+| lid seat 10 mm too deep (negative) | 0/3 (cuRobo, trimmed cup) |
+
+lid_v16's first `lid_seat` row carries a one-frame 2.3 mm lateral transient of the lid pose (0.91 mm before, 0.97 mm
+after); the positive control plans from the align-end state, as the collector does.
+
+**F2.** `PREREG_COFFEE_ROUND7.md` revision 2: five lid trials first; serving only if >= 4/5; otherwise STOP (no partial
+serving run); one attempt per case, frozen thresholds; contact rules and acceleration validity pre-registered.
+
+**F3.** `tests/test_planner_gate_stubs.py` (stub planner, no GPU) + collector tests: all seven reviewer-surviving mutants
+are killed (fingers off with attach, support empties the world, no gripper-support gate, coarse densification, other held
+object ignored in world and in gate, held-vs-other-arm dropped, tilt every 5th sample; `/tmp/coffee_mut7.py`, 8/8).
+`densify_path` is factored out and tested.
+
+**Other-arm held objects.** `ep.holding` records typed entries; `_other_held` models the cup (30-sphere profile) and the
+lid (32-sphere model) at their live poses; any other held type raises (fail closed). The lid stage registers holding,
+and every held plan call passes the other arm's held object (AST test).
+
+**Measured acceleration.** `held_spheres.AccelMonitor`: held-cup acceleration from the simulated pose at 60 Hz while the
+TiltGuard is active (second difference, 5-sample smoothed horizontal peak, raw and 3-D peaks, phase at peak), reported
+per attempt as `held_cup_accel` with `spill_proxy_budget_valid` against 0.5 m/s^2. Reporting only; no spill-safe claim.

@@ -24,7 +24,8 @@ GRIPPER_MESH_LINKS = ("left_finger", "right_finger", "left_inner_knuckle", "righ
 
 def collector_ns():
     tree = ast.parse((ROOT / "tools/datagen/collect.py").read_text()); ns = {"np": np, "math": math}
-    want_fn = {"support_under", "cartesian_chains"}; want_c = {"SPOUT_SLIDE_M", "SPOUT_RELEASE_M", "SPOUT_GRASP_FRAC", "SIDE_TCP_MIN_M", "SPOUT_PROFILE"}
+    want_fn = {"support_under", "cartesian_chains", "place_contact"}
+    want_c = {"SPOUT_SLIDE_M", "SPOUT_RELEASE_M", "SPOUT_GRASP_FRAC", "SIDE_TCP_MIN_M", "SPOUT_PROFILE", "CONTACT_BAND_M", "CONTACT_FOOTPRINT_M", "CONTACT_PEN_TOL_M"}
     body = [n for n in tree.body if (isinstance(n, ast.FunctionDef) and n.name in want_fn) or
             (isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id in want_c for t in n.targets))]
     exec(compile(ast.Module(body=body, type_ignores=[]), "collect.py", "exec"), ns); return ns
@@ -36,7 +37,8 @@ def T_of(p, q):
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--episode", required=True); ap.add_argument("--out", required=True)
-    ap.add_argument("--quick", action="store_true"); a = ap.parse_args()
+    ap.add_argument("--quick", action="store_true"); ap.add_argument("--probe", action="store_true", help="only the chosen case + adversarial contact probes")
+    a = ap.parse_args()
     C = collector_ns(); ep = Path(a.episode)
     meta = json.loads((ep / "meta.json").read_text()); rows = [json.loads(l) for l in (ep / "steps.jsonl").read_text().splitlines() if l.strip()]
     sc = meta["scene"]; S = randomize.SceneSampler(config.load()); geo = S.geo; geo["stand"] = cs.stand_pose(randomize.load_setup())
@@ -96,9 +98,10 @@ def main():
         box = W.object_box(o, name="carried"); box["pos"] = [float(p[0]), float(p[1]), float(p[2]) + box["dims"][2] / 2]
         return {"box": box, "spheres": HS.spheres_world(Scup, p, q)}, p
 
-    mixes = W.SPOUT_MIXES[:2] if a.quick else W.SPOUT_MIXES
-    spreads = (0, -10, 10)
-    targets = [(aw, la) for aw in (0.014, 0.017, 0.020) for la in (0.0, 0.004, 0.008) if math.hypot(aw, la) <= 0.022 + 1e-9]
+    mixes = W.SPOUT_MIXES[:1] if a.probe else (W.SPOUT_MIXES[:2] if a.quick else W.SPOUT_MIXES)
+    spreads = (0,) if a.probe else (0, -10, 10)
+    targets = [(C["SPOUT_PROFILE"]["away_m"], C["SPOUT_PROFILE"]["lateral_away_from_wand_m"])] if a.probe else \
+        [(aw, la) for aw in (0.014, 0.017, 0.020) for la in (0.0, 0.004, 0.008) if math.hypot(aw, la) <= 0.022 + 1e-9]
     drives = [0.05] + ([round(float(np.median(hold_norm)) * 0.85, 4)] if hold_norm else [])
     results = []
     for mix, sp in itertools.product(mixes, spreads):
@@ -138,8 +141,17 @@ def main():
             rec["slide"]["mesh_mm"] = path_mesh_clearance(rs["traj"]["q"], drives); rec["slide"]["cup_unpadded"] = cup_clearance(rs["traj"]["q"], T_tool_cup)
             qS = rs["traj"]["q"][-1]; fS = svc.fk(side, qS); att, cup_p = model_at(T_of(fS["pos"], fS["quat"]), T_tool_cup)
             low = ins - np.array([0, 0, C["SPOUT_PROFILE"]["drop_m"] - C["SPOUT_RELEASE_M"]])
-            sup = C["support_under"](obs, spot[:2], spout["z_base"])
-            rl = svc.plan_waypoints(side=side, q_start=qS, waypoints=[{"pos": low.tolist(), "quat": g["quat"]}], obstacles=obs, other_spheres=osph, attach=dict(att, support=sup))
+            sup, con = C["place_contact"](obs, spot[:2], spout["z_base"], cup_p)
+            rl = svc.plan_waypoints(side=side, q_start=qS, waypoints=[{"pos": low.tolist(), "quat": g["quat"]}], obstacles=obs, other_spheres=osph, attach=dict(att, support=sup, contact=con))
+            if a.probe:   # adversarial probes on this case (must refuse) + the nominal lower above (must pass)
+                deep = low - np.array([0, 0, C["SPOUT_RELEASE_M"] + 0.010])                       # cup base 10 mm into the tray
+                rd = svc.plan_waypoints(side=side, q_start=qS, waypoints=[{"pos": deep.tolist(), "quat": g["quat"]}], obstacles=obs, other_spheres=osph, attach=dict(att, support=sup, contact=con))
+                wcon = dict(con, ref_min_z=con["ref_min_z"]); rw = svc.plan_waypoints(side=side, q_start=qC, waypoints=[{"pos": ins.tolist(), "quat": g["quat"]}], obstacles=obs, other_spheres=osph,
+                                                                                 attach=dict(model_at(T_of(fC["pos"], fC["quat"]), T_tool_cup)[0], support=["machine_steam_wand"], contact=wcon))
+                rec["probes"] = {"lower_10mm_into_tray": {"success": bool(rd.get("success")), "status": rd.get("status"), "contact": (rd.get("gate") or {}).get("contact")},
+                                 "slide_wand_as_support": {"success": bool(rw.get("success")), "status": rw.get("status")},
+                                 "lower_nominal": {"success": bool(rl.get("success")), "status": rl.get("status"), "contact": (rl.get("gate") or {}).get("contact")}}
+                print("PROBE", json.dumps(rec["probes"], default=str), flush=True)
             rec["lower"] = {"success": bool(rl.get("success")), "status": rl.get("status"), "gate": rl.get("gate"), "support": sup}
             if not rl.get("success"):
                 results.append(rec); continue

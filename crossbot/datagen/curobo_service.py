@@ -152,6 +152,8 @@ SUPPORT_KINDS = {"table": "place", "tray": "place", "machine_drip_tray": "place"
 # checked against the FULL support box by the gate (contact-band rule / unpadded).
 SUPPORT_TRIM_M = {"place": 0.015, "lid_seat": 0.018}
 LID_SKIRT_MAX_M = 0.012    # a seated lid base may sit at most this far below the cup box top (D00864: 9.4 mm)
+PLACE_PEN_TOL_M = 0.001    # a place reference may sit at most 1 mm below the support top (resting contact: the lid on the
+                           # table rests 0.76 mm below the table top in lid_v16; never a planned penetration)
 
 
 class SupportError(ValueError):
@@ -196,9 +198,9 @@ def validate_contact(attach: Dict, obstacles: List[Dict]) -> Optional[Dict]:
         raise SupportError("invalid_support: band_top_z must be above ref_min_z")
     top = max(_top(by[n]) for n in names)
     if kind == "place":
-        if zmin < top - 0.0005:
+        if zmin < top - PLACE_PEN_TOL_M:
             raise SupportError(f"invalid_support: ref_min_z {zmin:.4f} below the support top {top:.4f} (would allow penetration)")
-        if ref[2] < top - 0.0005:
+        if ref[2] < top - PLACE_PEN_TOL_M:
             raise SupportError("invalid_support: the support lies above the held object's reference point")
         if "footprint_margin" not in (c.get("lateral") or {}):
             raise SupportError("invalid_support: place contact needs lateral footprint containment")

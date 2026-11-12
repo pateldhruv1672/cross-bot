@@ -16,26 +16,40 @@ import coffee_station as cs
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--episode", required=True); ap.add_argument("--out", required=True); a = ap.parse_args()
     tree = ast.parse((ROOT / "tools/datagen/collect.py").read_text()); ns = {"np": np, "math": math}
-    body = [n for n in tree.body if (isinstance(n, ast.FunctionDef) and n.name == "support_under") or (isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id in ("LID_FRAME_BASE", "LID_ALIGN_ABOVE_M") for t in n.targets))]
+    body = [n for n in tree.body if (isinstance(n, ast.FunctionDef) and n.name in ("support_under", "place_contact")) or
+            (isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and (t.id.startswith("LID_") or t.id.startswith("CONTACT_")) for t in n.targets))]
     exec(compile(ast.Module(body=body, type_ignores=[]), "c", "exec"), ns)
     ep = Path(a.episode); meta = json.loads((ep / "meta.json").read_text()); rows = [json.loads(l) for l in (ep / "steps.jsonl").read_text().splitlines() if l.strip()]
     sc = meta["scene"]; S = randomize.SceneSampler(config.load()); geo = S.geo; geo["stand"] = cs.stand_pose(randomize.load_setup())
     side, other = "right", "left"; cup_o = sc["objects"][0]; lid_d = next(o for o in sc["objects"] if o.get("role") == "lid")
     svc = CS.PlannerService(); out = {"episode": str(ep), "segments": {}}
-    first = {}
+    first = {}; last = {}
     for r in rows:
-        first.setdefault(r["phase"], r)
+        first.setdefault(r["phase"], r); last[r["phase"]] = r
+    # the seat is planned from the state at the END of the align (the collector seats right after its align check);
+    # lid_v16's first lid_seat row carries a one-frame 2.3 mm transient of the lid pose (0.91 mm before, 0.97 mm after)
 
     def world(r):
         cup = dict(cup_o, pos=r["object_pose"]["pos"]); cup_box = W.object_box(cup, name="cup")
         others = [W.object_box(x) for x in sc["objects"] if x.get("role") == "distractor"]
         return W.static_obstacles(geo) + W.fixture_obstacles(sc) + others + [cup_box], cup_box
 
-    def lid_held(r, support=()):
+    def lid_held(r, contact=None, obs=None):
+        """Same construction as collect.run_lid_close.lid_held (explicit lid model, whitelisted support + contact band)."""
         p = r["lid"]["pose"]["pos"]; lo = dict(lid_d, pos=[p[0], p[1], p[2] + ns["LID_FRAME_BASE"]])
         lb = W.object_box(lo, name="carried"); lb["pos"] = [lo["pos"][0], lo["pos"][1], lo["pos"][2] + lb["dims"][2] / 2]
         S = HS.spheres_world(HS.lid_spheres(ns["LID_FRAME_BASE"]), r["lid"]["pose"]["pos"], r["lid"]["pose"]["quat"])
-        return {"box": lb, "spheres": S, "support": list(support)}, lo
+        m = {"box": lb, "spheres": S}; base = HS.lid_base_point(r["lid"]["pose"]["pos"], r["lid"]["pose"]["quat"], ns["LID_FRAME_BASE"])
+        if contact == "table":
+            names, c = ns["place_contact"](obs, base[:2], base[2], base)
+            if names:
+                m["support"] = names; m["contact"] = c
+        elif contact == "seat":
+            rim = HS.lid_base_point(r["object_pose"]["pos"], r["object_pose"]["quat"], ns["LID_FRAME_BASE"]); seat = float(rim[2])
+            m["support"] = ["cup"]; m["contact"] = {"kind": "lid_seat", "ref": base.tolist(), "ref_min_z": seat - ns["LID_SEAT_DEPTH_TOL_M"],
+                                                     "band_top_z": seat - ns["LID_SEAT_DEPTH_TOL_M"] + ns["LID_SEAT_BAND_M"],
+                                                     "lateral": {"center": [float(rim[0]), float(rim[1])], "tol": ns["LID_SEAT_LATERAL_TOL_M"]}}
+        return m, lo
 
     def run(name, r, fn):
         obs, cup_box = world(r); q = r["arms"][side]["q"]; osph = svc.spheres(other, r["arms"][other]["q"])
@@ -46,7 +60,7 @@ def main():
         out["segments"][name] = {"step": r["i"], "runs": res}; print("SEG", name, [x["success"] for x in res], [str(x["status"])[:60] for x in res], flush=True)
 
     def lift(obs, cup_box, q, osph, tcp, gq, r):
-        att, lo = lid_held(r); att["support"] = ns["support_under"](obs, lo["pos"][:2], lo["pos"][2])
+        att, lo = lid_held(r, "table", obs)
         return svc.plan_waypoints(side=side, q_start=q, waypoints=[{"pos": (tcp + [0, 0, 0.06]).tolist(), "quat": gq}], obstacles=obs, other_spheres=osph, attach=att)
 
     def carry(obs, cup_box, q, osph, tcp, gq, r):
@@ -60,10 +74,19 @@ def main():
         return svc.plan_waypoints(side=side, q_start=q, waypoints=[{"pos": (tcp + d).tolist(), "quat": gq}], obstacles=obs, other_spheres=osph, attach=att)
 
     def seat(obs, cup_box, q, osph, tcp, gq, r):
-        att, _ = lid_held(r, support=[cup_box["name"]]); rel = np.asarray(r["lid"]["pose"]["pos"]) - np.asarray(r["object_pose"]["pos"])
+        att, _ = lid_held(r, "seat"); rel = np.asarray(r["lid"]["pose"]["pos"]) - np.asarray(r["object_pose"]["pos"])
         return svc.plan_waypoints(side=side, q_start=q, waypoints=[{"pos": (tcp - np.array([0, 0, rel[2] - 0.001])).tolist(), "quat": gq}], obstacles=obs, other_spheres=osph, attach=att)
+
+    def seat_off(obs, cup_box, q, osph, tcp, gq, r):      # NEGATIVE: seat 15 mm off-centre
+        att, _ = lid_held(r, "seat"); rel = np.asarray(r["lid"]["pose"]["pos"]) - np.asarray(r["object_pose"]["pos"])
+        return svc.plan_waypoints(side=side, q_start=q, waypoints=[{"pos": (tcp + np.array([0.015, 0, 0]) - np.array([0, 0, rel[2] - 0.001])).tolist(), "quat": gq}], obstacles=obs, other_spheres=osph, attach=att)
+
+    def seat_deep(obs, cup_box, q, osph, tcp, gq, r):     # NEGATIVE: 10 mm below the seated height
+        att, _ = lid_held(r, "seat"); rel = np.asarray(r["lid"]["pose"]["pos"]) - np.asarray(r["object_pose"]["pos"])
+        return svc.plan_waypoints(side=side, q_start=q, waypoints=[{"pos": (tcp - np.array([0, 0, rel[2] + 0.010])).tolist(), "quat": gq}], obstacles=obs, other_spheres=osph, attach=att)
     run("lift", first["lid_lift"], lift); run("carry", first["lid_carry"], carry)
-    run("align", first["lid_align_descend"], align); run("seat", first["lid_seat"], seat)
+    run("align", first["lid_align_descend"], align); run("seat", last["lid_align_descend"], seat)
+    run("NEG_seat_offcentre_15mm", last["lid_align_descend"], seat_off); run("NEG_seat_10mm_too_deep", last["lid_align_descend"], seat_deep)
     Path(a.out).write_text(json.dumps(out, indent=1, default=float)); print("LID_DONE", flush=True)
 
 

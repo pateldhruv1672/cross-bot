@@ -517,7 +517,7 @@ def held(ep, o):
 
 CONTACT_BAND_M = 0.015      # held object may overlap a (padded) place support only while its base is within this band
 CONTACT_FOOTPRINT_M = 0.010  # ... and with its base centre inside the support footprint shrunk by this margin
-CONTACT_PEN_TOL_M = 0.0005   # base may touch, never sink: reference >= support top - 0.5 mm
+CONTACT_PEN_TOL_M = 0.001    # base may touch, never sink: reference >= support top - 1 mm (resting contact 0.76 mm, lid_v16)
 
 
 def place_contact(obs, xy, z_base, ref):
@@ -981,11 +981,11 @@ def run_lid_close(ep, cup_o, side):
             if names:
                 m["support"] = names; m["contact"] = c
         elif contact == "seat":
-            cpz = T.body_pose(cup_path)
-            seat = float(cpz["pos"][2]) + LID_FRAME_BASE
+            cpz = T.body_pose(cup_path); rim = HS.lid_base_point(cpz["pos"], cpz["quat"], LID_FRAME_BASE)    # seated lid base = cup rim centre (tilt-aware)
+            seat = float(rim[2])
             m["support"] = [cup_box["name"]]
             m["contact"] = {"kind": "lid_seat", "ref": base.tolist(), "ref_min_z": seat - LID_SEAT_DEPTH_TOL_M, "band_top_z": seat - LID_SEAT_DEPTH_TOL_M + LID_SEAT_BAND_M,
-                            "lateral": {"center": [float(cpz["pos"][0]), float(cpz["pos"][1])], "tol": LID_SEAT_LATERAL_TOL_M}}
+                            "lateral": {"center": [float(rim[0]), float(rim[1])], "tol": LID_SEAT_LATERAL_TOL_M}}
         return m
     ep.phase = "lid_lift"; tcp, _ = _tcp(ep, side)
     rl = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp + np.array([0, 0, 0.06])).tolist(), "quat": gq}], obstacles=obs_l, other_spheres=osph,
