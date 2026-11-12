@@ -2,7 +2,12 @@
 // Same corner projection, integer rounding, rectangular footprint and nearest-depth rule.
 #include <algorithm>
 #include <cstdint>
-extern "C" void align_depth_mm(const uint16_t* src, uint16_t* dst, int w, int h,
+#if defined(_WIN32)
+#define ALIGN_EXPORT __declspec(dllexport)
+#else
+#define ALIGN_EXPORT
+#endif
+extern "C" ALIGN_EXPORT void align_depth_mm(const uint16_t* src, uint16_t* dst, int w, int h,
                                const float* kd, const float* kc, float tx) {
  std::fill(dst,dst+w*h,uint16_t(0));
  for(int y=0;y<h;++y) for(int x=0;x<w;++x){
