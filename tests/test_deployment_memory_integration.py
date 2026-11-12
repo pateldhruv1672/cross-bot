@@ -394,3 +394,139 @@ def test_coordinate_located_in_closed_when_admitted_view_leaves_every_region(sto
     finally:
         if backed:
             store.wipe_namespace(ns)
+
+
+
+# ---------------- B1: untrusted writes never supersede trusted evidence ----------------
+PICK_PRE = ["not held_by(cup, *)", "reach(xarm, cup)", "free_hand(xarm)", "loose(cup)"]
+T2 = 1.8e9
+
+
+def _pick_world(g):
+    for e, ty in (("cup", "object"), ("g1", "robot"), ("xarm", "robot"), ("table", "table")):
+        g.add_entity(e, ty, e)
+    g.assert_fact("cup", "held_by", "g1", T2 + 10, observer="g1", source="perception")
+    for p, a, b in (("reach", "xarm", "cup"), ("free_hand", "xarm", True), ("loose", "cup", True)):
+        g.assert_fact(a, p, b, T2 + 11, observer="xarm", source="perception")
+
+
+@pytest.mark.parametrize("backed", [False, True])
+@pytest.mark.parametrize("src", [None, "unknown", "privileged_sim", "layout", "promotion"])
+def test_probe_P4c_untrusted_location_cannot_release_a_trusted_hold(store, backed, src):
+    """Reviewer P4c: trusted held_by(cup, g1); an untrusted on(cup, table) must not close it, so the deployment pick
+    precondition not held_by(cup, *) stays blocked (in-process graph and Neo4j store, reloaded)."""
+    ns = f"test:int_b1_{uuid.uuid4().hex[:8]}"
+    try:
+        g = MemoryGraph(store, ns) if backed else MemoryGraph()
+        _pick_world(g)
+        g.assert_fact("cup", "on", "table", T2 + 20, observer="xarm", source=src)
+        for gg in ([g, MemoryGraph(store, ns)] if backed else [g]):
+            hold = [f for f in gg.facts.values() if f.predicate == "held_by"]
+            assert hold and hold[0].valid_to is None, "trusted hold must stay open"
+            r = H.check_atoms(filtered_view(gg, MemoryFilter.deployment(), now=T2 + 100), PICK_PRE, {}, T2 + 100, block_g=gg)
+            assert not r.ok and any("held_by" in m for m in r.missing), r.missing
+    finally:
+        if backed:
+            store.wipe_namespace(ns)
+
+
+@pytest.mark.parametrize("backed", [False, True])
+def test_trusted_observation_legitimately_closes_the_hold(store, backed):
+    """Positive control: a trusted on(cup, table) (g1 put it down, perceived) closes held_by and pick becomes possible."""
+    ns = f"test:int_b1p_{uuid.uuid4().hex[:8]}"
+    try:
+        g = MemoryGraph(store, ns) if backed else MemoryGraph()
+        _pick_world(g)
+        g.assert_fact("cup", "on", "table", T2 + 20, observer="go2", source="perception")
+        gg = MemoryGraph(store, ns) if backed else g
+        assert [f for f in gg.facts.values() if f.predicate == "held_by"][0].valid_to == T2 + 20
+        r = H.check_atoms(filtered_view(gg, MemoryFilter.deployment(), now=T2 + 100), PICK_PRE, {}, T2 + 100, block_g=gg)
+        assert r.ok, r.missing
+    finally:
+        if backed:
+            store.wipe_namespace(ns)
+
+
+def test_untrusted_cannot_extend_or_truncate_trusted():
+    g = MemoryGraph()
+    g.add_entity("cup", "object", "cup"); g.add_entity("table", "table", "table")
+    t = g.assert_fact("cup", "on", "table", T2, observer="go2", source="perception")
+    u = g.assert_fact("cup", "on", "table", T2 + 50, observer="isaac", source="privileged_sim")       # same value
+    assert u is not t and t.capability_context.get("last_confirmed") is None                       # no freshness laundering
+    late = g.assert_fact("cup", "on", "shelf", T2 - 10, observer="go2", source="perception")        # trusted, earlier start
+    g2 = MemoryGraph()
+    g2.add_entity("cup", "object", "cup")
+    g2.assert_fact("cup", "on", "shelf", T2 + 30, observer="x", source="unknown")                   # untrusted later
+    tr = g2.assert_fact("cup", "on", "table", T2, observer="go2", source="perception")              # trusted, late-arriving
+    assert tr.valid_to is None                                                                       # not truncated by untrusted
+    assert late.valid_to == T2                                                                       # trusted later still truncates
+
+
+def test_not_inside_effect_blocked_by_trusted_fact_despite_untrusted_write():
+    """extract_unit effect 'not inside(unit, slot_1)': an unknown / privileged on(unit, bench) must not verify it (the
+    trusted inside stays open and blocks); a trusted held_by(unit, xarm7_bimanual) legitimately closes inside and verifies."""
+    cat = load_catalog()
+
+    def world():
+        g = MemoryGraph()
+        for e, ty in (("unit", "object"), ("slot_1", "slot"), ("bench", "table"), ("xarm7_bimanual", "robot")):
+            g.add_entity(e, ty, e)
+        g.assert_fact("unit", "inside", "slot_1", T2, observer="go2", source="perception")
+        return g
+    check = lambda g: H.effects_hold(filtered_view(g, MemoryFilter.deployment()), cat, "extract_unit",
+                                     {"object": "unit", "slot": "slot_1"}, "xarm7_bimanual", block_g=g)
+    for src in (None, "privileged_sim", "layout"):
+        g = world()
+        g.assert_fact("unit", "held_by", "xarm7_bimanual", T2 + 5, observer="xarm7_bimanual", source=src)   # untrusted grasp claim
+        ok, _, missing = check(g)
+        assert not ok and any("memory still has inside" in m for m in missing), (src, missing)
+    g = world()
+    g.assert_fact("unit", "held_by", "xarm7_bimanual", T2 + 5, observer="xarm7_bimanual", source="perception")
+    ok, _, missing = check(g)
+    assert ok, missing
+
+
+def test_runtime_pick_of_held_cup_sends_zero_commands(tmp_path):
+    """End to end through the deployment runtime: trusted 'tray held_by go2', then an UNKNOWN on(tray, table_b) arrives;
+    deliver_tray (needs not held_by(tray, *)) is still rejected as unsafe and the body gets zero commands."""
+    for src in (None, "privileged_sim"):
+        f = _fleet(tmp_path / str(src))
+        _seed(f.canvas.g)
+        f.canvas.g.add_entity("go2", "robot", "go2")
+        f.canvas.g.assert_fact("tray", "held_by", "go2", time.time() - 1, observer="go2", source="perception")
+        f.canvas.g.assert_fact("tray", "on", "table_b", time.time(), observer="x", source=src)
+        tid = _offer(f); _drive(f, 1)
+        rej = [e for e in f.log.history(tid) if e["kind"] == "reject"]
+        assert rej and "unsafe" in rej[0]["reason"] and f.bodies["g1"].calls == [], (src, [e["kind"] for e in f.log.history(tid)])
+
+
+# ---------------- N1: out-of-order observations ----------------
+def _ob(x, stamp):
+    from crossbot.memory import spatial as S
+    return S.ObjectObservation(robot="go2", sensor="cam", stamp=stamp, frame_id="map", position=[x, 0.5, 0.8], label="mug",
+                               position_std=0.05, entity_id="mug", identity_confidence=0.95)
+
+
+@pytest.mark.parametrize("backed", [False, True])
+def test_late_observation_neither_fuses_nor_closes_location(store, backed):
+    """Reviewer P1c: inside room_a at t=10 and t=30, then a LATE view at t=20 just outside: ignored for fusion and
+    location (recorded as an observation only); located_in stays, pose unchanged."""
+    ns = f"test:int_n1_{uuid.uuid4().hex[:8]}"
+    try:
+        g = MemoryGraph(store, ns) if backed else MemoryGraph()
+        g.add_place("room_a", "room a", [[0, 0], [1, 0], [1, 1], [0, 1]], t=T1)
+        g.add_entity("mug", "object", "mug", created_t=T1)
+        g.ingest_observation(_ob(0.95, T1 + 10)); g.ingest_observation(_ob(0.95, T1 + 30))
+        before = list(g.poses["mug"].position)
+        out = g.ingest_observation(_ob(1.12, T1 + 20))
+        assert out.get("out_of_order") is True
+        assert g.poses["mug"].position == before and g.current("mug", "located_in") is not None
+        if backed:
+            n = store.run("MATCH (o:Observation {ns:$ns}) RETURN count(o) AS c", ns=ns)[0]["c"]
+            assert n == 3                                                          # the late view is still recorded
+            assert MemoryGraph(store, ns).current("mug", "located_in") is not None
+        out = g.ingest_observation(_ob(1.12, T1 + 40))                              # a NEW view outside is fused normally
+        assert not out.get("out_of_order")
+    finally:
+        if backed:
+            store.wipe_namespace(ns)
