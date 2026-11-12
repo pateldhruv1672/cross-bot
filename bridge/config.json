@@ -18,7 +18,8 @@
   "datasets": "/home/digital-twin-admin/Dhruv/sim_bridge/datasets",
   "checkpoint_dir": "/home/digital-twin-admin/Dhruv/checkpoints/cloak_vla",
   "cloak_repo": "/home/digital-twin-admin/Dhruv/cloak",
-  "policy_port": 8000
+  "policy_port": 8000,
+  "checkpoint_folder_url": "https://drive.google.com/drive/folders/1DWXAGzNjsc-iyNWnbEMEgyhw4JkP-a7f"
  },
  "ros": {
   "distro": "jazzy",
