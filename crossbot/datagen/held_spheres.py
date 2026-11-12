@@ -1,0 +1,120 @@
+"""Collision spheres for a HELD D00864 cup, sized to its measured outer profile, and upright helpers for cup carries.
+
+Why: cuRobo's generic fit of the cup's 80 x 80 x 105 mm box, capped at the 16 attached-object slots, uses a few large
+spheres (largest r ~68 mm, round-2 GPU check) that overhang the cup; once the attach frame was fixed (12df000) the held
+cup really was checked and the slide under the spout (~12.7 mm above the cup top, minus the 5 mm world padding) became
+unplannable (serve_v1). Here: an axis stack of spheres for the paper cone + a ring at the rim, chosen offline against the
+measured profile (configs/assets/d00864.json geometry) to minimise overshoot with every surface point within 3 mm of the
+union (the world padding PAD = 5 mm covers that gap). Pure numpy; cup frame = derived USD frame (z up, base at z = 0).
+"""
+from __future__ import annotations
+import math
+from typing import Dict, List, Sequence
+import numpy as np
+
+# chosen layout (search in docs section 8): 5 axis spheres z 18-68 mm + 11-sphere rim ring (rho 14 mm, centre radius
+# bead - 14 mm + 3 mm, 8 mm below the brim)
+LAYOUT = {"n_axis": 5, "z_lo": 0.018, "z_hi": 0.068, "n_ring": 11, "rho": 0.014, "ring_inset": 0.003, "ring_drop": 0.008}
+UNCOVERED_BUDGET_M = 0.003          # < world PAD (5 mm)
+# NOT the default: needs extra_collision_spheres attached_object = 32 in the cuRobo robot config (16 today). Top ring of
+# 16 + bottom ring of 10 + 4 axis spheres: overshoot top 3 / bottom 4 mm instead of 6 / 12 (docs section 8).
+LAYOUT_32 = {"n_axis": 4, "z_lo": 0.034, "z_hi": 0.066, "n_ring": 16, "rho": 0.012, "ring_inset": 0.003, "ring_drop": 0.009,
+             "n_ring_bottom": 10, "rho_bottom": 0.012, "ring_bottom_inset": 0.002, "ring_bottom_z": 0.008}
+
+
+def outer_radius(cfg: Dict, z):
+    c = cfg["cup"]; g = cfg.get("geometry_outer", {})
+    k, b = c["cone_k"], c["cone_b"]; z0, z1 = c["sleeve_z_m"]; st = c["sleeve_thickness_m"]
+    wall_top = g.get("wall_top_z_m", 0.0972); bead = c["top_d"] / 2
+    z = np.asarray(z, float); r = k * z + b + np.where((z >= z0) & (z <= z1), st, 0.0)
+    return np.where(z >= wall_top, np.maximum(r, bead), r)
+
+
+def cup_spheres(cfg: Dict, layout: Dict = LAYOUT) -> np.ndarray:
+    """(N, 4) spheres [x, y, z, r] in the cup frame (axis at cfg interior axis_xy)."""
+    c = cfg["cup"]; h = c["h"]; bead = c["top_d"] / 2; ax = cfg["interior"]["axis_xy_m"]
+    zs = np.linspace(layout["z_lo"], layout["z_hi"], layout["n_axis"]); s = (layout["z_hi"] - layout["z_lo"]) / max(layout["n_axis"] - 1, 1)
+    S = [(ax[0], ax[1], float(z), math.sqrt(float(outer_radius(cfg, z + s / 2)) ** 2 + (s / 2) ** 2)) for z in zs]
+    rho = layout["rho"]; a = bead - rho + layout["ring_inset"]; zr = h - layout["ring_drop"]
+    for k in range(layout["n_ring"]):
+        t = 2 * math.pi * k / layout["n_ring"]; S.append((ax[0] + a * math.cos(t), ax[1] + a * math.sin(t), zr, rho))
+    nb = layout.get("n_ring_bottom", 0)
+    if nb:
+        rb = layout["rho_bottom"]; ab = float(outer_radius(cfg, 0.0)) - rb + layout["ring_bottom_inset"]
+        for k in range(nb):
+            t = math.pi / nb + 2 * math.pi * k / nb; S.append((ax[0] + ab * math.cos(t), ax[1] + ab * math.sin(t), layout["ring_bottom_z"], rb))
+    return np.array(S, float)
+
+
+def surface_samples(cfg: Dict, nz: int = 141, na: int = 72) -> np.ndarray:
+    c = cfg["cup"]; h = c["h"]; ax = np.r_[cfg["interior"]["axis_xy_m"], 0.0]; P = []
+    for z in np.linspace(0, h, nz):
+        r = float(outer_radius(cfg, z)); P += [(r * math.cos(t), r * math.sin(t), z) for t in np.linspace(0, 2 * math.pi, na, endpoint=False)]
+    r0 = float(outer_radius(cfg, 0.0))
+    for rr in np.linspace(0, r0, 8):
+        P += [(rr * math.cos(t), rr * math.sin(t), 0.0) for t in np.linspace(0, 2 * math.pi, 36, endpoint=False)]
+    for rr in np.linspace(c["top_d"] / 2 - 0.0025, c["top_d"] / 2, 4):
+        P += [(rr * math.cos(t), rr * math.sin(t), h) for t in np.linspace(0, 2 * math.pi, na, endpoint=False)]
+    return np.array(P) + ax
+
+
+def cover_metrics(cfg: Dict, S: np.ndarray) -> Dict:
+    """uncovered: how far surface points lie outside the sphere union; overshoot: how far spheres reach beyond the cup
+    above the brim, below the base and radially (at the same height)."""
+    S = np.asarray(S, float); P = surface_samples(cfg); c = cfg["cup"]; h = c["h"]; ax = np.asarray(cfg["interior"]["axis_xy_m"])
+    d = np.linalg.norm(P[:, None, :] - S[None, :, :3], axis=2) - S[None, :, 3]; out = np.maximum(d.min(1), 0.0)
+    rad = 0.0
+    for x, y, z, r in S:
+        zz = np.linspace(max(0.0, z - r), min(h, z + r), 25); half = np.sqrt(np.maximum(r * r - (zz - z) ** 2, 0.0))
+        rad = max(rad, float(np.max(np.hypot(x - ax[0], y - ax[1]) + half - outer_radius(cfg, zz))))
+    return {"n": int(len(S)), "uncovered_max_m": float(out.max()), "uncovered_p99_m": float(np.percentile(out, 99)),
+            "over_top_m": float(np.max(S[:, 2] + S[:, 3]) - h), "over_bottom_m": float(-np.min(S[:, 2] - S[:, 3])), "over_radial_m": rad}
+
+
+def quat_to_R(q) -> np.ndarray:
+    w, x, y, z = [float(v) for v in q]
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+                     [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                     [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
+
+
+def spheres_world(S_cup: np.ndarray, cup_pos, cup_quat) -> List[List[float]]:
+    R = quat_to_R(cup_quat); p = np.asarray(cup_pos, float)
+    return [[*(R @ s[:3] + p).tolist(), float(s[3])] for s in np.asarray(S_cup, float)]
+
+
+# ---- upright --------------------------------------------------------------------------------------------------------
+UPRIGHT_MAX_DEG = 15.0      # planned carry: cup axis within 15 deg of vertical (full cup brim reached at ~15.8 deg)
+TILT_ABORT_DEG = 20.0       # runtime: stop the attempt if the held cup tilts beyond this
+
+
+def up_axis_in_tool(tcp_quat, obj_quat) -> List[float]:
+    """The object's +z axis expressed in the tool frame (constant while rigidly held)."""
+    return (quat_to_R(tcp_quat).T @ quat_to_R(obj_quat)[:, 2]).tolist()
+
+
+def tilt_deg_from_tool(tool_quat, axis_tool) -> float:
+    v = quat_to_R(tool_quat) @ np.asarray(axis_tool, float)
+    return math.degrees(math.acos(max(-1.0, min(1.0, float(v[2] / max(np.linalg.norm(v), 1e-12))))))
+
+
+def max_tilt_deg(tool_quats: Sequence, axis_tool) -> float:
+    return max((tilt_deg_from_tool(q, axis_tool) for q in tool_quats), default=0.0)
+
+
+class TiltAbort(RuntimeError):
+    pass
+
+
+class TiltGuard:
+    """Runtime guard on the measured object pose while it is held."""
+    def __init__(self, limit_deg: float = TILT_ABORT_DEG):
+        self.limit = float(limit_deg); self.active = False; self.max_seen = 0.0
+
+    def check(self, obj_quat, phase: str = ""):
+        if not self.active:
+            return
+        t = math.degrees(math.acos(max(-1.0, min(1.0, float(quat_to_R(obj_quat)[2, 2])))))
+        self.max_seen = max(self.max_seen, t)
+        if t > self.limit:
+            raise TiltAbort(f"held cup tilted {t:.1f} deg > {self.limit:.0f} deg (phase {phase})")

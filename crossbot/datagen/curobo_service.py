@@ -68,6 +68,50 @@ def attach_capped(manager, joint_state, name: str, link_name: str = ATTACHED_LIN
     raise RuntimeError(f"attached object {name!r}: no sphere fit within {slots} slots: " + " | ".join(errors[-2:]))
 
 
+def box_sdf(p, box, pad=0.0) -> float:
+    """Signed distance from point p to an (optionally padded) oriented box {pos, dims, quat wxyz} (world frame)."""
+    T = T_from(box["pos"], box.get("quat", [1, 0, 0, 0])); q = np.linalg.inv(T) @ np.r_[np.asarray(p, float), 1.0]
+    h = np.asarray(box["dims"], float) / 2 + pad; d = np.abs(q[:3]) - h
+    return float(np.linalg.norm(np.maximum(d, 0)) + min(max(d[0], d[1], d[2]), 0.0))
+
+
+def held_clearance(spheres0, tool_poses, obstacles, pad=PAD):
+    """Min over the path of (padded box distance - radius) for the held-object spheres carried rigidly with the tool.
+    spheres0: world spheres at tool_poses[0]; tool_poses: 4x4 world tool transforms along the path."""
+    S0 = np.asarray(spheres0, float); T0i = np.linalg.inv(tool_poses[0]); best = (float("inf"), None, -1)
+    for k, T in enumerate(tool_poses):
+        M = T @ T0i; P = (M[:3, :3] @ S0[:, :3].T).T + M[:3, 3]
+        for b in obstacles:
+            if b.get("name") in ("carried", "grasp_target"):
+                continue
+            d = min(box_sdf(p, b, pad * float(b.get("pad_scale", 1.0))) - r for p, r in zip(P, S0[:, 3]))
+            if d < best[0]:
+                best = (d, b.get("name"), k)
+    return {"min_m": best[0], "obstacle": best[1], "index": best[2]}
+
+
+def attach_explicit(manager, joint_state, name: str, spheres_planning, link_name: str = ATTACHED_LINK, frame_pose=None) -> Dict:
+    """Attach caller-supplied spheres (planning frame, [x, y, z, r]) instead of fitting the scene obstacle: e.g. the held
+    D00864 cup modelled from its measured profile (crossbot.datagen.held_spheres). Same contract as attach(): the named
+    obstacle is disabled in the world while attached; more spheres than slots fails closed."""
+    import torch
+    try:
+        slots = int(manager.kinematics_params.get_sphere_index_from_link_name(link_name).shape[0])
+    except Exception:
+        slots = ATTACH_SLOTS_DEFAULT
+    S = [list(map(float, s)) for s in spheres_planning]
+    if not S or len(S) > slots:
+        raise RuntimeError(f"explicit attach: {len(S)} spheres for {slots} slots")
+    dev = joint_state.position.device if hasattr(joint_state, "position") else "cuda"
+    t = torch.tensor(S, dtype=torch.float32, device=dev)
+    manager.update(t, joint_state, link_name, frame_pose)
+    sc = getattr(manager, "_scene_collision", None)
+    if sc is not None:
+        sc.enable_obstacle(name, enable=False, env_idx=0)
+        manager._disabled_obstacle_names = [name]; manager._disabled_num_envs = 1
+    return {"slots": slots, "requested": len(S), "fitted": len(S), "retries": 0, "model": "explicit"}
+
+
 def qmul(a, b):
     w1, x1, y1, z1 = a; w2, x2, y2, z2 = b
     return np.array([w1*w2-x1*x2-y1*y2-z1*z2, w1*x2+x1*w2+y1*z2-z1*y2, w1*y2-x1*z2+y1*w2+z1*x2, w1*z2+x1*y2-y1*x2+z1*w2])
@@ -141,7 +185,15 @@ class PlannerService:
         return {"pos": T[:3, 3].tolist(), "quat": R_to_quat(T[:3, :3]).tolist()}
 
     def spheres(self, side, q):
-        _, _, sph = self._fk(q); sph = sph[sph[:, 3] > 0]
+        """Robot spheres of `side` at q, for use as the OTHER arm's obstacles. Both arms share one kinematic model, so a
+        live attachment (held cup/lid of the planning arm) would otherwise appear as phantom spheres at this arm's TCP."""
+        _, _, sph = self._fk(q)
+        try:
+            idx = self.mp.attachment_manager.kinematics_params.get_sphere_index_from_link_name(ATTACHED_LINK).cpu().numpy()
+            keep = np.ones(len(sph), bool); keep[idx] = False; sph = sph[keep]
+        except Exception:
+            pass
+        sph = sph[sph[:, 3] > 0]
         w = (self.base[side][:3, :3] @ sph[:, :3].T).T + self.base[side][:3, 3]
         return np.c_[w, sph[:, 3]].tolist()
 
@@ -199,11 +251,16 @@ class PlannerService:
             self._attached = False
         self.mp.update_world(self._scene(side, obstacles + ([attach["box"]] if attach else []), other_spheres))
         if attach:     # carried object: obstacle by name -> spheres on attached_object at the current joints
-            self.last_attach = attach_capped(self.mp.attachment_manager, self._js(q_start), attach["box"]["name"], frame_pose=self._planning_frame_pose())
+            if attach.get("spheres"):            # caller's model (world frame) -> planning frame of this arm
+                Tb = self.base_inv[side]; S = [(Tb @ np.r_[s[:3], 1.0])[:3].tolist() + [float(s[3])] for s in attach["spheres"]]
+                self.last_attach = attach_explicit(self.mp.attachment_manager, self._js(q_start), attach["box"]["name"], S, frame_pose=self._planning_frame_pose())
+            else:
+                self.last_attach = attach_capped(self.mp.attachment_manager, self._js(q_start), attach["box"]["name"], frame_pose=self._planning_frame_pose())
             self._attached = True
+        self._held_S0 = self._attached_world(side, q_start) if attach else np.zeros((0, 4))     # for _held_gate
 
     # ---------------------------------------------------------------- ops
-    def plan_pose(self, side, q_start, goal, obstacles, other_spheres=None, attach=None, max_attempts=8):
+    def plan_pose(self, side, q_start, goal, obstacles, other_spheres=None, attach=None, max_attempts=8, upright=None):
         self._prep(side, obstacles, other_spheres, attach, q_start)
         r = self.mp.plan_pose(self._goal(side, [goal]), self._js(q_start), max_attempts=max_attempts)
         ok = r is not None and bool(r.success.any())
@@ -212,13 +269,54 @@ class PlannerService:
             out["attach_info"] = getattr(self, "last_attach", None)
         if ok:
             out["traj"] = self._traj(r.get_interpolated_plan(), getattr(r, "path_buffer_last_tstep", None))
+            self._held_gate(side, out, attach, obstacles, q_start)
+            self._upright(side, out, upright)
         return out
 
+    def _held_gate(self, side, out, attach, obstacles, q_start):
+        """cuRobo's waypoint planner returned success for targets 20 mm inside the machine body / 30 mm inside the drip
+        tray with the cup attached (offline probe, docs section 8): check the held object's spheres along the plan against
+        the padded world boxes ourselves and refuse penetration."""
+        if not attach or not out.get("success") or not out.get("traj"):
+            return
+        S0 = getattr(self, "_held_S0", np.zeros((0, 4)))
+        if not len(S0):
+            out["held_clearance_mm"] = None; out["held_clearance_note"] = "no attached spheres at plan start"; return
+        q = out["traj"]["q"]; idx = list(range(0, len(q), 2)) + [len(q) - 1]
+        Ts = [T_from(*(lambda f: (f["pos"], f["quat"]))(self.fk(side, q[i]))) for i in [0] + idx]
+        Ts[0] = T_from(*(lambda f: (f["pos"], f["quat"]))(self.fk(side, q_start)))
+        c = held_clearance(S0, Ts, obstacles)
+        out["held_clearance_mm"] = round(c["min_m"] * 1000, 2); out["held_clearance_obstacle"] = c["obstacle"]
+        if c["min_m"] < 0.0:
+            out["success"] = False; out["status"] = f"held_clearance_violation {c['min_m']*1000:.1f} mm ({c['obstacle']})"; out["rejected_traj"] = out.pop("traj")
+
+    def _attached_world(self, side, q):
+        idx = self.mp.attachment_manager.kinematics_params.get_sphere_index_from_link_name(ATTACHED_LINK).cpu().numpy()
+        _, _, sph = self._fk(q); s = sph[idx]; s = s[s[:, 3] > 0]
+        Tb = self.base[side]; return np.c_[(Tb[:3, :3] @ s[:, :3].T).T + Tb[:3, 3], s[:, 3]] if len(s) else np.zeros((0, 4))
+
+    def _upright(self, side, out, upright):
+        """Held-object tilt along the planned path (FK at every 2nd sample): the object's up axis is constant in the tool
+        frame while held. cuRobo 0.9 has no path orientation cost, so the plan is checked and refused here."""
+        if not upright or not out.get("success") or not out.get("traj"):
+            return
+        from crossbot.datagen.held_spheres import tilt_deg_from_tool
+        q = out["traj"]["q"]; tilts = [tilt_deg_from_tool(self.fk(side, q[i])["quat"], upright["axis_tool"]) for i in range(0, len(q), 2)]
+        tilts.append(tilt_deg_from_tool(self.fk(side, q[-1])["quat"], upright["axis_tool"]))
+        out["max_tilt_deg"] = float(max(tilts))
+        if out["max_tilt_deg"] > float(upright.get("max_tilt_deg", 15.0)):
+            out["success"] = False; out["status"] = f"upright_violation max_tilt {out['max_tilt_deg']:.1f} deg"; out["rejected_traj"] = out.pop("traj")
+
     def plan_waypoints(self, side, q_start, waypoints, obstacles, other_spheres=None, attach=None, disable_contact=True,
-                       path_tol=(0.01, math.radians(8)), final_tol=(0.004, math.radians(3))):
+                       path_tol=(0.01, math.radians(8)), final_tol=(0.004, math.radians(3)), upright=None):
         """Straight Cartesian segment(s) (approach / press / retreat), optionally with finger links allowed to touch."""
         self._prep(side, obstacles, other_spheres, attach, q_start)
         contact = list(self.mp.kinematics.config.kinematics_config.grasp_contact_link_names or [])
+        if attach:
+            # attached_object is listed as a grasp-contact link in the robot config, so disabling the finger contacts also
+            # switched off the held object's collision: every slide/align/seat with an attached object was planned
+            # without checking it (offline probe: targets 20 mm inside the machine body "succeeded"). Keep it on.
+            contact = [c for c in contact if c != ATTACHED_LINK]
         if disable_contact: self.mp.disable_link_collision(contact)
         try:
             r = self.mp.plan_pose_waypoints(self._goal_waypoints(side, waypoints), self._js(q_start), path_tolerance=tuple(path_tol), final_tolerance=tuple(final_tol))
@@ -226,8 +324,12 @@ class PlannerService:
             if disable_contact: self.mp.enable_link_collision(contact); self.mp.disable_link_collision(["link_base"])
         ok = r is not None and bool(r.success.any())
         out = {"success": ok, "status": str(getattr(r, "status", None)) if r is not None else "none"}
+        if attach:
+            out["attach_info"] = getattr(self, "last_attach", None)
         if ok:
             out["traj"] = self._traj(r.get_interpolated_plan(), getattr(r, "path_buffer_last_tstep", None))
+            self._held_gate(side, out, attach, obstacles, q_start)
+            self._upright(side, out, upright)
         return out
 
     def _goal_waypoints(self, side, waypoints):

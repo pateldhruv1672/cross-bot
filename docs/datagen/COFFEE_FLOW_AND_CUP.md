@@ -324,3 +324,84 @@ jitter). Note: xy 1.48 mm is **just inside** the 1.5 mm tolerance; the lid self-
 **Next (not done):** a tight held-cup collision model (axis-stacked spheres sized to the measured profile instead of the generic
 capped fit), an upright constraint for cup carries, then the serving run again; the slot clearance itself (12 mm) may need the
 slide height/step revisited.
+
+## 8. Round 5 (coordinator package 2026-11-12, fourth): offline only (no Isaac)
+
+All planning numbers below come from `tools/datagen/offline_serve_check.py`: the serve_v1 states (recorded joints and cup
+pose, scene from meta.json) replayed against an **in-process** cuRobo `PlannerService` on the Spark (14 GiB scope, no swap,
+shared :18733 untouched). Evidence: `docs/assets/cup_asset/round5/offline_serve_check_{default,slot_pad3,slots32}.json`.
+
+### 8a. Held-cup collision model (`crossbot/datagen/held_spheres.py`)
+- **Generic fit actually attached** (dumped from the planner): 9 spheres, one of r 63.7 mm; overshoots the brim by 28.6 mm
+  and the base by 14.2 mm. With the attach frame fixed this cannot pass under the portafilter.
+- **Measured-profile model, 16 slots** (5 axis spheres sized to the paper cone + an 11-sphere rim ring, found by search
+  against the measured outer profile): every surface point within **2.42 mm** of the union (below the 5 mm world padding),
+  overshoot top **6.0** / base **12.1** / radial **4.6 mm**. Attached via `attach_explicit` (caller-supplied spheres,
+  named obstacle disabled as in cuRobo's attach).
+- **Proposal, 32 slots** (`LAYOUT_32`, needs `extra_collision_spheres attached_object: 32` in the robot config, NOT
+  changed): 30 spheres, uncovered 2.46 mm, overshoot top **3.0** / base **4.0 mm**.
+![spheres](../assets/cup_asset/round5/held_cup_spheres.png)
+
+### 8b. Three planner defects found while proving the slide (all fixed, tests)
+1. **`plan_waypoints` never checked the held object:** `attached_object` is in the config's `grasp_contact_link_names`,
+   so disabling the finger contacts for straight segments also disabled the cup/lid collision. Probe: with the cup attached,
+   slides to targets 20 mm inside the machine body and 30 mm inside the drip tray returned success. Now excluded when an
+   object is attached. Every earlier slide/lower/align/seat with an attached object (incl. the lid_v16 align/seat) was
+   planned without held-object collision checking.
+2. **Other-arm spheres included the planning arm's attachment:** both arms share one kinematic model, so after a plan with
+   a held object, `spheres(other, q)` returned phantom held-object spheres at the other arm's TCP (with 32 slots it
+   overflowed the 160-cuboid world cache). The attached link is now excluded.
+3. **Independent held-object clearance gate** (`held_clearance`, `_held_gate`): the held spheres are carried rigidly with
+   the planned tool poses and checked against the (padded, per-obstacle `pad_scale`) boxes; penetration refuses the plan
+   (`held_clearance_violation`). The plan output reports `held_clearance_mm`.
+
+### 8c. Slide-in under the spout: the target, not only the model
+- The outlet is **36.8 mm** in front of the machine-body block; the D00864 rim radius is **37.6 mm**. At serve_v1's target
+  (cup axis on the outlet) the **true cup surface is 3.9-4.2 mm inside the body block**: that target is infeasible for this
+  cup whatever the sphere model.
+- New target for the profile model (`SPOUT_PROFILE`): **14 mm out from the body** along the machine's facing direction and
+  **20 mm above the tray** (was 22). The outlet is then 14 mm off the cup axis, 22 mm inside the 36.1 mm inner rim (fill
+  gate `xy_tol` 22 mm). The vertical room between drip tray and handle is 134 mm: cup 100.2 + model overshoot 18.1 + 2 x 5
+  padding leaves **5.7 mm**, so the 16-slot model passes with ~1.8 mm (top) / 2.1 mm (bottom) to the padded boxes.
+
+| variant | slide at profile target (5 plans) | gate (padded) | model vs unpadded | **true cup vs unpadded** | slide after the upright carry |
+|---|---|---|---|---|---|
+| 16 slots, 5 mm padding (repo default) | **0/5** | - | - | - | 0/3 |
+| 16 slots, machine boxes padded 3 mm | 5/5 | +0.13..+0.32 mm (3 mm pad) | +3.3..+3.4 mm | **9.8..10.3 mm** (machine body) | 3/3 (gate +0.18..+0.21) |
+| 32 slots (proposal), 5 mm padding | 5/5 | **+2.63 mm** | +7.6..+8.1 mm | **9.8..10.3 mm** (machine body) | 3/3 (gate +2.63) |
+| any model, serve_v1 target | 0/5 each | | | **-3.9..-4.2 mm** (into the body) | |
+
+**Real clearance margin** at the new target: the cup's paper surface stays **9.8-10.3 mm** from the unpadded machine body,
+12.4 mm below the handle and 18 mm above the plinth (static check at the target; along the planned path the minimum is the
+same 9.8 mm). With the 16-slot model and full padding cuRobo does not find the 1.8 mm corridor (0/5); it needs either
+the 32-slot model (clean margins at full padding) or 3 mm padding on the machine boxes (thin margins). **Decision needed.**
+
+### 8d. Upright constraint
+cuRobo 0.9 has no path orientation cost (no PoseCostMetric), so: the service measures the held object's tilt along every
+planned path (FK, object up-axis fixed in the tool frame) and refuses paths over **15 deg** (`upright_violation`);
+`carry_plan` then tries straight Cartesian chains at the goal orientation (direct; up-across-down at +2 / +5 cm).
+`TiltGuard` aborts the attempt at runtime if the measured cup tilt exceeds **20 deg** between carry start and release.
+Offline on the serve_v1 carry (start of the recorded carry -> pre-slot pose):
+- free-space plans, tilt measured only: **max tilt 26.8 / 95.2 / 177.1 deg** (default run), 163.2 / 55.2 / 135.4,
+  154.5 / 92.2 / 148.6 (the recorded carry reached 178.8 deg);
+- with the upright check: one default run found a free-space plan at **3.1 deg** (accepted); the other two were refused
+  (77.6 and 85.3 deg) and the Cartesian up-across-down chain planned at **max 2.4 / 2.6 deg**, held clearance 22.3 / 21.5 mm.
+Tests: `tests/test_held_cup_model.py` (model metrics, upright maths, guard, `carry_plan` fallback order, service check).
+
+### 8e. lid_v16 margin
+The verifier's xy is measured at the shared frame **origin** (cup base, 96.5 mm below the seat). lid_v16 after 1.5 s:
+origin xy 1.48 mm, tilt 0.62 deg; at the flange/bead plane the lid axis is **0.19 mm** from the cup axis (dz -0.20 mm).
+96.5 mm x sin 0.62 deg = 1.04 mm: the "thin margin" is the tilt lever, not off-centre seating. During release the origin
+xy moved 0.68 -> 1.17 -> 1.76 -> 1.48 mm while the seat-plane value stayed 0.19-0.20 mm. Spawned seats (check_v7): origin
+offsets 0.25-0.72 mm at tilt 0.04-0.26 deg, z -0.64..-0.83 mm, y bias +0.3 mm (collider asymmetry). Not systematic beyond
+that; a single trial cannot show repeatability. `lid.seat_plane_offset` now records the seat-plane numbers next to the
+unchanged verifier metric (`seat_plane_after_1p5s_mm`); lid_v16 stays verified under the original pre-set metric.
+
+**Proposed (not run) lid repeatability check:** pre-registered before launch; `--task cup_place --variant
+handover_to_tray --indices 0-4 --max-attempts 1 --lid-only` (5 distinct scenes, staged lids 0.11-0.15 m away), one batch,
+no retries or reruns, laptop_isaac_1 with exclusive GPU, own planner :18735 with the fixed service (attached object
+checked in straight segments). Report for each trial: verified closure under the existing metric (origin xy <= 1.5 mm,
+z <= 1 mm, tilt <= 3 deg, after release and after 1.5 s, grippers >= 30 mm away, cup tilt < 5 deg) and the seat-plane
+xy/dz alongside; lift height, time-scaling factors, held clearance per held segment, failure stage. Summary k/5 with all
+values; >= 4/5 would justify the lid in a serving run, fewer = not reliable (no tolerance change after the fact).
+Wall time about 6 min of GPU.

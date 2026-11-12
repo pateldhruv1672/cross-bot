@@ -62,3 +62,16 @@ def test_frame_pose_is_passed_as_world_objects_pose_offset():
     assert m.offsets == [marker]
     m2 = FakeManager(16); attach_capped(m2, None, "carried")
     assert m2.offsets == ["MISSING"]                      # legacy call path unchanged when no frame is given
+
+
+def test_box_sdf_and_held_clearance():
+    import numpy as np
+    from crossbot.datagen.curobo_service import box_sdf, held_clearance, PAD
+    b = {"name": "wall", "pos": [0.0, 0.0, 0.0], "dims": [0.2, 0.1, 0.1], "quat": [0.7071068, 0, 0, 0.7071068]}   # yawed 90 deg
+    assert abs(box_sdf([0.0, 0.15, 0.0], b) - 0.05) < 1e-6 and abs(box_sdf([0.08, 0.0, 0.0], b) - 0.03) < 1e-6
+    assert abs(box_sdf([0.0, 0.0, 0.0], b) + 0.05) < 1e-6
+    T0 = np.eye(4); T1 = np.eye(4); T1[:3, 3] = [-0.06, 0, 0]
+    c = held_clearance([[0.2, 0.0, 0.0, 0.01]], [T0, T1], [b, {"name": "carried", "pos": [0.2, 0, 0], "dims": [1, 1, 1]}])
+    assert c["obstacle"] == "wall" and c["index"] == 1 and abs(c["min_m"] - (0.14 - 0.05 - PAD - 0.01)) < 1e-6
+    c2 = held_clearance([[0.2, 0.0, 0.0, 0.01]], [T0, np.eye(4) @ np.array([[1, 0, 0, -0.17], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]])], [b])
+    assert c2["min_m"] < 0                                                    # moved into the padded wall

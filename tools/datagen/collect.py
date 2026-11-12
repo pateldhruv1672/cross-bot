@@ -29,7 +29,8 @@ from d435i_rig import D435iRig, K as RIG_K
 from envs.tasks.coffee_station_task import CoffeeStationTask
 from crossbot.datagen import config, randomize
 from crossbot.datagen import lid as LIDM
-from crossbot.datagen import fill as FILL, world as W, success
+from crossbot.datagen import fill as FILL
+from crossbot.datagen import held_spheres as HS, world as W, success
 from crossbot.datagen.planner_client import Planner
 from crossbot.hal.episode import EpisodeWriter
 from crossbot.hal.contract import gripper_norm_from_sim
@@ -88,6 +89,7 @@ class Episode:
         self.fill_fraction = a0.get("fillFraction"); self.fill_ml = a0.get("liquid_volume_ml")
         self.fill_source = "sim_payload_variant"; self.fill_dynamic = a0.get("fill") == "dynamic"; self.fill_level_shown = None
         self.brew_log = []
+        self.tilt_guard = HS.TiltGuard()          # active while a cup is carried (carry .. release)
         from crossbot.datagen import machine as MCH
         ms = (cfg["tasks"][job.task]["variants"][job.variant].get("machine_state") or {})
         self.panel = MCH.ButtonPanel(MCH.MachineState(**ms))
@@ -105,6 +107,8 @@ class Episode:
 
     def record(self):
         pose = T.body_pose(self.obj_path) if self.obj_path else None; self.track.append(pose)
+        if pose is not None:
+            self.tilt_guard.check(pose["quat"], self.phase)      # raises HS.TiltAbort -> the attempt fails
         travel = T.button_travel(); self.panel.update(self.k / PHYS_HZ, travel)
         if self.fill_dynamic:
             self.update_brew_fill(pose)
@@ -167,7 +171,9 @@ class Episode:
         if not st.brewing or not g or pose is None:
             return
         dur = MCH.BREW_S[st.brewing]; t = self.k / PHYS_HZ - (st.t_busy_until - dur)
-        under = FILL.cup_under_spout(pose["pos"], success.tilt_deg(pose["quat"]), g["xy"], g["z_base"])
+        # outlet within 22 mm of the cup axis: the D00864 target is 14 mm out from the body (SPOUT_PROFILE) and the outlet
+        # stays >= 14 mm inside the 36.1 mm inner rim
+        under = FILL.cup_under_spout(pose["pos"], success.tilt_deg(pose["quat"]), g["xy"], g["z_base"], xy_tol=0.022)
         if not under:
             if not self.brew_log or self.brew_log[-1].get("event") != "cup_not_under_spout":
                 self.brew_log.append({"t": round(self.k / PHYS_HZ, 3), "event": "cup_not_under_spout", "cup": [round(v, 4) for v in pose["pos"]]})
@@ -249,8 +255,8 @@ def run_pick_place(ep, o=None, goal=None, side=None):
     place = {"pos": [gx, gy, zb + tcp_minus_obj_z], "quat": gq}; pre = {"pos": [gx, gy, zb + tcp_minus_obj_z + 0.08], "quat": gq}
     box = W.object_box(o, name="carried"); box["pos"] = [float(obj_now[0]), float(obj_now[1]), float(obj_now[2]) + box["dims"][2] / 2]
     attach = {"box": box}
-    ep.phase = "carry"
-    r2 = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal=pre, obstacles=obstacles(sc, (o["id"],)), other_spheres=osph, attach=attach)
+    ep.phase = "carry"; ep.tilt_guard.active = True
+    r2 = carry_plan(side, ep.q(side).tolist(), pre, obstacles(sc, (o["id"],)), osph, attach, _upright(ep, side))
     if not r2.get("success"):
         return {"ok": False, "failure": "plan carry: " + str(r2.get("status") or r2.get("error")), "arm": side}
     ep.follow(side, r2["traj"], C.GRIPPER_CLOSED)
@@ -259,7 +265,7 @@ def run_pick_place(ep, o=None, goal=None, side=None):
     if not r3.get("success"):
         return {"ok": False, "failure": "plan descend: " + str(r3.get("status") or r3.get("error")), "arm": side}
     ep.follow(side, r3["traj"], C.GRIPPER_CLOSED)
-    ep.phase = "release"; ep.grip(side, C.GRIPPER_OPEN, 0.6)
+    ep.phase = "release"; ep.tilt_guard.active = False; ep.grip(side, C.GRIPPER_OPEN, 0.6)
     ep.phase = "retreat"
     tcp_now, _, _ = ep.ctl[side].tcp_pose()
     r4 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": [float(tcp_now[0]), float(tcp_now[1]), float(tcp_now[2]) + 0.08], "quat": gq}],
@@ -471,9 +477,50 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
     return g[r["goal_index"]], None
 
 
+def _held_model(o, pos, quat):
+    """Attach payload for a held object. The open D00864 cup gets its measured-profile spheres (crossbot.datagen.
+    held_spheres: 16 spheres, surface within 2.4 mm, top overshoot 6 mm); everything else the padded box fit."""
+    box = W.object_box(o, name="carried"); box["pos"] = [float(pos[0]), float(pos[1]), float(pos[2]) + box["dims"][2] / 2]
+    out = {"box": box}
+    if (o.get("asset") or {}).get("part") == "cup":
+        out["spheres"] = HS.spheres_world(HS.cup_spheres(ACFG), pos, quat)
+    return out
+
+
 def _carry_box(ep, o):
-    obj = T.body_pose(ep.obj_path)["pos"]; box = W.object_box(o, name="carried")
-    box["pos"] = [float(obj[0]), float(obj[1]), float(obj[2]) + box["dims"][2] / 2]; return {"box": box}
+    p = T.body_pose(ep.obj_path); return _held_model(o, p["pos"], p["quat"])
+
+
+def _upright(ep, side):
+    """Held-object up axis in the tool frame from the measured poses (constant while rigidly held)."""
+    _, tq = _tcp(ep, side); return {"axis_tool": HS.up_axis_in_tool(tq, T.body_pose(ep.obj_path)["quat"]), "max_tilt_deg": HS.UPRIGHT_MAX_DEG}
+
+
+def carry_plan(side, q_start, goal, obs, osph, attach, upright):
+    """Collision-free carry that keeps the held cup within upright['max_tilt_deg'] of vertical. cuRobo 0.9 has no path
+    orientation cost: the free-space plan is checked along its path by the service; if it tilts too far (serve_v1: the
+    empty cup went to 179 deg), fall back to straight Cartesian segments at the goal orientation (up to a clear height,
+    across, down to the goal), whose path orientation tolerance is 8 deg."""
+    r = pl.plan_pose(side=side, q_start=list(q_start), goal=goal, obstacles=obs, other_spheres=osph, attach=attach, upright=upright)
+    if r.get("success") or "upright_violation" not in str(r.get("status")):
+        return r
+    tried = []
+    for wps in cartesian_chains(np.asarray(pl.fk(side=side, q=list(q_start))["pos"]), goal):
+        r2 = pl.plan_waypoints(side=side, q_start=list(q_start), waypoints=wps, obstacles=obs, other_spheres=osph, attach=attach, upright=upright)
+        tried.append(str(r2.get("status")))
+        if r2.get("success"):
+            break
+    r2["upright_fallback"] = True; r2["free_space_status"] = r.get("status"); r2["fallback_tried"] = tried
+    return r2
+
+
+def cartesian_chains(p0, goal):
+    """Straight-segment carries at the goal orientation, tried in order: direct; up-across-down with 2 / 5 cm clearance."""
+    g = np.asarray(goal["pos"], float); q = goal["quat"]; out = [[{"pos": g.tolist(), "quat": q}]]
+    for dz in (0.02, 0.05):
+        zs = max(p0[2], g[2]) + dz
+        out.append([{"pos": [float(p0[0]), float(p0[1]), zs], "quat": q}, {"pos": [float(g[0]), float(g[1]), zs], "quat": q}, {"pos": g.tolist(), "quat": q}])
+    return out
 
 
 def _yaw_of(quat_wxyz):
@@ -491,10 +538,27 @@ def _obj_now(ep, o):
 # (0.8, 0.6) to 6.0 mm. The planner picks the first mix whose grasp, carry and slide are all plannable.
 SPOUT_MIXES = W.SPOUT_MIXES
 SPOUT_SLIDE_M = 0.13
+# D00864 with the measured-profile spheres (docs section 8, offline replay of serve_v1): the outlet sits 36.8 mm in front
+# of the machine-body block and the cup rim radius is 37.6 mm, so the cup cannot be centred under the outlet; and the
+# held model needs 100.2 + 6.0 (top) + 12.1 (bottom) mm of the 134 mm between drip tray and portafilter handle plus the
+# 5 mm padding on both. Slide 20 mm above the tray, 14 mm out from the body along the machine's facing direction:
+# straight slide clears the padded boxes by >= 1.6 mm (sphere model); the outlet stays 14 mm off the cup axis, 22 mm
+# inside the inner rim (36.1 mm).
+SPOUT_PROFILE = {"drop_m": 0.020, "away_m": 0.014}
 
 
 def _spout_dir(side, goal_xy, mix):
     return W.spout_approach_dir(geo["machine"], geo["arm_bases"][side], goal_xy, mix)
+
+
+def spout_targets(spout_xy, z_base, off, dt, machine_dir, profile=False):
+    """In-slot target for the cup: (spot = cup-frame origin target, ins = TCP insert pose, pre = TCP 13 cm before it,
+    drop = slide height above the tray). profile=True: D00864 profile-sphere model (SPOUT_PROFILE)."""
+    drop = SPOUT_PROFILE["drop_m"] if profile else SPOUT_DROP_M
+    md = np.r_[np.asarray(machine_dir, float)[:2], 0.0]; md = md / max(np.linalg.norm(md), 1e-9)
+    spot = np.array([spout_xy[0], spout_xy[1], z_base + drop]) + (SPOUT_PROFILE["away_m"] * md if profile else 0.0)
+    ins = spot + np.asarray(off, float); pre = ins - SPOUT_SLIDE_M * np.asarray(dt, float)
+    return spot, ins, pre, drop
 
 
 def _tool_axis(cand):
@@ -508,20 +572,21 @@ def run_to_spout(ep, o=None, goal=None, side=None):
     sc = ep.sc; goal = goal or sc["goal"]; o = o or sc["objects"][0]; side = side or goal.get("arm") or "left"; other = "right" if side == "left" else "left"
     osph = pl.spheres(side=other, q=ep.q(other).tolist())
     obs = W.static_obstacles(geo) + W.fixture_obstacles(sc) + [W.object_box(x) for x in sc["objects"] if x["id"] != o["id"]]
-    spot = np.array([goal["xy"][0], goal["xy"][1], goal["z_base"] + SPOUT_DROP_M]); lift = 0.05; tried = []
+    profile = (o.get("asset") or {}).get("part") == "cup"; lift = 0.05; tried = []
     for mix in SPOUT_MIXES:
         d = _spout_dir(side, goal["xy"], mix); theta = math.atan2(d[1], d[0])
 
         def accept(r, cand, mix=mix):
             """Before moving: is carry -> pre-slot -> slide-in plannable from the end of this grasp's lift?"""
             dt = _tool_axis(cand); off = np.asarray(cand["pos"], float) - np.asarray(o["pos"], float)
-            ins = spot + off; pre = ins - SPOUT_SLIDE_M * dt
-            box = W.object_box(o, name="carried"); box["pos"][2] += lift
+            _, ins, pre, _ = spout_targets(goal["xy"], goal["z_base"], off, dt, _machine_dir(), profile)
+            held = _held_model(o, [o["pos"][0], o["pos"][1], o["pos"][2] + lift], W.yaw_quat(o["yaw_deg"]))
             q0 = r["lift"]["q"][-1]
-            r2 = pl.plan_pose(side=side, q_start=list(q0), goal={"pos": pre.tolist(), "quat": cand["quat"]}, obstacles=obs, other_spheres=osph, attach={"box": box})
+            up = {"axis_tool": HS.up_axis_in_tool(cand["quat"], W.yaw_quat(o["yaw_deg"])), "max_tilt_deg": HS.UPRIGHT_MAX_DEG}
+            r2 = carry_plan(side, q0, {"pos": pre.tolist(), "quat": cand["quat"]}, obs, osph, held, up)
             if not r2.get("success"):
                 return False, f"precheck carry {mix}: " + str(r2.get("status") or r2.get("error"))
-            r3 = pl.plan_waypoints(side=side, q_start=list(r2["traj"]["q"][-1]), waypoints=[{"pos": ins.tolist(), "quat": cand["quat"]}], obstacles=obs, other_spheres=osph, attach={"box": box})
+            r3 = pl.plan_waypoints(side=side, q_start=list(r2["traj"]["q"][-1]), waypoints=[{"pos": ins.tolist(), "quat": cand["quat"]}], obstacles=obs, other_spheres=osph, attach=held)
             if not r3.get("success"):
                 return False, f"precheck slide {mix}: " + str(r3.get("status") or r3.get("error"))
             return True, None
@@ -536,9 +601,9 @@ def run_to_spout(ep, o=None, goal=None, side=None):
         return {"ok": False, "failure": "no plannable diagonal approach: " + "; ".join(str(t["error"]) for t in tried), "arm": side, "mix_tried": tried}
     gq = cand["quat"]; dt = _tool_axis(cand)
     tcp, _ = _tcp(ep, side); off = tcp - np.asarray(T.body_pose(ep.obj_path)["pos"])
-    ins = spot + off; pre = ins - SPOUT_SLIDE_M * dt
-    ep.phase = "carry"
-    r2 = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": pre.tolist(), "quat": gq}, obstacles=obs, other_spheres=osph, attach=_carry_box(ep, o))
+    spot, ins, pre, drop = spout_targets(goal["xy"], goal["z_base"], off, dt, _machine_dir(), profile)
+    ep.phase = "carry"; ep.tilt_guard.active = True
+    r2 = carry_plan(side, ep.q(side).tolist(), {"pos": pre.tolist(), "quat": gq}, obs, osph, _carry_box(ep, o), _upright(ep, side))
     if not r2.get("success"):
         return {"ok": False, "failure": "plan carry: " + str(r2.get("status") or r2.get("error")), "arm": side, "mix": mix}
     ep.follow(side, r2["traj"], C.GRIPPER_CLOSED)
@@ -549,12 +614,12 @@ def run_to_spout(ep, o=None, goal=None, side=None):
     ep.follow(side, r3["traj"], C.GRIPPER_CLOSED)
     tcp_in, _ = _tcp(ep, side)
     ep.phase = "lower"
-    low = ins - np.array([0.0, 0.0, SPOUT_DROP_M - SPOUT_RELEASE_M])
+    low = ins - np.array([0.0, 0.0, drop - SPOUT_RELEASE_M])
     r3b = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": low.tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
     if r3b.get("success"):
         ep.follow(side, r3b["traj"], C.GRIPPER_CLOSED)
     tcp_low, _ = _tcp(ep, side)
-    ep.phase = "release"; ep.grip(side, C.GRIPPER_OPEN, 0.6)
+    ep.phase = "release"; ep.tilt_guard.active = False; ep.grip(side, C.GRIPPER_OPEN, 0.6)
     ep.phase = "slide_out"
     tcp, _ = _tcp(ep, side)
     r4 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - SPOUT_SLIDE_M * dt).tolist(), "quat": gq}], obstacles=obs, other_spheres=osph)
@@ -562,9 +627,11 @@ def run_to_spout(ep, o=None, goal=None, side=None):
         ep.follow(side, r4["traj"], C.GRIPPER_OPEN)
     ep.phase = "settle"; ep.step(int(0.8 * PHYS_HZ))
     s = cfg["tasks"]["cup_place"]["success"]
-    chk = success.placed(ep.track[-12:], goal["xy"], goal["z_base"], s["pos_tol_m"], s["upright_tol_deg"], s["stable_s"], ep.grip_closed[-12:], REC_HZ)
+    chk = success.placed(ep.track[-12:], spot[:2].tolist(), goal["z_base"], s["pos_tol_m"], s["upright_tol_deg"], s["stable_s"], ep.grip_closed[-12:], REC_HZ)
     ang = math.degrees(math.acos(max(-1.0, min(1.0, float(np.dot(dt, -np.r_[_machine_dir()[:2], 0.0]))))))
     return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side, "slide_out_planned": bool(r4.get("success")),
+            "target": {"model": "profile_spheres" if profile else "box_fit", "drop_m": drop, "cup_axis_to_outlet_mm": round(float(np.linalg.norm(spot[:2] - np.asarray(goal["xy"]))) * 1000, 1),
+                       "carry_upright_fallback": bool(r2.get("upright_fallback")), "carry_max_tilt_deg": r2.get("max_tilt_deg"), "slide_held_clearance_mm": r3.get("held_clearance_mm")},
             "approach": {"mix": list(mix), "tool_axis_xy": [round(float(v), 3) for v in dt[:2]], "angle_from_straight_in_deg": round(ang, 1),
                          "tcp_minus_commanded_insert_mm": [round(float(v) * 1000, 1) for v in (np.asarray(tcp_in) - ins)],
                          "lower_planned": bool(r3b.get("success")), "tcp_minus_commanded_lower_mm": [round(float(v) * 1000, 1) for v in (np.asarray(tcp_low) - low)]}, "mix_tried": tried}
@@ -603,8 +670,8 @@ def run_from_spout(ep, o=None, goal=None, side=None):
     ep.follow(side, r2["traj"], C.GRIPPER_CLOSED)
     tcp, _ = _tcp(ep, side); off = tcp - np.asarray(T.body_pose(ep.obj_path)["pos"])
     spot = np.array([goal["xy"][0], goal["xy"][1], goal["z_base"] + 0.003]); place = spot + off; pre = place + np.array([0, 0, 0.06])
-    ep.phase = "carry"
-    r3 = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": pre.tolist(), "quat": gq}, obstacles=obs, other_spheres=osph, attach=_carry_box(ep, o))
+    ep.phase = "carry"; ep.tilt_guard.active = True
+    r3 = carry_plan(side, ep.q(side).tolist(), {"pos": pre.tolist(), "quat": gq}, obs, osph, _carry_box(ep, o), _upright(ep, side))
     if not r3.get("success"):
         return {"ok": False, "failure": "plan carry: " + str(r3.get("status") or r3.get("error")), "arm": side}
     ep.follow(side, r3["traj"], C.GRIPPER_CLOSED)
@@ -613,7 +680,7 @@ def run_from_spout(ep, o=None, goal=None, side=None):
     if not r4.get("success"):
         return {"ok": False, "failure": "plan descend: " + str(r4.get("status") or r4.get("error")), "arm": side}
     ep.follow(side, r4["traj"], C.GRIPPER_CLOSED)
-    ep.phase = "release"; ep.grip(side, C.GRIPPER_OPEN, 0.6)
+    ep.phase = "release"; ep.tilt_guard.active = False; ep.grip(side, C.GRIPPER_OPEN, 0.6)
     tcp, _ = _tcp(ep, side)
     ep.phase = "retreat"
     r5 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - 0.10 * dt).tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
@@ -864,7 +931,11 @@ def run_lid_close(ep, cup_o, side):
     gap = {s_: float(np.linalg.norm(_tcp(ep, s_)[0] - np.asarray(T.body_pose(ep.lid_path)["pos"]) - np.array([0, 0, LID_FRAME_BASE]))) for s_ in ("left", "right")}
     ok = _seated(after) and _seated(later) and drift <= 0.5 and success.tilt_deg(cup_c["quat"]) < 5.0 and min(gap.values()) > 0.03
     ep.lid_state = "verified_closed" if ok else "failed"
+    cp_, lp_ = T.body_pose(ep.obj_path), T.body_pose(ep.lid_path)
+    sp_ = LIDM.seat_plane_offset(cp_["pos"], cp_["quat"], lp_["pos"], lp_["quat"])      # reported only; pass/fail unchanged
     evidence = {"relation_after_release": after, "relation_after_1p5s": later, "drift_mm": round(drift, 2), "tolerance": LID_SEAT_TOL,
+                "seat_plane_after_1p5s_mm": {"xy": round(sp_["xy_m"] * 1000, 2), "dz": round(sp_["dz_m"] * 1000, 2), "origin_xy": round(sp_["origin_xy_m"] * 1000, 2),
+                                             "tilt_deg": round(sp_["tilt_deg"], 2), "note": "xy at the flange/bead plane (96.5 mm); the verifier's xy is at the frame origin"},
                 "both_grippers_away_min_mm": round(min(gap.values()) * 1000, 1), "retention_model": "gravity slip fit (scanned flange over bead, no snap)",
                 "cup_tilt_deg": round(success.tilt_deg(cup_c["quat"]), 2), "privileged_poses": True}
     ep.serving = LIDM.serving_manifest(ok, evidence)
@@ -892,11 +963,12 @@ def run_side_place(ep, o, goal, side, lidded=False):
     tcp, _ = _tcp(ep, side); off = tcp - np.asarray(T.body_pose(ep.obj_path)["pos"])
     place = np.array([goal["xy"][0], goal["xy"][1], goal["z_base"] + 0.003]) + off; pre = place + np.array([0, 0, 0.06])
     box = _carry_box(ep, o)
-    if lidded:
+    if lidded:      # the profile spheres do not include the lid: box fit for the lidded cup
+        box.pop("spheres", None)
         box["box"]["dims"][2] = LIDDED_H + 0.005; box["box"]["pos"][2] = T.body_pose(ep.obj_path)["pos"][2] + box["box"]["dims"][2] / 2
     obs = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + [W.object_box(x) for x in ep.sc["objects"] if x.get("role") == "distractor"]
-    ep.phase = "carry"
-    r2 = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": pre.tolist(), "quat": gq}, obstacles=obs, other_spheres=osph, attach=box)
+    ep.phase = "carry"; ep.tilt_guard.active = True
+    r2 = carry_plan(side, ep.q(side).tolist(), {"pos": pre.tolist(), "quat": gq}, obs, osph, box, _upright(ep, side))
     if not r2.get("success"):
         return {"ok": False, "failure": "plan carry: " + str(r2.get("status") or r2.get("error")), "arm": side}
     ep.follow(side, r2["traj"], C.GRIPPER_CLOSED)
@@ -905,7 +977,7 @@ def run_side_place(ep, o, goal, side, lidded=False):
     if not r3.get("success"):
         return {"ok": False, "failure": "plan descend: " + str(r3.get("status") or r3.get("error")), "arm": side}
     ep.follow(side, r3["traj"], C.GRIPPER_CLOSED)
-    ep.phase = "release"; ep.grip(side, C.GRIPPER_OPEN, 0.6)
+    ep.phase = "release"; ep.tilt_guard.active = False; ep.grip(side, C.GRIPPER_OPEN, 0.6)
     tcp, _ = _tcp(ep, side)
     ep.phase = "retreat"
     r4 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - 0.10 * dt).tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
@@ -961,7 +1033,7 @@ def run_lift_hold(ep, hold_s=3.0, lift=0.05):
     r = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": place.tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
     if r.get("success"):
         ep.follow(side, r["traj"], C.GRIPPER_CLOSED)
-    ep.phase = "release"; ep.grip(side, C.GRIPPER_OPEN, 0.6)
+    ep.phase = "release"; ep.tilt_guard.active = False; ep.grip(side, C.GRIPPER_OPEN, 0.6)
     tcp, _ = _tcp(ep, side); dt = _tool_axis(cand)
     ep.phase = "retreat"
     r2 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - 0.10 * dt).tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)

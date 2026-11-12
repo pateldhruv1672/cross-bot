@@ -1,0 +1,860 @@
+{
+ "episode": "/tmp/serve_v1",
+ "side": "left",
+ "variant": "default",
+ "A": {
+  "state_step": 193,
+  "phase": "carry",
+  "cup_pos": [
+   -0.5407509803771973,
+   0.03461039811372757,
+   0.9633351564407349
+  ],
+  "ins_tcp": [
+   -0.6334251526736399,
+   -0.04933941031496071,
+   1.0367804467760187
+  ],
+  "tcp_to_ins_mm": [
+   -92.6,
+   -92.0,
+   1.3
+  ],
+  "models": {
+   "box_fit@serve_v1_target": {
+    "runs": [
+     {
+      "success": false,
+      "status": "none",
+      "held_clearance_mm": null,
+      "held_clearance_obstacle": null
+     },
+     {
+      "success": false,
+      "status": "none",
+      "held_clearance_mm": null,
+      "held_clearance_obstacle": null
+     },
+     {
+      "success": false,
+      "status": "none",
+      "held_clearance_mm": null,
+      "held_clearance_obstacle": null
+     },
+     {
+      "success": false,
+      "status": "none",
+      "held_clearance_mm": null,
+      "held_clearance_obstacle": null
+     },
+     {
+      "success": false,
+      "status": "none",
+      "held_clearance_mm": null,
+      "held_clearance_obstacle": null
+     }
+    ],
+    "target_tcp": [
+     -0.6334251526736399,
+     -0.04933941031496071,
+     1.0367804467760187
+    ],
+    "drop_mm": 22.0,
+    "attach_info": {
+     "slots": 16,
+     "requested": 16,
+     "fitted": 9,
+     "retries": 0
+    },
+    "at_target": {
+     "model_vs_padded_mm": {
+      "machine_machine_body": -31.7,
+      "machine_portafilter": -21.2,
+      "machine_portafilter_handle": -17.2,
+      "machine_base_plinth": 1.1
+     },
+     "cup_vs_unpadded_mm": {
+      "machine_machine_body": -4.2,
+      "machine_portafilter_handle": 10.4,
+      "machine_portafilter": 11.0,
+      "machine_base_plinth": 20.1
+     }
+    },
+    "cup_axis_to_outlet_mm": 0.0,
+    "spheres_world_at_start": [
+     [
+      -0.54058,
+      0.03366,
+      1.02845,
+      0.06372
+     ],
+     [
+      -0.51182,
+      0.01785,
+      0.97891,
+      0.02774
+     ],
+     [
+      -0.51282,
+      0.07837,
+      1.06613,
+      0.01149
+     ],
+     [
+      -0.49774,
+      0.00902,
+      1.06318,
+      0.01244
+     ],
+     [
+      -0.52318,
+      0.06238,
+      0.98079,
+      0.03037
+     ],
+     [
+      -0.56843,
+      0.05104,
+      0.98018,
+      0.03162
+     ],
+     [
+      -0.5871,
+      0.06278,
+      1.06695,
+      0.01055
+     ],
+     [
+      -0.55534,
+      0.0075,
+      0.9803,
+      0.03196
+     ],
+     [
+      -0.56829,
+      -0.01131,
+      1.06671,
+      0.00967
+     ]
+    ]
+   },
+   "profile_spheres@serve_v1_target": {
+    "runs": [
+     {
+      "success": false,
+      "status": "none",
+      "held_clearance_mm": null,
+      "held_clearance_obstacle": null
+     },
+     {
+      "success": false,
+      "status": "none",
+      "held_clearance_mm": null,
+      "held_clearance_obstacle": null
+     },
+     {
+      "success": false,
+      "status": "none",
+      "held_clearance_mm": null,
+      "held_clearance_obstacle": null
+     },
+     {
+      "success": false,
+      "status": "none",
+      "held_clearance_mm": null,
+      "held_clearance_obstacle": null
+     },
+     {
+      "success": false,
+      "status": "none",
+      "held_clearance_mm": null,
+      "held_clearance_obstacle": null
+     }
+    ],
+    "target_tcp": [
+     -0.6334251526736399,
+     -0.04933941031496071,
+     1.0367804467760187
+    ],
+    "drop_mm": 22.0,
+    "attach_info": {
+     "slots": 16,
+     "requested": 16,
+     "fitted": 16,
+     "retries": 0,
+     "model": "explicit"
+    },
+    "at_target": {
+     "model_vs_padded_mm": {
+      "machine_machine_body": -11.4,
+      "machine_portafilter_handle": -0.2,
+      "machine_portafilter": 0.4,
+      "machine_base_plinth": 4.1
+     },
+     "cup_vs_unpadded_mm": {
+      "machine_machine_body": -4.2,
+      "machine_portafilter_handle": 10.4,
+      "machine_portafilter": 11.0,
+      "machine_base_plinth": 20.1
+     }
+    },
+    "cup_axis_to_outlet_mm": 0.0,
+    "spheres_world_at_start": [
+     [
+      -0.54148,
+      0.03452,
+      0.98132,
+      0.03007
+     ],
+     [
+      -0.5419,
+      0.03424,
+      0.99381,
+      0.03238
+     ],
+     [
+      -0.54232,
+      0.03396,
+      1.0063,
+      0.03358
+     ],
+     [
+      -0.54273,
+      0.03368,
+      1.01879,
+      0.03478
+     ],
+     [
+      -0.54315,
+      0.0334,
+      1.03128,
+      0.03598
+     ],
+     [
+      -0.56995,
+      0.02755,
+      1.05448,
+      0.014
+     ],
+     [
+      -0.56294,
+      0.01433,
+      1.05441,
+      0.014
+     ],
+     [
+      -0.54991,
+      0.007,
+      1.05468,
+      0.014
+     ],
+     [
+      -0.53498,
+      0.00788,
+      1.0552,
+      0.014
+     ],
+     [
+      -0.52291,
+      0.01669,
+      1.0558,
+      0.014
+     ],
+     [
+      -0.51752,
+      0.03063,
+      1.0563,
+      0.014
+     ],
+     [
+      -0.52052,
+      0.04529,
+      1.05653,
+      0.014
+     ],
+     [
+      -0.53096,
+      0.05599,
+      1.05642,
+      0.014
+     ],
+     [
+      -0.54553,
+      0.05936,
+      1.05601,
+      0.014
+     ],
+     [
+      -0.55961,
+      0.05431,
+      1.05542,
+      0.014
+     ],
+     [
+      -0.56871,
+      0.04245,
+      1.05485,
+      0.014
+     ]
+    ]
+   },
+   "profile_spheres@profile_target": {
+    "runs": [
+     {
+      "success": false,
+      "status": "None",
+      "held_clearance_mm": null,
+      "held_clearance_obstacle": null
+     },
+     {
+      "success": false,
+      "status": "None",
+      "held_clearance_mm": null,
+      "held_clearance_obstacle": null
+     },
+     {
+      "success": false,
+      "status": "None",
+      "held_clearance_mm": null,
+      "held_clearance_obstacle": null
+     },
+     {
+      "success": false,
+      "status": "None",
+      "held_clearance_mm": null,
+      "held_clearance_obstacle": null
+     },
+     {
+      "success": false,
+      "status": "None",
+      "held_clearance_mm": null,
+      "held_clearance_obstacle": null
+     }
+    ],
+    "target_tcp": [
+     -0.6194251526736398,
+     -0.04933941031496071,
+     1.0347804467760184
+    ],
+    "drop_mm": 20.0,
+    "attach_info": {
+     "slots": 16,
+     "requested": 16,
+     "fitted": 16,
+     "retries": 0,
+     "model": "explicit"
+    },
+    "at_target": {
+     "model_vs_padded_mm": {
+      "machine_portafilter_handle": 1.8,
+      "machine_base_plinth": 2.1,
+      "machine_portafilter": 2.4,
+      "machine_machine_body": 2.6
+     },
+     "cup_vs_unpadded_mm": {
+      "machine_machine_body": 9.8,
+      "machine_portafilter_handle": 12.4,
+      "machine_portafilter": 13.1,
+      "machine_base_plinth": 18.1
+     }
+    },
+    "cup_axis_to_outlet_mm": 14.0,
+    "spheres_world_at_start": [
+     [
+      -0.54148,
+      0.03452,
+      0.98132,
+      0.03007
+     ],
+     [
+      -0.5419,
+      0.03424,
+      0.99381,
+      0.03238
+     ],
+     [
+      -0.54232,
+      0.03396,
+      1.0063,
+      0.03358
+     ],
+     [
+      -0.54273,
+      0.03368,
+      1.01879,
+      0.03478
+     ],
+     [
+      -0.54315,
+      0.0334,
+      1.03128,
+      0.03598
+     ],
+     [
+      -0.56995,
+      0.02755,
+      1.05448,
+      0.014
+     ],
+     [
+      -0.56294,
+      0.01433,
+      1.05441,
+      0.014
+     ],
+     [
+      -0.54991,
+      0.007,
+      1.05468,
+      0.014
+     ],
+     [
+      -0.53498,
+      0.00788,
+      1.0552,
+      0.014
+     ],
+     [
+      -0.52291,
+      0.01669,
+      1.0558,
+      0.014
+     ],
+     [
+      -0.51752,
+      0.03063,
+      1.0563,
+      0.014
+     ],
+     [
+      -0.52052,
+      0.04529,
+      1.05653,
+      0.014
+     ],
+     [
+      -0.53096,
+      0.05599,
+      1.05642,
+      0.014
+     ],
+     [
+      -0.54553,
+      0.05936,
+      1.05601,
+      0.014
+     ],
+     [
+      -0.55961,
+      0.05431,
+      1.05542,
+      0.014
+     ],
+     [
+      -0.56871,
+      0.04245,
+      1.05485,
+      0.014
+     ]
+    ]
+   }
+  },
+  "target_geometry": {
+   "spout_xy_to_body_face_mm": 36.8,
+   "cup_rim_radius_mm": 37.55
+  }
+ },
+ "B": {
+  "state_step": 94,
+  "pre_tcp": [
+   -0.5279639380758394,
+   0.043044821154999066,
+   1.0347804467760184
+  ],
+  "recorded_max_cup_tilt_deg": 178.8,
+  "free_space_plans": [
+   {
+    "success": true,
+    "status": "None",
+    "max_tilt_deg": 177.13503003922978,
+    "held_clearance_mm": 10.2
+   },
+   {
+    "success": true,
+    "status": "None",
+    "max_tilt_deg": 95.20800528776833,
+    "held_clearance_mm": 9.5
+   },
+   {
+    "success": true,
+    "status": "None",
+    "max_tilt_deg": 26.778643119865535,
+    "held_clearance_mm": 13.88
+   }
+  ],
+  "upright_carry": {
+   "free_space": {
+    "success": true,
+    "status": "None",
+    "max_tilt_deg": 3.124861504983791,
+    "held_clearance_mm": 16.43
+   }
+  },
+  "slide_in_after_upright_carry@profile_target": [
+   {
+    "success": false,
+    "status": "None",
+    "held_clearance_mm": null,
+    "held_clearance_obstacle": null
+   },
+   {
+    "success": false,
+    "status": "None",
+    "held_clearance_mm": null,
+    "held_clearance_obstacle": null
+   },
+   {
+    "success": false,
+    "status": "None",
+    "held_clearance_mm": null,
+    "held_clearance_obstacle": null
+   }
+  ]
+ },
+ "model_metrics": {
+  "n": 16,
+  "uncovered_max_m": 2.42,
+  "uncovered_p99_m": 2.39,
+  "over_top_m": 6.0,
+  "over_bottom_m": 12.07,
+  "over_radial_m": 4.58
+ },
+ "profile_spheres_cup_frame": [
+  [
+   6e-05,
+   -0.00034,
+   0.018,
+   0.03007
+  ],
+  [
+   6e-05,
+   -0.00034,
+   0.0305,
+   0.03238
+  ],
+  [
+   6e-05,
+   -0.00034,
+   0.043,
+   0.03358
+  ],
+  [
+   6e-05,
+   -0.00034,
+   0.0555,
+   0.03478
+  ],
+  [
+   6e-05,
+   -0.00034,
+   0.068,
+   0.03598
+  ],
+  [
+   0.02661,
+   -0.00034,
+   0.0922,
+   0.014
+  ],
+  [
+   0.0224,
+   0.01402,
+   0.0922,
+   0.014
+  ],
+  [
+   0.01109,
+   0.02381,
+   0.0922,
+   0.014
+  ],
+  [
+   -0.00372,
+   0.02594,
+   0.0922,
+   0.014
+  ],
+  [
+   -0.01732,
+   0.01973,
+   0.0922,
+   0.014
+  ],
+  [
+   -0.02541,
+   0.00714,
+   0.0922,
+   0.014
+  ],
+  [
+   -0.02541,
+   -0.00782,
+   0.0922,
+   0.014
+  ],
+  [
+   -0.01732,
+   -0.0204,
+   0.0922,
+   0.014
+  ],
+  [
+   -0.00372,
+   -0.02662,
+   0.0922,
+   0.014
+  ],
+  [
+   0.01109,
+   -0.02449,
+   0.0922,
+   0.014
+  ],
+  [
+   0.0224,
+   -0.01469,
+   0.0922,
+   0.014
+  ]
+ ],
+ "obstacles": [
+  {
+   "name": "machine_machine_body",
+   "dims": [
+    0.18310880829015547,
+    0.24427325301204822,
+    0.316296052631579
+   ],
+   "pos": [
+    -0.7923633734939759,
+    -0.05744300518134715,
+    1.1016085526315789
+   ],
+   "quat": [
+    0.7071067811865476,
+    0.0,
+    0.0,
+    0.7071067811865475
+   ]
+  },
+  {
+   "name": "machine_group_head",
+   "dims": [
+    0.118860103626943,
+    0.06936385542168674,
+    0.035854934210526324
+   ],
+   "pos": [
+    -0.6338575903614457,
+    -0.05744300518134715,
+    1.123157730263158
+   ],
+   "quat": [
+    0.7071067811865476,
+    0.0,
+    0.0,
+    0.7071067811865475
+   ]
+  },
+  {
+   "name": "machine_control_housing",
+   "dims": [
+    0.1895336787564767,
+    0.11810602409638556,
+    0.1255526315789474
+   ],
+   "pos": [
+    -0.6460431325301205,
+    -0.05744300518134715,
+    1.2042236842105263
+   ],
+   "quat": [
+    0.7071067811865476,
+    0.0,
+    0.0,
+    0.7071067811865475
+   ]
+  },
+  {
+   "name": "machine_touch_panel",
+   "dims": [
+    0.15355440414507773,
+    0.011529397590361447,
+    0.04346052631578945
+   ],
+   "pos": [
+    -0.59163,
+    -0.05744300518134715,
+    1.2235394736842107
+   ],
+   "quat": [
+    0.7071067811865476,
+    0.0,
+    0.0,
+    0.7071067811865475
+   ]
+  },
+  {
+   "name": "machine_water_tank",
+   "dims": [
+    0.15419689119170987,
+    0.1152939759036145,
+    0.28587368421052634
+   ],
+   "pos": [
+    -0.8517913253012048,
+    -0.05744300518134715,
+    1.115371052631579
+   ],
+   "quat": [
+    0.7071067811865476,
+    0.0,
+    0.0,
+    0.7071067811865475
+   ]
+  },
+  {
+   "name": "machine_base_plinth",
+   "dims": [
+    0.2361139896373057,
+    0.3205734939759037,
+    0.043460526315789484
+   ],
+   "pos": [
+    -0.7529009638554217,
+    -0.05744300518134715,
+    0.9217302631578947
+   ],
+   "quat": [
+    0.7071067811865476,
+    0.0,
+    0.0,
+    0.7071067811865475
+   ]
+  },
+  {
+   "name": "machine_drip_tray",
+   "dims": [
+    0.191139896373057,
+    0.07545662650602411,
+    0.02837006578947369
+   ],
+   "pos": [
+    -0.6345606024096385,
+    -0.05744300518134715,
+    0.928671875
+   ],
+   "quat": [
+    0.7071067811865476,
+    0.0,
+    0.0,
+    0.7071067811865475
+   ]
+  },
+  {
+   "name": "machine_portafilter",
+   "dims": [
+    0.10601036269430053,
+    0.06280240963855423,
+    0.03706217105263159
+   ],
+   "pos": [
+    -0.6333889156626505,
+    -0.05744300518134715,
+    1.0957534539473683
+   ],
+   "quat": [
+    0.7071067811865476,
+    0.0,
+    0.0,
+    0.7071067811865475
+   ]
+  },
+  {
+   "name": "machine_portafilter_handle",
+   "dims": [
+    0.04818652849740933,
+    0.0824867469879518,
+    0.0417703947368421
+   ],
+   "pos": [
+    -0.5667433734939759,
+    -0.05744300518134715,
+    1.0975039473684212
+   ],
+   "quat": [
+    0.7071067811865476,
+    0.0,
+    0.0,
+    0.7071067811865475
+   ]
+  },
+  {
+   "name": "machine_steam_knob",
+   "dims": [
+    0.022968911917098458,
+    0.026058313253012052,
+    0.033440460526315795
+   ],
+   "pos": [
+    -0.6300144578313253,
+    0.04880829015544042,
+    1.228428782894737
+   ],
+   "quat": [
+    0.7071067811865476,
+    0.0,
+    0.0,
+    0.7071067811865475
+   ]
+  },
+  {
+   "name": "machine_steam_wand",
+   "dims": [
+    0.0804715025906736,
+    0.008717349397590371,
+    0.17142763157894741
+   ],
+   "pos": [
+    -0.6506830120481928,
+    0.05346632124352333,
+    1.0605625
+   ],
+   "quat": [
+    0.7071067811865476,
+    0.0,
+    0.0,
+    0.7071067811865475
+   ]
+  },
+  {
+   "name": "machine_wand_grip",
+   "dims": [
+    0.02923316062176165,
+    0.01406024096385543,
+    0.041046052631578955
+   ],
+   "pos": [
+    -0.6507298795180723,
+    0.0888834196891192,
+    1.0605625
+   ],
+   "quat": [
+    0.7071067811865476,
+    0.0,
+    0.0,
+    0.7071067811865475
+   ]
+  }
+ ]
+}

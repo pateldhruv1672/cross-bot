@@ -103,6 +103,26 @@ def grasp_ready(measured_tcp, target_tcp, lid_base_z: float, lateral_tol: float,
     return {"ok": bool(ok), "lateral_err_m": lat, "tip_above_lid_base_m": tip, "tip_band_m": list(tip_band), "lateral_tol_m": lateral_tol}
 
 
+# ---- seat-plane offset (round 5 analysis) ---------------------------------------------------------------------------
+SEAT_PLANE_Z = 0.0965       # flange/bead contact height in the shared cup/lid frame (bead 97.2-100.2, flange 93.3-100.4 mm)
+
+
+def seat_plane_offset(cup_pos, cup_quat, lid_pos, lid_quat, axis_xy=(6.2e-5, -3.365e-4), z_plane: float = SEAT_PLANE_Z) -> Dict:
+    """Where the lid's axis point at the seat plane sits relative to the cup's, in the cup frame. The verifier's xy is
+    measured at the shared frame ORIGIN (cup base, 96.5 mm below the seat), where a small tilt adds ~1.7 mm per degree:
+    lid_v16 1.48 mm at the origin = 0.19 mm at the seat with 0.62 deg tilt."""
+    Rc = _R(cup_quat); Rl = _R(lid_quat); p = Rc.T @ (np.asarray(lid_pos, float) - np.asarray(cup_pos, float)); R = Rc.T @ Rl
+    a = np.array([axis_xy[0], axis_xy[1], z_plane]); q = R @ a + p
+    return {"xy_m": float(np.hypot(*(q[:2] - a[:2]))), "dz_m": float(q[2] - z_plane), "origin_xy_m": float(np.hypot(*p[:2])),
+            "tilt_deg": math.degrees(math.acos(max(-1.0, min(1.0, float(R[2, 2])))))}
+
+
+def _R(q):
+    w, x, y, z = [float(v) for v in q]
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)], [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                     [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
+
+
 # ---- carry with the lid held (round 4) -----------------------------------------------------------------------------
 # lid_v15 trace (15 Hz): the lid stayed at 1.1-1.2 deg to the tool axis (no slip in the pinch) while the TCP reached
 # v_xy 0.46 m/s, a_xy 2.5 m/s^2 and a tool rotation rate of 24-33 deg/s, then escaped in the frame where v_xy was

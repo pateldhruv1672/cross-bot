@@ -79,3 +79,24 @@ def test_hold_lead_bound_from_v13():
     assert abs(L.hold_lead_bound(17.0) - 0.01) < 1e-12              # same taper as v13: half its lead
     assert 0.024 < L.hold_lead_bound(L.TAPER_DEG["dome"]) < 0.026
     assert L.LID_HOLD_LEAD == 0.02 and L.LID_HOLD_LEAD > 0.01       # firmer than lid_v15, inside the bound
+
+
+def test_seat_plane_offset_separates_tilt_from_centring():
+    ax = (6.2e-5, -3.365e-4)
+    # lid rotated 0.62 deg about a horizontal axis through the seat-plane axis point: origin moves ~1.04 mm, seat point 0
+    th = math.radians(0.62); q = [math.cos(th / 2), math.sin(th / 2), 0, 0]; R = L._R(q)
+    a = np.array([ax[0], ax[1], L.SEAT_PLANE_Z]); p = a - R @ a                       # keeps the seat point fixed
+    r = L.seat_plane_offset([0, 0, 0], [1, 0, 0, 0], p, q)
+    assert r["xy_m"] < 1e-9 and abs(r["origin_xy_m"] - L.SEAT_PLANE_Z * math.sin(th)) < 2e-5 and abs(r["tilt_deg"] - 0.62) < 1e-6
+    r2 = L.seat_plane_offset([1.0, 2.0, 0.9], [1, 0, 0, 0], [1.0007, 2.0, 0.9], [1, 0, 0, 0])   # pure 0.7 mm shift
+    assert abs(r2["xy_m"] - 0.0007) < 1e-9 and abs(r2["origin_xy_m"] - 0.0007) < 1e-9
+
+
+def test_seat_plane_offset_on_recorded_lid_v16_pose():
+    """lid_v16 after 1.5 s (poses from the recorded episode): origin xy 1.48 mm, seat plane 0.19 mm, tilt 0.62 deg."""
+    import json
+    from pathlib import Path
+    f = Path(__file__).resolve().parents[1] / "docs/assets/cup_asset/round5/lid_v16_final_poses.json"
+    d = json.loads(f.read_text())
+    r = L.seat_plane_offset(d["cup"]["pos"], d["cup"]["quat"], d["lid"]["pos"], d["lid"]["quat"])
+    assert abs(r["origin_xy_m"] * 1000 - 1.48) < 0.01 and abs(r["xy_m"] * 1000 - 0.19) < 0.02 and abs(r["tilt_deg"] - 0.62) < 0.01
