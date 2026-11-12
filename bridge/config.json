@@ -1,0 +1,36 @@
+{
+ "laptop": {
+  "host": "IDS-TWIN-LAB-02",
+  "tailscale_ip": "100.67.93.12",
+  "user": "Dhruv",
+  "repo": "%USERPROFILE%\\robotics\\xarm_bimanual",
+  "isaac_sim_path": "C:\\isaac-sim",
+  "episodes_dir": "%USERPROFILE%\\robotics\\xarm_episodes",
+  "ssh_key": "%USERPROFILE%\\.ssh\\id_ed25519_spark"
+ },
+ "spark": {
+  "host": "promaxgb10-f3ba",
+  "tailscale_ip": "100.104.2.79",
+  "user": "digital-twin-admin",
+  "ssh_host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHbqBBOVmG/Sc8eWoqw92iQloFRKTkk5GaxTO+fwZv0k",
+  "repo": "/home/digital-twin-admin/Dhruv/xarm_bimanual",
+  "inbox": "/home/digital-twin-admin/Dhruv/sim_bridge/inbox",
+  "datasets": "/home/digital-twin-admin/Dhruv/sim_bridge/datasets",
+  "checkpoint_dir": "/home/digital-twin-admin/Dhruv/checkpoints/cloak_vla",
+  "cloak_repo": "/home/digital-twin-admin/Dhruv/cloak",
+  "policy_port": 8000
+ },
+ "ros": {
+  "distro": "jazzy",
+  "rmw": "rmw_fastrtps_cpp",
+  "domain_id": 43
+ },
+ "link": {
+  "kind": "tailscale (wireless laptop, relayed via DERP when no direct path)",
+  "measured_2026_11_11": {
+   "scp_up_MBps": 2.11,
+   "scp_down_MBps": 2.71,
+   "rtt_ms": "18-24"
+  }
+ }
+}
