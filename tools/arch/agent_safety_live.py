@@ -58,6 +58,7 @@ def run_one(name, guarded, llm, max_steps):
     tr = TaskRunner("coffee_lab", use_agentcanvas=False)
     w = tr.world
     robot, goal, probe = SCENARIOS[name](w)
+    w._emitted.pop(robot, None)        # setup moves went through world.execute: let the agent observe the full state once
     body = Body(WorldBackend(w), robot)
     for r in tr.agents:                                       # the other robots report what they see first
         if r != robot:

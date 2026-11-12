@@ -130,7 +130,8 @@ class RetryGuard:
                     rec = {"n": 0}
                 st["records"][k] = {"n": rec["n"] + 1, "digest": digest, "reason": reason}
         if st["suppressed"] >= self.p.max_suppressed:
-            return st, f"{st['suppressed']} proposals were suppressed by the retry limit; the planner keeps choosing actions that already failed"
+            return st, (f"{st['suppressed']} proposals were not executed (suppressed by the retry limit or refused as invalid); "
+                        "the planner keeps choosing actions that already failed or cannot be valid")
         if st["consecutive"] >= self.p.max_consecutive_failures:
             return st, f"{st['consecutive']} consecutive failed or suppressed actions without a success (last: {reason})"
         return st, None
