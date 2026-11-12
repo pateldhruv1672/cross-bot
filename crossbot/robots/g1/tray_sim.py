@@ -506,6 +506,7 @@ for e in ENV:
             e["cv"] = view.create_rigid_contact_view(e["tray_path"], filter_patterns=_flt)
             e["cv_split"] = len(_hb["left"])
             e["cv_n"] = (len(_hb["left"]), len(_hb["right"]))
+            e["cv_names"] = [p_.rsplit("/", 1)[-1] for p_ in _flt]
     except Exception as ex:  # noqa: BLE001
         e["contact_err"] = f"contact view: {ex}"
     e["body"] = np.array([e["dof"][n] for n in M.BODY_JOINTS])
@@ -1243,6 +1244,9 @@ def apply_push(e):
         art.set_root_velocities(f32(vel), IDX0)
 
 
+GRASP_LOG_PHASES = ("pre", "in", "close", "lift", "grasp_refused")
+
+
 def log(e, t, tr, R, lt, T_tray, cmd, out):
     rec = {"t": round(t, 3), "phase": e["phase"], "pelvis": tr[:3].tolist(), "pelvis_up": float(R[2, 2]),
            "cmd": [cmd.vx, cmd.vy, cmd.wz], "tray": T_tray[:3, 3].tolist(), "tray_up": T_tray[:3, 2].tolist(),
@@ -1263,7 +1267,7 @@ def log(e, t, tr, R, lt, T_tray, cmd, out):
                                           for n in (f"{s_}_wrist_roll_joint", f"{s_}_wrist_pitch_joint", f"{s_}_wrist_yaw_joint")] for s_ in ("left", "right")}
         except Exception:  # noqa: BLE001
             pass
-        if e["phase"].startswith("p_") or e["phase"] in ("retreat_blocked", "retreat_stopped", "placed_done"):
+        if e["phase"].startswith("p_") or e["phase"] in ("retreat_blocked", "retreat_stopped", "placed_done") or e["phase"] in GRASP_LOG_PHASES:
             _qa = npy(e["art"].get_dof_positions())[0]
             rec["q_body"] = [round(float(_qa[i]), 4) for i in e["body"]]
             rec["q_hand"] = [round(float(_qa[i]), 4) for i in e["hand"]]
@@ -1273,6 +1277,9 @@ def log(e, t, tr, R, lt, T_tray, cmd, out):
                 M_ = npy(e["cv"].get_contact_force_matrix(1.0 / 200))[0]       # (filters, 3) N on the tray
                 k_ = e["cv_split"]
                 rec["tray_contact_N"] = {"left": np.round(M_[:k_].sum(0), 2).tolist(), "right": np.round(M_[k_:].sum(0), 2).tolist()}
+                if e["phase"] in GRASP_LOG_PHASES and e.get("cv_names"):
+                    # per-link contact (which finger / palm link touches the tray), grasp phases only
+                    rec["contact_links"] = {n_: np.round(M_[i_], 2).tolist() for i_, n_ in enumerate(e["cv_names"]) if float(np.linalg.norm(M_[i_])) > 0.2}
                 e["last_contact"] = {"left": M_[:k_].sum(0), "right": M_[k_:].sum(0)}; e["last_contact_t"] = t
             except Exception as ex:  # noqa: BLE001
                 e["contact_err"] = f"contact read: {ex}"; e["cv"] = None
