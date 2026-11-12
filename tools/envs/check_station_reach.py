@@ -248,10 +248,12 @@ try:
                     lab = name[len("button_"):]
                     for _ in range(a.updates):
                         ctl[s].step(p + ap_dir * (0.012 + a.press_mm / 1000), q); app.update()   # press_mm past the cap surface along -normal
-                    dz, pressed = cs.button_states(stage, "/World/Magnifica/asset")[lab]
+                    allb = cs.button_states(stage, "/World/Magnifica/asset")
+                    dz, pressed = allb[lab]
                     tcp = ctl[s].tcp_pose()[0]
                     nrm = np.array(f["button_normal"]); facep = np.array(f["button_face_point"])
                     rec["press"] = {"displacement_mm": round(1000 * dz, 2), "pressed": bool(pressed),
+                                    "neighbours_max_mm": round(1000 * max(abs(v[0]) for k_, v in allb.items() if k_ != lab), 2),
                                     "tcp_to_face_mm": round(1000 * float(np.dot(tcp - facep, nrm)), 1),
                                     "tcp_lateral_err_mm": round(1000 * float(np.linalg.norm((tcp - np.array(f["buttons"][lab])) - np.dot(tcp - np.array(f["buttons"][lab]), nrm) * nrm)), 1)}
                     if not a.headless and (name + "_press", s) in SNAPS:
