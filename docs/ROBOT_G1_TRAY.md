@@ -349,3 +349,88 @@ This gives six robots: seeds 0-2 with `rigid_half`+centre and the same seeds wit
 place-accounting fixes. Pre-registered pass for the fix: across the three seeds, median carry tilt is at most 4 deg and the
 spill proxy is below 1, versus the legacy arm; place error is at most 20 mm in x and y in at least 5 of 6 robots (not a
 claim about perception). A perceived (`--perceive closed`) rerun comes only after that, and remains one sample.
+
+
+## dev23: payload model A/B, one planned batch (2026-11-12, evaluation-only)
+
+**Result: the corrected payload model failed the pre-registered per-seed criterion (0 of 3 seeds).** It removed most of the hold
+roll and brought the spill proxy below 1 on two of three seeds. It also lowered the carried tray by about 30 mm, and two of its
+three placements were ruined during the retreat. The legacy group failed too: spill proxy on all three seeds, and placement
+within 20 mm on none.
+
+Source: local commit `9ddab70` (branch g1/tray-carry rebased on main 76ca8b2, not pushed).
+Command: `G1_TRAY_MEM_GB=20 crossbot/robots/g1/run_tray_sim.sh --tray flat --scenario place --speed 0.15 --place-d 0.5 --seeds 3
+--variants after --payload-ab --payload-split support --payload-com layout --cups-visual mesh --video --episode --max-sim 60`.
+- **Machine:** visible Spark window, systemd scope MemoryMax 20 GiB, no swap, MemAvailable 34.4 GiB at launch. Slot `spark_isaac`
+  was claimed, then released after the process exited. Six robots, seeds 0-2, each seed once per model. One batch, not repeated.
+- **Evaluation only:** standalone mechanics harness. Privileged grasp pose, approach, carry target, destination fixture, drop
+  height and layout CoM. No ActuatorGate or readiness path; nothing here is deployable.
+- **Cups:** identical to dev22 (cylinder physics, SimReady mug visuals verified against the content lock). This is **not** a
+  validation of the D00864 cup or of the new fill states.
+
+![dev23 actual visible frames](assets/g1_tray/payload_ab_dev23/inspection.jpg)
+
+Real frames from `runs/g1_tray/payload_ab_dev23/video.mp4`, five of the six robots in view, far camera (not generated).
+- Hold after the lift, with the grey pick stands.
+- Carrying toward the teal destination stands.
+- Trays lowered onto them.
+- During the retreat one tray is pushed sideways.
+- At the end one tray and its red and white cups lie on the floor next to a robot (k4 per the trace); the others rest on their stands.
+Which image robot is which trace key is not labelled in the video.
+
+![dev23 recorded traces](assets/g1_tray/payload_ab_dev23/traces.png)
+
+Plotted from the recorded `trace.json` (sim state; contact forces from a PhysX rigid-contact view filtered by the 19 + 19 hand
+bodies). Panels: tray tilt; right wrist height in the tray frame; vertical hand-to-tray force per hand. Red dashed = legacy,
+blue = corrected.
+
+| seed | group | carry tilt median / max | spill proxy | final place dx, dy | per-seed pass |
+|---|---|---|---|---|---|
+| 0 | legacy `rigid_half` + centre CoM | 7.97 / 9.6 deg | 1.278 FAIL | +24.9, -24.4 mm FAIL | - |
+| 1 | legacy | 9.32 / 10.4 deg | 1.254 FAIL | +25.8, +7.4 mm FAIL | - |
+| 2 | legacy | 8.28 / 9.8 deg | 1.283 FAIL | +20.5, -12.6 mm FAIL | - |
+| 0 | corrected `support` + layout CoM | 2.34 / 3.81 deg | 0.971 | +24.5, **-98.3** mm, yaw 19 deg FAIL | **no** |
+| 1 | corrected | 3.23 / 4.75 deg | 0.951 | **tray fell off the stand to the floor** | **no** |
+| 2 | corrected | 5.80 / 8.66 deg | 1.151 FAIL | +31.6, -9.2 mm FAIL | **no** |
+
+Group summary:
+- Legacy: spill 0/3, place 0/3, median of median tilt 8.3 deg.
+- Corrected: per-seed pass 0/3, spill 2/3, place 0/3, median of median tilt 3.2 deg. That meets the 4 deg tilt target as a group,
+  but seed 2 is 5.8 deg.
+
+Paired change (corrected minus legacy, seeds 0/1/2):
+- median tilt -5.6 / -6.1 / -2.5 deg;
+- spill -0.31 / -0.30 / -0.13;
+- right wrist height in the tray frame +43 / +39 / +42 mm (the right hand stays under the floor, -12..-17 mm, instead of
+  dropping to -51..-59 mm);
+- carried tray height -30 / -30 / -32 mm.
+
+What the telemetry shows ([evaluation.json](assets/g1_tray/payload_ab_dev23/evaluation.json),
+[summary.json](assets/g1_tray/payload_ab_dev23/summary.json)):
+- **Load split is physical, not commanded.** Measured hand-to-tray vertical force is about 13-14 N left and 8-9 N right in both
+  groups (about 61/39). The model only changes how the arms resist it.
+- **Roll fix confirmed in this batch.** The right wrist roll tracking error goes from +120..+123 mrad (legacy) to -17..+3 mrad.
+- **New side effect: the tray rides lower.** Carry height drops to 3-6 mm above the stand-top height (legacy 34-37 mm), with
+  short dips below it. Wrist pitch tracking error changes sign: +35..+44 mrad legacy, -16..-61 mrad corrected. The moment split
+  (palm support assumed 60 mm along the fingers) under-supplies wrist pitch. Not fixed.
+- **Placement failures happened after release, not at lowering.** At the end of release the corrected trays of seeds 0 and 1 sat
+  about +15 mm, -1..-5 mm from the destination centre. In the retreat the left hand was still 9-13 mm under the floor (the
+  lowered "pre" waypoint was unreachable; IK error 21-30 mm). It dragged the tray sideways with up to 14 N: seed 0 moved 94 mm
+  and yawed 19 deg; seed 1 left the stand and fell. The harness steps back without checking that the hands are clear; that is
+  a harness defect, now visible.
+- **Place accounting change (both groups) worked partly.** Legacy final errors are 20-26 mm (dev22: 57.7 mm); stop errors are
+  3-23 mm with a predicted 29-34 mm settle shift.
+
+Telemetry captured:
+- trace.json (11.2 MB, Spark only, sha256 30c9f375…): per tick for all six robots under unique keys, with wrists in the tray
+  frame, wrist tracking errors and hand contact forces.
+- One HAL v1 episode (294 steps, corrected seed 0, `validate_episode` ok, step jitter up to 3 s wall).
+- 294 video frames.
+
+Not done or not claimed:
+- One seed per cell.
+- Privileged CoM and targets.
+- No perception in this batch.
+- Spill is a quasi-static proxy, not fluid.
+- No hardware.
+- The fixes for the two new defects (tray height / wrist pitch, retreat clearance) are not implemented or run.
