@@ -1,14 +1,16 @@
-"""Unitree Go2 flat-terrain velocity policy, run in NumPy.
+"""SIMULATION SURROGATE locomotion for the Unitree Go2 (Isaac Sim / Isaac Lab only), run in NumPy.
+
+This is NOT the controller of the physical Go2 and not an exact twin of it. The real robot walks with Unitree's
+stock onboard Sport-mode controller, which Cross-Bot uses unchanged through ``Move(vx, vy, vyaw)``
+(``crossbot/robots/go2/sport_interface.py``) and never retrains or replaces (user decision 2026-11-12 01:52).
+In simulation that proprietary controller is unavailable, so this Isaac Lab RL policy walks the simulated Go2
+behind the same ``VelocityCommand`` so the stack above locomotion (Nav2, agents, exploration) can run. Its gait,
+limits and failure modes (for example its left in-place turn stall) describe the surrogate only and must not be
+reported as properties of the physical dog.
 
 Policy: Isaac Lab task ``Isaac-Velocity-Flat-Unitree-Go2-v0`` (rsl_rl PPO actor, MLP 48-128-128-128-12, ELU),
-checkpoint iteration 999 published for Isaac Sim 6.0. The weights are exported from the rsl_rl checkpoint into
-``go2_flat_policy.npz`` (W0..W3, b0..b3); this module needs only NumPy, so it runs inside Isaac Sim's Python,
-in a ROS 2 node, or in tests.
-
-Role in Cross-Bot: on the real Go2 the built-in sport-mode controller walks the robot and higher layers send it
-``Move(vx, vy, vyaw)``. In simulation this policy stands in for that controller behind the same velocity
-interface (:class:`VelocityCommand`), so planners, Nav2 and agents call one API in sim and on hardware.
-See docs/ROBOT_GO2.md.
+checkpoint iteration 999 published with the Isaac Sim 6.0 assets, exported to ``go2_flat_policy.npz``. Its weights
+are used as published; no Go2 locomotion training is done in this project.
 
 Everything robot-specific (policy joint order, defaults, gains, rates, command ranges) lives in
 ``go2_flat_velocity.json`` next to this file. The joint order there was read from the Isaac Lab articulation of
@@ -17,27 +19,28 @@ Everything robot-specific (policy joint order, defaults, gains, rates, command r
 from __future__ import annotations
 
 import json
-import math
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Mapping, Sequence
+from typing import Sequence
 
 import numpy as np
 
+from crossbot.robots.go2.sport_interface import (  # noqa: F401  (re-exported for callers)
+    SPORT_MOVE_API_ID, SPORT_STOP_MOVE_API_ID, VelocityCommand,
+)
+
+ROLE = "simulation_surrogate"  # not the physical Go2 controller; see module docstring
 DESCRIPTOR_PATH = Path(__file__).with_name("go2_flat_velocity.json")
 DEFAULT_WEIGHTS_PATH = Path.home() / "Dhruv" / "policies" / "go2" / "go2_flat_policy.npz"
 
-# Motor index order of the real Go2 in unitree_go/msg/LowState.motor_state and LowCmd.motor_cmd
-# (unitree_sdk2 and unitree_ros2): leg order FR, FL, RR, RL, each hip, thigh, calf.
+# Motor index order of the real Go2 in unitree_go/msg/LowState.motor_state (unitree_sdk2 / unitree_ros2): legs FR,
+# FL, RR, RL, each hip, thigh, calf. Used only to map joint states by name; Cross-Bot never sends LowCmd to the
+# physical robot (its stock controller stays in charge).
 GO2_SDK_MOTOR_ORDER: tuple[str, ...] = (
     "FR_hip_joint", "FR_thigh_joint", "FR_calf_joint",
     "FL_hip_joint", "FL_thigh_joint", "FL_calf_joint",
     "RR_hip_joint", "RR_thigh_joint", "RR_calf_joint",
     "RL_hip_joint", "RL_thigh_joint", "RL_calf_joint",
 )
-
-SPORT_MOVE_API_ID = 1008  # unitree SportClient::Move, request on rt/api/sport/request
-SPORT_STOP_MOVE_API_ID = 1003  # SportClient::StopMove
 
 OBS_DIM = 48
 ACT_DIM = 12
@@ -77,41 +80,11 @@ def projected_gravity(quat_wxyz: Sequence[float]) -> np.ndarray:
     return quat_rotate_inverse(quat_wxyz, (0.0, 0.0, -1.0))
 
 
-@dataclass(frozen=True)
-class VelocityCommand:
-    """Body-frame velocity command, the same three numbers as the real Go2 ``SportClient.Move(vx, vy, vyaw)``.
-
-    vx: forward m/s, vy: left m/s, wz: yaw rate rad/s (counter-clockwise positive), all in the base yaw frame.
-    """
-
-    vx: float = 0.0
-    vy: float = 0.0
-    wz: float = 0.0
-
-    @classmethod
-    def from_twist(cls, linear_x: float, linear_y: float, angular_z: float) -> "VelocityCommand":
-        """From a ROS geometry_msgs/Twist on /cmd_vel (REP 103: x forward, y left, z up)."""
-        return cls(float(linear_x), float(linear_y), float(angular_z))
-
-    def clamped(self, ranges: Mapping[str, Sequence[float]]) -> "VelocityCommand":
-        def clip(v: float, r: Sequence[float]) -> float:
-            if not math.isfinite(v):
-                return 0.0
-            return float(min(max(v, r[0]), r[1]))
-
-        return VelocityCommand(clip(self.vx, ranges["vx"]), clip(self.vy, ranges["vy"]), clip(self.wz, ranges["wz"]))
-
-    def as_array(self) -> np.ndarray:
-        return np.array([self.vx, self.vy, self.wz], dtype=np.float64)
-
-    def to_sport_request(self) -> dict:
-        """The request the real robot receives: unitree_api/msg/Request on /api/sport/request,
-        header.identity.api_id 1008 with JSON parameter {"x": vx, "y": vy, "z": vyaw}."""
-        return {"api_id": SPORT_MOVE_API_ID, "parameter": json.dumps({"x": self.vx, "y": self.vy, "z": self.wz})}
-
-
 class Go2FlatVelocityPolicy:
-    """Stateful runner for the Go2 flat velocity policy (keeps ``last_action`` between 50 Hz steps)."""
+    """SIMULATION SURROGATE: stateful runner for the Isaac Lab Go2 flat velocity policy (keeps ``last_action``
+    between 50 Hz steps). Simulation only; the physical Go2 uses its stock Sport-mode controller."""
+
+    role = ROLE
 
     def __init__(self, weights_path: str | Path | None = None, descriptor: dict | None = None):
         self.descriptor = descriptor if descriptor is not None else load_descriptor()
@@ -199,3 +172,7 @@ class Go2FlatVelocityPolicy:
         max_eff = np.minimum(sat * (1.0 - v / vmax), lim)
         min_eff = np.maximum(sat * (-1.0 - v / vmax), -lim)
         return np.clip(tau, min_eff, max_eff)
+
+
+# Explicit alias for new code, so call sites read as what this is.
+Go2SimSurrogatePolicy = Go2FlatVelocityPolicy

@@ -1,4 +1,6 @@
-"""Physics check of the Go2 flat velocity policy inside the real Isaac Lab task.
+"""Physics check of the Go2 SIMULATION SURROGATE (Isaac Lab flat velocity policy) inside the real Isaac Lab task.
+
+Results describe the surrogate in simulation only, not the stock controller of the physical Go2.
 
 Builds Isaac Lab's own ``Isaac-Velocity-Flat-Unitree-Go2-Play-v0`` environment (Isaac Lab 3.0.0-beta2.patch1,
 PhysX, UNITREE_GO2_CFG with the DCMotor actuator, physics 200 Hz, decimation 4 -> policy 50 Hz, flat plane and

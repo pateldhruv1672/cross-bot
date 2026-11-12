@@ -1,114 +1,134 @@
 # Unitree Go2 body
 
-How the Go2 walks in Cross-Bot, in simulation and on the real robot, and what has been verified.
+**Decision (user, 2026-11-12 01:52):** the physical Go2 walks with the locomotion controller Unitree ships on the
+robot, through Unitree's supported high-level Sport velocity interface. Cross-Bot does not train, fine-tune, retrain
+or replace Go2 locomotion and does not send low-level joint commands to the robot. The Isaac Lab policy used in
+simulation is a **simulation surrogate**, not the stock policy and not an exact twin. No physical robot motion
+without the user's approval for that run. Earlier proposals to retrain (issue #4) are withdrawn.
 
-## One velocity interface, two backends
+## What runs where
 
-Everything above locomotion (Nav2, the LangGraph agents, AgentCanvas body graphs, teleop) commands the Go2 with one
-body-frame velocity: `VelocityCommand(vx, vy, wz)` in `crossbot/robots/go2/locomotion.py`. These are exactly the three
-numbers of the real robot's sport-mode `Move(vx, vy, vyaw)`.
-
-| | Real Go2 | Simulation (Isaac Sim 6 + Isaac Lab) |
+| | Physical Go2 (hardware path) | Isaac Sim (simulation surrogate) |
 |---|---|---|
-| Who walks the robot | Built-in sport-mode controller on the robot | `Go2FlatVelocityPolicy` (Isaac Lab RL policy, NumPy) |
-| Velocity input | `Move(vx, vy, vyaw)`: `unitree_api/msg/Request` on `/api/sport/request`, `api_id` 1008, parameter JSON `{"x": vx, "y": vy, "z": vyaw}`; stop = `StopMove` (1003) | the same `VelocityCommand`, fed into the policy observation |
-| ROS 2 entry point | `geometry_msgs/Twist` on `/cmd_vel` -> go2_robot_sdk driver (`gen_mov_command`, Spark `~/Dhruv/sparky/ros2_ws`) -> `Move` | the same `/cmd_vel` mapping via `VelocityCommand.from_twist` (bridge node: Nav2 / sensors workstreams) |
-| Joint-level control | hidden inside sport mode | policy at 50 Hz -> joint position targets -> PD (kp 25, kd 0.5) at 200 Hz |
+| Walks the robot | Unitree stock onboard Sport-mode controller (proprietary, unmodified) | Isaac Lab RL policy `Isaac-Velocity-Flat-Unitree-Go2-v0`, weights as published (`crossbot/robots/go2/locomotion.py`) |
+| Command | `Move(vx, vy, vyaw)`, api_id 1008 | the same `VelocityCommand(vx, vy, wz)` fed into the surrogate |
+| Code | `crossbot/robots/go2/sport_interface.py` (no transport; cannot move a robot) | `locomotion.py`, `isaac_check.py` |
+| Registry key | `go2/locomotion` (backend `sport_mode`) | `go2/locomotion_sim_surrogate` (backend `isaaclab_rl_numpy`) |
+| Claims allowed | Unitree documentation and the user's driver code; nothing measured by Cross-Bot yet | measurements of the surrogate in Isaac only |
 
-Mapping: `/cmd_vel.linear.x -> vx` (forward, m/s), `linear.y -> vy` (left, m/s), `angular.z -> wz` (yaw rate, rad/s,
-counter-clockwise positive), all in the base yaw frame (REP 103). `VelocityCommand.to_sport_request()` returns the
-exact request the robot receives, so a log of commands is directly comparable between sim and hardware.
+Everything above locomotion (Nav2, agents, exploration, teleop) uses one interface, `VelocityCommand`, so the same
+stack runs on both. Results obtained with the surrogate (speeds, turning, falls) describe the surrogate. They are
+not evidence about the physical dog.
 
-Command range: the policy was trained on vx, vy, wz each in [-1, 1]; `build_observation` clamps to that range (and
-replaces non-finite values with 0). The real sport mode accepts more; the user's existing go2_robot_sdk launch files
-cap `/cmd_vel` lower (for example `cmd_vel_max_linear_x` 0.40 to 0.75 m/s, `cmd_vel_max_angular_z` 0.80 to 0.90 rad/s).
-Keep commands inside both so sim and real see the same inputs.
+## Stock controller: provenance audit (2026-11-12)
 
-The policy never runs on the real Go2. Low-level (LowCmd) control of the real robot is out of scope; if it is ever
-needed, `GO2_SDK_MOTOR_ORDER` and `reorder()` map the SDK motor order (FR, FL, RR, RL x hip, thigh, calf) to the
-policy order by joint name.
+Controller: the Sport-mode locomotion controller in the Go2 firmware. Cross-Bot has no copy of it and does not
+change it. Unknown and needed from the user: the Go2 variant (Air, Pro or EDU) and its software version (Unitree
+app). They matter because Unitree's SDK documentation covers Go2 EDU and changed at software V1.1.6.
 
-## The simulation policy
+**Documented interface** (Unitree, "Motion Services Interface V2.0" for software ≥ V1.1.6 and "High-Level Motion
+Service Interface" for < V1.1.6, support.unitree.com; `unitree_sdk2` `go2/sport/sport_client.hpp`):
 
-* Task `Isaac-Velocity-Flat-Unitree-Go2-v0` (Isaac Lab, rsl_rl PPO), checkpoint iteration 999 published with the
-  Isaac Sim 6.0 assets. Files on the Spark (not in git): `~/Dhruv/policies/go2/flat_checkpoint.pt`, exported weights
-  `go2_flat_policy.npz` (W0..W3, b0..b3).
-* Actor: MLP 48-128-128-128-12, ELU, deterministic mean. NumPy only, so it runs in Isaac Sim's Python, in a ROS 2
-  node or in tests.
-* Observation (48): base linear velocity (body), base angular velocity (body), projected gravity, command
-  (vx, vy, wz), joint position minus default, joint velocity, last action.
-* Action: joint target = default + 0.25 x action. Defaults: hips FL/RL +0.1, FR/RR -0.1, front thighs 0.8, rear
-  thighs 1.0, calves -1.5.
-* Rates: physics 200 Hz (dt 0.005), policy 50 Hz (decimation 4).
-* Policy joint order (read from the Isaac Lab articulation, not assumed): `FL_hip, FR_hip, RL_hip, RR_hip, FL_thigh,
-  FR_thigh, RL_thigh, RR_thigh, FL_calf, FR_calf, RL_calf, RR_calf` (`_joint` suffix). Everything robot-specific is in
-  `crossbot/robots/go2/go2_flat_velocity.json`, with provenance.
+| Call | api_id | Meaning |
+|---|---|---|
+| `Move(vx, vy, vyaw)` | 1008 | body-frame velocity; documented ranges vx −2.5…3.8 m/s, vy −1.0…1.0 m/s, vyaw −4…4 rad/s |
+| `StopMove()` | 1003 | stop and reset motion parameters to defaults |
+| `BalanceStand()` | 1002 | unlock joints, balanced standing (needed before walking) |
+| `Damp()` | 1001 | all motors damped; highest priority; soft emergency stop |
+| `RecoveryStand()`, `StandUp()`, `StandDown()` | 1006, 1004, 1005 | posture changes |
+| state `rt/sportmodestate` | | `unitree_go/msg/SportModeState`: position, velocity, yaw_speed, IMU, foot force, gait |
+
+V2.0 notes that matter for us: the motion controller **does not filter** Move commands, and the **latest Move is
+held for 1 s**. Unitree recommends filtering before sending and sending `Move(0,0,0)` or `StopMove()` when done.
+The documented ranges are interface limits, not safe operating speeds.
+
+**Actual command path on the user's setup** (read from `go2_robot_sdk`, Spark `~/Dhruv/sparky/ros2_ws`,
+github.com/pateldhruv1672/go2_ros `ca39e50`, derived from the RoboVerse go2_ros2_sdk; no robot was contacted):
+
+1. `geometry_msgs/Twist` on `/cmd_vel` → `RobotControlService.handle_cmd_vel` (never changes posture).
+2. `WebRtcAdapter.send_movement_command`: optional axis swap/inversion, then per axis
+   `sign · min(max(|v| · gain, minimum), maximum)`; zero stays zero; rounded to 0.01.
+3. `gen_mov_command`: api_id 1008, parameter `{"x","y","z"}`, topic `rt/api/sport/request`, sent over **WebRTC**
+   (`conn_type` `cyclonedds` also exists in the driver). After connecting the driver sends `BalanceStand` once.
+
+Shaping parameters found in the driver (which set is live depends on the launch file used):
+
+| Set | linear gain | angular gain | min x | min z | max x (also caps y) | max z |
+|---|---|---|---|---|---|---|
+| `robot.launch.py` navigation driver | 1.0 | 1.0 | 0.08 | 0.18 | 0.75 | 0.90 |
+| `go2_driver_node.py` defaults | 4.0 | 0.8 | 0.22 | 0.12 | 0.40 | 0.80 |
+
+Consequences: any non-zero component is boosted to its minimum (a Nav2 command of 0.01 rad/s becomes 0.18 rad/s
+with the launch set), and with the node defaults a 0.1 m/s request becomes 0.40 m/s. `sport_interface.go2_robot_sdk_move`
+reproduces this exactly so simulation can send the surrogate the same numbers the dog would receive.
+
+Command shaping we may add (above the stock controller, never inside it): `sport_interface.CommandShaper` clamps
+to the navigation caps (vx −0.30…0.60, vy ±0.30, wz ±1.0) and limits acceleration, as Unitree recommends.
+`stock_move_issues()` flags anything outside the documented Move ranges.
+
+### Validating stock command support (plan, not run)
+
+Each step only with the user's approval for that run, in an open area, with `Damp` ready:
+
+1. Read-only: subscribe to `/sportmodestate` (or the driver's state topics); record mode, gait and software version.
+2. In place, `BalanceStand`, then 2 s each: `Move(0,0,±0.3)`, `Move(0,0,±0.6)`, then `StopMove`; record yaw rate.
+3. Straight `Move(0.2,0,0)` and `Move(0.4,0,0)` for 2 s; lateral `Move(0,±0.2,0)`; record velocity tracking.
+4. Through the real driver: the same as `/cmd_vel`, to measure what the dead-band boost and gains do on hardware.
+
+Until this is done, nothing in Cross-Bot is verified on the physical Go2.
+
+## Simulation surrogate
+
+* Isaac Lab task `Isaac-Velocity-Flat-Unitree-Go2-v0` (rsl_rl PPO), checkpoint iteration 999 published with the
+  Isaac Sim 6.0 assets, used exactly as published. Files on the Spark (not in git):
+  `~/Dhruv/policies/go2/flat_checkpoint.pt`, exported `go2_flat_policy.npz`.
+* Actor: MLP 48-128-128-128-12, ELU, deterministic mean, NumPy only. Observation: base linear and angular velocity
+  (body), projected gravity, command (vx, vy, wz), joint position minus default, joint velocity, last action.
+  Joint target = default + 0.25 × action; physics 200 Hz, policy 50 Hz; PD 25 / 0.5.
+* Policy joint order (read from the Isaac Lab articulation, not assumed): `FL_hip, FR_hip, RL_hip, RR_hip,
+  FL_thigh, FR_thigh, RL_thigh, RR_thigh, FL_calf, FR_calf, RL_calf, RR_calf`. Descriptor:
+  `crossbot/robots/go2/go2_flat_velocity.json` (`role: simulation_surrogate`).
+* The surrogate's command range is ±1 for vx, vy, wz (its training range), much narrower than the stock Move ranges.
 
 ```python
-from crossbot.robots.go2.locomotion import Go2FlatVelocityPolicy, VelocityCommand
-pol = Go2FlatVelocityPolicy()                     # loads ~/Dhruv/policies/go2/go2_flat_policy.npz
-cmd = VelocityCommand.from_twist(0.5, 0.0, 0.0)   # /cmd_vel
-targets = pol.step_by_name(sim_joint_names, q, qd, lin_vel_b, ang_vel_b, gravity_b, cmd)  # every 20 ms
+from crossbot.robots.go2.locomotion import Go2SimSurrogatePolicy, VelocityCommand
+pol = Go2SimSurrogatePolicy()                      # simulation only
+targets = pol.step_by_name(sim_joint_names, q, qd, lin_vel_b, ang_vel_b, gravity_b, VelocityCommand(0.5, 0, 0))
 ```
 
-## Running the Isaac check on the DGX Spark
+### Running the surrogate check on the DGX Spark
 
-`~/Dhruv/IsaacLab` (main, 2.3.2) cannot run on Isaac Sim 6.0.1: it imports `omni.physics.tensors.impl`, which 6.0
-no longer ships, and the Isaac Sim Python has no torch. The check therefore uses Isaac Lab 3.0.0-beta2.patch1 (the
-release that targets Isaac Sim 6.0.x) in its own folder, with torch 2.10 cu130 and Isaac Lab's runtime packages
-installed with `pip --target` under `~/Dhruv/pydeps`, so the shared Isaac Sim install is untouched.
+`~/Dhruv/IsaacLab` (main, 2.3.2) cannot run on Isaac Sim 6.0.1 (it imports `omni.physics.tensors.impl`) and the
+Isaac Sim Python has no torch, so the check uses Isaac Lab 3.0.0-beta2.patch1 in its own folder with torch 2.10
+cu130 and Isaac Lab's runtime packages installed with `pip --target` under `~/Dhruv/pydeps`.
 
 ```bash
 cd ~/Dhruv/xarm_bimanual
 crossbot/robots/go2/setup_isaaclab3.sh            # once; skips what already exists
-crossbot/robots/go2/run_isaac_check.sh --hold      # Isaac Sim window on the Spark desktop, stays up afterwards
+crossbot/robots/go2/run_isaac_check.sh --hold      # Isaac Sim window on the Spark desktop
 crossbot/robots/go2/run_isaac_check.sh --headless --seed 2 --no-mass-randomization --out runs/go2_check/x
 ```
 
-`isaac_check.py` builds Isaac Lab's own `Isaac-Velocity-Flat-Unitree-Go2-Play-v0` environment (PhysX, flat plane,
-training materials, DCMotor actuator) with one robot, fixes the command per phase (no resampling, no heading control,
-terminations off so falls are measured), and drives it with the NumPy runner. Every step it compares the runner's
-observation with Isaac Lab's observation manager and the runner's targets with the action term. Options:
-`--schedule name:s:vx:vy:wz,...`, `--seed`, `--sim-device cpu|cuda:0`, `--actuator task|usd`,
-`--no-mass-randomization`. Output: `summary.json` and a per-step `trace.json`.
+`isaac_check.py` builds Isaac Lab's own `Isaac-Velocity-Flat-Unitree-Go2-Play-v0` environment with one robot,
+fixes the command per phase and compares the runner's observation and targets with Isaac Lab's every step.
 
-## Verified (2026-11-11, DGX Spark)
+### Surrogate results (2026-11-11, simulation only)
 
-* Joint order: Isaac Lab articulation and action term both list the order above; the descriptor matches.
-* Observation and actions vs Isaac Lab: max |difference| 2.4e-7 over all steps of every run (all 7 terms), joint
-  targets vs `processed_actions` 1.4e-7.
-* NumPy forward vs the torch checkpoint (4096 random observations): 3.6e-15 in float64, 6.4e-6 vs float32 torch.
-  `tests/test_go2.py` repeats this against the fvdb torch env when present.
-* Physics, default schedule (stand 5 s, vx 0.5 for 5 s, wz +0.5 for 4 s), PhysX CPU, base-mass randomization off,
-  seeds 1 to 3 plus a visible-window run: no falls; stand height 0.345 to 0.353 m, stand drift 0.03 to 0.11 m and
-  2 to 10 deg in the runs inspected; walk 2.12 to 2.41 m in 5 s, steady vx 0.44 to 0.50 m/s, base height 0.29 m, max tilt 9 deg.
-* Visible window: the same check runs with the Isaac Sim window on the Spark desktop (36.8 s wall for 14 s sim).
+* Integration: observation identical to Isaac Lab's to ≤ 2.4e-7, targets to ≤ 1.4e-7; NumPy vs torch checkpoint
+  3.6e-15 (float64).
+* Stand 5 s, walk vx 0.5 for 5 s, no mass randomization (seeds 1–3, two actuator settings, one visible run):
+  no falls, stand height 0.345–0.353 m, walk 2.12–2.41 m, steady vx 0.44–0.50 m/s.
+* Surrogate limitations: left in-place turns stall after 23–48° (right in-place and arcs turn); 4 of 9 standing
+  runs fell with +1.0…1.6 kg random base mass; its standing pose is not the default pose.
 
-## Known problems with this checkpoint (measured, not fixed)
-
-* Turning left in place stalls: with wz +0.5 (or +1.0) and vx = vy = 0 the robot turns 23 to 48 deg (90 deg at +1.0)
-  in the first second, then stands still (steady wz 0.0 to 0.13 rad/s) in every run where the robot was still up
-  (11 of 15 matrix runs and 5 default-schedule runs). Turning right in place
-  works (wz -0.5: -84 to -109 deg in 4 s, steady -0.33 to -0.44 rad/s), and an arc (vx 0.3, wz +0.5) turns 129 deg
-  in 6 s. The observation is identical to Isaac Lab's, so this is the policy, not the integration.
-* Fragile when standing with extra base mass: with the task's startup mass randomization on (+1.0 to +1.6 kg on the
-  base in these seeds), 4 of 9 runs fell during the first 5 s of standing (CPU task actuator 1/3, CPU go2.usd
-  actuator 2/3, GPU PhysX 1/3), torques saturating at 23.5 N m first.
-* The learned stance is not the default pose: standing with zero command the front thighs sit about 0.55 rad
-  straighter than default and the base is 0.35 m high (spawn 0.40 m); while walking it crouches to 0.29 m.
-* Actuator ambiguity: the task config limits every joint to 23.5 N m and 30 rad/s, while `go2.usd` (Isaac 6.0 assets)
-  declares hip/thigh 23.7 N m and 30.1 rad/s, calf 45.43 N m and 15.70 rad/s (Isaac Lab 3.0.0 final uses those). The
-  checkpoint does not record which it was trained with; results above are similar under both.
-
-Fix options (need a decision): retrain the flat Go2 policy locally with Isaac Lab on the Spark GPU with more
-standing and in-place-turn commands (rel_standing_envs, yaw-only commands) and the go2.usd actuator limits, or keep
-this checkpoint and have the sim velocity bridge turn in place with a small forward component. Neither affects the
-real robot, which uses sport mode.
+These are properties of the surrogate. They are **not** claims about the stock controller or the physical Go2.
+Work-around options inside simulation (for example adding a small forward speed while turning in place in the sim
+bridge only) are a decision for the user and would have to be labelled as surrogate-only; no retraining.
 
 ## Not verified
 
-* Nothing here has run on the real Go2. The sport-mode mapping is taken from the go2_robot_sdk driver on the Spark
-  and the Unitree API ids; the real velocity limits of sport mode were not measured.
-* No ROS 2 bridge node in this module yet: `/cmd_vel` in, joint states and odometry out in Unitree topic names is
-  the sensors / Nav2 workstreams' interface. The policy runner and `VelocityCommand.from_twist` are what it should call.
-* Rough terrain (`rough_checkpoint.pt` needs a height scan) and the Newton physics backend were not tested.
+* Nothing has run on the physical Go2 in Cross-Bot. Stock behaviour (turning, speed tracking, the driver's shaping
+  on hardware) is unmeasured.
+* Go2 variant and software version, and whether the live driver uses the launch-file or node-default shaping.
+* The WebRTC path is the community driver the user already runs, not Unitree's DDS SDK; both use the same sport
+  api ids.
