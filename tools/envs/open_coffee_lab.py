@@ -263,15 +263,18 @@ def isaac_omap():
         c = g["centre"]
         inside &= ~((abs(X - c[0]) < d["width"] / 2 + 0.3 + 0.9 * abs(g["normal_in"][0])) & (abs(Y - c[1]) < d["width"] / 2 + 0.3 + 0.9 * abs(g["normal_in"][1])))
     a = (grid[:ny, :nx] == em.OCC) & inside
-    o_raw = omap[:ny, :nx]
-    for flip in (False, True):
-        o = (np.flipud(o_raw) if flip else o_raw) == 4
-        o &= inside
-        iou = float((a & o).sum() / max(1, (a | o).sum()))
-        if not flip or iou > best["iou"]:
-            best = {"iou": round(iou, 3), "flipped_rows": flip, "layout_occ_cells": int(a.sum()), "isaac_occ_cells": int(o.sum()),
-                    "only_layout": int((a & ~o).sum()), "only_isaac": int((o & ~a).sum())}
-            omap_bool = o
+    # The generator's buffer is row-major along y with x mirrored relative to the map frame (checked against the
+    # walls and furniture on 2026-11-11). Its 2D slice sees legs/walls at slice z, the exported map projects whole
+    # footprints, so the meaningful check is: every collider cell Isaac finds is an obstacle in the exported map.
+    o_all = np.fliplr(omap[:ny, :nx]) == 4
+    omap_bool = o_all & inside
+    near = a.copy()
+    for dr in (-1, 0, 1):
+        for dk in (-1, 0, 1):
+            near |= np.roll(np.roll(a, dr, 0), dk, 1)
+    best = {"isaac_occ_cells_in_room": int(omap_bool.sum()), "layout_occ_cells_in_room": int(a.sum()),
+            "isaac_cells_within_1_cell_of_layout_obstacle": round(float((omap_bool & near).sum() / max(1, omap_bool.sum())), 3),
+            "slice_z": z_slice}
     from PIL import Image
     vis = np.full((ny, nx, 3), 255, np.uint8)
     vis[a & omap_bool] = (40, 40, 40); vis[a & ~omap_bool] = (220, 60, 40); vis[omap_bool & ~a] = (40, 110, 230); vis[~inside] = (200, 200, 200)
