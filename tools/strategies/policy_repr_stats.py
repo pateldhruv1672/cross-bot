@@ -21,7 +21,7 @@ CLOAK_C2G = {"left": [0.0675, -0.0025, 0.0238, 0.0, 0.0, np.pi / 2], "right": [-
 
 def pct(a, ps=(50, 95, 100)):
     a = np.asarray(a, float); a = a[np.isfinite(a)]
-    return {f"p{p}": (round(float(np.percentile(a, p)), 6) if a.size else None) for p in ps} | {"n": int(a.size)}
+    return {f"p{p}": (float(f"{np.percentile(a, p):.6g}") if a.size else None) for p in ps} | {"n": int(a.size)}   # 6 significant digits
 
 
 def main():
