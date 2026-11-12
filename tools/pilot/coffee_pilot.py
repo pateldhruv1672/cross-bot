@@ -32,6 +32,7 @@ ap.add_argument("--cam-hz", type=float, default=10.0)
 ap.add_argument("--ros", default="none", choices=["none", "go2", "g1"],
                 help="bridge one robot to ROS 2 (crossbot/pilot/ros_io.py): /clock, lidar, /odom, IMU, /ground_truth/odom, /cmd_vel in")
 ap.add_argument("--ros-timeout", type=float, default=0.5, help="drop /cmd_vel after this many sim seconds without a message")
+ap.add_argument("--ros-cam-hz", type=float, default=2.0, help="RGB-D keyframes published to ROS per sim second (compressed)")
 ap.add_argument("--duration", type=float, default=0.0, help="minimum sim seconds to run (for externally commanded runs)")
 ap.add_argument("--go2-actuator", default="dcmotor", choices=["dcmotor", "implicit"])
 ap.add_argument("--gate-timeout", type=float, default=5.0)
@@ -310,6 +311,14 @@ if args.ros != "none":
         from crossbot.pilot.ros_io import PilotRos
         _lid = next((v["sensor"] for v in LIDARS.values() if v["robot"] == args.ros), None)
         ROS = PilotRos(args.ros, _lid, timeout_s=args.ros_timeout)
+        # perception input: the bridged robot's RGB-D camera, compressed + throttled (Tailscale DERP ~2 MB/s)
+        _cam = {"go2": "go2_front_d435i", "g1": "g1_head_d435i"}[args.ros]
+        if _cam in cams:
+            _opt = f"{_cam}_color_optical_frame"
+            ROS.add_camera(_cam, {"go2_front_d435i": "/go2/front_d435i", "g1_head_d435i": "/g1/head_d435i"}[_cam], _opt,
+                           cams[_cam]["K"]["color"] if "color" in cams[_cam]["K"] else cams[_cam]["K"], hz=args.ros_cam_hz)
+            cams[_cam]["ros_sink"] = ROS.camera_sink(_cam)
+            cams[_cam]["ros_static"] = (cams[_cam]["T_link_rig"] @ cams[_cam]["T_rig_color_optical"], _opt)
         REPORT["ros"] = {"robot": args.ros, "topics": ROS.tp, "lidar": getattr(ROS.lidar, "topic", None),
                          "domain_id": os.environ.get("ROS_DOMAIN_ID"), "rmw": os.environ.get("RMW_IMPLEMENTATION")}
         log("ros", REPORT["ros"])
@@ -732,7 +741,7 @@ def capture(t):
                     c["link_idx"] = h.links.index(c["link"])
                 lt = npy(h.art.get_link_transforms())[0]
                 Tl = T_from(lt[c["link_idx"], :3], lt[c["link_idx"], 3:7])
-                rec.frame(name, t, raw, Tl @ c["T_link_rig"] @ c["T_rig_color_optical"], process=c["rig"].process)
+                rec.frame(name, t, raw, Tl @ c["T_link_rig"] @ c["T_rig_color_optical"], process=c["rig"].process, sink=c.get("ros_sink"))
         except Exception as e:
             if len(REPORT["errors"]) < 50:
                 REPORT["errors"].append(f"capture {name}: {type(e).__name__}: {e}")
@@ -746,7 +755,21 @@ try:
         app.update(); frames += 1
         t = S["sim_t"]
         if ROS is not None:
-            ROS.clock(t); ROS.spin()
+            ROS.clock(t)
+            if not S.get("ros_static_sent") and t > 0.0 and H.get(args.ros) is not None:
+                # world (coffee-lab frame = memory 'map') -> SLAM map (robot start footprint), and base -> camera optical
+                _, _, _tr0, _ = H[args.ros].state()
+                yaw0 = SF.yaw_from_quat_xyzw(_tr0[3:7])
+                Tw = np.eye(4); Tw[:2, :2] = [[math.cos(yaw0), -math.sin(yaw0)], [math.sin(yaw0), math.cos(yaw0)]]; Tw[:2, 3] = _tr0[:2]
+                st = [(Tw, "world", "map")]
+                for c_ in cams.values():
+                    if "ros_static" in c_:
+                        st.append((c_["ros_static"][0], ROS.tp["base_frame"], c_["ros_static"][1]))
+                ROS.static_tf(st)
+                S["ros_static_sent"] = True
+                REPORT.setdefault("ros", {})["world_to_map"] = {"xy": np.round(_tr0[:2], 4).tolist(), "yaw": round(yaw0, 5), "t": round(t, 3),
+                    "note": "SLAM map origin = robot start footprint; declared from the simulator start pose (hardware: calibrate)"}
+            ROS.flush_cameras(); ROS.spin()
         if S["err"]:
             REPORT["errors"].append({"step_callback": S["err"]}); rec.event(t, "error", trace=S["err"][-2000:]); stop.request(t, "controller exception")
             S["err"] = None

@@ -120,6 +120,78 @@ class Rechunk:
         return out
 
 
+def encode_compressed_depth(depth_mm: np.ndarray) -> bytes:
+    """compressed_depth_image_transport payload for 16UC1: 12-byte ConfigHeader (format PNG=1, depthParam 0,0) + PNG."""
+    import struct
+    import cv2
+    d = np.ascontiguousarray(depth_mm, dtype=np.uint16)
+    ok, png = cv2.imencode(".png", d)
+    if not ok:
+        raise ValueError("png encode failed")
+    return struct.pack("<iff", 1, 0.0, 0.0) + png.tobytes()
+
+
+def decode_compressed_depth(data: bytes) -> np.ndarray:
+    import cv2
+    return cv2.imdecode(np.frombuffer(data[12:], np.uint8), cv2.IMREAD_UNCHANGED)
+
+
+def encode_jpeg_rgb(rgb: np.ndarray, quality: int = 85) -> bytes:
+    import cv2
+    ok, jpg = cv2.imencode(".jpg", np.ascontiguousarray(rgb[..., ::-1]), [cv2.IMWRITE_JPEG_QUALITY, int(quality)])
+    if not ok:
+        raise ValueError("jpeg encode failed")
+    return jpg.tobytes()
+
+
+class Throttle:
+    """Latest-only, at most `hz` per (sim) second. offer() may run on any thread; take() on the publishing thread."""
+
+    def __init__(self, hz: float):
+        import threading
+        self.period = 1.0 / float(hz)
+        self.last_t = -1e9
+        self.item = None
+        self.lock = threading.Lock()
+        self.offered = self.accepted = 0
+
+    def offer(self, t: float, item) -> bool:
+        with self.lock:
+            self.offered += 1
+            if t - self.last_t < self.period - 1e-9:
+                return False
+            self.last_t, self.item = t, (t, item)
+            self.accepted += 1
+            return True
+
+    def take(self):
+        with self.lock:
+            it, self.item = self.item, None
+            return it
+
+
+def T_to_tf(T, parent: str, child: str, t: float):
+    from geometry_msgs.msg import TransformStamped
+    T = np.asarray(T, float)
+    m = TransformStamped(); m.header.stamp = _stamp(t); m.header.frame_id = parent; m.child_frame_id = child
+    m.transform.translation.x, m.transform.translation.y, m.transform.translation.z = map(float, T[:3, 3])
+    w, x_, y_, z_ = _quat_wxyz(T[:3, :3])
+    m.transform.rotation.x, m.transform.rotation.y, m.transform.rotation.z, m.transform.rotation.w = x_, y_, z_, w
+    return m
+
+
+def _quat_wxyz(R):
+    R = np.asarray(R, float)
+    tr = np.trace(R)
+    if tr > 0:
+        s = math.sqrt(tr + 1.0) * 2; return (0.25 * s, (R[2, 1] - R[1, 2]) / s, (R[0, 2] - R[2, 0]) / s, (R[1, 0] - R[0, 1]) / s)
+    if R[0, 0] > R[1, 1] and R[0, 0] > R[2, 2]:
+        s = math.sqrt(1 + R[0, 0] - R[1, 1] - R[2, 2]) * 2; return ((R[2, 1] - R[1, 2]) / s, 0.25 * s, (R[0, 1] + R[1, 0]) / s, (R[0, 2] + R[2, 0]) / s)
+    if R[1, 1] > R[2, 2]:
+        s = math.sqrt(1 + R[1, 1] - R[0, 0] - R[2, 2]) * 2; return ((R[0, 2] - R[2, 0]) / s, (R[0, 1] + R[1, 0]) / s, 0.25 * s, (R[1, 2] + R[2, 1]) / s)
+    s = math.sqrt(1 + R[2, 2] - R[0, 0] - R[1, 1]) * 2; return ((R[1, 0] - R[0, 1]) / s, (R[0, 2] + R[2, 0]) / s, (R[1, 2] + R[2, 1]) / s, 0.25 * s)
+
+
 def _stamp(t: float):
     from builtin_interfaces.msg import Time
     sec = int(math.floor(t))
@@ -163,6 +235,54 @@ class PilotRos:
             self.lidar = LidarRosPublisher(self.node, lidar_sensor)
             if robot == "go2" and rechunk_hz:
                 self.rechunker = Rechunk(1.0 / rechunk_hz)
+
+    # ------------------------------------------------------------------ RGB-D cameras (perception input)
+    def add_camera(self, name: str, ns: str, optical_frame: str, K: dict, hz: float = 2.0, jpeg_quality: int = 85):
+        """Publishes <ns>/color/image_raw/compressed (JPEG), <ns>/aligned_depth_to_color/image_raw/compressedDepth
+        (16UC1 mm, PNG) and <ns>/color/camera_info, throttled to `hz` sim-Hz, latest-only, stamped at capture."""
+        from sensor_msgs.msg import CompressedImage, CameraInfo
+        from rclpy.qos import qos_profile_sensor_data
+        if not hasattr(self, "cams"):
+            self.cams = {}
+        self.cams[name] = {"ns": ns, "frame": optical_frame, "K": K, "q": jpeg_quality, "thr": Throttle(hz), "published": 0,
+                           "rgb": self.node.create_publisher(CompressedImage, ns + "/color/image_raw/compressed", qos_profile_sensor_data),
+                           "depth": self.node.create_publisher(CompressedImage, ns + "/aligned_depth_to_color/image_raw/compressedDepth", qos_profile_sensor_data),
+                           "info": self.node.create_publisher(CameraInfo, ns + "/color/camera_info", qos_profile_sensor_data)}
+        self.CompressedImage, self.CameraInfo = CompressedImage, CameraInfo
+
+    def camera_sink(self, name: str):
+        """Recorder sink (writer thread): offer the processed frame; publish happens in flush_cameras() on the main thread."""
+        def sink(cam, sim_t, data, T):
+            if data is not None and "rgb" in data and data.get("aligned_mm") is not None:
+                self.cams[name]["thr"].offer(sim_t, (data["rgb"], data["aligned_mm"]))
+        return sink
+
+    def flush_cameras(self):
+        for name, c in getattr(self, "cams", {}).items():
+            it = c["thr"].take()
+            if it is None:
+                continue
+            t, (rgb, dep) = it
+            H, W = rgb.shape[:2]
+            m = self.CompressedImage(); m.header.stamp = _stamp(t); m.header.frame_id = c["frame"]
+            m.format = "rgb8; jpeg compressed bgr8"; m.data = encode_jpeg_rgb(rgb, c["q"])
+            d = self.CompressedImage(); d.header = m.header; d.format = "16UC1; compressedDepth png"
+            d.data = encode_compressed_depth(dep)
+            ci = self.CameraInfo(); ci.header = m.header; ci.width, ci.height = W, H; ci.distortion_model = "plumb_bob"
+            K = c["K"]; fx, fy, cx, cy = float(K["fx"]), float(K["fy"]), float(K["cx"]), float(K["cy"])
+            ci.d = [0.0] * 5; ci.k = [fx, 0.0, cx, 0.0, fy, cy, 0.0, 0.0, 1.0]; ci.r = [1.0, 0, 0, 0, 1.0, 0, 0, 0, 1.0]
+            ci.p = [fx, 0.0, cx, 0.0, 0.0, fy, cy, 0.0, 0.0, 0.0, 1.0, 0.0]
+            c["rgb"].publish(m); c["depth"].publish(d); c["info"].publish(ci); c["published"] += 1
+
+    def static_tf(self, transforms):
+        """Latched /tf_static (TRANSIENT_LOCAL); transforms = [(T 4x4, parent, child)]."""
+        from tf2_msgs.msg import TFMessage
+        from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy
+        qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
+        self.pub_static = getattr(self, "pub_static", None) or self.node.create_publisher(TFMessage, "/tf_static", qos)
+        self.static = getattr(self, "static", []) + [T_to_tf(T, p, ch, self.now) for T, p, ch in transforms]
+        self.pub_static.publish(TFMessage(transforms=self.static))
+        self.static_frames = [(m.header.frame_id, m.child_frame_id) for m in self.static]
 
     def _on_cmd(self, msg):
         self.gate.set(self.robot, msg.linear.x, msg.linear.y, msg.angular.z, self.now)
@@ -211,7 +331,10 @@ class PilotRos:
         self.rclpy.spin_once(self.node, timeout_sec=0.0)
 
     def report(self):
-        return {"robot": self.robot, "topics": self.tp, "published": dict(self.counts), "cmd_vel_received": self.gate.received,
+        cams = {n: {"ns": c["ns"], "frame": c["frame"], "offered": c["thr"].offered, "accepted": c["thr"].accepted, "published": c["published"]}
+                for n, c in getattr(self, "cams", {}).items()}
+        return {"robot": self.robot, "topics": self.tp, "published": dict(self.counts), "cameras": cams,
+                "static_tf": getattr(self, "static_frames", []), "cmd_vel_received": self.gate.received,
                 "cmd_vel_clamped": self.gate.clamped, "cmd_vel_rejected": self.gate.rejected, "timeout_s": self.gate.timeout}
 
     def close(self):

@@ -50,3 +50,31 @@ def test_rechunk_go2_scans_to_15hz():
         assert c.frame_id == "utlidar_lidar" and c.t_offset_ns.min() >= 0 and c.t_offset_ns.max() < 1e9 / 15 + 1
         assert 1250 <= len(c.xyz) <= 1420                     # ~1,333 points per 66.7 ms chunk
     assert [c.stamp_ns for c in out] == [int(round(i / 15.0 * 1e9)) for i in range(7)]
+
+
+def test_compressed_depth_roundtrip_and_header():
+    pytest.importorskip("cv2")
+    d = (np.random.rand(48, 64) * 6000).astype(np.uint16)
+    b = RI.encode_compressed_depth(d)
+    import struct
+    assert struct.unpack("<iff", b[:12]) == (1, 0.0, 0.0)            # compressed_depth_image_transport ConfigHeader, PNG
+    assert np.array_equal(RI.decode_compressed_depth(b), d)            # lossless mm
+    rgb = np.zeros((48, 64, 3), np.uint8); rgb[..., 0] = 200
+    import cv2
+    back = cv2.imdecode(np.frombuffer(RI.encode_jpeg_rgb(rgb), np.uint8), cv2.IMREAD_COLOR)
+    assert back[..., 2].mean() > 180 and back[..., 0].mean() < 30      # jpeg holds BGR: red stays red
+
+
+def test_throttle_latest_only():
+    th = RI.Throttle(2.0)
+    assert th.offer(0.0, "a") and not th.offer(0.2, "b") and th.offer(0.5, "c")
+    assert th.take() == (0.5, "c") and th.take() is None
+    assert (th.offered, th.accepted) == (3, 2)
+
+
+def test_quaternion_from_rotation():
+    for yaw in (0.0, 1.0, -2.5, math.pi):
+        R = np.array([[math.cos(yaw), -math.sin(yaw), 0], [math.sin(yaw), math.cos(yaw), 0], [0, 0, 1]])
+        w, x, y, z = RI._quat_wxyz(R)
+        a = 2 * math.atan2(z, w)
+        assert abs(math.atan2(math.sin(a - yaw), math.cos(a - yaw))) < 1e-9 and abs(x) + abs(y) < 1e-12
