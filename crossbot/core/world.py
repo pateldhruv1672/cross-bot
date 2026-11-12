@@ -13,6 +13,7 @@ import copy, math, re
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from .capability import param_gaps, skill_gaps
+from .support import placement_verdict, support_verdict
 
 LOCATION = {"on", "inside", "held_by"}
 FUNCTIONAL = {"status", "state", "door_state", "contents", "near", "sitting_at", "fault_location", "health", "located_in", "at_position"}
@@ -94,6 +95,8 @@ class SymbolicWorld:
         for k, a in sc["attrs"].items():
             if k in self.E:
                 self.E[k]["attrs"].update(a)
+        for k, e in self.E.items():          # resolved placement semantics travel with observations into memory (issue #12)
+            e["attrs"]["support"] = support_verdict(e["type"], e["attrs"], e.get("place_point"), k).ok
         obs = pack.observation or {}
         self.ranges: Dict[str, float] = dict(obs.get("range_m", {}))
         self.enclosed_range = float(obs.get("enclosed_range_m", 1.5))
@@ -280,6 +283,17 @@ class SymbolicWorld:
             return self.reach(rid, x)[0]
         return _d2(self.pos(rid), self.pos(x)) <= self.NEAR_M
 
+    def supports(self, target: str, obj: Optional[str] = None):
+        """Placement-surface verdict (crossbot.core.support) from the pack's semantics and the current world state."""
+        def entity(x):
+            e = self.E.get(x)
+            if e is None:
+                return None
+            return {"type": e["type"], "attrs": e["attrs"], "place_point": e.get("place_point")}
+        def resting_on(x):
+            return self.facts.obj(x, "on") or self.facts.obj(x, "inside") or self.facts.obj(x, "held_by")
+        return placement_verdict(obj, target, entity, resting_on, self.attrs_of(obj).get("mass_kg") if obj else None)
+
     def check(self, rid: str, cond, params: Dict[str, Any]) -> Tuple[bool, str]:
         pred, a, b = cond.bind(params, rid)
         tgt = b if a == rid else a                      # reach(self, x) / sees(self, x)
@@ -297,6 +311,9 @@ class SymbolicWorld:
         elif pred == "near":
             ok = self.near(a, b) if a in self.R else _d2(self.pos(a), self.pos(b)) <= self.NEAR_M
             res = (ok, f"{a} is not near {b}")
+        elif pred == "supports":                       # supports(target, object): a placement surface for object
+            v = self.supports(a, b)
+            res = (v.ok, v.reason)
         else:
             vals = a if isinstance(a, (list, tuple)) else [a]
             ok = all(self.facts.holds(v, pred, b if b is not None else "*") for v in vals)
@@ -426,9 +443,14 @@ class SymbolicWorld:
             return None, {}
         spec = self.catalog.skills[spec_name]
         params = dict(step.get("args") or {})
-        fp = spec.first_param()
-        if fp and step.get("target") is not None and fp not in params:
-            params[fp] = step["target"]
+        fp, tgt = spec.first_param(), step.get("target")
+        if fp and tgt is not None and fp not in params:
+            params[fp] = tgt
+        elif tgt is not None and tgt not in params.values():
+            # planner form: the step target names a later parameter, e.g. place target=<surface>, args={object: ...}
+            missing = [k for k in spec.params if k not in params]
+            if missing:
+                params[missing[0]] = tgt
         return spec_name, params
 
     def execute(self, rid: str, step: Dict[str, Any]) -> Dict[str, Any]:
@@ -439,6 +461,10 @@ class SymbolicWorld:
         if skill is None:
             out["failure_reason"] = f"unknown skill {step.get('action')!r}"; return out
         spec = self.catalog.skills[skill]
+        extra = sorted(k for k in params if k not in spec.params)
+        if extra:                                     # e.g. an LLM adds "reason": ignored, reported, never a crash
+            out["ignored_args"] = {k: params.pop(k) for k in extra}
+            out["params"] = params
         missing = [k for k, t in spec.params.items() if k not in params]
         if missing:
             out["failure_reason"] = f"missing parameters {missing} for {spec.signature()}"; return out

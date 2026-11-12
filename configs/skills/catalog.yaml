@@ -101,7 +101,7 @@ skills:
     description: "put the held object down on/in a target"
     params: {object: object, target: entity}
     requires: {min_arms: 1, end_effector_any: [dexterous_hand, parallel_gripper]}
-    pre: ["held_by(object, self)", "reach(self, target)"]
+    pre: ["held_by(object, self)", "supports(target, object)", "reach(self, target)"]
     effects: ["on(object, target)"]
     success: "object at rest on the target, gripper open and clear; memory on(object, target)"
     nominal_s: 10
