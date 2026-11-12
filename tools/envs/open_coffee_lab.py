@@ -105,17 +105,14 @@ def shot(name, eye, target, ceiling=True, settle=90):
 
 W, L = lay["room"]["size"]
 SHOTS = [
+    ("v2_station_operator_left", (4.55, 9.95, 1.75), (5.40, 11.20, 0.98), True),
+    ("v2_station_operator_right", (6.35, 9.95, 1.75), (5.30, 11.20, 0.98), True),
+    ("v2_station_top", (5.45, 11.25, 3.2), (5.45, 11.2501, 0.9), True),
+    ("v2_station_machine", (5.25, 10.55, 1.30), (4.80, 10.97, 1.02), True),
+    ("v2_station_tray", (5.85, 10.15, 1.55), (5.70, 11.15, 0.92), True),
     ("v2_overview", (W + 3.4, -3.6, 10.5), (W / 2, L / 2 - 0.6, 0.0), False),
-    ("overview_top", (W / 2, L / 2, 21.0), (W / 2, L / 2 + 0.001, 0.0), False),
-    ("v2_xarm_corner", (3.3, 8.9, 2.3), (5.45, 11.35, 0.95), True),
-    ("v2_stand_machine", (5.35, 10.15, 1.55), (5.42, 11.45, 1.15), True),
     ("v2_door_outside", (1.45, -3.45, 1.20), (1.45, 0.0, 1.12), True),
-    ("v2_door_outside_hardware", (1.05, -0.85, 1.20), (1.38, 0.0, 1.08), True),
     ("v2_door_inside", (1.45, 2.2, 1.25), (1.45, 0.0, 1.12), True),
-    ("v2_door_inside_hardware", (1.05, 0.75, 1.15), (1.38, 0.0, 1.02), True),
-    ("seating", (5.9, 9.2, 2.4), (3.1, 3.2, 0.5), True),
-    ("g1_dock_badge", (3.0, 9.6, 1.6), (1.80, 11.6, 0.8), True),
-    ("go2_dock", (1.6, 0.7, 1.0), (0.5, 1.75, 0.3), True),
 ]
 
 
