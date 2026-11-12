@@ -139,42 +139,97 @@ class RobotAPI:
         return res
 
 
-REQUIRED_BODY_CAPABILITIES = ("single_actuator_owner", "session_fencing", "safe_stop_ack", "observe_full",
-                              "ambiguous_outcome_reconciliation")   # crossbot.body_contract/v1 (PR #57/#58) names
+# Execution evidence is a crossbot.body_contract/v1 report from run_contract() (PR #57), checked with the shared
+# missing_capabilities(); the capability names are main's CAPABILITIES, never a local copy. A list of names in the
+# adapter's declaration is NOT evidence. Binding and backend policy match the runtime's readiness rule (#58 round 5):
+# report.robot == this robot, report.backend == the adapter's declared backend_kind, valid recent report time;
+# 'symbolic' only for a privileged adapter in a privileged_evaluation runtime, 'physics' accepted, 'real' refused
+# (no hardware motion authorized). body_contract/v1 has no session field: the report cannot be bound to the actuator
+# session in use (open item, schema owner agent_safety).
+BACKEND_KINDS = ("symbolic", "physics", "real")
+MAX_REPORT_AGE_S = 7 * 24 * 3600.0
 
 
-def _required_capabilities():
-    try:                                          # canonical list once the runtime readiness module is on the branch
-        from crossbot.runtime.readiness import REQUIRED
-        return tuple(REQUIRED)
-    except Exception:
-        return REQUIRED_BODY_CAPABILITIES
+def _backend_and_contract(gate):
+    """The adapter under the gate and its declaration. The runtime (#58) wraps the adapter in a GuardedBody whose
+    adapter is `.b`; the declaration is read from the concrete adapter, never synthesised."""
+    backend = getattr(gate, "body", None)
+    contract = getattr(backend, "contract", None)
+    inner = getattr(backend, "b", None)
+    if not isinstance(contract, dict) and inner is not None and isinstance(getattr(inner, "contract", None), dict):
+        contract = inner.contract
+    return backend, contract
+
+
+def body_contract_report(contract) -> Optional[Dict[str, Any]]:
+    """The adapter's report: the declaration itself when it carries a schema, else contract['body_contract']."""
+    if not isinstance(contract, dict):
+        return None
+    if contract.get("schema") is not None:
+        return contract
+    rep = contract.get("body_contract")
+    return rep if isinstance(rep, dict) else None
+
+
+def contract_report_problem(contract, robot: Optional[str], execution_mode: Optional[str] = None,
+                            now: Optional[float] = None) -> Optional[str]:
+    """None when the adapter carries a passing body_contract/v1 report bound to this robot and its backend kind."""
+    from crossbot.agent.body_contract import SCHEMA, missing_capabilities
+    rep = body_contract_report(contract)
+    if rep is None:
+        return "backend has no crossbot.body_contract/v1 report (run_contract); a declared capability list is not evidence"
+    if rep.get("schema") != SCHEMA:
+        return f"body contract schema {rep.get('schema')!r} is not {SCHEMA}"
+    missing = missing_capabilities(rep)
+    if missing:
+        return "body contract report has not passed: " + ", ".join(missing)
+    if not robot or rep.get("robot") != robot:
+        return f"body contract report is for robot {rep.get('robot')!r}, not {robot!r}"
+    kind = contract.get("backend_kind")
+    if kind not in BACKEND_KINDS:
+        return "adapter declares no backend kind (symbolic | physics | real)"
+    if rep.get("backend") != kind:
+        return f"body contract report backend {rep.get('backend')!r} does not match the adapter's backend kind {kind!r}"
+    if kind == "symbolic" and not (execution_mode == "privileged_evaluation" and contract.get("privileged") is True):
+        return "a symbolic body contract report is accepted only for a privileged adapter in a privileged_evaluation runtime"
+    if kind == "real":
+        return "real-backend execution is not authorized; no hardware motion"
+    try:
+        at = float(rep.get("at"))
+    except (TypeError, ValueError):
+        at = float("nan")
+    t = time.time() if now is None else float(now)
+    if not math.isfinite(at) or at > t + 60.0 or t - at > MAX_REPORT_AGE_S:
+        return "body contract report has no valid recent time"
+    return None
 
 
 def execution_blocker(ctx) -> Optional[str]:
-    """Fallback programs may command a body only when (integration 2026-11-12 02:40): ctx.body is the robot's
-    ActuatorGate (single local actuator owner + journal), the body under it implements safe_stop() with an acknowledgement and observe_full(), declares a body
-    contract with all five tested capabilities and fallback_execution true
-    (lease-loss safe stop before takeover), the gate has a claim fence provider (stale-session rejection), and the
-    runtime explicitly enabled fallback execution for this backend (ctx.fallback_execution is True). Otherwise every
-    actuating primitive refuses before the body moves; planning, perception and dry runs still work."""
+    """Fallback programs may command a body only when (integration 2026-11-12 02:40, review #53 2026-11-12): ctx.body is
+    the robot's ActuatorGate (single local actuator owner + journal), the adapter under it implements safe_stop() and
+    observe_full(), carries a PASSING crossbot.body_contract/v1 report bound to this robot and its backend kind
+    (run_contract + missing_capabilities, PR #57; policy in contract_report_problem), its declaration sets fallback_execution true, the gate has a claim
+    fence provider with a live claim of this robot, and the runtime explicitly enabled fallback execution for a
+    simulation backend. Otherwise every actuating primitive refuses before the body moves; planning, perception and
+    dry runs still work."""
     body = getattr(ctx, "body", None)
     if body is None or not hasattr(body, "execute"):
         return "no actuator gate in the context"
     from crossbot.agent.actuation import ActuatorGate
     if not isinstance(body, ActuatorGate):
         return "ctx.body is not an ActuatorGate"
-    backend = getattr(body, "body", None)
+    backend, contract = _backend_and_contract(body)
     if not callable(getattr(backend, "safe_stop", None)):
         return "backend under the gate has no acknowledged safe_stop()"
     if not callable(getattr(backend, "observe_full", None)):
         return "backend under the gate has no observe_full()"
-    contract = getattr(backend, "contract", None)
     if not isinstance(contract, dict):
         return "backend declares no body contract"
-    missing = [c for c in _required_capabilities() if c not in (contract.get("capabilities") or [])]
-    if missing:
-        return "backend contract lacks tested capabilities: " + ", ".join(missing)
+    why = contract_report_problem(contract, getattr(body, "robot", None), getattr(ctx, "execution_mode", None))
+    if why:
+        return why
+    if body.robot != getattr(ctx, "robot", None):
+        return "gate belongs to another robot"
     if contract.get("fallback_execution") is not True:
         return "backend contract does not enable fallback execution"
     if getattr(body, "fence_provider", None) is None:

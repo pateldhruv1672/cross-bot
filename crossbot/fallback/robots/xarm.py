@@ -11,16 +11,22 @@ Planner client: any object with call(op, **kw) -> dict speaking the depth ops (c
 connected to `python -m crossbot.fallback.curobo_depth`). Observation: ctx.observe_full() -> {'joints': {'left': [7],
 'right': [7]}, 'gripper': {'left': 0..1, 'right': 0..1}, 'frames': [{'sensor','stamp','depth_m','K','T_world_optical'}]}.
 Gripper values are normalized (0 open, 1 closed) as in crossbot.hal.contract.
+
+Measured-state rules (review of #53, 2026-11-12): depth frames need a capture stamp in ctx.sensor_clock that is fresh
+against ctx.now() (same max-age rule as perception); the planner must answer with the world built from exactly those
+frames, and plans and dry runs must name that world. The dry run covers the arm's side, the other arm at its measured
+joints and the attached held box. Geometry is never invented: no default extents for carving or attachment, no held box
+at the origin, and a press direction needs a measured face normal with a calibrated covariance.
 """
 from __future__ import annotations
-import math
+import math, uuid
 from typing import Any, Dict, List, Optional
 
 import numpy as np
 
 from ..api import ARMS, PrimitiveFailed, RobotAPI, distance, offset, primitive
 from ..perception import perceive
-from ..safety import check_collision_verdict, check_trajectory
+from ..safety import check_collision_verdict, check_trajectory, world_problem
 
 TOP_DOWN = [0.0, 1.0, 0.0, 0.0]          # tool z pointing down (w, x, y, z), as the datagen top-down grasps
 SENSORS = ["bird_eye", "left_wrist", "right_wrist"]
@@ -84,25 +90,79 @@ press('left', 'brew button')"""
     def _other(self, arm):
         return "right" if arm == "left" else "left"
 
+    def _sensor_now(self, prim) -> float:
+        """The sensor-domain clock (ctx.now) and its declared identity (ctx.sensor_clock); without both, freshness of
+        depth frames and of the collision world cannot be established."""
+        if not getattr(self.ctx, "sensor_clock", None):
+            raise PrimitiveFailed(prim, "context declares no sensor clock; cannot establish depth-frame freshness")
+        now = self.ctx.now() if callable(getattr(self.ctx, "now", None)) else None
+        try:
+            now = float(now)
+        except (TypeError, ValueError):
+            now = float("nan")
+        if not math.isfinite(now):
+            raise PrimitiveFailed(prim, "no finite sensor-domain clock; cannot establish depth-frame freshness")
+        return now
+
+    def _fresh_frames(self, prim, o) -> List[Dict[str, Any]]:
+        now, clock = self._sensor_now(prim), self.ctx.sensor_clock
+        frames, why = [], []
+        for f in o.get("frames", []):
+            if f.get("depth_m") is None:
+                continue
+            try:
+                st = float(f["stamp"])
+            except (KeyError, TypeError, ValueError):
+                why.append(f"{f.get('sensor')}: no capture stamp"); continue
+            if not math.isfinite(st) or st > now + 0.1:
+                why.append(f"{f.get('sensor')}: invalid or future stamp"); continue
+            if f.get("clock") != clock:
+                why.append(f"{f.get('sensor')}: capture clock {f.get('clock')!r} != sensor clock {clock!r}"); continue
+            if now - st > self.max_age_s:
+                why.append(f"{f.get('sensor')}: {now - st:.2f} s old (> {self.max_age_s} s)"); continue
+            frames.append(f)
+        if not frames:
+            raise PrimitiveFailed(prim, "no fresh depth frames to build the collision world" + (f" ({'; '.join(why[:4])})" if why else ""))
+        if why:                                         # a mixed set: never integrate stale or foreign-clock depth
+            raise PrimitiveFailed(prim, "refusing a collision world with stale or unstamped depth frames: " + "; ".join(why[:4]))
+        return frames
+
     def _refresh_world(self, prim, carve: List[Dict[str, Any]]):
         o = self._obs()
-        frames = [f for f in o.get("frames", []) if f.get("depth_m") is not None]
-        if not frames:
-            raise PrimitiveFailed(prim, "no depth frames to build the collision world")
-        w = self.planner.call("depth_update", frames=frames, joints={a: list(o["joints"][a]) for a in ARMS}, carve=carve)
+        frames = self._fresh_frames(prim, o)
+        wid = f"dw_{prim}_{uuid.uuid4().hex[:10]}"
+        w = self.planner.call("depth_update", frames=frames, joints={a: list(o["joints"][a]) for a in ARMS}, carve=carve, world_id=wid)
         if w.get("error") or not w.get("id"):
             raise PrimitiveFailed(prim, f"depth world update failed: {w.get('error') or w}")
+        bad = world_problem(w, wid, self._sensor_now(prim), self.max_age_s)
+        if not bad and w.get("n_frames") != len(frames):
+            bad = f"depth world integrated {w.get('n_frames')} frames, {len(frames)} sent"
+        if not bad and abs(float(w["stamp"]) - max(float(f["stamp"]) for f in frames)) > 1e-6:
+            bad = "depth world stamp does not match the newest frame sent"
+        if bad:
+            self.world = None
+            raise PrimitiveFailed(prim, f"depth world refused: {bad}")
         self.world = w
         self.evidence.append(w["id"])
         return o
 
-    def _carve_boxes(self, target: Optional[Dict[str, Any]], margin=0.015):
+    def _world_check(self, prim, w):
+        """A plan/dry-run world must be the one this primitive built, still fresh now."""
+        if not self.world:
+            return "no current depth world"
+        return world_problem(w, self.world["id"], self._sensor_now(prim), self.max_age_s)
+
+    def _carve_boxes(self, prim, target: Optional[Dict[str, Any]], margin=0.015):
+        """Carve only MEASURED object extents (the target, held objects). An object without a measured 3-D extent is
+        refused: carving an invented box could delete a real obstacle from the collision world."""
         boxes = []
         items = [target] + [h for h in self.holding.values() if h]
         for t in items:
             if not t:
                 continue
-            ext = t.get("extent") or [0.08, 0.08, 0.12]
+            ext = _extent(t)
+            if ext is None:
+                raise PrimitiveFailed(prim, f"{t.get('concept') or 'object'} has no measured 3-D extent; refusing to carve an assumed box")
             c = t["pos"]
             boxes.append({"min": [c[i] - ext[i] / 2 - margin for i in range(3)], "max": [c[i] + ext[i] / 2 + margin for i in range(3)]})
         return boxes
@@ -116,17 +176,26 @@ press('left', 'brew button')"""
             raise PrimitiveFailed(prim, f"planner error: {plan['error']}")
         if not plan.get("success"):
             raise PrimitiveFailed(prim, f"no collision-free plan to {np.round(goal['pos'], 3).tolist()} ({plan.get('status')})")
-        bad = check_collision_verdict(plan) or check_trajectory(plan.get("traj"), self.limits, self.max_vel, q0, max_vel_scale=1.0)
+        wid = (self.world or {}).get("id")
+        bad = (check_collision_verdict(plan, wid, self._sensor_now(prim), self.max_age_s) if wid else "no current depth world") \
+            or check_trajectory(plan.get("traj"), self.limits, self.max_vel, q0, max_vel_scale=1.0)
         if bad:
             raise PrimitiveFailed(prim, f"trajectory refused: {bad}")
-        dry = self.planner.call("depth_check", side=arm, q=plan["traj"]["q"], other_q=oq)
-        if dry.get("error") or dry.get("collision"):
-            raise PrimitiveFailed(prim, f"dry run against the depth world failed: {dry.get('error') or dry.get('min_distance_m')}")
+        dry = self.planner.call("depth_check", side=arm, q=plan["traj"]["q"], other_q=oq, attach=attach)
+        if dry.get("error") or dry.get("collision") is not False:
+            raise PrimitiveFailed(prim, f"dry run against the depth world failed: {dry.get('error') or dry.get('max_penetration_cost_m', dry.get('collision'))}")
+        scope = dry.get("scope") or {}
+        if scope.get("side") != arm or scope.get("other_arm") is not True or scope.get("attached") is not bool(attach):
+            raise PrimitiveFailed(prim, f"dry run did not cover this arm, the other arm and the held object: scope {scope}")
+        wbad = self._world_check(prim, dry.get("world"))
+        if wbad:
+            raise PrimitiveFailed(prim, f"dry run used another collision world: {wbad}")
         step = {"action": "follow_trajectory", "target": arm, "args": {"arm": arm, "dt": plan["traj"]["dt"] / self.vel_scale,
                 "q": plan["traj"]["q"], "world_id": plan["world"]["id"], "planner": op, "gripper": gripper}}
         res = self._execute(prim, step)
         self.trace.append({"kind": "motion", "arm": arm, "op": op, "n": len(plan["traj"]["q"]), "world": plan["world"]["id"],
-                           "dry_min_distance_m": dry.get("min_distance_m"), "command": res.get("command_id")})
+                           "dry_max_penetration_cost_m": dry.get("max_penetration_cost_m"), "dry_scope": scope,
+                           "command": res.get("cmd_id")})
         return res
 
     def _gripper(self, prim, arm, close: bool):
@@ -158,9 +227,11 @@ press('left', 'brew button')"""
     def plan_to(self, arm, pose):
         arm = self._arm("plan_to", arm)
         goal = pose if isinstance(pose, dict) and "quat" in pose else {"pos": list(pose["pos"] if isinstance(pose, dict) else pose), "quat": TOP_DOWN}
-        o = self._refresh_world("plan_to", self._carve_boxes(None))
-        plan = self.planner.call("depth_plan_pose", side=arm, q_start=list(o["joints"][arm]), other_q=list(o["joints"][self._other(arm)]), goal=goal)
-        bad = None if not plan.get("success") else (check_collision_verdict(plan) or check_trajectory(plan.get("traj"), self.limits, self.max_vel, o["joints"][arm]))
+        o = self._refresh_world("plan_to", self._carve_boxes("plan_to", None))
+        plan = self.planner.call("depth_plan_pose", side=arm, q_start=list(o["joints"][arm]), other_q=list(o["joints"][self._other(arm)]),
+                                 goal=goal, attach=self._attach("plan_to", arm))
+        bad = None if not plan.get("success") else (check_collision_verdict(plan, self.world["id"], self._sensor_now("plan_to"), self.max_age_s)
+                                                    or check_trajectory(plan.get("traj"), self.limits, self.max_vel, o["joints"][arm]))
         return {"feasible": bool(plan.get("success")) and bad is None, "n_waypoints": len((plan.get("traj") or {}).get("q", [])),
                 "world_id": (plan.get("world") or {}).get("id"), "reason": bad or plan.get("status")}
 
@@ -168,16 +239,20 @@ press('left', 'brew button')"""
     def move_to(self, arm, pose):
         arm = self._arm("move_to", arm)
         goal = pose if isinstance(pose, dict) and "quat" in pose else {"pos": list(pose["pos"] if isinstance(pose, dict) else pose), "quat": TOP_DOWN}
-        o = self._refresh_world("move_to", self._carve_boxes(None))
-        self._plan_execute("move_to", arm, goal, o, attach=self._attach(arm))
+        o = self._refresh_world("move_to", self._carve_boxes("move_to", None))
+        self._plan_execute("move_to", arm, goal, o, attach=self._attach("move_to", arm))
         return True
 
-    def _attach(self, arm):
+    def _attach(self, prim, arm):
+        """The held object as a planner attachment, from its MEASURED pose and extent (set by grasp from a fresh
+        observation). No measured extent -> refuse; never a default box."""
         h = self.holding.get(arm)
         if not h:
             return None
-        ext = h.get("extent") or [0.08, 0.08, 0.1]
-        return {"box": {"name": "held_" + arm, "pos": h["pos"], "quat": [1, 0, 0, 0], "dims": list(ext)}}
+        ext = _extent(h)
+        if ext is None or h.get("pos") is None or len(h["pos"]) != 3:
+            raise PrimitiveFailed(prim, f"held {h.get('concept') or 'object'} has no measured pose/extent; refusing an assumed attachment")
+        return {"box": {"name": "held_" + arm, "pos": list(h["pos"]), "quat": [1, 0, 0, 0], "dims": ext}}
 
     @primitive("grasp(arm, concept) -> target: perceive, approach from above, re-perceive, descend, close, lift, verify", actuates=True)
     def grasp(self, arm, concept):
@@ -186,13 +261,13 @@ press('left', 'brew button')"""
             raise PrimitiveFailed(prim, f"{arm} arm already holds {self.holding[arm]['concept']}")
         t = self._detect(prim, concept, actuate=True)
         g = self._grasp_pose(t)
-        o = self._refresh_world(prim, self._carve_boxes(t))
+        o = self._refresh_world(prim, self._carve_boxes(prim, t))
         self._gripper(prim, arm, close=False)
         self._plan_execute(prim, arm, offset(g, dz=self.approach_m), o)
         t2 = self._detect(prim, concept, actuate=True)         # closed-loop correction before the final approach
         if distance(t2, t) > self.replan_tol_m:
             self.trace.append({"kind": "correction", "moved_m": round(distance(t2, t), 4)})
-            g = self._grasp_pose(t2); o = self._refresh_world(prim, self._carve_boxes(t2))
+            g = self._grasp_pose(t2); o = self._refresh_world(prim, self._carve_boxes(prim, t2))
             self._plan_execute(prim, arm, offset(g, dz=self.approach_m), o)
             t = t2
         o = self._obs()
@@ -202,7 +277,7 @@ press('left', 'brew button')"""
         if not (closed < 0.97):
             raise PrimitiveFailed(prim, f"gripper closed fully ({closed:.2f}): nothing between the fingers", actuated=True)
         self.holding[arm] = dict(t, concept=concept)
-        self._plan_execute(prim, arm, offset(g, dz=self.approach_m), self._obs(), line=True, attach=self._attach(arm))
+        self._plan_execute(prim, arm, offset(g, dz=self.approach_m), self._obs(), line=True, attach=self._attach(prim, arm))
         t3 = self._detect(prim, concept)
         if t3["pos"][2] - t["pos"][2] < 0.5 * self.approach_m:
             self.holding[arm] = None
@@ -214,19 +289,25 @@ press('left', 'brew button')"""
     @primitive("place(arm, concept, target_concept) -> placed pose: perceive target surface, move above, lower, release, retreat, verify", actuates=True)
     def place(self, arm, concept, target_concept):
         prim = "place"; arm = self._arm(prim, arm)
-        if not self.holding[arm]:
-            o = self._obs()
-            if float(o.get("gripper", {}).get(arm, 0.0)) < 0.3:
-                raise PrimitiveFailed(prim, f"{arm} arm is not holding anything")
-            self.holding[arm] = {"concept": concept, "pos": [0, 0, 0], "extent": [0.08, 0.08, 0.1]}
-        dest = self._detect(prim, target_concept, actuate=True)
         h = self.holding[arm]
-        height = (h.get("extent") or [0, 0, 0.1])[2]
-        top = dest["pos"][2] + ((dest.get("extent") or [0, 0, 0])[2] / 2 if dest.get("extent") else 0)
-        g = {"pos": [dest["pos"][0], dest["pos"][1], top + height - self.grasp_depth_m + 0.01], "quat": TOP_DOWN}
-        o = self._refresh_world(prim, self._carve_boxes(None))
-        self._plan_execute(prim, arm, offset(g, dz=self.approach_m), o, attach=self._attach(arm))
-        self._plan_execute(prim, arm, g, self._obs(), line=True, attach=self._attach(arm))
+        if not h:
+            # Nothing tracked as held by THIS program (grasp() records the measured pose/extent). A closed gripper alone
+            # gives neither the object's pose nor its size: refuse instead of inventing a held box.
+            raise PrimitiveFailed(prim, f"{arm} arm holds nothing measured by this program; refusing to place without a measured held-object pose and extent")
+        if h.get("concept") != concept:
+            raise PrimitiveFailed(prim, f"{arm} arm holds {h.get('concept')!r}, not {concept!r}")
+        held_ext = _extent(h)
+        if held_ext is None:
+            raise PrimitiveFailed(prim, f"held {concept} has no measured extent; refusing to compute a release height")
+        dest = self._detect(prim, target_concept, actuate=True)
+        dest_ext = _extent(dest)
+        if dest_ext is None:
+            raise PrimitiveFailed(prim, f"{target_concept} has no measured extent; refusing to assume its surface height")
+        top = dest["pos"][2] + dest_ext[2] / 2
+        g = {"pos": [dest["pos"][0], dest["pos"][1], top + held_ext[2] - self.grasp_depth_m + 0.01], "quat": TOP_DOWN}
+        o = self._refresh_world(prim, self._carve_boxes(prim, None))
+        self._plan_execute(prim, arm, offset(g, dz=self.approach_m), o, attach=self._attach(prim, arm))
+        self._plan_execute(prim, arm, g, self._obs(), line=True, attach=self._attach(prim, arm))
         self._gripper(prim, arm, close=False)
         self.holding[arm] = None
         self._plan_execute(prim, arm, offset(g, dz=self.approach_m), self._obs(), line=True)
@@ -240,26 +321,49 @@ press('left', 'brew button')"""
     def press(self, arm, button_concept, depth_m=0.008):
         prim = "press"; arm = self._arm(prim, arm)
         b = self._detect(prim, button_concept, ["bird_eye", f"{arm}_wrist"], actuate=True)
-        n = b.get("normal")
-        nc = b.get("normal_cov")
-        if n is not None and nc is not None:
-            ncov = np.asarray(nc, float)
-            if ncov.shape != (3, 3) or not np.isfinite(ncov).all() or float(np.sqrt(max(np.linalg.eigvalsh(ncov).max(), 0.0))) > self.max_normal_sigma:
-                raise PrimitiveFailed(prim, f"face normal of {button_concept} too uncertain for a press direction")
-        if not n and hasattr(self.ctx, "surface_normal"):
-            n = self.ctx.surface_normal(button_concept, b)
-        if not n:
-            raise PrimitiveFailed(prim, f"no measured face normal for {button_concept}; refusing to guess the press direction")
-        n = np.asarray(n, float); n = n / np.linalg.norm(n)
+        n = self._press_normal(prim, button_concept, b)
         quat = _quat_tool_along(-n)
         pre = {"pos": (np.asarray(b["pos"]) + n * 0.06).tolist(), "quat": quat}
         push = {"pos": (np.asarray(b["pos"]) - n * depth_m).tolist(), "quat": quat}
-        o = self._refresh_world(prim, self._carve_boxes(b, margin=0.005))
+        o = self._refresh_world(prim, self._carve_boxes(prim, b, margin=0.005))
         self._gripper(prim, arm, close=True)
         self._plan_execute(prim, arm, pre, o)
         self._plan_execute(prim, arm, push, self._obs(), line=True)
         self._plan_execute(prim, arm, pre, self._obs(), line=True)
         return True
+
+    def _press_normal(self, prim, concept, b) -> np.ndarray:
+        """The press direction must be MEASURED with calibrated uncertainty: a unit face normal from this observation
+        (or from ctx.surface_normal returning {'normal', 'normal_cov', 'calibration_id'}) with a finite PSD 3x3
+        covariance whose largest std is within max_normal_sigma, and a coverage calibration id for that covariance
+        (the normal's own, else the record's covariance calibration). A bare vector is never enough."""
+        src = {"normal": b.get("normal"), "normal_cov": b.get("normal_cov"),
+               "calibration_id": b.get("normal_cov_calibration_id") or b.get("cov_calibration_id")}
+        if src["normal"] is None and callable(getattr(self.ctx, "surface_normal", None)):
+            got = self.ctx.surface_normal(concept, b)
+            src = got if isinstance(got, dict) else {"normal": got, "normal_cov": None, "calibration_id": None}
+        if src.get("normal") is None:
+            raise PrimitiveFailed(prim, f"no measured face normal for {concept}; refusing to guess the press direction")
+        try:
+            n = np.asarray(src["normal"], float).reshape(-1)
+        except (TypeError, ValueError):
+            raise PrimitiveFailed(prim, f"face normal of {concept} is not numeric") from None
+        if n.shape != (3,) or not np.isfinite(n).all() or not (0.5 < float(np.linalg.norm(n)) < 1.5):
+            raise PrimitiveFailed(prim, f"face normal of {concept} is not a finite unit 3-vector")
+        if src.get("normal_cov") is None:
+            raise PrimitiveFailed(prim, f"face normal of {concept} has no covariance; uncertainty unknown, refusing to press")
+        try:
+            ncov = np.asarray(src["normal_cov"], float)
+        except (TypeError, ValueError):
+            raise PrimitiveFailed(prim, f"face normal covariance of {concept} is not numeric") from None
+        if ncov.shape != (3, 3) or not np.isfinite(ncov).all() or not np.allclose(ncov, ncov.T, atol=1e-10) \
+                or float(np.linalg.eigvalsh(ncov).min()) < -1e-12:
+            raise PrimitiveFailed(prim, f"face normal covariance of {concept} is not a valid 3x3 PSD matrix")
+        if float(np.sqrt(max(np.linalg.eigvalsh(ncov).max(), 0.0))) > self.max_normal_sigma:
+            raise PrimitiveFailed(prim, f"face normal of {concept} too uncertain for a press direction")
+        if not src.get("calibration_id"):
+            raise PrimitiveFailed(prim, f"face normal covariance of {concept} is not calibrated (no coverage evidence); refusing to press")
+        return n / np.linalg.norm(n)
 
     def verify_skill(self, skill, params):
         concept = params.get("object")
@@ -287,6 +391,16 @@ press('left', 'brew button')"""
                 return {"verified": r.get("verified"), "reason": r.get("reason"), "evidence": r.get("evidence", [])}
             return {"verified": None, "reason": "no measured press effect available (machine state / button travel)", "evidence": []}
         return {"verified": None, "reason": f"no verifier for {skill}", "evidence": []}
+
+
+def _extent(t: Optional[Dict[str, Any]]) -> Optional[List[float]]:
+    """A measured 3-D extent (finite, positive) or None. Never a default."""
+    ext = (t or {}).get("extent")
+    try:
+        e = [float(v) for v in (ext or [])]
+    except (TypeError, ValueError):
+        return None
+    return e if len(e) == 3 and all(math.isfinite(v) and v > 0 for v in e) else None
 
 
 def _quat_tool_along(d):

@@ -40,13 +40,38 @@ def check_trajectory(traj: Dict[str, Any], limits: np.ndarray, max_vel: float, q
     return None
 
 
-def check_collision_verdict(plan: Dict[str, Any]) -> Optional[str]:
-    """The planner must state it collision-checked against a measured depth world, with a world id and stamp."""
-    w = plan.get("world") or {}
+def world_problem(world: Optional[Dict[str, Any]], expected_id: Optional[str] = None, now: Optional[float] = None,
+                  max_age_s: Optional[float] = None) -> Optional[str]:
+    """A collision world may be trusted only if it is a measured depth world with an id and integrated frames, it is the
+    world this primitive just built (expected_id) and its newest frame is fresh in the SENSOR clock (now, max_age_s)."""
+    w = world or {}
     if w.get("source") not in DEPTH_SOURCES:
         return f"collision world source {w.get('source')!r} is not a measured depth world"
-    if not w.get("id") or w.get("n_frames", 0) < 1:
+    if not w.get("id") or (w.get("n_frames") or 0) < 1:
         return "collision world has no id or no integrated depth frames"
+    if expected_id is not None and w.get("id") != expected_id:
+        return f"collision world {w.get('id')!r} is not the world just built from fresh frames ({expected_id!r})"
+    if now is not None or max_age_s is not None:
+        try:
+            stamp = float(w["stamp"])
+            now_f = float(now)
+        except (KeyError, TypeError, ValueError):
+            return "collision world or sensor clock has no stamp; cannot establish freshness"
+        if not (math.isfinite(stamp) and math.isfinite(now_f)):
+            return "collision world or sensor clock stamp is not finite"
+        if stamp > now_f + 0.1:
+            return f"collision world stamp {stamp} is in the future of the sensor clock {now_f}"
+        if max_age_s is not None and now_f - stamp > max_age_s:
+            return f"collision world is {now_f - stamp:.2f} s old (> {max_age_s} s)"
+    return None
+
+
+def check_collision_verdict(plan: Dict[str, Any], expected_world_id: Optional[str] = None, now: Optional[float] = None,
+                            max_age_s: Optional[float] = None) -> Optional[str]:
+    """The planner must state it collision-checked against the measured, fresh depth world the caller just built."""
+    why = world_problem(plan.get("world"), expected_world_id, now, max_age_s)
+    if why:
+        return why
     if plan.get("collision_free") is not True:
         return "planner did not confirm the trajectory collision-free"
     return None

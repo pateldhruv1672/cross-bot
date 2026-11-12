@@ -112,7 +112,7 @@ def target_from(r: Dict[str, Any]) -> Dict[str, Any]:
             "sigma": round(sig, 5), "obs_id": r.get("obs_id"), "sensor": r.get("sensor_id"), "stamp": r.get("stamp_s"),
             "frame": r.get("map_frame"), "extent": list(r.get("extent_m") or []), "concept": r.get("concept"),
             "score": r.get("score"), "schema": r.get("schema", "crossbot-perception/observation-v1"),
-            "normal": r.get("normal"), "cov_calibration_id": calibration_id(r)}
+            "normal": r.get("normal"), "normal_cov": r.get("normal_cov"), "cov_calibration_id": calibration_id(r)}
 
 
 def perceive(ctx, prim: str, concept: str, sensors: Optional[Sequence[str]] = None, max_age_s: float = 2.0,

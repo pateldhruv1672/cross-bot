@@ -14,7 +14,11 @@ Service ops added to a PlannerService instance by install(svc) (no copy of the p
     depth_update(frames, joints, carve=[], world_id=None) -> {id, source, n_frames, stamp, n_occupied, ms}
     depth_plan_pose(side, q_start, goal, other_q=None, attach=None, max_attempts=8) -> plan + world verdict
     depth_plan_line(side, q_start, waypoints, other_q=None, attach=None, disable_contact=True) -> plan + world verdict
-    depth_check(side, q, other_q=None) -> {min_distance_m, collision} for a joint trajectory (sim dry-run check)
+    depth_check(side, q, other_q=None, attach=None) -> {collision, max_penetration_cost_m, scope, world}: dry-run of a
+        joint trajectory against the SAME scene a plan uses (depth ESDF in `side`'s base frame + the other arm's
+        spheres at other_q + the attached held box), loaded explicitly for this check
+
+Every frame must carry a finite capture `stamp` (sensor clock); a frame without one is refused, never stamped 0.
 
     ~/Dhruv/envs/curobo/bin/python -m crossbot.fallback.curobo_depth --port 18740     (inside a memory cap)
 """
@@ -87,7 +91,15 @@ class DepthWorld:
                world_id: Optional[str] = None) -> Dict[str, Any]:
         t0 = time.time()
         self.mapper = self.Mapper(self.mapper_cfg)             # fresh world from the latest frames only (no stale obstacles)
-        n = 0; h = hashlib.sha1()
+        n = 0; h = hashlib.sha1(); stamps = []
+        for f in frames:                                       # no capture stamp -> no freshness -> refuse the world
+            try:
+                st = float(f["stamp"])
+            except (KeyError, TypeError, ValueError):
+                raise ValueError(f"depth frame from {f.get('sensor')!r} has no capture stamp") from None
+            if not math.isfinite(st):
+                raise ValueError(f"depth frame from {f.get('sensor')!r} has a non-finite capture stamp")
+            stamps.append(st)
         for f in frames:
             depth = np.asarray(f["depth_m"], np.float32)
             if f.get("scale"):
@@ -108,7 +120,8 @@ class DepthWorld:
         occ = self.mapper.extract_occupied_voxels(surface_only=True)
         n_occ = len(occ)
         self.world = {"id": world_id or "dw_" + h.hexdigest()[:12], "source": SOURCE, "n_frames": n,
-                      "stamp": max([float(f.get("stamp", 0)) for f in frames] or [0]), "n_occupied": n_occ,
+                      "stamp": max(stamps), "oldest_stamp": min(stamps), "clocks": sorted({str(f.get("clock")) for f in frames}),
+                      "n_occupied": n_occ,
                       "voxel_m": self.cfg["voxel"], "esdf_voxel_m": self.cfg["esdf_voxel"], "ms": round((time.time() - t0) * 1000)}
         return dict(self.world)
 
@@ -180,20 +193,37 @@ def install(svc, **world_kw):
                 svc._scene = base_scene
         return call
 
-    svc.depth_update = lambda frames, joints, carve=None, world_id=None: dw.update(frames, joints, carve, world_id)
+    def depth_update(frames, joints, carve=None, world_id=None):
+        try:
+            return dw.update(frames, joints, carve, world_id)
+        except ValueError as e:                               # unstamped/invalid frames: no world, explicit error
+            return {"error": str(e), "id": None, "source": SOURCE}
+
+    svc.depth_update = depth_update
     svc.depth_plan_pose = with_depth(lambda **kw: svc.plan_pose(**kw))
     svc.depth_plan_line = with_depth(lambda **kw: svc.plan_waypoints(**kw))
 
-    def depth_check(side, q, other_q=None):
-        """Dry-run the interpolated trajectory with cuRobo's native scene collision kernel.
-        Native kernels own ESDF indexing/sign, interpolation, link collision masks and sphere radii.
-        A positive cost at zero activation distance means penetration; no manual voxel sampling is used.
+    def depth_check(side, q, other_q=None, attach=None):
+        """Dry-run the interpolated trajectory with cuRobo's native scene collision kernel against the SAME scene a plan
+        for `side` uses: the depth ESDF in `side`'s base frame, the other arm's spheres at its measured joints (other_q)
+        and the held box as attached-object spheres (attach), loaded explicitly here through the planner's own _prep()
+        (no reliance on whatever scene an earlier call left loaded). Native kernels own ESDF indexing/sign,
+        interpolation, link collision masks and sphere radii; a positive cost at zero activation distance means
+        penetration. Self-collision is not part of this check (cuRobo's planner checks it while planning).
         """
         if dw.grid is None or not q or len(q) > 10_000:
             return {"collision": True, "error": "no depth world or invalid trajectory length"}
+        if side not in ("left", "right"):
+            return {"collision": True, "error": f"unknown side {side!r}"}
         torch = dw.torch
         from curobo._src.geom.collision.buffer_collision import CollisionBuffer
         from curobo.types import DeviceCfg
+        other = svc.spheres("right" if side == "left" else "left", other_q) if other_q is not None else None
+        svc._scene = scene_with_depth
+        try:
+            svc._prep(side, [], other, attach, q[0])                 # explicit scene for this side, as plan_* load it
+        finally:
+            svc._scene = base_scene
         spheres, mask = [], None
         for qi in q:
             st = svc.mp.compute_kinematics(svc._js(qi))
@@ -210,7 +240,10 @@ def install(svc, **world_kw):
             sphere_collision_mask=mask)
         max_cost = float(cost.max().item())
         return {"max_penetration_cost_m": round(max_cost, 6), "collision": max_cost > 1e-6,
-                "checker": "curobo.SceneCollision.get_sphere_distance_raw", "world": dict(dw.world)}
+                "checker": "curobo.SceneCollision.get_sphere_distance_raw",
+                "scope": {"side": side, "other_arm": other is not None, "attached": bool(attach), "self_collision": False,
+                          "n_waypoints": len(q)},
+                "world": dict(dw.world)}
 
     svc.depth_check = depth_check
     return dw
