@@ -188,17 +188,18 @@ def _machine(it, lay):
     f = cs.magnifica_features(it["pos"], it["facing"])
     bt = cs.MAGNIFICA["buttons"]
     return {"model": lay["assets"][it["asset"]].get("desc"), "prim": f"/World/Props/{it['id']}/asset", "pos": r3(it["pos"]), "facing_deg": it["facing"],
-            "placement": "option A: south-west corner of the xArm table (south = operator edge, west = operator's left), front facing +x towards the arms",
+            "placement": "option A: west edge of the xArm table, south half, front facing +x towards the arms (user 23:55); moved 0.25 m north of the extreme corner so arm A (left) reaches buttons and spout (user 00:50)",
             "visual_model": "SimReady PalatialSim D00154 espresso machine (CC-BY-4.0) scaled to the ESAM3300 envelope; stand-in, not a Magnifica",
             "dims_m": lay["assets"][it["asset"]]["dims"], "spout": r3(f["spout"]), "cup_place": r3(f["cup_place"]),
             "max_cup_height_m": 0.109, "top_height": round(f["top"], 3),
             "buttons": [{"label": lab, "pos": r3(p), "link": f"/World/Props/{it['id']}/asset/btn_{lab}",
                          "joint": f"/World/Props/{it['id']}/asset/btn_{lab}_joint"} for lab, p in f["buttons"].items()],
-            "button_mechanics": {"type": "prismatic, axis = machine up", "travel_m": bt["travel_m"], "pressed_below_m": bt["pressed_below_m"],
+            "button_normal": r3(f["button_normal"]), "button_face_point": r3(f["button_face_point"]),
+            "button_mechanics": {"type": "prismatic along the front-face normal (buttons on the vertical control strip); joint 0 = rest, negative = pushed in; press = horizontal push along -button_normal", "travel_m": bt["travel_m"], "pressed_below_m": bt["pressed_below_m"],
                                  "spring_n_per_m": bt["stiffness_n_per_m"], "preload_m": bt["preload_m"],
                                  "force_to_press_n_approx": round(bt["stiffness_n_per_m"] * (bt["preload_m"] + abs(bt["pressed_below_m"])), 2)},
             "dials": cs.MAGNIFICA["dials"]["labels"],
-            "source": "outer dimensions: De'Longhi ESAM3300 spec; control functions: Magnifica operating instructions; feature positions estimated"}
+            "source": "outer dimensions: De'Longhi ESAM3300 spec; control functions: Magnifica operating instructions; spout, drip grid and control-strip face measured on the scaled D00154 stand-in mesh; button spacing along the strip estimated"}
 
 
 def _stand(setup, st_p, st_yaw):

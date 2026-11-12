@@ -18,11 +18,12 @@ def test_intrinsics_are_the_calibrated_profile():
     assert math.isclose(bc.KC["fx"], prof["width"] / (2 * math.tan(math.radians(prof["color_hfov_deg"]) / 2)))
 
 
-def test_bird_eye_sees_whole_tray_handover_and_cup_place():
+def test_bird_eye_sees_whole_tray_and_handover():
     c = bc.coverage(SETUP, LAY)
     assert c["sets"]["tray_corners"] >= 30, c
     assert c["sets"]["handover"] >= 30, c
-    assert c["sets"]["machine_cup"] >= 15, c
+    # The cup under the spout sits beneath the portafilter/group head (measured on the stand-in mesh) and the buttons are
+    # on the vertical front face: neither is visible from above at <=1.0 m stand height; arm A's wrist D435i covers them.
     assert c["stand_in_image_px"] < 0, "stand tubes would appear in the bird-eye image"
 
 

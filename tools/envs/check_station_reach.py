@@ -28,12 +28,13 @@ POS_TOL, ROT_TOL = 0.010, 5.0
 # viewport close-ups (station frame: eye, target) taken when the arm reaches the target
 SNAPS = {("cup_under_spout", "left"): ((-0.12, -0.62, 1.18), (-0.60, -0.03, 0.98)),
          ("cup_under_spout_diag", "left"): ((-0.12, -0.62, 1.18), (-0.60, -0.03, 0.98)),
-         ("button_one_cup_press", "left"): ((-0.30, -0.55, 1.50), (-0.63, -0.03, 1.24)),
-         ("button_power_press", "left"): ((-0.30, -0.55, 1.50), (-0.63, -0.03, 1.24)),
+         ("button_one_cup_press", "left"): ((-0.22, -0.48, 1.38), (-0.60, -0.03, 1.21)),
+         ("button_power_press", "left"): ((-0.22, -0.48, 1.38), (-0.60, -0.03, 1.21)),
          ("handover_spot_place_pick", "left"): ((0.05, -1.0, 1.45), (0.0, 0.10, 0.95)),
          ("handover_spot_place_pick", "right"): ((0.05, -1.0, 1.45), (0.0, 0.10, 0.95)),
          ("tray_cup_slot", "right"): ((0.75, -0.85, 1.40), (0.35, -0.15, 0.95))}
-STATIC_VIEWS = {"side_back_edge": ((-1.75, 0.40, 1.02), (0.0, 0.40, 0.93)), "top": ((0.0, -0.02, 2.75), (0.0, 0.0, 0.9)),
+STATIC_VIEWS = {"machine_face": ((-0.20, -0.30, 1.25), (-0.58, -0.03, 1.15)), "machine_side": ((-0.55, -0.62, 1.22), (-0.55, -0.03, 1.18)),
+                "side_back_edge": ((-1.75, 0.40, 1.02), (0.0, 0.40, 0.93)), "top": ((0.0, -0.02, 2.75), (0.0, 0.0, 0.9)),
                 "operator": ((0.0, -1.75, 1.65), (0.0, 0.05, 0.98))}
 
 
@@ -130,15 +131,16 @@ try:
     front = -np.array([math.cos(math.radians(mach["facing"])), math.sin(math.radians(mach["facing"]))])   # into the machine
     cup_mid = 0.05                                                            # grasp height on a 0.10 m paper cup
     targets = {
-        "cup_under_spout": {"pos": [f["cup_place"][0], f["cup_place"][1], f["cup_place"][2] + cup_mid], "approach": front.tolist(), "rolls": [0, 90, 180, 270]},
+        "cup_under_spout": {"pos": [f["cup_place"][0], f["cup_place"][1], f["cup_place"][2] + cup_mid], "approach": front.tolist(), "rolls": [0, 90, 180, 270], "arms": ["left"]},
         "cup_under_spout_diag": {"pos": [f["cup_place"][0], f["cup_place"][1], f["cup_place"][2] + cup_mid],
-                                 "approach": (front * 0.8 + np.array([0.0, -0.6])).tolist(), "rolls": [0, 90, 180, 270]},
-        **{f"button_{lab}": {"pos": [f["buttons"][lab][0], f["buttons"][lab][1], f["buttons"][lab][2] + 0.012], "approach": "down", "rolls": [0, 90, 180, 270]}
-           for lab in cs.MAGNIFICA["buttons"]["labels"]},
-        "tray_cup_slot": {"pos": [tray[0], tray[1], top + 0.015 + cup_mid], "approach": "down", "rolls": [0, 90, 180, 270]},
+                                 "approach": (front * 0.8 + np.array([0.0, -0.6])).tolist(), "rolls": [0, 90, 180, 270], "arms": ["left"]},
+        # face-mounted buttons: the closed gripper stands 12 mm off the cap along the outward normal and pushes horizontally
+        **{f"button_{lab}": {"pos": (np.array(f["buttons"][lab]) + 0.012 * np.array(f["button_normal"])).tolist(), "approach": front.tolist(),
+                             "rolls": [0, 90, 180, 270], "arms": ["left"]} for lab in cs.MAGNIFICA["buttons"]["labels"]},
+        "tray_cup_slot": {"pos": [tray[0], tray[1], top + 0.015 + cup_mid], "approach": "down", "rolls": [0, 90, 180, 270], "arms": ["right"]},
         "handover_spot_place_pick": {"pos": [hs[0], hs[1], top + cup_mid], "approach": "down", "rolls": [0, 90, 180, 270]},
-        "mug_1_pick": {"pos": [m1[0], m1[1], top + 0.045], "approach": "down", "rolls": [0, 90, 180, 270]},
-        "mug_2_pick": {"pos": [m2[0], m2[1], top + 0.045], "approach": "down", "rolls": [0, 90, 180, 270]},
+        "mug_1_pick": {"pos": [m1[0], m1[1], top + 0.045], "approach": "down", "rolls": [0, 90, 180, 270], "arms": ["left"]},
+        "mug_2_pick": {"pos": [m2[0], m2[1], top + 0.045], "approach": "down", "rolls": [0, 90, 180, 270], "arms": ["left"]},
     }
     report["targets"] = targets
     report["arm_roles"] = {"left": "A: cup -> spout, buttons, cup -> handover spot", "right": "B: handover spot -> tray"}
@@ -202,9 +204,11 @@ try:
     t0 = time.monotonic()
     for name, tg in targets.items():
         res[name] = {}
-        for s in ctl:
+        for s in tg.get("arms", list(ctl)):
             best = None
             for roll in tg["rolls"]:
+                if best is not None and best["reached"] and ("press" not in best or best["press"]["pressed"]):
+                    break                      # first successful roll is enough
                 # teleport back to home between attempts so attempts are independent (a jammed arm cannot drag on)
                 ctl[s].a.set_dof_positions(home_full[s].reshape(1, -1)); ctl[s].a.set_dof_velocities(np.zeros((1, home_full[s].size)))
                 for _ in range(30):
@@ -230,7 +234,7 @@ try:
                 if name.startswith("button_") and rec["reached"]:   # press: drive the closed fingertips 16 mm lower
                     lab = name[len("button_"):]
                     for _ in range(a.updates):
-                        ctl[s].step(p - np.array([0, 0, 0.016]), q); app.update()
+                        ctl[s].step(p + ap_dir * 0.016, q); app.update()     # 4 mm past the cap surface along -normal
                     dz, pressed = cs.button_states(stage, "/World/Magnifica/asset")[lab]
                     rec["press"] = {"displacement_mm": round(1000 * dz, 2), "pressed": bool(pressed)}
                     if pressed and (name + "_press", s) in SNAPS and not a.headless:

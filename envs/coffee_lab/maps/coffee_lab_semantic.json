@@ -717,7 +717,7 @@
    0.9
   ],
   "facing_deg": 0.0,
-  "placement": "option A: south-west corner of the xArm table (south = operator edge, west = operator's left), front facing +x towards the arms",
+  "placement": "option A: west edge of the xArm table, south half, front facing +x towards the arms (user 23:55); moved 0.25 m north of the extreme corner so arm A (left) reaches buttons and spout (user 00:50)",
   "visual_model": "SimReady PalatialSim D00154 espresso machine (CC-BY-4.0) scaled to the ESAM3300 envelope; stand-in, not a Magnifica",
   "dims_m": [
    0.279,
@@ -725,14 +725,14 @@
    0.367
   ],
   "spout": [
-   4.877,
-   11.214,
-   1.05
+   4.817,
+   11.193,
+   1.077
   ],
   "cup_place": [
-   4.877,
-   11.214,
-   0.932
+   4.817,
+   11.193,
+   0.943
   ],
   "max_cup_height_m": 0.109,
   "top_height": 1.267,
@@ -740,9 +740,9 @@
    {
     "label": "power",
     "pos": [
-     4.889,
-     11.136,
-     1.273
+     4.87,
+     11.129,
+     1.224
     ],
     "link": "/World/Props/coffee_machine/asset/btn_power",
     "joint": "/World/Props/coffee_machine/asset/btn_power_joint"
@@ -750,9 +750,9 @@
    {
     "label": "one_cup",
     "pos": [
-     4.889,
-     11.168,
-     1.273
+     4.87,
+     11.154,
+     1.224
     ],
     "link": "/World/Props/coffee_machine/asset/btn_one_cup",
     "joint": "/World/Props/coffee_machine/asset/btn_one_cup_joint"
@@ -760,9 +760,9 @@
    {
     "label": "two_cups",
     "pos": [
-     4.889,
-     11.199,
-     1.273
+     4.87,
+     11.18,
+     1.224
     ],
     "link": "/World/Props/coffee_machine/asset/btn_two_cups",
     "joint": "/World/Props/coffee_machine/asset/btn_two_cups_joint"
@@ -770,9 +770,9 @@
    {
     "label": "hot_water_steam",
     "pos": [
-     4.889,
-     11.229,
-     1.273
+     4.87,
+     11.205,
+     1.224
     ],
     "link": "/World/Props/coffee_machine/asset/btn_hot_water_steam",
     "joint": "/World/Props/coffee_machine/asset/btn_hot_water_steam_joint"
@@ -780,9 +780,9 @@
    {
     "label": "rinse",
     "pos": [
-     4.889,
-     11.261,
-     1.273
+     4.87,
+     11.231,
+     1.224
     ],
     "link": "/World/Props/coffee_machine/asset/btn_rinse",
     "joint": "/World/Props/coffee_machine/asset/btn_rinse_joint"
@@ -790,16 +790,26 @@
    {
     "label": "ground_coffee",
     "pos": [
-     4.889,
-     11.292,
-     1.273
+     4.87,
+     11.257,
+     1.224
     ],
     "link": "/World/Props/coffee_machine/asset/btn_ground_coffee",
     "joint": "/World/Props/coffee_machine/asset/btn_ground_coffee_joint"
    }
   ],
+  "button_normal": [
+   1.0,
+   0.0,
+   0.0
+  ],
+  "button_face_point": [
+   4.864,
+   11.214,
+   1.224
+  ],
   "button_mechanics": {
-   "type": "prismatic, axis = machine up",
+   "type": "prismatic along the front-face normal (buttons on the vertical control strip); joint 0 = rest, negative = pushed in; press = horizontal push along -button_normal",
    "travel_m": 0.004,
    "pressed_below_m": -0.003,
    "spring_n_per_m": 800.0,
@@ -810,7 +820,7 @@
    "coffee_quantity",
    "coffee_strength"
   ],
-  "source": "outer dimensions: De'Longhi ESAM3300 spec; control functions: Magnifica operating instructions; feature positions estimated"
+  "source": "outer dimensions: De'Longhi ESAM3300 spec; control functions: Magnifica operating instructions; spout, drip grid and control-strip face measured on the scaled D00154 stand-in mesh; button spacing along the strip estimated"
  },
  "cups": [
   {

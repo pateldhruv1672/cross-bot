@@ -13,21 +13,21 @@
  "arms": {
   "left": {
    "base_xy": [
-    -0.5,
+    -0.45,
     0.387
    ],
    "pedestal_height": 0.0,
    "yaw_deg": -60.0,
-   "source": "PROVISIONAL (user 2026-11-11 23:52: bases at the table edge, not inset). Base plate (UFactory mounting plate 185x136 mm, CAD uploads/files/5tyv9dhhu) flush with the back edge: y = 0.455-0.068. Lateral +/-0.5 m kept (coordinator 00:03: edge, not extreme corners); not measured."
+   "source": "PROVISIONAL, not measured. Bases on the table top with the UFactory mounting plate (185x136 mm, CAD uploads/files/5tyv9dhhu) flush with the back edge: y = 0.455-0.068. Horizontal centre-to-centre separation 0.90 m (x = +/-0.45; user 2026-11-12 01:10: at most 1.0 m, propose 0.9). Datagen cuRobo plans with the other arm as obstacle: all targets OK at 0.70/0.85/0.90/1.00 m."
   },
   "right": {
    "base_xy": [
-    0.5,
+    0.45,
     0.387
    ],
    "pedestal_height": 0.0,
    "yaw_deg": -120.0,
-   "source": "PROVISIONAL (user 2026-11-11 23:52: bases at the table edge, not inset). Base plate (UFactory mounting plate 185x136 mm, CAD uploads/files/5tyv9dhhu) flush with the back edge: y = 0.455-0.068. Lateral +/-0.5 m kept (coordinator 00:03: edge, not extreme corners); not measured."
+   "source": "PROVISIONAL, not measured. Bases on the table top with the UFactory mounting plate (185x136 mm, CAD uploads/files/5tyv9dhhu) flush with the back edge: y = 0.455-0.068. Horizontal centre-to-centre separation 0.90 m (x = +/-0.45; user 2026-11-12 01:10: at most 1.0 m, propose 0.9). Datagen cuRobo plans with the other arm as obstacle: all targets OK at 0.70/0.85/0.90/1.00 m."
   }
  },
  "home_joints_deg": [
@@ -165,6 +165,6 @@
    -0.1,
    0.9
   ],
-  "source": "Product (user photos, box label TKA01-L): C-clamp on the table edge, vertical pole, two articulated segments, ball head. Retailer specs: 30 mm (1.18 in) steel tubes, 3 gear joints (180 deg tilt / 360 deg rotation), height range 14-100 cm (Digital Camera World review), folded height 36.5 cm (original) / 42.5 cm (upgraded), clamp opening up to 5-6.8 cm. ESTIMATES: segment length 0.36 m each (from the folded height), clamp position and joint angles (chosen, not measured). ESTIMATES: segment length 0.36 m each (from the folded height), clamp position and joint angles (chosen, not measured). Clamp on the back edge 0.20 m left of centre, pole vertical, middle joint straight, top segment tilted 50 deg down, camera 0.98 m above the table (TARION max 1.00 m). Pose chosen by tools/envs/bird_eye_coverage.py so the whole tray (all 8 corners, >=30 px margin), the handover spot and the cup-under-spout point are in the D435i colour image with unchanged intrinsics; the machine's top buttons are NOT in view (too close to the camera at this height); the left wrist camera covers them."
+  "source": "Product (user photos, box label TKA01-L): C-clamp on the table edge, vertical pole, two articulated segments, ball head. Retailer specs: 30 mm (1.18 in) steel tubes, 3 gear joints (180 deg tilt / 360 deg rotation), height range 14-100 cm (Digital Camera World review), folded height 36.5 cm (original) / 42.5 cm (upgraded), clamp opening up to 5-6.8 cm. ESTIMATES: segment length 0.36 m each (from the folded height), clamp position and joint angles (chosen, not measured). ESTIMATES: segment length 0.36 m each (from the folded height), clamp position and joint angles (chosen, not measured). Clamp on the back edge 0.20 m left of centre, pole vertical, middle joint straight, top segment tilted 50 deg down, camera 0.98 m above the table (TARION max 1.00 m). Pose chosen by tools/envs/bird_eye_coverage.py so the whole tray (all 8 corners, >=39 px margin) and the handover spot are in the D435i colour image with unchanged intrinsics. Not visible from above at this height: the cup under the spout (beneath the portafilter/group head) and the front-face buttons; the left (coffee) arm's wrist camera covers them."
  }
 }
