@@ -14,6 +14,8 @@ from pathlib import Path
 ap = argparse.ArgumentParser()
 ap.add_argument("--headless", action="store_true")
 ap.add_argument("--updates", type=int, default=360)
+ap.add_argument("--only", default="", help="regex: run only matching targets")
+ap.add_argument("--press-mm", type=float, default=4.0, help="push this far past the cap surface")
 ap.add_argument("--bird-eye", action="store_true", help="render the bird-eye D435i (RGB + depth) and check tray coverage")
 ap.add_argument("--machine", default="", help="override station-local machine pose x,y,facing_deg (nearest-pose search)")
 a, _ = ap.parse_known_args()
@@ -88,9 +90,9 @@ def bird_eye_check(stage, fr, cam_path, out):
         u = bc.KC["fx"] * Pc[:, 0] / Pc[:, 2] + bc.KC["cx"]; v = bc.KC["fy"] * Pc[:, 1] / Pc[:, 2] + bc.KC["cy"]
         m = np.minimum.reduce([u, bc.WIDTH - u, v, bc.HEIGHT - v]); m = np.where(Pc[:, 2] > 0, m, -1e9)
         entry = {"min_margin_px": round(float(m.min()), 1)}
-        if name == "tray_corners":   # depth at the 4 top corners (inset 1.5 cm towards the tray centre) must be valid and right
+        if name == "tray_corners":   # depth on the tray floor 4 cm in from each corner (clear of the 15 mm rims) must be valid and right
             c0 = P[:, :2].mean(0); tops = P[P[:, 2] > P[:, 2].min() + 1e-6]
-            ins = np.c_[tops[:, :2] + 0.015 * (c0 - tops[:, :2]) / np.linalg.norm(c0 - tops[:, :2], axis=1, keepdims=True), tops[:, 2]]
+            ins = np.c_[tops[:, :2] + 0.04 * (c0 - tops[:, :2]) / np.linalg.norm(c0 - tops[:, :2], axis=1, keepdims=True), tops[:, 2]]
             ins[:, 2] = scene.SETUP["table"]["top_height"] + 0.015   # tray floor (proxy base top)
             Pi = (ins - cam) @ R_opt
             ui = np.round(bc.KC["fx"] * Pi[:, 0] / Pi[:, 2] + bc.KC["cx"]).astype(int); vi = np.round(bc.KC["fy"] * Pi[:, 1] / Pi[:, 2] + bc.KC["cy"]).astype(int)
@@ -167,14 +169,21 @@ try:
     report["base_offsets"] = {}
     for s_, ap in arms.items():
         lb = stage.GetPrimAtPath(f"{ap}/link_base") or stage.GetPrimAtPath(ap)
-        r_ = bbc.ComputeWorldBound(lb).ComputeAlignedRange()
-        mn, mx = r_.GetMin(), r_.GetMax()
-        report["base_offsets"][s_] = {"link_base_y_range_m": [round(mn[1], 4), round(mx[1], 4)], "link_base_x_range_m": [round(mn[0], 4), round(mx[0], 4)],
+        own = [c for c in lb.GetChildren() if not c.GetName().startswith("link") and not c.GetName().startswith("joint")]
+        rng = [bbc.ComputeWorldBound(c).ComputeAlignedRange() for c in own]
+        rng = [r0 for r0 in rng if not r0.IsEmpty()]
+        mn = np.min([list(r0.GetMin()) for r0 in rng], 0); mx = np.max([list(r0.GetMax()) for r0 in rng], 0)
+        T = np.array(UsdGeom.Xformable(stage.GetPrimAtPath(ap)).ComputeLocalToWorldTransform(Usd.TimeCode.Default()))[3, :3]
+        report["base_offsets"][s_] = {"usd_base_origin_m": [round(float(v), 4) for v in T], "link_base_children": [c.GetName() for c in own],
+                                      "link_base_y_range_m": [round(mn[1], 4), round(mx[1], 4)], "link_base_x_range_m": [round(mn[0], 4), round(mx[0], 4)],
                                       "base_xy": scene.SETUP["arms"][s_]["base_xy"],
                                       "mount_plate_back_edge_y_m": round(scene.SETUP["arms"][s_]["base_xy"][1] + 0.068, 4),
                                       "table_back_edge_y_m": back,
                                       "link_base_rear_overhang_m": round(mx[1] - back, 4)}
-    print("[bases]", report["base_offsets"], flush=True)
+    o = [np.array(report["base_offsets"][k]["usd_base_origin_m"][:2]) for k in ("left", "right") if k in report["base_offsets"]]
+    if len(o) == 2:
+        report["base_separation_usd_m"] = round(float(np.linalg.norm(o[0] - o[1])), 4)
+    print("[bases]", report["base_offsets"], report.get("base_separation_usd_m"), flush=True)
     rig = None
     if a.bird_eye:
         from d435i_rig import D435iRig
@@ -202,7 +211,10 @@ try:
             snap(vw, out / f"view_{vn}.png")
     res = {}
     t0 = time.monotonic()
+    import re as _re
     for name, tg in targets.items():
+        if a.only and not _re.search(a.only, name):
+            continue
         res[name] = {}
         for s in tg.get("arms", list(ctl)):
             best = None
@@ -234,11 +246,16 @@ try:
                 if name.startswith("button_") and rec["reached"]:   # press: drive the closed fingertips 16 mm lower
                     lab = name[len("button_"):]
                     for _ in range(a.updates):
-                        ctl[s].step(p + ap_dir * 0.016, q); app.update()     # 4 mm past the cap surface along -normal
+                        ctl[s].step(p + ap_dir * (0.012 + a.press_mm / 1000), q); app.update()   # press_mm past the cap surface along -normal
                     dz, pressed = cs.button_states(stage, "/World/Magnifica/asset")[lab]
-                    rec["press"] = {"displacement_mm": round(1000 * dz, 2), "pressed": bool(pressed)}
-                    if pressed and (name + "_press", s) in SNAPS and not a.headless:
-                        snap(SNAPS[(name + "_press", s)], out / f"{name}_{s}_press.png"); rec["press"]["snapshot"] = str(out / f"{name}_{s}_press.png")
+                    tcp = ctl[s].tcp_pose()[0]
+                    nrm = np.array(f["button_normal"]); facep = np.array(f["button_face_point"])
+                    rec["press"] = {"displacement_mm": round(1000 * dz, 2), "pressed": bool(pressed),
+                                    "tcp_to_face_mm": round(1000 * float(np.dot(tcp - facep, nrm)), 1),
+                                    "tcp_lateral_err_mm": round(1000 * float(np.linalg.norm((tcp - np.array(f["buttons"][lab])) - np.dot(tcp - np.array(f["buttons"][lab]), nrm) * nrm)), 1)}
+                    if not a.headless and (name + "_press", s) in SNAPS:
+                        snap(SNAPS[(name + "_press", s)], out / f"{name}_{s}_press_try.png"); rec["press"]["snapshot"] = str(out / f"{name}_{s}_press_try.png")
+
                     for _ in range(a.updates // 2):
                         ctl[s].step(p, q); app.update()
                     rec["press"]["released_mm"] = round(1000 * cs.button_states(stage, "/World/Magnifica/asset")[lab][0], 2)
