@@ -422,6 +422,53 @@ def mask_points(frame: RGBDFrame, mask: np.ndarray, erode_px: int = 2, layer: bo
     return transform_points(frame.T_map_optical, pts), zmed
 
 
+def truncation_points(frame: RGBDFrame, mask: np.ndarray, border_px: int = 3, reach_px: int = 4,
+                      nearer_m: float = 0.02) -> Tuple[np.ndarray, Dict[str, int]]:
+    """Map-frame points on the mask boundary where the visible footprint may be CUT, not the object's real edge:
+    (a) pixels within border_px of the image edge, (b) boundary pixels with a nearer valid depth just outside the
+    mask (an occluder). Returns (points, counts)."""
+    m = np.asarray(mask, bool); H, W = m.shape
+    z = np.nan_to_num(np.asarray(frame.depth_m, float), nan=0.0, posinf=0.0)
+    edge = m & ~erode(m, 1)
+    at_border = np.zeros_like(m); at_border[:border_px] = at_border[-border_px:] = True
+    at_border[:, :border_px] = at_border[:, -border_px:] = True
+    cut_border = edge & at_border
+    occl = np.zeros_like(m)
+    for dy, dx in ((0, reach_px), (0, -reach_px), (reach_px, 0), (-reach_px, 0)):
+        sh_m = np.roll(np.roll(m, dy, 0), dx, 1); sh_z = np.roll(np.roll(z, dy, 0), dx, 1)
+        occl |= edge & ~sh_m & (sh_z > frame.depth_model.min_m) & (z > 0) & (sh_z < z - nearer_m)
+    occl &= ~at_border
+    sel = (cut_border | occl) & (z > 0)
+    pts, _, _ = backproject(z, frame.intrinsics, sel, frame.depth_model)
+    return transform_points(frame.T_map_optical, pts), {"border_px": int(cut_border.sum()), "occluded_px": int(occl.sum())}
+
+
+def _apply_truncation(T, info, kind, TB, C, min_pts=5, tol=0.012):
+    """Flag + inflate the covariance along object axes whose footprint is cut. Box: per in-plane axis, cut points
+    near either end. Disc: any cut point makes the in-plane centre unobservable. Returns flags."""
+    flags = []
+    if len(TB) == 0 or kind not in ("planar_box", "planar_disc", "cylinder_handle"):
+        return flags
+    loc = (TB - T[:3, 3]) @ T[:3, :3]
+    if kind == "planar_box":
+        L, Wd = info["dims"]
+        for k, (half, name) in enumerate(((L / 2, "x"), (Wd / 2, "y"))):
+            cut = int((np.abs(loc[:, k]) > half - tol).sum())
+            if cut >= min_pts:
+                d = T[:3, k]; s = max(half, 0.03)
+                C[:3, :3] += np.outer(d, d) * s ** 2
+                flags += [f"truncated_extent_{name}", f"unobservable_centre_{name}"]
+    elif kind == "planar_disc":
+        if len(TB) >= min_pts:
+            s = max(info["dims"][0] / 2, 0.03)
+            for k in (0, 1):
+                C[:3, :3] += np.outer(T[:3, k], T[:3, k]) * s ** 2
+            flags += ["truncated_extent_xy", "unobservable_centre_xy"]
+    elif kind == "cylinder_handle" and len(TB) >= min_pts:
+        flags.append("truncated_view_cylinder")       # outline fit tolerates partial arcs; flagged for consumers
+    return flags
+
+
 def estimate_pose(frame: RGBDFrame, mask: np.ndarray, concept: str, kind: Optional[str] = None,
                   cfg: Optional[EstimatorConfig] = None, provenance: Optional[Dict[str, Any]] = None,
                   rng=None) -> PoseObservation:
@@ -463,6 +510,11 @@ def estimate_pose(frame: RGBDFrame, mask: np.ndarray, concept: str, kind: Option
     ray = T[:3, 3] - cam; ray /= max(np.linalg.norm(ray), 1e-9)
     sz = float(frame.depth_model.sigma_z(np.array([zmed]))[0])
     C[:3, :3] += np.outer(ray, ray) * sz ** 2 + np.eye(3) * frame.pose_sigma_m ** 2
+    TB, tcounts = truncation_points(frame, mask)
+    tflags = _apply_truncation(T, info, kind, TB, C)
+    qual += tflags
+    if tflags and kind in ("planar_box", "planar_disc"):
+        qual.append("dims_are_visible_lower_bound")
     if info.get("inlier_frac", 1.0) < 0.6:
         qual.append("low_inlier_fraction")
     if kind == "cylinder_handle":
@@ -477,7 +529,8 @@ def estimate_pose(frame: RGBDFrame, mask: np.ndarray, concept: str, kind: Option
                            grasp_frames=tuple((k, _tup(v)) for k, v in info["grasp"].items()), n_points=int(len(P)),
                            residual_m=float(info["residual"]), quality=tuple(qual), measured=True,
                            source_frames=((frame.sensor_id, float(frame.stamp_s)),),
-                           provenance=tuple(sorted((provenance or {}).items())) + (("depth_median_m", round(zmed, 4)),),
+                           provenance=tuple(sorted((provenance or {}).items())) + (("depth_median_m", round(zmed, 4)),
+                                      ("cut_border_px", tcounts["border_px"]), ("cut_occluded_px", tcounts["occluded_px"])),
                            surface_normal=normal, surface_normal_cov=normal_cov, valid_depth_px=valid_depth_px,
                            capture_transform=tuple({"parent_frame": frame.map_frame,
                               "child_frame": frame.optical_frame or frame.sensor_id + "_color_optical_frame",

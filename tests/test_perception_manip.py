@@ -260,3 +260,26 @@ def test_optical_base_roundtrip_and_stale_tf_rejection():
     f.pose_stamp_s = 0.5
     with pytest.raises(M.FrameRejected):
         M.estimate_pose(f,(lab == 1) | (lab == 2),"mug")
+
+
+def test_partial_tray_footprint_is_flagged_not_trusted():
+    """Shared G1/xArm failure: a tray cut by the image border must not yield a confident biased centre."""
+    T = look_at((0.20, -0.20, 1.12), (0.30, -0.12, 0.90)); z, lab = render(T)      # close: tray runs off the image
+    o = M.estimate_pose(frame(T, z, sensor="right_wrist"), lab == 3, "tray")
+    assert any(q.startswith("truncated_extent") for q in o.quality) and "dims_are_visible_lower_bound" in o.quality
+    e = o.position - np.array([TRAY["c"][0], TRAY["c"][1], TABLE + TRAY["t"]])
+    C = np.asarray(o.cov6)[:3, :3]
+    assert float(e @ np.linalg.solve(C, e)) < 3.0 ** 2 * 3                     # error inside the inflated covariance
+    full = M.estimate_pose(frame(look_at((0.30, -0.45, 1.45), (0.36, -0.12, 0.90)), *render(look_at((0.30, -0.45, 1.45), (0.36, -0.12, 0.90)))[:1], sensor="bird_eye"),
+                           render(look_at((0.30, -0.45, 1.45), (0.36, -0.12, 0.90)))[1] == 3, "tray")
+    assert not any(q.startswith("truncated") for q in full.quality), full.quality
+
+
+def test_occluded_disc_is_flagged():
+    T = look_at(EYE, (-0.05, -0.10, 0.90)); z, lab = render(T)
+    occ = lab == 4
+    cols = np.nonzero(occ.any(0))[0]; cut = (cols.min() + cols.max()) // 2
+    z2 = z.copy(); z2[:, cut:][occ[:, cut:]] = z[:, cut:][occ[:, cut:]] - 0.10      # a nearer occluder over half the disc
+    m2 = occ.copy(); m2[:, cut:] = False
+    o = M.estimate_pose(frame(T, z2), m2, "handover marker")
+    assert "unobservable_centre_xy" in o.quality
