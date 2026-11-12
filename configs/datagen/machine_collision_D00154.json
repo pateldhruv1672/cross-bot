@@ -1,0 +1,150 @@
+{
+ "source": "PalatialSim D00154 (envs/coffee_lab/assets/simready/espresso_visual/D00154/simready_usd/D00154.usd), per-mesh world AABBs read with pxr by tools/datagen/dump_machine_parts.py on 2026-11-12; mesh frame: front -y, up +z, metres",
+ "note": "Isaac collides with the static mesh (per-part hulls); the planner approximates each kept part by its AABB, normalised to MAGNIFICA dims exactly as build_magnifica scales the visual. Decorative or enclosed parts (logo, float indicator, filter basket, cup-warmer plate) are dropped.",
+ "parts": {
+  "mesh_machine_body": {
+   "lo": [
+    -0.057,
+    0.0828,
+    0.0379
+   ],
+   "hi": [
+    0.057,
+    0.3434,
+    0.2999
+   ]
+  },
+  "mesh_group_head": {
+   "lo": [
+    -0.037,
+    0.007,
+    0.1719
+   ],
+   "hi": [
+    0.037,
+    0.081,
+    0.2016
+   ]
+  },
+  "mesh_control_housing": {
+   "lo": [
+    -0.059,
+    -0.006,
+    0.2019
+   ],
+   "hi": [
+    0.059,
+    0.12,
+    0.3059
+   ]
+  },
+  "mesh_touch_panel": {
+   "lo": [
+    -0.0478,
+    -0.0072,
+    0.2519
+   ],
+   "hi": [
+    0.0478,
+    0.0051,
+    0.2879
+   ]
+  },
+  "mesh_water_tank": {
+   "lo": [
+    -0.048,
+    0.215,
+    0.0619
+   ],
+   "hi": [
+    0.048,
+    0.338,
+    0.2987
+   ]
+  },
+  "mesh_base_plinth": {
+   "lo": [
+    -0.0735,
+    -0.0,
+    0.0019
+   ],
+   "hi": [
+    0.0735,
+    0.342,
+    0.0379
+   ]
+  },
+  "mesh_drip_tray": {
+   "lo": [
+    -0.0595,
+    0.0045,
+    0.0139
+   ],
+   "hi": [
+    0.0595,
+    0.085,
+    0.0374
+   ]
+  },
+  "mesh_portafilter": {
+   "lo": [
+    -0.033,
+    0.01,
+    0.1487
+   ],
+   "hi": [
+    0.033,
+    0.077,
+    0.1794
+   ]
+  },
+  "mesh_portafilter_handle": {
+   "lo": [
+    -0.015,
+    -0.0716,
+    0.1482
+   ],
+   "hi": [
+    0.015,
+    0.0164,
+    0.1828
+   ]
+  },
+  "mesh_steam_knob": {
+   "lo": [
+    0.059,
+    0.026,
+    0.2601
+   ],
+   "hi": [
+    0.0733,
+    0.0538,
+    0.2878
+   ]
+  },
+  "mesh_steam_wand": {
+   "lo": [
+    0.044,
+    0.0573,
+    0.0639
+   ],
+   "hi": [
+    0.0941,
+    0.0666,
+    0.2059
+   ]
+  },
+  "mesh_wand_grip": {
+   "lo": [
+    0.082,
+    0.0545,
+    0.1179
+   ],
+   "hi": [
+    0.1002,
+    0.0695,
+    0.1519
+   ]
+  }
+ }
+}

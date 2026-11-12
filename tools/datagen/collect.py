@@ -189,17 +189,105 @@ def _tcp(ep, side):
     t, q, _ = ep.ctl[side].tcp_pose(); return np.asarray(t, float), [float(v) for v in q]
 
 
+def _press_line_hits(p, n, offsets=((0, 0), (0, 0.005), (0, -0.005), (0.005, 0), (-0.005, 0))):
+    """Diagnostic: first collider hit by rays fired along -normal from 6 cm in front of the button (cap centre and
+    +-5 mm), so a press that stalls can be traced to what the fingers actually touch."""
+    from omni.physx import get_physx_scene_query_interface
+    q = get_physx_scene_query_interface(); n = np.asarray(n, float); p = np.asarray(p, float)
+    side = np.cross(n, [0.0, 0.0, 1.0]); side = side / (np.linalg.norm(side) + 1e-9); up = np.array([0.0, 0.0, 1.0])
+    out = []
+    for a, b_ in offsets:
+        o = p + n * 0.06 + side * a + up * b_
+        h = q.raycast_closest(carb_float3(o), carb_float3(-n), 0.12)
+        out.append({"off_mm": [a * 1000, b_ * 1000], "hit": h.get("hit"), "collider": h.get("collision", "")[-60:],
+                    "behind_cap_surface_mm": round((h.get("distance", 0.0) - 0.06) * 1000, 2) if h.get("hit") else None})
+    return out
+
+
+def carb_float3(v):
+    import carb
+    return carb.Float3(float(v[0]), float(v[1]), float(v[2]))
+
+
+def _press_physics_diag(ep, side, b, q7):
+    """Diagnostic for stalled presses (CROSSBOT_PRESS_DIAG=1): Isaac TCP vs cuRobo FK at the same joints, where the finger
+    bodies actually are relative to the TCP and to the button face, the button joint drive/limits and the arm drives."""
+    from pxr import UsdGeom, UsdPhysics, Usd
+    st = T.stage; out = {}
+    tcp, quat, _ = ep.ctl[side].tcp_pose(); tcp = np.asarray(tcp, float)
+    w, x, y, z = [float(v) for v in quat]
+    R = np.array([[1-2*(y*y+z*z), 2*(x*y-z*w), 2*(x*z+y*w)], [2*(x*y+z*w), 1-2*(x*x+z*z), 2*(y*z-x*w)], [2*(x*z-y*w), 2*(y*z+x*w), 1-2*(x*x+y*y)]])
+    try:
+        fk = pl.fk(side=side, q=list(map(float, q7)))
+        fp = np.asarray(fk.get("pos") or fk.get("position"), float)
+        out["curobo_fk_minus_isaac_tcp_mm"] = [round(v * 1000, 2) for v in (fp - tcp)]
+    except Exception as ex:
+        out["curobo_fk_error"] = str(ex)[:200]
+    p, n = W.button_frame(geo["machine"]["features"], b)
+    cache = UsdGeom.BBoxCache(Usd.TimeCode.Default(), ["default", "proxy"], useExtentsHint=False)
+    fingers = {}
+    for path in T.finger_prims:
+        if ("/" + side) not in path.lower() and side not in path.lower():
+            continue
+        rng = cache.ComputeWorldBound(st.GetPrimAtPath(path)).ComputeAlignedRange()
+        if rng.IsEmpty():
+            continue
+        lo, hi = np.array(rng.GetMin()), np.array(rng.GetMax())
+        cs_ = np.array([[a, b_, c_] for a in (lo[0], hi[0]) for b_ in (lo[1], hi[1]) for c_ in (lo[2], hi[2])])
+        loc = (cs_ - tcp) @ R                      # corners in the TCP frame (x up, z along the tool)
+        fingers[path.split("/")[-1]] = {"tool_z_max_mm": round(float(loc[:, 2].max()) * 1000, 1),
+                                        "tool_x_mm": [round(float(loc[:, 0].min()) * 1000, 1), round(float(loc[:, 0].max()) * 1000, 1)],
+                                        "tool_y_mm": [round(float(loc[:, 1].min()) * 1000, 1), round(float(loc[:, 1].max()) * 1000, 1)],
+                                        "ahead_of_cap_surface_mm": round(float(((cs_ - p) @ n).min()) * 1000, 1),
+                                        "ahead_of_face_mm": round(float(((cs_ - np.asarray(geo["machine"]["features"]["button_face_point"])) @ n).min()) * 1000, 1)}
+    out["fingers_world_aabb_note"] = "world AABB of each finger body (visual+collision), so extents are conservative"
+    out["fingers"] = fingers
+    jp = None
+    for prim in st.Traverse():
+        if prim.GetName() == f"btn_{b}_joint":
+            jp = prim; break
+    if jp is not None:
+        pj = UsdPhysics.PrismaticJoint(jp); drv = UsdPhysics.DriveAPI(jp, "linear")
+        out["button_joint"] = {"path": str(jp.GetPath()), "lower": pj.GetLowerLimitAttr().Get(), "upper": pj.GetUpperLimitAttr().Get(),
+                               "axis": pj.GetAxisAttr().Get(), "stiffness": drv.GetStiffnessAttr().Get(), "damping": drv.GetDampingAttr().Get(),
+                               "target": drv.GetTargetPositionAttr().Get(), "max_force": drv.GetMaxForceAttr().Get()}
+    arm = []
+    for prim in st.Traverse():
+        ps = str(prim.GetPath())
+        if prim.IsA(UsdPhysics.RevoluteJoint) and ("joint" in prim.GetName()) and side in ps.lower() and prim.GetName()[-1].isdigit():
+            d = UsdPhysics.DriveAPI(prim, "angular")
+            if d:
+                arm.append({"joint": prim.GetName(), "stiffness": d.GetStiffnessAttr().Get(), "damping": d.GetDampingAttr().Get(), "max_force": d.GetMaxForceAttr().Get()})
+    out["arm_drives"] = arm[:8]
+    try:
+        eff = ep.ctl[side].a.get_measured_joint_efforts()
+        out["measured_efforts"] = [round(float(v), 2) for v in np.asarray(eff).reshape(-1)[:7]]
+    except Exception as ex:
+        out["measured_efforts_error"] = str(ex)[:120]
+    return out
+
+
+PRESS_OVERSHOOT_M = 0.006       # 4.5 mm gave 3.47 mm travel (TCP ~3.5 mm axially short in sim): 6 mm puts the TCP at the face plane
+
+
 def run_press(ep):
     """Close the fingers, stand off 6 cm along the button normal, push 4.5 mm along -normal, hold, back off."""
     sc, goal = ep.sc, ep.sc["goal"]; side = goal.get("arm") or "left"; other = "right" if side == "left" else "left"
     b = goal["button"]
+    try:
+        line_hits = _press_line_hits(*W.button_frame(geo["machine"]["features"], b))
+    except Exception as ex:
+        line_hits = [{"error": str(ex)[:200]}]
     obs = W.static_obstacles(geo) + W.fixture_obstacles(sc) + [W.object_box(o) for o in sc["objects"]]
     osph = pl.spheres(side=other, q=ep.q(other).tolist())
     ep.phase = "close_fingers"; ep.grip(side, C.GRIPPER_CLOSED, 1.2, rate=1.2)
     drive = float(ep.ctl[side].q()[ep.ctl[side].grip_idx[0]])
     if drive < 0.75:
         return {"ok": False, "failure": f"fingers did not close (drive {drive:.2f} rad)", "arm": side}
-    quats, pre, push = W.press_poses(geo["machine"]["features"], geo["machine"]["facing"], b)
+    # Push PRESS_OVERSHOOT_M past the cap's outer surface (4 mm travel, 3 mm trigger). The earlier stall (0.1-1.3 mm travel)
+    # was the stand-in housing hull jamming the caps (fixed by coffee_env d7bac6d), not tool-frame or depth error:
+    # cuRobo FK matched Isaac's TCP to 0.0 mm at the same joints.
+    quats, pre, push = W.press_poses(geo["machine"]["features"], geo["machine"]["facing"], b, depth=PRESS_OVERSHOOT_M)
     r1 = None
     for qd in quats:
         r1 = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": pre.tolist(), "quat": qd}, obstacles=obs, other_spheres=osph)
@@ -213,6 +301,16 @@ def run_press(ep):
     if not r2.get("success"):
         return {"ok": False, "failure": "plan press: " + str(r2.get("status") or r2.get("error")), "arm": side}
     ep.follow(side, r2["traj"], ep.tgt[side][1]); ep.step(int(0.3 * PHYS_HZ))
+    tcp_end, _ = _tcp(ep, side)
+    _, nrm = W.button_frame(geo["machine"]["features"], b)
+    diag = {"tcp_minus_push_mm": [round(float(v) * 1000, 1) for v in (np.asarray(tcp_end) - push)],
+            "axial_short_mm": round(float(np.dot(np.asarray(tcp_end) - push, nrm)) * 1000, 1),
+            "travel_at_hold_mm": round(float(T.button_travel().get(b, 0.0)) * 1000, 2), "line_hits": line_hits}
+    if os.environ.get("CROSSBOT_PRESS_DIAG"):
+        try:
+            diag["physics"] = _press_physics_diag(ep, side, b, ep.q(side))
+        except Exception as ex:
+            diag["physics_error"] = repr(ex)[:300]
     ep.phase = "release"
     r3 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": pre.tolist(), "quat": qd}], obstacles=obs, other_spheres=osph)
     if r3.get("success"):
@@ -221,7 +319,7 @@ def run_press(ep):
     s = cfg["tasks"]["press_button"]["success"]
     chk = success.button_task(ep.panel.presses, ep.panel.max_travel, b, goal.get("expect", {}), ep.panel.state.snapshot(), T.button_travel(),
                               s["button_travel_mm"], s["wrong_button_travel_mm"])
-    return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side, "press_axis": "horizontal" if abs(W.button_frame(geo["machine"]["features"], b)[1][2]) < 0.5 else "vertical"}
+    return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side, "press_axis": "horizontal" if abs(W.button_frame(geo["machine"]["features"], b)[1][2]) < 0.5 else "vertical", "press_diag": diag}
 
 
 SPOUT_GRASP_FRAC = 0.75    # TCP at 75 % of cup height ...

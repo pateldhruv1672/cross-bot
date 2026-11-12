@@ -50,6 +50,37 @@ machine's vertical front face and be pressed horizontally. The expert now pushes
 (`crossbot/datagen/world.py` `press_poses`, commit `bf37338`); it will be re-piloted on coffee_env's
 face-mounted buttons.*
 
+## 2b. Button press on the vertical front face (pilot v3): 5 of 5 recorded presses succeeded
+
+Station: coffee_env `coffee/station-option-a` d7bac6d (overlaid locally, not committed here): buttons on the D00154
+stand-in's vertical control face, bases ±0.45 m, machine (−0.72, −0.036) facing +x. Real D00154 mesh colliders (the
+earlier pilots in this worktree used the procedural proxy because the asset folder was missing). Code: this branch,
+press along −normal with the closed fingers, push commanded 6 mm past the cap surface.
+
+| Button | Max travel (trigger 3 mm, limit 4 mm) | Other buttons | Machine state after | TCP − commanded push (x, y, z mm) |
+|---|---|---|---|---|
+| power | 4.01 mm | none moved | power on | 4.2, −2.2, −5.7 |
+| one_cup | 4.01 mm | none moved | brewing one_cup | 4.2, −2.3, −5.3 |
+| two_cups | 4.01 mm | none moved | brewing two_cups | 4.2, −2.6, −5.4 |
+| hot_water_steam | 4.01 mm | none moved | hot water on | 4.2, −4.5, −12.9 |
+| rinse | 4.01 mm | none moved | rinsing | 4.2, −3.1, −5.1 |
+
+ground_coffee is not in the dataset task mix and was not run.
+
+![press one_cup pilot v3](../assets/datagen/pilot_v3/press_one_cup_0000_a0_sheet.jpg)
+
+*press_button/one_cup 0000 a0 (81 frames). Left-wrist column: the closed gripper approaches the stainless stand-in and
+faces its black control strip, then pushes the one_cup cap horizontally and backs off. Bird-eye column: the left arm
+reaches toward the machine, but the machine itself is at the very left edge of the bird-eye image, mostly out of frame,
+so the bird-eye camera does not cover the button interaction (reported to coffee_env). Right-wrist column: arm B idle.*
+
+Limits: privileged expert (button pose from the station config, not perception); one episode per button; the TCP sits
+5–13 mm low at the press (gravity sag of the simulated drives), which the 7 mm cap radius tolerated here.
+
+Diagnosis of the earlier stall (0.1–1.3 mm travel on c85c41a): cuRobo FK matched Isaac's TCP to 0.0 mm at the same
+joints and rays hit the right caps; coffee_env found the stand-in's control-housing hull 1.8 mm proud of the strip,
+jamming the caps, and fixed it in d7bac6d.
+
 ## 3. Machine placement: cuRobo reach study
 
 ![machine placement reach grid](../assets/datagen/reach/option_a_grid.png)

@@ -59,7 +59,7 @@ def station_geometry(root: Path = ROOT) -> Dict:
         xl, xr = (float(v) for v in bx.split(",")); bases["left"][0], bases["right"][0] = xl, xr
     return {"top": top, "table_size": setup["table"]["size"][:2], "machine": {"pos": [mach["pos"][0], mach["pos"][1]], "facing": float(mach["facing"]),
             "dims": [w, d, h], "features": feats, "asset": mach.get("asset")}, "tray_nominal": tray["pos"] if tray else [-0.30, -0.25],
-            "arm_bases": bases, "magnifica_spec": cs.MAGNIFICA, "machine_override": bool(mach.get("override")),
+            "arm_bases": bases, "magnifica_spec": cs.MAGNIFICA, "mesh_source": getattr(cs, "MESH_SOURCE", None), "machine_override": bool(mach.get("override")),
             "handover_spot": (st.get("handover_spot") or {}).get("pos")}
 
 

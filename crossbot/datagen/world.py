@@ -37,12 +37,35 @@ def static_obstacles(geo: Dict) -> List[Dict]:
     return out
 
 
+def _mesh_parts():
+    import json as _json
+    from pathlib import Path as _P
+    p = _P(__file__).resolve().parents[2] / "configs" / "datagen" / "machine_collision_D00154.json"
+    return _json.loads(p.read_text()) if p.exists() else None
+
+
 def machine_obstacles(geo: Dict, recess: float = 0.10) -> List[Dict]:
-    """Espresso machine as three boxes: body behind the brew recess, brew head above the recess (from 1 cm above the
-    spout to the top), drip tray in front. The recess under the spout stays free so a cup can slide in."""
-    m = geo["machine"]; spec = geo["magnifica_spec"]; top = geo["top"]
+    """Espresso stand-in as boxes for the planner. Preferred: one box per mesh part of D00154 (portafilter + handle,
+    group head, control housing, body, drip tray, steam wand, ...), normalised to the machine envelope the same way
+    coffee_station.build_magnifica scales the visual, so the free space under the portafilter (the cup slot) and the
+    vertical control face match what Isaac collides with. Fallback (no parts file): three-box recess model."""
+    m = geo["machine"]; top = geo["top"]
     w, d, h = m["dims"]; fy = math.radians(m["facing"]); f = np.array([math.cos(fy), math.sin(fy)]); c = np.array(m["pos"], float)
-    q = yaw_quat(m["facing"] + 90.0)                 # box x = machine width, y = depth (front)
+    r = np.array([math.cos(fy - math.pi / 2), math.sin(fy - math.pi / 2)])
+    q = yaw_quat(m["facing"] + 90.0)                 # box x = machine width (-r), y = depth (f)
+    mp = _mesh_parts(); src = geo.get("mesh_source")
+    if mp and src:
+        lo, hi = np.array(src["overall_lo"], float), np.array(src["overall_hi"], float)
+        s = np.array([w, d, h], float) / (hi - lo); cx = (lo[0] + hi[0]) / 2
+        front = c + f * d / 2; out = []
+        for name, b in mp["parts"].items():
+            plo, phi = np.array(b["lo"], float), np.array(b["hi"], float)
+            X = ((plo[0] + phi[0]) / 2 - cx) * s[0]; Yf = ((plo[1] + phi[1]) / 2 - lo[1]) * s[1]; Z = ((plo[2] + phi[2]) / 2 - lo[2]) * s[2]
+            dims = ((phi - plo) * s).tolist()
+            xy = front - f * Yf - r * X
+            out.append({"name": "machine_" + name.replace("mesh_", ""), "dims": dims, "pos": [float(xy[0]), float(xy[1]), top + float(Z)], "quat": q})
+        return out
+    spec = geo["magnifica_spec"]
     head_z0 = spec["spout"]["z"] + 0.01; dt = spec["drip_tray"]
     return [
         {"name": "machine_back", "dims": [w, d - recess, h], "pos": [*(c - f * recess / 2).tolist(), top + h / 2], "quat": q},

@@ -58,7 +58,7 @@ def main():
         return bool(ik.success.any())
 
     def evaluate(pos, facing, side):
-        feat = cs.magnifica_features((pos[0], pos[1], top), facing); obs = table + machine_obstacles(feat, pos, facing, geo["machine"]["dims"], spec, top)
+        feat = cs.magnifica_features((pos[0], pos[1], top), facing); obs = table + W.machine_obstacles({**geo, "machine": {**geo["machine"], "pos": list(pos[:2]), "facing": facing, "features": feat}})
         f = np.array([math.cos(math.radians(facing)), math.sin(math.radians(facing))])
         out = {"buttons": {}, "dist_m": {}}
         for b, p in feat["buttons"].items():
@@ -84,7 +84,7 @@ def main():
     def plan_targets(pos, facing, side="left"):
         """Full collision-checked motions the experts execute: home -> pre-press -> press -> retreat for every
         panel button; home -> pre-insert (side grasp) -> straight insert under the spout -> straight retreat."""
-        feat = cs.magnifica_features((pos[0], pos[1], top), facing); obs = table + machine_obstacles(feat, pos, facing, geo["machine"]["dims"], spec, top)
+        feat = cs.magnifica_features((pos[0], pos[1], top), facing); obs = table + W.machine_obstacles({**geo, "machine": {**geo["machine"], "pos": list(pos[:2]), "facing": facing, "features": feat}})
         f = np.array([math.cos(math.radians(facing)), math.sin(math.radians(facing))]); out = {"buttons": {}, "dist_m": {}}
         b0 = base_xy[side]
         for b, p in feat["buttons"].items():
