@@ -62,6 +62,13 @@ def test_objects_fit_the_gripper():
     for fam in objects.FAMILIES:
         for k in range(50):
             o = objects.sample_instance(rng, fam, "x", scale=(0.9, 1.1))
+            if fam in objects.ASSET_FAMILIES:
+                # scanned assets keep their measured size (D00864 sleeve 73.6 mm: 10 mm total clearance at the 84 mm
+                # pad gap, not 12), and their grasp z is a TCP height chosen for the fingertips, which sit 10 mm above
+                # the xArm TCP: check that the tips land inside the object instead
+                assert o.grasp["width"] <= objects.GRIPPER_MAX_OPEN_M - 0.008 + 1e-9
+                assert 0 < o.grasp["z"] + 0.010 < o.height()
+                continue
             assert o.grasp["width"] <= objects.GRIPPER_MAX_OPEN_M - 0.012 + 1e-9
             assert 0 < o.grasp["z"] < o.height()
 

@@ -80,7 +80,15 @@ def _in_rect(p, c, half, yaw, r=0.0):
     return abs(float(d @ rt)) <= half[0] + r and abs(float(d @ f)) <= half[1] + r
 
 
-WORK = {"x": (-0.42, 0.42), "y": (-0.36, 0.12)}       # reachable central band of the table (both arms), station frame
+WORK = {"x": (-0.42, 0.42), "y": (-0.36, 0.12)}
+
+
+LID_STAGING = {"x": (0.05, 0.40), "y": (-0.05, 0.08)}     # arm B side of the table, clear of the tray and the handover spot
+
+
+def task_cups(cfg: Dict) -> List[str]:
+    """Cup families of the serving chain (tasks.yaml cup_place.objects); the press scenes use the same cup."""
+    return list(cfg["tasks"]["cup_place"]["objects"])       # reachable central band of the table (both arms), station frame
 
 
 class SceneSampler:
@@ -162,11 +170,13 @@ class SceneSampler:
         if job.task != "press_button" or var.get("needs_cup_under_spout"):
             fam = str(rng.choice(fams)) if fams else "paper_cup"
             if job.task == "press_button":
-                fam = str(rng.choice(["paper_cup", "ceramic_mug"]))
+                fam = str(rng.choice(task_cups(cfg)))
             spout_task = job.task == "press_button" or "under_spout" in (var.get("from"), var.get("to")) or bool(var.get("chain"))
             # under the brew head there is 118 mm above the drip tray: spout cups are never scaled up
             target = O.sample_instance(rng, fam, "target", allow_colors=colors_ok, scale=(R["object_scale"][0], 1.0) if spout_task else R["object_scale"])
             target.yaw_deg = float(rng.uniform(*R["object_yaw_deg"]))
+            if target.asset and target.asset.get("part") == "cup":
+                target.asset = O.asset_block(target.family, var.get("fill", "empty")); target.mass = target.asset["payload_mass_kg"]
         frm = var.get("from", "table"); goal = None
         spout = np.array(feats["cup_place"][:2]); spout_z = float(feats["cup_place"][2])
         if target is not None:
@@ -233,7 +243,7 @@ class SceneSampler:
         out["goal"] = goal
         # distractors -------------------------------------------------------------------------------
         nd = int(rng.integers(R["distractors"][0], R["distractors"][1] + 1))
-        dfams = [f for f in O.FAMILIES if (test or f not in held_fam)]
+        dfams = [f for f in O.FAMILIES if (test or f not in held_fam) and f not in O.ASSET_FAMILIES]
         gxy = np.array(goal.get("xy", goal.get("pos", [9, 9])[:2]))
         for k in range(nd):
             d = O.sample_instance(rng, str(rng.choice(dfams)), f"distractor_{k}", allow_colors=colors_ok, scale=R["object_scale"])
@@ -241,6 +251,17 @@ class SceneSampler:
             if p is None: continue
             d.pos = [float(p[0]), float(p[1]), top]; d.yaw_deg = float(rng.uniform(-180, 180)); d.role = "distractor"
             placed.append((p, d.footprint_radius())); out["objects"].append(d.to_dict())
+        # lid (2026-11-12 user: cups are filled WITHOUT a lid; the lid is a separate object staged on the table, closed by the
+        # other arm after brewing). Own rng stream so adding it does not change any other draw of the scene.
+        if var.get("lid") == "staged" and out["objects"] and (out["objects"][0].get("asset") or {}).get("part") == "cup":
+            lrng = np.random.default_rng(job.seed + 7919)
+            lid = O.sample_instance(lrng, "d00864_lid", "lid"); lid.role = "lid"
+            p = self._place(lrng, lid.footprint_radius(), placed, region=LID_STAGING)
+            if p is None:
+                return {"error": "could not stage the lid", **out}
+            lid.pos = [float(p[0]), float(p[1]), top]; lid.yaw_deg = float(lrng.uniform(-180, 180))
+            placed.append((p, lid.footprint_radius())); out["objects"].append(lid.to_dict())
+            out["lid"] = {"object_id": "lid", "initial_state": "staged_on_table", "closing_arm_role": "B"}
         # appearance ----------------------------------------------------------------------------------
         out["lighting"] = {"scale": float(rng.uniform(*R["light_intensity_scale"])), "yaw_deg": float(rng.uniform(*R["light_yaw_deg"])),
                            "temp_k": float(rng.uniform(*R["light_color_temp_k"]))}

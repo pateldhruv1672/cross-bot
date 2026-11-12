@@ -49,3 +49,27 @@ def test_spout_approach_is_diagonal_and_comes_from_the_arm_side():
     # #60 check_station_reach diagonal for this layout: front * 0.8 + (0, -0.6)
     ref = np.array([into[0] * 0.8, into[1] * 0.8 - 0.6, 0.0]); ref /= np.linalg.norm(ref)
     assert np.allclose(d0, ref, atol=1e-9)
+
+
+def test_asset_cup_scenes_carry_pinned_provenance_and_fill():
+    from crossbot.datagen import objects as O
+    cfg = config.load(); S = randomize.SceneSampler(cfg)
+    for v, fill in (("table_to_spout", "empty"), ("handover_to_tray", "full")):
+        sc = S.sample(_jobs(cfg, v, 1)[0]); o = sc["objects"][0]
+        assert o["family"] == "d00864_cup" and o["asset"]["revision"] == "69a87329036cec0440403351c12230970c4e67d8"
+        assert o["asset"]["fill"] == fill and abs(o["mass"] - o["asset"]["payload_mass_kg"]) < 1e-12
+        assert o["dims"]["h"] == 0.1002                      # scanned asset: never scaled
+    o = dict(sc["objects"][0]); O.set_fill(o, "half")
+    assert abs(o["asset"]["liquid_volume_ml"] - 0.5 * O.asset_config("D00864")["fill_variants"]["full"]["volume_ml"]) < 0.1
+
+
+def test_lid_is_staged_separately_and_never_a_distractor():
+    cfg = config.load(); S = randomize.SceneSampler(cfg)
+    for j in _jobs(cfg, "handover_to_tray", 6):
+        sc = S.sample(j)
+        if "error" in sc:
+            continue
+        lids = [o for o in sc["objects"] if o["family"] == "d00864_lid"]
+        assert len(lids) == 1 and lids[0]["role"] == "lid" and sc["lid"]["initial_state"] == "staged_on_table"
+        assert lids[0]["asset"]["frame_base_z"] > 0.09
+        assert all(o["role"] != "distractor" or o["family"] not in ("d00864_cup", "d00864_lid") for o in sc["objects"])
