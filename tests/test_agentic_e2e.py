@@ -190,3 +190,24 @@ def test_late_backlog_keeps_one_value_per_instant_in_neo4j():
             assert per == {12.0: ["table_b"], 50.0: ["sofa"], 150.0: ["table_a"]}, per
     finally:
         store.wipe_namespace(ns)
+
+
+
+# ---------------------------------------------------------------- runtime goal text for repeated recipe actions (e2e D2)
+def test_runtime_goal_says_only_this_steps_history_counts_for_repeated_actions(tmp_path):
+    """serve_coffee picks mug_1 three times; live Qwen returned an empty plan for a later pick because memory showed
+    the earlier 'did pick mug_1 ... outcome success' events. The goal now names the step and says they do not count."""
+    goals = []
+
+    class Capture:
+        def json(self, prompt, images=None, kind=""):
+            import re as _re
+            goals.append(_re.search(r'Goal: "(.*?)"\nYour current state', prompt, _re.S).group(1))
+            return E.GoalFollower().json(prompt, images, kind)
+    f = E.make_fleet(tmp_path, robots=("xarm7_bimanual",), llm=Capture(), recorder=False)
+    tid = E.request(f, tag="t-goal")
+    E.spin(f, lambda: f.log.get(tid)["status"] in E.TERMINAL, n=3)
+    E.close(f)
+    assert f.log.get(tid)["status"] == "completed"
+    picks = [g for g in goals if 'action "pick"' in g]
+    assert any("(step 4 of 7)" in g for g in picks) and all("do not mean this step is done" in g for g in picks)

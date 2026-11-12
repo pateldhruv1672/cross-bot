@@ -539,9 +539,15 @@ class RobotRuntime:
         seq = self.prereqs(skill, params) + [main]
         label = f"{a['kind']}/{skill}"
         if self.llm_agent is not None:
+            k = self.pack.handovers.get(a.get("kind"))
+            where = f" (step {int(a.get('step') or 0) + 1} of {len(k.recipe)})" if k is not None else ""
             goal = (f"Handover task {a['task']} ({a['kind']}). Do exactly: action \"{skill}\" with target {json.dumps(main['target'])} and args "
                     f"{json.dumps(main['args'])}." + (" First: " + ", ".join(f"{x['action']}({x['target']})" for x in seq[:-1]) + "." if len(seq) > 1 else "")
-                    + " When it has succeeded (see history), return an empty plan.")
+                    + " When it has succeeded (see history), return an empty plan."
+                    # e2e D2: the recipe repeats pick/place on the same cup; the model read earlier steps' memory events as
+                    # this step's success and returned an empty plan before acting
+                    + f" Only the execution history above counts for this step{where}: earlier steps may have done the same"
+                    " action on the same object, and those memory events do not mean this step is done.")
             try:
                 out = self.llm_agent.run(goal, task_id=a["task"], max_steps=len(seq) + 2)
                 self.refresh()
