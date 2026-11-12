@@ -231,3 +231,14 @@ def test_scan_port_applies_the_target_transform_in_float32():
 def test_pilot_ros_lidar_modes_are_closed_set():
     from crossbot.pilot.ros_io import PilotRos
     assert PilotRos.LIDAR_MODES == ("cloud15", "cloud10", "scan10")
+
+
+def test_gpu_screen_rule_is_label_free():
+    from tools.pilot.gpu_screen import screen
+    summ = {"timing": {"sim_seconds": 60.0, "real_time_factor": 0.3}, "lidar": {"go2_l1": {"scans": 600}}, "frames_dropped": {}}
+    assert not screen(["[5.3s] [ext: omni.kit.widget.zoombar-1.0.7] startup", "UsdPhysics: Nested articulation roots"], summ)["void"]
+    assert screen(["2026 [Error] [omni.rtx] Out of GPU memory allocating resource"], summ)["void"]
+    assert screen(["VkResult: ERROR_OUT_OF_DEVICE_MEMORY"], summ)["void"]
+    assert screen([""], {**summ, "frames_dropped": {"scene_go2": 3}})["void"]
+    assert screen([""], {**summ, "lidar": {"go2_l1": {"scans": 590}}})["void"]
+    assert not screen([""], {**summ, "lidar": {"go2_l1": {"scans": 599}}})["void"]
