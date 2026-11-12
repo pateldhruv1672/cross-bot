@@ -125,7 +125,9 @@ class RobotAPI:
         before = self.actuated
         self.actuated = True                               # dispatch can move and then throw; never regenerate in that case
         try:
-            res = body.execute(step)                      # ActuatorGate: {success, failure_reason, not_executed?, ambiguous?, cmd_id?}
+            # ActuatorGate: {success, failure_reason, not_executed?, ambiguous?, cmd_id?}. The session check runs again INSIDE
+            # the gate's command lock right before dispatch (no check-then-dispatch window, review G2).
+            res = body.execute(step, check=lambda: _dispatch_session_problem(self.ctx))
         except Exception as e:
             raise PrimitiveFailed(prim, "dispatch outcome unknown: " + type(e).__name__, actuated=True) from None
         moved = (not res.get("not_executed")) or bool(res.get("ambiguous"))
@@ -168,6 +170,32 @@ def body_contract_report(contract) -> Optional[Dict[str, Any]]:
     return rep if isinstance(rep, dict) else None
 
 
+def _session_problem(ctx, gate, contract) -> Optional[str]:
+    """Session binding of the adapter under the gate: the shared body_contract.report_problem() plus probe_problem()
+    (a passing feature-start live probe since the current report). Pure; no actuator call. Used by execution_blocker
+    and, inside the gate's command lock, right before each dispatch (FallbackAPI._execute -> gate.execute(check=))."""
+    from crossbot.agent.body_contract import BACKEND_KINDS, contract_session_of, probe_problem, report_problem
+    if not isinstance(contract, dict):
+        return "backend declares no body contract"
+    session = contract_session_of(gate)
+    if session is not None and getattr(session.owner(), "contract", None) is not contract:
+        return "the declaration read under the gate is not the bound adapter's"
+    kind = contract.get("backend_kind")
+    if kind not in BACKEND_KINDS:
+        return "adapter declares no backend kind (symbolic | physics | real)"
+    why = report_problem(body_contract_report(contract), gate, getattr(gate, "robot", None), kind,
+                         execution_mode=getattr(ctx, "execution_mode", None) or "deployment",
+                         privileged=contract.get("privileged") is True)
+    return why or probe_problem(gate)
+
+
+def _dispatch_session_problem(ctx) -> Optional[str]:
+    """Re-read the declaration under the gate and re-run _session_problem (called by the gate inside its lock)."""
+    gate = getattr(ctx, "body", None)
+    _, contract = _backend_and_contract(gate)
+    return _session_problem(ctx, gate, contract)
+
+
 def execution_blocker(ctx) -> Optional[str]:
     """Fallback programs may command a body only when (integration 2026-11-12 02:40, review #53 2026-11-12): ctx.body is
     the robot's ActuatorGate (single local actuator owner + journal), the adapter under it implements safe_stop() and
@@ -190,19 +218,7 @@ def execution_blocker(ctx) -> Optional[str]:
         return "backend under the gate has no observe_full()"
     if not isinstance(contract, dict):
         return "backend declares no body contract"
-    from crossbot.agent.body_contract import BACKEND_KINDS, contract_session_of, probe_problem, report_problem
-    session = contract_session_of(body)
-    if session is not None and getattr(session.owner(), "contract", None) is not contract:
-        return "the declaration read under the gate is not the bound adapter's"
-    kind = contract.get("backend_kind")
-    if kind not in BACKEND_KINDS:
-        return "adapter declares no backend kind (symbolic | physics | real)"
-    why = report_problem(body_contract_report(contract), body, getattr(body, "robot", None), kind,
-                         execution_mode=getattr(ctx, "execution_mode", None) or "deployment",
-                         privileged=contract.get("privileged") is True)
-    if why:
-        return why
-    why = probe_problem(body)
+    why = _session_problem(ctx, body, contract)
     if why:
         return why
     if body.robot != getattr(ctx, "robot", None):
