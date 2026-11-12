@@ -13,7 +13,7 @@ import argparse, json, math, time
 from pathlib import Path
 import numpy as np
 
-from .metrics import map_accuracy, map_to_world, occupied_points, path_length, waypoint_report, world_to_map
+from .metrics import mission_evidence, map_accuracy, map_to_world, occupied_points, path_length, waypoint_report, world_to_map
 from .world import default_lab
 
 
@@ -55,7 +55,7 @@ def main(argv=None):
     rclpy.init()
     nav = BasicNavigator(node_name="nav_mission")
     nav.set_parameters([Parameter("use_sim_time", Parameter.Type.BOOL, True)])
-    gt, cols, grid = [], [0], {}
+    gt, cols, grid = [], [None], {}
     nav.create_subscription(Odometry, "/ground_truth/odom", lambda m: gt.append(
         (m.header.stamp.sec + m.header.stamp.nanosec * 1e-9, m.pose.pose.position.x, m.pose.pose.position.y,
          2 * math.atan2(m.pose.pose.orientation.z, m.pose.pose.orientation.w))), 100)
@@ -116,7 +116,7 @@ def main(argv=None):
         m = world_to_map(w, origin)
         ps = PoseStamped()
         ps.header.frame_id = "map"
-        ps.header.stamp = nav.get_clock().now().to_msg()
+        # stamp 0 = "latest available TF" when Nav2 transforms the goal; a now-stamped goal can be newer than lagging TF
         ps.pose.position.x, ps.pose.position.y = m[0], m[1]
         ps.pose.orientation.z, ps.pose.orientation.w = math.sin(m[2] / 2), math.cos(m[2] / 2)
         poses.append(ps)
@@ -143,33 +143,27 @@ def main(argv=None):
     except Exception:
         pass
     spin(1.0)
-    run = np.array(gt[n_gt0:]) if len(gt) > n_gt0 else np.array(gt[-1:])
+    # Never substitute a pre-goal sample if the evaluation stream stopped.
+    run = np.asarray(gt[n_gt0:], dtype=float).reshape((-1, 4))
     end_est = slam_pose()
-    final = run[-1]
-    wxy = np.array([w[:2] for w in wps_world])
-    rep = waypoint_report(run[:, 1:3], wxy, a.tolerance)
+    final = run[-1] if len(run) else None
+    evidence = mission_evidence(run, wps_world, a.tolerance, status == TaskResult.SUCCEEDED, missed, cols[0])
     est_w = map_to_world(end_est, origin) if end_est else None
     el = np.array(est_log) if est_log else np.zeros((0, 7))
     loc_err = np.hypot(el[:, 4] - el[:, 1], el[:, 5] - el[:, 2]) if len(el) else np.zeros(0)
     out = {
         "robot": a.robot, "phase": a.phase, "map_origin_world": origin, "waypoints_world": wps_world,
         "nav2_result": str(status).split(".")[-1], "missed_waypoints": missed,
-        "success": bool(status == TaskResult.SUCCEEDED and not missed and all(r["reached"] for r in rep) and cols[0] == 0),
-        "sim_time_s": round(float(final[0] - t_sim0), 2) if t_sim0 is not None else None,
+        **evidence,
+        "sim_time_s": round(float(final[0] - t_sim0), 2) if t_sim0 is not None and final is not None else None,
         "wall_time_s": round(time.time() - t_wall0, 1),
-        "path_length_m": round(path_length(run[:, 1:3]), 3),
-        "straight_line_m": round(path_length(np.vstack([run[:1, 1:3], wxy])), 3),
-        "final_position_error_m": round(float(np.hypot(*(final[1:3] - wxy[-1]))), 3),
-        "final_yaw_error_rad": round(abs(math.atan2(math.sin(final[3] - wps_world[-1][2]), math.cos(final[3] - wps_world[-1][2]))), 3),
-        "waypoints": [{"world": w, **r} for w, r in zip(wps_world, rep)],
-        "collisions": int(cols[0]),
         "map_occupied_cells_at_start": cells0,
         "ready_wait_s": ready_wait,
         "slam_pose_error_start_m": round(pose0_err, 3) if pose0_err is not None else None,
-        "slam_pose_error_end_m": round(math.hypot(est_w[0] - final[1], est_w[1] - final[2]), 3) if est_w else None,
+        "slam_pose_error_end_m": round(math.hypot(est_w[0] - final[1], est_w[1] - final[2]), 3) if est_w is not None and final is not None else None,
         "slam_pose_error_during_run_m": ({"median": round(float(np.median(loc_err)), 3), "p95": round(float(np.percentile(loc_err, 95)), 3),
                                           "max": round(float(loc_err.max()), 3), "samples": int(len(loc_err))} if len(loc_err) else None),
-        "slam_yaw_error_end_rad": round(abs(math.atan2(math.sin(est_w[2] - final[3]), math.cos(est_w[2] - final[3]))), 3) if est_w else None,
+        "slam_yaw_error_end_rad": round(abs(math.atan2(math.sin(est_w[2] - final[3]), math.cos(est_w[2] - final[3]))), 3) if est_w is not None and final is not None else None,
     }
     if a.phase == "mapping" and a.save_map:
         from slam_toolbox.srv import SerializePoseGraph, SaveMap
@@ -185,6 +179,7 @@ def main(argv=None):
             out[f"saved_{name.split('/')[-1]}"] = fut.result() is not None
         out["map_prefix"] = prefix
     spin(1.0)
+    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     if "msg" in grid:
         g = grid["msg"]
         arr = np.array(g.data, np.int16).reshape(g.info.height, g.info.width)
@@ -198,8 +193,8 @@ def main(argv=None):
                             origin=[g.info.origin.position.x, g.info.origin.position.y, 2 * math.atan2(oq.z, oq.w)],
                             map_origin_world=origin, trajectory=run, waypoints=np.array(wps_world), estimate=el)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-    Path(a.out).write_text(json.dumps(out, indent=1))
-    print(json.dumps(out))
+    Path(a.out).write_text(json.dumps(out, indent=1, allow_nan=False))
+    print(json.dumps(out, allow_nan=False))
     nav.destroy_node()
     rclpy.shutdown()
 

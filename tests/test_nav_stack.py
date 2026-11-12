@@ -143,3 +143,30 @@ def test_shared_map_contract():
         assert glob["rolling_window"] is True
         assert n["local_costmap"]["local_costmap"]["ros__parameters"]["global_frame"] == f"{robot}/odom"
         assert n["bt_navigator"]["ros__parameters"]["odom_topic"] == f"/{robot}/odometry/filtered"
+
+
+@pytest.mark.parametrize("trajectory,collisions", [([],None), ([],0), ([[1,1,0,0]],None)])
+def test_missing_mission_evidence_is_not_success(trajectory, collisions):
+    from crossbot.nav_stack.metrics import mission_evidence
+    import json
+    result=mission_evidence(trajectory, [[1,0,0]], .25, True, [], collisions)
+    assert result["success"] is False
+    assert result["verification"] == "unverified"
+    assert result["navigation_action_succeeded"] is True
+    assert result["collisions"] == collisions
+    if not trajectory:
+        assert result["final_position_error_m"] is None
+        assert result["waypoints"][0]["reached"] is None
+    json.dumps(result, allow_nan=False)
+
+
+def test_mission_success_requires_measured_arrival_and_collision_count():
+    from crossbot.nav_stack.metrics import mission_evidence
+    run=[[0,0,0,0],[1,1,0,0]]
+    good=mission_evidence(run,[[1,0,0]],.25,True,[],0)
+    assert good["success"] is True and good["verification"] == "passed"
+    assert good["ground_truth_samples"] == 2 and good["path_length_m"] == 1.
+    assert mission_evidence(run,[[1,0,0]],.25,True,[],1)["verification"] == "failed"
+    assert mission_evidence(run,[[1,0,0]],.25,True,[0],0)["verification"] == "failed"
+    assert mission_evidence(run,[[2,0,0]],.25,True,[],0)["verification"] == "failed"
+    with pytest.raises(ValueError):mission_evidence(run,[],.25,True,[],0)

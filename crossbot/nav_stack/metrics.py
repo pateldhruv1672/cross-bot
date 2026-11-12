@@ -69,3 +69,43 @@ def map_accuracy(occ_world: np.ndarray, boxes: Sequence[Box], within: float = 0.
             "cell_error_p95_m": round(float(np.percentile(d, 95)), 4), "cells_within_m": within,
             "cells_within_fraction": round(float((d <= within).mean()), 4),
             "outline_coverage": round(float(covered.mean()), 4), "outline_coverage_per_object": per_obj}
+
+
+def mission_evidence(trajectory, waypoints, tolerance, nav_succeeded, missed_waypoints, collisions):
+    """Evaluation-only evidence. Missing sensors are unknown, not zero/error-free.
+
+    trajectory: [stamp, world_x, world_y, world_yaw] rows received DURING the mission.
+    collisions: measured cumulative count, or None if no monitor message arrived.
+    Nav2's action status alone never establishes physical arrival or collision freedom.
+    """
+    run = np.asarray(trajectory, dtype=float).reshape((-1, 4))
+    wps = np.asarray(waypoints, dtype=float).reshape((-1, 3))
+    if not len(wps) or not np.isfinite(wps).all() or not np.isfinite(run).all():
+        raise ValueError("finite trajectory and at least one finite waypoint required")
+    if not math.isfinite(tolerance) or tolerance <= 0:
+        raise ValueError("tolerance must be finite and positive")
+    if collisions is not None and (not isinstance(collisions, (int, np.integer)) or collisions < 0):
+        raise ValueError("collisions must be a nonnegative count or None")
+    has_gt = bool(len(run))
+    rep = waypoint_report(run[:,1:3], wps[:,:2], tolerance) if has_gt else [
+        {"min_dist": None, "reached": None} for _ in wps]
+    action_ok = bool(nav_succeeded and not missed_waypoints)
+    missing = ([] if has_gt else ["ground_truth_odometry_during_mission"])
+    if collisions is None: missing.append("collision_monitor")
+    failed = not action_ok or (has_gt and not all(x["reached"] for x in rep)) or (collisions is not None and collisions > 0)
+    verification = "failed" if failed else ("unverified" if missing else "passed")
+    last = run[-1] if has_gt else None
+    return {
+        "navigation_action_succeeded": action_ok,
+        "ground_truth_samples": int(len(run)),
+        "collision_monitor_available": collisions is not None,
+        "verification": verification,
+        "missing_evidence": missing,
+        "success": verification == "passed",
+        "waypoints": [{"world": w.tolist(), **r} for w,r in zip(wps,rep)],
+        "collisions": int(collisions) if collisions is not None else None,
+        "path_length_m": round(path_length(run[:,1:3]),3) if has_gt else None,
+        "straight_line_m": round(path_length(np.vstack([run[:1,1:3],wps[:,:2]])),3) if has_gt else None,
+        "final_position_error_m": round(float(np.linalg.norm(last[1:3]-wps[-1,:2])),3) if has_gt else None,
+        "final_yaw_error_rad": round(abs(math.atan2(math.sin(last[3]-wps[-1,2]),math.cos(last[3]-wps[-1,2]))),3) if has_gt else None,
+    }
