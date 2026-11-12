@@ -1,0 +1,35 @@
+{
+  "synthetic": true,
+  "motion_executed": false,
+  "world": {
+    "id": "dw_8f0ecb670afc",
+    "source": "depth_tsdf_esdf",
+    "n_frames": 1,
+    "stamp": 1.0,
+    "n_occupied": 32261,
+    "voxel_m": 0.01,
+    "esdf_voxel_m": 0.02,
+    "ms": 603
+  },
+  "plan": {
+    "success": true,
+    "status": "None",
+    "world": {
+      "id": "dw_8f0ecb670afc",
+      "source": "depth_tsdf_esdf",
+      "n_frames": 1,
+      "stamp": 1.0,
+      "n_occupied": 32261,
+      "voxel_m": 0.01,
+      "esdf_voxel_m": 0.02,
+      "ms": 603
+    },
+    "collision_free": true
+  },
+  "native_sphere_cost_m": [
+    0.04999992623925209,
+    0.0
+  ],
+  "n_waypoints": 14,
+  "wall_s": 26.25846815109253
+}

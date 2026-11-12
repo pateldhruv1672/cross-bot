@@ -1,0 +1,17 @@
+HEAD 63b515537bbbc11b305daaadcd04ab896b8d2661 dirty=0 2026-11-12T04:38:16-08:00
+CMD: CROSSBOT_NEO4J_TEST_ENV=~/.config/crossbot/crossbot-neo4j-test-fallback.env systemd-run --user --scope -p MemoryMax=6G -p MemorySwapMax=0 env -u PYTHONPATH -u AMENT_PREFIX_PATH .venv_crossbot/bin/python -m pytest -q -rs -p no:cacheprovider tests envs/coffee_lab/tests  (disposable 127.0.0.1:7693)
+........................................................s............... [ 12%]
+........................................................................ [ 25%]
+.......................................................................s [ 38%]
+........................................................................ [ 51%]
+........................................................................ [ 64%]
+........................................................................ [ 77%]
+............................................................s...s....... [ 89%]
+.........................................................                [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_cosmos_client.py:63: live endpoint test is opt-in
+SKIPPED [1] tests/test_fallback.py:644: could not import 'crossbot.perception.manip': No module named 'crossbot.perception.manip'
+SKIPPED [1] tests/test_sensors.py:174: could not import 'unitree_hg.msg': No module named 'unitree_hg'
+SKIPPED [1] tests/test_sensors.py:234: could not import 'kiss_icp': No module named 'kiss_icp'
+557 passed, 4 skipped in 91.47s (0:01:31)
+EXIT 0 SECONDS 92
