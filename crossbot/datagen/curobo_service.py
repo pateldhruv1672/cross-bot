@@ -24,7 +24,19 @@ PAD = 0.005          # world-obstacle inflation per side (m): covers the <= 3 mm
 
 
 ATTACHED_LINK = "attached_object"
-ATTACH_SLOTS_DEFAULT = 16      # configs/curobo/xarm7_gripper_planning.yml extra_links.attached_object sphere slots
+def config_attach_slots(path=None) -> int:
+    """attached_object sphere slots as written by tools/datagen/make_planning_config.py (fail closed: 0 if absent)."""
+    import re as _re
+    p = Path(path) if path else Path(__file__).resolve().parents[2] / "configs/curobo/xarm7_gripper_planning.yml"
+    m = _re.search(r"extra_collision_spheres:\s*\n\s*attached_object:\s*(\d+)", p.read_text())
+    return int(m.group(1)) if m else 0
+
+
+ATTACH_SLOTS_DEFAULT = config_attach_slots()     # fallback when the live slot lookup fails; read from the generated config
+GRIPPER_LINKS = ("left_finger", "right_finger", "left_inner_knuckle", "right_inner_knuckle", "left_outer_knuckle", "right_outer_knuckle",
+                 "xarm_gripper_base_link")
+GATE_STEP_M = 0.001        # densify planned paths until no checked sphere moves more than this between samples
+CUBOID_CACHE = 256         # 160 overflowed once the other arm's held object is added as obstacles (32 slots)
 
 
 def attach_sphere_budgets(slots: int) -> List[int]:
@@ -88,6 +100,30 @@ def held_clearance(spheres0, tool_poses, obstacles, pad=PAD):
             if d < best[0]:
                 best = (d, b.get("name"), k)
     return {"min_m": best[0], "obstacle": best[1], "index": best[2]}
+
+
+def path_clearance(seq, boxes, spheres=(), pad=PAD) -> Dict:
+    """Min over samples and spheres of the clearance to padded boxes (pad x pad_scale) and to obstacle spheres.
+    seq: (N, S, 4) world spheres along a path. 'certified' subtracts half the largest sphere displacement between
+    consecutive samples (the distance field is 1-Lipschitz, so between samples the clearance cannot drop further)."""
+    seq = np.asarray(seq, float); best = (float("inf"), None, -1)
+    if seq.size == 0:
+        return {"min_m": float("inf"), "obstacle": None, "index": -1, "step_max_m": 0.0, "certified_m": float("inf")}
+    for b in boxes:
+        T = T_from(b["pos"], b.get("quat", [1, 0, 0, 0])); Ti = np.linalg.inv(T); h = np.asarray(b["dims"], float) / 2 + pad * float(b.get("pad_scale", 1.0))
+        P = seq[..., :3] @ Ti[:3, :3].T + Ti[:3, 3]; d = np.abs(P) - h
+        sd = np.linalg.norm(np.maximum(d, 0), axis=-1) + np.minimum(d.max(-1), 0.0) - seq[..., 3]
+        k = np.unravel_index(np.argmin(sd), sd.shape)
+        if sd[k] < best[0]:
+            best = (float(sd[k]), b.get("name"), int(k[0]))
+    O = np.asarray(list(spheres), float).reshape(-1, 4)
+    if len(O):
+        dd = np.linalg.norm(seq[:, :, None, :3] - O[None, None, :, :3], axis=-1) - seq[:, :, None, 3] - O[None, None, :, 3]
+        k = np.unravel_index(np.argmin(dd), dd.shape)
+        if dd[k] < best[0]:
+            best = (float(dd[k]), "other_arm_or_held", int(k[0]))
+    step = float(np.linalg.norm(np.diff(seq[..., :3], axis=0), axis=-1).max()) if len(seq) > 1 else 0.0
+    return {"min_m": best[0], "obstacle": best[1], "index": best[2], "step_max_m": step, "certified_m": best[0] - step / 2}
 
 
 def attach_explicit(manager, joint_state, name: str, spheres_planning, link_name: str = ATTACHED_LINK, frame_pose=None) -> Dict:
@@ -156,7 +192,7 @@ class PlannerService:
         setup = load_setup(ROOT)                       # setup.json or CROSSBOT_SETUP (base-spacing variants)
         self.base = arm_bases(setup); self.base_inv = {s: np.linalg.inv(T) for s, T in self.base.items()}
         empty = {"cuboid": {"_dummy": {"dims": [0.01, 0.01, 0.01], "pose": [5.0, 5.0, -5.0, 1, 0, 0, 0]}}}
-        cfg = MotionPlannerCfg.create(robot=str(CFG), scene_model=empty, collision_cache={"cuboid": 160, "mesh": 4}, self_collision_check=self_collision_check,
+        cfg = MotionPlannerCfg.create(robot=str(CFG), scene_model=empty, collision_cache={"cuboid": CUBOID_CACHE, "mesh": 4}, self_collision_check=self_collision_check,
                                       max_goalset=16, interpolation_dt=interpolation_dt, graph_planner_algorithm="rrt",
                                       position_tolerance=0.004, orientation_tolerance=0.03)
         self.mp = MotionPlanner(cfg)
@@ -242,14 +278,20 @@ class PlannerService:
         t = self.torch
         return Pose(position=t.zeros(1, 3, device="cuda"), quaternion=t.tensor([[1.0, 0.0, 0.0, 0.0]], device="cuda"))
 
-    def _prep(self, side, obstacles, other_spheres, attach: Optional[Dict], q_start):
+    def _prep(self, side, obstacles, other_spheres, attach: Optional[Dict], q_start, other_held=None):
         if self._attached:                       # detach BEFORE swapping the world: detach re-enables the named obstacle
             try:
                 self.mp.attachment_manager.detach()
             except Exception:
                 pass
             self._attached = False
-        self.mp.update_world(self._scene(side, obstacles + ([attach["box"]] if attach else []), other_spheres))
+        # attach["support"]: obstacle names that are the INTENDED contact at the end of this held segment (the table or
+        # drip tray under a descent, the cup under a lid seat). They are left out of cuRobo's world and of the held
+        # object's gate check; the gripper links are still gated against them.
+        support = set((attach or {}).get("support") or [])
+        world = [o for o in obstacles if o.get("name") not in support]
+        self._gate_ctx = {"obstacles": list(obstacles), "support": support, "other": [list(map(float, s)) for s in (other_spheres or [])] + [list(map(float, s)) for s in (other_held or [])]}
+        self.mp.update_world(self._scene(side, world + ([attach["box"]] if attach else []), list(other_spheres or []) + list(other_held or [])))
         if attach:     # carried object: obstacle by name -> spheres on attached_object at the current joints
             if attach.get("spheres"):            # caller's model (world frame) -> planning frame of this arm
                 Tb = self.base_inv[side]; S = [(Tb @ np.r_[s[:3], 1.0])[:3].tolist() + [float(s[3])] for s in attach["spheres"]]
@@ -260,8 +302,8 @@ class PlannerService:
         self._held_S0 = self._attached_world(side, q_start) if attach else np.zeros((0, 4))     # for _held_gate
 
     # ---------------------------------------------------------------- ops
-    def plan_pose(self, side, q_start, goal, obstacles, other_spheres=None, attach=None, max_attempts=8, upright=None):
-        self._prep(side, obstacles, other_spheres, attach, q_start)
+    def plan_pose(self, side, q_start, goal, obstacles, other_spheres=None, attach=None, max_attempts=8, upright=None, other_held=None, check_gripper=False):
+        self._prep(side, obstacles, other_spheres, attach, q_start, other_held)
         r = self.mp.plan_pose(self._goal(side, [goal]), self._js(q_start), max_attempts=max_attempts)
         ok = r is not None and bool(r.success.any())
         out = {"success": ok, "status": str(getattr(r, "status", None)) if r is not None else "none"}
@@ -269,26 +311,86 @@ class PlannerService:
             out["attach_info"] = getattr(self, "last_attach", None)
         if ok:
             out["traj"] = self._traj(r.get_interpolated_plan(), getattr(r, "path_buffer_last_tstep", None))
-            self._held_gate(side, out, attach, obstacles, q_start)
+            self._held_gate(side, out, attach, obstacles, q_start, check_gripper)
             self._upright(side, out, upright)
         return out
 
-    def _held_gate(self, side, out, attach, obstacles, q_start):
-        """cuRobo's waypoint planner returned success for targets 20 mm inside the machine body / 30 mm inside the drip
-        tray with the cup attached (offline probe, docs section 8): check the held object's spheres along the plan against
-        the padded world boxes ourselves and refuse penetration."""
-        if not attach or not out.get("success") or not out.get("traj"):
-            return
+    def _path_samples(self, side, q_list, q_start):
+        """Batched FK along [q_start] + q_list, densified (joint-linear) until no gripper/held sphere moves more than
+        GATE_STEP_M between samples. Returns (tool 4x4 list, gripper spheres (N,G,4) world)."""
+        t = self.torch; Q = np.asarray([q_start] + [list(q) for q in q_list], float)[:, :7]
+        kp = self.mp.attachment_manager.kinematics_params
+        gidx = np.concatenate([kp.get_sphere_index_from_link_name(l).cpu().numpy() for l in GRIPPER_LINKS])
         S0 = getattr(self, "_held_S0", np.zeros((0, 4)))
+        for _ in range(4):
+            X = t.zeros(len(Q), self.dof, device="cuda"); X[:, :7] = t.tensor(Q, dtype=t.float32, device="cuda")
+            st = self.mp.compute_kinematics(self.JointState.from_position(X, joint_names=self.joint_names))
+            P = st.tool_poses.get_link_pose("link_tcp"); pos = P.position.reshape(-1, 3).cpu().numpy(); quat = P.quaternion.reshape(-1, 4).cpu().numpy()
+            sph = st.robot_spheres.reshape(len(Q), -1, 4).cpu().numpy()[:, gidx]
+            Tb = self.base[side]; G = np.concatenate([sph[..., :3] @ Tb[:3, :3].T + Tb[:3, 3], sph[..., 3:]], axis=-1)
+            Ts = [Tb @ T_from(p, q) for p, q in zip(pos, quat)]
+            H = self._held_seq(Ts, S0)
+            allp = np.concatenate([G[..., :3], H[..., :3]], axis=1) if H.size else G[..., :3]
+            disp = np.linalg.norm(np.diff(allp, axis=0), axis=-1).max(axis=1) if len(Q) > 1 else np.zeros(0)
+            if not len(disp) or disp.max() <= GATE_STEP_M:
+                break
+            newQ = [Q[0]]
+            for k in range(1, len(Q)):
+                n = int(math.ceil(disp[k - 1] / GATE_STEP_M))
+                newQ += [Q[k - 1] + (Q[k] - Q[k - 1]) * (j / n) for j in range(1, n + 1)]
+            Q = np.asarray(newQ)
+        return Ts, G, H
+
+    def _held_seq(self, Ts, S0):
         if not len(S0):
-            out["held_clearance_mm"] = None; out["held_clearance_note"] = "no attached spheres at plan start"; return
-        q = out["traj"]["q"]; idx = list(range(0, len(q), 2)) + [len(q) - 1]
-        Ts = [T_from(*(lambda f: (f["pos"], f["quat"]))(self.fk(side, q[i]))) for i in [0] + idx]
-        Ts[0] = T_from(*(lambda f: (f["pos"], f["quat"]))(self.fk(side, q_start)))
-        c = held_clearance(S0, Ts, obstacles)
-        out["held_clearance_mm"] = round(c["min_m"] * 1000, 2); out["held_clearance_obstacle"] = c["obstacle"]
-        if c["min_m"] < 0.0:
-            out["success"] = False; out["status"] = f"held_clearance_violation {c['min_m']*1000:.1f} mm ({c['obstacle']})"; out["rejected_traj"] = out.pop("traj")
+            return np.zeros((len(Ts), 0, 4))
+        T0i = np.linalg.inv(Ts[0]); out = []
+        for T in Ts:
+            M = T @ T0i; out.append(np.c_[S0[:, :3] @ M[:3, :3].T + M[:3, 3], S0[:, 3]])
+        return np.asarray(out)
+
+    def _held_gate(self, side, out, attach, obstacles, q_start, check_gripper=False):
+        """Independent clearance gate along the whole planned path (densified to <= 1 mm sphere motion):
+        held-object spheres (rigid with the tool) vs padded boxes except the intended support, the other arm's spheres
+        and its held object; gripper link spheres (finger/knuckle/base, drive at the planning lock = widest) vs all
+        padded boxes and the other arm. cuRobo's own result is not trusted alone: its waypoint planner accepted
+        targets inside the machine with the held object unchecked (docs section 8), and finger links were disabled in
+        held slides (review 4fa8561: left finger 1.9-3.6 mm inside the steam wand). Pass needs certified >= 0."""
+        if not (attach or check_gripper) or not out.get("success") or not out.get("traj"):
+            return
+        ctx = getattr(self, "_gate_ctx", {"obstacles": obstacles, "support": set(), "other": []})
+        if not attach:
+            self._held_S0 = np.zeros((0, 4))
+        Ts, G, H = self._path_samples(side, out["traj"]["q"], q_start)
+        skip = {"carried", "grasp_target"}
+        boxes_all = [b for b in ctx["obstacles"] if b.get("name") not in skip]
+        boxes_held = [b for b in boxes_all if b.get("name") not in ctx["support"]]
+        gate = {"samples": int(G.shape[0])}
+        res = {}
+        if attach:
+            if not H.size:
+                out["success"] = False; out["status"] = "held_gate: no attached spheres"; out["rejected_traj"] = out.pop("traj"); return
+            res["held"] = (path_clearance(H, boxes_held, ctx["other"]), path_clearance(H, boxes_held, ctx["other"], pad=0.0))
+        # gripper vs the intended-contact support (the cup under a lid seat, the tray under a lowered cup) is checked
+        # UNPADDED: the fingers legitimately come within the 5 mm planning margin of the surface they place onto, but
+        # they must not enter it. Every other box is checked padded.
+        boxes_sup = [b for b in boxes_all if b.get("name") in ctx["support"]]
+        pg = path_clearance(G, boxes_held, ctx["other"])
+        if boxes_sup:
+            ps = path_clearance(G, boxes_sup, (), pad=0.0)
+            if ps["certified_m"] < pg["certified_m"]:
+                pg = dict(ps, obstacle=f"{ps['obstacle']} (support, unpadded)")
+        res["gripper"] = (pg, path_clearance(G, boxes_all, ctx["other"], pad=0.0))
+        for k, (padded, unpadded) in res.items():
+            gate[k] = {"min_mm": round(padded["min_m"] * 1000, 2), "certified_mm": round(padded["certified_m"] * 1000, 2), "obstacle": padded["obstacle"],
+                       "step_max_mm": round(padded["step_max_m"] * 1000, 2), "unpadded_min_mm": round(unpadded["min_m"] * 1000, 2), "unpadded_obstacle": unpadded["obstacle"]}
+        out["gate"] = gate
+        if "held" in gate:
+            out["held_clearance_mm"] = gate["held"]["min_mm"]; out["held_clearance_obstacle"] = gate["held"]["obstacle"]
+        bad = [k for k in gate if k in ("held", "gripper") and gate[k]["certified_mm"] < 0.0]
+        if bad:
+            k = bad[0]
+            out["success"] = False; out["status"] = f"{k}_clearance_violation {gate[k]['certified_mm']:.1f} mm ({gate[k]['obstacle']})"; out["rejected_traj"] = out.pop("traj")
 
     def _attached_world(self, side, q):
         idx = self.mp.attachment_manager.kinematics_params.get_sphere_index_from_link_name(ATTACHED_LINK).cpu().numpy()
@@ -301,22 +403,22 @@ class PlannerService:
         if not upright or not out.get("success") or not out.get("traj"):
             return
         from crossbot.datagen.held_spheres import tilt_deg_from_tool
-        q = out["traj"]["q"]; tilts = [tilt_deg_from_tool(self.fk(side, q[i])["quat"], upright["axis_tool"]) for i in range(0, len(q), 2)]
-        tilts.append(tilt_deg_from_tool(self.fk(side, q[-1])["quat"], upright["axis_tool"]))
+        q = out["traj"]["q"]; tilts = [tilt_deg_from_tool(self.fk(side, q[i])["quat"], upright["axis_tool"]) for i in range(len(q))]
         out["max_tilt_deg"] = float(max(tilts))
         if out["max_tilt_deg"] > float(upright.get("max_tilt_deg", 15.0)):
             out["success"] = False; out["status"] = f"upright_violation max_tilt {out['max_tilt_deg']:.1f} deg"; out["rejected_traj"] = out.pop("traj")
 
     def plan_waypoints(self, side, q_start, waypoints, obstacles, other_spheres=None, attach=None, disable_contact=True,
-                       path_tol=(0.01, math.radians(8)), final_tol=(0.004, math.radians(3)), upright=None):
-        """Straight Cartesian segment(s) (approach / press / retreat), optionally with finger links allowed to touch."""
-        self._prep(side, obstacles, other_spheres, attach, q_start)
+                       path_tol=(0.01, math.radians(8)), final_tol=(0.004, math.radians(3)), upright=None, other_held=None, check_gripper=False):
+        """Straight Cartesian segment(s) (approach / press / retreat), optionally with finger links allowed to touch.
+        With an object held (attach) nothing is disabled: the fingers only need relief against the held object, which
+        the robot config's self_collision_ignore already gives (attached_object vs fingers/knuckles/gripper base). Round 5
+        kept attached_object enabled but still disabled the fingers; review 4fa8561 found the left finger inside the
+        steam wand at the end of every slide."""
+        self._prep(side, obstacles, other_spheres, attach, q_start, other_held)
         contact = list(self.mp.kinematics.config.kinematics_config.grasp_contact_link_names or [])
         if attach:
-            # attached_object is listed as a grasp-contact link in the robot config, so disabling the finger contacts also
-            # switched off the held object's collision: every slide/align/seat with an attached object was planned
-            # without checking it (offline probe: targets 20 mm inside the machine body "succeeded"). Keep it on.
-            contact = [c for c in contact if c != ATTACHED_LINK]
+            disable_contact = False
         if disable_contact: self.mp.disable_link_collision(contact)
         try:
             r = self.mp.plan_pose_waypoints(self._goal_waypoints(side, waypoints), self._js(q_start), path_tolerance=tuple(path_tol), final_tolerance=tuple(final_tol))
@@ -328,9 +430,16 @@ class PlannerService:
             out["attach_info"] = getattr(self, "last_attach", None)
         if ok:
             out["traj"] = self._traj(r.get_interpolated_plan(), getattr(r, "path_buffer_last_tstep", None))
-            self._held_gate(side, out, attach, obstacles, q_start)
+            self._held_gate(side, out, attach, obstacles, q_start, check_gripper)
             self._upright(side, out, upright)
         return out
+
+    def attach_slots(self):
+        """Live attached_object slot count (the collector picks the held-cup layout from it)."""
+        try:
+            return int(self.mp.attachment_manager.kinematics_params.get_sphere_index_from_link_name(ATTACHED_LINK).shape[0])
+        except Exception:
+            return ATTACH_SLOTS_DEFAULT
 
     def _goal_waypoints(self, side, waypoints):
         from curobo.types import GoalToolPose

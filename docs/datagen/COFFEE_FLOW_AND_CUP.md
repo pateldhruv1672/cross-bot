@@ -405,3 +405,73 @@ z <= 1 mm, tilt <= 3 deg, after release and after 1.5 s, grippers >= 30 mm away,
 xy/dz alongside; lift height, time-scaling factors, held clearance per held segment, failure stage. Summary k/5 with all
 values; >= 4/5 would justify the lid in a serving run, fewer = not reliable (no tolerance change after the fact).
 Wall time about 6 min of GPU.
+
+
+## 9. Round 6 (offline, 2026-11-12): review 4fa8561 blockers
+
+Independent review `/workspace/crossbot/reviews/coffee_4fa8561.md`; coordinator decision: 32 attached-object slots at full 5 mm
+padding. Offline only: in-process cuRobo on the Spark (14 GiB scope, no swap), no Isaac, no shared :18733 restart.
+
+**Capacity (blocker 3).** `tools/datagen/make_planning_config.py` now writes `attached_object: 32` (regenerated yml differs in
+that one line). `curobo_service.ATTACH_SLOTS_DEFAULT` is read from the generated config; the service reports the live count
+(`attach_slots`), and the collector picks the held-cup layout from it (`held_spheres.layout_for_slots`: 30-sphere profile at
+32 slots, 16 at 16-29, refuse below). Cuboid cache 160 -> 256 (other arm's held object now added as obstacles).
+`tests/test_held_segments.py::test_attach_slot_capacity_is_consistent`.
+
+**Fingers checked in held segments (blocker 1).** With an object attached, `plan_waypoints` disables nothing: the fingers only
+need relief against the held object, which the robot config's `self_collision_ignore` gives. The released slide-out from the
+spout also plans with the fingers enabled plus the gripper gate (`check_gripper=True`).
+
+**Held object on every held move (blocker 2).** Spout lower, all place descents (generic place, spout->handover, side place,
+lift-hold diagnostic), lid lift, carry, align and seat now pass the held model. The intended contact at the end of a descent
+is passed as `attach["support"]` (detected geometrically by `collect.support_under`: boxes whose top is within 6 mm of the
+place height under the place xy, e.g. drip tray + plinth, table, tray; the cup under a lid seat). Supports are left out of
+cuRobo's world and of the held-object gate; the gripper is still gated against them (unpadded, see below). Held cup moves are
+time-scaled like the lid (<= 0.15 m/s, 0.5 m/s^2, 10 deg/s). `test_every_held_plan_passes_the_held_object` walks every
+function in source order (held after `_side_pick`/a closing `ep.grip`, until an opening `ep.grip`; `run_press` closes into a
+fist with nothing held) and fails if any plan call in a held phase has no held object; two mutations (spout lower, lid seat)
+are caught.
+
+**Gate (review non-blocking 1-2).** `curobo_service._held_gate` now checks the whole path densified (joint-linear) until no
+checked sphere moves more than 1 mm between samples, and passes only if `certified = min - step/2 >= 0` (the box distance
+field is 1-Lipschitz). It checks the held object (rigid with the tool) against padded boxes except the supports, the other
+arm's spheres and the other arm's held object; and the gripper link spheres (fingers, knuckles, gripper base at the planning
+lock, i.e. widest) against padded boxes, the other arm, and the supports UNPADDED (fingers legitimately come within the
+5 mm planning margin of the surface they place onto, but must not enter it). Reports padded and unpadded minima.
+
+**Spout target re-solved with fingers checked.** `tools/datagen/offline_spout_solve.py` from serve_v1's start state: side
+grasp + lift (plan_grasp), upright carry, slide, lower, released slide-out, for mixes (0.8,0.6)/(0.7,0.71) x wrist spread
+0/-10/+10 x target 14/17/20 mm out x 0/4/8 mm away from the wand (outlet within 22 mm of the cup axis). Independent
+clearances: gripper spheres and the real gripper COLLISION MESHES (URDF FK, `tools/datagen/urdf_fk.py`, matches the planner
+TCP to 4e-8 m; drive at the planning lock 0.05 rad and at the recorded serve_v1 carry grip 0.39 rad, assuming norm x 0.85)
+to the unpadded steam wand, and the true cup surface to unpadded boxes. Results `docs/assets/cup_asset/round6/spout_solve.json`.
+
+| (mix, spread) target out / away | slide | gripper gate certified (padded) | gripper spheres to wand (unpadded) | gripper meshes to wand |
+|---|---|---|---|---|
+| (0.8,0.6) 0 deg, 14 / 0 mm (round-5 target) | refused | -0.19 mm (wand) | 7.34 mm | 16.35 mm |
+| **(0.8,0.6) 0 deg, 14 / 4 mm (chosen)** | ok, lower ok, slide-out ok | 3.08-3.09 mm (wand) | 10.51 mm | 17.44-19.54 mm |
+| (0.7,0.71) -10 deg, 14 / 4 mm | ok | 3.59-3.62 | 10.25 (handle) | 17.98-20.14 |
+| (0.7,0.71) +10 deg, any | carry ok, slide unplannable | | | |
+
+Chosen: `SPOUT_PROFILE = {drop 20 mm, away 14 mm, lateral_away_from_wand 4 mm}` (sign from the wand obstacle), the collector's
+first candidate. Held cup certified 4.97 mm (machine body); true cup surface 13.1 mm from the unpadded body in the slide and
+3.1 mm above the plinth at the lower end (support). Outlet 14.6 mm off the cup axis (< 22 mm fill gate). The review's
+"left finger 1.9-3.6 mm inside the wand" was the old configuration with fingers disabled; with the fingers enabled cuRobo
+keeps them out and the gate certifies it. Sphere model, one recorded start state, offline: not a physical result.
+
+**Lid with the held lid checked.** The cuRobo auto box fit (8-9 spheres) overshoots below the lid; at the old 15 mm align
+height the skirt is only 0.6 mm above the padded cup box, so align was unplannable (0/3, cuRobo) and the seat was refused by the
+gripper gate (0/3, -3.9 mm vs the padded cup). Now: explicit 32-sphere lid model (`held_spheres.lid_spheres`, fitted to the lid
+mesh: skirt outer/bottom uncovered <= 3.53 mm at the sharp bottom corner, top <= 3.81 mm, nothing below the skirt), align at
+22 mm (`LID_ALIGN_ABOVE_M`), seat with the cup as support. `tools/datagen/offline_lid_check.py` on lid_v16's recorded states:
+lift 3/3 (gripper certified 3.82 mm, cup), carry 3/3 (held 9.58), align 3/3 (held 7.0 vs cup), seat 3/3 (gripper 2.25 mm to
+the unpadded cup box, certified 1.78). `docs/assets/cup_asset/round6/lid_check*.json`. The 22 mm align is untested
+physically (lid_v16 aligned at 15 mm).
+
+**Spill PROXY limits (review non-blocking 5).** `fill.spill_limits`: proxy = atan(headspace / inner brim radius); carry
+acceleration bounded at 0.5 m/s^2 -> free-surface tilt atan(a/g) = 2.92 deg; planned limit = proxy - 2.92 - 3 deg margin,
+runtime abort = proxy - 2.92 - 1 deg, both capped at the empty-cup 15/20 deg. Full (10 mm headspace): proxy 15.35, plan 9.44,
+abort 11.44 deg; <= 0.9 fill: 15/20. TiltGuard's limit follows the live fill. Quasi-static PROXY with an acceleration budget,
+not spill-safe; no fluid simulation.
+
+**Not changed:** base geometry; shared :18733 (still lacks every round-5/6 fix); tolerances of past runs.

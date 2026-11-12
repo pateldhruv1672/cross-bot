@@ -874,7 +874,7 @@ robot_cfg:
     external_asset_path: null
     external_robot_configs_path: null
     extra_collision_spheres:
-      attached_object: 16
+      attached_object: 32
     extra_links:
       attached_object:
         parent_link_name: link_tcp

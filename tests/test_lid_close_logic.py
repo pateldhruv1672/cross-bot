@@ -7,7 +7,7 @@ import numpy as np
 from crossbot.datagen import lid as LIDM, world as W, success, objects as O
 
 SRC = (Path(__file__).resolve().parents[1] / "tools/datagen/collect.py").read_text()
-NEED_FN = {"run_lid_close", "lid_relation", "_seated", "_lid_now", "held_follow"}
+NEED_FN = {"run_lid_close", "lid_relation", "_seated", "_lid_now", "held_follow", "support_under"}
 CLOSED, OPEN = 0.85, 0.0
 
 
@@ -29,7 +29,7 @@ class FakeEp:
         self.tcp = {"left": np.array([-0.3, 0.2, 1.2]), "right": np.array([0.3, 0.2, 1.2])}
         self.lid_frame = np.array([0.15, 0.0, 0.9 - 0.0933]); self.cup = np.array([0.0, 0.1, 0.9])
         self.held = False; self.motion_grips = []; self.phase = None; self.lid_state = None; self.serving = None; self.k = 0
-        self.dts = []; ep = self
+        self.dts = []; ep = self; self.holding = {"left": None, "right": None}
         class _Ctl:                                     # measured gripper drive = contact angle (0.087 rad)
             grip_idx = [7]
             def q(self_inner):
@@ -82,7 +82,7 @@ def _world(ep):
             e._off = e.tcp["right"] - e.lid_frame
         return e.tcp[side].copy(), [1, 0, 0, 0]
     ns = {"np": np, "math": math, "json": json, "pl": pl, "T": T, "C": C, "W": W, "LIDM": LIDM, "success": success, "geo": {"arm_bases": {"left": [-0.45, 0.387], "right": [0.45, 0.387]}},
-          "PHYS_HZ": 120, "_tcp": _tcp, "_obj_now": lambda e, o: dict(o, pos=list(e.cup)), "_yaw_of": lambda q: 0.0}
+          "PHYS_HZ": 120, "HS": __import__("crossbot.datagen.held_spheres", fromlist=["lid_spheres"]), "_tcp": _tcp, "_obj_now": lambda e, o: dict(o, pos=list(e.cup)), "_yaw_of": lambda q: 0.0}
     W_static = W.static_obstacles
     ns["W"] = types.SimpleNamespace(**{k: getattr(W, k) for k in dir(W) if not k.startswith("__")})
     ns["W"].static_obstacles = lambda g: []; ns["W"].fixture_obstacles = lambda sc: []

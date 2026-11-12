@@ -16,10 +16,20 @@ import numpy as np
 # bead - 14 mm + 3 mm, 8 mm below the brim)
 LAYOUT = {"n_axis": 5, "z_lo": 0.018, "z_hi": 0.068, "n_ring": 11, "rho": 0.014, "ring_inset": 0.003, "ring_drop": 0.008}
 UNCOVERED_BUDGET_M = 0.003          # < world PAD (5 mm)
-# NOT the default: needs extra_collision_spheres attached_object = 32 in the cuRobo robot config (16 today). Top ring of
-# 16 + bottom ring of 10 + 4 axis spheres: overshoot top 3 / bottom 4 mm instead of 6 / 12 (docs section 8).
+# Default since round 6 (config generated with attached_object = 32): top ring of 16 + bottom ring of 10 + 4 axis spheres,
+# overshoot top 3 / bottom 4 mm instead of 6 / 12 (docs section 8). LAYOUT (16) only if the planner has fewer slots.
 LAYOUT_32 = {"n_axis": 4, "z_lo": 0.034, "z_hi": 0.066, "n_ring": 16, "rho": 0.012, "ring_inset": 0.003, "ring_drop": 0.009,
              "n_ring_bottom": 10, "rho_bottom": 0.012, "ring_bottom_inset": 0.002, "ring_bottom_z": 0.008}
+
+
+def layout_for_slots(slots: int) -> Dict:
+    """The densest profile layout that fits the planner's attached_object slots (fail closed below 16)."""
+    n32 = LAYOUT_32["n_axis"] + LAYOUT_32["n_ring"] + LAYOUT_32["n_ring_bottom"]
+    if slots >= n32:
+        return LAYOUT_32
+    if slots >= LAYOUT["n_axis"] + LAYOUT["n_ring"]:
+        return LAYOUT
+    raise ValueError(f"planner has {slots} attached-object slots; the held-cup model needs >= 16")
 
 
 def outer_radius(cfg: Dict, z):
@@ -118,3 +128,25 @@ class TiltGuard:
         self.max_seen = max(self.max_seen, t)
         if t > self.limit:
             raise TiltAbort(f"held cup tilted {t:.1f} deg > {self.limit:.0f} deg (phase {phase})")
+
+
+# ---- D00864 lid (round 6): explicit 32-sphere model fitted to the derived lid mesh (D00864_lid.usd, lid-base frame z up:
+# skirt r <= 41 mm for z 0-8 mm, dome r <= 35 mm up to 18.1 mm). 22 spheres r 9 mm around the skirt (2 mm radial
+# overshoot, none below the lid base), 9 spheres r 7 mm on the dome at radius 20 mm, 1 centre sphere r 9 mm.
+# Coverage vs mesh (every 4th vertex): skirt outer/bottom uncovered <= 3.53 mm (the sharp bottom corner), dome side
+# covered, top <= 3.81 mm; overshoot below the base 0 mm. Replaces cuRobo's auto box fit (8-9 spheres) whose overshoot
+# below the lid made the align over the cup unplannable.
+LID_LAYOUT = {"n_skirt": 22, "r_skirt": 0.009, "skirt_outer": 0.041, "radial_over": 0.002,
+              "n_dome": 9, "r_dome": 0.007, "dome_radius": 0.020, "r_centre": 0.009, "top": 0.0181}
+
+
+def lid_spheres(base_z: float, layout: Dict = None) -> np.ndarray:
+    """Lid spheres (x, y, z, r) in the lid BODY frame; the lid base (skirt bottom) sits at z = base_z."""
+    L = layout or LID_LAYOUT; S = []
+    ra = L["skirt_outer"] - L["r_skirt"] + L["radial_over"]
+    for k in range(L["n_skirt"]):
+        a = 2 * math.pi * k / L["n_skirt"]; S.append([ra * math.cos(a), ra * math.sin(a), base_z + L["r_skirt"], L["r_skirt"]])
+    for k in range(L["n_dome"]):
+        a = 2 * math.pi * (k + 0.5) / L["n_dome"]; S.append([L["dome_radius"] * math.cos(a), L["dome_radius"] * math.sin(a), base_z + L["top"] - L["r_dome"], L["r_dome"]])
+    S.append([0.0, 0.0, base_z + L["top"] - L["r_centre"], L["r_centre"]])
+    return np.asarray(S, float)

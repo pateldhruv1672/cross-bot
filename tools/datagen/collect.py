@@ -58,6 +58,8 @@ tl = omni.timeline.get_timeline_interface()
 pl = Planner(a.port, a.planner_host)
 from crossbot.datagen.objects import asset_config as _asset_config
 ACFG = _asset_config("D00864")
+HELD_SLOTS = int(pl.attach_slots())                      # live planner capacity (configs: 32 since round 6)
+HELD_LAYOUT = HS.layout_for_slots(HELD_SLOTS)            # 30-sphere profile model with 32 slots; fails closed below 16
 lo, hi = (int(x) for x in a.indices.split("-"))
 VARIANTS = [v.strip() for v in a.variant.split(",") if v.strip()]     # comma list: several variants in one Isaac session
 jobs = [j for j in config.jobs(cfg) if j.task == a.task and j.variant in VARIANTS and lo <= j.index <= hi]
@@ -90,6 +92,7 @@ class Episode:
         self.fill_source = "sim_payload_variant"; self.fill_dynamic = a0.get("fill") == "dynamic"; self.fill_level_shown = None
         self.brew_log = []
         self.tilt_guard = HS.TiltGuard()          # active while a cup is carried (carry .. release)
+        self.holding = {"left": None, "right": None}; self.time_scaling = []
         from crossbot.datagen import machine as MCH
         ms = (cfg["tasks"][job.task]["variants"][job.variant].get("machine_state") or {})
         self.panel = MCH.ButtonPanel(MCH.MachineState(**ms))
@@ -108,6 +111,9 @@ class Episode:
     def record(self):
         pose = T.body_pose(self.obj_path) if self.obj_path else None; self.track.append(pose)
         if pose is not None:
+            # abort limit follows the current fill (quasi-static brim proxy minus the 0.5 m/s^2 carry-acceleration tilt
+            # minus 1 deg): full cup 11.4 deg, empty 20 deg (crossbot.datagen.fill.spill_limits). PROXY, not spill-safe.
+            self.tilt_guard.limit = FILL.spill_limits(ACFG, self.fill_fraction or 0.0)["abort_deg"]
             self.tilt_guard.check(pose["quat"], self.phase)      # raises HS.TiltAbort -> the attempt fails
         travel = T.button_travel(); self.panel.update(self.k / PHYS_HZ, travel)
         if self.fill_dynamic:
@@ -253,19 +259,20 @@ def run_pick_place(ep, o=None, goal=None, side=None):
     tcp_minus_obj_z = float(tcp_now[2] - obj_now[2])
     gx, gy = goal["xy"]; zb = goal["z_base"] + 0.003
     place = {"pos": [gx, gy, zb + tcp_minus_obj_z], "quat": gq}; pre = {"pos": [gx, gy, zb + tcp_minus_obj_z + 0.08], "quat": gq}
-    box = W.object_box(o, name="carried"); box["pos"] = [float(obj_now[0]), float(obj_now[1]), float(obj_now[2]) + box["dims"][2] / 2]
-    attach = {"box": box}
+    ep.holding[side] = o
+    obs_c = obstacles(sc, (o["id"],))
     ep.phase = "carry"; ep.tilt_guard.active = True
-    r2 = carry_plan(side, ep.q(side).tolist(), pre, obstacles(sc, (o["id"],)), osph, attach, _upright(ep, side))
+    r2 = carry_plan(side, ep.q(side).tolist(), pre, obs_c, osph, held(ep, o), _upright(ep, side), _other_held(ep, side))
     if not r2.get("success"):
         return {"ok": False, "failure": "plan carry: " + str(r2.get("status") or r2.get("error")), "arm": side}
-    ep.follow(side, r2["traj"], C.GRIPPER_CLOSED)
+    held_follow(ep, side, r2["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
     ep.phase = "descend"
-    r3 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[place], obstacles=W.static_obstacles(geo), other_spheres=osph)
+    r3 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[place], obstacles=obs_c, other_spheres=osph,
+                           attach=held(ep, o, support_under(obs_c, goal["xy"], goal["z_base"])), other_held=_other_held(ep, side))
     if not r3.get("success"):
         return {"ok": False, "failure": "plan descend: " + str(r3.get("status") or r3.get("error")), "arm": side}
-    ep.follow(side, r3["traj"], C.GRIPPER_CLOSED)
-    ep.phase = "release"; ep.tilt_guard.active = False; ep.grip(side, C.GRIPPER_OPEN, 0.6)
+    held_follow(ep, side, r3["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
+    ep.phase = "release"; ep.tilt_guard.active = False; ep.holding[side] = None; ep.grip(side, C.GRIPPER_OPEN, 0.6)
     ep.phase = "retreat"
     tcp_now, _, _ = ep.ctl[side].tcp_pose()
     r4 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": [float(tcp_now[0]), float(tcp_now[1]), float(tcp_now[2]) + 0.08], "quat": gq}],
@@ -483,8 +490,35 @@ def _held_model(o, pos, quat):
     box = W.object_box(o, name="carried"); box["pos"] = [float(pos[0]), float(pos[1]), float(pos[2]) + box["dims"][2] / 2]
     out = {"box": box}
     if (o.get("asset") or {}).get("part") == "cup":
-        out["spheres"] = HS.spheres_world(HS.cup_spheres(ACFG), pos, quat)
+        out["spheres"] = HS.spheres_world(HS.cup_spheres(ACFG, HELD_LAYOUT), pos, quat)
     return out
+
+
+def support_under(obstacles, xy, z_base, tol=0.006, margin=0.0):
+    """Names of the boxes whose top face is within `tol` of z_base under xy: the INTENDED contact of a held descent
+    (table, drip tray + plinth, tray). Boxes are yaw-only (station frame)."""
+    out = []
+    for b in obstacles:
+        q = b.get("quat", [1, 0, 0, 0]); yaw = math.atan2(2 * (q[0] * q[3] + q[1] * q[2]), 1 - 2 * (q[2] ** 2 + q[3] ** 2))
+        d = np.asarray(xy[:2], float) - np.asarray(b["pos"][:2], float); c, s = math.cos(-yaw), math.sin(-yaw)
+        lx, ly = c * d[0] - s * d[1], s * d[0] + c * d[1]; hx, hy, hz = [v / 2 for v in b["dims"]]
+        if abs(lx) <= hx + margin and abs(ly) <= hy + margin and abs(b["pos"][2] + hz - z_base) <= tol:
+            out.append(b["name"])
+    return out
+
+
+def held(ep, o, support=()):
+    """Attach payload for the held object at its current pose, with the intended contact surfaces (support)."""
+    m = _carry_box(ep, o); m["support"] = list(support); return m
+
+
+def _other_held(ep, side):
+    """World spheres of the object the OTHER arm currently holds (obstacle for this arm), or None."""
+    oth = "right" if side == "left" else "left"; o = (getattr(ep, "holding", {}) or {}).get(oth)
+    if not o:
+        return None
+    m = _carry_box(ep, o)
+    return m.get("spheres") or None
 
 
 def _carry_box(ep, o):
@@ -493,20 +527,21 @@ def _carry_box(ep, o):
 
 def _upright(ep, side):
     """Held-object up axis in the tool frame from the measured poses (constant while rigidly held)."""
-    _, tq = _tcp(ep, side); return {"axis_tool": HS.up_axis_in_tool(tq, T.body_pose(ep.obj_path)["quat"]), "max_tilt_deg": HS.UPRIGHT_MAX_DEG}
+    lim = FILL.spill_limits(ACFG, ep.fill_fraction or 0.0)
+    _, tq = _tcp(ep, side); return {"axis_tool": HS.up_axis_in_tool(tq, T.body_pose(ep.obj_path)["quat"]), "max_tilt_deg": lim["plan_max_deg"]}
 
 
-def carry_plan(side, q_start, goal, obs, osph, attach, upright):
+def carry_plan(side, q_start, goal, obs, osph, attach, upright, other_held=None):
     """Collision-free carry that keeps the held cup within upright['max_tilt_deg'] of vertical. cuRobo 0.9 has no path
     orientation cost: the free-space plan is checked along its path by the service; if it tilts too far (serve_v1: the
     empty cup went to 179 deg), fall back to straight Cartesian segments at the goal orientation (up to a clear height,
     across, down to the goal), whose path orientation tolerance is 8 deg."""
-    r = pl.plan_pose(side=side, q_start=list(q_start), goal=goal, obstacles=obs, other_spheres=osph, attach=attach, upright=upright)
+    r = pl.plan_pose(side=side, q_start=list(q_start), goal=goal, obstacles=obs, other_spheres=osph, attach=attach, upright=upright, other_held=other_held)
     if r.get("success") or "upright_violation" not in str(r.get("status")):
         return r
     tried = []
     for wps in cartesian_chains(np.asarray(pl.fk(side=side, q=list(q_start))["pos"]), goal):
-        r2 = pl.plan_waypoints(side=side, q_start=list(q_start), waypoints=wps, obstacles=obs, other_spheres=osph, attach=attach, upright=upright)
+        r2 = pl.plan_waypoints(side=side, q_start=list(q_start), waypoints=wps, obstacles=obs, other_spheres=osph, attach=attach, upright=upright, other_held=other_held)
         tried.append(str(r2.get("status")))
         if r2.get("success"):
             break
@@ -544,21 +579,34 @@ SPOUT_SLIDE_M = 0.13
 # 5 mm padding on both. Slide 20 mm above the tray, 14 mm out from the body along the machine's facing direction:
 # straight slide clears the padded boxes by >= 1.6 mm (sphere model); the outlet stays 14 mm off the cup axis, 22 mm
 # inside the inner rim (36.1 mm).
-SPOUT_PROFILE = {"drop_m": 0.020, "away_m": 0.014}
+# round 6 (offline solve with fingers checked, docs section 9): + 4 mm sideways AWAY from the steam wand (sign from the wand
+# obstacle position). Mix (0.8, 0.6), wrist spread 0 (the collector's first candidate): gripper gate certified >= 3.08 mm
+# (padded), gripper spheres >= 10.5 mm and gripper collision meshes >= 17.4 mm from the unpadded wand; outlet 14.6 mm off
+# the cup axis (fill gate 22 mm).
+SPOUT_PROFILE = {"drop_m": 0.020, "away_m": 0.014, "lateral_away_from_wand_m": 0.004}
 
 
 def _spout_dir(side, goal_xy, mix):
     return W.spout_approach_dir(geo["machine"], geo["arm_bases"][side], goal_xy, mix)
 
 
-def spout_targets(spout_xy, z_base, off, dt, machine_dir, profile=False):
+def spout_targets(spout_xy, z_base, off, dt, machine_dir, profile=False, wand_xy=None):
     """In-slot target for the cup: (spot = cup-frame origin target, ins = TCP insert pose, pre = TCP 13 cm before it,
     drop = slide height above the tray). profile=True: D00864 profile-sphere model (SPOUT_PROFILE)."""
     drop = SPOUT_PROFILE["drop_m"] if profile else SPOUT_DROP_M
     md = np.r_[np.asarray(machine_dir, float)[:2], 0.0]; md = md / max(np.linalg.norm(md), 1e-9)
-    spot = np.array([spout_xy[0], spout_xy[1], z_base + drop]) + (SPOUT_PROFILE["away_m"] * md if profile else 0.0)
+    lat = np.array([-md[1], md[0], 0.0])
+    side_sign = float(np.sign(np.dot(np.asarray(wand_xy[:2], float) - np.asarray(spout_xy[:2], float), lat[:2]))) if wand_xy is not None else 0.0
+    shift = SPOUT_PROFILE["away_m"] * md - side_sign * SPOUT_PROFILE.get("lateral_away_from_wand_m", 0.0) * lat
+    spot = np.array([spout_xy[0], spout_xy[1], z_base + drop]) + (shift if profile else 0.0)
     ins = spot + np.asarray(off, float); pre = ins - SPOUT_SLIDE_M * np.asarray(dt, float)
     return spot, ins, pre, drop
+
+
+def _wand_xy():
+    """Steam-wand obstacle centre (the in-slot target shifts away from it)."""
+    w = next((b for b in W.static_obstacles(geo) if b["name"] == "machine_steam_wand"), None)
+    return None if w is None else w["pos"][:2]
 
 
 def _tool_axis(cand):
@@ -579,14 +627,14 @@ def run_to_spout(ep, o=None, goal=None, side=None):
         def accept(r, cand, mix=mix):
             """Before moving: is carry -> pre-slot -> slide-in plannable from the end of this grasp's lift?"""
             dt = _tool_axis(cand); off = np.asarray(cand["pos"], float) - np.asarray(o["pos"], float)
-            _, ins, pre, _ = spout_targets(goal["xy"], goal["z_base"], off, dt, _machine_dir(), profile)
-            held = _held_model(o, [o["pos"][0], o["pos"][1], o["pos"][2] + lift], W.yaw_quat(o["yaw_deg"]))
+            _, ins, pre, _ = spout_targets(goal["xy"], goal["z_base"], off, dt, _machine_dir(), profile, _wand_xy())
+            hm = _held_model(o, [o["pos"][0], o["pos"][1], o["pos"][2] + lift], W.yaw_quat(o["yaw_deg"]))
             q0 = r["lift"]["q"][-1]
-            up = {"axis_tool": HS.up_axis_in_tool(cand["quat"], W.yaw_quat(o["yaw_deg"])), "max_tilt_deg": HS.UPRIGHT_MAX_DEG}
-            r2 = carry_plan(side, q0, {"pos": pre.tolist(), "quat": cand["quat"]}, obs, osph, held, up)
+            up = {"axis_tool": HS.up_axis_in_tool(cand["quat"], W.yaw_quat(o["yaw_deg"])), "max_tilt_deg": FILL.spill_limits(ACFG, ep.fill_fraction or 0.0)["plan_max_deg"]}
+            r2 = carry_plan(side, q0, {"pos": pre.tolist(), "quat": cand["quat"]}, obs, osph, hm, up)
             if not r2.get("success"):
                 return False, f"precheck carry {mix}: " + str(r2.get("status") or r2.get("error"))
-            r3 = pl.plan_waypoints(side=side, q_start=list(r2["traj"]["q"][-1]), waypoints=[{"pos": ins.tolist(), "quat": cand["quat"]}], obstacles=obs, other_spheres=osph, attach=held)
+            r3 = pl.plan_waypoints(side=side, q_start=list(r2["traj"]["q"][-1]), waypoints=[{"pos": ins.tolist(), "quat": cand["quat"]}], obstacles=obs, other_spheres=osph, attach=hm)
             if not r3.get("success"):
                 return False, f"precheck slide {mix}: " + str(r3.get("status") or r3.get("error"))
             return True, None
@@ -601,28 +649,33 @@ def run_to_spout(ep, o=None, goal=None, side=None):
         return {"ok": False, "failure": "no plannable diagonal approach: " + "; ".join(str(t["error"]) for t in tried), "arm": side, "mix_tried": tried}
     gq = cand["quat"]; dt = _tool_axis(cand)
     tcp, _ = _tcp(ep, side); off = tcp - np.asarray(T.body_pose(ep.obj_path)["pos"])
-    spot, ins, pre, drop = spout_targets(goal["xy"], goal["z_base"], off, dt, _machine_dir(), profile)
+    spot, ins, pre, drop = spout_targets(goal["xy"], goal["z_base"], off, dt, _machine_dir(), profile, _wand_xy())
+    ep.holding[side] = o
     ep.phase = "carry"; ep.tilt_guard.active = True
-    r2 = carry_plan(side, ep.q(side).tolist(), {"pos": pre.tolist(), "quat": gq}, obs, osph, _carry_box(ep, o), _upright(ep, side))
+    r2 = carry_plan(side, ep.q(side).tolist(), {"pos": pre.tolist(), "quat": gq}, obs, osph, held(ep, o), _upright(ep, side), _other_held(ep, side))
     if not r2.get("success"):
         return {"ok": False, "failure": "plan carry: " + str(r2.get("status") or r2.get("error")), "arm": side, "mix": mix}
-    ep.follow(side, r2["traj"], C.GRIPPER_CLOSED)
+    held_follow(ep, side, r2["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
     ep.phase = "slide_in"
-    r3 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": ins.tolist(), "quat": gq}], obstacles=obs, other_spheres=osph, attach=_carry_box(ep, o))
+    r3 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": ins.tolist(), "quat": gq}], obstacles=obs, other_spheres=osph, attach=held(ep, o),
+                           other_held=_other_held(ep, side))
     if not r3.get("success"):
         return {"ok": False, "failure": "plan slide in: " + str(r3.get("status") or r3.get("error")), "arm": side, "mix": mix}
-    ep.follow(side, r3["traj"], C.GRIPPER_CLOSED)
+    held_follow(ep, side, r3["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
     tcp_in, _ = _tcp(ep, side)
     ep.phase = "lower"
     low = ins - np.array([0.0, 0.0, drop - SPOUT_RELEASE_M])
-    r3b = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": low.tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
+    r3b = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": low.tolist(), "quat": gq}], obstacles=obs, other_spheres=osph,
+                            attach=held(ep, o, support_under(obs, spot[:2], goal["z_base"])), other_held=_other_held(ep, side))
     if r3b.get("success"):
-        ep.follow(side, r3b["traj"], C.GRIPPER_CLOSED)
+        held_follow(ep, side, r3b["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
     tcp_low, _ = _tcp(ep, side)
-    ep.phase = "release"; ep.tilt_guard.active = False; ep.grip(side, C.GRIPPER_OPEN, 0.6)
+    ep.phase = "release"; ep.tilt_guard.active = False; ep.holding[side] = None; ep.grip(side, C.GRIPPER_OPEN, 0.6)
     ep.phase = "slide_out"
     tcp, _ = _tcp(ep, side)
-    r4 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - SPOUT_SLIDE_M * dt).tolist(), "quat": gq}], obstacles=obs, other_spheres=osph)
+    # released: no held object, but the fingers withdraw past the steam wand -> fingers enabled + gripper gate
+    r4 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - SPOUT_SLIDE_M * dt).tolist(), "quat": gq}], obstacles=obs, other_spheres=osph,
+                           disable_contact=False, check_gripper=True)
     if r4.get("success"):
         ep.follow(side, r4["traj"], C.GRIPPER_OPEN)
     ep.phase = "settle"; ep.step(int(0.8 * PHYS_HZ))
@@ -649,8 +702,8 @@ def run_from_spout(ep, o=None, goal=None, side=None):
         def accept(r, cand, mix=mix):
             dt = _tool_axis(cand); q0 = r["lift"]["q"][-1]
             tcp0 = np.asarray(cand["pos"], float) + np.array([0, 0, lift])
-            box = W.object_box(o, name="carried"); box["pos"][2] += lift
-            r2 = pl.plan_waypoints(side=side, q_start=list(q0), waypoints=[{"pos": (tcp0 - 0.14 * dt).tolist(), "quat": cand["quat"]}], obstacles=obs, other_spheres=osph, attach={"box": box})
+            hm = _held_model(o, [o["pos"][0], o["pos"][1], o["pos"][2] + lift], W.yaw_quat(o["yaw_deg"]))
+            r2 = pl.plan_waypoints(side=side, q_start=list(q0), waypoints=[{"pos": (tcp0 - 0.14 * dt).tolist(), "quat": cand["quat"]}], obstacles=obs, other_spheres=osph, attach=hm)
             return (True, None) if r2.get("success") else (False, f"precheck slide out {mix}: " + str(r2.get("status") or r2.get("error")))
         ep.phase = "grasp_plan"
         cand, err = _side_pick(ep, side, o, theta, lift, osph, approach=SPOUT_SLIDE_M, spread=(0, -10, 10), accept=accept)
@@ -663,24 +716,27 @@ def run_from_spout(ep, o=None, goal=None, side=None):
         return {"ok": False, "failure": "no plannable diagonal reach-in: " + "; ".join(str(t["error"]) for t in tried), "arm": side, "mix_tried": tried}
     gq = cand["quat"]; dt = _tool_axis(cand)
     tcp, _ = _tcp(ep, side)
+    ep.holding[side] = o; ep.tilt_guard.active = True
     ep.phase = "slide_out"
-    r2 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - 0.14 * dt).tolist(), "quat": gq}], obstacles=obs, other_spheres=osph, attach=_carry_box(ep, o))
+    r2 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - 0.14 * dt).tolist(), "quat": gq}], obstacles=obs, other_spheres=osph, attach=held(ep, o),
+                           upright=_upright(ep, side), other_held=_other_held(ep, side))
     if not r2.get("success"):
         return {"ok": False, "failure": "plan slide out: " + str(r2.get("status") or r2.get("error")), "arm": side}
-    ep.follow(side, r2["traj"], C.GRIPPER_CLOSED)
+    held_follow(ep, side, r2["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
     tcp, _ = _tcp(ep, side); off = tcp - np.asarray(T.body_pose(ep.obj_path)["pos"])
     spot = np.array([goal["xy"][0], goal["xy"][1], goal["z_base"] + 0.003]); place = spot + off; pre = place + np.array([0, 0, 0.06])
-    ep.phase = "carry"; ep.tilt_guard.active = True
-    r3 = carry_plan(side, ep.q(side).tolist(), {"pos": pre.tolist(), "quat": gq}, obs, osph, _carry_box(ep, o), _upright(ep, side))
+    ep.phase = "carry"
+    r3 = carry_plan(side, ep.q(side).tolist(), {"pos": pre.tolist(), "quat": gq}, obs, osph, held(ep, o), _upright(ep, side), _other_held(ep, side))
     if not r3.get("success"):
         return {"ok": False, "failure": "plan carry: " + str(r3.get("status") or r3.get("error")), "arm": side}
-    ep.follow(side, r3["traj"], C.GRIPPER_CLOSED)
+    held_follow(ep, side, r3["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
     ep.phase = "descend"
-    r4 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": place.tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
+    r4 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": place.tolist(), "quat": gq}], obstacles=obs, other_spheres=osph,
+                           attach=held(ep, o, support_under(obs, goal["xy"], goal["z_base"])), upright=_upright(ep, side), other_held=_other_held(ep, side))
     if not r4.get("success"):
         return {"ok": False, "failure": "plan descend: " + str(r4.get("status") or r4.get("error")), "arm": side}
-    ep.follow(side, r4["traj"], C.GRIPPER_CLOSED)
-    ep.phase = "release"; ep.tilt_guard.active = False; ep.grip(side, C.GRIPPER_OPEN, 0.6)
+    held_follow(ep, side, r4["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
+    ep.phase = "release"; ep.tilt_guard.active = False; ep.holding[side] = None; ep.grip(side, C.GRIPPER_OPEN, 0.6)
     tcp, _ = _tcp(ep, side)
     ep.phase = "retreat"
     r5 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - 0.10 * dt).tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
@@ -749,6 +805,8 @@ def run_make_coffee(ep):
 
 BREW_TARGET_FRACTION = 1.0    # one_cup brews to the cup's usable full volume (no brew volume in the station model; assumption)
 LID_FRAME_BASE = 0.0933       # derived lid file: flange bottom above the (cup) frame origin
+LID_ALIGN_ABOVE_M = 0.022  # align the lid this far above the seat (was 15 mm in lid_v16): at 15 mm the skirt is only 0.6 mm
+                           # above the padded cup box, so no held-lid model can be checked there (round 6, docs section 9)
 LID_CLOSE_RATE = 0.30         # rad/s drive ramp when closing on the lid (~12 mm/s pad speed); default grip() uses 0.9
 LID_SQUEEZE_RAD = 0.01        # force-limited close lead on the lid (default 0.06; 0.02 in round 2)
 LID_PRECLOSE_SETTLE_S = 1.0   # hold before the measured pre-close check (lid_v10: TCP sank 5.6 mm after follow() returned)
@@ -864,8 +922,17 @@ def run_lid_close(ep, cup_o, side):
     meas = float(ep.ctl[side].q()[ep.ctl[side].grip_idx[0]])
     g_hold = min(float(C.GRIPPER_CLOSED), meas + LIDM.LID_HOLD_LEAD); out["g_hold"] = round(g_hold / max(C.GRIPPER_CLOSED, 1e-9), 3)
     out["hold_lead_rad"] = LIDM.LID_HOLD_LEAD; out["time_scaling"] = []
+    obs_l = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + others + [cup_box]
+    ep.holding[side] = None                    # the lid is not a cup model; its box fit is passed explicitly below
+
+    def lid_held(support=()):
+        """Held lid: explicit 32-sphere model on the lid body pose (crossbot.datagen.held_spheres.lid_spheres)."""
+        lo, lp_ = _lid_now(ep); lb = W.object_box(lo, name="carried"); lb["pos"] = [lo["pos"][0], lo["pos"][1], lo["pos"][2] + lb["dims"][2] / 2]
+        return {"box": lb, "spheres": HS.spheres_world(HS.lid_spheres(LID_FRAME_BASE), lp_["pos"], lp_["quat"]), "support": list(support)}
     ep.phase = "lid_lift"; tcp, _ = _tcp(ep, side)
-    rl = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp + np.array([0, 0, 0.06])).tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
+    lo0, _ = _lid_now(ep)
+    rl = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp + np.array([0, 0, 0.06])).tolist(), "quat": gq}], obstacles=obs_l, other_spheres=osph,
+                           attach=lid_held(support_under(obs_l, lo0["pos"][:2], lo0["pos"][2])))
     if not rl.get("success"):
         return fail("plan lid lift: " + str(rl.get("status") or rl.get("error")))
     held_follow(ep, side, rl["traj"], g_hold, out["time_scaling"]); ep.step(30)
@@ -882,9 +949,9 @@ def run_lid_close(ep, cup_o, side):
     ep.phase = "lid_carry"; why = []; r2 = {}
     for dyaw in (0.0, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0):
         Rz = np.array([[math.cos(math.radians(dyaw)), -math.sin(math.radians(dyaw)), 0], [math.sin(math.radians(dyaw)), math.cos(math.radians(dyaw)), 0], [0, 0, 1]])
-        q_try = W.qmul(W.yaw_quat(dyaw), gq); pre = cp + Rz @ off0 + np.array([0, 0, 0.015 + 0.04])
+        q_try = W.qmul(W.yaw_quat(dyaw), gq); pre = cp + Rz @ off0 + np.array([0, 0, LID_ALIGN_ABOVE_M + 0.04])
         r2 = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": pre.tolist(), "quat": q_try},
-                          obstacles=W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + others + [cup_box], other_spheres=osph, attach={"box": lbox})
+                          obstacles=obs_l, other_spheres=osph, attach=lid_held())
         if r2.get("success"):
             gq = q_try; break
         why.append(f"yaw {dyaw:+.0f}: " + str(r2.get("status") or r2.get("error")))
@@ -896,11 +963,11 @@ def run_lid_close(ep, cup_o, side):
     ep.phase = "lid_align_descend"; aligns = []
     for k in range(4):
         rel = lid_relation(ep, cup_path); tcp, _ = _tcp(ep, side)
-        d = -np.array(rel["rel_mm"]) / 1000.0; d[2] = (0.015 - rel["rel_mm"][2] / 1000.0)
+        d = -np.array(rel["rel_mm"]) / 1000.0; d[2] = (LID_ALIGN_ABOVE_M - rel["rel_mm"][2] / 1000.0)
         aligns.append({"rel_mm": rel["rel_mm"], "tilt_rel_cup_deg": rel["tilt_rel_cup_deg"]})
-        if k > 0 and rel["xy_mm"] <= 0.8 and abs(rel["z_mm"] - 15.0) <= 3.0:
+        if k > 0 and rel["xy_mm"] <= 0.8 and abs(rel["z_mm"] - LID_ALIGN_ABOVE_M * 1000) <= 3.0:
             break
-        ra = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp + d).tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
+        ra = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp + d).tolist(), "quat": gq}], obstacles=obs_l, other_spheres=osph, attach=lid_held())
         if not ra.get("success"):
             return fail("plan lid align: " + str(ra.get("status") or ra.get("error")), align_steps=aligns)
         held_follow(ep, side, ra["traj"], g_hold, out["time_scaling"])
@@ -910,7 +977,7 @@ def run_lid_close(ep, cup_o, side):
     ep.lid_state = "aligned"
     ep.phase = "lid_seat"; tcp, _ = _tcp(ep, side)
     rs = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - np.array([0, 0, rel["rel_mm"][2] / 1000.0 - 0.001])).tolist(), "quat": gq}],
-                           obstacles=W.static_obstacles(geo), other_spheres=osph)
+                           obstacles=obs_l, other_spheres=osph, attach=lid_held(support=[cup_box["name"]]))      # seat: the cup is the intended contact
     if not rs.get("success"):
         return fail("plan lid seat: " + str(rs.get("status") or rs.get("error")))
     held_follow(ep, side, rs["traj"], g_hold, out["time_scaling"])
@@ -967,17 +1034,20 @@ def run_side_place(ep, o, goal, side, lidded=False):
         box.pop("spheres", None)
         box["box"]["dims"][2] = LIDDED_H + 0.005; box["box"]["pos"][2] = T.body_pose(ep.obj_path)["pos"][2] + box["box"]["dims"][2] / 2
     obs = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + [W.object_box(x) for x in ep.sc["objects"] if x.get("role") == "distractor"]
+    ep.holding[side] = o
     ep.phase = "carry"; ep.tilt_guard.active = True
-    r2 = carry_plan(side, ep.q(side).tolist(), {"pos": pre.tolist(), "quat": gq}, obs, osph, box, _upright(ep, side))
+    r2 = carry_plan(side, ep.q(side).tolist(), {"pos": pre.tolist(), "quat": gq}, obs, osph, box, _upright(ep, side), _other_held(ep, side))
     if not r2.get("success"):
         return {"ok": False, "failure": "plan carry: " + str(r2.get("status") or r2.get("error")), "arm": side}
-    ep.follow(side, r2["traj"], C.GRIPPER_CLOSED)
+    held_follow(ep, side, r2["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
     ep.phase = "descend"
-    r3 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": place.tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
+    box_d = dict(box, support=support_under(obs, goal["xy"], goal["z_base"]))
+    r3 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": place.tolist(), "quat": gq}], obstacles=obs, other_spheres=osph, attach=box_d,
+                           upright=_upright(ep, side), other_held=_other_held(ep, side))
     if not r3.get("success"):
         return {"ok": False, "failure": "plan descend: " + str(r3.get("status") or r3.get("error")), "arm": side}
-    ep.follow(side, r3["traj"], C.GRIPPER_CLOSED)
-    ep.phase = "release"; ep.tilt_guard.active = False; ep.grip(side, C.GRIPPER_OPEN, 0.6)
+    held_follow(ep, side, r3["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
+    ep.phase = "release"; ep.tilt_guard.active = False; ep.holding[side] = None; ep.grip(side, C.GRIPPER_OPEN, 0.6)
     tcp, _ = _tcp(ep, side)
     ep.phase = "retreat"
     r4 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - 0.10 * dt).tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
@@ -1029,11 +1099,12 @@ def run_lift_hold(ep, hold_s=3.0, lift=0.05):
     p_end = T.body_pose(ep.obj_path); tcp_e, _ = _tcp(ep, side)
     slip = (np.asarray(p_end["pos"]) - tcp_e) - rel0; tilt_hold = success.tilt_deg(p_end["quat"])
     gq = cand["quat"]; place = tcp_e - np.array([0.0, 0.0, lift - 0.003])
-    ep.phase = "lower"
-    r = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": place.tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
+    ep.phase = "lower"; obs_t = W.static_obstacles(geo) + W.fixture_obstacles(sc) + [W.object_box(x) for x in sc["objects"] if x["id"] != o["id"] and x.get("role") != "lid"]
+    r = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": place.tolist(), "quat": gq}], obstacles=obs_t, other_spheres=osph,
+                          attach=held(ep, o, support_under(obs_t, o["pos"][:2], o["pos"][2])))
     if r.get("success"):
-        ep.follow(side, r["traj"], C.GRIPPER_CLOSED)
-    ep.phase = "release"; ep.tilt_guard.active = False; ep.grip(side, C.GRIPPER_OPEN, 0.6)
+        held_follow(ep, side, r["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
+    ep.phase = "release"; ep.tilt_guard.active = False; ep.holding[side] = None; ep.grip(side, C.GRIPPER_OPEN, 0.6)
     tcp, _ = _tcp(ep, side); dt = _tool_axis(cand)
     ep.phase = "retreat"
     r2 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - 0.10 * dt).tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)

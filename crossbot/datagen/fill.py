@@ -79,3 +79,37 @@ def cup_under_spout(cup_pos, cup_tilt_deg: float, spout_xy, spout_z_base: float,
     """Coffee only reaches the cup if it stands upright under the outlet (privileged cup pose; else the brew is lost)."""
     p = np.asarray(cup_pos, float)
     return bool(np.linalg.norm(p[:2] - np.asarray(spout_xy, float)) <= xy_tol and abs(p[2] - spout_z_base) <= z_tol and cup_tilt_deg <= tilt_tol_deg)
+
+
+# ---- spill PROXY limits (quasi-static; NOT spill-safe: no fluid, no sloshing) ---------------------------------------
+G = 9.81
+CARRY_ACCEL_MAX = 0.5        # m/s^2: held carries are time-scaled to this (crossbot.datagen.lid.CARRY_LIMITS)
+SPILL_MARGIN_DEG = 3.0       # stated margin between the planned tilt limit and (proxy - acceleration tilt)
+ABORT_MARGIN_DEG = 1.0       # the runtime abort fires at least this far below (proxy - acceleration tilt)
+EMPTY_PLAN_DEG, EMPTY_ABORT_DEG = 15.0, 20.0   # no liquid: orientation sanity only
+
+
+def brim_proxy_deg(cfg, fraction: float):
+    """Quasi-static tilt at which the free surface reaches the brim: atan(headspace / inner brim radius). The surface
+    pivots about the axis, so tilting by t raises it at the rim by r tan(t). None = no liquid."""
+    if fraction is None or fraction <= 0.0:
+        return None
+    i = cfg["interior"]; level = level_for_fraction(cfg, fraction); r = float(_rin(cfg, i["brim_z_m"]))
+    return math.degrees(math.atan2(i["brim_z_m"] - level, r))
+
+
+def accel_tilt_deg(a: float = CARRY_ACCEL_MAX) -> float:
+    """Free-surface tilt of a liquid under horizontal acceleration a (quasi-static): atan(a / g); 0.5 m/s^2 -> 2.9 deg."""
+    return math.degrees(math.atan2(a, G))
+
+
+def spill_limits(cfg, fraction: float, a_max: float = CARRY_ACCEL_MAX, margin_deg: float = SPILL_MARGIN_DEG) -> dict:
+    """Planned held-path tilt limit and runtime abort for the current fill: plan <= proxy - accel - margin,
+    abort <= proxy - accel - ABORT_MARGIN_DEG (so it fires before the proxy is reached even at a_max), both capped by the
+    empty-cup orientation limits. Full D00864 (10 mm headspace): proxy 15.4, accel 2.9 -> plan 9.5, abort 11.5 deg."""
+    p = brim_proxy_deg(cfg, fraction); acc = accel_tilt_deg(a_max)
+    if p is None:
+        return {"proxy_deg": None, "accel_tilt_deg": acc, "plan_max_deg": EMPTY_PLAN_DEG, "abort_deg": EMPTY_ABORT_DEG, "label": "empty: orientation only"}
+    plan = min(EMPTY_PLAN_DEG, p - acc - margin_deg); abort = min(EMPTY_ABORT_DEG, p - acc - ABORT_MARGIN_DEG)
+    return {"proxy_deg": p, "accel_tilt_deg": acc, "plan_max_deg": max(plan, 0.0), "abort_deg": max(abort, 0.0),
+            "label": "quasi-static brim PROXY with acceleration budget; not spill-safe"}
