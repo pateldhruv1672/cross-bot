@@ -60,7 +60,13 @@ same two calls (`observe(robot)`, `execute(robot, step)` with `step = {action, t
 
 * Symbolic runs, same `TaskRunner`, only `--env-pack` changed: coffee `serve_coffee` and datacenter
   `replace_faulty_memory` achieved in memory and world (`tests/test_generalization.py`, `runs/arch/*.json`).
-* Real LLM (Qwen3.5-35B-A3B on the Spark): see `runs/arch/*_llm.json` and the PR description.
+* Real LLM (Qwen3.5-35B-A3B on the Spark, `tools/arch/run_llm_demos.sh`, summary `docs/evidence/arch_llm_runs_20261112.json`):
+  coffee achieved (12 steps, 24 LLM calls, 508 s), datacenter achieved (14 steps, 26 calls, 318 s), onboarding run
+  (H1 + UR5e cell, no xArm) achieved with the UR5e cell doing the module swap. The LLM planner chose the right template
+  each time; once it picked an installed DIMM of another server as the spare and grounding reverted it. The per-robot
+  LLM agents were unreliable on single steps (6/12 and 5/14 steps fell back to the pinned planner: dropped the
+  `object` argument of `place`, stopped after the prerequisites, returned an empty plan because the ledger looked
+  done, two vLLM read timeouts). Every fallback is recorded in `deviations`.
 * Physics (Isaac Sim 6.0.1, visible window, laptop RTX 5080): server rails and DIMM latches,
   `envs/datacenter/evidence/physics_check_laptop_20261112.json`.
 

@@ -1,0 +1,395 @@
+{
+ "date": "2026-11-12",
+ "host": "DGX Spark, branch arch/generalized-core",
+ "llm": "qwen3.5-35b-a3b (vLLM, 100.104.2.79:8000), planner + per-robot LangGraph agents",
+ "command": "tools/arch/run_llm_demos.sh",
+ "full_reports": "Storage crossbot/arch/runs/*_20261112.json (Mana)",
+ "runs": {
+  "coffee_lab_llm": {
+   "achieved": true,
+   "decomp": {
+    "decomposer": "llm"
+   },
+   "params": {
+    "person": "guest_1",
+    "cup": "mug_1"
+   },
+   "bindings": {
+    "table": "table_a"
+   },
+   "steps": [
+    [
+     "survey_seating",
+     "done_verified",
+     "go2",
+     "implemented"
+    ],
+    [
+     "pick_cup",
+     "done_verified",
+     "xarm7_bimanual",
+     "untrained"
+    ],
+    [
+     "report_guest",
+     "done_verified",
+     "go2",
+     "implemented"
+    ],
+    [
+     "cup_to_machine",
+     "done_verified",
+     "xarm7_bimanual",
+     "untrained"
+    ],
+    [
+     "brew",
+     "done_verified",
+     "xarm7_bimanual",
+     "untrained"
+    ],
+    [
+     "pick_brewed",
+     "done_verified",
+     "xarm7_bimanual",
+     "untrained"
+    ],
+    [
+     "cup_to_handover",
+     "done_verified",
+     "xarm7_bimanual",
+     "untrained"
+    ],
+    [
+     "pick_from_handover",
+     "done_verified",
+     "xarm7_bimanual",
+     "untrained"
+    ],
+    [
+     "cup_to_tray",
+     "done_verified",
+     "xarm7_bimanual",
+     "untrained"
+    ],
+    [
+     "pick_tray",
+     "done_verified",
+     "g1",
+     "untrained"
+    ],
+    [
+     "carry_tray",
+     "done_verified",
+     "g1",
+     "implemented"
+    ],
+    [
+     "deliver",
+     "done_verified",
+     "g1",
+     "untrained"
+    ]
+   ],
+   "deviations": [
+    [
+     "survey_seating",
+     "go2",
+     "wrong/unverified action"
+    ],
+    [
+     "cup_to_handover",
+     "xarm7_bimanual",
+     "wrong/unverified action"
+    ],
+    [
+     "pick_from_handover",
+     "xarm7_bimanual",
+     "wrong/unverified action"
+    ],
+    [
+     "cup_to_tray",
+     "xarm7_bimanual",
+     "wrong/unverified action"
+    ],
+    [
+     "carry_tray",
+     "g1",
+     "ReadTimeout: HTTPConnectionPool(host='100.104.2.79', port=8000): Read timed out. (read tim"
+    ],
+    [
+     "deliver",
+     "g1",
+     "ReadTimeout: HTTPConnectionPool(host='100.104.2.79', port=8000): Read timed out. (read tim"
+    ]
+   ],
+   "llm_calls": 24,
+   "llm_ok": 22,
+   "llm_s": 509.5,
+   "wall": 507.8,
+   "fleet": [
+    "g1",
+    "go2",
+    "xarm7_bimanual"
+   ]
+  },
+  "datacenter_llm": {
+   "achieved": true,
+   "decomp": {
+    "decomposer": "llm"
+   },
+   "params": {
+    "area": "cold_aisle",
+    "spare": "spare_dimm_1",
+    "bench": "bench_mat",
+    "discard": "esd_bin"
+   },
+   "bindings": {
+    "faulty_server": "srv_b3_u20",
+    "rack_slot": "rack_b3_u20",
+    "faulty_slot": "srv_b3_u20_dimm_b1",
+    "faulty_module": "dimm_b3_u20_b1"
+   },
+   "steps": [
+    [
+     "survey_racks",
+     "done_verified",
+     "go2",
+     "implemented"
+    ],
+    [
+     "inspect_server",
+     "done_verified",
+     "go2",
+     "implemented"
+    ],
+    [
+     "report_fault",
+     "done_verified",
+     "g1",
+     "implemented"
+    ],
+    [
+     "extract",
+     "done_verified",
+     "g1",
+     "untrained"
+    ],
+    [
+     "carry_to_bench",
+     "done_verified",
+     "g1",
+     "implemented"
+    ],
+    [
+     "place_on_bench",
+     "done_verified",
+     "g1",
+     "untrained"
+    ],
+    [
+     "remove_failed",
+     "done_verified",
+     "xarm7_bimanual",
+     "untrained"
+    ],
+    [
+     "discard_failed",
+     "done_verified",
+     "xarm7_bimanual",
+     "untrained"
+    ],
+    [
+     "pick_spare",
+     "done_verified",
+     "xarm7_bimanual",
+     "untrained"
+    ],
+    [
+     "insert_spare",
+     "done_verified",
+     "xarm7_bimanual",
+     "untrained"
+    ],
+    [
+     "pick_server",
+     "done_verified",
+     "g1",
+     "untrained"
+    ],
+    [
+     "carry_to_rack",
+     "done_verified",
+     "g1",
+     "implemented"
+    ],
+    [
+     "reinstall",
+     "done_verified",
+     "g1",
+     "untrained"
+    ],
+    [
+     "verify",
+     "done_verified",
+     "g1",
+     "implemented"
+    ]
+   ],
+   "deviations": [
+    [
+     "report_fault",
+     "g1",
+     "wrong/unverified action"
+    ],
+    [
+     "extract",
+     "g1",
+     "wrong/unverified action"
+    ],
+    [
+     "pick_server",
+     "g1",
+     "wrong/unverified action"
+    ],
+    [
+     "carry_to_rack",
+     "g1",
+     "wrong/unverified action"
+    ],
+    [
+     "verify",
+     "g1",
+     "wrong/unverified action"
+    ]
+   ],
+   "llm_calls": 26,
+   "llm_ok": 26,
+   "llm_s": 317.7,
+   "wall": 317.61,
+   "fleet": [
+    "g1",
+    "go2",
+    "xarm7_bimanual"
+   ]
+  },
+  "datacenter_onboard_llm": {
+   "achieved": true,
+   "decomp": {
+    "decomposer": "llm",
+    "ungrounded_params_reverted_to_default": {
+     "spare": "dimm_a1_u8_a1"
+    }
+   },
+   "params": {
+    "area": "data_hall",
+    "spare": "spare_dimm_1",
+    "bench": "bench_mat",
+    "discard": "esd_bin"
+   },
+   "bindings": {
+    "faulty_server": "srv_b3_u20",
+    "rack_slot": "rack_b3_u20",
+    "faulty_slot": "srv_b3_u20_dimm_b1",
+    "faulty_module": "dimm_b3_u20_b1"
+   },
+   "steps": [
+    [
+     "survey_racks",
+     "done_verified",
+     "go2",
+     "implemented"
+    ],
+    [
+     "inspect_server",
+     "done_verified",
+     "go2",
+     "implemented"
+    ],
+    [
+     "report_fault",
+     "done_verified",
+     "g1",
+     "implemented"
+    ],
+    [
+     "extract",
+     "done_verified",
+     "g1",
+     "untrained"
+    ],
+    [
+     "carry_to_bench",
+     "done_verified",
+     "g1",
+     "implemented"
+    ],
+    [
+     "place_on_bench",
+     "done_verified",
+     "g1",
+     "untrained"
+    ],
+    [
+     "remove_failed",
+     "done_verified",
+     "ur5e_cell",
+     "planned"
+    ],
+    [
+     "discard_failed",
+     "done_verified",
+     "ur5e_cell",
+     "planned"
+    ],
+    [
+     "pick_spare",
+     "done_verified",
+     "ur5e_cell",
+     "planned"
+    ],
+    [
+     "insert_spare",
+     "done_verified",
+     "ur5e_cell",
+     "planned"
+    ],
+    [
+     "pick_server",
+     "done_verified",
+     "g1",
+     "untrained"
+    ],
+    [
+     "carry_to_rack",
+     "done_verified",
+     "g1",
+     "implemented"
+    ],
+    [
+     "reinstall",
+     "done_verified",
+     "g1",
+     "untrained"
+    ],
+    [
+     "verify",
+     "done_verified",
+     "g1",
+     "implemented"
+    ]
+   ],
+   "deviations": [],
+   "llm_calls": 1,
+   "llm_ok": 1,
+   "llm_s": 4.3,
+   "wall": 4.58,
+   "fleet": [
+    "g1",
+    "go2",
+    "h1",
+    "ur5e_cell"
+   ]
+  }
+ }
+}

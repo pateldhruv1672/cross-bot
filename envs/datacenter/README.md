@@ -15,6 +15,7 @@ the status.
 | `tools/export_maps.py` | layout → `maps/datacenter_semantic.json` (210 entities, 296 facts) and `maps/datacenter.{pgm,yaml}` (0.05 m) |
 | `tools/build_scene.py` | layout → `usd/datacenter.usda`: walls, door on a revolute joint, rack frames, 32 servers on prismatic rails with drag, status LEDs (fault LED amber), detailed board/sockets on the faulty unit; optional Vertiv VR3307 reference (visual only) |
 | `tools/physics_check.py` | Isaac Sim check with scripted forces (rails, DIMM latches) |
+| `tools/open_scene.py` | builds and opens the stage in a visible Isaac window, pulls the faulty unit out with 20 N and saves screenshots (`evidence/scene_laptop_20261112.json`: 354 prims, travel 0.45 m) |
 | `tools/fetch_assets.py` | downloads the SimReady Vertiv rack (see `ASSETS.md`) |
 
 ## Physics check (Isaac Sim 6.0.1, laptop RTX 5080, visible window, 960 Hz TGS)
