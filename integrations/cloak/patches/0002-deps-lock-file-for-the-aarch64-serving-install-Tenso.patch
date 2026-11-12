@@ -1,0 +1,116 @@
+From 354ca0ca2658cc8d5a5d7ac58be76ea0a76f2ed5 Mon Sep 17 00:00:00 2001
+From: "Dhruv Patel (via Mana)" <dhruvkumarkamleshbhai.patel@sjsu.edu>
+Date: Wed, 11 Nov 2026 15:43:59 -0800
+Subject: [PATCH 2/3] deps: lock file for the aarch64 serving install
+ (TensorFlow excluded off x86_64)
+
+---
+ uv.lock | 64 ++++++++++++++++++++++++++++-----------------------------
+ 1 file changed, 32 insertions(+), 32 deletions(-)
+
+diff --git a/uv.lock b/uv.lock
+index ea4d248..6f6016f 100644
+--- a/uv.lock
++++ b/uv.lock
+@@ -108,8 +108,8 @@ name = "array-record"
+ version = "0.8.3"
+ source = { registry = "https://pypi.org/simple" }
+ dependencies = [
+-    { name = "absl-py" },
+-    { name = "etils", extra = ["epath"] },
++    { name = "absl-py", marker = "sys_platform != 'darwin'" },
++    { name = "etils", extra = ["epath"], marker = "sys_platform != 'darwin'" },
+ ]
+ wheels = [
+     { url = "https://files.pythonhosted.org/packages/53/96/480274dbf6aa7446894f07fb81d62e5a70b75b973da559701506e569d491/array_record-0.8.3-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:9f91636366038afea55061cc539601e353d04ebf32608ae8717df4a4edbd31df", size = 4838916, upload-time = "2025-11-13T16:15:31.103Z" },
+@@ -264,9 +264,9 @@ dependencies = [
+     { name = "pillow" },
+     { name = "scipy" },
+     { name = "sentencepiece" },
+-    { name = "tensorflow-cpu" },
+-    { name = "tensorflow-datasets" },
+-    { name = "tensorflow-metadata" },
++    { name = "tensorflow-cpu", marker = "platform_machine == 'x86_64'" },
++    { name = "tensorflow-datasets", marker = "platform_machine == 'x86_64'" },
++    { name = "tensorflow-metadata", marker = "platform_machine == 'x86_64'" },
+     { name = "tqdm-loggable" },
+     { name = "typing-extensions" },
+     { name = "tyro" },
+@@ -323,9 +323,9 @@ requires-dist = [
+     { name = "pillow", specifier = ">=11.0.0" },
+     { name = "scipy", specifier = "==1.17.1" },
+     { name = "sentencepiece", specifier = ">=0.2.0" },
+-    { name = "tensorflow-cpu", specifier = "==2.15.0" },
+-    { name = "tensorflow-datasets", specifier = "==4.9.9" },
+-    { name = "tensorflow-metadata", specifier = "==1.17.3" },
++    { name = "tensorflow-cpu", marker = "platform_machine == 'x86_64'", specifier = "==2.15.0" },
++    { name = "tensorflow-datasets", marker = "platform_machine == 'x86_64'", specifier = "==4.9.9" },
++    { name = "tensorflow-metadata", marker = "platform_machine == 'x86_64'", specifier = "==1.17.3" },
+     { name = "tqdm-loggable", specifier = ">=0.2" },
+     { name = "typing-extensions", specifier = ">=4.12.2" },
+     { name = "tyro", specifier = ">=0.9.5" },
+@@ -2227,8 +2227,8 @@ name = "pyzed"
+ version = "5.1"
+ source = { url = "https://download.stereolabs.com/zedsdk/5.1/whl/linux_x86_64/pyzed-5.1-cp311-cp311-linux_x86_64.whl" }
+ dependencies = [
+-    { name = "cython" },
+-    { name = "numpy" },
++    { name = "cython", marker = "(platform_machine != 'aarch64' and sys_platform == 'linux') or (sys_platform != 'darwin' and sys_platform != 'linux')" },
++    { name = "numpy", marker = "(platform_machine != 'aarch64' and sys_platform == 'linux') or (sys_platform != 'darwin' and sys_platform != 'linux')" },
+ ]
+ wheels = [
+     { url = "https://download.stereolabs.com/zedsdk/5.1/whl/linux_x86_64/pyzed-5.1-cp311-cp311-linux_x86_64.whl", hash = "sha256:7115f9de661d9b7c52b94308570802da89e27ca956288cffb875a93b6824517d" },
+@@ -2560,28 +2560,28 @@ name = "tensorflow-cpu"
+ version = "2.15.0"
+ source = { registry = "https://pypi.org/simple" }
+ dependencies = [
+-    { name = "absl-py" },
+-    { name = "astunparse" },
+-    { name = "flatbuffers" },
+-    { name = "gast" },
+-    { name = "google-pasta" },
+-    { name = "grpcio" },
+-    { name = "h5py" },
+-    { name = "keras" },
+-    { name = "libclang" },
+-    { name = "ml-dtypes" },
+-    { name = "numpy" },
+-    { name = "opt-einsum" },
+-    { name = "packaging" },
+-    { name = "protobuf" },
+-    { name = "setuptools" },
+-    { name = "six" },
+-    { name = "tensorboard" },
+-    { name = "tensorflow-estimator" },
+-    { name = "tensorflow-io-gcs-filesystem" },
+-    { name = "termcolor" },
+-    { name = "typing-extensions" },
+-    { name = "wrapt" },
++    { name = "absl-py", marker = "platform_machine != 'aarch64' or sys_platform != 'linux'" },
++    { name = "astunparse", marker = "platform_machine != 'aarch64' or sys_platform != 'linux'" },
++    { name = "flatbuffers", marker = "platform_machine != 'aarch64' or sys_platform != 'linux'" },
++    { name = "gast", marker = "platform_machine != 'aarch64' or sys_platform != 'linux'" },
++    { name = "google-pasta", marker = "platform_machine != 'aarch64' or sys_platform != 'linux'" },
++    { name = "grpcio", marker = "platform_machine != 'aarch64' or sys_platform != 'linux'" },
++    { name = "h5py", marker = "platform_machine != 'aarch64' or sys_platform != 'linux'" },
++    { name = "keras", marker = "platform_machine != 'aarch64' or sys_platform != 'linux'" },
++    { name = "libclang", marker = "platform_machine != 'aarch64' or sys_platform != 'linux'" },
++    { name = "ml-dtypes", marker = "platform_machine != 'aarch64' or sys_platform != 'linux'" },
++    { name = "numpy", marker = "platform_machine != 'aarch64' or sys_platform != 'linux'" },
++    { name = "opt-einsum", marker = "platform_machine != 'aarch64' or sys_platform != 'linux'" },
++    { name = "packaging", marker = "platform_machine != 'aarch64' or sys_platform != 'linux'" },
++    { name = "protobuf", marker = "platform_machine != 'aarch64' or sys_platform != 'linux'" },
++    { name = "setuptools", marker = "platform_machine != 'aarch64' or sys_platform != 'linux'" },
++    { name = "six", marker = "platform_machine != 'aarch64' or sys_platform != 'linux'" },
++    { name = "tensorboard", marker = "platform_machine != 'aarch64' or sys_platform != 'linux'" },
++    { name = "tensorflow-estimator", marker = "platform_machine != 'aarch64' or sys_platform != 'linux'" },
++    { name = "tensorflow-io-gcs-filesystem", marker = "platform_machine != 'aarch64' or sys_platform != 'linux'" },
++    { name = "termcolor", marker = "platform_machine != 'aarch64' or sys_platform != 'linux'" },
++    { name = "typing-extensions", marker = "platform_machine != 'aarch64' or sys_platform != 'linux'" },
++    { name = "wrapt", marker = "platform_machine != 'aarch64' or sys_platform != 'linux'" },
+ ]
+ wheels = [
+     { url = "https://files.pythonhosted.org/packages/e5/d0/5b1288c11011a63e0027a8e8524928dc5ae9e0ad3134ec619937c019d0e7/tensorflow_cpu-2.15.0-cp311-cp311-macosx_10_15_x86_64.whl", hash = "sha256:b0b2986a6cf63053c1f63bc751b228f5478283c0aa66a58271e931ae318978ce", size = 239098829, upload-time = "2023-11-14T19:06:21.938Z" },
+-- 
+2.43.0
+
