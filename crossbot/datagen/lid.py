@@ -44,25 +44,39 @@ def finger_closure(width_m: float) -> Dict:
     return {"theta_deg": theta, "tip_descent_m": dz}
 
 
-def choose_lid_grasp(lid: Dict = LID, arm_drop_m: float = ARM_DROP_WHILE_CLOSING_M) -> Dict:
-    """Pre-close fingertip band (above the lid base) for each candidate so that, after the closing arc and the arm drop,
-    the tips stay off the table/flange and keep >= 2 mm (flange) / 3 mm (dome) of contact."""
+# Contact-surface taper (deg from vertical, narrowing upward = squeezing pushes the lid UP) of the DERIVED colliders:
+# flange outer above its 0.7 mm bulge 17-45 deg (0.5 mm bands, measured); dome hull 7 deg (after the lid_v13 collider fix;
+# the earlier single cap hull made it 32 deg). Finger friction 1.2 (max-combined), so both hold statically; the smaller
+# taper is preferred because every lift so far (v8-v13) ejected the lid from a tapered contact.
+TAPER_DEG = {"flange": 17.0, "dome": 7.0}
+
+
+def choose_lid_grasp(lid: Dict = LID, arm_drop_m: float = 0.0) -> Dict:
+    """Pre-close fingertip band (above the lid base) per candidate so that after the closing arc (and an optional arm drop;
+    0 since the pre-close check measures the settled TCP, lid_v12/v13: drop 0.2 mm) the tips keep off the table/flange and
+    keep >= 2 mm (flange) / 3 mm (dome) of contact. Choice: smallest contact taper among options with positive margins."""
     opts = {}
     f = finger_closure(lid["flange_outer_bottom_d"])
-    c_lo, c_hi = 0.0005, lid["flange_top_z"] - 0.002                    # tip height at contact
+    c_lo, c_hi = 0.0005, lid["flange_top_z"] - 0.002
     lo, hi = c_lo + f["tip_descent_m"] + arm_drop_m, c_hi + f["tip_descent_m"]
     opts["flange"] = {"width_m": lid["flange_outer_bottom_d"], **f, "contact_band_m": [c_lo, c_hi], "tip_band_m": [lo, hi],
-                      "vertical_margin_m": max(0.0, hi - lo) / 2, "lateral_margin_m": (GRIPPER_OPEN_GAP_M - lid["flange_outer_bottom_d"]) / 2, "wedge": False}
+                      "vertical_margin_m": max(0.0, hi - lo) / 2, "lateral_margin_m": (GRIPPER_OPEN_GAP_M - lid["flange_outer_bottom_d"]) / 2,
+                      "taper_deg": TAPER_DEG["flange"]}
     d = finger_closure(lid["dome_d_bottom"])
     c_lo, c_hi = lid["dome_bottom_z"] + 0.0005, lid["dome_top_z"] - 0.003
     lo, hi = c_lo + d["tip_descent_m"] + arm_drop_m, c_hi + d["tip_descent_m"]
     opts["dome"] = {"width_m": lid["dome_d_bottom"], **d, "contact_band_m": [c_lo, c_hi], "tip_band_m": [lo, hi],
-                    "vertical_margin_m": max(0.0, hi - lo) / 2, "lateral_margin_m": (GRIPPER_OPEN_GAP_M - lid["dome_d_bottom"]) / 2, "wedge": True,
-                    "observed": "lid_v3/v4 popped out of the tapered dome on lift"}
-    for o in opts.values():     # a wedge (tapered contact) failed in practice: rank it below any positive-margin non-wedge
-        o["worst_margin_m"] = min(o["vertical_margin_m"], o["lateral_margin_m"]) - (0.01 if o["wedge"] else 0.0)
-    best = max(opts, key=lambda k: opts[k]["worst_margin_m"])
+                    "vertical_margin_m": max(0.0, hi - lo) / 2, "lateral_margin_m": (GRIPPER_OPEN_GAP_M - lid["dome_d_bottom"]) / 2,
+                    "taper_deg": TAPER_DEG["dome"]}
+    ok = [k for k, o in opts.items() if o["vertical_margin_m"] > 0.0005 and o["lateral_margin_m"] > 0.002]
+    best = min(ok, key=lambda k: opts[k]["taper_deg"]) if ok else None
     return {"choice": best, "options": opts}
+
+
+def lid_grasp_tcp_z(lid_base_z: float, option: Optional[str] = None) -> float:
+    """TCP height for the chosen lid grasp: fingertips at the centre of its pre-close band (tips 10 mm above the TCP)."""
+    r = choose_lid_grasp(); k = option or r["choice"]; band = r["options"][k]["tip_band_m"]
+    return float(lid_base_z + 0.5 * (band[0] + band[1]) - TCP_BEYOND_TIP_M)
 
 
 def flange_grasp_tcp_z(lid_base_z: float, tip_above_base: Optional[float] = None) -> float:

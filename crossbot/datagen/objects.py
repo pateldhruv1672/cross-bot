@@ -96,12 +96,12 @@ class ObjectInstance:
 def grasp_spec(kind: str, dims: Dict[str, float]) -> Dict[str, float]:
     """Top-down grasp: fingers close across the narrowest horizontal width, pads at `z` above the base."""
     if kind == "lid_asset":
-        # D00864 lid: OUTSIDE the flange (81.2 mm), fingertips 3.6 mm above the lid base. Chosen by analysis in
-        # crossbot.datagen.lid.choose_lid_grasp after the dome grasps lid_v1-v7 never lifted the lid; the collector adds the
-        # proprioceptive pre-grasp correction and refuses to close outside the tolerance. z is the TCP height: the xArm TCP
-        # is 10 mm beyond the fingertips (finger collision z 95-162 mm vs TCP 172 mm in xarm_gripper_base_link).
-        from crossbot.datagen.lid import flange_grasp_tcp_z
-        return {"width": 0.0812, "z": flange_grasp_tcp_z(0.0), "approach": "top", "axis_yaw_free": 1.0, "grasp": "outside_flange"}
+        # D00864 lid: grasp chosen by crossbot.datagen.lid.choose_lid_grasp (round 3: the dome, 7 deg collider taper, after
+        # the cap collider fix; flange grasps v8-v13 were ejected from a 17-45 deg taper). z is the TCP height: the xArm TCP
+        # is 10 mm beyond the fingertips; the band includes the 6.1 mm fingertip descent while closing on the dome.
+        from crossbot.datagen.lid import choose_lid_grasp, lid_grasp_tcp_z
+        r = choose_lid_grasp(); k = r["choice"]
+        return {"width": r["options"][k]["width_m"], "z": lid_grasp_tcp_z(0.0, k), "approach": "top", "axis_yaw_free": 1.0, "grasp": k}
     if kind == "cup_asset":           # D00864: pads on the sleeve band (z 26-78 mm), measured cone + sleeve radius
         z = 0.062; width = 2 * (0.09749 * z + 0.02705 + 0.00114)
         return {"width": width, "z": z, "approach": "top", "axis_yaw_free": 1.0}

@@ -346,10 +346,23 @@ def main():
             a0, a1 = 2 * math.pi * j / N_SEG, 2 * math.pi * (j + 1) / N_SEG
             P = annular_slab_pts(fin[zb[i]], max(fout[zb[i]], fin[zb[i]] + 0.0006), z0, fin[zb[i + 1]], max(fout[zb[i + 1]], fin[zb[i + 1]] + 0.0006), z1, a0 - 0.002, a1 + 0.002, c)
             collider(s2, f"/Lid/colliders/flange_{i:02d}_{j:02d}", P, BOX_F)
-    top_pts = Vl[Vl[:, 2] >= zc_]; rr_ = np.hypot(top_pts[:, 0] - c[0], top_pts[:, 1] - c[1])
-    base_ring = ring_pts(max(fout.values()) - 0.0002, zc_, 48, c)
-    hull_pts = np.vstack([top_pts[::7], base_ring]); Fh = [[0, i, i + 1] for i in range(1, len(hull_pts) - 1)]
-    collider(s2, "/Lid/colliders/cap", hull_pts, Fh)
+    # Top of the lid as TWO convex pieces. lid_v13 analysis: one hull of (dome points + a 40.5 mm ring at the ceiling)
+    # turned the 11 deg dome into a 32 deg cone (the hull bridges the wide ring to the dome top), so pads squeezing the
+    # "dome" met a steep wedge. Ceiling slab: flat disc from the measured ceiling to the dome foot, out to the flange top;
+    # dome: the scanned dome points above its foot plus the foot ring at the measured dome radius.
+    z_dome = zc_ + 0.0006
+    r_ceil = float(np.percentile(np.hypot(Vl[(Vl[:, 2] > zc_ - 0.0004) & (Vl[:, 2] < zc_ + 0.0004), 0] - c[0], Vl[(Vl[:, 2] > zc_ - 0.0004) & (Vl[:, 2] < zc_ + 0.0004), 1] - c[1]), 99))
+    Pc = np.vstack([ring_pts(r_ceil, zc_, 48, c), ring_pts(r_ceil, z_dome, 48, c)])
+    collider(s2, "/Lid/colliders/ceiling", Pc, [[i, (i + 1) % 48, 48 + (i + 1) % 48, 48 + i] for i in range(48)])
+    dome_pts = Vl[Vl[:, 2] >= z_dome + 0.0004]; rd = np.hypot(dome_pts[:, 0] - c[0], dome_pts[:, 1] - c[1])
+    r_foot = float(np.percentile(rd[dome_pts[:, 2] < z_dome + 0.0015], 99))
+    hull_pts = np.vstack([dome_pts[::5], ring_pts(r_foot, z_dome, 48, c)]); Fh = [[0, i, i + 1] for i in range(1, len(hull_pts) - 1)]
+    collider(s2, "/Lid/colliders/dome", hull_pts, Fh)
+    lr.CreateAttribute("physxRigidBody:solverPositionIterationCount", Sdf.ValueTypeNames.Int).Set(32)
+    lr.CreateAttribute("physxRigidBody:solverVelocityIterationCount", Sdf.ValueTypeNames.Int).Set(4)
+    # 3.9 g body squeezed by ~kg-scale fingers: cap the depenetration velocity so a solver overlap cannot launch it
+    # (lid_v5/v6/v12/v13 ejections at metres per frame). Stability setting, not a friction change.
+    lr.CreateAttribute("physxRigidBody:maxDepenetrationVelocity", Sdf.ValueTypeNames.Float).Set(0.1)
     lmat = physics_material(s2, "/Lid/PhysicsMaterial", orig["static_friction"], orig["dynamic_friction"], orig["restitution"])
     UsdShade.MaterialBindingAPI.Apply(lr).Bind(lmat, UsdShade.Tokens.weakerThanDescendants, "physics")
     wl = set_mass(lr, mlid, clid, Ilid); s2.GetRootLayer().Save()
@@ -371,7 +384,8 @@ def main():
            "parts": {"cup": {"mass_kg": mc, "com_m": cc.tolist(), "inertia_about_com": Ic.tolist(), "visual_triangles": int(len(Tc)), "colliders": kc,
                              "collider_model": "open container: %d wall slabs (base ring, paper, sleeve, upper paper, bead) + floor slab; nothing spans the mouth" % (kc - 1)},
                      "lid": {"mass_kg": mlid, "com_m": clid.tolist(), "inertia_about_com": Ilid.tolist(), "principal_inertia": wl.tolist(), "visual_triangles": int(len(Tl)),
-                             "collider_model": "flange slabs from the measured inner/outer flange radii per 0.5 mm + one convex cap hull (top surface to a flat underside at the measured ceiling)",
+                             "collider_model": "flange slabs from the measured inner/outer flange radii per 0.5 mm + a flat ceiling slab (measured ceiling to the dome foot) + a dome hull (scanned dome points + foot ring)",
+                             "stability": "solver iterations 32/4, maxDepenetrationVelocity 0.1 m/s (light body)",
                              "radial_clearance_flange_to_bead_m": clear_r, "flange_lead_in_inner_r_m": {"bottom": fin[min(fin)], "at_bead": min(clear_r.values()) + G["bead_outer_r_m"]}}},
            "fill_variants": fills,
            "outputs": {}}

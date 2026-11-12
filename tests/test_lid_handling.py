@@ -11,20 +11,21 @@ def test_finger_arc_from_usd_joint_geometry():
     assert L.finger_closure(0.089)["tip_descent_m"] == 0.0
 
 
-def test_choice_is_flange_and_band_keeps_tips_off_the_table():
-    r = L.choose_lid_grasp(); f = r["options"]["flange"]
-    assert r["choice"] == "flange" and f["lateral_margin_m"] > 0.003 and f["vertical_margin_m"] > 0.0005
-    lo, hi = f["tip_band_m"]
-    assert lo - f["tip_descent_m"] - L.ARM_DROP_WHILE_CLOSING_M >= 0.0005 - 1e-12      # worst case still above the table
-    assert hi - f["tip_descent_m"] <= L.LID["flange_top_z"] - 0.002 + 1e-12            # >= 2 mm of flange between the pads
-    assert lo > 0.0035                                                                  # lid_v8 (3.5 mm pre-close) is outside
+def test_choice_is_smallest_taper_with_margins_and_bands_keep_tips_clear():
+    r = L.choose_lid_grasp(); d = r["options"]["dome"]; f = r["options"]["flange"]
+    assert r["choice"] == "dome" and d["taper_deg"] < f["taper_deg"]
+    assert d["lateral_margin_m"] > 0.008 and d["vertical_margin_m"] > 0.003
+    lo, hi = d["tip_band_m"]
+    assert lo - d["tip_descent_m"] >= L.LID["dome_bottom_z"]                       # tips stay above the ceiling/flange
+    assert hi - d["tip_descent_m"] <= L.LID["dome_top_z"] - 0.003 + 1e-12            # >= 3 mm of dome between the pads
+    r2 = L.choose_lid_grasp(arm_drop_m=0.0027)                                       # with the round-2 drop allowance
+    assert r2["options"]["dome"]["tip_band_m"][0] > lo
 
 
-def test_flange_tcp_puts_tips_inside_the_band():
-    z = L.flange_grasp_tcp_z(0.9)
-    band = L.choose_lid_grasp()["options"]["flange"]["tip_band_m"]
-    tip = z + L.TCP_BEYOND_TIP_M - 0.9
-    assert band[0] < tip < band[1] and z < 0.9         # TCP below the table top, tips above it
+def test_lid_tcp_puts_tips_inside_the_band():
+    for k in ("dome", "flange"):
+        z = L.lid_grasp_tcp_z(0.9, k); band = L.choose_lid_grasp()["options"][k]["tip_band_m"]
+        assert band[0] < z + L.TCP_BEYOND_TIP_M - 0.9 < band[1]
 
 
 def test_pregrasp_offset_adds_measured_shortfall_and_fails_closed():

@@ -683,7 +683,7 @@ def run_make_coffee(ep):
 BREW_TARGET_FRACTION = 1.0    # one_cup brews to the cup's usable full volume (no brew volume in the station model; assumption)
 LID_FRAME_BASE = 0.0933       # derived lid file: flange bottom above the (cup) frame origin
 LID_CLOSE_RATE = 0.30         # rad/s drive ramp when closing on the lid (~12 mm/s pad speed); default grip() uses 0.9
-LID_SQUEEZE_RAD = 0.02        # force-limited close lead on the lid (default 0.06)
+LID_SQUEEZE_RAD = 0.01        # force-limited close lead on the lid (default 0.06; 0.02 in round 2)
 LID_PRECLOSE_SETTLE_S = 1.0   # hold before the measured pre-close check (lid_v10: TCP sank 5.6 mm after follow() returned)
 LID_SEAT_TOL = {"z_m": 0.001, "xy_m": 0.0015, "tilt_deg": 3.0}   # rel. to the seated (scanned) pose; flange-to-bead clearance 0.8-1.2 mm
 
@@ -721,8 +721,9 @@ def run_lid_close(ep, cup_o, side):
     lid_o, _ = _lid_now(ep); cup_now = _obj_now(ep, cup_o); base_z = lid_o["pos"][2]
     cup_box = W.object_box(cup_now, name="cup")
     others = [W.object_box(x) for x in ep.sc["objects"] if x.get("role") == "distractor"]
-    out = {"ok": False, "arm": side, "grasp": "outside_flange", "grasp_choice": LIDM.choose_lid_grasp()}
-    band = out["grasp_choice"]["options"]["flange"]["tip_band_m"]; lat_tol = 0.0025
+    gc_ = LIDM.choose_lid_grasp()
+    out = {"ok": False, "arm": side, "grasp": gc_["choice"], "grasp_choice": gc_}
+    band = gc_["options"][gc_["choice"]]["tip_band_m"]; lat_tol = 0.0025
 
     def fail(msg, **kw):
         ep.lid_state = "failed"; out.update(kw); out["failure"] = msg; return out
