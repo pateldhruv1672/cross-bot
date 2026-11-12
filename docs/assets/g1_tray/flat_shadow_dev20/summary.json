@@ -1,0 +1,130 @@
+{
+ "scenario": "stand",
+ "speed": 0.3,
+ "lower": "gr00t",
+ "preload_m": 0.01,
+ "payload_kg": 2.18,
+ "cups": [
+  {
+   "name": "mug",
+   "mass": 0.61,
+   "spill_angle_deg": 18.0
+  },
+  {
+   "name": "mug",
+   "mass": 0.61,
+   "spill_angle_deg": 18.0
+  },
+  {
+   "name": "espresso_cup",
+   "mass": 0.18,
+   "spill_angle_deg": 23.2
+  },
+  {
+   "name": "espresso_cup",
+   "mass": 0.18,
+   "spill_angle_deg": 23.2
+  }
+ ],
+ "mat": false,
+ "push_n": null,
+ "push_method": "force",
+ "tray": "flat",
+ "tray_spec": {
+  "length_y": 0.448,
+  "depth_x": 0.329,
+  "height": 0.035,
+  "wall": 0.014,
+  "bottom": 0.008,
+  "mass": 0.6,
+  "mu_top": 0.45
+ },
+ "thumb_swing": [
+  0.0,
+  0.525,
+  0.05,
+  0.05,
+  0.05,
+  0.05
+ ],
+ "thumb_lock": [
+  0.6375,
+  0.525,
+  0.05,
+  0.05,
+  0.05,
+  0.05
+ ],
+ "target_source": {
+  "approach": "privileged_sim_state",
+  "grasp": "privileged",
+  "carry": "privileged_sim_state",
+  "torso_orientation": "sim_link_state (IMU stand-in)"
+ },
+ "perceive": "shadow",
+ "error": null,
+ "sim_s": 23.5,
+ "wall_s": 62.6,
+ "headless": false,
+ "results": [
+  {
+   "variant": "after",
+   "seed": 0,
+   "fell_at_s": null,
+   "arrived_s": null,
+   "phase_reached": "end",
+   "carry_s": 10.02,
+   "distance_m": 0.0,
+   "tray_tilt_max_deg": 8.46,
+   "tray_tilt_p95_deg": 8.38,
+   "tray_acc_h_max": 0.948,
+   "tray_acc_h_p95": 0.073,
+   "cup_slide_max_mm": 0.5,
+   "hand_slip_max_mm": 2.9,
+   "spill_ratio_max": 0.589,
+   "cups_upright": 4,
+   "cups_on_tray": 4,
+   "pelvis_z_min": 0.746,
+   "pelvis_z_mean": 0.746,
+   "tray_z_end": 0.827,
+   "tray_held": true,
+   "success": true,
+   "failure": null
+  }
+ ],
+ "success_after": "1/1",
+ "perception": {
+  "mode": "shadow",
+  "calls": 24,
+  "ok": 24,
+  "grasp_pose_error": {
+   "pos_m": 0.0,
+   "pos_tray_m": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rot_deg": 0.0,
+   "yaw_deg": -2.0476529638029574e-16,
+   "normal_deg": 0.0
+  },
+  "pos_err_mm": {
+   "median": 48.7,
+   "max": 60.0
+  },
+  "yaw_err_deg": {
+   "median": 0.13,
+   "max": 0.34
+  },
+  "normal_err_deg": {
+   "median": 0.12,
+   "max": 2.48
+  },
+  "latency_s_median": 1.059,
+  "note": "error vs privileged sim tray pose; torso orientation from sim link state; sim D435i observation model, not a real sensor"
+ },
+ "episode": {
+  "dir": "runs/g1_tray/flat_shadow_dev20/episodes/g1_tray_stand_after_s0",
+  "frames": 111
+ }
+}
