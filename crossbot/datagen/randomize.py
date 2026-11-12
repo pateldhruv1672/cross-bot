@@ -103,6 +103,16 @@ class SceneSampler:
                 return False
         return True
 
+    def _clear(self, p, r, placed):
+        """On the table top, off the machine footprint and clear of placed fixtures (no WORK-band restriction)."""
+        L, Wd = self.geo["table_size"]
+        if not (abs(p[0]) <= L / 2 - r and abs(p[1]) <= Wd / 2 - r):
+            return False
+        c, half, yaw = machine_footprint(self.geo)
+        if _in_rect(p, c, half, yaw, r):
+            return False
+        return all(np.linalg.norm(np.asarray(p[:2]) - np.asarray(q[:2])) >= r + rq + 0.02 for q, rq in placed)
+
     def _place(self, rng, r, placed, extra=(), region=None, tries=400):
         reg = region or WORK
         for _ in range(tries):
@@ -131,7 +141,11 @@ class SceneSampler:
         nominal = self.geo.get("handover_spot")
         for _ in range(400):
             c = (np.asarray(nominal[:2], float) + rng.uniform(-0.04, 0.04, 2)) if nominal else np.array([rng.uniform(-0.15, 0.15), rng.uniform(*WORK["y"])])
-            if all(np.linalg.norm(c - b) <= HANDOVER_REACH_M for b in bases) and self._free(c, 0.06, placed):
+            # the canonical handover spot (layout.yaml) lies outside the WORK sampling band (y 0.10 vs band max 0.12 minus
+            # the 6 cm radius), so _free() rejected it on almost every seed and the marker was silently omitted; check
+            # it only against the table, the machine and the placed fixtures
+            free = self._clear(c, 0.06, placed) if nominal else self._free(c, 0.06, placed)
+            if all(np.linalg.norm(c - b) <= HANDOVER_REACH_M for b in bases) and free:
                 hs = c; break
         if hs is not None:
             out["fixtures"]["handover_spot"] = {"pos": [float(hs[0]), float(hs[1]), top], "radius": 0.055}

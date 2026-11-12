@@ -52,7 +52,7 @@ tasks:
       table_to_spout:       {weight: 0.27, arm: A, from: table, to: under_spout}
       spout_to_handover:    {weight: 0.27, arm: A, from: under_spout, to: handover_spot}
       handover_to_tray:     {weight: 0.33, arm: B, from: handover_spot, to: tray}
-      make_coffee:          {weight: 0.13, arm: A, from: table, to: handover_spot, chain: [to_spout, press_one_cup, wait_brew, to_handover]}
+      make_coffee:          {weight: 0.13, arm: A, from: table, to: handover_spot, machine_state: {power: true}, chain: [to_spout, press_one_cup, wait_brew, to_handover]}
     instructions:
       table_to_spout: ["put the cup under the coffee spout", "place the {color} cup under the spout", "move the cup onto the drip tray", "set the {object} under the coffee machine"]
       spout_to_handover: ["take the cup from the machine and put it on the handover spot", "move the {color} cup from the spout to the middle of the table", "put the coffee on the handover spot"]

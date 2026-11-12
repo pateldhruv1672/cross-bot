@@ -150,3 +150,17 @@ def press_poses(feats: Dict, facing_deg: float, b: str, standoff: float = 0.06, 
         row = math.radians(facing_deg)
         quats = [down_quat(row + dk) for dk in (0.0, math.pi, math.pi / 8, -math.pi / 8)]
     return quats, p + n * standoff, p - n * depth
+
+
+# Approach into the brew recess: a * (into the machine) + b * (lateral, coming from the arm's side). Straight in (b = 0)
+# is blocked by the portafilter handle (#60 check_station_reach: 18.8 mm short); #60 reached the cup pose with (0.8, 0.6).
+SPOUT_MIXES = ((0.8, 0.6), (0.7, 0.71), (0.9, 0.44), (0.6, 0.8))
+
+
+def spout_approach_dir(machine: Dict, arm_base_xy, target_xy, mix=SPOUT_MIXES[0]):
+    """Unit horizontal direction (3-vector) of the tool axis / slide for reaching the cup slot diagonally."""
+    fy = math.radians(machine["facing"]); f = np.array([math.cos(fy), math.sin(fy), 0.0]); into = -f
+    lat = np.array([-f[1], f[0], 0.0])
+    s = float(np.sign(np.dot(np.r_[np.asarray(target_xy, float)[:2] - np.asarray(arm_base_xy, float)[:2], 0.0], lat))) or 1.0
+    d = mix[0] * into + mix[1] * s * lat
+    return d / np.linalg.norm(d)

@@ -13,6 +13,7 @@ from pathlib import Path
 ap = argparse.ArgumentParser()
 ap.add_argument("--task", required=True); ap.add_argument("--variant", required=True); ap.add_argument("--indices", default="0-4")
 ap.add_argument("--out", default="runs/datagen/pilot"); ap.add_argument("--planner-host", default="127.0.0.1"); ap.add_argument("--port", type=int, default=18733)
+ap.add_argument("--then-tray", action="store_true", help="make_coffee: append arm B handover spot -> tray (serving workflow) in the same episode")
 ap.add_argument("--headless", action="store_true"); ap.add_argument("--max-attempts", type=int, default=3); ap.add_argument("--no-record", action="store_true")
 a, _ = ap.parse_known_args()
 from isaacsim import SimulationApp
@@ -44,7 +45,8 @@ rig_nominal = {n: (pos, q) for n, (pp, pos, q) in scene.camera_poses().items()}
 tl = omni.timeline.get_timeline_interface()
 pl = Planner(a.port, a.planner_host)
 lo, hi = (int(x) for x in a.indices.split("-"))
-jobs = [j for j in config.jobs(cfg) if j.task == a.task and j.variant == a.variant and lo <= j.index <= hi]
+VARIANTS = [v.strip() for v in a.variant.split(",") if v.strip()]     # comma list: several variants in one Isaac session
+jobs = [j for j in config.jobs(cfg) if j.task == a.task and j.variant in VARIANTS and lo <= j.index <= hi]
 OUT = (ROOT / a.out).resolve(); OUT.mkdir(parents=True, exist_ok=True)
 
 
@@ -131,11 +133,11 @@ def obstacles(sc, exclude=()):
     return W.static_obstacles(geo) + W.fixture_obstacles(sc) + [W.object_box(o) for o in sc["objects"] if o["id"] not in exclude]
 
 
-def run_pick_place(ep):
-    sc, goal = ep.sc, ep.sc["goal"]; o = sc["objects"][0]
+def run_pick_place(ep, o=None, goal=None, side=None):
+    sc = ep.sc; goal = goal or sc["goal"]; o = o or sc["objects"][0]
     def reach(s):          # auto arm: the one whose worse of (object, goal) horizontal distance is smaller
         b = np.asarray(geo["arm_bases"][s]); return max(float(np.linalg.norm(b - np.asarray(o["pos"][:2]))), float(np.linalg.norm(b - np.asarray(goal["xy"]))))
-    side = goal.get("arm") or min(geo["arm_bases"], key=reach)
+    side = side or goal.get("arm") or min(geo["arm_bases"], key=reach)
     other = "right" if side == "left" else "left"
     osph = pl.spheres(side=other, q=ep.q(other).tolist())
     ep.phase = "grasp_plan"
@@ -177,7 +179,8 @@ def run_pick_place(ep):
     ep.phase = "settle"; ep.step(int(0.8 * PHYS_HZ))
     s = cfg["tasks"][ep.job.task]["success"]
     chk = success.placed(ep.track[-12:], goal["xy"], goal["z_base"], s["pos_tol_m"], s["upright_tol_deg"], s["stable_s"], ep.grip_closed[-12:], REC_HZ)
-    return {"ok": bool(chk["ok"]), "failure": None if chk["ok"] else chk.get("reason"), "check": chk, "arm": side, "retreat_planned": bool(r4.get("success"))}
+    return {"ok": bool(chk["ok"]), "failure": None if chk["ok"] else chk.get("reason"), "check": chk, "arm": side, "retreat_planned": bool(r4.get("success")),
+            "grasp_rise_mm": round(z_lift * 1000, 1)}
 
 
 # ------------------------------------------------------------------------------------------------ machine experts
@@ -270,10 +273,10 @@ def _press_physics_diag(ep, side, b, q7):
 PRESS_OVERSHOOT_M = 0.006       # 4.5 mm gave 3.47 mm travel (TCP ~3.5 mm axially short in sim): 6 mm puts the TCP at the face plane
 
 
-def run_press(ep):
-    """Close the fingers, stand off 6 cm along the button normal, push 4.5 mm along -normal, hold, back off."""
-    sc, goal = ep.sc, ep.sc["goal"]; side = goal.get("arm") or "left"; other = "right" if side == "left" else "left"
-    b = goal["button"]
+def run_press(ep, button=None, expect=None, side=None):
+    """Close the fingers, stand off 6 cm along the button normal, push 6 mm past the cap along -normal, hold, back off."""
+    sc, goal = ep.sc, ep.sc["goal"]; side = side or goal.get("arm") or "left"; other = "right" if side == "left" else "left"
+    b = button or goal["button"]; expect = goal.get("expect", {}) if expect is None else expect
     try:
         line_hits = _press_line_hits(*W.button_frame(geo["machine"]["features"], b))
     except Exception as ex:
@@ -317,9 +320,11 @@ def run_press(ep):
         ep.follow(side, r3["traj"], ep.tgt[side][1])
     ep.phase = "settle"; ep.step(int(0.5 * PHYS_HZ))
     s = cfg["tasks"]["press_button"]["success"]
-    chk = success.button_task(ep.panel.presses, ep.panel.max_travel, b, goal.get("expect", {}), ep.panel.state.snapshot(), T.button_travel(),
+    neighbours = {k: round(float(v) * 1000, 3) for k, v in ep.panel.max_travel.items() if k != b}
+    chk = success.button_task(ep.panel.presses, ep.panel.max_travel, b, expect, ep.panel.state.snapshot(), T.button_travel(),
                               s["button_travel_mm"], s["wrong_button_travel_mm"])
-    return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side, "press_axis": "horizontal" if abs(W.button_frame(geo["machine"]["features"], b)[1][2]) < 0.5 else "vertical", "press_diag": diag}
+    return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side, "press_axis": "horizontal" if abs(W.button_frame(geo["machine"]["features"], b)[1][2]) < 0.5 else "vertical", "press_diag": diag,
+            "neighbour_max_travel_mm": neighbours, "target_travel_after_release_mm": round(float(T.button_travel().get(b, 0.0)) * 1000, 3)}
 
 
 SPOUT_GRASP_FRAC = 0.75    # TCP at 75 % of cup height ...
@@ -329,19 +334,26 @@ SIDE_TCP_MIN_M = 0.066     # ... but >= 66 mm above the support: below that the 
 SPOUT_DROP_M = 0.012       # cup bottom this far above the drip tray while sliding in (the planner inflates obstacles 5 mm)
 
 
-def _side_pick(ep, side, o, theta, lift, osph, approach=0.10):
+def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10, -20, 20), accept=None):
+    """Side grasp with the tool axis along world yaw theta (+spread). `accept(r, g)` may veto a planned grasp before any
+    motion (used to pre-check that the carry/slide after this grasp is plannable). Returns (candidate, None) or (None, err)."""
     h = o["dims"].get("h", 0.09)
-    g = W.side_grasp_candidates(o, theta, spread_deg=(0, -10, 10, -20, 20), z_frac=max(SPOUT_GRASP_FRAC, SIDE_TCP_MIN_M / h))   # insertion is straight along the grasp axis: keep it near the machine axis
+    g = W.side_grasp_candidates(o, theta, spread_deg=spread, z_frac=max(SPOUT_GRASP_FRAC, SIDE_TCP_MIN_M / h))
     obs = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + [W.object_box(x) for x in ep.sc["objects"] if x["id"] != o["id"]]
     # cuRobo's goalset picks the grasp first and then fails if THAT grasp's approach pose is unreachable, so try the
-    # candidates one at a time (closest to the machine axis first)
-    r = None
+    # candidates one at a time (closest to the requested axis first)
+    r = None; why = "no candidate"
     for k, gk in enumerate(g):
         r = pl.plan_grasp(side=side, q_start=ep.q(side).tolist(), grasps=[gk], obstacles=obs, other_spheres=osph, approach=approach, lift=lift, lift_axis="x", lift_sign=1.0)   # tool +x is up
-        if r.get("success"):
-            r["goal_index"] = k; break
-    if not r.get("success"):
-        return None, "plan side grasp: " + str(r.get("status") or r.get("error"))
+        if not r.get("success"):
+            why = "plan side grasp: " + str(r.get("status") or r.get("error")); continue
+        if accept is not None:
+            ok, why = accept(r, gk)
+            if not ok:
+                r = {"success": False}; continue
+        r["goal_index"] = k; break
+    if not r or not r.get("success"):
+        return None, why
     ep.phase = "approach"; ep.follow(side, r["approach"], C.GRIPPER_OPEN)
     ep.phase = "insert"; ep.follow(side, r["grasp"], C.GRIPPER_OPEN)
     ep.phase = "close"; ep.grip(side, C.GRIPPER_CLOSED, 1.0)
@@ -349,7 +361,7 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10):
     rise = T.body_pose(ep.obj_path)["pos"][2] - o["pos"][2]
     if rise < 0.6 * lift:
         return None, f"grasp slipped (object rose {rise*1000:.0f} mm of {lift*1000:.0f})"
-    return g[r.get("goal_index") or 0]["quat"], None
+    return g[r["goal_index"]], None
 
 
 def _carry_box(ep, o):
@@ -357,52 +369,121 @@ def _carry_box(ep, o):
     box["pos"] = [float(obj[0]), float(obj[1]), float(obj[2]) + box["dims"][2] / 2]; return {"box": box}
 
 
-def run_to_spout(ep):
-    """Side-grasp the cup on the table with the tool pointing into the machine, carry it to 13 cm in front of the
-    recess, slide straight in under the spout, set it on the drip tray, release and back straight out."""
-    sc, goal = ep.sc, ep.sc["goal"]; o = sc["objects"][0]; side = goal.get("arm") or "left"; other = "right" if side == "left" else "left"
-    osph = pl.spheres(side=other, q=ep.q(other).tolist()); f = _machine_dir(); theta = math.atan2(-f[1], -f[0])
-    gq, err = _side_pick(ep, side, o, theta, 0.05, osph, approach=0.07)
-    if err:
-        return {"ok": False, "failure": err, "arm": side, "cup_xy": [round(v, 3) for v in o["pos"][:2]]}
-    tcp, _ = _tcp(ep, side); off = tcp - np.asarray(T.body_pose(ep.obj_path)["pos"])
-    spot = np.array([goal["xy"][0], goal["xy"][1], goal["z_base"] + SPOUT_DROP_M])
-    ins = spot + off; pre = ins + 0.13 * f
+def _yaw_of(quat_wxyz):
+    w, x, y, z = quat_wxyz; return math.degrees(math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))
+
+
+def _obj_now(ep, o):
+    """The scene object dict with its CURRENT simulated pose (later stages start where physics left the cup)."""
+    p = T.body_pose(ep.obj_path); o2 = json.loads(json.dumps(o, default=list))
+    o2["pos"] = [float(v) for v in p["pos"]]; o2["yaw_deg"] = float(_yaw_of(p["quat"])); return o2
+
+
+# Approach direction into the brew recess = a * (into the machine) + b * (lateral, from the arm's side). Straight in
+# (b = 0) is blocked by the portafilter handle (#60 check_station_reach: 18.8 mm short); #60 reached the cup pose with
+# (0.8, 0.6) to 6.0 mm. The planner picks the first mix whose grasp, carry and slide are all plannable.
+SPOUT_MIXES = W.SPOUT_MIXES
+SPOUT_SLIDE_M = 0.13
+
+
+def _spout_dir(side, goal_xy, mix):
+    return W.spout_approach_dir(geo["machine"], geo["arm_bases"][side], goal_xy, mix)
+
+
+def _tool_axis(cand):
+    return np.array([math.cos(cand["yaw"]), math.sin(cand["yaw"]), 0.0])
+
+
+def run_to_spout(ep, o=None, goal=None, side=None):
+    """Side-grasp the cup on the table with the tool axis along a DIAGONAL approach into the brew recess, carry it to
+    13 cm before the slot along that axis, slide in under the spout, set it on the drip tray, release and back out
+    along the same axis (the fingers withdraw around the cup)."""
+    sc = ep.sc; goal = goal or sc["goal"]; o = o or sc["objects"][0]; side = side or goal.get("arm") or "left"; other = "right" if side == "left" else "left"
+    osph = pl.spheres(side=other, q=ep.q(other).tolist())
     obs = W.static_obstacles(geo) + W.fixture_obstacles(sc)
+    spot = np.array([goal["xy"][0], goal["xy"][1], goal["z_base"] + SPOUT_DROP_M]); lift = 0.05; tried = []
+    for mix in SPOUT_MIXES:
+        d = _spout_dir(side, goal["xy"], mix); theta = math.atan2(d[1], d[0])
+
+        def accept(r, cand, mix=mix):
+            """Before moving: is carry -> pre-slot -> slide-in plannable from the end of this grasp's lift?"""
+            dt = _tool_axis(cand); off = np.asarray(cand["pos"], float) - np.asarray(o["pos"], float)
+            ins = spot + off; pre = ins - SPOUT_SLIDE_M * dt
+            box = W.object_box(o, name="carried"); box["pos"][2] += lift
+            q0 = r["lift"]["q"][-1]
+            r2 = pl.plan_pose(side=side, q_start=list(q0), goal={"pos": pre.tolist(), "quat": cand["quat"]}, obstacles=obs, other_spheres=osph, attach={"box": box})
+            if not r2.get("success"):
+                return False, f"precheck carry {mix}: " + str(r2.get("status") or r2.get("error"))
+            r3 = pl.plan_waypoints(side=side, q_start=list(r2["traj"]["q"][-1]), waypoints=[{"pos": ins.tolist(), "quat": cand["quat"]}], obstacles=obs, other_spheres=osph, attach={"box": box})
+            if not r3.get("success"):
+                return False, f"precheck slide {mix}: " + str(r3.get("status") or r3.get("error"))
+            return True, None
+        ep.phase = "grasp_plan"
+        cand, err = _side_pick(ep, side, o, theta, lift, osph, approach=0.07, spread=(0, -10, 10), accept=accept)
+        tried.append({"mix": mix, "error": err})
+        if cand is not None:
+            break
+        if err and err.startswith("grasp slipped"):
+            return {"ok": False, "failure": err, "arm": side, "mix_tried": tried}
+    if cand is None:
+        return {"ok": False, "failure": "no plannable diagonal approach: " + "; ".join(str(t["error"]) for t in tried), "arm": side, "mix_tried": tried}
+    gq = cand["quat"]; dt = _tool_axis(cand)
+    tcp, _ = _tcp(ep, side); off = tcp - np.asarray(T.body_pose(ep.obj_path)["pos"])
+    ins = spot + off; pre = ins - SPOUT_SLIDE_M * dt
     ep.phase = "carry"
     r2 = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": pre.tolist(), "quat": gq}, obstacles=obs, other_spheres=osph, attach=_carry_box(ep, o))
     if not r2.get("success"):
-        return {"ok": False, "failure": "plan carry: " + str(r2.get("status") or r2.get("error")), "arm": side}
+        return {"ok": False, "failure": "plan carry: " + str(r2.get("status") or r2.get("error")), "arm": side, "mix": mix}
     ep.follow(side, r2["traj"], C.GRIPPER_CLOSED)
     ep.phase = "slide_in"
     r3 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": ins.tolist(), "quat": gq}], obstacles=obs, other_spheres=osph, attach=_carry_box(ep, o))
     if not r3.get("success"):
-        return {"ok": False, "failure": "plan slide in: " + str(r3.get("status") or r3.get("error")), "arm": side}
+        return {"ok": False, "failure": "plan slide in: " + str(r3.get("status") or r3.get("error")), "arm": side, "mix": mix}
     ep.follow(side, r3["traj"], C.GRIPPER_CLOSED)
+    tcp_in, _ = _tcp(ep, side)
     ep.phase = "release"; ep.grip(side, C.GRIPPER_OPEN, 0.6)
     ep.phase = "slide_out"
     tcp, _ = _tcp(ep, side)
-    r4 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp + 0.13 * f).tolist(), "quat": gq}], obstacles=obs, other_spheres=osph)
+    r4 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - SPOUT_SLIDE_M * dt).tolist(), "quat": gq}], obstacles=obs, other_spheres=osph)
     if r4.get("success"):
         ep.follow(side, r4["traj"], C.GRIPPER_OPEN)
     ep.phase = "settle"; ep.step(int(0.8 * PHYS_HZ))
-    s = cfg["tasks"][ep.job.task]["success"]
+    s = cfg["tasks"]["cup_place"]["success"]
     chk = success.placed(ep.track[-12:], goal["xy"], goal["z_base"], s["pos_tol_m"], s["upright_tol_deg"], s["stable_s"], ep.grip_closed[-12:], REC_HZ)
-    return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side, "slide_out_planned": bool(r4.get("success"))}
+    ang = math.degrees(math.acos(max(-1.0, min(1.0, float(np.dot(dt, -np.r_[_machine_dir()[:2], 0.0]))))))
+    return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side, "slide_out_planned": bool(r4.get("success")),
+            "approach": {"mix": list(mix), "tool_axis_xy": [round(float(v), 3) for v in dt[:2]], "angle_from_straight_in_deg": round(ang, 1),
+                         "tcp_minus_commanded_insert_mm": [round(float(v) * 1000, 1) for v in (np.asarray(tcp_in) - ins)]}, "mix_tried": tried}
 
 
-def run_from_spout(ep):
-    """Reach into the recess with a side grasp, lift 8 mm off the drip tray, slide straight out, carry to the
-    handover spot, set the cup down, release and back away along the tool axis."""
-    sc, goal = ep.sc, ep.sc["goal"]; o = sc["objects"][0]; side = goal.get("arm") or "left"; other = "right" if side == "left" else "left"
-    osph = pl.spheres(side=other, q=ep.q(other).tolist()); f = _machine_dir(); theta = math.atan2(-f[1], -f[0])
-    gq, err = _side_pick(ep, side, o, theta, 0.008, osph, approach=0.13)
-    if err:
-        return {"ok": False, "failure": err, "arm": side}
-    obs = W.static_obstacles(geo) + W.fixture_obstacles(sc)
+def run_from_spout(ep, o=None, goal=None, side=None):
+    """Reach into the recess along the diagonal axis, side-grasp, lift 8 mm off the drip tray, slide out along the
+    tool axis, carry to the goal (handover spot), set the cup down, release and back away along the tool axis."""
+    sc = ep.sc; goal = goal or sc["goal"]; o = o or sc["objects"][0]; side = side or goal.get("arm") or "left"; other = "right" if side == "left" else "left"
+    osph = pl.spheres(side=other, q=ep.q(other).tolist())
+    obs = W.static_obstacles(geo) + W.fixture_obstacles(sc); tried = []; lift = 0.008
+    for mix in SPOUT_MIXES:
+        d = _spout_dir(side, o["pos"][:2], mix); theta = math.atan2(d[1], d[0])
+
+        def accept(r, cand, mix=mix):
+            dt = _tool_axis(cand); q0 = r["lift"]["q"][-1]
+            tcp0 = np.asarray(cand["pos"], float) + np.array([0, 0, lift])
+            box = W.object_box(o, name="carried"); box["pos"][2] += lift
+            r2 = pl.plan_waypoints(side=side, q_start=list(q0), waypoints=[{"pos": (tcp0 - 0.14 * dt).tolist(), "quat": cand["quat"]}], obstacles=obs, other_spheres=osph, attach={"box": box})
+            return (True, None) if r2.get("success") else (False, f"precheck slide out {mix}: " + str(r2.get("status") or r2.get("error")))
+        ep.phase = "grasp_plan"
+        cand, err = _side_pick(ep, side, o, theta, lift, osph, approach=SPOUT_SLIDE_M, spread=(0, -10, 10), accept=accept)
+        tried.append({"mix": mix, "error": err})
+        if cand is not None:
+            break
+        if err and err.startswith("grasp slipped"):
+            return {"ok": False, "failure": err, "arm": side, "mix_tried": tried}
+    if cand is None:
+        return {"ok": False, "failure": "no plannable diagonal reach-in: " + "; ".join(str(t["error"]) for t in tried), "arm": side, "mix_tried": tried}
+    gq = cand["quat"]; dt = _tool_axis(cand)
     tcp, _ = _tcp(ep, side)
     ep.phase = "slide_out"
-    r2 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp + 0.14 * f).tolist(), "quat": gq}], obstacles=obs, other_spheres=osph, attach=_carry_box(ep, o))
+    r2 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - 0.14 * dt).tolist(), "quat": gq}], obstacles=obs, other_spheres=osph, attach=_carry_box(ep, o))
     if not r2.get("success"):
         return {"ok": False, "failure": "plan slide out: " + str(r2.get("status") or r2.get("error")), "arm": side}
     ep.follow(side, r2["traj"], C.GRIPPER_CLOSED)
@@ -420,15 +501,51 @@ def run_from_spout(ep):
     ep.follow(side, r4["traj"], C.GRIPPER_CLOSED)
     ep.phase = "release"; ep.grip(side, C.GRIPPER_OPEN, 0.6)
     tcp, _ = _tcp(ep, side)
-    back = tcp - 0.10 * np.array([math.cos(theta), math.sin(theta), 0.0])
     ep.phase = "retreat"
-    r5 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": back.tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
+    r5 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - 0.10 * dt).tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
     if r5.get("success"):
         ep.follow(side, r5["traj"], C.GRIPPER_OPEN)
     ep.phase = "settle"; ep.step(int(0.8 * PHYS_HZ))
-    s = cfg["tasks"][ep.job.task]["success"]
+    s = cfg["tasks"]["cup_place"]["success"]
     chk = success.placed(ep.track[-12:], goal["xy"], goal["z_base"], s["pos_tol_m"], s["upright_tol_deg"], s["stable_s"], ep.grip_closed[-12:], REC_HZ)
-    return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side, "retreat_planned": bool(r5.get("success"))}
+    return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side, "retreat_planned": bool(r5.get("success")), "mix": list(mix), "mix_tried": tried}
+
+
+def run_make_coffee(ep):
+    """Serving chain in ONE recorded episode (privileged scripted expert):
+    arm A table -> under the spout (diagonal) -> press one_cup -> wait for the brew -> spout -> handover spot,
+    then (--then-tray) arm B handover spot -> tray. Each stage has its own success check; the episode succeeds only if
+    every stage does. A failed stage stops the chain."""
+    sc, goal = ep.sc, ep.sc["goal"]; a_arm = goal.get("arm") or "left"; b_arm = "right" if a_arm == "left" else "left"
+    o0 = sc["objects"][0]; spout = {"type": "place", "xy": goal["spout"]["xy"], "z_base": goal["spout"]["z_base"], "arm": a_arm}
+    stages = []
+
+    def done(ok, failure=None):
+        return {"ok": ok, "failure": failure, "arm": a_arm, "stages": stages, "chain": goal.get("chain"), "then_tray": bool(a.then_tray)}
+    r = run_to_spout(ep, o=o0, goal=spout, side=a_arm); r["stage"] = "to_spout"; stages.append(r)
+    if not r["ok"]:
+        return done(False, "to_spout: " + str(r.get("failure")))
+    if "press_one_cup" in (goal.get("chain") or []):
+        r = run_press(ep, button="one_cup", expect={"brewing": "one_cup"}, side=a_arm); r["stage"] = "press_one_cup"; stages.append(r)
+        if not r["ok"]:
+            return done(False, "press_one_cup: " + str(r.get("failure")))
+        if "wait_brew" in goal["chain"]:
+            ep.phase = "wait_brew"; t_end = ep.panel.state.t_busy_until; n = 0
+            while ep.panel.state.brewing and n < int(40 * PHYS_HZ):
+                ep.step(SUB); n += SUB
+            stages.append({"stage": "wait_brew", "ok": not ep.panel.state.brewing, "waited_sim_s": round(n / PHYS_HZ, 2), "t_busy_until": t_end,
+                           "note": "machine state model only; no liquid is simulated"})
+    r = run_from_spout(ep, o=_obj_now(ep, o0), goal={"type": "place", "xy": goal["xy"], "z_base": goal["z_base"]}, side=a_arm)
+    r["stage"] = "to_handover"; stages.append(r)
+    if not r["ok"]:
+        return done(False, "to_handover: " + str(r.get("failure")))
+    if a.then_tray:
+        t = sc["fixtures"]["tray"]
+        tray_goal = {"type": "place", "xy": [float(t["pos"][0]), float(t["pos"][1])], "z_base": float(t["pos"][2]) + randomize.TRAY_BASE_M, "arm": b_arm}
+        r = run_pick_place(ep, o=_obj_now(ep, o0), goal=tray_goal, side=b_arm); r["stage"] = "handover_to_tray"; stages.append(r)
+        if not r["ok"]:
+            return done(False, "handover_to_tray: " + str(r.get("failure")))
+    return done(True)
 
 
 def run_expert(ep):
@@ -439,6 +556,8 @@ def run_expert(ep):
         return run_to_spout(ep)
     if task == "cup_place" and v == "spout_to_handover":
         return run_from_spout(ep)
+    if task == "cup_place" and v == "make_coffee":
+        return run_make_coffee(ep)
     return run_pick_place(ep)
 
 
@@ -457,7 +576,11 @@ for job in jobs:
                 "cameras": {n: {"K_color": RIG_K["color"], "K_depth": RIG_K["depth"], "size": [848, 480]} for n in rigs},
                 "task": j.task, "variant": j.variant, "index": j.index, "attempt": att, "split": j.split, "seed": j.seed,
                 "instruction": sc["instruction"], "scene": sc, "expert": "curobo-0.9.0 plan_grasp/plan_pose/plan_waypoints",
-                "physics_hz": PHYS_HZ, "machine_pose": geo["machine"], "machine_override": geo.get("machine_override", False), "station": randomize.setup_fingerprint(), "render_lag_frames": "unmeasured (explicit render after each physics step at record time)"}
+                "physics_hz": PHYS_HZ, "machine_pose": geo["machine"], "machine_override": geo.get("machine_override", False), "station": randomize.setup_fingerprint(), "render_lag_frames": "unmeasured (explicit render after each physics step at record time)",
+                "target_source": "privileged", "collision_world_source": "authored_mesh_boxes", "expert_type": "curobo_scripted",
+                "excluded_from_training": True, "purpose": "pilot (privileged scripted expert; not a deployment input)"}
+        if j.variant == "make_coffee" and a.then_tray:
+            meta["chain_extension"] = "arm B handover_spot -> tray appended in the same episode (serving workflow); instruction unchanged"
         w = None if a.no_record else EpisodeWriter(str(OUT), j.name, meta)
         ep = Episode(j, sc, w)
         for s in ep.ctl:      # start at home without a 4 s settle: write joint state + targets, then settle 0.25 s
@@ -482,6 +605,6 @@ for job in jobs:
         print("EPISODE", json.dumps(res, default=str)[:1500], flush=True); summary.append(res)
         if res["ok"]:
             break
-(OUT / f"summary_{a.task}_{a.variant}_{a.indices}.json").write_text(json.dumps(summary, indent=1, default=str))
+(OUT / f"summary_{a.task}_{a.variant.replace(',', '+')}_{a.indices}.json").write_text(json.dumps(summary, indent=1, default=str))
 print("COLLECT_DONE", json.dumps({"attempts": len(summary), "ok": sum(1 for s in summary if s.get("ok"))}), flush=True)
 tl.stop(); app.close() if False else os._exit(0)
