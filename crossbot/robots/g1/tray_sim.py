@@ -104,6 +104,11 @@ p.add_argument("--insertion", choices=["joint", "staged"], default="joint",
 p.add_argument("--staged-down", type=float, default=0.018, help="staged insertion: wrist height below the grasp while moving in (m)")
 p.add_argument("--grasp-envelope", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "configs", "g1", "grasp_envelope.json"),
                help="pre-lift grasp check envelope (training seeds only); the check is ALWAYS on unless --no-grasp-check")
+p.add_argument("--legacy-mug-collider", action="store_true",
+               help="reproduce dev20-dev31 physics: the red mug's instanced SDF mesh collider (handle included) survives the "
+                    "visual strip and collides as part of the cup body. Default: stripped (cylinder proxy only, as documented)")
+p.add_argument("--place-bias-x", type=float, default=0.0,
+               help="constant place walk-stop offset along the heading (m, |x| <= 0.015; training-seed calibration, 0 = off)")
 p.add_argument("--no-grasp-check", action="store_true", help="diagnosis only: lift without the pre-lift grasp check")
 p.add_argument("--retreat-dist", type=float, default=0.0,
                help="release check: step back until the MEASURED backward base displacement (sim root state, stand-in for "
@@ -132,6 +137,7 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")
 sys.path.insert(0, REPO)
 from crossbot.robots.g1 import model as M  # noqa: E402
 from crossbot.robots.g1 import wbc as W  # noqa: E402
+from crossbot.robots.g1 import scene_assets as SA  # noqa: E402
 from crossbot.robots.g1 import tray as TR  # noqa: E402
 from crossbot.robots.g1 import release_plan as RP  # noqa: E402
 from crossbot.robots.g1.ik import quat_xyzw_to_matrix, rot_log  # noqa: E402
@@ -283,6 +289,11 @@ def box(path, size, pos, color, rigid=False):
     return c.GetPrim()
 
 
+def _tray_spawn_T(p, Rz):
+    T = np.eye(4); T[:3, :3] = Rz; T[:3, 3] = p
+    return T
+
+
 def yaw_quat(y):
     return Gf.Quatd(math.cos(y / 2), 0, 0, math.sin(y / 2))
 
@@ -340,17 +351,21 @@ for k, (variant, seed) in enumerate(envs):
             vx_ = UsdGeom.Xform.Define(stage, f"{root}/Cup_{i}/visual")
             vx_.AddTranslateOp().Set(Gf.Vec3d(*vis_spec["translate"])); vx_.AddScaleOp().Set(Gf.Vec3f(*vis_spec["scale"]))
             vp = vx_.GetPrim(); vp.GetReferences().AddReference(vis_spec["usd"]); vp.SetInstanceable(False)
-            for q_ in Usd.PrimRange(vp):
-                for api in (UsdPhysics.RigidBodyAPI, UsdPhysics.CollisionAPI, UsdPhysics.MeshCollisionAPI, UsdPhysics.MassAPI):
-                    if q_.HasAPI(api):
-                        q_.RemoveAPI(api)
-                if q_.IsA(UsdPhysics.Joint):
-                    q_.SetActive(False)
+            if args.legacy_mug_collider:
+                # dev20-dev31 strip: misses prims inside instances (the red mug's SDF mesh collider survives)
+                for q_ in Usd.PrimRange(vp):
+                    for api in (UsdPhysics.RigidBodyAPI, UsdPhysics.CollisionAPI, UsdPhysics.MeshCollisionAPI, UsdPhysics.MassAPI):
+                        if q_.HasAPI(api):
+                            q_.RemoveAPI(api)
+                    if q_.IsA(UsdPhysics.Joint):
+                        q_.SetActive(False)
+            else:
+                SA.strip_visual_physics(vp)          # de-instance, strip, fail closed if any collider/body/mass remains
         UsdPhysics.CollisionAPI.Apply(col); UsdPhysics.RigidBodyAPI.Apply(cp)
         ma = UsdPhysics.MassAPI.Apply(cp); ma.CreateMassAttr(spec.mass)
         ma.CreateCenterOfMassAttr(Gf.Vec3f(0, 0, spec.com_height - spec.height / 2))
         bind(col, M_CERAMIC)
-        cups.append({"path": f"{root}/Cup_{i}", "spec": spec})
+        cups.append({"path": f"{root}/Cup_{i}", "spec": spec, "spawn_in_tray": [float(cx + jx), float(cy + jy), float(b + spec.height / 2 + 0.001)]})
     stand_top = tray_w[2]
     # Counter with a toe kick: a 4 cm top slab under the tray (tray x -0.04..+0.14) carried by a pillar under its far
     # part only (x +0.08..+0.14), so the G1's feet and knees fit underneath while it walks up and grasps.
@@ -374,7 +389,8 @@ for k, (variant, seed) in enumerate(envs):
         dest = {"T_world_tray": T_dest, "stand_top": float(stand_top)}
     ENV.append({"k": k, "variant": variant, "seed": seed, "root": root, "origin": origin, "yaw0": yaw0, "rng": rng,
                 "cups": cups, "stand": stand, "tray_path": f"{root}/Tray", "offset": OFFSETS[k], "dest": dest,
-                "payload": PAYLOAD_MODELS[k], "pick_top": float(stand_top)})
+                "payload": PAYLOAD_MODELS[k], "pick_top": float(stand_top),
+                "tray_spawn_T": _tray_spawn_T(tray_w, Rz)})
 
 for _ in range(5):
     app.update()
@@ -728,9 +744,26 @@ def control(e, t):
     cmd = W.BaseCommand()
     up = W.UpperBodyCommand("hold")
     ph = e["phase"]
-    if ph == "settle" and t >= T_SETTLE:
-        e["phase"], e["t_ph"], e["v_app"] = "approach", t, 0.0
-        ph = "approach"
+    if ph == "settle":
+        # scene-settling validity (always on): tray and cups vs their AUTHORED spawn poses during the initial settle,
+        # before any task motion. Invalid = this seed fails (no reset / retry / exclusion); the robot never approaches.
+        ok_s, why_s = TR.spawn_validity(e["tray_spawn_T"], T_tray, [c_["spawn_in_tray"] for c_ in e["cups"]],
+                                        [pose(v_) for v_ in e["cup_v"]])
+        if not ok_s and not e.get("scene_invalid"):
+            e["scene_invalid"] = {"t": round(t, 2), "reasons": why_s}
+            print("SCENE_INVALID", e["k"], e["scene_invalid"], flush=True)
+        if t >= T_SETTLE:
+            if e.get("scene_invalid"):
+                e["phase"], e["t_ph"] = "scene_invalid", t
+            else:
+                e["spawn_check"] = {"t": round(t, 2), "ok": True}
+                e["phase"], e["t_ph"], e["v_app"] = "approach", t, 0.0
+            ph = e["phase"]
+    if ph == "scene_invalid":
+        # refuse: stand in place, arms held at the initial posture, no approach; finished after 1 s
+        cmd = W.BaseCommand(); up = W.UpperBodyCommand("hold")
+        if t - e["t_ph"] >= 1.0:
+            e["invalid_done"] = True
     view_pending = args.view_x > 0 and PERC is not None and PERC["env"] is e and not e.get("viewed")
     if ph == "view_stop":
         cmd = W.BaseCommand()
@@ -909,7 +942,7 @@ def control(e, t):
         sh = ctrl.carry.settle_shift(tr[:3], R) if ctrl.carry is not None else np.zeros(3)
         p_settled = T_torso_tray_meas[:3, 3] + T_w_torso[:3, :3].T @ sh
         e["settle_shift_mm"] = round(1000 * float(np.linalg.norm(sh)), 1)
-        dx = float(T_td[0, 3] - p_settled[0]); dy = float(T_td[1, 3] - p_settled[1])
+        dx = float(TR.place_stop_target_x(float(T_td[0, 3]), args.place_bias_x) - p_settled[0]); dy = float(T_td[1, 3] - p_settled[1])
         yaw_err = float(math.atan2(T_td[1, 0], T_td[0, 0]))
         tc = t - e["t_carry"]
         vx = 0.0 if dx <= 0.01 else float(np.clip(max(0.08, 1.2 * dx), 0.0, args.speed))
@@ -1269,7 +1302,7 @@ def control(e, t):
         e["_last_ph"] = e["phase"]
     if e["fell_at"] is None and (tr[2] < 0.4 or R[2, 2] < 0.5):
         e["fell_at"] = round(t, 2)
-    return e["phase"] in ("end", "dead", "placed_done") or bool(e.get("refused_done"))
+    return e["phase"] in ("end", "dead", "placed_done") or bool(e.get("refused_done")) or bool(e.get("invalid_done"))
 
 
 def start_carry(e, t, st, R, tr):
@@ -1641,6 +1674,7 @@ def place_metrics(e):
                 "retreat_log": e.get("retreat_log"), "retreat_done": e.get("retreat_done"),
                 "tilt_clear": None if "tilt_clear" not in e else {k_: v_ for k_, v_ in e["tilt_clear"].items() if k_ in ("t", "d_mm")},
                 "settle_ready": e.get("settle_ready"), "place_blocked": e.get("place_blocked"), "settle_log": e.get("settle_log"),
+                "scene_invalid": e.get("scene_invalid"), "place_bias_x_mm": round(1000 * args.place_bias_x, 1),
                 "grasp_check": e.get("grasp_check"), "grasp_refused": bool(e.get("refused_done") or e.get("phase") == "grasp_refused"),
                 "in_path_err_mm": (e.get("wp") or {}).get("in_path_err_mm"), "plan_branch_fallback": e.get("plan_branch_fallback"),
                 "grasp_branch": None if not e.get("wp") else {s_: round(float(e["wp"]["grasp"][s_][2]), 3) for s_ in ("left", "right")},

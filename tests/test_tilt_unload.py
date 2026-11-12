@@ -1,6 +1,7 @@
 """servo_tilt: fingertip-first, orientation-locked unload path (tray.tilt_*), IK guard, and a replay of the recorded
 dev26 seed-0 left start state (the tight case of the offline option-1 analysis). Evaluation-only data."""
 import json
+import math
 import os
 
 import numpy as np
@@ -373,3 +374,116 @@ def test_staged_options_keep_fingertips_below_the_floor():
     # nominal fingertips are 1-3 mm under the floor underside; every option keeps them >= 10 mm below while moving in
     for out_m, down_m in opts + [(0.020, 0.018)]:
         assert 0.0 <= out_m <= 0.02 and down_m >= 0.012
+
+
+
+# ---- dev32-prep: spawn validity, visual-physics strip, place stop offset ----
+def _T(p=(0.0, 0.0, 0.784), yaw=0.0):
+    T = np.eye(4); c, s = math.cos(yaw), math.sin(yaw)
+    T[:3, :3] = [[c, -s, 0], [s, c, 0], [0, 0, 1]]; T[:3, 3] = p
+    return T
+
+
+CUPS0 = [[0.08, 0.10, 0.0585], [-0.08, 0.10, 0.0585], [0.08, -0.10, 0.042], [-0.08, -0.10, 0.042]]
+
+
+def _cups_world(Tt, d=(0, 0, 0)):
+    out = []
+    for p in CUPS0:
+        Tc = np.eye(4); Tc[:3, 3] = (Tt @ np.r_[np.add(p, d), 1.0])[:3]
+        out.append(Tc)
+    return out
+
+
+def test_spawn_validity_accepts_a_settled_scene():
+    A = _T(yaw=0.02); B = A.copy(); B[2, 3] -= 0.0004
+    ok, why = TR.spawn_validity(A, B, CUPS0, _cups_world(B, (0, 0, -0.001)))
+    assert ok and why == []
+
+
+def test_spawn_validity_refuses_ejection_and_bad_data():
+    A = _T()
+    B = A.copy(); B[2, 3] += 0.012                       # dev31 seed 8: tray 12 mm above spawn at the first tick
+    assert not TR.spawn_validity(A, B, CUPS0, _cups_world(B))[0]
+    B = A.copy(); B[0, 3] += 0.003
+    ok, why = TR.spawn_validity(A, B, CUPS0, _cups_world(B))
+    assert not ok and "horizontally" in why[0]
+    assert not TR.spawn_validity(A, A, CUPS0, _cups_world(A, (0.004, 0, 0)))[0]          # a cup slid 4 mm
+    tilted = _cups_world(A); R = np.array([[1, 0, 0], [0, math.cos(0.2), -math.sin(0.2)], [0, math.sin(0.2), math.cos(0.2)]])
+    tilted[0][:3, :3] = R
+    assert not TR.spawn_validity(A, A, CUPS0, tilted)[0]                                  # 11.5 deg
+    B = A.copy(); B[0, 3] = np.nan
+    assert not TR.spawn_validity(A, B, CUPS0, _cups_world(A))[0]
+    assert not TR.spawn_validity(A, A, CUPS0, None)[0]
+    assert not TR.spawn_validity(A, A, CUPS0[:3], _cups_world(A))[0]
+    assert not TR.spawn_validity(None, A, CUPS0, _cups_world(A))[0]
+
+
+def test_place_stop_offset_is_bounded():
+    assert TR.place_stop_target_x(0.40, 0.014) == pytest.approx(0.386)
+    assert TR.place_stop_target_x(0.40, 0.0) == pytest.approx(0.40)
+    with pytest.raises(ValueError):
+        TR.place_stop_target_x(0.40, 0.016)
+    with pytest.raises(ValueError):
+        TR.place_stop_target_x(float("nan"), 0.0)
+
+
+MUG_USD = os.path.join(os.path.dirname(__file__), "..", "envs", "coffee_lab", "assets", "simready", "mug_red",
+                       "dishware_mug_coffee_a01", "simready_usd", "sm_dishware_mug_coffee_a01_01.usd")
+ESP_USD = os.path.join(os.path.dirname(__file__), "..", "envs", "coffee_lab", "assets", "simready", "mug_white", "D00160",
+                       "simready_usd", "D00160.usd")
+
+
+def _visual(path):
+    pxr = pytest.importorskip("pxr")
+    from pxr import Usd, UsdGeom
+    if not os.path.exists(path):
+        pytest.skip("SimReady asset not present")
+    st = Usd.Stage.CreateInMemory(); UsdGeom.Xform.Define(st, "/W")
+    vp = UsdGeom.Xform.Define(st, "/W/v").GetPrim(); vp.GetReferences().AddReference(os.path.abspath(path)); vp.SetInstanceable(False)
+    return st, vp          # keep the stage alive (a prim alone does not own it)
+
+
+def test_legacy_strip_leaves_the_mug_sdf_collider():
+    """Regression for the dev32-prep finding: the dev20-dev31 strip misses the instanced mug mesh collider."""
+    st, vp = _visual(MUG_USD)
+    from pxr import Usd, UsdPhysics
+    from crossbot.robots.g1 import scene_assets as SA
+    for q in Usd.PrimRange(vp):                                  # the old loop in tray_sim
+        for api in (UsdPhysics.RigidBodyAPI, UsdPhysics.CollisionAPI, UsdPhysics.MeshCollisionAPI, UsdPhysics.MassAPI):
+            if q.HasAPI(api):
+                q.RemoveAPI(api)
+    left = SA.remaining_physics(vp)
+    assert any("body_01_mesh_00" in p and "PhysicsCollisionAPI" in s for p, s in left)
+
+
+@pytest.mark.parametrize("path", [MUG_USD, ESP_USD])
+def test_strip_visual_physics_removes_every_collider(path):
+    st, vp = _visual(path)
+    from pxr import Usd
+    from crossbot.robots.g1 import scene_assets as SA
+    n_mesh = sum(1 for q in Usd.PrimRange(vp, Usd.TraverseInstanceProxies(Usd.PrimDefaultPredicate)) if q.GetTypeName() == "Mesh")
+    SA.strip_visual_physics(vp)
+    assert SA.remaining_physics(vp) == []
+    assert sum(1 for q in Usd.PrimRange(vp) if q.GetTypeName() == "Mesh") == n_mesh          # geometry kept
+
+
+def test_cylinder_proxies_cannot_overlap_at_spawn():
+    """With the visual colliders stripped the cups are the documented cylinder proxies; with +-10 mm jitter they can
+    never touch a wall or each other, for any seed."""
+    tray = TR.FLAT_TRAY
+    ix, iy = tray.depth_x / 2 - tray.wall, tray.length_y / 2 - tray.wall
+    for spec, (cx, cy) in [(TR.MUG, (0.08, 0.10)), (TR.MUG, (-0.08, 0.10)), (TR.ESPRESSO, (0.08, -0.10)), (TR.ESPRESSO, (-0.08, -0.10))]:
+        assert abs(cx) + 0.01 + spec.radius < ix and abs(cy) + 0.01 + spec.radius < iy
+    assert 0.16 - 0.02 > 2 * TR.MUG.radius and 0.20 - 0.02 > TR.MUG.radius + TR.ESPRESSO.radius
+
+
+def test_tray_sim_refuses_invalid_scene_before_motion():
+    src = open(os.path.join(os.path.dirname(__file__), "..", "crossbot", "robots", "g1", "tray_sim.py")).read()
+    i = src.index('    if ph == "settle":\n        # scene-settling validity')
+    blk = src[i:i + 2200]
+    assert 'e["phase"], e["t_ph"] = "scene_invalid", t' in blk and "TR.spawn_validity(" in blk
+    j = blk.index('if ph == "scene_invalid":'); k = blk.index("view_pending", j)
+    assert "BaseCommand()" in blk[j:k] and '"approach"' not in blk[j:k] and "v_app" not in blk[j:k]
+    assert 'bool(e.get("invalid_done"))' in src
+    assert "SA.strip_visual_physics(vp)" in src and "args.legacy_mug_collider" in src

@@ -811,3 +811,64 @@ def staged_insertion_offsets(out_m: float, down_m: float, press_m: float, n: int
     path = [np.array([0.0, out_m * (1 - i / n), -down_m]) for i in range(1, n + 1)]
     path += [np.array([0.0, 0.0, -down_m + (down_m + press_m) * i / n]) for i in range(1, n + 1)]
     return path
+
+
+# ---- dev32-prep: spawn / settle validity (refuse before any task motion) ----
+SPAWN_LIMITS = {"tray_xy_m": 0.002, "tray_dz_m": 0.002, "tray_tilt_deg": 1.0, "cup_xy_m": 0.003, "cup_dz_m": 0.003,
+                "cup_tilt_deg": 5.0}
+
+
+def spawn_validity(T_tray_spawn, T_tray, cups_spawn_in_tray, cups_T_world, limits: dict = None) -> tuple:
+    """Scene-settling validity during the initial settle, BEFORE the robot starts any task motion. Compares the tray
+    with its AUTHORED spawn pose (not the first simulated tick, which may already be ejected) and every cup with its
+    authored position in the tray frame. Returns (ok, reasons). Missing / non-finite data is invalid. A failed check
+    is a failure of that seed (never reset, retried or excluded)."""
+    L = dict(SPAWN_LIMITS, **(limits or {}))
+    why = []
+    try:
+        A = np.asarray(T_tray_spawn, float); B = np.asarray(T_tray, float)
+        if A.shape != (4, 4) or B.shape != (4, 4) or not (np.all(np.isfinite(A)) and np.all(np.isfinite(B))):
+            return False, ["tray pose missing or non-finite"]
+    except (TypeError, ValueError):
+        return False, ["tray pose missing or non-finite"]
+    d = B[:3, 3] - A[:3, 3]
+    if float(np.linalg.norm(d[:2])) > L["tray_xy_m"]:
+        why.append(f"tray moved {1000 * float(np.linalg.norm(d[:2])):.1f} mm horizontally")
+    if abs(float(d[2])) > L["tray_dz_m"]:
+        why.append(f"tray z {1000 * float(d[2]):+.1f} mm")
+    tilt = math.degrees(math.acos(max(-1.0, min(1.0, float(B[2, 2])))))
+    if tilt > L["tray_tilt_deg"]:
+        why.append(f"tray tilt {tilt:.2f} deg")
+    Bi = np.linalg.inv(B)
+    if cups_spawn_in_tray is None or cups_T_world is None or len(cups_spawn_in_tray) != len(cups_T_world):
+        return False, why + ["cup poses missing"]
+    for i, (p0, Tc) in enumerate(zip(cups_spawn_in_tray, cups_T_world)):
+        try:
+            p0 = np.asarray(p0, float); Tc = np.asarray(Tc, float)
+        except (TypeError, ValueError):
+            return False, why + [f"cup {i} pose missing"]
+        if p0.shape != (3,) or Tc.shape != (4, 4) or not (np.all(np.isfinite(p0)) and np.all(np.isfinite(Tc))):
+            return False, why + [f"cup {i} pose missing or non-finite"]
+        r = (Bi @ Tc)[:3, 3] - p0
+        if float(np.linalg.norm(r[:2])) > L["cup_xy_m"]:
+            why.append(f"cup {i} moved {1000 * float(np.linalg.norm(r[:2])):.1f} mm on the tray")
+        if abs(float(r[2])) > L["cup_dz_m"]:
+            why.append(f"cup {i} z {1000 * float(r[2]):+.1f} mm")
+        ct = math.degrees(math.acos(max(-1.0, min(1.0, float(Tc[2, 2])))))
+        if ct > L["cup_tilt_deg"]:
+            why.append(f"cup {i} tilt {ct:.1f} deg")
+    return (not why), why
+
+
+PLACE_BIAS_MAX_M = 0.015
+
+
+def place_stop_target_x(dest_x_m: float, bias_x_m: float) -> float:
+    """Walk-stop target along the heading for the place: the destination minus a constant calibration offset (training
+    seeds only; dev32-prep median +14.0 mm landing beyond the destination = hand-FK estimate bias + lowering sway).
+    Bounded to |bias| <= PLACE_BIAS_MAX_M; a constant offset of the EXISTING stop rule, not a new walking behaviour."""
+    if not (math.isfinite(dest_x_m) and math.isfinite(bias_x_m)):
+        raise ValueError("non-finite place stop input")
+    if abs(bias_x_m) > PLACE_BIAS_MAX_M + 1e-12:
+        raise ValueError(f"place bias {bias_x_m * 1000:.1f} mm exceeds the {PLACE_BIAS_MAX_M * 1000:.0f} mm bound")
+    return float(dest_x_m - bias_x_m)

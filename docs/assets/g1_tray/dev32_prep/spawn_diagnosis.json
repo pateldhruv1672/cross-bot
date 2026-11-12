@@ -1,0 +1,27 @@
+{
+ "question": "startup tray ejection on held-out seed 8 (dev31) and training seed 20 (train_diag31a..e)",
+ "confirmed": [
+  "USD composition (pxr, offline): the red SimReady mug keeps its mesh collider inside an INSTANCED prim (Geometry/body_01_obj_00). The harness strip iterated Usd.PrimRange with the default predicate, which skips instance proxies, so body_01_mesh_00 kept PhysicsCollisionAPI + PhysicsMeshCollisionAPI (approximation sdf) + PhysicsMassAPI (mass 1.50 kg, COM x -28 mm). The 'visual' mug, handle included, has been an active collider of each mug body in every mesh-visual run (dev20-dev31). The espresso cup (D00160, not instanced) was stripped correctly.",
+  "Spawn geometry (offline, exact rng replay of tray_sim: yaw0, per-cup jitter, random handle yaw): with that collider, seeds 8 and 20 have the two deepest handle penetrations into a tray wall at spawn of all 25 run seeds: 11.69 mm (seed 8, cup 0) and 13.79 mm (seed 20, cup 1); the next deepest are 7.35 (14), 6.09 (11), 6.06 (10), 1.24 (7), 0.6 (13) mm; 18 seeds have none.",
+  "Traces: seeds 8 and 20 are the only ones of 25 whose tray is displaced at the first logged tick (z +12.0 / +5.7 mm) and during the settle (up to 580 / 111 mm); all 23 others show 0.0 mm. The tray launches before any robot motion (settle phase, command 0)."
+ ],
+ "hypothesis_not_confirmed": [
+  "Why 6-7 mm penetrations (seeds 10, 11, 14) did not eject while 11.7/13.8 mm did: the wall is 14 mm thick; beyond its mid-plane (7 mm) the shortest SDF depenetration direction may point OUT through the wall, so the solver drives the handle through it and launches the tray. Plausible, not verified (no PhysX run).",
+  "The surviving mesh MassAPI (1.5 kg, own COM/inertia) may have altered the mug bodies' inertia in all mesh-visual runs; body-level mass and COM were authored, inertia was not. Not verified."
+ ],
+ "ruled_out": [
+  "robot contact (robot and tray share the same relative spawn for every seed; ejection precedes any task motion)",
+  "cylinder proxies (cannot touch walls or each other for any jitter: unit test)"
+ ],
+ "fixes": {
+  "strip": "crossbot/robots/g1/scene_assets.strip_visual_physics: de-instance, strip all body/collider/mass schemas, fail closed if any remain (pxr unit tests on both real assets). Default now; --legacy-mug-collider reproduces dev20-dev31 physics.",
+  "validity_check": "tray.spawn_validity, always on during the 2 s settle: tray vs AUTHORED spawn pose (xy <= 2 mm, |dz| <= 2 mm, tilt <= 1 deg) and every cup vs its authored tray-frame position (xy, |dz| <= 3 mm, tilt <= 5 deg); missing/non-finite = invalid. Invalid -> phase scene_invalid: stand still, no approach, seed counted as a failure (evaluator v3), never reset/retried/excluded."
+ },
+ "consequence": "Stripping the collider changes cup physics relative to dev20-dev31 (no handle contacts, possibly different inertia): any dev32 result is not directly comparable to earlier runs without a training re-check.",
+ "files": [
+  "tools/g1_cup_physics_probe.py",
+  "tools/g1_spawn_overlap.py",
+  "g1_cup_physics_probe.json",
+  "g1_spawn_overlap.json (seeds 0-59, legacy collider)"
+ ]
+}

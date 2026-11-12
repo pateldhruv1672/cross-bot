@@ -1543,3 +1543,67 @@ video `1c22cfff…`, log `1d85031e…`.
 - **Training release failures (3/12):** hands under the tray after the squat, unload IK 2.2 mm, squat drift 10.1 mm.
 - **Pressure-relief hold:** proposal above.
 - **New held-out seeds:** 8-14 are spent.
+
+
+## dev32 prep (offline only, 2026-11-12): startup ejection, placement bias, dev32 proposal
+No Isaac launch, no new batch, nothing pushed. Evidence: `docs/assets/g1_tray/dev32_prep/`.
+
+### Startup tray ejection (held-out seed 8, training seed 20)
+**Confirmed** (offline USD composition, exact rng replay, existing traces):
+- **A collider survived the strip.** The red SimReady mug keeps its mesh collider inside an **instanced** prim. The visual
+  strip used `Usd.PrimRange` with the default predicate, which skips instance proxies. In every mesh-visual run since dev20,
+  `body_01_mesh_00` therefore stayed an active **SDF collider**: the whole mug, handle included, with its own 1.5 kg mass
+  properties.
+- **The handle overlaps a wall at spawn.** With the random handle yaw and jitter, seeds 8 and 20 have the two deepest
+  handle-into-wall penetrations of all 25 seeds ever run: 11.7 and 13.8 mm. The next deepest is 7.35 mm (seed 14), and 18
+  seeds have none.
+- **Only those two seeds moved.** Seeds 8 and 20 are the only ones displaced at the first tick (+12.0 / +5.7 mm), before any
+  robot motion. All other seeds show 0.0 mm.
+
+**Hypotheses, not verified (no PhysX run):**
+- 6-7 mm overlaps do not eject because the wall is 14 mm thick; past its mid-plane, the SDF depenetration may point out
+  through the wall.
+- The mug's surviving mass properties may have changed cup inertia in earlier runs.
+
+**Fix:**
+- `scene_assets.strip_visual_physics` de-instances, strips and fails closed if anything remains. pxr tests cover both real
+  assets, and a regression test shows the old strip leaves the collider. `--legacy-mug-collider` reproduces the old physics.
+- An **always-on settle validity check** (`tray.spawn_validity`) compares the tray and the cups with their *authored* spawn
+  poses during the 2 s settle.
+  - Limits: tray ≤ 2 mm horizontal and vertical, tilt ≤ 1°; cups ≤ 3 mm, tilt ≤ 5°.
+  - Refusal: no approach, no task motion, and the seed counts as a failure. It is never reset, retried or excluded
+    (evaluator v3).
+- The cylinder proxies cannot overlap for any jitter (unit test).
+- The strip changes cup physics, so dev32 needs a training re-check first.
+
+### Placement +x bias and lowering sway (training data only)
+**Decomposition** (dest frame; the privileged tray pose is used as evaluation information only):
+- **Hand-FK estimate:** lags the actual tray by **+5.4 to +10.0 mm in x** (median +6.6). It assumes the commanded
+  grasp-time tray-in-hand; there is 7-14 mm of hand slip and sag.
+- **Lowering sway:** adds +3.8 to +11.0 mm in x (median about 6.5).
+- **Remainder:** about +2 mm.
+- **Y:** inconsistent (sway and remainder from −11 to +10 mm), so there is no y correction.
+
+**Correction:**
+- An offset on the **arm target** is limited by the 25 mm shift cap (31e 8/12 → 10/12; 31d 5/8 → 4/8).
+- A **constant offset of the existing walk-stop target** does better in replay: 31e 8/12 → 11/12 (leave-one-out 11/12),
+  the 31d replicate 5/8 → 8/8, dev29 3/3. The replay assumes linear superposition with sway unchanged.
+- Implemented as `--place-bias-x`: default **0 (off)**, bounded to |c| ≤ 15 mm, proposed value 14 mm (training median).
+  - It is a calibration constant estimated with privileged sim truth, not a run-time oracle. Hardware would need its own
+    calibration.
+  - It is not a new walking or re-step behaviour.
+- R0-R6 and the 20 mm limit are unchanged.
+
+**Still open:**
+- A stop overshoot beyond the 25 mm arm shift (training seed 19: 40 mm).
+- Training release failures in 31e:
+  - seed 0: hands under the tray after the squat;
+  - seed 1: unload IK 2.20 mm;
+  - seed 18: squat drift 10.1 mm.
+- Carry clearance 26.1-26.9 mm against 35 mm.
+
+### dev32 proposal (not run)
+See `DEV32_PROTOCOL_PROPOSAL.md`.
+- **Seed ledger:** seeds 0-24 have been used; 3-14 are spent held-out seeds.
+- **Stage A:** a training re-check on seeds 0-2 and 15-24, with a pre-stated gate.
+- **Stage B:** pre-registered held-out seeds **25-34**, one batch, evaluator v3.

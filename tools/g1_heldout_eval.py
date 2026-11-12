@@ -1,4 +1,4 @@
-"""Frozen evaluator for the pre-registered G1 held-out batches (dev30; v2 for dev31 adds the grasp-check refusal as a failure). Written and committed BEFORE the run.
+"""Frozen evaluator for the pre-registered G1 held-out batches (dev30; v2 for dev31 adds the grasp-check refusal as a failure; v3 adds the scene-settling refusal as a failure). Written and committed BEFORE the run.
 Reads runs/<run>/summary.json + trace.json (+ the episode of the recorded robot) and applies the unchanged R0-R6
 criteria per seed. Evaluation-only: privileged tray pose / destination, PhysX contact view, sim root state (pelvis,
 base velocity/displacement), sim link poses (feet). Usage: python tools/g1_heldout_eval.py runs/g1_tray/<run> out.json"""
@@ -46,6 +46,9 @@ def evaluate(run):
         o["grasp_check"] = gc
         if pl.get("grasp_refused") or (gc is not None and not gc.get("ok")):
             o["guard_stops"]["grasp_refused"] = (gc or {}).get("reasons")
+        # v3 (dev32): scene-settling validity refusal before any task motion is a failure of the seed
+        if pl.get("scene_invalid"):
+            o["guard_stops"]["scene_invalid"] = pl["scene_invalid"]
         ul = pl.get("unload_log") or []; tl = pl.get("tilt_log") or []
         un = [r for r in trk if r["phase"] == "p_unload"]
         tr0 = np.array(un[0]["tray"]) if un else None
@@ -100,7 +103,7 @@ def evaluate(run):
         sp = R_.get("spill_ratio_max")
         o["R6"] = {"spill": sp, "pass": bool(sp is not None and sp < LIM["R6"])}
         o["fell"] = bool(trk and min(r["pelvis"][2] for r in trk) < 0.4)
-        o["release_R0_R4"] = all(o[x]["pass"] for x in ("R0", "R1", "R2", "R3", "R4")) and not o["fell"] and "grasp_refused" not in o["guard_stops"]
+        o["release_R0_R4"] = all(o[x]["pass"] for x in ("R0", "R1", "R2", "R3", "R4")) and not o["fell"] and "grasp_refused" not in o["guard_stops"] and "scene_invalid" not in o["guard_stops"]
         o["full_R0_R6"] = o["release_R0_R4"] and o["R5"]["pass"] and o["R6"]["pass"]
         res.append(o)
     ep = episode_feet(run)
