@@ -375,7 +375,9 @@ def test_dispatch_positive_control_repeated_steps(tmp_path):
     for body, gate in _cell(tmp_path):
         res = program3(body, gate)
         assert len(body.steps) == 3 and "execution disabled" not in res["reason"], res   # 3 dispatches under one report
-        assert res["status"] == "ambiguous" and "no verifier" in res["reason"]           # existing outcome semantics
+        # existing outcome semantics: moved, effect not established -> ambiguous (since the parameter-contract fix the
+        # move_arm_to verifier measures the TCP against the target instead of reporting "no verifier")
+        assert res["status"] == "ambiguous" and "effect not verified" in res["reason"]
 
 
 @pytest.mark.parametrize("name", sorted(DISPATCH, key=lambda k: int(k[1:])))

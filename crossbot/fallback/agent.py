@@ -16,7 +16,7 @@ import hashlib, json, time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence
 
-from .api import PrimitiveFailed, RobotAPI
+from .api import ParamContractError, PrimitiveFailed, RobotAPI
 from .codegen import ProgramWriter
 from .sandbox import BudgetExceeded, SandboxError, run_program
 
@@ -71,7 +71,8 @@ class CodePolicyFallback:
         self.max_programs, self.max_steps, self.max_wall_s, self.clock = max_programs, max_steps, max_wall_s, clock
 
     def supports(self, ctx, skill: str) -> bool:
-        return skill in self.api_factory(ctx).skills
+        api = self.api_factory(ctx)
+        return skill in api.skills and skill not in getattr(api, "unsupported", {})
 
     def _note(self, ctx, ev):
         """Runtime contract (#47 PR #58): ctx.note(event_type, **fields). A dict-taking note(event) is also accepted.
@@ -105,9 +106,21 @@ class CodePolicyFallback:
         if reason not in TRIGGERS:
             return dict(base, status="declined", reason=f"unknown trigger {reason!r}")
         api = self.api_factory(ctx)
+        if skill in getattr(api, "unsupported", {}):
+            return dict(base, status="declined", reason=f"{robot} fallback does not support {skill}: {api.unsupported[skill]}")
         if skill not in api.skills:
             return dict(base, status="declined", reason=f"{robot} fallback has no program template for {skill}")
-        instruction = api.instruction(skill, params)
+        # Parameter contract (audit concern 3): map the runtime's catalog params onto this API's names, then require a
+        # measured verifier for the skill. Every mismatch declines HERE, before generation, planning or actuation.
+        try:
+            params = api.normalize_params(skill, params)
+            why = api.verification_problem(skill, params)
+            if why:
+                return dict(base, status="declined", reason=f"{robot} fallback cannot verify {skill} afterwards: {why}")
+            instruction = api.instruction(skill, params)
+        except (ParamContractError, KeyError, IndexError, ValueError, TypeError) as e:
+            return dict(base, status="declined", reason=f"{robot} fallback parameters for {skill} do not fit: {e}")
+        base["normalized_params"] = dict(params)
         objects = [str(o) for o in (getattr(ctx, "concepts", None) or [])]
         self._note(ctx, {"kind": "fallback_program_started", "robot": robot, "skill": skill, "trigger": reason, "instruction": instruction})
         last = "no program attempted"

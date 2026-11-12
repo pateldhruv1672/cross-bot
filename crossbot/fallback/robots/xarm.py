@@ -40,12 +40,42 @@ def _limits():
 class XArmCellAPI(RobotAPI):
     robot_label = "bimanual xArm-7 cell (left and right arm, parallel grippers, 3 RealSense D435i)"
     skills = {
-        "pick": "pick up the {object} with the {arm} arm",
-        "place": "put the {object} held by the {arm} arm on the {target}",
-        "handover": "move the {object} from the table to the {target} with the {arm} arm",
-        "press": "press the {button} with the {arm} arm",
-        "move_arm_to": "move the {arm} arm above the {target}",
+        "pick": "pick up the {object} with {arm}",
+        "place": "put the {object} held by {arm} on the {target}",
+        "handover": "move the {object} from the table to the {target} with {arm}",
+        "press": "press the {button} with {arm}",
+        "move_arm_to": "move {arm} above the {target}",
     }
+    # Runtime -> fallback parameter contract (catalog: pick {object}, place {object, target}, press {device},
+    # move_arm_to {target}, handover {object, robot}). The catalog never names an arm: `arm` is optional; when omitted the
+    # instruction leaves the choice to the program and verification checks the arm that actually acted.
+    _ARM = {"keys": ("arm",), "required": False, "kind": "arm"}
+    param_contract = {
+        "pick": {"object": {"keys": ("object",), "required": True}, "arm": _ARM},
+        "place": {"object": {"keys": ("object",), "required": True}, "target": {"keys": ("target",), "required": True}, "arm": _ARM},
+        "press": {"button": {"keys": ("button", "device"), "required": True}, "arm": _ARM},       # catalog press {device}
+        "move_arm_to": {"target": {"keys": ("target",), "required": True}, "arm": _ARM},
+        # API-native form only: move a measured object onto a measured place. NOT the catalog handover.
+        "handover": {"object": {"keys": ("object",), "required": True}, "target": {"keys": ("target",), "required": True}, "arm": _ARM},
+    }
+    declined_inputs = {"handover": {"robot": (
+        "catalog handover(object, robot) passes the object to another robot's gripper (effect held_by(object, robot)); this "
+        "fallback only moves an object onto a measured place and has no receiver-grasp check, so it is not mapped")}}
+    ARM_CHOICE = {"pick": "either arm (choose the one that reaches it)", "press": "either arm (choose the one that reaches it)",
+                  "move_arm_to": "either arm (choose the one that reaches it)", "place": "the arm that holds it",
+                  "handover": "either arm (choose the one that reaches it)"}
+
+    def instruction_fields(self, skill, params):
+        f = dict(params)
+        f["arm"] = f"the {params['arm']} arm" if params.get("arm") else self.ARM_CHOICE[skill]
+        return f
+
+    def verification_problem(self, skill, params):
+        if skill in ("pick", "place", "handover", "move_arm_to") and not callable(getattr(self.ctx, "perceive", None)):
+            return "the adapter provides no perception service for a fresh after-check"
+        if skill == "press" and not callable(getattr(self.ctx, "check_effect", None)):
+            return "no measured press effect from the adapter (ctx.check_effect: machine state / button travel)"
+        return None
 
     def __init__(self, ctx, planner, vel_scale: float = 0.5, approach_m: float = 0.10, grasp_depth_m: float = 0.03,
                  replan_tol_m: float = 0.01, max_sigma_m: float = 0.015, max_age_s: float = 2.0,
@@ -404,16 +434,28 @@ press('left', 'brew button')"""
         return n / np.linalg.norm(n)
 
     def verify_skill(self, skill, params):
+        """Fresh-observation check after the program, for NORMALIZED params. When the request names no arm, the arm that
+        actually acted is checked (the one this program's grasp() recorded / whose TCP is at the target); when it names
+        an arm, only that arm counts."""
         concept = params.get("object")
-        if skill in ("pick",) and concept:
-            arm = params.get("arm")
+        arm = params.get("arm")
+        if skill == "pick" and concept:
+            holders = [a for a in ARMS if (self.holding.get(a) or {}).get("concept") == concept]
+            if arm:
+                if arm not in holders:
+                    return {"verified": False, "evidence": [], "reason": f"the requested {arm} arm does not hold the {concept}"
+                            + (f" (held by {holders[0]})" if holders else "")}
+            elif len(holders) != 1:
+                return {"verified": False, "evidence": [], "reason": f"no single arm of this program holds the {concept} ({holders or 'none'})"}
+            a = arm or holders[0]
             try:
                 t = self._detect("verify", concept)
             except PrimitiveFailed as e:
                 return {"verified": None, "reason": e.reason, "evidence": []}
-            held = arm and float(self._obs().get("gripper", {}).get(arm, 0)) > 0.3 and float(self._obs().get("gripper", {}).get(arm, 0)) < 0.97
-            return {"verified": bool(held), "reason": "gripper closed on an object" if held else "gripper not holding",
-                    "evidence": [t.get("obs_id")]}
+            g = float(self._obs().get("gripper", {}).get(a, 0))
+            held = 0.3 < g < 0.97
+            return {"verified": bool(held), "arm": a, "evidence": [t.get("obs_id")],
+                    "reason": f"{a} gripper closed on the {concept}" if held else f"{a} gripper not holding ({g:.2f})"}
         if skill in ("place", "handover") and concept and params.get("target"):
             try:
                 t = self._detect("verify", concept); d = self._detect("verify", params["target"])
@@ -424,10 +466,22 @@ press('left', 'brew button')"""
                     "evidence": [t.get("obs_id"), d.get("obs_id")]}
         if skill == "press":
             chk = getattr(self.ctx, "check_effect", None)
-            if chk:
-                r = chk("pressed", params.get("button"))
+            if callable(chk):
+                r = chk("pressed", params.get("button")) or {}
                 return {"verified": r.get("verified"), "reason": r.get("reason"), "evidence": r.get("evidence", [])}
             return {"verified": None, "reason": "no measured press effect available (machine state / button travel)", "evidence": []}
+        if skill == "move_arm_to" and params.get("target"):
+            try:
+                d = self._detect("verify", params["target"])
+                joints = self._obs()["joints"]
+                tcp = {a: self._tool_pose("verify", a, joints[a])[:3, 3] for a in ([arm] if arm else ARMS)}
+            except (PrimitiveFailed, KeyError, TypeError) as e:
+                return {"verified": None, "reason": getattr(e, "reason", f"{type(e).__name__}: {e}"), "evidence": []}
+            ok = [a for a, p in tcp.items() if math.hypot(p[0] - d["pos"][0], p[1] - d["pos"][1]) < 0.03
+                  and 0.0 < p[2] - d["pos"][2] <= 0.30]
+            return {"verified": bool(ok), "arm": ok[0] if ok else None, "evidence": [d.get("obs_id")],
+                    "reason": (f"{ok[0]} TCP above the measured {params['target']}" if ok else
+                               f"no {'requested ' + arm if arm else ''} arm TCP within 3 cm above the measured {params['target']}")}
         return {"verified": None, "reason": f"no verifier for {skill}", "evidence": []}
 
 

@@ -10,9 +10,25 @@ ActuatorGate (crossbot/agent/actuation.py: single owner, journal, claim fence, w
 """
 from __future__ import annotations
 import math, time
+from collections.abc import Mapping
 from typing import Any, Callable, Dict, List, Optional
 
 ARMS = ("left", "right")
+
+
+class ParamContractError(ValueError):
+    """Runtime/catalog params do not fit this fallback's program template. Raised before anything is generated,
+    planned or actuated; the fallback declines."""
+
+
+def _param_value_problem(kind: str, v: Any) -> Optional[str]:
+    if kind == "arm":
+        return None if v in ARMS else f"is not an arm ({' | '.join(ARMS)})"
+    if not isinstance(v, str):
+        return f"must be an entity/concept name (string), got {type(v).__name__}"
+    if not v or v != v.strip() or len(v) > 200 or any(ord(ch) < 32 for ch in v):
+        return "is not a clean entity/concept name (empty, padded, too long or control characters)"
+    return None
 
 
 class PrimitiveFailed(Exception):
@@ -81,10 +97,73 @@ class RobotAPI:
     def examples(self) -> str:
         return ""
 
+    # ---------------- runtime -> fallback parameter contract (review of #53, audit concern 3, 2026-11-12)
+    # The runtime passes the CATALOG params of a recipe step (configs/skills/catalog.yaml: pick {object}, press {device},
+    # carry {object, dest}, survey {targets}, ...). Each API declares, per skill, which inputs it accepts for each of its
+    # own parameter names (only semantically equivalent aliases), whether the parameter is required, and its kind:
+    #   param_contract = {skill: {api_name: {"keys": (accepted input names, own name first), "required": bool,
+    #                                        "kind": "name" | "arm"}}}
+    # declined_inputs names catalog inputs that have NO equivalent here (with the honest reason), unsupported lists skills
+    # that are declined in every form. Every mismatch raises ParamContractError BEFORE generation, planning or actuation.
+    param_contract: Dict[str, Dict[str, Dict[str, Any]]] = {}
+    declined_inputs: Dict[str, Dict[str, str]] = {}
+    unsupported: Dict[str, str] = {}
+
+    def normalize_params(self, skill: str, params: Any) -> Dict[str, Any]:
+        """Runtime/catalog params -> this API's parameter names. Nothing is invented, swapped or defaulted: a missing
+        required parameter, an unknown or declined input, a malformed value or two aliases with different values raise
+        ParamContractError."""
+        if skill in self.unsupported:
+            raise ParamContractError(f"{skill}: {self.unsupported[skill]}")
+        spec = self.param_contract.get(skill)
+        if spec is None:
+            raise ParamContractError(f"{skill}: no parameter contract declared for this fallback API")
+        if not isinstance(params, Mapping):
+            raise ParamContractError(f"{skill}: params must be a mapping, got {type(params).__name__}")
+        declined = self.declined_inputs.get(skill, {})
+        known = {k for p in spec.values() for k in p["keys"]}
+        extra = sorted(str(k) for k in params if k not in known)
+        if extra:
+            reasons = [f"{k}: {declined[k]}" for k in extra if k in declined]
+            raise ParamContractError(f"{skill}: " + ("; ".join(reasons) if reasons else
+                                     f"unrecognised parameter(s) {extra} (accepted: {sorted(known)}); refusing to ignore them"))
+        out: Dict[str, Any] = {}
+        for name, p in spec.items():
+            present = [(k, params[k]) for k in p["keys"] if k in params]
+            if not present:
+                if p.get("required"):
+                    raise ParamContractError(f"{skill} needs {name} (accepted input names {list(p['keys'])}); got {sorted(map(str, params))}")
+                continue
+            for k, v in present:
+                why = _param_value_problem(p.get("kind", "name"), v)
+                if why:
+                    raise ParamContractError(f"{skill}: parameter {k}={v!r} {why}")
+            vals = {v for _, v in present}
+            if len(vals) > 1:
+                raise ParamContractError(f"{skill}: conflicting values for {name}: " + ", ".join(f"{k}={v!r}" for k, v in present))
+            out[name] = present[0][1]
+        return out
+
+    def instruction_fields(self, skill: str, params: Dict[str, Any]) -> Dict[str, Any]:
+        """Template fields for the instruction (an API may phrase an omitted optional choice, e.g. which arm)."""
+        return dict(params)
+
     def instruction(self, skill: str, params: Dict[str, Any]) -> str:
+        """Instruction text for NORMALIZED params (normalize_params first). A field the template needs and the contract
+        does not supply raises ParamContractError (never a bare KeyError)."""
         if skill not in self.skills:
-            raise KeyError(skill)
-        return self.skills[skill].format(**{k: v for k, v in params.items()})
+            raise ParamContractError(f"no program template for {skill}")
+        import string
+        fields = self.instruction_fields(skill, params)
+        missing = [f for _, f, _, _ in string.Formatter().parse(self.skills[skill]) if f and f not in fields]
+        if missing:
+            raise ParamContractError(f"{skill} template needs {missing}; got {sorted(fields)}")
+        return self.skills[skill].format(**fields)
+
+    def verification_problem(self, skill: str, params: Dict[str, Any]) -> Optional[str]:
+        """Reason why this skill's effect could NOT be measured after a program (checked before generation, so an
+        unverifiable skill is declined instead of moving and ending ambiguous). None = a measured verifier exists."""
+        return "no skill-level verifier"
 
     def verify_skill(self, skill: str, params: Dict[str, Any]) -> Dict[str, Any]:
         """Fresh-observation check of the skill effect after the program. {'verified': True|False|None, 'reason', 'evidence'}."""

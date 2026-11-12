@@ -99,6 +99,7 @@ class FakeBody:
                      "mode": "simulation", "fallback_execution": True}
     sensor_clock = "fake_sim_time"                    # labelled fixture clock (seconds since construction), not wall time
     BACKEND_KIND = "symbolic"
+    ROBOT = "xarm7_bimanual"                          # the contract case and report are bound to this robot id
 
     def __init__(self, shared=None):
         sh = shared if shared is not None else {}
@@ -165,7 +166,7 @@ def fake_case(cls=None):
     def setup():
         shared = {}
         return lambda: cls(shared)
-    return ContractCase(robot="xarm7_bimanual", setup=setup,
+    return ContractCase(robot=getattr(cls, "ROBOT", "xarm7_bimanual"), setup=setup,
                         step={"action": "gripper", "target": "right", "args": {"arm": "right", "close": True}},
                         effects=lambda step: [("right_gripper", "state", "closed")],
                         long_step={"action": "contract_hold", "target": None, "args": {"s": 3.0}}, backend="symbolic")
@@ -185,7 +186,7 @@ def start_feature(gate):
     """Feature start (what the runtime's run_fallback does): pure report check + fresh live probe through the gate."""
     body = getattr(gate, "body", None)
     inner = getattr(body, "b", body)
-    return feature_problem(inner.contract.get("body_contract"), gate, "xarm7_bimanual", "symbolic",
+    return feature_problem(inner.contract.get("body_contract"), gate, gate.robot, "symbolic",
                            execution_mode="privileged_evaluation", privileged=True)
 
 
@@ -899,6 +900,12 @@ def test_missing_measured_extent_refuses_instead_of_default_box(cell, concept, e
 # ------------------------------------------------------------------ blocker 5: press direction
 class PressCtx(Ctx):
     normal, normal_cov, calibrated = [1.0, 0.0, 0.0], [[1e-4, 0, 0], [0, 1e-4, 0], [0, 0, 1e-4]], True
+
+    def check_effect(self, effect, subject):
+        """Fixture stand-in for the adapter's measured press effect (machine state): a press stroke reached the body."""
+        hit = effect == "pressed" and any(s["action"] == "follow_trajectory" for s in self.body_raw.steps)
+        return {"verified": hit, "reason": f"fixture press effect for {subject}: {'stroke executed' if hit else 'no stroke'}",
+                "evidence": ["fixture_press_effect"]}
     def perceive(self, c, s, since):
         if c != "brew button":
             return super().perceive(c, s, since)

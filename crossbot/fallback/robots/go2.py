@@ -11,17 +11,37 @@ from ..perception import perceive
 
 class Go2API(RobotAPI):
     robot_label = "Unitree Go2 quadruped (front D435i, L1 lidar), navigation only"
-    skills = {"navigate_to": "go to {target}", "survey": "survey {target} and look for {object}", "explore_frontier": "explore {target}"}
+    skills = {"navigate_to": "go to {target}"}
+    param_contract = {"navigate_to": {"target": {"keys": ("target",), "required": True}}}
+    # Declined in every form (audit concern 3): no semantically equivalent program exists with these primitives.
+    unsupported = {
+        "survey": ("catalog survey(targets: entity_list) visits EVERY listed area and looks at everything there (effect "
+                   "inspected_by(targets, self)); the earlier template took one target and one named object, and this API "
+                   "has no per-target inspection check, so a list is not reduced to one target"),
+        "explore_frontier": ("catalog explore_frontier names no region and succeeds on increased map coverage; the explore() "
+                             "primitive needs a region id and there is no coverage measurement here, so no region is invented"),
+    }
+
+    def verification_problem(self, skill, params):
+        if skill == "navigate_to" and not callable(getattr(self.ctx, "check_effect", None)):
+            return "no measured arrival check from the adapter (ctx.check_effect near(target): Nav2 goal result + localisation)"
+        return None
+
+    def verify_skill(self, skill, params):
+        if skill == "navigate_to":
+            chk = getattr(self.ctx, "check_effect", None)
+            if callable(chk):
+                r = chk("near", params.get("target")) or {}
+                return {"verified": r.get("verified"), "reason": r.get("reason"), "evidence": r.get("evidence", [])}
+        return {"verified": None, "reason": f"no verifier for {skill}", "evidence": []}
 
     def examples(self) -> str:
         return """objects = ['customer', 'table']
 # go to region_lounge
 navigate_to('region_lounge')
 objects = ['customer']
-# survey region_lounge and look for customer
-navigate_to('region_lounge')
-look = detect('customer')
-say(f"customer at {look['pos']}")"""
+# go to table_3
+navigate_to('table_3')"""
 
     @primitive("detect(concept) -> fresh front-camera measurement {'pos','cov','sigma','obs_id'}")
     def detect(self, concept):
