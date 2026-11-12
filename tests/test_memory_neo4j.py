@@ -215,3 +215,21 @@ def test_merge_and_negative_evidence_after_reload(store, ns):
     k = MemoryGraph(store, ns)
     assert k.current("cube_a", "presence").obj == "possibly_moved" and k.current("cube_b", "presence") is None
     assert k.poses["cube_a"].status == "possibly_moved" and k.poses["cube_b"].status == "merged"
+
+
+
+def test_person_window_and_last_seen_persist(store, ns):
+    g = MemoryGraph(store, ns)
+    g.add_place("coffee_station", "coffee station", S.bbox_polygon(4.3, 10.3, 6.706, 12.802))
+    mk = lambda p, t: S.ObjectObservation("go2", "front_d435i", t, "map", p, "person", 0.8, position_std=0.05, extent=[0.4, 0.3, 1.2],
+                                          entity_id="cust_1", identity_confidence=0.9)
+    for i in range(10):
+        g.ingest_observation(mk([5.75, 11.15, 0.5], T0 + 0.1 * i), entity_type="person")
+    h = MemoryGraph(store, ns)                                                     # another process continues the window
+    assert h.is_dynamic("cust_1") and len(h.poses["cust_1"].recent) == 10
+    h.ingest_observation(mk([5.80, 11.15, 0.5], T0 + 1.0), entity_type="person")
+    assert len(MemoryGraph(store, ns).poses["cust_1"].recent) == 11
+    assert h.refresh_dynamic(T0 + 20) == ["cust_1"]
+    k = MemoryGraph(store, ns)
+    assert k.poses["cust_1"].status == "last_seen" and k.current("cust_1", "presence").obj == "last_seen"
+    assert k.poses["cust_1"].std == pytest.approx(0.05)

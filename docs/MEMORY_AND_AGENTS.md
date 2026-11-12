@@ -122,6 +122,17 @@ always the current answer and history stays in the reified facts.
   point queries, so it never goes `missing`. Facts: B's open functional facts are closed; values A lacks move to A with
   `transferred_from`; open relations pointing at B are re-asserted to A with `repointed_from`. Idempotent; nothing is
   deleted.
+- **Dynamic entities (people).** Entities whose type is in `MemoryGraph(dynamic_types=("person",))` are tracked, not
+  fused: the pose is the information-weighted mean of the observations from the last `track_window_s` (2.5 s), and its
+  covariance is their average, so it never shrinks with view count. A gate failure (same size-aware gate) is a move at
+  once, dated to that observation, with no confirmation hold. They never become `possibly_moved`/`missing`. Two
+  consecutive in-view misses, or `stale_after_s` (10 s) without an observation (`refresh_dynamic(now)`, also run on every
+  view), make them `last_seen`: a `presence last_seen` fact carrying the age and position, while the pose stays where they
+  were last seen. `last_seen_age(eid, now)` gives the age. Re-detection asserts `presence confirmed`. Perception passes
+  `ingest_observation(..., entity_type="person")`; an existing generic `object` entity is upgraded. A merge keeps the
+  newer sighting. Seated vs standing is not modelled: perception's centroid is the visible legs, 0.1-0.35 m in front of
+  the seat. Window persisted as `pos_recent`. Go2 v5 replay: 7 people, 0 relocations, last-window positions 0-13 cm from
+  perception's long-run means (expected: these are deliberately not long-run), sigma 4-25 cm.
 - **Regions.** Places carry polygon footprints; `located_in` is the smallest region containing the fused position,
   asserted only when it contradicts the current containment chain or after a relocation (a cup on a tray keeps
   `on tray`). Queries: `nearest(position)` = Cypher `point.distance` over the point index; `entities_in(region)` =

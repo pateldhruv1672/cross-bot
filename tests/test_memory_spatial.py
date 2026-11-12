@@ -306,3 +306,86 @@ def test_possibly_moved_object_relocates_on_one_sighting():
     g.poses["chair_1"].status = "possibly_moved"
     r = g.ingest_observation(mk([2.30, 3.60, 0.30], T0 + 30, [0.4, 0.4, 0.7], std=0.03))
     assert r["relocated"] and not r["held"]
+
+
+
+# ---------------- dynamic entities: people (perception request, issue #14) ----------------
+def _person(p, t, std=0.05, robot="go2", eid="cust_1", sensor="front_d435i", ext=(0.4, 0.3, 1.2)):
+    return S.ObjectObservation(robot, sensor, t, "map", list(p), "person", 0.8, position_std=std, extent=list(ext), entity_id=eid,
+                               identity_confidence=0.9)
+
+
+def _look_at_station(t, robot="go2"):
+    R = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float)
+    return S.ViewObservation(robot, "front_d435i", t, "map", [5.75, 9.6, 1.3], S.R_to_quat(R), 87, 58, 4.0)
+
+
+def test_person_uses_last_seen_window_not_long_run_fusion():
+    g = lab()
+    for i in range(30):                                                            # 10 Hz for 3 s, same spot
+        g.ingest_observation(_person([5.75, 11.15, 0.5], T0 + 0.1 * i), entity_type="person")
+    est = g.poses["cust_1"]
+    assert g.entities["cust_1"].type == "person" and est.n_obs == 30
+    assert est.std == pytest.approx(0.05)                                          # never more certain than one view
+    assert len(est.recent) <= 26 and min(r["t"] for r in est.recent) >= T0 + 2.9 - 2.5 - 1e-9
+
+
+def test_walking_person_tracks_recent_positions():
+    g = lab()
+    for i in range(40):                                                            # walks 1 cm per 0.1 s along x
+        g.ingest_observation(_person([5.0 + 0.01 * i, 11.15, 0.5], T0 + 0.1 * i, std=0.03), entity_type="person")
+    x = g.poses["cust_1"].position[0]
+    assert 5.0 + 0.01 * 39 - 0.15 <= x <= 5.0 + 0.01 * 39                          # lags by at most the window, not the whole walk
+    assert not g.pose_history.get("cust_1")
+
+
+def test_person_gate_failure_moves_at_once_and_is_dated():
+    g = lab()
+    for i in range(10):
+        g.ingest_observation(_person([5.75, 11.15, 0.5], T0 + 0.1 * i), entity_type="person")
+    f_old = g.current("cust_1", "located_in")
+    r = g.ingest_observation(_person([1.5, 12.2, 0.5], T0 + 5), entity_type="person")
+    assert r["relocated"] and not r["held"] and r["located_in"] == "kitchenette"
+    assert f_old.valid_to == T0 + 5 and g.current("cust_1", "located_in").valid_from == T0 + 5
+    assert g.poses["cust_1"].position == pytest.approx([1.5, 12.2, 0.5]) and len(g.poses["cust_1"].recent) == 1
+
+
+def test_person_never_missing_from_empty_views_and_goes_last_seen():
+    g = lab()
+    for i in range(5):
+        g.ingest_observation(_person([5.75, 11.15, 0.5], T0 + 0.1 * i), entity_type="person")
+    out = g.ingest_view(_look_at_station(T0 + 1))                                   # one empty view: a detector miss
+    assert "cust_1" not in out["possibly_moved"] + out["missing"] + out.get("last_seen", [])
+    assert g.poses["cust_1"].status == "confirmed" and g.current("cust_1", "presence") is None
+    out = g.ingest_view(_look_at_station(T0 + 2))                                   # second empty view: they left
+    assert out["last_seen"] == ["cust_1"] and g.poses["cust_1"].status == "last_seen"
+    f = g.current("cust_1", "presence")
+    assert f.obj == "last_seen" and f.capability_context["age_s"] == pytest.approx(1.6)
+    for _ in range(5):
+        g.ingest_view(_look_at_station(T0 + 3))
+    assert g.poses["cust_1"].status == "last_seen" and g.current("cust_1", "presence").obj == "last_seen"
+    r = g.ingest_observation(_person([5.70, 11.10, 0.5], T0 + 4), entity_type="person")   # back again
+    assert g.poses["cust_1"].status == "confirmed" and g.current("cust_1", "presence").obj == "confirmed" and r["facts"]
+
+
+def test_person_staleness_without_views():
+    g = lab()
+    g.ingest_observation(_person([5.75, 11.15, 0.5], T0), entity_type="person")
+    assert g.refresh_dynamic(T0 + 5) == [] and g.last_seen_age("cust_1", T0 + 5) == pytest.approx(5.0)
+    assert g.refresh_dynamic(T0 + 11) == ["cust_1"]
+    assert g.poses["cust_1"].status == "last_seen" and g.current("cust_1", "presence").capability_context["age_s"] == pytest.approx(11.0)
+    assert g.poses["cust_1"].position == pytest.approx([5.75, 11.15, 0.5])        # location kept as last seen
+    assert g.refresh_dynamic(T0 + 20) == []                                        # idempotent
+
+
+def test_object_typed_entity_upgrades_to_person_and_objects_stay_static():
+    g = lab()
+    g.ingest_observation(_person([5.75, 11.15, 0.5], T0))                           # bridge before its change: entity_type object
+    assert g.entities["cust_1"].type == "object"
+    g.ingest_observation(_person([5.76, 11.15, 0.5], T0 + 0.1), entity_type="person")
+    assert g.entities["cust_1"].type == "person" and g.is_dynamic("cust_1")
+    for i in range(20):                                                            # a static object is unaffected
+        g.ingest_observation(S.ObjectObservation("go2", "front_d435i", T0 + i, "map", [5.2, 11.0, 0.9], "cup", 0.9, position_std=0.02,
+                                                 entity_id="cup_1", identity_confidence=0.9))
+    out = g.ingest_view(_look_at_station(T0 + 30))
+    assert "cup_1" in out["possibly_moved"] and g.poses["cup_1"].recent is None
