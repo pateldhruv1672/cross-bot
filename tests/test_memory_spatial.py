@@ -137,6 +137,7 @@ def test_coffee_lab_layout_import_is_prior_knowledge_and_idempotent():
     assert any(f.obj == "corridor" for f in g.facts_of("main_entrance", include_incoming=False, predicate="connects"))
     b = load_semantic_map(g, p)
     assert b["facts"] == a["facts"]                                                            # re-import changes nothing
-    o = obs(g.poses["mug_1"].position, T0, robot="xarm7_bimanual")                            # a real observation replaces the prior
-    g.ingest_observation(o)
+    measured = [g.poses["mug_1"].position[0] + 0.04, g.poses["mug_1"].position[1], g.poses["mug_1"].position[2]]
+    g.ingest_observation(obs(measured, T0, robot="xarm7_bimanual"))                          # a real observation replaces the prior
     assert g.poses["mug_1"].status == "confirmed" and g.poses["mug_1"].n_obs == 1
+    assert np.allclose(g.poses["mug_1"].position, measured) and g.poses["mug_1"].std == pytest.approx(0.03)   # not averaged with the layout

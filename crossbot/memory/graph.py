@@ -288,7 +288,7 @@ class MemoryGraph:
             self.add_entity(eid, entity_type, obs.label, [], {}, obs.stamp)
         prev = self.poses.get(eid)
         if prev is not None and prev.status == "layout":
-            prev = S.PoseEstimate(prev.position, prev.cov, prev.last_seen, prev.first_seen, 0, prev.extent, prev.orientation, 1.0, "confirmed", [])
+            prev = None          # an authored prior is replaced by the first measurement, never averaged into it
         est, closed, d2 = S.fuse(prev, z, R, obs.stamp, obs.robot, obs.extent, q)
         if closed is not None:
             self.pose_history.setdefault(eid, []).append((obs.stamp, closed))
