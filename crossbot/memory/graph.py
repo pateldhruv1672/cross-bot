@@ -96,7 +96,8 @@ def may_supersede(new_source: Optional[str], old_source: Optional[str]) -> bool:
 def decide_assert(open_facts: List[Fact], predicate: str, obj: Any, t: float, scope: str, body: Optional[str],
                   source: Optional[str] = None):
     """Supersession rule shared by the in-memory graph and the Neo4j transaction (one implementation of the semantics).
-    open_facts: the subject's facts in insertion order. Returns (action, fact_to_extend, facts_to_close, later) where
+    open_facts: the subject's facts in insertion order: at least every open fact of the group and every closed one that
+    ends after t (the in-memory graph passes all of them; facts that ended before t are ignored). Returns (action, fact_to_extend, facts_to_close, later) where
     `later` is the earliest open fact of the group that starts AFTER t: an out-of-order (late-arriving) assertion is
     stored already closed at later.valid_from, so a subject never has two current values of the same trust class (found
     by the concurrent writer test against Neo4j). `source` is the NEW fact's provenance: see may_supersede (an
@@ -109,15 +110,20 @@ def decide_assert(open_facts: List[Fact], predicate: str, obj: Any, t: float, sc
     src = source or "unknown"
     closes, later = [], None
     for old in open_facts:
-        if old.predicate in group and old.valid_to is None and old.scope == scope and old.body == body:
-            if old.valid_from > t:
-                if may_supersede(old.source, src) and (later is None or old.valid_from < later.valid_from):
-                    later = old
-                continue
-            if old.obj == obj and old.predicate == predicate and (old.source or "unknown") == src:
-                return "extend", old, closes, None              # same value, same provenance: keep the original start
-            if may_supersede(src, old.source):
-                closes.append(old)
+        if old.predicate not in group or old.scope != scope or old.body != body:
+            continue
+        if old.valid_from > t:
+            # any later fact of the group (open OR already closed) bounds a late arrival (e2e 2026-11-12: two late facts
+            # used to both end at the current fact's start, so the history had two values at once)
+            if may_supersede(old.source, src) and (later is None or old.valid_from < later.valid_from):
+                later = old
+            continue
+        if old.valid_to is not None and not (old.valid_from <= t < old.valid_to):
+            continue                                            # history that ended before t: untouched
+        if old.obj == obj and old.predicate == predicate and (old.source or "unknown") == src:
+            return "extend", old, closes, None                  # same value, same provenance: keep the original start
+        if may_supersede(src, old.source):
+            closes.append(old)                                  # open: superseded at t; closed but spanning t: truncated at t
     return "create", None, closes, later
 
 

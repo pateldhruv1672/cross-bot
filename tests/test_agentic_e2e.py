@@ -146,3 +146,47 @@ def test_runtime_process_plans_with_query_relevant_memory_by_default():
         r = planning_retriever(name)(); r.index(g)
         got[name] = fid in [h.fact_id for h in r.search(goal, 3000.0, 15)]
     assert got == {"graphrag": True, "recent": False}
+
+
+
+# ---------------------------------------------------------------- temporal memory: late facts inside history (e2e C)
+def _history_at(g, subj, t):
+    return sorted(f.obj for f in g.facts.values() if f.subject == subj and f.predicate == "on" and f.valid_from <= t
+                  and (f.valid_to is None or t < f.valid_to))
+
+
+def _backlog(g):
+    g.add_entity("mug_1", "object", "mug 1")
+    for e in ("table_a", "table_b", "sofa"):
+        g.add_entity(e, "fixture", e)
+    g.assert_fact("mug_1", "on", "table_a", 100.0, observer="go2", source="perception")
+    g.assert_fact("mug_1", "on", "table_b", 10.0, observer="g1", source="perception")        # an offline robot syncs its backlog
+    g.assert_fact("mug_1", "on", "sofa", 20.0, observer="g1", source="perception")
+    g.assert_fact("mug_1", "on", "table_b", 15.0, observer="g1", source="layout")             # untrusted: never truncates history
+
+
+def test_late_backlog_keeps_one_value_per_instant_in_memory():
+    """Two late observations used to both end at the current fact's start, so as_of(50) had two places for one cup."""
+    from crossbot.memory.graph import MemoryGraph
+    g = MemoryGraph(); _backlog(g)
+    trusted = lambda t: [o for o in _history_at(g, "mug_1", t)
+                         if any(f.obj == o and f.source == "perception" and f.valid_from <= t for f in g.facts.values() if f.subject == "mug_1")]
+    assert trusted(12.0) == ["table_b"] and trusted(50.0) == ["sofa"] and trusted(150.0) == ["table_a"]
+    assert g.current("mug_1", "on").obj == "table_a"
+
+
+def test_late_backlog_keeps_one_value_per_instant_in_neo4j():
+    import uuid as _uuid
+    from crossbot.memory.graph import MemoryGraph
+    from crossbot.memory.testdb import store_or_skip
+    store = store_or_skip()
+    ns = f"test:e2e_hist:{_uuid.uuid4().hex[:6]}"
+    try:
+        g = MemoryGraph(store, ns); _backlog(g)
+        for gg in (g, MemoryGraph(store, ns)):                                    # mirror and a fresh reload
+            per = {t: [o for o in _history_at(gg, "mug_1", t)
+                       if any(f.obj == o and f.source == "perception" and f.valid_from <= t < (f.valid_to or 1e18) for f in gg.facts.values())]
+                   for t in (12.0, 50.0, 150.0)}
+            assert per == {12.0: ["table_b"], 50.0: ["sofa"], 150.0: ["table_a"]}, per
+    finally:
+        store.wipe_namespace(ns)
