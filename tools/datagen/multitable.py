@@ -26,6 +26,8 @@ ap.add_argument("--out", required=True); ap.add_argument("--port", type=int, def
 ap.add_argument("--headless", action="store_true"); ap.add_argument("--hold-s", type=float, default=0.0, help="keep the window open after the stage")
 ap.add_argument("--no-record", action="store_true"); ap.add_argument("--min-avail-gib", type=float, default=4.0)
 ap.add_argument("--max-ticks", type=int, default=120 * 600, help="per batch (sim 10 min)")
+ap.add_argument("--physics", choices=["gpu", "cpu"], default="cpu", help="cpu: PhysX CPU dynamics + MBP broadphase (build_v2: GPU simulate() hung after 33 steps with 8 tables)")
+ap.add_argument("--no-rigs", action="store_true", help="diagnostic only: build without the D435i rigs (never for recording)")
 a, _ = ap.parse_known_args()
 
 from isaacsim import SimulationApp
@@ -140,7 +142,7 @@ for i in range(a.tables):
     geo = MT.table_geometry(*lay["pose"]); geo["stand"] = cs.stand_pose(SETUP)
     T = CoffeeStationTask(stage, root=root, offset=off, shared=(i == 0)); arms = T.build(geo)
     cps = scene.camera_poses(root)
-    rigs = {n: D435iRig(stage, f"{pp}/d435i_{n}", pos, q, fps=CL.REC_HZ, seed=1000 + 10 * i + k) for k, (n, (pp, pos, q)) in enumerate(cps.items())}
+    rigs = {} if a.no_rigs else {n: D435iRig(stage, f"{pp}/d435i_{n}", pos, q, fps=CL.REC_HZ, seed=1000 + 10 * i + k) for k, (n, (pp, pos, q)) in enumerate(cps.items())}
     c = Ctx(); c.i = i; c.root = root; c.offset = off; c.layout = lay; c.geo = geo; c.T = T; c.arms = arms; c.rigs = rigs
     c.rig_nominal = {n: (pos, q) for n, (pp, pos, q) in cps.items()}; c.S = randomize.SceneSampler(cfg, geo)
     c.make_ctl = (lambda o: (lambda path: LocalArm(Articulation(path), XformPrim(f"{path}/gripper/xarm_gripper_base_link"), o)))(off)
@@ -156,6 +158,9 @@ _psa.CreateGpuFoundLostAggregatePairsCapacityAttr().Set(PHYSX_GPU["gpuFoundLostA
 _psa.CreateGpuFoundLostPairsCapacityAttr().Set(PHYSX_GPU["gpuFoundLostPairsCapacity"])
 _psa.CreateGpuMaxRigidContactCountAttr().Set(PHYSX_GPU["gpuMaxRigidContactCount"])
 _psa.CreateGpuMaxRigidPatchCountAttr().Set(PHYSX_GPU["gpuMaxRigidPatchCount"])
+if a.physics == "cpu":
+    _psa.CreateEnableGPUDynamicsAttr().Set(False); _psa.CreateBroadphaseTypeAttr().Set("MBP")
+PHYSX_GPU["mode"] = a.physics
 # floor under all tables, overview camera for the window
 span = np.ptp(np.array(offsets)[:, :2], axis=0) + np.array([4.0, 4.0])
 UsdGeom.XformCommonAPI(stage.GetPrimAtPath("/World/Floor")).SetScale(Gf.Vec3f(float(span[0]), float(span[1]), 0.02))
@@ -208,6 +213,8 @@ def home_all(eps):
 
 
 # ------------------------------------------------------------------------------------------------ stage 1: build check
+if a.no_rigs and a.stage != "build":
+    raise SystemExit("--no-rigs is a build diagnostic only")
 if a.stage == "build":
     log("phase", name="reset_tables"); eps = {}
     for c in ctxs:
