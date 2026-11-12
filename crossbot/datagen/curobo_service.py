@@ -178,7 +178,7 @@ class PlannerService:
         """Goalset of top-down grasp poses -> approach (collision-free), straight insertion, straight lift."""
         self._prep(side, obstacles, other_spheres, None, q_start)
         r = self.mp.plan_grasp(self._goal(side, grasps), self._js(q_start), grasp_approach_offset=-abs(approach), grasp_lift_offset=-abs(lift),
-                               grasp_approach_in_tool_frame=True, grasp_lift_in_tool_frame=False, grasp_lift_axis="z")
+                               grasp_approach_in_tool_frame=True, grasp_lift_in_tool_frame=True, grasp_lift_axis="z")   # tool z points down: -offset = up
         ok = r.success is not None and bool(r.success.any())
         out = {"success": ok, "status": str(getattr(r, "status", None))}
         if ok:
@@ -209,7 +209,7 @@ def main():
                 while True:
                     try:
                         m = conn.recv()
-                    except EOFError:
+                    except (EOFError, OSError):          # client exited (Windows Isaac resets the socket)
                         break
                     t = time.time()
                     try:
@@ -219,7 +219,10 @@ def main():
                     if not isinstance(out, dict):
                         out = {"result": out}
                     out["_s"] = round(time.time() - t, 3)
-                    conn.send(out)
+                    try:
+                        conn.send(out)
+                    except OSError:
+                        break
             finally:
                 conn.close()
 

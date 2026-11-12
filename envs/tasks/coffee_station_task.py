@@ -117,6 +117,7 @@ class CoffeeStationTask:
         bcl._xf(holder, (m["pos"][0], m["pos"][1], top), asset_yaw)
         cs.build_magnifica(st, MACHINE_PATH + "/asset", mats, articulated=True)
         self.stand = cs.build_stand(st, "/World/BirdEyeStand", scene.SETUP, mats)
+        self._clear_bird_eye_lens(st, "/World/BirdEyeStand/d435i_body")
         # physics materials: grippy finger pads, ordinary objects, table
         self.mat_finger = physics_material(st, "/World/PhysicsMaterials/finger", 1.2, 1.0)
         self.mat_object = physics_material(st, "/World/PhysicsMaterials/object", 0.8, 0.7, combine="average")
@@ -216,6 +217,22 @@ class CoffeeStationTask:
             xf = UsdGeom.Xformable(st.GetPrimAtPath(path)); xf.ClearXformOpOrder()
             xf.AddTranslateOp().Set(Gf.Vec3d(*[float(a) + float(b) for a, b in zip(pos, j["pos"])]))
             xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(qj)
+
+    @staticmethod
+    def _clear_bird_eye_lens(st, body_path):
+        """build_stand centres the 25 mm-deep D435i body ON the camera point, so the bird-eye rig (same point) renders the
+        inside of the cube (all-black frames, datagen probe 2026-11-12). Slide the body 16 mm back along the view axis:
+        its front face then sits 3.5 mm behind the optical centre, as on the real camera."""
+        from pxr import Gf, UsdGeom
+        sp = cs.stand_pose(scene.SETUP)
+        cam = np.array(sp["camera"], float); look = np.array(sp["look_at"], float) - cam; look /= np.linalg.norm(look)
+        prim = st.GetPrimAtPath(body_path)
+        if not prim.IsValid():
+            return
+        for op in UsdGeom.Xformable(prim).GetOrderedXformOps():
+            if op.GetOpType() == UsdGeom.XformOp.TypeTranslate:
+                op.Set(Gf.Vec3d(*map(float, cam - 0.016 * look)))
+                break
 
     def reset(self, sc: Dict, rig_paths=None, rig_nominal=None) -> List[str]:
         self.clear(); self.add_fixtures(sc)

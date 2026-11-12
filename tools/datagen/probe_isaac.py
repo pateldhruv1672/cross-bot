@@ -16,7 +16,11 @@ ROOT = Path(__file__).resolve().parents[2]; sys.path.insert(0, str(ROOT)); sys.p
 OUT = ROOT / "runs" / "datagen_probe"; OUT.mkdir(parents=True, exist_ok=True)
 rep = {"job": a.job}
 def rss_gb():
-    return round(int(open("/proc/self/status").read().split("VmRSS:")[1].split()[0]) / 1048576, 2)
+    try:
+        import psutil
+        return round(psutil.Process().memory_info().rss / 2**30, 2)
+    except Exception:
+        return None
 try:
     import scene, controller as C
     from envs.tasks.coffee_station_task import CoffeeStationTask
