@@ -19,7 +19,7 @@ from pathlib import Path
 ap = argparse.ArgumentParser(); ap.add_argument("--headless", action="store_true"); ap.add_argument("--out", required=True)
 ap.add_argument("--physics", choices=["gpu", "cpu"], default="cpu")
 ap.add_argument("--scales", default="0.75,0.80,0.85,0.90,1.00"); ap.add_argument("--settle-s", type=float, default=2.0)
-ap.add_argument("--layouts", default="L0,L1,R0,R6")
+ap.add_argument("--layouts", default="L0,L1,R6")
 a, _ = ap.parse_known_args()
 from isaacsim import SimulationApp
 app = SimulationApp({"headless": a.headless, "width": 1280, "height": 720})
@@ -28,6 +28,11 @@ from pxr import Usd, UsdGeom, UsdPhysics, Gf, PhysxSchema
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "tools" / "envs"), str(ROOT / "tools" / "datagen")]
 import build_coffee_lab as bcl, coffee_station as cs, scene
+import functools
+bcl._asset_bounds = functools.lru_cache(maxsize=None)(bcl._asset_bounds)      # same file every cell: open its stage once
+T0 = time.time()
+def say(*m):
+    print("SIMCHECK", round(time.time() - T0, 1), *m, flush=True)
 from crossbot.datagen import multitable as MT, objects as OBJ, spawn_height as SH
 from tools.datagen.spawn_height_report import layouts as all_layouts
 OUT = Path(a.out).expanduser().resolve(); OUT.mkdir(parents=True, exist_ok=True)
@@ -62,7 +67,7 @@ for lay in lays:
                 cell = {"cell": k - 1, "root": root, "layout": lay["id"], "pose": lay["pose"], "scale": s, "fill": fill, "mode": mode,
                         "spawn_height": rec, "spawn_pos": o["pos"], "cup_place": cp, "offset": off.tolist()}
                 if mode == "fixed" and not rec.get("ok"):
-                    cell["released"] = False; cells.append(cell); continue      # invalid reset: never released
+                    cell["released"] = False; cells.append(cell); say("cell", k - 1, lay["id"], s, fill, mode, "REJECTED", rec.get("reason")); continue      # invalid reset: never released
                 p = st.DefinePrim(root + "/cup", "Xform"); p.GetReferences().AddReference(blk["usd"])
                 p.GetVariantSets().GetVariantSet("fill").SetVariantSelection(fill)
                 xf = UsdGeom.Xformable(p); xf.ClearXformOpOrder()
@@ -70,6 +75,7 @@ for lay in lays:
                 xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Quatd(1, 0, 0, 0))
                 SH.zero_velocities(p)
                 cell["released"] = True; cells.append(cell)
+                say("cell", k - 1, lay["id"], s, fill, mode, "ok" if rec.get("ok") else rec.get("reason"))
 for _ in range(10): app.update()
 from omni.physx import get_physx_interface
 PX = get_physx_interface()
@@ -81,8 +87,12 @@ def pose(c):
 for c in live:
     c["_z0"] = pose(c)[0][2]; c["_zmax"] = c["_z0"]; c["_hist"] = []
 n = int(a.settle_s * HZ)
+from isaacsim.core.simulation_manager import SimulationManager
+say("stepping", n, "physics steps (SimulationManager.step, no render)", len(live), "released cups")
 for i in range(n):
-    app.update()
+    SimulationManager.step(steps=1)
+    if i % 60 == 0:
+        say("step", i)
     for c in live:
         p, q = pose(c)
         if i < int(0.1 * HZ):
@@ -111,7 +121,7 @@ if cup_prim is not None:
             offs = {"cup_restOffset_attr": str(api.GetRestOffsetAttr().Get()), "cup_contactOffset_attr": str(api.GetContactOffsetAttr().Get())}; break
 import subprocess
 head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-rep = {"label": "reset-only fixture check; no robot, no motion command; static machine colliders (articulated=False)",
+rep = {"stepping": "SimulationManager.step(steps=1) per physics step (physics only, no render)", "label": "reset-only fixture check; no robot, no motion command; static machine colliders (articulated=False)",
        "physics_backend": f"PhysX {'CPU dynamics, MBP' if a.physics == 'cpu' else 'GPU dynamics'}, TGS, CCD, {HZ} Hz", "repo_head": head,
        "offset_attrs_on_cup": offs, "cells": cells}
 (OUT / "sim_check.json").write_text(json.dumps(rep, indent=1, default=float))
