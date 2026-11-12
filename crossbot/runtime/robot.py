@@ -95,12 +95,39 @@ class GuardedBody:
     def observe_full(self) -> Dict[str, Any]:
         f = getattr(self.b, "observe_full", None)
         obs = f() if f else self.b.observe()
-        t = self.clock()
+        self.ingest(obs, obs.get("facts", []))
+        return obs
+
+    def ingest(self, obs: Dict[str, Any], facts, extra_evidence=()) -> int:
+        """Write a backend observation to shared memory with the BACKEND's provenance, never relabelled.
+        * privileged backends (simulator state): source is always 'privileged_sim', whatever the observation says; time is
+          the runtime receipt clock only if the contract declares stamp_policy='receipt_clock' (labelled), else its stamp.
+        * other backends: every fact needs a source and a measurement stamp (fact-level or observation-level, adapter clock
+          already mapped to unix time); otherwise nothing is written and the refusal is recorded."""
+        contract = dict(getattr(self.b, "contract", {}) or {})
+        privileged = bool(contract.get("privileged"))
+        written, refused = 0, []
         for e in obs.get("entities", []):
             self.canvas.g.add_entity(**e)
-        for x in obs.get("facts", []):
-            self.canvas.g.assert_fact(x["subject"], x["predicate"], x["obj"], t, observer=self.r, source="perception")
-        return obs
+        for x in facts:
+            src = x.get("source") or obs.get("source")
+            stamp = x.get("stamp", obs.get("stamp"))
+            prov = x.get("provenance") or obs.get("provenance")
+            if privileged:
+                src = "privileged_sim"
+                if contract.get("stamp_policy") == "receipt_clock":
+                    stamp, prov = self.clock(), f"receipt_clock; {prov or contract.get('backend', 'privileged backend')}"
+            if not src or stamp is None or not prov:
+                refused.append(x.get("predicate")); continue
+            ev = [f"provenance:{prov}"] + list(extra_evidence)
+            self.canvas.g.assert_fact(x["subject"], x["predicate"], x["obj"], float(stamp), observer=x.get("observer") or obs.get("observer") or self.r,
+                                      source=src, evidence=ev)
+            written += 1
+        if refused:
+            self.state.d.setdefault("refused_observations", []).append({"t": self.clock(), "n": len(refused),
+                                                                         "reason": "missing source, stamp or provenance"})
+            self.state.save()
+        return written
 
     def stop(self):
         stop = getattr(self.b, "safe_stop", None) or getattr(self.b, "stop", None)
@@ -130,12 +157,7 @@ class GuardedBody:
                                                 reason=out.get("failure_reason"))
             self.state.save()
         if out.get("success") and (step.get("action") in OBSERVE_SKILLS):
-            t = self.clock()
-            for e in out.get("entities", []):
-                self.canvas.g.add_entity(**e)
-            for f in out.get("seen_facts", []) or out.get("facts", []):
-                self.canvas.g.assert_fact(f["subject"], f["predicate"], f["obj"], t, observer=self.r, source="perception",
-                                          evidence=list(out.get("evidence", [])))
+            self.ingest(out, out.get("seen_facts", []) or out.get("facts", []), extra_evidence=list(out.get("evidence", [])))
         return out
 
 
@@ -167,6 +189,8 @@ class RobotRuntime:
             raise ValueError("deployment runtime refuses a privileged simulator backend (ground-truth state); "
                              "use privileged_evaluation only for labelled protocol tests")
         self.execution_mode = execution_mode
+        import threading
+        self._wake = threading.Event()
         self.fallback, self.step_timeout_s, self.min_confidence = fallback, step_timeout_s, min_confidence
         if fallback is not None:
             require_backend(body, "code-as-policy fallback")
@@ -280,6 +304,13 @@ class RobotRuntime:
             self.state.save()
 
     # ---------------- main loop ----------------
+    def wake(self):
+        """Wake the loop early (e.g. from a handover notifier). Wake-up only: the log is still the source of truth."""
+        self._wake.set()
+
+    def wait(self, timeout_s: float):
+        self._wake.wait(timeout_s); self._wake.clear()
+
     def tick(self) -> str:
         if self.state.d.get("blocked"):
             return "blocked"
@@ -731,10 +762,10 @@ def main(argv=None):
     t0 = time.time()
     while not stop["v"] and time.time() - t0 < a.max_s:
         try:
-            if rt.tick() == "idle":
-                time.sleep(a.tick_s)
+            if rt.tick() in ("idle", "blocked"):
+                rt.wait(a.tick_s)
         except Exception as e:                              # a robot's own error never stops the others; keep going
-            rt.note("error", reason=f"{type(e).__name__}: {e}", tb=traceback.format_exc()[-1500:]); time.sleep(a.tick_s)
+            rt.note("error", reason=f"{type(e).__name__}: {e}", tb=traceback.format_exc()[-1500:]); rt.wait(a.tick_s)
     rt.note("offline")
 
 

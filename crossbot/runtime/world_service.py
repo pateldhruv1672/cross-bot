@@ -102,7 +102,7 @@ class WorldServer:
 class WorldClient:
     """A robot's body handle: observe() / execute(step) for ONE robot. The symbolic world reports ground-truth facts:
     this backend is privileged and is accepted only in a labelled privileged_evaluation runtime."""
-    contract = {"backend": "symbolic_world", "privileged": True, "purpose": "protocol tests only"}
+    contract = {"backend": "symbolic_world", "privileged": True, "purpose": "protocol tests only", "stamp_policy": "receipt_clock"}
     def __init__(self, address, authkey: bytes, robot: str):
         self.address, self.key, self.robot = tuple(address), authkey, robot
         self.conn = None

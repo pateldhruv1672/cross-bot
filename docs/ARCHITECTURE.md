@@ -244,3 +244,18 @@ navigation path must not call `SymbolicWorld.approach_pose`. Tests: `test_region
 Known, not fixed here: prior actuation is rejected even when the effect is already done, so such a task can be
 claimed and rejected repeatedly until an operator reconciles it; `RetryGuard` does not wrap fallback commands;
 `ActuatorGate.mark_reconciled` (PR #57) will replace per-command re-verification after #57 merges.
+
+
+### Integration review fixes (2026-11-12, round 3)
+
+* **Observation provenance (B4).** `GuardedBody.ingest` writes backend observations with the backend's own source,
+  observer, measurement stamp and provenance. A privileged backend's facts are always stored as `source=privileged_sim`,
+  never relabelled as perception; it may use the runtime receipt clock only if its contract declares
+  `stamp_policy: receipt_clock` (labelled in the fact evidence). A non-privileged backend fact with no source, stamp or
+  provenance is refused and counted locally. Adapters map their sensor clock to unix time before reporting a stamp.
+  Tests: `test_privileged_observation_keeps_privileged_provenance`, `test_unprivileged_observation_without_stamp_or_provenance_is_refused`.
+* **Stop acknowledgment (B3).** The runtime's `GuardedBody.stop` already requires `acknowledged` from a dict reply; the
+  canonical `stop_acknowledged()` helper is being added to `crossbot/agent/actuation.py` by agent_safety. After it merges,
+  this PR rebases and `GuardedBody.stop` uses that helper only (one rule, no bool fallback).
+* **Wake hook (N3).** `RobotRuntime.wake()` interrupts the idle wait; a notifier can call it. The event log stays the
+  source of truth.

@@ -24,7 +24,7 @@ class Body:
     contract = {"backend": "symbolic_world_in_process", "privileged": True, "purpose": "protocol tests only",
                 "capabilities": ["single_actuator_owner", "safe_stop_ack", "session_fencing", "observe_full",
                                  "ambiguous_outcome_reconciliation"],
-                "clock": "symbolic_world_t (privileged_evaluation only)"}
+                "clock": "symbolic_world_t (privileged_evaluation only)", "stamp_policy": "receipt_clock"}
 
     def now(self):
         return self.w.t
@@ -631,3 +631,39 @@ def test_restart_without_backend_readiness_blocks_instead_of_exiting(fleet):
     f.log.get = lambda tid: {"task_id": tid, "claimed_by": "xarm7_bimanual", "claim_token": "tok#1", "status": "in_progress"}
     rt.start()
     assert rt.state.d.get("blocked") and rt.tick() == "blocked"
+
+
+def test_privileged_observation_keeps_privileged_provenance(fleet):
+    f = fleet(robots=("go2",))
+    rt = f.rts["go2"]
+    rt.body.b.observe_full = lambda: {"source": "perception", "entities": [],
+                                      "facts": [{"subject": "guest_9", "predicate": "sitting_at", "obj": "table_b"}]}
+    rt.body.observe_full()
+    fact = f.canvas.g.current("guest_9", "sitting_at")
+    assert fact is not None and fact.source == "privileged_sim"
+    assert any(str(e).startswith("provenance:receipt_clock") for e in fact.evidence)
+
+
+def test_unprivileged_observation_without_stamp_or_provenance_is_refused(fleet):
+    f = fleet(robots=("go2",))
+    rt = f.rts["go2"]; body = rt.body.b
+    body.contract = {"backend": "real_adapter_fixture", "privileged": False, "capabilities": []}
+    body.observe_full = lambda: {"source": "perception", "entities": [],
+                                 "facts": [{"subject": "guest_8", "predicate": "sitting_at", "obj": "table_b"}]}
+    rt.body.observe_full()
+    assert f.canvas.g.current("guest_8", "sitting_at") is None
+    assert rt.state.d["refused_observations"][-1]["n"] == 1
+    body.observe_full = lambda: {"source": "perception", "provenance": "go2/head_d435i sam3", "entities": [],
+                                 "facts": [{"subject": "guest_8", "predicate": "sitting_at", "obj": "table_b", "stamp": 1.0e9 - 5}]}
+    rt.body.observe_full()
+    fact = f.canvas.g.current("guest_8", "sitting_at")
+    assert fact is not None and fact.source == "perception" and fact.valid_from == 1.0e9 - 5
+
+
+def test_wake_interrupts_the_idle_wait(fleet):
+    import threading
+    f = fleet(robots=("go2",))
+    rt = f.rts["go2"]
+    threading.Timer(0.05, rt.wake).start()
+    t0 = time.monotonic(); rt.wait(5.0)
+    assert time.monotonic() - t0 < 2.0
