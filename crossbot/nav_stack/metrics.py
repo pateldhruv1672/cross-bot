@@ -42,6 +42,40 @@ def waypoint_report(traj_xy: np.ndarray, waypoints_xy: np.ndarray, tol: float) -
     return out
 
 
+def ordered_waypoint_report(trajectory: np.ndarray, waypoints_xy: np.ndarray, tol: float) -> List[Dict]:
+    """Strict ordered arrival (evaluation, ground truth). trajectory rows [t, x, y, ...].
+
+    Waypoint k is reached IN ORDER at the first sample within `tol` that comes at or after the sample where waypoint k-1
+    was reached in order (k = 0: from the start). If an earlier waypoint is never reached in order, the later ones are not
+    reached in order either. Also reported: the closest approach over the whole run (any order) and whether the waypoint
+    was only visited out of order (live8: wp2 passed at 0.073 m before wp1, then missed by 0.266 m after wp1)."""
+    run = np.asarray(trajectory, float)
+    out, start, ok = [], 0, True
+    for w in np.asarray(waypoints_xy, float)[:, :2]:
+        d_all = np.linalg.norm(run[:, 1:3] - w, axis=1) if len(run) else np.zeros(0)
+        any_i = int(np.argmin(d_all)) if len(d_all) else None
+        rec = {"min_dist_any": float(d_all[any_i]) if any_i is not None else float("inf"),
+               "t_closest_any": float(run[any_i, 0]) if any_i is not None else None,
+               "reached_any_order": bool(len(d_all) and d_all[any_i] <= tol)}
+        seg = d_all[start:]
+        if ok and len(seg):
+            j = int(np.argmin(seg))
+            rec["min_dist"] = float(seg[j])                         # closest approach after the previous in-order arrival
+            hit = np.nonzero(seg <= tol)[0]
+            if len(hit):
+                start += int(hit[0])
+                rec.update(reached=True, t_reached=float(run[start, 0]))
+            else:
+                ok = False
+                rec.update(reached=False, t_reached=None)
+        else:
+            ok = False
+            rec.update(min_dist=float("inf") if not len(seg) else float(seg.min()), reached=False, t_reached=None)
+        rec["visited_out_of_order_only"] = bool(rec["reached_any_order"] and not rec["reached"])
+        out.append(rec)
+    return out
+
+
 def occupied_points(grid: np.ndarray, resolution: float, origin_xy: Sequence[float], origin_yaw: float = 0.0, thresh: int = 65) -> np.ndarray:
     """Centres (N, 2) of occupied cells of a nav_msgs/OccupancyGrid (row-major, row 0 at origin) in the grid's frame."""
     iy, ix = np.nonzero(np.asarray(grid) >= thresh)
@@ -87,7 +121,7 @@ def mission_evidence(trajectory, waypoints, tolerance, nav_succeeded, missed_way
     if collisions is not None and (not isinstance(collisions, (int, np.integer)) or collisions < 0):
         raise ValueError("collisions must be a nonnegative count or None")
     has_gt = bool(len(run))
-    rep = waypoint_report(run[:,1:3], wps[:,:2], tolerance) if has_gt else [
+    rep = ordered_waypoint_report(run, wps[:,:2], tolerance) if has_gt else [
         {"min_dist": None, "reached": None} for _ in wps]
     action_ok = bool(nav_succeeded and not missed_waypoints)
     missing = ([] if has_gt else ["ground_truth_odometry_during_mission"])
@@ -102,6 +136,8 @@ def mission_evidence(trajectory, waypoints, tolerance, nav_succeeded, missed_way
         "verification": verification,
         "missing_evidence": missing,
         "success": verification == "passed",
+        "waypoints_in_order": bool(has_gt and all(x["reached"] for x in rep)),
+        "waypoint_rule": "strict order: each waypoint within tolerance at or after the previous waypoint's first in-order arrival (ground truth)",
         "waypoints": [{"world": w.tolist(), **r} for w,r in zip(wps,rep)],
         "collisions": int(collisions) if collisions is not None else None,
         "path_length_m": round(path_length(run[:,1:3]),3) if has_gt else None,

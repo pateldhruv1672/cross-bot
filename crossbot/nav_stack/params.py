@@ -264,11 +264,20 @@ class _NoAliasDumper(yaml.SafeDumper):
 # basis (docs/PILOT_INTEGRATION.md, go2_sim_shaper): forward effective from 0.25 m/s, right turns from 0.30 rad/s, backward
 # and left in-place turns not effective. live7b: both waypoints reached by ground truth, but the yaw goal (0.3 rad) was
 # never met (needed left turns; GoalAngle/PreferForward critics turned the robot right, the shaper's 5x vx boost made it
-# overshoot) -> 14.7 m of loops. Overlay: position-only arrival (xy 0.25 m = mission tolerance, yaw ignored), no
+# overshoot) -> 14.7 m of loops. Overlay: position-only arrival (xy SIM_ARRIVAL_XY_TOL_M, yaw ignored), no
 # backward motion, a slower approach band just above the 0.25 m/s minimum, no goal-heading critic.
+# Arrival tolerance vs evaluation: Nav2 checks arrival on its ESTIMATED pose, the mission evaluator on ground truth with
+# SIM_EVAL_TOLERANCE_M. live8 (overlay xy 0.25 = evaluation tolerance): Nav2 accepted wp2 at an estimate 0.23 m away while
+# ground truth was 0.266 m away. live8 SLAM position error p95 0.076 m (median 0.031, max 0.24 m): 0.15 + 0.076 = 0.226
+# < 0.25, i.e. an estimate-based arrival is inside the evaluation tolerance whenever the error is at or below its p95 (not
+# guaranteed above it: max 0.24 m). Still above the controller's step at the 0.25 m/s shaper minimum (0.0125 m per 20 Hz
+# cycle) so the goal checker can trigger without oscillating.
+SIM_EVAL_TOLERANCE_M = 0.25
+SIM_ARRIVAL_XY_TOL_M = 0.15
+LIVE8_SLAM_ERR_P95_M = 0.076
 SIM_SURROGATE_OVERLAY = {
     "controller_server": {"ros__parameters": {
-        "general_goal_checker": {"xy_goal_tolerance": 0.25, "yaw_goal_tolerance": 3.15},
+        "general_goal_checker": {"xy_goal_tolerance": SIM_ARRIVAL_XY_TOL_M, "yaw_goal_tolerance": 3.15},
         "FollowPath": {"vx_max": 0.30, "vx_min": 0.0, "wz_max": 0.6, "GoalAngleCritic": {"enabled": False}}}},
     "velocity_smoother": {"ros__parameters": {"max_velocity": [0.30, 0.30, 0.6], "min_velocity": [0.0, -0.30, -0.6]}},
 }

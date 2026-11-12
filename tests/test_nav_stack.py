@@ -354,7 +354,10 @@ def test_sim_surrogate_overlay_is_separate_and_only_relaxes_the_sim_goal_approac
     assert set(o) == {"controller_server", "velocity_smoother"}
     fp = o["controller_server"]["ros__parameters"]["FollowPath"]
     assert fp["vx_min"] == 0.0 and 0.25 <= fp["vx_max"] <= 0.3 and fp["wz_max"] >= 0.3      # above the measured minima
-    assert o["controller_server"]["ros__parameters"]["general_goal_checker"]["xy_goal_tolerance"] <= 0.25
+    xy = o["controller_server"]["ros__parameters"]["general_goal_checker"]["xy_goal_tolerance"]
+    # estimate-based arrival must sit inside the ground-truth evaluation tolerance at the measured SLAM error p95 (live8)
+    assert xy + params.LIVE8_SLAM_ERR_P95_M < params.SIM_EVAL_TOLERANCE_M and xy == 0.15
+    assert xy > 0.25 / 20.0                                            # > one 20 Hz controller step at the 0.25 m/s minimum
     # nothing in the overlay touches the safety chain (collision_monitor, scan guard, slam)
     assert "collision_monitor" not in o and "slam_toolbox" not in o
 
@@ -373,3 +376,23 @@ def test_scan_guard_previous_session_slam_republishing_keeps_it_closed_until_it_
         states.append(g.evaluate(t)); t = round(t + 0.1, 3)
     assert all(s["state"] != "ok" for s in states if s["t"] < 2.5)
     assert states[-1]["state"] == "ok" and g.slam_stamp < 5.0 and g.future_rejected == 15
+
+
+def test_ordered_waypoint_report_strict_order_and_out_of_order_visits():
+    from crossbot.nav_stack.metrics import mission_evidence, ordered_waypoint_report
+    # live8-like: pass wp2 (1,-1) first, then reach wp1 (1,0), then stop 0.27 m short of wp2
+    traj = np.array([[0, 0, 0], [1, 1, -1], [2, 0.5, -0.5], [3, 1, 0], [4, 1, -0.5], [5, 1, -0.73]], float)
+    traj = np.c_[traj, np.zeros(len(traj))]
+    rep = ordered_waypoint_report(traj, np.array([[1, 0], [1, -1]]), 0.25)
+    assert rep[0]["reached"] and rep[0]["t_reached"] == 3.0
+    assert not rep[1]["reached"] and rep[1]["min_dist"] == pytest.approx(0.27) and rep[1]["visited_out_of_order_only"]
+    assert rep[1]["reached_any_order"] and rep[1]["t_closest_any"] == 1.0
+    ev = mission_evidence(traj, [[1, 0, 0], [1, -1, 0]], 0.25, True, [], 0)
+    assert ev["verification"] == "failed" and not ev["waypoints_in_order"]           # Nav2 SUCCEEDED is not enough
+    ok = np.c_[np.array([[0, 0, 0], [1, 1, 0], [2, 1, -1]], float), np.zeros(3)]
+    ev = mission_evidence(ok, [[1, 0, 0], [1, -1, 0]], 0.25, True, [], 0)
+    assert ev["verification"] == "passed" and ev["waypoints_in_order"]
+    # a never-reached earlier waypoint makes later arrivals not in order
+    rep = ordered_waypoint_report(np.c_[np.array([[0, 5, 5], [1, 1, -1]], float), np.zeros(2)], np.array([[1, 0], [1, -1]]), 0.25)
+    assert not rep[0]["reached"] and not rep[1]["reached"] and rep[1]["visited_out_of_order_only"]
+
