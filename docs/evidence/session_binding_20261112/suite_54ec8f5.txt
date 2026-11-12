@@ -1,0 +1,15 @@
+HEAD 54ec8f5c9ced6dbf93431eabe47e23bfec3a70a5 (clean: 0 dirty entries) 2026-11-12T04:50:52-08:00
+CMD: CROSSBOT_NEO4J_TEST_ENV=~/.config/crossbot/crossbot-neo4j-test-safety.env systemd-run --user --scope -p MemoryMax=6G -p MemorySwapMax=0 env -u PYTHONPATH -u AMENT_PREFIX_PATH ~/Dhruv/xarm_bimanual/.venv_crossbot/bin/python -m pytest -q -rs -p no:cacheprovider tests envs/coffee_lab/tests  (disposable crossbot-neo4j-test-safety 127.0.0.1:7699)
+Running as unit: run-r8fac63516dc74240a15633945829ba9c.scope; invocation ID: 519bf9df74d345bd9ef44ce7eaa21e93
+........................................................................ [ 18%]
+...................s.................................................... [ 37%]
+........................................................................ [ 56%]
+........................................................................ [ 75%]
+........................s...s........................................... [ 94%]
+.....................                                                    [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_cosmos_client.py:63: live endpoint test is opt-in
+SKIPPED [1] tests/test_sensors.py:174: could not import 'unitree_hg.msg': No module named 'unitree_hg'
+SKIPPED [1] tests/test_sensors.py:234: could not import 'kiss_icp': No module named 'kiss_icp'
+378 passed, 3 skipped in 160.90s (0:02:40)
+EXIT 0
