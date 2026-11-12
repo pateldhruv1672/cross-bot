@@ -1,7 +1,7 @@
 # Memory, retrieval and agents
 
 How Cross-Bot's robots remember, retrieve and act, which published work each part comes from, and how retrieval is
-benchmarked. Code: `crossbot/`. Tests: `tests/test_crossbot.py`. Benchmark: `crossbot/bench/`, configs in `configs/bench/`.
+benchmarked. Code: `crossbot/`. Tests: `tests/test_crossbot.py`, `tests/test_memory_spatial.py`, `tests/test_memory_neo4j.py` (needs `tools/memory/neo4j_service.sh test-start`). Benchmark: `crossbot/bench/`, configs in `configs/bench/`.
 
 ## Architecture
 
@@ -21,17 +21,173 @@ flowchart TB
 
 | Layer | What | Where |
 |---|---|---|
-| Agent loop | LangGraph `StateGraph`, identical for all robots; optional SQLite checkpointing to resume a run | `crossbot/agent/graph.py` |
+| Agent loop | LangGraph `StateGraph`, identical for all robots; any LangGraph checkpointer can be passed to `build()` (no SQLite dependency) | `crossbot/agent/graph.py` |
 | Body | One AgentCanvas graph per robot system; only the bridge node differs (`graph_diff` = adaptation cost) | `crossbot/bodies/agentcanvas_body.py` |
-| Memory store | Temporal property graph: facts with validity intervals, provenance, world vs body scope; append-only SQLite log | `crossbot/memory/graph.py` |
+| Memory store | **Neo4j 5.26** property graph on the DGX Spark: reified temporal facts, HNSW vector + full-text indexes, cartesian-3d points (map frame); Python facade `MemoryGraph(store, namespace)` | `crossbot/memory/store_neo4j.py`, `graph.py` |
+| Spatial memory | Map-frame observations (frame-checked, with covariance), Kalman pose fusion, relocation gate, located_in from region footprints, OCC4M-style possibly_moved | `crossbot/memory/spatial.py` |
+| Layout priors | Coffee-lab semantic map imported as `source='layout'` facts and pose priors | `crossbot/memory/layout.py`, `tools/memory/load_coffee_lab.py` |
 | Shared memory | Shared canvas: merge of all robots' facts, `locked` promotion rule, cross-body transfer verdicts, task ledger | `crossbot/memory/canvas.py` |
-| Retrieval | GraphRAG (entity linking + time-aware graph walk + relation awareness); baselines BM25, dense, hybrid, temporal | `crossbot/retrieval/` |
+| Retrieval | GraphRAG (entity linking + time-aware graph walk + relation awareness), in Neo4j via `neo4j-graphrag` hybrid seed search + Cypher expansion; baselines BM25, dense, hybrid, temporal (in Neo4j and in-process) | `crossbot/retrieval/` |
 | Visual evidence | MessyMem two-stage keyframe selection over the retrieved facts' evidence | `crossbot/memory/retriever.py`, `keyframes.py` |
 | Learning from doing | MessyMem interaction analyzer (failed grasp vs locked, contents, outcomes) | `crossbot/memory/analyzer.py` |
 | Interactive navigation | MessyNav affordance reasoner (can / should move), planner, VLM pointing + depth grounding | `crossbot/nav/` |
 | Capabilities | Per-robot manifests written into prompts and used for transfer verdicts | `crossbot/robots/manifests.py` |
 
 Diagram sources (Mermaid): `docs/diagrams/implementation_status.mmd` (done vs pending), `model.mmd` (one robot, components by paper), `paper_strategies.mmd` (paper -> strategy -> experiment E-Mem, E1-E9). The same diagrams are in the Google Doc review (2026-11-11 section).
+
+## Storage: Neo4j graph memory (replaces the SQLite op log, 2026-11-11)
+
+User requirement (2026-11-11 23:04): no SQLite; graph-based memory with vector search. The canonical store is
+**Neo4j 5.26.33 Community** (Docker `neo4j:5.26.33-community`, arm64) on the DGX Spark. Every robot reads and writes
+the same graph over Tailscale; `MemoryGraph` keeps an in-process mirror of its namespace for fast agent reads.
+
+| | |
+|---|---|
+| Service | container `crossbot-neo4j`, restart unless-stopped, bolt `127.0.0.1:7687` and `100.104.2.79:7687` (Tailscale) only, browser `127.0.0.1:7474` only; heap 3 GB, page cache 2 GB; data `~/Dhruv/neo4j/data` |
+| Credentials | generated into `~/.config/crossbot/neo4j.env` (Spark, 600) and copied to `~/.crossbot/neo4j.env` (laptop, user-only ACL); never in git or logs |
+| Operations | `tools/memory/neo4j_service.sh start / stop / status / backup` (Community = offline dump, brief downtime) and `test-start / test-stop` (disposable tmpfs container on `127.0.0.1:7688` for tests and benchmarks) |
+| Namespaces | `shared` (canvas + layout priors), `robot:<id>` (local memory), `bench:*` / `test:*` (the only ones `wipe_namespace` accepts) |
+| Laptop check | `neo4j` driver from a user venv (`~/.crossbot/venv_neo4j`, not Isaac's Python): connect 0.07 s, median round trip 40 ms over the DERP relay, wrong password rejected, port 7474 not reachable |
+
+### Schema
+
+```mermaid
+flowchart LR
+  F[":Fact<br/>predicate, value / obj_json<br/>valid_from, valid_to, superseded_by<br/>observer, confidence, source<br/>scope, body, capability_context<br/>evidence, text, embedding"]
+  S[":Entity:Object|Fixture|Door|Person|Place|Robot|Event|Task|Step|Keyframe<br/>id, label, aliases, attrs, text, embedding<br/>position point(cartesian-3d, map), pos_cov, extent<br/>n_obs, last_seen, pose_confidence, presence<br/>Place: footprint polygon, bbox, z_range"]
+  O[":Entity (object of the fact)"]
+  OB[":Observation<br/>robot, sensor, stamp, frame_id = map, source_frame<br/>position point, cov, orientation, extent<br/>label, score, track_id, identity_confidence, model"]
+  PS[":PoseSegment<br/>closed pose history"]
+  KF[":Keyframe"]
+  F -- SUBJECT --> S
+  F -- OBJECT --> O
+  S -. "ON / INSIDE / LOCATED_IN / HELD_BY / SITTING_AT / CONNECTS / PART_OF / NEXT / TARGET<br/>{fact_id} current-state edges, same transaction" .-> O
+  OB -- OF --> S
+  OB -- EVIDENCE --> KF
+  PS -- OF --> S
+  LT[":LedgerTask"] -- HAS_STEP --> LS[":LedgerStep<br/>status, evidence, history"]
+```
+
+Constraints and indexes (created idempotently by `Neo4jStore.ensure_schema`): uniqueness on `(ns, id)` for Entity,
+Fact, Observation, LedgerTask; range indexes on Fact `(ns, predicate)`, `(ns, valid_from)`, Entity `(ns, type)`,
+Observation `(ns, stamp)`; point indexes on Entity and Observation `position`; full-text indexes
+`crossbot_fact_text`, `crossbot_entity_text`; HNSW cosine vector indexes `crossbot_fact_vec`, `crossbot_entity_vec`,
+`crossbot_keyframe_vec` (384 d, BAAI/bge-small-en-v1.5 via fastembed; model name and text hash stored per node, so
+embeddings are recomputed only when a fact's text changes, e.g. when it is closed).
+
+**Temporal semantics, enforced in one transaction.** `assert_fact` locks the subject node, reads its open facts and
+applies `decide_assert` (the same function the in-memory graph uses): a functional predicate closes the previous
+value (`valid_to`, `superseded_by`); the location group (`located_in, on, inside, held_by, sitting_at`) is mutually
+exclusive; the same value re-observed extends the fact (evidence, `also_observed_by`); a late-arriving older value is
+stored already closed (found by the 8-writer concurrency test: without it a subject could hold two current
+locations). Current-state edges are created and deleted in the same transaction, so `MATCH (cup)-[:ON]->(x)` is
+always the current answer and history stays in the reified facts.
+
+### Spatial model
+
+- **Frames.** Every stored position is in `map` (coffee lab: origin SW interior floor corner, +x east, +y north, z up,
+  metres). `ingest_observation(obs, transform)` requires `Transform(parent='map', child=obs.frame_id)` for any other
+  frame and raises `FrameError` otherwise; the transform's stamp must be within 0.1 s of the observation.
+- **Observations.** The perception -> memory contract v1 (`spatial.ObjectObservation`, Firebase
+  `pilot/interfaces/perceptionMemory`): robot, sensor, stamp, frame, position, mandatory covariance or std, optional
+  orientation and extent, label, score, track id, global entity id + identity confidence, evidence ids, model. An
+  identity below 0.5 confidence becomes a separate candidate entity; it is never merged silently.
+- **Fusion.** Static-object Kalman update with full 3x3 covariance; a chi-square gate (99.9 %, 3 dof) plus a 0.15 m
+  minimum move detects relocation: the old estimate becomes a `:PoseSegment`, the old location fact is closed.
+- **Regions.** Places carry polygon footprints; `located_in` is the smallest region containing the fused position,
+  asserted only when it contradicts the current containment chain or after a relocation (a cup on a tray keeps
+  `on tray`). Queries: `nearest(position)` = Cypher `point.distance` over the point index; `entities_in(region)` =
+  `point.withinBBox` prefilter + polygon test.
+- **Negative evidence (OCC4M-style).** `ingest_view(ViewObservation)` (camera pose, FOV, range, seen and occluded
+  ids): an estimate inside the frustum that was neither detected nor occluded loses confidence (x0.5 per miss):
+  `presence = possibly_moved`, then `missing` below 0.2, written as facts by the observing robot (cross-robot). A
+  later detection sets `presence = confirmed`. Depth occlusion is the perception side's job.
+- **Layout priors.** `tools/memory/load_coffee_lab.py` reads the semantic map at run time into `shared` with
+  `source='layout'`, confidence 0.6 (0.5 where a door's far side is inferred: the map has no "leads to" field, so
+  storage/fire-exit/corridor come from door labels and the main entrance -> corridor from the user's photo). Poses are
+  priors (`presence = layout`, `n_obs = 0`) replaced by the first real observation. People are not imported.
+
+Example (live store, 2026-11-11): *where is the tray pickup and which door leads to the corridor?*
+
+```cypher
+MATCH (tp:Entity {ns:'shared', id:'tray_pickup'})-[:LOCATED_IN]->(area:Place)
+MATCH (d:Door {ns:'shared'})-[:CONNECTS]->(:Place {ns:'shared', id:'corridor'})
+RETURN tp.label, tp.position, area.id, d.id, d.position, point.distance(tp.position, d.position) AS dist ORDER BY dist
+```
+```
+tray pickup spot  (5.40, 10.98, 0.90)  coffee_station  side_door      (6.706, 6.40, 1.067)  4.77 m  source layout, conf 0.5
+tray pickup spot  (5.40, 10.98, 0.90)  coffee_station  main_entrance  (1.45, 0.00, 1.067)  11.67 m source layout, conf 0.5
+```
+
+### Retrieval pipeline on Neo4j (`crossbot/retrieval/neo4j_retrievers.py`)
+
+```mermaid
+flowchart LR
+  Q[query] --> E[bge-small embedding] & L[stop-word tokens, Lucene-escaped]
+  E & L --> H["neo4j-graphrag HybridCypherRetriever<br/>entity vector + full-text index, ns filter"]
+  H --> SL["seed linking: 0.55 hybrid + 0.30 cosine + name mention"]
+  SL --> C["Cypher expansion: facts of seeds (in + out), quantified-path containment chain,<br/>relational neighbours, NEXT chains; vector.similarity.cosine per fact"]
+  C --> RK["relation-aware x time-aware rerank<br/>(as-of time, previous version, events)"]
+  RK --> TOP["top-k facts + provenance"]
+```
+
+Baselines on the same stored data: `n4j_bm25` (Lucene BM25 full-text), `n4j_dense` (HNSW), `n4j_hybrid`
+(neo4j-graphrag HybridCypherRetriever, naive max-normalised fusion), `n4j_hybrid_rrf`, `n4j_temporal`.
+
+### Result on Neo4j (2026-11-11 23:38, DGX Spark, code c2b9b58 + the `--store` runner committed in 85fbf82, held-out seeds 10-12, 324 questions x 2 wordings)
+
+Each world was imported into Neo4j and **reloaded from Neo4j**; the in-process retrievers then ran on the reloaded
+graph. No retriever was tuned on these seeds (the Neo4j seed linker was checked on development seed 1 only).
+
+| retriever | hit@1 template / paraphrase | MRR | stale above gold | latency mean / p95 |
+|---|---|---|---|---|
+| BM25 in-process / **Neo4j full-text** | 0.438 / 0.426 · **0.494 / 0.481** | 0.629 / 0.620 · 0.657 / 0.653 | 0.421 · 0.372 | 0.04 ms · 2.9 ms / 5.3 ms |
+| dense in-process / **Neo4j HNSW** | 0.506 / 0.528 · **0.488 / 0.528** | 0.683 / 0.693 · 0.673 / 0.691 | 0.432 · 0.453 | 17 ms · 3.4 ms / 5 ms |
+| hybrid RRF in-process / Neo4j RRF | 0.494 / 0.472 · 0.537 / 0.534 | 0.679 / 0.662 · 0.704 / 0.699 | 0.428 · 0.393 | 0.2 ms · 10 ms / 14 ms |
+| neo4j-graphrag HybridCypherRetriever (naive) | 0.463 / 0.469 | 0.657 / 0.654 | 0.435 | 4.2 ms / 6 ms |
+| temporal rerank in-process / Neo4j | 0.858 / 0.781 · 0.870 / 0.799 | 0.898 / 0.824 · 0.903 / 0.837 | 0.000 / 0.056 both | 0.1 ms · 10 ms / 14 ms |
+| GraphRAG without time, in-process / Neo4j | 0.525 / 0.525 · 0.525 / 0.525 | 0.728 · 0.728 | 0.481 · 0.477 | 0.4 ms · 40 ms / 57 ms |
+| **GraphRAG time-aware, in-process / Neo4j** | 0.957 / 0.901 · **0.954 / 0.901** | 0.975 / 0.925 · **0.973 / 0.924** | 0.000 / 0.056 both | 0.4 ms · **40 ms / 57 ms** |
+
+The in-process retrievers on the Neo4j-reloaded graph reproduce the earlier result (fd89a21) exactly, except BM25
+template hit@1 0.441 -> 0.438 (one question; tie order). Neo4j GraphRAG differs from the reference by one template
+question (seed linking uses the hybrid index score instead of in-process IDF overlap).
+
+**Scale** (`configs/bench/scale.yaml`, seed 0, template wording, 2026-11-11 23:41):
+
+| facts | GraphRAG in-process hit@1 / median latency | Neo4j GraphRAG hit@1 / median / p95 latency | Neo4j temporal hit@1 / median |
+|---|---|---|---|
+| 417 | 0.953 / 0.4 ms | 0.944 / 41 ms / 58 ms | 0.822 / 9.5 ms |
+| 1,343 | 0.741 / 0.9 ms | 0.741 / 65 ms / 106 ms | 0.634 / 10.5 ms |
+| 3,859 | 0.856 / 7.9 ms | 0.856 / 151 ms / 314 ms | 0.802 / 15 ms |
+
+Run commands:
+
+```bash
+tools/memory/neo4j_service.sh test-start      # disposable test container :7688
+.venv_crossbot/bin/python -m crossbot.bench.run --config configs/bench/heldout.yaml --store ~/.config/crossbot/neo4j-test.env \
+  --retrievers bm25,dense,hybrid,temporal,graphrag_notemporal,graphrag,n4j_bm25,n4j_dense,n4j_hybrid,n4j_hybrid_rrf,n4j_temporal,n4j_graphrag_notemporal,n4j_graphrag --name neo4j
+.venv_crossbot/bin/python -m pytest -q tests/test_memory_neo4j.py tests/test_memory_spatial.py tests/test_crossbot.py
+```
+Summaries: `docs/results/bench_heldout_neo4j_2026-11-11.md`, `docs/results/bench_scale_neo4j_2026-11-11.md`.
+
+### Limits of the Neo4j memory (read before citing)
+
+- **Latency.** Neo4j GraphRAG issues 4-6 Cypher queries per question: 40 ms median on 400-fact worlds, 151 ms median /
+  314 ms p95 on 3.9k facts, measured on the Spark under load from other jobs; from the laptop add about 40 ms per
+  query round trip (DERP relay). Hub entities (rooms) pull every historical fact that points at them. Next steps:
+  push the walk into one Cypher query, prefilter incoming facts by validity at the walk time, cap hub fan-out.
+- **Vector index filtering.** Neo4j 5.26 vector and full-text queries are global; the namespace filter is applied
+  after an over-sampled top-k (x4). With many large namespaces in one database, recall can drop; benchmarks run on
+  the disposable container with one namespace at a time.
+- **Mirror.** `MemoryGraph` keeps an in-process mirror; another process's writes appear after `reload()` (the store
+  is consistent; the mirror can be stale). Writes always go through Neo4j transactions.
+- **Not verified end to end:** live perception (Isaac sensors -> SAM3 -> map-frame observations -> memory) is a later
+  integration step owned by the perception workstream; spatial tests use synthetic observations. Real association
+  errors (duplicate tracks, wrong identities) are not exercised.
+- **Layout priors** are a placeholder arrangement authored by the coffee_env workstream; door far sides are partly
+  inferred (see above). Fusion assumes static objects between observations; no motion model for carried objects.
+- Neo4j Community is GPLv3 (server image run unmodified); see `NOTICE.md`.
 
 ## Where each idea comes from, and what we changed
 
@@ -93,7 +249,7 @@ time is best on every question type. Full per-type table: `docs/results/bench_he
 **Limits (read before citing).**
 - Synthetic, templated world written by the same author as the retrievers; GraphRAG uses the same graph schema the
   generator writes. Real perception noise (wrong labels, duplicate tracks, missed associations) is absent.
-- Small memories (about 400 facts per world). `configs/bench/scale.yaml` runs longer deployments; not yet reported.
+- Small memories (about 400 facts per world). Scale results (up to 3.9k facts) are in the Neo4j section above.
 - Time intent is parsed by rules: paraphrases such as "prior to its last move" are missed (previous-location hit@1
   0.70 on paraphrases). Not patched against the held-out set; replace with a learned/LLM intent classifier and
   re-test on a NEW held-out set.
