@@ -718,3 +718,58 @@ The simulator harness (`docs/assets/perception/outlet_v2/harness/`) wires this p
 **4. Capture placement.**
 - `spark_isaac` is **not equivalent**. The Spark `datagen-pipeline` (`d8c655b`) differs from the laptop capture tree (`c1f6561` plus its uncommitted state): 43 files differ, 74 are Spark-only and 545 are laptop-only, including the simready station assets (`spark_vs_laptop_datagen.json`).
 - So the capture needs the laptop GPU exclusively, with both laptop slots free, and is never preempted. The integrity rule screens it before scoring.
+
+
+### Outlet v3 run 1 (2026-11-12 08:50–10:00): held-out verdict `not_ready_false_accepts_on_heldout`
+
+**Capture**
+- **GPU and slot checks before launch:** the slot registry was empty, no `kit.exe` was running, and the GPU used 14 MiB.
+- **Exclusive GPU:** I claimed both `laptop_isaac_1` and `laptop_isaac_2` at 08:50 (the second only as an exclusive hold) and released both at 10:00 when the run exited.
+- **Same scene as before:** `datagen-pipeline` `c1f6561` plus its uncommitted state, with `collect.py` unchanged.
+- **Shared planner, used unchanged:** `:18733` was neither restarted nor modified. It is `crossbot.datagen.curobo_service`, started 02:24 from Spark `datagen-pipeline` `d8c655b`; `curobo_service.py` sha256 `0212426d…` matches the laptop copy, and PAD is 5 mm.
+  - It **lacks** the coffee planner fixes (attach frame, 16-slot sphere cap, held-object waypoint collision, other-arm spheres).
+  - This capture carries **no held object**, so those limitations do not apply. Its results say nothing about held-object planning.
+- **Harness:** v3 at `f1e85e6`, prereg r3 sha `2e118506…`, with the joint-space home move. The capture recorded 288 frames, and all 290 manifest files verified on the Spark.
+
+**Viewpoint outcomes** (`capture_viewpoints.json`)
+
+| Outcome | Count |
+|---|---|
+| Recorded | 48 of 51 |
+| `infeasible_by_plan` | 2 (`he_r290_e-20_az+28`, `he_r310_e-17_az+22`) |
+| `tracking_failure` (excluded, not recorded) | 1 (`he_r330_e-8_az+40`) |
+| Joint-space home failed, then evaluation-only reset (logged) | 18 |
+
+**Render integrity**
+- Only my Isaac process and an unrelated `ChatGPT.exe` were on the GPU. Even so, the renderer logged 1,500 GPU-memory errors in bursts (08:55, 09:05–06, 09:22–23, 09:30–31, …).
+- The committed label-free rule voided 3 training and 4 held-out bursts. That left 15 training and 26 held-out viewpoints valid.
+
+**Training-only selection** (results frozen in commit `316fe9b` before any held-out frame was segmented)
+- The selected config is `C8_twin_tip|occl_off`.
+- On training: 56/63 visible frames within 10 mm, 0 wrong-location accepts, 0/180 negatives, 14 visible viewpoints.
+- C9 tied it; the pre-registered rule breaks ties toward the earlier, simpler candidate.
+
+**Held-out result** (verdict computed at `316fe9b`, no tuning)
+
+| Bar item | Required | Result |
+|---|---|---|
+| Visible frames within 10 mm | ≥ 80 % | **50/58 = 86.2 %** (errors 5.0–8.1 mm) |
+| Independent visible groups | ≥ 10 | **17**; none too close to training views |
+| Wrong-location accepts | 0 | **0** |
+| Negatives accepted | 0 | **2 of 316** → **not ready** |
+
+- **The two accepted negatives** are frames 96 (`he_r290_e1_az+38`) and 185 (`he_r290_e4_az+18`).
+  - The visibility check labels both `occluded`, while their burst neighbours are `partial`.
+  - The accepted poses are 8.3 mm and 6.1 mm from the outlet point.
+  - Visual inspection (`negative_accepts_overlay.jpg`) shows both spout tips clearly visible, with the outlet point a few mm below them in free air.
+  - So this is probably a limitation of the eval-only visibility check at near-horizontal elevations (+1° and +4°), not a wrong detection.
+- **This diagnosis does not change the result.** The pre-registered rule counts them as negatives, and nothing has been relabelled, re-scored or re-run.
+- **Fixing it would need a new pre-registration** of the visibility definition (for example, judge visibility on the spout-tip surfaces rather than the free-air point) and a fresh held-out capture.
+
+**Not established by this run**
+- Behaviour on the D00864 cup scene and on hardware.
+- Wrist-rate tracking.
+- Calibrated σ for the twin estimate (not assessed).
+- Any held-object planning.
+
+**Readiness stays OFF.**
