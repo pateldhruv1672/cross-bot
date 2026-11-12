@@ -716,3 +716,120 @@ R5 is reported with the hands still under the tray.
 - `runs/g1_tray/squat_release_dev25/` on the Spark: `trace.json` sha256 `8a8ecade…` (per tick for all three robots
   under unique keys: body and hand joints, commanded height, pelvis, tray, wrists in the tray frame, per-hand contact
   forces), `video.mp4` sha256 `76eb79e6…`, log sha256 `12bc971d…`.
+
+
+## After dev25: measured-state squat supervision, unload separation, GR00T height response (2026-11-12)
+
+No new release mission ran; dev26 has not started. The single simulation here is an isolated standing diagnostic with no
+tray, cups, manipulation or walking. Code: `a12b0c3` (local).
+
+### 1. Squat supervision on measured height (`tray.SquatMonitor`)
+dev25's guard measured descent from the commanded ramp. `SquatMonitor` uses only the **measured** pelvis height.
+- **Command limit:** the command may lead the measured descent by at most 10 mm, never beyond the target, and does not
+  advance without a measurement.
+- **Abort and hold the height** on any of:
+  - a missing, non-finite or stale pelvis or contact measurement (older than 0.1 s);
+  - pelvis drift over 10 mm, torso pitch change over 3°, or tray motion over 2 mm (limits unchanged);
+  - the pelvis rising more than 3 mm;
+  - hand contact above 0.5 N. In strict mode this applies at any time, because the squat starts only after a measured
+    separation. In the legacy dev25 mode it applies from 10 mm of **measured** descent;
+  - no measured progress for 1.5 s while the command leads the body, so the command cannot change without the body moving.
+- `squat_guard` is kept only for the recorded dev25 semantics and is deprecated.
+- **Regression tests** (`tests/test_squat_monitor.py`):
+  - a lagging response is tracked to the target;
+  - a dev25-like plateau 10 mm above the command aborts on stall, with the command within the lead;
+  - a body that does not move while the command changes aborts after 1.5 s at 10 mm commanded;
+  - the contact threshold uses measured descent: 15 mm commanded with 3 mm measured continues, 10.5 mm measured aborts;
+  - strict re-contact aborts;
+  - seven missing or stale cases abort;
+  - drift, pitch, tray motion and rise limits;
+  - no monitor without a measured baseline.
+- The force and clearance success thresholds are unchanged.
+
+### 2. Why the dev25 unload never separated, and the phase order that is not circular
+Diagnosis of the seed-0 episode (arm encoders, commanded targets, URDF gravity):
+- The feed-forward equals the arm gravity torque exactly.
+- After the "unload" the measured wrist sat **2-6 mm below its target**: left −22.1 vs −19.0 mm, right −27.1 vs −25.3 mm
+  in the tray frame. The PD therefore pushed up into the tray floor, the 1.7-2.5 N measured by the contact view.
+- **Cause:** the unload target was computed from the planned placement pose, not from where the hands actually were
+  relative to the tray.
+- The 6-7 mm of measured pelvis descent in dev25 moved the torso only about 3.3 mm relative to the tray. It reduced the
+  push but could not remove it.
+
+Requiring zero contact before the squat is circular only if the squat is the separating motion. It does not have to be.
+Separation is an **arm** motion of a few millimetres, which `release_plan` shows is collision-free and reachable from
+the recorded state (straight down up to 28 mm before a right-wrist singularity). The squat only adds clearance after
+the measured separation. The safe, measurable sequence:
+
+1. **Lower and release the thumbs** (as before). The tray rests on the stand; hand contact is whatever the arms still push.
+2. **Support transfer by contact servo** (`tray.UnloadServo`, `tray_sim --release-unload servo`).
+   - Lower both wrists along the measured tray −z at 10 mm/s while the measured contact on either hand is above 0.5 N.
+   - The transfer is complete when both hands stay at or below 0.5 N for 0.2 s and the tray has not moved. The hands
+     then go 3 mm lower.
+   - Abort and hold (no squat, no retreat) on: more than 15 mm of travel, contact rising more than 1 N above its start
+     (pushing instead of leaving), tray motion over 2 mm, or missing or stale contact.
+   - Expected travel from the dev25 numbers: 3-8 mm.
+3. **Squat for clearance** (`SquatMonitor`, strict), only after step 2 reports separation. Any re-contact aborts.
+4. **Measured release decision:** `release_plan.release_clear` AND `tray.hands_clear`, then step back at the lowered
+   height and rise afterwards.
+
+The servo is wired into the harness and unit-tested. It is **not yet run in physics**.
+
+### 3. GR00T standing height response (one diagnostic)
+**Run.** `crossbot/robots/g1/height_response_sim.py --lower gr00t --video`, visible Spark window, systemd scope with
+20 GiB and no swap. MemAvailable was 42 GiB; slot claimed and released after exit. One run, 30 s of sim, no instability stop.
+- Setup: G1 on flat ground, arms held at the recorded dev25 seed-0 release posture, no tray.
+- Height command schedule: default (0.74 m), steps to 0.73 / 0.71 / 0.74 m, a 0.05 m/s ramp to 0.665 m with a hold,
+  then a ramp back to 0.74 m.
+- Measurements are sim root and link state, a stand-in for the robot's state estimate.
+
+![height response](assets/g1_tray/height_response_diag1/height_response.png)
+
+From the recorded `trace.json` (sha256 `d40c1126…`):
+- The pelvis sits 6.7 mm above the 0.74 m default command.
+- The 10 mm step to 0.73 m produces only 6.3 mm of descent (10.4 mm steady error). This is the zone where dev25 stopped.
+- 0.71 m is tracked within 0.4 mm. The pelvis follows the 0.665 m ramp with about 0.2 s lag, then settles 12 mm
+  **below** the command (0.653 m).
+- The torso moves 1:1 with the pelvis.
+- Torso pitch change stays within ±0.6° after the start-up settle.
+- Pelvis drift peaks at 7.7 mm on the ramps.
+- No foot lift or foot slip.
+
+| segment | command → measured end | steady error | half-change delay | settle (±2 mm) | max drift |
+|---|---|---|---|---|---|
+| default | 0.740 → 0.7467 | +6.7 mm | | 1.3 s from spawn | 1.3 mm |
+| step to 0.73 | 0.730 → 0.7404 | +10.4 mm (6.3 of 10 mm achieved) | | 0.16 s | 1.7 mm |
+| step to 0.71 | 0.710 → 0.7096 | −0.4 mm | 0.28 s | 0.60 s | 6.7 mm |
+| step to 0.74 | 0.740 → 0.7467 | +6.7 mm | 0.12 s | 0.34 s | 5.3 mm |
+| ramp to 0.665 + hold | 0.665 → 0.6529 | −12.1 mm (below) | 0.19 s | 0.30 s after the ramp | 5.7 mm |
+| ramp to 0.74 + hold | 0.740 → 0.7467 | +6.7 mm | 0.29 s | 0.12 s | 7.6 mm |
+
+![height diagnostic frames](assets/g1_tray/height_response_diag1/inspection.jpg)
+
+Real frames from the run, side view of the standing G1 with its arms forward in the release posture, at commands of
+0.74 m, 0.71 m, 0.74 m and 0.665 m. At 0.665 m the knees are visibly more bent.
+
+**What this means for the controller.**
+- The response is a lagging, **non-linear** map with a dead zone just below the default height. Small (≤ 10 mm)
+  commands are unreliable; 30-75 mm commands are tracked to within −12 to +1 mm with 0.1-0.3 s lag.
+- `SquatMonitor` (10 mm lead, 1.5 s stall) was replayed offline against this measured map plus a 0.25 s first-order lag.
+  It reaches a 75 mm measured descent in about 1.5 s. That is a model check, not a sim result.
+- A 75 mm target is within the supported range (0.50-0.80 m) and within the measured drift and pitch margins.
+- The diagnostic had no hands under a tray. Contact can change the response, as dev25 showed. So the next test must
+  still measure the response with the tray rather than assume it.
+
+### 4. Proposed single future acceptance test (dev26; NOT started, needs approval)
+- **Run:** dev24/dev25 command with `--release-unload servo --release-squat 0.075`. Corrected model, seeds 0-2, dev22
+  cups, unchanged stand. One batch, no reruns.
+- **Per seed:**
+  - R0 unload: separated (both hands ≤ 0.5 N for 0.2 s) within 15 mm of travel, tray moves ≤ 2 mm, IK error ≤ 2 mm.
+  - R1 squat on measured state: descent ≥ 73 mm within 4 s; command never more than 10 mm ahead of the measurement;
+    drift ≤ 10 mm, pitch change ≤ 3°, foot lift and slip ≤ 5 mm, no rise.
+  - R2 no re-contact above 0.5 N during the squat; tray moves ≤ 2 mm.
+  - R3 `release_clear` and `hands_clear` pass on the measured state.
+  - R4 0.30 m retreat without a stop; tray moves ≤ 2 mm from release to the end; rise to 0.74 m afterwards.
+  - R5 final |dx| and |dy| ≤ 20 mm, tilt ≤ 2°, 4/4 cups upright.
+  - R6 carry spill < 1.
+- **Reporting:** release (R0-R4) and full task (R0-R6) separately. Every abort path must end holding the height,
+  checked in the trace.
+- **Seed 2:** its placement miss (24.5 / 24.4 mm) stays a separate criterion that this test does not address.
