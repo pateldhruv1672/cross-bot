@@ -58,6 +58,13 @@ p.add_argument("--cups-visual", default="proxy", choices=["proxy", "mesh"],
 p.add_argument("--grasp-offsets", default="",
                help="tolerance sweep: ';'-separated 'dx,dy,dz,dyaw_deg' (m, m, m, deg; tray frame) added to the PRIVILEGED "
                     "grasp target, one robot per entry, all with the same seed; overrides --seeds/--variants")
+p.add_argument("--payload-split", default="support", choices=["support", "rigid_half"],
+               help="payload feed-forward model (tray.CarryConfig.payload_split); rigid_half = dev1-dev22 behaviour")
+p.add_argument("--payload-com", default="layout", choices=["layout", "centre"],
+               help="layout = CoM of tray + cups from the authored cup layout and cup specs (PRIVILEGED sim knowledge); "
+                    "centre = dev1-dev22 (0, 0, 0.03)")
+p.add_argument("--payload-ab", action="store_true",
+               help="A/B: every seed twice, once with rigid_half + centre (dev22 model) and once with --payload-split/--payload-com")
 p.add_argument("--place-d", type=float, default=0.5, help="place: destination stand this far beyond the pick stand (m)")
 p.add_argument("--eval-gate", default="",
                help="closed perception only: 'x,y,z,yaw_deg' tolerance (m, deg). Refuse the perceived grasp when the "
@@ -85,6 +92,10 @@ from crossbot.robots.g1.ik import quat_xyzw_to_matrix, rot_log  # noqa: E402
 TRAY = TR.FLAT_TRAY if args.tray == "flat" else TR.TraySpec()
 CUPS = [(TR.MUG, (0.08, 0.10)), (TR.MUG, (-0.08, 0.10)), (TR.ESPRESSO, (0.08, -0.10)), (TR.ESPRESSO, (-0.08, -0.10))]
 PAYLOAD = TRAY.mass + sum(c.mass for c, _ in CUPS)
+_pm, LAYOUT_COM = TR.payload_from_items([(TRAY.mass, (0.0, 0.0, TRAY.bottom / 2))] +
+                                         [(c.mass, (cx, cy, TRAY.bottom + c.com_height)) for c, (cx, cy) in CUPS])
+COM_BY_SOURCE = {"layout": LAYOUT_COM, "centre": (0.0, 0.0, 0.03)}
+PAYLOAD_COM = COM_BY_SOURCE[args.payload_com]
 # SimReady visuals (metres, Z up; bounds read with pxr 2026-11-12). Visual body axis on the proxy axis, base on the proxy
 # base (proxy origin = its centre), scaled to the proxy radius/height. Physics stays the cylinder proxy.
 _SR = os.path.join(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")), "envs", "coffee_lab", "assets", "simready")
@@ -103,6 +114,15 @@ if args.cups_visual == "mesh":
     for _v in CUP_VISUALS.values():
         if not os.path.exists(_v["usd"]):
             raise SystemExit(f"missing {_v['usd']}: run tools/envs/fetch_assets.py --only mug_red,mug_white")
+    # refuse visuals whose extracted bytes do not match the revision-pinned content lock
+    sys.path.insert(0, os.path.join(os.path.dirname(_SR), "..", "..", "..", "tools", "envs"))
+    import verify_asset_content as _VAC  # noqa: E402
+    _lk = json.load(open(os.path.join(os.path.dirname(os.path.dirname(_SR)), "assets.content-lock.json")))
+    for _aid in ("mug_red", "mug_white"):
+        _r = _VAC.verify(_aid, _lk["assets"][_aid], _SR)
+        if not _r["ok"]:
+            raise SystemExit(f"{_aid} does not match envs/coffee_lab/assets.content-lock.json: {_r}")
+    CUP_ASSET_DIGESTS = {_aid: _lk["assets"][_aid]["content_manifest_sha256"] for _aid in ("mug_red", "mug_white")}
 DT = 0.02
 variants = [v for v in args.variants.split(",") if v]
 envs = [(v, s) for v in variants for s in range(args.seed0, args.seed0 + args.seeds)]
@@ -112,6 +132,13 @@ if args.grasp_offsets:
     variants = ["after"]
     envs = [("after", args.seed0) for _ in OFFSETS]
 EVAL_GATE = tuple(float(x) for x in args.eval_gate.split(",")) if args.eval_gate else None
+PAYLOAD_MODELS = [(args.payload_split, args.payload_com)] * len(envs)
+if args.payload_ab:
+    if args.grasp_offsets or args.perceive == "closed":
+        raise SystemExit("--payload-ab needs privileged grasps without offsets")
+    envs = envs + list(envs)
+    PAYLOAD_MODELS = [("rigid_half", "centre")] * (len(envs) // 2) + [(args.payload_split, args.payload_com)] * (len(envs) // 2)
+    OFFSETS = [None] * len(envs)
 
 # ---------------- scenario command scripts (in each robot's start frame) ----------------
 route_local = None
@@ -294,7 +321,8 @@ for k, (variant, seed) in enumerate(envs):
         T_dest = np.eye(4); T_dest[:3, :3] = Rz; T_dest[:3, 3] = tray_w + Rz @ np.array([args.place_d, 0.0, 0.0])
         dest = {"T_world_tray": T_dest, "stand_top": float(stand_top)}
     ENV.append({"k": k, "variant": variant, "seed": seed, "root": root, "origin": origin, "yaw0": yaw0, "rng": rng,
-                "cups": cups, "stand": stand, "tray_path": f"{root}/Tray", "offset": OFFSETS[k], "dest": dest})
+                "cups": cups, "stand": stand, "tray_path": f"{root}/Tray", "offset": OFFSETS[k], "dest": dest,
+                "payload": PAYLOAD_MODELS[k]})
 
 for _ in range(5):
     app.update()
@@ -728,7 +756,7 @@ def control(e, t):
         if e["variant"] != "before" and ph in ("lift", "remove", "hold"):
             # payload gravity feed-forward ramps in over the lift (the tray is supported by the hands from then on)
             if "pay_tc" not in e:
-                e["pay_tc"] = TR.TrayCarry(TR.CarryConfig(mode="level", payload_mass=PAYLOAD, payload_com=(0.0, 0.0, 0.03)))
+                e["pay_tc"] = TR.TrayCarry(TR.CarryConfig(mode="level", payload_mass=PAYLOAD, payload_com=COM_BY_SOURCE[e["payload"][1]], payload_split=e["payload"][0]))
             frac = min(1.0, tp / T_LIFT) if ph == "lift" else 1.0
             e["pay_tc"].cfg.payload_mass = PAYLOAD * frac
             pay = (e["pay_tc"], tl)
@@ -737,7 +765,12 @@ def control(e, t):
         # short carry to the destination counter: stop when the held tray is over it (destination pose = privileged
         # evaluation fixture, tray-in-torso = privileged sim state standing in for hand FK of the held tray)
         T_td = np.linalg.inv(T_w_torso) @ e["dest"]["T_world_tray"]
-        dx = float(T_td[0, 3] - T_torso_tray_meas[0, 3]); dy = float(T_td[1, 3] - T_torso_tray_meas[1, 3])
+        # where the tray will settle once walking stops: the level-mode target lags the walking pelvis (LPF) and catches
+        # up after the stop (dev22: +28 mm after arrival). Compare the destination with that, not the lagging tray.
+        sh = ctrl.carry.settle_shift(tr[:3], R) if ctrl.carry is not None else np.zeros(3)
+        p_settled = T_torso_tray_meas[:3, 3] + T_w_torso[:3, :3].T @ sh
+        e["settle_shift_mm"] = round(1000 * float(np.linalg.norm(sh)), 1)
+        dx = float(T_td[0, 3] - p_settled[0]); dy = float(T_td[1, 3] - p_settled[1])
         yaw_err = float(math.atan2(T_td[1, 0], T_td[0, 0]))
         tc = t - e["t_carry"]
         vx = 0.0 if dx <= 0.01 else float(np.clip(max(0.08, 1.2 * dx), 0.0, args.speed))
@@ -746,7 +779,8 @@ def control(e, t):
         up = W.UpperBodyCommand("carry")
         if (dx <= 0.01 and abs(dy) <= 0.015) or tc > 30.0:
             e["arrived"] = round(tc, 2) if tc <= 30.0 else None
-            e["place_arrive_err"] = {"dx_mm": round(dx * 1000, 1), "dy_mm": round(dy * 1000, 1), "yaw_deg": round(math.degrees(yaw_err), 2)}
+            e["place_arrive_err"] = {"dx_mm": round(dx * 1000, 1), "dy_mm": round(dy * 1000, 1), "yaw_deg": round(math.degrees(yaw_err), 2),
+                                     "settle_shift_mm": e.get("settle_shift_mm"), "basis": "predicted settled tray (measured + carry filter lag)"}
             e["phase"], e["t_ph"] = "p_settle", t
             cmd = W.BaseCommand()
     elif e["phase"] in ("p_settle", "p_lower", "p_release", "p_out", "p_retreat", "p_stand"):
@@ -761,7 +795,12 @@ def control(e, t):
             T_held = Ts[0].copy(); T_held[:3, 3] = 0.5 * (Ts[0][:3, 3] + Ts[1][:3, 3])
             drop = float(T_tray[2, 3] - e["dest"]["stand_top"]) + 0.003
             zt = T_w_torso[:3, :3].T @ np.array([0.0, 0.0, 1.0])
-            T_place = T_held.copy(); T_place[:3, 3] -= zt * drop
+            # lower onto the destination: the arms close up to 25 mm of the remaining horizontal offset between the held
+            # tray (hand FK) and the destination (privileged fixture pose, in the torso frame now), then drop
+            T_td_now = np.linalg.inv(T_w_torso) @ e["dest"]["T_world_tray"]
+            T_place, _shift, _rem = TR.place_pose(T_held, T_td_now, drop, zt, max_shift_m=0.025)
+            e["place_shift_mm"] = [round(1000 * float(v), 1) for v in _shift]
+            e["place_remaining_mm"] = [round(1000 * float(v), 1) for v in _rem]
             e["held_fk_vs_priv_mm"] = round(1000 * float(np.linalg.norm(T_held[:3, 3] - T_torso_tray_meas[:3, 3])), 1)
             ctrl.stop_carry()
             for s_ in ("left", "right"):
@@ -861,7 +900,7 @@ def start_carry(e, t, st, R, tr):
         tc = TR.TrayCarry(cfg); tc.set_grasp(T_cmd, q_arms)
         ctrl.start_carry(tc, None)
     else:
-        cfg = TR.CarryConfig(mode="level", preload=0.0, payload_mass=PAYLOAD, payload_com=(0.0, 0.0, 0.03))
+        cfg = TR.CarryConfig(mode="level", preload=0.0, payload_mass=PAYLOAD, payload_com=COM_BY_SOURCE[e["payload"][1]], payload_split=e["payload"][0])
         tc = TR.TrayCarry(cfg); tc.set_grasp(T_cmd, q_arms)
         shp = TR.CommandShaper(v_cap=(max(args.speed, 0.05), 0.15, 0.5))
         ctrl.start_carry(tc, shp)
@@ -1101,7 +1140,8 @@ def metrics(e):
     lg = [r for r in e["log"] if r["phase"] in ("carry", "end")]
     res = {"variant": e["variant"], "seed": e["seed"], "fell_at_s": e["fell_at"], "arrived_s": e["arrived"],
            "phase_reached": e["phase"], "grasp_source": e.get("grasp_source"), "offset": e.get("offset"),
-           "pre_lift_disp": e.get("pre_lift_disp"), "abort": e.get("fail")}
+           "pre_lift_disp": e.get("pre_lift_disp"), "abort": e.get("fail"),
+           "payload_model": {"split": e["payload"][0], "com_source": e["payload"][1]}}
     if args.scenario == "place":
         res["place"] = place_metrics(e)
     if not lg:
@@ -1178,7 +1218,8 @@ def place_metrics(e):
                      "on_tray": bool(abs(rc[0, 3]) < TRAY.depth_x / 2 and abs(rc[1, 3]) < TRAY.length_y / 2 and -0.01 < rc[2, 3] < 0.15)})
     tilt = math.degrees(math.acos(max(-1.0, min(1.0, T_tray[2, 2]))))
     v = float(np.linalg.norm(lin_vel(e["tray_v"])))
-    out = {"done": e["phase"] == "placed_done", "arrive_err": e.get("place_arrive_err"), "drop_mm": None if e.get("drop_m") is None else round(1000 * e["drop_m"], 1),
+    out = {"done": e["phase"] == "placed_done", "arrive_err": e.get("place_arrive_err"),
+           "place_shift_mm": e.get("place_shift_mm"), "place_remaining_mm": e.get("place_remaining_mm"), "drop_mm": None if e.get("drop_m") is None else round(1000 * e["drop_m"], 1),
            "held_fk_vs_priv_mm": e.get("held_fk_vs_priv_mm"),
            "tray_vs_dest_mm": [round(1000 * float(x), 1) for x in rel[:3, 3]],
            "tray_vs_dest_yaw_deg": round(math.degrees(math.atan2(rel[1, 0], rel[0, 0])), 2),
@@ -1205,12 +1246,19 @@ summary = {"scenario": args.scenario, "speed": args.speed, "lower": args.lower, 
                              "place_destination": "authored evaluation fixture (privileged)" if args.scenario == "place" else None,
                              "place_lowering": "hand FK of the held tray + privileged destination height" if args.scenario == "place" else None,
                              "eval_gate": "perceived-vs-privileged (evaluation only, not deployable)" if EVAL_GATE else None},
-           "view_x": args.view_x, "cups_visual": args.cups_visual, "place_d": args.place_d if args.scenario == "place" else None,
+           "view_x": args.view_x, "cups_visual": args.cups_visual,
+           "cup_asset_content_sha256": CUP_ASSET_DIGESTS if args.cups_visual == "mesh" else None,
+           "payload": {"split": args.payload_split, "com_source": args.payload_com, "com_m": [round(v, 4) for v in PAYLOAD_COM],
+                       "note": "layout CoM uses the authored cup layout/specs (privileged)" if args.payload_com == "layout" else "legacy centre"}, "place_d": args.place_d if args.scenario == "place" else None,
            "eval_gate": EVAL_GATE, "grasp_offsets": OFFSETS if args.grasp_offsets else None, "perceive": args.perceive, "error": S["err"], "sim_s": round(S["ticks"] * DT, 2), "wall_s": round(time.time() - wall0, 1), "headless": args.headless,
            "results": results}
 for v in variants:
     rs = [r for r in results if r["variant"] == v]
     summary[f"success_{v}"] = f"{sum(r['success'] for r in rs)}/{len(rs)}"
+if args.payload_ab:
+    for pm in sorted({tuple(e["payload"]) for e in ENV}):
+        rs = [r for r in results if (r["payload_model"]["split"], r["payload_model"]["com_source"]) == pm]
+        summary[f"success_{pm[0]}_{pm[1]}"] = f"{sum(r['success'] for r in rs)}/{len(rs)}"
 if PERC is not None:
     json.dump(PERC["log"], open(os.path.join(out_dir, "perception.json"), "w"), indent=1)
     _ok = [r for r in PERC["log"] if r.get("ok")]
@@ -1222,7 +1270,7 @@ if PERC is not None:
                              "latency_s_median": None if not PERC["log"] else float(np.median([r["latency_s"] for r in PERC["log"]])),
                              "note": "error vs privileged sim tray pose; torso orientation from sim link state; sim D435i observation model, not a real sensor"}
 json.dump(summary, open(os.path.join(out_dir, "summary.json"), "w"), indent=1)
-json.dump({f"{e['variant']}_s{e['seed']}": e["log"] for e in ENV}, open(os.path.join(out_dir, "trace.json"), "w"))
+json.dump({f"{e['variant']}_s{e['seed']}_k{e['k']}": e["log"] for e in ENV}, open(os.path.join(out_dir, "trace.json"), "w"))
 if writer is not None:
     man = writer.close("completed", success=next(r["success"] for r in results if r["variant"] == REC["variant"] and r["seed"] == REC["seed"]))
     summary["episode"] = {"dir": str(writer.dir), "frames": man["frames"]}

@@ -1,0 +1,92 @@
+{
+ "schema": "crossbot.asset_content_lock/v1",
+ "why": "SimReady Central re-zips each download with current timestamps, so assets.lock.json zip_sha256 is not reproducible (mug_white: 3 downloads, 3 zip hashes, byte-identical contents). Identity here = per-file SHA-256 of the extracted package, checked against the revision-pinned Hugging Face tree (LFS sha256, or git blob sha1 for small files).",
+ "verified_at": "2026-11-12T12:00Z",
+ "verified_on": "DGX Spark g1-tray worktree",
+ "assets": {
+  "mug_red": {
+   "hf_repo": "datasets/nvidia/simready-assets",
+   "revision": "653d91e182011f357cf1644013cc94ddf194d349",
+   "path": "dishware_mug_coffee_a01",
+   "license": "CC-BY-4.0 (package file dishware_mug_coffee_a01/.metadata/LICENSE.txt: Creative Commons Attribution 4.0 International)",
+   "hf_match": {
+    "match": 34,
+    "mismatch": 0,
+    "missing_local": 0,
+    "extra_local": 0
+   },
+   "content_manifest_sha256": "b82371ce5c879c0b28ca95579606c43397c89d8508f6ff0ecd37970a3ae9ad38",
+   "files": {
+    "dishware_mug_coffee_a01/.metadata/LICENSE.txt": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+    "dishware_mug_coffee_a01/.metadata/com.nvidia.simready.conformance.Package-Candidate@1.0.0.json": "212b602b607efc6d0029447c093084b637ecbef135335b669aff0dc5a588548c",
+    "dishware_mug_coffee_a01/.metadata/com.nvidia.simready.conformance.Package@1.0.0.json": "3c770cfdca774e3357d1c05f3dc27d64f1d0f1863aa6ab972b7fd3fc57d0bc91",
+    "dishware_mug_coffee_a01/.metadata/com.nvidia.simready.packaging.bom.json": "dd18a8e818d00980cd9c70e4c9240bbeeea1bfccf96aa53469ca9620cc647591",
+    "dishware_mug_coffee_a01/.metadata/com.nvidia.simready.root_usds.json": "737ece2c0c73dd57f7ff18fe53f964b1c44fc515304581ec2c802dec51e4deb9",
+    "dishware_mug_coffee_a01/com.nvidia.simready.packaging.json": "5375a597dbb8e06760615698062a1984a4d4aa684fb2a5effa06d8f3e8b406d0",
+    "dishware_mug_coffee_a01/simready_usd/.thumbs/256x256/sm_dishware_mug_coffee_a01_01.usd.png": "de3ed5105d77ea0b922c894e3506ffc5838c2944f24a49c98ef164c2fe757182",
+    "dishware_mug_coffee_a01/simready_usd/.thumbs/256x256/sm_dishware_mug_coffee_a01_01.usd_light.png": "f6a7540a00cc0470815d7c21aca25ca93d848240f70a143b36a14caa5363f027",
+    "dishware_mug_coffee_a01/simready_usd/.thumbs/256x256/sm_dishware_mug_coffee_a01_01.usd_transparent.png": "8fc2603847d0f80b4455cee51821a6d81fc5dcbd9dc0e354ce3f4749c5f44b5c",
+    "dishware_mug_coffee_a01/simready_usd/.thumbs/sm_dishware_mug_coffee_a01_01_thumbnail.png": "db1d25a27495390a897b0e19e03bd09f390c1b5971b60d4b7f122a8723d74cee",
+    "dishware_mug_coffee_a01/simready_usd/Textures/t_dishware_mug_coffee_a01_alb.png": "7b39bfc502a37f3b7e4e053e2d83911e590a4191f019a337ca2a20aa352f7216",
+    "dishware_mug_coffee_a01/simready_usd/Textures/t_dishware_mug_coffee_a01_nor.png": "d63f9c824255a6fa04c23450ff94b46cb1531383345d702dd357b1a71bcdb23e",
+    "dishware_mug_coffee_a01/simready_usd/Textures/t_dishware_mug_coffee_a01_orm.png": "ec2e933c121c8d363392629e67ed96eabd93b7dacca5f44f2f20574bf5dd0e18",
+    "dishware_mug_coffee_a01/simready_usd/payloads/MuJoCo/disabled.usda": "f67e4c9d14c73a99d2ff8f1a9670abb1200a76fda6b616742ee17f1b8a1c7c05",
+    "dishware_mug_coffee_a01/simready_usd/payloads/MuJoCo/enabled.usda": "c71092e972483a3bd7edf89aad366d9e41c8ade5baaf804594a4884e6b16ee2a",
+    "dishware_mug_coffee_a01/simready_usd/payloads/Newton/disabled.usda": "f67e4c9d14c73a99d2ff8f1a9670abb1200a76fda6b616742ee17f1b8a1c7c05",
+    "dishware_mug_coffee_a01/simready_usd/payloads/Newton/enabled.usda": "daf916657f6c74c6fe9b524746091ddd4c28a355a435cd3aac33e728a5156030",
+    "dishware_mug_coffee_a01/simready_usd/payloads/PhysX/disabled.usda": "f67e4c9d14c73a99d2ff8f1a9670abb1200a76fda6b616742ee17f1b8a1c7c05",
+    "dishware_mug_coffee_a01/simready_usd/payloads/PhysX/enabled.usda": "f50049b5649904ae31af6de448380c8897c72f852ff916b132591e44db4e130a",
+    "dishware_mug_coffee_a01/simready_usd/payloads/Physics/physics.usda": "0318dddbff5fb709e7eb0a44054c18d40d56409e94862d39d45a387aad0c76b7",
+    "dishware_mug_coffee_a01/simready_usd/payloads/base.usda": "136725c7d3df7f6345635db1b5df9940898d4d9265deb05b5eca148f07877198",
+    "dishware_mug_coffee_a01/simready_usd/payloads/geometries.usd": "b83ea735e99ec6e6c323cbaf546afc2dbc8c70b696f66a54782f9d3ba10f0d11",
+    "dishware_mug_coffee_a01/simready_usd/payloads/instances.usda": "dc001879adfc67b01587e3df9af8abbbbbee1d11d0c904cb10a2c244a2abe15b",
+    "dishware_mug_coffee_a01/simready_usd/payloads/instances_mujoco.usda": "2599aac3ebe4713b28a64c4c433e106dc0b1756bd093f8af448bca7d4a778ecf",
+    "dishware_mug_coffee_a01/simready_usd/payloads/instances_newton.usda": "5f42f3bd13a0b8ecd0d611920fa0995f5ffdfc1245d4e46742c0678cd563ba5e",
+    "dishware_mug_coffee_a01/simready_usd/payloads/instances_physx.usda": "4e694f2fcd9e5271c7af93174c51874950071b753c8458477cec06756f3df3f5",
+    "dishware_mug_coffee_a01/simready_usd/payloads/materials.usda": "372f9981c39ad719feea67cb19394ae3a6ae42486e0e04d0ff424a77d9df50fd",
+    "dishware_mug_coffee_a01/simready_usd/sm_dishware_mug_coffee_a01_01.usd": "0e39d90bb1297a9dfc07691ccfcdad86d5a3d16cdc28e9fe91b63c5dc8d6ee41",
+    "dishware_mug_coffee_a01/simready_usd/source_assets/OmniPBR.mdl": "6e6b3acbccd236e21a6c29964a431d2a53e77251cc6b8b1bc975eb1c62da1781",
+    "dishware_mug_coffee_a01/simready_usd/source_assets/OmniPBRBase.mdl": "a8fd9fe174e91892e94d06da90ba453a124024c2ce2c033be9d82c9e2f76a3b7",
+    "dishware_mug_coffee_a01/simready_usd/source_assets/OmniPBR_ClearCoat.mdl": "d84c5ba482561c0eaea2e0c5b607358af549e36cd921773462f92dbc4f32cbc3",
+    "dishware_mug_coffee_a01/simready_usd/source_assets/t_dishware_mug_coffee_a01_alb.png": "7b39bfc502a37f3b7e4e053e2d83911e590a4191f019a337ca2a20aa352f7216",
+    "dishware_mug_coffee_a01/simready_usd/source_assets/t_dishware_mug_coffee_a01_nor.png": "d63f9c824255a6fa04c23450ff94b46cb1531383345d702dd357b1a71bcdb23e",
+    "dishware_mug_coffee_a01/simready_usd/source_assets/t_dishware_mug_coffee_a01_orm.png": "ec2e933c121c8d363392629e67ed96eabd93b7dacca5f44f2f20574bf5dd0e18"
+   },
+   "observed_zip_sha256": [
+    "3575d87c3bda1cdaef2c12bd3dcc545bac4ef1cee7e398e0a603c49860ac474d",
+    "4c6064ac3a49eeefddf93c1af3a81bb8da8db22ef7d86beb46889affa9f07585"
+   ]
+  },
+  "mug_white": {
+   "hf_repo": "datasets/PalatialSim/palatial-nv-asset-library",
+   "revision": "69a87329036cec0440403351c12230970c4e67d8",
+   "path": "D00160",
+   "license": "CC-BY-4.0 (dataset card license cc-by-4.0 at this revision; package com.nvidia.simready.packaging.json license cc-by-4.0; no LICENSE file in the package)",
+   "hf_match": {
+    "match": 11,
+    "mismatch": 0,
+    "missing_local": 0,
+    "extra_local": 0
+   },
+   "content_manifest_sha256": "ac0e2f75ab8dad0ad705229032dbda92fcbeea1550858ce83c6cd1f362dbf425",
+   "files": {
+    "D00160/.metadata/D00160_benchmark.json": "1d2c7d305bcb515a21d7820ddde7c4df1a663cc075b1f679d4ff68e074b094fa",
+    "D00160/.metadata/D00160_validation.json": "b1e9fe41e888f8d5b67659d5640a5d213cdc3535165af07a95c4a044d587f684",
+    "D00160/.metadata/com.nvidia.simready.conformance.Package@1.0.0.json": "e3a6ce1edbd32d86b73c48ede9827d735d6964cf54fdf61900a2639212f12f55",
+    "D00160/.metadata/com.nvidia.simready.packaging.bom.json": "4715231a344b266d582eaa6f5b5a5694f80ffb3a203df39c6bce364c173531ef",
+    "D00160/com.nvidia.simready.packaging.json": "ef7be7961f1230b77a74c57175c0471d4c2a691e141fd3946df992bc03f82476",
+    "D00160/simready_usd/.thumbs/256x256/D00160.usd.png": "4a4046da17226fec23dc7186e167005915b19c293c5c88713db6b578cdc051bd",
+    "D00160/simready_usd/D00160.usd": "01ef6d6d217c631ae5a352b8a13b46cd5081a564c54a2a9dd595c5daaa167c3b",
+    "D00160/simready_usd/textures/texture_base_color.png": "1d2b67bb7d4b7a552d0b050e283d3151cd9fd0dc42f4f96e9ea304cc40e39900",
+    "D00160/simready_usd/textures/texture_metallic.png": "334c4a79f661f8f9c215b7fd06284d5fb3fe7fd3822f10dc8842f85f664c9a7f",
+    "D00160/simready_usd/textures/texture_normal.png": "2b1f1fdd63bdc0febc07ee9fbab305c23d2562fae2e707cb71204574f9ef15be",
+    "D00160/simready_usd/textures/texture_roughness.png": "37d6a7a6591881e7b80ab9e2647a07a6fbcd9b37d50e64566a969df7ce969cb2"
+   },
+   "observed_zip_sha256": [
+    "496216b4521f5800c1efdb2529ef30fbeb6ae97dffeb8bee284e714c11f19fb1",
+    "d361f9b2e938ffc97e504a8b8decc50b17dc217c5f58fc36122644b889b0cccb",
+    "f49be9aad9d7effc478b178eeeee7b3b91fa13b56fca94d0b9041a97b0417ff6"
+   ]
+  }
+ }
+}

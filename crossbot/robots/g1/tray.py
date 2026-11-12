@@ -129,7 +129,12 @@ class CarryConfig:
     max_correction: float = 0.05      # |filtered - instantaneous| tray position correction limit [m]
     preload: float = 0.004            # inward hand preload per side (bounded squeeze) [m]
     payload_mass: float = 0.0         # tray + cups + liquid [kg]; 0 disables payload feed-forward
-    payload_com: tuple = (0.0, 0.0, 0.02)  # payload CoM in the tray frame [m]
+    payload_com: tuple = (0.0, 0.0, 0.02)  # payload CoM in the tray frame [m] (see payload_from_items)
+    # payload feed-forward model: 'support' = each hand pushes up at its palm support point (lever-rule share of the
+    # weight) and the hands share only the residual moment the two supports cannot balance; 'rigid_half' = legacy
+    # (dev1-dev22): each arm holds half the weight at the CoM as if rigidly attached, which asks every wrist for a large
+    # internal moment that a bottom-support + thumb-lock grasp can only make through its one-sided thumb contact.
+    payload_split: str = "support"
     ik_iters: int = 3
     posture_gain: float = 0.05
 
@@ -267,6 +272,16 @@ class TrayCarry:
             T_w_torso[:3, :3] = R_pelvis @ axis_angle(w, float(np.linalg.norm(w)) * self.cfg.lead_s) @ T_pt[:3, :3]
         return np.linalg.inv(T_w_torso) @ T_w_tray
 
+    def settle_shift(self, p_pelvis, R_pelvis) -> np.ndarray:
+        """World-frame displacement the level-mode tray target still has to make once the base stops: the pelvis
+        low-pass filter lags the walking robot (about v / (2 pi lpf_hz)), and when walking ends the target catches up
+        by that amount. Add it to the measured tray position to predict where the tray settles (place approach)."""
+        if self.cfg.mode != "level" or self.filt is None or self.offset is None:
+            return np.zeros(3)
+        p = np.asarray(p_pelvis, float); yaw = _yaw(np.asarray(R_pelvis, float))
+        fp, fy = self.filt
+        return (p + _rz(yaw) @ self.offset) - (fp + _rz(fy) @ self.offset)
+
     # ---------- IK ----------
     def solve_arm(self, side: str, T_target: np.ndarray, q0) -> tuple:
         """Prioritised DLS: 1) orientation, 2) position, 3) posture (null space of 1+2)."""
@@ -305,17 +320,71 @@ class TrayCarry:
         return out, info
 
     def payload_torques(self, q_arms: dict, T_torso_tray: np.ndarray, g_torso) -> dict:
-        """Arm torques holding half the payload each, applied at the payload CoM (rigidly attached to each wrist)."""
+        """Arm feed-forward torques for the payload weight (cfg.payload_split selects the load model)."""
         if self.cfg.payload_mass <= 0:
             return {s: np.zeros(7) for s in ("left", "right")}
         c = T_torso_tray[:3, :3] @ np.asarray(self.cfg.payload_com, float) + T_torso_tray[:3, 3]
-        F = 0.5 * self.cfg.payload_mass * np.asarray(g_torso, float)
+        W = self.cfg.payload_mass * np.asarray(g_torso, float)            # payload weight (external force on the hands)
+        fk = {s: self.ik[s].fk(np.asarray(q_arms[s], float), with_jacobian=True) for s in ("left", "right")}
+        if self.cfg.payload_split == "rigid_half":
+            wr = {s: (c, 0.5 * W, np.zeros(3)) for s in ("left", "right")}
+        elif self.cfg.payload_split == "support":
+            wr = support_wrenches({s: fk[s][0] for s in fk}, c, W)
+        else:
+            raise ValueError(f"payload_split {self.cfg.payload_split!r}")
         out = {}
         for s in ("left", "right"):
-            ik = self.ik[s]
-            T, J = ik.fk(np.asarray(q_arms[s], float), with_jacobian=True)
-            # point Jacobian at c: v_c = v_tool + w x (c - p_tool)
-            r = c - T[:3, 3]
-            Jc = J[:3] + np.cross(J[3:].T, r).T
-            out[s] = -(Jc.T @ F)
+            T, J = fk[s]
+            p, F, Mo = wr[s]
+            r = p - T[:3, 3]                                   # point Jacobian at p: v_p = v_tool + w x (p - p_tool)
+            Jp = J[:3] + np.cross(J[3:].T, r).T
+            out[s] = -(Jp.T @ F) - J[3:].T @ Mo
         return out
+
+
+# ---------------- payload model helpers (pure NumPy; used by TrayCarry and the place step) ----------------
+# Palm support point in each wrist_yaw_link frame: x = finger direction, palm surface 21 mm from the wrist axis along the
+# palm normal (-y left, +y right); 60 mm along the fingers is the middle of the palm/finger contact under the tray floor.
+SUPPORT_LOCAL = {"left": np.array([0.06, -0.021, 0.0]), "right": np.array([0.06, 0.021, 0.0])}
+
+
+def support_wrenches(T_wrists: dict, com, weight) -> dict:
+    """Split a payload weight (force vector `weight` acting at point `com`, all in one frame) over two palm supports.
+
+    Each hand pushes at its support point (SUPPORT_LOCAL in its wrist frame) with a share of the weight given by the lever
+    rule along the support line (clamped to [0, 1]). Two point forces cannot balance the moment of the weight about the
+    support line itself (CoM ahead of or behind the hands); that residual is split equally as a pure moment on the two
+    wrists (thumb-lock couple). Returns side -> (point, force, moment). Net force = weight; net moment = com x weight."""
+    W = np.asarray(weight, float); c = np.asarray(com, float)
+    p = {s: (np.asarray(T_wrists[s], float) @ np.r_[SUPPORT_LOCAL[s], 1.0])[:3] for s in ("left", "right")}
+    d = p["left"] - p["right"]
+    g = W / (np.linalg.norm(W) or 1.0)
+    dh = d - (d @ g) * g                                   # support line, horizontal part
+    lam = float(np.clip(((c - p["right"]) @ dh) / max(dh @ dh, 1e-9), 0.0, 1.0))
+    F = {"left": lam * W, "right": (1.0 - lam) * W}
+    M_net = np.cross(c, W)
+    M_forces = np.cross(p["left"], F["left"]) + np.cross(p["right"], F["right"])
+    Mres = M_net - M_forces
+    return {s: (p[s], F[s], 0.5 * Mres) for s in ("left", "right")}
+
+
+def payload_from_items(items) -> tuple:
+    """(total mass, CoM) from [(mass_kg, (x, y, z)), ...] in one frame (e.g. tray floor-underside frame)."""
+    m = np.array([float(a) for a, _ in items]); P = np.array([np.asarray(b, float) for _, b in items])
+    if m.sum() <= 0:
+        raise ValueError("payload has no mass")
+    return float(m.sum()), tuple(float(v) for v in (m[:, None] * P).sum(0) / m.sum())
+
+
+def place_pose(T_held, T_dest, drop_m: float, up, max_shift_m: float = 0.025) -> tuple:
+    """Lowering target for a held tray: move it toward the destination in the horizontal plane by at most max_shift_m
+    (arm workspace), then down by drop_m along `up`. All 4x4 / vectors in one frame (e.g. torso_link).
+    Returns (T_place, applied_shift_xyz, remaining_offset_xyz)."""
+    T_held = np.asarray(T_held, float); T_dest = np.asarray(T_dest, float); u = np.asarray(up, float)
+    u = u / np.linalg.norm(u)
+    d = T_dest[:3, 3] - T_held[:3, 3]
+    dh = d - (d @ u) * u
+    n = float(np.linalg.norm(dh))
+    shift = dh if n <= max_shift_m else dh * (max_shift_m / n)
+    T = T_held.copy(); T[:3, 3] = T_held[:3, 3] + shift - u * float(drop_m)
+    return T, shift, dh - shift

@@ -252,3 +252,100 @@ stand-in and the phase; `privileged_fields` lists pelvis, tray, cups and imu_sim
 Still not done or not verified: approach and carry targets remain privileged; base odometry is the sim torso pose; the place
 target is not perceived; one seed only; spill proxy fails during walking and in some standing holds; the hold roll is not
 fixed; no real sensor or robot was used. Do not start bulk collection.
+
+
+## dev20-dev22 diagnosis and local correction package (2026-11-12, NOT yet run in Isaac)
+
+Diagnosed offline from the recorded dev20/dev21/dev22 traces, logs and the dev22 HAL episode; no new Isaac run. The dev21 and
+dev22 results above are unchanged and stay the evidence of record (both failed). Everything here is a hypothesis plus local
+code/tests until the proposed experiment runs.
+
+**1. Hold roll and tilt variability.** Recorded tray up-vector during the hold and carry: about (-0.10, +0.10, 0.99) in dev20,
+dev21 (robot 9) and dev22 alike, i.e. the tray sags toward +y (the left hand side, where both 0.61 kg mugs stand; the 0.18 kg
+espresso cups are at -y) and its near edge drops. It appears at the lift (0 deg while the stand supports it, 5-7 deg at
+stand removal, 8-10 deg during the carry, slowly creeping). In the tray frame the right wrist then drops 30-40 mm below its grasp height (z -0.017 m
+at close to -0.05..-0.06 m in hold/carry, PH log lines) while the left stays at -0.012 m. The right end has lifted off the right fingers and is held by the thumb.
+In the dev22 episode the right wrist-roll tracking error during hold/carry is +112..+120 mrad against -50..-56 mrad on the left
+(mirror sign), and the right wrist-yaw error +66..+69 against -28..-41 mrad: the right wrist is deflected about twice as much.
+Cause supported by these numbers (not by contact forces, which were not logged):
+- The payload feed-forward assumed the CoM at the tray centre (0, 0, 0.03). From the cup layout and specs it is at y = +39 mm,
+  so the left hand carries 59 % of the 2.18 kg, the right 41 %. The 50/50 command leaves an unbalanced 0.84 N m roll
+  moment toward the mugs.
+- The legacy model (`rigid_half`) applies half the weight at the CoM through each arm as if rigidly attached. At the recorded
+  hold posture that asks each wrist for 3.1-3.9 N m of roll and 2.6-3.1 N m of yaw torque. A palm-up support with a one-sided
+  thumb lock can only realise such internal moments through the thumb contact.
+- The variability (8.5 deg in dev20, 17 deg in the dev21 baseline, same seed) is consistent with a grasp that loses one finger
+  support and hangs on a thumb, but dev21 cannot show which axis differed: all ten robots wrote to the same trace key
+  (`after_s0`), so only robot 9's trace survived. Per-robot summaries in dev21 are unaffected. Fixed: trace keys now include
+  the robot index.
+The pitch component (near edge down) is not explained by this split: both models must supply the same 2.1 N m pitch moment,
+because the CoM lies ahead of the palm supports. That remains open.
+
+Fix (default from now on, `--payload-split support`, legacy kept as `rigid_half`): each hand pushes up at its palm support
+point (60 mm along the fingers, on the palm surface) with its lever-rule share of the weight. Only the residual moment the two
+supports cannot carry is split as a wrist moment. At the dev22 hold posture this halves the wrist-roll feed-forward
+(left -3.4 to -1.8 N m, right +3.6 to +1.4 N m) and shifts support to the heavy side (shoulder pitch -3.45 vs -2.75 N m).
+`--payload-com layout` (default) takes the CoM from the cup layout and cup specs. **That is privileged sim knowledge.** On the
+robot the CoM must come from perception (cup positions on the tray, with an assumed fill) or from measured wrist torques after
+the lift; neither exists yet. Tests: `tests/test_tray_payload.py` (net force and moment balance, lever rule, legacy formula
+preserved, wrist-torque reduction at a nominal grasp).
+
+**2. Carry spill proxy 1.35.** Recomputed from the dev22 trace with the tray normal: static tilt alone gives 10.0 deg
+(ratio 0.56 for the 18 deg mug limit), acceleration alone on a level tray 12.4 deg (0.69), both together 20.4 deg (1.14; the
+summary's 1.35 uses each cup's own up vector). The acceleration is lateral (rms 1.18 m/s2, peak at the 1.65 Hz step frequency)
+and equals the pelvis sway (rms 1.17 m/s2, 13 mm amplitude). The level-mode target does command a 13.2 mm counter-motion of the
+hands (correlation -0.9 with pelvis sway), but the arms achieve 8.6 mm with lag and the tray still sways 13 mm in the world.
+Walking speed is not the driver (ax rms 0.13 m/s2). Conclusion: the static tilt from item 1 is what pushes the ratio over 1.
+No change is made to sway compensation: higher arm gains would depart from the robot's gain set, and the 10 Hz episode cannot
+resolve the phase lag well. Measure again after the payload fix.
+
+**3. Place overshoot 57.7 mm**, phase by phase from the trace (tray minus destination along the heading):
+- carry end +12.5 mm. The stop rule fired on the measured tray, which lags.
+- settling +28 mm while the pelvis moved only 3.7 mm. The level-mode target low-passes the pelvis at 0.8 Hz, so while walking
+  at 0.126 m/s the tray trails its steady offset by about v / (2 pi 0.8) = 25 mm. After the stop it catches up. This is
+  frame/offset accounting, not drift.
+- lowering +14 mm (the pelvis stepped 9.5 mm forward as the load transferred).
+- release and retreat +0.1 mm.
+
+Fixes:
+- `TrayCarry.settle_shift` predicts the catch-up, and the place approach stops on the predicted settled tray pose.
+- `tray.place_pose` lowers toward the destination, closing up to 25 mm of the remaining horizontal offset with the arms.
+- Both still use the privileged destination pose. Tests cover the filter lag and the bounded shift.
+- The hand-FK held-tray pose differed from the sim tray by 37.7 mm (tracking error plus slip). It sets only the lowering
+  direction; the drop height is privileged. Not corrected.
+
+**4. Mug archive hashes.** SimReady Central re-zips every download with the current time: three downloads of `mug_white` gave
+three ZIP SHA-256 values at the same byte size, with zip entry dates equal to the download time. Every extracted file of both
+packages (34 + 11) matches the revision-pinned Hugging Face tree byte for byte: the LFS SHA-256, or the git blob SHA-1 for
+small files.
+- `nvidia/simready-assets@653d91e…`: CC BY 4.0 LICENSE.txt in the package.
+- `PalatialSim/palatial-nv-asset-library@69a8732…`: dataset card and package manifest say cc-by-4.0; no LICENSE file in the package.
+
+`envs/coffee_lab/assets.lock.json` is unchanged. The new `envs/coffee_lab/assets.content-lock.json` pins the per-file SHA-256s
+and revisions. `tools/envs/verify_asset_content.py` checks them offline, and `tray_sim --cups-visual mesh` now refuses mug
+visuals that do not match.
+
+**5. Dependency on #58 (inspected read-only: runtime local head f49a85c).** `require_backend(body, feature, robot=...)` now
+requires a fresh `crossbot.body_contract/v1` report bound to the robot id and the adapter's backend kind, refuses `real`, and
+accepts `symbolic` only for privileged evaluation. `tray_skill.dispatch` still calls `require_backend(gate.body, feature)`
+without `robot`, so with that code it refuses every step (fail closed, safe). Once #58 is merged, dispatch must pass the G1
+robot id and execution mode, and the G1 backend must produce a real contract report. Nothing was changed or enabled here.
+
+**Still open, unchanged by this package:**
+- **Privileged inputs:** the approach and carry targets, the view-to-grasp odometry (sim torso pose), the place destination and
+  drop height, the evaluation gate and the payload CoM.
+- **Coverage:** one seed per condition.
+- **Tolerances:** single trials per offset; z not swept; the dev21 baseline itself failed.
+- **Sway compensation:** not improved.
+- **Perception is not solved.** It has one good sample in sim with a sim D435i model and a sim-odometry prior, and no
+  calibrated covariance.
+
+**Proposed next experiment (not run; needs a slot and coordinator approval).** One visible Spark job, privileged grasp, A/B on
+the same seeds:
+`G1_TRAY_MEM_GB=20 crossbot/robots/g1/run_tray_sim.sh --tray flat --scenario place --speed 0.15 --place-d 0.5 --seeds 3
+--variants after --payload-ab --payload-split support --payload-com layout --cups-visual mesh --video --max-sim 60
+--out runs/g1_tray/payload_ab_dev23`.
+This gives six robots: seeds 0-2 with `rigid_half`+centre and the same seeds with `support`+layout. Both arms include the
+place-accounting fixes. Pre-registered pass for the fix: across the three seeds, median carry tilt is at most 4 deg and the
+spill proxy is below 1, versus the legacy arm; place error is at most 20 mm in x and y in at least 5 of 6 robots (not a
+claim about perception). A perceived (`--perceive closed`) rerun comes only after that, and remains one sample.
