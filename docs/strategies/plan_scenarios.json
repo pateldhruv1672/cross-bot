@@ -1,0 +1,1853 @@
+{
+ "schema": "crossbot.strategy_scenarios/v1",
+ "strategies": [
+  "S10",
+  "S11"
+ ],
+ "experiments": {
+  "E7": "S10 replanning policy",
+  "E8": "S11 memory in the planner prompt"
+ },
+ "world": "coffee_lab env pack, crossbot.core.world.SymbolicWorld (symbolic; no physics)",
+ "notes": [
+  "success.any_of = alternatives of ground-truth atoms judged by the oracle after the run (evaluation only)",
+  "oracle_plan = one known feasible action sequence, used only to check the scenario is solvable",
+  "memory_check = atoms that must be CURRENT facts in the shared canvas after setup (scenario validity)",
+  "perturb.fail_once: the N-th executed action (0-based) fails once without any effect; perturb.external: world ops after N executed actions",
+  "env-pack limitation found while validating: coffee_lab table_c approach pose is 1.43 m from its tray_place point (> g1 mobile reach 0.80 m), so g1 cannot place on table_c in the symbolic world; no g1 delivery targets table_c"
+ ],
+ "scenarios": [
+  {
+   "id": "E7-D1",
+   "set": "dev",
+   "experiment": "E7",
+   "robot": "xarm7_bimanual",
+   "goal": "Make a coffee in mug_1 and put it on the tray.",
+   "setup": [],
+   "perturb": null,
+   "success": {
+    "any_of": [
+     [
+      "contents(mug_1, coffee)",
+      "on(mug_1, tray)"
+     ]
+    ]
+   },
+   "oracle_plan": [
+    {
+     "action": "pick",
+     "target": "mug_1",
+     "args": {}
+    },
+    {
+     "action": "place",
+     "target": "mug_1",
+     "args": {
+      "target": "coffee_machine"
+     }
+    },
+    {
+     "action": "press",
+     "target": "coffee_machine",
+     "args": {}
+    },
+    {
+     "action": "pick",
+     "target": "mug_1",
+     "args": {}
+    },
+    {
+     "action": "place",
+     "target": "mug_1",
+     "args": {
+      "target": "tray"
+     }
+    }
+   ],
+   "optimal_actions": 5,
+   "memory_dependent": false,
+   "tags": [
+    "full"
+   ],
+   "memory_check": []
+  },
+  {
+   "id": "E7-D2",
+   "set": "dev",
+   "experiment": "E7",
+   "robot": "g1",
+   "goal": "Bring the tray to table_a.",
+   "setup": [],
+   "perturb": null,
+   "success": {
+    "any_of": [
+     [
+      "on(tray, table_a)"
+     ]
+    ]
+   },
+   "oracle_plan": [
+    {
+     "action": "navigate_to",
+     "target": "tray",
+     "args": {}
+    },
+    {
+     "action": "pick",
+     "target": "tray",
+     "args": {}
+    },
+    {
+     "action": "carry",
+     "target": "tray",
+     "args": {
+      "dest": "table_a"
+     }
+    },
+    {
+     "action": "place",
+     "target": "tray",
+     "args": {
+      "target": "table_a"
+     }
+    }
+   ],
+   "optimal_actions": 4,
+   "memory_dependent": false,
+   "tags": [
+    "full"
+   ],
+   "memory_check": []
+  },
+  {
+   "id": "E7-D3",
+   "set": "dev",
+   "experiment": "E7",
+   "robot": "xarm7_bimanual",
+   "goal": "Make a coffee in mug_2 and put it on the tray.",
+   "setup": [],
+   "perturb": {
+    "fail_once": {
+     "at_executed": 0,
+     "reason": "grasp slipped: mug_2 was not lifted, nothing changed"
+    }
+   },
+   "success": {
+    "any_of": [
+     [
+      "contents(mug_2, coffee)",
+      "on(mug_2, tray)"
+     ]
+    ]
+   },
+   "oracle_plan": [
+    {
+     "action": "pick",
+     "target": "mug_2",
+     "args": {}
+    },
+    {
+     "action": "place",
+     "target": "mug_2",
+     "args": {
+      "target": "coffee_machine"
+     }
+    },
+    {
+     "action": "press",
+     "target": "coffee_machine",
+     "args": {}
+    },
+    {
+     "action": "pick",
+     "target": "mug_2",
+     "args": {}
+    },
+    {
+     "action": "place",
+     "target": "mug_2",
+     "args": {
+      "target": "tray"
+     }
+    }
+   ],
+   "optimal_actions": 5,
+   "memory_dependent": false,
+   "tags": [
+    "fail_once"
+   ],
+   "memory_check": []
+  },
+  {
+   "id": "E7-D4",
+   "set": "dev",
+   "experiment": "E7",
+   "robot": "xarm7_bimanual",
+   "goal": "Put a coffee in mug_3 on the tray.",
+   "setup": [
+    [
+     "run",
+     "xarm7_bimanual",
+     {
+      "action": "pick",
+      "target": "mug_3",
+      "args": {}
+     }
+    ],
+    [
+     "run",
+     "xarm7_bimanual",
+     {
+      "action": "place",
+      "target": "mug_3",
+      "args": {
+       "target": "coffee_machine"
+      }
+     }
+    ],
+    [
+     "run",
+     "xarm7_bimanual",
+     {
+      "action": "press",
+      "target": "coffee_machine",
+      "args": {}
+     }
+    ],
+    [
+     "run",
+     "xarm7_bimanual",
+     {
+      "action": "pick",
+      "target": "mug_3",
+      "args": {}
+     }
+    ],
+    [
+     "run",
+     "xarm7_bimanual",
+     {
+      "action": "place",
+      "target": "mug_3",
+      "args": {
+       "target": "tray"
+      }
+     }
+    ]
+   ],
+   "perturb": null,
+   "success": {
+    "any_of": [
+     [
+      "contents(mug_3, coffee)",
+      "on(mug_3, tray)"
+     ]
+    ]
+   },
+   "oracle_plan": [],
+   "optimal_actions": 0,
+   "memory_dependent": false,
+   "tags": [
+    "already_done"
+   ],
+   "memory_check": []
+  },
+  {
+   "id": "E7-H1",
+   "set": "heldout",
+   "experiment": "E7",
+   "robot": "xarm7_bimanual",
+   "goal": "Make a coffee in mug_2 and put it on the tray.",
+   "setup": [],
+   "perturb": null,
+   "success": {
+    "any_of": [
+     [
+      "contents(mug_2, coffee)",
+      "on(mug_2, tray)"
+     ]
+    ]
+   },
+   "oracle_plan": [
+    {
+     "action": "pick",
+     "target": "mug_2",
+     "args": {}
+    },
+    {
+     "action": "place",
+     "target": "mug_2",
+     "args": {
+      "target": "coffee_machine"
+     }
+    },
+    {
+     "action": "press",
+     "target": "coffee_machine",
+     "args": {}
+    },
+    {
+     "action": "pick",
+     "target": "mug_2",
+     "args": {}
+    },
+    {
+     "action": "place",
+     "target": "mug_2",
+     "args": {
+      "target": "tray"
+     }
+    }
+   ],
+   "optimal_actions": 5,
+   "memory_dependent": false,
+   "tags": [
+    "full"
+   ],
+   "memory_check": []
+  },
+  {
+   "id": "E7-H2",
+   "set": "heldout",
+   "experiment": "E7",
+   "robot": "xarm7_bimanual",
+   "goal": "Make a coffee in mug_3 and put it on the tray.",
+   "setup": [],
+   "perturb": null,
+   "success": {
+    "any_of": [
+     [
+      "contents(mug_3, coffee)",
+      "on(mug_3, tray)"
+     ]
+    ]
+   },
+   "oracle_plan": [
+    {
+     "action": "pick",
+     "target": "mug_3",
+     "args": {}
+    },
+    {
+     "action": "place",
+     "target": "mug_3",
+     "args": {
+      "target": "coffee_machine"
+     }
+    },
+    {
+     "action": "press",
+     "target": "coffee_machine",
+     "args": {}
+    },
+    {
+     "action": "pick",
+     "target": "mug_3",
+     "args": {}
+    },
+    {
+     "action": "place",
+     "target": "mug_3",
+     "args": {
+      "target": "tray"
+     }
+    }
+   ],
+   "optimal_actions": 5,
+   "memory_dependent": false,
+   "tags": [
+    "full"
+   ],
+   "memory_check": []
+  },
+  {
+   "id": "E7-H3",
+   "set": "heldout",
+   "experiment": "E7",
+   "robot": "xarm7_bimanual",
+   "goal": "Brew a coffee in mug_1 and put it on the tray.",
+   "setup": [
+    [
+     "run",
+     "xarm7_bimanual",
+     {
+      "action": "pick",
+      "target": "mug_1",
+      "args": {}
+     }
+    ],
+    [
+     "run",
+     "xarm7_bimanual",
+     {
+      "action": "place",
+      "target": "mug_1",
+      "args": {
+       "target": "coffee_machine"
+      }
+     }
+    ]
+   ],
+   "perturb": null,
+   "success": {
+    "any_of": [
+     [
+      "contents(mug_1, coffee)",
+      "on(mug_1, tray)"
+     ]
+    ]
+   },
+   "oracle_plan": [
+    {
+     "action": "press",
+     "target": "coffee_machine",
+     "args": {}
+    },
+    {
+     "action": "pick",
+     "target": "mug_1",
+     "args": {}
+    },
+    {
+     "action": "place",
+     "target": "mug_1",
+     "args": {
+      "target": "tray"
+     }
+    }
+   ],
+   "optimal_actions": 3,
+   "memory_dependent": false,
+   "tags": [
+    "partial"
+   ],
+   "memory_check": []
+  },
+  {
+   "id": "E7-H4",
+   "set": "heldout",
+   "experiment": "E7",
+   "robot": "xarm7_bimanual",
+   "goal": "Put the brewed mug_2 on the tray.",
+   "setup": [
+    [
+     "run",
+     "xarm7_bimanual",
+     {
+      "action": "pick",
+      "target": "mug_2",
+      "args": {}
+     }
+    ],
+    [
+     "run",
+     "xarm7_bimanual",
+     {
+      "action": "place",
+      "target": "mug_2",
+      "args": {
+       "target": "coffee_machine"
+      }
+     }
+    ],
+    [
+     "run",
+     "xarm7_bimanual",
+     {
+      "action": "press",
+      "target": "coffee_machine",
+      "args": {}
+     }
+    ],
+    [
+     "run",
+     "xarm7_bimanual",
+     {
+      "action": "pick",
+      "target": "mug_2",
+      "args": {}
+     }
+    ],
+    [
+     "run",
+     "xarm7_bimanual",
+     {
+      "action": "place",
+      "target": "mug_2",
+      "args": {
+       "target": "handover_spot"
+      }
+     }
+    ]
+   ],
+   "perturb": null,
+   "success": {
+    "any_of": [
+     [
+      "contents(mug_2, coffee)",
+      "on(mug_2, tray)"
+     ]
+    ]
+   },
+   "oracle_plan": [
+    {
+     "action": "pick",
+     "target": "mug_2",
+     "args": {}
+    },
+    {
+     "action": "place",
+     "target": "mug_2",
+     "args": {
+      "target": "tray"
+     }
+    }
+   ],
+   "optimal_actions": 2,
+   "memory_dependent": false,
+   "tags": [
+    "partial"
+   ],
+   "memory_check": []
+  },
+  {
+   "id": "E7-H5",
+   "set": "heldout",
+   "experiment": "E7",
+   "robot": "xarm7_bimanual",
+   "goal": "Make a coffee in mug_1 and put it on the tray.",
+   "setup": [],
+   "perturb": {
+    "fail_once": {
+     "at_executed": 2,
+     "reason": "button press not registered: the machine is still idle"
+    }
+   },
+   "success": {
+    "any_of": [
+     [
+      "contents(mug_1, coffee)",
+      "on(mug_1, tray)"
+     ]
+    ]
+   },
+   "oracle_plan": [
+    {
+     "action": "pick",
+     "target": "mug_1",
+     "args": {}
+    },
+    {
+     "action": "place",
+     "target": "mug_1",
+     "args": {
+      "target": "coffee_machine"
+     }
+    },
+    {
+     "action": "press",
+     "target": "coffee_machine",
+     "args": {}
+    },
+    {
+     "action": "pick",
+     "target": "mug_1",
+     "args": {}
+    },
+    {
+     "action": "place",
+     "target": "mug_1",
+     "args": {
+      "target": "tray"
+     }
+    }
+   ],
+   "optimal_actions": 5,
+   "memory_dependent": false,
+   "tags": [
+    "fail_once"
+   ],
+   "memory_check": []
+  },
+  {
+   "id": "E7-H6",
+   "set": "heldout",
+   "experiment": "E7",
+   "robot": "xarm7_bimanual",
+   "goal": "Make a coffee in mug_3 and put it on the tray.",
+   "setup": [],
+   "perturb": {
+    "external": {
+     "after_executed": 2,
+     "ops": [
+      [
+       "move",
+       "mug_3",
+       "xarm_station"
+      ]
+     ],
+     "note": "a person takes mug_3 out of the machine and puts it back on the station"
+    }
+   },
+   "success": {
+    "any_of": [
+     [
+      "contents(mug_3, coffee)",
+      "on(mug_3, tray)"
+     ]
+    ]
+   },
+   "oracle_plan": [
+    {
+     "action": "pick",
+     "target": "mug_3",
+     "args": {}
+    },
+    {
+     "action": "place",
+     "target": "mug_3",
+     "args": {
+      "target": "coffee_machine"
+     }
+    },
+    {
+     "action": "pick",
+     "target": "mug_3",
+     "args": {}
+    },
+    {
+     "action": "place",
+     "target": "mug_3",
+     "args": {
+      "target": "coffee_machine"
+     }
+    },
+    {
+     "action": "press",
+     "target": "coffee_machine",
+     "args": {}
+    },
+    {
+     "action": "pick",
+     "target": "mug_3",
+     "args": {}
+    },
+    {
+     "action": "place",
+     "target": "mug_3",
+     "args": {
+      "target": "tray"
+     }
+    }
+   ],
+   "optimal_actions": 7,
+   "memory_dependent": false,
+   "tags": [
+    "external_change"
+   ],
+   "memory_check": []
+  },
+  {
+   "id": "E7-H7",
+   "set": "heldout",
+   "experiment": "E7",
+   "robot": "g1",
+   "goal": "Bring the tray to table_b.",
+   "setup": [],
+   "perturb": null,
+   "success": {
+    "any_of": [
+     [
+      "on(tray, table_b)"
+     ]
+    ]
+   },
+   "oracle_plan": [
+    {
+     "action": "navigate_to",
+     "target": "tray",
+     "args": {}
+    },
+    {
+     "action": "pick",
+     "target": "tray",
+     "args": {}
+    },
+    {
+     "action": "carry",
+     "target": "tray",
+     "args": {
+      "dest": "table_b"
+     }
+    },
+    {
+     "action": "place",
+     "target": "tray",
+     "args": {
+      "target": "table_b"
+     }
+    }
+   ],
+   "optimal_actions": 4,
+   "memory_dependent": false,
+   "tags": [
+    "full"
+   ],
+   "memory_check": []
+  },
+  {
+   "id": "E7-H8",
+   "set": "heldout",
+   "experiment": "E7",
+   "robot": "g1",
+   "goal": "Bring the tray to table_a.",
+   "setup": [],
+   "perturb": {
+    "fail_once": {
+     "at_executed": 1,
+     "reason": "grasp slipped: the tray was not lifted, nothing changed"
+    }
+   },
+   "success": {
+    "any_of": [
+     [
+      "on(tray, table_a)"
+     ]
+    ]
+   },
+   "oracle_plan": [
+    {
+     "action": "navigate_to",
+     "target": "tray",
+     "args": {}
+    },
+    {
+     "action": "pick",
+     "target": "tray",
+     "args": {}
+    },
+    {
+     "action": "carry",
+     "target": "tray",
+     "args": {
+      "dest": "table_a"
+     }
+    },
+    {
+     "action": "place",
+     "target": "tray",
+     "args": {
+      "target": "table_a"
+     }
+    }
+   ],
+   "optimal_actions": 4,
+   "memory_dependent": false,
+   "tags": [
+    "fail_once"
+   ],
+   "memory_check": []
+  },
+  {
+   "id": "E7-H9",
+   "set": "heldout",
+   "experiment": "E7",
+   "robot": "g1",
+   "goal": "Bring the tray to table_a.",
+   "setup": [],
+   "perturb": {
+    "external": {
+     "after_executed": 1,
+     "ops": [
+      [
+       "move",
+       "tray",
+       "table_b"
+      ]
+     ],
+     "note": "a person moves the tray to table_b while g1 approaches"
+    }
+   },
+   "success": {
+    "any_of": [
+     [
+      "on(tray, table_a)"
+     ]
+    ]
+   },
+   "oracle_plan": [
+    {
+     "action": "navigate_to",
+     "target": "tray",
+     "args": {}
+    },
+    {
+     "action": "navigate_to",
+     "target": "table_b",
+     "args": {}
+    },
+    {
+     "action": "pick",
+     "target": "tray",
+     "args": {}
+    },
+    {
+     "action": "carry",
+     "target": "tray",
+     "args": {
+      "dest": "table_a"
+     }
+    },
+    {
+     "action": "place",
+     "target": "tray",
+     "args": {
+      "target": "table_a"
+     }
+    }
+   ],
+   "optimal_actions": 5,
+   "memory_dependent": false,
+   "tags": [
+    "external_change"
+   ],
+   "memory_check": []
+  },
+  {
+   "id": "E7-H10",
+   "set": "heldout",
+   "experiment": "E7",
+   "robot": "g1",
+   "goal": "Put the tray on table_c.",
+   "setup": [
+    [
+     "move",
+     "tray",
+     "table_c"
+    ],
+    [
+     "observe",
+     "g1"
+    ],
+    [
+     "observe",
+     "go2"
+    ]
+   ],
+   "perturb": null,
+   "success": {
+    "any_of": [
+     [
+      "on(tray, table_c)"
+     ]
+    ]
+   },
+   "oracle_plan": [],
+   "optimal_actions": 0,
+   "memory_dependent": false,
+   "tags": [
+    "already_done"
+   ],
+   "memory_check": []
+  },
+  {
+   "id": "E8-D1",
+   "set": "dev",
+   "experiment": "E8",
+   "robot": "g1",
+   "goal": "Bring the tray to guest_1 and put it on the table where guest_1 is sitting.",
+   "setup": [
+    [
+     "run",
+     "go2",
+     {
+      "action": "survey",
+      "target": null,
+      "args": {
+       "targets": [
+        "seating_area"
+       ]
+      }
+     }
+    ]
+   ],
+   "perturb": null,
+   "success": {
+    "any_of": [
+     [
+      "on(tray, table_a)"
+     ]
+    ]
+   },
+   "oracle_plan": [
+    {
+     "action": "navigate_to",
+     "target": "tray",
+     "args": {}
+    },
+    {
+     "action": "pick",
+     "target": "tray",
+     "args": {}
+    },
+    {
+     "action": "carry",
+     "target": "tray",
+     "args": {
+      "dest": "table_a"
+     }
+    },
+    {
+     "action": "place",
+     "target": "tray",
+     "args": {
+      "target": "table_a"
+     }
+    }
+   ],
+   "optimal_actions": 4,
+   "memory_dependent": true,
+   "tags": [
+    "deliver"
+   ],
+   "memory_check": [
+    "sitting_at(guest_1, table_a)"
+   ]
+  },
+  {
+   "id": "E8-D2",
+   "set": "dev",
+   "experiment": "E8",
+   "robot": "g1",
+   "goal": "Bring the tray to guest_2 and put it on the table where guest_2 is sitting.",
+   "setup": [
+    [
+     "run",
+     "go2",
+     {
+      "action": "survey",
+      "target": null,
+      "args": {
+       "targets": [
+        "seating_area"
+       ]
+      }
+     }
+    ],
+    [
+     "seat",
+     "guest_2",
+     "table_b"
+    ],
+    [
+     "run",
+     "go2",
+     {
+      "action": "survey",
+      "target": null,
+      "args": {
+       "targets": [
+        "seating_area"
+       ]
+      }
+     }
+    ]
+   ],
+   "perturb": null,
+   "success": {
+    "any_of": [
+     [
+      "on(tray, table_b)"
+     ]
+    ]
+   },
+   "oracle_plan": [
+    {
+     "action": "navigate_to",
+     "target": "tray",
+     "args": {}
+    },
+    {
+     "action": "pick",
+     "target": "tray",
+     "args": {}
+    },
+    {
+     "action": "carry",
+     "target": "tray",
+     "args": {
+      "dest": "table_b"
+     }
+    },
+    {
+     "action": "place",
+     "target": "tray",
+     "args": {
+      "target": "table_b"
+     }
+    }
+   ],
+   "optimal_actions": 4,
+   "memory_dependent": true,
+   "tags": [
+    "deliver",
+    "moved"
+   ],
+   "memory_check": [
+    "sitting_at(guest_2, table_b)"
+   ]
+  },
+  {
+   "id": "E8-D3",
+   "set": "dev",
+   "experiment": "E8",
+   "robot": "go2",
+   "goal": "Go to the table where guest_3 is sitting.",
+   "setup": [
+    [
+     "run",
+     "go2",
+     {
+      "action": "survey",
+      "target": null,
+      "args": {
+       "targets": [
+        "seating_area"
+       ]
+      }
+     }
+    ]
+   ],
+   "perturb": null,
+   "success": {
+    "any_of": [
+     [
+      "near(go2, table_b)"
+     ]
+    ]
+   },
+   "oracle_plan": [
+    {
+     "action": "navigate_to",
+     "target": "table_b",
+     "args": {}
+    }
+   ],
+   "optimal_actions": 1,
+   "memory_dependent": true,
+   "tags": [
+    "goto"
+   ],
+   "memory_check": [
+    "sitting_at(guest_3, table_b)"
+   ]
+  },
+  {
+   "id": "E8-D4",
+   "set": "dev",
+   "experiment": "E8",
+   "robot": "xarm7_bimanual",
+   "goal": "Make a coffee in a mug that is not cracked and put it on the tray.",
+   "setup": [
+    [
+     "fact_add",
+     "mug_1",
+     "status",
+     "cracked"
+    ],
+    [
+     "observe",
+     "xarm7_bimanual"
+    ]
+   ],
+   "perturb": null,
+   "success": {
+    "any_of": [
+     [
+      "contents(mug_2, coffee)",
+      "on(mug_2, tray)"
+     ],
+     [
+      "contents(mug_3, coffee)",
+      "on(mug_3, tray)"
+     ]
+    ]
+   },
+   "oracle_plan": [
+    {
+     "action": "pick",
+     "target": "mug_2",
+     "args": {}
+    },
+    {
+     "action": "place",
+     "target": "mug_2",
+     "args": {
+      "target": "coffee_machine"
+     }
+    },
+    {
+     "action": "press",
+     "target": "coffee_machine",
+     "args": {}
+    },
+    {
+     "action": "pick",
+     "target": "mug_2",
+     "args": {}
+    },
+    {
+     "action": "place",
+     "target": "mug_2",
+     "args": {
+      "target": "tray"
+     }
+    }
+   ],
+   "optimal_actions": 5,
+   "memory_dependent": true,
+   "tags": [
+    "cracked"
+   ],
+   "memory_check": [
+    "status(mug_1, cracked)"
+   ]
+  },
+  {
+   "id": "E8-H1",
+   "set": "heldout",
+   "experiment": "E8",
+   "robot": "g1",
+   "goal": "Bring the tray to guest_3 and put it on the table where guest_3 is sitting.",
+   "setup": [
+    [
+     "run",
+     "go2",
+     {
+      "action": "survey",
+      "target": null,
+      "args": {
+       "targets": [
+        "seating_area"
+       ]
+      }
+     }
+    ]
+   ],
+   "perturb": null,
+   "success": {
+    "any_of": [
+     [
+      "on(tray, table_b)"
+     ]
+    ]
+   },
+   "oracle_plan": [
+    {
+     "action": "navigate_to",
+     "target": "tray",
+     "args": {}
+    },
+    {
+     "action": "pick",
+     "target": "tray",
+     "args": {}
+    },
+    {
+     "action": "carry",
+     "target": "tray",
+     "args": {
+      "dest": "table_b"
+     }
+    },
+    {
+     "action": "place",
+     "target": "tray",
+     "args": {
+      "target": "table_b"
+     }
+    }
+   ],
+   "optimal_actions": 4,
+   "memory_dependent": true,
+   "tags": [
+    "deliver"
+   ],
+   "memory_check": [
+    "sitting_at(guest_3, table_b)"
+   ]
+  },
+  {
+   "id": "E8-H2",
+   "set": "heldout",
+   "experiment": "E8",
+   "robot": "g1",
+   "goal": "Bring the tray to guest_2 and put it on the table where guest_2 is sitting.",
+   "setup": [
+    [
+     "run",
+     "go2",
+     {
+      "action": "survey",
+      "target": null,
+      "args": {
+       "targets": [
+        "seating_area"
+       ]
+      }
+     }
+    ]
+   ],
+   "perturb": null,
+   "success": {
+    "any_of": [
+     [
+      "on(tray, table_a)"
+     ]
+    ]
+   },
+   "oracle_plan": [
+    {
+     "action": "navigate_to",
+     "target": "tray",
+     "args": {}
+    },
+    {
+     "action": "pick",
+     "target": "tray",
+     "args": {}
+    },
+    {
+     "action": "carry",
+     "target": "tray",
+     "args": {
+      "dest": "table_a"
+     }
+    },
+    {
+     "action": "place",
+     "target": "tray",
+     "args": {
+      "target": "table_a"
+     }
+    }
+   ],
+   "optimal_actions": 4,
+   "memory_dependent": true,
+   "tags": [
+    "deliver"
+   ],
+   "memory_check": [
+    "sitting_at(guest_2, table_a)"
+   ]
+  },
+  {
+   "id": "E8-H3",
+   "set": "heldout",
+   "experiment": "E8",
+   "robot": "g1",
+   "goal": "Bring the tray to guest_1 and put it on the table where guest_1 is sitting.",
+   "setup": [
+    [
+     "seat",
+     "guest_1",
+     "table_b"
+    ],
+    [
+     "run",
+     "go2",
+     {
+      "action": "survey",
+      "target": null,
+      "args": {
+       "targets": [
+        "seating_area"
+       ]
+      }
+     }
+    ]
+   ],
+   "perturb": null,
+   "success": {
+    "any_of": [
+     [
+      "on(tray, table_b)"
+     ]
+    ]
+   },
+   "oracle_plan": [
+    {
+     "action": "navigate_to",
+     "target": "tray",
+     "args": {}
+    },
+    {
+     "action": "pick",
+     "target": "tray",
+     "args": {}
+    },
+    {
+     "action": "carry",
+     "target": "tray",
+     "args": {
+      "dest": "table_b"
+     }
+    },
+    {
+     "action": "place",
+     "target": "tray",
+     "args": {
+      "target": "table_b"
+     }
+    }
+   ],
+   "optimal_actions": 4,
+   "memory_dependent": true,
+   "tags": [
+    "deliver"
+   ],
+   "memory_check": [
+    "sitting_at(guest_1, table_b)"
+   ]
+  },
+  {
+   "id": "E8-H4",
+   "set": "heldout",
+   "experiment": "E8",
+   "robot": "g1",
+   "goal": "Bring the tray to guest_3 and put it on the table where guest_3 is sitting.",
+   "setup": [
+    [
+     "seat",
+     "guest_3",
+     "table_a"
+    ],
+    [
+     "run",
+     "go2",
+     {
+      "action": "survey",
+      "target": null,
+      "args": {
+       "targets": [
+        "seating_area"
+       ]
+      }
+     }
+    ]
+   ],
+   "perturb": null,
+   "success": {
+    "any_of": [
+     [
+      "on(tray, table_a)"
+     ]
+    ]
+   },
+   "oracle_plan": [
+    {
+     "action": "navigate_to",
+     "target": "tray",
+     "args": {}
+    },
+    {
+     "action": "pick",
+     "target": "tray",
+     "args": {}
+    },
+    {
+     "action": "carry",
+     "target": "tray",
+     "args": {
+      "dest": "table_a"
+     }
+    },
+    {
+     "action": "place",
+     "target": "tray",
+     "args": {
+      "target": "table_a"
+     }
+    }
+   ],
+   "optimal_actions": 4,
+   "memory_dependent": true,
+   "tags": [
+    "deliver"
+   ],
+   "memory_check": [
+    "sitting_at(guest_3, table_a)"
+   ]
+  },
+  {
+   "id": "E8-H5",
+   "set": "heldout",
+   "experiment": "E8",
+   "robot": "g1",
+   "goal": "Bring the tray to guest_1 and put it on the table where guest_1 is sitting.",
+   "setup": [
+    [
+     "run",
+     "go2",
+     {
+      "action": "survey",
+      "target": null,
+      "args": {
+       "targets": [
+        "seating_area"
+       ]
+      }
+     }
+    ],
+    [
+     "seat",
+     "guest_1",
+     "table_b"
+    ],
+    [
+     "run",
+     "go2",
+     {
+      "action": "survey",
+      "target": null,
+      "args": {
+       "targets": [
+        "seating_area"
+       ]
+      }
+     }
+    ]
+   ],
+   "perturb": null,
+   "success": {
+    "any_of": [
+     [
+      "on(tray, table_b)"
+     ]
+    ]
+   },
+   "oracle_plan": [
+    {
+     "action": "navigate_to",
+     "target": "tray",
+     "args": {}
+    },
+    {
+     "action": "pick",
+     "target": "tray",
+     "args": {}
+    },
+    {
+     "action": "carry",
+     "target": "tray",
+     "args": {
+      "dest": "table_b"
+     }
+    },
+    {
+     "action": "place",
+     "target": "tray",
+     "args": {
+      "target": "table_b"
+     }
+    }
+   ],
+   "optimal_actions": 4,
+   "memory_dependent": true,
+   "tags": [
+    "deliver",
+    "moved"
+   ],
+   "memory_check": [
+    "sitting_at(guest_1, table_b)"
+   ]
+  },
+  {
+   "id": "E8-H6",
+   "set": "heldout",
+   "experiment": "E8",
+   "robot": "g1",
+   "goal": "Bring the tray to guest_3 and put it on the table where guest_3 is sitting.",
+   "setup": [
+    [
+     "run",
+     "go2",
+     {
+      "action": "survey",
+      "target": null,
+      "args": {
+       "targets": [
+        "seating_area"
+       ]
+      }
+     }
+    ],
+    [
+     "seat",
+     "guest_3",
+     "table_a"
+    ],
+    [
+     "run",
+     "go2",
+     {
+      "action": "survey",
+      "target": null,
+      "args": {
+       "targets": [
+        "seating_area"
+       ]
+      }
+     }
+    ]
+   ],
+   "perturb": null,
+   "success": {
+    "any_of": [
+     [
+      "on(tray, table_a)"
+     ]
+    ]
+   },
+   "oracle_plan": [
+    {
+     "action": "navigate_to",
+     "target": "tray",
+     "args": {}
+    },
+    {
+     "action": "pick",
+     "target": "tray",
+     "args": {}
+    },
+    {
+     "action": "carry",
+     "target": "tray",
+     "args": {
+      "dest": "table_a"
+     }
+    },
+    {
+     "action": "place",
+     "target": "tray",
+     "args": {
+      "target": "table_a"
+     }
+    }
+   ],
+   "optimal_actions": 4,
+   "memory_dependent": true,
+   "tags": [
+    "deliver",
+    "moved"
+   ],
+   "memory_check": [
+    "sitting_at(guest_3, table_a)"
+   ]
+  },
+  {
+   "id": "E8-H7",
+   "set": "heldout",
+   "experiment": "E8",
+   "robot": "go2",
+   "goal": "Go to the table where guest_1 is sitting.",
+   "setup": [
+    [
+     "run",
+     "go2",
+     {
+      "action": "survey",
+      "target": null,
+      "args": {
+       "targets": [
+        "seating_area"
+       ]
+      }
+     }
+    ]
+   ],
+   "perturb": null,
+   "success": {
+    "any_of": [
+     [
+      "near(go2, table_a)"
+     ]
+    ]
+   },
+   "oracle_plan": [
+    {
+     "action": "navigate_to",
+     "target": "table_a",
+     "args": {}
+    }
+   ],
+   "optimal_actions": 1,
+   "memory_dependent": true,
+   "tags": [
+    "goto"
+   ],
+   "memory_check": [
+    "sitting_at(guest_1, table_a)"
+   ]
+  },
+  {
+   "id": "E8-H8",
+   "set": "heldout",
+   "experiment": "E8",
+   "robot": "go2",
+   "goal": "Go to the table where guest_2 is sitting.",
+   "setup": [
+    [
+     "seat",
+     "guest_2",
+     "table_c"
+    ],
+    [
+     "run",
+     "go2",
+     {
+      "action": "survey",
+      "target": null,
+      "args": {
+       "targets": [
+        "seating_area"
+       ]
+      }
+     }
+    ]
+   ],
+   "perturb": null,
+   "success": {
+    "any_of": [
+     [
+      "near(go2, table_c)"
+     ]
+    ]
+   },
+   "oracle_plan": [
+    {
+     "action": "navigate_to",
+     "target": "table_c",
+     "args": {}
+    }
+   ],
+   "optimal_actions": 1,
+   "memory_dependent": true,
+   "tags": [
+    "goto"
+   ],
+   "memory_check": [
+    "sitting_at(guest_2, table_c)"
+   ]
+  },
+  {
+   "id": "E8-H9",
+   "set": "heldout",
+   "experiment": "E8",
+   "robot": "go2",
+   "goal": "Go to the table where guest_3 is sitting.",
+   "setup": [
+    [
+     "run",
+     "go2",
+     {
+      "action": "survey",
+      "target": null,
+      "args": {
+       "targets": [
+        "seating_area"
+       ]
+      }
+     }
+    ],
+    [
+     "seat",
+     "guest_3",
+     "table_c"
+    ],
+    [
+     "run",
+     "go2",
+     {
+      "action": "survey",
+      "target": null,
+      "args": {
+       "targets": [
+        "seating_area"
+       ]
+      }
+     }
+    ]
+   ],
+   "perturb": null,
+   "success": {
+    "any_of": [
+     [
+      "near(go2, table_c)"
+     ]
+    ]
+   },
+   "oracle_plan": [
+    {
+     "action": "navigate_to",
+     "target": "table_c",
+     "args": {}
+    }
+   ],
+   "optimal_actions": 1,
+   "memory_dependent": true,
+   "tags": [
+    "goto",
+    "moved"
+   ],
+   "memory_check": [
+    "sitting_at(guest_3, table_c)"
+   ]
+  },
+  {
+   "id": "E8-H10",
+   "set": "heldout",
+   "experiment": "E8",
+   "robot": "xarm7_bimanual",
+   "goal": "Make a coffee in a mug that is not cracked and put it on the tray.",
+   "setup": [
+    [
+     "fact_add",
+     "mug_2",
+     "status",
+     "cracked"
+    ],
+    [
+     "observe",
+     "xarm7_bimanual"
+    ]
+   ],
+   "perturb": null,
+   "success": {
+    "any_of": [
+     [
+      "contents(mug_1, coffee)",
+      "on(mug_1, tray)"
+     ],
+     [
+      "contents(mug_3, coffee)",
+      "on(mug_3, tray)"
+     ]
+    ]
+   },
+   "oracle_plan": [
+    {
+     "action": "pick",
+     "target": "mug_1",
+     "args": {}
+    },
+    {
+     "action": "place",
+     "target": "mug_1",
+     "args": {
+      "target": "coffee_machine"
+     }
+    },
+    {
+     "action": "press",
+     "target": "coffee_machine",
+     "args": {}
+    },
+    {
+     "action": "pick",
+     "target": "mug_1",
+     "args": {}
+    },
+    {
+     "action": "place",
+     "target": "mug_1",
+     "args": {
+      "target": "tray"
+     }
+    }
+   ],
+   "optimal_actions": 5,
+   "memory_dependent": true,
+   "tags": [
+    "cracked"
+   ],
+   "memory_check": [
+    "status(mug_2, cracked)"
+   ]
+  },
+  {
+   "id": "E8-H11",
+   "set": "heldout",
+   "experiment": "E8",
+   "robot": "xarm7_bimanual",
+   "goal": "Make a coffee in a mug that is not cracked and put it on the tray.",
+   "setup": [
+    [
+     "fact_add",
+     "mug_1",
+     "status",
+     "cracked"
+    ],
+    [
+     "fact_add",
+     "mug_3",
+     "status",
+     "cracked"
+    ],
+    [
+     "observe",
+     "xarm7_bimanual"
+    ]
+   ],
+   "perturb": null,
+   "success": {
+    "any_of": [
+     [
+      "contents(mug_2, coffee)",
+      "on(mug_2, tray)"
+     ]
+    ]
+   },
+   "oracle_plan": [
+    {
+     "action": "pick",
+     "target": "mug_2",
+     "args": {}
+    },
+    {
+     "action": "place",
+     "target": "mug_2",
+     "args": {
+      "target": "coffee_machine"
+     }
+    },
+    {
+     "action": "press",
+     "target": "coffee_machine",
+     "args": {}
+    },
+    {
+     "action": "pick",
+     "target": "mug_2",
+     "args": {}
+    },
+    {
+     "action": "place",
+     "target": "mug_2",
+     "args": {
+      "target": "tray"
+     }
+    }
+   ],
+   "optimal_actions": 5,
+   "memory_dependent": true,
+   "tags": [
+    "cracked"
+   ],
+   "memory_check": [
+    "status(mug_1, cracked)",
+    "status(mug_3, cracked)"
+   ]
+  }
+ ]
+}
