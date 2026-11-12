@@ -26,14 +26,37 @@ def test_ties_go_to_the_simpler_earlier_config():
     assert E.select_on_train(table, order) == "C0|frozen"
 
 
-def test_bar():
-    bar = {"min_visible_accept_rate": 0.8, "min_visible_viewpoints": 3}
-    assert E.meets_bar(cell(10, 8), bar)
-    assert not E.meets_bar(cell(10, 7), bar)
-    assert not E.meets_bar(cell(10, 9, fp=1), bar)
-    assert not E.meets_bar(cell(10, 9, wl=1), bar)
-    assert not E.meets_bar(cell(10, 9, vps=2), bar)
-    assert not E.meets_bar(None, bar) and not E.meets_bar(cell(0, 0), bar)
+BAR = {"min_visible_accept_rate": 0.8, "min_independent_visible_groups": 10}
+
+
+def test_verdict_coverage_is_not_substitutable_by_rate():
+    assert E.verdict("C2|frozen", cell(60, 60), 9, BAR) == "inconclusive_insufficient_viewpoint_coverage"   # 100 % but 9 groups
+    assert E.verdict("C2|frozen", cell(60, 48), 10, BAR).startswith("meets_bar")
+    assert E.verdict("C2|frozen", cell(60, 47), 10, BAR) == "not_ready_rate_below_bar"
+    assert E.verdict("C2|frozen", cell(60, 60, fp=1), 12, BAR) == "not_ready_false_accepts_on_heldout"
+    assert E.verdict("C2|frozen", cell(60, 60, wl=1), 3, BAR) == "not_ready_false_accepts_on_heldout"
+    assert E.verdict(None, None, 20, BAR) == "not_ready_no_candidate_selected_on_train"
+
+
+def test_selection_is_invariant_to_heldout_values():
+    order = ["C0|frozen", "C2|frozen"]
+    a = {"C0|frozen": {"train": cell(10, 3)}, "C2|frozen": {"train": cell(10, 5)}}
+    b = {k: dict(v, heldout=cell(10, 10 if k == "C0|frozen" else 0)) for k, v in a.items()}
+    assert E.select_on_train(a, order) == E.select_on_train(b, order) == "C2|frozen"
+
+
+def _T(p, az_deg):
+    import numpy as np
+    a = np.radians(az_deg); z = np.array([-np.cos(a), -np.sin(a), 0.0]); x = np.cross(z, [0, 0, 1.0]); x /= np.linalg.norm(x)
+    M = np.eye(4); M[:3, :3] = np.c_[x, np.cross(z, x), z]; M[:3, 3] = p; return M
+
+
+def test_independent_groups_merge_near_duplicates_and_exclude_train_neighbours():
+    held = {"h1": _T([0, 0, 1], 30), "h2": _T([0.01, 0, 1], 31), "h3": _T([0.2, 0, 1], 30), "h4": _T([0, 0, 1], 45)}
+    g = E.independent_groups(held, 0.03, 5.0)
+    assert sorted(map(tuple, g)) == [("h1", "h2"), ("h3",), ("h4",)]
+    groups, leak = E.heldout_groups({"t1": _T([0.205, 0, 1], 32)}, held, 0.03, 5.0)
+    assert leak == ["h3"] and len(groups) == 2
 
 
 def test_cache_roundtrip_and_crop_mapping(tmp_path):

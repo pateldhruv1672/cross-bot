@@ -20,21 +20,26 @@ def run_outlet_capture(ep):
             ep.w = writer
 
     def go_home():
-        if float(np.max(np.abs(ep.q(side) - HOME))) < 0.02:
-            return True
+        err0 = float(np.max(np.abs(ep.q(side) - HOME)))
+        if err0 < 0.02:
+            return {"ok": True, "status": "already_home", "q_err_rad": round(err0, 4)}
         r = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal=home_pose, obstacles=obstacles(ep.sc),
                          other_spheres=pl.spheres(side=other, q=ep.q(other).tolist()))
         if not r.get("success"):
-            return False
+            return {"ok": False, "status": "home_plan_failed:" + str(r.get("status") or r.get("error"))[:120], "q_err_rad": round(err0, 4)}
         ep.phase = "validation_home_not_recorded"
         _quiet(lambda: (ep.follow(side, r["traj"], C.GRIPPER_OPEN), ep.step(48)))
-        return float(np.max(np.abs(ep.q(side) - HOME))) < 0.05
+        err = float(np.max(np.abs(ep.q(side) - HOME)))
+        return {"ok": err < 0.05, "status": "planned" if err < 0.05 else "home_tracking_failed", "q_err_rad": round(err, 4)}
 
     def reset_home():
+        """EVALUATION-ONLY capture harness action (unrecorded sim joint reset). Not deployment recovery evidence."""
         c = ep.ctl[side]; full = c.q().copy(); full[c.arm_idx] = HOME
         c.a.set_dof_positions(full.reshape(1, -1)); c.a.set_dof_position_targets(full.reshape(1, -1))
         ep.tgt[side] = (HOME.copy(), C.GRIPPER_OPEN); ep.phase = "validation_harness_reset_not_recorded"
         _quiet(lambda: ep.step(60))
+        err = float(np.max(np.abs(ep.q(side) - HOME)))
+        return {"ok": err < 0.05, "q_err_rad": round(err, 4), "sim_step": int(ep.k)}
 
     def start_state():
         return (pl.spheres(side=side, q=ep.q(side).tolist()), obstacles(ep.sc), pl.spheres(side=other, q=ep.q(other).tolist()))

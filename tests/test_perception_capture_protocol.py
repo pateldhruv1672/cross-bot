@@ -86,9 +86,13 @@ def test_run_viewpoints_classifies_and_never_records_a_tracking_failure():
     assert out[2]["reach"]["pos_err_m"] == pytest.approx(0.537)
     assert "plan" not in out[3] and s.calls.count("plan") == 5          # no planning from a colliding start
     assert out[3]["home"] == "harness_reset_unrecorded" and out[4]["home"] == "harness_reset_unrecorded"
+    assert out[3]["harness_reset"]["evaluation_only"] is True and out[3]["harness_reset"]["deployment_recovery_evidence"] is False
+    assert out[0]["home_attempt"] == {"ok": True} and out[3]["home_attempt"] == {"ok": False}
     sm = summarize(out)
-    assert sm == {"recorded": 2, "infeasible_by_plan": 1, "bad_start_state": 1, "tracking_failure": 2, "home_failed": 0,
-                  "n": 6, "home_resets": 2, "infeasible_confounded_by_start_padding": 0}
+    assert {k: sm[k] for k in ("recorded", "infeasible_by_plan", "bad_start_state", "tracking_failure", "home_failed", "n", "home_resets")} == \
+        {"recorded": 2, "infeasible_by_plan": 1, "bad_start_state": 1, "tracking_failure": 2, "home_failed": 0, "n": 6, "home_resets": 2}
+    assert sm["excluded_tracking_failure"] == ["v2", "v5"] and sm["harness_reset_viewpoints"] == ["v3", "v4"]
+    assert sm["excluded_other"] == ["v1", "v3"]
 
 
 def test_every_viewpoint_starts_from_home_and_no_substitution():
@@ -106,3 +110,14 @@ def test_infeasible_from_padding_start_is_flagged_confounded():
 def test_tolerances_are_pre_registered_defaults():
     t = ReachTolerance()
     assert (t.pos_m, t.axis_deg, t.joint_rad, t.penetration_m) == (0.020, 3.0, 0.05, 0.002)
+
+
+def test_failed_reset_is_home_failed_and_logged_with_status():
+    s = Sim([dict(home_ok=False, plan_ok=True, vp_pos=(0.5, 0, 1), offset=(0, 0, 0))])
+    ops = s.ops()
+    ops.go_home = lambda: (s.calls.append("home"), s.script and None, {"ok": False, "status": "none", "q_err_rad": 0.4})[-1]
+    s.cur = s.script.pop(0)
+    ops.reset_home = lambda: {"ok": False, "q_err_rad": 0.31}
+    out = run_viewpoints([vp(0)], ops)
+    assert out[0]["outcome"] == "home_failed" and "plan" not in out[0] and s.recorded == []
+    assert out[0]["home_attempt"]["status"] == "none" and out[0]["harness_reset"]["q_err_rad"] == 0.31

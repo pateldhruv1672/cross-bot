@@ -1,8 +1,10 @@
 """Viewpoint capture protocol for evaluation-only perception captures (pure logic, no simulator imports).
 
 Each viewpoint is processed in a fixed order and gets exactly one outcome:
-  1. return to HOME by a planned move; if that is impossible, a logged, UNRECORDED simulator harness reset to HOME
-     (sim only; never a hardware action);
+  1. return to HOME by a planned move; if that is impossible, a logged, UNRECORDED simulator harness reset to HOME.
+     Every planned-home failure and every reset is written to the viewpoint record (`home_attempt`, `harness_reset`)
+     as provenance. Resets are EVALUATION-ONLY capture harness actions: they are not deployment recovery evidence and
+     must never be cited as such. A reset that does not restore HOME -> `home_failed` (nothing else attempted);
   2. start-state check: the arm's collision spheres at the measured joints against the physical (unpadded) world
      boxes and the other arm. Penetration -> `bad_start_state` (no planning attempted). Intrusion only into the
      planner padding is recorded as a flag (`start_in_padding`) so a later planning failure is reported as confounded;
@@ -84,8 +86,8 @@ def start_state_report(arm_spheres: Sequence[Sequence[float]], boxes: Sequence[D
 @dataclass
 class ViewpointOps:
     """Callables supplied by the simulator harness. All poses world frame, 4x4."""
-    go_home: Callable[[], bool]                                   # planned return home; True if executed
-    reset_home: Callable[[], None]                                # UNRECORDED sim harness reset to HOME
+    go_home: Callable[[], Any]                                    # planned return home: bool or {"ok", "status", ...}
+    reset_home: Callable[[], Any]                                 # UNRECORDED sim harness reset: None or {"ok", "q_err_rad"}
     start_state: Callable[[], Tuple[list, list, list]]            # (arm spheres, physical boxes, other-arm spheres)
     plan: Callable[[Dict[str, Any]], Dict[str, Any]]              # {"success", "status", "traj", "q_goal", "roll", "T_want"}
     execute: Callable[[Dict[str, Any]], None]
@@ -98,10 +100,18 @@ def run_viewpoints(viewpoints: Sequence[Dict[str, Any]], ops: ViewpointOps,
     out = []
     for vp in viewpoints:
         rec: Dict[str, Any] = {"schema": SCHEMA, "viewpoint_id": vp["id"], "set": vp.get("set"), "tolerance": asdict(tol)}
-        if ops.go_home():
+        h = ops.go_home()
+        h = dict(h) if isinstance(h, dict) else {"ok": bool(h)}
+        rec["home_attempt"] = h
+        if h.get("ok"):
             rec["home"] = "planned"
         else:
-            ops.reset_home(); rec["home"] = "harness_reset_unrecorded"
+            r_ = ops.reset_home()
+            r_ = dict(r_) if isinstance(r_, dict) else {"ok": True}
+            rec["home"] = "harness_reset_unrecorded"
+            rec["harness_reset"] = dict(r_, evaluation_only=True, deployment_recovery_evidence=False)
+            if not r_.get("ok", True):
+                rec["outcome"] = "home_failed"; out.append(rec); log(rec); continue
         arm, boxes, other = ops.start_state()
         ss = start_state_report(arm, boxes, other, tol); rec["start_state"] = ss
         if ss["collides"]:
@@ -132,5 +142,9 @@ def summarize(records: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
         s[r["outcome"]] = s.get(r["outcome"], 0) + 1
     s["n"] = len(records)
     s["home_resets"] = sum(r.get("home") == "harness_reset_unrecorded" for r in records)
+    s["harness_reset_viewpoints"] = [r["viewpoint_id"] for r in records if r.get("home") == "harness_reset_unrecorded"]
+    s["excluded_tracking_failure"] = [r["viewpoint_id"] for r in records if r["outcome"] == "tracking_failure"]
+    s["excluded_other"] = [r["viewpoint_id"] for r in records if r["outcome"] not in ("recorded", "tracking_failure")]
     s["infeasible_confounded_by_start_padding"] = sum(bool(r.get("confounded_by_start_padding")) for r in records)
+    s["note"] = "harness resets are evaluation-only capture actions, not deployment recovery evidence"
     return s

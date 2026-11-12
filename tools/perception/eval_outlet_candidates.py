@@ -114,10 +114,43 @@ def select_on_train(table, order):
     return max(ok, key=lambda k: (table[k]["train"]["rate"], -order.index(k))) if ok else None
 
 
-def meets_bar(held, bar):
-    return bool(held and held["n_visible"] and held["rate"] is not None and held["rate"] >= bar["min_visible_accept_rate"]
-                and held["negatives_accepted"] == 0 and held["wrong_location"] == 0
-                and held["visible_viewpoints"] >= bar.get("min_visible_viewpoints", 0))
+def independent_groups(poses, pos_m, ang_deg):
+    """Greedy clustering of MEASURED camera poses {viewpoint_id: 4x4}: two viewpoints are the same group if their
+    positions are within pos_m AND optical axes within ang_deg. Returns a list of sorted id lists."""
+    ids = sorted(poses); groups = []
+    for v in ids:
+        T = np.asarray(poses[v], float)
+        for g in groups:
+            R = np.asarray(poses[g[0]], float)
+            ang = np.degrees(np.arccos(np.clip(T[:3, 2] @ R[:3, 2], -1, 1)))
+            if np.linalg.norm(T[:3, 3] - R[:3, 3]) <= pos_m and ang <= ang_deg:
+                g.append(v); break
+        else:
+            groups.append([v])
+    return groups
+
+
+def heldout_groups(train_poses, held_poses, pos_m, ang_deg):
+    """Independent held-out groups, excluding any held-out viewpoint that falls within the threshold of a TRAIN pose
+    (disjointness enforced on measured poses, not only on planned ids)."""
+    leak = sorted({h for h, T in held_poses.items() for t_ in train_poses.values()
+                   if len(independent_groups({"_h": T, "_t": t_}, pos_m, ang_deg)) == 1})
+    return independent_groups({k: v for k, v in held_poses.items() if k not in leak}, pos_m, ang_deg), leak
+
+
+def verdict(selected, held, n_groups, bar):
+    """Pre-registered decision. Order: no selection -> false accepts -> coverage -> rate."""
+    if selected is None:
+        return "not_ready_no_candidate_selected_on_train"
+    if held is None:
+        return "inconclusive_no_heldout_data"
+    if held["negatives_accepted"] or held["wrong_location"]:
+        return "not_ready_false_accepts_on_heldout"
+    if n_groups < bar["min_independent_visible_groups"]:
+        return "inconclusive_insufficient_viewpoint_coverage"
+    if not held["n_visible"] or held["rate"] is None or held["rate"] < bar["min_visible_accept_rate"]:
+        return "not_ready_rate_below_bar"
+    return "meets_bar_evidence_only_readiness_flag_stays_off"
 
 
 def cmd_evaluate(a):
@@ -127,12 +160,18 @@ def cmd_evaluate(a):
     if meta.get("capture_plan") != pre["capture_plan_id"]:
         raise SystemExit(f"episode capture_plan {meta.get('capture_plan')!r} != pre-registered {pre['capture_plan_id']!r}")
     grid = {g["id"]: dataclasses.replace(GATE_SPECS["outlet"], **g["overrides"]) for g in pre["gate_grid"]}
-    rows = []
+    planned = {v["id"]: v["set"] for v in pre["viewpoints"]}
+    vp_json = ep.parent / (ep.name + "_viewpoints.json")
+    capture_summary = json.load(open(vp_json)).get("summary") if vp_json.exists() else None
+    rows, cam_pose = [], {}
     for i, st in enumerate(steps):
         pv = st.get("perception_validation") or {}
         vset = pv.get("set")
         if vset not in ("train", "heldout"):
             continue
+        if planned.get(pv.get("viewpoint_id")) != vset:
+            raise SystemExit(f"frame {i}: viewpoint {pv.get('viewpoint_id')!r} set {vset!r} not in the pre-registration")
+        cam_pose.setdefault(pv["viewpoint_id"], np.asarray(st["T_world_cam"]["left_wrist"], float))
         z = np.load(ep / "frames" / f"{i:06d}.npz"); lab = ev.labels(meta, st)["spout"][0]
         for cam in ev.CAMS:
             fr = ev.make_frame(meta, st, z, cam, i); vis = ev.visibility(fr, lab)
@@ -166,21 +205,29 @@ def cmd_evaluate(a):
     for c in O.CANDIDATES:
         for gid in grid:
             table[f"{c}|{gid}"] = {s_: agg([r for r in rows if r["candidate"] == c and r["gate"] == gid and r["set"] == s_]) for s_ in ("train", "heldout")}
-    # ---- selection on TRAIN only (rule from the pre-registration)
+    # ---- selection on TRAIN only (rule from the pre-registration); held-out rows are not passed in
     order = [f"{c}|{g['id']}" for c in O.CANDIDATES for g in pre["gate_grid"]]
-    selected = select_on_train(table, order)
+    selected = select_on_train({k: {"train": v["train"]} for k, v in table.items()}, order)
     bar = pre["readiness_bar"]
     held = table[selected]["heldout"] if selected else None
-    meets = meets_bar(held, bar)
+    gp = pre["independence"]
+    vis_ids = {s_: sorted({r["viewpoint_id"] for r in rows if r["set"] == s_ and r["cam"] == "left_wrist"
+                           and r["vis"] == "visible"}) for s_ in ("train", "heldout")}
+    groups, leak = heldout_groups({v: cam_pose[v] for v in vis_ids["train"]}, {v: cam_pose[v] for v in vis_ids["heldout"]},
+                                  gp["pos_m"], gp["axis_deg"])
+    decision = verdict(selected, held, len(groups), bar)
+    meets = decision.startswith("meets_bar")
     res = {"schema": "crossbot-perception/outlet-candidates-v1", "prereg_sha256": pre_sha, "prereg": a.prereg,
            "selection_rule": pre["selection_rule"], "selected_on_train": selected, "readiness_bar": bar,
-           "heldout_of_selected": held, "meets_bar_on_heldout": meets,
+           "heldout_of_selected": held, "verdict": decision, "meets_bar_on_heldout": meets,
+           "heldout_independent_visible_groups": groups, "heldout_excluded_too_close_to_train": leak,
+           "capture_summary": capture_summary,
            "readiness_flag_in_code": TARGET_READINESS.get("outlet"), "table": table,
            "provenance": {"repo_head": subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip(),
                           "repo_code_dirty": bool(subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "--", "crossbot", "tools", "tests"], capture_output=True, text=True).stdout.strip()),
                           "episode": str(ep), "cache": str(cache), "script_sha256": hashlib.sha256(open(__file__, "rb").read()).hexdigest()}}
     (out / "results.json").write_text(json.dumps(res, indent=1))
-    print(json.dumps({k: res[k] for k in ("selected_on_train", "heldout_of_selected", "meets_bar_on_heldout")}, indent=1))
+    print(json.dumps({k: res[k] for k in ("selected_on_train", "heldout_of_selected", "verdict")}, indent=1, default=str))
 
 
 def main():

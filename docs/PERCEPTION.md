@@ -609,3 +609,30 @@ The simulator harness (`docs/assets/perception/outlet_v2/harness/`) wires this p
 - **Readiness bar, unchanged:** ≥ 80 % of visible held-out frames accepted within 10 mm, zero accepted negatives and zero wrong-location accepts, with at least 3 visible held-out viewpoints. `TARGET_READINESS['outlet']` stays False in code regardless of the result.
 
 **Status:** the capture has not run. When this was written, `laptop_isaac_1` was held by coffee for its lid trials and is not preempted.
+
+
+### Outlet v2 pre-registration audit, revision 2 (offline, before any capture)
+
+- **Finding:** revision 1 cannot meet the canonical readiness bar.
+  - It had 13 held-out viewpoints: 12 that could show the outlet, plus 1 expected negative. Even with every pose reached and visible, that is at most 12 groups.
+  - Phase A reached only 3 of 4 views from a good start state, so ≥ 10 visible independent held-out groups was not achievable with margin.
+  - The "≥ 3 visible held-out viewpoints" floor in revision 1 was **not** a stricter substitute for the canonical ≥ 10 viewpoint groups per family. It has been withdrawn.
+- **Revision 2** (`prereg.json`, sha256 `a480f2c9…`; it supersedes revision 1's sha, which it records):
+  - **48 viewpoints** at ranges 0.26/0.31 m and elevations −4°/−12°.
+    - 24 training at azimuths −45/−15/+10/+30/+45/+60°.
+    - 24 held-out at −30/−5/+20/+37/+52/+67°.
+  - **Independence** is defined on *measured* left-wrist camera poses: two views are the same group only if their positions are within 30 mm **and** their optical axes within 5°.
+    - The 24 planned held-out poses are 24 independent groups. The closest planned held-out/training pair is 31 mm and 6.8° apart.
+    - A held-out view whose measured pose falls within the threshold of any training pose is excluded from the count.
+- **Decision order** (`eval_outlet_candidates.verdict`, tested):
+  1. No training selection → not ready.
+  2. Any held-out negative or wrong-location accept → not ready.
+  3. **Fewer than 10 independent visible held-out groups → inconclusive (not ready), whatever the frame-level rate.**
+  4. Held-out frame rate within 10 mm below 0.8 → not ready.
+  5. Otherwise the bar is met. That is evidence only: the readiness flag stays off.
+- **Training-only selection.** Candidate choice and gate width (frozen vs. 60 mm) use training views only. `select_on_train` receives training cells only, and a test shows the selection does not change when held-out values change. The evaluator also refuses any frame whose viewpoint id or set is not in the pre-registration.
+- **Harness provenance.** Every planned-home failure (status and joint error) and every simulator reset is logged per viewpoint as `home_attempt` and `harness_reset`.
+  - Resets are tagged `evaluation_only=true` and `deployment_recovery_evidence=false`. They are evaluation-only capture actions, not deployment recovery evidence.
+  - A reset that does not restore home gives `home_failed`.
+  - Tracking failures are not recorded, and the capture summary lists them in `excluded_tracking_failure`.
+- **Status:** no Isaac was polled or launched. The capture waits for the coordinator to resume it after coffee releases `laptop_isaac_1`; `laptop_isaac_2` is not used (Go2 live8).
