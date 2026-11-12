@@ -1,0 +1,195 @@
+# Navigation: state estimation, mapping and Nav2 waypoint following (Go2, G1)
+
+Code: `crossbot/nav_stack/`, `configs/nav2/`, `launch/nav_go2.launch.py`, `launch/nav_g1.launch.py`,
+`tests/test_nav_stack.py`. Everything runs on ROS 2 Jazzy on the DGX Spark (no sudo needed: `nav2_bringup`,
+`nav2_waypoint_follower`, `slam_toolbox`, `robot_localization` and `pointcloud_to_laserscan` are installed system-wide).
+The stack uses those packages as they are; Cross-Bot adds the per-robot configuration, the launch files, a
+deterministic test world and the mission/metrics tooling.
+
+## Architecture
+
+```
+ lidar PointCloud2 ──► pointcloud_to_laserscan ──► /scan ──► slam_toolbox ──► map → odom (TF), /map
+ (lidar frame)          (target base_footprint,                (mapping |       │
+                         per-robot height band)                 localization)   ▼
+ leg odometry ─┐                                                           Nav2: planner (NavFn), controller
+ (twist)       ├──► robot_localization EKF ──► odom → base_footprint (TF)  (Go2 MPPI omni, G1 Regulated Pure
+ IMU (gyro z) ─┘    (2D, 50 Hz)                /odometry/filtered          Pursuit), smoother, behaviors,
+                                                                           bt_navigator, waypoint_follower,
+                                                                           velocity_smoother ──► /cmd_vel
+```
+
+TF tree (REP 105):
+
+```
+map ──(slam_toolbox)──► odom ──(EKF)──► base_footprint ──(static, nominal standing height)──► base
+                                                            base ──(static from the URDF in sim;
+                                                                    robot_state_publisher on hardware)──► lidar, imu
+```
+
+* `base_footprint` is the gravity-aligned frame on the floor that the EKF, slam_toolbox and Nav2 all use.
+  `base` is the robot's URDF root: `base_link` (Go2, 0.32 m above the floor) or `pelvis` (G1, 0.72 m, the AGILE
+  standing height command).
+* EKF inputs (`configs/nav2/<robot>/ekf.yaml`): leg-odometry twist `vx, vy, vyaw` (`odom0`) and IMU yaw rate
+  (`imu0`). Pose fields of the leg odometry and the IMU orientation are not fused, so neither the legs' drift nor
+  the IMU's yaw drift leaks in as an absolute measurement. `two_d_mode: true`.
+* Height band of the scan (in `base_footprint`): Go2 0.08 to 0.60 m, G1 0.10 to 1.90 m (below a typical ceiling,
+  above the head). Range minimum 0.40 / 0.35 m drops returns from the robot's own body.
+* Footprints: Go2 polygon 0.70 x 0.31 m (+0.03 m padding); G1 circle r = 0.30 m (shoulders at y = ±0.138 m from the
+  URDF plus arm clearance). Inflation radius 0.55 m.
+* Controllers: Go2 uses Nav2 MPPI with the omnidirectional model. The G1 uses Regulated Pure Pursuit: with MPPI and
+  a 0.3 s velocity-tracking lag the G1 carried full speed through goals (overshoot up to 1.2 m, two wall contacts in
+  the test world), while localization stayed within 0.1 m (measured). RPP slows down on approach and turns in place.
+* Navigation limits (the locomotion policies accept more): Go2 vx −0.30..0.60, vy ±0.30, wz ±1.0 m/s, rad/s;
+  G1 vx −0.25..0.40, vy ±0.25, wz ±0.6.
+
+All per-robot numbers live in `configs/nav2/robots.yaml`, each mount transform with its URDF source. The ROS parameter
+files in `configs/nav2/go2/` and `configs/nav2/g1/` are generated from it:
+
+```
+.venv_crossbot/bin/python -m crossbot.nav_stack.params --write     # after editing robots.yaml
+.venv_crossbot/bin/python -m crossbot.nav_stack.params --check     # also run by tests/test_nav_stack.py
+```
+
+### Sensor mounts (official URDFs)
+
+| | Go2 | G1 (29 DoF + BrainCo Revo2) |
+|---|---|---|
+| lidar | Unitree L1 4D, link `radar`, `base_link` → (0.28945, 0, −0.046825), pitch 2.8782 rad (mounted inverted, tilted 15° up at the front); 360° x 90°, 0.05 to 30 m | Livox MID-360, link `mid360_link`, `torso_link` → (0.0002835, 0.00003, 0.41618), pitch 0.0401 rad; in `pelvis` at zero waist (−0.00368, 0.00003, 0.46018); 360° x −7..52°, 0.1 to 40 m |
+| lidar height above floor | 0.273 m | 1.18 m |
+| IMU | `imu`, `base_link` → (−0.02557, 0, 0.04232) | `imu_in_pelvis`, `pelvis` → (0.04525, 0, −0.08339) |
+| source | go2_robot_sdk `urdf/go2.urdf` on the Spark (`~/sparky/ros2_ws/src/go2_robot_sdk`) | unitree_ros `g1_29dof_mode_15_brainco_hand.urdf` |
+
+## Topics
+
+| | Go2 default | G1 default | launch argument |
+|---|---|---|---|
+| lidar cloud (`sensor_msgs/PointCloud2`) | `/utlidar/cloud` | `/livox/lidar` | `cloud_topic` |
+| IMU (`sensor_msgs/Imu`) | `/utlidar/imu` | `/imu` | `imu_topic` |
+| leg odometry (`nav_msgs/Odometry`, twist used) | `/odom` (or `/utlidar/robot_odom`) | `/odom` | `odom_topic` |
+| velocity command (`geometry_msgs/Twist`) | `/cmd_vel` | `/cmd_vel` | `cmd_vel_topic` |
+| lidar frame | `radar` (driver stamps `utlidar_lidar`) | `mid360_link` (livox_ros_driver2 default `livox_frame`) | `lidar_frame` |
+
+Outputs: `/scan`, `/odometry/filtered`, `/map`, the TFs above, Nav2's usual topics and actions
+(`/follow_waypoints`, `/navigate_to_pose`, `/plan`, costmaps).
+
+The topic names are the real robots' and stay configurable; when `docs/SENSORS.md` fixes the Isaac Sim sensor topics,
+pass them as launch arguments (or change the defaults in `robots.yaml`).
+
+## Running
+
+All commands from the repo root on the Spark, with `source /opt/ros/jazzy/setup.bash` (system Python 3.12; rclpy is
+not in `.venv_crossbot`).
+
+```
+# test world (no Isaac): mapping, then save the map from another shell
+ros2 launch launch/nav_go2.launch.py sim:=true rviz:=true
+ros2 service call /slam_toolbox/serialize_map slam_toolbox/srv/SerializePoseGraph "{filename: '$PWD/maps/lab'}"
+
+# localization in a saved map, from a known start pose (x, y, yaw in the map frame)
+ros2 launch launch/nav_g1.launch.py sim:=true slam_mode:=localization map:=$PWD/maps/lab map_start_pose:=1.0,1.0,1.57
+
+# full end-to-end test (both robots, both phases, metrics); add --rviz to watch on the Spark desktop
+crossbot/nav_stack/run_e2e.sh --robots go2 g1
+crossbot/nav_stack/cleanup.sh        # stops every process of the test if a run was interrupted
+```
+
+Waypoints are sent through Nav2's `FollowWaypoints` action, for example with `nav2_simple_commander`
+(`crossbot/nav_stack/mission.py` is a complete example that also records metrics).
+
+Isaac Sim: run the robot scene with its own `/clock` and the sensor topics, then
+`ros2 launch launch/nav_<robot>.launch.py use_sim_time:=true cloud_topic:=... imu_topic:=... odom_topic:=...`.
+Set `publish_sensor_tf:=false` if the scene publishes the robot's TF tree from the URDF (otherwise the static mounts are
+published by this launch file and must not be published twice).
+
+Real robots (`use_sim_time:=false`, `publish_sensor_tf:=false` when robot_state_publisher runs the URDF):
+
+* Go2: `ros2 launch launch/nav_go2.launch.py use_sim_time:=false odom_topic:=/utlidar/robot_odom lidar_frame:=utlidar_lidar`.
+  Whether `/utlidar/robot_odom` fills its twist has not been checked on the robot; the EKF reads only the twist, so
+  if it is empty, fuse its pose differentially instead (`odom0_config` x, y, yaw with `odom0_differential: true`). A
+  `/cmd_vel` → sport-mode bridge (`VelocityCommand.from_twist` in `crossbot/robots/go2/locomotion.py`, or the
+  go2_robot_sdk driver) must be running. Check that `/utlidar/cloud` is stamped in a frame that has a TF to
+  `base_link`; publish the radar mount for that frame name if it does not.
+* G1: the robot has no `sensor_msgs/Imu` or `nav_msgs/Odometry` topic of its own. The pelvis IMU comes from
+  `unitree_hg/LowState.imu_state` (quaternion w,x,y,z, gyroscope) and the twist from the WBC's state estimator; both
+  need a small adapter node (owned by the sensors / WBC workstreams). The MID-360 runs with livox_ros_driver2
+  (PointCloud2, `xfer_format: 0`) on `/livox/lidar`; its frame must be `mid360_link` or passed as `lidar_frame`.
+  `/cmd_vel` must be consumed by the AGILE velocity-height policy runner (vx, vy, wz; height held at 0.72 m).
+
+## Test world (`crossbot/nav_stack/world.py`, `world_node.py`)
+
+A deterministic ROS 2 node that stands in for the simulator so the whole stack can be tested on the Spark without
+Isaac. It is the `/clock` source (50 Hz physics, exact integer-nanosecond stamps) and publishes the same message types
+as the robots:
+
+* Lab: 12.80 x 6.71 m (the coffee-lab footprint, 42 x 22 ft) with 3.0 m walls and ceiling, a pillar (3.0 m), a
+  counter (1.4 m), shelving along the north wall (2.0 m), a crate stack (1.2 m) and a low box (0.45 m).
+* Robot: kinematic plant tracking body-frame `cmd_vel` with a first-order lag (Go2 0.15 s, G1 0.30 s) and
+  acceleration limits, a 0.5 s command timeout. This is a stand-in for the locomotion policy, not a dynamics model.
+* Leg odometry: true twist with scale errors (Go2 +3 % / −2 % / +2 %, G1 +5 % / −4 % / +3 % on vx / vy / wz) and white
+  noise, published as `nav_msgs/Odometry` (twist in the base frame, dead-reckoned pose). IMU: gyro z with 0.001 rad/s
+  bias and 0.01 rad/s noise, accelerations including gravity.
+* Lidar: ray casting against the boxes, floor and ceiling from the URDF mount, with each sensor's field of view,
+  range limits, 2 cm range noise and a non-repetitive pattern redrawn every frame (L1: 2,160 points per 10 Hz frame =
+  21,600 points/s; MID-360: 20,000 points per frame = 200,000 points/s).
+* Ground truth for evaluation: `/ground_truth/odom` (frame `world`) and `/ground_truth/collisions` (footprint overlap
+  with any box).
+
+`run_e2e.py` runs per robot: (1) mapping with slam_toolbox while following a 6-waypoint tour of the lab
+(23.6 m straight-line), save the pose graph; (2) relaunch in localization mode in that map from a different start pose
+(2.0, 2.0, 90°) with `map_start_pose` and follow a 4-waypoint mission (11.0, 3.4) → (8.0, 5.2) → (4.5, 1.2) → (1.5, 4.5).
+Metrics: Nav2 result and missed waypoints, closest approach to each waypoint (ground truth, reached within 0.25 m),
+path length, sim time, final position error against the last waypoint, SLAM pose error (`map → base_footprint` vs
+ground truth) during and at the end of the run, collisions; for the map, the distance of every occupied cell to the
+true geometry and the fraction of the true outline covered (within 0.10 m). Runs use `ROS_DOMAIN_ID=61` and
+localhost-only discovery.
+
+## Measured results (2026-11-11, DGX Spark, final code, seed 0)
+
+Run: `crossbot/nav_stack/run_e2e.sh --robots go2 g1 --rviz` (results in `runs/nav2/final/` on the Spark, not in git).
+Figure: [`docs/results/nav2_testworld.png`](results/nav2_testworld.png).
+
+| robot | phase | waypoints reached | path (straight line) | sim time | final pos / yaw error | closest approach per waypoint [m] | SLAM pose error median / p95 / max [m] | collisions |
+|---|---|---|---|---|---|---|---|---|
+| GO2 | mapping | 6/6 (Nav2 SUCCEEDED, missed none) | 24.6 m (23.6) | 79 s (91 s wall) | 0.17 m / 0.16 rad | 0.04 / 0.12 / 0.01 / 0.04 / 0.02 / 0.08 | 0.065 / 0.149 / 0.165 | 0 |
+| GO2 | localization | 4/4 (Nav2 SUCCEEDED, missed none) | 25.3 m (22.4) | 76 s (86 s wall) | 0.20 m / 0.17 rad | 0.01 / 0.00 / 0.00 / 0.03 | 0.027 / 0.046 / 0.056 | 0 |
+| G1 | mapping | 6/6 (Nav2 SUCCEEDED, missed none) | 23.4 m (23.6) | 95 s (107 s wall) | 0.11 m / 0.04 rad | 0.01 / 0.17 / 0.09 / 0.03 / 0.02 / 0.11 | 0.067 / 0.120 / 0.127 | 0 |
+| G1 | localization | 4/4 (Nav2 SUCCEEDED, missed none) | 22.9 m (22.4) | 93 s (104 s wall) | 0.15 m / 0.13 rad | 0.16 / 0.02 / 0.17 / 0.15 | 0.049 / 0.096 / 0.101 | 0 |
+
+"Reached" = the ground-truth path came within 0.25 m of the waypoint; Nav2's own goal check is 0.20 m / 0.30 rad on the
+estimated pose. The final position error is measured after the final in-place turn, which is why it can exceed the
+closest approach (the Go2's omnidirectional MPPI drifts ~0.2 m while turning at the goal).
+
+Map quality against the true geometry (occupied cells of `/map` at the end of the run):
+
+| robot | phase | cell distance to true surface median / p95 | cells within 0.10 m | true outline covered (within 0.10 m) | low box (0.45 m) | shelving |
+|---|---|---|---|---|---|---|
+| GO2 | mapping | 3.6 / 11.8 cm | 89 % | 84 % | 34 % | 55 % |
+| GO2 | localization | 3.9 / 10.4 cm | 94 % | 85 % | 42 % | 55 % |
+| G1 | mapping | 2.8 / 12.2 cm | 92 % | 87 % | 18 % | 54 % |
+| G1 | localization | 4.4 / 10.4 cm | 95 % | 87 % | 30 % | 54 % |
+
+The G1's MID-360 sits 1.18 m above the floor with a −7° lower field-of-view edge, so it cannot see anything lower than
+about 1.06 m within 1 m of the robot; the 0.45 m box is only partly mapped, from more than about 6 m away. The Go2's
+L1 looks down and forward and maps it at short range (its two faces against the walls are hidden from both).
+In a lab with chairs and tables the G1 will need its head D435i depth (pitched 48° down) as a second costmap source.
+The shelving's low coverage is geometric (its back is against the wall and the robot never looks at its sides).
+
+Development findings, kept because they apply to the real robots too:
+
+* With MPPI the G1 (0.3 s tracking lag) overshot goals by up to 1.2 m and touched a wall or obstacle in each of three
+  runs (at 0.5 and at 0.4 m/s), while its SLAM pose error stayed under 0.12 m (measured during the run). Regulated Pure Pursuit fixed it (above).
+* Nav2's lifecycle bring-up must start after the servers are discovered (`lifecycle_delay`, default 5 s); and
+  slam_toolbox is configured/activated by launch events, not a bond, as in slam_toolbox's own launch file.
+
+## Not verified
+
+* Nothing here has run in Isaac Sim or on a real Go2/G1. The test world is kinematic (no gait sway, foot slip,
+  body pitch on the lidar, motion blur of the sweep, or reflective/transparent surfaces) and its obstacles are boxes.
+* The real topics' frames, QoS and timestamps (`/utlidar/cloud`, `/utlidar/robot_odom`, livox_ros_driver2) are taken
+  from the drivers' documentation and the Spark's go2_robot_sdk, not observed on hardware. The G1 IMU and odometry
+  adapters do not exist yet.
+* The tracking lags (0.15 s Go2, 0.30 s G1) and leg-odometry errors are assumptions, not measured on the policies.
+* One seed per robot; no repeated trials, dynamic obstacles (people), doors or multi-room maps yet. slam_toolbox's
+  `save_map` (the `.pgm` image) did not write a file in one of the four runs; the pose graph used for localization was
+  always written.
