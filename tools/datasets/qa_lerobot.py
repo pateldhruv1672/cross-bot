@@ -22,12 +22,26 @@ def psnr(a, b):
     return float("inf") if mse == 0 else float(10 * np.log10(255.0 ** 2 / mse))
 
 
+def _locate(p, roots):
+    """Source episode for a provenance row: its recorded source_dir, else a copy under --source-root whose manifest.json
+    has the recorded SHA-256 (identity by hash, not by name)."""
+    from crossbot.datasets.lerobot_export import sha256_file
+    if Path(p["source_dir"]).exists():
+        return p["source_dir"]
+    for r in roots or []:
+        for m in Path(r).glob("**/manifest.json"):
+            if len(m.relative_to(r).parts) <= 4 and sha256_file(m) == p.get("manifest_sha256"):
+                return str(m.parent)
+    raise FileNotFoundError(f"source of {p.get('episode')} not found (manifest {p.get('manifest_sha256', '')[:12]})")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", required=True); ap.add_argument("--repo-id", required=True)
     ap.add_argument("--rgb-stride", type=int, default=10, help="compare decoded RGB every N frames")
     ap.add_argument("--video-backend", default=None)
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--source-root", nargs="*", default=[], help="where copies of the raw episodes live (matched by manifest SHA-256)")
     a = ap.parse_args()
     import lerobot, torch
     from lerobot.datasets.lerobot_dataset import LeRobotDataset, CODEBASE_VERSION
@@ -58,7 +72,7 @@ def main():
     prov = [json.loads(l) for l in (root / "meta" / "crossbot_episodes.jsonl").read_text().splitlines() if l.strip()]
     if len(prov) != ds.num_episodes:
         E.append(f"{len(prov)} provenance rows for {ds.num_episodes} episodes")
-    sources = {p["episode_index"]: load_episode(p["source_dir"]) for p in prov}
+    sources = {p["episode_index"]: load_episode(_locate(p, a.source_root)) for p in prov}
     depth_checked = depth_exact = rgb_checked = 0; psnrs = []; max_geo = 0.0; max_state = 0.0
     dtypes = {}
     t1 = time.time()

@@ -21,7 +21,7 @@ def _meta(**over):
     return m
 
 
-def _write(root, name="ep0", n=N, gap_at=None, stale=False, **meta_over):
+def _write(root, name="ep0", n=N, gap_at=None, stale=False, step_extra=None, serving=None, success=True, **meta_over):
     rng = np.random.default_rng(0)
     w = EpisodeWriter(str(root), name, _meta(**meta_over))
     base = rng.integers(0, 255, (H, W, 3), dtype=np.uint8)
@@ -38,9 +38,13 @@ def _write(root, name="ep0", n=N, gap_at=None, stale=False, **meta_over):
         arms = {a: {"q": [0.1 * i] * 7, "gripper": 0.5, "tcp_pos": [0, 0, 1], "tcp_quat": [1, 0, 0, 0]} for a in ("left", "right")}
         act = {a: {"q": [0.1 * i + 0.01] * 7, "gripper": 1.0} for a in ("left", "right")}
         w.write_step(1000.0 + i * 0.3, arms, frames, Tc, act, t_sensor={c: t for c in CAMS}, t_sim=t, phase="approach",
-                     object_pose={"pos": [0.1, 0.2, 0.9], "quat": [1, 0, 0, 0]}, buttons={"one_cup": 0.001 * i})
-    w.close("success", success=True)
-    return Path(root) / name
+                     object_pose={"pos": [0.1, 0.2, 0.9], "quat": [1, 0, 0, 0]}, buttons={"one_cup": 0.001 * i},
+                     **(step_extra(i) if step_extra else {}))
+    w.close("success" if success else "failure", success=success)
+    d = Path(root) / name
+    if serving is not None:          # recorder-side serving record (manifest is rewritten with fresh hashes)
+        man = json.loads((d / "manifest.json").read_text()); man["serving"] = serving; (d / "manifest.json").write_text(json.dumps(man))
+    return d
 
 
 def test_policy_safe_key_names(tmp_path):
@@ -60,7 +64,7 @@ def test_policy_safe_key_names(tmp_path):
 def test_labels_and_gate_pass(tmp_path):
     ep = lx.load_episode(_write(tmp_path))
     lab = lx.episode_labels(ep, diagnostic=False)
-    assert lab["vector"].tolist() == [1, 1, 0, 1, 0, 0]
+    assert lab["vector"].tolist() == [1, 1, 0, 1, 0, 0, -1]   # no serving record -> full-serving unknown
     g = lx.gate_episode(ep, validate_episode)
     assert g["ok"], g
 
@@ -130,3 +134,90 @@ def test_content_gate_refuses(tmp_path):
     ep = _write(tmp_path / "raw", "bad", target_source=None)
     with pytest.raises(ValueError, match="dataset-content gate failed"):
         lx.export([ep], tmp_path / "ds", "test/x", "rgb", diagnostic=False)
+
+
+
+SERVE_STEP = lambda i: {"stage": "lid_seat" if i > 6 else "fill", "acting_arm": "right" if i > 6 else "left",
+                        "fill": {"fraction": min(1.0, i / 6), "source": "sim_payload_variant"},
+                        "lid": {"state": "seated" if i > 8 else "staged", "pose": {"pos": [0.1, 0.0, 1.0], "quat": [1, 0, 0, 0]}}}
+
+
+def test_task_state_unknown_when_not_recorded(tmp_path):
+    ep = lx.load_episode(_write(tmp_path))
+    s = lx.task_state(ep["rows"][0])
+    assert s["task.stage"] == "unknown" and np.isnan(s["task.fill_fraction"][0])
+    assert s["task.lid_state"][0] == -1 and s["task.acting_arm"][0] == -1 and np.isnan(s["privileged.lid_pose"]).all()
+
+
+def test_task_state_from_explicit_fields(tmp_path):
+    ep = lx.load_episode(_write(tmp_path, step_extra=SERVE_STEP))
+    s = lx.task_state(ep["rows"][10])
+    assert s["task.stage"] == "lid_seat" and s["task.acting_arm"][0] == lx.ARM_CODES["right"]
+    assert s["task.lid_state"][0] == lx.LID_STATES["seated"] and np.isclose(s["task.fill_fraction"][0], 1.0)
+    assert np.allclose(s["privileged.lid_pose"], [0.1, 0, 1.0, 1, 0, 0, 0])
+
+
+@pytest.mark.parametrize("serving,success,expected", [
+    (None, True, None),
+    ({"lid_verified_after_release": True, "verification": {"method": "spawn_fit"}}, True, False),
+    ({"lid_verified_after_release": True, "verification": {"method": "rim_contact"}}, True, False),
+    ({"lid_verified_after_release": True, "verification": {}}, True, False),
+    ({"lid_verified_after_release": False}, True, False),
+    ({"lid_verified_after_release": True, "verification": {"method": "post_release_retention"}}, False, False),
+    ({"lid_verified_after_release": True, "verification": {"method": "post_release_retention"}}, True, True)])
+def test_full_serving_success_needs_post_release_verification(tmp_path, serving, success, expected):
+    ep = lx.load_episode(_write(tmp_path, serving=serving, success=success, task="make_coffee"))
+    assert lx.full_serving_success(ep["meta"], ep["manifest"]) is expected
+
+
+def test_success_never_from_names(tmp_path):
+    ep = lx.load_episode(_write(tmp_path, name="make_coffee_SUCCESS_full_lid_verified", success=False))
+    lab = lx.episode_labels(ep, diagnostic=False)
+    assert lab["success"] is False and lab["full_serving_success"] is False
+
+
+def test_serving_gate_requires_per_step_fields(tmp_path):
+    good = {"lid_verified_after_release": True, "verification": {"method": "post_release_retention"}}
+    g = lx.gate_episode(lx.load_episode(_write(tmp_path / "a", serving=good, task="make_coffee")))
+    assert any("per-step" in e for e in g["errors"])
+    g = lx.gate_episode(lx.load_episode(_write(tmp_path / "b", serving=good, task="make_coffee", step_extra=SERVE_STEP)))
+    assert g["ok"], g["errors"]
+    g = lx.gate_episode(lx.load_episode(_write(tmp_path / "c", task="make_coffee", step_extra=SERVE_STEP)))
+    assert any("lid verification" in e for e in g["errors"])
+
+
+def test_depth3_encoding_fixed_constants():
+    lo, hi = lx.DEPTH3["d_min_m"], lx.DEPTH3["d_max_m"]
+    mm = np.array([[0, int(lo * 1000), int(hi * 1000), 4000]], np.uint16)
+    e = lx.depth3(mm)
+    assert e.dtype == np.uint8 and e.shape == (1, 4, 3)
+    assert e[0, 0].tolist() == [0, 0, 0] and e[0, 3].tolist() == [0, 0, 0]          # invalid / out of range
+    assert e[0, 1].tolist() == [0, 255, 255] and e[0, 2].tolist() == [255, 0, 255]
+
+
+def test_staging_roundtrip_resume_and_prune(tmp_path):
+    from crossbot.datasets import staging as st
+    ep = _write(tmp_path / "raw")
+    assert st.verify_raw_episode(ep)["ok"]
+    (ep / "frames" / "000001.npz").write_bytes(b"corrupt")
+    assert not st.verify_raw_episode(ep)["ok"]
+    shard = tmp_path / "shard"; (shard / "data").mkdir(parents=True)
+    (shard / "data" / "a.bin").write_bytes(np.random.default_rng(1).bytes(300_000))
+    out = tmp_path / "outbox"; inbox = tmp_path / "inbox"
+    import tarfile, hashlib
+    man = st.pack_shard(shard, out, "s0", chunk_mb=1)
+    assert len(man["chunks"]) == 1
+    (inbox / "s0").mkdir(parents=True)
+    for c in man["chunks"]:
+        (inbox / "s0" / c["file"]).write_bytes(b"bad")                       # interrupted / corrupt copy
+    import shutil
+    shutil.copy(out / "s0.manifest.json", inbox / "s0")
+    assert st.receive_status(inbox, "s0")["have"][man["chunks"][0]["file"]] != man["chunks"][0]["sha256"]
+    assert not st.receive_finish(inbox, "s0")["ok"]
+    for c in man["chunks"]:
+        shutil.copy(out / c["file"], inbox / "s0" / c["file"])
+    rec = st.receive_finish(inbox, "s0")
+    assert rec["ok"] and (inbox / "s0" / "extracted" / "s0" / "data" / "a.bin").exists()
+    assert st.prune_staged(out, tmp_path, "s0", shard)["pruned"] is False                  # no local push record yet
+    (out / "s0.push.json").write_text(json.dumps({"receipt": rec}))
+    assert st.prune_staged(out, tmp_path, "s0", shard)["pruned"] is True and not shard.exists()

@@ -1,0 +1,13 @@
+{
+ "1_stream_MBps": 2.69,
+ "4_streams_total_MBps": 2.84,
+ "scp_episode_MBps": 2.1,
+ "chunked_push_MBps": 2.4,
+ "raw_npz_zstd3_ratio": 1.0,
+ "raw_npz_zstd9_ratio": 1.0,
+ "sample": "11 npz files, 18.8 MB, press_v1 one_cup",
+ "uplink_MBps": {
+  "spark": "73-77",
+  "laptop": 10.8
+ }
+}

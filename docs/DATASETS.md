@@ -1,6 +1,6 @@
 # Datasets: crossbot-episode/v1 -> LeRobot v3 -> Hugging Face -> training
 
-Status 2026-11-12 (branch `dataset/lerobot-export`, workstream `dataset`). **Pipeline prepared and measured on existing
+Status 2026-11-12 05:10 PT (branch `dataset/lerobot-export`, workstream `dataset`; PR #64 draft, round-2 commits local only). **Pipeline prepared and measured on existing
 diagnostic recordings only. No bulk collection, no upload, no training run has happened.** Every number below comes from
 the files in [`docs/assets/datasets/lerobot_diag/`](assets/datasets/lerobot_diag/) unless it is marked *assumed* or
 *projected*.
@@ -52,7 +52,12 @@ use those prefixes; everything else uses prefixes no policy consumes by accident
 | `aux.body_qd`, `aux.joint_tau_measured`, `command.tau_ff` (G1) | float32 (29) | joint velocities, measured torques, feed-forward torques |
 | `privileged.*` | float32 | simulator ground truth, **evaluation only, never a policy input**: xArm `object_pose` (xyz+wxyz), `buttons` (travel); G1 `pelvis_pos`, `tray_pos`, `cups_pos` (4x3, NaN-padded), `imu_sim` (root-state stand-in) |
 | `time.sim_s`, `time.wall_offset_s`, `time.gap_before` | float32, float32, int64 | recorded simulator time; wall time since episode start; 1 when the simulator interval to the previous step is not 1/fps |
-| `label.episode` | int64 (6) | `[success, scripted_expert, held_out, privileged_targets, diagnostic, excluded_from_training]`, -1 = unknown |
+| `label.episode` | int64 (7) | `[success, scripted_expert, held_out, privileged_targets, diagnostic, excluded_from_training, full_serving_success]`, -1 = unknown |
+| `task.stage` | string | task stage from the recorder's per-step `stage`; `unknown` when not recorded |
+| `task.fill_fraction` | float32 | cup fill fraction 0..1 from the per-step `fill.fraction`; NaN = unknown |
+| `task.lid_state` | int64 | -1 unknown, 0 absent, 1 staged (off the cup), 2 grasped, 3 aligned, 4 seated, 5 released, 6 verified_closed, 7 failed |
+| `task.acting_arm` | int64 | -1 unknown, 0 none, 1 left, 2 right, 3 both |
+| `privileged.lid_pose` | float32 (7) | lid xyz + wxyz from the per-step `lid.pose` (simulator truth, evaluation only); NaN = unknown |
 | `aux.phase` | string | recorder phase name |
 | `task` | string | natural-language instruction (meta.instruction) |
 
@@ -61,6 +66,33 @@ use those prefixes; everything else uses prefixes no policy consumes by accident
 variant, instruction, expert, outcome, failure mode, labels, gate result, privileged field list, full scene record),
 `crossbot_cameras.json` (K, sizes, T_color_depth and its source, depth conventions), `crossbot_export.json` (converter
 version + commit, LeRobot version, variant, diagnostic flag, timings, parquet recompression).
+
+
+### Task-state fields and the full-serving label (round 2)
+
+The coffee task now fills an OPEN D00864 cup (empty / half / full fill variants, `cross-bot/state/cupAsset`) and the OTHER
+arm then places and seats the lid (`datasetPlan.lidWorkflow`). Recorder contract, per step (all optional; the exporter
+writes explicit unknown when a key is absent and never derives these values from the scene config, the spawn fill
+variant in `meta.cup_asset`, the task name or any file/episode name):
+
+```json
+{"stage": "fill|lid_pick|lid_align|lid_seat|lid_release|lid_verify|...",
+ "acting_arm": "left|right|both|none",
+ "fill": {"fraction": 0.5, "volume_ml": 126.1, "source": "sim_payload_variant"},
+ "lid": {"state": "staged|grasped|aligned|seated|released|verified_closed|failed", "pose": {"pos": [..], "quat": [w, x, y, z]}}}
+```
+
+Episode level, in `manifest.json` (written by the collector after the post-release check):
+`"serving": {"lid_verified_after_release": true, "verification": {"method": "<name>", ...evidence}}`.
+`full_serving_success` is 1 only when `manifest.success` is true AND `lid_verified_after_release` is true AND the method
+is not one of `spawn_fit, visibility, teleport, scripted_attachment, rim_contact, weld, fixed_joint`; an explicit failure
+or a non-verifying method gives 0; no record gives -1. `label.episode[0]` (`success`) is still read only from
+`manifest.success`. The spawn configuration (`meta.cup_asset`, e.g. `lid_state: no_lid_in_scene`) is copied to the
+provenance sidecar as `cup_asset_spawn_config`, explicitly not as per-frame state. For episodes whose meta declares
+`requires_lid: true` or `task` = `make_coffee`/`serve_coffee`, the content gate additionally requires the four per-step
+fields on every step and an explicit post-release verification record. Fill-only (uncapped) trials stay separate task
+variants with `full_serving_success` 0/-1. The current coffee collector (laptop `coffee-flow`, local) records only
+`phase` per step and the spawn `cup_asset` in meta, so today every per-frame task-state field exports as unknown.
 
 **Depth storage.** LeRobot 0.7's depth *video* path quantizes to 12-bit log codes (lossy), so depth is stored as LeRobot
 raw-depth images instead (uint16 TIFF, embedded in the data parquet). LeRobot writes that parquet with snappy (hard-coded);
@@ -145,16 +177,84 @@ reset overhead is at most about 5 s. G1 on the Spark: 328 frames in 87.9 s (3.7 
 divide by the real success rate): xArm 800 episodes = 7.2 h (L=150) to 13.9 h (L=300); G1 400 episodes = 10.3 h.
 
 **Transfer and upload (measured 2026-11-12):**
-- Laptop -> Spark scp **2.1 MB/s** (three episodes, 133-299 MB each); raw ssh stream 2.6 MB/s. Cause: Tailscale has no
-  direct path, traffic goes via DERP (sfo) relay (`tailscale ping`: "direct connection not established").
-  Two windows produce 8.5 MB/s raw (4.4 MB/s even as RGB-D LeRobot), so **moving raw xArm data to the Spark would take
-  27 h (L=150) to 54 h (L=300)** and is the bulk-collection bottleneck. Laptop disk has 303 GB free (raw L=300 does not fit).
-- Generic uplink (64 MB POST to speed.cloudflare.com): Spark 73-77 MB/s, laptop 10.8 MB/s. Hugging Face Xet throughput
-  was not measured (no upload allowed); *assumed* 40 MB/s from the Spark: xArm RGB-D 0.7-1.5 h, G1 0.4 h, RGB minutes.
-- Options: fix the Tailscale direct path (UDP 41641 / firewall on either side) before collection; or convert on the
-  laptop and push LeRobot RGB-D (4.4 MB/s at two windows, under the 10.8 MB/s uplink) while keeping raw on an external disk.
-- Hugging Face file layout: LeRobot v3 chunks data/video files (hundreds of MB each), so file counts stay small. Storage
-  terms for a public >100 GB dataset on a free account should be checked on the Hub before the RGB-D upload.
+- Laptop -> Spark over Tailscale: scp 2.1 MB/s; one ssh stream 2.69 MB/s; **four parallel streams 2.84 MB/s total**, so
+  parallelism does not help (relay-limited). Read-only diagnosis (`tailscale netcheck/status`, no config changed): the
+  laptop is on a home NAT (public 76.133.146.54, UDP ok, IPv6 yes, no port mapping, Tailscale 1.104.6); the Spark is on the
+  campus network (130.65.254.15, `MappingVariesByDestIP: true` = hard NAT, no IPv6, no port mapping, Tailscale 1.102.2).
+  With hard NAT on one side and no mapped port on the other, no direct path forms: the peer shows `CurAddr` empty,
+  `Relay sfo`. Fix options (need the user / network owner, none executed): UPnP/NAT-PMP or a UDP 41641 forward on the
+  laptop's router, a Tailscale peer relay on a well-connected node, the laptop on the campus LAN, or physical disk transfer.
+- Compression does not rescue raw transfer: zstd-3/-9 on raw episode npz files gives ratio **1.00** (npz is already zlib).
+  Converting first is the only lever over the relay: RGB-D 0.52 x raw, RGB 0.01 x raw.
+- Generic uplinks (64 MB POST to speed.cloudflare.com): Spark 73-77 MB/s, laptop 10.8 MB/s. Hugging Face (Xet) upload
+  throughput is **not measured** (no upload allowed); the uplink numbers are upper bounds, not HF rates.
+
+| route, xArm RGB-D for 800 successes at L=600 (421 GB) | time at measured rate |
+|---|---|
+| raw laptop -> Spark over the relay (raw 815 GB at p=1) | 82 h at 2.75 MB/s |
+| RGB-D shards laptop -> Spark over the relay | 42.5 h at 2.75 MB/s |
+| RGB-D laptop -> Hub direct | >= 10.8 h (laptop uplink bound) |
+| RGB-D Spark -> Hub | >= 1.6 h (Spark uplink bound) |
+
+### Laptop-side conversion with bounded staging (implemented, QA'd on diagnostics)
+
+`crossbot/datasets/staging.py` + `tools/datasets/stage.py`: `convert` (raw episodes SHA-256-verified against their
+manifests, then one LeRobot shard per variant; refuses with `staging_full` if staging + estimate would exceed
+`--budget-gb`), `pack` (tar split into fixed chunks + manifest with per-chunk, whole-tar and per-file SHA-256), `push`
+(asks the receiver which chunks it already holds with the right hash, sends only missing/bad chunks as `.partial` +
+verify + rename, then the receiver reassembles, verifies the tar hash and every extracted file and writes a receipt),
+`prune` (deletes staged shard + chunks only when a receipt for the same tar hash exists) and `merge` (LeRobot
+`aggregate_datasets` + sidecar re-indexing + zstd recompression). **Raw recordings are never deleted by these tools.**
+
+Measured on the three laptop diagnostics (press_v1 one_cup, flow_v3, pilot_v1 handover a1; 364 frames, 626 MB raw), on
+the laptop while both laptop Isaac slots were claimed (coffee, go2nav), LeRobot 0.7.0 / Windows / PyAV:
+- budget check: `--budget-gb 0.1` refused before converting (estimate 376 MB);
+- convert incl. raw verification: 123 s; RGB 6.2 MB in 44.3 s (8.2 frames/s), RGB-D 321.5 MB in 77.7 s (4.7 frames/s);
+  both variants 3.0 frames/s. (Windows torchcodec cannot decode; LeRobot falls back to PyAV.)
+- pack RGB-D: 10 x 32 MB chunks. Resume test: receiver pre-seeded with 2 valid chunks and 1 corrupt chunk -> push skipped
+  2, re-sent the corrupt one, 254 MB in 106 s (2.4 MB/s), tar and all 13 extracted files hash-verified; a second push
+  returned `already_received`. Then `prune` freed 655 MB of staging; raw episodes untouched (81/178/105 frames present).
+- On the Spark: QA of the laptop-made shard: 3 episodes / 364 frames, depth **2184/2184 bit-exact**, state/action error
+  0, sources located by manifest SHA-256 (not by name). Merge with a Spark-made shard (perception v3, 90 frames):
+  4 / 454 frames, depth **2724/2724 exact**; `aggregate_datasets` rewrote data parquet with snappy (796 MB), recompressed
+  to 391 MB; merge wall 40.6 s, **max RSS 7.6 GB for 0.8 GB of data** (large merges must be hierarchical in bounded batches;
+  measure on the pilot).
+- Laptop conversion (3.0 frames/s for both variants) is slower than two recording windows (about 5 frames/s) and shares
+  the CPU with Isaac, so conversion runs between collection sessions or on the Spark.
+
+### Disk high water, retention and collection time (projections, not measured on complete episodes)
+
+No complete serving episode exists yet (fill + other-arm lid phase are new; failure rate unknown). Measured inputs:
+xArm raw 1.70 MB/frame, RGB-D 0.877, RGB 0.016; laptop recording 2.5 frames/s per window (make_coffee partial runs),
+reset about 5 s; G1 0.675 / 0.427 MB per frame, 3.7 frames/s. Projections use L = 450 / 600 / 900 frames (30 / 40 / 60 s
+at 15 Hz) per attempt, success probability p per attempt, 800 successes, two laptop windows at the single-window rate
+(concurrency slowdown unmeasured), every attempt recorded and kept (failures are labelled data, not deleted).
+
+| xArm | p=0.9 | p=0.7 | p=0.5 | p=0.3 | p=0.1 |
+|---|---|---|---|---|---|
+| attempts | 889 | 1143 | 1600 | 2667 | 8000 |
+| collection, 2 windows, L=450 / 600 / 900 | 23 / 30 / 45 h | 29 / 39 / 58 h | 41 / 54 / 81 h | 69 / 91 / 135 h | 206 / 272 / 406 h |
+| raw, all attempts, L=450 / 600 / 900 | 0.68 / 0.91 / 1.36 TB | 0.87 / 1.16 / 1.75 TB | 1.22 / 1.63 / 2.45 TB | 2.0 / 2.7 / 4.1 TB | 6.1 / 8.2 / 12.2 TB |
+| RGB+RGB-D exports, all attempts, L=600 | 476 GB | 612 GB | 857 GB | 1.43 TB | 4.3 TB |
+| laptop conversion at 3.0 frames/s, L=600 | 49 h | 64 h | 89 h | 148 h | 444 h |
+
+RGB+RGB-D exports of the 800 successes alone: 321 / 429 / 643 GB (L=450/600/900). G1 (one Spark job): 400 successes at
+L=328/500/700 and p=0.9: 11.5 / 17 / 24 h, raw 98 / 150 / 210 GB; at p=0.5: 21 / 31 / 43 h, raw 177 / 270 / 378 GB;
+RGB-D 56 / 85 / 120 GB.
+
+High water by machine:
+- **Laptop** (279.6 GB free at 05:08 PT, down from 303 GB): raw for every attempt + staging budget + one packed shard
+  (about 2 x shard while packing). Even the best case (p=0.9, L=450) needs 0.68 TB of raw, so **the laptop cannot hold an
+  800-success xArm collection under the current no-deletion rule**. It holds about 160 attempts at L=600 (163 GB raw at
+  1.0 GB/attempt) plus a 60 GB staging budget.
+- **Spark** (2.8 TB free): received shards + merged dataset (about 2 x export during a merge unless shards are pruned
+  after a verified merge) + raw copies if raw is ever moved; the upload itself needs no extra copy.
+
+Retention decisions needed from Dhruv before collection: (1) where raw xArm attempts live (an external drive of at least
+1-2 TB, a fixed relay path to the Spark, or recording on a machine with space); (2) whether raw may be deleted after a
+verified export (the published RGB is AV1, lossy, PSNR about 42 dB, so deleting raw loses lossless RGB); (3) whether
+failed attempts are kept raw or only as LeRobot exports; (4) a per-session cap (for example 150 attempts) so a session can
+never exceed free disk.
 
 ## 6. Licence and asset audit (public release)
 
@@ -169,10 +269,12 @@ divide by the real success rate): xArm 800 episodes = 7.2 h (L=150) to 13.9 h (L
 | Rendering | NVIDIA Isaac Sim 6.0.x | Isaac Sim terms | name the simulator |
 | xArm datagen objects, table textures (`grey_laminate`, ...) and lighting | procedural in crossbot/datagen (no external asset found by search) | n/a | **verify** before release |
 
-Required attribution line (from envs/coffee_lab/ASSETS.md): "3D assets: NVIDIA, PalatialSim and ForgeCAD SimReady
-libraries, CC-BY-4.0". CC-BY-4.0 permits redistribution of renders with attribution. Proposed dataset licence: CC-BY-4.0
-(**decision for Dhruv**). Nothing NC-licensed (AgiBot, DexMimicGen) is used. Dataset card drafts:
-[docs/datasets/cards/](datasets/cards/).
+Add for the new task: **To Go Cup (D00864) by Palatial Platforms, PalatialSim/palatial-nv-asset-library @69a87329036c,
+CC-BY-4.0** (cup and lid are derived from the same scan: split and re-meshed by `tools/assets/d00864_derive.py`, which the
+attribution must state as a modification). Attribution draft: [docs/datasets/ATTRIBUTION.md](datasets/ATTRIBUTION.md).
+CC-BY-4.0 asset terms require attribution and a modification notice; they do not decide the dataset's own licence.
+**The dataset licence is not chosen** (cards say `license: unknown`); it is Dhruv's decision. Nothing NC-licensed
+(AgiBot, DexMimicGen) is used. Dataset card drafts: [docs/datasets/cards/](datasets/cards/).
 
 ## 7. Training prep (DGX Spark GB10, shared with vLLM 52 GB, SAM3 5.6 GB, cuRobo 1.5 GB)
 
@@ -204,12 +306,74 @@ pi0.5 options: (a) LeRobot `pi05` (PyTorch, reads our v3 data directly): needs D
 `~/Dhruv/third_party/openpi`, assets from GCS): pins lerobot 0.1.0 (dataset v2.0), so it needs a v2.x export or a custom
 data loader; not done.
 
+### Round 2: what the first smoke trained on, and depth-aware baselines
+
+**The PR #64 SmolVLA smoke was RGB-only**: it read the RGB repo export, and the policy's inputs were
+`observation.images.camera1..3` (RGB) + `observation.state`. Storing depth does not make a policy train on it. Measured
+in LeRobot 0.7.0: `make_policy` keeps the pretrained checkpoint's `input_features` when they are set (they are, for
+`lerobot/smolvla_base`: camera1-3 + state), so fine-tuning on a dataset that also contains depth images trains on RGB
+only and ignores the depth keys. Run S1 below shows this on a dataset that contains depth: the logged `input_features` are
+camera1-3 + state.
+
+Matched RGB vs RGB-D model-input spec (same episodes, splits by scene seed / held-out viewpoint, seed, steps, batch,
+optimizer, image size 512 letterbox, no colour augmentation on depth; both arms set `--policy.input_features`
+explicitly so the state width is the robot's real width):
+
+| | RGB arm | RGB-D arm (baseline B1, "depth3") |
+|---|---|---|
+| images | 3 RGB (bird_eye, left_wrist, right_wrist), AV1-decoded float 0..1 | the same 3 RGB + 3 `depth3` images |
+| depth source | - | `depth_aligned` (colour optical frame, pixel-aligned with RGB, intrinsics K_color), lossless uint16 mm |
+| depth encoding | - | fixed `depth3-v1`: ch0 linear (d-0.15)/(2.5-0.15), ch1 inverse (1/d-1/2.5)/(1/0.15-1/2.5), ch2 valid mask; invalid -> 0; uint8 PNG, loader float 0..1; no per-image normalisation |
+| state / action | `observation.state` (16), `action` (16) | identical |
+| never inputs | `privileged.*`, `label.*`, `time.*`, `task.*` (labels), `camera.*` geometry, task-state fields | identical |
+
+`depth3` is built by `export(variant="rgbd_input")` from the same raw episode as the published lossless RGB-D export
+(training view, local only, 184 KB/frame for xArm). It is a baseline: the SigLIP encoder of SmolVLA was never trained on
+depth, so B1 tests "depth as an extra image" only. Baseline B2 (planned, not implemented): metric pointmap per camera,
+XYZ = depth_aligned x K_color^-1 rays, transformed to the robot base with the calibrated camera pose (sim: render-time
+pose; real: hand-eye calibration + FK, never object ground truth), normalised by fixed workspace bounds, as 3 channels
+or a small separate encoder (SeeR-style).
+
+| smoke (diagnostic dataset, xArm 4 eps; bs 8, 20 steps, 28G scope) | inputs actually used (from the logged config) | step time | torch mem | process GPU |
+|---|---|---|---|---|
+| S1 RGB arm, dataset with depth3 present | camera1-3 + state | 0.341-0.354 s | 3.78 GB | 4.3 GiB |
+| S2 RGB-D arm, `--policy.input_features` camera1-3 + depth1-3 + state(16) | 6 images + state | 0.80-0.89 s | 6.34 GB | 7.0 GiB |
+
+The RGB-D arm costs about 2.4x step time at bs 8 (6 image token sets). Projected bs 32 20k steps: RGB arm about 7 h (round 1
+measurement), RGB-D arm about 16 h (2.4x, not measured at bs 32).
+
+### G1: capacity 64, all DOFs kept
+
+`lerobot/smolvla_base` has `max_state_dim = max_action_dim = 32`; G1 state is 51 and action 44. Loading with
+`--policy.max_state_dim=64 --policy.max_action_dim=64` fails with exactly four size mismatches: `model.state_proj.weight`
+[960,32], `model.action_in_proj.weight` [720,32], `model.action_out_proj.weight` [32,720], `model.action_out_proj.bias` [32].
+`tools/datasets/smolvla_widen.py` writes a local widened checkpoint (report in `widen_report.json`): those four tensors
+become [960,64], [720,64], [64,720], [64]; the first 32 columns/rows are copied, new input columns are zero, new output
+rows use PyTorch's default Linear init (seed 0), new bias 0; the other 496 tensors are unchanged. The copied slots carry
+no joint semantics for G1 either, so in effect these projections are re-learned. Smoke S3 (G1 dev22 diagnostic, 1 camera,
+bs 8, 20 steps): 0.146 s/step, torch 2.37 GB, GPU 2.8 GiB, loss 2.76 -> 1.39. Instantiation check: state into the model
+(1, 51), predicted chunk (1, 50, 44), post-processed action (1, 44), so no DOF is truncated.
+
+### pi0.5 tokenizer access (exact)
+
+`lerobot/pi05_base`'s preprocessor loads the tokenizer from **`google/paligemma-3b-pt-224`**
+(https://huggingface.co/google/paligemma-3b-pt-224): gated `manual`, licence `gemma` (Gemma Terms of Use,
+https://ai.google.dev/gemma/terms, plus the Gemma Prohibited Use Policy), access via the page's "Acknowledge license"
+button ("Requests are processed immediately"). Errors on `resolve/35e4f46.../tokenizer.json`: anonymous
+`401 GatedRepo ... You must have access to it and be authenticated`; with the saved token (user `dhruv1672`, fine-grained
+token "so-101") `403 GatedRepo ... you are not in the authorized list`. So Dhruv has not acknowledged the licence. After
+acknowledging, the fine-grained token also needs "read access to contents of all public gated repos you can access"
+(today its global scope is only discussion/post write), or a separate read token. No token contents were printed or
+stored; no mirror or bypass was used.
+
 ## 8. Still open / blocked
 
 - Bulk collection gates (other workstreams) and the recorder fields listed in section 4.
 - Laptop -> Spark transfer via DERP relay (2.1 MB/s): fix before collection or convert/upload on the laptop.
 - Hugging Face: token write scope verified by whoami only; upload, upload throughput and the large-public-dataset storage
   terms are untested.
-- pi0.5: gated tokenizer (needs Dhruv) or openpi v2 export.
-- Dataset licence choice, verification of procedural textures, final card wording.
+- pi0.5: Dhruv acknowledges the Gemma licence on google/paligemma-3b-pt-224 and provides a token with gated read, or openpi v2 export.
+- Dataset licence choice (not made), verification of procedural textures, final card wording.
+- Retention/storage decisions for raw xArm attempts (section 5); Tailscale direct path.
+- Collector: per-step `stage`, `acting_arm`, `fill`, `lid` and `manifest.serving` are not recorded yet.
 - Concurrency slowdown of two laptop Isaac windows and real success rates (collection-time projections assume none).

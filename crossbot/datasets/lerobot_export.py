@@ -45,6 +45,24 @@ HELD_OUT_SPLITS = {"val", "test", "heldout", "held_out", "eval"}
 DEFAULT_RGB_TO_DEPTH_OFFSET_M = 0.015
 
 
+# Training-input view "rgbd_input": RGB video + depth encoded for RGB image encoders ("depth3-v1"), built from the
+# lossless colour-ALIGNED depth (pixel-aligned with the RGB image, intrinsics K_color). Fixed constants, never per-image
+# normalisation: ch0 linear depth, ch1 inverse depth (near-range precision), ch2 validity. Invalid/no-return -> (0,0,0).
+DEPTH3 = {"name": "depth3-v1", "source": "aligned_mm (colour optical frame)", "d_min_m": 0.15, "d_max_m": 2.5,
+          "channels": ["linear (d-dmin)/(dmax-dmin)", "inverse (1/d-1/dmax)/(1/dmin-1/dmax)", "valid (dmin<=d<=dmax)"],
+          "dtype": "uint8 (stored lossless PNG image; loader returns float32 0..1)"}
+
+
+def depth3(aligned_mm: np.ndarray) -> np.ndarray:
+    d = aligned_mm.astype(np.float32) / 1000.0
+    lo, hi = DEPTH3["d_min_m"], DEPTH3["d_max_m"]
+    valid = (d >= lo) & (d <= hi)
+    lin = np.clip((d - lo) / (hi - lo), 0, 1)
+    inv = np.clip((1.0 / np.maximum(d, 1e-6) - 1.0 / hi) / (1.0 / lo - 1.0 / hi), 0, 1)
+    out = np.stack([lin, inv, valid.astype(np.float32)], -1)
+    out[~valid] = 0
+    return np.rint(out * 255).astype(np.uint8)
+
 # ----------------------------------------------------------------------------------------------- reading
 def sha256_file(p: Path) -> str:
     h = hashlib.sha256()
@@ -320,7 +338,7 @@ def first_frame_discontinuity(ep: Dict[str, Any], ratio: float = 5.0, abs_min: f
 
 # ----------------------------------------------------------------------------------------------- features
 def build_features(ep: Dict[str, Any], variant: str) -> Dict[str, Dict[str, Any]]:
-    if variant not in ("rgb", "rgbd"):
+    if variant not in ("rgb", "rgbd", "rgbd_input"):
         raise ValueError(variant)
     meta = ep["meta"]; prof = profile_for(meta)
     feats: Dict[str, Dict[str, Any]] = {}
@@ -331,6 +349,9 @@ def build_features(ep: Dict[str, Any], variant: str) -> Dict[str, Dict[str, Any]
             for key, _ in DEPTH_SUFFIXES:
                 feats[f"observation.images.{cam}_{key}"] = {"dtype": "image", "shape": (h, w, 1), "names": ["height", "width", "channels"],
                                                             "info": {"is_depth_map": True, "depth_unit": "mm"}}
+        if variant == "rgbd_input":
+            feats[f"observation.images.{cam}_depth3"] = {"dtype": "image", "shape": (h, w, 3), "names": ["height", "width", "channels"],
+                                                         "info": {"model_input_encoding": DEPTH3["name"]}}
     feats.update(prof.features())
     for cam in meta["cameras"]:
         feats[f"camera.{cam}.T_world_color"] = {"dtype": "float32", "shape": (16,), "names": [f"T{i}{j}" for i in range(4) for j in range(4)]}
@@ -383,6 +404,8 @@ def frame_dict(ep, prof, i: int, npz, variant: str, lab_vec: np.ndarray, t0_wall
             Td = np.asarray(e["depth"], float).reshape(4, 4) if isinstance(e, dict) and "depth" in e else Tc @ T_color_depth(offset_m)
             f[f"camera.{cam}.T_world_depth"] = Td.astype(np.float32).ravel()
             f[f"camera.{cam}.K_depth"] = K3(cm["K_depth"]).astype(np.float32).ravel()
+        if variant == "rgbd_input":
+            f[f"observation.images.{cam}_depth3"] = depth3(npz[f"{cam}_aligned_mm"])
     f.update(prof.values(row))
     st = sim_time(row)
     f["time.sim_s"] = np.asarray([np.nan if st is None else st], np.float32)
@@ -470,7 +493,7 @@ def export(episode_dirs: Iterable, root, repo_id: str, variant: str, diagnostic:
             fh.write(json.dumps(p, default=lambda o: o.tolist() if isinstance(o, np.ndarray) else str(o)) + "\n")
     export_info = {"converter": CONVERTER_VERSION, "converter_commit": _git_head(repo_dir) if repo_dir else None,
                    "lerobot": getattr(lerobot, "__version__", None), "codebase_version": CODEBASE_VERSION,
-                   "variant": variant, "diagnostic": diagnostic, "repo_id": repo_id, "fps": fps,
+                   "variant": variant, "depth_input_encoding": DEPTH3 if variant == "rgbd_input" else None, "diagnostic": diagnostic, "repo_id": repo_id, "fps": fps,
                    "label_names": LABEL_NAMES, "target_source_code": TARGET_SOURCE_CODE, "lid_state_code": LID_STATES, "acting_arm_code": ARM_CODES,
                    "privileged_note": profile_for(eps[0]["meta"]).privileged_note,
                    "parquet_recompress": recompress, "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "seconds": round(time.time() - t_start, 2),
@@ -487,10 +510,13 @@ def recompress_data_files(root, codec: str = "zstd", level: int = 9) -> Dict[str
     before = after = 0
     for p in sorted((Path(root) / "data").rglob("*.parquet")):
         before += p.stat().st_size
-        src = pq.ParquetFile(p); tmp = p.with_suffix(".parquet.tmp")
-        with pq.ParquetWriter(tmp, schema=src.schema_arrow, compression=codec, compression_level=level, use_dictionary=True) as w:
-            for g in range(src.num_row_groups):
-                t = src.read_row_group(g)
-                w.write_table(t, row_group_size=t.num_rows or None)
+        tmp = p.with_suffix(".parquet.tmp")
+        with open(p, "rb") as fh:          # handle closed before replace (Windows cannot replace an open file)
+            src = pq.ParquetFile(fh)
+            with pq.ParquetWriter(tmp, schema=src.schema_arrow, compression=codec, compression_level=level, use_dictionary=True) as w:
+                for g in range(src.num_row_groups):
+                    t = src.read_row_group(g)
+                    w.write_table(t, row_group_size=t.num_rows or None)
+            del src
         tmp.replace(p); after += p.stat().st_size
     return {"before_bytes": before, "after_bytes": after}

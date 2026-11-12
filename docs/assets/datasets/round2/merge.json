@@ -1,0 +1,9 @@
+{
+ "root": "/home/digital-twin-admin/Dhruv/data/lerobot_diag2/merged-rgbd",
+ "episodes": 4,
+ "bytes": 398219267,
+ "parquet_recompress": {
+  "before_bytes": 796214571,
+  "after_bytes": 390713759
+ }
+}

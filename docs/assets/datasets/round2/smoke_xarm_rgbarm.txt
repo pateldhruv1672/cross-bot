@@ -1,0 +1,13 @@
+# /home/digital-twin-admin/Dhruv/data/lerobot_train_smoke2/xarm_rgbarm.log
+step:5 smpl:40 ep:0 epch:0.09 loss:2.973 grdn:11.510 lr:9.4e-05 data_s:2.324 prep_s:0.066 updt_s:0.874 step_s:3.265 smp/s:2 mem_gb:3.70
+step:10 smpl:80 ep:1 epch:0.18 loss:1.485 grdn:5.608 lr:6.6e-05 data_s:0.003 prep_s:0.003 updt_s:0.347 step_s:0.354 smp/s:23 mem_gb:3.78
+step:15 smpl:120 ep:1 epch:0.26 loss:0.994 grdn:4.247 lr:3.0e-05 data_s:0.003 prep_s:0.003 updt_s:0.343 step_s:0.350 smp/s:23 mem_gb:3.78
+step:20 smpl:160 ep:1 epch:0.35 loss:0.941 grdn:3.626 lr:6.0e-06 data_s:0.003 prep_s:0.003 updt_s:0.341 step_s:0.348 smp/s:23 mem_gb:3.78
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:31.54
+	Maximum resident set size (kbytes): 7899024
+peak train GPU MiB 4299 min MemAvailable GiB 21.5
+            'input_features': {'observation.images.camera1': {'shape': [3,
+                               'observation.images.camera2': {'shape': [3,
+                               'observation.images.camera3': {'shape': [3,
+                               'observation.state': {'shape': [6],
+            'max_action_dim': 32,

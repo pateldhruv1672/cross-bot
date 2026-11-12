@@ -1,5 +1,5 @@
 ---
-license: cc-by-4.0   # DRAFT: dataset licence pending Dhruv's decision
+license: unknown   # NOT CHOSEN: dataset licence is Dhruv's decision; see docs/datasets/ATTRIBUTION.md
 task_categories:
 - robotics
 tags:
@@ -25,12 +25,12 @@ LeRobot dataset format v3.0, 15 Hz, 800 episodes (planned).
 - `observation.state`: 16 = per arm 7 joint angles [rad] + gripper [0 open, 1 closed]
 - `action`: 16 = commanded joint targets + gripper, same layout
 - `camera.<cam>.T_world_color`, `K_color`: per-frame colour-optical camera pose (world) and intrinsics.
-- `label.episode`: [success, scripted_expert, held_out, privileged_targets, diagnostic, excluded_from_training].
+- `label.episode`: [success, scripted_expert, held_out, privileged_targets, diagnostic, excluded_from_training, full_serving_success].
 - `privileged.*`: simulator ground truth for evaluation only; do not use as policy input.
 - `time.sim_s`, `aux.phase`, `task` (instruction). Per-episode provenance (seed, split, scene, gate result, source hashes)
   in `meta/crossbot_episodes.jsonl`; camera conventions in `meta/crossbot_cameras.json`.
 
-Tasks: same episodes as the RGB repo
+Tasks: same episodes as the RGB repo, including serving (one arm fills an OPEN D00864 cup, the OTHER arm places and seats the lid; `label.episode[6]` full_serving_success needs a recorded post-release lid verification; per-frame `task.*` fields, -1 / NaN = not recorded)
 
 ## How it was made
 
@@ -47,7 +47,7 @@ envelope), not an exact Magnifica. Camera poses are ideal render-time poses (cal
 ## Attribution
 
 3D assets: NVIDIA, PalatialSim and ForgeCAD SimReady libraries, CC-BY-4.0 (coffee machine D00154, mugs
-`dishware_mug_coffee_a01` and D00160). Bimanual UFactory xArm-7 work cell operating an espresso-machine stand-in (button presses, cup to spout, handover, tray). Rendered with NVIDIA Isaac Sim.
+`dishware_mug_coffee_a01` and D00160, To Go Cup D00864 by Palatial Platforms (modified: split into open cup + lid, fill variants)). Bimanual UFactory xArm-7 work cell operating an espresso-machine stand-in (button presses, cup to spout, handover, tray). Rendered with NVIDIA Isaac Sim.
 
 ## Citation
 

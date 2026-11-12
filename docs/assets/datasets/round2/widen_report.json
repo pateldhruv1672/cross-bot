@@ -1,0 +1,56 @@
+{
+ "source": "lerobot/smolvla_base",
+ "from": [
+  32,
+  32
+ ],
+ "to": [
+  64,
+  64
+ ],
+ "tensors": {
+  "model.action_in_proj.weight": [
+   [
+    720,
+    32
+   ],
+   [
+    720,
+    64
+   ],
+   "copy first cols, new cols zero"
+  ],
+  "model.action_out_proj.bias": [
+   [
+    32
+   ],
+   [
+    64
+   ],
+   "copy, new zero"
+  ],
+  "model.action_out_proj.weight": [
+   [
+    32,
+    720
+   ],
+   [
+    64,
+    720
+   ],
+   "copy first rows, new rows default init"
+  ],
+  "model.state_proj.weight": [
+   [
+    960,
+    32
+   ],
+   [
+    960,
+    64
+   ],
+   "copy first cols, new cols zero"
+  ]
+ },
+ "unchanged_tensors": 496
+}

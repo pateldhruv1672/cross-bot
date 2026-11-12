@@ -18,7 +18,7 @@ from crossbot.hal.episode import validate_episode                               
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("episodes", nargs="+")
-    ap.add_argument("--variant", choices=["rgb", "rgbd"], required=True)
+    ap.add_argument("--variant", choices=["rgb", "rgbd", "rgbd_input"], required=True)
     ap.add_argument("--repo-id", required=True)
     ap.add_argument("--root", required=True)
     g = ap.add_mutually_exclusive_group()

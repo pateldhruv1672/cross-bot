@@ -1,5 +1,5 @@
 ---
-license: cc-by-4.0   # DRAFT: dataset licence pending Dhruv's decision
+license: unknown   # NOT CHOSEN: dataset licence is Dhruv's decision; see docs/datasets/ATTRIBUTION.md
 task_categories:
 - robotics
 tags:
@@ -25,7 +25,7 @@ LeRobot dataset format v3.0, 10 Hz, 400 episodes (planned).
 - `observation.state`: 51 = 29 body joints + 22 hand joints (names in info.json)
 - `action`: 44 = 29 joint position targets, 6 + 6 hand commands, base velocity command [vx, vy, wz]
 - `camera.<cam>.T_world_color`, `K_color`: per-frame colour-optical camera pose (world) and intrinsics.
-- `label.episode`: [success, scripted_expert, held_out, privileged_targets, diagnostic, excluded_from_training].
+- `label.episode`: [success, scripted_expert, held_out, privileged_targets, diagnostic, excluded_from_training, full_serving_success].
 - `privileged.*`: simulator ground truth for evaluation only; do not use as policy input.
 - `time.sim_s`, `aux.phase`, `task` (instruction). Per-episode provenance (seed, split, scene, gate result, source hashes)
   in `meta/crossbot_episodes.jsonl`; camera conventions in `meta/crossbot_cameras.json`.
