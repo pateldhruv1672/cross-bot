@@ -716,3 +716,39 @@ def test_frontier_combination_never_prunes_on_blocked_bool_alone():
     assert combine(2.0, {"source": "vlm", "vlm": 0.9, "age_s": 30.0}) == 2.0                 # stale: geometric
     assert combine(2.0, {"source": "vlm", "vlm": 0.0, "blocked": True, "blocked_confidence": 0.5, "age_s": 1}) == pytest.approx(1.0)
     assert combine(2.0, {"source": "vlm", "vlm": 0.0, "blocked": True, "blocked_confidence": 0.9, "age_s": 1}) is None
+
+
+# ----------------------------------------------------------------------------------------------- per-robot ownership
+def test_frontier_scorer_uses_only_the_exploring_robots_own_keyframes():
+    pytest.importorskip("cv2")
+    from crossbot.perception.frontier_scoring import FrontierScorer, FrontierScoringConfig, Keyframe
+    from crossbot.vlm import ScriptedVLM
+    s = FrontierScorer(ScriptedVLM({"frontier_scores": lambda p, i: {"markers": [{"id": 1, "score": 0.7}]}}),
+                       FrontierScoringConfig(robots=("go2",)))
+    from dataclasses import replace
+    s.add_keyframe(replace(_kf(10.0), robot="g1", sensor="head_d435i"))      # G1 sees the frontier: not used
+    out = s.score([{"key": "ahead", "x": 3.0, "y": 0.2}], request_stamp=11.0)
+    assert out["scores"]["ahead"]["source"] == "no_view" and s.stats["foreign_keyframes"] == 1 and out["robot_id"] == "go2"
+    s.add_keyframe(_kf(10.0))                                                  # Go2's own view
+    out = s.score([{"key": "ahead", "x": 3.0, "y": 0.2}], request_stamp=11.0)
+    assert out["scores"]["ahead"]["source"] == "vlm" and out["scores"]["ahead"]["vlm"] == 0.7
+
+
+def test_live_service_health_is_per_robot():
+    svc, clk, seg = _svc(max_consecutive_errors=2, health_timeout_s=6.0)
+    f, lab = _person_frame(PERSON_A, 1.0); seg.next = [det(lab == 0, "person")]; svc.offer(f)
+    assert "error" not in svc.step()
+    seg.fail = 2
+    for t in (2.0, 3.5):                                 # the G1 stream fails twice in a row
+        from dataclasses import replace as _rep
+        fg, _ = _person_frame(PERSON_A, t); fg = _rep(fg, robot_id="g1", sensor_id="head_d435i")
+        svc.offer(fg); clk.t += 1.0
+        assert "error" in svc.step()
+    st = svc.status()
+    assert svc.state == "degraded" and not svc.healthy()
+    assert st["robots"]["go2"]["healthy"] and not st["robots"]["g1"]["healthy"]   # Go2's agent keeps exploring
+    assert st["robots"]["g1"]["errors"] == 2 and st["robots"]["go2"]["keyframes"] == 1
+    clk.t += 7.0
+    assert not svc.robot_healthy("go2")                  # Go2 stream silent > 6 s: its own agent pauses
+    svc.control("pause")
+    assert not svc.robot_healthy("go2") and not svc.robot_healthy("g1")
