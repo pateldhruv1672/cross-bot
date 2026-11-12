@@ -555,6 +555,13 @@ def build(out_dir=None, proxy=False, people=True, robots=True, layout=None):
     build_shell(stage, lay, mats)
     for d in lay["doors"]:
         build_door(stage, lay, d, mats)
+        if d.get("style") == "maple_vision":   # corridor ceiling light in front of the entrance
+            g = cl.door_geometry(lay, d)
+            cp = g["centre"] - g["normal_in"] * 1.4
+            lt = UsdLux.RectLight.Define(stage, f"/World/Room/Lights/corridor_{d['id']}")
+            lt.CreateWidthAttr(1.2); lt.CreateHeightAttr(0.3); lt.CreateIntensityAttr(9000.0)
+            lt.CreateEnableColorTemperatureAttr(True); lt.CreateColorTemperatureAttr(4000.0)
+            _xf(lt, (float(cp[0]), float(cp[1]), 2.68))
     place_station(stage, lay, usd_dir, proxy, mats)
     for p in cl.all_props(lay):
         place_prop(stage, lay, p, usd_dir, proxy, mats)

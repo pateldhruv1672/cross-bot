@@ -105,18 +105,17 @@ def shot(name, eye, target, ceiling=True, settle=90):
 
 W, L = lay["room"]["size"]
 SHOTS = [
-    ("overview", (W + 3.4, -3.6, 10.5), (W / 2, L / 2 - 0.6, 0.0), False),
+    ("v2_overview", (W + 3.4, -3.6, 10.5), (W / 2, L / 2 - 0.6, 0.0), False),
     ("overview_top", (W / 2, L / 2, 21.0), (W / 2, L / 2 + 0.001, 0.0), False),
-    ("kitchenette_xarm", (3.9, 8.7, 2.05), (1.75, 11.45, 0.95), True),
+    ("v2_xarm_corner", (3.3, 8.9, 2.3), (5.45, 11.35, 0.95), True),
+    ("v2_stand_machine", (5.35, 10.15, 1.55), (5.42, 11.45, 1.15), True),
+    ("v2_door_outside", (1.40, -2.55, 1.45), (1.40, 0.0, 1.15), True),
+    ("v2_door_outside_hardware", (1.05, -0.85, 1.20), (1.38, 0.0, 1.08), True),
+    ("v2_door_inside", (1.25, 2.15, 1.50), (1.25, 0.0, 1.10), True),
+    ("v2_door_inside_hardware", (1.05, 0.75, 1.15), (1.38, 0.0, 1.02), True),
     ("seating", (5.9, 9.2, 2.4), (3.1, 3.2, 0.5), True),
-    ("seating_guests", (3.3, 1.0, 1.55), (2.0, 3.6, 0.7), True),
-    ("door_main_entrance", (2.9, 2.3, 1.55), (1.15, 0.0, 1.05), True),
-    ("door_side", (4.3, 7.6, 1.55), (6.7, 6.3, 1.05), True),
-    ("door_storage_locked", (4.4, 10.2, 1.6), (5.6, 12.8, 1.1), True),
-    ("door_fire_exit_locked", (2.2, 8.1, 1.55), (0.0, 9.2, 1.05), True),
-    ("g1_dock", (3.4, 9.3, 1.5), (4.95, 10.85, 0.75), True),
+    ("g1_dock_badge", (3.0, 9.6, 1.6), (1.80, 11.6, 0.8), True),
     ("go2_dock", (1.6, 0.7, 1.0), (0.5, 1.75, 0.3), True),
-    ("guests_closeup", (1.55, 1.55, 1.35), (1.55, 3.4, 0.75), True),
 ]
 
 
@@ -299,7 +298,7 @@ try:
         check_physics()
         save()
         if args.shots:   # one more after physics: did anything move or fall?
-            shot("after_physics_kitchenette", (3.9, 8.7, 2.05), (1.75, 11.45, 0.95), True)
+            shot("after_physics_xarm_corner", (3.3, 8.9, 2.3), (5.45, 11.35, 0.95), True)
             shot("after_physics_overview", (W + 3.4, -3.6, 10.5), (W / 2, L / 2 - 0.6, 0.0), False)
     if args.omap:
         isaac_omap()
