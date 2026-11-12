@@ -10,10 +10,20 @@
                       computed in Neo4j (vector.similarity.cosine), relation-aware + temporal re-ranking in Python.
 Query text for the full-text index is tokenised with the same stop-word list as the in-process BM25 and escaped for
 Lucene. Neo4j's cosine scores are (1 + cos) / 2; they are converted back to cos where they are fused with cosines.
-Every query filters on the graph's namespace; vector/full-text candidates are over-sampled before that filter.
+Every query filters on the graph's namespace. Neo4j 5.26 indexes span all namespaces, so candidates come from
+Neo4jStore.vector_search / fulltext_search (exact search over a small namespace, else candidate limits sized by the
+namespace's share of the label and doubled until k survive the filter; in-index SEARCH filtering on Neo4j >= 2026.01
+when the vector index declares `ns` filterable). The neo4j-graphrag hybrid retrievers cannot filter, so their
+effective_search_ratio is sized the same way and widened while fewer than k results survive.
+
+Filters (crossbot.memory.filters.MemoryFilter): every retriever takes `filters=` at construction and per search
+(`search(query, t_now, k, filters=...)`); robot, entity type, region, time window and provenance. The default filter
+excludes source 'privileged_sim'. Dense / BM25 / hybrid apply the whole filter to the candidates inside Neo4j (the same
+widening loops guarantee k results when k exist); GraphRAG never loads facts outside the evidence scope (robots, time,
+sources) and applies the result scope (entity types, regions) to what it returns.
 """
 from __future__ import annotations
-import re
+import math, re
 from collections import defaultdict
 from typing import Dict, List, Tuple
 import numpy as np
@@ -22,6 +32,7 @@ from .retrievers import get_embedder, rrf
 from .graphrag import GraphRAGRetriever
 from ..memory.graph import MemoryGraph
 from ..memory.store_neo4j import FACT_VEC, ENTITY_VEC, FACT_FT, ENTITY_FT, Neo4jStore
+from ..memory.filters import MemoryFilter
 
 _LUCENE = re.compile(r'([+\-!(){}\[\]^"~*?:\\/]|&&|\|\|)')
 
@@ -45,34 +56,73 @@ class _Neo4jMixin:
     def _qv(self, query: str) -> List[float]:
         return [float(x) for x in self.emb([query])[0]]
 
+    def _flt(self, filters) -> MemoryFilter:
+        f = filters if filters is not None else getattr(self, "filters", None)
+        return f if f is not None else MemoryFilter()
+
+    def _members(self, flt: MemoryFilter, t_now):
+        if flt.regions is None:
+            return None
+        return self.store.region_members(self.ns, flt.regions, flt.reference_time(t_now), flt)
+
+    def _where(self, filters, t_now, v: str = "n"):
+        """(Cypher predicate on fact variable v, params, resolved filter) for the whole filter."""
+        flt = self._flt(filters)
+        w, p = flt.fact_cypher(v, self._members(flt, t_now))
+        self.last_filter = {"filter": flt.key(), "where": w}
+        return w, p, flt
+
+    def _hybrid(self, retriever, label: str, k: int, **kw):
+        """neo4j-graphrag HybridCypherRetriever restricted to this namespace. Its query cuts to top_k BEFORE the
+        retrieval_query runs, so the namespace filter there sees only the global top_k (a larger effective_search_ratio
+        does not help). Ask for top_k sized by the namespace's share of the label, keep the namespace's rows, and double
+        top_k until k survive or the whole label was ranked. Returns at most k records, best first."""
+        # The vector and the full-text index can hold different node sets (text is written at import, embeddings only
+        # for namespaces a retriever has bound), so the union can rank up to n_all_vec + n_all_text nodes: widen to that
+        # bound, not to the vector index size (a clean 2026.10 DB exposed the old bound: 1 of 10 results came back).
+        n_ns, n_all = self.store.ns_counts(label, self.ns)
+        n_ns_t, n_all_t = self.store.ns_counts(label, self.ns, "text")
+        cap = max(k, n_all + n_all_t)
+        share = max(n_all / max(n_ns, 1), n_all_t / max(n_ns_t, 1))
+        top, rounds = min(cap, max(k, math.ceil(k * share))), 0
+        while True:
+            rounds += 1
+            recs = list(retriever.get_search_results(top_k=top, effective_search_ratio=self.oversample, **kw).records)
+            if len(recs) >= k or top >= cap:
+                break
+            top = min(cap, top * 2)
+        recs.sort(key=lambda r: -float(r["score"]))
+        self.last_hybrid = {"top_k": top, "rounds": rounds, "n_ns": n_ns, "n_all": n_all, "n_all_text": n_all_t}
+        return recs[:k]
+
 
 class N4jBM25(_Neo4jMixin, Retriever):
     name = "n4j_bm25"
 
-    def __init__(self, embedder=None, **_):
-        self.emb = embedder
+    def __init__(self, embedder=None, filters=None, **_):
+        self.emb, self.filters = embedder, filters
 
     def index(self, graph):
         super().index(graph); self._bind(graph)
 
-    def search(self, query, t_now, k=10):
-        rows = self.store.run(f"CALL db.index.fulltext.queryNodes('{FACT_FT}', $q, {{limit: $lim}}) YIELD node, score "
-                              "WHERE node.ns = $ns RETURN node.id AS id, score LIMIT $k", q=lucene(query), lim=k * self.oversample, ns=self.ns, k=k)
+    def search(self, query, t_now, k=10, filters=None):
+        w, p, _ = self._where(filters, t_now)
+        rows = self.store.fulltext_search(FACT_FT, "Fact", self.ns, lucene(query), k, oversample=self.oversample, where=w, params=p)
         return [Hit(r["id"], r["score"]) for r in rows]
 
 
 class N4jDense(_Neo4jMixin, Retriever):
     name = "n4j_dense"
 
-    def __init__(self, embedder=None, **_):
-        self.emb = embedder
+    def __init__(self, embedder=None, filters=None, mode=None, **_):
+        self.emb, self.filters, self.mode = embedder, filters, mode      # mode: None (auto) | exact | ann | search
 
     def index(self, graph):
         super().index(graph); self._bind(graph)
 
-    def search(self, query, t_now, k=10):
-        rows = self.store.run(f"CALL db.index.vector.queryNodes('{FACT_VEC}', $lim, $v) YIELD node, score "
-                              "WHERE node.ns = $ns RETURN node.id AS id, 2 * score - 1 AS cos LIMIT $k", v=self._qv(query), lim=k * self.oversample, ns=self.ns, k=k)
+    def search(self, query, t_now, k=10, filters=None):
+        w, p, _ = self._where(filters, t_now)
+        rows = self.store.vector_search(FACT_VEC, "Fact", self.ns, self._qv(query), k, oversample=self.oversample, where=w, params=p, mode=self.mode)
         return [Hit(r["id"], r["cos"]) for r in rows]
 
 
@@ -80,48 +130,56 @@ class N4jHybrid(_Neo4jMixin, Retriever):
     """Official neo4j-graphrag HybridCypherRetriever over the fact indexes."""
     name = "n4j_hybrid"
 
-    def __init__(self, embedder=None, pool: int = 100, **_):
-        self.emb, self.pool = embedder, pool
+    def __init__(self, embedder=None, pool: int = 100, filters=None, **_):
+        self.emb, self.pool, self.filters = embedder, pool, filters
 
     def index(self, graph):
         super().index(graph); self._bind(graph)
-        from neo4j_graphrag.retrievers import HybridCypherRetriever
-        self.r = HybridCypherRetriever(self.store.driver, FACT_VEC, FACT_FT, "WITH node, score WHERE node.ns = $ns RETURN node.id AS id, score",
-                                       neo4j_database=self.store.db)
+        self._rs: Dict[str, object] = {}
 
-    def ranked(self, query, k):
-        res = self.r.get_search_results(query_text=lucene(query), query_vector=self._qv(query), top_k=k,
-                                        effective_search_ratio=self.oversample, query_params={"ns": self.ns})
-        return [(rec["id"], rec["score"]) for rec in res.records]
+    def _retriever(self, where: str):
+        """One HybridCypherRetriever per filter predicate (its retrieval_query is fixed at construction)."""
+        if where not in self._rs:
+            from neo4j_graphrag.retrievers import HybridCypherRetriever
+            cond = "node.ns = $ns" + (f" AND ({where})" if where else "")
+            self._rs[where] = HybridCypherRetriever(self.store.driver, FACT_VEC, FACT_FT, f"WITH node, score WHERE {cond} RETURN node.id AS id, score",
+                                                    neo4j_database=self.store.db)
+        return self._rs[where]
 
-    def search(self, query, t_now, k=10):
-        return [Hit(i, s) for i, s in self.ranked(query, k)]
+    def ranked(self, query, k, t_now=None, filters=None):
+        w, p, _ = self._where(filters, t_now, v="node")
+        recs = self._hybrid(self._retriever(w), "Fact", k, query_text=lucene(query), query_vector=self._qv(query), query_params={"ns": self.ns, **p})
+        return [(rec["id"], rec["score"]) for rec in recs]
+
+    def search(self, query, t_now, k=10, filters=None):
+        return [Hit(i, s) for i, s in self.ranked(query, k, t_now, filters)]
 
 
 class N4jHybridRRF(Retriever):
     name = "n4j_hybrid_rrf"
 
-    def __init__(self, embedder=None, pool: int = 100, **_):
-        self.pool = pool
-        self.bm25, self.dense = N4jBM25(embedder), N4jDense(embedder)
+    def __init__(self, embedder=None, pool: int = 100, filters=None, **_):
+        self.pool, self.filters = pool, filters
+        self.bm25, self.dense = N4jBM25(embedder, filters), N4jDense(embedder, filters)
 
     def index(self, graph):
         super().index(graph); self.bm25.index(graph); self.dense.emb = self.bm25.emb; self.dense.index(graph)
 
-    def ranked(self, query, t_now, n):
-        return rrf([[h.fact_id for h in self.bm25.search(query, t_now, n)], [h.fact_id for h in self.dense.search(query, t_now, n)]])
+    def ranked(self, query, t_now, n, filters=None):
+        f = filters if filters is not None else self.filters
+        return rrf([[h.fact_id for h in self.bm25.search(query, t_now, n, f)], [h.fact_id for h in self.dense.search(query, t_now, n, f)]])
 
-    def search(self, query, t_now, k=10):
-        s = self.ranked(query, t_now, self.pool)
+    def search(self, query, t_now, k=10, filters=None):
+        s = self.ranked(query, t_now, self.pool, filters)
         return [Hit(f, v) for f, v in sorted(s.items(), key=lambda x: -x[1])[:k]]
 
 
 class N4jTemporal(N4jHybridRRF):
     name = "n4j_temporal"
 
-    def search(self, query, t_now, k=10):
+    def search(self, query, t_now, k=10, filters=None):
         as_of, past = parse_time(query, t_now)
-        s = self.ranked(query, t_now, self.pool)
+        s = self.ranked(query, t_now, self.pool, filters)
         sc = temporal_scores(self.graph, s, as_of, past, t_now)
         return [Hit(f, v) for f, v in sorted(sc.items(), key=lambda x: -x[1])[:k]]
 
@@ -135,7 +193,8 @@ class N4jGraphRAG(_Neo4jMixin, GraphRAGRetriever):
 
     def __init__(self, seeds: int = 4, hops: int = 2, hop_decay: float = 0.6, temporal: bool = True, embedder=None, candidates: int = 20, **kw):
         super().__init__(seeds=seeds, hops=hops, hop_decay=hop_decay, temporal=temporal, embedder=embedder)
-        self.n_cand = candidates
+        self.n_cand, self.filters = candidates, kw.get("filters")
+        self._ev, self._evf, self._evp = "", "", {}
         if not temporal:
             self.name = "n4j_graphrag_notemporal"
 
@@ -152,11 +211,10 @@ class N4jGraphRAG(_Neo4jMixin, GraphRAGRetriever):
         """Seeds: hybrid (vector + full-text) entity search in Neo4j, then the same fusion as the reference linker:
         0.55 x hybrid score + 0.30 x dense cosine + exact name/alias mention bonus."""
         q = [float(x) for x in qv]
-        res = self.seed_r.get_search_results(query_text=lucene(query), query_vector=q, top_k=self.n_cand, effective_search_ratio=self.oversample,
-                                             query_params={"ns": self.ns, "qv": q})
+        recs = self._hybrid(self.seed_r, "Entity", self.n_cand, query_text=lucene(query), query_vector=q, query_params={"ns": self.ns, "qv": q})
         ql = " " + " ".join(re.findall(r"[a-z0-9']+", query.lower())) + " "
         scores = {}
-        for r in res.records:
+        for r in recs:
             names = [s.lower() for s in [r["label"], *(r["aliases"] or [])] if s and len(s) > 2]
             mention = max((len(nm) for nm in names if " " + nm + " " in ql), default=0)
             scores[r["id"]] = 0.55 * float(r["score"]) + 0.30 * float(r["dense"]) + (0.5 + 0.01 * mention if mention else 0.0)
@@ -165,9 +223,21 @@ class N4jGraphRAG(_Neo4jMixin, GraphRAGRetriever):
         return [(e, max(0.0, s / mx) ** 2) for e, s in top]
 
     # ---- the walk runs on a subgraph fetched from Neo4j by Cypher ----
-    def search(self, query, t_now, k=10):
+    def search(self, query, t_now, k=10, filters=None):
+        flt = self._flt(filters)
+        ev, self._evp = flt.evidence_cypher("x")
+        evf, _ = flt.evidence_cypher("f")                  # same predicate on the path variable of the containment chain
+        self._ev, self._evf = (f" AND ({ev})" if ev else ""), (f" AND ({evf})" if evf else "")
         self.sub = MemoryGraph(); self.sub.entities = self.graph.entities; self.sims: Dict[str, float] = {}; self.loaded = set()
-        return super().search(query, t_now, k)
+        if flt.entity_types is None and flt.regions is None:
+            self.last_filter = {"filter": flt.key(), "where": ev}
+            return super().search(query, t_now, k)
+        members = set(self._members(flt, t_now) or []) if flt.regions is not None else None
+        etype = lambda e: self.sub.entities[e].type if e in self.sub.entities else None
+        hits = super().search(query, t_now, 10 ** 9)
+        out = [h for h in hits if flt.accepts(self.sub.facts[h.fact_id], etype, members)]
+        self.last_filter = {"filter": flt.key(), "where": ev, "result_candidates": len(hits), "result_kept": len(out)}
+        return out[:k]
 
     def _walk_graph(self):
         return self.sub
@@ -184,8 +254,8 @@ class N4jGraphRAG(_Neo4jMixin, GraphRAGRetriever):
         if not new:
             return
         self.loaded.update(new)
-        self._add(self.store.run("MATCH (e:Entity {ns:$ns}) WHERE e.id IN $ids MATCH (e)<-[:SUBJECT|OBJECT]-(x:Fact) "
-                                 f"WITH DISTINCT x RETURN {_FACT_ROW}", ns=self.ns, ids=new, qv=[float(v) for v in qv]))
+        self._add(self.store.run("MATCH (e:Entity {ns:$ns}) WHERE e.id IN $ids MATCH (e)<-[:SUBJECT|OBJECT]-(x:Fact) WHERE true" + self._ev + " "
+                                 f"WITH DISTINCT x RETURN {_FACT_ROW}", ns=self.ns, ids=new, qv=[float(v) for v in qv], **self._evp))
 
     def _chain_prepare(self, entity_ids, qv):
         """Every location fact (any version) on containment paths from the seeds, via a quantified path pattern."""
@@ -193,13 +263,13 @@ class N4jGraphRAG(_Neo4jMixin, GraphRAGRetriever):
             return
         self._add(self.store.run(
             "MATCH (s:Entity {ns:$ns}) WHERE s.id IN $ids "
-            "MATCH (s) ((a:Entity)<-[:SUBJECT]-(f:Fact)-[:OBJECT]->(b:Entity) WHERE f.predicate IN $loc){1,5} (z) "
+            "MATCH (s) ((a:Entity)<-[:SUBJECT]-(f:Fact)-[:OBJECT]->(b:Entity) WHERE f.predicate IN $loc" + self._evf + "){1,5} (z) "
             f"UNWIND f AS x WITH DISTINCT x RETURN {_FACT_ROW}",
-            ns=self.ns, ids=list(entity_ids), loc=_LOC, qv=[float(v) for v in qv]))
+            ns=self.ns, ids=list(entity_ids), loc=_LOC, qv=[float(v) for v in qv], **self._evp))
         # place_chain() reads every location fact (incl. literal-valued ones) whose SUBJECT is a chain node
         nodes = set(entity_ids) | {f.obj for f in self.sub.facts.values() if f.predicate in _LOC and isinstance(f.obj, str)}
-        self._add(self.store.run("MATCH (e:Entity {ns:$ns}) WHERE e.id IN $ids MATCH (e)<-[:SUBJECT]-(x:Fact) WHERE x.predicate IN $loc "
-                                 f"WITH DISTINCT x RETURN {_FACT_ROW}", ns=self.ns, ids=sorted(nodes), loc=_LOC, qv=[float(v) for v in qv]))
+        self._add(self.store.run("MATCH (e:Entity {ns:$ns}) WHERE e.id IN $ids MATCH (e)<-[:SUBJECT]-(x:Fact) WHERE x.predicate IN $loc" + self._ev + " "
+                                 f"WITH DISTINCT x RETURN {_FACT_ROW}", ns=self.ns, ids=sorted(nodes), loc=_LOC, qv=[float(v) for v in qv], **self._evp))
 
     def _fact_sims(self, ids, qv):
         missing = [f for f in ids if f not in self.sims]
