@@ -175,3 +175,83 @@ def test_fill_rosidl_messages_if_built():
     imu = us.imu_state([1, 0, 0, 0], [0.1, 0, 0], [0, 0, 9.81])
     m = us.fill_msg(hg.LowState(), us.g1_lowstate([0.1] * 29, [0.0] * 29, [0.0] * 29, imu, tick=3))
     assert abs(m.motor_state[0].q - 0.1) < 1e-6 and m.imu_state.quaternion[0] == 1.0 and m.crc != 0
+
+
+# ---------------------------------------------------------------- deskew, odometry, IMU lever arm (issue #6)
+def _scan_in_moving_frame(v=0.5, w=0.6, n=4000, period=0.1, seed=0):
+    """Points on known world planes seen by a sensor moving at v (x) and turning at w (z) during one scan."""
+    from crossbot.sensors.deskew import PoseHistory
+    rng = np.random.default_rng(seed)
+    pw = np.concatenate([np.c_[np.full(n // 2, 4.0), rng.uniform(-3, 3, n // 2), rng.uniform(0, 2, n // 2)],
+                         np.c_[rng.uniform(-3, 3, n // 2), np.full(n // 2, 3.0), rng.uniform(0, 2, n // 2)]])
+    t = np.sort(rng.uniform(0, period, n))
+    h = PoseHistory()
+    for tk in np.linspace(-0.05, period + 0.05, 41):
+        h.add(tk, _pose(v * tk, w * tk))
+    Ts = h.at(t)
+    xyz = np.einsum("nji,nj->ni", Ts[:, :3, :3], pw - Ts[:, :3, 3])  # R^T (p - t)
+    return pw, xyz, t, h
+
+
+def _pose(x, yaw):
+    T = np.eye(4); c, s = np.cos(yaw), np.sin(yaw)
+    T[:2, :2] = [[c, -s], [s, c]]; T[0, 3] = x
+    return T
+
+
+def test_deskew_recovers_world_points():
+    from crossbot.sensors.deskew import deskew, points_to_world
+    pw, xyz, t, h = _scan_in_moving_frame()
+    assert np.abs(points_to_world(xyz, t, h) - pw).max() < 1e-9
+    single = xyz @ h.at([0.0])[0][:3, :3].T + h.at([0.0])[0][:3, 3]
+    assert np.abs(single - pw).max() > 0.1  # a single pose smears by ~0.2 m at 4 m during a 0.1 s scan
+    ref = deskew(xyz, t, h, 0.1)
+    T = h.at([0.1])[0]
+    assert np.abs(ref @ T[:3, :3].T + T[:3, 3] - pw).max() < 1e-9
+    binned = points_to_world(xyz, t, h, bins=50)
+    assert np.abs(binned - pw).max() < 0.01
+
+
+def test_pose_history_slerp_and_clamp():
+    from crossbot.sensors.deskew import PoseHistory
+    h = PoseHistory()
+    h.add(0.0, _pose(0.0, 0.0)); h.add(1.0, _pose(2.0, np.pi / 2)); h.add(1.0, _pose(2.0, np.pi / 2))
+    T = h.at([0.5, -1.0, 9.0])
+    assert np.allclose(T[0, 0, 3], 1.0) and np.isclose(np.arctan2(T[0, 1, 0], T[0, 0, 0]), np.pi / 4)
+    assert np.allclose(T[1], _pose(0, 0)) and np.allclose(T[2], _pose(2.0, np.pi / 2), atol=1e-12)
+    assert len(h) == 2 and h.covers(0.2, 0.8) and not h.covers(0.2, 1.5)
+
+
+def test_lever_arm_correction_spinning_body():
+    from crossbot.sensors.isaac_rig import lever_arm_correction
+    a = lever_arm_correction([0, 0, 9.80665], [0, 0, 2.0], [0, 0, 0], [0.2, 0, 0])
+    assert np.allclose(a, [-0.8, 0, 9.80665])
+    a = lever_arm_correction([0, 0, 0], [0, 0, 0], [0, 0, 1.0], [0.2, 0, 0])
+    assert np.allclose(a, [0, 0.2, 0])
+
+
+def test_lidar_odometry_tracks_known_motion():
+    pytest.importorskip("kiss_icp")
+    from crossbot.sensors.lidar_odometry import LidarOdometry
+    rng = np.random.default_rng(1)
+    # static scene: a 10 x 8 x 3 m room with two pillars, sampled densely
+    planes = []
+    for ax, val in ((0, -5), (0, 5), (1, -4), (1, 4), (2, 0), (2, 3)):
+        p = rng.uniform([-5, -4, 0], [5, 4, 3], (6000, 3)); p[:, ax] = val; planes.append(p)
+    for cx, cy in ((-2.4, -2.2), (2.5, 2.1)):
+        p = rng.uniform([cx - .2, cy - .2, 0], [cx + .2, cy + .2, 3], (3000, 3)); p[:, 0] = cx + .2; planes.append(p)
+    world = np.concatenate(planes)
+    odo = LidarOdometry(np.eye(4), voxel_size=0.25, deskew=False)
+    for k in range(30):
+        T = _pose(0.05 * k, 0.02 * k)
+        xyz = (world - T[:3, 3]) @ T[:3, :3]
+        _, T_ob, _ = odo.update(xyz, np.zeros(len(xyz)), 0.1 * k)
+    assert np.linalg.norm(T_ob[:3, 3] - T[:3, 3]) < 0.05
+    assert abs(np.arctan2(T_ob[1, 0], T_ob[0, 0]) - 0.02 * 29) < np.radians(1.0)
+
+
+def test_livox_publisher_writes_absolute_point_times():
+    stamp_ns, offs = 1_700_000_000_123_456_789, np.array([0, 50_000_000, 99_000_000])
+    cols = rc.livox_cloud_columns(np.zeros((3, 3)), float(stamp_ns) + offs, np.array([0, 1, 2]))
+    back = rc.unpack_points(rc.LIVOX_XYZRTLT, rc.pack_points(rc.LIVOX_XYZRTLT, **cols))
+    assert np.allclose(back["timestamp"] - stamp_ns, offs, atol=256)  # float64 ns: ~128 ns resolution at 1.7e18
