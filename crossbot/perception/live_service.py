@@ -178,6 +178,8 @@ class ContinuousPerception:
         now = self.clock()
         if self.state != "running":
             return False
+        if self.started is None:
+            self.started = now
         ref = self.last_ingest_wall if self.last_ingest_wall is not None else self.started
         if now - ref > self.cfg.health_timeout_s:
             return False

@@ -72,7 +72,9 @@ def main():
     ap.add_argument("--memory-ns", default="")
     ap.add_argument("--memory-env", default="~/.config/crossbot/neo4j.env")
     ap.add_argument("--sim-world-is-map", action="store_true")
-    ap.add_argument("--sim-epoch-unix", type=float, default=None, help="ros with /clock sim time: unix time of sim t=0")
+    ap.add_argument("--sim-epoch-unix", type=float, default=None,
+                    help="rigs with clock: sim (stamps are /clock sim time): unix time of sim t=0, e.g. the pilot's "
+                         "created_wall. Memory time is then epoch + sim time, and the service clock follows /clock.")
     ap.add_argument("--detections-from", default="")
     ap.add_argument("--duration-s", type=float, default=0.0)
     ap.add_argument("--out", required=True)
@@ -160,10 +162,17 @@ def main():
                 st = dict(st); st["assemblers"] = {k: v.stats for k, v in asm.items()}
                 pub.publish(String(data=json.dumps(st, default=float))); last_pub["t"] = st["t"]
         sinks.append(ros_sink)
-        if a.sim_epoch_unix is not None:          # publisher uses simulator time: stamps -> unix via the given epoch
+        if any(r.clock == "sim" for r in rigs):
+            # Simulator time (often slower than real time): memory time = epoch + sim time, and the service clock
+            # (health, lag, last_seen ages) follows /clock so every age is in simulated seconds.
+            if a.sim_epoch_unix is None:
+                raise SystemExit("rigs stamp with sim time: pass --sim-epoch-unix (the pilot's created_wall)")
+            from rosgraph_msgs.msg import Clock
+            simnow = {"t": None}
+            node.create_subscription(Clock, "/clock", lambda m: simnow.__setitem__("t", m.clock.sec + m.clock.nanosec * 1e-9), 10)
             cfg.clock_offset_s = a.sim_epoch_unix
-            for r in rigs:
-                r.clock = "sim"
+            svc.clock = lambda: a.sim_epoch_unix + (simnow["t"] if simnow["t"] is not None else 0.0)
+            svc.started = None
         from rclpy.executors import MultiThreadedExecutor
         ex = MultiThreadedExecutor(); ex.add_node(node)
         th = threading.Thread(target=ex.spin, daemon=True); th.start()

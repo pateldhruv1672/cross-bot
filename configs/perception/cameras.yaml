@@ -9,10 +9,16 @@ rigs:
      color_topic: /camera/camera/color/image_raw, depth_topic: /camera/camera/aligned_depth_to_color/image_raw,
      info_topic: /camera/camera/color/camera_info,
      status: "user-added D435i, mount ESTIMATE base->d435_link 0.30 0 0.10 (docs/SENSORS.md); needs its own namespace/domain from the G1 camera"}
-  - {robot_id: go2, sensor_id: go2_front_d435i, map_frame: map, optical_frame: go2_front_d435i_color_optical_frame,
-     color_topic: /go2/front_d435i/color/image_raw, depth_topic: /go2/front_d435i/aligned_depth_to_color/image_raw,
+  - {robot_id: go2, sensor_id: go2_front_d435i, map_frame: world, optical_frame: go2_front_d435i_color_optical_frame, clock: sim,
+     color_topic: /go2/front_d435i/color/image_raw/compressed,
+     depth_topic: /go2/front_d435i/aligned_depth_to_color/image_raw/compressedDepth,
      info_topic: /go2/front_d435i/color/camera_info,
-     status: "PROPOSED topics for the coffee_lab pilot (sim), not yet published; confirm names/domain with integration (#10, #14)"}
+     status: "coffee_lab pilot (sim), integration branch pilot/ros-bridge 0c9722e, ROS_DOMAIN_ID 44, 2 sim-Hz latest-only, compressed. TF world = coffee-lab frame = memory map (world<-optical includes SLAM/EKF error, not truth); the SLAM 'map' frame is NOT memory's map. Stamps are sim time (/clock)."}
+  - {robot_id: g1, sensor_id: g1_head_d435i, map_frame: world, optical_frame: g1_head_d435i_color_optical_frame, clock: sim,
+     color_topic: /g1/head_d435i/color/image_raw/compressed,
+     depth_topic: /g1/head_d435i/aligned_depth_to_color/image_raw/compressedDepth,
+     info_topic: /g1/head_d435i/color/camera_info,
+     status: "coffee_lab pilot with --ros g1 (same layout as Go2 per integration); optical frame name unverified"}
   - {robot_id: xarm_bimanual, sensor_id: left_wrist, map_frame: world, optical_frame: left_wrist_color_optical_frame,
      color_topic: /left_wrist/color/image_raw, depth_topic: /left_wrist/aligned_depth_to_color/image_raw,
      info_topic: /left_wrist/color/camera_info, status: "xArm twin topics (camera_stream.py / sim_node.py, ROS_DOMAIN_ID 43)"}

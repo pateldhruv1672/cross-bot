@@ -650,3 +650,19 @@ def test_live_service_moved_person_updates_memory_and_goes_stale():
     svc.step()
     assert all(g.poses[e].status == "last_seen" for e in people)
     assert a[1] < 0.25
+
+
+
+def test_compressed_color_and_depth_decoders_roundtrip():
+    cv2 = pytest.importorskip("cv2")
+    from crossbot.perception.adapters.ros_live import decode_compressed_color, decode_compressed_depth
+    rgb = np.zeros((48, 64, 3), np.uint8); rgb[:, :32] = (200, 30, 30)
+    ok, jpg = cv2.imencode(".jpg", rgb[..., ::-1], [cv2.IMWRITE_JPEG_QUALITY, 95])
+    out = decode_compressed_color("rgb8; jpeg compressed bgr8", jpg.tobytes())
+    assert out.shape == rgb.shape and abs(int(out[10, 10, 0]) - 200) < 8 and abs(int(out[10, 10, 2]) - 30) < 8
+    d = (np.arange(48 * 64, dtype=np.uint16).reshape(48, 64) % 5000) + 300
+    ok, png = cv2.imencode(".png", d)
+    payload = bytes(12) + png.tobytes()                   # compressed_depth_image_transport ConfigHeader + PNG
+    assert np.array_equal(decode_compressed_depth("16UC1; compressedDepth png", payload), d)   # lossless, mm
+    with pytest.raises(ValueError):
+        decode_compressed_depth("32FC1; compressedDepth rvl", payload)

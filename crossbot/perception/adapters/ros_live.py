@@ -96,15 +96,41 @@ def decode_image(msg) -> np.ndarray:
     return buf.reshape(msg.height, row)[:, :msg.width].copy()
 
 
+def decode_compressed_color(fmt: str, data: bytes) -> np.ndarray:
+    """sensor_msgs/CompressedImage colour (image_transport 'compressed': e.g. 'rgb8; jpeg compressed bgr8') -> RGB."""
+    import cv2
+    img = cv2.imdecode(np.frombuffer(bytes(data), np.uint8), cv2.IMREAD_COLOR)
+    if img is None:
+        raise ValueError(f"undecodable compressed colour ({fmt})")
+    return img[..., ::-1].copy()      # OpenCV decodes to BGR
+
+
+def decode_compressed_depth(fmt: str, data: bytes) -> np.ndarray:
+    """compressed_depth_image_transport: 12-byte ConfigHeader + PNG of 16UC1 (mm). Lossless; RVL/32FC1 refused."""
+    import cv2
+    f = (fmt or "").lower()
+    if "16uc1" not in f or "png" not in f:
+        raise ValueError(f"unsupported compressedDepth format {fmt!r} (need '16UC1; compressedDepth png')")
+    buf = bytes(data)
+    i = buf.find(b"\x89PNG")
+    if i < 0:
+        raise ValueError("compressedDepth payload has no PNG signature")
+    d = cv2.imdecode(np.frombuffer(buf[i:], np.uint8), cv2.IMREAD_UNCHANGED)
+    if d is None or d.dtype != np.uint16:
+        raise ValueError("compressedDepth PNG did not decode to uint16")
+    return d
+
+
 def make_ros2_node(rigs: List[CameraRig], on_frame: Callable[[RGBDFrame], None], node_name: str = "crossbot_perception_rgbd",
                    tf_timeout_s: float = 0.05, max_out: int = 8):
-    """Create an rclpy node subscribing every rig. Returns (node, assemblers). Caller spins the node."""
+    """Create an rclpy node subscribing every rig. Returns (node, assemblers). Caller spins the node.
+    Topics ending in /compressed (colour) or /compressedDepth (depth) are subscribed as sensor_msgs/CompressedImage."""
     import rclpy
     from rclpy.duration import Duration
     from rclpy.node import Node
     from rclpy.qos import qos_profile_sensor_data
     from rclpy.time import Time
-    from sensor_msgs.msg import CameraInfo, Image
+    from sensor_msgs.msg import CameraInfo, CompressedImage, Image
     import tf2_ros
 
     node = Node(node_name)
@@ -128,10 +154,18 @@ def make_ros2_node(rigs: List[CameraRig], on_frame: Callable[[RGBDFrame], None],
 
         def mk(a=a):
             def on_c(m):
-                a.on_color(st(m.header), m.header.frame_id, decode_image(m)); _drain(a)
+                try:
+                    img = decode_compressed_color(m.format, m.data) if hasattr(m, "format") else decode_image(m)
+                except Exception as e:
+                    a._reject(f"decode colour: {e}"); return
+                a.on_color(st(m.header), m.header.frame_id, img); _drain(a)
 
             def on_d(m):
-                a.on_depth(st(m.header), m.header.frame_id, decode_image(m)); _drain(a)
+                try:
+                    img = decode_compressed_depth(m.format, m.data) if hasattr(m, "format") else decode_image(m)
+                except Exception as e:
+                    a._reject(f"decode depth: {e}"); return
+                a.on_depth(st(m.header), m.header.frame_id, img); _drain(a)
 
             def on_i(m):
                 a.on_info(CameraIntrinsics(m.k[0], m.k[4], m.k[2], m.k[5], m.width, m.height))
@@ -143,8 +177,8 @@ def make_ros2_node(rigs: List[CameraRig], on_frame: Callable[[RGBDFrame], None],
                 on_frame(f); f = a.pop()
 
         c, d, i = mk()
-        node.create_subscription(Image, rig.color_topic, c, qos_profile_sensor_data)
-        node.create_subscription(Image, rig.depth_topic, d, qos_profile_sensor_data)
+        node.create_subscription(CompressedImage if rig.color_topic.endswith("/compressed") else Image, rig.color_topic, c, qos_profile_sensor_data)
+        node.create_subscription(CompressedImage if rig.depth_topic.endswith("/compressedDepth") else Image, rig.depth_topic, d, qos_profile_sensor_data)
         node.create_subscription(CameraInfo, rig.info_topic, i, qos_profile_sensor_data)
     return node, asm
 
