@@ -359,13 +359,14 @@ def test_goal_refuses_possibly_moved_and_uncertain():
     assert e.value.rule == "missing"
 
 
-def test_perception_to_memory_to_goal_chain(tmp_path):
-    """Synthetic RGB-D frame -> real PerceptionPipeline (given 2D detections, no SAM 3) -> memory_ingest.jsonl ->
-    MemoryGraph (in-memory, no Neo4j) -> Nav2 goal. Exercises every contract boundary offline."""
+def test_perception_to_memory_to_goal_chain():
+    """Synthetic RGB-D frame -> real PerceptionPipeline (given 2D detections, no SAM 3) -> perception's memory_bridge
+    -> in-memory MemoryGraph (no Neo4j) -> Nav2 goal. Exercises every contract boundary offline."""
     P = pytest.importorskip("crossbot.perception.pipeline")
     T = pytest.importorskip("crossbot.perception.types")
+    MB = pytest.importorskip("crossbot.perception.memory_bridge")
     G, S = _memory()
-    from crossbot.pilot import goal_resolver as GR, perception_to_memory as PM
+    from crossbot.pilot import goal_resolver as GR
     H, W = 120, 160
     K = T.CameraIntrinsics(100.0, 100.0, W / 2, H / 2, W, H)
     Tm = np.eye(4); Tm[:3, :3] = [[1, 0, 0], [0, -1, 0], [0, 0, -1]]; Tm[:3, 3] = [2.0, 3.0, 1.5]     # looking straight down
@@ -376,19 +377,18 @@ def test_perception_to_memory_to_goal_chain(tmp_path):
     fr = T.RGBDFrame("g1", "g1_head_d435i", 12.5, "sim", rgb, depth, K, Tm, 12.5, map_frame="world",
                      optical_frame="g1_head_d435i_color_optical", source={"pose_source": "pilot_sim_link_pose_at_fetch"})
     det = T.Detection2D("red box", 0.9, (70, 50, 90, 70), mask, "fixture:test", 1, "fixture")
-    pipe = P.PerceptionPipeline(cfg=P.PipelineConfig(out_dir=str(tmp_path), save_artifacts=False))
+    pipe = P.PerceptionPipeline(cfg=P.PipelineConfig(save_artifacts=False))
     res = pipe.process(fr, ["red box"], detections=[det])
     assert res["rejected"] is None and res["observations"][0].measured
-    recs = list(PM.iter_records(str(tmp_path / "memory_ingest.jsonl")))
     g = G.MemoryGraph(None, "test")
-    bad = PM.ingest(g, recs, frame_alias={})                                       # undeclared frame: refused
-    assert bad["ingested"] == 0 and any("not declared" in k for k in bad["skipped"])
-    bad = PM.ingest(g, recs, frame_alias={"world": "map"})                         # sim clock without epoch: refused
-    assert bad["ingested"] == 0 and "sim clock without sim_epoch_unix" in bad["skipped"]
+    with pytest.raises(T.FrameRejected):                                       # sim clock without an offset: refused
+        MB.ingest_frame_result(g, fr, res, pipe.assoc, declared_identity=True)
+    with pytest.raises(T.FrameRejected):                                       # world -> map not declared: refused
+        MB.ingest_frame_result(g, fr, res, pipe.assoc, clock_offset_s=1.7944e9)
     epoch = 1.7944e9
-    ok = PM.ingest(g, recs, frame_alias={"world": "map"}, sim_epoch_unix=epoch)
-    assert ok["ingested"] == 1 and not ok["errors"]
-    eid = ok["entities"][0]
+    out = MB.ingest_frame_result(g, fr, res, pipe.assoc, declared_identity=True, clock_offset_s=epoch)
+    assert out["sent"] == 1
+    eid = out["results"][0]["entity"]
     est = g.poses[eid]
     assert abs(est.position[0] - 2.0) < 0.05 and abs(est.position[1] - 3.0) < 0.05 and abs(est.position[2] - 0.1) < 0.05
     assert abs(est.last_seen - (epoch + 12.5)) < 1e-6

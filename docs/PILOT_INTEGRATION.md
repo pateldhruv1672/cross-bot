@@ -104,22 +104,19 @@ published on ROS and not consumed by SLAM or Nav2 yet.
 ## Perception → memory → navigation goal (offline-tested, not live)
 
 Contract owners: perception `crossbot/perception` (memory-ingest-v1 records), memory `crossbot/memory`
-(`MemoryGraph.ingest_observation`, Neo4j), Nav2 `crossbot/nav_stack`. The pilot adds the two missing links:
+(`MemoryGraph.ingest_observation`, Neo4j), Nav2 `crossbot/nav_stack`. The pilot adds the last link:
 
-* `crossbot/pilot/perception_to_memory.py`: memory-ingest-v1 observation records → `MemoryGraph.ingest_observation`.
-  It refuses instead of guessing: the record's map frame must be declared equal to memory's `map`
-  (`frame_alias={"world": "map"}` for the coffee lab, whose lab frame is the Nav2 map frame); `clock: sim` stamps need an
-  explicit `sim_epoch_unix` because memory requires unix seconds; covariance is required; unresolved identities stay
-  candidates; the camera's pose source (here the simulator link pose, not an estimated localization) is kept in the
-  evidence so it can be excluded from any localization benchmark. Layout priors never pass through this path
-  (`MemoryGraph.set_layout_pose`, status `layout`).
+* Perception → memory is the perception workstream's `crossbot/perception/memory_bridge.py` (`ingest_frame_result`):
+  explicit stamped world→map transform (identity only when declared, as in simulation), explicit sim→unix clock offset
+  (memory requires unix seconds), unresolved identities sent without an entity id, never layout priors. An earlier
+  pilot-side copy of this glue (c0e9c20) was removed so there is one path.
 * `crossbot/pilot/goal_resolver.py`: a fused map-frame pose → Nav2 goal (`map` frame, free approach pose at robot radius
   + half extent + margin + 2σ, facing the object, tolerance ≥ max(0.2 m, 2σ)), checked on the Nav2 map plus people
   discs. Refused by named rule: unknown entity, non-map frame, layout prior without `allow_layout` (with it the goal says
   `source: layout`), `missing`, `possibly_moved`, stale, clock mismatch, σ above limit, no free approach.
 
 Tested (`tests/test_pilot.py`, no SAM 3, no Neo4j, no Nav2 execution): a synthetic RGB-D frame goes through the real
-`PerceptionPipeline` with given 2D detections → `memory_ingest.jsonl` → in-memory `MemoryGraph` (object fused at
+`PerceptionPipeline` with given 2D detections → `memory_bridge.ingest_frame_result` → in-memory `MemoryGraph` (object fused at
 (1.993, 3.007, 0.100) m, σ 0.075 m, true (2.0, 3.0, 0.1)) → goal 0.754 m from it, facing it, `source: perception`.
 The perception workstream's pilot adapter (`crossbot/perception/adapters/recordings.py`) reads the pilot's recordings:
 run `pilot_20261111_v4_lidarfix` head D435i frames (copied to the Spark, `~/Dhruv/sim_bridge/datasets/pilot/`, SHA-256
@@ -127,6 +124,26 @@ checked) pass its frame checks (11/11 sampled; 93 % valid aligned depth).
 
 Not done: SAM 3 on these frames, ingestion into the shared Neo4j namespace, and a robot driving to a memory-resolved
 goal (needs the Nav2 bridge above). Nothing here is an end-to-end spatial integration yet.
+
+## Serving workflow (user, 2026-11-11 23:52) and what integration provides
+
+Recorded at Firebase `apps/xarm-bimanual/state/servingWorkflow`. The task definition (steps, preconditions, effects,
+success checkers) belongs in the coffee-lab env pack of the generalized core (robot resumes, skill registry); this
+table is the integration view: which robot, which skill, what passes between steps through shared memory, and what is
+actually verified today. Nothing below runs as a flow yet.
+
+| step | robot / skill (manifest primitive) | reads from memory | writes to memory (effect) | verified today |
+|---|---|---|---|---|
+| 1 locate customers | Go2: survey (Nav2 waypoints) + perceive `person`, `chair` (front camera, SAM 3) | seat/region priors (`source: layout`) | `person` entities with map-frame pose, σ, `located_in` seat region (`source: perception`) | Go2 stand/walk/right turn in the scene; left in-place turn stalls (needs user decision); L1 lidar full coverage; Go2 front camera not in the pilot; Nav2 not in physics; SAM 3 `person` on Go2 frames not run |
+| 2 make coffee | xArm arm nearest the machine: pick cup → place under spout → `press` → wait → place on handover spot | machine, cup, handover-spot poses | cup at handover spot, filled | station being re-laid out (coffee_env); reach + button-press check exists (3df3c88); no episode, no policy |
+| 3 cup to tray | other xArm arm: `pick` at handover spot → `place` on tray | cup, tray poses | cup on tray | datagen task family planned; nothing run |
+| 4 deliver | G1: bimanual tray pick (Revo2) → navigate to a memory-resolved goal near the customer → hand over / set down | tray pose; customer `person` entity | tray delivered; customer served | G1 stands in the scene (GR00T, 0.747 m, no falls); walking verified only headless on the Spark, not in this scene; tray grasp not started; goal from memory: `goal_resolver` offline only |
+
+Integration hooks per step: (1) Go2 front D435i rig in the launcher + frames to perception + `memory_bridge` into the
+shared Neo4j namespace; (4) `goal_resolver.resolve_goal(poses, <person entity>, "g1", ...)` → Nav2 goal → `/cmd_vel`
+into the G1 controller through the guard. Goals to people use the person's extent plus margin, and people stay
+obstacles (layout discs now, perceived people later). Customer goals are refused if the person is stale, missing
+or only a layout prior.
 
 ## Hooks for the other workstreams
 
