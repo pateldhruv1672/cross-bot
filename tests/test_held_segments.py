@@ -141,3 +141,52 @@ def test_spout_target_shifts_away_from_the_wand():
         assert abs(spot[0] - (spout[0] + 0.014)) < 1e-12 and abs(spot[1] - (spout[1] + want_y)) < 1e-12
     spot, *_ = ns["spout_targets"](spout, 0.9429, [0, 0, 0], [-1, 0, 0], md, profile=False, wand_xy=[-0.65, 0.0535])
     assert abs(spot[0] - spout[0]) < 1e-12 and abs(spot[1] - spout[1]) < 1e-12
+
+
+def test_every_held_plan_passes_the_other_arms_held_object():
+    tree = ast.parse(COLLECT); missing = []
+    for fn_name, line, call, ok in _held_plan_calls(COLLECT):
+        node = next(c for c in ast.walk(tree) if isinstance(c, ast.Call) and c.lineno == line and ast.unparse(c.func) == call)
+        if call == "carry_plan":
+            has = len(node.args) >= 7 or any(k.arg == "other_held" for k in node.keywords)
+        else:
+            has = any(k.arg == "other_held" for k in node.keywords)
+        if not has:
+            missing.append((fn_name, line, call))
+    assert not missing, missing
+
+
+def test_other_arm_held_models_are_typed_and_fail_closed():
+    import types
+    from crossbot.datagen import held_spheres as HS
+    from crossbot.datagen.objects import asset_config
+    poses = {"/cup": {"pos": [0.1, 0.2, 0.9], "quat": [1, 0, 0, 0]}, "/lid": {"pos": [0.3, 0.2, 0.9], "quat": [1, 0, 0, 0]}}
+    ns = {"np": np, "math": math, "HS": HS, "ACFG": asset_config("D00864"), "HELD_LAYOUT": HS.LAYOUT_32, "LID_FRAME_BASE": 0.0933,
+          "T": types.SimpleNamespace(body_pose=lambda p: poses[p])}
+    tree = ast.parse(COLLECT); body = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ("_other_held", "_holding")]
+    exec(compile(ast.Module(body=body, type_ignores=[]), "c", "exec"), ns)
+    ep = types.SimpleNamespace(obj_path="/cup", lid_path="/lid", holding={"left": None, "right": None})
+    assert ns["_other_held"](ep, "left") is None
+    ep.holding["right"] = ns["_holding"]({"kind": "cup_asset", "id": "cup"}); S = ns["_other_held"](ep, "left")
+    assert len(S) == 30 and abs(np.mean([s[0] for s in S]) - 0.1) < 0.01
+    ep.holding["right"] = {"kind": "lid"}; S = ns["_other_held"](ep, "left")
+    assert len(S) == 32 and min(s[2] - s[3] for s in S) >= 0.9 + 0.0933 - 1e-9
+    ep.holding["right"] = ns["_holding"]({"kind": "box", "id": "b"})
+    with pytest.raises(ValueError, match="unmodelled"):
+        ns["_other_held"](ep, "left")
+    assert ns["_other_held"](ep, "right") is None                     # own arm's object is never an obstacle for itself
+
+
+def test_accel_monitor_measures_and_flags_the_budget():
+    from crossbot.datagen import held_spheres as HS
+    m = HS.AccelMonitor(0.5); dt = 2 / 120
+    for k in range(60):                                                # constant 0.3 m/s^2 along x
+        t = k * dt; m.update(t, [0.5 * 0.3 * t * t, 0.0, 1.0], "carry")
+    s = m.summary(); assert abs(s["peak_horizontal_smoothed_mps2"] - 0.3) < 1e-6 and s["spill_proxy_budget_valid"] is True
+    m2 = HS.AccelMonitor(0.5)
+    for k in range(60):
+        t = k * dt; m2.update(t, [0.5 * 1.2 * t * t, 0.0, 1.0], "slide_in")
+    s2 = m2.summary(); assert s2["spill_proxy_budget_valid"] is False and s2["phase_at_peak"] == "slide_in" and "not spill-safe" in s2["label"]
+    m3 = HS.AccelMonitor(0.5); m3.update(0.0, [0, 0, 1]); m3.update(dt, [0, 0, 1]); m3.update(5.0, [1, 0, 1]); m3.update(5.0 + dt, [1, 0, 1])
+    assert m3.summary()["peak_horizontal_raw_mps2"] == 0.0              # a gap (guard off) is never bridged
+    assert "res[\"held_cup_accel\"] = ep.accel.summary()" in COLLECT and "self.accel.update(" in COLLECT

@@ -551,9 +551,9 @@ def _other_held(ep, side):
     if not h_:
         return None
     if h_.get("kind") == "cup":
-        p = T.body_pose(ep.obj_path); return HS.spheres_world(HS.cup_spheres(ACFG, HELD_LAYOUT), p["pos"], p["quat"]).tolist()
+        p = T.body_pose(ep.obj_path); return np.asarray(HS.spheres_world(HS.cup_spheres(ACFG, HELD_LAYOUT), p["pos"], p["quat"])).tolist()
     if h_.get("kind") == "lid":
-        p = T.body_pose(ep.lid_path); return HS.spheres_world(HS.lid_spheres(LID_FRAME_BASE), p["pos"], p["quat"]).tolist()
+        p = T.body_pose(ep.lid_path); return np.asarray(HS.spheres_world(HS.lid_spheres(LID_FRAME_BASE), p["pos"], p["quat"])).tolist()
     raise ValueError(f"other arm holds an unmodelled object type {h_.get('kind')!r}: refusing to plan")
 
 
@@ -989,7 +989,7 @@ def run_lid_close(ep, cup_o, side):
         return m
     ep.phase = "lid_lift"; tcp, _ = _tcp(ep, side)
     rl = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp + np.array([0, 0, 0.06])).tolist(), "quat": gq}], obstacles=obs_l, other_spheres=osph,
-                           attach=lid_held("table"))
+                           attach=lid_held("table"), other_held=_other_held(ep, side))
     if not rl.get("success"):
         return fail("plan lid lift: " + str(rl.get("status") or rl.get("error")))
     held_follow(ep, side, rl["traj"], g_hold, out["time_scaling"]); ep.step(30)
@@ -1008,7 +1008,7 @@ def run_lid_close(ep, cup_o, side):
         Rz = np.array([[math.cos(math.radians(dyaw)), -math.sin(math.radians(dyaw)), 0], [math.sin(math.radians(dyaw)), math.cos(math.radians(dyaw)), 0], [0, 0, 1]])
         q_try = W.qmul(W.yaw_quat(dyaw), gq); pre = cp + Rz @ off0 + np.array([0, 0, LID_ALIGN_ABOVE_M + 0.04])
         r2 = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": pre.tolist(), "quat": q_try},
-                          obstacles=obs_l, other_spheres=osph, attach=lid_held())
+                          obstacles=obs_l, other_spheres=osph, attach=lid_held(), other_held=_other_held(ep, side))
         if r2.get("success"):
             gq = q_try; break
         why.append(f"yaw {dyaw:+.0f}: " + str(r2.get("status") or r2.get("error")))
@@ -1024,7 +1024,7 @@ def run_lid_close(ep, cup_o, side):
         aligns.append({"rel_mm": rel["rel_mm"], "tilt_rel_cup_deg": rel["tilt_rel_cup_deg"]})
         if k > 0 and rel["xy_mm"] <= 0.8 and abs(rel["z_mm"] - LID_ALIGN_ABOVE_M * 1000) <= 3.0:
             break
-        ra = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp + d).tolist(), "quat": gq}], obstacles=obs_l, other_spheres=osph, attach=lid_held())
+        ra = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp + d).tolist(), "quat": gq}], obstacles=obs_l, other_spheres=osph, attach=lid_held(), other_held=_other_held(ep, side))
         if not ra.get("success"):
             return fail("plan lid align: " + str(ra.get("status") or ra.get("error")), align_steps=aligns)
         held_follow(ep, side, ra["traj"], g_hold, out["time_scaling"])
@@ -1034,7 +1034,7 @@ def run_lid_close(ep, cup_o, side):
     ep.lid_state = "aligned"
     ep.phase = "lid_seat"; tcp, _ = _tcp(ep, side)
     rs = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - np.array([0, 0, rel["rel_mm"][2] / 1000.0 - 0.001])).tolist(), "quat": gq}],
-                           obstacles=obs_l, other_spheres=osph, attach=lid_held("seat"))      # seat: the cup is the intended, bounded contact
+                           obstacles=obs_l, other_spheres=osph, attach=lid_held("seat"), other_held=_other_held(ep, side))      # seat: the cup is the intended, bounded contact
     if not rs.get("success"):
         return fail("plan lid seat: " + str(rs.get("status") or rs.get("error")))
     held_follow(ep, side, rs["traj"], g_hold, out["time_scaling"])
@@ -1159,7 +1159,7 @@ def run_lift_hold(ep, hold_s=3.0, lift=0.05):
     gq = cand["quat"]; place = tcp_e - np.array([0.0, 0.0, lift - 0.003])
     ep.phase = "lower"; obs_t = W.static_obstacles(geo) + W.fixture_obstacles(sc) + [W.object_box(x) for x in sc["objects"] if x["id"] != o["id"] and x.get("role") != "lid"]
     r = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": place.tolist(), "quat": gq}], obstacles=obs_t, other_spheres=osph,
-                          attach=held_on(ep, o, obs_t, o["pos"][:2], o["pos"][2]))
+                          attach=held_on(ep, o, obs_t, o["pos"][:2], o["pos"][2]), other_held=_other_held(ep, side))
     if r.get("success"):
         held_follow(ep, side, r["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
     ep.phase = "release"; ep.tilt_guard.active = False; ep.holding[side] = None; ep.grip(side, C.GRIPPER_OPEN, 0.6)

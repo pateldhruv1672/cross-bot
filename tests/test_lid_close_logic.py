@@ -7,7 +7,7 @@ import numpy as np
 from crossbot.datagen import lid as LIDM, world as W, success, objects as O
 
 SRC = (Path(__file__).resolve().parents[1] / "tools/datagen/collect.py").read_text()
-NEED_FN = {"run_lid_close", "lid_relation", "_seated", "_lid_now", "held_follow", "support_under", "place_contact"}
+NEED_FN = {"run_lid_close", "lid_relation", "_seated", "_lid_now", "held_follow", "support_under", "place_contact", "_other_held"}
 CLOSED, OPEN = 0.85, 0.0
 
 
