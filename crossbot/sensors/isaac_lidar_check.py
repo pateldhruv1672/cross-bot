@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 ap = argparse.ArgumentParser()
 ap.add_argument("--out", default=str(ROOT / "runs/sensors/lidar_check.json"))
 ap.add_argument("--near", action="store_true", help="blind-zone test: lidar inside a small closed box")
+ap.add_argument("--blind-probe", action="store_true", help="add a 4 cm cube whose near face is 7 cm in front of the lidar (room scene)")
 ap.add_argument("--near-half", type=float, default=0.08, help="half size of the --near box [m]")
 ap.add_argument("--frames", type=int, default=12, help="complete scans to evaluate per lidar")
 ap.add_argument("--max-updates", type=int, default=900)
@@ -66,6 +67,11 @@ for i, (axis, side) in enumerate([(0, -1), (0, 1), (1, -1), (1, 1), (2, -1), (2,
     x = UsdGeom.XformCommonAPI(cube)
     x.SetTranslate(Gf.Vec3d(*map(float, c)))
     x.SetScale(Gf.Vec3f(*map(float, size)))
+
+if a.blind_probe and not a.near:
+    probe = UsdGeom.Cube.Define(stage, "/World/blind_probe")
+    probe.GetSizeAttr().Set(0.04)
+    UsdGeom.XformCommonAPI(probe).SetTranslate(Gf.Vec3d(float(origin[0] + 0.09), float(origin[1]), float(origin[2])))
 
 # (name, profile key, mount rpy) - rpy is the URDF mount rotation on the robot (G1 torso / Go2 base)
 CASES = [
@@ -121,6 +127,7 @@ for key, prof, rpy in CASES:
         usda[prof] = vpath
         PROFILES[prof] = lambda vp=vp: vp
     src = {"config": prof} if prof == "Example_Rotary" else {"usd_path": str(usda[prof])}
+    extra_attr = {}
     lid = Lidar.create(f"/World/{key}", **src, translations=np.array([origin]),
                        orientations=np.array([rpy_to_quat_wxyz(rpy)]), aux_output_level="BASIC",
                        accumulate_outputs=not a.no_accumulate)
@@ -194,6 +201,11 @@ for key, prof, rpy in CASES:
                                  np.round(frames[i - 1]["az"], 2) * 1000 + np.round(frames[i - 1]["el"], 2))))
             for i in range(1, len(frames))],
     })
+    if a.blind_probe:
+        hit = (np.abs(az) < 12) & (np.abs(el) < 12)  # rays towards the probe cube (face 0.07 m away, 4 cm wide)
+        out["probe_cone_returns"] = int(hit.sum())
+        out["probe_cone_returns_below_0p1m"] = int((hit & (r < 0.1)).sum())
+        out["probe_cone_range_min_m"] = round(float(r[hit].min()), 4) if hit.any() else None
     report["cases"][key] = out
     print(key, json.dumps({k: v for k, v in out.items() if k != "timestamps_ns"}), flush=True)
 
