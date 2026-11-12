@@ -79,46 +79,55 @@ MAGNIFICA = {
     "recess": {"half_width": 0.072, "depth": 0.105, "z": [0.032, 0.175]},
     "spout": {"y_from_front": 0.048, "z": 0.150},        # outlet bottom; max cup height 10.9 cm above the grid
     "drip_tray": {"half_width": 0.105, "protrude": 0.035, "height": 0.032},
-    "buttons": {"y_from_front": 0.035, "x": [-0.085, -0.051, -0.017, 0.017, 0.051, 0.085]},
-    "dials": {"x": [-0.098, 0.098], "z_from_top": 0.065},
+    # Top-front control panel. Functions from the Magnifica (ESAM) operating instructions, control panel items 1-11:
+    # on/off, one cup, two cups, hot water/steam, rinse/descale, ground coffee; left knob = coffee quantity, right
+    # knob = grind quantity (strength). Order left->right follows the manual figure; spacing and sizes are ESTIMATES.
+    "buttons": {"y_from_front": 0.035, "labels": ["power", "one_cup", "two_cups", "hot_water_steam", "rinse", "ground_coffee"],
+                "x": [-0.0775, -0.0465, -0.0155, 0.0155, 0.0465, 0.0775], "radius": 0.0075, "cap_height": 0.006,
+                "travel_m": 0.004, "pressed_below_m": -0.003, "stiffness_n_per_m": 800.0, "damping": 4.0, "preload_m": 0.0015},
+    "dials": {"labels": ["coffee_quantity", "coffee_strength"], "x": [-0.110, 0.110], "z_from_top": 0.065},
     "mass_kg": 10.5,
 }
 
 
 def magnifica_features(pos, facing_deg, spec=MAGNIFICA):
-    """World positions of the parts the arms use (pos = footprint centre on the table top)."""
+    """World positions of the parts the arms use (pos = footprint centre on the table top, facing = front direction)."""
     w, d, hgt = spec["dims"]
     yaw = math.radians(facing_deg)
     f = np.array([math.cos(yaw), math.sin(yaw)])              # front direction
-    r = np.array([math.cos(yaw - math.pi / 2), math.sin(yaw - math.pi / 2)])   # machine's right
+    r = np.array([math.cos(yaw - math.pi / 2), math.sin(yaw - math.pi / 2)])   # machine's right (operator's left->right is -r)
     c = np.asarray(pos[:2], float)
     z0 = float(pos[2])
     front = c + f * d / 2
     spout = front - f * spec["spout"]["y_from_front"]
-    out = {"front_centre": front.tolist() + [z0], "spout": spout.tolist() + [z0 + spec["spout"]["z"]],
-           "cup_place": spout.tolist() + [z0 + spec["drip_tray"]["height"]],
-           "buttons": [(front - f * spec["buttons"]["y_from_front"] + r * x).tolist() + [z0 + hgt] for x in spec["buttons"]["x"]],
-           "top": z0 + hgt}
-    return out
+    bt = spec["buttons"]
+    # machine-local +x (the operator's right when facing the machine) is -r in the world
+    buttons = {lab: (front - f * bt["y_from_front"] - r * x).tolist() + [z0 + hgt + bt["cap_height"]] for lab, x in zip(bt["labels"], bt["x"])}
+    return {"front_centre": front.tolist() + [z0], "spout": spout.tolist() + [z0 + spec["spout"]["z"]],
+            "cup_place": spout.tolist() + [z0 + spec["drip_tray"]["height"]], "buttons": buttons, "top": z0 + hgt,
+            "footprint_corners": [(c + sx * (-r) * w / 2 + sy * f * d / 2).tolist() for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]}
 
 
-def build_magnifica(stage, path, mats, spec=MAGNIFICA, collide=True):
-    """Procedural Magnifica in its own frame: origin at the bottom centre, front facing local -y."""
-    from pxr import UsdGeom, UsdPhysics, Gf
+def build_magnifica(stage, path, mats, spec=MAGNIFICA, collide=True, articulated=True):
+    """Procedural Magnifica in its own frame: origin at the bottom centre, front facing local -y.
+    articulated=True: fixed-base articulation (Body fixed to the world) with one prismatic, spring-returned link per
+    button: <path>/btn_<label> on joint <path>/btn_<label>_joint (axis local z, 0 = rest, -travel = fully pressed)."""
+    from pxr import UsdGeom, UsdPhysics, Gf, Sdf
     import build_coffee_lab as b
     w, d, h = spec["dims"]
     yf = -d / 2
     rc = spec["recess"]; rw, rd, (rz0, rz1) = rc["half_width"], rc["depth"], rc["z"]
     base_h = spec["drip_tray"]["height"]
-    UsdGeom.Xform.Define(stage, path)
-    box = lambda name, c, s, m, col=collide: b._box(stage, f"{path}/{name}", c, s, mats[m], collide=col)
-    # body around the spout recess: black sides and back, silver front and top
+    root = UsdGeom.Xform.Define(stage, path)
+    body = UsdGeom.Xform.Define(stage, path + "/Body")
+    bp = path + "/Body"
+    box = lambda name, c, s, m, col=collide: b._box(stage, f"{bp}/{name}", c, s, mats[m], collide=col)
     box("body_rear", (0, (yf + rd + d / 2) / 2, (base_h + h) / 2), (w, d / 2 - yf - rd, h - base_h), "black")
     box("body_front_left", (-(w / 2 + rw) / 2, yf + rd / 2, (base_h + h) / 2), (w / 2 - rw, rd, h - base_h), "silver")
     box("body_front_right", ((w / 2 + rw) / 2, yf + rd / 2, (base_h + h) / 2), (w / 2 - rw, rd, h - base_h), "silver")
     box("body_over_recess", (0, yf + rd / 2, (rz1 + h) / 2), (2 * rw, rd, h - rz1), "silver")
     box("plinth", (0, 0, base_h / 2), (w, d, base_h), "black")
-    box("top_panel", (0, yf + 0.06, h + 0.002), (w - 0.01, 0.11, 0.004), "silver", False)
+    box("top_panel", (0, yf + 0.06, h + 0.0015), (w - 0.01, 0.11, 0.003), "silver", False)
     box("recess_back", (0, yf + rd - 0.002, (rz0 + rz1) / 2), (2 * rw, 0.004, rz1 - rz0), "darkgrey", False)
     dt = spec["drip_tray"]
     box("drip_tray", (0, yf + (rd - dt["protrude"]) / 2, base_h / 2 + 0.001), (2 * dt["half_width"], rd + dt["protrude"], base_h), "silver")
@@ -126,16 +135,64 @@ def build_magnifica(stage, path, mats, spec=MAGNIFICA, collide=True):
     sp = spec["spout"]
     box("spout_block", (0, yf + sp["y_from_front"], rz1 - 0.012), (0.07, 0.05, 0.024), "silver")
     for k, x in enumerate((-0.012, 0.012)):
-        b._cyl(stage, f"{path}/spout_{k}", (x, yf + sp["y_from_front"], sp["z"] + 0.006), 0.005, 0.03, "Z", mats["silver"])
-    for k, x in enumerate(spec["buttons"]["x"]):
-        b._cyl(stage, f"{path}/button_{k}", (x, yf + spec["buttons"]["y_from_front"], h + 0.006), 0.0075, 0.006, "Z", mats["black"], collide=collide)
-    for k, x in enumerate(spec["dials"]["x"]):
-        b._cyl(stage, f"{path}/dial_{k}", (x, yf - 0.007, h - spec["dials"]["z_from_top"]), 0.017, 0.014, "Y", mats["silver"])
-    b._cyl(stage, f"{path}/steam_wand", (w / 2 - 0.03, yf - 0.018, 0.16), 0.005, 0.16, "Z", mats["silver"])
-    b._cyl(stage, f"{path}/steam_knob", (w / 2 - 0.03, yf - 0.012, 0.30), 0.012, 0.03, "Z", mats["black"])
+        b._cyl(stage, f"{bp}/spout_{k}", (x, yf + sp["y_from_front"], sp["z"] + 0.006), 0.005, 0.03, "Z", mats["silver"])
+    for lab, x in zip(spec["dials"]["labels"], spec["dials"]["x"]):
+        b._cyl(stage, f"{bp}/dial_{lab}", (x, yf - 0.007, h - spec["dials"]["z_from_top"]), 0.017, 0.014, "Y", mats["silver"])
+    b._cyl(stage, f"{bp}/steam_wand", (w / 2 - 0.03, yf - 0.018, 0.16), 0.005, 0.16, "Z", mats["silver"])
+    b._cyl(stage, f"{bp}/steam_knob", (w / 2 - 0.03, yf - 0.012, 0.30), 0.012, 0.03, "Z", mats["black"])
     box("bean_lid", (-w / 2 + 0.075, d / 2 - 0.12, h + 0.006), (0.11, 0.14, 0.008), "black", False)
-    box("badge", (0, yf - 0.0015, h - 0.025), (0.06, 0.002, 0.012), "black", False)
+    bt = spec["buttons"]
+    if not articulated:
+        for lab, x in zip(bt["labels"], bt["x"]):
+            b._cyl(stage, f"{bp}/btn_{lab}", (x, yf + bt["y_from_front"], h + bt["cap_height"] / 2), bt["radius"], bt["cap_height"], "Z", mats["black"], collide=collide)
+        return path
+    UsdPhysics.ArticulationRootAPI.Apply(root.GetPrim())
+    root.GetPrim().CreateAttribute("physxArticulation:enabledSelfCollisions", Sdf.ValueTypeNames.Bool).Set(False)
+    UsdPhysics.RigidBodyAPI.Apply(body.GetPrim())
+    UsdPhysics.MassAPI.Apply(body.GetPrim()).CreateMassAttr(float(spec["mass_kg"]))
+    m = UsdGeom.Xformable(body.GetPrim()).ComputeLocalToWorldTransform(0)
+    t = m.ExtractTranslation(); q = m.ExtractRotationQuat()
+    fj = UsdPhysics.FixedJoint.Define(stage, path + "/WorldFixed")
+    fj.CreateBody1Rel().SetTargets([body.GetPath()])
+    fj.CreateLocalPos0Attr(Gf.Vec3f(*map(float, t))); fj.CreateLocalRot0Attr(Gf.Quatf(float(q.GetReal()), *map(float, q.GetImaginary())))
+    fj.CreateLocalPos1Attr(Gf.Vec3f(0, 0, 0)); fj.CreateLocalRot1Attr(Gf.Quatf(1, 0, 0, 0))
+    for lab, x in zip(bt["labels"], bt["x"]):
+        lp = f"{path}/btn_{lab}"
+        link = UsdGeom.Xform.Define(stage, lp)
+        b._xf(link, (x, yf + bt["y_from_front"], h))
+        UsdPhysics.RigidBodyAPI.Apply(link.GetPrim())
+        UsdPhysics.MassAPI.Apply(link.GetPrim()).CreateMassAttr(0.02)
+        b._cyl(stage, f"{lp}/cap", (0, 0, bt["cap_height"] / 2), bt["radius"], bt["cap_height"], "Z", mats["black"], collide=True)
+        b._tag(link.GetPrim(), f"magnifica_{lab}", "machine_button", label=lab)
+        j = UsdPhysics.PrismaticJoint.Define(stage, lp + "_joint")
+        j.CreateBody0Rel().SetTargets([body.GetPath()]); j.CreateBody1Rel().SetTargets([link.GetPath()])
+        j.CreateAxisAttr("Z")
+        j.CreateLocalPos0Attr(Gf.Vec3f(x, yf + bt["y_from_front"], h)); j.CreateLocalRot0Attr(Gf.Quatf(1, 0, 0, 0))
+        j.CreateLocalPos1Attr(Gf.Vec3f(0, 0, 0)); j.CreateLocalRot1Attr(Gf.Quatf(1, 0, 0, 0))
+        j.CreateLowerLimitAttr(-bt["travel_m"]); j.CreateUpperLimitAttr(0.0)
+        drv = UsdPhysics.DriveAPI.Apply(j.GetPrim(), "linear")
+        drv.CreateTypeAttr("force"); drv.CreateTargetPositionAttr(bt["preload_m"])   # rests against the upper stop
+        drv.CreateStiffnessAttr(bt["stiffness_n_per_m"]); drv.CreateDampingAttr(bt["damping"])
+        j.GetPrim().SetCustomDataByKey("crossbot:pressed_below_m", float(bt["pressed_below_m"]))
     return path
+
+
+def button_states(stage, machine_path):
+    """{label: (displacement_m, pressed)} from the live rigid-body poses (call while playing)."""
+    from omni.physx import get_physx_interface
+    out = {}
+    bt = MAGNIFICA["buttons"]
+    pb = get_physx_interface().get_rigidbody_transformation(machine_path + "/Body")
+    zb = np.array(pb["position"]); qb = pb["rotation"]
+    x, y, z, w = qb
+    R = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                  [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+    for lab, bx in zip(bt["labels"], bt["x"]):
+        p = np.array(get_physx_interface().get_rigidbody_transformation(f"{machine_path}/btn_{lab}")["position"])
+        rest = zb + R @ np.array([bx, -MAGNIFICA["dims"][1] / 2 + bt["y_from_front"], MAGNIFICA["dims"][2]])
+        dz = float((R.T @ (p - rest))[2])
+        out[lab] = (dz, dz <= bt["pressed_below_m"])
+    return out
 
 
 # ------------------------------------------------------------------ TARION stand geometry

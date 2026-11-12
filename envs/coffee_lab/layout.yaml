@@ -134,13 +134,16 @@ xarm_station:                  # moved to the north-east corner (user 2026-11-11
   setup: setup.json            # the TARION bird-eye stand and the bird-eye D435i pose live in setup.json (bird_eye_stand)
   pos: [5.45, 11.25]
   yaw: 0
-  items:                       # station-local [x, y]; z = table top from setup.json. Machine at the back edge, centred
-    # between the arms, front (spout, drip tray, buttons) facing the operator side, as in the lab photos.
-    - {id: coffee_machine, asset: magnifica, pos: [0.0, 0.2605], facing: -90, physics: static, semantic: coffee_machine}
-    - {id: mug_1, asset: mug_white, pos: [0.30, -0.10], facing: 0, physics: dynamic, mass: 0.30, semantic: cup}
-    - {id: mug_2, asset: mug_red, pos: [0.42, -0.25], facing: 0, physics: dynamic, mass: 0.35, semantic: cup}
-    - {id: tray, asset: tray, pos: [-0.30, -0.25], facing: -90, physics: dynamic, mass: 0.9, semantic: tray}
-  serving: {tray_pickup_robot_pose: [5.15, 10.35, 90]}
+  items:                       # station-local [x, y]; z = table top from setup.json (+x = operator's right, +y = back edge)
+    # De'Longhi Magnifica on the FAR-LEFT corner of the xArm table as seen by the operator (user 2026-11-11 23:12,
+    # confirmed: table corner, not lab corner): back face on the back edge, left side 10 mm from the left edge, front
+    # (spout, drip tray, top-front buttons) facing the operator / workspace. Reachable by the LEFT arm only; see
+    # docs/COFFEE_LAB.md for the measured reach.
+    - {id: coffee_machine, asset: magnifica, pos: [-0.7655, 0.2605], facing: -90, physics: static, semantic: coffee_machine}
+    - {id: mug_1, asset: mug_white, pos: [-0.25, -0.08], facing: 0, physics: dynamic, mass: 0.30, semantic: cup}
+    - {id: mug_2, asset: mug_red, pos: [0.25, -0.08], facing: 0, physics: dynamic, mass: 0.35, semantic: cup}
+    - {id: tray, asset: tray, pos: [-0.05, -0.27], facing: -90, physics: dynamic, mass: 0.9, semantic: tray}
+  serving: {tray_pickup_robot_pose: [5.40, 10.35, 90]}
 
 people:                        # guests (static, posed); capsule colliders so lidar/physics see them
   - {id: guest_1, asset: person_f_business, seat: chair_a_w1, pose: sit}

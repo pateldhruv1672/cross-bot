@@ -671,38 +671,38 @@
    "model": "TARION TKA01-L",
    "clamp": {
     "edge": "back",
-    "along": -0.215
+    "along": 0.0
    },
    "joints": [
     [
-     5.235,
+     5.45,
      11.67,
      0.95
     ],
     [
-     5.235,
+     5.45,
      11.67,
      1.31
     ],
     [
-     5.235,
+     5.45,
      11.67,
      1.67
     ],
     [
-     5.35,
+     5.336,
      11.419,
      1.901
     ]
    ],
    "camera": [
-    5.357,
-    11.404,
+    5.33,
+    11.406,
     1.833
    ],
    "look_at": [
-    5.45,
-    11.2,
+    5.25,
+    11.23,
     0.9
    ],
    "estimates": "segment lengths and joint angles"
@@ -710,87 +710,133 @@
  },
  "coffee_machine": {
   "model": "De'Longhi Magnifica ESAM3300 procedural stand-in (279 x 389 x 367 mm, manufacturer dimensions)",
+  "prim": "/World/Props/coffee_machine/asset",
   "pos": [
-   5.45,
+   4.684,
    11.511,
    0.9
   ],
   "facing_deg": -90.0,
+  "placement": "far-left corner of the xArm table (operator view), back edge, front towards the operator",
   "dims_m": [
    0.279,
    0.389,
    0.367
   ],
   "spout": [
-   5.45,
+   4.684,
    11.364,
    1.05
   ],
   "cup_place": [
-   5.45,
+   4.684,
    11.364,
    0.932
   ],
+  "max_cup_height_m": 0.109,
+  "top_height": 1.267,
   "buttons": [
-   [
-    5.535,
-    11.351,
-    1.267
-   ],
-   [
-    5.501,
-    11.351,
-    1.267
-   ],
-   [
-    5.467,
-    11.351,
-    1.267
-   ],
-   [
-    5.433,
-    11.351,
-    1.267
-   ],
-   [
-    5.399,
-    11.351,
-    1.267
-   ],
-   [
-    5.365,
-    11.351,
-    1.267
-   ]
+   {
+    "label": "power",
+    "pos": [
+     4.607,
+     11.351,
+     1.273
+    ],
+    "link": "/World/Props/coffee_machine/asset/btn_power",
+    "joint": "/World/Props/coffee_machine/asset/btn_power_joint"
+   },
+   {
+    "label": "one_cup",
+    "pos": [
+     4.638,
+     11.351,
+     1.273
+    ],
+    "link": "/World/Props/coffee_machine/asset/btn_one_cup",
+    "joint": "/World/Props/coffee_machine/asset/btn_one_cup_joint"
+   },
+   {
+    "label": "two_cups",
+    "pos": [
+     4.669,
+     11.351,
+     1.273
+    ],
+    "link": "/World/Props/coffee_machine/asset/btn_two_cups",
+    "joint": "/World/Props/coffee_machine/asset/btn_two_cups_joint"
+   },
+   {
+    "label": "hot_water_steam",
+    "pos": [
+     4.7,
+     11.351,
+     1.273
+    ],
+    "link": "/World/Props/coffee_machine/asset/btn_hot_water_steam",
+    "joint": "/World/Props/coffee_machine/asset/btn_hot_water_steam_joint"
+   },
+   {
+    "label": "rinse",
+    "pos": [
+     4.731,
+     11.351,
+     1.273
+    ],
+    "link": "/World/Props/coffee_machine/asset/btn_rinse",
+    "joint": "/World/Props/coffee_machine/asset/btn_rinse_joint"
+   },
+   {
+    "label": "ground_coffee",
+    "pos": [
+     4.762,
+     11.351,
+     1.273
+    ],
+    "link": "/World/Props/coffee_machine/asset/btn_ground_coffee",
+    "joint": "/World/Props/coffee_machine/asset/btn_ground_coffee_joint"
+   }
   ],
-  "top_height": 1.267
+  "button_mechanics": {
+   "type": "prismatic, axis = machine up",
+   "travel_m": 0.004,
+   "pressed_below_m": -0.003,
+   "spring_n_per_m": 800.0,
+   "preload_m": 0.0015,
+   "force_to_press_n_approx": 3.6
+  },
+  "dials": [
+   "coffee_quantity",
+   "coffee_strength"
+  ],
+  "source": "outer dimensions: De'Longhi ESAM3300 spec; control functions: Magnifica operating instructions; feature positions estimated"
  },
  "cups": [
   {
    "id": "mug_1",
    "pos": [
-    5.75,
-    11.15,
+    5.2,
+    11.17,
     0.9
    ]
   },
   {
    "id": "mug_2",
    "pos": [
-    5.87,
-    11.0,
+    5.7,
+    11.17,
     0.9
    ]
   }
  ],
  "tray_pickup": {
   "tray_pos": [
-   5.15,
-   11.0,
+   5.4,
+   10.98,
    0.9
   ],
   "robot_pose": [
-   5.15,
+   5.4,
    10.35,
    90.0
   ]

@@ -14,6 +14,7 @@ from pathlib import Path
 ap = argparse.ArgumentParser()
 ap.add_argument("--headless", action="store_true")
 ap.add_argument("--updates", type=int, default=360)
+ap.add_argument("--machine", default="", help="override station-local machine pose x,y,facing_deg (nearest-pose search)")
 a, _ = ap.parse_known_args()
 from isaacsim import SimulationApp
 app = SimulationApp({"headless": a.headless, "width": 1600, "height": 900})
@@ -52,7 +53,12 @@ try:
                                                            ("darkgrey", (0.16, 0.16, 0.17)), ("stand", (0.05, 0.05, 0.055)))}
     lay = cl.load()
     top = float(scene.SETUP["table"]["top_height"])
-    mach = next(i for i in lay["xarm_station"]["items"] if i["semantic"] == "coffee_machine")
+    mach = dict(next(i for i in lay["xarm_station"]["items"] if i["semantic"] == "coffee_machine"))
+    if a.machine:
+        mx, my, mf = map(float, a.machine.split(","))
+        mach.update(pos=[mx, my], facing=mf)
+    report["machine"] = {"pos": mach["pos"], "facing": mach["facing"]}
+    out = out / (a.machine.replace(",", "_") if a.machine else "layout"); out.mkdir(parents=True, exist_ok=True)
     from pxr import UsdGeom, Gf
     holder = UsdGeom.Xform.Define(stage, "/World/Magnifica")
     asset_yaw = float(mach["facing"]) - float(lay["assets"][mach["asset"]]["front_yaw"])
@@ -66,8 +72,8 @@ try:
     cup_mid = 0.05                                                            # grasp height on a 0.10 m paper cup
     targets = {
         "cup_under_spout": {"pos": [f["cup_place"][0], f["cup_place"][1], f["cup_place"][2] + cup_mid], "approach": front.tolist(), "rolls": [0, 90, 180, 270]},
-        "brew_button_centre_left": {"pos": [f["buttons"][2][0], f["buttons"][2][1], f["buttons"][2][2] + 0.012], "approach": "down", "rolls": [0, 90, 180, 270]},
-        "brew_button_centre_right": {"pos": [f["buttons"][3][0], f["buttons"][3][1], f["buttons"][3][2] + 0.012], "approach": "down", "rolls": [0, 90, 180, 270]},
+        **{f"button_{lab}": {"pos": [f["buttons"][lab][0], f["buttons"][lab][1], f["buttons"][lab][2] + 0.012], "approach": "down", "rolls": [0, 90, 180, 270]}
+           for lab in ("power", "one_cup", "two_cups", "ground_coffee")},
         "tray_cup_slot": {"pos": [tray[0], tray[1], top + 0.015 + cup_mid], "approach": "down", "rolls": [0, 90, 180, 270]},
         "mug_1_pick": {"pos": [m1[0], m1[1], top + 0.045], "approach": "down", "rolls": [0, 90, 180, 270]},
         "mug_2_pick": {"pos": [m2[0], m2[1], top + 0.045], "approach": "down", "rolls": [0, 90, 180, 270]},

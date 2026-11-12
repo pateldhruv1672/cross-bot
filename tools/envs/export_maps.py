@@ -186,9 +186,18 @@ def _machine(it, lay):
     import coffee_station as cs
     r3 = lambda v: [round(float(x), 3) for x in v]
     f = cs.magnifica_features(it["pos"], it["facing"])
-    return {"model": lay["assets"][it["asset"]].get("desc"), "pos": r3(it["pos"]), "facing_deg": it["facing"],
+    bt = cs.MAGNIFICA["buttons"]
+    return {"model": lay["assets"][it["asset"]].get("desc"), "prim": f"/World/Props/{it['id']}/asset", "pos": r3(it["pos"]), "facing_deg": it["facing"],
+            "placement": "far-left corner of the xArm table (operator view), back edge, front towards the operator",
             "dims_m": lay["assets"][it["asset"]]["dims"], "spout": r3(f["spout"]), "cup_place": r3(f["cup_place"]),
-            "buttons": [r3(b) for b in f["buttons"]], "top_height": round(f["top"], 3)}
+            "max_cup_height_m": 0.109, "top_height": round(f["top"], 3),
+            "buttons": [{"label": lab, "pos": r3(p), "link": f"/World/Props/{it['id']}/asset/btn_{lab}",
+                         "joint": f"/World/Props/{it['id']}/asset/btn_{lab}_joint"} for lab, p in f["buttons"].items()],
+            "button_mechanics": {"type": "prismatic, axis = machine up", "travel_m": bt["travel_m"], "pressed_below_m": bt["pressed_below_m"],
+                                 "spring_n_per_m": bt["stiffness_n_per_m"], "preload_m": bt["preload_m"],
+                                 "force_to_press_n_approx": round(bt["stiffness_n_per_m"] * (bt["preload_m"] + abs(bt["pressed_below_m"])), 2)},
+            "dials": cs.MAGNIFICA["dials"]["labels"],
+            "source": "outer dimensions: De'Longhi ESAM3300 spec; control functions: Magnifica operating instructions; feature positions estimated"}
 
 
 def _stand(setup, st_p, st_yaw):
