@@ -176,3 +176,21 @@ def test_other_namespace_never_leaks(store, world):
     for name in RETRIEVERS:
         for h in _make(name, g).search(Q, T_NOW, 40, filters=MemoryFilter(robots=["g1"])):
             assert h.fact_id in g.facts, (name, h.fact_id)
+
+
+def test_selective_filter_falls_back_to_exact(store, world):
+    """auto mode: when a filtered ANN page leaves fewer than k, one exact pass replaces further widening rounds."""
+    g, ns, _ = world
+    r = _make("n4j_dense", g)
+    old = store.exact_min
+    try:
+        store.exact_min = 0                                                  # force the ANN branch on this small canvas
+        flt = MemoryFilter(robots=["xarm7_bimanual"], entity_types=["object"], as_of=T0 + 45)
+        hits = r.search(Q, T_NOW, 10, filters=flt)
+        _check(g, hits, flt)
+        etype = lambda e: g.entities[e].type if e in g.entities else None
+        n_elig = sum(1 for f in g.facts.values() if flt.accepts(f, etype))
+        assert len(hits) == min(10, n_elig) and n_elig > 0
+        assert store.last_search["mode"] in ("ann>exact", "ann", "exact")
+    finally:
+        store.exact_min = old

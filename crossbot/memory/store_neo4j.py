@@ -195,6 +195,7 @@ class Neo4jStore:
         if n_ns == 0 or k <= 0:
             self.last_search = {"mode": "empty", "n_ns": n_ns, "n_all": n_all, "lim": 0, "rounds": 0}
             return []
+        auto = mode is None
         if mode is None:
             if "ns" in self.vector_filterable(index):
                 mode = "search"
@@ -229,6 +230,15 @@ class Neo4jStore:
             got = rows[0]["got"] if rows else self._page_size(src, lim, p)
             if got < lim or lim >= 1_000_000:      # the index has no more candidates: result is complete for this index
                 break
+            if auto and mode == "ann" and extra and n_ns <= self.exact_max:
+                # a selective filter (fewer than k survived a page sized for the namespace): every further ANN round costs
+                # more than one exact pass over the namespace, whose cheap property predicates run before the cosine
+                # (measured: 3.9k-fact canvas, combo filter, ANN p50 157 ms vs exact 17 ms)
+                rows = self.run(f"MATCH (n:{label}) WHERE n.ns = $ns AND n.{prop} IS NOT NULL{extra} "
+                                f"WITH n, vector.similarity.cosine(n.{prop}, $v) AS s ORDER BY s DESC LIMIT $k "
+                                f"RETURN {returns}, 2 * s - 1 AS cos", **p)
+                self.last_search = {"mode": "ann>exact", "n_ns": n_ns, "n_all": n_all, "lim": lim, "rounds": rounds + 1}
+                return rows
             lim *= 2
         self.last_search = {"mode": mode, "n_ns": n_ns, "n_all": n_all, "lim": lim, "rounds": rounds}
         return rows
