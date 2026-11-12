@@ -26,6 +26,7 @@ ap.add_argument("--go2", default=None, help="Go2 schedule")
 ap.add_argument("--no-g1", action="store_true")
 ap.add_argument("--no-go2", action="store_true")
 ap.add_argument("--no-cameras", action="store_true")
+ap.add_argument("--no-lidar", action="store_true", help="skip the robots' lidars (crossbot.sensors: G1 MID-360, Go2 L1)")
 ap.add_argument("--cam-hz", type=float, default=10.0)
 ap.add_argument("--go2-actuator", default="dcmotor", choices=["dcmotor", "implicit"])
 ap.add_argument("--gate-timeout", type=float, default=5.0)
@@ -42,7 +43,8 @@ sys.path.insert(0, os.path.join(REPO, "tools", "envs"))
 
 from isaacsim import SimulationApp  # noqa: E402
 
-app = SimulationApp({"headless": args.headless, "width": 1600, "height": 900})
+# RTX lidar needs motion BVH (crossbot/sensors/isaac_rig.py contract); without it the lidar crashes the renderer
+app = SimulationApp({"headless": args.headless, "width": 1600, "height": 900, "enable_motion_bvh": not args.no_lidar})
 
 import numpy as np  # noqa: E402
 import omni.physx  # noqa: E402
@@ -50,6 +52,7 @@ import omni.timeline  # noqa: E402
 import omni.usd  # noqa: E402
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics  # noqa: E402
 
+from crossbot.pilot import lidar_stats as LS  # noqa: E402
 from crossbot.pilot import hooks as HK, metrics as MT, preflight as PF, recorder as RC, safety as SF, schedule as SC  # noqa: E402
 from crossbot.robots.g1 import model as M, wbc as W  # noqa: E402
 from crossbot.robots.g1.ik import quat_xyzw_to_matrix, rot_log  # noqa: E402
@@ -235,6 +238,24 @@ if not args.no_cameras:
         log("camera setup failed:\n" + traceback.format_exc())
 REPORT["cameras"] = CAM_STATUS
 
+# ------------------------------------------------------------------------------------------------ lidars (sensors workstream API)
+LIDARS = {}         # name -> dict(rig, sensor, robot)
+if not args.no_lidar:
+    try:
+        from crossbot.sensors.isaac_rig import attach_lidar
+        from crossbot.sensors.specs import load_suite
+        for name, robot, root, suite, key in (("g1_mid360", "g1", G1_ROOT, "g1", "mid360"), ("go2_l1", "go2", GO2_ROOT, "go2", "l1")):
+            if (robot == "g1" and not use_g1) or (robot == "go2" and not use_go2):
+                continue
+            sen = load_suite(suite).sensors[key]
+            LIDARS[name] = {"rig": attach_lidar(stage, root, sen), "sensor": sen, "robot": robot, "scans": 0, "points": 0, "stats": [], "accum": []}
+        REPORT["lidars"] = {k: {"path": v["rig"].path, "frame_id": v["rig"].frame_id, "parent_link": v["sensor"].parent_link,
+                                "xyz": v["sensor"].xyz, "rpy": v["sensor"].rpy, "model": v["sensor"].model} for k, v in LIDARS.items()}
+        log("lidars", REPORT["lidars"])
+    except Exception:
+        REPORT["errors"].append({"lidar_setup": traceback.format_exc()})
+        log("lidar setup failed:\n" + traceback.format_exc())
+
 from isaacsim.core.utils.viewports import set_camera_view  # noqa: E402
 set_camera_view(eye=np.array((3.0, 8.9, 1.75)), target=np.array((4.6, 10.5, 0.8)), camera_prim_path="/OmniverseKit_Persp")
 
@@ -250,6 +271,8 @@ meta = {"schema": "crossbot-pilot/v1", "stamp": STAMP, "git_head": git("rev-pars
         "go2_actuator": args.go2_actuator, "go2_mass": "standard (no randomization)", "policy_sha256": policy_files,
         "cameras": {k: {"status": CAM_STATUS.get(k), "K": v.get("K")} for k, v in cams.items()},
         "workstreams": HK.workstream_status(REPO),
+        "lidars": {k: {"model": v["sensor"].model, "parent_link": v["sensor"].parent_link, "xyz": v["sensor"].xyz, "rpy": v["sensor"].rpy,
+                       "frame_id": v["rig"].frame_id, "mount_source": v["sensor"].mount_source} for k, v in LIDARS.items()},
         "not_claimed": ["coffee manipulation", "navigation (Nav2) control", "agent control", "robot sensor suites (lidar, IMU noise)",
                         "real-robot behaviour"]}
 rec = RC.EpisodeRecorder(RUN, meta)
@@ -307,6 +330,8 @@ if use_g1:
 if use_go2:
     H["go2"] = Handle(GO2_ART).bind()
 log("bound", {k: (len(h.dofs), h.backend) for k, h in H.items()})
+for name, L_ in LIDARS.items():
+    L_["link_idx"] = H[L_["robot"]].links.index(L_["sensor"].parent_link)
 
 # ------------------------------------------------------------------------------------------------ G1 setup (pinned)
 S = {"steps": 0, "sim_t": 0.0, "err": None, "released": False, "release_requested": False, "release_t": None, "g1_dead": False,
@@ -591,6 +616,29 @@ frames = 0
 release_check = None
 
 
+def lidar_fetch(t):
+    for name, L_ in LIDARS.items():
+        try:
+            scans = L_["rig"].fetch()
+            if not scans:
+                continue
+            h = H[L_["robot"]]
+            lt = npy(h.art.get_link_transforms())[0]
+            tr = npy(h.art.get_root_transforms())[0]
+            T = T_from(lt[L_["link_idx"], :3], lt[L_["link_idx"], 3:7]) @ L_["sensor"].T_parent_sensor
+            for sc in scans:
+                pw = LS.to_world(sc.xyz, T)
+                st = LS.scan_stats(pw, tr[:2])
+                st.update({"stamp_ns": int(sc.stamp_ns), "frame_id": sc.frame_id})
+                L_["scans"] += 1; L_["points"] += st["n"]; L_["stats"].append(dict(st, t=round(t, 3)))
+                if L_["scans"] % 5 == 1 and len(pw):
+                    L_["accum"].append(pw[:: max(1, len(pw) // 4000)])
+                rec.cloud(name, t, {"xyz": sc.xyz, "t_offset_ns": np.asarray(sc.t_offset_ns)}, T, info=st)
+        except Exception as e:
+            if len(REPORT["errors"]) < 50:
+                REPORT["errors"].append(f"lidar {name}: {type(e).__name__}: {e}")
+
+
 def capture(t):
     for name, c in cams.items():
         try:
@@ -631,6 +679,8 @@ try:
             REPORT["g1_release"]["pelvis_after_0p5s"] = np.round(trn[:3], 4).tolist()
             REPORT["g1_release"]["pelvis_moved"] = bool(np.linalg.norm(trn[:3] - np.array(REPORT["g1_release"]["pelvis_before"])) > 1e-4 or np.linalg.norm(veln) > 1e-4)
             rec.event(S["sim_t"], "release_check", **{k: v for k, v in REPORT["g1_release"].items() if k != "t"})
+        if LIDARS:
+            lidar_fetch(t)
         if cams and t - last_cap >= cap_period - 1e-9:
             capture(t); last_cap = t
         g1_done = (not use_g1) or S["g1_dead"] or (S["released"] and S["sim_t"] - S["release_t"] >= g1_sched.total)
@@ -686,6 +736,31 @@ try:
         REPORT["preview"] = RC.build_preview(RUN, [c for c in ("scene_g1", "g1_head_d435i", "scene_go2") if c in cams], fps=args.cam_hz)
 except Exception:
     REPORT["errors"].append({"preview": traceback.format_exc()})
+try:
+    if LIDARS:
+        lsum = {}
+        for name, L_ in LIDARS.items():
+            st = L_["stats"]
+            free = [x for x in st if not (L_["robot"] == "g1" and S["release_t"] is not None and x["t"] < S["release_t"])]
+            lsum[name] = {"scans": L_["scans"], "points_per_scan_mean": round(L_["points"] / max(1, L_["scans"]), 1),
+                          "scan_rate_hz": round(L_["scans"] / max(S["sim_t"], 1e-6), 2),
+                          "floor_points_mean": round(float(np.mean([x["floor"] for x in st])), 1) if st else None,
+                          "near_low_points_mean": round(float(np.mean([x["near_low"] for x in free])), 1) if free else None,
+                          "near_low_min_xy_m": min([x["near_low_min_xy_m"] for x in free if x["near_low_min_xy_m"] is not None], default=None),
+                          "z_range_m": [min([x["z_min"] for x in st if x["z_min"] is not None], default=None),
+                                        max([x["z_max"] for x in st if x["z_max"] is not None], default=None)]}
+        REPORT["lidar"] = lsum
+        mp = PF.load_map(os.path.join(REPO, "envs", "coffee_lab", "maps", "coffee_lab.yaml"))
+        colors = {"g1_mid360": (200, 90, 20), "go2_l1": (20, 120, 230)}
+        layers = [(np.concatenate(L_["accum"]) if L_["accum"] else np.zeros((0, 3)), colors.get(n, (0, 0, 0))) for n, L_ in LIDARS.items()]
+        rb = []
+        for n, L_ in LIDARS.items():
+            last = S.get(f"{L_['robot']}_last")
+            if last:
+                rb.append((last["pos"][0], last["pos"][1], colors.get(n, (0, 0, 0)), n))
+        REPORT["lidar_topdown"] = LS.topdown(os.path.join(RUN, "lidar_topdown.png"), mp, layers, rb)
+except Exception:
+    REPORT["errors"].append({"lidar_summary": traceback.format_exc()})
 REPORT["frames"] = rec.meta.get("frames"); REPORT["frames_dropped"] = rec.meta.get("frames_dropped"); REPORT["write_errors"] = rec.meta.get("write_errors")
 REPORT["inbox"] = {"accepted": inbox.accepted, "rejected": inbox.rejected[:10]}
 REPORT["workstreams"] = meta["workstreams"]

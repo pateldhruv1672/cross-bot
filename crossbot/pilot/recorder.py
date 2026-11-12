@@ -11,6 +11,8 @@ Layout of a run directory::
     frames/<cam>/<idx>_truth.png  rendered (ideal) depth, uint16 mm, when available
     frames/index.jsonl            cam, idx, sim time, wall time, files, T_world_optical (colour optical frame,
                                   +Z forward, +Y down, world frame, as in crossbot/hal/contract.py)
+    lidar/<name>/<idx>.npz        one lidar scan: xyz (N,3) float32 in the sensor frame, t_offset_ns (N,)
+    lidar/index.jsonl             name, idx, sim time, T_world_sensor (at fetch; a scan spans up to 0.1 s), stats
     events.jsonl                  gate, release, falls, stops, errors
     summary.json                  metrics (written by the launcher)
     preview.mp4, contact_sheet.jpg
@@ -69,6 +71,7 @@ class EpisodeRecorder:
         self.counts: Dict[str, int] = {}
         self.dropped: Dict[str, int] = {}
         self.write_errors: list = []
+        self._lidx = None
         self._q: "queue.Queue" = queue.Queue(maxsize=max_queue)
         self._lock = threading.Lock()
         self._thread = threading.Thread(target=self._worker, name="pilot-recorder", daemon=True)
@@ -104,6 +107,36 @@ class EpisodeRecorder:
         self.counts[cam] = idx + 1
         return True
 
+    def cloud(self, name: str, sim_t: float, arrays: dict, T_world_sensor=None, info: Optional[dict] = None) -> bool:
+        """Queue a point cloud (e.g. one lidar scan): ``arrays`` (numpy, sensor frame) go to
+        ``lidar/<name>/<idx>.npz`` and one line to ``lidar/index.jsonl`` with sim time, the sensor pose in the world
+        and ``info``. Never blocks; returns False when dropped."""
+        key = "lidar:" + name
+        idx = self.counts.get(key, 0)
+        item = ("__cloud__", idx, float(sim_t), time.time(), {"name": name, "arrays": arrays, "info": info or {}},
+                None if T_world_sensor is None else np.asarray(T_world_sensor, float), None)
+        try:
+            self._q.put_nowait(item)
+        except queue.Full:
+            self.dropped[key] = self.dropped.get(key, 0) + 1
+            return False
+        self.counts[key] = idx + 1
+        return True
+
+    def _write_cloud(self, idx, sim_t, wall_t, payload, T):
+        d = os.path.join(self.dir, "lidar", payload["name"])
+        os.makedirs(d, exist_ok=True)
+        fn = f"{idx:06d}.npz"
+        np.savez_compressed(os.path.join(d, fn), **payload["arrays"])
+        rec = {"name": payload["name"], "idx": idx, "sim_t": round(sim_t, 4), "wall": wall_t, "file": f"{payload['name']}/{fn}"}
+        if T is not None:
+            rec["T_world_sensor"] = np.round(T, 6).tolist()
+        rec.update(payload["info"])
+        with self._lock:
+            if self._lidx is None:
+                self._lidx = open(os.path.join(self.dir, "lidar", "index.jsonl"), "a", encoding="utf-8")
+            self._lidx.write(dumps(rec) + "\n")
+
     def _worker(self):
         import cv2
         while True:
@@ -111,6 +144,15 @@ class EpisodeRecorder:
             if item is None:
                 self._q.task_done(); return
             cam, idx, sim_t, wall_t, payload, T, process = item
+            if cam == "__cloud__":
+                try:
+                    self._write_cloud(idx, sim_t, wall_t, payload, T)
+                except Exception as e:
+                    if len(self.write_errors) < 20:
+                        self.write_errors.append(f"cloud {payload.get('name')}#{idx}: {type(e).__name__}: {e}")
+                finally:
+                    self._q.task_done()
+                continue
             try:
                 data = process(payload) if process is not None else payload
                 d = os.path.join(self.dir, "frames", cam)
@@ -150,6 +192,8 @@ class EpisodeRecorder:
         for f in self._states.values():
             f.close()
         self._events.close(); self._index.close()
+        if self._lidx is not None:
+            self._lidx.close()
         self.meta.update({"frames": dict(self.counts), "frames_dropped": dict(self.dropped), "write_errors": self.write_errors,
                           "closed_wall": time.time()})
         self.write_meta()

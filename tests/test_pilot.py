@@ -14,6 +14,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from crossbot.pilot import lidar_stats as LS
 from crossbot.pilot import hooks as HK, metrics as MT, preflight as PF, recorder as RC, safety as SF, schedule as SC  # noqa: E402
 
 
@@ -249,3 +250,24 @@ def test_live_state_and_status(tmp_path):
     assert json.loads((tmp_path / "live.json").read_text()) == {"a": 3}
     st = HK.workstream_status(str(ROOT))
     assert set(st) == {"sensors", "nav2", "agents"} and all(v["wired_in_pilot"] is False for v in st.values())
+
+
+# ------------------------------------------------------------------ lidar
+def test_cloud_recording_and_stats(tmp_path):
+    pytest.importorskip("cv2")
+    r = RC.EpisodeRecorder(str(tmp_path), {})
+    T = np.eye(4); T[:3, 3] = [1.0, 2.0, 1.2]
+    xyz = np.array([[0.5, 0, -1.19], [0.8, 0, -0.7], [3.0, 0, -0.7], [0, 0, 0.5]], np.float32)   # floor, near chair, far, high
+    pw = LS.to_world(xyz, T)
+    st = LS.scan_stats(pw, (1.0, 2.0))
+    assert st["n"] == 4 and st["floor"] == 1 and st["near_low"] == 1 and abs(st["near_low_min_xy_m"] - 0.8) < 1e-6
+    assert r.cloud("g1_mid360", 0.1, {"xyz": xyz, "t_offset_ns": np.arange(4)}, T, info=st)
+    r.close()
+    idx = [json.loads(l) for l in (tmp_path / "lidar" / "index.jsonl").read_text().splitlines()]
+    assert idx[0]["near_low"] == 1 and idx[0]["T_world_sensor"][2][3] == 1.2
+    z = np.load(tmp_path / "lidar" / idx[0]["file"])
+    assert np.array_equal(z["xyz"], xyz)
+    m = {"occupied": np.zeros((40, 40), bool), "res": 0.1, "origin": [0.0, 0.0]}
+    out = LS.topdown(tmp_path / "top.png", m, [(pw, (255, 0, 0))], robots=[(1.0, 2.0, (0, 0, 255), "g1")])
+    assert (tmp_path / "top.png").stat().st_size > 0 and out["size"] == [240, 240]
+    assert LS.scan_stats(np.zeros((0, 3)), (0, 0))["n"] == 0
