@@ -1,5 +1,7 @@
 {
   "name": "go2_flat_velocity",
+  "role": "simulation_surrogate",
+  "role_note": "SIMULATION SURROGATE for the Go2 in Isaac Sim. Not the stock Unitree controller of the physical Go2 and not an exact twin; its behaviour (gait, limits, the left in-place turn stall) is not a property of the physical dog. Weights used as published; no Go2 locomotion training in this project (user 2026-11-12 01:52).",
   "task": "Isaac-Velocity-Flat-Unitree-Go2-v0",
   "checkpoint": {
     "file": "~/Dhruv/policies/go2/flat_checkpoint.pt",
@@ -86,9 +88,23 @@
     }
   },
   "real_robot": {
-    "locomotion": "built-in sport mode (not this policy)",
-    "velocity_interface": "SportClient.Move(vx, vy, vyaw): unitree_api/msg/Request on /api/sport/request, api_id 1008, parameter JSON {\"x\": vx, \"y\": vy, \"z\": vyaw}; StopMove api_id 1003",
-    "ros_cmd_vel": "geometry_msgs/Twist /cmd_vel: linear.x -> vx, linear.y -> vy, angular.z -> vyaw (go2_robot_sdk driver on the Spark, gen_mov_command)",
+    "locomotion": "Unitree stock onboard Sport-mode controller, unchanged (crossbot/robots/go2/sport_interface.py)",
+    "velocity_interface": "SportClient.Move(vx, vy, vyaw): api_id 1008, parameter JSON {\"x\": vx, \"y\": vy, \"z\": vyaw}, topic rt/api/sport/request; StopMove 1003; Damp 1001 (soft e-stop)",
+    "documented_move_ranges": {
+      "vx": [
+        -2.5,
+        3.8
+      ],
+      "vy": [
+        -1.0,
+        1.0
+      ],
+      "wz": [
+        -4.0,
+        4.0
+      ]
+    },
+    "ros_cmd_vel": "geometry_msgs/Twist /cmd_vel -> go2_robot_sdk driver (gain, dead-band boost, clamp; see sport_interface.go2_robot_sdk_move) -> Move",
     "sdk_motor_order": [
       "FR_hip_joint",
       "FR_thigh_joint",
