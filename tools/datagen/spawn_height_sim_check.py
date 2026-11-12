@@ -71,7 +71,7 @@ for lay in lays:
                 p = st.DefinePrim(root + "/cup", "Xform"); p.GetReferences().AddReference(blk["usd"])
                 p.GetVariantSets().GetVariantSet("fill").SetVariantSelection(fill)
                 xf = UsdGeom.Xformable(p); xf.ClearXformOpOrder()
-                xf.AddTranslateOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Vec3d(*(np.asarray(o["pos"]) + off)))
+                xf.AddTranslateOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Vec3d(*map(float, o["pos"])))      # under the env root (already at `off`)
                 xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Quatd(1, 0, 0, 0))
                 SH.zero_velocities(p)
                 cell["released"] = True; cells.append(cell)
@@ -85,7 +85,9 @@ def pose(c):
     t = PX.get_rigidbody_transformation(c["root"] + "/cup"); x, y, z, w = t["rotation"]
     return np.asarray(t["position"], float) - np.asarray(c["offset"]), [w, x, y, z]
 for c in live:
-    c["_z0"] = pose(c)[0][2]; c["_zmax"] = c["_z0"]; c["_hist"] = []
+    p0 = pose(c)[0]
+    c["spawn_readback_err_mm"] = round(float(np.linalg.norm(p0 - np.asarray(c["spawn_pos"]))) * 1000, 3)
+    c["_z0"] = p0[2]; c["_zmax"] = c["_z0"]; c["_hist"] = []
 n = int(a.settle_s * HZ)
 from isaacsim.core.simulation_manager import SimulationManager
 say("stepping", n, "physics steps (SimulationManager.step, no render)", len(live), "released cups")
