@@ -158,6 +158,58 @@ tray pickup spot  (5.40, 10.98, 0.90)  coffee_station  side_door      (6.706, 6.
 tray pickup spot  (5.40, 10.98, 0.90)  coffee_station  main_entrance  (1.45, 0.00, 1.067)  11.67 m source layout, conf 0.5
 ```
 
+### Event memory and task handover (`crossbot/memory/events.py`, issue #47)
+
+Each robot runs its own agent system. Robots share only the memory canvas (objects, map) and this event memory. There
+is no central planner, allocator or sequencer: `EventLog` persists events and enforces the handover state machine
+atomically, and each robot's own runtime (architecture workstream, `crossbot/runtime/**`) decides what to do. The task
+payload is opaque to the store; its envelope (`crossbot.handover/v1`) and per-pack kinds belong to the architecture
+workstream and can be enforced with `EventLog(validator=...)`.
+
+- **Storage.** It reuses the canvas namespace in Neo4j, with no parallel store. The task is the existing `:LedgerTask`
+  node with handover fields: `status, task_kind, recipient, required_capabilities, created_by, claimed_by, claim_token,
+  lease_until, version, rejected_by, expires_at, payload_json, supersedes`. The task links to its events through
+  `-[:HAS_EVENT]->(:TaskEvent {seq, kind, producer, stamp, payload_json, evidence, refs, causes, to_agents, broadcast,
+  text})`. Other edges: `(:TaskEvent)-[:CAUSED_BY]->(:TaskEvent)`, `(:TaskEvent)-[:ABOUT]->(:Entity)` and
+  `(:LedgerTask)-[:SUPERSEDES]->(:LedgerTask)`. A per-namespace `(:EventCounter)` holds the sequence.
+- **State machine.**
+  - Happy path: `offered -claim-> claimed -accept-> accepted -progress-> in_progress -complete|fail-> completed|failed`.
+    `accept` must carry the preconditions the claimant re-verified, for example `{preconditions_checked: [{atom,
+    fact_ids, age_s}], checked_at}`. `complete` requires evidence ids.
+  - `release` and lease expiry return the task to `offered`, and the claim token changes.
+  - Reject by a fixed recipient makes the task `rejected`. Reject on a capability-addressed task leaves it `offered`,
+    and it is no longer offered to that robot.
+  - `update` is allowed only while `offered`. Otherwise the producer cancels and re-offers with `supersedes`.
+  - Expiry produces `expired`, and the producer can `cancel`.
+  - Only the current claimant with the current token can move an active task, so the producer can never complete the
+    recipient's work. Leases and expiry use Neo4j `timestamp()`, never robot clocks.
+- **Delivery.**
+  - Event ids are idempotent: a duplicate submit returns the stored result.
+  - Claims are atomic. A repeated claim by the holder returns its token, which allows restart recovery.
+  - Sequence numbers are allocated under one counter lock inside the writing transaction. They become visible in order,
+    so a cursor never skips an event.
+  - Delivery is at least once. `poll(agent, capabilities, after_seq)` returns events addressed to the agent, events on
+    tasks it produced, and broadcasts it is capable of.
+  - `LocalCursor` (a robot-local JSON file) and `EventConsumer` dedupe by event id and mark an event only after the
+    handler returns.
+  - `publish(kind, ...)` stores notification events (`cup_ready`, `tray_ready`, `delivered`) on the same sequence
+    without changing task state.
+  - Notifier callbacks are wake-up hints only; integration carries them on a ROS topic.
+- **Freshness.** Re-observing an open functional fact extends it and records `capability_context.last_confirmed`.
+  Readers judge freshness by `max(valid_from, last_confirmed)`.
+- **Tests.** `tests/test_memory_events.py` covers:
+  - typed refusals that write nothing;
+  - out-of-order and stale-token transitions;
+  - duplicate delivery;
+  - eight concurrent claimants with one winner, both in memory and on Neo4j;
+  - lease expiry, takeover and fencing;
+  - targeted versus capability-addressed reject;
+  - expiry, cancel and supersede;
+  - notices and audiences;
+  - a dense, ordered sequence under concurrent writers;
+  - separate OS processes on Neo4j, where the producer exits and the recipient crashes mid-stream and restarts, with
+    every task completed exactly once.
+
 ### Retrieval pipeline on Neo4j (`crossbot/retrieval/neo4j_retrievers.py`)
 
 ```mermaid
