@@ -77,6 +77,7 @@ class ContinuousPerception:
         self.lat: List[float] = []
         self.last_refresh = 0.0
         self.per_concept: Dict[str, int] = {}
+        self.keyframe_hooks: List[Callable[[RGBDFrame], None]] = []   # e.g. FrontierScorer.add_frame
 
     # ------------------------------------------------------------------ input / control
     def offer(self, frame: RGBDFrame, arrived: Optional[float] = None):
@@ -153,6 +154,11 @@ class ContinuousPerception:
             for o in res.get("observations", []):
                 self.per_concept[o.concept] = self.per_concept.get(o.concept, 0) + 1
             self.c["keyframes"] += 1
+            for hook in self.keyframe_hooks:
+                try:
+                    hook(f)
+                except Exception as e:
+                    self.last_error = f"keyframe hook: {type(e).__name__}: {e}"[:300]
             self.last_kf[key] = {"stamp": float(f.stamp_s), "T": np.asarray(f.T_map_optical, float).copy()}
             self.consecutive_errors = 0
             self.last_ingest_wall = self.clock()
