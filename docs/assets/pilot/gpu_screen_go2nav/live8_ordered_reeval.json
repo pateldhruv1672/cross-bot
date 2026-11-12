@@ -1,0 +1,21 @@
+{
+ "evaluator": "crossbot.nav_stack.metrics.ordered_waypoint_report (#43)",
+ "source": "Spark runs/live/pilot_20261112_live8_nav/mission.npz (ground truth, evaluation only)",
+ "tolerance_m": 0.25,
+ "result": {
+  "wp1": {
+   "reached_in_order": true,
+   "t_reached": 17.96,
+   "min_dist": 0.032
+  },
+  "wp2": {
+   "reached_in_order": false,
+   "min_dist_after_wp1": 0.266,
+   "closest_any_order": 0.073,
+   "t_closest_any": 8.52,
+   "visited_out_of_order_only": true
+  }
+ },
+ "verification": "failed",
+ "waypoints_in_order": false
+}

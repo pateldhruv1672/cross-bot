@@ -437,3 +437,27 @@ ground-truth distance to each waypoint; wp1 reached at 21 s, wp2 ends 0.27 m awa
 ![live8 scene cameras](assets/pilot/pilot_20261112_live8_nav/contact_sheet.jpg)
 
 Evidence: `docs/assets/pilot/pilot_20261112_live8_nav/evidence.json`; viewport capture `viewport_end.jpg` (frames the G1).
+
+
+### GPU screening of live8 and the lidar bandwidth tests; strict ordered evaluation (go2nav, offline)
+
+Screened per the laptop GPU rule (`docs/assets/pilot/gpu_screen_go2nav/screen.json`). Our four Isaac logs contain **no** GPU
+out-of-memory, render or RTX-lidar errors (only the usual nested-articulation warning), no dropped frames, every lidar scan,
+and normal L1 point counts. But all four ran while perception's outlet_v2 capture had a second Isaac instance on the same
+GPU (06:36 to at least 07:28): the three bandwidth tests (06:39-07:05) at 0.19/0.12/0.10x real time, and live8
+(07:09-07:30) whose whole mission (07:10-07:17) coincided with perception's out-of-memory burst (07:08-07:17, ~1,000 RTX
+errors in their process). Consequences:
+
+* **The cloud15 / cloud10 / scan10 comparison is confounded** (GPU/CPU load, sim speed 0.10-0.19x, one short run each,
+  uncontrolled Tailscale path). It is indicative only; a clean repeat on an exclusive GPU is part of live9.
+* **live8** is GPU-contended (RTF 0.117 vs 0.345 alone): its navigation result stands as recorded (no error in our process,
+  no scan loss) but timing and rendered images are not representative; perception's run1 OOM burst started with live8.
+
+Strict ordered waypoint evaluation (`ordered_waypoint_report`, #43): a waypoint counts only when ground truth comes within
+0.25 m at or after the previous waypoint's in-order arrival; out-of-order visits are reported separately. live8 re-evaluated
+offline (`live8_ordered_reeval.json`): wp1 reached at 17.96 s (0.032 m); wp2 **not** reached in order (0.266 m), visited
+out of order only (0.073 m at 8.52 s); verification failed, unchanged.
+
+SIM-ONLY overlay arrival tolerance is now 0.15 m (#43): 0.15 + live8 SLAM error p95 0.076 = 0.226 < 0.25 evaluation
+tolerance (not guaranteed above the p95; live8 max 0.24 m). Untested live. Domain 44 still has three static TF publishers
+left from live6 (PIDs 248857-248859, started 02:53 by the previous account); not killed, live scripts refuse occupied domains.

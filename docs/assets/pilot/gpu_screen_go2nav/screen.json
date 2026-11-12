@@ -1,0 +1,69 @@
+{
+ "date": "2026-11-12",
+ "rule": "/workspace/crossbot/BRIEF.md laptop GPU rule; cross-bot/state/laptopGpuPolicy (two laptop Isaac instances exhaust 16 GB for rendering)",
+ "method": "read-only scan of each run's Isaac stdout/stderr for 'out of memory|OUT_OF_DEVICE_MEMORY|OOM|CUDA error|VK_ERROR|Failed to allocate|rtxsensor|DEVICE_LOST|crash' and all [Error] lines; recorder frame/scan counts; per-scan point counts from the publish log; perception's outlet_v2_r2 err log read for OOM timestamps",
+ "timeline_laptop_clock_PT": {
+  "go2nav_bw_cloud15": "06:39:31-06:44:43",
+  "go2nav_bw_cloud10": "06:45:47-06:54:24",
+  "go2nav_bw_scan10": "06:55:34-07:05:33",
+  "pilot_20261112_live8_nav": "07:09:05-07:30:27 (mission 07:10:15-07:17:04, Spark clock)",
+  "perception_outlet_v2_r2": "06:36:13 start, last log write 07:23:04; its Isaac process (pid 37996) still alive at ~07:28 (two kit processes, 15.4 GB VRAM in use)"
+ },
+ "perception_oom_errors_by_minute_PT": {
+  "06:37": 46,
+  "07:08": 58,
+  "07:09": 326,
+  "07:10": 120,
+  "07:11": 84,
+  "07:12": 81,
+  "07:13": 84,
+  "07:14": 81,
+  "07:15": 87,
+  "07:16": 78,
+  "07:17": 27
+ },
+ "our_logs": {
+  "go2nav_bw_cloud15": {
+   "oom_or_render_or_rtx_sensor_errors": 0,
+   "error_lines": "only 'UsdPhysics: Nested articulation roots are not allowed' (all runs) and a d435i_model RuntimeWarning (live8)",
+   "frames_dropped": 0,
+   "lidar_scans": "all expected (599-600 per 60 sim s, 1500 in live8)",
+   "l1_points_min_p50": "1341/1409 (15 Hz chunks)"
+  },
+  "go2nav_bw_cloud10": {
+   "oom_or_render_or_rtx_sensor_errors": 0,
+   "error_lines": "only 'UsdPhysics: Nested articulation roots are not allowed' (all runs) and a d435i_model RuntimeWarning (live8)",
+   "frames_dropped": 0,
+   "lidar_scans": "all expected (599-600 per 60 sim s, 1500 in live8)",
+   "l1_points_min_p50": "2055/2072"
+  },
+  "go2nav_bw_scan10": {
+   "oom_or_render_or_rtx_sensor_errors": 0,
+   "error_lines": "only 'UsdPhysics: Nested articulation roots are not allowed' (all runs) and a d435i_model RuntimeWarning (live8)",
+   "frames_dropped": 0,
+   "lidar_scans": "all expected (599-600 per 60 sim s, 1500 in live8)",
+   "l1_points_min_p50": "2056/2072"
+  },
+  "pilot_20261112_live8_nav": {
+   "oom_or_render_or_rtx_sensor_errors": 0,
+   "error_lines": "only 'UsdPhysics: Nested articulation roots are not allowed' (all runs) and a d435i_model RuntimeWarning (live8)",
+   "frames_dropped": 0,
+   "lidar_scans": "all expected (599-600 per 60 sim s, 1500 in live8)",
+   "l1_points_min_p50": "2049/2077"
+  }
+ },
+ "affected": {
+  "bandwidth_tests": "all three ran concurrently with perception's capture (two Isaac instances); no OOM in either log during 06:39-07:05, but sim speed varied 0.19/0.12/0.10x and the laptop was loaded -> the cloud15/cloud10/scan10 comparison is CONFOUNDED (load, RTF, uncontrolled Tailscale path, one short run each); keep only as indicative",
+  "live8": "the whole mission (07:10-07:17) coincided with perception's OOM burst (07:08-07:17) in the OTHER process; our process logged no OOM/render/RTX-lidar error, recorded every frame and scan with normal point counts, and /scan reached the Spark without loss; RTF 0.117 vs 0.345 single-instance (live7b). Navigation result (GT wp1 yes, wp2 no) is not invalidated by an error in our process but the run is GPU-contended: timing/RTF and rendered images are not representative. Repeat exclusive in live9.",
+  "perception_evidence": "perception's outlet_v2_r2 OOM burst from 07:08 coincides with our live8 start (07:09:05); their 06:37 burst preceded all our runs (unrelated to go2nav)"
+ },
+ "domain44_orphans_not_killed": {
+  "note": "started by the previous account's live6 Nav2 launch (02:53); not started by this workstream, left running; live scripts refuse occupied domains (preflight) and use domain 46",
+  "pids": {
+   "248857": "static_transform_publisher base_footprint->base_link z 0.32",
+   "248858": "static_transform_publisher base_link->utlidar_lidar (L1 mount)",
+   "248859": "static_transform_publisher base_link->imu"
+  },
+  "also": "ros2-daemon pid 248829 (domain 44 CLI daemon)"
+ }
+}
