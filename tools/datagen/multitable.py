@@ -283,6 +283,24 @@ def adjust_spout_cup(sc):
     return rec
 
 
+def spawn_fix(c, sc):
+    """Collider-derived under-spout cup reset height (crossbot.datagen.spawn_height, reset only): replaces the spec
+    drip-tray height by the D00864 collider base resting 0.75 mm above the highest point of the machine's support
+    collider under its footprint; xy/yaw untouched. Call after fill/scale are final, before T.reset. Records
+    sc['spawn_height']; ok=False is an INVALID RESET (logged, expert not run). CROSSBOT_SPAWN_HEIGHT=legacy keeps the
+    spec height (pre-fix behaviour) but still records the geometry."""
+    from crossbot.datagen import spawn_height as SH_
+    try:
+        rec = SH_.apply_under_spout_spawn(sc, c.T.stage, c.T.machine_path, CL.geo["machine"]["features"]["cup_place"], table_offset=c.offset)
+    except Exception as e:                      # never silently fall back: an unverifiable reset is an invalid reset
+        rec = {"ok": False, "reason": "exception: " + repr(e), "mode": os.environ.get(SH_.MODE_ENV, "collider")}; sc["spawn_height"] = rec
+    if rec is not None:
+        log("spawn_height", table=c.i, **{k: rec.get(k) for k in ("ok", "reason", "mode", "legacy_signed_gap_m", "spawn_base_z", "spawn_signed_gap_m",
+                                                                  "delta_from_nominal_m", "active_supports", "support_surface", "solver_rest_separation_m",
+                                                                  "expected_rest_tilt_deg", "active_supports_over_hull_vertex_limit", "applied_pos")})
+    return rec
+
+
 def cup_size_meta(c, sc, plan_row):
     """Per-episode size-variant record: scale, derived asset sha256 (cup + lid), payload mass/COM/inertia and fill volume,
     lid model, held-object sphere layouts actually used, and the matched-seed group / 1.00x baseline it pairs with."""
@@ -347,6 +365,7 @@ if a.stage == "build":
                     OBJ.set_scale(o_, c.scale)
         if c.build_sc:
             c.adjust = adjust_spout_cup(sc)
+            spawn_fix(c, sc)
             c.T.reset(sc, {n: rg.path for n, rg in c.rigs.items()}, c.rig_nominal, lights=(c.i == 0))
     log("phase", name="play"); tl.play(); app.update(); app.update()
     log("phase", name="episodes")
@@ -418,11 +437,17 @@ def table_run(c, ep):
         ep.phase = "settle_start"; ep.step(30)
         cup0 = None
         if ep.obj_path and ep.sc["objects"][0].get("role") == "target":
-            o0 = ep.sc["objects"][0]; pz = CL.T.body_pose(ep.obj_path)["pos"]
+            o0 = ep.sc["objects"][0]; bp = CL.T.body_pose(ep.obj_path); pz = bp["pos"]
             f = CL.geo["machine"]["features"]["cup_place"]
             cup0 = {"spawn": [round(float(v), 4) for v in o0["pos"]], "at_record_start": [round(float(v), 4) for v in pz],
                     "drift_xy_mm": round(float(np.linalg.norm(np.asarray(pz[:2]) - np.asarray(o0["pos"][:2]))) * 1000, 1),
                     "axis_to_outlet_mm": round(float(np.linalg.norm(np.asarray(pz[:2]) - np.asarray(f[:2]))) * 1000, 1)}
+            cup0.update(settle_metrics(ep, o0, bp))
+        shr = ep.sc.get("spawn_height")
+        if shr is not None and not shr.get("ok", False):
+            SCHED.switch("warm_done")
+            return {"ok": False, "failure": "invalid_reset: spawn_height " + str(shr.get("reason")), "invalid_reset": True, "cup_start": cup0,
+                    "note": "reset rejected before the expert ran; counted and logged, never dropped"}
         SCHED.switch("warm_done")
         ep.w = wr; t0 = time.time()
         try:
@@ -435,6 +460,25 @@ def table_run(c, ep):
     except MemoryPressure as e:
         res = {"ok": False, "failure": "aborted: " + str(e), "aborted": True}
     return res
+
+
+def settle_metrics(ep, o0, bp):
+    """Reset-settle record (station frame): spawn->settled dz, tilt, and finite-difference speeds over the last two
+    15 Hz track samples (if recorded during the settle). Labels/diagnostics only."""
+    from crossbot.datagen import spawn_height as SH_
+    out = {"settled_xyz": [round(float(v), 5) for v in bp["pos"]], "settled_tilt_deg": round(SH_.tilt_deg(bp["quat"]), 3),
+           "dz_spawn_to_settled_mm": round((float(bp["pos"][2]) - float(o0["pos"][2])) * 1000, 2)}
+    tr = [p for p in getattr(ep, "track", []) if p is not None]
+    if len(tr) >= 2:
+        dt = CL.SUB / CL.PHYS_HZ
+        out["settle_speed_mps"] = round(float(np.linalg.norm(np.subtract(tr[-1]["pos"], tr[-2]["pos"]))) / dt, 5)
+        q0, q1 = np.asarray(tr[-2]["quat"], float), np.asarray(tr[-1]["quat"], float)
+        out["settle_ang_speed_dps"] = round(math.degrees(2 * math.acos(min(1.0, abs(float(q0 @ q1))))) / dt, 3)
+    shr = ep.sc.get("spawn_height") or {}
+    if shr:
+        out["spawn_height"] = {k: shr.get(k) for k in ("ok", "mode", "legacy_signed_gap_m", "spawn_signed_gap_m", "required_origin_z_contact",
+                                                        "solver_rest_separation_m", "support_surface", "expected_rest_tilt_deg")}
+    return out
 
 
 SCHED = greenlet.getcurrent()
@@ -492,6 +536,7 @@ for b in ([int(PLAN["batch"])] if PLAN else range(a.start_batch, a.start_batch +
             for o_ in sc["objects"]:
                 if o_.get("family") in OBJ.ASSET_FAMILIES:
                     OBJ.set_scale(o_, c.scale)
+        spawn_fix(c, sc)
         c.T.reset(sc, {n: rg.path for n, rg in c.rigs.items()}, c.rig_nominal, lights=False)
         scs[c.i], jobs[c.i], fills[c.i] = sc, j, fill
     lighting = scs[min(scs)]["lighting"]; ctxs[0].T.apply_lighting(lighting)      # ONE stage-wide light per batch
@@ -510,6 +555,7 @@ for b in ([int(PLAN["batch"])] if PLAN else range(a.start_batch, a.start_batch +
                            "layout_precheck": c.layout.get("precheck"), "scheduler": "cooperative greenlets: one physics step + one render per tick for all tables; planner calls pause sim time for every table",
                            "lighting_applied": lighting, "lighting_note": "stage-wide dome/key light shared by all tables: this batch applied table %d's draw; scene.lighting of other tables NOT applied" % min(scs),
                            "fill_override": fills[c.i], "physx": PHYSX_GPU, "machine_asset_fixes": ASSET_FIXES, "cell_partitions": PARTITIONS, "spawn_adjustments": sc.get("multitable_adjustments", [])},
+            "spawn_height": sc.get("spawn_height"),
             "arm_roles": {"A": c.S.arm_a(), "B": "right" if c.S.arm_a() == "left" else "left", "rule": "A = arm nearest the control panel (SceneSampler.arm_a)"},
             "machine_side": c.layout.get("side", "left"), "mirrored_fixture_regions": c.geo.get("mirrored"),
             "cup_size": cup_size_meta(c, sc, PLAN["tables"][c.i] if PLAN else None),

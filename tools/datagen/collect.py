@@ -1276,9 +1276,19 @@ def _main():
                     if (o_.get("asset") or {}).get("part") == "cup" and o_["role"] == "target":
                         OBJ.set_fill(o_, a.fill)
             tl.stop(); app.update()
+            from crossbot.datagen import spawn_height as SH_
+            try:      # collider-derived under-spout cup reset height (reset only); CROSSBOT_SPAWN_HEIGHT=legacy keeps the spec height
+                shr = SH_.apply_under_spout_spawn(sc, T.stage, T.machine_path, geo["machine"]["features"]["cup_place"])
+            except Exception as e:
+                shr = {"ok": False, "reason": "exception: " + repr(e)}; sc["spawn_height"] = shr
+            if shr is not None and not shr.get("ok", False):
+                summary.append({"episode": j.name, "ok": False, "failure": "invalid_reset: spawn_height " + str(shr.get("reason")), "invalid_reset": True,
+                                "recorded": False, "spawn_height": shr}); continue
             T.reset(sc, {n: rg.path for n, rg in rigs.items()}, rig_nominal)
             tl.play(); app.update(); app.update()
             meta = episode_meta(j, att, sc)
+            if sc.get("spawn_height") is not None:
+                meta["spawn_height"] = sc["spawn_height"]
             ep_name = j.name + (f"__{a.diagnostic}" if a.diagnostic else "") + (f"_{a.fill}" if a.fill else "")
             w = None if a.no_record else EpisodeWriter(str(OUT), ep_name, meta)
             ep = Episode(j, sc, w)

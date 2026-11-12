@@ -222,6 +222,9 @@ class CoffeeStationTask:
             prim.GetVariantSets().GetVariantSet("fill").SetVariantSelection(a["fill"])
         p = list(o["pos"]); p[2] = float(p[2]) - float(a.get("frame_base_z", 0.0))
         _set_pose(prim, p, o["yaw_deg"])
+        if o.get("zero_initial_velocity"):          # spawn_height reset: explicit zero initial velocities (reset only)
+            from crossbot.datagen.spawn_height import zero_velocities
+            zero_velocities(prim)
         prim.SetCustomDataByKey("crossbot:semantic", o["family"]); prim.SetCustomDataByKey("crossbot:role", o["role"])
         prim.SetCustomDataByKey("crossbot:asset", f"{a['id']}@{a['revision']}")
         return path
