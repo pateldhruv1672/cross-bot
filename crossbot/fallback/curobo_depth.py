@@ -183,8 +183,25 @@ def install(svc, **world_kw):
         out["world"] = dict(dw.world); out["collision_free"] = bool(out.get("success"))
         return out
 
+    def release_attachment():
+        """Detach any held-object spheres while the world that holds their obstacle is still loaded. The planner's
+        _prep() loads the new world first and detaches afterwards, which raises 'Obstacle ... not found' when the
+        previous call attached an object and this one does not (measured on cuRobo 0.9.0, 2026-11-12). Returns an
+        error string if the attachment state cannot be cleared (callers fail closed)."""
+        am = getattr(svc.mp, "attachment_manager", None)
+        if am is None or not hasattr(am, "detach"):
+            return None
+        try:
+            am.detach()
+        except Exception as e:
+            return f"cannot clear the previous attachment: {type(e).__name__}: {e}"
+        return None
+
     def with_depth(fn):
         def call(side, q_start, other_q=None, attach=None, **kw):
+            bad = release_attachment()
+            if bad:
+                return {"success": False, "error": bad, "world": dict(dw.world), "collision_free": False}
             other = svc.spheres("right" if side == "left" else "left", other_q) if other_q is not None else None
             svc._scene = scene_with_depth
             try:
@@ -218,6 +235,9 @@ def install(svc, **world_kw):
         torch = dw.torch
         from curobo._src.geom.collision.buffer_collision import CollisionBuffer
         from curobo.types import DeviceCfg
+        bad = release_attachment()
+        if bad:
+            return {"collision": True, "error": bad}
         other = svc.spheres("right" if side == "left" else "left", other_q) if other_q is not None else None
         svc._scene = scene_with_depth
         try:
