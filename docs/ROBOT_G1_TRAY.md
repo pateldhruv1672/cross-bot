@@ -926,3 +926,121 @@ Seed 2's placement miss (24.4 mm) is still a separate, unaddressed criterion.
   266 steps; `validate_episode` passes.
 - `runs/g1_tray/servo_squat_dev26/` on the Spark: `trace.json` sha256 `7c7fe20c…` (per-tick body and hand joints,
   contacts and poses for all three robots under unique keys), `video.mp4` sha256 `0476334e…`, log sha256 `20fcd45c…`.
+
+
+## Option 1 offline: fingertip-first, orientation-locked unload (2026-11-12, NO simulation)
+
+Offline analysis of the recorded dev26 states only; Isaac was not run. R0/R2, the grasp and all thresholds are unchanged.
+Tools are `tools/g1_unload_offline_*.py` (library `tools/g1_unload_offline_lib.py`); the evidence is in
+`docs/assets/g1_tray/unload_offline_option1/`.
+
+**Erratum to the dev26 root cause.** dev26 listed "IK orientation drift 1.5° (position-only check)" as a contributor.
+That is wrong. From the servo start, the commanded wrist orientation was held in the torso frame; reproducing the path
+gives an IK rotation error of about 0°. The 1.5° was measured from the start of the 1 s preload-removal ramp. Measured
+from the servo start, the commanded pose turned −0.7° in the **tray** frame, because the torso pitched relative to the
+tray while the arms lowered. The remaining root cause (the hand pivoting about the fingertip contact under the wrist
+compliance) stands.
+
+### Inputs and model
+**State reconstruction.**
+- Each recorded tick is reconstructed from three sources: the measured arm joints, the recorded wrist positions in the
+  tray frame (privileged tray pose), and the assumption that the tray normal is world-up with the pelvis level
+  (`pelvis_up` ≥ 0.9999).
+- Checked against the seed-0 episode, which has the full IMU orientation: within 0.9 mm and 0.31°. Seeds 1-2 use the
+  same reconstruction.
+- Commanded joints at the servo start:
+  - wrist joints = measured minus the recorded tracking error (exact);
+  - shoulder and elbow = measured plus the PD-compliance deflection (model).
+
+**Compliance model.**
+- Arm PD stiffness `ARM_KP` = [100, 100, 40, 40, 20, 20, 20] N·m/rad, scaled by s.
+- A vertical contact force acts at the hand point touching the floor underside. Points are the 2.5 mm-sampled USD
+  collision meshes.
+- Contact is a quasi-static, one-sided point spring, calibrated at each seed's recorded servo-start force (2.2-3.0 N).
+  Only relative point heights are used, so constant mesh offsets cancel.
+
+**Fit.**
+- Joint deflection (wrist joints, 3 seeds, 690 samples): s = 1.04, r = 0.88, rms 5.4 mrad. The per-joint fit is
+  inconsistent (two joints have negative scale), so the model is approximate.
+- Force along the dev26 commanded paths (reproduced with the same IK): best s = 1.6, rms 0.11 N over all seeds.
+  Per-seed best s is about 1.8, 1.7 and 1.4.
+- Bands used: plausible s = 1.4-1.8, stress s = 2.2, stiff s = 1.04.
+- At s = 1.6 the effective fingertip compliance is about 10 mm/N. A 2.9 N preload therefore stores about 29 mm of
+  interference, which is why a −z wrist motion alone cannot clear it within 15 mm.
+- The model on the dev26 path reproduces "no separation within 15 mm" for seeds 0-1 (left hand).
+
+### Path search (per seed and hand, 0.5 mm steps to 20 mm)
+**Path family.**
+- The commanded wrist pose (tray frame, from the servo-start commanded pose) descends d along the tray −z axis.
+- At the same time it rotates fingertip-down by α(d) about the horizontal axis perpendicular to the measured finger
+  direction (the axis is z × f, pivoting at the wrist).
+
+**Checks along the path.**
+- Full-pose IK (rotation weight 2.0): position ≤ 2 mm, **orientation ≤ 0.5°**.
+- Joint jump ≤ 0.05 rad per step and joint-limit margin ≥ 0.02 rad.
+- σ_min of the 6×7 Jacobian, reported for both wrists.
+- Clearance ≥ 3 mm from the predicted **deflected** hand points to the tray walls, the stand and the ground.
+- Floor gap non-decreasing after separation.
+- Predicted contact at s = 1.04/1.4/1.6/1.8/2.2, plus an adverse 0.5° orientation error (fingertips up).
+
+**Results of the search.**
+- Constant rates about the finger axis:
+  - 0.4°/mm gets seed-0 left to separation at 14.5 mm at s = 1.6, but 16 mm at s = 1.8;
+  - ≥ 0.6°/mm brings seed-0 left within 3 mm of the +y tray wall at d = 2-3.5 mm.
+- Rotating about the tray y axis is worse: the seed-1 left wrist becomes singular (σ_min → 0) beyond 16 mm.
+- **Chosen profile: α = 0.4°/mm up to 6 mm, then 1.2°/mm** (α = 13.2° at 15 mm).
+
+| seed / hand | separation travel (mm) at s = 1.6 / 1.8 / adverse 0.5° / 2.2 (stress) / 1.04 | checks to sep. + 3 mm |
+|---|---|---|
+| 0 left | **12.0 / 13.5 / 13.0 / 16.0 ✗ / 9.0** | IK ≤ 0.01 mm / 0.001°, jump ≤ 0.007 rad, σ_min ≥ 0.047, limit margin ≥ 0.49 rad, wall ≥ 3.8 mm (+y) |
+| 0 right | 7.0 / 7.0 / 7.0 / 8.5 / 6.5 | σ_min ≥ 0.048, wall ≥ 9.6 mm |
+| 1 left | 10.5 / 11.5 / 11.0 / 13.0 / 8.0 | jump ≤ 0.014 rad, **σ_min ≥ 0.021** (lowest), limit ≥ 0.43 rad, wall ≥ 7.5 mm; a joint jump appears only at 20 mm |
+| 1 right | 5.0 / 5.5 / 6.0 / 6.5 / 4.5 | σ_min ≥ 0.057 |
+| 2 left | 7.0 / 8.0 / 8.0 / 9.0 / 6.5 | σ_min ≥ 0.042 |
+| 2 right | 3.0 / 3.0 / 4.0 / 3.0 / 3.0 | σ_min ≥ 0.048 |
+
+On every row the predicted contact falls monotonically and the floor gap grows after separation.
+
+![offline prediction](assets/g1_tray/unload_offline_option1/offline_unload.png)
+
+Six panels (seeds 0-2 × left/right hand), each showing contact force against servo travel:
+- **Black dots:** dev26 measured. They decline slowly and stay above 0.5 N at 15 mm for both hands of seeds 0-1.
+- **Grey line:** the model replayed on the dev26 path, tracking those dots.
+- **Blue line and band:** the fingertip-first prediction (s = 1.6, band s 1.4-1.8). It reaches 0.5 N at about 12 mm
+  (seed-0 left), about 10.5 mm (seed-1 left) and about 7 mm (seed-2 left), and by 3-7 mm on the right hands.
+- **Dotted blue (s = 2.2):** crosses 0.5 N after 15 mm only for seed-0 left (about 16 mm).
+- **Red dashed:** the adverse 0.5° orientation error, about 1 mm later than the central line.
+
+### Verdict
+- **Prediction: separation within the unchanged 15 mm / 0.5 N on all three seeds and both hands**, with ≥ 1.5 mm
+  margin for s ≤ 1.8 or a 0.5° orientation error.
+- Seed-0 left is the binding case: s = 1.8 and the adverse 0.5° combined (additively) give about 14.5 mm.
+- Under the s = 2.2 stress, seed-0 left needs 16 mm and **fails**.
+- This is a model prediction, not evidence.
+
+**Limits.**
+- Single-point frictionless spring: the fingertips may slide along the floor underside as the hand turns, and friction
+  is unmodelled.
+- The distribution across fingertips is approximated by the deepest point.
+- Finger joints are assumed rigid (measured 0 in dev26).
+- Torso-tray relative motion is assumed static. dev26 showed −0.7° over the servo, so a test must express the target
+  in the tray frame every tick.
+- The wall clearance uses absolute 2.5 mm-sampled meshes (seed-0 left: 3.8 mm against an uncertainty of about 2.5 mm).
+  A real touch would appear as tray motion or rising contact, and both are guarded.
+- The start state of the test assumes a deterministic replay of dev26 up to the servo start.
+
+### Proposed single simulation test (dev27; NOT started, needs approval)
+- **Command:** identical to dev26, with a new `--release-unload servo_tilt` mode replacing `servo`. Same corrected model,
+  seeds 0-2, dev22 cups, unchanged stand, one batch.
+- **Mode behaviour:**
+  - same preload-removal ramp and `UnloadServo` (unchanged 15 mm, 0.5 N for 0.2 s, +3 mm, abort/hold rules);
+  - each servo step commands the wrist target in the **tray frame** (privileged tray pose, evaluation-only), re-expressed
+    in torso each tick: descent d along tray −z plus fingertip-down rotation α(d) = 0.4°/mm to 6 mm then 1.2°/mm, about
+    z × f with f measured at the servo start;
+  - full-pose IK with rotation weight 2.0, and abort/hold if position error > 2 mm, rotation error > 0.5°, joint jump >
+    0.05 rad or joint-limit margin < 0.02 rad;
+  - the strict `SquatMonitor` squat only after a measured separation.
+- **Acceptance:** R0-R6 exactly as pre-registered for dev26; release (R0-R4) and full task (R0-R6) reported separately.
+  The seed-2 placement miss stays a separate criterion.
+- **Before any run:** the new mode needs implementation and unit tests (path function, tray-frame re-expression, IK
+  guards).
