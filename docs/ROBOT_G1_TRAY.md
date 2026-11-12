@@ -48,3 +48,30 @@ The first design clamped the end walls between the palms. The tray never lifted 
 - Levelling the 8° roll during the hold.
 - Episode recording in the training format (`--episode`) and the `carry_tray` skill-registry entry.
 - Unit tests for `tray.py`.
+
+
+## Perception/fallback adapter work (2026-11-12, not physically integrated)
+
+`crossbot/robots/g1/tray_skill.py` exposes `HeadFrame.from_hal`, `G1TraySkill.perceive_tray`, `plan_grasp`,
+`grasp_command`, `start_carry`, `verify_lifted`, and `monitor`. Commands are returned to the caller, not dispatched;
+execution must use the existing ActuatorGate and readiness contracts. Hardware execution is not enabled.
+
+The frame adapter consumes the existing HAL/episode camera dictionary (rgb, aligned_mm), calibrated colour intrinsics,
+optical-to-torso extrinsic and gravity-referenced torso orientation. SAM 3 tray masks and aligned depth feed the pose
+estimator. Pose covariance is heuristic, not calibrated. `customer_goal_from_memory` refuses authored or stale person
+poses; deployment supplies a live occupancy grid, never the authored evaluation map.
+
+Validation: 17 tests passed (synthetic geometry, synthetic HAL-shaped frame replay, stale-observation refusal,
+customer-memory checks and limited static simulator-import checks). These are not real-sensor replay, SAM 3 accuracy,
+collision-clearance tests or physical task success. The static checks are limited guards, not a proof of no information leakage.
+
+**Existing tray_sim.py remains privileged evaluation code:** its approach/grasp uses USD tray transforms, its route uses
+layout and an authored occupancy map, its base state is simulator ground truth, its stand removal is an evaluation
+fixture, and task metrics use privileged cup/tray states. The new perceived adapter is NOT yet wired into that loop.
+No perceived-versus-privileged closed-loop comparison exists yet. Do not advertise fallback actuation readiness.
+
+Dataset gate: no bulk collection. The requested public destination is
+`dhruv1672/crossbot-g1-tray-delivery-rgbd` (400 requested simulation episodes). First replace the high-rim tray with a
+flat Revo2-graspable tray and verify fingers underneath/thumbs on top, then demonstrate visible pick/carry/place across
+seeds, record the full HAL state/RGB-D contract, validate lossless depth and the installed LeRobot loader, and measure
+encoded size plus disk/transfer budgets. Current evidence proves standing hold only, not locomotion or placement.

@@ -1,7 +1,10 @@
-"""Coffee-lab carry route: A* on the published occupancy map (envs/coffee_lab/maps/coffee_lab.pgm, 5 cm cells) from the
-tray pickup pose to a delivery pose (envs/coffee_lab/layout.yaml), shortened by line of sight and followed by a
-pure-pursuit controller that outputs (vx, wz) for the G1. Stand-in for the Nav2 planner/controller in physics runs
-where the room geometry is not loaded; the path itself respects the room's obstacles (inflated by the robot radius)."""
+"""G1 carry route: delivery goal from SHARED MEMORY (fresh customer observation), A* on an occupancy grid, pure pursuit.
+
+Deployment inputs (same code in sim and on hardware): the customer goal comes from customer_goal_from_memory (a
+'person' entity measured by perception within max_age_s; authored/layout poses are rejected) and the grid must be the
+live SLAM/Nav2 map passed in by the caller. load_map() reads the AUTHORED coffee_lab.pgm: privileged, for labelled
+evaluation runs only (physics runs without room geometry), never a deployment input. PurePursuit is a stand-in for
+the Nav2 controller in those runs and outputs (vx, wz) for the G1."""
 from __future__ import annotations
 
 import heapq
@@ -141,3 +144,56 @@ class PurePursuit:
         dist = np.linalg.norm(goal - xy)
         vx = self.v_max * max(0.0, math.cos(err)) ** 2 * min(1.0, dist / 0.6)
         return float(vx), wz
+
+
+class CustomerNotFresh(RuntimeError):
+    """No perceived customer within the freshness window: resurvey (Go2) instead of guessing a location."""
+
+
+def customer_goal_from_memory(graph, now: float, robot_xy, customer_id=None, max_age_s: float = 10.0,
+                              standoff: float = 0.8, grid=None):
+    """Approach pose for the freshest perceived customer in a MemoryGraph (shared namespace).
+
+    Only entities of type 'person' with a MEASURED pose (status not 'layout'/'merged') seen within max_age_s count.
+    Goal = person position minus `standoff` along the robot->person line, facing the person. With `grid` (a live
+    occupancy grid in load_map's format) a blocked goal moves to the nearest free cell on the standoff circle.
+    Returns dict(goal_xy, goal_yaw, customer, age_s, person_xy, std_m). Raises CustomerNotFresh."""
+    robot_xy = np.asarray(robot_xy, float)[:2]
+    cands = []
+    for eid, est in graph.poses.items():
+        ent = graph.entities.get(eid)
+        if ent is None or ent.type != "person" or est.status in ("layout", "merged"):
+            continue
+        if customer_id is not None and graph.canonical(eid) != customer_id:
+            continue
+        age = float(now) - float(est.last_seen)
+        if 0.0 <= age <= max_age_s or (age < 0 and age > -1.0):
+            cands.append((max(age, 0.0), eid, est))
+    if not cands:
+        raise CustomerNotFresh(f"no perceived customer seen within {max_age_s} s"
+                               + (f" (id {customer_id})" if customer_id else ""))
+    age, eid, est = min(cands, key=lambda c: c[0])
+    p = np.asarray(est.position, float)[:2]
+    d = p - robot_xy
+    n = float(np.linalg.norm(d))
+    u = d / n if n > 1e-6 else np.array([1.0, 0.0])
+    goal = p - standoff * u
+    if grid is not None:
+        c = _cell(grid, goal)
+        ok = 0 <= c[0] < grid["free"].shape[0] and 0 <= c[1] < grid["free"].shape[1] and grid["free"][c]
+        if not ok:
+            best = None
+            for a in np.linspace(-math.pi, math.pi, 72, endpoint=False):
+                g = p + standoff * np.array([math.cos(a), math.sin(a)])
+                cc = _cell(grid, g)
+                if 0 <= cc[0] < grid["free"].shape[0] and 0 <= cc[1] < grid["free"].shape[1] and grid["free"][cc]:
+                    dist = float(np.linalg.norm(g - robot_xy))
+                    if best is None or dist < best[0]:
+                        best = (dist, g)
+            if best is None:
+                raise CustomerNotFresh(f"customer {eid}: no free approach cell at {standoff} m")
+            goal = best[1]
+    yaw = math.atan2(p[1] - goal[1], p[0] - goal[0])
+    std = getattr(est, "std", None)
+    return {"goal_xy": goal.tolist(), "goal_yaw": yaw, "customer": eid, "age_s": age, "person_xy": p.tolist(),
+            "std_m": None if std is None else float(np.max(np.atleast_1d(std)))}
