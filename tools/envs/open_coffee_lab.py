@@ -222,6 +222,7 @@ def isaac_omap():
     """isaacsim.asset.gen.omap on the static colliders (people, robots, movable props deactivated), compared with
     envs/coffee_lab/maps/coffee_lab.pgm inside the room. Door cells are excluded (closed panels vs free doorways)."""
     import omni.physx
+    omni.kit.app.get_app().get_extension_manager().set_extension_enabled_immediate("isaacsim.asset.gen.omap", True)
     from isaacsim.asset.gen.omap.bindings import _omap
     import export_maps as em
     tl = omni.timeline.get_timeline_interface()

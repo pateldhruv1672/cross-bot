@@ -557,6 +557,10 @@ def build(out_dir=None, proxy=False, people=True, robots=True, layout=None):
         ps.GetPrim().CreateAttribute(k, Sdf.ValueTypeNames.UInt).Set(v)
     ps.GetPrim().CreateAttribute("physxScene:enableCCD", Sdf.ValueTypeNames.Bool).Set(True)
     ps.GetPrim().CreateAttribute("physxScene:solverType", Sdf.ValueTypeNames.Token).Set("TGS")
+    # CPU dynamics with the CPU multi-box-pruning broadphase. Measured on the RTX 5080 laptop (Isaac Sim 6.0.1):
+    # with the default GPU broadphase the G1+Revo2 scene stepped at 10-56 physics steps/s; with MBP at ~500.
+    ps.GetPrim().CreateAttribute("physxScene:enableGPUDynamics", Sdf.ValueTypeNames.Bool).Set(False)
+    ps.GetPrim().CreateAttribute("physxScene:broadphaseType", Sdf.ValueTypeNames.Token).Set("MBP")
     rm = lay["room"]["materials"]
     mats = {
         "floor": _material(stage, "Floor", rm["floor"]["color"], rm["floor"]["roughness"]),
