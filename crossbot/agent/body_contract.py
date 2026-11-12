@@ -39,6 +39,10 @@ v1.1 binds a report to the LIVE actuator session of the adapter that will actual
     from the session (a caller argument may only restrict it), recomputes the code hash and checker hash, re-reads
     the live session id when the adapter provides one, requires every tested clone to be the live adapter's class,
     code and backend kind, requires the live probe, and accepts only the latest report of this session.
+An ActuatorGate attaches itself to the session of the adapter it commands; run_contract(bind=live) then refuses at once
+(LiveAdapterBusy, nothing revoked) while a gate command is in flight, and its live probe holds the gate's command lock
+non-blocking, so it never stops or certifies an ongoing command. The gate also re-runs the pure session check INSIDE its
+command lock immediately before each dispatch of a session-bound feature (dispatch_guard / execute(check=)).
 feature_problem(report, gate, ...) is the gate for STARTING takeover/fallback/reconciliation: report_problem() plus a
 fresh non-moving live probe through the robot's ActuatorGate (never while a command is in flight); a failed refresh
 refuses and revokes the report. Physics sessions must supply a current_session_id tracker. method_hash_of() catches
@@ -104,6 +108,11 @@ class ContractCase:
 
 
 # ----------------------------------------------------------------------------------------------- session identity (v1.1)
+class LiveAdapterBusy(RuntimeError):
+    """run_contract(bind=live) refused at once: the live adapter's ActuatorGate has a command in flight. The contract's
+    live probe never stops (or certifies) an ongoing command; nothing was revoked. Retry when the gate is idle."""
+
+
 class UndeclaredInstance(MotionNotAuthorized):
     """A bound contract run built an instance with no genuine ContractSession or no declared backend kind; it is
     refused before any check can command it."""
@@ -237,6 +246,7 @@ class ContractSession:
         self.__revoked = 0
         self.__method_hash = method_hash_of(owner)
         self.__last_probe: Optional[Dict[str, Any]] = None
+        self.__gate = None                                  # weakref to the ActuatorGate that commands the owner, if any
 
     def __repr__(self):
         return f"ContractSession({self._identity!r})"      # never the key
@@ -255,6 +265,23 @@ class ContractSession:
 
     def identity(self) -> Dict[str, Any]:
         return dict(self._identity)
+
+    def _attach_gate(self, gate):
+        """Called by ActuatorGate when it takes ownership of this session's adapter. The contract's live probe then
+        coordinates with that gate's command lock (immediate refusal, never a wait)."""
+        with self.__lock:
+            self.__gate = weakref.ref(gate)
+
+    def _detach_gate(self, gate):
+        with self.__lock:
+            if self.__gate is not None and self.__gate() is gate:
+                self.__gate = None
+
+    def gate(self):
+        """The live ActuatorGate commanding the owner (None when none is attached or it was closed)."""
+        with self.__lock:
+            g = self.__gate() if self.__gate is not None else None
+        return None if g is None or getattr(g, "_closed", False) else g
 
     def has_tracker(self) -> bool:
         return callable(self._current)
@@ -753,6 +780,16 @@ def run_contract(case: ContractCase, allow_motion: bool = False, only=None, bind
             raise MotionNotAuthorized(f"{case.robot}: the bound adapter's session drives a real backend")
         if kind != case.backend:
             raise ValueError(f"bound session backend_kind {kind!r} does not match case.backend {case.backend!r}")
+        gate = session.gate()
+        if gate is not None:                                   # G1: never stop or certify an ongoing gate command
+            lock = getattr(gate, "_cmd_lock", None)
+            if lock is None or not lock.acquire(blocking=False):
+                raise LiveAdapterBusy(f"{case.robot}: {_IN_FLIGHT}; contract not run, nothing revoked")
+            try:
+                if getattr(gate, "in_flight", None) is not None:
+                    raise LiveAdapterBusy(f"{case.robot}: {_IN_FLIGHT}; contract not run, nothing revoked")
+            finally:
+                lock.release()
         token = session._begin_run()                           # earlier reports of this session are revoked from here
     try:
         return _run_bound(case, allow_motion, only, session, live_adapter, token)
@@ -798,7 +835,10 @@ def _run_bound(case, allow_motion, only, session, live_adapter, token) -> Dict[s
         key = t.get("instance_id") or id(t)
         if key not in seen:
             seen.add(key); clones.append(t)
-    probe = _live_probe(live_adapter, session, max(PROBE_TIMEOUT_S, case.stop_ack_timeout_s)) if session is not None else None
+    # the live probe takes the attached gate's command lock non-blocking: a command that started during the clone
+    # checks makes the probe fail (and the report not pass) without any stop being issued
+    probe = (_probe_with_gate(session, session.gate(), max(PROBE_TIMEOUT_S, case.stop_ack_timeout_s))
+             if session is not None else None)
     ready = all(results.get(k, {}).get("passed") for k in CAPABILITIES) and (probe is None or probe["passed"])
     rep = {"schema": SCHEMA if session is not None else SCHEMA_UNBOUND, "robot": case.robot, "backend": case.backend,
            "at": time.time(), "results": results, "capabilities": caps, "takeover_ready": ready,
@@ -937,6 +977,28 @@ def report_problem(report: Optional[Mapping], adapter, robot: Optional[str], bac
     return session._verify(rid, rep.get("nonce"), rep.get("hmac"), max_age_s)
 
 
+_IN_FLIGHT = "a command is in flight on the gate; the live probe never runs during actuation"
+
+
+def _probe_with_gate(session: ContractSession, gate, timeout_s: float) -> Dict[str, Any]:
+    """Run the non-moving live probe while holding `gate`'s command lock (taken NON-blocking). A busy lock or an
+    in-flight command refuses at once and issues no stop. With gate None (no ActuatorGate owns the adapter yet) the
+    probe runs uncoordinated; that is recorded in the result."""
+    if gate is None:
+        return {**_live_probe(session.owner(), session, timeout_s), "gate": "none attached"}
+    lock = getattr(gate, "_cmd_lock", None)
+    if lock is None or not lock.acquire(blocking=False):
+        return {"passed": False, "detail": _IN_FLIGHT, "gate": "busy", "execute_called": False,
+                "instance_id": session.identity()["instance_id"]}
+    try:
+        if getattr(gate, "in_flight", None) is not None:
+            return {"passed": False, "detail": _IN_FLIGHT, "gate": "busy", "execute_called": False,
+                    "instance_id": session.identity()["instance_id"]}
+        return {**_live_probe(session.owner(), session, timeout_s), "gate": "locked"}
+    finally:
+        lock.release()
+
+
 def refresh_live_probe(gate, *, timeout_s: float = PROBE_TIMEOUT_S) -> Dict[str, Any]:
     """Feature-start refresh (takeover / fallback / restart reconciliation): re-run the NON-MOVING live probe on the
     adapter under the robot's single ActuatorGate, holding the gate's command lock so it can never overlap a command.
@@ -948,18 +1010,8 @@ def refresh_live_probe(gate, *, timeout_s: float = PROBE_TIMEOUT_S) -> Dict[str,
     session = contract_session_of(gate)
     if session is None:
         return {"passed": False, "detail": "no genuine ContractSession under the gate"}
-    lock = getattr(gate, "_cmd_lock", None)
-    if lock is None or not lock.acquire(blocking=False):
-        return {"passed": False, "detail": "a command is in flight on the gate; the live probe never runs during actuation"}
-    try:
-        if getattr(gate, "in_flight", None) is not None:
-            res = {"passed": False, "detail": "a command is in flight on the gate; the live probe never runs during actuation"}
-        else:
-            res = _live_probe(session.owner(), session, timeout_s)
-        res = {**res, "kind": "feature_start"}
-        session._record_probe(res)
-    finally:
-        lock.release()
+    res = {**_probe_with_gate(session, gate, timeout_s), "kind": "feature_start"}
+    session._record_probe(res)
     return res
 
 
