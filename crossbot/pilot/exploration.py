@@ -42,6 +42,8 @@ class ExplorationConfig:
     backoff_max_s: float = 300.0
     perception_max_lag_s: float = 3.0
     min_revisit_score: float = 1.0
+    vlm_ttl_s: float = 10.0
+    vlm_block_conf: float = 0.8
 
     @classmethod
     def from_pack(cls, pack: dict, robot: str) -> "ExplorationConfig":
@@ -124,6 +126,47 @@ def frontier_clusters(grid: Grid, min_cells: int) -> List[List[Tuple[int, int]]]
         if len(cl) >= min_cells:
             out.append(cl)
     return out
+
+
+def frontier_key(x: float, y: float, q: float = 0.25) -> str:
+    """Stable id for a frontier centroid (quantised), shared with the perception scorer."""
+    return f"f@{round(x / q) * q:.2f},{round(y / q) * q:.2f}"
+
+
+def perception_for(status: Optional[dict], robot: str) -> dict:
+    """Per-robot health from /perception/status (PR #48: robots.<id>); falls back to the global fields. A global
+    stop/pause still applies to every robot."""
+    s = status or {}
+    r = (s.get("robots") or {}).get(robot)
+    if r is None:
+        return s
+    out = dict(r)
+    if s.get("state") in ("paused", "stopped"):
+        out["healthy"] = False
+    return out
+
+
+def combine_score(c: dict, scores: Optional[Dict[str, dict]], t: float, cfg) -> Optional[float]:
+    """size / (1 + d), times (0.5 + vlm) when a fresh VLM score exists (sim clock, TTL cfg.vlm_ttl_s). A frontier is
+    dropped only when the VLM says blocked with blocked_confidence >= cfg.vlm_block_conf; no_view, timeout, error or
+    stale scores keep the geometric score. Returns None for a dropped frontier."""
+    base = c["cells"] / (1.0 + c["dist"])
+    s = (scores or {}).get(c["key"])
+    if not s:
+        return base
+    age = s.get("age_s")
+    ks = s.get("keyframe_stamp")
+    if age is None and ks is not None:
+        age = t - float(ks)
+    fresh = age is not None and float(age) <= cfg.vlm_ttl_s
+    if not fresh:
+        return base
+    if s.get("blocked") and float(s.get("blocked_confidence") or 0.0) >= cfg.vlm_block_conf:
+        return None
+    v = s.get("vlm")
+    if v is None or s.get("source") != "vlm":
+        return base
+    return base * (0.5 + float(v))
 
 
 @dataclass
@@ -247,36 +290,56 @@ class ExplorationScheduler:
                 return best[1]
         return None
 
+    def frontier_candidates(self, grid: Grid, robot_xy, t: float, frontiers: Optional[Sequence[dict]] = None) -> List[dict]:
+        """Candidates {key, centroid, goal, cells, origin}. `frontiers` (world frame) come from an external library
+        (explore_lite markers via frontier_adapter); without them the built-in extractor runs. Goals are pulled back
+        into known free space by the robot radius; blacklisted and unreachable-looking candidates are dropped."""
+        out = []
+        if frontiers is None:
+            src = []
+            for cl in frontier_clusters(grid, self.cfg.min_frontier_cells):
+                pts = np.array([grid.cell_to_world(r, c) for r, c in cl])
+                src.append({"x": float(pts[:, 0].mean()), "y": float(pts[:, 1].mean()), "cells": len(cl), "origin": "builtin"})
+        else:
+            src = [dict(f, origin=f.get("origin", "external")) for f in frontiers if not f.get("blacklisted")]
+        for f in src:
+            if f["cells"] < self.cfg.min_frontier_cells:
+                continue
+            goal = self._standoff_goal(grid, (f["x"], f["y"]))
+            if goal is None:
+                continue
+            key = frontier_key(f["x"], f["y"])
+            if self._blacklisted(key, goal, t):
+                continue
+            d = math.hypot(goal[0] - robot_xy[0], goal[1] - robot_xy[1])
+            out.append({"key": key, "centroid": (f["x"], f["y"]), "goal": goal, "cells": int(f["cells"]), "dist": d, "origin": f["origin"]})
+        return out
+
     def decide(self, t: float, grid: Optional[Grid], robot_xy, *, localized: bool, perception: Optional[dict] = None,
-               memory_fresh: Optional[Dict[str, float]] = None) -> Decision:
+               memory_fresh: Optional[Dict[str, float]] = None, frontiers: Optional[Sequence[dict]] = None,
+               frontier_scores: Optional[Dict[str, dict]] = None) -> Decision:
         if self.stopped:
             return Decision("stop", "stop requested")
         if self.paused:
             return Decision("pause", "paused by control")
         if not localized:
             return Decision("pause", "localization lost: no map->base transform or covariance too large")
-        p = perception or {}
+        p = perception_for(perception, self.cfg.robot)
         if not p.get("healthy", False) or float(p.get("lag_s", math.inf)) > self.cfg.perception_max_lag_s:
             return Decision("pause", f"perception unavailable (healthy={p.get('healthy')}, lag_s={p.get('lag_s')})")
         if grid is None:
             return Decision("pause", "no map yet")
-        # 1) frontiers
+        # 1) frontiers (own extractor, or an external library's frontiers such as explore_lite)
         best = None
-        for i, cl in enumerate(frontier_clusters(grid, self.cfg.min_frontier_cells)):
-            pts = np.array([grid.cell_to_world(r, c) for r, c in cl])
-            # goal: frontier cell closest to the cluster mean that is free for the robot
-            m = pts.mean(axis=0)
-            goal = self._standoff_goal(grid, m)
-            if goal is None:
+        for c in self.frontier_candidates(grid, robot_xy, t, frontiers):
+            sc = combine_score(c, frontier_scores, t, self.cfg)
+            if sc is None:
                 continue
-            key = f"frontier@{round(goal[0], 1)},{round(goal[1], 1)}"
-            if self._blacklisted(key, goal, t):
-                continue
-            d = math.hypot(goal[0] - robot_xy[0], goal[1] - robot_xy[1])
-            score = len(cl) / (1.0 + d)
-            if best is None or score > best.score:
-                yaw = math.atan2(m[1] - robot_xy[1], m[0] - robot_xy[0])
-                best = Decision("goto", f"frontier of {len(cl)} cells", (goal[0], goal[1], yaw), key, "explore", score)
+            if best is None or sc > best.score:
+                yaw = math.atan2(c["centroid"][1] - robot_xy[1], c["centroid"][0] - robot_xy[0])
+                src = (frontier_scores or {}).get(c["key"], {}).get("source", "geometric") if frontier_scores else "geometric"
+                best = Decision("goto", f"frontier of {c['cells']} cells ({c['origin']}, score {src})", (c["goal"][0], c["goal"][1], yaw),
+                                c["key"], "explore", sc)
         if best is not None:
             return best
         # 2) revisit by staleness (task requests boosted)
