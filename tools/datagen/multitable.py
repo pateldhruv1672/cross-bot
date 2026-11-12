@@ -27,6 +27,7 @@ ap.add_argument("--headless", action="store_true"); ap.add_argument("--hold-s", 
 ap.add_argument("--no-record", action="store_true"); ap.add_argument("--min-avail-gib", type=float, default=4.0)
 ap.add_argument("--max-ticks", type=int, default=120 * 600, help="per batch (sim 10 min)")
 ap.add_argument("--physics", choices=["gpu", "cpu"], default="cpu", help="cpu: PhysX CPU dynamics + MBP broadphase (build_v2: GPU simulate() hung after 33 steps with 8 tables)")
+ap.add_argument("--broadphase", default="MBP", help="CPU physics broadphase: MBP|SAP")
 ap.add_argument("--no-rigs", action="store_true", help="diagnostic only: build without the D435i rigs (never for recording)")
 a, _ = ap.parse_known_args()
 
@@ -159,8 +160,8 @@ _psa.CreateGpuFoundLostPairsCapacityAttr().Set(PHYSX_GPU["gpuFoundLostPairsCapac
 _psa.CreateGpuMaxRigidContactCountAttr().Set(PHYSX_GPU["gpuMaxRigidContactCount"])
 _psa.CreateGpuMaxRigidPatchCountAttr().Set(PHYSX_GPU["gpuMaxRigidPatchCount"])
 if a.physics == "cpu":
-    _psa.CreateEnableGPUDynamicsAttr().Set(False); _psa.CreateBroadphaseTypeAttr().Set("MBP")
-PHYSX_GPU["mode"] = a.physics
+    _psa.CreateEnableGPUDynamicsAttr().Set(False); _psa.CreateBroadphaseTypeAttr().Set(a.broadphase)
+PHYSX_GPU["mode"] = a.physics; PHYSX_GPU["broadphase"] = a.broadphase if a.physics == "cpu" else "GPU"
 # floor under all tables, overview camera for the window
 span = np.ptp(np.array(offsets)[:, :2], axis=0) + np.array([4.0, 4.0])
 UsdGeom.XformCommonAPI(stage.GetPrimAtPath("/World/Floor")).SetScale(Gf.Vec3f(float(span[0]), float(span[1]), 0.02))
@@ -187,6 +188,33 @@ KIT_LOG = kit_log_path(); kit_off = os.path.getsize(KIT_LOG) if KIT_LOG and os.p
 def install(c):
     CL.geo, CL.S, CL.T, CL.arms, CL.rigs, CL.rig_nominal = c.geo, c.S, c.T, c.arms, c.rigs, c.rig_nominal
     CL.ENV_OFFSET = c.offset; CL._make_ctl = c.make_ctl
+
+SPAWN_LIFT_M = float(os.environ.get("MT_SPAWN_LIFT_M", "0.0"))      # diag: +6 mm made the slide worse (29/65 mm vs 15/20 mm)
+
+
+def adjust_spout_cup(sc):
+    """CPU-PhysX spawn fix (multitable only; the sampler is unchanged). randomize.SceneSampler puts an under-spout D00864
+    cup within 8 mm of the outlet FEATURE, which overlaps the machine body by ~4 mm (round 6: 'cup 3.9-4.2 mm into body
+    block'); at reset PhysX pushes it out (diag: 28 mm on GPU, 94 mm on CPU in 2 s). Start such cups at the reviewed
+    in-slot target instead (collect.spout_targets(profile=True): 14 mm out from the body, 4 mm away from the wand, the
+    pose the to_spout expert places to), keeping the sampled jitter clipped to 4 mm. Logged in scene and meta.
+    Needs the table's context installed."""
+    tgt = next((o for o in sc.get("objects", []) if o.get("role") == "target" and (o.get("asset") or {}).get("part") == "cup"), None)
+    if tgt is None:
+        return None
+    f = CL.geo["machine"]["features"]; sp = np.array(f["cup_place"][:2], float); z0 = float(f["cup_place"][2])
+    if abs(float(tgt["pos"][2]) - z0) > 1e-6 or np.linalg.norm(np.asarray(tgt["pos"][:2], float) - sp) > 0.012:
+        return None
+    spot = CL.spout_targets(sp.tolist(), z0, np.zeros(3), np.array([1.0, 0.0, 0.0]), CL._machine_dir(), True, CL._wand_xy())[0]
+    jit = np.asarray(tgt["pos"][:2], float) - sp; n = float(np.linalg.norm(jit))
+    if n > 0.004:
+        jit = jit * 0.004 / n
+    new = [float(spot[0] + jit[0]), float(spot[1] + jit[1]), float(tgt["pos"][2]) + SPAWN_LIFT_M]
+    rec = {"object": tgt["id"], "sampled": [round(float(v), 4) for v in tgt["pos"]], "start": [round(v, 4) for v in new],
+           "rule": "under-spout cup start moved from the outlet feature to the reviewed in-slot target (spout_targets profile=True) + sampled jitter clipped to 4 mm, released SPAWN_LIFT_M above the spec drip-tray top (the D00154 mesh drip-tray hull sits above the spec height: diag cup rose 3.5 mm)",
+           "spawn_lift_m": SPAWN_LIFT_M}
+    tgt["pos"] = new; sc.setdefault("multitable_adjustments", []).append(rec)
+    return rec
 
 
 def screenshot(name):
@@ -222,6 +250,7 @@ if a.stage == "build":
         sc = c.S.sample(config.Job("press_button", "one_cup", 7000 + c.i, "train"))
         c.build_sc = sc if "error" not in sc else None
         if c.build_sc:
+            c.adjust = adjust_spout_cup(sc)
             c.T.reset(sc, {n: rg.path for n, rg in c.rigs.items()}, c.rig_nominal, lights=(c.i == 0))
     log("phase", name="play"); tl.play(); app.update(); app.update()
     log("phase", name="episodes")
@@ -251,7 +280,7 @@ if a.stage == "build":
         cup = None
         if c.build_sc and c.build_sc["objects"]:
             o0 = c.build_sc["objects"][0]
-            cup = {"id": o0["id"], "sampled": [round(v, 4) for v in o0["pos"]], "physx_local": [round(v, 4) for v in c.T.body_pose(f"{c.T.task_path}/{o0['id']}")["pos"]]}
+            cup = {"id": o0["id"], "start": [round(v, 4) for v in o0["pos"]], "adjust": c.adjust, "physx_local": [round(v, 4) for v in c.T.body_pose(f"{c.T.task_path}/{o0['id']}")["pos"]]}
         place.append({"table": c.i, "offset": c.offset.tolist(), "layout": c.layout["id"], "machine_body_local": (mb - c.offset).round(4).tolist(),
                       "machine_expected_xy_facing": [*c.geo["machine"]["pos"], c.geo["machine"]["facing"]], "tcp_local_at_home": tcp, "cup_local": cup,
                       "button_travel_mm": {b_: round(v * 1000, 2) for b_, v in c.T.button_travel().items()}})
@@ -289,6 +318,13 @@ def table_run(c, ep):
     try:
         wr, ep.w = ep.w, None
         ep.phase = "settle_start"; ep.step(30)
+        cup0 = None
+        if ep.obj_path:
+            o0 = ep.sc["objects"][0]; pz = CL.T.body_pose(ep.obj_path)["pos"]
+            f = CL.geo["machine"]["features"]["cup_place"]
+            cup0 = {"spawn": [round(float(v), 4) for v in o0["pos"]], "at_record_start": [round(float(v), 4) for v in pz],
+                    "drift_xy_mm": round(float(np.linalg.norm(np.asarray(pz[:2]) - np.asarray(o0["pos"][:2]))) * 1000, 1),
+                    "axis_to_outlet_mm": round(float(np.linalg.norm(np.asarray(pz[:2]) - np.asarray(f[:2]))) * 1000, 1)}
         SCHED.switch("warm_done")
         ep.w = wr; t0 = time.time()
         try:
@@ -297,7 +333,7 @@ def table_run(c, ep):
             raise
         except Exception as e:
             res = {"ok": False, "failure": "exception: " + repr(e), "trace": traceback.format_exc()[-1500:]}
-        res["wall_s"] = round(time.time() - t0, 1)
+        res["wall_s"] = round(time.time() - t0, 1); res["cup_start"] = cup0
     except MemoryPressure as e:
         res = {"ok": False, "failure": "aborted: " + str(e), "aborted": True}
     return res
@@ -327,6 +363,7 @@ for b in range(a.start_batch, a.start_batch + a.batches):
         j = config.Job(task, var, idx, config.split_of(task, var, idx, cfg["splits"])); sc = c.S.sample(j)
         if "error" in sc:
             log("sampler_error", table=c.i, job=j.name, error=sc["error"]); continue
+        adj = adjust_spout_cup(sc)
         if fill:
             for o_ in sc["objects"]:
                 if (o_.get("asset") or {}).get("part") == "cup" and o_["role"] == "target":
@@ -348,7 +385,7 @@ for b in range(a.start_batch, a.start_batch + a.batches):
                            "layout_id": c.layout["id"], "machine_pose_local": {"x": c.layout["pose"][0], "y": c.layout["pose"][1], "facing_deg": c.layout["pose"][2]},
                            "layout_precheck": c.layout.get("precheck"), "scheduler": "cooperative greenlets: one physics step + one render per tick for all tables; planner calls pause sim time for every table",
                            "lighting_applied": lighting, "lighting_note": "stage-wide dome/key light shared by all tables: this batch applied table %d's draw; scene.lighting of other tables NOT applied" % min(scs),
-                           "fill_override": fills[c.i], "physx_gpu_capacities": PHYSX_GPU},
+                           "fill_override": fills[c.i], "physx": PHYSX_GPU, "spawn_adjustments": sc.get("multitable_adjustments", [])},
             "table_id": c.i, "table_offset_world_m": c.offset.tolist(), "setup_sha256_lf": SETUP_SHA_LF, "code": CODE,
             "split_group": MT.split_group(j.seed, c.layout["id"]), "scene_seed": j.seed,
             "skill": {"task": j.task, "variant": j.variant, "name": SKILL_NAME.get(j.variant, "press_button(%s)" % j.variant) if j.task == "press_button" or j.variant in SKILL_NAME else j.variant},
