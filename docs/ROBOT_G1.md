@@ -69,7 +69,7 @@ per-mille and URDF angle is an assumption to check per finger.
 
 ## Verification (2026-11-11)
 
-Unit tests (`tests/test_g1.py`, Spark, 19 tests): URDF tables and sensor mounts; FK equals the generic URDF transform
+Unit tests (`tests/test_g1.py`, Spark, 17 tests): URDF tables and sensor mounts; FK equals the generic URDF transform
 and the analytic Jacobian matches finite differences (< 1e-5); IK reaches random reachable poses within limits
 (max < 3 mm, median < 1 mm, < 0.02 rad) and front-workspace poses from q = 0 within 1 mm; unreachable targets stay inside
 limits; gravity torques equal the energy gradient; AGILE outputs equal a direct NpGraph call bit-for-bit, history rolls,
