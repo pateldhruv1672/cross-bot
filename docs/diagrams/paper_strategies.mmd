@@ -2,8 +2,10 @@
 flowchart LR
   classDef paper fill:#eef2ff,stroke:#4f46e5,color:#1e1b4b
   classDef strat fill:#f4f4f5,stroke:#71717a,color:#27272a
-  classDef run fill:#dcfce7,stroke:#15803d,color:#14532d
   classDef exp fill:#fff7ed,stroke:#c2410c,color:#431407
+  classDef done fill:#dcfce7,stroke:#15803d,color:#14532d
+  classDef part fill:#fef3c7,stroke:#b45309,color:#78350f
+  classDef todo fill:#f4f4f5,stroke:#a1a1aa,color:#3f3f46,stroke-dasharray:4 3
   P1["MessyMem"]:::paper
   P2["MessyNav"]:::paper
   P3["OCC4M"]:::paper
@@ -18,30 +20,30 @@ flowchart LR
   P12["MIRA, Astra on RoboMME"]:::paper
   P13["GEMA"]:::paper
   P14["Go2 scene-graph study"]:::paper
-  S0["GraphRAG time-aware vs BM25, dense, hybrid, temporal (running)"]:::run
-  S1["memory ablation: scene graph / + analyzer / + keyframes / full"]:::strat
-  S2["keep source frames vs rewrite; evidence-gated writes; routine reversal"]:::strat
-  S3["EEF-origin pointmap encoder vs RGB-only pi0.5"]:::strat
-  S4["gripper-frame state/actions vs joint space"]:::strat
-  S5["mask on vs off; zero-shot vs fine-tuned on flat-mount demos"]:::strat
-  S6["persistent object tracks vs stateless re-detection; containment"]:::strat
-  S7["shared memory: none / objects / objects + task ledger"]:::strat
-  S8["fixed allocation vs discussion with robot resumes vs peer negotiation"]:::strat
-  S9["capability-filtered retrieval; per-body can/should labels"]:::strat
-  S10["replan every step vs progress-triggered vs completion detector"]:::strat
-  S11["facts in prompt vs generated reference vs none"]:::strat
-  S12["code-agent executive vs fixed primitives; graph diff"]:::strat
-  S13["per-stage failure attribution"]:::strat
-  EM["E-Mem retrieval: hit@k, MRR, stale-above-gold"]:::exp
-  E1["E1 depth for the policy: closed-loop task success"]:::exp
-  E2["E2 flat-mount transfer: task success"]:::exp
-  E3["E3 object memory: ID switches, position error, PRA"]:::exp
-  E4["E4 cross-robot continuation: completion, repeated work"]:::exp
-  E5["E5 coordination: completion, conflicts"]:::exp
-  E6["E6 capability-aware sharing: capability violations"]:::exp
-  E7["E7 planner calls: success vs VLM cost"]:::exp
-  E8["E8 memory to policy: task success"]:::exp
-  E9["E9 adaptation cost: graph diff, KDLoop budget"]:::exp
+  S0["GraphRAG time-aware vs BM25, dense, hybrid, temporal<br/><i>DONE: benchmarked 2026-11-11, held-out + scale, Neo4j</i>"]:::done
+  S1["memory ablation: scene graph / + analyzer / + keyframes / full<br/><i>PARTIAL: scene graph, analyzer, keyframes built; ablation not run</i>"]:::part
+  S2["keep source frames vs rewrite; evidence-gated writes; routine reversal<br/><i>PARTIAL: source frames + provenance kept; trust-gated supersession on unmerged #61/e2e; no rewrite comparison or routine reversal</i>"]:::part
+  S3["EEF-origin pointmap encoder vs RGB-only pi0.5<br/><i>NOT STARTED: no pointmap encoder; depth3 vs pointmap undecided (#70)</i>"]:::todo
+  S4["gripper-frame state/actions vs joint space<br/><i>NOT STARTED</i>"]:::todo
+  S5["mask on vs off; zero-shot vs fine-tuned on flat-mount demos<br/><i>NOT STARTED</i>"]:::todo
+  S6["persistent object tracks vs stateless re-detection; containment<br/><i>PARTIAL: persistent tracks + association on main; no stateless baseline or containment eval</i>"]:::part
+  S7["shared memory: none / objects / objects + task ledger<br/><i>PARTIAL: shared memory + task ledger built; none / objects / +ledger ablation not run</i>"]:::part
+  S8["fixed allocation vs discussion with robot resumes vs peer negotiation<br/><i>PARTIAL: legacy fixed allocation, resumes, decentralized claim/lease; no discussion or negotiation</i>"]:::part
+  S9["capability-filtered retrieval; per-body can/should labels<br/><i>PARTIAL: body-scoped facts, affordances, capability checks; no capability-filtered retrieval</i>"]:::part
+  S10["replan every step vs progress-triggered vs completion detector<br/><i>PARTIAL: replan-every-step loop only; no progress trigger or completion detector</i>"]:::part
+  S11["facts in prompt vs generated reference vs none<br/><i>NOT STARTED as a comparison (prompt development only, e2e branch)</i>"]:::todo
+  S12["code-agent executive vs fixed primitives; graph diff<br/><i>PARTIAL: code-as-policy fallback merged (#53, execution OFF) + graph_diff; no KDLoop, not compared</i>"]:::part
+  S13["per-stage failure attribution<br/><i>PARTIAL: per-stage outcomes in coffee collector (unmerged); no cross-robot attribution</i>"]:::part
+  EM["E-Mem retrieval: hit@k, MRR, stale-above-gold<br/><i>DONE (synthetic lab bench): scale GraphRAG hit@1 0.85 / MRR 0.86 / stale 0.09 vs BM25 0.38 / 0.54 / 0.45</i>"]:::done
+  E1["E1 depth for the policy: closed-loop task success<br/><i>NOT RUN</i>"]:::todo
+  E2["E2 flat-mount transfer: task success<br/><i>NOT RUN</i>"]:::todo
+  E3["E3 object memory: ID switches, position error, PRA<br/><i>NOT RUN</i>"]:::todo
+  E4["E4 cross-robot continuation: completion, repeated work<br/><i>NOT RUN (symbolic takeover protocol tests only)</i>"]:::todo
+  E5["E5 coordination: completion, conflicts<br/><i>NOT RUN (symbolic concurrency tests only)</i>"]:::todo
+  E6["E6 capability-aware sharing: capability violations<br/><i>NOT RUN</i>"]:::todo
+  E7["E7 planner calls: success vs VLM cost<br/><i>NOT RUN</i>"]:::todo
+  E8["E8 memory to policy: task success<br/><i>NOT RUN</i>"]:::todo
+  E9["E9 adaptation cost: graph diff, KDLoop budget<br/><i>NOT RUN (graph_diff exists, no KDLoop budget)</i>"]:::todo
   P1 --> S0
   P1 --> S1
   P10 --> S2
@@ -74,3 +76,7 @@ flowchart LR
   S10 --> E7
   S11 --> E8
   S12 --> E9
+  L0["Status as of 2026-11-12 (main 1e24017 + named branches); see paper_strategies_status.md"]:::paper
+  L1["done"]:::done
+  L2["partly implemented"]:::part
+  L3["not started / not run"]:::todo
