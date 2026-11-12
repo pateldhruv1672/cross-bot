@@ -111,6 +111,15 @@ try:
                 rec = {"roll_deg": roll, "pos_err_mm": round(1000 * float(e), 1), "rot_err_deg": round(math.degrees(float(r)), 2),
                        "pre_pos_err_mm": round(1000 * float(e_pre), 1), "q_deg": np.degrees(ctl[s].q()[ctl[s].arm_idx]).round(1).tolist()}
                 rec["reached"] = bool(e <= POS_TOL and math.degrees(r) <= ROT_TOL)
+                if name.startswith("button_") and rec["reached"]:   # press: drive the closed fingertips 16 mm lower
+                    lab = name[len("button_"):]
+                    for _ in range(a.updates):
+                        ctl[s].step(p - np.array([0, 0, 0.016]), q); app.update()
+                    dz, pressed = cs.button_states(stage, "/World/Magnifica/asset")[lab]
+                    rec["press"] = {"displacement_mm": round(1000 * dz, 2), "pressed": bool(pressed)}
+                    for _ in range(a.updates // 2):
+                        ctl[s].step(p, q); app.update()
+                    rec["press"]["released_mm"] = round(1000 * cs.button_states(stage, "/World/Magnifica/asset")[lab][0], 2)
                 if best is None or (rec["reached"], -rec["pos_err_mm"]) > (best["reached"], -best["pos_err_mm"]):
                     best = rec
             res[name][s] = best
