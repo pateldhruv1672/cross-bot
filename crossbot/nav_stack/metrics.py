@@ -119,12 +119,13 @@ def scan_stream_stats(header_stamps, receive_times):
     if len(s) != len(r):
         raise ValueError("one receive time per stamp required")
     if len(s) < 2:
-        return {"messages": int(len(s)), "rate_hz": None, "max_gap_s": None, "gaps_over_0p5s": None, "lag_p50_s": None,
+        return {"messages": int(len(s)), "rate_hz": None, "max_gap_s": None, "gap_p99_s": None, "gaps_over_0p5s": None, "lag_p50_s": None,
                 "lag_p95_s": None, "lag_max_s": None}
     gaps = np.diff(s)
     lag = r - s
     span = float(s[-1] - s[0])
     return {"messages": int(len(s)), "rate_hz": round((len(s) - 1) / span, 2) if span > 0 else None,
-            "max_gap_s": round(float(gaps.max()), 3), "gaps_over_0p5s": int((gaps > 0.5).sum()),
+            "max_gap_s": round(float(gaps.max()), 3), "gap_p99_s": round(float(np.percentile(gaps, 99)), 3),
+            "gaps_over_0p5s": int((gaps > 0.5).sum()),
             "lag_p50_s": round(float(np.median(lag)), 3), "lag_p95_s": round(float(np.percentile(lag, 95)), 3),
             "lag_max_s": round(float(lag.max()), 3)}

@@ -18,8 +18,7 @@ from lifecycle_msgs.msg import Transition
 
 from .profiles import REPO, profile
 
-NAV2_NODES = ["controller_server", "smoother_server", "planner_server", "behavior_server", "velocity_smoother",
-              "bt_navigator", "waypoint_follower"]
+from .params import NAV2_NODES  # noqa: E402  (single definition, importable without ROS)
 
 
 def _bool(s: str) -> bool:
@@ -91,7 +90,10 @@ def _setup(context, robot: str):
             Node(package="nav2_waypoint_follower", executable="waypoint_follower", name="waypoint_follower", output="log",
                  parameters=[nav, common]),
             Node(package="nav2_velocity_smoother", executable="velocity_smoother", name="velocity_smoother", output="log",
-                 parameters=[nav, common], remappings=[("cmd_vel", "cmd_vel_nav"), ("cmd_vel_smoothed", topics["cmd_vel"])]),
+                 parameters=[nav, common], remappings=[("cmd_vel", "cmd_vel_nav")]),
+            # last stage before the robot: zero velocity while /scan is stale (params.SCAN_STALE_STOP_S)
+            Node(package="nav2_collision_monitor", executable="collision_monitor", name="collision_monitor", output="log",
+                 parameters=[nav, common], remappings=[("cmd_vel", topics["cmd_vel"])]),
             # started after the servers have been discovered: under DDS load (20k-point clouds, RViz) an early
             # change_state call to a just-started server once lost its response and aborted the whole bring-up
             TimerAction(period=float(g("lifecycle_delay")), actions=[
@@ -111,6 +113,7 @@ def _world_process(robot, g, topics, lidar_frame):
            "-p", f"robot:={robot}", "-p", f"seed:={g('seed')}",
            "-p", f"start_x:={g('start_x')}", "-p", f"start_y:={g('start_y')}", "-p", f"start_yaw:={g('start_yaw')}",
            "-p", f"real_time_factor:={g('real_time_factor')}",
+           "-p", f"cloud_dropout:={g('cloud_dropout') or 'none'}",
            "-p", f"cloud_topic:={topics['cloud']}", "-p", f"imu_topic:={topics['imu']}",
            "-p", f"odom_topic:={topics['odom']}", "-p", f"cmd_vel_topic:={topics['cmd_vel']}", "-p", f"lidar_frame:={lidar_frame}"]
     env = dict(os.environ)
@@ -140,6 +143,7 @@ def generate(robot: str) -> LaunchDescription:
         ("start_y", "1.0", "Test world start y [m]."),
         ("start_yaw", "0.0", "Test world start yaw [rad]."),
         ("real_time_factor", "1.0", "Test world speed relative to wall time."),
+        ("cloud_dropout", "", "Test world only: 't0,duration' sim seconds without lidar clouds (fail-safe test)."),
         ("lifecycle_delay", "5.0", "Seconds before the Nav2 lifecycle manager starts bringing the servers up."),
     ]
     ld = [DeclareLaunchArgument(n, default_value=d, description=h) for n, d, h in args]

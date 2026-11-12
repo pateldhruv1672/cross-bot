@@ -79,6 +79,7 @@ def main(argv=None):
     ap.add_argument("--rviz", action="store_true", help="show each run in RViz (needs DISPLAY)")
     ap.add_argument("--map-start", default="", help="x,y,yaw lab pose where mapping starts (default 1,1,0)")
     ap.add_argument("--mapping-only", action="store_true", help="skip the localization phase")
+    ap.add_argument("--cloud-dropout", default="", help="t0,duration: test-world lidar dropout in sim seconds (stop-on-stale-scan test)")
     a = ap.parse_args(argv)
     busy = subprocess.run(["pgrep", "-f", "crossbot.nav_stack.world_node"], capture_output=True, text=True).stdout.split()
     if busy:
@@ -86,7 +87,7 @@ def main(argv=None):
     outdir = Path(a.out) if a.out else REPO / "runs" / "nav2" / time.strftime("%Y%m%d_%H%M%S")
     outdir.mkdir(parents=True, exist_ok=True)
     summary = {}
-    extra = ["rviz:=true"] if a.rviz else []
+    extra = (["rviz:=true"] if a.rviz else []) + ([f"cloud_dropout:={a.cloud_dropout}"] if a.cloud_dropout else [])
     map_start = tuple(float(v) for v in a.map_start.split(",")) if a.map_start else MAP_START
     for r in a.robots:
         prefix = outdir / f"{r}_map"

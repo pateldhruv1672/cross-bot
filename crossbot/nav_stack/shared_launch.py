@@ -39,11 +39,11 @@ def setup(context):
         packages={"controller_server":"nav2_controller","smoother_server":"nav2_smoother",
                   "planner_server":"nav2_planner","behavior_server":"nav2_behaviors",
                   "bt_navigator":"nav2_bt_navigator","waypoint_follower":"nav2_waypoint_follower",
-                  "velocity_smoother":"nav2_velocity_smoother"}
+                  "velocity_smoother":"nav2_velocity_smoother","collision_monitor":"nav2_collision_monitor"}
         for name,pkg in packages.items():
             remap=[]
             if name in ("controller_server","behavior_server"): remap=[("cmd_vel","cmd_vel_nav")]
-            if name=="velocity_smoother": remap=[("cmd_vel","cmd_vel_nav"),("cmd_vel_smoothed",f"/{r}/cmd_vel")]
+            if name=="velocity_smoother": remap=[("cmd_vel","cmd_vel_nav")]  # -> <r>/cmd_vel_smoothed -> collision_monitor -> <r>/cmd_vel
             acts.append(Node(package=pkg,executable=name,name=name,namespace=r,
                               parameters=[path],remappings=remap,output="log"))
         acts.append(TimerAction(period=5.,actions=[Node(package="nav2_lifecycle_manager",executable="lifecycle_manager",

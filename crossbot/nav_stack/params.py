@@ -29,6 +29,13 @@ SLAM_TF_POSTDATE_S = 0.5
 # >= 0.86 sim s over the relayed laptop link. restamp_tf stamps the (slowly varying) map->odom correction with
 # now + transform_timeout instead, so Nav2 is not starved by scan gaps; mission.py reports the scan gaps it hides.
 CONTROL_TF_TOLERANCE_S = 0.3
+# restamp_tf keeps map->odom fresh even when no scan arrives, so it would hide a scan dropout (live6: >= 0.86 sim s).
+# Fail-safe: Nav2's collision_monitor sits between the velocity smoother and the robot and publishes zero velocity
+# while /scan is older than this (stamp age against the node clock, so gaps AND lag count). Equals the SLAM post-date.
+SCAN_STALE_STOP_S = 0.5
+# lifecycle-managed Nav2 servers (launch_desc / shared_launch)
+NAV2_NODES = ["controller_server", "smoother_server", "planner_server", "behavior_server", "velocity_smoother", "collision_monitor",
+              "bt_navigator", "waypoint_follower"]
 GLOBAL_WINDOW_M = 30   # global costmap window [m], robot-centred; larger than the coffee lab (12.8 x 6.7 m)
 
 
@@ -207,9 +214,27 @@ def nav2(p: Dict[str, Any]) -> Dict[str, Any]:
                                  "max_accel": [float(a) for a in lim["acc"]], "max_decel": [-float(a) for a in lim["acc"]],
                                  "odom_topic": "/odometry/filtered", "odom_duration": 0.1, "deadband_velocity": [0.0, 0.0, 0.0],
                                  "velocity_timeout": 1.0}),
+        "collision_monitor": rp(_collision_monitor(p)),
         "map_saver": rp({"save_map_timeout": 5.0, "free_thresh_default": 0.25, "occupied_thresh_default": 0.65,
                          "map_subscribe_transient_local": True}),
     }
+
+
+def _collision_monitor(p: Dict[str, Any]) -> Dict[str, Any]:
+    """Stop-on-stale-scan guard (and a footprint-sized stop zone). cmd_vel_smoothed -> collision_monitor -> cmd_vel."""
+    margin = 0.05
+    if "footprint" in p:
+        fp = [[round(x + (margin if x > 0 else -margin), 3), round(y + (margin if y > 0 else -margin), 3)] for x, y in p["footprint"]]
+        zone = {"type": "polygon", "points": str(fp)}
+    else:
+        zone = {"type": "circle", "radius": round(float(p["robot_radius"]) + margin, 3)}
+    return {"base_frame_id": BASE, "odom_frame_id": "odom", "cmd_vel_in_topic": "cmd_vel_smoothed", "cmd_vel_out_topic": "cmd_vel",
+            "state_topic": "collision_monitor_state", "transform_tolerance": CONTROL_TF_TOLERANCE_S,
+            "source_timeout": SCAN_STALE_STOP_S, "base_shift_correction": True, "stop_pub_timeout": 2.0,
+            "polygons": ["FootprintStop"],
+            "FootprintStop": {**zone, "action_type": "stop", "min_points": 3, "visualize": False, "enabled": True},
+            "observation_sources": ["scan"],
+            "scan": {"type": "scan", "topic": "/scan", "source_timeout": SCAN_STALE_STOP_S, "enabled": True}}
 
 
 class _NoAliasDumper(yaml.SafeDumper):

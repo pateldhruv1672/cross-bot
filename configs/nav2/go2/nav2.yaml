@@ -161,5 +161,21 @@ velocity_smoother:
     odom_duration: 0.1
     deadband_velocity: [0.0, 0.0, 0.0]
     velocity_timeout: 1.0
+collision_monitor:
+  ros__parameters:
+    base_frame_id: base_footprint
+    odom_frame_id: odom
+    cmd_vel_in_topic: cmd_vel_smoothed
+    cmd_vel_out_topic: cmd_vel
+    state_topic: collision_monitor_state
+    transform_tolerance: 0.3
+    source_timeout: 0.5
+    base_shift_correction: true
+    stop_pub_timeout: 2.0
+    polygons: [FootprintStop]
+    FootprintStop: {type: polygon, points: '[[0.4, 0.205], [0.4, -0.205], [-0.4, -0.205], [-0.4, 0.205]]', action_type: stop, min_points: 3, visualize: false,
+      enabled: true}
+    observation_sources: [scan]
+    scan: {type: scan, topic: /scan, source_timeout: 0.5, enabled: true}
 map_saver:
   ros__parameters: {save_map_timeout: 5.0, free_thresh_default: 0.25, occupied_thresh_default: 0.65, map_subscribe_transient_local: true}

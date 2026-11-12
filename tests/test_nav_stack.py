@@ -183,3 +183,20 @@ def test_slam_restamps_tf_and_scan_gap_stats():
     assert s["messages"] == 5 and s["max_gap_s"] == 1.0 and s["gaps_over_0p5s"] == 1 and s["lag_p50_s"] == 0.05
     assert scan_stream_stats([], [])["max_gap_s"] is None
     with pytest.raises(ValueError): scan_stream_stats([0, 1], [0])
+
+
+def test_collision_monitor_stops_on_stale_scan_for_both_robots():
+    from crossbot.nav_stack.params import NAV2_NODES
+    from crossbot.nav_stack.shared import navigation_params
+    assert "collision_monitor" in NAV2_NODES
+    for r in ROBOTS:
+        n = params.nav2(profile(r))
+        c = n["collision_monitor"]["ros__parameters"]
+        assert c["cmd_vel_in_topic"] == "cmd_vel_smoothed" and c["cmd_vel_out_topic"] == "cmd_vel"
+        assert 0 < c["source_timeout"] <= 0.5 and c["scan"]["source_timeout"] == c["source_timeout"]
+        assert c["observation_sources"] == ["scan"] and c["scan"]["topic"] == "/scan"
+        assert c[c["polygons"][0]]["action_type"] == "stop"
+        # restamped SLAM TF must never outlive the scan guard
+        assert c["source_timeout"] <= params.slam(profile(r), "mapping")["slam_toolbox"]["ros__parameters"]["transform_timeout"]
+        s = navigation_params(r)["collision_monitor"]["ros__parameters"]
+        assert s["scan"]["topic"] == f"/{r}/scan" and s["base_frame_id"] == f"{r}/base_footprint" and s["odom_frame_id"] == f"{r}/odom"
