@@ -54,6 +54,9 @@ from isaacsim.core.experimental.prims import Articulation, XformPrim
 
 OUT = Path(a.out).expanduser().resolve(); OUT.mkdir(parents=True, exist_ok=True)
 LOG = open(OUT / "run_log.jsonl", "a")
+import faulthandler, signal
+_STACKS = open(OUT / "stacks.txt", "a")
+faulthandler.register(signal.SIGUSR1, file=_STACKS, all_threads=True)      # kill -USR1 <pid> dumps every Python stack
 
 
 def log(kind, **kw):
@@ -89,7 +92,7 @@ def kit_log_path():
         return None
 
 
-ERR_PATTERNS = ("out of memory", "OUT_OF_MEMORY", "VK_ERROR", "CUDA error", "cudaError", "device lost", "DEVICE_LOST", "Failed to allocate")
+ERR_PATTERNS = ("PhysX error", "out of memory", "OUT_OF_MEMORY", "VK_ERROR", "CUDA error", "cudaError", "device lost", "DEVICE_LOST", "Failed to allocate")
 
 
 def scan_kit_log(path, start):
@@ -142,6 +145,17 @@ for i in range(a.tables):
     c.rig_nominal = {n: (pos, q) for n, (pp, pos, q) in cps.items()}; c.S = randomize.SceneSampler(cfg, geo)
     c.make_ctl = (lambda o: (lambda path: LocalArm(Articulation(path), XformPrim(f"{path}/gripper/xarm_gripper_base_link"), o)))(off)
     ctxs.append(c)
+# GPU broadphase capacities: 8 tables overflow the PhysX defaults (build_v1: totalAggregatePairsCapacity needed 1053,
+# foundLostAggregatePairsCapacity 1420 -> "the simulation will miss interactions"). Raised with large headroom.
+from pxr import PhysxSchema
+_psa = PhysxSchema.PhysxSceneAPI.Apply(stage.GetPrimAtPath("/World/physicsScene"))
+PHYSX_GPU = {"gpuTotalAggregatePairsCapacity": 1 << 15, "gpuFoundLostAggregatePairsCapacity": 1 << 15, "gpuFoundLostPairsCapacity": 1 << 20,
+             "gpuMaxRigidContactCount": 1 << 21, "gpuMaxRigidPatchCount": 1 << 19}
+_psa.CreateGpuTotalAggregatePairsCapacityAttr().Set(PHYSX_GPU["gpuTotalAggregatePairsCapacity"])
+_psa.CreateGpuFoundLostAggregatePairsCapacityAttr().Set(PHYSX_GPU["gpuFoundLostAggregatePairsCapacity"])
+_psa.CreateGpuFoundLostPairsCapacityAttr().Set(PHYSX_GPU["gpuFoundLostPairsCapacity"])
+_psa.CreateGpuMaxRigidContactCountAttr().Set(PHYSX_GPU["gpuMaxRigidContactCount"])
+_psa.CreateGpuMaxRigidPatchCountAttr().Set(PHYSX_GPU["gpuMaxRigidPatchCount"])
 # floor under all tables, overview camera for the window
 span = np.ptp(np.array(offsets)[:, :2], axis=0) + np.array([4.0, 4.0])
 UsdGeom.XformCommonAPI(stage.GetPrimAtPath("/World/Floor")).SetScale(Gf.Vec3f(float(span[0]), float(span[1]), 0.02))
@@ -195,29 +209,31 @@ def home_all(eps):
 
 # ------------------------------------------------------------------------------------------------ stage 1: build check
 if a.stage == "build":
-    eps = {}
+    log("phase", name="reset_tables"); eps = {}
     for c in ctxs:
         install(c)
         sc = c.S.sample(config.Job("press_button", "one_cup", 7000 + c.i, "train"))
         c.build_sc = sc if "error" not in sc else None
         if c.build_sc:
             c.T.reset(sc, {n: rg.path for n, rg in c.rigs.items()}, c.rig_nominal, lights=(c.i == 0))
-    tl.play(); app.update(); app.update()
+    log("phase", name="play"); tl.play(); app.update(); app.update()
+    log("phase", name="episodes")
     for c in ctxs:
         install(c); eps[c.i] = CL.Episode(config.Job("press_button", "power", 0, "train"), {"objects": [], "goal": {}}, None)
-    home_all(eps)
+    home_all(eps); log("phase", name="home_set", mem=meminfo())
     step_ms, render_ms, fetch_ms, got = [], [], [], None
     for k in range(240):
+        if k % 15 == 0:
+            log("tick", k=k, last_step_ms=round(step_ms[-1], 1) if step_ms else None, last_render_ms=round(render_ms[-1], 1) if render_ms else None, mem=meminfo())
         for c in ctxs:
             for s, (q, g) in eps[c.i].tgt.items():
                 eps[c.i].ctl[s].apply(q, g)
         t0 = time.perf_counter(); SimulationManager.step(steps=1); dt_ = (time.perf_counter() - t0) * 1e3
-        if k >= 120:
-            step_ms.append(dt_)
+        step_ms.append(dt_)
         if k % CL.SUB == 0:
             t0 = time.perf_counter(); RenderingManager.render(); dt_ = (time.perf_counter() - t0) * 1e3
+            render_ms.append(dt_)
             if k >= 120:
-                render_ms.append(dt_)
                 t0 = time.perf_counter(); got = sum(rg.fetch() is not None for c in ctxs for rg in c.rigs.values()); fetch_ms.append((time.perf_counter() - t0) * 1e3)
     from omni.physx import get_physx_interface
     place = []
@@ -235,7 +251,8 @@ if a.stage == "build":
     shot = screenshot("build_overview.png")
     kit_off, hits = scan_kit_log(KIT_LOG, kit_off)
     pct = lambda v, q: round(float(np.percentile(v, q)), 1) if v else None
-    log("build_check", mem=meminfo(), physics_step_ms={"p50": pct(step_ms, 50), "p95": pct(step_ms, 95)}, render_ms={"p50": pct(render_ms, 50), "p95": pct(render_ms, 95), "n": len(render_ms)},
+    log("build_check", mem=meminfo(), physics_gpu_capacities=PHYSX_GPU, physics_step_ms={"p50": pct(step_ms[120:], 50), "p95": pct(step_ms[120:], 95), "first": [round(v, 1) for v in step_ms[:3]]},
+        render_ms={"p50": pct(render_ms[8:], 50), "p95": pct(render_ms[8:], 95), "first": [round(v, 1) for v in render_ms[:3]], "n": len(render_ms)},
         fetch_all_rigs_ms={"p50": pct(fetch_ms, 50), "p95": pct(fetch_ms, 95)}, rigs_ready_last=got, placement=place, screenshot=shot, kit_log=KIT_LOG, kit_errors=hits[:20], kit_error_count=len(hits))
     t_end = time.time() + a.hold_s
     while time.time() < t_end:
@@ -310,7 +327,7 @@ for b in range(a.start_batch, a.start_batch + a.batches):
         c.T.reset(sc, {n: rg.path for n, rg in c.rigs.items()}, c.rig_nominal, lights=False)
         scs[c.i], jobs[c.i], fills[c.i] = sc, j, fill
     lighting = scs[min(scs)]["lighting"]; ctxs[0].T.apply_lighting(lighting)      # ONE stage-wide light per batch
-    tl.play(); app.update(); app.update()
+    log("phase", name="batch_play", batch=b); tl.play(); app.update(); app.update()
     eps, gls, writers, results = {}, {}, {}, {}
     for c in ctxs:
         if c.i not in scs:
@@ -324,7 +341,7 @@ for b in range(a.start_batch, a.start_batch + a.batches):
                            "layout_id": c.layout["id"], "machine_pose_local": {"x": c.layout["pose"][0], "y": c.layout["pose"][1], "facing_deg": c.layout["pose"][2]},
                            "layout_precheck": c.layout.get("precheck"), "scheduler": "cooperative greenlets: one physics step + one render per tick for all tables; planner calls pause sim time for every table",
                            "lighting_applied": lighting, "lighting_note": "stage-wide dome/key light shared by all tables: this batch applied table %d's draw; scene.lighting of other tables NOT applied" % min(scs),
-                           "fill_override": fills[c.i]},
+                           "fill_override": fills[c.i], "physx_gpu_capacities": PHYSX_GPU},
             "table_id": c.i, "table_offset_world_m": c.offset.tolist(), "setup_sha256_lf": SETUP_SHA_LF, "code": CODE,
             "split_group": MT.split_group(j.seed, c.layout["id"]), "scene_seed": j.seed,
             "skill": {"task": j.task, "variant": j.variant, "name": SKILL_NAME.get(j.variant, "press_button(%s)" % j.variant) if j.task == "press_button" or j.variant in SKILL_NAME else j.variant},
@@ -361,7 +378,7 @@ for b in range(a.start_batch, a.start_batch + a.batches):
         t0 = time.perf_counter(); SimulationManager.step(steps=1); step_ms.append((time.perf_counter() - t0) * 1e3); tick += 1
         if tick % CL.SUB == 0 and any(eps[i].w is not None for i in vals):
             t0 = time.perf_counter(); RenderingManager.render(); render_ms.append((time.perf_counter() - t0) * 1e3)
-        if tick % 240 == 0:
+        if tick % 120 == 0:
             m = meminfo(); mem_min = min(mem_min, m["avail_gib"])
             log("tick", batch=b, tick=tick, alive=sorted(alive), mem=m, render_ms_p50=round(float(np.median(render_ms[-32:])), 1) if render_ms else None,
                 round_ms_p50=round(float(np.median(round_ms[-240:])), 1))
