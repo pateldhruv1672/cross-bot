@@ -1,0 +1,1934 @@
+{
+ "generatedAt": 1794526177324,
+ "generatedBy": "Mana chat 001794524957955a802436fc38149f683d5 (workstream cup_alternatives)",
+ "scope": "Read-only catalogue + geometry/physics audit on sandbox CPU. No Isaac, cuRobo or GPU launch; no source/worktree changes to active branches; no uploads.",
+ "catalogue": {
+  "space": "nvidia/simready-central",
+  "space_revision": "1b50edd435f5290e27bba9d776a39fdb798cf732",
+  "host": "https://nvidia-simready-central.hf.space",
+  "api": "GET /search (description, bbox filters, return_vision_generated_metadata); index run 20261020-a3cb7f2-captions, 3,599 assets per search_fields.yaml",
+  "queries": [
+   "coffee cup",
+   "paper coffee cup",
+   "drinking cup",
+   "mug",
+   "espresso cup",
+   "tea cup",
+   "plastic cup",
+   "cup",
+   "disposable cup",
+   "tumbler",
+   "glass cup",
+   "to go cup",
+   "+ size-filtered (z 75-106 mm, x/y <= 85 mm): cup, tumbler, drinking glass, mug, coffee cup, paper cup, metal cup, ceramic cup, plastic cup, beaker, container open top"
+  ],
+  "unique_hits": 222,
+  "cup_like_hits_inspected": 32,
+  "source_repos": {
+   "nvidia/simready-assets": "653d91e182011f357cf1644013cc94ddf194d349",
+   "PalatialSim/palatial-nv-asset-library": "69a87329036cec0440403351c12230970c4e67d8",
+   "ForgeCAD/simready-assets": "0573053fa2c9174ca2a4678a462ec4dfd3035d59"
+  }
+ },
+ "station_reference": {
+  "source": "Spark ~/Dhruv/wt/cup-size-variants @6c1c73d (read-only): tools/envs/coffee_station.py MAGNIFICA, configs/datagen/machine_collision_D00154.json, tools/datagen/collect.py SPOUT_PROFILE/SIDE_TCP_MIN_M/SPOUT_GRASP_FRAC, crossbot/datagen/objects.py GRIPPER_MAX_OPEN_M; docs cup_size_variants_6c1c73d.md",
+  "drip_top_to_outlet_bottom_mm": 134.6,
+  "mesh_hull_rise_mm": "~4 (3.3-6.9 ramp, spawn_height finding)",
+  "slide_drop_mm": 20,
+  "in_slot_profile": "cup axis 14 mm out from body, 4 mm away from wand; outlet 14.6 mm off axis; brew tol 22 mm",
+  "gripper_open_gap_mm": 84,
+  "opening_rule_mm": "width <= 72 (12 mm total clearance)",
+  "side_tcp": "max(0.75 H, 66 mm), fingers +-17 mm",
+  "D00864_1.00x_baseline": {
+   "H_mm": 100.2,
+   "rim_outer_d_mm": 75.1,
+   "vertical_slide_margin_mm": 1.6,
+   "body_clearance_mm": 13.3,
+   "wand_clearance_mm": 41.8,
+   "outlet_inside_rim_at_22mm_tol_mm": 14.4,
+   "usable_full_ml": 252.2
+  },
+  "estimate_method": "vertical/body/wand clearances are deltas against the reported D00864 1.00x planner values (same in-slot profile, same sphere overshoot assumed); NOT planner runs."
+ },
+ "candidates": {
+  "D00512": {
+   "rank": 1,
+   "verdict": "RECOMMENDED primary candidate (pending coordinated fixture/manipulation validation)",
+   "kind": "handleless tapered stainless-steel drinking cup, open top",
+   "native_hollow_collider": "yes: 104 convexHull prims; collider union is open (axis ray hits only the floor at 1.8 mm); collider inner radius within 0.3-1.2 mm of visual inner wall, outer within 0.3-0.6 mm; valid on CPU and GPU PhysX (convex hulls)",
+   "physics_authored": {
+    "mass_kg": 0.224,
+    "density_kg_m3": 7900,
+    "com_m": [
+     4.24e-05,
+     -1.86e-05,
+     0.0503
+    ],
+    "diag_inertia": [
+     0.00016,
+     0.0003006,
+     0.0003012
+    ],
+    "static_friction": 0.5,
+    "dynamic_friction": 0.4,
+    "restitution": 0.5,
+    "combine": "average",
+    "contactOffset_m": 0.002,
+    "restOffset_m": 0.0
+   },
+   "concerns": [
+    "Authored mass 224 g vs 150 g implied by shell volume 19.0 ml x 7900 kg/m3; scan wall ~1.2-1.3 mm (real stainless tumblers are thinner/lighter). Provider validation FET_004_PHYSX (com.nvidia.simready.RB.MB.001 mass) FAILED. Mass must be pre-registered (provider value as-is recommended), not tuned.",
+    "Provider validation FET_000_PHYSX and FET_100_ISAAC failed; FET_003_PHYSX (colliders) passed; provider benchmark ground_drop/slope_drop pass in Isaac 6.1 PhysX; grasp_and_lift SKIPPED (no grasp identifiers). Physics-ready NOT established by badge.",
+    "Metal/reflective dark-grey visuals: task/perception distribution change vs white paper cup; not the real lab cup.",
+    "restitution 0.5 average-combined; contactOffset 2 mm / restOffset 0 differ from D00864 derived colliders: spawn-height rule must use these offsets."
+   ],
+   "source": {
+    "catalogue_hit_url": "https://huggingface.co/datasets/PalatialSim/palatial-nv-asset-library/blob/69a87329036cec0440403351c12230970c4e67d8/D00512/simready_usd/D00512.usd",
+    "repo": "PalatialSim/palatial-nv-asset-library",
+    "revision": "69a87329036cec0440403351c12230970c4e67d8",
+    "folder": "D00512",
+    "root_usd": "D00512/simready_usd/D00512.usd",
+    "resolve_url": "https://huggingface.co/datasets/PalatialSim/palatial-nv-asset-library/resolve/69a87329036cec0440403351c12230970c4e67d8/D00512/simready_usd/D00512.usd",
+    "root_usd_sha256": "57e68a405fadf95c8be00a1944827f12ec03f55f44fe38b63df982ece50375a4",
+    "package_total_bytes": 28547362,
+    "downloaded_files_sha256": {
+     "D00512/.metadata/D00512_benchmark.json": "936a4c3192581beecca3972068206d5fcb16f832e29751cb86ff282fb914ebc9",
+     "D00512/.metadata/D00512_validation.json": "2051775c708690329c92be96474f8dad81059ba319b8d7fe43d876cfa574ba07",
+     "D00512/.metadata/com.nvidia.simready.conformance.Package@1.0.0.json": "53d2cdc5ce01d5d200762c7c18d846c56ec21320abc71b25fee50ddbadf58f63",
+     "D00512/.metadata/com.nvidia.simready.packaging.bom.json": "0d12f3457bd9763dc13d06c7297c16c5ae0dbd5932aba6b1f792cdb7ab772613",
+     "D00512/com.nvidia.simready.packaging.json": "bea8317c8266121bc2a55d5b54bcd8bcc9096dae193e600d51c4b2428bf54407",
+     "D00512/simready_usd/.thumbs/256x256/D00512.usd.png": "c73ed897aec90f7117279b7b3a214f0fd8f38d0a9e11afcc9a4b502ca1f52a60",
+     "D00512/simready_usd/D00512.usd": "57e68a405fadf95c8be00a1944827f12ec03f55f44fe38b63df982ece50375a4"
+    },
+    "local": "/workspace/crossbot/assets/alternatives/PalatialSim__palatial-nv-asset-library/69a87329036c/D00512",
+    "caption": "Brushed silver tapered metal drinking cup"
+   },
+   "licence": {
+    "license": "cc-by-4.0",
+    "package_id": "simready.hf.PalatialSim.palatial-nv-asset-library.D00512.2026.10.13_00"
+   },
+   "measured": {
+    "metersPerUnit": 1.0,
+    "upAxis": "Z",
+    "collider_approximations": [
+     "convexHull"
+    ],
+    "n_collision_prims": 104,
+    "authored_body": {
+     "physics:mass": 0.2240000069141388,
+     "physics:centerOfMass": [
+      4.2426021536812186e-05,
+      -1.8644654119270854e-05,
+      0.050278980284929276
+     ],
+     "physics:diagonalInertia": [
+      0.00016002319171093404,
+      0.00030060086282901466,
+      0.0003011726657859981
+     ],
+     "physics:principalAxes": [
+      -0.4830401539802551,
+      0.5156431198120117,
+      0.48423513770103455,
+      0.5160433053970337
+     ],
+     "physics:density": 7900.0
+    },
+    "height_m": 0.09804981196066365,
+    "base_z_m": 0.0,
+    "floor_above_base_m": 0.0018403513836635355,
+    "open_top": true,
+    "rim_outer_d_m": 0.06753025078775798,
+    "rim_inner_d_m": 0.058412143126659585,
+    "base_outer_d_m": 0.04598854207134073,
+    "max_outer_d_m": 0.06781484151568418,
+    "side_grasp": {
+     "tcp_above_base_m": 0.07353735897049773,
+     "finger_band_m": [
+      0.056537358970497734,
+      0.09053735897049774
+     ],
+     "finger_top_above_rim_m": 0.0,
+     "width_at_tcp_m": 0.060158488750912786,
+     "max_width_in_band_m": 0.0630198273159455,
+     "clearance_per_side_open_m": 0.01049008634202725
+    },
+    "brim_volume_ml": 198.83981007290848,
+    "fill_variants": {
+     "empty": {
+      "fillFraction": 0.0,
+      "volume_ml": 0.0,
+      "level_z_m": null,
+      "headspace_below_brim_m": null,
+      "payload_mass_kg": 0.2240000069141388,
+      "payload_com_m": [
+       4.2426021536812186e-05,
+       -1.8644654119270854e-05,
+       0.050278980284929276
+      ],
+      "principal_inertia": [
+       0.00016002319171093412,
+       0.0003006008628290146,
+       0.0003011726657859981
+      ]
+     },
+     "half": {
+      "fillFraction": 0.5,
+      "volume_ml": 85.79710492595584,
+      "level_z_m": 0.052040887408135256,
+      "headspace_below_brim_m": 0.04600892455252839,
+      "payload_mass_kg": 0.3097971118400946,
+      "payload_com_m": [
+       4.160617904417577e-05,
+       -7.348024645611218e-06,
+       0.04432391666122841
+      ],
+      "principal_inertia": [
+       0.00018400430006688975,
+       0.0003586215785369127,
+       0.0003591933765405362
+      ]
+     },
+     "full": {
+      "fillFraction": 1.0,
+      "volume_ml": 171.4412525557209,
+      "level_z_m": 0.08796898573907871,
+      "headspace_below_brim_m": 0.010080826221584932,
+      "payload_mass_kg": 0.3954412594698597,
+      "payload_com_m": [
+       4.1142602415206545e-05,
+       -9.60391097522075e-07,
+       0.04996756343426899
+      ],
+      "principal_inertia": [
+       0.00021663525036804302,
+       0.0004296686689779153,
+       0.00043024023741097426
+      ]
+     }
+    },
+    "usable_full_volume_ml": 173.03454021731758
+   },
+   "profile_mm_z_inner_outer": [
+    [
+     2.34,
+     19.75,
+     23.11
+    ],
+    [
+     7.13,
+     21.29,
+     23.71
+    ],
+    [
+     11.92,
+     21.83,
+     24.18
+    ],
+    [
+     16.71,
+     22.32,
+     24.67
+    ],
+    [
+     21.5,
+     22.84,
+     25.15
+    ],
+    [
+     26.29,
+     23.35,
+     25.64
+    ],
+    [
+     31.08,
+     23.87,
+     26.11
+    ],
+    [
+     35.87,
+     24.39,
+     26.58
+    ],
+    [
+     40.66,
+     24.9,
+     27.04
+    ],
+    [
+     45.45,
+     25.36,
+     27.51
+    ],
+    [
+     50.24,
+     25.81,
+     27.96
+    ],
+    [
+     55.03,
+     26.25,
+     28.42
+    ],
+    [
+     59.83,
+     26.69,
+     28.86
+    ],
+    [
+     64.62,
+     27.1,
+     29.3
+    ],
+    [
+     69.41,
+     27.52,
+     29.72
+    ],
+    [
+     74.2,
+     27.94,
+     30.14
+    ],
+    [
+     78.99,
+     28.34,
+     30.53
+    ],
+    [
+     83.78,
+     28.73,
+     30.93
+    ],
+    [
+     88.57,
+     29.16,
+     31.34
+    ],
+    [
+     93.36,
+     29.43,
+     32.58
+    ]
+   ],
+   "station_fit_estimates": {
+    "vertical_slide_margin_mm_est": 3.8,
+    "body_clearance_mm_est": 17.1,
+    "wand_clearance_mm_est": 45.6,
+    "outlet_inside_inner_rim_mm": 14.6,
+    "outlet_inside_inner_rim_at_22mm_tol_mm": 7.2,
+    "outlet_to_rim_fall_mm": 36.6,
+    "gripper_clearance_per_side_mm": 10.5,
+    "finger_top_above_rim_mm": 0.0,
+    "tip_angle_empty_deg": 24.6
+   }
+  },
+  "dishware_plastic_cup_a01": {
+   "rank": 2,
+   "verdict": "GPU-PhysX-only secondary; not valid on the current CPU multitable backend",
+   "kind": "blue plastic tumbler, round base transitioning to rounded-square (non-axisymmetric) rim, open top",
+   "native_hollow_collider": "GPU only: single render mesh with physics:approximation=sdf (no PhysxSDFMeshCollisionAPI authored, defaults). PhysX SDK docs (PxSDFDesc 5.8): SDF colliders only work with the GPU solver; NVIDIA forum answer: SDF is GPU-only with no CPU support. On CPU PhysX the collider is NOT a validated open cup.",
+   "physics_authored": {
+    "mass_kg": 0.0897,
+    "material_density": 950,
+    "static_friction": 0.4,
+    "dynamic_friction": 0.4,
+    "restitution": 0.4,
+    "contact_offsets": "unauthored (engine defaults)"
+   },
+   "concerns": [
+    "Authored mass 89.7 g vs ~30.5 g from shell volume 32.1 ml x 950 kg/m3 (2.9x).",
+    "Gripper clearance 5.8 mm/side at top of finger band (< 6 mm half of the 12 mm opening rule).",
+    "Non-axisymmetric squircle rim: axisymmetric 30-sphere held model needs regeneration and yaw handling.",
+    "Vertical slide margin ~1.9 mm (estimate), same order as D00864 1.6 mm."
+   ],
+   "source": {
+    "catalogue_hit_url": "https://huggingface.co/datasets/nvidia/simready-assets/blob/653d91e182011f357cf1644013cc94ddf194d349/dishware_plastic_cup_a01/simready_usd/sm_dishware_plastic_cup_a01_01.usd",
+    "repo": "nvidia/simready-assets",
+    "revision": "653d91e182011f357cf1644013cc94ddf194d349",
+    "folder": "dishware_plastic_cup_a01",
+    "root_usd": "dishware_plastic_cup_a01/simready_usd/sm_dishware_plastic_cup_a01_01.usd",
+    "resolve_url": "https://huggingface.co/datasets/nvidia/simready-assets/resolve/653d91e182011f357cf1644013cc94ddf194d349/dishware_plastic_cup_a01/simready_usd/sm_dishware_plastic_cup_a01_01.usd",
+    "root_usd_sha256": "79df885178b2421d0c7f8d71484db4fad2b4b5e803fd0d9a432569dcea818b8b",
+    "package_total_bytes": 50672544,
+    "downloaded_files_sha256": {
+     "dishware_plastic_cup_a01/.metadata/LICENSE.txt": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+     "dishware_plastic_cup_a01/.metadata/com.nvidia.simready.conformance.Package-Candidate@1.0.0.json": "361f7cceeef02bd2902be0ad6191ac7bcebd2a849f0b59c66c00795dc71b4739",
+     "dishware_plastic_cup_a01/.metadata/com.nvidia.simready.conformance.Package@1.0.0.json": "1f0eb73c5207094f0ee22951489d5b67e67e6aaca3765c038175e57433904e69",
+     "dishware_plastic_cup_a01/.metadata/com.nvidia.simready.packaging.bom.json": "9aa9d927b4ea431680709b1eef13f6e444320ba39a05062275addb47f73a0191",
+     "dishware_plastic_cup_a01/.metadata/com.nvidia.simready.root_usds.json": "c4edc4591627cae81893bf48908746111c6b2a4231106202da378a5f475f00dd",
+     "dishware_plastic_cup_a01/com.nvidia.simready.packaging.json": "d39a640c1400c0b4ad6bdadd78e52d98a47b8356700e4b2a50d5c72c7afa4022",
+     "dishware_plastic_cup_a01/simready_usd/.thumbs/256x256/sm_dishware_plastic_cup_a01_01.usd.png": "90b3f6cf0cc7b15a433eb792777635c7baa0ce83cd01f1bbcc21de5bb3142d23",
+     "dishware_plastic_cup_a01/simready_usd/payloads/MuJoCo/disabled.usda": "33299c0b857b78e3ceda62903248cda6b6a2eb0f327a4f167b3971771abeff27",
+     "dishware_plastic_cup_a01/simready_usd/payloads/MuJoCo/enabled.usda": "219350472bc4791656a64cbb78b16dc9817bfcf036e7f66caf39f7c6acf4ec50",
+     "dishware_plastic_cup_a01/simready_usd/payloads/Newton/disabled.usda": "33299c0b857b78e3ceda62903248cda6b6a2eb0f327a4f167b3971771abeff27",
+     "dishware_plastic_cup_a01/simready_usd/payloads/Newton/enabled.usda": "ea649fe95dd271eacd3e416b3411ea61f3047e9295c0ca433a2595a97d9e6f3c",
+     "dishware_plastic_cup_a01/simready_usd/payloads/PhysX/disabled.usda": "33299c0b857b78e3ceda62903248cda6b6a2eb0f327a4f167b3971771abeff27",
+     "dishware_plastic_cup_a01/simready_usd/payloads/PhysX/enabled.usda": "84d6227d1278813dabd30209580040e9a325ac4f0fbcf397251b9bd69f759ec9",
+     "dishware_plastic_cup_a01/simready_usd/payloads/Physics/physics.usda": "e1d77d6889a0a9c87fa49141979560105fd9b87e0448b4827cd6cc9bf3c4c711",
+     "dishware_plastic_cup_a01/simready_usd/payloads/base.usda": "051661195aa170017f8900af49c753fb6251faa9fba796254da8a616a6abca36",
+     "dishware_plastic_cup_a01/simready_usd/payloads/geometries.usd": "7e814e03ff01aaaabc29de533990d7bddc5e3eb236cde80b92b248dc8c716dcc",
+     "dishware_plastic_cup_a01/simready_usd/payloads/instances.usda": "b2ee50135331d080e3ec65d0a554da4e79967a4890e8a9e4db0327db62efcc7f",
+     "dishware_plastic_cup_a01/simready_usd/payloads/instances_mujoco.usda": "d322e1edb7839d7246159fbfd46a40e34a80b80e3e3a884efba2bc8c86fb70bc",
+     "dishware_plastic_cup_a01/simready_usd/payloads/instances_newton.usda": "42ffa41406000176f51ccef4783036fdf93ea58741428c87854573322974f72b",
+     "dishware_plastic_cup_a01/simready_usd/payloads/instances_physx.usda": "38b661f393c571001e4fd2bb790f466a92782f0571634257d80aeba113338d96",
+     "dishware_plastic_cup_a01/simready_usd/payloads/materials.usda": "607dbeb3f882cdd880ff1fd8283a681daeea95d8a20595f8518936c33887f63c",
+     "dishware_plastic_cup_a01/simready_usd/sm_dishware_plastic_cup_a01_01.usd": "79df885178b2421d0c7f8d71484db4fad2b4b5e803fd0d9a432569dcea818b8b"
+    },
+    "local": "/workspace/crossbot/assets/alternatives/nvidia__simready-assets/653d91e18201/dishware_plastic_cup_a01",
+    "caption": "Glossy blue tapered plastic drinking cup"
+   },
+   "licence": {
+    "license": "CC-BY-4.0",
+    "package_id": "simready.hf.nvidia.simready-assets.dishware_plastic_cup_a01.2026.10.09_005725553943"
+   },
+   "measured": {
+    "metersPerUnit": 1.0,
+    "upAxis": "Z",
+    "collider_approximations": [
+     "sdf"
+    ],
+    "n_collision_prims": 1,
+    "authored_body": {
+     "physics:mass": 0.08970288187265396,
+     "physics:centerOfMass": [
+      -2.316907377064581e-08,
+      -2.0270722878024117e-09,
+      0.04143967106938362
+     ],
+     "physics:diagonalInertia": [
+      0.00012682253145612776,
+      0.00012674005120061338,
+      7.167992589529604e-05
+     ],
+     "physics:principalAxes": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "height_m": 0.09985283017158508,
+    "base_z_m": 0.0,
+    "floor_above_base_m": 0.002665719948709011,
+    "open_top": true,
+    "rim_outer_d_m": 0.07409906096314611,
+    "rim_inner_d_m": 0.06002761543095233,
+    "base_outer_d_m": 0.04552938246913526,
+    "max_outer_d_m": 0.07409857207384563,
+    "side_grasp": {
+     "tcp_above_base_m": 0.07488962262868881,
+     "finger_band_m": [
+      0.05788962262868881,
+      0.09188962262868881
+     ],
+     "finger_top_above_rim_m": 0.0,
+     "width_at_tcp_m": 0.06675385475899497,
+     "max_width_in_band_m": 0.07248768278388461,
+     "clearance_per_side_open_m": 0.005756158608057699
+    },
+    "brim_volume_ml": 214.53045851384007,
+    "fill_variants": {
+     "empty": {
+      "fillFraction": 0.0,
+      "volume_ml": 0.0,
+      "level_z_m": null,
+      "headspace_below_brim_m": null,
+      "payload_mass_kg": 0.08970288187265396,
+      "payload_com_m": [
+       -2.316907377064581e-08,
+       -2.0270722878024117e-09,
+       0.04143967106938362
+      ],
+      "principal_inertia": [
+       7.167992589529604e-05,
+       0.00012674005120061338,
+       0.00012682253145612776
+      ]
+     },
+     "half": {
+      "fillFraction": 0.5,
+      "volume_ml": 95.0543056878726,
+      "level_z_m": 0.052166700628287405,
+      "headspace_below_brim_m": 0.04768612954329768,
+      "payload_mass_kg": 0.18475718756052656,
+      "payload_com_m": [
+       -1.124899504581484e-08,
+       -9.841794431975814e-10,
+       0.035043543889092726
+      ],
+      "principal_inertia": [
+       0.00010093036929095364,
+       0.000167720057907551,
+       0.00016780253816304333
+      ]
+     },
+     "full": {
+      "fillFraction": 1.0,
+      "volume_ml": 187.54634658202332,
+      "level_z_m": 0.08967362411142148,
+      "headspace_below_brim_m": 0.010179206060163606,
+      "payload_mass_kg": 0.27724922845467725,
+      "payload_com_m": [
+       -7.49626139315586e-09,
+       -6.558511523857861e-10,
+       0.047323566038424116
+      ],
+      "principal_inertia": [
+       0.00013735455669590166,
+       0.00028025800533599686,
+       0.00028034048559147986
+      ]
+     }
+    },
+    "usable_full_volume_ml": 187.54634658202332
+   },
+   "profile_mm_z_inner_outer": [
+    [
+     3.17,
+     21.02,
+     24.01
+    ],
+    [
+     8.01,
+     23.23,
+     25.5
+    ],
+    [
+     12.84,
+     23.6,
+     26.07
+    ],
+    [
+     17.68,
+     23.96,
+     26.64
+    ],
+    [
+     22.52,
+     24.33,
+     27.21
+    ],
+    [
+     27.36,
+     24.7,
+     27.78
+    ],
+    [
+     32.2,
+     25.06,
+     28.35
+    ],
+    [
+     37.04,
+     25.43,
+     28.92
+    ],
+    [
+     41.88,
+     25.79,
+     29.49
+    ],
+    [
+     46.72,
+     26.16,
+     30.06
+    ],
+    [
+     51.56,
+     26.52,
+     30.63
+    ],
+    [
+     56.4,
+     26.89,
+     31.2
+    ],
+    [
+     61.24,
+     27.25,
+     31.77
+    ],
+    [
+     66.08,
+     27.62,
+     32.34
+    ],
+    [
+     70.92,
+     27.98,
+     32.91
+    ],
+    [
+     75.76,
+     28.35,
+     33.48
+    ],
+    [
+     80.6,
+     28.71,
+     34.05
+    ],
+    [
+     85.44,
+     29.08,
+     34.62
+    ],
+    [
+     90.28,
+     29.44,
+     36.06
+    ],
+    [
+     95.12,
+     29.81,
+     36.62
+    ]
+   ],
+   "station_fit_estimates": {
+    "vertical_slide_margin_mm_est": 1.9,
+    "body_clearance_mm_est": 13.8,
+    "wand_clearance_mm_est": 42.3,
+    "outlet_inside_inner_rim_mm": 15.4,
+    "outlet_inside_inner_rim_at_22mm_tol_mm": 8.0,
+    "outlet_to_rim_fall_mm": 34.7,
+    "gripper_clearance_per_side_mm": 5.8,
+    "finger_top_above_rim_mm": 0.0,
+    "tip_angle_empty_deg": 28.8
+   }
+  },
+  "dishware_glass_8oz_a01": {
+   "rank": 3,
+   "verdict": "Not recommended: SDF GPU-only, implausible mass, transparent glass",
+   "kind": "clear 8 oz drinking glass, open top",
+   "native_hollow_collider": "GPU only (sdf, same caveat as plastic cup).",
+   "physics_authored": {
+    "mass_kg": 0.594,
+    "material_density": 2500,
+    "static_friction": 0.4,
+    "dynamic_friction": 0.4,
+    "restitution": 0.05
+   },
+   "concerns": [
+    "Authored mass 594 g vs ~147 g from shell volume 58.7 ml x 2500 (4x).",
+    "Transparent: depth/RGB perception very different.",
+    "Vertical slide margin ~1.4 mm (estimate), below D00864's 1.6 mm."
+   ],
+   "source": {
+    "catalogue_hit_url": "https://huggingface.co/datasets/nvidia/simready-assets/blob/653d91e182011f357cf1644013cc94ddf194d349/dishware_glass_8oz_a01/simready_usd/sm_dishware_glass_8oz_a01_01.usd",
+    "repo": "nvidia/simready-assets",
+    "revision": "653d91e182011f357cf1644013cc94ddf194d349",
+    "folder": "dishware_glass_8oz_a01",
+    "root_usd": "dishware_glass_8oz_a01/simready_usd/sm_dishware_glass_8oz_a01_01.usd",
+    "resolve_url": "https://huggingface.co/datasets/nvidia/simready-assets/resolve/653d91e182011f357cf1644013cc94ddf194d349/dishware_glass_8oz_a01/simready_usd/sm_dishware_glass_8oz_a01_01.usd",
+    "root_usd_sha256": "20edb53f962502ad2cb78e736a2959741c5494eebc0103a305c7d4fcb085e4d8",
+    "package_total_bytes": 2457649,
+    "downloaded_files_sha256": {
+     "dishware_glass_8oz_a01/.metadata/LICENSE.txt": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+     "dishware_glass_8oz_a01/.metadata/com.nvidia.simready.conformance.Package-Candidate@1.0.0.json": "1d2c30beac795110a6fd898a6461165bb46814be3ecf3e8a59b2ab250f73c53f",
+     "dishware_glass_8oz_a01/.metadata/com.nvidia.simready.conformance.Package@1.0.0.json": "122673f303cdc45ce51130138a709b1593381589e82a34e6c918190f50a358b5",
+     "dishware_glass_8oz_a01/.metadata/com.nvidia.simready.packaging.bom.json": "adcdcbdb5f5b18f8b07f06506524a8b8063cf0c1905ae79efe04660569f8a340",
+     "dishware_glass_8oz_a01/.metadata/com.nvidia.simready.root_usds.json": "ff9466458d28d13400307961da981c407e5c6ec60caa0d7e99d64f030510bd45",
+     "dishware_glass_8oz_a01/com.nvidia.simready.packaging.json": "03bab33e6a9c20cb1e73f967db49575e40cdab0f733dd636aa5b379145467d80",
+     "dishware_glass_8oz_a01/simready_usd/.thumbs/256x256/sm_dishware_glass_8oz_a01_01.usd.png": "bb5a9da3d6089bdbfa53734d513d8ae3edd3922ece56c1022ea80011cdc17f03",
+     "dishware_glass_8oz_a01/simready_usd/payloads/MuJoCo/disabled.usda": "f2c34abb854e1dcbf980a1cec50ce7b8ff95546c31d85de827a97054dba23df0",
+     "dishware_glass_8oz_a01/simready_usd/payloads/MuJoCo/enabled.usda": "f3767cc4a77180959f2fe9cbaf3b1b5fb4c7272e6967e600ae772cc5df63b013",
+     "dishware_glass_8oz_a01/simready_usd/payloads/Newton/disabled.usda": "f2c34abb854e1dcbf980a1cec50ce7b8ff95546c31d85de827a97054dba23df0",
+     "dishware_glass_8oz_a01/simready_usd/payloads/Newton/enabled.usda": "fe4abebade4103f4cd05bd7a1e3b1b1bd66b640527c65bdda7931fa4ad6af3bd",
+     "dishware_glass_8oz_a01/simready_usd/payloads/PhysX/disabled.usda": "f2c34abb854e1dcbf980a1cec50ce7b8ff95546c31d85de827a97054dba23df0",
+     "dishware_glass_8oz_a01/simready_usd/payloads/PhysX/enabled.usda": "d5a0968519c8b802d5459b64c1e53a3bd328ee8a368c8ad31b9ea3d04802c7b5",
+     "dishware_glass_8oz_a01/simready_usd/payloads/Physics/physics.usda": "691144a3c78bc5690223ca576ead258f9e78273f56859124af09e5220752d9b8",
+     "dishware_glass_8oz_a01/simready_usd/payloads/base.usda": "48677101ddc94f350dfcb540f3a7b35da3444b340ac43e435b54fc992022c1c6",
+     "dishware_glass_8oz_a01/simready_usd/payloads/geometries.usd": "b6f370bd781221e11e493e4ad9f45cae66e83d71b3b7c9a3ab6de459a8cb6906",
+     "dishware_glass_8oz_a01/simready_usd/payloads/instances.usda": "7f7fc86d62f8df0c7e60fbe3ccf9896d9b7f4b3a189e9864ce7494a68cff893c",
+     "dishware_glass_8oz_a01/simready_usd/payloads/instances_mujoco.usda": "324f80684e6f4d65bc525e8f4ef57e5a56e62b1233816eb7692815a9ffb1aac9",
+     "dishware_glass_8oz_a01/simready_usd/payloads/instances_newton.usda": "69e49fef74bef05e93a2f94bf6ebe97e8306e8d672706a77be2a21def5fd680c",
+     "dishware_glass_8oz_a01/simready_usd/payloads/instances_physx.usda": "e16330858367f50d096bd702fe0af2446b56d1e49d109d36b1053c45eca068cc",
+     "dishware_glass_8oz_a01/simready_usd/payloads/materials.usda": "b47843daefb33de8afeff603f4937633df541927a1795d0f93e4a37991e20dc3",
+     "dishware_glass_8oz_a01/simready_usd/sm_dishware_glass_8oz_a01_01.usd": "20edb53f962502ad2cb78e736a2959741c5494eebc0103a305c7d4fcb085e4d8"
+    },
+    "local": "/workspace/crossbot/assets/alternatives/nvidia__simready-assets/653d91e18201/dishware_glass_8oz_a01",
+    "caption": "Clear cylindrical drinking glass with rounded base"
+   },
+   "licence": {
+    "license": "CC-BY-4.0",
+    "package_id": "simready.hf.nvidia.simready-assets.dishware_glass_8oz_a01.2026.10.09_005701989972"
+   },
+   "measured": {
+    "metersPerUnit": 1.0,
+    "upAxis": "Z",
+    "collider_approximations": [
+     "sdf"
+    ],
+    "n_collision_prims": 1,
+    "authored_body": {
+     "physics:mass": 0.5939764380455017,
+     "physics:centerOfMass": [
+      -6.004881214494162e-08,
+      6.479650664914516e-07,
+      0.03905431926250458
+     ],
+     "physics:diagonalInertia": [
+      0.0008186065242625773,
+      0.0008186190971173346,
+      0.0005239956662990153
+     ],
+     "physics:principalAxes": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "height_m": 0.1004264010116458,
+    "base_z_m": 5.297059393309402e-05,
+    "floor_above_base_m": 0.003451016265795764,
+    "open_top": true,
+    "rim_outer_d_m": 0.06565442426660617,
+    "rim_inner_d_m": 0.06032635550266039,
+    "base_outer_d_m": 0.05621908792012409,
+    "max_outer_d_m": 0.06620752666714225,
+    "side_grasp": {
+     "tcp_above_base_m": 0.07531980075873435,
+     "finger_band_m": [
+      0.058319800758734344,
+      0.09231980075873435
+     ],
+     "finger_top_above_rim_m": 0.0,
+     "width_at_tcp_m": 0.06573763886835352,
+     "max_width_in_band_m": 0.06609757796553488,
+     "clearance_per_side_open_m": 0.008951211017232563
+    },
+    "brim_volume_ml": 254.86463975491267,
+    "fill_variants": {
+     "empty": {
+      "fillFraction": 0.0,
+      "volume_ml": 0.0,
+      "level_z_m": null,
+      "headspace_below_brim_m": null,
+      "payload_mass_kg": 0.5939764380455017,
+      "payload_com_m": [
+       -6.004881214494162e-08,
+       6.479650664914516e-07,
+       0.03905431926250458
+      ],
+      "principal_inertia": [
+       0.0005239956662990153,
+       0.0008186065242625773,
+       0.0008186190971173346
+      ]
+     },
+     "half": {
+      "fillFraction": 0.5,
+      "volume_ml": 112.6056079746409,
+      "level_z_m": 0.04867177598672823,
+      "headspace_below_brim_m": 0.05180759561885066,
+      "payload_mass_kg": 0.7065820460201426,
+      "payload_com_m": [
+       -7.867916735149679e-08,
+       6.435499361005729e-07,
+       0.03710072944643693
+      ],
+      "principal_inertia": [
+       0.0005694532972982532,
+       0.0008734878039136964,
+       0.0008735003767696176
+      ]
+     },
+     "full": {
+      "fillFraction": 1.0,
+      "volume_ml": 225.69411125094163,
+      "level_z_m": 0.09032147125379522,
+      "headspace_below_brim_m": 0.010157900351783669,
+      "payload_mass_kg": 0.8196705492964433,
+      "payload_com_m": [
+       -9.223759906600072e-08,
+       6.403367797623463e-07,
+       0.041558758809063887
+      ],
+      "principal_inertia": [
+       0.0006183401659593955,
+       0.0010160961659210297,
+       0.0010161087387778249
+      ]
+     }
+    },
+    "usable_full_volume_ml": 227.39305962967322
+   },
+   "profile_mm_z_inner_outer": [
+    [
+     3.95,
+     23.73,
+     29.33
+    ],
+    [
+     8.78,
+     26.8,
+     31.2
+    ],
+    [
+     13.61,
+     28.12,
+     32.05
+    ],
+    [
+     18.44,
+     28.67,
+     32.31
+    ],
+    [
+     23.27,
+     28.84,
+     32.32
+    ],
+    [
+     28.1,
+     28.86,
+     32.37
+    ],
+    [
+     32.92,
+     28.88,
+     32.42
+    ],
+    [
+     37.75,
+     28.92,
+     32.47
+    ],
+    [
+     42.58,
+     28.97,
+     32.52
+    ],
+    [
+     47.41,
+     29.03,
+     32.57
+    ],
+    [
+     52.24,
+     29.08,
+     32.62
+    ],
+    [
+     57.07,
+     29.13,
+     32.68
+    ],
+    [
+     61.9,
+     29.19,
+     32.73
+    ],
+    [
+     66.73,
+     29.28,
+     32.78
+    ],
+    [
+     71.56,
+     29.41,
+     32.83
+    ],
+    [
+     76.39,
+     29.54,
+     32.88
+    ],
+    [
+     81.21,
+     29.68,
+     32.93
+    ],
+    [
+     86.04,
+     29.81,
+     32.98
+    ],
+    [
+     90.87,
+     29.95,
+     33.03
+    ],
+    [
+     95.7,
+     30.08,
+     33.08
+    ]
+   ],
+   "station_fit_estimates": {
+    "vertical_slide_margin_mm_est": 1.4,
+    "body_clearance_mm_est": 18.0,
+    "wand_clearance_mm_est": 46.5,
+    "outlet_inside_inner_rim_mm": 15.6,
+    "outlet_inside_inner_rim_at_22mm_tol_mm": 8.2,
+    "outlet_to_rim_fall_mm": 34.2,
+    "gripper_clearance_per_side_mm": 9.0,
+    "finger_top_above_rim_mm": 0.0,
+    "tip_angle_empty_deg": 35.8
+   }
+  },
+  "D00936": {
+   "rank": 4,
+   "verdict": "Handle alternative, only if handleless options fail; needs handle-aware grasp/yaw and held model",
+   "kind": "white ceramic mug with loop handle",
+   "native_hollow_collider": "yes: 38 convexHull prims, open, collider inner within ~1-1.5 mm of visual",
+   "physics_authored": {
+    "mass_kg": 0.3,
+    "density": 2400,
+    "static_friction": 0.5,
+    "dynamic_friction": 0.4,
+    "restitution": 0.2,
+    "contactOffset_m": 0.002,
+    "restOffset_m": 0.0
+   },
+   "concerns": [
+    "Height 78.9 mm: with the 66 mm TCP floor the fingers sit 4.1 mm above the rim (like 0.80x D00864, marginal).",
+    "Handle extends to ~64 mm radius; must be yawed away from closing axis, machine body and wand; axisymmetric held model invalid.",
+    "Authored 300 g vs ~188 g from shell volume (78.3 ml x 2400)."
+   ],
+   "source": {
+    "catalogue_hit_url": "https://huggingface.co/datasets/PalatialSim/palatial-nv-asset-library/blob/69a87329036cec0440403351c12230970c4e67d8/D00936/simready_usd/D00936.usd",
+    "repo": "PalatialSim/palatial-nv-asset-library",
+    "revision": "69a87329036cec0440403351c12230970c4e67d8",
+    "folder": "D00936",
+    "root_usd": "D00936/simready_usd/D00936.usd",
+    "resolve_url": "https://huggingface.co/datasets/PalatialSim/palatial-nv-asset-library/resolve/69a87329036cec0440403351c12230970c4e67d8/D00936/simready_usd/D00936.usd",
+    "root_usd_sha256": "f21d76fd8c1726ff557bcb4c0d36976f37547277386bfe80ef38b7aab3d24a20",
+    "package_total_bytes": 23573761,
+    "downloaded_files_sha256": {
+     "D00936/.metadata/D00936_benchmark.json": "31ddb2ade9afb00baa96e999be4637cdfabe3567c8d52a29b68f9ee50697f44f",
+     "D00936/.metadata/D00936_validation.json": "4e86ede85a6a580a09af4b11b4c2eb5996c2d28368a02d13904b146b0f090ecc",
+     "D00936/.metadata/com.nvidia.simready.conformance.Package@1.0.0.json": "5229638816a9768f776df11bfcaf80bdd30684766d9a09aa565717ed28d5fa65",
+     "D00936/.metadata/com.nvidia.simready.packaging.bom.json": "47b794e12195a1054c9f602ffefdc1632dc9d9aa2ad5e7778e9959ad1fe03c45",
+     "D00936/com.nvidia.simready.packaging.json": "a718aaaadb0e1a61f53fb3e63450fcd1022b7286a5f1b3fb5468dbd838680c48",
+     "D00936/simready_usd/.thumbs/256x256/D00936.usd.png": "c4faff7b59e3d8d15610b370214fc7097c86a8031467c4f0f7151a4b299b5737",
+     "D00936/simready_usd/D00936.usd": "f21d76fd8c1726ff557bcb4c0d36976f37547277386bfe80ef38b7aab3d24a20"
+    },
+    "local": "/workspace/crossbot/assets/alternatives/PalatialSim__palatial-nv-asset-library/69a87329036c/D00936",
+    "caption": "Plain white ceramic mug with loop handle"
+   },
+   "licence": {
+    "license": "cc-by-4.0",
+    "package_id": "simready.hf.PalatialSim.palatial-nv-asset-library.D00936.2026.10.13_00"
+   },
+   "measured": {
+    "metersPerUnit": 1.0,
+    "upAxis": "Z",
+    "collider_approximations": [
+     "convexHull"
+    ],
+    "n_collision_prims": 38,
+    "authored_body": {
+     "physics:mass": 0.30000001192092896,
+     "physics:centerOfMass": [
+      -0.001955559477210045,
+      0.0001104536495404318,
+      0.03339354321360588
+     ],
+     "physics:diagonalInertia": [
+      0.00030026782769709826,
+      0.00031288235913962126,
+      0.00035011410363949835
+     ],
+     "physics:principalAxes": [
+      -0.6750441193580627,
+      -0.21559423208236694,
+      -0.2259407788515091,
+      0.6684200167655945
+     ],
+     "physics:density": 2400.0
+    },
+    "height_m": 0.0789139810949564,
+    "base_z_m": -0.0004277098923921585,
+    "floor_above_base_m": 0.006195806339740678,
+    "open_top": true,
+    "rim_outer_d_m": 0.06856295437746748,
+    "rim_inner_d_m": 0.05878741340462239,
+    "base_outer_d_m": 0.06901341025307725,
+    "max_outer_d_m": 0.12827914680267433,
+    "side_grasp": {
+     "tcp_above_base_m": 0.066,
+     "finger_band_m": [
+      0.049,
+      0.083
+     ],
+     "finger_top_above_rim_m": 0.004086018905043606,
+     "width_at_tcp_m": 0.1096877442268176,
+     "max_width_in_band_m": 0.1270001597598378,
+     "clearance_per_side_open_m": -0.0215000798799189
+    },
+    "brim_volume_ml": 179.45142750753854,
+    "fill_variants": {
+     "empty": {
+      "fillFraction": 0.0,
+      "volume_ml": 0.0,
+      "level_z_m": null,
+      "headspace_below_brim_m": null,
+      "payload_mass_kg": 0.30000001192092896,
+      "payload_com_m": [
+       -0.001955559477210045,
+       0.0001104536495404318,
+       0.03339354321360588
+      ],
+      "principal_inertia": [
+       0.00030026782769709826,
+       0.00031288235913962126,
+       0.00035011410363949824
+      ]
+     },
+     "half": {
+      "fillFraction": 0.5,
+      "volume_ml": 75.46006927686216,
+      "level_z_m": 0.03829319335062094,
+      "headspace_below_brim_m": 0.0401930778519433,
+      "payload_mass_kg": 0.3754600811977911,
+      "payload_com_m": [
+       -0.0025633721771532027,
+       0.00013007142419966413,
+       0.031201892409951977
+      ],
+      "principal_inertia": [
+       0.00032653482768126436,
+       0.0003433588224367017,
+       0.0003783468572656815
+      ]
+     },
+     "full": {
+      "fillFraction": 1.0,
+      "volume_ml": 151.64479404538884,
+      "level_z_m": 0.06806300173957838,
+      "headspace_below_brim_m": 0.010423269462985857,
+      "payload_mass_kg": 0.4516448059663178,
+      "payload_com_m": [
+       -0.002970982078893201,
+       0.00014322744940603927,
+       0.03489588705422305
+      ],
+      "principal_inertia": [
+       0.00036758280280045635,
+       0.00038523219905293137,
+       0.000430229114370281
+      ]
+     }
+    },
+    "usable_full_volume_ml": 152.8322942988081
+   },
+   "profile_mm_z_inner_outer": [
+    [
+     6.7,
+     18.82,
+     34.75
+    ],
+    [
+     10.3,
+     27.22,
+     34.84
+    ],
+    [
+     13.91,
+     27.33,
+     51.68
+    ],
+    [
+     17.52,
+     27.44,
+     56.44
+    ],
+    [
+     21.13,
+     27.55,
+     59.14
+    ],
+    [
+     24.74,
+     27.67,
+     60.97
+    ],
+    [
+     28.35,
+     27.78,
+     62.36
+    ],
+    [
+     31.96,
+     27.89,
+     63.31
+    ],
+    [
+     35.56,
+     28.0,
+     63.86
+    ],
+    [
+     39.17,
+     28.11,
+     64.11
+    ],
+    [
+     42.78,
+     28.23,
+     64.11
+    ],
+    [
+     46.39,
+     28.34,
+     63.84
+    ],
+    [
+     50.0,
+     28.45,
+     63.33
+    ],
+    [
+     53.61,
+     28.56,
+     62.46
+    ],
+    [
+     57.21,
+     28.66,
+     61.14
+    ],
+    [
+     60.82,
+     28.76,
+     59.28
+    ],
+    [
+     64.43,
+     28.85,
+     56.58
+    ],
+    [
+     68.04,
+     28.94,
+     51.72
+    ],
+    [
+     71.65,
+     29.0,
+     34.98
+    ],
+    [
+     75.26,
+     29.11,
+     34.78
+    ]
+   ],
+   "station_fit_estimates": {
+    "vertical_slide_margin_mm_est": 22.9,
+    "body_clearance_mm_est": 16.6,
+    "wand_clearance_mm_est": 45.1,
+    "outlet_inside_inner_rim_mm": 14.8,
+    "outlet_inside_inner_rim_at_22mm_tol_mm": 7.4,
+    "outlet_to_rim_fall_mm": 55.7,
+    "gripper_clearance_per_side_mm": -21.5,
+    "finger_top_above_rim_mm": 4.1,
+    "tip_angle_empty_deg": 45.6
+   }
+  },
+  "D00956": {
+   "rank": null,
+   "verdict": "Rejected (gripper fit)",
+   "kind": "wooden handleless tapered cup",
+   "native_hollow_collider": "yes: 39 convexHull prims, open",
+   "physics_authored": {
+    "mass_kg": 0.03,
+    "density": 700
+   },
+   "concerns": [
+    "Width 78-80 mm in finger band: 1.9 mm/side opening clearance vs 6 mm rule.",
+    "Authored 30 g vs ~91 g from shell volume (129.8 ml x 700)."
+   ],
+   "source": {
+    "catalogue_hit_url": "https://huggingface.co/datasets/PalatialSim/palatial-nv-asset-library/blob/69a87329036cec0440403351c12230970c4e67d8/D00956/simready_usd/D00956.usd",
+    "repo": "PalatialSim/palatial-nv-asset-library",
+    "revision": "69a87329036cec0440403351c12230970c4e67d8",
+    "folder": "D00956",
+    "root_usd": "D00956/simready_usd/D00956.usd",
+    "resolve_url": "https://huggingface.co/datasets/PalatialSim/palatial-nv-asset-library/resolve/69a87329036cec0440403351c12230970c4e67d8/D00956/simready_usd/D00956.usd",
+    "root_usd_sha256": "c1f880cb044ed49ef75769c8470520fd94d718cbfee69095f285117eae486280",
+    "package_total_bytes": 44075734,
+    "downloaded_files_sha256": {
+     "D00956/.metadata/D00956_benchmark.json": "59a7e298f74e7774a856fdee72a2c45ef0f0f6204585bd9f2643540c48d26ada",
+     "D00956/.metadata/D00956_validation.json": "85ba5c25a22d8cdd37b21a38cb26c611f55843f498260115a7c7e60038ee6233",
+     "D00956/.metadata/com.nvidia.simready.conformance.Package@1.0.0.json": "05f5d4005d440f09c525c0261b74c90a1ce5511723179156ea10900e096f92ba",
+     "D00956/.metadata/com.nvidia.simready.packaging.bom.json": "31864e39e215059a64123ba713be02fe9d71187250487c3356ee13ac50ab1ff7",
+     "D00956/com.nvidia.simready.packaging.json": "e952748cc8d6ea97c75b97e554a5e39f20cf8886b06edf822fb39d14b19c133e",
+     "D00956/simready_usd/.thumbs/256x256/D00956.usd.png": "bcf19ef545027772f6b0abb174aeda0ac244b707b28cac7e8caf233394686be5",
+     "D00956/simready_usd/D00956.usd": "c1f880cb044ed49ef75769c8470520fd94d718cbfee69095f285117eae486280"
+    },
+    "local": "/workspace/crossbot/assets/alternatives/PalatialSim__palatial-nv-asset-library/69a87329036c/D00956",
+    "caption": "Light natural wood handleless tapered drinking cup"
+   },
+   "licence": {
+    "license": "cc-by-4.0",
+    "package_id": "simready.hf.PalatialSim.palatial-nv-asset-library.D00956.2026.10.13_00"
+   },
+   "measured": {
+    "metersPerUnit": 1.0,
+    "upAxis": "Z",
+    "collider_approximations": [
+     "convexHull"
+    ],
+    "n_collision_prims": 39,
+    "authored_body": {
+     "physics:mass": 0.029999999329447746,
+     "physics:centerOfMass": [
+      3.610276326071471e-05,
+      -2.0187908376101404e-05,
+      0.04099847376346588
+     ],
+     "physics:diagonalInertia": [
+      3.314505374873988e-05,
+      4.2372284951852635e-05,
+      4.24903591920156e-05
+     ],
+     "physics:principalAxes": [
+      0.02684708684682846,
+      0.706826388835907,
+      0.026350345462560654,
+      -0.7063860893249512
+     ],
+     "physics:density": 700.0
+    },
+    "height_m": 0.0960177873239445,
+    "base_z_m": 4.200173862045631e-06,
+    "floor_above_base_m": 0.007182199757846175,
+    "open_top": true,
+    "rim_outer_d_m": 0.07950949208814209,
+    "rim_inner_d_m": 0.06737899605761907,
+    "base_outer_d_m": 0.06926832700452322,
+    "max_outer_d_m": 0.08046179342427838,
+    "side_grasp": {
+     "tcp_above_base_m": 0.07201334049295838,
+     "finger_band_m": [
+      0.055013340492958376,
+      0.08901334049295838
+     ],
+     "finger_top_above_rim_m": 0.0,
+     "width_at_tcp_m": 0.07839115743932146,
+     "max_width_in_band_m": 0.08015219834087839,
+     "clearance_per_side_open_m": 0.0019239008295608082
+    },
+    "brim_volume_ml": 262.79751654160873,
+    "fill_variants": {
+     "empty": {
+      "fillFraction": 0.0,
+      "volume_ml": 0.0,
+      "level_z_m": null,
+      "headspace_below_brim_m": null,
+      "payload_mass_kg": 0.029999999329447746,
+      "payload_com_m": [
+       3.610276326071471e-05,
+       -2.0187908376101404e-05,
+       0.04099847376346588
+      ],
+      "principal_inertia": [
+       3.314505374873989e-05,
+       4.237228495185265e-05,
+       4.249035919201562e-05
+      ]
+     },
+     "half": {
+      "fillFraction": 0.5,
+      "volume_ml": 114.81823696827745,
+      "level_z_m": 0.05022313101717722,
+      "headspace_below_brim_m": 0.04579885648062933,
+      "payload_mass_kg": 0.1448182362977252,
+      "payload_com_m": [
+       4.409140581098739e-05,
+       4.0425765401560674e-05,
+       0.03209872434174768
+      ],
+      "principal_inertia": [
+       8.206200908886427e-05,
+       8.740267715725658e-05,
+       8.752086353312587e-05
+      ]
+     },
+     "full": {
+      "fillFraction": 1.0,
+      "volume_ml": 225.98789030542957,
+      "level_z_m": 0.08557833607522933,
+      "headspace_below_brim_m": 0.010443651422577221,
+      "payload_mass_kg": 0.2559878896348773,
+      "payload_com_m": [
+       4.499786904016154e-05,
+       4.7303537954136916e-05,
+       0.04783584736005144
+      ],
+      "principal_inertia": [
+       0.00013868553269441307,
+       0.00020947716190053032,
+       0.0002095953864688574
+      ]
+     }
+    },
+    "usable_full_volume_ml": 227.880069065279
+   },
+   "profile_mm_z_inner_outer": [
+    [
+     7.68,
+     26.08,
+     35.91
+    ],
+    [
+     12.1,
+     28.0,
+     36.13
+    ],
+    [
+     16.52,
+     28.31,
+     36.36
+    ],
+    [
+     20.94,
+     28.61,
+     36.58
+    ],
+    [
+     25.36,
+     28.92,
+     36.81
+    ],
+    [
+     29.78,
+     29.23,
+     37.03
+    ],
+    [
+     34.2,
+     29.53,
+     37.26
+    ],
+    [
+     38.62,
+     29.84,
+     37.48
+    ],
+    [
+     43.04,
+     30.15,
+     37.71
+    ],
+    [
+     47.46,
+     30.45,
+     37.93
+    ],
+    [
+     51.88,
+     30.74,
+     38.15
+    ],
+    [
+     56.3,
+     31.04,
+     38.38
+    ],
+    [
+     60.72,
+     31.4,
+     38.61
+    ],
+    [
+     65.13,
+     31.74,
+     38.84
+    ],
+    [
+     69.55,
+     32.06,
+     39.07
+    ],
+    [
+     73.97,
+     32.32,
+     39.3
+    ],
+    [
+     78.39,
+     32.59,
+     39.53
+    ],
+    [
+     82.81,
+     32.85,
+     39.75
+    ],
+    [
+     87.23,
+     33.12,
+     39.98
+    ],
+    [
+     91.65,
+     33.38,
+     40.19
+    ]
+   ],
+   "station_fit_estimates": {
+    "vertical_slide_margin_mm_est": 5.8,
+    "body_clearance_mm_est": 11.1,
+    "wand_clearance_mm_est": 39.6,
+    "outlet_inside_inner_rim_mm": 19.1,
+    "outlet_inside_inner_rim_at_22mm_tol_mm": 11.7,
+    "outlet_to_rim_fall_mm": 38.6,
+    "gripper_clearance_per_side_mm": 1.9,
+    "finger_top_above_rim_mm": 0.0,
+    "tip_angle_empty_deg": 40.2
+   }
+  },
+  "D00348": {
+   "rank": null,
+   "verdict": "Rejected (gripper fit / glass)",
+   "kind": "tapered whiskey glass, thick base",
+   "native_hollow_collider": "yes: 25 convexHull prims, open; collider inner 1-3 mm inside visual",
+   "physics_authored": {
+    "mass_kg": 0.25,
+    "density": 2500,
+    "static_friction": 0.3,
+    "dynamic_friction": 0.25,
+    "restitution": 0.6
+   },
+   "concerns": [
+    "74.4 mm max width in finger band: 4.8 mm/side.",
+    "Low friction 0.3/0.25 and restitution 0.6; transparent."
+   ],
+   "source": {
+    "catalogue_hit_url": "https://huggingface.co/datasets/PalatialSim/palatial-nv-asset-library/blob/69a87329036cec0440403351c12230970c4e67d8/D00348/simready_usd/D00348.usd",
+    "repo": "PalatialSim/palatial-nv-asset-library",
+    "revision": "69a87329036cec0440403351c12230970c4e67d8",
+    "folder": "D00348",
+    "root_usd": "D00348/simready_usd/D00348.usd",
+    "resolve_url": "https://huggingface.co/datasets/PalatialSim/palatial-nv-asset-library/resolve/69a87329036cec0440403351c12230970c4e67d8/D00348/simready_usd/D00348.usd",
+    "root_usd_sha256": "a28b0b1f9c40114ec0023427a8f8b56dee5828572ce85b24bcc517c7d3bf10eb",
+    "package_total_bytes": 11203174,
+    "downloaded_files_sha256": {
+     "D00348/.metadata/D00348_benchmark.json": "fd7d5462df084ce1a87af580b713fa9f45e0ca64182ed2f380c0853afda5cd3b",
+     "D00348/.metadata/D00348_validation.json": "ae1cfe387a7668ff7647752abc27626602094b716e6a02b99cca6eacd03b5eed",
+     "D00348/.metadata/com.nvidia.simready.conformance.Package@1.0.0.json": "425fe333c44fb0c03ec611b36c6d51e9ff43e394469154d3b4e3648580e0ceb7",
+     "D00348/.metadata/com.nvidia.simready.packaging.bom.json": "43beddb2c26f5c3ac6e7b514254a845e9e2ee7125cdf4ffd095b8fcb1c09ed3f",
+     "D00348/com.nvidia.simready.packaging.json": "55e1921bf1281f82dacf41f5093eeb3bb241064d18c3bb1e19fa676355a47d95",
+     "D00348/simready_usd/.thumbs/256x256/D00348.usd.png": "3e00bf456695ade6950291467383429d9589bad8a2058e4c885d2cd037ccf831",
+     "D00348/simready_usd/D00348.usd": "a28b0b1f9c40114ec0023427a8f8b56dee5828572ce85b24bcc517c7d3bf10eb"
+    },
+    "local": "/workspace/crossbot/assets/alternatives/PalatialSim__palatial-nv-asset-library/69a87329036c/D00348",
+    "caption": "Clear tapered whiskey glass with thick base"
+   },
+   "licence": {
+    "license": "cc-by-4.0",
+    "package_id": "simready.hf.PalatialSim.palatial-nv-asset-library.D00348.2026.10.13_00"
+   },
+   "measured": {
+    "metersPerUnit": 1.0,
+    "upAxis": "Z",
+    "collider_approximations": [
+     "convexHull"
+    ],
+    "n_collision_prims": 25,
+    "authored_body": {
+     "physics:mass": 0.25,
+     "physics:centerOfMass": [
+      -0.00023815403983462602,
+      -0.00015627291577402502,
+      0.0486418642103672
+     ],
+     "physics:diagonalInertia": [
+      0.0001224467414431274,
+      0.00020012262393720448,
+      0.00020033055625390261
+     ],
+     "physics:principalAxes": [
+      0.490375280380249,
+      -0.5094558596611023,
+      0.49040281772613525,
+      0.5094034671783447
+     ],
+     "physics:density": 2500.0
+    },
+    "height_m": 0.08511319966055453,
+    "base_z_m": 0.0,
+    "floor_above_base_m": 0.006406348647435944,
+    "open_top": true,
+    "rim_outer_d_m": 0.07405465764062667,
+    "rim_inner_d_m": 0.06345208535871275,
+    "base_outer_d_m": 0.04517569018550358,
+    "max_outer_d_m": 0.07442057280619217,
+    "side_grasp": {
+     "tcp_above_base_m": 0.066,
+     "finger_band_m": [
+      0.049,
+      0.083
+     ],
+     "finger_top_above_rim_m": 0.0,
+     "width_at_tcp_m": 0.06868753163972977,
+     "max_width_in_band_m": 0.07443763968045468,
+     "clearance_per_side_open_m": 0.004781180159772663
+    },
+    "brim_volume_ml": 163.3854586837136,
+    "fill_variants": {
+     "empty": {
+      "fillFraction": 0.0,
+      "volume_ml": 0.0,
+      "level_z_m": null,
+      "headspace_below_brim_m": null,
+      "payload_mass_kg": 0.25,
+      "payload_com_m": [
+       -0.00023815403983462602,
+       -0.00015627291577402502,
+       0.0486418642103672
+      ],
+      "principal_inertia": [
+       0.00012244674144312737,
+       0.0002001226239372045,
+       0.00020033055625390248
+      ]
+     },
+     "half": {
+      "fillFraction": 0.5,
+      "volume_ml": 66.41627160368286,
+      "level_z_m": 0.048936469321198175,
+      "headspace_below_brim_m": 0.03617673033935635,
+      "payload_mass_kg": 0.31641627160368285,
+      "payload_com_m": [
+       -0.00024060681270430588,
+       -0.0001564328691954184,
+       0.044766853491716545
+      ],
+      "principal_inertia": [
+       0.00013990508321217495,
+       0.00023593701060279073,
+       0.00023614495013454426
+      ]
+     },
+     "full": {
+      "fillFraction": 1.0,
+      "volume_ml": 133.29997487185662,
+      "level_z_m": 0.07483875299223772,
+      "headspace_below_brim_m": 0.010274446668316811,
+      "payload_mass_kg": 0.38329997487185663,
+      "payload_com_m": [
+       -0.00024221784546157868,
+       -0.00015653792996345284,
+       0.047878707367303895
+      ],
+      "principal_inertia": [
+       0.00016711984319360695,
+       0.00027093944543521854,
+       0.0002711473897389511
+      ]
+     }
+    },
+    "usable_full_volume_ml": 133.29997487185662
+   },
+   "profile_mm_z_inner_outer": [
+    [
+     6.91,
+     15.15,
+     24.55
+    ],
+    [
+     10.82,
+     19.99,
+     25.08
+    ],
+    [
+     14.73,
+     20.51,
+     25.73
+    ],
+    [
+     18.64,
+     21.15,
+     26.38
+    ],
+    [
+     22.55,
+     21.77,
+     27.04
+    ],
+    [
+     26.46,
+     22.3,
+     27.69
+    ],
+    [
+     30.37,
+     22.84,
+     28.34
+    ],
+    [
+     34.27,
+     23.37,
+     28.99
+    ],
+    [
+     38.18,
+     24.12,
+     29.64
+    ],
+    [
+     42.09,
+     25.01,
+     30.3
+    ],
+    [
+     46.0,
+     25.71,
+     30.95
+    ],
+    [
+     49.91,
+     26.25,
+     31.61
+    ],
+    [
+     53.82,
+     26.81,
+     32.26
+    ],
+    [
+     57.73,
+     27.67,
+     32.92
+    ],
+    [
+     61.64,
+     28.51,
+     33.59
+    ],
+    [
+     65.55,
+     29.09,
+     34.27
+    ],
+    [
+     69.46,
+     29.68,
+     34.94
+    ],
+    [
+     73.37,
+     30.27,
+     35.62
+    ],
+    [
+     77.28,
+     30.85,
+     36.28
+    ],
+    [
+     81.19,
+     31.44,
+     36.94
+    ]
+   ],
+   "station_fit_estimates": {
+    "vertical_slide_margin_mm_est": 16.7,
+    "body_clearance_mm_est": 13.8,
+    "wand_clearance_mm_est": 42.3,
+    "outlet_inside_inner_rim_mm": 17.1,
+    "outlet_inside_inner_rim_at_22mm_tol_mm": 9.7,
+    "outlet_to_rim_fall_mm": 49.5,
+    "gripper_clearance_per_side_mm": 4.8,
+    "finger_top_above_rim_mm": 0.0,
+    "tip_angle_empty_deg": 24.9
+   }
+  },
+  "D00160": {
+   "rank": null,
+   "verdict": "Handle alternative (backup to D00936)",
+   "kind": "white ceramic mug with loop handle",
+   "native_hollow_collider": "yes: 18 convexHull prims, open; collider inner 2-3 mm inside visual",
+   "physics_authored": {
+    "mass_kg": 0.34,
+    "density": 2300,
+    "static_friction": 0.42,
+    "dynamic_friction": 0.32,
+    "restitution": 0.35
+   },
+   "concerns": [
+    "Fewer, coarser hulls than D00936; fingers 2.3 mm above rim at 66 mm TCP; handle as D00936."
+   ],
+   "source": {
+    "catalogue_hit_url": "https://huggingface.co/datasets/PalatialSim/palatial-nv-asset-library/blob/69a87329036cec0440403351c12230970c4e67d8/D00160/simready_usd/D00160.usd",
+    "repo": "PalatialSim/palatial-nv-asset-library",
+    "revision": "69a87329036cec0440403351c12230970c4e67d8",
+    "folder": "D00160",
+    "root_usd": "D00160/simready_usd/D00160.usd",
+    "resolve_url": "https://huggingface.co/datasets/PalatialSim/palatial-nv-asset-library/resolve/69a87329036cec0440403351c12230970c4e67d8/D00160/simready_usd/D00160.usd",
+    "root_usd_sha256": "01ef6d6d217c631ae5a352b8a13b46cd5081a564c54a2a9dd595c5daaa167c3b",
+    "package_total_bytes": 31767236,
+    "downloaded_files_sha256": {
+     "D00160/.metadata/D00160_benchmark.json": "1d2c7d305bcb515a21d7820ddde7c4df1a663cc075b1f679d4ff68e074b094fa",
+     "D00160/.metadata/D00160_validation.json": "b1e9fe41e888f8d5b67659d5640a5d213cdc3535165af07a95c4a044d587f684",
+     "D00160/.metadata/com.nvidia.simready.conformance.Package@1.0.0.json": "e3a6ce1edbd32d86b73c48ede9827d735d6964cf54fdf61900a2639212f12f55",
+     "D00160/.metadata/com.nvidia.simready.packaging.bom.json": "4715231a344b266d582eaa6f5b5a5694f80ffb3a203df39c6bce364c173531ef",
+     "D00160/com.nvidia.simready.packaging.json": "ef7be7961f1230b77a74c57175c0471d4c2a691e141fd3946df992bc03f82476",
+     "D00160/simready_usd/.thumbs/256x256/D00160.usd.png": "4a4046da17226fec23dc7186e167005915b19c293c5c88713db6b578cdc051bd",
+     "D00160/simready_usd/D00160.usd": "01ef6d6d217c631ae5a352b8a13b46cd5081a564c54a2a9dd595c5daaa167c3b"
+    },
+    "local": "/workspace/crossbot/assets/alternatives/PalatialSim__palatial-nv-asset-library/69a87329036c/D00160",
+    "caption": "Plain white ceramic coffee mug with loop handle"
+   },
+   "licence": {
+    "license": "cc-by-4.0",
+    "package_id": "simready.hf.PalatialSim.palatial-nv-asset-library.D00160.2026.10.13_00"
+   },
+   "measured": {
+    "metersPerUnit": 1.0,
+    "upAxis": "Z",
+    "collider_approximations": [
+     "convexHull"
+    ],
+    "n_collision_prims": 18,
+    "authored_body": {
+     "physics:mass": 0.3400000035762787,
+     "physics:centerOfMass": [
+      -0.0024034548550844193,
+      -0.00047315002302639186,
+      0.0359506756067276
+     ],
+     "physics:diagonalInertia": [
+      0.0003392295620869845,
+      0.00034870687522925436,
+      0.0003972053818870336
+     ],
+     "physics:principalAxes": [
+      0.6818959712982178,
+      -0.1754254251718521,
+      0.18825340270996094,
+      0.6846929788589478
+     ],
+     "physics:density": 2300.0
+    },
+    "height_m": 0.08072949945926666,
+    "base_z_m": 0.0,
+    "floor_above_base_m": 0.008086360059678555,
+    "open_top": true,
+    "rim_outer_d_m": 0.06671875380394687,
+    "rim_inner_d_m": 0.05498671953698509,
+    "base_outer_d_m": 0.06639188204067326,
+    "max_outer_d_m": 0.12671065545293442,
+    "side_grasp": {
+     "tcp_above_base_m": 0.066,
+     "finger_band_m": [
+      0.049,
+      0.083
+     ],
+     "finger_top_above_rim_m": 0.0022705005407333417,
+     "width_at_tcp_m": 0.10510132741831102,
+     "max_width_in_band_m": 0.12456592266414118,
+     "clearance_per_side_open_m": -0.02028296133207059
+    },
+    "brim_volume_ml": 153.1983335460761,
+    "fill_variants": {
+     "empty": {
+      "fillFraction": 0.0,
+      "volume_ml": 0.0,
+      "level_z_m": null,
+      "headspace_below_brim_m": null,
+      "payload_mass_kg": 0.3400000035762787,
+      "payload_com_m": [
+       -0.0024034548550844193,
+       -0.00047315002302639186,
+       0.0359506756067276
+      ],
+      "principal_inertia": [
+       0.00033922956208698457,
+       0.00034870687522925426,
+       0.0003972053818870336
+      ]
+     },
+     "half": {
+      "fillFraction": 0.5,
+      "volume_ml": 65.73727623487356,
+      "level_z_m": 0.04012736482679281,
+      "headspace_below_brim_m": 0.04060213463247385,
+      "payload_mass_kg": 0.40573727981115226,
+      "payload_com_m": [
+       -0.0029687476058223848,
+       -0.0004947594571535501,
+       0.034089591979042586
+      ],
+      "principal_inertia": [
+       0.00036035228963872775,
+       0.00037338080889914854,
+       0.0004215014033435234
+      ]
+     },
+     "full": {
+      "fillFraction": 1.0,
+      "volume_ml": 129.6000777377038,
+      "level_z_m": 0.07031661224674501,
+      "headspace_below_brim_m": 0.010412887212521649,
+      "payload_mass_kg": 0.4696000813139825,
+      "payload_com_m": [
+       -0.00336636047726207,
+       -0.0005099589960513501,
+       0.03698019913699099
+      ],
+      "principal_inertia": [
+       0.0003903122180758737,
+       0.0004062767429077897,
+       0.00046252126933691597
+      ]
+     }
+    },
+    "usable_full_volume_ml": 130.5922525319189
+   },
+   "profile_mm_z_inner_outer": [
+    [
+     8.59,
+     25.32,
+     34.32
+    ],
+    [
+     12.19,
+     25.38,
+     47.25
+    ],
+    [
+     15.8,
+     25.44,
+     53.61
+    ],
+    [
+     19.4,
+     25.49,
+     57.06
+    ],
+    [
+     23.01,
+     25.55,
+     59.56
+    ],
+    [
+     26.61,
+     25.61,
+     61.12
+    ],
+    [
+     30.21,
+     25.67,
+     62.21
+    ],
+    [
+     33.82,
+     25.73,
+     62.88
+    ],
+    [
+     37.42,
+     25.78,
+     63.26
+    ],
+    [
+     41.03,
+     25.84,
+     63.18
+    ],
+    [
+     44.63,
+     25.91,
+     62.99
+    ],
+    [
+     48.24,
+     25.99,
+     62.44
+    ],
+    [
+     51.84,
+     26.07,
+     61.55
+    ],
+    [
+     55.45,
+     26.15,
+     60.35
+    ],
+    [
+     59.05,
+     26.23,
+     58.74
+    ],
+    [
+     62.66,
+     26.31,
+     55.96
+    ],
+    [
+     66.26,
+     26.39,
+     52.05
+    ],
+    [
+     69.87,
+     26.46,
+     41.74
+    ],
+    [
+     73.47,
+     26.56,
+     34.64
+    ],
+    [
+     77.08,
+     26.82,
+     34.37
+    ]
+   ],
+   "station_fit_estimates": {
+    "vertical_slide_margin_mm_est": 21.1,
+    "body_clearance_mm_est": 17.5,
+    "wand_clearance_mm_est": 46.0,
+    "outlet_inside_inner_rim_mm": 12.9,
+    "outlet_inside_inner_rim_at_22mm_tol_mm": 5.5,
+    "outlet_to_rim_fall_mm": 53.9,
+    "gripper_clearance_per_side_mm": -20.3,
+    "finger_top_above_rim_mm": 2.3,
+    "tip_angle_empty_deg": 42.7
+   }
+  }
+ },
+ "excluded": [
+  {
+   "ids": "nvidia sm_food_beverage_coffeeCup_* (a01-o01), PalatialSim D00864",
+   "reason": "lidded takeaway cups: closed top (axis ray hits lid at ~105-119 mm); D00864 is the current baseline, its 0.75-0.90 scales already explored"
+  },
+  {
+   "ids": "nvidia dishware_cup_paper_a01, kitchenware_cup_c01, consumable_cup_paper_a01, kitchenware_cup_a01",
+   "reason": "open paper/plastic cups but 110-126 mm tall (vertical slide margin about 1.6+(100.2-H) = -8 to -24 mm) and/or 80-104 mm wide; SDF GPU-only colliders"
+  },
+  {
+   "ids": "nvidia kitchenware_cup_b01, kitchenware_cup_d01, dishware_glass_tumbler_a01",
+   "reason": "80-85 mm wide (> 72 mm gripper rule); cup_d01 authored 1.16 kg"
+  },
+  {
+   "ids": "PalatialSim D00297 (espresso cup), D00732 (handleless ceramic)",
+   "reason": "43.5 / 65.0 mm tall: below the 66 mm side-grasp TCP floor; D00732 83 mm wide"
+  },
+  {
+   "ids": "PalatialSim D00230, D00028, D00059, D00361, D00804, D00400, ForgeCAD drinking_glass",
+   "reason": "too wide (81-105 mm), too tall (108-150 mm) or handled glass mug; several collider sets intrude 2-5 mm into the interior"
+  },
+  {
+   "ids": "nvidia mugs (sm_dishware_mug_coffee_a01, sm_dishware_cup_tea_a01, sm_kitchenware_mug_*)",
+   "reason": "SDF GPU-only; bodies 75-84 mm wide; not preferred over Palatial convex-hull mugs"
+  }
+ ],
+ "key_findings": [
+  "Only one catalogue cup (PalatialSim D00512) is handleless, open, human-scale, inside every station/gripper constraint AND has native hollow colliders that work on the CPU PhysX backend the multitable recorder uses.",
+  "All nvidia/simready-assets cups use physics:approximation=sdf on the render mesh. PhysX SDF colliders require the GPU solver; on CPU they are not a validated open cup. They are only usable on GPU PhysX (laptop one-table), which is a separate backend result.",
+  "Catalogue/provider badges do not establish physics readiness: Palatial validation FET_004_PHYSX (mass) and FET_000_PHYSX fail for every shortlisted Palatial cup; authored masses are inconsistent with shell volume x density for every shortlisted asset (0.33x-4x).",
+  "No catalogue open paper coffee cup fits: the open paper cups are 110 mm tall (vertical slide budget exceeded by ~8 mm) and SDF-only.",
+  "Replacing the asset does not address the dominant D00864 failures (planner/spawn/tray geometry: 36/43 reproduced kinematically). D00512 improves gripper (10.5 vs ~7.6 mm/side), body (+3.8 mm) and vertical (+2.2 mm) margins but must go through the same unchanged gates."
+ ],
+ "recommendation": "Prepare D00512 as a separately named open-cup task variant (cup_asset=D00512, provider mass as-is) and queue a bounded, preregistered fixture -> grasp/lift -> outlet retrieval -> other-arm open-tray validation at unchanged gates, after the coffee owner's current run and resource release. Keep D00864 baseline and per-scale results separate; never pool. Plastic cup a01 only as a GPU-backend comparison if GPU PhysX becomes the chosen backend. Handle mugs only if D00512 fails for asset-specific reasons."
+}
