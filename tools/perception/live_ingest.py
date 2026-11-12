@@ -80,8 +80,10 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--save-artifacts", action="store_true")
     ap.add_argument("--frontier-scoring", action="store_true",
-                    help="ros: answer /explore/frontiers (String JSON) on /perception/frontier_scores with VLM scores")
+                    help="ros: answer /<frontier-robot>/explore/frontiers (String JSON) on /<frontier-robot>/perception/frontier_scores")
     ap.add_argument("--frontier-timeout", type=float, default=8.0)
+    ap.add_argument("--frontier-robot", default="go2",
+                    help="exploring robot: scores only with its own keyframes; topics /<robot>/explore/frontiers -> /<robot>/perception/frontier_scores")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     concepts = concepts_of(a)
@@ -180,9 +182,10 @@ def main():
             from crossbot.perception.frontier_scoring import FrontierScorer, FrontierScoringConfig
             from crossbot.vlm import OpenAICompatibleVLM
             scorer = FrontierScorer(OpenAICompatibleVLM(timeout=a.frontier_timeout + 2), FrontierScoringConfig(
-                targets=list(concepts), environment=a.env_pack.replace("_", " "), timeout_s=a.frontier_timeout))
+                targets=list(concepts), environment=a.env_pack.replace("_", " "), timeout_s=a.frontier_timeout,
+                robots=(a.frontier_robot,)))
             svc.keyframe_hooks.append(scorer.add_frame)
-            fpub = node.create_publisher(String, "/perception/frontier_scores", 10)
+            fpub = node.create_publisher(String, f"/{a.frontier_robot}/perception/frontier_scores", 10)
             busy = {"on": False}
 
             def on_frontiers(m):
@@ -204,7 +207,7 @@ def main():
                     finally:
                         busy["on"] = False
                 threading.Thread(target=work, daemon=True).start()
-            node.create_subscription(String, "/explore/frontiers", on_frontiers, 10)
+            node.create_subscription(String, f"/{a.frontier_robot}/explore/frontiers", on_frontiers, 10)
         from rclpy.executors import MultiThreadedExecutor
         ex = MultiThreadedExecutor(); ex.add_node(node)
         th = threading.Thread(target=ex.spin, daemon=True); th.start()
