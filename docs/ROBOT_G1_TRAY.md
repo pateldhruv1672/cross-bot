@@ -123,3 +123,32 @@ complete training dataset (missing full pick phases and requested IMU/torque/Rev
 tray and cup values are privileged ground truth. The original summary's `grasp_pose_error=0` compared the
 *privileged control target* to itself; it does not measure perceived pose accuracy. Subsequent summaries rename
 that field to `control_target_vs_privileged_error` and expose the actual perceived grasp samples separately.
+
+
+### dev20 diagnosis (offline, recorded frames; no new Isaac run)
+
+**Tray x error = field of view, not noise.** Projecting the true flat-tray corners through the recorded head
+camera pose (pitch about 54 degrees down, 42.5 x 69 degree colour FOV, camera 0.40 m above the tray floor and 0.165 m
+behind its centre) puts the near edge at v = 509-670 px, below the 480 px image. The near corners also fall outside the
+left and right image edges. SAM 3's tray box spans x 21-813 px and reaches the bottom row. With the near edge missing,
+the no-prior fallback treats the nearest visible row as the near edge and shifts the centre outward. That predicts
+the measured error: +48 to +60 mm along tray x, with y -3.4 to +0.5 mm, z -0.4 to +0.9 mm, yaw within 0.34 degrees and
+normal within 2.5 degrees. At the grasp standoff the tray spans about 50 degrees vertically, more than the 42.5
+degree FOV, so no torso pitch can show all of it from there. A geometric search on the recorded pose, which assumes
+pitch about the camera x axis and is not a body-kinematics check, finds full visibility (12 px margin) only with the
+camera pitched UP at least 7.5 degrees AND the tray centre at least 0.175 m farther away (0.34 m horizontal from the
+camera). So the full-view estimate has to come from a viewing posture during the approach, with partial-view
+re-estimation near the tray seeded by that earlier full-view estimate. That is a design proposal and is not run.
+
+**Cups = vocabulary/appearance, not size or depth.** On recorded frames 50 and 110, SAM 3 returned **no** detection
+for "cup", "mug" or "coffee cup". "white cylinder" and "cylinder" found all four proxies, two of them below the 0.5
+threshold. Each proxy covers 93-148 px across, and aligned depth inside the masks is 98-100% valid. Once detected,
+the on-tray geometry check accepts them (top about 0.10 m above the tray underside). The near proxies are clipped
+by the image bottom. Do not tune the prompt to "cylinder": the real cups look like cups. Replace the proxy visuals
+with real cup meshes (physics proxy unchanged) and re-evaluate.
+
+**Grasp tolerance budget (URDF FK, not yet physics-measured):** y +/-5 mm (thumb-lock margin 6.8 mm to both lip faces,
+less observed hand settling); z +/-2 mm for the thumb lock (+/-10 mm for finger support only, preload 10 mm); yaw
++/-1 degree (each hand sits 0.268 m out, so 1 degree is 4.7 mm at the hand); x +/-20 mm provisional (finger support
+spans much more, but the arm IK workspace is x 0.18-0.30 m in torso). Only x currently fails. Next is a physics
+sensitivity sweep with injected offsets on the privileged pose.
