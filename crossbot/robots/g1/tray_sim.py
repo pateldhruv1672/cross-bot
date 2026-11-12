@@ -356,7 +356,7 @@ REC = None
 if args.episode and any(e["variant"] == "after" for e in ENV):
     sys.path.insert(0, REPO)
     from d435i_rig import D435iRig, K as DK, W as DW, H as DH, PROFILE as DP  # noqa: E402
-    REC = next(e for e in ENV if e["variant"] == "after")
+    REC = next(e for e in ENV if e["variant"] == "after" and (not args.payload_ab or tuple(e["payload"]) != ("rigid_half", "centre")))
     mnt = model.joints["d435_joint"]
     # rig local frame: USD camera (-Z look, +Y up). d435_link: x forward, z up -> R_link_rig columns
     R_lr = np.array([[0, 0, -1], [-1, 0, 0], [0, 1, 0]], float)
@@ -393,6 +393,12 @@ if args.video:
     vcu.GetClippingRangeAttr().Set(Gf.Vec2f(0.05, 100.0)); vcu.GetFocalLengthAttr().Set(18.0); vcu.GetHorizontalApertureAttr().Set(20.955); vcu.GetVerticalApertureAttr().Set(11.79)
     VIDEO = {"sensor": CameraSensor(vc, resolution=(540, 960), annotators=["rgb"]), "frames": 0}
 
+# contact evidence: report contacts on each tray so the hands' support forces can be read (if the tensor API offers it)
+for e in ENV:
+    try:
+        PhysxSchema.PhysxContactReportAPI.Apply(stage.GetPrimAtPath(e["tray_path"])).CreateThresholdAttr(0.0)
+    except Exception as ex:  # noqa: BLE001
+        e["contact_err"] = f"contact report api: {ex}"
 print("SETUP", [(e["root"], e.get("hand_mat"), e.get("hand_mat_fail")) for e in ENV], flush=True)
 sim.initialize_physics()
 sim.play()
@@ -449,6 +455,21 @@ for e in ENV:
     names = list(art.shared_metatype.dof_names)
     links = list(art.shared_metatype.link_names)
     e["dof"] = {n: i for i, n in enumerate(names)}
+    # tray contact forces split by left / right hand rigid bodies (filter = every hand link body under this robot)
+    e["cv"] = None
+    try:
+        _hb = {"left": [], "right": []}
+        for q_ in stage.Traverse():
+            ps_ = str(q_.GetPath())
+            if ps_.startswith(e["root"] + "/G1") and q_.GetName() in HAND_LINKS and q_.HasAPI(UsdPhysics.RigidBodyAPI):
+                _hb["left" if q_.GetName().startswith("left") else "right"].append(ps_)
+        _flt = _hb["left"] + _hb["right"]
+        if _flt:
+            e["cv"] = view.create_rigid_contact_view(e["tray_path"], filter_patterns=_flt)
+            e["cv_split"] = len(_hb["left"])
+            e["cv_n"] = (len(_hb["left"]), len(_hb["right"]))
+    except Exception as ex:  # noqa: BLE001
+        e["contact_err"] = f"contact view: {ex}"
     e["body"] = np.array([e["dof"][n] for n in M.BODY_JOINTS])
     e["L"] = {n: i for i, n in enumerate(links)}
     ctrl = W.G1WholeBodyController(args.lower)
@@ -937,6 +958,23 @@ def log(e, t, tr, R, lt, T_tray, cmd, out):
     rec = {"t": round(t, 3), "phase": e["phase"], "pelvis": tr[:3].tolist(), "pelvis_up": float(R[2, 2]),
            "cmd": [cmd.vx, cmd.vy, cmd.wz], "tray": T_tray[:3, 3].tolist(), "tray_up": T_tray[:3, 2].tolist(),
            "tray_v": lin_vel(e["tray_v"]).tolist()}
+    if e["phase"] not in ("settle", "approach", "view_stop", "stop"):
+        # kinematic contact proxy: wrists in the tray frame (grasp z = -0.021 m); wrist roll/yaw tracking error
+        Ti = np.linalg.inv(T_tray)
+        rec["wrist_in_tray"] = {s_: np.round((Ti @ link_T(lt, e["L"][f"{s_}_wrist_yaw_link"]))[:3, 3], 4).tolist() for s_ in ("left", "right")}
+        try:
+            _q = npy(e["art"].get_dof_positions())[0]
+            rec["wrist_err_mrad"] = {s_: [round(1000 * float(_q[e["dof"][n]] - e["targets"][0, e["dof"][n]]), 1)
+                                          for n in (f"{s_}_wrist_roll_joint", f"{s_}_wrist_pitch_joint", f"{s_}_wrist_yaw_joint")] for s_ in ("left", "right")}
+        except Exception:  # noqa: BLE001
+            pass
+        if e.get("cv") is not None:
+            try:
+                M_ = npy(e["cv"].get_contact_force_matrix(1.0 / 200))[0]       # (filters, 3) N on the tray
+                k_ = e["cv_split"]
+                rec["tray_contact_N"] = {"left": np.round(M_[:k_].sum(0), 2).tolist(), "right": np.round(M_[k_:].sum(0), 2).tolist()}
+            except Exception as ex:  # noqa: BLE001
+                e["contact_err"] = f"contact read: {ex}"; e["cv"] = None
     if e["phase"] in ("carry", "end", "p_settle", "p_lower", "p_release", "p_out", "p_retreat", "p_stand", "placed_done"):
         cups = []
         for v, c0 in zip(e["cup_v"], e["cup0"]):
@@ -1141,7 +1179,9 @@ def metrics(e):
     res = {"variant": e["variant"], "seed": e["seed"], "fell_at_s": e["fell_at"], "arrived_s": e["arrived"],
            "phase_reached": e["phase"], "grasp_source": e.get("grasp_source"), "offset": e.get("offset"),
            "pre_lift_disp": e.get("pre_lift_disp"), "abort": e.get("fail"),
-           "payload_model": {"split": e["payload"][0], "com_source": e["payload"][1]}}
+           "payload_model": {"split": e["payload"][0], "com_source": e["payload"][1]},
+           "contact_view": {"ok": e.get("cv") is not None, "hand_bodies": e.get("cv_n"), "error": e.get("contact_err")},
+           "trace_key": f"{e['variant']}_s{e['seed']}_k{e['k']}"}
     if args.scenario == "place":
         res["place"] = place_metrics(e)
     if not lg:
@@ -1179,6 +1219,7 @@ def metrics(e):
     res.update({
         "carry_s": round(lg[-1]["t"] - lg[0]["t"], 2), "distance_m": round(dist, 2),
         "tray_tilt_max_deg": round(max(tilt), 2), "tray_tilt_p95_deg": round(float(np.percentile(tilt, 95)), 2),
+        "tray_tilt_median_deg": round(float(np.median(tilt)), 2),
         "tray_acc_h_max": round(float(ah.max()), 3), "tray_acc_h_p95": round(float(np.percentile(ah, 95)), 3),
         "cup_slide_max_mm": round(1000 * max(slide_max), 1), "hand_slip_max_mm": round(1000 * max(slip), 1),
         "spill_ratio_max": round(max(spill), 3), "cups_upright": int(sum(upright)), "cups_on_tray": int(sum(on_tray)),
