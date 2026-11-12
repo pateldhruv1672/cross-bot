@@ -31,6 +31,7 @@ class CameraRig:
     depth_scale_m: float = 0.001
     depth_model: DepthModel = field(default_factory=DepthModel)
     status: str = "configured"
+    clock: str = "ros"        # "sim" when the publisher stamps with simulator time (/clock, use_sim_time): needs an epoch
 
 
 class LiveRGBDAssembler:
@@ -72,7 +73,7 @@ class LiveRGBDAssembler:
         except Exception as e:
             self._reject(f"tf: {e}"); return
         depth = depth_raw.astype(np.float32) * (self.rig.depth_scale_m if depth_raw.dtype != np.float32 else 1.0)
-        f = RGBDFrame(self.rig.robot_id, self.rig.sensor_id, tc, "ros", rgb, depth, self.info, T, tc, self.rig.map_frame,
+        f = RGBDFrame(self.rig.robot_id, self.rig.sensor_id, tc, self.rig.clock, rgb, depth, self.info, T, tc, self.rig.map_frame,
                       self.rig.optical_frame, td, self.rig.depth_model, self.pose_sigma_m,
                       {"kind": "ros2-live", "color_topic": self.rig.color_topic, "depth_topic": self.rig.depth_topic,
                        "pose_source": "tf2 lookup at colour header stamp"})
@@ -153,5 +154,6 @@ def rigs_from_config(cfg: dict) -> List[CameraRig]:
     for r in cfg.get("rigs", []):
         dm = DepthModel(**r.get("depth_model", {})) if r.get("depth_model") else DepthModel()
         out.append(CameraRig(r["robot_id"], r["sensor_id"], r["color_topic"], r["depth_topic"], r["info_topic"],
-                             r["optical_frame"], r.get("map_frame", "map"), r.get("depth_scale_m", 0.001), dm, r.get("status", "configured")))
+                             r["optical_frame"], r.get("map_frame", "map"), r.get("depth_scale_m", 0.001), dm, r.get("status", "configured"),
+                             r.get("clock", "ros")))
     return out
