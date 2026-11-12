@@ -117,7 +117,6 @@ class CoffeeStationTask:
         bcl._xf(holder, (m["pos"][0], m["pos"][1], top), asset_yaw)
         cs.build_magnifica(st, MACHINE_PATH + "/asset", mats, articulated=True)
         self.stand = cs.build_stand(st, "/World/BirdEyeStand", scene.SETUP, mats)
-        self._clear_bird_eye_lens(st, "/World/BirdEyeStand/d435i_body")
         # physics materials: grippy finger pads, ordinary objects, table
         self.mat_finger = physics_material(st, "/World/PhysicsMaterials/finger", 1.2, 1.0)
         self.mat_object = physics_material(st, "/World/PhysicsMaterials/object", 0.8, 0.7, combine="average")

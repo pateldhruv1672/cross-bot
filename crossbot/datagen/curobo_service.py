@@ -48,10 +48,12 @@ def T_from(pos, quat):
 
 
 def arm_bases(setup: Dict) -> Dict[str, np.ndarray]:
+    """Base frames from setup.json; CROSSBOT_ARM_BASE_X="xl,xr" overrides x for spacing proposals (same as randomize)."""
     top = float(setup["table"]["top_height"]); out = {}
+    bx = os.environ.get("CROSSBOT_ARM_BASE_X"); ov = dict(zip(("left", "right"), (float(v) for v in bx.split(",")))) if bx else {}
     for s, a in setup["arms"].items():
-        yaw = math.radians(float(a["yaw_deg"]))
-        out[s] = T_from([a["base_xy"][0], a["base_xy"][1], top + float(a.get("pedestal_height", 0.0))], [math.cos(yaw / 2), 0, 0, math.sin(yaw / 2)])
+        yaw = math.radians(float(a["yaw_deg"])); x = ov.get(s, a["base_xy"][0])
+        out[s] = T_from([x, a["base_xy"][1], top + float(a.get("pedestal_height", 0.0))], [math.cos(yaw / 2), 0, 0, math.sin(yaw / 2)])
     return out
 
 
@@ -181,11 +183,11 @@ class PlannerService:
         quat = self.torch.tensor(np.array(Q), dtype=self.torch.float32, device="cuda").reshape(1, n, 1, 1, 4)
         return GoalToolPose(tool_frames=self.mp.tool_frames, position=pos, quaternion=quat)
 
-    def plan_grasp(self, side, q_start, grasps, obstacles, other_spheres=None, approach=0.10, lift=0.10):
+    def plan_grasp(self, side, q_start, grasps, obstacles, other_spheres=None, approach=0.10, lift=0.10, lift_axis="z", lift_sign=-1.0):
         """Goalset of top-down grasp poses -> approach (collision-free), straight insertion, straight lift."""
         self._prep(side, obstacles, other_spheres, None, q_start)
-        r = self.mp.plan_grasp(self._goal(side, grasps), self._js(q_start), grasp_approach_offset=-abs(approach), grasp_lift_offset=-abs(lift),
-                               grasp_approach_in_tool_frame=True, grasp_lift_in_tool_frame=True, grasp_lift_axis="z")   # tool z points down: -offset = up
+        r = self.mp.plan_grasp(self._goal(side, grasps), self._js(q_start), grasp_approach_offset=-abs(approach), grasp_lift_offset=float(lift_sign) * abs(lift),
+                               grasp_approach_in_tool_frame=True, grasp_lift_in_tool_frame=True, grasp_lift_axis=lift_axis)   # tool z points down: -offset = up
         ok = r.success is not None and bool(r.success.any())
         out = {"success": ok, "status": str(getattr(r, "status", None))}
         if ok:

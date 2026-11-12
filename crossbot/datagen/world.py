@@ -24,12 +24,7 @@ def static_obstacles(geo: Dict) -> List[Dict]:
     """Table slab, Magnifica body (incl. drip tray), TARION stand pole; boxes slightly inflated where safe."""
     top = geo["top"]; L, W = geo["table_size"]
     out = [{"name": "table", "dims": [L, W, 0.04], "pos": [0, 0, top - 0.02]}]
-    m = geo["machine"]; w, d, h = m["dims"]; prot = float(geo["magnifica_spec"]["drip_tray"]["protrude"])
-    yaw = math.radians(m["facing"]); f = np.array([math.cos(yaw), math.sin(yaw)])
-    q = yaw_quat(m["facing"] + 90.0)      # box x = machine width (right), y = depth (front)
-    out.append({"name": "machine_body", "dims": [w, d, h], "pos": [m["pos"][0], m["pos"][1], top + h / 2], "quat": q})
-    tray_c = np.array(m["pos"]) + f * (d / 2 + prot / 2)
-    out.append({"name": "machine_drip_tray", "dims": [0.21, prot + 0.01, 0.034], "pos": [tray_c[0], tray_c[1], top + 0.017], "quat": q})
+    out += machine_obstacles(geo)
     st = geo.get("stand")
     if st:
         pts = np.array(st["joints"])
@@ -40,6 +35,42 @@ def static_obstacles(geo: Dict) -> List[Dict]:
             dims = [Lg + 0.04, 0.05, 0.05] if horiz else [0.05, 0.05, Lg + 0.04]
             out.append({"name": f"stand_{i}", "dims": dims, "pos": c.tolist(), "quat": yaw_quat(ang) if horiz else [1, 0, 0, 0]})
     return out
+
+
+def machine_obstacles(geo: Dict, recess: float = 0.10) -> List[Dict]:
+    """Espresso machine as three boxes: body behind the brew recess, brew head above the recess (from 1 cm above the
+    spout to the top), drip tray in front. The recess under the spout stays free so a cup can slide in."""
+    m = geo["machine"]; spec = geo["magnifica_spec"]; top = geo["top"]
+    w, d, h = m["dims"]; fy = math.radians(m["facing"]); f = np.array([math.cos(fy), math.sin(fy)]); c = np.array(m["pos"], float)
+    q = yaw_quat(m["facing"] + 90.0)                 # box x = machine width, y = depth (front)
+    head_z0 = spec["spout"]["z"] + 0.01; dt = spec["drip_tray"]
+    return [
+        {"name": "machine_back", "dims": [w, d - recess, h], "pos": [*(c - f * recess / 2).tolist(), top + h / 2], "quat": q},
+        {"name": "machine_head", "dims": [w, recess, h - head_z0], "pos": [*(c + f * (d / 2 - recess / 2)).tolist(), top + head_z0 + (h - head_z0) / 2], "quat": q},
+        {"name": "machine_drip_tray", "dims": [2 * dt["half_width"], recess + dt["protrude"], dt["height"]],
+         "pos": [*(c + f * (d / 2 - recess / 2 + dt["protrude"] / 2)).tolist(), top + dt["height"] / 2], "quat": q},
+    ]
+
+
+def side_quat(theta: float):
+    """Tool +z (approach) horizontal at world yaw theta; finger closing axis horizontal; tool +x points UP, which keeps
+    the wrist D435i (67.5 mm along +x on the left stand) above the gripper instead of under it. A lift is +x."""
+    d = np.array([math.cos(theta), math.sin(theta), 0.0]); x = np.array([0.0, 0.0, 1.0]); y = np.cross(d, x)
+    R = np.stack([x, y, d], axis=1)
+    tr = np.trace(R)
+    if tr > 0:
+        s = math.sqrt(tr + 1) * 2; return [s / 4, (R[2, 1] - R[1, 2]) / s, (R[0, 2] - R[2, 0]) / s, (R[1, 0] - R[0, 1]) / s]
+    i = int(np.argmax(np.diag(R))); j, k = (i + 1) % 3, (i + 2) % 3
+    s = math.sqrt(1 + R[i, i] - R[j, j] - R[k, k]) * 2; q = [0.0] * 4
+    q[0] = (R[k, j] - R[j, k]) / s; q[1 + i] = s / 4; q[1 + j] = (R[j, i] + R[i, j]) / s; q[1 + k] = (R[k, i] + R[i, k]) / s
+    return q
+
+
+def side_grasp_candidates(o: Dict, theta: float, spread_deg=(0, -15, 15, -30, 30, -45, 45), z_frac: float = 0.75) -> List[Dict]:
+    """Horizontal side grasps whose approach points along world yaw `theta` (e.g. into the machine), so the cup can be
+    slid under the spout without re-grasping. TCP at z_frac of the object's height."""
+    x, y, z0 = o["pos"]; h = o["dims"].get("h", o["dims"].get("z", 0.1))
+    return [{"pos": [x, y, z0 + z_frac * h], "quat": side_quat(theta + math.radians(dd)), "yaw": theta + math.radians(dd)} for dd in spread_deg]
 
 
 def fixture_obstacles(sc: Dict) -> List[Dict]:
