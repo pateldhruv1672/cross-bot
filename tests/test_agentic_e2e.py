@@ -1,0 +1,74 @@
+"""Agentic + memory end-to-end regressions (workstream e2e, 2026-11-12; report docs/evidence/agentic_e2e_20261112/REPORT.md).
+Each test pins a defect the e2e run found. Symbolic protocol fixtures and labelled fakes only: nothing here is physics,
+hardware or physical-success evidence."""
+import os, sys, types
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent / "tools" / "e2e"))
+import test_decentralized_runtime as R                     # noqa: E402
+import test_fallback as FB                                 # noqa: E402
+import agentic_e2e as E                                    # noqa: E402
+from crossbot.fallback import CodePolicyFallback           # noqa: E402
+from crossbot.fallback.robots.xarm import XArmCellAPI      # noqa: E402
+
+
+# ---------------------------------------------------------------- symbolic world: navigation to an object that moved
+def test_symbolic_navigation_to_a_moved_object_goes_to_where_it_is_now():
+    """A2 finding: after G1 delivered the tray, navigate_to(tray) went to the tray's AUTHORED approach pose at the xArm
+    station (8.8 m away), so the next pick failed. The authored approach applies only while the object is where it was
+    authored and not carried."""
+    w = R.new_world()
+    for a, t, args in [("navigate_to", "tray", {}), ("pick", "tray", {}), ("carry", "tray", {"dest": "table_a"}),
+                       ("place", "tray", {"target": "table_a"}), ("navigate_to", "tray", {}), ("pick", "tray", {})]:
+        out = w.execute("g1", {"action": a, "target": t, "args": args})
+        assert out["success"], (a, t, out.get("failure_reason"))
+
+
+# ---------------------------------------------------------------- runtime -> fallback parameter contract
+def _ctx():
+    return types.SimpleNamespace(robot="xarm7_bimanual", body=None, note=lambda *a, **k: None, concepts=None)
+
+
+def test_xarm_fallback_instruction_accepts_catalog_params():
+    """E3 finding: RobotRuntime passes catalog params (pick {object}, press {device}); XArmCellAPI templates required
+    {arm} / {button} and raised KeyError inside CodePolicyFallback.run, which the runtime recorded as 'ambiguous'."""
+    api = XArmCellAPI(_ctx(), FB.FakePlanner(FB.FakeBody()))
+    assert "mug_1" in api.instruction("pick", {"object": "mug_1"})
+    assert "coffee_machine" in api.instruction("press", {"device": "coffee_machine"})
+    assert api.normalize_params("press", {"device": "coffee_machine"})["button"] == "coffee_machine"
+    assert "arm" not in api.normalize_params("pick", {"object": "mug_1"})          # a choice is never invented as a param
+    assert "right" in api.instruction("pick", {"object": "mug_1", "arm": "right"})
+
+
+def test_fallback_declines_instead_of_raising_when_runtime_params_do_not_fit():
+    class API(XArmCellAPI):
+        skills = {"pick": "pick up the {object} with the {tool_changer_slot}"}
+    fb = CodePolicyFallback(lambda ctx: API(ctx, FB.FakePlanner(FB.FakeBody())), FB.scripted(FB.PICK_PLACE))
+    res = fb.run(_ctx(), "pick", {"object": "mug_1"}, {"trigger": "verification_failed", "reason": "primary failed"})
+    assert res["status"] == "declined" and "does not fit" in res["reason"], res
+    assert res["commands"] == [] and res["programs"] == []
+
+
+def test_runtime_recipe_step_reaches_real_xarm_fallback_and_execution_off_sends_nothing(tmp_path):
+    """Deployment runtime, labelled physics fake without fallback_execution: the real CodePolicyFallback gets the catalog
+    params, writes a program, and every motion primitive is refused by the execution gate (zero body commands)."""
+    f = E.make_fleet(tmp_path, robots=("xarm7_bimanual",), mode="deployment", recorder=False, body_cls=E.MeasuredArmBody)
+    rt, b = f.rts["xarm7_bimanual"], f.bodies["xarm7_bimanual"]
+    cpf = CodePolicyFallback(FB.xarm_factory(FB.FakePlanner(FB.FakeBody())), FB.scripted(FB.PICK_PLACE))
+    seen = []
+
+    class Wrap:
+        def run(self, ctx, skill, params, reason):
+            r = cpf.run(ctx, skill, params, reason); seen.append(r); return r
+    rt.fallback = Wrap()
+    b.fail = True
+    tid = E.request(f, tag="t-e3")
+    E.spin(f, lambda: f.log.get(tid)["status"] in E.TERMINAL, n=4)
+    E.close(f)
+    assert seen and seen[0]["status"] == "failed", seen
+    assert "execution disabled" in seen[0]["reason"] and seen[0]["programs"]
+    assert seen[0]["commands"] == [] and b.calls == []
+    assert f.log.get(tid)["status"] == "failed"
