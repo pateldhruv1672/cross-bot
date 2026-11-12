@@ -146,57 +146,109 @@ What a new backend adapter (Isaac, real xArm/G1/Go2) needs to pass: a `safe_stop
 current state (not deltas) from the robot's own sensors. Tests: `tests/test_body_contract.py` (9), including bodies that
 ack a stop but keep moving, never ack, finish too fast to prove a stop, or observe deltas only.
 
-### Session binding (`crossbot.body_contract/v1.1`, review r5 2026-11-12)
+### Session binding (`crossbot.body_contract/v1.1`, review r5 and safety review of #62, 2026-11-12)
 
 A v1 report was bound only to robot, backend kind and a 7-day age, so a report copied to another adapter instance, or
-replayed after a restart, still passed both the runtime's readiness check and the fallback's. v1.1 binds a report to
-the **live actuator session** of the adapter that will actually be commanded:
+replayed after a restart, still passed the runtime's readiness check and the fallback's. v1.1 binds a report to the
+**live actuator session** of the adapter that will actually be commanded, and to nothing the adapter merely declares.
 
-* The adapter holds one `ContractSession(adapter_id, code_hash, session_id, session_started_at)` per construction
-  (`adapter.contract_session`, or duck-typed `contract_identity()` / `contract_attest()` / `contract_verify()`).
-  `instance_id` is random per construction; `session_id` names the live actuator session (bridge / ROS node GUID,
-  Isaac stage instance, controller boot id) and is required; `code_hash_of(AdapterClass, ...)` hashes the adapter's
-  source. The session also holds a random HMAC key that is never serialized.
-* `run_contract(case, bind=live_adapter)` records `subject` (robot, backend and the live identity), the
-  `tested_code_hashes` of the adapter copies the checks drove (they need restarts, so they cannot all be the live
-  object), a fresh `nonce`, `report_id = sha256(canonical report)` and `hmac` = HMAC of nonce + report_id under the live
-  key. The session remembers which report each nonce was bound to.
-* `report_problem(report, adapter, robot, backend_kind, now, execution_mode=, privileged=)` is the **one** checker for
-  the runtime (`readiness.require_backend`) and the fallback (`execution_blocker`); both keep their own copies until
-  #58 and #53 switch to it. `None` means accepted; otherwise it returns the reason.
+**Adapter side.** Each adapter builds exactly one session at construction:
+
+```python
+self.contract_session = ContractSession(self, session_id=<live actuator session>, backend_kind="physics",
+                                        current_session_id=lambda: <re-read live session id>, modules=(bridge_module,))
+```
+
+`body_contract` derives `adapter_id` (module.qualname) and `code_hash` from the adapter object itself. The hash covers
+the source of every class in its MRO plus the declared bridge modules, and an adapter whose source cannot be located
+cannot build a session. `backend_kind` (`symbolic` | `physics` | `real`) is fixed in the identity. `session_started_at`
+is wall-clock time, and monotonic or sim time is refused. The session also holds a random HMAC key and the creating
+pid; it cannot be pickled or copied, and a forked child must build its own. `session_id` (bridge / ROS node GUID, Isaac
+stage instance, controller boot id) is required. `current_session_id` is re-read at every check, so a reconnect under
+the same adapter object invalidates the report.
+
+**`run_contract(case, bind=live_adapter)`:**
+1. Revokes every earlier report of that session as the run starts (a crashed run leaves nothing valid).
+2. Runs the five actuating checks on **isolated clones** from `case.setup()`. It refuses to drive the live adapter
+   itself, and refuses with `MotionNotAuthorized`, before any command, any clone or bound adapter that declares
+   `real`, an unknown kind or conflicting kinds. Each clone's identity is recorded in `tested`.
+3. Runs a **non-moving live probe** on the bound adapter: its session id is still current, two fresh full observations
+   (`observe_full()` preferred) answer, and an idle `safe_stop()` is acknowledged **and** quiescent within the timeout.
+   `execute()` is never called on the live adapter.
+4. Attests the report with a single-use run token (pass or fail): `report_id` = sha256 of the canonical report, an
+   HMAC of nonce and report_id, and the `checker_hash` of `body_contract` + `actuation`. It becomes the session's
+   **only** valid report.
+
+Without `bind` the report is `crossbot.body_contract/v1.1+unbound`. `missing_capabilities` can still read it, but it is
+never session evidence. Because its schema differs, the current #58/#53 checks (which require the `SCHEMA` constant)
+refuse it too.
+
+**`report_problem(report, adapter, robot, backend_kind=None, now, execution_mode=, privileged=)`** is the **one**
+checker for the runtime (`readiness.require_backend`) and the fallback (`execution_blocker`). It accepts only a
+genuine `ContractSession` (exact type, owned by the object that holds it; adapter-provided identity or verification is
+never consulted), unwrapping `GuardedBody.b` / `ActuatorGate.body`. The backend kind comes from the session; the
+adapter's `contract['backend_kind']` must agree with it; a caller's `backend_kind` may only restrict it.
 
 | presented report | result |
 |---|---|
-| same live session, physics backend, all five passed | accepted, **simulation use only** |
-| symbolic backend | only for a privileged adapter in a `privileged_evaluation` run (unchanged) |
-| `backend_kind == "real"`, even with a valid session | refused: no report authorizes hardware motion |
-| v1 report, or v1.1 run without `bind` | refused: no session binding |
-| another adapter instance, session or adapter id (same robot and backend) | refused |
-| pre-restart report after the adapter restarts (new instance, session and key) | refused |
-| `at` before `session_started_at`, older than 7 days or in the future | refused |
-| subject `code_hash` differs from the live adapter, or the checks drove other code | refused |
-| content edited after signing (report_id mismatch), or report_id recomputed (nonce bound to the original) | refused |
-| nonce this session never issued, nonce reused for another report, forged or missing HMAC | refused |
-| live adapter or report without a `session_id` | refused |
+| current report of this live session, physics, all five passed, live probe passed | accepted, **simulation use only** |
+| symbolic session | only for a privileged adapter in a `privileged_evaluation` run (unchanged) |
+| session `real` (whatever the caller or the declaration says), or declaration `real` vs session `physics` | refused: no report authorizes hardware motion |
+| v1 report, or `v1.1+unbound` | refused: no session binding |
+| another adapter instance, session, adapter id or process (fork) | refused |
+| pre-restart report after a restart, or a reconnect under the same adapter object | refused |
+| an earlier report after any newer run of the session (pass or fail), or while a run is in progress | refused (superseded) |
+| live adapter code changed since the session was built, subject hash differs, or a different checker version | refused |
+| clones of another class/code/backend kind, clones sharing the live instance or session, no clone identities | refused |
+| no live probe, or a live session that cannot acknowledge an idle stop as quiescent | refused |
+| `at` before the session start, in the future, or older than 8 h (wall clock and in-session monotonic) | refused |
+| content edited (report_id mismatch), report_id recomputed, nonce changed or reused, forged or missing HMAC | refused |
+| live adapter or report without a `session_id`; a duck-typed, subclassed or transplanted session | refused |
 
-Reports are verifiable only inside the live process that holds the session key, which is the point: a report stored in
-memory or on disk is evidence for that session and becomes useless after any restart, so the contract must be re-run.
-Threat model: copied, stale and replayed reports and code drift inside one robot's runtime, not a hostile process that
-already holds the live adapter object.
+The maximum age is now 8 h (was 7 days). A report is in any case valid only for the life of its session, and the cap
+bounds drift that a code hash cannot see (controller firmware, calibration, brakes, a long-lived sim stage) to one
+bench or sim working session. The runtime runs the contract in-process at start, so a fresh report is cheap.
 
-**Readiness is not physical authorization.** A passing, session-bound report proves protocol conformance of this adapter
-code in this session on a symbolic or physics backend. It may let simulation takeover, fallback or reconciliation run
-when the runtime flags are set. It never authorizes hardware motion: physical motion needs a separate per-run,
-bench-present user authorization that no report can produce, and `report_problem` refuses `real` unconditionally until
-that mechanism exists and is reviewed. Tests: `tests/test_body_contract_session.py`.
+Reports verify only inside the live process that holds the session key. A report stored in memory or on disk (for
+example `tools/arch/body_contract_report.py` output, which is unbound) is informational evidence and is useless after a
+restart.
 
-Adoption (after #58 / #53 land), replacing the local copies:
+**Threat model.** Copied, stale, replayed and superseded reports, and code or checker drift, inside one robot's runtime.
+It does not cover a hostile process that already holds the live session object: such code could still run
+`run_contract` against a crafted case. The code-as-policy fallback sandbox rejects attribute access, so fallback
+programs cannot reach the session. The used-nonce memory is bounded (256), and with latest-only validity a nonce never
+needs to be remembered for verification.
 
-```python
-from crossbot.agent.body_contract import report_problem
-why = report_problem(contract_report(contract), body, robot, contract.get("backend_kind"), now,
-                     execution_mode=execution_mode, privileged=contract.get("privileged") is True)
-```
+**Readiness is not physical authorization.** A passing, session-bound report proves protocol conformance of this
+adapter code on isolated clones, plus a non-moving live probe of this session, on a symbolic or physics backend. It may
+let simulation takeover, fallback or reconciliation run when the runtime flags are set. It never authorizes hardware
+motion. Physical motion needs a separate per-run, bench-present user authorization that no report can produce, and
+`report_problem` refuses `real` unconditionally until that mechanism exists and is reviewed.
+Tests: `tests/test_body_contract_session.py` (the reviewer's probes B1-B5 and N1-N4 are regression tests there).
 
-Adapters must then build a `ContractSession` and the readiness fixtures must call `run_contract(case, bind=adapter)`
-with the adapter instance the runtime holds.
+**Migration of #58 and #53**, in their own rebases after this lands:
+1. `require_backend` becomes a thin wrapper: `why = report_problem(contract_report(contract), body, robot, None, now,
+   execution_mode=mode, privileged=contract.get("privileged") is True)`, raising `BackendNotReady(why)`. It keeps the
+   `observe_full`/`safe_stop` callable checks and deletes the local schema, age and kind constants.
+2. `execution_blocker` calls `report_problem(report, gate, robot, ...)`, which resolves to the session of the adapter
+   the gate commands (`gate.body` / `gate.body.b`). A session owned by another wrapper or inner object refuses.
+3. Adapters (Isaac xArm, symbolic bodies, test FakeBodies) build one `ContractSession` with a live session id.
+4. At runtime start, `run_contract(isolated_case, bind=adapter)` runs in-process before any takeover, fallback or
+   reconciliation flag. `case.setup()` builds isolated instances (own stage or world), never ones attached to the
+   live robot or stage. The report stays in memory.
+5. Fixtures move to bound v1.1 (the fallback fixture test that asserts schema `v1` changes).
+6. Negative integration tests through the real call paths (`RobotRuntime.reverify` takeover, `run_fallback`, restart
+   reconciliation, `FallbackAPI._execute`), each asserting **zero `body.execute` calls** and a journaled reason:
+   - I1: unbound v1.1 report;
+   - I2: v1 report;
+   - I3: report bound to adapter A, installed on adapter B;
+   - I4: persisted report after a restart;
+   - I5: report bound to an inner adapter that is not the gate's;
+   - I6: later failing run in the same session;
+   - I7: live code differs from the tested clones;
+   - I8: session `real` while the contract dict says `physics`, with fallback flags on;
+   - I9: report tampered mid-run;
+   - I10: duck-typed self-verifying adapter;
+   - I11: session id changes after a reconnect.
+
+   Positive controls: repeated steps under the same session report, and symbolic only in `privileged_evaluation`.

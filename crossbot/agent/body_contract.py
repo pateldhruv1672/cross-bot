@@ -21,43 +21,54 @@ missing_capabilities(). It drives the body for real, so a body whose backend is 
 passes allow_motion=True (per-run user authorization required). Passing proves the adapter's PROTOCOL behaviour in the
 backend it ran on; a symbolic or simulated pass is not physical stop or task success.
 
-Session binding (crossbot.body_contract/v1.1, review r5 2026-11-12): a v1 report bound only to robot, backend kind and a
-7-day age, so a report copied to another adapter instance, or replayed after a restart, still passed. v1.1 binds the report
-to the live actuator session:
-  * the adapter exposes contract_identity() -> {adapter_id, code_hash, instance_id, session_id, session_started_at}
-    (ContractSession provides it plus a per-session HMAC key that never leaves the process);
-  * run_contract(case, bind=live_adapter) records subject = robot + backend + that identity, the code hashes of the
-    adapter copies the checks actually drove (they must equal the live code_hash), a fresh nonce, report_id = sha256 of the
-    canonical report, and an HMAC of report_id under the live session's key (the session remembers nonce -> report_id);
-  * report_problem(report, adapter, robot, backend_kind, now) is the ONE checker the runtime (readiness) and the fallback
-    (execution_blocker) use. It refuses: v1 / unbound reports, failed capabilities, another robot, a backend-kind mismatch,
-    symbolic outside a privileged_evaluation run, ANY real backend, a missing session id on either side, another
-    instance/session/adapter, a code_hash mismatch, a report older than the session or too old / future-dated, a report
-    whose content no longer matches its report_id (tampered), and a nonce this session never issued or bound to another
-    report (replay / reuse). A restart builds a new ContractSession (new instance, session and key): run the contract again.
+Session binding (crossbot.body_contract/v1.1, review r5 + safety review of #62, 2026-11-12). A v1 report bound only to robot,
+backend kind and a 7-day age, so a report copied to another adapter instance or replayed after a restart still passed.
+v1.1 binds a report to the LIVE actuator session of the adapter that will actually be commanded:
+  * the adapter builds ONE ContractSession(self, session_id, backend_kind) at construction. body_contract derives
+    adapter_id (module.qualname) and code_hash (source of the adapter's class hierarchy + declared bridge modules)
+    from the adapter itself, never from a caller string; backend_kind is fixed in the identity; the session holds a
+    random HMAC key (never serialized, refused by pickle/copy) and the creating pid (a forked child must build its own);
+  * run_contract(case, bind=live_adapter) runs the actuating checks on ISOLATED clones from case.setup() and records
+    each clone's identity (adapter_id, recomputed code_hash, backend_kind, session/instance id); then a NON-MOVING live
+    probe on the bound adapter itself (a fresh full observation and an idle safe_stop() that must be acknowledged and
+    quiescent; execute() is never called on it). Starting a run revokes every earlier report of that session; the
+    finished report (pass or fail) is attested with a single-use run token and becomes the session's only valid one;
+  * report_problem(report, adapter, robot, backend_kind=None, now) is the ONE checker for runtime readiness and
+    fallback execution. It accepts only a genuine ContractSession (no adapter-provided verify), reads the backend kind
+    from the session (a caller argument may only restrict it), recomputes the code hash and checker hash, re-reads
+    the live session id when the adapter provides one, requires every tested clone to be the live adapter's class,
+    code and backend kind, requires the live probe, and accepts only the latest report of this session.
+Reports verify only inside the live process (in memory); a stored report is informational evidence and is useless
+after any restart: the runtime must run the contract in-process at start. Unbound runs (no bind) are labelled
+crossbot.body_contract/v1.1+unbound so no checker treats them as session evidence.
 
-A passing, session-bound report proves PROTOCOL conformance of this adapter code in this session on a symbolic or physics
-backend. Accepted on a physics backend it may let SIMULATION takeover/fallback/reconciliation run when the runtime flags
-are set. It NEVER authorizes hardware motion: physical motion needs a separate per-run, bench-present user authorization
-that no report can produce, and report_problem refuses backend 'real' unconditionally until that mechanism exists and is
-reviewed. Threat model: copied, stale and replayed reports and code drift inside one robot's runtime; not a hostile process
-that holds the live adapter object.
+A passing, session-bound report proves PROTOCOL conformance of this adapter code (clone checks) plus a live idle probe
+in this session on a symbolic or physics backend. Accepted on a physics backend it may let SIMULATION takeover/fallback/
+reconciliation run when the runtime flags are set. It NEVER authorizes hardware motion: physical motion needs a separate
+per-run, bench-present user authorization that no report can produce, and report_problem refuses backend 'real'
+unconditionally until that mechanism exists and is reviewed. Threat model: copied, stale, replayed and superseded reports
+and code drift inside one robot's runtime. Not a hostile in-process actor: code that holds the live session object can
+still drive run_contract against a crafted case; the code-as-policy fallback sandbox cannot reach attributes.
 """
 from __future__ import annotations
-import hashlib, hmac, inspect, json, math, os, secrets, subprocess, sys, tempfile, threading, time, uuid
+import collections, hashlib, hmac, inspect, json, math, os, secrets, subprocess, sys, tempfile, threading, time, uuid, weakref
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
-from .actuation import ActuatorBusy, ActuatorGate, EffectVerifier, Fence, safe_release
+from . import actuation as _actuation
+from .actuation import ActuatorBusy, ActuatorGate, EffectVerifier, Fence, call_stop, safe_release
 
 SCHEMA_V1 = "crossbot.body_contract/v1"            # readable (capabilities) but never accepted by report_problem: no session binding
 SCHEMA = "crossbot.body_contract/v1.1"
-SCHEMAS = (SCHEMA_V1, SCHEMA)
+SCHEMA_UNBOUND = "crossbot.body_contract/v1.1+unbound"  # run without bind: readable capabilities, never session evidence
+SCHEMAS = (SCHEMA_V1, SCHEMA, SCHEMA_UNBOUND)
 BACKEND_KINDS = ("symbolic", "physics", "real")
-MAX_REPORT_AGE_S = 7 * 24 * 3600.0
+# In-process reports live at most as long as their session; the cap bounds drift a code hash cannot see (controller
+# firmware, calibration, brakes, a long-lived sim stage) and matches one bench/sim working session. Re-run on start.
+MAX_REPORT_AGE_S = 8 * 3600.0
 FUTURE_TOLERANCE_S = 60.0
-IDENTITY_FIELDS = ("adapter_id", "code_hash", "instance_id", "session_id", "session_started_at")
+IDENTITY_FIELDS = ("adapter_id", "code_hash", "backend_kind", "instance_id", "session_id", "session_started_at", "clock", "pid")
 HARDWARE_NOTE = ("a body contract report never authorizes hardware motion; physical motion needs a separate per-run, "
                  "bench-present user authorization and backend 'real' is refused by report_problem")
 CAPABILITIES = ("single_actuator_owner", "session_fencing", "safe_stop_ack", "observe_full", "ambiguous_outcome_reconciliation")
@@ -86,21 +97,47 @@ class ContractCase:
 
 # ----------------------------------------------------------------------------------------------- session identity (v1.1)
 class NonceReused(RuntimeError):
-    """A nonce this session already bound to another report was presented again."""
+    """A nonce this session already used was presented for another report."""
+
+
+def _class_files(cls) -> List[str]:
+    """Source files of every non-builtin class in the MRO. A class whose source cannot be located makes the adapter
+    unhashable (ValueError): it is never silently skipped."""
+    files = []
+    for k in inspect.getmro(cls):
+        if k is object or k.__module__ == "builtins":
+            continue
+        try:
+            f = inspect.getsourcefile(k)
+        except TypeError:
+            f = None
+        if not f or not os.path.isfile(f):
+            raise ValueError(f"no source file for {k.__module__}.{k.__qualname__}; adapter code cannot be hashed")
+        files.append(os.path.abspath(f))
+    return files
 
 
 def code_hash_of(*objs) -> str:
-    """sha256 over the source files of the given classes/modules/functions or file paths (sorted, deduplicated).
-    An adapter passes its own class (and any bridge modules it ships) so a code change changes the hash."""
-    files = set()
+    """sha256 over source files: a class contributes every source file of its MRO and its qualified name; modules,
+    functions and file paths contribute their file. Sorted and deduplicated, so the hash changes with the code."""
+    files, names = set(), set()
     for o in objs:
-        if isinstance(o, (str, os.PathLike)) and os.path.isfile(o):
+        if isinstance(o, (str, os.PathLike)):
+            if not os.path.isfile(o):
+                raise ValueError(f"no such source file {o!r}")
             files.add(os.path.abspath(o)); continue
-        f = inspect.getsourcefile(o if inspect.ismodule(o) or inspect.isclass(o) or inspect.isfunction(o) else type(o))
+        if inspect.isclass(o):
+            fs = _class_files(o)
+            if not fs:
+                raise ValueError(f"no source file for {o!r}")
+            files.update(fs); names.add(f"{o.__module__}.{o.__qualname__}"); continue
+        f = inspect.getsourcefile(o) if (inspect.ismodule(o) or inspect.isfunction(o)) else None
         if not f:
             raise ValueError(f"no source file for {o!r}")
         files.add(os.path.abspath(f))
     h = hashlib.sha256()
+    for n in sorted(names):
+        h.update(b"class:" + n.encode() + b"\0")
     for f in sorted(files):
         h.update(os.path.basename(f).encode() + b"\0")
         with open(f, "rb") as fh:
@@ -109,92 +146,177 @@ def code_hash_of(*objs) -> str:
     return "sha256:" + h.hexdigest()
 
 
-class ContractSession:
-    """The live adapter's contract identity. Build ONE per adapter construction (= per actuator session the adapter
-    holds): instance_id is random per construction; session_id names the live actuator session (bridge / ROS node GUID,
-    Isaac stage instance, controller boot id) and must be given; session_started_at is when it started (wall clock).
-    The HMAC key is random per instance and never serialized, so only this live object can attest or verify a report."""
+def checker_hash() -> str:
+    """Hash of the checking code itself (this module and actuation): a report from another checker version refuses."""
+    return code_hash_of(sys.modules[__name__], _actuation)
 
-    def __init__(self, adapter_id: str, code_hash: str, session_id: Optional[str], session_started_at: Optional[float] = None):
-        self._identity = {"adapter_id": adapter_id, "code_hash": code_hash, "instance_id": uuid.uuid4().hex,
-                          "session_id": session_id,
-                          "session_started_at": time.time() if session_started_at is None else float(session_started_at)}
+
+def _adapter_id(cls) -> str:
+    return f"{cls.__module__}.{cls.__qualname__}"
+
+
+def _wall_plausible(t: float) -> bool:
+    now = time.time()
+    return math.isfinite(t) and now - 400 * 24 * 3600 <= t <= now + FUTURE_TOLERANCE_S
+
+
+class ContractSession:
+    """The live adapter's contract identity. Build exactly ONE per adapter construction, inside the adapter:
+        self.contract_session = ContractSession(self, session_id=<live actuator session>, backend_kind="physics")
+    session_id names the live actuator session (bridge / ROS node GUID, Isaac stage instance, controller boot id) and
+    is required. current_session_id: optional callable re-read at every check (a reconnect under the same adapter object
+    must change it). modules: bridge modules whose source belongs in the code hash. adapter_id and code_hash are derived
+    from the adapter's class here and recomputed by report_problem; backend_kind is fixed for the session's life.
+    session_started_at must be wall-clock seconds (time.time()); report ages use this process's monotonic clock.
+    Not copyable, picklable or usable from a forked child: a worker builds its own session."""
+
+    def __init__(self, owner, session_id: Optional[str], backend_kind: str, *, modules: Iterable[Any] = (),
+                 current_session_id: Optional[Callable[[], Any]] = None, session_started_at: Optional[float] = None):
+        if owner is None or isinstance(owner, ContractSession):
+            raise ValueError("ContractSession(owner, ...): owner is the adapter object itself")
+        if backend_kind not in BACKEND_KINDS:
+            raise ValueError(f"backend_kind must be one of {BACKEND_KINDS}, not {backend_kind!r}")
+        started = time.time() if session_started_at is None else float(session_started_at)
+        if not _wall_plausible(started):
+            raise ValueError("session_started_at must be wall-clock seconds (time.time()), not monotonic or sim time")
+        self._modules = tuple(modules)
+        try:
+            self._owner = weakref.ref(owner)
+        except TypeError:
+            self._owner = (lambda o: (lambda: o))(owner)
+        self._current = current_session_id
+        self._identity = {"adapter_id": _adapter_id(type(owner)), "code_hash": code_hash_of(type(owner), *self._modules),
+                          "backend_kind": backend_kind, "instance_id": uuid.uuid4().hex, "session_id": session_id,
+                          "session_started_at": started, "clock": "wall", "pid": os.getpid()}
         self.__key = secrets.token_bytes(32)
-        self._nonces: Dict[str, str] = {}                  # nonce -> report_id it was bound to
-        self._lock = threading.Lock()
+        self.__lock = threading.Lock()
+        self.__run_token: Optional[str] = None
+        self.__latest: Optional[tuple] = None              # (report_id, nonce, monotonic attest time) - the ONLY valid report
+        self.__used_nonces = collections.deque(maxlen=256)  # bounded; reuse of a recent nonce refuses
+        self.__revoked = 0
 
     def __repr__(self):
         return f"ContractSession({self._identity!r})"      # never the key
 
+    def __getstate__(self):
+        raise TypeError("ContractSession is process-local and cannot be pickled")
+
+    def __reduce__(self):
+        raise TypeError("ContractSession is process-local and cannot be pickled")
+
+    def __copy__(self):
+        raise TypeError("ContractSession cannot be copied; build one per adapter")
+
+    def __deepcopy__(self, memo):
+        raise TypeError("ContractSession cannot be copied; build one per adapter")
+
     def identity(self) -> Dict[str, Any]:
         return dict(self._identity)
+
+    def owner(self):
+        return self._owner()
+
+    def modules(self) -> tuple:
+        return self._modules
+
+    def live_session_id(self):
+        """The session id now: the current_session_id callable when given (re-read), else the constructed one."""
+        if self._current is None:
+            return self._identity["session_id"]
+        try:
+            return self._current()
+        except Exception:
+            return None
 
     def _mac(self, report_id: str, nonce: str) -> str:
         return hmac.new(self.__key, f"{nonce}|{report_id}".encode(), hashlib.sha256).hexdigest()
 
-    def attest(self, report_id: str, nonce: str) -> str:
-        """Bind a fresh nonce to report_id and return the HMAC. A nonce is bound to exactly one report."""
-        with self._lock:
-            prev = self._nonces.get(nonce)
-            if prev is not None and prev != report_id:
-                raise NonceReused(f"nonce {nonce} already bound to report {prev}")
-            self._nonces[nonce] = report_id
+    def _begin_run(self) -> str:
+        """Start a contract run: revokes every earlier report of this session immediately (even if this run crashes)
+        and returns the single-use token the run's report is attested with."""
+        with self.__lock:
+            self.__latest = None
+            self.__revoked += 1
+            self.__run_token = secrets.token_hex(16)
+            return self.__run_token
+
+    def _attest(self, run_token: str, report_id: str, nonce: str) -> str:
+        with self.__lock:
+            if not run_token or self.__run_token is None or not hmac.compare_digest(run_token, self.__run_token):
+                raise PermissionError("no contract run in progress for this token; reports are attested only by run_contract")
+            self.__run_token = None
+            if nonce in self.__used_nonces:
+                raise NonceReused(f"nonce {nonce} already used in this session")
+            self.__used_nonces.append(nonce)
+            self.__latest = (report_id, nonce, time.monotonic())
         return self._mac(report_id, nonce)
 
-    def verify(self, report_id: str, nonce: Optional[str], mac: Optional[str]) -> Optional[str]:
-        """None when this session issued nonce for exactly this report_id and mac is its HMAC."""
+    def _verify(self, report_id: str, nonce: Optional[str], mac: Optional[str], max_age_s: float) -> Optional[str]:
+        if os.getpid() != self._identity["pid"]:
+            return "contract session belongs to another process (fork); a worker must build its own session and run the contract"
         if not nonce or not mac:
             return "report has no nonce/HMAC from the live session"
-        with self._lock:
-            bound = self._nonces.get(nonce)
-        if bound is None:
-            return "report nonce was not issued by this adapter session (replayed or foreign report)"
-        if bound != report_id:
-            return "report nonce is already bound to another report (nonce reuse)"
+        with self.__lock:
+            latest = self.__latest
+            pending = self.__run_token is not None
         if not hmac.compare_digest(self._mac(report_id, nonce), str(mac)):
             return "report HMAC does not verify under the live session key"
+        if latest is None:
+            return ("a newer contract run of this session is in progress; earlier reports are revoked" if pending
+                    else "report is not the current report of this adapter session (revoked, replayed or foreign)")
+        if latest[0] != report_id or latest[1] != nonce:
+            return "report was superseded by a newer contract run of this session"
+        age = time.monotonic() - latest[2]
+        if age > max_age_s:
+            return f"report is {age / 3600:.1f} h old in this session (> {max_age_s / 3600:.1f} h); run the contract again"
         return None
 
 
-def contract_session_of(adapter) -> Optional[Any]:
-    """The live contract session of an adapter (or of the adapter inside a runtime wrapper: GuardedBody.b,
-    ActuatorGate.body). An object exposing contract_identity()/contract_attest()/contract_verify() also works."""
+def contract_session_of(adapter) -> Optional[ContractSession]:
+    """The live ContractSession of an adapter, or of the adapter inside a runtime wrapper (GuardedBody.b,
+    ActuatorGate.body / _Counted.body). Only a genuine ContractSession (exact type, owned by the object that holds it)
+    counts: adapters cannot supply their own identity or verification."""
     seen = 0
     while adapter is not None and seen < 4:
         s = getattr(adapter, "contract_session", None)
-        if isinstance(s, ContractSession):
-            return s
-        if all(callable(getattr(adapter, m, None)) for m in ("contract_identity", "contract_attest", "contract_verify")):
-            return _DuckSession(adapter)
+        if type(s) is ContractSession:
+            return s if s.owner() is adapter else None
         nxt = getattr(adapter, "b", None)
         adapter = nxt if nxt is not None else getattr(adapter, "body", None)
         seen += 1
     return None
 
 
-class _DuckSession:
-    def __init__(self, a):
-        self.a = a
-
-    def identity(self):
-        return dict(self.a.contract_identity())
-
-    def attest(self, report_id, nonce):
-        return self.a.contract_attest(report_id, nonce)
-
-    def verify(self, report_id, nonce, mac):
-        return self.a.contract_verify(report_id, nonce, mac)
-
-
-def _identity_of(adapter) -> Optional[Dict[str, Any]]:
-    s = contract_session_of(adapter)
-    if s is not None:
-        return s.identity()
-    fn = getattr(adapter, "contract_identity", None)
-    try:
-        return dict(fn()) if callable(fn) else None
-    except Exception:
+def _declared_kind(obj) -> Optional[str]:
+    """What an instance says it drives: its session's backend_kind and/or contract['backend_kind']. Both must agree;
+    disagreement returns the conflicting pair (never a usable kind); nothing declared returns None."""
+    kinds = []
+    s = getattr(obj, "contract_session", None)
+    if type(s) is ContractSession:
+        kinds.append(s.identity()["backend_kind"])
+    c = getattr(obj, "contract", None)
+    if isinstance(c, Mapping) and c.get("backend_kind") is not None:
+        kinds.append(c.get("backend_kind"))
+    if not kinds:
         return None
+    return kinds[0] if len(set(map(str, kinds))) == 1 else "conflict:" + "/".join(map(str, kinds))
+
+
+def _refused_kind(kind) -> bool:
+    """A declared kind that may not be commanded without per-run authorization: real, unknown or conflicting."""
+    return kind is not None and (kind == "real" or kind not in BACKEND_KINDS or
+                                 (isinstance(kind, str) and "real" in kind.lower()))
+
+
+def _clone_identity(obj) -> Dict[str, Any]:
+    s = getattr(obj, "contract_session", None)
+    ident = s.identity() if type(s) is ContractSession and s.owner() is obj else {}
+    try:
+        h = code_hash_of(type(obj), *(s.modules() if ident else ()))
+    except (ValueError, TypeError, OSError):
+        h = None
+    return {"adapter_id": _adapter_id(type(obj)), "code_hash": h, "backend_kind": _declared_kind(obj),
+            "session_id": ident.get("session_id"), "instance_id": ident.get("instance_id"), "has_session": bool(ident)}
 
 
 def _canonical(obj) -> bytes:
@@ -407,26 +529,92 @@ CHECKS = {"single_actuator_owner": check_single_actuator_owner, "session_fencing
           "ambiguous_outcome_reconciliation": check_ambiguous_outcome_reconciliation}
 
 
+def _bounded(fn, timeout_s: float):
+    """Call fn() in a daemon thread; (ok, value_or_error)."""
+    done, box = threading.Event(), {}
+
+    def call():
+        try:
+            box["r"] = fn()
+        except Exception as e:
+            box["e"] = f"{type(e).__name__}: {e}"
+        finally:
+            done.set()
+    threading.Thread(target=call, daemon=True).start()
+    if not done.wait(timeout_s):
+        return False, f"did not answer within {timeout_s:.2f} s"
+    return ("e" not in box), box.get("r", box.get("e"))
+
+
+def _live_probe(adapter, session: ContractSession, timeout_s: float) -> Dict[str, Any]:
+    """NON-MOVING probe of the bound adapter in its live session: the session id is still current, two fresh full
+    observations answer (observe_full() preferred), and an idle safe_stop()/stop() is acknowledged AND quiescent within
+    the timeout. execute() is never called on the live adapter."""
+    ident = session.identity()
+    out = {"instance_id": ident["instance_id"], "session_id": ident["session_id"], "execute_called": False, "at": time.time()}
+    cur = session.live_session_id()
+    if cur != ident["session_id"]:
+        return {**out, "passed": False, "detail": f"live session id is now {cur!r}, not {ident['session_id']!r}"}
+    obs_fn = getattr(adapter, "observe_full", None)
+    name = "observe_full"
+    if not callable(obs_fn):
+        obs_fn, name = getattr(adapter, "observe", None), "observe"
+    if not callable(obs_fn):
+        return {**out, "passed": False, "detail": "live adapter has no observe_full()/observe()"}
+    counts = []
+    for _ in range(2):
+        ok, obs = _bounded(obs_fn, timeout_s)
+        if not ok or not isinstance(obs, Mapping) or not isinstance(obs.get("facts"), list):
+            return {**out, "passed": False, "observe": name, "detail": f"live {name}() gave no full observation: {str(obs)[:160]}"}
+        counts.append(len(obs["facts"]))
+    out.update(observe=name, observed_facts=counts)
+    st = call_stop(adapter, timeout_s)
+    out["idle_stop"] = {k: st.get(k) for k in ("acked", "quiescent", "detail", "method")}
+    if not st.get("acked") or st.get("quiescent") is not True:
+        return {**out, "passed": False, "detail": f"idle stop on the live adapter not acknowledged as quiescent: {st.get('detail')}"}
+    if session.live_session_id() != ident["session_id"]:
+        return {**out, "passed": False, "detail": "live session id changed during the probe"}
+    return {**out, "passed": True, "detail": f"live {name}() answered twice; idle {st.get('method')}() acknowledged and quiescent"}
+
+
 def run_contract(case: ContractCase, allow_motion: bool = False, only=None, bind=None) -> Dict[str, Any]:
-    """Run the checks. bind: the LIVE adapter (the instance the runtime will actually command) whose ContractSession the
-    report is bound to; without it the report is unbound and report_problem refuses it. The checks drive fresh copies
-    from case.setup() (they need restarts); their code_hash is recorded and must equal the live adapter's."""
+    """Run the checks. Actuating checks drive ISOLATED clones from case.setup() (they need restarts and a long
+    command); case.setup() must never return the live adapter or anything attached to its actuator session.
+    bind: the LIVE adapter the runtime will command (it must own a genuine ContractSession whose backend_kind equals
+    case.backend). Binding revokes the session's earlier reports at the start, records every clone's identity, runs a
+    non-moving live probe on the bound adapter, and attests the report (pass or fail) as the session's only valid one.
+    Without bind the report is crossbot.body_contract/v1.1+unbound and report_problem refuses it.
+    Any instance (bound or clone) declaring backend 'real' or an unknown kind raises MotionNotAuthorized before it is
+    commanded, unless allow_motion (per-run user authorization)."""
     if case.backend == "real" and not allow_motion:
         raise MotionNotAuthorized(f"{case.robot}: contract checks command the body; a real robot needs explicit per-run authorization (allow_motion=True)")
-    session = None
+    session, live_adapter, token = None, None, None
     if bind is not None:
         session = contract_session_of(bind)
         if session is None:
-            raise ValueError("bind: adapter exposes no contract session (ContractSession / contract_identity)")
-    tested: List[Optional[str]] = []
+            raise ValueError("bind: adapter owns no genuine ContractSession")
+        live_adapter, kind = session.owner(), session.identity()["backend_kind"]
+        if _refused_kind(_declared_kind(live_adapter)) and not allow_motion:
+            raise MotionNotAuthorized(f"{case.robot}: the bound adapter declares backend {_declared_kind(live_adapter)!r}")
+        if kind == "real" and not allow_motion:
+            raise MotionNotAuthorized(f"{case.robot}: the bound adapter's session drives a real backend")
+        if kind != case.backend:
+            raise ValueError(f"bound session backend_kind {kind!r} does not match case.backend {case.backend!r}")
+        token = session._begin_run()                           # earlier reports of this session are revoked from here
+    tested: List[Dict[str, Any]] = []
 
     def setup():
         make = case.setup()
 
         def make_recorded():
             b = make()
-            ident = _identity_of(b)
-            tested.append((ident or {}).get("code_hash"))
+            if live_adapter is not None and (b is live_adapter or getattr(b, "contract_session", None) is session):
+                raise ValueError("case.setup() returned the live adapter: contract checks must run on isolated instances")
+            ident = _clone_identity(b)
+            k = ident["backend_kind"]
+            if _refused_kind(k) and not allow_motion:
+                raise MotionNotAuthorized(f"{case.robot}: a contract instance declares backend {k!r}; refusing to command it")
+            tested.append(ident)
             return b
         return make_recorded
     run_case = replace(case, setup=setup)
@@ -435,14 +623,24 @@ def run_contract(case: ContractCase, allow_motion: bool = False, only=None, bind
         with tempfile.TemporaryDirectory(prefix=f"contract_{name}_") as d:
             try:
                 results[name] = CHECKS[name](run_case, d)
+            except MotionNotAuthorized:
+                raise
             except Exception as e:                             # a crashing adapter fails the property, it does not pass silently
                 results[name] = _res(False, f"check raised {type(e).__name__}: {e}")
     caps = [k for k, v in results.items() if v["passed"]]
-    rep = {"schema": SCHEMA, "robot": case.robot, "backend": case.backend, "at": time.time(), "results": results,
-           "capabilities": caps, "takeover_ready": all(results.get(k, {}).get("passed") for k in CAPABILITIES),
-           "tested_code_hashes": sorted({h for h in tested if h is not None}) + (["<adapter without identity>"] if None in tested else []),
-           "subject": None, "nonce": None,
-           "scope": "protocol conformance on the '%s' backend only; simulation use only, never hardware" % case.backend,
+    seen, clones = set(), []
+    for t in tested:
+        key = t.get("instance_id") or id(t)
+        if key not in seen:
+            seen.add(key); clones.append(t)
+    probe = _live_probe(live_adapter, session, max(2.0, case.stop_ack_timeout_s)) if session is not None else None
+    ready = all(results.get(k, {}).get("passed") for k in CAPABILITIES) and (probe is None or probe["passed"])
+    rep = {"schema": SCHEMA if session is not None else SCHEMA_UNBOUND, "robot": case.robot, "backend": case.backend,
+           "at": time.time(), "results": results, "capabilities": caps, "takeover_ready": ready,
+           "tested": clones, "checker_hash": checker_hash(), "live_probe": probe, "subject": None, "nonce": None,
+           "scope": ("clone protocol checks on isolated '%s' instances + non-moving live probe on the bound session; "
+                     "simulation use only, never hardware" % case.backend) if session is not None else
+                    "clone protocol checks only (unbound: not evidence for any live session); never hardware",
            "note": f"protocol conformance on the '{case.backend}' backend only; not physical stop or task success; " + HARDWARE_NOTE}
     if session is not None:
         ident = session.identity()
@@ -451,30 +649,33 @@ def run_contract(case: ContractCase, allow_motion: bool = False, only=None, bind
     rep = json.loads(_canonical(rep))                          # the stored form IS the hashed form (pure JSON)
     rep["report_id"] = report_id_of(rep)
     if session is not None:
-        rep["hmac"] = session.attest(rep["report_id"], rep["nonce"])
+        rep["hmac"] = session._attest(token, rep["report_id"], rep["nonce"])
     return rep
 
 
 def missing_capabilities(report: Optional[Dict[str, Any]], required=CAPABILITIES) -> List[str]:
-    """For the runtime guard: capabilities still missing (all of them when there is no report). Reads v1 and v1.1;
-    passing capabilities are NOT enough to act on: use report_problem(), which also checks the session binding."""
+    """For the runtime guard: capabilities still missing (all of them when there is no report). Reads v1, v1.1 and
+    v1.1+unbound; passing capabilities are NOT enough to act on: use report_problem(), which checks the session binding."""
     if not report or report.get("schema") not in SCHEMAS:
         return list(required)
     return [k for k in required if not report.get("results", {}).get(k, {}).get("passed")]
 
 
-def report_problem(report: Optional[Mapping], adapter, robot: Optional[str], backend_kind: Optional[str],
+def report_problem(report: Optional[Mapping], adapter, robot: Optional[str], backend_kind: Optional[str] = None,
                    now: Optional[float] = None, *, execution_mode: str = "deployment", privileged: bool = False,
                    max_age_s: float = MAX_REPORT_AGE_S) -> Optional[str]:
-    """THE shared check (runtime readiness and fallback execution): None when report is a passing v1.1 report bound to
-    the live session of `adapter` (or the adapter inside a GuardedBody/ActuatorGate), for this robot and backend kind;
-    otherwise the reason it is refused. backend_kind is the adapter's declared kind (symbolic | physics | real).
-    Acceptance means simulation use only: backend 'real' is always refused; a report never authorizes hardware."""
+    """THE shared check (runtime readiness and fallback execution). None when `report` is the CURRENT passing v1.1
+    report of the live ContractSession owned by `adapter` (or by the adapter inside a GuardedBody/ActuatorGate) for
+    this robot; otherwise the reason it is refused. The backend kind is read from the session; backend_kind, when
+    given, may only restrict it. Acceptance means simulation use only: backend 'real' is always refused and a report
+    never authorizes hardware motion. Never calls adapter-provided verification."""
     if not isinstance(report, Mapping):
         return "no crossbot.body_contract report (run_contract); declared capability names are not evidence"
     rep = dict(report)
     if rep.get("schema") == SCHEMA_V1:
         return f"{SCHEMA_V1} report carries no session binding; re-run run_contract(case, bind=<live adapter>) ({SCHEMA})"
+    if rep.get("schema") == SCHEMA_UNBOUND:
+        return "body contract report is unbound (run without bind); re-run run_contract(case, bind=<live adapter>)"
     if rep.get("schema") != SCHEMA:
         return f"body contract schema {rep.get('schema')!r} is not {SCHEMA}"
     missing = missing_capabilities(rep)
@@ -482,50 +683,86 @@ def report_problem(report: Optional[Mapping], adapter, robot: Optional[str], bac
         return "body contract report has not passed: " + ", ".join(missing)
     if not robot or rep.get("robot") != robot:
         return f"body contract report is for robot {rep.get('robot')!r}, not {robot!r}"
-    if backend_kind not in BACKEND_KINDS:
-        return f"adapter declares no backend kind ({' | '.join(BACKEND_KINDS)})"
-    if rep.get("backend") != backend_kind:
-        return f"body contract report backend {rep.get('backend')!r} does not match the adapter's backend kind {backend_kind!r}"
-    if backend_kind == "real":
+    session = contract_session_of(adapter)
+    if session is None:
+        return ("the live adapter owns no genuine ContractSession (adapter-provided identity or verification is not "
+                "accepted); a report cannot be bound to it")
+    live, owner = session.identity(), session.owner()
+    kind = live["backend_kind"]
+    decl = getattr(owner, "contract", None)
+    if isinstance(decl, Mapping) and decl.get("backend_kind") is not None and decl.get("backend_kind") != kind:
+        return f"adapter declares backend {decl.get('backend_kind')!r} but its contract session is {kind!r}"
+    if backend_kind is not None and backend_kind != kind:
+        return f"caller requires backend {backend_kind!r} but the live contract session is {kind!r}"
+    if kind == "real":
         return "real-backend execution is not authorized: " + HARDWARE_NOTE
-    if backend_kind == "symbolic" and not (execution_mode == "privileged_evaluation" and privileged is True):
+    if kind not in BACKEND_KINDS:
+        return f"contract session backend {kind!r} is not one of {BACKEND_KINDS}"
+    if kind == "symbolic" and not (execution_mode == "privileged_evaluation" and privileged is True):
         return "a symbolic body contract report is accepted only for a privileged adapter in a privileged_evaluation runtime"
+    if rep.get("backend") != kind:
+        return f"body contract report backend {rep.get('backend')!r} does not match the live session backend {kind!r}"
     subj = rep.get("subject")
     if not isinstance(subj, Mapping):
         return "body contract report is unbound (no subject); re-run run_contract(case, bind=<live adapter>)"
-    session = contract_session_of(adapter)
-    live = session.identity() if session is not None else None
-    if not live or not live.get("session_id"):
+    if not live.get("session_id"):
         return "the live adapter has no contract session id; a report cannot be bound to it"
     if not subj.get("session_id"):
         return "body contract report has no session id"
-    if subj.get("robot") != robot or subj.get("backend") != backend_kind:
+    if session.live_session_id() != live["session_id"]:
+        return "the live actuator session changed since the contract session was built (reconnect): rebuild and re-run"
+    if os.getpid() != live.get("pid"):
+        return "contract session belongs to another process (fork); a worker must build its own session and run the contract"
+    if subj.get("robot") != robot or subj.get("backend") != kind:
         return "body contract report subject does not name this robot and backend"
-    for k, what in (("adapter_id", "adapter"), ("instance_id", "adapter instance"), ("session_id", "actuator session")):
+    for k, what in (("adapter_id", "adapter"), ("instance_id", "adapter instance"), ("session_id", "actuator session"),
+                    ("pid", "process")):
         if subj.get(k) != live.get(k):
             return f"body contract report is for another {what} ({subj.get(k)!r}, live {live.get(k)!r})"
-    if subj.get("code_hash") != live.get("code_hash") or not live.get("code_hash"):
-        return "body contract report code_hash does not match the live adapter code"
-    if rep.get("tested_code_hashes") != [live.get("code_hash")]:
-        return f"the contract checks drove other adapter code {rep.get('tested_code_hashes')!r}, not the live {live.get('code_hash')!r}"
     try:
-        at, started = float(rep.get("at")), float(live.get("session_started_at"))
-        subj_started = float(subj.get("session_started_at"))
+        code_now = code_hash_of(type(owner), *session.modules())
+    except (ValueError, TypeError, OSError) as e:
+        return f"cannot recompute the live adapter's code hash: {e}"
+    if _adapter_id(type(owner)) != live["adapter_id"] or code_now != live["code_hash"]:
+        return "the live adapter's code changed since its contract session was built"
+    if subj.get("code_hash") != code_now:
+        return "body contract report code_hash does not match the live adapter code"
+    if rep.get("checker_hash") != checker_hash():
+        return "body contract report was produced by another version of the contract checker"
+    clones = rep.get("tested")
+    if not isinstance(clones, list) or not clones:
+        return "body contract report records no tested instances"
+    for c in clones:
+        if not isinstance(c, Mapping) or not c.get("has_session"):
+            return "a tested instance had no contract session identity"
+        if c.get("adapter_id") != live["adapter_id"] or c.get("code_hash") != code_now:
+            return f"the contract checks drove other adapter code ({c.get('adapter_id')!r}), not the live adapter"
+        if c.get("backend_kind") != kind:
+            return f"a tested instance declared backend {c.get('backend_kind')!r}, not the live {kind!r}"
+        if c.get("instance_id") == live["instance_id"] or c.get("session_id") == live["session_id"]:
+            return "a tested instance shares the live adapter's instance or actuator session (checks must run isolated)"
+    probe = rep.get("live_probe")
+    if not isinstance(probe, Mapping) or probe.get("passed") is not True:
+        return "body contract report has no passing live probe on the bound adapter: " + str((probe or {}).get("detail", "missing"))
+    if probe.get("instance_id") != live["instance_id"] or probe.get("execute_called") is not False:
+        return "the live probe was not run on this adapter instance"
+    try:
+        at, started, subj_started = float(rep.get("at")), float(live.get("session_started_at")), float(subj.get("session_started_at"))
     except (TypeError, ValueError):
         return "body contract report or session has no valid time"
     t = time.time() if now is None else float(now)
     if not (math.isfinite(at) and math.isfinite(started)) or subj_started != started:
         return "body contract report session start does not match the live session"
-    if at < started:
+    if at < started - FUTURE_TOLERANCE_S:
         return "body contract report predates the live session (replayed after a restart)"
     if at > t + FUTURE_TOLERANCE_S:
         return "body contract report is dated in the future"
     if t - at > max_age_s:
-        return f"body contract report is {(t - at) / 3600:.1f} h old (> {max_age_s / 3600:.0f} h)"
+        return f"body contract report is {(t - at) / 3600:.1f} h old (> {max_age_s / 3600:.1f} h)"
     try:
         rid = report_id_of(rep)
     except (TypeError, ValueError):
         return "body contract report is not canonical JSON"
     if rep.get("report_id") != rid:
         return "body contract report content does not match its report_id (tampered)"
-    return session.verify(rid, rep.get("nonce"), rep.get("hmac"))
+    return session._verify(rid, rep.get("nonce"), rep.get("hmac"), max_age_s)
