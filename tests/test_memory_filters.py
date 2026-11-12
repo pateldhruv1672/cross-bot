@@ -196,20 +196,149 @@ def test_selective_filter_falls_back_to_exact(store, world):
         store.exact_min = old
 
 
-def test_region_footprint_polygon_membership(store):
-    """Entities with a fused position inside a region's footprint polygon are members even without a location fact;
-    a point inside the bounding box but outside an L-shaped polygon is not."""
+def _obs(store, ns, rows):
+    """:Observation nodes exactly as Neo4jStore.add_observation stores them (entity via OF, point position)."""
+    store.run("UNWIND $rows AS r MATCH (e:Entity {ns:$ns, id:r.entity}) CREATE (o:Observation {ns:$ns, id:r.id, robot:r.robot, "
+              "sensor:'cam', stamp:r.stamp, frame_id:'map'}) SET o.source = r.source, "
+              "o.position = point({x:r.p[0], y:r.p[1], z:r.p[2], crs:'cartesian-3d'}) CREATE (o)-[:OF]->(e)", rows=rows, ns=ns)
+
+
+T1 = 1.79e9
+
+
+@pytest.fixture
+def poly_world(store):
+    """L-shaped room (authored outline), a layout-only mug, and mugs seen by go2 / g1 at different times."""
     from crossbot.memory.graph import MemoryGraph
     ns = f"test:flt_poly_{uuid.uuid4().hex[:8]}"
+    g = MemoryGraph(store, ns)
+    g.add_place("l_room", "L room", [[0, 0], [4, 0], [4, 1], [1, 1], [1, 4], [0, 4]], t=T1)       # L shape
+    for eid in ("mug_layout", "mug_moves", "mug_notch", "mug_legacy", "mug_priv"):
+        g.add_entity(eid, "object", eid.replace("_", " "), created_t=T1)
+    g.set_layout_pose("mug_layout", [0.5, 0.5, 0.8], T1)           # authored pose only, inside the room
+    obs = [
+        {"id": "o1", "entity": "mug_moves", "robot": "go2", "source": "perception", "stamp": T1 + 10, "p": [0.5, 3.0, 0.8]},   # inside
+        {"id": "o2", "entity": "mug_moves", "robot": "g1", "source": "perception", "stamp": T1 + 100, "p": [9.0, 9.0, 0.8]},  # left
+        {"id": "o3", "entity": "mug_notch", "robot": "go2", "source": "perception", "stamp": T1 + 10, "p": [3.0, 3.0, 0.8]},  # bbox, not L
+        {"id": "o4", "entity": "mug_legacy", "robot": "go2", "source": None, "stamp": T1 + 10, "p": [0.5, 2.0, 0.8]},        # no source
+        {"id": "o5", "entity": "mug_priv", "robot": "isaac", "source": "privileged_sim", "stamp": T1 + 10, "p": [0.5, 2.5, 0.8]},
+    ]
+    _obs(store, ns, obs)
+    recs = [{**o, "position": o["p"]} for o in obs]
+    yield MemoryGraph(store, ns), ns, recs
+    store.wipe_namespace(ns)
+
+
+def _both(store, g, ns, recs, flt, t):
+    m = set(store.region_members(ns, ["l_room"], t, flt))
+    assert m == region_members_py(g, flt, t, recs), (flt, t)
+    return m
+
+
+def test_probe_A_authored_pose_never_places_an_entity(store, poly_world):
+    """reviewer probe A: an authored (layout) pose alone is not region evidence under ANY filter or time."""
+    g, ns, recs = poly_world
+    for flt in (MemoryFilter(regions=["l_room"]), MemoryFilter(regions=["l_room"], sources=["perception"]),
+                MemoryFilter(regions=["l_room"], exclude_sources=["layout", "privileged_sim"]), MemoryFilter(regions=["l_room"], robots=["g1"]),
+                MemoryFilter.deployment(regions=["l_room"]), MemoryFilter.including_privileged(regions=["l_room"])):
+        for t in (T_NOW, T1 + 1e6, T1 - 1e6, None):
+            assert "mug_layout" not in _both(store, g, ns, recs, flt, t), (flt, t)
+
+
+def test_footprint_membership_obeys_evidence_and_time(store, poly_world):
+    g, ns, recs = poly_world
+    f = MemoryFilter(regions=["l_room"])
+    assert {"l_room", "mug_moves", "mug_legacy"} <= _both(store, g, ns, recs, f, T1 + 50)            # go2 view inside
+    assert "mug_moves" not in _both(store, g, ns, recs, f, T1 + 200)                                   # latest view (g1) outside
+    assert "mug_moves" not in _both(store, g, ns, recs, f, T1 - 1)                                     # before any view
+    assert "mug_moves" in _both(store, g, ns, recs, f.with_(robots=("go2",)), T1 + 200)               # only go2's views count
+    assert "mug_moves" not in _both(store, g, ns, recs, f.with_(robots=("g1",)), T1 + 50)             # g1 had not seen it yet
+    assert "mug_notch" not in _both(store, g, ns, recs, f, None)                                        # bbox but outside the L
+    assert "mug_priv" not in _both(store, g, ns, recs, f, None)                                         # privileged view excluded
+    assert "mug_priv" in _both(store, g, ns, recs, MemoryFilter.including_privileged(regions=["l_room"]), None)
+    dep = _both(store, g, ns, recs, MemoryFilter.deployment(regions=["l_room"]), T1 + 50)
+    assert "mug_moves" in dep and "mug_legacy" not in dep and "mug_priv" not in dep                     # no source = unknown
+
+
+def test_probe_B_t_none_means_now(store):
+    """reviewer probe B: t=None uses currently open location facts in Neo4j and in the reference."""
+    from crossbot.memory.graph import MemoryGraph
+    ns = f"test:flt_b_{uuid.uuid4().hex[:8]}"
     try:
         g = MemoryGraph(store, ns)
-        g.add_place("l_room", "L room", [[0, 0], [4, 0], [4, 1], [1, 1], [1, 4], [0, 4]], t=T0)       # L shape
-        for eid, p in (("mug_in", [0.5, 3.0, 0.8]), ("mug_notch", [3.0, 3.0, 0.8]), ("mug_far", [9.0, 9.0, 0.8])):
-            g.add_entity(eid, "object", eid.replace("_", " "), created_t=T0)
-            g.set_layout_pose(eid, p, T0)
-        flt = MemoryFilter(regions=["l_room"])
-        members = set(store.region_members(ns, ["l_room"], T_NOW, flt))
-        assert members == region_members_py(MemoryGraph(store, ns), flt, T_NOW)
-        assert {"l_room", "mug_in"} <= members and not members & {"mug_notch", "mug_far"}
+        for e in ("kitchen", "lab"):
+            g.add_entity(e, "place", e, created_t=T0)
+        g.add_entity("cup", "object", "cup", created_t=T0)
+        g.assert_fact("cup", "located_in", "kitchen", T0, observer="go2")
+        g.assert_fact("cup", "located_in", "lab", T0 + 100, observer="go2")       # closes the kitchen version
+        f = MemoryFilter(regions=["kitchen"])
+        n4j = set(store.region_members(ns, ["kitchen"], None, f))
+        assert n4j == region_members_py(MemoryGraph(store, ns), f, None) and "cup" not in n4j
+        assert "cup" in set(store.region_members(ns, ["kitchen"], T0 + 50, f))
     finally:
         store.wipe_namespace(ns)
+
+
+def test_probe_C_missing_source_is_unknown():
+    """reviewer probe C: a fact without a source is 'unknown', never perception."""
+    f = F(source=None)
+    assert not MemoryFilter(sources=["perception"]).accepts_evidence(f)
+    assert not MemoryFilter.deployment().accepts_evidence(f)
+    assert MemoryFilter(sources=["unknown"]).accepts_evidence(f)
+    assert MemoryFilter().accepts_evidence(f)                              # default only denies privileged_sim
+    w, p = MemoryFilter(sources=["perception"]).fact_cypher("n")
+    assert "'unknown'" in w and "'perception')" not in w
+
+
+def test_deployment_profile():
+    d = MemoryFilter.deployment()
+    assert d.sources == ("perception", "interaction", "affordance")
+    assert set(d.exclude_sources) == {"privileged_sim", "layout", "unknown"}
+    for src, ok in (("perception", True), ("interaction", True), ("affordance", True), ("layout", False), ("privileged_sim", False),
+                    ("promotion", False), ("user", False), (None, False)):
+        assert d.accepts_evidence(F(source=src)) is ok, src
+    assert MemoryFilter.deployment(allow_promotion=True).accepts_evidence(F(source="promotion"))
+    assert MemoryFilter.deployment(allow_user=True).accepts_evidence(F(source="user"))
+    assert MemoryFilter.deployment(robots=["g1"]).robots == ("g1",)
+
+
+@pytest.mark.parametrize("name", RETRIEVERS)
+def test_probe_D_deployment_returns_no_layout_or_unknown(store, name):
+    """reviewer probe D: authored located_in / part_of (layout) and source-less facts never reach a deployment query."""
+    from crossbot.memory.graph import MemoryGraph
+    ns = f"test:flt_d_{uuid.uuid4().hex[:8]}"
+    try:
+        g = MemoryGraph(store, ns)
+        g.add_place("building", "building", [[0, 0], [9, 0], [9, 9], [0, 9]], t=T0)
+        g.add_place("kitchen", "kitchen", [[0, 0], [4, 0], [4, 4], [0, 4]], parent="building", t=T0)
+        g.add_entity("cup", "object", "coffee cup", created_t=T0)
+        g.assert_fact("cup", "located_in", "kitchen", T0 + 5, observer="go2", source="layout", id="authored_cup_loc")
+        g.assert_fact("cup", "color", "white", T0 + 5, observer="go2", id="perc_color")
+        g.assert_fact("cup", "on", "building", T0 + 6, observer="g1", source="interaction", id="int_on")
+        store.run("MATCH (e:Entity {ns:$ns, id:'cup'}) CREATE (x:Fact {ns:$ns, id:'nosrc', subject:'cup', predicate:'note', "
+                  "obj_json:'\"kitchen\"', valid_from:$t, observer:'go2', scope:'world', text:'coffee cup is in the kitchen', seq:99})-[:SUBJECT]->(e)",
+                  ns=ns, t=T0 + 7)
+        g = MemoryGraph(store, ns)
+        assert g.facts["nosrc"].source == "unknown"                       # mirror does not coerce either
+        r = _make(name, g)
+        q = "where is the coffee cup kitchen"
+        dep = r.search(q, T_NOW, 10, filters=MemoryFilter.deployment())
+        assert dep and {g.facts[h.fact_id].source for h in dep} <= {"perception", "interaction", "affordance"}, [(h.fact_id, g.facts[h.fact_id].source) for h in dep]
+        allf = r.search(q, T_NOW, 10, filters=MemoryFilter.including_privileged())
+        if name in ("n4j_dense", "n4j_bm25"):                             # the boundary is the filter, not an empty canvas
+            assert {"layout", "unknown"} & {g.facts[h.fact_id].source for h in allf}
+    finally:
+        store.wipe_namespace(ns)
+
+
+def test_fulltext_complete_flag(store, world):
+    g, ns, _ = world
+    flt = MemoryFilter(robots=["g1"], entity_types=["object"])
+    w, p = flt.fact_cypher("n")
+    rows = store.fulltext_search("crossbot_fact_text", "Fact", ns, "cup", 10, where=w, params=p)
+    assert store.last_search["complete"] is True
+    etype = lambda e: g.entities[e].type if e in g.entities else None
+    n_elig = sum(1 for f in g.facts.values() if flt.accepts(f, etype) and "cup" in g.fact_text(f).lower())
+    assert len(rows) == min(10, n_elig)
+    store.fulltext_search("crossbot_fact_text", "Fact", ns, "cup", 10, where=w, params=p, cap=5, oversample=1)
+    assert store.last_search["lim"] <= 5 and (store.last_search["complete"] is False or len(rows) <= 5)

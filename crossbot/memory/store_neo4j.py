@@ -244,10 +244,12 @@ class Neo4jStore:
         return rows
 
     def region_members(self, ns: str, regions, t: Optional[float] = None, evidence=None) -> List[str]:
-        """Entity ids in any of `regions` at time t (None: currently open facts): the region entities themselves, every
-        entity linked to one by a chain (1..5 hops) of location facts current at t, and every entity whose fused position
-        lies in a region footprint polygon. `evidence` (a MemoryFilter) restricts which location facts count; its time
-        bounds are replaced by t. Same semantics as crossbot.memory.filters.region_members_py."""
+        """Entity ids in any of `regions` at time t (None: now): the region entities themselves, every entity linked to
+        one by a chain (1..5 hops) of location facts current at t (None: currently open), and every entity whose LATEST
+        :Observation at or before t lies in a region footprint polygon. `evidence` (a MemoryFilter) restricts which
+        location facts and which observations (robot, source; missing source = unknown) count; its time bounds are
+        replaced by t. Authored object poses (Entity.position from layout) are never used. Same semantics as
+        crossbot.memory.filters.region_members_py."""
         from .filters import LOCATION_PREDICATES, MemoryFilter
         regions = list(regions or [])
         if not regions:
@@ -263,20 +265,25 @@ class Neo4jStore:
         member = {x["r"] for x in rows} | {i for x in rows for i in x["m"] if i is not None}
         polys = self.run("MATCH (r:Entity {ns:$ns}) WHERE r.id IN $regions AND r.footprint IS NOT NULL "
                          "RETURN r.id AS id, r.footprint AS fp, r.z_range AS z, r.bbox_min AS lo, r.bbox_max AS hi", ns=ns, regions=regions)
-        for pr in polys:
-            reg = S.Region(pr["id"], [[pr["fp"][i], pr["fp"][i + 1]] for i in range(0, len(pr["fp"]), 2)], pr.get("z"))
-            lo, hi = reg.bbox
-            for e in self.run("MATCH (e:Entity {ns:$ns}) WHERE e.position IS NOT NULL AND point.withinBBox(e.position, "
-                              "point({x:$lo[0], y:$lo[1], z:$lo[2]}), point({x:$hi[0], y:$hi[1], z:$hi[2]})) "
-                              "RETURN e.id AS id, [e.position.x, e.position.y, e.position.z] AS p", ns=ns, lo=lo, hi=hi):
-                if reg.contains(e["p"]):
+        if polys:
+            oc, op = ev.observation_cypher("o")
+            regs = [S.Region(pr["id"], [[pr["fp"][i], pr["fp"][i + 1]] for i in range(0, len(pr["fp"]), 2)], pr.get("z")) for pr in polys]
+            # latest qualifying observation per entity FIRST, then the geometry test (an older in-region view must not count)
+            for e in self.run("MATCH (o:Observation {ns:$ns})-[:OF]->(e:Entity) WHERE ($t IS NULL OR o.stamp <= $t)"
+                              + (f" AND {oc}" if oc else "") +
+                              " WITH e, o ORDER BY o.stamp DESC WITH e, head(collect(o)) AS o "
+                              "RETURN e.id AS id, [o.position.x, o.position.y, o.position.z] AS p", ns=ns, t=t, **op):
+                if any(reg.contains(e["p"]) for reg in regs):
                     member.add(e["id"])
         return sorted(member)
 
     def fulltext_search(self, index: str, label: str, ns: str, query: str, k: int, oversample: int = 4, where: str = "",
-                        params: Optional[Dict[str, Any]] = None, returns: str = "n.id AS id", cap: int = 50000) -> List[Dict[str, Any]]:
+                        params: Optional[Dict[str, Any]] = None, returns: str = "n.id AS id", cap: Optional[int] = None) -> List[Dict[str, Any]]:
         """Top-k BM25 hits in namespace `ns`. The Lucene index spans all namespaces; the candidate limit is sized by the
-        namespace's share of the label and doubled while fewer than k survive and Lucene still returned a full page."""
+        namespace's share of the label and doubled while fewer than k survive and Lucene still returned a full page.
+        cap=None widens up to every text-indexed node of the label, so the result is complete (every matching node in
+        the namespace that passes `where` was ranked); an explicit cap can underfill, which last_search reports as
+        complete=False."""
         assert label.isalnum() and index.replace("_", "").isalnum()
         p = {**(params or {}), "ns": ns, "q": query, "k": int(k)}
         extra = f" AND ({where})" if where else ""
@@ -284,6 +291,8 @@ class Neo4jStore:
         if n_ns == 0 or k <= 0:
             self.last_search = {"mode": "empty", "n_ns": n_ns, "n_all": n_all, "lim": 0, "rounds": 0}
             return []
+        full = cap is None
+        cap = max(k, n_all) if full else cap
         lim = min(cap, max(k, math.ceil(k * oversample * n_all / max(n_ns, 1))))
         rounds = 0
         while True:
@@ -296,7 +305,8 @@ class Neo4jStore:
             if len(rows) >= k or got < lim or lim >= cap:
                 break
             lim = min(cap, lim * 2)
-        self.last_search = {"mode": "fulltext", "n_ns": n_ns, "n_all": n_all, "lim": lim, "rounds": rounds}
+        complete = len(rows) >= k or got < lim or (full and lim >= n_all)
+        self.last_search = {"mode": "fulltext", "n_ns": n_ns, "n_all": n_all, "lim": lim, "rounds": rounds, "complete": complete}
         return rows
 
     # ---------------- serialization ----------------
@@ -317,7 +327,7 @@ class Neo4jStore:
     @staticmethod
     def to_fact(d: Dict[str, Any]) -> Fact:
         return Fact(d["id"], d["subject"], d["predicate"], json.loads(d["obj_json"]), d["valid_from"], d.get("valid_to"), d.get("observer") or "",
-                    d.get("confidence", 0.8), d.get("source") or "perception", d.get("scope") or "world", d.get("body"),
+                    d.get("confidence", 0.8), d.get("source") or "unknown", d.get("scope") or "world", d.get("body"),
                     json.loads(d.get("cap_json") or "{}"), list(d.get("evidence") or []), d.get("superseded_by"))
 
     # ---------------- entity / fact writes ----------------

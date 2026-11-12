@@ -4,15 +4,36 @@ A MemoryFilter selects which facts a retriever may use and return:
 
   robots          fact observer in this set (the robot / agent that asserted it)
   entity_types    the fact's SUBJECT entity has one of these types (object, fixture, door, person, place, robot, event, ...)
-  regions         the fact's subject is in one of these regions at the reference time: the region entity itself, anything
-                  linked to it by a chain of location facts (located_in / on / inside / held_by / sitting_at, up to 5 hops,
-                  current at the reference time and passing the evidence filter), or anything whose fused position lies in
-                  the region's footprint polygon
+  regions         the fact's subject is in one of these regions at the reference time t_ref (as_of, else t_to, else now):
+                  the region entity itself; anything linked to it by a chain of location facts (located_in / on / inside /
+                  held_by / sitting_at, up to 5 hops) current at t_ref and passing the evidence filter; or anything whose
+                  LATEST :Observation at or before t_ref that passes the evidence filter (observing robot, observation
+                  source) lies inside the region's footprint polygon. Membership is judged at ONE instant: with a window,
+                  a subject that left the region before t_to is not a member. Authored object positions (layout poses,
+                  Entity.position with pose_source 'layout') never place an entity in a region; authored region OUTLINES
+                  (footprints from add_place, map annotations) are allowed: they define the region, they are not
+                  evidence about where an object is.
   t_from, t_to    validity interval [valid_from, valid_to) overlaps [t_from, t_to]
   as_of           fact current at as_of (valid_from <= as_of < valid_to)
-  sources         allow-list of fact sources (perception, interaction, promotion, layout, user, privileged_sim, ...)
+  sources         allow-list of fact sources (perception, interaction, affordance, promotion, layout, user, privileged_sim)
   exclude_sources deny-list; DEFAULT ('privileged_sim',): simulator ground truth written by privileged backends
                   (crossbot/runtime/robot.py on the runtime branch) is never retrieved unless asked for explicitly
+
+A fact or observation WITHOUT a source is 'unknown' (never coerced to perception): it fails every allow-list that does not
+name 'unknown' and is excluded by MemoryFilter.deployment().
+
+Profiles
+  MemoryFilter()                      default: everything except privileged_sim. Research / labelled evaluation tooling.
+  MemoryFilter.deployment()           allow-list of MEASURED sources only: perception, interaction, affordance; denies
+                                      privileged_sim, layout and unknown. Every planner / agent / runtime consumer that
+                                      acts in deployment (crossbot/agent RobotAgent retrievers, the runtime's
+                                      retriever_factory, fallback target lookup) MUST use it.
+                                      'promotion' (canvas-derived, e.g. locked doors from failed open attempts) is
+                                      EXCLUDED: its inputs' provenance is not recorded on the promoted fact, so a promotion
+                                      from privileged or authored inputs would launder them. Opt in with
+                                      deployment(allow_promotion=True) only on a canvas known to hold no privileged_sim /
+                                      layout inputs. 'user' (human-asserted) is excluded unless allow_user=True.
+  MemoryFilter.including_privileged() explicit opt-in for labelled privileged evaluation: nothing excluded by source.
 
 Two scopes, so that a graph walk is not cut by a result filter:
   evidence  robots, time, sources / exclude_sources: facts outside it do not exist for the retriever (not returned, not
@@ -28,6 +49,9 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 PRIVILEGED_SOURCES: Tuple[str, ...] = ("privileged_sim",)
+UNKNOWN_SOURCE = "unknown"
+MEASURED_SOURCES: Tuple[str, ...] = ("perception", "interaction", "affordance")
+DEPLOYMENT_DENY: Tuple[str, ...] = ("privileged_sim", "layout", UNKNOWN_SOURCE)
 LOCATION_PREDICATES: Tuple[str, ...] = ("located_in", "on", "inside", "held_by", "sitting_at")
 NEVER = 1e300
 
@@ -60,6 +84,12 @@ class MemoryFilter:
 
     # ---------------- construction helpers ----------------
     @classmethod
+    def deployment(cls, allow_promotion: bool = False, allow_user: bool = False, **kw) -> "MemoryFilter":
+        """Deployment profile: measured sources only (see module docstring); privileged_sim, layout, unknown denied."""
+        src = MEASURED_SOURCES + (("promotion",) if allow_promotion else ()) + (("user",) if allow_user else ())
+        return cls(sources=src, exclude_sources=DEPLOYMENT_DENY, **kw)
+
+    @classmethod
     def including_privileged(cls, **kw) -> "MemoryFilter":
         """Explicit opt-in for labelled privileged evaluation: nothing is excluded by source."""
         return cls(exclude_sources=(), **kw)
@@ -89,9 +119,9 @@ class MemoryFilter:
         if self.robots is not None:
             c.append(f"{v}.observer IN $f_robots"); p["f_robots"] = list(self.robots)
         if self.sources is not None:
-            c.append(f"coalesce({v}.source, 'perception') IN $f_sources"); p["f_sources"] = list(self.sources)
+            c.append(f"coalesce({v}.source, '{UNKNOWN_SOURCE}') IN $f_sources"); p["f_sources"] = list(self.sources)
         if self.exclude_sources:
-            c.append(f"NOT coalesce({v}.source, 'perception') IN $f_xsources"); p["f_xsources"] = list(self.exclude_sources)
+            c.append(f"NOT coalesce({v}.source, '{UNKNOWN_SOURCE}') IN $f_xsources"); p["f_xsources"] = list(self.exclude_sources)
         if self.t_to is not None:
             c.append(f"{v}.valid_from <= $f_t_to"); p["f_t_to"] = float(self.t_to)
         if self.t_from is not None:
@@ -99,6 +129,27 @@ class MemoryFilter:
         if self.as_of is not None:
             c.append(f"{v}.valid_from <= $f_as_of AND coalesce({v}.valid_to, {NEVER}) > $f_as_of"); p["f_as_of"] = float(self.as_of)
         return " AND ".join(c), p
+
+    def observation_cypher(self, v: str = "o") -> Tuple[str, Dict[str, Any]]:
+        """Evidence predicate on an :Observation variable (observing robot, observation source; missing source = unknown).
+        Time is handled by the caller (latest observation at or before the reference time)."""
+        assert v.isidentifier()
+        c: List[str] = []; p: Dict[str, Any] = {}
+        if self.robots is not None:
+            c.append(f"{v}.robot IN $f_robots"); p["f_robots"] = list(self.robots)
+        if self.sources is not None:
+            c.append(f"coalesce({v}.source, '{UNKNOWN_SOURCE}') IN $f_sources"); p["f_sources"] = list(self.sources)
+        if self.exclude_sources:
+            c.append(f"NOT coalesce({v}.source, '{UNKNOWN_SOURCE}') IN $f_xsources"); p["f_xsources"] = list(self.exclude_sources)
+        return " AND ".join(c), p
+
+    def accepts_observation(self, o: Dict[str, Any]) -> bool:
+        src = o.get("source") or UNKNOWN_SOURCE
+        if self.robots is not None and o.get("robot") not in self.robots:
+            return False
+        if self.sources is not None and src not in self.sources:
+            return False
+        return src not in self.exclude_sources
 
     def result_cypher(self, v: str = "n", region_members: Optional[Iterable[str]] = None) -> Tuple[str, Dict[str, Any]]:
         """Predicate on a :Fact variable `v` for the result scope. Region filters need the resolved member ids
@@ -119,7 +170,7 @@ class MemoryFilter:
 
     # ---------------- Python (reference / leakage checks) ----------------
     def accepts_evidence(self, f) -> bool:
-        src = getattr(f, "source", None) or "perception"
+        src = getattr(f, "source", None) or UNKNOWN_SOURCE
         if self.robots is not None and f.observer not in self.robots:
             return False
         if self.sources is not None and src not in self.sources:
@@ -148,8 +199,11 @@ class MemoryFilter:
         return True
 
 
-def region_members_py(graph, flt: MemoryFilter, t: Optional[float]) -> Set[str]:
-    """Reference implementation of Neo4jStore.region_members on an in-process MemoryGraph (tests, benchmarks)."""
+def region_members_py(graph, flt: MemoryFilter, t: Optional[float], observations: Optional[Iterable[Dict[str, Any]]] = None) -> Set[str]:
+    """Reference implementation of Neo4jStore.region_members on an in-process MemoryGraph (tests, benchmarks).
+    t=None means now: only currently open location facts, the latest observation overall. `observations`: records
+    {entity, robot, source, stamp, position} (the in-process mirror does not load :Observation nodes); positions held
+    by the graph mirror (fused / layout poses) are deliberately NOT used."""
     if flt.regions is None:
         return set()
     ev = flt.evidence_only().with_(as_of=None, t_from=None, t_to=None)
@@ -160,14 +214,19 @@ def region_members_py(graph, flt: MemoryFilter, t: Optional[float]) -> Set[str]:
         for o in frontier:
             for fid in graph.by_object.get(o, []):
                 f = graph.facts[fid]
-                if f.predicate in LOCATION_PREDICATES and ev.accepts_evidence(f) and (t is None or f.current_at(t)) and f.subject not in member:
+                if f.predicate in LOCATION_PREDICATES and ev.accepts_evidence(f) and (f.valid_to is None if t is None else f.current_at(t)) and f.subject not in member:
                     nxt.add(f.subject)
         member |= nxt; frontier = nxt
         if not frontier:
             break
-    for eid, est in getattr(graph, "poses", {}).items():
+    latest: Dict[str, Dict[str, Any]] = {}
+    for o in observations or []:
+        if (t is None or o["stamp"] <= t) and ev.accepts_observation(o):
+            if o["entity"] not in latest or o["stamp"] > latest[o["entity"]]["stamp"]:
+                latest[o["entity"]] = o
+    for eid, o in latest.items():
         for r in flt.regions:
             reg = graph.regions.get(r)
-            if reg is not None and reg.contains(est.position):
+            if reg is not None and reg.contains(o["position"]):
                 member.add(eid)
     return member
