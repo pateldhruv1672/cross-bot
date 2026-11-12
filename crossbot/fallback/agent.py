@@ -107,7 +107,7 @@ class CodePolicyFallback:
                     return self._finish(ctx, base, "ambiguous", f"primitive failed after actuation: {e}", t0, prog)
                 continue
             except (SandboxError, BudgetExceeded) as e:
-                prog.update(error=f"sandbox: {e}", trace=api.trace, actuated=api.actuated)
+                prog.update(error=f"sandbox: {e}", trace=api.trace, actuated=api.actuated, generated=self.writer.last_attempt)
                 base["programs"].append(prog); base["commands"] += api.commands
                 last = f"previous program was refused: {e}"
                 if api.actuated:

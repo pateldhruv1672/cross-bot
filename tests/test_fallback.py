@@ -453,3 +453,13 @@ def test_dispatch_exception_after_motion_is_ambiguous_never_regenerated(cell):
     assert res["status"] == "ambiguous" and len(vlm.calls) == 1 and len(body.steps) == 1
     assert "outcome unknown" in res["reason"]
     assert gate.journal.unresolved()                    # dispatch intent remains for fresh-observation reconciliation
+
+
+
+def test_codegen_refusal_keeps_generated_source_for_audit(cell):
+    body, gate = cell
+    vlm = scripted("raise Exception('no')")
+    res = CodePolicyFallback(xarm_factory(FakePlanner(body)), vlm).run(
+        Ctx(body, gate), "pick", {"object":"white cup","arm":"right"}, "primary_failed")
+    assert res["status"] == "failed" and not body.steps
+    assert res["programs"][0]["generated"][0]["code"] == "raise Exception('no')"

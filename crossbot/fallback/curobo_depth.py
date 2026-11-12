@@ -46,7 +46,7 @@ def _carve(depth: np.ndarray, K: np.ndarray, T_wo: np.ndarray, boxes: List[Dict[
 
 class DepthWorld:
     def __init__(self, svc, extent=(2.0, 1.4, 1.2), center=(0.0, 0.1, 0.6), voxel=0.01, esdf_voxel=0.02,
-                 depth_min=0.15, depth_max=2.5, self_filter_m=0.03):
+                 depth_min=0.15, depth_max=2.5, self_filter_m=0.03, image_width=160, image_height=120):
         import torch
         from curobo.perception import Mapper, MapperCfg, RobotSegmenter
         self.torch, self.svc = torch, svc
@@ -55,10 +55,12 @@ class DepthWorld:
         self.mapper_cfg = MapperCfg(extent_meters_xyz=tuple(extent), voxel_size=voxel, esdf_voxel_size=esdf_voxel,
                                     extent_esdf_meters_xyz=tuple(extent), grid_center=torch.tensor(center, dtype=torch.float32),
                                     truncation_distance=voxel * 4, depth_minimum_distance=depth_min, depth_maximum_distance=depth_max,
-                                    minimum_tsdf_weight=0.1, decay_factor=1.0, num_cameras=1, block_size=2, device="cuda:0")
+                                    minimum_tsdf_weight=0.1, decay_factor=1.0, num_cameras=1, block_size=2, device="cuda:0",
+                                    image_height=image_height, image_width=image_width)
         self.mapper = None
-        from crossbot.datagen import curobo_service as cs
-        self.segmenter = RobotSegmenter.from_robot_file(robot_file=str(cs.CFG), distance_threshold=self_filter_m)
+        # cuRobo 0.9's factory defaults ops_dtype to bfloat16 but the sphere mask kernel accepts float16/float32.
+        # Reuse the existing planner kinematics, with the documented constructor's explicit ops_dtype.
+        self.segmenter = RobotSegmenter(svc.mp.kinematics, distance_threshold=self_filter_m, ops_dtype=torch.float32)
         self.grid = None; self.world = {"id": None, "source": SOURCE, "n_frames": 0}
 
     def _obs(self, depth, K, T, name):
@@ -75,6 +77,8 @@ class DepthWorld:
         for side, q in joints.items():
             Tb = self.svc.base_inv[side] @ T_wo
             obs = self._obs(out, K, Tb, f"self_{side}")
+            obs.depth_image = obs.depth_image.unsqueeze(0)
+            obs.intrinsics = obs.intrinsics.unsqueeze(0)
             mask, filtered = self.segmenter.get_robot_mask(obs, self.svc._js(q))
             out = filtered.reshape(out.shape).detach().cpu().numpy() if hasattr(filtered, "detach") else np.asarray(filtered)
         return out
@@ -94,13 +98,15 @@ class DepthWorld:
             depth = self._self_filter(depth, K, T, joints)
             obs = self._obs(depth, K, T, f.get("sensor", "cam"))
             from curobo.types import CameraObservation
-            batched = CameraObservation(name=obs.name, depth_image=obs.depth_image.unsqueeze(0), pose=obs.pose,
+            rgb = np.asarray(f["rgb"], np.uint8) if f.get("rgb") is not None else np.zeros(depth.shape + (3,), np.uint8)
+            rgb_t = self.torch.tensor(rgb, dtype=self.torch.uint8, device="cuda").unsqueeze(0)   # Mapper requires colour (texture only)
+            batched = CameraObservation(name=obs.name, depth_image=obs.depth_image.unsqueeze(0), rgb_image=rgb_t, pose=obs.pose,
                                         intrinsics=obs.intrinsics.unsqueeze(0))
             self.mapper.integrate(batched)
             h.update(f"{f.get('sensor')}{f.get('stamp')}".encode()); n += 1
         self.grid = self.mapper.compute_esdf()
         occ = self.mapper.extract_occupied_voxels(surface_only=True)
-        n_occ = int(getattr(occ, "num_voxels", 0) or (len(occ.positions) if hasattr(occ, "positions") else 0))
+        n_occ = len(occ)
         self.world = {"id": world_id or "dw_" + h.hexdigest()[:12], "source": SOURCE, "n_frames": n,
                       "stamp": max([float(f.get("stamp", 0)) for f in frames] or [0]), "n_occupied": n_occ,
                       "voxel_m": self.cfg["voxel"], "esdf_voxel_m": self.cfg["esdf_voxel"], "ms": round((time.time() - t0) * 1000)}
@@ -116,6 +122,35 @@ class DepthWorld:
         return VoxelGrid(name="depth_esdf", dims=list(g.dims), voxel_size=g.voxel_size, feature_tensor=g.feature_tensor,
                          xyzr_tensor=g.xyzr_tensor, feature_dtype=g.feature_dtype,
                          pose=T[:3, 3].tolist() + R_to_quat(T[:3, :3]).tolist())
+
+
+DEFAULT_WORLD = dict(extent=(2.0, 1.4, 1.2), center=(0.0, 0.1, 0.6), voxel=0.01, esdf_voxel=0.02)
+
+
+def make_service(world_kw=None):
+    """Construct the datagen PlannerService with a cuRobo voxel (ESDF) collision cache sized to the depth world.
+    The datagen constructor fixes collision_cache={'cuboid', 'mesh'}; cuRobo refuses SceneCfg(voxel=...) without a
+    voxel cache ('Voxel cache not initialized'). The cache is added only for this construction (restored after), so
+    the datagen code is reused unchanged. Datagen owns adding this natively (agreed 2026-11-12 02:49)."""
+    from curobo.motion_planner import MotionPlannerCfg
+    from crossbot.datagen import curobo_service as cs
+    w = dict(DEFAULT_WORLD, **(world_kw or {}))
+    orig = MotionPlannerCfg.__dict__["create"]
+    fn = orig.__func__ if isinstance(orig, (classmethod, staticmethod)) else orig
+
+    def create(*a, collision_cache=None, **kw):
+        cc = dict(collision_cache or {})
+        cc.setdefault("voxel", {"layers": 1, "dims": list(w["extent"]), "voxel_size": w["esdf_voxel"]})
+        if isinstance(orig, classmethod):
+            return fn(MotionPlannerCfg, *a, collision_cache=cc, **kw)
+        return fn(*a, collision_cache=cc, **kw)
+    MotionPlannerCfg.create = staticmethod(create)
+    try:
+        svc = cs.PlannerService()
+    finally:
+        MotionPlannerCfg.create = orig
+    install(svc, **w)
+    return svc
 
 
 def install(svc, **world_kw):
@@ -150,24 +185,32 @@ def install(svc, **world_kw):
     svc.depth_plan_line = with_depth(lambda **kw: svc.plan_waypoints(**kw))
 
     def depth_check(side, q, other_q=None):
-        """Dry-run check of an arbitrary joint trajectory: minimum signed distance of the arm spheres to the depth ESDF."""
+        """Dry-run the interpolated trajectory with cuRobo's native scene collision kernel.
+        Native kernels own ESDF indexing/sign, interpolation, link collision masks and sphere radii.
+        A positive cost at zero activation distance means penetration; no manual voxel sampling is used.
+        """
+        if dw.grid is None or not q or len(q) > 10_000:
+            return {"collision": True, "error": "no depth world or invalid trajectory length"}
         torch = dw.torch
-        g = dw.grid
-        feat = g.feature_tensor.reshape(-1)
-        dims = [round(d / g.voxel_size) for d in g.dims]
-        p = list(g.pose) if g.pose is not None else [0, 0, 0, 1, 0, 0, 0]
-        from crossbot.datagen.curobo_service import T_from
-        Tinv = np.linalg.inv(T_from(p[:3], p[3:7]))
-        worst = math.inf
+        from curobo._src.geom.collision.buffer_collision import CollisionBuffer
+        from curobo.types import DeviceCfg
+        spheres, mask = [], None
         for qi in q:
-            for x, y, z, r in svc.spheres(side, qi):
-                l = (Tinv @ np.array([x, y, z, 1.0]))[:3]
-                idx = np.floor((l + np.array(g.dims) / 2) / g.voxel_size).astype(int)
-                if np.any(idx < 0) or np.any(idx >= np.array(dims)):
-                    continue
-                k = (idx[2] * dims[1] + idx[1]) * dims[0] + idx[0]
-                worst = min(worst, float(feat[k].item()) - r) if k < feat.numel() else worst
-        return {"min_distance_m": None if worst == math.inf else round(worst, 4), "collision": worst < 0, "world": dict(dw.world)}
+            st = svc.mp.compute_kinematics(svc._js(qi))
+            spheres.append(st.robot_spheres.reshape(1, 1, -1, 4).to(torch.float32).clone())
+            if st.robot_collision_geometry is not None:
+                mask = st.robot_collision_geometry.sphere_collision_mask
+        query = torch.cat(spheres, dim=1)
+        dc = DeviceCfg(device=query.device, dtype=torch.float32)
+        buf = CollisionBuffer.from_shape(query.shape, dc)
+        cost = svc.mp.scene_collision_checker.get_sphere_distance_raw(
+            query_spheres=query, collision_buffer=buf,
+            weight=torch.ones(1, device=query.device, dtype=torch.float32),
+            activation_distance=torch.zeros(1, device=query.device, dtype=torch.float32),
+            sphere_collision_mask=mask)
+        max_cost = float(cost.max().item())
+        return {"max_penetration_cost_m": round(max_cost, 6), "collision": max_cost > 1e-6,
+                "checker": "curobo.SceneCollision.get_sphere_distance_raw", "world": dict(dw.world)}
 
     svc.depth_check = depth_check
     return dw
@@ -178,7 +221,7 @@ def main():
     a = ap.parse_args()
     from multiprocessing.connection import Listener
     from crossbot.datagen import curobo_service as cs
-    svc = cs.PlannerService(); install(svc)
+    svc = make_service()
     print(f"DEPTH_PLANNER_READY port={a.port} warmup={svc.warmup_s:.1f}s", flush=True)
     with Listener((a.host, a.port), authkey=cs.AUTH) as lis:
         while True:
