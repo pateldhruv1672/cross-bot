@@ -48,10 +48,12 @@ Ok 'firewall' $rule
 # 4. Native helpers and Python deps for Isaac (kept outside the Isaac install)
 powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\build_alignment.ps1" | Out-Host
 $pyd = "$Repo\bridge\local\pydeps"
-if (-not (Test-Path "$pyd\msgpack")) { & "$($Cfg.laptop.isaac_sim_path)\python.bat" -m pip install --quiet --target $pyd msgpack==1.1.0 2>&1 | Select-Object -Last 2 | Out-Host }
+# native tools write notices to stderr; run them through cmd so Windows PowerShell 5.1 does not turn those into errors
+if (-not (Test-Path "$pyd\msgpack")) { cmd /c "`"$($Cfg.laptop.isaac_sim_path)\python.bat`" -m pip install --quiet --disable-pip-version-check --target `"$pyd`" msgpack==1.1.0 2>&1" | Out-Host }
+if (-not (Test-Path "$pyd\msgpack")) { throw 'msgpack install failed' }
 Ok 'pydeps' ((Get-ChildItem $pyd -Directory | Select-Object -ExpandProperty Name) -join ',')
 $ven = "$Repo\bridge\local\vendor"; New-Item -ItemType Directory -Force $ven | Out-Null
-scp -q -r "spark:$($Cfg.spark.cloak_repo)/src/openpi_client" "$ven\"
+cmd /c "scp -q -r -o BatchMode=yes spark:$($Cfg.spark.cloak_repo)/src/openpi_client `"$ven`" 2>&1" | Out-Host
 if (-not (Test-Path "$ven\openpi_client\websocket_client_policy.py")) { throw 'openpi_client copy failed' }
 Ok 'openpi_client' "copied by scp from spark:$($Cfg.spark.cloak_repo)/src/openpi_client"
 
