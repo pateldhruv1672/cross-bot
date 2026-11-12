@@ -302,7 +302,7 @@ def cmd_evaluate(a):
         calib = calibrate(acc["train"], acc["heldout"], pre["calibration"])
     meets = decision.startswith("meets_bar")
     res = {"schema": "crossbot-perception/outlet-candidates-v1", "prereg_sha256": pre_sha, "prereg": a.prereg,
-           "selection_rule": pre["selection_rule"], "selected_on_train": selected, "readiness_bar": bar,
+           "selection_rule": pre.get("selection_rule") or {"frozen_config": pre.get("frozen_config"), "rationale": pre.get("frozen_config_rationale")}, "selected_on_train": selected, "readiness_bar": bar,
            "heldout_of_selected": held, "verdict": decision, "meets_bar_on_heldout": meets,
            "heldout_independent_visible_groups": groups, "heldout_excluded_too_close_to_train": leak,
            "capture_summary": capture_summary, "visibility_definition": vdef, "calibration": calib,
