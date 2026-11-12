@@ -4,7 +4,7 @@ fastembed>=0.9
 neo4j>=5.28,<6            # Cross-Bot memory store: Neo4j 5.26 Community on the Spark (tools/memory/neo4j_service.sh)
 neo4j-graphrag>=1.21,<2   # official GraphRAG retrievers (HybridCypherRetriever) used by crossbot/retrieval/neo4j_retrievers.py
 networkx>=3.4
-numpy>=1.24,<2.0
+numpy>=1.24,<3            # neo4j-graphrag>=1.21 requires numpy>=2 (the <2.0 pin made fresh installs unresolvable)
 pyyaml>=6.0
 pytest>=8.0
 agentcanvas @ git+https://github.com/jianzhou0420/AgentCanvas.git@086e11983027d3eb86509331eba3ea10476d6efb

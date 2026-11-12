@@ -217,7 +217,8 @@ def test_bird_eye_camera_follows_stand():
 
 
 def test_machine_sw_corner_and_buttons(tmp_path):
-    """User 2026-11-11 23:55: option A, south-west table corner, front rotated 90 deg anticlockwise (faces +x)."""
+    """User 2026-11-11 23:55: option A, south-west table area, front rotated 90 deg anticlockwise (faces +x).
+    User 2026-11-12 00:50: the exact corner may move so arm A reaches buttons and spout; it stays on the west edge."""
     import coffee_station as cs
     setup = json.loads((ROOT / "setup.json").read_text())
     half_w, half_d = setup["table"]["size"][0] / 2, setup["table"]["size"][1] / 2
@@ -225,7 +226,7 @@ def test_machine_sw_corner_and_buttons(tmp_path):
     w, d, _ = LAY["assets"][mach["asset"]]["dims"]
     assert mach["facing"] == 0                                                 # front towards the arms' workspace
     assert -half_w <= mach["pos"][0] - d / 2 <= -half_w + 0.02                # back on the west (left) edge
-    assert -half_d <= mach["pos"][1] - w / 2 <= -half_d + 0.05                # on the south (operator) side
+    assert mach["pos"][1] - w / 2 >= -half_d and mach["pos"][1] <= 0.0        # on the table, south (operator) half
     for s in ("left", "right"):                                                 # base plates flush to the back edge
         assert abs(setup["arms"][s]["base_xy"][1] + 0.068 - half_d) < 1e-6
     pytest.importorskip("pxr")

@@ -1,0 +1,472 @@
+{
+ "namespace": "demo_distributed_20261112_020553",
+ "processes": {
+  "go2": {
+   "robot": "go2",
+   "pid": 154958,
+   "t_start": 1794477954.0504966,
+   "t_end": 1794477963.3447368,
+   "outcome": "step_limit",
+   "escalation": null,
+   "retry": {
+    "records": {},
+    "consecutive": 0,
+    "suppressed": 0,
+    "resets": 0
+   },
+   "executed": [
+    {
+     "t": 1794477955.294508,
+     "action": "explore_frontier",
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "t": 1794477955.851869,
+     "action": "explore_frontier",
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "t": 1794477956.3951042,
+     "action": "explore_frontier",
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "t": 1794477956.931842,
+     "action": "explore_frontier",
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "t": 1794477957.4635015,
+     "action": "explore_frontier",
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "t": 1794477957.9943426,
+     "action": "explore_frontier",
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "t": 1794477958.525362,
+     "action": "explore_frontier",
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "t": 1794477959.0555446,
+     "action": "explore_frontier",
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "t": 1794477959.5844662,
+     "action": "explore_frontier",
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "t": 1794477960.1154294,
+     "action": "explore_frontier",
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "t": 1794477960.683179,
+     "action": "explore_frontier",
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "t": 1794477961.2204232,
+     "action": "explore_frontier",
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "t": 1794477961.7458768,
+     "action": "explore_frontier",
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "t": 1794477962.26957,
+     "action": "explore_frontier",
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "t": 1794477962.7959244,
+     "action": "explore_frontier",
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "t": 1794477963.3199108,
+     "action": "explore_frontier",
+     "success": true,
+     "failure_reason": null
+    }
+   ],
+   "history": [
+    {
+     "action": "explore_frontier",
+     "success": true,
+     "suppressed": null,
+     "failure_reason": null,
+     "t": 1794477955.295526
+    },
+    {
+     "action": "explore_frontier",
+     "success": true,
+     "suppressed": null,
+     "failure_reason": null,
+     "t": 1794477955.852258
+    },
+    {
+     "action": "explore_frontier",
+     "success": true,
+     "suppressed": null,
+     "failure_reason": null,
+     "t": 1794477956.3955095
+    },
+    {
+     "action": "explore_frontier",
+     "success": true,
+     "suppressed": null,
+     "failure_reason": null,
+     "t": 1794477956.93225
+    },
+    {
+     "action": "explore_frontier",
+     "success": true,
+     "suppressed": null,
+     "failure_reason": null,
+     "t": 1794477957.4640055
+    },
+    {
+     "action": "explore_frontier",
+     "success": true,
+     "suppressed": null,
+     "failure_reason": null,
+     "t": 1794477957.9948552
+    },
+    {
+     "action": "explore_frontier",
+     "success": true,
+     "suppressed": null,
+     "failure_reason": null,
+     "t": 1794477958.5258782
+    },
+    {
+     "action": "explore_frontier",
+     "success": true,
+     "suppressed": null,
+     "failure_reason": null,
+     "t": 1794477959.0560684
+    },
+    {
+     "action": "explore_frontier",
+     "success": true,
+     "suppressed": null,
+     "failure_reason": null,
+     "t": 1794477959.5850058
+    },
+    {
+     "action": "explore_frontier",
+     "success": true,
+     "suppressed": null,
+     "failure_reason": null,
+     "t": 1794477960.115943
+    },
+    {
+     "action": "explore_frontier",
+     "success": true,
+     "suppressed": null,
+     "failure_reason": null,
+     "t": 1794477960.6835752
+    },
+    {
+     "action": "explore_frontier",
+     "success": true,
+     "suppressed": null,
+     "failure_reason": null,
+     "t": 1794477961.2209473
+    },
+    {
+     "action": "explore_frontier",
+     "success": true,
+     "suppressed": null,
+     "failure_reason": null,
+     "t": 1794477961.7463691
+    },
+    {
+     "action": "explore_frontier",
+     "success": true,
+     "suppressed": null,
+     "failure_reason": null,
+     "t": 1794477962.270071
+    },
+    {
+     "action": "explore_frontier",
+     "success": true,
+     "suppressed": null,
+     "failure_reason": null,
+     "t": 1794477962.7964203
+    },
+    {
+     "action": "explore_frontier",
+     "success": true,
+     "suppressed": null,
+     "failure_reason": null,
+     "t": 1794477963.3204088
+    }
+   ]
+  },
+  "xarm7_bimanual": {
+   "robot": "xarm7_bimanual",
+   "pid": 154959,
+   "t_start": 1794477954.0129523,
+   "t_end": 1794477959.8792527,
+   "outcome": "escalated",
+   "escalation": {
+    "robot": "xarm7_bimanual",
+    "goal": "xarm7_bimanual demo goal",
+    "task_id": null,
+    "reason": "2 proposals were not executed (suppressed by the retry limit or refused as invalid); the planner keeps choosing actions that already failed or cannot be valid",
+    "last_action": {
+     "action": "place",
+     "target": "serving_tray",
+     "args": {}
+    },
+    "recent_failures": [
+     "cup not at coffee machine",
+     "cup not at coffee machine",
+     "not executed (suppressed): retry limit: this exact action already failed 2 times and nothing relevant has changed since (last failure: cup not at coffee machine)"
+    ],
+    "step": 3,
+    "needs": "replanning by the task layer, another robot, or a human operator"
+   },
+   "retry": {
+    "records": {
+     "A:place|serving_tray|{}": {
+      "n": 2,
+      "digest": "c4c187bf79a50829",
+      "reason": "cup not at coffee machine"
+     },
+     "T:place|serving_tray": {
+      "n": 2,
+      "digest": "c4c187bf79a50829",
+      "reason": "cup not at coffee machine"
+     }
+    },
+    "consecutive": 4,
+    "suppressed": 2,
+    "resets": 0
+   },
+   "executed": [
+    {
+     "t": 1794477957.2147295,
+     "action": "place",
+     "success": false,
+     "failure_reason": "cup not at coffee machine"
+    },
+    {
+     "t": 1794477959.8042102,
+     "action": "place",
+     "success": false,
+     "failure_reason": "cup not at coffee machine"
+    }
+   ],
+   "history": [
+    {
+     "action": "place",
+     "success": false,
+     "suppressed": null,
+     "failure_reason": "cup not at coffee machine",
+     "t": 1794477957.2151933
+    },
+    {
+     "action": "place",
+     "success": false,
+     "suppressed": null,
+     "failure_reason": "cup not at coffee machine",
+     "t": 1794477959.8046014
+    },
+    {
+     "action": "place",
+     "success": false,
+     "suppressed": true,
+     "failure_reason": "not executed (suppressed): retry limit: this exact action already failed 2 times and nothing relevant has changed since (last failure: cup not at coffee machine)",
+     "t": 1794477959.854905
+    },
+    {
+     "action": "place",
+     "success": false,
+     "suppressed": true,
+     "failure_reason": "not executed (suppressed): retry limit: this exact action already failed 2 times and nothing relevant has changed since (last failure: cup not at coffee machine)",
+     "t": 1794477959.857023
+    }
+   ]
+  }
+ },
+ "canvas": {
+  "namespace": "demo_distributed_20261112_020553",
+  "events": [
+   {
+    "id": "ev_go2_1794477955295_1",
+    "robot": "go2",
+    "outcome": "success",
+    "t": 1794477955.295526,
+    "label": "go2 explore_frontier at 02:05"
+   },
+   {
+    "id": "ev_go2_1794477955852_2",
+    "robot": "go2",
+    "outcome": "success",
+    "t": 1794477955.852258,
+    "label": "go2 explore_frontier at 02:05"
+   },
+   {
+    "id": "ev_go2_1794477956395_3",
+    "robot": "go2",
+    "outcome": "success",
+    "t": 1794477956.3955095,
+    "label": "go2 explore_frontier at 02:05"
+   },
+   {
+    "id": "ev_go2_1794477956932_4",
+    "robot": "go2",
+    "outcome": "success",
+    "t": 1794477956.93225,
+    "label": "go2 explore_frontier at 02:05"
+   },
+   {
+    "id": "ev_xarm7_bimanual_1794477957215_1",
+    "robot": "xarm7_bimanual",
+    "outcome": "failed",
+    "t": 1794477957.2151933,
+    "label": "xarm7_bimanual place serving_tray at 02:05"
+   },
+   {
+    "id": "ev_go2_1794477957464_5",
+    "robot": "go2",
+    "outcome": "success",
+    "t": 1794477957.4640055,
+    "label": "go2 explore_frontier at 02:05"
+   },
+   {
+    "id": "ev_go2_1794477957994_6",
+    "robot": "go2",
+    "outcome": "success",
+    "t": 1794477957.9948552,
+    "label": "go2 explore_frontier at 02:05"
+   },
+   {
+    "id": "ev_go2_1794477958525_7",
+    "robot": "go2",
+    "outcome": "success",
+    "t": 1794477958.5258782,
+    "label": "go2 explore_frontier at 02:05"
+   },
+   {
+    "id": "ev_go2_1794477959056_8",
+    "robot": "go2",
+    "outcome": "success",
+    "t": 1794477959.0560684,
+    "label": "go2 explore_frontier at 02:05"
+   },
+   {
+    "id": "ev_go2_1794477959585_9",
+    "robot": "go2",
+    "outcome": "success",
+    "t": 1794477959.5850058,
+    "label": "go2 explore_frontier at 02:05"
+   },
+   {
+    "id": "ev_xarm7_bimanual_1794477959804_2",
+    "robot": "xarm7_bimanual",
+    "outcome": "failed",
+    "t": 1794477959.8046014,
+    "label": "xarm7_bimanual place serving_tray at 02:05"
+   },
+   {
+    "id": "ev_xarm7_bimanual_1794477959857_escalated",
+    "robot": "xarm7_bimanual",
+    "outcome": "escalated",
+    "t": 1794477959.857023,
+    "label": "xarm7_bimanual escalated: xarm7_bimanual demo goal"
+   },
+   {
+    "id": "ev_go2_1794477960115_10",
+    "robot": "go2",
+    "outcome": "success",
+    "t": 1794477960.115943,
+    "label": "go2 explore_frontier at 02:06"
+   },
+   {
+    "id": "ev_go2_1794477960683_11",
+    "robot": "go2",
+    "outcome": "success",
+    "t": 1794477960.6835752,
+    "label": "go2 explore_frontier at 02:06"
+   },
+   {
+    "id": "ev_go2_1794477961220_12",
+    "robot": "go2",
+    "outcome": "success",
+    "t": 1794477961.2209473,
+    "label": "go2 explore_frontier at 02:06"
+   },
+   {
+    "id": "ev_go2_1794477961746_13",
+    "robot": "go2",
+    "outcome": "success",
+    "t": 1794477961.7463691,
+    "label": "go2 explore_frontier at 02:06"
+   },
+   {
+    "id": "ev_go2_1794477962270_14",
+    "robot": "go2",
+    "outcome": "success",
+    "t": 1794477962.270071,
+    "label": "go2 explore_frontier at 02:06"
+   },
+   {
+    "id": "ev_go2_1794477962796_15",
+    "robot": "go2",
+    "outcome": "success",
+    "t": 1794477962.7964203,
+    "label": "go2 explore_frontier at 02:06"
+   },
+   {
+    "id": "ev_go2_1794477963320_16",
+    "robot": "go2",
+    "outcome": "success",
+    "t": 1794477963.3204088,
+    "label": "go2 explore_frontier at 02:06"
+   }
+  ],
+  "n_facts": 78
+ },
+ "exit_codes": {
+  "go2": 0,
+  "xarm7_bimanual": 0
+ },
+ "checks": {
+  "separate_pids": true,
+  "xarm_escalated": true,
+  "xarm_failed_executions": 2,
+  "go2_steps_while_xarm_running": 9,
+  "go2_steps_after_xarm_escalated": 7,
+  "go2_all_success": true,
+  "go2_retry_state_clean": true,
+  "canvas_escalation_events": [
+   "xarm7_bimanual"
+  ]
+ }
+}

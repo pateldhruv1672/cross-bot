@@ -92,7 +92,7 @@ def test_fingerprint_changes_with_the_station():
     f1 = B.station_fingerprint(setup=SETUP, layout=lay)
     lay2 = copy.deepcopy(lay); lay2["xarm_station"]["handover_spot"]["pos"] = [0.01, 0.10]
     assert B.station_fingerprint(setup=SETUP, layout=lay2)["sha256"] != f1["sha256"]
-    assert f1["separation_m"] == "1.000"
+    assert f1["separation_m"] == f"{B.separation(SETUP):.3f}"          # canonical station spacing (0.90 m since #1)
 
 
 def test_load_setup_honours_override(tmp_path, monkeypatch):
@@ -100,7 +100,7 @@ def test_load_setup_honours_override(tmp_path, monkeypatch):
     monkeypatch.setenv("CROSSBOT_SETUP", str(p))
     assert B.separation(B.load_setup()) == pytest.approx(0.85)
     monkeypatch.delenv("CROSSBOT_SETUP")
-    assert B.separation(B.load_setup()) == pytest.approx(1.0)
+    assert B.separation(B.load_setup()) == pytest.approx(B.separation(SETUP))   # back to the canonical setup.json
 
 
 def test_scene_conflicts_flag_objects_on_a_base():

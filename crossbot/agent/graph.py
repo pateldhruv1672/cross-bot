@@ -27,6 +27,29 @@ from .retry import RetryGuard, RetryPolicy, new_state, relevant_entities, state_
 
 MANIPULATION = {"pick", "place", "press", "open_door", "carry_tray", "handover", "swipe_left", "swipe_right"}
 PLACE_ACTIONS = {"place"}          # actions whose target must be a support surface (catalog skill place)
+RELEASE = {"blocked", "released", "done_verified", "failed"}
+
+
+def ledger_refusal(step: Dict[str, Any], robot: str, status: str) -> Optional[str]:
+    """Each robot reports only its OWN execution (distributed contract, 2026-11-12): a robot may not mark a step that
+    another robot has claimed (last in_progress, not yet released), nor change a step another robot verified. The
+    claimant alone reports done/blocked; a recipient verifies and claims a handed-over step itself."""
+    claimant, verifier = None, None
+    for h in step.get("history", []):
+        st, by = h.get("status"), h.get("robot")
+        if st == "in_progress":
+            claimant = by
+        elif st in RELEASE and by == claimant:
+            claimant = None
+        if st == "done_verified":
+            verifier = by
+        elif by == verifier:
+            verifier = None
+    if step.get("status") == "done_verified" and verifier not in (None, robot):
+        return f"step already verified by {verifier}; {robot} cannot change it"
+    if claimant not in (None, robot):
+        return f"step is claimed by {claimant}; only {claimant} can report its execution ({robot} tried {status})"
+    return None
 
 
 class AgentState(TypedDict, total=False):
@@ -102,6 +125,10 @@ class RobotAgent:
         plan = [p for p in plan if p.get("action") in self.m.primitives]          # never execute a skill this body lacks
         for u in out.get("ledger_updates", []) or []:
             if u.get("task") in self.canvas.ledger and u.get("step") in self.canvas.ledger[u["task"]]["steps"]:
+                why = ledger_refusal(self.canvas.ledger[u["task"]]["steps"][u["step"]], self.m.robot, u.get("status", "in_progress"))
+                if why:
+                    out.setdefault("warnings", []).append(f"ledger update refused for {u['task']}/{u['step']}: {why}")
+                    continue
                 try:
                     self.canvas.ledger_update(u["task"], u["step"], u.get("status", "in_progress"), self.m.robot, u.get("evidence"))
                 except ValueError as e:

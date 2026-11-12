@@ -1,0 +1,111 @@
+{
+ "namespace": "demo_takeover_20261112_021717",
+ "arm_a_first_line": "ACTUATED",
+ "killed_at": 1794478637.432811,
+ "takeover_check": {
+  "decision": "already_done",
+  "details": [
+   {
+    "cmd_id": "arm_a-cmd1",
+    "action": "press",
+    "target": "machine",
+    "by": "arm_a",
+    "token": "brew_1#2",
+    "stamp": 1794478637.401,
+    "verdict": "done"
+   }
+  ]
+ },
+ "arm_b_action": "completed without re-pressing",
+ "presses": 1,
+ "final_task": {
+  "status": "completed",
+  "task_kind": "brew_cup",
+  "recipient": null,
+  "required_capabilities": [
+   "arm"
+  ],
+  "created_by": "xarm_cell",
+  "claimed_by": "arm_b",
+  "claim_token": "brew_1#4",
+  "lease_until": null,
+  "version": 4,
+  "rejected_by": [],
+  "goal": "press the brew button once",
+  "created_at": 1794478637.11,
+  "updated_at": 1794478641.564,
+  "offer_event": "ev_fe2dc38ab0223e05eb594e34",
+  "claimed_at": 1794478641.535,
+  "expires_at": null,
+  "supersedes": null,
+  "accepted_by": "arm_b",
+  "id": "brew_1",
+  "payload": {}
+ },
+ "history": [
+  {
+   "seq": 1,
+   "kind": "offer",
+   "producer": "xarm_cell",
+   "status_after": "offered",
+   "token": null,
+   "reason": ""
+  },
+  {
+   "seq": 2,
+   "kind": "claim",
+   "producer": "arm_a",
+   "status_after": "claimed",
+   "token": "brew_1#2",
+   "reason": ""
+  },
+  {
+   "seq": 3,
+   "kind": "accept",
+   "producer": "arm_a",
+   "status_after": "accepted",
+   "token": "brew_1#2",
+   "reason": ""
+  },
+  {
+   "seq": 4,
+   "kind": "progress",
+   "producer": "arm_a",
+   "status_after": "in_progress",
+   "token": "brew_1#2",
+   "reason": "actuation:arm_a-cmd1 press machine"
+  },
+  {
+   "seq": 5,
+   "kind": "lease_expired",
+   "producer": "eventlog",
+   "status_after": "offered",
+   "token": null,
+   "reason": "lease of arm_a expired"
+  },
+  {
+   "seq": 6,
+   "kind": "claim",
+   "producer": "arm_b",
+   "status_after": "claimed",
+   "token": "brew_1#4",
+   "reason": ""
+  },
+  {
+   "seq": 7,
+   "kind": "accept",
+   "producer": "arm_b",
+   "status_after": "accepted",
+   "token": "brew_1#4",
+   "reason": ""
+  },
+  {
+   "seq": 8,
+   "kind": "complete",
+   "producer": "arm_b",
+   "status_after": "completed",
+   "token": "brew_1#4",
+   "reason": ""
+  }
+ ]
+}
