@@ -358,4 +358,6 @@ def test_old_joint_mode_bad_cluster_is_refused_too():
 def test_staged_planner_restricts_the_ik_branch():
     src = open(os.path.join(os.path.dirname(__file__), "..", "crossbot", "robots", "g1", "tray_sim.py")).read()
     assert "BRANCH_MAX_SHOULDER_YAW = 0.8" in src
-    assert 'abs(float(qg[2])) > BRANCH_MAX_SHOULDER_YAW' in src
+    assert "max(abs(float(c_[1][2])), abs(float(c_[2][2]))) > BRANCH_MAX_SHOULDER_YAW" in src     # pre and grasp
+    assert "max(abs(float(q_[2])) for q_ in path) <= BRANCH_MAX_SHOULDER_YAW" in src               # whole path
+    assert 'e["wp_place"] = plan_grasp(e, T_place, ctrl)' in src                                    # place is not staged

@@ -642,11 +642,11 @@ def on_step(dt):
         S["err"] = traceback.format_exc()
 
 
-def plan_grasp(e, T_tt, ctrl):
+def plan_grasp(e, T_tt, ctrl, staged=False):
     """Solve the pre / grasp / lift wrist poses once (multi-seed DLS, chained seeds) for both arms."""
     g = TR.TrayCarry.nominal_grasp(TRAY)
     press = np.array([0.0, 0.0, args.preload]); pre = np.array([0.0, PRE_OUT, -PRE_DOWN])
-    if args.insertion == "staged":
+    if staged:
         pre = np.array([0.0, PRE_OUT, -args.staged_down])
     out = {"start": {}, "pre": {}, "grasp": {}, "lift": {}, "in_path": {}, "in_path_err_mm": {}}
     errs = {}
@@ -659,37 +659,46 @@ def plan_grasp(e, T_tt, ctrl):
             return Tw
         seeds = [out["start"][s_], np.array([-0.1, 0.35 * sy, 0.46 * sy, 0.74, -0.95 * sy, 1.0, -1.0 * sy]),
                  np.array([0.2, 0.52 * sy, 0.06 * sy, 0.53, -1.47 * sy, 0.79, -0.94 * sy])]
-        if args.insertion == "staged":
+        if staged:
             # good-branch seed (training seeds, staged insertion: shoulder yaw ~0.1, wrist roll ~-1.5 rad on the left)
             seeds.append(np.array([-0.28, 0.57 * sy, 0.0 * sy, 1.24, -1.13 * sy, 0.73, -1.31 * sy]))
-        best = None; best_any = None
+        cands = []
         for q0 in seeds:
             qg, ig = ik.solve(pose(press, 0.0), q0=np.asarray(q0, float), iters=400)
             qp, ip = ik.solve(pose(pre, 0.0), q0=qg, iters=400)
             ql, il = ik.solve(pose(press, LIFT), q0=qg, iters=400)
             sc = ig["pos_err"] + ip["pos_err"] + il["pos_err"] + 0.05 * (ig.get("rot_err", 0) + il.get("rot_err", 0))
-            cand = (sc, qp, qg, ql, (ip["pos_err"], ig["pos_err"], il["pos_err"]))
-            if best_any is None or sc < best_any[0]:
-                best_any = cand
-            # staged insertion: only the low-shoulder-yaw branch (training seeds: the |yaw| > 1.1 rad branch leaves the
-            # left hand 15 mm high at the pre-grasp under a 2.3 deg waist roll and ends 10 mm outboard)
-            if args.insertion == "staged" and abs(float(qg[2])) > BRANCH_MAX_SHOULDER_YAW:
-                continue
-            if best is None or sc < best[0]:
-                best = cand
-        if best is None:
-            e["plan_branch_fallback"] = e.get("plan_branch_fallback", []) + [s_]
-            best = best_any
+            cands.append((sc, qp, qg, ql, (ip["pos_err"], ig["pos_err"], il["pos_err"])))
+        cands.sort(key=lambda c_: c_[0])
+        best, path_best = cands[0], None
+        if staged:
+            # staged insertion: keep the low-shoulder-yaw branch on the pre, the grasp AND every point of the dense IK
+            # chain (training seeds: the |yaw| > 1.1 rad branch leaves the left hand 15 mm high at the pre-grasp under a
+            # 2.3 deg waist roll and ends 10 mm outboard); the path must be reachable within 2 mm
+            best = None
+            for c_ in cands:
+                if max(abs(float(c_[1][2])), abs(float(c_[2][2]))) > BRANCH_MAX_SHOULDER_YAW or c_[4][0] > 0.002:
+                    continue
+                qc = c_[1].copy(); path = []; perr = []
+                for off_ in TR.staged_insertion_offsets(PRE_OUT, args.staged_down, args.preload, n=10):
+                    qc, ic = ik.solve(pose(off_, 0.0), q0=qc, iters=200)
+                    path.append(qc.copy()); perr.append(ic["pos_err"])
+                if max(perr) <= 0.002 and max(abs(float(q_[2])) for q_ in path) <= BRANCH_MAX_SHOULDER_YAW:
+                    best, path_best = c_, (path, perr)
+                    break
+            if best is None:
+                # no candidate satisfies the branch / reach rules: plan the best one anyway and let the always-on
+                # pre-lift grasp check decide (it refuses a bad grasp); recorded as a planning fallback
+                e["plan_branch_fallback"] = e.get("plan_branch_fallback", []) + [s_]
+                best = cands[0]; qc = best[1].copy(); path = []; perr = []
+                for off_ in TR.staged_insertion_offsets(PRE_OUT, args.staged_down, args.preload, n=10):
+                    qc, ic = ik.solve(pose(off_, 0.0), q0=qc, iters=200)
+                    path.append(qc.copy()); perr.append(ic["pos_err"])
+                path_best = (path, perr)
         _, out["pre"][s_], out["grasp"][s_], out["lift"][s_], errs[s_] = best
-        if args.insertion == "staged":
-            # dense IK chain along the staged insertion (in at the low height, then straight up); joint steps between
-            # consecutive points are small, so joint interpolation between them tracks the Cartesian path
-            qc = out["pre"][s_].copy(); path = []; perr = []
-            for off_ in TR.staged_insertion_offsets(PRE_OUT, args.staged_down, args.preload, n=10):
-                qc, ic = ik.solve(pose(off_, 0.0), q0=qc, iters=200)
-                path.append(qc.copy()); perr.append(ic["pos_err"])
-            out["in_path"][s_] = path; out["in_path_err_mm"][s_] = round(1000 * max(perr), 2)
-            out["grasp"][s_] = path[-1]
+        if staged:
+            out["in_path"][s_] = path_best[0]; out["in_path_err_mm"][s_] = round(1000 * max(path_best[1]), 2)
+            out["grasp"][s_] = path_best[0][-1]
     print("PLAN", e["k"], {k: [round(x * 1000, 1) for x in v] for k, v in errs.items()}, "in_path_err_mm", out["in_path_err_mm"], flush=True)
     return out
 
@@ -785,7 +794,7 @@ def control(e, t):
                 return True
             print("EVAL_GATE_PASSED", e["k"], [round(v * 1000, 1) for v in ge["pos_tray_m"]], round(ge["yaw_deg"], 2), flush=True)
         print("GRASP_AT", e["k"], src, np.round(T_g[:3, 3], 3).tolist(), "priv", np.round(T_torso_tray_meas[:3, 3], 3).tolist(), flush=True)
-        e["wp"] = plan_grasp(e, T_g, ctrl)
+        e["wp"] = plan_grasp(e, T_g, ctrl, staged=args.insertion == "staged")
         e["hand0"] = np.array(ctrl.hands.cmd["left"], float).copy()
         e["T_torso_tray_g"] = T_g
         e["grasp"] = TR.TrayCarry.nominal_grasp(TRAY)
