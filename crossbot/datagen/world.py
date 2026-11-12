@@ -103,3 +103,27 @@ def grasp_candidates(o: Dict, n_yaw: int = 8) -> List[Dict]:
         yaws = [base, base + math.pi]
     # xArm gripper: fingers close along the gripper base y axis; down_quat(yaw) rotates that axis to world yaw+90
     return [{"pos": [x, y, z], "quat": down_quat(a - math.pi / 2), "yaw": a} for a in yaws]
+
+
+def button_frame(feats: Dict, b: str):
+    """Cap-centre point and outward unit normal of button b. Front-face buttons (features carry a horizontal
+    `button_normal`) are pushed along -normal; legacy top-mounted buttons fall back to +z."""
+    p = np.array(feats["buttons"][b], float)
+    n = feats.get("button_normal")
+    n = np.array(n, float) if n is not None else np.array([0.0, 0.0, 1.0])
+    return p, n / np.linalg.norm(n)
+
+
+def press_poses(feats: Dict, facing_deg: float, b: str, standoff: float = 0.06, depth: float = 0.0045):
+    """(quats, pre, push) for pressing button b with closed fingers.
+    Vertical face: tool z along -normal (horizontal push), tool +x up (wrist D435i above the gripper), so the finger
+    closing axis (tool y) lies along the button row and the closed tips (about +-10 mm) cannot reach a neighbour.
+    Legacy top buttons: tool down, closing axis across the row."""
+    p, n = button_frame(feats, b)
+    if abs(n[2]) < 0.5:
+        th = math.atan2(-n[1], -n[0])
+        quats = [side_quat(th + d) for d in (0.0, math.radians(8), -math.radians(8))]
+    else:
+        row = math.radians(facing_deg)
+        quats = [down_quat(row + dk) for dk in (0.0, math.pi, math.pi / 8, -math.pi / 8)]
+    return quats, p + n * standoff, p - n * depth

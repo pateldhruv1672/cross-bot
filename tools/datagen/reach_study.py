@@ -90,18 +90,19 @@ def main():
         for b, p in feat["buttons"].items():
             out["dist_m"][b] = round(float(math.dist(b0, p[:2])), 3)
             best = None
-            for k in range(8):
-                qd = W.down_quat(k * math.pi / 4)
-                r1 = svc.plan_pose(side, HOME, {"pos": [p[0], p[1], p[2] + 0.06], "quat": qd}, obs)
+            quats, pre_p, push_p = W.press_poses(feat, facing, b)
+            for k, qd in enumerate(quats):
+                r1 = svc.plan_pose(side, HOME, {"pos": pre_p.tolist(), "quat": qd}, obs)
                 if not r1["success"]:
                     continue
                 q1 = r1["traj"]["q"][-1]
-                r2 = svc.plan_waypoints(side, q1, [{"pos": [p[0], p[1], p[2] + 0.002], "quat": qd}], obs)   # contact links may touch the cap
+                r2 = svc.plan_waypoints(side, q1, [{"pos": push_p.tolist(), "quat": qd}], obs)   # contact links may touch the cap
                 if not r2["success"]:
                     continue
-                r3 = svc.plan_waypoints(side, r2["traj"]["q"][-1], [{"pos": [p[0], p[1], p[2] + 0.06], "quat": qd}], obs)
+                r3 = svc.plan_waypoints(side, r2["traj"]["q"][-1], [{"pos": pre_p.tolist(), "quat": qd}], obs)
                 m = min(margin(r1["traj"]), margin(r2["traj"]), margin(r3["traj"]) if r3["success"] else 9)
-                cand = {"ok": bool(r3["success"]), "yaw_k": k, "joint_margin_rad": round(m, 3)}
+                cand = {"ok": bool(r3["success"]), "pose_k": k, "joint_margin_rad": round(m, 3),
+                        "axis": "horizontal" if abs(W.button_frame(feat, b)[1][2]) < 0.5 else "vertical"}
                 if best is None or (cand["ok"], cand["joint_margin_rad"]) > (best["ok"], best["joint_margin_rad"]):
                     best = cand
             out["buttons"][b] = best or {"ok": False}

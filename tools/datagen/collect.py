@@ -190,41 +190,38 @@ def _tcp(ep, side):
 
 
 def run_press(ep):
-    """Close the fingers, come down on the button from 6 cm above, press 4.5 mm, hold, lift off."""
+    """Close the fingers, stand off 6 cm along the button normal, push 4.5 mm along -normal, hold, back off."""
     sc, goal = ep.sc, ep.sc["goal"]; side = goal.get("arm") or "left"; other = "right" if side == "left" else "left"
-    b = goal["button"]; p = np.array(geo["machine"]["features"]["buttons"][b], float)
+    b = goal["button"]
     obs = W.static_obstacles(geo) + W.fixture_obstacles(sc) + [W.object_box(o) for o in sc["objects"]]
     osph = pl.spheres(side=other, q=ep.q(other).tolist())
     ep.phase = "close_fingers"; ep.grip(side, C.GRIPPER_CLOSED, 1.2, rate=1.2)
     drive = float(ep.ctl[side].q()[ep.ctl[side].grip_idx[0]])
     if drive < 0.75:
         return {"ok": False, "failure": f"fingers did not close (drive {drive:.2f} rad)", "arm": side}
-    # buttons sit 31 mm apart in a row along the machine's width: put the (closed) finger pair ACROSS the row,
-    # i.e. closing axis along the facing direction, so the fingertips cannot straddle onto a neighbour
-    row_yaw = math.radians(geo["machine"]["facing"])
+    quats, pre, push = W.press_poses(geo["machine"]["features"], geo["machine"]["facing"], b)
     r1 = None
-    for dk in (0, math.pi, math.pi / 8, -math.pi / 8):
-        qd = W.down_quat(row_yaw + dk)
-        r1 = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": [p[0], p[1], p[2] + 0.06], "quat": qd}, obstacles=obs, other_spheres=osph)
+    for qd in quats:
+        r1 = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": pre.tolist(), "quat": qd}, obstacles=obs, other_spheres=osph)
         if r1.get("success"):
             break
     if not r1.get("success"):
         return {"ok": False, "failure": "plan pre-press: " + str(r1.get("status") or r1.get("error")), "arm": side}
     ep.phase = "approach"; ep.follow(side, r1["traj"], ep.tgt[side][1])
     ep.phase = "press"
-    r2 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": [p[0], p[1], p[2] - 0.0045], "quat": qd}], obstacles=obs, other_spheres=osph)
+    r2 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": push.tolist(), "quat": qd}], obstacles=obs, other_spheres=osph)
     if not r2.get("success"):
         return {"ok": False, "failure": "plan press: " + str(r2.get("status") or r2.get("error")), "arm": side}
     ep.follow(side, r2["traj"], ep.tgt[side][1]); ep.step(int(0.3 * PHYS_HZ))
     ep.phase = "release"
-    r3 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": [p[0], p[1], p[2] + 0.06], "quat": qd}], obstacles=obs, other_spheres=osph)
+    r3 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": pre.tolist(), "quat": qd}], obstacles=obs, other_spheres=osph)
     if r3.get("success"):
         ep.follow(side, r3["traj"], ep.tgt[side][1])
     ep.phase = "settle"; ep.step(int(0.5 * PHYS_HZ))
     s = cfg["tasks"]["press_button"]["success"]
     chk = success.button_task(ep.panel.presses, ep.panel.max_travel, b, goal.get("expect", {}), ep.panel.state.snapshot(), T.button_travel(),
                               s["button_travel_mm"], s["wrong_button_travel_mm"])
-    return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side}
+    return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side, "press_axis": "horizontal" if abs(W.button_frame(geo["machine"]["features"], b)[1][2]) < 0.5 else "vertical"}
 
 
 SPOUT_GRASP_FRAC = 0.75    # TCP at 75 % of cup height ...
