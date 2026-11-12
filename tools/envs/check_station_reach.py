@@ -3,6 +3,8 @@ PhysX Jacobian) in the scene.py work cell plus the coffee machine and the TARION
 
     ./isaac.sh tools/envs/check_station_reach.py [--headless]       (Spark)   or   C:/isaac-sim/python.bat ... (laptop)
 For every target and each arm: pre-pose 0.10 m back along the approach, then the target, 360 controller updates each.
+The parallel gripper is symmetric, so four rolls about the approach axis (0/90/180/270 deg) are tried from the home pose
+and the best is kept (a mirrored arm needs the mirrored roll; DLS alone does not find it from home).
 A target counts as reached when the TCP is within 10 mm and 5 deg. Physics is live, so the machine and the stand
 block the arm (a target behind an obstacle is reported as not reached). Report: runs/reach_station/report.json
 """
@@ -63,12 +65,12 @@ try:
     front = -np.array([math.cos(math.radians(mach["facing"])), math.sin(math.radians(mach["facing"]))])   # into the machine
     cup_mid = 0.05                                                            # grasp height on a 0.10 m paper cup
     targets = {
-        "cup_under_spout": {"pos": [f["cup_place"][0], f["cup_place"][1], f["cup_place"][2] + cup_mid], "approach": front.tolist(), "rolls": [0, 90]},
-        "brew_button_centre_left": {"pos": [f["buttons"][2][0], f["buttons"][2][1], f["buttons"][2][2] + 0.012], "approach": "down", "rolls": [0, 90]},
-        "brew_button_centre_right": {"pos": [f["buttons"][3][0], f["buttons"][3][1], f["buttons"][3][2] + 0.012], "approach": "down", "rolls": [0, 90]},
-        "tray_cup_slot": {"pos": [tray[0], tray[1], top + 0.015 + cup_mid], "approach": "down", "rolls": [0]},
-        "mug_1_pick": {"pos": [m1[0], m1[1], top + 0.045], "approach": "down", "rolls": [0]},
-        "mug_2_pick": {"pos": [m2[0], m2[1], top + 0.045], "approach": "down", "rolls": [0]},
+        "cup_under_spout": {"pos": [f["cup_place"][0], f["cup_place"][1], f["cup_place"][2] + cup_mid], "approach": front.tolist(), "rolls": [0, 90, 180, 270]},
+        "brew_button_centre_left": {"pos": [f["buttons"][2][0], f["buttons"][2][1], f["buttons"][2][2] + 0.012], "approach": "down", "rolls": [0, 90, 180, 270]},
+        "brew_button_centre_right": {"pos": [f["buttons"][3][0], f["buttons"][3][1], f["buttons"][3][2] + 0.012], "approach": "down", "rolls": [0, 90, 180, 270]},
+        "tray_cup_slot": {"pos": [tray[0], tray[1], top + 0.015 + cup_mid], "approach": "down", "rolls": [0, 90, 180, 270]},
+        "mug_1_pick": {"pos": [m1[0], m1[1], top + 0.045], "approach": "down", "rolls": [0, 90, 180, 270]},
+        "mug_2_pick": {"pos": [m2[0], m2[1], top + 0.045], "approach": "down", "rolls": [0, 90, 180, 270]},
     }
     report["targets"] = targets
     report["stand"] = sp
