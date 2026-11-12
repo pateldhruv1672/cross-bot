@@ -145,7 +145,8 @@ def exec_prompt(api, kind: str, spec, params: Dict[str, Any], objects: Sequence[
     lines += ["# Allowed syntax ONLY: assignments, literals, direct API calls, subscripts, simple arithmetic, if/for/while.",
               "# NEVER emit imports, attributes (x.y), try/except/finally, raise, assert, with, class, lambda, or file/network I/O.",
               "# `params` holds the task parameters: refer to them as params['name'], never as copied literal names, so the",
-              "# same program also works for another task of the same kind.", ""]
+              "# same program also works for another task of the same kind. `params` and `objects` are already defined:",
+              "# never assign them. 'self' in holds()/where() means this robot.", ""]
     ex = _examples(prims)
     if ex:
         lines += [ex, ""]

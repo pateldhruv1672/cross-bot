@@ -64,10 +64,15 @@ class SymbolicSkillAPI(RobotAPI):
         self.evidence.append(f"observation:{self.robot}:{obs.get('stamp', obs.get('t'))}")
         return list(obs.get("facts", []))
 
+    def _me(self, x):
+        return self.robot if x == "self" else x
+
     def holds(self, subject, predicate, obj=None):
+        subject, obj = self._me(subject), self._me(obj)
         return any(_fact_match(f, subject, predicate, obj) for f in self._facts())
 
     def where(self, entity):
+        entity = self._me(entity)
         out = {}
         for f in self._facts():
             if f.get("subject") == entity and f.get("predicate") in ("on", "inside", "held_by", "near", "located_in", "sitting_at"):

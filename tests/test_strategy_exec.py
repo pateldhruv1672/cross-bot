@@ -180,3 +180,18 @@ def test_graph_diff_table_reports_bridge_only_changes():
     g = S.graphdiff_table()
     for row in g["rows"]:
         assert row["changed"] == ["bridge"] and row["added"] == [] and row["removed"] == [] and row["edges_same"]
+
+
+def test_holds_maps_self_to_this_robot(tmp_path):
+    prog = ("pick(params['cup'])\nif holds(params['cup'], 'held_by', 'self'):\n    place(params['cup'], 'coffee_machine')\n"
+            "press('coffee_machine')\npick(params['cup'])\nplace(params['cup'], 'tray')")
+    f = fleet(tmp_path, vlm=scripted(prog))
+    tid, t = run(f)
+    assert t["status"] == "completed"
+    f.close()
+
+
+def test_prompt_forbids_rebinding_params():
+    from crossbot.fallback import executive as X
+    import inspect
+    assert "never assign them" in inspect.getsource(X.exec_prompt)
