@@ -353,6 +353,9 @@ from isaacsim.core.utils.viewports import set_camera_view  # noqa: E402
 _vp = view_from_centre(START_XY["g1"] or START_XY["go2"] or ROOM_CENTRE_XY, 2.3, 1.75, 0.8)
 set_camera_view(eye=np.array(_vp[0]), target=np.array(_vp[1]), camera_prim_path="/OmniverseKit_Persp")
 
+if ROS is not None:
+    ROS.cloud_log_path = os.path.join(RUN, "ros_cloud_pub.jsonl")     # publish-side lidar log, written as it goes
+
 # SIM-ONLY surrogate command shaper (default off; coordinator decision 2026-11-12). Never on the hardware path.
 SHAPER, GUARD_STALE = None, None
 if args.go2_sim_shaper:

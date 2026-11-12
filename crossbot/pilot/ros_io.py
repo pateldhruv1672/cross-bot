@@ -355,11 +355,22 @@ class PilotRos:
         for sc in out:
             w0 = _time.time()
             self.lidar.publish(sc); self.counts["cloud"] += 1
-            self.cloud_log.append((round(sc.stamp_ns * 1e-9, 6), round(self.now, 4), round(w0, 4), round(_time.time() - w0, 5), int(len(sc.xyz))))
+            rec = (round(sc.stamp_ns * 1e-9, 6), round(self.now, 4), round(w0, 4), round(_time.time() - w0, 5), int(len(sc.xyz)))
+            self.cloud_log.append(rec)
+            if getattr(self, "cloud_log_path", None):        # incremental: survives a simulator crash (live7)
+                if getattr(self, "_cloud_f", None) is None:
+                    self._cloud_f = open(self.cloud_log_path, "a", encoding="utf-8")
+                self._cloud_f.write('{"stamp": %s, "sim_t": %s, "wall": %s, "publish_s": %s, "points": %d}\n' % rec)
+                if len(self.cloud_log) % 10 == 0:
+                    self._cloud_f.flush()
 
     def dump_cloud_log(self, path: str):
-        """JSON lines: stamp (header, sim s), sim_t at publish, wall time (laptop clock), publish call duration, points."""
+        """JSON lines: stamp (header, sim s), sim_t at publish, wall time (laptop clock), publish call duration, points.
+        With cloud_log_path set the log is already written incrementally; this only flushes it."""
         import json as _json
+        if getattr(self, "_cloud_f", None) is not None:
+            self._cloud_f.flush()
+            return
         with open(path, "w", encoding="utf-8") as f:
             for st, t, w, dt, n in self.cloud_log:
                 f.write(_json.dumps({"stamp": st, "sim_t": t, "wall": w, "publish_s": dt, "points": n}) + "\n")
