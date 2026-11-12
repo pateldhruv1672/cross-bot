@@ -463,3 +463,40 @@ def test_optional_adapter_sensor_clock_forwarded_without_wall_time_or_binding(fl
     assert spin(f, lambda: f.log.get(tid)["status"] == "failed", n=3)
     assert captured == {"now": 123.25, "seen": {"concept": "fixture", "stamp": 123.0}, "frame": "fixture_sensor_map",
                         "mode": "simulation", "execution": False}
+
+
+def test_stale_effect_in_memory_cannot_verify_fallback(fleet):
+    f = fleet(robots=("xarm7_bimanual",))
+    rt = f.rts["xarm7_bimanual"]; live = f.bodies["xarm7_bimanual"]
+    class ClaimsSuccess:
+        def run(self, ctx, skill, params, reason):
+            # an OLD matching fact is in memory, but nothing was executed and the fresh observation will not show it
+            ctx.canvas.g.assert_fact(params["object"], "held_by", "xarm7_bimanual", 1.0, observer="old_record")
+            return {"status": "succeeded", "reason": "claimed", "evidence": [], "commands": []}
+    rt.fallback = ClaimsSuccess(); live.fail = True
+    tid = request(f)
+    assert spin(f, lambda: f.log.get(tid)["status"] == "failed", n=3)
+    assert "pick" not in live.calls
+
+
+def test_lease_loss_during_fallback_stops_and_makes_no_transition(fleet):
+    f = fleet(robots=("xarm7_bimanual",))
+    rt = f.rts["xarm7_bimanual"]; live = f.bodies["xarm7_bimanual"]
+    stops = []
+    live.safe_stop = lambda: stops.append(1) or True
+    class LosesClaim:
+        def run(self, ctx, skill, params, reason):
+            f.log.release(ctx.task_id, ctx.robot, ctx.token, "renewal lost during long fallback")
+            return {"status": "succeeded", "reason": "finished after lease loss", "evidence": [], "commands": []}
+    rt.fallback = LosesClaim(); live.fail = True
+    tid = request(f)
+    for _ in range(3):
+        rt.tick()
+        if rt.state.d.get("ambiguous"):
+            break
+    kinds = [e.get("kind") for e in f.log.history(tid)]
+    assert stops and rt.state.d.get("ambiguous")
+    amb = next(iter(rt.state.d["ambiguous"].values()))
+    assert amb["stop_acked"] is True and amb["skill"] == "pick"
+    assert "complete" not in kinds and "fail" not in kinds
+    assert not any(e.get("kind") == "progress" and (e.get("payload") or {}).get("step") for e in f.log.history(tid))

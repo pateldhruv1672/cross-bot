@@ -432,17 +432,39 @@ class RobotRuntime:
     def pending_actions(self, task: str, i: int) -> List[Dict[str, Any]]:
         return [x for x in self.state.d["actions"].values() if x["task"] == task and x["step"] == i and x["status"] in ("dispatched", "succeeded")]
 
-    def reconcile(self, a, i: int, skill: str, params: Dict[str, Any]) -> str:
-        """An earlier process sent a command for this step and died before recording the outcome. Never repeat it
-        blindly: observe the body now, then decide from memory. Returns done | retry | ambiguous: <why>."""
+    def fresh_effects(self, skill: str, params: Dict[str, Any]):
+        """Effects checked ONLY against a new full body observation (never accumulated memory): an old matching fact
+        cannot pass after a failed or occluded observation. Returns (ok, evidence, missing)."""
         obs = self.body.observe_full(); self.refresh()
-        fresh = MemoryGraph()                             # only facts from THIS observation count for reconciliation
+        fresh = MemoryGraph()
         for e in obs.get("entities", []):
             fresh.add_entity(**e)
         for f in obs.get("facts", []):
             fresh.assert_fact(f["subject"], f["predicate"], f["obj"], self.clock(), observer=self.me)
-        spec = self.catalog.get(skill)
-        ok, ev, _ = H.effects_hold(fresh, self.catalog, skill, params, self.me)
+        ok, ev, missing = H.effects_hold(fresh, self.catalog, skill, params, self.me)
+        if ok and not ev:
+            ok, missing = False, missing + ["fresh observation has no positive evidence of the effect"]
+        return ok, ev, missing
+
+    def claim_lost_reason(self, a) -> Optional[str]:
+        if self.lease_lost:
+            return self.lease_lost
+        from ..agent.actuation import Fence
+        return Fence(self.log.log, a["task"], self.me, a["token"], lease_margin_s=0).check()
+
+    def stop_after_claim_loss(self, a, i: int, skill: str, why: str):
+        """Claim lost while (or after) a fallback ran: stop and wait for ack, record the step as ambiguous locally,
+        and make NO further task transition (the store no longer recognises this claim)."""
+        acked = bool(self.body.stop())
+        self.state.d.setdefault("ambiguous", {})[f"{a['task']}:{i}"] = {"skill": skill, "reason": why, "stop_acked": acked,
+                                                                         "t": self.clock()}
+        self.note("safe_stop", task=a["task"], i=i, reason=why, stop_acked=acked, after="fallback")
+        self.state.d["active"] = None; self.state.save()
+
+    def reconcile(self, a, i: int, skill: str, params: Dict[str, Any]) -> str:
+        """An earlier process sent a command for this step and died before recording the outcome. Never repeat it
+        blindly: observe the body now, then decide from memory. Returns done | retry | ambiguous: <why>."""
+        ok, ev, _ = self.fresh_effects(skill, params)
         if ok and ev:                                     # positive, freshly sensed outcome, not absence of evidence
             return "done"
         return "ambiguous: fresh body observation does not prove the interrupted action's outcome; operator/backend reconciliation required"
@@ -550,8 +572,10 @@ class RobotRuntime:
                     trigger = None              # observed success must not be repeated for low confidence/elapsed time
                 if trigger and self.fallback is not None and not self.lease_lost:
                     fb = self.run_fallback(a, skill, params, trigger, why)
-                    self.body.observe_full(); self.refresh()          # verify from fresh perception, not fallback's claim
-                    ok, ev, missing = H.effects_hold(self.canvas.g, self.catalog, skill, params, self.me)
+                    lost = self.claim_lost_reason(a)
+                    if lost:                                          # renewal failed during fallback: no transitions
+                        self.stop_after_claim_loss(a, i, skill, lost); return
+                    ok, ev, missing = self.fresh_effects(skill, params)   # new evidence only, not fallback's claim
                     if fb.get("status") == "ambiguous":
                         ok, why = False, "fallback ambiguous: " + str(fb.get("reason"))
                     elif not ok:
