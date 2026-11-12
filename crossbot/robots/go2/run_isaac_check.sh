@@ -15,4 +15,4 @@ done
 export PYTHONPATH="${SRC#:}:$HOME/Dhruv/pydeps/isaaclab3:$HOME/Dhruv/pydeps/isaacsim_torch:$REPO"
 # Isaac Lab 3.0 forces headless unless a visualizer is requested, so ask for the Kit window by default.
 case " $* " in *" --headless "*|*" --viz "*|*" --visualizer "*) EXTRA=() ;; *) EXTRA=(--viz kit) ;; esac
-exec "$SIM/python.sh" "$REPO/crossbot/robots/go2/isaac_check.py" "${EXTRA[@]}" "$@"
+exec "$SIM/python.sh" "$REPO/crossbot/robots/go2/${GO2_SCRIPT:-isaac_check.py}" "${EXTRA[@]}" "$@"

@@ -125,7 +125,94 @@ These are properties of the surrogate. They are **not** claims about the stock c
 Work-around options inside simulation (for example adding a small forward speed while turning in place in the sim
 bridge only) are a decision for the user and would have to be labelled as surrogate-only; no retraining.
 
+## Released pretrained policies (simulation surrogates, 2026-11-12)
+
+The user asked us not to train a Go2 policy and to use one that has already been released (02:11), and to use fan-ziqi/rl_sar (02:18). Everything in this section runs **in simulation only**. On hardware the physical Go2 keeps the stock Unitree Sport controller (above). rl_sar on a real robot replaces stock locomotion with low-level `LowCmd` joint PD. That would need the user's explicit, separate approval, and it is not deployed or planned. These results say nothing about the physical dog. None of the policies below is the proprietary onboard controller.
+
+### Search and provenance
+
+| Candidate | Weights (pinned) | License | Trained in | Real-robot use documented |
+|---|---|---|---|---|
+| `isaaclab_flat_6.0` (current surrogate) | Isaac 6.0 S3 `PretrainedCheckpoints/rsl_rl/Isaac-Velocity-Flat-Unitree-Go2-v0/checkpoint.pt`, sha256 `32039715…5c0` (the local file is byte-identical) | BSD-3 | Isaac Lab, iter 999 | none |
+| `isaaclab_flat_5.x` | Isaac 5.0/5.1 S3, same path, sha256 `47ccb204…439` | BSD-3 | Isaac Lab 2.x, iter 299 | none |
+| `rl_sar_robot_lab` | `fan-ziqi/rl_sar@376d42c` `policy/go2/robot_lab/policy.pt`, sha256 `9f14cb95…e9b` | Apache-2.0 | robot_lab (Isaac Lab) | rl_sar README: Go2 robot_lab deployed on the real robot |
+| `rl_sar_himloco` | same commit, `policy/go2/himloco/himloco.pt`, sha256 `d9945f85…430509` | Apache-2.0 | HIMLoco (Isaac Gym) | rl_sar's Go2 FSM loads it on the real robot |
+
+- **Official Unitree:** `unitree_rl_lab@4960b84` ships a Go2 deploy config, but its `policy_dir` points at your own training logs, so there are no released weights. `unitree_rl_gym@276801e` has no Go2 weights (the third-party DeepWiki page claiming otherwise is wrong).
+- **Isaac Lab rough checkpoint (6.0, sha256 `f4af8f97…`):** not benchmarked. It needs a height scanner, which the real Go2 does not have.
+
+Pins live in `crossbot/robots/go2/candidates.py` (`CANDIDATES`). rl_sar's three Go2 YAMLs are vendored byte-for-byte in `crossbot/robots/go2/rl_sar_configs/`, and their hashes are checked by tests.
+
+### rl_sar contract, run with rl_sar's own code
+
+`crossbot/robots/go2/rl_sar_bridge/` compiles rl_sar's core library (pinned checkout) into a stdin/stdout process. The library parts are `RL::InitRL`, `ComputeObservation`, `ObservationBuffer`, the libtorch model runtime, `ComputeOutput` and `joint_mapping`. The process loop is a copy of `RL_Real::GetState` → `RunModel` → `RLControl` → `SetCommand` from `rl_real_go2.cpp`, with the DDS transport replaced by frames.
+
+- **Frame in:** `cmd[3]`, IMU quaternion `wxyz`, gyroscope, `q[12]` and `dq[12]` in Unitree SDK motor order. These are the LowState fields, and nothing else.
+- **Frame out:** what would go into `LowCmd` (`q`, `kp`, `kd` per motor), plus rl_sar's PD torque.
+- **Build:** `crossbot/robots/go2/rl_sar_bridge/build.sh` (Spark: libtorch 2.10 from the fvdb env, system yaml-cpp/TBB).
+
+| | robot_lab | HIMLoco |
+|---|---|---|
+| Observation (per frame) | ang_vel·0.25, gravity, cmd, q−q0, dq·0.05, last action = 45 | cmd·[2,2,0.25], ang_vel·0.25, gravity, q−q0, dq·0.05, last action = 45 |
+| History | none | 6 frames, newest first (270), plus a built-in estimator |
+| Joint order (`joint_mapping`) | SDK: FR, FL, RR, RL | FL, FR, RL, RR |
+| Default pose | hips 0, thighs 0.8, calves −1.5 | hips ±0.1, thighs 0.8/1.0, calves −1.5 |
+| Action | q0 + a·[0.125 hip, 0.25] | same |
+| PD / torque limit | kp 20, kd 0.5, 23.5 N·m | kp 40, kd 1, 33.5 N·m |
+| Timing | 200 Hz physics, decimation 4 (50 Hz) | same |
+
+**Parity:** the C++ bridge and the Python re-implementation (`RlSar`) differ by at most 9.1e-6 rad in joint targets (robot_lab) and 7.2e-7 rad (HIMLoco) over 200 random LowState frames (`rl_sar_bridge/parity_check.py`). The benchmark checks came out the same with either runtime.
+
+### Benchmark (pre-declared checks, Isaac Lab 3.0.0-beta2 Go2 on Isaac Sim 6.0.1, DGX Spark)
+
+**Setup:**
+- Script: `crossbot/robots/go2/benchmark_candidates.py`.
+- Schedule: stand 4 s, forward vx 0.5 m/s for 5 s, stop 3 s, in-place left turn wz +0.5 rad/s for 4 s, in-place right turn −0.5 rad/s for 4 s.
+- Conditions: `nominal`, `sensors` (+0.25 kg on the base with COM +11 mm forward: front D435i plus mount, an estimate) and `stress` (+1.5 kg).
+- Each candidate runs with its own contract and PD gains; rl_sar candidates run through the rl_sar C++ bridge.
+
+**Pass checks**, declared before any run (`PASS_CHECKS`):
+- no fall
+- stand: drift < 0.20 m and |heading| < 15°
+- forward: steady vx within 0.10 of 0.5
+- stop: settles below 0.10 m/s and 0.15 rad/s within 1.5 s
+- left/right: steady |wz − cmd| ≤ 0.15 and heading ≥ 69° in the commanded direction
+
+The measured base pose and velocity are used **only to score** runs. The policies never see them, except the Isaac Lab surrogate's own `base_lin_vel` observation, which is simulator-privileged and is one more reason it cannot be the deployed controller.
+
+Steady-state numbers, `nominal` condition (seed 1; full data for all 22 runs in `docs/assets/go2_pretrained/results.json`):
+
+| Candidate | Stand: yaw drift (heading) | Forward: vx | Stop: settle | Left wz (heading) | Right wz (heading) | Checks passed |
+|---|---|---|---|---|---|---|
+| isaaclab_flat_6.0 | 0.007 rad/s (0°) | 0.41 | 0.10 s | **0.006 (34°)** | −0.46 (−112°) | 5/6, fails left |
+| isaaclab_flat_5.x | 0.002 (−4°) | 0.48 | 0.08 s | **0.00 (7°)** | **0.00 (−35°)** | 4/6; stands crouched at 0.17–0.24 m |
+| rl_sar_robot_lab | **0.23 (48°)** | 0.51 | **does not settle (wz 0.15)** | 0.64 (141°) | **−0.66 (−150°)** | 3/6 |
+| rl_sar_himloco | 0.03 (9°) | 0.49 | 0.12 s | **0.006 (17°)** | **−0.21 (−59°)** | 4/6 |
+
+- **Sensors and stress conditions:** the same pass/fail pattern for every candidate, with one exception: HIMLoco's stand fails under `sensors` (−15° heading). No falls in any run. Peak torque reached the candidate limit for HIMLoco (33.5 N·m) and robot_lab (23.5 N·m).
+- **Diagnostic, not a contract change:** robot_lab with kp 25 (robot_lab's current training actuator) passes the right turn (−0.64 rad/s), but still drifts at zero command (0.17–0.20 rad/s).
+
+Visible Isaac runs, `sensors` condition, Isaac viewport captured at the end of each phase:
+
+| | stand | forward | left turn | right turn |
+|---|---|---|---|---|
+| current (Isaac Lab 6.0) | ![isaaclab_flat_6.0 stand](assets/go2_pretrained/isaaclab_flat_6.0_sensors_stand.jpg) | ![isaaclab_flat_6.0 forward](assets/go2_pretrained/isaaclab_flat_6.0_sensors_forward.jpg) | ![isaaclab_flat_6.0 left](assets/go2_pretrained/isaaclab_flat_6.0_sensors_left.jpg) | ![isaaclab_flat_6.0 right](assets/go2_pretrained/isaaclab_flat_6.0_sensors_right.jpg) |
+| rl_sar robot_lab | ![rl_sar_robot_lab stand](assets/go2_pretrained/rl_sar_robot_lab_sensors_stand.jpg) | ![rl_sar_robot_lab forward](assets/go2_pretrained/rl_sar_robot_lab_sensors_forward.jpg) | ![rl_sar_robot_lab left](assets/go2_pretrained/rl_sar_robot_lab_sensors_left.jpg) | ![rl_sar_robot_lab right](assets/go2_pretrained/rl_sar_robot_lab_sensors_right.jpg) |
+| rl_sar HIMLoco | ![rl_sar_himloco stand](assets/go2_pretrained/rl_sar_himloco_sensors_stand.jpg) | ![rl_sar_himloco forward](assets/go2_pretrained/rl_sar_himloco_sensors_forward.jpg) | ![rl_sar_himloco left](assets/go2_pretrained/rl_sar_himloco_sensors_left.jpg) | ![rl_sar_himloco right](assets/go2_pretrained/rl_sar_himloco_sensors_right.jpg) |
+
+### Decision
+
+**No candidate passes all pre-declared checks, so the default simulation surrogate is unchanged** (`go2/locomotion_sim_surrogate`, Isaac Lab 6.0).
+- **robot_lab** is the only candidate that turns in place in both directions. Its failures are a 0.2 rad/s yaw drift at zero command and about 30 % over-tracking of yaw-rate commands.
+- **HIMLoco** stands and stops cleanly but barely turns in place.
+
+Both rl_sar policies are registered as `go2/locomotion_sim_surrogate/rl_sar_robot_lab` and `.../rl_sar_himloco` (status `implemented`, not the default). Making either one the default needs the user's decision on which failed check to waive.
+
+Three of four candidates are weak at turning left in place in this simulator. That may be a property of this Isaac Go2 asset or physics setup rather than of the policies, but it is **not established**: an attempt to swap in Unitree's `go2_description` URDF failed in the importer (only `base` came through), and rl_sar's own MuJoCo/Gazebo sim-to-sim was not run. Nothing here may be read as a property of the physical Go2.
+
 ## Not verified
+
+- Released-policy benchmark: one seed per condition (the runs are deterministic apart from the startup events); no rough terrain, pushes or arcs; rl_sar sim-to-sim in its own MuJoCo/Gazebo scenes not run; asset-sensitivity check with Unitree's URDF not completed.
 
 * Nothing has run on the physical Go2 in Cross-Bot. Stock behaviour (turning, speed tracking, the driver's shaping
   on hardware) is unmeasured.
