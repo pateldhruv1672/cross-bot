@@ -42,7 +42,10 @@ from pxr import Gf
 act0 = next(lf for lf in g["leaves"] if lf["active"])
 reader0 = act0["hinge"] + act0["latch_dir"] * (act0["width"] - 0.003 - 0.065)
 card_home = Gf.Vec3d(float(reader0[0] - g["normal_in"][0] * 0.40), float(reader0[1] - g["normal_in"][1] * 0.40), 1.18)
-card_xf.GetOrderedXformOps()[0].Set(card_home)        # held 0.40 m in front of the reader on the corridor side
+# held upright facing the reader (thin axis along the door normal), 0.40 m out on the corridor side
+card_xf.ClearXformOpOrder()
+card_xf.AddTranslateOp().Set(card_home)
+card_xf.AddRotateXYZOp().Set(Gf.Vec3f(90.0, 0.0, float(math.degrees(math.atan2(g["along"][1], g["along"][0])))))
 from isaacsim.core.utils.viewports import set_camera_view
 c = g["centre"]
 set_camera_view(eye=np.array([c[0] - 0.4, c[1] - 2.6, 1.6]), target=np.array([c[0] - 0.3, c[1], 1.05]), camera_prim_path="/OmniverseKit_Persp")

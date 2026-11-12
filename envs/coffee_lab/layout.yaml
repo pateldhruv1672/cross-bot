@@ -45,7 +45,7 @@ doors:
   - {id: side_door,     wall: east,  offset: 6.40, width: 0.914, height: 2.134, swing: out, hinge: south, locked: false, max_open_deg: 100, label: "Side door to corridor"}
   - {id: storage_door,  wall: north, offset: 4.75, width: 0.914, height: 2.134, swing: out, hinge: east,  locked: true,  max_open_deg: 100, label: "Storage room (locked)"}
   - {id: fire_exit,     wall: west,  offset: 9.20, width: 0.914, height: 2.134, swing: out, hinge: north, locked: true,  max_open_deg: 100, label: "Fire exit (locked)"}
-door_physics: {panel_thickness: 0.045, panel_mass: 22.0, closer_stiffness: 0.25, closer_damping: 0.25, frame_width: 0.05}   # closer: Nm/deg, Nm s/deg; preloaded 5 deg past closed
+door_physics: {panel_thickness: 0.045, panel_mass: 22.0, closer_stiffness: 0.25, closer_damping: 0.5, frame_width: 0.05}   # closer: Nm/deg, Nm s/deg; preloaded 5 deg past closed
 
 # Assets. source: simready (downloaded by tools/envs/fetch_assets.py into envs/coffee_lab/assets/, not in git),
 # isaac (referenced from NVIDIA's Isaac Sim 6.0 content server), local (machine-specific path).
