@@ -234,7 +234,7 @@ def isaac_omap():
     tl.play(); pump(10)
     grid, origin, res = em.rasterize(lay)
     z0, z1 = lay["map"]["obstacle_z"]
-    gen = _omap.Generator(omni.physx.acquire_physx_interface(), ctx.get_stage_id())
+    gen = _omap.Generator(omni.physx.get_physx_interface(), ctx.get_stage_id())
     gen.update_settings(res, 4, 5, 6)
     W, L = lay["room"]["size"]; t = lay["room"]["wall_thickness"]
     gen.set_transform((0.0, 0.0, (z0 + z1) / 2), (origin[0], origin[1], z0 - (z0 + z1) / 2), (origin[0] + grid.shape[1] * res, origin[1] + grid.shape[0] * res, z1 - (z0 + z1) / 2))
@@ -287,16 +287,11 @@ try:
     if args.check:
         check_physics()
         save()
-        if args.omap:
-            try:
-                isaac_omap()
-            except Exception:
-                REPORT["errors"].append({"omap": traceback.format_exc()})
-                log(traceback.format_exc())
-            save()
         if args.shots:   # one more after physics: did anything move or fall?
             shot("after_physics_kitchenette", (3.9, 8.7, 2.05), (1.75, 11.45, 0.95), True)
             shot("after_physics_overview", (W + 3.4, -3.6, 10.5), (W / 2, L / 2 - 0.6, 0.0), False)
+    if args.omap:
+        isaac_omap()
 except Exception:
     REPORT["errors"].append(traceback.format_exc())
     log(traceback.format_exc())
