@@ -75,23 +75,50 @@ def write_setup(path=ROOT / "setup.json"):
 
 # ------------------------------------------------------------------ De'Longhi Magnifica (procedural)
 MAGNIFICA = {
-    "dims": [0.279, 0.389, 0.367],          # W, D, H (De'Longhi ESAM3300: 11.0 x 15.3 x 14.4 in)
+    "dims": [0.279, 0.389, 0.367],          # W, D, H (De'Longhi ESAM3300: 11.0 x 15.3 x 14.4 in): envelope incl. portafilter handle
     "recess": {"half_width": 0.072, "depth": 0.105, "z": [0.032, 0.175]},
-    "spout": {"y_from_front": 0.048, "z": 0.150},        # outlet bottom; max cup height 10.9 cm above the grid
-    "drip_tray": {"half_width": 0.105, "protrude": 0.035, "height": 0.032},
-    # Top-front control panel. Functions from the Magnifica (ESAM) operating instructions, control panel items 1-11:
-    # on/off, one cup, two cups, hot water/steam, rinse/descale, ground coffee; left knob = coffee quantity, right
-    # knob = grind quantity (strength). Order left->right follows the manual figure; spacing and sizes are ESTIMATES.
-    "buttons": {"y_from_front": 0.035, "labels": ["power", "one_cup", "two_cups", "hot_water_steam", "rinse", "ground_coffee"],
-                "x": [-0.0775, -0.0465, -0.0155, 0.0155, 0.0465, 0.0775], "radius": 0.0075, "cap_height": 0.006,
+    # Interaction geometry MEASURED on the stand-in mesh (PalatialSim D00154, normalized to the envelope by
+    # build_magnifica; tools/envs/coffee_station.py::mesh_geometry documents the source boxes). "front" = envelope front
+    # (portafilter handle tip); y_from_front is measured inward from it; x = machine-local lateral offset (+x = the
+    # operator's right when facing the machine). The real Magnifica's layout differs; this is the stand-in's.
+    "spout": {"y_from_front": 0.1079, "z": 0.1772, "x": -0.0214},     # portafilter/filter-basket centre, outlet bottom
+    "drip_tray": {"half_width": 0.0956, "protrude": 0.035, "height": 0.0426, "x": -0.0214},   # grid top
+    # Buttons sit ON the vertical front face of the black control strip (mesh_touch_panel: 154 x 44 mm, face plane
+    # 60.4 mm behind the envelope front, centre 0.324 m above the base). Axis = outward horizontal face normal; prismatic
+    # travel along the inward normal (0 = rest, -travel = pressed), spring return. Functions from the Magnifica (ESAM)
+    # manual; the six caps are spaced evenly across the strip (spacing/order are ESTIMATES, not the printed icons).
+    "buttons": {"face_y_from_front": 0.0604, "z": 0.3237, "labels": ["power", "one_cup", "two_cups", "hot_water_steam", "rinse", "ground_coffee"],
+                "x": [-0.0854, -0.0598, -0.0342, -0.0086, 0.0170, 0.0426], "radius": 0.0070, "cap_height": 0.006,
                 "travel_m": 0.004, "pressed_below_m": -0.003, "stiffness_n_per_m": 800.0, "damping": 4.0, "preload_m": 0.0015},
     "dials": {"labels": ["coffee_quantity", "coffee_strength"], "x": [-0.110, 0.110], "z_from_top": 0.065},
     "mass_kg": 10.5,
 }
 
+# Source boxes (metres, mesh frame: front -y, up +z) read from D00154.usd with pxr (2026-11-12): overall
+# x[-0.0735, 0.1002] y[-0.0716, 0.3434] z[0.0019, 0.3059]; touch_panel x[-0.0478, 0.0478] y_front -0.0072
+# z[0.2519, 0.2879]; portafilter x[-0.033, 0.033] y[0.010, 0.077] z_bottom 0.1487; drip_grid y[0.0085, 0.081] z_top 0.0372.
+MESH_SOURCE = {"asset": "PalatialSim D00154", "overall_lo": [-0.0735, -0.0716, 0.0019], "overall_hi": [0.1002, 0.3434, 0.3059],
+               "touch_panel": {"x": [-0.0478, 0.0478], "y_front": -0.0072, "z": [0.2519, 0.2879]},
+               "portafilter": {"x": [-0.033, 0.033], "y": [0.010, 0.077], "z_bottom": 0.1487}, "drip_grid_z_top": 0.0372}
+
+
+def mesh_geometry(spec=MAGNIFICA, src=MESH_SOURCE):
+    """Re-derive the interaction geometry from the mesh source boxes (used by tests to keep MAGNIFICA honest)."""
+    lo, hi = np.array(src["overall_lo"]), np.array(src["overall_hi"])
+    s = np.array(spec["dims"]) / (hi - lo); c = (lo + hi) / 2
+    X = lambda x: (x - c[0]) * s[0]
+    Y = lambda y: (y - lo[1]) * s[1]               # distance from the envelope front
+    Z = lambda z: (z - lo[2]) * s[2]
+    tp, pf = src["touch_panel"], src["portafilter"]
+    return {"panel_x": [X(tp["x"][0]), X(tp["x"][1])], "panel_face_y_from_front": Y(tp["y_front"]), "panel_z": [Z(tp["z"][0]), Z(tp["z"][1])],
+            "spout_x": X((pf["x"][0] + pf["x"][1]) / 2), "spout_y_from_front": Y((pf["y"][0] + pf["y"][1]) / 2), "spout_z": Z(pf["z_bottom"]),
+            "drip_top_z": Z(src["drip_grid_z_top"])}
+
 
 def magnifica_features(pos, facing_deg, spec=MAGNIFICA):
-    """World positions of the parts the arms use (pos = footprint centre on the table top, facing = front direction)."""
+    """World positions of the parts the arms use (pos = footprint centre on the table top, facing = front direction).
+    buttons[label] = centre of the cap's OUTER surface at rest; button_normal = outward face normal (press = push along
+    -button_normal). spout = outlet bottom; cup_place = drip-grid top under the spout."""
     w, d, hgt = spec["dims"]
     yaw = math.radians(facing_deg)
     f = np.array([math.cos(yaw), math.sin(yaw)])              # front direction
@@ -99,12 +126,16 @@ def magnifica_features(pos, facing_deg, spec=MAGNIFICA):
     c = np.asarray(pos[:2], float)
     z0 = float(pos[2])
     front = c + f * d / 2
-    spout = front - f * spec["spout"]["y_from_front"]
+    sp = spec["spout"]
+    spout = front - f * sp["y_from_front"] - r * sp.get("x", 0.0)
     bt = spec["buttons"]
+    face = front - f * bt["face_y_from_front"]
     # machine-local +x (the operator's right when facing the machine) is -r in the world
-    buttons = {lab: (front - f * bt["y_from_front"] - r * x).tolist() + [z0 + hgt + bt["cap_height"]] for lab, x in zip(bt["labels"], bt["x"])}
-    return {"front_centre": front.tolist() + [z0], "spout": spout.tolist() + [z0 + spec["spout"]["z"]],
-            "cup_place": spout.tolist() + [z0 + spec["drip_tray"]["height"]], "buttons": buttons, "top": z0 + hgt,
+    buttons = {lab: (face + f * bt["cap_height"] - r * x).tolist() + [z0 + bt["z"]] for lab, x in zip(bt["labels"], bt["x"])}
+    return {"front_centre": front.tolist() + [z0], "spout": spout.tolist() + [z0 + sp["z"]],
+            "cup_place": spout.tolist() + [z0 + spec["drip_tray"]["height"]], "buttons": buttons,
+            "button_normal": [float(f[0]), float(f[1]), 0.0], "button_face_point": face.tolist() + [z0 + bt["z"]],
+            "button_travel_m": bt["travel_m"], "top": z0 + hgt,
             "footprint_corners": [(c + sx * (-r) * w / 2 + sy * f * d / 2).tolist() for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]}
 
 
@@ -164,11 +195,20 @@ def build_magnifica(stage, path, mats, spec=MAGNIFICA, collide=True, articulated
         off = (-(lo[0] + hi[0]) / 2 * scale[0], -(lo[1] + hi[1]) / 2 * scale[1], -lo[2] * scale[2])
         b._xf(visual, tuple(map(float, off)), 0.0, tuple(map(float, scale)))
         b._apply_physics_mode(stage, visual, "static", None)
+        # The SimReady parts carry their own (now disabled) rigid bodies, which would make their convex hulls separate
+        # static actors that collide with the button caps (the control-housing hull sits 1.8 mm proud of the visual
+        # strip, so the caps were jammed at rest). Strip those APIs: the hulls become colliders of the Body link, and the
+        # articulation's disabled self-collision stops cap-vs-housing contacts while fingers still collide with both.
+        from pxr import Usd as _Usd
+        for prim in _Usd.PrimRange(visual):
+            for api in (UsdPhysics.RigidBodyAPI, UsdPhysics.MassAPI):
+                if prim.HasAPI(api):
+                    prim.RemoveAPI(api)
         root.GetPrim().SetCustomDataByKey("crossbot:visual_model", "PalatialSim D00154 espresso machine, CC-BY-4.0; scaled stand-in, NOT DeLonghi Magnifica")
     bt = spec["buttons"]
     if not articulated:
         for lab, x in zip(bt["labels"], bt["x"]):
-            b._cyl(stage, f"{bp}/btn_{lab}", (x, yf + bt["y_from_front"], h + bt["cap_height"] / 2), bt["radius"], bt["cap_height"], "Z", mats["black"], collide=collide)
+            b._cyl(stage, f"{bp}/btn_{lab}", (x, yf + bt["face_y_from_front"] - bt["cap_height"] / 2, bt["z"]), bt["radius"], bt["cap_height"], "Y", mats["black"], collide=collide)
         return path
     UsdPhysics.ArticulationRootAPI.Apply(root.GetPrim())
     root.GetPrim().CreateAttribute("physxArticulation:enabledSelfCollisions", Sdf.ValueTypeNames.Bool).Set(False)
@@ -180,29 +220,35 @@ def build_magnifica(stage, path, mats, spec=MAGNIFICA, collide=True, articulated
     fj.CreateBody1Rel().SetTargets([body.GetPath()])
     fj.CreateLocalPos0Attr(Gf.Vec3f(*map(float, t))); fj.CreateLocalRot0Attr(Gf.Quatf(float(q.GetReal()), *map(float, q.GetImaginary())))
     fj.CreateLocalPos1Attr(Gf.Vec3f(0, 0, 0)); fj.CreateLocalRot1Attr(Gf.Quatf(1, 0, 0, 0))
+    # Face-mounted buttons: link origin on the face plane, cap protruding outward (-y local) by cap_height. Joint frame Z
+    # = outward normal (Rx +90 deg maps +z to -y), so the joint coordinate is 0 at rest and -travel when pushed in.
+    qn = Gf.Quatf(math.cos(math.pi / 4), math.sin(math.pi / 4), 0.0, 0.0)
+    yface = yf + bt["face_y_from_front"]
     for lab, x in zip(bt["labels"], bt["x"]):
         lp = f"{path}/btn_{lab}"
         link = UsdGeom.Xform.Define(stage, lp)
-        b._xf(link, (x, yf + bt["y_from_front"], h))
+        b._xf(link, (x, yface, bt["z"]))
         UsdPhysics.RigidBodyAPI.Apply(link.GetPrim())
         UsdPhysics.MassAPI.Apply(link.GetPrim()).CreateMassAttr(0.02)
-        b._cyl(stage, f"{lp}/cap", (0, 0, bt["cap_height"] / 2), bt["radius"], bt["cap_height"], "Z", mats["black"], collide=True)
+        b._cyl(stage, f"{lp}/cap", (0, -bt["cap_height"] / 2, 0), bt["radius"], bt["cap_height"], "Y", mats["black"], collide=True)
         b._tag(link.GetPrim(), f"magnifica_{lab}", "machine_button", label=lab)
         j = UsdPhysics.PrismaticJoint.Define(stage, lp + "_joint")
         j.CreateBody0Rel().SetTargets([body.GetPath()]); j.CreateBody1Rel().SetTargets([link.GetPath()])
         j.CreateAxisAttr("Z")
-        j.CreateLocalPos0Attr(Gf.Vec3f(x, yf + bt["y_from_front"], h)); j.CreateLocalRot0Attr(Gf.Quatf(1, 0, 0, 0))
-        j.CreateLocalPos1Attr(Gf.Vec3f(0, 0, 0)); j.CreateLocalRot1Attr(Gf.Quatf(1, 0, 0, 0))
+        j.CreateLocalPos0Attr(Gf.Vec3f(x, yface, bt["z"])); j.CreateLocalRot0Attr(qn)
+        j.CreateLocalPos1Attr(Gf.Vec3f(0, 0, 0)); j.CreateLocalRot1Attr(qn)
         j.CreateLowerLimitAttr(-bt["travel_m"]); j.CreateUpperLimitAttr(0.0)
         drv = UsdPhysics.DriveAPI.Apply(j.GetPrim(), "linear")
-        drv.CreateTypeAttr("force"); drv.CreateTargetPositionAttr(bt["preload_m"])   # rests against the upper stop
+        drv.CreateTypeAttr("force"); drv.CreateTargetPositionAttr(bt["preload_m"])   # rests against the outer stop
         drv.CreateStiffnessAttr(bt["stiffness_n_per_m"]); drv.CreateDampingAttr(bt["damping"])
         j.GetPrim().SetCustomDataByKey("crossbot:pressed_below_m", float(bt["pressed_below_m"]))
+        j.GetPrim().SetCustomDataByKey("crossbot:axis", "outward face normal (machine-local -y); press = negative")
     return path
 
 
 def button_states(stage, machine_path):
-    """{label: (displacement_m, pressed)} from the live rigid-body poses (call while playing)."""
+    """{label: (displacement_m, pressed)} from the live rigid-body poses (call while playing). displacement is along the
+    outward face normal: 0 at rest, -travel fully pressed."""
     from omni.physx import get_physx_interface
     out = {}
     bt = MAGNIFICA["buttons"]
@@ -213,8 +259,8 @@ def button_states(stage, machine_path):
                   [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
     for lab, bx in zip(bt["labels"], bt["x"]):
         p = np.array(get_physx_interface().get_rigidbody_transformation(f"{machine_path}/btn_{lab}")["position"])
-        rest = zb + R @ np.array([bx, -MAGNIFICA["dims"][1] / 2 + bt["y_from_front"], MAGNIFICA["dims"][2]])
-        dz = float((R.T @ (p - rest))[2])
+        rest = zb + R @ np.array([bx, -MAGNIFICA["dims"][1] / 2 + bt["face_y_from_front"], bt["z"]])
+        dz = -float((R.T @ (p - rest))[1])       # along the outward normal (machine-local -y): 0 rest, negative pressed
         out[lab] = (dz, dz <= bt["pressed_below_m"])
     return out
 
@@ -253,12 +299,17 @@ def build_stand(stage, path, setup, mats):
     tip = np.array(sp["tip"]); cam = np.array(sp["camera"])
     b._cyl(stage, f"{path}/ball_head", tuple((tip + cam) / 2), 0.018, float(np.linalg.norm(cam - tip)) * 0.9, "Z", mats["stand"])
     # D435i body (90 x 25 x 25 mm) on the ball head, long axis horizontal, looking at the target
+    # The body sits BEHIND the optical centre (front glass 2 mm behind it) so the simulated D435i never sees its own housing;
+    # long axis along the image x axis (same optical frame convention as the rig: up_hint +y).
     look = np.array(sp["look_at"]) - cam; look /= np.linalg.norm(look)
+    xo = np.cross(look, [0.0, 1.0, 0.0]); xo /= np.linalg.norm(xo)
+    zl = -look; yl = np.cross(zl, xo)
+    centre = cam - look * (0.0125 + 0.002)
     body = UsdGeom.Cube.Define(stage, f"{path}/d435i_body"); body.CreateSizeAttr(1.0)
     xf = UsdGeom.Xformable(body); xf.ClearXformOpOrder()
-    xf.AddTranslateOp().Set(Gf.Vec3d(*map(float, cam)))
-    q = Gf.Rotation(Gf.Vec3d(0, 0, -1), Gf.Vec3d(*map(float, look))).GetQuat()
-    xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Quatd(q)); xf.AddScaleOp().Set(Gf.Vec3f(0.090, 0.025, 0.025))
+    xf.AddTranslateOp().Set(Gf.Vec3d(*map(float, centre)))
+    m = Gf.Matrix3d(*map(float, np.stack([xo, yl, zl]).ravel()))     # rows = local axes in the world (USD row-vector form)
+    xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(m.ExtractRotation().GetQuat()); xf.AddScaleOp().Set(Gf.Vec3f(0.090, 0.025, 0.025))
     b._bind(body.GetPrim(), mats["stand"])
     return sp
 

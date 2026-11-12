@@ -421,22 +421,12 @@ def test_memory_bridge_requires_explicit_frame_and_keeps_unresolved_separate():
 
 
 def test_memory_bridge_into_neo4j_test_store():
-    """Real MemoryGraph on the disposable Neo4j test container (:7688); skipped when it is not running."""
-    env = os.path.expanduser(os.environ.get("CROSSBOT_NEO4J_TEST_ENV", "~/.config/crossbot/neo4j-test.env"))
-    if not os.path.exists(env):
-        pytest.skip("no Neo4j test credentials")
+    """Real MemoryGraph on the disposable Neo4j test database (crossbot/memory/testdb.py); skipped when none is running."""
     import uuid
     from crossbot.memory.graph import MemoryGraph
-    from crossbot.memory.store_neo4j import Neo4jStore
+    from crossbot.memory.testdb import store_or_skip
     from crossbot.perception.memory_bridge import ingest_frame_result
-    s = Neo4jStore.from_env(env)
-    if ":7688" not in s.uri:
-        pytest.skip("not the disposable test store")
-    try:
-        s.run("RETURN 1")
-    except Exception as e:
-        pytest.skip(f"Neo4j test server unreachable: {e}")
-    s.ensure_schema()
+    s = store_or_skip()
     ns = f"test:perc{uuid.uuid4().hex[:6]}"
     try:
         g = MemoryGraph(s, ns)
@@ -666,3 +656,89 @@ def test_compressed_color_and_depth_decoders_roundtrip():
     assert np.array_equal(decode_compressed_depth("16UC1; compressedDepth png", payload), d)   # lossless, mm
     with pytest.raises(ValueError):
         decode_compressed_depth("32FC1; compressedDepth rvl", payload)
+
+
+
+# ----------------------------------------------------------------------------------------------- VLM frontier scoring
+def _kf(t=10.0):
+    from crossbot.perception.frontier_scoring import Keyframe
+    T = look_at((0.0, 0.0, 0.4), (3.0, 0.0, 0.4))           # camera at 0.4 m looking along +x
+    return Keyframe(t, np.full((K.height, K.width, 3), 120, np.uint8), T, K.fx, K.fy, K.cx, K.cy, "go2", "front_d435i")
+
+
+def test_frontier_scorer_projects_scores_and_falls_back():
+    pytest.importorskip("cv2")
+    import time as _t
+    from crossbot.perception.frontier_scoring import FrontierScorer, FrontierScoringConfig
+    from crossbot.vlm import ScriptedVLM
+    seen = {}
+
+    def h(prompt, images):
+        seen["n"] = prompt.count("markers 1..")
+        return {"markers": [{"id": 1, "score": 0.9, "blocked": False, "blocked_confidence": 0.1, "reason": "seating"},
+                            {"id": 2, "score": 0.1, "blocked": True, "blocked_confidence": 0.95, "reason": "wall"}]}
+    s = FrontierScorer(ScriptedVLM({"frontier_scores": h}), FrontierScoringConfig(targets=("person", "table")))
+    s.add_keyframe(_kf(10.0))
+    fr = [{"key": "ahead", "x": 3.0, "y": 0.2}, {"key": "ahead_right", "x": 3.0, "y": -0.6},
+          {"key": "behind", "x": -3.0, "y": 0.0}, {"key": "far", "x": 30.0, "y": 0.0}]
+    out = s.score(fr, request_stamp=12.0)
+    sc = out["scores"]
+    assert sc["behind"]["source"] == "no_view" and sc["far"]["source"] == "no_view"      # behind camera / beyond range
+    assert sc["ahead"]["source"] == "vlm" and sc["ahead"]["vlm"] == 0.9 and sc["ahead"]["age_s"] == 2.0
+    assert sc["ahead_right"]["blocked"] and sc["ahead_right"]["blocked_confidence"] == 0.95
+    assert out["schema"] == "crossbot-perception/frontier-scores-v1" and len(out["images"]) == 0
+
+    def slow(prompt, images):
+        _t.sleep(1.0); return {"markers": []}
+    s2 = FrontierScorer(ScriptedVLM({"frontier_scores": slow}), FrontierScoringConfig(timeout_s=0.2))
+    s2.add_keyframe(_kf(10.0))
+    o2 = s2.score(fr[:1], request_stamp=10.5)
+    assert o2["scores"]["ahead"]["source"] == "timeout" and o2["scores"]["ahead"]["vlm"] is None and o2["latency_s"] < 0.6
+    s3 = FrontierScorer(ScriptedVLM({"frontier_scores": h}), FrontierScoringConfig(max_keyframe_age_s=5.0))
+    s3.add_keyframe(_kf(10.0))
+    assert s3.score(fr[:1], request_stamp=20.0)["scores"]["ahead"]["source"] == "no_view"   # keyframe too old (sim clock)
+
+
+def test_frontier_combination_never_prunes_on_blocked_bool_alone():
+    from crossbot.perception.frontier_scoring import combine
+    assert combine(2.0, None) == 2.0 and combine(2.0, {"source": "timeout", "vlm": None}) == 2.0
+    assert combine(2.0, {"source": "vlm", "vlm": 0.9, "age_s": 1.0}) == pytest.approx(2.8)
+    assert combine(2.0, {"source": "vlm", "vlm": 0.9, "age_s": 30.0}) == 2.0                 # stale: geometric
+    assert combine(2.0, {"source": "vlm", "vlm": 0.0, "blocked": True, "blocked_confidence": 0.5, "age_s": 1}) == pytest.approx(1.0)
+    assert combine(2.0, {"source": "vlm", "vlm": 0.0, "blocked": True, "blocked_confidence": 0.9, "age_s": 1}) is None
+
+
+# ----------------------------------------------------------------------------------------------- per-robot ownership
+def test_frontier_scorer_uses_only_the_exploring_robots_own_keyframes():
+    pytest.importorskip("cv2")
+    from crossbot.perception.frontier_scoring import FrontierScorer, FrontierScoringConfig, Keyframe
+    from crossbot.vlm import ScriptedVLM
+    s = FrontierScorer(ScriptedVLM({"frontier_scores": lambda p, i: {"markers": [{"id": 1, "score": 0.7}]}}),
+                       FrontierScoringConfig(robots=("go2",)))
+    from dataclasses import replace
+    s.add_keyframe(replace(_kf(10.0), robot="g1", sensor="head_d435i"))      # G1 sees the frontier: not used
+    out = s.score([{"key": "ahead", "x": 3.0, "y": 0.2}], request_stamp=11.0)
+    assert out["scores"]["ahead"]["source"] == "no_view" and s.stats["foreign_keyframes"] == 1 and out["robot_id"] == "go2"
+    s.add_keyframe(_kf(10.0))                                                  # Go2's own view
+    out = s.score([{"key": "ahead", "x": 3.0, "y": 0.2}], request_stamp=11.0)
+    assert out["scores"]["ahead"]["source"] == "vlm" and out["scores"]["ahead"]["vlm"] == 0.7
+
+
+def test_live_service_health_is_per_robot():
+    svc, clk, seg = _svc(max_consecutive_errors=2, health_timeout_s=6.0)
+    f, lab = _person_frame(PERSON_A, 1.0); seg.next = [det(lab == 0, "person")]; svc.offer(f)
+    assert "error" not in svc.step()
+    seg.fail = 2
+    for t in (2.0, 3.5):                                 # the G1 stream fails twice in a row
+        from dataclasses import replace as _rep
+        fg, _ = _person_frame(PERSON_A, t); fg = _rep(fg, robot_id="g1", sensor_id="head_d435i")
+        svc.offer(fg); clk.t += 1.0
+        assert "error" in svc.step()
+    st = svc.status()
+    assert svc.state == "degraded" and not svc.healthy()
+    assert st["robots"]["go2"]["healthy"] and not st["robots"]["g1"]["healthy"]   # Go2's agent keeps exploring
+    assert st["robots"]["g1"]["errors"] == 2 and st["robots"]["go2"]["keyframes"] == 1
+    clk.t += 7.0
+    assert not svc.robot_healthy("go2")                  # Go2 stream silent > 6 s: its own agent pauses
+    svc.control("pause")
+    assert not svc.robot_healthy("go2") and not svc.robot_healthy("g1")

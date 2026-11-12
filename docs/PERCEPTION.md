@@ -105,6 +105,108 @@ env -u PYTHONPATH .venv_crossbot/bin/python -m pytest -q tests/test_perception.p
 
 Shared DGX Spark: start SAM 3 only with >= 12 GB MemAvailable and stop it below 4 GB (the run wrappers do this).
 
+## Evidence screenshots
+
+These are real overlays written by the perception runs. Each one shows the mask, the box, the label and score, the
+measured map-frame centroid and its sigma. None of them was rendered for this document. Every source is an Isaac Sim
+recording processed on the DGX Spark: none of this ran on a physical robot, and none of it is live.
+
+![xArm red cube in three D435i views](assets/perception/xarm_demo_s5/three_cameras_red_cube.jpg)
+
+**xArm red cube, seen by three D435i cameras.** Step 265 of episode `ep_20261111_174308_demo_pilot`. Run
+`xarm_demo_s5`, association replay `xarm_demo_s5_r3` (perception commit 83ddeed), SAM 3 video tracker.
+* The left wrist, bird-eye and right wrist cameras all detect the cube. Their measured centroids are about
+  (−0.001…−0.002, 0.000, 0.95) m with sigma 20–23 mm, and all three resolve to the same global entity `0001`.
+* Over the episode the xy error was median 2.6 mm (p90 23.7 mm).
+* Limits: the reference is the authored block pose, and the block moves, so it is an upper bound.
+
+![G1 head camera: own arms detected as person](assets/perception/pilot_v4_g1head/self_body_person_false_positive.jpg)
+
+**G1 head D435i: the robot's own arms detected as "person".** Recording `pilot_20261111_v4_lidarfix`, run
+`pilot_v4_g1head`.
+* SAM 3 drew a "person" box around the robot's own hands and arms in every frame (103/103).
+* With `self_body_concepts=("robot hand","robot arm")` (replay `pilot_v4_g1head_r`), every one of these detections is
+  rejected and no world entity is created.
+* The layout projection shows that no coffee objects or people ever enter this view, so the zero world detections are
+  correct non-detections. They say nothing about recall.
+
+![Go2 front D435i SAM 3 video tracking](assets/perception/pilot_v5_go2/sam3_video_person_chair_table.jpg)
+
+**Go2 front D435i, SAM 3 video tracker on person, chair and table.** Recording `pilot_20261112_v5_go2cam`, frames 1,
+41, 87 and 150. Run `pilot_v5_go2`, replay `pilot_v5_go2_r` (PR #32), ingested into Neo4j `test:pilot_v5`.
+* Visible: chairs close by and far away, a table leg, and the legs and shoes of standing and seated people. The camera
+  is 0.40 m high, so it sees people's lower bodies.
+* All 4 layout people were found, 0.11–0.33 m from their authored seat or stand positions.
+* Geometry vs rendered depth: median error 8 mm (person), 22 mm (chair), 19 mm (table).
+* Limits: one reliable "person" at (5.12, 4.11) matches no one in the layout (likely a false positive). Centroids are
+  visible surfaces, not seat or approach poses.
+
+![Continuous service keyframes on a real-time replay](assets/perception/live_v5_sam3_pack/keyframes.jpg)
+
+**Continuous perception service, real SAM 3 image model, recording played back in real time.** Session
+`runs/perception/live/v5_sam3_pack` (PR #39). Each tile header shows the measured values for that keyframe: number of
+detections, SAM 3 time and lag.
+* 12 keyframes in 20.5 s with the 10-concept coffee_lab vocabulary.
+* SAM 3 per keyframe: p50 0.94 s, p95 1.1 s. Maximum lag 1.6 s. 0 errors.
+* Limits: this is a recording replay, not live ROS input and not a multi-lap exploration run.
+
+![Scene cameras are RGB only](assets/perception/coffee_scene/rgb_only_scene_cameras.jpg)
+
+**External scene cameras (RGB only, 640×360).** Run `coffee_scene`.
+* People, a door handle, chairs and tables are detected, but every detection reads `not_measured` / `no depth`.
+  RGB-only cameras never create metric memory poses.
+* On the right, the G1 humanoid is mislabelled "quadruped robot": a known label error.
+
+## VLM frontier scoring (Go2 exploration without a prior map)
+
+`crossbot/perception/frontier_scoring.py` `FrontierScorer` gives the exploration executor (integration PR #38) a
+semantic score for each frontier, based on what the Go2 camera actually saw. Perception does not extract frontiers,
+pick goals or build maps. The navigation map is built online by SLAM, and the authored coffee_lab map is evaluation
+ground truth only.
+
+* **Input.** The Go2 agent's executor publishes `/go2/explore/frontiers` (`std_msgs/String` JSON):
+  `{"stamp": <sim s>, "frame": "world", "frontiers": [{"key", "x", "y", "cells"}]}`.
+* **Keyframes.** The live perception process stores recent keyframes, each with its world<-optical TF.
+* **Matching a frontier to a view.** For each frontier it picks the newest keyframe that sees the frontier point
+  (probed at 0.15 m above the floor, then 0.5 m; in front of the camera; within 8 m; inside the image). Keyframes
+  older than 60 s on the sim clock are not used.
+* **The VLM call.** It draws numbered markers on that keyframe and makes one bounded call per keyframe (at most 2) to
+  Qwen3.5 on the Spark. The question: how likely is driving toward each marker to reveal the env pack's targets or
+  unexplored space? It also asks whether the marker is blocked and how confident that is (`blocked_confidence`).
+* **Output.** Published on `/go2/perception/frontier_scores` (`crossbot-perception/frontier-scores-v1`). Per frontier:
+  `vlm` 0..1 or null, `blocked`, `blocked_confidence`, `source` (`vlm` | `no_view` | `timeout` | `error` | `budget`),
+  `keyframe_stamp`, `age_s` and `reason`.
+* **Clocks.** `stamp`, `request_stamp` and `age_s` are on the ROS/sim clock. Wall time is used only for the VLM
+  timeout (default 8 s).
+* **Reference combination** (`combine`):
+  - a fresh VLM score multiplies the geometric score by `0.5 + vlm`;
+  - a frontier is dropped only when `blocked` and `blocked_confidence >= 0.8`, never from the bool alone;
+  - `no_view`, timeout, error or stale (> 10 s) frontiers keep the geometric score, so unseen frontiers are still
+    explored.
+* **Running it.** `tools/perception/live_ingest.py --source ros --frontier-scoring`. The executor owns the scheduling
+  and should send one request per decision.
+
+![Qwen frontier markers on Go2 frames](assets/perception/frontier_probe_v5/qwen_frontier_markers.jpg)
+
+**Offline probe on real Go2 v5 keyframes.** These are NOT SLAM frontiers. Recording `pilot_20261112_v5_go2cam`,
+frames 1, 60, 120 and 200, Qwen3.5-35B-A3B at Spark :8000, branch `perception/frontier-vlm`. The candidate points are
+geometric probes 3 m away at −30°, 0° and +30° from the camera heading, 1.2 m ahead, and 3 m behind (no layout data
+used).
+* **Latency:** 5.6–6.2 s per call (512 px, 5 markers) on the shared Spark. That is above the first 4 s proposal, so
+  the default timeout is 8 s.
+* **Behind the camera:** always `no_view`.
+* **Plausible calls:**
+  - frame 1: marker 3 on the chair, table legs and a person's legs is blocked (0.8), and open floor scores 0.6–0.7;
+  - frames 120/200: open floor ahead 0.7–0.9, marker 1 on a chair leg blocked 0.8.
+* **Noise:**
+  - marker 3 on a standing person's leg got `blocked_confidence` 0.6 in frame 120 but 0.3 in frame 200, for nearly
+    the same image;
+  - some reasons mention objects next to, not at, the marker.
+* **Limits:**
+  - whether VLM scoring makes exploration better than size/distance alone is unmeasured;
+  - live frontiers, coverage over time, and Go2 exploration in physics all need the executor + Nav2 run (#8, #14);
+  - VLM region labels (seating area, door) for the semantic layer are not implemented.
+
 ## Continuous ingestion (live service)
 
 `crossbot/perception/live_service.py` `ContinuousPerception` runs for the whole mission, for example the Go2 exploring
@@ -226,3 +328,18 @@ side can merge entities. The xArm cell `world` was declared as the test namespac
 * Memory-side (resolved in memory PR #28): entity merge API and correlated-view covariance handling; perception now
   uses both. Open: memory relocates two v5 chairs whose visible-surface centroid shifts 0.4 m with viewpoint.
 * No robot has driven to a goal resolved from these entities (issue #10).
+
+
+## Per-robot ownership (distributed architecture)
+
+Contract: `apps/xarm-bimanual/state/distributedArchitecture` (user, 2026-11-12 02:00). Each robot runs its own agent. The only shared state is memory (objects, events, map) plus task handover notifications. Perception is **infrastructure**: it turns camera frames into observations and makes no decisions for any robot.
+
+- **Observations are tagged by the robot that saw them.** Every record carries `robot_id`/`sensor_id`, and memory fuses per robot/sensor stream (`OBSERVED_BY`). A shared perception process may serve several rigs, but it never decides where a robot goes or which task it takes.
+- **Frontier scoring belongs to the Go2's own agent.** `live_ingest --frontier-scoring --frontier-robot go2`:
+  - answers `/go2/explore/frontiers` on `/go2/perception/frontier_scores`;
+  - scores only with the Go2's **own** keyframes (`FrontierScoringConfig.robots`; frames from other robots are counted as `foreign_keyframes` and ignored);
+  - tags its output with `robot_id`.
+
+  The Go2 agent chooses the goal; the scores are advisory.
+- **Health is per robot.** `/perception/status` has `robots.<id>.{healthy, keyframes, errors, last_ingest_age_s, lag_s, last_error}`. A robot's agent gates on its own entry, so a failing G1 stream does not pause Go2 exploration. Global pause and stop still apply to everyone.
+- **Freshness is checked by the consumer.** G1 and xArm agents read shared observations from memory with their timestamps (`last_seen`, `age_s`) and reject stale ones themselves. Perception does not push tasks or goals to them.

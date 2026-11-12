@@ -77,6 +77,8 @@ class ContinuousPerception:
         self.lat: List[float] = []
         self.last_refresh = 0.0
         self.per_concept: Dict[str, int] = {}
+        self.keyframe_hooks: List[Callable[[RGBDFrame], None]] = []   # e.g. FrontierScorer.add_frame
+        self.per_robot: Dict[str, Dict[str, Any]] = {}   # robot_id -> {keyframes, errors, last_ingest, lag_s, last_error}
 
     # ------------------------------------------------------------------ input / control
     def offer(self, frame: RGBDFrame, arrived: Optional[float] = None):
@@ -135,6 +137,7 @@ class ContinuousPerception:
             self.c["skipped_not_due"] += 1; self.emit(); return None
         t0 = self.clock()
         rep: Dict[str, Any] = {"key": key, "stamp_s": float(f.stamp_s), "arrived": p.arrived}
+        pr = self.per_robot.setdefault(f.robot_id, {"keyframes": 0, "errors": 0, "consecutive_errors": 0, "last_ingest": None, "lag_s": None, "last_error": None})
         try:
             res = self.pipe.process(f, list(self.cfg.concepts))
             rep["detections"] = len(res.get("observations", []))
@@ -153,9 +156,15 @@ class ContinuousPerception:
             for o in res.get("observations", []):
                 self.per_concept[o.concept] = self.per_concept.get(o.concept, 0) + 1
             self.c["keyframes"] += 1
+            for hook in self.keyframe_hooks:
+                try:
+                    hook(f)
+                except Exception as e:
+                    self.last_error = f"keyframe hook: {type(e).__name__}: {e}"[:300]
             self.last_kf[key] = {"stamp": float(f.stamp_s), "T": np.asarray(f.T_map_optical, float).copy()}
             self.consecutive_errors = 0
             self.last_ingest_wall = self.clock()
+            pr["keyframes"] += 1; pr["consecutive_errors"] = 0; pr["last_ingest"] = self.last_ingest_wall
             if self.state == "degraded":
                 self.state = "running"
         except FrameRejected as e:
@@ -163,11 +172,13 @@ class ContinuousPerception:
         except Exception as e:
             self.c["errors"] += 1; self.consecutive_errors += 1
             self.last_error = f"{type(e).__name__}: {e}"[:300]; rep["error"] = self.last_error
+            pr["errors"] += 1; pr["consecutive_errors"] += 1; pr["last_error"] = self.last_error
             rep["traceback"] = traceback.format_exc()[-1500:]
             if self.consecutive_errors >= self.cfg.max_consecutive_errors:
                 self.state = "degraded"
         done = self.clock()
         self.last_lag_s = done - p.arrived
+        pr["lag_s"] = self.last_lag_s
         self.lat.append(done - t0); self.lat = self.lat[-200:]
         rep["latency_s"] = round(done - t0, 3); rep["lag_s"] = round(self.last_lag_s, 3)
         self.emit()
@@ -185,6 +196,19 @@ class ContinuousPerception:
             return False
         return not (self.last_lag_s is not None and self.last_lag_s > self.cfg.max_lag_s)
 
+    def robot_healthy(self, robot_id: str) -> bool:
+        """Health of ONE robot's own camera stream (its agent gates exploration on this, not on other robots)."""
+        if self.state in ("paused", "stopped"):      # global degraded (another robot's stream failing) does not gate this robot
+            return False
+        pr = self.per_robot.get(robot_id)
+        now = self.clock()
+        ref = (pr or {}).get("last_ingest") or self.started or now
+        if now - ref > self.cfg.health_timeout_s:
+            return False
+        if pr and pr["consecutive_errors"] >= self.cfg.max_consecutive_errors:
+            return False
+        return not (pr and pr["lag_s"] is not None and pr["lag_s"] > self.cfg.max_lag_s)
+
     def status(self) -> Dict[str, Any]:
         now = self.clock()
         lat = sorted(self.lat)
@@ -194,6 +218,10 @@ class ContinuousPerception:
               "last_ingest_age_s": None if self.last_ingest_wall is None else round(now - self.last_ingest_wall, 3),
               "lag_s": None if self.last_lag_s is None else round(self.last_lag_s, 3),
               "latency_s": {"p50": round(lat[len(lat) // 2], 3), "p95": round(lat[int(0.95 * (len(lat) - 1))], 3)} if lat else None,
+              "robots": {r: {"healthy": self.robot_healthy(r), "keyframes": v["keyframes"], "errors": v["errors"],
+                             "last_ingest_age_s": None if v["last_ingest"] is None else round(now - v["last_ingest"], 3),
+                             "lag_s": None if v["lag_s"] is None else round(v["lag_s"], 3), "last_error": v["last_error"]}
+                         for r, v in self.per_robot.items()},
               "last_error": self.last_error, "config": {k: (list(v) if isinstance(v, (tuple, list)) else v) for k, v in asdict(self.cfg).items()}}
         if self.graph is not None and hasattr(self.graph, "is_dynamic") and hasattr(self.graph, "last_seen_age"):
             people = {}

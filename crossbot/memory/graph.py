@@ -202,6 +202,10 @@ class MemoryGraph:
         old.evidence += [e for e in new.evidence if e not in old.evidence]
         if new.observer and new.observer != old.observer and new.observer not in old.capability_context.get("also_observed_by", []):
             old.capability_context.setdefault("also_observed_by", []).append(new.observer)
+        # freshness: a re-observation keeps the original start but records when the value was last confirmed;
+        # readers judge freshness by max(valid_from, last_confirmed)
+        prev = old.capability_context.get("last_confirmed", old.valid_from)
+        old.capability_context["last_confirmed"] = max(float(prev), float(new.valid_from))
 
     def retract(self, fact_id: str, t: float):
         f = self.facts.get(fact_id)

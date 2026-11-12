@@ -37,6 +37,15 @@ measured); the latch is a spring-loaded revolute with an assumed 1 N·m/deg dete
 20 g; the board/sockets in the full scene ride with the chassis as geometry, the articulated socket is tested on its
 own stage; server lift-off from the rails at the stop is not modelled.
 
+## Screenshots (run `scene_v2`, `tools/open_scene.py`, visible window, scripted 20 N pull)
+
+| Before | After a 20 N pull (faulty unit, amber LED, at the 0.45 m rail stop) |
+|---|---|
+| ![Rack before pull](../../docs/assets/evidence/datacenter/scene_v2_20261112/aisle_before.jpg) | ![Rack after pull](../../docs/assets/evidence/datacenter/scene_v2_20261112/aisle_after_pull.jpg) |
+
+Overview and limits: [docs/evidence](../../docs/evidence/README.md#datacenter-rails-and-faulty-unit-pull). No robot in
+these frames; no DIMM screenshot was saved.
+
 ## Not verified / decisions
 
 * VLA skills (G1 extract/insert/pick/place, xArm remove/insert module) are untrained; nothing here ran with robots.
