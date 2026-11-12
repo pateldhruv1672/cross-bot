@@ -27,7 +27,7 @@ def test_fusion_shrinks_uncertainty_and_sets_region():
     r1 = g.ingest_observation(obs([5.75, 11.15, 0.92], T0))
     r2 = g.ingest_observation(obs([5.77, 11.13, 0.91], T0 + 1, robot="g1"))
     est = g.poses["mug_1"]
-    assert est.n_obs == 2 and est.std < 0.03 and not r2["relocated"]
+    assert est.n_obs == 2 and est.std < 0.03 and not r2["relocated"]      # two robots = two independent sensor streams
     assert abs(est.position[0] - 5.76) < 1e-6 and sorted(est.observers) == ["g1", "go2"]
     assert r1["located_in"] == "coffee_station" and g.current("mug_1", "located_in").obj == "coffee_station"   # smallest region wins
 
@@ -141,3 +141,118 @@ def test_coffee_lab_layout_import_is_prior_knowledge_and_idempotent():
     g.ingest_observation(obs(measured, T0, robot="xarm7_bimanual"))                          # a real observation replaces the prior
     assert g.poses["mug_1"].status == "confirmed" and g.poses["mug_1"].n_obs == 1
     assert np.allclose(g.poses["mug_1"].position, measured) and g.poses["mug_1"].std == pytest.approx(0.03)   # not averaged with the layout
+
+
+
+# ---------------- regression: correlated repeated views (perception report, 116 views -> 1.1 mm) ----------------
+def _views(g, n, bias, std, robot="xarm7_bimanual", sensor="bird_eye", t0=T0, seed=0, true=(5.75, 11.15, 0.92)):
+    rng = np.random.default_rng(seed)
+    for i in range(n):
+        p = np.asarray(true) + np.asarray(bias) + rng.normal(0, std * 0.3, 3)       # mostly systematic (same surface, same view)
+        o = S.ObjectObservation(robot, sensor, t0 + i, "map", p.tolist(), "cube", 0.9, position_std=std, entity_id="cube", identity_confidence=0.95)
+        g.ingest_observation(o)
+    return g.poses["cube"]
+
+
+def test_repeated_views_do_not_collapse_uncertainty():
+    ci = _views(lab(), 116, [0.015, 0, 0], 0.015)
+    kal = _views(MemoryGraph(fusion="kalman", min_std_m=0.0), 116, [0.015, 0, 0], 0.015)
+    assert ci.n_obs == 116 and ci.std >= 0.0149          # never more certain than one view of a biased surface
+    assert kal.std < 0.002                                 # what independent-measurement fusion claimed (the reported bug)
+    err = abs(ci.position[0] - 5.75)
+    assert err <= 2.5 * ci.std                             # consistent: the 1.5 cm bias is inside the stated uncertainty
+
+
+def test_cross_view_bias_stays_consistent():
+    """Two sensors with opposite systematic biases: CI stays consistent, Kalman becomes overconfident."""
+    for mode, ok in (("per_sensor", True), ("kalman", False)):
+        g = MemoryGraph(fusion=mode, min_std_m=0.0)
+        _views(g, 100, [0.02, 0, 0], 0.025, sensor="bird_eye", seed=1)
+        est = _views(g, 5, [-0.02, 0, 0], 0.025, robot="g1", sensor="head_d435i", t0=T0 + 200, seed=2)
+        err = float(np.linalg.norm(np.asarray(est.position) - [5.75, 11.15, 0.92]))
+        assert (err <= 2.5 * est.std) is ok, (mode, err, est.std)
+        assert sorted(est.observers) == ["g1", "xarm7_bimanual"]
+
+
+def test_independent_share_averages_down():
+    """Within one sensor stream only the independent share of each view's covariance averages away."""
+    def run(total, ind, n=100):
+        g = MemoryGraph(min_std_m=0.0)
+        rng = np.random.default_rng(3)
+        for i in range(n):
+            p = np.array([5.75, 11.15, 0.92]) + rng.normal(0, ind, 3)
+            g.ingest_observation(S.ObjectObservation("g1", "head", T0 + i, "map", p.tolist(), "cube", 0.9, position_std=total,
+                                                     independent_std=ind, entity_id="cube", identity_confidence=0.95))
+        return g.poses["cube"]
+    allind = run(0.01, 0.01)
+    assert allind.std == pytest.approx(0.001, rel=0.05)               # all independent: Kalman behaviour (0.01 / sqrt(100))
+    mixed = run(0.015, 0.002)
+    assert 0.0140 <= mixed.std <= 0.0151                               # bias share (sqrt(15^2 - 2^2) = 14.9 mm) stays
+    assert abs(mixed.position[0] - 5.75) < 0.001                       # mean averages the noise
+
+
+def test_independent_std_validation():
+    with pytest.raises(S.ObservationError):
+        S.ObjectObservation("g1", "head", T0, "map", [0, 0, 0], "cube", 0.9, position_std=0.01, independent_std=0.05).validate()
+
+
+def test_fusion_is_order_independent():
+    rng = np.random.default_rng(5)
+    views = [(["g1", "go2", "xarm7_bimanual"][i % 3], (np.array([5.75, 11.15, 0.92]) + rng.normal(0, 0.01, 3)).tolist(), 0.01 + 0.005 * (i % 4))
+             for i in range(40)]
+    res = []
+    for perm in (range(40), rng.permutation(40), rng.permutation(40)):
+        g = MemoryGraph()
+        for k, i in enumerate(perm):
+            r, p, s = views[i]
+            g.ingest_observation(S.ObjectObservation(r, "cam", T0 + k, "map", p, "cube", 0.9, position_std=s, independent_std=0.004,
+                                                     entity_id="cube", identity_confidence=0.95))
+        res.append((g.poses["cube"].position, g.poses["cube"].std))
+    for p, s in res[1:]:
+        assert np.allclose(p, res[0][0], atol=1e-9) and s == pytest.approx(res[0][1])
+
+
+def test_covariance_floor():
+    est = _views(MemoryGraph(fusion="kalman", min_std_m=0.004), 200, [0, 0, 0], 0.01)
+    assert np.linalg.eigvalsh(est.P).min() >= 0.004 ** 2 - 1e-12
+
+
+# ---------------- regression: entity merge (perception merged B into A) ----------------
+def _two_cubes():
+    g = lab()
+    g.add_entity("tray", "object", "tray")
+    mk = lambda p, t, eid, r="go2": S.ObjectObservation(r, "front_d435i", t, "map", p, "cube", 0.9, position_std=0.02, entity_id=eid, identity_confidence=0.9)
+    g.ingest_observation(mk([5.75, 11.15, 0.92], T0, "cube_a", "xarm7_bimanual"))
+    g.ingest_observation(mk([5.77, 11.16, 0.92], T0 + 5, "cube_b", "g1"))
+    g.assert_fact("tray", "near", "cube_b", T0 + 6, observer="g1")
+    return g, mk
+
+
+def test_merge_retires_duplicate_identity_pose_and_facts():
+    g, mk = _two_cubes()
+    loc_b = g.current("cube_b", "located_in")
+    out = g.merge_entities("cube_a", "cube_b", T0 + 10, evidence=["merge d2=0.4"])
+    assert out["merged"] and out["pose"].startswith("fused")
+    a, b = g.poses["cube_a"], g.poses["cube_b"]
+    assert b.status == "merged" and a.status == "confirmed" and a.n_obs == 2 and sorted(a.observers) == ["g1", "xarm7_bimanual"]
+    assert a.std <= 0.02 + 1e-9 and 5.75 <= a.position[0] <= 5.77
+    assert g.current("cube_b", "same_as").obj == "cube_a" and "cube_b" in g.entities["cube_a"].aliases
+    assert loc_b.valid_to == T0 + 10 and g.current("cube_b", "located_in") is None
+    assert g.current("tray", "near").obj == "cube_a"                                     # relation pointing at B now points at A
+    assert g.canonical("cube_b") == "cube_a"
+    assert [e for e, _ in g.nearest([5.76, 11.15, 0.92], k=5)] == ["cube_a"]              # no active duplicate
+    assert "cube_b" not in g.entities_in("coffee_station")
+    assert g.merge_entities("cube_a", "cube_b", T0 + 11)["merged"] is False                # idempotent
+
+
+def test_merged_duplicate_never_goes_missing_and_later_ids_redirect():
+    g, mk = _two_cubes()
+    g.merge_entities("cube_a", "cube_b", T0 + 10)
+    R = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float)
+    v = S.ViewObservation("g1", "head_d435i", T0 + 60, "map", [5.75, 9.6, 1.3], S.R_to_quat(R), 87, 58, 4.0, seen_entity_ids=["cube_b"])
+    out = g.ingest_view(v)                                                                # seen under the old id = seen as A
+    assert out == {"possibly_moved": [], "missing": [], "confirmed": []} and g.current("cube_b", "presence") is None
+    g.ingest_view(S.ViewObservation("g1", "head_d435i", T0 + 70, "map", [5.75, 9.6, 1.3], S.R_to_quat(R), 87, 58, 4.0))
+    assert g.current("cube_a", "presence").obj == "possibly_moved" and g.current("cube_b", "presence") is None
+    r = g.ingest_observation(mk([5.76, 11.15, 0.92], T0 + 80, "cube_b"))                  # perception still uses B's id
+    assert r["entity"] == "cube_a" and g.poses["cube_a"].status == "confirmed" and g.poses["cube_b"].status == "merged"

@@ -235,7 +235,7 @@ class Neo4jStore:
         poses = {r["id"]: self._pose_from(r) for r in self.run(
             "MATCH (e:Entity {ns:$ns}) WHERE e.position IS NOT NULL RETURN e.id AS id, [e.position.x, e.position.y, e.position.z] AS p, "
             "e.pos_cov AS cov, e.last_seen AS ls, e.first_seen AS fs, e.n_obs AS n, e.extent AS ext, e.orientation AS q, "
-            "e.pose_confidence AS c, e.presence AS st, e.observers AS obs", ns=ns)}
+            "e.pose_confidence AS c, e.presence AS st, e.observers AS obs, e.pos_streams AS strm", ns=ns)}
         regions = {r["id"]: S.Region(r["id"], [[r["fp"][i], r["fp"][i + 1]] for i in range(0, len(r["fp"]), 2)], r.get("z"))
                    for r in self.run("MATCH (e:Entity {ns:$ns}) WHERE e.footprint IS NOT NULL RETURN e.id AS id, e.footprint AS fp, e.z_range AS z", ns=ns)}
         return ents, facts, poses, regions
@@ -244,11 +244,13 @@ class Neo4jStore:
     @staticmethod
     def _pose_from(r) -> S.PoseEstimate:
         return S.PoseEstimate(list(r["p"]), list(r["cov"]), r["ls"], r["fs"], r["n"] or 0, r.get("ext"), r.get("q"), r.get("c") or 1.0,
-                              r.get("st") or "confirmed", list(r.get("obs") or []))
+                              r.get("st") or "confirmed", list(r.get("obs") or []),
+                              streams=json.loads(r["strm"]) if r.get("strm") else None)
 
     @staticmethod
     def _pose_props(est: S.PoseEstimate, source: str) -> Dict[str, Any]:
-        return {"position": _pt(est.position), "pos_cov": [float(v) for v in est.cov], "pos_std": est.std, "extent": est.extent,
+        return {"position": _pt(est.position), "pos_cov": [float(v) for v in est.cov], "pos_std": est.std,
+                "pos_streams": json.dumps(est.streams, sort_keys=True) if est.streams else None, "extent": est.extent,
                 "orientation": est.orientation, "first_seen": float(est.first_seen), "last_seen": float(est.last_seen), "n_obs": int(est.n_obs),
                 "pose_confidence": float(est.confidence), "presence": est.status, "pose_source": source, "observers": list(est.observers)}
 
@@ -283,18 +285,18 @@ class Neo4jStore:
     def pose(self, ns: str, eid: str) -> Optional[S.PoseEstimate]:
         r = self.run("MATCH (e:Entity {ns:$ns, id:$id}) WHERE e.position IS NOT NULL RETURN e.id AS id, [e.position.x, e.position.y, e.position.z] AS p, "
                      "e.pos_cov AS cov, e.last_seen AS ls, e.first_seen AS fs, e.n_obs AS n, e.extent AS ext, e.orientation AS q, "
-                     "e.pose_confidence AS c, e.presence AS st, e.observers AS obs", ns=ns, id=eid)
+                     "e.pose_confidence AS c, e.presence AS st, e.observers AS obs, e.pos_streams AS strm", ns=ns, id=eid)
         return self._pose_from(r[0]) if r else None
 
     def nearest(self, ns: str, position, k: int = 5, types=None, max_dist=None) -> List[Tuple[str, float]]:
-        rows = self.run("MATCH (e:Entity {ns:$ns}) WHERE e.position IS NOT NULL AND ($types IS NULL OR e.type IN $types) "
+        rows = self.run("MATCH (e:Entity {ns:$ns}) WHERE e.position IS NOT NULL AND coalesce(e.presence, '') <> 'merged' AND ($types IS NULL OR e.type IN $types) "
                         "WITH e, point.distance(e.position, point({x:$p.x, y:$p.y, z:$p.z, crs:'cartesian-3d'})) AS d "
                         "WHERE $maxd IS NULL OR d <= $maxd RETURN e.id AS id, d ORDER BY d, id LIMIT $k",
                         ns=ns, p=_pt(position), types=types, maxd=max_dist, k=int(k))
         return [(r["id"], r["d"]) for r in rows]
 
     def in_bbox(self, ns: str, lo, hi) -> List[Tuple[str, List[float]]]:
-        rows = self.run("MATCH (e:Entity {ns:$ns}) WHERE e.position IS NOT NULL AND point.withinBBox(e.position, "
+        rows = self.run("MATCH (e:Entity {ns:$ns}) WHERE e.position IS NOT NULL AND coalesce(e.presence, '') <> 'merged' AND point.withinBBox(e.position, "
                         "point({x:$lo.x, y:$lo.y, z:$lo.z, crs:'cartesian-3d'}), point({x:$hi.x, y:$hi.y, z:$hi.z, crs:'cartesian-3d'})) "
                         "RETURN e.id AS id, [e.position.x, e.position.y, e.position.z] AS p ORDER BY id", ns=ns, lo=_pt(lo), hi=_pt(hi))
         return [(r["id"], r["p"]) for r in rows]

@@ -120,6 +120,8 @@ class ObjectObservation:
     score: float = 1.0
     covariance: Optional[List[float]] = None
     position_std: Optional[float] = None
+    independent_std: Optional[Any] = None     # per-view random noise (m, scalar or per-axis [sx,sy,sz]), independent between views, e.g. perception
+                                              # measurement_sigma_m; the rest of the covariance is treated as view bias
     orientation: Optional[List[float]] = None
     extent: Optional[List[float]] = None
     track_id: Optional[str] = None
@@ -143,7 +145,22 @@ class ObjectObservation:
             raise ObservationError("score and identity_confidence must be in [0, 1]")
         if self.extent is not None and (len(self.extent) != 3 or min(self.extent) < 0 or max(self.extent) > 20):
             raise ObservationError("extent must be 3 non-negative metres")
-        _cov3(self.covariance, self.position_std)
+        C = _cov3(self.covariance, self.position_std)
+        if self.independent_std is not None:
+            s = np.broadcast_to(np.asarray(self.independent_std, float).reshape(-1), (3,)) if np.size(self.independent_std) in (1, 3) else None
+            if s is None or not np.all(np.isfinite(s)) or np.any(s < 0) or float((s ** 2).max()) > float(np.linalg.eigvalsh(C).max()) * (1 + 1e-9):
+                raise ObservationError("independent_std must be a finite scalar or 3 per-axis values, >= 0 and no larger than the total position uncertainty")
+
+    def independent_cov(self) -> Optional[np.ndarray]:
+        """Independent part of the covariance (diag of independent_std^2), scaled down if needed so it never exceeds the
+        total covariance in any direction."""
+        if self.independent_std is None:
+            return None
+        C = _cov3(self.covariance, self.position_std)
+        D = np.diag(np.broadcast_to(np.asarray(self.independent_std, float).reshape(-1), (3,)) ** 2)
+        Li = np.linalg.inv(np.linalg.cholesky(C))
+        lam = float(np.linalg.eigvalsh(Li @ D @ Li.T).max())
+        return D if lam <= 1.0 else D / lam
 
 
 @dataclass
@@ -191,6 +208,7 @@ class PoseEstimate:
     status: str = "confirmed"             # confirmed | possibly_moved | missing
     observers: List[str] = field(default_factory=list)
     misses: int = 0
+    streams: Optional[Dict[str, Dict[str, Any]]] = None   # per robot/sensor sufficient statistics (see combine_streams)
 
     @property
     def P(self) -> np.ndarray:
@@ -201,25 +219,115 @@ class PoseEstimate:
         return float(math.sqrt(max(np.trace(self.P) / 3.0, 0.0)))
 
 
+def floor_cov(P: np.ndarray, min_std_m: float) -> np.ndarray:
+    """Clamp every principal standard deviation to at least min_std_m (no estimate is better than the sensor model)."""
+    if not min_std_m:
+        return P
+    w, V = np.linalg.eigh(0.5 * (P + P.T))
+    return (V * np.maximum(w, min_std_m ** 2)) @ V.T
+
+
+def _zeros(n):
+    return [0.0] * n
+
+
+def _stream_add(st: Optional[Dict[str, Any]], z: np.ndarray, R: np.ndarray, Ri: np.ndarray) -> Dict[str, Any]:
+    """Accumulate one view into a sensor stream: information-weighted mean of the views, running mean of the
+    view-correlated (dependent) and independent covariance parts."""
+    st = dict(st) if st else {"n": 0, "lam": _zeros(9), "eta": _zeros(3), "cdep": _zeros(9), "cind": _zeros(9)}
+    n = int(st["n"]); Rinv = np.linalg.inv(R)
+    lam = np.asarray(st["lam"], float).reshape(3, 3) + Rinv
+    eta = np.asarray(st["eta"], float) + Rinv @ z
+    cdep = (np.asarray(st["cdep"], float).reshape(3, 3) * n + (R - Ri)) / (n + 1)
+    cind = (np.asarray(st["cind"], float).reshape(3, 3) * n + Ri) / (n + 1)
+    return {"n": n + 1, "lam": lam.reshape(-1).tolist(), "eta": eta.tolist(), "cdep": cdep.reshape(-1).tolist(), "cind": cind.reshape(-1).tolist()}
+
+
+def _stream_merge(a: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]:
+    na, nb = int(a["n"]), int(b["n"]); n = na + nb
+    avg = lambda k: ((np.asarray(a[k], float) * na + np.asarray(b[k], float) * nb) / n).tolist()
+    return {"n": n, "lam": (np.asarray(a["lam"], float) + np.asarray(b["lam"], float)).tolist(),
+            "eta": (np.asarray(a["eta"], float) + np.asarray(b["eta"], float)).tolist(), "cdep": avg("cdep"), "cind": avg("cind")}
+
+
+def _legacy_stream(est: "PoseEstimate") -> Dict[str, Any]:
+    """An estimate written before per-sensor streams existed: one stream, its covariance treated as dependent."""
+    P = est.P; L = np.linalg.inv(P)
+    return {"n": max(int(est.n_obs), 1), "lam": L.reshape(-1).tolist(), "eta": (L @ np.asarray(est.position, float)).tolist(),
+            "cdep": P.reshape(-1).tolist(), "cind": _zeros(9)}
+
+
+def combine_streams(streams: Dict[str, Dict[str, Any]], min_std_m: float = 0.0) -> Tuple[np.ndarray, np.ndarray]:
+    """Views within one sensor stream share its viewpoint bias, so a stream contributes
+    P_s = mean dependent covariance + mean independent covariance / n_s around its information-weighted mean.
+    Different streams (robots / sensors) are fused as independent estimates. Order-independent."""
+    I = np.zeros((3, 3)); v = np.zeros(3)
+    for st in streams.values():
+        n = int(st["n"])
+        xm = np.linalg.solve(np.asarray(st["lam"], float).reshape(3, 3), np.asarray(st["eta"], float))
+        Ps = np.asarray(st["cdep"], float).reshape(3, 3) + np.asarray(st["cind"], float).reshape(3, 3) / n
+        Ps = 0.5 * (Ps + Ps.T)
+        Pinv = np.linalg.inv(Ps)
+        I += Pinv; v += Pinv @ xm
+    P = np.linalg.inv(I)
+    return P @ v, floor_cov(0.5 * (P + P.T), min_std_m)
+
+
+def stream_key(robot: str, sensor: str) -> str:
+    return f"{robot}/{sensor}"
+
+
+def merge_estimates(keep: "PoseEstimate", other: "PoseEstimate", min_std_m: float = 0.003) -> "PoseEstimate":
+    """Combine two estimates of the same physical object (entity merge). Streams with the same key are pooled."""
+    streams = {k: dict(v) for k, v in (keep.streams or {"_legacy:keep": _legacy_stream(keep)}).items()}
+    for k, v in (other.streams or {"_legacy:other": _legacy_stream(other)}).items():
+        streams[k] = _stream_merge(streams[k], v) if k in streams else dict(v)
+    x, P = combine_streams(streams, min_std_m)
+    return PoseEstimate(x.tolist(), P.reshape(-1).tolist(), max(keep.last_seen, other.last_seen), min(keep.first_seen, other.first_seen),
+                        keep.n_obs + other.n_obs, keep.extent or other.extent, keep.orientation or other.orientation, 1.0, "confirmed",
+                        sorted(set(keep.observers) | set(other.observers)), 0, streams=streams)
+
+
 def fuse(est: Optional[PoseEstimate], z: np.ndarray, R: np.ndarray, t: float, robot: str, extent=None, orientation=None,
-         min_move_m: float = 0.15, gate: float = CHI2_3_999) -> Tuple[PoseEstimate, Optional[PoseEstimate], float]:
-    """Static-object Kalman update. Returns (new estimate, closed segment if relocated else None, mahalanobis^2)."""
+         min_move_m: float = 0.15, gate: float = CHI2_3_999, mode: str = "per_sensor", min_std_m: float = 0.003,
+         R_ind: Optional[np.ndarray] = None, sensor: str = "") -> Tuple[PoseEstimate, Optional[PoseEstimate], float]:
+    """Static-object update.
+    mode='per_sensor' (default): views from one robot/sensor stream share a viewpoint bias and are not independent
+      (perception reported 116 Kalman updates of one cube collapsing to 1.1 mm sigma while its visible-surface centroid
+      carries a 1-2 cm view bias). R_ind is the part of R that IS independent between views (perception's per-view
+      measurement noise); only that part averages down within a stream. R_ind=None: all of R is view bias (safe default).
+      Streams are fused as independent; the result does not depend on the order of the views.
+    mode='kalman': every view independent (R_ind = R), for data known to be independent.
+    Results are clamped to min_std_m. Returns (new estimate, closed segment if relocated, mahalanobis^2)."""
+    R = 0.5 * (np.asarray(R, float) + np.asarray(R, float).T)
+    if mode == "kalman":
+        Ri = R
+    elif mode == "per_sensor":
+        Ri = np.zeros((3, 3)) if R_ind is None else 0.5 * (np.asarray(R_ind, float) + np.asarray(R_ind, float).T)
+    else:
+        raise ValueError(f"unknown fusion mode {mode!r}")
+    key = stream_key(robot, sensor)
+
+    def fresh():
+        streams = {key: _stream_add(None, z, R, Ri)}
+        return PoseEstimate(z.tolist(), floor_cov(R, min_std_m).reshape(-1).tolist(), t, t, 1, extent, orientation, 1.0, "confirmed", [robot],
+                            streams=streams)
     if est is None:
-        return PoseEstimate(z.tolist(), R.reshape(-1).tolist(), t, t, 1, extent, orientation, 1.0, "confirmed", [robot]), None, 0.0
+        return fresh(), None, 0.0
     x, P = np.asarray(est.position, float), est.P
     S = P + R; nu = z - x
     d2 = float(nu @ np.linalg.solve(S, nu))
     if d2 > gate and float(np.linalg.norm(nu)) > min_move_m:
-        new = PoseEstimate(z.tolist(), R.reshape(-1).tolist(), t, t, 1, extent, orientation, 1.0, "confirmed", [robot])
-        return new, est, d2
-    K = P @ np.linalg.inv(S)
-    x2 = x + K @ nu; P2 = (np.eye(3) - K) @ P; P2 = 0.5 * (P2 + P2.T)
+        return fresh(), est, d2
+    streams = {k: v for k, v in (est.streams or {"_legacy": _legacy_stream(est)}).items()}
+    streams[key] = _stream_add(streams.get(key), z, R, Ri)
+    x2, P2 = combine_streams(streams, min_std_m)
     ext = extent if extent is not None else est.extent
     if extent is not None and est.extent is not None:     # running mean of extents
         ext = ((np.asarray(est.extent) * est.n_obs + np.asarray(extent)) / (est.n_obs + 1)).tolist()
     obs = est.observers + ([robot] if robot not in est.observers else [])
     return PoseEstimate(x2.tolist(), P2.reshape(-1).tolist(), max(t, est.last_seen), est.first_seen, est.n_obs + 1, ext,
-                        orientation if orientation is not None else est.orientation, 1.0, "confirmed", obs, 0), None, d2
+                        orientation if orientation is not None else est.orientation, 1.0, "confirmed", obs, 0, streams=streams), None, d2
 
 
 def in_view(view: ViewObservation, cam_pos: np.ndarray, cam_R: np.ndarray, point: Sequence[float]) -> bool:
