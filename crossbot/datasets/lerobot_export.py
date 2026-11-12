@@ -234,6 +234,17 @@ def episode_labels(ep: Dict[str, Any], diagnostic: bool) -> Dict[str, Any]:
         "excluded_from_training": excluded, "diagnostic": bool(diagnostic),
     }
     code = lambda b: -1 if b is None else int(bool(b))
+    if ep.get("verifier") is not None:          # skill clip: success = recorded outcome AND offline verifier
+        v_ok = bool(ep["verifier"].get("ok"))
+        segment = ep.get("start", 0) > 0 or ep.get("end") != ep.get("source_steps")
+        lab["episode_manifest_success"] = lab["success"]
+        if segment:            # a clip of a longer recording: the clip's own verifier decides (whole-chain outcome kept apart)
+            lab["success_source"] = "segment verifier"; lab["success"] = v_ok
+        else:
+            lab["success_source"] = "manifest.success AND skill verifier"
+            lab["success"] = None if lab["success"] is None else bool(lab["success"] and v_ok)
+    if ep.get("split") is not None:
+        lab["split"] = ep["split"]; lab["held_out"] = ep["split"] == "heldout"
     lab["full_serving_success"] = full_serving_success(meta, man)
     lab["vector"] = np.asarray([code(lab["success"]), code(lab["scripted_expert"]), code(lab["held_out"]),
                                 TARGET_SOURCE_CODE.get(lab["target_source"], -1), code(lab["diagnostic"]),
@@ -301,8 +312,8 @@ def gate_episode(ep: Dict[str, Any], validate=None) -> Dict[str, Any]:
     man = ep["manifest"]
     if man is None:
         errors.append("no manifest.json")
-    elif man.get("frames") != len(rows):
-        errors.append(f"manifest frames {man.get('frames')} != {len(rows)} steps")
+    elif man.get("frames") != ep.get("source_steps", len(rows)):
+        errors.append(f"manifest frames {man.get('frames')} != {ep.get('source_steps', len(rows))} steps")
     if len(ep["frames"]) != len(rows):
         errors.append(f"{len(ep['frames'])} frame files for {len(rows)} steps")
     errors += first_frame_discontinuity(ep)
@@ -369,6 +380,12 @@ def build_features(ep: Dict[str, Any], variant: str) -> Dict[str, Dict[str, Any]
     feats["task.lid_state"] = {"dtype": "int64", "shape": (1,), "names": None}
     feats["task.acting_arm"] = {"dtype": "int64", "shape": (1,), "names": None}
     feats["privileged.lid_pose"] = {"dtype": "float32", "shape": (7,), "names": ["x", "y", "z", "qw", "qx", "qy", "qz"]}
+    # skill-first multitask fields (constant within an episode/segment; arm identity as an explicit mask)
+    feats["skill.id"] = {"dtype": "int64", "shape": (1,), "names": None}
+    feats["skill.arg"] = {"dtype": "int64", "shape": (1,), "names": None}
+    adim = feats["action"]["shape"][0]
+    feats["aux.action_mask"] = {"dtype": "float32", "shape": (adim,), "names": feats["action"]["names"]}
+    feats["source.frame_index"] = {"dtype": "int64", "shape": (1,), "names": None}
     return feats
 
 
@@ -414,8 +431,40 @@ def frame_dict(ep, prof, i: int, npz, variant: str, lab_vec: np.ndarray, t0_wall
     f["label.episode"] = lab_vec
     f["aux.phase"] = str(row.get("phase") or "")
     f.update(task_state(row))
-    f["task"] = instruction(meta) or f"{meta.get('task', 'unknown')} ({meta.get('variant', '')})"
+    sk = ep.get("skill") or {}
+    f["skill.id"] = np.asarray([sk.get("id", -1)], np.int64)
+    f["skill.arg"] = np.asarray([sk.get("arg", -1)], np.int64)
+    f["aux.action_mask"] = action_mask(f["action"].shape[0], meta, sk.get("arms"))
+    f["source.frame_index"] = np.asarray([ep.get("start", 0) + i], np.int64)
+    f["task"] = (ep.get("skill") or {}).get("instruction") or instruction(meta) or f"{meta.get('task', 'unknown')} ({meta.get('variant', '')})"
     return f
+
+
+def action_mask(adim: int, meta, arms) -> np.ndarray:
+    """1 where the action dims belong to an acting arm, 0 for an arm that must stay still (bimanual xArm: 8 dims per
+    arm, left first). Unknown arms -> all ones (no masking claimed)."""
+    m = np.ones(adim, np.float32)
+    if meta.get("robot") == "xarm7_bimanual" and arms and adim == 16:
+        m[:] = 0
+        for a in arms:
+            m[{"left": 0, "right": 8}[a]:{"left": 8, "right": 16}[a]] = 1
+    return m
+
+
+def load_item(item) -> Dict[str, Any]:
+    """An export item is an episode dir or {"dir", "start", "end", "skill": {name,id,arg,arms,instruction},
+    "verifier": {...}, "split_group", "split"}. A segment keeps the source rows/frames [start, end) untouched:
+    original simulator timestamps stay in time.sim_s and the source row index in source.frame_index."""
+    if not isinstance(item, dict):
+        ep = load_episode(item); ep.update(start=0, end=len(ep["rows"]), source_steps=len(ep["rows"])); return ep
+    ep = load_episode(item["dir"]); n = len(ep["rows"])
+    s, e = int(item.get("start", 0)), int(item.get("end", n) if item.get("end") is not None else n)
+    if not 0 <= s < e <= n:
+        raise ValueError(f"bad segment [{s},{e}) of {n}")
+    ep["rows"], ep["frames"] = ep["rows"][s:e], ep["frames"][s:e]
+    ep.update(start=s, end=e, source_steps=n, skill=item.get("skill"), verifier=item.get("verifier"),
+              split_group=item.get("split_group"), split=item.get("split"))
+    return ep
 
 
 # ----------------------------------------------------------------------------------------------- export
@@ -437,7 +486,10 @@ def episode_provenance(ep, lab, gate, variant) -> Dict[str, Any]:
             "labels": {k: v for k, v in lab.items() if k != "vector"}, "gate": gate,
             "privileged_fields": ep["rows"][0].get("privileged_fields") if ep["rows"] else None,
             "scene": meta.get("scene"), "cup_asset_spawn_config": meta.get("cup_asset"),
-            "serving_required": serving_required(meta), "manifest_serving": man.get("serving"), "variant_export": variant}
+            "serving_required": serving_required(meta), "manifest_serving": man.get("serving"), "variant_export": variant,
+            "source_episode_id": f"{meta.get('episode')}@{sha256_file(ep['dir'] / 'manifest.json')[:16]}" if (ep["dir"] / "manifest.json").exists() else meta.get("episode"),
+            "segment": {"start": ep.get("start", 0), "end": ep.get("end"), "source_steps": ep.get("source_steps")},
+            "skill": ep.get("skill"), "verifier": ep.get("verifier"), "split_group": ep.get("split_group")}
 
 
 def export(episode_dirs: Iterable, root, repo_id: str, variant: str, diagnostic: bool = True, validate=None,
@@ -448,7 +500,7 @@ def export(episode_dirs: Iterable, root, repo_id: str, variant: str, diagnostic:
     import lerobot
     from lerobot.datasets.lerobot_dataset import LeRobotDataset, CODEBASE_VERSION
     t_start = time.time()
-    eps = [load_episode(d) for d in episode_dirs]
+    eps = [load_item(d) for d in episode_dirs]
     if not eps:
         raise ValueError("no episodes")
     gates = [gate_episode(e, validate) for e in eps]

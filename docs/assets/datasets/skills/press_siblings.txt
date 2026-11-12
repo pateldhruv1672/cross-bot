@@ -1,0 +1,3 @@
+press_v1 (coffee-flow, merged station) vs datagen pilot_v3, same seeds, identical scene JSON; max |dq| left arm over common frames:
+power 81/81 0.00745 rad; one_cup 81/81 0.00043; two_cups 82/82 0.00794; hot_water_steam 84/80 1.09585; rinse 85/85 0.00051
+setup.json: coffee-flow CRLF bytes 5e38f19aa0d6e7c7, LF-normalised 994cb032e4c21614 == main/#60 994cb032e4c21614 == datagen-pipeline.

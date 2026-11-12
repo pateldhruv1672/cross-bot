@@ -1,6 +1,6 @@
 # Datasets: crossbot-episode/v1 -> LeRobot v3 -> Hugging Face -> training
 
-Status 2026-11-12 05:10 PT (branch `dataset/lerobot-export`, workstream `dataset`; PR #64 draft, round-2 commits local only). **Pipeline prepared and measured on existing
+Status 2026-11-12 11:45 PT (branch `dataset/lerobot-export`, workstream `dataset`; PR #64 draft; commits published only by the Spark autopush cron). **Pipeline prepared and measured on existing
 diagnostic recordings only. No bulk collection, no upload, no training run has happened.** Every number below comes from
 the files in [`docs/assets/datasets/lerobot_diag/`](assets/datasets/lerobot_diag/) unless it is marked *assumed* or
 *projected*.
@@ -8,6 +8,131 @@ the files in [`docs/assets/datasets/lerobot_diag/`](assets/datasets/lerobot_diag
 Target repos (public, approved by Dhruv, currently empty, verified via the Hub API 2026-11-12):
 `dhruv1672/crossbot-xarm-coffee-rgb`, `dhruv1672/crossbot-xarm-coffee-rgbd` (one xArm recording exported twice, 800
 episodes) and `dhruv1672/crossbot-g1-tray-delivery-rgbd` (G1, 400 episodes).
+
+## 0. Skill-first multitask plan (current direction, 2026-11-12)
+
+**Correction (Dhruv, 11:21 PT):** the unit of data is a short, independently verified skill episode. One
+instruction-conditioned multitask model is trained for the xArm cell; robot agents compose, verify and retry skills. The
+full coffee workflow is NOT a prerequisite for collecting an independently ready skill; it remains required for integrated
+serving claims and is evaluated separately. Canonical plan: Firebase `cross-bot/state/datasetPlan/skillCollection`.
+Inventory evidence: [assets/datasets/skills/](assets/datasets/skills/) (read-only scan of every recording on the laptop
+and the Spark, manifest SHA-256 verified, below-normal priority, nothing modified).
+
+### 0.1 Inventory of existing recordings (exact)
+
+54 unique xArm-cell recordings (51 laptop + 3 Spark-only perception captures; 4 Spark copies match laptop manifests by
+SHA-256 and are not counted twice) and 11 G1 recordings (other embodiment, separate dataset/model).
+
+| class | count | which |
+|---|---|---|
+| usable_for_training (candidate) | 10 recordings = **5 unique scenes** | merged-station presses `coffee-flow/press_v1`: power, one_cup, two_cups, hot_water_steam, rinse; and `datagen/pilot_v3` re-recordings of the SAME 5 scenes (same seeds, identical scene JSON, joint trajectories within 0.008 rad except hot_water_steam) |
+| diagnostic_only | 11 | lid_v16 (one verified post-release lid closure, but held-lid planning predates the reviewed held-object checks; unilateral lid, cup not held by the other arm); lift_hold_v1 empty/half/full (D00864 lifts, recorder marked "diagnostic, no task success claim", pre-fix held-object planning); datagen pilot_v1 handover a1/a2 (pre-final station, stale first renders, no target_source); pilot_v2 one_cup x2 (pre-final station); perception_validation_v3, outlet_v3, outlet_phaseA (evaluation-only viewpoint bursts) |
+| failure_library | 25 | flow_v1-v5 and serve_v1 (all failed at `to_spout`), lid_v1-v15 (lid trials before the first closure), 4 aborted 3-frame handover attempts |
+| unusable | 8 | perception_validation_v1/v2 (0 frames), datagen pilot/pilot_v1 `0000_a0` (older npz layout without camera keys), outlet_v2 (no manifest), 3 `xarm_episodes` v0 demos (no actions) |
+
+Press verification (offline, `skills.verify_press`, from recorded state only): all 10 press recordings pass: target
+travel 4.01 mm (pilot_v2 4.03) and back to 0.0 mm, every other button 0.0 mm, machine state equals the recorded
+`goal.expect`, precondition true, idle (right) arm moved at most 0.0004 rad, cup moved 0.0 mm (rinse scene has no
+object pose), actions on every step, acting-arm target-vs-next-state p95 0.069-0.071 rad. Collision validity is only
+proxied (planner world `authored_mesh_boxes`, no unintended button/object/arm motion); recordings carry no contact log.
+
+Provenance findings: (1) `station.setup_sha256` hashes raw bytes, so the laptop's CRLF checkout of the identical
+`setup.json` records `5e38f19a…` instead of main's `994cb032…` (LF-normalised hashes are equal); the inventory and
+`skills.setup_sha_lf` normalise line endings. (2) No recording stores its code commit; source version is known only by
+time window (press_v1 from the coffee-flow worktree around 03:35 PT, pilot_v3 from datagen `d8c655b`).
+
+Held-object recordings (lifts, placements, handovers, lid) are NOT counted as safe successful demonstrations: they were
+planned before the reviewed held-object, attach-frame and finger-contact fixes (coffee `8b3ec64`/`1e7f80b`, not yet run in
+simulation), whatever their outcome.
+
+**First ready skill: `press_button`** for power, one_cup, two_cups, hot_water_steam and rinse (`ground_coffee` has no
+successful recording). It is ready for a small inspected pilot, not for scaling: blockers are (a) every press_v1 episode
+is marked `excluded_from_training` by its recorder ("pilot, privileged scripted expert") and needs owner/coordinator
+release, (b) one scene per button, all arm A from the home pose, (c) no code commit and no contact log in meta, (d) power
+has a stale first frame (trimmed as a segment boundary). Every other skill is **missing** as training data.
+
+Local reuse check (diagnostic, laptop, LeRobot 0.7.0): the 5 press_v1 scenes exported as skill clips (rgb, power
+trimmed at source row 1): 5 episodes / 412 frames, LeRobotDataset QA ok, state/action error 0, geometry 6e-8, RGB PSNR
+median 42.4 dB (min 39.9), spawn-worker DataLoader full pass, 1.29 MB/episode. `task` = "press the {button} button",
+`skill.id` 0, `skill.arg` button index, `aux.action_mask` left arm, `source.frame_index` and `time.sim_s` keep source rows
+and simulator time; `label.episode` keeps diagnostic = 1 and excluded = 1.
+
+### 0.2 Skill taxonomy (`crossbot/datasets/skills.py`)
+
+| id | skill | arms | parameters | precondition | verifier (labels only, from recorded sim state) |
+|---|---|---|---|---|---|
+| 0 | press_button | one (arm A reaches the panel) | button (6) | target released, required machine state (power on for brew buttons) | travel >= 3.5 mm then < 0.5 mm, others < 0.5 mm, machine change == goal.expect, idle arm < 0.01 rad, objects < 2 mm (implemented) |
+| 1 | pick_cup | one | fill empty/half/full | cup upright, free, gripper empty | lifted >= 20 mm, tilt < 10 deg, held 1 s, fill unchanged |
+| 2 | place_cup_under_outlet | one | fill | cup held upright | on drip tray within 5 mm of the outlet target, upright, released, gripper clear of the wand |
+| 3 | remove_cup_from_machine | one | fill | cup on tray, brew finished | held clear of the body, upright, fill unchanged |
+| 4 | place_cup_on_handover_table | one | fill | cup held | inside the spot radius, upright, released, stable 1 s |
+| 5 | stabilize_cup_and_seat_lid | **both, synchronized** | fill | open cup on the spot, lid staged, both arms free | lid seated (z <= 1 mm, xy <= 1.5 mm, tilt <= 3 deg) after release AND after 1.5 s with grippers away; cup never tipped |
+| 6 | place_lidded_cup_in_tray | one | fill | lidded cup on the spot | in a tray slot, upright, lid still seated |
+| 7 | wait_for_brew | none (environment) | - | brew started | machine.brewing cleared: deterministic agent/environment logic, not learned |
+
+Verifiers 1-6 are specified, not yet implemented (no valid recordings to test them on).
+
+### 0.3 One xArm-cell model: schema and conditioning
+
+- One model for the xArm cell only (SmolVLA first). No shared action head across xArm, G1 and Go2: G1 (state 51, action
+  44, legged base) and Go2 keep their own models/controllers.
+- Observation: 3 RGB cameras (+ optional depth3 view, section 7), `observation.state` 16 = both arms 7 joints + gripper.
+  Action: 16 absolute joint/gripper targets at 15 Hz for BOTH arms in every skill; the idle arm's target is "hold".
+  `aux.action_mask` marks acting arms (one arm: 8 ones; synchronized bimanual: 16) for loss weighting/evaluation; arm
+  identity is also explicit in `task.acting_arm`.
+- Conditioning: `task` = skill instruction filled only from explicit goal metadata ("press the one cup button", "pick up
+  the full cup"); `skill.id` and `skill.arg` (button index or fill code) are recorded for analysis and are not policy inputs
+  unless a run declares them. The recorder's own instruction is kept in the sidecar.
+- Fill states empty/half/full are separate parameter values with their own payload; the per-frame fill comes only from
+  the recorder's per-step `fill` field.
+- `stabilize_cup_and_seat_lid` is recorded as ONE synchronized episode with both arms' actions at every step (one arm holds
+  the cup, the other seats the lid), never stitched from two unilateral clips.
+
+### 0.4 Segmentation and reuse rules (implemented: `load_item` / `export` segments)
+
+- A clip is `[start, end)` of a source recording: rows and frames untouched, simulator time in `time.sim_s`, source row in
+  `source.frame_index`, boundaries + `source_episode_id = <episode>@<manifest sha256[:16]>` in the sidecar. All cameras,
+  state and action stay synchronized because a clip is a row range.
+- A clip's success label comes from its own skill verifier (`success_source: segment verifier`); the whole recording's
+  outcome is kept separately (`episode_manifest_success`). Names never decide labels.
+- Start states: each skill also collects starts produced by the preceding skill (e.g. press after a cup was placed,
+  pick from the drip tray), plus fill, pose and small disturbance variation.
+- Failures and recoveries go to a separate failure library with outcome labels; never mixed into imitation training.
+  A recovery clip is labelled with its recovery skill and the failed source clip id.
+- Splits are grouped by scene seed (`skills.split_group`): every clip and re-recording of a scene stays on one side;
+  held-out = 20 % of groups by salted hash (`assign_split`). Example: pilot_v3 and press_v1 share seeds, so they share groups.
+- Privileged simulator values (`privileged.*`, verifier quantities, goal targets) supervise labels and the scripted expert
+  and are excluded from policy inputs.
+
+### 0.5 Per-skill gates and proposed budgets
+
+A skill may scale only after: (1) a demonstrator that completes it with independently checked pre/postconditions and
+collision validity (contact log or reviewed planner checks at the exact code version), (2) a short inspected pilot
+(contact sheets reviewed) with complete synchronized records and loader QA at that version, recording the code commit
+and dirty flag in meta, (3) verifier agreement with an independent check on every pilot episode, (4) grouped held-out
+scenes, (5) storage/licence approval. No dependency on unrelated G1, Go2, perception or full-serving gates.
+
+| skill | pilot (inspected) | proposed budget (of 800) | status today |
+|---|---|---|---|
+| press_button (6 buttons, arm A) | 6 buttons x 5 seeds = 30, incl. post-place start states | 120 (20 per button) | first ready: 5 buttons verified, owner release needed |
+| pick_cup (empty/half/full) | 3 fills x 5 = 15 | 120 | blocked: held-object fixes not yet run |
+| place_cup_under_outlet | 3 x 5 = 15 | 120 | blocked: 0 successes (to_spout fails), coffee round 7 |
+| remove_cup_from_machine | 3 x 5 = 15 | 110 | blocked: needs a placed cup first |
+| place_cup_on_handover_table | 3 x 5 = 15 | 100 | blocked: only pre-final-station successes |
+| stabilize_cup_and_seat_lid (synchronized) | 3 x 5 = 15 | 160 | blocked: 1 unilateral closure, needs bimanual demonstrator |
+| place_lidded_cup_in_tray | 3 x 5 = 15 | 70 | blocked: no recordings |
+
+Budgets weight harder and longer skills more; all are proposals for Dhruv. Composed workflows: about 20 held-out scenes
+run press -> place -> wait_for_brew -> remove -> handover -> lid -> tray to measure composition, state transitions and
+recovery budgets; not a prerequisite for skill collection. At 80-250 frames per clip, 800 clips are about 110-340 GB raw
+(1.70 MB/frame), so storage/retention (section 5) still needs a decision.
+
+Agent retries in collection and composed evaluation: verify before retry; at most 2 retries per skill per workflow, then
+escalate. Presses are not idempotent (power toggles, brew starts): re-press only after the machine state confirms no
+change; an uncertain outcome is reconciled from machine state, never by pressing again; never re-press a brew button while
+`brewing` is set or the cup is filling. Retries never compensate a spill, tip or collision. Data collection is driven by
+the scripted verifier state machine; the live LLM closed loop is not relied on (e2e D2 0/2, empty plans on repeated
+recipe actions).
 
 ## 1. Pipeline
 

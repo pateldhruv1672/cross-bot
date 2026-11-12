@@ -83,8 +83,10 @@ def main():
             E.append(f"idx {idx}: timestamp {float(it['timestamp'])} != {fi}/{ds.fps}"); break
         if idx == 0:
             dtypes = {k: [str(v.dtype), list(v.shape)] if hasattr(v, "dtype") else type(v).__name__ for k, v in it.items()}
-        src = sources[ep_i]; row = src["rows"][fi]
-        z = np.load(src["frames"][fi])
+        src = sources[ep_i]
+        sfi = int(it["source.frame_index"]) if "source.frame_index" in it else fi     # segments keep source row ids
+        row = src["rows"][sfi]
+        z = np.load(src["frames"][sfi])
         prof = profile_for(src["meta"]); vals = prof.values(row)
         for k in ("observation.state", "action"):
             d = np.nanmax(np.abs(it[k].numpy() - vals[k])) if np.isfinite(vals[k]).any() else 0.0
