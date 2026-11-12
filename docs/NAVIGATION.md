@@ -182,6 +182,52 @@ Development findings, kept because they apply to the real robots too:
 * Nav2's lifecycle bring-up must start after the servers are discovered (`lifecycle_delay`, default 5 s); and
   slam_toolbox is configured/activated by launch events, not a bond, as in slam_toolbox's own launch file.
 
+## Fix 2026-11-12: the robot is always inside the global costmap (Refs #8, #10)
+
+**Symptom (Isaac pilot, integration runs goal1b–1e):** Nav2 came up, SLAM and EKF TF were fine, but every goal aborted
+at once with NavFn `Start Coordinates of (-0.034, -0.016) was outside bounds`; 0 `cmd_vel`, no motion. The SLAM map had
+14 occupied cells and started at x = 0, the robot's own position.
+
+**Cause:** the global costmap had a static layer and no rolling window, so Nav2 resized it to the SLAM map's bounding box.
+The Go2's L1 looks forward and down, so at start-up the map covers only what is in front of the robot; the robot's cell
+(and every goal behind it) lies outside the costmap and the planner refuses the request.
+
+**Fix:** the global costmap is a robot-centred rolling window of 30 x 30 m (larger than the coffee lab). The static layer
+copies the SLAM map into it, unknown space stays plannable (`track_unknown_space`, NavFn `allow_unknown`), so the robot
+and any goal within 15 m are always inside it, whatever the map has seen so far. No pose teleports, no ground-truth
+odometry. `mission.py` now also waits until `/global_costmap/costmap` contains the robot before it sends goals (and
+fails with a message instead of sending goals that cannot be planned), and records `map_occupied_cells_at_start` and
+`ready_wait_s`. A cell-count gate would be wrong: a robot facing a wall sees only that wall (42 cells here) until it
+moves, so `--min-map-cells` defaults to 1. In Isaac or on a robot pass `--score-map none` (map scoring uses the test
+world's geometry).
+
+**Reproduced and verified in the test world** (Spark, not Isaac): Go2 starting 0.55 m in front of the east wall, facing
+it, 6-waypoint tour, `run_e2e.sh --robots go2 --mapping-only --map-start 11.9,3.3,0.0`:
+
+![Before/after: left, main 6c3c47b, the global costmap is a 1.15 m strip in front of the wall and every goal is rejected; right, rolling costmap, the robot maps the lab and reaches all six waypoints](assets/nav2/edge_start/before_after.png)
+
+*Left: main 6c3c47b. The SLAM map (grey/dark) is a 1.15 m x 6.75 m strip in front of the wall, the global costmap has
+the same size, NavFn rejects all 6 goals (`outside bounds` 6 times in the log), path 0.0 m, 0 cmd_vel. Right: this
+branch. 6/6 waypoints reached (closest approach 0.03 / 0.02 / 0.07 / 0.03 / 0.13 / 0.04 m), 27.7 m in 90 s of sim time,
+0 collisions, map 42 occupied cells when the goals were sent. Kinematic test world with a simulated L1, not physics and
+not the Isaac L1; plots are drawn from the runs' recorded `/map` and `/ground_truth/odom` (runs/nav2/edge_before,
+runs/nav2/gate on the Spark).*
+
+Regression of the standard test with this change (both robots, mapping + localization, 0 collisions in every run):
+
+| run | Go2 mapping | Go2 localization | G1 mapping | G1 localization |
+|---|---|---|---|---|
+| seed 0 | 6/6 | 3/4 (one closest approach 0.28 m; Nav2 reported success; SLAM error p95 0.34 m) | 6/6 | 4/4 |
+| Go2 repeat, seed 0 | 6/6 | 4/4 (SLAM error p95 0.23 m) | | |
+| Go2 repeat, seed 2 | 6/6 | 3/4 (closest approach 0.41 m; SLAM error p95 0.50 m) | | |
+
+Open issue found by these repeats: **Go2 slam_toolbox localization mode drifts by 0.2 to 0.5 m between runs** with the
+sparse L1 scan (2,160 points per frame, most of them floor), against 0.05 m in the earlier run on main. Mapping mode
+stayed within 0.15 m p95 in every run, and the G1 (MID-360) is unaffected. The global costmap does not feed localization,
+so this is not caused by the fix, but the runs do not prove that. For the Isaac pilot use mapping mode (continuous
+exploration builds the map anyway); Go2 localization in a saved map needs better scans (deskewed accumulation of
+several L1 frames, sensors PR #30) or leg-inertial odometry before it is trusted.
+
 ## Not verified
 
 * Nothing here has run in Isaac Sim or on a real Go2/G1. The test world is kinematic (no gait sway, foot slip,
@@ -190,6 +236,6 @@ Development findings, kept because they apply to the real robots too:
   from the drivers' documentation and the Spark's go2_robot_sdk, not observed on hardware. The G1 IMU and odometry
   adapters do not exist yet.
 * The tracking lags (0.15 s Go2, 0.30 s G1) and leg-odometry errors are assumptions, not measured on the policies.
-* One seed per robot; no repeated trials, dynamic obstacles (people), doors or multi-room maps yet. slam_toolbox's
+* Few seeds per robot; no repeated statistics, dynamic obstacles (people), doors or multi-room maps yet. slam_toolbox's
   `save_map` (the `.pgm` image) did not write a file in one of the four runs; the pose graph used for localization was
   always written.

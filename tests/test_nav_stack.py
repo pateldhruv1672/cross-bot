@@ -30,6 +30,14 @@ def test_profiles_match_task_geometry():
     assert T[2, 3] == pytest.approx(0.273, abs=0.002) and T[2, 2] < -0.9
 
 
+def test_global_costmap_always_contains_the_robot():
+    # regression (Isaac Go2 pilot): a static-layer-sized global costmap left the robot outside the map bounds
+    for r in ROBOTS:
+        g = params.nav2(profile(r))["global_costmap"]["global_costmap"]["ros__parameters"]
+        assert g["rolling_window"] is True and g["width"] >= 20 and g["height"] >= 20
+        assert "static_layer" in g["plugins"] and g["track_unknown_space"] is True
+
+
 def test_rotation_helpers():
     R = rpy_matrix([0.1, -0.4, 2.0])
     assert np.allclose(R @ R.T, np.eye(3)) and np.linalg.det(R) == pytest.approx(1.0)

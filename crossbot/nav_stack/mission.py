@@ -31,6 +31,12 @@ def main(argv=None):
     ap.add_argument("--save-map", default="", help="mapping phase: path prefix for the pose graph + map")
     ap.add_argument("--timeout", type=float, default=600.0, help="wall-clock limit [s]")
     ap.add_argument("--tolerance", type=float, default=0.25, help="waypoint reached if the robot came within this [m]")
+    ap.add_argument("--min-map-cells", type=int, default=1,
+                    help="readiness gate: occupied cells /map must have before goals are sent (a robot facing a wall legitimately "
+                         "sees little until it moves, so keep this low; the global-costmap check below is the real gate)")
+    ap.add_argument("--ready-timeout", type=float, default=60.0, help="wall-clock limit for the readiness gate [s]")
+    ap.add_argument("--score-map", choices=["test_world", "none"], default="test_world",
+                    help="score /map against the test world's geometry (meaningless in Isaac or on a robot: use none)")
     a = ap.parse_args(argv)
 
     import rclpy
@@ -56,6 +62,7 @@ def main(argv=None):
     nav.create_subscription(Int32, "/ground_truth/collisions", lambda m: cols.__setitem__(0, m.data), 10)
     nav.create_subscription(OccupancyGrid, "/map", lambda m: grid.update(msg=m),
                             QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE))
+    nav.create_subscription(OccupancyGrid, "/global_costmap/costmap", lambda m: grid.update(costmap=m), 1)
     tfb = tf2_ros.Buffer(cache_time=Duration(seconds=30))
     tf2_ros.TransformListener(tfb, nav)
 
@@ -79,6 +86,26 @@ def main(argv=None):
     if slam_pose() is None:
         raise SystemExit("no map -> base_footprint transform (slam_toolbox not localized)")
     spin(2.0)
+
+    def occupied_cells():
+        g = grid.get("msg")
+        return int((np.asarray(g.data) >= 65).sum()) if g is not None else 0
+
+    def robot_in_costmap():
+        c, p = grid.get("costmap"), slam_pose()
+        if c is None or p is None:
+            return False
+        ox, oy, res = c.info.origin.position.x, c.info.origin.position.y, c.info.resolution
+        return ox <= p[0] < ox + c.info.width * res and oy <= p[1] < oy + c.info.height * res
+
+    t_ready = time.time()
+    while (occupied_cells() < a.min_map_cells or not robot_in_costmap()) and time.time() - t_ready < a.ready_timeout:
+        spin(0.5)
+    cells0 = occupied_cells()
+    ready_wait = round(time.time() - t_ready, 1)
+    if cells0 < a.min_map_cells or not robot_in_costmap():
+        raise SystemExit(f"not ready after {a.ready_timeout:.0f} s: /map occupied cells {cells0} (gate {a.min_map_cells}), robot inside "
+                         f"/global_costmap/costmap: {robot_in_costmap()}; NavFn would reject the start pose")
     pose0_err = None
     if gt:
         est = map_to_world(slam_pose(), origin)
@@ -136,6 +163,8 @@ def main(argv=None):
         "final_yaw_error_rad": round(abs(math.atan2(math.sin(final[3] - wps_world[-1][2]), math.cos(final[3] - wps_world[-1][2]))), 3),
         "waypoints": [{"world": w, **r} for w, r in zip(wps_world, rep)],
         "collisions": int(cols[0]),
+        "map_occupied_cells_at_start": cells0,
+        "ready_wait_s": ready_wait,
         "slam_pose_error_start_m": round(pose0_err, 3) if pose0_err is not None else None,
         "slam_pose_error_end_m": round(math.hypot(est_w[0] - final[1], est_w[1] - final[2]), 3) if est_w else None,
         "slam_pose_error_during_run_m": ({"median": round(float(np.median(loc_err)), 3), "p95": round(float(np.percentile(loc_err, 95)), 3),
@@ -163,7 +192,8 @@ def main(argv=None):
         occ_map = occupied_points(arr, g.info.resolution, [g.info.origin.position.x, g.info.origin.position.y], 2 * math.atan2(oq.z, oq.w))
         c, s = math.cos(origin[2]), math.sin(origin[2])
         occ_world = np.stack([origin[0] + c * occ_map[:, 0] - s * occ_map[:, 1], origin[1] + s * occ_map[:, 0] + c * occ_map[:, 1]], 1)
-        out["map"] = map_accuracy(occ_world, default_lab())
+        if a.score_map == "test_world":
+            out["map"] = map_accuracy(occ_world, default_lab())
         np.savez_compressed(str(Path(a.out).with_suffix(".npz")), grid=arr, resolution=g.info.resolution,
                             origin=[g.info.origin.position.x, g.info.origin.position.y, 2 * math.atan2(oq.z, oq.w)],
                             map_origin_world=origin, trajectory=run, waypoints=np.array(wps_world), estimate=el)
