@@ -321,8 +321,8 @@ ENV_PATH = os.path.join(os.path.dirname(__file__), "..", "configs", "g1", "grasp
 
 def test_grasp_envelope_separates_training_clusters():
     env = json.load(open(ENV_PATH))
-    good = {"left": [-0.1475, 0.2678, -0.0139], "right": [-0.1540, -0.2740, -0.0174]}
-    bad = {"left": [-0.1563, 0.2883, -0.0142], "right": [-0.1545, -0.2876, -0.0159]}   # train seed 15
+    good = {"left": [-0.1510, 0.2700, -0.0150], "right": [-0.1504, -0.2685, -0.0163]}   # train_fix31b seed 2
+    bad = {"left": [-0.1611, 0.2816, -0.0090], "right": [-0.1570, -0.2616, -0.0190]}    # train_fix31b seed 0 (high-yaw branch)
     F = {"left": [0, 0, 10.0], "right": [0, 0, 2.0]}
     assert TR.grasp_check(good, F, env) == (True, [])
     ok, why = TR.grasp_check(bad, F, env)
@@ -332,7 +332,7 @@ def test_grasp_envelope_separates_training_clusters():
 
 def test_grasp_check_fails_closed():
     env = json.load(open(ENV_PATH))
-    good = {"left": [-0.1475, 0.2678, -0.0139], "right": [-0.1540, -0.2740, -0.0174]}
+    good = {"left": [-0.1510, 0.2700, -0.0150], "right": [-0.1504, -0.2685, -0.0163]}
     assert not TR.grasp_check(good, {}, env)[0]                                   # no contact data
     assert not TR.grasp_check(good, {"left": [0, 0, 10.0], "right": [0, 0, 0.2]}, env)[0]   # right not touching
     assert not TR.grasp_check({"left": [np.nan, 0, 0], "right": good["right"]}, {"left": [0, 0, 5], "right": [0, 0, 5]}, env)[0]
@@ -346,3 +346,16 @@ def test_tray_sim_never_lifts_a_refused_grasp():
     assert 'e["phase"], e["t_ph"] = "grasp_refused", t' in blk
     j = src.index('elif ph == "grasp_refused":\n            # safe hold')
     assert "lift" not in src[j:j + 400].split("elif")[0].replace("no lift", "")
+
+
+
+def test_old_joint_mode_bad_cluster_is_refused_too():
+    env = json.load(open(ENV_PATH))
+    bad_v1 = {"left": [-0.1563, 0.2883, -0.0142], "right": [-0.1545, -0.2876, -0.0159]}   # train_diag31a seed 15
+    assert not TR.grasp_check(bad_v1, {"left": [0, 0, 10.0], "right": [0, 0, 10.0]}, env)[0]
+
+
+def test_staged_planner_restricts_the_ik_branch():
+    src = open(os.path.join(os.path.dirname(__file__), "..", "crossbot", "robots", "g1", "tray_sim.py")).read()
+    assert "BRANCH_MAX_SHOULDER_YAW = 0.8" in src
+    assert 'abs(float(qg[2])) > BRANCH_MAX_SHOULDER_YAW' in src
