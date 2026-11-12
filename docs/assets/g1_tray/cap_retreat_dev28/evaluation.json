@@ -1,0 +1,512 @@
+{
+ "run": "cap_retreat_dev28",
+ "source_commit": "658b272 (local)",
+ "command": "env G1_TRAY_MEM_GB=20 crossbot/robots/g1/run_tray_sim.sh --tray flat --scenario place --speed 0.15 --place-d 0.5 --seeds 3 --variants after --payload-split support --payload-com layout --carry-clearance 0.035 --release-check --release-unload servo_tilt --tilt-step-cap 0.02 --retreat-dist 0.30 --release-squat 0.075 --cups-visual mesh --video --episode --max-sim 80 --out runs/g1_tray/cap_retreat_dev28",
+ "machine": "Spark s_c39cc520 verified live; visible window; run_tray_sim.sh scope MemoryMax=20G MemorySwapMax=0; MemAvailable 42.4 GiB at launch; spark_isaac claimed and released after exit; services untouched",
+ "evaluation_only": "privileged grasp/approach/carry/destination/drop/payload CoM/trim clearance; privileged tray pose (tilt target frame, servo direction, release_clear, tray-motion guards); finger direction from sim link poses; PhysX contact view; pelvis and base odometry from the sim root state; collision points 2.5 mm",
+ "cups": "dev22 cups; stand unchanged",
+ "raw_sha256": {
+  "trace.json": "5a7b89f3ee3990f88ae77bcd2281a044860b6049fd1471bba31d54f4336a9584",
+  "summary.json": "079e57e249ca54f8b1ec7c4ec13fbf2a8e6e5eff9ca6b89a8e864906e7c0b688",
+  "video.mp4": "a08b406da6ba6be2a1f634dfba3edeb7b4f72dad40a027e923fac5b47f927b85",
+  "log": "96f920001d2ffc9bc4fde1dc7b5e5f9fd76d4019f2e5da5c44f873d0e55b36e8"
+ },
+ "robots": [
+  {
+   "trace_key": "after_s0_k0",
+   "seed": 0,
+   "R0": {
+    "pass": true,
+    "detail": {
+     "contact_start_N": 2.81,
+     "first_clear": [
+      23.74,
+      "settle",
+      6.8,
+      0.32
+     ],
+     "end": [
+      24.26,
+      "separated",
+      9.8,
+      0.0
+     ],
+     "servo_ticks": 61,
+     "tray_move_unload_mm": 0.0,
+     "ik_pos_max_mm": 0.009,
+     "ik_rot_max_deg": 0.0,
+     "jump_max_rad": 0.0044,
+     "abort": null,
+     "last_tilt": [
+      [
+       24.2,
+       9.4,
+       6.48,
+       0.005,
+       0.0,
+       0.003,
+       0.001,
+       0.0,
+       0.0031
+      ],
+      [
+       24.22,
+       9.6,
+       6.72,
+       0.005,
+       0.0,
+       0.003,
+       0.001,
+       0.0,
+       0.0031
+      ],
+      [
+       24.24,
+       9.8,
+       6.96,
+       0.005,
+       0.0,
+       0.003,
+       0.002,
+       0.0,
+       0.003
+      ],
+      [
+       24.26,
+       9.8,
+       6.96,
+       0.001,
+       0.0,
+       0.0007,
+       0.002,
+       0.0,
+       0.0009
+      ]
+     ]
+    },
+    "tilt_capped_ticks": 0
+   },
+   "R1": {
+    "pass": true,
+    "foot": "exact (episode IMU+FK): lift 0.0 mm, slip 0.0 mm",
+    "fully_verified": true,
+    "detail": {
+     "t_start": 24.28,
+     "reach_73mm": [
+      25.76,
+      68.9,
+      0.6711,
+      0.6731,
+      73.5,
+      6.0,
+      0.47,
+      0.0,
+      0.0
+     ],
+     "time_to_73mm_s": 1.48,
+     "final": [
+      26.76,
+      75.0,
+      0.665,
+      0.6539,
+      92.7,
+      5.6,
+      0.32,
+      0.0,
+      0.0
+     ],
+     "lead_max_mm": 10.0,
+     "drift_max_mm": 6.1,
+     "pitch_max_deg": 0.5,
+     "min_measured_descent_mm": 0.0,
+     "rise_max_mm": 0.0,
+     "foot_lift_max_mm_recon": 0.0,
+     "foot_slip_max_mm_recon": 16.9
+    }
+   },
+   "R2": {
+    "pass": true,
+    "detail": {
+     "contact_max_N": 0.0,
+     "n_missing_contact": 0,
+     "tray_move_max_mm": 0.0
+    }
+   },
+   "R3": {
+    "pass": true,
+    "detail": [
+     {
+      "squat_mm": 75.0,
+      "release_clear": [
+       true,
+       "clear"
+      ],
+      "hands_clear": [
+       true,
+       {}
+      ],
+      "t": 26.76
+     }
+    ]
+   },
+   "R4": {
+    "pass": true,
+    "detail": {
+     "retreat_done": {
+      "t": 33.34,
+      "along_mm": 300.5,
+      "lateral_mm": 23.4
+     },
+     "retreat_log_last": [
+      [
+       33.34,
+       300.5,
+       23.4,
+       0.0,
+       0.0,
+       "done"
+      ]
+     ],
+     "contact_max_retreat_N": 0.0,
+     "retreat_stopped": null,
+     "base_retreat_m": 0.301,
+     "retreat_s": 6.56,
+     "tray_move_release_to_end_mm": 0.0,
+     "pelvis_z_end": 0.7465,
+     "final_phase": "placed_done",
+     "contact_max_after_release_N": 0.0
+    }
+   },
+   "R5": {
+    "pass": true,
+    "detail": {
+     "tray_vs_dest_mm": [
+      8.5,
+      7.2,
+      0.0
+     ],
+     "tilt_deg": 0.0,
+     "cups": 4
+    }
+   },
+   "R6": {
+    "pass": true,
+    "spill": 0.959
+   },
+   "release_R0_R4": true,
+   "full_R0_R6": true,
+   "release_fully_verified": true
+  },
+  {
+   "trace_key": "after_s1_k1",
+   "seed": 1,
+   "R0": {
+    "pass": false,
+    "detail": {
+     "contact_start_N": 2.94,
+     "first_clear": [
+      23.34,
+      "settle",
+      5.8,
+      0.46
+     ],
+     "end": [
+      23.84,
+      "lower",
+      8.6,
+      0.0
+     ],
+     "servo_ticks": 55,
+     "tray_move_unload_mm": 0.0,
+     "ik_pos_max_mm": 0.595,
+     "ik_rot_max_deg": 0.492,
+     "jump_max_rad": 0.02,
+     "abort": "unload aborted: left IK orientation error 0.68 deg > 0.5 deg at unload 8.8 mm",
+     "last_tilt": [
+      [
+       23.78,
+       8.2,
+       5.04,
+       0.212,
+       0.151,
+       0.02,
+       0.002,
+       0.0,
+       0.0028
+      ],
+      [
+       23.8,
+       8.4,
+       5.28,
+       0.379,
+       0.312,
+       0.02,
+       0.002,
+       0.0,
+       0.0028
+      ],
+      [
+       23.82,
+       8.6,
+       5.52,
+       0.595,
+       0.492,
+       0.02,
+       0.002,
+       0.0,
+       0.0027
+      ],
+      [
+       23.84,
+       8.8,
+       5.76,
+       0.821,
+       0.677,
+       0.02
+      ]
+     ]
+    },
+    "tilt_capped_ticks": 6
+   },
+   "R1": {
+    "pass": false,
+    "why": "not reached (unload aborted)"
+   },
+   "R2": {
+    "pass": false,
+    "why": "not reached (unload aborted)"
+   },
+   "R3": {
+    "pass": false,
+    "why": "not reached (unload aborted)"
+   },
+   "R4": {
+    "pass": false,
+    "why": "not reached (unload aborted)"
+   },
+   "post_abort": {
+    "hold_s": 12.54,
+    "pelvis_z_range_mm": [
+     745.8,
+     746.0
+    ],
+    "tray_move_mm": 0.0,
+    "contact_max_N": 0.0,
+    "upright_min": 0.99989
+   },
+   "R5": {
+    "pass": true,
+    "detail": {
+     "tray_vs_dest_mm": [
+      14.5,
+      -1.0,
+      0.0
+     ],
+     "tilt_deg": 0.0,
+     "cups": 4
+    }
+   },
+   "R6": {
+    "pass": true,
+    "spill": 0.883
+   },
+   "release_R0_R4": false,
+   "full_R0_R6": false,
+   "release_fully_verified": false
+  },
+  {
+   "trace_key": "after_s2_k2",
+   "seed": 2,
+   "R0": {
+    "pass": true,
+    "detail": {
+     "contact_start_N": 2.18,
+     "first_clear": [
+      23.06,
+      "settle",
+      4.2,
+      0.45
+     ],
+     "end": [
+      23.68,
+      "separated",
+      7.6,
+      0.0
+     ],
+     "servo_ticks": 53,
+     "tray_move_unload_mm": 0.0,
+     "ik_pos_max_mm": 0.018,
+     "ik_rot_max_deg": 0.0,
+     "jump_max_rad": 0.006,
+     "abort": null,
+     "last_tilt": [
+      [
+       23.62,
+       7.2,
+       3.84,
+       0.011,
+       0.0,
+       0.0041,
+       0.001,
+       0.0,
+       0.0032
+      ],
+      [
+       23.64,
+       7.4,
+       4.08,
+       0.011,
+       0.0,
+       0.004,
+       0.001,
+       0.0,
+       0.0032
+      ],
+      [
+       23.66,
+       7.6,
+       4.32,
+       0.011,
+       0.0,
+       0.004,
+       0.001,
+       0.0,
+       0.0032
+      ],
+      [
+       23.68,
+       7.6,
+       4.32,
+       0.003,
+       0.0,
+       0.0009,
+       0.004,
+       0.0,
+       0.0013
+      ]
+     ]
+    },
+    "tilt_capped_ticks": 0
+   },
+   "R1": {
+    "pass": true,
+    "foot": "foot slip NOT measured (no episode for this robot; trace reconstruction invalid); reconstructed lift 0.0 mm (no step)",
+    "fully_verified": false,
+    "detail": {
+     "t_start": 23.7,
+     "reach_73mm": [
+      25.14,
+      68.8,
+      0.6712,
+      0.6722,
+      73.9,
+      5.5,
+      0.43,
+      0.0,
+      0.0
+     ],
+     "time_to_73mm_s": 1.44,
+     "final": [
+      26.14,
+      75.0,
+      0.665,
+      0.6527,
+      93.5,
+      5.1,
+      0.29,
+      0.0,
+      0.0
+     ],
+     "lead_max_mm": 10.0,
+     "drift_max_mm": 5.7,
+     "pitch_max_deg": 0.48,
+     "min_measured_descent_mm": 0.0,
+     "rise_max_mm": 0.0,
+     "foot_lift_max_mm_recon": 0.0,
+     "foot_slip_max_mm_recon": 20.3
+    }
+   },
+   "R2": {
+    "pass": true,
+    "detail": {
+     "contact_max_N": 0.0,
+     "n_missing_contact": 0,
+     "tray_move_max_mm": 0.0
+    }
+   },
+   "R3": {
+    "pass": true,
+    "detail": [
+     {
+      "squat_mm": 75.0,
+      "release_clear": [
+       true,
+       "clear"
+      ],
+      "hands_clear": [
+       true,
+       {}
+      ],
+      "t": 26.14
+     }
+    ]
+   },
+   "R4": {
+    "pass": true,
+    "detail": {
+     "retreat_done": {
+      "t": 32.42,
+      "along_mm": 300.5,
+      "lateral_mm": 28.7
+     },
+     "retreat_log_last": [
+      [
+       32.42,
+       300.5,
+       28.7,
+       0.0,
+       0.0,
+       "done"
+      ]
+     ],
+     "contact_max_retreat_N": 0.0,
+     "retreat_stopped": null,
+     "base_retreat_m": 0.302,
+     "retreat_s": 6.26,
+     "tray_move_release_to_end_mm": 0.0,
+     "pelvis_z_end": 0.7464,
+     "final_phase": "placed_done",
+     "contact_max_after_release_N": 0.0
+    }
+   },
+   "R5": {
+    "pass": false,
+    "detail": {
+     "tray_vs_dest_mm": [
+      24.4,
+      -6.8,
+      0.0
+     ],
+     "tilt_deg": 0.0,
+     "cups": 4
+    }
+   },
+   "R6": {
+    "pass": true,
+    "spill": 0.912
+   },
+   "release_R0_R4": true,
+   "full_R0_R6": false,
+   "release_fully_verified": false
+  }
+ ],
+ "summary": {
+  "release_R0_R4": "2/3 (seed 0 fully verified; seed 2 all measured items pass, foot slip unmeasured); seed 1 R0 FAIL",
+  "full_R0_R6": "1/3 (seed 0); seed 2 fails R5 (24.4 mm, separate criterion)"
+ },
+ "root_cause_seed1": "capped IK (6 capped ticks, 0.02 rad) held continuity but could not follow the tray-frame target near the left-arm singularity: pose error grew 0.21/0.38/0.60/0.82 mm and 0.15/0.31/0.49/0.68 deg over the last 4 ticks; guard aborted at 8.8 mm, the final tick of the +3 mm margin (contact had cleared at 5.8 mm). Offline MC predicted 0/30 cap aborts: underestimated (actual path nearer the singular region than the reconstructed starts)",
+ "offline_predictions_vs_measured": {
+  "seed1_left_cap": "MC 0/30 aborts (pose error within guard) vs measured abort on orientation 0.68 deg",
+  "R4": "0.30 m reached in 6.26-6.56 s, lateral 23-29 mm"
+ }
+}

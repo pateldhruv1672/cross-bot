@@ -1140,3 +1140,95 @@ the reconstruction. Seed 2 has no episode, so its foot slip is unmeasured; its r
 - Seed-0 episode: 328 steps; `validate_episode` passes.
 - `runs/g1_tray/tilt_squat_dev27/` on the Spark: trace sha256 `4dcc5ea1…` (per-tick body and hand joints, contacts,
   poses, tilt IK log, all three robots under unique keys), video `22652ef7…`, log `b66ff62e…`.
+
+
+## dev28: step-capped tilt unload + measured 0.30 m step-back, one batch (2026-11-12, evaluation-only)
+
+**Result.**
+- **Release (R0-R4): 2/3.** Seed 0 is fully verified. On seed 2 every measured item passes, but foot slip was not
+  measured.
+- **Full task (R0-R6): 1/3** (seed 0). It is the **first complete pick → carry → place → release → step-back in the
+  pre-registered criteria.**
+- **Seed 1** failed R0, and seed 2 fails R5 on its placement (24.4 mm, a separate criterion).
+- The batch does not pass on all seeds, so simulation is stopped and there are no retries.
+
+### Package before the run (local `658b272`)
+1. **Seed-1 singularity, offline first on dev27 states including the measured torso-tray motion** (`tools/g1_dev27_replay.py`,
+   `tools/g1_dev27_mc.py`, evidence in `docs/assets/g1_tray/dev28_prep/`).
+   - The nominal replay did **not** reproduce the abort: max jump 0.019 rad on seed-1 left.
+   - A Monte Carlo over the reconstruction uncertainty (30 draws: 0.01 rad joints, 0.3°, 1 mm) did:
+
+     | variant | guard aborts | max jump (rad) | lowest σ_min |
+     |---|---|---|---|
+     | dev27 path | 1/30 | 0.151 | 0.0005 |
+     | (a) freeze tilt after the measured clear | 0/30 | 0.039 | 0.0017 |
+     | (b) IK step cap 0.02 rad, pose re-checked | 0/30 | 0.020 | 0.0035 |
+
+   - All other seeds and hands were unaffected: jumps ≤ 0.0063 rad and σ_min ≥ 0.036 in every variant.
+   - **Chose (b)** for its larger margins: 0.03 rad on the jump guard, and σ_min about twice as far from zero.
+2. **R4 step-back.** `--retreat-dist 0.30` (`tray.retreat_progress` / `retreat_decision`) steps back until the measured
+   backward base displacement reaches 0.30 m.
+   - Base displacement comes from the sim root state, standing in for odometry.
+   - Stop and hold on hand contact > 1 N, tray motion > 5 mm, missing or non-finite data, or a 12 s timeout. It never
+     continues on contact, even once the distance is reached.
+3. **Tests:**
+   - capping, pose re-check under the unchanged guard, and a seed-1-left dev27 replay with perturbations;
+   - retreat decision: done, contact, tray, timeout, missing data;
+   - full suite 442 passed, 3 skipped (Neo4j :7695, stopped).
+
+### Run
+- Command: the dev27 command plus `--tilt-step-cap 0.02 --retreat-dist 0.30`. Corrected model, seeds 0-2, dev22 cups,
+  unchanged stand.
+- Spark `s_c39cc520` verified live; MemAvailable 42 GiB; 20 GiB scope, no swap. Slot claimed and released after exit.
+- Evaluation only:
+  - privileged grasp, targets, destination, payload CoM, trim clearance, and tray pose;
+  - contact forces from the PhysX contact view;
+  - pelvis and base displacement from the sim root state.
+
+| seed | R0 | R1 | R2 | R3 | R4 | R5 | R6 | release | full |
+|---|---|---|---|---|---|---|---|---|---|
+| 0 | pass (clear 6.8 mm, separated 9.8 mm, 0 capped ticks) | pass (73 mm in 1.48 s; lead ≤ 10; drift 6.1 mm; pitch 0.5°; **feet exact 0.0 mm**) | pass (0 N) | pass | **pass**: 300.5 mm in 6.56 s, lateral 23 mm, 0 N, tray 0 mm, rose to 0.7465 m | pass (8.5, 7.2 mm; 0°; 4/4) | 0.959 | **yes** | **yes** |
+| 1 | **FAIL**: clear at 5.8 mm, then at 8.8 mm (last tick of the +3 mm margin) left IK orientation error 0.68° > 0.5° after 6 capped ticks | – | – | – | – | pass | 0.883 | no | no |
+| 2 | pass (clear 4.2 mm, separated 7.6 mm) | pass on measured items (1.44 s; drift 5.7 mm; pitch 0.48°); **foot slip not measured** (lift 0) | pass | pass | **pass**: 300.5 mm in 6.26 s, lateral 29 mm, 0 N, tray 0 mm | **FAIL 24.4 mm** (separate) | 0.912 | yes (foot slip unmeasured) | no |
+
+**Seed-1 safe hold:** 12.5 s; pelvis 745.8-746.0 mm; tray 0.0 mm; 0 N; upright. No falls in the batch.
+
+![dev28 traces](assets/g1_tray/cap_retreat_dev28/traces.png)
+
+Four panels from the recorded trace:
+1. **Contact against unload travel.** All three seeds fall below 0.5 N by about 4.5-6.8 mm.
+2. **Left-arm IK orientation error.** Flat at 0 for seeds 0 and 2. On seed 1 it climbs from about 7.6 mm of travel to
+   0.49° at 8.6 mm, then crosses the 0.5° guard on the next tick.
+3. **Squat.** For seeds 0 and 2 the pelvis follows the dashed command down to about 653-654 mm.
+4. **Step-back.** The measured backward displacement rises steadily to the 300 mm line in about 6.3-6.6 s, with lateral
+   wobble of up to about 30 mm.
+
+![dev28 frames](assets/g1_tray/cap_retreat_dev28/inspection.jpg)
+
+Real frames from the run video, three robots at the teal stands with the red/white cups on the trays:
+- t ≈ 23.6 s: tilt unload;
+- t ≈ 26.5 s: squats;
+- t ≈ 30.5 s: stepping back;
+- t ≈ 36.2 s: end. The trays and cups remain on the stands; the step-back distance is too small to judge reliably from
+  this camera distance (the measured value is in the table).
+
+### Root cause (seed 1) and remaining options (none run)
+**Root cause.**
+- The step cap did its job: no branch jump, and every capped step stayed ≤ 0.02 rad.
+- Near the left-arm singularity, though, the capped arm could not follow the tray-frame target. Over the last four ticks
+  the pose error grew 0.21 → 0.82 mm and 0.15 → 0.68°, and the unchanged guard aborted at 8.8 mm.
+- Contact had cleared at 5.8 mm, and the abort came on the very last tick of the +3 mm margin.
+- The offline Monte Carlo (0/30) underestimated how close the real path came to the singular region.
+
+**Options, all needing approval:**
+- **(a)+(b), freeze the tilt after the measured clear and cap the step.** Offline: 0/30 aborts, σ_min ≥ 0.0037. It would
+  stop adding rotation during the margin, which is exactly when seed 1 failed.
+- **Choose the tilt pivot or axis per arm from σ_min at the start.** Seed-1 left starts at σ = 0.043.
+- **Command the margin as a pure translation in the torso frame.**
+- None of these change any criterion. Options 2/4 still need Dhruv, and seed 2's placement is separate.
+
+**Evidence:**
+- `docs/assets/g1_tray/cap_retreat_dev28/`: `evaluation.json` (per seed R0-R6), `measured_criteria_raw.json`,
+  `traces.png`, `inspection.jpg`, `summary.json`, the episode manifest and scripts.
+- Seed-0 episode: 364 steps; `validate_episode` passes.
+- Spark `runs/g1_tray/cap_retreat_dev28/`: trace sha256 `5a7b89f3…`, video `a08b406d…`, log `96f920001…`.
