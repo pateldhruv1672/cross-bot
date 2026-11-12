@@ -484,6 +484,12 @@ def test_r1_undeclared_clone_refused_before_any_command():
     with pytest.raises(bc.UndeclaredInstance):
         run_contract(c, bind=live)
     assert NoDecl.executed == [] and live.calls == {"execute": 0, "safe_stop": 0}
+    good = Arm(World())
+    rep = run_contract(case(), bind=good)
+    c2 = ContractCase(ROBOT, setup, {"action": "press", "target": "machine"}, EFFECTS, backend="physics", stop_ack_timeout_s=0.5)
+    with pytest.raises(bc.UndeclaredInstance):
+        run_contract(c2, bind=good)                            # a run that raised still revoked the earlier report
+    assert "not the current report" in check(rep, good)
 
 
 def test_r1_session_without_declared_kind_is_impossible():
