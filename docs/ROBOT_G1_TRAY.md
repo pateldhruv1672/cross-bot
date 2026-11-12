@@ -1340,3 +1340,79 @@ Pre-registered before the run in [PREREGISTRATION.md](assets/g1_tray/heldout_dev
 - one batch with no retries.
 
 Results follow below, once the run is done.
+
+
+### dev30 result: held-out repeatability, seeds 3-7 (one batch, evaluated with the frozen evaluator)
+
+**Release (R0-R4) 2/5. Full task (R0-R6) 2/5.**
+- Seeds 3 and 5 pass every criterion.
+- Seeds 4, 6 and 7 fail. All three fail at the same upstream step, the grasp insertion, and the unload servo stopped
+  them safely.
+- dev29's 3/3 on the tuning seeds 0-2 therefore does **not** generalise.
+- Run on Spark under a 20 GiB cap with no swap. Slot claimed and released after exit.
+- Trace sha256: trace `beb4a83a…`, video `e9361778…`, log `949ed011…`. Frozen output:
+  `evaluation_frozen.json`; post-hoc diagnosis in `evaluation.json`.
+
+| seed | release | full | R0 unload | foot lift / slip (exact) | R4 step-back | R5 place (dx, dy) | R6 spill | guard stop |
+|---|---|---|---|---|---|---|---|---|
+| 3 | **pass** | **pass** | separated 8.0 mm (clear 4.8 mm) | 0.01 / 0.01 mm | 300.6 mm | (13.9, −7.0) mm | 0.955 | none |
+| 4 | fail | fail | **abort**: contact rising 10.75 N (start 5.82 N) at 0.4 mm | n/a (no squat) | – | (13.5, −8.2) mm | **1.134** | unload abort, safe hold |
+| 5 | **pass** | **pass** | separated 9.6 mm (clear 6.0 mm) | 0.01 / 0.01 mm | 300.4 mm | (4.8, −11.4) mm | 0.977 | none |
+| 6 | fail | fail | **abort**: contact rising 11.62 N (start 5.67 N) at 1.6 mm | n/a | – | **(27.3, 10.8) mm** | **1.141** | unload abort, safe hold |
+| 7 | fail | fail | **abort**: contact rising 7.74 N (start 6.33 N) at 0.4 mm | n/a | – | (18.5, −0.5) mm | **1.174** | unload abort, safe hold |
+
+- **Passing seeds:** squat reached 73 mm in 1.42-1.46 s; drift ≤ 7.2 mm; pitch ≤ 0.53°; 0 capped ticks; no stop, contact,
+  tray motion or fall.
+- **Settle gate:** opened at 3.9-4.1 s on every seed.
+- **Foot trace:** the recorded robot (seed 3) agrees with the exact IMU+FK episode within 0.01 mm.
+- **Safe hold on seeds 4, 6 and 7:** 13.2-13.5 s; pelvis 745.9-747.1 mm; tray ≤ 0.09 mm; upright; no fall. The hands
+  kept pressing (4.7-12.0 N) because the hold does not release the preload.
+
+![dev30 traces](assets/g1_tray/heldout_dev30/traces.png)
+
+Four panels from the recorded trace:
+1. **Grasp insertion: two distinct clusters.** Every seed starts at |wrist y| ≈ 270 mm and bulges outward during the
+   insertion (`in`) motion. Seeds 3 and 5 peak near 302 mm and come back to 264-269 mm (left) and 275 mm (right). Seeds
+   4, 6 and 7 peak near 317 mm and stay at 288-290 mm, about 20 mm further outboard.
+2. **Tray tilt.** After the lift, seeds 4, 6 and 7 jump to about 9-10° and carry at 6-7°. Seeds 3 and 5 stay at 1-4°.
+3. **Unload contact.** Seeds 3 and 5 fall smoothly from 2.6 N to 0. Seeds 4, 6 and 7 start at 5.7-6.3 N and spike above
+   7.7 N within 0.4-1.6 mm, which triggers the abort.
+4. **Placement.** Seeds 3, 4, 5 and 7 are inside the ±20 mm box; seed 6 is at (27.3, 10.8) mm.
+
+![dev30 frames](assets/g1_tray/heldout_dev30/inspection.jpg)
+
+Real frames from the run video:
+- t ≈ 11 s: grasp and lift;
+- t ≈ 15 s: carry;
+- t ≈ 28 s: seeds 3 and 5 squatting while 4, 6 and 7 hold at their trays;
+- t ≈ 38 s: end.
+
+Four of the five robots are in frame. Trays and cups stay on the stands.
+
+**Post-hoc diagnosis (not tuned on, no rerun).** One grasp-insertion bifurcation explains the whole failure cluster:
+
+| | seeds 4, 6, 7 (fail) | seeds 3, 5 (pass) |
+|---|---|---|
+| hands after insertion | about 20 mm further outboard | nominal |
+| left wrist in tray frame after lift | +3.4…+4.3 mm (tray hangs about 18 mm lower on the left) | −14 mm |
+| carry tilt (median) | 6.5-7.0° | 1.9-2.4° |
+| hand slip | 18.7-21.6 mm | 10.8-11.0 mm |
+| left preload at unload | 5.5-10.5 N | 2.6 N |
+| FK-vs-privileged tray at place | 18.2-18.9 mm | 8.7-10.1 mm |
+
+**Ruled out:**
+- **Cup layout:** all seeds within about 15 mm of each other.
+- **Payload model:** the same corrected model on every seed.
+- **Stance:** tray-pelvis offsets overlap between the clusters.
+- **Pre-grasp reachability:** the left pre-grasp waypoint is 9.6-10.3 mm out of reach on every seed, passing ones included.
+
+**Hypothesis.** This is a contact-state bifurcation during the insertion: in the failing cluster the fingers end on or
+against the tray's end edge instead of fully under the floor. Which surface they touch is not yet proven. The tuned
+seeds 0-2 all happened to land in the good cluster.
+
+**Next (not run):**
+1. Check the `in` path offline for contact and geometry.
+2. Add a fail-closed check of the measured grasp before lifting (wrist-in-tray y and z, plus hand contact), which would
+   refuse to lift from the bad cluster.
+3. Make the insertion path itself robust.
+4. Any fix needs a new held-out set; seeds 3-7 are now spent for evaluation.
