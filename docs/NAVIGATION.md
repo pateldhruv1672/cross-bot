@@ -289,9 +289,13 @@ Nav2 never loads an authored map. G1's high lidar still needs near-low-obstacle 
 
 **One exploration owner:** integration PR #38 owns all goals, frontier selection and stale revisits. Do not start the
 standalone `explore_lite` goal loop alongside it. The actual upstream frontier-search library is available in the overlay
-for an adapter; that adapter is not yet implemented here. Candidate JSON on `/explore/frontiers` uses frame `world`.
-Perception returns `/perception/frontier_scores`; no-view/timeout keeps geometric candidates eligible. Rejecting a
-candidate from VLM blockage requires explicit confidence, not a bare boolean. Startup right scan sweep remains
+for an adapter; that adapter is not yet implemented here. Candidate JSON on `/go2/explore/frontiers` uses frame
+`world` and `robot_id: go2`; the Go2 executor alone consumes `/go2/perception/frontier_scores`. Scoring uses only
+Go2 keyframes, never G1 views. This preserves robot-local exploration decisions while allowing a shared navigation map.
+Read `/perception/status` at `robots.go2.healthy` to gate Go2 exploration, not the global health flag: a failing G1 stream
+must not pause Go2. Global pause/stop still override. The executor ROS adapter remains unimplemented (PR #48 interface).
+No-view/timeout keeps geometric candidates eligible. Rejecting a candidate from VLM blockage requires explicit
+confidence, not a bare boolean. Use latest scores asynchronously, never block goals on the 8 s VLM timeout. Startup right scan sweep remains
 executor-owned and collision-gated; no unconditional forward-left velocity injection near a wall.
 
 ### Verified geometry plumbing, not a completed exploration demo
