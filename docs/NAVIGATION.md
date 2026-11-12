@@ -374,7 +374,12 @@ Both guarded runs also show a real **slam_toolbox consumption stall with /scan s
 slam input age > 0.5 s), and the guard went stale. With `restamp_tf: true` and a `/scan`-only guard this would have been
 invisible. Last scan -> guard trip is 0.5 s by construction; trip -> measured stop 0.2 s in the kinematic plant (0.15 s lag).
 
-Not verified: the guard on live Isaac streams (live7 below), and the physical Go2's stock controller response to zero
+Live Isaac (docs/PILOT_INTEGRATION.md, live7/live7b, PR #38): the guard stopped the Go2 and cancelled goals six times in
+live7b, each time because L1 clouds were lost in transport between the laptop and the Spark (35.9 % of 2,249 published,
+bursts of 3.5 to 4.6 s, attributed by `scan_link_probe` against the pilot's publish log); no gap was in slam_toolbox
+consumption. live7 exposed a guard bug (one map->odom stamped ahead of the clock poisoned a max-stamp; fixed in ac1644a).
+
+Not verified: the physical Go2's stock controller response to zero
 commands (the driver holds the last Move for 1 s per Unitree's docs; collision_monitor keeps publishing zero for
 `stop_pub_timeout` 2 s). The 0.3 s control TF tolerance applies to hardware too; hardware stays gated.
 
