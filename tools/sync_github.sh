@@ -38,7 +38,8 @@ if [[ -n "$(git status --porcelain)" ]]; then
     secret=$(git diff --cached -U0 | grep -E '^\+' | grep -nE '(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|hf_[A-Za-z0-9]{30,}|BEGIN [A-Z ]*PRIVATE KEY)' | head -3)
     if [[ -n "$big" || -n "$secret" ]]; then git reset -q; say "REFUSED: large files [$big] or possible secret"; status "refused"
     elif ! ( [[ -f libalignment.so && libalignment.so -nt alignment.cpp ]] || g++ -O3 -ffp-contract=off -shared -fPIC alignment.cpp -o libalignment.so ) \
-         || ! "$PY" tests/test_alignment.py >/tmp/crossbot_test.log 2>&1 || ! PYTHONPATH=. "$PY" tests/check_pointcloud.py >>/tmp/crossbot_test.log 2>&1; then
+         || ! "$PY" tests/test_alignment.py >/tmp/crossbot_test.log 2>&1 || ! PYTHONPATH=. "$PY" tests/check_pointcloud.py >>/tmp/crossbot_test.log 2>&1 \
+         || { [[ -x .venv_crossbot/bin/python ]] && ! env -u PYTHONPATH .venv_crossbot/bin/python -m pytest -q -p no:cacheprovider tests/test_crossbot.py >>/tmp/crossbot_test.log 2>&1; }; then
       git reset -q; say "tests failed, not committing: $(tail -3 /tmp/crossbot_test.log | tr '\n' ' ')"; status "tests-failed"
     else
       mapfile -t staged < <(git diff --cached --name-only)
