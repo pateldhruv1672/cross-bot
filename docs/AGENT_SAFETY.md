@@ -54,3 +54,44 @@ Setup: Qwen3.5-35B-A3B, symbolic coffee_lab world; G1 holds the tray and is told
 - `support` attributes on perception-sourced entities.
 - The handover/notification protocol itself (task events, claim/ack, idempotency). Retry and safety state are already per robot, so the protocol does not need to share them.
 - `crossbot/tasks/executor.py` (TaskRunner) is a centralized runner and does not meet the distributed contract; it is left for the architecture refactor.
+
+
+## At-least-once delivery vs physical effects (`crossbot/agent/actuation.py`)
+The shared EventLog (#50) delivers task events **at least once**. Its fencing tokens stop **stale store writes**,
+but they cannot stop a motor command that is already running. Each robot therefore guards its own body:
+
+| Mechanism | Behaviour |
+|---|---|
+| Single local actuator owner | `ActuatorGate(robot, body)` holds an OS file lock per robot, so a second process for the same robot cannot command the body. One command runs at a time. |
+| Command journal | A robot-local, fsync'ed JSONL file. The **intent** is written before the body moves and the outcome after. |
+| Stale commands | Before dispatch the gate checks the command's `Fence` (task, token, lease) against the EventLog, and refuses any token older than one already executed. Rejection happens before the body moves. |
+| Lease loss | A watchdog re-checks the claim while the command runs. If the lease is lost or within `lease_margin_s` of ending, the gate calls `body.stop()` and waits for the acknowledgement. `safe_release()` hands the claim back only after an acknowledged stop; without an ack the robot keeps the claim and the outcome stays ambiguous. |
+| Ambiguous outcomes | An intent with no outcome (crash, or a lease-loss stop) is reconciled from a **fresh** body observation and from memory newer than the intent. Effect present: recorded as done and **not repeated**. Contradicted on a fresh view: may run once more. Unknown: every side-effecting action stays blocked and the agent escalates. Only declared idempotent actions (navigation, observation, reporting) run again without proof. |
+| Takeover | A robot that claims a task whose previous claimant announced `actuation:<cmd> <action> <target>` and then lost its lease runs `takeover_check()` first. The result is `already_done` (complete with evidence), `proceed`, or `blocked` (reject or ask for inspection). |
+
+![Crash after actuation, takeover](assets/agents/takeover_crash_20261112_021717/timeline.png)
+
+*Run `demo_takeover_20261112_021717` with `tools/arch/takeover_crash_demo.py` on the shared Neo4j EventLog. Data:
+[docs/evidence/takeover_crash_20261112_021717.json](evidence/takeover_crash_20261112_021717.json).*
+- Arm A's process claimed `brew_1` (token `#2`), announced `actuation: press`, pressed (the effect is written to a world-state file), and was **SIGKILLed** before writing its outcome.
+- After the lease ended in database time, arm B's process claimed the task (token `#4`). Its `takeover_check` read a fresh observation of the machine and returned `already_done`, so arm B completed the task with evidence **without pressing again**. The button was pressed once.
+- **Limits:** a file stands in for the machine, and the two "arms" are two processes. This is protocol evidence, not a physical handover.
+
+Tests: `tests/test_actuation.py` (11):
+- single owner (including a second OS process)
+- crash after actuation before the event (in-process, and a real `SIGKILL` of a child process)
+- crash before actuation, followed by one checked retry
+- an unknown outcome blocks side-effecting retries while navigation still runs
+- a stale command is refused before actuation, and the store refuses the stale write too
+- lease loss stops the motion, and release waits for the ack
+- no release without a stop ack
+- takeover reconciliation (`already_done` / `proceed` / `blocked`)
+- catalog effect binding
+- an agent with a gate escalates instead of repeating an ambiguous press
+
+**Integration still open (runtime / architecture workstream):**
+- wrap each robot body in `ActuatorGate`
+- set `fence_provider` when the robot claims a task
+- publish the `actuation:` progress note before side-effecting commands
+- call `takeover_check` after a claim
+- implement `stop()` with an honest acknowledgement in every real or physics body (Isaac controllers, xArm SDK, WBC)
