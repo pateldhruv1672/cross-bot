@@ -21,6 +21,13 @@ import numpy as np
 from .types import FrameRejected, ObjectObservation, RGBDFrame
 
 RESOLVED = ("matched", "new", "moved")
+# perception concept -> memory entity_type. Memory tracks "person" as a dynamic class (last-seen pose over a short
+# window, never "missing"; memory PR #35); every other concept is a static "object".
+ENTITY_TYPES = {"person": "person"}
+
+
+def entity_type_of(concept: str) -> str:
+    return ENTITY_TYPES.get(concept, "object")
 MODEL = "sam3@facebook/sam3:3c879f3+code:f92a5ef"
 
 
@@ -108,7 +115,7 @@ def ingest_frame_result(graph, frame: RGBDFrame, result: Dict[str, Any], associa
         if so is None:
             out["skipped"] += 1; continue
         out["unresolved"] += a.decision == "unresolved"
-        out["results"].append(graph.ingest_observation(so, transform=tf))
+        out["results"].append(graph.ingest_observation(so, transform=tf, entity_type=entity_type_of(o.concept)))
         out["sent"] += 1
         if eid:
             seen.append(eid)
