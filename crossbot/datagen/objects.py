@@ -21,12 +21,26 @@ PALETTE: Dict[str, Tuple[float, float, float]] = {
 HELDOUT_COLORS = ("pink", "teal")
 
 
-def asset_config(asset_id: str) -> Dict:
-    """configs/assets/<id>.json: pinned source, licence, measured geometry and fill variants (tools/assets/*_derive.py)."""
+ASSET_SCALES = (0.75, 0.80, 0.85, 0.90)     # D00864 size variants (Dhruv 2026-11-12 13:48 PT); 1.00x = frozen reference
+
+
+def scale_tag(scale: float) -> str:
+    return f"s{int(round(float(scale) * 100)):03d}"
+
+
+def asset_config(asset_id: str, scale: float = 1.0) -> Dict:
+    """configs/assets/<id>.json: pinned source, licence, measured geometry and fill variants (tools/assets/*_derive.py).
+    scale != 1: configs/assets/<id>_s<100*scale>.json, the uniformly scaled variant (tools/assets/d00864_derive.py --scale,
+    tools/assets/d00864_scale_configs.py); only the D00864 sizes in ASSET_SCALES exist."""
     import json, os, sys
     from pathlib import Path
     root = Path(__file__).resolve().parents[2]
-    cfg = json.loads((root / "configs" / "assets" / f"{asset_id.lower()}.json").read_text())
+    name = asset_id.lower() if abs(float(scale) - 1.0) < 1e-9 else f"{asset_id.lower()}_{scale_tag(scale)}"
+    p = root / "configs" / "assets" / f"{name}.json"
+    if not p.exists():
+        raise FileNotFoundError(f"no asset config for {asset_id} at scale {scale} ({p.name})")
+    cfg = json.loads(p.read_text())
+    cfg.setdefault("scale", 1.0); cfg["config_file"] = f"configs/assets/{p.name}"
     cache = os.environ.get(cfg["cache_env"]) or cfg["cache_default"]["win32" if sys.platform == "win32" else "linux"]
     cfg["cache_dir"] = str(Path(os.path.expanduser(cache)))
     return cfg
@@ -93,17 +107,22 @@ class ObjectInstance:
         return asdict(self)
 
 
-def grasp_spec(kind: str, dims: Dict[str, float]) -> Dict[str, float]:
-    """Top-down grasp: fingers close across the narrowest horizontal width, pads at `z` above the base."""
+def grasp_spec(kind: str, dims: Dict[str, float], cfg: Dict = None) -> Dict[str, float]:
+    """Top-down grasp: fingers close across the narrowest horizontal width, pads at `z` above the base.
+    cfg: scaled D00864 asset config (asset_config(id, scale)); None = the 1.00x numbers (unchanged)."""
     if kind == "lid_asset":
         # D00864 lid: grasp chosen by crossbot.datagen.lid.choose_lid_grasp (round 3: the dome, 7 deg collider taper, after
         # the cap collider fix; flange grasps v8-v13 were ejected from a 17-45 deg taper). z is the TCP height: the xArm TCP
         # is 10 mm beyond the fingertips; the band includes the 6.1 mm fingertip descent while closing on the dome.
         from crossbot.datagen.lid import choose_lid_grasp, lid_grasp_tcp_z
-        r = choose_lid_grasp(); k = r["choice"]
-        return {"width": r["options"][k]["width_m"], "z": lid_grasp_tcp_z(0.0, k), "approach": "top", "axis_yaw_free": 1.0, "grasp": k}
-    if kind == "cup_asset":           # D00864: pads on the sleeve band (z 26-78 mm), measured cone + sleeve radius
-        z = 0.062; width = 2 * (0.09749 * z + 0.02705 + 0.00114)
+        lid = (cfg or {}).get("lid_grip")
+        r = choose_lid_grasp(lid); k = r["choice"]
+        return {"width": r["options"][k]["width_m"], "z": lid_grasp_tcp_z(0.0, k, lid), "approach": "top", "axis_yaw_free": 1.0, "grasp": k}
+    if kind == "cup_asset":           # D00864: pads on the sleeve band (z 26-78 mm at 1.00x), measured cone + sleeve radius
+        if cfg is None:
+            z = 0.062; width = 2 * (0.09749 * z + 0.02705 + 0.00114)
+        else:                         # same relative height on the (scaled) sleeve band, scaled measured profile
+            c = cfg["cup"]; z = 0.062 * float(cfg.get("scale", 1.0)); width = 2 * (c["cone_k"] * z + c["cone_b"] + c["sleeve_thickness_m"])
         return {"width": width, "z": z, "approach": "top", "axis_yaw_free": 1.0}
     if kind == "cup":
         h = dims["h"]; z = 0.62 * h                                   # upper-middle of a tapered cup
@@ -120,13 +139,17 @@ def grasp_spec(kind: str, dims: Dict[str, float]) -> Dict[str, float]:
 ASSET_FAMILIES = {"d00864_cup": ("D00864", "cup"), "d00864_lid": ("D00864", "lid")}
 
 
-def asset_block(family: str, fill: str = "empty") -> Dict:
-    """Everything an episode needs to identify the asset instance exactly (id, revision, file, fill variant, payload)."""
-    aid, part = ASSET_FAMILIES[family]; cfg = asset_config(aid)
+def asset_block(family: str, fill: str = "empty", scale: float = 1.0) -> Dict:
+    """Everything an episode needs to identify the asset instance exactly (id, revision, file, fill variant, payload,
+    size variant + derived-file sha256 for scaled variants)."""
+    aid, part = ASSET_FAMILIES[family]; cfg = asset_config(aid, scale)
     from pathlib import Path
     usd = str(Path(cfg["cache_dir"]) / cfg["derived"][part]).replace("\\", "/")
     b = {"id": aid, "revision": cfg["revision"], "part": part, "usd": usd, "license": cfg["license"], "attribution": cfg["attribution"],
-         "source_usd_sha256": cfg["source_usd_sha256"], "derive_tool": cfg["derived"]["tool"]}
+         "source_usd_sha256": cfg["source_usd_sha256"], "derive_tool": cfg["derived"]["tool"],
+         "scale": float(cfg.get("scale", 1.0)), "asset_config": cfg["config_file"]}
+    if "outputs_sha256" in cfg["derived"]:
+        b["derived_usd_sha256"] = cfg["derived"]["outputs_sha256"][Path(cfg["derived"][part]).name]
     if part == "cup":
         # "dynamic" = starts empty and fills during the brew (runtime payload + baked level meshes); numbers = empty
         fv = cfg["fill_variants"]["empty" if fill == "dynamic" else fill]
@@ -135,13 +158,32 @@ def asset_block(family: str, fill: str = "empty") -> Dict:
                   "principal_inertia": fv["principal_inertia"], "liquid_model": cfg["liquid_model"], "liquid_density_kg_m3": cfg["liquid_density_kg_m3"],
                   "frame_base_z": 0.0})
     else:
-        b.update({"mass_kg": cfg["lid"]["mass_kg"], "frame_base_z": cfg["lid"]["flange_bottom_z_m"]})
+        b.update({"mass_kg": cfg["lid"]["mass_kg"], "frame_base_z": cfg["lid"]["flange_bottom_z_m"],
+                  "radial_clearance_flange_to_bead_m": cfg["lid"].get("radial_clearance_flange_to_bead_m"),
+                  "lid_model": "derived lid %s: flange slabs from measured radii + ceiling slab + dome hull; 32-sphere held model %s" % (
+                      cfg.get("scale_tag", "1.00x"), "scaled LID_LAYOUT" if abs(float(cfg.get("scale", 1.0)) - 1) > 1e-9 else "LID_LAYOUT")})
     return b
 
 
 def set_fill(o: Dict, fill: str) -> Dict:
-    """Switch an asset cup's fill variant (scene dict); mass follows the variant's payload."""
-    o["asset"] = asset_block(o["family"], fill); o["mass"] = o["asset"]["payload_mass_kg"]; return o
+    """Switch an asset cup's fill variant (scene dict); mass follows the variant's payload. Keeps the size variant."""
+    o["asset"] = asset_block(o["family"], fill, (o.get("asset") or {}).get("scale", 1.0)); o["mass"] = o["asset"]["payload_mass_kg"]; return o
+
+
+def set_scale(o: Dict, scale: float) -> Dict:
+    """Switch a D00864 cup or lid (scene dict) to a size variant: asset block, measured dims, grasp spec and mass all come
+    from the scaled config. Position (base on its support) and yaw are kept, so matched seeds stay matched across sizes."""
+    if o.get("family") not in ASSET_FAMILIES:
+        return o
+    aid, part = ASSET_FAMILIES[o["family"]]; cfg = asset_config(aid, scale)
+    fill = (o.get("asset") or {}).get("fill", "empty")
+    o["asset"] = asset_block(o["family"], fill, scale) if part == "cup" else asset_block(o["family"], "empty", scale)
+    if part == "cup":
+        c = cfg["cup"]; o["dims"] = {"top_d": c["top_d"], "bottom_d": c["bottom_d"], "h": c["h"]}; o["mass"] = o["asset"]["payload_mass_kg"]
+    else:
+        L = cfg["lid"]; o["dims"] = {"top_d": L["outer_d"], "bottom_d": L["outer_d"], "h": L["top_z_m"] - L["flange_bottom_z_m"]}; o["mass"] = L["mass_kg"]
+    o["grasp"] = grasp_spec(o["kind"], o["dims"], cfg if abs(float(scale) - 1.0) > 1e-9 else None)
+    return o
 
 
 def sample_instance(rng: np.random.Generator, family: str, oid: str, allow_colors=None, scale=(1.0, 1.0)) -> ObjectInstance:

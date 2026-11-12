@@ -15,7 +15,17 @@ files next to it:
   D00864_derived/D00864_assembly_check.usda  cup + lid in the scanned (seated) pose, for render checks only
   D00864_derived/derived_report.json   every measured / assumed number, sha256 of inputs and outputs
 
-    python tools/assets/d00864_derive.py --pkg <dir containing D00864/ and D00864-manifest.json>
+    python tools/assets/d00864_derive.py --pkg <dir containing D00864/ and D00864-manifest.json> [--scale 0.75]
+
+Scaled variants (--scale s, cup-size-variants 2026-11-12): the scanned surface is scaled UNIFORMLY by s about the cup base
+centre (frame origin) BEFORE measuring, and every measurement landmark/window below is scaled with it, so all reported
+geometry is re-measured on the scaled surface (nothing is copied from 1.00x). Rules (stated, applied consistently):
+  * scanned thicknesses (sleeve, rim bead, lid flange) scale with s (they are part of the scanned surface);
+  * the ASSUMED paper wall T_WALL stays physical (0.4 mm) and the flange collider slab floor stays 0.6 mm;
+  * full-fill headspace scales: s * 10 mm (keeps the quasi-static brim spill-proxy angle atan(headspace / r_brim) ~invariant);
+  * shell mass: the 1.00x areal density (package 20 g over the 1.00x cup+lid shell area) times the SCALED area (~s^2);
+  * liquid: measured scaled interior volume (~s^3) at 1000 kg/m3, quasi-static payload as before.
+Output: <pkg>/D00864_derived_s<100*s> (1.00x keeps D00864_derived, untouched).
 
 Pure pxr + numpy (Isaac's python.bat, usd-core or the Spark USD build).
 """
@@ -53,28 +63,31 @@ def tri_slice(V, T, z):
     return np.array(out)
 
 
-def measure(V, T, c):
-    """Profile of the scanned surface (radii about the vertical axis through c)."""
+def measure(V, T, c, s=1.0):
+    """Profile of the scanned surface (radii about the vertical axis through c). s: the surface was scaled by s about the
+    base centre; every landmark/window is scaled with it (1.00x numbers unchanged for s = 1)."""
     def rings(z):
         P = tri_slice(V, T, z); return np.hypot(P[:, 0] - c[0], P[:, 1] - c[1]) if len(P) else np.zeros(0)
-    med = lambda z, lim=0.0375: float(np.median(rings(z)[rings(z) < lim]))
+    med = lambda z, lim=0.0375 * s: float(np.median(rings(z)[rings(z) < lim]))
+    rfl = LID_SPLIT["r_flange"] * s
     # paper cone: unsleeved bands below and above the sleeve
-    zz = np.r_[np.arange(0.0105, 0.0250, 0.001), np.arange(0.0790, 0.0965, 0.001)]
+    zz = np.r_[np.arange(0.0105, 0.0250, 0.001), np.arange(0.0790, 0.0965, 0.001)] * s
     rr = np.array([med(z) for z in zz]); A = np.c_[zz, np.ones_like(zz)]
     k, b = np.linalg.lstsq(A, rr, rcond=None)[0]; res = rr - A @ [k, b]
-    sl = np.array([med(z) for z in np.arange(0.027, 0.076, 0.002)]) - (k * np.arange(0.027, 0.076, 0.002) + b)
-    base = np.array([np.median(rings(z)) for z in np.arange(0.0005, 0.009, 0.001)])
-    bead = np.array([np.percentile(rings(z)[rings(z) < LID_SPLIT["r_flange"]], 95) for z in np.arange(0.0978, 0.1000, 0.0004)])
-    fl_in = {round(z * 1000, 1): float(np.percentile(rings(z)[rings(z) > LID_SPLIT["r_flange"]], 2)) for z in np.arange(0.0935, 0.1003, 0.0005)}
-    fl_out = {round(z * 1000, 1): float(np.percentile(rings(z)[rings(z) > LID_SPLIT["r_flange"]], 99)) for z in np.arange(0.0935, 0.1003, 0.0005)}
-    axis = V[np.hypot(V[:, 0] - c[0], V[:, 1] - c[1]) < 0.02][:, 2]
+    zs_ = np.arange(0.027, 0.076, 0.002) * s
+    sl = np.array([med(z) for z in zs_]) - (k * zs_ + b)
+    base = np.array([np.median(rings(z)) for z in np.arange(0.0005, 0.009, 0.001) * s])
+    bead = np.array([np.percentile(rings(z)[rings(z) < rfl], 95) for z in np.arange(0.0978, 0.1000, 0.0004) * s])
+    fl_in = {round(z * 1000, 2): float(np.percentile(rings(z)[rings(z) > rfl], 2)) for z in np.arange(0.0935, 0.1003, 0.0005) * s}
+    fl_out = {round(z * 1000, 2): float(np.percentile(rings(z)[rings(z) > rfl], 99)) for z in np.arange(0.0935, 0.1003, 0.0005) * s}
+    axis = V[np.hypot(V[:, 0] - c[0], V[:, 1] - c[1]) < 0.02 * s][:, 2]
     floor_under = float(np.min(axis))
-    dome = {round(z * 1000, 1): float(np.percentile(rings(z), 99)) for z in np.arange(0.1015, 0.1110, 0.001)}
+    dome = {round(z * 1000, 2): float(np.percentile(rings(z), 99)) for z in np.arange(0.1015, 0.1110, 0.001) * s}
     return {"cone_k": float(k), "cone_b": float(b), "cone_rms_m": float(np.sqrt(np.mean(res ** 2))), "cone_maxres_m": float(np.abs(res).max()),
-            "half_angle_deg": float(math.degrees(math.atan(k))), "sleeve_thickness_m": float(sl.mean()), "sleeve_z_m": [0.0260, 0.0782],
+            "half_angle_deg": float(math.degrees(math.atan(k))), "sleeve_thickness_m": float(sl.mean()), "sleeve_z_m": [0.0260 * s, 0.0782 * s],
             "base_ring_r_m": [float(base.min()), float(base.max())], "floor_underside_z_m": floor_under,
-            "wall_top_z_m": 0.0972, "bead_outer_r_m": float(bead.max()), "brim_z_m": 0.1002,
-            "lid_flange_inner_r_m": fl_in, "lid_flange_outer_r_m": fl_out, "lid_flange_bottom_z_m": 0.0933, "lid_ceiling_z_m": 0.1004,
+            "wall_top_z_m": 0.0972 * s, "bead_outer_r_m": float(bead.max()), "brim_z_m": 0.1002 * s,
+            "lid_flange_inner_r_m": fl_in, "lid_flange_outer_r_m": fl_out, "lid_flange_bottom_z_m": 0.0933 * s, "lid_ceiling_z_m": 0.1004 * s,
             "lid_top_z_m": float(V[:, 2].max()), "lid_dome_r_m": dome}
 
 
@@ -198,7 +211,23 @@ def set_mass(prim, m, com, I):
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--pkg", required=True); ap.add_argument("--out", default="")
-    a = ap.parse_args(); root = Path(a.pkg); pkg = root / ASSET; out = Path(a.out) if a.out else root / f"{ASSET}_derived"; out.mkdir(parents=True, exist_ok=True)
+    ap.add_argument("--scale", type=float, default=1.0, help="uniform scale about the cup base centre (cup and lid together)")
+    a = ap.parse_args(); root = Path(a.pkg); s = float(a.scale)
+    default = f"{ASSET}_derived" if abs(s - 1.0) < 1e-9 else f"{ASSET}_derived_s{int(round(s * 100)):03d}"
+    out = Path(a.out) if a.out else root / default
+    rho_a = None
+    if abs(s - 1.0) > 1e-9:          # 1.00x areal density (package mass over the 1.00x shell area), measured, not assumed
+        ref = build(root, None, 1.0, None, write=False); rho_a = ref["areal_density_kg_m2"]
+    r = build(root, out, s, rho_a, write=True)
+    print(json.dumps({"out": str(out), "outputs": r["outputs"], "scale": s}, indent=1))
+
+
+def build(root, out, scale=1.0, rho_a=None, write=True):
+    """Derive (write=True) or only measure (write=False) at uniform scale s. rho_a: shell areal density (kg/m2); None =
+    keep the package's 20 g total (the 1.00x rule)."""
+    root = Path(root); pkg = root / ASSET; sf = float(scale)      # NOT `s`: `s` is the cup stage below
+    if write:
+        out = Path(out); out.mkdir(parents=True, exist_ok=True)
     man = json.loads((root / f"{ASSET}-manifest.json").read_text())
     assert man["revision"] == REVISION, man["revision"]
     bad = [f["path"] for f in man["files"] if sha(root / f["path"]) != f["sha256"]]
@@ -211,6 +240,7 @@ def main():
     stp = UsdGeom.PrimvarsAPI(mp).GetPrimvar("st"); st_vals = stp.Get(); st_idx = np.array(stp.GetIndices()).reshape(-1, 3)
     body = src.GetPrimAtPath("/World/part_00"); mapi = UsdPhysics.MassAPI(body)
     c = np.array([(V[:, 0].min() + V[:, 0].max()) / 2, (V[:, 1].min() + V[:, 1].max()) / 2])
+    V = np.c_[c + sf * (V[:, :2] - c), sf * V[:, 2]]          # uniform scale about the base centre (frame z = 0 at the base)
     pm = src.GetPrimAtPath("/World/part_00/PhysicsMaterials/part_00_material"); pma = UsdPhysics.MaterialAPI(pm)
     orig = {"mass_kg": float(mapi.GetMassAttr().Get()), "com_m": list(map(float, mapi.GetCenterOfMassAttr().Get())), "density": float(mapi.GetDensityAttr().Get() or 0),
             "diagonal_inertia": list(map(float, mapi.GetDiagonalInertiaAttr().Get())), "static_friction": float(pma.GetStaticFrictionAttr().Get()),
@@ -218,9 +248,10 @@ def main():
             "colliders": "146 convex hulls of the closed cup+lid solid (no interior)", "up_axis": UsdGeom.GetStageUpAxis(src),
             "meters_per_unit": UsdGeom.GetStageMetersPerUnit(src), "extent_m": [list(map(float, V.min(0))), list(map(float, V.max(0)))],
             "visual_points": int(len(V)), "visual_triangles": int(len(T))}
-    G = measure(V, T, c)
+    G = measure(V, T, c, sf)
     k, b = G["cone_k"], G["cone_b"]; rin = lambda z: k * np.asarray(z) + b - T_WALL
-    z_floor = G["floor_underside_z_m"] + T_WALL; z_brim = G["brim_z_m"]; z_full = z_brim - HEADSPACE
+    head = HEADSPACE * sf                                     # full-fill rule scales with the cup (see module doc)
+    z_floor = G["floor_underside_z_m"] + T_WALL; z_brim = G["brim_z_m"]; z_full = z_brim - head
 
     def vol(h, n=4000):
         z = np.linspace(z_floor, h, n); y = np.pi * rin(z) ** 2; return float(np.sum((y[1:] + y[:-1]) / 2 * np.diff(z)))
@@ -230,7 +261,7 @@ def main():
     z_half = (lo_ + hi_) / 2
     # ---- partition the scan into cup and lid triangles ---------------------------------------------------------
     cen = V[T].mean(1); rc = np.hypot(cen[:, 0] - c[0], cen[:, 1] - c[1])
-    is_lid = (cen[:, 2] > LID_SPLIT["z_top"]) | ((rc > LID_SPLIT["r_flange"]) & (cen[:, 2] > LID_SPLIT["z_flange"]))
+    is_lid = (cen[:, 2] > LID_SPLIT["z_top"] * sf) | ((rc > LID_SPLIT["r_flange"] * sf) & (cen[:, 2] > LID_SPLIT["z_flange"] * sf))
     def subset(mask):
         Ts = T[mask]; used = np.unique(Ts); remap = -np.ones(len(V), int); remap[used] = np.arange(len(used))
         return V[used], remap[Ts], st_idx[mask].flatten()
@@ -244,8 +275,10 @@ def main():
     # the synthesized inner wall is the same paper as the outer surface: include it in the cup shell distribution
     Pin = np.vstack([Pw, Pf]); Fin = np.vstack([Fw[:, [0, 1, 2]], Fw[:, [0, 2, 3]], Ff + len(Pw)])
     Vcs = np.vstack([Vc, Pin]); Tcs = np.vstack([Tc, Fin + len(Vc)])
-    total = orig["mass_kg"]; _, _, _, Acs = shell_props(Vcs, Tcs, 1.0)
+    _, _, _, Acs = shell_props(Vcs, Tcs, 1.0)
+    total = orig["mass_kg"] if rho_a is None else rho_a * (Acs + Al)      # 1.00x: package 20 g; scaled: 1.00x areal density x area
     m_lid = total * Al / (Acs + Al); m_cup = total - m_lid
+    areal = total / (Acs + Al)
     mc, cc, Ic, _ = shell_props(Vcs, Tcs, m_cup); mlid, clid, Ilid, _ = shell_props(Vl, Tl, m_lid)
     # ---- liquid variants ---------------------------------------------------------------------------------------
     fills = {}
@@ -260,6 +293,8 @@ def main():
         fills[name] = {"fillFraction": frac, "liquid": liq, "payload_mass_kg": m, "payload_com_m": com.tolist(),
                        "payload_inertia_about_com": I.tolist(), "principal_inertia": w.tolist(),
                        "principal_axes_quat_wxyz": [q.GetReal(), *q.GetImaginary()]}
+    if not write:
+        return {"areal_density_kg_m2": areal, "area_cup_m2": Acs, "area_lid_m2": Al, "G": G, "fills": fills}
     # ---- write the open cup ----------------------------------------------------------------------------------------
     rel_src = Path("..") / ASSET / "simready_usd" / f"{ASSET}.usd"
     cup_path = out / f"{ASSET}_cup_open.usd"; s = Usd.Stage.CreateNew(str(cup_path))
@@ -365,12 +400,13 @@ def main():
     # turned the 11 deg dome into a 32 deg cone (the hull bridges the wide ring to the dome top), so pads squeezing the
     # "dome" met a steep wedge. Ceiling slab: flat disc from the measured ceiling to the dome foot, out to the flange top;
     # dome: the scanned dome points above its foot plus the foot ring at the measured dome radius.
-    z_dome = zc_ + 0.0006
-    r_ceil = float(np.percentile(np.hypot(Vl[(Vl[:, 2] > zc_ - 0.0004) & (Vl[:, 2] < zc_ + 0.0004), 0] - c[0], Vl[(Vl[:, 2] > zc_ - 0.0004) & (Vl[:, 2] < zc_ + 0.0004), 1] - c[1]), 99))
+    z_dome = zc_ + 0.0006 * sf
+    w4 = 0.0004 * sf
+    r_ceil = float(np.percentile(np.hypot(Vl[(Vl[:, 2] > zc_ - w4) & (Vl[:, 2] < zc_ + w4), 0] - c[0], Vl[(Vl[:, 2] > zc_ - w4) & (Vl[:, 2] < zc_ + w4), 1] - c[1]), 99))
     Pc = np.vstack([ring_pts(r_ceil, zc_, 48, c), ring_pts(r_ceil, z_dome, 48, c)])
     collider(s2, "/Lid/colliders/ceiling", Pc, [[i, (i + 1) % 48, 48 + (i + 1) % 48, 48 + i] for i in range(48)])
-    dome_pts = Vl[Vl[:, 2] >= z_dome + 0.0004]; rd = np.hypot(dome_pts[:, 0] - c[0], dome_pts[:, 1] - c[1])
-    r_foot = float(np.percentile(rd[dome_pts[:, 2] < z_dome + 0.0015], 99))
+    dome_pts = Vl[Vl[:, 2] >= z_dome + 0.0004 * sf]; rd = np.hypot(dome_pts[:, 0] - c[0], dome_pts[:, 1] - c[1])
+    r_foot = float(np.percentile(rd[dome_pts[:, 2] < z_dome + 0.0015 * sf], 99))
     hull_pts = np.vstack([dome_pts[::5], ring_pts(r_foot, z_dome, 48, c)]); Fh = [[0, i, i + 1] for i in range(1, len(hull_pts) - 1)]
     collider(s2, "/Lid/colliders/dome", hull_pts, Fh)
     # 3.9 g body squeezed by ~kg-scale fingers: cap the depenetration velocity so a solver overlap cannot launch it
@@ -384,12 +420,13 @@ def main():
     asm = out / f"{ASSET}_assembly_check.usda"; s3 = Usd.Stage.CreateNew(str(asm)); UsdGeom.SetStageUpAxis(s3, UsdGeom.Tokens.z); UsdGeom.SetStageMetersPerUnit(s3, 1.0)
     s3.DefinePrim("/World", "Xform"); cp = s3.DefinePrim("/World/Cup"); cp.GetReferences().AddReference(cup_path.name)
     lp = s3.DefinePrim("/World/Lid"); lp.GetReferences().AddReference(lid_path.name); s3.GetRootLayer().Save()
-    clear_r = {z: fin[z] - G["bead_outer_r_m"] for z in fin if 97.5 <= z <= 100.0}
+    clear_r = {z: fin[z] - G["bead_outer_r_m"] for z in fin if 97.5 * sf - 1e-6 <= z <= 100.0 * sf + 1e-6}
     rep = {"asset": {"id": ASSET, "repo": REPO, "revision": REVISION, "name": meta.get("SimReady_Metadata", {}).get("asset_name"),
                      "license": "CC-BY-4.0", "attribution": "To Go Cup (D00864) by Palatial Platforms, PalatialSim/palatial-nv-asset-library, CC-BY-4.0",
                      "source_usd_sha256": sha(usd), "package_manifest_verified": True, "upstream_metadata": {k: str(v) for k, v in meta.items()}},
-           "original_physics": orig, "geometry": G, "assumptions": {"wall_thickness_m": T_WALL, "headspace_full_m": HEADSPACE, "liquid_density_kg_m3": RHO_LIQUID,
-                                                                     "mass_split": "package total 20 g kept; split cup/lid by scanned surface area (equal areal density)",
+           "original_physics": orig, "geometry": G, "assumptions": {"wall_thickness_m": T_WALL, "headspace_full_m": head, "liquid_density_kg_m3": RHO_LIQUID,
+                                                                     "mass_split": ("package total 20 g kept; split cup/lid by scanned surface area (equal areal density)" if rho_a is None else
+                                                                                    "1.00x areal density %.5f kg/m2 (package 20 g / 1.00x shell area) x scaled shell area; split cup/lid by area" % areal),
                                                                      "liquid_model": LIQUID_MODEL,
                                                                      "lid_retention": "slip fit, gravity only; the scan has no snap undercut, so a real lid's snap retention is NOT modelled"},
            "interior": {"floor_z_m": z_floor, "brim_z_m": z_brim, "inner_radius_floor_m": float(rin(z_floor)), "inner_radius_brim_m": float(rin(z_brim)),
@@ -402,10 +439,16 @@ def main():
                              "stability": "PhysX defaults (no PhysX API overrides; round-4 fixtures showed the depenetration cap weakens the thin-slab fit)",
                              "radial_clearance_flange_to_bead_m": clear_r, "flange_lead_in_inner_r_m": {"bottom": fin[min(fin)], "at_bead": min(clear_r.values()) + G["bead_outer_r_m"]}}},
            "fill_variants": fills,
+           "scale": {"factor": sf, "about": "cup base centre (frame origin), uniform x/y/z, cup and lid together",
+                     "scanned_thickness_rule": "sleeve, rim bead and lid flange are scanned surface: they scale with s",
+                     "assumed_wall_rule": "paper wall T_WALL %.4f m physical (not scaled); flange collider slab floor 0.6 mm physical" % T_WALL,
+                     "headspace_rule": "full = brim - s x 10 mm (%.4f m)" % head, "areal_density_kg_m2": areal,
+                     "shell_area_m2": {"cup_incl_synth_inner": Acs, "lid": Al}, "total_shell_mass_kg": total},
            "outputs": {}}
     for p in (cup_path, lid_path, asm):
         rep["outputs"][p.name] = sha(p)
-    (out / "derived_report.json").write_text(json.dumps(rep, indent=1, default=float)); print(json.dumps({"out": str(out), "outputs": rep["outputs"]}, indent=1))
+    (out / "derived_report.json").write_text(json.dumps(rep, indent=1, default=float))
+    return rep
 
 
 if __name__ == "__main__":

@@ -51,11 +51,17 @@ def finger_closure(width_m: float) -> Dict:
 TAPER_DEG = {"flange": 17.0, "dome": 7.0}
 
 
-def choose_lid_grasp(lid: Dict = LID, arm_drop_m: float = 0.0) -> Dict:
+def lid_dims(scale: float = 1.0) -> Dict:
+    """LID grip dims of a uniformly scaled D00864 lid (the derived surface is an exact uniform scale of the scan)."""
+    return {k: v * float(scale) for k, v in LID.items()}
+
+
+def choose_lid_grasp(lid: Dict = None, arm_drop_m: float = 0.0) -> Dict:
     """Pre-close fingertip band (above the lid base) per candidate so that after the closing arc (and an optional arm drop;
     0 since the pre-close check measures the settled TCP, lid_v12/v13: drop 0.2 mm) the tips keep off the table/flange and
-    keep >= 2 mm (flange) / 3 mm (dome) of contact. Choice: smallest contact taper among options with positive margins."""
-    opts = {}
+    keep >= 2 mm (flange) / 3 mm (dome) of contact. Choice: smallest contact taper among options with positive margins.
+    lid: grip dims (default the 1.00x LID); margins and taper limits are physical and do not scale."""
+    lid = lid or LID; opts = {}
     f = finger_closure(lid["flange_outer_bottom_d"])
     c_lo, c_hi = 0.0005, lid["flange_top_z"] - 0.002
     lo, hi = c_lo + f["tip_descent_m"] + arm_drop_m, c_hi + f["tip_descent_m"]
@@ -73,9 +79,9 @@ def choose_lid_grasp(lid: Dict = LID, arm_drop_m: float = 0.0) -> Dict:
     return {"choice": best, "options": opts}
 
 
-def lid_grasp_tcp_z(lid_base_z: float, option: Optional[str] = None) -> float:
+def lid_grasp_tcp_z(lid_base_z: float, option: Optional[str] = None, lid: Dict = None) -> float:
     """TCP height for the chosen lid grasp: fingertips at the centre of its pre-close band (tips 10 mm above the TCP)."""
-    r = choose_lid_grasp(); k = option or r["choice"]; band = r["options"][k]["tip_band_m"]
+    r = choose_lid_grasp(lid); k = option or r["choice"]; band = r["options"][k]["tip_band_m"]
     return float(lid_base_z + 0.5 * (band[0] + band[1]) - TCP_BEYOND_TIP_M)
 
 
@@ -107,10 +113,11 @@ def grasp_ready(measured_tcp, target_tcp, lid_base_z: float, lateral_tol: float,
 SEAT_PLANE_Z = 0.0965       # flange/bead contact height in the shared cup/lid frame (bead 97.2-100.2, flange 93.3-100.4 mm)
 
 
-def seat_plane_offset(cup_pos, cup_quat, lid_pos, lid_quat, axis_xy=(6.2e-5, -3.365e-4), z_plane: float = SEAT_PLANE_Z) -> Dict:
+def seat_plane_offset(cup_pos, cup_quat, lid_pos, lid_quat, axis_xy=(6.2e-5, -3.365e-4), z_plane: float = None) -> Dict:
     """Where the lid's axis point at the seat plane sits relative to the cup's, in the cup frame. The verifier's xy is
     measured at the shared frame ORIGIN (cup base, 96.5 mm below the seat), where a small tilt adds ~1.7 mm per degree:
     lid_v16 1.48 mm at the origin = 0.19 mm at the seat with 0.62 deg tilt."""
+    z_plane = SEAT_PLANE_Z if z_plane is None else z_plane          # scaled lids pass SEAT_PLANE_Z * scale
     Rc = _R(cup_quat); Rl = _R(lid_quat); p = Rc.T @ (np.asarray(lid_pos, float) - np.asarray(cup_pos, float)); R = Rc.T @ Rl
     a = np.array([axis_xy[0], axis_xy[1], z_plane]); q = R @ a + p
     return {"xy_m": float(np.hypot(*(q[:2] - a[:2]))), "dz_m": float(q[2] - z_plane), "origin_xy_m": float(np.hypot(*p[:2])),

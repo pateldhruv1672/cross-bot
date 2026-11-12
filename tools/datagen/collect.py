@@ -577,7 +577,7 @@ def _other_held(ep, side):
     if h_.get("kind") == "cup":
         p = T.body_pose(ep.obj_path); return np.asarray(HS.spheres_world(HS.cup_spheres(ACFG, HELD_LAYOUT), p["pos"], p["quat"])).tolist()
     if h_.get("kind") == "lid":
-        p = T.body_pose(ep.lid_path); return np.asarray(HS.spheres_world(HS.lid_spheres(LID_FRAME_BASE), p["pos"], p["quat"])).tolist()
+        p = T.body_pose(ep.lid_path); return np.asarray(HS.spheres_world(HS.lid_spheres(LID_FRAME_BASE, LID_SPHERE_LAYOUT), p["pos"], p["quat"])).tolist()
     raise ValueError(f"other arm holds an unmodelled object type {h_.get('kind')!r}: refusing to plan")
 
 
@@ -871,6 +871,10 @@ def run_make_coffee(ep):
 
 BREW_TARGET_FRACTION = 1.0    # one_cup brews to the cup's usable full volume (no brew volume in the station model; assumption)
 LID_FRAME_BASE = 0.0933       # derived lid file: flange bottom above the (cup) frame origin
+# size variants (cup-size-variants): multitable.py installs the scaled values per table/episode; defaults = 1.00x
+LID_GRIP = None                # crossbot.datagen.lid grip dims (None = lid.LID, 1.00x)
+LID_SPHERE_LAYOUT = None       # held-lid sphere layout (None = held_spheres.LID_LAYOUT, 1.00x)
+LID_SEAT_PLANE_Z = None        # seat-plane height for the reported seat_plane_offset (None = lid.SEAT_PLANE_Z, 1.00x)
 LID_ALIGN_ABOVE_M = 0.022  # align the lid this far above the seat (was 15 mm in lid_v16): at 15 mm the skirt is only 0.6 mm
                            # above the padded cup box, so no held-lid model can be checked there (round 6, docs section 9)
 LID_SEAT_DEPTH_TOL_M = 0.001   # seat contact: lid base may reach at most 1 mm below its scanned seated height
@@ -929,7 +933,7 @@ def run_lid_close(ep, cup_o, side):
     lid_o, _ = _lid_now(ep); cup_now = _obj_now(ep, cup_o); base_z = lid_o["pos"][2]
     cup_box = W.object_box(cup_now, name="cup")
     others = [W.object_box(x) for x in ep.sc["objects"] if x.get("role") == "distractor"]
-    gc_ = LIDM.choose_lid_grasp()
+    gc_ = LIDM.choose_lid_grasp(LID_GRIP)
     out = {"ok": False, "arm": side, "grasp": gc_["choice"], "grasp_choice": gc_}
     band = gc_["options"][gc_["choice"]]["tip_band_m"]; lat_tol = 0.0025
 
@@ -998,7 +1002,7 @@ def run_lid_close(ep, cup_o, side):
         """Held lid: explicit 32-sphere model on the lid body pose (crossbot.datagen.held_spheres.lid_spheres);
         contact = 'table' (lift off the table) or 'seat' (onto the cup) adds the whitelisted support + contact band."""
         lo, lp_ = _lid_now(ep); lb = W.object_box(lo, name="carried"); lb["pos"] = [lo["pos"][0], lo["pos"][1], lo["pos"][2] + lb["dims"][2] / 2]
-        m = {"box": lb, "spheres": HS.spheres_world(HS.lid_spheres(LID_FRAME_BASE), lp_["pos"], lp_["quat"])}
+        m = {"box": lb, "spheres": HS.spheres_world(HS.lid_spheres(LID_FRAME_BASE, LID_SPHERE_LAYOUT), lp_["pos"], lp_["quat"])}
         base = HS.lid_base_point(lp_["pos"], lp_["quat"], LID_FRAME_BASE)
         if contact == "table":
             names, c = place_contact(obs_l, base[:2], base[2], base)
@@ -1080,7 +1084,7 @@ def run_lid_close(ep, cup_o, side):
     ok = _seated(after) and _seated(later) and drift <= 0.5 and success.tilt_deg(cup_c["quat"]) < 5.0 and min(gap.values()) > 0.03
     ep.lid_state = "verified_closed" if ok else "failed"
     cp_, lp_ = T.body_pose(ep.obj_path), T.body_pose(ep.lid_path)
-    sp_ = LIDM.seat_plane_offset(cp_["pos"], cp_["quat"], lp_["pos"], lp_["quat"])      # reported only; pass/fail unchanged
+    sp_ = LIDM.seat_plane_offset(cp_["pos"], cp_["quat"], lp_["pos"], lp_["quat"], z_plane=LID_SEAT_PLANE_Z)      # reported only; pass/fail unchanged
     evidence = {"relation_after_release": after, "relation_after_1p5s": later, "drift_mm": round(drift, 2), "tolerance": LID_SEAT_TOL,
                 "seat_plane_after_1p5s_mm": {"xy": round(sp_["xy_m"] * 1000, 2), "dz": round(sp_["dz_m"] * 1000, 2), "origin_xy": round(sp_["origin_xy_m"] * 1000, 2),
                                              "tilt_deg": round(sp_["tilt_deg"], 2), "note": "xy at the flange/bead plane (96.5 mm); the verifier's xy is at the frame origin"},
