@@ -31,6 +31,11 @@ HEADSPACE = 0.010          # "full" = brim (top of the rolled rim bead) minus 10
 RHO_LIQUID = 1000.0        # kg/m3, brewed coffee ~ water at serving temperature (0.99-1.00 g/ml)
 LID_SPLIT = {"z_top": 0.10035, "r_flange": 0.0380, "z_flange": 0.0930}   # scan partition (see measure())
 N_SEG = 32                 # wall / flange slabs around the axis
+MAX_DEPEN_VEL = None       # lid maxDepenetrationVelocity (m/s); None = no PhysX override. Round 4 fixtures (spawned lid fit /
+                           # lateral retention, docs section 7): no PhysX API (round-3 physics) 5/5 + no dislodge to 2 N;
+                           # all APIs + 0.1 m/s cap 0/5 (lids embedded 3.8-6 mm); no offsets + 0.1: 0/5; no cap + 32/4
+                           # iterations 2/5; cap 1.0 only: 4/5 but dislodged at 0.2 N. The thin-slab colliders rely on
+                           # depenetration, so the cap weakens the flange/bead contact: not used.
 LIQUID_MODEL = ("quasi-static rigid payload: the coffee is a visual body plus mass/COM/inertia added to the cup rigid "
                 "body; no fluid simulation, no sloshing, no spilling. Tilt and headspace are only a spill PROXY.")
 
@@ -170,18 +175,17 @@ def apply_physx(prim, api_name):
 
 
 def physics_material(stage, path, sf, df, rest):
-    mat = UsdShade.Material.Define(stage, path); api = UsdPhysics.MaterialAPI.Apply(mat.GetPrim()); apply_physx(mat.GetPrim(), "PhysxMaterialAPI")
+    mat = UsdShade.Material.Define(stage, path); api = UsdPhysics.MaterialAPI.Apply(mat.GetPrim())
     api.CreateStaticFrictionAttr(sf); api.CreateDynamicFrictionAttr(df); api.CreateRestitutionAttr(rest)
-    mat.GetPrim().CreateAttribute("physxMaterial:frictionCombineMode", Sdf.ValueTypeNames.Token).Set("average")
     return mat
 
 
 def collider(stage, path, P, F):
     m = write_mesh(stage, path, P, F, purpose="guide")
     UsdPhysics.CollisionAPI.Apply(m.GetPrim()); UsdPhysics.MeshCollisionAPI.Apply(m.GetPrim()).CreateApproximationAttr("convexHull")
-    apply_physx(m.GetPrim(), "PhysxCollisionAPI")
-    m.GetPrim().CreateAttribute("physxCollision:contactOffset", Sdf.ValueTypeNames.Float).Set(0.002)
-    m.GetPrim().CreateAttribute("physxCollision:restOffset", Sdf.ValueTypeNames.Float).Set(0.0)
+    # No explicit contact/rest offset: round-4 check_v3 showed that APPLYING the 2 mm contact offset (authored but ignored
+    # in rounds 1-3) lets the falling lid pass the 1.2-1.4 mm bead/flange slabs (spawned fit 0/5, was 5/5 with PhysX's
+    # default offsets). The fixture-validated default stays.
     return m
 
 
@@ -264,8 +268,7 @@ def main():
     s.GetRootLayer().customLayerData = {"crossbot_derived": {"source": f"{REPO}@{REVISION}/{ASSET}", "source_usd_sha256": sha(usd),
                                          "tool": "tools/assets/d00864_derive.py", "license": "CC-BY-4.0", "attribution": "To Go Cup (D00864), Palatial Platforms, CC-BY-4.0",
                                          "part": "open cup body (lid removed); interior synthesized", "liquid_model": LIQUID_MODEL}}
-    UsdPhysics.RigidBodyAPI.Apply(rootp); apply_physx(rootp, "PhysxRigidBodyAPI")
-    rootp.CreateAttribute("physxRigidBody:solverPositionIterationCount", Sdf.ValueTypeNames.Int).Set(16)
+    UsdPhysics.RigidBodyAPI.Apply(rootp)        # no PhysX API overrides on the cup (fixture-validated defaults)
     looks = s.DefinePrim("/Cup/Looks", "Scope"); scanned = s.DefinePrim("/Cup/Looks/Scanned", "Material")
     scanned.GetReferences().AddReference(str(rel_src).replace("\\", "/"), "/World/Looks/SharedTextureMaterial")
     paper = preview_material(s, "/Cup/Looks/PaperInside", (0.86, 0.85, 0.82), 0.7)
@@ -339,8 +342,9 @@ def main():
                                           "tool": "tools/assets/d00864_derive.py", "license": "CC-BY-4.0", "attribution": "To Go Cup (D00864), Palatial Platforms, CC-BY-4.0",
                                           "part": "lid split from the scan in its seated pose (frame = cup frame); underside synthesized",
                                           "retention_model": "slip fit: no snap undercut in the scan; held only by gravity and the flange (measured radial clearance)"}}
-    UsdPhysics.RigidBodyAPI.Apply(lr); apply_physx(lr, "PhysxRigidBodyAPI")
-    lr.CreateAttribute("physxRigidBody:solverPositionIterationCount", Sdf.ValueTypeNames.Int).Set(16)
+    UsdPhysics.RigidBodyAPI.Apply(lr)
+    if MAX_DEPEN_VEL is not None:
+        apply_physx(lr, "PhysxRigidBodyAPI")
     s2.DefinePrim("/Lid/Looks", "Scope"); sc2 = s2.DefinePrim("/Lid/Looks/Scanned", "Material")
     sc2.GetReferences().AddReference(str(rel_src).replace("\\", "/"), "/World/Looks/SharedTextureMaterial")
     under = preview_material(s2, "/Lid/Looks/Underside", (0.05, 0.05, 0.055), 0.4)
@@ -369,11 +373,10 @@ def main():
     r_foot = float(np.percentile(rd[dome_pts[:, 2] < z_dome + 0.0015], 99))
     hull_pts = np.vstack([dome_pts[::5], ring_pts(r_foot, z_dome, 48, c)]); Fh = [[0, i, i + 1] for i in range(1, len(hull_pts) - 1)]
     collider(s2, "/Lid/colliders/dome", hull_pts, Fh)
-    lr.CreateAttribute("physxRigidBody:solverPositionIterationCount", Sdf.ValueTypeNames.Int).Set(32)
-    lr.CreateAttribute("physxRigidBody:solverVelocityIterationCount", Sdf.ValueTypeNames.Int).Set(4)
     # 3.9 g body squeezed by ~kg-scale fingers: cap the depenetration velocity so a solver overlap cannot launch it
     # (lid_v5/v6/v12/v13 ejections at metres per frame). Stability setting, not a friction change.
-    lr.CreateAttribute("physxRigidBody:maxDepenetrationVelocity", Sdf.ValueTypeNames.Float).Set(0.1)
+    if MAX_DEPEN_VEL is not None:
+        lr.CreateAttribute("physxRigidBody:maxDepenetrationVelocity", Sdf.ValueTypeNames.Float).Set(MAX_DEPEN_VEL)
     lmat = physics_material(s2, "/Lid/PhysicsMaterial", orig["static_friction"], orig["dynamic_friction"], orig["restitution"])
     UsdShade.MaterialBindingAPI.Apply(lr).Bind(lmat, UsdShade.Tokens.weakerThanDescendants, "physics")
     wl = set_mass(lr, mlid, clid, Ilid); s2.GetRootLayer().Save()
@@ -396,7 +399,7 @@ def main():
                              "collider_model": "open container: %d wall slabs (base ring, paper, sleeve, upper paper, bead) + floor slab; nothing spans the mouth" % (kc - 1)},
                      "lid": {"mass_kg": mlid, "com_m": clid.tolist(), "inertia_about_com": Ilid.tolist(), "principal_inertia": wl.tolist(), "visual_triangles": int(len(Tl)),
                              "collider_model": "flange slabs from the measured inner/outer flange radii per 0.5 mm + a flat ceiling slab (measured ceiling to the dome foot) + a dome hull (scanned dome points + foot ring)",
-                             "stability": "solver iterations 32/4, maxDepenetrationVelocity 0.1 m/s (light body)",
+                             "stability": "PhysX defaults (no PhysX API overrides; round-4 fixtures showed the depenetration cap weakens the thin-slab fit)",
                              "radial_clearance_flange_to_bead_m": clear_r, "flange_lead_in_inner_r_m": {"bottom": fin[min(fin)], "at_bead": min(clear_r.values()) + G["bead_outer_r_m"]}}},
            "fill_variants": fills,
            "outputs": {}}

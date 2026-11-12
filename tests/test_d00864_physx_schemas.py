@@ -33,10 +33,11 @@ def test_every_physx_attribute_has_its_api_applied(part):
                     n += 1
                     if api not in authored_apis(p):
                         bad.append((str(p.GetPath()), a.GetName()))
-    assert n > 0 and not bad, bad[:5]
+    assert not bad, bad[:5]
 
 
-def test_lid_depenetration_cap_authored_on_an_applied_api():
+def test_lid_has_no_unvalidated_physx_overrides():
+    """Round-4 fixtures: the depenetration cap / iteration / offset overrides degraded the fit, so none are authored."""
     st = Usd.Stage.Open(str(D / CFG["derived"]["lid"])); lid = st.GetPrimAtPath("/Lid")
-    assert "PhysxRigidBodyAPI" in authored_apis(lid)
-    assert abs(lid.GetAttribute("physxRigidBody:maxDepenetrationVelocity").Get() - 0.1) < 1e-6
+    assert not lid.GetAttribute("physxRigidBody:maxDepenetrationVelocity").HasAuthoredValue()
+    assert "PhysxRigidBodyAPI" not in authored_apis(lid)

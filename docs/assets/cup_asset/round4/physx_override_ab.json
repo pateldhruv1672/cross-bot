@@ -1,0 +1,318 @@
+{
+ "v3": {
+  "seated": 0,
+  "fit": [
+   {
+    "spawn_lateral_offset_mm": 0.0,
+    "lid_rel_cup_mm": [
+     -11.57,
+     10.42,
+     -17.59
+    ],
+    "tilt_deg": 8.48,
+    "seated": false
+   },
+   {
+    "spawn_lateral_offset_mm": 1.0,
+    "lid_rel_cup_mm": [
+     -11.1,
+     -17.73,
+     -8.73
+    ],
+    "tilt_deg": 11.26,
+    "seated": false
+   },
+   {
+    "spawn_lateral_offset_mm": 2.0,
+    "lid_rel_cup_mm": [
+     -14.93,
+     23.23,
+     -13.5
+    ],
+    "tilt_deg": 15.55,
+    "seated": false
+   },
+   {
+    "spawn_lateral_offset_mm": 3.0,
+    "lid_rel_cup_mm": [
+     -12.3,
+     -6.66,
+     -4.86
+    ],
+    "tilt_deg": 7.13,
+    "seated": false
+   },
+   {
+    "spawn_lateral_offset_mm": 4.0,
+    "lid_rel_cup_mm": [
+     -13.51,
+     -5.98,
+     -4.67
+    ],
+    "tilt_deg": 7.65,
+    "seated": false
+   }
+  ],
+  "dislodged_at_N": null,
+  "ramp_last": null
+ },
+ "v4": {
+  "seated": 0,
+  "fit": [
+   {
+    "spawn_lateral_offset_mm": 0.0,
+    "lid_rel_cup_mm": [
+     9.96,
+     10.44,
+     -5.98
+    ],
+    "tilt_deg": 7.41,
+    "seated": false
+   },
+   {
+    "spawn_lateral_offset_mm": 1.0,
+    "lid_rel_cup_mm": [
+     0.45,
+     0.05,
+     -3.79
+    ],
+    "tilt_deg": 0.1,
+    "seated": false
+   },
+   {
+    "spawn_lateral_offset_mm": 2.0,
+    "lid_rel_cup_mm": [
+     -13.38,
+     -0.48,
+     -4.42
+    ],
+    "tilt_deg": 6.82,
+    "seated": false
+   },
+   {
+    "spawn_lateral_offset_mm": 3.0,
+    "lid_rel_cup_mm": [
+     0.96,
+     3.02,
+     -3.9
+    ],
+    "tilt_deg": 1.16,
+    "seated": false
+   },
+   {
+    "spawn_lateral_offset_mm": 4.0,
+    "lid_rel_cup_mm": [
+     -8.39,
+     0.79,
+     3.96
+    ],
+    "tilt_deg": 6.65,
+    "seated": false
+   }
+  ],
+  "dislodged_at_N": null,
+  "ramp_last": null
+ },
+ "v5": {
+  "seated": 2,
+  "fit": [
+   {
+    "spawn_lateral_offset_mm": 0.0,
+    "lid_rel_cup_mm": [
+     0.28,
+     -6.53,
+     -0.59
+    ],
+    "tilt_deg": 3.69,
+    "seated": false
+   },
+   {
+    "spawn_lateral_offset_mm": 1.0,
+    "lid_rel_cup_mm": [
+     0.13,
+     -0.1,
+     -0.43
+    ],
+    "tilt_deg": 0.42,
+    "seated": true
+   },
+   {
+    "spawn_lateral_offset_mm": 2.0,
+    "lid_rel_cup_mm": [
+     -6.19,
+     0.75,
+     2.23
+    ],
+    "tilt_deg": 4.21,
+    "seated": false
+   },
+   {
+    "spawn_lateral_offset_mm": 3.0,
+    "lid_rel_cup_mm": [
+     -6.51,
+     0.66,
+     2.63
+    ],
+    "tilt_deg": 4.7,
+    "seated": false
+   },
+   {
+    "spawn_lateral_offset_mm": 4.0,
+    "lid_rel_cup_mm": [
+     0.82,
+     -0.41,
+     -0.26
+    ],
+    "tilt_deg": 0.44,
+    "seated": true
+   }
+  ],
+  "dislodged_at_N": null,
+  "ramp_last": {
+   "force_N": 2.0,
+   "lid_displacement_mm": [
+    -0.36,
+    -0.22,
+    -0.01
+   ],
+   "tilt_deg": 0.23
+  }
+ },
+ "v6": {
+  "seated": 4,
+  "fit": [
+   {
+    "spawn_lateral_offset_mm": 0.0,
+    "lid_rel_cup_mm": [
+     0.0,
+     0.43,
+     -0.82
+    ],
+    "tilt_deg": 0.24,
+    "seated": true
+   },
+   {
+    "spawn_lateral_offset_mm": 1.0,
+    "lid_rel_cup_mm": [
+     -8.27,
+     0.72,
+     -0.27
+    ],
+    "tilt_deg": 4.92,
+    "seated": false
+   },
+   {
+    "spawn_lateral_offset_mm": 2.0,
+    "lid_rel_cup_mm": [
+     0.51,
+     0.46,
+     -0.84
+    ],
+    "tilt_deg": 0.26,
+    "seated": true
+   },
+   {
+    "spawn_lateral_offset_mm": 3.0,
+    "lid_rel_cup_mm": [
+     0.22,
+     0.12,
+     -0.68
+    ],
+    "tilt_deg": 0.03,
+    "seated": true
+   },
+   {
+    "spawn_lateral_offset_mm": 4.0,
+    "lid_rel_cup_mm": [
+     0.04,
+     1.24,
+     -0.74
+    ],
+    "tilt_deg": 0.2,
+    "seated": true
+   }
+  ],
+  "dislodged_at_N": 0.2,
+  "ramp_last": {
+   "force_N": 0.2,
+   "lid_displacement_mm": [
+    -7.98,
+    -0.55,
+    2.03
+   ],
+   "tilt_deg": 4.15
+  }
+ },
+ "v7": {
+  "seated": 5,
+  "fit": [
+   {
+    "spawn_lateral_offset_mm": 0.0,
+    "lid_rel_cup_mm": [
+     -0.06,
+     0.44,
+     -0.82
+    ],
+    "tilt_deg": 0.25,
+    "seated": true
+   },
+   {
+    "spawn_lateral_offset_mm": 1.0,
+    "lid_rel_cup_mm": [
+     0.4,
+     0.42,
+     -0.83
+    ],
+    "tilt_deg": 0.26,
+    "seated": true
+   },
+   {
+    "spawn_lateral_offset_mm": 2.0,
+    "lid_rel_cup_mm": [
+     0.32,
+     0.57,
+     -0.83
+    ],
+    "tilt_deg": 0.26,
+    "seated": true
+   },
+   {
+    "spawn_lateral_offset_mm": 3.0,
+    "lid_rel_cup_mm": [
+     0.41,
+     -0.1,
+     -0.64
+    ],
+    "tilt_deg": 0.07,
+    "seated": true
+   },
+   {
+    "spawn_lateral_offset_mm": 4.0,
+    "lid_rel_cup_mm": [
+     0.3,
+     0.24,
+     -0.68
+    ],
+    "tilt_deg": 0.04,
+    "seated": true
+   }
+  ],
+  "dislodged_at_N": null,
+  "ramp_last": {
+   "force_N": 2.0,
+   "lid_displacement_mm": [
+    -1.2,
+    -0.99,
+    -0.19
+   ],
+   "tilt_deg": 0.43
+  }
+ },
+ "config": {
+  "v3": "all PhysX APIs applied (rigid body 32/4 iterations + 0.1 m/s cap on lid, 16 on cup; collision offsets 2/0 mm; material combine)",
+  "v4": "v3 minus collision offsets",
+  "v5": "v4 minus depenetration cap",
+  "v6": "only lid cap 1.0 m/s (no iterations/material/cup API)",
+  "v7": "no PhysX overrides (= round-3 physics) -> chosen"
+ }
+}

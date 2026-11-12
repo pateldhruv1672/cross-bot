@@ -259,3 +259,68 @@ step 105; at 108 the lid is gone).
 **Not done:** no lid closure, therefore no complete serving run (step 4 gated). Untried next options: a slower, time-scaled
 carry (bounded acceleration) with a larger hold lead (e.g. 0.03 rad) now that the lid lifts; contact patches wider than the
 current two lines; making the maxDepenetrationVelocity cap actually apply (the v15 blow-up shows it did not bound the escape).
+
+## 7. Round 4 (coordinator package 2026-11-12, third): first verified lid closure; serving run failed at the spout
+
+### 7a. GPU-overlap screen (laptop GPU rule, 07:40)
+Round-3 Isaac logs (brew_check_v1, asset_check_v2, lid_v13-v15, 07:28-07:41) contain **no** GPU out-of-memory, Vulkan or
+device-lost lines (the only "OOM" matches were the extension name `omni.kit.widget.zoombar`); error lines are the same two
+baseline physics-schema messages as in pre-overlap runs (lid_v8, 06:22). A second laptop Isaac (Go2, slot 2) was probably
+running during brew_check_v1/lid_v13 (one kit process present before my launch at ~07:28). Rule result: no frames or runs
+voided. Round-4 launches were made only with the laptop GPU idle (nvidia-smi 14 MiB, no kit process).
+
+### 7b. Offline (tests: test_lid_handling.py, test_lid_close_logic.py, test_datagen_serving.py, test_d00864_physx_schemas.py)
+- **Carry limits** from the lid_v15 trace: the lid stayed at 1.1-1.2 deg to the tool axis up to v_xy 0.46 m/s, a_xy 2.5 m/s2
+  and 33 deg/s tool rotation, and escaped in the frame with 0.56 m/s and 69 deg/s. `CARRY_LIMITS` v 0.15 m/s, a 0.5 m/s2,
+  10 deg/s; `held_follow` time-scales every held motion uniformly from the planner FK.
+- **Hold lead** bounded from lid_v13 (wedge push N tan(taper) <= 50 % of v13's at >= 17 deg): <= 0.0249 rad on the 7 deg
+  dome; used 0.02 rad (lid_v15: 0.01) on top of the measured contact angle.
+- **Lid staging**: 0.11-0.15 m from the handover spot, -60..0 deg from +x (arm B side, off the cup's path from the spout);
+  73/73 sampled scenes, median 0.13 m (was 0.17 m).
+- **Why maxDepenetrationVelocity did not apply:** the derive tool authored `physxRigidBody:*`, `physxCollision:*` and
+  `physxMaterial:*` attributes without applying `PhysxRigidBodyAPI` / `PhysxCollisionAPI` / `PhysxMaterialAPI` (usd-core has
+  no PhysxSchema), so PhysX ignored them in rounds 1-3. Fixture `tools/assets/lid_depen_check.py` (lid 4 mm in a table):
+  with the API applied the overlap resolved at <= 0.85 mm per frame (the 0.1 m/s cap); with the token removed it resolved
+  within the first frame. [report](../assets/cup_asset/round4/lid_depen_check_v1.json)
+- **But applying the overrides broke the fit** (spawned-lid fixture, [A/B](../assets/cup_asset/round4/physx_override_ab.json)):
+  all APIs + cap 0.1 m/s 0/5 seated (lids embedded 3.8-6 mm in the rim); without collision offsets 0/5; without the cap
+  (32/4 iterations) 2/5; cap 1.0 m/s only 4/5 but dislodged at 0.2 N lateral; **no overrides (round-3 physics) 5/5, no
+  dislodge to 2 N** (identical numbers to check_v2). The thin-slab rim/flange colliders rely on depenetration, so the cap
+  weakens the contact. **The derived assets now author no PhysX overrides** (`MAX_DEPEN_VEL = None`; the tool applies the
+  API whenever one is set, and a test checks no physx attribute is authored without its API).
+
+### 7c. Lid trials: **1 of 1, stopped at the first verified closure** (cap 3)
+`lid_v16` (`--variant handover_to_tray --indices 0-0 --lid-only`, full cup at the handover spot, lid staged 0.13 m away):
+
+| | |
+|---|---|
+| pre-grasp offset (steady state) | (-1.6, -1.9, +4.5) mm; insert check lateral 1.23 mm, tips 16.4 mm (band 14.3-21.2) |
+| close / hold | TCP drop 0.5 mm; hold target held (g 0.297 = contact + 0.02 rad) |
+| lift / carry | lid rose 54.7 mm; time scaling s = 2.1 / 4.5 / 2.1 / 1.8 (lift, carry, align, seat), scaled peaks <= 0.15 m/s, <= 0.5 m/s2, <= 9.1 deg/s; carry plan with the 9-sphere attached lid (16 slots) |
+| align | lid over cup at 15 mm: xy 0.47 mm, tilt 0.44 deg |
+| seat (before release) | z +1.41 mm, xy 5.48 mm, tilt 3.88 deg (pressed off-centre on descent) |
+| **after release (gravity, lead-in)** | **z -0.19 mm, xy 1.48 mm, tilt 0.62 deg** (tolerance 1 / 1.5 mm / 3 deg) |
+| **after 1.5 s, both grippers >= 57.8 mm away** | **identical, drift 0.0 mm**; cup moved 0.02 mm during release, tilt 0.01 deg |
+
+`manifest.serving.lid_verified_after_release = true` (method `post_release_relative_pose_two_free_bodies`; no weld, joint,
+attachment or teleport; privileged poses; gravity slip fit, no snap). `validate_episode` ok (224 steps; warning: step-interval
+jitter). Note: xy 1.48 mm is **just inside** the 1.5 mm tolerance; the lid self-centred on the flange lead-in after release.
+![lid_v16](../assets/cup_asset/round4/lid_v16/contact_sheet.jpg)
+
+### 7d. One complete serving run: **failed at the first stage**
+`serve_v1` (`--variant make_coffee --indices 1-1`, open empty D00864 in the `dynamic` fill variant, lid staged, one attempt):
+- pick: grasped (side grasp, 75 mm);
+- **to_spout: failed - "plan slide in: None"** after both diagonal mixes. With the attached-object frame fixed, the held cup is
+  now really checked against the station: the capped sphere fit of the 80 x 80 x 105 mm cup box uses a few large spheres
+  (largest r ~ 68 mm in the round-2 GPU check), which very likely overhang the cup top (inference; the spheres of this plan
+  were not dumped); the free height above the cup in the slot is ~12 mm minus the 5 mm world padding. The earlier successful slide (flow_v4) was planned with misplaced spheres.
+- **the carry before it inverted the cup**: tilt 9 -> 169-179 deg -> 2.3 deg over ~6 s (up to z 1.235 m) with no upright
+  constraint on the carry plan. The cup was empty, so nothing was lost here, but a filled cup would spill: cup carries need an
+  orientation constraint.
+- press, brew (rising fill), handover, lid: **not reached**. `fill` stayed 0.0 (source `sim_payload_variant` until the brew),
+  lid_state `staged`, `manifest.serving.lid_verified_after_release = false` (release not reached), `validate_episode` ok.
+![serve_v1](../assets/cup_asset/round4/serve_v1/contact_sheet.jpg)
+
+**Next (not done):** a tight held-cup collision model (axis-stacked spheres sized to the measured profile instead of the generic
+capped fit), an upright constraint for cup carries, then the serving run again; the slot clearance itself (12 mm) may need the
+slide height/step revisited.

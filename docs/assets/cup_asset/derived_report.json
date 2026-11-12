@@ -194,7 +194,7 @@
    ],
    "visual_triangles": 42418,
    "collider_model": "flange slabs from the measured inner/outer flange radii per 0.5 mm + a flat ceiling slab (measured ceiling to the dome foot) + a dome hull (scanned dome points + foot ring)",
-   "stability": "solver iterations 32/4, maxDepenetrationVelocity 0.1 m/s (light body)",
+   "stability": "PhysX defaults (no PhysX API overrides; round-4 fixtures showed the depenetration cap weakens the thin-slab fit)",
    "radial_clearance_flange_to_bead_m": {
     "97.5": 0.0012289993260721707,
     "98.0": 0.0007892405219317514,
@@ -360,8 +360,8 @@
   }
  },
  "outputs": {
-  "D00864_cup_open.usd": "e8c497ad5aa81e0eb72d1c60b9c2d91f48c3d3b07eea71ff84b8d300b64696c7",
-  "D00864_lid.usd": "e5e2d3ab763057190384b9f860fbf2ac6baf68be184e5e540bf9227160fb3bd4",
+  "D00864_cup_open.usd": "0d7b17c1c152382a483c4506e30f40af26b3bebe111210f5ee03701544c41f37",
+  "D00864_lid.usd": "3813553ad5e438c3f73a7354bfd3ddd7b59f9fd87e346316b87abf2a730391df",
   "D00864_assembly_check.usda": "541d1763bad4bbd566aaaca0cbca83d153e244b9fefdc25972e36d22a6d218bd"
  }
 }

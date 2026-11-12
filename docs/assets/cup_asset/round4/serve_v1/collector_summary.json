@@ -1,0 +1,33 @@
+[
+ {
+  "ok": false,
+  "failure": "to_spout: plan slide in: None",
+  "arm": "left",
+  "stages": [
+   {
+    "ok": false,
+    "failure": "plan slide in: None",
+    "arm": "left",
+    "mix": [
+     0.7,
+     0.71
+    ],
+    "stage": "to_spout"
+   }
+  ],
+  "chain": [
+   "to_spout",
+   "press_one_cup",
+   "wait_brew",
+   "to_handover"
+  ],
+  "then_tray": false,
+  "episode": "cup_place__make_coffee__0001__a0",
+  "attempt": 0,
+  "sim_s": 13.15,
+  "wall_s": 82.9,
+  "frames": 197,
+  "recorded": true,
+  "bytes": 346361040
+ }
+]

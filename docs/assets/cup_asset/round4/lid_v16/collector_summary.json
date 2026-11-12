@@ -1,0 +1,178 @@
+[
+ {
+  "ok": true,
+  "failure": null,
+  "stages": [
+   {
+    "ok": true,
+    "arm": "right",
+    "grasp": "dome",
+    "grasp_choice": {
+     "choice": "dome",
+     "options": {
+      "flange": {
+       "width_m": 0.0812,
+       "theta_deg": 5.128626408704413,
+       "tip_descent_m": 0.0030015319455277845,
+       "contact_band_m": [
+        0.0005,
+        0.0051
+       ],
+       "tip_band_m": [
+        0.0035015319455277845,
+        0.008101531945527785
+       ],
+       "vertical_margin_m": 0.0023,
+       "lateral_margin_m": 0.0039000000000000007,
+       "taper_deg": 17.0
+      },
+      "dome": {
+       "width_m": 0.0712,
+       "theta_deg": 11.270285203817856,
+       "tip_descent_m": 0.0061195224228812305,
+       "contact_band_m": [
+        0.0082,
+        0.015100000000000002
+       ],
+       "tip_band_m": [
+        0.014319522422881231,
+        0.021219522422881235
+       ],
+       "vertical_margin_m": 0.0034500000000000017,
+       "lateral_margin_m": 0.008899999999999998,
+       "taper_deg": 7.0
+      }
+     }
+    },
+    "pregrasp_offset_mm": [
+     -1.56,
+     -1.94,
+     4.52
+    ],
+    "insert_checks_mm": [
+     {
+      "ok": true,
+      "lateral_err_m": 1.23,
+      "tip_above_lid_base_m": 16.44,
+      "lateral_tol_m": 2.5
+     }
+    ],
+    "tcp_drop_during_close_mm": 0.51,
+    "g_hold": 0.297,
+    "hold_lead_rad": 0.02,
+    "time_scaling": [
+     {
+      "s": 2.0966,
+      "v": 0.2882,
+      "a": 2.1978,
+      "w_deg": 4.2305,
+      "v_scaled": 0.1374,
+      "a_scaled": 0.5,
+      "w_scaled_deg": 2.0178
+     },
+     {
+      "s": 4.4811,
+      "v": 0.6722,
+      "a": 6.5237,
+      "w_deg": 40.6035,
+      "v_scaled": 0.15,
+      "a_scaled": 0.3249,
+      "w_scaled_deg": 9.061
+     },
+     {
+      "s": 2.066,
+      "v": 0.2073,
+      "a": 2.1342,
+      "w_deg": 4.2095,
+      "v_scaled": 0.1004,
+      "a_scaled": 0.5,
+      "w_scaled_deg": 2.0375
+     },
+     {
+      "s": 1.7889,
+      "v": 0.1227,
+      "a": 1.6001,
+      "w_deg": 3.404,
+      "v_scaled": 0.0686,
+      "a_scaled": 0.5,
+      "w_scaled_deg": 1.9028
+     }
+    ],
+    "lid_rise_mm": 54.7,
+    "carry_attach": {
+     "slots": 16,
+     "requested": 16,
+     "fitted": 9,
+     "retries": 0
+    },
+    "align_steps": [
+     {
+      "rel_mm": [
+       0.38,
+       -0.25,
+       53.49
+      ],
+      "tilt_rel_cup_deg": 0.29
+     },
+     {
+      "rel_mm": [
+       0.47,
+       0.09,
+       14.98
+      ],
+      "tilt_rel_cup_deg": 0.44
+     }
+    ],
+    "failure": null,
+    "relation_before_release": {
+     "rel_mm": [
+      -3.78,
+      -3.97,
+      1.41
+     ],
+     "xy_mm": 5.48,
+     "z_mm": 1.41,
+     "tilt_rel_cup_deg": 3.88
+    },
+    "cup_moved_by_lid_phase_mm": 0.0,
+    "cup_moved_during_release_mm": 0.02,
+    "retreat_planned": true,
+    "relation_after_release": {
+     "rel_mm": [
+      0.78,
+      1.26,
+      -0.19
+     ],
+     "xy_mm": 1.48,
+     "z_mm": -0.19,
+     "tilt_rel_cup_deg": 0.62
+    },
+    "relation_after_1p5s": {
+     "rel_mm": [
+      0.78,
+      1.26,
+      -0.19
+     ],
+     "xy_mm": 1.48,
+     "z_mm": -0.19,
+     "tilt_rel_cup_deg": 0.62
+    },
+    "drift_mm": 0.0,
+    "both_grippers_away_min_mm": 57.8,
+    "retention_model": "gravity slip fit (scanned flange over bead, no snap)",
+    "cup_tilt_deg": 0.01,
+    "privileged_poses": true,
+    "stage": "lid_close"
+   }
+  ],
+  "arm": "right",
+  "note": "--lid-only: tray stage skipped",
+  "episode": "cup_place__handover_to_tray__0000__a0",
+  "attempt": 0,
+  "sim_s": 15.18,
+  "wall_s": 92.0,
+  "frames": 227,
+  "recorded": true,
+  "bytes": 375187699
+ }
+]
