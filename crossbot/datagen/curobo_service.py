@@ -102,6 +102,24 @@ def held_clearance(spheres0, tool_poses, obstacles, pad=PAD):
     return {"min_m": best[0], "obstacle": best[1], "index": best[2]}
 
 
+def densify_path(Q, evaluate, step=None, rounds=4):
+    """Subdivide a joint path linearly until no checked point moves more than `step` (GATE_STEP_M) between consecutive
+    samples (up to `rounds` refinements; the gate then certifies with the actual larger step). evaluate(Q) -> (points
+    (N, P, 3), payload). Returns (Q, payload)."""
+    step = GATE_STEP_M if step is None else step; Q = np.asarray(Q, float)
+    for _ in range(rounds + 1):
+        pts, payload = evaluate(Q)
+        disp = np.linalg.norm(np.diff(np.asarray(pts), axis=0), axis=-1).max(axis=1) if len(Q) > 1 else np.zeros(0)
+        if not len(disp) or disp.max() <= step:
+            break
+        newQ = [Q[0]]
+        for k in range(1, len(Q)):
+            n = int(math.ceil(disp[k - 1] / step))
+            newQ += [Q[k - 1] + (Q[k] - Q[k - 1]) * (j / n) for j in range(1, n + 1)]
+        Q = np.asarray(newQ)
+    return Q, payload
+
+
 def path_clearance(seq, boxes, spheres=(), pad=PAD) -> Dict:
     """Min over samples and spheres of the clearance to padded boxes (pad x pad_scale) and to obstacle spheres.
     seq: (N, S, 4) world spheres along a path. 'certified' subtracts half the largest sphere displacement between
@@ -124,6 +142,109 @@ def path_clearance(seq, boxes, spheres=(), pad=PAD) -> Dict:
             best = (float(dd[k]), "other_arm_or_held", int(k[0]))
     step = float(np.linalg.norm(np.diff(seq[..., :3], axis=0), axis=-1).max()) if len(seq) > 1 else 0.0
     return {"min_m": best[0], "obstacle": best[1], "index": best[2], "step_max_m": step, "certified_m": best[0] - step / 2}
+
+
+# Intended-contact supports (round 7, review 8b3ec64 F1). Only these semantic identities may be declared as the support
+# of a held segment, each for one contact kind; anything else (e.g. the steam wand) is refused.
+SUPPORT_KINDS = {"table": "place", "tray": "place", "machine_drip_tray": "place", "machine_base_plinth": "place", "cup": "lid_seat"}
+# The support stays in cuRobo's world for every link, with only its top lowered by this much (the contact band), so arm
+# links keep colliding with its bulk while the held object may enter the band. The held object and the gripper are
+# checked against the FULL support box by the gate (contact-band rule / unpadded).
+SUPPORT_TRIM_M = {"place": 0.015, "lid_seat": 0.018}
+LID_SKIRT_MAX_M = 0.012    # a seated lid base may sit at most this far below the cup box top (D00864: 9.4 mm)
+
+
+class SupportError(ValueError):
+    pass
+
+
+def _top(b):
+    return float(b["pos"][2]) + float(b["dims"][2]) / 2
+
+
+def _yaw_only(b):
+    q = b.get("quat", [1, 0, 0, 0]); return abs(q[1]) < 1e-6 and abs(q[2]) < 1e-6
+
+
+def _in_footprint(xy, b, margin):
+    q = b.get("quat", [1, 0, 0, 0]); yaw = math.atan2(2 * (q[0] * q[3] + q[1] * q[2]), 1 - 2 * (q[2] ** 2 + q[3] ** 2))
+    d = np.asarray(xy[:2], float) - np.asarray(b["pos"][:2], float); c, s = math.cos(-yaw), math.sin(-yaw)
+    lx, ly = c * d[0] - s * d[1], s * d[0] + c * d[1]
+    return abs(lx) <= b["dims"][0] / 2 - margin and abs(ly) <= b["dims"][1] / 2 - margin
+
+
+def validate_contact(attach: Dict, obstacles: List[Dict]) -> Optional[Dict]:
+    """None if the held segment declares no support; else the validated contact spec. Raises SupportError when the
+    support is not a whitelisted identity for the declared kind, is missing or tilted, has no explicit contact band, or
+    lies above the held object's reference point (place) / beyond the lid's skirt depth (lid_seat)."""
+    names = list((attach or {}).get("support") or [])
+    if not names:
+        return None
+    c = attach.get("contact")
+    if not c:
+        raise SupportError("invalid_support: support declared without a contact spec (band/lateral)")
+    kind = c.get("kind"); by = {b.get("name"): b for b in obstacles}
+    for n in names:
+        if SUPPORT_KINDS.get(n) != kind:
+            raise SupportError(f"invalid_support: {n!r} is not a whitelisted {kind!r} support")
+        if n not in by:
+            raise SupportError(f"invalid_support: {n!r} is not in the obstacle set")
+        if not _yaw_only(by[n]):
+            raise SupportError(f"invalid_support: {n!r} is not level")
+    ref = np.asarray(c["ref"], float); zmin = float(c["ref_min_z"]); band = float(c["band_top_z"])
+    if not band > zmin:
+        raise SupportError("invalid_support: band_top_z must be above ref_min_z")
+    top = max(_top(by[n]) for n in names)
+    if kind == "place":
+        if zmin < top - 0.0005:
+            raise SupportError(f"invalid_support: ref_min_z {zmin:.4f} below the support top {top:.4f} (would allow penetration)")
+        if ref[2] < top - 0.0005:
+            raise SupportError("invalid_support: the support lies above the held object's reference point")
+        if "footprint_margin" not in (c.get("lateral") or {}):
+            raise SupportError("invalid_support: place contact needs lateral footprint containment")
+    else:
+        lat = c.get("lateral") or {}
+        if "center" not in lat or not (0.0 < float(lat.get("tol", 1.0)) <= 0.003):
+            raise SupportError("invalid_support: lid_seat needs lateral containment (center, tol <= 3 mm)")
+        if zmin < top - LID_SKIRT_MAX_M:
+            raise SupportError("invalid_support: lid seat depth beyond the skirt bound")
+        if ref[2] < zmin:
+            raise SupportError("invalid_support: lid already below its seat")
+    return {"kind": kind, "names": names, "ref": ref, "ref_min_z": zmin, "band_top_z": band, "lateral": dict(c.get("lateral") or {}),
+            "boxes": [by[n] for n in names]}
+
+
+def trimmed_support(b: Dict, trim: float) -> Dict:
+    """Support box with its top lowered by `trim` (kept >= 2 mm thick): it stays in the world for all links."""
+    h = float(b["dims"][2]); nh = max(0.002, h - trim); bot = float(b["pos"][2]) - h / 2
+    out = dict(b); out["dims"] = [b["dims"][0], b["dims"][1], nh]; out["pos"] = [b["pos"][0], b["pos"][1], bot + nh / 2]
+    return out
+
+
+def contact_check(H_seq, ref_seq, spec, pad=PAD) -> Dict:
+    """Held object vs its declared support boxes along the path. Overlap of the held spheres with a (padded) support is
+    allowed only inside the contact band (ref z <= band_top_z), never with the reference point below ref_min_z, and
+    only with lateral containment (place: ref xy inside the support footprint shrunk by the margin; lid_seat: ref xy
+    within tol of the cup axis). ref_min_z holds on every sample."""
+    H = np.asarray(H_seq, float); R = np.asarray(ref_seq, float); viol = []; overlap = 0; lat_max = 0.0
+    for k in range(len(R)):
+        z = R[k, 2]; ov = any(path_clearance(H[k:k + 1], [b], (), pad=pad)["min_m"] < 0 for b in spec["boxes"])
+        if spec["kind"] == "lid_seat":
+            lat = float(np.linalg.norm(R[k, :2] - np.asarray(spec["lateral"]["center"][:2], float))); lat_ok = lat <= float(spec["lateral"]["tol"])
+        else:
+            lat = 0.0; lat_ok = any(_in_footprint(R[k, :2], b, float(spec["lateral"]["footprint_margin"])) for b in spec["boxes"])
+        if z <= spec["band_top_z"]:
+            lat_max = max(lat_max, lat)
+        if z < spec["ref_min_z"]:
+            viol.append((k, f"reference {1000 * (spec['ref_min_z'] - z):.1f} mm below the allowed contact depth"))
+        elif ov:
+            overlap += 1
+            if z > spec["band_top_z"]:
+                viol.append((k, "held object overlaps the support above the contact band"))
+            elif not lat_ok:
+                viol.append((k, f"held object in the contact band without lateral containment ({1000 * lat:.1f} mm)"))
+    return {"kind": spec["kind"], "support": spec["names"], "overlap_samples": overlap, "violations": len(viol), "first_violation": viol[0] if viol else None,
+            "ref_min_margin_mm": round(1000 * float((R[:, 2] - spec["ref_min_z"]).min()), 2), "lateral_max_in_band_mm": round(1000 * lat_max, 2)}
 
 
 def attach_explicit(manager, joint_state, name: str, spheres_planning, link_name: str = ATTACHED_LINK, frame_pose=None) -> Dict:
@@ -285,12 +406,15 @@ class PlannerService:
             except Exception:
                 pass
             self._attached = False
-        # attach["support"]: obstacle names that are the INTENDED contact at the end of this held segment (the table or
-        # drip tray under a descent, the cup under a lid seat). They are left out of cuRobo's world and of the held
-        # object's gate check; the gripper links are still gated against them.
-        support = set((attach or {}).get("support") or [])
-        world = [o for o in obstacles if o.get("name") not in support]
-        self._gate_ctx = {"obstacles": list(obstacles), "support": support, "other": [list(map(float, s)) for s in (other_spheres or [])] + [list(map(float, s)) for s in (other_held or [])]}
+        # attach["support"] + attach["contact"]: the INTENDED contact at the end of this held segment (table / tray / drip
+        # tray + plinth under a descent, the cup under a lid seat), validated against SUPPORT_KINDS (validate_contact).
+        # The support stays in cuRobo's world for every link with its top trimmed by the contact band; the gate checks
+        # the held object against the full support with the contact-band rule and the gripper unpadded.
+        spec = validate_contact(attach, obstacles)
+        support = set(spec["names"]) if spec else set()
+        world = [trimmed_support(o, SUPPORT_TRIM_M[spec["kind"]]) if o.get("name") in support else o for o in obstacles]
+        self._gate_ctx = {"obstacles": list(obstacles), "support": support, "contact": spec,
+                          "other": [list(map(float, s)) for s in (other_spheres or [])] + [list(map(float, s)) for s in (other_held or [])]}
         self.mp.update_world(self._scene(side, world + ([attach["box"]] if attach else []), list(other_spheres or []) + list(other_held or [])))
         if attach:     # carried object: obstacle by name -> spheres on attached_object at the current joints
             if attach.get("spheres"):            # caller's model (world frame) -> planning frame of this arm
@@ -303,7 +427,10 @@ class PlannerService:
 
     # ---------------------------------------------------------------- ops
     def plan_pose(self, side, q_start, goal, obstacles, other_spheres=None, attach=None, max_attempts=8, upright=None, other_held=None, check_gripper=False):
-        self._prep(side, obstacles, other_spheres, attach, q_start, other_held)
+        try:
+            self._prep(side, obstacles, other_spheres, attach, q_start, other_held)
+        except SupportError as e:
+            return {"success": False, "status": str(e)}
         r = self.mp.plan_pose(self._goal(side, [goal]), self._js(q_start), max_attempts=max_attempts)
         ok = r is not None and bool(r.success.any())
         out = {"success": ok, "status": str(getattr(r, "status", None)) if r is not None else "none"}
@@ -316,29 +443,23 @@ class PlannerService:
         return out
 
     def _path_samples(self, side, q_list, q_start):
-        """Batched FK along [q_start] + q_list, densified (joint-linear) until no gripper/held sphere moves more than
-        GATE_STEP_M between samples. Returns (tool 4x4 list, gripper spheres (N,G,4) world)."""
+        """Batched FK along [q_start] + q_list, densified (joint-linear, densify_path) until no gripper/held sphere
+        moves more than GATE_STEP_M between samples. Returns (tool 4x4 list, gripper spheres (N,G,4), held (N,H,4))."""
         t = self.torch; Q = np.asarray([q_start] + [list(q) for q in q_list], float)[:, :7]
         kp = self.mp.attachment_manager.kinematics_params
         gidx = np.concatenate([kp.get_sphere_index_from_link_name(l).cpu().numpy() for l in GRIPPER_LINKS])
         S0 = getattr(self, "_held_S0", np.zeros((0, 4)))
-        for _ in range(4):
-            X = t.zeros(len(Q), self.dof, device="cuda"); X[:, :7] = t.tensor(Q, dtype=t.float32, device="cuda")
+
+        def evaluate(Qd):
+            X = t.zeros(len(Qd), self.dof, device="cuda"); X[:, :7] = t.tensor(Qd, dtype=t.float32, device="cuda")
             st = self.mp.compute_kinematics(self.JointState.from_position(X, joint_names=self.joint_names))
             P = st.tool_poses.get_link_pose("link_tcp"); pos = P.position.reshape(-1, 3).cpu().numpy(); quat = P.quaternion.reshape(-1, 4).cpu().numpy()
-            sph = st.robot_spheres.reshape(len(Q), -1, 4).cpu().numpy()[:, gidx]
+            sph = st.robot_spheres.reshape(len(Qd), -1, 4).cpu().numpy()[:, gidx]
             Tb = self.base[side]; G = np.concatenate([sph[..., :3] @ Tb[:3, :3].T + Tb[:3, 3], sph[..., 3:]], axis=-1)
-            Ts = [Tb @ T_from(p, q) for p, q in zip(pos, quat)]
-            H = self._held_seq(Ts, S0)
-            allp = np.concatenate([G[..., :3], H[..., :3]], axis=1) if H.size else G[..., :3]
-            disp = np.linalg.norm(np.diff(allp, axis=0), axis=-1).max(axis=1) if len(Q) > 1 else np.zeros(0)
-            if not len(disp) or disp.max() <= GATE_STEP_M:
-                break
-            newQ = [Q[0]]
-            for k in range(1, len(Q)):
-                n = int(math.ceil(disp[k - 1] / GATE_STEP_M))
-                newQ += [Q[k - 1] + (Q[k] - Q[k - 1]) * (j / n) for j in range(1, n + 1)]
-            Q = np.asarray(newQ)
+            Ts = [Tb @ T_from(p, q) for p, q in zip(pos, quat)]; H = self._held_seq(Ts, S0)
+            pts = np.concatenate([G[..., :3], H[..., :3]], axis=1) if H.size else G[..., :3]
+            return pts, (Ts, G, H)
+        _, (Ts, G, H) = densify_path(Q, evaluate)
         return Ts, G, H
 
     def _held_seq(self, Ts, S0):
@@ -371,6 +492,12 @@ class PlannerService:
             if not H.size:
                 out["success"] = False; out["status"] = "held_gate: no attached spheres"; out["rejected_traj"] = out.pop("traj"); return
             res["held"] = (path_clearance(H, boxes_held, ctx["other"]), path_clearance(H, boxes_held, ctx["other"], pad=0.0))
+            spec = ctx.get("contact")
+            if ctx["support"] and not spec:
+                out["success"] = False; out["status"] = "held_gate: support without contact spec"; out["rejected_traj"] = out.pop("traj"); return
+            if spec:
+                T0i = np.linalg.inv(Ts[0]); ref_seq = np.asarray([(T @ T0i @ np.r_[spec["ref"], 1.0])[:3] for T in Ts])
+                gate["contact"] = contact_check(H, ref_seq, spec)
         # gripper vs the intended-contact support (the cup under a lid seat, the tray under a lowered cup) is checked
         # UNPADDED: the fingers legitimately come within the 5 mm planning margin of the surface they place onto, but
         # they must not enter it. Every other box is checked padded.
@@ -388,6 +515,9 @@ class PlannerService:
         if "held" in gate:
             out["held_clearance_mm"] = gate["held"]["min_mm"]; out["held_clearance_obstacle"] = gate["held"]["obstacle"]
         bad = [k for k in gate if k in ("held", "gripper") and gate[k]["certified_mm"] < 0.0]
+        if gate.get("contact", {}).get("violations"):
+            cc = gate["contact"]
+            out["success"] = False; out["status"] = f"contact_violation {cc['support']}: {cc['first_violation'][1]}"; out["rejected_traj"] = out.pop("traj"); return
         if bad:
             k = bad[0]
             out["success"] = False; out["status"] = f"{k}_clearance_violation {gate[k]['certified_mm']:.1f} mm ({gate[k]['obstacle']})"; out["rejected_traj"] = out.pop("traj")
@@ -415,7 +545,10 @@ class PlannerService:
         the robot config's self_collision_ignore already gives (attached_object vs fingers/knuckles/gripper base). Round 5
         kept attached_object enabled but still disabled the fingers; review 4fa8561 found the left finger inside the
         steam wand at the end of every slide."""
-        self._prep(side, obstacles, other_spheres, attach, q_start, other_held)
+        try:
+            self._prep(side, obstacles, other_spheres, attach, q_start, other_held)
+        except SupportError as e:
+            return {"success": False, "status": str(e)}
         contact = list(self.mp.kinematics.config.kinematics_config.grasp_contact_link_names or [])
         if attach:
             disable_contact = False

@@ -54,11 +54,11 @@ def test_every_held_plan_passes_the_held_object():
 
 
 def test_held_check_catches_a_dropped_attach():
-    old = 'attach=held(ep, o, support_under(obs, spot[:2], goal["z_base"])), other_held'
+    old = 'attach=held_on(ep, o, obs, spot[:2], goal["z_base"]), other_held'
     assert old in COLLECT
     mutated = COLLECT.replace(old, "other_held", 1)                     # spout lower without the held cup
     assert any(not c[3] and c[0] == "run_to_spout" for c in _held_plan_calls(mutated))
-    mutated2 = COLLECT.replace('attach=lid_held(support=[cup_box["name"]])', "attach=None", 1)
+    mutated2 = COLLECT.replace('attach=lid_held("seat")', "attach=None", 1)
     assert mutated2 != COLLECT and any(not c[3] and c[0] == "run_lid_close" for c in _held_plan_calls(mutated2))
 
 

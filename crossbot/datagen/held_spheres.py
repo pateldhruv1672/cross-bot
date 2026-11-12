@@ -150,3 +150,46 @@ def lid_spheres(base_z: float, layout: Dict = None) -> np.ndarray:
         a = 2 * math.pi * (k + 0.5) / L["n_dome"]; S.append([L["dome_radius"] * math.cos(a), L["dome_radius"] * math.sin(a), base_z + L["top"] - L["r_dome"], L["r_dome"]])
     S.append([0.0, 0.0, base_z + L["top"] - L["r_centre"], L["r_centre"]])
     return np.asarray(S, float)
+
+
+
+def lid_base_point(pos, quat, base_z: float) -> np.ndarray:
+    """World position of the lid base centre (skirt bottom on the lid axis) for a lid body pose."""
+    return np.asarray(pos, float) + quat_to_R(quat) @ np.array([0.0, 0.0, base_z])
+
+
+class AccelMonitor:
+    """Measured acceleration of the held cup from its simulated position (second difference at the sample rate, plus a
+    5-sample moving average). The spill proxy's acceleration budget is only valid for a run whose smoothed horizontal
+    peak stays within it; the result is reported, never used to relax a criterion."""
+    def __init__(self, budget: float, window: int = 5):
+        self.budget = float(budget); self.window = int(window); self.buf = []; self.hist = []
+        self.peak_raw = 0.0; self.peak_smooth = 0.0; self.peak_3d = 0.0; self.phase_at_peak = None; self.n = 0
+
+    def reset_segment(self):
+        self.buf = []; self.hist = []
+
+    def update(self, t: float, pos, phase: str = ""):
+        self.buf.append((float(t), np.asarray(pos, float)))
+        if len(self.buf) > 3:
+            self.buf.pop(0)
+        if len(self.buf) < 3:
+            return
+        (t0, p0), (t1, p1), (t2, p2) = self.buf
+        if (t1 - t0) <= 0 or (t2 - t1) <= 0 or abs((t2 - t1) - (t1 - t0)) > 1e-6 + 0.25 * (t1 - t0):
+            self.buf = self.buf[-1:]; self.hist = []; return          # gap (guard was off): restart, never bridge
+        dt = 0.5 * (t2 - t0); a = (p2 - 2 * p1 + p0) / (dt * dt); ah = float(np.hypot(a[0], a[1])); self.n += 1
+        self.peak_raw = max(self.peak_raw, ah); self.peak_3d = max(self.peak_3d, float(np.linalg.norm(a)))
+        self.hist.append(a[:2])
+        if len(self.hist) > self.window:
+            self.hist.pop(0)
+        if len(self.hist) == self.window:
+            sm = float(np.linalg.norm(np.mean(self.hist, axis=0)))
+            if sm > self.peak_smooth:
+                self.peak_smooth = sm; self.phase_at_peak = phase
+
+    def summary(self) -> dict:
+        return {"budget_mps2": self.budget, "peak_horizontal_smoothed_mps2": round(self.peak_smooth, 3), "peak_horizontal_raw_mps2": round(self.peak_raw, 3),
+                "peak_3d_raw_mps2": round(self.peak_3d, 3), "phase_at_peak": self.phase_at_peak, "samples": self.n,
+                "spill_proxy_budget_valid": (self.n > 0 and self.peak_smooth <= self.budget) if self.n else None,
+                "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"}
