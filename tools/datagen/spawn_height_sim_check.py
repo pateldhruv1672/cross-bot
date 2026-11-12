@@ -43,11 +43,16 @@ HZ = int(scene.SETUP["rates"]["physics_hz"])
 px = PhysxSchema.PhysxSceneAPI.Apply(ps.GetPrim()); px.CreateTimeStepsPerSecondAttr(HZ); px.CreateEnableCCDAttr(True); px.CreateSolverTypeAttr("TGS")
 if a.physics == "cpu":
     px.CreateEnableGPUDynamicsAttr().Set(False); px.CreateBroadphaseTypeAttr().Set("MBP")
+else:                                   # explicit, not defaults: GPU dynamics + GPU broadphase, multitable's GPU capacities
+    px.CreateEnableGPUDynamicsAttr().Set(True); px.CreateBroadphaseTypeAttr().Set("GPU")
+    px.CreateGpuTotalAggregatePairsCapacityAttr().Set(1 << 15); px.CreateGpuFoundLostAggregatePairsCapacityAttr().Set(1 << 15)
+    px.CreateGpuFoundLostPairsCapacityAttr().Set(1 << 20); px.CreateGpuMaxRigidContactCountAttr().Set(1 << 21); px.CreateGpuMaxRigidPatchCountAttr().Set(1 << 19)
 mats = {k: bcl._material(st, k, c, 0.4) for k, c in (("silver", (0.74, 0.75, 0.77)), ("black", (0.03, 0.03, 0.035)), ("darkgrey", (0.16, 0.16, 0.17)), ("stand", (0.05, 0.05, 0.055)))}
 want = [s.strip() for s in a.layouts.split(",") if s.strip()]
 lays = [l for l in all_layouts() if l["id"] in want]
 scales = [float(s) for s in a.scales.split(",") if s.strip()]
 cells, k = [], 0
+nested_roots = []
 for lay in lays:
     geo = MT.table_geometry(*lay["pose"]); cp = geo["machine"]["features"]["cup_place"]
     for s in scales:
@@ -60,6 +65,9 @@ for lay in lays:
                 UsdGeom.XformCommonAPI(tb).SetTranslate(Gf.Vec3d(0, 0, geo["top"] - 0.02)); UsdPhysics.CollisionAPI.Apply(tb.GetPrim())
                 h = UsdGeom.Xform.Define(st, root + "/Magnifica"); bcl._xf(h, (geo["machine"]["pos"][0], geo["machine"]["pos"][1], geo["top"]), float(geo["machine"]["facing"]) + 90.0)
                 cs.build_magnifica(st, root + "/Magnifica/asset", mats, articulated=False)
+                for pr in Usd.PrimRange(st.GetPrimAtPath(root + "/Magnifica")):       # nested SimReady articulation roots (as multitable)
+                    if pr.HasAPI(UsdPhysics.ArticulationRootAPI):
+                        pr.RemoveAPI(UsdPhysics.ArticulationRootAPI); nested_roots.append(str(pr.GetPath()))
                 o = {"id": "cup", "role": "target", "yaw_deg": 0.0, "pos": list(cp), "asset": blk}
                 sc = {"objects": [o]}
                 os.environ[SH.MODE_ENV] = "legacy" if mode == "legacy" else "collider"
@@ -70,12 +78,20 @@ for lay in lays:
                     cell["released"] = False; cells.append(cell); say("cell", k - 1, lay["id"], s, fill, mode, "REJECTED", rec.get("reason")); continue      # invalid reset: never released
                 p = st.DefinePrim(root + "/cup", "Xform"); p.GetReferences().AddReference(blk["usd"])
                 p.GetVariantSets().GetVariantSet("fill").SetVariantSelection(fill)
-                xf = UsdGeom.Xformable(p); xf.ClearXformOpOrder()
-                xf.AddTranslateOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Vec3d(*map(float, o["pos"])))      # under the env root (already at `off`)
-                xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Quatd(1, 0, 0, 0))
+                SH.author_reset_pose(st, root + "/cup", o["pos"], 0.0)          # parent env root already carries `off`
+                wpos = SH.world_position(st, root + "/cup")
+                own = SH.over_own_support(wpos, SH.near(SH.collision_shapes(st, root + "/Magnifica"), wpos[:2], 0.09))
+                cell["world_spawn"] = wpos.round(6).tolist(); cell["world_spawn_err_mm"] = round(float(np.linalg.norm(wpos - (np.asarray(o["pos"]) + off))) * 1000, 4)
+                cell["over_own_support"] = own
+                if cell["world_spawn_err_mm"] > 0.01 or not own["ok"]:
+                    raise SystemExit(f"cell {k - 1}: released cup not above its own cell's support: {cell['world_spawn']} {own}")
                 SH.zero_velocities(p)
                 cell["released"] = True; cells.append(cell)
                 say("cell", k - 1, lay["id"], s, fill, mode, "ok" if rec.get("ok") else rec.get("reason"))
+SCENES = SH.physics_scene_report(st, "/World/physicsScene")
+say("physics scenes", len(SCENES["deactivated"]), "stray deactivated; active", SCENES["active_scenes"], "nested articulation roots removed", len(nested_roots))
+if not SCENES["ok"]:
+    raise SystemExit(f"expected exactly one active physics scene, got {SCENES['active_scenes']}")
 for _ in range(10): app.update()
 from omni.physx import get_physx_interface
 PX = get_physx_interface()
@@ -123,8 +139,13 @@ if cup_prim is not None:
             offs = {"cup_restOffset_attr": str(api.GetRestOffsetAttr().Get()), "cup_contactOffset_attr": str(api.GetContactOffsetAttr().Get())}; break
 import subprocess
 head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-rep = {"stepping": "SimulationManager.step(steps=1) per physics step (physics only, no render)", "label": "reset-only fixture check; no robot, no motion command; static machine colliders (articulated=False)",
-       "physics_backend": f"PhysX {'CPU dynamics, MBP' if a.physics == 'cpu' else 'GPU dynamics'}, TGS, CCD, {HZ} Hz", "repo_head": head,
+eff = {n: (lambda at: None if at is None or not at.IsValid() else str(at.Get()))(px.GetPrim().GetAttribute(n)) for n in (
+    "physxScene:enableGPUDynamics", "physxScene:broadphaseType", "physxScene:timeStepsPerSecond", "physxScene:enableCCD", "physxScene:solverType",
+    "physxScene:gpuTotalAggregatePairsCapacity", "physxScene:gpuMaxRigidContactCount")}
+rep = {"physics_scene_effective_attrs": eff, "physics_scenes": {**SCENES, "deactivated_count": len(SCENES["deactivated"])}, "nested_articulation_roots_removed": len(nested_roots),
+       "machine_build": "coffee_station.build_magnifica(articulated=False): static D00154 convex-hull colliders (collector: same hulls on a fixed articulation link)",
+       "stepping": "SimulationManager.step(steps=1) per physics step (physics only, no render)", "label": "reset-only fixture check; no robot, no motion command; static machine colliders (articulated=False)",
+       "physics_backend": f"PhysX {'CPU dynamics, MBP broadphase' if a.physics == 'cpu' else 'GPU dynamics, GPU broadphase (explicit)'}, TGS, CCD, {HZ} Hz", "repo_head": head,
        "offset_attrs_on_cup": offs, "cells": cells}
 (OUT / "sim_check.json").write_text(json.dumps(rep, indent=1, default=float))
 print("SIMCHECK done", len(cells), "cells", len(live), "released", flush=True)

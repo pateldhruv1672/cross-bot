@@ -395,3 +395,40 @@ def test_object_yaw_matters_for_asymmetric_footprint():
     assert SH.plan_spawn(bar, sup, (0, 0), 0.9426, yaw_deg=0.0)["ok"]
     r = SH.plan_spawn(bar, sup, (0, 0), 0.9426, yaw_deg=90.0)            # long axis now sticks out over both edges
     assert not r["ok"] and r["reason"] == "footprint_overhangs_support"
+
+
+
+def test_fixture_cells_cup_world_pose_above_own_support_and_double_offset_caught():
+    """Regression for the sim check's frame bug (cup translate = pos + cell offset under an env root already at the
+    offset): every released cup must sit above ITS OWN cell's support; the double-offset pose must fail the guard."""
+    st = _stage()
+    from pxr import UsdGeom, Gf
+    cp = [-0.6334, -0.0574, 0.9426]
+    offs = [np.array([3.0 * (k % 3), 3.0 * (k // 3), 0.0]) for k in range(5)]
+    for k, off in enumerate(offs):
+        root = f"/World/env_{k:03d}"; UsdGeom.Xform.Define(st, root); UsdGeom.Xformable(st.GetPrimAtPath(root)).AddTranslateOp().Set(Gf.Vec3d(*off))
+        UsdGeom.Xform.Define(st, root + "/Magnifica"); _mesh(st, root + "/Magnifica/tray", box(cp[0], cp[1], 0.90, 0.9476, 0.09, 0.09))
+        UsdGeom.Xform.Define(st, root + "/cup"); UsdGeom.Xform.Define(st, root + "/cup_bad")
+        SH.author_reset_pose(st, root + "/cup", [cp[0], cp[1], 0.9476 + CL])
+        SH.author_reset_pose(st, root + "/cup_bad", list(np.asarray([cp[0], cp[1], 0.9476 + CL]) + off))   # the v1/v2 mistake
+    for k, off in enumerate(offs):
+        root = f"/World/env_{k:03d}"
+        sup = SH.collision_shapes(st, root + "/Magnifica")
+        w = SH.world_position(st, root + "/cup")
+        assert np.allclose(w, np.array([cp[0], cp[1], 0.9476 + CL]) + off, atol=1e-9)
+        g = SH.over_own_support(w, sup)
+        assert g["ok"] and g["height_above_support_m"] == pytest.approx(CL, abs=1e-7)
+        bad = SH.over_own_support(SH.world_position(st, root + "/cup_bad"), sup)
+        assert (not bad["ok"]) if k > 0 else bad["ok"]          # env_000 (zero offset) is the only cell the bug left intact
+
+
+def test_physics_scene_report_keeps_exactly_one():
+    st = _stage()
+    from pxr import UsdPhysics
+    UsdPhysics.Scene.Define(st, "/World/physicsScene")
+    for k in range(3):
+        UsdPhysics.Scene.Define(st, f"/World/env_{k:03d}/Magnifica/asset/Body/EspressoMesh/physicsScene")
+    r0 = SH.physics_scene_report(st, fix=False)
+    assert not r0["ok"] and len(r0["active_scenes"]) == 4
+    r = SH.physics_scene_report(st)
+    assert r["ok"] and r["active_scenes"] == ["/World/physicsScene"] and len(r["deactivated"]) == 3

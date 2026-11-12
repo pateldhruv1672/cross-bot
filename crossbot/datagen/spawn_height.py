@@ -412,3 +412,45 @@ def zero_velocities(prim) -> None:
         if not a or not a.IsValid():
             a = prim.CreateAttribute(n, Sdf.ValueTypeNames.Vector3f)
         a.Set(Gf.Vec3f(0.0, 0.0, 0.0))
+
+
+
+# ------------------------------------------------------------------------------------------------ fixture-cell helpers
+def author_reset_pose(stage, path: str, local_pos: Sequence[float], yaw_deg: float = 0.0) -> None:
+    """Author a reset pose on `path` in its PARENT's frame (env roots already carry the cell offset: never add it again)."""
+    from pxr import UsdGeom, Gf
+    prim = stage.GetPrimAtPath(path); xf = UsdGeom.Xformable(prim); xf.ClearXformOpOrder()
+    xf.AddTranslateOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Vec3d(*map(float, local_pos)))
+    h = math.radians(float(yaw_deg)) / 2
+    xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Quatd(math.cos(h), 0.0, 0.0, math.sin(h)))
+
+
+def world_position(stage, path: str) -> np.ndarray:
+    from pxr import Usd, UsdGeom
+    m = UsdGeom.XformCache(Usd.TimeCode.Default()).GetLocalToWorldTransform(stage.GetPrimAtPath(path))
+    return np.array(m.ExtractTranslation(), float)
+
+
+def over_own_support(world_xyz: Sequence[float], support_shapes_world: Sequence[Shape], max_gap: float = 0.010) -> Dict:
+    """Is a released body's world origin directly above one of ITS cell's support shapes (top within max_gap below it)?
+    Guards fixture cells against frame mistakes (e.g. a cell offset applied twice puts the cup over another cell)."""
+    p = np.asarray(world_xyz, float); best = None
+    for s in support_shapes_world:
+        t = hull_top_at(s.points, p[:2])
+        if t is not None and t <= p[2] + 1e-4 and (best is None or t > best[1]):
+            best = (s.name, t)
+    ok = best is not None and p[2] - best[1] <= max_gap
+    return {"ok": bool(ok), "support": best[0] if best else None, "height_above_support_m": round(float(p[2] - best[1]), 6) if best else None}
+
+
+def physics_scene_report(stage, keep: str = "/World/physicsScene", fix: bool = True) -> Dict:
+    """Deactivate every physics scene except `keep` (the D00154 SimReady file carries its own /World/physicsScene, which a
+    reference brings in once per machine) and drop nested articulation roots below `keep`'s machines; return what was
+    found and the active scene list (must be exactly [keep])."""
+    from pxr import Usd, UsdPhysics
+    stray = [p for p in stage.Traverse() if p.IsA(UsdPhysics.Scene) and str(p.GetPath()) != keep]
+    if fix:
+        for p in stray:
+            p.SetActive(False)
+    active = [str(p.GetPath()) for p in stage.Traverse() if p.IsA(UsdPhysics.Scene)]
+    return {"deactivated": [str(p.GetPath()) for p in stray] if fix else [], "active_scenes": active, "ok": active == [keep]}
