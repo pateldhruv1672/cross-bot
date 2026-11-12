@@ -259,11 +259,30 @@ class _NoAliasDumper(yaml.SafeDumper):
         return True
 
 
+# SIM-ONLY overlay for the Isaac Lab Go2 surrogate (+ the pilot's SIM-ONLY command shaper). Never used on hardware: it
+# is a separate file, applied only when the launch gets nav2_overlay:=configs/nav2/go2/nav2_sim_surrogate.yaml. Measured
+# basis (docs/PILOT_INTEGRATION.md, go2_sim_shaper): forward effective from 0.25 m/s, right turns from 0.30 rad/s, backward
+# and left in-place turns not effective. live7b: both waypoints reached by ground truth, but the yaw goal (0.3 rad) was
+# never met (needed left turns; GoalAngle/PreferForward critics turned the robot right, the shaper's 5x vx boost made it
+# overshoot) -> 14.7 m of loops. Overlay: position-only arrival (xy 0.25 m = mission tolerance, yaw ignored), no
+# backward motion, a slower approach band just above the 0.25 m/s minimum, no goal-heading critic.
+SIM_SURROGATE_OVERLAY = {
+    "controller_server": {"ros__parameters": {
+        "general_goal_checker": {"xy_goal_tolerance": 0.25, "yaw_goal_tolerance": 3.15},
+        "FollowPath": {"vx_max": 0.30, "vx_min": 0.0, "wz_max": 0.6, "GoalAngleCritic": {"enabled": False}}}},
+    "velocity_smoother": {"ros__parameters": {"max_velocity": [0.30, 0.30, 0.6], "min_velocity": [0.0, -0.30, -0.6]}},
+}
+
+
 def generate(robot: str) -> Dict[str, str]:
     p = profile(robot)
     dump = lambda d: HEADER + yaml.dump(d, Dumper=_NoAliasDumper, sort_keys=False, default_flow_style=None, width=140)
-    return {"ekf.yaml": dump(ekf(p)), "scan.yaml": dump(scan(p)), "slam_mapping.yaml": dump(slam(p, "mapping")),
-            "slam_localization.yaml": dump(slam(p, "localization")), "nav2.yaml": dump(nav2(p))}
+    out = {"ekf.yaml": dump(ekf(p)), "scan.yaml": dump(scan(p)), "slam_mapping.yaml": dump(slam(p, "mapping")),
+           "slam_localization.yaml": dump(slam(p, "localization")), "nav2.yaml": dump(nav2(p))}
+    if robot == "go2":
+        out["nav2_sim_surrogate.yaml"] = ("# SIM-ONLY (Isaac Lab Go2 surrogate + pilot command shaper). Never for hardware.\n"
+                                          + dump(SIM_SURROGATE_OVERLAY))
+    return out
 
 
 def stale(robot: str) -> list:

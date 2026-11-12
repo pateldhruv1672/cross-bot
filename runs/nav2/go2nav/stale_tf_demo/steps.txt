@@ -1,0 +1,4 @@
+world_pid=1187609
+world stopped (simulation clock stops; slam_toolbox keeps running)
+second simulation started (clock from 0, clouds to an unused topic)
+done

@@ -1,0 +1,1 @@
+{"map_odom_n": 148, "map_odom_unique": [29.9], "clock_n": 108, "clock_range": [3.84, 5.98], "tf_publishers": ["ekf_filter_node", "slam_toolbox", "slam_toolbox"]}

@@ -329,3 +329,47 @@ def test_scan_guard_rejects_future_stamps_without_being_poisoned():
     assert s["state"] == "ok" and g.slam_stamp < 5.0                   # recovered; the bogus stamp was never kept
     g.on_scan(0.05, now=0.1); g.on_map_odom(0.55, now=0.1)               # simulator restarted: clock went back
     assert g.scan_stamp == 0.05 and g.slam_stamp == pytest.approx(0.05)
+
+
+def test_scan_link_transport_on_scan_when_no_cloud_crosses():
+    from crossbot.nav_stack.scan_link_probe import analyze
+    t = [round(0.1 * k, 3) for k in range(50)]
+    scan = [x for x in t if not 2.0 <= x < 2.6]
+    rec = {"clock_sim": [0.01 * k for k in range(500)], "clock_wall": [0.03 * k for k in range(500)], "scan_stamp": scan,
+           "scan_recv_sim": [x + 0.05 for x in scan], "scan_recv_wall": [9 + 3 * x for x in scan], "slam_stamp": scan,
+           "slam_recv_sim": [x + 0.06 for x in scan]}
+    res = analyze(rec, [{"stamp": x, "wall": 1 + 3 * x, "publish_s": 0.0, "msg": "scan"} for x in t])
+    assert res["transport_topic"] == "scan" and res["transport"]["lost"] == 6 and res["slam_input_gaps"][0]["stage"] == "transport"
+
+
+def test_sim_surrogate_overlay_is_separate_and_only_relaxes_the_sim_goal_approach():
+    from crossbot.nav_stack.params import SIM_SURROGATE_OVERLAY, generate
+    files = generate("go2")
+    assert "nav2_sim_surrogate.yaml" in files and "nav2_sim_surrogate.yaml" not in generate("g1")
+    assert files["nav2_sim_surrogate.yaml"].startswith("# SIM-ONLY")
+    shared = params.nav2(profile("go2"))
+    assert shared["controller_server"]["ros__parameters"]["general_goal_checker"]["yaw_goal_tolerance"] == 0.3   # shared unchanged
+    assert shared["controller_server"]["ros__parameters"]["FollowPath"]["vx_min"] < 0
+    o = SIM_SURROGATE_OVERLAY
+    assert set(o) == {"controller_server", "velocity_smoother"}
+    fp = o["controller_server"]["ros__parameters"]["FollowPath"]
+    assert fp["vx_min"] == 0.0 and 0.25 <= fp["vx_max"] <= 0.3 and fp["wz_max"] >= 0.3      # above the measured minima
+    assert o["controller_server"]["ros__parameters"]["general_goal_checker"]["xy_goal_tolerance"] <= 0.25
+    # nothing in the overlay touches the safety chain (collision_monitor, scan guard, slam)
+    assert "collision_monitor" not in o and "slam_toolbox" not in o
+
+
+def test_scan_guard_previous_session_slam_republishing_keeps_it_closed_until_it_stops():
+    """Mechanism behind live7's 419.5 s map->odom: a slam_toolbox left over from an earlier simulation keeps republishing
+    its last map->odom (last scan + 0.5 s) at 50 Hz; after the simulator restarts at t = 0 that stamp is ahead of the clock.
+    The guard must stay closed while such messages arrive and recover once they stop (or never trust it)."""
+    g = _guard()
+    t = 1.0
+    states = []
+    while t < 4.0:
+        g.on_scan(t - 0.1, now=t); g.on_map_odom(t - 0.1 + 0.5, now=t)
+        if t < 2.5:
+            g.on_map_odom(419.5, now=t)                                   # orphan from the previous session
+        states.append(g.evaluate(t)); t = round(t + 0.1, 3)
+    assert all(s["state"] != "ok" for s in states if s["t"] < 2.5)
+    assert states[-1]["state"] == "ok" and g.slam_stamp < 5.0 and g.future_rejected == 15

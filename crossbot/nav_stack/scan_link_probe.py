@@ -88,13 +88,15 @@ def analyze(rec: Dict, pub_log: Optional[List[Dict]] = None, thr: float = 0.5) -
     if pub_log:
         pub = np.asarray([p["stamp"] for p in pub_log], float)
         out["cloud_published"] = stream_stats(pub, gap_s=thr)
-        recv = np.asarray(rec.get("cloud_stamp", []), float)
+        via = "cloud" if len(rec.get("cloud_stamp", [])) else "scan"     # what crossed the link (pilot lidar_mode / --no-cloud)
+        recv = np.asarray(rec.get(f"{via}_stamp", []), float)
+        out["transport_topic"] = via
         lost = np.setdiff1d(np.round(pub, 4), np.round(recv, 4))
         out["transport"] = {"published": int(len(pub)), "received": int(len(np.intersect1d(np.round(pub, 4), np.round(recv, 4)))),
                             "lost": int(len(lost)), "lost_fraction": round(len(lost) / max(1, len(pub)), 4)}
         # relative one-way wall delay (clocks not synchronised): receipt wall - publish wall, minus its minimum
         pw = {round(p["stamp"], 4): p["wall"] for p in pub_log}
-        d = [rw - pw[round(s, 4)] for s, rw in zip(rec.get("cloud_stamp", []), rec.get("cloud_recv_wall", [])) if round(s, 4) in pw]
+        d = [rw - pw[round(s, 4)] for s, rw in zip(rec.get(f"{via}_stamp", []), rec.get(f"{via}_recv_wall", [])) if round(s, 4) in pw]
         if d:
             d = np.asarray(d) - min(d)
             out["transport"]["relative_wall_delay_p50_s"] = round(float(np.median(d)), 3)
@@ -126,6 +128,8 @@ def main(argv=None):  # pragma: no cover - ROS node, used in the live pilot
     ap.add_argument("--slam-transform-timeout", type=float, default=0.5)
     ap.add_argument("--pub-log", default="", help="laptop ros_cloud_pub.jsonl (can also be joined later with --analyze-only)")
     ap.add_argument("--duration", type=float, default=0.0, help="wall seconds, 0 = until SIGINT")
+    ap.add_argument("--no-cloud", action="store_true", help="do not subscribe to the cloud: a second reader of a large topic doubles "
+                    "its traffic over a unicast DDS link (live7b had p2l + this probe); transport is then measured on /scan")
     ap.add_argument("--analyze-only", default="", help="existing probe .npz: only (re)run the analysis")
     a = ap.parse_args(argv)
     if a.analyze_only:
@@ -171,7 +175,8 @@ def main(argv=None):  # pragma: no cover - ROS node, used in the live pilot
     def on_cmd(m):
         R["cmd_t"].append(last["clock"]); R["cmd_vx"].append(m.linear.x); R["cmd_wz"].append(m.angular.z)
     n.create_subscription(Clock, "/clock", on_clock, QoSProfile(depth=100))
-    n.create_subscription(PointCloud2, a.cloud_topic, rec_msg("cloud"), qos_profile_sensor_data)
+    if not a.no_cloud:
+        n.create_subscription(PointCloud2, a.cloud_topic, rec_msg("cloud"), qos_profile_sensor_data)
     n.create_subscription(LaserScan, a.scan_topic, rec_msg("scan"), qos_profile_sensor_data)
     n.create_subscription(TFMessage, "/tf", on_tf, QoSProfile(depth=200))
     n.create_subscription(String, "/scan_guard/state", on_guard,
