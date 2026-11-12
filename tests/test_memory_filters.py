@@ -194,3 +194,22 @@ def test_selective_filter_falls_back_to_exact(store, world):
         assert store.last_search["mode"] in ("ann>exact", "ann", "exact")
     finally:
         store.exact_min = old
+
+
+def test_region_footprint_polygon_membership(store):
+    """Entities with a fused position inside a region's footprint polygon are members even without a location fact;
+    a point inside the bounding box but outside an L-shaped polygon is not."""
+    from crossbot.memory.graph import MemoryGraph
+    ns = f"test:flt_poly_{uuid.uuid4().hex[:8]}"
+    try:
+        g = MemoryGraph(store, ns)
+        g.add_place("l_room", "L room", [[0, 0], [4, 0], [4, 1], [1, 1], [1, 4], [0, 4]], t=T0)       # L shape
+        for eid, p in (("mug_in", [0.5, 3.0, 0.8]), ("mug_notch", [3.0, 3.0, 0.8]), ("mug_far", [9.0, 9.0, 0.8])):
+            g.add_entity(eid, "object", eid.replace("_", " "), created_t=T0)
+            g.set_layout_pose(eid, p, T0)
+        flt = MemoryFilter(regions=["l_room"])
+        members = set(store.region_members(ns, ["l_room"], T_NOW, flt))
+        assert members == region_members_py(MemoryGraph(store, ns), flt, T_NOW)
+        assert {"l_room", "mug_in"} <= members and not members & {"mug_notch", "mug_far"}
+    finally:
+        store.wipe_namespace(ns)

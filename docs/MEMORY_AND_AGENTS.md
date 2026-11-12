@@ -225,6 +225,23 @@ flowchart LR
 Baselines on the same stored data: `n4j_bm25` (Lucene BM25 full-text), `n4j_dense` (HNSW), `n4j_hybrid`
 (neo4j-graphrag HybridCypherRetriever, naive max-normalised fusion), `n4j_hybrid_rrf`, `n4j_temporal`.
 
+**Filtered retrieval (issue #11).** Every Neo4j retriever takes a `MemoryFilter` (`crossbot/memory/filters.py`):
+
+```python
+from crossbot.memory.filters import MemoryFilter
+r = REGISTRY["n4j_graphrag"](); r.index(MemoryGraph(store, "shared"))
+r.search("where is the white cup", t_now, 10)                                   # default: privileged_sim excluded
+r.search(q, t_now, 10, filters=MemoryFilter(robots=["g1"], entity_types=["object"], regions=["kitchen"],
+                                            t_from=t_now - 600, t_to=t_now))
+r.search(q, t_now, 10, filters=MemoryFilter(as_of=t))                           # facts current at t only
+MemoryFilter.including_privileged()                                             # labelled privileged evaluation only
+```
+
+Robots, time window / `as_of` and sources are the *evidence* scope (facts outside it are invisible: not returned,
+not walked, not used for region membership); entity types and regions are the *result* scope. Region membership =
+location-fact chains current at the reference time + footprint polygons (`Neo4jStore.region_members`). Results,
+latency and limits: [docs/results/filtered_retrieval_2026-11-12.md](results/filtered_retrieval_2026-11-12.md).
+
 ### Result on Neo4j (2026-11-11 23:38, DGX Spark, code c2b9b58 + the `--store` runner committed in 85fbf82, held-out seeds 10-12, 324 questions x 2 wordings)
 
 Each world was imported into Neo4j and **reloaded from Neo4j**; the in-process retrievers then ran on the reloaded
@@ -269,9 +286,12 @@ Summaries: `docs/results/bench_heldout_neo4j_2026-11-11.md`, `docs/results/bench
   314 ms p95 on 3.9k facts, measured on the Spark under load from other jobs; from the laptop add about 40 ms per
   query round trip (DERP relay). Hub entities (rooms) pull every historical fact that points at them. Next steps:
   push the walk into one Cypher query, prefilter incoming facts by validity at the walk time, cap hub fan-out.
-- **Vector index filtering.** Neo4j 5.26 vector and full-text queries are global; the namespace filter is applied
-  after an over-sampled top-k (x4). With many large namespaces in one database, recall can drop; benchmarks run on
-  the disposable container with one namespace at a time.
+- **Vector index filtering.** Neo4j 5.26 vector and full-text queries are global. Since #11 the namespace and
+  `MemoryFilter` predicates are applied with candidate pages sized by the namespace share and widened until k survive
+  (exact pass for small namespaces or short filtered pages), so results fill k whenever k eligible facts exist; on
+  Neo4j >= 2026.01 the namespace filter runs inside the vector index. The neo4j-graphrag hybrid query still cannot
+  filter inside the index and gets slow under selective filters (p95 up to 0.9 s at 3.9k facts in an 84k index); see
+  [filtered_retrieval_2026-11-12.md](results/filtered_retrieval_2026-11-12.md).
 - **Mirror.** `MemoryGraph` keeps an in-process mirror; another process's writes appear after `reload()` (the store
   is consistent; the mirror can be stale). Writes always go through Neo4j transactions.
 - **Not verified end to end:** live perception (Isaac sensors -> SAM3 -> map-frame observations -> memory) is a later
