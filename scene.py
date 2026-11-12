@@ -1,11 +1,19 @@
 """Bimanual xArm7 work cell: table, pedestals, two official UFactory xArm7 + xArm gripper assets, three D435i rigs."""
 import json, math
+import os as _os_env
 from pathlib import Path
 import numpy as np
 from pxr import UsdGeom, UsdPhysics, UsdLux, PhysxSchema, Gf, Sdf
 
 ROOT = Path(__file__).resolve().parent
-SETUP = json.loads((ROOT / 'setup.json').read_text())
+# CROSSBOT_SETUP=<file> selects a materialized setup variant (e.g. a base-spacing level) so Isaac, the cuRobo planner and
+# the recorder read identical content; same loader as crossbot.experiments.base_spacing.load_setup.
+import sys as _sys0
+if str(ROOT) not in _sys0.path:
+    _sys0.path.insert(0, str(ROOT))
+from crossbot.experiments.base_spacing import load_setup as _load_setup
+SETUP = _load_setup(ROOT)
+SETUP_SOURCE = _os_env.environ.get('CROSSBOT_SETUP') or str(ROOT / 'setup.json')
 ARM_USD = str(ROOT / 'assets/ufactory/xarm7/xarm7.usd')
 TCP_IN_GRIPPER_BASE = np.array([0.0, 0.0, 0.172])   # link_tcp in xarm_gripper_base_link (xarm_gripper.urdf joint_tcp)
 
