@@ -1,0 +1,826 @@
+"""Isaac Sim trials for issue #5: the G1 picks up a loaded serving tray with both Revo2 hands and carries it.
+
+One visible Isaac window, several independent robots side by side (seeds x variants), one shared physics clock.
+Per robot: G1 29-DoF + Revo2 USD, a wooden tray (coffee-lab tray dimensions, procedural colliders), 2 full mugs +
+2 full espresso cups as rigid proxies (cup + liquid mass at the filled-cup centre of mass), a support stand.
+Trial: stand and settle -> hands to the measured tray (pre-grasp) -> close in with a bounded preload -> close fingers ->
+lift 3 cm -> support stand removed (collision off) -> scenario. The tray is held only by contact and friction.
+
+Variants: 'before' = existing controller holding the grasp-time arm pose in the torso frame, raw step velocity
+commands; 'after' = TrayCarry (world-level tray, sway/bob filtering, orientation lead, payload feed-forward) +
+CommandShaper (accel/jerk limits, speed cap).
+
+Run on the Spark desktop (visible):  ./crossbot/robots/g1/run_tray_sim.sh --scenario walk --speed 0.3 --seeds 3
+"""
+import argparse
+import json
+import math
+import os
+import sys
+import time
+
+p = argparse.ArgumentParser()
+p.add_argument("--scenario", default="stand", choices=["stand", "walk", "startstop", "turn", "route", "push"])
+p.add_argument("--speed", type=float, default=0.3)
+p.add_argument("--distance", type=float, default=5.0)
+p.add_argument("--seeds", type=int, default=3)
+p.add_argument("--seed0", type=int, default=0)
+p.add_argument("--variants", default="before,after")
+p.add_argument("--lower", default="gr00t", choices=["gr00t", "agile"])
+p.add_argument("--headless", action="store_true")
+p.add_argument("--out", default=None)
+p.add_argument("--usd", default=os.path.expanduser("~/Dhruv/assets/g1_revo2/g1_revo2_pelvis_root/g1_revo2_pelvis_root.usda"))
+p.add_argument("--preload", type=float, default=0.010)
+p.add_argument("--hand-kp", type=float, default=3.0)
+p.add_argument("--hand-kd", type=float, default=0.05)
+p.add_argument("--hand-armature", type=float, default=1e-3)
+p.add_argument("--grasp", default=None, help="Revo2 closure thumb_flex,thumb_rot,index,middle,ring,pinky (default TrayCarry.GRASP_CLOSURE)")
+p.add_argument("--mat", action="store_true", help="non-slip rubber mat on the tray (mu 0.9)")
+p.add_argument("--push-n", type=float, default=60.0)
+p.add_argument("--video", action="store_true")
+p.add_argument("--closeup", action="store_true", help="video camera on the first robot's tray")
+p.add_argument("--handcam", action="store_true", help="video camera on the first robot's right hand at the tray end (grasp detail)")
+p.add_argument("--episode", action="store_true", help="record the first 'after' robot in the episode v1 format with its head D435i")
+p.add_argument("--max-sim", type=float, default=90.0)
+p.add_argument("--stop-after-grasp", action="store_true")
+args = p.parse_args()
+
+from isaacsim import SimulationApp  # noqa: E402
+
+app = SimulationApp({"headless": args.headless, "width": 1600, "height": 900})
+
+import numpy as np  # noqa: E402
+import omni.physx  # noqa: E402
+import omni.timeline  # noqa: E402
+import omni.usd  # noqa: E402
+from pxr import Gf, PhysxSchema, Sdf, UsdGeom, UsdLux, UsdPhysics, UsdShade  # noqa: E402
+
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+sys.path.insert(0, REPO)
+from crossbot.robots.g1 import model as M  # noqa: E402
+from crossbot.robots.g1 import wbc as W  # noqa: E402
+from crossbot.robots.g1 import tray as TR  # noqa: E402
+from crossbot.robots.g1.ik import quat_xyzw_to_matrix, rot_log  # noqa: E402
+
+TRAY = TR.TraySpec()
+CUPS = [(TR.MUG, (0.08, 0.10)), (TR.MUG, (-0.08, 0.10)), (TR.ESPRESSO, (0.08, -0.10)), (TR.ESPRESSO, (-0.08, -0.10))]
+PAYLOAD = TRAY.mass + sum(c.mass for c, _ in CUPS)
+DT = 0.02
+variants = [v for v in args.variants.split(",") if v]
+envs = [(v, s) for v in variants for s in range(args.seed0, args.seed0 + args.seeds)]
+
+# ---------------- scenario command scripts (in each robot's start frame) ----------------
+route_local = None
+if args.scenario == "route":
+    import yaml
+    from crossbot.robots.g1.carry_route import PurePursuit, plan
+    lay = yaml.safe_load(open(os.path.join(REPO, "envs/coffee_lab/layout.yaml")))
+
+    def _find(d, k):
+        if isinstance(d, dict):
+            if k in d:
+                return d[k]
+            for v in d.values():
+                r = _find(v, k)
+                if r is not None:
+                    return r
+        return None
+    start = _find(lay, "tray_pickup_robot_pose")
+    dest = [d for d in _find(lay, "deliveries") if d["table"] == "table_b"][0]["robot_pose"]
+    route_map = plan(start[:2], dest[:2])
+    yaw0 = math.radians(start[2])
+    Rinv = np.array([[math.cos(-yaw0), -math.sin(-yaw0)], [math.sin(-yaw0), math.cos(-yaw0)]])
+    route_local = (route_map - np.asarray(start[:2])) @ Rinv.T        # path in the robot's start frame
+spread = 3.2
+if route_local is not None:
+    spread = float(np.ptp(route_local[:, 1])) + 2.5
+elif args.scenario == "turn":
+    spread = 4.0
+
+# ---------------- stage ----------------
+from isaacsim.core.api import SimulationContext  # noqa: E402
+
+sim = SimulationContext(physics_dt=1.0 / 200, rendering_dt=1.0 / 20, stage_units_in_meters=1.0)
+stage = omni.usd.get_context().get_stage()
+UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
+scene_prim = [p_ for p_ in stage.Traverse() if p_.IsA(UsdPhysics.Scene)]
+ps = scene_prim[0] if scene_prim else UsdPhysics.Scene.Define(stage, "/physicsScene").GetPrim()
+pxs = PhysxSchema.PhysxSceneAPI.Apply(ps)
+pxs.CreateTimeStepsPerSecondAttr(200)
+
+
+def material(path, mu_s, mu_d, combine="average"):
+    m = UsdShade.Material.Define(stage, path)
+    api = UsdPhysics.MaterialAPI.Apply(m.GetPrim())
+    api.CreateStaticFrictionAttr(mu_s); api.CreateDynamicFrictionAttr(mu_d); api.CreateRestitutionAttr(0.0)
+    px = PhysxSchema.PhysxMaterialAPI.Apply(m.GetPrim())
+    px.CreateFrictionCombineModeAttr(combine)
+    return m
+
+
+def bind(prim, mat):
+    UsdShade.MaterialBindingAPI.Apply(prim).Bind(mat, UsdShade.Tokens.strongerThanDescendants, "physics")
+
+
+M_GROUND = material("/World/Materials/ground", 1.0, 0.9)
+M_WOOD = material("/World/Materials/wood", 0.45, 0.40)
+M_MAT = material("/World/Materials/rubber_mat", 0.90, 0.85)
+M_CERAMIC = material("/World/Materials/ceramic", 0.45, 0.40)
+M_HAND = material("/World/Materials/hand_rubber", 0.9, 0.8, "max")
+ground = UsdGeom.Cube.Define(stage, "/World/Ground")
+ground.CreateSizeAttr(1.0); ground.AddTranslateOp().Set(Gf.Vec3d(0, 0, -0.05)); ground.AddScaleOp().Set(Gf.Vec3f(400, 400, 0.1))
+ground.CreateDisplayColorAttr([(0.42, 0.42, 0.44)])
+UsdPhysics.CollisionAPI.Apply(ground.GetPrim()); bind(ground.GetPrim(), M_GROUND)
+UsdLux.DistantLight.Define(stage, "/World/Sun").CreateIntensityAttr(2500)
+UsdLux.DomeLight.Define(stage, "/World/Dome").CreateIntensityAttr(600)
+
+ctrl0 = W.G1WholeBodyController(args.lower)
+model = M.default_model()
+q_def = ctrl0.lower.default_q.copy()
+ank = model.transform("pelvis", "left_ankle_roll_link", dict(zip(M.BODY_JOINTS, q_def)))
+Z0 = float(-ank[2, 3] + 0.06)
+PELVIS_STAND = 0.745 if args.lower == "gr00t" else 0.70
+T_pt0 = model.transform("pelvis", "torso_link", {})
+# tray frame (bottom underside centre) at torso (0.30, 0, 0.0) minus the lift height
+LIFT = 0.025
+TRAY_X, TRAY_TORSO_Z = 0.30, 0.02   # grasp-time tray centre in torso_link (offline IK map: reachable for x 0.18..0.30)
+# The tray (0.329 m deep) would overlap the torso if spawned at grasp distance, so it is spawned farther away and the
+# G1 walks up to it (approach phase) and stops when the MEASURED tray centre is at TRAY_X in its torso frame.
+TRAY_SPAWN_X = 0.60
+PRE_OUT, PRE_DOWN = 0.02, 0.035   # pre-grasp: hands outboard and below the tray floor, thumbs open
+APPROACH_V, APPROACH_A, T_APPROACH_MAX, T_STOP = 0.3, 0.3, 12.0, 2.0
+
+
+def box(path, size, pos, color, rigid=False):
+    c = UsdGeom.Cube.Define(stage, path)
+    c.CreateSizeAttr(1.0)
+    c.AddTranslateOp().Set(Gf.Vec3d(*pos)); c.AddScaleOp().Set(Gf.Vec3f(*size))
+    c.CreateDisplayColorAttr([color])
+    UsdPhysics.CollisionAPI.Apply(c.GetPrim())
+    return c.GetPrim()
+
+
+def yaw_quat(y):
+    return Gf.Quatd(math.cos(y / 2), 0, 0, math.sin(y / 2))
+
+
+ENV = []
+for k, (variant, seed) in enumerate(envs):
+    rng = np.random.default_rng(1000 + seed)
+    root = f"/World/envs/env_{k}"
+    origin = np.array([0.0, k * spread, 0.0])
+    yaw0 = float(rng.uniform(-math.radians(3), math.radians(3)))
+    UsdGeom.Xform.Define(stage, root)
+    rob = stage.DefinePrim(f"{root}/G1", "Xform")
+    rob.GetReferences().AddReference(args.usd)
+    xf = UsdGeom.Xformable(rob)
+    xf.AddTranslateOp().Set(Gf.Vec3d(origin[0], origin[1], Z0)); xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(yaw_quat(yaw0))
+    # tray world pose at the nominal standing posture
+    Rz = np.array([[math.cos(yaw0), -math.sin(yaw0), 0], [math.sin(yaw0), math.cos(yaw0), 0], [0, 0, 1]])
+    torso_w = origin + np.array([0, 0, PELVIS_STAND]) + Rz @ T_pt0[:3, 3]
+    tray_w = torso_w + Rz @ np.array([TRAY_SPAWN_X, 0.0, TRAY_TORSO_Z - LIFT])
+    tray = UsdGeom.Xform.Define(stage, f"{root}/Tray")
+    tray.AddTranslateOp().Set(Gf.Vec3d(*tray_w)); tray.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(yaw_quat(yaw0))
+    tp = tray.GetPrim()
+    UsdPhysics.RigidBodyAPI.Apply(tp)
+    UsdPhysics.MassAPI.Apply(tp).CreateMassAttr(TRAY.mass)
+    PhysxSchema.PhysxRigidBodyAPI.Apply(tp).CreateEnableCCDAttr(True)
+    wood = (0.55, 0.36, 0.20)
+    Lx, Ly, H, t, b = TRAY.depth_x, TRAY.length_y, TRAY.height, TRAY.wall, TRAY.bottom
+    parts = [("bottom", (Lx, Ly, b), (0, 0, b / 2)),
+             ("wall_front", (t, Ly, H), (Lx / 2 - t / 2, 0, H / 2)), ("wall_back", (t, Ly, H), (-Lx / 2 + t / 2, 0, H / 2)),
+             ("wall_left", (Lx, t, H), (0, Ly / 2 - t / 2, H / 2)), ("wall_right", (Lx, t, H), (0, -Ly / 2 + t / 2, H / 2))]
+    for n, sz, pos in parts:
+        pr = box(f"{root}/Tray/{n}", sz, pos, wood)
+        bind(pr, M_MAT if (args.mat and n == "bottom") else M_WOOD)
+    cups = []
+    for i, (spec, (cx, cy)) in enumerate(CUPS):
+        jx, jy = rng.uniform(-0.01, 0.01, 2)
+        cw = tray_w + Rz @ np.array([cx + jx, cy + jy, b + spec.height / 2 + 0.001])
+        cyl = UsdGeom.Cylinder.Define(stage, f"{root}/Cup_{i}")
+        cyl.CreateRadiusAttr(spec.radius); cyl.CreateHeightAttr(spec.height); cyl.CreateAxisAttr("Z")
+        cyl.AddTranslateOp().Set(Gf.Vec3d(*cw)); cyl.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(yaw_quat(yaw0))
+        cyl.CreateDisplayColorAttr([(0.93, 0.93, 0.90) if spec.name == "mug" else (0.75, 0.20, 0.15)])
+        cp = cyl.GetPrim()
+        UsdPhysics.CollisionAPI.Apply(cp); UsdPhysics.RigidBodyAPI.Apply(cp)
+        ma = UsdPhysics.MassAPI.Apply(cp); ma.CreateMassAttr(spec.mass)
+        ma.CreateCenterOfMassAttr(Gf.Vec3f(0, 0, spec.com_height - spec.height / 2))
+        bind(cp, M_CERAMIC)
+        cups.append({"path": f"{root}/Cup_{i}", "spec": spec})
+    stand_top = tray_w[2]
+    # Counter with a toe kick: a 4 cm top slab under the tray (tray x -0.04..+0.14) carried by a pillar under its far
+    # part only (x +0.08..+0.14), so the G1's feet and knees fit underneath while it walks up and grasps.
+    _c = lambda dx: tray_w[:2] + (Rz @ np.array([dx, 0.0, 0.0]))[:2]
+    _s = _c(0.05); _p = _c(0.11)
+    stand = box(f"{root}/Stand", (0.18, 0.20, 0.04), (_s[0], _s[1], stand_top - 0.02), (0.25, 0.25, 0.28))
+    _pil = box(f"{root}/StandPillar", (0.06, 0.20, stand_top - 0.04), (_p[0], _p[1], (stand_top - 0.04) / 2), (0.25, 0.25, 0.28))
+    for _pr in (stand, _pil):
+        pass
+    bind(stand, M_WOOD)
+    ENV.append({"k": k, "variant": variant, "seed": seed, "root": root, "origin": origin, "yaw0": yaw0, "rng": rng,
+                "cups": cups, "stand": stand, "tray_path": f"{root}/Tray"})
+
+for _ in range(5):
+    app.update()
+
+HAND_LINKS = set(model.descendants("left_wrist_yaw_link")) | set(model.descendants("right_wrist_yaw_link"))
+# world pins off, zero-range finger-tip joints locked, hand friction (see docs/ROBOT_G1.md)
+for e in ENV:
+    for prim in stage.Traverse():
+        ps_ = str(prim.GetPath())
+        if not ps_.startswith(e["root"] + "/G1"):
+            continue
+        if prim.IsA(UsdPhysics.FixedJoint):
+            fj = UsdPhysics.FixedJoint(prim)
+            b1 = [str(x) for x in fj.GetBody1Rel().GetTargets()]
+            b0 = [str(x) for x in fj.GetBody0Rel().GetTargets()]
+            if b1 and b1[0].endswith("/pelvis") and not (b0 and stage.GetPrimAtPath(b0[0]).HasAPI(UsdPhysics.RigidBodyAPI)):
+                prim.CreateAttribute("physics:jointEnabled", Sdf.ValueTypeNames.Bool).Set(False)
+        elif prim.IsA(UsdPhysics.RevoluteJoint):
+            j = UsdPhysics.RevoluteJoint(prim)
+            lo_, hi_ = j.GetLowerLimitAttr().Get(), j.GetUpperLimitAttr().Get()
+            if lo_ is not None and hi_ is not None and abs(hi_ - lo_) < 1e-6:
+                j.GetLowerLimitAttr().Set(0.0); j.GetUpperLimitAttr().Set(0.0)
+        elif prim.GetName() in HAND_LINKS and not prim.IsInstanceProxy():
+            bind(prim, M_HAND)              # binds the instanced finger colliders below (strongerThanDescendants)
+            e["hand_mat"] = e.get("hand_mat", 0) + 1
+    e["art_root"] = next(str(q.GetPath()) for q in stage.Traverse()
+                         if str(q.GetPath()).startswith(e["root"] + "/G1") and q.HasAPI(UsdPhysics.ArticulationRootAPI))
+
+# video + head camera
+REC = None
+if args.episode and any(e["variant"] == "after" for e in ENV):
+    sys.path.insert(0, REPO)
+    from d435i_rig import D435iRig, K as DK, W as DW, H as DH, PROFILE as DP  # noqa: E402
+    REC = next(e for e in ENV if e["variant"] == "after")
+    mnt = model.joints["d435_joint"]
+    # rig local frame: USD camera (-Z look, +Y up). d435_link: x forward, z up -> R_link_rig columns
+    R_lr = np.array([[0, 0, -1], [-1, 0, 0], [0, 1, 0]], float)
+    lr = Gf.Matrix3d(*R_lr.T.flatten().tolist()).ExtractRotation().GetQuat()
+    torso_path = next(str(q.GetPath()) for q in stage.Traverse() if str(q.GetPath()).startswith(REC["root"] + "/G1") and q.GetName() == "d435_link")
+    REC["rig"] = D435iRig(stage, torso_path + "/d435i_head", (0, 0, 0), (lr.GetReal(), *lr.GetImaginary()), fps=10, seed=7)
+    REC["rig_color"] = torso_path + "/d435i_head/color"
+VIDEO = None
+if args.video:
+    from isaacsim.sensors.experimental.rtx import CameraSensor, RtxCamera  # noqa: E402
+    vc = RtxCamera("/World/VideoCam", tick_rate=10, translations=np.array([0.0, 0.0, 0.0]), orientations=np.array([1.0, 0, 0, 0]))
+    vcu = UsdGeom.Camera(stage.GetPrimAtPath("/World/VideoCam"))
+    vcu.GetClippingRangeAttr().Set(Gf.Vec2f(0.05, 100.0)); vcu.GetFocalLengthAttr().Set(18.0); vcu.GetHorizontalApertureAttr().Set(20.955); vcu.GetVerticalApertureAttr().Set(11.79)
+    VIDEO = {"sensor": CameraSensor(vc, resolution=(540, 960), annotators=["rgb"]), "frames": 0}
+
+print("SETUP", [(e["root"], e.get("hand_mat"), e.get("hand_mat_fail")) for e in ENV], flush=True)
+sim.initialize_physics()
+sim.play()
+from isaacsim.core.simulation_manager import SimulationManager  # noqa: E402
+
+view = None
+for _ in range(200):
+    app.update()
+    view = SimulationManager.get_physics_sim_view()
+    if view is not None:
+        break
+
+
+def npy(x):
+    if hasattr(x, "detach"):
+        return x.detach().cpu().numpy().astype(np.float64).copy()
+    if hasattr(x, "numpy"):
+        return np.array(x.numpy(), dtype=np.float64)
+    return np.array(x, dtype=np.float64, copy=True)
+
+
+def f32(a):
+    return np.ascontiguousarray(a, dtype=np.float32)
+
+
+IDX0 = np.array([0], dtype=np.int32)
+from crossbot.robots.g1.ik import ArmIK  # noqa: E402
+_T_nom = np.eye(4); _T_nom[:3, 3] = (TRAY_X, 0.0, TRAY_TORSO_Z - LIFT)
+_g_nom = TR.TrayCarry.nominal_grasp(TRAY)
+Q_INIT = {}
+for _s, _sy in (("left", 1.0), ("right", -1.0)):
+    _ik = ArmIK(_s); _T = _T_nom @ _g_nom[_s]; _T = _T.copy(); _T[1, 3] += _sy * PRE_OUT; _T[2, 3] -= PRE_DOWN
+    _best = None
+    for _q0 in ([-0.1, 0.35 * _sy, 0.46 * _sy, 0.74, -0.95 * _sy, 1.0, -1.0 * _sy], [0.2, 0.52 * _sy, 0.06 * _sy, 0.53, -1.47 * _sy, 0.79, -0.94 * _sy], [0, 0.3 * _sy, 0, 1.2, 0, 0, 0]):
+        _q, _inf = _ik.solve(_T, q0=np.array(_q0, float), iters=300)
+        if _best is None or _inf["pos_err"] < _best[1]["pos_err"]:
+            _best = (_q, _inf)
+    Q_INIT[_s] = _best[0]
+    print("QINIT", _s, round(_best[1]["pos_err"] * 1000, 2), np.round(_best[0], 2).tolist(), flush=True)
+grasp_cmd = np.array([float(x) for x in args.grasp.split(",")]) if args.grasp else np.array(TR.TrayCarry.GRASP_CLOSURE)
+for e in ENV:
+    art = view.create_articulation_view(e["art_root"])
+    assert art is not None and art.count == 1, e["art_root"]
+    e["art"] = art
+    e["tray_v"] = view.create_rigid_body_view(e["tray_path"])
+    e["cup_v"] = [view.create_rigid_body_view(c["path"]) for c in e["cups"]]
+    names = list(art.shared_metatype.dof_names)
+    links = list(art.shared_metatype.link_names)
+    e["dof"] = {n: i for i, n in enumerate(names)}
+    e["body"] = np.array([e["dof"][n] for n in M.BODY_JOINTS])
+    e["L"] = {n: i for i, n in enumerate(links)}
+    ctrl = W.G1WholeBodyController(args.lower)
+    e["ctrl"] = ctrl
+    hand_names = [n for n in ctrl.hands.joint_targets() if n in e["dof"]]
+    e["hand"] = np.array([e["dof"][n] for n in hand_names])
+    q_body = q_def.copy()
+    for _s in ("left", "right"):
+        q_body[[M.BODY_INDEX[n] for n in M.ARM_JOINTS[_s]]] = Q_INIT[_s]
+    ctrl.set_upper({n: q_body[M.BODY_INDEX[n]] for n in M.ARM_JOINTS["left"] + M.ARM_JOINTS["right"]})
+    q = npy(art.get_dof_positions()); q[0, e["body"]] = q_body
+    art.set_dof_positions(f32(q), IDX0); art.set_dof_velocities(f32(np.zeros_like(q)), IDX0)
+    e["targets"] = q.copy(); art.set_dof_position_targets(f32(q), IDX0)
+    kp, kd = npy(art.get_dof_stiffnesses()), npy(art.get_dof_dampings())
+    kp[0, e["hand"]] = args.hand_kp; kd[0, e["hand"]] = args.hand_kd
+    e["kp"], e["kd"] = kp, kd
+    arm_ = npy(art.get_dof_armatures()); arm_[0, e["hand"]] = args.hand_armature; art.set_dof_armatures(f32(arm_), IDX0)
+    e["ff"] = np.zeros_like(q)
+    e["log"] = []
+    e["phase"] = "settle"
+    e["fell_at"] = None
+    e["arrived"] = None
+    e["push"] = None
+
+HAS_FORCE = hasattr(ENV[0]["art"], "apply_forces_and_torques_at_position")
+
+
+def pose(v):
+    tr = npy(v.get_transforms())[0]
+    T = np.eye(4); T[:3, :3] = quat_xyzw_to_matrix(tr[3:7]); T[:3, 3] = tr[:3]
+    return T
+
+
+def lin_vel(v):
+    return npy(v.get_velocities())[0][:3]
+
+
+def link_T(lt, i):
+    T = np.eye(4); T[:3, :3] = quat_xyzw_to_matrix(lt[i, 3:7]); T[:3, 3] = lt[i, :3]
+    return T
+
+
+def yaw_of(R):
+    return math.atan2(R[1, 0], R[0, 0])
+
+
+# phase timeline (s)
+T_SETTLE, T_PRE, T_IN, T_CLOSE, T_LIFT, T_REMOVE, T_HOLD = 2.0, 1.5, 1.5, 1.6, 1.0, 0.1, 1.0
+t_carry0 = T_SETTLE + T_APPROACH_MAX + T_STOP + T_PRE + T_IN + T_CLOSE + T_LIFT + T_REMOVE + T_HOLD
+
+
+def scenario_cmd(e, tc, st_xy, st_yaw):
+    """Desired (vx, vy, wz) at carry time tc (s) in the robot frame; heading hold toward the start heading."""
+    sc = args.scenario
+    hdg_ref = e["yaw_ref"]
+    dist = float(np.linalg.norm(st_xy - e["xy_start"]))
+    def hold(ref):
+        err = math.atan2(math.sin(ref - st_yaw), math.cos(ref - st_yaw))
+        return float(np.clip(1.0 * err, -0.3, 0.3))
+    if sc == "stand":
+        return (0.0, 0.0, 0.0), tc > 10.0
+    if sc in ("walk", "push"):
+        if dist >= args.distance:
+            e["arrived"] = e["arrived"] or round(tc, 2)
+            return (0.0, 0.0, hold(hdg_ref)), tc > e["arrived"] + 3.0
+        return (args.speed, 0.0, hold(hdg_ref)), tc > 60
+    if sc == "startstop":
+        cyc = tc % 4.0
+        n = int(tc // 4.0)
+        if n >= 3:
+            return (0.0, 0.0, 0.0), tc > 14.0
+        return ((args.speed if cyc < 2.0 else 0.0), 0.0, hold(hdg_ref)), False
+    if sc == "turn":
+        seq = e.setdefault("seq", {"i": 0, "t0": 0.0, "xy0": st_xy.copy(), "yaw0": hdg_ref})
+        legs = [("go", 1.5), ("turn", math.pi / 2), ("go", 1.5), ("turn", -math.pi / 2), ("go", 1.0), ("end", 0)]
+        kind, amt = legs[seq["i"]]
+        if kind == "go":
+            if np.linalg.norm(st_xy - seq["xy0"]) >= amt:
+                seq.update(i=seq["i"] + 1, xy0=st_xy.copy(), t0=tc)
+            return (args.speed, 0.0, hold(seq["yaw0"])), tc > 80
+        if kind == "turn":
+            target = seq["yaw0"] + amt
+            err = math.atan2(math.sin(target - st_yaw), math.cos(target - st_yaw))
+            if abs(err) < math.radians(4):
+                seq.update(i=seq["i"] + 1, xy0=st_xy.copy(), yaw0=target, t0=tc)
+            return (0.0, 0.0, float(np.clip(1.2 * err, -0.4, 0.4))), tc > 80
+        e["arrived"] = e["arrived"] or round(tc, 2)
+        return (0.0, 0.0, 0.0), tc > e["arrived"] + 3.0
+    if sc == "route":
+        pp = e.setdefault("pp", None)
+        if pp is None:
+            c, s_ = math.cos(e["yaw_ref"]), math.sin(e["yaw_ref"])
+            path = e["xy_start"] + route_local @ np.array([[c, s_], [-s_, c]])
+            e["pp"] = PurePursuit(path, v_max=args.speed)
+            e["route_world"] = path
+        vx, wz = e["pp"].step(st_xy, st_yaw)
+        if e["pp"].done:
+            e["arrived"] = e["arrived"] or round(tc, 2)
+            return (0.0, 0.0, 0.0), tc > e["arrived"] + 3.0
+        return (vx, 0.0, wz), tc > 150
+    raise ValueError(sc)
+
+
+S = {"steps": 0, "ticks": 0, "err": None, "done": False}
+
+
+def on_step(dt):
+    try:
+        S["steps"] += 1
+        if S["steps"] % 4:
+            return
+        t = S["ticks"] * DT
+        all_done = True
+        for e in ENV:
+            all_done &= control(e, t)
+        S["ticks"] += 1
+        S["done"] = all_done
+    except Exception:
+        import traceback
+        S["err"] = traceback.format_exc()
+
+
+def plan_grasp(e, T_tt, ctrl):
+    """Solve the pre / grasp / lift wrist poses once (multi-seed DLS, chained seeds) for both arms."""
+    g = TR.TrayCarry.nominal_grasp(TRAY)
+    press = np.array([0.0, 0.0, args.preload]); pre = np.array([0.0, PRE_OUT, -PRE_DOWN])
+    out = {"start": {}, "pre": {}, "grasp": {}, "lift": {}}
+    errs = {}
+    for s_, sy in (("left", 1.0), ("right", -1.0)):
+        ik = ctrl.ik[s_]
+        out["start"][s_] = ctrl.upper_goal[ctrl.arm_slices[s_]].copy()
+        def pose(off, lift):
+            T = T_tt.copy(); T[:3, 3] += T_tt[:3, :3] @ np.array([0, 0, lift])
+            Tw = T @ g[s_]; Tw = Tw.copy(); Tw[:3, 3] += T[:3, :3] @ (off * np.array([1.0, sy, 1.0]))
+            return Tw
+        seeds = [out["start"][s_], np.array([-0.1, 0.35 * sy, 0.46 * sy, 0.74, -0.95 * sy, 1.0, -1.0 * sy]),
+                 np.array([0.2, 0.52 * sy, 0.06 * sy, 0.53, -1.47 * sy, 0.79, -0.94 * sy])]
+        best = None
+        for q0 in seeds:
+            qg, ig = ik.solve(pose(press, 0.0), q0=np.asarray(q0, float), iters=400)
+            qp, ip = ik.solve(pose(pre, 0.0), q0=qg, iters=400)
+            ql, il = ik.solve(pose(press, LIFT), q0=qg, iters=400)
+            sc = ig["pos_err"] + ip["pos_err"] + il["pos_err"] + 0.05 * (ig.get("rot_err", 0) + il.get("rot_err", 0))
+            if best is None or sc < best[0]:
+                best = (sc, qp, qg, ql, (ip["pos_err"], ig["pos_err"], il["pos_err"]))
+        _, out["pre"][s_], out["grasp"][s_], out["lift"][s_], errs[s_] = best
+    print("PLAN", e["k"], {k: [round(x * 1000, 1) for x in v] for k, v in errs.items()}, flush=True)
+    return out
+
+
+def control(e, t):
+    art, ctrl = e["art"], e["ctrl"]
+    q = npy(art.get_dof_positions())[0]; qd = npy(art.get_dof_velocities())[0]
+    tr = npy(art.get_root_transforms())[0]; vel = npy(art.get_root_velocities())[0]
+    R = quat_xyzw_to_matrix(tr[3:7])
+    st = W.RobotState(tr[3:7], R.T @ vel[3:6], q[e["body"]], qd[e["body"]], root_pos=tr[:3])
+    lt = npy(art.get_link_transforms())[0]
+    if not np.all(np.isfinite(lt)):
+        e["fell_at"] = e["fell_at"] or round(t, 2); e["phase"] = "dead"
+        return True
+    T_w_torso = link_T(lt, e["L"]["torso_link"])
+    T_tray = pose(e["tray_v"])
+    T_torso_tray_meas = np.linalg.inv(T_w_torso) @ T_tray
+    cmd = W.BaseCommand()
+    up = W.UpperBodyCommand("hold")
+    ph = e["phase"]
+    if ph == "settle" and t >= T_SETTLE:
+        e["phase"], e["t_ph"], e["v_app"] = "approach", t, 0.0
+        ph = "approach"
+    if ph == "approach":
+        # walk straight up to the stand, rate-limited speed, stop when the tray centre reaches TRAY_X in torso_link
+        dx = float(T_torso_tray_meas[0, 3]) - TRAY_X
+        v_des = 0.0 if dx <= 0.0 else float(np.clip(max(0.08, 1.5 * dx), 0.0, APPROACH_V))  # GR00T barely steps below ~0.08 m/s
+        dv = float(np.clip(v_des - e["v_app"], -APPROACH_A * DT, APPROACH_A * DT))
+        e["v_app"] += dv
+        yerr = float(T_torso_tray_meas[1, 3]); yaw_err = float(math.atan2(T_torso_tray_meas[1, 0], T_torso_tray_meas[0, 0]))
+        cmd = W.BaseCommand(e["v_app"], float(np.clip(np.sign(yerr) * max(abs(1.5 * yerr), 0.06 if abs(yerr) > 0.01 else 0.0), -0.12, 0.12)), float(np.clip(1.5 * yaw_err, -0.3, 0.3)))
+        if (dx <= 0.01 and abs(yerr) <= 0.015) or t - e["t_ph"] > T_APPROACH_MAX:
+            e["phase"], e["t_ph"] = "stop", t
+            ph = "stop"
+    if ph == "stop":
+        cmd = W.BaseCommand()
+        if t - e["t_ph"] >= T_STOP:
+            ph = "plan"
+    if ph == "plan":
+        # grasp planned on the MEASURED tray pose (ground truth here; perception on the robot)
+        print("GRASP_AT", e["k"], np.round(T_torso_tray_meas[:3, 3], 3).tolist(), flush=True)
+        e["wp"] = plan_grasp(e, T_torso_tray_meas, ctrl)
+        e["T_torso_tray_g"] = T_torso_tray_meas.copy()
+        e["grasp"] = TR.TrayCarry.nominal_grasp(TRAY)
+        e["t_ph"] = t; e["phase"] = ph = "pre"
+    if ph in ("pre", "in", "close", "lift", "remove", "hold"):
+        tg = e["T_torso_tray_g"].copy()
+        tp = t - e["t_ph"]
+        off, lift = np.zeros(3), 0.0      # hand offset in the tray frame (y applied outboard per side)
+        up_pre = np.array([0.0, PRE_OUT, -PRE_DOWN]); press = np.array([0.0, 0.0, args.preload])
+        if ph == "pre":
+            off = up_pre
+            if tp >= T_PRE:
+                e["phase"], e["t_ph"] = "in", t
+        elif ph == "in":
+            # rise under the floor and move in; palms end pressing up by the preload
+            a_ = min(1.0, tp / T_IN)
+            off = (1 - a_) * up_pre + a_ * press
+            if tp >= T_IN:
+                e["phase"], e["t_ph"] = "close", t
+        elif ph == "close":
+            # thumbs swing up outside the end walls, then flex over the rims and press down (the lock)
+            off = press
+            h1 = np.array(TR.TrayCarry.THUMB_SWING); h2 = grasp_cmd
+            up_h = h1 * min(1.0, tp / (0.5 * T_CLOSE)) if tp < 0.5 * T_CLOSE else h1 + (h2 - h1) * min(1.0, (tp - 0.5 * T_CLOSE) / (0.5 * T_CLOSE))
+            ctrl.hands.command("left", up_h); ctrl.hands.command("right", up_h)
+            if tp >= T_CLOSE:
+                e["phase"], e["t_ph"] = "lift", t
+        elif ph == "lift":
+            off = press; lift = LIFT * min(1.0, tp / T_LIFT)
+            if tp >= T_LIFT:
+                e["phase"], e["t_ph"] = "remove", t
+                for _pr in (e["stand"], stage.GetPrimAtPath(e["root"] + "/StandPillar")):
+                    UsdPhysics.CollisionAPI(_pr).CreateCollisionEnabledAttr(False)
+                    UsdGeom.Imageable(_pr).MakeInvisible()
+        elif ph in ("remove", "hold"):
+            off = press; lift = LIFT
+            if ph == "remove" and tp >= T_REMOVE:
+                e["phase"], e["t_ph"] = "hold", t
+            if ph == "hold" and tp >= T_HOLD:
+                start_carry(e, t, st, R, tr)
+        tl = tg.copy(); tl[:3, 3] += tg[:3, :3] @ np.array([0, 0, lift])
+        # joint-space execution of the pre-planned waypoints (robot standing still; IK solved once, multi-seed)
+        wp = e["wp"]
+        if ph == "pre":
+            a_ = min(1.0, tp / T_PRE); qs = {s_: (1 - a_) * wp["start"][s_] + a_ * wp["pre"][s_] for s_ in wp["pre"]}
+        elif ph == "in":
+            a_ = min(1.0, tp / T_IN); qs = {s_: (1 - a_) * wp["pre"][s_] + a_ * wp["grasp"][s_] for s_ in wp["pre"]}
+        elif ph == "close":
+            qs = wp["grasp"]
+        elif ph == "lift":
+            a_ = min(1.0, tp / T_LIFT); qs = {s_: (1 - a_) * wp["grasp"][s_] + a_ * wp["lift"][s_] for s_ in wp["pre"]}
+        else:
+            qs = wp["lift"]
+        joints = {}
+        for s_ in ("left", "right"):
+            for n, v in zip(M.ARM_JOINTS[s_], qs[s_]):
+                joints[n] = float(v)
+        pay = None
+        if e["variant"] != "before" and ph in ("lift", "remove", "hold"):
+            # payload gravity feed-forward ramps in over the lift (the tray is supported by the hands from then on)
+            if "pay_tc" not in e:
+                e["pay_tc"] = TR.TrayCarry(TR.CarryConfig(mode="level", payload_mass=PAYLOAD, payload_com=(0.0, 0.0, 0.03)))
+            frac = min(1.0, tp / T_LIFT) if ph == "lift" else 1.0
+            e["pay_tc"].cfg.payload_mass = PAYLOAD * frac
+            pay = (e["pay_tc"], tl)
+        up = W.UpperBodyCommand("joint", joints=joints, payload=pay)
+    if e["phase"] == "carry":
+        tc = t - e["t_carry"]
+        des, finished = scenario_cmd(e, tc, tr[:2], yaw_of(R))
+        cmd = W.BaseCommand(*des)
+        if e["push"] and e["push"][0] <= tc < e["push"][0] + 0.2:
+            apply_push(e)
+        up = W.UpperBodyCommand("carry")
+        if finished:
+            e["phase"] = "end"
+    if e["phase"] == "end":
+        cmd = W.BaseCommand()
+        up = W.UpperBodyCommand("carry") if ctrl.carry is not None else W.UpperBodyCommand("hold")
+    if e["phase"] == "dead":
+        return True
+    out = ctrl.step(cmd, st, up)
+    tg = e["targets"]
+    tg[0, e["body"]] = out.q_target
+    for n, v in out.hand_targets.items():
+        if n in e["dof"]:
+            tg[0, e["dof"][n]] = v
+    if S["ticks"] % 50 == 0:
+        e["kp"][0, e["body"]] = out.kp; e["kd"][0, e["body"]] = out.kd
+        art.set_dof_stiffnesses(f32(e["kp"]), IDX0); art.set_dof_dampings(f32(e["kd"]), IDX0)
+    art.set_dof_position_targets(f32(tg), IDX0)
+    e["ff"][0, e["body"]] = out.tau_ff
+    art.set_dof_actuation_forces(f32(e["ff"]), IDX0)
+    log(e, t, tr, R, lt, T_tray, cmd, out)
+    if e["phase"] != e.get("_last_ph"):
+        hl = np.linalg.inv(T_tray) @ link_T(lt, e["L"]["left_wrist_yaw_link"])
+        hr = np.linalg.inv(T_tray) @ link_T(lt, e["L"]["right_wrist_yaw_link"])
+        print("PH", e["k"], round(t, 2), e["phase"], "tray_z", round(T_tray[2, 3], 3), "L_in_tray", np.round(hl[:3, 3], 3).tolist(),
+              "R_in_tray", np.round(hr[:3, 3], 3).tolist(), "ik", {s: round(v.get("pos_err", 0) * 1000, 1) for s, v in out.info.get("ik", {}).items() if isinstance(v, dict) and "pos_err" in v}, flush=True)
+        _hq = {n.replace("left_", "").replace("_joint", ""): round(float(q[i]), 2) for n, i in e["dof"].items()
+               if n.startswith("left_") and any(f in n for f in ("thumb", "index", "middle", "ring", "pinky")) and "proximal" in n or n in ("left_thumb_metacarpal_joint",)}
+        print("HANDQ", e["k"], e["phase"], _hq, flush=True)
+        _ft = {}
+        if e["phase"] == "settle":
+            print("LINKS", [n for n in e["L"] if "left" in n and ("ring" in n or "thumb" in n or "base" in n)], flush=True)
+        for _n in ("left_ring_tip_Link", "left_pinky_tip_Link", "left_middle_tip_Link", "left_thumb_tip_Link", "left_ring_distal_Link"):
+            if _n in e["L"]:
+                _ft[_n.replace("left_", "").replace("_Link", "")] = np.round((np.linalg.inv(T_tray) @ link_T(lt, e["L"][_n]))[:3, 3], 3).tolist()
+        print("TIPS", e["k"], e["phase"], _ft, flush=True)
+        e["_last_ph"] = e["phase"]
+    if e["fell_at"] is None and (tr[2] < 0.4 or R[2, 2] < 0.5):
+        e["fell_at"] = round(t, 2)
+    return e["phase"] in ("end", "dead")
+
+
+def start_carry(e, t, st, R, tr):
+    ctrl = e["ctrl"]
+    q_arms = {s: ctrl.upper_goal[ctrl.arm_slices[s]].copy() for s in ("left", "right")}
+    T_cmd = e["T_torso_tray_g"].copy(); T_cmd[:3, 3] += T_cmd[:3, :3] @ np.array([0, 0, LIFT])
+    if e["variant"] == "before":
+        cfg = TR.CarryConfig(mode="torso", preload=0.0, payload_mass=0.0, lead_s=0.0)
+        tc = TR.TrayCarry(cfg); tc.set_grasp(T_cmd, q_arms)
+        ctrl.start_carry(tc, None)
+    else:
+        cfg = TR.CarryConfig(mode="level", preload=0.0, payload_mass=PAYLOAD, payload_com=(0.0, 0.0, 0.03))
+        tc = TR.TrayCarry(cfg); tc.set_grasp(T_cmd, q_arms)
+        shp = TR.CommandShaper(v_cap=(max(args.speed, 0.05), 0.15, 0.5))
+        ctrl.start_carry(tc, shp)
+    e["t_carry"] = t
+    e["phase"] = "carry"
+    e["xy_start"] = tr[:2].copy()
+    e["yaw_ref"] = yaw_of(R)
+    if args.scenario == "push":
+        sgn = 1.0 if e["rng"].uniform() < 0.5 else -1.0
+        e["push"] = (3.0 + float(e["rng"].uniform(0, 1.0)), sgn)
+    # carry-start references for slide / slip metrics
+    T_tray = pose(e["tray_v"])
+    e["cup0"] = [np.linalg.inv(T_tray) @ pose(v) for v in e["cup_v"]]
+    lt = npy(e["art"].get_link_transforms())[0]
+    e["slip0"] = np.linalg.inv(link_T(lt, e["L"]["left_wrist_yaw_link"])) @ T_tray
+
+
+def apply_push(e):
+    """Lateral push on the pelvis: force if the tensor API offers it, else the equivalent velocity impulse."""
+    art = e["art"]
+    tr = npy(art.get_root_transforms())[0]; R = quat_xyzw_to_matrix(tr[3:7])
+    F = R @ np.array([0.0, e["push"][1] * args.push_n, 0.0])
+    if HAS_FORCE:
+        lt = npy(art.get_link_transforms())[0]
+        f = np.zeros((1, art.max_links, 3), np.float32); f[0, e["L"]["pelvis"]] = F
+        pos = np.zeros_like(f); pos[0, e["L"]["pelvis"]] = lt[e["L"]["pelvis"], :3]
+        art.apply_forces_and_torques_at_position(f, np.zeros_like(f), pos, IDX0, True)
+    else:
+        vel = npy(art.get_root_velocities()); vel[0, :3] += F * DT / 35.0
+        art.set_root_velocities(f32(vel), IDX0)
+
+
+def log(e, t, tr, R, lt, T_tray, cmd, out):
+    rec = {"t": round(t, 3), "phase": e["phase"], "pelvis": tr[:3].tolist(), "pelvis_up": float(R[2, 2]),
+           "cmd": [cmd.vx, cmd.vy, cmd.wz], "tray": T_tray[:3, 3].tolist(), "tray_up": T_tray[:3, 2].tolist(),
+           "tray_v": lin_vel(e["tray_v"]).tolist()}
+    if e["phase"] in ("carry", "end"):
+        cups = []
+        for v, c0 in zip(e["cup_v"], e["cup0"]):
+            Tc = pose(v)
+            rel = np.linalg.inv(T_tray) @ Tc
+            cups.append({"p": Tc[:3, 3].tolist(), "up": Tc[:3, 2].tolist(), "v": lin_vel(v).tolist(),
+                         "slide": float(np.linalg.norm(rel[:2, 3] - c0[:2, 3])), "rel": rel[:3, 3].tolist()})
+        rec["cups"] = cups
+        Tl = link_T(lt, e["L"]["left_wrist_yaw_link"])
+        rec["slip"] = float(np.linalg.norm((np.linalg.inv(Tl) @ T_tray)[:3, 3] - e["slip0"][:3, 3]))
+        Tr_ = link_T(lt, e["L"]["right_wrist_yaw_link"])
+        rec["hand_sep"] = float(np.linalg.norm(Tl[:3, 3] - Tr_[:3, 3]))
+    e["log"].append(rec)
+
+
+sub = omni.physx.get_physx_interface().subscribe_physics_step_events(on_step)
+
+# ---------------- run ----------------
+out_dir = args.out or os.path.join(REPO, "runs", "g1_tray", f"{args.scenario}_{args.speed:.2f}_{time.strftime('%Y%m%d_%H%M%S')}")
+os.makedirs(out_dir, exist_ok=True)
+vid_dir = os.path.join(out_dir, "video_frames")
+writer = None
+if REC is not None:
+    from crossbot.hal.episode import EpisodeWriter  # noqa: E402
+    Kc = DK["color"]; Kd = DK["depth"]
+    meta = {"source": "isaac_sim_6.0.1", "robot": "g1_29dof_revo2", "arms": ["left", "right"], "record_hz": 10,
+            "calibration_id": "sim-urdf-ideal", "task": f"carry_tray/{args.scenario}", "variant": REC["variant"], "seed": REC["seed"],
+            "cameras": {"head_d435": {"model": "Intel RealSense D435i (D435iRig observation model)", "width": DW, "height": DH,
+                                      "K_color": [[Kc["fx"], 0, Kc["cx"]], [0, Kc["fy"], Kc["cy"]], [0, 0, 1]],
+                                      "K_depth": [[Kd["fx"], 0, Kd["cx"]], [0, Kd["fy"], Kd["cy"]], [0, 0, 1]],
+                                      "mount": "torso_link -> d435_link (unitree_ros URDF)"}},
+            "notes": "arms.q = G1 arm joints (7 each, G1 limits, not xArm); gripper = mean Revo2 closure 0..1; extra fields: body_q (29), "
+                     "pelvis, tray and cup poses, base command, controller targets"}
+    writer = EpisodeWriter(os.path.join(out_dir, "episodes"), f"g1_tray_{args.scenario}_{REC['variant']}_s{REC['seed']}", meta)
+wall0 = time.time()
+frame_i = 0
+QX = Gf.Quatd(0.0, Gf.Vec3d(1, 0, 0))
+cache = UsdGeom.XformCache()
+while not S["done"] and S["err"] is None and S["ticks"] * DT < t_carry0 + args.max_sim and time.time() - wall0 < 3600:
+    sim.step(render=not args.headless or VIDEO is not None or REC is not None)
+    frame_i += 1
+    if VIDEO is not None and frame_i % 2 == 0:
+        cen = np.mean([npy(e["art"].get_root_transforms())[0][:3] for e in ENV], axis=0)
+        span = max(4.0, spread * len(ENV) * 0.6)
+        eye = cen + np.array([-0.35 * span - 2.0, -0.55 * span - 2.0, 1.2 + 0.25 * span])
+        if args.closeup:
+            cen = pose(ENV[0]["tray_v"])[:3, 3] + np.array([0, 0, 0.2])
+            eye = cen + np.array([0.9, -0.75, 0.45])
+        if args.handcam:
+            Tt = pose(ENV[0]["tray_v"])
+            # target is offset +0.2 m in z because set_camera_view below aims at cen - 0.2 z
+            cen = (Tt @ np.array([-0.06, -0.224, 0.03, 1.0]))[:3] + np.array([0, 0, 0.2])
+            eye = (Tt @ np.array([0.40, -0.60, 0.22, 1.0]))[:3]
+        from isaacsim.core.utils.viewports import set_camera_view  # noqa: E402
+        set_camera_view(eye=eye.tolist(), target=(cen + np.array([0, 0, -0.2])).tolist(), camera_prim_path="/World/VideoCam")
+        if not args.headless:
+            set_camera_view(eye=eye.tolist(), target=(cen + np.array([0, 0, -0.2])).tolist())
+        rg, _ = VIDEO["sensor"].get_data("rgb")
+        if rg is not None:
+            from PIL import Image  # noqa: E402
+            os.makedirs(vid_dir, exist_ok=True)
+            Image.fromarray(np.array(rg.numpy()[..., :3], dtype=np.uint8)).save(os.path.join(vid_dir, f"{VIDEO['frames']:05d}.jpg"), quality=88)
+            VIDEO["frames"] += 1
+    if writer is not None and frame_i % 2 == 0 and REC["phase"] in ("hold", "carry", "end"):
+        d = REC["rig"].read()
+        if d is not None:
+            cache.Clear()
+            m4 = cache.GetLocalToWorldTransform(stage.GetPrimAtPath(REC["rig_color"]))
+            rq = m4.ExtractRotationQuat() * QX
+            Tc = np.eye(4); Tc[:3, :3] = quat_xyzw_to_matrix([*rq.GetImaginary(), rq.GetReal()]); Tc[:3, 3] = list(m4.ExtractTranslation())
+            q = npy(REC["art"].get_dof_positions())[0][REC["body"]]
+            last = REC["log"][-1] if REC["log"] else {}
+            arms = {s: {"q": q[[M.BODY_INDEX[n] for n in M.ARM_JOINTS[s]]],
+                        "gripper": float(np.mean(REC["ctrl"].hands.cmd[s]))} for s in ("left", "right")}
+            writer.write_step(time.time(), arms, {"head_d435": d}, {"head_d435": Tc},
+                              action={"q_target": REC["targets"][0][REC["body"]], "base_cmd": last.get("cmd")},
+                              t_sensor={"sim_s": S["ticks"] * DT}, body_q=q, pelvis=last.get("pelvis"), tray=last.get("tray"),
+                              cups=[c["p"] for c in last.get("cups", [])])
+sub = None
+sim.pause()
+
+# ---------------- metrics ----------------
+def metrics(e):
+    lg = [r for r in e["log"] if r["phase"] in ("carry", "end")]
+    res = {"variant": e["variant"], "seed": e["seed"], "fell_at_s": e["fell_at"], "arrived_s": e["arrived"],
+           "phase_reached": e["phase"]}
+    if not lg:
+        res["success"] = False; res["failure"] = f"never reached carry (phase {e['phase']})"
+        return res
+    tilt = [math.degrees(math.acos(max(-1, min(1, r["tray_up"][2])))) for r in lg]
+    tv = np.array([r["tray_v"] for r in lg])
+    # 0.1 s moving-average horizontal acceleration (liquid responds to the low-frequency part)
+    acc = np.diff(tv, axis=0) / DT
+    k = 5
+    acc_f = np.array([acc[max(0, i - k + 1):i + 1].mean(0) for i in range(len(acc))]) if len(acc) else np.zeros((1, 3))
+    ah = np.linalg.norm(acc_f[:, :2], axis=1)
+    cups_n = len(lg[-1]["cups"])
+    final = lg[-1]
+    upright, on_tray, slide_max, spill = [], [], [], []
+    for i in range(cups_n):
+        up = np.array(final["cups"][i]["up"])
+        upright.append(bool(up[2] > math.cos(math.radians(25))))
+        rel = np.array(final["cups"][i]["rel"])
+        on_tray.append(bool(abs(rel[0]) < TRAY.depth_x / 2 and abs(rel[1]) < TRAY.length_y / 2 and -0.01 < rel[2] < 0.15))
+        slide_max.append(max(r["cups"][i]["slide"] for r in lg))
+        spec = e["cups"][i]["spec"]
+        cv = np.array([r["cups"][i]["v"] for r in lg])
+        ca = np.diff(cv, axis=0) / DT
+        ca_f = np.array([ca[max(0, j - k + 1):j + 1].mean(0) for j in range(len(ca))]) if len(ca) else np.zeros((1, 3))
+        ratios = []
+        for j in range(len(ca_f)):
+            upj = np.array(lg[j + 1]["cups"][i]["up"])
+            Rc = np.eye(3); Rc[:, 2] = upj
+            ratios.append(TR.surface_tilt(Rc, ca_f[j]) / spec.spill_angle)
+        spill.append(float(np.max(ratios)) if ratios else 0.0)
+    pz = [r["pelvis"][2] for r in lg]
+    slip = [r.get("slip", 0.0) for r in lg]
+    dist = float(np.linalg.norm(np.array(final["pelvis"][:2]) - np.array(lg[0]["pelvis"][:2])))
+    res.update({
+        "carry_s": round(lg[-1]["t"] - lg[0]["t"], 2), "distance_m": round(dist, 2),
+        "tray_tilt_max_deg": round(max(tilt), 2), "tray_tilt_p95_deg": round(float(np.percentile(tilt, 95)), 2),
+        "tray_acc_h_max": round(float(ah.max()), 3), "tray_acc_h_p95": round(float(np.percentile(ah, 95)), 3),
+        "cup_slide_max_mm": round(1000 * max(slide_max), 1), "hand_slip_max_mm": round(1000 * max(slip), 1),
+        "spill_ratio_max": round(max(spill), 3), "cups_upright": int(sum(upright)), "cups_on_tray": int(sum(on_tray)),
+        "pelvis_z_min": round(min(pz), 3), "pelvis_z_mean": round(float(np.mean(pz)), 3),
+        "tray_z_end": round(final["tray"][2], 3)})
+    held = res["hand_slip_max_mm"] < 30 and final["tray"][2] > 0.5
+    goal_ok = args.scenario in ("stand", "startstop") or e["arrived"] is not None
+    res["tray_held"] = bool(held)
+    res["success"] = bool(e["fell_at"] is None and held and all(upright) and all(on_tray) and res["spill_ratio_max"] < 1.0 and goal_ok)
+    fails = []
+    if e["fell_at"] is not None: fails.append("fall")
+    if not held: fails.append("tray_lost")
+    if not all(upright): fails.append("cup_tipped")
+    if not all(on_tray): fails.append("cup_off_tray")
+    if res["spill_ratio_max"] >= 1.0: fails.append("spill_risk")
+    if not goal_ok: fails.append("goal_not_reached")
+    res["failure"] = ",".join(fails) or None
+    return res
+
+
+results = [metrics(e) for e in ENV]
+summary = {"scenario": args.scenario, "speed": args.speed, "lower": args.lower, "preload_m": args.preload,
+           "payload_kg": round(PAYLOAD, 3), "cups": [{"name": c.name, "mass": round(c.mass, 3), "spill_angle_deg": round(math.degrees(c.spill_angle), 1)} for c, _ in CUPS],
+           "mat": args.mat, "push_n": args.push_n if args.scenario == "push" else None, "push_method": "force" if HAS_FORCE else "velocity_impulse",
+           "error": S["err"], "sim_s": round(S["ticks"] * DT, 2), "wall_s": round(time.time() - wall0, 1), "headless": args.headless,
+           "results": results}
+for v in variants:
+    rs = [r for r in results if r["variant"] == v]
+    summary[f"success_{v}"] = f"{sum(r['success'] for r in rs)}/{len(rs)}"
+json.dump(summary, open(os.path.join(out_dir, "summary.json"), "w"), indent=1)
+json.dump({f"{e['variant']}_s{e['seed']}": e["log"] for e in ENV}, open(os.path.join(out_dir, "trace.json"), "w"))
+if writer is not None:
+    man = writer.close("completed", success=next(r["success"] for r in results if r["variant"] == REC["variant"] and r["seed"] == REC["seed"]))
+    summary["episode"] = {"dir": str(writer.dir), "frames": man["frames"]}
+    json.dump(summary, open(os.path.join(out_dir, "summary.json"), "w"), indent=1)
+if VIDEO is not None and VIDEO["frames"] > 5:
+    os.system(f"ffmpeg -loglevel error -y -framerate 10 -i {vid_dir}/%05d.jpg -c:v libx264 -pix_fmt yuv420p -crf 23 {out_dir}/video.mp4")
+print("G1_TRAY_JSON " + json.dumps(summary), flush=True)
+app.close()

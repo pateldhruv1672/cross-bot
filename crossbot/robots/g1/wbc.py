@@ -55,16 +55,19 @@ class RobotState:
     root_ang_vel_b: np.ndarray                   # pelvis angular velocity in the pelvis frame [rad/s]
     joint_pos: np.ndarray                        # 29, BODY_JOINTS order
     joint_vel: np.ndarray                        # 29, BODY_JOINTS order
+    root_pos: Optional[np.ndarray] = None        # pelvis position in world/odom [m] (carry mode filters it)
 
 
 @dataclass
 class UpperBodyCommand:
-    mode: str = "hold"                           # 'hold' | 'joint' | 'ee'
+    mode: str = "hold"                           # 'hold' | 'joint' | 'ee' | 'carry' (after start_carry)
     joints: dict = field(default_factory=dict)   # 'joint': name -> rad (waist/arm joints; unknown names rejected)
     left_pose: Optional[np.ndarray] = None       # 'ee': 4x4 left wrist_yaw_link pose in torso_link (None = hold arm)
     right_pose: Optional[np.ndarray] = None
     left_hand: Optional[object] = None           # Revo2 6-vector 0..1 or a GRASPS name (None = keep)
     right_hand: Optional[object] = None
+    # 'ee' / 'joint': (TrayCarry, T_torso_tray) to add payload gravity feed-forward while lifting a held object
+    payload: Optional[tuple] = None
 
 
 @dataclass
@@ -241,7 +244,24 @@ class G1WholeBodyController:
         self.ik = {s: ArmIK(s, self.model) for s in ("left", "right")}
         self.arm_slices = {s: np.array([self.upper_names.index(n) for n in ARM_JOINTS[s]]) for s in ("left", "right")}
         self.hands = Revo2SimBackend(self.model)
+        self.carry = None
+        self.shaper = None
         self.reset()
+
+    def start_carry(self, carry, shaper=None) -> None:
+        """Carry mode (crossbot.robots.g1.tray): `carry` is a TrayCarry with its grasp set; `shaper` (CommandShaper)
+        acceleration/jerk-limits and caps the base command while carrying."""
+        self.carry, self.shaper = carry, shaper
+
+    def set_upper(self, joints: dict) -> None:
+        """Set upper-body targets immediately (no rate limit), e.g. to match an initial arm pose at spawn."""
+        for n, v in joints.items():
+            i = self.upper_names.index(n)
+            self.upper_goal[i] = float(v)
+            self.q_target[self.upper_idx[i]] = float(v)
+
+    def stop_carry(self) -> None:
+        self.carry, self.shaper = None, None
 
     def reset(self, state: Optional[RobotState] = None):
         self.lower.reset()
@@ -256,7 +276,20 @@ class G1WholeBodyController:
         return np.array([np.clip(cmd.vx, *r["vx"]), np.clip(cmd.vy, *r["vy"]), np.clip(cmd.wz, *r["wz"]),
                          np.clip(h, *r["height"])], np.float32)
 
-    def _upper(self, up: UpperBodyCommand):
+    def _carry_tick(self, state: RobotState):
+        from .ik import quat_xyzw_to_matrix
+        q = dict(zip(BODY_JOINTS, np.asarray(state.joint_pos, float)))
+        R = quat_xyzw_to_matrix(state.root_quat_xyzw)
+        p = np.zeros(3) if state.root_pos is None else np.asarray(state.root_pos, float)
+        T = self.carry.tray_target(p, R, np.asarray(state.root_ang_vel_b, float), {n: q[n] for n in WAIST_JOINTS}, self.dt)
+        prev = {s: self.upper_goal[self.arm_slices[s]] for s in ("left", "right")}
+        qa, info = self.carry.arm_targets(T, prev)
+        for s in ("left", "right"):
+            self.upper_goal[self.arm_slices[s]] = qa[s]
+        self.carry_T = T
+        self.ik_info = {**self.ik_info, "carry": info}
+
+    def _upper(self, up: UpperBodyCommand, state: Optional[RobotState] = None):
         if up.mode == "hold":
             pass
         elif up.mode == "joint":
@@ -264,6 +297,10 @@ class G1WholeBodyController:
                 if n not in self.upper_names:
                     raise KeyError(f"{n} is not an upper-body joint under lower={self.lower.name!r}: {self.upper_names}")
                 self.upper_goal[self.upper_names.index(n)] = float(v)
+        elif up.mode == "carry":
+            if self.carry is None:
+                raise RuntimeError("upper mode 'carry' needs start_carry() first")
+            self._carry_tick(state)
         elif up.mode == "ee":
             for s, pose in (("left", up.left_pose), ("right", up.right_pose)):
                 if pose is None:
@@ -284,6 +321,9 @@ class G1WholeBodyController:
         self.q_target[self.upper_idx] = np.clip(cur + step, lo, hi)
 
     def step(self, cmd: BaseCommand, state: RobotState, upper: Optional[UpperBodyCommand] = None) -> WbcOutput:
+        if self.shaper is not None:
+            v = self.shaper.step((cmd.vx, cmd.vy, cmd.wz))
+            cmd = BaseCommand(float(v[0]), float(v[1]), float(v[2]), cmd.height, cmd.torso_rpy)
         cmd4 = self.clamp_command(cmd)
         if isinstance(self.lower, Gr00tLowerBody):
             idx, q, kp_l, kd_l = self.lower.step(cmd4, state, rpy=cmd.torso_rpy)
@@ -292,8 +332,21 @@ class G1WholeBodyController:
         self.q_target[idx] = q
         kp, kd = self.lower.kp_default.copy(), self.lower.kd_default.copy()
         kp[idx], kd[idx] = kp_l, kd_l
-        self._upper(upper or UpperBodyCommand())
+        self._upper(upper or UpperBodyCommand(), state)
         tau = self.arm_gravity_torques(state) if self.gravity_comp else np.zeros(29)
+        pay = None
+        if self.carry is not None and (upper is not None and upper.mode == "carry") and self.carry.cfg.payload_mass > 0:
+            pay = (self.carry, self.carry_T)
+        elif upper is not None and upper.mode in ("ee", "joint") and upper.payload is not None and upper.payload[0].cfg.payload_mass > 0:
+            pay = upper.payload
+        if pay is not None:
+            from .ik import quat_xyzw_to_matrix
+            qd = dict(zip(BODY_JOINTS, np.asarray(state.joint_pos, float)))
+            R_wt = quat_xyzw_to_matrix(state.root_quat_xyzw) @ self.model.transform("pelvis", "torso_link", qd)[:3, :3]
+            arms = {s: np.asarray(state.joint_pos, float)[[BODY_INDEX[n] for n in ARM_JOINTS[s]]] for s in ("left", "right")}
+            pt = pay[0].payload_torques(arms, pay[1], R_wt.T @ np.array([0.0, 0.0, -9.81]))
+            for s in ("left", "right"):
+                tau[[BODY_INDEX[n] for n in ARM_JOINTS[s]]] += pt[s]
         self.ticks += 1
         info = {"cmd": cmd4.tolist(), "lower": self.lower.name, "ik": dict(self.ik_info)}
         if isinstance(self.lower, Gr00tLowerBody):
