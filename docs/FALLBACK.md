@@ -180,3 +180,38 @@ Press additionally refuses a face normal whose covariance exceeds 0.05. On a mer
 validator: valid record accepted; 0.1 s stale capture transform, optical-frame record and uncalibrated covariance refused
 ([evidence](evidence/fallback_20261112/pose_v1_contract.json)). Focused tests 70 passed + 1 real-contract test that skips
 until pose-v1 lands (71/71 on the merged checkout); sandbox full suite 327 passed, 28 skipped. No frames, no actuation.
+
+
+## Review fixes for #53 @28f6e68 (2026-11-12, local branch `fallback/r5-review-fixes`, rebased on main `76ca8b2`)
+
+Execution stays OFF; no hardware, Isaac, cuRobo or model runs were made for these changes.
+
+1. **Execution evidence is a bound body_contract/v1 report.** `execution_blocker` no longer accepts a declared capability
+   list. The adapter (read through the runtime's `GuardedBody.b` when wrapped) must carry a `crossbot.body_contract/v1`
+   report from `run_contract()` with every capability passed (`missing_capabilities`, main's `CAPABILITIES`; the local
+   name list and the readiness fallback are removed), `report.robot` equal to the gate's robot, `report.backend` equal to
+   the adapter's `backend_kind`, and a valid time no older than 7 days. Policy matches the runtime (#58 round 5):
+   `symbolic` only for a privileged adapter in a `privileged_evaluation` runtime, `physics` accepted, `real` refused.
+   Test fixtures carry a report from the real `run_contract()` against `FakeBody` (backend `symbolic`). The report has no
+   session field, so it cannot be bound to the actuator session in use (open, schema owner agent_safety).
+2. **Depth frames and the collision world are fresh and identified.** Every depth frame needs a finite capture `stamp`
+   in `ctx.sensor_clock`, at most `max_age_s` (2 s) old against `ctx.now()` and not in the future; a context without a
+   sensor clock, or any stale, unstamped or foreign-clock frame, refuses the world (a mixed set is refused, not
+   filtered). The client names the world (`world_id`) and requires the service to return that id, the newest frame's
+   stamp and the frame count; plans and dry runs must name that same world and it must still be fresh when checked.
+   `curobo_depth.DepthWorld.update` refuses frames without a stamp instead of using 0.
+3. **The dry run covers the arm, the other arm and the held object.** `depth_check(side, q, other_q, attach)` now loads
+   the scene explicitly through the planner's own `_prep()` (depth ESDF in `side`'s base frame, the other arm's spheres
+   at its measured joints, the held box as attached-object spheres), the same path `plan_*` uses, and reports its
+   `scope`; the client refuses a dry run whose scope does not match. Self-collision is not part of the dry run.
+   **Not GPU-validated:** this service change was not run on cuRobo in this round (no new cuRobo runs); the client checks
+   are unit-tested against the fake planner only.
+4. **No invented geometry.** `place()` refuses when this program has not measured a held object (a closed gripper alone
+   gives no pose or size) or when the held object or the target has no measured 3-D extent. Carving and attachments use
+   measured extents only; the 8 cm/10-12 cm defaults are removed.
+5. **The press direction needs calibrated uncertainty.** A press needs a finite unit face normal with a valid 3x3 PSD
+   covariance within `max_normal_sigma` and a coverage calibration id (the normal's own, else the record's covariance
+   calibration). `ctx.surface_normal` must return `{normal, normal_cov, calibration_id}`; a bare vector is refused.
+   The `if not n` numpy truth-value crash is gone.
+
+Tests: `tests/test_fallback.py` (regressions for each blocker); 52 of them fail on the pre-fix rebased head `11a4526`.
