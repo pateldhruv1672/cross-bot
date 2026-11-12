@@ -833,3 +833,96 @@ Real frames from the run, side view of the standing G1 with its arms forward in 
 - **Reporting:** release (R0-R4) and full task (R0-R6) separately. Every abort path must end holding the height,
   checked in the trace.
 - **Seed 2:** its placement miss (24.5 / 24.4 mm) stays a separate criterion that this test does not address.
+
+
+## dev26: servo unload + measured squat, one acceptance batch (2026-11-12, evaluation-only)
+
+**Result: release 0/3 (R0-R4), full task 0/3 (R0-R6).** On every seed the contact-servoed unload hit its 15 mm travel
+limit without separating, so the squat never started. Per the instruction, simulation is stopped here; no dev27.
+
+**Run.** Commit `368963e` (local).
+`G1_TRAY_MEM_GB=20 crossbot/robots/g1/run_tray_sim.sh --tray flat --scenario place --speed 0.15 --place-d 0.5 --seeds 3
+--variants after --payload-split support --payload-com layout --carry-clearance 0.035 --release-check
+--release-unload servo --release-squat 0.075 --cups-visual mesh --video --episode --max-sim 80`.
+- The Spark session (`s_c39cc520`) was verified live before launch.
+- Visible window, 20 GiB scope, no swap, MemAvailable 39.5 GiB at launch. Slot claimed and released after exit; other
+  services and jobs untouched. One batch.
+- **Pre-run fix (disclosed).** Review before the run found that the servo started from the pressing grasp (10 mm
+  preload) and that a branch-order bug kept the servo stage from running. In `368963e` a 1 s ramp first removes the
+  commanded preload (tray motion is checked), then the servo starts from the nominal grasp. Nothing had run with the
+  earlier wiring.
+- Same cups as dev22-dev25 and an unchanged stand.
+- Evaluation only:
+  - privileged grasp, targets, destination, payload CoM, trim clearance, and the tray pose (used for the servo direction
+    and the clearance check);
+  - contact forces from the PhysX contact view;
+  - mesh clearance from 2.5 mm-sampled collision points.
+
+| seed | R0 unload | R1-R4 | R5 place | R6 spill | release | full |
+|---|---|---|---|---|---|---|
+| 0 | FAIL: 2.81 → 1.69 N at 15 mm | not reached | pass (+8.5, +7.2 mm, 4/4) | 0.959 | no | no |
+| 1 | FAIL: 2.94 → 1.51 N | not reached | pass (+14.5, −1.0 mm) | 0.883 | no | no |
+| 2 | FAIL: 2.18 → 0.46 N at 15 mm, then 0.56 N | not reached | **FAIL +24.4 mm** (separate criterion) | 0.912 | no | no |
+
+**Safe stop confirmed (all seeds).**
+- The robot held its arms at the default height, no squat; the pelvis stayed within 746.0-746.9 mm for 2.0-2.4 s.
+- The tray moved 0.0 mm and the robot stayed upright with no fall.
+- No step-back was attempted.
+- Contact during the hold stayed ≤ 2.0 N (seed 0 rose from 1.69 to 1.98 N, then 1.5 N).
+
+![dev26 unload](assets/g1_tray/servo_squat_dev26/unload.png)
+
+**Left panel (seed 0), heights below the tray-floor top in the tray frame.** Over 2.4 s of unload:
+- the wrist drops from −14 to −29 mm (left) and from −19 to −34 mm (right);
+- the palm base drops about 7 mm;
+- the index and middle fingertips stay flat at −14 to −16 mm.
+
+**Right panel.** Measured contact falls almost linearly, about 0.08 N per mm of commanded travel. Seeds 0 and 1 end
+near 1.5-1.7 N at the 15 mm limit; seed 2 dips to 0.46 N and then rises to 0.56 N.
+
+![dev26 frames](assets/g1_tray/servo_squat_dev26/inspection.jpg)
+
+Real frames from the run video, three robots at the teal stands during carry, after lowering, during the unload, and at
+the end. The trays rest on the stands with the cups upright, the hands are still under the trays, and no robot squatted
+or stepped back.
+
+### Root cause
+The extended fingers carry the tray floor at their tips, about 156 mm inboard of the wrist. Lowering the wrist along the
+tray −z axis **pivots the hand about the fingertip contact** instead of translating it:
+- **Measured hand pitch:** −4.0° (left) and −4.1° (right) relative to the start, against −1.5° in the commanded target.
+- **Fingertips:** the distal links moved only 1.2-1.5 mm while the wrist moved 14.6 mm; the mesh model shows 0.2 /
+  −0.2 mm clearance throughout.
+- **Finger joints** stayed at 0, so the fingers did not flex.
+
+Three contributors:
+1. The IK target's orientation drifted 1.5°. The servo checked only position error, never orientation.
+2. The wrist complied by about 2.5° under the fingertip load.
+3. The wrist sagged 2-6 mm below its target.
+
+The dev25 diagnosis (targets above the measured hands) was correct, but incomplete: a pure −z wrist command cannot
+separate a hand whose highest points are fingertips 156 mm away on a compliant wrist.
+
+### Options (none run; each needs a decision)
+1. **Fingertip-first, orientation-locked unload (preferred).**
+   - Command a small fingertip-down pitch about the palm while lowering, so the fingertip points descend at least as
+     fast as the wrist.
+   - Use full-pose IK with an orientation check (≤ 0.5°), and keep the 15 mm and 0.5 N criteria.
+   - Validate offline first on the recorded dev26 states with `release_plan` (reachability, joint limits, the near-singular
+     right wrist), plus a compliance model fitted from dev26 (about 2.5° at 2-3 N at 156 mm).
+2. **Squat with contact allowed, decreasing-force rule.** The squat moves the whole arm, and the wrist springs back as
+   the load falls, which drives the fingertips down. This would change the pre-registered order: contact would be allowed
+   during the first ~15 mm of **measured** descent, with an abort on any rise in force or tray motion. It needs
+   re-approval of R0/R2 and is not circular only if the force must fall monotonically.
+3. **Stiffer wrist or load feed-forward during release.** Raise the wrist-pitch gain or add a feed-forward from the
+   measured fingertip load. This touches controller gains, so its deployment relevance is weaker.
+4. **Change the grasp geometry.** Support on the palms with the fingers shorter or off the floor, so the release is
+   wrist-dominated. This affects the pick and carry phases too.
+
+Seed 2's placement miss (24.4 mm) is still a separate, unaddressed criterion.
+
+**Evidence:**
+- [evaluation.json](assets/g1_tray/servo_squat_dev26/evaluation.json): per-seed R0-R6, unload logs, post-stop safety, root cause.
+- [summary.json](assets/g1_tray/servo_squat_dev26/summary.json) and the episode manifest. The seed-0 episode has
+  266 steps; `validate_episode` passes.
+- `runs/g1_tray/servo_squat_dev26/` on the Spark: `trace.json` sha256 `7c7fe20c…` (per-tick body and hand joints,
+  contacts and poses for all three robots under unique keys), `video.mp4` sha256 `0476334e…`, log sha256 `20fcd45c…`.

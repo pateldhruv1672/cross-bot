@@ -1,0 +1,1830 @@
+{
+ "scenario": "place",
+ "speed": 0.15,
+ "lower": "gr00t",
+ "preload_m": 0.01,
+ "payload_kg": 2.18,
+ "cups": [
+  {
+   "name": "mug",
+   "mass": 0.61,
+   "spill_angle_deg": 18.0
+  },
+  {
+   "name": "mug",
+   "mass": 0.61,
+   "spill_angle_deg": 18.0
+  },
+  {
+   "name": "espresso_cup",
+   "mass": 0.18,
+   "spill_angle_deg": 23.2
+  },
+  {
+   "name": "espresso_cup",
+   "mass": 0.18,
+   "spill_angle_deg": 23.2
+  }
+ ],
+ "mat": false,
+ "push_n": null,
+ "push_method": "force",
+ "tray": "flat",
+ "tray_spec": {
+  "length_y": 0.448,
+  "depth_x": 0.329,
+  "height": 0.035,
+  "wall": 0.014,
+  "bottom": 0.008,
+  "mass": 0.6,
+  "mu_top": 0.45
+ },
+ "thumb_swing": [
+  0.0,
+  0.525,
+  0.05,
+  0.05,
+  0.05,
+  0.05
+ ],
+ "thumb_lock": [
+  0.6375,
+  0.525,
+  0.05,
+  0.05,
+  0.05,
+  0.05
+ ],
+ "target_source": {
+  "approach": "privileged_sim_state",
+  "grasp": "privileged",
+  "carry": "privileged_sim_state",
+  "torso_orientation": "sim_link_state (IMU stand-in)",
+  "view_to_grasp_odometry": null,
+  "place_destination": "authored evaluation fixture (privileged)",
+  "place_lowering": "hand FK of the held tray + privileged destination height",
+  "eval_gate": null
+ },
+ "view_x": 0.0,
+ "cups_visual": "mesh",
+ "cup_asset_content_sha256": {
+  "mug_red": "b82371ce5c879c0b28ca95579606c43397c89d8508f6ff0ecd37970a3ae9ad38",
+  "mug_white": "ac0e2f75ab8dad0ad705229032dbda92fcbeea1550858ce83c6cd1f362dbf425"
+ },
+ "payload": {
+  "split": "support",
+  "com_source": "layout",
+  "com_m": [
+   0.0,
+   0.0394,
+   0.0347
+  ],
+  "note": "layout CoM uses the authored cup layout/specs (privileged)"
+ },
+ "place_d": 0.5,
+ "eval_gate": null,
+ "grasp_offsets": null,
+ "perceive": "off",
+ "error": null,
+ "sim_s": 26.6,
+ "wall_s": 59.3,
+ "headless": false,
+ "results": [
+  {
+   "variant": "after",
+   "seed": 0,
+   "fell_at_s": null,
+   "arrived_s": 4.0,
+   "phase_reached": "placed_done",
+   "grasp_source": "privileged",
+   "offset": null,
+   "pre_lift_disp": {
+    "xy_mm": 0.4,
+    "z_mm": -0.0,
+    "yaw_deg": -0.11
+   },
+   "abort": null,
+   "payload_model": {
+    "split": "support",
+    "com_source": "layout"
+   },
+   "lift_trim": {
+    "measured_clearance_mm": 9.5,
+    "target_mm": 35.0,
+    "raise_mm": 25.5,
+    "source": "privileged sim tray height"
+   },
+   "contact_view": {
+    "ok": true,
+    "hand_bodies": [
+     19,
+     19
+    ],
+    "error": null
+   },
+   "trace_key": "after_s0_k0",
+   "place": {
+    "done": false,
+    "release_log": [],
+    "retreat_blocked": "unload aborted: no separation after 15.0 mm of unload travel (1.69 N)",
+    "squat_log": null,
+    "unload_log": [
+     [
+      23.06,
+      "lower",
+      0.0,
+      2.81
+     ],
+     [
+      23.08,
+      "lower",
+      0.2,
+      2.87
+     ],
+     [
+      23.1,
+      "lower",
+      0.4,
+      2.83
+     ],
+     [
+      23.12,
+      "lower",
+      0.6,
+      2.84
+     ],
+     [
+      23.14,
+      "lower",
+      0.8,
+      2.76
+     ],
+     [
+      23.16,
+      "lower",
+      1.0,
+      2.68
+     ],
+     [
+      23.18,
+      "lower",
+      1.2,
+      2.86
+     ],
+     [
+      23.2,
+      "lower",
+      1.4,
+      2.71
+     ],
+     [
+      23.22,
+      "lower",
+      1.6,
+      2.79
+     ],
+     [
+      23.24,
+      "lower",
+      1.8,
+      2.83
+     ],
+     [
+      23.26,
+      "lower",
+      2.0,
+      2.75
+     ],
+     [
+      23.28,
+      "lower",
+      2.2,
+      2.67
+     ],
+     [
+      23.3,
+      "lower",
+      2.4,
+      2.67
+     ],
+     [
+      23.32,
+      "lower",
+      2.6,
+      2.73
+     ],
+     [
+      23.34,
+      "lower",
+      2.8,
+      2.63
+     ],
+     [
+      23.36,
+      "lower",
+      3.0,
+      2.57
+     ],
+     [
+      23.38,
+      "lower",
+      3.2,
+      2.63
+     ],
+     [
+      23.4,
+      "lower",
+      3.4,
+      2.65
+     ],
+     [
+      23.42,
+      "lower",
+      3.6,
+      2.67
+     ],
+     [
+      23.44,
+      "lower",
+      3.8,
+      2.62
+     ],
+     [
+      23.46,
+      "lower",
+      4.0,
+      2.61
+     ],
+     [
+      23.48,
+      "lower",
+      4.2,
+      2.64
+     ],
+     [
+      23.5,
+      "lower",
+      4.4,
+      2.59
+     ],
+     [
+      23.52,
+      "lower",
+      4.6,
+      2.52
+     ],
+     [
+      23.54,
+      "lower",
+      4.8,
+      2.66
+     ],
+     [
+      23.56,
+      "lower",
+      5.0,
+      2.54
+     ],
+     [
+      23.58,
+      "lower",
+      5.2,
+      2.4
+     ],
+     [
+      23.6,
+      "lower",
+      5.4,
+      2.49
+     ],
+     [
+      23.62,
+      "lower",
+      5.6,
+      2.46
+     ],
+     [
+      23.64,
+      "lower",
+      5.8,
+      2.44
+     ],
+     [
+      23.66,
+      "lower",
+      6.0,
+      2.42
+     ],
+     [
+      23.68,
+      "lower",
+      6.2,
+      2.38
+     ],
+     [
+      23.7,
+      "lower",
+      6.4,
+      2.41
+     ],
+     [
+      23.72,
+      "lower",
+      6.6,
+      2.33
+     ],
+     [
+      23.74,
+      "lower",
+      6.8,
+      2.34
+     ],
+     [
+      23.76,
+      "lower",
+      7.0,
+      2.35
+     ],
+     [
+      23.78,
+      "lower",
+      7.2,
+      2.29
+     ],
+     [
+      23.8,
+      "lower",
+      7.4,
+      2.28
+     ],
+     [
+      23.82,
+      "lower",
+      7.6,
+      2.3
+     ],
+     [
+      23.84,
+      "lower",
+      7.8,
+      2.17
+     ],
+     [
+      23.86,
+      "lower",
+      8.0,
+      2.21
+     ],
+     [
+      23.88,
+      "lower",
+      8.2,
+      2.28
+     ],
+     [
+      23.9,
+      "lower",
+      8.4,
+      2.15
+     ],
+     [
+      23.92,
+      "lower",
+      8.6,
+      2.17
+     ],
+     [
+      23.94,
+      "lower",
+      8.8,
+      2.13
+     ],
+     [
+      23.96,
+      "lower",
+      9.0,
+      2.12
+     ],
+     [
+      23.98,
+      "lower",
+      9.2,
+      2.02
+     ],
+     [
+      24.0,
+      "lower",
+      9.4,
+      2.15
+     ],
+     [
+      24.02,
+      "lower",
+      9.6,
+      2.03
+     ],
+     [
+      24.04,
+      "lower",
+      9.8,
+      2.04
+     ],
+     [
+      24.06,
+      "lower",
+      10.0,
+      2.03
+     ],
+     [
+      24.08,
+      "lower",
+      10.2,
+      2.07
+     ],
+     [
+      24.1,
+      "lower",
+      10.4,
+      2.02
+     ],
+     [
+      24.12,
+      "lower",
+      10.6,
+      2.0
+     ],
+     [
+      24.14,
+      "lower",
+      10.8,
+      2.03
+     ],
+     [
+      24.16,
+      "lower",
+      11.0,
+      1.97
+     ],
+     [
+      24.18,
+      "lower",
+      11.2,
+      2.03
+     ],
+     [
+      24.2,
+      "lower",
+      11.4,
+      1.93
+     ],
+     [
+      24.22,
+      "lower",
+      11.6,
+      1.95
+     ],
+     [
+      24.24,
+      "lower",
+      11.8,
+      1.92
+     ],
+     [
+      24.26,
+      "lower",
+      12.0,
+      1.92
+     ],
+     [
+      24.28,
+      "lower",
+      12.2,
+      1.86
+     ],
+     [
+      24.3,
+      "lower",
+      12.4,
+      1.86
+     ],
+     [
+      24.32,
+      "lower",
+      12.6,
+      1.92
+     ],
+     [
+      24.34,
+      "lower",
+      12.8,
+      1.76
+     ],
+     [
+      24.36,
+      "lower",
+      13.0,
+      1.69
+     ],
+     [
+      24.38,
+      "lower",
+      13.2,
+      1.83
+     ],
+     [
+      24.4,
+      "lower",
+      13.4,
+      1.75
+     ],
+     [
+      24.42,
+      "lower",
+      13.6,
+      1.81
+     ],
+     [
+      24.44,
+      "lower",
+      13.8,
+      1.75
+     ],
+     [
+      24.46,
+      "lower",
+      14.0,
+      1.75
+     ],
+     [
+      24.48,
+      "lower",
+      14.2,
+      1.67
+     ],
+     [
+      24.5,
+      "lower",
+      14.4,
+      1.68
+     ],
+     [
+      24.52,
+      "lower",
+      14.6,
+      1.78
+     ],
+     [
+      24.54,
+      "lower",
+      14.8,
+      1.68
+     ],
+     [
+      24.56,
+      "abort",
+      15.0,
+      1.69
+     ]
+    ],
+    "retreat_stopped": null,
+    "lift_trim": {
+     "measured_clearance_mm": 9.5,
+     "target_mm": 35.0,
+     "raise_mm": 25.5,
+     "source": "privileged sim tray height"
+    },
+    "final_phase": "retreat_blocked",
+    "arrive_err": {
+     "dx_mm": -29.4,
+     "dy_mm": -10.5,
+     "yaw_deg": 0.07,
+     "settle_shift_mm": 29.1,
+     "basis": "predicted settled tray (measured + carry filter lag)"
+    },
+    "place_shift_mm": [
+     1.8,
+     -15.9,
+     -0.0
+    ],
+    "place_remaining_mm": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "drop_mm": 35.9,
+    "held_fk_vs_priv_mm": 8.4,
+    "tray_vs_dest_mm": [
+     8.5,
+     7.2,
+     0.0
+    ],
+    "tray_vs_dest_yaw_deg": 1.4,
+    "tray_bottom_above_stand_mm": 0.0,
+    "tray_tilt_deg": 0.0,
+    "tray_speed_mps": 0.0006,
+    "wrist_in_tray_m": {
+     "left": [
+      -0.147,
+      0.27,
+      -0.03
+     ],
+     "right": [
+      -0.155,
+      -0.268,
+      -0.035
+     ]
+    },
+    "cups_upright": 4,
+    "cups_on_tray": 4,
+    "robot_fell": false,
+    "success": false,
+    "criteria": "done, no fall, tray bottom within 6 mm of the stand top, tilt < 3 deg, speed < 2 cm/s, all cups upright and on the tray, tray within 40 mm of the destination centre in x/y, both wrists below the floor or outboard"
+   },
+   "carry_s": 3.98,
+   "distance_m": 0.52,
+   "tray_tilt_max_deg": 4.27,
+   "tray_tilt_p95_deg": 3.81,
+   "tray_tilt_median_deg": 2.27,
+   "tray_acc_h_max": 2.163,
+   "tray_acc_h_p95": 2.039,
+   "cup_slide_max_mm": 0.2,
+   "hand_slip_max_mm": 10.4,
+   "spill_ratio_max": 0.959,
+   "cups_upright": 4,
+   "cups_on_tray": 4,
+   "pelvis_z_min": 0.732,
+   "pelvis_z_mean": 0.739,
+   "tray_z_end": 0.812,
+   "tray_held": true,
+   "success": false,
+   "failure": "place_failed"
+  },
+  {
+   "variant": "after",
+   "seed": 1,
+   "fell_at_s": null,
+   "arrived_s": 3.68,
+   "phase_reached": "placed_done",
+   "grasp_source": "privileged",
+   "offset": null,
+   "pre_lift_disp": {
+    "xy_mm": 0.4,
+    "z_mm": -0.0,
+    "yaw_deg": 0.17
+   },
+   "abort": null,
+   "payload_model": {
+    "split": "support",
+    "com_source": "layout"
+   },
+   "lift_trim": {
+    "measured_clearance_mm": 11.7,
+    "target_mm": 35.0,
+    "raise_mm": 23.3,
+    "source": "privileged sim tray height"
+   },
+   "contact_view": {
+    "ok": true,
+    "hand_bodies": [
+     19,
+     19
+    ],
+    "error": null
+   },
+   "trace_key": "after_s1_k1",
+   "place": {
+    "done": false,
+    "release_log": [],
+    "retreat_blocked": "unload aborted: no separation after 15.0 mm of unload travel (1.51 N)",
+    "squat_log": null,
+    "unload_log": [
+     [
+      22.76,
+      "lower",
+      0.0,
+      2.94
+     ],
+     [
+      22.78,
+      "lower",
+      0.2,
+      2.98
+     ],
+     [
+      22.8,
+      "lower",
+      0.4,
+      3.0
+     ],
+     [
+      22.82,
+      "lower",
+      0.6,
+      3.0
+     ],
+     [
+      22.84,
+      "lower",
+      0.8,
+      2.86
+     ],
+     [
+      22.86,
+      "lower",
+      1.0,
+      2.75
+     ],
+     [
+      22.88,
+      "lower",
+      1.2,
+      2.77
+     ],
+     [
+      22.9,
+      "lower",
+      1.4,
+      2.79
+     ],
+     [
+      22.92,
+      "lower",
+      1.6,
+      2.78
+     ],
+     [
+      22.94,
+      "lower",
+      1.8,
+      2.93
+     ],
+     [
+      22.96,
+      "lower",
+      2.0,
+      2.88
+     ],
+     [
+      22.98,
+      "lower",
+      2.2,
+      2.63
+     ],
+     [
+      23.0,
+      "lower",
+      2.4,
+      2.77
+     ],
+     [
+      23.02,
+      "lower",
+      2.6,
+      2.81
+     ],
+     [
+      23.04,
+      "lower",
+      2.8,
+      2.61
+     ],
+     [
+      23.06,
+      "lower",
+      3.0,
+      2.66
+     ],
+     [
+      23.08,
+      "lower",
+      3.2,
+      2.68
+     ],
+     [
+      23.1,
+      "lower",
+      3.4,
+      2.77
+     ],
+     [
+      23.12,
+      "lower",
+      3.6,
+      2.61
+     ],
+     [
+      23.14,
+      "lower",
+      3.8,
+      2.69
+     ],
+     [
+      23.16,
+      "lower",
+      4.0,
+      2.59
+     ],
+     [
+      23.18,
+      "lower",
+      4.2,
+      2.62
+     ],
+     [
+      23.2,
+      "lower",
+      4.4,
+      2.61
+     ],
+     [
+      23.22,
+      "lower",
+      4.6,
+      2.47
+     ],
+     [
+      23.24,
+      "lower",
+      4.8,
+      2.58
+     ],
+     [
+      23.26,
+      "lower",
+      5.0,
+      2.59
+     ],
+     [
+      23.28,
+      "lower",
+      5.2,
+      2.39
+     ],
+     [
+      23.3,
+      "lower",
+      5.4,
+      2.52
+     ],
+     [
+      23.32,
+      "lower",
+      5.6,
+      2.51
+     ],
+     [
+      23.34,
+      "lower",
+      5.8,
+      2.49
+     ],
+     [
+      23.36,
+      "lower",
+      6.0,
+      2.37
+     ],
+     [
+      23.38,
+      "lower",
+      6.2,
+      2.45
+     ],
+     [
+      23.4,
+      "lower",
+      6.4,
+      2.47
+     ],
+     [
+      23.42,
+      "lower",
+      6.6,
+      2.39
+     ],
+     [
+      23.44,
+      "lower",
+      6.8,
+      2.49
+     ],
+     [
+      23.46,
+      "lower",
+      7.0,
+      2.26
+     ],
+     [
+      23.48,
+      "lower",
+      7.2,
+      2.34
+     ],
+     [
+      23.5,
+      "lower",
+      7.4,
+      2.34
+     ],
+     [
+      23.52,
+      "lower",
+      7.6,
+      2.21
+     ],
+     [
+      23.54,
+      "lower",
+      7.8,
+      2.23
+     ],
+     [
+      23.56,
+      "lower",
+      8.0,
+      2.34
+     ],
+     [
+      23.58,
+      "lower",
+      8.2,
+      2.26
+     ],
+     [
+      23.6,
+      "lower",
+      8.4,
+      2.18
+     ],
+     [
+      23.62,
+      "lower",
+      8.6,
+      2.28
+     ],
+     [
+      23.64,
+      "lower",
+      8.8,
+      2.09
+     ],
+     [
+      23.66,
+      "lower",
+      9.0,
+      2.08
+     ],
+     [
+      23.68,
+      "lower",
+      9.2,
+      2.16
+     ],
+     [
+      23.7,
+      "lower",
+      9.4,
+      2.17
+     ],
+     [
+      23.72,
+      "lower",
+      9.6,
+      2.08
+     ],
+     [
+      23.74,
+      "lower",
+      9.8,
+      1.94
+     ],
+     [
+      23.76,
+      "lower",
+      10.0,
+      1.96
+     ],
+     [
+      23.78,
+      "lower",
+      10.2,
+      2.15
+     ],
+     [
+      23.8,
+      "lower",
+      10.4,
+      1.79
+     ],
+     [
+      23.82,
+      "lower",
+      10.6,
+      2.42
+     ],
+     [
+      23.84,
+      "lower",
+      10.8,
+      1.88
+     ],
+     [
+      23.86,
+      "lower",
+      11.0,
+      1.96
+     ],
+     [
+      23.88,
+      "lower",
+      11.2,
+      2.01
+     ],
+     [
+      23.9,
+      "lower",
+      11.4,
+      1.72
+     ],
+     [
+      23.92,
+      "lower",
+      11.6,
+      1.88
+     ],
+     [
+      23.94,
+      "lower",
+      11.8,
+      1.96
+     ],
+     [
+      23.96,
+      "lower",
+      12.0,
+      1.76
+     ],
+     [
+      23.98,
+      "lower",
+      12.2,
+      1.9
+     ],
+     [
+      24.0,
+      "lower",
+      12.4,
+      1.88
+     ],
+     [
+      24.02,
+      "lower",
+      12.6,
+      1.75
+     ],
+     [
+      24.04,
+      "lower",
+      12.8,
+      1.68
+     ],
+     [
+      24.06,
+      "lower",
+      13.0,
+      1.67
+     ],
+     [
+      24.08,
+      "lower",
+      13.2,
+      1.66
+     ],
+     [
+      24.1,
+      "lower",
+      13.4,
+      1.67
+     ],
+     [
+      24.12,
+      "lower",
+      13.6,
+      1.67
+     ],
+     [
+      24.14,
+      "lower",
+      13.8,
+      1.83
+     ],
+     [
+      24.16,
+      "lower",
+      14.0,
+      1.7
+     ],
+     [
+      24.18,
+      "lower",
+      14.2,
+      1.68
+     ],
+     [
+      24.2,
+      "lower",
+      14.4,
+      1.52
+     ],
+     [
+      24.22,
+      "lower",
+      14.6,
+      1.75
+     ],
+     [
+      24.24,
+      "lower",
+      14.8,
+      1.48
+     ],
+     [
+      24.26,
+      "abort",
+      15.0,
+      1.51
+     ]
+    ],
+    "retreat_stopped": null,
+    "lift_trim": {
+     "measured_clearance_mm": 11.7,
+     "target_mm": 35.0,
+     "raise_mm": 23.3,
+     "source": "privileged sim tray height"
+    },
+    "final_phase": "retreat_blocked",
+    "arrive_err": {
+     "dx_mm": 8.3,
+     "dy_mm": 8.5,
+     "yaw_deg": 2.38,
+     "settle_shift_mm": 30.7,
+     "basis": "predicted settled tray (measured + carry filter lag)"
+    },
+    "place_shift_mm": [
+     1.1,
+     25.0,
+     0.6
+    ],
+    "place_remaining_mm": [
+     0.1,
+     2.6,
+     0.1
+    ],
+    "drop_mm": 36.1,
+    "held_fk_vs_priv_mm": 10.2,
+    "tray_vs_dest_mm": [
+     14.5,
+     -1.0,
+     -0.0
+    ],
+    "tray_vs_dest_yaw_deg": -0.79,
+    "tray_bottom_above_stand_mm": -0.0,
+    "tray_tilt_deg": 0.0,
+    "tray_speed_mps": 0.0006,
+    "wrist_in_tray_m": {
+     "left": [
+      -0.149,
+      0.279,
+      -0.03
+     ],
+     "right": [
+      -0.155,
+      -0.257,
+      -0.038
+     ]
+    },
+    "cups_upright": 4,
+    "cups_on_tray": 4,
+    "robot_fell": false,
+    "success": false,
+    "criteria": "done, no fall, tray bottom within 6 mm of the stand top, tilt < 3 deg, speed < 2 cm/s, all cups upright and on the tray, tray within 40 mm of the destination centre in x/y, both wrists below the floor or outboard"
+   },
+   "carry_s": 3.66,
+   "distance_m": 0.49,
+   "tray_tilt_max_deg": 4.58,
+   "tray_tilt_p95_deg": 4.35,
+   "tray_tilt_median_deg": 2.9,
+   "tray_acc_h_max": 2.129,
+   "tray_acc_h_p95": 1.969,
+   "cup_slide_max_mm": 0.1,
+   "hand_slip_max_mm": 9.4,
+   "spill_ratio_max": 0.883,
+   "cups_upright": 4,
+   "cups_on_tray": 4,
+   "pelvis_z_min": 0.731,
+   "pelvis_z_mean": 0.739,
+   "tray_z_end": 0.81,
+   "tray_held": true,
+   "success": false,
+   "failure": "place_failed"
+  },
+  {
+   "variant": "after",
+   "seed": 2,
+   "fell_at_s": null,
+   "arrived_s": 3.64,
+   "phase_reached": "placed_done",
+   "grasp_source": "privileged",
+   "offset": null,
+   "pre_lift_disp": {
+    "xy_mm": 0.3,
+    "z_mm": -0.0,
+    "yaw_deg": 0.04
+   },
+   "abort": null,
+   "payload_model": {
+    "split": "support",
+    "com_source": "layout"
+   },
+   "lift_trim": {
+    "measured_clearance_mm": 15.1,
+    "target_mm": 35.0,
+    "raise_mm": 19.9,
+    "source": "privileged sim tray height"
+   },
+   "contact_view": {
+    "ok": true,
+    "hand_bodies": [
+     19,
+     19
+    ],
+    "error": null
+   },
+   "trace_key": "after_s2_k2",
+   "place": {
+    "done": false,
+    "release_log": [],
+    "retreat_blocked": "unload aborted: no separation after 15.0 mm of unload travel (0.56 N)",
+    "squat_log": null,
+    "unload_log": [
+     [
+      22.64,
+      "lower",
+      0.0,
+      2.18
+     ],
+     [
+      22.66,
+      "lower",
+      0.2,
+      2.19
+     ],
+     [
+      22.68,
+      "lower",
+      0.4,
+      2.14
+     ],
+     [
+      22.7,
+      "lower",
+      0.6,
+      2.28
+     ],
+     [
+      22.72,
+      "lower",
+      0.8,
+      2.04
+     ],
+     [
+      22.74,
+      "lower",
+      1.0,
+      2.07
+     ],
+     [
+      22.76,
+      "lower",
+      1.2,
+      2.01
+     ],
+     [
+      22.78,
+      "lower",
+      1.4,
+      1.92
+     ],
+     [
+      22.8,
+      "lower",
+      1.6,
+      1.93
+     ],
+     [
+      22.82,
+      "lower",
+      1.8,
+      2.3
+     ],
+     [
+      22.84,
+      "lower",
+      2.0,
+      1.92
+     ],
+     [
+      22.86,
+      "lower",
+      2.2,
+      1.88
+     ],
+     [
+      22.88,
+      "lower",
+      2.4,
+      1.9
+     ],
+     [
+      22.9,
+      "lower",
+      2.6,
+      1.89
+     ],
+     [
+      22.92,
+      "lower",
+      2.8,
+      1.78
+     ],
+     [
+      22.94,
+      "lower",
+      3.0,
+      2.06
+     ],
+     [
+      22.96,
+      "lower",
+      3.2,
+      1.82
+     ],
+     [
+      22.98,
+      "lower",
+      3.4,
+      1.81
+     ],
+     [
+      23.0,
+      "lower",
+      3.6,
+      1.79
+     ],
+     [
+      23.02,
+      "lower",
+      3.8,
+      1.77
+     ],
+     [
+      23.04,
+      "lower",
+      4.0,
+      1.68
+     ],
+     [
+      23.06,
+      "lower",
+      4.2,
+      1.69
+     ],
+     [
+      23.08,
+      "lower",
+      4.4,
+      1.7
+     ],
+     [
+      23.1,
+      "lower",
+      4.6,
+      1.68
+     ],
+     [
+      23.12,
+      "lower",
+      4.8,
+      1.88
+     ],
+     [
+      23.14,
+      "lower",
+      5.0,
+      1.7
+     ],
+     [
+      23.16,
+      "lower",
+      5.2,
+      1.66
+     ],
+     [
+      23.18,
+      "lower",
+      5.4,
+      1.61
+     ],
+     [
+      23.2,
+      "lower",
+      5.6,
+      1.53
+     ],
+     [
+      23.22,
+      "lower",
+      5.8,
+      1.47
+     ],
+     [
+      23.24,
+      "lower",
+      6.0,
+      1.53
+     ],
+     [
+      23.26,
+      "lower",
+      6.2,
+      1.53
+     ],
+     [
+      23.28,
+      "lower",
+      6.4,
+      1.54
+     ],
+     [
+      23.3,
+      "lower",
+      6.6,
+      1.44
+     ],
+     [
+      23.32,
+      "lower",
+      6.8,
+      1.42
+     ],
+     [
+      23.34,
+      "lower",
+      7.0,
+      1.4
+     ],
+     [
+      23.36,
+      "lower",
+      7.2,
+      1.42
+     ],
+     [
+      23.38,
+      "lower",
+      7.4,
+      1.4
+     ],
+     [
+      23.4,
+      "lower",
+      7.6,
+      1.32
+     ],
+     [
+      23.42,
+      "lower",
+      7.8,
+      1.33
+     ],
+     [
+      23.44,
+      "lower",
+      8.0,
+      1.37
+     ],
+     [
+      23.46,
+      "lower",
+      8.2,
+      1.37
+     ],
+     [
+      23.48,
+      "lower",
+      8.4,
+      1.28
+     ],
+     [
+      23.5,
+      "lower",
+      8.6,
+      1.34
+     ],
+     [
+      23.52,
+      "lower",
+      8.8,
+      1.17
+     ],
+     [
+      23.54,
+      "lower",
+      9.0,
+      1.34
+     ],
+     [
+      23.56,
+      "lower",
+      9.2,
+      1.25
+     ],
+     [
+      23.58,
+      "lower",
+      9.4,
+      1.15
+     ],
+     [
+      23.6,
+      "lower",
+      9.6,
+      1.07
+     ],
+     [
+      23.62,
+      "lower",
+      9.8,
+      1.15
+     ],
+     [
+      23.64,
+      "lower",
+      10.0,
+      1.13
+     ],
+     [
+      23.66,
+      "lower",
+      10.2,
+      1.08
+     ],
+     [
+      23.68,
+      "lower",
+      10.4,
+      1.04
+     ],
+     [
+      23.7,
+      "lower",
+      10.6,
+      1.05
+     ],
+     [
+      23.72,
+      "lower",
+      10.8,
+      1.02
+     ],
+     [
+      23.74,
+      "lower",
+      11.0,
+      0.99
+     ],
+     [
+      23.76,
+      "lower",
+      11.2,
+      1.05
+     ],
+     [
+      23.78,
+      "lower",
+      11.4,
+      0.95
+     ],
+     [
+      23.8,
+      "lower",
+      11.6,
+      0.92
+     ],
+     [
+      23.82,
+      "lower",
+      11.8,
+      0.91
+     ],
+     [
+      23.84,
+      "lower",
+      12.0,
+      0.89
+     ],
+     [
+      23.86,
+      "lower",
+      12.2,
+      0.78
+     ],
+     [
+      23.88,
+      "lower",
+      12.4,
+      0.99
+     ],
+     [
+      23.9,
+      "lower",
+      12.6,
+      0.86
+     ],
+     [
+      23.92,
+      "lower",
+      12.8,
+      0.77
+     ],
+     [
+      23.94,
+      "lower",
+      13.0,
+      0.78
+     ],
+     [
+      23.96,
+      "lower",
+      13.2,
+      0.6
+     ],
+     [
+      23.98,
+      "lower",
+      13.4,
+      0.59
+     ],
+     [
+      24.0,
+      "lower",
+      13.6,
+      0.61
+     ],
+     [
+      24.02,
+      "lower",
+      13.8,
+      0.53
+     ],
+     [
+      24.04,
+      "lower",
+      14.0,
+      0.55
+     ],
+     [
+      24.06,
+      "lower",
+      14.2,
+      0.63
+     ],
+     [
+      24.08,
+      "lower",
+      14.4,
+      0.56
+     ],
+     [
+      24.1,
+      "lower",
+      14.6,
+      0.59
+     ],
+     [
+      24.12,
+      "lower",
+      14.8,
+      0.52
+     ],
+     [
+      24.14,
+      "settle",
+      15.0,
+      0.48
+     ],
+     [
+      24.16,
+      "settle",
+      15.0,
+      0.38
+     ],
+     [
+      24.18,
+      "settle",
+      15.0,
+      0.47
+     ],
+     [
+      24.2,
+      "settle",
+      15.0,
+      0.46
+     ],
+     [
+      24.22,
+      "abort",
+      15.0,
+      0.56
+     ]
+    ],
+    "retreat_stopped": null,
+    "lift_trim": {
+     "measured_clearance_mm": 15.1,
+     "target_mm": 35.0,
+     "raise_mm": 19.9,
+     "source": "privileged sim tray height"
+    },
+    "final_phase": "retreat_blocked",
+    "arrive_err": {
+     "dx_mm": 9.9,
+     "dy_mm": -10.2,
+     "yaw_deg": 2.08,
+     "settle_shift_mm": 33.4,
+     "basis": "predicted settled tray (measured + carry filter lag)"
+    },
+    "place_shift_mm": [
+     -8.4,
+     -9.6,
+     -1.1
+    ],
+    "place_remaining_mm": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "drop_mm": 35.0,
+    "held_fk_vs_priv_mm": 13.3,
+    "tray_vs_dest_mm": [
+     24.4,
+     -6.8,
+     0.0
+    ],
+    "tray_vs_dest_yaw_deg": 1.1,
+    "tray_bottom_above_stand_mm": 0.0,
+    "tray_tilt_deg": 0.0,
+    "tray_speed_mps": 0.0003,
+    "wrist_in_tray_m": {
+     "left": [
+      -0.148,
+      0.267,
+      -0.033
+     ],
+     "right": [
+      -0.164,
+      -0.268,
+      -0.042
+     ]
+    },
+    "cups_upright": 4,
+    "cups_on_tray": 4,
+    "robot_fell": false,
+    "success": false,
+    "criteria": "done, no fall, tray bottom within 6 mm of the stand top, tilt < 3 deg, speed < 2 cm/s, all cups upright and on the tray, tray within 40 mm of the destination centre in x/y, both wrists below the floor or outboard"
+   },
+   "carry_s": 3.62,
+   "distance_m": 0.48,
+   "tray_tilt_max_deg": 5.76,
+   "tray_tilt_p95_deg": 5.27,
+   "tray_tilt_median_deg": 3.75,
+   "tray_acc_h_max": 2.014,
+   "tray_acc_h_p95": 1.85,
+   "cup_slide_max_mm": 0.1,
+   "hand_slip_max_mm": 10.1,
+   "spill_ratio_max": 0.912,
+   "cups_upright": 4,
+   "cups_on_tray": 4,
+   "pelvis_z_min": 0.731,
+   "pelvis_z_mean": 0.738,
+   "tray_z_end": 0.808,
+   "tray_held": true,
+   "success": false,
+   "failure": "place_failed"
+  }
+ ],
+ "success_after": "0/3",
+ "episode": {
+  "dir": "runs/g1_tray/servo_squat_dev26/episodes/g1_tray_place_after_s0",
+  "frames": 266
+ }
+}
