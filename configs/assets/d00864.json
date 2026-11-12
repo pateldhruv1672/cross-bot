@@ -1,0 +1,109 @@
+{
+ "id": "D00864",
+ "name": "To Go Cup",
+ "repo": "PalatialSim/palatial-nv-asset-library",
+ "revision": "69a87329036cec0440403351c12230970c4e67d8",
+ "source_url": "https://huggingface.co/datasets/PalatialSim/palatial-nv-asset-library/blob/69a87329036cec0440403351c12230970c4e67d8/D00864/simready_usd/D00864.usd",
+ "license": "CC-BY-4.0",
+ "attribution": "To Go Cup (D00864) by Palatial Platforms, PalatialSim/palatial-nv-asset-library, CC-BY-4.0",
+ "source_usd_sha256": "0c8e415dfbd1cb52e5b8f428f6678cae7099296788f764db2fcef48bc6130f2c",
+ "manifest": "D00864-manifest.json (sha256 per file; verified by tools/assets/d00864_derive.py)",
+ "cache_env": "CROSSBOT_ASSET_CACHE",
+ "cache_default": {
+  "win32": "C:/Users/Dhruv/robotics/asset_cache/palatial",
+  "linux": "~/Dhruv/asset_cache/palatial"
+ },
+ "derived": {
+  "cup": "D00864_derived/D00864_cup_open.usd",
+  "lid": "D00864_derived/D00864_lid.usd",
+  "report": "D00864_derived/derived_report.json",
+  "tool": "tools/assets/d00864_derive.py",
+  "generated_with": "usd-core 26.11 (Mana sandbox); Spark USD build reproduces every number (binary bytes differ by writer)"
+ },
+ "frame": "asset frame = cup frame: z up, metres, origin on the cup's base centre (+-0.4 mm); the lid file uses the same frame (seated pose)",
+ "cup": {
+  "bottom_d": 0.0531,
+  "cone_d_at_z0": 0.0541,
+  "top_d": 0.0751,
+  "h": 0.1002,
+  "sleeve_z_m": [
+   0.026,
+   0.0782
+  ],
+  "sleeve_thickness_m": 0.00114,
+  "cone_k": 0.09749150278401619,
+  "cone_b": 0.027051079466792347,
+  "mass_kg": 0.01605654235842779
+ },
+ "lid": {
+  "flange_bottom_z_m": 0.0933,
+  "top_z_m": 0.11142818629741669,
+  "ceiling_z_m": 0.1004,
+  "outer_d": 0.0813,
+  "dome_d_mid": 0.0691,
+  "mass_kg": 0.003943457194537373
+ },
+ "fill_variants": {
+  "empty": {
+   "fillFraction": 0.0,
+   "volume_ml": 0.0,
+   "level_z_m": null,
+   "headspace_below_brim_m": null,
+   "payload_mass_kg": 0.01605654235842779,
+   "payload_com_m": [
+    4.014052717457601e-05,
+    -0.0003204695018725373,
+    0.048902352532617314
+   ],
+   "principal_inertia": [
+    1.583187179269881e-05,
+    2.263514066084255e-05,
+    2.264365098652992e-05
+   ]
+  },
+  "half": {
+   "fillFraction": 0.5,
+   "volume_ml": 126.10038275569961,
+   "level_z_m": 0.05494200680035466,
+   "headspace_below_brim_m": 0.04525799319964534,
+   "payload_mass_kg": 0.14215692511412742,
+   "payload_com_m": [
+    5.953099091496007e-05,
+    -0.00033468926226581247,
+    0.03524300505047276
+   ],
+   "principal_inertia": [
+    7.236597281282377e-05,
+    7.551958423471382e-05,
+    7.552811446925763e-05
+   ]
+  },
+  "full": {
+   "fillFraction": 1.0,
+   "volume_ml": 252.2007651982135,
+   "level_z_m": 0.0902,
+   "headspace_below_brim_m": 0.009999999999999995,
+   "payload_mass_kg": 0.2682573075566413,
+   "payload_com_m": [
+    6.069160720705506e-05,
+    -0.0003355403860864228,
+    0.053071159095698685
+   ],
+   "principal_inertia": [
+    0.00014439279867553193,
+    0.00022068055532768578,
+    0.00022068906943684558
+   ]
+  }
+ },
+ "liquid_model": "quasi-static rigid payload: the coffee is a visual body plus mass/COM/inertia added to the cup rigid body; no fluid simulation, no sloshing, no spilling. Tilt and headspace are only a spill PROXY.",
+ "liquid_density_kg_m3": 1000.0,
+ "assumptions": {
+  "wall_thickness_m": 0.0004,
+  "headspace_full_m": 0.01,
+  "liquid_density_kg_m3": 1000.0,
+  "mass_split": "package total 20 g kept; split cup/lid by scanned surface area (equal areal density)",
+  "liquid_model": "quasi-static rigid payload: the coffee is a visual body plus mass/COM/inertia added to the cup rigid body; no fluid simulation, no sloshing, no spilling. Tilt and headspace are only a spill PROXY.",
+  "lid_retention": "slip fit, gravity only; the scan has no snap undercut, so a real lid's snap retention is NOT modelled"
+ }
+}

@@ -171,6 +171,8 @@ class CoffeeStationTask:
 
     def add_object(self, o: Dict) -> str:
         st = self.stage; path = f"{TASK_PATH}/{o['id']}"
+        if o.get("asset"):
+            return self._add_asset(o, path)
         root = UsdGeom.Xform.Define(st, path); _set_pose(root.GetPrim(), o["pos"], o["yaw_deg"])
         prim = root.GetPrim()
         UsdPhysics.RigidBodyAPI.Apply(prim)
@@ -201,6 +203,21 @@ class CoffeeStationTask:
             UsdGeom.Imageable(c).MakeInvisible(); _collider(c.GetPrim(), "convexHull")
         bind_physics_material(prim, self.mat_object)
         prim.SetCustomDataByKey("crossbot:semantic", o["family"]); prim.SetCustomDataByKey("crossbot:role", o["role"])
+        return path
+
+    def _add_asset(self, o: Dict, path: str) -> str:
+        """Pinned scanned asset (configs/assets/<id>.json): reference the derived USD, which carries its own rigid body,
+        colliders, physics material and (cup) mass properties per fill variant. Nothing is overridden here: no mass, no
+        friction, no scale. pos[2] is the object's base on its support; the asset frame may sit below it (the lid file
+        is authored in the cup frame, flange bottom 93.3 mm up), so the frame is offset by asset['frame_base_z']."""
+        a = o["asset"]; st = self.stage
+        prim = st.DefinePrim(path, "Xform"); prim.GetReferences().AddReference(a["usd"])
+        if a.get("fill"):
+            prim.GetVariantSets().GetVariantSet("fill").SetVariantSelection(a["fill"])
+        p = list(o["pos"]); p[2] = float(p[2]) - float(a.get("frame_base_z", 0.0))
+        _set_pose(prim, p, o["yaw_deg"])
+        prim.SetCustomDataByKey("crossbot:semantic", o["family"]); prim.SetCustomDataByKey("crossbot:role", o["role"])
+        prim.SetCustomDataByKey("crossbot:asset", f"{a['id']}@{a['revision']}")
         return path
 
     def apply_appearance(self, sc: Dict, rig_paths: Dict[str, str], rig_nominal: Dict[str, tuple]):

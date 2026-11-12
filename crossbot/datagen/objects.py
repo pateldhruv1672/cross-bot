@@ -1,4 +1,4 @@
-"""Procedural object catalogue for the coffee-station tasks (no third-party assets).
+"""Object catalogue for the coffee-station tasks: procedural solids plus pinned scanned assets (configs/assets/*.json).
 
 Every object is a simple solid the xArm parallel gripper (max opening ~0.085 m at the pads) can hold from the top or
 the side. Dimensions are metres. `grasp` gives the closing width and the height of the grasp point above the object's
@@ -16,8 +16,20 @@ PALETTE: Dict[str, Tuple[float, float, float]] = {
     "white": (0.88, 0.88, 0.86), "red": (0.72, 0.10, 0.08), "blue": (0.10, 0.25, 0.70), "green": (0.12, 0.50, 0.20),
     "yellow": (0.90, 0.75, 0.10), "black": (0.04, 0.04, 0.045), "orange": (0.90, 0.40, 0.08), "teal": (0.05, 0.50, 0.50),
     "brown": (0.40, 0.24, 0.12), "pink": (0.90, 0.45, 0.60),
+    "as_scanned": (0.85, 0.82, 0.76),     # pinned scanned asset: its own texture, never recoloured
 }
 HELDOUT_COLORS = ("pink", "teal")
+
+
+def asset_config(asset_id: str) -> Dict:
+    """configs/assets/<id>.json: pinned source, licence, measured geometry and fill variants (tools/assets/*_derive.py)."""
+    import json, os, sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    cfg = json.loads((root / "configs" / "assets" / f"{asset_id.lower()}.json").read_text())
+    cache = os.environ.get(cfg["cache_env"]) or cfg["cache_default"]["win32" if sys.platform == "win32" else "linux"]
+    cfg["cache_dir"] = str(Path(os.path.expanduser(cache)))
+    return cfg
 
 
 @dataclass
@@ -36,6 +48,10 @@ FAMILIES: Dict[str, ObjectFamily] = {
                               (0.015, 0.030), ("white", "red", "blue", "green", "brown", "pink"), "cup", ("cup", "paper cup", "coffee cup")),
     "ceramic_mug": ObjectFamily("ceramic_mug", "mug", {"d": (0.068, 0.076), "h": (0.080, 0.095)},
                                 (0.20, 0.32), ("white", "red", "blue", "black", "yellow", "teal"), "cup", ("mug", "coffee mug", "cup")),
+    # PalatialSim D00864 "To Go Cup" (CC-BY-4.0), split into an OPEN cup + separate lid (tools/assets/d00864_derive.py).
+    # Fixed geometry: never scaled or recoloured. Dims are the measured outer profile (bottom ring, rim bead, brim height).
+    "d00864_cup": ObjectFamily("d00864_cup", "cup_asset", {"top_d": (0.0751, 0.0751), "bottom_d": (0.0531, 0.0531), "h": (0.1002, 0.1002)},
+                               (0.01606, 0.01606), ("as_scanned",), "cup", ("cup", "coffee cup", "paper cup", "to-go cup")),
     "sugar_jar": ObjectFamily("sugar_jar", "cylinder", {"d": (0.055, 0.068), "h": (0.090, 0.115)},
                               (0.12, 0.25), ("white", "yellow", "blue", "orange"), "container", ("sugar jar", "sugar container", "jar")),
     "milk_carton": ObjectFamily("milk_carton", "box", {"x": (0.055, 0.065), "y": (0.055, 0.065), "z": (0.120, 0.150)},
@@ -65,7 +81,7 @@ class ObjectInstance:
         return self.dims.get("h", self.dims.get("z", 0.0))
 
     def footprint_radius(self) -> float:
-        if self.kind in ("cup", "mug", "cylinder"):
+        if self.kind in ("cup", "mug", "cylinder", "cup_asset", "lid_asset"):
             r = max(self.dims.get("top_d", 0), self.dims.get("d", 0), self.dims.get("bottom_d", 0)) / 2
             return r + (0.03 if self.kind == "mug" else 0.0)      # mug handle
         return 0.5 * float(np.hypot(self.dims["x"], self.dims["y"]))
@@ -76,6 +92,9 @@ class ObjectInstance:
 
 def grasp_spec(kind: str, dims: Dict[str, float]) -> Dict[str, float]:
     """Top-down grasp: fingers close across the narrowest horizontal width, pads at `z` above the base."""
+    if kind == "cup_asset":           # D00864: pads on the sleeve band (z 26-78 mm), measured cone + sleeve radius
+        z = 0.062; width = 2 * (0.09749 * z + 0.02705 + 0.00114)
+        return {"width": width, "z": z, "approach": "top", "axis_yaw_free": 1.0}
     if kind == "cup":
         h = dims["h"]; z = 0.62 * h                                   # upper-middle of a tapered cup
         width = dims["bottom_d"] + (dims["top_d"] - dims["bottom_d"]) * (z / h)
@@ -90,14 +109,14 @@ def grasp_spec(kind: str, dims: Dict[str, float]) -> Dict[str, float]:
 
 def sample_instance(rng: np.random.Generator, family: str, oid: str, allow_colors=None, scale=(1.0, 1.0)) -> ObjectInstance:
     f = FAMILIES[family]
-    s = float(rng.uniform(*scale))
+    s = 1.0 if f.kind.endswith("_asset") else float(rng.uniform(*scale))      # scanned assets keep their measured size
     dims = {k: float(rng.uniform(lo, hi)) * s for k, (lo, hi) in f.size_ranges.items()}
     if f.kind == "cup":
         dims["bottom_d"] = min(dims["bottom_d"], dims["top_d"] - 0.008)
     cols = [c for c in f.colors if allow_colors is None or c in allow_colors] or list(f.colors)
     color = str(rng.choice(cols))
     g = grasp_spec(f.kind, dims)
-    if g["width"] > GRIPPER_MAX_OPEN_M - 0.012:          # keep >= 12 mm clearance when opening around it
+    if g["width"] > GRIPPER_MAX_OPEN_M - 0.012 and not f.kind.endswith("_asset"):   # keep >= 12 mm clearance when opening around it
         k = (GRIPPER_MAX_OPEN_M - 0.012) / g["width"]
         dims = {kk: v * k for kk, v in dims.items()}
         g = grasp_spec(f.kind, dims)

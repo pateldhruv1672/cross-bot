@@ -106,7 +106,7 @@ def fixture_obstacles(sc: Dict) -> List[Dict]:
 
 def object_box(o: Dict, name=None, pad=0.005) -> Dict:
     d = o["dims"]
-    if o["kind"] in ("cup", "mug", "cylinder"):
+    if o["kind"] in ("cup", "mug", "cylinder", "cup_asset", "lid_asset"):
         dia = max(d.get("top_d", 0), d.get("d", 0), d.get("bottom_d", 0)); h = d["h"]
         dims = [dia + pad, dia + pad + (0.05 if o["kind"] == "mug" else 0), h + pad]
     else:
