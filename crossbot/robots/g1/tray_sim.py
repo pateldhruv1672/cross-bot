@@ -923,7 +923,8 @@ if PERC is not None:
     _ok = [r for r in PERC["log"] if r.get("ok")]
     _st = lambda k: (None if not _ok else {"median": float(np.median([abs(r[k]) for r in _ok])), "max": float(np.max([abs(r[k]) for r in _ok]))})
     summary["perception"] = {"mode": args.perceive, "calls": len(PERC["log"]), "ok": len(_ok),
-                             "grasp_pose_error": PERC["env"].get("grasp_err"),
+                             "control_target_vs_privileged_error": PERC["env"].get("grasp_err"),
+                             "perceived_grasp_samples": [r for r in PERC["log"] if r.get("tag") == "grasp"],
                              "pos_err_mm": _st("pos_err_mm"), "yaw_err_deg": _st("yaw_err_deg"), "normal_err_deg": _st("normal_err_deg"),
                              "latency_s_median": None if not PERC["log"] else float(np.median([r["latency_s"] for r in PERC["log"]])),
                              "note": "error vs privileged sim tray pose; torso orientation from sim link state; sim D435i observation model, not a real sensor"}

@@ -88,3 +88,38 @@ intent. The Isaac G1 sim body declares no capabilities, so the skill cannot actu
 
 Memory fix: `fit_plane_ransac` used a full SVD of the (N,3) inlier matrix, allocating an N x N matrix (about 25 GB at
 46k points) and OOM-killing the suite. It now uses the 3x3 scatter eigen-decomposition (0.1 s, 102 MB); regression test added.
+
+
+## Flat tray pilot dev20 (148cca6, 2026-11-12)
+
+**Privileged standing mechanics passed one trial; perceived grasp and deployment readiness did not.**
+Visible Spark run `runs/g1_tray/flat_shadow_dev20`, `--tray flat --scenario stand --seeds 1 --variants after
+--perceive shadow --video --episode --closeup --max-sim 35`, 14 GiB hard scope cap, no swap. Shared heavy-sim window
+ACKed by datagen/integration, fresh MemAvailable 31.8 GiB; released after process exit. No laptop window opened.
+
+![Actual visible pilot and head camera](assets/g1_tray/flat_shadow_dev20/inspection.jpg)
+
+Real frames from run flat_shadow_dev20, source commit 148cca6 (not generated). Top two rows and bottom-left:
+front-oblique visible simulator at video frames 45, 85, 125, 165, 220. White G1 with Revo2 hands at the short ends
+of a pale wooden low-rim tray, two white tall cylindrical cup proxies and two smaller coral cylindrical proxies.
+Early frames show the stand under the tray; later frames show standing hold with the stand removed. Bottom-right:
+actual head-D435i RGB at recorded hold frame 50, looking down into the tray; all four cup proxies are visible,
+with near objects cropped by the image edge. This overview does not establish thumb-pad contact or grasp robustness.
+
+Measured: 10.02 s standing hold, no fall, 4/4 proxies upright/on tray, maximum cup slide 0.5 mm, hand slip 2.9 mm,
+maximum tray tilt 8.46 degrees, spill risk ratio 0.589 (proxy metric, not simulated fluid). Distance 0 m: **no walking,
+no delivery and no placement**. Fingers/thumbs need a closer contact inspection; FK is not contact evidence.
+
+SAM3 + aligned-depth shadow: 24/24 pose estimates returned, median translation error 48.7 mm, maximum 60.0 mm,
+median yaw error 0.13 degrees, maximum normal error 2.48 degrees; median latency 1.059 s. The stopped pre-grasp
+sample itself had 60.0 mm position error. During hold the visible tray footprint is truncated along x (about
+278 vs specified 329 mm); the no-prior near-edge fallback is therefore suspect, not verified as the cause.
+Cup presence returned zero despite four visible proxies. These are plain cylinders, so semantic appearance is a
+possible contributor, not a confirmed diagnosis. **Do not enable perceived grasp or bulk collection.**
+
+Recording: 111 HAL v1 RGB/raw depth/aligned-depth frames plus body joint state/targets and camera transforms,
+and 223 exterior video frames. Starts at hold, not approach/pick. It is diagnostic evidence, NOT the requested
+complete training dataset (missing full pick phases and requested IMU/torque/Revo2 telemetry). Simulator pelvis,
+tray and cup values are privileged ground truth. The original summary's `grasp_pose_error=0` compared the
+*privileged control target* to itself; it does not measure perceived pose accuracy. Subsequent summaries rename
+that field to `control_target_vs_privileged_error` and expose the actual perceived grasp samples separately.
