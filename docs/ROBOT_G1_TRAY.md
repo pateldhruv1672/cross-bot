@@ -75,3 +75,16 @@ Dataset gate: no bulk collection. The requested public destination is
 flat Revo2-graspable tray and verify fingers underneath/thumbs on top, then demonstrate visible pick/carry/place across
 seeds, record the full HAL state/RGB-D contract, validate lossless depth and the installed LeRobot loader, and measure
 encoded size plus disk/transfer budgets. Current evidence proves standing hold only, not locomotion or placement.
+
+### Dispatch and readiness (bbadb9d+)
+
+`tray_skill.dispatch(gate, step)` is the only dispatch helper: it sends a `g1_tray_<phase>` step (side-effecting, never in
+the gate's idempotent set) through `ActuatorGate.execute` only after `crossbot.runtime.readiness.require_backend` accepts
+the gate's body. It fails closed when that readiness module is absent (it is not yet on main; it lives in the
+architecture workstream) or the backend has not declared all four tested capabilities with `observe_full()`/`safe_stop()`.
+`tests/test_tray_skill_dispatch.py` uses a real ActuatorGate in a temp directory: an unready backend, a backend claiming
+capabilities without the methods, and a missing readiness module are all refused with the body untouched and no journal
+intent. The Isaac G1 sim body declares no capabilities, so the skill cannot actuate through this path today.
+
+Memory fix: `fit_plane_ransac` used a full SVD of the (N,3) inlier matrix, allocating an N x N matrix (about 25 GB at
+46k points) and OOM-killing the suite. It now uses the 3x3 scatter eigen-decomposition (0.1 s, 102 MB); regression test added.
