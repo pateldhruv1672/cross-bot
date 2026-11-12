@@ -237,10 +237,14 @@ def isaac_omap():
     gen = _omap.Generator(omni.physx.get_physx_interface(), ctx.get_stage_id())
     gen.update_settings(res, 4, 5, 6)
     W, L = lay["room"]["size"]; t = lay["room"]["wall_thickness"]
-    gen.set_transform((0.0, 0.0, (z0 + z1) / 2), (origin[0], origin[1], z0 - (z0 + z1) / 2), (origin[0] + grid.shape[1] * res, origin[1] + grid.shape[0] * res, z1 - (z0 + z1) / 2))
+    # 2D mode: rays in the horizontal slice through `origin`; min/max bounds are relative to origin, z = 0 (Isaac docs)
+    z_slice = float(lay["map"].get("isaac_omap_slice_z", 0.30))
+    gen.set_transform((0.0, 0.0, z_slice), (origin[0], origin[1], 0.0), (origin[0] + grid.shape[1] * res, origin[1] + grid.shape[0] * res, 0.0))
     gen.generate2d()
-    buf = np.array(gen.get_buffer(), dtype=np.int32)
+    buf = np.array(gen.get_buffer(), dtype=np.float32).astype(np.int32)
     dims = gen.get_dimensions(); mn = gen.get_min_bound()
+    vals, cnt = np.unique(buf, return_counts=True)
+    log("omap values", dict(zip(vals.tolist(), cnt.tolist())), "dims", list(dims), "min", list(mn), "slice z", z_slice)
     omap = buf.reshape(dims[1], dims[0])     # rows along y
     tl.stop()
     for p in off:
