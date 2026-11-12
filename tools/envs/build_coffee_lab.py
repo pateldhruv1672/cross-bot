@@ -204,18 +204,21 @@ def _asset_bounds(path):
 
 
 def _apply_physics_mode(stage, root_prim, mode, mass=None):
-    """static: every rigid body disabled (static colliders), joints and articulations off.
+    """static: every rigid body disabled (static colliders), the asset's joints deactivated, articulations off.
     dynamic: keep the asset's own rigid body; optionally override its mass."""
-    bodies = []
+    bodies, joints = [], []
     for p in Usd.PrimRange(root_prim):
         if p.HasAPI(UsdPhysics.RigidBodyAPI):
             bodies.append(p)
             if mode == "static":
                 UsdPhysics.RigidBodyAPI(p).CreateRigidBodyEnabledAttr(False)
-        if p.IsA(UsdPhysics.Joint) and mode == "static":
-            UsdPhysics.Joint(p).CreateJointEnabledAttr(False)
+        if p.IsA(UsdPhysics.Joint):
+            joints.append(p)
         if p.HasAPI(UsdPhysics.ArticulationRootAPI) and mode == "static":
             p.CreateAttribute("physxArticulation:articulationEnabled", Sdf.ValueTypeNames.Bool).Set(False)
+    if mode == "static":
+        for j in joints:
+            j.SetActive(False)
     if mode == "dynamic":
         if not bodies:
             UsdPhysics.RigidBodyAPI.Apply(root_prim)
@@ -223,6 +226,12 @@ def _apply_physics_mode(stage, root_prim, mode, mass=None):
         if mass is not None and len(bodies) == 1:
             UsdPhysics.MassAPI.Apply(bodies[0]).CreateMassAttr(float(mass))
     return len(bodies)
+
+
+def _double_sided(root_prim):
+    for p in Usd.PrimRange(root_prim):
+        if p.IsA(UsdGeom.Mesh):
+            UsdGeom.Mesh(p).CreateDoubleSidedAttr(True)
 
 
 def place_prop(stage, lay, p, usd_dir, proxy, mats):
@@ -247,6 +256,8 @@ def place_prop(stage, lay, p, usd_dir, proxy, mats):
     off = (-(lo[0] + hi[0]) / 2 * s, -(lo[1] + hi[1]) / 2 * s, -lo[2] * s)
     _xf(inner, off, 0.0, (s, s, s) if abs(s - 1.0) > 1e-9 else None)
     _apply_physics_mode(stage, inner, p.get("physics", "static"), p.get("mass"))
+    if a.get("double_sided"):
+        _double_sided(inner)
     return path
 
 
@@ -311,61 +322,113 @@ def _isaac_url(lay, rel):
     return root.rstrip("/") + "/" + rel
 
 
-def _bake_skel_pose(stage, prim_path, anim_url, frac):
-    """Author a static SkelAnimation sampled from anim_url at fraction `frac` of its time range and bind it."""
+def _rot_from_to(a, b):
+    a = a / np.linalg.norm(a); b = b / np.linalg.norm(b)
+    v = np.cross(a, b); c = float(np.dot(a, b))
+    if np.linalg.norm(v) < 1e-9:
+        if c > 0:
+            return np.eye(3)
+        axis = np.cross(a, [1.0, 0, 0] if abs(a[0]) < 0.9 else [0, 1.0, 0]); axis /= np.linalg.norm(axis)
+        return 2 * np.outer(axis, axis) - np.eye(3)
+    K = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+    return np.eye(3) + K + K @ K * (1 / (1 + c))
+
+
+def _pose_character(stage, path, pose):
+    """Pose an Isaac (Reallusion-rigged) character with a static SkelAnimation by aiming limb bones.
+
+    Isaac's People animations use a different skeleton (Root/Pelvis/..., 81 joints) than the character rigs
+    (RL_BoneRoot/Hip/..., 101 joints) and are retargeted at runtime by omni.anim; a static scene needs no runtime,
+    so the pose is authored directly: thighs forward (sit) and arms down, minimal rotations from the rest pose."""
     from pxr import UsdSkel
-    src = Usd.Stage.Open(anim_url)
-    anim_prim = next(p for p in src.Traverse() if p.IsA(UsdSkel.Animation))
-    anim = UsdSkel.Animation(anim_prim)
-    t0, t1 = src.GetStartTimeCode(), src.GetEndTimeCode()
-    samples = anim.GetRotationsAttr().GetTimeSamples()
-    if samples:
-        t0, t1 = samples[0], samples[-1]
-    t = Usd.TimeCode(t0 + frac * (t1 - t0))
-    dst = UsdSkel.Animation.Define(stage, prim_path + "/pose")
-    dst.CreateJointsAttr(anim.GetJointsAttr().Get())
-    dst.CreateTranslationsAttr(anim.GetTranslationsAttr().Get(t))
-    dst.CreateRotationsAttr(anim.GetRotationsAttr().Get(t))
-    dst.CreateScalesAttr(anim.GetScalesAttr().Get(t))
-    char = stage.GetPrimAtPath(prim_path + "/character")
-    skels = [p for p in Usd.PrimRange(char, Usd.TraverseInstanceProxies()) if p.IsA(UsdSkel.Skeleton)]
-    if not skels:
-        raise RuntimeError(f"{prim_path}: no Skeleton in character")
-    for sk in skels:
-        sk_over = stage.OverridePrim(sk.GetPath())
-        UsdSkel.BindingAPI.Apply(sk_over).CreateAnimationSourceRel().SetTargets([dst.GetPath()])
-    return float(t.GetValue())
+    char = stage.GetPrimAtPath(path + "/character")
+    skp = next((p for p in Usd.PrimRange(char) if p.IsA(UsdSkel.Skeleton)), None)
+    if skp is None:
+        raise RuntimeError(f"{path}: no Skeleton in character")
+    sk = UsdSkel.Skeleton(skp)
+    jt = sk.GetJointsAttr().Get()
+    topo = UsdSkel.Topology(jt)
+    names = [str(j).split("/")[-1] for j in jt]
+    idx = {n: i for i, n in enumerate(names)}
+    L = [np.array(m, float).T for m in sk.GetRestTransformsAttr().Get()]   # column-vector local transforms
+
+    def worlds():
+        W = [None] * len(L)
+        for i in range(len(L)):
+            par = topo.GetParent(i)
+            W[i] = L[i] if par < 0 else W[par] @ L[i]
+        return W
+
+    W0 = worlds()
+    P = lambda W, n: W[idx[n]][:3, 3]
+    up = np.array([0.0, 0.0, 1.0]) if P(W0, "Head")[2] > P(W0, "Hip")[2] else np.array([0.0, 1.0, 0.0])
+    left = P(W0, "L_Thigh") - P(W0, "R_Thigh"); left -= up * np.dot(left, up); left /= np.linalg.norm(left)
+    fwd = np.cross(left, up)
+
+    def aim(bone, child, d):
+        W = worlds()
+        i, c = idx[bone], idx[child]
+        v = W[c][:3, 3] - W[i][:3, 3]
+        Rw = _rot_from_to(v, np.asarray(d, float)) @ W[i][:3, :3]
+        par = topo.GetParent(i)
+        L[i][:3, :3] = W[par][:3, :3].T @ Rw if par >= 0 else Rw
+
+    n = lambda v: np.asarray(v, float) / np.linalg.norm(v)
+    for s, side in (("L", 1.0), ("R", -1.0)):
+        out = left * side
+        if pose == "sit":
+            aim(f"{s}_Thigh", f"{s}_Calf", n(fwd * math.cos(math.radians(8)) - up * math.sin(math.radians(8)) + out * 0.08))
+            aim(f"{s}_Calf", f"{s}_Foot", n(-up + fwd * 0.08))
+            aim(f"{s}_Upperarm", f"{s}_Forearm", n(-up * 0.85 + fwd * 0.42 + out * 0.10))
+            aim(f"{s}_Forearm", f"{s}_Hand", n(fwd * 0.85 + up * 0.02 - out * 0.35))
+        else:
+            aim(f"{s}_Upperarm", f"{s}_Forearm", n(-up + out * 0.16 + fwd * 0.04))
+            aim(f"{s}_Forearm", f"{s}_Hand", n(-up * 0.92 + fwd * 0.30 - out * 0.05))
+    W = worlds()
+    ankle0 = (P(W0, "L_Foot") + P(W0, "R_Foot")) / 2
+    ankle = (P(W, "L_Foot") + P(W, "R_Foot")) / 2
+    root = idx["Hip"]
+    L[root][:3, 3] += up * float(np.dot(ankle0 - ankle, up))       # keep the feet on the floor
+    hip = worlds()[root][:3, 3]
+    anim = UsdSkel.Animation.Define(stage, path + "/pose")
+    anim.CreateJointsAttr(jt)
+    mats = [Gf.Matrix4d(*[float(x) for x in m.T.flatten()]) for m in L]
+    anim.CreateTranslationsAttr([Gf.Vec3f(*m.ExtractTranslation()) for m in mats])
+    anim.CreateRotationsAttr([Gf.Quatf(m.ExtractRotationQuat()) for m in mats])
+    anim.CreateScalesAttr([Gf.Vec3h(1, 1, 1)] * len(mats))
+    UsdSkel.BindingAPI.Apply(skp).CreateAnimationSourceRel().SetTargets([anim.GetPath()])
+    return {"hip_height": round(float(np.dot(hip, up)), 3), "fwd": [round(float(v), 3) for v in fwd]}
 
 
 def place_people(stage, lay):
     props = {p["id"]: p for p in cl.all_props(lay)}
-    out = []
+    out = {}
     for pp in lay.get("people", []):
         a = lay["assets"][pp["asset"]]
         if pp.get("seat"):
             s = props[pp["seat"]]
             yaw = float(s.get("facing", 0.0))
-            back = float(pp.get("sit_back", 0.10))          # hip sits slightly behind the chair centre
+            back = float(pp.get("sit_back", 0.06))          # hip sits slightly behind the chair centre
             pos = np.array(s["pos"][:2]) - back * np.array([math.cos(math.radians(yaw)), math.sin(math.radians(yaw))])
-            pos = [float(pos[0]), float(pos[1]), float(pp.get("sit_z", 0.0))]
+            pos = [float(pos[0]), float(pos[1]), 0.0]
         else:
             yaw = float(pp.get("facing", 0.0)); pos = [float(pp["pos"][0]), float(pp["pos"][1]), 0.0]
         path = f"/World/People/{pp['id']}"
         holder = UsdGeom.Xform.Define(stage, path)
-        _xf(holder, pos, yaw + float(pp.get("asset_yaw_offset", 90.0)))   # Isaac characters face their local +y
+        _xf(holder, pos, yaw + float(a.get("front_yaw_offset", 90.0)))   # Isaac characters face their local -y
         _tag(holder.GetPrim(), pp["id"], "person", pose=pp["pose"], seat=pp.get("seat") or "")
         ch = stage.DefinePrim(path + "/character", "Xform")
         ch.GetReferences().AddReference(_isaac_url(lay, a["path"]))
-        anim = lay["assets"]["anim_sit" if pp["pose"] == "sit" else "anim_idle"]["path"]
-        t = _bake_skel_pose(stage, path, _isaac_url(lay, anim), float(pp.get("anim_frac", 1.0 if pp["pose"] == "sit" else 0.0)))
-        # kinematic capsule so physics queries and PhysX lidars see the person; invisible to cameras
-        cap = UsdGeom.Capsule.Define(stage, path + "/collider")
-        hgt = 1.15 if pp["pose"] == "sit" else 1.70
+        try:
+            out[pp["id"]] = _pose_character(stage, path, pp["pose"])
+        except Exception as e:   # keep the person (rest pose) and report
+            out[pp["id"]] = {"pose_error": repr(e)}
+        cap = UsdGeom.Capsule.Define(stage, path + "/collider")   # PhysX-visible body, invisible to cameras
+        hgt = 1.25 if pp["pose"] == "sit" else 1.70
         cap.CreateRadiusAttr(0.2); cap.CreateHeightAttr(hgt - 0.4); cap.CreateAxisAttr("Z")
         _xf(cap, (0, 0, hgt / 2))
         UsdPhysics.CollisionAPI.Apply(cap.GetPrim())
         UsdGeom.Imageable(cap).CreateVisibilityAttr("invisible")
-        out.append((pp["id"], t))
     return out
 
 
@@ -397,6 +460,14 @@ def place_robots(stage, lay):
         _tag(holder.GetPrim(), name, "robot", dock=d["id"])
         rp = stage.DefinePrim(path + "/robot", "Xform")
         rp.GetReferences().AddReference(src)
+        freed = []
+        for jp in Usd.PrimRange(rp):   # URDF imports may pin the base to the world: free it
+            if jp.IsA(UsdPhysics.FixedJoint):
+                j = UsdPhysics.Joint(jp)
+                b0 = j.GetBody0Rel().GetTargets(); b1 = j.GetBody1Rel().GetTargets()
+                b0_rigid = bool(b0) and stage.GetPrimAtPath(b0[0]).HasAPI(UsdPhysics.RigidBodyAPI)
+                if b1 and b1[0].name in ("pelvis", "base") and not b0_rigid:
+                    j.CreateJointEnabledAttr(False); freed.append(jp.GetName())
         pos, kp, kd = _robot_defaults(name)
         n_set = 0
         for jp in Usd.PrimRange(rp):
@@ -414,7 +485,7 @@ def place_robots(stage, lay):
         rng = UsdGeom.BBoxCache(Usd.TimeCode.Default(), ["default", "render"]).ComputeWorldBound(rp).ComputeAlignedRange()
         dz = 0.0 if rng.IsEmpty() else -rng.GetMin()[2] + float(r.get("spawn_clearance", 0.02))
         _xf(rp, (0, 0, dz))
-        out[name] = {"src": src, "joints_set": n_set, "lift_m": round(dz, 3)}
+        out[name] = {"src": src, "joints_set": n_set, "lift_m": round(dz, 3), "freed_root_joints": freed}
     return out
 
 
@@ -466,6 +537,10 @@ def build(out_dir=None, proxy=False, people=True, robots=True, layout=None):
         report["people"] = place_people(stage, lay)
     if not proxy and robots:
         report["robots"] = place_robots(stage, lay)
+    foreign = [p for p in stage.Traverse() if p.IsA(UsdPhysics.Scene) and p.GetPath() != ps.GetPath()]
+    for p in foreign:   # referenced robots/assets may carry their own PhysicsScene; one scene steps everything
+        p.SetActive(False)
+    report["deactivated_physics_scenes"] = [str(p.GetPath()) for p in foreign]
     stage.GetRootLayer().customLayerData = {"crossbot:layout": "envs/coffee_lab/layout.yaml", "crossbot:generator": "tools/envs/build_coffee_lab.py",
                                             "crossbot:layout_status": "placeholder arrangement until the real floor plan arrives"}
     stage.GetRootLayer().Save()

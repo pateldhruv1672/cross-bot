@@ -114,7 +114,8 @@ SHOTS = [
     ("door_storage_locked", (4.4, 10.2, 1.6), (5.6, 12.8, 1.1), True),
     ("door_fire_exit_locked", (2.2, 8.1, 1.55), (0.0, 9.2, 1.05), True),
     ("g1_dock", (3.4, 9.3, 1.5), (4.95, 10.85, 0.75), True),
-    ("go2_dock", (1.9, 3.0, 1.1), (0.5, 1.7, 0.25), True),
+    ("go2_dock", (1.6, 0.7, 1.0), (0.5, 1.75, 0.3), True),
+    ("guests_closeup", (1.55, 1.55, 1.35), (1.55, 3.4, 0.75), True),
 ]
 
 
@@ -141,80 +142,83 @@ def find_body(root, names):
     return None
 
 
+def measure_fps(seconds):
+    from omni.physx import get_physx_interface
+    steps = {"n": 0, "dt": 0.0}
+
+    def on_step(dt):
+        steps["n"] += 1; steps["dt"] += dt
+    sub = get_physx_interface().subscribe_physics_step_events(on_step)
+    t0 = time.time(); frames = 0
+    while time.time() - t0 < seconds:
+        app.update(); frames += 1
+    wall = time.time() - t0
+    sub = None
+    return {"render_fps": round(frames / wall, 1), "physics_steps": steps["n"], "sim_seconds": round(steps["dt"], 3),
+            "real_time_factor": round(steps["dt"] / wall, 3), "wall_seconds": round(wall, 2)}
+
+
 def check_physics():
     tl = omni.timeline.get_timeline_interface()
-    movable = {p["id"]: None for p in cl.all_props(lay) if p.get("physics") == "dynamic"}
+    REPORT["fps_idle"] = measure_fps(5.0)      # rendering only, timeline stopped
     bodies = {}
-    for pid in movable:
-        root = f"/World/Props/{pid}"
-        b = None
-        for p in Usd.PrimRange(stage.GetPrimAtPath(root)):
-            if p.HasAPI(UsdPhysics.RigidBodyAPI):
-                b = str(p.GetPath()); break
-        bodies[pid] = b
-    robots = {"g1": find_body("/World/Robots/g1", {"pelvis"}), "go2": find_body("/World/Robots/go2", {"base"})}
+    for p in cl.all_props(lay):
+        if p.get("physics") != "dynamic":
+            continue
+        for q in Usd.PrimRange(stage.GetPrimAtPath(f"/World/Props/{p['id']}")):
+            if q.HasAPI(UsdPhysics.RigidBodyAPI):
+                bodies[p["id"]] = str(q.GetPath()); break
+    for name, link in (("g1", {"pelvis"}), ("go2", {"base"})):
+        b = find_body(f"/World/Robots/{name}", link)
+        if b:
+            bodies["robot_" + name] = b
     panels = {d["id"]: f"/World/Doors/{d['id']}/Panel" for d in lay["doors"]}
     rest_yaw = {d["id"]: cl.door_geometry(lay, d)["yaw_deg"] for d in lay["doors"]}
     tl.play()
-    pump(10)
-    start = {k: rb_pose(v) for k, v in {**bodies, **{f"robot_{k}": v for k, v in robots.items() if v}}.items() if v}
-    t0 = time.time(); frames = 0; sim_t0 = tl.get_current_time()
-    trace = {k: [] for k in start}
-    while time.time() - t0 < args.check_seconds:
-        app.update(); frames += 1
-        if frames % 10 == 0:
-            for k in start:
-                ps = rb_pose(bodies.get(k) or robots.get(k.replace("robot_", "")))
-                if ps is not None:
-                    trace[k].append([round(float(v), 4) for v in ps[0]])
-    wall = time.time() - t0
-    sim = tl.get_current_time() - sim_t0
-    REPORT["fps"] = {"render_frames_per_s": round(frames / wall, 1), "sim_seconds": round(sim, 2), "wall_seconds": round(wall, 2),
-                     "real_time_factor": round(sim / wall, 2) if wall else None}
+    pump(2)
+    start = {k: rb_pose(v) for k, v in bodies.items()}
+    REPORT["fps_first_seconds_playing"] = measure_fps(4.0)       # includes collider cooking
+    mid = {k: rb_pose(v) for k, v in bodies.items()}
+    REPORT["fps_playing"] = measure_fps(args.check_seconds)
     res = {}
     for k, ps0 in start.items():
-        ps1 = rb_pose(bodies.get(k) or robots.get(k.replace("robot_", "")))
+        ps1 = rb_pose(bodies[k])
         if ps0 is None or ps1 is None:
             res[k] = "no pose"; continue
         up = Gf.Rotation(Gf.Quatd(float(ps1[1][3]), *map(float, ps1[1][:3]))).TransformDir(Gf.Vec3d(0, 0, 1))
-        res[k] = {"start": [round(float(v), 4) for v in ps0[0]], "end": [round(float(v), 4) for v in ps1[0]],
+        res[k] = {"start": [round(float(v), 4) for v in ps0[0]], "after_4s": [round(float(v), 4) for v in mid[k][0]] if mid.get(k) is not None else None,
+                  "end": [round(float(v), 4) for v in ps1[0]],
                   "dz_m": round(float(ps1[0][2] - ps0[0][2]), 4), "dxy_m": round(float(np.linalg.norm(ps1[0][:2] - ps0[0][:2])), 4),
-                  "tilt_deg": round(math.degrees(math.acos(max(-1.0, min(1.0, up[2])))), 1), "z_trace": [p[2] for p in trace[k]][::3]}
+                  "tilt_deg": round(math.degrees(math.acos(max(-1.0, min(1.0, up[2])))), 1)}
     REPORT["settle"] = res
-    # Door tests: drive each hinge toward 70 deg (in its opening direction) for 2 s, then release.
+    REPORT["settle_sim_seconds"] = round(REPORT["fps_first_seconds_playing"]["sim_seconds"] + REPORT["fps_playing"]["sim_seconds"], 2)
+    save()
+    # Door tests: drive each hinge toward 70 deg in its opening direction, then release to the door closer.
     doors = {}
     for d in lay["doors"]:
         g = cl.door_geometry(lay, d)
         hp = stage.GetPrimAtPath(f"/World/Doors/{d['id']}/Hinge")
         drv = UsdPhysics.DriveAPI.Apply(hp, "angular")
-        drv.CreateTypeAttr("force")
-        drv.CreateStiffnessAttr(5.0); drv.CreateDampingAttr(1.0)
-        sign = g["open_sign"] if g["open_sign"] else 1.0
-        drv.CreateTargetPositionAttr(float(sign * 70.0))
+        drv.CreateTypeAttr("force"); drv.CreateStiffnessAttr(5.0); drv.CreateDampingAttr(1.0)
+        drv.CreateTargetPositionAttr(float((g["open_sign"] or 1.0) * 70.0))
         doors[d["id"]] = (drv, d)
-    pump(5)
-    t1 = time.time()
-    while time.time() - t1 < 2.5:
-        app.update()
-    opened = {}
+    push = measure_fps(4.0)
+    opened = {k: door_angle(panels[k], rest_yaw[k]) for k in doors}
     for k, (drv, d) in doors.items():
-        ps = rb_pose(panels[k])
-        ang = ((yaw_of(ps[1]) - rest_yaw[k] + 180) % 360) - 180 if ps is not None else None
-        opened[k] = round(ang, 1) if ang is not None else None
-    for k, (drv, d) in doors.items():   # release: back to the door closer (unlocked) / no drive (locked)
         drv.CreateTargetPositionAttr(0.0)
         drv.CreateStiffnessAttr(float(lay["door_physics"]["closer_stiffness"]) if not d["locked"] else 0.0)
         drv.CreateDampingAttr(float(lay["door_physics"]["closer_damping"]) if not d["locked"] else 0.0)
-    t1 = time.time()
-    while time.time() - t1 < 4.0:
-        app.update()
-    closed = {}
-    for k in doors:
-        ps = rb_pose(panels[k])
-        closed[k] = round(((yaw_of(ps[1]) - rest_yaw[k] + 180) % 360) - 180, 1) if ps is not None else None
-    REPORT["doors"] = {k: {"locked": doors[k][1]["locked"], "angle_after_open_push_deg": opened[k], "angle_after_release_4s_deg": closed[k],
-                           "push_from": cl.door_geometry(lay, doors[k][1])["push_from"]} for k in doors}
+    rel = measure_fps(8.0)
+    closed = {k: door_angle(panels[k], rest_yaw[k]) for k in doors}
+    REPORT["doors"] = {k: {"locked": doors[k][1]["locked"], "push_from": cl.door_geometry(lay, doors[k][1])["push_from"],
+                           "angle_after_open_drive_deg": opened[k], "angle_after_release_deg": closed[k]} for k in doors}
+    REPORT["door_test_sim_seconds"] = {"open_drive": push["sim_seconds"], "release": rel["sim_seconds"]}
     tl.pause()
+
+
+def door_angle(panel, rest):
+    ps = rb_pose(panel)
+    return None if ps is None else round(((yaw_of(ps[1]) - rest + 180) % 360) - 180, 1)
 
 
 try:
