@@ -53,3 +53,26 @@ def test_collect_has_no_hardcoded_world_task_paths_and_yields_in_multi():
     step = next(n for n in ep.body if isinstance(n, ast.FunctionDef) and n.name == "step")
     s = ast.unparse(step)
     assert "_MT_YIELD()" in s and "SimulationManager.step(steps=1)" in s and "if MULTI" in s
+
+
+def test_right_side_layouts_mirror_roles_and_fixtures():
+    lays = json.loads((ROOT / "docs/assets/multitable/layouts_right_v1.json").read_text())["layouts"]
+    assert lays[0]["pose"] == list(M.NOMINAL_RIGHT)
+    from crossbot.datagen import randomize
+    for l in lays:
+        g = M.table_geometry(*l["pose"])
+        assert g["mirrored"] and g["tray_nominal"][0] < 0
+        assert M.footprint_check(g)["ok"], l
+        assert randomize.SceneSampler({"randomization": {}}, g).arm_a() == "right" == l["precheck"]["arm_a"]
+    left = M.table_geometry(*M.NOMINAL)
+    assert "mirrored" not in left and left["tray_nominal"][0] > 0
+
+
+def test_mirrored_lid_regions_restore():
+    from crossbot.datagen import randomize as R
+    before = (R.LID_NEAR, R.LID_STAGING)
+    with M.mirrored_lid_regions({"mirrored": {"machine_side": "right"}}):
+        assert R.LID_NEAR["ang_deg"] == (180.0, 240.0) and R.LID_STAGING["x"][1] < 0
+    assert (R.LID_NEAR, R.LID_STAGING) == before
+    with M.mirrored_lid_regions({}):
+        assert (R.LID_NEAR, R.LID_STAGING) == before

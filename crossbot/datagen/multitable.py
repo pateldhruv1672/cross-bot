@@ -16,6 +16,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 NOMINAL = (-0.72, -0.036, 0.0)          # envs/coffee_lab/layout.yaml xarm_station coffee_machine (x, y, facing deg)
+NOMINAL_RIGHT = (0.72, -0.036, 180.0)   # mirror image on the east edge, front facing -x: arm A = right arm (Dhruv 12:56 PT)
 
 
 def offsets(n: int, cols: int = 4, dx: float = 2.6, dy: float = 2.4) -> List[List[float]]:
@@ -40,7 +41,33 @@ def table_geometry(x: float, y: float, facing: float, root: Path = ROOT) -> Dict
             os.environ.pop("CROSSBOT_MACHINE_POSE", None)
         else:
             os.environ["CROSSBOT_MACHINE_POSE"] = old
+    if x > 0:          # machine on the RIGHT (east) edge: arm roles swap, so the arm-B-side fixtures mirror to the left
+        geo["tray_nominal"] = [-float(geo["tray_nominal"][0]), float(geo["tray_nominal"][1])]
+        geo["mirrored"] = {"machine_side": "right", "tray_nominal": geo["tray_nominal"], "lid_regions": MIRRORED_LID}
     return geo
+
+
+# randomize.LID_NEAR / LID_STAGING put the staged lid on arm B's side, written for arm B = right. Mirrored (x -> -x) for
+# right-side machines; applied around SceneSampler.sample() by mirrored_lid_regions().
+MIRRORED_LID = {"LID_NEAR": {"r": (0.11, 0.15), "ang_deg": (180.0, 240.0)}, "LID_STAGING": {"x": (-0.40, -0.05), "y": (-0.05, 0.08)}}
+
+
+class mirrored_lid_regions:
+    """Context manager: temporarily mirror the sampler's lid staging regions (only if geo is mirrored)."""
+    def __init__(self, geo):
+        self.on = bool(geo.get("mirrored"))
+
+    def __enter__(self):
+        if self.on:
+            from crossbot.datagen import randomize as R
+            self.saved = (R.LID_NEAR, R.LID_STAGING); R.LID_NEAR, R.LID_STAGING = MIRRORED_LID["LID_NEAR"], MIRRORED_LID["LID_STAGING"]
+        return self
+
+    def __exit__(self, *exc):
+        if self.on:
+            from crossbot.datagen import randomize as R
+            R.LID_NEAR, R.LID_STAGING = self.saved
+        return False
 
 
 def machine_corners(geo: Dict) -> np.ndarray:
@@ -70,11 +97,13 @@ def footprint_check(geo: Dict, edge_margin: float = 0.0, base_clear: float = 0.2
     return {"ok": not why, "why": why, "corners": cn.round(4).tolist()}
 
 
-def candidate_poses(seed: int = 0, n: int = 64, yaw_deg=(-25.0, 25.0), dx=(-0.05, 0.12), dy=(-0.08, 0.10)) -> List[Tuple[float, float, float]]:
-    """Nominal first, then n random (x, y, facing) around it; deterministic in `seed`."""
-    rng = np.random.default_rng(seed); x0, y0, f0 = NOMINAL; out = [NOMINAL]
+def candidate_poses(seed: int = 0, n: int = 64, yaw_deg=(-25.0, 25.0), dx=(-0.05, 0.12), dy=(-0.08, 0.10), side: str = "left") -> List[Tuple[float, float, float]]:
+    """Nominal first, then n random (x, y, facing) around it; deterministic in `seed`. side='right' mirrors the machine to
+    the east table edge (x and the x-offset range negated, facing 180 + yaw)."""
+    rng = np.random.default_rng(seed); x0, y0, f0 = NOMINAL if side == "left" else NOMINAL_RIGHT; out = [(x0, y0, f0)]
+    s = 1.0 if side == "left" else -1.0
     for _ in range(n):
-        out.append((round(x0 + float(rng.uniform(*dx)), 3), round(y0 + float(rng.uniform(*dy)), 3), round(f0 + float(rng.uniform(*yaw_deg)), 1)))
+        out.append((round(x0 + s * float(rng.uniform(*dx)), 3), round(y0 + float(rng.uniform(*dy)), 3), round(f0 + float(rng.uniform(*yaw_deg)), 1)))
     return out
 
 

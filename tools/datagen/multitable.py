@@ -21,13 +21,15 @@ from pathlib import Path
 ap = argparse.ArgumentParser()
 ap.add_argument("--stage", choices=["build", "batch"], required=True)
 ap.add_argument("--tables", type=int, default=8); ap.add_argument("--batches", type=int, default=1); ap.add_argument("--start-batch", type=int, default=0)
-ap.add_argument("--layouts", default="docs/assets/multitable/layouts_v1.json")
+ap.add_argument("--layouts", default="docs/assets/multitable/layouts_v1.json", help="comma list of layout files; tables take the first N layouts in order")
+ap.add_argument("--index-base", type=int, default=7000, help="job index = base + 16*batch + table (distinct per run family so seeds/names do not repeat)")
 ap.add_argument("--out", required=True); ap.add_argument("--port", type=int, default=18751); ap.add_argument("--planner-host", default="127.0.0.1")
 ap.add_argument("--headless", action="store_true"); ap.add_argument("--hold-s", type=float, default=0.0, help="keep the window open after the stage")
 ap.add_argument("--no-record", action="store_true"); ap.add_argument("--min-avail-gib", type=float, default=4.0)
 ap.add_argument("--max-ticks", type=int, default=120 * 600, help="per batch (sim 10 min)")
 ap.add_argument("--physics", choices=["gpu", "cpu"], default="cpu", help="cpu: PhysX CPU dynamics + MBP broadphase (build_v2: GPU simulate() hung after 33 steps with 8 tables)")
 ap.add_argument("--broadphase", default="MBP", help="CPU physics broadphase: MBP|SAP")
+ap.add_argument("--planner-timeout-s", type=float, default=180.0, help="a planner reply slower than this aborts the run (run_v4 batch 6: :18751 hung, reply never came)")
 ap.add_argument("--no-partitions", action="store_true", help="omit the visual-only walls between table cells")
 ap.add_argument("--no-rigs", action="store_true", help="diagnostic only: build without the D435i rigs (never for recording)")
 a, _ = ap.parse_known_args()
@@ -57,6 +59,10 @@ from isaacsim.core.rendering_manager import RenderingManager
 from isaacsim.core.experimental.prims import Articulation, XformPrim
 
 OUT = Path(a.out).expanduser().resolve(); OUT.mkdir(parents=True, exist_ok=True)
+
+
+class PlannerTimeout(RuntimeError):
+    pass
 LOG = open(OUT / "run_log.jsonl", "a")
 import faulthandler, signal
 _STACKS = open(OUT / "stacks.txt", "a")
@@ -110,7 +116,7 @@ def scan_kit_log(path, start):
 
 
 # ------------------------------------------------------------------------------------------------ build
-layouts = json.loads((ROOT / a.layouts).read_text())["layouts"][: a.tables]
+layouts = [l for f in a.layouts.split(",") for l in json.loads((ROOT / f).read_text())["layouts"]][: a.tables]
 if len(layouts) < a.tables:
     raise SystemExit(f"only {len(layouts)} feasible layouts in {a.layouts}")
 offsets = MT.offsets(a.tables)
@@ -250,6 +256,11 @@ def adjust_spout_cup(sc):
     return rec
 
 
+def MT_sample(c, job):
+    with MT.mirrored_lid_regions(c.geo):
+        return c.S.sample(job)
+
+
 def screenshot(name):
     p = OUT / name
     try:
@@ -280,7 +291,7 @@ if a.stage == "build":
     log("phase", name="reset_tables"); eps = {}
     for c in ctxs:
         install(c)
-        sc = c.S.sample(config.Job("press_button", "one_cup", 7000 + c.i, "train"))
+        sc = MT_sample(c, config.Job("press_button", "one_cup", 7000 + c.i, "train"))
         c.build_sc = sc if "error" not in sc else None
         if c.build_sc:
             c.adjust = adjust_spout_cup(sc)
@@ -374,6 +385,27 @@ def table_run(c, ep):
 
 SCHED = greenlet.getcurrent()
 ABORT = None
+from crossbot.datagen.planner_client import Planner as _Planner
+
+
+class TimedPlanner(_Planner):
+    """Planner client whose replies time out. A late reply would desynchronise the single connection, so a timeout aborts
+    the whole run (every table's next physics step raises); the planner service must then be restarted."""
+    def call(self, op, **kw):
+        global ABORT
+        self.c.send({"op": op, **kw})
+        if not self.c.poll(a.planner_timeout_s):
+            ABORT = ABORT or f"planner timeout: no reply to {op} within {a.planner_timeout_s} s"
+            raise PlannerTimeout(ABORT)
+        out = self.c.recv()
+        return out["result"] if set(out) <= {"result", "_s"} and "result" in out else out
+
+
+try:
+    CL.pl.c.close()
+except Exception:
+    pass
+CL.pl = TimedPlanner(a.port, a.planner_host)
 
 
 def _mt_yield():
@@ -392,8 +424,8 @@ for b in range(a.start_batch, a.start_batch + a.batches):
     scs, jobs, fills = {}, {}, {}
     for c in ctxs:
         install(c)
-        task, var, fill = assignment(b, c.i); idx = 7000 + 16 * b + c.i
-        j = config.Job(task, var, idx, config.split_of(task, var, idx, cfg["splits"])); sc = c.S.sample(j)
+        task, var, fill = assignment(b, c.i); idx = a.index_base + 16 * b + c.i
+        j = config.Job(task, var, idx, config.split_of(task, var, idx, cfg["splits"])); sc = MT_sample(c, j)
         if "error" in sc:
             log("sampler_error", table=c.i, job=j.name, error=sc["error"]); continue
         adj = adjust_spout_cup(sc)
@@ -419,6 +451,8 @@ for b in range(a.start_batch, a.start_batch + a.batches):
                            "layout_precheck": c.layout.get("precheck"), "scheduler": "cooperative greenlets: one physics step + one render per tick for all tables; planner calls pause sim time for every table",
                            "lighting_applied": lighting, "lighting_note": "stage-wide dome/key light shared by all tables: this batch applied table %d's draw; scene.lighting of other tables NOT applied" % min(scs),
                            "fill_override": fills[c.i], "physx": PHYSX_GPU, "machine_asset_fixes": ASSET_FIXES, "cell_partitions": PARTITIONS, "spawn_adjustments": sc.get("multitable_adjustments", [])},
+            "arm_roles": {"A": c.S.arm_a(), "B": "right" if c.S.arm_a() == "left" else "left", "rule": "A = arm nearest the control panel (SceneSampler.arm_a)"},
+            "machine_side": c.layout.get("side", "left"), "mirrored_fixture_regions": c.geo.get("mirrored"),
             "table_id": c.i, "table_offset_world_m": c.offset.tolist(), "setup_sha256_lf": SETUP_SHA_LF, "code": CODE,
             "split_group": MT.split_group(j.seed, c.layout["id"]), "scene_seed": j.seed,
             "skill": {"task": j.task, "variant": j.variant, "name": SKILL_NAME.get(j.variant, "press_button(%s)" % j.variant) if j.task == "press_button" or j.variant in SKILL_NAME else j.variant},
@@ -493,6 +527,8 @@ for b in range(a.start_batch, a.start_batch + a.batches):
              "ok": sum(1 for r in summary if r.get("ok")), "n": len(summary), "tracking_failures": tracking, "stop_reason": stop_reason}
     (bdir / "summary.json").write_text(json.dumps({"stats": stats, "episodes": summary}, indent=1, default=str))
     log("batch_done", **stats)
+    if ABORT:
+        stop_reason = stop_reason or ABORT
     if hits:
         stop_reason = stop_reason or f"{len(hits)} GPU/render error lines in the Kit log"
     if tracking >= 2:

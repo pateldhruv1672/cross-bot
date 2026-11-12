@@ -50,10 +50,11 @@ def slot_ok(pl, geo, side, obs, osph, cup_h=0.1002):
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--port", type=int, default=18751); ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--out", required=True); ap.add_argument("--n", type=int, default=60); ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--side", choices=["left", "right"], default="left")
     ap.add_argument("--poses", default="", help="explicit 'x,y,f;x,y,f' instead of sampled candidates")
     a = ap.parse_args(); pl = Planner(a.port, a.host)
     setup = json.loads(randomize.setup_path().read_text())
-    poses = [tuple(float(v) for v in s.split(",")) for s in a.poses.split(";")] if a.poses else M.candidate_poses(a.seed, a.n)
+    poses = [tuple(float(v) for v in s.split(",")) for s in a.poses.split(";")] if a.poses else M.candidate_poses(a.seed, a.n, side=a.side)
     out = open(a.out, "w")
     for p in poses:
         t0 = time.time(); geo = M.table_geometry(*p); geo["stand"] = cs.stand_pose(setup)
