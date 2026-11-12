@@ -42,11 +42,12 @@ class XArmCellAPI(RobotAPI):
     }
 
     def __init__(self, ctx, planner, vel_scale: float = 0.5, approach_m: float = 0.10, grasp_depth_m: float = 0.03,
-                 replan_tol_m: float = 0.01, max_sigma_m: float = 0.015, max_age_s: float = 2.0, **kw):
+                 replan_tol_m: float = 0.01, max_sigma_m: float = 0.015, max_age_s: float = 2.0,
+                 max_normal_sigma: float = 0.05, **kw):
         super().__init__(ctx, **kw)
         self.planner, self.vel_scale = planner, vel_scale
         self.approach_m, self.grasp_depth_m, self.replan_tol_m = approach_m, grasp_depth_m, replan_tol_m
-        self.max_sigma_m, self.max_age_s = max_sigma_m, max_age_s
+        self.max_sigma_m, self.max_age_s, self.max_normal_sigma = max_sigma_m, max_age_s, max_normal_sigma
         self.limits, self.max_vel = _limits()
         self.holding: Dict[str, Optional[Dict[str, Any]]] = {a: None for a in ARMS}
         self.world: Optional[Dict[str, Any]] = None
@@ -135,8 +136,11 @@ press('left', 'brew button')"""
     def _gripper_state(self, arm) -> float:
         return float(self._obs().get("gripper", {}).get(arm, float("nan")))
 
-    def _detect(self, prim, concept, sensors=None):
-        t = perceive(self.ctx, prim, concept, sensors or SENSORS, max_age_s=self.max_age_s, max_sigma_m=self.max_sigma_m)
+    def _detect(self, prim, concept, sensors=None, actuate=False):
+        # actuate=True: the target drives motion, so its covariance must carry coverage calibration (sigma alone is
+        # a plausibility filter, not safety evidence). Verification reads (actuate=False) only need a fresh measurement.
+        t = perceive(self.ctx, prim, concept, sensors or SENSORS, max_age_s=self.max_age_s, max_sigma_m=self.max_sigma_m,
+                     require_calibrated=actuate)
         if t.get("obs_id"):
             self.evidence.append(t["obs_id"])
         return t
@@ -180,12 +184,12 @@ press('left', 'brew button')"""
         prim = "grasp"; arm = self._arm(prim, arm)
         if self.holding[arm]:
             raise PrimitiveFailed(prim, f"{arm} arm already holds {self.holding[arm]['concept']}")
-        t = self._detect(prim, concept)
+        t = self._detect(prim, concept, actuate=True)
         g = self._grasp_pose(t)
         o = self._refresh_world(prim, self._carve_boxes(t))
         self._gripper(prim, arm, close=False)
         self._plan_execute(prim, arm, offset(g, dz=self.approach_m), o)
-        t2 = self._detect(prim, concept)                       # closed-loop correction before the final approach
+        t2 = self._detect(prim, concept, actuate=True)         # closed-loop correction before the final approach
         if distance(t2, t) > self.replan_tol_m:
             self.trace.append({"kind": "correction", "moved_m": round(distance(t2, t), 4)})
             g = self._grasp_pose(t2); o = self._refresh_world(prim, self._carve_boxes(t2))
@@ -215,7 +219,7 @@ press('left', 'brew button')"""
             if float(o.get("gripper", {}).get(arm, 0.0)) < 0.3:
                 raise PrimitiveFailed(prim, f"{arm} arm is not holding anything")
             self.holding[arm] = {"concept": concept, "pos": [0, 0, 0], "extent": [0.08, 0.08, 0.1]}
-        dest = self._detect(prim, target_concept)
+        dest = self._detect(prim, target_concept, actuate=True)
         h = self.holding[arm]
         height = (h.get("extent") or [0, 0, 0.1])[2]
         top = dest["pos"][2] + ((dest.get("extent") or [0, 0, 0])[2] / 2 if dest.get("extent") else 0)
@@ -235,8 +239,13 @@ press('left', 'brew button')"""
     @primitive("press(arm, button_concept): perceive the button and its face normal, approach along the normal, push, retreat", actuates=True)
     def press(self, arm, button_concept, depth_m=0.008):
         prim = "press"; arm = self._arm(prim, arm)
-        b = self._detect(prim, button_concept, ["bird_eye", f"{arm}_wrist"])
+        b = self._detect(prim, button_concept, ["bird_eye", f"{arm}_wrist"], actuate=True)
         n = b.get("normal")
+        nc = b.get("normal_cov")
+        if n is not None and nc is not None:
+            ncov = np.asarray(nc, float)
+            if ncov.shape != (3, 3) or not np.isfinite(ncov).all() or float(np.sqrt(max(np.linalg.eigvalsh(ncov).max(), 0.0))) > self.max_normal_sigma:
+                raise PrimitiveFailed(prim, f"face normal of {button_concept} too uncertain for a press direction")
         if not n and hasattr(self.ctx, "surface_normal"):
             n = self.ctx.surface_normal(button_concept, b)
         if not n:
