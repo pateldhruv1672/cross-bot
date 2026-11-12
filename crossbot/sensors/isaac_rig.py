@@ -152,8 +152,23 @@ def attach_lidar(stage, robot_root: str, sensor: Sensor, name: Optional[str] = N
     return LidarRig(stage, robot_root, sensor, name)
 
 
+def lever_arm_correction(accel_com, gyro, alpha, r):
+    """Specific force at a point r (IMU frame, from the centre of mass) given the centre-of-mass value:
+    a_r = a_com + alpha x r + w x (w x r)."""
+    r = np.asarray(r, float); w = np.asarray(gyro, float)
+    return np.asarray(accel_com, float) + np.cross(alpha, r) + np.cross(w, np.cross(w, r))
+
+
 class ImuRig:
-    def __init__(self, stage, robot_root: str, sensor: Sensor, seed: Optional[int] = None):
+    """Isaac IMU at the suite mount, read once per physics step (call read() from a physics-step callback).
+
+    Isaac Sim 6's IMU reports the rigid body's linear acceleration without the lever-arm terms: on a body spinning at
+    1.8 rad/s an IMU 0.2 m from the centre of mass read 0.0 instead of the -0.65 m/s^2 centripetal acceleration
+    (crossbot/sensors/isaac_imu_check.py). read() adds alpha x r + w x (w x r), with r the IMU position relative to the
+    body's centre of mass in the IMU frame (centre of mass from UsdPhysics.MassAPI, else the body origin) and alpha
+    from consecutive gyro readings. Noise (suite YAML) is applied after that."""
+
+    def __init__(self, stage, robot_root: str, sensor: Sensor, seed: Optional[int] = None, lever_arm: bool = True):
         from isaacsim.sensors.experimental.physics import IMU, IMUSensor
         self.path, xyz, quat, self.mount_check = _mount_prim(stage, robot_root, sensor, "imu_sensor")
         self.sensor = sensor
@@ -161,14 +176,46 @@ class ImuRig:
         self.runtime = IMUSensor(IMU.create(self.path, translations=np.array([xyz]), orientations=np.array([quat])))
         self.noise = ImuNoiseModel.from_spec(sensor.noise, seed=seed) if sensor.noise else None
         self._last_t = None
+        self._last_w = None
+        self.lever_arm_m, self.lever_body, self.com_source = np.zeros(3), None, None
+        if lever_arm:
+            self._init_lever_arm(stage)
+
+    def _init_lever_arm(self, stage):
+        from pxr import Usd, UsdGeom, UsdPhysics
+        prim = stage.GetPrimAtPath(self.path).GetParent()
+        while prim.IsValid() and not prim.HasAPI(UsdPhysics.RigidBodyAPI):
+            prim = prim.GetParent()
+        if not prim.IsValid():
+            return
+        cache = UsdGeom.XformCache(Usd.TimeCode.Default())
+        T_wb = np.array(cache.GetLocalToWorldTransform(prim)).T
+        T_wi = np.array(cache.GetLocalToWorldTransform(stage.GetPrimAtPath(self.path))).T
+        T_bi = np.linalg.inv(T_wb) @ T_wi
+        com, self.com_source = np.zeros(3), "body origin (centerOfMass not authored)"
+        if prim.HasAPI(UsdPhysics.MassAPI):
+            attr = UsdPhysics.MassAPI(prim).GetCenterOfMassAttr()
+            v = attr.Get() if attr and attr.HasAuthoredValue() else None
+            if v is not None and np.all(np.isfinite(v)) and np.max(np.abs(v)) < 1e6:
+                com, self.com_source = np.array(v, float), "UsdPhysics.MassAPI centerOfMass"
+        R_bi = T_bi[:3, :3] / np.linalg.norm(T_bi[:3, :3], axis=0)  # strip any scale on the body
+        self.lever_arm_m = R_bi.T @ (T_bi[:3, 3] - com)
+        self.lever_body = str(prim.GetPath())
 
     def read(self) -> dict:
         d = self.runtime.get_data(read_gravity=True)
         t = float(d["time"])
         gyro, acc = np.array(d["angular_velocity"], float), np.array(d["linear_acceleration"], float)
+        r = self.lever_arm_m
+        if np.any(r):
+            alpha = np.zeros(3)
+            if self._last_w is not None and self._last_t is not None and t > self._last_t:
+                alpha = (gyro - self._last_w) / (t - self._last_t)
+            acc = lever_arm_correction(acc, gyro, alpha, r)
+        ideal_gyro = gyro
         if self.noise is not None and self._last_t is not None and t > self._last_t:
             gyro, acc = self.noise.apply(gyro, acc, t - self._last_t)
-        self._last_t = t
+        self._last_t, self._last_w = t, ideal_gyro
         return {"gyro": gyro, "accel": acc, "quat_wxyz": np.array(d["orientation"], float), "time": t,
                 "frame_id": self.frame_id}
 
@@ -179,8 +226,9 @@ def attach_imu(stage, robot_root: str, sensor: Sensor, seed: Optional[int] = Non
 
 class LidarRosPublisher:
     """Publishes LidarScans exactly like the real driver: G1 /livox/lidar (livox_ros_driver2 PointXYZRTLT,
-    header.stamp = time of the first point, per-point timestamp = offset ns); Go2 /utlidar/cloud (unilidar layout,
-    re-cut to ~15 Hz with ScanRechunker by the caller if wanted). Uses rclpy (Isaac: enable isaacsim.ros2.bridge)."""
+    header.stamp = time of the first point, per-point timestamp = absolute time in ns as float64, like the driver);
+    Go2 /utlidar/cloud (unilidar layout, per-point time in s relative to header.stamp; re-cut to ~15 Hz with
+    ScanRechunker by the caller if wanted). Uses rclpy (Isaac: enable isaacsim.ros2.bridge)."""
 
     def __init__(self, node, sensor: Sensor):
         from rclpy.qos import qos_profile_sensor_data
@@ -194,12 +242,31 @@ class LidarRosPublisher:
     def publish(self, scan: LidarScan):
         if self.sensor.isaac["layout"] == "livox":
             n_lines = 4
-            cols = livox_cloud_columns(scan.xyz, scan.t_offset_ns, scan.emitter % n_lines)
+            cols = livox_cloud_columns(scan.xyz, float(scan.stamp_ns) + np.asarray(scan.t_offset_ns, np.float64),
+                                       scan.emitter % n_lines)
             stamp = scan.stamp_ns * 1e-9
         else:
             cols = unilidar_cloud_columns(scan.xyz, scan.t_offset_ns * 1e-9, scan.emitter)
             stamp = scan.stamp_ns * 1e-9
         self.pub.publish(to_ros_pointcloud2(self.layout, cols, scan.frame_id, stamp))
+
+
+class ImuRosPublisher:
+    """sensor_msgs/Imu on the suite topic of an IMU sensor (e.g. /livox/imu, /utlidar/imu), frame and acceleration
+    unit from the suite (isaac.accel_unit 'g' for Livox). Feed it ImuRig.read() each physics step."""
+
+    def __init__(self, node, sensor: Sensor):
+        from rclpy.qos import qos_profile_sensor_data
+        from sensor_msgs.msg import Imu
+        self.Imu = Imu
+        self.sensor = sensor
+        topic = next(t for t in sensor.topics if t.type == "sensor_msgs/msg/Imu")
+        self.topic = topic.name
+        self.accel_in_g = sensor.isaac.get("accel_unit", "m/s^2") == "g"
+        self.pub = node.create_publisher(Imu, topic.name, qos_profile_sensor_data)
+
+    def publish(self, reading: dict, stamp_s: Optional[float] = None):
+        self.pub.publish(imu_to_ros(self.Imu, reading, reading["time"] if stamp_s is None else stamp_s, self.accel_in_g))
 
 
 def imu_to_ros(msg_cls, reading: dict, stamp_s: float, accel_in_g: bool):

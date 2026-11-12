@@ -69,7 +69,10 @@ def unpack_points(layout: CloudLayout, data: bytes) -> np.ndarray:
 
 def livox_cloud_columns(xyz: np.ndarray, t_offset_ns: np.ndarray, line: np.ndarray,
                         intensity: Optional[np.ndarray] = None) -> Dict[str, np.ndarray]:
-    """Columns for /livox/lidar. tag 0x10 would mean 'normal point, high confidence' on real data; 0 here."""
+    """Columns for /livox/lidar. The timestamp column must hold ABSOLUTE point times in ns: livox_ros_driver2
+    (src/lddc.cpp InitPointcloud2Msg) writes pkg.points[i].offset_time, which is absolute (its CustomMsg path
+    subtracts base_time from the same value), and sets header.stamp = base_time (first point). Callers pass
+    stamp_ns + per-point offsets (LidarRosPublisher does). tag 0 here."""
     n = len(xyz)
     return {"x": xyz[:, 0], "y": xyz[:, 1], "z": xyz[:, 2],
             "intensity": np.zeros(n) if intensity is None else intensity, "tag": np.zeros(n),
