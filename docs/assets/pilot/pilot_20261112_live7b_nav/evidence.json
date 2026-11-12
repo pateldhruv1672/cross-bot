@@ -1,0 +1,338 @@
+{
+ "run": "pilot_20261112_live7b_nav",
+ "label": "SIMULATION ONLY: laptop Isaac Sim 6.0.1, Go2 = Isaac Lab flat-velocity SURROGATE policy with the SIM-ONLY command shaper ON; Nav2 (#43 ac1644a) on the DGX Spark; ground truth used for evaluation only",
+ "pilot_commit": "5d2f9f8 pilot: write the lidar publish log incrementally (live7 Isaac crash lost it)",
+ "nav2_commit": "ac1644a nav_stack: scan_guard keeps the latest stamp and rejects stamps ahead of the clock",
+ "world_to_map": "0.5,1.7,0 (tf2_echo world map: translation [0.500,1.700,0.000], rotation identity)",
+ "mission": {
+  "waypoints_world": [
+   [
+    1.6,
+    1.7,
+    0.0
+   ],
+   [
+    1.6,
+    0.9,
+    -1.5708
+   ]
+  ],
+  "nav2_result": "CANCELED",
+  "navigation_action_succeeded": false,
+  "verification": "failed",
+  "waypoints": [
+   {
+    "world": [
+     1.6,
+     1.7,
+     0.0
+    ],
+    "min_dist": 0.05901887237935913,
+    "reached": true
+   },
+   {
+    "world": [
+     1.6,
+     0.9,
+     -1.5708
+    ],
+    "min_dist": 0.050543406254753766,
+    "reached": true
+   }
+  ],
+  "collisions": 0,
+  "path_length_m": 14.721,
+  "straight_line_m": 1.9,
+  "final_position_error_m": 0.994,
+  "final_yaw_error_rad": 2.094,
+  "sim_time_s": 104.2,
+  "wall_time_s": 309.5,
+  "scan_stream": {
+   "messages": 1225,
+   "rate_hz": 11.79,
+   "max_gap_s": 4.6,
+   "gap_p99_s": 0.133,
+   "gaps_over_0p5s": 4,
+   "lag_p50_s": 0.133,
+   "lag_p95_s": 0.167,
+   "lag_max_s": 0.167
+  },
+  "slam_pose_error_during_run_m": {
+   "median": 0.327,
+   "p95": 0.451,
+   "max": 0.551,
+   "samples": 2611
+  },
+  "scan_guard": {
+   "final": {
+    "state": "stale",
+    "fresh": false,
+    "t": 129.45,
+    "scan_age_s": 0.783,
+    "slam_age_s": 0.783,
+    "reason": "/scan stale 0.78 s; slam_toolbox input stale 0.78 s",
+    "transition": null,
+    "stale_events": 6,
+    "stale_time_s": 23.6,
+    "future_rejected": 0,
+    "cancel_requests": 8,
+    "heartbeats": 2583,
+    "active": [],
+    "max_scan_age_ok_s": 0.483,
+    "max_slam_age_ok_s": 0.483
+   },
+   "transitions": [
+    {
+     "t": 24.45,
+     "transition": "stale",
+     "scan_age_s": 0.517,
+     "slam_age_s": 0.517,
+     "reason": "/scan stale 0.52 s; slam_toolbox input stale 0.52 s"
+    },
+    {
+     "t": 26.0,
+     "transition": "recovered",
+     "scan_age_s": 0.133,
+     "slam_age_s": 0.133,
+     "reason": ""
+    },
+    {
+     "t": 76.85,
+     "transition": "stale",
+     "scan_age_s": 0.517,
+     "slam_age_s": 0.517,
+     "reason": "/scan stale 0.52 s; slam_toolbox input stale 0.52 s"
+    },
+    {
+     "t": 82.15,
+     "transition": "recovered",
+     "scan_age_s": 0.217,
+     "slam_age_s": 0.217,
+     "reason": ""
+    },
+    {
+     "t": 107.65,
+     "transition": "stale",
+     "scan_age_s": 0.517,
+     "slam_age_s": 0.517,
+     "reason": "/scan stale 0.52 s; slam_toolbox input stale 0.52 s"
+    },
+    {
+     "t": 114.65,
+     "transition": "recovered",
+     "scan_age_s": 0.183,
+     "slam_age_s": 0.183,
+     "reason": ""
+    },
+    {
+     "t": 129.2,
+     "transition": "stale",
+     "scan_age_s": 0.533,
+     "slam_age_s": 0.533,
+     "reason": "/scan stale 0.53 s; slam_toolbox input stale 0.53 s"
+    }
+   ],
+   "mission_resends": [
+    {
+     "from_waypoint": 0,
+     "guard_wait_wall_s": 1.9,
+     "guard_ok": true,
+     "sim_t": 26.06
+    },
+    {
+     "from_waypoint": 1,
+     "guard_wait_wall_s": 15.4,
+     "guard_ok": true,
+     "sim_t": 82.18
+    },
+    {
+     "from_waypoint": 1,
+     "guard_wait_wall_s": 20.6,
+     "guard_ok": true,
+     "sim_t": 114.68
+    }
+   ],
+   "note": "stale /scan or SLAM input -> collision_monitor stop + goal cancel; resend only after state ok"
+  }
+ },
+ "scan_link": {
+  "rtf_from_clock": 0.343,
+  "clock": {
+   "messages": 7903,
+   "rate_hz": 59.99,
+   "max_gap_s": 0.035,
+   "gap_p99_s": 0.02,
+   "gaps_over": 0,
+   "gap_threshold_s": 0.1
+  },
+  "cloud_published": {
+   "messages": 2249,
+   "rate_hz": 15.0,
+   "max_gap_s": 0.067,
+   "gap_p99_s": 0.067,
+   "gaps_over": 0,
+   "gap_threshold_s": 0.5
+  },
+  "cloud_received": {
+   "messages": 1442,
+   "rate_hz": 11.14,
+   "max_gap_s": 4.6,
+   "gap_p99_s": 0.2,
+   "gaps_over": 8,
+   "gap_threshold_s": 0.5,
+   "lag_p50_s": 0.133,
+   "lag_p99_s": 0.167,
+   "lag_max_s": 0.167
+  },
+  "scan": {
+   "messages": 1394,
+   "rate_hz": 10.77,
+   "max_gap_s": 4.6,
+   "gap_p99_s": 0.211,
+   "gaps_over": 8,
+   "gap_threshold_s": 0.5,
+   "lag_p50_s": 0.133,
+   "lag_p99_s": 0.167,
+   "lag_max_s": 0.167
+  },
+  "slam_input": {
+   "messages": 1386,
+   "rate_hz": 10.72,
+   "max_gap_s": 4.6,
+   "gap_p99_s": 0.221,
+   "gaps_over": 8,
+   "gap_threshold_s": 0.5,
+   "lag_p50_s": 0.133,
+   "lag_p99_s": 0.167,
+   "lag_max_s": 0.168
+  },
+  "transport": {
+   "published": 2249,
+   "received": 1442,
+   "lost": 807,
+   "lost_fraction": 0.3588,
+   "relative_wall_delay_p50_s": 0.014,
+   "relative_wall_delay_p99_s": 0.099,
+   "relative_wall_delay_max_s": 0.165
+  },
+  "slam_input_gaps": [
+   {
+    "from": 6.533,
+    "to": 10.067,
+    "gap_s": 3.533,
+    "stage": "transport",
+    "clouds_published": 52,
+    "clouds_received": 0,
+    "scans": 0
+   },
+   {
+    "from": 16.933,
+    "to": 20.533,
+    "gap_s": 3.6,
+    "stage": "transport",
+    "clouds_published": 53,
+    "clouds_received": 0,
+    "scans": 0
+   },
+   {
+    "from": 21.133,
+    "to": 21.667,
+    "gap_s": 0.533,
+    "stage": "transport",
+    "clouds_published": 7,
+    "clouds_received": 0,
+    "scans": 0
+   },
+   {
+    "from": 24.333,
+    "to": 24.867,
+    "gap_s": 0.533,
+    "stage": "transport",
+    "clouds_published": 7,
+    "clouds_received": 0,
+    "scans": 0
+   },
+   {
+    "from": 76.333,
+    "to": 80.933,
+    "gap_s": 4.6,
+    "stage": "transport",
+    "clouds_published": 68,
+    "clouds_received": 0,
+    "scans": 0
+   },
+   {
+    "from": 107.133,
+    "to": 111.467,
+    "gap_s": 4.333,
+    "stage": "transport",
+    "clouds_published": 64,
+    "clouds_received": 0,
+    "scans": 0
+   },
+   {
+    "from": 112.133,
+    "to": 113.467,
+    "gap_s": 1.333,
+    "stage": "transport",
+    "clouds_published": 19,
+    "clouds_received": 0,
+    "scans": 0
+   },
+   {
+    "from": 128.667,
+    "to": 129.333,
+    "gap_s": 0.667,
+    "stage": "laserscan",
+    "clouds_published": 9,
+    "clouds_received": 1,
+    "scans": 0
+   }
+  ],
+  "publish_call_s_max": 0.0935
+ },
+ "pilot": {
+  "timing": {
+   "sim_seconds": 150.0,
+   "wall_seconds": 435.15,
+   "real_time_factor": 0.345,
+   "render_fps": 20.7,
+   "physics_steps": 30000,
+   "g1_controller_ms_median": 2.055,
+   "go2_policy_ms_median": 0.068
+  },
+  "shaper_counts": {
+   "ticks": 7351,
+   "boosted": {
+    "vx": 2345,
+    "vy": 0,
+    "wz": 2361
+   },
+   "zeroed_small": {
+    "vx": 320,
+    "vy": 429,
+    "wz": 80
+   },
+   "override_watchdog": 2506,
+   "override_scan_stale": 304,
+   "passed": 966
+  },
+  "ros_published": {
+   "clock": 8999,
+   "odom": 7499,
+   "imu": 7499,
+   "cloud": 2249,
+   "gt": 7499
+  },
+  "cmd_vel_received": 2671,
+  "forward_guard_events": 19,
+  "shaper_scan_stale_override_events": [
+   7.08,
+   17.48,
+   24.48,
+   76.9,
+   107.7,
+   129.26
+  ]
+ }
+}

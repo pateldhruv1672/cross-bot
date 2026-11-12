@@ -309,3 +309,64 @@ to command the same robot gets `ActuatorBusy` and exits. Because all motion goes
 collision_monitor and scan_guard (#43). Tested with fake Nav2 clients (`tests/test_pilot_go2nav.py`); not yet run live.
 Not done here: wiring the gate into the #58 runtime's `RobotAgent` (that PR is still in review); the node creates the
 gate itself with the same class, so the lock is shared with any other gate for `go2` on the same machine.
+
+
+### live7 / live7b: corrected origin, scan_guard, SIM-ONLY shaper (2026-11-12, go2nav)
+
+Laptop visible Isaac Sim 6.0.1 (pilot `--ros go2 --go2-yaw-deg 0 --go2 stand:3 --go2-sim-shaper configs/pilot/go2_sim_shaper.json`,
+G1 and cameras as in live6, ROS domain 44) and Nav2 #43 on the DGX Spark (`runs/live/live7_go2nav.sh`: Nav2 + scan_guard,
+`scan_link_probe`, `mission.py --map-origin 0.5,1.7,0.0 --waypoints "1.6,1.7,0;1.6,0.9,-1.5708" --score-map none`).
+The pilot published world->map = (0.5, 1.7, 0) (checked with tf2_echo before the mission). **Go2 locomotion is the Isaac
+Lab simulation surrogate with the SIM-ONLY shaper; ground truth is used for evaluation only. No hardware moved.**
+
+* **live7 (`pilot_20261112_live7_nav`, pilot 3d5cf8c, nav2 12a92a4): no motion, guard failed closed.** One map->odom
+  stamped 419.5 s reached the guard while the simulation clock was near 0 (source not identified; no second slam_toolbox
+  ran on the Spark). The guard kept the maximum stamp, so it stayed "SLAM input unverifiable" for the whole run, cancelled
+  both goals and collision_monitor held the robot (0.001 m path, mission cancelled after the bounded 120 s wait). Fixed in
+  #43 ac1644a (latest-wins, stamps ahead of the clock rejected for 1 s). Isaac then crashed at sim 36.6 s in
+  `rtx.rtxsensor.plugin.dll` (access violation), which lost the pilot summary. The pilot's own lidar recording shows the L1
+  scans were fetched without a gap (361 scans, max stamp gap 0.10 s) while the Spark received none for 3.4 s twice.
+* **live7b (`pilot_20261112_live7b_nav`, pilot 5d2f9f8, nav2 ac1644a): both waypoints reached by ground truth
+  (closest 0.059 m and 0.051 m, tolerance 0.25 m), 0 collisions (`/ground_truth/collisions`), but NOT a clean
+  navigation success:** path 14.7 m for a 1.9 m straight line (the Go2 looped around both goals), Nav2 result CANCELED
+  (the guard cancelled the mission 4 times; after 3 resends the mission stops), final position 0.99 m from the last
+  waypoint, SLAM pose error during the run median 0.33 m / p95 0.45 m / max 0.55 m. The pilot's privileged forward guard
+  (static map + people discs, simulation only) intervened 19 times, so "0 collisions" is not evidence of Nav2 obstacle
+  avoidance alone. RTF 0.345 (150 sim s in 435 s wall, 20.7 rendered fps).
+
+| live7b | value |
+|---|---|
+| L1 clouds published by the pilot (laptop) | 2,249 at 15.0 Hz, max stamp gap 0.067 s |
+| received on the Spark | 1,442 (35.9 % lost), max gap 4.6 s, 8 gaps > 0.5 s; lag stamp->receipt p50 0.133 / p99 0.167 sim s |
+| /clock on the Spark (same link, small reliable messages) | 7,903 messages, max gap 0.035 s |
+| `/scan` -> slam_toolbox input | 1,394 / 1,386 messages, same 8 gaps |
+| gap attribution (`scan_link_probe`) | 7 of 8 **transport** (52 to 68 consecutive clouds lost per burst), 1 at shutdown laserscan; **none** in slam_toolbox consumption |
+| QoS | cloud and /scan subscribers BEST_EFFORT (sensor data); publishers on the laptop (not listed by the Spark graph) |
+| scan_guard | 6 stale events, 23.6 sim s stale; the pilot saw each stop within 0.03 to 0.06 sim s (`go2_shaper_override_scan_stale` at 7.08, 17.48, 24.48, 76.9, 107.7, 129.26 s) |
+| shaper | 7,351 ticks: vx boosted 2,345, wz boosted 2,361, small commands zeroed 829, watchdog zero 2,506, scan-stale zero 304 |
+
+**Why scans dropped (live6 and live7b):** the simulator produced and the pilot published every cloud; whole bursts
+of 3.5 to 4.6 s of large best-effort PointCloud2 messages were lost between the laptop and the Spark (Tailscale, documented
+as DERP-relayed when no direct path), while small reliable `/clock` messages on the same link kept flowing. Candidate
+fixes, not yet tested: a direct Tailscale path or wired link, publishing the L1 at its native 10 Hz instead of 15 Hz
+re-chunks, a reliable QoS or a compressed/decimated cloud for the link, and moving `pointcloud_to_laserscan` to the laptop
+so only the small LaserScan crosses it.
+
+![live7b ground-truth path and distance to the waypoints](assets/pilot/pilot_20261112_live7b_nav/trajectory.png)
+
+*Left: ground-truth Go2 path in the lab frame (evaluation only) with the two waypoint circles (0.25 m) and the layout
+people discs. Right: distance to each waypoint over sim time; red bands = scan_guard stale (robot stopped, goals
+cancelled). Generated from `mission.npz` (Spark) and `states/go2.jsonl` (laptop).*
+
+![live7b scene cameras, first 33 s](assets/pilot/pilot_20261112_live7b_nav/contact_sheet.jpg)
+
+*Pilot contact sheet, t = 0.1 to 33 s: G1 scene camera, G1 head D435i and the `scene_go2` camera (right column of each
+pair), where the small white Go2 leaves its dock near the seated guest's table and moves into the open floor.*
+
+![live7b end-of-run viewport](assets/pilot/pilot_20261112_live7b_nav/viewport_end.jpg)
+
+*End-of-run viewport capture (the default viewport frames the G1 standing on its dock mat, not the Go2).*
+
+Evidence: `docs/assets/pilot/pilot_20261112_live7b_nav/evidence.json` (mission result, scan-link analysis, guard
+transitions, shaper counts). Raw runs: Spark `~/Dhruv/wt/pilot-exploration/runs/live/pilot_20261112_live7{,b}_nav/`, laptop
+`C:/Users/Dhruv/robotics/wt/pilot-ros-bridge/runs/pilot/pilot_20261112_live7{,b}_nav/`.
