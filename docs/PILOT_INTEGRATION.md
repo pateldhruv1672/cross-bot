@@ -60,12 +60,13 @@ stand:1, walk:5 (vx 0.3), stand:1.5, turn_left:3 (wz +0.5), stand:2`.
   pose to 0.02 mm. This is much smaller than the 5–13 mm in `docs/ROBOT_G1.md`, which was measured while walking.
 * Revo2: pinch → open → power → open; hand joints track their targets within 0.0074 rad median, 0.0088 rad max
   (0.8 s after each change).
-* Go2 (standard mass): stand 0.336 m, tilt ≤ 4.1°, yaw drifted −6.2° in 3 s standing. Turn right (wz −0.5): −77.5°
+* Go2 (standard mass, Isaac Lab simulation surrogate policy, not the stock Unitree controller): stand 0.336 m, tilt ≤ 4.1°, yaw drifted −6.2° in 3 s standing. Turn right (wz −0.5): −77.5°
   in 3 s, steady −0.47 rad/s (90 % of command). Walk (vx 0.3) after the turn, heading ≈ +x: steady 0.22 m/s before the
   guard (73 % of command), 0.65 m. **Forward guard stopped it at (1.13, 1.69) at t = 9.8 s** (0.42 m clear of
   0.45 m look-ahead; standing visitor / chair discs ahead), and again at 10.5 s. **Turn left (wz +0.5): 15.6° in 3 s,
-  steady 0.011 rad/s (18 % of the commanded yaw)**: the checkpoint's known in-place left-turn stall
-  (`docs/ROBOT_GO2.md`) reproduced in this scene; it then drifted −14° while standing. Not worked around.
+  steady 0.011 rad/s (18 % of the commanded yaw)**: the in-place left-turn stall of the Isaac Lab **simulation
+  surrogate** checkpoint (`docs/ROBOT_GO2.md`) reproduced in this scene (a surrogate property, not a claim about the
+  stock physical Go2 controller); it then drifted −14° while standing. Not worked around.
 
 Recording: laptop `C:\Users\Dhruv\robotics\xarm_bimanual\runs\pilot\pilot_20261111_v2\`. Preview (H.264) and contact
 sheet in Mana Storage `crossbot/pilot/pilot_20261111_v2/`.
@@ -170,14 +171,14 @@ or only a layout prior.
 | piece | state |
 |---|---|
 | G1 balance + gated pin release + arm IK + Revo2 in the coffee scene | **runs** (visible, measured above) |
-| Go2 stand / walk / turn with the real policy | **runs**; left in-place turn stalls (policy), not fixed or worked around |
+| Go2 stand / walk / turn with the Isaac Lab simulation surrogate | **runs**; surrogate left in-place turn stalls; right in-place sweep 97 % of command (live5). Not the stock physical controller |
 | Recording (states, actions, RGB, D435i depth / aligned / truth, poses, preview) | **runs** for the pilot cameras |
 | G1 walking in the scene | not exercised in the default schedule (verified headless on the Spark only) |
 | Coffee manipulation (cups, tray, espresso machine, xArm station) | **not started** |
-| G1 MID-360 / Go2 L1 lidars | **attached and recorded** in the scene (sensors workstream API, dc629c1): full coverage on the laptop (19.8k / 2.1k points per scan); not published on ROS, not consumed by SLAM/Nav2 |
+| G1 MID-360 / Go2 L1 lidars | **attached and recorded** (19.8k / 2.1k points per scan); bridged robot's lidar published on ROS 2 and consumed by slam_toolbox (PR #37); G1 not run live on ROS |
 | Other sensors (IMUs, Go2 cameras) | IMU rig exists in `crossbot/sensors` but has not been run; not attached here. The pilot's head D435i is the repo's D435i rig at the URDF mount, not a sensors-workstream G1 profile. |
-| Nav2 | published (`docs/NAVIGATION.md`, 8d19835), verified only in the kinematic test world on the Spark. **Not connected to this launcher.** |
-| Perception → memory → Nav2 goal | glue written and tested offline on synthetic data (above); not run with SAM 3, Neo4j or a moving robot |
+| Nav2 | connected live (`--ros go2`, PR #37): bringup active, /cmd_vel reaches the Go2 (165 commands in live5) but **no goal reached yet** (see below) |
+| Perception → memory → Nav2 goal | live SAM 3 ingestion from the pilot's ROS camera into Neo4j verified (live2-live5, below); memory-resolved Nav2 goal not run |
 | Agents (LangGraph + AgentCanvas) | code exists (`crossbot/agent`, `crossbot/bodies`); not driving this pilot |
 | Full coffee demo | **no** |
 
@@ -200,8 +201,50 @@ Nav2 runs on the Spark (ROS 2 Jazzy). The laptop simulation already reached the 
    `map` frame equals the lab frame.
 5. **G1 costmap fusion**: the head MID-360 cannot see below about 1.06 m within 1 m (Nav2 test geometry); chairs and
    tables need the head D435i depth as a second (voxel) costmap source before G1 navigation is called safe.
-6. **Go2 turning**: Nav2's MPPI / RPP will command in-place left turns that this checkpoint does not execute. Needs a
-   user decision (retrain with in-place turn commands, or a velocity workaround); neither is approved.
+6. **Go2 turning (simulation surrogate only)**: Nav2 may command in-place left turns that the Isaac Lab surrogate
+   checkpoint does not execute. No retraining (user, 2026-11-12 01:52); the physical Go2 keeps the stock Unitree
+   controller. In simulation, start runs with an in-place right sweep and keep any forward-arc turning behind a
+   collision check. Items 1-4 are done in PR #37 (status table above).
+
+
+## Live ROS 2 / Nav2 / perception runs (2026-11-12)
+
+Laptop visible Isaac Sim 6.0.1 (pilot `--ros go2`, branch `pilot/continuous-exploration` 16c118d) → DGX Spark ROS 2
+Jazzy, `ROS_DOMAIN_ID=44`. Go2 locomotion = **Isaac Lab simulation surrogate**, not the stock Unitree controller.
+Runs are simulation only; no hardware moved.
+
+| run | what ran | measured result |
+|---|---|---|
+| `pilot_20261112_live2` | pilot + Nav2 (SLAM/EKF for TF) + `live_ingest.py --source ros` (SAM 3, Neo4j `test:pilot_live2`), scripted 8 s right turn | 25 keyframes, 14 observations, 0 errors, lag p50 0.85 s / p95 1.1 s; people at (1.25, 2.76), (1.97, 3.69), (5.52, 2.78) m, 0.1–0.3 m from where the authored layout put them (layout used for checking only) |
+| `pilot_20261112_live3_nav` | + Nav2 PR #43 (f6ca0b9) and `mission.py` | **mission crashed at import**: `python3` resolved to conda 3.13 without rclpy, so no goal was sent and the Go2 stood still (the robot in the user's 01:39 photo was in a run with no navigation goal) |
+| `pilot_20261112_live4_nav` | + 40 s in-place right sweep | sweep −1331° in 40 s (achieved 97 % of −0.6 rad/s); mission never started (clock-wait bug in my script) |
+| `pilot_20261112_live5_nav` | same, mission started at sim ≈ 60 s with system Python | Nav2 sent `/cmd_vel` only between sim 78.7 and 84 s (165 messages, tiny back-up/yaw), then nothing; **no goal reached**, closest 1.03 m to goal 1. The mission result JSON is on the Spark, which went offline at 02:31, so the reason Nav2 stopped is not known yet |
+
+![Go2 in-place right sweep on its dock, scene camera](assets/pilot/pilot_20261112_live5_nav/contact_sheet.jpg)
+
+*`pilot_20261112_live5_nav`, laptop `scene_go2` camera, t = 0.1–33 s: the Go2 (surrogate policy) turns in place on
+its orange dock mat in the room corner beside the seated customer, at the start of the run, before Nav2 had goals.
+It never leaves the dock in this run.*
+
+![Go2 ground-truth path versus the two Nav2 goals](assets/pilot/pilot_20261112_live5_nav/trajectory.png)
+
+*Same run, ground-truth Go2 path in the lab frame (evaluation only, never fed to Nav2), plotted from the recorded
+states. Orange points = moments with a Nav2 `/cmd_vel` applied. Goals (1.6, 1.7) and (1.6, 0.9) with 0.35 m circles:
+neither reached. **Failure, not success.***
+
+![Go2 L1 lidar top-down accumulation](assets/pilot/pilot_20261112_live5_nav/lidar_topdown.png)
+
+*Same run, recorder's top-down accumulation of the Go2 L1 scans (sensor data as published to SLAM).*
+
+### Simulation-only inputs in this path (audit against the sim-to-real contract)
+
+| input | where | status |
+|---|---|---|
+| `/odom` | `ros_io.LegOdometry` integrates the simulator's articulation body twist with scale noise | **sim stand-in**. Hardware: stock Go2 sport-state odometry / leg-IMU estimate. Not ground truth, but derived from privileged sim velocity |
+| `world → map` | pilot publishes the simulator start pose | **declared**; hardware needs a calibrated start pose or relocalisation |
+| `--sim-world-is-map` | live_ingest declares TF `world` = memory map | sim-only declaration; checked against layout people positions (0.1–0.3 m) |
+| `/ground_truth/odom` | published for `mission.py` scoring | evaluation only; must never feed Nav2 or agents |
+| scripted right sweep | pilot `--go2` schedule | to move into the exploration executor (as a velocity command with a collision check) |
 
 ## Known gaps
 
