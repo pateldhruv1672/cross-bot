@@ -70,13 +70,15 @@ class AgentState(TypedDict, total=False):
     retry: Dict[str, Any]
     suppressed: bool
     escalation: Optional[Dict[str, Any]]
+    capability: Dict[str, Any]          # S9 capability view of the last retrieval (dropped facts, labels); absent by default
 
 
 class RobotAgent:
     def __init__(self, manifest, body, canvas: SharedCanvas, llm, retriever: Optional[GraphRAGRetriever] = None,
                  local: Optional[MemoryGraph] = None, keyframes=None, top_k: int = 15, analyze_with_vlm: bool = True, clock=time.time,
-                 retry_policy: Optional[RetryPolicy] = None, place_actions=PLACE_ACTIONS):
+                 retry_policy: Optional[RetryPolicy] = None, place_actions=PLACE_ACTIONS, capability=None):
         self.m, self.body, self.canvas, self.llm = manifest, body, canvas, llm
+        self.capability = capability        # crossbot.retrieval.capability.CapabilityView (paper strategy S9); None = main
         self.local = local or MemoryGraph()
         self.retriever = retriever or GraphRAGRetriever()
         self.keyframes, self.k, self.analyze_vlm, self.clock = keyframes, top_k, analyze_with_vlm, clock
@@ -110,10 +112,18 @@ class RobotAgent:
         q = s["goal"]
         if s.get("history") and not s["history"][-1].get("success"):
             q += f" (last attempt failed: {s['history'][-1].get('action')} {s['history'][-1].get('target')})"
-        hits = self.retriever.search(q, self.clock(), self.k)
-        facts = self.canvas.view_for([h.fact_id for h in hits], self.m)
-        frames = select_frames(q, self.m.robot, g, [h.fact_id for h in hits], self.keyframes, self.llm) if self.keyframes is not None else []
-        return {"facts": facts, "frames": frames}
+        cv = self.capability
+        if cv is None or not (cv.filter_on or cv.labels_on):
+            hits = self.retriever.search(q, self.clock(), self.k)
+            facts = self.canvas.view_for([h.fact_id for h in hits], self.m)
+            frames = select_frames(q, self.m.robot, g, [h.fact_id for h in hits], self.keyframes, self.llm) if self.keyframes is not None else []
+            return {"facts": facts, "frames": frames}
+        ids = [h.fact_id for h in self.retriever.search(q, self.clock(), self.k * (cv.overfetch if cv.filter_on else 1))]
+        kept, dropped = cv.filter(g, ids, self.k) if cv.filter_on else (ids[:self.k], [])
+        labels = cv.labels(g, kept, s["goal"]) if cv.labels_on else []
+        facts = labels + self.canvas.view_for(kept, self.m)        # per-body labels first, then the retrieved facts
+        frames = select_frames(q, self.m.robot, g, kept, self.keyframes, self.llm) if self.keyframes is not None else []
+        return {"facts": facts, "frames": frames, "capability": {"condition": cv.condition, "dropped": dropped, "labels": len(labels)}}
 
     def plan(self, s: AgentState) -> AgentState:
         ledger = self.canvas.ledger.get(s.get("task_id") or "", {})

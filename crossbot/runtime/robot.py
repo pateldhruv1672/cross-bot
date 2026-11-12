@@ -211,7 +211,8 @@ def _callable_or_none(v):
 class RobotRuntime:
     def __init__(self, robot: str, pack, log, canvas: SharedCanvas, body, *, llm=None, resumes=None, catalog=None, registry=None,
                  state_dir="runs/arch_rt/local", clock=time.time, say=None, retriever_factory=None, claim_jitter_s: float = 0.3,
-                 execution_mode: str = "deployment", fallback=None, step_timeout_s: float = 120.0, min_confidence: float = 0.5):
+                 execution_mode: str = "deployment", fallback=None, step_timeout_s: float = 120.0, min_confidence: float = 0.5,
+                 continuation: str = "restart"):
         self.me, self.pack, self.log, self.canvas = robot, (load_envpack(pack) if isinstance(pack, str) else pack), log, canvas
         self.catalog = catalog or load_catalog()
         self.registry = registry or load_registry(self.pack.registry)
@@ -239,6 +240,10 @@ class RobotRuntime:
         import threading
         self._wake = threading.Event()
         self.fallback, self.step_timeout_s, self.min_confidence = fallback, step_timeout_s, min_confidence
+        from .continuation import POLICIES
+        if continuation not in POLICIES:                      # S7 continuation policy; "restart" is main's behaviour
+            raise ValueError(f"continuation must be one of {POLICIES}")
+        self.continuation = continuation
         if fallback is not None:
             require_backend(body, "code-as-policy fallback", robot, execution_mode)
 
@@ -475,17 +480,27 @@ class RobotRuntime:
             prior = [x for x in prior_actuation(history) if x.get("action") not in IDEMPOTENT]
             verdict = takeover_check(history, self.verifier)
             self.note("takeover_checked", task=a["task"], result=verdict)
-            if prior:
+            if self.continuation != "restart":
+                if not self.continue_takeover(a, k, history):  # S7 ledger/state continuation (default off)
+                    return
+            elif prior:
                 self.body.observe_full(); self.refresh()
                 self.log.reject(a["task"], self.me, "prior claimant may have actuated; partial-task takeover needs fresh backend/operator reconciliation",
                                 token=a["token"], event_id=f"{a['task']}:takeover-refused:{self.me}:{a['token']}")
                 self.state.d["active"] = None; self.state.save(); return
         res = H.check_atoms(self.canvas.g, k.preconditions, a["env"], time.time(), k.freshness_s)
         if res.ok:
+            start, why = a.get("step") or 0, None
+            if self.continuation == "state" and not a.get("takeover_from"):
+                from .continuation import state_resume_point
+                start, why = state_resume_point(self.canvas.g, self.catalog, k, res.env, self.me, time.time())
+            elif a.get("start_step") is not None:
+                start, why = int(a["start_step"]), (a.get("continuation_reason") or "")
+            extra = {} if self.continuation == "restart" else {"continuation": self.continuation, "start_step": start, "continuation_reason": why}
             self.log.ack(a["task"], self.me, a["token"], payload={"preconditions_checked": res.checked, "env": res.env, "checked_at": time.time(),
-                                                                 "takeover_from": a.get("takeover_from")},
+                                                                 "takeover_from": a.get("takeover_from"), **extra},
                          lease_s=k.lease_s, event_id=f"{a['task']}:ack:{self.me}:{a['token']}")
-            a.update(env=res.env, phase="accepted", step=a.get("step") or 0)
+            a.update(env=res.env, phase="accepted", step=start)
             self.state.save(); self.note("accepted", task=a["task"], checked=res.checked)
             return
         n = self.state.d["releases"].get(a["task"], 0) + 1
@@ -506,6 +521,41 @@ class RobotRuntime:
             self.log.release(a["task"], self.me, a["token"], ("stale: " if res.stale else "not yet: ") + why, event_id=f"{a['task']}:release:{self.me}:{n}")
             self.note("released", task=a["task"], reason=why)
         self.state.d["active"] = None; self.state.save()
+
+    def continue_takeover(self, a, k, history) -> bool:
+        """S7 continuation of a task another robot claimed before (continuation != "restart"; see continuation.py).
+        Observes the body first (fresh memory), then either sets a["start_step"] and returns True, or fails the task
+        explicitly (terminal, producer notified) and returns False. Never replays an ambiguous side-effecting step."""
+        from .continuation import ledger_decision, state_resume_point, held_by_other, recipe_objects
+        t_claim = self.body.sensor_now()                   # evidence must be measured after this reading
+        self.body.observe_full(); self.refresh()
+        now = time.time()
+        if self.continuation == "ledger":
+            def fresh(skill, params):
+                if t_claim is None:
+                    return False, [], ["ambiguous: adapter has no sensor clock to bound the takeover observation"]
+                return self.fresh_effects(skill, params, measured_after=t_claim)
+            dec = ledger_decision(history, k, a["env"], self.catalog, self.me, a.get("token"), self.canvas.g, fresh, now)
+        else:
+            held = held_by_other(self.canvas.g, recipe_objects(k, a["env"]), self.me)
+            if held:
+                dec = {"decision": "fail", "start": 0, "reason": "cannot continue: " + ", ".join(f"{o} is held by {h}" for o, h in held)}
+            else:
+                s, why = state_resume_point(self.canvas.g, self.catalog, k, a["env"], self.me, now)
+                dec = {"decision": "continue", "start": s, "reason": why}
+        self.note("continuation", task=a["task"], reason=dec["reason"], status=dec["decision"], start=dec["start"], policy=self.continuation)
+        if dec["decision"] != "continue":
+            # The store allows fail only after accept, and this robot verified nothing it could accept: it refuses the
+            # claim (task stays offered to other capable robots) AND raises an explicit operator alert on the task, so a
+            # task nobody else can take is escalated, not silently stranded.
+            why = f"takeover continuation ({self.continuation}): {dec['reason']}"[:500]
+            self.log.reject(a["task"], self.me, why, token=a["token"], event_id=f"{a['task']}:continuation-refused:{self.me}:{a['token']}")
+            self.log.publish("operator_alert", self.me, payload={"reason": why, "robot": self.me, "task": a["task"], "kind": "continuation"},
+                             refs=[], task_id=a["task"], event_id=f"{a['task']}:continuation-alert:{self.me}:{a['token']}")
+            self.state.d["active"] = None; self.state.save()
+            return False
+        a["start_step"], a["continuation_reason"] = dec["start"], dec["reason"]; self.state.save()
+        return True
 
     def prereqs(self, skill: str, params: Dict[str, Any]) -> List[Dict[str, Any]]:
         if not self.resume.mobile:
