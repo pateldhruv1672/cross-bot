@@ -157,6 +157,7 @@ def test_recorder_frames_states_preview(tmp_path):
         assert r.frame("scene", i * 0.1 + 0.05, {"rgb": rgb})
         r.tick("go2", {"t": i * 0.02, "q": np.arange(3.0), "flag": np.bool_(True)})
     r.event(0.5, "gate_ready", reason="ok")
+    r.event(0.6, "guard", t=0.55, kind="x", wall=1)            # colliding keys are kept, not an exception
     r.close()
     idx = RC.read_index(str(tmp_path))
     assert len(idx) == 24 and not r.write_errors
@@ -169,6 +170,8 @@ def test_recorder_frames_states_preview(tmp_path):
     assert int(t[0, 0]) == 1005
     lines = (tmp_path / "states" / "go2.jsonl").read_text().splitlines()
     assert len(lines) == 12 and json.loads(lines[0])["q"] == [0.0, 1.0, 2.0]
+    ev = [json.loads(l) for l in (tmp_path / "events.jsonl").read_text().splitlines()]
+    assert ev[1]["kind"] == "guard" and ev[1]["t"] == 0.6 and ev[1]["t_detail"] == 0.55 and ev[1]["kind_detail"] == "x"
     meta = json.loads((tmp_path / "meta.json").read_text())
     assert meta["frames"] == {"head": 12, "scene": 12} and meta["x"] == 1
     pv = RC.build_preview(str(tmp_path), ["scene", "head", "missing"], fps=10, tile=(64, 48))

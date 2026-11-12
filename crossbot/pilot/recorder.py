@@ -82,9 +82,11 @@ class EpisodeRecorder:
             f = self._states[robot] = open(os.path.join(self.dir, "states", f"{robot}.jsonl"), "a", encoding="utf-8")
         f.write(dumps(rec) + "\n")
 
-    def event(self, t: float, kind: str, **kw):
-        rec = {"t": round(float(t), 4), "wall": time.time(), "kind": kind}
-        rec.update(kw)
+    def event(self, _t: float, _kind: str, **kw):
+        """Append an event. Keys in ``kw`` that collide with t / wall / kind are stored as ``<key>_detail``."""
+        rec = {"t": round(float(_t), 4), "wall": time.time(), "kind": _kind}
+        for k, v in kw.items():
+            rec[f"{k}_detail" if k in rec else k] = v
         self._events.write(dumps(rec) + "\n"); self._events.flush()
 
     # ---------------------------------------------------------------- frames
