@@ -24,6 +24,9 @@ TRIGGERS = ("verification_failed", "timeout", "no_progress", "low_confidence", "
             "primary_failed", "primary_unavailable")
 
 
+TRIGGER_ALIASES = {"escalation": "retry_escalated", "escalated": "retry_escalated"}
+
+
 class FallbackContext(Protocol):
     robot: str
     body: Any
@@ -71,15 +74,34 @@ class CodePolicyFallback:
         return skill in self.api_factory(ctx).skills
 
     def _note(self, ctx, ev):
+        """Runtime contract (#47 PR #58): ctx.note(event_type, **fields). A dict-taking note(event) is also accepted.
+        Bookkeeping must never decide motion, so a failing note is recorded on the result instead of raised."""
+        note = getattr(ctx, "note", None)
+        if not callable(note):
+            return
+        ev = dict(ev); kind = ev.pop("kind")
         try:
-            ctx.note(ev)
-        except Exception:
-            pass
+            note(kind, **ev)
+        except TypeError:
+            try:
+                note(dict(ev, kind=kind))
+            except Exception as e:
+                self._note_errors.append(f"{kind}: {type(e).__name__}")
+        except Exception as e:
+            self._note_errors.append(f"{kind}: {type(e).__name__}")
 
-    def run(self, ctx, skill: str, params: Dict[str, Any], reason: str) -> Dict[str, Any]:
+    def run(self, ctx, skill: str, params: Dict[str, Any], reason) -> Dict[str, Any]:
+        """reason: trigger name, or the runtime's mapping {'trigger': ..., 'reason': primary failure text}."""
         t0 = self.clock()
+        self._note_errors: List[str] = []
         robot = getattr(ctx, "robot", "?")
-        base = {"robot": robot, "skill": skill, "params": params, "trigger": reason, "evidence": [], "commands": [], "programs": []}
+        detail = ""
+        if isinstance(reason, dict):
+            detail = str(reason.get("reason") or "")[:500]
+            reason = reason.get("trigger")
+        reason = TRIGGER_ALIASES.get(reason, reason)
+        base = {"robot": robot, "skill": skill, "params": params, "trigger": reason, "primary_failure": detail, "evidence": [],
+                "commands": [], "programs": []}
         if reason not in TRIGGERS:
             return dict(base, status="declined", reason=f"unknown trigger {reason!r}")
         api = self.api_factory(ctx)
@@ -87,13 +109,14 @@ class CodePolicyFallback:
             return dict(base, status="declined", reason=f"{robot} fallback has no program template for {skill}")
         instruction = api.instruction(skill, params)
         objects = [str(o) for o in (getattr(ctx, "concepts", None) or [])]
-        self._note(ctx, {"kind": "fallback_started", "robot": robot, "skill": skill, "trigger": reason, "instruction": instruction})
+        self._note(ctx, {"kind": "fallback_program_started", "robot": robot, "skill": skill, "trigger": reason, "instruction": instruction})
         last = "no program attempted"
         for attempt in range(self.max_programs):
             api = self.api_factory(ctx) if attempt else api
             prog: Dict[str, Any] = {"attempt": attempt}
             try:
-                gen = self.writer.write(api, objects, f"{reason}: primary policy for {skill} did not complete" if attempt == 0 else last,
+                gen = self.writer.write(api, objects, (f"{reason}: primary policy for {skill} did not complete" + (f" ({detail})" if detail else ""))
+                                        if attempt == 0 else last,
                                         instruction)
                 prog.update(code=gen["code"], llm_calls=gen["calls"],
                             program_id="prog_" + hashlib.sha1(gen["code"].encode()).hexdigest()[:12])
@@ -132,7 +155,9 @@ class CodePolicyFallback:
     def _finish(self, ctx, base, status, reason, t0, prog):
         out = dict(base, status=status, reason=reason, program_id=prog.get("program_id"), wall_s=round(self.clock() - t0, 3))
         out["evidence"] = list(dict.fromkeys(out["evidence"]))
-        self._note(ctx, {"kind": "fallback_finished", "robot": out["robot"], "skill": out["skill"], "status": status, "reason": reason,
+        if self._note_errors:
+            out["note_errors"] = list(self._note_errors)
+        self._note(ctx, {"kind": "fallback_program_finished", "robot": out["robot"], "skill": out["skill"], "status": status, "reason": reason,
                          "program_id": out["program_id"], "commands": out["commands"], "evidence": out["evidence"][:20]})
         return out
 

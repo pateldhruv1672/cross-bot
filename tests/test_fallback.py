@@ -152,8 +152,8 @@ class Ctx:
     def now(self):
         return self.t
 
-    def note(self, e):
-        self.notes.append(e)
+    def note(self, kind, **fields):               # runtime signature (PR #58): note(event_type, **kw)
+        self.notes.append(dict(fields, kind=kind))
 
     def observe_full(self):
         b = self.body_raw
@@ -256,7 +256,7 @@ def test_fallback_completes_pick_place_from_perceived_targets(cell):
     assert res["commands"] and all(c.startswith("xarm7_bimanual-") for c in res["commands"])   # every command journaled by the gate
     assert any(e.startswith("obs_") for e in res["evidence"]) and any(e.startswith("dw_") for e in res["evidence"])
     assert all(s["args"].get("world_id") for s in body.steps if s["action"] == "follow_trajectory")
-    assert [n["kind"] for n in ctx.notes] == ["fallback_started", "fallback_finished"]
+    assert [n["kind"] for n in ctx.notes] == ["fallback_program_started", "fallback_program_finished"]
     ups = [k for op, k in planner.calls if op == "depth_update"]
     assert ups and all("carve" in k for k in ups)
 
@@ -463,3 +463,14 @@ def test_codegen_refusal_keeps_generated_source_for_audit(cell):
         Ctx(body, gate), "pick", {"object":"white cup","arm":"right"}, "primary_failed")
     assert res["status"] == "failed" and not body.steps
     assert res["programs"][0]["generated"][0]["code"] == "raise Exception('no')"
+
+
+def test_runtime_reason_mapping_and_note_signature(cell):
+    body, gate = cell
+    ctx = Ctx(body, gate)
+    fb = CodePolicyFallback(xarm_factory(FakePlanner(body)), scripted(PICK_PLACE))
+    res = fb.run(ctx, "handover", {"object": "white cup", "target": "tray", "arm": "right"},
+                 {"trigger": "escalation", "reason": "retry limit: place failed twice"})
+    assert res["status"] == "succeeded" and res["trigger"] == "retry_escalated"
+    assert res["primary_failure"].startswith("retry limit") and "note_errors" not in res
+    assert all("kind" in n and "robot" in n for n in ctx.notes)
