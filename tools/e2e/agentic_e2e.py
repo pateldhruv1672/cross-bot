@@ -1260,6 +1260,8 @@ def main(argv=None):
     ap.add_argument("--label", default="")
     a = ap.parse_args(argv)
     store = neo4j_store() if a.neo4j else None
+    if a.label:
+        os.environ["E2E_D_LABEL"] = a.label            # area D names its call log after the run label
     tmp = Path(a.tmp) / f"{a.area}_{uuid.uuid4().hex[:6]}"
     fn = globals()[f"area_{a.area}"]
     t0 = time.time()
