@@ -658,3 +658,25 @@ The simulator harness (`docs/assets/perception/outlet_v2/harness/`) wires this p
   - Correction: an earlier draft of this note called both held-out bursts compromised. Only the 4-frame burst is void.
   - Frames 126 and 131 (void burst) were viewed for render integrity only.
 - **Harness defect seen:** almost every planned return home ended `home_tracking_failed` (joint error 0.6–3.8 rad) and was followed by an evaluation-only reset. The likely cause is that the home plan targets the home TCP *pose*, and cuRobo reaches it in a different IK branch, so the joint-space check fails. Resets are logged per viewpoint and are not deployment recovery evidence. No change was made in this run.
+
+
+**Run 1 training-only selection** (`docs/assets/perception/outlet_v2/run1/`, evaluator at `27daf63`, code clean)
+- **Integrity screen:** 17 of 20 recorded training viewpoints are valid. Void: `r26_e-4_az-15` (startup error cluster at 06:37) and both az +60 bursts after 07:08.
+- **SAM 3:** 306 images (valid training frames × 3 cameras) were segmented serially on the shared :18741 server, which was not restarted. Held-out frames were neither segmented nor scored.
+- **Training frames:** 34 left-wrist frames have the outlet visible (9 viewpoints), 67 are ambiguous (partial), and 205 are negatives across all cameras.
+
+| Config (candidate \| gate) | Visible accepted ≤ 10 mm | Wrong location | Negatives accepted |
+|---|---|---|---|
+| C0_base \| frozen / ext60 | 0/34 | 0 | 0/205 |
+| C1_prompts \| frozen | 0/34 | 4 | 0/205 |
+| C1_prompts \| ext60 | 0/34 | 5 | 0/205 |
+| C2_roi_crop \| both | 0/34 | 0 | 0/205 |
+| C3_roi_tip \| both | 0/34 | 0 | 0/205 |
+
+- **Selection:** none qualifies. The pre-registered verdict is **`not_ready_no_candidate_selected_on_train`**, so no held-out capture is needed to decide this candidate set, and none was scored.
+- **Why** (diagnosis on training frames only):
+  - SAM 3 returned **no `portafilter` mask on any of the 34 visible frames**, so C2 and C3 never produced a candidate.
+  - C1 detections were mostly `spout` (27) and `metal nozzle` (17) masks. The gate refused them as too large, or they were wrong-location accepts 88–174 mm from the outlet (probably the steam wand; not verified visually).
+  - C0 behaved as in Phase A.
+- **Outlet readiness stays OFF.**
+- **Next candidates need a new pre-registration revision** and a training-plus-held-out capture with an exclusive GPU. Examples: a portafilter ROI from a different prompt or from geometry such as the brew-group region below the machine head; a spout-tip step on that ROI.

@@ -1,0 +1,225 @@
+{
+ "schema": "crossbot-perception/outlet-candidates-v1",
+ "prereg_sha256": "a480f2c96e571a347df73f908fc907984fe94b502e9fda7ec90a9cc4f18289bc",
+ "prereg": "docs/assets/perception/outlet_v2/prereg.json",
+ "selection_rule": "TRAIN only: among candidate|gate configs with >=1 visible train frame, 0 accepted train negatives and 0 wrong-location accepts, maximize the train within-10 mm rate (>0); ties -> earlier in order C0..C3 x [frozen, ext60]; none -> no selection (readiness fails)",
+ "selected_on_train": null,
+ "readiness_bar": {
+  "min_visible_accept_rate": 0.8,
+  "negatives_accepted": 0,
+  "wrong_location": 0,
+  "min_independent_visible_groups": 10,
+  "decision_order": "no train selection -> not ready; any held-out negative or wrong-location accept -> not ready; < 10 independent visible held-out groups -> INCONCLUSIVE (not ready) regardless of frame rate; frame rate < 0.8 -> not ready; else meets bar (evidence only, readiness flag stays off)",
+  "note": "canonical bar: >= 10 viewpoint groups per family + >= 80 % of visible held-out frames accepted within 10 mm + 0 negatives; wrong-location accepts count as negatives"
+ },
+ "heldout_of_selected": null,
+ "verdict": "not_ready_no_candidate_selected_on_train",
+ "meets_bar_on_heldout": false,
+ "heldout_independent_visible_groups": [],
+ "heldout_excluded_too_close_to_train": [],
+ "capture_summary": null,
+ "readiness_flag_in_code": false,
+ "table": {
+  "C0_base|frozen": {
+   "train": {
+    "n_visible": 34,
+    "tp_within_10mm": 0,
+    "rate": 0.0,
+    "wrong_location": 0,
+    "n_negative": 205,
+    "negatives_accepted": 0,
+    "n_ambiguous": 67,
+    "visible_viewpoints": 9,
+    "err_mm_tp": []
+   },
+   "heldout": {
+    "n_visible": 0,
+    "tp_within_10mm": 0,
+    "rate": null,
+    "wrong_location": 0,
+    "n_negative": 0,
+    "negatives_accepted": 0,
+    "n_ambiguous": 0,
+    "visible_viewpoints": 0,
+    "err_mm_tp": []
+   }
+  },
+  "C0_base|ext60": {
+   "train": {
+    "n_visible": 34,
+    "tp_within_10mm": 0,
+    "rate": 0.0,
+    "wrong_location": 0,
+    "n_negative": 205,
+    "negatives_accepted": 0,
+    "n_ambiguous": 67,
+    "visible_viewpoints": 9,
+    "err_mm_tp": []
+   },
+   "heldout": {
+    "n_visible": 0,
+    "tp_within_10mm": 0,
+    "rate": null,
+    "wrong_location": 0,
+    "n_negative": 0,
+    "negatives_accepted": 0,
+    "n_ambiguous": 0,
+    "visible_viewpoints": 0,
+    "err_mm_tp": []
+   }
+  },
+  "C1_prompts|frozen": {
+   "train": {
+    "n_visible": 34,
+    "tp_within_10mm": 0,
+    "rate": 0.0,
+    "wrong_location": 4,
+    "n_negative": 205,
+    "negatives_accepted": 0,
+    "n_ambiguous": 67,
+    "visible_viewpoints": 9,
+    "err_mm_tp": []
+   },
+   "heldout": {
+    "n_visible": 0,
+    "tp_within_10mm": 0,
+    "rate": null,
+    "wrong_location": 0,
+    "n_negative": 0,
+    "negatives_accepted": 0,
+    "n_ambiguous": 0,
+    "visible_viewpoints": 0,
+    "err_mm_tp": []
+   }
+  },
+  "C1_prompts|ext60": {
+   "train": {
+    "n_visible": 34,
+    "tp_within_10mm": 0,
+    "rate": 0.0,
+    "wrong_location": 5,
+    "n_negative": 205,
+    "negatives_accepted": 0,
+    "n_ambiguous": 67,
+    "visible_viewpoints": 9,
+    "err_mm_tp": []
+   },
+   "heldout": {
+    "n_visible": 0,
+    "tp_within_10mm": 0,
+    "rate": null,
+    "wrong_location": 0,
+    "n_negative": 0,
+    "negatives_accepted": 0,
+    "n_ambiguous": 0,
+    "visible_viewpoints": 0,
+    "err_mm_tp": []
+   }
+  },
+  "C2_roi_crop|frozen": {
+   "train": {
+    "n_visible": 34,
+    "tp_within_10mm": 0,
+    "rate": 0.0,
+    "wrong_location": 0,
+    "n_negative": 205,
+    "negatives_accepted": 0,
+    "n_ambiguous": 67,
+    "visible_viewpoints": 9,
+    "err_mm_tp": []
+   },
+   "heldout": {
+    "n_visible": 0,
+    "tp_within_10mm": 0,
+    "rate": null,
+    "wrong_location": 0,
+    "n_negative": 0,
+    "negatives_accepted": 0,
+    "n_ambiguous": 0,
+    "visible_viewpoints": 0,
+    "err_mm_tp": []
+   }
+  },
+  "C2_roi_crop|ext60": {
+   "train": {
+    "n_visible": 34,
+    "tp_within_10mm": 0,
+    "rate": 0.0,
+    "wrong_location": 0,
+    "n_negative": 205,
+    "negatives_accepted": 0,
+    "n_ambiguous": 67,
+    "visible_viewpoints": 9,
+    "err_mm_tp": []
+   },
+   "heldout": {
+    "n_visible": 0,
+    "tp_within_10mm": 0,
+    "rate": null,
+    "wrong_location": 0,
+    "n_negative": 0,
+    "negatives_accepted": 0,
+    "n_ambiguous": 0,
+    "visible_viewpoints": 0,
+    "err_mm_tp": []
+   }
+  },
+  "C3_roi_tip|frozen": {
+   "train": {
+    "n_visible": 34,
+    "tp_within_10mm": 0,
+    "rate": 0.0,
+    "wrong_location": 0,
+    "n_negative": 205,
+    "negatives_accepted": 0,
+    "n_ambiguous": 67,
+    "visible_viewpoints": 9,
+    "err_mm_tp": []
+   },
+   "heldout": {
+    "n_visible": 0,
+    "tp_within_10mm": 0,
+    "rate": null,
+    "wrong_location": 0,
+    "n_negative": 0,
+    "negatives_accepted": 0,
+    "n_ambiguous": 0,
+    "visible_viewpoints": 0,
+    "err_mm_tp": []
+   }
+  },
+  "C3_roi_tip|ext60": {
+   "train": {
+    "n_visible": 34,
+    "tp_within_10mm": 0,
+    "rate": 0.0,
+    "wrong_location": 0,
+    "n_negative": 205,
+    "negatives_accepted": 0,
+    "n_ambiguous": 67,
+    "visible_viewpoints": 9,
+    "err_mm_tp": []
+   },
+   "heldout": {
+    "n_visible": 0,
+    "tp_within_10mm": 0,
+    "rate": null,
+    "wrong_location": 0,
+    "n_negative": 0,
+    "negatives_accepted": 0,
+    "n_ambiguous": 0,
+    "visible_viewpoints": 0,
+    "err_mm_tp": []
+   }
+  }
+ },
+ "sets_scored": "train",
+ "integrity": "/home/digital-twin-admin/Dhruv/data/perception_outlet_v2/integrity.json",
+ "provenance": {
+  "repo_head": "27daf630710303ad4da19a74f24c42010329dcf8",
+  "repo_code_dirty": false,
+  "episode": "/home/digital-twin-admin/Dhruv/data/perception_outlet_v2/outlet_v2_r2/cup_place__table_to_spout__0000__a0",
+  "cache": "/home/digital-twin-admin/Dhruv/data/perception_outlet_v2/sam3_cache_v2",
+  "script_sha256": "89a017098a8f46548659fb16ce97114e670f7827eb598863236c714db0616176"
+ }
+}

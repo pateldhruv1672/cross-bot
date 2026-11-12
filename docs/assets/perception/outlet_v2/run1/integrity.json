@@ -1,0 +1,315 @@
+{
+ "schema": "crossbot-perception/capture-integrity-v1",
+ "rule": "Capture integrity screen (label-free): which recorded viewpoint bursts may be used.",
+ "pad_s": 2.0,
+ "summary": {
+  "train": {
+   "valid": 17,
+   "void": [
+    "o2_tr_r26_e-12_az+60",
+    "o2_tr_r26_e-4_az-15",
+    "o2_tr_r31_e-12_az+60"
+   ]
+  },
+  "heldout": {
+   "valid": 1,
+   "void": [
+    "o2_he_r26_e-12_az-30"
+   ]
+  }
+ },
+ "viewpoints": {
+  "o2_tr_r26_e-4_az-45": {
+   "set": "train",
+   "frames": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o2_tr_r26_e-4_az-15": {
+   "set": "train",
+   "frames": [
+    6,
+    7,
+    8,
+    9,
+    10,
+    11
+   ],
+   "valid": false,
+   "reasons": [
+    "render_gpu_memory_errors_58"
+   ]
+  },
+  "o2_tr_r26_e-12_az-15": {
+   "set": "train",
+   "frames": [
+    12,
+    13,
+    14,
+    15,
+    16,
+    17
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o2_tr_r31_e-4_az-15": {
+   "set": "train",
+   "frames": [
+    18,
+    19,
+    20,
+    21,
+    22,
+    23
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o2_tr_r31_e-12_az-15": {
+   "set": "train",
+   "frames": [
+    24,
+    25,
+    26,
+    27,
+    28,
+    29
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o2_tr_r26_e-4_az+10": {
+   "set": "train",
+   "frames": [
+    30,
+    31,
+    32,
+    33,
+    34,
+    35
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o2_tr_r26_e-12_az+10": {
+   "set": "train",
+   "frames": [
+    36,
+    37,
+    38,
+    39,
+    40,
+    41
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o2_tr_r31_e-4_az+10": {
+   "set": "train",
+   "frames": [
+    42,
+    43,
+    44,
+    45,
+    46,
+    47
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o2_tr_r31_e-12_az+10": {
+   "set": "train",
+   "frames": [
+    48,
+    49,
+    50,
+    51,
+    52,
+    53
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o2_tr_r26_e-4_az+30": {
+   "set": "train",
+   "frames": [
+    54,
+    55,
+    56,
+    57,
+    58,
+    59
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o2_tr_r26_e-12_az+30": {
+   "set": "train",
+   "frames": [
+    60,
+    61,
+    62,
+    63,
+    64,
+    65
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o2_tr_r31_e-4_az+30": {
+   "set": "train",
+   "frames": [
+    66,
+    67,
+    68,
+    69,
+    70,
+    71
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o2_tr_r31_e-12_az+30": {
+   "set": "train",
+   "frames": [
+    72,
+    73,
+    74,
+    75,
+    76,
+    77
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o2_tr_r26_e-4_az+45": {
+   "set": "train",
+   "frames": [
+    78,
+    79,
+    80,
+    81,
+    82,
+    83
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o2_tr_r26_e-12_az+45": {
+   "set": "train",
+   "frames": [
+    84,
+    85,
+    86,
+    87,
+    88,
+    89
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o2_tr_r31_e-4_az+45": {
+   "set": "train",
+   "frames": [
+    90,
+    91,
+    92,
+    93,
+    94,
+    95
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o2_tr_r31_e-12_az+45": {
+   "set": "train",
+   "frames": [
+    96,
+    97,
+    98,
+    99,
+    100,
+    101
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o2_tr_r26_e-4_az+60": {
+   "set": "train",
+   "frames": [
+    102,
+    103,
+    104,
+    105,
+    106,
+    107
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o2_tr_r26_e-12_az+60": {
+   "set": "train",
+   "frames": [
+    108,
+    109,
+    110,
+    111,
+    112,
+    113
+   ],
+   "valid": false,
+   "reasons": [
+    "render_gpu_memory_errors_30"
+   ]
+  },
+  "o2_tr_r31_e-12_az+60": {
+   "set": "train",
+   "frames": [
+    114,
+    115,
+    116,
+    117,
+    118,
+    119
+   ],
+   "valid": false,
+   "reasons": [
+    "render_gpu_memory_errors_10"
+   ]
+  },
+  "o2_he_r26_e-4_az-30": {
+   "set": "heldout",
+   "frames": [
+    120,
+    121,
+    122,
+    123,
+    124,
+    125
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o2_he_r26_e-12_az-30": {
+   "set": "heldout",
+   "frames": [
+    126,
+    127,
+    128,
+    129
+   ],
+   "valid": false,
+   "reasons": [
+    "incomplete_burst_4_of_6"
+   ]
+  }
+ }
+}
