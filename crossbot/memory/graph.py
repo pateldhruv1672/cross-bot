@@ -499,7 +499,9 @@ class MemoryGraph:
           * pose: retire's estimate is fused into keep's (covariance intersection, never a relocation) and retire's is
             marked 'merged' (kept for history, excluded from views, nearest and region queries, so it never goes 'missing');
           * facts: retire's open functional facts are closed; values keep lacks (e.g. a location) move to keep with
-            transferred_from; open relational facts pointing AT retire (mug on B) are re-asserted pointing at keep.
+            transferred_from (through assert_fact, so the trust rule of decide_assert / may_supersede applies: a keep
+            value counts as 'already there' only if it may supersede the retired fact, i.e. an untrusted keep value never
+            causes a trusted retired fact to be dropped); open relational facts pointing AT retire (mug on B) are re-asserted pointing at keep.
         History is never deleted."""
         keep, retire_c = self.canonical(keep), self.canonical(retire)
         if keep not in self.entities or retire not in self.entities:
@@ -540,7 +542,13 @@ class MemoryGraph:
             if f.valid_to is not None or f.predicate == "same_as" or f.predicate not in FUNCTIONAL:
                 continue
             same_group = group if f.predicate in group else {f.predicate}
+            # Same trust rule as assert_fact (may_supersede): only a keep fact that is ALLOWED to supersede the retired
+            # fact can make it redundant. An untrusted keep value (privileged_sim / unknown / layout ...) never causes a
+            # trusted retired fact to be dropped: the retired fact is moved across through assert_fact / decide_assert,
+            # keeping its own source, time and evidence, so a trusted value is never closed by a merge without transfer
+            # unless keep already holds a trusted value of the same group (keep wins; both trusted).
             has = any(x.valid_to is None and x.predicate in same_group and x.scope == f.scope and x.body == f.body
+                      and may_supersede(x.source, f.source)
                       for x in self.facts_of(keep, include_incoming=False))
             if not has:
                 n = self.assert_fact(keep, f.predicate, f.obj, f.valid_from, observer=f.observer, confidence=f.confidence, source=f.source,
