@@ -418,6 +418,8 @@ def test_fixture_cells_cup_world_pose_above_own_support_and_double_offset_caught
         assert np.allclose(w, np.array([cp[0], cp[1], 0.9476 + CL]) + off, atol=1e-9)
         g = SH.over_own_support(w, sup)
         assert g["ok"] and g["height_above_support_m"] == pytest.approx(CL, abs=1e-7)
+        leg = SH.over_own_support(w - [0, 0, 0.005 + CL], sup)                  # legacy-like start 5 mm inside: still its own cell
+        assert leg["ok"] and leg["height_above_support_m"] == pytest.approx(-0.005, abs=1e-7)
         bad = SH.over_own_support(SH.world_position(st, root + "/cup_bad"), sup)
         assert (not bad["ok"]) if k > 0 else bad["ok"]          # env_000 (zero offset) is the only cell the bug left intact
 

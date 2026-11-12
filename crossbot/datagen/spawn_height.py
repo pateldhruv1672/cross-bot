@@ -432,15 +432,16 @@ def world_position(stage, path: str) -> np.ndarray:
 
 
 def over_own_support(world_xyz: Sequence[float], support_shapes_world: Sequence[Shape], max_gap: float = 0.010) -> Dict:
-    """Is a released body's world origin directly above one of ITS cell's support shapes (top within max_gap below it)?
-    Guards fixture cells against frame mistakes (e.g. a cell offset applied twice puts the cup over another cell)."""
+    """Is a body's world origin in ITS cell's support column, within +-max_gap of the highest support top there?
+    Signed: negative = origin below that top (e.g. the legacy spawn, which starts inside the drip-tray hull). Guards
+    fixture cells against frame mistakes (a cell offset applied twice puts the body over another cell or nothing)."""
     p = np.asarray(world_xyz, float); best = None
     for s in support_shapes_world:
         t = hull_top_at(s.points, p[:2])
-        if t is not None and t <= p[2] + 1e-4 and (best is None or t > best[1]):
+        if t is not None and abs(p[2] - t) <= max_gap and (best is None or t > best[1]):
             best = (s.name, t)
-    ok = best is not None and p[2] - best[1] <= max_gap
-    return {"ok": bool(ok), "support": best[0] if best else None, "height_above_support_m": round(float(p[2] - best[1]), 6) if best else None}
+    return {"ok": best is not None, "support": best[0] if best else None,
+            "height_above_support_m": round(float(p[2] - best[1]), 6) if best else None}
 
 
 def physics_scene_report(stage, keep: str = "/World/physicsScene", fix: bool = True) -> Dict:
