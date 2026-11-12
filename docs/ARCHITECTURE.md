@@ -139,9 +139,12 @@ This is not recorded real-sensor replay and cannot substitute for it.
 
 ### Backend readiness is necessary, not a safety certificate
 
-`crossbot/runtime/readiness.py` refuses fallback/takeover/restart reconciliation without all four capability names:
-`single_actuator_owner`, `safe_stop_ack`, `session_fencing`, `observe_full`, plus callable `safe_stop()` and
-`observe_full()`. Adapter owners may declare a capability only after concrete stale-command, lease-loss stop/ack,
+`crossbot/runtime/readiness.py` refuses fallback/takeover/restart reconciliation without all five capabilities of
+`crossbot.body_contract/v1`, imported from `crossbot.agent.body_contract.CAPABILITIES` (PR #57; the runtime defines no
+names of its own): `single_actuator_owner`, `session_fencing`, `safe_stop_ack`, `observe_full`,
+`ambiguous_outcome_reconciliation`, plus callable `safe_stop()` and `observe_full()`. A backend `contract` that is a
+`run_contract()` report (schema `crossbot.body_contract/v1`) counts a capability only if its result **passed**
+(`missing_capabilities`); any other schema fails closed. Adapter owners may declare a capability only after concrete stale-command, lease-loss stop/ack,
 crash-after-actuation and restart tests pass. Advertised flags alone are **not** integration evidence or permission.
 The existing pilot currently has only a 0.5 s cmd_vel silence timeout. Its capabilities stay empty; takeover and
 code-as-policy execution remain disabled. Simulator `/odom` or world-to-map transforms keep it `privileged: true`.
@@ -242,8 +245,8 @@ navigation path must not call `SymbolicWorld.approach_pose`. Tests: `test_region
 * Readiness now also requires `ambiguous_outcome_reconciliation`, matching the five names of `crossbot.body_contract/v1` (PR #57).
 
 Known, not fixed here: prior actuation is rejected even when the effect is already done, so such a task can be
-claimed and rejected repeatedly until an operator reconciles it; `RetryGuard` does not wrap fallback commands;
-`ActuatorGate.mark_reconciled` (PR #57) will replace per-command re-verification after #57 merges.
+claimed and rejected repeatedly until an operator reconciles it; `RetryGuard` does not wrap fallback commands.
+(Restart reconciliation now records the runtime's verdict with `ActuatorGate.mark_reconciled`; see round 4.)
 
 
 ### Integration review fixes (2026-11-12, round 3)
@@ -254,8 +257,54 @@ claimed and rejected repeatedly until an operator reconciles it; `RetryGuard` do
   `stamp_policy: receipt_clock` (labelled in the fact evidence). A non-privileged backend fact with no source, stamp or
   provenance is refused and counted locally. Adapters map their sensor clock to unix time before reporting a stamp.
   Tests: `test_privileged_observation_keeps_privileged_provenance`, `test_unprivileged_observation_without_stamp_or_provenance_is_refused`.
-* **Stop acknowledgment (B3).** The runtime's `GuardedBody.stop` already requires `acknowledged` from a dict reply; the
-  canonical `stop_acknowledged()` helper is being added to `crossbot/agent/actuation.py` by agent_safety. After it merges,
-  this PR rebases and `GuardedBody.stop` uses that helper only (one rule, no bool fallback).
+* **Stop acknowledgment (B3).** Superseded by round 4: after the rebase on #59 every runtime stop path uses the canonical
+  `crossbot.agent.actuation` rule only.
 * **Wake hook (N3).** `RobotRuntime.wake()` interrupts the idle wait; a notifier can call it. The event log stays the
   source of truth.
+
+
+### Rebase on main `76ca8b2` (#57 body contract, #59 explicit stop ack), round 4 (2026-11-12)
+
+Rebased (linear, no merge commits) onto main `76ca8b2`; the runtime diff against main is unchanged apart from the items below.
+
+* **One stop rule.** Every runtime stop path reads the backend's answer through `crossbot.agent.actuation`
+  (`call_stop` -> `stop_status`): only `True` or a mapping with `acknowledged is True` counts, and an acknowledged reply
+  that reports `quiescent` other than `True` or a residual `speed` above 0.01 is refused; exceptions and timeouts are not
+  acknowledgements. `GuardedBody.safe_stop()` returns the backend's raw reply so the `ActuatorGate` watchdog's own
+  `call_stop` sees quiescence; `GuardedBody.stop()` / `stop_status()` stop with a bounded 1 s wait and record the canonical
+  reading. The lease-lost branch before a command and `stop_after_claim_loss` use it; the duplicate
+  `bool(result.get("acknowledged"))` rule is gone. A hanging stop no longer blocks the robot loop: it is unacknowledged,
+  the step is ambiguous locally and the robot blocks with an operator alert. An unacknowledged gate or body stop during a
+  primary step also blocks the robot. Tests: `test_guarded_body_stop_uses_the_canonical_rule` (10 cases),
+  `test_guarded_body_stop_is_bounded_and_failures_are_not_acknowledged`, `test_gate_stop_through_guarded_body_sees_backend_quiescence`,
+  `test_lease_lost_before_command_records_canonical_stop_and_sends_nothing`, `test_hanging_stop_after_claim_loss_is_bounded_unacked_and_blocks`,
+  `test_non_canonical_stop_answer_after_claim_loss_blocks`.
+* **Command identity.** The gate's `step["_cmd"]` (`cmd_id`, `robot`, `task_id`, `token`, `token_version`, #59) passes through
+  `GuardedBody` unchanged to the backend; the `actuation:` progress note and the local action record use the gate journal's
+  `cmd_id` (`test_command_identity_reaches_backend_and_matches_the_actuation_note`). The recorded-body replay compares
+  commands without their per-run `_cmd` and requires it to be present.
+* **Restart reconciliation.** After a step-level `done` from a fresh observation, the runtime records it with
+  `ActuatorGate.mark_reconciled(cmd_id, "done", evidence)` for that step's journaled commands, instead of re-verifying each
+  command with the gate's verifier (asserted in `test_crash_after_actuation_before_outcome_is_reconciled_not_repeated`).
+* **N1, evidence measured after the action.** With `measured_after` (adapter sensor clock read at the action end), every fact
+  used as evidence must carry a stamp **strictly** after it: the fact's own stamp, else the observation stamp. Older, equal or
+  unstamped facts are dropped and reported as ambiguous (`test_n1_evidence_fact_with_its_own_older_stamp_does_not_verify`,
+  `test_n1_fact_stamped_at_or_without_stamp_relative_to_action_end_does_not_verify`). The symbolic test fixture advances
+  its labelled world clock by one 1 ms sensor period per full observation so a post-action reading is strictly later.
+* **N2, negations need a measured subject.** A negated effect holds only if this observation measured its subject: in a usable
+  (fresh) fact, or as an entity with its own fresh stamp or `measured: true`. An entity merely listed (a scene catalogue) or
+  seen only in a stale fact does not count (`test_n2_negation_subject_merely_listed_as_entity_is_not_seen`). Per-entity
+  `stamp`/`measured` fields are no longer passed to `MemoryGraph.add_entity` (they made `ingest` raise).
+* **Readiness names** come from `body_contract.CAPABILITIES`; v1 reports are checked with `missing_capabilities`
+  (`tests/test_runtime_readiness.py`).
+
+Full suite on code head `7a2ad9a` (rebased on `76ca8b2`), private disposable `crossbot-neo4j-test-runtime` on
+127.0.0.1:7689, 6 GiB pytest scope cap: **420 passed, 3 skipped** for `tests envs/coffee_lab/tests` (`tests/`: 394 passed,
+3 skipped; `envs/coffee_lab/tests`: 26 passed). Skips: opt-in live Cosmos endpoint, missing `unitree_hg.msg`, missing
+`kiss_icp`. Raw output: [full-suite.txt](assets/arch_rt/rebase_r4/full-suite.txt). The new stop/N1/N2/identity/reconcile
+tests were also run against the rebased pre-fix code (`2694668`) in a throwaway worktree: 22 of them failed there, as expected.
+
+Still open after round 4: live Qwen `locate_person` 1/3; all multi-robot process runs are privileged symbolic protocol
+runs; `resolve_block` is operator-only by convention (no authentication/authorization of the operator yet; a pre-hardware
+item); clock-skew bound; prior-actuation churn; `RetryGuard` around fallback commands. No current adapter publishes a
+passing body_contract/v1 report, so takeover and fallback stay disabled. No hardware motion.
