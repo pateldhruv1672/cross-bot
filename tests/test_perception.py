@@ -421,22 +421,12 @@ def test_memory_bridge_requires_explicit_frame_and_keeps_unresolved_separate():
 
 
 def test_memory_bridge_into_neo4j_test_store():
-    """Real MemoryGraph on the disposable Neo4j test container (:7688); skipped when it is not running."""
-    env = os.path.expanduser(os.environ.get("CROSSBOT_NEO4J_TEST_ENV", "~/.config/crossbot/neo4j-test.env"))
-    if not os.path.exists(env):
-        pytest.skip("no Neo4j test credentials")
+    """Real MemoryGraph on the disposable Neo4j test database (crossbot/memory/testdb.py); skipped when none is running."""
     import uuid
     from crossbot.memory.graph import MemoryGraph
-    from crossbot.memory.store_neo4j import Neo4jStore
+    from crossbot.memory.testdb import store_or_skip
     from crossbot.perception.memory_bridge import ingest_frame_result
-    s = Neo4jStore.from_env(env)
-    if ":7688" not in s.uri:
-        pytest.skip("not the disposable test store")
-    try:
-        s.run("RETURN 1")
-    except Exception as e:
-        pytest.skip(f"Neo4j test server unreachable: {e}")
-    s.ensure_schema()
+    s = store_or_skip()
     ns = f"test:perc{uuid.uuid4().hex[:6]}"
     try:
         g = MemoryGraph(s, ns)

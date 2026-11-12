@@ -45,7 +45,7 @@ the same graph over Tailscale; `MemoryGraph` keeps an in-process mirror of its n
 |---|---|
 | Service | container `crossbot-neo4j`, restart unless-stopped, bolt `127.0.0.1:7687` and `100.104.2.79:7687` (Tailscale) only, browser `127.0.0.1:7474` only; heap 3 GB, page cache 2 GB; data `~/Dhruv/neo4j/data` |
 | Credentials | generated into `~/.config/crossbot/neo4j.env` (Spark, 600) and copied to `~/.crossbot/neo4j.env` (laptop, user-only ACL); never in git or logs |
-| Operations | `tools/memory/neo4j_service.sh start / stop / status / backup` (Community = offline dump, brief downtime) and `test-start / test-stop` (disposable tmpfs container on `127.0.0.1:7688` for tests and benchmarks) |
+| Operations | `tools/memory/neo4j_service.sh start / stop / status / backup` (Community = offline dump, brief downtime) and `test-start / test-stop / test-status` (disposable tmpfs container for tests and benchmarks: **one per agent**, named by `CROSSBOT_NEO4J_TEST_NAME` on loopback port `CROSSBOT_NEO4J_TEST_PORT`, default `crossbot-neo4j-test` on 7688; `test-start` reuses a running container and never removes it; each agent stops only its own). Tests find it through `CROSSBOT_NEO4J_TEST_ENV` (credentials file written by `test-start`) and optional `CROSSBOT_NEO4J_TEST_URI` (`crossbot/memory/testdb.py`), and refuse port 7687 / the shared URI |
 | Namespaces | `shared` (canvas + layout priors), `robot:<id>` (local memory), `bench:*` / `test:*` (the only ones `wipe_namespace` accepts) |
 | Laptop check | `neo4j` driver from a user venv (`~/.crossbot/venv_neo4j`, not Isaac's Python): connect 0.07 s, median round trip 40 ms over the DERP relay, wrong password rejected, port 7474 not reachable |
 
@@ -255,7 +255,8 @@ question (seed linking uses the hybrid index score instead of in-process IDF ove
 Run commands:
 
 ```bash
-tools/memory/neo4j_service.sh test-start      # disposable test container :7688
+export CROSSBOT_NEO4J_TEST_NAME=crossbot-neo4j-test-memory CROSSBOT_NEO4J_TEST_PORT=7690   # your own container
+tools/memory/neo4j_service.sh test-start      # prints CROSSBOT_NEO4J_TEST_ENV=...; export it for tests
 .venv_crossbot/bin/python -m crossbot.bench.run --config configs/bench/heldout.yaml --store ~/.config/crossbot/neo4j-test.env \
   --retrievers bm25,dense,hybrid,temporal,graphrag_notemporal,graphrag,n4j_bm25,n4j_dense,n4j_hybrid,n4j_hybrid_rrf,n4j_temporal,n4j_graphrag_notemporal,n4j_graphrag --name neo4j
 .venv_crossbot/bin/python -m pytest -q tests/test_memory_neo4j.py tests/test_memory_spatial.py tests/test_crossbot.py

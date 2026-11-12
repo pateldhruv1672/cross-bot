@@ -1,5 +1,6 @@
-"""Neo4j integration tests. Run against the DISPOSABLE test container only (tools/memory/neo4j_service.sh test-start,
-bolt 127.0.0.1:7688, tmpfs data); every test uses its own test:* namespace and wipes it. Skipped if no test server."""
+"""Neo4j integration tests. Run against this agent's DISPOSABLE test container only (crossbot/memory/testdb.py:
+CROSSBOT_NEO4J_TEST_ENV / CROSSBOT_NEO4J_TEST_URI; tools/memory/neo4j_service.sh test-start); every test uses its own
+test:* namespace and wipes it. Skipped if no test server."""
 import os, sys, threading, time, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import numpy as np
@@ -9,22 +10,12 @@ from crossbot.memory.canvas import SharedCanvas
 from crossbot.memory import spatial as S
 
 T0 = 1_794_460_000.0
-ENV = os.path.expanduser(os.environ.get("CROSSBOT_NEO4J_TEST_ENV", "~/.config/crossbot/neo4j-test.env"))
+from crossbot.memory.testdb import store_or_skip
 
 
 @pytest.fixture(scope="module")
 def store():
-    if not os.path.exists(ENV):
-        pytest.skip("no Neo4j test credentials (tools/memory/neo4j_service.sh test-start)")
-    from crossbot.memory.store_neo4j import Neo4jStore
-    s = Neo4jStore.from_env(ENV)
-    if ":7688" not in s.uri and not os.environ.get("CROSSBOT_NEO4J_TEST_ALLOW_ANY"):
-        pytest.skip("test store must be the disposable :7688 container")
-    try:
-        s.run("RETURN 1")
-    except Exception as e:
-        pytest.skip(f"Neo4j test server unreachable: {e}")
-    s.ensure_schema()
+    s = store_or_skip()
     yield s
     s.close()
 
