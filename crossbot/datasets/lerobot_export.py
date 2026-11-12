@@ -28,7 +28,16 @@ import numpy as np
 CONVERTER_VERSION = "crossbot-lerobot-export/1"
 SCHEMA = "crossbot-episode/v1"
 DEPTH_SUFFIXES = (("depth_raw", "depth_mm"), ("depth_aligned", "aligned_mm"))
-LABEL_NAMES = ["success", "scripted_expert", "held_out", "privileged_targets", "diagnostic", "excluded_from_training"]
+LABEL_NAMES = ["success", "scripted_expert", "held_out", "privileged_targets", "diagnostic", "excluded_from_training",
+               "full_serving_success"]
+# Per-frame task state (recorder contract, section "Task-state fields" in docs/DATASETS.md). Every field is read ONLY from
+# an explicit per-step record; absent -> explicit unknown (-1 / NaN / "unknown"). Nothing is inferred from scene config,
+# episode or file names, or the spawn fill variant.
+LID_STATES = {"absent": 0, "staged": 1, "grasped": 2, "aligned": 3, "seated": 4, "released": 5, "verified_closed": 6, "failed": 7}
+ARM_CODES = {"none": 0, "left": 1, "right": 2, "both": 3}
+SERVING_TASKS = {"make_coffee", "serve_coffee"}
+# Closure evidence that does NOT count as verified closure (dataPlan.lidWorkflow.requirements.verification).
+NON_VERIFYING_CLOSURE = {"spawn_fit", "visibility", "teleport", "scripted_attachment", "rim_contact", "weld", "fixed_joint"}
 TARGET_SOURCE_CODE = {"perception": 0, "privileged": 1}
 HELD_OUT_SPLITS = {"val", "test", "heldout", "held_out", "eval"}
 # D435i model in this repo (d435i_profile.json "rgb_to_depth_offset_m", alignment.py: X_colour = X_depth - tx):
@@ -207,10 +216,32 @@ def episode_labels(ep: Dict[str, Any], diagnostic: bool) -> Dict[str, Any]:
         "excluded_from_training": excluded, "diagnostic": bool(diagnostic),
     }
     code = lambda b: -1 if b is None else int(bool(b))
+    lab["full_serving_success"] = full_serving_success(meta, man)
     lab["vector"] = np.asarray([code(lab["success"]), code(lab["scripted_expert"]), code(lab["held_out"]),
                                 TARGET_SOURCE_CODE.get(lab["target_source"], -1), code(lab["diagnostic"]),
-                                code(lab["excluded_from_training"])], np.int64)
+                                code(lab["excluded_from_training"]), code(lab["full_serving_success"])], np.int64)
     return lab
+
+
+def serving_required(meta) -> bool:
+    """Explicit metadata only: meta.requires_lid, or meta.task naming the serving task (never the directory name)."""
+    return bool(meta.get("requires_lid")) or meta.get("task") in SERVING_TASKS
+
+
+def full_serving_success(meta, man) -> Optional[bool]:
+    """True only if the manifest explicitly records task success AND a post-release lid verification by an accepted
+    method (``manifest.serving = {lid_verified_after_release: true, verification: {method: ...}}``). Spawn fit,
+    visibility, teleport/scripted attachment or rim contact never count. Missing evidence -> None (unknown); an explicit
+    failure or non-verifying method -> False. Directory/episode names and scene configs are never consulted."""
+    sv = (man or {}).get("serving")
+    if not isinstance(sv, dict):
+        return None if man is None or man.get("success") is not False else False
+    if man.get("success") is False or sv.get("lid_verified_after_release") is False:
+        return False
+    method = str(((sv.get("verification") or {}).get("method")) or "").lower()
+    if sv.get("lid_verified_after_release") is True and man.get("success") is True:
+        return False if (not method or method in NON_VERIFYING_CLOSURE) else True
+    return None
 
 
 def instruction(meta) -> Optional[str]:
@@ -257,6 +288,13 @@ def gate_episode(ep: Dict[str, Any], validate=None) -> Dict[str, Any]:
     if len(ep["frames"]) != len(rows):
         errors.append(f"{len(ep['frames'])} frame files for {len(rows)} steps")
     errors += first_frame_discontinuity(ep)
+    if serving_required(meta):
+        missing = {k for r in rows for k in ("fill", "lid", "acting_arm", "stage") if r.get(k) is None}
+        if missing:
+            errors.append(f"serving task: per-step {sorted(missing)} not recorded on every step")
+        fs = full_serving_success(meta, man)
+        if fs is None:
+            errors.append("serving task: no explicit post-release lid verification in manifest.serving")
     return {"ok": not errors, "errors": errors, "warnings": warns, "gaps": gaps}
 
 
@@ -305,7 +343,26 @@ def build_features(ep: Dict[str, Any], variant: str) -> Dict[str, Dict[str, Any]
     feats["time.gap_before"] = {"dtype": "int64", "shape": (1,), "names": None}
     feats["label.episode"] = {"dtype": "int64", "shape": (len(LABEL_NAMES),), "names": LABEL_NAMES}
     feats["aux.phase"] = {"dtype": "string", "shape": (1,), "names": None}
+    feats["task.stage"] = {"dtype": "string", "shape": (1,), "names": None}
+    feats["task.fill_fraction"] = {"dtype": "float32", "shape": (1,), "names": None}
+    feats["task.lid_state"] = {"dtype": "int64", "shape": (1,), "names": None}
+    feats["task.acting_arm"] = {"dtype": "int64", "shape": (1,), "names": None}
+    feats["privileged.lid_pose"] = {"dtype": "float32", "shape": (7,), "names": ["x", "y", "z", "qw", "qx", "qy", "qz"]}
     return feats
+
+
+def task_state(row: Dict[str, Any]) -> Dict[str, Any]:
+    """Per-step task state from explicit recorder fields only (contract in docs/DATASETS.md); unknown otherwise."""
+    fill = row.get("fill"); lid = row.get("lid"); arm = row.get("acting_arm")
+    frac = fill.get("fraction") if isinstance(fill, dict) else None
+    lstate = lid.get("state") if isinstance(lid, dict) else None
+    pose = lid.get("pose") if isinstance(lid, dict) else None
+    lp = np.r_[_vec(pose.get("pos"), 3), _vec(pose.get("quat"), 4)] if isinstance(pose, dict) else _vec(None, 7)
+    return {"task.stage": str(row["stage"]) if row.get("stage") else "unknown",
+            "task.fill_fraction": np.asarray([np.nan if frac is None else float(frac)], np.float32),
+            "task.lid_state": np.asarray([LID_STATES.get(lstate, -1) if lstate is not None else -1], np.int64),
+            "task.acting_arm": np.asarray([ARM_CODES.get(arm, -1) if arm is not None else -1], np.int64),
+            "privileged.lid_pose": lp.astype(np.float32)}
 
 
 def frame_dict(ep, prof, i: int, npz, variant: str, lab_vec: np.ndarray, t0_wall: float, offset_m: float, gaps: set) -> Dict[str, Any]:
@@ -333,6 +390,7 @@ def frame_dict(ep, prof, i: int, npz, variant: str, lab_vec: np.ndarray, t0_wall
     f["time.gap_before"] = np.asarray([1 if i in gaps else 0], np.int64)
     f["label.episode"] = lab_vec
     f["aux.phase"] = str(row.get("phase") or "")
+    f.update(task_state(row))
     f["task"] = instruction(meta) or f"{meta.get('task', 'unknown')} ({meta.get('variant', '')})"
     return f
 
@@ -355,7 +413,8 @@ def episode_provenance(ep, lab, gate, variant) -> Dict[str, Any]:
             "raw_total_bytes": man.get("total_bytes"), "frames": len(ep["rows"]),
             "labels": {k: v for k, v in lab.items() if k != "vector"}, "gate": gate,
             "privileged_fields": ep["rows"][0].get("privileged_fields") if ep["rows"] else None,
-            "scene": meta.get("scene"), "variant_export": variant}
+            "scene": meta.get("scene"), "cup_asset_spawn_config": meta.get("cup_asset"),
+            "serving_required": serving_required(meta), "manifest_serving": man.get("serving"), "variant_export": variant}
 
 
 def export(episode_dirs: Iterable, root, repo_id: str, variant: str, diagnostic: bool = True, validate=None,
@@ -412,7 +471,7 @@ def export(episode_dirs: Iterable, root, repo_id: str, variant: str, diagnostic:
     export_info = {"converter": CONVERTER_VERSION, "converter_commit": _git_head(repo_dir) if repo_dir else None,
                    "lerobot": getattr(lerobot, "__version__", None), "codebase_version": CODEBASE_VERSION,
                    "variant": variant, "diagnostic": diagnostic, "repo_id": repo_id, "fps": fps,
-                   "label_names": LABEL_NAMES, "target_source_code": TARGET_SOURCE_CODE,
+                   "label_names": LABEL_NAMES, "target_source_code": TARGET_SOURCE_CODE, "lid_state_code": LID_STATES, "acting_arm_code": ARM_CODES,
                    "privileged_note": profile_for(eps[0]["meta"]).privileged_note,
                    "parquet_recompress": recompress, "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "seconds": round(time.time() - t_start, 2),
                    "episodes": per_ep}
