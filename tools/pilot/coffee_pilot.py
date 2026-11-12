@@ -250,7 +250,8 @@ if not args.no_lidar:
             sen = load_suite(suite).sensors[key]
             LIDARS[name] = {"rig": attach_lidar(stage, root, sen), "sensor": sen, "robot": robot, "scans": 0, "points": 0, "stats": [], "accum": []}
         REPORT["lidars"] = {k: {"path": v["rig"].path, "frame_id": v["rig"].frame_id, "parent_link": v["sensor"].parent_link,
-                                "xyz": v["sensor"].xyz, "rpy": v["sensor"].rpy, "model": v["sensor"].model} for k, v in LIDARS.items()}
+                                "xyz": v["sensor"].xyz, "rpy": v["sensor"].rpy, "model": v["sensor"].model,
+                                "mount_check": getattr(v["rig"], "mount_check", None)} for k, v in LIDARS.items()}
         log("lidars", REPORT["lidars"])
     except Exception:
         REPORT["errors"].append({"lidar_setup": traceback.format_exc()})
@@ -630,6 +631,12 @@ def lidar_fetch(t):
                 pw = LS.to_world(sc.xyz, T)
                 st = LS.scan_stats(pw, tr[:2])
                 st.update({"stamp_ns": int(sc.stamp_ns), "frame_id": sc.frame_id})
+                if len(sc.xyz):
+                    rr = np.linalg.norm(sc.xyz, axis=1)
+                    el = np.degrees(np.arcsin(np.clip(sc.xyz[:, 2] / np.maximum(rr, 1e-9), -1, 1)))
+                    st.update({"elev_deg": [round(float(el.min()), 2), round(float(el.max()), 2)],
+                               "range_m": [round(float(rr.min()), 3), round(float(rr.max()), 3)],
+                               "t_span_ms": round(float(np.ptp(np.asarray(sc.t_offset_ns))) / 1e6, 2)})
                 L_["scans"] += 1; L_["points"] += st["n"]; L_["stats"].append(dict(st, t=round(t, 3)))
                 if L_["scans"] % 5 == 1 and len(pw):
                     L_["accum"].append(pw[:: max(1, len(pw) // 4000)])
