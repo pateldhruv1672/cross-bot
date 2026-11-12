@@ -816,14 +816,28 @@ def run_from_spout(ep, o=None, goal=None, side=None):
     if not r2.get("success"):
         return {"ok": False, "failure": "plan slide out: " + str(r2.get("status") or r2.get("error")), "arm": side}
     held_follow(ep, side, r2["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
-    tcp, _ = _tcp(ep, side); off = tcp - np.asarray(T.body_pose(ep.obj_path)["pos"])
-    spot = np.array([goal["xy"][0], goal["xy"][1], goal["z_base"] + 0.003]); place = spot + off; pre = place + np.array([0, 0, 0.06])
-    ep.phase = "carry"
-    r3 = carry_plan(side, ep.q(side).tolist(), {"pos": pre.tolist(), "quat": gq}, obs, osph, held(ep, o), _upright(ep, side), _other_held(ep, side))
-    if not r3.get("success"):
-        return {"ok": False, "failure": "plan carry: " + str(r3.get("status") or r3.get("error")), "arm": side}
+    tcp, _ = _tcp(ep, side); off0 = tcp - np.asarray(T.body_pose(ep.obj_path)["pos"]); p0 = T.body_pose(ep.obj_path)
+    spot = np.array([goal["xy"][0], goal["xy"][1], goal["z_base"] + 0.003])
+    # cup-reliability round 1: the placing tool yaw may differ from the reach-in yaw (axisymmetric cup): plan the carry
+    # AND the descend for each placing yaw before moving, first yaw = the previous behaviour (no re-yaw)
+    ep.phase = "carry"; why = []; r3 = r4 = None
+    for dd in PLACE_YAW_OFFSETS:
+        dy = math.radians(dd); gq_d = W.qmul(W.yaw_quat(dd), gq); off = _rot_z(off0, dy); place = spot + off; pre = place + np.array([0, 0, 0.06])
+        r3 = carry_plan(side, ep.q(side).tolist(), {"pos": pre.tolist(), "quat": gq_d}, obs, osph, held(ep, o), _upright(ep, side), _other_held(ep, side))
+        if not r3.get("success"):
+            why.append(f"carry {dd:+d}: " + str(r3.get("status") or r3.get("error"))); continue
+        cup_pre = pre - off; hm = _held_model(o, cup_pre.tolist(), W.qmul(W.yaw_quat(dd), p0["quat"]))
+        sup, con = place_contact(obs, goal["xy"], goal["z_base"], cup_pre)
+        r4 = pl.plan_waypoints(side=side, q_start=list(r3["traj"]["q"][-1]), waypoints=[{"pos": place.tolist(), "quat": gq_d}], obstacles=obs, other_spheres=osph,
+                               attach=dict(hm, support=sup, contact=con) if sup else hm, upright=_upright(ep, side), other_held=_other_held(ep, side))
+        if not r4.get("success"):
+            why.append(f"descend {dd:+d}: " + str(r4.get("status") or r4.get("error"))); continue
+        gq = gq_d; dt = _tool_axis({"yaw": math.atan2(dt[1], dt[0]) + dy}); break
+    else:
+        return {"ok": False, "failure": "plan carry/descend to the goal: " + "; ".join(why[:6]), "arm": side}
     held_follow(ep, side, r3["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
     ep.phase = "descend"
+    # re-plan the descend from the measured state (the carry was executed with tracking error); same attach rules
     r4 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": place.tolist(), "quat": gq}], obstacles=obs, other_spheres=osph,
                            attach=held_on(ep, o, obs, goal["xy"], goal["z_base"]), upright=_upright(ep, side), other_held=_other_held(ep, side))
     if not r4.get("success"):

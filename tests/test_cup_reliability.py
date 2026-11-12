@@ -179,3 +179,19 @@ def test_tray_collision_model_matches_the_authored_tray_and_supports_the_goal():
     rim_tops = {round(b["pos"][2] + b["dims"][2] / 2, 6) for b in obs[1:]}; assert rim_tops == {round(sc["fixtures"]["tray"]["pos"][2] + 0.018, 6)}
     src = (ROOT / "envs/tasks/coffee_station_task.py").read_text()
     assert "(L, W, 0.008)" in src and "0.012" in src            # authored floor 8 mm, rims 12 mm
+
+
+def test_retrieval_replaces_the_reach_in_yaw_when_the_handover_needs_it():
+    sc, geo = scene("spout_to_handover")
+    seen = {}
+    def grasp_ok(g):
+        seen.setdefault("pick", math.degrees(g["yaw"])); return True
+    def pose_ok(g, kw):        # handover pre-pose only reachable with the tool turned >= 50 deg from the reach-in yaw
+        return "pick" not in seen or abs(((yaw_of_quat_tool(g["quat"]) - seen["pick"]) + 180) % 360 - 180) >= 50 or g["pos"][2] > 1.05 and False
+    pl = FakePlanner(grasp_ok=grasp_ok, pose_ok=pose_ok); ns, ep, world = world_for("spout_to_handover", pl, sc, geo)
+    res = ns["run_from_spout"](ep)
+    assert res["ok"], res.get("failure")
+    carries = [c for c in pl.calls if c[0] == "plan_pose" and c[1]]
+    assert abs(((yaw_of_quat_tool(carries[-1][2]["quat"]) - seen["pick"]) + 180) % 360 - 180) >= 50
+    fails = [c for c in pl.calls if c[0] == "plan_pose" and not c[1]]
+    assert fails and abs(((yaw_of_quat_tool(fails[0][2]["quat"]) - seen["pick"]) + 180) % 360 - 180) < 1.0     # no re-yaw tried first
