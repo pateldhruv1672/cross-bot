@@ -1,0 +1,207 @@
+{
+ "version": 1,
+ "source": "tools/datagen/multitable_precheck.py --port 18751 --n 40 --seed 1 (cuRobo planner from datagen/multitable @1e7f80b code), docs/assets/multitable/layout_precheck_seed1.jsonl",
+ "candidates": 41,
+ "footprint_ok": 20,
+ "planner_feasible": 20,
+ "feasible_yaw_range_deg": [
+  -17.8,
+  17.0
+ ],
+ "rule": "footprint (incl. drip tray) on the table, >=0.20 m from both arm bases, off the nominal tray and stand clamp; arm A plans every button (pre-press + 6 mm stroke, as run_press) and the cup-slot side-grasp pose via a pre-slot pose (cup not modelled) from HOME with the other arm at HOME. Infeasible candidates are logged in the jsonl and never used.",
+ "selection": "L0 = canonical layout.yaml pose; L1-L7 hand-picked from planner-feasible candidates to spread machine yaw over -17.8..+17.0 deg and position over x -0.72..-0.60, y -0.095..+0.055",
+ "layouts": [
+  {
+   "id": "L0",
+   "pose": [
+    -0.72,
+    -0.036,
+    0.0
+   ],
+   "precheck": {
+    "footprint_ok": true,
+    "buttons_planned": [
+     "ground_coffee",
+     "hot_water_steam",
+     "one_cup",
+     "power",
+     "rinse",
+     "two_cups"
+    ],
+    "slot_planned_mix": [
+     0.8,
+     0.6
+    ],
+    "arm_a": "left"
+   }
+  },
+  {
+   "id": "L1",
+   "pose": [
+    -0.683,
+    0.055,
+    -17.8
+   ],
+   "precheck": {
+    "footprint_ok": true,
+    "buttons_planned": [
+     "ground_coffee",
+     "hot_water_steam",
+     "one_cup",
+     "power",
+     "rinse",
+     "two_cups"
+    ],
+    "slot_planned_mix": [
+     0.8,
+     0.6
+    ],
+    "arm_a": "left"
+   }
+  },
+  {
+   "id": "L2",
+   "pose": [
+    -0.601,
+    -0.072,
+    -12.2
+   ],
+   "precheck": {
+    "footprint_ok": true,
+    "buttons_planned": [
+     "ground_coffee",
+     "hot_water_steam",
+     "one_cup",
+     "power",
+     "rinse",
+     "two_cups"
+    ],
+    "slot_planned_mix": [
+     0.8,
+     0.6
+    ],
+    "arm_a": "left"
+   }
+  },
+  {
+   "id": "L3",
+   "pose": [
+    -0.651,
+    -0.093,
+    -6.2
+   ],
+   "precheck": {
+    "footprint_ok": true,
+    "buttons_planned": [
+     "ground_coffee",
+     "hot_water_steam",
+     "one_cup",
+     "power",
+     "rinse",
+     "two_cups"
+    ],
+    "slot_planned_mix": [
+     0.8,
+     0.6
+    ],
+    "arm_a": "left"
+   }
+  },
+  {
+   "id": "L4",
+   "pose": [
+    -0.682,
+    -0.095,
+    6.2
+   ],
+   "precheck": {
+    "footprint_ok": true,
+    "buttons_planned": [
+     "ground_coffee",
+     "hot_water_steam",
+     "one_cup",
+     "power",
+     "rinse",
+     "two_cups"
+    ],
+    "slot_planned_mix": [
+     0.8,
+     0.6
+    ],
+    "arm_a": "left"
+   }
+  },
+  {
+   "id": "L5",
+   "pose": [
+    -0.683,
+    -0.024,
+    12.7
+   ],
+   "precheck": {
+    "footprint_ok": true,
+    "buttons_planned": [
+     "ground_coffee",
+     "hot_water_steam",
+     "one_cup",
+     "power",
+     "rinse",
+     "two_cups"
+    ],
+    "slot_planned_mix": [
+     0.8,
+     0.6
+    ],
+    "arm_a": "left"
+   }
+  },
+  {
+   "id": "L6",
+   "pose": [
+    -0.669,
+    -0.069,
+    17.0
+   ],
+   "precheck": {
+    "footprint_ok": true,
+    "buttons_planned": [
+     "ground_coffee",
+     "hot_water_steam",
+     "one_cup",
+     "power",
+     "rinse",
+     "two_cups"
+    ],
+    "slot_planned_mix": [
+     0.7,
+     0.71
+    ],
+    "arm_a": "left"
+   }
+  },
+  {
+   "id": "L7",
+   "pose": [
+    -0.624,
+    0.042,
+    -1.4
+   ],
+   "precheck": {
+    "footprint_ok": true,
+    "buttons_planned": [
+     "ground_coffee",
+     "hot_water_steam",
+     "one_cup",
+     "power",
+     "rinse",
+     "two_cups"
+    ],
+    "slot_planned_mix": [
+     0.8,
+     0.6
+    ],
+    "arm_a": "left"
+   }
+  }
+ ]
+}

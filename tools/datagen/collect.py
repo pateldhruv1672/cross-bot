@@ -11,7 +11,8 @@ QA (crossbot/datagen/qa.py) decides what is training data.
 import argparse, json, math, os, sys, time, traceback
 from pathlib import Path
 ap = argparse.ArgumentParser()
-ap.add_argument("--task", required=True); ap.add_argument("--variant", required=True); ap.add_argument("--indices", default="0-4")
+MULTI = os.environ.get("CROSSBOT_MULTITABLE") == "1"     # imported by tools/datagen/multitable.py (several tables, one stage)
+ap.add_argument("--task", required=not MULTI); ap.add_argument("--variant", required=not MULTI); ap.add_argument("--indices", default="0-4")
 ap.add_argument("--out", default="runs/datagen/pilot"); ap.add_argument("--planner-host", default="127.0.0.1"); ap.add_argument("--port", type=int, default=18733)
 ap.add_argument("--fill", default="", help="asset cup fill variant override: empty|half|full (default: the task variant's fill)")
 ap.add_argument("--diagnostic", default="", help="lift_hold: side-grasp the cup, lift 50 mm, hold 3 s, put it back (no task success claim)")
@@ -19,8 +20,11 @@ ap.add_argument("--lid-only", action="store_true", help="handover_to_tray with a
 ap.add_argument("--then-tray", action="store_true", help="make_coffee: append arm B handover spot -> tray (serving workflow) in the same episode")
 ap.add_argument("--headless", action="store_true"); ap.add_argument("--max-attempts", type=int, default=3); ap.add_argument("--no-record", action="store_true")
 a, _ = ap.parse_known_args()
-from isaacsim import SimulationApp
-app = SimulationApp({"headless": a.headless, "width": 1280, "height": 720})
+if not MULTI:            # multitable.py owns the SimulationApp, the stage and the tables
+    from isaacsim import SimulationApp
+    app = SimulationApp({"headless": a.headless, "width": 1280, "height": 720})
+else:
+    app = None
 import numpy as np, omni.usd, omni.timeline
 from pxr import UsdGeom
 ROOT = Path(__file__).resolve().parents[2]; sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / "tools" / "envs"))
@@ -49,11 +53,26 @@ class TrackingError(RuntimeError):
 HOME = np.array([0.0, -0.6, 0.0, 1.0, 0.0, 1.6, 0.0])
 QX = None
 
-cfg = config.load(); S = randomize.SceneSampler(cfg); geo = S.geo; geo["stand"] = cs.stand_pose(scene.SETUP)
+# Per-table context. Single station: built here. MULTI: tools/datagen/multitable.py builds one context per table (geo with
+# that table's machine pose, CoffeeStationTask under /World/envs/env_<i>, its rigs) and installs it into these module
+# globals before it resumes that table's expert (cooperative scheduling: exactly one expert runs at a time).
+ENV_OFFSET = np.zeros(3)          # world translation of the current table's station frame (single station: 0)
+_MT_YIELD = None                  # MULTI: hands control back to the scheduler, which steps physics once for all tables
+
+
+def _make_ctl(path):
+    return C.ArmController(Articulation(path), XformPrim(f"{path}/gripper/xarm_gripper_base_link"))
+
+
+cfg = config.load()
 stage = omni.usd.get_context().get_stage()
-T = CoffeeStationTask(stage); arms = T.build(geo)
-rigs = {n: D435iRig(stage, f"{pp}/d435i_{n}", pos, q, fps=REC_HZ, seed=100 + i) for i, (n, (pp, pos, q)) in enumerate(scene.camera_poses().items())}
-rig_nominal = {n: (pos, q) for n, (pp, pos, q) in scene.camera_poses().items()}
+if not MULTI:
+    S = randomize.SceneSampler(cfg); geo = S.geo; geo["stand"] = cs.stand_pose(scene.SETUP)
+    T = CoffeeStationTask(stage); arms = T.build(geo)
+    rigs = {n: D435iRig(stage, f"{pp}/d435i_{n}", pos, q, fps=REC_HZ, seed=100 + i) for i, (n, (pp, pos, q)) in enumerate(scene.camera_poses().items())}
+    rig_nominal = {n: (pos, q) for n, (pp, pos, q) in scene.camera_poses().items()}
+else:
+    S = geo = T = arms = rigs = rig_nominal = None
 tl = omni.timeline.get_timeline_interface()
 pl = Planner(a.port, a.planner_host)
 from crossbot.datagen.objects import asset_config as _asset_config
@@ -61,7 +80,7 @@ ACFG = _asset_config("D00864")
 HELD_SLOTS = int(pl.attach_slots())                      # live planner capacity (configs: 32 since round 6)
 HELD_LAYOUT = HS.layout_for_slots(HELD_SLOTS)            # 30-sphere profile model with 32 slots; fails closed below 16
 lo, hi = (int(x) for x in a.indices.split("-"))
-VARIANTS = [v.strip() for v in a.variant.split(",") if v.strip()]     # comma list: several variants in one Isaac session
+VARIANTS = [v.strip() for v in (a.variant or "").split(",") if v.strip()]     # comma list: several variants in one Isaac session
 jobs = [j for j in config.jobs(cfg) if j.task == a.task and j.variant in VARIANTS and lo <= j.index <= hi]
 OUT = (ROOT / a.out).resolve(); OUT.mkdir(parents=True, exist_ok=True)
 
@@ -73,19 +92,19 @@ def T_of(path, optical):
     if optical:
         q = q * Gf.Quatd(0, Gf.Vec3d(1, 0, 0))
     q = q.GetNormalized(); R = np.array(Gf.Matrix3d(q).GetTranspose())
-    M4 = np.eye(4); M4[:3, :3] = R; M4[:3, 3] = t; return M4
+    M4 = np.eye(4); M4[:3, :3] = R; M4[:3, 3] = t - ENV_OFFSET; return M4      # station frame (tables are only translated)
 
 
 class Episode:
     """Physics stepping + 15 Hz recording + bookkeeping for one attempt."""
     def __init__(self, job, sc, writer):
         self.job, self.sc, self.w = job, sc, writer
-        self.ctl = {s: C.ArmController(Articulation(p), XformPrim(f"{p}/gripper/xarm_gripper_base_link")) for s, p in arms.items()}
+        self.ctl = {s: _make_ctl(p) for s, p in arms.items()}
         self.tgt = {s: (HOME.copy(), C.GRIPPER_OPEN) for s in self.ctl}
         self.k = 0; self.t0 = time.time(); self.track = []; self.grip_closed = []; self.events = []; self.phase = "start"
-        self.obj_path = f"/World/Task/{sc['objects'][0]['id']}" if sc["objects"] else None
+        self.obj_path = f"{T.task_path}/{sc['objects'][0]['id']}" if sc["objects"] else None
         lid = next((o for o in sc["objects"] if o.get("role") == "lid"), None)
-        self.lid = lid; self.lid_path = f"/World/Task/{lid['id']}" if lid else None
+        self.lid = lid; self.lid_path = f"{T.task_path}/{lid['id']}" if lid else None
         self.lid_state = "staged" if lid else None; self.acting = None; self.serving = None; self.chain_stage = None
         a0 = (sc["objects"][0].get("asset") or {}) if sc["objects"] else {}
         self.fill_fraction = a0.get("fillFraction"); self.fill_ml = a0.get("liquid_volume_ml")
@@ -102,7 +121,11 @@ class Episode:
         for _ in range(n):
             for s, (q, g) in self.tgt.items():
                 self.ctl[s].apply(q, g)
-            SimulationManager.step(steps=1); self.k += 1
+            if MULTI:
+                _MT_YIELD()       # the scheduler steps physics once for every table (and renders on record ticks)
+            else:
+                SimulationManager.step(steps=1)
+            self.k += 1
             if self.tilt_guard.active and self.obj_path and self.k % 2 == 0:      # measured cup acceleration at 60 Hz
                 self.accel.update(self.k / PHYS_HZ, T.body_pose(self.obj_path)["pos"], self.phase)
             if self.k % SUB == 0:
@@ -124,7 +147,8 @@ class Episode:
         self.grip_closed.append(any(g > 0.2 for (_, g) in self.tgt.values()))
         if self.w is None:
             return
-        RenderingManager.render()
+        if not MULTI:             # MULTI: the scheduler rendered once for all tables after this physics step
+            RenderingManager.render()
         frames = {}; Tc = {}
         for n, rg in rigs.items():
             raw = rg.fetch()
@@ -306,7 +330,7 @@ def _press_line_hits(p, n, offsets=((0, 0), (0, 0.005), (0, -0.005), (0.005, 0),
     side = np.cross(n, [0.0, 0.0, 1.0]); side = side / (np.linalg.norm(side) + 1e-9); up = np.array([0.0, 0.0, 1.0])
     out = []
     for a, b_ in offsets:
-        o = p + n * 0.06 + side * a + up * b_
+        o = p + n * 0.06 + side * a + up * b_ + ENV_OFFSET       # raycasts are in the world frame
         h = q.raycast_closest(carb_float3(o), carb_float3(-n), 0.12)
         out.append({"off_mm": [a * 1000, b_ * 1000], "hit": h.get("hit"), "collider": h.get("collision", "")[-60:],
                     "behind_cap_surface_mm": round((h.get("distance", 0.0) - 0.06) * 1000, 2) if h.get("hit") else None})
@@ -1198,81 +1222,93 @@ def run_expert(ep):
     return run_pick_place(ep)
 
 
-summary = []
-for job in jobs:
-    for att in range(a.max_attempts):
-        j = config.Job(job.task, job.variant, job.index, job.split, attempt=att)
-        sc = S.sample(j)
-        if "error" in sc:
-            summary.append({"episode": j.name, "ok": False, "failure": "sampler: " + sc["error"], "recorded": False}); continue
-        if j.variant == "make_coffee" and sc["objects"] and (sc["objects"][0].get("asset") or {}).get("part") == "cup" and not a.fill:
-            from crossbot.datagen import objects as OBJ
-            OBJ.set_fill(sc["objects"][0], "dynamic")      # starts empty, fills while the machine brews (Episode.update_brew_fill)
-        if a.fill:
-            from crossbot.datagen import objects as OBJ
-            for o_ in sc["objects"]:
-                if (o_.get("asset") or {}).get("part") == "cup" and o_["role"] == "target":
-                    OBJ.set_fill(o_, a.fill)
-        tl.stop(); app.update()
-        T.reset(sc, {n: rg.path for n, rg in rigs.items()}, rig_nominal)
-        tl.play(); app.update(); app.update()
-        meta = {"source": "sim/isaac-6/curobo-expert", "robot": "xarm7_bimanual", "record_hz": REC_HZ, "calibration_id": "sim-nominal",
-                "arms": {s: {"base": geo["arm_bases"][s], "gripper": "xarm_gripper"} for s in arms},
-                "cameras": {n: {"K_color": RIG_K["color"], "K_depth": RIG_K["depth"], "size": [848, 480]} for n in rigs},
-                "task": j.task, "variant": j.variant, "index": j.index, "attempt": att, "split": j.split, "seed": j.seed,
-                "instruction": sc["instruction"], "scene": sc, "expert": "curobo-0.9.0 plan_grasp/plan_pose/plan_waypoints",
-                "physics_hz": PHYS_HZ, "machine_pose": geo["machine"], "machine_override": geo.get("machine_override", False), "station": randomize.setup_fingerprint(), "render_lag_frames": "unmeasured (explicit render after each physics step at record time)",
-                "target_source": "privileged", "collision_world_source": "authored_mesh_boxes", "expert_type": "curobo_scripted",
-                "excluded_from_training": True, "purpose": "pilot (privileged scripted expert; not a deployment input)"}
-        tgt = sc["objects"][0] if sc["objects"] else {}
-        if tgt.get("asset"):
-            lid_o = next((o for o in sc["objects"] if o.get("role") == "lid"), None)
-            meta["cup_asset"] = dict(tgt["asset"], object_id=tgt["id"], lid_initial_state=("staged_on_table" if lid_o else "no_lid_in_scene"))
-            if tgt["asset"].get("fill") == "dynamic":
-                meta["cup_asset"]["brew_fill_model"] = {"target_fraction": BREW_TARGET_FRACTION, "profile": "linear in brew progress",
-                                                        "requires": "cup upright within 15 mm / 10 mm of the outlet target", "source": "sim_payload_brew_ramp",
-                                                        "model": ACFG["liquid_model"]}
-            if lid_o:
-                meta["lid_asset"] = dict(lid_o["asset"], object_id=lid_o["id"], retention_model="gravity slip fit from the scanned flange (no snap)",
-                                         seated_tolerance=LID_SEAT_TOL)
-                meta["requires_lid"] = True
-            meta["object_generation"] = "pinned_scanned_asset_v1 (D00864 open cup)"
-        else:
-            meta["object_generation"] = "procedural_v0 (" + str(tgt.get("family")) + ")"
-        if a.diagnostic:
-            meta.update({"diagnostic": a.diagnostic, "purpose": "diagnostic (no task success claim)", "excluded_from_training": True})
-        if j.variant == "make_coffee" and a.then_tray:
-            meta["chain_extension"] = "arm B handover_spot -> tray appended in the same episode (serving workflow); instruction unchanged"
-        ep_name = j.name + (f"__{a.diagnostic}" if a.diagnostic else "") + (f"_{a.fill}" if a.fill else "")
-        w = None if a.no_record else EpisodeWriter(str(OUT), ep_name, meta)
-        ep = Episode(j, sc, w)
-        for s in ep.ctl:      # start at home without a 4 s settle: write joint state + targets, then settle 0.25 s
-            c = ep.ctl[s]; full = c.q().copy(); full[c.arm_idx] = HOME; full[c.grip_idx] = 0.0
-            c.a.set_dof_positions(full.reshape(1, -1)); c.a.set_dof_position_targets(full.reshape(1, -1))
-        # warm-up: the first frames after a reset are stale (previous episode) or uninitialised noise (pilot_v1 step 0);
-        # settle and flush the render products before the recorder starts
-        wr, ep.w = ep.w, None
-        ep.phase = "settle_start"; ep.step(30)
-        for _ in range(4):
-            RenderingManager.render(); [rg.fetch() for rg in rigs.values()]
-        ep.w = wr
-        t0 = time.time()
-        try:
-            res = run_expert(ep)
-        except Exception as e:
-            res = {"ok": False, "failure": "exception: " + repr(e), "trace": traceback.format_exc()[-1500:]}
-        res.update({"episode": j.name, "attempt": att, "sim_s": round(ep.k / PHYS_HZ, 2), "wall_s": round(time.time() - t0, 1), "frames": len(ep.track), "recorded": w is not None})
-        res["held_cup_accel"] = ep.accel.summary()        # spill proxy valid only if the measured peak stays within its budget
-        if w is not None:
-            extra_man = {"serving": ep.serving} if ep.lid_path else None
-            if ep.lid_path and ep.serving is None:     # lid stage not reached or failed before release: explicit failure record
-                extra_man = {"serving": LIDM.serving_manifest(False, {"reached_release": False, "lid_state": ep.lid_state})}
-            man = w.close("success" if res["ok"] else "failure", success=res["ok"], failure_mode=res.get("failure"), notes=json.dumps({k: v for k, v in res.items() if k != "trace"}, default=str)[:2000],
-                          extra_manifest=extra_man)
-            res["bytes"] = man["total_bytes"]
-        print("EPISODE", json.dumps(res, default=str)[:1500], flush=True); summary.append(res)
-        if res["ok"]:
-            break
-(OUT / f"summary_{a.task}_{a.variant.replace(',', '+')}_{a.indices}{'_' + a.diagnostic if a.diagnostic else ''}{'_' + a.fill if a.fill else ''}.json").write_text(json.dumps(summary, indent=1, default=str))
-print("COLLECT_DONE", json.dumps({"attempts": len(summary), "ok": sum(1 for s in summary if s.get("ok"))}), flush=True)
-tl.stop(); app.close() if False else os._exit(0)
+
+def episode_meta(j, att, sc):
+    """Episode meta (crossbot-episode/v1) for job j / attempt att on the CURRENT table context (shared by multitable.py)."""
+    meta = {"source": "sim/isaac-6/curobo-expert", "robot": "xarm7_bimanual", "record_hz": REC_HZ, "calibration_id": "sim-nominal",
+            "arms": {s: {"base": geo["arm_bases"][s], "gripper": "xarm_gripper"} for s in arms},
+            "cameras": {n: {"K_color": RIG_K["color"], "K_depth": RIG_K["depth"], "size": [848, 480]} for n in rigs},
+            "task": j.task, "variant": j.variant, "index": j.index, "attempt": att, "split": j.split, "seed": j.seed,
+            "instruction": sc["instruction"], "scene": sc, "expert": "curobo-0.9.0 plan_grasp/plan_pose/plan_waypoints",
+            "physics_hz": PHYS_HZ, "machine_pose": geo["machine"], "machine_override": geo.get("machine_override", False), "station": randomize.setup_fingerprint(), "render_lag_frames": "unmeasured (explicit render after each physics step at record time)",
+            "target_source": "privileged", "collision_world_source": "authored_mesh_boxes", "expert_type": "curobo_scripted",
+            "excluded_from_training": True, "purpose": "pilot (privileged scripted expert; not a deployment input)"}
+    tgt = sc["objects"][0] if sc["objects"] else {}
+    if tgt.get("asset"):
+        lid_o = next((o for o in sc["objects"] if o.get("role") == "lid"), None)
+        meta["cup_asset"] = dict(tgt["asset"], object_id=tgt["id"], lid_initial_state=("staged_on_table" if lid_o else "no_lid_in_scene"))
+        if tgt["asset"].get("fill") == "dynamic":
+            meta["cup_asset"]["brew_fill_model"] = {"target_fraction": BREW_TARGET_FRACTION, "profile": "linear in brew progress",
+                                                    "requires": "cup upright within 15 mm / 10 mm of the outlet target", "source": "sim_payload_brew_ramp",
+                                                    "model": ACFG["liquid_model"]}
+        if lid_o:
+            meta["lid_asset"] = dict(lid_o["asset"], object_id=lid_o["id"], retention_model="gravity slip fit from the scanned flange (no snap)",
+                                     seated_tolerance=LID_SEAT_TOL)
+            meta["requires_lid"] = True
+        meta["object_generation"] = "pinned_scanned_asset_v1 (D00864 open cup)"
+    else:
+        meta["object_generation"] = "procedural_v0 (" + str(tgt.get("family")) + ")"
+    if a.diagnostic:
+        meta.update({"diagnostic": a.diagnostic, "purpose": "diagnostic (no task success claim)", "excluded_from_training": True})
+    if j.variant == "make_coffee" and a.then_tray:
+        meta["chain_extension"] = "arm B handover_spot -> tray appended in the same episode (serving workflow); instruction unchanged"
+    return meta
+
+
+def _main():
+    summary = []
+    for job in jobs:
+        for att in range(a.max_attempts):
+            j = config.Job(job.task, job.variant, job.index, job.split, attempt=att)
+            sc = S.sample(j)
+            if "error" in sc:
+                summary.append({"episode": j.name, "ok": False, "failure": "sampler: " + sc["error"], "recorded": False}); continue
+            if j.variant == "make_coffee" and sc["objects"] and (sc["objects"][0].get("asset") or {}).get("part") == "cup" and not a.fill:
+                from crossbot.datagen import objects as OBJ
+                OBJ.set_fill(sc["objects"][0], "dynamic")      # starts empty, fills while the machine brews (Episode.update_brew_fill)
+            if a.fill:
+                from crossbot.datagen import objects as OBJ
+                for o_ in sc["objects"]:
+                    if (o_.get("asset") or {}).get("part") == "cup" and o_["role"] == "target":
+                        OBJ.set_fill(o_, a.fill)
+            tl.stop(); app.update()
+            T.reset(sc, {n: rg.path for n, rg in rigs.items()}, rig_nominal)
+            tl.play(); app.update(); app.update()
+            meta = episode_meta(j, att, sc)
+            ep_name = j.name + (f"__{a.diagnostic}" if a.diagnostic else "") + (f"_{a.fill}" if a.fill else "")
+            w = None if a.no_record else EpisodeWriter(str(OUT), ep_name, meta)
+            ep = Episode(j, sc, w)
+            for s in ep.ctl:      # start at home without a 4 s settle: write joint state + targets, then settle 0.25 s
+                c = ep.ctl[s]; full = c.q().copy(); full[c.arm_idx] = HOME; full[c.grip_idx] = 0.0
+                c.a.set_dof_positions(full.reshape(1, -1)); c.a.set_dof_position_targets(full.reshape(1, -1))
+            # warm-up: the first frames after a reset are stale (previous episode) or uninitialised noise (pilot_v1 step 0);
+            # settle and flush the render products before the recorder starts
+            wr, ep.w = ep.w, None
+            ep.phase = "settle_start"; ep.step(30)
+            for _ in range(4):
+                RenderingManager.render(); [rg.fetch() for rg in rigs.values()]
+            ep.w = wr
+            t0 = time.time()
+            try:
+                res = run_expert(ep)
+            except Exception as e:
+                res = {"ok": False, "failure": "exception: " + repr(e), "trace": traceback.format_exc()[-1500:]}
+            res.update({"episode": j.name, "attempt": att, "sim_s": round(ep.k / PHYS_HZ, 2), "wall_s": round(time.time() - t0, 1), "frames": len(ep.track), "recorded": w is not None})
+            res["held_cup_accel"] = ep.accel.summary()        # spill proxy valid only if the measured peak stays within its budget
+            if w is not None:
+                extra_man = {"serving": ep.serving} if ep.lid_path else None
+                if ep.lid_path and ep.serving is None:     # lid stage not reached or failed before release: explicit failure record
+                    extra_man = {"serving": LIDM.serving_manifest(False, {"reached_release": False, "lid_state": ep.lid_state})}
+                man = w.close("success" if res["ok"] else "failure", success=res["ok"], failure_mode=res.get("failure"), notes=json.dumps({k: v for k, v in res.items() if k != "trace"}, default=str)[:2000],
+                              extra_manifest=extra_man)
+                res["bytes"] = man["total_bytes"]
+            print("EPISODE", json.dumps(res, default=str)[:1500], flush=True); summary.append(res)
+            if res["ok"]:
+                break
+    (OUT / f"summary_{a.task}_{a.variant.replace(',', '+')}_{a.indices}{'_' + a.diagnostic if a.diagnostic else ''}{'_' + a.fill if a.fill else ''}.json").write_text(json.dumps(summary, indent=1, default=str))
+    print("COLLECT_DONE", json.dumps({"attempts": len(summary), "ok": sum(1 for s in summary if s.get("ok"))}), flush=True)
+    tl.stop(); app.close() if False else os._exit(0)
+
+
+if not MULTI:
+    _main()
