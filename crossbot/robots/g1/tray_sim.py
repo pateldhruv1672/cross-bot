@@ -77,11 +77,14 @@ p.add_argument("--release-squat", type=float, default=0.0,
                     "of dev24); abort to hold on contact after 10 mm, pelvis drift > 10 mm, torso pitch change > 3 deg or "
                     "tray motion > 2 mm; step back at the lowered height only if release_plan.release_clear AND "
                     "tray.hands_clear pass on the measured state; rise after the retreat. 0 = off")
-p.add_argument("--release-unload", choices=["planned", "servo"], default="planned",
+p.add_argument("--release-unload", choices=["planned", "servo", "servo_tilt"], default="planned",
                help="planned = dev24/dev25 unload to the planned pose 5 mm under the floor; servo = tray.UnloadServo: "
                     "lower the hands along the measured tray -z until measured contact <= 0.5 N for 0.2 s, then 3 mm more "
                     "(max 15 mm travel; abort/hold on rising contact, tray motion, missing or stale data). With servo the "
-                    "squat starts only after a measured separation and any re-contact aborts it (strict)")
+                    "squat starts only after a measured separation and any re-contact aborts it (strict). servo_tilt = the same servo, but each tick the wrist target is the fingertip-first "
+                    "tray-frame pose tray.tilt_unload_target (descent + 0.4 deg/mm to 6 mm then 1.2 deg/mm about z x "
+                    "finger dir), re-expressed in the torso frame with the current tray pose, full-pose IK guarded by "
+                    "tray.tilt_ik_guard")
 p.add_argument("--payload-ab", action="store_true",
                help="A/B: every seed twice, once with rigid_half + centre (dev22 model) and once with --payload-split/--payload-com")
 p.add_argument("--place-d", type=float, default=0.5, help="place: destination stand this far beyond the pick stand (m)")
@@ -888,7 +891,7 @@ def control(e, t):
                         e["phase"], e["t_ph"] = "p_unload", t
                     else:
                         e["phase"], e["t_ph"] = "p_out", t
-            elif ph == "p_unload" and args.release_unload == "servo" and "unload_servo" not in e:
+            elif ph == "p_unload" and args.release_unload in ("servo", "servo_tilt") and "unload_servo" not in e:
                 # contact-servoed unload: lower both wrists along the MEASURED tray -z until the measured contact clears
                 # step 1 (1 s): remove the COMMANDED grasp preload (the press offset is our own command, not a measurement):
                 # ramp from the place grasp (pressing up by --preload) to the nominal place grasp. Tray motion is checked.
@@ -911,13 +914,40 @@ def control(e, t):
                     e["W_unload0"] = {s_: ctrl.ik[s_].fk(e["q_unload"][s_]) for s_ in e["q_unload"]}
                     _lc = e.get("last_contact") or {}
                     print("UNLOAD_SERVO_START", e["k"], {s_: round(float(np.linalg.norm(_lc[s_])), 2) for s_ in _lc}, flush=True)
-            elif ph == "p_unload" and args.release_unload == "servo":
+                    if args.release_unload == "servo_tilt":
+                        # start pose and finger direction in the TRAY frame (tray pose privileged; finger links from the
+                        # sim link poses = FK of the measured joints)
+                        Ti_t = np.linalg.inv(T_torso_tray_meas); e["W0_tray"] = {}; e["tilt_axis"] = {}; e["tilt_log"] = []
+                        Tti = np.linalg.inv(T_tray)
+                        for s_ in ("left", "right"):
+                            e["W0_tray"][s_] = Ti_t @ ctrl.ik[s_].fk(e["q_nom"][s_])
+                            tips = [n for n in e["L"] if n.lower().startswith(s_ + "_") and ("index_distal" in n.lower() or "middle_distal" in n.lower())]
+                            pw = (Tti @ link_T(lt, e["L"][f"{s_}_wrist_yaw_link"]))[:3, 3]
+                            pt = np.mean([(Tti @ link_T(lt, e["L"][n]))[:3, 3] for n in tips], axis=0)
+                            e["tilt_axis"][s_] = TR.tilt_axis(pt[:2] - pw[:2])
+                            e["tilt_finger_dir"] = {**e.get("tilt_finger_dir", {}), s_: np.round((pt[:2] - pw[:2]) / np.linalg.norm(pt[:2] - pw[:2]), 3).tolist()}
+                        print("TILT_SETUP", e["k"], e["tilt_finger_dir"], {s_: np.round(e["tilt_axis"][s_], 3).tolist() for s_ in e["tilt_axis"]}, flush=True)
+            elif ph == "p_unload" and args.release_unload in ("servo", "servo_tilt"):
                 lc_ = e.get("last_contact") if e.get("cv") is not None else None
                 st_u, dz, why_u = e["unload_servo"].step(t, lc_, e.get("last_contact_t", float("nan")),
                                                          float(np.linalg.norm(T_tray[:3, 3] - e["tray0_unload"])))
                 fm_ = TR._fmax(lc_) if lc_ else None
                 e["unload_log"].append([round(t, 2), st_u, round(1000 * e["unload_dz"], 2), None if fm_ is None else round(fm_, 2)])
-                if dz > 0:
+                if args.release_unload == "servo_tilt":
+                    e["unload_dz"] += dz
+                    tl_ = [round(t, 2), round(1000 * e["unload_dz"], 2), round(TR.tilt_angle_deg(1000 * e["unload_dz"]), 2)]
+                    for s_ in ("left", "right"):
+                        Wt_ = T_torso_tray_meas @ TR.tilt_unload_target(e["W0_tray"][s_], e["unload_dz"], e["tilt_axis"][s_])
+                        q_, inf_ = ctrl.ik[s_].solve(Wt_, q0=e["q_unload"][s_], iters=200, rot_weight=2.0)
+                        g_ = TR.tilt_ik_guard(inf_, e["q_unload"][s_], q_, ctrl.ik[s_].lo, ctrl.ik[s_].hi)
+                        tl_ += [round(1000 * inf_["pos_err"], 3), round(float(np.degrees(inf_["rot_err"])), 3),
+                                round(float(np.max(np.abs(q_ - e["q_unload"][s_]))), 4)]
+                        if g_ is not None:
+                            st_u, why_u = "abort", f"{s_} {g_} at unload {e['unload_dz'] * 1000:.1f} mm"
+                            break
+                        e["q_unload"][s_] = q_
+                    e["tilt_log"].append(tl_)
+                elif dz > 0:
                     e["unload_dz"] += dz
                     zt_ = T_torso_tray_meas[:3, 2]
                     for s_ in ("left", "right"):
@@ -961,7 +991,7 @@ def control(e, t):
                 qs = e["q_unload"]
                 H0 = 0.74; s0 = e["squat0"]
                 if "squat_mon" not in e:
-                    e["squat_mon"] = TR.SquatMonitor(float(tr[2]), t, args.release_squat, strict=args.release_unload == "servo")
+                    e["squat_mon"] = TR.SquatMonitor(float(tr[2]), t, args.release_squat, strict=args.release_unload in ("servo", "servo_tilt"))
                     e["squat_cmd"] = 0.0; e["squat_t"] = t
                 mon = e["squat_mon"]
                 e["squat_cmd"] = min(e["squat_cmd"] + 0.05 * max(0.0, t - e["squat_t"]), mon.command(float(tr[2]))); e["squat_t"] = t
@@ -1455,7 +1485,8 @@ def metrics(e):
 def place_metrics(e):
     """Final state after release + retreat, against the destination fixture (privileged evaluation)."""
     fin_ph = e.get("phase_final") or e["phase"]
-    rel_info = {"release_log": e.get("release_log"), "retreat_blocked": e.get("retreat_blocked"), "squat_log": e.get("squat_log"), "unload_log": e.get("unload_log"),
+    rel_info = {"release_log": e.get("release_log"), "retreat_blocked": e.get("retreat_blocked"), "squat_log": e.get("squat_log"), "unload_log": e.get("unload_log"), "tilt_log": e.get("tilt_log"),
+                "tilt_finger_dir": e.get("tilt_finger_dir"),
                 "retreat_stopped": e.get("retreat_stopped"), "lift_trim": e.get("lift_trim"), "final_phase": fin_ph}
     if e["phase"] not in ("placed_done", "p_stand", "p_retreat"):
         return {"done": False, "phase": e["phase"], **rel_info}

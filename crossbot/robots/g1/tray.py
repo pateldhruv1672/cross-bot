@@ -587,3 +587,64 @@ class UnloadServo:
             return "abort", 0.0, f"no separation after {self.travel * 1000:.1f} mm of unload travel ({fmax:.2f} N)"
         self.travel += step
         return "lower", step, None
+
+
+# ---- fingertip-first, orientation-locked unload (option 1; offline analysis docs/ROBOT_G1_TRAY.md "Option 1 offline") ----
+TILT_PROFILE = {"rate1_deg_per_mm": 0.4, "rate2_deg_per_mm": 1.2, "knee_mm": 6.0}
+TILT_IK_LIMITS = {"pos_m": 0.002, "rot_deg": 0.5, "jump_rad": 0.05, "limit_margin_rad": 0.02}
+
+
+def tilt_angle_deg(d_mm: float, profile: dict = TILT_PROFILE) -> float:
+    """Fingertip-down rotation (deg) after d_mm of unload travel: rate1 up to knee_mm, then rate2."""
+    d = max(0.0, float(d_mm)); k = profile["knee_mm"]
+    return profile["rate1_deg_per_mm"] * min(d, k) + profile["rate2_deg_per_mm"] * max(0.0, d - k)
+
+
+def tilt_axis(finger_dir_xy) -> np.ndarray:
+    """Horizontal axis z x f (tray frame) for the measured finger direction f; a positive rotation about it lowers the
+    points that lie along +f from the pivot (the fingertips)."""
+    f = np.array([float(finger_dir_xy[0]), float(finger_dir_xy[1]), 0.0])
+    n = float(np.linalg.norm(f))
+    if not np.isfinite(n) or n < 1e-6:
+        raise ValueError("finger direction must be a finite, non-zero horizontal vector")
+    a = np.cross([0.0, 0.0, 1.0], f / n)
+    return a / np.linalg.norm(a)
+
+
+def _axis_rot(axis, ang):
+    a = np.asarray(axis, float); a = a / np.linalg.norm(a); K = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]])
+    return np.eye(3) + np.sin(ang) * K + (1 - np.cos(ang)) * (K @ K)
+
+
+def tilt_unload_target(W0_tray: np.ndarray, d_m: float, axis, profile: dict = TILT_PROFILE) -> np.ndarray:
+    """Wrist target in the TRAY frame after d_m of unload travel: the start pose W0_tray lowered by d_m along tray -z and
+    rotated fingertip-down by tilt_angle_deg(d) about `axis` through the wrist origin. The caller re-expresses it in the
+    torso frame every tick with the current tray pose, so torso pitch relative to the tray does not tilt the hand."""
+    W = np.array(W0_tray, float).copy()
+    R = _axis_rot(axis, np.radians(tilt_angle_deg(1000.0 * d_m, profile)))
+    W[:3, :3] = R @ W[:3, :3]; W[:3, 3] = W[:3, 3] - np.array([0.0, 0.0, float(d_m)])
+    return W
+
+
+def tilt_ik_guard(info: dict, q_prev, q_new, lo, hi, limits: dict = TILT_IK_LIMITS) -> Optional[str]:
+    """Abort reason for one full-pose IK step of the tilt unload (None = ok): position error, ORIENTATION error,
+    per-tick joint jump and joint-limit margin. Missing or non-finite values abort."""
+    try:
+        pe, re_ = float(info["pos_err"]), float(info["rot_err"])
+        qp, qn, lo_, hi_ = (np.asarray(x, float) for x in (q_prev, q_new, lo, hi))
+    except (KeyError, TypeError, ValueError):
+        return "missing IK result"
+    if not (np.isfinite(pe) and np.isfinite(re_) and np.all(np.isfinite(qp)) and np.all(np.isfinite(qn))):
+        return "non-finite IK result"
+    L = limits
+    if pe > L["pos_m"]:
+        return f"IK position error {pe * 1000:.2f} mm > {L['pos_m'] * 1000:.0f} mm"
+    if np.degrees(re_) > L["rot_deg"]:
+        return f"IK orientation error {np.degrees(re_):.2f} deg > {L['rot_deg']} deg"
+    jump = float(np.max(np.abs(qn - qp)))
+    if jump > L["jump_rad"]:
+        return f"joint jump {jump:.3f} rad > {L['jump_rad']} rad"
+    margin = float(min(np.min(qn - lo_), np.min(hi_ - qn)))
+    if margin < L["limit_margin_rad"]:
+        return f"joint-limit margin {margin:.3f} rad < {L['limit_margin_rad']} rad"
+    return None
