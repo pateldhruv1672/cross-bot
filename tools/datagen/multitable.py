@@ -142,6 +142,19 @@ for i in range(a.tables):
     xf.AddTranslateOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Vec3d(*map(float, off)))
     geo = MT.table_geometry(*lay["pose"]); geo["stand"] = cs.stand_pose(SETUP)
     T = CoffeeStationTask(stage, root=root, offset=off, shared=(i == 0)); arms = T.build(geo)
+    # The pinned D00154 SimReady USD carries its own /World/physicsScene and an articulation root (/World/part_00); its
+    # default prim is /World, so every referenced machine adds a second physics scene ("Physics scenes stepping is not
+    # the same", GPU broadphase errors) and a nested articulation root inside the machine articulation. With 8 tables
+    # that is 8 stray scenes. Deactivate the stray scenes and drop the nested roots (multitable only; logged in meta).
+    from pxr import Usd, UsdPhysics
+    stray = [p for p in Usd.PrimRange(stage.GetPrimAtPath(T.machine_path)) if p.IsA(UsdPhysics.Scene)]
+    nested = [p for p in Usd.PrimRange(stage.GetPrimAtPath(T.machine_path)) if p.HasAPI(UsdPhysics.ArticulationRootAPI) and p.GetPath() != stage.GetPrimAtPath(T.machine_path + "/asset").GetPath()]
+    for p in stray:
+        p.SetActive(False)
+    for p in nested:
+        p.RemoveAPI(UsdPhysics.ArticulationRootAPI)
+    ASSET_FIXES = {"deactivated_stray_physics_scenes": [str(p.GetPath()).replace(root, "<env>") for p in stray],
+                   "removed_nested_articulation_roots": [str(p.GetPath()).replace(root, "<env>") for p in nested]}
     cps = scene.camera_poses(root)
     rigs = {} if a.no_rigs else {n: D435iRig(stage, f"{pp}/d435i_{n}", pos, q, fps=CL.REC_HZ, seed=1000 + 10 * i + k) for k, (n, (pp, pos, q)) in enumerate(cps.items())}
     c = Ctx(); c.i = i; c.root = root; c.offset = off; c.layout = lay; c.geo = geo; c.T = T; c.arms = arms; c.rigs = rigs
@@ -178,7 +191,7 @@ if not a.headless:
         log("viewport_error", error=repr(ex))
 for _ in range(10):
     app.update()
-log("built", tables=a.tables, s=round(time.time() - t_build, 1), offsets=offsets, layouts=[l["id"] for l in layouts], code=CODE, mem=meminfo(),
+log("built", asset_fixes=ASSET_FIXES, tables=a.tables, s=round(time.time() - t_build, 1), offsets=offsets, layouts=[l["id"] for l in layouts], code=CODE, mem=meminfo(),
     rigs=sum(len(c.rigs) for c in ctxs), render_cameras=3 * sum(len(c.rigs) for c in ctxs))
 
 tl = omni.timeline.get_timeline_interface()
@@ -388,7 +401,7 @@ for b in range(a.start_batch, a.start_batch + a.batches):
                            "layout_id": c.layout["id"], "machine_pose_local": {"x": c.layout["pose"][0], "y": c.layout["pose"][1], "facing_deg": c.layout["pose"][2]},
                            "layout_precheck": c.layout.get("precheck"), "scheduler": "cooperative greenlets: one physics step + one render per tick for all tables; planner calls pause sim time for every table",
                            "lighting_applied": lighting, "lighting_note": "stage-wide dome/key light shared by all tables: this batch applied table %d's draw; scene.lighting of other tables NOT applied" % min(scs),
-                           "fill_override": fills[c.i], "physx": PHYSX_GPU, "spawn_adjustments": sc.get("multitable_adjustments", [])},
+                           "fill_override": fills[c.i], "physx": PHYSX_GPU, "machine_asset_fixes": ASSET_FIXES, "spawn_adjustments": sc.get("multitable_adjustments", [])},
             "table_id": c.i, "table_offset_world_m": c.offset.tolist(), "setup_sha256_lf": SETUP_SHA_LF, "code": CODE,
             "split_group": MT.split_group(j.seed, c.layout["id"]), "scene_seed": j.seed,
             "skill": {"task": j.task, "variant": j.variant, "name": SKILL_NAME.get(j.variant, "press_button(%s)" % j.variant) if j.task == "press_button" or j.variant in SKILL_NAME else j.variant},
