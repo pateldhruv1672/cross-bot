@@ -36,11 +36,15 @@ def test_relocation_closes_old_location_and_keeps_history():
     g = lab()
     g.ingest_observation(obs([5.75, 11.15, 0.92], T0))
     f_old = g.current("mug_1", "located_in")
-    r = g.ingest_observation(obs([1.5, 12.2, 0.92], T0 + 600, robot="g1"))
-    assert r["relocated"] and r["located_in"] == "kitchenette"
-    assert f_old.valid_to == T0 + 600 and g.current("mug_1", "located_in").obj == "kitchenette"
+    r1 = g.ingest_observation(obs([1.5, 12.2, 0.92], T0 + 600, robot="g1"))           # first far sighting: held, not fused
+    assert r1["held"] and not r1["relocated"] and g.current("mug_1", "located_in").obj == "coffee_station"
+    assert g.poses["mug_1"].position[0] == pytest.approx(5.75) and g.poses["mug_1"].pending["n"] == 1
+    r = g.ingest_observation(obs([1.52, 12.21, 0.92], T0 + 601, robot="g1"))          # agreeing second sighting confirms
+    assert r["relocated"] and r["located_in"] == "kitchenette" and not r["held"]
+    assert f_old.valid_to == T0 + 600 and g.current("mug_1", "located_in").obj == "kitchenette"   # move dated to first evidence
+    assert g.current("mug_1", "located_in").valid_from == T0 + 600
     assert g.current("mug_1", "located_in", t=T0 + 10).obj == "coffee_station"          # as-of query
-    assert len(g.pose_history["mug_1"]) == 1 and g.poses["mug_1"].n_obs == 1
+    assert len(g.pose_history["mug_1"]) == 1 and g.poses["mug_1"].n_obs == 2 and g.poses["mug_1"].pending is None
 
 
 def test_small_noise_is_not_a_relocation():
@@ -256,3 +260,49 @@ def test_merged_duplicate_never_goes_missing_and_later_ids_redirect():
     assert g.current("cube_a", "presence").obj == "possibly_moved" and g.current("cube_b", "presence") is None
     r = g.ingest_observation(mk([5.76, 11.15, 0.92], T0 + 80, "cube_b"))                  # perception still uses B's id
     assert r["entity"] == "cube_a" and g.poses["cube_a"].status == "confirmed" and g.poses["cube_b"].status == "merged"
+
+
+
+# ---------------- regression: view-dependent centroids vs relocation (perception Go2 v5: chair legs vs seat) ----------------
+def _chair(g, eid="chair_1", t0=T0):
+    mk = lambda p, t, ext, std=0.05: S.ObjectObservation("go2", "front_d435i", t, "map", p, "chair", 0.8, position_std=std, extent=ext,
+                                                         entity_id=eid, identity_confidence=0.9)
+    for i in range(20):                                                       # seat + back visible: centroid at mid height
+        g.ingest_observation(mk([0.82, 3.68, 0.30], t0 + i, [0.40, 0.40, 0.70]))
+    return mk
+
+
+def test_partial_view_centroid_shift_is_not_a_relocation():
+    """A single leg-only view (centroid 0.4 m away, near the floor) must neither relocate nor be fused as a move."""
+    g = lab()
+    mk = _chair(g)
+    r = g.ingest_observation(mk([1.10, 3.63, 0.02], T0 + 30, [0.02, 0.02, 0.10]))
+    assert not r["relocated"] and not r.get("held")                          # inside the chair's own size: same object
+    assert g.poses["chair_1"].n_obs == 21 and g.poses["chair_1"].extent_max == pytest.approx([0.40, 0.40, 0.70])
+
+
+def test_single_outlier_is_held_then_discarded():
+    g = lab()
+    mk = _chair(g)
+    r = g.ingest_observation(mk([2.30, 3.60, 0.30], T0 + 30, [0.4, 0.4, 0.7], std=0.03))     # 1.5 m away, once
+    assert r["held"] and not r["relocated"] and g.poses["chair_1"].position[0] == pytest.approx(0.82)
+    r = g.ingest_observation(mk([0.83, 3.67, 0.31], T0 + 31, [0.4, 0.4, 0.7]))              # back at the old place
+    assert not r["relocated"] and g.poses["chair_1"].pending is None and g.poses["chair_1"].n_obs == 21
+    assert not g.pose_history.get("chair_1")
+
+
+def test_disagreeing_outliers_do_not_confirm_each_other():
+    g = lab()
+    mk = _chair(g)
+    assert g.ingest_observation(mk([2.30, 3.60, 0.30], T0 + 30, [0.4, 0.4, 0.7], std=0.03))["held"]
+    r = g.ingest_observation(mk([0.80, 5.40, 0.30], T0 + 31, [0.4, 0.4, 0.7], std=0.03))     # far from old AND from candidate
+    assert r["held"] and not r["relocated"] and g.poses["chair_1"].pending["n"] == 1
+
+
+def test_possibly_moved_object_relocates_on_one_sighting():
+    """View evidence already said the object is gone, so a single consistent sighting elsewhere commits the move."""
+    g = lab()
+    mk = _chair(g)
+    g.poses["chair_1"].status = "possibly_moved"
+    r = g.ingest_observation(mk([2.30, 3.60, 0.30], T0 + 30, [0.4, 0.4, 0.7], std=0.03))
+    assert r["relocated"] and not r["held"]

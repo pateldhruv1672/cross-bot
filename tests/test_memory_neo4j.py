@@ -119,12 +119,15 @@ def test_spatial_in_neo4j(store, ns):
     assert [e for e, _ in mem.nearest([5.8, 11.1, 0.9], k=2)] == [e for e, _ in g.nearest([5.8, 11.1, 0.9], k=2)]
     assert g.entities_in("coffee_station") == ["mug_1", "mug_2"]
     f_old = g.current("mug_1", "located_in")
-    r = g.ingest_observation(mk([1.5, 12.2, 0.92], T0 + 600, "mug_1", "g1"))
+    assert g.ingest_observation(mk([1.5, 12.2, 0.92], T0 + 600, "mug_1", "g1"))["held"]
+    g1 = MemoryGraph(store, ns)                                                   # candidate persisted for another process
+    assert g1.poses["mug_1"].pending["n"] == 1 and g1.current("mug_1", "located_in").obj == "coffee_station"
+    r = g1.ingest_observation(mk([1.51, 12.2, 0.92], T0 + 601, "mug_1", "g1"))
     assert r["relocated"] and r["located_in"] == "kitchenette"
     g2 = MemoryGraph(store, ns)
     assert g2.facts[f_old.id].valid_to == T0 + 600 and g2.current("mug_1", "located_in").obj == "kitchenette"
     assert store.run("MATCH (s:PoseSegment {ns:$ns})-[:OF]->(:Entity {id:'mug_1'}) RETURN s.valid_to AS b", ns=ns) == [{"b": T0 + 600}]
-    assert g2.poses["mug_1"].n_obs == 1 and g2.regions["kitchenette"].contains([1.5, 12.2, 0.9])
+    assert g2.poses["mug_1"].n_obs == 2 and g2.poses["mug_1"].pending is None and g2.regions["kitchenette"].contains([1.5, 12.2, 0.9])
     with pytest.raises(S.FrameError):
         g.ingest_observation(S.ObjectObservation("go2", "cam", T0, "go2/base", [1, 0, 0], "mug", 0.9, position_std=0.03, entity_id="mug_1", identity_confidence=0.9))
 
