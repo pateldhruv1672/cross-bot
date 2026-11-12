@@ -60,8 +60,10 @@ def capability_context(manifest, action: str, force_n: Optional[float]) -> Dict[
 
 
 def apply_analysis(graph: MemoryGraph, result: Dict[str, Any], manifest, action: str, target_id: str, t: float,
-                   force_n: Optional[float] = None, evidence: Optional[List[str]] = None) -> Dict[str, Any]:
-    """Write MessyMem-schema analyzer output into the robot's LOCAL memory graph as scoped, timestamped facts."""
+                   force_n: Optional[float] = None, evidence: Optional[List[str]] = None, source: str = "interaction") -> Dict[str, Any]:
+    """Write MessyMem-schema analyzer output into the robot's LOCAL memory graph as scoped, timestamped facts.
+    source: 'interaction' for a real/measured body; the caller passes 'privileged_sim' when the outcome comes from a
+    privileged simulator backend (its outcomes are simulator state, not measurements)."""
     evidence = list(evidence or []); ctx = capability_context(manifest, action, force_n); robot = manifest.robot
     reason = result.get("failure_reason")
     for u in result.get("property_updates", []) or []:
@@ -70,24 +72,24 @@ def apply_analysis(graph: MemoryGraph, result: Dict[str, Any], manifest, action:
             continue
         name, val, conf = u.get("property"), u.get("new_value"), float(u.get("confidence", 0.7))
         if name == "openable" and val is False and reason == "no_motion_despite_contact":
-            graph.assert_fact(oid, "open_attempt", "no_motion_despite_contact", t, observer=robot, confidence=conf, source="interaction",
+            graph.assert_fact(oid, "open_attempt", "no_motion_despite_contact", t, observer=robot, confidence=conf, source=source,
                               scope="body", body=robot, capability_context=ctx, evidence=evidence)   # 'locked' only via canvas promotion
             continue
         sc = scope_of(name)
-        graph.assert_fact(oid, name, val, t, observer=robot, confidence=conf, source="interaction", scope=sc, body=robot if sc == "body" else None,
+        graph.assert_fact(oid, name, val, t, observer=robot, confidence=conf, source=source, scope=sc, body=robot if sc == "body" else None,
                           capability_context=ctx, evidence=evidence)
         if name == "openable" and u.get("is_opened") is not None:
-            graph.assert_fact(oid, "is_opened", bool(u["is_opened"]), t, observer=robot, confidence=conf, source="interaction", evidence=evidence)
+            graph.assert_fact(oid, "is_opened", bool(u["is_opened"]), t, observer=robot, confidence=conf, source=source, evidence=evidence)
     for p in result.get("new_properties", []) or []:
         oid = p.get("object_id") or target_id
         if oid in graph.entities and p.get("name"):
             sc = scope_of(p["name"])
-            graph.assert_fact(oid, p["name"], p.get("value"), t, observer=robot, source="interaction", scope=sc, body=robot if sc == "body" else None,
+            graph.assert_fact(oid, p["name"], p.get("value"), t, observer=robot, source=source, scope=sc, body=robot if sc == "body" else None,
                               capability_context=ctx, evidence=evidence)
     for c in result.get("contents_updates", []) or []:
         fid = c.get("fixture_id")
         if fid in graph.entities:
             names = [x.get("name") for x in (c.get("contents") or []) if x.get("name")]
-            graph.assert_fact(fid, "contents", ", ".join(names) if names else "empty", t, observer=robot, source="interaction", evidence=evidence)
+            graph.assert_fact(fid, "contents", ", ".join(names) if names else "empty", t, observer=robot, source=source, evidence=evidence)
     ok = bool(result.get("task_success"))
     return {"action": action, "target": target_id, "success": ok, "failure_reason": reason, "t": t, "evidence": evidence}
