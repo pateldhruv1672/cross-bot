@@ -44,4 +44,4 @@ try:
 except Exception:
     R['error'] = traceback.format_exc()[-2000:]
 print('PROBE_RESULT ' + json.dumps(R), flush=True)
-app.close()
+os._exit(0)   # Kit shutdown can hang for many minutes on Windows; nothing to save here
