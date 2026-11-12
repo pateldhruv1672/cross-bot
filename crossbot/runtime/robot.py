@@ -11,7 +11,7 @@ the memory canvas (object/event memory + map, Neo4j) and the handover log (cross
 Robot-local, never shared: cursor, processed events, active task + step checkpoint, agent history (state_dir/<robot>).
 """
 from __future__ import annotations
-import argparse, json, os, random, signal, sys, time, traceback
+import argparse, json, math, os, random, signal, sys, time, traceback
 from pathlib import Path
 from types import SimpleNamespace
 import uuid
@@ -96,6 +96,18 @@ class GuardedBody:
     def observe(self):
         return self.b.observe()
 
+    def sensor_now(self) -> Optional[float]:
+        """The adapter's sensor-clock reading (backend.now()), or None when it has none or it is not finite. Never the
+        runtime clock: evidence stamps are in the adapter's clock."""
+        fn = getattr(self.b, "now", None)
+        if not callable(fn):
+            return None
+        try:
+            v = float(fn())
+        except Exception:
+            return None
+        return v if math.isfinite(v) else None
+
     def observe_full(self) -> Dict[str, Any]:
         f = getattr(self.b, "observe_full", None)
         obs = f() if f else self.b.observe()
@@ -122,6 +134,12 @@ class GuardedBody:
                 if contract.get("stamp_policy") == "receipt_clock":
                     stamp, prov = self.clock(), f"receipt_clock; {prov or contract.get('backend', 'privileged backend')}"
             if not src or stamp is None or not prov:
+                refused.append(x.get("predicate")); continue
+            try:
+                stamp = float(stamp)
+            except (TypeError, ValueError):
+                stamp = float("nan")
+            if not math.isfinite(stamp):                      # malformed stamp: refuse the fact, never raise out of observe_full
                 refused.append(x.get("predicate")); continue
             ev = [f"provenance:{prov}"] + list(extra_evidence)
             self.canvas.g.assert_fact(x["subject"], x["predicate"], x["obj"], float(stamp), observer=x.get("observer") or obs.get("observer") or self.r,
@@ -166,10 +184,11 @@ class GuardedBody:
         cmd = step.get("_cmd") if isinstance(step.get("_cmd"), dict) else {}
         aid = None
         if self.context is not None:
+            sensor_t = self.sensor_now()                     # adapter sensor clock at dispatch: the reconcile boundary
             aid = f"{self.context[0]}:{self.context[1]}:{len(self.state.d['actions'])}"
             self.state.d["actions"][aid] = {"task": self.context[0], "step": self.context[1], "action": step.get("action"),
                                             "target": step.get("target"), "args": step.get("args") or {}, "status": "dispatched",
-                                            "cmd_id": cmd.get("cmd_id"), "t": self.clock()}
+                                            "cmd_id": cmd.get("cmd_id"), "sensor_t": sensor_t, "t": self.clock()}
             self.state.save()                                  # durable BEFORE the actuator moves
         out = self.b.execute(step)
         if aid is not None:
@@ -213,7 +232,7 @@ class RobotRuntime:
         self._wake = threading.Event()
         self.fallback, self.step_timeout_s, self.min_confidence = fallback, step_timeout_s, min_confidence
         if fallback is not None:
-            require_backend(body, "code-as-policy fallback")
+            require_backend(body, "code-as-policy fallback", robot, execution_mode)
 
     # ---------------- bookkeeping ----------------
     def note(self, event_type: str, **kw):
@@ -305,12 +324,12 @@ class RobotRuntime:
                     self.state.d["active"] = None
                 self.state.save()
             else:
-                require_backend(self.body.b, "restart reconciliation")
+                require_backend(self.body.b, "restart reconciliation", self.me, self.execution_mode)
                 self.note("recover_continue", task=act["task"], step=act.get("step", 0), status=t.get("status"))
                 if t.get("status") == "claimed":
                     act["phase"] = "reverify"; self.state.save()
         elif mine:
-            require_backend(self.body.b, "restart reconciliation")
+            require_backend(self.body.b, "restart reconciliation", self.me, self.execution_mode)
             t = mine[0]
             self.note("recover_adopt", task=t["task_id"], status=t["status"], reason="store says the claim is mine; local checkpoint lost")
             if t["status"] != "claimed":
@@ -414,7 +433,7 @@ class RobotRuntime:
     def reverify(self, a, k):
         if a.get("takeover_from"):
             try:
-                require_backend(self.body.b, "actuator takeover")
+                require_backend(self.body.b, "actuator takeover", self.me, self.execution_mode)
             except BackendNotReady as e:
                 self.log.reject(a["task"], self.me, str(e), token=a["token"])
                 self.note("takeover_blocked", task=a["task"], reason=str(e))
@@ -603,13 +622,35 @@ class RobotRuntime:
 
     def reconcile(self, a, i: int, skill: str, params: Dict[str, Any]) -> str:
         """An earlier process sent a command for this step and died before recording the outcome. Never repeat it
-        blindly: observe the body now, then decide from memory. Returns done | ambiguous: <why>. The fresh-observation
-        evidence of a 'done' is kept in self.last_reconcile_evidence (recorded in the gate journal via mark_reconciled)."""
-        ok, ev, _ = self.fresh_effects(skill, params)
-        self.last_reconcile_evidence = list(ev) if ok and ev else []
-        if ok and ev:                                     # positive, freshly sensed outcome, not absence of evidence
+        blindly: observe the body now, then decide. Returns done | ambiguous: <why>.
+
+        'done' needs POSITIVE evidence MEASURED after the dispatch: the boundary is the adapter sensor-clock reading
+        stored when each of this step's commands was dispatched (latest one), and every evidence fact needs its own
+        (or the observation's) stamp strictly after it (fresh_effects(measured_after=...)). No dispatch record, a
+        dispatch without a sensor-clock reading or a gate cmd_id, an adapter without a sensor clock now, or a clock that
+        reads earlier than the dispatch all leave the outcome ambiguous. The evidence of a 'done' is kept in
+        self.last_reconcile_evidence (written to the gate journal via mark_reconciled)."""
+        self.last_reconcile_evidence = []
+        pend = self.pending_actions(a["task"], i)
+        if not pend:
+            return "ambiguous: no dispatch record for this step; cannot bound the evidence in time"
+        if any(p.get("cmd_id") is None for p in pend):
+            return "ambiguous: a dispatch of this step has no gate cmd_id; cannot correlate it with the actuator journal"
+        stamps = [p.get("sensor_t") for p in pend]
+        if any(t is None for t in stamps):
+            return "ambiguous: a dispatch of this step has no adapter sensor-clock reading; evidence cannot be shown to follow it"
+        boundary = max(float(t) for t in stamps)
+        now = self.body.sensor_now()
+        if now is None:
+            return "ambiguous: adapter has no sensor clock now; cannot establish that evidence follows the dispatch"
+        if now < boundary:
+            return f"ambiguous: adapter sensor clock {now} reads earlier than the dispatch {boundary} (clock reset or regression)"
+        ok, ev, missing = self.fresh_effects(skill, params, measured_after=boundary)
+        if ok and ev:                                     # positive, freshly sensed outcome after the dispatch
+            self.last_reconcile_evidence = list(ev)
             return "done"
-        return "ambiguous: fresh body observation does not prove the interrupted action's outcome; operator/backend reconciliation required"
+        return ("ambiguous: fresh body observation does not prove the interrupted action's outcome after its dispatch "
+                f"(sensor t {boundary}): " + "; ".join(missing)[:300] + "; operator/backend reconciliation required")
 
     def fallback_trigger(self, result: Dict[str, Any], verified: bool, elapsed_s: float) -> Optional[str]:
         h = result.get("history") or []
@@ -627,7 +668,7 @@ class RobotRuntime:
 
     def run_fallback(self, a, skill: str, params: Dict[str, Any], trigger: str, reason: str) -> Dict[str, Any]:
         try:
-            require_backend(self.body.b, "code-as-policy fallback")
+            require_backend(self.body.b, "code-as-policy fallback", self.me, self.execution_mode)
         except BackendNotReady as e:
             self.note("fallback_blocked", task=a["task"], reason=str(e))
             return {"status": "declined", "reason": str(e), "commands": []}
@@ -694,9 +735,9 @@ class RobotRuntime:
                     # per-command verifier could leave it 'unknown' and block every later side-effecting command
                     detail = (f"step {i} {skill} verified done from a fresh body observation at restart; evidence facts "
                               + ", ".join(map(str, self.last_reconcile_evidence)))
-                    step_cmds = {x.get("cmd_id") for x in pend if x.get("cmd_id")}
+                    step_cmds = {x["cmd_id"] for x in pend}           # reconcile() refused any dispatch without a cmd_id
                     for cmd in self.actuator.journal.unresolved():
-                        if cmd.get("task_id") == a["task"] and (not step_cmds or cmd["cmd_id"] in step_cmds):
+                        if cmd.get("task_id") == a["task"] and cmd["cmd_id"] in step_cmds:
                             self.actuator.mark_reconciled(cmd["cmd_id"], "done", detail)
                     a["step"] = i + 1; self.state.save(); continue
             self.body.context = (a["task"], i)
@@ -724,9 +765,13 @@ class RobotRuntime:
                     trigger = None              # observed success must not be repeated for low confidence/elapsed time
                 if trigger and self.fallback is not None and not self.lease_lost:
                     fb = self.run_fallback(a, skill, params, trigger, why)
+                    unacked_fb = self.unacked_stop(stops_before)      # a gate watchdog stop during the fallback
                     lost = self.claim_lost_reason(a)
-                    if lost:                                          # renewal failed during fallback: no transitions
-                        self.stop_after_claim_loss(a, i, skill, lost); return
+                    if lost or unacked_fb:                            # renewal failed / unacked stop: no transitions
+                        self.stop_after_claim_loss(a, i, skill, "; ".join(x for x in (lost, unacked_fb) if x))
+                        if unacked_fb:                                # a later acked stop must not mask the earlier one
+                            self.block(f"{unacked_fb} during fallback {skill} on {a['task']}")
+                        return
                     now_fn = getattr(self.body.b, "now", None)        # adapter sensor clock (symbolic world clock in tests)
                     try:
                         t_end = float(now_fn()) if callable(now_fn) else None

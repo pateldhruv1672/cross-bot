@@ -14,7 +14,9 @@ from crossbot.skills.catalog import load_catalog
 from crossbot.skills.registry import load_registry
 from crossbot.tasks import handover as H
 from crossbot.runtime.retrieval import RecentRetriever as _RecentRetriever
-from crossbot.agent.body_contract import CAPABILITIES
+import threading
+from crossbot.agent.actuation import catalog_effects
+from crossbot.agent.body_contract import CAPABILITIES, ContractCase, run_contract
 
 SENSOR_PERIOD_S = 1e-3      # symbolic fixture: a full observation is a measurement taken one sensor period after "now"
 
@@ -24,27 +26,35 @@ class Crash(Exception):
 
 
 class Body:
-    contract = {"backend": "symbolic_world_in_process", "privileged": True, "purpose": "protocol tests only",
-                "capabilities": sorted(CAPABILITIES),        # canonical crossbot.body_contract/v1 names (#57), self-declared
-                "clock": "symbolic_world_t (privileged_evaluation only)", "stamp_policy": "receipt_clock"}
+    """In-process symbolic protocol adapter (privileged). Its readiness evidence is a REAL body_contract/v1 report from
+    run_contract() against this same class (contract_report below); it declares no capability list of its own."""
+    contract = {"backend": "symbolic_world_in_process", "backend_kind": "symbolic", "privileged": True,
+                "purpose": "protocol tests only", "clock": "symbolic_world_t (privileged_evaluation only)",
+                "stamp_policy": "receipt_clock"}
 
     def now(self):
         return self.w.t
 
     def safe_stop(self):
-        return True  # in-process protocol fixture has no running motors
+        self._stopped.set()          # ends a running contract_hold; symbolic commands are otherwise synchronous
+        return {"acknowledged": True, "quiescent": True}
 
     def __init__(self, w, r):
         self.w, self.r, self.calls, self.fail, self.crash_after = w, r, [], False, None
+        self._stopped = threading.Event()
 
     def observe(self):
-        return self.w.observe(self.r)
+        return self.w.observe(self.r, delta=False)       # current state on every call (body_contract observe_full)
 
     def observe_full(self):
         self.w.t += SENSOR_PERIOD_S      # labelled symbolic clock: the reading is taken after any earlier now() reading
         return {**self.w.observe(self.r, delta=False), "stamp": self.w.t}
 
     def execute(self, step):
+        if step.get("action") == "contract_hold":      # body_contract long_step: 'moves' until safe_stop() or its time
+            self._stopped.clear()
+            self._stopped.wait(float((step.get("args") or {}).get("s", 3.0)))
+            return {"success": True, "failure_reason": None, "facts": [], "entities": [], "evidence": []}
         if self.fail:
             return {"success": False, "failure_reason": "simulated actuator fault", "facts": [], "entities": [], "evidence": []}
         self.calls.append(step["action"])
@@ -55,6 +65,32 @@ class Body:
             self.crash_after = None
             raise Crash(f"process died after sending {step['action']}")
         return out
+
+
+# Side-effecting steps that succeed from the initial symbolic state with observable effects. Go2 has only idempotent
+# skills (navigation/observation), so its crash-after reconciliation re-dispatches and its report does NOT pass:
+# go2 takeover/fallback/reconciliation stay blocked, as the contract kit says they should.
+CONTRACT_STEPS = {"xarm7_bimanual": {"action": "press", "target": "coffee_machine", "args": {}},
+                  "go2": {"action": "navigate_to", "target": "table_a", "args": {}},
+                  "g1": {"action": "open_door", "target": "g1_dock", "args": {}}}
+_REPORTS = {}
+
+
+def contract_report(robot):
+    """Run the real crossbot.agent.body_contract.run_contract() against the Body fixture class for `robot` (fresh
+    SymbolicWorld per check), once per test session. Backend 'symbolic': accepted only in privileged_evaluation."""
+    if robot not in _REPORTS:
+        pack = load_envpack("coffee_lab")
+        cat, res = load_catalog(), load_resumes()
+        reg = load_registry(pack.registry)
+
+        def setup():
+            w = SymbolicWorld(pack, res, cat, reg)
+            return lambda: Body(w, robot)
+        case = ContractCase(robot=robot, setup=setup, step=CONTRACT_STEPS[robot], effects=catalog_effects(cat, robot),
+                            long_step={"action": "contract_hold", "target": None, "args": {"s": 3.0}}, backend="symbolic")
+        _REPORTS[robot] = run_contract(case)
+    return _REPORTS[robot]
 
 
 class Clock:
@@ -83,6 +119,8 @@ def fleet(tmp_path):
                       validator=lambda kind, p, refs: ("; ".join(H.validate_payload(pack, p, known=refs)) or None) if p.get("schema") else None)
         log, canvas = HandoverLog(ev), SharedCanvas()
         bodies = {r: Body(w, r) for r in robots}
+        for r, b in bodies.items():
+            b.contract = {**Body.contract, "body_contract": contract_report(r)}
         rts = {r: RobotRuntime(r, pack, log, canvas, bodies[r], state_dir=tmp_path, retriever_factory=_RecentRetriever, claim_jitter_s=0,
                             execution_mode="privileged_evaluation")
                for r in robots}
@@ -858,3 +896,101 @@ def test_non_canonical_stop_answer_after_claim_loss_blocks(fleet):
     for _ in range(3):
         rt.tick()
     assert rt.state.d.get("blocked") and next(iter(rt.state.d["ambiguous"].values()))["stop_acked"] is False
+
+
+# ---------------- round 5 (review of 13f1451): restart evidence must follow the dispatch ----------------
+
+def _pending(rt, task, i, **kw):
+    rec = {"task": task, "step": i, "action": "probe_skill", "target": "mug_1", "args": {}, "status": "dispatched",
+           "cmd_id": f"{rt.me}-probe", "sensor_t": 1.0, "t": 0.0}
+    rec.update(kw)
+    rt.state.d["actions"][f"{task}:{i}:probe"] = rec
+
+
+def test_reviewer_probe_p1_reconcile_refuses_evidence_measured_before_dispatch(fleet):
+    f = fleet(robots=("xarm7_bimanual",))
+    rt = f.rts["xarm7_bimanual"]; live = f.bodies["xarm7_bimanual"]
+    _probe(rt, [("held_by", "object", "self", False)])
+    live.now = lambda: 2.0
+    live.observe_full = lambda: {"entities": [], "stamp": 0.5,
+                                 "facts": [{"subject": "mug_1", "predicate": "held_by", "obj": rt.me, "stamp": 0.5}]}
+    # reviewer probe exactly: no dispatch record at all -> ambiguous (was 'done')
+    assert rt.reconcile({"task": "t"}, 0, "probe_skill", {"object": "mug_1"}).startswith("ambiguous")
+    _pending(rt, "t", 0)                                       # dispatched at sensor time 1.0
+    assert rt.reconcile({"task": "t"}, 0, "probe_skill", {"object": "mug_1"}).startswith("ambiguous")
+    live.observe_full = lambda: {"entities": [], "stamp": 1.0,  # equal to the dispatch: not strictly after
+                                 "facts": [{"subject": "mug_1", "predicate": "held_by", "obj": rt.me}]}
+    assert rt.reconcile({"task": "t"}, 0, "probe_skill", {"object": "mug_1"}).startswith("ambiguous")
+    live.observe_full = lambda: {"entities": [], "stamp": 1.5,  # per-fact stamp wins over a fresh observation stamp
+                                 "facts": [{"subject": "mug_1", "predicate": "held_by", "obj": rt.me, "stamp": 0.9}]}
+    assert rt.reconcile({"task": "t"}, 0, "probe_skill", {"object": "mug_1"}).startswith("ambiguous")
+    live.observe_full = lambda: {"entities": [], "stamp": 1.5,
+                                 "facts": [{"subject": "mug_1", "predicate": "held_by", "obj": rt.me}]}
+    assert rt.reconcile({"task": "t"}, 0, "probe_skill", {"object": "mug_1"}) == "done"   # positive control
+    assert rt.last_reconcile_evidence
+
+
+@pytest.mark.parametrize("case", ["no_sensor_t", "no_cmd_id", "no_clock_now", "clock_regressed"])
+def test_reconcile_without_a_bounded_dispatch_is_ambiguous(fleet, case):
+    f = fleet(robots=("xarm7_bimanual",))
+    rt = f.rts["xarm7_bimanual"]; live = f.bodies["xarm7_bimanual"]
+    _probe(rt, [("held_by", "object", "self", False)])
+    live.observe_full = lambda: {"entities": [], "stamp": 5.0, "facts": [{"subject": "mug_1", "predicate": "held_by", "obj": rt.me}]}
+    live.now = lambda: 6.0
+    _pending(rt, "t", 0, **({"sensor_t": None} if case == "no_sensor_t" else {"cmd_id": None} if case == "no_cmd_id" else {}))
+    if case == "no_clock_now":
+        live.now = lambda: float("nan")
+    if case == "clock_regressed":
+        live.now = lambda: 0.5
+    assert rt.reconcile({"task": "t"}, 0, "probe_skill", {"object": "mug_1"}).startswith("ambiguous")
+
+
+def test_dispatch_records_adapter_sensor_clock_and_restart_needs_later_evidence(fleet):
+    f = fleet(robots=("xarm7_bimanual",))
+    xa = f.rts["xarm7_bimanual"]; live = f.bodies["xarm7_bimanual"]
+    live.crash_after = "press"
+    tid = request(f)
+    with pytest.raises(Crash):
+        spin(f, lambda: False, n=3)
+    pend = [a for a in xa.state.d["actions"].values() if a["status"] == "dispatched"]
+    assert [a["action"] for a in pend] == ["press"] and pend[0]["sensor_t"] is not None and pend[0]["cmd_id"]
+    # the world-side effect is real, but the adapter now replays a cached observation from BEFORE the dispatch
+    cached = {**f.w.observe("xarm7_bimanual", delta=False), "stamp": pend[0]["sensor_t"] - 1.0}
+    live.observe_full = lambda: cached
+    xa.actuator.close()
+    xa2 = RobotRuntime("xarm7_bimanual", f.pack, f.log, f.canvas, live, state_dir=f.dir,
+                       retriever_factory=_RecentRetriever, claim_jitter_s=0, execution_mode="privileged_evaluation")
+    xa2.start(); xa2.tick()
+    assert f.log.get(tid)["status"] == "failed" and "ambiguous" in f.log.get(tid).get("reason", "") + "".join(
+        str(e.get("reason")) for e in f.log.history(tid))
+    assert not [r for r in xa2.actuator.journal.records if r.get("phase") == "reconciled" and r.get("verdict") == "done"]
+    assert sum(1 for l in f.w.log if l["skill"] == "press") == 1
+
+
+def test_unacked_gate_stop_during_fallback_blocks_even_if_later_stop_acks(fleet):
+    f = fleet(robots=("xarm7_bimanual",))
+    rt = f.rts["xarm7_bimanual"]; live = f.bodies["xarm7_bimanual"]
+    class StopsUnacked:
+        def run(self, ctx, skill, params, reason):
+            ctx.body.last_stop = {"acked": False, "detail": "watchdog stop timed out", "t": time.time()}   # gate watchdog outcome
+            return {"status": "succeeded", "reason": "", "evidence": [], "commands": []}
+    rt.fallback = StopsUnacked(); live.fail = True
+    tid = request(f)
+    for _ in range(3):
+        rt.tick()
+        if rt.state.d.get("blocked"):
+            break
+    assert rt.state.d.get("blocked") and "watchdog stop timed out" in rt.state.d["blocked"]["reason"]
+    kinds = [e.get("kind") for e in f.log.history(tid)]
+    assert "complete" not in kinds and "fail" not in kinds
+
+
+@pytest.mark.parametrize("stamp", ["yesterday", float("nan"), float("inf"), None])
+def test_unprivileged_malformed_stamp_is_refused_not_raised(fleet, stamp):
+    f = fleet(robots=("go2",))
+    rt = f.rts["go2"]; body = rt.body.b
+    body.contract = {"backend": "real_adapter_fixture", "privileged": False}
+    body.observe_full = lambda: {"source": "perception", "provenance": "go2/head_d435i sam3", "entities": [],
+                                 "facts": [{"subject": "guest_7", "predicate": "sitting_at", "obj": "table_b", "stamp": stamp}]}
+    rt.body.observe_full()
+    assert f.canvas.g.current("guest_7", "sitting_at") is None and rt.state.d["refused_observations"][-1]["n"] == 1
