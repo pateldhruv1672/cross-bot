@@ -105,14 +105,22 @@ class Neo4jStore:
             "CREATE POINT INDEX crossbot_obs_pos IF NOT EXISTS FOR (o:Observation) ON (o.position)",
             f"CREATE FULLTEXT INDEX {FACT_FT} IF NOT EXISTS FOR (f:Fact) ON EACH [f.text]",
             f"CREATE FULLTEXT INDEX {ENTITY_FT} IF NOT EXISTS FOR (e:Entity) ON EACH [e.text]",
-            f"CREATE VECTOR INDEX {FACT_VEC} IF NOT EXISTS FOR (f:Fact) ON (f.embedding) OPTIONS {{indexConfig: {{`vector.dimensions`: {d}, `vector.similarity_function`: 'cosine'}}}}",
-            f"CREATE VECTOR INDEX {ENTITY_VEC} IF NOT EXISTS FOR (e:Entity) ON (e.embedding) OPTIONS {{indexConfig: {{`vector.dimensions`: {d}, `vector.similarity_function`: 'cosine'}}}}",
+            # Neo4j >= 2026.01: `ns` is declared filterable so vector_search filters inside the index (SEARCH ... WHERE)
+            self._vector_index_stmt(FACT_VEC, "Fact", "embedding", d),
+            self._vector_index_stmt(ENTITY_VEC, "Entity", "embedding", d),
             f"CREATE VECTOR INDEX crossbot_keyframe_vec IF NOT EXISTS FOR (k:Keyframe) ON (k.caption_embedding) OPTIONS {{indexConfig: {{`vector.dimensions`: {d}, `vector.similarity_function`: 'cosine'}}}}",
         ]
         for q in stmts:
             self.run(q)
         self.run("CALL db.awaitIndexes(300)")
         self._schema_ok = True
+
+    def _vector_index_stmt(self, name: str, label: str, prop: str, dims: int, filterable: Tuple[str, ...] = ("ns",)) -> str:
+        opts = f"OPTIONS {{indexConfig: {{`vector.dimensions`: {int(dims)}, `vector.similarity_function`: 'cosine'}}}}"
+        if self.server_version() >= (2026, 1) and filterable:
+            w = ", ".join(f"n.{p}" for p in filterable)
+            return f"CYPHER 25 CREATE VECTOR INDEX {name} IF NOT EXISTS FOR (n:{label}) ON n.{prop} WITH [{w}] {opts}"
+        return f"CREATE VECTOR INDEX {name} IF NOT EXISTS FOR (n:{label}) ON (n.{prop}) {opts}"
 
     def ensure_vector_index(self, name: str, label: str, prop: str, dims: int):
         assert name.replace("_", "").isalnum() and label.isalnum() and prop.replace("_", "").isalnum()
@@ -143,9 +151,10 @@ class Neo4jStore:
         if index not in cache:
             props: List[str] = []
             if self.server_version() >= (2026, 1):
-                rows = self.run("SHOW VECTOR INDEXES YIELD name, options WHERE name = $n RETURN options AS o", n=index)
+                # 2026.10 lists the indexed vector property first, then the WITH [...] filterable properties
+                rows = self.run("SHOW VECTOR INDEXES YIELD name, properties WHERE name = $n RETURN properties AS p", n=index)
                 if rows:
-                    props = list((rows[0]["o"] or {}).get("indexConfig", {}).get("vector.filterable_properties") or [])
+                    props = list((rows[0]["p"] or [])[1:])
             cache[index] = props
         return cache[index]
 
@@ -202,9 +211,12 @@ class Neo4jStore:
             src = f"CYPHER 25 MATCH (n:{label}) SEARCH n IN (VECTOR INDEX {index} FOR $v WHERE n.ns = $ns LIMIT $lim) SCORE AS score "
         else:
             src = f"CALL db.index.vector.queryNodes('{index}', $lim, $v) YIELD node AS n, score "
+        # the index's scores come from quantized vectors (5.26 default vector.quantization.enabled; BINARY on 2026.x), so
+        # surviving candidates are re-scored exactly: ranking and returned cosines then match exact search on the same set
         q = (src + "WITH collect({n: n, score: score}) AS page, count(*) AS got UNWIND page AS r "
-             f"WITH r.n AS n, r.score AS score, got WHERE n.ns = $ns{extra} "
-             f"RETURN {returns}, 2 * score - 1 AS cos, got ORDER BY cos DESC LIMIT $k")
+             f"WITH r.n AS n, got WHERE n.ns = $ns{extra} "
+             f"WITH n, got, vector.similarity.cosine(n.{prop}, $v) AS s ORDER BY s DESC LIMIT $k "
+             f"RETURN {returns}, 2 * s - 1 AS cos, got")
         rounds = 0
         while True:
             rounds += 1
@@ -217,6 +229,36 @@ class Neo4jStore:
             lim *= 2
         self.last_search = {"mode": mode, "n_ns": n_ns, "n_all": n_all, "lim": lim, "rounds": rounds}
         return rows
+
+    def region_members(self, ns: str, regions, t: Optional[float] = None, evidence=None) -> List[str]:
+        """Entity ids in any of `regions` at time t (None: currently open facts): the region entities themselves, every
+        entity linked to one by a chain (1..5 hops) of location facts current at t, and every entity whose fused position
+        lies in a region footprint polygon. `evidence` (a MemoryFilter) restricts which location facts count; its time
+        bounds are replaced by t. Same semantics as crossbot.memory.filters.region_members_py."""
+        from .filters import LOCATION_PREDICATES, MemoryFilter
+        regions = list(regions or [])
+        if not regions:
+            return []
+        ev = (evidence or MemoryFilter()).evidence_only().with_(as_of=None, t_from=None, t_to=None)
+        ec, ep = ev.evidence_cypher("f")
+        tc = "f.valid_to IS NULL" if t is None else "f.valid_from <= $t AND coalesce(f.valid_to, 1e300) > $t"
+        cond = " AND ".join(x for x in ("f.predicate IN $loc", tc, ec) if x)
+        rows = self.run("MATCH (r:Entity {ns:$ns}) WHERE r.id IN $regions "
+                        f"OPTIONAL MATCH (s:Entity)((a:Entity)<-[:SUBJECT]-(f:Fact)-[:OBJECT]->(b:Entity) WHERE {cond}){{1,5}}(r) "
+                        "WITH r, collect(DISTINCT s.id) AS m RETURN r.id AS r, m",
+                        ns=ns, regions=regions, loc=list(LOCATION_PREDICATES), t=t, **ep)
+        member = {x["r"] for x in rows} | {i for x in rows for i in x["m"] if i is not None}
+        polys = self.run("MATCH (r:Entity {ns:$ns}) WHERE r.id IN $regions AND r.footprint IS NOT NULL "
+                         "RETURN r.id AS id, r.footprint AS fp, r.z_range AS z, r.bbox_min AS lo, r.bbox_max AS hi", ns=ns, regions=regions)
+        for pr in polys:
+            reg = S.Region(pr["id"], [[pr["fp"][i], pr["fp"][i + 1]] for i in range(0, len(pr["fp"]), 2)], pr.get("z"))
+            lo, hi = reg.bbox
+            for e in self.run("MATCH (e:Entity {ns:$ns}) WHERE e.position IS NOT NULL AND point.withinBBox(e.position, "
+                              "point({x:$lo[0], y:$lo[1], z:$lo[2]}), point({x:$hi[0], y:$hi[1], z:$hi[2]})) "
+                              "RETURN e.id AS id, [e.position.x, e.position.y, e.position.z] AS p", ns=ns, lo=lo, hi=hi):
+                if reg.contains(e["p"]):
+                    member.add(e["id"])
+        return sorted(member)
 
     def fulltext_search(self, index: str, label: str, ns: str, query: str, k: int, oversample: int = 4, where: str = "",
                         params: Optional[Dict[str, Any]] = None, returns: str = "n.id AS id", cap: int = 50000) -> List[Dict[str, Any]]:

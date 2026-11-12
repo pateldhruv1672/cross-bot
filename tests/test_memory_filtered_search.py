@@ -46,8 +46,18 @@ def _world(store, nss, n_target=30, n_distract=400, seed=0):
     t, d = nss
     _put(store, d, near, ["espresso cup on the tray"] * n_distract, "d")
     _put(store, t, tv, [f"espresso cup number {i} on table" for i in range(n_target)], "t")
-    exact = [f"t{i}" for i in np.argsort(-(np.array(tv) @ q))]
+    cos = np.array(tv) @ q
+    exact = [f"t{i}" for i in np.argsort(-cos)]
+    _world.cos = {f"t{i}": float(c) for i, c in enumerate(cos)}
     return q, exact
+
+
+def _same_ranking(rows, exact, atol=2e-3):
+    """Equal to the exact ranking up to near-ties: HNSW / float32 scores can swap neighbours whose cosines differ by
+    less than float32 resolution, so compare the cosine profile and the cosines of the returned ids, not id order."""
+    want = [_world.cos[i] for i in exact[:len(rows)]]
+    got = [r["cos"] for r in rows]
+    return len(rows) == len(want) and np.allclose(got, want, atol=atol) and np.allclose([_world.cos[r["id"]] for r in rows], want, atol=atol)
 
 
 def test_fixed_oversample_misses_target_rows(store, nss):
@@ -62,16 +72,17 @@ def test_fixed_oversample_misses_target_rows(store, nss):
 def test_vector_search_returns_exact_top_k(store, nss, mode):
     q, exact = _world(store, nss)
     rows = store.vector_search(FACT_VEC, "Fact", nss[0], q, 10, mode=mode)
-    assert [r["id"] for r in rows] == exact[:10]
+    assert _same_ranking(rows, exact[:10])
     assert all(-1.0 <= r["cos"] <= 1.0 for r in rows)
-    assert store.last_search["mode"] == (mode or "exact")
+    auto = "search" if "ns" in store.vector_filterable(FACT_VEC) else "exact"      # Neo4j >= 2026.01 filters in the index
+    assert store.last_search["mode"] == (mode or auto)
     if mode == "ann":
         assert store.last_search["rounds"] >= 1 and store.last_search["lim"] >= 10
 
 
 def test_small_namespace_and_empty_namespace(store, nss):
     q, exact = _world(store, nss, n_target=3)
-    assert [r["id"] for r in store.vector_search(FACT_VEC, "Fact", nss[0], q, 10, mode="ann")] == exact     # exhausts, returns 3
+    assert _same_ranking(store.vector_search(FACT_VEC, "Fact", nss[0], q, 10, mode="ann"), exact)     # exhausts, returns 3
     assert store.vector_search(FACT_VEC, "Fact", "test:fv_nothing_here", q, 10) == []
 
 
@@ -92,7 +103,7 @@ def test_where_and_returns(store, nss):
     q, exact = _world(store, nss)
     rows = store.vector_search(FACT_VEC, "Fact", nss[0], q, 5, where="n.id <> $skip", params={"skip": exact[0]},
                                returns="n.id AS id, n.text AS text", mode="ann")
-    assert [r["id"] for r in rows] == exact[1:6] and all("text" in r for r in rows)
+    assert _same_ranking(rows, exact[1:6]) and exact[0] not in [r["id"] for r in rows] and all("text" in r for r in rows)
 
 
 def test_fulltext_search_fills_k_from_target(store, nss):

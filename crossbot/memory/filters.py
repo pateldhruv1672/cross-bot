@@ -1,0 +1,173 @@
+"""Retrieval filters over the Neo4j memory canvas (issue #11).
+
+A MemoryFilter selects which facts a retriever may use and return:
+
+  robots          fact observer in this set (the robot / agent that asserted it)
+  entity_types    the fact's SUBJECT entity has one of these types (object, fixture, door, person, place, robot, event, ...)
+  regions         the fact's subject is in one of these regions at the reference time: the region entity itself, anything
+                  linked to it by a chain of location facts (located_in / on / inside / held_by / sitting_at, up to 5 hops,
+                  current at the reference time and passing the evidence filter), or anything whose fused position lies in
+                  the region's footprint polygon
+  t_from, t_to    validity interval [valid_from, valid_to) overlaps [t_from, t_to]
+  as_of           fact current at as_of (valid_from <= as_of < valid_to)
+  sources         allow-list of fact sources (perception, interaction, promotion, layout, user, privileged_sim, ...)
+  exclude_sources deny-list; DEFAULT ('privileged_sim',): simulator ground truth written by privileged backends
+                  (crossbot/runtime/robot.py on the runtime branch) is never retrieved unless asked for explicitly
+
+Two scopes, so that a graph walk is not cut by a result filter:
+  evidence  robots, time, sources / exclude_sources: facts outside it do not exist for the retriever (not returned, not
+            walked, not used to derive region membership)
+  result    entity_types, regions: restrict what is returned (graph retrievers may still traverse other entities)
+For single-stage retrievers (dense, BM25, hybrid) both scopes apply to the returned facts.
+
+The Cypher predicates are generated with fixed parameter names (f_*) and a caller-chosen node variable; values are always
+passed as parameters, never interpolated.
+"""
+from __future__ import annotations
+from dataclasses import dataclass, field, replace
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+
+PRIVILEGED_SOURCES: Tuple[str, ...] = ("privileged_sim",)
+LOCATION_PREDICATES: Tuple[str, ...] = ("located_in", "on", "inside", "held_by", "sitting_at")
+NEVER = 1e300
+
+
+def _tup(x) -> Optional[Tuple[str, ...]]:
+    if x is None:
+        return None
+    if isinstance(x, str):
+        return (x,)
+    return tuple(str(v) for v in x)
+
+
+@dataclass(frozen=True)
+class MemoryFilter:
+    robots: Optional[Tuple[str, ...]] = None
+    entity_types: Optional[Tuple[str, ...]] = None
+    regions: Optional[Tuple[str, ...]] = None
+    t_from: Optional[float] = None
+    t_to: Optional[float] = None
+    as_of: Optional[float] = None
+    sources: Optional[Tuple[str, ...]] = None
+    exclude_sources: Tuple[str, ...] = PRIVILEGED_SOURCES
+
+    def __post_init__(self):
+        for k in ("robots", "entity_types", "regions", "sources"):
+            object.__setattr__(self, k, _tup(getattr(self, k)))
+        object.__setattr__(self, "exclude_sources", _tup(self.exclude_sources) or ())
+        if self.t_from is not None and self.t_to is not None and self.t_from > self.t_to:
+            raise ValueError(f"empty time window: t_from {self.t_from} > t_to {self.t_to}")
+
+    # ---------------- construction helpers ----------------
+    @classmethod
+    def including_privileged(cls, **kw) -> "MemoryFilter":
+        """Explicit opt-in for labelled privileged evaluation: nothing is excluded by source."""
+        return cls(exclude_sources=(), **kw)
+
+    def with_(self, **kw) -> "MemoryFilter":
+        return replace(self, **kw)
+
+    @property
+    def is_default(self) -> bool:
+        return self == MemoryFilter()
+
+    def evidence_only(self) -> "MemoryFilter":
+        return replace(self, entity_types=None, regions=None)
+
+    def reference_time(self, t_now: Optional[float] = None) -> Optional[float]:
+        """Time at which region membership is judged: as_of, else the end of the window, else now."""
+        return self.as_of if self.as_of is not None else (self.t_to if self.t_to is not None else t_now)
+
+    def key(self) -> Tuple:
+        return (self.robots, self.entity_types, self.regions, self.t_from, self.t_to, self.as_of, self.sources, self.exclude_sources)
+
+    # ---------------- Cypher ----------------
+    def evidence_cypher(self, v: str = "n") -> Tuple[str, Dict[str, Any]]:
+        """Predicate on a :Fact variable `v` for the evidence scope (robots, time, sources)."""
+        assert v.isidentifier()
+        c: List[str] = []; p: Dict[str, Any] = {}
+        if self.robots is not None:
+            c.append(f"{v}.observer IN $f_robots"); p["f_robots"] = list(self.robots)
+        if self.sources is not None:
+            c.append(f"coalesce({v}.source, 'perception') IN $f_sources"); p["f_sources"] = list(self.sources)
+        if self.exclude_sources:
+            c.append(f"NOT coalesce({v}.source, 'perception') IN $f_xsources"); p["f_xsources"] = list(self.exclude_sources)
+        if self.t_to is not None:
+            c.append(f"{v}.valid_from <= $f_t_to"); p["f_t_to"] = float(self.t_to)
+        if self.t_from is not None:
+            c.append(f"coalesce({v}.valid_to, {NEVER}) > $f_t_from"); p["f_t_from"] = float(self.t_from)
+        if self.as_of is not None:
+            c.append(f"{v}.valid_from <= $f_as_of AND coalesce({v}.valid_to, {NEVER}) > $f_as_of"); p["f_as_of"] = float(self.as_of)
+        return " AND ".join(c), p
+
+    def result_cypher(self, v: str = "n", region_members: Optional[Iterable[str]] = None) -> Tuple[str, Dict[str, Any]]:
+        """Predicate on a :Fact variable `v` for the result scope. Region filters need the resolved member ids
+        (Neo4jStore.region_members); passing None while regions are set is an error, not a silent no-op."""
+        assert v.isidentifier()
+        c: List[str] = []; p: Dict[str, Any] = {}
+        if self.entity_types is not None:
+            c.append(f"EXISTS {{ MATCH ({v})-[:SUBJECT]->(fe:Entity) WHERE fe.type IN $f_types }}"); p["f_types"] = list(self.entity_types)
+        if self.regions is not None:
+            if region_members is None:
+                raise ValueError("region filter needs resolved region members (Neo4jStore.region_members)")
+            c.append(f"{v}.subject IN $f_region_members"); p["f_region_members"] = sorted(set(region_members))
+        return " AND ".join(c), p
+
+    def fact_cypher(self, v: str = "n", region_members: Optional[Iterable[str]] = None) -> Tuple[str, Dict[str, Any]]:
+        a, pa = self.evidence_cypher(v); b, pb = self.result_cypher(v, region_members)
+        return " AND ".join(x for x in (a, b) if x), {**pa, **pb}
+
+    # ---------------- Python (reference / leakage checks) ----------------
+    def accepts_evidence(self, f) -> bool:
+        src = getattr(f, "source", None) or "perception"
+        if self.robots is not None and f.observer not in self.robots:
+            return False
+        if self.sources is not None and src not in self.sources:
+            return False
+        if src in self.exclude_sources:
+            return False
+        vt = NEVER if f.valid_to is None else f.valid_to
+        if self.t_to is not None and not f.valid_from <= self.t_to:
+            return False
+        if self.t_from is not None and not vt > self.t_from:
+            return False
+        if self.as_of is not None and not (f.valid_from <= self.as_of < vt):
+            return False
+        return True
+
+    def accepts(self, f, entity_type: Callable[[str], Optional[str]], region_members: Optional[Set[str]] = None) -> bool:
+        if not self.accepts_evidence(f):
+            return False
+        if self.entity_types is not None and entity_type(f.subject) not in self.entity_types:
+            return False
+        if self.regions is not None:
+            if region_members is None:
+                raise ValueError("region filter needs resolved region members")
+            if f.subject not in region_members:
+                return False
+        return True
+
+
+def region_members_py(graph, flt: MemoryFilter, t: Optional[float]) -> Set[str]:
+    """Reference implementation of Neo4jStore.region_members on an in-process MemoryGraph (tests, benchmarks)."""
+    if flt.regions is None:
+        return set()
+    ev = flt.evidence_only().with_(as_of=None, t_from=None, t_to=None)
+    member: Set[str] = {r for r in flt.regions if r in graph.entities}
+    frontier = set(member)
+    for _ in range(5):
+        nxt = set()
+        for o in frontier:
+            for fid in graph.by_object.get(o, []):
+                f = graph.facts[fid]
+                if f.predicate in LOCATION_PREDICATES and ev.accepts_evidence(f) and (t is None or f.current_at(t)) and f.subject not in member:
+                    nxt.add(f.subject)
+        member |= nxt; frontier = nxt
+        if not frontier:
+            break
+    for eid, est in getattr(graph, "poses", {}).items():
+        for r in flt.regions:
+            reg = graph.regions.get(r)
+            if reg is not None and reg.contains(est.position):
+                member.add(eid)
+    return member
