@@ -15,7 +15,9 @@ Known entity ids by type (use these exact ids for parameter values):
 {entities}
 Skills every task step must come from:
 {skills}
-Return STRICT JSON: {{"task": "<task id or null>", "params": {{"<name>": "<entity id>"}}, "reasoning": "<one sentence>",
+Set a parameter ONLY if the goal names that thing; otherwise leave it out (the default is used). Never pick parts that
+are installed somewhere as spares or targets unless the goal says so.
+Return STRICT JSON (short; no explanation outside JSON): {{"task": "<task id or null>", "params": {{"<name>": "<entity id>"}}, "reasoning": "<one sentence>",
  "steps": []}}
 Use "steps" ONLY if no library task fits; then give [{{"id": "...", "skill": "<skill>", "params": {{...}}, "after": ["..."]}}].
 """
@@ -67,7 +69,10 @@ class LLMDecomposer:
             info["errors"] = errs
             raise ValueError("LLM decomposition rejected: " + "; ".join(errs))
         if out.get("task"):
-            g = instantiate(pack, out["task"], out.get("params") or {}, goal, task_id)
+            params, dropped = ground_params(out.get("params") or {}, goal, pack, out["task"])
+            if dropped:
+                info["ungrounded_params_reverted_to_default"] = dropped
+            g = instantiate(pack, out["task"], params, goal, task_id)
             g.source = "llm_template"
         else:
             steps = [TaskStep(s["id"], catalog.canonical(s["skill"]), s.get("params") or {}, s.get("after") or []) for s in out["steps"]]
@@ -107,3 +112,21 @@ def validate_choice(out: Dict[str, Any], pack, catalog) -> List[str]:
             if spec.params.get(k) not in (None, "string") and any(x not in known and not unresolved(x) for x in vals):
                 errs.append(f"step {s.get('id')}: {k}={v!r} unknown entity")
     return errs
+
+
+def ground_params(params: Dict[str, Any], goal: str, pack, task: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """Keep an LLM-chosen parameter only if the goal mentions it (id or label words); otherwise revert to the
+    task default. Prevents the planner from inventing targets (e.g. a part that is installed elsewhere)."""
+    t = pack.tasks[task]
+    labels = {e.id: e.label for e in pack.load_priors().entities}
+    g = goal.lower()
+    keep, dropped = {}, {}
+    for k, v in params.items():
+        if v is None or v == t.params.get(k, {}).get("default"):
+            continue
+        words = {str(v).lower(), str(v).lower().replace("_", " "), str(labels.get(v, "")).lower()}
+        if any(w and w in g for w in words):
+            keep[k] = v
+        else:
+            dropped[k] = v
+    return keep, dropped

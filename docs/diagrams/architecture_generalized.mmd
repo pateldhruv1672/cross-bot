@@ -1,0 +1,29 @@
+flowchart LR
+  subgraph SWAP["Swappable (data only)"]
+    EP["Env pack<br/>envs/&lt;pack&gt;/pack.yaml<br/>scene · maps · layout priors · rules · tasks · deployment"]
+    REG["Policy registry<br/>configs/skills/registries/&lt;pack&gt;.yaml<br/>robot × skill → policy (status)"]
+    RES["Robot resumes<br/>configs/robots/resumes/*.yaml"]
+  end
+  subgraph CORE["Invariant core"]
+    CAT["Skill catalog<br/>typed params · pre / effects"]
+    DEC["Decompose<br/>LLM (Qwen) or scripted<br/>validated + grounded"]
+    ALLOC["Allocate<br/>capability · payload · reach · doors<br/>holding chains · cost"]
+    EXEC["TaskRunner<br/>bindings from memory<br/>ledger · verification"]
+    AG["RobotAgent per robot<br/>LangGraph"]
+    BODY["AgentCanvas body<br/>bridge per resume id"]
+    MEM[("Shared memory<br/>Neo4j graph · vectors · spatial")]
+  end
+  subgraph BACK["World backends"]
+    SYM["SymbolicWorld (proofs)"]
+    PHY["Physics backend<br/>Isaac Sim (pilot_physics, in progress)"]
+  end
+  GOAL(["Goal text"]) --> DEC
+  EP --> DEC & EXEC
+  CAT --> DEC & ALLOC
+  RES --> ALLOC
+  REG --> ALLOC
+  DEC --> EXEC --> ALLOC
+  EXEC --> AG --> BODY --> SYM & PHY
+  SYM & PHY -- observations / effects --> BODY
+  AG <--> MEM
+  EXEC <--> MEM
