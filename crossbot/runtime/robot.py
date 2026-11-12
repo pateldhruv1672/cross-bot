@@ -200,6 +200,14 @@ class GuardedBody:
         return out
 
 
+def _clock_name(v) -> Optional[str]:
+    return v if isinstance(v, str) and v.strip() else None
+
+
+def _callable_or_none(v):
+    return v if callable(v) else None
+
+
 class RobotRuntime:
     def __init__(self, robot: str, pack, log, canvas: SharedCanvas, body, *, llm=None, resumes=None, catalog=None, registry=None,
                  state_dir="runs/arch_rt/local", clock=time.time, say=None, retriever_factory=None, claim_jitter_s: float = 0.3,
@@ -682,6 +690,11 @@ class RobotRuntime:
             # ctx.clock is the runtime clock; it is not assumed to equal the camera/simulation clock (use ctx.now).
             "now": getattr(backend, "now", None), "perceive": getattr(backend, "perceive", None),
             "map_frame": getattr(backend, "map_frame", None), "concepts": getattr(backend, "concepts", None),
+            # sensor-clock identity for capture stamps, measured face normals and measured skill effects: forwarded
+            # only when the concrete adapter provides them (a non-empty clock name; callables), never synthesized.
+            "sensor_clock": _clock_name(getattr(backend, "sensor_clock", None)),
+            "surface_normal": _callable_or_none(getattr(backend, "surface_normal", None)),
+            "check_effect": _callable_or_none(getattr(backend, "check_effect", None)),
             "backend_mode": contract.get("mode"),
             "fallback_execution": contract.get("fallback_execution") is True})
         self.note("fallback_started", task=a["task"], skill=skill, trigger=trigger, reason=reason[:300])

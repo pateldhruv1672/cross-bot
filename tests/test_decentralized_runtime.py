@@ -476,12 +476,14 @@ def test_fallback_context_optional_fields_come_only_from_adapter(fleet):
     class Probe:
         def run(self, ctx, skill, params, reason):
             seen.update(now=ctx.now, perceive=ctx.perceive, map_frame=ctx.map_frame, concepts=ctx.concepts,
-                        backend_mode=ctx.backend_mode, fallback_execution=ctx.fallback_execution, reason=reason)
+                        backend_mode=ctx.backend_mode, fallback_execution=ctx.fallback_execution, reason=reason,
+                        sensor_clock=ctx.sensor_clock, surface_normal=ctx.surface_normal, check_effect=ctx.check_effect)
             return {"status": "declined", "reason": "probe only", "evidence": [], "commands": []}
     rt.fallback = Probe(); live.fail = True
     tid = request(f)
     assert spin(f, lambda: f.log.get(tid)["status"] == "failed", n=3)
     assert seen["perceive"] is seen["map_frame"] is seen["concepts"] is seen["backend_mode"] is None
+    assert seen["sensor_clock"] is seen["surface_normal"] is seen["check_effect"] is None     # absent on the adapter
     assert callable(seen["now"])                                   # the fixture's labelled symbolic-world clock, from the adapter
     assert seen["fallback_execution"] is False
     assert set(seen["reason"]) == {"trigger", "reason"} and seen["reason"]["trigger"] == "verification_failed"
@@ -994,3 +996,47 @@ def test_unprivileged_malformed_stamp_is_refused_not_raised(fleet, stamp):
                                  "facts": [{"subject": "guest_7", "predicate": "sitting_at", "obj": "table_b", "stamp": stamp}]}
     rt.body.observe_full()
     assert f.canvas.g.current("guest_7", "sitting_at") is None and rt.state.d["refused_observations"][-1]["n"] == 1
+
+
+# ---------------- round 6: fallback ctx forwards the adapter's sensor clock, face normals and effect checks ----------------
+
+def test_fallback_ctx_forwards_sensor_clock_normal_and_effect_check_from_adapter(fleet):
+    f = fleet(robots=("xarm7_bimanual",))
+    rt = f.rts["xarm7_bimanual"]; live = f.bodies["xarm7_bimanual"]
+    normal = lambda concept, target: {"normal": [1.0, 0.0, 0.0], "normal_cov": [[1e-4, 0, 0], [0, 1e-4, 0], [0, 0, 1e-4]],
+                                      "calibration_id": "adapter-cal"}
+    effect = lambda name, subject: {"verified": True, "reason": "adapter measured", "evidence": ["obs_x"]}
+    live.sensor_clock, live.surface_normal, live.check_effect = "isaac_sim_time", normal, effect
+    seen = {}
+    class Probe:
+        def run(self, ctx, skill, params, reason):
+            seen.update(clock=ctx.sensor_clock, normal=ctx.surface_normal, effect=ctx.check_effect)
+            return {"status": "declined", "reason": "probe only", "evidence": [], "commands": []}
+    rt.fallback = Probe(); live.fail = True
+    request(f)
+    for _ in range(3):
+        rt.tick()
+        if seen:
+            break
+    assert seen == {"clock": "isaac_sim_time", "normal": normal, "effect": effect}   # the adapter's own objects, unchanged
+
+
+@pytest.mark.parametrize("clock", [None, "", 5, ["sim"]])
+def test_fallback_needing_a_sensor_clock_refuses_when_the_adapter_has_none(fleet, clock):
+    f = fleet(robots=("xarm7_bimanual",))
+    rt = f.rts["xarm7_bimanual"]; live = f.bodies["xarm7_bimanual"]
+    if clock is not None:
+        live.sensor_clock = clock
+    live.surface_normal = "not callable"
+    seen = {}
+    class NeedsClock:                      # the r5 xArm fallback's rule: no ctx.sensor_clock -> refuse before any command
+        def run(self, ctx, skill, params, reason):
+            seen.update(clock=ctx.sensor_clock, normal=ctx.surface_normal)
+            if not ctx.sensor_clock:
+                return {"status": "failed", "reason": "context declares no sensor clock", "evidence": [], "commands": []}
+            ctx.body.execute({"action": skill, "target": params.get("object"), "args": {}})
+            return {"status": "succeeded", "reason": "", "evidence": [], "commands": []}
+    rt.fallback = NeedsClock(); live.fail = True
+    tid = request(f)
+    assert spin(f, lambda: f.log.get(tid)["status"] == "failed", n=3)
+    assert seen == {"clock": None, "normal": None} and "pick" not in live.calls
