@@ -314,6 +314,12 @@ class ContractSession:
             self.__run_token = secrets.token_hex(16)
             return self.__run_token
 
+    def _abort_run(self, run_token: Optional[str]):
+        """A bound run that raised: drop its token. Earlier reports stay revoked (fail closed)."""
+        with self.__lock:
+            if run_token and self.__run_token is not None and hmac.compare_digest(run_token, self.__run_token):
+                self.__run_token = None
+
     def _attest(self, run_token: str, report_id: str, nonce: str) -> str:
         with self.__lock:
             if not run_token or self.__run_token is None or not hmac.compare_digest(run_token, self.__run_token):
@@ -748,6 +754,15 @@ def run_contract(case: ContractCase, allow_motion: bool = False, only=None, bind
         if kind != case.backend:
             raise ValueError(f"bound session backend_kind {kind!r} does not match case.backend {case.backend!r}")
         token = session._begin_run()                           # earlier reports of this session are revoked from here
+    try:
+        return _run_bound(case, allow_motion, only, session, live_adapter, token)
+    except BaseException:
+        if session is not None:
+            session._abort_run(token)
+        raise
+
+
+def _run_bound(case, allow_motion, only, session, live_adapter, token) -> Dict[str, Any]:
     tested: List[Dict[str, Any]] = []
 
     def setup():
