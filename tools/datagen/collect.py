@@ -1258,6 +1258,16 @@ def run_side_place(ep, o, goal, side, lidded=False):
             "grasp_z_above_base_mm": round((cand["pos"][2] - o["pos"][2]) * 1000, 1)}
 
 
+def run_open_to_tray(ep):
+    """Open-cup workflow step 3 (lid parked): arm B side-grasps the OPEN cup at the handover spot and places it on the
+    tray (profile-sphere held model, spill-proxy tilt limits for its fill)."""
+    sc, goal = ep.sc, ep.sc["goal"]; cup = sc["objects"][0]; side = goal.get("arm") or "right"
+    ep.chain_stage = "to_tray_open"
+    r = run_side_place(ep, _obj_now(ep, cup), {"type": "place", "xy": goal["xy"], "z_base": goal["z_base"]}, side, lidded=False)
+    r["stage"] = "to_tray_open"
+    return dict(r, stages=[dict(r)], arm=side)
+
+
 def run_handover_lid_tray(ep):
     """Serving after brewing: arm B closes the lid on the (full) cup at the handover spot, then carries the lidded cup to
     the tray. Success requires the lid verified seated before the carry AND still seated (relative pose) at the tray."""
@@ -1325,7 +1335,9 @@ def run_expert(ep):
     v = ep.job.variant; task = ep.job.task
     if a.diagnostic == "lift_hold":
         return run_lift_hold(ep)
-    if task == "cup_place" and v == "handover_to_tray" and ep.lid_path:
+    if task == "cup_place_open" and v == "handover_to_tray_open":
+        return run_open_to_tray(ep)
+    if task == "cup_place" and v == "handover_to_tray" and ep.lid_path:      # PARKED (Dhruv 14:39 PT): lid closing kept, not evaluated
         return run_handover_lid_tray(ep)
     if task == "press_button":
         return run_press(ep)

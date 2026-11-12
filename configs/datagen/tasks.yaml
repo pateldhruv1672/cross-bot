@@ -62,6 +62,18 @@ tasks:
       make_coffee: ["make a coffee and put it on the handover spot", "brew a cup of coffee and set it down for the other arm", "make one coffee and place it in the middle of the table"]
     success: {pos_tol_m: 0.025, upright_tol_deg: 15, stable_s: 0.5, released: true}
 
+  # ---------------------------------------------------------------- open cup to the tray (cup-reliability, Dhruv 14:39 PT)
+  # LID PARKED: the other arm (B) places the OPEN, unlidded cup from the handover spot on the tray. Separate task block so
+  # every existing cup_place job/seed/split is unchanged; never pool with the lidded cup_place/handover_to_tray results.
+  cup_place_open:
+    episodes: 60
+    objects: [d00864_cup]
+    variants:
+      handover_to_tray_open: {weight: 1.0, arm: B, from: handover_spot, to: tray, fill: full}
+    instructions:
+      handover_to_tray_open: ["put the cup on the tray", "move the {color} cup from the handover spot to the tray", "place the coffee on the serving tray"]
+    success: {pos_tol_m: 0.025, upright_tol_deg: 15, stable_s: 0.5, released: true}
+
   # ---------------------------------------------------------------- other objects (300)
   object_place:
     episodes: 300

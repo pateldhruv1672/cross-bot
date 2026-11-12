@@ -22,6 +22,7 @@ HOME = [0.0, -0.6, 0.0, 1.0, 0.0, 1.6, 0.0]
 DIAG = False
 OVERRIDES = {}
 RESPAWN = False
+OPEN_TRAY = False
 GRIP_OPEN, GRIP_CLOSED = 0.0, 0.85
 SKIP_ASSIGN = {"a", "lo", "hi", "pl", "cfg", "_", "ap", "jobs", "OUT", "VARIANTS", "app", "tl", "stage", "S", "geo", "T", "arms", "rigs", "rig_nominal",
                "HELD_SLOTS", "HELD_LAYOUT", "ACFG", "summary", "MULTI", "QX", "ENV_OFFSET", "_MT_YIELD", "HOME"}
@@ -241,6 +242,11 @@ class KinEp:
 def run_case(case, svc, cfg, acfg, layout, repeats):
     mp = case["machine_pose_local"]; geo = MT.table_geometry(mp["x"], mp["y"], mp["facing_deg"]); geo["stand"] = cs.stand_pose(randomize.load_setup())
     sc = copy.deepcopy(case["scene"]); pl = (DiagProc if DIAG else InProc)(svc); results = []
+    task = case.get("task", "cup_place")
+    if OPEN_TRAY and case["variant"] == "handover_to_tray":
+        # lid parked: same scene/seed without the lid -> open-cup tray placement variant (never pooled with lidded results)
+        sc["objects"] = [o for o in sc["objects"] if o.get("role") != "lid"]; sc.pop("lid", None)
+        case = dict(case, variant="handover_to_tray_open", lid_pose=None); task = "cup_place_open"
     if RESPAWN and case["variant"] == "spout_to_handover":
         # UNDER_SPOUT_SPAWN v2 (distribution change): same seed, cup moved to the reviewed in-slot target +-3 mm
         o = sc["objects"][0]; spout = np.asarray(geo["machine"]["features"]["cup_place"][:2], float)
@@ -260,7 +266,7 @@ def run_case(case, svc, cfg, acfg, layout, repeats):
         if lid:
             world[lid["id"]] = case.get("lid_pose") or {"pos": [lid["pos"][0], lid["pos"][1], lid["pos"][2] - 0.0933], "quat": W.yaw_quat(lid["yaw_deg"])}
         ns["T"] = FakeTask(world)
-        job = types.SimpleNamespace(task="cup_place", variant=case["variant"], index=0, split="dev")
+        job = types.SimpleNamespace(task=task, variant=case["variant"], index=0, split="dev")
         ep = KinEp(job, sc, world, pl, ns, cup["id"], lid["id"] if lid else None); pl.ep = ep; pl.log = []
         if case.get("q"):
             for s in ("left", "right"):
@@ -278,9 +284,9 @@ def run_case(case, svc, cfg, acfg, layout, repeats):
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--cases", required=True); ap.add_argument("--out", required=True); ap.add_argument("--repeats", type=int, default=3)
-    ap.add_argument("--only", default=""); ap.add_argument("--diag", action="store_true"); ap.add_argument("--override", default=""); ap.add_argument("--respawn-spout", action="store_true"); a = ap.parse_args()
+    ap.add_argument("--only", default=""); ap.add_argument("--diag", action="store_true"); ap.add_argument("--override", default=""); ap.add_argument("--respawn-spout", action="store_true"); ap.add_argument("--open-tray", action="store_true"); a = ap.parse_args()
     ap2 = a
-    global DIAG, OVERRIDES, RESPAWN; DIAG = a.diag; RESPAWN = a.respawn_spout
+    global DIAG, OVERRIDES, RESPAWN, OPEN_TRAY; DIAG = a.diag; RESPAWN = a.respawn_spout; OPEN_TRAY = a.open_tray
     if a.override:
         OVERRIDES = json.loads(a.override)
         OVERRIDES = {k: (tuple(v) if isinstance(v, list) else v) for k, v in OVERRIDES.items()}
