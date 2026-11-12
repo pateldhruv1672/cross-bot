@@ -10,10 +10,14 @@
                       computed in Neo4j (vector.similarity.cosine), relation-aware + temporal re-ranking in Python.
 Query text for the full-text index is tokenised with the same stop-word list as the in-process BM25 and escaped for
 Lucene. Neo4j's cosine scores are (1 + cos) / 2; they are converted back to cos where they are fused with cosines.
-Every query filters on the graph's namespace; vector/full-text candidates are over-sampled before that filter.
+Every query filters on the graph's namespace. Neo4j 5.26 indexes span all namespaces, so candidates come from
+Neo4jStore.vector_search / fulltext_search (exact search over a small namespace, else candidate limits sized by the
+namespace's share of the label and doubled until k survive the filter; in-index SEARCH filtering on Neo4j >= 2026.01
+when the vector index declares `ns` filterable). The neo4j-graphrag hybrid retrievers cannot filter, so their
+effective_search_ratio is sized the same way and widened while fewer than k results survive.
 """
 from __future__ import annotations
-import re
+import math, re
 from collections import defaultdict
 from typing import Dict, List, Tuple
 import numpy as np
@@ -45,6 +49,23 @@ class _Neo4jMixin:
     def _qv(self, query: str) -> List[float]:
         return [float(x) for x in self.emb([query])[0]]
 
+    def _hybrid(self, retriever, label: str, k: int, **kw):
+        """neo4j-graphrag HybridCypherRetriever restricted to this namespace. Its query cuts to top_k BEFORE the
+        retrieval_query runs, so the namespace filter there sees only the global top_k (a larger effective_search_ratio
+        does not help). Ask for top_k sized by the namespace's share of the label, keep the namespace's rows, and double
+        top_k until k survive or the whole label was ranked. Returns at most k records, best first."""
+        n_ns, n_all = self.store.ns_counts(label, self.ns)
+        top, rounds = min(max(n_all, k), max(k, math.ceil(k * n_all / max(n_ns, 1)))), 0
+        while True:
+            rounds += 1
+            recs = list(retriever.get_search_results(top_k=top, effective_search_ratio=self.oversample, **kw).records)
+            if len(recs) >= k or top >= n_all:
+                break
+            top = min(n_all, top * 2)
+        recs.sort(key=lambda r: -float(r["score"]))
+        self.last_hybrid = {"top_k": top, "rounds": rounds, "n_ns": n_ns, "n_all": n_all}
+        return recs[:k]
+
 
 class N4jBM25(_Neo4jMixin, Retriever):
     name = "n4j_bm25"
@@ -56,8 +77,7 @@ class N4jBM25(_Neo4jMixin, Retriever):
         super().index(graph); self._bind(graph)
 
     def search(self, query, t_now, k=10):
-        rows = self.store.run(f"CALL db.index.fulltext.queryNodes('{FACT_FT}', $q, {{limit: $lim}}) YIELD node, score "
-                              "WHERE node.ns = $ns RETURN node.id AS id, score LIMIT $k", q=lucene(query), lim=k * self.oversample, ns=self.ns, k=k)
+        rows = self.store.fulltext_search(FACT_FT, "Fact", self.ns, lucene(query), k, oversample=self.oversample)
         return [Hit(r["id"], r["score"]) for r in rows]
 
 
@@ -71,8 +91,7 @@ class N4jDense(_Neo4jMixin, Retriever):
         super().index(graph); self._bind(graph)
 
     def search(self, query, t_now, k=10):
-        rows = self.store.run(f"CALL db.index.vector.queryNodes('{FACT_VEC}', $lim, $v) YIELD node, score "
-                              "WHERE node.ns = $ns RETURN node.id AS id, 2 * score - 1 AS cos LIMIT $k", v=self._qv(query), lim=k * self.oversample, ns=self.ns, k=k)
+        rows = self.store.vector_search(FACT_VEC, "Fact", self.ns, self._qv(query), k, oversample=self.oversample)
         return [Hit(r["id"], r["cos"]) for r in rows]
 
 
@@ -90,9 +109,8 @@ class N4jHybrid(_Neo4jMixin, Retriever):
                                        neo4j_database=self.store.db)
 
     def ranked(self, query, k):
-        res = self.r.get_search_results(query_text=lucene(query), query_vector=self._qv(query), top_k=k,
-                                        effective_search_ratio=self.oversample, query_params={"ns": self.ns})
-        return [(rec["id"], rec["score"]) for rec in res.records]
+        recs = self._hybrid(self.r, "Fact", k, query_text=lucene(query), query_vector=self._qv(query), query_params={"ns": self.ns})
+        return [(rec["id"], rec["score"]) for rec in recs]
 
     def search(self, query, t_now, k=10):
         return [Hit(i, s) for i, s in self.ranked(query, k)]
@@ -152,11 +170,10 @@ class N4jGraphRAG(_Neo4jMixin, GraphRAGRetriever):
         """Seeds: hybrid (vector + full-text) entity search in Neo4j, then the same fusion as the reference linker:
         0.55 x hybrid score + 0.30 x dense cosine + exact name/alias mention bonus."""
         q = [float(x) for x in qv]
-        res = self.seed_r.get_search_results(query_text=lucene(query), query_vector=q, top_k=self.n_cand, effective_search_ratio=self.oversample,
-                                             query_params={"ns": self.ns, "qv": q})
+        recs = self._hybrid(self.seed_r, "Entity", self.n_cand, query_text=lucene(query), query_vector=q, query_params={"ns": self.ns, "qv": q})
         ql = " " + " ".join(re.findall(r"[a-z0-9']+", query.lower())) + " "
         scores = {}
-        for r in res.records:
+        for r in recs:
             names = [s.lower() for s in [r["label"], *(r["aliases"] or [])] if s and len(s) > 2]
             mention = max((len(nm) for nm in names if " " + nm + " " in ql), default=0)
             scores[r["id"]] = 0.55 * float(r["score"]) + 0.30 * float(r["dense"]) + (0.5 + 0.01 * mention if mention else 0.0)
