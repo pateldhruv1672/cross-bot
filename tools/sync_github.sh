@@ -39,7 +39,7 @@ if [[ -n "$(git status --porcelain)" ]]; then
     if [[ -n "$big" || -n "$secret" ]]; then git reset -q; say "REFUSED: large files [$big] or possible secret"; status "refused"
     elif ! ( [[ -f libalignment.so && libalignment.so -nt alignment.cpp ]] || g++ -O3 -ffp-contract=off -shared -fPIC alignment.cpp -o libalignment.so ) \
          || ! "$PY" tests/test_alignment.py >/tmp/crossbot_test.log 2>&1 || ! PYTHONPATH=. "$PY" tests/check_pointcloud.py >>/tmp/crossbot_test.log 2>&1 \
-         || { [[ -x .venv_crossbot/bin/python ]] && ! env -u PYTHONPATH .venv_crossbot/bin/python -m pytest -q -p no:cacheprovider tests/test_crossbot.py tests/test_sim2real.py envs/coffee_lab/tests >>/tmp/crossbot_test.log 2>&1; }; then
+         || { [[ -x .venv_crossbot/bin/python ]] && ! env -u PYTHONPATH .venv_crossbot/bin/python -m pytest -q -p no:cacheprovider tests/test_crossbot.py tests/test_sim2real.py tests/test_pilot.py envs/coffee_lab/tests >>/tmp/crossbot_test.log 2>&1; }; then
       git reset -q; say "tests failed, not committing: $(tail -3 /tmp/crossbot_test.log | tr '\n' ' ')"; status "tests-failed"
     else
       mapfile -t staged < <(git diff --cached --name-only)
