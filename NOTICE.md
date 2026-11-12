@@ -6,3 +6,4 @@
 - `crossbot/memory/analyzer.py`, `crossbot/memory/retriever.py`, `crossbot/agent/planner.py`: prompts adapted from MessyMem (Banwasi et al., arXiv 2609.15976, CC BY 4.0).
 - `crossbot/nav/`: prompts adapted from MessyNav (Llontop et al., arXiv 2611.07417, CC BY 4.0).
 - AgentCanvas (Apache-2.0, github.com/jianzhou0420/AgentCanvas, commit 086e119) is a dependency, not vendored.
+- Neo4j 5.26 Community Edition (GPLv3; server run as an unmodified Docker image `neo4j:5.26.33-community`, used for research) is the memory store; the Python driver `neo4j` and `neo4j-graphrag` are Apache-2.0 dependencies, not vendored.

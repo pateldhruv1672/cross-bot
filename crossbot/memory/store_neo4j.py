@@ -1,0 +1,337 @@
+"""Neo4j store for Cross-Bot memory: property graph + HNSW vector indexes + cartesian-3d points + temporal facts.
+
+Server: Neo4j 5.26 Community on the DGX Spark (tools/memory/neo4j_service.sh). Credentials come from the environment
+(NEO4J_URI / NEO4J_USER / NEO4J_PASSWORD / NEO4J_DATABASE) or an env file: $CROSSBOT_NEO4J_ENV, else
+~/.config/crossbot/neo4j.env (Spark), else ~/.crossbot/neo4j.env (laptop). Passwords never enter git or logs.
+
+Schema (created idempotently by ensure_schema; see docs/MEMORY_AND_AGENTS.md):
+  (:Entity:<Type> {ns, id, type, label, aliases, attrs_json, created_t, text, embedding, seq,
+                   position: point(cartesian-3d, map frame), pos_cov, pos_std, extent, orientation, first_seen,
+                   last_seen, n_obs, pose_confidence, presence, pose_source, observers,
+                   footprint, bbox_min, bbox_max, z_range, area, region_source})
+  (:Fact {ns, id, predicate, subject, obj_json, obj_id, value, valid_from, valid_to, observer, confidence, source,
+          scope, body, cap_json, evidence, superseded_by, text, text_sha, embedding, seq})
+     -[:SUBJECT]->(:Entity), -[:OBJECT]->(:Entity) when the object is an entity
+  current-state convenience edges for open relational facts: (s)-[:ON|INSIDE|LOCATED_IN|HELD_BY|SITTING_AT|CONNECTS|
+     PART_OF|NEXT|TARGET|...{fact_id, scope, body, valid_from, observer}]->(o), maintained in the same transaction
+  (:Observation {ns, id, robot, sensor, stamp, frame_id:'map', source_frame, position: point, cov, orientation, extent,
+                 label, score, track_id, identity_confidence, evidence, model, mahalanobis2, relocated})-[:OF]->(:Entity)
+  (:PoseSegment {ns, position, cov, valid_from, valid_to, n_obs, observers})-[:OF]->(:Entity)   closed pose history
+  (:LedgerTask {ns, id, goal, created_by})-[:HAS_STEP]->(:LedgerStep {ns, id, name, status, evidence, history_json})
+Namespaces: `ns` scopes every node: 'shared' (canvas), 'robot:<id>' (local memory), 'bench:*' / 'test:*' (disposable).
+"""
+from __future__ import annotations
+import hashlib, json, os, time
+from typing import Any, Dict, Iterable, List, Optional, Tuple
+import numpy as np
+from .graph import Entity, Fact, decide_assert, FUNCTIONAL, EXCLUSIVE_GROUPS, RELATIONAL
+from . import spatial as S
+
+TYPE_LABELS = {"object": "Object", "fixture": "Fixture", "door": "Door", "person": "Person", "place": "Place", "robot": "Robot",
+               "keyframe": "Keyframe", "event": "Event", "task": "Task", "step": "Step", "seat": "Fixture", "table": "Fixture"}
+REL_TYPES = {p: p.upper() for p in RELATIONAL}
+FACT_VEC, ENTITY_VEC, FACT_FT, ENTITY_FT = "crossbot_fact_vec", "crossbot_entity_vec", "crossbot_fact_text", "crossbot_entity_text"
+
+
+def _sha(s: str) -> str:
+    return hashlib.sha1(s.encode()).hexdigest()
+
+
+def _pt(p) -> Dict[str, float]:
+    return {"x": float(p[0]), "y": float(p[1]), "z": float(p[2])}
+
+
+def read_env(path: Optional[str] = None) -> Dict[str, str]:
+    env = {k: os.environ[k] for k in ("NEO4J_URI", "NEO4J_USER", "NEO4J_PASSWORD", "NEO4J_DATABASE") if k in os.environ}
+    if "NEO4J_URI" in env and "NEO4J_PASSWORD" in env and not path:
+        return env
+    cands = [path, os.environ.get("CROSSBOT_NEO4J_ENV"), "~/.config/crossbot/neo4j.env", "~/.crossbot/neo4j.env"]
+    for c in cands:
+        if c and os.path.exists(os.path.expanduser(c)):
+            for line in open(os.path.expanduser(c)):
+                if "=" in line and not line.startswith("#"):
+                    k, v = line.strip().split("=", 1); env.setdefault(k, v)
+            return env
+    raise FileNotFoundError("no Neo4j credentials: set NEO4J_* or CROSSBOT_NEO4J_ENV")
+
+
+class Neo4jStore:
+    def __init__(self, uri: str, user: str, password: str, database: str = "neo4j", dims: int = 384):
+        import neo4j
+        self.driver = neo4j.GraphDatabase.driver(uri, auth=(user, password), notifications_min_severity="OFF")
+        self.db, self.dims, self.uri = database, dims, uri
+        self._schema_ok = False
+
+    @classmethod
+    def from_env(cls, path: Optional[str] = None, **kw) -> "Neo4jStore":
+        e = read_env(path)
+        return cls(e["NEO4J_URI"], e.get("NEO4J_USER", "neo4j"), e["NEO4J_PASSWORD"], e.get("NEO4J_DATABASE", "neo4j"), **kw)
+
+    def close(self):
+        self.driver.close()
+
+    def run(self, q: str, **p) -> List[Dict[str, Any]]:
+        recs, _, _ = self.driver.execute_query(q, p, database_=self.db)
+        return [r.data() for r in recs]
+
+    def _write(self, fn, *a):
+        with self.driver.session(database=self.db) as s:
+            return s.execute_write(fn, *a)
+
+    # ---------------- schema ----------------
+    def ensure_schema(self):
+        if self._schema_ok:
+            return
+        d = self.dims
+        stmts = [
+            "CREATE CONSTRAINT crossbot_entity IF NOT EXISTS FOR (e:Entity) REQUIRE (e.ns, e.id) IS UNIQUE",
+            "CREATE CONSTRAINT crossbot_fact IF NOT EXISTS FOR (f:Fact) REQUIRE (f.ns, f.id) IS UNIQUE",
+            "CREATE CONSTRAINT crossbot_obs IF NOT EXISTS FOR (o:Observation) REQUIRE (o.ns, o.id) IS UNIQUE",
+            "CREATE CONSTRAINT crossbot_ltask IF NOT EXISTS FOR (t:LedgerTask) REQUIRE (t.ns, t.id) IS UNIQUE",
+            "CREATE INDEX crossbot_fact_pred IF NOT EXISTS FOR (f:Fact) ON (f.ns, f.predicate)",
+            "CREATE INDEX crossbot_fact_from IF NOT EXISTS FOR (f:Fact) ON (f.ns, f.valid_from)",
+            "CREATE INDEX crossbot_entity_type IF NOT EXISTS FOR (e:Entity) ON (e.ns, e.type)",
+            "CREATE INDEX crossbot_obs_stamp IF NOT EXISTS FOR (o:Observation) ON (o.ns, o.stamp)",
+            "CREATE POINT INDEX crossbot_entity_pos IF NOT EXISTS FOR (e:Entity) ON (e.position)",
+            "CREATE POINT INDEX crossbot_obs_pos IF NOT EXISTS FOR (o:Observation) ON (o.position)",
+            f"CREATE FULLTEXT INDEX {FACT_FT} IF NOT EXISTS FOR (f:Fact) ON EACH [f.text]",
+            f"CREATE FULLTEXT INDEX {ENTITY_FT} IF NOT EXISTS FOR (e:Entity) ON EACH [e.text]",
+            f"CREATE VECTOR INDEX {FACT_VEC} IF NOT EXISTS FOR (f:Fact) ON (f.embedding) OPTIONS {{indexConfig: {{`vector.dimensions`: {d}, `vector.similarity_function`: 'cosine'}}}}",
+            f"CREATE VECTOR INDEX {ENTITY_VEC} IF NOT EXISTS FOR (e:Entity) ON (e.embedding) OPTIONS {{indexConfig: {{`vector.dimensions`: {d}, `vector.similarity_function`: 'cosine'}}}}",
+            f"CREATE VECTOR INDEX crossbot_keyframe_vec IF NOT EXISTS FOR (k:Keyframe) ON (k.caption_embedding) OPTIONS {{indexConfig: {{`vector.dimensions`: {d}, `vector.similarity_function`: 'cosine'}}}}",
+        ]
+        for q in stmts:
+            self.run(q)
+        self.run("CALL db.awaitIndexes(300)")
+        self._schema_ok = True
+
+    def ensure_vector_index(self, name: str, label: str, prop: str, dims: int):
+        assert name.replace("_", "").isalnum() and label.isalnum() and prop.replace("_", "").isalnum()
+        self.run(f"CREATE VECTOR INDEX {name} IF NOT EXISTS FOR (n:{label}) ON (n.{prop}) OPTIONS {{indexConfig: {{`vector.dimensions`: {int(dims)}, `vector.similarity_function`: 'cosine'}}}}")
+        self.run("CALL db.awaitIndexes(300)")
+
+    # ---------------- serialization ----------------
+    @staticmethod
+    def entity_props(e: Entity, text: str) -> Dict[str, Any]:
+        return {"id": e.id, "type": e.type, "label": e.label, "aliases": list(e.aliases), "attrs_json": json.dumps(e.attrs, default=str),
+                "created_t": float(e.created_t), "text": text, "text_sha": _sha(text), "implicit": False}
+
+    @staticmethod
+    def fact_props(f: Fact, text: str, obj_is_entity: bool, seq: int) -> Dict[str, Any]:
+        v = f.obj if isinstance(f.obj, (bool, int, float, str)) else None
+        return {"id": f.id, "subject": f.subject, "predicate": f.predicate, "obj_json": json.dumps(f.obj, default=str),
+                "obj_id": f.obj if obj_is_entity else None, "value": v, "valid_from": float(f.valid_from),
+                "valid_to": None if f.valid_to is None else float(f.valid_to), "observer": f.observer, "confidence": float(f.confidence),
+                "source": f.source, "scope": f.scope, "body": f.body, "cap_json": json.dumps(f.capability_context, default=str),
+                "evidence": [str(x) for x in f.evidence], "superseded_by": f.superseded_by, "text": text, "text_sha": _sha(text), "seq": seq}
+
+    @staticmethod
+    def to_fact(d: Dict[str, Any]) -> Fact:
+        return Fact(d["id"], d["subject"], d["predicate"], json.loads(d["obj_json"]), d["valid_from"], d.get("valid_to"), d.get("observer") or "",
+                    d.get("confidence", 0.8), d.get("source") or "perception", d.get("scope") or "world", d.get("body"),
+                    json.loads(d.get("cap_json") or "{}"), list(d.get("evidence") or []), d.get("superseded_by"))
+
+    # ---------------- entity / fact writes ----------------
+    def upsert_entity(self, ns: str, e: Entity, text: str):
+        lab = TYPE_LABELS.get(e.type)
+        q = ("MERGE (n:Entity {ns:$ns, id:$id}) ON CREATE SET n.seq = $seq SET n += $p"
+             + (f" SET n:{lab}" if lab else ""))
+        self.run(q, ns=ns, id=e.id, p=self.entity_props(e, text), seq=time.time_ns())
+
+    def assert_fact(self, ns: str, f: Fact, graph) -> Tuple[str, Optional[Fact], List[Tuple[str, float, str]]]:
+        """One transaction: lock subject, read its open facts, apply decide_assert, write. Returns the decision."""
+        obj_is_entity = isinstance(f.obj, str) and f.obj in graph.entities
+        functional = f.predicate in FUNCTIONAL
+        group = sorted(next((g for g in EXCLUSIVE_GROUPS if f.predicate in g), {f.predicate}))
+
+        def tx_fn(tx):
+            tx.run("MERGE (s:Entity {ns:$ns, id:$sid}) ON CREATE SET s.implicit = true, s.type = 'unknown', s.label = $sid, s.seq = $seq "
+                   "SET s._lock = coalesce(s._lock, 0) + 1", ns=ns, sid=f.subject, seq=time.time_ns())
+            open_facts = []
+            if functional:
+                rows = tx.run("MATCH (:Entity {ns:$ns, id:$sid})<-[:SUBJECT]-(x:Fact) WHERE x.valid_to IS NULL AND x.predicate IN $grp "
+                              "RETURN x{.*, embedding: null} AS x ORDER BY x.seq", ns=ns, sid=f.subject, grp=group)
+                open_facts = [self.to_fact(r["x"]) for r in rows]
+            action, ext, closes, later = decide_assert(open_facts, f.predicate, f.obj, f.valid_from, f.scope, f.body)
+            if action == "create" and later is not None:
+                f.valid_to, f.superseded_by = later.valid_from, later.id
+            closed = []
+            sup = ext.id if action == "extend" else f.id
+            for c in closes:
+                c.valid_to, c.superseded_by = f.valid_from, sup
+                ct = graph.fact_text(c)
+                tx.run("MATCH (x:Fact {ns:$ns, id:$id}) SET x.valid_to = $t, x.superseded_by = $sup, x.text = $text, x.text_sha = $sha "
+                       "WITH x OPTIONAL MATCH ()-[r {fact_id: $id}]->() DELETE r", ns=ns, id=c.id, t=f.valid_from, sup=sup, text=ct, sha=_sha(ct))
+                closed.append((c.id, f.valid_from, sup))
+            if action == "extend":
+                graph._extend(ext, f)
+                tx.run("MATCH (x:Fact {ns:$ns, id:$id}) SET x.confidence = $c, x.evidence = $ev, x.cap_json = $cap", ns=ns, id=ext.id,
+                       c=float(ext.confidence), ev=[str(e) for e in ext.evidence], cap=json.dumps(ext.capability_context, default=str))
+                return action, ext, closed
+            text = graph.fact_text(f)
+            tx.run("MATCH (s:Entity {ns:$ns, id:$sid}) CREATE (x:Fact) SET x = $p, x.ns = $ns CREATE (x)-[:SUBJECT]->(s)",
+                   ns=ns, sid=f.subject, p=self.fact_props(f, text, obj_is_entity, time.time_ns()))
+            if obj_is_entity:
+                tx.run("MATCH (x:Fact {ns:$ns, id:$id}), (o:Entity {ns:$ns, id:$oid}) CREATE (x)-[:OBJECT]->(o)", ns=ns, id=f.id, oid=f.obj)
+                if f.predicate in REL_TYPES and f.valid_to is None:
+                    tx.run(f"MATCH (s:Entity {{ns:$ns, id:$sid}}), (o:Entity {{ns:$ns, id:$oid}}) CREATE (s)-[:{REL_TYPES[f.predicate]} "
+                           "{fact_id:$id, scope:$scope, body:$body, valid_from:$t, observer:$obs}]->(o)",
+                           ns=ns, sid=f.subject, oid=f.obj, id=f.id, scope=f.scope, body=f.body, t=f.valid_from, obs=f.observer)
+            return action, None, closed
+        return self._write(tx_fn)
+
+    def close_fact(self, ns: str, f: Fact, text: str):
+        self.run("MATCH (x:Fact {ns:$ns, id:$id}) SET x.valid_to = $t, x.text = $text, x.text_sha = $sha WITH x "
+                 "OPTIONAL MATCH ()-[r {fact_id: $id}]->() DELETE r", ns=ns, id=f.id, t=f.valid_to, text=text, sha=_sha(text))
+
+    def set_fact_context(self, ns: str, f: Fact):
+        self.run("MATCH (x:Fact {ns:$ns, id:$id}) SET x.cap_json = $cap", ns=ns, id=f.id, cap=json.dumps(f.capability_context, default=str))
+
+    # ---------------- bulk import (benchmark worlds, migrations) ----------------
+    def import_graph(self, graph, ns: str, batch: int = 2000) -> Dict[str, int]:
+        self.ensure_schema()
+        ents = list(graph.entities.values())
+        erows = [{"p": {**self.entity_props(e, graph.entity_text(e)), "seq": i}} for i, e in enumerate(ents)]
+        for i in range(0, len(erows), batch):
+            self.run("UNWIND $rows AS r CREATE (n:Entity) SET n = r.p, n.ns = $ns", rows=erows[i:i + batch], ns=ns)
+        for t, lab in TYPE_LABELS.items():
+            self.run(f"MATCH (n:Entity {{ns:$ns, type:$t}}) SET n:{lab}", ns=ns, t=t)
+        subj = sorted({f.subject for f in graph.facts.values()} - set(graph.entities))
+        if subj:
+            self.run("UNWIND $ids AS id MERGE (s:Entity {ns:$ns, id:id}) ON CREATE SET s.implicit = true, s.type = 'unknown', s.label = id",
+                     ids=subj, ns=ns)
+        obj_ent = {fid for ids in graph.by_object.values() for fid in ids}
+        facts = list(graph.facts.values())
+        frows = [{"p": self.fact_props(f, graph.fact_text(f), f.id in obj_ent, len(ents) + i)} for i, f in enumerate(facts)]
+        for i in range(0, len(frows), batch):
+            self.run("UNWIND $rows AS r MATCH (s:Entity {ns:$ns, id:r.p.subject}) CREATE (x:Fact) SET x = r.p, x.ns = $ns CREATE (x)-[:SUBJECT]->(s) "
+                     "WITH x, r WHERE r.p.obj_id IS NOT NULL MATCH (o:Entity {ns:$ns, id:r.p.obj_id}) CREATE (x)-[:OBJECT]->(o)",
+                     rows=frows[i:i + batch], ns=ns)
+        for p, rt in REL_TYPES.items():
+            rows = [{"s": f.subject, "o": f.obj, "id": f.id, "scope": f.scope, "body": f.body, "t": f.valid_from, "obs": f.observer}
+                    for f in facts if f.predicate == p and f.valid_to is None and f.id in obj_ent]
+            for i in range(0, len(rows), batch):
+                self.run(f"UNWIND $rows AS r MATCH (s:Entity {{ns:$ns, id:r.s}}), (o:Entity {{ns:$ns, id:r.o}}) "
+                         f"CREATE (s)-[:{rt} {{fact_id:r.id, scope:r.scope, body:r.body, valid_from:r.t, observer:r.obs}}]->(o)", rows=rows[i:i + batch], ns=ns)
+        for eid, est in graph.poses.items():
+            self.set_pose(ns, eid, est)
+        for rid, r in graph.regions.items():
+            self.set_region(ns, rid, r, graph.entities[rid].attrs.get("source", "layout") if rid in graph.entities else "layout")
+        return {"entities": len(ents), "facts": len(facts)}
+
+    def wipe_namespace(self, ns: str):
+        if not (ns.startswith("bench:") or ns.startswith("test:")):
+            raise PermissionError(f"refusing to wipe namespace {ns!r}: only bench:* or test:* namespaces are disposable")
+        with self.driver.session(database=self.db) as s:
+            s.run("MATCH (n {ns:$ns}) CALL (n) { DETACH DELETE n } IN TRANSACTIONS OF 5000 ROWS", ns=ns).consume()
+
+    # ---------------- load (mirror) ----------------
+    def load(self, ns: str):
+        ents = [Entity(r["id"], r["type"], r["label"], list(r.get("aliases") or []), json.loads(r.get("attrs_json") or "{}"), r.get("created_t") or 0.0)
+                for r in (x["e"] for x in self.run("MATCH (e:Entity {ns:$ns}) WHERE NOT coalesce(e.implicit, false) "
+                                                     "RETURN e{.id, .type, .label, .aliases, .attrs_json, .created_t} AS e ORDER BY e.seq, e.id", ns=ns))]
+        rows = self.run("MATCH (x:Fact {ns:$ns}) RETURN x{.*, embedding: null} AS x, EXISTS { (x)-[:OBJECT]->() } AS oe ORDER BY x.seq", ns=ns)
+        facts = [(self.to_fact(r["x"]), bool(r["oe"])) for r in rows]
+        poses = {r["id"]: self._pose_from(r) for r in self.run(
+            "MATCH (e:Entity {ns:$ns}) WHERE e.position IS NOT NULL RETURN e.id AS id, [e.position.x, e.position.y, e.position.z] AS p, "
+            "e.pos_cov AS cov, e.last_seen AS ls, e.first_seen AS fs, e.n_obs AS n, e.extent AS ext, e.orientation AS q, "
+            "e.pose_confidence AS c, e.presence AS st, e.observers AS obs", ns=ns)}
+        regions = {r["id"]: S.Region(r["id"], [[r["fp"][i], r["fp"][i + 1]] for i in range(0, len(r["fp"]), 2)], r.get("z"))
+                   for r in self.run("MATCH (e:Entity {ns:$ns}) WHERE e.footprint IS NOT NULL RETURN e.id AS id, e.footprint AS fp, e.z_range AS z", ns=ns)}
+        return ents, facts, poses, regions
+
+    # ---------------- spatial ----------------
+    @staticmethod
+    def _pose_from(r) -> S.PoseEstimate:
+        return S.PoseEstimate(list(r["p"]), list(r["cov"]), r["ls"], r["fs"], r["n"] or 0, r.get("ext"), r.get("q"), r.get("c") or 1.0,
+                              r.get("st") or "confirmed", list(r.get("obs") or []))
+
+    @staticmethod
+    def _pose_props(est: S.PoseEstimate, source: str) -> Dict[str, Any]:
+        return {"position": _pt(est.position), "pos_cov": [float(v) for v in est.cov], "pos_std": est.std, "extent": est.extent,
+                "orientation": est.orientation, "first_seen": float(est.first_seen), "last_seen": float(est.last_seen), "n_obs": int(est.n_obs),
+                "pose_confidence": float(est.confidence), "presence": est.status, "pose_source": source, "observers": list(est.observers)}
+
+    def set_pose(self, ns: str, eid: str, est: S.PoseEstimate, source: str = "perception"):
+        p = self._pose_props(est, source); pos = p.pop("position")
+        self.run("MATCH (e:Entity {ns:$ns, id:$id}) SET e += $p, e.position = point({x:$pos.x, y:$pos.y, z:$pos.z, crs:'cartesian-3d'})",
+                 ns=ns, id=eid, p=p, pos=pos)
+
+    def set_region(self, ns: str, rid: str, r: S.Region, source: str):
+        lo, hi = r.bbox
+        self.run("MATCH (e:Entity {ns:$ns, id:$id}) SET e.footprint = $fp, e.z_range = $z, e.area = $a, e.region_source = $src, "
+                 "e.bbox_min = point({x:$lo[0], y:$lo[1], z:$lo[2], crs:'cartesian-3d'}), e.bbox_max = point({x:$hi[0], y:$hi[1], z:$hi[2], crs:'cartesian-3d'})",
+                 ns=ns, id=rid, fp=[float(c) for v in r.polygon for c in v], z=r.z_range, a=r.area, src=source, lo=lo, hi=hi)
+
+    def add_observation(self, ns: str, rec: Dict[str, Any], est: S.PoseEstimate, closed: Optional[S.PoseEstimate]):
+        def tx_fn(tx):
+            p = {k: v for k, v in rec.items() if k not in ("position", "entity")}
+            tx.run("MATCH (e:Entity {ns:$ns, id:$eid}) CREATE (o:Observation) SET o = $p, o.ns = $ns, "
+                   "o.position = point({x:$pos.x, y:$pos.y, z:$pos.z, crs:'cartesian-3d'}) CREATE (o)-[:OF]->(e) "
+                   "WITH o OPTIONAL MATCH (k:Keyframe {ns:$ns}) WHERE k.id IN $ev FOREACH (_ IN CASE WHEN k IS NULL THEN [] ELSE [1] END | CREATE (o)-[:EVIDENCE]->(k))",
+                   ns=ns, eid=rec["entity"], p=p, pos=_pt(rec["position"]), ev=rec["evidence"])
+            if closed is not None:
+                tx.run("MATCH (e:Entity {ns:$ns, id:$eid}) CREATE (s:PoseSegment {ns:$ns, cov:$cov, valid_from:$a, valid_to:$b, n_obs:$n, observers:$obs, "
+                       "position: point({x:$pos.x, y:$pos.y, z:$pos.z, crs:'cartesian-3d'})})-[:OF]->(e)",
+                       ns=ns, eid=rec["entity"], cov=[float(v) for v in closed.cov], a=float(closed.first_seen), b=float(rec["stamp"]),
+                       n=int(closed.n_obs), obs=list(closed.observers), pos=_pt(closed.position))
+            pp = self._pose_props(est, "perception"); pos = pp.pop("position")
+            tx.run("MATCH (e:Entity {ns:$ns, id:$id}) SET e += $p, e.position = point({x:$pos.x, y:$pos.y, z:$pos.z, crs:'cartesian-3d'})",
+                   ns=ns, id=rec["entity"], p=pp, pos=pos)
+        self._write(tx_fn)
+
+    def pose(self, ns: str, eid: str) -> Optional[S.PoseEstimate]:
+        r = self.run("MATCH (e:Entity {ns:$ns, id:$id}) WHERE e.position IS NOT NULL RETURN e.id AS id, [e.position.x, e.position.y, e.position.z] AS p, "
+                     "e.pos_cov AS cov, e.last_seen AS ls, e.first_seen AS fs, e.n_obs AS n, e.extent AS ext, e.orientation AS q, "
+                     "e.pose_confidence AS c, e.presence AS st, e.observers AS obs", ns=ns, id=eid)
+        return self._pose_from(r[0]) if r else None
+
+    def nearest(self, ns: str, position, k: int = 5, types=None, max_dist=None) -> List[Tuple[str, float]]:
+        rows = self.run("MATCH (e:Entity {ns:$ns}) WHERE e.position IS NOT NULL AND ($types IS NULL OR e.type IN $types) "
+                        "WITH e, point.distance(e.position, point({x:$p.x, y:$p.y, z:$p.z, crs:'cartesian-3d'})) AS d "
+                        "WHERE $maxd IS NULL OR d <= $maxd RETURN e.id AS id, d ORDER BY d, id LIMIT $k",
+                        ns=ns, p=_pt(position), types=types, maxd=max_dist, k=int(k))
+        return [(r["id"], r["d"]) for r in rows]
+
+    def in_bbox(self, ns: str, lo, hi) -> List[Tuple[str, List[float]]]:
+        rows = self.run("MATCH (e:Entity {ns:$ns}) WHERE e.position IS NOT NULL AND point.withinBBox(e.position, "
+                        "point({x:$lo.x, y:$lo.y, z:$lo.z, crs:'cartesian-3d'}), point({x:$hi.x, y:$hi.y, z:$hi.z, crs:'cartesian-3d'})) "
+                        "RETURN e.id AS id, [e.position.x, e.position.y, e.position.z] AS p ORDER BY id", ns=ns, lo=_pt(lo), hi=_pt(hi))
+        return [(r["id"], r["p"]) for r in rows]
+
+    # ---------------- task ledger ----------------
+    def save_ledger_task(self, ns: str, task_id: str, task: Dict[str, Any]):
+        def tx_fn(tx):
+            tx.run("MERGE (t:LedgerTask {ns:$ns, id:$id}) SET t.goal = $goal, t.created_by = $by", ns=ns, id=task_id, goal=task["goal"], by=task["created_by"])
+            for i, (name, st) in enumerate(task["steps"].items()):
+                tx.run("MATCH (t:LedgerTask {ns:$ns, id:$tid}) MERGE (t)-[:HAS_STEP]->(s:LedgerStep {ns:$ns, id:$sid}) "
+                       "SET s.name = $name, s.order = $i, s.status = $status, s.evidence = $ev, s.history_json = $h",
+                       ns=ns, tid=task_id, sid=f"{task_id}/{name}", name=name, i=i, status=st["status"],
+                       ev=[str(x) for x in st["evidence"]], h=json.dumps(st["history"]))
+        self._write(tx_fn)
+
+    def load_ledger(self, ns: str) -> Dict[str, Dict[str, Any]]:
+        out: Dict[str, Dict[str, Any]] = {}
+        for r in self.run("MATCH (t:LedgerTask {ns:$ns}) OPTIONAL MATCH (t)-[:HAS_STEP]->(s:LedgerStep) "
+                          "RETURN t.id AS tid, t.goal AS goal, t.created_by AS by, s.name AS name, s.status AS st, s.evidence AS ev, s.history_json AS h "
+                          "ORDER BY tid, s.order", ns=ns):
+            t = out.setdefault(r["tid"], {"goal": r["goal"], "created_by": r["by"], "steps": {}})
+            if r["name"] is not None:
+                t["steps"][r["name"]] = {"status": r["st"], "evidence": list(r["ev"] or []), "history": json.loads(r["h"] or "[]")}
+        return out
+
+    # ---------------- embeddings ----------------
+    def ensure_embeddings(self, ns: str, embedder, model_name: str, label: str = "Fact", prop: str = "embedding", batch: int = 1000) -> int:
+        assert label in ("Fact", "Entity", "Keyframe") and prop.replace("_", "").isalnum()
+        rows = self.run(f"MATCH (n:{label} {{ns:$ns}}) WHERE n.text IS NOT NULL AND NOT coalesce(n.implicit, false) AND "
+                        f"(n.{prop} IS NULL OR n.{prop}_sha IS NULL OR n.{prop}_sha <> n.text_sha OR n.{prop}_model <> $m) RETURN n.id AS id, n.text AS t, n.text_sha AS sha",
+                        ns=ns, m=model_name)
+        for i in range(0, len(rows), batch):
+            chunk = rows[i:i + batch]
+            V = embedder([r["t"] for r in chunk])
+            self.run(f"UNWIND $rows AS r MATCH (n:{label} {{ns:$ns, id:r.id}}) CALL db.create.setNodeVectorProperty(n, '{prop}', r.v) "
+                     f"SET n.{prop}_sha = r.sha, n.{prop}_model = $m",
+                     rows=[{"id": r["id"], "v": [float(x) for x in v], "sha": r["sha"]} for r, v in zip(chunk, V)], ns=ns, m=model_name)
+        if rows:
+            self.run("CALL db.awaitIndexes(600)")
+        return len(rows)

@@ -9,8 +9,8 @@ from crossbot.vlm import ScriptedVLM
 T0 = time.mktime((2026, 11, 11, 10, 0, 0, 0, 0, -1))
 
 
-def test_functional_and_exclusive_predicates_keep_history(tmp_path):
-    g = MemoryGraph(str(tmp_path / "m.db"))
+def test_functional_and_exclusive_predicates_keep_history():
+    g = MemoryGraph()
     for e in [("mug", "object", "red mug"), ("counter", "fixture", "counter"), ("cab", "fixture", "cabinet"), ("tray", "object", "tray")]:
         g.add_entity(*e)
     a = g.assert_fact("mug", "on", "counter", T0, observer="xarm7_bimanual")
@@ -20,8 +20,19 @@ def test_functional_and_exclusive_predicates_keep_history(tmp_path):
     assert g.current("mug", "on", t=T0 + 30).id == a.id                        # as-of query sees the old fact
     c = g.assert_fact("mug", "inside", "cab", T0 + 120, observer="go2")         # re-observation extends, no new version
     assert c.id == b.id and len(g.facts) == 2
-    g2 = MemoryGraph(str(tmp_path / "m.db"))                                    # replay from the append-only log
-    assert len(g2.facts) == 2 and g2.current("mug", "inside").obj == "cab" and g2.facts[a.id].valid_to == T0 + 60
+    with pytest.raises(TypeError):                                              # SQLite persistence was removed (Neo4j store)
+        MemoryGraph("m.db")
+
+
+def test_late_arriving_fact_is_stored_closed():
+    """A location reported late (older timestamp than the current fact) must not create a second current value."""
+    g = MemoryGraph()
+    for e in [("tray", "object", "tray"), ("t1", "fixture", "table 1"), ("t2", "fixture", "table 2")]:
+        g.add_entity(*e)
+    new = g.assert_fact("tray", "on", "t2", T0 + 60, observer="g1")
+    old = g.assert_fact("tray", "on", "t1", T0, observer="go2")
+    assert old.valid_to == T0 + 60 and old.superseded_by == new.id and new.valid_to is None
+    assert g.current("tray", "on").obj == "t2" and g.current("tray", "on", t=T0 + 30).obj == "t1"
 
 
 def test_locked_promotion_and_transfer_verdict():

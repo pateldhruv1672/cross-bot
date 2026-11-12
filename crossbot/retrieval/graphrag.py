@@ -6,6 +6,11 @@
    linked by 'next' are followed one step so 'what happened after X' reaches the next event.
 3. Ranking: seed score x hop decay x (0.5 + semantic similarity of fact text to the query) x temporal factor.
 Unlike document GraphRAG (community summaries), robot memory is already a graph, so retrieval walks it directly.
+
+This class runs the walk on the in-process mirror (reference implementation). crossbot/retrieval/neo4j_retrievers.py
+runs the same walk with seeds from Neo4j hybrid (vector + full-text) search and facts fetched by Cypher; the two share
+`search` through the hooks `_prepare` (load the facts of the entities about to be expanded), `_chain_prepare` and
+`_fact_sims`.
 """
 from __future__ import annotations
 import math
@@ -42,6 +47,9 @@ class GraphRAGRetriever(Retriever):
         self.fids = list(graph.facts)
         self.fpos = {f: i for i, f in enumerate(self.fids)}
         self.F = self.emb([graph.fact_text(graph.facts[f]) for f in self.fids])
+        self._index_predicates()
+
+    def _index_predicates(self):
         self.preds = list(PREDICATE_DESCRIPTIONS)
         self.P = self.emb([PREDICATE_DESCRIPTIONS[p] for p in self.preds])
 
@@ -61,8 +69,20 @@ class GraphRAGRetriever(Retriever):
         mx = top[0][1] if top else 1.0
         return [(e, max(0.0, s / mx) ** 2) for e, s in top]
 
+    # ---- hooks (identity for the in-process graph) ----
+    def _walk_graph(self):
+        return self.graph
+
+    def _prepare(self, entity_ids: List[str], qv: np.ndarray):
+        pass
+
+    def _chain_prepare(self, entity_ids: List[str], qv: np.ndarray):
+        pass
+
+    def _fact_sims(self, ids: List[str], qv: np.ndarray) -> np.ndarray:
+        return self.F[[self.fpos[f] for f in ids]] @ qv
+
     def search(self, query, t_now, k=10):
-        g = self.graph
         as_of, past = parse_time(query, t_now) if self.temporal else (None, False)
         t_walk = as_of if as_of is not None else (None if past else t_now)
         qv = self.emb([query])[0]
@@ -71,9 +91,12 @@ class GraphRAGRetriever(Retriever):
         after = bool(_AFTER.search(query))
         cand: Dict[str, float] = defaultdict(float)
         frontier = self.link(query, qv)
+        g = self._walk_graph()
+        self._chain_prepare([e for e, _ in frontier], qv)
         seen = set()
         for hop in range(self.hops + 1):
             nxt = []
+            self._prepare([e for e, _ in frontier if (e, hop) not in seen], qv)
             for e, w in frontier:
                 if (e, hop) in seen:
                     continue
@@ -96,8 +119,7 @@ class GraphRAGRetriever(Retriever):
         if not cand:
             return []
         ids = list(cand)
-        sims = self.F[[self.fpos[f] for f in ids]] @ qv
-        scored = {}
+        sims = self._fact_sims(ids, qv)
         base = {}
         for f, s in zip(ids, sims):
             rel = 0.5 + 0.5 * math.exp(4.0 * (psim.get(g.facts[f].predicate, pmax - 0.1) - pmax))   # relation awareness

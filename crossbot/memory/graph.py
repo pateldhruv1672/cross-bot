@@ -1,22 +1,30 @@
-"""Temporal memory graph: the canonical store for Cross-Bot memory (local per robot and the shared canvas).
+"""Temporal memory graph: the Python API for Cross-Bot memory (per-robot local memory and the shared canvas).
+
+Canonical store: Neo4j (crossbot/memory/store_neo4j.py). A MemoryGraph opened on a Neo4jStore + namespace writes every
+change in one Neo4j transaction (Neo4j decides functional/exclusive supersession under a lock on the subject node) and
+keeps an in-process mirror (`entities`, `facts`) of that namespace for fast reads by the agents. Without a store the
+same object is an in-memory graph (unit tests, synthetic benchmark worlds before import). There is no SQLite.
 
 Entities: object, fixture, door, person, place, robot, keyframe, event, task, step.
 Facts: (subject, predicate, object-or-value) with valid_from / valid_to, observer robot, confidence, source,
 scope (world | body) and capability context. Functional predicates (one current value per subject, e.g. located_in,
-on, inside, sitting_at, door_state, locked) close the previous fact when a new value arrives, so history is kept
-(MessyMem overwrites stale values; we need history for temporal queries and the temporal-consistency benchmark).
-Events: robot interactions (action, target, outcome, failure reason) linked to keyframes and to the next event.
-Persistence: append-only SQLite log of operations; the in-memory graph is rebuilt from it (source of truth = log).
+on, inside, sitting_at, door_state, locked) close the previous fact when a new value arrives, so history is kept.
+Spatial: map-frame observations fused into a pose estimate per entity; places carry polygon footprints and
+`located_in` is derived from coordinates (crossbot/memory/spatial.py). Sources: perception | interaction | affordance
+| promotion | user | layout (authored map prior, never a robot observation).
 """
 from __future__ import annotations
-import itertools, json, os, sqlite3, time
+import itertools, json, time, uuid
 from dataclasses import dataclass, field, asdict
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
+import numpy as np
+from . import spatial as S
 
 FUNCTIONAL = {"near", "located_in", "on", "inside", "at_position", "sitting_at", "door_state", "locked", "state", "fullness",
-              "held_by", "contents", "status", "is_opened", "occupied_by"}
+              "held_by", "contents", "status", "is_opened", "occupied_by", "presence"}
 # Location predicates are mutually exclusive: asserting any closes the current fact of the others for that subject.
 EXCLUSIVE_GROUPS = [{"located_in", "on", "inside", "held_by", "sitting_at"}]
+LOCATION = ("inside", "on", "held_by", "sitting_at", "located_in")
 # General definitions of each relation, used for relation-aware retrieval (GraphRAG). Written per predicate, not per query.
 PREDICATE_DESCRIPTIONS = {
     "located_in": "where something is: the room or area it is located in",
@@ -58,7 +66,7 @@ class Fact:
     valid_to: Optional[float] = None
     observer: str = ""
     confidence: float = 0.8
-    source: str = "perception"    # perception | interaction | affordance | promotion | user
+    source: str = "perception"    # perception | interaction | affordance | promotion | user | layout
     scope: str = "world"          # world | body
     body: Optional[str] = None    # robot id when scope == body
     capability_context: Dict[str, Any] = field(default_factory=dict)
@@ -69,52 +77,87 @@ class Fact:
         return self.valid_from <= t and (self.valid_to is None or t < self.valid_to)
 
 
+def decide_assert(open_facts: List[Fact], predicate: str, obj: Any, t: float, scope: str, body: Optional[str]):
+    """Supersession rule shared by the in-memory graph and the Neo4j transaction (one implementation of the semantics).
+    open_facts: the subject's facts in insertion order. Returns (action, fact_to_extend, facts_to_close, later) where
+    `later` is the earliest open fact of the group that starts AFTER t: an out-of-order (late-arriving) assertion is
+    stored already closed at later.valid_from, so a subject never has two current values (found by the concurrent
+    writer test against Neo4j)."""
+    if predicate not in FUNCTIONAL:
+        return "create", None, [], None
+    group = next((grp for grp in EXCLUSIVE_GROUPS if predicate in grp), {predicate})
+    closes, later = [], None
+    for old in open_facts:
+        if old.predicate in group and old.valid_to is None and old.scope == scope and old.body == body:
+            if old.valid_from > t:
+                if later is None or old.valid_from < later.valid_from:
+                    later = old
+                continue
+            if old.obj == obj and old.predicate == predicate:          # same value re-observed: extend, keep the original start
+                return "extend", old, closes, None
+            closes.append(old)
+    return "create", None, closes, later
+
+
 class MemoryGraph:
-    def __init__(self, path: Optional[str] = None):
+    def __init__(self, store=None, namespace: str = "local"):
+        if isinstance(store, str):
+            raise TypeError("MemoryGraph no longer takes a file path (SQLite was removed); pass a crossbot.memory.store_neo4j.Neo4jStore")
         self.entities: Dict[str, Entity] = {}
         self.facts: Dict[str, Fact] = {}
         self.by_subject: Dict[str, List[str]] = {}
         self.by_object: Dict[str, List[str]] = {}
+        self.poses: Dict[str, S.PoseEstimate] = {}
+        self.pose_history: Dict[str, List[Tuple[float, S.PoseEstimate]]] = {}
+        self.regions: Dict[str, S.Region] = {}
         self._ids = itertools.count(1)
-        self.path = path
-        self._con = None
-        if path:
-            new = not os.path.exists(path)
-            self._con = sqlite3.connect(path)
-            self._con.execute("create table if not exists ops(seq integer primary key autoincrement, op text, data text)")
-            if not new:
-                self._replay()
+        self.store, self.ns = store, namespace
+        if store is not None:
+            store.ensure_schema()
+            self._load()
 
     # ---------------- persistence ----------------
-    def _log(self, op: str, data: Dict[str, Any]):
-        if self._con is not None and not getattr(self, "_replaying", False):
-            self._con.execute("insert into ops(op, data) values(?,?)", (op, json.dumps(data, default=str)))
-            self._con.commit()
+    def _load(self):
+        ents, facts, poses, regions = self.store.load(self.ns)
+        for e in ents:
+            self.entities[e.id] = e
+        for f, obj_is_entity in facts:
+            self._index(f, obj_is_entity)
+        self.poses.update(poses); self.regions.update(regions)
 
-    def _replay(self):
-        self._replaying = True
-        for op, data in self._con.execute("select op, data from ops order by seq"):
-            d = json.loads(data)
-            if op == "entity":
-                self.add_entity(**d)
-            elif op == "assert":
-                self.assert_fact(**d)
-            elif op == "retract":
-                self.retract(**d)
-        self._replaying = False
+    def _index(self, f: Fact, obj_is_entity: Optional[bool] = None):
+        self.facts[f.id] = f
+        self.by_subject.setdefault(f.subject, []).append(f.id)
+        if obj_is_entity if obj_is_entity is not None else (isinstance(f.obj, str) and f.obj in self.entities):
+            self.by_object.setdefault(f.obj, []).append(f.id)
+
+    def _new_id(self) -> str:
+        return f"f{uuid.uuid4().hex[:12]}" if self.store is not None else f"f{next(self._ids)}"
+
+    def reload(self):
+        """Re-read the namespace from the store (other robots may have written to the shared canvas)."""
+        if self.store is None:
+            return
+        self.entities.clear(); self.facts.clear(); self.by_subject.clear(); self.by_object.clear(); self.poses.clear(); self.regions.clear()
+        self._load()
 
     # ---------------- writes ----------------
     def add_entity(self, id: str, type: str, label: str, aliases: Optional[List[str]] = None, attrs: Optional[Dict[str, Any]] = None, created_t: float = 0.0) -> Entity:
         if id in self.entities:
             e = self.entities[id]
+            changed = False
             for a in aliases or []:
                 if a not in e.aliases:
-                    e.aliases.append(a)
-            e.attrs.update(attrs or {})
+                    e.aliases.append(a); changed = True
+            if attrs and any(e.attrs.get(k) != v for k, v in attrs.items()):
+                e.attrs.update(attrs); changed = True
+            if changed and self.store is not None:
+                self.store.upsert_entity(self.ns, e, self.entity_text(e))
             return e
         e = Entity(id, type, label, list(aliases or []), dict(attrs or {}), created_t)
         self.entities[id] = e
-        self._log("entity", asdict(e))
+        if self.store is not None:
+            self.store.upsert_entity(self.ns, e, self.entity_text(e))
         return e
 
     def assert_fact(self, subject: str, predicate: str, obj: Any, t: Optional[float] = None, observer: str = "", confidence: float = 0.8,
@@ -122,38 +165,51 @@ class MemoryGraph:
                     capability_context: Optional[Dict[str, Any]] = None, evidence: Optional[List[str]] = None, id: Optional[str] = None,
                     valid_from: Optional[float] = None, **_ignored) -> Fact:
         t = valid_from if valid_from is not None else (time.time() if t is None else t)
-        fid = id or f"f{next(self._ids)}"
-        if id:   # keep the counter ahead of replayed ids
-            try:
-                n = int(id[1:]); self._ids = itertools.count(max(n + 1, next(self._ids)))
-            except ValueError:
-                pass
-        f = Fact(fid, subject, predicate, obj, t, None, observer, confidence, source, scope, body, dict(capability_context or {}), list(evidence or []))
-        group = next((grp for grp in EXCLUSIVE_GROUPS if predicate in grp), {predicate})
-        if predicate in FUNCTIONAL:
-            for old_id in self.by_subject.get(subject, []):
-                old = self.facts[old_id]
-                if old.predicate in group and old.valid_to is None and old.scope == scope and old.body == body and old.valid_from <= t:
-                    if old.obj == obj and old.predicate == predicate:          # same value re-observed: extend, add evidence, keep the original start
-                        old.confidence = max(old.confidence, confidence)
-                        old.evidence += [e for e in f.evidence if e not in old.evidence]
-                        if observer and observer != old.observer:
-                            old.capability_context.setdefault("also_observed_by", []).append(observer)
-                        self._log("assert", {**asdict(f), "t": t})
-                        return old
-                    old.valid_to = t; old.superseded_by = fid
-        self.facts[fid] = f
-        self.by_subject.setdefault(subject, []).append(fid)
-        if isinstance(obj, str) and obj in self.entities:
-            self.by_object.setdefault(obj, []).append(fid)
-        self._log("assert", {**asdict(f), "t": t})
+        f = Fact(id or self._new_id(), subject, predicate, obj, t, None, observer, confidence, source, scope, body,
+                 dict(capability_context or {}), list(evidence or []))
+        if self.store is not None:       # Neo4j decides under a lock on the subject; the mirror applies its decision
+            action, ext, closed = self.store.assert_fact(self.ns, f, self)      # may set f.valid_to (late arrival)
+            for cid, vt, sup in closed:
+                if cid in self.facts:
+                    self.facts[cid].valid_to = vt; self.facts[cid].superseded_by = sup
+            if action == "extend":
+                old = self.facts.get(ext.id)
+                if old is not None:
+                    old.confidence, old.evidence, old.capability_context = ext.confidence, ext.evidence, ext.capability_context
+                    return old
+                return ext
+            self._index(f)
+            return f
+        action, old, closes, later = decide_assert([self.facts[i] for i in self.by_subject.get(subject, [])], predicate, obj, t, scope, body)
+        for c in closes:
+            c.valid_to = t; c.superseded_by = old.id if action == "extend" else f.id
+        if action == "extend":
+            self._extend(old, f)
+            return old
+        if later is not None:
+            f.valid_to, f.superseded_by = later.valid_from, later.id
+        self._index(f)
         return f
+
+    @staticmethod
+    def _extend(old: Fact, new: Fact):
+        old.confidence = max(old.confidence, new.confidence)
+        old.evidence += [e for e in new.evidence if e not in old.evidence]
+        if new.observer and new.observer != old.observer and new.observer not in old.capability_context.get("also_observed_by", []):
+            old.capability_context.setdefault("also_observed_by", []).append(new.observer)
 
     def retract(self, fact_id: str, t: float):
         f = self.facts.get(fact_id)
         if f and f.valid_to is None:
             f.valid_to = t
-        self._log("retract", {"fact_id": fact_id, "t": t})
+            if self.store is not None:
+                self.store.close_fact(self.ns, f, self.fact_text(f))
+
+    def mark_fact(self, fact_id: str, key: str, value: Any):
+        """Set a bookkeeping key in a fact's capability_context (persisted)."""
+        f = self.facts[fact_id]; f.capability_context[key] = value
+        if self.store is not None:
+            self.store.set_fact_context(self.ns, f)
 
     # ---------------- reads ----------------
     def facts_of(self, entity_id: str, t: Optional[float] = None, include_incoming: bool = True, predicate: Optional[str] = None) -> List[Fact]:
@@ -186,7 +242,7 @@ class MemoryGraph:
         chain, cur = [], entity_id
         for _ in range(max_hops):
             nxt = None
-            for p in ("inside", "on", "held_by", "sitting_at", "located_in"):
+            for p in LOCATION:
                 f = self.current(cur, p, t)
                 if f is not None and isinstance(f.obj, str):
                     nxt = f; break
@@ -194,6 +250,120 @@ class MemoryGraph:
                 break
             chain.append(nxt); cur = nxt.obj
         return chain
+
+    # ---------------- spatial ----------------
+    def add_place(self, id: str, label: str, polygon: List[List[float]], z_range: Optional[List[float]] = None, parent: Optional[str] = None,
+                  type: str = "place", aliases: Optional[List[str]] = None, attrs: Optional[Dict[str, Any]] = None, t: float = 0.0,
+                  source: str = "layout") -> Entity:
+        """A region with a map-frame footprint. `source='layout'` marks authored prior knowledge, not a robot observation."""
+        r = S.Region(id, [list(map(float, v)) for v in polygon], list(z_range) if z_range else None)
+        e = self.add_entity(id, type, label, aliases, {**(attrs or {}), "source": source}, t)
+        self.regions[id] = r
+        if self.store is not None:
+            self.store.set_region(self.ns, id, r, source)
+        if parent:
+            self.assert_fact(id, "part_of", parent, t, observer=source, source=source, confidence=1.0)
+        return e
+
+    def set_layout_pose(self, entity_id: str, position: List[float], t: float, std: float = 0.05, extent=None, orientation=None):
+        """Authored (map-file) position of a fixed element; stored as a prior estimate, source='layout', n_obs=0."""
+        est = S.PoseEstimate(list(map(float, position)), (np.eye(3) * std ** 2).reshape(-1).tolist(), t, t, 0, extent, orientation, 1.0, "layout", ["layout"])
+        self.poses[entity_id] = est
+        if self.store is not None:
+            self.store.set_pose(self.ns, entity_id, est, source="layout")
+
+    def ingest_observation(self, obs: S.ObjectObservation, transform: Optional[S.Transform] = None, entity_type: str = "object",
+                           identity_threshold: float = 0.5) -> Dict[str, Any]:
+        """Map-frame pose observation -> Observation record, fused pose estimate, located_in from coordinates."""
+        obs.validate()
+        R = S._cov3(obs.covariance, obs.position_std)
+        z, R, q = S.to_map(obs.frame_id, obs.position, R, obs.orientation, transform)
+        if transform is not None and transform.stamp is not None and abs(transform.stamp - obs.stamp) > 0.1:
+            raise S.FrameError(f"transform stamp differs from observation stamp by {abs(transform.stamp - obs.stamp):.3f} s (> 0.1 s)")
+        eid = obs.entity_id if (obs.entity_id and obs.identity_confidence >= identity_threshold) else None
+        if eid is None:      # identity unresolved: keep the observation as a candidate of its own, never merge silently
+            eid = f"cand_{obs.robot}_{obs.track_id or uuid.uuid4().hex[:8]}"
+            self.add_entity(eid, entity_type, obs.label, [], {"identity": "unresolved", "track_id": obs.track_id}, obs.stamp)
+        elif eid not in self.entities:
+            self.add_entity(eid, entity_type, obs.label, [], {}, obs.stamp)
+        prev = self.poses.get(eid)
+        if prev is not None and prev.status == "layout":
+            prev = S.PoseEstimate(prev.position, prev.cov, prev.last_seen, prev.first_seen, 0, prev.extent, prev.orientation, 1.0, "confirmed", [])
+        est, closed, d2 = S.fuse(prev, z, R, obs.stamp, obs.robot, obs.extent, q)
+        if closed is not None:
+            self.pose_history.setdefault(eid, []).append((obs.stamp, closed))
+        oid = f"obs_{uuid.uuid4().hex[:12]}"
+        rec = {"id": oid, "entity": eid, "robot": obs.robot, "sensor": obs.sensor, "stamp": obs.stamp, "frame_id": S.MAP_FRAME,
+               "source_frame": obs.frame_id, "position": z.tolist(), "cov": R.reshape(-1).tolist(), "orientation": q, "extent": obs.extent,
+               "label": obs.label, "score": obs.score, "track_id": obs.track_id, "identity_confidence": obs.identity_confidence,
+               "evidence": list(obs.evidence), "model": obs.model, "mahalanobis2": d2, "relocated": closed is not None}
+        was = self.poses.get(eid)
+        self.poses[eid] = est
+        if self.store is not None:
+            self.store.add_observation(self.ns, rec, est, closed)
+        out = {"entity": eid, "observation": oid, "relocated": closed is not None, "mahalanobis2": d2, "located_in": None, "facts": []}
+        if was is not None and was.status in ("possibly_moved", "missing"):
+            out["facts"].append(self.assert_fact(eid, "presence", "confirmed", obs.stamp, observer=obs.robot, source="perception",
+                                                 confidence=obs.score, evidence=[oid] + list(obs.evidence)).id)
+        reg = S.region_for(est.position, self.regions)
+        out["located_in"] = reg
+        if reg is not None and reg != eid:
+            chain = {f.obj for f in self.place_chain(eid, obs.stamp)}
+            consistent = reg in chain or any(c in self.regions and self.regions[c].contains(est.position) for c in chain)
+            if closed is not None or not consistent:
+                f = self.assert_fact(eid, "located_in", reg, obs.stamp, observer=obs.robot, source="perception",
+                                     confidence=float(obs.score), evidence=[oid] + list(obs.evidence),
+                                     capability_context={"from_coordinates": True, "position": [round(v, 3) for v in est.position]})
+                out["facts"].append(f.id)
+        elif closed is not None:      # moved, and the new place is outside every known region: close the old location
+            for f in self.facts_of(eid, include_incoming=False):
+                if f.predicate in LOCATION and f.valid_to is None:
+                    self.retract(f.id, obs.stamp)
+        return out
+
+    def ingest_view(self, view: ViewObservation, transform: Optional[S.Transform] = None, decay: float = 0.5, missing_conf: float = 0.2) -> Dict[str, List[str]]:
+        """Negative evidence: estimates inside the view that were not detected (nor reported occluded) lose confidence."""
+        cov = np.eye(3) * 1e-6
+        cpos, _, cq = S.to_map(view.frame_id, view.camera_position, cov, view.camera_orientation, transform)
+        cR = S.quat_to_R(cq)
+        seen, occl = set(view.seen_entity_ids), set(view.occluded_entity_ids)
+        out = {"possibly_moved": [], "missing": [], "confirmed": []}
+        for eid, est in list(self.poses.items()):
+            if est.status == "layout" or eid in occl or eid in self.regions:
+                continue
+            if eid in seen:
+                continue
+            if not S.in_view(view, cpos, cR, est.position):
+                continue
+            est.misses += 1; est.confidence *= decay
+            status = "missing" if est.confidence < missing_conf else "possibly_moved"
+            if status != est.status:
+                est.status = status
+                self.assert_fact(eid, "presence", status, view.stamp, observer=view.robot, source="perception", confidence=1.0 - est.confidence,
+                                 capability_context={"view_sensor": view.sensor, "misses": est.misses})
+            out[status].append(eid)
+            if self.store is not None:
+                self.store.set_pose(self.ns, eid, est)
+        return out
+
+    def nearest(self, position: List[float], k: int = 5, types: Optional[List[str]] = None, max_dist: Optional[float] = None) -> List[Tuple[str, float]]:
+        if self.store is not None:
+            return self.store.nearest(self.ns, position, k, types, max_dist)
+        p = np.asarray(position, float); out = []
+        for eid, est in self.poses.items():
+            if types and self.entities.get(eid) and self.entities[eid].type not in types:
+                continue
+            d = float(np.linalg.norm(np.asarray(est.position) - p))
+            if max_dist is None or d <= max_dist:
+                out.append((eid, d))
+        return sorted(out, key=lambda x: x[1])[:k]
+
+    def entities_in(self, region_id: str) -> List[str]:
+        """Entities whose current position lies in the region footprint (Neo4j: point.withinBBox prefilter + polygon test)."""
+        r = self.regions[region_id]
+        if self.store is not None:
+            return [e for e, pos in self.store.in_bbox(self.ns, *r.bbox) if e != region_id and r.contains(pos)]
+        return sorted(e for e, est in self.poses.items() if e != region_id and r.contains(est.position))
 
     # ---------------- text views (retrieval documents) ----------------
     def name(self, x: Any) -> str:
@@ -208,7 +378,10 @@ class MemoryGraph:
             when = f"from {fmt_t(f.valid_from)}" + (f" until {fmt_t(f.valid_to)}" if f.valid_to is not None else " (current)")
             who = f", observed by {f.observer}" if f.observer else ""
             body = f" [experience of {f.body}]" if f.scope == "body" else ""
-            return f"{nm(f.subject)} {f.predicate.replace('_', ' ')} {nm(f.obj)} {when}{who}{body}"
+            where = ""
+            if f.predicate in LOCATION and f.valid_to is None and f.subject in self.poses:
+                p = self.poses[f.subject]; where = f" at map ({p.position[0]:.2f}, {p.position[1]:.2f}, {p.position[2]:.2f}) m ±{p.std:.2f}"
+            return f"{nm(f.subject)} {f.predicate.replace('_', ' ')} {nm(f.obj)}{where} {when}{who}{body}"
         when = f"from {fmt_t(f.valid_from)}" + (f" until {fmt_t(f.valid_to)}" if f.valid_to is not None else " (current)")
         who = f", observed by {f.observer}" if f.observer else ""
         body = f" [experience of {f.body}]" if f.scope == "body" else ""
@@ -216,3 +389,6 @@ class MemoryGraph:
 
     def entity_text(self, e: Entity) -> str:
         return " ".join([e.label, *e.aliases, e.type])
+
+
+ViewObservation = S.ViewObservation
