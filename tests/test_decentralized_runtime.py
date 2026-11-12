@@ -1,6 +1,6 @@
 """Decentralized runtime (issue #47): each robot's own loop, shared memory + durable handover only.
 Protocol tests on the symbolic world; they do not establish physical task success."""
-import time
+import json, time
 import pytest
 
 from crossbot.core.envpack import load_envpack
@@ -16,7 +16,8 @@ from crossbot.tasks import handover as H
 from crossbot.runtime.retrieval import RecentRetriever as _RecentRetriever
 import threading
 from crossbot.agent.actuation import catalog_effects
-from crossbot.agent.body_contract import CAPABILITIES, ContractCase, run_contract
+from crossbot.agent.body_contract import CAPABILITIES, ContractCase, ContractSession, run_contract
+import uuid
 
 SENSOR_PERIOD_S = 1e-3      # symbolic fixture: a full observation is a measurement taken one sensor period after "now"
 
@@ -25,28 +26,49 @@ class Crash(Exception):
     pass
 
 
+def world_session(w):
+    """Actuator-session id of a SymbolicWorld (stands in for an Isaac stage instance / bridge id): one per world."""
+    sid = getattr(w, "_contract_session_id", None)
+    if sid is None:
+        sid = w._contract_session_id = f"symbolic-world-{uuid.uuid4().hex[:10]}"
+    return sid
+
+
 class Body:
-    """In-process symbolic protocol adapter (privileged). Its readiness evidence is a REAL body_contract/v1 report from
-    run_contract() against this same class (contract_report below); it declares no capability list of its own."""
+    """In-process symbolic protocol adapter (privileged). Its readiness evidence is a REAL body_contract/v1.1 report from
+    run_contract(case, bind=<this instance>) (bind_report below): clone checks on fresh worlds + a non-moving live probe
+    of this instance's own ContractSession; it declares no capability list of its own. The test hooks `freeze` (a
+    cached observation replayed forever) and `stop_broken` (safe_stop no longer acknowledged) model a frozen feed and a
+    controller that stops acknowledging AFTER its report, without replacing methods (method replacement refuses)."""
     contract = {"backend": "symbolic_world_in_process", "backend_kind": "symbolic", "privileged": True,
                 "purpose": "protocol tests only", "clock": "symbolic_world_t (privileged_evaluation only)",
                 "stamp_policy": "receipt_clock"}
+    sensor_clock = "symbolic_world_t"                  # labelled symbolic clock, privileged_evaluation only
+    BACKEND_KIND = "symbolic"
 
     def now(self):
         return self.w.t
 
     def safe_stop(self):
         self._stopped.set()          # ends a running contract_hold; symbolic commands are otherwise synchronous
+        self.stop_log.append(time.monotonic())
+        if self.stop_broken:
+            return {"acknowledged": False, "quiescent": False, "reason": "controller fault (test hook)"}
         return {"acknowledged": True, "quiescent": True}
 
     def __init__(self, w, r):
         self.w, self.r, self.calls, self.fail, self.crash_after = w, r, [], False, None
         self._stopped = threading.Event()
+        self.freeze, self.stop_broken, self.stop_log = None, False, []
+        self.contract_session = ContractSession(self, world_session(w), self.BACKEND_KIND,
+                                                current_session_id=lambda: world_session(self.w))
 
     def observe(self):
         return self.w.observe(self.r, delta=False)       # current state on every call (body_contract observe_full)
 
     def observe_full(self):
+        if self.freeze is not None:
+            return self.freeze
         self.w.t += SENSOR_PERIOD_S      # labelled symbolic clock: the reading is taken after any earlier now() reading
         return {**self.w.observe(self.r, delta=False), "stamp": self.w.t}
 
@@ -76,21 +98,34 @@ CONTRACT_STEPS = {"xarm7_bimanual": {"action": "press", "target": "coffee_machin
 _REPORTS = {}
 
 
-def contract_report(robot):
-    """Run the real crossbot.agent.body_contract.run_contract() against the Body fixture class for `robot` (fresh
-    SymbolicWorld per check), once per test session. Backend 'symbolic': accepted only in privileged_evaluation."""
-    if robot not in _REPORTS:
-        pack = load_envpack("coffee_lab")
-        cat, res = load_catalog(), load_resumes()
-        reg = load_registry(pack.registry)
+def new_world():
+    pack = load_envpack("coffee_lab")
+    cat, res = load_catalog(), load_resumes()
+    return SymbolicWorld(pack, res, cat, load_registry(pack.registry))
 
-        def setup():
-            w = SymbolicWorld(pack, res, cat, reg)
-            return lambda: Body(w, robot)
-        case = ContractCase(robot=robot, setup=setup, step=CONTRACT_STEPS[robot], effects=catalog_effects(cat, robot),
-                            long_step={"action": "contract_hold", "target": None, "args": {"s": 3.0}}, backend="symbolic")
-        _REPORTS[robot] = run_contract(case)
-    return _REPORTS[robot]
+
+def contract_case(robot, cls=None, setup=None):
+    """Isolated ContractCase for `robot`: every check gets clones of `cls` on a FRESH SymbolicWorld (own session id),
+    never the live world. Backend kind = the class's session kind."""
+    cls = cls or Body
+    cat = load_catalog()
+
+    def iso():
+        w = new_world()
+        return lambda: cls(w, robot)
+    return ContractCase(robot=robot, setup=setup or iso, step=CONTRACT_STEPS[robot], effects=catalog_effects(cat, robot),
+                        long_step={"action": "contract_hold", "target": None, "args": {"s": 3.0}}, backend=cls.BACKEND_KIND)
+
+
+def bind_report(body, cls=None, **kw):
+    """The real crossbot.agent.body_contract.run_contract() bound to the LIVE instance `body` (its own session): clone
+    checks of `cls` (default: the body's class) + the non-moving live probe. Run per live adapter, never shared."""
+    return run_contract(contract_case(body.r, cls or type(body)), bind=body, **kw)
+
+
+def contract_report(robot):
+    """A bound report for a fresh live Body of `robot` (readiness/fixture tests). Returns the report only."""
+    return bind_report(Body(new_world(), robot))
 
 
 class Clock:
@@ -103,7 +138,7 @@ class Clock:
 
 @pytest.fixture
 def fleet(tmp_path):
-    def make(robots=("go2", "g1", "xarm7_bimanual"), duty_every=None, defer=None):
+    def make(robots=("go2", "g1", "xarm7_bimanual"), duty_every=None, defer=None, body_cls=None):
         pack = load_envpack("coffee_lab").model_copy(deep=True)
         if duty_every is not None:
             for d in pack.duties:
@@ -118,9 +153,9 @@ def fleet(tmp_path):
         ev = EventLog(None, "t", clock=clock,
                       validator=lambda kind, p, refs: ("; ".join(H.validate_payload(pack, p, known=refs)) or None) if p.get("schema") else None)
         log, canvas = HandoverLog(ev), SharedCanvas()
-        bodies = {r: Body(w, r) for r in robots}
+        bodies = {r: (body_cls or Body)(w, r) for r in robots}
         for r, b in bodies.items():
-            b.contract = {**Body.contract, "body_contract": contract_report(r)}
+            b.contract = {**Body.contract, "body_contract": bind_report(b)}     # bound to THIS live adapter
         rts = {r: RobotRuntime(r, pack, log, canvas, bodies[r], state_dir=tmp_path, retriever_factory=_RecentRetriever, claim_jitter_s=0,
                             execution_mode="privileged_evaluation")
                for r in robots}
@@ -483,7 +518,8 @@ def test_fallback_context_optional_fields_come_only_from_adapter(fleet):
     tid = request(f)
     assert spin(f, lambda: f.log.get(tid)["status"] == "failed", n=3)
     assert seen["perceive"] is seen["map_frame"] is seen["concepts"] is seen["backend_mode"] is None
-    assert seen["sensor_clock"] is seen["surface_normal"] is seen["check_effect"] is None     # absent on the adapter
+    assert seen["sensor_clock"] == "symbolic_world_t"             # the fixture's labelled clock (live probe needs one)
+    assert seen["surface_normal"] is seen["check_effect"] is None  # absent on the adapter
     assert callable(seen["now"])                                   # the fixture's labelled symbolic-world clock, from the adapter
     assert seen["fallback_execution"] is False
     assert set(seen["reason"]) == {"trigger", "reason"} and seen["reason"]["trigger"] == "verification_failed"
@@ -502,10 +538,20 @@ def test_symbolic_entity_navigation_preserved_and_unknown_region_rejected(fleet)
     assert tuple(f.w.R["go2"]["pose"]) == before
 
 
+class FixedClockBody(Body):
+    """Adapter whose sensor clock reads 123.25 (a labelled fixture clock, not wall time); its full observations are
+    stamped in that clock, below it and advancing, so the live probe sees a fresh feed."""
+    def now(self):
+        return 123.25
+
+    def observe_full(self):
+        self._k = getattr(self, "_k", 0) + 1
+        return {**self.w.observe(self.r, delta=False), "stamp": 123.25 - 0.5 / self._k}
+
+
 def test_optional_adapter_sensor_clock_forwarded_without_wall_time_or_binding(fleet):
-    f = fleet(robots=("xarm7_bimanual",))
+    f = fleet(robots=("xarm7_bimanual",), body_cls=FixedClockBody)
     rt = f.rts["xarm7_bimanual"]; live = f.bodies["xarm7_bimanual"]
-    live.now = lambda: 123.25
     live.perceive = lambda concept, sensors, since_s: {"concept": concept, "stamp": 123.0}
     live.map_frame = "fixture_sensor_map"; live.concepts = ("fixture",)
     live.contract = {**live.contract, "mode": "simulation"}
@@ -539,10 +585,10 @@ def test_stale_effect_in_memory_cannot_verify_fallback(fleet):
 def test_lease_loss_during_fallback_stops_and_makes_no_transition(fleet):
     f = fleet(robots=("xarm7_bimanual",))
     rt = f.rts["xarm7_bimanual"]; live = f.bodies["xarm7_bimanual"]
-    stops = []
-    live.safe_stop = lambda: stops.append(1) or True
+    at_start = {}
     class LosesClaim:
         def run(self, ctx, skill, params, reason):
+            at_start["n"] = len(live.stop_log)               # after the feature-start live probe's idle stop
             f.log.release(ctx.task_id, ctx.robot, ctx.token, "renewal lost during long fallback")
             return {"status": "succeeded", "reason": "finished after lease loss", "evidence": [], "commands": []}
     rt.fallback = LosesClaim(); live.fail = True
@@ -552,7 +598,7 @@ def test_lease_loss_during_fallback_stops_and_makes_no_transition(fleet):
         if rt.state.d.get("ambiguous"):
             break
     kinds = [e.get("kind") for e in f.log.history(tid)]
-    assert stops and rt.state.d.get("ambiguous")
+    assert len(live.stop_log) > at_start["n"] and rt.state.d.get("ambiguous")   # stopped after the claim loss
     amb = next(iter(rt.state.d["ambiguous"].values()))
     assert amb["stop_acked"] is True and amb["skill"] == "pick"
     assert "complete" not in kinds and "fail" not in kinds
@@ -630,9 +676,9 @@ def test_negated_effect_needs_the_subject_to_be_observed(fleet):
 def test_unacknowledged_stop_after_claim_loss_blocks_new_work_and_alerts(fleet):
     f = fleet(robots=("xarm7_bimanual",))
     rt = f.rts["xarm7_bimanual"]; live = f.bodies["xarm7_bimanual"]
-    live.safe_stop = lambda: False
     class LosesClaim:
         def run(self, ctx, skill, params, reason):
+            live.safe_stop = lambda: False   # the controller fails AFTER the feature-start probe
             f.log.release(ctx.task_id, ctx.robot, ctx.token, "renewal lost")
             return {"status": "succeeded", "reason": "", "evidence": [], "commands": []}
     rt.fallback = LosesClaim(); live.fail = True
@@ -867,9 +913,9 @@ def test_command_identity_reaches_backend_and_matches_the_actuation_note(fleet):
 def test_hanging_stop_after_claim_loss_is_bounded_unacked_and_blocks(fleet):
     f = fleet(robots=("xarm7_bimanual",))
     rt = f.rts["xarm7_bimanual"]; live = f.bodies["xarm7_bimanual"]
-    live.safe_stop = lambda: time.sleep(3.0) or True
     class LosesClaim:
         def run(self, ctx, skill, params, reason):
+            live.safe_stop = lambda: time.sleep(3.0) or True   # the controller fails AFTER the feature-start probe
             f.log.release(ctx.task_id, ctx.robot, ctx.token, "renewal lost")
             return {"status": "succeeded", "reason": "", "evidence": [], "commands": []}
     rt.fallback = LosesClaim(); live.fail = True
@@ -888,9 +934,9 @@ def test_hanging_stop_after_claim_loss_is_bounded_unacked_and_blocks(fleet):
 def test_non_canonical_stop_answer_after_claim_loss_blocks(fleet):
     f = fleet(robots=("xarm7_bimanual",))
     rt = f.rts["xarm7_bimanual"]; live = f.bodies["xarm7_bimanual"]
-    live.safe_stop = lambda: {"acknowledged": "yes"}
     class LosesClaim:
         def run(self, ctx, skill, params, reason):
+            live.safe_stop = lambda: {"acknowledged": "yes"}   # the controller fails AFTER the feature-start probe
             f.log.release(ctx.task_id, ctx.robot, ctx.token, "renewal lost")
             return {"status": "succeeded", "reason": "", "evidence": [], "commands": []}
     rt.fallback = LosesClaim(); live.fail = True
@@ -958,13 +1004,16 @@ def test_dispatch_records_adapter_sensor_clock_and_restart_needs_later_evidence(
     assert [a["action"] for a in pend] == ["press"] and pend[0]["sensor_t"] is not None and pend[0]["cmd_id"]
     # the world-side effect is real, but the adapter now replays a cached observation from BEFORE the dispatch
     cached = {**f.w.observe("xarm7_bimanual", delta=False), "stamp": pend[0]["sensor_t"] - 1.0}
-    live.observe_full = lambda: cached
+    live.freeze = cached                                     # frozen feed (test hook, no method replacement)
     xa.actuator.close()
     xa2 = RobotRuntime("xarm7_bimanual", f.pack, f.log, f.canvas, live, state_dir=f.dir,
                        retriever_factory=_RecentRetriever, claim_jitter_s=0, execution_mode="privileged_evaluation")
     xa2.start(); xa2.tick()
-    assert f.log.get(tid)["status"] == "failed" and "ambiguous" in f.log.get(tid).get("reason", "") + "".join(
-        str(e.get("reason")) for e in f.log.history(tid))
+    # session binding (#62): restart reconciliation now starts with a live probe; a frozen feed is refused BEFORE any
+    # reconciliation verdict, so the robot blocks (operator alert) instead of reconciling from the cached observation
+    assert xa2.state.d.get("blocked") and "restart reconciliation blocked" in xa2.state.d["blocked"]["reason"]
+    assert "did not advance" in xa2.state.d["blocked"]["reason"] or "stale" in xa2.state.d["blocked"]["reason"]
+    assert f.log.get(tid)["status"] != "completed"
     assert not [r for r in xa2.actuator.journal.records if r.get("phase") == "reconciled" and r.get("verdict") == "done"]
     assert sum(1 for l in f.w.log if l["skill"] == "press") == 1
 
@@ -1025,8 +1074,7 @@ def test_fallback_ctx_forwards_sensor_clock_normal_and_effect_check_from_adapter
 def test_fallback_needing_a_sensor_clock_refuses_when_the_adapter_has_none(fleet, clock):
     f = fleet(robots=("xarm7_bimanual",))
     rt = f.rts["xarm7_bimanual"]; live = f.bodies["xarm7_bimanual"]
-    if clock is not None:
-        live.sensor_clock = clock
+    live.sensor_clock = clock                     # no usable clock: the feature-start live probe refuses first
     live.surface_normal = "not callable"
     seen = {}
     class NeedsClock:                      # the r5 xArm fallback's rule: no ctx.sensor_clock -> refuse before any command
@@ -1039,4 +1087,6 @@ def test_fallback_needing_a_sensor_clock_refuses_when_the_adapter_has_none(fleet
     rt.fallback = NeedsClock(); live.fail = True
     tid = request(f)
     assert spin(f, lambda: f.log.get(tid)["status"] == "failed", n=3)
-    assert seen == {"clock": None, "normal": None} and "pick" not in live.calls
+    assert seen == {} and "pick" not in live.calls            # refused at fallback start, before the program ran
+    notes = [json.loads(x) for x in open(rt.journal)]
+    assert any(n["kind"] == "fallback_blocked" and "sensor clock" in n["reason"] for n in notes)
