@@ -343,3 +343,48 @@ Contract: `apps/xarm-bimanual/state/distributedArchitecture` (user, 2026-11-12 0
   The Go2 agent chooses the goal; the scores are advisory.
 - **Health is per robot.** `/perception/status` has `robots.<id>.{healthy, keyframes, errors, last_ingest_age_s, lag_s, last_error}`. A robot's agent gates on its own entry, so a failing G1 stream does not pause Go2 exploration. Global pause and stop still apply to everyone.
 - **Freshness is checked by the consumer.** G1 and xArm agents read shared observations from memory with their timestamps (`last_seen`, `age_s`) and reject stale ones themselves. Perception does not push tasks or goals to them.
+
+
+## Manipulation-grade poses (`crossbot/perception/manip.py`, pose-v1)
+
+Requirement: user 2026-11-12 02:18 ("why isn't our IK system utilizing the depth camera") and 02:21 (perception-driven IK as each robot's code-as-policy fallback). Perception owns **detection only**. Planning and execution belong to datagen and the fallback owner (cuRobo, ActuatorGate/Fence). Per robot: `ManipPerception(robot_id, segmenter)` accepts only that robot's own frames.
+
+| Call | Returns |
+|---|---|
+| `detect(concept, frames, now)` | `[PoseObservation]` from SAM 3 masks + colour-aligned depth; stale frames (older than 0.5 s) rejected |
+| `track(prev, frame)` | refit without segmentation (wrist rate during approach), or `None` when lost, which means re-detect |
+| `collision(frames, exclude_spheres, exclude_masks)` | `collision-cloud-v1` voxels in the map frame (self spheres and the target object removed) |
+| `camera_observations(frames)` | raw synced depth_m / K / pose (wxyz) for cuRobo's own volumetric mapper |
+
+**pose-v1 record.** `validate_pose_record(rec)` is the shared contract; consumers refuse records that fail it.
+- Required fields:
+  - identity and timing: `obs_id`, robot/sensor, `frame`, `stamp_s` + `clock` (colour capture time);
+  - provenance: `calibration_id`, `target_source=perceived`, `source_frames`, `quality`;
+  - geometry: `T` (**T_frame_object**, right-handed), `cov6` (x y z rx ry rz; units m², m·rad, rad²);
+  - `symmetry`, `orientation_measured[3]`, `grasp_frames`.
+- Unmeasured rotation axes have variance π², and `T`'s rotation there is a canonical choice, not a measurement. The validator refuses an unmeasured axis with a small variance.
+- `in_frame(T_base_world, "right_base")` re-expresses the pose and its covariance.
+- Frame conventions:
+  - colour optical frame: +Z forward, +Y down;
+  - masks are colour-pixel bool (u = column, v = row);
+  - depth is colour-aligned metres with colour K;
+  - `T_map_optical` is at the colour stamp; RGB/depth or pose stamp mismatch over 20 ms is rejected.
+
+| Estimator | Concepts | Pose and frames | Not measured |
+|---|---|---|---|
+| `cylinder_handle` | cup, mug | origin = visible rim centre on the axis (z up, x toward the handle); radius from an outline-circle fit; `rim_top`, `side` frames | yaw when the handle is not seen; hidden bottom (height is a lower bound) |
+| `planar_box` | tray, mat | top-rectangle centre, normal, long axis, length/width; `rim_+x` / `rim_-x` short-edge frames | 180° symmetric about the normal |
+| `planar_disc` | handover marker | boundary-circle centre and plane normal | in-plane yaw |
+| `surface_point` | button, spout, handle | robust centroid, outward normal toward the camera; `press` along −normal | roll about the normal (all world rotations marked unknown when the normal is not vertical) |
+
+Covariance = bootstrap spread of the fit + a per-view depth-bias floor along the viewing ray + camera pose sigma.
+
+**Status.** Tests: `tests/test_perception_manip.py`, on a synthetic ray-cast D435i scene with fixture masks standing in for SAM 3 (mug with and without a handle, tray, disc, frame change, collision exclusion, tracking during a descent, per-robot service, shared contract).
+
+Not measured yet:
+- accuracy with real SAM 3 masks on Isaac recordings (mm/deg vs ground truth, `tools/perception/eval_manip.py`);
+- the wrist-camera rate actually achieved;
+- button and spout accuracy on the face-mounted station;
+- any grasp or press success.
+
+Grasp frames are geometric candidates, not feasible or verified hand poses.
