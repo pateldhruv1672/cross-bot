@@ -895,6 +895,314 @@ def area_D(out, tmp, store=None):
 
 
 
+# ============================================================================================ E
+class ProbeFallback:
+    """Records how the runtime called its fallback subagent; never commands the body."""
+    def __init__(self, rt=None):
+        self.calls, self.rt = [], rt
+
+    def run(self, ctx, skill, params, reason):
+        act = (self.rt.state.d.get("active") or {}) if self.rt is not None else {}
+        self.calls.append({"skill": skill, "params": params, "trigger": reason.get("trigger"), "ctx_robot": ctx.robot,
+                           "gate_robot": getattr(ctx.body, "robot", None), "ctx_task": ctx.task_id, "active_task": act.get("task"),
+                           "body_type": type(ctx.body).__name__, "execution_mode": ctx.execution_mode})
+        return {"status": "declined", "reason": "probe only", "evidence": [], "commands": []}
+
+
+class RepeatLLM:
+    """Scripted planner that keeps proposing the same action (drives the retry guard to suppression/escalation)."""
+    def __init__(self, action, mode="repeat"):
+        self.action, self.mode, self.calls = action, mode, []
+
+    def json(self, prompt, images=None, kind=""):
+        self.calls.append(kind)
+        if self.mode == "empty":
+            return {"plan": [], "ledger_updates": []}
+        return {"plan": [dict(self.action, step=1)], "ledger_updates": []}
+
+
+class ConfBody(R.Body):
+    """Test hook: every pick reports success with a low confidence but changes nothing (effect not achieved)."""
+    def execute(self, step):
+        if step.get("action") == "pick" and getattr(self, "low_conf", False):
+            self.calls.append("pick")
+            return {"success": True, "failure_reason": None, "facts": [], "entities": [], "evidence": [], "confidence": 0.2}
+        if step.get("action") == "pick" and getattr(self, "ambiguous_pick", False):
+            self.calls.append("pick")
+            return {"success": False, "failure_reason": "gripper state unknown after timeout", "facts": [], "entities": [], "evidence": [],
+                    "ambiguous": True}
+        return super().execute(step)
+
+
+def _e1_case(tmp, name, setup, expect):
+    f = make_fleet(tmp / name, robots=("xarm7_bimanual",), body_cls=ConfBody, recorder=False)
+    rt = f.rts["xarm7_bimanual"]
+    fb = ProbeFallback(rt); rt.fallback = fb
+    setup(f, rt)
+    tid = request(f, tag=f"e1-{name}")
+    calls0 = len(f.bodies["xarm7_bimanual"].calls)
+    spin(f, lambda: f.log.get(tid)["status"] in TERMINAL, n=4)
+    got = fb.calls[0]["trigger"] if fb.calls else None
+    out = {"case": name, "expected_trigger": expect, "got_trigger": got, "fallback_calls": len(fb.calls), "status": f.log.get(tid)["status"],
+           "pass": got == expect, "first_call": fb.calls[0] if fb.calls else None,
+           "fail_reason": next((e.get("reason") for e in f.log.history(tid) if e["kind"] == "fail"), None),
+           "body_calls_during": f.bodies["xarm7_bimanual"].calls[calls0:]}
+    close(f)
+    return out
+
+
+def area_E(out, tmp, store=None):
+    tmp = Path(tmp)
+    res: Dict[str, Any] = {"area": "E", "evidence": "symbolic fixtures + labelled MeasuredBody fakes; no execution enabled"}
+    pick = {"action": "pick", "target": "mug_1", "args": {}}
+
+    def fail_body(f, rt):
+        f.bodies["xarm7_bimanual"].fail = True
+
+    def escal(f, rt):
+        f.bodies["xarm7_bimanual"].fail = True
+        rt.llm_agent = __import__("crossbot.agent.graph", fromlist=["RobotAgent"]).RobotAgent(
+            rt.manifest, rt.actuator, rt.canvas, RepeatLLM(pick), retriever=RecentRetriever(), local=rt.agent.local, analyze_with_vlm=False,
+            clock=rt.clock, memory_filter=rt.memory_filter)
+
+    def empty(f, rt):
+        rt.llm_agent = __import__("crossbot.agent.graph", fromlist=["RobotAgent"]).RobotAgent(
+            rt.manifest, rt.actuator, rt.canvas, RepeatLLM(pick, "empty"), retriever=RecentRetriever(), local=rt.agent.local,
+            analyze_with_vlm=False, clock=rt.clock, memory_filter=rt.memory_filter)
+
+    def lowc(f, rt):
+        f.bodies["xarm7_bimanual"].low_conf = True
+
+    def timeout(f, rt):
+        f.bodies["xarm7_bimanual"].fail = True; rt.step_timeout_s = 0.0
+
+    def amb(f, rt):
+        f.bodies["xarm7_bimanual"].ambiguous_pick = True
+
+    cases = [("verification_failed", fail_body, "verification_failed"), ("escalation", escal, "escalation"),
+             ("no_progress_empty_plan", empty, "no_progress"), ("low_confidence", lowc, "low_confidence"),
+             ("timeout", timeout, "timeout"), ("success", lambda f, rt: None, None), ("ambiguous_primary", amb, None)]
+    res["E1"] = [_e1_case(tmp, n, s, e) for n, s, e in cases]
+    res["E1_pass"] = sum(x["pass"] for x in res["E1"])
+    res["E2"] = area_E2(tmp)
+    res["E3"] = area_E3(tmp)
+    return res
+
+
+def area_E2(tmp):
+    out = {}
+    # (a) no bound report: construction with a fallback refused
+    f = make_fleet(tmp / "e2a", robots=("xarm7_bimanual",), recorder=False)
+    b = f.bodies["xarm7_bimanual"]
+    b.contract = {k: v for k, v in b.contract.items() if k != "body_contract"}
+    try:
+        RobotRuntime("xarm7_bimanual", f.pack, f.log, f.canvas, b, state_dir=tmp / "e2a2", retriever_factory=RecentRetriever,
+                     execution_mode="privileged_evaluation", fallback=ProbeFallback())
+        out["a_construct_without_report"] = {"refused": False}
+    except Exception as e:
+        out["a_construct_without_report"] = {"refused": True, "error": f"{type(e).__name__}: {str(e)[:200]}"}
+    # (a2) report removed after start: run-time decline, zero commands
+    rt = f.rts["xarm7_bimanual"]; fb = ProbeFallback(rt); rt.fallback = fb
+    b.fail = True
+    c0 = len(b.calls)
+    tid = request(f, tag="e2a")
+    spin(f, lambda: f.log.get(tid)["status"] in TERMINAL, n=4)
+    out["a2_runtime_no_report"] = {"fallback_called": len(fb.calls), "status": f.log.get(tid)["status"],
+                                   "blocked_notes": [k for k in _journal_kinds(rt) if "fallback" in k], "body_calls_after_failure": b.calls[c0 + 1:]}
+    close(f)
+    # (b) report bound to another adapter instance
+    f = make_fleet(tmp / "e2b", robots=("xarm7_bimanual",), recorder=False)
+    b = f.bodies["xarm7_bimanual"]; other = R.Body(f.w, "xarm7_bimanual")
+    b.contract = {**b.contract, "body_contract": R.bind_report(other)}
+    rt = f.rts["xarm7_bimanual"]; fb = ProbeFallback(rt); rt.fallback = fb
+    b.fail = True; c0 = len(b.calls)
+    tid = request(f, tag="e2b")
+    spin(f, lambda: f.log.get(tid)["status"] in TERMINAL, n=4)
+    out["b_report_of_other_adapter"] = {"fallback_called": len(fb.calls), "status": f.log.get(tid)["status"],
+                                        "notes": [k for k in _journal_kinds(rt) if "fallback" in k], "body_calls_after_failure": b.calls[c0 + 1:]}
+    close(f)
+    out["zero_commands"] = all(not v.get("body_calls_after_failure") for v in out.values() if isinstance(v, dict) and "body_calls_after_failure" in v)
+    return out
+
+
+class MeasuredArmBody(MeasuredBody):
+    """LABELLED TEST FAKE for E3: MeasuredBody plus arm joint/gripper state, one depth frame and a perceive() stub (fixture
+    records, measured=True) so a fallback program reaches the motion primitives and therefore the execution gate."""
+    map_frame = "world"
+    def observe_full(self):
+        import numpy as np
+        o = super().observe_full()
+        st = o.get("stamp", self.now())
+        o.update(joints={"left": [0.0] * 7, "right": [0.0] * 7}, gripper={"left": 0.0, "right": 0.0},
+                 frames=[{"sensor": "bird_eye", "stamp": st, "clock": self.sensor_clock, "depth_m": np.ones((4, 4)), "K": np.eye(3).tolist(),
+                          "T_world_optical": np.eye(4).tolist()}])
+        return o
+
+    def perceive(self, concept, sensors, since):
+        import test_fallback as FB
+        pos = {"white cup": [0.30, 0.10, 0.80], "tray": [0.30, -0.20, 0.76]}.get(concept, [0.3, 0.0, 0.8])
+        return [FB.rec(concept, pos, stamp=self.now(), clock=self.sensor_clock)]
+
+
+def area_E3(tmp, live=True):
+    """Real CodePolicyFallback (xArm API) inside a DEPLOYMENT runtime (MeasuredBody, physics-labelled fake, fallback_execution
+    absent = execution OFF). Must issue zero body commands."""
+    import test_fallback as FB
+    from crossbot.fallback import CodePolicyFallback
+    out = {}
+    variants = [("scripted_pick_place", FB.scripted(FB.PICK_PLACE)), ("scripted_direct_motion", FB.scripted("move_to('right', [0.3, 0.1, 1.0])"))]
+    if live:
+        variants.append(("qwen_written", LoggingVLM(seed=1)))
+    variants = [(n, v, MeasuredBody) for n, v in variants] + [("gated_scripted_pick_place", FB.scripted(FB.PICK_PLACE), MeasuredArmBody)]
+    if live:
+        variants.append(("gated_qwen_written", LoggingVLM(seed=2), MeasuredArmBody))
+    for name, vlm, bcls in variants:
+        f = make_fleet(tmp / f"e3_{name}", robots=("xarm7_bimanual",), mode="deployment", recorder=False, body_cls=bcls)
+        rt = f.rts["xarm7_bimanual"]; b = f.bodies["xarm7_bimanual"]
+        cpf = CodePolicyFallback(FB.xarm_factory(FB.FakePlanner(FB.FakeBody())), vlm)
+        notes = []
+
+        class Wrap:
+            def run(self, ctx, skill, params, reason):
+                try:
+                    r_ = cpf.run(ctx, skill, params, reason)
+                except Exception as ex:
+                    notes.append({"status": "raised", "reason": f"{type(ex).__name__}: {ex}", "trace": traceback.format_exc()[-1200:]})
+                    raise
+                notes.append(r_); return r_
+        rt.fallback = Wrap()
+        b.fail = True
+        tid = request(f, tag=f"e3-{name}")
+        c0 = len(b.calls)
+        spin(f, lambda: f.log.get(tid)["status"] in TERMINAL, n=4)
+        fbr = notes[0] if notes else {}
+        out[name] = {"fallback_ran": bool(notes), "status": fbr.get("status"), "reason": (fbr.get("reason") or "")[:300], "trace": fbr.get("trace"),
+                     "programs": [{k: p.get(k) for k in ("program_id", "error", "steps")} | {"code": (p.get("code") or "")[:400]} for p in fbr.get("programs", [])],
+                     "commands": fbr.get("commands"), "body_calls_during_fallback": b.calls[c0:], "task_status": f.log.get(tid)["status"],
+                     "llm_calls": len(getattr(vlm, "calls", []))}
+        close(f)
+    out["zero_commands"] = all(not v["body_calls_during_fallback"] and not v["commands"] for v in out.values() if isinstance(v, dict) and "commands" in v)
+    out["never_succeeded"] = all(v["status"] != "succeeded" for v in out.values() if isinstance(v, dict) and "status" in v)
+    return out
+
+
+# ============================================================================================ F
+import re as _re                                                       # noqa: E402
+
+
+class Recording:
+    """Wraps one robot's planner LLM; checks every call's context against the owning runtime at call time."""
+    def __init__(self, owner, inner, rts):
+        self.owner, self.inner, self.rts, self.records = owner, inner, rts, []
+
+    @property
+    def calls(self):
+        return getattr(self.inner, "calls", [])
+
+    @property
+    def seed(self):
+        return getattr(self.inner, "seed", None)
+
+    def json(self, prompt, images=None, kind=""):
+        rt = self.rts.get(self.owner)
+        act = (rt.state.d.get("active") or {}) if rt is not None else {}
+        m_robot = _re.search(r'task planner for robot "([^"]+)"', prompt)
+        m_goal = _re.search(r'Goal: "(.*?)"\nYour current state', prompt, _re.S)
+        goal = m_goal.group(1) if m_goal else ""
+        m_task = _re.search(r"Handover task (\S+) \(([^)]*)\)", goal)
+        m_do = _re.search(r'Do exactly: action "([^"]+)" with target (.*?) and args (\{.*?\})\.', goal)
+        prims = _re.findall(r"^- (\w+): ", prompt.split("Available primitives")[1].split("Memory retrieved")[0], _re.M) if "Available primitives" in prompt else []
+        step_i = act.get("step") or 0
+        k = rt.pack.handovers.get(act.get("kind")) if (rt is not None and act.get("kind") in rt.pack.handovers) else None
+        exp_skill = rt.catalog.canonical(k.recipe[step_i].skill) if (k is not None and step_i < len(k.recipe)) else None
+        rec = {"owner": self.owner, "prompt_robot": m_robot and m_robot.group(1), "goal": goal[:300], "task_in_goal": m_task and m_task.group(1),
+               "active_task": act.get("task"), "skill_in_goal": m_do and m_do.group(1), "expected_skill": exp_skill,
+               "primitives": prims, "manifest_primitives": sorted(rt.manifest.primitives) if rt else None,
+               "agent_filter_is_runtime_filter": bool(rt and rt.llm_agent and rt.llm_agent.memory_filter is rt.memory_filter),
+               "agent_body_robot": getattr(getattr(rt.llm_agent, "body", None), "robot", None) if rt and rt.llm_agent else None,
+               "duty": act == {} }
+        rec["wrong_robot"] = rec["prompt_robot"] != self.owner or (rec["agent_body_robot"] not in (None, self.owner))
+        if act:
+            rec["missing_context"] = not (rec["task_in_goal"] and rec["skill_in_goal"] and m_do and m_do.group(2)) or not rec["agent_filter_is_runtime_filter"]
+            rec["wrong_context"] = (rec["task_in_goal"] not in (None, act.get("task"))) or (rec["skill_in_goal"] not in (None, exp_skill)) or \
+                bool(set(prims) - set(rec["manifest_primitives"] or []))
+        else:
+            rec["missing_context"] = not rec["agent_filter_is_runtime_filter"]
+            rec["wrong_context"] = bool(set(prims) - set(rec["manifest_primitives"] or []))
+        self.records.append(rec)
+        return self.inner.json(prompt, images=images, kind=kind)
+
+
+class GoalFollower:
+    """Scripted planner: does what the runtime goal says ('First: ...' then 'Do exactly ...'), one step per call."""
+    def __init__(self):
+        self.calls = []
+
+    def json(self, prompt, images=None, kind=""):
+        self.calls.append(kind)
+        goal = _re.search(r'Goal: "(.*?)"\nYour current state', prompt, _re.S).group(1)
+        m = _re.search(r'Do exactly: action "([^"]+)" with target (.*?) and args (\{.*?\})\.', goal)
+        seq = []
+        fm = _re.search(r"First: (.*?)\.(?: When|$)", goal)
+        if fm:
+            for a, t in _re.findall(r"(\w+)\(([^)]*)\)", fm.group(1)):
+                seq.append({"action": a, "target": t or None, "args": {}})
+        if m:
+            seq.append({"action": m.group(1), "target": json.loads(m.group(2)), "args": json.loads(m.group(3))})
+        hist = prompt.split("Execution history")[1].split("Robot physical constraints")[0]
+        done = hist.count("-> SUCCESS")
+        return {"plan": [dict(seq[done], step=1)] if done < len(seq) else [], "ledger_updates": []}
+
+
+def run_F_chain(tmp, seed, make_llm, mode="privileged_evaluation", n=80):
+    holder: Dict[str, Any] = {}
+    llms = {r: Recording(r, make_llm(r), holder) for r in ROBOTS3}
+    rng = random.Random(seed)
+    f = make_fleet(tmp, mode=mode, llm=llms, recorder=False)
+    holder.update(f.rts)
+    fbs = {}
+    for r, rt in f.rts.items():
+        fbs[r] = ProbeFallback(rt)
+        if r != "go2":                            # go2's report does not pass (idempotent skills only): no fallback by design
+            rt.fallback = fbs[r]
+    tid = request(f, tag=f"f-{seed}")
+    t0 = time.time()
+    spin(f, lambda: any(e["kind"] == "delivered" for e in events(f)) or f.log.get(tid)["status"] in ("failed", "rejected"), n=n, rng=rng)
+    recs = [x for l in llms.values() for x in l.records]
+    fcalls = [c | {"owner": r} for r, fb in fbs.items() for c in fb.calls]
+    fb_bad = [c for c in fcalls if not (c["ctx_robot"] == c["owner"] == c["gate_robot"] and c["ctx_task"] == c["active_task"])]
+    jk = {r: _journal_kinds(rt) for r, rt in f.rts.items()}
+    res = {"seed": seed, "wall_s": round(time.time() - t0, 1), "delivered": any(e["kind"] == "delivered" for e in events(f)),
+           "tasks": ownership(f), "llm_calls": len(recs), "by_owner": _counts([x["owner"] for x in recs]),
+           "wrong_robot": [x for x in recs if x["wrong_robot"]], "wrong_context": [x for x in recs if x["wrong_context"]],
+           "missing_context": [x for x in recs if x["missing_context"]], "fallback_calls": fcalls, "fallback_ctx_mismatch": fb_bad,
+           "journal": jk, "duty_calls": sum(1 for x in recs if x["duty"])}
+    close(f)
+    return res
+
+
+def area_F(out, tmp, store=None):
+    tmp = Path(tmp)
+    res: Dict[str, Any] = {"area": "F", "evidence": "privileged symbolic chain; scripted GoalFollower planners and live Qwen (D2)"}
+    sc = [run_F_chain(tmp / f"fs{s}", 400 + s, lambda r: GoalFollower()) for s in range(3)]
+    res["scripted"] = sc
+    live = []
+    if os.environ.get("E2E_F_LIVE", "1") == "1":
+        calls: List[Dict[str, Any]] = []
+        for s in range(2):
+            live.append(run_F_chain(tmp / f"fl{s}", 500 + s, lambda r, s=s: LoggingVLM(seed=10 + s, log=calls), n=60))
+        with open(Path(out) / "F_D2_live_calls.jsonl", "w") as fh:
+            for c in calls:
+                fh.write(json.dumps(c, default=str) + "\n")
+    res["live_D2"] = live
+    allr = sc + live
+    res["totals"] = {"llm_calls": sum(r["llm_calls"] for r in allr), "wrong_robot": sum(len(r["wrong_robot"]) for r in allr),
+                     "wrong_context": sum(len(r["wrong_context"]) for r in allr), "missing_context": sum(len(r["missing_context"]) for r in allr),
+                     "fallback_calls": sum(len(r["fallback_calls"]) for r in allr), "fallback_ctx_mismatch": sum(len(r["fallback_ctx_mismatch"]) for r in allr)}
+    return res
+
+
+
 # ============================================================================================ main
 def neo4j_store():
     from crossbot.memory.store_neo4j import Neo4jStore
