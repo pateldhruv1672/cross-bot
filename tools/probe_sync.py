@@ -23,7 +23,7 @@ try:
     from d435i_rig import D435iRig, H, W
     stage = omni.usd.get_context().get_stage(); scene.build(stage)
     TABLE = 0.90; HA, HB = TABLE + 0.45, TABLE + 0.75
-    down = (0.0, 1.0, 0.0, 0.0)   # w,x,y,z: 180 deg about X -> camera -Z looks down
+    down = (1.0, 0.0, 0.0, 0.0)   # w,x,y,z identity: USD camera looks along -Z = straight down
     rig = D435iRig(stage, '/World/sync_rig', (0.30, -0.25, HA), down, fps=60, seed=1)
     op = [o for o in UsdGeom.Xformable(stage.GetPrimAtPath('/World/sync_rig')).GetOrderedXformOps() if o.GetOpType() == UsdGeom.XformOp.TypeTranslate][0]
     tl = omni.timeline.get_timeline_interface(); tl.play()
