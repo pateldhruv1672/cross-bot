@@ -464,7 +464,7 @@ def cmd_evaluate(a):
     with open(out / "records.jsonl", "w") as fh:
         for r in rows:
             fh.write(json.dumps(r) + "\n")
-    S = summarize(rows, lat, fams)
+    S = summarize(rows, lat, fams, sum(len(json.load(open(c / "cache_meta.json"))["prompts"]) for c in caches))
     S["provenance"] = provenance(ep, caches, meta, a)
     S["overlays"] = ov_written
     (out / "results.json").write_text(json.dumps(S, indent=1))
@@ -505,11 +505,12 @@ def cmd_prompt_study(a):
     print("PROMPT_STUDY", json.dumps({k: res[k] for k in ("leave_one_viewpoint_out", "heldout_mean_rate")}, indent=1), flush=True)
 
 
-def summarize(rows, lat, fams=None):
+def summarize(rows, lat, fams=None, n_prompts=None):
     S = {"schema": "crossbot-perception/validation-v3-eval/1", "families": {}, "headline": {}}
     lat = sorted(lat)
     S["sam3_latency_s"] = {"p50": round(lat[len(lat) // 2], 3), "p95": round(lat[int(0.95 * (len(lat) - 1))], 3),
-                           "n_images": len(lat), "prompts_per_image": len(ALL_PROMPTS)}
+                           "n_images": len(lat), "prompts_per_image": n_prompts or len(ALL_PROMPTS),
+                           "note": "server-side SAM 3 time per image, summed over the merged caches' prompt sets"}
     for fam in (fams or list(FAMILIES)):
         R = [r for r in rows if r["fam"] == fam and r.get("kind") != "fp"]
         FPx = [r for r in rows if r["fam"] == fam and r.get("kind") == "fp"]
