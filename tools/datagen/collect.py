@@ -67,7 +67,14 @@ def _make_ctl(path):
 cfg = config.load()
 stage = omni.usd.get_context().get_stage()
 if not MULTI:
-    S = randomize.SceneSampler(cfg); geo = S.geo; geo["stand"] = cs.stand_pose(scene.SETUP)
+    if os.environ.get("CROSSBOT_MACHINE_POSE"):
+        # cup-reliability validation: a single station at a multitable layout pose; same geometry path as
+        # tools/datagen/multitable.py (right-side layouts mirror the tray and the lid staging, arm roles swap)
+        from crossbot.datagen import multitable as _MT
+        _mp = [float(v) for v in os.environ["CROSSBOT_MACHINE_POSE"].split(",")]
+        geo = _MT.table_geometry(*_mp); geo["stand"] = cs.stand_pose(scene.SETUP); S = randomize.SceneSampler(cfg, geo)
+    else:
+        S = randomize.SceneSampler(cfg); geo = S.geo; geo["stand"] = cs.stand_pose(scene.SETUP)
     T = CoffeeStationTask(stage); arms = T.build(geo)
     rigs = {n: D435iRig(stage, f"{pp}/d435i_{n}", pos, q, fps=REC_HZ, seed=100 + i) for i, (n, (pp, pos, q)) in enumerate(scene.camera_poses().items())}
     rig_nominal = {n: (pos, q) for n, (pp, pos, q) in scene.camera_poses().items()}
@@ -1328,6 +1335,15 @@ def run_expert(ep):
 
 
 
+def _physics_backend():
+    """Physics device actually used (laptop single station: GPU PhysX by default; multitable on the Spark: CPU)."""
+    try:
+        from isaacsim.core.simulation_manager import SimulationManager as _SM
+        return {"device": str(_SM.get_physics_sim_device()), "source": "SimulationManager.get_physics_sim_device"}
+    except Exception as e:
+        return {"device": "unknown", "error": repr(e)[:120]}
+
+
 def episode_meta(j, att, sc):
     """Episode meta (crossbot-episode/v1) for job j / attempt att on the CURRENT table context (shared by multitable.py)."""
     meta = {"source": "sim/isaac-6/curobo-expert", "robot": "xarm7_bimanual", "record_hz": REC_HZ, "calibration_id": "sim-nominal",
@@ -1336,6 +1352,8 @@ def episode_meta(j, att, sc):
             "task": j.task, "variant": j.variant, "index": j.index, "attempt": att, "split": j.split, "seed": j.seed,
             "instruction": sc["instruction"], "scene": sc, "expert": "curobo-0.9.0 plan_grasp/plan_pose/plan_waypoints",
             "physics_hz": PHYS_HZ, "machine_pose": geo["machine"], "machine_override": geo.get("machine_override", False), "station": randomize.setup_fingerprint(), "render_lag_frames": "unmeasured (explicit render after each physics step at record time)",
+            "physics_backend": _physics_backend(), "cup_reliability": {"under_spout_spawn": randomize.UNDER_SPOUT_SPAWN_VERSION, "tray_collision_model": "floor+rims v2",
+                                                                       "grasp_yaw_search": "v1 (slot-yaw first, re-yawed second)"},
             "target_source": "privileged", "collision_world_source": "authored_mesh_boxes", "expert_type": "curobo_scripted",
             "excluded_from_training": True, "purpose": "pilot (privileged scripted expert; not a deployment input)"}
     tgt = sc["objects"][0] if sc["objects"] else {}
@@ -1365,7 +1383,9 @@ def _main():
     for job in jobs:
         for att in range(a.max_attempts):
             j = config.Job(job.task, job.variant, job.index, job.split, attempt=att)
-            sc = S.sample(j)
+            from crossbot.datagen import multitable as _MT
+            with _MT.mirrored_lid_regions(geo):
+                sc = S.sample(j)
             if "error" in sc:
                 summary.append({"episode": j.name, "ok": False, "failure": "sampler: " + sc["error"], "recorded": False}); continue
             if j.variant == "make_coffee" and sc["objects"] and (sc["objects"][0].get("asset") or {}).get("part") == "cup" and not a.fill:
