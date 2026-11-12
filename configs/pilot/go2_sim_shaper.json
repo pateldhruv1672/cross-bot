@@ -1,0 +1,713 @@
+{
+ "scope": "simulation_surrogate_only",
+ "label": "SIM-ONLY surrogate deadband compensation (Isaac Lab Go2 flat-velocity checkpoint go2_flat_policy.npz sha256 589e64ae...); never applied to hardware; default off",
+ "min_effective": {
+  "vx": {
+   "+": 0.25,
+   "-": 0.0
+  },
+  "vy": {
+   "+": 0.0,
+   "-": 0.0
+  },
+  "wz": {
+   "+": 0.0,
+   "-": 0.3
+  }
+ },
+ "zero_eps": {
+  "vx": 0.01,
+  "vy": 0.01,
+  "wz": 0.02
+ },
+ "guard_state_max_age_s": 1.0,
+ "rule": "axis/sign is 'effective' at the smallest commanded magnitude where every valid trial (>= 2, no forward-guard intervention) achieved >= 50% of the command (mean body velocity from 0.5 s to trial end). 0.0 = no data-backed minimum: that axis/sign is NOT shaped.",
+ "not_shaped_because": {
+  "vx-": "backward 0.10-0.20 m/s: <= 22% achieved (19 trials)",
+  "wz+": "left in-place turn 0.2-0.5 rad/s: <= 31% achieved (known surrogate left-turn stall)",
+  "vy": "not measured"
+ },
+ "source": "laptop Isaac Sim 6.0.1, pilot 69871c3, coffee_lab.usda sha256 5711b326, runs go2nav_cmdresp_20261112_0337, go2nav_cmdresp_fwd_20261112_0337, go2nav_cmdresp_fwd2_20261112_0337, go2nav_cmdresp_fwd3_20261112_0337 (runs/pilot/ in the laptop pilot-ros-bridge worktree); 53 trials, 40 valid",
+ "per_axis": {
+  "vx": {
+   "+": {
+    "min_effective": 0.25,
+    "per_magnitude": {
+     "0.1": {
+      "n": 4,
+      "ratio_min": 0.355,
+      "ratio_mean": 0.425
+     },
+     "0.15": {
+      "n": 4,
+      "ratio_min": 0.278,
+      "ratio_mean": 0.363
+     },
+     "0.2": {
+      "n": 1,
+      "ratio_min": 0.478,
+      "ratio_mean": 0.478
+     },
+     "0.25": {
+      "n": 2,
+      "ratio_min": 0.66,
+      "ratio_mean": 0.735
+     }
+    }
+   },
+   "-": {
+    "min_effective": null,
+    "per_magnitude": {
+     "0.1": {
+      "n": 6,
+      "ratio_min": 0.077,
+      "ratio_mean": 0.219
+     },
+     "0.15": {
+      "n": 9,
+      "ratio_min": 0.037,
+      "ratio_mean": 0.082
+     },
+     "0.2": {
+      "n": 4,
+      "ratio_min": 0.022,
+      "ratio_mean": 0.067
+     }
+    }
+   }
+  },
+  "wz": {
+   "+": {
+    "min_effective": null,
+    "per_magnitude": {
+     "0.2": {
+      "n": 2,
+      "ratio_min": 0.308,
+      "ratio_mean": 0.313
+     },
+     "0.3": {
+      "n": 2,
+      "ratio_min": 0.167,
+      "ratio_mean": 0.21
+     },
+     "0.5": {
+      "n": 1,
+      "ratio_min": 0.214,
+      "ratio_mean": 0.214
+     }
+    }
+   },
+   "-": {
+    "min_effective": 0.3,
+    "per_magnitude": {
+     "0.2": {
+      "n": 2,
+      "ratio_min": 0.487,
+      "ratio_mean": 0.493
+     },
+     "0.3": {
+      "n": 2,
+      "ratio_min": 0.793,
+      "ratio_mean": 0.803
+     },
+     "0.5": {
+      "n": 1,
+      "ratio_min": 0.892,
+      "ratio_mean": 0.892
+     }
+    }
+   }
+  }
+ },
+ "trials": [
+  {
+   "run": "go2nav_cmdresp_20261112_0337",
+   "trial": "fwd10_1",
+   "axis": "vx",
+   "cmd": 0.1,
+   "achieved": 0.0357,
+   "ratio": 0.357,
+   "guarded_frac": 0.0,
+   "duration_s": 6.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_20261112_0337",
+   "trial": "back10_1",
+   "axis": "vx",
+   "cmd": -0.1,
+   "achieved": -0.0219,
+   "ratio": 0.219,
+   "guarded_frac": 0.0,
+   "duration_s": 5.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_20261112_0337",
+   "trial": "fwd10_2",
+   "axis": "vx",
+   "cmd": 0.1,
+   "achieved": 0.0276,
+   "ratio": 0.276,
+   "guarded_frac": 0.32,
+   "duration_s": 6.0,
+   "valid": false
+  },
+  {
+   "run": "go2nav_cmdresp_20261112_0337",
+   "trial": "back10_2",
+   "axis": "vx",
+   "cmd": -0.1,
+   "achieved": -0.0097,
+   "ratio": 0.097,
+   "guarded_frac": 0.0,
+   "duration_s": 5.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_20261112_0337",
+   "trial": "fwd10_3",
+   "axis": "vx",
+   "cmd": 0.1,
+   "achieved": 0.0015,
+   "ratio": 0.015,
+   "guarded_frac": 0.73,
+   "duration_s": 6.0,
+   "valid": false
+  },
+  {
+   "run": "go2nav_cmdresp_20261112_0337",
+   "trial": "back10_3",
+   "axis": "vx",
+   "cmd": -0.1,
+   "achieved": -0.0077,
+   "ratio": 0.077,
+   "guarded_frac": 0.0,
+   "duration_s": 5.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_20261112_0337",
+   "trial": "fwd15_1",
+   "axis": "vx",
+   "cmd": 0.15,
+   "achieved": -0.0017,
+   "ratio": -0.011,
+   "guarded_frac": 0.87,
+   "duration_s": 6.0,
+   "valid": false
+  },
+  {
+   "run": "go2nav_cmdresp_20261112_0337",
+   "trial": "back15_1",
+   "axis": "vx",
+   "cmd": -0.15,
+   "achieved": -0.0057,
+   "ratio": 0.038,
+   "guarded_frac": 0.0,
+   "duration_s": 5.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_20261112_0337",
+   "trial": "fwd15_2",
+   "axis": "vx",
+   "cmd": 0.15,
+   "achieved": -0.0012,
+   "ratio": -0.008,
+   "guarded_frac": 0.87,
+   "duration_s": 6.0,
+   "valid": false
+  },
+  {
+   "run": "go2nav_cmdresp_20261112_0337",
+   "trial": "back15_2",
+   "axis": "vx",
+   "cmd": -0.15,
+   "achieved": -0.006,
+   "ratio": 0.04,
+   "guarded_frac": 0.0,
+   "duration_s": 5.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_20261112_0337",
+   "trial": "fwd15_3",
+   "axis": "vx",
+   "cmd": 0.15,
+   "achieved": -0.0003,
+   "ratio": -0.002,
+   "guarded_frac": 0.88,
+   "duration_s": 6.0,
+   "valid": false
+  },
+  {
+   "run": "go2nav_cmdresp_20261112_0337",
+   "trial": "back15_3",
+   "axis": "vx",
+   "cmd": -0.15,
+   "achieved": -0.0055,
+   "ratio": 0.037,
+   "guarded_frac": 0.0,
+   "duration_s": 5.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_20261112_0337",
+   "trial": "fwd20_1",
+   "axis": "vx",
+   "cmd": 0.2,
+   "achieved": 0.0007,
+   "ratio": 0.004,
+   "guarded_frac": 1.0,
+   "duration_s": 6.0,
+   "valid": false
+  },
+  {
+   "run": "go2nav_cmdresp_20261112_0337",
+   "trial": "back20_1",
+   "axis": "vx",
+   "cmd": -0.2,
+   "achieved": -0.0044,
+   "ratio": 0.022,
+   "guarded_frac": 0.0,
+   "duration_s": 5.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_20261112_0337",
+   "trial": "fwd20_2",
+   "axis": "vx",
+   "cmd": 0.2,
+   "achieved": 0.0015,
+   "ratio": 0.008,
+   "guarded_frac": 1.0,
+   "duration_s": 6.0,
+   "valid": false
+  },
+  {
+   "run": "go2nav_cmdresp_20261112_0337",
+   "trial": "back20_2",
+   "axis": "vx",
+   "cmd": -0.2,
+   "achieved": -0.0056,
+   "ratio": 0.028,
+   "guarded_frac": 0.0,
+   "duration_s": 5.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_20261112_0337",
+   "trial": "right20_1",
+   "axis": "wz",
+   "cmd": -0.2,
+   "achieved": -0.0975,
+   "ratio": 0.488,
+   "guarded_frac": 0.0,
+   "duration_s": 5.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_20261112_0337",
+   "trial": "left20_1",
+   "axis": "wz",
+   "cmd": 0.2,
+   "achieved": 0.0616,
+   "ratio": 0.308,
+   "guarded_frac": 0.0,
+   "duration_s": 5.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_20261112_0337",
+   "trial": "right20_2",
+   "axis": "wz",
+   "cmd": -0.2,
+   "achieved": -0.0999,
+   "ratio": 0.499,
+   "guarded_frac": 0.0,
+   "duration_s": 5.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_20261112_0337",
+   "trial": "left20_2",
+   "axis": "wz",
+   "cmd": 0.2,
+   "achieved": 0.0637,
+   "ratio": 0.319,
+   "guarded_frac": 0.0,
+   "duration_s": 5.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_20261112_0337",
+   "trial": "right30_1",
+   "axis": "wz",
+   "cmd": -0.3,
+   "achieved": -0.2438,
+   "ratio": 0.813,
+   "guarded_frac": 0.0,
+   "duration_s": 5.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_20261112_0337",
+   "trial": "left30_1",
+   "axis": "wz",
+   "cmd": 0.3,
+   "achieved": 0.0501,
+   "ratio": 0.167,
+   "guarded_frac": 0.0,
+   "duration_s": 5.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_20261112_0337",
+   "trial": "right30_2",
+   "axis": "wz",
+   "cmd": -0.3,
+   "achieved": -0.2379,
+   "ratio": 0.793,
+   "guarded_frac": 0.0,
+   "duration_s": 5.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_20261112_0337",
+   "trial": "left30_2",
+   "axis": "wz",
+   "cmd": 0.3,
+   "achieved": 0.0759,
+   "ratio": 0.253,
+   "guarded_frac": 0.0,
+   "duration_s": 5.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_20261112_0337",
+   "trial": "right50_1",
+   "axis": "wz",
+   "cmd": -0.5,
+   "achieved": -0.4461,
+   "ratio": 0.892,
+   "guarded_frac": 0.0,
+   "duration_s": 5.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_20261112_0337",
+   "trial": "left50_1",
+   "axis": "wz",
+   "cmd": 0.5,
+   "achieved": 0.1071,
+   "ratio": 0.214,
+   "guarded_frac": 0.0,
+   "duration_s": 5.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_fwd_20261112_0337",
+   "trial": "fwd10_1",
+   "axis": "vx",
+   "cmd": 0.1,
+   "achieved": 0.0355,
+   "ratio": 0.355,
+   "guarded_frac": 0.0,
+   "duration_s": 6.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_fwd_20261112_0337",
+   "trial": "back10_1",
+   "axis": "vx",
+   "cmd": -0.1,
+   "achieved": -0.0253,
+   "ratio": 0.253,
+   "guarded_frac": 0.0,
+   "duration_s": 4.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_fwd_20261112_0337",
+   "trial": "fwd10_2",
+   "axis": "vx",
+   "cmd": 0.1,
+   "achieved": 0.0501,
+   "ratio": 0.501,
+   "guarded_frac": 0.0,
+   "duration_s": 6.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_fwd_20261112_0337",
+   "trial": "back10_2",
+   "axis": "vx",
+   "cmd": -0.1,
+   "achieved": -0.0328,
+   "ratio": 0.328,
+   "guarded_frac": 0.0,
+   "duration_s": 4.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_fwd_20261112_0337",
+   "trial": "fwd10_3",
+   "axis": "vx",
+   "cmd": 0.1,
+   "achieved": 0.0486,
+   "ratio": 0.486,
+   "guarded_frac": 0.0,
+   "duration_s": 6.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_fwd_20261112_0337",
+   "trial": "back10_3",
+   "axis": "vx",
+   "cmd": -0.1,
+   "achieved": -0.0339,
+   "ratio": 0.339,
+   "guarded_frac": 0.0,
+   "duration_s": 4.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_fwd_20261112_0337",
+   "trial": "fwd15_1",
+   "axis": "vx",
+   "cmd": 0.15,
+   "achieved": 0.0744,
+   "ratio": 0.496,
+   "guarded_frac": 0.0,
+   "duration_s": 6.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_fwd_20261112_0337",
+   "trial": "back15_1",
+   "axis": "vx",
+   "cmd": -0.15,
+   "achieved": -0.0147,
+   "ratio": 0.098,
+   "guarded_frac": 0.0,
+   "duration_s": 4.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_fwd_20261112_0337",
+   "trial": "fwd15_2",
+   "axis": "vx",
+   "cmd": 0.15,
+   "achieved": 0.002,
+   "ratio": 0.013,
+   "guarded_frac": 1.0,
+   "duration_s": 6.0,
+   "valid": false
+  },
+  {
+   "run": "go2nav_cmdresp_fwd_20261112_0337",
+   "trial": "back15_2",
+   "axis": "vx",
+   "cmd": -0.15,
+   "achieved": -0.0208,
+   "ratio": 0.139,
+   "guarded_frac": 0.0,
+   "duration_s": 4.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_fwd_20261112_0337",
+   "trial": "fwd15_3",
+   "axis": "vx",
+   "cmd": 0.15,
+   "achieved": 0.0042,
+   "ratio": 0.028,
+   "guarded_frac": 1.0,
+   "duration_s": 6.0,
+   "valid": false
+  },
+  {
+   "run": "go2nav_cmdresp_fwd_20261112_0337",
+   "trial": "back15_3",
+   "axis": "vx",
+   "cmd": -0.15,
+   "achieved": -0.0245,
+   "ratio": 0.163,
+   "guarded_frac": 0.0,
+   "duration_s": 4.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_fwd_20261112_0337",
+   "trial": "fwd20_1",
+   "axis": "vx",
+   "cmd": 0.2,
+   "achieved": 0.005,
+   "ratio": 0.025,
+   "guarded_frac": 1.0,
+   "duration_s": 6.0,
+   "valid": false
+  },
+  {
+   "run": "go2nav_cmdresp_fwd2_20261112_0337",
+   "trial": "fwd15_2",
+   "axis": "vx",
+   "cmd": 0.15,
+   "achieved": 0.0417,
+   "ratio": 0.278,
+   "guarded_frac": 0.0,
+   "duration_s": 6.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_fwd2_20261112_0337",
+   "trial": "back15_2",
+   "axis": "vx",
+   "cmd": -0.15,
+   "achieved": -0.0123,
+   "ratio": 0.082,
+   "guarded_frac": 0.0,
+   "duration_s": 4.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_fwd2_20261112_0337",
+   "trial": "fwd15_3",
+   "axis": "vx",
+   "cmd": 0.15,
+   "achieved": 0.0504,
+   "ratio": 0.336,
+   "guarded_frac": 0.0,
+   "duration_s": 6.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_fwd2_20261112_0337",
+   "trial": "back15_3",
+   "axis": "vx",
+   "cmd": -0.15,
+   "achieved": -0.0098,
+   "ratio": 0.065,
+   "guarded_frac": 0.0,
+   "duration_s": 4.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_fwd2_20261112_0337",
+   "trial": "fwd15_4",
+   "axis": "vx",
+   "cmd": 0.15,
+   "achieved": 0.051,
+   "ratio": 0.34,
+   "guarded_frac": 0.0,
+   "duration_s": 6.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_fwd2_20261112_0337",
+   "trial": "back15_4",
+   "axis": "vx",
+   "cmd": -0.15,
+   "achieved": -0.0111,
+   "ratio": 0.074,
+   "guarded_frac": 0.0,
+   "duration_s": 4.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_fwd2_20261112_0337",
+   "trial": "fwd20_2",
+   "axis": "vx",
+   "cmd": 0.2,
+   "achieved": 0.0738,
+   "ratio": 0.369,
+   "guarded_frac": 0.26,
+   "duration_s": 6.0,
+   "valid": false
+  },
+  {
+   "run": "go2nav_cmdresp_fwd2_20261112_0337",
+   "trial": "back20_2",
+   "axis": "vx",
+   "cmd": -0.2,
+   "achieved": -0.0262,
+   "ratio": 0.131,
+   "guarded_frac": 0.0,
+   "duration_s": 4.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_fwd2_20261112_0337",
+   "trial": "fwd20_3",
+   "axis": "vx",
+   "cmd": 0.2,
+   "achieved": 0.0957,
+   "ratio": 0.479,
+   "guarded_frac": 0.0,
+   "duration_s": 6.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_fwd2_20261112_0337",
+   "trial": "back20_3",
+   "axis": "vx",
+   "cmd": -0.2,
+   "achieved": -0.0176,
+   "ratio": 0.088,
+   "guarded_frac": 0.0,
+   "duration_s": 4.0,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_fwd3_20261112_0337",
+   "trial": "fwd25_1",
+   "axis": "vx",
+   "cmd": 0.25,
+   "achieved": 0.2026,
+   "ratio": 0.811,
+   "guarded_frac": 0.0,
+   "duration_s": 3.5,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_fwd3_20261112_0337",
+   "trial": "fwd30_1",
+   "axis": "vx",
+   "cmd": 0.3,
+   "achieved": 0.132,
+   "ratio": 0.44,
+   "guarded_frac": 0.37,
+   "duration_s": 3.5,
+   "valid": false
+  },
+  {
+   "run": "go2nav_cmdresp_fwd3_20261112_0337",
+   "trial": "fwd25_2",
+   "axis": "vx",
+   "cmd": 0.25,
+   "achieved": 0.1649,
+   "ratio": 0.66,
+   "guarded_frac": 0.0,
+   "duration_s": 3.5,
+   "valid": true
+  },
+  {
+   "run": "go2nav_cmdresp_fwd3_20261112_0337",
+   "trial": "fwd30_2",
+   "axis": "vx",
+   "cmd": 0.3,
+   "achieved": 0.0754,
+   "ratio": 0.251,
+   "guarded_frac": 0.46,
+   "duration_s": 3.5,
+   "valid": false
+  }
+ ],
+ "known_limits": [
+  "vx 0.10/0.15 walk ~3.5 s then stall to ~0 under a constant command (standing attractor), so short trials overstate them",
+  "0.25 m/s trials are 3.5 s long (room); sustained beyond 3.5 s not shown at 0.25 (0.30 m/s 5 s steady 0.22 m/s in pilot_20261111_v2)",
+  "the surrogate yaws right 1-2 deg/s while walking forward",
+  "one asset/seed; no physical Go2 relevance"
+ ]
+}

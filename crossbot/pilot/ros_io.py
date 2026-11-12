@@ -226,6 +226,15 @@ class PilotRos:
         self.gate = CmdVelGate(timeout_s)
         self.now = 0.0
         self.node.create_subscription(Twist, tp["cmd_vel"], self._on_cmd, 10)
+        # Nav2 scan_guard state (crossbot/nav_stack/scan_guard.py): used by the SIM-ONLY command shaper as a stop override
+        import json as _json
+        from std_msgs.msg import String
+        from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy
+        self.guard_state = None
+        self.node.create_subscription(String, "/scan_guard/state", lambda m: setattr(self, "guard_state", _json.loads(m.data)),
+                                      QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE))
+        # publish-side record of every lidar cloud (scan-link diagnosis: matched by stamp against the Spark-side probe)
+        self.cloud_log = []
         self.odo = LegOdometry(ODOM_SCALE[robot])
         self.lidar = None
         self.rechunker = None
@@ -341,9 +350,19 @@ class PilotRos:
     def scans(self, scans):
         if self.lidar is None:
             return
+        import time as _time
         out = scans if self.rechunker is None else self.rechunker.feed(scans)
         for sc in out:
+            w0 = _time.time()
             self.lidar.publish(sc); self.counts["cloud"] += 1
+            self.cloud_log.append((round(sc.stamp_ns * 1e-9, 6), round(self.now, 4), round(w0, 4), round(_time.time() - w0, 5), int(len(sc.xyz))))
+
+    def dump_cloud_log(self, path: str):
+        """JSON lines: stamp (header, sim s), sim_t at publish, wall time (laptop clock), publish call duration, points."""
+        import json as _json
+        with open(path, "w", encoding="utf-8") as f:
+            for st, t, w, dt, n in self.cloud_log:
+                f.write(_json.dumps({"stamp": st, "sim_t": t, "wall": w, "publish_s": dt, "points": n}) + "\n")
 
     def spin(self):
         self.rclpy.spin_once(self.node, timeout_sec=0.0)

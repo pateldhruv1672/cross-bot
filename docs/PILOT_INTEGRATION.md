@@ -255,3 +255,57 @@ neither reached. **Failure, not success.***
   other robots.
 * `preview.mp4` from OpenCV is MPEG-4 Part 2 (`mp4v`); browsers may need the H.264 copy made afterwards.
 * One run per configuration; AGILE lower body not run in this scene yet.
+
+
+## Go2 navigation in simulation: sim-only command shaper and exploration through the actuator gate (go2nav, 2026-11-12)
+
+### SIM-ONLY surrogate command shaper (default OFF)
+
+`crossbot/pilot/command_shaper.py`, config `configs/pilot/go2_sim_shaper.json`, enabled only with
+`coffee_pilot.py --ros go2 --go2-sim-shaper configs/pilot/go2_sim_shaper.json`. It sits in the pilot between Nav2's
+`/cmd_vel` (after collision_monitor and scan_guard) and the Isaac Lab surrogate policy. The physical Go2 keeps the stock
+Unitree controller; shared `configs/nav2` and the hardware driver path are unchanged. Runs that use it record
+`go2_sim_shaper` in `meta.json`/`summary.json` and `sim_shaper` (requested / shaped / override) per tick in
+`states/go2.jsonl`; the achieved velocity is the simulator body velocity in the same record.
+
+Rules: exact zero stays zero (|v| below 0.01 m/s / 0.02 rad/s counts as zero); a nonzero command below the measured
+minimum effective command is raised to exactly that minimum (sign kept), larger commands pass unchanged, Nav2 limits
+apply; a watchdog stop (no fresh `/cmd_vel` within the 0.5 s gate timeout) or a stale-scan stop (`/scan_guard/state` not
+`ok`, or not heard for 1 s) outputs zero whatever the input, so safe stop always has priority over shaping. The pilot's
+forward guard runs after the shaper, so its look-ahead uses the shaped speed.
+
+Measured (laptop, Isaac Sim 6.0.1, pilot 69871c3, `coffee_lab.usda` sha256 5711b326, no G1/cameras/lidar, 4 runs,
+53 trials, 40 valid; trials where the pilot's forward guard intervened are excluded). "Achieved" = mean body velocity from
+0.5 s to the end of the trial:
+
+| command | valid trials | achieved / commanded | effective (>= 50 % in every trial, >= 2 trials) |
+|---|---|---|---|
+| vx +0.10 | 4 | 0.36 to 0.52 (walks ~3.5 s, then stalls to ~0) | no |
+| vx +0.15 | 4 | 0.28 to 0.52 (same stall) | no |
+| vx +0.20 | 1 | 0.48 | not enough data |
+| **vx +0.25** | 2 | 0.66, 0.81 | **yes: min_effective vx+ = 0.25 m/s** |
+| vx -0.10 .. -0.20 | 19 | <= 0.22 | no: backward NOT shaped |
+| wz -0.20 (right) | 2 | 0.49, 0.49 | no |
+| **wz -0.30 (right)** | 2 | 0.79, 0.82 | **yes: min_effective wz- = 0.30 rad/s** |
+| wz -0.50 (right) | 1 | 0.89 | |
+| wz +0.2 .. +0.5 (left) | 5 | <= 0.31 | no: left turn stall of the surrogate, NOT shaped |
+
+![Commanded vs achieved, SIM-ONLY surrogate](assets/pilot/go2_sim_shaper/command_response.png)
+
+*Generated from the four trial runs' `states/go2.jsonl` (simulator body velocity). Grey = forward guard intervened.
+Limits: 0.25 m/s trials last 3.5 s (room size), so sustained motion beyond that is not shown at 0.25; the surrogate yaws
+right 1-2 deg/s while walking; one asset and seed. Boosting to 0.25 m/s near a goal can overshoot Nav2's 0.2 m goal
+tolerance; this is an evaluation aid for the surrogate, not a tuned controller.*
+
+### Exploration is a Go2 skill through the single actuator gate
+
+`tools/pilot/go2_explore_node.py` no longer publishes `/cmd_vel`. It owns the Go2's `ActuatorGate`
+(`crossbot.agent.actuation`, merged in #57/#59: per-robot OS lock, journaled intent/outcome, explicit stop
+acknowledgement) and executes every motion as a gate command through `crossbot/pilot/go2_nav_body.py`:
+`explore_frontier` -> Nav2 NavigateToPose, the startup sweep -> `survey` = Nav2 Spin right turns of at most 90 deg (Nav2
+collision-checks them). Pause, stop, localization loss and goal timeout stop the in-flight command through the gate;
+the stop is acknowledged only on measured quiescence (`/odometry/filtered` twist <= 0.01). A second process that tries
+to command the same robot gets `ActuatorBusy` and exits. Because all motion goes through Nav2, it passes
+collision_monitor and scan_guard (#43). Tested with fake Nav2 clients (`tests/test_pilot_go2nav.py`); not yet run live.
+Not done here: wiring the gate into the #58 runtime's `RobotAgent` (that PR is still in review); the node creates the
+gate itself with the same class, so the lock is shared with any other gate for `go2` on the same machine.

@@ -40,7 +40,9 @@ class ExecutorConfig:
 
 @dataclass
 class Actions:
-    cmd_vel: Optional[Tuple[float, float, float]] = None     # only during SWEEP / to zero on pause
+    cmd_vel: Optional[Tuple[float, float, float]] = None     # SWEEP velocity intent / zero on pause (legacy; see spin_rad)
+    spin_rad: Optional[float] = None                          # SWEEP as a Go2 'survey' skill: next in-place turn [rad], < 0 = right
+    stop: bool = False                                        # stop whatever motion command is in flight (pause / stop)
     send_goal: Optional[Tuple[float, float, float]] = None   # world x, y, yaw
     goal_key: Optional[str] = None
     cancel_goal: bool = False
@@ -100,6 +102,15 @@ class ExploreExecutor:
     def _log(self, t, **kw):
         self.events.append(dict(t=round(t, 3), **kw))
 
+    def sweep_chunk(self, yaw: float, chunk: float = math.pi / 2) -> float:
+        """Magnitude of the next right turn (survey skill): until sweep_min, then to the open heading, never past sweep_max."""
+        left_max = max(0.0, self.cfg.sweep_max_rad - self.sweep_acc)
+        if self.sweep_acc < self.cfg.sweep_min_rad or self.sweep_target is None:
+            rem = max(self.cfg.sweep_min_rad - self.sweep_acc, 0.0) or left_max
+        else:
+            rem = (yaw - self.sweep_target) % (2 * math.pi)          # clockwise angle to the open heading
+        return max(0.05, min(chunk, rem, left_max if left_max > 0 else chunk))
+
     def on_nav_result(self, t: float, ok: bool, perception_ok: bool, reason: str = ""):
         if not self.goal:
             return
@@ -123,7 +134,7 @@ class ExploreExecutor:
             why = "stop" if self.s.stopped else ("paused" if self.s.paused else "localization lost")
             if self.goal:
                 a.cancel_goal = True; self._log(t, ev="cancel", key=self.goal["key"], why=why); self.goal = None
-            a.cmd_vel = (0.0, 0.0, 0.0)
+            a.cmd_vel = (0.0, 0.0, 0.0); a.stop = True
             a.status.update(phase="STOP" if self.s.stopped else "PAUSE", why=why)
             return a
         x, y, yaw = pose
@@ -143,6 +154,7 @@ class ExploreExecutor:
                     self._log(t, ev="sweep_done", turned_rad=round(self.sweep_acc, 3), heading=round(yaw, 3), target=self.sweep_target)
                 else:
                     a.cmd_vel = (0.0, 0.0, self.cfg.sweep_wz)
+                    a.spin_rad = -self.sweep_chunk(yaw)
                     a.status.update(phase="SWEEP", turned_rad=round(self.sweep_acc, 3))
                     return a
         # RUN

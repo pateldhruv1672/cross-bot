@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Go2 exploration executor node (ROS 2 Jazzy). The Go2's own loop: map + TF + perception health + VLM frontier
-scores -> one Nav2 NavigateToPose goal at a time, initial in-place right sweep, pause/stop control.
+scores -> one Nav2 NavigateToPose goal at a time, initial in-place right sweep, pause/stop control. Every motion is a
+Go2 skill executed through the robot-local ActuatorGate (crossbot.agent.actuation: single actuator owner, OS lock,
+journaled intent/outcome) by crossbot.pilot.go2_nav_body.Go2Nav2Body, i.e. through Nav2 actions only (NavigateToPose,
+Spin for the sweep). This node never publishes /cmd_vel: it is not a parallel commander.
 
   source /opt/ros/jazzy/setup.bash; export ROS_DOMAIN_ID=44
   /usr/bin/python3 tools/pilot/go2_explore_node.py --out runs/explore/<run> [--frontier-source explore_lite]
@@ -8,8 +11,8 @@ scores -> one Nav2 NavigateToPose goal at a time, initial in-place right sweep, 
 Topics (defaults): /map (OccupancyGrid, SLAM or shared merge), TF world<-base_link, /perception/status (JSON, uses
 robots.go2), /go2/perception/frontier_scores (JSON, async, never awaited), publishes /go2/explore/frontiers and
 /go2/explore/status (JSON), listens on /go2/explore/control (pause|resume|stop|resurvey:<region>), sends goals to
-the Nav2 action navigate_to_pose in the map frame (converted from world with TF, stamped 0 = latest transform), and
-/cmd_vel only for the sweep. With --frontier-source explore_lite, frontiers come from m-explore-ros2 explore_lite
+the Nav2 action navigate_to_pose in the map frame (converted from world with TF, stamped 0 = latest transform), the
+sweep as Nav2 Spin goals (right turns, collision-checked by Nav2), all through the gate (--gate-dir journal + lock). With --frontier-source explore_lite, frontiers come from m-explore-ros2 explore_lite
 markers and a shadow NavigateToPose server absorbs explore_lite's own goals (it never moves the robot).
 No ground truth is read. Same node for simulation and hardware; only the robot's adapters differ.
 """
@@ -51,7 +54,9 @@ def main():
     ap.add_argument("--base-frame", default="base_link")
     ap.add_argument("--map-topic", default="/map")
     ap.add_argument("--nav-action", default="navigate_to_pose")
-    ap.add_argument("--cmd-vel", default="/cmd_vel")
+    ap.add_argument("--spin-action", default="spin")
+    ap.add_argument("--odom", default="/odometry/filtered", help="estimator twist, used for the measured stop acknowledgement")
+    ap.add_argument("--gate-dir", default="~/.crossbot/actuation", help="ActuatorGate state dir (per-robot lock + journal)")
     ap.add_argument("--perception-status", default="/perception/status")
     ap.add_argument("--scores", default="/go2/perception/frontier_scores")
     ap.add_argument("--frontiers-out", default="/go2/explore/frontiers")
@@ -70,28 +75,37 @@ def main():
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
 
+    import threading
     import rclpy
     from rclpy.action import ActionClient, ActionServer, GoalResponse, CancelResponse
     from rclpy.duration import Duration
+    from rclpy.executors import MultiThreadedExecutor
     from rclpy.node import Node
     from rclpy.parameter import Parameter
     from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy
     from rclpy.time import Time
-    from geometry_msgs.msg import PoseStamped, Twist
-    from nav_msgs.msg import OccupancyGrid
-    from nav2_msgs.action import NavigateToPose
+    from action_msgs.msg import GoalInfo
+    from action_msgs.srv import CancelGoal
+    from builtin_interfaces.msg import Duration as DurationMsg
+    from geometry_msgs.msg import PoseStamped
+    from nav_msgs.msg import OccupancyGrid, Odometry
+    from nav2_msgs.action import NavigateToPose, Spin
     from std_msgs.msg import String
     import tf2_ros
+    from crossbot.agent.actuation import ActuatorBusy, ActuatorGate
+    from crossbot.pilot.go2_nav_body import Go2Nav2Body, stop_in_flight
 
     rclpy.init()
     n = Node("go2_explore_executor")
     n.set_parameters([Parameter("use_sim_time", Parameter.Type.BOOL, True)])
     buf = tf2_ros.Buffer(cache_time=Duration(seconds=30))
     tf2_ros.TransformListener(buf, n)
-    S = {"grid_msg": None, "perception": None, "scores": {}, "markers": None, "ctl": []}
+    S = {"grid_msg": None, "perception": None, "scores": {}, "markers": None, "ctl": [], "twist": None}
     map_qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
     n.create_subscription(OccupancyGrid, a.map_topic, lambda m: S.__setitem__("grid_msg", m), map_qos)
     n.create_subscription(String, a.perception_status, lambda m: S.__setitem__("perception", json.loads(m.data)), 10)
+    n.create_subscription(Odometry, a.odom, lambda m: S.__setitem__("twist", (m.twist.twist.linear.x, m.twist.twist.linear.y,
+                                                                              m.twist.twist.angular.z)), 20)
 
     def on_scores(m):
         d = json.loads(m.data)
@@ -101,8 +115,9 @@ def main():
     n.create_subscription(String, a.control, lambda m: S["ctl"].append(m.data), 10)
     pub_front = n.create_publisher(String, a.frontiers_out, 10)
     pub_status = n.create_publisher(String, a.status_out, 10)
-    pub_cmd = n.create_publisher(Twist, a.cmd_vel, 10)
     nav = ActionClient(n, NavigateToPose, a.nav_action)
+    spin = ActionClient(n, Spin, a.spin_action)
+    cancels = {x: n.create_client(CancelGoal, f"{x}/_action/cancel_goal") for x in (a.nav_action, a.spin_action)}
     if a.frontier_source == "explore_lite":
         from visualization_msgs.msg import MarkerArray
         n.create_subscription(MarkerArray, a.explore_lite_markers, lambda m: S.__setitem__("markers", m), 10)
@@ -118,12 +133,9 @@ def main():
             return NavigateToPose.Result()
         ActionServer(n, NavigateToPose, a.explore_lite_action, execute_callback=shadow_exec,
                      goal_callback=lambda g: GoalResponse.ACCEPT, cancel_callback=lambda g: CancelResponse.ACCEPT)
-
-    sched = ExplorationScheduler(ExplorationConfig(robot=a.robot), load_regions(a.regions))
-    ex = ExploreExecutor(sched, ExecutorConfig(goal_timeout_s=a.goal_timeout), sweep=not a.no_sweep)
-    G = {"handle": None, "fut": None}
-    log = open(os.path.join(a.out, "explore_events.jsonl"), "a")
-    t_start = None
+    ex_ros = MultiThreadedExecutor(num_threads=4)
+    ex_ros.add_node(n)
+    threading.Thread(target=ex_ros.spin, daemon=True).start()
 
     def now_s():
         return n.get_clock().now().nanoseconds * 1e-9
@@ -146,10 +158,10 @@ def main():
         data = np.asarray(m.data, np.int8).reshape(m.info.height, m.info.width)
         return Grid(data, m.info.resolution, (m.info.origin.position.x, m.info.origin.position.y), T)
 
-    def send_goal(world_pose):
+    def goal_builder(world_pose):
         tf, _ = lookup(a.map_frame, a.world_frame)
         if tf is None:
-            return False
+            return None
         T, yaw0 = se2_from_tf(tf)
         x, y, yaw = world_pose
         p = T @ np.array([x, y, 1.0])
@@ -157,17 +169,59 @@ def main():
         ps.pose.position.x, ps.pose.position.y = float(p[0]), float(p[1])
         q = yaw + yaw0
         ps.pose.orientation.z, ps.pose.orientation.w = math.sin(q / 2), math.cos(q / 2)
-        if not nav.wait_for_server(timeout_sec=0.5):
-            return False
-        goal = NavigateToPose.Goal(); goal.pose = ps
-        G["fut"] = nav.send_goal_async(goal)
-        G["sent"] = now_s()
-        return True
+        g = NavigateToPose.Goal(); g.pose = ps
+        return g
+
+    def spin_goal_builder(angle):
+        g = Spin.Goal(); g.target_yaw = float(angle); g.time_allowance = DurationMsg(sec=60)
+        return g
+
+    def cancel_all():
+        for c in cancels.values():
+            if c.service_is_ready():
+                req = CancelGoal.Request(); req.goal_info = GoalInfo()   # zero id + stamp: every goal on the action
+                c.call_async(req)
+
+    body = Go2Nav2Body(nav, spin, goal_builder, spin_goal_builder, lambda: S["twist"], cancel_all, goal_timeout_s=a.goal_timeout)
+    try:
+        gate = ActuatorGate(a.robot, body, state_dir=a.gate_dir)
+    except ActuatorBusy as e:
+        print(f"refusing to start: {e} (one actuator owner per robot; exploration is a skill of that owner)", file=sys.stderr)
+        rclpy.shutdown()
+        sys.exit(2)
+
+    sched = ExplorationScheduler(ExplorationConfig(robot=a.robot), load_regions(a.regions))
+    ex = ExploreExecutor(sched, ExecutorConfig(goal_timeout_s=a.goal_timeout), sweep=not a.no_sweep)
+    W = {"thread": None, "result": None, "kind": None, "key": None, "consumed": True, "cmds": 0, "stops": []}
+    log = open(os.path.join(a.out, "explore_events.jsonl"), "a")
+    t_start = None
+
+    def busy():
+        return W["thread"] is not None and W["thread"].is_alive()
+
+    def run_cmd(step, kind, key=None):
+        W.update(result=None, kind=kind, key=key, consumed=False); W["cmds"] += 1
+
+        def work():
+            try:
+                W["result"] = gate.execute(step)
+            except Exception as e:                          # never let a failed command look like success
+                W["result"] = {"success": False, "failure_reason": f"{type(e).__name__}: {e}"}
+        W["thread"] = threading.Thread(target=work, daemon=True)
+        W["thread"].start()
+        log.write(json.dumps({"t": now_s(), "gate_cmd": step["action"], "target": step.get("target"), "args": step.get("args")}, default=float) + "\n")
+
+    def stop(why):
+        ack = stop_in_flight(gate, why)
+        if ack is not None:
+            W["stops"].append({"t": round(now_s(), 3), "why": why, "acked": ack})
+            log.write(json.dumps({"t": now_s(), "gate_stop": why, "acked": ack, "detail": gate.last_stop}, default=str) + "\n")
+        W["consumed"] = True
 
     period = 1.0 / a.rate
     last = 0.0
     while rclpy.ok():
-        rclpy.spin_once(n, timeout_sec=0.05)
+        time.sleep(0.05)
         t = now_s()
         if t <= 0 or t - last < period:
             continue
@@ -179,18 +233,15 @@ def main():
             except Exception as e:
                 log.write(json.dumps({"t": t, "control_error": str(e)}) + "\n")
         S["ctl"].clear()
-        # Nav2 goal bookkeeping
-        if G["fut"] is not None and G["fut"].done() and G["handle"] is None:
-            h = G["fut"].result()
-            if not h.accepted:
-                ex.on_nav_result(t, False, True, "rejected"); G["fut"] = None
-            else:
-                G["handle"], G["res"] = h, h.get_result_async()
-        if G["handle"] is not None and G["res"].done():
-            st = G["res"].result().status          # 4 = SUCCEEDED
-            p_ok = a.no_perception_gate or bool((S["perception"] or {}).get("robots", {}).get(a.robot, S["perception"] or {}).get("healthy"))
-            ex.on_nav_result(t, st == 4, p_ok, f"status={st}")
-            G["handle"] = G["fut"] = None
+        # result of the gate command that just finished
+        if not busy() and not W["consumed"] and W["result"] is not None:
+            W["consumed"] = True
+            r = W["result"]
+            log.write(json.dumps({"t": t, "gate_result": W["kind"], "key": W["key"], "success": r.get("success"),
+                                  "reason": r.get("failure_reason"), "cmd_id": r.get("cmd_id")}, default=str) + "\n")
+            if W["kind"] == "goal":
+                p_ok = a.no_perception_gate or bool((S["perception"] or {}).get("robots", {}).get(a.robot, S["perception"] or {}).get("healthy"))
+                ex.on_nav_result(t, bool(r.get("success")), p_ok, str(r.get("failure_reason") or "succeeded"))
         tf, age = lookup(a.world_frame, a.base_frame)
         pose = None
         if tf is not None:
@@ -202,24 +253,34 @@ def main():
             ftf, _ = lookup(a.world_frame, S["markers"].markers[0].header.frame_id) if S["markers"].markers else (None, 0)
             fronts = frontiers_from_markers(S["markers"].markers, se2_from_tf(ftf)[0] if ftf else None) if ftf or not S["markers"].markers else None
         act = ex.tick(t, pose, age, grid, perception, frontiers=fronts, frontier_scores=S["scores"])
-        if act.cancel_goal and G["handle"] is not None:
-            G["handle"].cancel_goal_async(); G["handle"] = G["fut"] = None
-        if act.cmd_vel is not None:
-            tw = Twist(); tw.linear.x, tw.linear.y, tw.angular.z = act.cmd_vel; pub_cmd.publish(tw)
-        if act.send_goal is not None and not send_goal(act.send_goal):
-            ex.on_nav_result(t, False, True, "nav2 unavailable or no map<-world TF")
+        if act.stop or act.cancel_goal:
+            stop(act.status.get("why") or ("executor cancel (timeout)" if act.cancel_goal else "executor stop"))
+        if act.spin_rad is not None and not busy():
+            run_cmd({"action": "survey", "target": "sweep", "args": {"angle_rad": round(float(act.spin_rad), 4)}}, "survey")
+        if act.send_goal is not None:
+            if busy():
+                stop("new goal while a command was in flight")
+            run_cmd({"action": "explore_frontier", "target": act.goal_key, "args": {"pose_world": [float(v) for v in act.send_goal]}},
+                    "goal", act.goal_key)
         if act.frontiers is not None:
             pub_front.publish(String(data=json.dumps({"stamp": t, "frame": a.world_frame, "robot_id": a.robot, "frontiers": act.frontiers})))
         act.status["robot_id"] = a.robot
-        pub_status.publish(String(data=json.dumps(act.status, default=float)))
+        act.status["gate"] = {"in_flight": (gate.in_flight or {}).get("cmd_id"), "action": (gate.in_flight or {}).get("action"),
+                              "commands": W["cmds"], "stops": len(W["stops"]), "last_stop": gate.last_stop,
+                              "journal": gate.journal.path}
+        pub_status.publish(String(data=json.dumps(act.status, default=str)))
         while ex.events:
             log.write(json.dumps(ex.events.pop(0), default=float) + "\n")
         log.flush()
         with open(os.path.join(a.out, "status.json"), "w") as f:
-            json.dump(act.status, f, default=float)
+            json.dump(act.status, f, default=str)
         if sched.stopped or (a.duration and t - t_start > a.duration):
-            pub_cmd.publish(Twist())
             break
+    stop("executor exit")
+    if W["thread"] is not None:
+        W["thread"].join(timeout=5.0)
+    gate.close()
+    ex_ros.shutdown()
     rclpy.shutdown()
 
 

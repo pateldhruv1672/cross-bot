@@ -36,6 +36,8 @@ ap.add_argument("--go2-yaw-deg", type=float, default=None, help="override the Go
 ap.add_argument("--ros-cam-hz", type=float, default=2.0, help="RGB-D keyframes published to ROS per sim second (compressed)")
 ap.add_argument("--duration", type=float, default=0.0, help="minimum sim seconds to run (for externally commanded runs)")
 ap.add_argument("--go2-actuator", default="dcmotor", choices=["dcmotor", "implicit"])
+ap.add_argument("--go2-sim-shaper", default="", help="SIM-ONLY, default off: surrogate deadband shaper config (crossbot/pilot/command_shaper.py, "
+                "e.g. configs/pilot/go2_sim_shaper.json) applied to ROS /cmd_vel for the Go2; needs --ros go2 and Nav2's scan_guard")
 ap.add_argument("--gate-timeout", type=float, default=5.0)
 ap.add_argument("--hold", type=float, default=0.0, help="keep the window open (robots keep balancing, not recorded)")
 ap.add_argument("--max-wall", type=float, default=900.0)
@@ -351,6 +353,18 @@ from isaacsim.core.utils.viewports import set_camera_view  # noqa: E402
 _vp = view_from_centre(START_XY["g1"] or START_XY["go2"] or ROOM_CENTRE_XY, 2.3, 1.75, 0.8)
 set_camera_view(eye=np.array(_vp[0]), target=np.array(_vp[1]), camera_prim_path="/OmniverseKit_Persp")
 
+# SIM-ONLY surrogate command shaper (default off; coordinator decision 2026-11-12). Never on the hardware path.
+SHAPER, GUARD_STALE = None, None
+if args.go2_sim_shaper:
+    from crossbot.pilot.command_shaper import ShaperConfig, SurrogateCommandShaper, guard_is_stale as GUARD_STALE
+    if ROS is None or args.ros != "go2":
+        raise SystemExit("--go2-sim-shaper needs --ros go2 (it shapes Nav2's /cmd_vel behind scan_guard)")
+    SHAPER = SurrogateCommandShaper(ShaperConfig.load(args.go2_sim_shaper))
+    REPORT["go2_sim_shaper"] = {"enabled": True, "config": args.go2_sim_shaper, **SHAPER.report()}
+    log("go2 SIM-ONLY command shaper ON", REPORT["go2_sim_shaper"])
+else:
+    REPORT["go2_sim_shaper"] = {"enabled": False}
+
 # ------------------------------------------------------------------------------------------------ recorder + hooks
 policy_dir = os.environ.get("CROSSBOT_G1_POLICY_DIR", os.path.join(os.path.expanduser("~"), "Dhruv", "policies", "g1"))
 policy_files = {}
@@ -360,7 +374,8 @@ policy_files["go2/go2_flat_policy.npz"] = RC.sha256(os.path.join(os.path.expandu
 meta = {"schema": "crossbot-pilot/v1", "stamp": STAMP, "git_head": git("rev-parse", "HEAD"), "git_dirty": git("status", "--porcelain")[:2000],
         "usd": USD, "usd_sha256": RC.sha256(USD), "layout_status": "placeholder floor plan (docs/COFFEE_LAB.md)",
         "physics_hz": PHYS_HZ, "controller_hz": CTRL_HZ, "g1_lower": args.lower, "g1_schedule": g1_sched.spec, "go2_schedule": go2_sched.spec,
-        "go2_actuator": args.go2_actuator, "go2_mass": "standard (no randomization)", "policy_sha256": policy_files,
+        "go2_actuator": args.go2_actuator, "go2_mass": "standard (no randomization)",
+        "go2_sim_shaper": REPORT["go2_sim_shaper"], "policy_sha256": policy_files,
         "cameras": {k: {"status": CAM_STATUS.get(k), "K": v.get("K")} for k, v in cams.items()},
         "workstreams": HK.workstream_status(REPO),
         "lidars": {k: {"model": v["sensor"].model, "parent_link": v["sensor"].parent_link, "xyz": v["sensor"].xyz, "rpy": v["sensor"].rpy,
@@ -609,6 +624,7 @@ def g1_tick(t):
 
 
 def go2_tick(t):
+    sh_info = None
     o = H["go2"]
     qq, qd, tr, vel = o.state()
     R = quat_xyzw_to_matrix(tr[3:7])
@@ -621,11 +637,22 @@ def go2_tick(t):
         pname = "stopped"
     elif phase is not None and phase.name != "external":
         vx, vy, wz = phase.vx, phase.vy, phase.wz
+    elif SHAPER is not None:
+        # SIM-ONLY surrogate shaper (default off): ROS /cmd_vel only; watchdog (no fresh /cmd_vel) and scan_guard (not ok /
+        # not heard) stops override it and give exact zero. Commands.jsonl is not used in this mode.
+        raw = ROS.command(t)
+        stale, why = GUARD_STALE(ROS.guard_state, t, SHAPER.cfg.guard_state_max_age_s)
+        (vx, vy, wz), sh_info = SHAPER.shape(None if raw is None else (raw["vx"], raw["vy"], raw["wz"]), watchdog_stop=raw is None,
+                                             scan_stale=stale)
+        sh_info.update(shaped=[vx, vy, wz], stale_reason=why if stale else "")
+        if stale and not S.get("go2_shaper_stale"):
+            rec.event(t, "go2_shaper_override_scan_stale", reason=why)
+        S["go2_shaper_stale"] = stale
     else:
         ext = (ROS.command(t) if ROS is not None and args.ros == "go2" else None) or inbox.command("go2", t)
         if ext is not None:
             vx, vy, wz = ext["vx"], ext["vy"], ext["wz"]
-    cmd_req = [vx, vy, wz]
+    cmd_req = list(sh_info["requested"] or [0.0, 0.0, 0.0]) if sh_info else [vx, vy, wz]
     guarded = False
     if guard is not None and not S["go2_dead"]:
         vx, vy, wz, guarded = guard.filter(t, tr[:2], SF.yaw_from_quat_xyzw(tr[3:7]), vx, vy, wz)
@@ -652,6 +679,9 @@ def go2_tick(t):
          "pos": tr[:3], "quat_xyzw": tr[3:7], "yaw": SF.yaw_from_quat_xyzw(tr[3:7]), "lin_vel_b": lin_b, "ang_vel_b": ang_b,
          "gravity_b": grav_b, "tilt_deg": round(tilt, 3), "joint_names": pol.joint_names if S["go2_ticks"] == 0 else None,
          "q": qq[o.idx], "qd": qd[o.idx], "action": act, "q_target": o.pt, "tau": o.tau[0, o.idx], "dead": S["go2_dead"]}
+    if sh_info is not None:
+        r["sim_shaper"] = sh_info          # requested (raw /cmd_vel) / shaped / override; achieved = lin_vel_b, ang_vel_b
+    
     S["last_phase"]["go2"] = pname
     S["go2_last"] = {"pos": np.round(tr[:3], 3).tolist(), "yaw_deg": round(math.degrees(r["yaw"]), 1), "phase": pname, "tilt_deg": round(tilt, 1),
                      "cmd": [vx, vy, wz], "meas_body": [round(float(lin_b[0]), 3), round(float(lin_b[1]), 3), round(float(ang_b[2]), 3)]}
@@ -849,8 +879,14 @@ REPORT["timing"] = {"sim_seconds": round(S["sim_t"], 3), "wall_seconds": round(w
                     "g1_controller_ms_median": round(float(np.median(S["g1_ms"])), 3) if S["g1_ms"] else None,
                     "go2_policy_ms_median": round(float(np.median(S["go2_ms"])), 3) if S["go2_ms"] else None}
 log("timing", REPORT["timing"])
+if SHAPER is not None:
+    REPORT["go2_sim_shaper"].update(SHAPER.report())
 if ROS is not None:
     REPORT.setdefault("ros", {}).update(ROS.report())
+    try:
+        ROS.dump_cloud_log(os.path.join(RUN, "ros_cloud_pub.jsonl"))
+    except Exception as e:
+        REPORT["errors"].append(f"cloud publish log: {e}")
     ROS.close()
 
 # ------------------------------------------------------------------------------------------------ hold + close
