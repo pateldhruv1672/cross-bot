@@ -359,7 +359,7 @@ for job in jobs:
                 "cameras": {n: {"K_color": RIG_K["color"], "K_depth": RIG_K["depth"], "size": [848, 480]} for n in rigs},
                 "task": j.task, "variant": j.variant, "index": j.index, "attempt": att, "split": j.split, "seed": j.seed,
                 "instruction": sc["instruction"], "scene": sc, "expert": "curobo-0.9.0 plan_grasp/plan_pose/plan_waypoints",
-                "physics_hz": PHYS_HZ, "machine_pose": geo["machine"], "machine_override": geo.get("machine_override", False), "render_lag_frames": "unmeasured (explicit render after each physics step at record time)"}
+                "physics_hz": PHYS_HZ, "machine_pose": geo["machine"], "machine_override": geo.get("machine_override", False), "station": randomize.setup_fingerprint(), "render_lag_frames": "unmeasured (explicit render after each physics step at record time)"}
         w = None if a.no_record else EpisodeWriter(str(OUT), j.name, meta)
         ep = Episode(j, sc, w)
         for s in ep.ctl:      # start at home without a 4 s settle: write joint state + targets, then settle 0.25 s

@@ -18,8 +18,28 @@ from . import objects as O
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def setup_path(root: Path = ROOT) -> Path:
+    """setup.json, or the materialized variant named by CROSSBOT_SETUP (same contract as
+    crossbot.experiments.base_spacing.load_setup, used by the base-spacing ablation)."""
+    p = os.environ.get("CROSSBOT_SETUP")
+    return Path(p) if p else Path(root) / "setup.json"
+
+
+def load_setup(root: Path = ROOT) -> Dict:
+    return json.loads(setup_path(root).read_text())
+
+
+def setup_fingerprint(root: Path = ROOT) -> Dict:
+    """What an episode was recorded against: setup file, its sha256 prefix, base separation, and overrides."""
+    import hashlib
+    sp = setup_path(root); raw = sp.read_bytes(); st = json.loads(raw)
+    a, b = (np.array(st["arms"][k]["base_xy"], float) for k in ("left", "right"))
+    return {"setup_file": str(sp), "setup_sha256": hashlib.sha256(raw).hexdigest()[:16], "base_separation_m": round(float(np.linalg.norm(a - b)), 3),
+            "overrides": {k: os.environ[k] for k in ("CROSSBOT_ARM_BASE_X", "CROSSBOT_MACHINE_POSE") if os.environ.get(k)}}
+
+
 def station_geometry(root: Path = ROOT) -> Dict:
-    setup = json.loads((root / "setup.json").read_text())
+    setup = load_setup(root)
     lay = yaml.safe_load((root / "envs/coffee_lab/layout.yaml").read_text())
     sys.path.insert(0, str(root / "tools" / "envs"))
     import coffee_station as cs                      # coffee_env agent's module: features of the Magnifica stand-in
@@ -34,7 +54,7 @@ def station_geometry(root: Path = ROOT) -> Dict:
     w, d, h = cs.MAGNIFICA["dims"]
     tray = next((i for i in st["items"] if i.get("semantic") == "tray"), None)
     bases = {s: [a["base_xy"][0], a["base_xy"][1]] for s, a in setup["arms"].items()}
-    bx = os.environ.get("CROSSBOT_ARM_BASE_X")        # "xl,xr": base-spacing proposals / ablation only; setup.json stays canonical
+    bx = os.environ.get("CROSSBOT_ARM_BASE_X")        # "xl,xr": quick proposals only, applied on top of CROSSBOT_SETUP/setup.json; the ablation uses CROSSBOT_SETUP
     if bx:
         xl, xr = (float(v) for v in bx.split(",")); bases["left"][0], bases["right"][0] = xl, xr
     return {"top": top, "table_size": setup["table"]["size"][:2], "machine": {"pos": [mach["pos"][0], mach["pos"][1]], "facing": float(mach["facing"]),

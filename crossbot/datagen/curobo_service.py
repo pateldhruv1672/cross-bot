@@ -63,7 +63,8 @@ class PlannerService:
         from curobo.motion_planner import MotionPlanner, MotionPlannerCfg
         from curobo.types import JointState
         self.torch, self.JointState = torch, JointState
-        setup = json.loads((ROOT / "setup.json").read_text())
+        from crossbot.datagen.randomize import load_setup
+        setup = load_setup(ROOT)                       # setup.json or CROSSBOT_SETUP (base-spacing variants)
         self.base = arm_bases(setup); self.base_inv = {s: np.linalg.inv(T) for s, T in self.base.items()}
         empty = {"cuboid": {"_dummy": {"dims": [0.01, 0.01, 0.01], "pose": [5.0, 5.0, -5.0, 1, 0, 0, 0]}}}
         cfg = MotionPlannerCfg.create(robot=str(CFG), scene_model=empty, collision_cache={"cuboid": 160, "mesh": 4}, self_collision_check=self_collision_check,
