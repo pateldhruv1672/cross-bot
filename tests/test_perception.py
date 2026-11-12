@@ -453,3 +453,20 @@ def test_memory_bridge_into_neo4j_test_store():
         np.testing.assert_allclose(g2.poses[eid].position, g.poses[eid].position, atol=1e-6)
     finally:
         s.wipe_namespace(ns); s.close()
+
+
+def test_memory_bridge_forwards_merges_once():
+    pytest.importorskip("crossbot.memory.spatial")
+    from crossbot.perception.memory_bridge import forward_merges
+
+    class G:
+        entities = {}
+        facts = []
+
+        def add_entity(self, *a): pass
+
+        def assert_fact(self, s, p, o, t, **kw): self.facts.append((s, p, o, t))
+    a = ObjectAssociator(); a.events = [{"kind": "new_entity"}, {"kind": "merged", "entity_id": "A", "merged": "B", "d2": 1.0}]
+    g = G(); st = {}
+    assert forward_merges(g, a, st, 5.0) == ["B->A"] and g.facts == [("B", "same_as", "A", 5.0)]
+    assert forward_merges(g, a, st, 6.0) == [] and len(g.facts) == 1

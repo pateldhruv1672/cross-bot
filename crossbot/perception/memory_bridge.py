@@ -77,8 +77,9 @@ def view_of(frame: RGBDFrame, seen: List[str], occluded: List[str], stamp: Optio
 
 def ingest_frame_result(graph, frame: RGBDFrame, result: Dict[str, Any], associator, T_map_frame=None,
                         declared_identity: bool = False, model: str = MODEL, send_view: bool = True,
-                        clock_offset_s: Optional[float] = None) -> Dict[str, Any]:
-    """Send one processed frame (PerceptionPipeline.process output) to MemoryGraph."""
+                        clock_offset_s: Optional[float] = None, state: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Send one processed frame (PerceptionPipeline.process output) to MemoryGraph. Pass the same `state` dict on
+    every call so perception merges (entity B is entity A) are forwarded once as a same_as fact + alias."""
     out = {"sent": 0, "skipped": 0, "unresolved": 0, "view": None, "results": []}
     if result.get("rejected"):
         out["skipped"] = len(result.get("observations", [])); return out
@@ -95,9 +96,31 @@ def ingest_frame_result(graph, frame: RGBDFrame, result: Dict[str, Any], associa
         out["sent"] += 1
         if eid:
             seen.append(eid)
+    if state is not None:
+        out["merges"] = forward_merges(graph, associator, state, ts)
     if send_view and frame.depth_m is not None:
         occl = [v["entity_id"] for v in result.get("visibility", []) if v.get("visibility") == "occluded"]
         seen += [v["entity_id"] for v in result.get("visibility", []) if v.get("visibility") == "explained_by_detection"]
         resolved = [associator.resolve(x) for x in seen]
         out["view"] = graph.ingest_view(view_of(frame, [x for x in resolved if x], [associator.resolve(x) or x for x in occl], ts), transform=tf)
     return out
+
+
+def forward_merges(graph, associator, state: Dict[str, Any], stamp: float) -> List[str]:
+    """Perception merged entity B into A after memory may already hold B. MemoryGraph has no entity-merge API (memory
+    workstream), so record the identity explicitly: alias on A and a world fact B same_as A. B's pose estimate stays in
+    memory until the memory side merges or retires it."""
+    sent = []
+    evs = associator.events
+    for ev in evs[state.get("ev_idx", 0):]:
+        if ev.get("kind") != "merged":
+            continue
+        a, bb = ev["entity_id"], ev["merged"]
+        ent = graph.entities.get(a) if hasattr(graph, "entities") else None
+        if ent is not None:
+            graph.add_entity(a, ent.type, ent.label, [bb], {}, stamp)
+        graph.assert_fact(bb, "same_as", a, stamp, observer="perception", confidence=0.9, source="perception",
+                          evidence=[f"merged d2={ev.get('d2')} appearance={ev.get('appearance')}"])
+        sent.append(f"{bb}->{a}")
+    state["ev_idx"] = len(evs)
+    return sent

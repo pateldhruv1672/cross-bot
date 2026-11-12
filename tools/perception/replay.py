@@ -55,7 +55,8 @@ def main():
                                                                                  merge_duplicates=not a.no_merge, self_body_concepts=sb))
     n_self = 0
     rows = []
-    graph = None; mem = {"sent": 0, "skipped": 0, "unresolved": 0, "views": 0, "frames_rejected": 0}
+    graph = None; mem = {"sent": 0, "skipped": 0, "unresolved": 0, "views": 0, "frames_rejected": 0, "merges": []}
+    bstate = {}
     if a.memory_ns:
         from crossbot.memory.graph import MemoryGraph
         from crossbot.memory.store_neo4j import Neo4jStore
@@ -67,7 +68,8 @@ def main():
         if graph is not None:
             off = (f.source["wall"] - f.stamp_s) if f.source.get("wall") is not None else None   # recorded capture wall time
             try:
-                o = ingest_frame_result(graph, f, r, pipe.assoc, declared_identity=a.sim_world_is_map, clock_offset_s=off)
+                o = ingest_frame_result(graph, f, r, pipe.assoc, declared_identity=a.sim_world_is_map, clock_offset_s=off, state=bstate)
+                mem["merges"] += o.get("merges", [])
                 mem["sent"] += o["sent"]; mem["skipped"] += o["skipped"]; mem["unresolved"] += o["unresolved"]; mem["views"] += o["view"] is not None
             except Exception as e:
                 mem["frames_rejected"] += 1; mem.setdefault("errors", []).append(f"{f.key}: {type(e).__name__}: {e}"[:300])
