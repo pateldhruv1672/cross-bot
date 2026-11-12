@@ -1,0 +1,151 @@
+{
+ "batch": 101,
+ "side": "right",
+ "prereg": "docs/assets/cup_sizes/PREREG.md",
+ "tables": [
+  {
+   "layout": "R0",
+   "task": "cup_place",
+   "variant": "spout_to_handover",
+   "index": 8032,
+   "fill": "full",
+   "scale": 0.75,
+   "group": "R0-spout_to_handover-8032",
+   "baseline": {
+    "run": "run_v5_right",
+    "batch": 2,
+    "table": 0,
+    "episode": "cup_place__spout_to_handover__8032__a0",
+    "ok": false,
+    "failure": "no plannable diagonal reach-in (lift pose)",
+    "code": "97f98a0"
+   }
+  },
+  {
+   "layout": "R0",
+   "task": "cup_place",
+   "variant": "spout_to_handover",
+   "index": 8032,
+   "fill": "full",
+   "scale": 0.8,
+   "group": "R0-spout_to_handover-8032",
+   "baseline": {
+    "run": "run_v5_right",
+    "batch": 2,
+    "table": 0,
+    "episode": "cup_place__spout_to_handover__8032__a0",
+    "ok": false,
+    "failure": "no plannable diagonal reach-in (lift pose)",
+    "code": "97f98a0"
+   }
+  },
+  {
+   "layout": "R0",
+   "task": "cup_place",
+   "variant": "spout_to_handover",
+   "index": 8032,
+   "fill": "full",
+   "scale": 0.85,
+   "group": "R0-spout_to_handover-8032",
+   "baseline": {
+    "run": "run_v5_right",
+    "batch": 2,
+    "table": 0,
+    "episode": "cup_place__spout_to_handover__8032__a0",
+    "ok": false,
+    "failure": "no plannable diagonal reach-in (lift pose)",
+    "code": "97f98a0"
+   }
+  },
+  {
+   "layout": "R0",
+   "task": "cup_place",
+   "variant": "spout_to_handover",
+   "index": 8032,
+   "fill": "full",
+   "scale": 0.9,
+   "group": "R0-spout_to_handover-8032",
+   "baseline": {
+    "run": "run_v5_right",
+    "batch": 2,
+    "table": 0,
+    "episode": "cup_place__spout_to_handover__8032__a0",
+    "ok": false,
+    "failure": "no plannable diagonal reach-in (lift pose)",
+    "code": "97f98a0"
+   }
+  },
+  {
+   "layout": "R7",
+   "task": "cup_place",
+   "variant": "table_to_spout",
+   "index": 8023,
+   "fill": "full",
+   "scale": 0.75,
+   "group": "R7-table_to_spout-8023",
+   "baseline": {
+    "run": "run_v5_right",
+    "batch": 1,
+    "table": 7,
+    "episode": "cup_place__table_to_spout__8023__a0",
+    "ok": true,
+    "failure": null,
+    "code": "97f98a0"
+   }
+  },
+  {
+   "layout": "R7",
+   "task": "cup_place",
+   "variant": "table_to_spout",
+   "index": 8023,
+   "fill": "full",
+   "scale": 0.8,
+   "group": "R7-table_to_spout-8023",
+   "baseline": {
+    "run": "run_v5_right",
+    "batch": 1,
+    "table": 7,
+    "episode": "cup_place__table_to_spout__8023__a0",
+    "ok": true,
+    "failure": null,
+    "code": "97f98a0"
+   }
+  },
+  {
+   "layout": "R7",
+   "task": "cup_place",
+   "variant": "table_to_spout",
+   "index": 8023,
+   "fill": "full",
+   "scale": 0.85,
+   "group": "R7-table_to_spout-8023",
+   "baseline": {
+    "run": "run_v5_right",
+    "batch": 1,
+    "table": 7,
+    "episode": "cup_place__table_to_spout__8023__a0",
+    "ok": true,
+    "failure": null,
+    "code": "97f98a0"
+   }
+  },
+  {
+   "layout": "R7",
+   "task": "cup_place",
+   "variant": "table_to_spout",
+   "index": 8023,
+   "fill": "full",
+   "scale": 0.9,
+   "group": "R7-table_to_spout-8023",
+   "baseline": {
+    "run": "run_v5_right",
+    "batch": 1,
+    "table": 7,
+    "episode": "cup_place__table_to_spout__8023__a0",
+    "ok": true,
+    "failure": null,
+    "code": "97f98a0"
+   }
+  }
+ ]
+}
