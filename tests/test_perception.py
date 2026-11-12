@@ -391,7 +391,7 @@ class _FakeGraph:
     def __init__(self):
         self.obs, self.views = [], []
 
-    def ingest_observation(self, o, transform=None):
+    def ingest_observation(self, o, transform=None, entity_type="object"):
         o.validate(); self.obs.append((o, transform)); return {"entity": o.entity_id}
 
     def ingest_view(self, v, transform=None):
@@ -523,3 +523,20 @@ def test_entity_digest_flags_single_frame_and_provisional_entities():
                        {"entity_id": "b", "concept": "person", "centroid_m": [1, 2, 0.3], "n_obs": 1, "status": "active"},
                        {"entity_id": "c", "concept": "chair", "centroid_m": [1, 2, 0.3], "n_obs": 9, "status": "provisional"}], memory_namespace="test:x")
     assert [e["reliable"] for e in d["entities"]] == [True, False, False] and d["memory_namespace"] == "test:x"
+
+
+def test_memory_bridge_sends_people_as_dynamic_person_type():
+    pytest.importorskip("crossbot.memory.spatial")
+    from crossbot.memory.graph import MemoryGraph
+    from crossbot.perception.memory_bridge import entity_type_of, ingest_frame_result
+    assert entity_type_of("person") == "person" and entity_type_of("chair") == "object"
+    T = look_at((0.2, -0.5, 1.2), (1.0, 0, 0.06))
+    depth, lab = render(T, [CUP_A]); f = frame(T, depth, colored(lab, {0: (200, 30, 30)}), t=1.0)
+    g = MemoryGraph(None, "test:bridge_person")
+    for concept in ("person", "chair"):
+        p = PerceptionPipeline(cfg=PipelineConfig(save_artifacts=False))
+        r = p.process(f, [concept], detections=[det(lab == 0, concept)])
+        ingest_frame_result(g, f, r, p.assoc, declared_identity=True, clock_offset_s=1_794_460_000.0, send_view=False)
+    types = {e.label: e.type for e in g.entities.values()}
+    assert g.is_dynamic(next(e.id for e in g.entities.values() if e.type == "person"))
+    assert sorted(e.type for e in g.entities.values()) == ["object", "person"], types
