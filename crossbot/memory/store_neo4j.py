@@ -21,7 +21,7 @@ Schema (created idempotently by ensure_schema; see docs/MEMORY_AND_AGENTS.md):
 Namespaces: `ns` scopes every node: 'shared' (canvas), 'robot:<id>' (local memory), 'bench:*' / 'test:*' (disposable).
 """
 from __future__ import annotations
-import hashlib, json, os, time
+import hashlib, json, math, os, time
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 import numpy as np
 from .graph import Entity, Fact, decide_assert, FUNCTIONAL, EXCLUSIVE_GROUPS, RELATIONAL
@@ -92,6 +92,11 @@ class Neo4jStore:
             "CREATE CONSTRAINT crossbot_evcounter IF NOT EXISTS FOR (c:EventCounter) REQUIRE c.ns IS UNIQUE",
             "CREATE INDEX crossbot_tevent_seq IF NOT EXISTS FOR (e:TaskEvent) ON (e.ns, e.seq)",
             "CREATE INDEX crossbot_tevent_task IF NOT EXISTS FOR (e:TaskEvent) ON (e.ns, e.task_id)",
+            # single-property ns indexes: composite (ns, x) indexes are not used for ns-only predicates (5.26 plans
+            # MATCH (n:Fact {ns:$ns}) as a label scan), which namespace reloads, wipes and exact vector search need
+            "CREATE INDEX crossbot_fact_ns IF NOT EXISTS FOR (f:Fact) ON (f.ns)",
+            "CREATE INDEX crossbot_entity_ns IF NOT EXISTS FOR (e:Entity) ON (e.ns)",
+            "CREATE INDEX crossbot_obs_ns IF NOT EXISTS FOR (o:Observation) ON (o.ns)",
             "CREATE INDEX crossbot_fact_pred IF NOT EXISTS FOR (f:Fact) ON (f.ns, f.predicate)",
             "CREATE INDEX crossbot_fact_from IF NOT EXISTS FOR (f:Fact) ON (f.ns, f.valid_from)",
             "CREATE INDEX crossbot_entity_type IF NOT EXISTS FOR (e:Entity) ON (e.ns, e.type)",
@@ -100,8 +105,9 @@ class Neo4jStore:
             "CREATE POINT INDEX crossbot_obs_pos IF NOT EXISTS FOR (o:Observation) ON (o.position)",
             f"CREATE FULLTEXT INDEX {FACT_FT} IF NOT EXISTS FOR (f:Fact) ON EACH [f.text]",
             f"CREATE FULLTEXT INDEX {ENTITY_FT} IF NOT EXISTS FOR (e:Entity) ON EACH [e.text]",
-            f"CREATE VECTOR INDEX {FACT_VEC} IF NOT EXISTS FOR (f:Fact) ON (f.embedding) OPTIONS {{indexConfig: {{`vector.dimensions`: {d}, `vector.similarity_function`: 'cosine'}}}}",
-            f"CREATE VECTOR INDEX {ENTITY_VEC} IF NOT EXISTS FOR (e:Entity) ON (e.embedding) OPTIONS {{indexConfig: {{`vector.dimensions`: {d}, `vector.similarity_function`: 'cosine'}}}}",
+            # Neo4j >= 2026.01: `ns` is declared filterable so vector_search filters inside the index (SEARCH ... WHERE)
+            self._vector_index_stmt(FACT_VEC, "Fact", "embedding", d),
+            self._vector_index_stmt(ENTITY_VEC, "Entity", "embedding", d),
             f"CREATE VECTOR INDEX crossbot_keyframe_vec IF NOT EXISTS FOR (k:Keyframe) ON (k.caption_embedding) OPTIONS {{indexConfig: {{`vector.dimensions`: {d}, `vector.similarity_function`: 'cosine'}}}}",
         ]
         for q in stmts:
@@ -109,10 +115,199 @@ class Neo4jStore:
         self.run("CALL db.awaitIndexes(300)")
         self._schema_ok = True
 
+    def _vector_index_stmt(self, name: str, label: str, prop: str, dims: int, filterable: Tuple[str, ...] = ("ns",)) -> str:
+        opts = f"OPTIONS {{indexConfig: {{`vector.dimensions`: {int(dims)}, `vector.similarity_function`: 'cosine'}}}}"
+        if self.server_version() >= (2026, 1) and filterable:
+            w = ", ".join(f"n.{p}" for p in filterable)
+            return f"CYPHER 25 CREATE VECTOR INDEX {name} IF NOT EXISTS FOR (n:{label}) ON n.{prop} WITH [{w}] {opts}"
+        return f"CREATE VECTOR INDEX {name} IF NOT EXISTS FOR (n:{label}) ON (n.{prop}) {opts}"
+
     def ensure_vector_index(self, name: str, label: str, prop: str, dims: int):
         assert name.replace("_", "").isalnum() and label.isalnum() and prop.replace("_", "").isalnum()
         self.run(f"CREATE VECTOR INDEX {name} IF NOT EXISTS FOR (n:{label}) ON (n.{prop}) OPTIONS {{indexConfig: {{`vector.dimensions`: {int(dims)}, `vector.similarity_function`: 'cosine'}}}}")
         self.run("CALL db.awaitIndexes(300)")
+
+    # ---------------- namespace-filtered candidate search ----------------
+    # Every label is shared by all namespaces, so a vector / full-text index returns nodes from every namespace.
+    # Neo4j 5.26 cannot filter inside the index, so the candidates are filtered afterwards; with a fixed over-sample
+    # that loses results whenever the namespace is a small share of the label (measured in
+    # docs/results/filtered_vector_2026-11-12.md). Strategy per query:
+    #   search    Neo4j >= 2026.01 and the vector index declares `ns` filterable: in-index filtered ANN (Cypher 25 SEARCH)
+    #   exact     namespace has <= exact_max embedded nodes: exact cosine over the namespace (uses the ns index)
+    #   ann       otherwise: HNSW candidates sized by the namespace's share of the label, doubled until k survive
+    #             the filter or the whole index was returned (then the result is exact for this index)
+    # exact cosine costs ~5 us per namespace node on the Spark (41.8 ms at 7.7k, 396 ms at 81k facts) while an HNSW page
+    # of a few hundred candidates costs ~4 ms (docs/results/filtered_retrieval_2026-11-12.md), so exact search only wins
+    # for small namespaces or when the ANN page would have to cover a large part of the namespace anyway
+    exact_min = 1500       # always exact up to here (<= ~8 ms)
+    exact_max = 20000      # never exact above here (>= ~100 ms)
+    count_ttl_s = 30.0
+
+    def server_version(self) -> Tuple[int, ...]:
+        if not hasattr(self, "_version"):
+            v = self.run("CALL dbms.components() YIELD versions RETURN versions[0] AS v")[0]["v"]
+            self._version = tuple(int(x) for x in v.split("-")[0].split(".")[:2] if x.isdigit())
+        return self._version
+
+    def vector_filterable(self, index: str) -> List[str]:
+        """Properties declared filterable on a vector index (Neo4j >= 2026.01, `WITH [n.prop]`); [] on 5.x."""
+        cache = self.__dict__.setdefault("_filterable", {})
+        if index not in cache:
+            props: List[str] = []
+            if self.server_version() >= (2026, 1):
+                # 2026.10 lists the indexed vector property first, then the WITH [...] filterable properties
+                rows = self.run("SHOW VECTOR INDEXES YIELD name, properties WHERE name = $n RETURN properties AS p", n=index)
+                if rows:
+                    props = list((rows[0]["p"] or [])[1:])
+            cache[index] = props
+        return cache[index]
+
+    def ns_counts(self, label: str, ns: str, prop: str = "embedding") -> Tuple[int, int]:
+        """(nodes of `label` in `ns` with `prop`, nodes of `label` with `prop` in all namespaces), cached for count_ttl_s."""
+        assert label.isalnum() and prop.replace("_", "").isalnum()
+        cache = self.__dict__.setdefault("_counts", {})
+        key, now = (label, ns, prop), time.monotonic()
+        hit = cache.get(key)
+        if hit and now - hit[0] < self.count_ttl_s:
+            return hit[1], hit[2]
+        n_ns = self.run(f"MATCH (n:{label}) WHERE n.ns = $ns AND n.{prop} IS NOT NULL RETURN count(n) AS c", ns=ns)[0]["c"]
+        n_all = self.run(f"MATCH (n:{label}) WHERE n.{prop} IS NOT NULL RETURN count(n) AS c")[0]["c"]
+        if n_ns:                     # an empty namespace is re-counted every call (it may be filled right after)
+            cache[key] = (now, n_ns, n_all)
+        return n_ns, max(n_all, n_ns)
+
+    def invalidate_counts(self):
+        self.__dict__.pop("_counts", None)
+
+    def _page_size(self, src: str, lim: int, p: Dict[str, Any]) -> int:
+        return self.run(src + "RETURN count(*) AS c", lim=lim, **p)[0]["c"]
+
+    def vector_search(self, index: str, label: str, ns: str, qv, k: int, prop: str = "embedding", oversample: int = 4,
+                      where: str = "", params: Optional[Dict[str, Any]] = None, returns: str = "n.id AS id",
+                      mode: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Top-k nodes of `label` in namespace `ns` by cosine to qv. Rows carry `returns` plus `cos` (cosine in [-1, 1]),
+        best first. `where` is an extra predicate on `n` applied after the namespace filter. Diagnostics of the last call
+        are in self.last_search (mode, candidate limit, rounds)."""
+        assert label.isalnum() and prop.replace("_", "").isalnum() and index.replace("_", "").isalnum()
+        p = {**(params or {}), "ns": ns, "v": [float(x) for x in qv], "k": int(k)}
+        extra = f" AND ({where})" if where else ""
+        n_ns, n_all = self.ns_counts(label, ns, prop)
+        if n_ns == 0 or k <= 0:
+            self.last_search = {"mode": "empty", "n_ns": n_ns, "n_all": n_all, "lim": 0, "rounds": 0}
+            return []
+        auto = mode is None
+        if mode is None:
+            if "ns" in self.vector_filterable(index):
+                mode = "search"
+            else:
+                lim0 = math.ceil(k * oversample * n_all / max(n_ns, 1))
+                mode = "exact" if n_ns <= self.exact_min or (n_ns <= self.exact_max and lim0 >= n_ns // 2) else "ann"
+        if mode == "exact":
+            rows = self.run(f"MATCH (n:{label}) WHERE n.ns = $ns AND n.{prop} IS NOT NULL{extra} "
+                            f"WITH n, vector.similarity.cosine(n.{prop}, $v) AS s ORDER BY s DESC LIMIT $k "
+                            f"RETURN {returns}, 2 * s - 1 AS cos", **p)
+            self.last_search = {"mode": mode, "n_ns": n_ns, "n_all": n_all, "lim": n_ns, "rounds": 1}
+            return rows
+        # counts are cached and may be stale: they only size the first candidate page. The index itself says when it is
+        # exhausted (it returned fewer candidates than asked), so a stale count can cost a round, never results.
+        lim = max(k, math.ceil(k * (1 if mode == "search" else oversample * n_all / max(n_ns, 1))))
+        if mode == "search":
+            src = f"CYPHER 25 MATCH (n:{label}) SEARCH n IN (VECTOR INDEX {index} FOR $v WHERE n.ns = $ns LIMIT $lim) SCORE AS score "
+        else:
+            src = f"CALL db.index.vector.queryNodes('{index}', $lim, $v) YIELD node AS n, score "
+        # the index's scores come from quantized vectors (5.26 default vector.quantization.enabled; BINARY on 2026.x), so
+        # surviving candidates are re-scored exactly: ranking and returned cosines then match exact search on the same set
+        q = (src + "WITH collect({n: n, score: score}) AS page, count(*) AS got UNWIND page AS r "
+             f"WITH r.n AS n, got WHERE n.ns = $ns{extra} "
+             f"WITH n, got, vector.similarity.cosine(n.{prop}, $v) AS s ORDER BY s DESC LIMIT $k "
+             f"RETURN {returns}, 2 * s - 1 AS cos, got")
+        rounds = 0
+        while True:
+            rounds += 1
+            rows = self.run(q, lim=lim, **p)
+            if len(rows) >= k:
+                break
+            got = rows[0]["got"] if rows else self._page_size(src, lim, p)
+            if got < lim or lim >= 1_000_000:      # the index has no more candidates: result is complete for this index
+                break
+            if auto and mode == "ann" and extra and n_ns <= self.exact_max:
+                # a selective filter (fewer than k survived a page sized for the namespace): every further ANN round costs
+                # more than one exact pass over the namespace, whose cheap property predicates run before the cosine
+                # (measured: 3.9k-fact canvas, combo filter, ANN p50 157 ms vs exact 17 ms)
+                rows = self.run(f"MATCH (n:{label}) WHERE n.ns = $ns AND n.{prop} IS NOT NULL{extra} "
+                                f"WITH n, vector.similarity.cosine(n.{prop}, $v) AS s ORDER BY s DESC LIMIT $k "
+                                f"RETURN {returns}, 2 * s - 1 AS cos", **p)
+                self.last_search = {"mode": "ann>exact", "n_ns": n_ns, "n_all": n_all, "lim": lim, "rounds": rounds + 1}
+                return rows
+            lim *= 2
+        self.last_search = {"mode": mode, "n_ns": n_ns, "n_all": n_all, "lim": lim, "rounds": rounds}
+        return rows
+
+    def region_members(self, ns: str, regions, t: Optional[float] = None, evidence=None) -> List[str]:
+        """Entity ids in any of `regions` at time t (None: now): the region entities themselves, every entity linked to
+        one by a chain (1..5 hops) of location facts current at t (None: currently open), and every entity whose LATEST
+        :Observation at or before t lies in a region footprint polygon. `evidence` (a MemoryFilter) restricts which
+        location facts and which observations (robot, source; missing source = unknown) count; its time bounds are
+        replaced by t. Authored object poses (Entity.position from layout) are never used. Same semantics as
+        crossbot.memory.filters.region_members_py."""
+        from .filters import LOCATION_PREDICATES, MemoryFilter
+        regions = list(regions or [])
+        if not regions:
+            return []
+        ev = (evidence or MemoryFilter()).evidence_only().with_(as_of=None, t_from=None, t_to=None)
+        ec, ep = ev.evidence_cypher("f")
+        tc = "f.valid_to IS NULL" if t is None else "f.valid_from <= $t AND coalesce(f.valid_to, 1e300) > $t"
+        cond = " AND ".join(x for x in ("f.predicate IN $loc", tc, ec) if x)
+        rows = self.run("MATCH (r:Entity {ns:$ns}) WHERE r.id IN $regions "
+                        f"OPTIONAL MATCH (s:Entity)((a:Entity)<-[:SUBJECT]-(f:Fact)-[:OBJECT]->(b:Entity) WHERE {cond}){{1,5}}(r) "
+                        "WITH r, collect(DISTINCT s.id) AS m RETURN r.id AS r, m",
+                        ns=ns, regions=regions, loc=list(LOCATION_PREDICATES), t=t, **ep)
+        member = {x["r"] for x in rows} | {i for x in rows for i in x["m"] if i is not None}
+        polys = self.run("MATCH (r:Entity {ns:$ns}) WHERE r.id IN $regions AND r.footprint IS NOT NULL "
+                         "RETURN r.id AS id, r.footprint AS fp, r.z_range AS z, r.bbox_min AS lo, r.bbox_max AS hi", ns=ns, regions=regions)
+        if polys:
+            oc, op = ev.observation_cypher("o")
+            regs = [S.Region(pr["id"], [[pr["fp"][i], pr["fp"][i + 1]] for i in range(0, len(pr["fp"]), 2)], pr.get("z")) for pr in polys]
+            # latest qualifying observation per entity FIRST, then the geometry test (an older in-region view must not count)
+            for e in self.run("MATCH (o:Observation {ns:$ns})-[:OF]->(e:Entity) WHERE ($t IS NULL OR o.stamp <= $t)"
+                              + (f" AND {oc}" if oc else "") +
+                              " WITH e, o ORDER BY o.stamp DESC WITH e, head(collect(o)) AS o "
+                              "RETURN e.id AS id, [o.position.x, o.position.y, o.position.z] AS p", ns=ns, t=t, **op):
+                if any(reg.contains(e["p"]) for reg in regs):
+                    member.add(e["id"])
+        return sorted(member)
+
+    def fulltext_search(self, index: str, label: str, ns: str, query: str, k: int, oversample: int = 4, where: str = "",
+                        params: Optional[Dict[str, Any]] = None, returns: str = "n.id AS id", cap: Optional[int] = None) -> List[Dict[str, Any]]:
+        """Top-k BM25 hits in namespace `ns`. The Lucene index spans all namespaces; the candidate limit is sized by the
+        namespace's share of the label and doubled while fewer than k survive and Lucene still returned a full page.
+        cap=None widens up to every text-indexed node of the label, so the result is complete (every matching node in
+        the namespace that passes `where` was ranked); an explicit cap can underfill, which last_search reports as
+        complete=False."""
+        assert label.isalnum() and index.replace("_", "").isalnum()
+        p = {**(params or {}), "ns": ns, "q": query, "k": int(k)}
+        extra = f" AND ({where})" if where else ""
+        n_ns, n_all = self.ns_counts(label, ns, "text")
+        if n_ns == 0 or k <= 0:
+            self.last_search = {"mode": "empty", "n_ns": n_ns, "n_all": n_all, "lim": 0, "rounds": 0}
+            return []
+        full = cap is None
+        cap = max(k, n_all) if full else cap
+        lim = min(cap, max(k, math.ceil(k * oversample * n_all / max(n_ns, 1))))
+        rounds = 0
+        while True:
+            rounds += 1
+            rows = self.run(f"CALL db.index.fulltext.queryNodes('{index}', $q, {{limit: $lim}}) YIELD node AS n, score "
+                            f"WITH collect({{n: n, score: score}}) AS page UNWIND page AS r WITH r.n AS n, r.score AS score, size(page) AS got "
+                            f"WHERE n.ns = $ns{extra} RETURN {returns}, score, got ORDER BY score DESC LIMIT $k", lim=lim, **p)
+            got = rows[0]["got"] if rows else self.run(f"CALL db.index.fulltext.queryNodes('{index}', $q, {{limit: $lim}}) YIELD node "
+                                                       "RETURN count(node) AS c", q=query, lim=lim)[0]["c"]
+            if len(rows) >= k or got < lim or lim >= cap:
+                break
+            lim = min(cap, lim * 2)
+        complete = len(rows) >= k or got < lim or (full and lim >= n_all)
+        self.last_search = {"mode": "fulltext", "n_ns": n_ns, "n_all": n_all, "lim": lim, "rounds": rounds, "complete": complete}
+        return rows
 
     # ---------------- serialization ----------------
     @staticmethod
@@ -132,7 +327,7 @@ class Neo4jStore:
     @staticmethod
     def to_fact(d: Dict[str, Any]) -> Fact:
         return Fact(d["id"], d["subject"], d["predicate"], json.loads(d["obj_json"]), d["valid_from"], d.get("valid_to"), d.get("observer") or "",
-                    d.get("confidence", 0.8), d.get("source") or "perception", d.get("scope") or "world", d.get("body"),
+                    d.get("confidence", 0.8), d.get("source") or "unknown", d.get("scope") or "world", d.get("body"),
                     json.loads(d.get("cap_json") or "{}"), list(d.get("evidence") or []), d.get("superseded_by"))
 
     # ---------------- entity / fact writes ----------------
@@ -345,4 +540,5 @@ class Neo4jStore:
                      rows=[{"id": r["id"], "v": [float(x) for x in v], "sha": r["sha"]} for r, v in zip(chunk, V)], ns=ns, m=model_name)
         if rows:
             self.run("CALL db.awaitIndexes(600)")
+            self.invalidate_counts()
         return len(rows)
