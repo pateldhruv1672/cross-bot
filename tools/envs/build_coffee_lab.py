@@ -490,6 +490,9 @@ def place_robots(stage, lay):
         rp = stage.DefinePrim(path + "/robot", "Xform")
         rp.GetReferences().AddReference(src)
         root_link = next((p for p in Usd.PrimRange(rp) if p.GetName() in ("pelvis", "base") and p.HasAPI(UsdPhysics.RigidBodyAPI)), None)
+        for p in Usd.PrimRange(rp):   # Isaac Lab robot configs run G1 and Go2 without self-collision
+            if p.HasAPI(UsdPhysics.ArticulationRootAPI):
+                p.CreateAttribute("physxArticulation:enabledSelfCollisions", Sdf.ValueTypeNames.Bool).Set(bool(r.get("self_collisions", False)))
         pins = []
         for jp in Usd.PrimRange(rp):   # URDF imports may pin the base to the world
             if jp.IsA(UsdPhysics.FixedJoint):

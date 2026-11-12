@@ -20,6 +20,7 @@ ap.add_argument("--hold", type=float, default=0.0)
 ap.add_argument("--no-people", action="store_true")
 ap.add_argument("--no-robots", action="store_true")
 ap.add_argument("--check-seconds", type=float, default=6.0)
+ap.add_argument("--omap", action="store_true", help="also generate Isaac's collider-based occupancy map and compare it with the exported one")
 args = ap.parse_args()
 
 from isaacsim import SimulationApp   # noqa: E402
@@ -217,6 +218,60 @@ def check_physics():
     tl.pause()
 
 
+def isaac_omap():
+    """isaacsim.asset.gen.omap on the static colliders (people, robots, movable props deactivated), compared with
+    envs/coffee_lab/maps/coffee_lab.pgm inside the room. Door cells are excluded (closed panels vs free doorways)."""
+    import omni.physx
+    from isaacsim.asset.gen.omap.bindings import _omap
+    import export_maps as em
+    tl = omni.timeline.get_timeline_interface()
+    tl.stop(); pump(2)
+    off = ["/World/People", "/World/Robots"] + [f"/World/Props/{p['id']}" for p in cl.all_props(lay) if p.get("physics") == "dynamic"]
+    for p in off:
+        if stage.GetPrimAtPath(p):
+            stage.GetPrimAtPath(p).SetActive(False)
+    tl.play(); pump(10)
+    grid, origin, res = em.rasterize(lay)
+    z0, z1 = lay["map"]["obstacle_z"]
+    gen = _omap.Generator(omni.physx.acquire_physx_interface(), ctx.get_stage_id())
+    gen.update_settings(res, 4, 5, 6)
+    W, L = lay["room"]["size"]; t = lay["room"]["wall_thickness"]
+    gen.set_transform((0.0, 0.0, (z0 + z1) / 2), (origin[0], origin[1], z0 - (z0 + z1) / 2), (origin[0] + grid.shape[1] * res, origin[1] + grid.shape[0] * res, z1 - (z0 + z1) / 2))
+    gen.generate2d()
+    buf = np.array(gen.get_buffer(), dtype=np.int32)
+    dims = gen.get_dimensions(); mn = gen.get_min_bound()
+    omap = buf.reshape(dims[1], dims[0])     # rows along y
+    tl.stop()
+    for p in off:
+        if stage.GetPrimAtPath(p):
+            stage.GetPrimAtPath(p).SetActive(True)
+    ny, nx = min(omap.shape[0], grid.shape[0]), min(omap.shape[1], grid.shape[1])
+    ys = origin[1] + (np.arange(ny) + 0.5) * res; xs = origin[0] + (np.arange(nx) + 0.5) * res
+    X, Y = np.meshgrid(xs, ys)
+    inside = (X > 0.05) & (X < W - 0.05) & (Y > 0.05) & (Y < L - 0.05)
+    for d in lay["doors"]:
+        g = cl.door_geometry(lay, d)
+        c = g["centre"]
+        inside &= ~((abs(X - c[0]) < d["width"] / 2 + 0.3 + 0.9 * abs(g["normal_in"][0])) & (abs(Y - c[1]) < d["width"] / 2 + 0.3 + 0.9 * abs(g["normal_in"][1])))
+    a = (grid[:ny, :nx] == em.OCC) & inside
+    o_raw = omap[:ny, :nx]
+    for flip in (False, True):
+        o = (np.flipud(o_raw) if flip else o_raw) == 4
+        o &= inside
+        iou = float((a & o).sum() / max(1, (a | o).sum()))
+        if not flip or iou > best["iou"]:
+            best = {"iou": round(iou, 3), "flipped_rows": flip, "layout_occ_cells": int(a.sum()), "isaac_occ_cells": int(o.sum()),
+                    "only_layout": int((a & ~o).sum()), "only_isaac": int((o & ~a).sum())}
+            omap_bool = o
+    from PIL import Image
+    vis = np.full((ny, nx, 3), 255, np.uint8)
+    vis[a & omap_bool] = (40, 40, 40); vis[a & ~omap_bool] = (220, 60, 40); vis[omap_bool & ~a] = (40, 110, 230); vis[~inside] = (200, 200, 200)
+    Image.fromarray(np.flipud(vis)).resize((nx * 3, ny * 3), Image.NEAREST).save(RUN / "omap_compare.png")
+    best.update({"dims": list(dims), "min_bound": list(mn), "legend": "black both, red layout only, blue Isaac only, grey excluded (outside/doors)"})
+    REPORT["omap_vs_layout"] = best
+    log("omap", best)
+
+
 def door_angle(panel, rest):
     ps = rb_pose(panel)
     return None if ps is None else round(((yaw_of(ps[1]) - rest + 180) % 360) - 180, 1)
@@ -231,6 +286,13 @@ try:
     if args.check:
         check_physics()
         save()
+        if args.omap:
+            try:
+                isaac_omap()
+            except Exception:
+                REPORT["errors"].append({"omap": traceback.format_exc()})
+                log(traceback.format_exc())
+            save()
         if args.shots:   # one more after physics: did anything move or fall?
             shot("after_physics_kitchenette", (3.9, 8.7, 2.05), (1.75, 11.45, 0.95), True)
             shot("after_physics_overview", (W + 3.4, -3.6, 10.5), (W / 2, L / 2 - 0.6, 0.0), False)

@@ -1,0 +1,138 @@
+"""Coffee-lab environment tests (no Isaac needed): layout validity, door semantics, Nav2 map, semantic map, proxy USD.
+
+Run: env -u PYTHONPATH .venv_crossbot/bin/python -m pytest -q -p no:cacheprovider envs/coffee_lab/tests
+"""
+import json, math, subprocess, sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "tools" / "envs"))
+import coffee_layout as cl   # noqa: E402
+import export_maps as em     # noqa: E402
+
+LAY = cl.load()
+
+
+def world_to_cell(x, y, origin, res):
+    return int((y - origin[1]) / res), int((x - origin[0]) / res)
+
+
+def test_footprint_is_22_by_42_ft():
+    W, L = LAY["room"]["size"]
+    assert abs(W - 22 * 0.3048) < 0.002 and abs(L - 42 * 0.3048) < 0.002
+
+
+def test_door_push_pull_and_hinge_direction():
+    for d in LAY["doors"]:
+        g = cl.door_geometry(LAY, d)
+        # opening by +max (or -max) about z must move the latch edge toward the swing side
+        lo, hi = g["limits_deg"]
+        if d["locked"]:
+            assert lo == hi == 0.0
+            continue
+        ang = math.radians(hi if hi > 0 else lo)
+        c, s = math.cos(ang), math.sin(ang)
+        latch = np.array([c * g["latch_dir"][0] - s * g["latch_dir"][1], s * g["latch_dir"][0] + c * g["latch_dir"][1]])
+        assert np.dot(latch, g["swing_dir"]) > 0.9
+        assert g["push_from"] == ("outside" if d["swing"] == "in" else "inside")
+
+
+def test_some_doors_locked_some_open():
+    locked = [d["locked"] for d in LAY["doors"]]
+    assert any(locked) and not all(locked)
+
+
+def test_map_doorways_and_walls():
+    grid, origin, res = em.rasterize(LAY)
+    for d in LAY["doors"]:
+        g = cl.door_geometry(LAY, d)
+        c = g["centre"] - g["normal_in"] * LAY["room"]["wall_thickness"] / 2
+        r, k = world_to_cell(c[0], c[1], origin, res)
+        assert grid[r, k] == (em.OCC if d["locked"] else em.FREE), d["id"]
+    # a wall point away from doors is occupied, the room centre is free
+    r, k = world_to_cell(3.0, -0.07, origin, res)
+    assert grid[r, k] == em.OCC
+    r, k = world_to_cell(3.3, 9.0, origin, res)
+    assert grid[r, k] == em.FREE
+
+
+def _reachable(grid, start, robot_radius_cells):
+    from collections import deque
+    occ = grid == em.OCC
+    # inflate obstacles by the robot radius (square kernel, conservative)
+    inf = occ.copy()
+    for dr in range(-robot_radius_cells, robot_radius_cells + 1):
+        for dk in range(-robot_radius_cells, robot_radius_cells + 1):
+            inf |= np.roll(np.roll(occ, dr, 0), dk, 1)
+    free = (grid == em.FREE) & ~inf
+    seen = np.zeros_like(free)
+    q = deque([start]); seen[start] = True
+    while q:
+        r, k = q.popleft()
+        for dr, dk in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            rr, kk = r + dr, k + dk
+            if 0 <= rr < free.shape[0] and 0 <= kk < free.shape[1] and free[rr, kk] and not seen[rr, kk]:
+                seen[rr, kk] = True; q.append((rr, kk))
+    return seen, free
+
+
+def test_g1_can_reach_tray_pickup_and_every_delivery_pose():
+    grid, origin, res = em.rasterize(LAY)
+    dock = next(d for d in LAY["docks"] if d["robot"] == "g1")
+    seen, _ = _reachable(grid, world_to_cell(*dock["pos"], origin, res), robot_radius_cells=6)   # 0.30 m G1 half-width
+    pick = LAY["xarm_station"]["serving"]["tray_pickup_robot_pose"]
+    assert seen[world_to_cell(pick[0], pick[1], origin, res)]
+    for dv in LAY["deliveries"]:
+        assert seen[world_to_cell(dv["robot_pose"][0], dv["robot_pose"][1], origin, res)], dv["table"]
+
+
+def test_go2_can_explore_whole_room_from_dock():
+    grid, origin, res = em.rasterize(LAY)
+    dock = next(d for d in LAY["docks"] if d["robot"] == "go2")
+    seen, free = _reachable(grid, world_to_cell(*dock["pos"], origin, res), robot_radius_cells=4)   # 0.20 m Go2 half-width
+    W, L = LAY["room"]["size"]
+    yy, xx = np.mgrid[0:grid.shape[0], 0:grid.shape[1]]
+    inside = (origin[0] + (xx + 0.5) * res > 0) & (origin[0] + (xx + 0.5) * res < W) & (origin[1] + (yy + 0.5) * res > 0) & (origin[1] + (yy + 0.5) * res < L)
+    frac = (seen & inside).sum() / (free & inside).sum()
+    assert frac > 0.97, frac
+
+
+def test_semantic_map_contents(tmp_path):
+    grid, origin, res = em.rasterize(LAY)
+    sem = em.semantic(LAY, origin, res, grid.shape)
+    assert {d["id"] for d in sem["doors"]} == {d["id"] for d in LAY["doors"]}
+    assert all(k in sem for k in ("seats", "delivery_tables", "kitchenette", "coffee_machine", "tray_pickup", "docks", "spawns", "people"))
+    occ = [s for s in sem["seats"] if s["occupied_by"]]
+    assert len(occ) == sum(1 for p in LAY["people"] if p.get("seat"))
+    for t in sem["delivery_tables"]:
+        assert t["tray_place"] is not None and t["robot_pose"] is not None
+
+
+def test_exported_files_match_layout(tmp_path):
+    subprocess.run([sys.executable, str(ROOT / "tools/envs/export_maps.py"), "--out", str(tmp_path)], check=True, capture_output=True)
+    grid, origin, res = em.rasterize(LAY)
+    assert np.array_equal(em.read_pgm(tmp_path / "coffee_lab.pgm"), grid)
+    committed = ROOT / "envs/coffee_lab/maps/coffee_lab.pgm"
+    assert np.array_equal(em.read_pgm(committed), grid), "committed map is stale: run tools/envs/export_maps.py"
+    y = (tmp_path / "coffee_lab.yaml").read_text()
+    assert "resolution: 0.05" in y and "mode: trinary" in y
+
+
+def test_proxy_usd_doors_and_physics(tmp_path):
+    pxr = pytest.importorskip("pxr")
+    from pxr import Usd, UsdPhysics
+    import build_coffee_lab as bcl
+    rep = bcl.build(out_dir=tmp_path, proxy=True)
+    st = Usd.Stage.Open(rep["usd"])
+    for d in LAY["doors"]:
+        h = UsdPhysics.RevoluteJoint(st.GetPrimAtPath(f"/World/Doors/{d['id']}/Hinge"))
+        lo, hi = h.GetLowerLimitAttr().Get(), h.GetUpperLimitAttr().Get()
+        assert (lo, hi) == ((0.0, 0.0) if d["locked"] else cl.door_geometry(LAY, d)["limits_deg"])
+        assert st.GetPrimAtPath(f"/World/Doors/{d['id']}").HasAPI(UsdPhysics.ArticulationRootAPI)
+        assert st.GetPrimAtPath(f"/World/Doors/{d['id']}").GetCustomDataByKey("crossbot:push_from") in ("inside", "outside")
+    scenes = [p for p in st.Traverse() if p.IsA(UsdPhysics.Scene)]
+    assert len(scenes) == 1
+    assert st.GetPrimAtPath("/World/Room/Floor").HasAPI(UsdPhysics.CollisionAPI)

@@ -1,4 +1,8 @@
 # Downloaded SimReady packages (CC-BY-4.0, large); fetch with tools/envs/fetch_assets.py
 assets/
-# Screenshots and run logs
+# Generated USD (tools/envs/build_coffee_lab.py); the full build references machine-local robot paths
+usd/
+# Screenshots and run reports from tools/envs/open_coffee_lab.py
 runs/
+# Local usd-core tool venv
+.venv_tools/
