@@ -211,3 +211,29 @@ class G1TraySkill:
         on = sum(1 for c in tray.cups if c.get("on_tray"))
         return {"tilt_deg": tray.tilt_deg, "tilt_ok": tray.tilt_deg is not None and tray.tilt_deg <= max_tilt_deg,
                 "cups_seen_on_tray": on, "cups_expected": expected_cups, "cups_all_seen": on >= expected_cups}
+
+
+# ---------------- dispatch (fail closed) ----------------
+def gate_step(phase: str, cmd, hand6, task_id: Optional[str] = None) -> dict:
+    """One tray-skill command as an ActuatorGate step (side-effecting: never in the gate's idempotent set)."""
+    return {"action": f"g1_tray_{phase}", "target": "tray",
+            "args": {"upper_body": getattr(cmd, "__dict__", cmd), "hand6": [float(x) for x in hand6], "task_id": task_id}}
+
+
+def dispatch(gate, step: dict, feature: str = "g1_tray_skill") -> dict:
+    """Send one step through the robot's ActuatorGate ONLY when the runtime readiness contract accepts its body.
+
+    Fails closed: if crossbot.runtime.readiness is not available on this checkout, or the backend has not declared its
+    tested capabilities (single actuator owner, acknowledged safe stop, session fencing, full observation), nothing is
+    sent and the body is never touched. This module never bypasses the gate and never talks to hardware itself."""
+    refuse = lambda why: {"success": False, "failure_reason": why, "facts": [], "entities": [], "evidence": [],
+                          "not_executed": True}
+    try:
+        from crossbot.runtime.readiness import BackendNotReady, require_backend
+    except ImportError:
+        return refuse(f"{feature} blocked: runtime readiness contract unavailable on this checkout (fail closed)")
+    try:
+        require_backend(gate.body, feature)
+    except BackendNotReady as e:
+        return refuse(str(e))
+    return gate.execute(step)
