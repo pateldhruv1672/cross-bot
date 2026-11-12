@@ -749,3 +749,25 @@ class StillnessGate:
         if t - self.t0 > L["timeout_s"]:
             return "timeout"
         return "wait"
+
+
+# ---- dev30: exact per-robot foot motion from the per-tick foot trace ----
+def foot_motion(samples) -> dict:
+    """Max foot lift (z rise, m) and slip (horizontal displacement, m) of each foot relative to the FIRST sample over a
+    window. samples: sequence of {'left': [x, y, z], 'right': [x, y, z]} (world). Raises on an empty window or a
+    missing / non-finite sample (a gap is not 'no slip')."""
+    if not samples:
+        raise ValueError("empty foot window")
+    out = {}
+    for s in ("left", "right"):
+        try:
+            P = np.array([smp[s] for smp in samples], float)
+        except (KeyError, TypeError, ValueError):
+            raise ValueError(f"missing {s} foot sample")
+        if P.ndim != 2 or P.shape[1] != 3 or not np.all(np.isfinite(P)):
+            raise ValueError(f"non-finite or malformed {s} foot sample")
+        d = P - P[0]
+        out[s] = {"lift_m": float(max(0.0, d[:, 2].max())), "slip_m": float(np.linalg.norm(d[:, :2], axis=1).max())}
+    out["lift_m"] = max(out["left"]["lift_m"], out["right"]["lift_m"])
+    out["slip_m"] = max(out["left"]["slip_m"], out["right"]["slip_m"])
+    return out

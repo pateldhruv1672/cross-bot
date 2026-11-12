@@ -1247,6 +1247,12 @@ def log(e, t, tr, R, lt, T_tray, cmd, out):
     rec = {"t": round(t, 3), "phase": e["phase"], "pelvis": tr[:3].tolist(), "pelvis_up": float(R[2, 2]),
            "cmd": [cmd.vx, cmd.vy, cmd.wz], "tray": T_tray[:3, 3].tolist(), "tray_up": T_tray[:3, 2].tolist(),
            "tray_v": lin_vel(e["tray_v"]).tolist()}
+    # per-robot foot trace (every robot, every tick): ankle_roll_link world positions from the sim link poses, so foot
+    # lift/slip is measured exactly on every seed, not only on the robot that records an episode (tray.foot_motion)
+    try:
+        rec["feet"] = {s_: np.round(link_T(lt, e["L"][f"{s_}_ankle_roll_link"])[:3, 3], 5).tolist() for s_ in ("left", "right")}
+    except (KeyError, IndexError):
+        rec["feet"] = None
     if e["phase"] not in ("settle", "approach", "view_stop", "stop"):
         # kinematic contact proxy: wrists in the tray frame (grasp z = -0.021 m); wrist roll/yaw tracking error
         Ti = np.linalg.inv(T_tray)

@@ -271,3 +271,32 @@ def test_dev28_seed1_perturbations_reproduce_failure_and_torso_margin_holds():
     assert sum(w is not None for w in tray) >= 1                          # the set reproduces the dev28 abort
     assert any("orientation" in w for w in tray if w)
     assert all(w is None for w in _dev28_seed1_draws(fx, "torso"))      # dev29 margin: no guard abort
+
+
+
+# ---- dev30: per-robot foot trace ----
+def test_foot_motion():
+    s = [{"left": [0, 0, 0.05], "right": [0, 0.2, 0.05]},
+         {"left": [0.003, 0.004, 0.051], "right": [0, 0.2, 0.049]},
+         {"left": [0.001, 0, 0.05], "right": [0.0, 0.2015, 0.05]}]
+    m = TR.foot_motion(s)
+    assert m["left"]["slip_m"] == pytest.approx(0.005) and m["left"]["lift_m"] == pytest.approx(0.001)
+    assert m["right"]["lift_m"] == 0.0 and m["right"]["slip_m"] == pytest.approx(0.0015)
+    assert m["slip_m"] == pytest.approx(0.005) and m["lift_m"] == pytest.approx(0.001)
+    with pytest.raises(ValueError):
+        TR.foot_motion([])
+    with pytest.raises(ValueError):
+        TR.foot_motion([{"left": [0, 0, 0]}])
+    with pytest.raises(ValueError):
+        TR.foot_motion([{"left": [0, 0, np.nan], "right": [0, 0, 0]}])
+    with pytest.raises(ValueError):
+        TR.foot_motion([None])
+
+
+def test_tray_sim_logs_feet_for_every_robot():
+    src = open(os.path.join(os.path.dirname(__file__), "..", "crossbot", "robots", "g1", "tray_sim.py")).read()
+    i = src.index("def log(")
+    body = src[i:src.index("\ndef ", i + 1)]
+    assert 'rec["feet"]' in body and "ankle_roll_link" in body
+    # logged before any phase gate, i.e. for every robot on every tick
+    assert body.index('rec["feet"]') < body.index('if e["phase"] not in')

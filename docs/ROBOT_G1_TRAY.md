@@ -1329,3 +1329,14 @@ Real frames from the run video, three robots at the teal stands with the trays a
   `measured_criteria_raw.json`, `traces.png`, `inspection.jpg`, `summary.json`, the episode manifest and scripts.
 - Seed-0 episode: 394 steps; `validate_episode` passes.
 - Spark `runs/g1_tray/margin_settle_dev29/`: trace sha256 `8259fa6e…`, video `2fd1cad9…`, log `16b9951b…`.
+
+## dev30: held-out repeatability batch, pre-registered (2026-11-12)
+
+Pre-registered before the run in [PREREGISTRATION.md](assets/g1_tray/heldout_dev30/PREREGISTRATION.md):
+- dev29 settings plus a per-robot foot trace;
+- new seeds 3-7, which were never used for tuning;
+- unchanged R0-R6;
+- the frozen evaluator `tools/g1_heldout_eval.py`;
+- one batch with no retries.
+
+Results follow below, once the run is done.
