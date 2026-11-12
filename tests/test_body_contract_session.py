@@ -611,3 +611,27 @@ def test_r5_in_memory_method_replacement_refused():
     assert check(rep, live) is None
     Patched.observe = lambda self: {"facts": []}                              # class-level monkeypatch
     assert "replaced in memory" in check(rep, live)
+
+
+
+def test_wrapper_held_session_refused_and_probe_problem_is_pure(tmp_path):
+    live = Arm(World())
+    rep = run_contract(case(), bind=live)
+
+    class Guarded:                                             # runtime GuardedBody shape: adapter at .b
+        def __init__(self, b): self.b = b
+    gb = Guarded(live)
+    assert check(rep, gb) is None
+    gb.contract_session = ContractSession(gb, live.w.stage, "physics", current_session_id=lambda: live.w.stage)
+    assert "no genuine ContractSession" in check(rep, gb)     # a session on the wrapper never counts
+    g = _gate(live, tmp_path)
+    try:
+        assert "no feature-start live probe" in bc.probe_problem(g)
+        stops = live.calls["safe_stop"]
+        assert bc.feature_problem(rep, g, ROBOT) is None and bc.probe_problem(g) is None
+        assert all(bc.probe_problem(g) is None for _ in range(10)) and live.calls["safe_stop"] == stops + 1
+        assert "s old" in bc.probe_problem(g, max_age_s=0.0)
+        run_contract(case(), bind=live)                        # a newer report needs a new feature start
+        assert "no feature-start live probe" in bc.probe_problem(g)
+    finally:
+        g.close()
