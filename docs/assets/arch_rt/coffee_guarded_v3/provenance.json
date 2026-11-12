@@ -7,5 +7,16 @@
   "screenshot": "Browser screenshot of the actual run report, not a simulator viewport",
   "physicsOrHardwareSuccess": false,
   "runtimeTests": "31 passed before screenshot",
-  "fullSuite": "in progress"
+  "fullSuite": "314 passed, 3 skipped in 57.60s",
+  "testedHead": "5b034a9",
+  "dependenciesMerged": "d7b3363 (PR #56)",
+  "testDb": "crossbot-neo4j-test-arch on 127.0.0.1:7689, isolated disposable, container cap 4GiB; pytest scope cap 6GiB",
+  "skipReasons": [
+    "live Cosmos endpoint opt-in",
+    "unitree_hg.msg unavailable",
+    "kiss_icp unavailable"
+  ],
+  "latestPinnedRun": "coffee_final_v4",
+  "latestPinnedWallSeconds": 6.8,
+  "liveModelStatus": "OPEN: 1 of 3 bounded trials completed after deterministic grounding-contract fixes"
 }

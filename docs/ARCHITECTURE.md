@@ -179,3 +179,15 @@ A pre-declared batch of **three**, not retry-until-success, fresh model-backed p
 **1/3 completed** (trial 2, 21.8 s); trials 1 and 3 failed verification with truncated/invalid JSON and/or missing effects.
 [Exact trial evidence](assets/arch_rt/coffee_guarded_v3/model-trials.json). Thus live model-backed planning is still an
 open defect and must not be described as reliably fixed. No pinned-planner replay was used to hide these failures.
+
+
+### Final branch verification
+
+Tested source head `5b034a9` (including merged main `d7b3363`, PR #56): **314 passed, 3 skipped in 57.60 s**.
+[Exact suite output](assets/arch_rt/coffee_guarded_v3/full-suite.txt). Private disposable Neo4j
+`crossbot-neo4j-test-arch:7689`, container cap 4 GiB, pytest scope cap 6 GiB. Skips are the opt-in live Cosmos endpoint,
+missing `unitree_hg.msg`, and missing `kiss_icp`; no database tests were skipped. Earlier failures from the shared
+`:7688` disposable container disappearing mid-suite are retained as an infrastructure incident, not a passing result.
+The final pinned three-process run `coffee_final_v4` also completed with no harness transition beyond the offer:
+[final-head raw report](assets/arch_rt/coffee_guarded_v3/final-head-report.json). This remains privileged symbolic
+protocol evidence only. Live model reliability and physical adapter integration are still open, as documented above.
