@@ -2,61 +2,71 @@
 
 Pure functions (no Isaac, no cuRobo) so the decisions are unit-tested.
 
-Grasp choice (by analysis, 2026-11-12, after lid_v1-v7 all failed to lift the lid):
-  dome    the raised dome, 69-71 mm wide, 8-18 mm above the flange bottom. Pads close to ~70 mm (g ~0.45), so the fingertips
-          travel far along the parallel-linkage arc and drop toward the 7.2 mm flange top; v3/v4 stalled at g 0.14-0.23,
-          i.e. ~80-83 mm by linear interpolation between open (89 mm, g 0) and the measured 71 mm sleeve grasp (g 0.455):
-          they were on the 81.2 mm flange, not the dome. The dome tapers inward going up (wedge), and the usable band
-          between the flange top and the dome top is ~3.5 mm once the tip arc is included.
-  flange  outside the flange (81.2 mm at the bottom lip, 78.6 mm at the top): pads close only ~8 mm (g ~0.2), so the tip
-          arc is small; the flange is wider at the bottom, so squeezing pushes the lid down and the lip catches the pads on
-          lift; contact band = the flange height (7.2 mm) from just above the table. Needs <= ~3.9 mm lateral error
-          (89 mm opening) and tips 0.5-5 mm above the table: met only with the pre-grasp correction below.
-  => flange (larger worst-case margins, no wedge). See choose_lid_grasp() for the numbers.
+Finger kinematics (xarm7.usd, xarm_gripper_base_link frame, +z toward the tool): the outer knuckle pivots at
+(y 35.0, z 59.1) mm and carries the finger at (y 70.46, z 101.14) mm (L = 55.0 mm, 40.1 deg from the tool axis); the
+inner knuckle keeps the finger parallel. Closing by theta moves each finger inward by L(sin 40.1 - sin(40.1 - theta)) AND
+toward the tool tip by L(cos(40.1 - theta) - cos 40.1): the fingertips DESCEND while closing (3.0 mm at the 81.2 mm
+flange, 6.2 mm at the 71 mm dome). Open (theta 0): inner faces 89 mm apart, tips 10 mm above the TCP (link_tcp).
+NOTE: the normalized gripper value g under a force-limited squeeze is NOT a width measure (the 71 mm sleeve grasp holds at
+g 0.455 = 22 deg, while contact geometry gives 11.4 deg); an earlier reading of the lid_v3/v4 stalls as flange contact
+was wrong: by geometry they were on the dome.
+
+Grasp choice (by analysis after lid_v1-v8): outside the flange. Contact band 0-7.2 mm with the widest lip at the bottom
+(squeeze pushes the lid down, the lip catches the pads on lift); the dome tapers inward going up (wedge) and lid_v3/v4
+popped out of it on lift. lid_v8 (flange, tips 3.5 mm up before closing) jammed the descending tips into the table
+(stall at g 0.05) and the lid was flicked out when the lift freed them: the pre-close tip height must include the
+closing arc (3.0 mm) and the arm drop observed while closing (2.7 mm in lid_v8).
 """
 from __future__ import annotations
+import math
 from typing import Dict, List, Optional
 import numpy as np
 
-GRIPPER_OPEN_GAP_M = 0.089          # finger collision inner faces at drive 0 (xarm7.usd: y +-0.0445 in xarm_gripper_base_link)
-TCP_BEYOND_TIP_M = 0.010            # finger collision ends at z 0.162 in the gripper base frame; TCP (link_tcp) at 0.172:
-                                    # in a top-down grasp the fingertips are 10 mm ABOVE the TCP (open gripper; arc while closing not modelled)
-G_AT_71MM = 0.455                   # measured: D00864 sleeve grasp (71.0 mm), lift_hold_full hold mean
+GRIPPER_OPEN_GAP_M = 0.089          # finger collision inner faces at drive 0 (y +-0.0445 in xarm_gripper_base_link)
+TCP_BEYOND_TIP_M = 0.010            # finger collision ends at z 0.162; TCP (link_tcp) at 0.172: in a top-down grasp the
+                                    # fingertips are 10 mm ABOVE the TCP with the gripper open
+KNUCKLE_L_M = math.hypot(0.07046 - 0.035, 0.10114 - 0.0591)
+KNUCKLE_DEG0 = math.degrees(math.atan2(0.07046 - 0.035, 0.10114 - 0.0591))
+ARM_DROP_WHILE_CLOSING_M = 0.0027   # measured, lid_v8 (TCP 0.8944 -> 0.8917 during the close)
 
 LID = {"flange_outer_bottom_d": 0.0812, "flange_outer_top_d": 0.0786, "flange_top_z": 0.0071,
        "dome_d_bottom": 0.0712, "dome_d_top": 0.0672, "dome_top_z": 0.0181, "dome_bottom_z": 0.0077}
 
 
-def g_at_width(width_m: float) -> float:
-    """Linear estimate of the normalized gripper command at contact (open 89 mm = 0, 71 mm = 0.455). Used only to compare
-    how far the fingers travel (and so how far the tips move along their arc) between the two grasps."""
-    return float((GRIPPER_OPEN_GAP_M - width_m) / (GRIPPER_OPEN_GAP_M - 0.071) * G_AT_71MM)
+def finger_closure(width_m: float) -> Dict:
+    """Drive angle at which the inner faces are `width_m` apart, and how far the tips have descended (toward the TCP)."""
+    dy = (GRIPPER_OPEN_GAP_M - width_m) / 2
+    s = math.sin(math.radians(KNUCKLE_DEG0)) - dy / KNUCKLE_L_M
+    if not -1.0 <= s <= 1.0:
+        raise ValueError(f"width {width_m} outside the finger range")
+    a = math.degrees(math.asin(s)); theta = KNUCKLE_DEG0 - a
+    dz = KNUCKLE_L_M * (math.cos(math.radians(a)) - math.cos(math.radians(KNUCKLE_DEG0)))
+    return {"theta_deg": theta, "tip_descent_m": dz}
 
 
-def choose_lid_grasp(lid: Dict = LID, tip_arc_mm_per_g: float = 8.0) -> Dict:
-    """Compare the two candidate lid grasps by worst-case margins. tip_arc_mm_per_g: assumed downward fingertip travel per
-    unit g while closing (not measured; any value >= ~4 picks the same option)."""
+def choose_lid_grasp(lid: Dict = LID, arm_drop_m: float = ARM_DROP_WHILE_CLOSING_M) -> Dict:
+    """Pre-close fingertip band (above the lid base) for each candidate so that, after the closing arc and the arm drop,
+    the tips stay off the table/flange and keep >= 2 mm (flange) / 3 mm (dome) of contact."""
     opts = {}
-    # dome: tips must stay above the flange top and still overlap >= 3 mm of the dome
-    g_d = g_at_width(lid["dome_d_bottom"]); arc_d = tip_arc_mm_per_g * g_d / 1000
-    lo = lid["flange_top_z"] + 0.0005 + arc_d                 # tip height before closing (arc lowers it while closing)
-    hi = lid["dome_top_z"] - 0.003
-    opts["dome"] = {"width_m": lid["dome_d_bottom"], "g": round(g_d, 3), "tip_band_m": [lo, hi], "vertical_margin_m": max(0.0, hi - lo) / 2,
-                    "lateral_margin_m": (GRIPPER_OPEN_GAP_M - lid["dome_d_bottom"]) / 2 - 0.004,   # outer finger must miss the flange edge below
-                    "wedge": True}
-    g_f = g_at_width(lid["flange_outer_bottom_d"]); arc_f = tip_arc_mm_per_g * g_f / 1000
-    lo = 0.0005 + arc_f                                         # tips must not reach the table after the arc
-    hi = lid["flange_top_z"] - 0.002                            # >= 2 mm of flange between the pads
-    opts["flange"] = {"width_m": lid["flange_outer_bottom_d"], "g": round(g_f, 3), "tip_band_m": [lo, hi], "vertical_margin_m": max(0.0, hi - lo) / 2,
-                      "lateral_margin_m": (GRIPPER_OPEN_GAP_M - lid["flange_outer_bottom_d"]) / 2, "wedge": False}
-    for o in opts.values():
-        o["worst_margin_m"] = min(o["vertical_margin_m"], o["lateral_margin_m"]) - (0.001 if o["wedge"] else 0.0)
+    f = finger_closure(lid["flange_outer_bottom_d"])
+    c_lo, c_hi = 0.0005, lid["flange_top_z"] - 0.002                    # tip height at contact
+    lo, hi = c_lo + f["tip_descent_m"] + arm_drop_m, c_hi + f["tip_descent_m"]
+    opts["flange"] = {"width_m": lid["flange_outer_bottom_d"], **f, "contact_band_m": [c_lo, c_hi], "tip_band_m": [lo, hi],
+                      "vertical_margin_m": max(0.0, hi - lo) / 2, "lateral_margin_m": (GRIPPER_OPEN_GAP_M - lid["flange_outer_bottom_d"]) / 2, "wedge": False}
+    d = finger_closure(lid["dome_d_bottom"])
+    c_lo, c_hi = lid["dome_bottom_z"] + 0.0005, lid["dome_top_z"] - 0.003
+    lo, hi = c_lo + d["tip_descent_m"] + arm_drop_m, c_hi + d["tip_descent_m"]
+    opts["dome"] = {"width_m": lid["dome_d_bottom"], **d, "contact_band_m": [c_lo, c_hi], "tip_band_m": [lo, hi],
+                    "vertical_margin_m": max(0.0, hi - lo) / 2, "lateral_margin_m": (GRIPPER_OPEN_GAP_M - lid["dome_d_bottom"]) / 2, "wedge": True,
+                    "observed": "lid_v3/v4 popped out of the tapered dome on lift"}
+    for o in opts.values():     # a wedge (tapered contact) failed in practice: rank it below any positive-margin non-wedge
+        o["worst_margin_m"] = min(o["vertical_margin_m"], o["lateral_margin_m"]) - (0.01 if o["wedge"] else 0.0)
     best = max(opts, key=lambda k: opts[k]["worst_margin_m"])
     return {"choice": best, "options": opts}
 
 
 def flange_grasp_tcp_z(lid_base_z: float, tip_above_base: Optional[float] = None) -> float:
-    """TCP height for the outside-flange grasp: fingertips `tip_above_base` above the lid base (centre of the tip band)."""
+    """TCP height for the outside-flange grasp: fingertips `tip_above_base` above the lid base (default: band centre)."""
     band = choose_lid_grasp()["options"]["flange"]["tip_band_m"]
     t = 0.5 * (band[0] + band[1]) if tip_above_base is None else tip_above_base
     return float(lid_base_z + t - TCP_BEYOND_TIP_M)
@@ -72,7 +82,7 @@ def pregrasp_offset(commanded: List[float], measured: List[float], limit_m: floa
 
 
 def grasp_ready(measured_tcp, target_tcp, lid_base_z: float, lateral_tol: float, tip_band: List[float]) -> Dict:
-    """Go/no-go before closing on the lid, from the measured TCP only."""
+    """Go/no-go before closing on the lid, from the measured TCP only (tips 10 mm above the TCP, open gripper)."""
     m = np.asarray(measured_tcp, float); t = np.asarray(target_tcp, float)
     lat = float(np.linalg.norm(m[:2] - t[:2])); tip = float(m[2] + TCP_BEYOND_TIP_M - lid_base_z)
     ok = lat <= lateral_tol and tip_band[0] <= tip <= tip_band[1]
