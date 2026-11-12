@@ -579,3 +579,33 @@ The review (`/workspace/crossbot/reviews/perception_22aa750_pr61_92fbe98.md`) cl
 3. Phase B waits for coffee's D00864 work.
 
 Evidence: [assets/perception/phaseA](assets/perception/phaseA) contains `results.json` (provenance `repo_head ebb3be4`, clean), `records.jsonl.gz`, overlays and sheet, `capture_viewpoints.json`, `capture_provenance.json`, and capture and asset sha256 sums. Raw capture: Spark `~/Dhruv/data/perception_phaseA/outlet_phaseA_v1` and laptop `C:/Users/Dhruv/robotics/perception_capture/runs/outlet_phaseA_v1` (evaluation only, excluded from training).
+
+
+### Outlet v2: capture fix, detector candidates, pre-registration (local, offline; capture NOT run)
+
+**1. Capture routine** (`crossbot/perception/capture_protocol.py` plus `tests/test_perception_capture_protocol.py`, 7 tests). Each viewpoint runs these steps in order and ends with exactly one outcome:
+1. **Return home.** The arm moves home by a planned motion. If that can't be planned, a logged, unrecorded simulator reset is used instead (sim only).
+2. **Start-state check.** The arm's collision spheres are checked against the physical (unpadded) world boxes and the other arm.
+   - Penetration beyond 2 mm gives `bad_start_state`, and no plan is attempted.
+   - Intrusion only into the planner padding is flagged. A planning failure after it is reported as `confounded_by_start_padding`.
+3. **Plan.** Only roll variants about the optical axis are allowed. Failure gives `infeasible_by_plan`.
+4. **Execute, then reach check.** The measured camera pose is compared with the requested one (≤ 20 mm, optical axis ≤ 3°), and the measured joints with the plan (≤ 0.05 rad). Failure gives `tracking_failure`, and **the view is not recorded**. The test replays the Phase A 537 mm miss.
+5. **Record** a 6-frame burst.
+
+The simulator harness (`docs/assets/perception/outlet_v2/harness/`) wires this protocol to the read-only datagen collector. It has compile checks only; no Isaac run has been done with it yet.
+
+**2. Outlet detector candidates** (`crossbot/perception/outlet.py`, 4 tests). All inputs are deployable: RGB, depth, the measured camera pose, and SAM 3. No candidate or constant was chosen on Phase A frames.
+- `C0_base`: the v3 prompts.
+- `C1_prompts`: spout-specific prompts.
+- `C2_roi_crop`: crop the top-scoring "portafilter" region, upscale it, run SAM 3 spout prompts on the crop, and map the masks back.
+- `C3_roi_tip`: the lowest compact depth cluster of the portafilter mask, using gravity from the measured camera pose.
+
+**Selection tool:** `tools/perception/eval_outlet_candidates.py` (4 tests). `select_on_train` reads only training rows. `meets_bar` applies the pre-registered bar. The tool refuses an episode whose `capture_plan` is not the pre-registered one, so it cannot be run on Phase A.
+
+**3. Pre-registration** (`docs/assets/perception/outlet_v2/prereg.json`, committed before any capture). It fixes:
+- **Viewpoints:** 33 in total, with disjoint azimuths. Training: −45/−15/+15/+45/+60°. Held-out: −30/+30/+52°, plus one straight-in expected negative. Each is taken at ranges 0.26/0.30 m and elevations −6°/−12°, which differ from Phase A.
+- **Candidates and gate grid:** the four candidates above, and the frozen gate plus one variant with a 60 mm extent ceiling.
+- **Selection rule:** chosen on training views only, with zero training negatives and zero wrong-location accepts allowed.
+- **Readiness bar, unchanged:** ≥ 80 % of visible held-out frames accepted within 10 mm, zero accepted negatives and zero wrong-location accepts, with at least 3 visible held-out viewpoints. `TARGET_READINESS['outlet']` stays False in code regardless of the result.
+
+**Status:** the capture has not run. When this was written, `laptop_isaac_1` was held by coffee for its lid trials and is not preempted.
