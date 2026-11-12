@@ -70,7 +70,8 @@ class SharedCanvas:
         out = []
         for fid in fact_ids:
             f = self.g.facts[fid]
-            d = {"id": fid, "text": self.g.fact_text(f), "by": f.observer, "confidence": f.confidence, "current": f.valid_to is None}
+            d = {"fact": fid, "text": self.g.fact_text(f, with_ids=True), "subject": f.subject, "relation": f.predicate,
+                 "object": f.obj, "by": f.observer, "confidence": f.confidence, "current": f.valid_to is None}
             if f.scope == "body":
                 d["body"] = f.body
                 d["applies_to_you"] = "your own experience" if f.body == manifest.robot else transfer_verdict(f, manifest)

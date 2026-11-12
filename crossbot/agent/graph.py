@@ -46,6 +46,14 @@ class RobotAgent:
         self.keyframes, self.k, self.analyze_vlm, self.clock = keyframes, top_k, analyze_with_vlm, clock
         self._indexed_n = -1
 
+    def self_state(self) -> str:
+        g, me = self.local, self.m.robot
+        loc = g.current(me, "located_in")
+        held = [f.subject for f in g.facts.values() if f.predicate == "held_by" and f.obj == me and f.valid_to is None]
+        near = g.current(me, "near")
+        where = (f"in {g.name(loc.obj)} [{loc.obj}]" if loc else "location unknown") + (f", next to {g.name(near.obj)} [{near.obj}]" if near else "")
+        return where + "; holding " + (", ".join(f"{g.name(h)} [{h}]" for h in held) if held else "nothing")
+
     # ---------------- nodes ----------------
     def observe(self, s: AgentState) -> AgentState:
         obs = self.body.observe()
@@ -71,7 +79,7 @@ class RobotAgent:
 
     def plan(self, s: AgentState) -> AgentState:
         ledger = self.canvas.ledger.get(s.get("task_id") or "", {})
-        prompt = P.build_prompt(self.m, s["goal"], s.get("history", []), s.get("facts", []), ledger, s.get("frames", []))
+        prompt = P.build_prompt(self.m, s["goal"], s.get("history", []), s.get("facts", []), ledger, s.get("frames", []), self_state=self.self_state())
         imgs = [x for x in [s.get("observation", {}).get("image_path")] + [f.get("image_path") for f in s.get("frames", [])] if x]
         out = self.llm.json(prompt, images=imgs, kind="plan")
         plan = [p for p in out.get("plan", []) if isinstance(p, dict)]

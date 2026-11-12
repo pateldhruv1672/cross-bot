@@ -13,14 +13,33 @@ def parse_json(text: str) -> Dict[str, Any]:
     return json.loads(m.group(0))
 
 
+# Default endpoint: the vLLM server on the DGX Spark (Qwen3.5-35B-A3B-FP8), reachable over Tailscale.
+# Key files (never in git): Spark ~/.config/crossbot/vllm.env (VLLM_API_KEY=...), laptop ~/.crossbot/vllm.env
+# (CROSSBOT_VLM_BASE_URL / CROSSBOT_VLM_MODEL / CROSSBOT_VLM_API_KEY). Environment variables override both.
+DEFAULT_BASE_URL = "http://100.104.2.79:8000/v1"
+DEFAULT_MODEL = "qwen3.5-35b-a3b"
+KEY_FILES = ("~/.config/crossbot/vllm.env", "~/.crossbot/vllm.env")
+
+
+def _env_files() -> Dict[str, str]:
+    out: Dict[str, str] = {}
+    for f in KEY_FILES:
+        p = os.path.expanduser(f)
+        if os.path.exists(p):
+            for line in open(p):
+                if "=" in line:
+                    k, v = line.strip().split("=", 1); out.setdefault(k, v)
+    return out
+
+
 class OpenAICompatibleVLM:
-    def __init__(self, base_url: Optional[str] = None, api_key: Optional[str] = None, model: Optional[str] = None, timeout: float = 120):
-        self.base_url = (base_url or os.environ.get("CROSSBOT_VLM_BASE_URL", "")).rstrip("/")
-        self.api_key = api_key or os.environ.get("CROSSBOT_VLM_API_KEY", "")
-        self.model = model or os.environ.get("CROSSBOT_VLM_MODEL", "")
-        self.timeout = timeout
-        if not (self.base_url and self.model):
-            raise RuntimeError("set CROSSBOT_VLM_BASE_URL and CROSSBOT_VLM_MODEL")
+    def __init__(self, base_url: Optional[str] = None, api_key: Optional[str] = None, model: Optional[str] = None, timeout: float = 120,
+                 thinking: bool = False, max_tokens: int = 1024):
+        f = _env_files()
+        self.base_url = (base_url or os.environ.get("CROSSBOT_VLM_BASE_URL") or f.get("CROSSBOT_VLM_BASE_URL") or DEFAULT_BASE_URL).rstrip("/")
+        self.api_key = api_key or os.environ.get("CROSSBOT_VLM_API_KEY") or f.get("CROSSBOT_VLM_API_KEY") or f.get("VLLM_API_KEY", "")
+        self.model = model or os.environ.get("CROSSBOT_VLM_MODEL") or f.get("CROSSBOT_VLM_MODEL") or DEFAULT_MODEL
+        self.timeout, self.thinking, self.max_tokens = timeout, thinking, max_tokens
 
     def json(self, prompt: str, images: Optional[List[str]] = None, kind: str = "") -> Dict[str, Any]:
         import requests
@@ -30,7 +49,8 @@ class OpenAICompatibleVLM:
             content.append({"type": "image_url", "image_url": {"url": "data:image/png;base64," + b64}})
         r = requests.post(self.base_url + "/chat/completions", timeout=self.timeout,
                           headers={"Authorization": "Bearer " + self.api_key} if self.api_key else {},
-                          json={"model": self.model, "messages": [{"role": "user", "content": content}]})
+                          json={"model": self.model, "messages": [{"role": "user", "content": content}], "max_tokens": self.max_tokens,
+                                "response_format": {"type": "json_object"}, "chat_template_kwargs": {"enable_thinking": self.thinking}})
         r.raise_for_status()
         return parse_json(r.json()["choices"][0]["message"]["content"])
 

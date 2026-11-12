@@ -120,8 +120,8 @@ def test_three_robot_coffee_service_through_langgraph():
     agents["xarm7_bimanual"].run("make coffee and put the cup on the serving tray", task_id="coffee", max_steps=4)
     out = agents["g1"].run("the coffee is ready: carry the serving tray with the coffee cup to Alice", task_id="coffee", max_steps=6)
     g1_prompt = seen["g1"][0]
-    assert "Alice sitting at seat 3" in g1_prompt and '"by": "go2"' in g1_prompt          # people memory from Go2
-    assert "white coffee cup on serving tray" in g1_prompt and '"by": "xarm7_bimanual"' in g1_prompt   # tray memory from the xArm
+    assert "Alice [alice] sitting at seat 3 [seat_3]" in g1_prompt and '"by": "go2"' in g1_prompt          # people memory from Go2
+    assert "white coffee cup [white_coffee_cup] on serving tray [serving_tray]" in g1_prompt and '"by": "xarm7_bimanual"' in g1_prompt   # tray memory from the xArm
     assert lab.loc["serving_tray"] == "table_3" and all(h["success"] for h in out["history"])
     assert canvas.g.current("serving_tray", "on").observer == "g1"
     assert canvas.ledger["coffee"]["steps"]["map_people"]["status"] == "done_verified"

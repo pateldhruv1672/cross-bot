@@ -9,6 +9,7 @@ from typing import Any, Dict, List
 
 TASK_PLANNER_PROMPT = Template(r"""You are a task planner for robot "$robot".
 Goal: "$goal"
+Your current state (from your own localization and grippers): $self_state
 Execution history (prior attempts in order, each with SUCCESS/FAILED status):
 $history
 Robot physical constraints:
@@ -24,7 +25,7 @@ $frames
 You are also given an image showing the current view (if available).
 Rules:
 1. ONLY use actions from the available primitives list.
-2. Reference objects, people and places by their memory ID (the id in parentheses when given, else the exact name).
+2. Reference objects, people and places by their entity ID: the id in square brackets in memory text (also the "subject"/"object" fields). Never use a "fact" id (f1, f2, ...) as a target.
 3. Use properties (locked, door state, contents, held_by, occupied_by) to decide WHETHER to act and which action to use.
 4. If an action failed on an object (history), do NOT retry a similar action on the same object - adapt.
 5. A person's location from memory may be stale: if it was observed long ago, plan to verify it or ask the robot that observed it.
@@ -36,10 +37,12 @@ Return STRICT JSON ONLY:
 """)
 
 
-def build_prompt(manifest, goal: str, history: List[Dict[str, Any]], facts: List[Dict[str, Any]], ledger: Dict[str, Any], frames: List[Dict[str, Any]]) -> str:
+def build_prompt(manifest, goal: str, history: List[Dict[str, Any]], facts: List[Dict[str, Any]], ledger: Dict[str, Any], frames: List[Dict[str, Any]],
+                 self_state: str = "unknown") -> str:
     hist = "\n".join(f"{i + 1}. {h.get('action')} {h.get('target') or ''} -> {'SUCCESS' if h.get('success') else 'FAILED'}"
                      + (f" ({h.get('failure_reason')})" if h.get("failure_reason") else "") for i, h in enumerate(history)) or "(none)"
     prims = "\n".join(f"- {k}: {v}" for k, v in manifest.primitives.items())
     fr = "\n".join(f"- frame {r['frame_id'][:12]} from {r.get('robot')} ({r.get('trigger')}): {r.get('reason')}" for r in frames) or "(none)"
     return TASK_PLANNER_PROMPT.substitute(robot=manifest.robot, goal=goal, history=hist, limits=manifest.limits_text(), primitives=prims,
-                                          facts=json.dumps(facts, indent=0, default=str)[:12000], ledger=json.dumps(ledger, default=str)[:3000], frames=fr)
+                                          facts=json.dumps(facts, indent=0, default=str)[:12000], ledger=json.dumps(ledger, default=str)[:3000], frames=fr,
+                                          self_state=self_state)

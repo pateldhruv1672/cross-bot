@@ -13,7 +13,7 @@ import itertools, json, os, sqlite3, time
 from dataclasses import dataclass, field, asdict
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-FUNCTIONAL = {"located_in", "on", "inside", "at_position", "sitting_at", "door_state", "locked", "state", "fullness",
+FUNCTIONAL = {"near", "located_in", "on", "inside", "at_position", "sitting_at", "door_state", "locked", "state", "fullness",
               "held_by", "contents", "status", "is_opened", "occupied_by"}
 # Location predicates are mutually exclusive: asserting any closes the current fact of the others for that subject.
 EXCLUSIVE_GROUPS = [{"located_in", "on", "inside", "held_by", "sitting_at"}]
@@ -201,8 +201,14 @@ class MemoryGraph:
             return self.entities[x].label
         return str(x)
 
-    def fact_text(self, f: Fact, fmt_t=None) -> str:
+    def fact_text(self, f: Fact, fmt_t=None, with_ids: bool = False) -> str:
         fmt_t = fmt_t or (lambda t: time.strftime("%H:%M", time.localtime(t)))
+        if with_ids:      # planner view: entity ids the robot can act on, in brackets
+            nm = lambda x: f"{self.entities[x].label} [{x}]" if isinstance(x, str) and x in self.entities else str(x)
+            when = f"from {fmt_t(f.valid_from)}" + (f" until {fmt_t(f.valid_to)}" if f.valid_to is not None else " (current)")
+            who = f", observed by {f.observer}" if f.observer else ""
+            body = f" [experience of {f.body}]" if f.scope == "body" else ""
+            return f"{nm(f.subject)} {f.predicate.replace('_', ' ')} {nm(f.obj)} {when}{who}{body}"
         when = f"from {fmt_t(f.valid_from)}" + (f" until {fmt_t(f.valid_to)}" if f.valid_to is not None else " (current)")
         who = f", observed by {f.observer}" if f.observer else ""
         body = f" [experience of {f.body}]" if f.scope == "body" else ""
