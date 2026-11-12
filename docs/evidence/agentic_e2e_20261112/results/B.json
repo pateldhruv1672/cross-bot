@@ -1,0 +1,583 @@
+{
+ "area": "B",
+ "evidence": "Neo4j :7701 namespaces test:e2e:b*, deployment filter, labelled MeasuredBody fakes",
+ "B1": {
+  "n": 13,
+  "visible": 13,
+  "observer_ok": 13,
+  "source_ok": 13,
+  "refresh_s": 0.01,
+  "facts": [
+   {
+    "fact": [
+     "mug_1",
+     "on",
+     "xarm_station"
+    ],
+    "visible": true,
+    "observer_ok": true,
+    "source_ok": true
+   },
+   {
+    "fact": [
+     "mug_2",
+     "held_by",
+     "xarm7_bimanual"
+    ],
+    "visible": true,
+    "observer_ok": true,
+    "source_ok": true
+   },
+   {
+    "fact": [
+     "guest_1",
+     "sitting_at",
+     "table_a"
+    ],
+    "visible": true,
+    "observer_ok": true,
+    "source_ok": true
+   },
+   {
+    "fact": [
+     "guest_2",
+     "sitting_at",
+     "table_a"
+    ],
+    "visible": true,
+    "observer_ok": true,
+    "source_ok": true
+   },
+   {
+    "fact": [
+     "guest_3",
+     "sitting_at",
+     "table_b"
+    ],
+    "visible": true,
+    "observer_ok": true,
+    "source_ok": true
+   },
+   {
+    "fact": [
+     "tray",
+     "on",
+     "xarm_station"
+    ],
+    "visible": true,
+    "observer_ok": true,
+    "source_ok": true
+   },
+   {
+    "fact": [
+     "go2",
+     "located_in",
+     "entrance"
+    ],
+    "visible": true,
+    "observer_ok": true,
+    "source_ok": true
+   },
+   {
+    "fact": [
+     "xarm7_bimanual",
+     "located_in",
+     "coffee_station"
+    ],
+    "visible": true,
+    "observer_ok": true,
+    "source_ok": true
+   },
+   {
+    "fact": [
+     "mug_3",
+     "on",
+     "xarm_station"
+    ],
+    "visible": true,
+    "observer_ok": true,
+    "source_ok": true
+   },
+   {
+    "fact": [
+     "side_door",
+     "open_state",
+     "closed"
+    ],
+    "visible": true,
+    "observer_ok": true,
+    "source_ok": true
+   },
+   {
+    "fact": [
+     "storage_door",
+     "locked",
+     true
+    ],
+    "visible": true,
+    "observer_ok": true,
+    "source_ok": true
+   },
+   {
+    "fact": [
+     "table_c",
+     "occupied_by",
+     "visitor_1"
+    ],
+    "visible": true,
+    "observer_ok": true,
+    "source_ok": true
+   },
+   {
+    "fact": [
+     "tray",
+     "pickable",
+     true
+    ],
+    "visible": true,
+    "observer_ok": true,
+    "source_ok": true
+   }
+  ]
+ },
+ "B2": {
+  "untrusted_sources": [
+   "privileged_sim",
+   "layout",
+   "unknown",
+   "None",
+   "promotion",
+   "user"
+  ],
+  "writes": 18,
+  "deployment_view_leaks": [],
+  "trusted_closed_or_replaced": [],
+  "guest_1_current_in_view": [
+   "table_a",
+   "perception"
+  ],
+  "mug_1_blocking_graph_location": [
+   [
+    "on",
+    "xarm_station",
+    "perception"
+   ],
+   [
+    "held_by",
+    "g1",
+    "user"
+   ]
+  ]
+ },
+ "B3": {
+  "future_fact_visible_before_its_time": false,
+  "future_fact_visible_after": true,
+  "late_fact_records": [
+   [
+    "xarm_station",
+    1794510079.713753,
+    null
+   ],
+   [
+    "table_b",
+    1794510049.8163612,
+    1794510079.713753
+   ]
+  ],
+  "late_fact_current": "xarm_station",
+  "late_stored_closed": true
+ },
+ "B3_stale": {
+  "history": [
+   [
+    "offer",
+    "xarm7_bimanual",
+    ""
+   ],
+   [
+    "claim",
+    "g1",
+    ""
+   ],
+   [
+    "release",
+    "g1",
+    "stale: sitting_at(guest_1, ?table) last confirmed 120 s ago by go2 (bound 60 s)"
+   ]
+  ],
+  "accepted": false,
+  "released_stale": true,
+  "locate_person_offered": 1,
+  "g1_calls": []
+ },
+ "B4": {
+  "runs": [
+   {
+    "seed": 200,
+    "mode": "deployment",
+    "rounds": 2,
+    "wall_s": 3.71,
+    "delivered": 1,
+    "requests": 1,
+    "tasks": [
+     {
+      "task": "deliver_tray-051761266bc4675b",
+      "kind": "deliver_tray",
+      "status": "completed",
+      "claimed_by": "g1",
+      "claimants": [
+       "g1"
+      ],
+      "actors": [
+       "g1"
+      ],
+      "double_claims": 0,
+      "orphan": false,
+      "reasons": [],
+      "one_owner": true
+     },
+     {
+      "task": "serve_coffee-ded842e5f5fd21f3",
+      "kind": "serve_coffee",
+      "status": "completed",
+      "claimed_by": "xarm7_bimanual",
+      "claimants": [
+       "xarm7_bimanual"
+      ],
+      "actors": [
+       "xarm7_bimanual"
+      ],
+      "double_claims": 0,
+      "orphan": false,
+      "reasons": [],
+      "one_owner": true
+     }
+    ],
+    "body_calls": {
+     "go2": [
+      "survey"
+     ],
+     "g1": [
+      "navigate_to",
+      "pick",
+      "carry",
+      "place"
+     ],
+     "xarm7_bimanual": [
+      "pick",
+      "place",
+      "press",
+      "pick",
+      "place",
+      "pick",
+      "place"
+     ]
+    },
+    "operator_transitions": [
+     "offer"
+    ],
+    "map_per_tick_max": {
+     "contradictory": 0,
+     "stale_observed": 0,
+     "stale_unobserved": 0,
+     "missing_observed": 0
+    },
+    "map_ticks": 6,
+    "map_first_bad": null,
+    "map_final": {
+     "contradictory": [],
+     "stale_observed": [],
+     "stale_unobserved": [],
+     "missing_observed": [],
+     "checked": 11
+    },
+    "mirror_vs_store": {
+     "mirror_current": 153,
+     "reloaded_current": 153,
+     "only_mirror": [],
+     "only_store": [],
+     "mismatch": 0
+    },
+    "journal_kinds": {
+     "go2": {
+      "online": 1,
+      "duty": 1
+     },
+     "g1": {
+      "online": 1,
+      "claimed": 1,
+      "accepted": 1,
+      "step": 3,
+      "completed": 1,
+      "published": 1
+     },
+     "xarm7_bimanual": {
+      "online": 1,
+      "claimed": 1,
+      "accepted": 1,
+      "step": 7,
+      "completed": 1,
+      "published": 1,
+      "offered": 1
+     }
+    },
+    "evidence_sources": {
+     "n": 6,
+     "by_source": {
+      "perception": 6
+     },
+     "untrusted": []
+    }
+   },
+   {
+    "seed": 201,
+    "mode": "deployment",
+    "rounds": 1,
+    "wall_s": 2.93,
+    "delivered": 1,
+    "requests": 1,
+    "tasks": [
+     {
+      "task": "deliver_tray-44768d4bb34a85e2",
+      "kind": "deliver_tray",
+      "status": "completed",
+      "claimed_by": "g1",
+      "claimants": [
+       "g1"
+      ],
+      "actors": [
+       "g1"
+      ],
+      "double_claims": 0,
+      "orphan": false,
+      "reasons": [],
+      "one_owner": true
+     },
+     {
+      "task": "serve_coffee-ace01a1b43e2b525",
+      "kind": "serve_coffee",
+      "status": "completed",
+      "claimed_by": "xarm7_bimanual",
+      "claimants": [
+       "xarm7_bimanual"
+      ],
+      "actors": [
+       "xarm7_bimanual"
+      ],
+      "double_claims": 0,
+      "orphan": false,
+      "reasons": [],
+      "one_owner": true
+     }
+    ],
+    "body_calls": {
+     "go2": [
+      "survey"
+     ],
+     "g1": [
+      "navigate_to",
+      "pick",
+      "carry",
+      "place"
+     ],
+     "xarm7_bimanual": [
+      "pick",
+      "place",
+      "press",
+      "pick",
+      "place",
+      "pick",
+      "place"
+     ]
+    },
+    "operator_transitions": [
+     "offer"
+    ],
+    "map_per_tick_max": {
+     "contradictory": 0,
+     "stale_observed": 0,
+     "stale_unobserved": 0,
+     "missing_observed": 0
+    },
+    "map_ticks": 3,
+    "map_first_bad": null,
+    "map_final": {
+     "contradictory": [],
+     "stale_observed": [],
+     "stale_unobserved": [],
+     "missing_observed": [],
+     "checked": 11
+    },
+    "mirror_vs_store": {
+     "mirror_current": 135,
+     "reloaded_current": 135,
+     "only_mirror": [],
+     "only_store": [],
+     "mismatch": 0
+    },
+    "journal_kinds": {
+     "go2": {
+      "online": 1,
+      "duty": 1
+     },
+     "g1": {
+      "online": 1,
+      "claimed": 1,
+      "accepted": 1,
+      "step": 3,
+      "completed": 1,
+      "published": 1
+     },
+     "xarm7_bimanual": {
+      "online": 1,
+      "claimed": 1,
+      "accepted": 1,
+      "step": 7,
+      "completed": 1,
+      "published": 1,
+      "offered": 1
+     }
+    },
+    "evidence_sources": {
+     "n": 6,
+     "by_source": {
+      "perception": 6
+     },
+     "untrusted": []
+    }
+   },
+   {
+    "seed": 202,
+    "mode": "deployment",
+    "rounds": 1,
+    "wall_s": 2.96,
+    "delivered": 1,
+    "requests": 1,
+    "tasks": [
+     {
+      "task": "deliver_tray-3811e3d08f4b690f",
+      "kind": "deliver_tray",
+      "status": "completed",
+      "claimed_by": "g1",
+      "claimants": [
+       "g1"
+      ],
+      "actors": [
+       "g1"
+      ],
+      "double_claims": 0,
+      "orphan": false,
+      "reasons": [],
+      "one_owner": true
+     },
+     {
+      "task": "serve_coffee-4b499658dcb5bdac",
+      "kind": "serve_coffee",
+      "status": "completed",
+      "claimed_by": "xarm7_bimanual",
+      "claimants": [
+       "xarm7_bimanual"
+      ],
+      "actors": [
+       "xarm7_bimanual"
+      ],
+      "double_claims": 0,
+      "orphan": false,
+      "reasons": [],
+      "one_owner": true
+     }
+    ],
+    "body_calls": {
+     "go2": [
+      "survey"
+     ],
+     "g1": [
+      "navigate_to",
+      "pick",
+      "carry",
+      "place"
+     ],
+     "xarm7_bimanual": [
+      "pick",
+      "place",
+      "press",
+      "pick",
+      "place",
+      "pick",
+      "place"
+     ]
+    },
+    "operator_transitions": [
+     "offer"
+    ],
+    "map_per_tick_max": {
+     "contradictory": 0,
+     "stale_observed": 0,
+     "stale_unobserved": 0,
+     "missing_observed": 0
+    },
+    "map_ticks": 3,
+    "map_first_bad": null,
+    "map_final": {
+     "contradictory": [],
+     "stale_observed": [],
+     "stale_unobserved": [],
+     "missing_observed": [],
+     "checked": 11
+    },
+    "mirror_vs_store": {
+     "mirror_current": 153,
+     "reloaded_current": 153,
+     "only_mirror": [],
+     "only_store": [],
+     "mismatch": 0
+    },
+    "journal_kinds": {
+     "go2": {
+      "online": 1,
+      "duty": 1
+     },
+     "g1": {
+      "online": 1,
+      "claimed": 1,
+      "accepted": 1,
+      "step": 3,
+      "completed": 1,
+      "published": 1
+     },
+     "xarm7_bimanual": {
+      "online": 1,
+      "claimed": 1,
+      "accepted": 1,
+      "step": 7,
+      "completed": 1,
+      "published": 1,
+      "offered": 1
+     }
+    },
+    "evidence_sources": {
+     "n": 6,
+     "by_source": {
+      "perception": 6
+     },
+     "untrusted": []
+    }
+   }
+  ],
+  "delivered": 3,
+  "n": 3,
+  "evidence_untrusted": 0
+ },
+ "B5": {
+  "refused": true,
+  "error": "deployment runtime refuses a privileged simulator backend (ground-truth state); use privileged_evaluation only for labelled protocol tests"
+ },
+ "_meta": {
+  "head": "e9a9cd7d5241b4e41f42ad38303bed1d3e86e265",
+  "dirty": 1,
+  "started": "2026-11-12T11:01:18-0800",
+  "wall_s": 21.4,
+  "label": "",
+  "neo4j": true
+ }
+}
