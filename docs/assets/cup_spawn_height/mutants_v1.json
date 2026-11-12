@@ -1,0 +1,161 @@
+{
+ "tool": "tools/datagen/mutants_spawn_height.py",
+ "repo_head": "2478bf43e71bbc6ad9a58219a57da58ceb965a90",
+ "target": "crossbot/datagen/spawn_height.py",
+ "tests": "tests/test_spawn_height.py",
+ "note": "real-asset tests skip in the detached worktree (gitignored D00154 asset); kills here come from synthetic/pxr/call-path tests",
+ "killed": 18,
+ "total": 18,
+ "results": {
+  "_baseline": {
+   "rc": 0,
+   "tail": [
+    "26 passed, 4 skipped in 1.51s"
+   ]
+  },
+  "M01_frame_base_z_ignored": {
+   "killed": true,
+   "rc": 1,
+   "first_failure": [
+    "tests/test_spawn_height.py::test_object_origin_offset_and_frame_base_z"
+   ],
+   "s": 1.0
+  },
+  "M02_extra_scale_ignored": {
+   "killed": true,
+   "rc": 1,
+   "first_failure": [
+    "tests/test_spawn_height.py::test_scale_applies_to_origin_offset"
+   ],
+   "s": 1.1
+  },
+  "M03_visual_meshes_as_colliders": {
+   "killed": true,
+   "rc": 1,
+   "first_failure": [
+    "tests/test_spawn_height.py::test_collision_shapes_world_transform_scale_and_filters"
+   ],
+   "s": 1.6
+  },
+  "M04_support_top_at_centre_only": {
+   "killed": true,
+   "rc": 1,
+   "first_failure": [
+    "tests/test_spawn_height.py::test_object_origin_offset_and_frame_base_z"
+   ],
+   "s": 1.0
+  },
+  "M05_no_clearance": {
+   "killed": true,
+   "rc": 1,
+   "first_failure": [
+    "tests/test_spawn_height.py::test_flat_box_support_exact_clearance"
+   ],
+   "s": 0.6
+  },
+  "M06_fixed_plus_5mm": {
+   "killed": true,
+   "rc": 1,
+   "first_failure": [
+    "tests/test_spawn_height.py::test_flat_box_support_exact_clearance"
+   ],
+   "s": 0.6
+  },
+  "M07_global_aabb_top": {
+   "killed": true,
+   "rc": 1,
+   "first_failure": [
+    "tests/test_spawn_height.py::test_rotated_station_and_scaled_cup[0-0-1.0]"
+   ],
+   "s": 0.7
+  },
+  "M08_object_yaw_ignored": {
+   "killed": true,
+   "rc": 1,
+   "first_failure": [
+    "tests/test_spawn_height.py::test_object_yaw_matters_for_asymmetric_footprint"
+   ],
+   "s": 1.9
+  },
+  "M09_world_transform_ignored": {
+   "killed": true,
+   "rc": 1,
+   "first_failure": [
+    "tests/test_spawn_height.py::test_collision_shapes_world_transform_scale_and_filters"
+   ],
+   "s": 1.7
+  },
+  "M10_flatness_unchecked": {
+   "killed": true,
+   "rc": 1,
+   "first_failure": [
+    "tests/test_spawn_height.py::test_inclined_plane_highest_point_and_reject_policy"
+   ],
+   "s": 1.1
+  },
+  "M11_final_overlap_unchecked": {
+   "killed": true,
+   "rc": 1,
+   "first_failure": [
+    "tests/test_spawn_height.py::test_overhead_collider_is_not_a_support_but_lateral_overlap_rejects"
+   ],
+   "s": 1.4
+  },
+  "M12_table_offset_not_removed": {
+   "killed": true,
+   "rc": 1,
+   "first_failure": [
+    "tests/test_spawn_height.py::test_collision_shapes_world_transform_scale_and_filters"
+   ],
+   "s": 1.7
+  },
+  "M13_support_rest_offset_ignored": {
+   "killed": true,
+   "rc": 1,
+   "first_failure": [
+    "tests/test_spawn_height.py::test_rest_offsets_reported_separately_from_geometric_gap"
+   ],
+   "s": 1.5
+  },
+  "M14_hook_moves_xy": {
+   "killed": true,
+   "rc": 1,
+   "first_failure": [
+    "tests/test_spawn_height.py::test_apply_hook_updates_only_under_spout_z"
+   ],
+   "s": 1.7
+  },
+  "M15_disabled_colliders_included": {
+   "killed": true,
+   "rc": 1,
+   "first_failure": [
+    "tests/test_spawn_height.py::test_collision_shapes_world_transform_scale_and_filters"
+   ],
+   "s": 1.7
+  },
+  "M16_overhang_allowed": {
+   "killed": true,
+   "rc": 1,
+   "first_failure": [
+    "tests/test_spawn_height.py::test_overhang_rejected"
+   ],
+   "s": 1.3
+  },
+  "M17_inclined_never_rejected": {
+   "killed": true,
+   "rc": 1,
+   "first_failure": [
+    "tests/test_spawn_height.py::test_inclined_plane_highest_point_and_reject_policy"
+   ],
+   "s": 1.2
+  },
+  "M18_non_support_lifted_onto": {
+   "killed": true,
+   "rc": 1,
+   "first_failure": [
+    "tests/test_spawn_height.py::test_overhead_collider_is_not_a_support_but_lateral_overlap_rejects"
+   ],
+   "s": 1.3
+  }
+ }
+}
