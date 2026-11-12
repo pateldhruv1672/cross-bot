@@ -180,6 +180,11 @@ class RobotAgent:
             entry = A.apply_analysis(self.local, res, self.m, a["action"], a.get("target"), t, r.get("force_n"), r.get("evidence"), source=src)
         else:
             entry = {"action": a["action"], "target": a.get("target"), "success": bool(r.get("success")), "failure_reason": r.get("failure_reason"), "t": t}
+        # outcome qualifiers the runtime's fallback/replay rules read from the history (e2e E1: they were dropped here, so
+        # an ambiguous primary still triggered the fallback and low confidence never did)
+        for k in ("ambiguous", "stale", "not_executed", "confidence", "cmd_id"):
+            if r.get(k) is not None and k not in entry:
+                entry[k] = r[k]
         for f in r.get("facts", []):                 # effects the body measured directly (e.g. object now on tray)
             # body-reported effects: privileged -> privileged_sim; else the result's own source, else interaction (the
             # body measured them while executing this robot's command)

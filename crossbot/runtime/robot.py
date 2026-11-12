@@ -545,17 +545,18 @@ class RobotRuntime:
             try:
                 out = self.llm_agent.run(goal, task_id=a["task"], max_steps=len(seq) + 2)
                 self.refresh()
+                esc = out.get("outcome") == "escalated"       # RetryGuard terminal outcome (e2e E1: was never seen)
                 if H.effects_hold(self.mem(), self.catalog, skill, params, self.me, block_g=self.canvas.g)[0]:
-                    return {"agent": "llm", "history": out.get("history", [])}
+                    return {"agent": "llm", "history": out.get("history", []), "escalated": esc}
                 self.note("llm_unverified", task=a["task"], skill=skill, reason="effects not verified; no automatic pinned replay")
-                return {"agent": "llm", "history": out.get("history", [])}
+                return {"agent": "llm", "history": out.get("history", []), "escalated": esc}
             except Exception as e:
                 why = f"{type(e).__name__}: {str(e)[:200]}"
                 self.note("llm_error", task=a["task"], skill=skill, reason=why)
                 return {"agent": "llm", "history": [{"success": False, "failure_reason": why}]}
         self.pinned.q = [{"step": i + 1, **x} for i, x in enumerate(seq)]
         out = self.agent.run(f"{label}: " + "; ".join(f"{x['action']}({x['target']})" for x in seq), task_id=a["task"], max_steps=len(seq) + 1)
-        return {"agent": "pinned", "history": out.get("history", [])}
+        return {"agent": "pinned", "history": out.get("history", []), "escalated": out.get("outcome") == "escalated"}
 
     def gate_for(self, a, k):
         def gate(step):
@@ -717,7 +718,7 @@ class RobotRuntime:
 
     def fallback_trigger(self, result: Dict[str, Any], verified: bool, elapsed_s: float) -> Optional[str]:
         h = result.get("history") or []
-        if any(x.get("escalated") or "escalated" in str(x.get("failure_reason", "")) for x in h):
+        if result.get("escalated") or any(x.get("escalated") or "escalated" in str(x.get("failure_reason", "")) for x in h):
             return "escalation"
         if elapsed_s > self.step_timeout_s:
             return "timeout"
