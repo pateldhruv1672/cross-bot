@@ -57,6 +57,23 @@ class ArmController:
         p = np.asarray(p.numpy()).ravel(); o = np.asarray(o.numpy()).ravel()
         return p + qrot(o, TCP_IN_GRIPPER_BASE), o, p
 
+    def solve(self, pos_target, quat_target, rot_weight=0.6):
+        """One DLS step from the current state; returns the joint target without applying it."""
+        tcp, quat, base = self.tcp_pose()
+        J = np.asarray(self.a.get_jacobian_matrices().numpy())[0, self.link_row][:, self.arm_idx]
+        r = tcp - base
+        Jv = J[:3] - skew(r) @ J[3:]
+        Jt = np.vstack([Jv, J[3:] * rot_weight])
+        e = np.r_[pos_target - tcp, quat_err(quat_target, quat) * rot_weight]
+        dq = Jt.T @ np.linalg.solve(Jt @ Jt.T + self.lam ** 2 * np.eye(6), e)
+        n = np.abs(dq).max()
+        if n > self.max_step: dq *= self.max_step / n
+        return np.clip(self.q()[self.arm_idx] + dq, self.lo, self.hi)
+
+    def apply(self, arm_target, grip_drive):
+        self.a.set_dof_position_targets(np.asarray(arm_target, float)[None, :], dof_indices=self.arm_idx)
+        self.a.set_dof_position_targets(np.array([[float(grip_drive)]]), dof_indices=self.grip_idx)
+
     def step(self, pos_target, quat_target, rot_weight=0.6):
         tcp, quat, base = self.tcp_pose()
         J = np.asarray(self.a.get_jacobian_matrices().numpy())[0, self.link_row][:, self.arm_idx]

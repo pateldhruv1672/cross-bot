@@ -33,6 +33,10 @@ ap.add_argument('--open-loop', type=int, default=8)
 ap.add_argument('--arm', default='left', choices=['left', 'right'])
 ap.add_argument('--exterior', default='bird_eye')
 ap.add_argument('--label', default='')
+ap.add_argument('--blocking-camera', action='store_true', help='old behaviour: process depth on the render thread (for comparison)')
+ap.add_argument('--no-interp', action='store_true', help='old behaviour: jump to each control target instead of interpolating per physics update')
+ap.add_argument('--realtime', action='store_true', help='pace updates to wall-clock real time when the machine is faster than real time')
+ap.add_argument('--camera-workers', type=int, default=3)
 a, _ = ap.parse_known_args()
 
 from isaacsim import SimulationApp
@@ -91,9 +95,18 @@ def snapshot():
         s['gripper_base'][side] = T_of(f'{arms[side]}/gripper/xarm_gripper_base_link', cache)
     return s
 
-HIST = []
+HIST = []; UPD_T = []
 def update():
     app.update(); HIST.append(snapshot()); del HIST[:-8]
+    now = time.perf_counter()
+    if a.realtime and UPD_T and now - UPD_T[-1] < DT: time.sleep(DT - (now - UPD_T[-1])); now = time.perf_counter()
+    UPD_T.append(now); del UPD_T[:-600]
+
+def frame_timing():
+    if len(UPD_T) < 3: return None
+    iv = np.diff(np.array(UPD_T)) * 1000
+    return {'update_interval_ms_median': round(float(np.median(iv)), 1), 'p95': round(float(np.percentile(iv, 95)), 1), 'max': round(float(iv.max()), 1),
+            'viewport_fps': round(1000 / float(np.mean(iv)), 1), 'realtime_factor': round(DT * 1000 / float(np.mean(iv)), 3)}
 
 def rendered_state():
     return HIST[-1 - a.render_lag] if len(HIST) > a.render_lag else HIST[0]
@@ -220,47 +233,80 @@ def cam_to_gripper(st, side, cam):
 # ---------------- main loop ----------------
 keep = True
 signal.signal(signal.SIGTERM, lambda *_: globals().update(keep=False))
-def read_frames():
-    fr = {n: r.read() for n, r in rigs.items()}
-    return None if any(v is None for v in fr.values()) else fr
+from concurrent.futures import ThreadPoolExecutor
+from collections import deque
+POOL = ThreadPoolExecutor(max_workers=max(1, a.camera_workers))
+def fetch_frames():
+    raw = {n: r.fetch() for n, r in rigs.items()}
+    return None if any(v is None for v in raw.values()) else raw
 
 def run_episode(ep_idx):
     global keep
     rec = Recorder(a.label) if a.record else None
     if rec: STATUS['recording'] = rec.name
     chunk, k_in_chunk = None, 0; t_start = tl.get_current_time(); step = 0; last_preview = -1e9; lat = []; tcheck = []
+    q_from = {s: c.q()[c.arm_idx].copy() for s, c in ctl.items()}; q_to = {s: v.copy() for s, v in q_from.items()}
+    g_from = {s: c.grip_cmd for s, c in ctl.items()}; g_to = dict(g_from)
+    pending = deque()
+
+    def finish(item, block):
+        """Hand a processed frame set to recorder / previews / checks, in order."""
+        st, futs, action, extra, preview, stp = item
+        if not block and not all(f.done() for f in futs.values()): return False
+        frames = {n: f.result() for n, f in futs.items()}
+        if stp % 15 == 0:
+            chk = {}
+            for n, f in frames.items():
+                z = f['depth_mm'][H // 2, W // 2] * 1e-3
+                if z > 0:
+                    pr = st['cams'][n]['depth'] @ np.array([0, 0, z, 1.0])
+                    chk[n] = {'render_pose_xyz': [round(float(v), 4) for v in pr[:3]]}
+            STATUS['centre_pixel_check'] = chk
+            STATUS['valid_depth'] = {n: round(float((f['depth_mm'] > 0).mean()), 3) for n, f in frames.items()}
+        publish_state(st, frames, preview)
+        if rec: rec.add(st, frames, action, extra)
+        return True
+
     while keep and app.is_running():
-        for _ in range(UPDATES_PER_CONTROL): update()
-        frames = read_frames()
-        if frames is None: continue
+        # 1. advance physics, moving every joint target smoothly toward this control step's goal (every physics update)
+        N = UPDATES_PER_CONTROL
+        for k in range(1, N + 1):
+            w = 1.0 if a.no_interp else k / N
+            for s_, c in ctl.items(): c.apply(q_from[s_] + (q_to[s_] - q_from[s_]) * w, g_from[s_] + (g_to[s_] - g_from[s_]) * w)
+            update()
+        q_from = {s_: v.copy() for s_, v in q_to.items()}; g_from = dict(g_to)
+        # 2. grab the rendered frames (fast); depth processing goes to worker threads
+        raw = fetch_frames()
+        if raw is None: continue
         st = rendered_state(); t = st['sim_time'] - t_start
-        # commands from ROS (e.g. from the Spark): {"cmd":"move","arm":"left","pos":[x,y,z]} / {"cmd":"grip","arm":"left","value":0..1} / {"cmd":"stop"}
         while not COMMANDS.empty():
             try:
                 c = json.loads(COMMANDS.get_nowait()); STATUS['last_command'] = c
                 if c.get('cmd') == 'stop': keep = False
-                if c.get('cmd') == 'grip': ctl[c['arm']].grip_cmd = C.GRIPPER_CLOSED * float(c['value'])
+                if c.get('cmd') == 'grip': STATUS.setdefault('grip_override', {})[c['arm']] = C.GRIPPER_CLOSED * float(c['value'])
                 if c.get('cmd') == 'move': STATUS.setdefault('targets', {})[c['arm']] = list(map(float, c['pos']))
             except Exception as e: STATUS['command_error'] = repr(e)
+        # 3. next control goal
         action, extra = None, {}
         if a.mode == 'demo':
             top = scene.SETUP['table']['top_height']
             tg = {'left': np.array([-0.16 + 0.07 * math.sin(0.35 * t), -0.02 + 0.08 * math.cos(0.35 * t), top + 0.16 + 0.05 * math.sin(0.7 * t)]),
                   'right': np.array([0.16 - 0.07 * math.sin(0.35 * t + 1.0), -0.02 + 0.08 * math.cos(0.35 * t + 1.0), top + 0.16 + 0.05 * math.sin(0.7 * t + 1.0)])}
-            for s, p in STATUS.get('targets', {}).items(): tg[s] = np.array(p)
-            grip = C.GRIPPER_OPEN if int(t / 6) % 2 == 0 else C.GRIPPER_CLOSED
+            for s_, p in STATUS.get('targets', {}).items(): tg[s_] = np.array(p)
+            phase = (t % 12.0); ramp = min(max((phase - 6.0), 0.0), 1.0) if phase < 11.0 else max(0.0, 12.0 - phase)
             cmd = {}
-            for s in ctl:
-                if 'last_command' not in STATUS or STATUS['last_command'].get('cmd') != 'grip': ctl[s].grip_cmd = grip
-                q_t, _, _ = ctl[s].step(tg[s], C.down_quat(0.0)); cmd[s] = {'arm_q_target': q_t.tolist(), 'gripper_drive': ctl[s].grip_cmd, 'tcp_target': tg[s].tolist()}
-            action = {'type': 'dls_cartesian', **cmd}
+            for s_ in ctl:
+                q_to[s_] = ctl[s_].solve(tg[s_], C.down_quat(0.0))
+                g_to[s_] = STATUS.get('grip_override', {}).get(s_, C.GRIPPER_CLOSED * ramp)
+                cmd[s_] = {'arm_q_target': q_to[s_].tolist(), 'gripper_drive': g_to[s_], 'tcp_target': tg[s_].tolist()}
+            action = {'type': 'dls_cartesian', 'interpolated_over_updates': 1 if a.no_interp else N, **cmd}
         elif a.mode == 'policy':
             side = a.arm
             if chunk is None or k_in_chunk >= a.open_loop:
                 q = st['q'][side]; arm_q = q[ctl[side].arm_idx]; g = float(np.clip(q[ctl[side].grip_idx[0]] / C.GRIPPER_CLOSED, 0, 1))
                 kc = K['color']; s_ = 180.0 / H
-                req = {'observation/exterior_image_1_left': resize_no_pad(frames[a.exterior]['rgb'], 180, 320),
-                       'observation/wrist_image': resize_no_pad(frames[f'{side}_wrist']['rgb'], 180, 320),
+                req = {'observation/exterior_image_1_left': resize_no_pad(raw[a.exterior]['rgb'], 180, 320),
+                       'observation/wrist_image': resize_no_pad(raw[f'{side}_wrist']['rgb'], 180, 320),
                        'observation/joint_position': arm_q.astype(np.float64), 'observation/gripper_position': np.array([g], np.float64),
                        'observation/camera_intrinsic': np.array([kc['fx'] * s_, kc['fy'] * s_, kc['cx'] * s_, kc['cy'] * s_], np.float64),
                        'observation/wrist_extrinsic_cam_to_gripper': cam_to_gripper(st, side, f'{side}_wrist').astype(np.float64),
@@ -270,34 +316,30 @@ def run_episode(ep_idx):
                 STATUS['last_inference_s'] = round(lat[-1], 3); STATUS['chunk_shape'] = list(chunk.shape)
                 extra['inference_s'] = lat[-1]; extra['cam_to_gripper_sent'] = req['observation/wrist_extrinsic_cam_to_gripper'].tolist()
             act = chunk[k_in_chunk]; k_in_chunk += 1
-            target = np.clip(act[:7], ctl[side].lo, ctl[side].hi)
-            ctl[side].a.set_dof_position_targets(target[None, :], dof_indices=ctl[side].arm_idx)
-            ctl[side].grip_cmd = C.GRIPPER_CLOSED * float(np.clip(act[7], 0, 1))
-            ctl[side].a.set_dof_position_targets(np.array([[ctl[side].grip_cmd]]), dof_indices=ctl[side].grip_idx)
-            action = {'type': 'cloak_joint_position', 'arm': side, 'raw': act.tolist(), 'arm_q_target': target.tolist(), 'gripper_drive': ctl[side].grip_cmd, 'chunk_index': k_in_chunk - 1}
-        # TF/depth consistency: centre depth pixel of each camera back-projected with the RENDER-TIME pose vs the CURRENT pose
-        if step % 15 == 0:
-            cur = HIST[-1]; chk = {}
-            for n, f in frames.items():
-                z = f['depth_mm'][H // 2, W // 2] * 1e-3
-                if z > 0:
-                    pr = st['cams'][n]['depth'] @ np.array([0, 0, z, 1.0]); pc = cur['cams'][n]['depth'] @ np.array([0, 0, z, 1.0])
-                    chk[n] = {'render_pose_xyz': [round(float(v), 4) for v in pr[:3]], 'current_pose_xyz': [round(float(v), 4) for v in pc[:3]],
-                              'pose_disagreement_mm': round(float(np.linalg.norm(pr[:3] - pc[:3]) * 1000), 2)}
-            STATUS['centre_pixel_check'] = chk
+            q_to[side] = np.clip(act[:7], ctl[side].lo, ctl[side].hi); g_to[side] = C.GRIPPER_CLOSED * float(np.clip(act[7], 0, 1))
+            action = {'type': 'cloak_joint_position', 'arm': side, 'raw': act.tolist(), 'arm_q_target': q_to[side].tolist(), 'gripper_drive': g_to[side],
+                      'chunk_index': k_in_chunk - 1, 'interpolated_over_updates': 1 if a.no_interp else N}
+        # 4. depth processing off the render thread (or inline with --blocking-camera)
         preview = (st['sim_time'] - last_preview) >= 1.0 / max(a.preview_hz, 1e-3)
         if preview: last_preview = st['sim_time']
-        publish_state(st, frames, preview)
+        futs = {n: POOL.submit(rigs[n].process, raw[n]) for n in rigs}
+        pending.append((st, futs, action, extra, preview, step))
+        if a.blocking_camera:
+            while pending: finish(pending.popleft(), True)
+        else:
+            while pending and finish(pending[0], False): pending.popleft()
+            while len(pending) > 6: finish(pending.popleft(), True)
         if ros is not None: rclpy.spin_once(ros, timeout_sec=0.0)
-        if rec: rec.add(st, frames, action, extra)
         step += 1; tcheck.append(time.time())
         if step % 15 == 0:
             tcheck = tcheck[-46:]
             STATUS.update({'episode': ep_idx, 'step': step, 'sim_time': round(st['sim_time'], 3), 'wall_steps_per_s': round((len(tcheck) - 1) / max(tcheck[-1] - tcheck[0], 1e-6), 2),
-                           'valid_depth': {n: round(float((f['depth_mm'] > 0).mean()), 3) for n, f in frames.items()}, 'updated': time.time(),
-                           'inference_s_median': round(float(np.median(lat)), 3) if lat else None})
+                           'frame_timing': frame_timing(), 'camera_backlog': len(pending), 'blocking_camera': a.blocking_camera, 'interp': not a.no_interp,
+                           'updated': time.time(), 'inference_s_median': round(float(np.median(lat)), 3) if lat else None})
             publish_status(); log('STATUS ' + json.dumps(STATUS))
         if a.seconds and t >= a.seconds: break
+    while pending: finish(pending.popleft(), True)
+    STATUS['frame_timing_episode'] = frame_timing()
     out = None
     if rec:
         out = rec.close('completed' if keep else 'stopped'); STATUS['last_episode'] = {'name': rec.name, 'frames': out['frames'], 'bytes': out['total_bytes'], 'dir': str(rec.dir)}

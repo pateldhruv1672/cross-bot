@@ -1,7 +1,7 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """Spark-side ROS 2 check against the laptop simulator: measures topic rates/ages over Tailscale, decodes a preview
 JPEG, reads /sim/status, and (with --command) sends a /sim/command and waits for the laptop to acknowledge it.
-Run after `source bridge/spark/ros_env.sh`. Prints one JSON object."""
+Run after `source bridge/spark/ros_env.sh` with /usr/bin/python3 (ROS Jazzy rclpy; not Miniforge). Prints one JSON object."""
 import argparse, io, json, time
 import rclpy
 from rclpy.qos import qos_profile_sensor_data, QoSProfile, ReliabilityPolicy

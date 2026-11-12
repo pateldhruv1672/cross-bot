@@ -41,8 +41,8 @@ class D435iRig:
             self.sensors[name] = CameraSensor(cam, resolution=(H, W), annotators=ann)
         self.model = DepthObservationModel(PROFILE, seed=seed) if 'seed' in DepthObservationModel.__init__.__code__.co_varnames else DepthObservationModel(PROFILE)
 
-    def read(self, mode='documented'):
-        """Returns dict with rgb (H,W,3 uint8), depth_mm (observation, depth frame), aligned_mm (colour frame), truth_m (clean, depth frame), or None if not ready."""
+    def fetch(self):
+        """Fast (a few ms): copy the rendered RGB and the two clean depth images out of the sensors. None if not ready."""
         rg, _ = self.sensors['color'].get_data('rgb')
         zd, _ = self.sensors['depth'].get_data('distance_to_image_plane')
         zr, _ = self.sensors['right'].get_data('distance_to_image_plane')
@@ -51,8 +51,16 @@ class D435iRig:
         rgb = np.ascontiguousarray(np.array(rg.numpy()[..., :3], dtype=np.uint8))
         if rgb.shape != (H, W, 3):
             return None
-        truth = np.array(zd.numpy(), dtype=np.float32).reshape(H, W)
-        right = np.array(zr.numpy(), dtype=np.float32).reshape(H, W)
+        return {'rgb': rgb, 'truth': np.array(zd.numpy(), dtype=np.float32).reshape(H, W), 'right': np.array(zr.numpy(), dtype=np.float32).reshape(H, W)}
+
+    def read(self, mode='documented'):
+        """Returns dict with rgb (H,W,3 uint8), depth_mm (observation, depth frame), aligned_mm (colour frame), truth_m (clean, depth frame), or None if not ready."""
+        raw = self.fetch()
+        return None if raw is None else self.process(raw, mode)
+
+    def process(self, raw, mode='documented'):
+        """Slow part (D435i observation model + alignment): safe to run off the render thread on fetched arrays."""
+        rgb, truth, right = raw['rgb'], raw['truth'], raw['right']
         depth, diag = self.model.observe(truth, right, mode=mode)
         depth = np.ascontiguousarray(depth.astype(np.uint16))
         aligned = align_depth_mm(depth, W, H, _kd, _kc, PROFILE['rgb_to_depth_offset_m'])

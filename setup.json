@@ -16,18 +16,18 @@
     -0.5,
     0.25
    ],
-   "pedestal_height": 0.3,
+   "pedestal_height": 0.0,
    "yaw_deg": -60.0,
-   "source": "placeholder from photo; reach-limited so both arms share a central workspace"
+   "source": "placeholder from photo; reach-limited so both arms share a central workspace; pedestal removed (user 2026-11-11: real setup has no pedestals, arm bases sit directly on the table top)"
   },
   "right": {
    "base_xy": [
     0.5,
     0.25
    ],
-   "pedestal_height": 0.3,
+   "pedestal_height": 0.0,
    "yaw_deg": -120.0,
-   "source": "placeholder mirror of left"
+   "source": "placeholder mirror of left; pedestal removed (user 2026-11-11: real setup has no pedestals, arm bases sit directly on the table top)"
   }
  },
  "home_joints_deg": [

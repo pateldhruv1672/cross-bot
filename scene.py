@@ -62,10 +62,11 @@ def build(stage):
              (sx * (t['size'][0] / 2 - 0.06), sy * (t['size'][1] / 2 - 0.06), (top - t['size'][2]) / 2), (0.25, 0.25, 0.27))
     arms = {}
     for side, cfg in SETUP['arms'].items():
-        bx, by = cfg['base_xy']; ph = cfg['pedestal_height']
-        ped = UsdGeom.Cylinder.Define(stage, f'/World/{side}_pedestal'); ped.CreateRadiusAttr(0.075); ped.CreateHeightAttr(ph)
-        UsdGeom.XformCommonAPI(ped).SetTranslate(Gf.Vec3d(bx, by, top + ph / 2)); ped.CreateDisplayColorAttr([Gf.Vec3f(0.75, 0.76, 0.78)])
-        UsdPhysics.CollisionAPI.Apply(ped.GetPrim())
+        bx, by = cfg['base_xy']; ph = float(cfg.get('pedestal_height', 0.0))
+        if ph > 0:   # optional riser; the real bench has none (arm bases on the table top)
+            ped = UsdGeom.Cylinder.Define(stage, f'/World/{side}_pedestal'); ped.CreateRadiusAttr(0.075); ped.CreateHeightAttr(ph)
+            UsdGeom.XformCommonAPI(ped).SetTranslate(Gf.Vec3d(bx, by, top + ph / 2)); ped.CreateDisplayColorAttr([Gf.Vec3f(0.75, 0.76, 0.78)])
+            UsdPhysics.CollisionAPI.Apply(ped.GetPrim())
         arm = stage.DefinePrim(f'/World/{side}', 'Xform')
         arm.GetReferences().AddReference(ARM_USD)
         xf = UsdGeom.Xformable(arm); xf.ClearXformOpOrder()
