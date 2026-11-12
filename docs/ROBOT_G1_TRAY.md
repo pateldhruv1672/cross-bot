@@ -1607,3 +1607,50 @@ See `DEV32_PROTOCOL_PROPOSAL.md`.
 - **Seed ledger:** seeds 0-24 have been used; 3-14 are spent held-out seeds.
 - **Stage A:** a training re-check on seeds 0-2 and 15-24, with a pre-stated gate.
 - **Stage B:** pre-registered held-out seeds **25-34**, one batch, evaluator v3.
+
+
+## dev32 Stage A (training re-check): gate FAILED on G3, so Stage B was not run
+Pre-registered in [dev32_stageA/PREREGISTRATION.md](assets/g1_tray/dev32_stageA/PREREGISTRATION.md): prereg `c8417a8`, code `559f0ee`, gate script frozen.
+- **Run:** seeds 0-2 and 15-24, with the new defaults and `--place-bias-x 0.014` (a simulation calibration constant).
+- **Resources:** slot claimed and released; 20 GiB cap, no swap.
+
+| gate | result |
+|---|---|
+| G1: 0 startup refusals | **pass** (0/13; seed 20 now spawns validly) |
+| G2: grasp check on every seed | **pass** (13/13) |
+| G3: placement x median within ±7 mm | **FAIL: 10.1 mm** |
+
+**For information only (not part of the gate):**
+- Release 11/13, full 11/13. Placement is inside ±20 mm on 13/13 (x 6.0 to 18.2 mm).
+- Spill 0.915-0.970.
+- Exact foot lift ≤ 0.01 mm and slip ≤ 0.05 mm on the 11 seeds that squatted.
+- Release failures:
+  - seed 16: squat drift 10.1 mm (limit 10);
+  - seed 20: unload IK error 2.28 mm (limit 2).
+
+**Post-hoc, not acted on:**
+- The 14 mm stop offset moved the x median from 14.0 to 10.1 mm, not to about 0 as the linear replay predicted.
+- Final x falls as the walk-stop arrival error rises:
+  - seeds that stopped 15-19 mm short end at +15 to +18 mm;
+  - seeds that arrived +6 to +10 mm end at +6 to +8 mm.
+- The arm shift absorbs only part of the arrival error, and the arrival spread grew.
+- The cup physics also changed with the collider strip.
+
+Per instruction: no adjustment, no rerun, and **Stage B (seeds 25-34) was not run**. Those seeds remain unused.
+
+![Stage A placement](assets/g1_tray/dev32_stageA/placement.png)
+
+Two panels:
+- **Left:** all 13 placements are inside the ±20 mm box. The x median line at 10.1 mm sits outside the ±7 mm G3 band.
+- **Right:** final x against walk-stop arrival error, showing the negative trend.
+
+**One-robot legacy-collider diagnostic (seed 20):** the outcome was as pre-stated.
+- The settle check reported `SCENE_INVALID` at the first tick:
+  - the tray moved 17.6 mm;
+  - the mug with the penetrating handle moved 94.3 mm, rose 25.3 mm and tilted 75°;
+  - the other cups moved 8.8-19.4 mm.
+- The phase was `scene_invalid` at 2.0 s, and the base command stayed 0 throughout: no approach and no grasp.
+- The pelvis settle drift (65.9 mm) equals the normal settle drift of every Stage A robot (59.7-66.7 mm).
+- This confirms the cause end to end: the legacy collider reproduces the ejection, the strip removes it, and the check refuses before any task motion.
+
+Evidence: `docs/assets/g1_tray/dev32_stageA/` (`gate.json`, `evaluation_v3.json`, `result.json`, `summary.json`, `diag_legacy_seed20_summary.json`, `placement.png`).
