@@ -161,7 +161,7 @@ Pins live in `crossbot/robots/go2/candidates.py` (`CANDIDATES`). rl_sar's three 
 | PD / torque limit | kp 20, kd 0.5, 23.5 N·m | kp 40, kd 1, 33.5 N·m |
 | Timing | 200 Hz physics, decimation 4 (50 Hz) | same |
 
-**Parity:** the C++ bridge and the Python re-implementation (`RlSar`) differ by at most 9.1e-6 rad in joint targets (robot_lab) and 7.2e-7 rad (HIMLoco) over 200 random LowState frames (`rl_sar_bridge/parity_check.py`). The benchmark checks came out the same with either runtime.
+**Parity:** the C++ bridge and the Python re-implementation (`RlSar`) differ by at most 9.1e-6 rad in joint targets (robot_lab) and 7.2e-7 rad (HIMLoco) over 200 random LowState frames (`rl_sar_bridge/parity_check.py`). This is frame-by-frame numerical parity on CPU; it does not make the closed-loop benchmark outcomes identical. In the paired headless runs (`results.json`, runs with suffix `_py`), the nominal headline checks match, but two of the six paired rl_sar conditions differ: HIMLoco `sensors` stand fails with the C++ bridge (heading −15.4°) and passes with Python (−14.7°), and robot_lab `stress` left turn passes with C++ and fails with Python. Both are marginal checks. No candidate passes all checks with either runtime, and the default is unchanged.
 
 ### Benchmark (pre-declared checks, Isaac Lab 3.0.0-beta2 Go2 on Isaac Sim 6.0.1, DGX Spark)
 
@@ -189,7 +189,7 @@ Steady-state numbers, `nominal` condition (seed 1; full data for all 22 runs in 
 | rl_sar_robot_lab | **0.23 (48°)** | 0.51 | **does not settle (wz 0.15)** | 0.64 (141°) | **−0.66 (−150°)** | 3/6 |
 | rl_sar_himloco | 0.03 (9°) | 0.49 | 0.12 s | **0.006 (17°)** | **−0.21 (−59°)** | 4/6 |
 
-- **Sensors and stress conditions:** the same pass/fail pattern for every candidate, with one exception: HIMLoco's stand fails under `sensors` (−15° heading). No falls in any run. Peak torque reached the candidate limit for HIMLoco (33.5 N·m) and robot_lab (23.5 N·m).
+- **Sensors and stress conditions** (rl_sar through the C++ bridge, as in the table): the same pass/fail pattern for every candidate, with one exception: HIMLoco's stand fails under `sensors` (−15° heading). No falls in any run. Peak torque reached the candidate limit for HIMLoco (33.5 N·m) and robot_lab (23.5 N·m).
 - **Diagnostic, not a contract change:** robot_lab with kp 25 (robot_lab's current training actuator) passes the right turn (−0.64 rad/s), but still drifts at zero command (0.17–0.20 rad/s).
 
 Visible Isaac runs, `sensors` condition, Isaac viewport captured at the end of each phase:
