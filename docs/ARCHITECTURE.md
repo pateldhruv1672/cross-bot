@@ -209,3 +209,38 @@ protocol evidence only. Live model reliability and physical adapter integration 
   closed outside a documented skew bound. No event-free lease renew API is added in this PR.
 
 Full suite on `3f08aa9`, isolated `crossbot-neo4j-test-arch:7689`: **319 passed, 3 skipped**.
+
+
+### Symbolic region navigation (coordinator-accepted scope, 2026-11-12)
+
+`SymbolicWorld.approach_pose` and `navigate_to` accept an authored layout **region** id. This is privileged simulator
+data, used only by the symbolic protocol backend. Entity ids take precedence over a region of the same name; a region
+without waypoints uses its rectangle centre, which is **not** checked against furniture (symbolic-only limitation).
+In deployment, region goals must come from memory / SLAM-map places, never from authored regions, and the deployment
+navigation path must not call `SymbolicWorld.approach_pose`. Tests: `test_region_navigation_matches_world_execution_contract`,
+`test_symbolic_entity_navigation_preserved_and_unknown_region_rejected`,
+`test_entity_takes_precedence_over_same_named_region_and_region_without_waypoints_uses_rect_centre`.
+
+
+### Safety and fallback review fixes (2026-11-12, round 2)
+
+* **Actuation notes.** Before every command the runtime publishes progress with note `actuation:<cmd_id> <action> <target>`,
+  so a later claimant's `prior_actuation`/`takeover_check` sees what may have moved (`test_actuation_note_lets_a_later_claimant_see_prior_actuation`).
+* **Stop inside the lease.** Fence margin 3 s, ActuatorGate stop-ack timeout 1 s, so the stop is acknowledged before the lease can expire.
+* **Measured after the action.** Post-fallback verification requires an observation `stamp` in the adapter's sensor clock
+  (`body.now()`) that is not earlier than the fallback end. A missing clock or older stamp is ambiguous
+  (`test_cached_observation_from_before_fallback_does_not_verify`). Protocol tests use the symbolic world clock, labelled
+  `privileged_evaluation` only.
+* **Negations need observed absence.** A negated effect counts only if the fresh observation saw its subject (for example the
+  object seen elsewhere); otherwise it is unverified (`test_negated_effect_needs_the_subject_to_be_observed`).
+* **Unacknowledged stop.** Records `stop_acked=false`, publishes `operator_alert`, and the robot refuses new claims and duties
+  until an operator calls `resolve_block` (`test_unacknowledged_stop_after_claim_loss_blocks_new_work_and_alerts`).
+* **Observation failure after fallback** is ambiguous: stop, local ambiguous record, no transition
+  (`test_post_fallback_observation_error_is_ambiguous_without_transition`).
+* **Restart without backend readiness** blocks the robot with an alert instead of exiting
+  (`test_restart_without_backend_readiness_blocks_instead_of_exiting`).
+* Readiness now also requires `ambiguous_outcome_reconciliation`, matching the five names of `crossbot.body_contract/v1` (PR #57).
+
+Known, not fixed here: prior actuation is rejected even when the effect is already done, so such a task can be
+claimed and rejected repeatedly until an operator reconciles it; `RetryGuard` does not wrap fallback commands;
+`ActuatorGate.mark_reconciled` (PR #57) will replace per-command re-verification after #57 merges.

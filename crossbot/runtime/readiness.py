@@ -3,7 +3,8 @@ Adapters declare capabilities only after their contract tests pass. Missing decl
 """
 from collections.abc import Mapping
 
-REQUIRED = frozenset({"single_actuator_owner", "safe_stop_ack", "session_fencing", "observe_full"})
+REQUIRED = frozenset({"single_actuator_owner", "safe_stop_ack", "session_fencing", "observe_full",
+                      "ambiguous_outcome_reconciliation"})   # same names as crossbot.body_contract/v1 (PR #57)
 
 class BackendNotReady(ValueError):
     pass

@@ -218,7 +218,10 @@ class SymbolicWorld:
         return [d for d in doors if d == "<unreachable>" or not self.facts.holds(d, "door_state", "open")]
 
     def approach_pose(self, rid: str, target: str) -> Tuple[float, float, float]:
-        if target in self.regions and target not in self.E:          # places published to memory are navigable regions
+        # PRIVILEGED, symbolic only: self.regions are AUTHORED layout regions. Entity ids take precedence; a region with
+        # no waypoints uses its rect centre (not checked against furniture). Deployment navigation must take region goals
+        # from memory / SLAM-map places and must never call SymbolicWorld.approach_pose.
+        if target in self.regions and target not in self.E:
             reg = self.regions[target]
             wps = list(getattr(reg, "waypoints", None) or [])
             x, y = (wps[0][0], wps[0][1]) if wps else ((reg.rect[0] + reg.rect[2]) / 2, (reg.rect[1] + reg.rect[3]) / 2)

@@ -22,7 +22,12 @@ class Crash(Exception):
 
 class Body:
     contract = {"backend": "symbolic_world_in_process", "privileged": True, "purpose": "protocol tests only",
-                "capabilities": ["single_actuator_owner", "safe_stop_ack", "session_fencing", "observe_full"]}
+                "capabilities": ["single_actuator_owner", "safe_stop_ack", "session_fencing", "observe_full",
+                                 "ambiguous_outcome_reconciliation"],
+                "clock": "symbolic_world_t (privileged_evaluation only)"}
+
+    def now(self):
+        return self.w.t
 
     def safe_stop(self):
         return True  # in-process protocol fixture has no running motors
@@ -34,7 +39,7 @@ class Body:
         return self.w.observe(self.r)
 
     def observe_full(self):
-        return self.w.observe(self.r, delta=False)
+        return {**self.w.observe(self.r, delta=False), "stamp": self.w.t}
 
     def execute(self, step):
         if self.fail:
@@ -427,7 +432,8 @@ def test_fallback_context_optional_fields_come_only_from_adapter(fleet):
     rt.fallback = Probe(); live.fail = True
     tid = request(f)
     assert spin(f, lambda: f.log.get(tid)["status"] == "failed", n=3)
-    assert seen["now"] is seen["perceive"] is seen["map_frame"] is seen["concepts"] is seen["backend_mode"] is None
+    assert seen["perceive"] is seen["map_frame"] is seen["concepts"] is seen["backend_mode"] is None
+    assert callable(seen["now"])                                   # the fixture's labelled symbolic-world clock, from the adapter
     assert seen["fallback_execution"] is False
     assert set(seen["reason"]) == {"trigger", "reason"} and seen["reason"]["trigger"] == "verification_failed"
 
@@ -500,3 +506,128 @@ def test_lease_loss_during_fallback_stops_and_makes_no_transition(fleet):
     assert amb["stop_acked"] is True and amb["skill"] == "pick"
     assert "complete" not in kinds and "fail" not in kinds
     assert not any(e.get("kind") == "progress" and (e.get("payload") or {}).get("step") for e in f.log.history(tid))
+
+
+def test_entity_takes_precedence_over_same_named_region_and_region_without_waypoints_uses_rect_centre(fleet):
+    f = fleet(robots=())
+    w = f.w
+    base_region = next(iter(w.regions.values()))
+    expected = w.approach_pose("go2", "table_a")
+    w.regions["table_a"] = base_region                        # same name in E and regions: the entity wins
+    assert w.approach_pose("go2", "table_a") == expected
+    del w.regions["table_a"]
+    probe = base_region.model_copy(update={"waypoints": []}) if hasattr(base_region, "model_copy") else base_region
+    w.regions["centre_probe"] = probe
+    x, y, _ = w.approach_pose("go2", "centre_probe")
+    r = probe.rect
+    assert (x, y) == ((r[0] + r[2]) / 2, (r[1] + r[3]) / 2)
+
+
+def test_actuation_note_lets_a_later_claimant_see_prior_actuation(fleet):
+    from crossbot.agent.actuation import prior_actuation
+    f = fleet(robots=("xarm7_bimanual",))
+    rt = f.rts["xarm7_bimanual"]
+    tid = request(f)
+    token = f.log.claim(tid, rt.me, rt.caps, 120)
+    f.log.ack(tid, rt.me, token, payload={"preconditions_checked": []}, lease_s=120)
+    a = {"task": tid, "token": token}
+    rt.gate_for(a, rt.pack.handovers["serve_coffee"])({"action": "press", "target": "coffee_machine", "args": {}})
+    f.log.release(tid, rt.me, token, "lease lost")
+    prior = prior_actuation(f.log.history(tid))
+    assert [(p["action"], p["target"]) for p in prior] == [("press", "coffee_machine")]
+
+
+def test_cached_observation_from_before_fallback_does_not_verify(fleet):
+    f = fleet(robots=("xarm7_bimanual",))
+    rt = f.rts["xarm7_bimanual"]; live = f.bodies["xarm7_bimanual"]
+    stale = {}
+    class Picks:
+        def run(self, ctx, skill, params, reason):
+            stale["obs"] = {**f.w.observe(rt.me, delta=False), "stamp": f.w.t}       # snapshot taken BEFORE the action
+            live.fail = False
+            ctx.body.execute({"action": skill, "target": params.get("object"), "args": {}})
+            f.w.t += 1.0
+            live.observe_full = lambda: stale["obs"]                                  # backend returns the cached snapshot
+            return {"status": "succeeded", "reason": "", "evidence": [], "commands": []}
+    rt.fallback = Picks(); live.fail = True
+    tid = request(f)
+    assert spin(f, lambda: f.log.get(tid)["status"] == "failed", n=3)
+    assert "not after the action end" in f.log.get(tid).get("reason", "") or any(
+        "not after the action end" in str(e.get("reason")) for e in f.log.history(tid))
+
+
+def test_negated_effect_needs_the_subject_to_be_observed(fleet):
+    from types import SimpleNamespace as NS
+    f = fleet(robots=("xarm7_bimanual",))
+    rt = f.rts["xarm7_bimanual"]; live = f.bodies["xarm7_bimanual"]
+    class C:
+        def __init__(self, pred, a, b, negated): self.pred, self.a, self.b, self.negated, self.derived = pred, a, b, negated, False
+        def bind(self, params, robot):
+            v = lambda x: robot if x == "self" else params.get(x, x)
+            return self.pred, v(self.a), v(self.b)
+    spec = NS(effects=[C("held_by", "object", "self", False), C("on", "tray", "table_a", True)])
+    class Proxy:
+        def __init__(self, c): self.c = c
+        def get(self, name): return spec if name == "probe_skill" else self.c.get(name)
+        def __getattr__(self, k): return getattr(self.c, k)
+    rt.catalog = Proxy(rt.catalog)
+    live.observe_full = lambda: {"entities": [], "facts": [{"subject": "mug_1", "predicate": "held_by", "obj": rt.me}], "stamp": 5.0}
+    ok, ev, missing = rt.fresh_effects("probe_skill", {"object": "mug_1"}, measured_after=1.0)
+    assert ev and not ok and any("did not see" in m for m in missing)
+
+
+def test_unacknowledged_stop_after_claim_loss_blocks_new_work_and_alerts(fleet):
+    f = fleet(robots=("xarm7_bimanual",))
+    rt = f.rts["xarm7_bimanual"]; live = f.bodies["xarm7_bimanual"]
+    live.safe_stop = lambda: False
+    class LosesClaim:
+        def run(self, ctx, skill, params, reason):
+            f.log.release(ctx.task_id, ctx.robot, ctx.token, "renewal lost")
+            return {"status": "succeeded", "reason": "", "evidence": [], "commands": []}
+    rt.fallback = LosesClaim(); live.fail = True
+    request(f)
+    for _ in range(3):
+        rt.tick()
+    assert rt.state.d.get("blocked") and rt.tick() == "blocked"
+    amb = next(iter(rt.state.d["ambiguous"].values()))
+    assert amb["stop_acked"] is False
+    assert any(e["kind"] == "operator_alert" and e["producer"] == rt.me for e in events(f))
+    request(f, params={"person": "guest_2"})
+    calls = list(live.calls)
+    for _ in range(3):
+        assert rt.tick() == "blocked"
+    assert live.calls == calls
+
+
+def test_post_fallback_observation_error_is_ambiguous_without_transition(fleet):
+    f = fleet(robots=("xarm7_bimanual",))
+    rt = f.rts["xarm7_bimanual"]; live = f.bodies["xarm7_bimanual"]
+    class Breaks:
+        def run(self, ctx, skill, params, reason):
+            def boom():
+                raise RuntimeError("camera disconnected")
+            live.observe_full = boom
+            return {"status": "succeeded", "reason": "", "evidence": [], "commands": []}
+    rt.fallback = Breaks(); live.fail = True
+    tid = request(f)
+    for _ in range(3):
+        rt.tick()
+        if rt.state.d.get("ambiguous"):
+            break
+    amb = next(iter(rt.state.d["ambiguous"].values()))
+    assert "camera disconnected" in amb["reason"] and amb["stop_acked"] is True
+    kinds = [e.get("kind") for e in f.log.history(tid)]
+    assert "complete" not in kinds and "fail" not in kinds
+
+
+def test_restart_without_backend_readiness_blocks_instead_of_exiting(fleet):
+    f = fleet(robots=())
+    body = Body(f.w, "xarm7_bimanual")
+    body.contract = {"backend": "isaac_pilot", "privileged": True, "capabilities": []}
+    rt = RobotRuntime("xarm7_bimanual", f.pack, f.log, f.canvas, body, state_dir=f.dir / "restart", retriever_factory=_RecentRetriever,
+                      claim_jitter_s=0, execution_mode="privileged_evaluation")
+    rt.state.d["active"] = {"task": "t-restart", "token": "tok#1", "kind": "serve_coffee", "env": {}, "payload": {}, "step": 1, "phase": "running"}
+    rt.state.save()
+    f.log.get = lambda tid: {"task_id": tid, "claimed_by": "xarm7_bimanual", "claim_token": "tok#1", "status": "in_progress"}
+    rt.start()
+    assert rt.state.d.get("blocked") and rt.tick() == "blocked"

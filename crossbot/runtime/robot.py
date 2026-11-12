@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse, json, os, random, signal, sys, time, traceback
 from pathlib import Path
 from types import SimpleNamespace
+import uuid
 from typing import Any, Dict, List, Optional
 
 from ..agent.graph import RobotAgent
@@ -208,8 +209,9 @@ class RobotRuntime:
         self.verifier = EffectVerifier(catalog_effects(self.catalog, self.me), self.body.observe_full)
         def fence():
             a = self.state.d.get("active")
-            return Fence(self.log.log, a["task"], self.me, a["token"], lease_margin_s=2) if a else None
-        self.actuator = ActuatorGate(self.me, self.body, str(self.state.path.parent), fence_provider=fence, verifier=self.verifier)
+            return Fence(self.log.log, a["task"], self.me, a["token"], lease_margin_s=3) if a else None
+        self.actuator = ActuatorGate(self.me, self.body, str(self.state.path.parent), fence_provider=fence, verifier=self.verifier,
+                                     stop_ack_timeout_s=1.0)   # stop must be acknowledged well inside the 3 s lease margin
         self.agent.body = self.actuator
         if self.llm_agent:
             self.llm_agent.body = self.actuator
@@ -225,7 +227,24 @@ class RobotRuntime:
                                                             "restart": self.state.d["runs"] > 1},
                          event_id=f"online:{self.me}:{self.state.d['runs']}:{os.getpid()}")
         self.note("online", restart=self.state.d["runs"] > 1, caps=self.caps)
-        self.recover()
+        try:
+            self.recover()
+        except BackendNotReady as e:                          # cannot reconcile safely: stay up, do nothing physical
+            self.block(f"restart reconciliation blocked: {e}")
+
+    def block(self, reason: str):
+        """Fail closed: raise an operator alert and refuse new claims and duties until an operator resolves it."""
+        if self.state.d.get("blocked"):
+            return
+        self.state.d["blocked"] = {"reason": reason, "t": self.clock()}; self.state.save()
+        self.log.publish("operator_alert", self.me, payload={"reason": reason, "robot": self.me},
+                         event_id=f"alert:{self.me}:{uuid.uuid4().hex[:8]}")
+        self.note("blocked", reason=reason)
+
+    def resolve_block(self, operator: str, note: str):
+        """Operator-only: clear the block after the robot has been checked."""
+        self.state.d.pop("blocked", None); self.state.save()
+        self.note("unblocked", operator=operator, reason=note)
 
     def recover(self):
         """After a restart: trust the store, not memory of the process. Continue my claimed task if my token is still
@@ -262,6 +281,8 @@ class RobotRuntime:
 
     # ---------------- main loop ----------------
     def tick(self) -> str:
+        if self.state.d.get("blocked"):
+            return "blocked"
         self.refresh()
         self.read_events()
         if self.state.d.get("active"):
@@ -422,8 +443,9 @@ class RobotRuntime:
     def gate_for(self, a, k):
         def gate(step):
             try:
-                self.log.progress(a["task"], self.me, a["token"], payload={"about_to": step.get("action"), "target": step.get("target")},
-                                  lease_s=k.lease_s)
+                cmd = step.get("cmd_id") or f"{self.me}-{uuid.uuid4().hex[:12]}"
+                self.log.progress(a["task"], self.me, a["token"], payload={"about_to": step.get("action"), "target": step.get("target"), "cmd_id": cmd},
+                                  lease_s=k.lease_s, note=f"actuation:{cmd} {step.get('action')} {step.get('target')}")
             except self.log.Refused as e:
                 self.lease_lost = str(e)
                 raise LeaseLost(f"lease/claim lost before {step.get('action')}: {e}")
@@ -432,16 +454,29 @@ class RobotRuntime:
     def pending_actions(self, task: str, i: int) -> List[Dict[str, Any]]:
         return [x for x in self.state.d["actions"].values() if x["task"] == task and x["step"] == i and x["status"] in ("dispatched", "succeeded")]
 
-    def fresh_effects(self, skill: str, params: Dict[str, Any]):
+    def fresh_effects(self, skill: str, params: Dict[str, Any], measured_after: Optional[float] = None):
         """Effects checked ONLY against a new full body observation (never accumulated memory): an old matching fact
         cannot pass after a failed or occluded observation. Returns (ok, evidence, missing)."""
         obs = self.body.observe_full(); self.refresh()
+        if measured_after is not None:                    # the observation must be MEASURED after the action, not cached
+            stamp = obs.get("stamp")
+            if stamp is None or float(stamp) < float(measured_after):
+                return False, [], [f"ambiguous: observation stamp {stamp} is not after the action end {measured_after} (adapter sensor clock)"]
         fresh = MemoryGraph()
         for e in obs.get("entities", []):
             fresh.add_entity(**e)
         for f in obs.get("facts", []):
             fresh.assert_fact(f["subject"], f["predicate"], f["obj"], self.clock(), observer=self.me)
         ok, ev, missing = H.effects_hold(fresh, self.catalog, skill, params, self.me)
+        seen = {str(e.get("id")) for e in obs.get("entities", [])}
+        for f in obs.get("facts", []):
+            seen.add(str(f.get("subject"))); seen.add(str(f.get("obj")))
+        for c in self.catalog.get(skill).effects:          # a negation holds in an empty graph: require observed absence
+            if c.negated and not c.derived:
+                _, subj, _ = c.bind(params, self.me)
+                unseen = [v for v in (subj if isinstance(subj, list) else [subj]) if str(v) not in seen]
+                if unseen:
+                    ok = False; missing.append(f"unverified: not {c.pred} for {unseen}, which the fresh observation did not see")
         if ok and not ev:
             ok, missing = False, missing + ["fresh observation has no positive evidence of the effect"]
         return ok, ev, missing
@@ -453,13 +488,18 @@ class RobotRuntime:
         return Fence(self.log.log, a["task"], self.me, a["token"], lease_margin_s=0).check()
 
     def stop_after_claim_loss(self, a, i: int, skill: str, why: str):
-        """Claim lost while (or after) a fallback ran: stop and wait for ack, record the step as ambiguous locally,
-        and make NO further task transition (the store no longer recognises this claim)."""
-        acked = bool(self.body.stop())
+        """Claim lost, or the post-fallback check itself failed: stop and wait for ack, record the step as ambiguous
+        locally, and make NO further task transition. An unacknowledged stop blocks this robot (operator alert)."""
+        try:
+            acked = bool(self.body.stop())
+        except Exception as e:
+            acked, why = False, f"{why}; stop raised {type(e).__name__}: {e}"
         self.state.d.setdefault("ambiguous", {})[f"{a['task']}:{i}"] = {"skill": skill, "reason": why, "stop_acked": acked,
                                                                          "t": self.clock()}
         self.note("safe_stop", task=a["task"], i=i, reason=why, stop_acked=acked, after="fallback")
         self.state.d["active"] = None; self.state.save()
+        if not acked:
+            self.block(f"stop not acknowledged after {skill} on {a['task']}: {why}")
 
     def reconcile(self, a, i: int, skill: str, params: Dict[str, Any]) -> str:
         """An earlier process sent a command for this step and died before recording the outcome. Never repeat it
@@ -575,7 +615,15 @@ class RobotRuntime:
                     lost = self.claim_lost_reason(a)
                     if lost:                                          # renewal failed during fallback: no transitions
                         self.stop_after_claim_loss(a, i, skill, lost); return
-                    ok, ev, missing = self.fresh_effects(skill, params)   # new evidence only, not fallback's claim
+                    now_fn = getattr(self.body.b, "now", None)        # adapter sensor clock (symbolic world clock in tests)
+                    try:
+                        t_end = float(now_fn()) if callable(now_fn) else None
+                        if t_end is None:
+                            ok, ev, missing = False, [], ["ambiguous: adapter has no sensor clock to prove a post-fallback measurement"]
+                        else:
+                            ok, ev, missing = self.fresh_effects(skill, params, measured_after=t_end)
+                    except Exception as e:                           # cannot check what happened: stop, no transition
+                        self.stop_after_claim_loss(a, i, skill, f"post-fallback observation failed: {type(e).__name__}: {e}"); return
                     if fb.get("status") == "ambiguous":
                         ok, why = False, "fallback ambiguous: " + str(fb.get("reason"))
                     elif not ok:
