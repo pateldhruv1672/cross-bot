@@ -191,3 +191,21 @@ missing `unitree_hg.msg`, and missing `kiss_icp`; no database tests were skipped
 The final pinned three-process run `coffee_final_v4` also completed with no harness transition beyond the offer:
 [final-head raw report](assets/arch_rt/coffee_guarded_v3/final-head-report.json). This remains privileged symbolic
 protocol evidence only. Live model reliability and physical adapter integration are still open, as documented above.
+
+
+### Review fixes (2026-11-12, head `3f08aa9`)
+
+* **Fallback verification uses fresh evidence only.** After a fallback returns, effects are checked against a new full body
+  observation in an empty graph (same strategy as crash reconciliation), and at least one positive fact is required.
+  A stale matching fact already in shared memory can no longer count (`test_stale_effect_in_memory_cannot_verify_fallback`).
+* **Claim loss during a fallback.** If the lease or claim was lost while the fallback ran, the robot calls stop, records
+  the acknowledgment and the step as ambiguous in its local state, and makes no progress/fail/complete transition
+  (`test_lease_loss_during_fallback_stops_and_makes_no_transition`).
+* **Optional adapter context.** `now`, `perceive`, `map_frame`, `concepts`, `backend_mode` come only from the concrete
+  adapter and are `None` when absent; `fallback_execution` is `True` only when the adapter contract says so.
+  `ctx.clock` is the runtime clock and is not assumed to equal a camera or simulation clock.
+* **Open, deployment item (not fixed here):** fact freshness compares the local clock with fact stamps written by other
+  machines. Leases already use database time. Before deployment, add clock-skew and future-timestamp tests and fail
+  closed outside a documented skew bound. No event-free lease renew API is added in this PR.
+
+Full suite on `3f08aa9`, isolated `crossbot-neo4j-test-arch:7689`: **319 passed, 3 skipped**.
