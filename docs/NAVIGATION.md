@@ -304,3 +304,15 @@ OccupancyGrid inputs (8x6 and 12x7 cells, 0.5 m resolution), nonzero grid origin
 independently calculated positions (0 m error for both). Output origin `(1.0,1.5)`, shape 12x16.
 This verifies transformations/ROS plumbing only. It does not demonstrate live Go2 exploration, shared-map coverage,
 customers found, G1 navigation, collision avoidance, or localization quality. Those acceptance checks remain open.
+
+## Go2 controller boundary (user decision, 2026-11-12 01:52 PST)
+
+No Go2 locomotion RL training, fine-tuning, weight changes or low-level policy replacement is authorized or implemented
+by this navigation work. Hardware must retain the default Unitree onboard controller and use its supported high-level
+Sport/velocity interface. The concrete adapter and supported command ranges need the Go2 owner's interface audit;
+Nav2 limits in this repo are navigation caps, not verified manufacturer limits. Real motion requires per-run user approval.
+
+The current Isaac Lab flat/rough checkpoint is a **simulation surrogate**, not established as the proprietary stock
+physical-dog policy and not an exact locomotion twin. Any reported left-turn stall and collision-gated forward-arc
+workaround applies only to that surrogate run. Do not assert this behaviour on the physical Go2 or automatically send
+that workaround to stock hardware. Above-controller navigation/command shaping may be evaluated without changing weights.
