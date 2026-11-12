@@ -2,13 +2,13 @@
 
 Companion to [`paper_strategies.mmd`](paper_strategies.mmd). Audited against `main` @ `1e24017` and the named branches, by searching the code and reading the result files. **Done** means implemented with evidence; **partial** means building blocks exist but the stated comparison has not been run.
 
-**Summary:** 1/14 strategies done (S0), 10 partial, 3 not started. 1/10 experiments run (E-Mem); E1-E9 not run.
+**Summary:** 1/14 strategies done (S0), 9 partial, 4 not started. 1/10 experiments run (E-Mem); E1-E9 not run.
 
 | ID | Strategy | Status | Evidence |
 |---|---|---|---|
 | S0 | GraphRAG time-aware vs BM25, dense, hybrid, temporal | **Done** | `crossbot/retrieval/{retrievers,graphrag,neo4j_retrievers}.py`; `docs/results/bench_heldout_2026-11-11.md`, `bench_heldout_neo4j_2026-11-11.md`, `bench_scale_neo4j_2026-11-11.md`. Filtered retrieval (#61, unmerged): `docs/results/filtered_retrieval_2026-11-12.md` |
 | S1 | Memory ablation: scene graph / + analyzer / + keyframes / full | Partial | Components on main (`crossbot/memory/analyzer.py`, keyframes, graph); no ablation harness or results. Runtime builds agents with `analyze_with_vlm=False` |
-| S2 | Keep source frames vs rewrite; evidence-gated writes; routine reversal | Partial | `source_frame` stored per observation (`crossbot/memory/graph.py`); trust-class supersession and deployment filter only on `memory/filtered-vector` (#61) and `integration/agentic-memory-e2e`. No rewrite baseline, no routine reversal |
+| S2 | Keep source frames vs rewrite; evidence-gated writes; routine reversal | Partial | `source_frame` stored per observation (`crossbot/memory/graph.py`); Filter implementation on `memory/filtered-vector` (#61); trust-class supersession and deployment consumer wiring are separate, unmerged work on `integration/memory-deploy-filter` and `integration/agentic-memory-e2e`. No rewrite baseline, no routine reversal |
 | S3 | EEF-origin pointmap encoder vs RGB-only pi0.5 | Not started | Design docs only (`docs/DATA_AND_TRAINING.md`, `finetune_pipeline.mmd`); depth baseline choice open in #70 |
 | S4 | Gripper-frame state/actions vs joint space | Not started | Docs only |
 | S5 | Mask on vs off; zero-shot vs fine-tuned flat-mount | Not started | Docs only |
