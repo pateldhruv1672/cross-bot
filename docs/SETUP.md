@@ -59,3 +59,7 @@ One folder per episode: `meta.json` (git revision, intrinsics, D435i profile, be
 - ~0.32x real time with three D435i rigs on the RTX 5080 laptop.
 - ~1.3 MB per recorded frame; a 20 s episode takes ~4-5 min to push over the relayed link.
 - Bench dimensions and camera poses are estimates from a photo until measured.
+
+## GitHub sync
+
+`tools/sync_github.sh` runs from the Spark's crontab every 15 minutes (`# cross-bot-sync`). It pushes `main` to `github.com/pateldhruv1672/cross-bot` with a deploy key that can write only to that repo (`~/.ssh/crossbot_deploy`, `Host github-crossbot`). Before committing local changes it waits until no changed file was edited in the last 2 minutes, regenerates the Cloak patches, runs the tests, and refuses large files or anything that looks like a secret. Log: `bridge/local/logs/sync_github.log`; last result: `bridge/local/sync_status.json`. Prefer explicit commits with real messages for real changes; the sync is a safety net.
