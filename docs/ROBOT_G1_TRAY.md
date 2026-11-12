@@ -1044,3 +1044,99 @@ Six panels (seeds 0-2 × left/right hand), each showing contact force against se
   The seed-2 placement miss stays a separate criterion.
 - **Before any run:** the new mode needs implementation and unit tests (path function, tray-frame re-expression, IK
   guards).
+
+
+## dev27: servo_tilt unload + measured squat, one acceptance batch (2026-11-12, evaluation-only)
+
+**Result: release 0/3 (R0-R4), full task 0/3 (R0-R6).**
+- **Seeds 0 and 2:** for the first time in any run the hands separated (R0), the measured squat reached 75 mm (R1),
+  there was no re-contact (R2) and both clearance checks passed (R3). Both then failed R4, because the base stepped back
+  0.165/0.169 m against the pre-registered 0.30 m.
+- **Seed 1:** the IK joint-jump guard aborted the unload during the +3 mm margin, after its contact had already cleared.
+- Per the instruction, simulation is stopped; there are no retries.
+
+**Run.**
+- Commit `c9763c9` (local): `--release-unload servo_tilt`, implemented as approved.
+  - Tray-frame target re-expressed in the torso frame every tick.
+  - Tilt profile 0.4°/mm to 6 mm, then 1.2°/mm, about z × finger direction.
+  - Full-pose IK guard: position ≤ 2 mm, rotation ≤ 0.5°, jump ≤ 0.05 rad, limit margin ≥ 0.02 rad.
+  - `UnloadServo` and the strict `SquatMonitor` unchanged.
+  - Unit tests in `tests/test_tilt_unload.py`, including the guard aborts and a replay of the seed-0 left start state with
+    the implemented path (s = 1.6 → 12.0 mm, 1.8 → 14.0 mm, 2.2 → 17.5 mm).
+  - Full suite 438 passed, 3 skipped (Neo4j :7695, stopped).
+- Command: the dev26 command with `servo_tilt`. Corrected model, seeds 0-2, dev22 cups, unchanged stand.
+- Spark session `s_c39cc520` verified live; MemAvailable 39 GiB; 20 GiB scope, no swap. Slot claimed and released after exit.
+- Evaluation only:
+  - privileged grasp, targets, destination, payload CoM and trim clearance;
+  - the tray pose (tilt target frame, servo direction, clearance check);
+  - finger direction from sim link poses (FK of the measured joints);
+  - contact forces from the PhysX contact view; pelvis from the sim root state.
+
+| seed | R0 unload | R1 squat (measured) | R2 | R3 | R4 retreat | R5 place | R6 | release | full |
+|---|---|---|---|---|---|---|---|---|---|
+| 0 | **pass**: contact ≤ 0.5 N at 6.8 mm, separated at 9.8 mm; tray 0 mm; IK ≤ 0.009 mm / 0.000°, jump ≤ 0.004 rad | **pass**: ≥ 73 mm in 1.48 s (92.7 mm final), lead ≤ 10 mm, drift 6.1 mm, pitch 0.5°, no rise; feet 0.0 mm lift and slip (exact, episode) | **pass**: 0.0 N, tray 0 mm | **pass** | **FAIL**: 0.165 m < 0.30 m (no stop, tray 0 mm, 0 N, rose to 0.746 m) | pass (8.5, 7.2 mm; 4/4) | 0.959 | no | no |
+| 1 | **FAIL**: contact cleared at 5.8 mm (0.46 N), then the left arm's IK jump 0.123 rad > 0.05 at 8.4 mm (in the +3 mm margin), so it held | not reached | – | – | – | pass (14.5, −1.0 mm) | 0.883 | no | no |
+| 2 | **pass**: cleared at 4.2 mm, separated at 7.6 mm; tray 0 mm; IK ≤ 0.018 mm | **pass**: 1.44 s (93.5 mm), lead ≤ 10, drift 5.7 mm, pitch 0.48°; foot lift 0 (reconstructed); **foot slip not directly measured** | **pass** | **pass** | **FAIL**: 0.169 m < 0.30 m (no stop, tray 0 mm) | **FAIL 24.4 mm** (separate criterion) | 0.912 | no | no |
+
+**Seed-1 safe hold:** 9.0 s with no squat; pelvis 745.8-746.0 mm; tray 0.0 mm; 0 N after the stop; upright; no fall.
+
+![dev27 traces](assets/g1_tray/tilt_squat_dev27/traces.png)
+
+**Left (R0).** Measured maximum hand contact against travel (solid), with the offline s = 1.6 predictions (dashed). All
+three seeds fall below 0.5 N 3-5 mm earlier than predicted (6.8 / 5.8 / 4.2 mm against 12.0 / 10.5 / 7.0 mm), so the
+offline model was conservative.
+
+**Middle (R1, seeds 0 and 2).** The GR00T command (dashed) ramps to 665 mm and is held. The measured pelvis follows
+about 0.1 s behind, crosses the command at about 1.55 s, and settles at about 653-654 mm.
+
+**Right (R4).** Pelvis displacement from the start of the step-back: it peaks at about 170 mm at 3.2 s, then oscillates
+around 140-150 mm while standing up. That is well short of the dashed 300 mm line.
+
+![dev27 frames](assets/g1_tray/tilt_squat_dev27/inspection.jpg)
+
+Real frames from the run video, three robots at the teal stands:
+- t ≈ 23.6 s: the tilt unload, hands under the trays;
+- t ≈ 26.5 s: seeds 0 and 2 squatted low beside their trays;
+- t ≈ 28.5 s: stepping back at the lowered height;
+- end: two robots standing a short distance back from their trays, with seed 1 still holding at its tray. All trays
+  rest on the stands with the cups upright.
+
+### Root causes
+1. **Seed 1 (R0): near-singular left arm.**
+   - Along the tilt path the smallest singular value of the arm Jacobian fell from 0.043 to 0.009 (measured joints).
+     The elbow went from 0.75 to 1.29 rad and shoulder pitch from −0.14 to −0.40 rad.
+   - The damped IK step grew 0.023 → 0.035 → 0.123 rad per tick, and the guard aborted as designed.
+   - Offline, with the torso held static, I had predicted σ_min ≥ 0.021 and jumps ≤ 0.014 rad. During the unload the
+     torso moved relative to the tray: +1.29° pitch, −1.1° yaw, and 7.5 / −3.6 / −8.5 mm. Re-expressing the tray-frame
+     target drove that arm into the singular region.
+   - Contact had already cleared, so a separation was achieved but not completed.
+2. **R4 on seeds 0 and 2: the retreat is too short by design.**
+   - The harness steps back for a fixed 3 s at a commanded −0.12 m/s. At the lowered height GR00T covered
+     0.165-0.169 m.
+   - The pre-registered criterion asked for 0.30 m. I wrote that criterion without checking it against the fixed-duration
+     retreat in the harness.
+   - Nothing else in R4 failed: no stop, 0 N contact, the tray did not move, and the robot rose back to 0.746 m.
+3. **Seed 2 placement (24.4 mm)** is unchanged and separate.
+
+**Measurement note.** A trace-only foot reconstruction (level-pelvis assumption) showed 16.9-20.3 mm of "slip". On
+seed 0 the exact episode (IMU and FK) gives 0.0 mm, with a 1.3° pelvis tilt explaining the difference, so I discarded
+the reconstruction. Seed 2 has no episode, so its foot slip is unmeasured; its reconstructed foot lift is 0.
+
+### Remaining options (none run)
+- **Seed 1, no criteria changes:**
+  - Make the IK singularity-aware: limit the joint step inside the IK, or exit the tilt along a better-conditioned
+    branch, while keeping the same 0.5°/2 mm/0.05 rad guard.
+  - Freeze the tilt once contact clears and make the 3 mm margin pure translation.
+  - Both can be checked offline first on the recorded dev27 states, with torso motion included this time.
+- **R4:** either step back until a **measured** 0.30 m is reached (same stop guards and timeout), or have Dhruv/the
+  coordinator re-approve the criterion. The harness change is mine to make; changing the criterion is not.
+- **Options 2 (contact-permitted squat) and 4 (palm grasp):** still need Dhruv's decision. Option 3 (wrist gains or a
+  load feed-forward) is still open.
+- **Seed 2 placement:** separate, unaddressed.
+
+**Evidence:**
+- `docs/assets/g1_tray/tilt_squat_dev27/`: `evaluation.json` (per seed R0-R6), `measured_criteria_raw.json`,
+  `traces.png`, `inspection.jpg`, `summary.json`, the episode manifest and the analysis scripts.
+- Seed-0 episode: 328 steps; `validate_episode` passes.
+- `runs/g1_tray/tilt_squat_dev27/` on the Spark: trace sha256 `4dcc5ea1…` (per-tick body and hand joints, contacts,
+  poses, tilt IK log, all three robots under unique keys), video `22652ef7…`, log `b66ff62e…`.
