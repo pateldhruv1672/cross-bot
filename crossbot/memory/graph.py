@@ -292,18 +292,25 @@ class MemoryGraph:
             prev = None          # an authored prior is replaced by the first measurement, never averaged into it
         est, closed, d2 = S.fuse(prev, z, R, obs.stamp, obs.robot, obs.extent, q, mode=self.fusion, min_std_m=self.min_std_m,
                                  R_ind=obs.independent_cov(), sensor=obs.sensor)
+        held = S.is_held(est, obs.stamp)
+        t_move = float(est.first_seen) if closed is not None else obs.stamp    # first evidence of the move (held candidate)
         if closed is not None:
-            self.pose_history.setdefault(eid, []).append((obs.stamp, closed))
+            self.pose_history.setdefault(eid, []).append((t_move, closed))
         oid = f"obs_{uuid.uuid4().hex[:12]}"
         rec = {"id": oid, "entity": eid, "robot": obs.robot, "sensor": obs.sensor, "stamp": obs.stamp, "frame_id": S.MAP_FRAME,
                "source_frame": obs.frame_id, "position": z.tolist(), "cov": R.reshape(-1).tolist(), "orientation": q, "extent": obs.extent,
                "label": obs.label, "score": obs.score, "track_id": obs.track_id, "identity_confidence": obs.identity_confidence,
-               "evidence": list(obs.evidence), "model": obs.model, "mahalanobis2": d2, "relocated": closed is not None}
+               "evidence": list(obs.evidence), "model": obs.model, "mahalanobis2": d2, "relocated": closed is not None,
+               "held": held, "moved_at": t_move}
         was = self.poses.get(eid)
         self.poses[eid] = est
         if self.store is not None:
             self.store.add_observation(self.ns, rec, est, closed)
-        out = {"entity": eid, "observation": oid, "relocated": closed is not None, "mahalanobis2": d2, "located_in": None, "facts": []}
+        out = {"entity": eid, "observation": oid, "relocated": closed is not None, "mahalanobis2": d2, "located_in": None, "facts": [],
+               "held": held}
+        if held:              # relocation candidate, not fused: location facts wait for confirmation
+            out["pending_n"] = est.pending["n"]
+            return out
         if was is not None and was.status in ("possibly_moved", "missing"):
             out["facts"].append(self.assert_fact(eid, "presence", "confirmed", obs.stamp, observer=obs.robot, source="perception",
                                                  confidence=obs.score, evidence=[oid] + list(obs.evidence)).id)
@@ -313,14 +320,14 @@ class MemoryGraph:
             chain = {f.obj for f in self.place_chain(eid, obs.stamp)}
             consistent = reg in chain or any(c in self.regions and self.regions[c].contains(est.position) for c in chain)
             if closed is not None or not consistent:
-                f = self.assert_fact(eid, "located_in", reg, obs.stamp, observer=obs.robot, source="perception",
+                f = self.assert_fact(eid, "located_in", reg, t_move, observer=obs.robot, source="perception",
                                      confidence=float(obs.score), evidence=[oid] + list(obs.evidence),
                                      capability_context={"from_coordinates": True, "position": [round(v, 3) for v in est.position]})
                 out["facts"].append(f.id)
         elif closed is not None:      # moved, and the new place is outside every known region: close the old location
             for f in self.facts_of(eid, include_incoming=False):
                 if f.predicate in LOCATION and f.valid_to is None:
-                    self.retract(f.id, obs.stamp)
+                    self.retract(f.id, t_move)
         return out
 
     def ingest_view(self, view: ViewObservation, transform: Optional[S.Transform] = None, decay: float = 0.5, missing_conf: float = 0.2) -> Dict[str, List[str]]:
@@ -402,7 +409,7 @@ class MemoryGraph:
         if pr is not None and pr.status not in ("layout", "merged"):
             if pk is None or pk.status == "layout":
                 new = S.PoseEstimate(list(pr.position), list(pr.cov), pr.last_seen, pr.first_seen, pr.n_obs, pr.extent, pr.orientation,
-                                     pr.confidence, "confirmed", list(pr.observers), streams=pr.streams)
+                                     pr.confidence, "confirmed", list(pr.observers), streams=pr.streams, extent_max=pr.extent_max)
                 out["pose"] = "taken from retired entity"
             else:
                 new = S.merge_estimates(pk, pr, self.min_std_m)

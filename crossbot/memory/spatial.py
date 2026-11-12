@@ -19,6 +19,7 @@ the fused position.
 from __future__ import annotations
 import math
 from dataclasses import dataclass, field
+import dataclasses
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
@@ -209,6 +210,8 @@ class PoseEstimate:
     observers: List[str] = field(default_factory=list)
     misses: int = 0
     streams: Optional[Dict[str, Dict[str, Any]]] = None   # per robot/sensor sufficient statistics (see combine_streams)
+    extent_max: Optional[List[float]] = None              # largest observed size per axis (lower bound of the object)
+    pending: Optional[Dict[str, Any]] = None              # relocation candidate awaiting confirmation (see fuse)
 
     @property
     def P(self) -> np.ndarray:
@@ -285,12 +288,28 @@ def merge_estimates(keep: "PoseEstimate", other: "PoseEstimate", min_std_m: floa
     x, P = combine_streams(streams, min_std_m)
     return PoseEstimate(x.tolist(), P.reshape(-1).tolist(), max(keep.last_seen, other.last_seen), min(keep.first_seen, other.first_seen),
                         keep.n_obs + other.n_obs, keep.extent or other.extent, keep.orientation or other.orientation, 1.0, "confirmed",
-                        sorted(set(keep.observers) | set(other.observers)), 0, streams=streams)
+                        sorted(set(keep.observers) | set(other.observers)), 0, streams=streams,
+                        extent_max=_max_extent(keep.extent_max or keep.extent, other.extent_max or other.extent))
+
+
+def _shape_cov(size) -> Tuple[np.ndarray, float]:
+    """View-dependent spread of a visible-surface centroid: anywhere within the object's (lower-bound) size.
+    Gate-only term; it is not added to the fused estimate."""
+    half = 0.5 * np.abs(np.asarray(size, float).reshape(3))
+    return np.diag(half ** 2), float(half.max())
+
+
+def _max_extent(a, b):
+    if a is None:
+        return None if b is None else [float(v) for v in b]
+    if b is None:
+        return [float(v) for v in a]
+    return [float(max(x, y)) for x, y in zip(a, b)]
 
 
 def fuse(est: Optional[PoseEstimate], z: np.ndarray, R: np.ndarray, t: float, robot: str, extent=None, orientation=None,
          min_move_m: float = 0.15, gate: float = CHI2_3_999, mode: str = "per_sensor", min_std_m: float = 0.003,
-         R_ind: Optional[np.ndarray] = None, sensor: str = "") -> Tuple[PoseEstimate, Optional[PoseEstimate], float]:
+         R_ind: Optional[np.ndarray] = None, sensor: str = "", confirm: int = 2) -> Tuple[PoseEstimate, Optional[PoseEstimate], float]:
     """Static-object update.
     mode='per_sensor' (default): views from one robot/sensor stream share a viewpoint bias and are not independent
       (perception reported 116 Kalman updates of one cube collapsing to 1.1 mm sigma while its visible-surface centroid
@@ -298,7 +317,14 @@ def fuse(est: Optional[PoseEstimate], z: np.ndarray, R: np.ndarray, t: float, ro
       measurement noise); only that part averages down within a stream. R_ind=None: all of R is view bias (safe default).
       Streams are fused as independent; the result does not depend on the order of the views.
     mode='kalman': every view independent (R_ind = R), for data known to be independent.
-    Results are clamped to min_std_m. Returns (new estimate, closed segment if relocated, mahalanobis^2)."""
+    Relocation: a visible-surface centroid can lie anywhere on the object (chair legs vs seat moved it about 0.4 m in the
+    Go2 v5 replay), so the gate adds the object's largest observed size (extent_max, half per axis) to P + R and the
+    minimum move becomes max(min_move_m, half the largest size). A gate-failing observation is HELD as a relocation
+    candidate (est.pending) and is not fused; the move is committed only when `confirm` consecutive gate-failing
+    observations agree with each other (1 if view evidence already says the object is possibly_moved/missing). An
+    observation consistent with the current estimate discards the candidate.
+    Results are clamped to min_std_m. Returns (new estimate, closed segment if relocated, mahalanobis^2); a held
+    observation returns the unchanged estimate with est.pending['t'] == t."""
     R = 0.5 * (np.asarray(R, float) + np.asarray(R, float).T)
     if mode == "kalman":
         Ri = R
@@ -307,18 +333,40 @@ def fuse(est: Optional[PoseEstimate], z: np.ndarray, R: np.ndarray, t: float, ro
     else:
         raise ValueError(f"unknown fusion mode {mode!r}")
     key = stream_key(robot, sensor)
-
-    def fresh():
+    if est is None:
         streams = {key: _stream_add(None, z, R, Ri)}
         return PoseEstimate(z.tolist(), floor_cov(R, min_std_m).reshape(-1).tolist(), t, t, 1, extent, orientation, 1.0, "confirmed", [robot],
-                            streams=streams)
-    if est is None:
-        return fresh(), None, 0.0
+                            streams=streams, extent_max=_max_extent(None, extent)), None, 0.0
     x, P = np.asarray(est.position, float), est.P
-    S = P + R; nu = z - x
-    d2 = float(nu @ np.linalg.solve(S, nu))
-    if d2 > gate and float(np.linalg.norm(nu)) > min_move_m:
-        return fresh(), est, d2
+    size = est.extent_max or est.extent or extent
+    Ssh, half = _shape_cov(size) if size is not None else (np.zeros((3, 3)), 0.0)
+    nu = z - x
+    d2 = float(nu @ np.linalg.solve(P + R + Ssh, nu))
+    if d2 > gate and float(np.linalg.norm(nu)) > max(min_move_m, half):
+        need = 1 if est.status in ("possibly_moved", "missing") else max(1, int(confirm))
+        pend = est.pending
+        agree = False
+        if pend:
+            zp, Rp = np.asarray(pend["position"], float), np.asarray(pend["cov"], float).reshape(3, 3)
+            dz = z - zp
+            agree = float(dz @ np.linalg.solve(Rp + R + Ssh, dz)) <= gate
+        if agree:
+            pstreams = {k: dict(v) for k, v in pend["streams"].items()}
+            pstreams[key] = _stream_add(pstreams.get(key), z, R, Ri)
+            count, first = int(pend["n"]) + 1, float(pend["first"])
+            pobs = list(pend["observers"]) + ([robot] if robot not in pend["observers"] else [])
+            pext = _max_extent(pend.get("extent_max"), extent)
+        else:
+            pstreams = {key: _stream_add(None, z, R, Ri)}
+            count, first, pobs, pext = 1, t, [robot], _max_extent(None, extent)
+        xp, Pp = combine_streams(pstreams, min_std_m)
+        if count >= need:
+            new = PoseEstimate(xp.tolist(), Pp.reshape(-1).tolist(), t, first, count, extent if extent is not None else est.extent,
+                               orientation, 1.0, "confirmed", pobs, streams=pstreams, extent_max=pext or est.extent_max)
+            return new, est, d2
+        held = dataclasses.replace(est, pending={"position": xp.tolist(), "cov": Pp.reshape(-1).tolist(), "n": count, "first": first, "t": t,
+                                                  "streams": pstreams, "observers": pobs, "extent_max": pext, "mahalanobis2": d2})
+        return held, None, d2
     streams = {k: v for k, v in (est.streams or {"_legacy": _legacy_stream(est)}).items()}
     streams[key] = _stream_add(streams.get(key), z, R, Ri)
     x2, P2 = combine_streams(streams, min_std_m)
@@ -327,7 +375,13 @@ def fuse(est: Optional[PoseEstimate], z: np.ndarray, R: np.ndarray, t: float, ro
         ext = ((np.asarray(est.extent) * est.n_obs + np.asarray(extent)) / (est.n_obs + 1)).tolist()
     obs = est.observers + ([robot] if robot not in est.observers else [])
     return PoseEstimate(x2.tolist(), P2.reshape(-1).tolist(), max(t, est.last_seen), est.first_seen, est.n_obs + 1, ext,
-                        orientation if orientation is not None else est.orientation, 1.0, "confirmed", obs, 0, streams=streams), None, d2
+                        orientation if orientation is not None else est.orientation, 1.0, "confirmed", obs, 0, streams=streams,
+                        extent_max=_max_extent(est.extent_max or est.extent, extent)), None, d2
+
+
+def is_held(est: Optional[PoseEstimate], t: float) -> bool:
+    """True when fuse() held the observation at time t as a relocation candidate instead of fusing it."""
+    return bool(est is not None and est.pending and est.pending.get("t") == t)
 
 
 def in_view(view: ViewObservation, cam_pos: np.ndarray, cam_R: np.ndarray, point: Sequence[float]) -> bool:

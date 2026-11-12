@@ -101,8 +101,16 @@ always the current answer and history stays in the reified facts.
   `measurement_sigma_m`) declares the share of the covariance that does average down; without it the whole covariance
   is treated as view bias. Results are order-independent and clamped to `min_std_m` (3 mm). `fusion="kalman"` treats
   every view as independent. Streams persist on the Neo4j entity as `pos_streams` (JSON); older estimates without
-  streams are read as one legacy stream. A chi-square gate (99.9 %, 3 dof) plus a 0.15 m minimum move detects
-  relocation: the old estimate becomes a `:PoseSegment`, the old location fact is closed.
+  streams are read as one legacy stream. Relocation: a visible-surface centroid can sit anywhere on the object, so the
+  chi-square gate (99.9 %, 3 dof) tests the innovation against `P + R + diag((extent_max/2)^2)` (largest observed size,
+  a lower bound of the object) and the minimum move is `max(0.15 m, extent_max/2)`. A gate-failing observation is held
+  as a relocation candidate (`pending`, persisted as `pos_pending`) and not fused; the move is committed when a second
+  gate-failing observation agrees with it (one is enough if view evidence already marked the object `possibly_moved` or
+  `missing`), and an observation at the old place discards the candidate. On commit the old estimate becomes a
+  `:PoseSegment` and the old location fact is closed, both dated to the candidate's first sighting.
+  Perception's Go2 v5 replay (`runs/perception/pilot_v5_go2_r`, 1,377 observations): before, 9 relocations, and two
+  chairs ended at a single leg-only view 0.39 m from perception's estimate (ent_chair_0003 n=1, ent_chair_0010 n=30);
+  after, 0 relocations and every entity within 1 mm of perception's own estimate.
   Replay of the real SAM 3 cube run (`runs/perception/xarm_demo_s5_r3`, 115 resolved views, 3 cameras): Kalman
   sigma 1.3 mm (xy error vs authored pose 3.1 mm); per-sensor sigma 7.9 mm (xy error 2.9 mm), identical under shuffled
   view order. Regression tests: `test_repeated_views_do_not_collapse_uncertainty`, `test_cross_view_bias_stays_consistent`,
