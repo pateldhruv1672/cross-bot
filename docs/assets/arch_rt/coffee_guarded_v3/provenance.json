@@ -1,0 +1,11 @@
+{
+  "run": "coffee_guarded_v3",
+  "baseCommit": "92d8c97",
+  "robotSourceSha256": "8b7b207171e0204c371c0855eeb0ebfceaf2dd63ec9bbc8cbc2df5cdc955aee7",
+  "executionMode": "privileged_evaluation",
+  "backend": "symbolic_world",
+  "screenshot": "Browser screenshot of the actual run report, not a simulator viewport",
+  "physicsOrHardwareSuccess": false,
+  "runtimeTests": "31 passed before screenshot",
+  "fullSuite": "in progress"
+}

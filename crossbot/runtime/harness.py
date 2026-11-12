@@ -19,7 +19,7 @@ def spawn(robot, pack, ns, world_addr, key, state_dir, agents, log_dir, max_s):
     env.pop("PYTHONPATH", None)
     out = open(Path(log_dir) / f"{robot}.log", "a")
     cmd = [sys.executable, "-m", "crossbot.runtime.robot", "--robot", robot, "--pack", pack, "--ns", ns,
-           "--world", f"{world_addr[0]}:{world_addr[1]}", "--state-dir", str(state_dir), "--agents", agents, "--max-s", str(max_s)]
+           "--world", f"{world_addr[0]}:{world_addr[1]}", "--state-dir", str(state_dir), "--agents", agents, "--max-s", str(max_s), "--execution-mode", "privileged_evaluation"]
     return subprocess.Popen(cmd, cwd=REPO, env=env, stdout=out, stderr=subprocess.STDOUT)
 
 
@@ -51,7 +51,7 @@ def run(pack_name: str, request_kind: str, params: Dict[str, Any], out_dir: str,
     store = Neo4jStore.from_env()
     if store.run("MATCH (n {ns:$ns}) RETURN 1 AS present LIMIT 1", ns=ns):
         raise ValueError("namespace already exists; refusing to overwrite another run")
-    validator = lambda kind, p, refs: ("; ".join(H.validate_payload(pack, p)) or None) if p.get("schema") else None
+    validator = lambda kind, p, refs: ("; ".join(H.validate_payload(pack, p, known=refs)) or None) if p.get("schema") else None
     log = HandoverLog(EventLog(store, ns, validator=validator))
     procs = {}
     try:
@@ -65,7 +65,7 @@ def run(pack_name: str, request_kind: str, params: Dict[str, Any], out_dir: str,
                 if e.get("kind") == "robot_online":
                     online.add(e.get("producer"))
             time.sleep(0.5)
-        payload = H.make_payload(pack, request_kind, params)
+        payload = H.make_payload(pack, request_kind, params)       # authoring check; offer still requires refs in memory
         t_req = time.time()                       # the operator can only refer to things the robots' memory already knows
         while time.time() - t_req < 120 and not all(log.log.entity_exists(r) for r in payload["refs"]):
             for e in log.poll_all(after_seq=cursor):
@@ -116,7 +116,8 @@ def run(pack_name: str, request_kind: str, params: Dict[str, Any], out_dir: str,
             "harness_transitions_other_than_offer": harness_acts,
             "tasks": tasks, "timeline": timeline,
             "world_calls_by_robot": {r: sum(1 for c in srv.handle("calls") if c[0] == r and c[1] == "execute") for r in robots},
-            "ground_truth": {c: srv.handle("truth", H.subst(c, {**payload["params"], **(((done or {}).get("payload") or {}).get("params") or {})}))
+            "execution_mode": "privileged_evaluation", "backend": "symbolic_world", "physics_or_hardware_success": False,
+        "privileged_evaluation_ground_truth": {c: srv.handle("truth", H.subst(c, {**payload["params"], **(((done or {}).get("payload") or {}).get("params") or {})}))
                              for k in [pack.handovers[request_kind]] for c in k.success if not H.unbound(H.subst(c, {**payload["params"], **(((done or {}).get("payload") or {}).get("params") or {})}))},
             "journals": {r: [json.loads(x) for x in (out / "local" / r / "journal.jsonl").read_text().splitlines()] if (out / "local" / r / "journal.jsonl").exists() else []
                          for r in robots},
@@ -149,7 +150,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     rep = run(a.env_pack, a.request, json.loads(a.params), a.out, robots=a.robots, agents=a.agents, timeout_s=a.timeout,
               done_event=a.done_event, faults=json.loads(a.faults), keep_ns=a.keep_ns)
-    print(json.dumps({k: rep[k] for k in ("namespace", "wall_s", "done_event", "faults_fired", "harness_transitions_other_than_offer", "ground_truth", "world_calls_by_robot")}, indent=1, default=str))
+    print(json.dumps({k: rep[k] for k in ("namespace", "wall_s", "done_event", "faults_fired", "harness_transitions_other_than_offer", "privileged_evaluation_ground_truth", "world_calls_by_robot")}, indent=1, default=str))
 
 
 if __name__ == "__main__":

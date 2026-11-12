@@ -13,6 +13,14 @@ policies:
   g1/pick: {kind: vla, backend: gr00t, embodiment: g1, config: {upper_body: crossbot.robots.g1.wbc UpperBodyCommand, hands: revo2}, status: untrained}
   g1/place: {kind: vla, backend: gr00t, embodiment: g1, status: untrained}
   g1/carry: {kind: classical, backend: wbc_agile+nav2, embodiment: g1, config: {upper_body: hold pose}, status: implemented, notes: "walking with a held object not tested"}
+  # Per-robot fallback programs (user 2026-11-12 02:21). Not bound as primary skills; RobotRuntime(fallback=...) calls
+  # them only after the primary skill fails verification/escalates/times out/has low confidence. Not implemented yet.
+  xarm7_bimanual/pick/code_policy: {kind: code_policy, backend: crossbot.fallback, embodiment: xarm7_bimanual, status: planned, notes: "perception-driven IK via ActuatorGate; no evidence yet"}
+  xarm7_bimanual/place/code_policy: {kind: code_policy, backend: crossbot.fallback, embodiment: xarm7_bimanual, status: planned, notes: "perception-driven IK via ActuatorGate; no evidence yet"}
+  xarm7_bimanual/press/code_policy: {kind: code_policy, backend: crossbot.fallback, embodiment: xarm7_bimanual, status: planned, notes: "perception-driven IK via ActuatorGate; no evidence yet"}
+  g1/pick/code_policy: {kind: code_policy, backend: crossbot.fallback, embodiment: g1, status: planned, notes: "tray grasp fallback; no evidence yet"}
+  g1/place/code_policy: {kind: code_policy, backend: crossbot.fallback, embodiment: g1, status: planned, notes: "tray placement fallback; no evidence yet"}
+  g1/carry/code_policy: {kind: code_policy, backend: crossbot.fallback, embodiment: g1, status: planned, notes: "tray-level carry fallback; no evidence yet"}
   g1/handover: {kind: vla, backend: gr00t, embodiment: g1, status: planned}
   g1/press: {kind: classical, backend: wbc_ik, embodiment: g1, status: implemented}
   g1/open_door: {kind: vla, backend: gr00t, embodiment: g1, config: {doors: "badge double door, levers, closers"}, status: planned}

@@ -79,10 +79,10 @@ class WorldServer:
                     out["seen_facts"] = full["facts"]
                 self.calls.append((robot, "execute", out.get("skill"), bool(out.get("success"))))
                 return out
-            if op == "truth":                                          # harness report only (never sent to robots)
+            if op == "truth":                                          # PRIVILEGED evaluation oracle: harness report only
                 neg, p, s, o = parse_atom(a[0])
                 return self.world.facts.holds(s, p, o if o else "*") != neg
-            if op == "set_fact":                                       # scenario change, e.g. a guest moves table
+            if op == "set_fact":                                       # PRIVILEGED test fault injection, never deployment
                 s, p, o = a
                 self.world.facts.remove(s, p, "*"); self.world.facts.add(s, p, o)
                 self.world._emitted.clear()
@@ -100,7 +100,9 @@ class WorldServer:
 
 
 class WorldClient:
-    """A robot's body handle: observe() / execute(step) for ONE robot."""
+    """A robot's body handle: observe() / execute(step) for ONE robot. The symbolic world reports ground-truth facts:
+    this backend is privileged and is accepted only in a labelled privileged_evaluation runtime."""
+    contract = {"backend": "symbolic_world", "privileged": True, "purpose": "protocol tests only"}
     def __init__(self, address, authkey: bytes, robot: str):
         self.address, self.key, self.robot = tuple(address), authkey, robot
         self.conn = None

@@ -25,6 +25,7 @@ from ..robots.manifests import manifest_for
 from ..skills.catalog import load_catalog
 from ..skills.registry import load_registry
 from ..tasks import handover as H
+from .readiness import require_backend, BackendNotReady
 
 OBSERVE_SKILLS = {"survey", "inspect", "explore_frontier"}
 SPATIAL = ("reach", "near")
@@ -138,7 +139,8 @@ class GuardedBody:
 
 class RobotRuntime:
     def __init__(self, robot: str, pack, log, canvas: SharedCanvas, body, *, llm=None, resumes=None, catalog=None, registry=None,
-                 state_dir="runs/arch_rt/local", clock=time.time, say=None, retriever_factory=None, claim_jitter_s: float = 0.3):
+                 state_dir="runs/arch_rt/local", clock=time.time, say=None, retriever_factory=None, claim_jitter_s: float = 0.3,
+                 execution_mode: str = "deployment", fallback=None, step_timeout_s: float = 120.0, min_confidence: float = 0.5):
         self.me, self.pack, self.log, self.canvas = robot, (load_envpack(pack) if isinstance(pack, str) else pack), log, canvas
         self.catalog = catalog or load_catalog()
         self.registry = registry or load_registry(self.pack.registry)
@@ -157,6 +159,15 @@ class RobotRuntime:
         self.llm_agent = RobotAgent(self.manifest, b, canvas, llm, retriever=rf(), local=local, analyze_with_vlm=False, clock=clock) if llm else None
         self.caps = sorted(s for s in self.catalog.skills if not skill_gaps(self.resume, s, self.catalog, self.registry))
         self.jitter = claim_jitter_s
+        if execution_mode not in ("deployment", "privileged_evaluation"):
+            raise ValueError("execution_mode must be deployment or privileged_evaluation")
+        if execution_mode == "deployment" and bool(getattr(body, "contract", {}).get("privileged")):
+            raise ValueError("deployment runtime refuses a privileged simulator backend (ground-truth state); "
+                             "use privileged_evaluation only for labelled protocol tests")
+        self.execution_mode = execution_mode
+        self.fallback, self.step_timeout_s, self.min_confidence = fallback, step_timeout_s, min_confidence
+        if fallback is not None:
+            require_backend(body, "code-as-policy fallback")
 
     # ---------------- bookkeeping ----------------
     def note(self, event_type: str, **kw):
@@ -171,6 +182,9 @@ class RobotRuntime:
         self.canvas.g.reload()
         if self.canvas.store is not None:
             self.canvas.ledger = self.canvas.store.load_ledger(self.canvas.ns)
+
+    def memory_ids(self):
+        return set(self.canvas.g.entities) | set(self.canvas.g.regions)
 
     def preferred(self, k) -> bool:
         return not k.prefer or self.me in k.prefer or self.resume.embodiment_class in k.prefer
@@ -203,7 +217,10 @@ class RobotRuntime:
         self.own_actuators()
         self.state.d["runs"] += 1; self.state.save()
         self.agent.observe({})
+        contract = dict(getattr(self.body.b, "contract", {}) or {})
         self.log.publish("robot_online", self.me, payload={"skills": self.caps, "embodiment": self.resume.embodiment_class,
+                                                            "backend": contract.get("backend", "unspecified"), "privileged": bool(contract.get("privileged")),
+                                                            "execution_mode": self.execution_mode,
                                                             "restart": self.state.d["runs"] > 1},
                          event_id=f"online:{self.me}:{self.state.d['runs']}:{os.getpid()}")
         self.note("online", restart=self.state.d["runs"] > 1, caps=self.caps)
@@ -224,10 +241,12 @@ class RobotRuntime:
                     self.state.d["active"] = None
                 self.state.save()
             else:
+                require_backend(self.body.b, "restart reconciliation")
                 self.note("recover_continue", task=act["task"], step=act.get("step", 0), status=t.get("status"))
                 if t.get("status") == "claimed":
                     act["phase"] = "reverify"; self.state.save()
         elif mine:
+            require_backend(self.body.b, "restart reconciliation")
             t = mine[0]
             self.note("recover_adopt", task=t["task_id"], status=t["status"], reason="store says the claim is mine; local checkpoint lost")
             if t["status"] != "claimed":
@@ -272,7 +291,7 @@ class RobotRuntime:
             tid, p = t["task_id"], t.get("payload") or {}
             if t.get("recipient") not in (None, "", self.me) or self.me in (t.get("rejected_by") or []):
                 continue
-            if H.validate_payload(self.pack, p, self.canvas.g.entities):
+            if H.validate_payload(self.pack, p, known=self.memory_ids() | set(p.get("refs") or [])):   # refs vouched by the store
                 continue
             k = self.pack.handovers[p["kind"]]
             if self.gaps_for(k, p["params"]):
@@ -321,6 +340,12 @@ class RobotRuntime:
 
     def reverify(self, a, k):
         if a.get("takeover_from"):
+            try:
+                require_backend(self.body.b, "actuator takeover")
+            except BackendNotReady as e:
+                self.log.reject(a["task"], self.me, str(e), token=a["token"])
+                self.note("takeover_blocked", task=a["task"], reason=str(e))
+                self.state.d["active"] = None; self.state.save(); return
             from ..agent.actuation import prior_actuation, takeover_check, IDEMPOTENT
             history = self.log.history(a["task"])
             prior = [x for x in prior_actuation(history) if x.get("action") not in IDEMPOTENT]
@@ -352,7 +377,7 @@ class RobotRuntime:
                 for e in k.on_stale:                          # ask for fresh evidence; whoever can provide it will
                     params = H.subst(e.params, res.env)
                     tid = H.task_id_for(self.me, e.kind, params, a["task"] + f":{n}")
-                    self.offer(tid, e.kind, params, evidence=[], cause=a["task"])
+                    self.offer(tid, e.kind, params, evidence=[], cause=a["task"], vouched=(a.get("payload") or {}).get("refs") or [])
                     self.state.d["waiting"][tid] = a["task"]; self.state.d["first_seen"]["w:" + a["task"]] = time.time()
             self.log.release(a["task"], self.me, a["token"], ("stale: " if res.stale else "not yet: ") + why, event_id=f"{a['task']}:release:{self.me}:{n}")
             self.note("released", task=a["task"], reason=why)
@@ -375,7 +400,7 @@ class RobotRuntime:
         seq = self.prereqs(skill, params) + [main]
         label = f"{a['kind']}/{skill}"
         if self.llm_agent is not None:
-            goal = (f"Handover task {a['task']} ({a['kind']}). Do exactly: action \"{skill}\" with target \"{main['target']}\" and args "
+            goal = (f"Handover task {a['task']} ({a['kind']}). Do exactly: action \"{skill}\" with target {json.dumps(main['target'])} and args "
                     f"{json.dumps(main['args'])}." + (" First: " + ", ".join(f"{x['action']}({x['target']})" for x in seq[:-1]) + "." if len(seq) > 1 else "")
                     + " When it has succeeded (see history), return an empty plan.")
             try:
@@ -421,6 +446,40 @@ class RobotRuntime:
             return "done"
         return "ambiguous: fresh body observation does not prove the interrupted action's outcome; operator/backend reconciliation required"
 
+    def fallback_trigger(self, result: Dict[str, Any], verified: bool, elapsed_s: float) -> Optional[str]:
+        h = result.get("history") or []
+        if any(x.get("escalated") or "escalated" in str(x.get("failure_reason", "")) for x in h):
+            return "escalation"
+        if elapsed_s > self.step_timeout_s:
+            return "timeout"
+        if any((x.get("confidence") is not None and float(x["confidence"]) < self.min_confidence) for x in h):
+            return "low_confidence"
+        if not h or all(x.get("suppressed") for x in h):
+            return "no_progress"
+        if not verified:
+            return "verification_failed"
+        return None
+
+    def run_fallback(self, a, skill: str, params: Dict[str, Any], trigger: str, reason: str) -> Dict[str, Any]:
+        try:
+            require_backend(self.body.b, "code-as-policy fallback")
+        except BackendNotReady as e:
+            self.note("fallback_blocked", task=a["task"], reason=str(e))
+            return {"status": "declined", "reason": str(e), "commands": []}
+        ctx = type("FallbackContext", (), {
+            "robot": self.me, "resume": self.resume, "manifest": self.manifest, "task_id": a["task"], "token": a["token"],
+            "canvas": self.canvas, "body": self.actuator, "observe_full": self.body.observe_full, "catalog": self.catalog,
+            "registry": self.registry, "clock": self.clock, "note": self.note, "execution_mode": self.execution_mode})()
+        self.note("fallback_started", task=a["task"], skill=skill, trigger=trigger, reason=reason[:300])
+        try:
+            out = self.fallback.run(ctx, skill, params, {"trigger": trigger, "reason": reason})
+        except Exception as e:
+            out = {"status": "ambiguous", "reason": f"{type(e).__name__}: {e}", "evidence": [], "commands": []}
+        if out.get("status") not in ("succeeded", "failed", "ambiguous", "declined"):
+            out = {"status": "ambiguous", "reason": f"invalid fallback status {out.get('status')!r}", "evidence": [], "commands": []}
+        self.note("fallback_finished", task=a["task"], skill=skill, trigger=trigger, result=out)
+        return out
+
     def execute(self, a, k):
         import threading
         self.lease_lost = None
@@ -464,6 +523,7 @@ class RobotRuntime:
                     a["step"] = i + 1; self.state.save(); continue
             self.body.context = (a["task"], i)
             for attempt in range(1):                 # no blind replay of potentially-effectful actions
+                t_step = time.monotonic()
                 r = self.act(a, skill, params)
                 if self.lease_lost:
                     self.note("safe_stop", task=a["task"], i=i, reason=self.lease_lost)
@@ -472,6 +532,21 @@ class RobotRuntime:
                 ok, ev, missing = H.effects_hold(self.canvas.g, self.catalog, skill, params, self.me)
                 fails = [h.get("failure_reason") for h in r["history"] if not h.get("success")]
                 why = "; ".join(missing + [f for f in fails if f])
+                trigger = self.fallback_trigger(r, ok, time.monotonic() - t_step)
+                ambiguous = any(x.get("ambiguous") or x.get("stale") for x in r.get("history", [])) or any(
+                    x.get("task_id") == a["task"] for x in self.actuator.journal.unresolved())
+                if ambiguous:
+                    ok, why, trigger = False, "primary outcome ambiguous or stale; fallback and automatic replay refused", None
+                if ok:
+                    trigger = None              # observed success must not be repeated for low confidence/elapsed time
+                if trigger and self.fallback is not None and not self.lease_lost:
+                    fb = self.run_fallback(a, skill, params, trigger, why)
+                    self.body.observe_full(); self.refresh()          # verify from fresh perception, not fallback's claim
+                    ok, ev, missing = H.effects_hold(self.canvas.g, self.catalog, skill, params, self.me)
+                    if fb.get("status") == "ambiguous":
+                        ok, why = False, "fallback ambiguous: " + str(fb.get("reason"))
+                    elif not ok:
+                        why = f"fallback {fb.get('status')}: {fb.get('reason')}; " + "; ".join(missing)
                 self.note("step", task=a["task"], i=i, skill=skill, params=params, ok=ok, agent=r["agent"], reason=why[:300], evidence=ev)
                 if ok:
                     break
@@ -494,8 +569,8 @@ class RobotRuntime:
         a.update(phase="completed", env=res.env); self.state.save()
         self.note("completed", task=a["task"], evidence=ev)
 
-    def offer(self, tid: str, kind: str, params: Dict[str, Any], evidence: List[str], cause: Optional[str]):
-        payload = H.make_payload(self.pack, kind, params)
+    def offer(self, tid: str, kind: str, params: Dict[str, Any], evidence: List[str], cause: Optional[str], vouched=()):
+        payload = H.make_payload(self.pack, kind, params, known=self.memory_ids() | set(vouched))
         self.log.offer(tid, kind, self.me, recipient=None, required_capabilities=payload["required_skills"], refs=payload["refs"],
                        evidence=evidence, causes=[cause] if cause else [], payload=payload, event_id=f"{tid}:offer")
         self.note("offered", task=tid, kind=kind, cause=cause)
@@ -509,7 +584,8 @@ class RobotRuntime:
             params = H.subst(e.params, res.env)
             ev = sorted({fid for c in res.checked for fid in c["fact_ids"][:1]})
             if e.offer:
-                self.offer(H.task_id_for(self.me, e.kind, params, a["task"]), e.kind, params, ev, a["task"])
+                self.offer(H.task_id_for(self.me, e.kind, params, a["task"]), e.kind, params, ev, a["task"],
+                           vouched=(a.get("payload") or {}).get("refs") or [])
             else:
                 self.log.publish(e.kind, self.me, refs=[v for v in params.values() if isinstance(v, str)], evidence=ev, causes=[a["task"]],
                                  payload={"params": params}, event_id=f"{a['task']}:{e.kind}", task_id=a["task"])
@@ -541,6 +617,7 @@ def main(argv=None):
     ap.add_argument("--robot", required=True); ap.add_argument("--pack", required=True); ap.add_argument("--ns", required=True)
     ap.add_argument("--world", required=True, help="host:port of the body backend service (symbolic world or physics bridge)")
     ap.add_argument("--state-dir", required=True); ap.add_argument("--agents", choices=["pinned", "llm"], default="pinned")
+    ap.add_argument("--execution-mode", choices=["deployment", "privileged_evaluation"], default="deployment")
     ap.add_argument("--tick-s", type=float, default=1.0); ap.add_argument("--max-s", type=float, default=900)
     a = ap.parse_args(argv)
     from ..memory.store_neo4j import Neo4jStore
@@ -559,11 +636,13 @@ def main(argv=None):
     from ..bodies.agentcanvas_body import AgentCanvasBody, register_backend
     register_backend("runtime_body", body)
     agent_body = AgentCanvasBody(a.robot, backend="runtime_body")
+    agent_body.contract = dict(body.contract)
     agent_body.observe_full = body.observe_full
     agent_body.safe_stop = body.safe_stop
     pack = load_envpack(a.pack)
-    validator = lambda kind, payload, refs: ("; ".join(H.validate_payload(pack, payload)) or None) if payload.get("schema") else None
-    rt = RobotRuntime(a.robot, pack, HandoverLog(EventLog(store, a.ns, validator=validator)), canvas, agent_body, llm=llm, state_dir=a.state_dir,
+    validator = lambda kind, payload, refs: (("; ".join(H.validate_payload(pack, payload, known=set(canvas.g.entities) | set(canvas.g.regions))) or None)
+                                             if payload.get("schema") else None)
+    rt = RobotRuntime(a.robot, pack, HandoverLog(EventLog(store, a.ns, validator=validator)), canvas, agent_body, llm=llm, state_dir=a.state_dir, execution_mode=a.execution_mode,
                       say=lambda s: print(s, flush=True), retriever_factory=RecentRetriever)
     stop = {"v": False}
     signal.signal(signal.SIGTERM, lambda *_: stop.update(v=True))

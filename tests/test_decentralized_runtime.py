@@ -21,6 +21,12 @@ class Crash(Exception):
 
 
 class Body:
+    contract = {"backend": "symbolic_world_in_process", "privileged": True, "purpose": "protocol tests only",
+                "capabilities": ["single_actuator_owner", "safe_stop_ack", "session_fencing", "observe_full"]}
+
+    def safe_stop(self):
+        return True  # in-process protocol fixture has no running motors
+
     def __init__(self, w, r):
         self.w, self.r, self.calls, self.fail, self.crash_after = w, r, [], False, None
 
@@ -66,10 +72,11 @@ def fleet(tmp_path):
         w = SymbolicWorld(pack, res, cat, reg)
         clock = Clock()
         ev = EventLog(None, "t", clock=clock,
-                      validator=lambda kind, p, refs: ("; ".join(H.validate_payload(pack, p)) or None) if p.get("schema") else None)
+                      validator=lambda kind, p, refs: ("; ".join(H.validate_payload(pack, p, known=refs)) or None) if p.get("schema") else None)
         log, canvas = HandoverLog(ev), SharedCanvas()
         bodies = {r: Body(w, r) for r in robots}
-        rts = {r: RobotRuntime(r, pack, log, canvas, bodies[r], state_dir=tmp_path, retriever_factory=_RecentRetriever, claim_jitter_s=0)
+        rts = {r: RobotRuntime(r, pack, log, canvas, bodies[r], state_dir=tmp_path, retriever_factory=_RecentRetriever, claim_jitter_s=0,
+                            execution_mode="privileged_evaluation")
                for r in robots}
         for rt in rts.values():
             rt.start()
@@ -149,7 +156,7 @@ def test_crash_after_actuation_before_outcome_is_reconciled_not_repeated(fleet, 
         pend[0]["status"] = "succeeded"; xa.state.save()
     xa.actuator.close()                                             # the process is gone; its OS lock with it
     xa2 = RobotRuntime("xarm7_bimanual", f.pack, f.log, f.canvas, f.bodies["xarm7_bimanual"], state_dir=f.dir,
-                       retriever_factory=_RecentRetriever, claim_jitter_s=0)
+                       retriever_factory=_RecentRetriever, claim_jitter_s=0, execution_mode="privileged_evaluation")
     xa2.start()
     f.rts = {"xarm7_bimanual": xa2}
     assert spin(f, lambda: f.log.get(tid)["status"] == "completed", n=5)
@@ -167,7 +174,7 @@ def test_ambiguous_interrupted_pick_fails_explicitly(fleet):
     f.w.facts.remove("mug_1", "held_by"); f.w.facts.add("mug_1", "held_by", "g1")        # someone else has the cup now
     xa.actuator.close()
     xa2 = RobotRuntime("xarm7_bimanual", f.pack, f.log, f.canvas, f.bodies["xarm7_bimanual"], state_dir=f.dir,
-                       retriever_factory=_RecentRetriever, claim_jitter_s=0)
+                       retriever_factory=_RecentRetriever, claim_jitter_s=0, execution_mode="privileged_evaluation")
     xa2.start(); xa2.tick()
     t = f.log.get(tid)
     assert t["status"] == "failed"
@@ -178,7 +185,7 @@ def test_ambiguous_interrupted_pick_fails_explicitly(fleet):
 def test_second_runtime_cannot_own_the_same_robot(fleet):
     f = fleet(robots=("g1",))
     with pytest.raises(RuntimeError, match="already owned"):
-        RobotRuntime("g1", f.pack, f.log, f.canvas, f.bodies["g1"], state_dir=f.dir, retriever_factory=_RecentRetriever).start()
+        RobotRuntime("g1", f.pack, f.log, f.canvas, f.bodies["g1"], state_dir=f.dir, retriever_factory=_RecentRetriever, execution_mode="privileged_evaluation").start()
 
 
 def test_stale_actuator_session_is_refused():
@@ -262,7 +269,7 @@ def test_capability_check_comes_from_the_resume(fleet):
     k = f.pack.handovers["deliver_tray"]
     params = {"cup": "mug_1", "person": "guest_1"}
     assert f.rts["g1"].gaps_for(k, params) == []
-    h1 = RobotRuntime("h1", f.pack, f.log, f.canvas, Body(f.w, "h1"), state_dir=f.dir, retriever_factory=_RecentRetriever)
+    h1 = RobotRuntime("h1", f.pack, f.log, f.canvas, Body(f.w, "h1"), state_dir=f.dir, retriever_factory=_RecentRetriever, execution_mode="privileged_evaluation")
     assert h1.gaps_for(k, params)                                   # no hands: it never claims the delivery
 
 
@@ -272,3 +279,137 @@ def test_payload_schema_is_enforced(fleet):
     bad["params"]["person"] = "nobody_99"
     with pytest.raises(f.log.Refused, match="not an entity"):
         f.log.offer("x1", "locate_person", "operator", payload=bad, required_capabilities=bad["required_skills"])
+
+
+def test_deployment_runtime_refuses_privileged_simulator_backend(fleet):
+    f = fleet(robots=("g1",))
+    with pytest.raises(ValueError, match="refuses a privileged"):
+        RobotRuntime("go2", f.pack, f.log, f.canvas, Body(f.w, "go2"), state_dir=f.dir / "deploy", retriever_factory=_RecentRetriever)
+
+
+def test_runtime_source_uses_no_simulator_oracle_or_layout_pose_inputs():
+    import inspect
+    import crossbot.runtime.robot as runtime
+    src = inspect.getsource(runtime)
+    for forbidden in ("SymbolicWorld", "load_priors", "known_ids(", ".truth(", "set_fact", "layout.yaml", "usd"):
+        assert forbidden not in src
+
+
+class ReplayBody:
+    contract = {"backend": "recorded_body_replay", "privileged": False, "purpose": "replay contract test"}
+
+    def __init__(self, transcript):
+        self.t = list(transcript)
+
+    def _next(self, op, step=None):
+        got = self.t.pop(0)
+        assert got["op"] == op and got.get("step") == step
+        return got["out"]
+
+    def observe(self):
+        return self._next("observe")
+
+    def observe_full(self):
+        return self._next("observe_full")
+
+    def execute(self, step):
+        return self._next("execute", step)
+
+
+def test_runtime_replays_recorded_body_without_world_access(fleet):
+    f = fleet(robots=("xarm7_bimanual",))
+    live = f.bodies["xarm7_bimanual"]
+    trace = []
+    for op in ("observe", "observe_full", "execute"):
+        fn = getattr(live, op)
+        def wrap(*a, _fn=fn, _op=op):
+            out = _fn(*a)
+            trace.append({"op": _op, "step": a[0] if a else None, "out": out})
+            return out
+        setattr(live, op, wrap)
+    rt = f.rts["xarm7_bimanual"]
+    trace.append({"op": "observe", "step": None, "out": f.w.observe("xarm7_bimanual", delta=False)})
+    tid = request(f)
+    assert spin(f, lambda: f.log.get(tid)["status"] == "completed", n=5)
+    commands = [x["step"] for x in trace if x["op"] == "execute"]
+    g = fleet(robots=())
+    g.rts["xarm7_bimanual"] = RobotRuntime("xarm7_bimanual", g.pack, g.log, g.canvas, ReplayBody(trace), state_dir=g.dir / "replay",
+                                            retriever_factory=_RecentRetriever, claim_jitter_s=0)
+    g.rts["xarm7_bimanual"].start()
+    tid2 = request(g)
+    assert spin(g, lambda: g.log.get(tid2)["status"] == "completed", n=5)
+    assert not g.rts["xarm7_bimanual"].body.b.t
+
+
+def test_failed_primary_skill_calls_robot_local_fallback_through_actuator_gate(fleet):
+    f = fleet(robots=("xarm7_bimanual",))
+    rt = f.rts["xarm7_bimanual"]
+    live = f.bodies["xarm7_bimanual"]
+    seen = {}
+    class Fallback:
+        def run(self, ctx, skill, params, reason):
+            seen.update(skill=skill, trigger=reason["trigger"], body=type(ctx.body).__name__)
+            live.fail = False
+            r = ctx.body.execute({"action": skill, "target": params.get("object"), "args": {k: v for k, v in params.items() if k != "object"}})
+            return {"status": "succeeded" if r.get("success") else "failed", "reason": r.get("failure_reason"), "evidence": [], "program_id": "test",
+                    "commands": [r.get("cmd_id")]}
+    rt.fallback = Fallback()
+    live.fail = True
+    tid = request(f)
+    assert spin(f, lambda: f.log.get(tid)["status"] == "completed", n=3)
+    assert seen == {"skill": "pick", "trigger": "verification_failed", "body": "ActuatorGate"}
+
+
+def test_pilot_without_capabilities_cannot_run_fallback(fleet):
+    f = fleet(robots=("xarm7_bimanual",))
+    rt = f.rts["xarm7_bimanual"]
+    body = f.bodies["xarm7_bimanual"]
+    body.contract = {"backend": "isaac_pilot", "privileged": True, "capabilities": []}
+    class MustNotRun:
+        def run(self, *args):
+            pytest.fail("unready pilot fallback executed")
+    rt.fallback = MustNotRun()
+    body.fail = True
+    tid = request(f)
+    assert spin(f, lambda: f.log.get(tid)["status"] == "failed", n=3)
+    assert body.calls == []
+
+
+def test_unready_pilot_takeover_refused_before_actuation(fleet):
+    f = fleet(robots=("xarm7_bimanual",))
+    rt = f.rts["xarm7_bimanual"]
+    f.bodies["xarm7_bimanual"].contract = {"backend": "isaac_pilot", "privileged": True, "capabilities": []}
+    tid = request(f)
+    token = f.log.claim(tid, rt.me, rt.caps, 120)
+    a = {"task": tid, "token": token, "kind": "serve_coffee", "env": {"cup": "mug_1", "person": "guest_1"}, "takeover_from": "previous_robot"}
+    rt.state.d["active"] = a
+    rt.reverify(a, rt.pack.handovers["serve_coffee"])
+    assert rt.state.d["active"] is None
+    assert f.bodies[rt.me].calls == []
+
+
+def test_region_navigation_matches_world_execution_contract(fleet):
+    f = fleet(robots=())
+    out = f.w.execute("go2", {"action": "navigate_to", "target": "seating_area", "args": {}})
+    assert out["success"], out["failure_reason"]
+    bad = f.w.execute("go2", {"action": "inspect", "target": "seating_area", "args": {}})
+    assert not bad["success"]
+
+
+def test_model_planner_gets_json_null_target_and_region_path_completes(fleet):
+    from crossbot.vlm import ScriptedVLM
+    f = fleet(robots=())
+    prompts = []
+    steps = [[{"step": 1, "action": "navigate_to", "target": "seating_area", "args": {}}],
+             [{"step": 2, "action": "survey", "target": None, "args": {"targets": ["seating_area"]}}]]
+    def plan(prompt, images):
+        prompts.append(prompt)
+        return {"plan": steps.pop(0) if steps else []}
+    rt = RobotRuntime("go2", f.pack, f.log, f.canvas, Body(f.w, "go2"), llm=ScriptedVLM({"plan": plan}), state_dir=f.dir / "llm",
+                      retriever_factory=_RecentRetriever, claim_jitter_s=0, execution_mode="privileged_evaluation")
+    rt.start(); f.rts["go2"] = rt
+    p = H.make_payload(f.pack, "locate_person", {"person": "guest_1"})
+    f.log.offer("locate-scripted", "locate_person", "operator", required_capabilities=p["required_skills"], refs=p["refs"], payload=p,
+                event_id="locate-scripted:offer")
+    assert spin(f, lambda: f.log.get("locate-scripted")["status"] == "completed", n=3)
+    assert any('with target null' in x for x in prompts)

@@ -104,3 +104,78 @@ same two calls (`observe(robot)`, `execute(robot, step)` with `step = {action, t
 
 All VLA skills are `untrained` or `planned`; no serving or repair step has run in physics with robots; the datacenter
 layout is synthetic; G1 payload/height ranges are datasheet estimates. Details in `envs/datacenter/README.md`.
+
+
+## Guarded decentralized runtime: issue #47 verification (2026-11-12)
+
+![Actual symbolic protocol report: three robot-local processes, producer-owned handover](assets/arch_rt/coffee_guarded_v3/protocol-report.png)
+
+**Run `coffee_guarded_v3`, base commit `92d8c97` plus the guarded working tree.** The screenshot is a browser rendering
+of the actual [report.json](assets/arch_rt/coffee_guarded_v3/report.json), not an Isaac viewport. Source fingerprint and
+limits are in [provenance.json](assets/arch_rt/coffee_guarded_v3/provenance.json). Three independent robot processes used
+AgentCanvas bodies with pinned local recipes; the only operator/harness transition was its initial offer. The xArm
+completed its seven recipe steps and offered `deliver_tray`; G1 independently accepted it and published `delivered`.
+Go2 completed a standing survey. Body-call counts were xArm 7, G1 4, Go2 1; total harness wall time 6.4 s.
+
+**This is privileged symbolic protocol evidence only.** It does not establish contact/grasping, perception-driven
+manipulation, physical navigation, continuous multi-lap exploration, hardware safe-stop behavior or physical task
+success. The serving cell's arm-A/arm-B subagents are not yet split. Datacenter/onboarding results elsewhere in this
+document are centralized baseline results, not a demonstration of this runtime on those packs.
+
+### Same system, explicit backend trust boundary
+
+The existing `crossbot/hal` owns sensor/state/actuation/episode primitives and `crossbot/sim2real` owns replay,
+calibration and shadow/execution tools. Skill bodies sit above them; this runtime introduces no replacement HAL.
+Deployment mode rejects bodies declaring simulator privilege. Symbolic WorldClient is explicitly privileged and the
+harness opts into `privileged_evaluation`; its reports label oracle state `privileged_evaluation_ground_truth`.
+Runtime handover validation uses memory entity/region IDs and store-vouched source-task references, not authored
+layout object poses. Authored layouts, map occupancy, true odometry and oracle effects must remain evaluation inputs
+only. Adapter calibration and controller/checkpoint changes must be explicit; stock Go2 hardware control is not
+claimed equivalent to the simulation surrogate. Current CLI runs the symbolic service only; a deployment HAL-backed
+skill adapter is still integration work, not a working hardware entry point.
+
+`tests/test_decentralized_runtime.py` also replays a recorded **synthetic body transcript** with no world access.
+This is not recorded real-sensor replay and cannot substitute for it.
+
+### Backend readiness is necessary, not a safety certificate
+
+`crossbot/runtime/readiness.py` refuses fallback/takeover/restart reconciliation without all four capability names:
+`single_actuator_owner`, `safe_stop_ack`, `session_fencing`, `observe_full`, plus callable `safe_stop()` and
+`observe_full()`. Adapter owners may declare a capability only after concrete stale-command, lease-loss stop/ack,
+crash-after-actuation and restart tests pass. Advertised flags alone are **not** integration evidence or permission.
+The existing pilot currently has only a 0.5 s cmd_vel silence timeout. Its capabilities stay empty; takeover and
+code-as-policy execution remain disabled. Simulator `/odom` or world-to-map transforms keep it `privileged: true`.
+Only read-only probe, calibration/real-sensor replay and shadow validation may precede separately approved guarded
+hardware motion. No hardware execution was authorized or performed here.
+
+### Per-robot fallback contract
+
+`RobotRuntime(..., fallback=...)` invokes `fallback.run(ctx, skill, params, reason)` locally. `ctx.body.execute(step)`
+is the existing ActuatorGate, with `step={action: catalog_skill, target, args}`. The result has `success`,
+`failure_reason`, `facts`, `entities`, `evidence`, `cmd_id` and optional `not_executed`, `ambiguous`, `stale` flags.
+The context offers `body.observe()` and `observe_full()`. The fallback returns
+`{status: succeeded|failed|ambiguous|declined, reason, evidence, program_id, commands}`; it cannot transition tasks or
+bypass the gate. Started/finished/blocked events record the trigger. The runtime obtains fresh observation and
+re-verifies effects rather than trusting fallback status. Ambiguous/stale primary results or unresolved actuator
+intent refuse fallback and automatic replay. Already-observed success is never repeated merely for low confidence.
+
+Triggers: verification failure, escalation, no progress, low confidence and elapsed step budget. The elapsed-time
+trigger is checked **after** a primary call returns; it is not an interrupting deadline or proof that a hung backend
+can be stopped. Backend deadlines and acknowledged quiescence still require adapter integration tests.
+`code_policy` registry entries are `planned` only and are not primary bindings or defaults.
+
+
+### Live model reliability remains OPEN
+
+Fresh guarded `locate_llm_guarded_v2` failed verification (`unknown entities ['seating_area']`), with no `person_located`
+notice. The original raw model response was not captured; its exact emitted action cannot be reconstructed from the
+journal. A recorded [diagnostic repro](assets/arch_rt/coffee_guarded_v3/model-repro.json) preserves the prompt, raw model
+text, parsed response, memory IDs and body calls, but happened to succeed and is not proof the baseline error vanished.
+`seating_area` is a pack region and a perceived `place` memory entity. Deterministic regressions exposed two real
+mismatches: navigation validation/approach poses rejected regions that are advertised as places, and the goal rendered
+`None` as a quoted string rather than JSON null. These contracts are now fixed and regression-tested.
+
+A pre-declared batch of **three**, not retry-until-success, fresh model-backed process trials after those fixes yielded
+**1/3 completed** (trial 2, 21.8 s); trials 1 and 3 failed verification with truncated/invalid JSON and/or missing effects.
+[Exact trial evidence](assets/arch_rt/coffee_guarded_v3/model-trials.json). Thus live model-backed planning is still an
+open defect and must not be described as reliably fixed. No pinned-planner replay was used to hide these failures.

@@ -64,21 +64,24 @@ def known_ids(pack) -> set:
     return {e.id for e in pri.entities} | set(pri.regions) | set(pack.deployment)
 
 
-def make_payload(pack, kind: str, params: Optional[Dict[str, Any]] = None, extra_refs: Iterable[str] = ()) -> Dict[str, Any]:
+def make_payload(pack, kind: str, params: Optional[Dict[str, Any]] = None, extra_refs: Iterable[str] = (),
+                 known: Optional[Iterable[str]] = None) -> Dict[str, Any]:
     k = kind_spec(pack, kind)
     p = {name: spec.default for name, spec in k.params.items() if spec.default is not None}
     p.update(params or {})
     refs = sorted({v for name, v in p.items() if name in k.params and k.params[name].type == "entity" and isinstance(v, str)} | set(extra_refs))
     out = {"schema": SCHEMA, "pack": pack.name, "kind": kind, "params": p, "refs": refs,
            "required_skills": list(k.required_skills)}
-    errs = validate_payload(pack, out)
+    errs = validate_payload(pack, out, known=known)
     if errs:
         raise ValueError(f"invalid {kind} payload: {errs}")
     return out
 
 
-def validate_payload(pack, payload: Dict[str, Any], extra_known: Iterable[str] = ()) -> List[str]:
-    """Errors (empty = valid) against the env pack's schema for payload['kind']. Usable as the EventLog validator."""
+def validate_payload(pack, payload: Dict[str, Any], extra_known: Iterable[str] = (), known: Optional[Iterable[str]] = None) -> List[str]:
+    """Errors (empty = valid) against the env pack's schema for payload['kind']. Usable as the EventLog validator.
+    Runtime callers pass known=<entity/region ids in shared memory>: deployed robots never validate references against
+    authored layout priors. known=None is only for authoring-time pack checks."""
     errs: List[str] = []
     if not isinstance(payload, dict) or payload.get("schema") != SCHEMA:
         return [f"payload schema must be {SCHEMA}"]
@@ -91,7 +94,7 @@ def validate_payload(pack, payload: Dict[str, Any], extra_known: Iterable[str] =
     if set(payload) - {"schema", "pack", "kind", "params", "refs", "required_skills"}:
         errs.append("unknown envelope fields (use entity/map references, not copied state)")
     params = payload.get("params") or {}
-    known = known_ids(pack) | set(extra_known)
+    known = (set(known) if known is not None else known_ids(pack)) | set(extra_known)
     for name, spec in k.params.items():
         if name not in params:
             errs.append(f"missing param {name}")
