@@ -81,10 +81,36 @@ class RobotAPI:
     def examples(self) -> str:
         return ""
 
+    # Runtime -> fallback parameter contract (e2e 2026-11-12): RobotRuntime passes the CATALOG skill params
+    # (configs/skills/catalog.yaml, e.g. pick {object}, press {device}); a robot API may name them differently
+    # (param_aliases: api name -> catalog names) and may leave a choice to the program (instruction_defaults: text used
+    # only in the instruction, never added to params, e.g. which arm).
+    param_aliases: Dict[str, tuple] = {}
+    instruction_defaults: Dict[str, str] = {}
+
+    def normalize_params(self, skill: str, params: Dict[str, Any]) -> Dict[str, Any]:
+        """Catalog params -> this API's names (aliases filled, nothing invented)."""
+        out = dict(params or {})
+        for api_name, catalog_names in self.param_aliases.items():
+            if api_name not in out:
+                for c in catalog_names:
+                    if c in out:
+                        out[api_name] = out[c]
+                        break
+        return out
+
+    def template_fields(self, skill: str) -> List[str]:
+        import string
+        return [f for _, f, _, _ in string.Formatter().parse(self.skills[skill]) if f]
+
     def instruction(self, skill: str, params: Dict[str, Any]) -> str:
         if skill not in self.skills:
             raise KeyError(skill)
-        return self.skills[skill].format(**{k: v for k, v in params.items()})
+        p = self.normalize_params(skill, params)
+        missing = [f for f in self.template_fields(skill) if f not in p and f not in self.instruction_defaults]
+        if missing:
+            raise KeyError(f"{skill} needs {missing}; got {sorted(p)}")
+        return self.skills[skill].format(**{**self.instruction_defaults, **p})
 
     def verify_skill(self, skill: str, params: Dict[str, Any]) -> Dict[str, Any]:
         """Fresh-observation check of the skill effect after the program. {'verified': True|False|None, 'reason', 'evidence'}."""

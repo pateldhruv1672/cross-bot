@@ -46,6 +46,8 @@ class XArmCellAPI(RobotAPI):
         "press": "press the {button} with the {arm} arm",
         "move_arm_to": "move the {arm} arm above the {target}",
     }
+    param_aliases = {"button": ("device",)}               # catalog press {device}
+    instruction_defaults = {"arm": "left or right (choose the arm that reaches it)"}   # catalog skills name no arm
 
     def __init__(self, ctx, planner, vel_scale: float = 0.5, approach_m: float = 0.10, grasp_depth_m: float = 0.03,
                  replan_tol_m: float = 0.01, max_sigma_m: float = 0.015, max_age_s: float = 2.0,
@@ -411,7 +413,9 @@ press('left', 'brew button')"""
                 t = self._detect("verify", concept)
             except PrimitiveFailed as e:
                 return {"verified": None, "reason": e.reason, "evidence": []}
-            held = arm and float(self._obs().get("gripper", {}).get(arm, 0)) > 0.3 and float(self._obs().get("gripper", {}).get(arm, 0)) < 0.97
+            grip = self._obs().get("gripper", {})
+            arms = [arm] if arm else [a for a in ARMS if a in grip]          # no arm named: either arm holding counts
+            held = any(0.3 < float(grip.get(a, 0)) < 0.97 for a in arms)
             return {"verified": bool(held), "reason": "gripper closed on an object" if held else "gripper not holding",
                     "evidence": [t.get("obs_id")]}
         if skill in ("place", "handover") and concept and params.get("target"):

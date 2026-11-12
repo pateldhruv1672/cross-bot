@@ -107,7 +107,11 @@ class CodePolicyFallback:
         api = self.api_factory(ctx)
         if skill not in api.skills:
             return dict(base, status="declined", reason=f"{robot} fallback has no program template for {skill}")
-        instruction = api.instruction(skill, params)
+        try:                                              # nothing has actuated yet: a params/template mismatch declines
+            instruction = api.instruction(skill, params)
+        except (KeyError, IndexError, ValueError) as e:
+            return dict(base, status="declined", reason=f"{robot} fallback template for {skill} does not fit the runtime params: {e}")
+        params = api.normalize_params(skill, params)
         objects = [str(o) for o in (getattr(ctx, "concepts", None) or [])]
         self._note(ctx, {"kind": "fallback_program_started", "robot": robot, "skill": skill, "trigger": reason, "instruction": instruction})
         last = "no program attempted"
