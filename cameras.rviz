@@ -1,0 +1,139 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+  - Class: rviz_common/Views
+    Name: Views
+Visualization Manager:
+  Class: ""
+  Global Options:
+    Background Color: 28; 28; 32
+    Fixed Frame: world
+    Frame Rate: 30
+  Displays:
+    - Class: rviz_default_plugins/TF
+      Name: Camera frames
+      Enabled: true
+      Show Axes: true
+      Show Names: false
+      Marker Scale: 0.15
+    - Class: rviz_default_plugins/PointCloud2
+      Name: bird_eye cloud
+      Enabled: true
+      Topic:
+        Value: /bird_eye/depth/color/points
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+        Depth: 2
+      Size (Pixels): 3
+      Style: Points
+      Color Transformer: RGB8
+      Position Transformer: XYZ
+      Decay Time: 0
+      Use Fixed Frame: true
+    - Class: rviz_default_plugins/PointCloud2
+      Name: left_wrist cloud
+      Enabled: true
+      Topic:
+        Value: /left_wrist/depth/color/points
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+        Depth: 2
+      Size (Pixels): 3
+      Style: Points
+      Color Transformer: RGB8
+      Position Transformer: XYZ
+      Decay Time: 0
+      Use Fixed Frame: true
+    - Class: rviz_default_plugins/PointCloud2
+      Name: right_wrist cloud
+      Enabled: true
+      Topic:
+        Value: /right_wrist/depth/color/points
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+        Depth: 2
+      Size (Pixels): 3
+      Style: Points
+      Color Transformer: RGB8
+      Position Transformer: XYZ
+      Decay Time: 0
+      Use Fixed Frame: true
+    - Class: rviz_default_plugins/Image
+      Name: Left wrist RGB
+      Enabled: true
+      Topic:
+        Value: /left_wrist/color/image_raw
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+        Depth: 2
+      Normalize Range: true
+    - Class: rviz_default_plugins/Image
+      Name: Left wrist depth (mm)
+      Enabled: true
+      Topic:
+        Value: /left_wrist/depth/image_rect_raw
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+        Depth: 2
+      Normalize Range: false
+      Min Value: 0
+      Max Value: 1500
+      Median window: 5
+    - Class: rviz_default_plugins/Image
+      Name: Bird-eye RGB
+      Enabled: true
+      Topic:
+        Value: /bird_eye/color/image_raw
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+        Depth: 2
+      Normalize Range: true
+    - Class: rviz_default_plugins/Image
+      Name: Bird-eye depth (mm)
+      Enabled: true
+      Topic:
+        Value: /bird_eye/depth/image_rect_raw
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+        Depth: 2
+      Normalize Range: false
+      Min Value: 0
+      Max Value: 1500
+      Median window: 5
+    - Class: rviz_default_plugins/Image
+      Name: Right wrist RGB
+      Enabled: true
+      Topic:
+        Value: /right_wrist/color/image_raw
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+        Depth: 2
+      Normalize Range: true
+    - Class: rviz_default_plugins/Image
+      Name: Right wrist depth (mm)
+      Enabled: true
+      Topic:
+        Value: /right_wrist/depth/image_rect_raw
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+        Depth: 2
+      Normalize Range: false
+      Min Value: 0
+      Max Value: 1500
+      Median window: 5
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 2.4
+      Pitch: 0.75
+      Yaw: 4.71
+      Focal Point:
+        X: 0
+        Y: 0
+        Z: 0.95
+      Target Frame: world
+Window Geometry:
+  Width: 1900
+  Height: 1050
+  X: 10
+  Y: 20

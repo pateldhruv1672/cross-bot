@@ -1,0 +1,142 @@
+{
+ "_note": "Geometry and camera poses are PLACEHOLDERS estimated from one photo (2026-11-11). Replace with tape-measure/CAD values and calibrated extrinsics; every entry keeps its provenance.",
+ "units": "metres, degrees; world frame: origin on the floor below table centre, +x to the operator's right, +y away from the operator (towards the arms), +z up",
+ "table": {
+  "size": [
+   1.83,
+   0.91,
+   0.04
+  ],
+  "top_height": 0.9,
+  "source": "placeholder: typical 72x36 in maple workbench"
+ },
+ "arms": {
+  "left": {
+   "base_xy": [
+    -0.5,
+    0.25
+   ],
+   "pedestal_height": 0.3,
+   "yaw_deg": -60.0,
+   "source": "placeholder from photo; reach-limited so both arms share a central workspace"
+  },
+  "right": {
+   "base_xy": [
+    0.5,
+    0.25
+   ],
+   "pedestal_height": 0.3,
+   "yaw_deg": -120.0,
+   "source": "placeholder mirror of left"
+  }
+ },
+ "home_joints_deg": [
+  0,
+  -30,
+  0,
+  30,
+  0,
+  60,
+  0
+ ],
+ "cameras": {
+  "left_wrist": {
+   "parent": "left/gripper",
+   "mount": {
+    "type": "ufactory_camera_stand_2",
+    "radial_axis": [
+     1,
+     0,
+     0
+    ],
+    "hole_line_radial_m": 0.0675,
+    "plate_thickness_m": 0.003,
+    "camera_back_to_depth_origin_m": 0.0208,
+    "mount_centre_to_left_imager_m": 0.0175
+   },
+   "pos": [
+    0.0675,
+    -0.0175,
+    0.0238
+   ],
+   "forward": [
+    0,
+    0,
+    1
+   ],
+   "up": [
+    1,
+    0,
+    0
+   ],
+   "source": "UFactory Camera Stand 2 STEP (uploads/files/yfqszj5w0): D435i rear M3 holes 45 mm apart on a flat tab, hole line 67.5 mm from the flange centre, 3 mm plate. Camera looks along the tool axis; image-down points at the gripper (user: gripper at the bottom of the wrist feed). Assumptions: plate on the gripper_base_link origin plane (flange); camera vertically centred on the hole line; depth origin 20.8 mm in front of the camera back (25 mm body minus 4.2 mm ground-zero) and 17.5 mm from the mount centre toward the left imager (realsense2_description d435 xacro); flange clocking: stand on gripper +x, inner side facing the other arm (fingers open along y, so both fingers sit side by side). Clocking needs confirmation."
+  },
+  "right_wrist": {
+   "parent": "right/gripper",
+   "mount": {
+    "type": "ufactory_camera_stand_2",
+    "radial_axis": [
+     -1,
+     0,
+     0
+    ],
+    "hole_line_radial_m": 0.0675,
+    "plate_thickness_m": 0.003,
+    "camera_back_to_depth_origin_m": 0.0208,
+    "mount_centre_to_left_imager_m": 0.0175
+   },
+   "pos": [
+    -0.0675,
+    0.0175,
+    0.0238
+   ],
+   "forward": [
+    0,
+    0,
+    1
+   ],
+   "up": [
+    -1,
+    0,
+    0
+   ],
+   "source": "UFactory Camera Stand 2 STEP (uploads/files/yfqszj5w0): D435i rear M3 holes 45 mm apart on a flat tab, hole line 67.5 mm from the flange centre, 3 mm plate. Camera looks along the tool axis; image-down points at the gripper (user: gripper at the bottom of the wrist feed). Assumptions: plate on the gripper_base_link origin plane (flange); camera vertically centred on the hole line; depth origin 20.8 mm in front of the camera back (25 mm body minus 4.2 mm ground-zero) and 17.5 mm from the mount centre toward the left imager (realsense2_description d435 xacro); flange clocking: stand rotated 180 deg on the flange (gripper -x) so it mirrors the left stand and sits on the inner side, facing the other arm (user: right mount was connected the wrong way, 2026-11-11) (fingers open along y, so both fingers sit side by side). Clocking needs confirmation."
+  },
+  "bird_eye": {
+   "parent": "world",
+   "pos": [
+    0.0,
+    0.0,
+    2.1
+   ],
+   "look_at": [
+    0.0,
+    0.0,
+    0.9
+   ],
+   "up_hint": [
+    0,
+    1,
+    0
+   ],
+   "source": "placeholder: pose not visible in photo"
+  }
+ },
+ "workspace_centre": [
+  0.0,
+  0.0,
+  0.9
+ ],
+ "rates": {
+  "physics_hz": 120,
+  "record_hz": 15
+ },
+ "image": {
+  "width": 848,
+  "height": 480
+ },
+ "lighting": {
+  "dome": 450,
+  "key": 1200
+ }
+}
