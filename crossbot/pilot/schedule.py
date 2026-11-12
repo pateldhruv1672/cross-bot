@@ -60,7 +60,7 @@ class Schedule:
 
 
 DEFAULT_G1 = "stand:4,reach:6,hands:5,home:3,stand:2"
-DEFAULT_GO2 = "stand:3,walk:4:0.3,stand:1.5,turn_right:3:0:0:-0.5,stand:1,turn_left:3:0:0:0.5,stand:2"
+DEFAULT_GO2 = "stand:3,turn_right:3:0:0:-0.5,stand:1,walk:5:0.3,stand:1.5,turn_left:3:0:0:0.5,stand:2"
 
 # Revo2 grasp cycle during a "hands" phase (normalized grasp names from crossbot.robots.revo2.GRASPS)
 HAND_CYCLE = (("pinch", 0.0), ("open", 1.25), ("power", 2.5), ("open", 3.75))

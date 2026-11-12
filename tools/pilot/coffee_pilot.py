@@ -197,7 +197,7 @@ torso_prim = None
 if use_g1:
     tp = find(G1_ROOT, lambda p: p.GetName() == "torso_link" and p.HasAPI(UsdPhysics.RigidBodyAPI))
     torso_prim = str(tp[0].GetPath()) if tp else None
-SCENE_CAMS = {"scene_g1": ((3.35, 9.55, 2.1), (4.95, 10.85, 0.85)), "scene_go2": ((2.55, 0.75, 2.0), (0.55, 2.7, 0.25))}
+SCENE_CAMS = {"scene_g1": ((3.35, 9.55, 2.1), (4.95, 10.85, 0.85)), "scene_go2": ((3.2, 3.9, 2.4), (1.0, 1.7, 0.2))}
 if not args.no_cameras:
     try:
         from isaacsim.sensors.experimental.rtx import CameraSensor, RtxCamera
@@ -356,27 +356,25 @@ if use_go2:
     o.tau = np.zeros_like(q)
     o.pt = pol.default_joint_pos.copy()        # targets in policy order
     go2_fall = SF.FallMonitor("go2", **SF.GO2_FALL)
-    # pre-flight: shorten / skip walk phases that would leave the free map
+    # Static-map forward guard (Nav2 map + people discs): refuses forward motion into known obstacles at runtime,
+    # from the measured pose and heading; it never steers. Scripted walk phases are not edited up front.
     _, _, tr0, _ = o.state()
-    yaw0 = SF.yaw_from_quat_xyzw(tr0[3:7])
     try:
-        mp = PF.load_map(os.path.join(REPO, "envs", "coffee_lab", "maps", "coffee_lab.yaml"))
-        new, notes = [], []
-        for ph in go2_sched.phases:
-            if ph.vx > 0 and abs(ph.wz) < 1e-6:
-                need = ph.vx * ph.duration * 1.2 + 0.2
-                free = PF.straight_path_clearance(mp, tr0[:2], yaw0, need, radius=0.40)
-                if free < need:
-                    dur = max(0.0, (free - 0.2) / 1.2 / ph.vx)
-                    notes.append(f"{ph.name}: path clear for {free:.2f} m of {need:.2f} m needed; duration {ph.duration:.1f}->{dur:.1f}s")
-                    if dur < 0.5:
-                        new.append(f"{ph.name}_skipped:{ph.duration}:0:0:0"); continue
-                    new.append(f"{ph.name}:{dur:.2f}:{ph.vx}:{ph.vy}:{ph.wz}"); continue
-            new.append(f"{ph.name}:{ph.duration}:{ph.vx}:{ph.vy}:{ph.wz}")
-        REPORT["go2_preflight"] = {"start_xy": np.round(tr0[:2], 3).tolist(), "yaw_deg": round(math.degrees(yaw0), 1), "notes": notes or ["walk path clear"]}
-        go2_sched = SC.Schedule(",".join(new))
+        import coffee_layout as CL
+        lay = CL.load()
+        seats = {p["id"]: p["pos"] for p in CL.all_props(lay)}
+        discs = []
+        for pp in lay.get("people", []):
+            xy = pp.get("pos") or seats.get(pp.get("seat"))
+            if xy is not None:
+                discs.append((float(xy[0]), float(xy[1]), 0.30))
+        mp = PF.with_discs(PF.load_map(os.path.join(REPO, "envs", "coffee_lab", "maps", "coffee_lab.yaml")), discs)
+        guard = PF.ForwardGuard(mp, radius=0.40, stop_distance=0.30)
+        REPORT["go2_guard"] = {"start_xy": np.round(tr0[:2], 3).tolist(), "start_yaw_deg": round(math.degrees(SF.yaw_from_quat_xyzw(tr0[3:7])), 1),
+                               "people_discs": discs, "radius_m": 0.40, "stop_distance_m": 0.30}
     except Exception:
-        REPORT["errors"].append({"go2_preflight": traceback.format_exc()})
+        guard = None
+        REPORT["errors"].append({"go2_guard": traceback.format_exc()})
 
 
 def g1_tick(t):
@@ -483,6 +481,13 @@ def go2_tick(t):
         ext = inbox.command("go2", t)
         if ext is not None:
             vx, vy, wz = ext["vx"], ext["vy"], ext["wz"]
+    cmd_req = [vx, vy, wz]
+    guarded = False
+    if guard is not None and not S["go2_dead"]:
+        vx, vy, wz, guarded = guard.filter(t, tr[:2], SF.yaw_from_quat_xyzw(tr[3:7]), vx, vy, wz)
+        if guarded and not S.get("go2_guarded"):
+            rec.event(t, "go2_forward_guard", **guard.events[-1]) if guard.events else None
+        S["go2_guarded"] = guarded
     cmd = VelocityCommand(vx, vy, wz)
     act = None
     if not S["go2_dead"]:
@@ -497,7 +502,7 @@ def go2_tick(t):
             S["go2_dead"] = True
             rec.event(t, "go2_fall", reason=go2_fall.reason)
     r = {"t": round(t, 4), "phase": pname, "phase_key": f"{go2_sched.phases.index(phase)}:{pname}" if phase else pname,
-         "cmd": [vx, vy, wz], "cmd_clamped": cmd.clamped(pol.command_ranges).as_array(), "sport_request": cmd.to_sport_request(),
+         "cmd": [vx, vy, wz], "cmd_requested": cmd_req, "guarded": guarded, "cmd_clamped": cmd.clamped(pol.command_ranges).as_array(), "sport_request": cmd.to_sport_request(),
          "pos": tr[:3], "quat_xyzw": tr[3:7], "yaw": SF.yaw_from_quat_xyzw(tr[3:7]), "lin_vel_b": lin_b, "ang_vel_b": ang_b,
          "gravity_b": grav_b, "tilt_deg": round(tilt, 3), "joint_names": pol.joint_names if S["go2_ticks"] == 0 else None,
          "q": qq[o.idx], "qd": qd[o.idx], "action": act, "q_target": o.pt, "tau": o.tau[0, o.idx], "dead": S["go2_dead"]}
@@ -665,7 +670,7 @@ def read_jsonl(p):
 try:
     if use_go2:
         g2 = read_jsonl(os.path.join(RUN, "states", "go2.jsonl"))
-        REPORT["go2"] = {"phases": MT.go2_phase_summary(g2), "fell": go2_fall.fell_at, "fall_reason": go2_fall.reason, "ticks": len(g2),
+        REPORT["go2"] = {"phases": MT.go2_phase_summary(g2), "guard_events": guard.events if guard is not None else None, "fell": go2_fall.fell_at, "fall_reason": go2_fall.reason, "ticks": len(g2),
                          "schedule": go2_sched.spec, "actuator": args.go2_actuator}
     if use_g1:
         g1r = read_jsonl(os.path.join(RUN, "states", "g1.jsonl"))

@@ -59,3 +59,44 @@ def straight_path_clearance(m, start_xy, yaw_rad, distance, radius, step=0.02) -
                 return max(0.0, d - step)
         d += step
     return distance
+
+
+def with_discs(m, discs):
+    """Copy of map ``m`` with extra occupied discs ``[(x, y, radius), ...]`` (people and other obstacles the static
+    Nav2 map leaves out on purpose)."""
+    occ = m["occupied"].copy()
+    res, (ox, oy) = m["res"], m["origin"]
+    h, w = occ.shape
+    ys = oy + (np.arange(h) + 0.5) * res
+    xs = ox + (np.arange(w) + 0.5) * res
+    X, Y = np.meshgrid(xs, ys)
+    for x, y, r in discs:
+        occ |= (X - x) ** 2 + (Y - y) ** 2 <= r * r
+    return {"occupied": occ, "res": res, "origin": [ox, oy]}
+
+
+class ForwardGuard:
+    """Runtime guard for scripted or external velocity commands: zeroes forward motion when the straight path along
+    the current heading is blocked within ``stop_distance`` (+ ``radius`` footprint) on the map. It never steers or
+    plans; it only refuses to drive into a known obstacle and reports it. Checked at most every ``period_s``."""
+
+    def __init__(self, m, radius=0.40, stop_distance=0.30, period_s=0.1):
+        self.m, self.radius, self.stop, self.period = m, radius, stop_distance, period_s
+        self.last_t, self.blocked, self.clear = -1e9, False, None
+        self.events = []
+
+    def filter(self, t, xy, yaw, vx, vy, wz):
+        if vx <= 0.0:
+            return vx, vy, wz, False
+        if t - self.last_t >= self.period:
+            look = self.stop + max(0.0, vx) * 0.5
+            self.clear = straight_path_clearance(self.m, xy, yaw, look, self.radius)
+            was = self.blocked
+            self.blocked = self.clear < look - 1e-9
+            self.last_t = t
+            if self.blocked and not was:
+                self.events.append({"t": round(t, 3), "xy": [round(float(xy[0]), 3), round(float(xy[1]), 3)], "yaw_deg": round(math.degrees(yaw), 1),
+                                    "clear_m": round(self.clear, 3), "lookahead_m": round(look, 3)})
+        if self.blocked:
+            return 0.0, vy, wz, True
+        return vx, vy, wz, False

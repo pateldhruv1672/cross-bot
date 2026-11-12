@@ -124,6 +124,19 @@ def test_coffee_map_go2_dock_path():
     assert 0.0 <= d <= 3.0
 
 
+def test_discs_and_forward_guard():
+    m = {"occupied": np.zeros((100, 100), bool), "res": 0.05, "origin": [0.0, 0.0]}
+    m2 = PF.with_discs(m, [(2.5, 3.0, 0.3)])
+    assert m2["occupied"].sum() > 100 and not m["occupied"].any()
+    g = PF.ForwardGuard(m2, radius=0.4, stop_distance=0.3, period_s=0.0)
+    vx, _, _, blocked = g.filter(0.0, (2.5, 1.0), math.pi / 2, 0.3, 0.0, 0.0)
+    assert vx == 0.3 and not blocked
+    vx, vy, wz, blocked = g.filter(1.0, (2.5, 2.1), math.pi / 2, 0.3, 0.1, 0.2)
+    assert blocked and vx == 0.0 and vy == 0.1 and wz == 0.2 and len(g.events) == 1
+    assert g.filter(1.1, (2.5, 2.1), math.pi / 2, 0.0, 0.0, 0.5)[3] is False      # turning / standing never blocked
+    assert g.filter(1.2, (2.5, 2.1), -math.pi / 2, 0.3, 0.0, 0.0)[0] == 0.3          # facing away: free
+
+
 def test_read_pgm_roundtrip(tmp_path):
     img = (np.arange(12, dtype=np.uint8).reshape(3, 4) * 20)
     p = tmp_path / "x.pgm"
