@@ -12,6 +12,7 @@ freshness bound, uncertainty above the bound, wrong map frame, and any record wh
 """
 from __future__ import annotations
 import math
+import numpy as np
 from typing import Any, Dict, List, Optional, Sequence
 
 from .api import PrimitiveFailed
@@ -55,6 +56,8 @@ def perceive(ctx, prim: str, concept: str, sensors: Optional[Sequence[str]] = No
     if not hasattr(ctx, "perceive"):
         raise PrimitiveFailed(prim, "context has no perception service; refusing to use any other target source")
     now = ctx.now() if now is None and hasattr(ctx, "now") else now
+    if now is None or not math.isfinite(float(now)):
+        raise PrimitiveFailed(prim, "no finite sensor-domain clock; cannot establish observation freshness")
     try:
         raw = ctx.perceive(concept, list(sensors or []), (now - max_age_s) if now is not None else None)
     except Exception as e:
@@ -66,14 +69,37 @@ def perceive(ctx, prim: str, concept: str, sensors: Optional[Sequence[str]] = No
         p = is_privileged(r)
         if p:
             why.append(p); continue
+        if r.get("robot_id") != getattr(ctx, "robot", None):
+            why.append("observation belongs to another robot"); continue
+        if sensors and r.get("sensor_id") not in sensors:
+            why.append("observation comes from an unrequested sensor"); continue
+        if not r.get("obs_id") or not r.get("map_frame") or r.get("stamp_s") is None:
+            why.append("missing observation id, frame or timestamp"); continue
+        if not r.get("measured") or r.get("centroid_m") is None:
+            why.append(f"{r.get('obs_id')}: not measured (no valid depth)"); continue
+        try:
+            stamp = float(r["stamp_s"])
+            pos = np.asarray(r.get("centroid_m"), dtype=float)
+            cov = np.asarray(r.get("covariance_m2"), dtype=float)
+            if not math.isfinite(stamp) or stamp > float(now) + 0.1:
+                why.append("invalid or future timestamp"); continue
+            if pos.shape != (3,) or not np.isfinite(pos).all():
+                why.append("invalid metric position"); continue
+            if cov.shape != (3, 3) or not np.isfinite(cov).all() or not np.allclose(cov, cov.T, atol=1e-10):
+                why.append("invalid covariance"); continue
+            if np.linalg.eigvalsh(cov).min() < -1e-12:
+                why.append("covariance is not positive semidefinite"); continue
+        except (TypeError, ValueError):
+            why.append("invalid timestamp, position or covariance"); continue
         if r.get("concept") not in (None, concept):
             continue
         if not r.get("measured") or r.get("centroid_m") is None:
             why.append(f"{r.get('obs_id')}: not measured (no valid depth)"); continue
         if now is not None and r.get("stamp_s") is not None and now - float(r["stamp_s"]) > max_age_s:
             why.append(f"{r.get('obs_id')}: {now - float(r['stamp_s']):.1f} s old (> {max_age_s} s)"); continue
-        if frame and r.get("map_frame") not in (None, frame):
-            why.append(f"{r.get('obs_id')}: frame {r.get('map_frame')} != {frame}"); continue
+        expected_frame = frame or getattr(ctx, "map_frame", "world")
+        if r.get("map_frame") != expected_frame:
+            why.append(f"{r.get('obs_id')}: frame {r.get('map_frame')} != {expected_frame}"); continue
         t = target_from(r)
         if t["sigma"] > max_sigma_m:
             why.append(f"{r.get('obs_id')}: sigma {t['sigma'] * 1000:.1f} mm > {max_sigma_m * 1000:.0f} mm"); continue
