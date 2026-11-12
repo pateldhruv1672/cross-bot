@@ -448,3 +448,74 @@ SAM 3 server time is 0.78 s per image p50 (0.80 s p95) for the 12-prompt set, ab
 - More than one handover and tray view per wrist. A second bird-eye pose; the bird-eye is a single static viewpoint and cannot see the machine front.
 - A second capture with a different seed and layout, to give the calibration more than 3–5 groups.
 - Button-instance identity: order by panel geometry, and reject instances off the panel plane.
+
+
+### Correction package (local, not pushed): fail-closed targets, button identity, calibration strength
+
+**Status.** This is still **not manipulation readiness**. All numbers below are **old-mug evidence**, from the v3 capture of the procedural mug. They do not transfer to the user-selected D00864 cup or its fill and lid states, which need fresh validation. Motion and `track()` remain unproven.
+
+**1. Fail-closed outlet rejection** (`crossbot/perception/target_gate.py`).
+- A spout or button pose is refused unless measured image and depth evidence supports it. The checks:
+  - valid-depth fraction;
+  - mask cut by the image border;
+  - boundary occluded by nearer depth, or by invalid depth from an occluder inside min-Z;
+  - concept-size extent bound;
+  - upward-facing surface (outlets open downward);
+  - σ bound.
+- Bounds are physical concept properties: an outlet is ≤ 45 mm; a cap is ≤ the 25.6 mm pitch. No layout or privileged input is used.
+- Re-evaluation of the same SAM 3 masks: **accepted spout poses on negatives went from 73/270 to 0/270.**
+  - Refusal reasons over the 73 formerly accepted candidates: extent 72, image border 68, occluded boundary 45, invalid depth 41, faces up 1.
+- The capture contains **no visible outlet**, so whether the gate accepts a TRUE outlet is shown only on synthetic geometry (downward outlet seen from below: accepted). The supplemental capture must test this.
+
+**2. Button instance identity** (`crossbot/perception/panel.py`).
+- Names are assigned only to one horizontal, collinear row with the panel pitch, exactly six slots, one instance per slot. Order is left→right with viewer-right = up × outward normal.
+- Anything else refuses: `incomplete_row`, `duplicate_slot`, `extra_inline_instance`, `ambiguous_row`, `no_row`, `non_contiguous_row`. The top-confidence button is never selected.
+- The panel model comes from the station asset and is marked `verified=False`. There is no label or icon reading, so identity is only as good as that model.
+- Thresholds were fixed before scoring and nothing was fitted, so each viewpoint is a held-out test. Results:
+
+| Viewpoint (left wrist) | Frames | Identified, all 6 correct | Wrong | Refused |
+|---|---|---|---|---|
+| panel 0.50 m (#3) | 6 | 6 | 0 | 0 |
+| panel 0.35 m (#4) | 6 | 6 | 0 | 0 |
+| panel 0.22 m (#5) | 6 | 2 | 0 | 4 `incomplete_row`: one real cap 3.9 mm off-row at the frame edge |
+| panel 0.50 m (#6) | 6 | 6 | 0 | 0 |
+| spout 0.50 m, buttons at the image edge (#7) | 6 | 0 | 0 | 6 (`no_row` / `incomplete_row` / `non_contiguous_row`) |
+
+- Instance level, across all frames: 193 instances with a pose, 144 real and 49 false.
+  - False instances: 37 refused by the gate (extent and occlusion), 12 rejected as off-row or unidentified, **0 given a name**.
+  - Real instances: 0 refused by the gate, 120 assigned a name.
+  - Every instance is kept in `records.jsonl.gz` (`fam=button_instance`).
+- Positional accuracy (nearest-label association, NOT identity) is unchanged: 143/143, p50 1.0 mm.
+
+**3. Review of the plane-sign fix and the calibration.**
+- **Plane-sign fix.** `fit_plane` has two consumers, the disc and box estimators, and both now flip `(n, d)` together. The bootstrap reuses the same estimator. `est_surface_point` flips only its normal and does not use `d`. No other branch carries a copy of the bug (grep over `~/Dhruv/wt`). The fix depends on no labels; it was only *found* by the evaluation.
+- **Calibration.**
+  - Every training fold fits α = 1, so the "held-out" coverage equals the raw coverage. The held-out test therefore adds no information beyond showing that no inflation was needed.
+  - Restricting calibration to TPs (error ≤ gate) could hide errors. Recomputed over **all accepted poses on visible targets**, coverage is identical (cup 1.00, handover 0.97, tray 1.00): there were no wrong-location accepts on visible targets.
+  - With 3–5 independent viewpoint groups per family, calibration is labelled **weak** (`strength` field). It must not be called strong.
+- **Protocol changes made after seeing v3 results** (disclosed):
+  - **Visibility truth:** rim-only cup samples, the visible/(visible + occluded) fraction, and the `occluded_near` and `below_min_range` classes.
+  - **Scoring:** handover is scored in xyz, tray in xy.
+  - **Prompt:** the handover prompt was chosen by the leave-one-viewpoint-out study; the full-data choice was the same.
+  - **Gate bounds:** the outlet and button bounds were set from physical size after inspecting the failures, not swept.
+  - These changes affect classes and denominators, not the estimator. Held-out confirmation needs the new capture.
+
+**4. Supplemental capture: plan only** ([supplemental_capture_plan.json](assets/perception/v3/supplemental_capture_plan.json)). No Isaac job has been launched: `laptop_isaac_1` is held by coffee and `laptop_isaac_2` by go2nav.
+- **Phase A, outlet:** 17 left-wrist viewpoints with explicit `T_world_optical`.
+  - The camera sits in front of the machine and below the outlet (z 0.96–1.06 m; outlet at 1.077 m), looking up past the portafilter handle at azimuth ±35° and ±55°, ranges 0.28 and 0.35 m. One straight-in view is an expected negative.
+  - Before recording, each pose is checked for cuRobo IK and collision, plus a privileged visibility pre-check. Infeasible or occluded poses are logged, never substituted, and the handle is never removed.
+- **Phase B, D00864:** blocked on coffee's integration. It covers empty, half and full fills with a separate lid:
+  - side views (0.30 / 0.45 m, 4 azimuths) and oblique views;
+  - first right-wrist cup views;
+  - in-gripper views from the other arm's wrist;
+  - under-spout views;
+  - lid views.
+- **Size:** about 414 frames (~0.7 GB), evaluation only.
+- **Readiness bar:** ≥ 10 viewpoint groups per family.
+- The bird-eye stand is unchanged pending the user's decision.
+
+Evidence: [assets/perception/v3/gate](assets/perception/v3/gate) contains `results.json`, `records.jsonl.gz`, overlays, and the suite log. Its provenance records `repo_head`; head `4c5bd7d`, clean.
+
+Tests:
+- `tests/test_perception_target_gate.py`: synthetic gate and identity cases, plus a real-data regression on 3 v3 frames with real SAM 3 masks (`tests/fixtures/perception_v3_regression.npz`).
+- Full suite at `4c5bd7d`: 354 passed, 3 skipped (disposable Neo4j :7696).

@@ -41,3 +41,9 @@ python tools/perception/eval_validation_v3.py prompt-study --episode $E --cache 
 - **Coloured mask with a circle:** the perceived output. The label-free selection is the highest-scoring SAM 3 mask that yields a pose.
   - Text: family, SAM 3 score, and the 1σ position norm.
 - **White X:** the eval-only label projected into the image. It is never an estimator input.
+
+## Versions in this directory
+- `results.json` / `records.jsonl.gz` / `overlays/`: first evaluation (head f23a2b1). It has no target gate and no identity. Spout accepted on negatives: 73/270.
+- `gate/`: re-evaluation of the SAM 3 cache **without re-segmenting**, using the fail-closed target gate and panel identity (head 4c5bd7d). Spout accepted on negatives: 0/270. Button identity: 20 frames identified and all correct, 0 wrong, 10 refused. 0 false instances named.
+- `supplemental_capture_plan.json`: the next capture (plan only).
+- All of it is **old-mug** evidence, not valid for D00864.
