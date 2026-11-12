@@ -138,6 +138,9 @@ again, but it cannot progress either). `SymbolicLab` reports full state and reco
 backends: passing says nothing about a physical stop or task success, and no physics or real-robot adapter exists yet
 to test.*
 
+A runtime that verifies a whole recipe step from a fresh observation records that on the gate's journal with
+`gate.mark_reconciled(cmd_id, 'done' | 'not_done', evidence)` instead of re-verifying each command; evidence is required.
+
 What a new backend adapter (Isaac, real xArm/G1/Go2) needs to pass: a `safe_stop()` that returns
 `{"acknowledged": True, "quiescent": True, "speed": ...}` only after the controller reports zero commanded velocity, an `execute()` that returns promptly once stopped, and an `observe()` that reports
 current state (not deltas) from the robot's own sensors. Tests: `tests/test_body_contract.py` (9), including bodies that
