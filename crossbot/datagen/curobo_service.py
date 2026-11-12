@@ -23,6 +23,43 @@ AUTH = b"crossbot-datagen"
 PAD = 0.005          # world-obstacle inflation per side (m): covers the <= 3 mm sphere-fit gaps plus margin
 
 
+ATTACHED_LINK = "attached_object"
+ATTACH_SLOTS_DEFAULT = 16      # configs/curobo/xarm7_gripper_planning.yml extra_links.attached_object sphere slots
+
+
+def attach_sphere_budgets(slots: int) -> List[int]:
+    """Sphere counts to request, largest first. cuRobo's automatic fit (num_spheres=None) sized a 6x6x15 cm held box at
+    17-56 spheres and the D00864 cup/lid boxes similarly, more than the attached_object link's slots, and update() then
+    raises (fallback round-6 GPU check; reviewer rerun). Requesting at most `slots` keeps attachment possible; smaller
+    budgets are retried only if a fit still overflows."""
+    slots = max(1, int(slots))
+    out = []
+    for n in (slots, (3 * slots) // 4, slots // 2, 4):
+        if 1 <= n <= slots and n not in out:
+            out.append(n)
+    return out
+
+
+def attach_capped(manager, joint_state, name: str, link_name: str = ATTACHED_LINK) -> Dict:
+    """attach_from_scene with num_spheres bounded by the link's slots. A failed fit leaves the manager unchanged
+    (cuRobo checks the slot count before disabling the obstacle), so the next budget can be tried; if none fits the
+    request fails closed with the last error."""
+    try:
+        slots = int(manager.kinematics_params.get_sphere_index_from_link_name(link_name).shape[0])
+    except Exception:
+        slots = ATTACH_SLOTS_DEFAULT
+    errors = []
+    for n in attach_sphere_budgets(slots):
+        try:
+            manager.attach_from_scene(joint_state, [name], link_name=link_name, num_spheres=n)
+        except Exception as ex:          # noqa: BLE001 (cuRobo raises a plain ValueError/RuntimeError via log_and_raise)
+            errors.append(f"{n}: {ex}")
+            continue
+        fit = getattr(manager, "_last_fit_result", None)
+        return {"slots": slots, "requested": n, "fitted": int(getattr(fit, "num_spheres", n) or n), "retries": len(errors)}
+    raise RuntimeError(f"attached object {name!r}: no sphere fit within {slots} slots: " + " | ".join(errors[-2:]))
+
+
 def qmul(a, b):
     w1, x1, y1, z1 = a; w2, x2, y2, z2 = b
     return np.array([w1*w2-x1*x2-y1*y2-z1*z2, w1*x2+x1*w2+y1*z2-z1*y2, w1*y2-x1*z2+y1*w2+z1*x2, w1*z2+x1*y2-y1*x2+z1*w2])
@@ -145,7 +182,7 @@ class PlannerService:
             self._attached = False
         self.mp.update_world(self._scene(side, obstacles + ([attach["box"]] if attach else []), other_spheres))
         if attach:     # carried object: obstacle by name -> spheres on attached_object at the current joints
-            self.mp.attachment_manager.attach_from_scene(self._js(q_start), [attach["box"]["name"]], link_name="attached_object")
+            self.last_attach = attach_capped(self.mp.attachment_manager, self._js(q_start), attach["box"]["name"])
             self._attached = True
 
     # ---------------------------------------------------------------- ops
@@ -154,6 +191,8 @@ class PlannerService:
         r = self.mp.plan_pose(self._goal(side, [goal]), self._js(q_start), max_attempts=max_attempts)
         ok = r is not None and bool(r.success.any())
         out = {"success": ok, "status": str(getattr(r, "status", None)) if r is not None else "none"}
+        if attach:
+            out["attach_info"] = getattr(self, "last_attach", None)
         if ok:
             out["traj"] = self._traj(r.get_interpolated_plan(), getattr(r, "path_buffer_last_tstep", None))
         return out

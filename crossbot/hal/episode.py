@@ -62,14 +62,18 @@ class EpisodeWriter:
         self.n += 1
         return self.n - 1
 
-    def close(self, outcome: str, success: Optional[bool] = None, failure_mode: Optional[str] = None, notes: str = "") -> Dict[str, Any]:
+    def close(self, outcome: str, success: Optional[bool] = None, failure_mode: Optional[str] = None, notes: str = "",
+              extra_manifest: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         self.q.put(None); self.t.join(); self.rows.close()
         files = sorted(p for p in self.dir.rglob("*") if p.is_file() and p.name != "manifest.json")
         man = {"schema": SCHEMA, "episode": self.meta["episode"], "frames": self.n, "writer_error": self.err, "outcome": outcome,
                "success": success, "failure_mode": failure_mode, "notes": notes,
                "files": {str(p.relative_to(self.dir)).replace("\\", "/"): {"bytes": p.stat().st_size, "sha256": hashlib.sha256(p.read_bytes()).hexdigest()} for p in files}}
         man["total_bytes"] = sum(v["bytes"] for v in man["files"].values())
-        (self.dir / "manifest.json").write_text(json.dumps(man, indent=1))
+        for k, v in (extra_manifest or {}).items():     # e.g. "serving" (post-release lid verification, docs/DATASETS.md)
+            if k not in man:
+                man[k] = v
+        (self.dir / "manifest.json").write_text(json.dumps(man, indent=1, default=_json))
         return man
 
 

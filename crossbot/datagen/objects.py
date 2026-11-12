@@ -96,16 +96,12 @@ class ObjectInstance:
 def grasp_spec(kind: str, dims: Dict[str, float]) -> Dict[str, float]:
     """Top-down grasp: fingers close across the narrowest horizontal width, pads at `z` above the base."""
     if kind == "lid_asset":
-        # D00864 lid: the raised dome (r 34.2-35.6 mm) spans 8-18 mm above the flange bottom; the flange/ceiling top is at
-        # 7.2 mm. The xArm TCP (link_tcp) is 10 mm BEYOND the fingertips (finger collision z 95-162 mm vs TCP 172 mm in
-        # xarm_gripper_base_link): the TCP height must be chosen for the tips, not for the pad centre.
-        # (lid_v1 used z = 12.5 mm: the tips stayed above the dome and the gripper closed on air. lid_v2 used -1 mm: the
-        # loaded arm sagged ~4 mm more, the tips struck the flange and pushed the lid 6 cm.) +3 mm: tips nominally 13 mm up,
-        # ~9 mm with the observed sag, still above the 7.2 mm flange top. lid_v3 (+3 mm): the tips stopped on the flange's
-        # upper lip (gripper stalled at 0.14) and the lid popped out on lift; +7 mm also failed (lid_v4). The collector now
-        # corrects the measured TCP height before closing (sag), so the nominal -1 mm (tips 9 mm up, the whole 8-18 mm
-        # dome band between the pads, 1.8 mm above the flange top) is used again.
-        return {"width": 0.0690, "z": -0.001, "approach": "top", "axis_yaw_free": 1.0}
+        # D00864 lid: OUTSIDE the flange (81.2 mm), fingertips 3.6 mm above the lid base. Chosen by analysis in
+        # crossbot.datagen.lid.choose_lid_grasp after the dome grasps lid_v1-v7 never lifted the lid; the collector adds the
+        # proprioceptive pre-grasp correction and refuses to close outside the tolerance. z is the TCP height: the xArm TCP
+        # is 10 mm beyond the fingertips (finger collision z 95-162 mm vs TCP 172 mm in xarm_gripper_base_link).
+        from crossbot.datagen.lid import flange_grasp_tcp_z
+        return {"width": 0.0812, "z": flange_grasp_tcp_z(0.0), "approach": "top", "axis_yaw_free": 1.0, "grasp": "outside_flange"}
     if kind == "cup_asset":           # D00864: pads on the sleeve band (z 26-78 mm), measured cone + sleeve radius
         z = 0.062; width = 2 * (0.09749 * z + 0.02705 + 0.00114)
         return {"width": width, "z": z, "approach": "top", "axis_yaw_free": 1.0}

@@ -27,7 +27,8 @@ ROOT = Path(__file__).resolve().parents[2]; sys.path.insert(0, str(ROOT)); sys.p
 import scene, controller as C
 from d435i_rig import D435iRig, K as RIG_K
 from envs.tasks.coffee_station_task import CoffeeStationTask
-from crossbot.datagen import config, randomize, world as W, success
+from crossbot.datagen import config, randomize
+from crossbot.datagen import lid as LIDM, world as W, success
 from crossbot.datagen.planner_client import Planner
 from crossbot.hal.episode import EpisodeWriter
 from crossbot.hal.contract import gripper_norm_from_sim
@@ -79,8 +80,9 @@ class Episode:
         self.obj_path = f"/World/Task/{sc['objects'][0]['id']}" if sc["objects"] else None
         lid = next((o for o in sc["objects"] if o.get("role") == "lid"), None)
         self.lid = lid; self.lid_path = f"/World/Task/{lid['id']}" if lid else None
-        self.lid_state = "staged_on_table" if lid else None; self.acting = None
-        self.fill = ((sc["objects"][0].get("asset") or {}).get("fill")) if sc["objects"] else None
+        self.lid_state = "staged" if lid else None; self.acting = None; self.serving = None; self.chain_stage = None
+        a0 = (sc["objects"][0].get("asset") or {}) if sc["objects"] else {}
+        self.fill_fraction = a0.get("fillFraction"); self.fill_ml = a0.get("liquid_volume_ml")
         from crossbot.datagen import machine as MCH
         ms = (cfg["tasks"][job.task]["variants"][job.variant].get("machine_state") or {})
         self.panel = MCH.ButtonPanel(MCH.MachineState(**ms))
@@ -118,12 +120,14 @@ class Episode:
             qt, gt = self.tgt[s]
             act[s] = {"q": [float(v) for v in qt], "gripper": float(gripper_norm_from_sim(float(gt)))}
         t_sim = self.k / PHYS_HZ
-        extra = {}
+        # task-state contract (docs/DATASETS.md, dataset/lerobot-export round 2): stage, acting_arm, fill, lid
+        extra = {"stage": LIDM.stage_of(self.phase, self.chain_stage), "acting_arm": LIDM.acting_arm_label(self.acting)}
+        fr = LIDM.fill_record(self.fill_fraction, self.fill_ml)
+        if fr is not None:
+            extra["fill"] = fr
         if self.lid_path:
-            extra = {"lid_pose": T.body_pose(self.lid_path), "lid_state": self.lid_state,
-                     "lid_pose_note": "lid frame = cup frame of the derived asset (flange bottom 93.3 mm above the frame origin)"}
-        self.w.write_step(time.time(), armst, frames, Tc, act, {n: t_sim for n in frames}, t_sim=t_sim, phase=self.phase,
-                          acting_arm=self.acting, fill=self.fill, **extra,
+            extra["lid"] = LIDM.lid_record(self.lid_state, T.body_pose(self.lid_path))
+        self.w.write_step(time.time(), armst, frames, Tc, act, {n: t_sim for n in frames}, t_sim=t_sim, phase=self.phase, **extra,
                           object_pose=pose, buttons={b: round(v, 5) for b, v in travel.items()}, machine=self.panel.state.snapshot())
 
     def follow(self, side, traj, grip, settle_s=SETTLE_MAX_S):
@@ -584,10 +588,12 @@ def run_make_coffee(ep):
 
     def done(ok, failure=None):
         return {"ok": ok, "failure": failure, "arm": a_arm, "stages": stages, "chain": goal.get("chain"), "then_tray": bool(a.then_tray)}
+    ep.chain_stage = "to_spout"
     r = run_to_spout(ep, o=o0, goal=spout, side=a_arm); r["stage"] = "to_spout"; stages.append(r)
     if not r["ok"]:
         return done(False, "to_spout: " + str(r.get("failure")))
     if "press_one_cup" in (goal.get("chain") or []):
+        ep.chain_stage = "press"
         r = run_press(ep, button="one_cup", expect={"brewing": "one_cup"}, side=a_arm); r["stage"] = "press_one_cup"; stages.append(r)
         if not r["ok"]:
             return done(False, "press_one_cup: " + str(r.get("failure")))
@@ -597,14 +603,26 @@ def run_make_coffee(ep):
                 ep.step(SUB); n += SUB
             stages.append({"stage": "wait_brew", "ok": not ep.panel.state.brewing, "waited_sim_s": round(n / PHYS_HZ, 2), "t_busy_until": t_end,
                            "note": "machine state model only; no liquid is simulated"})
+    ep.chain_stage = "to_handover"
     r = run_from_spout(ep, o=_obj_now(ep, o0), goal={"type": "place", "xy": goal["xy"], "z_base": goal["z_base"]}, side=a_arm)
     r["stage"] = "to_handover"; stages.append(r)
     if not r["ok"]:
         return done(False, "to_handover: " + str(r.get("failure")))
+    if ep.lid_path:          # serving: the OTHER arm closes the lid on the filled cup at the handover spot
+        ep.chain_stage = "lid"
+        r = run_lid_close(ep, o0, b_arm); r["stage"] = "lid_close"; stages.append(r)
+        if not r["ok"]:
+            return done(False, "lid_close: " + str(r.get("failure")))
     if a.then_tray:
         t = sc["fixtures"]["tray"]
         tray_goal = {"type": "place", "xy": [float(t["pos"][0]), float(t["pos"][1])], "z_base": float(t["pos"][2]) + randomize.TRAY_BASE_M, "arm": b_arm}
-        r = run_pick_place(ep, o=_obj_now(ep, o0), goal=tray_goal, side=b_arm); r["stage"] = "handover_to_tray"; stages.append(r)
+        ep.chain_stage = "to_tray"
+        if ep.lid_path:
+            r = run_side_place(ep, _obj_now(ep, o0), tray_goal, b_arm, lidded=True)
+            rel = lid_relation(ep, ep.obj_path); r["lid_relation_at_tray"] = rel; r["lid_still_seated"] = _seated(rel); r["ok"] = bool(r["ok"]) and _seated(rel)
+        else:
+            r = run_pick_place(ep, o=_obj_now(ep, o0), goal=tray_goal, side=b_arm)
+        r["stage"] = "handover_to_tray"; stages.append(r)
         if not r["ok"]:
             return done(False, "handover_to_tray: " + str(r.get("failure")))
     return done(True)
@@ -635,82 +653,112 @@ def _seated(r):
 
 
 def run_lid_close(ep, cup_o, side):
-    """Arm `side` (B) picks the staged lid by its raised dome (top-down, force-limited close), carries it over the cup
-    (whose pose is read from physics: privileged), aligns the lid frame with the cup frame 1 mm above the seated pose,
-    releases, retreats, and verifies closure: seated (z within 1 mm, xy within 1.5 mm, tilt within 3 deg of the scanned
-    seated pose) right after release AND still seated after a further 1.5 s with both grippers away. Retention is the
-    asset's slip fit under gravity; no attachment, weld or teleport."""
+    """Arm `side` (B) closes the lid on the cup. Outside-the-flange top-down grasp (crossbot.datagen.lid.choose_lid_grasp)
+    with proprioceptive correction: the tracking offset measured at the contact-free pre-grasp is added to the insert
+    target, and the measured TCP must be inside the lateral/tip-height tolerance before the gripper closes (else the
+    attempt stops without closing). The lid is carried over the cup, its xy aligned to the cup from the simulator poses
+    (privileged) at 15 mm above the seat, lowered straight to 1 mm above the seat, released, and verified: seated (z
+    within 1 mm, xy within 1.5 mm, tilt within 3 deg of the scanned seated pose) right after release AND after 1.5 s
+    with both grippers away. Retention is the asset's gravity slip fit; no attachment, weld, fixed joint or teleport."""
     other = "right" if side == "left" else "left"; cup_path = ep.obj_path
     osph = pl.spheres(side=other, q=ep.q(other).tolist())
-    lid_o, _ = _lid_now(ep); cup_now = _obj_now(ep, cup_o)
-    cup_box = W.object_box(cup_now, name="cup"); cup_box["dims"][2] += 0.0   # open cup: brim height
+    lid_o, _ = _lid_now(ep); cup_now = _obj_now(ep, cup_o); base_z = lid_o["pos"][2]
+    cup_box = W.object_box(cup_now, name="cup")
     others = [W.object_box(x) for x in ep.sc["objects"] if x.get("role") == "distractor"]
-    ep.phase = "lid_grasp_plan"; ep.lid_state = "staged_on_table"
-    r = pl.plan_grasp(side=side, q_start=ep.q(side).tolist(), grasps=W.grasp_candidates(lid_o),
+    out = {"ok": False, "arm": side, "grasp": "outside_flange", "grasp_choice": LIDM.choose_lid_grasp()}
+    band = out["grasp_choice"]["options"]["flange"]["tip_band_m"]; lat_tol = 0.0025
+
+    def fail(msg, **kw):
+        ep.lid_state = "failed"; out.update(kw); out["failure"] = msg; return out
+    ep.phase = "lid_grasp_plan"; ep.lid_state = "staged"
+    cands = W.grasp_candidates(lid_o)
+    r = pl.plan_grasp(side=side, q_start=ep.q(side).tolist(), grasps=cands,
                       obstacles=W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + others + [cup_box, W.object_box(lid_o, name="grasp_target")],
-                      other_spheres=osph, approach=0.08, lift=0.06)
+                      other_spheres=osph, approach=0.06, lift=0.06)
     if not r.get("success"):
-        return {"ok": False, "failure": "plan lid grasp: " + str(r.get("status") or r.get("error")), "arm": side}
-    gi = r.get("goal_index") or 0; gq = W.grasp_candidates(lid_o)[gi]["quat"]
+        return fail("plan lid grasp: " + str(r.get("status") or r.get("error")))
+    gi = r.get("goal_index") or 0; want = np.asarray(cands[gi]["pos"], float); gq = cands[gi]["quat"]
     ep.phase = "lid_approach"; ep.follow(side, r["approach"], C.GRIPPER_OPEN)
-    ep.phase = "lid_insert"; ep.follow(side, r["grasp"], C.GRIPPER_OPEN)
-    # The loaded arm settles 2-6 mm below commanded heights (gravity sag of the simulated drives; lid_v2-v4). The lid's
-    # dome band is only ~9 mm tall, so correct the TCP height from the MEASURED TCP (proprioception) before closing.
-    want = np.asarray(W.grasp_candidates(lid_o)[r.get("goal_index") or 0]["pos"], float); corr = []
-    for _ in range(3):
-        tcp, _ = _tcp(ep, side); err = want - tcp; corr.append(round(float(err[2]) * 1000, 2))
-        if abs(err[2]) <= 0.0007:
+    # tracking offset at the contact-free pre-grasp (end of the approach), measured from the TCP (proprioception)
+    cmd_pre = np.asarray(pl.fk(side=side, q=r["approach"]["q"][-1])["pos"], float); meas_pre, _ = _tcp(ep, side)
+    try:
+        off = LIDM.pregrasp_offset(cmd_pre, meas_pre)
+    except ValueError as ex:
+        return fail(str(ex))
+    out["pregrasp_offset_mm"] = [round(float(v) * 1000, 2) for v in off]
+    ep.phase = "lid_insert"; checks = []
+    for k in range(3):
+        tcp, _ = _tcp(ep, side)
+        tgt = want + off if k == 0 else tcp + (want - tcp)
+        ri = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": tgt.tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
+        if not ri.get("success"):
+            return fail("plan lid insert: " + str(ri.get("status") or ri.get("error")), insert_checks=checks)
+        ep.follow(side, ri["traj"], C.GRIPPER_OPEN)
+        tcp, _ = _tcp(ep, side); chk = LIDM.grasp_ready(tcp, want, base_z, lat_tol, band); checks.append({kk: (round(v * 1000, 2) if isinstance(v, float) else v) for kk, v in chk.items() if kk != "tip_band_m"})
+        if chk["ok"]:
             break
-        # command the measured shortfall on top of the current commanded pose (gain 1; lid_v6 used 2 and overshot 3 mm low)
-        rc = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (want + np.array([0, 0, err[2]]) if len(corr) == 1 else tcp + err).tolist(), "quat": W.grasp_candidates(lid_o)[r.get("goal_index") or 0]["quat"]}],
-                               obstacles=W.static_obstacles(geo), other_spheres=osph)
-        if not rc.get("success"):
-            break
-        ep.follow(side, rc["traj"], C.GRIPPER_OPEN)
-    tcp_g, _ = _tcp(ep, side)
+        ep.phase = "lid_pregrasp_correct"
+    out["insert_checks_mm"] = checks
+    if not checks[-1]["ok"]:
+        tcp, _ = _tcp(ep, side)
+        rr = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp + np.array([0, 0, 0.05])).tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
+        if rr.get("success"):
+            ep.follow(side, rr["traj"], C.GRIPPER_OPEN)
+        return fail("lid pre-grasp tolerance not met after 3 corrections (gripper not closed)")
     ep.phase = "lid_close_gripper"; ep.grip(side, C.GRIPPER_CLOSED, 1.0)
-    ep.phase = "lid_lift"; ep.lid_state = "grasped"; ep.follow(side, r["lift"], C.GRIPPER_CLOSED); ep.step(30)
+    ep.phase = "lid_lift"; tcp, _ = _tcp(ep, side)
+    rl = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp + np.array([0, 0, 0.06])).tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
+    if not rl.get("success"):
+        return fail("plan lid lift: " + str(rl.get("status") or rl.get("error")))
+    ep.follow(side, rl["traj"], C.GRIPPER_CLOSED); ep.step(30)
     lid_o2, lp = _lid_now(ep); rise = lid_o2["pos"][2] - lid_o["pos"][2]
     tcp_l, _ = _tcp(ep, side); sep = float(np.linalg.norm(np.asarray(lid_o2["pos"]) - tcp_l))
-    if sep > 0.03:        # lid_v6: squeezed below the flange top, the lid was ejected (flew 280 m): not a lift
-        ep.lid_state = "failed"; return {"ok": False, "failure": f"lid not in the gripper after lift (lid base {sep*1000:.0f} mm from the TCP; ejected/dropped)", "arm": side,
-                                         "grasp_height_error_before_correction_mm": corr, "grasp_tcp_minus_target_mm": [round(float(v) * 1000, 1) for v in (tcp_g - want)]}
+    if sep > 0.03:
+        return fail(f"lid not in the gripper after lift (lid base {sep*1000:.0f} mm from the TCP; ejected/dropped)")
     if rise < 0.04:
-        ep.lid_state = "failed"; return {"ok": False, "failure": f"lid grasp slipped (rose {rise*1000:.0f} mm)", "arm": side,
-                                         "grasp_height_error_before_correction_mm": corr, "grasp_tcp_minus_target_mm": [round(float(v) * 1000, 1) for v in (tcp_g - want)]}
-    # target: lid frame onto the cup frame (+1 mm); TCP keeps its current offset from the lid frame
-    tcp, _ = _tcp(ep, side); cp = np.asarray(T.body_pose(cup_path)["pos"])
-    off0 = tcp - np.asarray(lp["pos"])
+        return fail(f"lid grasp slipped (rose {rise*1000:.0f} mm)")
+    out["lid_rise_mm"] = round(rise * 1000, 1); ep.lid_state = "grasped"
+    # carry to 15 mm above the seat (flange bottom then 15 mm above the bead top): yaw alternatives (lid symmetric)
+    tcp, _ = _tcp(ep, side); cp = np.asarray(T.body_pose(cup_path)["pos"]); off0 = tcp - np.asarray(lp["pos"])
     lbox = W.object_box(lid_o2, name="carried"); lbox["pos"] = [lid_o2["pos"][0], lid_o2["pos"][1], lid_o2["pos"][2] + lbox["dims"][2] / 2]
-    ep.phase = "lid_carry"; ep.lid_state = "carried"; why = []
-    # the lid is rotationally symmetric about its axis (sip hole ignored): any tool yaw seats it, so try yaw / height
-    # alternatives when the first pre-pose is not plannable (lid_v5: first pre-pose unplannable)
-    r2 = None
+    ep.phase = "lid_carry"; why = []; r2 = {}
     for dyaw in (0.0, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0):
         Rz = np.array([[math.cos(math.radians(dyaw)), -math.sin(math.radians(dyaw)), 0], [math.sin(math.radians(dyaw)), math.cos(math.radians(dyaw)), 0], [0, 0, 1]])
-        q_try = W.qmul(W.yaw_quat(dyaw), gq); off = Rz @ off0
-        for h in (0.04, 0.07):
-            pre = cp + off + np.array([0, 0, 0.001 + h])
-            r2 = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": pre.tolist(), "quat": q_try},
-                              obstacles=W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + others + [cup_box], other_spheres=osph, attach={"box": lbox})
-            if r2.get("success"):
-                break
-            why.append(f"yaw {dyaw:+.0f} h {h*1000:.0f}: " + str(r2.get("status") or r2.get("error")))
+        q_try = W.qmul(W.yaw_quat(dyaw), gq); pre = cp + Rz @ off0 + np.array([0, 0, 0.015 + 0.04])
+        r2 = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": pre.tolist(), "quat": q_try},
+                          obstacles=W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + others + [cup_box], other_spheres=osph, attach={"box": lbox})
         if r2.get("success"):
             gq = q_try; break
+        why.append(f"yaw {dyaw:+.0f}: " + str(r2.get("status") or r2.get("error")))
     if not r2.get("success"):
-        ep.lid_state = "failed"; return {"ok": False, "failure": "plan lid carry: " + "; ".join(why[:6]), "arm": side, "grasp_tcp_minus_target_mm": [round(float(v) * 1000, 1) for v in (tcp_g - want)]}
+        return fail("plan lid carry: " + "; ".join(why[:4]))
+    out["carry_attach"] = r2.get("attach_info")
     ep.follow(side, r2["traj"], C.GRIPPER_CLOSED)
-    # re-measure the cup (it may have been nudged) and correct the descent target
-    cp2 = np.asarray(T.body_pose(cup_path)["pos"]); tcp, _ = _tcp(ep, side); _, lp = _lid_now(ep); off = tcp - np.asarray(lp["pos"])
-    seat = cp2 + off + np.array([0, 0, 0.001])
-    ep.phase = "lid_align_descend"; ep.lid_state = "aligning"
-    r3 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": seat.tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
-    if not r3.get("success"):
-        ep.lid_state = "failed"; return {"ok": False, "failure": "plan lid descent: " + str(r3.get("status") or r3.get("error")), "arm": side}
-    ep.follow(side, r3["traj"], C.GRIPPER_CLOSED)
-    before = lid_relation(ep, cup_path); tcp_err = (np.asarray(_tcp(ep, side)[0]) - seat) * 1000
-    cup_before_release = np.asarray(T.body_pose(cup_path)["pos"])
+    # straight down to 15 mm above the seat, then align xy from the simulator poses of lid and cup (privileged)
+    ep.phase = "lid_align_descend"; aligns = []
+    for k in range(4):
+        rel = lid_relation(ep, cup_path); tcp, _ = _tcp(ep, side)
+        d = -np.array(rel["rel_mm"]) / 1000.0; d[2] = (0.015 - rel["rel_mm"][2] / 1000.0)
+        aligns.append({"rel_mm": rel["rel_mm"], "tilt_rel_cup_deg": rel["tilt_rel_cup_deg"]})
+        if k > 0 and rel["xy_mm"] <= 0.8 and abs(rel["z_mm"] - 15.0) <= 3.0:
+            break
+        ra = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp + d).tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
+        if not ra.get("success"):
+            return fail("plan lid align: " + str(ra.get("status") or ra.get("error")), align_steps=aligns)
+        ep.follow(side, ra["traj"], C.GRIPPER_CLOSED)
+    out["align_steps"] = aligns; rel = lid_relation(ep, cup_path)
+    if rel["xy_mm"] > 1.2 or rel["tilt_rel_cup_deg"] > 3.0:
+        return fail(f"lid not aligned over the cup before seating: {rel}", align_steps=aligns)
+    ep.lid_state = "aligned"
+    ep.phase = "lid_seat"; tcp, _ = _tcp(ep, side)
+    rs = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - np.array([0, 0, rel["rel_mm"][2] / 1000.0 - 0.001])).tolist(), "quat": gq}],
+                           obstacles=W.static_obstacles(geo), other_spheres=osph)
+    if not rs.get("success"):
+        return fail("plan lid seat: " + str(rs.get("status") or rs.get("error")))
+    ep.follow(side, rs["traj"], C.GRIPPER_CLOSED)
+    before = lid_relation(ep, cup_path); cup_before_release = np.asarray(T.body_pose(cup_path)["pos"])
+    if abs(before["z_mm"]) <= 2.0 and before["xy_mm"] <= 1.5:
+        ep.lid_state = "seated"
     ep.phase = "lid_release"; ep.grip(side, C.GRIPPER_OPEN, 0.6); ep.lid_state = "released"
     tcp, _ = _tcp(ep, side)
     ep.phase = "lid_retreat"
@@ -722,15 +770,18 @@ def run_lid_close(ep, cup_o, side):
     ep.step(int(1.5 * PHYS_HZ)); later = lid_relation(ep, cup_path)
     drift = float(np.linalg.norm(np.asarray(later["rel_mm"]) - np.asarray(after["rel_mm"])))
     cup_c = T.body_pose(cup_path); cup_moved = float(np.linalg.norm(np.asarray(cup_c["pos"])[:2] - np.asarray(cup_now["pos"][:2]))) * 1000
-    ok = _seated(after) and _seated(later) and drift <= 0.5 and success.tilt_deg(cup_c["quat"]) < 5.0
-    ep.lid_state = "seated" if ok else "failed"
-    return {"ok": bool(ok), "failure": None if ok else f"lid not verified seated: after {after}, later {later}, drift {drift:.2f} mm", "arm": side,
-            "lid_rise_mm": round(rise * 1000, 1), "grasp_height_error_before_correction_mm": corr, "grasp_tcp_minus_target_mm": [round(float(v) * 1000, 1) for v in (tcp_g - want)], "tcp_minus_seat_target_mm": [round(float(v), 1) for v in tcp_err],
-            "relation_before_release": before, "relation_after_release": after, "relation_after_1p5s": later, "drift_mm": round(drift, 2),
-            "cup_moved_by_lid_phase_mm": round(cup_moved, 1), "cup_moved_during_release_mm": round(float(np.linalg.norm(np.asarray(cup_c["pos"]) - cup_before_release)) * 1000, 2),
-            "cup_tilt_deg": round(success.tilt_deg(cup_c["quat"]), 2), "retreat_planned": bool(r4.get("success")),
-            "retention_model": "gravity slip fit (no snap), privileged cup pose, release 1 mm above seated",
-            "force_note": "no force sensing in sim; cup displacement during release is the reported force proxy"}
+    gap = {s_: float(np.linalg.norm(_tcp(ep, s_)[0] - np.asarray(T.body_pose(ep.lid_path)["pos"]) - np.array([0, 0, LID_FRAME_BASE]))) for s_ in ("left", "right")}
+    ok = _seated(after) and _seated(later) and drift <= 0.5 and success.tilt_deg(cup_c["quat"]) < 5.0 and min(gap.values()) > 0.03
+    ep.lid_state = "verified_closed" if ok else "failed"
+    evidence = {"relation_after_release": after, "relation_after_1p5s": later, "drift_mm": round(drift, 2), "tolerance": LID_SEAT_TOL,
+                "both_grippers_away_min_mm": round(min(gap.values()) * 1000, 1), "retention_model": "gravity slip fit (scanned flange over bead, no snap)",
+                "cup_tilt_deg": round(success.tilt_deg(cup_c["quat"]), 2), "privileged_poses": True}
+    ep.serving = LIDM.serving_manifest(ok, evidence)
+    out.update({"ok": bool(ok), "failure": None if ok else f"lid not verified seated: after {after}, later {later}, drift {drift:.2f} mm",
+                "relation_before_release": before, "cup_moved_by_lid_phase_mm": round(cup_moved, 1),
+                "cup_moved_during_release_mm": round(float(np.linalg.norm(np.asarray(cup_c["pos"]) - cup_before_release)) * 1000, 2),
+                "retreat_planned": bool(r4.get("success")), **{k: v for k, v in evidence.items() if k not in ("tolerance",)}})
+    return out
 
 
 LIDDED_H = 0.1114             # D00864 cup + seated lid height (planner box while carrying a lidded cup)
@@ -781,6 +832,7 @@ def run_handover_lid_tray(ep):
     the tray. Success requires the lid verified seated before the carry AND still seated (relative pose) at the tray."""
     sc, goal = ep.sc, ep.sc["goal"]; cup = sc["objects"][0]; side = goal.get("arm") or "right"
     stages = []
+    ep.chain_stage = "lid"
     r = run_lid_close(ep, cup, side); r["stage"] = "lid_close"; stages.append(r)
     if not r["ok"]:
         return {"ok": False, "failure": "lid_close: " + str(r.get("failure")), "stages": stages, "arm": side}
@@ -884,6 +936,7 @@ for job in jobs:
             if lid_o:
                 meta["lid_asset"] = dict(lid_o["asset"], object_id=lid_o["id"], retention_model="gravity slip fit from the scanned flange (no snap)",
                                          seated_tolerance=LID_SEAT_TOL)
+                meta["requires_lid"] = True
             meta["object_generation"] = "pinned_scanned_asset_v1 (D00864 open cup)"
         else:
             meta["object_generation"] = "procedural_v0 (" + str(tgt.get("family")) + ")"
@@ -911,7 +964,11 @@ for job in jobs:
             res = {"ok": False, "failure": "exception: " + repr(e), "trace": traceback.format_exc()[-1500:]}
         res.update({"episode": j.name, "attempt": att, "sim_s": round(ep.k / PHYS_HZ, 2), "wall_s": round(time.time() - t0, 1), "frames": len(ep.track), "recorded": w is not None})
         if w is not None:
-            man = w.close("success" if res["ok"] else "failure", success=res["ok"], failure_mode=res.get("failure"), notes=json.dumps({k: v for k, v in res.items() if k != "trace"}, default=str)[:2000])
+            extra_man = {"serving": ep.serving} if ep.lid_path else None
+            if ep.lid_path and ep.serving is None:     # lid stage not reached or failed before release: explicit failure record
+                extra_man = {"serving": LIDM.serving_manifest(False, {"reached_release": False, "lid_state": ep.lid_state})}
+            man = w.close("success" if res["ok"] else "failure", success=res["ok"], failure_mode=res.get("failure"), notes=json.dumps({k: v for k, v in res.items() if k != "trace"}, default=str)[:2000],
+                          extra_manifest=extra_man)
             res["bytes"] = man["total_bytes"]
         print("EPISODE", json.dumps(res, default=str)[:1500], flush=True); summary.append(res)
         if res["ok"]:
