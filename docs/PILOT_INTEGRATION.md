@@ -507,3 +507,48 @@ not investigated.
 arrival. Right: ground-truth distance to each waypoint and SLAM position error (step at 28.3 s).*
 
 ![live9 scene cameras](assets/pilot/live9_package/contact_sheet.jpg)
+
+
+### live9 offline audit (no simulator): SLAM jump, extra loop, forward guard, frozen evaluation (go2nav)
+
+**Status.** live9 is ONE strict ordered ground-truth navigation pass, guarded by the pilot's privileged forward guard. It
+does not show reliability or unguarded success. Re-evaluated offline with the frozen evaluator used live (#43 `6c8b7e5`,
+`ordered_waypoint_report`) and with the older closest-after-previous rule: both **passed**. Correction to the earlier live9
+table: the in-order arrival times are the FIRST samples inside 0.25 m, at the edge (wp1 46.06 s at 0.249 m; wp2 54.54 s at
+0.247 m); `min_dist` is the closest approach after the previous arrival over the rest of the run (wp1 0.019 m at 67.1 s,
+during the extra loop; wp2 0.157 m at the end). Nav2 declared wp1 at 46.89 s (GT 0.041 m) and wp2 at 72.62 s (GT 0.194 m).
+
+**SLAM jump at 28.3 s** (`docs/assets/pilot/live9_package/slam_jump_diagnosis.json`, `slam_replay_results.json`):
+
+| hypothesis | verdict | primary evidence |
+|---|---|---|
+| TF composition / reset | rejected | the step is entirely in map->odom (x 0.484 -> 0.352 -> 0.260 m at 28.28/28.38/28.60 s); reconstructed leg odometry within 0.02 m of GT to 30 s; nav2.log has 0 time jumps and 0 slam message drops |
+| initial pose / map origin | rejected | world->map = (0.5, 1.7, 0); estimate within 0.02 m of GT from 25.9 to 28.28 s |
+| clock / transport | rejected | /clock max gap 0.02 s, /scan max gap 0.10 s around the jump; 759/760 scans received |
+| scan registration | **supported** | 83-104 of 720 rays survive the 0.08-0.6 m band; at 28.4 s 71/93 points are on the south wall (parallel to x), 6 on the far east wall (5.6-8.4 m, the only x constraint); a -0.22 m x shift raises the registration cost only 0.028 -> 0.038 m (y: -> 0.159 m); offline replay with the real slam_toolbox reproduces a -x correction from the recorded scans |
+
+Offline replay (`tools/pilot/live9_slam_replay.sh`, isolated ROS domain, live slam params, recorded scans through the
+same LaserScan port): with reconstructed leg odometry 3/3 identical (-0.08 m at 27.6 s, -0.13 m at 29.0 s, then back to
+-0.03 m); with the real robot_localization EKF fed the recorded odometry twist and IMU 3/3 identical (-0.09 m at 27.6 s,
+-0.11 to -0.13 m persisting to 31.4 s). Live: -0.22 to -0.28 m. **Mechanism reproduced in direction, timing and
+persistence; about half the magnitude; the remaining gap is not explained.** No go2nav code defect found, so no
+regression test was added. Proposed (not implemented, needs approval, check with the replay first): penalise slides along
+the weak direction against the accurate odometry (slam_toolbox distance_variance_penalty / search space), a wider scan band
+or more rays, or a degeneracy check that rejects weak-direction corrections.
+
+**Extra loop and forward guard** (`extra_loop_and_forward_guard.json`): at 54.5 s the robot was 0.247 m from wp2 by ground
+truth but 0.438 m by its estimate, so Nav2 kept driving; with no backward motion, right-only effective turns and a
+0.25 m/s minimum, the correction became a loop (past wp1 again at 67 s) until the estimate was within 0.15 m at 72.6 s.
+The 15 forward-guard events: 7 from the seated-guest disc ~1 m east of wp1, 6 from the west wall, 2 from an object near
+(1.18, 2.52); 8 of them are repeated rising edges while the robot rotated in place at two poses.
+
+**Limits stated plainly.** The 0.15 m arrival tolerance is **not guaranteed**: its margin assumed live8's SLAM error p95
+0.076 m; live9's p95 was 0.289 m, and the pass held only because the final offset happened to point away from failing.
+The cloud10 loss (76 % with an exclusive GPU) is unexplained; direct Tailscale connectivity is untested and is not
+claimed to remove all loss. One run per condition throughout.
+
+![live9 SLAM jump diagnosis](assets/pilot/live9_package/slam_jump_diagnosis.png)
+
+*Left: the scan at 28.4 s (red) over the scans since mission start (grey, placed with ground truth for analysis): mostly
+the south wall, a few points on the far east wall. Middle: registration cost vs shift; x is nearly flat, y sharp.
+Right: map->odom x in live9 (blue) and in the offline replays (orange: leg odometry, green: real EKF).*
