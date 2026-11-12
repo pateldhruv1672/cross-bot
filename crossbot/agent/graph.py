@@ -164,28 +164,37 @@ class RobotAgent:
     def act(self, s: AgentState) -> AgentState:
         return {"result": self.body.execute(s["action"]), "step": s.get("step", 0) + 1}
 
+    def _interaction_source(self) -> str:
+        """Provenance of what the robot learns by acting: measured interaction on a real/unprivileged body; simulator
+        outcomes (privileged backend) are privileged_sim, never interaction."""
+        return "privileged_sim" if _privileged_body(self.body) else "interaction"
+
     def analyze(self, s: AgentState) -> AgentState:
         a, r, t = s["action"], s["result"] or {}, self.clock()
+        src = self._interaction_source()
         for e in r.get("entities", []):
             self.local.add_entity(**e)
         if self.analyze_vlm and a.get("action") in MANIPULATION and r.get("frames"):
             res = self.llm.json(A.build_prompt(self.local, self.m, a["action"], a.get("target"), list(r["frames"]), r.get("force_n")),
                                 images=[r["frames"][c] for c in r["frames"]], kind="analyze")
-            entry = A.apply_analysis(self.local, res, self.m, a["action"], a.get("target"), t, r.get("force_n"), r.get("evidence"))
+            entry = A.apply_analysis(self.local, res, self.m, a["action"], a.get("target"), t, r.get("force_n"), r.get("evidence"), source=src)
         else:
             entry = {"action": a["action"], "target": a.get("target"), "success": bool(r.get("success")), "failure_reason": r.get("failure_reason"), "t": t}
         for f in r.get("facts", []):                 # effects the body measured directly (e.g. object now on tray)
-            self.local.assert_fact(**{**f, "t": f.get("t", t), "observer": self.m.robot, "source": "interaction"})
+            # body-reported effects: privileged -> privileged_sim; else the result's own source, else interaction (the
+            # body measured them while executing this robot's command)
+            self.local.assert_fact(**{**f, "t": f.get("t", t), "observer": self.m.robot,
+                                      "source": src if src == "privileged_sim" else (f.get("source") or src)})
         # event record: robot did <event>; event -> target, outcome, next
         ev = f"ev_{self.m.robot}_{int(t * 1000)}_{s.get('step', 0)}"
         label = f"{self.m.robot} {a['action']} {a.get('target') or ''}".strip() + f" at {time.strftime('%H:%M', time.localtime(t))}"
         self.local.add_entity(ev, "event", label, [a["action"]], {"robot": self.m.robot, "outcome": "success" if entry["success"] else "failed"}, t)
-        self.local.assert_fact(self.m.robot, "did", ev, t, observer=self.m.robot, source="interaction", evidence=r.get("evidence", []))
+        self.local.assert_fact(self.m.robot, "did", ev, t, observer=self.m.robot, source=src, evidence=r.get("evidence", []))
         if a.get("target") and a["target"] in self.local.entities:
-            self.local.assert_fact(ev, "target", a["target"], t, observer=self.m.robot, source="interaction")
-        self.local.assert_fact(ev, "outcome", "success" if entry["success"] else (entry.get("failure_reason") or "failed"), t, observer=self.m.robot, source="interaction")
+            self.local.assert_fact(ev, "target", a["target"], t, observer=self.m.robot, source=src)
+        self.local.assert_fact(ev, "outcome", "success" if entry["success"] else (entry.get("failure_reason") or "failed"), t, observer=self.m.robot, source=src)
         if s.get("last_event"):
-            self.local.assert_fact(s["last_event"], "next", ev, t, observer=self.m.robot, source="interaction")
+            self.local.assert_fact(s["last_event"], "next", ev, t, observer=self.m.robot, source=src)
         return {"history": [entry], "last_event": ev}
 
     def remember(self, s: AgentState) -> AgentState:
