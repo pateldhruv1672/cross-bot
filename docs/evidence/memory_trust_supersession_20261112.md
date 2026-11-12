@@ -55,3 +55,25 @@ footprint queries at its own time) but is neither fused nor used for any locatio
   and labels it came from.
 - N6 escalation records stay `interaction`; research fixtures carry `unknown`.
 - Research/default views may show two current values across trust classes (see Rule).
+
+
+## Round 4: merge_entities (B1-M), 2026-11-12
+- Finding (reviewer, `/workspace/crossbot/reviews/memory_integration_b1_6b98d21.md`): `merge_entities` closed the
+  retired entity's facts with `retract()` and transferred one only if keep had ANY open fact of the same group,
+  ignoring trust. A privileged_sim / unknown `on(cup, table)` on keep therefore dropped a trusted `held_by(cup_b, g1)`
+  and pick(cup) passed.
+- Fix (6d9105b): the transfer check counts only keep facts that `may_supersede` the retired fact; otherwise the retired
+  fact moves to keep through `assert_fact` (so `decide_assert` applies) with its own source, valid_from, evidence and
+  `transferred_from`. **Merge obeys the same trust rule as assert_fact**: an untrusted fact never causes a trusted one
+  to be closed, by assertion or by merge. A trusted retired fact is closed without transfer only when keep already holds
+  a trusted value of the same group (pre-existing keep-wins rule, both trusted; unchanged). Repointing of facts that
+  point AT the retired entity already went through `assert_fact`.
+- Tests (449f748): reviewer probe as regression, keep source privileged_sim / omitted x merge source perception /
+  omitted, in-process, Neo4j and reload: hold transferred (source perception, original time), pick(cup) blocked;
+  positive control (trusted keep `on`): hold closed without transfer, pick passes (mem + Neo4j); runtime end to end:
+  untrusted `on(tray, table_b)` + merged perceived `held_by(tray_b, go2)` -> deliver_tray rejected unsafe, **zero
+  body commands** (both trust variants). Mutation (trust term removed from the check): 9 of 11 fail, the 2 positive
+  controls pass.
+- Suite: **449f748 dirty=0: 692 passed, 4 skipped** on own fresh :7690 (log
+  `~/Dhruv/review-logs/memory-integration-full-449f748.log`); docs head re-run recorded in the integration state.
+- Open items N2-N6 unchanged (see above), tied to #62.
