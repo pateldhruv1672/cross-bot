@@ -1,0 +1,1656 @@
+{
+ "schema": "crossbot-perception/validation-v3-eval/1",
+ "families": {
+  "cup": {
+   "prompts": [
+    "cup",
+    "mug"
+   ],
+   "estimator": "cylinder_handle",
+   "tp_gate_mm": 30.0,
+   "scored_dims": "xyz",
+   "manip_tol_mm": 9.0,
+   "per_camera_range": {
+    "left_wrist|0.28-0.42m": {
+     "n": 6,
+     "n_visible": 6,
+     "n_groups_visible": 1,
+     "detection_rate": 1.0,
+     "kinds": {
+      "tp": 6
+     },
+     "vis_states": {
+      "visible": 6
+     },
+     "diag": {
+      "ok": 6
+     },
+     "accepted_on_negatives": 0,
+     "err_mm_p50": 2.1,
+     "err_mm_p90": 2.5,
+     "err_mm_max": 2.8,
+     "err_z_mm_p50": 0.6,
+     "sigma_mm_p50": [
+      2.0,
+      2.0,
+      2.1
+     ],
+     "within_manip_tol": 1.0
+    },
+    "left_wrist|0.42-0.70m": {
+     "n": 6,
+     "n_visible": 6,
+     "n_groups_visible": 1,
+     "detection_rate": 1.0,
+     "kinds": {
+      "tp": 6
+     },
+     "vis_states": {
+      "visible": 6
+     },
+     "diag": {
+      "ok": 6
+     },
+     "accepted_on_negatives": 0,
+     "err_mm_p50": 2.9,
+     "err_mm_p90": 3.0,
+     "err_mm_max": 3.2,
+     "err_z_mm_p50": 1.4,
+     "sigma_mm_p50": [
+      2.0,
+      2.0,
+      2.2
+     ],
+     "within_manip_tol": 1.0
+    },
+    "left_wrist|<=0.28m": {
+     "n": 78,
+     "n_visible": 0,
+     "n_groups_visible": 0,
+     "detection_rate": null,
+     "kinds": {
+      "accepted_on_ambiguous": 6,
+      "tn": 72
+     },
+     "vis_states": {
+      "below_min_range": 5,
+      "partial": 1,
+      "out_of_view": 72
+     },
+     "diag": {
+      "pose_error": 6,
+      "label_out_of_view": 72
+     },
+     "accepted_on_negatives": 0
+    },
+    "right_wrist|0.28-0.42m": {
+     "n": 64,
+     "n_visible": 0,
+     "n_groups_visible": 0,
+     "detection_rate": null,
+     "kinds": {
+      "tn": 64
+     },
+     "vis_states": {
+      "out_of_view": 64
+     },
+     "diag": {
+      "label_out_of_view": 64
+     },
+     "accepted_on_negatives": 0
+    },
+    "right_wrist|0.42-0.70m": {
+     "n": 6,
+     "n_visible": 0,
+     "n_groups_visible": 0,
+     "detection_rate": null,
+     "kinds": {
+      "miss_on_ambiguous": 6
+     },
+     "vis_states": {
+      "cut_by_border": 6
+     },
+     "diag": {
+      "label_out_of_view": 6
+     },
+     "accepted_on_negatives": 0
+    },
+    "right_wrist|<=0.28m": {
+     "n": 20,
+     "n_visible": 0,
+     "n_groups_visible": 0,
+     "detection_rate": null,
+     "kinds": {
+      "tn": 20
+     },
+     "vis_states": {
+      "out_of_view": 20
+     },
+     "diag": {
+      "label_out_of_view": 20
+     },
+     "accepted_on_negatives": 0
+    },
+    "bird_eye|>0.70m": {
+     "n": 90,
+     "n_visible": 30,
+     "n_groups_visible": 1,
+     "detection_rate": 0.7,
+     "kinds": {
+      "tp": 21,
+      "miss_on_ambiguous": 12,
+      "fn": 9,
+      "tn": 48
+     },
+     "vis_states": {
+      "visible": 30,
+      "partial": 12,
+      "occluded": 48
+     },
+     "diag": {
+      "ok": 21,
+      "no_mask": 69
+     },
+     "accepted_on_negatives": 0,
+     "err_mm_p50": 5.6,
+     "err_mm_p90": 6.0,
+     "err_mm_max": 6.7,
+     "err_z_mm_p50": 5.0,
+     "sigma_mm_p50": [
+      2.1,
+      2.1,
+      3.7
+     ],
+     "within_manip_tol": 1.0
+    }
+   },
+   "false_positive_extra_instances": 0,
+   "calibration": {
+    "raw": {
+     "per_axis": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "joint": 1.0,
+     "n_groups": 3,
+     "n_frames": 33
+    },
+    "n_groups": 3,
+    "sharpness": {
+     "nsig_joint_p50": 0.918,
+     "note": "median per-axis-equivalent normalised error; << 1 means the covariance is conservative"
+    },
+    "leave_one_viewpoint_out": {
+     "alpha_per_fold": {
+      "bird_eye#0": 1.0,
+      "left_wrist#0": 1.0,
+      "left_wrist#1": 1.0
+     },
+     "coverage": {
+      "per_axis": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "joint": 1.0,
+      "n_groups": 3,
+      "n_frames": 33
+     }
+    },
+    "alpha_all": 1.0,
+    "leave_one_range_out": {
+     "0.28-0.42m": {
+      "alpha_train": 1.0,
+      "coverage": {
+       "per_axis": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "joint": 1.0,
+       "n_groups": 1,
+       "n_frames": 6
+      }
+     },
+     "0.42-0.70m": {
+      "alpha_train": 1.0,
+      "coverage": {
+       "per_axis": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "joint": 1.0,
+       "n_groups": 1,
+       "n_frames": 6
+      }
+     },
+     ">0.70m": {
+      "alpha_train": 1.0,
+      "coverage": {
+       "per_axis": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "joint": 1.0,
+       "n_groups": 1,
+       "n_frames": 21
+      }
+     }
+    }
+   },
+   "totals": {
+    "n_visible": 42,
+    "n_tp": 33,
+    "detection_rate": 0.786,
+    "n_visible_groups": 3,
+    "n_negatives": 204,
+    "accepted_on_negatives": 0,
+    "wrong_location_on_visible": 0,
+    "negative_vis_states": {
+     "out_of_view": 156,
+     "occluded": 48
+    },
+    "ambiguous": {
+     "n": 24,
+     "states": {
+      "below_min_range": 5,
+      "partial": 13,
+      "cut_by_border": 6
+     },
+     "accepted": 6
+    },
+    "accepted_on_negatives_by_prompt": {}
+   }
+  },
+  "button": {
+   "prompts": [
+    "button",
+    "coffee machine button"
+   ],
+   "estimator": "surface_point",
+   "tp_gate_mm": 12.0,
+   "scored_dims": "xyz",
+   "manip_tol_mm": 5.0,
+   "per_camera_range": {
+    "left_wrist|0.28-0.42m": {
+     "n": 62,
+     "n_visible": 36,
+     "n_groups_visible": 1,
+     "detection_rate": 1.0,
+     "kinds": {
+      "tp": 36,
+      "tn": 26
+     },
+     "vis_states": {
+      "visible": 36,
+      "out_of_view": 26
+     },
+     "diag": {},
+     "accepted_on_negatives": 0,
+     "err_mm_p50": 0.9,
+     "err_mm_p90": 2.6,
+     "err_mm_max": 2.8,
+     "err_z_mm_p50": 0.5,
+     "sigma_mm_p50": [
+      2.0,
+      2.0,
+      2.0
+     ],
+     "within_manip_tol": 1.0
+    },
+    "left_wrist|0.42-0.70m": {
+     "n": 72,
+     "n_visible": 71,
+     "n_groups_visible": 2,
+     "detection_rate": 1.0,
+     "kinds": {
+      "tp": 71,
+      "accepted_on_negative": 1
+     },
+     "vis_states": {
+      "visible": 71,
+      "occluded": 1
+     },
+     "diag": {},
+     "accepted_on_negatives": 1,
+     "err_mm_p50": 1.3,
+     "err_mm_p90": 2.7,
+     "err_mm_max": 10.4,
+     "err_z_mm_p50": -0.4,
+     "sigma_mm_p50": [
+      2.1,
+      2.0,
+      2.0
+     ],
+     "within_manip_tol": 0.93
+    },
+    "left_wrist|<=0.28m": {
+     "n": 406,
+     "n_visible": 36,
+     "n_groups_visible": 1,
+     "detection_rate": 1.0,
+     "kinds": {
+      "tn": 370,
+      "tp": 36
+     },
+     "vis_states": {
+      "out_of_view": 370,
+      "visible": 36
+     },
+     "diag": {},
+     "accepted_on_negatives": 0,
+     "err_mm_p50": 1.0,
+     "err_mm_p90": 3.2,
+     "err_mm_max": 3.9,
+     "err_z_mm_p50": 0.4,
+     "sigma_mm_p50": [
+      2.0,
+      2.0,
+      2.0
+     ],
+     "within_manip_tol": 1.0
+    },
+    "right_wrist|<=0.28m": {
+     "n": 540,
+     "n_visible": 0,
+     "n_groups_visible": 0,
+     "detection_rate": null,
+     "kinds": {
+      "tn": 540
+     },
+     "vis_states": {
+      "out_of_view": 540
+     },
+     "diag": {},
+     "accepted_on_negatives": 0
+    },
+    "bird_eye|0.42-0.70m": {
+     "n": 540,
+     "n_visible": 0,
+     "n_groups_visible": 0,
+     "detection_rate": null,
+     "kinds": {
+      "tn": 540
+     },
+     "vis_states": {
+      "out_of_view": 540
+     },
+     "diag": {},
+     "accepted_on_negatives": 0
+    }
+   },
+   "false_positive_extra_instances": 49,
+   "calibration": {
+    "raw": {
+     "per_axis": [
+      1.0,
+      0.964,
+      0.964
+     ],
+     "joint": 0.964,
+     "n_groups": 4,
+     "n_frames": 143
+    },
+    "n_groups": 4,
+    "sharpness": {
+     "nsig_joint_p50": 0.295,
+     "note": "median per-axis-equivalent normalised error; << 1 means the covariance is conservative"
+    },
+    "leave_one_viewpoint_out": {
+     "alpha_per_fold": {
+      "left_wrist#3": 1.0,
+      "left_wrist#4": 1.0,
+      "left_wrist#5": 1.0,
+      "left_wrist#6": 1.0
+     },
+     "coverage": {
+      "per_axis": [
+       1.0,
+       0.964,
+       0.964
+      ],
+      "joint": 0.964,
+      "n_groups": 4,
+      "n_frames": 143
+     }
+    },
+    "alpha_all": 1.0,
+    "leave_one_range_out": {
+     "0.28-0.42m": {
+      "alpha_train": 1.0,
+      "coverage": {
+       "per_axis": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "joint": 1.0,
+       "n_groups": 1,
+       "n_frames": 36
+      }
+     },
+     "0.42-0.70m": {
+      "alpha_train": 1.0,
+      "coverage": {
+       "per_axis": [
+        1.0,
+        0.929,
+        0.929
+       ],
+       "joint": 0.929,
+       "n_groups": 2,
+       "n_frames": 71
+      }
+     },
+     "<=0.28m": {
+      "alpha_train": 1.0,
+      "coverage": {
+       "per_axis": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "joint": 1.0,
+       "n_groups": 1,
+       "n_frames": 36
+      }
+     }
+    }
+   },
+   "totals": {
+    "n_visible": 143,
+    "n_tp": 143,
+    "detection_rate": 1.0,
+    "n_visible_groups": 4,
+    "n_negatives": 1477,
+    "accepted_on_negatives": 1,
+    "wrong_location_on_visible": 0,
+    "negative_vis_states": {
+     "out_of_view": 1476,
+     "occluded": 1
+    },
+    "ambiguous": {
+     "n": 0,
+     "states": {},
+     "accepted": 0
+    },
+    "accepted_on_negatives_by_prompt": {
+     "button": 1
+    }
+   }
+  },
+  "panel": {
+   "prompts": [
+    "button panel",
+    "control panel"
+   ],
+   "estimator": "surface_point",
+   "tp_gate_mm": 30.0,
+   "scored_dims": "xyz",
+   "manip_tol_mm": null,
+   "per_camera_range": {
+    "left_wrist|0.28-0.42m": {
+     "n": 10,
+     "n_visible": 6,
+     "n_groups_visible": 1,
+     "detection_rate": 1.0,
+     "kinds": {
+      "tp": 6,
+      "tn": 4
+     },
+     "vis_states": {
+      "visible": 6,
+      "out_of_view": 4
+     },
+     "diag": {
+      "ok": 6,
+      "label_out_of_view": 4
+     },
+     "accepted_on_negatives": 0,
+     "err_mm_p50": 7.2,
+     "err_mm_p90": 8.9,
+     "err_mm_max": 9.6,
+     "err_z_mm_p50": 0.2,
+     "sigma_mm_p50": [
+      2.0,
+      2.2,
+      2.0
+     ]
+    },
+    "left_wrist|0.42-0.70m": {
+     "n": 12,
+     "n_visible": 12,
+     "n_groups_visible": 2,
+     "detection_rate": 1.0,
+     "kinds": {
+      "tp": 12
+     },
+     "vis_states": {
+      "visible": 12
+     },
+     "diag": {
+      "ok": 12
+     },
+     "accepted_on_negatives": 0,
+     "err_mm_p50": 6.7,
+     "err_mm_p90": 7.9,
+     "err_mm_max": 11.4,
+     "err_z_mm_p50": -0.5,
+     "sigma_mm_p50": [
+      2.2,
+      2.3,
+      2.0
+     ]
+    },
+    "left_wrist|<=0.28m": {
+     "n": 68,
+     "n_visible": 6,
+     "n_groups_visible": 1,
+     "detection_rate": 1.0,
+     "kinds": {
+      "tn": 62,
+      "tp": 6
+     },
+     "vis_states": {
+      "out_of_view": 62,
+      "visible": 6
+     },
+     "diag": {
+      "label_out_of_view": 62,
+      "ok": 6
+     },
+     "accepted_on_negatives": 0,
+     "err_mm_p50": 6.7,
+     "err_mm_p90": 8.4,
+     "err_mm_max": 9.9,
+     "err_z_mm_p50": -0.1,
+     "sigma_mm_p50": [
+      2.0,
+      2.3,
+      2.0
+     ]
+    },
+    "right_wrist|<=0.28m": {
+     "n": 90,
+     "n_visible": 0,
+     "n_groups_visible": 0,
+     "detection_rate": null,
+     "kinds": {
+      "tn": 90
+     },
+     "vis_states": {
+      "out_of_view": 90
+     },
+     "diag": {
+      "label_out_of_view": 90
+     },
+     "accepted_on_negatives": 0
+    },
+    "bird_eye|0.42-0.70m": {
+     "n": 90,
+     "n_visible": 0,
+     "n_groups_visible": 0,
+     "detection_rate": null,
+     "kinds": {
+      "tn": 90
+     },
+     "vis_states": {
+      "out_of_view": 90
+     },
+     "diag": {
+      "label_out_of_view": 90
+     },
+     "accepted_on_negatives": 0
+    }
+   },
+   "false_positive_extra_instances": 0,
+   "calibration": {
+    "raw": {
+     "per_axis": [
+      0.042,
+      0.917,
+      0.958
+     ],
+     "joint": 0.042,
+     "n_groups": 4,
+     "n_frames": 24
+    },
+    "n_groups": 4,
+    "sharpness": {
+     "nsig_joint_p50": 1.894,
+     "note": "median per-axis-equivalent normalised error; << 1 means the covariance is conservative"
+    },
+    "leave_one_viewpoint_out": {
+     "alpha_per_fold": {
+      "left_wrist#3": 1.456,
+      "left_wrist#4": 1.346,
+      "left_wrist#5": 1.446,
+      "left_wrist#6": 1.456
+     },
+     "coverage": {
+      "per_axis": [
+       0.083,
+       0.958,
+       0.958
+      ],
+      "joint": 0.667,
+      "n_groups": 4,
+      "n_frames": 24
+     }
+    },
+    "alpha_all": 1.451,
+    "leave_one_range_out": {
+     "0.28-0.42m": {
+      "alpha_train": 1.346,
+      "coverage": {
+       "per_axis": [
+        0.0,
+        1.0,
+        1.0
+       ],
+       "joint": 0.333,
+       "n_groups": 1,
+       "n_frames": 6
+      }
+     },
+     "0.42-0.70m": {
+      "alpha_train": 1.462,
+      "coverage": {
+       "per_axis": [
+        0.167,
+        0.917,
+        0.917
+       ],
+       "joint": 0.75,
+       "n_groups": 2,
+       "n_frames": 12
+      }
+     },
+     "<=0.28m": {
+      "alpha_train": 1.446,
+      "coverage": {
+       "per_axis": [
+        0.0,
+        1.0,
+        1.0
+       ],
+       "joint": 0.833,
+       "n_groups": 1,
+       "n_frames": 6
+      }
+     }
+    }
+   },
+   "totals": {
+    "n_visible": 24,
+    "n_tp": 24,
+    "detection_rate": 1.0,
+    "n_visible_groups": 4,
+    "n_negatives": 246,
+    "accepted_on_negatives": 0,
+    "wrong_location_on_visible": 0,
+    "negative_vis_states": {
+     "out_of_view": 246
+    },
+    "ambiguous": {
+     "n": 0,
+     "states": {},
+     "accepted": 0
+    },
+    "accepted_on_negatives_by_prompt": {}
+   }
+  },
+  "spout": {
+   "prompts": [
+    "coffee spout",
+    "coffee outlet"
+   ],
+   "estimator": "surface_point",
+   "tp_gate_mm": 30.0,
+   "scored_dims": "xyz",
+   "manip_tol_mm": 10.0,
+   "per_camera_range": {
+    "left_wrist|0.28-0.42m": {
+     "n": 24,
+     "n_visible": 0,
+     "n_groups_visible": 0,
+     "detection_rate": null,
+     "kinds": {
+      "fp_on_negative": 1,
+      "tn": 23
+     },
+     "vis_states": {
+      "out_of_view": 12,
+      "occluded": 12
+     },
+     "diag": {
+      "label_out_of_view": 12,
+      "no_mask": 12
+     },
+     "accepted_on_negatives": 1
+    },
+    "left_wrist|0.42-0.70m": {
+     "n": 12,
+     "n_visible": 0,
+     "n_groups_visible": 0,
+     "detection_rate": null,
+     "kinds": {
+      "tn": 12
+     },
+     "vis_states": {
+      "occluded": 12
+     },
+     "diag": {
+      "no_mask": 12
+     },
+     "accepted_on_negatives": 0
+    },
+    "left_wrist|<=0.28m": {
+     "n": 54,
+     "n_visible": 0,
+     "n_groups_visible": 0,
+     "detection_rate": null,
+     "kinds": {
+      "tn": 9,
+      "fp_on_negative": 45
+     },
+     "vis_states": {
+      "out_of_view": 12,
+      "occluded_near": 42
+     },
+     "diag": {
+      "label_out_of_view": 12,
+      "pose_error": 41,
+      "no_mask": 1
+     },
+     "accepted_on_negatives": 45
+    },
+    "right_wrist|0.28-0.42m": {
+     "n": 66,
+     "n_visible": 0,
+     "n_groups_visible": 0,
+     "detection_rate": null,
+     "kinds": {
+      "fp_on_negative": 27,
+      "tn": 39
+     },
+     "vis_states": {
+      "out_of_view": 66
+     },
+     "diag": {
+      "label_out_of_view": 66
+     },
+     "accepted_on_negatives": 27
+    },
+    "right_wrist|<=0.28m": {
+     "n": 24,
+     "n_visible": 0,
+     "n_groups_visible": 0,
+     "detection_rate": null,
+     "kinds": {
+      "tn": 24
+     },
+     "vis_states": {
+      "out_of_view": 24
+     },
+     "diag": {
+      "label_out_of_view": 24
+     },
+     "accepted_on_negatives": 0
+    },
+    "bird_eye|>0.70m": {
+     "n": 90,
+     "n_visible": 0,
+     "n_groups_visible": 0,
+     "detection_rate": null,
+     "kinds": {
+      "tn": 90
+     },
+     "vis_states": {
+      "out_of_view": 90
+     },
+     "diag": {
+      "label_out_of_view": 90
+     },
+     "accepted_on_negatives": 0
+    }
+   },
+   "false_positive_extra_instances": 0,
+   "calibration": "no true positives",
+   "totals": {
+    "n_visible": 0,
+    "n_tp": 0,
+    "detection_rate": null,
+    "n_visible_groups": 0,
+    "n_negatives": 270,
+    "accepted_on_negatives": 73,
+    "wrong_location_on_visible": 0,
+    "negative_vis_states": {
+     "out_of_view": 204,
+     "occluded": 24,
+     "occluded_near": 42
+    },
+    "ambiguous": {
+     "n": 0,
+     "states": {},
+     "accepted": 0
+    },
+    "accepted_on_negatives_by_prompt": {
+     "coffee spout": 1,
+     "coffee outlet": 72
+    }
+   }
+  },
+  "handover": {
+   "prompts": [
+    "beige circle"
+   ],
+   "estimator": "planar_disc",
+   "tp_gate_mm": 30.0,
+   "scored_dims": "xyz",
+   "manip_tol_mm": 15.0,
+   "per_camera_range": {
+    "left_wrist|0.28-0.42m": {
+     "n": 6,
+     "n_visible": 0,
+     "n_groups_visible": 0,
+     "detection_rate": null,
+     "kinds": {
+      "tn": 6
+     },
+     "vis_states": {
+      "out_of_view": 6
+     },
+     "diag": {
+      "label_out_of_view": 6
+     },
+     "accepted_on_negatives": 0
+    },
+    "left_wrist|0.42-0.70m": {
+     "n": 6,
+     "n_visible": 6,
+     "n_groups_visible": 1,
+     "detection_rate": 1.0,
+     "kinds": {
+      "tp": 6
+     },
+     "vis_states": {
+      "visible": 6
+     },
+     "diag": {
+      "ok": 6
+     },
+     "accepted_on_negatives": 0,
+     "err_mm_p50": 2.7,
+     "err_mm_p90": 4.7,
+     "err_mm_max": 6.5,
+     "err_z_mm_p50": 2.5,
+     "sigma_mm_p50": [
+      2.1,
+      2.0,
+      2.2
+     ],
+     "within_manip_tol": 1.0
+    },
+    "left_wrist|<=0.28m": {
+     "n": 78,
+     "n_visible": 0,
+     "n_groups_visible": 0,
+     "detection_rate": null,
+     "kinds": {
+      "tn": 78
+     },
+     "vis_states": {
+      "out_of_view": 78
+     },
+     "diag": {
+      "label_out_of_view": 78
+     },
+     "accepted_on_negatives": 0
+    },
+    "right_wrist|0.28-0.42m": {
+     "n": 12,
+     "n_visible": 6,
+     "n_groups_visible": 1,
+     "detection_rate": 1.0,
+     "kinds": {
+      "tp": 6,
+      "tn": 6
+     },
+     "vis_states": {
+      "visible": 6,
+      "out_of_view": 6
+     },
+     "diag": {
+      "ok": 6,
+      "label_out_of_view": 6
+     },
+     "accepted_on_negatives": 0,
+     "err_mm_p50": 2.2,
+     "err_mm_p90": 2.2,
+     "err_mm_max": 2.2,
+     "err_z_mm_p50": 2.1,
+     "sigma_mm_p50": [
+      2.0,
+      2.0,
+      2.0
+     ],
+     "within_manip_tol": 1.0
+    },
+    "right_wrist|0.42-0.70m": {
+     "n": 66,
+     "n_visible": 6,
+     "n_groups_visible": 1,
+     "detection_rate": 1.0,
+     "kinds": {
+      "tn": 60,
+      "tp": 6
+     },
+     "vis_states": {
+      "out_of_view": 60,
+      "visible": 6
+     },
+     "diag": {
+      "label_out_of_view": 60,
+      "ok": 6
+     },
+     "accepted_on_negatives": 0,
+     "err_mm_p50": 2.5,
+     "err_mm_p90": 3.9,
+     "err_mm_max": 5.3,
+     "err_z_mm_p50": 2.3,
+     "sigma_mm_p50": [
+      2.0,
+      2.0,
+      2.2
+     ],
+     "within_manip_tol": 1.0
+    },
+    "right_wrist|<=0.28m": {
+     "n": 12,
+     "n_visible": 6,
+     "n_groups_visible": 1,
+     "detection_rate": 1.0,
+     "kinds": {
+      "tp": 6,
+      "tn": 6
+     },
+     "vis_states": {
+      "visible": 6,
+      "out_of_view": 6
+     },
+     "diag": {
+      "ok": 6,
+      "label_out_of_view": 6
+     },
+     "accepted_on_negatives": 0,
+     "err_mm_p50": 2.0,
+     "err_mm_p90": 2.1,
+     "err_mm_max": 2.1,
+     "err_z_mm_p50": 2.0,
+     "sigma_mm_p50": [
+      2.0,
+      2.0,
+      2.0
+     ],
+     "within_manip_tol": 1.0
+    },
+    "bird_eye|>0.70m": {
+     "n": 90,
+     "n_visible": 60,
+     "n_groups_visible": 1,
+     "detection_rate": 1.0,
+     "kinds": {
+      "tp": 60,
+      "tn": 6,
+      "accepted_on_ambiguous": 12,
+      "miss_on_ambiguous": 12
+     },
+     "vis_states": {
+      "visible": 60,
+      "occluded": 6,
+      "partial": 24
+     },
+     "diag": {
+      "ok": 60,
+      "no_mask": 18,
+      "pose_error": 12
+     },
+     "accepted_on_negatives": 0,
+     "err_mm_p50": 4.0,
+     "err_mm_p90": 4.2,
+     "err_mm_max": 4.4,
+     "err_z_mm_p50": 3.8,
+     "sigma_mm_p50": [
+      2.0,
+      2.0,
+      3.9
+     ],
+     "within_manip_tol": 1.0
+    }
+   },
+   "false_positive_extra_instances": 0,
+   "calibration": {
+    "raw": {
+     "per_axis": [
+      0.967,
+      0.967,
+      1.0
+     ],
+     "joint": 0.967,
+     "n_groups": 5,
+     "n_frames": 84
+    },
+    "n_groups": 5,
+    "sharpness": {
+     "nsig_joint_p50": 0.621,
+     "note": "median per-axis-equivalent normalised error; << 1 means the covariance is conservative"
+    },
+    "leave_one_viewpoint_out": {
+     "alpha_per_fold": {
+      "bird_eye#0": 1.0,
+      "left_wrist#0": 1.0,
+      "right_wrist#1": 1.0,
+      "right_wrist#2": 1.0,
+      "right_wrist#3": 1.0
+     },
+     "coverage": {
+      "per_axis": [
+       0.967,
+       0.967,
+       1.0
+      ],
+      "joint": 0.967,
+      "n_groups": 5,
+      "n_frames": 84
+     }
+    },
+    "alpha_all": 1.0,
+    "leave_one_range_out": {
+     "0.28-0.42m": {
+      "alpha_train": 1.0,
+      "coverage": {
+       "per_axis": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "joint": 1.0,
+       "n_groups": 1,
+       "n_frames": 6
+      }
+     },
+     "0.42-0.70m": {
+      "alpha_train": 1.0,
+      "coverage": {
+       "per_axis": [
+        0.917,
+        0.917,
+        1.0
+       ],
+       "joint": 0.917,
+       "n_groups": 2,
+       "n_frames": 12
+      }
+     },
+     "<=0.28m": {
+      "alpha_train": 1.0,
+      "coverage": {
+       "per_axis": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "joint": 1.0,
+       "n_groups": 1,
+       "n_frames": 6
+      }
+     },
+     ">0.70m": {
+      "alpha_train": 1.0,
+      "coverage": {
+       "per_axis": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "joint": 1.0,
+       "n_groups": 1,
+       "n_frames": 60
+      }
+     }
+    }
+   },
+   "totals": {
+    "n_visible": 84,
+    "n_tp": 84,
+    "detection_rate": 1.0,
+    "n_visible_groups": 5,
+    "n_negatives": 162,
+    "accepted_on_negatives": 0,
+    "wrong_location_on_visible": 0,
+    "negative_vis_states": {
+     "out_of_view": 156,
+     "occluded": 6
+    },
+    "ambiguous": {
+     "n": 24,
+     "states": {
+      "partial": 24
+     },
+     "accepted": 12
+    },
+    "accepted_on_negatives_by_prompt": {}
+   }
+  },
+  "tray": {
+   "prompts": [
+    "tray",
+    "wooden tray"
+   ],
+   "estimator": "planar_box",
+   "tp_gate_mm": 50.0,
+   "scored_dims": "xy",
+   "manip_tol_mm": 15.0,
+   "per_camera_range": {
+    "left_wrist|0.28-0.42m": {
+     "n": 6,
+     "n_visible": 0,
+     "n_groups_visible": 0,
+     "detection_rate": null,
+     "kinds": {
+      "tn": 6
+     },
+     "vis_states": {
+      "out_of_view": 6
+     },
+     "diag": {
+      "label_out_of_view": 6
+     },
+     "accepted_on_negatives": 0
+    },
+    "left_wrist|0.42-0.70m": {
+     "n": 12,
+     "n_visible": 0,
+     "n_groups_visible": 0,
+     "detection_rate": null,
+     "kinds": {
+      "tn": 12
+     },
+     "vis_states": {
+      "out_of_view": 12
+     },
+     "diag": {
+      "label_out_of_view": 12
+     },
+     "accepted_on_negatives": 0
+    },
+    "left_wrist|<=0.28m": {
+     "n": 72,
+     "n_visible": 0,
+     "n_groups_visible": 0,
+     "detection_rate": null,
+     "kinds": {
+      "tn": 72
+     },
+     "vis_states": {
+      "out_of_view": 72
+     },
+     "diag": {
+      "label_out_of_view": 72
+     },
+     "accepted_on_negatives": 0
+    },
+    "right_wrist|0.28-0.42m": {
+     "n": 12,
+     "n_visible": 6,
+     "n_groups_visible": 1,
+     "detection_rate": 0.833,
+     "kinds": {
+      "tn": 6,
+      "fn": 1,
+      "tp": 5
+     },
+     "vis_states": {
+      "out_of_view": 6,
+      "visible": 6
+     },
+     "diag": {
+      "label_out_of_view": 6,
+      "no_mask": 1,
+      "ok": 5
+     },
+     "accepted_on_negatives": 0,
+     "err_mm_p50": 0.7,
+     "err_mm_p90": 0.7,
+     "err_mm_max": 0.8,
+     "err_z_mm_p50": -10.0,
+     "sigma_mm_p50": [
+      186.6,
+      129.5
+     ],
+     "within_manip_tol": 1.0,
+     "yaw_err_deg_p50": 0.09
+    },
+    "right_wrist|0.42-0.70m": {
+     "n": 66,
+     "n_visible": 6,
+     "n_groups_visible": 2,
+     "detection_rate": 0.667,
+     "kinds": {
+      "miss_on_ambiguous": 60,
+      "fn": 2,
+      "tp": 4
+     },
+     "vis_states": {
+      "cut_by_border": 60,
+      "visible": 6
+     },
+     "diag": {
+      "label_out_of_view": 60,
+      "no_mask": 2,
+      "ok": 4
+     },
+     "accepted_on_negatives": 0,
+     "err_mm_p50": 1.5,
+     "err_mm_p90": 1.7,
+     "err_mm_max": 1.7,
+     "err_z_mm_p50": -7.0,
+     "sigma_mm_p50": [
+      2.0,
+      2.0
+     ],
+     "within_manip_tol": 1.0,
+     "yaw_err_deg_p50": 0.04
+    },
+    "right_wrist|<=0.28m": {
+     "n": 12,
+     "n_visible": 0,
+     "n_groups_visible": 0,
+     "detection_rate": null,
+     "kinds": {
+      "tn": 6,
+      "miss_on_ambiguous": 6
+     },
+     "vis_states": {
+      "out_of_view": 6,
+      "cut_by_border": 6
+     },
+     "diag": {
+      "label_out_of_view": 6,
+      "no_mask": 6
+     },
+     "accepted_on_negatives": 0
+    },
+    "bird_eye|>0.70m": {
+     "n": 90,
+     "n_visible": 90,
+     "n_groups_visible": 1,
+     "detection_rate": 1.0,
+     "kinds": {
+      "tp": 90
+     },
+     "vis_states": {
+      "visible": 90
+     },
+     "diag": {
+      "ok": 90
+     },
+     "accepted_on_negatives": 0,
+     "err_mm_p50": 2.1,
+     "err_mm_p90": 4.3,
+     "err_mm_max": 5.3,
+     "err_z_mm_p50": -8.0,
+     "sigma_mm_p50": [
+      2.9,
+      3.0
+     ],
+     "within_manip_tol": 1.0,
+     "yaw_err_deg_p50": 0.56
+    }
+   },
+   "false_positive_extra_instances": 0,
+   "calibration": {
+    "raw": {
+     "per_axis": [
+      1.0,
+      1.0
+     ],
+     "joint": 1.0,
+     "n_groups": 4,
+     "n_frames": 99
+    },
+    "n_groups": 4,
+    "sharpness": {
+     "nsig_joint_p50": 0.459,
+     "note": "median per-axis-equivalent normalised error; << 1 means the covariance is conservative"
+    },
+    "leave_one_viewpoint_out": {
+     "alpha_per_fold": {
+      "bird_eye#0": 1.0,
+      "right_wrist#4": 1.0,
+      "right_wrist#5": 1.0,
+      "right_wrist#6": 1.0
+     },
+     "coverage": {
+      "per_axis": [
+       1.0,
+       1.0
+      ],
+      "joint": 1.0,
+      "n_groups": 4,
+      "n_frames": 99
+     }
+    },
+    "alpha_all": 1.0,
+    "leave_one_range_out": {
+     "0.28-0.42m": {
+      "alpha_train": 1.0,
+      "coverage": {
+       "per_axis": [
+        1.0,
+        1.0
+       ],
+       "joint": 1.0,
+       "n_groups": 1,
+       "n_frames": 5
+      }
+     },
+     "0.42-0.70m": {
+      "alpha_train": 1.0,
+      "coverage": {
+       "per_axis": [
+        1.0,
+        1.0
+       ],
+       "joint": 1.0,
+       "n_groups": 2,
+       "n_frames": 4
+      }
+     },
+     ">0.70m": {
+      "alpha_train": 1.0,
+      "coverage": {
+       "per_axis": [
+        1.0,
+        1.0
+       ],
+       "joint": 1.0,
+       "n_groups": 1,
+       "n_frames": 90
+      }
+     }
+    }
+   },
+   "totals": {
+    "n_visible": 102,
+    "n_tp": 99,
+    "detection_rate": 0.971,
+    "n_visible_groups": 4,
+    "n_negatives": 102,
+    "accepted_on_negatives": 0,
+    "wrong_location_on_visible": 0,
+    "negative_vis_states": {
+     "out_of_view": 102
+    },
+    "ambiguous": {
+     "n": 66,
+     "states": {
+      "cut_by_border": 66
+     },
+     "accepted": 0
+    },
+    "accepted_on_negatives_by_prompt": {}
+   }
+  }
+ },
+ "headline": {
+  "cup": {
+   "detection_rate_visible": 0.786,
+   "n_visible": 42,
+   "n_visible_viewpoints": 3,
+   "accepted_on_negatives": 0,
+   "n_negatives": 204,
+   "raw_joint_within_2sigma": 1.0,
+   "heldout_joint_within_2sigma": 1.0
+  },
+  "button": {
+   "detection_rate_visible": 1.0,
+   "n_visible": 143,
+   "n_visible_viewpoints": 4,
+   "accepted_on_negatives": 1,
+   "n_negatives": 1477,
+   "raw_joint_within_2sigma": 0.964,
+   "heldout_joint_within_2sigma": 0.964
+  },
+  "panel": {
+   "detection_rate_visible": 1.0,
+   "n_visible": 24,
+   "n_visible_viewpoints": 4,
+   "accepted_on_negatives": 0,
+   "n_negatives": 246,
+   "raw_joint_within_2sigma": 0.042,
+   "heldout_joint_within_2sigma": 0.667
+  },
+  "spout": {
+   "detection_rate_visible": null,
+   "n_visible": 0,
+   "n_visible_viewpoints": 0,
+   "accepted_on_negatives": 73,
+   "n_negatives": 270,
+   "raw_joint_within_2sigma": null,
+   "heldout_joint_within_2sigma": null
+  },
+  "handover": {
+   "detection_rate_visible": 1.0,
+   "n_visible": 84,
+   "n_visible_viewpoints": 5,
+   "accepted_on_negatives": 0,
+   "n_negatives": 162,
+   "raw_joint_within_2sigma": 0.967,
+   "heldout_joint_within_2sigma": 0.967
+  },
+  "tray": {
+   "detection_rate_visible": 0.971,
+   "n_visible": 102,
+   "n_visible_viewpoints": 4,
+   "accepted_on_negatives": 0,
+   "n_negatives": 102,
+   "raw_joint_within_2sigma": 1.0,
+   "heldout_joint_within_2sigma": 1.0
+  }
+ },
+ "sam3_latency_s": {
+  "p50": 1.358,
+  "p95": 1.531,
+  "n_images": 270,
+  "prompts_per_image": 19,
+  "note": "server-side SAM 3 time per image, summed over the merged caches' prompt sets"
+ },
+ "calibration_pooled_all_families": {
+  "raw": {
+   "per_axis": null,
+   "joint": 0.981,
+   "n_groups": 16,
+   "n_frames": 359
+  },
+  "n_groups": 16,
+  "sharpness": {
+   "nsig_joint_p50": 0.558,
+   "note": "median per-axis-equivalent normalised error; << 1 means the covariance is conservative"
+  },
+  "leave_one_viewpoint_out": {
+   "alpha_per_fold": {
+    "button@left_wrist#3": 1.0,
+    "button@left_wrist#4": 1.0,
+    "button@left_wrist#5": 1.0,
+    "button@left_wrist#6": 1.0,
+    "cup@bird_eye#0": 1.0,
+    "cup@left_wrist#0": 1.0,
+    "cup@left_wrist#1": 1.0,
+    "handover@bird_eye#0": 1.0,
+    "handover@left_wrist#0": 1.0,
+    "handover@right_wrist#1": 1.0,
+    "handover@right_wrist#2": 1.0,
+    "handover@right_wrist#3": 1.0,
+    "tray@bird_eye#0": 1.0,
+    "tray@right_wrist#4": 1.0,
+    "tray@right_wrist#5": 1.0,
+    "tray@right_wrist#6": 1.0
+   },
+   "coverage": {
+    "per_axis": null,
+    "joint": 0.981,
+    "n_groups": 16,
+    "n_frames": 359
+   }
+  },
+  "alpha_all": 1.0,
+  "leave_one_range_out": {
+   "0.28-0.42m": {
+    "alpha_train": 1.0,
+    "coverage": {
+     "per_axis": null,
+     "joint": 1.0,
+     "n_groups": 4,
+     "n_frames": 53
+    }
+   },
+   "0.42-0.70m": {
+    "alpha_train": 1.0,
+    "coverage": {
+     "per_axis": null,
+     "joint": 0.956,
+     "n_groups": 7,
+     "n_frames": 93
+    }
+   },
+   "<=0.28m": {
+    "alpha_train": 1.0,
+    "coverage": {
+     "per_axis": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "joint": 1.0,
+     "n_groups": 2,
+     "n_frames": 42
+    }
+   },
+   ">0.70m": {
+    "alpha_train": 1.0,
+    "coverage": {
+     "per_axis": null,
+     "joint": 1.0,
+     "n_groups": 3,
+     "n_frames": 171
+    }
+   }
+  }
+ },
+ "provenance": {
+  "episode": "cup_place__table_to_spout__0000__a0",
+  "episode_dir": "/home/digital-twin-admin/Dhruv/data/perception_validation_v3/cup_place__table_to_spout__0000__a0",
+  "capture_source": "laptop IDS-TWIN-LAB-02 C:/Users/Dhruv/robotics/wt/datagen-pipeline/runs/datagen/perception_validation_v3 (sha256-verified copy)",
+  "manifest_sha256": "58561e009b1355f5c88ab47c09ad01e3b7e7033e1f9f0bf7ee679bcc6bbcd243",
+  "meta_sha256": "c3121781ccc0ce556630536808b3a3edf50c662e40fd264e34dacfecdbf9c2c5",
+  "steps_sha256": "75dc454aefac396ee3769da56dd832939809b3a67be71026b1f036142e27486f",
+  "source": "sim/isaac-6/curobo-expert",
+  "calibration_id": "sim-nominal",
+  "labels": "privileged sim truth, evaluation only (target_source=privileged); never estimator input",
+  "excluded_from_training": true,
+  "validation_fixture_override": "handover marker explicitly added at canonical pose for evaluation",
+  "segmenter": "SAM 3 image model via tools/perception/sam3_server.py :18741 (confidence 0.4, server-side)",
+  "sam3_caches": [
+   {
+    "dir": "/home/digital-twin-admin/Dhruv/data/perception_validation_v3/sam3_cache_v1",
+    "prompts": [
+     "cup",
+     "mug",
+     "button",
+     "coffee machine button",
+     "button panel",
+     "control panel",
+     "coffee spout",
+     "coffee outlet",
+     "octagon marker",
+     "beige marker",
+     "tray",
+     "wooden tray"
+    ],
+    "episode": "cup_place__table_to_spout__0000__a0",
+    "port": 18741,
+    "created": "2026-11-12T03:58:13-0800"
+   },
+   {
+    "dir": "/home/digital-twin-admin/Dhruv/data/perception_validation_v3/sam3_cache_handover",
+    "prompts": [
+     "round marker",
+     "beige circle",
+     "circle",
+     "disc",
+     "coaster",
+     "beige octagon",
+     "octagon"
+    ],
+    "episode": "cup_place__table_to_spout__0000__a0",
+    "port": 18741,
+    "created": "2026-11-12T04:05:09-0800"
+   }
+  ],
+  "family_prompts": {
+   "cup": [
+    "cup",
+    "mug"
+   ],
+   "button": [
+    "button",
+    "coffee machine button"
+   ],
+   "panel": [
+    "button panel",
+    "control panel"
+   ],
+   "spout": [
+    "coffee spout",
+    "coffee outlet"
+   ],
+   "handover": [
+    "beige circle"
+   ],
+   "tray": [
+    "tray",
+    "wooden tray"
+   ]
+  },
+  "repo_head": "f23a2b191a710b847e4448c073e3a64a98304000",
+  "repo_code_dirty": false,
+  "script_sha256": "5fe630703bd703b4ace484d4011cd2d4718036cd2336c1e7dbfd5bb037d5d97a",
+  "evaluated_at": "2026-11-12T04:28:53-0800"
+ },
+ "overlays": [
+  "cup_left_wrist_50cm_f000.jpg",
+  "bird_eye_f000.jpg",
+  "cup_left_wrist_35cm_f006.jpg",
+  "cup_left_wrist_22cm_f012.jpg",
+  "button_panel_left_wrist_50cm_f018.jpg",
+  "button_panel_left_wrist_35cm_f024.jpg",
+  "button_panel_left_wrist_22cm_f030.jpg",
+  "bird_eye_f030.jpg",
+  "spout_left_wrist_50cm_f036.jpg",
+  "spout_left_wrist_35cm_f042.jpg",
+  "spout_left_wrist_22cm_f048.jpg",
+  "handover_spot_right_wrist_50cm_f054.jpg",
+  "handover_spot_right_wrist_35cm_f060.jpg",
+  "bird_eye_f060.jpg",
+  "handover_spot_right_wrist_22cm_f066.jpg",
+  "tray_right_wrist_50cm_f072.jpg",
+  "tray_right_wrist_50cm_f077.jpg",
+  "tray_right_wrist_35cm_f078.jpg",
+  "tray_right_wrist_22cm_f084.jpg"
+ ]
+}

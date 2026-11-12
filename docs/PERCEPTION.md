@@ -388,3 +388,63 @@ Not measured yet:
 - any grasp or press success.
 
 Grasp frames are geometric candidates, not feasible or verified hand poses.
+
+
+## Final coffee station validation (v3, 2026-11-12)
+
+Real SAM 3 masks and recorded colour-aligned D435i depth, K and capture-time optical transforms go into pose-v1. This runs on **all three cameras** of the datagen `perception_validation_v3` capture: 90 frames, 15 stationary viewpoint bursts, final station `d7bac6d`. Evidence and provenance are in [docs/assets/perception/v3](assets/perception/v3/README.md), produced by `tools/perception/eval_validation_v3.py`.
+
+**Protocol (what is and is not perception):**
+- **Label-free selection.** Per family, the output is the highest-scoring SAM 3 mask that yields a geometric pose. Buttons are instances: each accepted mask is scored against its nearest cap.
+- **Eval-only labels.** Privileged sim truth is used only for scoring and for a label-assisted stage diagnosis (`no_mask` / `mask_misses_label` / `top_mask_not_on_label` / `geometry_rejected` / `pose_error`). Labels never feed selection, and layout targets are never substituted.
+- **Visibility truth.** Labelled surface samples are checked for depth consistency against the recorded depth.
+  - **Negatives:** `out_of_view`, `occluded`, and `occluded_near`. `occluded_near` means depth is invalid although the target is beyond min-Z, so an occluder sits inside min-Z.
+  - **Ambiguous, excluded from rates:** `partial`, `cut_by_border`, and `below_min_range`.
+  - The **portafilter-occluded spout outlet is a labelled negative**.
+- **Calibration.** Coverage is averaged per VIEWPOINT group, where a group is a camera-pose cluster and burst frames share their group's fold. Folds:
+  - leave-one-viewpoint-out;
+  - leave-one-range-out;
+  - pooled across families.
+  - A covariance multiplier α ≥ 1 is fit on the training folds only.
+- **Handover vocabulary.** It was chosen by a leave-one-viewpoint-out prompt study. The legacy prompts `octagon marker` and `beige marker` returned no mask at all for the beige marker.
+
+**Results** (single sim episode; errors vs eval-only labels; σ is the estimator's 1σ):
+
+| Target | Detection on visible (viewpoints) | 3D error | Within 2σ, held-out viewpoints | Accepted on negatives |
+|---|---|---|---|---|
+| cup rim (`cylinder_handle`) | 33/42 = 0.79 (3) | **Left wrist** 0.35 m / 0.50 m: 12/12, p50 2.1 / 2.9 mm. **Bird-eye** ~0.9 m: 21/30 (SAM 3 `no_mask` near the arm), p50 5.6 mm, z +5 mm | 1.00 (α = 1; σ ≈ 2 mm, normalised error p50 0.92) | 0/204 |
+| buttons, 6 caps (`surface_point`) | 143/143 = 1.00 (4) | p50 1.0, p90 2.7, max 10.4 mm; 96.5 % ≤ 5 mm | 0.96 (α = 1; conservative, normalised error p50 0.30) | 1/1477, plus **49 extra false button instances in 25 frames** (portafilter knob, drip tray; 38–283 mm off) |
+| handover marker (`planar_disc`, prompt `beige circle`) | 84/84 = 1.00 (5); prompt study held-out 5/5 viewpoints | Wrist p50 2.0–2.7 mm; bird-eye 4.0 mm; z +2 to +4 mm (marker thickness) | 0.97 (α = 1) | 0/162 |
+| tray top (`planar_box`, xy scored) | 99/102 = 0.97 (4) | xy p50: wrist 0.7–1.5 mm, bird-eye 2.1 mm (p90 4.3); yaw ≤ 0.6°; z −7 to −10 mm (label = rim top, measured surface = tray floor) | 1.00 (α = 1). Close wrist view is cut by the border: flagged, σ inflated to 130–190 mm | 0/102 |
+| spout outlet (`surface_point`) | **no visible instance in the capture** | n/a | n/a | **73/270**: 72 from prompt `coffee outlet` (mask = machine body or unrelated objects, error p50 70 mm, extent ~136 mm); 1 from `coffee spout` |
+| button panel (coarse) | 24/24 | ~7 mm (mask centroid ≠ button-row centre: a label-definition offset) | 0.67 (not a manipulation target) | 0/246 |
+
+SAM 3 server time is 0.78 s per image p50 (0.80 s p95) for the 12-prompt set, about 1.3 Hz. It is not wrist-rate; wrist-rate refresh must come from `track()`.
+
+**Bug found and fixed.** The bug was in `est_planar_disc` / `est_planar_box`: the downward RANSAC normal was flipped without flipping `d`. On real masks this put the handover marker about 1.80 m below the table with a correct xy. A regression test now forces a downward normal.
+
+**Is it good enough to drive manipulation?** Only partly. This is one simulated episode, and every family has just 3–5 independent viewpoints.
+- **Cup:** yes, from wrist views at 0.35–0.50 m (≤ 3.2 mm against a provisional ±9 mm gripper margin).
+  - At 0.22 m the rim is inside the D435i min-Z (0.195 m), so that view is `below_min_range`. The pose from interior depth still lands within 4–5.6 mm, but the rim itself is not measured.
+  - Bird-eye recall is only 0.70.
+- **Handover marker and tray:** yes for placement (max 6.5 mm handover, 5.3 mm tray).
+  - Close wrist views of the tray are truncated and correctly flagged.
+- **Buttons:** not ready. Cap positions are accurate enough to press (provisional ±5 mm), but label-free *identity* is unsolved. Extra `button` instances appear on the portafilter knob and drip tray, so choosing "one_cup" needs panel-relative ordering and rejection of those extras. Without that a press target is not safe.
+- **Spout outlet:** not ready, and NOT measured. The capture has no view in which the outlet is visible:
+  - 0.50 m and 0.35 m: the outlet is occluded by the portafilter handle.
+  - 0.22 m: the handle is inside min-Z.
+  - Meanwhile the pipeline accepts confident false spout poses, so cup-under-spout placement cannot be perception-driven yet.
+- **Covariance:** α = 1 on every held-out fold, with ≥ 0.96 joint coverage for cup, buttons, handover and tray. Buttons and tray are about 2–3× conservative. With only 3–5 viewpoint groups per family, this calibration is weak evidence.
+
+**Missing views and next steps:**
+- Spout outlet:
+  - Add supplemental **below/oblique** views from below the outlet height (~1.08 m), looking up or sideways past the handle, at a standoff ≥ 0.25 m (min-Z).
+  - Add a **side view** with the handle out of line.
+  - Add a concept size bound and outlet-geometry check, so a machine-body mask is rejected rather than accepted.
+- Cup:
+  - **Oblique/side** views, since the capture only has top-down views.
+  - Views **in the gripper** and **under the spout** for placement verification.
+  - A right-wrist view.
+- More than one handover and tray view per wrist. A second bird-eye pose; the bird-eye is a single static viewpoint and cannot see the machine front.
+- A second capture with a different seed and layout, to give the calibration more than 3–5 groups.
+- Button-instance identity: order by panel geometry, and reject instances off the panel plane.
