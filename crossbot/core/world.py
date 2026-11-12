@@ -228,7 +228,7 @@ class SymbolicWorld:
             rp = self.pos(rid)
             return (x, y, math.degrees(math.atan2(y - rp[1], x - rp[0])))
         e = self.E.get(target, {})
-        if e.get("approach"):
+        if e.get("approach") and self.facts.obj(target, "held_by") is None:   # authored pose only while not carried
             return tuple(e["approach"])
         tp = self.pos(target); rp = self.pos(rid)
         d = _d2(tp, rp) or 1.0
@@ -541,6 +541,7 @@ class SymbolicWorld:
                     if pred == "on" and b in self.E and v in self.E:
                         self.E[v]["pos"] = self.reach_point(b)            # where it was put down
                         self.E[v]["parent"] = None
+                        self.E[v]["approach"] = None                       # its authored approach pose no longer applies
                     self.facts.add(v, pred, b if b is not None else "true")
         fired = self.apply_rules()
         self.t += spec.nominal_s if skill not in ("navigate_to", "carry", "survey") else 0.0
