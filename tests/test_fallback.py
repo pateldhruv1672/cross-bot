@@ -97,8 +97,19 @@ class FakeBody:
     def observe(self):
         return {"facts": [], "entities": []}
 
+    # Protocol-test fixture: labelled privileged (simulator state), capabilities match what this fake implements.
+    contract = {"backend": "fallback_protocol_fixture", "privileged": True, "mode": "simulation", "fallback_execution": True,
+                "capabilities": ["single_actuator_owner", "session_fencing", "safe_stop_ack", "observe_full",
+                                 "ambiguous_outcome_reconciliation"]}
+
     def stop(self):
         return True
+
+    def safe_stop(self):
+        return {"acknowledged": True, "quiescent": True}
+
+    def observe_full(self):
+        return self.observe()
 
     def execute(self, step):
         self.steps.append(step)
@@ -370,7 +381,7 @@ def test_execution_requires_gate_stop_fence_and_enable(tmp_path):
     from crossbot.fallback.api import execution_blocker
 
     class NoStop(FakeBody):
-        stop = None
+        safe_stop = None
     cases = []
     for name, mk in [("disabled", lambda b: ActuatorGate("x1", b, state_dir=str(tmp_path / "a1"), fence_provider=lambda: None)),
                      ("no fence", lambda b: ActuatorGate("x2", b, state_dir=str(tmp_path / "a2"))),
@@ -604,3 +615,21 @@ def test_contract_with_real_pose_v1_records():
         with pytest.raises(PrimitiveFailed) as e:
             _perc.perceive(ctx, "grasp", "cup", ["bird_eye"], require_calibrated=True)
         assert why in str(e.value)
+
+
+@pytest.mark.parametrize("change,why", [
+    (lambda c: c["capabilities"].remove("ambiguous_outcome_reconciliation"), "ambiguous_outcome_reconciliation"),
+    (lambda c: c.pop("fallback_execution"), "does not enable"),
+    (lambda c: c.clear(), "lacks tested capabilities"),
+])
+def test_execution_requires_body_contract_v1(tmp_path, change, why):
+    from crossbot.fallback.api import execution_blocker
+    body = FakeBody(); body.contract = json.loads(json.dumps(FakeBody.contract)); change(body.contract)
+    log = EventLog(); log.offer("t", "test", "operator", recipient="xarm7_bimanual")
+    claim = log.claim("t", "xarm7_bimanual", [], lease_s=3600)
+    gate = ActuatorGate("xarm7_bimanual", body, state_dir=str(tmp_path / "c"),
+                        fence_provider=lambda: Fence(log, "t", "xarm7_bimanual", claim["token"]))
+    try:
+        assert why in (execution_blocker(Ctx(body, gate)) or "")
+    finally:
+        gate.close()

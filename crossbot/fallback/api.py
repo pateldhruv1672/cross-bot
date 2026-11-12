@@ -139,9 +139,22 @@ class RobotAPI:
         return res
 
 
+REQUIRED_BODY_CAPABILITIES = ("single_actuator_owner", "session_fencing", "safe_stop_ack", "observe_full",
+                              "ambiguous_outcome_reconciliation")   # crossbot.body_contract/v1 (PR #57/#58) names
+
+
+def _required_capabilities():
+    try:                                          # canonical list once the runtime readiness module is on the branch
+        from crossbot.runtime.readiness import REQUIRED
+        return tuple(REQUIRED)
+    except Exception:
+        return REQUIRED_BODY_CAPABILITIES
+
+
 def execution_blocker(ctx) -> Optional[str]:
     """Fallback programs may command a body only when (integration 2026-11-12 02:40): ctx.body is the robot's
-    ActuatorGate (single local actuator owner + journal), the body under it implements stop() with an acknowledgement
+    ActuatorGate (single local actuator owner + journal), the body under it implements safe_stop() with an acknowledgement and observe_full(), declares a body
+    contract with all five tested capabilities and fallback_execution true
     (lease-loss safe stop before takeover), the gate has a claim fence provider (stale-session rejection), and the
     runtime explicitly enabled fallback execution for this backend (ctx.fallback_execution is True). Otherwise every
     actuating primitive refuses before the body moves; planning, perception and dry runs still work."""
@@ -151,8 +164,19 @@ def execution_blocker(ctx) -> Optional[str]:
     from crossbot.agent.actuation import ActuatorGate
     if not isinstance(body, ActuatorGate):
         return "ctx.body is not an ActuatorGate"
-    if not callable(getattr(getattr(body, "body", None), "stop", None)):
-        return "backend under the gate has no acknowledged stop()"
+    backend = getattr(body, "body", None)
+    if not callable(getattr(backend, "safe_stop", None)):
+        return "backend under the gate has no acknowledged safe_stop()"
+    if not callable(getattr(backend, "observe_full", None)):
+        return "backend under the gate has no observe_full()"
+    contract = getattr(backend, "contract", None)
+    if not isinstance(contract, dict):
+        return "backend declares no body contract"
+    missing = [c for c in _required_capabilities() if c not in (contract.get("capabilities") or [])]
+    if missing:
+        return "backend contract lacks tested capabilities: " + ", ".join(missing)
+    if contract.get("fallback_execution") is not True:
+        return "backend contract does not enable fallback execution"
     if getattr(body, "fence_provider", None) is None:
         return "gate has no claim fence (stale-session rejection)"
     try:
