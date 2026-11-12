@@ -28,6 +28,7 @@ ap.add_argument("--no-record", action="store_true"); ap.add_argument("--min-avai
 ap.add_argument("--max-ticks", type=int, default=120 * 600, help="per batch (sim 10 min)")
 ap.add_argument("--physics", choices=["gpu", "cpu"], default="cpu", help="cpu: PhysX CPU dynamics + MBP broadphase (build_v2: GPU simulate() hung after 33 steps with 8 tables)")
 ap.add_argument("--broadphase", default="MBP", help="CPU physics broadphase: MBP|SAP")
+ap.add_argument("--no-partitions", action="store_true", help="omit the visual-only walls between table cells")
 ap.add_argument("--no-rigs", action="store_true", help="diagnostic only: build without the D435i rigs (never for recording)")
 a, _ = ap.parse_known_args()
 
@@ -178,8 +179,24 @@ PHYSX_GPU["mode"] = a.physics; PHYSX_GPU["broadphase"] = a.broadphase if a.physi
 # floor under all tables, overview camera for the window
 span = np.ptp(np.array(offsets)[:, :2], axis=0) + np.array([4.0, 4.0])
 UsdGeom.XformCommonAPI(stage.GetPrimAtPath("/World/Floor")).SetScale(Gf.Vec3f(float(span[0]), float(span[1]), 0.02))
+# Visual-only partitions between cells (no collider, no mass): run_v3 wrist views showed the NEIGHBOURING table's robots
+# moving in the background. Walls at the grid mid-lines, 1.9 m tall, matte light grey.
+PARTITIONS = None
+if not a.no_partitions and a.tables > 1:
+    offs = np.array(offsets); xs = sorted(set(offs[:, 0].tolist())); ys = sorted(set(offs[:, 1].tolist()))
+    hx, hy = 1.3, 1.2; H_ = 1.9; walls = []
+    X0, X1 = xs[0] - hx, xs[-1] + hx; Y0, Y1 = ys[0] - hy, ys[-1] + hy
+    for k in range(len(xs) - 1):
+        walls.append(("x", (xs[k] + xs[k + 1]) / 2, (Y0 + Y1) / 2, 0.02, Y1 - Y0))
+    for k in range(len(ys) - 1):
+        walls.append(("y", (X0 + X1) / 2, (ys[k] + ys[k + 1]) / 2, X1 - X0, 0.02))
+    for n_, (ax, cx, cy, sx, sy) in enumerate(walls):
+        w_ = UsdGeom.Cube.Define(stage, f"/World/Partitions/wall_{n_}"); w_.CreateSizeAttr(1.0)
+        api_ = UsdGeom.XformCommonAPI(w_); api_.SetTranslate(Gf.Vec3d(float(cx), float(cy), H_ / 2)); api_.SetScale(Gf.Vec3f(float(sx), float(sy), H_))
+        w_.CreateDisplayColorAttr([Gf.Vec3f(0.74, 0.74, 0.73)])
+    PARTITIONS = {"height_m": H_, "rgb": [0.74, 0.74, 0.73], "walls": [[round(v, 3) if isinstance(v, float) else v for v in w] for w in walls], "collision": False}
 cam = UsdGeom.Camera.Define(stage, "/World/OverviewCam"); cam.GetFocalLengthAttr().Set(16.0)
-eye = np.array([0.0, -float(span[1]) / 2 - 3.2, 6.2]); look = np.array([0.0, 0.0, 0.9])
+eye = np.array([0.0, -float(span[1]) / 2 - 2.2, 8.5]); look = np.array([0.0, 0.0, 0.9])
 cxf = UsdGeom.Xformable(cam); cxf.ClearXformOpOrder(); cxf.AddTranslateOp().Set(Gf.Vec3d(*map(float, eye)))
 cxf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Quatd(*map(float, scene.look_quat(look - eye, [0, 0, 1]))))
 vp = None
@@ -191,7 +208,7 @@ if not a.headless:
         log("viewport_error", error=repr(ex))
 for _ in range(10):
     app.update()
-log("built", asset_fixes=ASSET_FIXES, tables=a.tables, s=round(time.time() - t_build, 1), offsets=offsets, layouts=[l["id"] for l in layouts], code=CODE, mem=meminfo(),
+log("built", asset_fixes=ASSET_FIXES, partitions=PARTITIONS, tables=a.tables, s=round(time.time() - t_build, 1), offsets=offsets, layouts=[l["id"] for l in layouts], code=CODE, mem=meminfo(),
     rigs=sum(len(c.rigs) for c in ctxs), render_cameras=3 * sum(len(c.rigs) for c in ctxs))
 
 tl = omni.timeline.get_timeline_interface()
@@ -401,7 +418,7 @@ for b in range(a.start_batch, a.start_batch + a.batches):
                            "layout_id": c.layout["id"], "machine_pose_local": {"x": c.layout["pose"][0], "y": c.layout["pose"][1], "facing_deg": c.layout["pose"][2]},
                            "layout_precheck": c.layout.get("precheck"), "scheduler": "cooperative greenlets: one physics step + one render per tick for all tables; planner calls pause sim time for every table",
                            "lighting_applied": lighting, "lighting_note": "stage-wide dome/key light shared by all tables: this batch applied table %d's draw; scene.lighting of other tables NOT applied" % min(scs),
-                           "fill_override": fills[c.i], "physx": PHYSX_GPU, "machine_asset_fixes": ASSET_FIXES, "spawn_adjustments": sc.get("multitable_adjustments", [])},
+                           "fill_override": fills[c.i], "physx": PHYSX_GPU, "machine_asset_fixes": ASSET_FIXES, "cell_partitions": PARTITIONS, "spawn_adjustments": sc.get("multitable_adjustments", [])},
             "table_id": c.i, "table_offset_world_m": c.offset.tolist(), "setup_sha256_lf": SETUP_SHA_LF, "code": CODE,
             "split_group": MT.split_group(j.seed, c.layout["id"]), "scene_seed": j.seed,
             "skill": {"task": j.task, "variant": j.variant, "name": SKILL_NAME.get(j.variant, "press_button(%s)" % j.variant) if j.task == "press_button" or j.variant in SKILL_NAME else j.variant},
