@@ -212,6 +212,7 @@ class PoseEstimate:
     streams: Optional[Dict[str, Dict[str, Any]]] = None   # per robot/sensor sufficient statistics (see combine_streams)
     extent_max: Optional[List[float]] = None              # largest observed size per axis (lower bound of the object)
     pending: Optional[Dict[str, Any]] = None              # relocation candidate awaiting confirmation (see fuse)
+    recent: Optional[List[Dict[str, Any]]] = None         # dynamic entities: observations in the last window_s (see track)
 
     @property
     def P(self) -> np.ndarray:
@@ -377,6 +378,57 @@ def fuse(est: Optional[PoseEstimate], z: np.ndarray, R: np.ndarray, t: float, ro
     return PoseEstimate(x2.tolist(), P2.reshape(-1).tolist(), max(t, est.last_seen), est.first_seen, est.n_obs + 1, ext,
                         orientation if orientation is not None else est.orientation, 1.0, "confirmed", obs, 0, streams=streams,
                         extent_max=_max_extent(est.extent_max or est.extent, extent)), None, d2
+
+
+def _window_estimate(recent: List[Dict[str, Any]], min_std_m: float) -> Tuple[np.ndarray, np.ndarray]:
+    """Information-weighted mean of the windowed observations; covariance = their AVERAGE covariance, so repeated views
+    within the window never make a moving person look more certain than one view."""
+    W = [np.linalg.inv(np.asarray(r["R"], float).reshape(3, 3)) for r in recent]
+    x = np.linalg.solve(sum(W), sum(w @ np.asarray(r["z"], float) for w, r in zip(W, recent)))
+    P = sum(np.asarray(r["R"], float).reshape(3, 3) for r in recent) / len(recent)
+    return x, floor_cov(0.5 * (P + P.T), min_std_m)
+
+
+def track(est: Optional[PoseEstimate], z: np.ndarray, R: np.ndarray, t: float, robot: str, extent=None, orientation=None,
+          sensor: str = "", window_s: float = 2.5, gate: float = CHI2_3_999, min_move_m: float = 0.15, min_std_m: float = 0.003,
+          max_window: int = 64) -> Tuple[PoseEstimate, Optional[PoseEstimate], float]:
+    """Last-seen pose for dynamic entities (people). No long-run fusion: the estimate is the weighted mean of the
+    observations from the last `window_s` seconds (newest stamp as reference), its covariance their average. A gate
+    failure (P + R + object size, minimum move max(min_move_m, size/2)) is a move at once, dated t, no confirmation hold;
+    the old estimate is returned as the closed segment. Observations older than the window are counted but do not move
+    the estimate. Same return shape as fuse()."""
+    R = 0.5 * (np.asarray(R, float) + np.asarray(R, float).T)
+    rec = {"t": float(t), "z": [float(v) for v in z], "R": R.reshape(-1).tolist(), "k": stream_key(robot, sensor)}
+
+    def start():
+        return PoseEstimate([float(v) for v in z], floor_cov(R, min_std_m).reshape(-1).tolist(), t, t, 1, extent, orientation, 1.0, "confirmed",
+                            [robot], extent_max=_max_extent(None, extent), recent=[rec])
+    if est is None:
+        return start(), None, 0.0
+    x, P = np.asarray(est.position, float), est.P
+    size = est.extent_max or est.extent or extent
+    Ssh, half = _shape_cov(size) if size is not None else (np.zeros((3, 3)), 0.0)
+    nu = z - x
+    d2 = float(nu @ np.linalg.solve(P + R + Ssh, nu))
+    newest = max(float(t), float(est.last_seen))
+    if t >= newest - window_s and d2 > gate and float(np.linalg.norm(nu)) > max(min_move_m, half):
+        new = start()
+        new.n_obs = est.n_obs + 1
+        new.extent_max = _max_extent(est.extent_max, extent)
+        return new, est, d2
+    recent = [r for r in (est.recent or []) if r["t"] >= newest - window_s]
+    if t >= newest - window_s:
+        recent.append(rec)
+    recent = sorted(recent, key=lambda r: r["t"])[-max_window:]
+    if recent:
+        x2, P2 = _window_estimate(recent, min_std_m)
+    else:
+        x2, P2 = x, P
+    obs = est.observers + ([robot] if robot not in est.observers else [])
+    ext = extent if extent is not None else est.extent
+    return PoseEstimate(x2.tolist(), P2.reshape(-1).tolist(), newest, est.first_seen, est.n_obs + 1, ext,
+                        orientation if orientation is not None else est.orientation, 1.0, "confirmed", obs, 0,
+                        extent_max=_max_extent(est.extent_max, extent), recent=recent), None, d2
 
 
 def is_held(est: Optional[PoseEstimate], t: float) -> bool:

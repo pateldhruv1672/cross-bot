@@ -14,9 +14,9 @@ Spatial: map-frame observations fused into a pose estimate per entity; places ca
 | promotion | user | layout (authored map prior, never a robot observation).
 """
 from __future__ import annotations
-import itertools, json, time, uuid
+import dataclasses, itertools, json, time, uuid
 from dataclasses import dataclass, field, asdict
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 from . import spatial as S
 
@@ -100,7 +100,8 @@ def decide_assert(open_facts: List[Fact], predicate: str, obj: Any, t: float, sc
 
 
 class MemoryGraph:
-    def __init__(self, store=None, namespace: str = "local", fusion: str = "per_sensor", min_std_m: float = 0.003):
+    def __init__(self, store=None, namespace: str = "local", fusion: str = "per_sensor", min_std_m: float = 0.003,
+                 dynamic_types: Sequence[str] = ("person",), track_window_s: float = 2.5, stale_after_s: float = 10.0):
         if isinstance(store, str):
             raise TypeError("MemoryGraph no longer takes a file path (SQLite was removed); pass a crossbot.memory.store_neo4j.Neo4jStore")
         self.entities: Dict[str, Entity] = {}
@@ -113,6 +114,9 @@ class MemoryGraph:
         self._ids = itertools.count(1)
         self.store, self.ns = store, namespace
         self.fusion, self.min_std_m = fusion, min_std_m
+        # Entity types tracked as dynamic: last-seen pose over a short window (spatial.track), immediate moves, and
+        # 'last_seen' instead of possibly_moved/missing. Everything else is a static object (spatial.fuse).
+        self.dynamic_types, self.track_window_s, self.stale_after_s = set(dynamic_types), track_window_s, stale_after_s
         if store is not None:
             store.ensure_schema()
             self._load()
@@ -287,11 +291,19 @@ class MemoryGraph:
             self.add_entity(eid, entity_type, obs.label, [], {"identity": "unresolved", "track_id": obs.track_id}, obs.stamp)
         elif eid not in self.entities:
             self.add_entity(eid, entity_type, obs.label, [], {}, obs.stamp)
+        elif entity_type in self.dynamic_types and self.entities[eid].type == "object":
+            self.entities[eid].type = entity_type          # perception now classifies it (e.g. person): upgrade the generic type
+            if self.store is not None:
+                self.store.upsert_entity(self.ns, self.entities[eid], self.entity_text(self.entities[eid]))
         prev = self.poses.get(eid)
         if prev is not None and prev.status == "layout":
             prev = None          # an authored prior is replaced by the first measurement, never averaged into it
-        est, closed, d2 = S.fuse(prev, z, R, obs.stamp, obs.robot, obs.extent, q, mode=self.fusion, min_std_m=self.min_std_m,
-                                 R_ind=obs.independent_cov(), sensor=obs.sensor)
+        if self.is_dynamic(eid):
+            est, closed, d2 = S.track(prev, z, R, obs.stamp, obs.robot, obs.extent, q, sensor=obs.sensor, window_s=self.track_window_s,
+                                      min_std_m=self.min_std_m)
+        else:
+            est, closed, d2 = S.fuse(prev, z, R, obs.stamp, obs.robot, obs.extent, q, mode=self.fusion, min_std_m=self.min_std_m,
+                                     R_ind=obs.independent_cov(), sensor=obs.sensor)
         held = S.is_held(est, obs.stamp)
         t_move = float(est.first_seen) if closed is not None else obs.stamp    # first evidence of the move (held candidate)
         if closed is not None:
@@ -311,7 +323,7 @@ class MemoryGraph:
         if held:              # relocation candidate, not fused: location facts wait for confirmation
             out["pending_n"] = est.pending["n"]
             return out
-        if was is not None and was.status in ("possibly_moved", "missing"):
+        if was is not None and was.status in ("possibly_moved", "missing", "last_seen"):
             out["facts"].append(self.assert_fact(eid, "presence", "confirmed", obs.stamp, observer=obs.robot, source="perception",
                                                  confidence=obs.score, evidence=[oid] + list(obs.evidence)).id)
         reg = S.region_for(est.position, self.regions)
@@ -337,12 +349,23 @@ class MemoryGraph:
         cR = S.quat_to_R(cq)
         seen = {self.canonical(x) for x in view.seen_entity_ids}; occl = {self.canonical(x) for x in view.occluded_entity_ids}
         out = {"possibly_moved": [], "missing": [], "confirmed": []}
+        stale = self.refresh_dynamic(view.stamp, observer=view.robot)
+        if stale:
+            out["last_seen"] = list(stale)
         for eid, est in list(self.poses.items()):
             if est.status in ("layout", "merged") or eid in occl or eid in self.regions:
                 continue
             if eid in seen:
                 continue
             if not S.in_view(view, cpos, cR, est.position):
+                continue
+            if self.is_dynamic(eid):          # people leave: never possibly_moved/missing, at most 'last_seen'
+                est.misses += 1; est.confidence *= decay
+                if est.misses >= 2 and est.status != "last_seen":
+                    self._mark_last_seen(eid, est, view.stamp, view.robot, {"view_sensor": view.sensor, "misses": est.misses})
+                    out.setdefault("last_seen", []).append(eid)
+                elif self.store is not None:
+                    self.store.set_pose(self.ns, eid, est)
                 continue
             est.misses += 1; est.confidence *= decay
             status = "missing" if est.confidence < missing_conf else "possibly_moved"
@@ -353,6 +376,36 @@ class MemoryGraph:
             out[status].append(eid)
             if self.store is not None:
                 self.store.set_pose(self.ns, eid, est)
+        return out
+
+    # ---------------- dynamic entities (people) ----------------
+    def is_dynamic(self, eid: str) -> bool:
+        e = self.entities.get(eid)
+        return bool(e is not None and e.type in self.dynamic_types)
+
+    def last_seen_age(self, eid: str, now: float) -> Optional[float]:
+        """Seconds since the entity was last observed (None without a measured pose)."""
+        est = self.poses.get(eid)
+        if est is None or est.status in ("layout", "merged"):
+            return None
+        return max(0.0, float(now) - float(est.last_seen))
+
+    def _mark_last_seen(self, eid: str, est, t: float, observer: str, ctx: Dict[str, Any]):
+        est.status = "last_seen"
+        self.assert_fact(eid, "presence", "last_seen", t, observer=observer, source="perception", confidence=1.0,
+                         capability_context={**ctx, "last_seen": est.last_seen, "age_s": round(float(t) - float(est.last_seen), 2),
+                                             "position": [round(v, 3) for v in est.position]})
+        if self.store is not None:
+            self.store.set_pose(self.ns, eid, est)
+
+    def refresh_dynamic(self, now: float, observer: str = "memory") -> List[str]:
+        """Dynamic entities not observed for stale_after_s become 'last_seen' (position = where last seen, with an age)."""
+        out = []
+        for eid, est in list(self.poses.items()):
+            if (self.is_dynamic(eid) and est.status not in ("layout", "merged", "last_seen")
+                    and float(now) - float(est.last_seen) > self.stale_after_s):
+                self._mark_last_seen(eid, est, now, observer, {"reason": "stale", "stale_after_s": self.stale_after_s})
+                out.append(eid)
         return out
 
     def nearest(self, position: List[float], k: int = 5, types: Optional[List[str]] = None, max_dist: Optional[float] = None) -> List[Tuple[str, float]]:
@@ -411,6 +464,11 @@ class MemoryGraph:
                 new = S.PoseEstimate(list(pr.position), list(pr.cov), pr.last_seen, pr.first_seen, pr.n_obs, pr.extent, pr.orientation,
                                      pr.confidence, "confirmed", list(pr.observers), streams=pr.streams, extent_max=pr.extent_max)
                 out["pose"] = "taken from retired entity"
+            elif self.is_dynamic(keep):          # people: the newer sighting wins, no pooling
+                a, b = (pk, pr) if pk.last_seen >= pr.last_seen else (pr, pk)
+                new = dataclasses.replace(a, status="confirmed", n_obs=pk.n_obs + pr.n_obs, first_seen=min(pk.first_seen, pr.first_seen),
+                                          observers=sorted(set(pk.observers) | set(pr.observers)), pending=None)
+                out["pose"] = "newest sighting (dynamic)"
             else:
                 new = S.merge_estimates(pk, pr, self.min_std_m)
                 out["pose"] = "fused (per-sensor streams pooled)"

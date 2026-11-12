@@ -235,7 +235,7 @@ class Neo4jStore:
         poses = {r["id"]: self._pose_from(r) for r in self.run(
             "MATCH (e:Entity {ns:$ns}) WHERE e.position IS NOT NULL RETURN e.id AS id, [e.position.x, e.position.y, e.position.z] AS p, "
             "e.pos_cov AS cov, e.last_seen AS ls, e.first_seen AS fs, e.n_obs AS n, e.extent AS ext, e.orientation AS q, "
-            "e.pose_confidence AS c, e.presence AS st, e.observers AS obs, e.pos_streams AS strm, e.extent_max AS extmax, e.pos_pending AS pend", ns=ns)}
+            "e.pose_confidence AS c, e.presence AS st, e.observers AS obs, e.pos_streams AS strm, e.extent_max AS extmax, e.pos_pending AS pend, e.pos_recent AS rec", ns=ns)}
         regions = {r["id"]: S.Region(r["id"], [[r["fp"][i], r["fp"][i + 1]] for i in range(0, len(r["fp"]), 2)], r.get("z"))
                    for r in self.run("MATCH (e:Entity {ns:$ns}) WHERE e.footprint IS NOT NULL RETURN e.id AS id, e.footprint AS fp, e.z_range AS z", ns=ns)}
         return ents, facts, poses, regions
@@ -246,14 +246,16 @@ class Neo4jStore:
         return S.PoseEstimate(list(r["p"]), list(r["cov"]), r["ls"], r["fs"], r["n"] or 0, r.get("ext"), r.get("q"), r.get("c") or 1.0,
                               r.get("st") or "confirmed", list(r.get("obs") or []),
                               streams=json.loads(r["strm"]) if r.get("strm") else None, extent_max=r.get("extmax"),
-                              pending=json.loads(r["pend"]) if r.get("pend") else None)
+                              pending=json.loads(r["pend"]) if r.get("pend") else None,
+                              recent=json.loads(r["rec"]) if r.get("rec") else None)
 
     @staticmethod
     def _pose_props(est: S.PoseEstimate, source: str) -> Dict[str, Any]:
         return {"position": _pt(est.position), "pos_cov": [float(v) for v in est.cov], "pos_std": est.std,
                 "pos_streams": json.dumps(est.streams, sort_keys=True) if est.streams else None,
                 "extent_max": None if est.extent_max is None else [float(v) for v in est.extent_max],
-                "pos_pending": json.dumps(est.pending, sort_keys=True) if est.pending else None, "extent": est.extent,
+                "pos_pending": json.dumps(est.pending, sort_keys=True) if est.pending else None,
+                "pos_recent": json.dumps(est.recent) if est.recent else None, "extent": est.extent,
                 "orientation": est.orientation, "first_seen": float(est.first_seen), "last_seen": float(est.last_seen), "n_obs": int(est.n_obs),
                 "pose_confidence": float(est.confidence), "presence": est.status, "pose_source": source, "observers": list(est.observers)}
 
@@ -288,7 +290,7 @@ class Neo4jStore:
     def pose(self, ns: str, eid: str) -> Optional[S.PoseEstimate]:
         r = self.run("MATCH (e:Entity {ns:$ns, id:$id}) WHERE e.position IS NOT NULL RETURN e.id AS id, [e.position.x, e.position.y, e.position.z] AS p, "
                      "e.pos_cov AS cov, e.last_seen AS ls, e.first_seen AS fs, e.n_obs AS n, e.extent AS ext, e.orientation AS q, "
-                     "e.pose_confidence AS c, e.presence AS st, e.observers AS obs, e.pos_streams AS strm, e.extent_max AS extmax, e.pos_pending AS pend", ns=ns, id=eid)
+                     "e.pose_confidence AS c, e.presence AS st, e.observers AS obs, e.pos_streams AS strm, e.extent_max AS extmax, e.pos_pending AS pend, e.pos_recent AS rec", ns=ns, id=eid)
         return self._pose_from(r[0]) if r else None
 
     def nearest(self, ns: str, position, k: int = 5, types=None, max_dist=None) -> List[Tuple[str, float]]:
