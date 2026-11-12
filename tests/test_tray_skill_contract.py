@@ -150,3 +150,12 @@ def test_delivery_goal_refuses_stale_and_layout():
     g.set_layout_pose("customer_layout", [4.0, 2.0, 0.9], t=now)
     with pytest.raises(CustomerNotFresh):
         customer_goal_from_memory(g, now, robot_xy=[0.0, 2.0])
+
+
+def test_truncated_tray_axis_refused_before_planning():
+    skill = G1TraySkill(ctrl=None, max_age_s=10.0)
+    est = TP.TrayEstimate(_tray_pose(), 1000, 800, 0.001, (0.27, 0.45), {"x": True, "y": False})
+    tp = __import__("crossbot.robots.g1.tray_skill", fromlist=["TrayPerception"]).TrayPerception(
+        _tray_pose(), np.eye(6) * 1e-5, stamp_s=100.0, score=0.9, estimate=est)
+    with pytest.raises(TraySkillError, match="unobservable"):
+        skill.plan_grasp(tp, now=100.5)

@@ -128,6 +128,11 @@ class G1TraySkill:
     def plan_grasp(self, tray: TrayPerception, now: float) -> GraspPlan:
         """Bottom-support + thumb-lock grasp waypoints for both arms (multi-seed DLS, chained seeds)."""
         self.check_fresh(tray, now)
+        part = [a for a, v in ((tray.estimate.partial if tray.estimate is not None else {}) or {}).items() if v]
+        if part:
+            # truncated footprint (mask cut by the image border or an occluder): the centre on that axis is not observed;
+            # the near-edge fallback biased x by 48-60 mm in dev20. Same rule as perception's truncated_extent/unobservable flags.
+            raise TraySkillError(f"tray centre unobservable along {part} (truncated footprint): re-perceive from a full view")
         g = TR.TrayCarry.nominal_grasp(self.spec)
         T_tt = np.asarray(tray.T_torso_tray, float)
         press = np.array([0.0, 0.0, self.preload_m]); pre = np.array([0.0, self.pre_out, -self.pre_down])
