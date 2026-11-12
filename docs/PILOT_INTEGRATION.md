@@ -101,6 +101,33 @@ within 1.5 m of the G1 (no return closer than 1.14 m). That is the head-mount ge
 head D435i depth must feed the G1 local costmap in addition to the MID-360. The lidars are recorded only: not
 published on ROS and not consumed by SLAM or Nav2 yet.
 
+## Perception → memory → navigation goal (offline-tested, not live)
+
+Contract owners: perception `crossbot/perception` (memory-ingest-v1 records), memory `crossbot/memory`
+(`MemoryGraph.ingest_observation`, Neo4j), Nav2 `crossbot/nav_stack`. The pilot adds the two missing links:
+
+* `crossbot/pilot/perception_to_memory.py`: memory-ingest-v1 observation records → `MemoryGraph.ingest_observation`.
+  It refuses instead of guessing: the record's map frame must be declared equal to memory's `map`
+  (`frame_alias={"world": "map"}` for the coffee lab, whose lab frame is the Nav2 map frame); `clock: sim` stamps need an
+  explicit `sim_epoch_unix` because memory requires unix seconds; covariance is required; unresolved identities stay
+  candidates; the camera's pose source (here the simulator link pose, not an estimated localization) is kept in the
+  evidence so it can be excluded from any localization benchmark. Layout priors never pass through this path
+  (`MemoryGraph.set_layout_pose`, status `layout`).
+* `crossbot/pilot/goal_resolver.py`: a fused map-frame pose → Nav2 goal (`map` frame, free approach pose at robot radius
+  + half extent + margin + 2σ, facing the object, tolerance ≥ max(0.2 m, 2σ)), checked on the Nav2 map plus people
+  discs. Refused by named rule: unknown entity, non-map frame, layout prior without `allow_layout` (with it the goal says
+  `source: layout`), `missing`, `possibly_moved`, stale, clock mismatch, σ above limit, no free approach.
+
+Tested (`tests/test_pilot.py`, no SAM 3, no Neo4j, no Nav2 execution): a synthetic RGB-D frame goes through the real
+`PerceptionPipeline` with given 2D detections → `memory_ingest.jsonl` → in-memory `MemoryGraph` (object fused at
+(1.993, 3.007, 0.100) m, σ 0.075 m, true (2.0, 3.0, 0.1)) → goal 0.754 m from it, facing it, `source: perception`.
+The perception workstream's pilot adapter (`crossbot/perception/adapters/recordings.py`) reads the pilot's recordings:
+run `pilot_20261111_v4_lidarfix` head D435i frames (copied to the Spark, `~/Dhruv/sim_bridge/datasets/pilot/`, SHA-256
+checked) pass its frame checks (11/11 sampled; 93 % valid aligned depth).
+
+Not done: SAM 3 on these frames, ingestion into the shared Neo4j namespace, and a robot driving to a memory-resolved
+goal (needs the Nav2 bridge above). Nothing here is an end-to-end spatial integration yet.
+
 ## Hooks for the other workstreams
 
 * **External commands** (agents, teleop, a `/cmd_vel` bridge): append JSON lines to `<run>/commands.jsonl`, e.g.
@@ -124,6 +151,7 @@ published on ROS and not consumed by SLAM or Nav2 yet.
 | G1 MID-360 / Go2 L1 lidars | **attached and recorded** in the scene (sensors workstream API, dc629c1): full coverage on the laptop (19.8k / 2.1k points per scan); not published on ROS, not consumed by SLAM/Nav2 |
 | Other sensors (IMUs, Go2 cameras) | IMU rig exists in `crossbot/sensors` but has not been run; not attached here. The pilot's head D435i is the repo's D435i rig at the URDF mount, not a sensors-workstream G1 profile. |
 | Nav2 | published (`docs/NAVIGATION.md`, 8d19835), verified only in the kinematic test world on the Spark. **Not connected to this launcher.** |
+| Perception → memory → Nav2 goal | glue written and tested offline on synthetic data (above); not run with SAM 3, Neo4j or a moving robot |
 | Agents (LangGraph + AgentCanvas) | code exists (`crossbot/agent`, `crossbot/bodies`); not driving this pilot |
 | Full coffee demo | **no** |
 
