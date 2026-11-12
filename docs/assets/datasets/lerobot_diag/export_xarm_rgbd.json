@@ -1,0 +1,51 @@
+{
+ "converter": "crossbot-lerobot-export/1",
+ "converter_commit": "76ca8b257f381bc2fc2d2e2178e839c98c335b99",
+ "lerobot": "0.7.0",
+ "codebase_version": "v3.0",
+ "variant": "rgbd",
+ "diagnostic": true,
+ "repo_id": "dhruv1672/crossbot-xarm-coffee-rgbd-diag",
+ "fps": 15,
+ "label_names": [
+  "success",
+  "scripted_expert",
+  "held_out",
+  "privileged_targets",
+  "diagnostic",
+  "excluded_from_training"
+ ],
+ "target_source_code": {
+  "perception": 0,
+  "privileged": 1
+ },
+ "privileged_note": "object_pose (Isaac get_world_poses, wxyz) and button travel are simulator ground truth",
+ "parquet_recompress": {
+  "before_bytes": 796205140,
+  "after_bytes": 390704064
+ },
+ "created": "2026-11-12T12:16:45Z",
+ "seconds": 55.92,
+ "episodes": [
+  {
+   "episode": "press_v1__press_button__one_cup__0000__a0",
+   "frames": 81,
+   "seconds": 4.22
+  },
+  {
+   "episode": "pilot_v1__cup_place__handover_to_tray__0000__a1",
+   "frames": 105,
+   "seconds": 5.31
+  },
+  {
+   "episode": "flow_v3__cup_place__make_coffee__0001__a0",
+   "frames": 178,
+   "seconds": 8.78
+  },
+  {
+   "episode": "cup_place__table_to_spout__0000__a0",
+   "frames": 90,
+   "seconds": 4.91
+  }
+ ]
+}

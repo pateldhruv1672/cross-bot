@@ -1,0 +1,437 @@
+"""crossbot-episode/v1 -> LeRobot dataset v3.0 (LeRobot >= 0.7.0, CODEBASE_VERSION "v3.0").
+
+One recording, two exports:
+  variant="rgb"  : RGB video per camera + state/action/camera geometry/labels (no depth).
+  variant="rgbd" : the same, plus raw depth (depth optical frame) and colour-aligned depth per camera, stored
+                   losslessly as uint16 millimetre images (LeRobot raw-depth images, ``info.is_depth_map``,
+                   ``info.depth_unit = "mm"``). LeRobot's depth *video* path quantizes to 12-bit log codes and is
+                   therefore NOT used.
+
+Key naming keeps LeRobot policy semantics intact: only ``observation.state`` and ``observation.images.*`` start with
+``observation`` (``dataset_to_policy_features`` turns every other ``observation.*`` key into a STATE input and every
+``action*`` key into an ACTION output). Geometry, timing, labels, privileged simulator truth and auxiliary signals use
+the ``camera.``, ``time.``, ``label.``, ``privileged.``, ``aux.`` and ``command.`` prefixes so a policy never consumes
+them by accident. ``privileged.*`` is simulator ground truth for evaluation only.
+
+Timestamps follow LeRobot (``frame_index / fps``, fps = meta.record_hz). The recorded simulator time is kept in
+``time.sim_s``; a step whose simulator interval differs from 1/fps sets ``time.gap_before = 1`` and fails the
+dataset-content gate (it is allowed only in diagnostic exports).
+
+The importable part needs only numpy; ``export()`` imports lerobot lazily.
+"""
+from __future__ import annotations
+import hashlib, json, subprocess, time
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional, Tuple
+import numpy as np
+
+CONVERTER_VERSION = "crossbot-lerobot-export/1"
+SCHEMA = "crossbot-episode/v1"
+DEPTH_SUFFIXES = (("depth_raw", "depth_mm"), ("depth_aligned", "aligned_mm"))
+LABEL_NAMES = ["success", "scripted_expert", "held_out", "privileged_targets", "diagnostic", "excluded_from_training"]
+TARGET_SOURCE_CODE = {"perception": 0, "privileged": 1}
+HELD_OUT_SPLITS = {"val", "test", "heldout", "held_out", "eval"}
+# D435i model in this repo (d435i_profile.json "rgb_to_depth_offset_m", alignment.py: X_colour = X_depth - tx):
+# the depth optical origin sits at x = -tx in the colour optical frame, same orientation.
+DEFAULT_RGB_TO_DEPTH_OFFSET_M = 0.015
+
+
+# ----------------------------------------------------------------------------------------------- reading
+def sha256_file(p: Path) -> str:
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for blk in iter(lambda: f.read(1 << 20), b""):
+            h.update(blk)
+    return h.hexdigest()
+
+
+def load_episode(path) -> Dict[str, Any]:
+    d = Path(path)
+    meta = json.loads((d / "meta.json").read_text())
+    rows = [json.loads(l) for l in (d / "steps.jsonl").read_text().splitlines() if l.strip()]
+    man_p = d / "manifest.json"
+    manifest = json.loads(man_p.read_text()) if man_p.exists() else None
+    frames = sorted((d / "frames").glob("*.npz"))
+    return {"dir": d, "meta": meta, "rows": rows, "manifest": manifest, "frames": frames}
+
+
+def K3(k) -> np.ndarray:
+    """Intrinsics as 3x3 from either {fx,fy,cx,cy} or a 3x3 nested list."""
+    if isinstance(k, dict):
+        return np.array([[k["fx"], 0, k["cx"]], [0, k["fy"], k["cy"]], [0, 0, 1]], float)
+    a = np.asarray(k, float)
+    if a.shape != (3, 3):
+        raise ValueError(f"bad intrinsics {a.shape}")
+    return a
+
+
+def camera_size(cm: Dict[str, Any]) -> Tuple[int, int]:
+    if "size" in cm:
+        return int(cm["size"][0]), int(cm["size"][1])
+    return int(cm["width"]), int(cm["height"])
+
+
+def sim_time(row: Dict[str, Any]) -> Optional[float]:
+    if "t_sim" in row:
+        return float(row["t_sim"])
+    ts = row.get("t_sensor") or {}
+    if "sim_s" in ts:
+        return float(ts["sim_s"])
+    vals = [v for v in ts.values() if isinstance(v, (int, float))]
+    return float(vals[0]) if vals else None
+
+
+def T_color(entry) -> np.ndarray:
+    T = entry.get("color") if isinstance(entry, dict) else entry
+    return np.asarray(T, float).reshape(4, 4)
+
+
+def T_color_depth(offset_m: float) -> np.ndarray:
+    T = np.eye(4); T[0, 3] = -float(offset_m)
+    return T
+
+
+# ----------------------------------------------------------------------------------------------- robot profiles
+def _vec(v, n) -> np.ndarray:
+    if v is None:
+        return np.full(n, np.nan, np.float32)
+    a = np.asarray(v, np.float32).ravel()
+    if a.size != n:
+        raise ValueError(f"expected {n} values, got {a.size}")
+    return a
+
+
+class XArmBimanual:
+    robot = "xarm7_bimanual"
+    arms = ("left", "right")
+
+    def __init__(self, meta):
+        self.buttons = list(((meta.get("scene") or {}).get("machine") or {}).get("features", {}).get("buttons", {}).keys()) \
+            or ["power", "one_cup", "two_cups", "hot_water_steam", "rinse", "ground_coffee"]
+
+    def features(self):
+        st = [n for a in self.arms for n in [f"{a}_joint{j + 1}" for j in range(7)] + [f"{a}_gripper"]]
+        ee = [f"{a}_tcp_{c}" for a in self.arms for c in ("x", "y", "z", "qw", "qx", "qy", "qz")]
+        return {
+            "observation.state": {"dtype": "float32", "shape": (16,), "names": st},
+            "action": {"dtype": "float32", "shape": (16,), "names": st},
+            "aux.ee_pose_world": {"dtype": "float32", "shape": (14,), "names": ee},
+            "privileged.object_pose": {"dtype": "float32", "shape": (7,), "names": ["x", "y", "z", "qw", "qx", "qy", "qz"]},
+            "privileged.buttons": {"dtype": "float32", "shape": (len(self.buttons),), "names": self.buttons},
+        }
+
+    def values(self, row):
+        st, act, ee = [], [], []
+        for a in self.arms:
+            s = row["arms"][a]
+            st += list(_vec(s["q"], 7)) + [float(s["gripper"])]
+            ac = (row.get("action") or {}).get(a)
+            act += list(_vec(ac["q"], 7)) + [float(ac["gripper"])] if ac else [np.nan] * 8
+            ee += list(_vec(s.get("tcp_pos"), 3)) + list(_vec(s.get("tcp_quat"), 4))
+        op = row.get("object_pose")
+        objp = np.r_[_vec(op["pos"], 3), _vec(op["quat"], 4)] if op else _vec(None, 7)
+        btn = row.get("buttons") or {}
+        return {"observation.state": np.asarray(st, np.float32), "action": np.asarray(act, np.float32),
+                "aux.ee_pose_world": np.asarray(ee, np.float32), "privileged.object_pose": objp.astype(np.float32),
+                "privileged.buttons": np.asarray([btn.get(b, np.nan) for b in self.buttons], np.float32)}
+
+    privileged_note = "object_pose (Isaac get_world_poses, wxyz) and button travel are simulator ground truth"
+
+
+class G1Revo2:
+    robot = "g1_29dof_revo2"
+
+    def __init__(self, meta):
+        self.body = list(meta["body_joint_names"]); self.hand = list(meta["hand_joint_names"])
+        if len(self.body) != 29 or len(self.hand) != 22:
+            raise ValueError("G1 meta must list 29 body and 22 hand joints")
+        self.n_cups = None
+
+    def features(self):
+        hc = [f"{s}_hand_cmd{k}" for s in ("left", "right") for k in range(6)]
+        return {
+            "observation.state": {"dtype": "float32", "shape": (51,), "names": self.body + self.hand},
+            "action": {"dtype": "float32", "shape": (44,), "names": [f"{n}_target" for n in self.body] + hc + ["base_vx", "base_vy", "base_wz"]},
+            "aux.body_qd": {"dtype": "float32", "shape": (29,), "names": self.body},
+            "aux.joint_tau_measured": {"dtype": "float32", "shape": (29,), "names": self.body},
+            "command.tau_ff": {"dtype": "float32", "shape": (29,), "names": self.body},
+            "privileged.pelvis_pos": {"dtype": "float32", "shape": (3,), "names": ["x", "y", "z"]},
+            "privileged.tray_pos": {"dtype": "float32", "shape": (3,), "names": ["x", "y", "z"]},
+            "privileged.cups_pos": {"dtype": "float32", "shape": (12,), "names": [f"cup{i}_{c}" for i in range(4) for c in "xyz"]},
+            "privileged.imu_sim": {"dtype": "float32", "shape": (10,), "names": ["qx", "qy", "qz", "qw", "wx_b", "wy_b", "wz_b", "vx_w", "vy_w", "vz_w"]},
+        }
+
+    def values(self, row):
+        a = row.get("action") or {}
+        hc = (a.get("hand_cmd") or {})
+        act = np.r_[_vec(a.get("q_target"), 29), _vec(hc.get("left"), 6), _vec(hc.get("right"), 6), _vec(a.get("base_cmd"), 3)]
+        cups = row.get("cups")
+        cups_v = np.full(12, np.nan, np.float32)
+        if cups:
+            c = np.asarray(cups, np.float32).reshape(-1, 3)[:4]; cups_v[: c.size] = c.ravel()
+        imu = row.get("imu_sim") or {}
+        imu_v = np.r_[_vec(imu.get("quat_xyzw"), 4), _vec(imu.get("ang_vel_b"), 3), _vec(imu.get("lin_vel_w"), 3)] if imu else _vec(None, 10)
+        return {"observation.state": np.r_[_vec(row["body_q"], 29), _vec(row["hand_q"], 22)].astype(np.float32),
+                "action": act.astype(np.float32),
+                "aux.body_qd": _vec(row.get("body_qd"), 29), "aux.joint_tau_measured": _vec(row.get("joint_tau_measured"), 29),
+                "command.tau_ff": _vec(a.get("tau_ff"), 29),
+                "privileged.pelvis_pos": _vec(row.get("pelvis"), 3), "privileged.tray_pos": _vec(row.get("tray"), 3),
+                "privileged.cups_pos": cups_v, "privileged.imu_sim": imu_v.astype(np.float32)}
+
+    privileged_note = "pelvis/tray/cup positions and the IMU stand-in are simulator root/body states (privileged)"
+
+
+PROFILES = {"xarm7_bimanual": XArmBimanual, "g1_29dof_revo2": G1Revo2}
+
+
+def profile_for(meta):
+    r = meta.get("robot")
+    if r not in PROFILES:
+        raise ValueError(f"no LeRobot export profile for robot {r!r}")
+    return PROFILES[r](meta)
+
+
+# ----------------------------------------------------------------------------------------------- labels and gates
+def episode_labels(ep: Dict[str, Any], diagnostic: bool) -> Dict[str, Any]:
+    meta, man = ep["meta"], ep["manifest"] or {}
+    split = meta.get("split")
+    target_source = meta.get("target_source") or (meta.get("scene") or {}).get("target_source")
+    excluded = bool(meta.get("excluded_from_training", False) or (meta.get("scene") or {}).get("excluded_from_training", False))
+    success = man.get("success")
+    lab = {
+        "success": None if success is None else bool(success),
+        "outcome": man.get("outcome"), "failure_mode": man.get("failure_mode"),
+        "expert": meta.get("expert"), "scripted_expert": bool(meta.get("expert")),
+        "target_source": target_source or "unknown",
+        "split": split, "held_out": None if split is None else split in HELD_OUT_SPLITS,
+        "excluded_from_training": excluded, "diagnostic": bool(diagnostic),
+    }
+    code = lambda b: -1 if b is None else int(bool(b))
+    lab["vector"] = np.asarray([code(lab["success"]), code(lab["scripted_expert"]), code(lab["held_out"]),
+                                TARGET_SOURCE_CODE.get(lab["target_source"], -1), code(lab["diagnostic"]),
+                                code(lab["excluded_from_training"])], np.int64)
+    return lab
+
+
+def instruction(meta) -> Optional[str]:
+    return meta.get("instruction") or (meta.get("scene") or {}).get("instruction")
+
+
+def gate_episode(ep: Dict[str, Any], validate=None) -> Dict[str, Any]:
+    """Dataset-content gate: structural validity (validate_episode), regular simulator clock at record_hz,
+    complete labels and a natural-language instruction. Diagnostic exports report the result but do not require it."""
+    meta, rows = ep["meta"], ep["rows"]
+    errors, warns = [], []
+    if validate is not None:
+        v = validate(str(ep["dir"]))
+        errors += [f"validate_episode: {e}" for e in v["errors"]]; warns += [f"validate_episode: {w}" for w in v["warnings"]]
+    if meta.get("schema") != SCHEMA:
+        errors.append(f"schema {meta.get('schema')!r} is not {SCHEMA}")
+    hz = meta.get("record_hz")
+    t = np.array([sim_time(r) if sim_time(r) is not None else np.nan for r in rows], float)
+    gaps = []
+    if not hz:
+        errors.append("meta.record_hz missing")
+    elif np.isnan(t).any():
+        errors.append("simulator/sensor time missing on some steps")
+    else:
+        dt = np.diff(t); gaps = [int(i) + 1 for i in np.nonzero(np.abs(dt - 1.0 / hz) > 1e-3)[0]]
+        if gaps:
+            errors.append(f"{len(gaps)} step(s) off the {hz} Hz simulator clock (first at step {gaps[0]})")
+    if not instruction(meta):
+        errors.append("no natural-language instruction in meta")
+    lab = episode_labels(ep, diagnostic=False)
+    if lab["success"] is None:
+        errors.append("manifest has no success label")
+    if lab["target_source"] == "unknown":
+        errors.append("target_source not recorded (perception|privileged)")
+    if lab["split"] is None:
+        errors.append("split not recorded")
+    if lab["excluded_from_training"]:
+        errors.append("episode is marked excluded_from_training")
+    man = ep["manifest"]
+    if man is None:
+        errors.append("no manifest.json")
+    elif man.get("frames") != len(rows):
+        errors.append(f"manifest frames {man.get('frames')} != {len(rows)} steps")
+    if len(ep["frames"]) != len(rows):
+        errors.append(f"{len(ep['frames'])} frame files for {len(rows)} steps")
+    errors += first_frame_discontinuity(ep)
+    return {"ok": not errors, "errors": errors, "warnings": warns, "gaps": gaps}
+
+
+def first_frame_discontinuity(ep: Dict[str, Any], ratio: float = 5.0, abs_min: float = 10.0) -> List[str]:
+    """Stale renders at episode start (render warm-up): a jump between frames 0-1 or 1-2 far above the steady
+    frame-to-frame change of frames 3-7. Observed on datagen pilot_v1 handover a1: mean |dRGB| 67.6, 19.9, then ~1-2."""
+    fr = ep["frames"]
+    if len(fr) < 8:
+        return []
+    zs = [np.load(fr[i]) for i in range(8)]
+    out = []
+    for cam in ep["meta"]["cameras"]:
+        a = [z[f"{cam}_rgb"].astype(np.int16) for z in zs]
+        d = [float(np.abs(a[i + 1] - a[i]).mean()) for i in range(7)]
+        steady = float(np.median(d[3:]))
+        jumps = [i for i in (0, 1) if d[i] > max(ratio * steady, abs_min)]
+        if jumps:
+            out.append(f"{cam}: stale render at start (mean |dRGB| frames 0-3: {[round(x, 1) for x in d[:3]]}, steady {steady:.1f})")
+    for z in zs:
+        z.close()
+    return out
+
+
+# ----------------------------------------------------------------------------------------------- features
+def build_features(ep: Dict[str, Any], variant: str) -> Dict[str, Dict[str, Any]]:
+    if variant not in ("rgb", "rgbd"):
+        raise ValueError(variant)
+    meta = ep["meta"]; prof = profile_for(meta)
+    feats: Dict[str, Dict[str, Any]] = {}
+    for cam, cm in meta["cameras"].items():
+        w, h = camera_size(cm)
+        feats[f"observation.images.{cam}"] = {"dtype": "video", "shape": (h, w, 3), "names": ["height", "width", "channels"]}
+        if variant == "rgbd":
+            for key, _ in DEPTH_SUFFIXES:
+                feats[f"observation.images.{cam}_{key}"] = {"dtype": "image", "shape": (h, w, 1), "names": ["height", "width", "channels"],
+                                                            "info": {"is_depth_map": True, "depth_unit": "mm"}}
+    feats.update(prof.features())
+    for cam in meta["cameras"]:
+        feats[f"camera.{cam}.T_world_color"] = {"dtype": "float32", "shape": (16,), "names": [f"T{i}{j}" for i in range(4) for j in range(4)]}
+        feats[f"camera.{cam}.K_color"] = {"dtype": "float32", "shape": (9,), "names": [f"K{i}{j}" for i in range(3) for j in range(3)]}
+        if variant == "rgbd":
+            feats[f"camera.{cam}.T_world_depth"] = {"dtype": "float32", "shape": (16,), "names": [f"T{i}{j}" for i in range(4) for j in range(4)]}
+            feats[f"camera.{cam}.K_depth"] = {"dtype": "float32", "shape": (9,), "names": [f"K{i}{j}" for i in range(3) for j in range(3)]}
+    feats["time.sim_s"] = {"dtype": "float32", "shape": (1,), "names": None}
+    feats["time.wall_offset_s"] = {"dtype": "float32", "shape": (1,), "names": None}
+    feats["time.gap_before"] = {"dtype": "int64", "shape": (1,), "names": None}
+    feats["label.episode"] = {"dtype": "int64", "shape": (len(LABEL_NAMES),), "names": LABEL_NAMES}
+    feats["aux.phase"] = {"dtype": "string", "shape": (1,), "names": None}
+    return feats
+
+
+def frame_dict(ep, prof, i: int, npz, variant: str, lab_vec: np.ndarray, t0_wall: float, offset_m: float, gaps: set) -> Dict[str, Any]:
+    meta, row = ep["meta"], ep["rows"][i]
+    f: Dict[str, Any] = {}
+    for cam, cm in meta["cameras"].items():
+        f[f"observation.images.{cam}"] = npz[f"{cam}_rgb"]
+        Tc = T_color(row["T_world_cam"][cam])
+        f[f"camera.{cam}.T_world_color"] = Tc.astype(np.float32).ravel()
+        f[f"camera.{cam}.K_color"] = K3(cm["K_color"]).astype(np.float32).ravel()
+        if variant == "rgbd":
+            for key, src in DEPTH_SUFFIXES:
+                a = npz[f"{cam}_{src}"]
+                if a.dtype != np.uint16:
+                    raise TypeError(f"{cam}_{src} must be uint16, got {a.dtype}")
+                f[f"observation.images.{cam}_{key}"] = a[..., None]
+            e = row["T_world_cam"][cam]
+            Td = np.asarray(e["depth"], float).reshape(4, 4) if isinstance(e, dict) and "depth" in e else Tc @ T_color_depth(offset_m)
+            f[f"camera.{cam}.T_world_depth"] = Td.astype(np.float32).ravel()
+            f[f"camera.{cam}.K_depth"] = K3(cm["K_depth"]).astype(np.float32).ravel()
+    f.update(prof.values(row))
+    st = sim_time(row)
+    f["time.sim_s"] = np.asarray([np.nan if st is None else st], np.float32)
+    f["time.wall_offset_s"] = np.asarray([row["t_wall"] - t0_wall], np.float32)
+    f["time.gap_before"] = np.asarray([1 if i in gaps else 0], np.int64)
+    f["label.episode"] = lab_vec
+    f["aux.phase"] = str(row.get("phase") or "")
+    f["task"] = instruction(meta) or f"{meta.get('task', 'unknown')} ({meta.get('variant', '')})"
+    return f
+
+
+# ----------------------------------------------------------------------------------------------- export
+def _git_head(repo: Path) -> Optional[str]:
+    try:
+        return subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True, timeout=10).stdout.strip() or None
+    except Exception:
+        return None
+
+
+def episode_provenance(ep, lab, gate, variant) -> Dict[str, Any]:
+    meta, man = ep["meta"], ep["manifest"] or {}
+    keep = ("episode", "schema", "source", "robot", "created", "task", "variant", "index", "attempt", "seed", "split",
+            "calibration_id", "record_hz", "physics_hz", "expert", "instruction", "instruction_template", "notes", "recording_starts")
+    return {**{k: meta.get(k) for k in keep if k in meta},
+            "source_dir": str(ep["dir"]), "meta_sha256": sha256_file(ep["dir"] / "meta.json"),
+            "manifest_sha256": sha256_file(ep["dir"] / "manifest.json") if (ep["dir"] / "manifest.json").exists() else None,
+            "raw_total_bytes": man.get("total_bytes"), "frames": len(ep["rows"]),
+            "labels": {k: v for k, v in lab.items() if k != "vector"}, "gate": gate,
+            "privileged_fields": ep["rows"][0].get("privileged_fields") if ep["rows"] else None,
+            "scene": meta.get("scene"), "variant_export": variant}
+
+
+def export(episode_dirs: Iterable, root, repo_id: str, variant: str, diagnostic: bool = True, validate=None,
+           depth_offset_m: float = DEFAULT_RGB_TO_DEPTH_OFFSET_M, image_writer_threads: int = 8,
+           max_frames: Optional[int] = None, repo_dir: Optional[Path] = None, parquet_zstd_level: Optional[int] = 9) -> Dict[str, Any]:
+    """Write one LeRobot v3 dataset at ``root`` from crossbot episodes (all must share robot, cameras and fps).
+    With ``diagnostic=False`` every episode must pass ``gate_episode``; otherwise gate results are recorded only."""
+    import lerobot
+    from lerobot.datasets.lerobot_dataset import LeRobotDataset, CODEBASE_VERSION
+    t_start = time.time()
+    eps = [load_episode(d) for d in episode_dirs]
+    if not eps:
+        raise ValueError("no episodes")
+    gates = [gate_episode(e, validate) for e in eps]
+    if not diagnostic:
+        bad = [(e["dir"].name, g["errors"]) for e, g in zip(eps, gates) if not g["ok"]]
+        if bad:
+            raise ValueError(f"dataset-content gate failed: {bad}")
+    feats = build_features(eps[0], variant)
+    for e in eps[1:]:
+        if build_features(e, variant) != feats:
+            raise ValueError(f"{e['dir'].name}: features differ from {eps[0]['dir'].name}")
+    fps = int(eps[0]["meta"]["record_hz"])
+    if any(int(e["meta"]["record_hz"]) != fps for e in eps):
+        raise ValueError("mixed record_hz")
+    root = Path(root)
+    ds = LeRobotDataset.create(repo_id=repo_id, fps=fps, features=feats, root=root, robot_type=eps[0]["meta"]["robot"],
+                               use_videos=True, image_writer_threads=image_writer_threads)
+    prov, per_ep = [], []
+    for k, (ep, gate) in enumerate(zip(eps, gates)):
+        prof = profile_for(ep["meta"]); lab = episode_labels(ep, diagnostic)
+        t0 = ep["rows"][0]["t_wall"]; gaps = set(gate["gaps"]); te = time.time()
+        n = len(ep["rows"]) if max_frames is None else min(max_frames, len(ep["rows"]))
+        for i in range(n):
+            with np.load(ep["frames"][i]) as z:
+                ds.add_frame(frame_dict(ep, prof, i, z, variant, lab["vector"], t0, depth_offset_m, gaps))
+        ds.save_episode()
+        prov.append({"episode_index": k, **episode_provenance(ep, lab, gate, variant), "exported_frames": n})
+        per_ep.append({"episode": ep["dir"].name, "frames": n, "seconds": round(time.time() - te, 2)})
+    ds.finalize()
+    recompress = recompress_data_files(root, "zstd", parquet_zstd_level) if parquet_zstd_level else None
+    cams = {cam: {"K_color": K3(cm["K_color"]).tolist(), "K_depth": K3(cm["K_depth"]).tolist() if "K_depth" in cm else None,
+                  "size_wh": list(camera_size(cm)), "model": cm.get("model"), "mount": cm.get("mount"),
+                  "T_color_depth": T_color_depth(depth_offset_m).tolist(),
+                  "T_color_depth_source": "d435i_profile.json rgb_to_depth_offset_m; alignment.py X_colour = X_depth - tx",
+                  "pose_frame": "colour OPTICAL frame (+Z forward, +Y down) in world, at capture time",
+                  "depth": {"dtype": "uint16", "unit": "mm", "zero": "invalid / no return", "raw_frame": "depth optical", "aligned_frame": "colour optical"}}
+            for cam, cm in eps[0]["meta"]["cameras"].items()}
+    m = root / "meta"
+    (m / "crossbot_cameras.json").write_text(json.dumps(cams, indent=1))
+    with open(m / "crossbot_episodes.jsonl", "w") as fh:
+        for p in prov:
+            fh.write(json.dumps(p, default=lambda o: o.tolist() if isinstance(o, np.ndarray) else str(o)) + "\n")
+    export_info = {"converter": CONVERTER_VERSION, "converter_commit": _git_head(repo_dir) if repo_dir else None,
+                   "lerobot": getattr(lerobot, "__version__", None), "codebase_version": CODEBASE_VERSION,
+                   "variant": variant, "diagnostic": diagnostic, "repo_id": repo_id, "fps": fps,
+                   "label_names": LABEL_NAMES, "target_source_code": TARGET_SOURCE_CODE,
+                   "privileged_note": profile_for(eps[0]["meta"]).privileged_note,
+                   "parquet_recompress": recompress, "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "seconds": round(time.time() - t_start, 2),
+                   "episodes": per_ep}
+    (m / "crossbot_export.json").write_text(json.dumps(export_info, indent=1))
+    return export_info
+
+
+def recompress_data_files(root, codec: str = "zstd", level: int = 9) -> Dict[str, int]:
+    """Rewrite data/*.parquet with a stronger codec, row group by row group (LeRobot writes one row group per
+    episode with snappy, hard-coded). Cell values (including the raw uint16 TIFF depth bytes) are untouched, the
+    schema and its Hugging Face features metadata are preserved, so LeRobotDataset reads the result unchanged."""
+    import pyarrow.parquet as pq
+    before = after = 0
+    for p in sorted((Path(root) / "data").rglob("*.parquet")):
+        before += p.stat().st_size
+        src = pq.ParquetFile(p); tmp = p.with_suffix(".parquet.tmp")
+        with pq.ParquetWriter(tmp, schema=src.schema_arrow, compression=codec, compression_level=level, use_dictionary=True) as w:
+            for g in range(src.num_row_groups):
+                t = src.read_row_group(g)
+                w.write_table(t, row_group_size=t.num_rows or None)
+        tmp.replace(p); after += p.stat().st_size
+    return {"before_bytes": before, "after_bytes": after}

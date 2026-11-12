@@ -1,0 +1,441 @@
+{
+ "root": "/home/digital-twin-admin/Dhruv/data/lerobot_diag/xarm-rgbd",
+ "lerobot": "0.7.0",
+ "errors": [],
+ "warnings": [
+  "min RGB PSNR 16.6 dB"
+ ],
+ "load_s": 0.148,
+ "dataloader_batch_shapes": {
+  "observation.images.left_wrist_depth_raw": [
+   8,
+   1,
+   480,
+   848
+  ],
+  "observation.images.left_wrist_depth_aligned": [
+   8,
+   1,
+   480,
+   848
+  ],
+  "observation.images.right_wrist_depth_raw": [
+   8,
+   1,
+   480,
+   848
+  ],
+  "observation.images.right_wrist_depth_aligned": [
+   8,
+   1,
+   480,
+   848
+  ],
+  "observation.images.bird_eye_depth_raw": [
+   8,
+   1,
+   480,
+   848
+  ],
+  "observation.images.bird_eye_depth_aligned": [
+   8,
+   1,
+   480,
+   848
+  ],
+  "observation.state": [
+   8,
+   16
+  ],
+  "action": [
+   8,
+   16
+  ],
+  "aux.ee_pose_world": [
+   8,
+   14
+  ],
+  "privileged.object_pose": [
+   8,
+   7
+  ],
+  "privileged.buttons": [
+   8,
+   6
+  ],
+  "camera.left_wrist.T_world_color": [
+   8,
+   16
+  ],
+  "camera.left_wrist.K_color": [
+   8,
+   9
+  ],
+  "camera.left_wrist.T_world_depth": [
+   8,
+   16
+  ],
+  "camera.left_wrist.K_depth": [
+   8,
+   9
+  ],
+  "camera.right_wrist.T_world_color": [
+   8,
+   16
+  ],
+  "camera.right_wrist.K_color": [
+   8,
+   9
+  ],
+  "camera.right_wrist.T_world_depth": [
+   8,
+   16
+  ],
+  "camera.right_wrist.K_depth": [
+   8,
+   9
+  ],
+  "camera.bird_eye.T_world_color": [
+   8,
+   16
+  ],
+  "camera.bird_eye.K_color": [
+   8,
+   9
+  ],
+  "camera.bird_eye.T_world_depth": [
+   8,
+   16
+  ],
+  "camera.bird_eye.K_depth": [
+   8,
+   9
+  ],
+  "time.sim_s": [
+   8
+  ],
+  "time.wall_offset_s": [
+   8
+  ],
+  "time.gap_before": [
+   8
+  ],
+  "label.episode": [
+   8,
+   6
+  ],
+  "timestamp": [
+   8
+  ],
+  "frame_index": [
+   8
+  ],
+  "episode_index": [
+   8
+  ],
+  "index": [
+   8
+  ],
+  "task_index": [
+   8
+  ],
+  "observation.images.left_wrist": [
+   8,
+   3,
+   480,
+   848
+  ],
+  "observation.images.right_wrist": [
+   8,
+   3,
+   480,
+   848
+  ],
+  "observation.images.bird_eye": [
+   8,
+   3,
+   480,
+   848
+  ]
+ },
+ "dataloader_full_pass": {
+  "batches": 57,
+  "seconds": 6.95,
+  "workers": 4,
+  "frames_per_s": 65.3
+ },
+ "codebase_version": "v3.0",
+ "fps": 15,
+ "num_episodes": 4,
+ "num_frames": 454,
+ "video_keys": [
+  "observation.images.left_wrist",
+  "observation.images.right_wrist",
+  "observation.images.bird_eye"
+ ],
+ "depth_keys": [
+  "observation.images.left_wrist_depth_raw",
+  "observation.images.left_wrist_depth_aligned",
+  "observation.images.right_wrist_depth_raw",
+  "observation.images.right_wrist_depth_aligned",
+  "observation.images.bird_eye_depth_raw",
+  "observation.images.bird_eye_depth_aligned"
+ ],
+ "camera_keys": [
+  "observation.images.left_wrist",
+  "observation.images.left_wrist_depth_raw",
+  "observation.images.left_wrist_depth_aligned",
+  "observation.images.right_wrist",
+  "observation.images.right_wrist_depth_raw",
+  "observation.images.right_wrist_depth_aligned",
+  "observation.images.bird_eye",
+  "observation.images.bird_eye_depth_raw",
+  "observation.images.bird_eye_depth_aligned"
+ ],
+ "video_codec": {
+  "observation.images.left_wrist": "av1",
+  "observation.images.right_wrist": "av1",
+  "observation.images.bird_eye": "av1"
+ },
+ "iterate_s": 10.63,
+ "frames_per_s": 42.7,
+ "item_dtypes_frame0": {
+  "observation.images.left_wrist_depth_raw": [
+   "torch.float32",
+   [
+    1,
+    480,
+    848
+   ]
+  ],
+  "observation.images.left_wrist_depth_aligned": [
+   "torch.float32",
+   [
+    1,
+    480,
+    848
+   ]
+  ],
+  "observation.images.right_wrist_depth_raw": [
+   "torch.float32",
+   [
+    1,
+    480,
+    848
+   ]
+  ],
+  "observation.images.right_wrist_depth_aligned": [
+   "torch.float32",
+   [
+    1,
+    480,
+    848
+   ]
+  ],
+  "observation.images.bird_eye_depth_raw": [
+   "torch.float32",
+   [
+    1,
+    480,
+    848
+   ]
+  ],
+  "observation.images.bird_eye_depth_aligned": [
+   "torch.float32",
+   [
+    1,
+    480,
+    848
+   ]
+  ],
+  "observation.state": [
+   "torch.float32",
+   [
+    16
+   ]
+  ],
+  "action": [
+   "torch.float32",
+   [
+    16
+   ]
+  ],
+  "aux.ee_pose_world": [
+   "torch.float32",
+   [
+    14
+   ]
+  ],
+  "privileged.object_pose": [
+   "torch.float32",
+   [
+    7
+   ]
+  ],
+  "privileged.buttons": [
+   "torch.float32",
+   [
+    6
+   ]
+  ],
+  "camera.left_wrist.T_world_color": [
+   "torch.float32",
+   [
+    16
+   ]
+  ],
+  "camera.left_wrist.K_color": [
+   "torch.float32",
+   [
+    9
+   ]
+  ],
+  "camera.left_wrist.T_world_depth": [
+   "torch.float32",
+   [
+    16
+   ]
+  ],
+  "camera.left_wrist.K_depth": [
+   "torch.float32",
+   [
+    9
+   ]
+  ],
+  "camera.right_wrist.T_world_color": [
+   "torch.float32",
+   [
+    16
+   ]
+  ],
+  "camera.right_wrist.K_color": [
+   "torch.float32",
+   [
+    9
+   ]
+  ],
+  "camera.right_wrist.T_world_depth": [
+   "torch.float32",
+   [
+    16
+   ]
+  ],
+  "camera.right_wrist.K_depth": [
+   "torch.float32",
+   [
+    9
+   ]
+  ],
+  "camera.bird_eye.T_world_color": [
+   "torch.float32",
+   [
+    16
+   ]
+  ],
+  "camera.bird_eye.K_color": [
+   "torch.float32",
+   [
+    9
+   ]
+  ],
+  "camera.bird_eye.T_world_depth": [
+   "torch.float32",
+   [
+    16
+   ]
+  ],
+  "camera.bird_eye.K_depth": [
+   "torch.float32",
+   [
+    9
+   ]
+  ],
+  "time.sim_s": [
+   "torch.float32",
+   []
+  ],
+  "time.wall_offset_s": [
+   "torch.float32",
+   []
+  ],
+  "time.gap_before": [
+   "torch.int64",
+   []
+  ],
+  "label.episode": [
+   "torch.int64",
+   [
+    6
+   ]
+  ],
+  "aux.phase": "str",
+  "timestamp": [
+   "torch.float32",
+   []
+  ],
+  "frame_index": [
+   "torch.int64",
+   []
+  ],
+  "episode_index": [
+   "torch.int64",
+   []
+  ],
+  "index": [
+   "torch.int64",
+   []
+  ],
+  "task_index": [
+   "torch.int64",
+   []
+  ],
+  "observation.images.left_wrist": [
+   "torch.float32",
+   [
+    3,
+    480,
+    848
+   ]
+  ],
+  "observation.images.right_wrist": [
+   "torch.float32",
+   [
+    3,
+    480,
+    848
+   ]
+  ],
+  "observation.images.bird_eye": [
+   "torch.float32",
+   [
+    3,
+    480,
+    848
+   ]
+  ],
+  "task": "str"
+ },
+ "depth": {
+  "checked": 2724,
+  "exact": 2724
+ },
+ "rgb": {
+  "checked": 141,
+  "psnr_db_min": 16.55,
+  "psnr_db_median": 42.49
+ },
+ "max_abs_err": {
+  "state_action": 0.0,
+  "camera_geometry": 5.958641224879102e-08
+ },
+ "bytes": {
+  "data": 390704064,
+  "videos": 6944770,
+  "meta": 367581,
+  "images": 0,
+  "total": 398016415
+ },
+ "bytes_per_episode": 99504104,
+ "raw_bytes": 771316257,
+ "ok": true
+}

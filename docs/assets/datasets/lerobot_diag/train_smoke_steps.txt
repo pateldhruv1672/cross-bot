@@ -1,0 +1,31 @@
+# source: /home/digital-twin-admin/Dhruv/data/lerobot_train_smoke/smolvla_20261112_042302.log
+step:5 smpl:40 ep:0 epch:0.09 loss:3.327 grdn:13.368 lr:9.8e-05 data_s:0.656 prep_s:0.032 updt_s:1.025 step_s:1.714 smp/s:5 mem_gb:3.59
+step:10 smpl:80 ep:1 epch:0.18 loss:1.481 grdn:5.890 lr:9.0e-05 data_s:0.001 prep_s:0.003 updt_s:0.345 step_s:0.349 smp/s:23 mem_gb:3.67
+step:15 smpl:120 ep:1 epch:0.26 loss:0.962 grdn:4.817 lr:7.7e-05 data_s:0.001 prep_s:0.003 updt_s:0.333 step_s:0.338 smp/s:24 mem_gb:3.67
+step:20 smpl:160 ep:1 epch:0.35 loss:0.797 grdn:2.914 lr:5.9e-05 data_s:0.001 prep_s:0.003 updt_s:0.384 step_s:0.389 smp/s:21 mem_gb:3.67
+step:25 smpl:200 ep:2 epch:0.44 loss:0.717 grdn:3.427 lr:4.0e-05 data_s:0.001 prep_s:0.003 updt_s:0.388 step_s:0.393 smp/s:20 mem_gb:3.67
+step:30 smpl:240 ep:2 epch:0.53 loss:0.739 grdn:2.936 lr:2.3e-05 data_s:0.002 prep_s:0.003 updt_s:0.471 step_s:0.476 smp/s:17 mem_gb:3.67
+step:35 smpl:280 ep:2 epch:0.62 loss:0.641 grdn:2.542 lr:9.9e-06 data_s:0.001 prep_s:0.003 updt_s:0.422 step_s:0.427 smp/s:19 mem_gb:3.67
+step:40 smpl:320 ep:3 epch:0.70 loss:0.636 grdn:2.111 lr:3.4e-06 data_s:0.014 prep_s:0.004 updt_s:0.551 step_s:0.570 smp/s:14 mem_gb:3.67
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:34.25
+	Maximum resident set size (kbytes): 4446372
+	Exit status: 0
+
+# source: /home/digital-twin-admin/Dhruv/data/lerobot_train_smoke/smolvla_bs32_20261112_042451.log
+step:5 smpl:160 ep:1 epch:0.35 loss:2.443 grdn:6.748 lr:9.7e-05 data_s:0.693 prep_s:0.058 updt_s:2.111 step_s:2.864 smp/s:11 mem_gb:10.61
+step:10 smpl:320 ep:3 epch:0.70 loss:0.907 grdn:2.438 lr:8.4e-05 data_s:0.005 prep_s:0.011 updt_s:1.684 step_s:1.700 smp/s:19 mem_gb:10.69
+step:15 smpl:480 ep:4 epch:1.06 loss:0.890 grdn:2.241 lr:6.1e-05 data_s:0.004 prep_s:0.008 updt_s:1.376 step_s:1.389 smp/s:23 mem_gb:9.17
+step:20 smpl:640 ep:6 epch:1.41 loss:0.673 grdn:1.606 lr:3.6e-05 data_s:0.118 prep_s:0.010 updt_s:1.461 step_s:1.590 smp/s:20 mem_gb:10.70
+step:25 smpl:800 ep:7 epch:1.76 loss:0.655 grdn:1.748 lr:1.5e-05 data_s:0.003 prep_s:0.007 updt_s:1.298 step_s:1.309 smp/s:24 mem_gb:10.69
+step:30 smpl:960 ep:8 epch:2.11 loss:0.552 grdn:1.540 lr:4.1e-06 data_s:0.003 prep_s:0.007 updt_s:1.138 step_s:1.149 smp/s:28 mem_gb:9.17
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:00.08
+	Maximum resident set size (kbytes): 6014240
+	Exit status: 0
+
+# source: /home/digital-twin-admin/Dhruv/data/lerobot_train_smoke/pi05_20261112_042851.log
+huggingface_hub.errors.GatedRepoError: 401 Client Error. (Request ID: Root=1-6af5b18d-36376f6261e1e793429a9878;769232c7-090c-4b3e-bf55-feb0b840d1ea)
+Cannot access gated repo for url https://huggingface.co/google/paligemma-3b-pt-224/resolve/35e4f46485b4d07967e7e9935bc3786aad50687c/config.json.
+OSError: You are trying to access a gated repo.
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 2:19.48
+	Maximum resident set size (kbytes): 19273028
+	Exit status: 1

@@ -1,0 +1,36 @@
+{
+ "converter": "crossbot-lerobot-export/1",
+ "converter_commit": "76ca8b257f381bc2fc2d2e2178e839c98c335b99",
+ "lerobot": "0.7.0",
+ "codebase_version": "v3.0",
+ "variant": "rgbd",
+ "diagnostic": true,
+ "repo_id": "dhruv1672/crossbot-g1-tray-delivery-rgbd-diag",
+ "fps": 10,
+ "label_names": [
+  "success",
+  "scripted_expert",
+  "held_out",
+  "privileged_targets",
+  "diagnostic",
+  "excluded_from_training"
+ ],
+ "target_source_code": {
+  "perception": 0,
+  "privileged": 1
+ },
+ "privileged_note": "pelvis/tray/cup positions and the IMU stand-in are simulator root/body states (privileged)",
+ "parquet_recompress": {
+  "before_bytes": 240579768,
+  "after_bytes": 137776124
+ },
+ "created": "2026-11-12T12:17:22Z",
+ "seconds": 16.05,
+ "episodes": [
+  {
+   "episode": "g1_tray_place_after_s0",
+   "frames": 328,
+   "seconds": 5.91
+  }
+ ]
+}

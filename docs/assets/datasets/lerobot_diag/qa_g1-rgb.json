@@ -1,0 +1,248 @@
+{
+ "root": "/home/digital-twin-admin/Dhruv/data/lerobot_diag/g1-rgb",
+ "lerobot": "0.7.0",
+ "errors": [],
+ "warnings": [],
+ "load_s": 0.129,
+ "dataloader_batch_shapes": {
+  "observation.state": [
+   8,
+   51
+  ],
+  "action": [
+   8,
+   44
+  ],
+  "aux.body_qd": [
+   8,
+   29
+  ],
+  "aux.joint_tau_measured": [
+   8,
+   29
+  ],
+  "command.tau_ff": [
+   8,
+   29
+  ],
+  "privileged.pelvis_pos": [
+   8,
+   3
+  ],
+  "privileged.tray_pos": [
+   8,
+   3
+  ],
+  "privileged.cups_pos": [
+   8,
+   12
+  ],
+  "privileged.imu_sim": [
+   8,
+   10
+  ],
+  "camera.head_d435.T_world_color": [
+   8,
+   16
+  ],
+  "camera.head_d435.K_color": [
+   8,
+   9
+  ],
+  "time.sim_s": [
+   8
+  ],
+  "time.wall_offset_s": [
+   8
+  ],
+  "time.gap_before": [
+   8
+  ],
+  "label.episode": [
+   8,
+   6
+  ],
+  "timestamp": [
+   8
+  ],
+  "frame_index": [
+   8
+  ],
+  "episode_index": [
+   8
+  ],
+  "index": [
+   8
+  ],
+  "task_index": [
+   8
+  ],
+  "observation.images.head_d435": [
+   8,
+   3,
+   480,
+   848
+  ]
+ },
+ "dataloader_full_pass": {
+  "batches": 41,
+  "seconds": 4.19,
+  "workers": 4,
+  "frames_per_s": 78.3
+ },
+ "codebase_version": "v3.0",
+ "fps": 10,
+ "num_episodes": 1,
+ "num_frames": 328,
+ "video_keys": [
+  "observation.images.head_d435"
+ ],
+ "depth_keys": [],
+ "camera_keys": [
+  "observation.images.head_d435"
+ ],
+ "video_codec": {
+  "observation.images.head_d435": "av1"
+ },
+ "iterate_s": 1.38,
+ "frames_per_s": 237.7,
+ "item_dtypes_frame0": {
+  "observation.state": [
+   "torch.float32",
+   [
+    51
+   ]
+  ],
+  "action": [
+   "torch.float32",
+   [
+    44
+   ]
+  ],
+  "aux.body_qd": [
+   "torch.float32",
+   [
+    29
+   ]
+  ],
+  "aux.joint_tau_measured": [
+   "torch.float32",
+   [
+    29
+   ]
+  ],
+  "command.tau_ff": [
+   "torch.float32",
+   [
+    29
+   ]
+  ],
+  "privileged.pelvis_pos": [
+   "torch.float32",
+   [
+    3
+   ]
+  ],
+  "privileged.tray_pos": [
+   "torch.float32",
+   [
+    3
+   ]
+  ],
+  "privileged.cups_pos": [
+   "torch.float32",
+   [
+    12
+   ]
+  ],
+  "privileged.imu_sim": [
+   "torch.float32",
+   [
+    10
+   ]
+  ],
+  "camera.head_d435.T_world_color": [
+   "torch.float32",
+   [
+    16
+   ]
+  ],
+  "camera.head_d435.K_color": [
+   "torch.float32",
+   [
+    9
+   ]
+  ],
+  "time.sim_s": [
+   "torch.float32",
+   []
+  ],
+  "time.wall_offset_s": [
+   "torch.float32",
+   []
+  ],
+  "time.gap_before": [
+   "torch.int64",
+   []
+  ],
+  "label.episode": [
+   "torch.int64",
+   [
+    6
+   ]
+  ],
+  "aux.phase": "str",
+  "timestamp": [
+   "torch.float32",
+   []
+  ],
+  "frame_index": [
+   "torch.int64",
+   []
+  ],
+  "episode_index": [
+   "torch.int64",
+   []
+  ],
+  "index": [
+   "torch.int64",
+   []
+  ],
+  "task_index": [
+   "torch.int64",
+   []
+  ],
+  "observation.images.head_d435": [
+   "torch.float32",
+   [
+    3,
+    480,
+    848
+   ]
+  ],
+  "task": "str"
+ },
+ "depth": {
+  "checked": 0,
+  "exact": 0
+ },
+ "rgb": {
+  "checked": 33,
+  "psnr_db_min": 39.39,
+  "psnr_db_median": 39.54
+ },
+ "max_abs_err": {
+  "state_action": 0.0,
+  "camera_geometry": 5.9543014074847633e-08
+ },
+ "bytes": {
+  "data": 353255,
+  "videos": 1983762,
+  "meta": 217124,
+  "images": 0,
+  "total": 2554141
+ },
+ "bytes_per_episode": 2554141,
+ "raw_bytes": 221409057,
+ "ok": true
+}
