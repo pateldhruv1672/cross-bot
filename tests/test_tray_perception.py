@@ -83,3 +83,16 @@ def test_cups_on_tray_and_tilt():
     off = rng.normal([0.08, 0.40, 0.05], 0.01, (200, 3)) @ T[:3, :3].T + T[:3, 3]
     r = TP.cups_on_tray([on, off, on[:5]], T)
     assert [c["on_tray"] for c in r] == [True, False, False]
+
+
+def test_plane_fit_memory_is_linear_in_points():
+    """Regression: refinement must not build an N x N matrix (full SVD used ~25 GB at 46k points)."""
+    import tracemalloc
+    rng = np.random.default_rng(1)
+    P = np.c_[rng.uniform(-0.3, 0.3, (60000, 2)), rng.normal(0, 0.001, 60000)]
+    tracemalloc.start()
+    n, d, inl = TP.fit_plane_ransac(P, iters=20)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert abs(n[2]) > 0.999 and inl.mean() > 0.95
+    assert peak < 200e6, peak

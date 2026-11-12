@@ -75,8 +75,9 @@ def fit_plane_ransac(P, up=np.array([0.0, 0.0, 1.0]), iters: int = 300, tol: flo
         return best
     # least-squares refinement on the inliers
     Q = P[inl]; c = Q.mean(0)
-    _, _, vt = np.linalg.svd(Q - c)
-    n = vt[2] if vt[2] @ up > 0 else -vt[2]
+    # 3x3 scatter eigen-decomposition: a full SVD of (N,3) would allocate an N x N matrix (~25 GB at 46k points)
+    w, V = np.linalg.eigh((Q - c).T @ (Q - c))
+    n = V[:, 0] if V[:, 0] @ up > 0 else -V[:, 0]
     d = -n @ c
     inl = np.abs(P @ n + d) < tol
     return n, d, inl
