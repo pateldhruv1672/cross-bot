@@ -551,7 +551,7 @@ def release_g1():
     for h in H.values():
         h.valid = False
     session_set(G1_PIN, "physics:jointEnabled", False, Sdf.ValueTypeNames.Bool)
-    diag = {"t": round(t, 3), "pelvis_before": np.round(tr0[:3], 4).tolist()}
+    diag = {"t_release": round(t, 3), "pelvis_before": np.round(tr0[:3], 4).tolist()}
     pump(1)
     for name, h in H.items():
         try:
@@ -625,7 +625,7 @@ try:
             _, _, trn, veln = H["g1"].state()
             REPORT["g1_release"]["pelvis_after_0p5s"] = np.round(trn[:3], 4).tolist()
             REPORT["g1_release"]["pelvis_moved"] = bool(np.linalg.norm(trn[:3] - np.array(REPORT["g1_release"]["pelvis_before"])) > 1e-4 or np.linalg.norm(veln) > 1e-4)
-            rec.event(S["sim_t"], "release_check", **REPORT["g1_release"])
+            rec.event(S["sim_t"], "release_check", **{k: v for k, v in REPORT["g1_release"].items() if k != "t"})
         if cams and t - last_cap >= cap_period - 1e-9:
             capture(t); last_cap = t
         g1_done = (not use_g1) or S["g1_dead"] or (S["released"] and S["sim_t"] - S["release_t"] >= g1_sched.total)
