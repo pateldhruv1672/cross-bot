@@ -422,3 +422,110 @@ def test_dispatch_i5_session_on_wrapper_and_i8_real(tmp_path):
 def test_dispatch_i15_physics_without_tracker():
     with pytest.raises(ValueError, match="current_session_id"):
         ContractSession(FB.FakeBody({}), "s", "physics")
+
+
+
+# ------------------------------------------------------------------ round 4: T2 (dispatch probe window), G2, G3
+def _gate_no_start(tmp_path, body, name):
+    return FB._gate_for(tmp_path, body, name=name, start=False)
+
+
+def test_t2_dispatch_without_feature_start_refused(tmp_path):
+    body = FB.FakeBody()
+    gate = _gate_no_start(tmp_path, body, "t2a")
+    try:
+        res = program(body, gate)
+        assert "execution disabled" in res["reason"] and "no feature-start live probe" in res["reason"], res["reason"]
+        assert body.steps == []
+    finally:
+        gate.close()
+
+
+def test_t2_dispatch_with_probe_older_than_window_refused(tmp_path):
+    body = FB.FakeBody()
+    gate = _gate_no_start(tmp_path, body, "t2b")
+    try:
+        assert FB.start_feature(gate) is None
+        s = body.contract_session                                         # test-only: age report attest + probe by 601 s
+        rid, nonce, mono = s._ContractSession__latest
+        s._ContractSession__latest = (rid, nonce, mono - 601.0)
+        s._ContractSession__last_probe["mono"] -= 601.0                  # > FEATURE_PROBE_MAX_AGE_S (600 s, unchanged)
+        res = program(body, gate)
+        assert "execution disabled" in res["reason"] and "s old" in res["reason"], res["reason"]
+        assert body.steps == []
+        assert FB.start_feature(gate) is None                             # a new feature start restores it
+        assert len(program(body, gate) and body.steps) == 1
+    finally:
+        gate.close()
+
+
+def test_g2_session_change_between_blocker_and_dispatch_is_refused_inside_the_gate(tmp_path):
+    body = FB.FakeBody()
+    gate = FB._gate_for(tmp_path, body, name="g2")
+    try:
+        fence = gate.fence_provider()
+        calls = {"n": 0}
+
+        def fp():
+            calls["n"] += 1
+            if calls["n"] == 2:                                           # 1st: execution_blocker; 2nd: gate._execute
+                body._sid = "reconnected"
+            return fence
+        gate.fence_provider = fp
+        res = program(body, gate)
+        assert body.steps == [], res                                      # reviewer probe: previously dispatched
+        assert "live actuator session changed" in res["reason"]
+        assert not [r for r in gate.journal.records if r.get("phase") == "intent"]
+    finally:
+        gate.close()
+
+
+def test_g3_takeover_steps_rechecked_after_feature_start(fleet):
+    f = fleet(robots=())
+    live = make_live(f)
+    rt = runtime(f, live, "rt-g3"); rt.start()
+    tid = R.request(f)
+    token = f.log.claim(tid, rt.me, rt.caps, 120)
+    a = {"task": tid, "token": token, "kind": "serve_coffee", "env": {"cup": "mug_1", "person": "guest_1"},
+         "takeover_from": "previous_robot", "payload": {}, "step": None, "phase": "reverify"}
+    rt.state.d["active"] = a
+    k = rt.pack.handovers["serve_coffee"]
+    rt.reverify(a, k)
+    act = rt.state.d.get("active")
+    assert act and act["phase"] in ("accepted", "running") and act["session_feature"] == "actuator takeover", act
+    live.w._contract_session_id = "reconnected-stage"                     # live session changes after the start
+    rt.execute(act, k)
+    assert live.calls == []                                               # reviewer probe: previously reached the adapter
+
+
+def test_g3_takeover_steps_run_when_the_session_is_unchanged(fleet):
+    f = fleet(robots=())
+    live = make_live(f)
+    rt = runtime(f, live, "rt-g3ok"); rt.start()
+    tid = R.request(f)
+    token = f.log.claim(tid, rt.me, rt.caps, 120)
+    a = {"task": tid, "token": token, "kind": "serve_coffee", "env": {"cup": "mug_1", "person": "guest_1"},
+         "takeover_from": "previous_robot", "payload": {}, "step": None, "phase": "reverify"}
+    rt.state.d["active"] = a
+    k = rt.pack.handovers["serve_coffee"]
+    rt.reverify(a, k)
+    act = rt.state.d.get("active")
+    assert act and act["session_feature"] == "actuator takeover"
+    rt.execute(act, k)
+    assert live.calls                                                     # positive control: same live session, steps run
+
+
+def test_g3_restart_reconciliation_steps_rechecked_in_the_gate(fleet):
+    f = fleet(robots=())
+    live = make_live(f)
+    rt = runtime(f, live, "rt-g3r")
+    reason = path_reconcile(f, rt, live)
+    assert reason is None and rt.state.d["active"]["session_feature"] == "restart reconciliation"
+    rt.actuator.fence_provider = lambda: None                             # stubbed task: isolate the in-lock guard
+    ok = rt.actuator.execute({"action": "press", "target": "coffee_machine", "args": {}})
+    assert ok.get("session_refused") is None and ok.get("success"), ok   # same session: the guard lets it through
+    n = len(live.calls)
+    live.w._contract_session_id = "reconnected-stage"
+    r = rt.actuator.execute({"action": "press", "target": "coffee_machine", "args": {}})
+    assert r["not_executed"] and r["session_refused"] and "restart reconciliation per-command session check" in r["failure_reason"]
+    assert len(live.calls) == n
