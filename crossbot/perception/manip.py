@@ -60,6 +60,10 @@ class PoseObservation:
     measured: bool
     source_frames: Tuple[Tuple[str, float], ...]  # (sensor_id, stamp) of the frames used
     provenance: Tuple[Tuple[str, Any], ...] = ()
+    surface_normal: Optional[Tuple[float, float, float]] = None
+    surface_normal_cov: Optional[Tuple[Tuple[float, ...], ...]] = None
+    valid_depth_px: int = 0
+    capture_transform: Tuple[Tuple[str, Any], ...] = ()
     calibration_id: str = "unknown"              # camera calibration the extrinsics came from (frame.source["calibration_id"])
     target_source: str = "perceived"             # always "perceived" here; privileged/layout targets are produced elsewhere
     orientation_measured: Tuple[bool, bool, bool] = (True, True, True)   # rx ry rz observable; False -> variance pi^2,
@@ -90,13 +94,29 @@ class PoseObservation:
         A = np.asarray(T_new_old, float); Rn = A[:3, :3]
         J = np.zeros((6, 6)); J[:3, :3] = Rn; J[3:, 3:] = Rn
         C = J @ np.asarray(self.cov6, float) @ J.T
-        return replace(self, frame=new_frame, T=_tup(A @ self.T_np), cov6=_tup(C),
+        if not is_rigid(A):
+            raise FrameRejected("frame conversion is not rigid")
+        flags = self.orientation_measured
+        if not all(flags) and not np.allclose(Rn, np.eye(3)):
+            flags = (False, False, False)     # conservative component flags after rotating a free axis
+            C[3:, :] = 0; C[:, 3:] = 0; C[3:, 3:] = np.eye(3) * math.pi ** 2
+        normal = None if self.surface_normal is None else tuple(Rn @ np.asarray(self.surface_normal))
+        nc = None if self.surface_normal_cov is None else _tup(Rn @ np.asarray(self.surface_normal_cov) @ Rn.T)
+        return replace(self, frame=new_frame, T=_tup(A @ self.T_np), cov6=_tup(C), orientation_measured=flags,
+                       surface_normal=normal, surface_normal_cov=nc,
                        grasp_frames=tuple((n, _tup(A @ np.asarray(g, float))) for n, g in self.grasp_frames))
 
     def to_record(self) -> Dict[str, Any]:
         d = asdict(self)
-        d["grasp_frames"] = {n: g for n, g in self.grasp_frames}
-        d["source_frames"] = [list(s) for s in self.source_frames]
+        d["axes_frame"] = self.frame
+        d["grasp_frames"] = {n: {"T": g, "orientation_measured": list(self.orientation_measured),
+                                  "axes_frame": self.frame, "status": "geometric_candidate_not_verified_grasp"}
+                             for n, g in self.grasp_frames}
+        d["source_frames"] = [{"sensor_id": s, "stamp_s": t, "clock": self.clock,
+                               "calibration_id": self.calibration_id, "transform": dict(self.capture_transform)}
+                              for s, t in self.source_frames]
+        d["quality"] = {"flags": list(self.quality), "valid_depth_px": self.valid_depth_px,
+                        "fitting_residual_m": self.residual_m}
         d["provenance"] = dict(self.provenance)
         d["orientation_measured"] = list(self.orientation_measured)
         d["units"] = {"T": "m (translation); rotation unitless", "stamp_s": f"s ({self.clock} clock, capture time of the colour image)",
@@ -408,6 +428,7 @@ def estimate_pose(frame: RGBDFrame, mask: np.ndarray, concept: str, kind: Option
     cfg = cfg or EstimatorConfig(); rng = rng or np.random.default_rng(0)
     kind = kind or DEFAULT_KINDS.get(concept, "surface_point")
     P, zmed = mask_points(frame, mask)
+    valid_depth_px = len(P)
     qual = []
     if len(P) > cfg.max_fit_points:
         P = P[rng.choice(len(P), cfg.max_fit_points, replace=False)]
@@ -425,6 +446,15 @@ def estimate_pose(frame: RGBDFrame, mask: np.ndarray, concept: str, kind: Option
     # all world rotation components unknown unless the free axis aligns with world z. Keep the measured normal in T.
     if free_axes and abs(T[2, 2]) < 0.999:
         free_axes = (0, 1, 2)
+    normal = normal_cov = None
+    if kind in ("planar_box", "planar_disc", "surface_point"):
+        normal = tuple(float(v) for v in T[:3, 2])
+        normals = np.asarray([Tb[:3, 2] * (1 if Tb[:3, 2] @ T[:3, 2] >= 0 else -1) for Tb in Ts])
+        if len(normals) >= 4:
+            normal_cov = _tup(np.cov(normals.T) + (np.eye(3) - np.outer(normal, normal)) * math.radians(1.0) ** 2)
+        else:
+            normal_cov = _tup(np.eye(3))
+            qual.append("normal_covariance_unavailable")
     C = _cov_from(T, Ts, free_axes)
     if C is None:
         C = np.diag([1e-4] * 3 + [math.pi ** 2] * 3); qual.append("bootstrap_failed")
@@ -448,6 +478,11 @@ def estimate_pose(frame: RGBDFrame, mask: np.ndarray, concept: str, kind: Option
                            residual_m=float(info["residual"]), quality=tuple(qual), measured=True,
                            source_frames=((frame.sensor_id, float(frame.stamp_s)),),
                            provenance=tuple(sorted((provenance or {}).items())) + (("depth_median_m", round(zmed, 4)),),
+                           surface_normal=normal, surface_normal_cov=normal_cov, valid_depth_px=valid_depth_px,
+                           capture_transform=tuple({"parent_frame": frame.map_frame,
+                              "child_frame": frame.optical_frame or frame.sensor_id + "_color_optical_frame",
+                              "T_parent_child": _tup(frame.T_map_optical), "stamp_s": float(frame.pose_stamp_s),
+                              "clock": frame.clock, "calibration_id": str((frame.source or {}).get("calibration_id", "unknown"))}.items()),
                            calibration_id=str((frame.source or {}).get("calibration_id", "unknown")),
                            orientation_measured=tuple(k not in free_axes for k in range(3)))
 
@@ -495,8 +530,14 @@ def curobo_camera_observation(frame: RGBDFrame) -> Dict[str, Any]:
     """Raw synced RGB-D for cuRobo's volumetric mapper (curobo.perception / CameraObservation): depth in metres
     (float32, 0 = invalid), 3x3 intrinsics, camera pose map <- optical as position + quaternion (w, x, y, z), stamp."""
     T = np.asarray(frame.T_map_optical, float)
-    R = T[:3, :3]; w = math.sqrt(max(1 + np.trace(R), 1e-12)) / 2
-    q = np.array([w, (R[2, 1] - R[1, 2]) / (4 * w), (R[0, 2] - R[2, 0]) / (4 * w), (R[1, 0] - R[0, 1]) / (4 * w)])
+    R = T[:3, :3]
+    if np.trace(R) > 0:
+        a = 2 * math.sqrt(1 + np.trace(R)); q = np.array([a / 4, (R[2, 1] - R[1, 2]) / a, (R[0, 2] - R[2, 0]) / a, (R[1, 0] - R[0, 1]) / a])
+    else:
+        k = int(np.argmax(np.diag(R))); j = (k + 1) % 3; l = (k + 2) % 3
+        a = 2 * math.sqrt(max(1 + R[k, k] - R[j, j] - R[l, l], 1e-12))
+        q = np.zeros(4); q[k + 1] = a / 4; q[0] = (R[l, j] - R[j, l]) / a
+        q[j + 1] = (R[j, k] + R[k, j]) / a; q[l + 1] = (R[l, k] + R[k, l]) / a
     d = np.nan_to_num(np.asarray(frame.depth_m, np.float32), nan=0.0, posinf=0.0)
     return {"robot_id": frame.robot_id, "sensor_id": frame.sensor_id, "stamp_s": float(frame.stamp_s),
             "frame": frame.map_frame, "depth_m": d, "rgb": frame.rgb, "intrinsics": frame.intrinsics.K,
@@ -517,6 +558,8 @@ def track_pose(frame: RGBDFrame, prev: PoseObservation, cfg: Optional[TrackConfi
     region into the new frame, take the depth points inside its padded bounding volume, refit with the same estimator.
     Returns None when lost (too few points or a jump beyond max_motion_m) -> caller re-detects with SAM 3."""
     cfg = cfg or TrackConfig(); ecfg = ecfg or EstimatorConfig()
+    if prev.robot_id != frame.robot_id or prev.frame != frame.map_frame:
+        raise FrameRejected("tracking needs the previous pose transformed into this map frame using its capture-time TF")
     T = prev.T_np; dims = prev.dims_m
     if prev.estimator == "cylinder_handle":
         half = np.array([dims[0] + 0.05, dims[0] + 0.05, dims[1] / 2 + 0.01]); ctr = T @ np.r_[0, 0, -dims[1] / 2, 1]
@@ -590,6 +633,7 @@ class ManipPerception:
                                       provenance={"segmenter": getattr(self.seg, "name", ""), "score": round(float(d.score), 3)})
                 except (FrameRejected, ValueError):
                     continue
+                o = o.in_frame(np.linalg.inv(f.T_map_optical), f.optical_frame or f.sensor_id + "_color_optical_frame")
                 out.append(o)
         return sorted(out, key=lambda o: -dict(o.provenance).get("score", 0))
 
@@ -606,7 +650,7 @@ class ManipPerception:
 
 # --------------------------------------------------------------------------------------------------------- contract
 REQUIRED_POSE_FIELDS = ("schema", "obs_id", "robot_id", "sensor_id", "stamp_s", "clock", "frame", "concept", "estimator",
-                        "T", "cov6", "symmetry", "orientation_measured", "grasp_frames", "quality", "measured",
+                        "T", "cov6", "symmetry", "orientation_measured", "axes_frame", "quality", "measured",
                         "source_frames", "calibration_id", "target_source")
 
 
@@ -622,8 +666,24 @@ def validate_pose_record(rec: Dict[str, Any]) -> List[str]:
     cu = (rec.get("units") or {}).get("cov6") or {}
     if cu != {"pos_pos": "m^2", "pos_rot": "m*rad", "rot_rot": "rad^2"}:
         errs.append("units.cov6 blocks must be m^2 / m*rad / rad^2")
-    if not rec.get("clock") or not rec["source_frames"] or any(len(sf) != 2 for sf in rec["source_frames"]):
-        errs.append("clock and source_frames [(sensor_id, capture stamp)] required")
+    if rec.get("axes_frame") != rec["frame"]:
+        errs.append("axes_frame must equal frame")
+    if not rec.get("clock") or not rec["source_frames"] or any(not isinstance(sf, dict) or not {"sensor_id", "stamp_s", "clock", "calibration_id"} <= sf.keys() for sf in rec["source_frames"]):
+        errs.append("source_frames need sensor_id, stamp_s, clock, calibration_id")
+    for sf in rec["source_frames"]:
+        if not isinstance(sf, dict):
+            continue
+        tf = sf.get("transform") or {}
+        if not {"parent_frame", "child_frame", "T_parent_child", "stamp_s", "clock", "calibration_id"} <= tf.keys():
+            errs.append("source frame lacks capture-time transform")
+            continue
+        if abs(float(tf["stamp_s"]) - float(sf["stamp_s"])) > 0.02 or tf["clock"] != sf["clock"] or tf["calibration_id"] != sf["calibration_id"]:
+            errs.append("stale or mismatched source transform")
+        if not is_rigid(tf["T_parent_child"]):
+            errs.append("source transform not rigid")
+    q = rec.get("quality")
+    if not isinstance(q, dict) or not {"valid_depth_px", "fitting_residual_m", "flags"} <= q.keys():
+        errs.append("quality needs valid_depth_px, fitting_residual_m, flags")
     if rec["schema"] != POSE_SCHEMA:
         errs.append(f"schema {rec['schema']!r}")
     if rec["target_source"] != "perceived":
@@ -643,8 +703,16 @@ def validate_pose_record(rec: Dict[str, Any]) -> List[str]:
         for k, ok in enumerate(om):
             if not ok and C.shape == (6, 6) and C[3 + k, 3 + k] < math.pi ** 2 - 1e-9:
                 errs.append(f"rotation {k} unmeasured but variance {C[3 + k, 3 + k]:.3g} < pi^2")
-    if not isinstance(rec["grasp_frames"], dict):
-        errs.append("grasp_frames must be {name: 4x4}")
+    if not isinstance(rec.get("grasp_frames", {}), dict):
+        errs.append("grasp_frames must be optional {name: {T, orientation_measured, axes_frame}}")
+    else:
+        for name, gf in rec.get("grasp_frames", {}).items():
+            if not isinstance(gf, dict) or not {"T", "orientation_measured", "axes_frame"} <= gf.keys():
+                errs.append(f"grasp {name} lacks observability metadata")
+    if rec.get("surface_normal") is not None:
+        n = np.asarray(rec["surface_normal"], float); nc = np.asarray(rec.get("surface_normal_cov"), float)
+        if n.shape != (3,) or not np.isclose(np.linalg.norm(n), 1.0, atol=1e-5) or nc.shape != (3, 3) or not np.all(np.isfinite(nc)):
+            errs.append("invalid surface normal/covariance")
     if not rec["source_frames"]:
         errs.append("source_frames empty")
     return errs

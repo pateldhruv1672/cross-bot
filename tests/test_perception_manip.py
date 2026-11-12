@@ -197,6 +197,9 @@ def test_service_is_per_robot_and_returns_poses():
     assert mp.detect("mug", [f], now=5.0) == []                                  # stale frame
     with pytest.raises(ValueError):
         mp.detect("mug", [frame(T, z, robot="g1", sensor="head_d435i")])
+    assert out[0].frame == "right_wrist_color_optical_frame"
+    measured_world = out[0].in_frame(T, "world")
+    assert np.linalg.norm(measured_world.position[:2] - np.array(MUG["c"])) < 0.005
     rec = out[0].to_record()
     assert rec["schema"] == "crossbot-perception/pose-v1" and "rim_top" in rec["grasp_frames"]
 
@@ -219,3 +222,41 @@ def test_shared_pose_contract():
     tray = M.estimate_pose(frame(T, z), lab == 3, "tray") if (lab == 3).sum() > 200 else None
     if tray is not None:
         assert M.validate_pose_record(tray.to_record()) == []
+
+
+def test_normal_and_optional_grasp_contract():
+    T = look_at(EYE, (-0.05, -0.10, 0.90)); z, lab = render(T)
+    o = M.estimate_pose(frame(T,z), lab == 4, "handover marker")
+    rec = o.to_record()
+    assert rec["axes_frame"] == rec["frame"]
+    assert rec["source_frames"][0]["stamp_s"] == 1.0
+    assert rec["quality"]["valid_depth_px"] > 60 and rec["quality"]["fitting_residual_m"] >= 0
+    assert np.dot(rec["surface_normal"], [0,0,1]) > 0.99
+    assert np.asarray(rec["surface_normal_cov"]).shape == (3,3)
+    assert "orientation_measured" in rec["grasp_frames"]["place"]
+    rec.pop("grasp_frames")
+    assert M.validate_pose_record(rec) == []
+
+
+def test_optical_base_roundtrip_and_stale_tf_rejection():
+    import copy
+    T = look_at(EYE, (0.12, 0.0, 0.93)); z, lab = render(T)
+    f = frame(T,z)
+    mp = M.ManipPerception("xarm_bimanual", _FixtureSeg({"mug": (lab == 1) | (lab == 2)}))
+    optical = mp.detect("mug", [f], now=1.01)[0]
+    # Fixed known base transform, not a latest-TF query.
+    Tb = np.eye(4); a = 0.4
+    Tb[:3,:3] = [[np.cos(a),-np.sin(a),0],[np.sin(a),np.cos(a),0],[0,0,1]]
+    Tb[:3,3] = [0.2,-0.3,0.1]
+    base = optical.in_frame(Tb,"right_base")
+    back = base.in_frame(np.linalg.inv(Tb),optical.frame)
+    assert np.allclose(back.T_np,optical.T_np,atol=1e-8)
+    # Rotation covariance may conservatively inflate free axes, but never shrink them.
+    assert np.allclose(np.asarray(back.cov6)[:3,:3],np.asarray(optical.cov6)[:3,:3],atol=1e-8)
+    assert M.validate_pose_record(base.to_record()) == []
+    rec = copy.deepcopy(optical.to_record())
+    rec["source_frames"][0]["transform"]["stamp_s"] = 0.5
+    assert any("stale" in e for e in M.validate_pose_record(rec))
+    f.pose_stamp_s = 0.5
+    with pytest.raises(M.FrameRejected):
+        M.estimate_pose(f,(lab == 1) | (lab == 2),"mug")
