@@ -1,0 +1,817 @@
+{
+ "label": "fixture tests in single-cup scenes (no robot; lid placements SPAWNED) + under-spout spawn in the 8-table station (CPU PhysX)",
+ "fixtures": {
+  "cpu_s100": {
+   "backend": "PhysX CPU dynamics, MBP broadphase, TGS default solver, 120 Hz",
+   "scale": 1.0,
+   "mass_rel_err_max": 5.3416324991747505e-08,
+   "com_local_abs_err_max_mm": 1.1234204608245868e-06,
+   "standing_2s_max_drift_mm": 0.0,
+   "standing_2s_max_tilt_deg": 0.0,
+   "interior_probe_mm": [
+    19.59,
+    19.85
+   ],
+   "lid_fit_seated": "0/5",
+   "lid_fit_detail": [
+    {
+     "offset_mm": 0.0,
+     "rel_mm": [
+      -1.52,
+      -0.01,
+      -0.19
+     ],
+     "tilt_deg": 0.88,
+     "seated": false
+    },
+    {
+     "offset_mm": 1.0,
+     "rel_mm": [
+      -5.92,
+      -0.0,
+      1.97
+     ],
+     "tilt_deg": 3.9,
+     "seated": false
+    },
+    {
+     "offset_mm": 2.0,
+     "rel_mm": [
+      5.42,
+      4.46,
+      2.56
+     ],
+     "tilt_deg": 4.88,
+     "seated": false
+    },
+    {
+     "offset_mm": 3.0,
+     "rel_mm": [
+      258.26,
+      200.61,
+      -93.3
+     ],
+     "tilt_deg": 0.0,
+     "seated": false
+    },
+    {
+     "offset_mm": 4.0,
+     "rel_mm": [
+      -6.82,
+      -0.72,
+      6.04
+     ],
+     "tilt_deg": 10.78,
+     "seated": false
+    }
+   ],
+   "lid_retention_dislodged_at_N": null,
+   "lid_retention_tested": false
+  },
+  "cpu_s075": {
+   "backend": "PhysX CPU dynamics, MBP broadphase, TGS default solver, 120 Hz",
+   "scale": 0.75,
+   "mass_rel_err_max": 7.402897337419815e-08,
+   "com_local_abs_err_max_mm": 1.3349306174359477e-06,
+   "standing_2s_max_drift_mm": 0.0,
+   "standing_2s_max_tilt_deg": 0.0,
+   "interior_probe_mm": [
+    17.27,
+    17.49
+   ],
+   "lid_fit_seated": "1/5",
+   "lid_fit_detail": [
+    {
+     "offset_mm": 0.0,
+     "rel_mm": [
+      -0.14,
+      0.47,
+      -0.14
+     ],
+     "tilt_deg": 0.6,
+     "seated": true
+    },
+    {
+     "offset_mm": 1.0,
+     "rel_mm": [
+      -4.01,
+      -0.79,
+      1.82
+     ],
+     "tilt_deg": 3.84,
+     "seated": false
+    },
+    {
+     "offset_mm": 2.0,
+     "rel_mm": [
+      -1.29,
+      -4.28,
+      1.34
+     ],
+     "tilt_deg": 3.8,
+     "seated": false
+    },
+    {
+     "offset_mm": 3.0,
+     "rel_mm": [
+      -6.34,
+      0.75,
+      3.71
+     ],
+     "tilt_deg": 7.42,
+     "seated": false
+    },
+    {
+     "offset_mm": 4.0,
+     "rel_mm": [
+      -6.29,
+      0.79,
+      4.13
+     ],
+     "tilt_deg": 8.4,
+     "seated": false
+    }
+   ],
+   "lid_retention_dislodged_at_N": null,
+   "lid_retention_tested": true
+  },
+  "cpu_s080": {
+   "backend": "PhysX CPU dynamics, MBP broadphase, TGS default solver, 120 Hz",
+   "scale": 0.8,
+   "mass_rel_err_max": 4.313028518817548e-08,
+   "com_local_abs_err_max_mm": 1.5974432610033062e-06,
+   "standing_2s_max_drift_mm": 0.0,
+   "standing_2s_max_tilt_deg": 0.0,
+   "interior_probe_mm": [
+    17.73,
+    17.96
+   ],
+   "lid_fit_seated": "1/5",
+   "lid_fit_detail": [
+    {
+     "offset_mm": 0.0,
+     "rel_mm": [
+      0.03,
+      1.22,
+      -0.15
+     ],
+     "tilt_deg": 0.81,
+     "seated": true
+    },
+    {
+     "offset_mm": 1.0,
+     "rel_mm": [
+      -3.9,
+      -0.8,
+      1.71
+     ],
+     "tilt_deg": 3.44,
+     "seated": false
+    },
+    {
+     "offset_mm": 2.0,
+     "rel_mm": [
+      -6.02,
+      0.01,
+      2.98
+     ],
+     "tilt_deg": 5.59,
+     "seated": false
+    },
+    {
+     "offset_mm": 3.0,
+     "rel_mm": [
+      -6.29,
+      1.87,
+      3.34
+     ],
+     "tilt_deg": 6.36,
+     "seated": false
+    },
+    {
+     "offset_mm": 4.0,
+     "rel_mm": [
+      -6.61,
+      0.83,
+      4.35
+     ],
+     "tilt_deg": 8.33,
+     "seated": false
+    }
+   ],
+   "lid_retention_dislodged_at_N": null,
+   "lid_retention_tested": true
+  },
+  "cpu_s085": {
+   "backend": "PhysX CPU dynamics, MBP broadphase, TGS default solver, 120 Hz",
+   "scale": 0.85,
+   "mass_rel_err_max": 5.895918164957651e-08,
+   "com_local_abs_err_max_mm": 1.7481045846978738e-06,
+   "standing_2s_max_drift_mm": 0.0,
+   "standing_2s_max_tilt_deg": 0.0,
+   "interior_probe_mm": [
+    18.19,
+    18.44
+   ],
+   "lid_fit_seated": "1/5",
+   "lid_fit_detail": [
+    {
+     "offset_mm": 0.0,
+     "rel_mm": [
+      0.37,
+      -0.02,
+      -0.17
+     ],
+     "tilt_deg": 0.23,
+     "seated": true
+    },
+    {
+     "offset_mm": 1.0,
+     "rel_mm": [
+      -4.8,
+      0.47,
+      1.57
+     ],
+     "tilt_deg": 3.73,
+     "seated": false
+    },
+    {
+     "offset_mm": 2.0,
+     "rel_mm": [
+      -6.56,
+      0.65,
+      2.74
+     ],
+     "tilt_deg": 5.61,
+     "seated": false
+    },
+    {
+     "offset_mm": 3.0,
+     "rel_mm": [
+      -7.37,
+      0.63,
+      3.43
+     ],
+     "tilt_deg": 6.74,
+     "seated": false
+    },
+    {
+     "offset_mm": 4.0,
+     "rel_mm": [
+      -8.06,
+      0.2,
+      4.41
+     ],
+     "tilt_deg": 8.44,
+     "seated": false
+    }
+   ],
+   "lid_retention_dislodged_at_N": null,
+   "lid_retention_tested": true
+  },
+  "cpu_s090": {
+   "backend": "PhysX CPU dynamics, MBP broadphase, TGS default solver, 120 Hz",
+   "scale": 0.9,
+   "mass_rel_err_max": 1.1291375634505619e-07,
+   "com_local_abs_err_max_mm": 1.6881858411199602e-06,
+   "standing_2s_max_drift_mm": 0.0,
+   "standing_2s_max_tilt_deg": 0.0,
+   "interior_probe_mm": [
+    18.66,
+    18.91
+   ],
+   "lid_fit_seated": "1/5",
+   "lid_fit_detail": [
+    {
+     "offset_mm": 0.0,
+     "rel_mm": [
+      0.07,
+      1.31,
+      -0.17
+     ],
+     "tilt_deg": 0.83,
+     "seated": true
+    },
+    {
+     "offset_mm": 1.0,
+     "rel_mm": [
+      -4.42,
+      0.88,
+      1.92
+     ],
+     "tilt_deg": 3.42,
+     "seated": false
+    },
+    {
+     "offset_mm": 2.0,
+     "rel_mm": [
+      6.04,
+      -2.45,
+      3.01
+     ],
+     "tilt_deg": 5.41,
+     "seated": false
+    },
+    {
+     "offset_mm": 3.0,
+     "rel_mm": [
+      -6.22,
+      -1.75,
+      3.07
+     ],
+     "tilt_deg": 5.3,
+     "seated": false
+    },
+    {
+     "offset_mm": 4.0,
+     "rel_mm": [
+      -7.6,
+      0.05,
+      4.49
+     ],
+     "tilt_deg": 7.51,
+     "seated": false
+    }
+   ],
+   "lid_retention_dislodged_at_N": null,
+   "lid_retention_tested": true
+  },
+  "gpu_s100": {
+   "backend": "PhysX scene defaults (GPU dynamics), 120 Hz",
+   "scale": 1.0,
+   "mass_rel_err_max": 5.3416324991747505e-08,
+   "com_local_abs_err_max_mm": 1.1234204608245868e-06,
+   "standing_2s_max_drift_mm": 0.02,
+   "standing_2s_max_tilt_deg": 0.02,
+   "interior_probe_mm": [
+    19.58,
+    19.85
+   ],
+   "lid_fit_seated": "5/5",
+   "lid_fit_detail": [
+    {
+     "offset_mm": 0.0,
+     "rel_mm": [
+      -0.06,
+      0.44,
+      -0.82
+     ],
+     "tilt_deg": 0.25,
+     "seated": true
+    },
+    {
+     "offset_mm": 1.0,
+     "rel_mm": [
+      0.4,
+      0.42,
+      -0.83
+     ],
+     "tilt_deg": 0.26,
+     "seated": true
+    },
+    {
+     "offset_mm": 2.0,
+     "rel_mm": [
+      0.32,
+      0.57,
+      -0.83
+     ],
+     "tilt_deg": 0.26,
+     "seated": true
+    },
+    {
+     "offset_mm": 3.0,
+     "rel_mm": [
+      0.41,
+      -0.1,
+      -0.64
+     ],
+     "tilt_deg": 0.07,
+     "seated": true
+    },
+    {
+     "offset_mm": 4.0,
+     "rel_mm": [
+      0.3,
+      0.24,
+      -0.68
+     ],
+     "tilt_deg": 0.04,
+     "seated": true
+    }
+   ],
+   "lid_retention_dislodged_at_N": 1.5,
+   "lid_retention_tested": true
+  },
+  "gpu_s075": {
+   "backend": "PhysX scene defaults (GPU dynamics), 120 Hz",
+   "scale": 0.75,
+   "mass_rel_err_max": 7.402897337419815e-08,
+   "com_local_abs_err_max_mm": 1.3349306174359477e-06,
+   "standing_2s_max_drift_mm": 0.11,
+   "standing_2s_max_tilt_deg": 0.1,
+   "interior_probe_mm": [
+    17.27,
+    17.49
+   ],
+   "lid_fit_seated": "0/5",
+   "lid_fit_detail": [
+    {
+     "offset_mm": 0.0,
+     "rel_mm": [
+      3.74,
+      0.06,
+      -3.19
+     ],
+     "tilt_deg": 2.0,
+     "seated": false
+    },
+    {
+     "offset_mm": 1.0,
+     "rel_mm": [
+      6.06,
+      4.1,
+      -1.84
+     ],
+     "tilt_deg": 4.74,
+     "seated": false
+    },
+    {
+     "offset_mm": 2.0,
+     "rel_mm": [
+      3.75,
+      -0.03,
+      -1.03
+     ],
+     "tilt_deg": 2.59,
+     "seated": false
+    },
+    {
+     "offset_mm": 3.0,
+     "rel_mm": [
+      -5.89,
+      -1.14,
+      2.91
+     ],
+     "tilt_deg": 6.39,
+     "seated": false
+    },
+    {
+     "offset_mm": 4.0,
+     "rel_mm": [
+      -5.9,
+      0.14,
+      3.8
+     ],
+     "tilt_deg": 7.86,
+     "seated": false
+    }
+   ],
+   "lid_retention_dislodged_at_N": null,
+   "lid_retention_tested": false
+  },
+  "gpu_s080": {
+   "backend": "PhysX scene defaults (GPU dynamics), 120 Hz",
+   "scale": 0.8,
+   "mass_rel_err_max": 4.313028518817548e-08,
+   "com_local_abs_err_max_mm": 1.5974432610033062e-06,
+   "standing_2s_max_drift_mm": 0.12,
+   "standing_2s_max_tilt_deg": 0.04,
+   "interior_probe_mm": [
+    17.73,
+    17.96
+   ],
+   "lid_fit_seated": "0/5",
+   "lid_fit_detail": [
+    {
+     "offset_mm": 0.0,
+     "rel_mm": [
+      0.51,
+      -0.16,
+      -3.1
+     ],
+     "tilt_deg": 0.39,
+     "seated": false
+    },
+    {
+     "offset_mm": 1.0,
+     "rel_mm": [
+      3.59,
+      -3.47,
+      -1.68
+     ],
+     "tilt_deg": 3.45,
+     "seated": false
+    },
+    {
+     "offset_mm": 2.0,
+     "rel_mm": [
+      3.94,
+      0.08,
+      -1.04
+     ],
+     "tilt_deg": 2.73,
+     "seated": false
+    },
+    {
+     "offset_mm": 3.0,
+     "rel_mm": [
+      -6.43,
+      -0.66,
+      3.2
+     ],
+     "tilt_deg": 6.39,
+     "seated": false
+    },
+    {
+     "offset_mm": 4.0,
+     "rel_mm": [
+      -6.52,
+      -0.04,
+      3.94
+     ],
+     "tilt_deg": 7.54,
+     "seated": false
+    }
+   ],
+   "lid_retention_dislodged_at_N": null,
+   "lid_retention_tested": false
+  },
+  "gpu_s085": {
+   "backend": "PhysX scene defaults (GPU dynamics), 120 Hz",
+   "scale": 0.85,
+   "mass_rel_err_max": 5.895918164957651e-08,
+   "com_local_abs_err_max_mm": 1.7481045846978738e-06,
+   "standing_2s_max_drift_mm": 0.08,
+   "standing_2s_max_tilt_deg": 0.04,
+   "interior_probe_mm": [
+    18.19,
+    18.44
+   ],
+   "lid_fit_seated": "3/5",
+   "lid_fit_detail": [
+    {
+     "offset_mm": 0.0,
+     "rel_mm": [
+      -3.68,
+      3.45,
+      -1.89
+     ],
+     "tilt_deg": 3.43,
+     "seated": false
+    },
+    {
+     "offset_mm": 1.0,
+     "rel_mm": [
+      0.67,
+      0.05,
+      -0.93
+     ],
+     "tilt_deg": 0.23,
+     "seated": true
+    },
+    {
+     "offset_mm": 2.0,
+     "rel_mm": [
+      0.24,
+      -0.07,
+      -0.69
+     ],
+     "tilt_deg": 0.07,
+     "seated": true
+    },
+    {
+     "offset_mm": 3.0,
+     "rel_mm": [
+      0.33,
+      -0.43,
+      -0.78
+     ],
+     "tilt_deg": 0.4,
+     "seated": true
+    },
+    {
+     "offset_mm": 4.0,
+     "rel_mm": [
+      -7.5,
+      -0.1,
+      3.58
+     ],
+     "tilt_deg": 7.18,
+     "seated": false
+    }
+   ],
+   "lid_retention_dislodged_at_N": 0.2,
+   "lid_retention_tested": true
+  },
+  "gpu_s090": {
+   "backend": "PhysX scene defaults (GPU dynamics), 120 Hz",
+   "scale": 0.9,
+   "mass_rel_err_max": 1.1291375634505619e-07,
+   "com_local_abs_err_max_mm": 1.6881858411199602e-06,
+   "standing_2s_max_drift_mm": 0.03,
+   "standing_2s_max_tilt_deg": 0.02,
+   "interior_probe_mm": [
+    18.69,
+    18.91
+   ],
+   "lid_fit_seated": "0/5",
+   "lid_fit_detail": [
+    {
+     "offset_mm": 0.0,
+     "rel_mm": [
+      -4.22,
+      0.68,
+      -1.29
+     ],
+     "tilt_deg": 2.73,
+     "seated": false
+    },
+    {
+     "offset_mm": 1.0,
+     "rel_mm": [
+      4.03,
+      0.85,
+      -1.29
+     ],
+     "tilt_deg": 2.59,
+     "seated": false
+    },
+    {
+     "offset_mm": 2.0,
+     "rel_mm": [
+      5.04,
+      0.11,
+      -0.94
+     ],
+     "tilt_deg": 3.09,
+     "seated": false
+    },
+    {
+     "offset_mm": 3.0,
+     "rel_mm": [
+      -7.07,
+      -0.17,
+      3.44
+     ],
+     "tilt_deg": 6.04,
+     "seated": false
+    },
+    {
+     "offset_mm": 4.0,
+     "rel_mm": [
+      -6.88,
+      1.25,
+      3.18
+     ],
+     "tilt_deg": 5.79,
+     "seated": false
+    }
+   ],
+   "lid_retention_dislodged_at_N": null,
+   "lid_retention_tested": false
+  }
+ },
+ "under_spout_spawn_drift_cpu": {
+  "seed": "press_button/one_cup index 7000 on every table",
+  "tables": [
+   {
+    "table": 0,
+    "layout": "L0",
+    "scale": 0.75,
+    "spawn": [
+     -0.6307,
+     -0.0624,
+     0.9426
+    ],
+    "settled": [
+     -0.6311,
+     -0.0628,
+     0.9466
+    ],
+    "drift_xy_mm": 0.57,
+    "dz_mm": 4.0
+   },
+   {
+    "table": 1,
+    "layout": "L1",
+    "scale": 0.8,
+    "spawn": [
+     -0.6044,
+     0.0032,
+     0.9426
+    ],
+    "settled": [
+     -0.6043,
+     0.0034,
+     0.9465
+    ],
+    "drift_xy_mm": 0.22,
+    "dz_mm": 3.9
+   },
+   {
+    "table": 2,
+    "layout": "L2",
+    "scale": 0.85,
+    "spawn": [
+     -0.5182,
+     -0.1162,
+     0.9426
+    ],
+    "settled": [
+     -0.5181,
+     -0.1161,
+     0.9465
+    ],
+    "drift_xy_mm": 0.14,
+    "dz_mm": 3.9
+   },
+   {
+    "table": 3,
+    "layout": "L3",
+    "scale": 0.9,
+    "spawn": [
+     -0.5645,
+     -0.1286,
+     0.9426
+    ],
+    "settled": [
+     -0.5647,
+     -0.1273,
+     0.9466
+    ],
+    "drift_xy_mm": 1.32,
+    "dz_mm": 4.0
+   },
+   {
+    "table": 4,
+    "layout": "L4",
+    "scale": 0.75,
+    "spawn": [
+     -0.5909,
+     -0.1119,
+     0.9426
+    ],
+    "settled": [
+     -0.5918,
+     -0.1114,
+     0.9467
+    ],
+    "drift_xy_mm": 1.03,
+    "dz_mm": 4.1
+   },
+   {
+    "table": 5,
+    "layout": "L5",
+    "scale": 0.8,
+    "spawn": [
+     -0.5911,
+     -0.0308,
+     0.9426
+    ],
+    "settled": [
+     -0.5917,
+     -0.0305,
+     0.9467
+    ],
+    "drift_xy_mm": 0.67,
+    "dz_mm": 4.1
+   },
+   {
+    "table": 6,
+    "layout": "L6",
+    "scale": 0.85,
+    "spawn": [
+     -0.5773,
+     -0.0691,
+     0.9426
+    ],
+    "settled": [
+     -0.5774,
+     -0.0691,
+     0.9467
+    ],
+    "drift_xy_mm": 0.1,
+    "dz_mm": 4.1
+   },
+   {
+    "table": 7,
+    "layout": "L7",
+    "scale": 0.9,
+    "spawn": [
+     -0.5353,
+     0.0135,
+     0.9426
+    ],
+    "settled": [
+     -0.5349,
+     0.014,
+     0.9466
+    ],
+    "drift_xy_mm": 0.64,
+    "dz_mm": 4.0
+   }
+  ],
+  "kit_error_count": 0
+ }
+}

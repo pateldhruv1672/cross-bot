@@ -1,0 +1,318 @@
+{
+ "labels": "fixture tests in an otherwise empty scene; no robot; lid placements here are SPAWNED, not manipulated",
+ "cup_usd": "/home/digital-twin-admin/Dhruv/asset_cache/palatial/D00864_derived_s075/D00864_cup_open.usd",
+ "lid_usd": "/home/digital-twin-admin/Dhruv/asset_cache/palatial/D00864_derived_s075/D00864_lid.usd",
+ "asset": "D00864@69a87329036cec0440403351c12230970c4e67d8",
+ "scale": 0.75,
+ "config": "configs/assets/d00864_s075.json",
+ "physics_backend": "PhysX CPU dynamics, MBP broadphase, TGS default solver, 120 Hz",
+ "derived_usd_sha256": {
+  "D00864_cup_open.usd": "a389692e9cc3fe89a4038e1f13ac4796c26eae609aac698240b7d1aabaa8751f",
+  "D00864_lid.usd": "1036ce2f174708a578daaea617cbfe3b094c5ae49f381dfffb814ef80e496302",
+  "D00864_assembly_check.usda": "541d1763bad4bbd566aaaca0cbca83d153e244b9fefdc25972e36d22a6d218bd"
+ },
+ "physx_mass_properties": {
+  "cup_empty": {
+   "mass": 0.009008332155644894,
+   "com": [
+    4.556267958832905e-05,
+    -0.00032444577664136887,
+    0.03670226037502289
+   ],
+   "inertia": [
+    4.9798782129073516e-06,
+    7.131101028789999e-06,
+    7.133794042601949e-06
+   ],
+   "result": "PhysxPropertyQueryResult.VALID"
+  },
+  "cup_half": {
+   "mass": 0.061693474650382996,
+   "com": [
+    5.9599868109216914e-05,
+    -0.0003347397723700851,
+    0.026883868500590324
+   ],
+   "inertia": [
+    1.815705036278814e-05,
+    1.971410347323399e-05,
+    1.971680103451945e-05
+   ],
+   "result": "PhysxPropertyQueryResult.VALID"
+  },
+  "cup_full": {
+   "mass": 0.11437862366437912,
+   "com": [
+    6.070542076486163e-05,
+    -0.00033555051777511835,
+    0.039790138602256775
+   ],
+   "inertia": [
+    3.49544825439807e-05,
+    5.3472114814212546e-05,
+    5.347481419448741e-05
+   ],
+   "result": "PhysxPropertyQueryResult.VALID"
+  },
+  "lid_alone": {
+   "mass": 0.0022181947715580463,
+   "com": [
+    5.143415182828903e-05,
+    -0.0004579653905238956,
+    0.07762647420167923
+   ],
+   "inertia": [
+    7.403693871310679e-07,
+    7.439031719513878e-07,
+    1.3940011740487535e-06
+   ],
+   "result": "PhysxPropertyQueryResult.VALID"
+  }
+ },
+ "config_fill_variants": {
+  "empty": {
+   "fillFraction": 0.0,
+   "volume_ml": 0.0,
+   "level_z_m": null,
+   "headspace_below_brim_m": null,
+   "payload_mass_kg": 0.009008332620480885,
+   "payload_com_m": [
+    4.5562678568673706e-05,
+    -0.0003244457705514101,
+    0.03670225904009227
+   ],
+   "principal_inertia": [
+    4.979878170143767e-06,
+    7.1311011110924466e-06,
+    7.133793820994065e-06
+   ]
+  },
+  "half": {
+   "fillFraction": 0.5,
+   "volume_ml": 52.68514659700704,
+   "level_z_m": 0.041258859715445226,
+   "headspace_below_brim_m": 0.03389114028455477,
+   "payload_mass_kg": 0.061693479217487926,
+   "payload_com_m": [
+    5.9599867578047174e-05,
+    -0.00033473977212771357,
+    0.026883868772828327
+   ],
+   "principal_inertia": [
+    1.815705114481661e-05,
+    1.9714104191606024e-05,
+    1.9716801236760678e-05
+   ]
+  },
+  "full": {
+   "fillFraction": 1.0,
+   "volume_ml": 105.37029306259966,
+   "level_z_m": 0.06764999999999999,
+   "headspace_below_brim_m": 0.007500000000000007,
+   "payload_mass_kg": 0.11437862568308055,
+   "payload_com_m": [
+    6.0705420880356936e-05,
+    -0.0003355505161754759,
+    0.039790138410728246
+   ],
+   "principal_inertia": [
+    3.495448316696039e-05,
+    5.347211685276376e-05,
+    5.347481070653342e-05
+   ]
+  }
+ },
+ "config_lid_mass_kg": 0.0022181946719272727,
+ "mass_readback_vs_config": {
+  "cup_empty": {
+   "physx_kg": 0.009008332155644894,
+   "config_kg": 0.009008332620480885,
+   "rel_err": 5.160066912077519e-08,
+   "com_err_mm": 969.536
+  },
+  "cup_half": {
+   "physx_kg": 0.061693474650382996,
+   "config_kg": 0.061693479217487926,
+   "rel_err": 7.402897337419815e-08,
+   "com_err_mm": 934.077
+  },
+  "cup_full": {
+   "physx_kg": 0.11437862366437912,
+   "config_kg": 0.11437862568308055,
+   "rel_err": 1.7649289071148188e-08,
+   "com_err_mm": 921.954
+  },
+  "lid_alone": {
+   "physx_kg": 0.0022181947715580463,
+   "config_kg": 0.0022181946719272727,
+   "rel_err": 4.4915252454670315e-08
+  }
+ },
+ "standing_2s": {
+  "cup_empty": {
+   "drift_mm": 0.0,
+   "z_mm": -0.0,
+   "tilt_deg": 0.0
+  },
+  "cup_half": {
+   "drift_mm": 0.0,
+   "z_mm": 0.0,
+   "tilt_deg": 0.0
+  },
+  "cup_full": {
+   "drift_mm": 0.0,
+   "z_mm": -0.0,
+   "tilt_deg": 0.0
+  },
+  "lid_alone": {
+   "drift_mm": 0.0,
+   "z_mm": -69.85,
+   "tilt_deg": 0.0
+  }
+ },
+ "open_interior_probe": {
+  "ball_center_z_above_table_mm": 17.27,
+  "expected_floor_plus_radius_mm": 17.49,
+  "ball_xy_offset_from_cup_axis_mm": 11.46,
+  "note": "ball 10 mm radius dropped 160 mm above the empty cup axis; resting near floor+radius means the mouth is open and the floor collides"
+ },
+ "lid_fit_spawned": [
+  {
+   "spawn_lateral_offset_mm": 0.0,
+   "lid_rel_cup_mm": [
+    -0.14,
+    0.47,
+    -0.14
+   ],
+   "tilt_deg": 0.6,
+   "seated": true
+  },
+  {
+   "spawn_lateral_offset_mm": 1.0,
+   "lid_rel_cup_mm": [
+    -4.01,
+    -0.79,
+    1.82
+   ],
+   "tilt_deg": 3.84,
+   "seated": false
+  },
+  {
+   "spawn_lateral_offset_mm": 2.0,
+   "lid_rel_cup_mm": [
+    -1.29,
+    -4.28,
+    1.34
+   ],
+   "tilt_deg": 3.8,
+   "seated": false
+  },
+  {
+   "spawn_lateral_offset_mm": 3.0,
+   "lid_rel_cup_mm": [
+    -6.34,
+    0.75,
+    3.71
+   ],
+   "tilt_deg": 7.42,
+   "seated": false
+  },
+  {
+   "spawn_lateral_offset_mm": 4.0,
+   "lid_rel_cup_mm": [
+    -6.29,
+    0.79,
+    4.13
+   ],
+   "tilt_deg": 8.4,
+   "seated": false
+  }
+ ],
+ "lid_retention": {
+  "note": "gravity-only slip fit; the scan has no snap undercut",
+  "ramp": [
+   {
+    "force_N": 0.05,
+    "lid_displacement_mm": [
+     0.56,
+     -1.71,
+     -0.01
+    ],
+    "tilt_deg": 0.87
+   },
+   {
+    "force_N": 0.1,
+    "lid_displacement_mm": [
+     0.46,
+     -1.72,
+     -0.0
+    ],
+    "tilt_deg": 0.86
+   },
+   {
+    "force_N": 0.2,
+    "lid_displacement_mm": [
+     0.28,
+     -1.66,
+     -0.0
+    ],
+    "tilt_deg": 0.82
+   },
+   {
+    "force_N": 0.3,
+    "lid_displacement_mm": [
+     -0.07,
+     -1.93,
+     -0.01
+    ],
+    "tilt_deg": 0.84
+   },
+   {
+    "force_N": 0.5,
+    "lid_displacement_mm": [
+     -0.29,
+     -1.56,
+     -0.01
+    ],
+    "tilt_deg": 0.72
+   },
+   {
+    "force_N": 0.75,
+    "lid_displacement_mm": [
+     -0.19,
+     0.31,
+     0.0
+    ],
+    "tilt_deg": 0.73
+   },
+   {
+    "force_N": 1.0,
+    "lid_displacement_mm": [
+     -0.24,
+     0.62,
+     0.01
+    ],
+    "tilt_deg": 0.85
+   },
+   {
+    "force_N": 1.5,
+    "lid_displacement_mm": [
+     -0.05,
+     0.9,
+     0.07
+    ],
+    "tilt_deg": 0.98
+   },
+   {
+    "force_N": 2.0,
+    "lid_displacement_mm": [
+     -0.2,
+     0.81,
+     0.02
+    ],
+    "tilt_deg": 0.87
+   }
+  ],
+  "lid_weight_N": 0.0218
+ }
+}

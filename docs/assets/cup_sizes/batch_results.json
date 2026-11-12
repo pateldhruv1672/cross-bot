@@ -1,0 +1,480 @@
+{
+ "left_b100": {
+  "summary_sha256": "4ced4c0aeb46bf6a97e9495c25a332e4325e2180430bf801e8082e2d2b1e06f8",
+  "run_log_sha256": "f8ab6a4feb8487a49c8d33722e990ab26595059fbb1b160836aac2b3a948c497",
+  "stats": {
+   "batch": 100,
+   "ticks": 2102,
+   "sim_s": 17.52,
+   "wall_s": 270.8,
+   "physics_step_ms": {
+    "p50": 31.1,
+    "p95": 44.2
+   },
+   "render_ms": {
+    "p50": 193.4,
+    "p95": 296.4,
+    "n": 259
+   },
+   "round_ms_incl_experts_record_planner": {
+    "p50": 4.1,
+    "p95": 417.8,
+    "max": 24801.5
+   },
+   "mem_end": {
+    "avail_gib": 18.53,
+    "used_gib": 103.1,
+    "swap_used_gib": 11.95,
+    "rss_gib": 7.33
+   },
+   "mem_min_avail_gib": 17.83,
+   "kit_error_count": 0,
+   "kit_errors": [],
+   "ok": 1,
+   "n": 8,
+   "tracking_failures": 0,
+   "stop_reason": null
+  },
+  "episodes": [
+   {
+    "table": 0,
+    "scale": 0.75,
+    "group": "L0-table_to_spout-7048",
+    "variant": "table_to_spout",
+    "fill": "empty",
+    "layout": "L0",
+    "ok": false,
+    "failure": "xy error 146 mm",
+    "frames": 206,
+    "manifest_sha256": "b223d1191f423ae2a1133e9df44ad5be686cd11a9e8b5cc6fa9bc5e7a89b23d3",
+    "meta_sha256": "66d22118fd216f11448c12dca8d4886f0f2b570a4c543fbb7e908915884f9a58",
+    "cup_usd_sha256": "a389692e9cc3fe89a4038e1f13ac4796c26eae609aac698240b7d1aabaa8751f",
+    "lid_usd_sha256": null,
+    "baseline_1x": {
+     "run": "run_v4",
+     "batch": 3,
+     "table": 0,
+     "episode": "cup_place__table_to_spout__7048__a0",
+     "ok": false,
+     "failure": "plan slide in: none",
+     "code": "cec9976"
+    },
+    "dir": "/home/digital-twin-admin/Dhruv/data/cup_sizes/batch_left_b100/batch_100/t0__cup_place__table_to_spout__7048__a0"
+   },
+   {
+    "table": 1,
+    "scale": 0.8,
+    "group": "L0-table_to_spout-7048",
+    "variant": "table_to_spout",
+    "fill": "empty",
+    "layout": "L0",
+    "ok": true,
+    "failure": null,
+    "frames": 209,
+    "manifest_sha256": "5429fc2d7cebdac4b313143ef579946d8e79f4e25f53d0a0f23fe07a7999e0e9",
+    "meta_sha256": "bd10c124ce5161faec3105ceea2f4ed8df5bc3174e25a5d4a794af2bfea4761c",
+    "cup_usd_sha256": "57e31fe392d688f1318716c6b70fa2296d7141dbe835ad655df9aae4b1f6041d",
+    "lid_usd_sha256": null,
+    "baseline_1x": {
+     "run": "run_v4",
+     "batch": 3,
+     "table": 0,
+     "episode": "cup_place__table_to_spout__7048__a0",
+     "ok": false,
+     "failure": "plan slide in: none",
+     "code": "cec9976"
+    },
+    "dir": "/home/digital-twin-admin/Dhruv/data/cup_sizes/batch_left_b100/batch_100/t1__cup_place__table_to_spout__7048__a0"
+   },
+   {
+    "table": 2,
+    "scale": 0.85,
+    "group": "L0-table_to_spout-7048",
+    "variant": "table_to_spout",
+    "fill": "empty",
+    "layout": "L0",
+    "ok": false,
+    "failure": "xy error 26 mm",
+    "frames": 240,
+    "manifest_sha256": "e46da2b93b3ae37c597bcb9674bde90a97802f132b5790d8837246cb02c07718",
+    "meta_sha256": "ecdace524ec4d0d80101295f26ff494afbc67dd3ac2fea42b468c601bf3fe076",
+    "cup_usd_sha256": "3d1e2a0f1447097e341efe17b7303067c6503235a9a4b19fe0ce5c354fe9f80d",
+    "lid_usd_sha256": null,
+    "baseline_1x": {
+     "run": "run_v4",
+     "batch": 3,
+     "table": 0,
+     "episode": "cup_place__table_to_spout__7048__a0",
+     "ok": false,
+     "failure": "plan slide in: none",
+     "code": "cec9976"
+    },
+    "dir": "/home/digital-twin-admin/Dhruv/data/cup_sizes/batch_left_b100/batch_100/t2__cup_place__table_to_spout__7048__a0"
+   },
+   {
+    "table": 3,
+    "scale": 0.9,
+    "group": "L0-table_to_spout-7048",
+    "variant": "table_to_spout",
+    "fill": "empty",
+    "layout": "L0",
+    "ok": false,
+    "failure": "plan slide in: none",
+    "frames": 259,
+    "manifest_sha256": "e90092633f95243cd4c9d6250310db83a25cce5c8f753a4ea02bf0df8ca322ee",
+    "meta_sha256": "adb0160a2482c0a6d2ff7bad7dfbae6da1be51c124551c5eb8ebb822cad4d0e5",
+    "cup_usd_sha256": "1a3175c052d415416d1e85151266222b5dd4670c76b34fbffa0015ca45edda3e",
+    "lid_usd_sha256": null,
+    "baseline_1x": {
+     "run": "run_v4",
+     "batch": 3,
+     "table": 0,
+     "episode": "cup_place__table_to_spout__7048__a0",
+     "ok": false,
+     "failure": "plan slide in: none",
+     "code": "cec9976"
+    },
+    "dir": "/home/digital-twin-admin/Dhruv/data/cup_sizes/batch_left_b100/batch_100/t3__cup_place__table_to_spout__7048__a0"
+   },
+   {
+    "table": 4,
+    "scale": 0.75,
+    "group": "L6-handover_to_tray-7118",
+    "variant": "handover_to_tray",
+    "fill": "half",
+    "layout": "L6",
+    "ok": false,
+    "failure": "lid_close: lid not aligned over the cup before seating: {'rel_mm': [-0.09, -0.35, 22.29], 'xy_mm': 0.36, 'z_mm': 22.29, 'tilt_rel_cup_deg': 14.76}",
+    "frames": 168,
+    "manifest_sha256": "32efebce61e662733c00728adf495cfb853fbe2c548f373d7e8602e1595cca37",
+    "meta_sha256": "227754b6325605d14ee06b542f07fbe908e0e115d31e444bc843eff1721b40a1",
+    "cup_usd_sha256": "a389692e9cc3fe89a4038e1f13ac4796c26eae609aac698240b7d1aabaa8751f",
+    "lid_usd_sha256": "1036ce2f174708a578daaea617cbfe3b094c5ae49f381dfffb814ef80e496302",
+    "baseline_1x": {
+     "run": "run_v6_left",
+     "batch": 7,
+     "table": 6,
+     "episode": "cup_place__handover_to_tray__7118__a0",
+     "ok": false,
+     "failure": "to_tray: plan descend: none (lid seat verified after release)",
+     "code": "97f98a0"
+    },
+    "dir": "/home/digital-twin-admin/Dhruv/data/cup_sizes/batch_left_b100/batch_100/t4__cup_place__handover_to_tray__7118__a0"
+   },
+   {
+    "table": 5,
+    "scale": 0.8,
+    "group": "L6-handover_to_tray-7118",
+    "variant": "handover_to_tray",
+    "fill": "half",
+    "layout": "L6",
+    "ok": false,
+    "failure": "lid_close: lid not aligned over the cup before seating: {'rel_mm': [-0.0, -0.36, 22.1], 'xy_mm': 0.36, 'z_mm': 22.1, 'tilt_rel_cup_deg': 5.74}",
+    "frames": 163,
+    "manifest_sha256": "cddb0ab902b91642a7d6b8b3fd02ece230c5799cb4aac8b218c9a8d48c3f67df",
+    "meta_sha256": "99a2777b9b1ea795df595751efff0e8caed98425055e3e832cd23e6c02a9d5b3",
+    "cup_usd_sha256": "57e31fe392d688f1318716c6b70fa2296d7141dbe835ad655df9aae4b1f6041d",
+    "lid_usd_sha256": "e12366fce09ce1c29945ccbf6eaccdae2c593fe87b0f957e0440900a58d2e346",
+    "baseline_1x": {
+     "run": "run_v6_left",
+     "batch": 7,
+     "table": 6,
+     "episode": "cup_place__handover_to_tray__7118__a0",
+     "ok": false,
+     "failure": "to_tray: plan descend: none (lid seat verified after release)",
+     "code": "97f98a0"
+    },
+    "dir": "/home/digital-twin-admin/Dhruv/data/cup_sizes/batch_left_b100/batch_100/t5__cup_place__handover_to_tray__7118__a0"
+   },
+   {
+    "table": 6,
+    "scale": 0.85,
+    "group": "L6-handover_to_tray-7118",
+    "variant": "handover_to_tray",
+    "fill": "half",
+    "layout": "L6",
+    "ok": false,
+    "failure": "lid_close: plan lid seat: contact_violation ['cup']: held object in the contact band without lateral containment (2.8 mm)",
+    "frames": 163,
+    "manifest_sha256": "822a914b9bd6e30867a2ff2cb8221ccbf1a4a5be8a87edabfdd9de25f89c4f33",
+    "meta_sha256": "72cd781554239f8be942b2ca7970f4225435b580fcb3d4e5c8ca7cc4569b366b",
+    "cup_usd_sha256": "3d1e2a0f1447097e341efe17b7303067c6503235a9a4b19fe0ce5c354fe9f80d",
+    "lid_usd_sha256": "b8255d7f9d2a2f2b2571747a62dab04096a2edb6a58a44f211ed67c76ae81d64",
+    "baseline_1x": {
+     "run": "run_v6_left",
+     "batch": 7,
+     "table": 6,
+     "episode": "cup_place__handover_to_tray__7118__a0",
+     "ok": false,
+     "failure": "to_tray: plan descend: none (lid seat verified after release)",
+     "code": "97f98a0"
+    },
+    "dir": "/home/digital-twin-admin/Dhruv/data/cup_sizes/batch_left_b100/batch_100/t6__cup_place__handover_to_tray__7118__a0"
+   },
+   {
+    "table": 7,
+    "scale": 0.9,
+    "group": "L6-handover_to_tray-7118",
+    "variant": "handover_to_tray",
+    "fill": "half",
+    "layout": "L6",
+    "ok": false,
+    "failure": "lid_close: lid not aligned over the cup before seating: {'rel_mm': [-0.17, -0.48, 22.51], 'xy_mm': 0.51, 'z_mm': 22.51, 'tilt_rel_cup_deg': 10.15}",
+    "frames": 169,
+    "manifest_sha256": "a1f28609a6ec9308eb98450e88e95a0ff1b57489e06c178886719804ec9b3bda",
+    "meta_sha256": "c65e80342a87f1b1b995173b065f5fa5df20b956d27cd6dd0ba4d3c21b29b58b",
+    "cup_usd_sha256": "1a3175c052d415416d1e85151266222b5dd4670c76b34fbffa0015ca45edda3e",
+    "lid_usd_sha256": "9d1ca39363af51a93bc0aaf5220346a1bccfda805e69be191844e6faa0cbfcdd",
+    "baseline_1x": {
+     "run": "run_v6_left",
+     "batch": 7,
+     "table": 6,
+     "episode": "cup_place__handover_to_tray__7118__a0",
+     "ok": false,
+     "failure": "to_tray: plan descend: none (lid seat verified after release)",
+     "code": "97f98a0"
+    },
+    "dir": "/home/digital-twin-admin/Dhruv/data/cup_sizes/batch_left_b100/batch_100/t7__cup_place__handover_to_tray__7118__a0"
+   }
+  ]
+ },
+ "right_b101": {
+  "summary_sha256": "d815d458ebb5625fa8d5606edd2c98c8a9870f62c560f38770a02fd2fc8b961d",
+  "run_log_sha256": "1456ac250ab42c05c0d30d2a914b589f67b20de7b33e6a846fbf21916fc1e572",
+  "stats": {
+   "batch": 101,
+   "ticks": 2135,
+   "sim_s": 17.79,
+   "wall_s": 339.3,
+   "physics_step_ms": {
+    "p50": 23.6,
+    "p95": 34.5
+   },
+   "render_ms": {
+    "p50": 216.7,
+    "p95": 1169.6,
+    "n": 263
+   },
+   "round_ms_incl_experts_record_planner": {
+    "p50": 3.4,
+    "p95": 264.7,
+    "max": 103978.5
+   },
+   "mem_end": {
+    "avail_gib": 16.97,
+    "used_gib": 104.66,
+    "swap_used_gib": 12.08,
+    "rss_gib": 7.51
+   },
+   "mem_min_avail_gib": 17.71,
+   "kit_error_count": 0,
+   "kit_errors": [],
+   "ok": 4,
+   "n": 8,
+   "tracking_failures": 0,
+   "stop_reason": null
+  },
+  "episodes": [
+   {
+    "table": 0,
+    "scale": 0.75,
+    "group": "R0-spout_to_handover-8032",
+    "variant": "spout_to_handover",
+    "fill": "full",
+    "layout": "R0",
+    "ok": false,
+    "failure": "plan carry: none",
+    "frames": 160,
+    "manifest_sha256": "91f311971c0f2515de64877a8ce1139915541f969626d6d73660f44713be39c6",
+    "meta_sha256": "aace57522e2d5a2b00aa540456d2f544a6827041525fedf563a63d84e211ebb3",
+    "cup_usd_sha256": "a389692e9cc3fe89a4038e1f13ac4796c26eae609aac698240b7d1aabaa8751f",
+    "lid_usd_sha256": null,
+    "baseline_1x": {
+     "run": "run_v5_right",
+     "batch": 2,
+     "table": 0,
+     "episode": "cup_place__spout_to_handover__8032__a0",
+     "ok": false,
+     "failure": "no plannable diagonal reach-in (lift pose)",
+     "code": "97f98a0"
+    },
+    "dir": "/home/digital-twin-admin/Dhruv/data/cup_sizes/batch_right_b101/batch_101/t0__cup_place__spout_to_handover__8032__a0"
+   },
+   {
+    "table": 1,
+    "scale": 0.8,
+    "group": "R0-spout_to_handover-8032",
+    "variant": "spout_to_handover",
+    "fill": "full",
+    "layout": "R0",
+    "ok": false,
+    "failure": "no plannable diagonal reach-in: precheck slide out (0.8, 0.6): None; precheck slide out (0.7, 0.71): None; precheck slide out (0.9, 0.44): None; precheck slide out (0.6, 0.8): None",
+    "frames": 0,
+    "manifest_sha256": "52fa721b8df5f19204da35a93f61996b50983e7cd808d4f898e5c6e6de53b6e5",
+    "meta_sha256": "7a8119366c88f18bb38ea4a5a20eb47f709c5c060c2aaeada9e59e6df13d95f5",
+    "cup_usd_sha256": "57e31fe392d688f1318716c6b70fa2296d7141dbe835ad655df9aae4b1f6041d",
+    "lid_usd_sha256": null,
+    "baseline_1x": {
+     "run": "run_v5_right",
+     "batch": 2,
+     "table": 0,
+     "episode": "cup_place__spout_to_handover__8032__a0",
+     "ok": false,
+     "failure": "no plannable diagonal reach-in (lift pose)",
+     "code": "97f98a0"
+    },
+    "dir": "/home/digital-twin-admin/Dhruv/data/cup_sizes/batch_right_b101/batch_101/t1__cup_place__spout_to_handover__8032__a0"
+   },
+   {
+    "table": 2,
+    "scale": 0.85,
+    "group": "R0-spout_to_handover-8032",
+    "variant": "spout_to_handover",
+    "fill": "full",
+    "layout": "R0",
+    "ok": false,
+    "failure": "no plannable diagonal reach-in: precheck slide out (0.8, 0.6): None; precheck slide out (0.7, 0.71): None; precheck slide out (0.9, 0.44): None; precheck slide out (0.6, 0.8): None",
+    "frames": 0,
+    "manifest_sha256": "09894e53833b3d30e9b2b065f7ee3375b827ee4b00a36f27e2bd9009b8969424",
+    "meta_sha256": "9ea1e21a66d8d638d62ac68da6e1b053bff495ebbe0fe49a8e8e89ae0a24b9fa",
+    "cup_usd_sha256": "3d1e2a0f1447097e341efe17b7303067c6503235a9a4b19fe0ce5c354fe9f80d",
+    "lid_usd_sha256": null,
+    "baseline_1x": {
+     "run": "run_v5_right",
+     "batch": 2,
+     "table": 0,
+     "episode": "cup_place__spout_to_handover__8032__a0",
+     "ok": false,
+     "failure": "no plannable diagonal reach-in (lift pose)",
+     "code": "97f98a0"
+    },
+    "dir": "/home/digital-twin-admin/Dhruv/data/cup_sizes/batch_right_b101/batch_101/t2__cup_place__spout_to_handover__8032__a0"
+   },
+   {
+    "table": 3,
+    "scale": 0.9,
+    "group": "R0-spout_to_handover-8032",
+    "variant": "spout_to_handover",
+    "fill": "full",
+    "layout": "R0",
+    "ok": false,
+    "failure": "no plannable diagonal reach-in: precheck slide out (0.8, 0.6): None; precheck slide out (0.7, 0.71): None; precheck slide out (0.9, 0.44): None; precheck slide out (0.6, 0.8): None",
+    "frames": 0,
+    "manifest_sha256": "8dbc6ac8a7b2633f9fdd59a8c49d7056f4d0fd927a586f06c754f31d5146bae1",
+    "meta_sha256": "9c98f8ab199b969a2f81e3111f1e2ec392c6dc3d979b02c65877f915767e145d",
+    "cup_usd_sha256": "1a3175c052d415416d1e85151266222b5dd4670c76b34fbffa0015ca45edda3e",
+    "lid_usd_sha256": null,
+    "baseline_1x": {
+     "run": "run_v5_right",
+     "batch": 2,
+     "table": 0,
+     "episode": "cup_place__spout_to_handover__8032__a0",
+     "ok": false,
+     "failure": "no plannable diagonal reach-in (lift pose)",
+     "code": "97f98a0"
+    },
+    "dir": "/home/digital-twin-admin/Dhruv/data/cup_sizes/batch_right_b101/batch_101/t3__cup_place__spout_to_handover__8032__a0"
+   },
+   {
+    "table": 4,
+    "scale": 0.75,
+    "group": "R7-table_to_spout-8023",
+    "variant": "table_to_spout",
+    "fill": "full",
+    "layout": "R7",
+    "ok": true,
+    "failure": null,
+    "frames": 231,
+    "manifest_sha256": "e6ea17cb06a062a9eed41318f79a64c1bafa85a92a766157e9a8b7125d29d18e",
+    "meta_sha256": "d6e146564a6decd70b04a3ce191260c3d0d464512f0616f814e1b69ccf543ea8",
+    "cup_usd_sha256": "a389692e9cc3fe89a4038e1f13ac4796c26eae609aac698240b7d1aabaa8751f",
+    "lid_usd_sha256": null,
+    "baseline_1x": {
+     "run": "run_v5_right",
+     "batch": 1,
+     "table": 7,
+     "episode": "cup_place__table_to_spout__8023__a0",
+     "ok": true,
+     "failure": null,
+     "code": "97f98a0"
+    },
+    "dir": "/home/digital-twin-admin/Dhruv/data/cup_sizes/batch_right_b101/batch_101/t4__cup_place__table_to_spout__8023__a0"
+   },
+   {
+    "table": 5,
+    "scale": 0.8,
+    "group": "R7-table_to_spout-8023",
+    "variant": "table_to_spout",
+    "fill": "full",
+    "layout": "R7",
+    "ok": true,
+    "failure": null,
+    "frames": 237,
+    "manifest_sha256": "615b7864b698cecf05994e75df81aee5f1659d09dc0109b596babc9a205b8ae0",
+    "meta_sha256": "1f4b7555c8a9613a88113c2cda1f527ee69ee468b4c308b7c28f9a9fd8e0947a",
+    "cup_usd_sha256": "57e31fe392d688f1318716c6b70fa2296d7141dbe835ad655df9aae4b1f6041d",
+    "lid_usd_sha256": null,
+    "baseline_1x": {
+     "run": "run_v5_right",
+     "batch": 1,
+     "table": 7,
+     "episode": "cup_place__table_to_spout__8023__a0",
+     "ok": true,
+     "failure": null,
+     "code": "97f98a0"
+    },
+    "dir": "/home/digital-twin-admin/Dhruv/data/cup_sizes/batch_right_b101/batch_101/t5__cup_place__table_to_spout__8023__a0"
+   },
+   {
+    "table": 6,
+    "scale": 0.85,
+    "group": "R7-table_to_spout-8023",
+    "variant": "table_to_spout",
+    "fill": "full",
+    "layout": "R7",
+    "ok": true,
+    "failure": null,
+    "frames": 239,
+    "manifest_sha256": "8257c43c35d4e34b1d6a18f2f77e2547916988d146d80fd02c505c69ba534b3e",
+    "meta_sha256": "734e3a1c0ef17020c79c3abaffe87a6f6dfe0bb2eab37220c109f4989d7bc89d",
+    "cup_usd_sha256": "3d1e2a0f1447097e341efe17b7303067c6503235a9a4b19fe0ce5c354fe9f80d",
+    "lid_usd_sha256": null,
+    "baseline_1x": {
+     "run": "run_v5_right",
+     "batch": 1,
+     "table": 7,
+     "episode": "cup_place__table_to_spout__8023__a0",
+     "ok": true,
+     "failure": null,
+     "code": "97f98a0"
+    },
+    "dir": "/home/digital-twin-admin/Dhruv/data/cup_sizes/batch_right_b101/batch_101/t6__cup_place__table_to_spout__8023__a0"
+   },
+   {
+    "table": 7,
+    "scale": 0.9,
+    "group": "R7-table_to_spout-8023",
+    "variant": "table_to_spout",
+    "fill": "full",
+    "layout": "R7",
+    "ok": true,
+    "failure": null,
+    "frames": 263,
+    "manifest_sha256": "136d71174e615f3add4cc848d41b1a574b23549b40195d64343c13aa66c9aef1",
+    "meta_sha256": "27d25dfe21f7c390b43b04e7922cd149fb42c45c1d384cd8958163b4d65342f5",
+    "cup_usd_sha256": "1a3175c052d415416d1e85151266222b5dd4670c76b34fbffa0015ca45edda3e",
+    "lid_usd_sha256": null,
+    "baseline_1x": {
+     "run": "run_v5_right",
+     "batch": 1,
+     "table": 7,
+     "episode": "cup_place__table_to_spout__8023__a0",
+     "ok": true,
+     "failure": null,
+     "code": "97f98a0"
+    },
+    "dir": "/home/digital-twin-admin/Dhruv/data/cup_sizes/batch_right_b101/batch_101/t7__cup_place__table_to_spout__8023__a0"
+   }
+  ]
+ }
+}

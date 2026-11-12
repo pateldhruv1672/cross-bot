@@ -1,0 +1,984 @@
+{
+ "stats": {
+  "batch": 100,
+  "ticks": 2102,
+  "sim_s": 17.52,
+  "wall_s": 270.8,
+  "physics_step_ms": {
+   "p50": 31.1,
+   "p95": 44.2
+  },
+  "render_ms": {
+   "p50": 193.4,
+   "p95": 296.4,
+   "n": 259
+  },
+  "round_ms_incl_experts_record_planner": {
+   "p50": 4.1,
+   "p95": 417.8,
+   "max": 24801.5
+  },
+  "mem_end": {
+   "avail_gib": 18.53,
+   "used_gib": 103.1,
+   "swap_used_gib": 11.95,
+   "rss_gib": 7.33
+  },
+  "mem_min_avail_gib": 17.83,
+  "kit_error_count": 0,
+  "kit_errors": [],
+  "ok": 1,
+  "n": 8,
+  "tracking_failures": 0,
+  "stop_reason": null
+ },
+ "episodes": [
+  {
+   "ok": false,
+   "failure": "xy error 146 mm",
+   "check": {
+    "ok": false,
+    "xy_err_m": 0.14639084264825414,
+    "z_err_m": -0.0035791874885559016,
+    "tilt_deg": 4.473906811019225,
+    "tail_motion_m": 0.0007699981320737417,
+    "held": false,
+    "reason": "xy error 146 mm"
+   },
+   "arm": "left",
+   "slide_out_planned": true,
+   "target": {
+    "model": "profile_spheres",
+    "drop_m": 0.02,
+    "cup_axis_to_outlet_mm": 14.6,
+    "carry_upright_fallback": false,
+    "carry_max_tilt_deg": 3.4455947041680752,
+    "slide_held_clearance_mm": 9.85
+   },
+   "approach": {
+    "mix": [
+     0.8,
+     0.6
+    ],
+    "tool_axis_xy": [
+     -0.8,
+     -0.6
+    ],
+    "angle_from_straight_in_deg": 36.9,
+    "tcp_minus_commanded_insert_mm": [
+     -0.0,
+     1.2,
+     -2.9
+    ],
+    "lower_planned": true,
+    "tcp_minus_commanded_lower_mm": [
+     0.4,
+     0.0,
+     -0.5
+    ]
+   },
+   "mix_tried": [
+    {
+     "mix": [
+      0.8,
+      0.6
+     ],
+     "error": null
+    }
+   ],
+   "wall_s": 232.0,
+   "cup_start": {
+    "spawn": [
+     -0.3712,
+     -0.0621,
+     0.9
+    ],
+    "at_record_start": [
+     -0.3712,
+     -0.0621,
+     0.9
+    ],
+    "drift_xy_mm": 0.0,
+    "axis_to_outlet_mm": 262.3
+   },
+   "table": 0,
+   "episode": "cup_place__table_to_spout__7048__a0",
+   "task": "cup_place",
+   "variant": "table_to_spout",
+   "fill": "empty",
+   "layout": "L0",
+   "sim_s": 13.95,
+   "frames": 209,
+   "recorded": true,
+   "held_cup_accel": {
+    "budget_mps2": 0.5,
+    "peak_horizontal_smoothed_mps2": 0.503,
+    "peak_horizontal_raw_mps2": 2.424,
+    "peak_3d_raw_mps2": 2.633,
+    "phase_at_peak": "lower",
+    "samples": 307,
+    "spill_proxy_budget_valid": false,
+    "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"
+   },
+   "bytes": 371191848,
+   "dir": "/home/digital-twin-admin/Dhruv/data/cup_sizes/batch_left_b100/batch_100/t0__cup_place__table_to_spout__7048__a0"
+  },
+  {
+   "ok": true,
+   "failure": null,
+   "check": {
+    "ok": true,
+    "xy_err_m": 0.005307487685050861,
+    "z_err_m": 0.003265511894226081,
+    "tilt_deg": 4.211729771264921,
+    "tail_motion_m": 0.0,
+    "held": false,
+    "reason": null
+   },
+   "arm": "left",
+   "slide_out_planned": false,
+   "target": {
+    "model": "profile_spheres",
+    "drop_m": 0.02,
+    "cup_axis_to_outlet_mm": 14.6,
+    "carry_upright_fallback": false,
+    "carry_max_tilt_deg": 3.7294308027527947,
+    "slide_held_clearance_mm": 6.25
+   },
+   "approach": {
+    "mix": [
+     0.8,
+     0.6
+    ],
+    "tool_axis_xy": [
+     -0.8,
+     -0.6
+    ],
+    "angle_from_straight_in_deg": 36.9,
+    "tcp_minus_commanded_insert_mm": [
+     -1.2,
+     1.3,
+     -1.8
+    ],
+    "lower_planned": false,
+    "tcp_minus_commanded_lower_mm": [
+     -1.2,
+     1.3,
+     14.2
+    ]
+   },
+   "mix_tried": [
+    {
+     "mix": [
+      0.8,
+      0.6
+     ],
+     "error": null
+    }
+   ],
+   "wall_s": 229.0,
+   "cup_start": {
+    "spawn": [
+     -0.3712,
+     -0.0621,
+     0.9
+    ],
+    "at_record_start": [
+     -0.3712,
+     -0.0621,
+     0.9
+    ],
+    "drift_xy_mm": 0.0,
+    "axis_to_outlet_mm": 262.3
+   },
+   "table": 1,
+   "episode": "cup_place__table_to_spout__7048__a0",
+   "task": "cup_place",
+   "variant": "table_to_spout",
+   "fill": "empty",
+   "layout": "L0",
+   "sim_s": 14.13,
+   "frames": 212,
+   "recorded": true,
+   "held_cup_accel": {
+    "budget_mps2": 0.5,
+    "peak_horizontal_smoothed_mps2": 0.456,
+    "peak_horizontal_raw_mps2": 2.265,
+    "peak_3d_raw_mps2": 2.32,
+    "phase_at_peak": "slide_in",
+    "samples": 260,
+    "spill_proxy_budget_valid": true,
+    "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"
+   },
+   "bytes": 387433840,
+   "dir": "/home/digital-twin-admin/Dhruv/data/cup_sizes/batch_left_b100/batch_100/t1__cup_place__table_to_spout__7048__a0"
+  },
+  {
+   "ok": false,
+   "failure": "xy error 26 mm",
+   "check": {
+    "ok": false,
+    "xy_err_m": 0.026032347863243935,
+    "z_err_m": 0.005569648647308356,
+    "tilt_deg": 5.396311583431682,
+    "tail_motion_m": 0.0,
+    "held": false,
+    "reason": "xy error 26 mm"
+   },
+   "arm": "left",
+   "slide_out_planned": true,
+   "target": {
+    "model": "profile_spheres",
+    "drop_m": 0.02,
+    "cup_axis_to_outlet_mm": 14.6,
+    "carry_upright_fallback": false,
+    "carry_max_tilt_deg": 8.298206292889915,
+    "slide_held_clearance_mm": 4.57
+   },
+   "approach": {
+    "mix": [
+     0.8,
+     0.6
+    ],
+    "tool_axis_xy": [
+     -0.8,
+     -0.6
+    ],
+    "angle_from_straight_in_deg": 36.9,
+    "tcp_minus_commanded_insert_mm": [
+     2.2,
+     0.9,
+     -4.1
+    ],
+    "lower_planned": true,
+    "tcp_minus_commanded_lower_mm": [
+     -0.7,
+     1.4,
+     -3.0
+    ]
+   },
+   "mix_tried": [
+    {
+     "mix": [
+      0.8,
+      0.6
+     ],
+     "error": null
+    }
+   ],
+   "wall_s": 240.8,
+   "cup_start": {
+    "spawn": [
+     -0.3712,
+     -0.0621,
+     0.9
+    ],
+    "at_record_start": [
+     -0.3712,
+     -0.0621,
+     0.9
+    ],
+    "drift_xy_mm": 0.0,
+    "axis_to_outlet_mm": 262.3
+   },
+   "table": 2,
+   "episode": "cup_place__table_to_spout__7048__a0",
+   "task": "cup_place",
+   "variant": "table_to_spout",
+   "fill": "empty",
+   "layout": "L0",
+   "sim_s": 16.22,
+   "frames": 243,
+   "recorded": true,
+   "held_cup_accel": {
+    "budget_mps2": 0.5,
+    "peak_horizontal_smoothed_mps2": 3.382,
+    "peak_horizontal_raw_mps2": 17.706,
+    "peak_3d_raw_mps2": 17.884,
+    "phase_at_peak": "lower",
+    "samples": 301,
+    "spill_proxy_budget_valid": false,
+    "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"
+   },
+   "bytes": 454092583,
+   "dir": "/home/digital-twin-admin/Dhruv/data/cup_sizes/batch_left_b100/batch_100/t2__cup_place__table_to_spout__7048__a0"
+  },
+  {
+   "ok": false,
+   "failure": "plan slide in: none",
+   "arm": "left",
+   "mix": [
+    0.8,
+    0.6
+   ],
+   "wall_s": 245.0,
+   "cup_start": {
+    "spawn": [
+     -0.3712,
+     -0.0621,
+     0.9
+    ],
+    "at_record_start": [
+     -0.3712,
+     -0.0621,
+     0.9
+    ],
+    "drift_xy_mm": 0.0,
+    "axis_to_outlet_mm": 262.3
+   },
+   "table": 3,
+   "episode": "cup_place__table_to_spout__7048__a0",
+   "task": "cup_place",
+   "variant": "table_to_spout",
+   "fill": "empty",
+   "layout": "L0",
+   "sim_s": 17.52,
+   "frames": 262,
+   "recorded": true,
+   "held_cup_accel": {
+    "budget_mps2": 0.5,
+    "peak_horizontal_smoothed_mps2": 0.714,
+    "peak_horizontal_raw_mps2": 3.508,
+    "peak_3d_raw_mps2": 4.086,
+    "phase_at_peak": "carry",
+    "samples": 674,
+    "spill_proxy_budget_valid": false,
+    "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"
+   },
+   "bytes": 503378724,
+   "dir": "/home/digital-twin-admin/Dhruv/data/cup_sizes/batch_left_b100/batch_100/t3__cup_place__table_to_spout__7048__a0"
+  },
+  {
+   "ok": false,
+   "failure": "lid_close: lid not aligned over the cup before seating: {'rel_mm': [-0.09, -0.35, 22.29], 'xy_mm': 0.36, 'z_mm': 22.29, 'tilt_rel_cup_deg': 14.76}",
+   "stages": [
+    {
+     "ok": false,
+     "arm": "right",
+     "grasp": "dome",
+     "grasp_choice": {
+      "choice": "dome",
+      "options": {
+       "flange": {
+        "width_m": 0.060899999999999996,
+        "theta_deg": 17.23688040373471,
+        "tip_descent_m": 0.008619501576703256,
+        "contact_band_m": [
+         0.0005,
+         0.003325
+        ],
+        "tip_band_m": [
+         0.009119501576703257,
+         0.011944501576703256
+        ],
+        "vertical_margin_m": 0.0014124999999999997,
+        "lateral_margin_m": 0.01405,
+        "taper_deg": 17.0
+       },
+       "dome": {
+        "width_m": 0.0534,
+        "theta_deg": 21.417402565741334,
+        "tip_descent_m": 0.010045483582280383,
+        "contact_band_m": [
+         0.006275000000000001,
+         0.010575000000000001
+        ],
+        "tip_band_m": [
+         0.016320483582280384,
+         0.020620483582280386
+        ],
+        "vertical_margin_m": 0.002150000000000001,
+        "lateral_margin_m": 0.017799999999999996,
+        "taper_deg": 7.0
+       }
+      }
+     },
+     "pregrasp_offset_mm": [
+      -2.07,
+      -2.51,
+      6.27
+     ],
+     "insert_checks_mm": [
+      {
+       "ok": true,
+       "lateral_err_m": 1.26,
+       "tip_above_lid_base_m": 17.18,
+       "lateral_tol_m": 2.5
+      }
+     ],
+     "tcp_drop_during_close_mm": -0.11,
+     "g_hold": 0.49,
+     "hold_lead_rad": 0.02,
+     "time_scaling": [
+      {
+       "s": 2.1987,
+       "v": 0.2961,
+       "a": 2.4171,
+       "w_deg": 4.9058,
+       "v_scaled": 0.1347,
+       "a_scaled": 0.5,
+       "w_scaled_deg": 2.2313
+      },
+      {
+       "s": 3.9677,
+       "v": 0.5951,
+       "a": 3.2126,
+       "w_deg": 3.9546,
+       "v_scaled": 0.15,
+       "a_scaled": 0.2041,
+       "w_scaled_deg": 0.9967
+      },
+      {
+       "s": 1.8657,
+       "v": 0.1419,
+       "a": 1.7403,
+       "w_deg": 3.9493,
+       "v_scaled": 0.076,
+       "a_scaled": 0.5,
+       "w_scaled_deg": 2.1168
+      }
+     ],
+     "lid_rise_mm": 56.3,
+     "carry_attach": {
+      "slots": 32,
+      "requested": 32,
+      "fitted": 32,
+      "retries": 0,
+      "model": "explicit"
+     },
+     "align_steps": [
+      {
+       "rel_mm": [
+        1.68,
+        0.83,
+        56.83
+       ],
+       "tilt_rel_cup_deg": 14.16
+      },
+      {
+       "rel_mm": [
+        -0.09,
+        -0.35,
+        22.29
+       ],
+       "tilt_rel_cup_deg": 14.76
+      }
+     ],
+     "failure": "lid not aligned over the cup before seating: {'rel_mm': [-0.09, -0.35, 22.29], 'xy_mm': 0.36, 'z_mm': 22.29, 'tilt_rel_cup_deg': 14.76}",
+     "stage": "lid_close"
+    }
+   ],
+   "arm": "right",
+   "wall_s": 178.9,
+   "cup_start": {
+    "spawn": [
+     0.0034,
+     0.1315,
+     0.9
+    ],
+    "at_record_start": [
+     0.0034,
+     0.1315,
+     0.9
+    ],
+    "drift_xy_mm": 0.0,
+    "axis_to_outlet_mm": 615.3
+   },
+   "table": 4,
+   "episode": "cup_place__handover_to_tray__7118__a0",
+   "task": "cup_place",
+   "variant": "handover_to_tray",
+   "fill": "half",
+   "layout": "L6",
+   "sim_s": 11.45,
+   "frames": 171,
+   "recorded": true,
+   "held_cup_accel": {
+    "budget_mps2": 0.5,
+    "peak_horizontal_smoothed_mps2": 0.0,
+    "peak_horizontal_raw_mps2": 0.0,
+    "peak_3d_raw_mps2": 0.0,
+    "phase_at_peak": null,
+    "samples": 0,
+    "spill_proxy_budget_valid": null,
+    "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"
+   },
+   "bytes": 272326098,
+   "dir": "/home/digital-twin-admin/Dhruv/data/cup_sizes/batch_left_b100/batch_100/t4__cup_place__handover_to_tray__7118__a0"
+  },
+  {
+   "ok": false,
+   "failure": "lid_close: lid not aligned over the cup before seating: {'rel_mm': [-0.0, -0.36, 22.1], 'xy_mm': 0.36, 'z_mm': 22.1, 'tilt_rel_cup_deg': 5.74}",
+   "stages": [
+    {
+     "ok": false,
+     "arm": "right",
+     "grasp": "dome",
+     "grasp_choice": {
+      "choice": "dome",
+      "options": {
+       "flange": {
+        "width_m": 0.06496,
+        "theta_deg": 14.920538557932762,
+        "tip_descent_m": 0.007712784846679683,
+        "contact_band_m": [
+         0.0005,
+         0.003680000000000001
+        ],
+        "tip_band_m": [
+         0.008212784846679684,
+         0.011392784846679684
+        ],
+        "vertical_margin_m": 0.0015900000000000003,
+        "lateral_margin_m": 0.012019999999999996,
+        "taper_deg": 17.0
+       },
+       "dome": {
+        "width_m": 0.056960000000000004,
+        "theta_deg": 19.44747375762987,
+        "tip_descent_m": 0.009407639401628523,
+        "contact_band_m": [
+         0.006660000000000001,
+         0.01148
+        ],
+        "tip_band_m": [
+         0.016067639401628524,
+         0.02088763940162852
+        ],
+        "vertical_margin_m": 0.002409999999999999,
+        "lateral_margin_m": 0.016019999999999996,
+        "taper_deg": 7.0
+       }
+      }
+     },
+     "pregrasp_offset_mm": [
+      -2.07,
+      -2.51,
+      6.27
+     ],
+     "insert_checks_mm": [
+      {
+       "ok": true,
+       "lateral_err_m": 1.23,
+       "tip_above_lid_base_m": 17.23,
+       "lateral_tol_m": 2.5
+      }
+     ],
+     "tcp_drop_during_close_mm": -0.09,
+     "g_hold": 0.451,
+     "hold_lead_rad": 0.02,
+     "time_scaling": [
+      {
+       "s": 2.2068,
+       "v": 0.3212,
+       "a": 2.435,
+       "w_deg": 4.3856,
+       "v_scaled": 0.1456,
+       "a_scaled": 0.5,
+       "w_scaled_deg": 1.9873
+      },
+      {
+       "s": 4.1934,
+       "v": 0.629,
+       "a": 3.3539,
+       "w_deg": 3.6071,
+       "v_scaled": 0.15,
+       "a_scaled": 0.1907,
+       "w_scaled_deg": 0.8602
+      },
+      {
+       "s": 1.9386,
+       "v": 0.1974,
+       "a": 1.8791,
+       "w_deg": 6.4186,
+       "v_scaled": 0.1018,
+       "a_scaled": 0.5,
+       "w_scaled_deg": 3.3109
+      }
+     ],
+     "lid_rise_mm": 52.5,
+     "carry_attach": {
+      "slots": 32,
+      "requested": 32,
+      "fitted": 32,
+      "retries": 0,
+      "model": "explicit"
+     },
+     "align_steps": [
+      {
+       "rel_mm": [
+        1.6,
+        0.79,
+        56.69
+       ],
+       "tilt_rel_cup_deg": 5.12
+      },
+      {
+       "rel_mm": [
+        -0.0,
+        -0.36,
+        22.1
+       ],
+       "tilt_rel_cup_deg": 5.74
+      }
+     ],
+     "failure": "lid not aligned over the cup before seating: {'rel_mm': [-0.0, -0.36, 22.1], 'xy_mm': 0.36, 'z_mm': 22.1, 'tilt_rel_cup_deg': 5.74}",
+     "stage": "lid_close"
+    }
+   ],
+   "arm": "right",
+   "wall_s": 172.0,
+   "cup_start": {
+    "spawn": [
+     0.0034,
+     0.1315,
+     0.9
+    ],
+    "at_record_start": [
+     0.0034,
+     0.1315,
+     0.9
+    ],
+    "drift_xy_mm": 0.0,
+    "axis_to_outlet_mm": 615.3
+   },
+   "table": 5,
+   "episode": "cup_place__handover_to_tray__7118__a0",
+   "task": "cup_place",
+   "variant": "handover_to_tray",
+   "fill": "half",
+   "layout": "L6",
+   "sim_s": 11.12,
+   "frames": 166,
+   "recorded": true,
+   "held_cup_accel": {
+    "budget_mps2": 0.5,
+    "peak_horizontal_smoothed_mps2": 0.0,
+    "peak_horizontal_raw_mps2": 0.0,
+    "peak_3d_raw_mps2": 0.0,
+    "phase_at_peak": null,
+    "samples": 0,
+    "spill_proxy_budget_valid": null,
+    "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"
+   },
+   "bytes": 268881413,
+   "dir": "/home/digital-twin-admin/Dhruv/data/cup_sizes/batch_left_b100/batch_100/t5__cup_place__handover_to_tray__7118__a0"
+  },
+  {
+   "ok": false,
+   "failure": "lid_close: plan lid seat: contact_violation ['cup']: held object in the contact band without lateral containment (2.8 mm)",
+   "stages": [
+    {
+     "ok": false,
+     "arm": "right",
+     "grasp": "dome",
+     "grasp_choice": {
+      "choice": "dome",
+      "options": {
+       "flange": {
+        "width_m": 0.06902,
+        "theta_deg": 12.559181008806693,
+        "tip_descent_m": 0.0067047668986117935,
+        "contact_band_m": [
+         0.0005,
+         0.004035
+        ],
+        "tip_band_m": [
+         0.007204766898611794,
+         0.010739766898611794
+        ],
+        "vertical_margin_m": 0.0017675,
+        "lateral_margin_m": 0.009989999999999999,
+        "taper_deg": 17.0
+       },
+       "dome": {
+        "width_m": 0.06052,
+        "theta_deg": 17.4516004297045,
+        "tip_descent_m": 0.008699381155075193,
+        "contact_band_m": [
+         0.007045000000000001,
+         0.012385
+        ],
+        "tip_band_m": [
+         0.015744381155075194,
+         0.021084381155075195
+        ],
+        "vertical_margin_m": 0.0026700000000000005,
+        "lateral_margin_m": 0.01424,
+        "taper_deg": 7.0
+       }
+      }
+     },
+     "pregrasp_offset_mm": [
+      -2.08,
+      -2.51,
+      6.27
+     ],
+     "insert_checks_mm": [
+      {
+       "ok": true,
+       "lateral_err_m": 1.23,
+       "tip_above_lid_base_m": 17.17,
+       "lateral_tol_m": 2.5
+      }
+     ],
+     "tcp_drop_during_close_mm": -0.1,
+     "g_hold": 0.412,
+     "hold_lead_rad": 0.02,
+     "time_scaling": [
+      {
+       "s": 2.1937,
+       "v": 0.3099,
+       "a": 2.4061,
+       "w_deg": 4.309,
+       "v_scaled": 0.1413,
+       "a_scaled": 0.5,
+       "w_scaled_deg": 1.9643
+      },
+      {
+       "s": 4.243,
+       "v": 0.6365,
+       "a": 3.4057,
+       "w_deg": 5.8257,
+       "v_scaled": 0.15,
+       "a_scaled": 0.1892,
+       "w_scaled_deg": 1.373
+      },
+      {
+       "s": 1.9518,
+       "v": 0.1968,
+       "a": 1.9047,
+       "w_deg": 6.5543,
+       "v_scaled": 0.1008,
+       "a_scaled": 0.5,
+       "w_scaled_deg": 3.3582
+      }
+     ],
+     "lid_rise_mm": 53.2,
+     "carry_attach": {
+      "slots": 32,
+      "requested": 32,
+      "fitted": 32,
+      "retries": 0,
+      "model": "explicit"
+     },
+     "align_steps": [
+      {
+       "rel_mm": [
+        1.61,
+        0.78,
+        56.5
+       ],
+       "tilt_rel_cup_deg": 2.63
+      },
+      {
+       "rel_mm": [
+        0.06,
+        -0.32,
+        21.78
+       ],
+       "tilt_rel_cup_deg": 2.05
+      }
+     ],
+     "failure": "plan lid seat: contact_violation ['cup']: held object in the contact band without lateral containment (2.8 mm)",
+     "stage": "lid_close"
+    }
+   ],
+   "arm": "right",
+   "wall_s": 171.7,
+   "cup_start": {
+    "spawn": [
+     0.0034,
+     0.1315,
+     0.9
+    ],
+    "at_record_start": [
+     0.0034,
+     0.1315,
+     0.9
+    ],
+    "drift_xy_mm": 0.0,
+    "axis_to_outlet_mm": 615.3
+   },
+   "table": 6,
+   "episode": "cup_place__handover_to_tray__7118__a0",
+   "task": "cup_place",
+   "variant": "handover_to_tray",
+   "fill": "half",
+   "layout": "L6",
+   "sim_s": 11.12,
+   "frames": 166,
+   "recorded": true,
+   "held_cup_accel": {
+    "budget_mps2": 0.5,
+    "peak_horizontal_smoothed_mps2": 0.0,
+    "peak_horizontal_raw_mps2": 0.0,
+    "peak_3d_raw_mps2": 0.0,
+    "phase_at_peak": null,
+    "samples": 0,
+    "spill_proxy_budget_valid": null,
+    "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"
+   },
+   "bytes": 269906175,
+   "dir": "/home/digital-twin-admin/Dhruv/data/cup_sizes/batch_left_b100/batch_100/t6__cup_place__handover_to_tray__7118__a0"
+  },
+  {
+   "ok": false,
+   "failure": "lid_close: lid not aligned over the cup before seating: {'rel_mm': [-0.17, -0.48, 22.51], 'xy_mm': 0.51, 'z_mm': 22.51, 'tilt_rel_cup_deg': 10.15}",
+   "stages": [
+    {
+     "ok": false,
+     "arm": "right",
+     "grasp": "dome",
+     "grasp_choice": {
+      "choice": "dome",
+      "options": {
+       "flange": {
+        "width_m": 0.07307999999999999,
+        "theta_deg": 10.145801947867145,
+        "tip_descent_m": 0.005589016366076677,
+        "contact_band_m": [
+         0.0005,
+         0.004390000000000001
+        ],
+        "tip_band_m": [
+         0.006089016366076677,
+         0.009979016366076678
+        ],
+        "vertical_margin_m": 0.0019450000000000005,
+        "lateral_margin_m": 0.007960000000000002,
+        "taper_deg": 17.0
+       },
+       "dome": {
+        "width_m": 0.06408,
+        "theta_deg": 15.4262020460033,
+        "tip_descent_m": 0.007917714119042714,
+        "contact_band_m": [
+         0.007430000000000001,
+         0.013290000000000003
+        ],
+        "tip_band_m": [
+         0.015347714119042715,
+         0.021207714119042716
+        ],
+        "vertical_margin_m": 0.0029300000000000003,
+        "lateral_margin_m": 0.012459999999999999,
+        "taper_deg": 7.0
+       }
+      }
+     },
+     "pregrasp_offset_mm": [
+      -2.08,
+      -2.51,
+      6.28
+     ],
+     "insert_checks_mm": [
+      {
+       "ok": true,
+       "lateral_err_m": 1.23,
+       "tip_above_lid_base_m": 17.03,
+       "lateral_tol_m": 2.5
+      }
+     ],
+     "tcp_drop_during_close_mm": -0.1,
+     "g_hold": 0.372,
+     "hold_lead_rad": 0.02,
+     "time_scaling": [
+      {
+       "s": 2.211,
+       "v": 0.2994,
+       "a": 2.4443,
+       "w_deg": 4.7289,
+       "v_scaled": 0.1354,
+       "a_scaled": 0.5,
+       "w_scaled_deg": 2.1388
+      },
+      {
+       "s": 4.4366,
+       "v": 0.6655,
+       "a": 3.5808,
+       "w_deg": 11.1871,
+       "v_scaled": 0.15,
+       "a_scaled": 0.1819,
+       "w_scaled_deg": 2.5216
+      },
+      {
+       "s": 1.8501,
+       "v": 0.1474,
+       "a": 1.7115,
+       "w_deg": 3.9864,
+       "v_scaled": 0.0797,
+       "a_scaled": 0.5,
+       "w_scaled_deg": 2.1547
+      }
+     ],
+     "lid_rise_mm": 53.2,
+     "carry_attach": {
+      "slots": 32,
+      "requested": 32,
+      "fitted": 32,
+      "retries": 0,
+      "model": "explicit"
+     },
+     "align_steps": [
+      {
+       "rel_mm": [
+        0.07,
+        1.99,
+        57.08
+       ],
+       "tilt_rel_cup_deg": 9.52
+      },
+      {
+       "rel_mm": [
+        -0.17,
+        -0.48,
+        22.51
+       ],
+       "tilt_rel_cup_deg": 10.15
+      }
+     ],
+     "failure": "lid not aligned over the cup before seating: {'rel_mm': [-0.17, -0.48, 22.51], 'xy_mm': 0.51, 'z_mm': 22.51, 'tilt_rel_cup_deg': 10.15}",
+     "stage": "lid_close"
+    }
+   ],
+   "arm": "right",
+   "wall_s": 177.1,
+   "cup_start": {
+    "spawn": [
+     0.0034,
+     0.1315,
+     0.9
+    ],
+    "at_record_start": [
+     0.0034,
+     0.1315,
+     0.9
+    ],
+    "drift_xy_mm": 0.0,
+    "axis_to_outlet_mm": 615.3
+   },
+   "table": 7,
+   "episode": "cup_place__handover_to_tray__7118__a0",
+   "task": "cup_place",
+   "variant": "handover_to_tray",
+   "fill": "half",
+   "layout": "L6",
+   "sim_s": 11.48,
+   "frames": 172,
+   "recorded": true,
+   "held_cup_accel": {
+    "budget_mps2": 0.5,
+    "peak_horizontal_smoothed_mps2": 0.0,
+    "peak_horizontal_raw_mps2": 0.0,
+    "peak_3d_raw_mps2": 0.0,
+    "phase_at_peak": null,
+    "samples": 0,
+    "spill_proxy_budget_valid": null,
+    "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"
+   },
+   "bytes": 273885508,
+   "dir": "/home/digital-twin-admin/Dhruv/data/cup_sizes/batch_left_b100/batch_100/t7__cup_place__handover_to_tray__7118__a0"
+  }
+ ]
+}
