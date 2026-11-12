@@ -387,3 +387,11 @@ def test_real_100_cup_at_nominal_xy_overlaps_machine_body_and_is_rejected():
     assert not r["ok"] and r["reason"] == "overlap_at_spawn_pose"
     assert any(n.endswith("part_00/Colliders/Collider_4") for n in r["overlapping"])
     assert any(n.endswith("part_00/Colliders/Collider_4") for n in r["legacy_pose_non_support_overlaps"])
+
+
+def test_object_yaw_matters_for_asymmetric_footprint():
+    bar = [SH.Shape("bar", box(0, 0, 0.0, 0.02, 0.06, 0.01))]          # 120 x 20 mm footprint
+    sup = [SH.Shape("ledge", box(0, 0, 0.9, 0.9426, 0.07, 0.03))]      # 140 x 60 mm support
+    assert SH.plan_spawn(bar, sup, (0, 0), 0.9426, yaw_deg=0.0)["ok"]
+    r = SH.plan_spawn(bar, sup, (0, 0), 0.9426, yaw_deg=90.0)            # long axis now sticks out over both edges
+    assert not r["ok"] and r["reason"] == "footprint_overhangs_support"
