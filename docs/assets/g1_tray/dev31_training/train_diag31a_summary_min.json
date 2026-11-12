@@ -1,0 +1,218 @@
+[
+ {
+  "seed": 15,
+  "spill_ratio_max": 1.123,
+  "tray_tilt_median_deg": 7.76,
+  "failure": "spill_risk,place_failed",
+  "place": {
+   "grasp_check": null,
+   "grasp_refused": null,
+   "grasp_branch": null,
+   "plan_branch_fallback": null,
+   "in_path_err_mm": null,
+   "tray_vs_dest_mm": [
+    14.6,
+    6.5,
+    0.0
+   ],
+   "retreat_blocked": "unload aborted: contact rising 9.41 N (start 6.89 N): pushing, not leaving",
+   "retreat_done": null
+  }
+ },
+ {
+  "seed": 16,
+  "spill_ratio_max": 1.11,
+  "tray_tilt_median_deg": 6.98,
+  "failure": "spill_risk,place_failed",
+  "place": {
+   "grasp_check": null,
+   "grasp_refused": null,
+   "grasp_branch": null,
+   "plan_branch_fallback": null,
+   "in_path_err_mm": null,
+   "tray_vs_dest_mm": [
+    9.1,
+    -20.0,
+    -0.0
+   ],
+   "retreat_blocked": "unload aborted: contact rising 11.68 N (start 9.74 N): pushing, not leaving",
+   "retreat_done": null
+  }
+ },
+ {
+  "seed": 17,
+  "spill_ratio_max": 0.969,
+  "tray_tilt_median_deg": 2.39,
+  "failure": null,
+  "place": {
+   "grasp_check": null,
+   "grasp_refused": null,
+   "grasp_branch": null,
+   "plan_branch_fallback": null,
+   "in_path_err_mm": null,
+   "tray_vs_dest_mm": [
+    11.1,
+    -9.3,
+    0.0
+   ],
+   "retreat_blocked": null,
+   "retreat_done": {
+    "t": 33.58,
+    "along_mm": 300.6,
+    "lateral_mm": 10.7
+   }
+  }
+ },
+ {
+  "seed": 18,
+  "spill_ratio_max": 1.183,
+  "tray_tilt_median_deg": 6.52,
+  "failure": "spill_risk,place_failed",
+  "place": {
+   "grasp_check": null,
+   "grasp_refused": null,
+   "grasp_branch": null,
+   "plan_branch_fallback": null,
+   "in_path_err_mm": null,
+   "tray_vs_dest_mm": [
+    10.4,
+    -4.8,
+    0.0
+   ],
+   "retreat_blocked": "unload aborted: contact rising 8.82 N (start 7.41 N): pushing, not leaving",
+   "retreat_done": null
+  }
+ },
+ {
+  "seed": 19,
+  "spill_ratio_max": 0.897,
+  "tray_tilt_median_deg": 2.65,
+  "failure": null,
+  "place": {
+   "grasp_check": null,
+   "grasp_refused": null,
+   "grasp_branch": null,
+   "plan_branch_fallback": null,
+   "in_path_err_mm": null,
+   "tray_vs_dest_mm": [
+    12.2,
+    -10.9,
+    0.0
+   ],
+   "retreat_blocked": null,
+   "retreat_done": {
+    "t": 34.08,
+    "along_mm": 300.1,
+    "lateral_mm": 0.1
+   }
+  }
+ },
+ {
+  "seed": 20,
+  "spill_ratio_max": 6.651,
+  "tray_tilt_median_deg": 0.98,
+  "failure": "tray_lost,cup_tipped,cup_off_tray,spill_risk,goal_not_reached,place_failed",
+  "place": {
+   "grasp_check": null,
+   "grasp_refused": null,
+   "grasp_branch": null,
+   "plan_branch_fallback": null,
+   "in_path_err_mm": null,
+   "tray_vs_dest_mm": [
+    -155.1,
+    34.8,
+    -784.0
+   ],
+   "retreat_blocked": "unload aborted: left joint-limit margin 0.000 rad < 0.02 rad at unload 0.0 mm",
+   "retreat_done": null
+  }
+ },
+ {
+  "seed": 21,
+  "spill_ratio_max": 1.126,
+  "tray_tilt_median_deg": 7.46,
+  "failure": "spill_risk,place_failed",
+  "place": {
+   "grasp_check": null,
+   "grasp_refused": null,
+   "grasp_branch": null,
+   "plan_branch_fallback": null,
+   "in_path_err_mm": null,
+   "tray_vs_dest_mm": [
+    20.2,
+    -16.3,
+    -0.0
+   ],
+   "retreat_blocked": "unload aborted: contact rising 7.87 N (start 5.85 N): pushing, not leaving",
+   "retreat_done": null
+  }
+ },
+ {
+  "seed": 22,
+  "spill_ratio_max": 1.0,
+  "tray_tilt_median_deg": 2.21,
+  "failure": "spill_risk",
+  "place": {
+   "grasp_check": null,
+   "grasp_refused": null,
+   "grasp_branch": null,
+   "plan_branch_fallback": null,
+   "in_path_err_mm": null,
+   "tray_vs_dest_mm": [
+    13.1,
+    -14.0,
+    -0.0
+   ],
+   "retreat_blocked": null,
+   "retreat_done": {
+    "t": 34.04,
+    "along_mm": 301.0,
+    "lateral_mm": 7.0
+   }
+  }
+ },
+ {
+  "seed": 23,
+  "spill_ratio_max": 0.955,
+  "tray_tilt_median_deg": 1.98,
+  "failure": null,
+  "place": {
+   "grasp_check": null,
+   "grasp_refused": null,
+   "grasp_branch": null,
+   "plan_branch_fallback": null,
+   "in_path_err_mm": null,
+   "tray_vs_dest_mm": [
+    12.4,
+    -13.4,
+    0.0
+   ],
+   "retreat_blocked": null,
+   "retreat_done": {
+    "t": 33.68,
+    "along_mm": 300.5,
+    "lateral_mm": 12.6
+   }
+  }
+ },
+ {
+  "seed": 24,
+  "spill_ratio_max": 1.094,
+  "tray_tilt_median_deg": 7.06,
+  "failure": "spill_risk,place_failed",
+  "place": {
+   "grasp_check": null,
+   "grasp_refused": null,
+   "grasp_branch": null,
+   "plan_branch_fallback": null,
+   "in_path_err_mm": null,
+   "tray_vs_dest_mm": [
+    14.8,
+    11.5,
+    0.0
+   ],
+   "retreat_blocked": "unload aborted: contact rising 12.69 N (start 10.89 N): pushing, not leaving",
+   "retreat_done": null
+  }
+ }
+]

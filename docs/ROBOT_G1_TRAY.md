@@ -1416,3 +1416,69 @@ seeds 0-2 all happened to land in the good cluster.
    refuse to lift from the bad cluster.
 3. Make the insertion path itself robust.
 4. Any fix needs a new held-out set; seeds 3-7 are now spent for evaluation.
+
+
+## dev31 package: insertion diagnosis, pre-lift grasp check, staged insertion (2026-11-12, evaluation-only)
+
+### Diagnosis (training seeds; dev30 traces of seeds 3-7 inspected for diagnosis only)
+I added per-link hand-tray contact logging and arm joints in the grasp phases (logging only). A training batch on new seeds
+15-24 with the dev29 settings found:
+- **The "fingers on the end edge" hypothesis is refuted as stated.**
+  - The first contact is the distal finger links on the **floor underside**, not the end wall.
+  - In the failing seeds it happens while the wrist is still 35-40 mm outboard of its target: t = 1.08 s into the
+    insertion, wrist y 307-309 mm, z −9 to −11 mm.
+  - In passing seeds it happens at t = 1.18-1.38 s at y 278-290 mm.
+  - FK of the logged joints with the 2.5 mm hand collision points confirms a ≤ 0.9 mm gap to the floor slab at that moment.
+  - With the 10 mm upward preload the fingertips friction-lock there, and the hand ends about 20 mm outboard (y 288 vs 268).
+- **Root cause: the IK branch picked at plan time.**
+  - Joint-space interpolation couples the rise and the inward motion differently per branch.
+  - Joint mode: bad branch left shoulder yaw 0.16 rad / wrist roll −1.56 rad, against 0.55 / −1.02 on the good branch.
+- **Left pre-grasp.** The point 20 mm out and 35 mm down is out of reach by 3-16 mm depending on stance (offline scan).
+- **Training seed 20.** The tray launched during the initial 2 s settle, before any robot motion: a setup transient whose
+  cause I have not identified.
+
+### Fix (chosen on training seeds 0-2 and 15-24 only)
+- **Staged insertion** (`--insertion staged`): move in at the low height first, where the fingertips are ≥ 13 mm below the
+  floor underside, then rise straight up. It is executed along a dense IK chain.
+- **IK branch rule:** the low-shoulder-yaw branch (|yaw| ≤ 0.8 rad) is required on the pre, the grasp and every path point,
+  with reach ≤ 2 mm.
+- **Per-arm pre options** (out/down mm): 20/18, then 15/15, 10/15, 10/12. The left arm on seeds 0, 1, 18 and 23 needs 15/15.
+- **Place plan:** unchanged. Staging it broke one unload in training.
+- **Training iterations:**
+  - 31b: right envelope too tight, high-yaw branch on 4 seeds;
+  - 31c: branch checked on the grasp only, and the place was staged;
+  - 31d: the branch was still unreachable on 4 seeds;
+  - 31e: final.
+
+### Pre-lift grasp check (always on)
+- **Check:** the measured wrist-in-tray position of each hand must be inside an envelope from **training** grasps only
+  (envelope v2: 8 staged training seeds, ±5 mm margin), and each hand's contact must be ≥ 1 N.
+- **Fail-closed:** a missing or non-finite value refuses.
+- **On refusal:** thumbs open, safe hold, **never lifted**. It counts as a failure.
+- **Sources:** the tray pose is privileged, standing in for perception.
+
+### Training result with the final code (train_fix31e, frozen evaluator)
+- **Grasp check:** 12/12 grasped seeds pass; seed 20 refused (the setup transient).
+- **Release 9/13. Full 5/13.**
+- **Spill** < 1 on 12/12 grasped seeds. Spill > 1 had been the signature of the bad grasp cluster.
+- **Release failures:**
+  - seed 0: hands still under the tray after the squat;
+  - seed 1: unload IK error 2.20 mm;
+  - seed 18: squat drift 10.1 mm.
+- **R5 failures:** seeds 19 (45.5 mm, after a 40 mm stop overshoot beyond the 25 mm arm shift), 21, 23 and 24.
+- **Placement decomposition:** x residual = FK-held bias +7.4 mm + lowering sway +6.2 mm (medians). Not addressed here.
+
+### Proposal, not run: pressure-relief safe hold
+In dev30, the aborted seeds held 4.7-12 N of hand pressure for 13 s, because the hold keeps the commanded pose that is
+inside the tray. The proposed relief:
+1. **Hold the arms in the torso frame** and release the thumbs first, which removes the lock without moving the tray.
+2. **Ramp the wrist target down the measured tray −z at ≤ 2 mm/s.** Stop at ≤ 1 N per hand or 10 mm of travel. Never move
+   laterally.
+   - Abort and freeze on rising contact (+0.5 N), tray motion > 0.5 mm, an IK error > 2 mm, or missing or stale data.
+3. **If lowering is refused** (joint limit or IK), reduce the arm PD stiffness to 50 % over 1 s at the held pose. That
+   cuts the stored force without commanding motion, and the tray-motion monitor stays active.
+
+None of this is run or enabled.
+
+### dev31 held-out batch
+Pre-registered in [PREREGISTRATION.md](assets/g1_tray/heldout_dev31/PREREGISTRATION.md) before the run: seeds 8-14, unchanged R0-R6, frozen evaluator v2, one batch, no retries. Results below.
