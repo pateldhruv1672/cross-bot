@@ -652,5 +652,9 @@ The simulator harness (`docs/assets/perception/outlet_v2/harness/`) wires this p
 - **Integrity rule** (`tools/perception/capture_integrity.py`, committed before any SAM 3 call or scoring on this capture). It is label-free and uses only the capture's own logs and timestamps.
   - A burst is void if it has fewer than 6 frames, or if a renderer GPU-memory error falls within its wall-clock window ± 2 s.
   - Void bursts are excluded from both selection and held-out scoring.
-- **Held-out: void and never scored.** Both held-out bursts are render-compromised or incomplete. Because they are never scored, a later held-out capture is not a retry after held-out scoring.
+- **Held-out: not scored.** Under the committed rule, `r26_e-12_az-30` is void (incomplete). `r26_e-4_az-30` passes: no error was logged in its window, since the error stream stopped at 07:17.
+  - Before any scoring I decided not to score run 1's held-out at all: one group can never reach ≥ 10 (inconclusive by construction), and the run was stopped.
+  - Run 1 is therefore used for training-only selection. The held-out evaluation stays unscored for a clean held-out capture.
+  - Correction: an earlier draft of this note called both held-out bursts compromised. Only the 4-frame burst is void.
+  - Frames 126 and 131 (void burst) were viewed for render integrity only.
 - **Harness defect seen:** almost every planned return home ended `home_tracking_failed` (joint error 0.6–3.8 rad) and was followed by an evaluation-only reset. The likely cause is that the home plan targets the home TCP *pose*, and cuRobo reaches it in a different IK branch, so the joint-space check fails. Resets are logged per viewpoint and are not deployment recovery evidence. No change was made in this run.
