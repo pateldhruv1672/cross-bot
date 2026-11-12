@@ -152,3 +152,103 @@ less observed hand settling); z +/-2 mm for the thumb lock (+/-10 mm for finger 
 +/-1 degree (each hand sits 0.268 m out, so 1 degree is 4.7 mm at the hand); x +/-20 mm provisional (finger support
 spans much more, but the arm IK workspace is x 0.18-0.30 m in torso). Only x currently fails. Next is a physics
 sensitivity sweep with injected offsets on the privileged pose.
+
+
+## Whole-tray view, grasp tolerances and one perceived pick/carry/place (dev21, dev22; 2026-11-12)
+
+Code: `tray_sim.py --view-x/--cups-visual/--grasp-offsets/--eval-gate`, scenario `place`; `tray_skill.check_grasp_observable`,
+prior-consistency and cup/mug merge; `tray_perception.mask_border`; geometry tool `tools/g1_tray_fov.py`. Both runs used this
+code as an uncommitted working tree on top of 23bb484; it was committed unchanged afterwards in the commit that adds this section.
+Visible Spark window, `run_tray_sim.sh` hard memory scope (19 and 20 GiB, no swap), one Isaac job at a time, slot `spark_isaac` held.
+
+### 1. Why dev20 saw the tray biased by 49-60 mm, and the fix (posture/standoff, not estimator tuning)
+
+The D435i is fixed on the torso; GR00T owns the waist, so the camera pitch is not commandable. Measured in simulation it sits
+54.3 degrees below horizontal while standing (URDF default posture 47.6 plus 6.7 degrees of forward lean). `tools/g1_tray_fov.py`
+projects the flat tray through that camera. At the grasp standoff (tray centre x = 0.30 m in torso_link) the near side reaches
+about 145 px below the 480 px image with either pitch, which is the dev20 truncation. The whole tray fits only with
+the tray centre at x = 0.40-0.525 m (measured lean) or 0.40-0.70 m (URDF pitch); 0.45 m keeps at least 55 px margin in both cases.
+The original spawn distance (0.60 m) cuts the far edge with the measured lean.
+
+New sequence (`--view-x 0.45`): walk to x = 0.45, stand 1.5 s, perceive; the view must have no partial axis and a tray mask that
+touches no image border, else the closed loop fails (`no_full_tray_view`). Walk on to x = 0.30 and perceive again: the near edge
+is now cut, so that axis is flagged partial. The estimator itself is unchanged: the whole-view pose, moved into the current
+torso frame by base odometry, is passed as its existing `prior`, which picks the observed far edge. `check_grasp_observable`
+(used by `plan_grasp` and the sim) accepts a partial axis only when a prior resolved it AND the estimate lies within 20 mm /
+2 degrees of that prior; without a prior, or when they disagree, the grasp is refused. Unit tests cover all three cases on a
+synthetic truncated view (`tests/test_tray_skill_contract.py`).
+
+Cups: the cylinder proxies now carry SimReady mug visuals (`--cups-visual mesh`: nvidia/simready-assets
+`dishware_mug_coffee_a01` for the mugs, PalatialSim `D00160` scaled to the espresso proxies; CC-BY-4.0, fetched by
+`tools/envs/fetch_assets.py --only mug_red,mug_white`, gitignored). Physics is the unchanged cylinder (hidden); the visual has its
+physics schemas removed. The cup prompts are now "cup" and "mug" with overlapping masks (IoU > 0.5) merged to one object.
+Resolution and crop were not changed: the whole cups are already 93-148 px wide.
+
+### 2. Grasp tolerances: physics sweep dev21 (privileged pose + injected offset)
+
+![Tolerance sweep, actual visible frames](assets/g1_tray/tol_sweep_dev21/inspection.jpg)
+
+Real frames from `runs/g1_tray/tol_sweep_dev21` (10 robots in one visible window, far camera; top: grasp/lift, bottom: end of
+the 10 s standing hold). The robots are small at this distance; the per-robot outcomes are in
+[summary.json](assets/g1_tray/tol_sweep_dev21/summary.json). One seed, one trial per offset, flat tray, stand scenario, cylinder cups.
+
+| grasp target offset (tray frame) | tray held 10 s | max tilt | spill proxy | note |
+|---|---|---|---|---|
+| none (baseline) | yes | 17.1 deg | 1.12 FAIL | same seed as dev20 (8.5 deg): hold tilt varies run to run |
+| x +25 mm | yes | 14.3 deg | 0.90 | hand slip 10 mm |
+| x -25 mm | yes | 9.4 deg | 0.66 | |
+| x +40 mm | yes | 19.0 deg | 1.08 FAIL | cup slid 23 mm |
+| x -40 mm | **dropped** | - | - | tray lost after the stand was removed |
+| y +5 / -5 / +10 mm | yes | 8.7 / 8.6 / 8.7 deg | 0.68 / 0.67 / 0.57 | |
+| yaw +2 / -2 deg | yes | 15.0 / 9.2 deg | 0.87 / 0.85 | |
+
+Hands never pushed the tray before the lift (displacement at most 1.5 mm, 0.6 degrees). Derived gate for a perceived grasp:
+|x| <= 20 mm, |y| <= 5 mm, |yaw| <= 1.5 degrees (inside the held range, single trials), |z| <= 2 mm (FK thumb-lock budget,
+not swept). The baseline itself failing the spill proxy shows that hold quality (the known right-hand-low roll) dominates over
+these offsets; that is a mechanics problem, not a perception one, and is not fixed here.
+
+### 3. One perceived pick, carry and place: dev22
+
+`--tray flat --scenario place --speed 0.15 --place-d 0.5 --seeds 1 --variants after --perceive closed --view-x 0.45
+--cups-visual mesh --eval-gate 0.02,0.005,0.002,1.5 --video --closeup --episode --max-sim 60`, MemAvailable about 32 GiB at start.
+
+![Actual head camera and visible sim frames](assets/g1_tray/perceived_place_dev22/inspection.jpg)
+
+Real frames from run perceived_place_dev22 (not generated). Top left: head D435i RGB at the view standoff, whole tray with two red
+mugs and two white mugs inside the image. Top right: head RGB at the grasp standoff, the near tray edge and the near cups cut by
+the image bottom. Middle and bottom: visible simulator, thumb lock on the grey pick stand; carrying toward the pale teal
+destination stand after the pick stand was removed; lowering onto it; tray resting on it with all four cups upright and the
+robot stepped back.
+
+Perception (SAM 3 + aligned depth, error against the privileged sim tray pose, [perception.json](assets/g1_tray/perceived_place_dev22/perception.json)):
+
+| sample | x / y / z error (mm) | yaw | cups on tray |
+|---|---|---|---|
+| view standoff, whole tray | +0.5 / +4.3 / +1.2 | 0.17 deg | 4 of 4 (8 cup/mug masks, scores 0.92-0.96) |
+| odometry-moved view at the grasp standoff (base moved 138 mm) | -0.3 / +5.1 / +1.2 | 0.24 deg | - |
+| grasp standoff, truncated, prior-seeded (used for the grasp) | -2.5 / -2.3 / 0.0 | -0.76 deg | 4 of 4 |
+| same frame without the prior (dev20 behaviour, logged only) | **+60.3** / -3.1 / 0.0 | - | - |
+
+At planning time (one tick later) the evaluation gate measured 3.5 / 4.5 / -0.2 mm and -0.35 degrees: inside the gate, with y
+close to its 5 mm limit. Monitoring frames during the carry are truncated and have no prior; their position errors (35-76 mm)
+are expected and unused, only tilt and cups are read from them. Median SAM 3 latency 1.1 s.
+
+Mechanics ([summary.json](assets/g1_tray/perceived_place_dev22/summary.json)):
+- Pick from the perceived pose: hands disturbed the tray 1.0 mm before the lift; held through the carry, hand slip 5.6 mm.
+- Carry 0.53 m in 4.2 s at 0.15 m/s: 4 of 4 cups upright, slide 3.0 mm, tray tilt up to 10.1 degrees, horizontal tray
+  acceleration p95 2.1 m/s2, **spill proxy 1.35: FAIL**.
+- Place: tray resting on the destination (bottom 0.0 mm above its top, tilt 0.0 degrees, still), 4 of 4 cups upright on it, hands
+  clear, robot standing. It ended **57.7 mm beyond the destination centre in x** (criterion 40 mm): **place FAIL**. The carry
+  stopped 13.9 mm past the target and the robot drifted further while settling. The destination pose and the lowering height are
+  privileged fixtures; the place target is not perceived.
+- Overall `success_after` 0/1 (spill proxy and place offset). The perceived grasp itself worked.
+
+Telemetry: one HAL v1 episode from settle to the end, 328 steps, `validate_episode` ok (warning: wall-clock step jitter up to 4 s
+while SAM 3 runs; sim time in `t_sensor`). Each step has head RGB, raw and aligned depth, camera pose, body q/qd, 22 Revo2
+joint positions, hand commands, joint position targets and feed-forward torques, measured projected joint forces, a sim IMU
+stand-in and the phase; `privileged_fields` lists pelvis, tray, cups and imu_sim. Episode files are on the Spark only
+([manifest](assets/g1_tray/perceived_place_dev22/episode_manifest.json)). This is a single diagnostic episode, not a dataset.
+
+Still not done or not verified: approach and carry targets remain privileged; base odometry is the sim torso pose; the place
+target is not perceived; one seed only; spill proxy fails during walking and in some standing holds; the hold roll is not
+fixed; no real sensor or robot was used. Do not start bulk collection.
