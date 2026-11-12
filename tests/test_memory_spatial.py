@@ -119,3 +119,24 @@ def test_negative_evidence_possibly_moved_then_confirmed():
     assert g.current("mug_1", "presence").obj == "confirmed" and g.poses["mug_1"].status == "confirmed"
     behind = S.ViewObservation("g1", "head_d435i", T0 + 90, "map", [5.75, 12.5, 1.3], S.R_to_quat(R), 87, 58, 4.0)
     assert g.ingest_view(behind)["possibly_moved"] == []                                 # object behind the camera
+
+
+
+def test_coffee_lab_layout_import_is_prior_knowledge_and_idempotent():
+    from crossbot.memory.layout import load_semantic_map
+    p = os.path.join(os.path.dirname(__file__), "..", "envs", "coffee_lab", "maps", "coffee_lab_semantic.json")
+    if not os.path.exists(p):
+        pytest.skip("coffee-lab semantic map not present")
+    g = MemoryGraph()
+    a = load_semantic_map(g, p)
+    assert all(f.source == "layout" and f.observer == "layout" for f in g.facts.values())
+    assert all(f.confidence < 1 for f in g.facts.values() if f.predicate != "part_of")       # placeholder layout: not certain
+    assert all(est.status == "layout" and est.n_obs == 0 for est in g.poses.values())          # priors, not observations
+    tp = g.current("tray_pickup", "located_in")
+    assert tp is not None and g.regions[tp.obj].contains(g.poses["tray_pickup"].position)    # located_in from coordinates
+    assert any(f.obj == "corridor" for f in g.facts_of("main_entrance", include_incoming=False, predicate="connects"))
+    b = load_semantic_map(g, p)
+    assert b["facts"] == a["facts"]                                                            # re-import changes nothing
+    o = obs(g.poses["mug_1"].position, T0, robot="xarm7_bimanual")                            # a real observation replaces the prior
+    g.ingest_observation(o)
+    assert g.poses["mug_1"].status == "confirmed" and g.poses["mug_1"].n_obs == 1

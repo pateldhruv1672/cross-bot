@@ -1,6 +1,12 @@
 """Memory-retrieval benchmark runner.
 
     python -m crossbot.bench.run --config configs/bench/default.yaml --out results/bench
+    python -m crossbot.bench.run --config configs/bench/heldout.yaml --store ~/.config/crossbot/neo4j-test.env \
+        --retrievers bm25,dense,hybrid,temporal,graphrag,n4j_bm25,n4j_dense,n4j_hybrid,n4j_hybrid_rrf,n4j_temporal,n4j_graphrag
+
+With --store, every world is imported into Neo4j (namespace bench:<world>, wiped before and after; only bench:* can be
+wiped, so use the disposable test container) and the memory graph is then RE-LOADED FROM NEO4J: all retrievers, the
+in-process reference ones included, run on the stored data. Gold fact ids are preserved by the import.
 
 For every world (seed, duration, distractors) it simulates the lab, builds the memory graph, generates queries with
 gold facts, indexes the graph with each retriever, and records per-query metrics and latency. Outputs per run:
@@ -29,7 +35,7 @@ def env_info():
     except Exception:
         sha = ""
     return {"git": sha, "python": sys.version.split()[0], "host": platform.node(), "machine": platform.machine(), "pythonhashseed": os.environ.get("PYTHONHASHSEED"),
-            "packages": {p: _ver(p) for p in ("numpy", "fastembed", "networkx", "langgraph")}, "time": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+            "packages": {p: _ver(p) for p in ("numpy", "fastembed", "networkx", "langgraph", "neo4j", "neo4j-graphrag")}, "time": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
 
 
 def run(cfg: dict, out_dir: str) -> dict:
@@ -43,6 +49,13 @@ def run(cfg: dict, out_dir: str) -> dict:
         pp = cfg["paraphrases"] if os.path.isabs(cfg["paraphrases"]) else os.path.join(cfg.get("_root", "."), cfg["paraphrases"])
         para = json.load(open(pp))["worlds"]
     rows = []
+    store = None
+    if cfg.get("store"):
+        from ..memory.store_neo4j import Neo4jStore
+        from ..memory.graph import MemoryGraph
+        store = Neo4jStore.from_env(os.path.expanduser(cfg["store"])); store.ensure_schema()
+        info = store.run("CALL dbms.components() YIELD name, versions, edition RETURN name, versions[0] AS v, edition")
+        json.dump({**env_info(), "neo4j_server": info, "neo4j_uri": store.uri}, open(os.path.join(d, "env.json"), "w"), indent=1)
     pq = open(os.path.join(d, "per_query.jsonl"), "w")
     for w in cfg["worlds"]:
         t0 = time.time()
@@ -50,6 +63,14 @@ def run(cfg: dict, out_dir: str) -> dict:
         g = world.run(); qs = world.queries(per_type=cfg.get("queries_per_type", 20), seed=w["seed"])
         wkey = f"s{w['seed']}_m{w['minutes']}_d{w['distractors']}"
         print(f"[world {wkey}] entities={len(g.entities)} facts={len(g.facts)} queries={len(qs)} built in {time.time() - t0:.1f}s", flush=True)
+        if store is not None:
+            ns = f"bench:{wkey}"; store.wipe_namespace(ns)
+            ti = time.time(); store.import_graph(g, ns); t_imp = time.time() - ti
+            g2 = MemoryGraph(store, ns)
+            if set(g2.facts) != set(g.facts) or any(g2.facts[f].valid_to != g.facts[f].valid_to for f in g.facts):
+                raise RuntimeError("Neo4j round trip changed the memory graph")
+            print(f"   imported into Neo4j ns={ns} in {t_imp:.1f}s; reloaded {len(g2.facts)} facts from Neo4j", flush=True)
+            g = g2
         for rname in cfg["retrievers"]:
             r = REGISTRY[rname]()
             ti = time.time(); r.index(g); t_index = time.time() - ti
@@ -64,6 +85,8 @@ def run(cfg: dict, out_dir: str) -> dict:
                        "gold": q.gold, "accept": q.accept, "versions": q.versions, "top": ranked[:kmax], "index_s": t_index, **m}
                 pq.write(json.dumps(rec) + "\n"); rows.append(rec)
             print(f"   {rname:20s} index {t_index:6.2f}s", flush=True)
+        if store is not None:
+            store.wipe_namespace(f"bench:{wkey}")
     pq.close()
     try:
         from ..retrieval.retrievers import _EMBEDDER
@@ -95,9 +118,18 @@ def run(cfg: dict, out_dir: str) -> dict:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", required=True); ap.add_argument("--out", default="results/bench")
+    ap.add_argument("--store", help="Neo4j env file (disposable test container): import each world and run on the stored graph")
+    ap.add_argument("--retrievers", help="comma-separated override of the config's retriever list (worlds and queries unchanged)")
+    ap.add_argument("--name", help="run-name suffix")
     a = ap.parse_args()
     import yaml
     cfg = yaml.safe_load(open(a.config)); cfg["_root"] = os.path.abspath(os.path.join(os.path.dirname(a.config), "..", ".."))
+    if a.store:
+        cfg["store"] = a.store
+    if a.retrievers:
+        cfg["retrievers"] = a.retrievers.split(",")
+    if a.name:
+        cfg["name"] = cfg.get("name", "bench") + "_" + a.name
     run(cfg, a.out)
 
 

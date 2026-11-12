@@ -70,8 +70,8 @@ class Neo4jStore:
     def close(self):
         self.driver.close()
 
-    def run(self, q: str, **p) -> List[Dict[str, Any]]:
-        recs, _, _ = self.driver.execute_query(q, p, database_=self.db)
+    def run(self, cypher: str, **p) -> List[Dict[str, Any]]:
+        recs, _, _ = self.driver.execute_query(cypher, p, database_=self.db)
         return [r.data() for r in recs]
 
     def _write(self, fn, *a):

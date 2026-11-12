@@ -261,7 +261,7 @@ class MemoryGraph:
         self.regions[id] = r
         if self.store is not None:
             self.store.set_region(self.ns, id, r, source)
-        if parent:
+        if parent and not any(f.valid_to is None and f.obj == parent for f in self.facts_of(id, include_incoming=False, predicate="part_of")):
             self.assert_fact(id, "part_of", parent, t, observer=source, source=source, confidence=1.0)
         return e
 
