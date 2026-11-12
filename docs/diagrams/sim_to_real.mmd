@@ -1,0 +1,37 @@
+%%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 22, "rankSpacing": 46}}}%%
+flowchart TB
+  classDef done fill:#dcfce7,stroke:#15803d,color:#14532d
+  classDef part fill:#fef3c7,stroke:#b45309,color:#78350f
+  classDef todo fill:#f4f4f5,stroke:#a1a1aa,color:#3f3f46,stroke-dasharray:4 3
+  subgraph SH["Shared by twin and real (same code)"]
+    direction LR
+    P["policy / LangGraph agent"]:::done --> RU["runner: shadow or execute"]:::done --> SF["safety filter: limits, step,<br/>workspace, separation,<br/>watchdogs, latches"]:::done --> EW["episode format v1<br/>+ validator"]:::done
+  end
+  subgraph TW["Twin backend (RTX laptop, Isaac Sim 6)"]
+    direction LR
+    T1["xArm twin + 3 D435i model"]:::done --> T2["sim_node: still own loop<br/>and v0 recorder"]:::part --> T3["wire in shared safety filter,<br/>v1 writer, twin Bench adapter"]:::todo
+  end
+  subgraph RL["Real backend (lab bench)"]
+    direction LR
+    R1["2 x xArm-7 via xArm SDK<br/>servo_j, motion double-gated<br/>(written, untested)"]:::part --> R2["3 x D435i via pyrealsense2<br/>raw + aligned depth<br/>(written, untested)"]:::part --> R3["read-only bench probe;<br/>confirm third camera serial"]:::todo
+  end
+  subgraph CAL["Calibration and real-to-sim"]
+    direction LR
+    C1["ChArUco hand-eye (wrist),<br/>eye-to-hand (bird),<br/>verified on synthetic data"]:::done --> C2["calibration file"]:::todo --> C3["twin overlay: measured arm bases<br/>and camera poses (USD-verified)"]:::done
+  end
+  subgraph GAP["Closing the gap"]
+    direction LR
+    G1["system identification:<br/>delay + response per joint"]:::done --> G2["gap metrics: depth, image,<br/>timing, image/state skew"]:::done --> G3["randomization ranges<br/>from measurements"]:::todo
+  end
+  subgraph DEP["Data and deployment ladder"]
+    direction LR
+    D1["twin demos (randomized)<br/>+ real teleop demos, same format"]:::todo --> D2["train: twin / real / co-train"]:::todo --> D3["twin eval -> real shadow mode<br/>-> guarded execute -> paired eval"]:::todo
+  end
+  O["G1 and Go2: Unitree SDK2 / unitree_ros2 backends,<br/>go2_ros Nav2 on the real Go2"]:::todo
+  SH --> TW
+  SH --> RL
+  RL --> CAL --> TW
+  TW --> GAP
+  RL --> GAP
+  GAP --> DEP
+  DEP --> O
