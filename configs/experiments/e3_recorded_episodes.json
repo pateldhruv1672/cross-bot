@@ -1,0 +1,58 @@
+{
+ "schema": "crossbot-e3/recorded-plan-v1",
+ "root": "~/Dhruv/data/multitable",
+ "stride": 6,
+ "concepts": [
+  "paper cup",
+  "cup lid"
+ ],
+ "container_concepts": [
+  "paper cup"
+ ],
+ "min_score": 0.4,
+ "camsets": [
+  "all",
+  "wrist_only"
+ ],
+ "gt": [
+  {
+   "gid": "cup",
+   "key": "object_pose",
+   "concept": "paper cup",
+   "ref_height_m": 0.05
+  },
+  {
+   "gid": "lid",
+   "key": "lid",
+   "concept": "cup lid",
+   "ref_height_m": 0.1
+  }
+ ],
+ "splits": {
+  "dev": [
+   "run_v4/batch_003/t0__cup_place__table_to_spout__7048__a0",
+   "run_v4/batch_003/t2__cup_place__handover_to_tray__7050__a0",
+   "run_v4/batch_004/t1__cup_place__table_to_spout__7065__a0",
+   "run_v4/batch_001/t0__cup_place__handover_to_tray__7016__a0"
+  ],
+  "heldout": [
+   "run_v5_right/batch_001/t0__cup_place__handover_to_tray__8016__a0",
+   "run_v5_right/batch_001/t7__cup_place__table_to_spout__8023__a0",
+   "run_v5_right/batch_004/t3__cup_place__handover_to_tray__8067__a0",
+   "run_v5_right/batch_005/t2__cup_place__table_to_spout__8082__a0",
+   "run_v5_right/batch_005/t4__cup_place__handover_to_tray__8084__a0",
+   "run_v5_right/batch_006/t3__cup_place__table_to_spout__8099__a0",
+   "run_v5_right/batch_006/t5__cup_place__handover_to_tray__8101__a0",
+   "run_v5_right/batch_007/t6__cup_place__handover_to_tray__8118__a0",
+   "run_v5_right/batch_008/t5__cup_place__table_to_spout__8133__a0",
+   "run_v5_right/batch_008/t7__cup_place__handover_to_tray__8135__a0",
+   "run_v6_left/batch_006/t3__cup_place__table_to_spout__7099__a0",
+   "run_v6_left/batch_007/t4__cup_place__table_to_spout__7116__a0",
+   "run_v6_left/batch_007/t6__cup_place__handover_to_tray__7118__a0",
+   "run_v6_left/batch_008/t5__cup_place__table_to_spout__7133__a0",
+   "run_v6_left/batch_008/t7__cup_place__handover_to_tray__7135__a0"
+  ]
+ },
+ "concept_note": "Fixed on dev (run_v4) before any held-out frame was segmented: 'serving tray' never fired on the wooden tray in dev frames and no tray is scored, so it was dropped (SAM 3 prompts are independent, so this does not change cup/lid detections). 'cup lid' also fires on the open cup seen top-down from the wrist camera (dev); kept, reported as a detector limitation.",
+ "stride_note": "Stride 6 (2.5 Hz of the 15 Hz recording) fixed on dev: the shared SAM 3 server measured ~2-3 s per frame under current Spark load, so stride 3 would take >2 h for the held-out set."
+}

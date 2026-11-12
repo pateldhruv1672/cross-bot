@@ -8,6 +8,10 @@
 * crossbot/hal episodes (sim_bridge/datasets/raw/<ep>): frames/<i>.npz with <cam>_rgb / <cam>_aligned_mm,
   steps.jsonl T_world_cam[cam]["color"]; sim_node.py stores the RENDER-TIME pose (HIST[-1-render_lag]), so the pose
   stamp equals the capture stamp.
+* crossbot-episode/v1 datagen episodes (multitable collector, ~/Dhruv/data/multitable/<run>/batch_*/<episode>):
+  frames/<i>.npz with <cam>_rgb / <cam>_aligned_mm, steps.jsonl T_world_cam[cam] (colour optical frame at t_sim),
+  meta.json cameras[cam].K_color. object_pose / lid pose in steps.jsonl are simulator truth and are NOT read here
+  (tools/experiments/e3_recorded.py reads them for scoring only).
 truth.png / simulator object poses are deliberately not read here (tools/perception/eval_recorded.py only)."""
 from __future__ import annotations
 
@@ -116,4 +120,38 @@ def iter_hal_frames(ep_dir: str, cams=("left_wrist", "right_wrist", "bird_eye"),
                                          "rgb_path": p + f"::{c}_rgb", "depth_path": p + f"::{c}_aligned_mm",
                                          "pose_source": "render-time pose (sim_node HIST[-1-render_lag])", "git": meta.get("git"),
                                          "wall": s.get("wall_time")}))
+        yield out
+
+
+def iter_episode_frames(ep_dir: str, cams=("left_wrist", "right_wrist", "bird_eye"), stride: int = 1,
+                        depth_model: Optional[DepthModel] = None, robot_id: str = "xarm_bimanual",
+                        pose_sigma_m: float = 0.002) -> Iterator[List[RGBDFrame]]:
+    """crossbot-episode/v1 (datagen multitable collector). Yields, per kept step, the frames of all cams (one capture
+    instant, stamp = t_sim). Only sensor data and camera poses are read; simulator object poses are not."""
+    meta = json.load(open(os.path.join(ep_dir, "meta.json"), encoding="utf-8"))
+    with open(os.path.join(ep_dir, "steps.jsonl"), encoding="utf-8") as f:
+        steps = [json.loads(l) for l in f if l.strip()]
+    for s in steps:
+        i = int(s["i"])
+        if i % stride or not s.get("T_world_cam"):
+            continue
+        p = os.path.join(ep_dir, "frames", f"{i:06d}.npz")
+        if not os.path.exists(p):
+            continue
+        z = np.load(p)
+        out = []
+        for c in cams:
+            if f"{c}_rgb" not in z.files or c not in s["T_world_cam"]:
+                continue
+            W, H = meta["cameras"][c]["size"]
+            K = CameraIntrinsics.from_dict(meta["cameras"][c]["K_color"], W, H)
+            depth = z[f"{c}_aligned_mm"].astype(np.float32) / 1000.0 if f"{c}_aligned_mm" in z.files else None
+            t = float(s["t_sim"])
+            out.append(RGBDFrame(robot_id=robot_id, sensor_id=c, stamp_s=t, clock="sim", rgb=z[f"{c}_rgb"], depth_m=depth,
+                                 intrinsics=K, T_map_optical=np.asarray(s["T_world_cam"][c], float), pose_stamp_s=t,
+                                 map_frame="world", optical_frame=f"{c}_color_optical_frame", depth_stamp_s=t,
+                                 depth_model=depth_model or DepthModel(), pose_sigma_m=pose_sigma_m,
+                                 source={"kind": "crossbot-episode/v1", "episode": meta.get("episode"), "idx": i,
+                                         "rgb_path": p + f"::{c}_rgb", "depth_path": p + f"::{c}_aligned_mm",
+                                         "pose_source": "T_world_cam at t_sim (collector)", "wall": s.get("t_wall")}))
         yield out

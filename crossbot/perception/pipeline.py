@@ -76,6 +76,7 @@ class PerceptionPipeline:
         except FrameRejected as e:
             self.rejected.append({"frame": frame.key, "reason": str(e)})
             return {"frame": frame.key, "rejected": str(e), "observations": [], "associations": []}
+        self.assoc.begin_frame(frame.stamp_s)     # stateless baseline (S6) forgets previous instants; persistent: no-op
         if detections is None:
             if self.seg is None:
                 raise ValueError("no segmenter and no detections")
