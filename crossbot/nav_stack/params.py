@@ -25,14 +25,17 @@ BASE = "base_footprint"
 SLAM_TF_POSTDATE_S = 0.5
 # live6: map->odom froze at 60.50 while the controller asked for 60.52 .. 61.36. In slam_toolbox 2.8.4 (jazzy) the
 # published map->odom stamp is the last RECEIVED scan's stamp + transform_timeout (async laserCallback stores the header
-# before any movement check, so this is not a minimum-travel deadlock); scans stopped reaching slam_toolbox for
-# >= 0.86 sim s over the relayed laptop link. restamp_tf stamps the (slowly varying) map->odom correction with
-# now + transform_timeout instead, so Nav2 is not starved by scan gaps; mission.py reports the scan gaps it hides.
+# before any movement check, so this is not a minimum-travel deadlock); no scan reached slam_toolbox's callback for
+# >= 0.86 sim s. restamp_tf (stamp now + timeout) would hide such a gap and let Nav2 use a stale correction as if it
+# were fresh, so it stays OFF: a frozen map->odom is the honest signal, and scan_guard turns it into a controlled stop.
+SLAM_RESTAMP_TF = False
 CONTROL_TF_TOLERANCE_S = 0.3
-# restamp_tf keeps map->odom fresh even when no scan arrives, so it would hide a scan dropout (live6: >= 0.86 sim s).
-# Fail-safe: Nav2's collision_monitor sits between the velocity smoother and the robot and publishes zero velocity
-# while /scan is older than this (stamp age against the node clock, so gaps AND lag count). Equals the SLAM post-date.
+# Fail-safe (crossbot/nav_stack/scan_guard.py): while /scan OR slam_toolbox's input is older than this (stamp age against
+# the node clock, so gaps AND latency count), Nav2's collision_monitor (last stage before the robot) publishes zero
+# velocity (its /scan source and the guard's heartbeat source both time out) and the guard cancels every active Nav2
+# goal. Equals the SLAM post-date, so the guard trips no later than Nav2's own TF lookups would fail.
 SCAN_STALE_STOP_S = 0.5
+GUARD_RESUME_AFTER_S = 1.0  # continuous freshness before scan_guard reports "ok" again (mission runners may resend)
 # lifecycle-managed Nav2 servers (launch_desc / shared_launch)
 NAV2_NODES = ["controller_server", "smoother_server", "planner_server", "behavior_server", "velocity_smoother", "collision_monitor",
               "bt_navigator", "waypoint_follower"]
@@ -72,7 +75,7 @@ def slam(p: Dict[str, Any], mode: str) -> Dict[str, Any]:
         "odom_frame": "odom", "map_frame": "map", "base_frame": BASE, "scan_topic": "/scan", "mode": mode,
         "debug_logging": False, "throttle_scans": 1, "transform_publish_period": 0.02, "map_update_interval": 2.0,
         "resolution": 0.05, "min_laser_range": float(p["scan"]["range_min"]), "max_laser_range": float(p["scan"]["range_max"]),
-        "minimum_time_interval": 0.2, "transform_timeout": SLAM_TF_POSTDATE_S, "restamp_tf": True, "tf_buffer_duration": 30.0, "stack_size_to_use": 40000000,
+        "minimum_time_interval": 0.2, "transform_timeout": SLAM_TF_POSTDATE_S, "restamp_tf": SLAM_RESTAMP_TF, "tf_buffer_duration": 30.0, "stack_size_to_use": 40000000,
         "enable_interactive_mode": False, "use_scan_matching": True, "use_scan_barycenter": True,
         "minimum_travel_distance": 0.25, "minimum_travel_heading": 0.25, "scan_buffer_size": 10,
         "scan_buffer_maximum_scan_distance": 10.0, "link_match_minimum_response_fine": 0.1, "link_scan_maximum_distance": 1.5,
@@ -221,7 +224,7 @@ def nav2(p: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _collision_monitor(p: Dict[str, Any]) -> Dict[str, Any]:
-    """Stop-on-stale-scan guard (and a footprint-sized stop zone). cmd_vel_smoothed -> collision_monitor -> cmd_vel."""
+    """Stop-on-stale-input guard (and a footprint-sized stop zone). cmd_vel_smoothed -> collision_monitor -> cmd_vel."""
     margin = 0.05
     if "footprint" in p:
         fp = [[round(x + (margin if x > 0 else -margin), 3), round(y + (margin if y > 0 else -margin), 3)] for x, y in p["footprint"]]
@@ -233,8 +236,20 @@ def _collision_monitor(p: Dict[str, Any]) -> Dict[str, Any]:
             "source_timeout": SCAN_STALE_STOP_S, "base_shift_correction": True, "stop_pub_timeout": 2.0,
             "polygons": ["FootprintStop"],
             "FootprintStop": {**zone, "action_type": "stop", "min_points": 3, "visualize": False, "enabled": True},
-            "observation_sources": ["scan"],
-            "scan": {"type": "scan", "topic": "/scan", "source_timeout": SCAN_STALE_STOP_S, "enabled": True}}
+            "observation_sources": ["scan", "slam_alive"],
+            "scan": {"type": "scan", "topic": "/scan", "source_timeout": SCAN_STALE_STOP_S, "enabled": True},
+            # scan_guard heartbeat (sensor_msgs/Range, one point 50 m away): stamped with the older of the newest /scan and
+            # the newest scan slam_toolbox took; stale or missing (guard dead) -> "invalid source" -> STOP
+            "slam_alive": {"type": "range", "topic": "scan_guard/heartbeat", "source_timeout": SCAN_STALE_STOP_S,
+                           "obstacles_angle": 0.5, "enabled": True}}
+
+
+def scan_guard(robot_prefix: str = "") -> Dict[str, Any]:
+    """Parameters of crossbot.nav_stack.scan_guard (not a lifecycle node; started by launch_desc / shared_launch)."""
+    pre = f"{robot_prefix}/" if robot_prefix else ""
+    return {"stale_after_s": SCAN_STALE_STOP_S, "resume_after_s": GUARD_RESUME_AFTER_S,
+            "slam_transform_timeout_s": SLAM_TF_POSTDATE_S, "scan_topic": f"/{pre}scan",
+            "map_frame": f"{pre}map", "odom_frame": f"{pre}odom", "base_frame": f"{pre}{BASE}", "rate_hz": 20.0}
 
 
 class _NoAliasDumper(yaml.SafeDumper):

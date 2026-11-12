@@ -18,7 +18,23 @@ from lifecycle_msgs.msg import Transition
 
 from .profiles import REPO, profile
 
-from .params import NAV2_NODES  # noqa: E402  (single definition, importable without ROS)
+from .params import NAV2_NODES, scan_guard as scan_guard_params  # noqa: E402  (single definition, importable without ROS)
+
+
+def scan_guard_process(sim_time: bool, prefix: str = "", namespace: str = "", event_log: str = ""):
+    """crossbot.nav_stack.scan_guard: stop (collision_monitor heartbeat) + cancel goals while /scan or SLAM input is stale."""
+    from launch.actions import ExecuteProcess
+    prm = dict(scan_guard_params(prefix), use_sim_time=sim_time, event_log=event_log)
+    cmd = ["/usr/bin/python3", "-m", "crossbot.nav_stack.scan_guard", "--ros-args", "-r", "__node:=scan_guard"]
+    if namespace:
+        cmd += ["-r", f"__ns:=/{namespace}"]
+    for k, v in prm.items():
+        if v == "":
+            continue                      # rcl rejects an empty override ("-p event_log:=")
+        cmd += ["-p", f"{k}:={str(v).lower() if isinstance(v, bool) else v}"]
+    pp = str(REPO) + (os.pathsep + os.environ["PYTHONPATH"] if os.environ.get("PYTHONPATH") else "")
+    return ExecuteProcess(cmd=cmd, name=f"scan_guard{'_' + namespace if namespace else ''}", output="log",
+                          additional_env={"PYTHONPATH": pp})
 
 
 def _bool(s: str) -> bool:
@@ -94,6 +110,8 @@ def _setup(context, robot: str):
             # last stage before the robot: zero velocity while /scan is stale (params.SCAN_STALE_STOP_S)
             Node(package="nav2_collision_monitor", executable="collision_monitor", name="collision_monitor", output="log",
                  parameters=[nav, common], remappings=[("cmd_vel", topics["cmd_vel"])]),
+            # heartbeat source of collision_monitor + goal cancellation while /scan or slam_toolbox's input is stale
+            scan_guard_process(sim_time, event_log=g("guard_event_log")),
             # started after the servers have been discovered: under DDS load (20k-point clouds, RViz) an early
             # change_state call to a just-started server once lost its response and aborted the whole bring-up
             TimerAction(period=float(g("lifecycle_delay")), actions=[
@@ -144,6 +162,7 @@ def generate(robot: str) -> LaunchDescription:
         ("start_yaw", "0.0", "Test world start yaw [rad]."),
         ("real_time_factor", "1.0", "Test world speed relative to wall time."),
         ("cloud_dropout", "", "Test world only: 't0,duration' sim seconds without lidar clouds (fail-safe test)."),
+        ("guard_event_log", "", "scan_guard: append its stale/recovered/cancel events (JSON lines) to this file."),
         ("lifecycle_delay", "5.0", "Seconds before the Nav2 lifecycle manager starts bringing the servers up."),
     ]
     ld = [DeclareLaunchArgument(n, default_value=d, description=h) for n, d, h in args]

@@ -35,6 +35,10 @@ def main(argv=None):
                     help="readiness gate: occupied cells /map must have before goals are sent (a robot facing a wall legitimately "
                          "sees little until it moves, so keep this low; the global-costmap check below is the real gate)")
     ap.add_argument("--ready-timeout", type=float, default=60.0, help="wall-clock limit for the readiness gate [s]")
+    ap.add_argument("--guard-resends", type=int, default=3,
+                    help="after scan_guard cancels the mission (stale /scan or SLAM input), wait until it reports ok again and "
+                         "resend the remaining waypoints, at most this many times (0 = the cancel ends the mission)")
+    ap.add_argument("--guard-wait", type=float, default=120.0, help="wall-clock limit to wait for scan_guard 'ok' after a cancel [s]")
     ap.add_argument("--score-map", choices=["test_world", "none"], default="test_world",
                     help="score /map against the test world's geometry (meaningless in Isaac or on a robot: use none)")
     a = ap.parse_args(argv)
@@ -48,7 +52,7 @@ def main(argv=None):
     from nav_msgs.msg import Odometry, OccupancyGrid
     from sensor_msgs.msg import LaserScan
     from rclpy.qos import qos_profile_sensor_data
-    from std_msgs.msg import Int32
+    from std_msgs.msg import Int32, String
     from nav2_simple_commander.robot_navigator import BasicNavigator, TaskResult
     import tf2_ros
 
@@ -68,6 +72,15 @@ def main(argv=None):
     nav.create_subscription(OccupancyGrid, "/map", lambda m: grid.update(msg=m),
                             QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE))
     nav.create_subscription(OccupancyGrid, "/global_costmap/costmap", lambda m: grid.update(costmap=m), 1)
+    guard = {"last": None, "transitions": [], "cancels_seen": 0}
+
+    def on_guard(m):
+        d = json.loads(m.data)
+        guard["last"] = d
+        if d.get("transition"):
+            guard["transitions"].append({k: d.get(k) for k in ("t", "transition", "scan_age_s", "slam_age_s", "reason")})
+    nav.create_subscription(String, "/scan_guard/state", on_guard,
+                            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE))
     tfb = tf2_ros.Buffer(cache_time=Duration(seconds=30))
     tf2_ros.TransformListener(tfb, nav)
 
@@ -127,26 +140,45 @@ def main(argv=None):
         poses.append(ps)
     n_gt0 = len(gt)
     t_sim0 = gt[-1][0] if gt else None
-    nav.followWaypoints(poses)
-    progress, est_log = [], []
-    while not nav.isTaskComplete():
-        e = slam_pose()
-        if e is not None and gt:
-            ew = map_to_world(e, origin)
-            est_log.append((gt[-1][0], gt[-1][1], gt[-1][2], gt[-1][3], ew[0], ew[1], ew[2]))
-        fb = nav.getFeedback()
-        if fb is not None and (not progress or progress[-1] != fb.current_waypoint):
-            progress.append(fb.current_waypoint)
-        if time.time() - t_wall0 > a.timeout:
-            nav.cancelTask()
+    progress, est_log, missed, resends = [], [], [], []
+    start_idx, status = 0, None
+
+    def guard_ok():
+        return (guard["last"] or {}).get("state") == "ok"
+    while True:
+        nav.followWaypoints(poses[start_idx:])
+        current = 0
+        while not nav.isTaskComplete():
+            e = slam_pose()
+            if e is not None and gt:
+                ew = map_to_world(e, origin)
+                est_log.append((gt[-1][0], gt[-1][1], gt[-1][2], gt[-1][3], ew[0], ew[1], ew[2]))
+            fb = nav.getFeedback()
+            if fb is not None:
+                current = int(fb.current_waypoint)
+                if not progress or progress[-1] != start_idx + current:
+                    progress.append(start_idx + current)
+            if time.time() - t_wall0 > a.timeout:
+                nav.cancelTask()
+                break
+        status = nav.getResult()
+        try:
+            res = nav.result_future.result().result
+            missed += [start_idx + int(m.index) for m in getattr(res, "missed_waypoints", [])]
+        except Exception:
+            pass
+        guard_cancel = status == TaskResult.CANCELED and not guard_ok() and time.time() - t_wall0 <= a.timeout
+        if not guard_cancel or len(resends) >= a.guard_resends:
             break
-    status = nav.getResult()
-    missed = []
-    try:
-        res = nav.result_future.result().result
-        missed = [int(m.index) for m in getattr(res, "missed_waypoints", [])]
-    except Exception:
-        pass
+        # scan_guard cancelled the mission: wait (bounded) for verified-fresh inputs, then resend what is left
+        t_w = time.time()
+        while not guard_ok() and time.time() - t_w < a.guard_wait and time.time() - t_wall0 < a.timeout:
+            spin(0.2)
+        resends.append({"from_waypoint": start_idx + current, "guard_wait_wall_s": round(time.time() - t_w, 1),
+                        "guard_ok": guard_ok(), "sim_t": gt[-1][0] if gt else None})
+        if not guard_ok():
+            break
+        start_idx += current
     spin(1.0)
     # Never substitute a pre-goal sample if the evaluation stream stopped.
     run = np.asarray(gt[n_gt0:], dtype=float).reshape((-1, 4))
@@ -163,6 +195,8 @@ def main(argv=None):
         "sim_time_s": round(float(final[0] - t_sim0), 2) if t_sim0 is not None and final is not None else None,
         "wall_time_s": round(time.time() - t_wall0, 1),
         "scan_stream": scan_stream_stats([x[0] for x in scans if x[0] >= (t_sim0 or 0)], [x[1] for x in scans if x[0] >= (t_sim0 or 0)]),
+        "scan_guard": {"final": guard["last"], "transitions": guard["transitions"], "mission_resends": resends,
+                       "note": "stale /scan or SLAM input -> collision_monitor stop + goal cancel; resend only after state ok"},
         "map_occupied_cells_at_start": cells0,
         "ready_wait_s": ready_wait,
         "slam_pose_error_start_m": round(pose0_err, 3) if pose0_err is not None else None,

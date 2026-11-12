@@ -175,7 +175,8 @@ collision_monitor:
     polygons: [FootprintStop]
     FootprintStop: {type: polygon, points: '[[0.4, 0.205], [0.4, -0.205], [-0.4, -0.205], [-0.4, 0.205]]', action_type: stop, min_points: 3, visualize: false,
       enabled: true}
-    observation_sources: [scan]
+    observation_sources: [scan, slam_alive]
     scan: {type: scan, topic: /scan, source_timeout: 0.5, enabled: true}
+    slam_alive: {type: range, topic: scan_guard/heartbeat, source_timeout: 0.5, obstacles_angle: 0.5, enabled: true}
 map_saver:
   ros__parameters: {save_map_timeout: 5.0, free_thresh_default: 0.25, occupied_thresh_default: 0.65, map_subscribe_transient_local: true}

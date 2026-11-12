@@ -13,7 +13,7 @@ from launch_ros.event_handlers import OnStateTransition
 from launch_ros.events.lifecycle import ChangeState
 from lifecycle_msgs.msg import Transition
 from .shared import merge_params, slam_params, navigation_params, start_pose
-from .launch_desc import NAV2_NODES, _static_tf
+from .launch_desc import NAV2_NODES, _static_tf, scan_guard_process
 
 def setup(context):
     g = lambda k: LaunchConfiguration(k).perform(context)
@@ -46,6 +46,7 @@ def setup(context):
             if name=="velocity_smoother": remap=[("cmd_vel","cmd_vel_nav")]  # -> <r>/cmd_vel_smoothed -> collision_monitor -> <r>/cmd_vel
             acts.append(Node(package=pkg,executable=name,name=name,namespace=r,
                               parameters=[path],remappings=remap,output="log"))
+        acts.append(scan_guard_process(sim, prefix=r, namespace=r))   # /<r>/scan_guard/{heartbeat,state}
         acts.append(TimerAction(period=5.,actions=[Node(package="nav2_lifecycle_manager",executable="lifecycle_manager",
                      name="lifecycle_manager_navigation",namespace=r,parameters=[dict(use_sim_time=sim,autostart=True,
                      node_names=NAV2_NODES,bond_timeout=4.)],output="log")]))
