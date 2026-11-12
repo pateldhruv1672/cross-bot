@@ -1,0 +1,50 @@
+# G1 tray carry (issue #5): status and evidence
+
+**Status: in progress. The grasp holds a loaded tray while standing still (1 trial). Walking, turns, the coffee-lab route and pushes are not tested yet; there are no success rates over seeds.**
+
+Code: `crossbot/robots/g1/tray.py` (grasp geometry, tray-level target, prioritised arm IK, payload torques, command shaper), `crossbot/robots/g1/tray_sim.py` (visible Isaac Sim 6.0.1 trials), `crossbot/robots/g1/carry_route.py` (coffee-lab route), carry mode in `crossbot/robots/g1/wbc.py`.
+
+## Grasp: hold the tray from below, lock it with the thumbs
+
+Requested by the user on 2026-11-12 with a reference photo: hands at the two short ends, fingers under the tray, thumbs on top of the rim. How this maps onto the BrainCo Revo2 (geometry from the URDF meshes, `TrayCarry.nominal_grasp`):
+
+- **Palm up** under each short end, wrist 21 mm below the tray floor and 0.268 m out from the tray centre line.
+- **Fingers** point inward and forward (55° from the inward axis) and stay almost straight, 1 to 3 mm under the floor. They carry the tray from below; curling them would push them up into the floor.
+- **Thumb** first rotates up outside the end wall (`thumb_rot` 0.95, flex 0), then flexes towards the rim (`thumb_flex` 0.4) and presses on it.
+- The arm motion (pre-grasp below and outside the tray, rise, lift) is planned once with multi-seed IK on the measured tray pose and run in joint space. Payload gravity feed-forward ramps in during the lift.
+- Nothing is attached or teleported. The tray is held by contact and friction only (hand friction 0.9, tray wood 0.45).
+
+**Thumb limitation, measured.** The SimReady tray rim is 64 mm high. Lying palm-up under the floor, the Revo2 thumb tip reaches at most about 75 mm above the support plane (FK). So it gets to the rim's top outer edge but cannot fold fully over it. In the held trial the thumb tip rests 4 mm outside the wall at rim height (tray frame y 0.228 m vs. wall outer face 0.224 m, z 0.063 m). It blocks the tray against the wall's outer upper edge rather than lying on top of the rim. A rim of about 45 mm or less would let the thumb sit on top. Tilting the palm does not help: the palm-contact constraint lowers the thumb in both directions (checked at ±10–30°).
+
+## Evidence
+
+All runs: DGX Spark, Isaac Sim 6.0.1, visible window (DISPLAY :1), PhysX 200 Hz, GR00T lower body, branch `g1/tray-carry`. Four rigid cup proxies (two mugs at 0.61 kg, two espresso cups at 0.18 kg, payload 2.48 kg with the tray). The counter is a static slab with a toe kick and is removed after the lift. Ground-truth tray pose is used for planning; on the robot this would come from perception.
+
+### dev16 / dev19: tray held for 10 s while standing (success, 1 trial)
+
+Measured over the 10 s hold: tray held, 4/4 cups upright and on the tray, max cup slide 0.0 mm, max hand slip 3.9 mm, max tray tilt 8.4° (spill ratio 0.63 of the 18° mug spill angle), pelvis 0.746 m, no fall. dev19 is the same deterministic trial (identical metrics) recorded with a camera at the right hand.
+
+| On the counter, thumbs swinging up | Counter removed, tray held | End of the 10 s hold |
+|---|---|---|
+| ![dev16 frame 95](assets/g1_tray/dev16/frame_00095.jpg) | ![dev16 frame 140](assets/g1_tray/dev16/frame_00140.jpg) | ![dev16 frame 232](assets/g1_tray/dev16/frame_00232.jpg) |
+
+| Right hand: palm under the floor, thumb raised outside the end wall (on the counter) | Right hand at the end of the hold, counter gone |
+|---|---|
+| ![dev19 frame 106](assets/g1_tray/dev19/frame_00106.jpg) | ![dev19 frame 230](assets/g1_tray/dev19/frame_00230.jpg) |
+
+Limits: one seed, standing only. The 8.4° tilt comes from the right hand sitting about 4 cm lower than the left in the tray frame; this is not fixed yet. Cups are rigid proxies scored with a quasi-static spill metric, with no liquid slosh simulated.
+
+### dev2: earlier side-squeeze grasp (failure, kept for comparison)
+
+The first design clamped the end walls between the palms. The tray never lifted and fell when the counter was removed. This failure led to the bottom-support grasp above.
+
+| Grasp attempt | Tray falling after the counter is removed |
+|---|---|
+| ![dev2 frame 55](assets/g1_tray/dev2/frame_00055.jpg) | ![dev2 frame 72](assets/g1_tray/dev2/frame_00072.jpg) |
+
+## Not yet done
+
+- Walking 0.2 / 0.3 / 0.4 m/s, start/stop, 90° turns, the coffee-lab route (`carry_route.py`, A* on `coffee_lab.pgm`, flat ground without room geometry), mild push. Before vs. after the tray-level IK, over several seeds.
+- Levelling the 8° roll during the hold.
+- Episode recording in the training format (`--episode`) and the `carry_tray` skill-registry entry.
+- Unit tests for `tray.py`.
