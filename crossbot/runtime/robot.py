@@ -274,6 +274,15 @@ class RobotRuntime:
             out += param_gaps(self.resume, sp, p, attrs)
         return sorted(set(out))
 
+    def _feature_gate(self):
+        """The robot's single ActuatorGate: feature-start readiness (takeover, fallback, restart reconciliation)
+        refreshes the non-moving live probe through it (body_contract.feature_problem). Before own_actuators() there is
+        no gate and require_backend refuses."""
+        gate = getattr(self, "actuator", None)
+        if gate is None:
+            raise BackendNotReady("feature start blocked: no actuator gate owns this robot's adapter yet")
+        return gate
+
     # ---------------- startup ----------------
     def own_actuators(self):
         from ..agent.actuation import ActuatorGate, Fence, EffectVerifier, catalog_effects
@@ -332,12 +341,12 @@ class RobotRuntime:
                     self.state.d["active"] = None
                 self.state.save()
             else:
-                require_backend(self.body.b, "restart reconciliation", self.me, self.execution_mode)
+                require_backend(self.body.b, "restart reconciliation", self.me, self.execution_mode, gate=self._feature_gate())
                 self.note("recover_continue", task=act["task"], step=act.get("step", 0), status=t.get("status"))
                 if t.get("status") == "claimed":
                     act["phase"] = "reverify"; self.state.save()
         elif mine:
-            require_backend(self.body.b, "restart reconciliation", self.me, self.execution_mode)
+            require_backend(self.body.b, "restart reconciliation", self.me, self.execution_mode, gate=self._feature_gate())
             t = mine[0]
             self.note("recover_adopt", task=t["task_id"], status=t["status"], reason="store says the claim is mine; local checkpoint lost")
             if t["status"] != "claimed":
@@ -441,7 +450,7 @@ class RobotRuntime:
     def reverify(self, a, k):
         if a.get("takeover_from"):
             try:
-                require_backend(self.body.b, "actuator takeover", self.me, self.execution_mode)
+                require_backend(self.body.b, "actuator takeover", self.me, self.execution_mode, gate=self._feature_gate())
             except BackendNotReady as e:
                 self.log.reject(a["task"], self.me, str(e), token=a["token"])
                 self.note("takeover_blocked", task=a["task"], reason=str(e))
@@ -676,7 +685,7 @@ class RobotRuntime:
 
     def run_fallback(self, a, skill: str, params: Dict[str, Any], trigger: str, reason: str) -> Dict[str, Any]:
         try:
-            require_backend(self.body.b, "code-as-policy fallback", self.me, self.execution_mode)
+            require_backend(self.body.b, "code-as-policy fallback", self.me, self.execution_mode, gate=self._feature_gate())
         except BackendNotReady as e:
             self.note("fallback_blocked", task=a["task"], reason=str(e))
             return {"status": "declined", "reason": str(e), "commands": []}
