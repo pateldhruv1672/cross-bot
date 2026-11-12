@@ -21,7 +21,7 @@ import numpy as np
 from . import spatial as S
 
 FUNCTIONAL = {"near", "located_in", "on", "inside", "at_position", "sitting_at", "door_state", "locked", "state", "fullness",
-              "held_by", "contents", "status", "is_opened", "occupied_by", "presence"}
+              "held_by", "contents", "status", "is_opened", "occupied_by", "presence", "usually_at"}
 # Location predicates are mutually exclusive: asserting any closes the current fact of the others for that subject.
 EXCLUSIVE_GROUPS = [{"located_in", "on", "inside", "held_by", "sitting_at"}]
 LOCATION = ("inside", "on", "held_by", "sitting_at", "located_in")
@@ -41,6 +41,7 @@ PREDICATE_DESCRIPTIONS = {
     "target": "the object or place an action was performed on",
     "outcome": "whether an action succeeded or failed",
     "next": "the action that came right after another action",
+    "usually_at": "a learned routine: where something is usually kept or where a person usually sits",
 }
 RELATIONAL = {"located_in", "on", "inside", "sitting_at", "held_by", "connects", "part_of", "depicts", "next", "target",
               "by", "about_step", "near", "occupied_by", "same_as"}
@@ -101,9 +102,20 @@ def decide_assert(open_facts: List[Fact], predicate: str, obj: Any, t: float, sc
 
 class MemoryGraph:
     def __init__(self, store=None, namespace: str = "local", fusion: str = "per_sensor", min_std_m: float = 0.003,
-                 dynamic_types: Sequence[str] = ("person",), track_window_s: float = 2.5, stale_after_s: float = 10.0):
+                 dynamic_types: Sequence[str] = ("person",), track_window_s: float = 2.5, stale_after_s: float = 10.0,
+                 write_mode: str = "append"):
         if isinstance(store, str):
             raise TypeError("MemoryGraph no longer takes a file path (SQLite was removed); pass a crossbot.memory.store_neo4j.Neo4jStore")
+        # write_mode: 'append' (default, the system's semantics): superseded facts are closed and kept with their source,
+        # observer and evidence (history + provenance). 'rewrite' is the paper-strategy S2 BASELINE only (rewrite-in-place
+        # memory, as in update-the-entry agent memories): a new value of a functional predicate overwrites the current
+        # fact in place (no history, only the latest provenance; a late-arriving older value is dropped). In-process
+        # only; never used by robots (docs/strategies/S2.md).
+        if write_mode not in ("append", "rewrite"):
+            raise ValueError(f"write_mode must be 'append' or 'rewrite', not {write_mode!r}")
+        if write_mode == "rewrite" and store is not None:
+            raise ValueError("write_mode='rewrite' is an in-process benchmark baseline; it is not supported on a Neo4j store")
+        self.write_mode = write_mode
         self.entities: Dict[str, Entity] = {}
         self.facts: Dict[str, Fact] = {}
         self.by_subject: Dict[str, List[str]] = {}
@@ -186,6 +198,8 @@ class MemoryGraph:
             self._index(f)
             return f
         action, old, closes, later = decide_assert([self.facts[i] for i in self.by_subject.get(subject, [])], predicate, obj, t, scope, body)
+        if self.write_mode == "rewrite":
+            return self._rewrite(f, action, old, closes, later)
         for c in closes:
             c.valid_to = t; c.superseded_by = old.id if action == "extend" else f.id
         if action == "extend":
@@ -195,6 +209,38 @@ class MemoryGraph:
             f.valid_to, f.superseded_by = later.valid_from, later.id
         self._index(f)
         return f
+
+    def _rewrite(self, f: Fact, action: str, old: Optional[Fact], closes: List[Fact], later: Optional[Fact]) -> Optional[Fact]:
+        """write_mode='rewrite' (S2 baseline): overwrite the current fact of the group in place."""
+        if later is not None:            # an older value arriving after a newer one: a rewrite memory keeps the newer entry
+            return later
+        if action == "extend":           # same value: only the latest provenance is kept
+            old.observer, old.confidence, old.source = f.observer, f.confidence, f.source
+            old.evidence, old.capability_context = list(f.evidence), dict(f.capability_context)
+            for c in closes:
+                self._forget(c)
+            return old
+        if not closes:
+            self._index(f)
+            return f
+        keep, rest = closes[0], closes[1:]
+        for c in rest:
+            self._forget(c)
+        if keep.obj != f.obj and isinstance(keep.obj, str) and keep.id in self.by_object.get(keep.obj, []):
+            self.by_object[keep.obj].remove(keep.id)
+        for k in ("predicate", "obj", "valid_from", "observer", "confidence", "source", "scope", "body"):
+            setattr(keep, k, getattr(f, k))
+        keep.capability_context, keep.evidence, keep.valid_to, keep.superseded_by = dict(f.capability_context), list(f.evidence), None, None
+        if isinstance(f.obj, str) and f.obj in self.entities and keep.id not in self.by_object.get(f.obj, []):
+            self.by_object.setdefault(f.obj, []).append(keep.id)
+        return keep
+
+    def _forget(self, c: Fact):
+        self.facts.pop(c.id, None)
+        if c.id in self.by_subject.get(c.subject, []):
+            self.by_subject[c.subject].remove(c.id)
+        if isinstance(c.obj, str) and c.id in self.by_object.get(c.obj, []):
+            self.by_object[c.obj].remove(c.id)
 
     @staticmethod
     def _extend(old: Fact, new: Fact):

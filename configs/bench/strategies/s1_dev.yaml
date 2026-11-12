@@ -1,0 +1,9 @@
+# S1 memory ablation, DEVELOPMENT seeds (used while building the harness; never reported as the result).
+name: s1_dev
+queries_per_type: 20
+retrievers: [bm25, temporal, graphrag]
+conditions: [S1_scene_graph, S1_analyzer, S1_keyframes, S1_full]
+worlds:
+  - {seed: 0}
+  - {seed: 1}
+  - {seed: 2}

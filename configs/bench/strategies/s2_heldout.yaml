@@ -1,0 +1,29 @@
+# S2 keep-source vs rewrite, evidence-gated writes, routine reversal: HELD-OUT run
+# (pre-registered in docs/strategies/S2_PREREG.md; seeds 20-24 never run before it).
+name: s2_heldout
+evidence_class: synthetic bench (symbolic; scripted analyzer, captioned keyframes, deterministic reader)
+queries_per_type: 20
+retrievers: [bm25, temporal, graphrag]
+conditions: [S2_append_open, S2_append_gated, S2_rewrite_open, S2_rewrite_gated, S2_routine_none, S2_routine_frozen, S2_routine_cumulative]
+world_defaults: {minutes: 720, misdetect_rate: 0.06, inference_rate: 0.04, low_conf_frac: 0.2, routines: true}
+worlds:
+  - {seed: 20}
+  - {seed: 21}
+  - {seed: 22}
+  - {seed: 23}
+  - {seed: 24}
+contrasts:
+  # H1 keep source vs rewrite (primary: history questions; check: current-state questions)
+  - {id: H1a, a: S2_append_open, b: S2_rewrite_open, metric: answer, retriever: graphrag, qtypes: [previous_location, as_of_location, previous_routine]}
+  - {id: H1b, a: S2_append_open, b: S2_rewrite_open, metric: answer, retriever: graphrag, qtypes: [current_location, person_location, multi_hop_room]}
+  - {id: H1c, a: S2_append_gated, b: S2_rewrite_gated, metric: answer, retriever: graphrag, qtypes: [previous_location, as_of_location, previous_routine]}
+  # H2 evidence-gated writes (primary: current-state questions)
+  - {id: H2a, a: S2_append_gated, b: S2_append_open, metric: answer, retriever: graphrag, qtypes: [current_location, person_location, multi_hop_room]}
+  - {id: H2b, a: S2_append_gated, b: S2_append_open, metric: stale_above_gold, retriever: graphrag, qtypes: [current_location, person_location, multi_hop_room]}
+  - {id: H2c, a: S2_append_gated, b: S2_append_open, metric: answer, retriever: graphrag}
+  - {id: H2d, a: S2_append_gated, b: S2_append_open, metric: answer, retriever: graphrag, qtypes: [previous_location, as_of_location]}
+  # H3 routine reversal (primary: routine questions)
+  - {id: H3a, a: S2_append_gated, b: S2_routine_none, metric: answer, retriever: graphrag, qtypes: [routine]}
+  - {id: H3b, a: S2_append_gated, b: S2_routine_frozen, metric: answer, retriever: graphrag, qtypes: [routine]}
+  - {id: H3c, a: S2_append_gated, b: S2_routine_cumulative, metric: answer, retriever: graphrag, qtypes: [routine]}
+  - {id: H3d, a: S2_append_gated, b: S2_routine_cumulative, metric: answer, retriever: graphrag, qtypes: [previous_routine]}
