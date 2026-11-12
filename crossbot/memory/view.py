@@ -14,8 +14,9 @@ by convention (it has no store); write through the source graph.
 Rule used by the runtime and the agent: decisions that ALLOW an action (positive preconditions, success / effect
 verification, retrieval for planning) read the filtered view; decisions that BLOCK one (negated preconditions such as
 "not held_by(tray, *)", placement refusals) read the UNFILTERED graph, because absence of trusted evidence is not
-evidence of absence. Note: a privileged / unknown fact that superseded a trusted one leaves the view with no current
-value for that subject (the trusted version was closed); that fails closed.
+evidence of absence. Supersession is trust-monotone (graph.may_supersede, used by MemoryGraph and Neo4jStore): an
+untrusted fact never closes, extends or truncates a trusted one, so untrusted writes can neither add evidence to this
+view nor remove trusted evidence from the blocking graph.
 """
 from __future__ import annotations
 from typing import Optional
