@@ -14,3 +14,7 @@ Source episodes: laptop `C:/Users/Dhruv/robotics/wt/coffee-flow/runs/coffee_flow
 `.../datagen-pipeline/runs/datagen/pilot_v1/cup_place__handover_to_tray__0000__a1` (copied with scp to
 `~/Dhruv/data/lerobot_diag/src/`, SHA-256 verified against their manifests), Spark `~/Dhruv/data/perception_validation_v3/...`
 and `~/Dhruv/wt/g1-tray/runs/g1_tray/perceived_place_dev22/episodes/g1_tray_place_after_s0`.
+
+Code provenance: the exports ran from the working tree on base `76ca8b2` (their `converter_commit` field shows that base)
+before the stale-render gate check was added; the export/feature code is otherwise identical to the committed
+`crossbot/datasets/lerobot_export.py`. The QA JSONs come from the committed `qa_lerobot.py` (worker pass first, spawn).
