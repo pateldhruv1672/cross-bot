@@ -31,7 +31,8 @@ def topdown(path, m, layers, robots=(), px_per_m=60, z_band=(0.05, 2.0)):
     h, w = occ.shape
     W, H = int(w * res * px_per_m), int(h * res * px_per_m)
     img = np.full((H, W, 3), 255, np.uint8)
-    big = cv2.resize(occ.astype(np.uint8) * 255, (W, H), interpolation=cv2.INTER_NEAREST)
+    # occupied row 0 is the map's lowest y (preflight.load_map); image row 0 is the top (highest y)
+    big = cv2.resize(np.flipud(occ).astype(np.uint8) * 255, (W, H), interpolation=cv2.INTER_NEAREST)
     img[big > 0] = (200, 200, 200)
 
     def px(x, y):

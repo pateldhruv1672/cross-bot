@@ -271,3 +271,9 @@ def test_cloud_recording_and_stats(tmp_path):
     out = LS.topdown(tmp_path / "top.png", m, [(pw, (255, 0, 0))], robots=[(1.0, 2.0, (0, 0, 255), "g1")])
     assert (tmp_path / "top.png").stat().st_size > 0 and out["size"] == [240, 240]
     assert LS.scan_stats(np.zeros((0, 3)), (0, 0))["n"] == 0
+    import cv2
+    occ = np.zeros((40, 40), bool); occ[35:, :] = True                    # obstacle band at high y (rows = y up)
+    LS.topdown(tmp_path / "o.png", {"occupied": occ, "res": 0.1, "origin": [0.0, 0.0]}, [(np.array([[2.0, 3.8, 1.0]]), (255, 0, 0))])
+    im = cv2.imread(str(tmp_path / "o.png"))
+    assert im[5, 120].tolist() == [200, 200, 200] and im[230, 120].tolist() == [255, 255, 255]   # band drawn at the top
+    assert im[int(240 - 1 - 3.8 * 60), 120].tolist() == [255, 0, 0]                                # point at y 3.8 inside it
