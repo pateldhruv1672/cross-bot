@@ -1,0 +1,126 @@
+# Integration pilot: G1 + Revo2 and Go2 in the coffee lab (visible Isaac Sim)
+
+One launcher runs both robot controllers with real physics in the coffee-service lab, records everything, and exposes
+the hooks the sensor, Nav2 and agent workstreams plug into. **This is a controller pilot, not the coffee demo:** no
+coffee is made or served, no navigation stack drives a robot, no agent is in the loop. What is and is not running is
+listed under [Readiness](#readiness).
+
+Code: `crossbot/pilot/` (no Isaac: safety, schedules, map guard, recorder, metrics, hooks), `tools/pilot/coffee_pilot.py`
+(Isaac launcher), `tests/test_pilot.py` (19 tests, part of the auto-sync gate).
+
+## Run it
+
+Laptop (Isaac Sim 6.0.1 at `C:\isaac-sim`, RTX 5080), after `tools/envs/open_coffee_lab.py --rebuild` once:
+
+```powershell
+cd C:\Users\Dhruv\robotics\xarm_bimanual
+C:/isaac-sim/python.bat tools/pilot/coffee_pilot.py                      # default schedules, cameras on, ~45 s wall
+C:/isaac-sim/python.bat tools/pilot/coffee_pilot.py --lower agile --hold 120
+C:/isaac-sim/python.bat tools/pilot/coffee_pilot.py --g1 "stand:3,walk:4:0.3,stand:2" --go2 "stand:2,external:30" --no-cameras
+```
+
+Options: `--lower gr00t|agile` (G1 lower body; GR00T default), `--g1` / `--go2` schedules
+(`crossbot/pilot/schedule.py`; phases `name:seconds[:vx:vy:wz]`, G1 also `reach`, `hands`, `home`; `external` phases
+take commands from the inbox), `--no-g1`, `--no-go2`, `--no-cameras`, `--cam-hz`, `--go2-actuator dcmotor|implicit`,
+`--gate-timeout`, `--hold`, `--max-wall`, `--out`. Policy weights are read from `~/Dhruv/policies/{g1,go2}` (copied
+from the Spark, not in git; their sha256 is written to `meta.json`).
+
+Results: `runs/pilot/<stamp>/` (not in git): `summary.json`, `meta.json`, `events.jsonl`, `states/{g1,go2}.jsonl`,
+`frames/<cam>/…`, `frames/index.jsonl`, `preview.mp4`, `contact_sheet.jpg`.
+
+## What runs
+
+| | |
+|---|---|
+| Scene | `envs/coffee_lab/usd/coffee_lab.usda` as built (placeholder floor plan), PhysX 200 Hz TGS, CPU dynamics with MBP broadphase. All launcher edits go to the session layer; the file on disk is untouched. |
+| G1 | `G1WholeBodyController` at 50 Hz (GR00T Balance/Walk lower body, IK upper body, arm gravity feed-forward, `Revo2SimBackend`). Fixes from `crossbot/robots/g1/isaac_check.py`: the 10 zero-range fingertip joints locked at 0, finger armature 1e-3 kg m², finger kp 2 / kd 0.05. |
+| G1 dock pin | `/World/Robots/g1/robot/Physics/root_joint` stays enabled until `ReleaseGate` passes: the controller has run on the pinned robot for 25 consecutive ticks with finite outputs, leg tracking ≤ 0.12 rad, joint speed ≤ 1.5 rad/s, tilt ≤ 8°. On timeout (5 s) or a non-finite output the gate fails closed: the pin stays, the G1 controller stops, the run continues for the Go2 and the failure is in `summary.json`. The pin is released at runtime (`physics:jointEnabled = false` in the session layer, timeline keeps playing); the launcher checks both articulation views afterwards and rebinds/restores state if a view was invalidated, and checks that the pelvis actually moves. |
+| Go2 | `Go2FlatVelocityPolicy` at 50 Hz, torques from the training DC-motor model (`pd_torque`, Isaac Lab DCMotorCfg) every physics step with PhysX drive gains at 0; standard mass (no randomization). No velocity workaround: commands go to the policy unchanged (it clamps to its trained range). |
+| Forward guard (Go2) | Every 0.1 s the straight path along the measured heading is checked on `envs/coffee_lab/maps/coffee_lab.yaml` plus the layout's people as 0.3 m discs (the static map omits people on purpose), robot radius 0.40 m, stop distance 0.30 m + 0.5 s of travel. If blocked, forward velocity is zeroed and a `go2_forward_guard` event is logged. It never steers or plans. |
+| Safety | Fall monitors (G1 pelvis < 0.50 m or tilt > 35°: legs to damping; Go2 base < 0.15 m or tilt > 50°: damping torques). Soft stop: create `STOP` in the run directory, or any controller exception: zero velocities, arms hold, balance keeps running, run ends 2 s later. Wall-clock limit `--max-wall`. |
+| Cameras (recording) | `g1_head_d435i`: the repo's D435i rig (`d435i_rig.py`: colour + stereo pair, documented observation model, colour-aligned depth) mounted at the G1 URDF `d435_link` on `torso_link` (xyz 0.0576 0.0175 0.4299, pitch 0.8308 rad), 848×480. `scene_g1`, `scene_go2`: fixed external cameras, RGB 640×360, 80° HFOV, **not robot sensors**. Frames at 10 Hz sim time; `index.jsonl` gives each frame's sim time and its render-time colour optical pose in the world (+Z forward, +Y down, as `crossbot/hal/contract.py`). The head pose is computed from the PhysX torso pose at capture; an up-to-one-frame render lag is not measured. |
+| Recording | Per 50 Hz tick: G1 command, pin/gate state, pelvis pose and velocities, 29 q/qd, q targets, kp/kd, tau_ff, Revo2 commands, hand joint q/targets, physical wrist errors vs the IK targets (PhysX link poses, in `torso_link`); Go2 requested and effective command, guard flag, sport-mode request, base pose, body velocities, projected gravity, 12 q/qd, policy action, targets, torques. |
+
+## Measured (laptop RTX 5080, Isaac Sim 6.0.1, 2026-11-11 22:13 PST, run `pilot_20261111_v2`, commit 46ad481)
+
+Default schedules: G1 `stand:4, reach:6, hands:5, home:3, stand:2` after release; Go2 `stand:3, turn_right:3 (wz −0.5),
+stand:1, walk:5 (vx 0.3), stand:1.5, turn_left:3 (wz +0.5), stand:2`.
+
+* Run: 20.6 s simulated in 41.5 s wall (0.50× real time) with the window and three cameras (five render products);
+  29.8 rendered fps. G1 controller 2.6 ms per tick (median), Go2 policy 0.07 ms. 205 frames per camera, 0 dropped,
+  0 write errors. No errors, no falls.
+* G1 release gate: ready at t = 0.58 s (25 good ticks; leg tracking 0.027 rad, joint speed 0.13 rad/s, tilt 0.0°).
+  Runtime release worked: both articulation views stayed valid, the pelvis dropped from 0.785 m to 0.750 m in 0.5 s
+  (soles 5.4 cm above the floor while pinned with GR00T's default pose) and moved 4.8 cm.
+* G1 free standing (1000 ticks, 20 s): pelvis 0.747 m mean (GR00T command 0.74), min 0.744 m, tilt max 4.2° (during
+  the drop), xy drift 6.0 cm (mostly the drop).
+* G1 arm IK (standing, no contact or payload): both wrists move 102.6 mm from the start pose to targets in
+  `torso_link` (left 0.294 0.194 0.034, right 0.294 −0.194 0.034 m) and reach them to 0.07 mm median / 0.50 mm max
+  (rotation 0.01°), measured on PhysX link poses 1.5 s after the reach starts and during the hand cycle; back to the start
+  pose to 0.02 mm. This is much smaller than the 5–13 mm in `docs/ROBOT_G1.md`, which was measured while walking.
+* Revo2: pinch → open → power → open; hand joints track their targets within 0.0074 rad median, 0.0088 rad max
+  (0.8 s after each change).
+* Go2 (standard mass): stand 0.336 m, tilt ≤ 4.1°, yaw drifted −6.2° in 3 s standing. Turn right (wz −0.5): −77.5°
+  in 3 s, steady −0.47 rad/s (90 % of command). Walk (vx 0.3) after the turn, heading ≈ +x: steady 0.22 m/s before the
+  guard (73 % of command), 0.65 m. **Forward guard stopped it at (1.13, 1.69) at t = 9.8 s** (0.42 m clear of
+  0.45 m look-ahead; standing visitor / chair discs ahead), and again at 10.5 s. **Turn left (wz +0.5): 15.6° in 3 s,
+  steady 0.011 rad/s (18 % of the commanded yaw)**: the checkpoint's known in-place left-turn stall
+  (`docs/ROBOT_GO2.md`) reproduced in this scene; it then drifted −14° while standing. Not worked around.
+
+Recording: laptop `C:\Users\Dhruv\robotics\xarm_bimanual\runs\pilot\pilot_20261111_v2\`. Preview (H.264) and contact
+sheet in Mana Storage `crossbot/pilot/pilot_20261111_v2/`.
+
+## Hooks for the other workstreams
+
+* **External commands** (agents, teleop, a `/cmd_vel` bridge): append JSON lines to `<run>/commands.jsonl`, e.g.
+  `{"robot": "go2", "vx": 0.2, "vy": 0, "wz": 0, "duration_s": 1.0, "source": "nav2"}`. They apply only in `external`
+  phases (Go2) or `external` / after the schedule (G1), expire after `duration_s` (≤ 30 s), pass the same guard and
+  policy clamps, and are counted / rejected with reasons in `summary.json`.
+* **Live observation**: `<run>/live_state.json`, rewritten atomically every 0.5 s with both robots' measured poses,
+  phases, command vs measured body velocity, and stop state.
+* `HK.workstream_status()` records in `meta.json` which integrations exist in the checkout; all report
+  `wired_in_pilot: false` today.
+
+## Readiness
+
+| piece | state |
+|---|---|
+| G1 balance + gated pin release + arm IK + Revo2 in the coffee scene | **runs** (visible, measured above) |
+| Go2 stand / walk / turn with the real policy | **runs**; left in-place turn stalls (policy), not fixed or worked around |
+| Recording (states, actions, RGB, D435i depth / aligned / truth, poses, preview) | **runs** for the pilot cameras |
+| G1 walking in the scene | not exercised in the default schedule (verified headless on the Spark only) |
+| Coffee manipulation (cups, tray, espresso machine, xArm station) | **not started** |
+| Robot sensor suites (G1 MID-360 + head D435i + IMU, Go2 L1 + cameras + IMU) | sensors workstream in progress; `docs/SENSORS.md` / `crossbot/sensors` Isaac rig API not published. The pilot's head D435i is a recording rig, not the sensors workstream's G1 profile. |
+| Nav2 | published (`docs/NAVIGATION.md`, 8d19835), verified only in the kinematic test world on the Spark. **Not connected to this launcher.** |
+| Agents (LangGraph + AgentCanvas) | code exists (`crossbot/agent`, `crossbot/bodies`); not driving this pilot |
+| Full coffee demo | **no** |
+
+### Nav2 integration: what is missing (exact)
+
+Nav2 runs on the Spark (ROS 2 Jazzy). The laptop simulation already reached the Spark over Tailscale with ROS 2
+(`sim_node.py`, `ROS_DOMAIN_ID=43`, `fastdds.xml`), so the transport exists. Still needed, in this order:
+
+1. **Sensors in Isaac** from the sensors workstream: G1 MID-360 `/livox/lidar` (frame `mid360_link`), G1 head D435i
+   depth, Go2 L1 `/utlidar/cloud` (frame `radar`), with `/clock`. The pilot must not invent these profiles.
+2. **Estimated odometry and IMU bridges** in the launcher: `nav_msgs/Odometry` twist from a leg-odometry estimate (not
+   the PhysX root velocity, which is ground truth) and `sensor_msgs/Imu` from the pelvis / base IMU with noise per the
+   sensors workstream. Ground truth goes to `/ground_truth/odom` for evaluation only.
+3. **`/cmd_vel` → controllers**: a ROS 2 subscriber in the launcher that feeds `VelocityCommand.from_twist` (Go2) and
+   `BaseCommand` (G1) through the same guard, with Nav2's limits (Go2 vx −0.30..0.60, G1 vx −0.25..0.40), a 0.5 s
+   command timeout, and logging of commanded vs measured motion. No stage teleports.
+4. **TF**: the scene publishes the robots' URDF TF (`publish_sensor_tf:=false` in the Nav2 launch files) and the Nav2
+   `map` frame equals the lab frame.
+5. **G1 costmap fusion**: the head MID-360 cannot see below about 1.06 m within 1 m (Nav2 test geometry); chairs and
+   tables need the head D435i depth as a second (voxel) costmap source before G1 navigation is called safe.
+6. **Go2 turning**: Nav2's MPPI / RPP will command in-place left turns that this checkpoint does not execute. Needs a
+   user decision (retrain with in-place turn commands, or a velocity workaround); neither is approved.
+
+## Known gaps
+
+* Floor plan is a placeholder (`docs/COFFEE_LAB.md`); people are static.
+* The G1 starts with soles 5.4 cm above the floor (GR00T default pose at the dock pin height) and drops on release.
+* `scene_go2` still shows the standing visitor in the left of the frame (not occluding the Go2).
+* The guard is a straight-line check on a static map plus known people; it does not see doors, moving obstacles or
+  other robots.
+* `preview.mp4` from OpenCV is MPEG-4 Part 2 (`mp4v`); browsers may need the H.264 copy made afterwards.
+* One run per configuration; AGILE lower body not run in this scene yet.
