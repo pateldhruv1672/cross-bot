@@ -13,7 +13,7 @@ import argparse, json, math, time
 from pathlib import Path
 import numpy as np
 
-from .metrics import mission_evidence, map_accuracy, map_to_world, occupied_points, path_length, waypoint_report, world_to_map
+from .metrics import scan_stream_stats, mission_evidence, map_accuracy, map_to_world, occupied_points, path_length, waypoint_report, world_to_map
 from .world import default_lab
 
 
@@ -46,6 +46,8 @@ def main(argv=None):
     from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy
     from geometry_msgs.msg import PoseStamped
     from nav_msgs.msg import Odometry, OccupancyGrid
+    from sensor_msgs.msg import LaserScan
+    from rclpy.qos import qos_profile_sensor_data
     from std_msgs.msg import Int32
     from nav2_simple_commander.robot_navigator import BasicNavigator, TaskResult
     import tf2_ros
@@ -59,6 +61,9 @@ def main(argv=None):
     nav.create_subscription(Odometry, "/ground_truth/odom", lambda m: gt.append(
         (m.header.stamp.sec + m.header.stamp.nanosec * 1e-9, m.pose.pose.position.x, m.pose.pose.position.y,
          2 * math.atan2(m.pose.pose.orientation.z, m.pose.pose.orientation.w))), 100)
+    scans = []
+    nav.create_subscription(LaserScan, "/scan", lambda m: scans.append(
+        (m.header.stamp.sec + m.header.stamp.nanosec * 1e-9, nav.get_clock().now().nanoseconds * 1e-9)), qos_profile_sensor_data)
     nav.create_subscription(Int32, "/ground_truth/collisions", lambda m: cols.__setitem__(0, m.data), 10)
     nav.create_subscription(OccupancyGrid, "/map", lambda m: grid.update(msg=m),
                             QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE))
@@ -157,6 +162,7 @@ def main(argv=None):
         **evidence,
         "sim_time_s": round(float(final[0] - t_sim0), 2) if t_sim0 is not None and final is not None else None,
         "wall_time_s": round(time.time() - t_wall0, 1),
+        "scan_stream": scan_stream_stats([x[0] for x in scans if x[0] >= (t_sim0 or 0)], [x[1] for x in scans if x[0] >= (t_sim0 or 0)]),
         "map_occupied_cells_at_start": cells0,
         "ready_wait_s": ready_wait,
         "slam_pose_error_start_m": round(pose0_err, 3) if pose0_err is not None else None,

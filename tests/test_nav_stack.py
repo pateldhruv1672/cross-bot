@@ -170,3 +170,16 @@ def test_mission_success_requires_measured_arrival_and_collision_count():
     assert mission_evidence(run,[[1,0,0]],.25,True,[0],0)["verification"] == "failed"
     assert mission_evidence(run,[[2,0,0]],.25,True,[],0)["verification"] == "failed"
     with pytest.raises(ValueError):mission_evidence(run,[],.25,True,[],0)
+
+
+def test_slam_restamps_tf_and_scan_gap_stats():
+    from crossbot.nav_stack.metrics import scan_stream_stats
+    for r in ROBOTS:
+        for mode in ("mapping", "localization"):
+            q = params.slam(profile(r), mode)["slam_toolbox"]["ros__parameters"]
+            assert q["restamp_tf"] is True and q["transform_timeout"] >= 0.5
+    st = [0.0, 0.1, 0.2, 1.2, 1.3]
+    s = scan_stream_stats(st, [x + 0.05 for x in st])
+    assert s["messages"] == 5 and s["max_gap_s"] == 1.0 and s["gaps_over_0p5s"] == 1 and s["lag_p50_s"] == 0.05
+    assert scan_stream_stats([], [])["max_gap_s"] is None
+    with pytest.raises(ValueError): scan_stream_stats([0, 1], [0])

@@ -23,6 +23,11 @@ BASE = "base_footprint"
 # (scan stamp + transform_timeout) trailed the controller clock. Post-date map->odom further and let controllers wait
 # a little longer for TF; both only matter when sensor data lags, the test world is unaffected.
 SLAM_TF_POSTDATE_S = 0.5
+# live6: map->odom froze at 60.50 while the controller asked for 60.52 .. 61.36. In slam_toolbox 2.8.4 (jazzy) the
+# published map->odom stamp is the last RECEIVED scan's stamp + transform_timeout (async laserCallback stores the header
+# before any movement check, so this is not a minimum-travel deadlock); scans stopped reaching slam_toolbox for
+# >= 0.86 sim s over the relayed laptop link. restamp_tf stamps the (slowly varying) map->odom correction with
+# now + transform_timeout instead, so Nav2 is not starved by scan gaps; mission.py reports the scan gaps it hides.
 CONTROL_TF_TOLERANCE_S = 0.3
 GLOBAL_WINDOW_M = 30   # global costmap window [m], robot-centred; larger than the coffee lab (12.8 x 6.7 m)
 
@@ -60,7 +65,7 @@ def slam(p: Dict[str, Any], mode: str) -> Dict[str, Any]:
         "odom_frame": "odom", "map_frame": "map", "base_frame": BASE, "scan_topic": "/scan", "mode": mode,
         "debug_logging": False, "throttle_scans": 1, "transform_publish_period": 0.02, "map_update_interval": 2.0,
         "resolution": 0.05, "min_laser_range": float(p["scan"]["range_min"]), "max_laser_range": float(p["scan"]["range_max"]),
-        "minimum_time_interval": 0.2, "transform_timeout": SLAM_TF_POSTDATE_S, "tf_buffer_duration": 30.0, "stack_size_to_use": 40000000,
+        "minimum_time_interval": 0.2, "transform_timeout": SLAM_TF_POSTDATE_S, "restamp_tf": True, "tf_buffer_duration": 30.0, "stack_size_to_use": 40000000,
         "enable_interactive_mode": False, "use_scan_matching": True, "use_scan_barycenter": True,
         "minimum_travel_distance": 0.25, "minimum_travel_heading": 0.25, "scan_buffer_size": 10,
         "scan_buffer_maximum_scan_distance": 10.0, "link_match_minimum_response_fine": 0.1, "link_scan_maximum_distance": 1.5,

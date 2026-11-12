@@ -109,3 +109,22 @@ def mission_evidence(trajectory, waypoints, tolerance, nav_succeeded, missed_way
         "final_position_error_m": round(float(np.linalg.norm(last[1:3]-wps[-1,:2])),3) if has_gt else None,
         "final_yaw_error_rad": round(abs(math.atan2(math.sin(last[3]-wps[-1,2]),math.cos(last[3]-wps[-1,2]))),3) if has_gt else None,
     }
+
+
+def scan_stream_stats(header_stamps, receive_times):
+    """Gaps and latency of a sensor stream (sim seconds). header_stamps: message stamps; receive_times: node clock at
+    reception. Large gaps starve consumers that time-stamp from the stream (slam_toolbox map->odom without restamp)."""
+    s = np.asarray(header_stamps, float)
+    r = np.asarray(receive_times, float)
+    if len(s) != len(r):
+        raise ValueError("one receive time per stamp required")
+    if len(s) < 2:
+        return {"messages": int(len(s)), "rate_hz": None, "max_gap_s": None, "gaps_over_0p5s": None, "lag_p50_s": None,
+                "lag_p95_s": None, "lag_max_s": None}
+    gaps = np.diff(s)
+    lag = r - s
+    span = float(s[-1] - s[0])
+    return {"messages": int(len(s)), "rate_hz": round((len(s) - 1) / span, 2) if span > 0 else None,
+            "max_gap_s": round(float(gaps.max()), 3), "gaps_over_0p5s": int((gaps > 0.5).sum()),
+            "lag_p50_s": round(float(np.median(lag)), 3), "lag_p95_s": round(float(np.percentile(lag, 95)), 3),
+            "lag_max_s": round(float(lag.max()), 3)}
