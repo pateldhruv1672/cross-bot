@@ -9,7 +9,8 @@ cd "$(dirname "$0")/../../.."
 OUT=$1; PORT=$2; CAP=$3; shift 3; [ "$1" = "--" ] && shift
 case $PORT in 18733|18751|7687) echo "REFUSING reserved port $PORT"; exit 3;; esac
 avail=$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo)
-[ "$avail" -lt 30 ] && { echo "REFUSING: MemAvailable ${avail} GiB < 30"; exit 3; }
+MIN_LAUNCH_GIB=${MIN_LAUNCH_GIB:-42}     # PREREG amendment 1: 33 GiB at launch fell to 12.4 GiB during Kit start-up
+[ "$avail" -lt "$MIN_LAUNCH_GIB" ] && { echo "REFUSING: MemAvailable ${avail} GiB < ${MIN_LAUNCH_GIB}"; exit 3; }
 if pgrep -u "$(id -u)" -f 'IsaacSim/_build/.*/kit/(kit|python)|python.sh tools/' >/dev/null; then echo "REFUSING: another Isaac process is running"; pgrep -a -u "$(id -u)" -f 'IsaacSim/_build/.*/kit/(kit|python)|python.sh tools/' | cut -c1-200; exit 3; fi
 ss -ltn | grep -q ":$PORT " && { echo "REFUSING: port $PORT in use"; exit 3; }
 mkdir -p "$OUT"

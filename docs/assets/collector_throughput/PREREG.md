@@ -79,3 +79,11 @@ the slot, report.
 Claim `spark_isaac` only when the state slot is empty AND no Isaac/kit process runs AND MemAvailable >= 30 GiB; one
 heavy Isaac at a time; release between stages and when done. No laptop runs. No uploads, training, hardware,
 gate/verifier changes or held-out seeds.
+
+## Amendment 1 (2026-11-12 15:28 PT, before any valid probe or benchmark run)
+`probe_inv_reset` (first A invariance launch, 15:24 PT) was stopped by the run_bench.sh watcher 25 s after launch:
+MemAvailable fell from 33 GiB at launch to 12.47 GiB during Kit start-up (8 tables, headless) + planner start, below
+the 12 GiB stop floor margin (watch.log). VOIDED; it produced no probe data. Other Spark loads at the time: vLLM
+52 GiB GPU (unified), SAM3, cuRobo :18733, a coffee kin_dryrun, dataset LeRobot exports, three Neo4j test DBs.
+Change: the launch precondition is raised from MemAvailable >= 30 GiB to >= 42 GiB (`MIN_LAUNCH_GIB`). Stop rules,
+arms, jobs and metrics are unchanged. Re-runs use new labels (`*_b`).
