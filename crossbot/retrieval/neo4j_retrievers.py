@@ -114,15 +114,15 @@ class N4jBM25(_Neo4jMixin, Retriever):
 class N4jDense(_Neo4jMixin, Retriever):
     name = "n4j_dense"
 
-    def __init__(self, embedder=None, filters=None, **_):
-        self.emb, self.filters = embedder, filters
+    def __init__(self, embedder=None, filters=None, mode=None, **_):
+        self.emb, self.filters, self.mode = embedder, filters, mode      # mode: None (auto) | exact | ann | search
 
     def index(self, graph):
         super().index(graph); self._bind(graph)
 
     def search(self, query, t_now, k=10, filters=None):
         w, p, _ = self._where(filters, t_now)
-        rows = self.store.vector_search(FACT_VEC, "Fact", self.ns, self._qv(query), k, oversample=self.oversample, where=w, params=p)
+        rows = self.store.vector_search(FACT_VEC, "Fact", self.ns, self._qv(query), k, oversample=self.oversample, where=w, params=p, mode=self.mode)
         return [Hit(r["id"], r["cos"]) for r in rows]
 
 

@@ -136,7 +136,11 @@ class Neo4jStore:
     #   exact     namespace has <= exact_max embedded nodes: exact cosine over the namespace (uses the ns index)
     #   ann       otherwise: HNSW candidates sized by the namespace's share of the label, doubled until k survive
     #             the filter or the whole index was returned (then the result is exact for this index)
-    exact_max = 20000      # crossover measured on the Spark; see the results doc
+    # exact cosine costs ~5 us per namespace node on the Spark (41.8 ms at 7.7k, 396 ms at 81k facts) while an HNSW page
+    # of a few hundred candidates costs ~4 ms (docs/results/filtered_retrieval_2026-11-12.md), so exact search only wins
+    # for small namespaces or when the ANN page would have to cover a large part of the namespace anyway
+    exact_min = 1500       # always exact up to here (<= ~8 ms)
+    exact_max = 20000      # never exact above here (>= ~100 ms)
     count_ttl_s = 30.0
 
     def server_version(self) -> Tuple[int, ...]:
@@ -194,10 +198,9 @@ class Neo4jStore:
         if mode is None:
             if "ns" in self.vector_filterable(index):
                 mode = "search"
-            elif n_ns <= self.exact_max or n_ns == n_all:
-                mode = "exact" if n_ns <= self.exact_max else "ann"
             else:
-                mode = "ann"
+                lim0 = math.ceil(k * oversample * n_all / max(n_ns, 1))
+                mode = "exact" if n_ns <= self.exact_min or (n_ns <= self.exact_max and lim0 >= n_ns // 2) else "ann"
         if mode == "exact":
             rows = self.run(f"MATCH (n:{label}) WHERE n.ns = $ns AND n.{prop} IS NOT NULL{extra} "
                             f"WITH n, vector.similarity.cosine(n.{prop}, $v) AS s ORDER BY s DESC LIMIT $k "
