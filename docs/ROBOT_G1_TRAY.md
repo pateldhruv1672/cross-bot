@@ -1232,3 +1232,100 @@ Real frames from the run video, three robots at the teal stands with the red/whi
   `traces.png`, `inspection.jpg`, `summary.json`, the episode manifest and scripts.
 - Seed-0 episode: 364 steps; `validate_episode` passes.
 - Spark `runs/g1_tray/cap_retreat_dev28/`: trace sha256 `5a7b89f3…`, video `a08b406d…`, log `96f920001…`.
+
+
+## dev29: torso-frame unload margin + settle-until-still place, one batch (2026-11-12, evaluation-only)
+
+**Result: release (R0-R4) 3/3 and full task (R0-R6) 3/3** under the pre-registered, unchanged criteria.
+- Seed 0 is fully verified, including exact feet from the episode.
+- Seeds 1 and 2 pass every measured item, but their foot slip was not measured (no episode); reconstructed foot lift is 0.
+- Seed 0 did not regress on any criterion. Its placement went from (8.5, 7.2) to (12.7, 8.0) mm, still inside ±20 mm.
+- This is one batch with privileged inputs. It is not deployment evidence, not D00864 or fill-state validation, and not a
+  repeatability claim.
+
+### Package before the run (local `89f5dca`)
+1. **Seed-1 singularity, offline on dev28 states including the measured torso-tray motion** (`tools/g1_dev28_mc.py`,
+   `docs/assets/g1_tray/dev29_prep/`).
+   - Perturbations: start 0.01k rad / 0.3k deg / 1k mm, plus a linear torso-tray rotation drift of 0.3k deg; 30 draws
+     at k = 1, 2, 3.
+   - **The set reproduces the dev28 failure on the dev28 path:** 3/30 aborts at each k, orientation 0.55-0.67° at
+     7.8-8.8 mm, against the measured 0.68° at 8.8 mm. The nominal draw alone does not.
+
+     | variant (seed-1 left) | k=1 | k=2 | k=3 | lowest σ_min | max IK rotation error |
+     |---|---|---|---|---|---|
+     | dev28 path (tilt + cap) | 3/30 | 3/30 | 3/30 | 0.0037 | 0.72° |
+     | (a) freeze tilt after clear + cap | 1/30 | 3/30 | 3/30 | 0.0035 | 0.56° / 2.3 mm |
+     | margin as pure torso-frame translation + cap | **0/30** | **0/30** | **0/30** | 0.0088 | 0.037° |
+
+   - Other hands and seeds with the torso margin: 0/30 at k = 1 and 3, σ_min ≥ 0.0395.
+   - **Chosen: `--tilt-margin torso`** (`tray.margin_translation_target`). After the first measured clear (≤ 0.5 N), hold
+     the orientation commanded at the clear in the torso frame and translate down the measured tray −z. The cap and
+     the guard are unchanged.
+2. **Seed-2 placement miss, diagnosed on dev28.**
+   - The place plan was frozen 1.5 s after the walking stop, while the pelvis was still swaying (up to 48 mm
+     peak-to-peak, decaying to < 3 mm by about 3-3.7 s).
+   - The lowering target is held in the torso frame, so the sway carried the tray. Seed-2 pelvis moved +24.2 / −16.3 mm
+     between plan and touchdown; the tray touched down at (30.7, −5.5) mm and slid to (24.4, −6.8).
+   - The tray did not slip in the hands: `wrist_in_tray` stayed constant within 0.5 mm.
+   - Without the sway the plan would have landed at (6.9, −2.3) / (6.2, −3.2) / (5.1, 6.2) mm.
+   - **Fix: `--settle-still`** (`tray.StillnessGate`). Plan only after the measured base speed has stayed ≤ 0.015 m/s for
+     0.5 s, at least 1.5 s after the stop. A 6 s timeout means hold and never lower. Base speed comes from the sim root
+     state, standing in for odometry.
+   - The offline estimate was ≤ 10 mm on all seeds.
+3. **Tests:** margin target, gate (including missing data), and a dev28 seed-1 replay that reproduces the failure on
+   the dev28 path while the torso margin holds. Full suite 445 passed, 3 skipped (Neo4j :7695, stopped).
+
+### Run
+- Command: the dev28 command plus `--tilt-margin torso --settle-still`. Corrected model, seeds 0-2, dev22 cups, unchanged
+  stand.
+- Spark `s_c39cc520` verified live; MemAvailable 38 GiB; 20 GiB scope, no swap. Slot claimed and released after exit.
+
+| seed | settle | R0 unload | R1 squat | R2 | R3 | R4 step-back | R5 place | R6 | release | full |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 0 | ready 3.76 s | pass: clear 5.2 mm, separated 8.6 mm, 0 capped ticks | pass: 1.48 s; feet exact 0.0 / 0.02 mm | pass | pass | pass: 300.4 mm, 6.56 s | pass: (12.7, 8.0) mm, 0°, 4/4 | 0.959 | **yes** | **yes** |
+| 1 | ready 2.62 s | pass: clear 4.4 mm, separated 8.2 mm | pass: 1.44 s (foot slip unmeasured) | pass | pass | pass: 300.1 mm, 6.08 s | pass: (14.9, −13.2) mm | 0.883 | yes* | yes* |
+| 2 | ready 4.02 s | pass: clear 3.2 mm, separated 7.0 mm | pass: 1.38 s (foot slip unmeasured) | pass | pass | pass: 300.1 mm, 7.88 s | **pass: (14.5, −1.2) mm** (was 24.4) | 0.912 | yes* | yes* |
+
+\* Foot slip not measured on seeds 1 and 2.
+
+- IK during the unload: position error ≤ 0.024 mm, rotation 0.000°, jumps ≤ 0.007 rad, no capped ticks.
+- No hand contact, tray motion, retreat stop or fall anywhere. All three robots stood back up to 0.746 m.
+
+**Placement residual.** At touchdown the error is the no-sway landing (3.8-6.1 mm), plus 5-8 mm of pelvis motion between
+plan and touchdown that the lowering itself excites, plus 2-6 mm I cannot account for. So the offline ≤ 10 mm estimate was
+optimistic; the measured errors were 12.7-14.9 mm in x.
+
+![dev29 traces](assets/g1_tray/margin_settle_dev29/traces.png)
+
+Four panels from the recorded summary:
+1. **Base speed after the walking stop.** It decays from more than 100 mm/s in oscillations, and the gate opens below
+   the dashed 15 mm/s line at 2.6-4.0 s.
+2. **Contact against unload travel.** Contact falls from 1.9-2.5 N to 0 by about 6.5-8 mm. There are brief returns to
+   about 0.55 N just after the first clear; the servo kept lowering until it cleared again.
+3. **IK orientation error.** It stays at 0 throughout, far below the 0.5° guard.
+4. **Placement.** dev29 (o) against dev28 (x), all inside the ±20 mm box. Seed 2 moved from 24.4 to 14.5 mm.
+
+![dev29 frames](assets/g1_tray/margin_settle_dev29/inspection.jpg)
+
+Real frames from the run video, three robots at the teal stands with the trays and red/white cups:
+- t ≈ 19.5 s: settling before the place;
+- t ≈ 25.9 s: unload;
+- t ≈ 28.6 s: squat;
+- t ≈ 39.2 s: end. The trays and cups are on the stands. The 0.30 m step-back is hard to judge at this camera distance;
+  the measured value is in the table.
+
+### Remaining limits
+- Every input that matters is privileged: grasp, targets, payload CoM, tray pose, destination, contact forces (PhysX),
+  and base velocity and displacement (sim root).
+- Foot slip is unmeasured on seeds 1 and 2.
+- The spill metric is a quasi-static proxy; the cups are dev22 cups, not D00864 or fill states.
+- This is one batch, so it says nothing about repeatability.
+- Placement still has about 13-15 mm of x error, from lowering-induced sway.
+- Carry clearance is 25-27 mm against the 35 mm target.
+- Options 2/4 still need Dhruv. Nothing here is hardware-ready.
+
+**Evidence:**
+- `docs/assets/g1_tray/margin_settle_dev29/`: `evaluation.json` (per seed R0-R6, with the placement decomposition),
+  `measured_criteria_raw.json`, `traces.png`, `inspection.jpg`, `summary.json`, the episode manifest and scripts.
+- Seed-0 episode: 394 steps; `validate_episode` passes.
+- Spark `runs/g1_tray/margin_settle_dev29/`: trace sha256 `8259fa6e…`, video `2fd1cad9…`, log `16b9951b…`.
