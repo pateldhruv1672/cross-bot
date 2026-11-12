@@ -197,10 +197,12 @@ class PlannerService:
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("--port", type=int, default=18733); a = ap.parse_args()
+    ap = argparse.ArgumentParser(); ap.add_argument("--port", type=int, default=18733)
+    ap.add_argument("--host", default="127.0.0.1", help="127.0.0.1, or the Spark's Tailscale address so laptop Isaac can plan (authkey-protected)")
+    a = ap.parse_args()
     svc = PlannerService()
     print(f"CUROBO_SERVICE_READY port={a.port} warmup={svc.warmup_s:.1f}s", flush=True)
-    with Listener(("127.0.0.1", a.port), authkey=AUTH) as lis:
+    with Listener((a.host, a.port), authkey=AUTH) as lis:
         while True:
             conn = lis.accept()
             try:
@@ -214,6 +216,8 @@ def main():
                         out = svc.handle(m)
                     except Exception as e:
                         out = {"success": False, "error": repr(e), "trace": traceback.format_exc()[-2000:]}
+                    if not isinstance(out, dict):
+                        out = {"result": out}
                     out["_s"] = round(time.time() - t, 3)
                     conn.send(out)
             finally:
