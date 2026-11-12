@@ -195,3 +195,20 @@ def test_retrieval_replaces_the_reach_in_yaw_when_the_handover_needs_it():
     assert abs(((yaw_of_quat_tool(carries[-1][2]["quat"]) - seen["pick"]) + 180) % 360 - 180) >= 50
     fails = [c for c in pl.calls if c[0] == "plan_pose" and not c[1]]
     assert fails and abs(((yaw_of_quat_tool(fails[0][2]["quat"]) - seen["pick"]) + 180) % 360 - 180) < 1.0     # no re-yaw tried first
+
+
+def test_open_cup_tray_variant_is_a_separate_task_and_runs_the_open_side_place():
+    cfg = config.load(); js = config.jobs(cfg)
+    from collections import Counter
+    c = Counter(f"{j.task}/{j.variant}" for j in js)
+    assert c["cup_place/handover_to_tray"] == 99 and c["cup_place/table_to_spout"] == 81 and c["cup_place_open/handover_to_tray_open"] == 60
+    geo = MT.table_geometry(-0.72, -0.036, 0.0); geo["stand"] = __import__("coffee_station").stand_pose(randomize.load_setup())
+    sc = randomize.SceneSampler(cfg, geo).sample(next(j for j in js if j.task == "cup_place_open"))
+    assert not any(o.get("role") == "lid" for o in sc["objects"])
+    pl = FakePlanner(); ns, ep, world = world_for("handover_to_tray_open", pl, sc, geo); ep.job.task = "cup_place_open"
+    res = ns["run_expert"](ep)
+    assert res["ok"], res.get("failure")
+    att = [c_[3] for c_ in pl.calls if c_[0] == "plan_waypoints" and c_[1] and c_[3] and c_[3].get("support")][-1]
+    assert att.get("spheres") and att["contact"]["kind"] == "place"          # open cup: profile spheres, not the lidded box
+    src = (ROOT / "tools/datagen/collect.py").read_text()
+    assert 'run_side_place(ep, _obj_now(ep, o0), tray_goal, b_arm, lidded=False)' in src

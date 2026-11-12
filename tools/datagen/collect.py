@@ -18,6 +18,7 @@ ap.add_argument("--fill", default="", help="asset cup fill variant override: emp
 ap.add_argument("--diagnostic", default="", help="lift_hold: side-grasp the cup, lift 50 mm, hold 3 s, put it back (no task success claim)")
 ap.add_argument("--lid-only", action="store_true", help="handover_to_tray with a staged lid: stop after the verified lid closure")
 ap.add_argument("--then-tray", action="store_true", help="make_coffee: append arm B handover spot -> tray (serving workflow) in the same episode")
+ap.add_argument("--open-cup", action="store_true", help="lid PARKED: remove the staged lid from every scene (composed make_coffee --then-tray runs the open-cup tray step)")
 ap.add_argument("--headless", action="store_true"); ap.add_argument("--max-attempts", type=int, default=3); ap.add_argument("--no-record", action="store_true")
 a, _ = ap.parse_known_args()
 if not MULTI:            # multitable.py owns the SimulationApp, the stage and the tables
@@ -909,8 +910,8 @@ def run_make_coffee(ep):
         if ep.lid_path:
             r = run_side_place(ep, _obj_now(ep, o0), tray_goal, b_arm, lidded=True)
             rel = lid_relation(ep, ep.obj_path); r["lid_relation_at_tray"] = rel; r["lid_still_seated"] = _seated(rel); r["ok"] = bool(r["ok"]) and _seated(rel)
-        else:
-            r = run_pick_place(ep, o=_obj_now(ep, o0), goal=tray_goal, side=b_arm)
+        else:            # open cup (lid parked): the same open-cup tray skill as cup_place_open/handover_to_tray_open
+            r = run_side_place(ep, _obj_now(ep, o0), tray_goal, b_arm, lidded=False)
         r["stage"] = "handover_to_tray"; stages.append(r)
         if not r["ok"]:
             return done(False, "handover_to_tray: " + str(r.get("failure")))
@@ -1404,6 +1405,8 @@ def _main():
                 sc = S.sample(j)
             if "error" in sc:
                 summary.append({"episode": j.name, "ok": False, "failure": "sampler: " + sc["error"], "recorded": False}); continue
+            if a.open_cup:      # lid parked (Dhruv 14:39 PT): no staged lid in the scene
+                sc["objects"] = [o_ for o_ in sc["objects"] if o_.get("role") != "lid"]; sc.pop("lid", None); sc["open_cup"] = True
             if j.variant == "make_coffee" and sc["objects"] and (sc["objects"][0].get("asset") or {}).get("part") == "cup" and not a.fill:
                 from crossbot.datagen import objects as OBJ
                 OBJ.set_fill(sc["objects"][0], "dynamic")      # starts empty, fills while the machine brews (Episode.update_brew_fill)
@@ -1426,7 +1429,7 @@ def _main():
             meta = episode_meta(j, att, sc)
             if sc.get("spawn_height") is not None:
                 meta["spawn_height"] = sc["spawn_height"]
-            ep_name = j.name + (f"__{a.diagnostic}" if a.diagnostic else "") + (f"_{a.fill}" if a.fill else "")
+            ep_name = j.name + (f"__{a.diagnostic}" if a.diagnostic else "") + (f"_{a.fill}" if a.fill else "") + ("__open" if a.open_cup else "")
             w = None if a.no_record else EpisodeWriter(str(OUT), ep_name, meta)
             ep = Episode(j, sc, w)
             for s in ep.ctl:      # start at home without a 4 s settle: write joint state + targets, then settle 0.25 s
