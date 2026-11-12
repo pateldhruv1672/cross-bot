@@ -130,9 +130,9 @@ def mid360_profile() -> Dict:
     }
 
 
-def l1_profile() -> Dict:
+def l1_profile(n: int = 120, fire_hz: int = 180) -> Dict:
     """Unitree L1: 360 x 90 deg hemisphere, 21,600 effective pts/s, 11 Hz rotor, 0.05-30 m (see module doc for the sweep model)."""
-    n, fire_hz, scan_hz = 120, 180, 10
+    scan_hz = 10
     period_ns = 1e9 / fire_hz
     sweep_deg = 360.0 * scan_hz / fire_hz  # rotor advance during one vertical sweep (20 deg)
     el = [90.0 * (i + 0.5) / n for i in range(n)]

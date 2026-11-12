@@ -47,7 +47,7 @@ class LidarScan:
     frame_id: str
 
 
-def find_link_prim(stage, robot_root: str, link_name: str) -> str:
+def find_link_prim(stage, robot_root: str, link_name: str, required: bool = True) -> Optional[str]:
     """Path of the first prim named link_name below robot_root (URDF importers keep link names as prim names)."""
     from pxr import Usd
     root = stage.GetPrimAtPath(robot_root)
@@ -56,7 +56,32 @@ def find_link_prim(stage, robot_root: str, link_name: str) -> str:
     for prim in Usd.PrimRange(root):
         if prim.GetName() == link_name:
             return str(prim.GetPath())
-    raise ValueError(f"link {link_name} not found under {robot_root}")
+    if required:
+        raise ValueError(f"link {link_name} not found under {robot_root}")
+    return None
+
+
+def _mount_prim(stage, robot_root: str, sensor: Sensor, suffix: str):
+    """Where to create the sensor prim and with which local pose.
+
+    If the robot asset already has the sensor link (URDF importers keep fixed-joint links such as mid360_link / radar),
+    the sensor is created as an identity child of that link, so it follows the asset exactly and never replaces the
+    link prim. The asset's link pose is compared with the suite mount (returned as mount_check). Otherwise it is
+    created under the parent link with the suite's URDF transform."""
+    from pxr import Usd, UsdGeom
+    child = find_link_prim(stage, robot_root, sensor.child_link, required=False)
+    if child is not None:
+        parent = find_link_prim(stage, robot_root, sensor.parent_link)
+        cache = UsdGeom.XformCache(Usd.TimeCode.Default())
+        Tp = np.array(cache.GetLocalToWorldTransform(stage.GetPrimAtPath(parent))).T
+        Tc = np.array(cache.GetLocalToWorldTransform(stage.GetPrimAtPath(child))).T
+        rel = np.linalg.inv(Tp) @ Tc
+        want = sensor.T_parent_sensor
+        check = {"source": "asset link", "pos_err_m": float(np.linalg.norm(rel[:3, 3] - want[:3, 3])),
+                 "rot_err_deg": float(np.degrees(np.arccos(np.clip((np.trace(rel[:3, :3].T @ want[:3, :3]) - 1) / 2, -1, 1))))}
+        return f"{child}/{suffix}", [0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0], check
+    parent = find_link_prim(stage, robot_root, sensor.parent_link)
+    return f"{parent}/{sensor.child_link}", list(sensor.xyz), list(rpy_to_quat_wxyz(sensor.rpy)), {"source": "suite mount"}
 
 
 def _register_writer():
@@ -101,12 +126,11 @@ class LidarRig:
         if not prof:
             raise ValueError(f"{sensor.key}: no isaac.profile in the suite YAML")
         usda = write_assets(ROOT / "assets" / "lidar_configs")[prof]
-        parent = find_link_prim(stage, robot_root, sensor.parent_link)
-        self.path = f"{parent}/{name or sensor.child_link}"
+        self.path, xyz, quat, self.mount_check = _mount_prim(stage, robot_root, sensor, name or "rtx_lidar")
         self.sensor = sensor
         self.frame_id = sensor.isaac.get("frame_id", sensor.child_link)
-        self.lidar = Lidar.create(self.path, usd_path=str(usda), translations=np.array([sensor.xyz]),
-                                  orientations=np.array([rpy_to_quat_wxyz(sensor.rpy)]), aux_output_level="BASIC",
+        self.lidar = Lidar.create(self.path, usd_path=str(usda), translations=np.array([xyz]),
+                                  orientations=np.array([quat]), aux_output_level="BASIC",
                                   accumulate_outputs=True)
         self.runtime = LidarSensor(self.lidar, annotators=[])
         _register_writer()
@@ -131,12 +155,10 @@ def attach_lidar(stage, robot_root: str, sensor: Sensor, name: Optional[str] = N
 class ImuRig:
     def __init__(self, stage, robot_root: str, sensor: Sensor, seed: Optional[int] = None):
         from isaacsim.sensors.experimental.physics import IMU, IMUSensor
-        parent = find_link_prim(stage, robot_root, sensor.parent_link)
-        self.path = f"{parent}/{sensor.child_link}"
+        self.path, xyz, quat, self.mount_check = _mount_prim(stage, robot_root, sensor, "imu_sensor")
         self.sensor = sensor
         self.frame_id = sensor.isaac.get("frame_id", sensor.child_link)
-        self.runtime = IMUSensor(IMU.create(self.path, translations=np.array([sensor.xyz]),
-                                            orientations=np.array([rpy_to_quat_wxyz(sensor.rpy)])))
+        self.runtime = IMUSensor(IMU.create(self.path, translations=np.array([xyz]), orientations=np.array([quat])))
         self.noise = ImuNoiseModel.from_spec(sensor.noise, seed=seed) if sensor.noise else None
         self._last_t = None
 
