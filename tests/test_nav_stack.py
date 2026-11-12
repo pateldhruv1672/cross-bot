@@ -312,3 +312,20 @@ def test_scan_link_attribution_finds_the_first_losing_stage():
     assert res["rtf_from_clock"] == 0.5 and res["transport"]["lost"] == 10 and res["transport"]["lost_fraction"] == 0.1
     assert res["scan"]["lag_p50_s"] == 0.08 and res["slam_input"]["gaps_over"] == 3 and res["transport"]["relative_wall_delay_max_s"] == 0.0
     assert [x["stage"] for x in res["slam_input_gaps"]] == ["transport", "laserscan", "slam_consumption"]
+
+
+def test_scan_guard_rejects_future_stamps_without_being_poisoned():
+    """live7: one map->odom stamped 419.5 s arrived while the simulation clock was near 0; keeping the maximum made the
+    guard fail closed for the whole run. Future stamps are rejected (brief fail-closed), latest-wins otherwise."""
+    g = _guard()
+    for k in range(10):
+        _feed(g, 1.0 + 0.1 * k)
+    g.on_map_odom(419.5, now=1.95)                                    # foreign / previous-session publisher
+    s = g.evaluate(1.95)
+    assert g.future_rejected == 1 and s["state"] == "stale" and "ahead of the clock" in s["reason"]
+    t = 2.0
+    while t < 4.2:
+        g.on_scan(t - 0.1, now=t); g.on_map_odom(t - 0.1 + 0.5, now=t); s = g.evaluate(t); t = round(t + 0.1, 3)
+    assert s["state"] == "ok" and g.slam_stamp < 5.0                   # recovered; the bogus stamp was never kept
+    g.on_scan(0.05, now=0.1); g.on_map_odom(0.55, now=0.1)               # simulator restarted: clock went back
+    assert g.scan_stamp == 0.05 and g.slam_stamp == pytest.approx(0.05)

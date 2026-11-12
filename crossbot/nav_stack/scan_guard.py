@@ -55,15 +55,28 @@ class StaleScanGuard:
     max_slam_age_s: float = 0.0
     stale_time_s: float = 0.0
     _last_eval: Optional[float] = None
+    future_rejected: int = 0
+    future_seen_t: Optional[float] = None
 
-    def on_scan(self, stamp: float):
-        if self.scan_stamp is None or stamp > self.scan_stamp:
+    def _future(self, s: float, now: Optional[float]) -> bool:
+        """A stamp ahead of the clock (foreign / previous-session publisher, clock reset) is rejected, never kept:
+        latest-wins storage must not be poisoned by one bogus message (live7: one map->odom at sim 419.5 while the
+        simulation clock was at ~0)."""
+        if now is not None and s > now + self.cfg.restamp_margin_s:
+            self.future_rejected += 1
+            self.future_seen_t = now
+            return True
+        return False
+
+    def on_scan(self, stamp: float, now: Optional[float] = None):
+        """Newest /scan header stamp (latest received wins, so a simulator restart / clock reset recovers)."""
+        if not self._future(float(stamp), now):
             self.scan_stamp = float(stamp)
 
-    def on_map_odom(self, stamp: float):
+    def on_map_odom(self, stamp: float, now: Optional[float] = None):
         """map->odom TF stamp as published by slam_toolbox (restamp_tf must be false)."""
         s = float(stamp) - self.cfg.slam_transform_timeout_s
-        if self.slam_stamp is None or s > self.slam_stamp:
+        if not self._future(s, now):
             self.slam_stamp = s
 
     def ages(self, now: float):
@@ -96,6 +109,8 @@ class StaleScanGuard:
             reasons.append("map->odom claims a scan from the future")
         if self._restamp_suspect():
             reasons.append("map->odom newer than every /scan (restamp_tf or foreign publisher): SLAM input unverifiable")
+        if self.future_seen_t is not None and 0.0 <= now - self.future_seen_t < 1.0:
+            reasons.append("rejected a /scan or map->odom stamped ahead of the clock in the last 1 s (foreign publisher / clock reset)")
         fresh = not reasons
         transition = None
         if self._last_eval is not None and self.state == "stale":
@@ -119,7 +134,7 @@ class StaleScanGuard:
               "scan_age_s": None if not math.isfinite(sa) else round(sa, 3),
               "slam_age_s": None if not math.isfinite(la) else round(la, 3),
               "reason": "; ".join(reasons), "transition": transition, "stale_events": self.stale_events,
-              "stale_time_s": round(self.stale_time_s, 3)}
+              "stale_time_s": round(self.stale_time_s, 3), "future_rejected": self.future_rejected}
         if transition:
             self.events.append({k: st[k] for k in ("t", "transition", "scan_age_s", "slam_age_s", "reason")})
         return st
@@ -164,12 +179,13 @@ def main(argv=None):  # pragma: no cover - ROS node, exercised by run_e2e (test 
     event_log = dp("event_log", "")
     g = StaleScanGuard(cfg)
     stamp = lambda h: h.stamp.sec + h.stamp.nanosec * 1e-9
-    n.create_subscription(LaserScan, scan_topic, lambda m: g.on_scan(stamp(m.header)), qos_profile_sensor_data)
+    clk = lambda: n.get_clock().now().nanoseconds * 1e-9
+    n.create_subscription(LaserScan, scan_topic, lambda m: g.on_scan(stamp(m.header), clk()), qos_profile_sensor_data)
 
     def on_tf(msg):
         for t in msg.transforms:
             if t.header.frame_id.lstrip("/") == map_frame and t.child_frame_id.lstrip("/") == odom_frame:
-                g.on_map_odom(stamp(t.header))
+                g.on_map_odom(stamp(t.header), clk())
     n.create_subscription(TFMessage, "/tf", on_tf, QoSProfile(depth=100))
     latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
     pub_hb = n.create_publisher(Range, "scan_guard/heartbeat", 10)
