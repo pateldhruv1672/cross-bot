@@ -43,6 +43,51 @@ Visualization Manager:
         Value: /right_wrist/color/image_preview
       Normalize Range: true
       Value: true
+    - Class: rviz_default_plugins/PointCloud2
+      Enabled: true
+      Name: left_wrist coloured points
+      Topic:
+        Depth: 1
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /left_wrist/depth/color/points
+      Color Transformer: RGB8
+      Position Transformer: XYZ
+      Size (m): 0.004
+      Style: Points
+      Decay Time: 0
+      Value: true
+    - Class: rviz_default_plugins/PointCloud2
+      Enabled: true
+      Name: right_wrist coloured points
+      Topic:
+        Depth: 1
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /right_wrist/depth/color/points
+      Color Transformer: RGB8
+      Position Transformer: XYZ
+      Size (m): 0.004
+      Style: Points
+      Decay Time: 0
+      Value: true
+    - Class: rviz_default_plugins/PointCloud2
+      Enabled: true
+      Name: bird_eye coloured points
+      Topic:
+        Depth: 1
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /bird_eye/depth/color/points
+      Color Transformer: RGB8
+      Position Transformer: XYZ
+      Size (m): 0.004
+      Style: Points
+      Decay Time: 0
+      Value: true
   Enabled: true
   Global Options:
     Fixed Frame: world

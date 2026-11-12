@@ -37,6 +37,7 @@ ap.add_argument('--blocking-camera', action='store_true', help='old behaviour: p
 ap.add_argument('--no-interp', action='store_true', help='old behaviour: jump to each control target instead of interpolating per physics update')
 ap.add_argument('--realtime', action='store_true', help='pace updates to wall-clock real time when the machine is faster than real time')
 ap.add_argument('--camera-workers', type=int, default=3)
+ap.add_argument('--cloud-stride', type=int, default=8, help='wireless point-cloud subsampling only; recordings remain full-resolution')
 a, _ = ap.parse_known_args()
 
 from isaacsim import SimulationApp
@@ -49,6 +50,7 @@ for extra in [ROOT / 'bridge' / 'local' / 'pydeps', ROOT / 'bridge' / 'local' / 
 import scene, controller as C
 from d435i_rig import D435iRig, K, W, H, PROFILE
 import alignment
+from pointcloud import cloud_buffer
 from PIL import Image as PI
 
 STATUS = {'mode': a.mode, 'align_backend': alignment.BACKEND, 'render_lag': a.render_lag}
@@ -122,7 +124,7 @@ if not a.no_ros:
     enable_extension('isaacsim.ros2.bridge'); app.update()
     import rclpy
     from rclpy.qos import qos_profile_sensor_data, QoSProfile, ReliabilityPolicy, HistoryPolicy
-    from sensor_msgs.msg import CameraInfo, CompressedImage, JointState
+    from sensor_msgs.msg import CameraInfo, CompressedImage, JointState, PointCloud2, PointField
     from geometry_msgs.msg import TransformStamped
     from tf2_msgs.msg import TFMessage
     from rosgraph_msgs.msg import Clock
@@ -136,6 +138,7 @@ if not a.no_ros:
     for n in rigs:
         P['ci_' + n] = node.create_publisher(CameraInfo, f'/{n}/color/image_preview/camera_info', qos_profile_sensor_data)
         P['im_' + n] = node.create_publisher(CompressedImage, f'/{n}/color/image_preview/compressed', qos_profile_sensor_data)
+        P['pc_' + n] = node.create_publisher(PointCloud2, f'/{n}/depth/color/points', qos_profile_sensor_data)
     COMMANDS = queue.Queue()
     node.create_subscription(String, '/sim/command', lambda m: COMMANDS.put(m.data), rel)
     ros = node
@@ -168,6 +171,13 @@ def publish_state(st, frames, preview):
             fx, fy, cx, cy = k['fx'] * sc, k['fy'] * sc, k['cx'] * sc, k['cy'] * sc
             ci.k = [fx, 0., cx, 0., fy, cy, 0., 0., 1.]; ci.r = [1., 0, 0, 0, 1., 0, 0, 0, 1.]; ci.p = [fx, 0., cx, 0., 0., fy, cy, 0., 0., 0., 1., 0.]
             P['ci_' + n].publish(ci)
+            pts = cloud_buffer(f['aligned_mm'], f['rgb'], K['color'], st['cams'][n]['color'], a.cloud_stride)
+            cloud = PointCloud2(); cloud.header.stamp = ts; cloud.header.frame_id = 'world'
+            cloud.height = 1; cloud.width = len(pts); cloud.is_bigendian = False; cloud.is_dense = True
+            cloud.fields = [PointField(name=name, offset=4*j, datatype=PointField.FLOAT32 if j < 3 else PointField.UINT32, count=1) for j, name in enumerate(('x','y','z','rgb'))]
+            cloud.point_step = 16; cloud.row_step = 16*len(pts); cloud.data = pts.tobytes()
+            P['pc_' + n].publish(cloud)
+
 
 def publish_status():
     if ros is not None: P['status'].publish(String(data=json.dumps(STATUS)))
