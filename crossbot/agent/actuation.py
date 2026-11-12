@@ -25,12 +25,76 @@ Protocol tests here prove the control logic only; they are not physical handover
 """
 from __future__ import annotations
 import errno, fcntl, json, os, threading, time, uuid
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
 IDEMPOTENT = frozenset({"navigate_to", "move_to", "explore_frontier", "survey", "inspect", "report", "observe", "request_help",
                         "stop", "move_arm_to"})
 ACTUATION_NOTE = "actuation:"          # progress-note prefix a robot publishes before a side-effecting command
+
+
+QUIESCENT_SPEED = 0.01     # m/s or rad/s: a reported residual speed above this means the body is still moving
+
+
+def stop_status(result: Any, max_speed: float = QUIESCENT_SPEED) -> Dict[str, Any]:
+    """Canonical reading of a body's stop()/safe_stop() result. ONLY these count as acknowledged:
+      result is True                                  (legacy boolean contract)
+      a Mapping with result["acknowledged"] is True   (preferred: {"acknowledged": True, "quiescent": ..., "speed": ...})
+    Everything else is NOT acknowledged: False/None, truthy non-True values (1, "ok", "acknowledged"), a Mapping whose
+    "acknowledged" is missing or not exactly True, exceptions, timeouts. An acknowledged Mapping is still refused when the
+    backend says it is not quiescent (quiescent is not True when present) or reports a residual speed above max_speed.
+    quiescent: True | False | "unknown" (unknown = the backend did not report it; recorded, not assumed)."""
+    if result is True:
+        return {"acked": True, "quiescent": "unknown", "detail": "legacy True (no quiescence reported)"}
+    if not isinstance(result, Mapping):
+        return {"acked": False, "quiescent": "unknown", "detail": f"not an acknowledgement: {type(result).__name__} {str(result)[:80]!r}"}
+    if result.get("acknowledged") is not True:
+        return {"acked": False, "quiescent": "unknown", "detail": f"acknowledged={result.get('acknowledged')!r} {str(result.get('reason', ''))[:120]}".strip()}
+    q = result.get("quiescent", "unknown")
+    speed = result.get("speed", result.get("max_speed"))
+    if "quiescent" in result and q is not True:
+        return {"acked": False, "quiescent": False, "detail": f"acknowledged but quiescent={q!r}"}
+    if speed is not None:
+        try:
+            speed = abs(float(speed))
+        except (TypeError, ValueError):
+            return {"acked": False, "quiescent": "unknown", "detail": f"unreadable speed {speed!r}"}
+        if speed > max_speed:
+            return {"acked": False, "quiescent": False, "detail": f"acknowledged but residual speed {speed:.4f} > {max_speed}"}
+        q = True if q is True or "quiescent" not in result else q
+    return {"acked": True, "quiescent": q if q is True else "unknown", "detail": "acknowledged", "speed": speed}
+
+
+def stop_acknowledged(result: Any, max_speed: float = QUIESCENT_SPEED) -> bool:
+    """True only for an explicit acknowledgement (see stop_status). Use this everywhere a stop result is read."""
+    return stop_status(result, max_speed)["acked"]
+
+
+def call_stop(body, timeout_s: float, max_speed: float = QUIESCENT_SPEED) -> Dict[str, Any]:
+    """Stop a body and wait for its answer: prefers body.safe_stop() (the readiness contract), falls back to body.stop().
+    An exception, a timeout or a missing stop method is never an acknowledgement."""
+    fn = getattr(body, "safe_stop", None)
+    name = "safe_stop"
+    if not callable(fn):
+        fn, name = getattr(body, "stop", None), "stop"
+    if not callable(fn):
+        return {"acked": False, "quiescent": "unknown", "detail": "body has no safe_stop()/stop()", "method": None}
+    done, box = threading.Event(), {}
+
+    def call():
+        try:
+            box["r"] = fn()
+        except Exception as e:                                # a crashing stop is not an acknowledgement
+            box["exc"] = f"{type(e).__name__}: {e}"
+        finally:
+            done.set()
+    threading.Thread(target=call, daemon=True).start()
+    if not done.wait(timeout_s):
+        return {"acked": False, "quiescent": "unknown", "detail": f"{name}() did not answer within {timeout_s:.2f} s", "method": name}
+    if "exc" in box:
+        return {"acked": False, "quiescent": "unknown", "detail": f"{name}() raised {box['exc'][:200]}", "method": name}
+    return {**stop_status(box.get("r"), max_speed), "method": name}
 
 
 class ActuatorBusy(RuntimeError):
@@ -123,7 +187,7 @@ class ActuatorGate:
 
     def __init__(self, robot: str, body, state_dir: str = "~/.crossbot/actuation", fence_provider: Optional[Callable[[], Optional[Fence]]] = None,
                  verifier: Optional[Callable[[Dict[str, Any]], str]] = None, idempotent: Iterable[str] = IDEMPOTENT,
-                 watchdog_s: float = 0.05, stop_ack_timeout_s: float = 2.0):
+                 watchdog_s: float = 0.05, stop_ack_timeout_s: float = 2.0, quiescent_speed: float = QUIESCENT_SPEED):
         self.robot, self.body = robot, body
         d = os.path.expanduser(state_dir)
         os.makedirs(d, exist_ok=True)
@@ -139,7 +203,7 @@ class ActuatorGate:
         self.journal = ActuationJournal(os.path.join(d, f"{robot}.journal.jsonl"))
         self.fence_provider, self.verifier = fence_provider, verifier
         self.idempotent = set(idempotent)
-        self.watchdog_s, self.stop_ack_timeout_s = watchdog_s, stop_ack_timeout_s
+        self.watchdog_s, self.stop_ack_timeout_s, self.quiescent_speed = watchdog_s, stop_ack_timeout_s, quiescent_speed
         self._cmd_lock = threading.Lock()
         self.in_flight: Optional[Dict[str, Any]] = None
         self.last_stop: Optional[Dict[str, Any]] = None
@@ -209,8 +273,11 @@ class ActuatorGate:
                         lost["ack"] = self._stop(cmd, why)
                         return
             wd = threading.Thread(target=watch, daemon=True); wd.start()
+        # the command's identity travels to the backend so an actuator-side bridge (e.g. ROS) can refuse a stale session
+        # itself; a copy, the caller's step is not modified
         try:
-            res = self.body.execute(step)
+            res = self.body.execute({**step, "_cmd": {"cmd_id": cmd["cmd_id"], "robot": self.robot, "task_id": cmd["task_id"],
+                                                     "token": cmd["token"], "token_version": token_version(cmd["token"])}})
         finally:
             stop_evt.set()
             if wd is not None:
@@ -227,19 +294,12 @@ class ActuatorGate:
         return res
 
     def _stop(self, cmd: Dict[str, Any], why: str) -> bool:
-        ack = False
-        stop = getattr(self.body, "stop", None)
-        if callable(stop):
-            done = threading.Event(); box = {}
-            def call():
-                try:
-                    box["r"] = stop()
-                finally:
-                    done.set()
-            threading.Thread(target=call, daemon=True).start()
-            ack = done.wait(self.stop_ack_timeout_s) and bool(box.get("r"))
-        self.last_stop = {"cmd_id": cmd["cmd_id"], "reason": why, "acked": ack, "t": time.time()}
-        self.journal.append({"cmd_id": cmd["cmd_id"], "phase": "stopped", "reason": why, "acked": ack})
+        st = call_stop(self.body, self.stop_ack_timeout_s, self.quiescent_speed)
+        ack = bool(st["acked"])
+        self.last_stop = {"cmd_id": cmd["cmd_id"], "reason": why, "acked": ack, "quiescent": st["quiescent"], "detail": st["detail"],
+                          "method": st.get("method"), "t": time.time()}
+        self.journal.append({"cmd_id": cmd["cmd_id"], "phase": "stopped", "reason": why, "acked": ack, "quiescent": st["quiescent"],
+                             "detail": st["detail"], "method": st.get("method")})
         return ack
 
     # ---- reconciliation ----

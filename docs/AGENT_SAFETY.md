@@ -95,3 +95,16 @@ Tests: `tests/test_actuation.py` (11):
 - publish the `actuation:` progress note before side-effecting commands
 - call `takeover_check` after a claim
 - implement `stop()` with an honest acknowledgement in every real or physics body (Isaac controllers, xArm SDK, WBC)
+
+### Reading a stop result (`stop_status` / `stop_acknowledged` / `call_stop`)
+
+One helper decides whether a body has stopped; every caller (the gate's lease watchdog, `safe_release`, the runtime's
+`GuardedBody`) must use it. Only `True` (legacy) or a mapping with `acknowledged` exactly `True` counts. A dict such as
+`{"acknowledged": False, "reason": "drive fault"}` is **not** an acknowledgement (before this fix the gate read any
+non-empty dict as acked). Truthy strings, `1`, missing keys, exceptions and timeouts are not acknowledgements either.
+An acknowledged mapping is still refused when the backend reports `quiescent` other than `True` or a residual `speed`
+above `QUIESCENT_SPEED` (0.01). When quiescence is not reported it is journaled as `unknown`, never assumed. `call_stop`
+prefers `body.safe_stop()` (the readiness contract) over `stop()`. Each command also reaches the backend with
+`step["_cmd"] = {cmd_id, robot, task_id, token, token_version}` so an actuator-side bridge can refuse a stale session
+itself. Tests: `tests/test_stop_ack.py`.
+
