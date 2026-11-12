@@ -80,7 +80,7 @@ def rec(concept, pos, sigma=0.004, stamp=100.0, measured=True, **kw):
     r = {"obs_id": f"obs_{concept}_{stamp}", "robot_id": "xarm7_bimanual", "sensor_id": "bird_eye", "stamp_s": stamp, "clock": "sim",
          "map_frame": "world", "concept": concept, "score": 0.9, "centroid_m": list(pos) if measured else None,
          "covariance_m2": [[c, 0, 0], [0, c, 0], [0, 0, c]] if measured else None, "extent_m": [0.08, 0.08, 0.1],
-         "measured": measured, "provenance": {"segmenter": "sam3"}}
+         "measured": measured, "provenance": {"segmenter": "sam3", "covariance_calibration_id": "fixture-coverage"}}
     r.update(kw)
     return r
 
@@ -474,3 +474,133 @@ def test_runtime_reason_mapping_and_note_signature(cell):
     assert res["status"] == "succeeded" and res["trigger"] == "retry_escalated"
     assert res["primary_failure"].startswith("retry limit") and "note_errors" not in res
     assert all("kind" in n and "robot" in n for n in ctx.notes)
+
+
+# ------------------------------------------------------------------ pose-v1 + calibration gate
+import math
+import sys as _sys
+import types as _types
+from crossbot.fallback import perception as _perc
+
+
+def pose_rec(concept="cup", pos=(0.5, 0.0, 0.8), clock="sim", frame="world", calibrated=True, flags=(), normal=None):
+    T = [[1, 0, 0, pos[0]], [0, 1, 0, pos[1]], [0, 0, 1, pos[2]], [0, 0, 0, 1]]
+    C = [[1e-5 if i == j and i < 3 else (math.pi ** 2 if i == j else 0.0) for j in range(6)] for i in range(6)]
+    prov = {"segmenter": "sam3"}
+    if calibrated:
+        prov["covariance_calibration_id"] = "cov-cal-1"
+    r = {"schema": _perc.POSE_SCHEMA, "obs_id": f"pose_{concept}", "robot_id": "xarm7_bimanual", "sensor_id": "bird_eye",
+         "stamp_s": 100.0, "clock": clock, "frame": frame, "axes_frame": frame, "concept": concept, "estimator": "cylinder_handle",
+         "T": T, "cov6": C, "symmetry": "yaw", "dims_m": [0.08, 0.08, 0.1], "orientation_measured": [False, False, False],
+         "quality": {"flags": list(flags), "valid_depth_px": 900, "fitting_residual_m": 0.001}, "measured": True,
+         "source_frames": [{"sensor_id": "bird_eye", "stamp_s": 100.0, "clock": clock, "calibration_id": "cal-1"}],
+         "calibration_id": "cal-1", "target_source": "perceived", "provenance": prov,
+         "grasp_frames": {"rim": {"T": T, "orientation_measured": [False, False, False], "axes_frame": frame,
+                                  "status": "geometric_candidate_not_verified_grasp"}}}
+    if normal is not None:
+        r["surface_normal"], r["surface_normal_cov"] = list(normal), [[1e-4, 0, 0], [0, 1e-4, 0], [0, 0, 1e-4]]
+    return r
+
+
+class _Ctx:
+    robot = "xarm7_bimanual"; map_frame = "world"; sensor_clock = "sim"
+    def __init__(self, recs): self.recs = recs
+    def now(self): return 100.5
+    def perceive(self, concept, sensors, since): return self.recs
+
+
+@pytest.fixture
+def shared_validator(monkeypatch):
+    calls = []
+    mod = _types.ModuleType("crossbot.perception.manip")
+    def validate_pose_record(r):
+        calls.append(r["obs_id"])
+        return [] if r.get("target_source") == "perceived" else ["target_source must be 'perceived'"]
+    mod.validate_pose_record = validate_pose_record
+    monkeypatch.setitem(_sys.modules, "crossbot.perception.manip", mod)
+    return calls
+
+
+def test_pose_v1_target_uses_shared_validator_and_keeps_observability(shared_validator):
+    t = _perc.perceive(_Ctx([pose_rec()]), "detect", "cup", ["bird_eye"], require_calibrated=True)
+    assert shared_validator == ["pose_cup"]
+    assert t["schema"] == _perc.POSE_SCHEMA and t["pos"] == [0.5, 0.0, 0.8]
+    assert t["orientation_measured"] == [False, False, False]
+    assert t["grasp_candidates"]["rim"]["status"] == "geometric_candidate_not_verified_grasp"
+    assert t["cov_calibration_id"] == "cov-cal-1"
+
+
+@pytest.mark.parametrize("kw,why", [
+    ({"clock": "wall"}, "capture clock"),
+    ({"frame": "camera_color_optical_frame"}, "frame"),
+    ({"flags": ["extent_truncated"]}, "quality"),
+])
+def test_pose_v1_refuses_clock_frame_and_bad_quality(shared_validator, kw, why):
+    with pytest.raises(PrimitiveFailed) as e:
+        _perc.perceive(_Ctx([pose_rec(**kw)]), "detect", "cup", ["bird_eye"])
+    assert why in str(e.value)
+
+
+def test_pose_v1_refused_when_shared_validator_rejects_or_is_missing(shared_validator, monkeypatch):
+    with pytest.raises(PrimitiveFailed) as e:
+        _perc.perceive(_Ctx([pose_rec() | {"target_source": "layout_prior"}]), "detect", "cup", ["bird_eye"])
+    assert "pose-v1 invalid" in str(e.value) or "privileged" in str(e.value)
+    monkeypatch.setitem(_sys.modules, "crossbot.perception.manip", None)     # import fails -> fail closed
+    with pytest.raises(PrimitiveFailed) as e:
+        _perc.perceive(_Ctx([pose_rec()]), "detect", "cup", ["bird_eye"])
+    assert "validator unavailable" in str(e.value)
+
+
+def test_uncalibrated_covariance_is_not_actuation_evidence(shared_validator):
+    ctx = _Ctx([pose_rec(calibrated=False)])
+    assert _perc.perceive(ctx, "detect", "cup", ["bird_eye"])["cov_calibration_id"] is None     # reading is fine
+    with pytest.raises(PrimitiveFailed) as e:
+        _perc.perceive(ctx, "grasp", "cup", ["bird_eye"], require_calibrated=True)
+    assert "not calibrated" in str(e.value)
+
+
+def test_grasp_refuses_uncalibrated_target_before_any_command(cell):
+    body, gate = cell
+    fb = CodePolicyFallback(xarm_factory(FakePlanner(body)), scripted("grasp('right', 'white cup')"))
+    ctx = Ctx(body, gate)
+    orig = ctx.perceive
+    def uncalibrated(concept, sensors, since):
+        out = []
+        for r in orig(concept, sensors, since):
+            r = dict(r); r["provenance"] = {"segmenter": "sam3"}      # no coverage calibration
+            out.append(r)
+        return out
+    ctx.perceive = uncalibrated
+    res = fb.run(ctx, "pick", {"object": "white cup", "arm": "right"}, "verification_failed")
+    assert res["status"] == "failed" and not body.steps and not res["commands"]
+    assert "not calibrated" in json.dumps(res)
+
+
+def test_contract_with_real_pose_v1_records():
+    """Runs once perception/manip.py (pose-v1, PR from perception/manip-pose) is on the branch; skipped before."""
+    manip = pytest.importorskip("crossbot.perception.manip")
+    import importlib
+    importlib.reload(_perc)
+    def Tm(x, y, z):
+        return tuple(tuple(r) for r in [[1, 0, 0, x], [0, 1, 0, y], [0, 0, 1, z], [0, 0, 0, 1]])
+    cov = tuple(tuple(1e-5 if i == j and i < 3 else (math.pi ** 2 if i == j == 5 else (1e-4 if i == j else 0.0))
+                      for j in range(6)) for i in range(6))
+    def obs(frame="world", stamp_tf=100.0, calibrated=True):
+        cap = {"parent_frame": "world", "child_frame": "bird_eye_color_optical", "T_parent_child": Tm(0, 0, 1.5),
+               "stamp_s": stamp_tf, "clock": "sim", "calibration_id": "cal-1"}
+        prov = (("segmenter", "sam3"),) + ((("covariance_calibration_id", "cov-cal-1"),) if calibrated else ())
+        return manip.PoseObservation(obs_id="o1", robot_id="xarm7_bimanual", sensor_id="bird_eye", stamp_s=100.0, clock="sim",
+            frame=frame, concept="cup", estimator="cylinder_handle", T=Tm(0.5, 0, 0.8), cov6=cov, symmetry="yaw",
+            dims_m=(0.08, 0.08, 0.1), grasp_frames=(("rim", Tm(0.5, 0, 0.85)),), n_points=900, residual_m=0.001, quality=(),
+            measured=True, source_frames=(("bird_eye", 100.0),), provenance=prov, valid_depth_px=900,
+            capture_transform=tuple(cap.items()), calibration_id="cal-1", orientation_measured=(True, True, False))
+    ctx = _Ctx([obs()]); ctx.now = lambda: 100.4
+    assert manip.validate_pose_record(obs().to_record()) == []
+    t = _perc.perceive(ctx, "grasp", "cup", ["bird_eye"], require_calibrated=True)
+    assert t["orientation_measured"] == [True, True, False] and "rim" in t["grasp_candidates"]
+    for bad, why in [(obs(stamp_tf=99.9), "stale or mismatched"), (obs(frame="bird_eye_color_optical"), "frame"),
+                     (obs(calibrated=False), "not calibrated")]:
+        ctx = _Ctx([bad]); ctx.now = lambda: 100.4
+        with pytest.raises(PrimitiveFailed) as e:
+            _perc.perceive(ctx, "grasp", "cup", ["bird_eye"], require_calibrated=True)
+        assert why in str(e.value)

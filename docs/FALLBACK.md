@@ -165,3 +165,18 @@ PR #58 runtime boundary review found missing fresh-effect timestamp/evidence flo
 (`robot.py:544-545` with `handover.effects_hold`, and `robot.py:543-550` at reviewed head c1f199a). The architecture owner
 was notified. The reason mapping and note callback mismatch are fixed in #53; sensor-backed context wiring is still
 pending. **PR #53 remains draft, all physical execution OFF, no hardware motion authorized.**
+
+## Perception pose-v1 adapter (perception 3c814a8, not yet merged)
+
+`perceive()` accepts `crossbot-perception/pose-v1` records only after the shared validator
+`crossbot.perception.manip.validate_pose_record` passes (unimportable validator = refusal), the capture clock matches
+`ctx.sensor_clock`, the record is already in `ctx.map_frame` (the sensor adapter re-expresses it with a capture-matched
+transform; fallback never invents one) and no failed/truncated/unobservable quality flag is set. Targets keep T,
+orientation_measured, surface normal + covariance and grasp frames labelled as unverified geometric candidates.
+
+Covariance is uncalibrated, so sigma is only a plausibility filter. Actuating primitives (grasp, place, press) require
+`provenance.covariance_calibration_id` (coverage calibration) and refuse without it; detection/verification reads do not.
+Press additionally refuses a face normal whose covariance exceeds 0.05. On a merged checkout with perception's real
+validator: valid record accepted; 0.1 s stale capture transform, optical-frame record and uncalibrated covariance refused
+([evidence](evidence/fallback_20261112/pose_v1_contract.json)). Focused tests 70 passed + 1 real-contract test that skips
+until pose-v1 lands (71/71 on the merged checkout); sandbox full suite 327 passed, 28 skipped. No frames, no actuation.
