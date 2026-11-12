@@ -67,3 +67,9 @@ Separately named variant `open_cup_D00512`; results never pooled with D00864 (an
 - **V4 place_open_cup_on_tray by the other arm.**
 - Dev: 5 dev seeds per stage at layout L0 (left and right), diagnostics only. Held-out: 20 fresh seeds per skill drawn after the dev freeze (seeds not yet used anywhere), >= 80 % per-skill target, zero collision/contact/attachment violations; any failure reported plainly; no tuning on held-out.
 - Resources: V0 ~1 short CPU-PhysX job on spark_isaac (or laptop GPU for the GPU column, both slots), V1-V4 one arm-cell job. Coordinator assigns once the current spawn-validation claims release.
+
+
+## Process note (test gating)
+Never pipe pytest into `tail` (or any filter) before `&&` when gating a commit: the pipeline returns the filter's exit
+code, so a failing suite still commits (this happened at ab52ddc; fixed in 61ed203). Capture output to a file and branch
+on pytest's own exit code (`pytest ... > log 2>&1; rc=$?; [ $rc -eq 0 ] && git commit ...`).

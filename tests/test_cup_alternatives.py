@@ -39,3 +39,19 @@ def test_d00512_not_registered_as_family_yet():
     """Integration into objects.FAMILIES is deliberately a separate, approved step (never pool with D00864)."""
     src = (ROOT / "crossbot/datagen/objects.py").read_text()
     assert "d00512" not in src.lower()
+
+
+def test_d00512_fill_principal_axes_reproduce_tensor():
+    import numpy as np
+    for name, fv in _cfg()["fill_variants"].items():
+        w, x, y, z = fv["principal_axes_wxyz"]
+        R = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                      [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                      [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+        I = R @ np.diag(fv["principal_inertia"]) @ R.T
+        assert np.allclose(I, np.array(fv["inertia_about_com"]), atol=1e-9), name
+
+
+def test_v0_script_compiles():
+    import py_compile
+    py_compile.compile(str(ROOT / "tools/assets/cup_alternative_v0.py"), doraise=True)

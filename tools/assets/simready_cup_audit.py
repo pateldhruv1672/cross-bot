@@ -101,8 +101,10 @@ def main():
             M = ms + Ml; com = (ms * cs + Ml * cl) / M
             def shift(I, m, c): d = c - com; return I + m * (np.dot(d, d) * np.eye(3) - np.outer(d, d))
             I = shift(Is, ms, cs) + (shift(Il, Ml, cl) if Ml else 0)
-            ev = np.linalg.eigvalsh(I)
-            fills[name] = {"fillFraction": frac, "volume_ml": V * 1e6, "level_z_m": lvl, "headspace_below_brim_m": (z1 - lvl) if lvl else None,
+            ev, evec = np.linalg.eigh(I)
+            if np.linalg.det(evec) < 0: evec[:, 2] *= -1
+            qa = trimesh.transformations.quaternion_from_matrix(np.vstack([np.hstack([evec, [[0], [0], [0]]]), [0, 0, 0, 1]]))  # wxyz
+            fills[name] = {"inertia_about_com": I.tolist(), "principal_axes_wxyz": [float(v) for v in qa],"fillFraction": frac, "volume_ml": V * 1e6, "level_z_m": lvl, "headspace_below_brim_m": (z1 - lvl) if lvl else None,
                            "payload_mass_kg": M, "payload_com_m": com.tolist(), "principal_inertia": ev.tolist()}
         out["fill_variants"] = fills; out["usable_full_volume_ml"] = Vfull * 1e6
     print(json.dumps(out, indent=1, default=float))

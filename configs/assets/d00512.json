@@ -72,6 +72,29 @@
  },
  "fill_variants": {
   "empty": {
+   "inertia_about_com": [
+    [
+     0.00030060315509774734,
+     3.690451471207986e-08,
+     -1.0439301162151186e-07
+    ],
+    [
+     3.6904514712075336e-08,
+     0.00030116992559790144,
+     2.286219209246572e-07
+    ],
+    [
+     -1.0439301162151186e-07,
+     2.286219209246572e-07,
+     0.000160023639630298
+    ]
+   ],
+   "principal_axes_wxyz": [
+    0.5160433108164768,
+    -0.48304015905310216,
+    0.5156431252272523,
+    0.4842351427864307
+   ],
    "fillFraction": 0.0,
    "volume_ml": 0.0,
    "level_z_m": null,
@@ -83,12 +106,35 @@
     0.050278980284929276
    ],
    "principal_inertia": [
-    0.00016002319171093412,
-    0.0003006008628290146,
+    0.0001600231917109341,
+    0.00030060086282901466,
     0.0003011726657859981
    ]
   },
   "half": {
+   "inertia_about_com": [
+    [
+     0.0003586238813422534,
+     3.6912005578819784e-08,
+     -1.0834185212627457e-07
+    ],
+    [
+     3.691200557881526e-08,
+     0.00035919054916921684,
+     2.830330894522029e-07
+    ],
+    [
+     -1.0834185212627457e-07,
+     2.830330894522029e-07,
+     0.00018400482463286846
+    ]
+   ],
+   "principal_axes_wxyz": [
+    0.5160746505978198,
+    -0.4830699350879829,
+    0.5156134471175107,
+    0.4842036410189713
+   ],
    "fillFraction": 0.5,
    "volume_ml": 85.79710492595584,
    "level_z_m": 0.052040887408135256,
@@ -100,12 +146,35 @@
     0.04432391666122841
    ],
    "principal_inertia": [
-    0.00018400430006688975,
-    0.0003586215785369127,
-    0.0003591933765405362
+    0.0001840043000668897,
+    0.00035862157853691265,
+    0.0003591933765405363
    ]
   },
   "full": {
+   "inertia_about_com": [
+    [
+     0.000432300005814809,
+     3.691630274412762e-08,
+     -1.0449839134825477e-07
+    ],
+    [
+     3.691630274412309e-08,
+     0.0004328666147428909,
+     2.300739507203099e-07
+    ],
+    [
+     -1.0449839134825477e-07,
+     2.300739507203099e-07,
+     0.00021731027647849837
+    ]
+   ],
+   "principal_axes_wxyz": [
+    0.5160122604200196,
+    -0.4832061928709307,
+    0.5157468954885559,
+    0.48399200619568084
+   ],
    "fillFraction": 1.0,
    "volume_ml": 173.03454021731758,
    "level_z_m": 0.08804981196066365,
@@ -117,8 +186,8 @@
     0.05012006199571364
    ],
    "principal_inertia": [
-    0.00021730998007855299,
-    0.0004322976767649448,
+    0.0002173099800785529,
+    0.000432297676764945,
     0.00043286924019270064
    ]
   }
@@ -230,7 +299,8 @@
     29.43,
     32.58
    ]
-  ]
+  ],
+  "floor_above_base_m": 0.0018403513836635355
  },
  "liquid_model": "quasi-static rigid payload: visual body plus mass/COM/inertia added to the cup rigid body; no fluid simulation, no sloshing, no spilling. Tilt and headspace are only a spill PROXY.",
  "liquid_density_kg_m3": 1000.0,
@@ -239,5 +309,7 @@
   "liquid_volume_from": "collider inner radius profile (ray-cast, 36 azimuths, min radius per slice)",
   "shell_mass": "provider authored, unchanged"
  },
- "measured_by": "tools/assets/simready_cup_audit.py (usd-core 0.26.11, trimesh 5.2.1) on the pinned root USD; side_grasp/station numbers in docs/assets/cup_alternatives/measurements.json"
+ "measured_by": "tools/assets/simready_cup_audit.py (usd-core 0.26.11, trimesh 5.2.1) on the pinned root USD; side_grasp/station numbers in docs/assets/cup_alternatives/measurements.json",
+ "base_z_m": 0.0,
+ "collider_rigid_body_prim": "part_00 (under the referenced default prim /World)"
 }
