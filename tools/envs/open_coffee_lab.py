@@ -109,9 +109,9 @@ SHOTS = [
     ("overview_top", (W / 2, L / 2, 21.0), (W / 2, L / 2 + 0.001, 0.0), False),
     ("v2_xarm_corner", (3.3, 8.9, 2.3), (5.45, 11.35, 0.95), True),
     ("v2_stand_machine", (5.35, 10.15, 1.55), (5.42, 11.45, 1.15), True),
-    ("v2_door_outside", (1.40, -2.55, 1.45), (1.40, 0.0, 1.15), True),
+    ("v2_door_outside", (1.45, -3.45, 1.20), (1.45, 0.0, 1.12), True),
     ("v2_door_outside_hardware", (1.05, -0.85, 1.20), (1.38, 0.0, 1.08), True),
-    ("v2_door_inside", (1.25, 2.15, 1.50), (1.25, 0.0, 1.10), True),
+    ("v2_door_inside", (1.45, 2.2, 1.25), (1.45, 0.0, 1.12), True),
     ("v2_door_inside_hardware", (1.05, 0.75, 1.15), (1.38, 0.0, 1.02), True),
     ("seating", (5.9, 9.2, 2.4), (3.1, 3.2, 0.5), True),
     ("g1_dock_badge", (3.0, 9.6, 1.6), (1.80, 11.6, 0.8), True),
@@ -173,8 +173,9 @@ def check_physics():
         b = find_body(f"/World/Robots/{name.split('_')[0]}", link)
         if b:
             bodies["robot_" + name] = b
-    panels = {d["id"]: f"/World/Doors/{d['id']}/Panel" for d in lay["doors"]}
-    rest_yaw = {d["id"]: cl.door_geometry(lay, d)["yaw_deg"] for d in lay["doors"]}
+    single = [d for d in lay["doors"] if len(cl.door_geometry(lay, d)["leaves"]) == 1]   # badge door: tools/envs/door_test.py
+    panels = {d["id"]: f"/World/Doors/{d['id']}/Panel" for d in single}
+    rest_yaw = {d["id"]: cl.door_geometry(lay, d)["yaw_deg"] for d in single}
     tl.play()
     pump(2)
     start = {k: rb_pose(v) for k, v in bodies.items()}
@@ -196,7 +197,7 @@ def check_physics():
     save()
     # Door tests: drive each hinge toward 70 deg in its opening direction, then release to the door closer.
     doors = {}
-    for d in lay["doors"]:
+    for d in single:
         g = cl.door_geometry(lay, d)
         hp = stage.GetPrimAtPath(f"/World/Doors/{d['id']}/Hinge")
         drv = UsdPhysics.DriveAPI.Apply(hp, "angular")
