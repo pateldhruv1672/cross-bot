@@ -102,8 +102,12 @@ The 1 % below-floor Go2 points match the laptop pilot's 1.3 % from projecting ea
 them. Deskew needs sensor poses over the scan: record T_world_sensor every update into a `PoseHistory`, stamped with the
 time the pose is rendered. A pose authored before `app.update()` is rendered at the time after it; stamping it with
 the time before shifts ground truth by one 1/60 s frame (G1 residual 7.1 / 29.7 mm instead of 2.9 / 11.7 mm).
-Screenshots of the visible run: Storage `crossbot/sensors/motion_visible/view_t016.0.png`, `view_t024.0.png`
-(orange = G1 MID-360 deskewed scan, blue = Go2 L1).
+Screenshots of the visible run (`b6ca561`; orange = G1 MID-360 deskewed scan, blue = Go2 L1; kinematic stand-ins,
+see [evidence](evidence/README.md#lidar-per-point-deskew-visible-run)):
+
+| t = 16 s | t = 24 s |
+|---|---|
+| ![Deskewed scans t=16 s](assets/evidence/sensors_deskew/motion_visible/view_t016.jpg) | ![Deskewed scans t=24 s](assets/evidence/sensors_deskew/motion_visible/view_t024.jpg) |
 
 **Estimated odometry** (`lidar_odometry.py`, KISS-ICP 1.3.0, voxel 0.25 m, deskew on; `lidar_odometry_node.py` for ROS):
 
