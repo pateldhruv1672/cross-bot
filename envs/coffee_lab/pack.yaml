@@ -42,6 +42,61 @@ deployment:
   g1: {spawn: g1_dock}
   xarm7_bimanual: {mount: xarm_station}
 default_spawn: [1.0, 1.5, 90.0]
+handovers:              # decentralized task handover kinds (crossbot.handover/v1, crossbot/tasks/handover.py)
+  serve_coffee:
+    description: "A guest wants a coffee (a request from a person/operator or from a robot that met the guest). The coffee cell brews it, moves the cup through the handover spot onto the tray, then offers the tray for delivery."
+    external: true
+    params:
+      person: {type: entity, default: guest_1}
+      cup: {type: entity, default: mug_1}
+    required_skills: [press, pick, place]
+    prefer: [fixed_manipulator]
+    preconditions: ["not held_by($cup, *)"]
+    success: ["contents($cup, coffee)", "on($cup, tray)"]
+    lease_s: 120
+    recipe:
+      - {skill: pick, params: {object: $cup}}
+      - {skill: place, params: {object: $cup, target: coffee_machine}}
+      - {skill: press, params: {device: coffee_machine}}
+      - {skill: pick, params: {object: $cup}}
+      - {skill: place, params: {object: $cup, target: handover_spot}}
+      - {skill: pick, params: {object: $cup}}
+      - {skill: place, params: {object: $cup, target: tray}}
+    emits:
+      - {kind: cup_ready, offer: false, when: ["contents($cup, coffee)", "on($cup, tray)"], params: {cup: $cup}}
+      - {kind: deliver_tray, when: ["on($cup, tray)", "contents($cup, coffee)"], params: {cup: $cup, person: $person}}
+  deliver_tray:
+    description: "Carry the loaded tray to the guest's table. The recipient re-checks the cup and a FRESH guest location in shared memory before accepting."
+    params:
+      cup: {type: entity}
+      person: {type: entity}
+    required_skills: [pick, carry, place]
+    prefer: [humanoid]
+    preconditions: ["on($cup, tray)", "contents($cup, coffee)", "not held_by(tray, *)", "sitting_at($person, ?table)"]
+    freshness_s: {sitting_at: 60}
+    success: ["on(tray, $table)"]
+    lease_s: 180
+    recipe:
+      - {skill: pick, params: {object: tray}}
+      - {skill: carry, params: {object: tray, dest: $table}}
+      - {skill: place, params: {object: tray, target: $table}}
+    on_stale:
+      - {kind: locate_person, params: {person: $person}}
+    emits:
+      - {kind: delivered, offer: false, when: ["on(tray, $table)"], params: {person: $person, table: $table}}
+  locate_person:
+    description: "Find where a person is now and record it in shared memory (asked for when a recipient finds the location stale)."
+    params:
+      person: {type: entity}
+    required_skills: [survey]
+    prefer: [quadruped]
+    success: ["sitting_at($person, *)"]
+    freshness_s: {sitting_at: 30}
+    lease_s: 90
+    recipe:
+      - {skill: survey, params: {targets: [seating_area]}}
+duties:                 # standing self-initiated work, taken up by capable robots matching prefer
+  - {skill: survey, params: {targets: [seating_area]}, every_s: 20, prefer: [quadruped]}
 tasks:
   serve_coffee:
     description: "User serving workflow (2026-11-11 23:52): Go2 locates the customer; one xArm arm brews and puts the cup on the handover spot; the other arm puts it on the tray; G1 carries the tray to the customer's table"
