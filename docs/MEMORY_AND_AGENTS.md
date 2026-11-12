@@ -234,12 +234,19 @@ r.search("where is the white cup", t_now, 10)                                   
 r.search(q, t_now, 10, filters=MemoryFilter(robots=["g1"], entity_types=["object"], regions=["kitchen"],
                                             t_from=t_now - 600, t_to=t_now))
 r.search(q, t_now, 10, filters=MemoryFilter(as_of=t))                           # facts current at t only
+r.search(q, t_now, 10, filters=MemoryFilter.deployment())                       # REQUIRED for anything acting in deployment
 MemoryFilter.including_privileged()                                             # labelled privileged evaluation only
 ```
 
-Robots, time window / `as_of` and sources are the *evidence* scope (facts outside it are invisible: not returned,
-not walked, not used for region membership); entity types and regions are the *result* scope. Region membership =
-location-fact chains current at the reference time + footprint polygons (`Neo4jStore.region_members`). Results,
+`MemoryFilter.deployment()` admits measured sources only (perception, interaction, affordance) and denies
+privileged_sim, layout and unknown (a missing source is `unknown`, never perception); `promotion` and `user` are
+explicit opt-ins. The default `MemoryFilter()` is the research profile and still returns authored layout facts.
+
+Robots, time window / `as_of` and sources are the *evidence* scope (facts and observations outside it are invisible:
+not returned, not walked, not used for region membership); entity types and regions are the *result* scope. Region
+membership at one instant (as_of, else window end, else now) = location-fact chains current then + the latest
+qualifying :Observation inside a footprint polygon (`Neo4jStore.region_members`). Authored region outlines define
+regions; authored object poses never count as being in one. Results,
 latency and limits: [docs/results/filtered_retrieval_2026-11-12.md](results/filtered_retrieval_2026-11-12.md).
 
 ### Result on Neo4j (2026-11-11 23:38, DGX Spark, code c2b9b58 + the `--store` runner committed in 85fbf82, held-out seeds 10-12, 324 questions x 2 wordings)

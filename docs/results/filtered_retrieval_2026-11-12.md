@@ -1,5 +1,9 @@
 # Filtered retrieval on the Neo4j memory canvas (issue #11), 2026-11-12
 
+> **Review round 1 (2026-11-12 04:30-04:45, commit 1ccc970)** changed provenance and region semantics; see
+> "Provenance boundary and region evidence" below. Only the temporal rows at 3,859 facts could change (full-text cap)
+> and were re-measured; every other number here is from the code before that commit and still applies.
+
 Code: branch `memory/filtered-vector`. Benchmarks ran on commits 8f7cd11 (grid) and d27b1c8 (ANN->exact fallback
 re-measure), rebased unchanged onto main 76ca8b2 as 78c26f7 / c046915. Server: Neo4j 5.26.33 Community, the memory
 workstream's disposable container (127.0.0.1:7690) on the DGX Spark, while other workstreams' jobs ran (MemAvailable
@@ -17,7 +21,8 @@ workstream's disposable container (127.0.0.1:7690) on the DGX Spark, while other
   `n4j_graphrag` (walk never loads facts outside the evidence scope; result scope applied to what it returns).
 - Region membership (`Neo4jStore.region_members`): the region entity, entities linked to it by a chain (1-5 hops)
   of location facts current at the reference time (as_of, else window end, else now) that pass the evidence filter,
-  and entities whose fused position lies in the region's footprint polygon.
+  and entities whose latest qualifying :Observation at or before that time lies in the region's footprint polygon
+  (review round 1; before, the current fused position was used, see below).
 - `Neo4jStore.vector_search`: exact cosine over the namespace (+filter) for small namespaces, else HNSW candidates sized
   by the namespace's share of the label and widened until k survive; **one exact pass replaces further widening when
   a filtered page comes back short**; ANN candidates are re-scored exactly (index scores are quantized). On Neo4j
@@ -104,6 +109,50 @@ no privileged twins. 3,859 facts at 9.2 % of the index: dense recall@10 0.550 ->
 1 %: dense 0.241 -> 0.759 (0.99 -> 10 returned), hybrid 0.170 -> 0.741. Raw rows: `runs/memory/filtered_search_20261112`.
 (Its "after" dense latency, 22 ms at 3.9k, was the exact-only path that the cost-based choice above replaces.)
 
+## Provenance boundary and region evidence (review round 1, commit 1ccc970)
+
+- **Missing source = `unknown`**, in Cypher predicates and in the Python mirror (`Neo4jStore.to_fact`); it fails any
+  allow-list that does not name it. Observations now store their source (always `perception`, enforced by
+  `ObjectObservation.validate`); older Observation nodes without one count as `unknown`.
+- **`MemoryFilter.deployment()`**: allow perception, interaction, affordance; deny privileged_sim, layout, unknown.
+  Decisions: `promotion` (canvas-derived, e.g. a door promoted to locked after failed open attempts) is EXCLUDED
+  because the promoted fact does not record its inputs' sources, so it could launder privileged or authored evidence;
+  opt-in `deployment(allow_promotion=True)` only on a canvas with no privileged_sim / layout inputs. `user`
+  (human-asserted) is excluded unless `allow_user=True`. Consumers that must use it: anything acting in deployment
+  (RobotAgent retrievers in `crossbot/agent`, the runtime's `retriever_factory` on #58, fallback target lookup on
+  #53). They are NOT wired yet: those callers live on unmerged branches or construct retrievers themselves.
+  `MemoryFilter()` (default) remains the research / labelled-evaluation profile: it excludes only privileged_sim and
+  DOES return authored `layout` facts (reviewer probe D, kept as documented behaviour; tested that deployment()
+  does not).
+- **Authored region outlines are allowed, authored object positions are not.** Footprints from `add_place` define a
+  region (map annotation); a layout pose (`set_layout_pose`, `Entity.position` with `pose_source='layout'`) is never
+  region evidence under any filter or time. Footprint membership uses only `:Observation` records that pass the
+  evidence filter (observing robot, source), the latest one at or before the reference time; a historical query uses
+  the view valid then.
+- **One instant:** region membership is judged at as_of, else at the window end, else now; a subject that left the
+  region during a window is not a member.
+- `t=None` means now (open location facts, latest observation) in both Neo4j and the Python reference.
+- Full-text search widens to the whole text index by default (no 50k cap) and reports `last_search["complete"]`.
+
+**Benchmark impact.** LabWorld has no footprints, observations, layout or source-less facts, and the region answer
+key never passes t=None, so only the full-text cap could change results: n4j_temporal at 3,859 facts (its BM25 leg asks
+for 100 hits over an 84k index). Re-measured on 1ccc970 (canvas rebuilt by the same `build`; 04:35-04:37 PT):
+
+| filter | before (8f7cd11) recall@10 / hit@1 / p50, p95 ms | after (1ccc970) |
+|---|---|---|
+| none | 0.716 / 0.441 / 72, 79 | 0.716 / 0.414 / 56, 63 |
+| default | 0.734 / 0.802 / 70, 78 | 0.725 / 0.811 / 55, 58 |
+| asof | 0.720 / 0.774 / 63, 78 | 0.720 / 0.786 / 48, 59 |
+| robot | 0.766 / 0.793 / 46, 61 | 0.766 / 0.793 / 37, 50 |
+| type | 0.865 / 0.811 / 76, 109 | 0.865 / 0.811 / 59, 110 |
+| region | 0.809 / 0.907 / 59, 108 | 0.809 / 0.907 / 49, 85 |
+| window | 0.734 / 0.766 / 62, 80 | 0.734 / 0.775 / 51, 64 |
+| combo | 0.883 / 0.838 / 53, 142 | 0.883 / 0.838 / 40, 128 |
+
+Fill 1.00 and 0 violations / privileged both times. The hit@1 differences (<= 0.03) also appear in `none`, where the
+50k cap could not bind (its first page is ~4.4k), so they are within rebuild variance (HNSW insertion order), not an
+effect of the change; latency was lower because the Spark was less loaded. Rows: `runs/memory/filtered_retrieval_20261112_r2`.
+
 ## Limits (read before citing)
 
 - **neo4j-graphrag hybrid cannot filter inside its query.** It ranks the label globally and cuts to top_k before the
@@ -114,8 +163,10 @@ no privileged twins. 3,859 facts at 9.2 % of the index: dense recall@10 0.550 ->
   seeds are candidates; recall was still the highest. Its unfiltered latency is unchanged (123-132 ms p50, 261 ms p95 at
   3.9k facts): the walk consolidation in the issue (one Cypher query, validity prefilter, hub fan-out cap) is NOT done.
 - Synthetic LabWorld only; privileged twins duplicate the perceived facts' text (worst case for leakage). Real
-  privileged facts from the runtime (#58, unmerged) carry `source='privileged_sim'`, which is what the default excludes;
-  `layout` (authored) facts are NOT excluded by default.
+  privileged facts from the runtime (#58, unmerged) carry `source='privileged_sim'`, which is what the default excludes.
+  The benchmark has no layout facts, footprints, observations or real-scene data: it does not measure layout leakage
+  (that is covered by tests, not benchmarked) or real-scene retrieval quality. `layout` facts are excluded by
+  `MemoryFilter.deployment()`, not by the default.
 - One seed per size, one run (graph twice); the Spark was shared. Latency includes the CPU query embedding.
 - Durable LangGraph checkpoints and Qwen3-Embedding from issue #11 are not addressed here.
 

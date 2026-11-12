@@ -288,3 +288,23 @@ Run 04:06-04:14 PT, same container and canvases rebuilt by the same `build` comm
 | 3859 | graph | window | post | 111 | 228.9 | 456.2 | 0.851 | 0.856 | 0.410 | 0.00 | 0.00 | 0.978 | - |
 | 3859 | graph | combo | filtered | 111 | 30.4 | 69.4 | 1.000 | 0.892 | 0.881 | 0.00 | 0.00 | 0.851 | - |
 | 3859 | graph | combo | post | 111 | 217.4 | 451.2 | 0.856 | 0.847 | 0.179 | 0.00 | 0.00 | 0.970 | - |
+
+## Review round 1 re-measure (code 1ccc970; temporal at 3,859 facts only; canvas rebuilt 04:35 PT)
+
+| size | retriever | filter | how | n | p50 ms | p95 ms | recall@10 | hit@1 | fill | violations/q | privileged/q | temporal consist. | exact-recall@10 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 3859 | temporal | none | filtered | 111 | 55.9 | 62.8 | 0.716 | 0.414 | 1.000 | 0.00 | 5.05 | 0.980 | - |
+| 3859 | temporal | default | filtered | 111 | 55.3 | 58.2 | 0.725 | 0.811 | 1.000 | 0.00 | 0.00 | 0.992 | - |
+| 3859 | temporal | default | post | 111 | 56.0 | 58.4 | 0.716 | 0.802 | 0.495 | 0.00 | 0.00 | 0.982 | - |
+| 3859 | temporal | asof | filtered | 84 | 48.0 | 58.6 | 0.720 | 0.786 | 1.000 | 0.00 | 0.00 | 1.000 | - |
+| 3859 | temporal | asof | post | 84 | 55.7 | 58.8 | 0.708 | 0.821 | 0.490 | 0.00 | 0.00 | 1.000 | - |
+| 3859 | temporal | robot | filtered | 111 | 37.4 | 49.7 | 0.766 | 0.793 | 1.000 | 0.00 | 0.00 | 0.974 | - |
+| 3859 | temporal | robot | post | 111 | 55.9 | 59.7 | 0.752 | 0.793 | 0.286 | 0.00 | 0.00 | 0.984 | - |
+| 3859 | temporal | type | filtered | 111 | 58.7 | 110.2 | 0.865 | 0.811 | 1.000 | 0.00 | 0.00 | 0.909 | - |
+| 3859 | temporal | type | post | 111 | 55.9 | 59.5 | 0.815 | 0.802 | 0.386 | 0.00 | 0.00 | 0.986 | - |
+| 3859 | temporal | region | filtered | 97 | 49.0 | 85.2 | 0.809 | 0.907 | 1.000 | 0.00 | 0.00 | 0.962 | - |
+| 3859 | temporal | region | post | 97 | 55.5 | 59.0 | 0.784 | 0.918 | 0.287 | 0.00 | 0.00 | 0.990 | - |
+| 3859 | temporal | window | filtered | 111 | 50.7 | 64.4 | 0.734 | 0.775 | 1.000 | 0.00 | 0.00 | 0.992 | - |
+| 3859 | temporal | window | post | 111 | 55.4 | 59.9 | 0.716 | 0.802 | 0.419 | 0.00 | 0.00 | 0.996 | - |
+| 3859 | temporal | combo | filtered | 111 | 40.4 | 127.7 | 0.883 | 0.838 | 1.000 | 0.00 | 0.00 | 0.942 | - |
+| 3859 | temporal | combo | post | 111 | 55.1 | 58.1 | 0.811 | 0.802 | 0.189 | 0.00 | 0.00 | 1.000 | - |
