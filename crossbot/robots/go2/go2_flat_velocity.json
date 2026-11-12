@@ -1,0 +1,107 @@
+{
+  "name": "go2_flat_velocity",
+  "task": "Isaac-Velocity-Flat-Unitree-Go2-v0",
+  "checkpoint": {
+    "file": "~/Dhruv/policies/go2/flat_checkpoint.pt",
+    "iteration": 999,
+    "exported_weights": "~/Dhruv/policies/go2/go2_flat_policy.npz",
+    "architecture": "rsl_rl actor MLP 48-128-128-128-12, ELU, deterministic mean"
+  },
+  "policy_joint_names": [
+    "FL_hip_joint",
+    "FR_hip_joint",
+    "RL_hip_joint",
+    "RR_hip_joint",
+    "FL_thigh_joint",
+    "FR_thigh_joint",
+    "RL_thigh_joint",
+    "RR_thigh_joint",
+    "FL_calf_joint",
+    "FR_calf_joint",
+    "RL_calf_joint",
+    "RR_calf_joint"
+  ],
+  "default_joint_pos": {
+    "FL_hip_joint": 0.1,
+    "RL_hip_joint": 0.1,
+    "FR_hip_joint": -0.1,
+    "RR_hip_joint": -0.1,
+    "FL_thigh_joint": 0.8,
+    "FR_thigh_joint": 0.8,
+    "RL_thigh_joint": 1.0,
+    "RR_thigh_joint": 1.0,
+    "FL_calf_joint": -1.5,
+    "FR_calf_joint": -1.5,
+    "RL_calf_joint": -1.5,
+    "RR_calf_joint": -1.5
+  },
+  "action_scale": 0.25,
+  "actuator": {
+    "model": "isaaclab DCMotorCfg",
+    "stiffness": 25.0,
+    "damping": 0.5,
+    "effort_limit": 23.5,
+    "saturation_effort": 23.5,
+    "velocity_limit": 30.0
+  },
+  "physics_dt": 0.005,
+  "decimation": 4,
+  "observation": [
+    "base_lin_vel_b(3)",
+    "base_ang_vel_b(3)",
+    "projected_gravity_b(3)",
+    "velocity_commands(3)",
+    "joint_pos - default(12)",
+    "joint_vel(12)",
+    "last_action(12)"
+  ],
+  "command_ranges": {
+    "vx": [
+      -1.0,
+      1.0
+    ],
+    "vy": [
+      -1.0,
+      1.0
+    ],
+    "wz": [
+      -1.0,
+      1.0
+    ]
+  },
+  "provenance": {
+    "policy_joint_order": "Verified 2026-11-11 on the DGX Spark: Isaac Lab 3.0.0-beta2.patch1 (commit ffff603) on Isaac Sim 6.0.1-rc.7, task Isaac-Velocity-Flat-Unitree-Go2-Play-v0, PhysX articulation of go2.usd from the Isaac 6.0 asset root (robot.joint_names == action term joint names == this list).",
+    "observation_check": "Per-step observation built by locomotion.py from raw articulation state equals Isaac Lab's observation manager output to <= 2.4e-7 (all 7 terms); joint targets equal the action term's processed_actions to <= 1.4e-7.",
+    "actuator": "Values are the task config (UNITREE_GO2_CFG in Isaac Lab 3.0.0-beta2.patch1 and 2.3.2). go2.usd itself declares hip/thigh 23.7 N m, 30.1 rad/s and calf 45.43 N m, 15.70 rad/s (Isaac Lab 3.0.0 final uses those). Which one the checkpoint was trained with is not recorded in the checkpoint.",
+    "checkpoint_training_setup": "Unknown beyond the task name and iteration 999; the .pt has no infos."
+  },
+  "usd_joint_limits": {
+    "hip_thigh": {
+      "effort_nm": 23.7,
+      "velocity_rad_s": 30.1
+    },
+    "calf": {
+      "effort_nm": 45.43,
+      "velocity_rad_s": 15.7
+    }
+  },
+  "real_robot": {
+    "locomotion": "built-in sport mode (not this policy)",
+    "velocity_interface": "SportClient.Move(vx, vy, vyaw): unitree_api/msg/Request on /api/sport/request, api_id 1008, parameter JSON {\"x\": vx, \"y\": vy, \"z\": vyaw}; StopMove api_id 1003",
+    "ros_cmd_vel": "geometry_msgs/Twist /cmd_vel: linear.x -> vx, linear.y -> vy, angular.z -> vyaw (go2_robot_sdk driver on the Spark, gen_mov_command)",
+    "sdk_motor_order": [
+      "FR_hip_joint",
+      "FR_thigh_joint",
+      "FR_calf_joint",
+      "FL_hip_joint",
+      "FL_thigh_joint",
+      "FL_calf_joint",
+      "RR_hip_joint",
+      "RR_thigh_joint",
+      "RR_calf_joint",
+      "RL_hip_joint",
+      "RL_thigh_joint",
+      "RL_calf_joint"
+    ]
+  }
+}
