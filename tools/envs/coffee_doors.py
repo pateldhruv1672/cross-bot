@@ -161,9 +161,9 @@ def _build_leaf(stage, lay, d, g, leaf, root, frame, mats):
     hinge.CreateLocalPos1Attr(Gf.Vec3f(0, 0, h / 2)); hinge.CreateLocalRot1Attr(Gf.Quatf(1, 0, 0, 0))
     lo, hi = leaf["limits_deg"]
     hinge.CreateLowerLimitAttr(float(lo)); hinge.CreateUpperLimitAttr(float(hi))
-    if not leaf["locked"]:   # door closer
+    if not leaf["locked"]:   # door closer: spring towards a target 5 deg past closed, so it closes fully against the stop
         drv = UsdPhysics.DriveAPI.Apply(hinge.GetPrim(), "angular")
-        drv.CreateTypeAttr("force"); drv.CreateTargetPositionAttr(0.0)
+        drv.CreateTypeAttr("force"); drv.CreateTargetPositionAttr(-5.0 * (s if s else 1.0))
         drv.CreateStiffnessAttr(float(dp["closer_stiffness"])); drv.CreateDampingAttr(float(dp["closer_damping"]))
     if badge and leaf["active"]:
         _build_lockset(stage, d, leaf, pp, panel, mats, pt, h)

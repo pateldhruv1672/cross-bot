@@ -207,7 +207,7 @@ def check_physics():
     push = measure_fps(4.0)
     opened = {k: door_angle(panels[k], rest_yaw[k]) for k in doors}
     for k, (drv, d) in doors.items():
-        drv.CreateTargetPositionAttr(0.0)
+        drv.CreateTargetPositionAttr(-5.0 * (cl.door_geometry(lay, d)["open_sign"] or 1.0) if not d["locked"] else 0.0)
         drv.CreateStiffnessAttr(float(lay["door_physics"]["closer_stiffness"]) if not d["locked"] else 0.0)
         drv.CreateDampingAttr(float(lay["door_physics"]["closer_damping"]) if not d["locked"] else 0.0)
     rel = measure_fps(8.0)

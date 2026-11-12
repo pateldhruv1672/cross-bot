@@ -36,7 +36,9 @@ class LatchLogic:
         self.events.append({"t": round(float(t), 3), "event": kind, **kw})
 
     def update(self, t, door_deg, lever_in_deg, lever_out_deg, card_dist_m):
-        present = card_dist_m is not None and card_dist_m <= self.badge_radius_m
+        # hysteresis: a card counts as presented inside badge_radius_m and as removed beyond 1.5x that distance
+        lim = self.badge_radius_m * (1.5 if self.card_present else 1.0)
+        present = card_dist_m is not None and card_dist_m <= lim
         if present and not self.card_present:
             self.unlocked_until = t + self.unlock_seconds
             self._ev(t, "badge_accepted", distance_m=round(float(card_dist_m), 4), unlocked_until=round(self.unlocked_until, 3))
