@@ -1,0 +1,11 @@
+# Held-out evaluation: world seeds never used while developing retrievers, scored on the original
+# template wording AND on frozen LLM paraphrases (data/bench/paraphrases_heldout.json).
+name: heldout
+queries_per_type: 20
+k: [1, 5, 10]
+retrievers: [bm25, dense, hybrid, temporal, graphrag_notemporal, graphrag]
+paraphrases: data/bench/paraphrases_heldout.json
+worlds:
+  - {seed: 10, minutes: 240, distractors: 40, people: 8, p_obs: 0.9}
+  - {seed: 11, minutes: 240, distractors: 40, people: 8, p_obs: 0.9}
+  - {seed: 12, minutes: 240, distractors: 40, people: 8, p_obs: 0.9}

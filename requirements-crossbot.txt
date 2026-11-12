@@ -1,0 +1,9 @@
+# Cross-Bot memory, retrieval benchmark and agents (crossbot/). Install: uv venv .venv && uv pip install -r requirements-crossbot.txt
+langgraph>=1.2
+langgraph-checkpoint-sqlite>=2.0
+fastembed>=0.9
+networkx>=3.4
+numpy>=1.24,<2.0
+pyyaml>=6.0
+pytest>=8.0
+agentcanvas @ git+https://github.com/jianzhou0420/AgentCanvas.git@086e11983027d3eb86509331eba3ea10476d6efb

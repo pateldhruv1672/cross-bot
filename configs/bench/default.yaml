@@ -1,0 +1,9 @@
+# Memory-retrieval benchmark: same memory, different retrievers.
+name: default
+queries_per_type: 20
+k: [1, 5, 10]
+retrievers: [recency, bm25, dense, hybrid, temporal, graphrag_notemporal, graphrag]
+worlds:
+  - {seed: 0, minutes: 240, distractors: 40, people: 8, p_obs: 0.9}
+  - {seed: 1, minutes: 240, distractors: 40, people: 8, p_obs: 0.9}
+  - {seed: 2, minutes: 240, distractors: 40, people: 8, p_obs: 0.9}

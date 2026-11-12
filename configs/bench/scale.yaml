@@ -1,0 +1,9 @@
+# Scaling: longer deployments and more objects (memory size grows ~linearly with minutes).
+name: scale
+queries_per_type: 20
+k: [1, 5, 10]
+retrievers: [bm25, dense, hybrid, temporal, graphrag]
+worlds:
+  - {seed: 0, minutes: 240, distractors: 40}
+  - {seed: 0, minutes: 960, distractors: 80}
+  - {seed: 0, minutes: 2880, distractors: 120}

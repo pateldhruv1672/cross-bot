@@ -169,7 +169,14 @@ No executable OCC4M code is public (checked 2026-11-11), so we implement from th
 
 **Experiment E3 (memory accuracy).** Against simulator ground truth: ID switches, position error, persistence through occlusion, latency. Ground truth is used only for scoring.
 
-### Phase 4 (started early, in parallel with Phase 2): Memory layer: local memory, common canvas, task-progress ledger (L3)
+### Phase 4 (started early, in parallel with Phase 2): Memory layer
+
+Implemented 2026-11-11 (see `docs/MEMORY_AND_AGENTS.md`): temporal memory graph with history, provenance and world vs body scope; shared canvas with `locked` promotion and transfer verdicts; MessyMem analyzer, keyframes and visual-evidence selection; MessyNav affordance/planner/grounding; GraphRAG retrieval; retrieval benchmark with held-out paraphrases. Remaining items below.
+- [x] Temporal memory graph + shared canvas + task ledger (`crossbot/memory/`).
+- [x] GraphRAG retrieval and baselines (BM25, dense, hybrid, temporal); held-out benchmark: GraphRAG hit@1 0.957 template / 0.901 paraphrased.
+- [ ] Learned/LLM temporal-intent classifier (rule parser misses paraphrases like "prior to its last move"); re-test on a NEW held-out set.
+- [ ] Benchmark at scale (`configs/bench/scale.yaml`), with perception noise (label errors, duplicate tracks), and an answer-accuracy reader stage.
+- [ ] Replace the symbolic backend with real observations: OCC4M-style tracker output -> memory facts (cross-robot entity association).: local memory, common canvas, task-progress ledger (L3)
 
 - [ ] Claim schema: subject, property, value, confidence, source robot, sensor/viewpoint, timestamp, evidence keyframes, `claimType` (`world_fact` | `body_conditioned`), capability context.
 - [ ] Promotion rule: what moves from local memory to the canvas (world facts) vs stays as tagged evidence (body-conditioned outcomes). Ambiguous outcomes ("locked" vs "too weak") are the hard case; record the attempt conditions, do not promote a guess.
@@ -185,6 +192,8 @@ No executable OCC4M code is public (checked 2026-11-11), so we implement from th
 - [ ] Compute plan: one policy server per embodiment only while active; robots act in turns for handoff experiments; physics paused during planning if needed.
 
 ### Phase 6: Agents and coordination (L4, L5)
+
+Implemented 2026-11-11: LangGraph per-robot agent (`crossbot/agent/graph.py`), one AgentCanvas body graph per robot system (`crossbot/bodies/agentcanvas_body.py`, only the bridge node differs); three-robot coffee scenario passes in the symbolic lab. Next: real LLM planner endpoint, Isaac/ROS bridge backends (Go2 Nav2 from go2_ros, xArm via sim_node + cuRobo, G1), peer negotiation subgraph.
 
 - [ ] Per-robot agent runner (MAESTRO-style code agent over a robot skill API); separate contexts even if a model server is shared.
 - [ ] Skill APIs per robot with explicit preconditions and success checks.

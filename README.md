@@ -41,6 +41,8 @@ flowchart LR
 | `alignment.py`, `alignment.cpp` | Depth-to-colour alignment (C library or exact NumPy fallback) |
 | `pointcloud.py` | Metric pointmaps and coloured world-frame point clouds from aligned depth |
 | `bridge/` | Distributed setup: shared config, laptop PowerShell scripts, Spark scripts, keys |
+| `crossbot/` | Memory (temporal graph, shared canvas, MessyMem analyzer/keyframes), GraphRAG retrieval, MessyNav navigation, LangGraph agents, AgentCanvas body graphs, retrieval benchmark. See `docs/MEMORY_AND_AGENTS.md` |
+| `configs/bench/`, `data/bench/` | Benchmark configs and frozen held-out paraphrases |
 | `integrations/cloak/` | Cloak xArm-7 embodiment as a patch series on upstream Cloak |
 | `tools/` | Runtime and render-lag probes |
 | `tests/` | Alignment equality and point-cloud geometry tests |
