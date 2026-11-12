@@ -22,6 +22,7 @@ from ..memory.canvas import SharedCanvas
 from ..memory import analyzer as A
 from ..memory.retriever import select_frames
 from ..retrieval.graphrag import GraphRAGRetriever
+from ..memory.view import filtered_view
 from . import planner as P
 from .retry import RetryGuard, RetryPolicy, new_state, relevant_entities, state_digest
 
@@ -72,11 +73,27 @@ class AgentState(TypedDict, total=False):
     escalation: Optional[Dict[str, Any]]
 
 
+def _privileged_body(body, depth: int = 6) -> bool:
+    """True when the body or any wrapped body (ActuatorGate -> GuardedBody -> adapter) declares a privileged contract."""
+    seen = set()
+    while body is not None and depth > 0 and id(body) not in seen:
+        seen.add(id(body)); depth -= 1
+        c = getattr(body, "contract", None)
+        if isinstance(c, dict) and c.get("privileged"):
+            return True
+        body = getattr(body, "b", None) or getattr(body, "body", None) or getattr(body, "inner", None)
+    return False
+
+
 class RobotAgent:
     def __init__(self, manifest, body, canvas: SharedCanvas, llm, retriever: Optional[GraphRAGRetriever] = None,
                  local: Optional[MemoryGraph] = None, keyframes=None, top_k: int = 15, analyze_with_vlm: bool = True, clock=time.time,
-                 retry_policy: Optional[RetryPolicy] = None, place_actions=PLACE_ACTIONS):
+                 retry_policy: Optional[RetryPolicy] = None, place_actions=PLACE_ACTIONS, memory_filter=None):
         self.m, self.body, self.canvas, self.llm = manifest, body, canvas, llm
+        # MemoryFilter for what planning may read (retrieval, self state). None = unfiltered (labelled research /
+        # symbolic evaluation tools such as TaskRunner); RobotRuntime passes MemoryFilter.deployment() in deployment.
+        self.memory_filter = memory_filter
+        self._view_key = None
         self.local = local or MemoryGraph()
         self.retriever = retriever or GraphRAGRetriever()
         self.keyframes, self.k, self.analyze_vlm, self.clock = keyframes, top_k, analyze_with_vlm, clock
@@ -84,8 +101,11 @@ class RobotAgent:
         self.guard_policy = RetryGuard(retry_policy)
         self.place_actions = set(place_actions)
 
+    def _view(self, g):
+        return filtered_view(g, self.memory_filter, now=self.clock() + 1.0) if self.memory_filter is not None else g
+
     def self_state(self) -> str:
-        g, me = self.local, self.m.robot
+        g, me = self._view(self.local), self.m.robot
         loc = g.current(me, "located_in")
         held = [f.subject for f in g.facts.values() if f.predicate == "held_by" and f.obj == me and f.valid_to is None]
         near = g.current(me, "near")
@@ -98,15 +118,20 @@ class RobotAgent:
         t = self.clock()
         for e in obs.get("entities", []):
             self.local.add_entity(**e)
+        # Provenance is preserved, never defaulted to perception: a privileged adapter's facts are privileged_sim
+        # (as GuardedBody.ingest writes them); otherwise the fact's or the observation's own source; else 'unknown'.
+        privileged = _privileged_body(self.body)
         for f in obs.get("facts", []):
-            self.local.assert_fact(**{**f, "t": f.get("t", t), "observer": self.m.robot})
+            src = "privileged_sim" if privileged else (f.get("source") or obs.get("source") or "unknown")
+            self.local.assert_fact(**{**f, "t": f.get("t", t), "observer": self.m.robot, "source": src})
         self.canvas.push(self.m.robot, self.local)
         return {"observation": {k: v for k, v in obs.items() if k not in ("facts", "entities")}}
 
     def retrieve(self, s: AgentState) -> AgentState:
-        g = self.canvas.g
-        if len(g.facts) != self._indexed_n:
-            self.retriever.index(g); self._indexed_n = len(g.facts)
+        g = self._view(self.canvas.g)                 # planning retrieval reads only admitted evidence (graph walk included)
+        key = (id(self.canvas.g), len(self.canvas.g.facts), len(g.facts))
+        if key != self._view_key or len(g.facts) != self._indexed_n:
+            self.retriever.index(g); self._indexed_n = len(g.facts); self._view_key = key
         q = s["goal"]
         if s.get("history") and not s["history"][-1].get("success"):
             q += f" (last attempt failed: {s['history'][-1].get('action')} {s['history'][-1].get('target')})"
