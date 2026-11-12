@@ -1232,7 +1232,8 @@ def area_F(out, tmp, store=None):
         calls: List[Dict[str, Any]] = []
         for s in range(2):
             live.append(run_F_chain(tmp / f"fl{s}", 500 + s, lambda r, s=s: LoggingVLM(seed=10 + s, log=calls), n=60))
-        with open(Path(out) / "F_D2_live_calls.jsonl", "w") as fh:
+        lab = os.environ.get("E2E_D_LABEL", "")
+        with open(Path(out) / f"F_D2_live_calls{('_' + lab) if lab else ''}.jsonl", "w") as fh:
             for c in calls:
                 fh.write(json.dumps(c, default=str) + "\n")
     res["live_D2"] = live
