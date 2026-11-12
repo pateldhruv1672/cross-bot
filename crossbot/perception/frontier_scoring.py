@@ -19,7 +19,7 @@ import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutTimeout
 from dataclasses import dataclass, field
-from typing import Any, Deque, Dict, List, Optional, Sequence
+from typing import Tuple, Any, Deque, Dict, List, Optional, Sequence
 
 import numpy as np
 
@@ -42,6 +42,7 @@ class Keyframe:
 @dataclass
 class FrontierScoringConfig:
     targets: Sequence[str] = ("person", "table", "chair")
+    robots: Tuple[str, ...] = ()       # robots whose OWN keyframes may be used (empty = any); the Go2 agent scores with Go2 frames only
     environment: str = "an indoor room"
     probe_heights_m: Sequence[float] = (0.15, 0.5)   # frontier = floor boundary; try near-floor first, then 0.5 m
     max_range_m: float = 8.0
@@ -79,6 +80,9 @@ class FrontierScorer:
         self.stats = {"requests": 0, "vlm_calls": 0, "timeouts": 0, "errors": 0}
 
     def add_keyframe(self, kf: Keyframe):
+        if self.cfg.robots and kf.robot not in self.cfg.robots:
+            self.stats["foreign_keyframes"] = self.stats.get("foreign_keyframes", 0) + 1
+            return
         self.kfs.append(kf)
 
     def add_frame(self, frame):
@@ -183,7 +187,7 @@ class FrontierScorer:
         for k, v in scores.items():
             if v.get("keyframe_stamp") is not None and request_stamp is not None:
                 v["age_s"] = round(request_stamp - v["keyframe_stamp"], 3)
-        return {"schema": SCHEMA, "request_stamp": request_stamp, "latency_s": round(self.clock() - t0, 3), "scores": scores,
+        return {"schema": SCHEMA, "robot_id": ",".join(self.cfg.robots) or None, "request_stamp": request_stamp, "latency_s": round(self.clock() - t0, 3), "scores": scores,
                 "images": images, "model": getattr(self.vlm, "model", type(self.vlm).__name__)}
 
 

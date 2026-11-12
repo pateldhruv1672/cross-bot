@@ -164,7 +164,7 @@ semantic score for each frontier, based on what the Go2 camera actually saw. Per
 pick goals or build maps. The navigation map is built online by SLAM, and the authored coffee_lab map is evaluation
 ground truth only.
 
-* **Input.** The executor publishes `/explore/frontiers` (`std_msgs/String` JSON):
+* **Input.** The Go2 agent's executor publishes `/go2/explore/frontiers` (`std_msgs/String` JSON):
   `{"stamp": <sim s>, "frame": "world", "frontiers": [{"key", "x", "y", "cells"}]}`.
 * **Keyframes.** The live perception process stores recent keyframes, each with its world<-optical TF.
 * **Matching a frontier to a view.** For each frontier it picks the newest keyframe that sees the frontier point
@@ -173,7 +173,7 @@ ground truth only.
 * **The VLM call.** It draws numbered markers on that keyframe and makes one bounded call per keyframe (at most 2) to
   Qwen3.5 on the Spark. The question: how likely is driving toward each marker to reveal the env pack's targets or
   unexplored space? It also asks whether the marker is blocked and how confident that is (`blocked_confidence`).
-* **Output.** Published on `/perception/frontier_scores` (`crossbot-perception/frontier-scores-v1`). Per frontier:
+* **Output.** Published on `/go2/perception/frontier_scores` (`crossbot-perception/frontier-scores-v1`). Per frontier:
   `vlm` 0..1 or null, `blocked`, `blocked_confidence`, `source` (`vlm` | `no_view` | `timeout` | `error` | `budget`),
   `keyframe_stamp`, `age_s` and `reason`.
 * **Clocks.** `stamp`, `request_stamp` and `age_s` are on the ROS/sim clock. Wall time is used only for the VLM
@@ -328,3 +328,18 @@ side can merge entities. The xArm cell `world` was declared as the test namespac
 * Memory-side (resolved in memory PR #28): entity merge API and correlated-view covariance handling; perception now
   uses both. Open: memory relocates two v5 chairs whose visible-surface centroid shifts 0.4 m with viewpoint.
 * No robot has driven to a goal resolved from these entities (issue #10).
+
+
+## Per-robot ownership (distributed architecture)
+
+Contract: `apps/xarm-bimanual/state/distributedArchitecture` (user, 2026-11-12 02:00). Each robot runs its own agent. The only shared state is memory (objects, events, map) plus task handover notifications. Perception is **infrastructure**: it turns camera frames into observations and makes no decisions for any robot.
+
+- **Observations are tagged by the robot that saw them.** Every record carries `robot_id`/`sensor_id`, and memory fuses per robot/sensor stream (`OBSERVED_BY`). A shared perception process may serve several rigs, but it never decides where a robot goes or which task it takes.
+- **Frontier scoring belongs to the Go2's own agent.** `live_ingest --frontier-scoring --frontier-robot go2`:
+  - answers `/go2/explore/frontiers` on `/go2/perception/frontier_scores`;
+  - scores only with the Go2's **own** keyframes (`FrontierScoringConfig.robots`; frames from other robots are counted as `foreign_keyframes` and ignored);
+  - tags its output with `robot_id`.
+
+  The Go2 agent chooses the goal; the scores are advisory.
+- **Health is per robot.** `/perception/status` has `robots.<id>.{healthy, keyframes, errors, last_ingest_age_s, lag_s, last_error}`. A robot's agent gates on its own entry, so a failing G1 stream does not pause Go2 exploration. Global pause and stop still apply to everyone.
+- **Freshness is checked by the consumer.** G1 and xArm agents read shared observations from memory with their timestamps (`last_seen`, `age_s`) and reject stale ones themselves. Perception does not push tasks or goals to them.
