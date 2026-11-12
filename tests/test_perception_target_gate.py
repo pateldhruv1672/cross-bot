@@ -7,8 +7,9 @@ import pytest
 
 from crossbot.perception.types import CameraIntrinsics, RGBDFrame
 from crossbot.perception import manip as M
-from crossbot.perception.target_gate import GATE_SPECS, gate_target, mask_measures
-from crossbot.perception.panel import MAGNIFICA_PANEL, identify_buttons
+from crossbot.perception.target_gate import GATE_SPECS, gate_target, mask_measures, actionable_target
+from crossbot.perception import panel as PNL
+from crossbot.perception.panel import MAGNIFICA_PANEL, identify_buttons, press_target, request_press, PanelModel
 
 K = CameraIntrinsics(616.92, 616.92, 424.0, 240.0, 848, 480)
 
@@ -105,20 +106,21 @@ def row(n=(1.0, 0, 0), x=-0.58, z=1.2237, noise=0.0, seed=0):
 def test_full_row_identified_and_off_row_false_positives_rejected():
     obs = row(noise=0.0015) + [btn((-0.52, -0.05, 1.03)), btn((-0.55, 0.02, 0.95), n=(0, 0, 1.0))]   # knob, drip tray
     r = identify_buttons(obs, MAGNIFICA_PANEL)
-    assert r.status == "identified", r.reason
-    a = dict(r.assignments)
-    assert [a[n] for n in MAGNIFICA_PANEL.names_left_to_right] == [0, 1, 2, 3, 4, 5]   # facing +x panel: left = -y
+    assert r.status == "slots_identified", r.reason
+    a = dict(r.slots)
+    assert [a[f"slot_{k}"] for k in range(6)] == [0, 1, 2, 3, 4, 5]                      # facing +x panel: left = -y
     assert {k for k, _ in r.rejected} == {6, 7} and not r.model_verified
+    assert r.semantic == () and r.semantic_status == "unverified_model"                 # no names from an unverified model
 
 
 def test_identity_mirrors_with_the_panel_normal():
     r = identify_buttons(row(n=(-1.0, 0, 0)), MAGNIFICA_PANEL)
-    assert r.status == "identified" and dict(r.assignments)["power"] == 5
+    assert r.status == "slots_identified" and dict(r.slots)["slot_0"] == 5
 
 
 def test_incomplete_row_refuses():
     r = identify_buttons(row()[1:], MAGNIFICA_PANEL)
-    assert r.status == "refused" and r.reason == "incomplete_row" and not r.assignments
+    assert r.status == "refused" and r.reason == "incomplete_row" and not r.slots and not r.semantic
 
 
 def test_extra_inline_instance_refuses():
@@ -145,7 +147,7 @@ def test_uncertain_instances_cannot_complete_a_row():
 def test_same_cap_detected_twice_is_merged_not_ambiguous():
     obs = row() + [btn((-0.58, ROW_Y[2] + 0.001, 1.2237), s=0.003)]
     r = identify_buttons(obs, MAGNIFICA_PANEL)
-    assert r.status == "identified" and (6, "merged_duplicate") in r.rejected
+    assert r.status == "slots_identified" and (6, "merged_duplicate") in r.rejected
 
 
 # ------------------------------------------------------------------ real-data regression (v3 capture, real SAM 3 masks)
@@ -182,8 +184,84 @@ def test_real_v3_buttons_identified_in_panel_order_and_extra_instance_never_name
         if gate_target(f, m, o, GATE_SPECS["button"]).accepted:
             keep.append(o)
     r = identify_buttons(keep, MAGNIFICA_PANEL)
-    assert r.status == "identified", r.reason
-    names, pts = list(z["eval_only_button_names"]), z["eval_only_button_points"]      # scoring only
-    for name, k in r.assignments:
+    assert r.status == "slots_identified", r.reason
+    assert r.semantic == () and r.semantic_status == "unverified_model"
+    # CIRCULAR check only: the panel order and these eval-only labels come from the same station asset.
+    names, pts = list(z["eval_only_button_names"]), z["eval_only_button_points"]
+    for slot, k in r.slots:
         err = np.linalg.norm(pts - keep[k].position, axis=1)
-        assert names[int(np.argmin(err))] == name and err.min() < 0.012
+        assert names[int(np.argmin(err))] == MAGNIFICA_PANEL.names_left_to_right[int(slot.split("_")[1])] and err.min() < 0.012
+    calls = []
+    for cmd in MAGNIFICA_PANEL.names_left_to_right:
+        d = request_press(cmd, r, keep, calls.append)
+        assert not d.actionable and d.T_world_press is None
+    assert calls == []                                                                # zero actuation on real data
+
+
+# ------------------------------------------------------------------ press-target API: fail-closed, zero actuation
+def _press_obs():
+    obs = row()
+    for o in obs:
+        T = np.eye(4); T[:3, 3] = o.position
+        o.grasp = (lambda T=T: (lambda name: T))()
+        o.obs_id = "pose_" + str(id(o))
+    return obs
+
+
+VERIFIED = PanelModel("magnifica_6btn_v1", MAGNIFICA_PANEL.names_left_to_right, pitch_m=0.0256, verified=True,
+                      verification="test-only fixture")
+
+
+def test_unverified_model_never_yields_an_actionable_press_and_actuates_nothing(monkeypatch):
+    obs = _press_obs(); r = identify_buttons(obs, MAGNIFICA_PANEL); calls = []
+    for enabled in (False, True):
+        monkeypatch.setattr(PNL, "PRESS_READINESS_ENABLED", enabled)
+        for cmd in MAGNIFICA_PANEL.names_left_to_right:
+            d = request_press(cmd, r, obs, calls.append, MAGNIFICA_PANEL)
+            assert not d.actionable
+            assert d.reason == ("panel_model_unverified" if enabled else "press_readiness_off_pending_held_out_true_visible_capture")
+    assert calls == []
+
+
+def test_readiness_off_blocks_even_a_verified_model():
+    obs = _press_obs(); r = identify_buttons(obs, VERIFIED); calls = []
+    assert r.semantic_status == "verified" and dict(r.semantic)["power"] == 0
+    d = request_press("one_cup", r, obs, calls.append, VERIFIED)
+    assert not d.actionable and d.reason.startswith("press_readiness_off") and calls == []
+
+
+def test_verified_flag_without_evidence_and_mismatched_identity_refuse(monkeypatch):
+    monkeypatch.setattr(PNL, "PRESS_READINESS_ENABLED", True)
+    obs = _press_obs()
+    bare = PanelModel("magnifica_6btn_v1", MAGNIFICA_PANEL.names_left_to_right, pitch_m=0.0256, verified=True)
+    r = identify_buttons(obs, bare)
+    assert r.semantic == () and press_target("one_cup", r, obs, bare).reason == "panel_model_unverified"
+    r_unv = identify_buttons(obs, MAGNIFICA_PANEL)             # identity from the unverified model, press via a verified one
+    assert press_target("one_cup", r_unv, obs, VERIFIED).reason == "semantic_identity_not_verified"
+    rv = identify_buttons(obs, VERIFIED)
+    assert press_target("espresso", rv, obs, VERIFIED).reason == "unknown_or_ambiguous_command"
+
+
+def test_only_verified_model_with_readiness_on_reaches_execute_once(monkeypatch):
+    """Shows the API is not a constant refusal: needs BOTH a reviewed readiness change and real-machine verification."""
+    monkeypatch.setattr(PNL, "PRESS_READINESS_ENABLED", True)
+    obs = _press_obs(); r = identify_buttons(obs, VERIFIED); calls = []
+    d = request_press("two_cups", r, obs, calls.append, VERIFIED)
+    assert d.actionable and len(calls) == 1 and np.allclose(np.asarray(d.T_world_press)[:3, 3], obs[2].position)
+    assert PNL.PRESS_READINESS_ENABLED is True                 # (monkeypatched; module default asserted below)
+
+
+def test_module_defaults_keep_actuation_off():
+    assert PNL.PRESS_READINESS_ENABLED is False and PNL.MAGNIFICA_PANEL.verified is False   # monkeypatch undone per test
+    from crossbot.perception import target_gate as TG
+    assert TG.TARGET_READINESS == {"outlet": False, "button": False}
+
+
+def test_small_sideways_patch_passes_evidence_gate_but_is_not_an_actionable_outlet():
+    """Documented ambiguity: the gate checks evidence quality, not outlet identity."""
+    T = np.eye(4); T[:3, :3] = np.array([[0, 0, 1.0], [-1.0, 0, 0], [0, -1.0, 0]]); T[2, 3] = 1.0   # looks along +x
+    z, m = scene(); f = frame(T, z)
+    d = gate_target(f, m, pose(f, m), OUT)
+    assert d.accepted, d.reasons                                # a knob/handle end seen sideways would pass too
+    ok, why = actionable_target(d)
+    assert not ok and why == "readiness_off_evidence_gate_only_not_identity"

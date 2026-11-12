@@ -13,9 +13,19 @@ instances in 25 frames). Picking the top-confidence button is unsafe. identify_b
 Anything else refuses with a reason (incomplete_row, duplicate_slot, extra_inline_instance, ambiguous_row,
 inconsistent_normals, ...). Off-row instances are returned as rejected false positives, never silently dropped.
 
+Two identities are kept SEPARATE:
+  * geometric slot ids ("slot_0" .. "slot_5", left->right facing the panel): what the measurement supports. Usable for
+    evaluation only.
+  * semantic command identity ("one_cup", ...): comes ONLY from a PanelModel whose mapping has been verified against the
+    real machine (printed labels/icons or a calibration record). identify_buttons() never emits semantic names for an
+    unverified model, and press_target() - the only API that turns a command into a press pose - refuses unless the
+    model is verified AND press readiness is enabled. Readiness is OFF (PRESS_READINESS_ENABLED = False) until a held-out
+    true-visible capture passes; nothing in this module actuates anything.
+
 PanelModel is a machine-intrinsic, panel-relative description (button count, order, pitch), not a world pose and not a
-layout target. Names come only from it: there is no text/icon reading, so a model that has not been verified against
-the real machine's printed labels must be treated as an assumption (model.verified=False is reported).
+layout target. There is no text/icon reading here. Note for evaluation: MAGNIFICA_PANEL and the v3 evaluation labels
+come from the same station asset, so "slot order matches asset labels" is a CIRCULAR consistency check, not proof of
+real-machine semantics.
 """
 from __future__ import annotations
 
@@ -26,7 +36,11 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-IDENTITY_SCHEMA = "crossbot-perception/panel-identity-v1"
+IDENTITY_SCHEMA = "crossbot-perception/panel-identity-v2"
+PRESS_SCHEMA = "crossbot-perception/press-target-v1"
+# Actual press readiness. Stays False until a held-out capture with true-visible targets passes (perception v3 plan,
+# Phase A/B) AND the panel model is verified on the real machine. Changing it is a reviewed code change, not a flag.
+PRESS_READINESS_ENABLED = False
 
 
 @dataclass(frozen=True)
@@ -42,10 +56,11 @@ class PanelModel:
     merge_radius_m: float = 0.003            # same cap detected twice (e.g. two prompts): keep the lower-sigma one
     source: str = ""
     verified: bool = False
-
+    verification: str = ""                    # evidence for verified=True (e.g. calibration record id); required
 
 # Magnifica station panel: 6 face buttons in one horizontal row, 25.6 mm pitch. Source: machine asset geometry in the
-# coffee station (coffee d7bac6d, panel frame). NOT yet verified against the real machine's printed labels.
+# coffee station (coffee d7bac6d, panel frame). NOT verified against the real machine's printed labels: semantic names
+# are therefore never emitted and press_target() refuses. Verification needs real-machine evidence, not this asset.
 MAGNIFICA_PANEL = PanelModel("magnifica_6btn_v1",
                              ("power", "one_cup", "two_cups", "hot_water_steam", "rinse", "ground_coffee"),
                              pitch_m=0.0256, source="coffee station asset d7bac6d (panel-relative)", verified=False)
@@ -53,24 +68,31 @@ MAGNIFICA_PANEL = PanelModel("magnifica_6btn_v1",
 
 @dataclass(frozen=True)
 class PanelIdentity:
-    status: str                                   # identified | refused
+    status: str                                   # slots_identified | refused   (never a semantic claim by itself)
     reason: str
-    assignments: Tuple[Tuple[str, int], ...]      # (name, index into the input list)
+    slots: Tuple[Tuple[str, int], ...]            # ("slot_k", index into the input list), k left->right facing the panel
     rejected: Tuple[Tuple[int, str], ...]         # (index, reason)
     fit: Tuple[Tuple[str, Any], ...] = ()
     model_id: str = ""
     model_verified: bool = False
+    semantic: Tuple[Tuple[str, int], ...] = ()    # (command name, index): ONLY for a verified model, else empty
+    semantic_status: str = "unverified_model"     # verified | unverified_model | not_identified
     schema: str = IDENTITY_SCHEMA
 
     def to_record(self) -> Dict[str, Any]:
-        return {"schema": self.schema, "status": self.status, "reason": self.reason, "assignments": dict(self.assignments),
+        return {"schema": self.schema, "status": self.status, "reason": self.reason, "slots": dict(self.slots),
+                "semantic": dict(self.semantic), "semantic_status": self.semantic_status,
                 "rejected": [list(r) for r in self.rejected], "fit": dict(self.fit), "model_id": self.model_id,
                 "model_verified": self.model_verified}
 
 
+def model_is_verified(model: PanelModel) -> bool:
+    return bool(model.verified and model.verification.strip())
+
+
 def _refuse(reason, rejected=(), fit=(), model=None):
     return PanelIdentity("refused", reason, (), tuple(rejected), tuple(fit), model.model_id if model else "",
-                         bool(model and model.verified))
+                         bool(model and model_is_verified(model)), (), "not_identified")
 
 
 def identify_buttons(observations: Sequence[Any], model: PanelModel = MAGNIFICA_PANEL, up=(0.0, 0.0, 1.0)) -> PanelIdentity:
@@ -147,7 +169,57 @@ def identify_buttons(observations: Sequence[Any], model: PanelModel = MAGNIFICA_
         return _refuse("row_not_across_viewer", rejected, fit, model)
     sign = 1.0 if float(d @ right) > 0 else -1.0
     order = sorted(slots, key=lambda s_: sign * s_)
-    assign = tuple((model.names_left_to_right[n], slots[s_][0]) for n, s_ in enumerate(order))
+    slot_ids = tuple((f"slot_{n}", slots[s_][0]) for n, s_ in enumerate(order))
     resid = [float(np.linalg.norm((P[k] - P[i0]) - ((P[k] - P[i0]) @ d) * d)) for k in members]
     fit += [("line_residual_max_m", round(max(resid), 4)), ("outward_normal", [round(float(x), 3) for x in n_out])]
-    return PanelIdentity("identified", "ok", assign, tuple(rejected), tuple(fit), model.model_id, model.verified)
+    verified = model_is_verified(model)
+    semantic = tuple((model.names_left_to_right[n], k) for n, (_, k) in enumerate(slot_ids)) if verified else ()
+    return PanelIdentity("slots_identified", "ok", slot_ids, tuple(rejected), tuple(fit), model.model_id, verified,
+                         semantic, "verified" if verified else "unverified_model")
+
+
+@dataclass(frozen=True)
+class PressDecision:
+    actionable: bool
+    command: str
+    reason: str
+    T_world_press: Optional[Tuple[Tuple[float, ...], ...]] = None
+    obs_id: str = ""
+    schema: str = PRESS_SCHEMA
+
+    def to_record(self) -> Dict[str, Any]:
+        return {"schema": self.schema, "actionable": self.actionable, "command": self.command, "reason": self.reason,
+                "T_world_press": self.T_world_press, "obs_id": self.obs_id}
+
+
+def press_target(command: str, identity: PanelIdentity, observations: Sequence[Any],
+                 model: PanelModel = MAGNIFICA_PANEL) -> PressDecision:
+    """The ONLY path from a semantic command ("one_cup") to a press pose. Fail-closed, never actuates. Refuses unless:
+    press readiness is enabled, the model is verified (with evidence), the identity came from that model with semantic
+    status 'verified', and the command maps to exactly one measured instance with a press frame."""
+    if not PRESS_READINESS_ENABLED:
+        return PressDecision(False, command, "press_readiness_off_pending_held_out_true_visible_capture")
+    if not model_is_verified(model):
+        return PressDecision(False, command, "panel_model_unverified")
+    if identity.status != "slots_identified" or identity.semantic_status != "verified" or identity.model_id != model.model_id:
+        return PressDecision(False, command, "semantic_identity_not_verified")
+    sem = dict(identity.semantic)
+    if command not in sem or list(model.names_left_to_right).count(command) != 1:
+        return PressDecision(False, command, "unknown_or_ambiguous_command")
+    o = observations[sem[command]]
+    try:
+        T = o.grasp("press")
+    except Exception:
+        return PressDecision(False, command, "no_press_frame")
+    return PressDecision(True, command, "ok", tuple(tuple(float(v) for v in row) for row in np.asarray(T)),
+                         str(getattr(o, "obs_id", "")))
+
+
+def request_press(command: str, identity: PanelIdentity, observations: Sequence[Any], execute,
+                  model: PanelModel = MAGNIFICA_PANEL) -> PressDecision:
+    """Consumer helper: calls execute(decision) only for an actionable decision. With readiness OFF or an unverified
+    model this performs ZERO calls (tested)."""
+    dec = press_target(command, identity, observations, model)
+    if dec.actionable:
+        execute(dec)
+    return dec

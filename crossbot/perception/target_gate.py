@@ -16,6 +16,16 @@ MEASURED image/depth evidence supports it:
 Inputs are the frame (RGB-D, K, capture-time transform), the mask and the observation only. Concept size bounds are
 physical properties of the concept class (an outlet is a few cm across; a button cap cannot exceed the button pitch),
 never a layout pose or a privileged target. Missing evidence refuses; nothing here substitutes a target.
+
+SCOPE / LIMITS (independent review 2026-11-12):
+  * This is an EVIDENCE-QUALITY gate, not an outlet/button IDENTITY check. Any small, well-measured, unoccluded,
+    sideways- or downward-facing patch that SAM 3 labels "spout" passes (e.g. a knob or a handle end seen from the side);
+    specificity comes only from the SAM 3 prompt plus the size band. A passing GateDecision is therefore never an
+    actionable target: actionable_target() refuses while TARGET_READINESS is off.
+  * The thresholds (extent bands, occluded-boundary 0.15, border 0, sigma 10 mm, normal_up 0.5) were introduced AFTER
+    the v3 result (73/270 false spout accepts) and evaluated on the same capture: they are in-sample until a held-out
+    capture with true-visible outlets (v3 plan Phase A) passes. They must not be re-tuned on the v3 negatives.
+  * The 4-45 mm outlet band is a class prior; it has not been checked against the station's outlet geometry.
 """
 from __future__ import annotations
 
@@ -45,7 +55,7 @@ class GateSpec:
     rationale: str = ""
 
 
-# Concept-class physical bounds, fixed a priori (not tuned on any capture):
+# Concept-class bounds (physical rationale below). Introduced after inspecting v3 failures; in-sample until held-out.
 GATE_SPECS: Dict[str, GateSpec] = {
     "outlet": GateSpec("outlet", max_extent_m=0.045, min_extent_m=0.004, max_normal_up=0.5,
                        rationale="a coffee outlet/spout tip is a few cm across and opens downward; it can be seen from "
@@ -135,3 +145,18 @@ def gate_target(frame: RGBDFrame, mask: np.ndarray, obs, spec: GateSpec, up=(0.0
                 if nu > spec.max_normal_up:
                     reasons.append("faces_up")
     return GateDecision(not reasons, spec.concept_class, tuple(reasons), tuple(sorted(meas.items())))
+
+
+# Readiness to turn a gated observation into an actuation target. OFF until a held-out capture with TRUE-VISIBLE targets
+# passes (outlet: >= 80 % of visible views accepted within 10 mm, 0 negatives) and identity beyond evidence quality is
+# established. Changing these is a reviewed code change.
+TARGET_READINESS = {"outlet": False, "button": False}
+
+
+def actionable_target(decision: GateDecision) -> Tuple[bool, str]:
+    """Whether a gated observation may be used as a place/press target. Fail-closed."""
+    if not decision.accepted:
+        return False, "gate_refused:" + ",".join(decision.reasons)
+    if not TARGET_READINESS.get(decision.concept_class, False):
+        return False, "readiness_off_evidence_gate_only_not_identity"
+    return True, "ok"

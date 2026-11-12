@@ -35,8 +35,8 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 from crossbot.perception.types import CameraIntrinsics, RGBDFrame, FrameRejected   # noqa: E402
 from crossbot.perception import manip as M                                          # noqa: E402
-from crossbot.perception.target_gate import GATE_SPECS, gate_target                   # noqa: E402
-from crossbot.perception.panel import MAGNIFICA_PANEL, identify_buttons               # noqa: E402
+from crossbot.perception.target_gate import GATE_SPECS, gate_target, TARGET_READINESS  # noqa: E402
+from crossbot.perception.panel import MAGNIFICA_PANEL, identify_buttons, press_target  # noqa: E402
 
 CAMS = ("left_wrist", "right_wrist", "bird_eye")
 # Fixed before scoring from the scene vocabulary (no prompt search on labels). family -> prompts, estimator, TP gate.
@@ -364,27 +364,33 @@ def _kind(fam, v, sc, spec):
 
 
 def button_identity_records(frame, labs, vis, cr, poses, spec, use_gate):
-    """Per-frame panel identity (label-free, calibrated PanelModel) + per-instance records incl. false positives."""
+    """Per-frame panel SLOT identity (label-free) + per-instance records incl. false positives.
+    Scoring maps slot_k -> MAGNIFICA_PANEL.names_left_to_right[k] and compares with the eval labels. Both come from the
+    same station asset, so this is a CIRCULAR order-consistency check, not real-machine semantic verification. Every
+    command is also sent through press_target(): any actionable decision would be a defect (counted)."""
     ident = identify_buttons([o for _, o in poses], MAGNIFICA_PANEL)
     by_name = {l["name"]: (l, v) for l, v in zip(labs, vis)}
     n_vis = sum(v["state"] == "visible" for v in vis)
     rng = float(np.mean([v["range_m"] for v in vis]))
+    press = [press_target(c, ident, [o for _, o in poses], MAGNIFICA_PANEL) for c in MAGNIFICA_PANEL.names_left_to_right]
     rec = {"fam_override": "button_identity", "label": "panel", "kind": "identity", "status": ident.status,
            "reason": ident.reason, "n_visible_buttons": n_vis, "n_gated_instances": len(poses),
+           "semantic_status": ident.semantic_status, "n_semantic_names_emitted": len(ident.semantic),
+           "press_actionable": sum(d.actionable for d in press), "press_refusals": _count(d.reason for d in press),
            "vis": {"state": "visible" if n_vis == len(labs) else ("partial" if n_vis else "out_of_view"), "range_m": rng},
            "identity": ident.to_record()}
-    assigned = {}
-    if ident.status == "identified":
+    slot_of = {}
+    if ident.status == "slots_identified":
         ev = {}
-        for name, k in ident.assignments:
-            o = poses[k][1]; assigned[k] = name
+        for slot, k in ident.slots:
+            o = poses[k][1]; slot_of[k] = slot
+            asset_name = MAGNIFICA_PANEL.names_left_to_right[int(slot.split("_")[1])]
             near_sc, near = min(((score_pose("button", o, l), l["name"]) for l in labs), key=lambda t: t[0]["err_m"])
-            sc = score_pose("button", o, by_name[name][0])
-            ev[name] = {"err_mm": round(1000 * sc["err_m"], 2), "nearest_label": near,
-                        "correct": near == name and sc["err_m"] <= spec["gate_m"]}
-        rec["assign_eval"] = ev
-        rec["identity_correct"] = all(e["correct"] for e in ev.values())
-        rec["n_correct"] = sum(e["correct"] for e in ev.values())
+            sc = score_pose("button", o, by_name[asset_name][0])
+            ev[slot] = {"asset_name_circular": asset_name, "err_mm": round(1000 * sc["err_m"], 2), "nearest_label": near,
+                        "order_matches_asset_labels": near == asset_name and sc["err_m"] <= spec["gate_m"]}
+        rec["slot_eval_circular"] = ev
+        rec["slot_order_matches_asset_labels"] = all(e["order_matches_asset_labels"] for e in ev.values())
     rej = dict(ident.rejected)
     out = [rec]
     pk = {id(o): k for k, (_, o) in enumerate(poses)}
@@ -393,7 +399,7 @@ def button_identity_records(frame, labs, vis, cr, poses, spec, use_gate):
             continue
         sc, near = min(((score_pose("button", o, l), l["name"]) for l in labs), key=lambda t: t[0]["err_m"])
         k = pk.get(id(o))
-        row = ("gate_refused" if k is None else ("assigned:" + assigned[k] if k in assigned else rej.get(k, "row_not_identified")))
+        row = ("gate_refused" if k is None else ("slot:" + slot_of[k] if k in slot_of else rej.get(k, "row_not_identified")))
         out.append({"fam_override": "button_instance", "kind": "instance", "label": near, "prompt": d["concept"],
                     "score": round(d["score"], 3), "real_button": sc["err_m"] <= spec["gate_m"], "err_m": sc["err_m"],
                     "gate": g.to_record() if g else None, "row": row, "vis": {"state": "n/a", "range_m": sc.get("err_m")}})
@@ -618,7 +624,10 @@ def summarize(rows, lat, fams=None, n_prompts=None):
                          "n_negatives": len(neg), "refused_candidates": len(refused), "refusal_reasons": reasons,
                          "accepted_on_visible_gated": sum(1 for r in R if r["vis"]["state"] == "visible" and r["kind"] == "tp"),
                          "n_visible": sum(1 for r in R if r["vis"]["state"] == "visible"),
-                         "note": "no visible outlet exists in this capture: the gate's refusal of TRUE outlet views is untested"}
+                         "actionable_targets": 0 if not TARGET_READINESS.get(GATED[fam]) else None,
+                         "note": "evidence-quality gate, not outlet identity (a small sideways patch passes). No visible outlet "
+                                 "exists in this capture: true-accept is untested. Thresholds are in-sample (introduced after "
+                                 "73/270 on this capture). Readiness OFF."}
         pos_all = [r for r in R if r["vis"]["state"] == "visible"]; neg_all = [r for r in R if r["vis"]["state"] in NEG]
         amb = [r for r in R if r["vis"]["state"] in AMBIG]
         F["totals"] = {"n_visible": len(pos_all), "n_tp": len(tp_all),
@@ -653,21 +662,27 @@ def summarize(rows, lat, fams=None, n_prompts=None):
 
 
 def identity_summary(rows):
-    """Panel identity on frames where buttons were detected or labelled visible; per camera|range and per viewpoint."""
+    """Panel SLOT identity per camera|range and per viewpoint, plus the press-target audit (must be 0 actionable)."""
     I = [r for r in rows if r["fam"] == "button_identity"]
     X = [r for r in rows if r["fam"] == "button_instance"]
     def agg(rr):
         rel = [r for r in rr if r["n_visible_buttons"] > 0 or r["n_gated_instances"] > 0]
-        idd = [r for r in rel if r["status"] == "identified"]
+        idd = [r for r in rel if r["status"] == "slots_identified"]
         return {"n_frames": len(rel), "n_all6_visible": sum(r["n_visible_buttons"] == 6 for r in rel),
-                "identified": len(idd), "identified_correct": sum(bool(r.get("identity_correct")) for r in idd),
-                "identified_wrong": sum(not r.get("identity_correct") for r in idd),
+                "slots_identified": len(idd),
+                "slot_order_matches_asset_labels_CIRCULAR": sum(bool(r.get("slot_order_matches_asset_labels")) for r in idd),
+                "slot_order_mismatch": sum(not r.get("slot_order_matches_asset_labels") for r in idd),
                 "refused": _count(r["reason"] for r in rel if r["status"] == "refused"),
-                "identified_with_<6_visible": sum(r["n_visible_buttons"] < 6 for r in idd)}
+                "slots_identified_with_<6_visible": sum(r["n_visible_buttons"] < 6 for r in idd),
+                "semantic_names_emitted": sum(r["n_semantic_names_emitted"] for r in rel),
+                "press_targets_actionable": sum(r["press_actionable"] for r in rel)}
     out = {"model": {"model_id": MAGNIFICA_PANEL.model_id, "names_left_to_right": list(MAGNIFICA_PANEL.names_left_to_right),
                      "pitch_m": MAGNIFICA_PANEL.pitch_m, "source": MAGNIFICA_PANEL.source, "verified": MAGNIFICA_PANEL.verified,
-                     "note": "identity comes from the panel model only (no label/icon reading); thresholds fixed a priori, "
-                             "nothing fitted on this capture, so per-viewpoint results are all held-out"},
+                     "note": "slot ids are measured geometry; names come only from a VERIFIED model (none here). The slot-order "
+                             "check against the eval labels is CIRCULAR (model and labels from the same station asset). "
+                             "Row/pitch/gate tolerances were introduced after the first v3 result and evaluated on the same "
+                             "capture: in-sample, not independent validation."},
+           "press_refusal_reasons": _count(k for r in I for k, n in r["press_refusals"].items() for _ in range(n)),
            "all": agg(I), "per_camera_range": {}, "per_viewpoint": {}}
     for k in sorted({f"{r['cam']}|{r['rbin']}" for r in I}):
         a = agg([r for r in I if f"{r['cam']}|{r['rbin']}" == k])
@@ -681,14 +696,13 @@ def identity_summary(rows):
     out["instances"] = {
         "n_with_pose": len(X), "real": len(real), "false": len(fake),
         "false_refused_by_gate": sum(x["row"] == "gate_refused" for x in fake),
-        "false_rejected_off_row_or_unidentified": sum(x["row"] != "gate_refused" and not x["row"].startswith("assigned:") for x in fake),
-        "false_assigned_a_name": sum(x["row"].startswith("assigned:") for x in fake),
+        "false_rejected_off_row_or_unidentified": sum(x["row"] != "gate_refused" and not x["row"].startswith("slot:") for x in fake),
+        "false_given_a_slot": sum(x["row"].startswith("slot:") for x in fake),
         "real_refused_by_gate": sum(x["row"] == "gate_refused" for x in real),
-        "real_assigned": sum(x["row"].startswith("assigned:") for x in real),
+        "real_given_a_slot": sum(x["row"].startswith("slot:") for x in real),
         "gate_reasons_false": _count(r for x in fake if x["gate"] for r in x["gate"]["reasons"]),
         "gate_reasons_real": _count(r for x in real if x["gate"] for r in x["gate"]["reasons"])}
     return out
-
 
 
 def _count(it):
