@@ -70,6 +70,31 @@ stand:1, walk:5 (vx 0.3), stand:1.5, turn_left:3 (wz +0.5), stand:2`.
 Recording: laptop `C:\Users\Dhruv\robotics\xarm_bimanual\runs\pilot\pilot_20261111_v2\`. Preview (H.264) and contact
 sheet in Mana Storage `crossbot/pilot/pilot_20261111_v2/`.
 
+## Robot lidars (G1 MID-360, Go2 L1)
+
+The launcher attaches both lidars with the sensors workstream's API (`crossbot.sensors.isaac_rig.attach_lidar`,
+`crossbot.sensors.specs.load_suite`, commit e9cc7e2) at their URDF mounts: MID-360 on G1 `torso_link`
+(0.0002835, 0.00003, 0.41618, pitch 0.0401 rad, frame `livox_frame`), L1 on Go2 `base` (0.28945, 0, −0.046825,
+pitch 2.8782 rad, frame `utlidar_lidar`). `SimulationApp` is created with `enable_motion_bvh` (required by that
+contract). Each scan is recorded (`lidar/<name>/<idx>.npz`: xyz in the sensor frame, per-point time offsets) with the
+sensor pose in the world from the PhysX parent-link pose at fetch time, and per-scan statistics; the run ends with
+`lidar_topdown.png` (returns 0.05–2.0 m high over the Nav2 map). `--no-lidar` skips them.
+
+Measured on the laptop (run `pilot_20261111_v3_lidar`, commit 91d88a8, 20.6 s, 206 scans each, 0.32× real time with
+lidars + cameras):
+
+| | scans | points / scan | elevation of returns | world z of returns | returns 0.05–1.0 m within 1.5 m of the robot |
+|---|---|---|---|---|---|
+| G1 MID-360 | 10 Hz | 2,700 (Spark box room: 19,899) | −7.3 … +6.8° (spec −7 … 52°) | −0.08 … 1.96 m | 0 per scan |
+| Go2 L1 | 10 Hz | 236 (expected ~2,160) | 0.4 … 89.6°, but only 11 ms of the 100 ms per scan | −0.03 … 0.26 m | 38 per scan, nearest 0.18 m |
+
+The G1 MID-360 returns trace the walls, kitchenette, xArm station, desk and table edges at about its own height, but
+nothing above about 7° elevation comes back (no ceiling or upper-wall hits), and nothing low near the G1. The L1
+returns are a short arc of floor near the Go2. Both discrepancies are reported to the sensors workstream; until they
+are explained, neither lidar output from the laptop is a valid input for SLAM or a costmap. The near-field gap for
+the G1 (no low returns within 1.5 m) is also expected from the head mount (`docs/NAVIGATION.md`), so the head D435i
+depth has to feed the G1 local costmap in addition to the MID-360, not instead of it.
+
 ## Hooks for the other workstreams
 
 * **External commands** (agents, teleop, a `/cmd_vel` bridge): append JSON lines to `<run>/commands.jsonl`, e.g.
@@ -90,7 +115,8 @@ sheet in Mana Storage `crossbot/pilot/pilot_20261111_v2/`.
 | Recording (states, actions, RGB, D435i depth / aligned / truth, poses, preview) | **runs** for the pilot cameras |
 | G1 walking in the scene | not exercised in the default schedule (verified headless on the Spark only) |
 | Coffee manipulation (cups, tray, espresso machine, xArm station) | **not started** |
-| Robot sensor suites (G1 MID-360 + head D435i + IMU, Go2 L1 + cameras + IMU) | sensors workstream in progress; `docs/SENSORS.md` / `crossbot/sensors` Isaac rig API not published. The pilot's head D435i is a recording rig, not the sensors workstream's G1 profile. |
+| G1 MID-360 / Go2 L1 lidars | **attached and recorded** in the scene (sensors workstream API); coverage on the laptop is far below spec (above), under investigation; not published on ROS, not consumed by SLAM/Nav2 |
+| Other sensors (IMUs, Go2 cameras) | IMU rig exists in `crossbot/sensors` but has not been run; not attached here. The pilot's head D435i is the repo's D435i rig at the URDF mount, not a sensors-workstream G1 profile. |
 | Nav2 | published (`docs/NAVIGATION.md`, 8d19835), verified only in the kinematic test world on the Spark. **Not connected to this launcher.** |
 | Agents (LangGraph + AgentCanvas) | code exists (`crossbot/agent`, `crossbot/bodies`); not driving this pilot |
 | Full coffee demo | **no** |
@@ -100,8 +126,10 @@ sheet in Mana Storage `crossbot/pilot/pilot_20261111_v2/`.
 Nav2 runs on the Spark (ROS 2 Jazzy). The laptop simulation already reached the Spark over Tailscale with ROS 2
 (`sim_node.py`, `ROS_DOMAIN_ID=43`, `fastdds.xml`), so the transport exists. Still needed, in this order:
 
-1. **Sensors in Isaac** from the sensors workstream: G1 MID-360 `/livox/lidar` (frame `mid360_link`), G1 head D435i
-   depth, Go2 L1 `/utlidar/cloud` (frame `radar`), with `/clock`. The pilot must not invent these profiles.
+1. **Lidar on ROS**: the lidars are attached (above); still missing are full-coverage scans on the laptop, publishing
+   with `LidarRosPublisher` (`/livox/lidar` frame `livox_frame`, `/utlidar/cloud` frame `utlidar_lidar`, Go2 re-cut
+   to 15 Hz with `ScanRechunker`), `/clock`, and the TFs `torso_link → mid360_link → livox_frame`,
+   `base → radar → utlidar_lidar`. The G1 head D435i depth must join the G1 local costmap.
 2. **Estimated odometry and IMU bridges** in the launcher: `nav_msgs/Odometry` twist from a leg-odometry estimate (not
    the PhysX root velocity, which is ground truth) and `sensor_msgs/Imu` from the pelvis / base IMU with noise per the
    sensors workstream. Ground truth goes to `/ground_truth/odom` for evaluation only.
