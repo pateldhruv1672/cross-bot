@@ -215,3 +215,39 @@ Execution stays OFF; no hardware, Isaac, cuRobo or model runs were made for thes
    The `if not n` numpy truth-value crash is gone.
 
 Tests: `tests/test_fallback.py` (regressions for each blocker); 52 of them fail on the pre-fix rebased head `11a4526`.
+
+
+## Round 6 (re-review of `4c030d4`, 2026-11-12): held object follows the gripper; first real cuRobo check of `depth_check`
+
+Stacked on #58 (`arch/decentralized-runtime` `521bfad`); `crossbot/skills/registry.py` resolved once (both add
+`"code_policy"`), and `fallback_policy()` prefers the robot-level `<robot>/fallback/code_policy` entry over #58's per-skill
+planned placeholders.
+
+* **Attachment at the current tool pose (reviewer probe F3).** `grasp()` records the held object relative to the tool
+  (`T_tool_obj` from the measured object position and the planner's FK at the measured joints, refined after the lift).
+  Every carrying plan and its dry run attach the box at `FK(q_start) * T_tool_obj`; carving uses the held object's current
+  pose; no FK refuses the grasp before anything moves. Probe F3 now shows the box 2 cm below the TCP in every call
+  (lift, `move_to`, place approach and descent). Tests: `test_held_object_attachment_follows_the_gripper_through_move_and_place`,
+  `test_carving_uses_the_held_object_current_pose`, `test_no_forward_kinematics_refuses_grasp_before_any_command`.
+* **Detach order (found by the GPU run).** The planner's `_prep()` (datagen) loads the new world and then calls `detach()`;
+  when the previous call attached an object and this one does not, cuRobo 0.9.0 raises `Obstacle 'held_right' not found`
+  (e.g. place's retreat after release). `curobo_depth` now detaches before every depth plan and dry run while the old
+  world is still loaded, and fails closed if that is impossible. Datagen's `_prep()` itself is unchanged (owner: datagen).
+* **Bounded real cuRobo check** (`tools/fallback/depth_check_gpu.py`, evidence
+  [depth_check_gpu.json](evidence/fallback_20261112/depth_check_gpu.json)): in-process PlannerService + `curobo_depth`
+  on the Spark GB10, synthetic top-down depth (table at 0.90 m, a cup), planner only, 14 GiB scope, about 45 s. The shared
+  :18733 datagen service has no depth ops and was not used or restarted. Results come from cuRobo's
+  `SceneCollision.get_sphere_distance_raw`, not from the fake planner:
+  * E1 other arm: a right-arm configuration clear of the depth world whose spheres overlap the left arm (3.9 cm) reads
+    collision-free without `other_q` and in collision with it (cost 0.160 m).
+  * E2 attachment: TCP 8 cm above the table; no attachment: free; a cup box hanging into the table: collision (0.034 m);
+    a small box clear of the table: free.
+  * E4 sequence attach -> no attach -> attach: collision / free / collision, with the detach fix (raised before it).
+  * E3 top-down grasp over the carved cup (pregrasp, grasp depth, 2 cm deeper): planned and dry-run collision-free; the
+    lowest gripper-region sphere stays about 0.4 cm above the TCP, 5 cm above the table. No finger-link false rejection
+    in these poses; contact against an uncarved surface was not exercised.
+  * Not established: auto sphere-fitting of a tall 6x6x15 cm box failed in earlier runs of this script (53-56 fitted
+    spheres for 16 `attached_object` slots) and succeeded in the last; the same `attach_from_scene` call is in the
+    plan path, so large held objects can make planning raise (fails closed). A `num_spheres` budget in datagen's
+    `_prep()` is proposed to datagen. Self-collision is not part of the dry run. The self-filter removes table points
+    around each arm base (seen as an empty table near the bases in an early sample). One synthetic scene, one seed.
