@@ -336,7 +336,7 @@ def est_planar_box(P: np.ndarray, cfg: EstimatorConfig):
     n, d, inl = fit_plane(P, thr=cfg.plane_thr_m)
     up = np.asarray(cfg.up, float)
     if n @ up < 0:
-        n = -n
+        n, d = -n, -d                      # flip the whole plane (n . p + d = 0), not just its normal
     Q = P[inl]
     B = rot_from_axes(np.array([1.0, 0, 0]) if abs(n[0]) < 0.9 else np.array([0, 1.0, 0]), n)
     q = (Q - Q.mean(0)) @ B
@@ -361,7 +361,7 @@ def est_planar_disc(P: np.ndarray, cfg: EstimatorConfig):
     """Handover marker / spot. Object frame: plane centroid, z = normal; in-plane yaw free. dims = (diameter,)."""
     n, d, inl = fit_plane(P, thr=cfg.plane_thr_m)
     if n @ np.asarray(cfg.up, float) < 0:
-        n = -n
+        n, d = -n, -d                      # flipping only n moved the centre by 2d along the normal (z off by ~1.8 m)
     Q = P[inl]; c = Q.mean(0); c = c - n * ((c @ n) + d)
     R = rot_from_axes(np.array([1.0, 0, 0]) if abs(n[0]) < 0.9 else np.array([0, 1.0, 0]), n)
     q = (Q - c) @ R

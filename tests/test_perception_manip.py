@@ -283,3 +283,18 @@ def test_occluded_disc_is_flagged():
     m2 = occ.copy(); m2[:, cut:] = False
     o = M.estimate_pose(frame(T, z2), m2, "handover marker")
     assert "unobservable_centre_xy" in o.quality
+
+
+
+def test_planar_fits_survive_a_downward_ransac_normal(monkeypatch):
+    """Regression (v3 validation, real SAM 3 masks): when fit_plane returned a downward normal, est_planar_disc flipped
+    n but not d and put the handover marker 2d (~1.8 m) below the table while its xy stayed correct."""
+    rng = np.random.default_rng(1)
+    ang = rng.uniform(0, 2 * np.pi, 800); rad = 0.05 * np.sqrt(rng.uniform(0, 1, 800))
+    P = np.c_[0.1 + rad * np.cos(ang), 0.2 + rad * np.sin(ang), np.full(800, 0.902)]
+    orig = M.fit_plane
+    monkeypatch.setattr(M, "fit_plane", lambda Q, **kw: (lambda n, d, i: (-n if n[2] > 0 else n, -d if n[2] > 0 else d, i))(*orig(Q, **kw)))
+    T, info = M.est_planar_disc(P, M.EstimatorConfig())
+    assert abs(T[2, 3] - 0.902) < 1e-3 and np.linalg.norm(T[:2, 3] - [0.1, 0.2]) < 5e-3 and T[2, 2] > 0.99
+    Tb, ib = M.est_planar_box(P, M.EstimatorConfig())
+    assert abs(Tb[2, 3] - 0.902) < 1e-3 and ib["residual"] < 1e-3
