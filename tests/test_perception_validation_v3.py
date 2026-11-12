@@ -41,3 +41,20 @@ def test_fit_alpha_inflates_undercovering_covariance():
     rows = _rows(["a#0", "b#0", "c#0", "d#0", "e#0"], 4.0)
     a = E.fit_alpha(rows)
     assert a > 1.0 and E.coverage(rows, a)["joint"] >= E.coverage(rows)["joint"]
+
+
+
+def test_calibration_strength_is_labelled_by_viewpoint_count_not_frames():
+    few = E.calibration(_rows(["a#0", "b#0", "c#0", "d#0"], 1.0, n=500))      # 2000 frames, 4 viewpoints
+    assert few["strength"] == "weak" and few["raw"]["n_frames"] == 2000
+    assert E.calibration(_rows(["only#0"], 1.0))["strength"] == "insufficient"
+    many = E.calibration(_rows([f"g#{k}" for k in range(12)], 1.0, n=2))
+    assert many["strength"] == "moderate"
+
+
+def test_alpha_one_means_held_out_equals_raw():
+    """Documents the v3 finding: when every training fold fits alpha = 1, 'held-out' coverage is just raw coverage."""
+    rows = _rows(["a#0", "b#0", "c#0", "d#0"], 0.2)
+    cal = E.calibration(rows)
+    assert set(cal["leave_one_viewpoint_out"]["alpha_per_fold"].values()) == {1.0}
+    assert cal["leave_one_viewpoint_out"]["coverage"]["joint"] == cal["raw"]["joint"]

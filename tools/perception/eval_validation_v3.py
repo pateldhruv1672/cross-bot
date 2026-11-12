@@ -35,6 +35,8 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 from crossbot.perception.types import CameraIntrinsics, RGBDFrame, FrameRejected   # noqa: E402
 from crossbot.perception import manip as M                                          # noqa: E402
+from crossbot.perception.target_gate import GATE_SPECS, gate_target                   # noqa: E402
+from crossbot.perception.panel import MAGNIFICA_PANEL, identify_buttons               # noqa: E402
 
 CAMS = ("left_wrist", "right_wrist", "bird_eye")
 # Fixed before scoring from the scene vocabulary (no prompt search on labels). family -> prompts, estimator, TP gate.
@@ -279,59 +281,70 @@ def score_pose(fam, o, lab):
     return r
 
 
-def eval_family(frame, dets, fam, labs):
-    """Label-free selection, then scoring and a separate label-assisted stage diagnosis."""
-    spec = FAMILIES[fam]; cands = family_candidates(dets, fam)
-    vis = [visibility(frame, l) for l in labs]
-    poses, errs = [], []
-    t0 = time.time()
-    for d in cands[: (MAX_CANDIDATES if fam != "button" else 12)]:
+GATED = {"spout": "outlet", "button": "button"}     # families whose deployable output must pass target_gate
+
+
+def _candidate_poses(frame, cands, fam, spec, limit, use_gate):
+    """[(det, obs|None, GateDecision|None, error|None)] in score order. Non-instance families stop at the first
+    candidate that is deployable (pose, and gate when gated)."""
+    out = []
+    for d in cands[:limit]:
+        o, err = None, None
         try:
             o = M.estimate_pose(frame, d["mask"], d["concept"], spec["kind"], provenance={"sam3_score": round(d["score"], 3)})
-            poses.append((d, o))
         except (FrameRejected, ValueError, np.linalg.LinAlgError) as ex:
-            errs.append(f"{type(ex).__name__}: {str(ex)[:80]}")
-        if poses and fam != "button":
-            break                                   # deployable: highest-scoring mask with a geometric pose
+            err = f"{type(ex).__name__}: {str(ex)[:80]}"
+        g = gate_target(frame, d["mask"], o, GATE_SPECS[GATED[fam]]) if fam in GATED else None
+        out.append((d, o, g, err))
+        if fam != "button" and o is not None and (g is None or g.accepted or not use_gate):
+            break
+    return out
+
+
+def eval_family(frame, dets, fam, labs, use_gate=True):
+    """Label-free deployable selection (pose + fail-closed gate for outlet/buttons), then scoring and a separate
+    label-assisted stage diagnosis. Labels never influence selection, gating or identity."""
+    spec = FAMILIES[fam]; cands = family_candidates(dets, fam)
+    vis = [visibility(frame, l) for l in labs]
+    t0 = time.time()
+    cr = _candidate_poses(frame, cands, fam, spec, MAX_CANDIDATES if fam != "button" else 12, use_gate)
     est_s = time.time() - t0
+    errs = [e for _, _, _, e in cr if e]
+    ungated = [(d, o) for d, o, g, _ in cr if o is not None]
+    poses = [(d, o) for d, o, g, _ in cr if o is not None and (g is None or g.accepted or not use_gate)]
+    gate_log = [{"prompt": d["concept"], "score": round(d["score"], 3), "pose": o is not None,
+                 **(g.to_record() if g else {})} for d, o, g, _ in cr]
     out = []
-    if fam == "button":                             # many instances: each accepted pose -> nearest button label
+    if fam == "button":
         matched = {}
-        for d, o in poses:
-            best = min(((score_pose(fam, o, l), j) for j, l in enumerate(labs)), key=lambda t: t[0]["err_m"])
-            sc, j = best
-            tp = sc["err_m"] <= spec["gate_m"]
-            if tp and (j not in matched or sc["err_m"] < matched[j][0]["err_m"]):
+        for d, o in poses:                          # position accuracy: nearest-label association (NOT identity)
+            sc, j = min(((score_pose(fam, o, l), j) for j, l in enumerate(labs)), key=lambda t: t[0]["err_m"])
+            if sc["err_m"] <= spec["gate_m"] and (j not in matched or sc["err_m"] < matched[j][0]["err_m"]):
                 matched[j] = (sc, d, o)
-            elif not tp:
+            elif sc["err_m"] > spec["gate_m"]:
                 out.append({"kind": "fp", "label_vis": vis[j]["state"], "score": d["score"], "prompt": d["concept"], **sc})
         for j, l in enumerate(labs):
-            rec = {"label": l["name"], "vis": vis[j]}
+            rec = {"label": l["name"], "vis": vis[j], "association": "nearest_label_position_only"}
             if j in matched:
                 sc, d, o = matched[j]
                 rec.update({"kind": "tp" if vis[j]["state"] == "visible" else ("accepted_on_ambiguous" if vis[j]["state"] in AMBIG
-                            else "accepted_on_negative"), "score": d["score"],
-                            "prompt": d["concept"], "quality": list(o.quality), **sc})
+                            else "accepted_on_negative"), "score": d["score"], "prompt": d["concept"], "quality": list(o.quality), **sc})
             else:
                 rec["kind"] = "fn" if vis[j]["state"] == "visible" else ("miss_on_ambiguous" if vis[j]["state"] in AMBIG else "tn")
             out.append(rec)
+        out += button_identity_records(frame, labs, vis, cr, poses, spec, use_gate)
         return out, len(cands), est_s, errs, poses
     l, v = labs[0], vis[0]
     rec = {"label": l["name"], "vis": v, "n_candidates": len(cands), "geometry_errors": errs}
+    if fam in GATED:
+        rec["gate_log"] = gate_log
+        rec["ungated_kind"] = _kind(fam, v, score_pose(fam, ungated[0][1], l) if ungated else None, spec)
     if poses:
         d, o = poses[0]; sc = score_pose(fam, o, l)
         rec.update({"score": d["score"], "prompt": d["concept"], "quality": list(o.quality), "n_points": o.n_points,
                     "dims_mm": [round(1000 * x, 1) for x in o.dims_m], **sc})
-        if v["state"] == "visible":
-            rec["kind"] = "tp" if sc["err_m"] <= spec["gate_m"] else "fp_wrong_location"
-        elif v["state"] in AMBIG:
-            rec["kind"] = "accepted_on_ambiguous"
-        else:
-            rec["kind"] = "fp_on_negative"           # e.g. spout accepted while the outlet is occluded
-    else:
-        rec["kind"] = "fn" if v["state"] == "visible" else ("miss_on_ambiguous" if v["state"] in AMBIG else "tn")
-    # label-assisted DIAGNOSIS (reported, never used for selection)
-    if v["label_px"] is not None:
+    rec["kind"] = _kind(fam, v, score_pose(fam, poses[0][1], l) if poses else None, spec)
+    if v["label_px"] is not None:                   # label-assisted DIAGNOSIS (reported, never used for selection)
         u, vv = int(v["label_px"][0]), int(v["label_px"][1])
         hit = [k for k, d in enumerate(cands) if d["mask"][max(0, vv - 6):vv + 7, max(0, u - 6):u + 7].any()]
         rec["diag"] = ("no_mask" if not cands else "mask_misses_label" if not hit else
@@ -340,6 +353,51 @@ def eval_family(frame, dets, fam, labs):
     else:
         rec["diag"] = "label_out_of_view"
     return [rec], len(cands), est_s, errs, poses
+
+
+def _kind(fam, v, sc, spec):
+    if sc is not None:
+        if v["state"] == "visible":
+            return "tp" if sc["err_m"] <= spec["gate_m"] else "fp_wrong_location"
+        return "accepted_on_ambiguous" if v["state"] in AMBIG else "fp_on_negative"
+    return "fn" if v["state"] == "visible" else ("miss_on_ambiguous" if v["state"] in AMBIG else "tn")
+
+
+def button_identity_records(frame, labs, vis, cr, poses, spec, use_gate):
+    """Per-frame panel identity (label-free, calibrated PanelModel) + per-instance records incl. false positives."""
+    ident = identify_buttons([o for _, o in poses], MAGNIFICA_PANEL)
+    by_name = {l["name"]: (l, v) for l, v in zip(labs, vis)}
+    n_vis = sum(v["state"] == "visible" for v in vis)
+    rng = float(np.mean([v["range_m"] for v in vis]))
+    rec = {"fam_override": "button_identity", "label": "panel", "kind": "identity", "status": ident.status,
+           "reason": ident.reason, "n_visible_buttons": n_vis, "n_gated_instances": len(poses),
+           "vis": {"state": "visible" if n_vis == len(labs) else ("partial" if n_vis else "out_of_view"), "range_m": rng},
+           "identity": ident.to_record()}
+    assigned = {}
+    if ident.status == "identified":
+        ev = {}
+        for name, k in ident.assignments:
+            o = poses[k][1]; assigned[k] = name
+            near_sc, near = min(((score_pose("button", o, l), l["name"]) for l in labs), key=lambda t: t[0]["err_m"])
+            sc = score_pose("button", o, by_name[name][0])
+            ev[name] = {"err_mm": round(1000 * sc["err_m"], 2), "nearest_label": near,
+                        "correct": near == name and sc["err_m"] <= spec["gate_m"]}
+        rec["assign_eval"] = ev
+        rec["identity_correct"] = all(e["correct"] for e in ev.values())
+        rec["n_correct"] = sum(e["correct"] for e in ev.values())
+    rej = dict(ident.rejected)
+    out = [rec]
+    pk = {id(o): k for k, (_, o) in enumerate(poses)}
+    for d, o, g, err in cr:
+        if o is None:
+            continue
+        sc, near = min(((score_pose("button", o, l), l["name"]) for l in labs), key=lambda t: t[0]["err_m"])
+        k = pk.get(id(o))
+        row = ("gate_refused" if k is None else ("assigned:" + assigned[k] if k in assigned else rej.get(k, "row_not_identified")))
+        out.append({"fam_override": "button_instance", "kind": "instance", "label": near, "prompt": d["concept"],
+                    "score": round(d["score"], 3), "real_button": sc["err_m"] <= spec["gate_m"], "err_m": sc["err_m"],
+                    "gate": g.to_record() if g else None, "row": row, "vis": {"state": "n/a", "range_m": sc.get("err_m")}})
+    return out
 
 
 def viewpoint_groups(steps, cam, pos_tol=0.01, rot_tol_deg=2.0):
@@ -389,7 +447,10 @@ def fit_alpha(rows):
 
 def calibration(rows):
     groups = sorted({r["group"] for r in rows})
-    res = {"raw": coverage(rows), "n_groups": len(groups),
+    ng = len(groups)
+    res = {"raw": coverage(rows), "n_groups": ng,
+           "strength": ("insufficient" if ng < 2 else "weak" if ng < 10 else "moderate" if ng < 30 else "adequate"),
+           "strength_note": "independent units are viewpoint groups, not frames; burst frames are highly correlated",
            "sharpness": {"nsig_joint_p50": round(float(np.median([math.sqrt(r["maha2"] / len(r["nsig"])) for r in rows])), 3),
                          "note": "median per-axis-equivalent normalised error; << 1 means the covariance is conservative"}}
     if len(groups) < 2:
@@ -437,8 +498,10 @@ def collect_rows(ep, caches, fams, ov_dir=None):
                 frame_poses += [(fam, d, o) for d, o in poses[:1 if fam != "button" else 12]]
                 for r in recs:
                     lab = next((x for x in labs_all[fam] if x["name"] == r.get("label")), labs_all[fam][0])
-                    rng = r["vis"]["range_m"] if "vis" in r else project(fr.T_map_optical, fr.intrinsics, lab["point"])[1]
-                    rows.append({"i": i, "cam": cam, "fam": fam, "group": groups[cam][i], "phase": st.get("phase"),
+                    rfam = r.pop("fam_override", fam)
+                    rng = (r["vis"]["range_m"] if "vis" in r and rfam != "button_instance"
+                           else project(fr.T_map_optical, fr.intrinsics, lab["point"])[1])
+                    rows.append({"i": i, "cam": cam, "fam": rfam, "group": groups[cam][i], "phase": st.get("phase"),
                                  "active_view": pv.get("camera") == cam, "active_concept": pv.get("concept"),
                                  "range_m": round(float(rng), 4), "rbin": range_bin(rng), "est_s": round(est_s, 3), **r})
             if ov_dir is None:
@@ -542,6 +605,20 @@ def summarize(rows, lat, fams=None, n_prompts=None):
         F["false_positive_extra_instances"] = len(FPx)
         tp_all = [r for r in R if r["kind"] == "tp"]
         F["calibration"] = calibration(tp_all) if tp_all else "no true positives"
+        acc_vis = [r for r in R if r["vis"]["state"] == "visible" and r["kind"] in ("tp", "fp_wrong_location")]
+        F["calibration_all_accepted_on_visible"] = (calibration(acc_vis) if acc_vis else "none") if fam != "button" else \
+            "n/a (button rows are nearest-label associations; extra instances scored in button_identity)"
+        if fam in GATED and fam != "button":
+            neg = [r for r in R if r["vis"]["state"] in NEG]
+            refused = [g for r in R for g in r.get("gate_log", []) if g.get("pose") and not g.get("accepted")]
+            reasons = _count(x for g in refused for x in g.get("reasons", []))
+            F["gate"] = {"spec": GATE_SPECS[GATED[fam]].__dict__,
+                         "accepted_on_negatives_ungated": sum(1 for r in neg if r.get("ungated_kind") == "fp_on_negative"),
+                         "accepted_on_negatives_gated": sum(1 for r in neg if r["kind"] == "fp_on_negative"),
+                         "n_negatives": len(neg), "refused_candidates": len(refused), "refusal_reasons": reasons,
+                         "accepted_on_visible_gated": sum(1 for r in R if r["vis"]["state"] == "visible" and r["kind"] == "tp"),
+                         "n_visible": sum(1 for r in R if r["vis"]["state"] == "visible"),
+                         "note": "no visible outlet exists in this capture: the gate's refusal of TRUE outlet views is untested"}
         pos_all = [r for r in R if r["vis"]["state"] == "visible"]; neg_all = [r for r in R if r["vis"]["state"] in NEG]
         amb = [r for r in R if r["vis"]["state"] in AMBIG]
         F["totals"] = {"n_visible": len(pos_all), "n_tp": len(tp_all),
@@ -555,6 +632,7 @@ def summarize(rows, lat, fams=None, n_prompts=None):
                        "accepted_on_negatives_by_prompt": _count(r.get("prompt") for r in neg_all
                                                                  if r["kind"] in ("fp_on_negative", "accepted_on_negative"))}
         S["families"][fam] = F
+    S["button_identity"] = identity_summary(rows)
     tp_pool = [r for r in rows if r.get("kind") == "tp" and r["fam"] != "panel"]   # panel label = button-row centre, not the panel
     S["calibration_pooled_all_families"] = calibration([{**r, "group": r["fam"] + "@" + r["group"]} for r in tp_pool])
     for fam, F in S["families"].items():
@@ -564,8 +642,53 @@ def summarize(rows, lat, fams=None, n_prompts=None):
                               "n_negatives": t["n_negatives"],
                               "raw_joint_within_2sigma": c["raw"]["joint"] if isinstance(c, dict) else None,
                               "heldout_joint_within_2sigma": (c.get("leave_one_viewpoint_out") or {}).get("coverage", {}).get("joint")
-                              if isinstance(c, dict) else None}
+                              if isinstance(c, dict) else None,
+                              "calibration_strength": c.get("strength") if isinstance(c, dict) else None}
+    if "spout" in S["families"] and "gate" in S["families"]["spout"]:
+        g = S["families"]["spout"]["gate"]
+        S["headline"]["spout"].update({"accepted_on_negatives_ungated": g["accepted_on_negatives_ungated"],
+                                       "accepted_on_negatives_gated": g["accepted_on_negatives_gated"]})
+    S["headline"]["button_identity"] = S["button_identity"]["all"]
     return S
+
+
+def identity_summary(rows):
+    """Panel identity on frames where buttons were detected or labelled visible; per camera|range and per viewpoint."""
+    I = [r for r in rows if r["fam"] == "button_identity"]
+    X = [r for r in rows if r["fam"] == "button_instance"]
+    def agg(rr):
+        rel = [r for r in rr if r["n_visible_buttons"] > 0 or r["n_gated_instances"] > 0]
+        idd = [r for r in rel if r["status"] == "identified"]
+        return {"n_frames": len(rel), "n_all6_visible": sum(r["n_visible_buttons"] == 6 for r in rel),
+                "identified": len(idd), "identified_correct": sum(bool(r.get("identity_correct")) for r in idd),
+                "identified_wrong": sum(not r.get("identity_correct") for r in idd),
+                "refused": _count(r["reason"] for r in rel if r["status"] == "refused"),
+                "identified_with_<6_visible": sum(r["n_visible_buttons"] < 6 for r in idd)}
+    out = {"model": {"model_id": MAGNIFICA_PANEL.model_id, "names_left_to_right": list(MAGNIFICA_PANEL.names_left_to_right),
+                     "pitch_m": MAGNIFICA_PANEL.pitch_m, "source": MAGNIFICA_PANEL.source, "verified": MAGNIFICA_PANEL.verified,
+                     "note": "identity comes from the panel model only (no label/icon reading); thresholds fixed a priori, "
+                             "nothing fitted on this capture, so per-viewpoint results are all held-out"},
+           "all": agg(I), "per_camera_range": {}, "per_viewpoint": {}}
+    for k in sorted({f"{r['cam']}|{r['rbin']}" for r in I}):
+        a = agg([r for r in I if f"{r['cam']}|{r['rbin']}" == k])
+        if a["n_frames"]:
+            out["per_camera_range"][k] = a
+    for g in sorted({r["group"] for r in I}):
+        a = agg([r for r in I if r["group"] == g])
+        if a["n_frames"]:
+            out["per_viewpoint"][g] = a
+    real = [x for x in X if x["real_button"]]; fake = [x for x in X if not x["real_button"]]
+    out["instances"] = {
+        "n_with_pose": len(X), "real": len(real), "false": len(fake),
+        "false_refused_by_gate": sum(x["row"] == "gate_refused" for x in fake),
+        "false_rejected_off_row_or_unidentified": sum(x["row"] != "gate_refused" and not x["row"].startswith("assigned:") for x in fake),
+        "false_assigned_a_name": sum(x["row"].startswith("assigned:") for x in fake),
+        "real_refused_by_gate": sum(x["row"] == "gate_refused" for x in real),
+        "real_assigned": sum(x["row"].startswith("assigned:") for x in real),
+        "gate_reasons_false": _count(r for x in fake if x["gate"] for r in x["gate"]["reasons"]),
+        "gate_reasons_real": _count(r for x in real if x["gate"] for r in x["gate"]["reasons"])}
+    return out
+
 
 
 def _count(it):
