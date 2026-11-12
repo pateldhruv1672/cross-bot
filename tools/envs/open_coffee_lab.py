@@ -239,7 +239,9 @@ def isaac_omap():
     W, L = lay["room"]["size"]; t = lay["room"]["wall_thickness"]
     # 2D mode: rays in the horizontal slice through `origin`; min/max bounds are relative to origin, z = 0 (Isaac docs)
     z_slice = float(lay["map"].get("isaac_omap_slice_z", 0.30))
-    gen.set_transform((0.0, 0.0, z_slice), (origin[0], origin[1], 0.0), (origin[0] + grid.shape[1] * res, origin[1] + grid.shape[0] * res, 0.0))
+    seed = np.array(lay["map"].get("isaac_omap_seed", [3.3, 9.0]), float)   # flood-fill start: a free point in the room
+    gen.set_transform((float(seed[0]), float(seed[1]), z_slice), (origin[0] - seed[0], origin[1] - seed[1], 0.0),
+                      (origin[0] + grid.shape[1] * res - seed[0], origin[1] + grid.shape[0] * res - seed[1], 0.0))
     gen.generate2d()
     buf = np.array(gen.get_buffer(), dtype=np.float32).astype(np.int32)
     dims = gen.get_dimensions(); mn = gen.get_min_bound()
