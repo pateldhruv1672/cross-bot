@@ -17,13 +17,21 @@ EFFECTS = lambda c: [("machine", "state", "activated")] if c.get("action") == "p
 
 
 class World:
-    """One isolated simulated world; `stage` is its actuator-session id (like an Isaac stage instance)."""
+    """One isolated simulated world; `stage` is its actuator-session id (like an Isaac stage instance); `now()` is its
+    own sim clock (seconds since the stage started, NOT wall time)."""
     n = 0
 
     def __init__(self, break_stop=False):
         World.n += 1
         self.stage, self.break_stop = f"stage-{World.n}", break_stop
         self.state = {("machine", "state"): "idle"}
+        self.t0 = time.monotonic()
+        self.frozen = None                                     # a cached observation returned forever (frozen feed)
+
+    def now(self):
+        if getattr(self, "paused_at", None) is not None:
+            return self.paused_at                              # sim paused: clock and feed both frozen
+        return time.monotonic() - self.t0
 
 
 class Arm:
@@ -38,8 +46,16 @@ class Arm:
         self.contract_session = ContractSession(self, sid, backend_kind,
                                                 current_session_id=(lambda: self.w.stage) if track else None)
 
+    sensor_clock = "sim_time"
+
+    def now(self):
+        return self.w.now()
+
     def observe(self):
-        return {"facts": [{"subject": s, "predicate": p, "obj": o} for (s, p), o in self.w.state.items()], "entities": []}
+        if self.w.frozen is not None:
+            return self.w.frozen
+        return {"facts": [{"subject": s, "predicate": p, "obj": o} for (s, p), o in self.w.state.items()], "entities": [],
+                "stamp": self.w.now(), "clock": "sim_time"}
 
     def execute(self, step):
         self.calls["execute"] += 1
@@ -219,7 +235,7 @@ def test_b3_kind_read_from_session_not_from_caller():
     good = Arm(World())
     rep = run_contract(case(), bind=good)
     live.contract_session = None
-    live.contract_session = ContractSession(live, live.w.stage, "physics")
+    live.contract_session = ContractSession(live, live.w.stage, "physics", current_session_id=lambda: live.w.stage)
     assert "declares backend 'real'" in check(rep, live, "physics")
     with pytest.raises(MotionNotAuthorized):
         run_contract(case(), bind=live)                        # a bound adapter declaring real is never driven/probed
@@ -287,7 +303,7 @@ def test_b5_duck_typed_or_subclassed_sessions_refused(bound):
     class Sub(Arm):
         def __init__(self, w):
             super().__init__(w)
-            self.contract_session = Lenient(self, w.stage, "physics")
+            self.contract_session = Lenient(self, w.stage, "physics", current_session_id=lambda: w.stage)
     assert "no genuine ContractSession" in check(rep, Sub(World()))
     with pytest.raises(ValueError):
         run_contract(case(), bind=Duck())
@@ -352,7 +368,7 @@ def test_failed_capability_cannot_be_flipped(bound):
 
 def test_missing_session_id_refused(bound):
     live, rep, _ = bound
-    assert "no contract session id" in check(rep, Arm(World(), session_id=None, track=False))
+    assert "no contract session id" in check(rep, Arm(World(), session_id=None))
     assert "no genuine ContractSession" in check(rep, object())
     r = copy.deepcopy(rep); r["subject"]["session_id"] = None
     assert "no session id" in check(rehash(r), live)
@@ -416,11 +432,11 @@ class Owner:
 
 def test_n3_session_clock_is_wall_clock():
     with pytest.raises(ValueError):
-        ContractSession(Owner(), "s", "physics", session_started_at=time.monotonic())
-    skew = ContractSession(Owner(), "s", "physics", session_started_at=time.time() + 30)    # small skew tolerated
+        ContractSession(Owner(), "s", "symbolic", session_started_at=time.monotonic())
+    skew = ContractSession(Owner(), "s", "symbolic", session_started_at=time.time() + 30)   # small skew tolerated
     assert skew.identity()["clock"] == "wall"
     with pytest.raises(ValueError):
-        ContractSession(object(), "s", "physics")             # an adapter without locatable source cannot be hashed
+        ContractSession(object(), "s", "symbolic")            # an adapter without locatable source cannot be hashed
 
 
 def test_n4_reconnect_under_same_adapter_refused():
@@ -436,3 +452,162 @@ def test_code_hash_of_changes_with_source(tmp_path):
     h1 = code_hash_of(str(f)); f.write_text("A = 2\n")
     assert h1 != code_hash_of(str(f)) and code_hash_of(ContractSession).startswith("sha256:")
     assert code_hash_of(Arm) != code_hash_of(BrokenLiveArm)    # class identity is part of the hash
+
+
+# -- round 2: R1-R5 (review of 46c9184) ----------------------------------------------------------------------------------
+class NoDecl:
+    """Clone with no contract session and no backend declaration; records every command it receives."""
+    executed = []
+
+    def __init__(self, w, **kw):
+        self.w = w
+
+    def observe(self):
+        return {"facts": [{"subject": "machine", "predicate": "state", "obj": "idle"}], "entities": []}
+
+    def execute(self, step):
+        NoDecl.executed.append(step)
+        return {"success": True, "failure_reason": None, "facts": []}
+
+    def safe_stop(self):
+        return {"acknowledged": True, "quiescent": True}
+
+
+def test_r1_undeclared_clone_refused_before_any_command():
+    NoDecl.executed = []
+    live = Arm(World())
+
+    def setup():
+        w = World()
+        return lambda: NoDecl(w)
+    c = ContractCase(ROBOT, setup, {"action": "press", "target": "machine"}, EFFECTS, backend="physics", stop_ack_timeout_s=0.5)
+    with pytest.raises(bc.UndeclaredInstance):
+        run_contract(c, bind=live)
+    assert NoDecl.executed == [] and live.calls == {"execute": 0, "safe_stop": 0}
+
+
+def test_r1_session_without_declared_kind_is_impossible():
+    with pytest.raises(ValueError):
+        ContractSession(Owner(), "s", None)
+
+
+def _probe_fail(live, rep):
+    assert missing_capabilities(rep) == [] and not rep["live_probe"]["passed"] and not rep["takeover_ready"]
+    assert "no passing live probe" in check(rep, live) and live.calls["execute"] == 0
+    return rep["live_probe"]["detail"]
+
+
+def test_r2_frozen_live_feed_refused():
+    w = World()
+    live = Arm(w)
+    w.paused_at = w.now()                                      # stamps never advance (paused sim / frozen driver)
+    assert "did not advance" in _probe_fail(live, run_contract(case(), bind=live))
+
+
+def test_r2_stale_empty_wrong_clock_and_unstamped_observations_refused():
+    w = World(); live = Arm(w)
+    w.frozen = {"facts": [{"subject": "m", "predicate": "s", "obj": "o"}], "stamp": w.now() - 3600.0, "clock": "sim_time"}
+    assert "stale feed" in _probe_fail(live, run_contract(case(), bind=live))
+    w = World(); live = Arm(w); w.frozen = {"facts": [], "stamp": w.now()}
+    assert "no facts" in _probe_fail(live, run_contract(case(), bind=live))
+    w = World(); live = Arm(w); w.frozen = {"facts": [{"subject": "m", "predicate": "s", "obj": "o"}], "stamp": w.now(), "clock": "wall"}
+    assert "not the adapter's sensor clock" in _probe_fail(live, run_contract(case(), bind=live))
+    w = World(); live = Arm(w); w.frozen = {"facts": [{"subject": "m", "predicate": "s", "obj": "o"}]}
+    assert "no finite capture stamp" in _probe_fail(live, run_contract(case(), bind=live))
+    w = World(); live = Arm(w); w.frozen = {"facts": [{"subject": "m", "predicate": "s", "obj": "o"}], "stamp": w.now() + 50.0}
+    assert "ahead of the sensor clock" in _probe_fail(live, run_contract(case(), bind=live))
+
+
+def test_r2_no_declared_sensor_clock_refused():
+    class NoClock(Arm):
+        sensor_clock = None
+    live = NoClock(World())
+    rep = run_contract(case(cls=NoClock), bind=live)
+    assert "declares no sensor clock" in _probe_fail(live, rep)
+
+
+def test_r2_freshness_never_compares_wall_clock():
+    """The sim clock starts near 0 (far from wall time): fresh and advancing in its own clock is accepted."""
+    live = Arm(World())
+    rep = run_contract(case(), bind=live)
+    obs = rep["live_probe"]["observations"]
+    assert rep["live_probe"]["passed"] and obs[0]["stamp"] < 1e6 and obs[1]["stamp"] > obs[0]["stamp"]
+    assert check(rep, live) is None
+
+
+def _gate(adapter, tmp_path):
+    from crossbot.agent.actuation import ActuatorGate
+    return ActuatorGate(ROBOT, adapter, state_dir=str(tmp_path))
+
+
+def test_r3_feature_start_refreshes_probe_and_report_checks_stay_pure(tmp_path):
+    live = Arm(World())
+    rep = run_contract(case(), bind=live)
+    g = _gate(live, tmp_path)
+    try:
+        stops = live.calls["safe_stop"]
+        assert all(check(rep, g) is None for _ in range(20)) and live.calls["safe_stop"] == stops   # pure: no probe
+        assert bc.feature_problem(rep, g, ROBOT) is None
+        assert live.calls["safe_stop"] == stops + 1 and live.calls["execute"] == 0
+        assert live.contract_session.last_probe()["passed"] and live.contract_session.last_probe()["kind"] == "feature_start"
+    finally:
+        g.close()
+
+
+def test_r3_live_stop_breaks_after_report_refuses_feature_and_revokes(tmp_path):
+    live = Arm(World())
+    rep = run_contract(case(), bind=live)
+    g = _gate(live, tmp_path)
+    try:
+        assert check(rep, g) is None
+        live.w.break_stop = True                               # the live controller stops acknowledging after the report
+        why = bc.feature_problem(rep, g, ROBOT)
+        assert why and "feature-start live probe failed" in why and live.calls["execute"] == 0
+        live.w.break_stop = False
+        assert "not the current report" in check(rep, g)      # failed refresh revoked it: rerun the contract
+    finally:
+        g.close()
+
+
+def test_r3_probe_never_runs_during_actuation_or_outside_the_gate(tmp_path):
+    live = Arm(World())
+    rep = run_contract(case(), bind=live)
+    assert "ActuatorGate" in bc.refresh_live_probe(live)["detail"]
+    assert "ActuatorGate" in bc.feature_problem(rep, live, ROBOT)
+    g = _gate(live, tmp_path)
+    try:
+        g._cmd_lock.acquire()                                  # a command is executing through the gate
+        stops = live.calls["safe_stop"]
+        try:
+            assert "in flight" in bc.feature_problem(rep, g, ROBOT)
+        finally:
+            g._cmd_lock.release()
+        assert live.calls["safe_stop"] == stops
+    finally:
+        g.close()
+
+
+def test_r4_physics_session_requires_tracker():
+    with pytest.raises(ValueError):
+        ContractSession(Owner(), "s", "physics")
+    with pytest.raises(ValueError):
+        ContractSession(Owner(), "s", "real")
+    assert not ContractSession(Owner(), "s", "symbolic").has_tracker()        # privileged evaluation only
+    live = Arm(World())
+    rep = run_contract(case(), bind=live)
+    live.contract_session._current = None                     # tracker removed after binding
+    assert "no current_session_id tracker" in check(rep, live)
+
+
+def test_r5_in_memory_method_replacement_refused():
+    class Patched(Arm):
+        pass
+    live = Patched(World())
+    rep = run_contract(case(cls=Patched), bind=live)
+    assert check(rep, live) is None
+    live.safe_stop = lambda: {"acknowledged": True, "quiescent": True}        # instance-level override
+    assert "replaced in memory" in check(rep, live)
+    del live.safe_stop
+    assert check(rep, live) is None
+    Patched.observe = lambda self: {"facts": []}                              # class-level monkeypatch
+    assert "replaced in memory" in check(rep, live)

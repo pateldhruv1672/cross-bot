@@ -219,6 +219,26 @@ It does not cover a hostile process that already holds the live session object: 
 programs cannot reach the session. The used-nonce memory is bounded (256), and with latest-only validity a nonce never
 needs to be remembered for verification.
 
+**Round 3 (review of 46c9184): freshness, feature start, trackers.**
+- A bound run refuses, before any check commands it, any clone without a genuine `ContractSession` and declared
+  backend kind (`UndeclaredInstance`).
+- The live probe requires all of the following, or the probe fails and the report is refused:
+  - a declared `sensor_clock` and `now()` in that clock;
+  - non-empty facts;
+  - a finite capture `stamp` in that clock whose age is at most 2 s in the sensor clock. Wall time is never compared.
+    The stamp must also advance between two reads, so a frozen feed or paused sim fails.
+- `physics` and `real` sessions must pass `current_session_id`. Construction raises without it, and `report_problem`
+  refuses a removed tracker.
+- `feature_problem(report, gate, robot, ...)` gates the **start** of takeover, fallback or restart reconciliation:
+  1. It runs the pure `report_problem`.
+  2. Through the robot's `ActuatorGate`, holding its command lock, it re-runs the non-moving live probe. It never runs
+     while a command is in flight, and never for anything that is not the gate.
+  3. If that refresh fails, the feature is refused and the report is revoked until the contract is run again.
+
+  `report_problem` stays side-effect free and repeatable; per-command or arbitrary report reads never probe.
+- `method_hash_of(adapter)` catches in-memory replacement of adapter methods, at class or instance level. Helper
+  modules the adapter calls must be listed in `modules=` to be covered by `code_hash`.
+
 **Readiness is not physical authorization.** A passing, session-bound report proves protocol conformance of this
 adapter code on isolated clones, plus a non-moving live probe of this session, on a symbolic or physics backend. It may
 let simulation takeover, fallback or reconciliation run when the runtime flags are set. It never authorizes hardware

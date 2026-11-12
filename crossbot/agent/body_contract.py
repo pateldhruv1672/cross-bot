@@ -29,15 +29,20 @@ v1.1 binds a report to the LIVE actuator session of the adapter that will actual
     from the adapter itself, never from a caller string; backend_kind is fixed in the identity; the session holds a
     random HMAC key (never serialized, refused by pickle/copy) and the creating pid (a forked child must build its own);
   * run_contract(case, bind=live_adapter) runs the actuating checks on ISOLATED clones from case.setup() and records
-    each clone's identity (adapter_id, recomputed code_hash, backend_kind, session/instance id); then a NON-MOVING live
-    probe on the bound adapter itself (a fresh full observation and an idle safe_stop() that must be acknowledged and
-    quiescent; execute() is never called on it). Starting a run revokes every earlier report of that session; the
+    each clone's identity (adapter_id, recomputed code_hash, backend_kind, session/instance id; a bound run refuses,
+    before any command, a clone without a session or declared kind); then a NON-MOVING live probe on the bound adapter
+    itself (non-empty observations whose capture stamps advance and are fresh in the adapter's declared sensor clock,
+    and an idle safe_stop() acknowledged and quiescent; execute() is never called on it). Starting a run revokes every earlier report of that session; the
     finished report (pass or fail) is attested with a single-use run token and becomes the session's only valid one;
   * report_problem(report, adapter, robot, backend_kind=None, now) is the ONE checker for runtime readiness and
     fallback execution. It accepts only a genuine ContractSession (no adapter-provided verify), reads the backend kind
     from the session (a caller argument may only restrict it), recomputes the code hash and checker hash, re-reads
     the live session id when the adapter provides one, requires every tested clone to be the live adapter's class,
     code and backend kind, requires the live probe, and accepts only the latest report of this session.
+feature_problem(report, gate, ...) is the gate for STARTING takeover/fallback/reconciliation: report_problem() plus a
+fresh non-moving live probe through the robot's ActuatorGate (never while a command is in flight); a failed refresh
+refuses and revokes the report. Physics sessions must supply a current_session_id tracker. method_hash_of() catches
+in-memory replacement of adapter methods; helper modules the adapter calls must be listed in modules=.
 Reports verify only inside the live process (in memory); a stored report is informational evidence and is useless
 after any restart: the runtime must run the contract in-process at start. Unbound runs (no bind) are labelled
 crossbot.body_contract/v1.1+unbound so no checker treats them as session evidence.
@@ -68,6 +73,8 @@ BACKEND_KINDS = ("symbolic", "physics", "real")
 # firmware, calibration, brakes, a long-lived sim stage) and matches one bench/sim working session. Re-run on start.
 MAX_REPORT_AGE_S = 8 * 3600.0
 FUTURE_TOLERANCE_S = 60.0
+PROBE_MAX_OBS_AGE_S = 2.0      # live probe: capture stamp at most this old in the adapter's OWN sensor clock (never wall)
+PROBE_TIMEOUT_S = 2.0          # live probe: bound for each observe/now/stop answer and for the stamp to advance
 IDENTITY_FIELDS = ("adapter_id", "code_hash", "backend_kind", "instance_id", "session_id", "session_started_at", "clock", "pid")
 HARDWARE_NOTE = ("a body contract report never authorizes hardware motion; physical motion needs a separate per-run, "
                  "bench-present user authorization and backend 'real' is refused by report_problem")
@@ -96,6 +103,11 @@ class ContractCase:
 
 
 # ----------------------------------------------------------------------------------------------- session identity (v1.1)
+class UndeclaredInstance(MotionNotAuthorized):
+    """A bound contract run built an instance with no genuine ContractSession or no declared backend kind; it is
+    refused before any check can command it."""
+
+
 class NonceReused(RuntimeError):
     """A nonce this session already used was presented for another report."""
 
@@ -146,6 +158,32 @@ def code_hash_of(*objs) -> str:
     return "sha256:" + h.hexdigest()
 
 
+def _code_sig(f) -> bytes:
+    c = getattr(f, "__code__", None)
+    if c is None:
+        return repr(type(f)).encode()
+    return b"|".join([c.co_code, repr(c.co_consts).encode(), repr(c.co_names).encode(), repr(c.co_varnames).encode()])
+
+
+def method_hash_of(obj) -> str:
+    """In-memory code of a live adapter: the bytecode of every function defined on its class hierarchy (sorted by
+    class and name) plus the names of instance attributes that shadow class methods. A runtime monkeypatch of a class
+    method, or an instance-level override, changes it; the on-disk code_hash would not."""
+    h = hashlib.sha256()
+    cls = type(obj)
+    for k in inspect.getmro(cls):
+        if k is object or k.__module__ == "builtins":
+            continue
+        for name in sorted(vars(k)):
+            v = inspect.getattr_static(k, name)
+            f = getattr(v, "__func__", v)
+            if inspect.isfunction(f):
+                h.update(f"{k.__qualname__}.{name}".encode() + b"\0" + _code_sig(f) + b"\0")
+    shadow = sorted(n for n, v in getattr(obj, "__dict__", {}).items() if callable(v) and hasattr(cls, n))
+    h.update(("shadow:" + ",".join(shadow)).encode())
+    return "sha256:" + h.hexdigest()
+
+
 def checker_hash() -> str:
     """Hash of the checking code itself (this module and actuation): a report from another checker version refuses."""
     return code_hash_of(sys.modules[__name__], _actuation)
@@ -176,6 +214,8 @@ class ContractSession:
             raise ValueError("ContractSession(owner, ...): owner is the adapter object itself")
         if backend_kind not in BACKEND_KINDS:
             raise ValueError(f"backend_kind must be one of {BACKEND_KINDS}, not {backend_kind!r}")
+        if backend_kind in ("physics", "real") and not callable(current_session_id):
+            raise ValueError("a physics/real contract session needs current_session_id (re-read live session tracker)")
         started = time.time() if session_started_at is None else float(session_started_at)
         if not _wall_plausible(started):
             raise ValueError("session_started_at must be wall-clock seconds (time.time()), not monotonic or sim time")
@@ -194,6 +234,8 @@ class ContractSession:
         self.__latest: Optional[tuple] = None              # (report_id, nonce, monotonic attest time) - the ONLY valid report
         self.__used_nonces = collections.deque(maxlen=256)  # bounded; reuse of a recent nonce refuses
         self.__revoked = 0
+        self.__method_hash = method_hash_of(owner)
+        self.__last_probe: Optional[Dict[str, Any]] = None
 
     def __repr__(self):
         return f"ContractSession({self._identity!r})"      # never the key
@@ -212,6 +254,23 @@ class ContractSession:
 
     def identity(self) -> Dict[str, Any]:
         return dict(self._identity)
+
+    def has_tracker(self) -> bool:
+        return callable(self._current)
+
+    def built_method_hash(self) -> str:
+        return self.__method_hash
+
+    def last_probe(self) -> Optional[Dict[str, Any]]:
+        with self.__lock:
+            return dict(self.__last_probe) if self.__last_probe else None
+
+    def _record_probe(self, result: Dict[str, Any]):
+        """Feature-start probe outcome. A failed probe revokes the current report: the contract must run again."""
+        with self.__lock:
+            self.__last_probe = {**result, "mono": time.monotonic()}
+            if not result.get("passed"):
+                self.__latest = None
 
     def owner(self):
         return self._owner()
@@ -546,35 +605,90 @@ def _bounded(fn, timeout_s: float):
     return ("e" not in box), box.get("r", box.get("e"))
 
 
-def _live_probe(adapter, session: ContractSession, timeout_s: float) -> Dict[str, Any]:
-    """NON-MOVING probe of the bound adapter in its live session: the session id is still current, two fresh full
-    observations answer (observe_full() preferred), and an idle safe_stop()/stop() is acknowledged AND quiescent within
-    the timeout. execute() is never called on the live adapter."""
+def _finite(v) -> Optional[float]:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def _live_probe(adapter, session: ContractSession, timeout_s: float = PROBE_TIMEOUT_S,
+                max_obs_age_s: float = PROBE_MAX_OBS_AGE_S) -> Dict[str, Any]:
+    """NON-MOVING probe of the bound adapter in its live session. Requires:
+      * the live session id is still current (tracker re-read);
+      * a declared sensor clock (adapter.sensor_clock, non-empty) and adapter.now() in that clock;
+      * full observations (observe_full() preferred) with NON-EMPTY facts and a finite capture stamp obs['stamp'] in
+        that clock (obs['clock'], when given, must name it); each stamp at most max_obs_age_s behind now() and not ahead
+        of it, compared ONLY within the sensor clock (never against wall time);
+      * the capture stamp ADVANCES between two reads within timeout_s (a frozen feed fails);
+      * an idle safe_stop()/stop() acknowledged AND quiescent within timeout_s.
+    execute() is never called on the live adapter."""
     ident = session.identity()
     out = {"instance_id": ident["instance_id"], "session_id": ident["session_id"], "execute_called": False, "at": time.time()}
+
+    def fail(why, **extra):
+        return {**out, **extra, "passed": False, "detail": why}
     cur = session.live_session_id()
     if cur != ident["session_id"]:
-        return {**out, "passed": False, "detail": f"live session id is now {cur!r}, not {ident['session_id']!r}"}
-    obs_fn = getattr(adapter, "observe_full", None)
-    name = "observe_full"
+        return fail(f"live session id is now {cur!r}, not {ident['session_id']!r}")
+    clock = getattr(adapter, "sensor_clock", None)
+    if not isinstance(clock, str) or not clock.strip():
+        return fail("live adapter declares no sensor clock (sensor_clock); observation freshness cannot be checked")
+    now_fn = getattr(adapter, "now", None)
+    if not callable(now_fn):
+        return fail("live adapter has no now() in its sensor clock")
+    obs_fn, name = getattr(adapter, "observe_full", None), "observe_full"
     if not callable(obs_fn):
         obs_fn, name = getattr(adapter, "observe", None), "observe"
     if not callable(obs_fn):
-        return {**out, "passed": False, "detail": "live adapter has no observe_full()/observe()"}
-    counts = []
-    for _ in range(2):
+        return fail("live adapter has no observe_full()/observe()")
+    out.update(observe=name, sensor_clock=clock)
+
+    def read():
         ok, obs = _bounded(obs_fn, timeout_s)
-        if not ok or not isinstance(obs, Mapping) or not isinstance(obs.get("facts"), list):
-            return {**out, "passed": False, "observe": name, "detail": f"live {name}() gave no full observation: {str(obs)[:160]}"}
-        counts.append(len(obs["facts"]))
-    out.update(observe=name, observed_facts=counts)
+        if not ok or not isinstance(obs, Mapping):
+            return None, f"live {name}() gave no observation: {str(obs)[:160]}"
+        facts = obs.get("facts")
+        if not isinstance(facts, list) or not facts:
+            return None, f"live {name}() returned no facts (empty or missing observation)"
+        oc = obs.get("clock", obs.get("sensor_clock"))
+        if oc is not None and oc != clock:
+            return None, f"observation clock {oc!r} is not the adapter's sensor clock {clock!r}"
+        stamp = _finite(obs.get("stamp"))
+        if stamp is None:
+            return None, "observation has no finite capture stamp (obs['stamp'])"
+        ok, t = _bounded(now_fn, timeout_s)
+        t = _finite(t) if ok else None
+        if t is None:
+            return None, "adapter now() gave no finite sensor-clock time"
+        age = t - stamp
+        if age < -1e-6:
+            return None, f"capture stamp is {-age:.3f} s ahead of the sensor clock"
+        if age > max_obs_age_s:
+            return None, f"observation is {age:.3f} s old in the sensor clock (> {max_obs_age_s} s): stale feed"
+        return {"stamp": stamp, "age": age, "facts": len(facts)}, None
+    first, why = read()
+    if first is None:
+        return fail(why)
+    deadline = time.monotonic() + timeout_s
+    while True:
+        second, why = read()
+        if second is None:
+            return fail(why)
+        if second["stamp"] > first["stamp"]:
+            break
+        if time.monotonic() > deadline:
+            return fail(f"capture stamp did not advance within {timeout_s:.2f} s (frozen feed at {first['stamp']})")
+        time.sleep(0.02)
+    out["observations"] = [first, second]
     st = call_stop(adapter, timeout_s)
     out["idle_stop"] = {k: st.get(k) for k in ("acked", "quiescent", "detail", "method")}
     if not st.get("acked") or st.get("quiescent") is not True:
-        return {**out, "passed": False, "detail": f"idle stop on the live adapter not acknowledged as quiescent: {st.get('detail')}"}
+        return fail(f"idle stop on the live adapter not acknowledged as quiescent: {st.get('detail')}")
     if session.live_session_id() != ident["session_id"]:
-        return {**out, "passed": False, "detail": "live session id changed during the probe"}
-    return {**out, "passed": True, "detail": f"live {name}() answered twice; idle {st.get('method')}() acknowledged and quiescent"}
+        return fail("live session id changed during the probe")
+    return {**out, "passed": True, "detail": f"live {name}() fresh and advancing in {clock}; idle {st.get('method')}() acknowledged and quiescent"}
 
 
 def run_contract(case: ContractCase, allow_motion: bool = False, only=None, bind=None) -> Dict[str, Any]:
@@ -612,6 +726,9 @@ def run_contract(case: ContractCase, allow_motion: bool = False, only=None, bind
                 raise ValueError("case.setup() returned the live adapter: contract checks must run on isolated instances")
             ident = _clone_identity(b)
             k = ident["backend_kind"]
+            if session is not None and (not ident["has_session"] or k is None):
+                raise UndeclaredInstance(f"{case.robot}: a bound contract run built an instance without a declared backend kind "
+                                         "and contract session; refusing to command it")
             if _refused_kind(k) and not allow_motion:
                 raise MotionNotAuthorized(f"{case.robot}: a contract instance declares backend {k!r}; refusing to command it")
             tested.append(ident)
@@ -633,7 +750,7 @@ def run_contract(case: ContractCase, allow_motion: bool = False, only=None, bind
         key = t.get("instance_id") or id(t)
         if key not in seen:
             seen.add(key); clones.append(t)
-    probe = _live_probe(live_adapter, session, max(2.0, case.stop_ack_timeout_s)) if session is not None else None
+    probe = _live_probe(live_adapter, session, max(PROBE_TIMEOUT_S, case.stop_ack_timeout_s)) if session is not None else None
     ready = all(results.get(k, {}).get("passed") for k in CAPABILITIES) and (probe is None or probe["passed"])
     rep = {"schema": SCHEMA if session is not None else SCHEMA_UNBOUND, "robot": case.robot, "backend": case.backend,
            "at": time.time(), "results": results, "capabilities": caps, "takeover_ready": ready,
@@ -709,6 +826,8 @@ def report_problem(report: Optional[Mapping], adapter, robot: Optional[str], bac
         return "the live adapter has no contract session id; a report cannot be bound to it"
     if not subj.get("session_id"):
         return "body contract report has no session id"
+    if kind in ("physics", "real") and not session.has_tracker():
+        return "the live contract session has no current_session_id tracker; a physics session must re-read its live session"
     if session.live_session_id() != live["session_id"]:
         return "the live actuator session changed since the contract session was built (reconnect): rebuild and re-run"
     if os.getpid() != live.get("pid"):
@@ -725,6 +844,8 @@ def report_problem(report: Optional[Mapping], adapter, robot: Optional[str], bac
         return f"cannot recompute the live adapter's code hash: {e}"
     if _adapter_id(type(owner)) != live["adapter_id"] or code_now != live["code_hash"]:
         return "the live adapter's code changed since its contract session was built"
+    if method_hash_of(owner) != session.built_method_hash():
+        return "the live adapter's methods were replaced in memory since its contract session was built"
     if subj.get("code_hash") != code_now:
         return "body contract report code_hash does not match the live adapter code"
     if rep.get("checker_hash") != checker_hash():
@@ -766,3 +887,47 @@ def report_problem(report: Optional[Mapping], adapter, robot: Optional[str], bac
     if rep.get("report_id") != rid:
         return "body contract report content does not match its report_id (tampered)"
     return session._verify(rid, rep.get("nonce"), rep.get("hmac"), max_age_s)
+
+
+def refresh_live_probe(gate, *, timeout_s: float = PROBE_TIMEOUT_S) -> Dict[str, Any]:
+    """Feature-start refresh (takeover / fallback / restart reconciliation): re-run the NON-MOVING live probe on the
+    adapter under the robot's single ActuatorGate, holding the gate's command lock so it can never overlap a command.
+    Refused (not run) when called with anything but an ActuatorGate or while a command is in flight. The outcome is
+    recorded in the session; a failed probe revokes the current report (the contract must run again)."""
+    from .actuation import ActuatorGate
+    if not isinstance(gate, ActuatorGate):
+        return {"passed": False, "detail": "feature-start probe must go through the robot's ActuatorGate (single actuator owner)"}
+    session = contract_session_of(gate)
+    if session is None:
+        return {"passed": False, "detail": "no genuine ContractSession under the gate"}
+    lock = getattr(gate, "_cmd_lock", None)
+    if lock is None or not lock.acquire(blocking=False):
+        return {"passed": False, "detail": "a command is in flight on the gate; the live probe never runs during actuation"}
+    try:
+        if getattr(gate, "in_flight", None) is not None:
+            res = {"passed": False, "detail": "a command is in flight on the gate; the live probe never runs during actuation"}
+        else:
+            res = _live_probe(session.owner(), session, timeout_s)
+        res = {**res, "kind": "feature_start"}
+        session._record_probe(res)
+    finally:
+        lock.release()
+    return res
+
+
+def feature_problem(report: Optional[Mapping], gate, robot: Optional[str], backend_kind: Optional[str] = None,
+                    now: Optional[float] = None, *, execution_mode: str = "deployment", privileged: bool = False,
+                    max_age_s: float = MAX_REPORT_AGE_S, probe_timeout_s: float = PROBE_TIMEOUT_S) -> Optional[str]:
+    """Gate for STARTING a takeover, fallback or restart reconciliation: the pure report_problem() check, then a fresh
+    non-moving live probe through the ActuatorGate (refresh_live_probe). None means the feature may start in
+    simulation; a missing or failed refresh refuses (and revokes the report). Never call this per command or from
+    arbitrary report reads; report_problem() stays the side-effect-free, repeatable check. Never authorizes hardware."""
+    why = report_problem(report, gate, robot, backend_kind, now, execution_mode=execution_mode, privileged=privileged,
+                         max_age_s=max_age_s)
+    if why:
+        return why
+    res = refresh_live_probe(gate, timeout_s=probe_timeout_s)
+    if not res.get("passed"):
+        return "feature-start live probe failed: " + str(res.get("detail"))
+    return report_problem(report, gate, robot, backend_kind, now, execution_mode=execution_mode, privileged=privileged,
+                          max_age_s=max_age_s)
