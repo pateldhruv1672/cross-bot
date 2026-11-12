@@ -1,0 +1,27 @@
+{
+ "collect_py_sha256": "f46418be1ca7077618b472e1a1c21b97b38ec89b5386c6f35fc05a2ad035982a",
+ "wrapper_sha256": "d104a731d27dc36fb876488e8df8d3966fc2fceea89ada0963a4d1a96154438f",
+ "patch_sha256": "4140d62aedd68a0bf8f1ba17ab65b5fa33c1f630ab33c90e9d00031a3476421f",
+ "capture_protocol_sha256": "0c60400c6e461d4300cb1f4b6bbeaa46a52d284909ffc67f20e0e3bc201559c6",
+ "prereg_sha256": "a480f2c96e571a347df73f908fc907984fe94b502e9fda7ec90a9cc4f18289bc",
+ "perception_commit": "1c7d2fac7edc3d31e4be8586380e700a6735c240",
+ "datagen_worktree": "C:/Users/Dhruv/robotics/wt/datagen-pipeline",
+ "worktree_head": "c1f6561f01f623947ee4ec4213403285a78a778c",
+ "worktree_porcelain": " M configs/datagen/tasks.yaml\n M crossbot/datagen/curobo_service.py\n M crossbot/datagen/randomize.py\n M crossbot/datagen/world.py\n M envs/coffee_lab/layout.yaml\n M envs/coffee_lab/pack.yaml\n M envs/tasks/coffee_station_task.py\n M scene.py\n M setup.json\n M tools/datagen/probe_isaac.py\n M tools/envs/coffee_station.py\n?? configs/datagen/machine_collision_D00154.json\n?? configs/experiments/\n?? crossbot/datagen/perception_survey.py\n?? crossbot/experiments/\n?? tools/datagen/collect.py\n?? tools/datagen/contact_sheet.py\n?? tools/envs/bird_eye_coverage.py\n",
+ "argv": [
+  "C:/Users/Dhruv/robotics/perception_capture/outlet_capture_v2.py",
+  "--task",
+  "cup_place",
+  "--variant",
+  "table_to_spout",
+  "--indices",
+  "0-0",
+  "--out",
+  "C:/Users/Dhruv/robotics/perception_capture/runs/outlet_v2_r2",
+  "--planner-host",
+  "100.104.2.79",
+  "--perception-validation",
+  "--max-attempts",
+  "1"
+ ]
+}

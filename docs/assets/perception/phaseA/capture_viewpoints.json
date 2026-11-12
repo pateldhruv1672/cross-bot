@@ -1,0 +1,403 @@
+{
+ "ok": false,
+ "failure": "evaluation-only, not a manipulation success",
+ "evaluation_only": true,
+ "capture_plan": "A_outlet",
+ "viewpoints": [
+  {
+   "concept": "spout",
+   "viewpoint_id": "outlet_r28_e-10_az+35",
+   "arm": "left",
+   "camera": "left_wrist",
+   "requested_distance_m": 0.28,
+   "requested_elev_deg": -10,
+   "requested_azimuth_deg": 35,
+   "planned": true,
+   "roll_used_rad": 3.141592653589793,
+   "point_world_privileged_eval_only": [
+    -0.6334,
+    -0.05739999999999999,
+    1.0772
+   ],
+   "plan_status": "success",
+   "actual_distance_m": 0.2806930461544315,
+   "pixel_privileged_eval_only": [
+    423.93888924282174,
+    244.93493536468384
+   ],
+   "in_frustum_proxy_only": true,
+   "reached_pos_err_mm": 1.3594185740825362,
+   "reached_axis_err_deg": 0.23496332444643,
+   "visibility_precheck": "frustum proxy only here; depth-consistency visibility is computed from the recorded depth (eval)",
+   "outcome": "recorded"
+  },
+  {
+   "concept": "spout",
+   "viewpoint_id": "outlet_r28_e-10_az+55",
+   "arm": "left",
+   "camera": "left_wrist",
+   "requested_distance_m": 0.28,
+   "requested_elev_deg": -10,
+   "requested_azimuth_deg": 55,
+   "planned": true,
+   "roll_used_rad": 1.5707963267948966,
+   "point_world_privileged_eval_only": [
+    -0.6334,
+    -0.05739999999999999,
+    1.0772
+   ],
+   "plan_status": "success",
+   "actual_distance_m": 0.2806193577411031,
+   "pixel_privileged_eval_only": [
+    419.0660162996358,
+    240.99391109394062
+   ],
+   "in_frustum_proxy_only": true,
+   "reached_pos_err_mm": 1.3421664684130326,
+   "reached_axis_err_deg": 0.2358803444545856,
+   "visibility_precheck": "frustum proxy only here; depth-consistency visibility is computed from the recorded depth (eval)",
+   "outcome": "recorded"
+  },
+  {
+   "concept": "spout",
+   "viewpoint_id": "outlet_r28_e-10_az-35",
+   "arm": "left",
+   "camera": "left_wrist",
+   "requested_distance_m": 0.28,
+   "requested_elev_deg": -10,
+   "requested_azimuth_deg": -35,
+   "planned": true,
+   "roll_used_rad": 3.141592653589793,
+   "point_world_privileged_eval_only": [
+    -0.6334,
+    -0.05739999999999999,
+    1.0772
+   ],
+   "plan_status": "success",
+   "actual_distance_m": 0.2797622470671049,
+   "pixel_privileged_eval_only": [
+    427.86541495381385,
+    247.9681869508889
+   ],
+   "in_frustum_proxy_only": true,
+   "reached_pos_err_mm": 9.303834354279111,
+   "reached_axis_err_deg": 1.176023097141048,
+   "visibility_precheck": "frustum proxy only here; depth-consistency visibility is computed from the recorded depth (eval)",
+   "outcome": "recorded"
+  },
+  {
+   "concept": "spout",
+   "viewpoint_id": "outlet_r28_e-10_az-55",
+   "arm": "left",
+   "camera": "left_wrist",
+   "requested_distance_m": 0.28,
+   "requested_elev_deg": -10,
+   "requested_azimuth_deg": -55,
+   "planned": false,
+   "roll_used_rad": null,
+   "point_world_privileged_eval_only": [
+    -0.6334,
+    -0.05739999999999999,
+    1.0772
+   ],
+   "plan_status": {
+    "success": "False",
+    "status": "none",
+    "_s": "0.114"
+   },
+   "outcome": "infeasible_logged_not_substituted"
+  },
+  {
+   "concept": "spout",
+   "viewpoint_id": "outlet_r28_e-20_az+35",
+   "arm": "left",
+   "camera": "left_wrist",
+   "requested_distance_m": 0.28,
+   "requested_elev_deg": -20,
+   "requested_azimuth_deg": 35,
+   "planned": true,
+   "roll_used_rad": -1.5707963267948966,
+   "point_world_privileged_eval_only": [
+    -0.6334,
+    -0.05739999999999999,
+    1.0772
+   ],
+   "plan_status": "success",
+   "actual_distance_m": 0.8033226343529328,
+   "pixel_privileged_eval_only": [
+    910.9905518686903,
+    2327.730022347074
+   ],
+   "in_frustum_proxy_only": false,
+   "reached_pos_err_mm": 537.26646334534,
+   "reached_axis_err_deg": 76.42452460570877,
+   "visibility_precheck": "frustum proxy only here; depth-consistency visibility is computed from the recorded depth (eval)",
+   "outcome": "recorded"
+  },
+  {
+   "concept": "spout",
+   "viewpoint_id": "outlet_r28_e-20_az+55",
+   "arm": "left",
+   "camera": "left_wrist",
+   "requested_distance_m": 0.28,
+   "requested_elev_deg": -20,
+   "requested_azimuth_deg": 55,
+   "planned": false,
+   "roll_used_rad": null,
+   "point_world_privileged_eval_only": [
+    -0.6334,
+    -0.05739999999999999,
+    1.0772
+   ],
+   "plan_status": {
+    "success": "False",
+    "status": "None",
+    "_s": "0.182"
+   },
+   "outcome": "infeasible_logged_not_substituted"
+  },
+  {
+   "concept": "spout",
+   "viewpoint_id": "outlet_r28_e-20_az-35",
+   "arm": "left",
+   "camera": "left_wrist",
+   "requested_distance_m": 0.28,
+   "requested_elev_deg": -20,
+   "requested_azimuth_deg": -35,
+   "planned": false,
+   "roll_used_rad": null,
+   "point_world_privileged_eval_only": [
+    -0.6334,
+    -0.05739999999999999,
+    1.0772
+   ],
+   "plan_status": {
+    "success": "False",
+    "status": "none",
+    "_s": "0.115"
+   },
+   "outcome": "infeasible_logged_not_substituted"
+  },
+  {
+   "concept": "spout",
+   "viewpoint_id": "outlet_r28_e-20_az-55",
+   "arm": "left",
+   "camera": "left_wrist",
+   "requested_distance_m": 0.28,
+   "requested_elev_deg": -20,
+   "requested_azimuth_deg": -55,
+   "planned": false,
+   "roll_used_rad": null,
+   "point_world_privileged_eval_only": [
+    -0.6334,
+    -0.05739999999999999,
+    1.0772
+   ],
+   "plan_status": {
+    "success": "False",
+    "status": "none",
+    "_s": "0.115"
+   },
+   "outcome": "infeasible_logged_not_substituted"
+  },
+  {
+   "concept": "spout",
+   "viewpoint_id": "outlet_r35_e-10_az+35",
+   "arm": "left",
+   "camera": "left_wrist",
+   "requested_distance_m": 0.35,
+   "requested_elev_deg": -10,
+   "requested_azimuth_deg": 35,
+   "planned": false,
+   "roll_used_rad": null,
+   "point_world_privileged_eval_only": [
+    -0.6334,
+    -0.05739999999999999,
+    1.0772
+   ],
+   "plan_status": {
+    "success": "False",
+    "status": "None",
+    "_s": "0.292"
+   },
+   "outcome": "infeasible_logged_not_substituted"
+  },
+  {
+   "concept": "spout",
+   "viewpoint_id": "outlet_r35_e-10_az+55",
+   "arm": "left",
+   "camera": "left_wrist",
+   "requested_distance_m": 0.35,
+   "requested_elev_deg": -10,
+   "requested_azimuth_deg": 55,
+   "planned": false,
+   "roll_used_rad": null,
+   "point_world_privileged_eval_only": [
+    -0.6334,
+    -0.05739999999999999,
+    1.0772
+   ],
+   "plan_status": {
+    "success": "False",
+    "status": "none",
+    "_s": "0.116"
+   },
+   "outcome": "infeasible_logged_not_substituted"
+  },
+  {
+   "concept": "spout",
+   "viewpoint_id": "outlet_r35_e-10_az-35",
+   "arm": "left",
+   "camera": "left_wrist",
+   "requested_distance_m": 0.35,
+   "requested_elev_deg": -10,
+   "requested_azimuth_deg": -35,
+   "planned": false,
+   "roll_used_rad": null,
+   "point_world_privileged_eval_only": [
+    -0.6334,
+    -0.05739999999999999,
+    1.0772
+   ],
+   "plan_status": {
+    "success": "False",
+    "status": "none",
+    "_s": "0.113"
+   },
+   "outcome": "infeasible_logged_not_substituted"
+  },
+  {
+   "concept": "spout",
+   "viewpoint_id": "outlet_r35_e-10_az-55",
+   "arm": "left",
+   "camera": "left_wrist",
+   "requested_distance_m": 0.35,
+   "requested_elev_deg": -10,
+   "requested_azimuth_deg": -55,
+   "planned": false,
+   "roll_used_rad": null,
+   "point_world_privileged_eval_only": [
+    -0.6334,
+    -0.05739999999999999,
+    1.0772
+   ],
+   "plan_status": {
+    "success": "False",
+    "status": "none",
+    "_s": "0.113"
+   },
+   "outcome": "infeasible_logged_not_substituted"
+  },
+  {
+   "concept": "spout",
+   "viewpoint_id": "outlet_r35_e-20_az+35",
+   "arm": "left",
+   "camera": "left_wrist",
+   "requested_distance_m": 0.35,
+   "requested_elev_deg": -20,
+   "requested_azimuth_deg": 35,
+   "planned": false,
+   "roll_used_rad": null,
+   "point_world_privileged_eval_only": [
+    -0.6334,
+    -0.05739999999999999,
+    1.0772
+   ],
+   "plan_status": {
+    "success": "False",
+    "status": "none",
+    "_s": "0.113"
+   },
+   "outcome": "infeasible_logged_not_substituted"
+  },
+  {
+   "concept": "spout",
+   "viewpoint_id": "outlet_r35_e-20_az+55",
+   "arm": "left",
+   "camera": "left_wrist",
+   "requested_distance_m": 0.35,
+   "requested_elev_deg": -20,
+   "requested_azimuth_deg": 55,
+   "planned": false,
+   "roll_used_rad": null,
+   "point_world_privileged_eval_only": [
+    -0.6334,
+    -0.05739999999999999,
+    1.0772
+   ],
+   "plan_status": {
+    "success": "False",
+    "status": "none",
+    "_s": "0.114"
+   },
+   "outcome": "infeasible_logged_not_substituted"
+  },
+  {
+   "concept": "spout",
+   "viewpoint_id": "outlet_r35_e-20_az-35",
+   "arm": "left",
+   "camera": "left_wrist",
+   "requested_distance_m": 0.35,
+   "requested_elev_deg": -20,
+   "requested_azimuth_deg": -35,
+   "planned": false,
+   "roll_used_rad": null,
+   "point_world_privileged_eval_only": [
+    -0.6334,
+    -0.05739999999999999,
+    1.0772
+   ],
+   "plan_status": {
+    "success": "False",
+    "status": "none",
+    "_s": "0.116"
+   },
+   "outcome": "infeasible_logged_not_substituted"
+  },
+  {
+   "concept": "spout",
+   "viewpoint_id": "outlet_r35_e-20_az-55",
+   "arm": "left",
+   "camera": "left_wrist",
+   "requested_distance_m": 0.35,
+   "requested_elev_deg": -20,
+   "requested_azimuth_deg": -55,
+   "planned": false,
+   "roll_used_rad": null,
+   "point_world_privileged_eval_only": [
+    -0.6334,
+    -0.05739999999999999,
+    1.0772
+   ],
+   "plan_status": {
+    "success": "False",
+    "status": "none",
+    "_s": "0.115"
+   },
+   "outcome": "infeasible_logged_not_substituted"
+  },
+  {
+   "concept": "spout",
+   "viewpoint_id": "outlet_r30_e-15_az+0_straight",
+   "arm": "left",
+   "camera": "left_wrist",
+   "requested_distance_m": 0.3,
+   "requested_elev_deg": -15,
+   "requested_azimuth_deg": 0,
+   "planned": false,
+   "roll_used_rad": null,
+   "point_world_privileged_eval_only": [
+    -0.6334,
+    -0.05739999999999999,
+    1.0772
+   ],
+   "plan_status": {
+    "success": "False",
+    "status": "none",
+    "_s": "0.114"
+   },
+   "outcome": "infeasible_logged_not_substituted"
+  }
+ ],
+ "reached": 4
+}

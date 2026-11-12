@@ -1,0 +1,3307 @@
+{
+ "ok": false,
+ "failure": "evaluation-only, not a manipulation success",
+ "evaluation_only": true,
+ "capture_plan": "perception-outlet-v3-prereg-r3",
+ "viewpoints": [
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_tr_r290_e-8_az+28",
+   "set": "train",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "already_home",
+    "q_err_rad": 0.0014
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.002,
+    "axis_err_deg": 0.238,
+    "joint_err_rad": 0.004,
+    "T_meas": [
+     [
+      0.47072,
+      0.12191,
+      -0.87382,
+      -0.37979
+     ],
+     [
+      -0.88227,
+      0.05956,
+      -0.46696,
+      0.07822
+     ],
+     [
+      -0.00488,
+      0.99075,
+      0.1356,
+      1.03496
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r290_e-2_az+26",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.0052,
+    "n_waypoints": 74
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0012,
+    "axis_err_deg": 0.211,
+    "joint_err_rad": 0.0042,
+    "T_meas": [
+     [
+      0.44019,
+      0.02967,
+      -0.89741,
+      -0.37268
+     ],
+     [
+      -0.8979,
+      0.0119,
+      -0.44004,
+      0.07013
+     ],
+     [
+      -0.00238,
+      0.99949,
+      0.03188,
+      1.06598
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r290_e-8_az+22",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.0048,
+    "n_waypoints": 72
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0029,
+    "axis_err_deg": 0.228,
+    "joint_err_rad": 0.006,
+    "T_meas": [
+     [
+      0.37614,
+      0.12878,
+      -0.91757,
+      -0.36716
+     ],
+     [
+      -0.92654,
+      0.04482,
+      -0.37352,
+      0.05116
+     ],
+     [
+      -0.00698,
+      0.99066,
+      0.13618,
+      1.03412
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_tr_r330_e-8_az+28",
+   "set": "train",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.0026,
+    "n_waypoints": 71
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0023,
+    "axis_err_deg": 0.255,
+    "joint_err_rad": 0.0047,
+    "T_meas": [
+     [
+      0.47082,
+      0.1221,
+      -0.87374,
+      -0.34486
+     ],
+     [
+      -0.88221,
+      0.05877,
+      -0.46717,
+      0.0969
+     ],
+     [
+      -0.00569,
+      0.99078,
+      0.13539,
+      1.02909
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r250_e-8_az+26",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.0023,
+    "n_waypoints": 68
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0021,
+    "axis_err_deg": 0.216,
+    "joint_err_rad": 0.004,
+    "T_meas": [
+     [
+      0.43954,
+      0.12436,
+      -0.88957,
+      -0.41084
+     ],
+     [
+      -0.89821,
+      0.05529,
+      -0.43608,
+      0.05194
+     ],
+     [
+      -0.00504,
+      0.9907,
+      0.136,
+      1.04048
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r290_e-8_az+16",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.0037,
+    "n_waypoints": 79
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0037,
+    "axis_err_deg": 0.211,
+    "joint_err_rad": 0.0077,
+    "T_meas": [
+     [
+      0.27745,
+      0.13409,
+      -0.95134,
+      -0.35742
+     ],
+     [
+      -0.9607,
+      0.02993,
+      -0.27596,
+      0.02283
+     ],
+     [
+      -0.00853,
+      0.99052,
+      0.13713,
+      1.03331
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_tr_r290_e-14_az+26",
+   "set": "train",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": false,
+    "status": "joint_home_tracking_failed",
+    "q_err_rad": 0.0537,
+    "n_waypoints": 68
+   },
+   "home": "harness_reset_unrecorded",
+   "harness_reset": {
+    "ok": true,
+    "q_err_rad": 0.0014,
+    "sim_step": 4702,
+    "evaluation_only": true,
+    "deployment_recovery_evidence": false
+   },
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0034,
+    "axis_err_deg": 0.306,
+    "joint_err_rad": 0.0074,
+    "T_meas": [
+     [
+      0.43945,
+      0.21705,
+      -0.87165,
+      -0.38065
+     ],
+     [
+      -0.89823,
+      0.09731,
+      -0.42862,
+      0.06727
+     ],
+     [
+      -0.00821,
+      0.9713,
+      0.23773,
+      1.00391
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r290_e-8_az+40",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.0037,
+    "n_waypoints": 73
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 0.0
+   },
+   "reach": {
+    "pos_err_m": 0.0031,
+    "axis_err_deg": 0.743,
+    "joint_err_rad": 0.0099,
+    "T_meas": [
+     [
+      -0.63761,
+      -0.10218,
+      -0.76355,
+      -0.41492
+     ],
+     [
+      0.77033,
+      -0.07685,
+      -0.63299,
+      0.12828
+     ],
+     [
+      0.006,
+      -0.99179,
+      0.12772,
+      1.03436
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r290_e1_az+32",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": false,
+    "status": "joint_home_path_collides",
+    "path": {
+     "clear": false,
+     "first_collision_index": 13,
+     "n": 155,
+     "closest": "target",
+     "min_clearance_m": -0.0027
+    },
+    "q_err_rad": 3.0781
+   },
+   "home": "harness_reset_unrecorded",
+   "harness_reset": {
+    "ok": true,
+    "q_err_rad": 0.0013,
+    "sim_step": 6020,
+    "evaluation_only": true,
+    "deployment_recovery_evidence": false
+   },
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0007,
+    "axis_err_deg": 0.16,
+    "joint_err_rad": 0.0027,
+    "T_meas": [
+     [
+      0.5322,
+      -0.01363,
+      -0.84651,
+      -0.38713
+     ],
+     [
+      -0.84662,
+      -0.00965,
+      -0.53212,
+      0.09683
+     ],
+     [
+      -0.00091,
+      0.99986,
+      -0.01667,
+      1.08206
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_tr_r290_e-2_az+16",
+   "set": "train",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.0052,
+    "n_waypoints": 69
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0023,
+    "axis_err_deg": 0.141,
+    "joint_err_rad": 0.0049,
+    "T_meas": [
+     [
+      0.27773,
+      0.03428,
+      -0.96005,
+      -0.35475
+     ],
+     [
+      -0.96064,
+      0.00455,
+      -0.27774,
+      0.02302
+     ],
+     [
+      -0.00515,
+      0.9994,
+      0.03419,
+      1.06486
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r290_e4_az+26",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.0029,
+    "n_waypoints": 66
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 0.0
+   },
+   "reach": {
+    "pos_err_m": 0.0035,
+    "axis_err_deg": 0.699,
+    "joint_err_rad": 0.0086,
+    "T_meas": [
+     [
+      -0.44437,
+      0.06948,
+      -0.89315,
+      -0.37122
+     ],
+     [
+      0.89583,
+      0.04047,
+      -0.44255,
+      0.07043
+     ],
+     [
+      0.0054,
+      -0.99676,
+      -0.08022,
+      1.09481
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r330_e-2_az+26",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.004,
+    "n_waypoints": 147
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0016,
+    "axis_err_deg": 0.193,
+    "joint_err_rad": 0.0038,
+    "T_meas": [
+     [
+      0.43996,
+      0.03047,
+      -0.8975,
+      -0.33689
+     ],
+     [
+      -0.89801,
+      0.01081,
+      -0.43985,
+      0.08773
+     ],
+     [
+      -0.0037,
+      0.99948,
+      0.03212,
+      1.06418
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_tr_r360_e-5_az+28",
+   "set": "train",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.0044,
+    "n_waypoints": 67
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0021,
+    "axis_err_deg": 0.234,
+    "joint_err_rad": 0.0046,
+    "T_meas": [
+     [
+      0.47102,
+      0.07616,
+      -0.87883,
+      -0.31672
+     ],
+     [
+      -0.88211,
+      0.03511,
+      -0.46974,
+      0.11169
+     ],
+     [
+      -0.00492,
+      0.99648,
+      0.08372,
+      1.0439
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r330_e-8_az+22",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.0022,
+    "n_waypoints": 64
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0032,
+    "axis_err_deg": 0.23,
+    "joint_err_rad": 0.0068,
+    "T_meas": [
+     [
+      0.37621,
+      0.12915,
+      -0.91749,
+      -0.33052
+     ],
+     [
+      -0.9265,
+      0.04423,
+      -0.37368,
+      0.06606
+     ],
+     [
+      -0.00769,
+      0.99064,
+      0.1363,
+      1.02824
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r230_e-5_az+32",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.0042,
+    "n_waypoints": 66
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": -1.5707963267948966
+   },
+   "reach": {
+    "pos_err_m": 0.0007,
+    "axis_err_deg": 0.109,
+    "joint_err_rad": 0.0013,
+    "T_meas": [
+     [
+      0.07301,
+      -0.53002,
+      -0.84484,
+      -0.43905
+     ],
+     [
+      0.04409,
+      0.84799,
+      -0.52818,
+      0.06429
+     ],
+     [
+      0.99636,
+      0.00131,
+      0.08528,
+      1.05654
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_tr_r250_e1_az+28",
+   "set": "train",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.0043,
+    "n_waypoints": 89
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0007,
+    "axis_err_deg": 0.094,
+    "joint_err_rad": 0.0017,
+    "T_meas": [
+     [
+      0.47022,
+      -0.01611,
+      -0.8824,
+      -0.4127
+     ],
+     [
+      -0.88255,
+      -0.00987,
+      -0.47012,
+      0.06041
+     ],
+     [
+      -0.00114,
+      0.99982,
+      -0.01886,
+      1.08107
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r290_e1_az+38",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.0049,
+    "n_waypoints": 80
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 0.0
+   },
+   "reach": {
+    "pos_err_m": 0.0022,
+    "axis_err_deg": 0.648,
+    "joint_err_rad": 0.0073,
+    "T_meas": [
+     [
+      -0.61034,
+      0.02025,
+      -0.79188,
+      -0.40649
+     ],
+     [
+      0.79214,
+      0.01717,
+      -0.6101,
+      0.12106
+     ],
+     [
+      0.00124,
+      -0.99965,
+      -0.02652,
+      1.08079
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r270_e1_az+22",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.0034,
+    "n_waypoints": 137
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1049,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0014,
+    "axis_err_deg": 0.131,
+    "joint_err_rad": 0.0026,
+    "T_meas": [
+     [
+      0.37591,
+      -0.0167,
+      -0.92651,
+      -0.38302
+     ],
+     [
+      -0.92665,
+      -0.01019,
+      -0.37579,
+      0.04423
+     ],
+     [
+      -0.00316,
+      0.99981,
+      -0.01931,
+      1.08062
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_tr_r310_e1_az+22",
+   "set": "train",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.0052,
+    "n_waypoints": 73
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0015,
+    "axis_err_deg": 0.154,
+    "joint_err_rad": 0.0032,
+    "T_meas": [
+     [
+      0.37622,
+      -0.01681,
+      -0.92638,
+      -0.3459
+     ],
+     [
+      -0.92652,
+      -0.0106,
+      -0.37609,
+      0.05918
+     ],
+     [
+      -0.0035,
+      0.9998,
+      -0.01956,
+      1.08114
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r290_e-8_az+8",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.0038,
+    "n_waypoints": 68
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0047,
+    "axis_err_deg": 0.19,
+    "joint_err_rad": 0.0097,
+    "T_meas": [
+     [
+      0.14106,
+      0.13946,
+      -0.98013,
+      -0.34924
+     ],
+     [
+      -0.98995,
+      0.00979,
+      -0.14108,
+      -0.01621
+     ],
+     [
+      -0.01008,
+      0.99018,
+      0.13944,
+      1.03229
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r290_e-20_az+28",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": false,
+    "status": "joint_home_tracking_failed",
+    "q_err_rad": 0.2611,
+    "n_waypoints": 65
+   },
+   "home": "harness_reset_unrecorded",
+   "harness_reset": {
+    "ok": true,
+    "q_err_rad": 0.0013,
+    "sim_step": 16354,
+    "evaluation_only": true,
+    "deployment_recovery_evidence": false
+   },
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": false,
+    "status": "none",
+    "roll": null
+   },
+   "outcome": "infeasible_by_plan",
+   "confounded_by_start_padding": false
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_tr_r290_e-8_az+48",
+   "set": "train",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "already_home",
+    "q_err_rad": 0.0013
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 0.0
+   },
+   "reach": {
+    "pos_err_m": 0.0021,
+    "axis_err_deg": 0.705,
+    "joint_err_rad": 0.0074,
+    "T_meas": [
+     [
+      -0.73914,
+      -0.08707,
+      -0.6679,
+      -0.44217
+     ],
+     [
+      0.67356,
+      -0.0944,
+      -0.73308,
+      0.15654
+     ],
+     [
+      0.00078,
+      -0.99172,
+      0.12842,
+      1.03503
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r330_e-5_az+16",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": false,
+    "status": "joint_home_path_collides",
+    "path": {
+     "clear": false,
+     "first_collision_index": 31,
+     "n": 145,
+     "closest": "machine_wand_grip",
+     "min_clearance_m": -0.0026
+    },
+    "q_err_rad": 2.8646
+   },
+   "home": "harness_reset_unrecorded",
+   "harness_reset": {
+    "ok": true,
+    "q_err_rad": 0.0013,
+    "sim_step": 16868,
+    "evaluation_only": true,
+    "deployment_recovery_evidence": false
+   },
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0036,
+    "axis_err_deg": 0.185,
+    "joint_err_rad": 0.0075,
+    "T_meas": [
+     [
+      0.27761,
+      0.08438,
+      -0.95698,
+      -0.31744
+     ],
+     [
+      -0.96066,
+      0.01592,
+      -0.27727,
+      0.03413
+     ],
+     [
+      -0.00816,
+      0.99631,
+      0.08548,
+      1.04497
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r230_e-5_az+20",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": false,
+    "status": "joint_home_tracking_failed",
+    "q_err_rad": 0.0811,
+    "n_waypoints": 64
+   },
+   "home": "harness_reset_unrecorded",
+   "harness_reset": {
+    "ok": true,
+    "q_err_rad": 0.0013,
+    "sim_step": 17630,
+    "evaluation_only": true,
+    "deployment_recovery_evidence": false
+   },
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": -1.5707963267948966
+   },
+   "reach": {
+    "pos_err_m": 0.0024,
+    "axis_err_deg": 0.233,
+    "joint_err_rad": 0.0051,
+    "T_meas": [
+     [
+      0.07999,
+      -0.34248,
+      -0.93611,
+      -0.418
+     ],
+     [
+      0.02354,
+      0.93951,
+      -0.34171,
+      0.0217
+     ],
+     [
+      0.99652,
+      0.0053,
+      0.08322,
+      1.05487
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_tr_r360_e-8_az+24",
+   "set": "train",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.0019,
+    "n_waypoints": 77
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0032,
+    "axis_err_deg": 0.237,
+    "joint_err_rad": 0.007,
+    "T_meas": [
+     [
+      0.40828,
+      0.12741,
+      -0.90392,
+      -0.30788
+     ],
+     [
+      -0.91283,
+      0.04851,
+      -0.40546,
+      0.08868
+     ],
+     [
+      -0.00781,
+      0.99066,
+      0.13611,
+      1.02404
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r360_e-5_az+34",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": false,
+    "status": "joint_home_tracking_failed",
+    "q_err_rad": 0.0518,
+    "n_waypoints": 63
+   },
+   "home": "harness_reset_unrecorded",
+   "harness_reset": {
+    "ok": true,
+    "q_err_rad": 0.0014,
+    "sim_step": 19192,
+    "evaluation_only": true,
+    "deployment_recovery_evidence": false
+   },
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0011,
+    "axis_err_deg": 0.249,
+    "joint_err_rad": 0.0046,
+    "T_meas": [
+     [
+      0.56057,
+      0.07007,
+      -0.82513,
+      -0.33588
+     ],
+     [
+      -0.8281,
+      0.04498,
+      -0.55877,
+      0.14363
+     ],
+     [
+      -0.00204,
+      0.99653,
+      0.08324,
+      1.04481
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r290_e-14_az+16",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.0037,
+    "n_waypoints": 65
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0047,
+    "axis_err_deg": 0.252,
+    "joint_err_rad": 0.0101,
+    "T_meas": [
+     [
+      0.2771,
+      0.23382,
+      -0.93196,
+      -0.3633
+     ],
+     [
+      -0.96078,
+      0.05656,
+      -0.27148,
+      0.02176
+     ],
+     [
+      -0.01076,
+      0.97063,
+      0.24032,
+      1.00268
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_tr_r330_e-14_az+26",
+   "set": "train",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": false,
+    "status": "joint_home_tracking_failed",
+    "q_err_rad": 0.2189,
+    "n_waypoints": 69
+   },
+   "home": "harness_reset_unrecorded",
+   "harness_reset": {
+    "ok": true,
+    "q_err_rad": 0.0013,
+    "sim_step": 20706,
+    "evaluation_only": true,
+    "deployment_recovery_evidence": false
+   },
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0038,
+    "axis_err_deg": 0.294,
+    "joint_err_rad": 0.0085,
+    "T_meas": [
+     [
+      0.43937,
+      0.21779,
+      -0.87151,
+      -0.34596
+     ],
+     [
+      -0.89826,
+      0.09663,
+      -0.42871,
+      0.08446
+     ],
+     [
+      -0.00915,
+      0.9712,
+      0.23809,
+      0.99392
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r330_e-8_az+40",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": false,
+    "status": "joint_home_tracking_failed",
+    "q_err_rad": 0.118,
+    "n_waypoints": 68
+   },
+   "home": "harness_reset_unrecorded",
+   "harness_reset": {
+    "ok": true,
+    "q_err_rad": 0.0013,
+    "sim_step": 21500,
+    "evaluation_only": true,
+    "deployment_recovery_evidence": false
+   },
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 0.0
+   },
+   "reach": {
+    "pos_err_m": 0.1582,
+    "axis_err_deg": 38.315,
+    "joint_err_rad": 5.5685,
+    "T_meas": [
+     [
+      -0.98062,
+      -0.03994,
+      -0.1918,
+      -0.25244
+     ],
+     [
+      0.19584,
+      -0.17334,
+      -0.96519,
+      0.24188
+     ],
+     [
+      0.00531,
+      -0.98405,
+      0.1778,
+      1.03426
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "tracking_failure"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r330_e1_az+32",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": false,
+    "status": "joint_home_path_collides",
+    "path": {
+     "clear": false,
+     "first_collision_index": 0,
+     "n": 239,
+     "closest": "stand_0",
+     "min_clearance_m": -0.0091
+    },
+    "q_err_rad": 4.7573
+   },
+   "home": "harness_reset_unrecorded",
+   "harness_reset": {
+    "ok": true,
+    "q_err_rad": 0.0013,
+    "sim_step": 22740,
+    "evaluation_only": true,
+    "deployment_recovery_evidence": false
+   },
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0004,
+    "axis_err_deg": 0.154,
+    "joint_err_rad": 0.003,
+    "T_meas": [
+     [
+      0.53122,
+      -0.01678,
+      -0.84707,
+      -0.35349
+     ],
+     [
+      -0.84724,
+      -0.01023,
+      -0.53112,
+      0.11777
+     ],
+     [
+      0.00025,
+      0.99981,
+      -0.01965,
+      1.08274
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_tr_r360_e-11_az+28",
+   "set": "train",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.005,
+    "n_waypoints": 69
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0032,
+    "axis_err_deg": 0.281,
+    "joint_err_rad": 0.0071,
+    "T_meas": [
+     [
+      0.47058,
+      0.16847,
+      -0.86613,
+      -0.32161
+     ],
+     [
+      -0.88232,
+      0.0811,
+      -0.46361,
+      0.10973
+     ],
+     [
+      -0.00786,
+      0.98237,
+      0.1868,
+      1.00555
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r230_e-5_az+38",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": false,
+    "status": "joint_home_tracking_failed",
+    "q_err_rad": 0.0707,
+    "n_waypoints": 64
+   },
+   "home": "harness_reset_unrecorded",
+   "harness_reset": {
+    "ok": true,
+    "q_err_rad": 0.0014,
+    "sim_step": 24252,
+    "evaluation_only": true,
+    "deployment_recovery_evidence": false
+   },
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 0.0
+   },
+   "reach": {
+    "pos_err_m": 0.0032,
+    "axis_err_deg": 0.684,
+    "joint_err_rad": 0.0092,
+    "T_meas": [
+     [
+      -0.61837,
+      -0.06179,
+      -0.78345,
+      -0.45141
+     ],
+     [
+      0.78588,
+      -0.04413,
+      -0.61681,
+      0.08455
+     ],
+     [
+      0.00354,
+      -0.99711,
+      0.07585,
+      1.05439
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r290_e4_az+18",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": false,
+    "status": "joint_home_path_collides",
+    "path": {
+     "clear": false,
+     "first_collision_index": 23,
+     "n": 166,
+     "closest": "machine_portafilter_handle",
+     "min_clearance_m": -0.0024
+    },
+    "q_err_rad": 3.2833
+   },
+   "home": "harness_reset_unrecorded",
+   "harness_reset": {
+    "ok": true,
+    "q_err_rad": 0.0013,
+    "sim_step": 24818,
+    "evaluation_only": true,
+    "deployment_recovery_evidence": false
+   },
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 0.0
+   },
+   "reach": {
+    "pos_err_m": 0.0041,
+    "axis_err_deg": 0.136,
+    "joint_err_rad": 0.0097,
+    "T_meas": [
+     [
+      -0.30984,
+      0.06543,
+      -0.94854,
+      -0.3585
+     ],
+     [
+      0.95073,
+      0.03201,
+      -0.30835,
+      0.03275
+     ],
+     [
+      0.01018,
+      -0.99734,
+      -0.07213,
+      1.09344
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_tr_r360_e-5_az+20",
+   "set": "train",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.0053,
+    "n_waypoints": 173
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0032,
+    "axis_err_deg": 0.199,
+    "joint_err_rad": 0.0068,
+    "T_meas": [
+     [
+      0.34388,
+      0.08231,
+      -0.9354,
+      -0.29646
+     ],
+     [
+      -0.93898,
+      0.02215,
+      -0.34325,
+      0.06615
+     ],
+     [
+      -0.00754,
+      0.99636,
+      0.08491,
+      1.0427
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r250_e-8_az+14",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": false,
+    "status": "joint_home_tracking_failed",
+    "q_err_rad": 0.0557,
+    "n_waypoints": 62
+   },
+   "home": "harness_reset_unrecorded",
+   "harness_reset": {
+    "ok": true,
+    "q_err_rad": 0.0014,
+    "sim_step": 27186,
+    "evaluation_only": true,
+    "deployment_recovery_evidence": false
+   },
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0017,
+    "axis_err_deg": 0.085,
+    "joint_err_rad": 0.0054,
+    "T_meas": [
+     [
+      0.24255,
+      0.13677,
+      -0.96045,
+      -0.39405
+     ],
+     [
+      -0.97013,
+      0.03073,
+      -0.24062,
+      0.00264
+     ],
+     [
+      -0.00339,
+      0.99013,
+      0.14014,
+      1.04095
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r230_e-11_az+32",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": false,
+    "status": "joint_home_tracking_failed",
+    "q_err_rad": 0.1871,
+    "n_waypoints": 61
+   },
+   "home": "harness_reset_unrecorded",
+   "harness_reset": {
+    "ok": true,
+    "q_err_rad": 0.0013,
+    "sim_step": 27922,
+    "evaluation_only": true,
+    "deployment_recovery_evidence": false
+   },
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": -1.5707963267948966
+   },
+   "reach": {
+    "pos_err_m": 0.0021,
+    "axis_err_deg": 0.319,
+    "joint_err_rad": 0.0048,
+    "T_meas": [
+     [
+      0.15925,
+      -0.5298,
+      -0.83304,
+      -0.44181
+     ],
+     [
+      0.09496,
+      0.84811,
+      -0.52123,
+      0.06299
+     ],
+     [
+      0.98266,
+      0.0039,
+      0.18537,
+      1.0314
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_tr_r310_e-17_az+32",
+   "set": "train",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.0054,
+    "n_waypoints": 90
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0033,
+    "axis_err_deg": 0.355,
+    "joint_err_rad": 0.0075,
+    "T_meas": [
+     [
+      0.53041,
+      0.24742,
+      -0.81083,
+      -0.38225
+     ],
+     [
+      -0.8477,
+      0.14586,
+      -0.51003,
+      0.10118
+     ],
+     [
+      -0.00792,
+      0.95787,
+      0.28711,
+      0.98358
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r250_e1_az+34",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.0299,
+    "n_waypoints": 72
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1047,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0004,
+    "axis_err_deg": 0.044,
+    "joint_err_rad": 0.0027,
+    "T_meas": [
+     [
+      0.55958,
+      -0.0156,
+      -0.82863,
+      -0.42621
+     ],
+     [
+      -0.82877,
+      -0.00915,
+      -0.55951,
+      0.08273
+     ],
+     [
+      0.00114,
+      0.99984,
+      -0.01805,
+      1.08177
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r290_e1_az+44",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.0052,
+    "n_waypoints": 85
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 0.0
+   },
+   "reach": {
+    "pos_err_m": 0.0028,
+    "axis_err_deg": 0.351,
+    "joint_err_rad": 0.0103,
+    "T_meas": [
+     [
+      -0.69459,
+      0.01027,
+      -0.71933,
+      -0.42515
+     ],
+     [
+      0.71934,
+      0.02328,
+      -0.69427,
+      0.1449
+     ],
+     [
+      0.00962,
+      -0.99968,
+      -0.02356,
+      1.07957
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_tr_r360_e-2_az+24",
+   "set": "train",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.0056,
+    "n_waypoints": 169
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0021,
+    "axis_err_deg": 0.2,
+    "joint_err_rad": 0.0043,
+    "T_meas": [
+     [
+      0.40855,
+      0.03138,
+      -0.9122,
+      -0.30463
+     ],
+     [
+      -0.91272,
+      0.00862,
+      -0.40849,
+      0.08954
+     ],
+     [
+      -0.00496,
+      0.99947,
+      0.03216,
+      1.06262
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r250_e-17_az+28",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.0023,
+    "n_waypoints": 63
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0033,
+    "axis_err_deg": 0.341,
+    "joint_err_rad": 0.0072,
+    "T_meas": [
+     [
+      0.47035,
+      0.25731,
+      -0.84414,
+      -0.42239
+     ],
+     [
+      -0.88245,
+      0.12866,
+      -0.45248,
+      0.05617
+     ],
+     [
+      -0.00782,
+      0.95773,
+      0.28757,
+      1.00108
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r390_e-8_az+28",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.0026,
+    "n_waypoints": 80
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.003,
+    "axis_err_deg": 0.256,
+    "joint_err_rad": 0.0064,
+    "T_meas": [
+     [
+      0.47083,
+      0.12291,
+      -0.87362,
+      -0.29257
+     ],
+     [
+      -0.8822,
+      0.05752,
+      -0.46736,
+      0.12495
+     ],
+     [
+      -0.0072,
+      0.99075,
+      0.13551,
+      1.02016
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_tr_r290_e-2_az+6",
+   "set": "train",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.0347,
+    "n_waypoints": 61
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1047,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0041,
+    "axis_err_deg": 0.141,
+    "joint_err_rad": 0.0082,
+    "T_meas": [
+     [
+      0.10665,
+      0.03585,
+      -0.99365,
+      -0.34516
+     ],
+     [
+      -0.99426,
+      -0.0046,
+      -0.10689,
+      -0.02631
+     ],
+     [
+      -0.00841,
+      0.99935,
+      0.03515,
+      1.0631
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r330_e4_az+26",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": false,
+    "status": "joint_home_tracking_failed",
+    "q_err_rad": 0.1815,
+    "n_waypoints": 63
+   },
+   "home": "harness_reset_unrecorded",
+   "harness_reset": {
+    "ok": true,
+    "q_err_rad": 0.0013,
+    "sim_step": 35018,
+    "evaluation_only": true,
+    "deployment_recovery_evidence": false
+   },
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 0.0
+   },
+   "reach": {
+    "pos_err_m": 0.0037,
+    "axis_err_deg": 0.238,
+    "joint_err_rad": 0.0099,
+    "T_meas": [
+     [
+      -0.4417,
+      0.06079,
+      -0.8951,
+      -0.33704
+     ],
+     [
+      0.89711,
+      0.04095,
+      -0.43991,
+      0.08784
+     ],
+     [
+      0.00991,
+      -0.99731,
+      -0.07262,
+      1.09665
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r360_e1_az+28",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": false,
+    "status": "joint_home_path_collides",
+    "path": {
+     "clear": false,
+     "first_collision_index": 8,
+     "n": 172,
+     "closest": "target",
+     "min_clearance_m": -0.0023
+    },
+    "q_err_rad": 3.4073
+   },
+   "home": "harness_reset_unrecorded",
+   "harness_reset": {
+    "ok": true,
+    "q_err_rad": 0.0013,
+    "sim_step": 35598,
+    "evaluation_only": true,
+    "deployment_recovery_evidence": false
+   },
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.001,
+    "axis_err_deg": 0.187,
+    "joint_err_rad": 0.0037,
+    "T_meas": [
+     [
+      0.47117,
+      -0.01688,
+      -0.88188,
+      -0.31543
+     ],
+     [
+      -0.88204,
+      -0.01112,
+      -0.47104,
+      0.11196
+     ],
+     [
+      -0.00186,
+      0.9998,
+      -0.02012,
+      1.08257
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_tr_r270_e-17_az+22",
+   "set": "train",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.0046,
+    "n_waypoints": 63
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0042,
+    "axis_err_deg": 0.32,
+    "joint_err_rad": 0.0092,
+    "T_meas": [
+     [
+      0.37577,
+      0.27124,
+      -0.88613,
+      -0.39429
+     ],
+     [
+      -0.92666,
+      0.09961,
+      -0.36247,
+      0.04095
+     ],
+     [
+      -0.01005,
+      0.95734,
+      0.28877,
+      0.99437
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r310_e-17_az+22",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": false,
+    "status": "joint_home_tracking_failed",
+    "q_err_rad": 0.105,
+    "n_waypoints": 74
+   },
+   "home": "harness_reset_unrecorded",
+   "harness_reset": {
+    "ok": true,
+    "q_err_rad": 0.0013,
+    "sim_step": 37138,
+    "evaluation_only": true,
+    "deployment_recovery_evidence": false
+   },
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": false,
+    "status": "none",
+    "roll": null
+   },
+   "outcome": "infeasible_by_plan",
+   "confounded_by_start_padding": false
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r290_e-17_az+40",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "already_home",
+    "q_err_rad": 0.0013
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 3.141592653589793
+   },
+   "reach": {
+    "pos_err_m": 0.0022,
+    "axis_err_deg": 0.361,
+    "joint_err_rad": 0.0051,
+    "T_meas": [
+     [
+      0.6429,
+      0.22228,
+      -0.73299,
+      -0.42094
+     ],
+     [
+      -0.76594,
+      0.18082,
+      -0.61696,
+      0.12192
+     ],
+     [
+      -0.0046,
+      0.95807,
+      0.2865,
+      0.99045
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_tr_r300_e-6_az-25",
+   "set": "train",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": true,
+    "status": "joint_home",
+    "q_err_rad": 0.0019,
+    "n_waypoints": 80
+   },
+   "home": "planned",
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 0.0
+   },
+   "reach": {
+    "pos_err_m": 0.0076,
+    "axis_err_deg": 0.44,
+    "joint_err_rad": 0.0119,
+    "T_meas": [
+     [
+      0.41818,
+      -0.09478,
+      -0.90341,
+      -0.36142
+     ],
+     [
+      0.9083,
+      0.05544,
+      0.41463,
+      -0.18184
+     ],
+     [
+      0.01078,
+      -0.99395,
+      0.10927,
+      1.03855
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_tr_r300_e-6_az+72",
+   "set": "train",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": false,
+    "status": "joint_home_tracking_failed",
+    "q_err_rad": 0.2521,
+    "n_waypoints": 125
+   },
+   "home": "harness_reset_unrecorded",
+   "harness_reset": {
+    "ok": true,
+    "q_err_rad": 0.0013,
+    "sim_step": 39238,
+    "evaluation_only": true,
+    "deployment_recovery_evidence": false
+   },
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": -1.5707963267948966
+   },
+   "reach": {
+    "pos_err_m": 0.002,
+    "axis_err_deg": 0.664,
+    "joint_err_rad": 0.0089,
+    "T_meas": [
+     [
+      0.03052,
+      -0.95449,
+      -0.29668,
+      -0.53951
+     ],
+     [
+      0.10361,
+      0.29824,
+      -0.94885,
+      0.22532
+     ],
+     [
+      0.99415,
+      -0.00178,
+      0.108,
+      1.0462
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  },
+  {
+   "schema": "crossbot-perception/capture-protocol-v1",
+   "viewpoint_id": "o3_he_r300_e-6_az+78",
+   "set": "heldout",
+   "tolerance": {
+    "pos_m": 0.02,
+    "axis_deg": 3.0,
+    "joint_rad": 0.05,
+    "penetration_m": 0.002
+   },
+   "home_attempt": {
+    "ok": false,
+    "status": "joint_home_path_collides",
+    "path": {
+     "clear": false,
+     "first_collision_index": 25,
+     "n": 315,
+     "closest": "table",
+     "min_clearance_m": -0.003
+    },
+    "q_err_rad": 6.2706
+   },
+   "home": "harness_reset_unrecorded",
+   "harness_reset": {
+    "ok": true,
+    "q_err_rad": 0.0013,
+    "sim_step": 40152,
+    "evaluation_only": true,
+    "deployment_recovery_evidence": false
+   },
+   "start_state": {
+    "min_clearance_m": 0.1048,
+    "closest": "stand_0",
+    "collides": false,
+    "start_in_padding": false,
+    "padding_hits": []
+   },
+   "plan": {
+    "success": true,
+    "status": "None",
+    "roll": 0.0
+   },
+   "reach": {
+    "pos_err_m": 0.0014,
+    "axis_err_deg": 0.383,
+    "joint_err_rad": 0.0079,
+    "T_meas": [
+     [
+      -0.97675,
+      -0.02184,
+      -0.21328,
+      -0.5722
+     ],
+     [
+      0.21439,
+      -0.10262,
+      -0.97134,
+      0.23539
+     ],
+     [
+      -0.00067,
+      -0.99448,
+      0.10492,
+      1.04645
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "outcome": "recorded"
+  }
+ ],
+ "summary": {
+  "recorded": 48,
+  "infeasible_by_plan": 2,
+  "bad_start_state": 0,
+  "tracking_failure": 1,
+  "home_failed": 0,
+  "n": 51,
+  "home_resets": 18,
+  "harness_reset_viewpoints": [
+   "o3_tr_r290_e-14_az+26",
+   "o3_he_r290_e1_az+32",
+   "o3_he_r290_e-20_az+28",
+   "o3_he_r330_e-5_az+16",
+   "o3_he_r230_e-5_az+20",
+   "o3_he_r360_e-5_az+34",
+   "o3_tr_r330_e-14_az+26",
+   "o3_he_r330_e-8_az+40",
+   "o3_he_r330_e1_az+32",
+   "o3_he_r230_e-5_az+38",
+   "o3_he_r290_e4_az+18",
+   "o3_he_r250_e-8_az+14",
+   "o3_he_r230_e-11_az+32",
+   "o3_he_r330_e4_az+26",
+   "o3_he_r360_e1_az+28",
+   "o3_he_r310_e-17_az+22",
+   "o3_tr_r300_e-6_az+72",
+   "o3_he_r300_e-6_az+78"
+  ],
+  "excluded_tracking_failure": [
+   "o3_he_r330_e-8_az+40"
+  ],
+  "excluded_other": [
+   "o3_he_r290_e-20_az+28",
+   "o3_he_r310_e-17_az+22"
+  ],
+  "infeasible_confounded_by_start_padding": 0,
+  "note": "harness resets are evaluation-only capture actions, not deployment recovery evidence"
+ }
+}

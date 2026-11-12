@@ -1,0 +1,1763 @@
+{
+ "schema": "crossbot-perception/outlet-prereg-v4",
+ "capture_plan_id": "perception-outlet-v4-prereg-r4",
+ "created": "2026-11-12T10:45:00-0800",
+ "status": "pre-registered BEFORE capture (revision 4); nothing may change after the capture is inspected; capture needs coordinator go-ahead",
+ "revision": {
+  "r": 4,
+  "supersedes": "outlet_v3 prereg r3 (sha256 2e118506...)",
+  "reason": "outlet-v3 run 1 verdict not_ready_false_accepts_on_heldout (2/316 negatives); both negatives were v3-proxy 'occluded' frames with the tips in view"
+ },
+ "spent_evidence": "Phase A held-out spent; outlet_v2 run-1 training used for candidate development, its held-out bursts unused (their PLANNED poses are excluded from r4); outlet_v3 run-1 TRAINING used for developing the v4 visibility check, the C9 choice and the calibration plan; outlet_v3 run-1 HELD-OUT is spent and is NOT evidence for anything in r4 (its C9 rows were not consulted).",
+ "scene": "unchanged: datagen-pipeline c1f6561 + uncommitted state (collect.py sha f46418be...), cup_place table_to_spout index 0, old mug on the table, no D00864, no held object",
+ "planner": "shared :18733 unchanged (Spark datagen-pipeline d8c655b, curobo_service.py sha 0212426d...); lacks coffee held-object fixes, irrelevant here (no held object)",
+ "visibility": {
+  "definition": "tip_surface_v4",
+  "params": {
+   "tol_m": 0.005,
+   "min_vis": 3
+  },
+  "module": "tools/perception/outlet_visibility.py",
+  "geometry": "docs/assets/perception/outlet_v4/tip_geometry.json",
+  "geometry_sha256": "4d66126ba3318b5b7258ebc3ace98dd095371a57ebab13304bcb79d6862088be",
+  "motivation_disclosure": "This revision was MOTIVATED by the two outlet-v3 run-1 held-out negatives (frames 96, 185). Run 1 therefore cannot count as evidence for it; it was not re-scored under v4.",
+  "justification": {
+   "geometry": "the scored outlet point (portafilter bbox centre at the mesh bottom) lies in free air between the two spout tips (asset: tips at +-9.0 mm lateral, 0-10 mm above the point, scaled D00154 mesh), so depth agreement at that point is decided by unrelated surfaces; the tips themselves are the physical evidence of the outlet",
+   "training_check": {
+    "outlet_v3_run1_train": {
+     "out_of_view->out_of_view": 180,
+     "partial->visible": 27,
+     "visible->visible": 63
+    },
+    "outlet_v2_run1_train": {
+     "occluded_near->visible": 1,
+     "out_of_view->out_of_view": 204,
+     "partial->visible": 67,
+     "visible->visible": 34
+    },
+    "visual": "docs/assets/perception/outlet_v4/training_tip_visibility_examples.png: 4 training frames (old 'partial', new 'visible') show both tips unobstructed with samples on the tip outlines",
+    "tolerance_sensitivity": "categories identical on training at tol 3, 5 and 10 mm; 5 mm chosen (< 7.3 mm tip depth so rear surfaces do not count)",
+    "note": "the v4 definition labels MORE frames visible (training: v3 run-1 63 -> 90 left+other-camera frames), i.e. it is not more lenient to the detector: frames it adds are scored as misses unless detected"
+   }
+  }
+ },
+ "frozen_config": "C9_twin_tip_zoff|occl_off",
+ "frozen_config_rationale": {
+  "data": "outlet_v3 run-1 TRAINING frames under the v4 visibility check (development, in-sample)",
+  "C8_twin_tip|occl_off": "76/90 visible within 10 mm, errors 4.8-8.0 mm, 0 wrong-location, 0/180 negatives; sigma: z-axis raw 2-sigma coverage 0.0, alpha 3.3, LOGO z-axis 0.17 (bias-dominated: midpoint sits +6 mm above the outlet)",
+  "C9_twin_tip_zoff|occl_off": "76/90 within 10 mm, errors 2.5-3.7 mm, 0 wrong-location, 0/180 negatives; alpha 1.0, raw/LOGO joint coverage 1.0",
+  "disclosure": "r3's tie-break (earlier = simpler) picked C8 on run-1 training; r4 freezes C9 instead for its calibration on TRAINING data; C9's -6.1 mm offset was fitted on outlet_v2 run-1 training. No held-out data were used for this choice.",
+  "selection_in_new_capture": "none: the new capture's TRAIN views are used only for the sigma calibration fit (and reported tables); candidate/gate tables are reported for information"
+ },
+ "calibration": {
+  "min_heldout_groups": 10,
+  "min_joint_coverage": 0.9,
+  "method": "alpha = eval_validation_v3.fit_alpha on TRAIN viewpoint groups of the frozen config (accepted visible left-wrist frames); leave-one-group-out within train; held-out 2-sigma coverage at alpha_train (joint chi2 3 dof 95.45 %); twin covariance = (C_tipA + C_tipB)/4 from per-tip surface_point estimates",
+  "status_values": "calibrated (>= 0.90 joint coverage on >= 10 held-out groups) | not_calibrated | insufficient_heldout_groups",
+  "readiness": "reported separately; NOT part of the readiness bar unless the coordinator decides otherwise"
+ },
+ "gate_grid": [
+  {
+   "id": "frozen",
+   "overrides": {},
+   "note": "GATE_SPECS['outlet'] at 056f5c2"
+  },
+  {
+   "id": "ext60",
+   "overrides": {
+    "max_extent_m": 0.06
+   }
+  },
+  {
+   "id": "occl050",
+   "overrides": {
+    "max_occluded_boundary_frac": 0.5
+   }
+  },
+  {
+   "id": "occl_off",
+   "overrides": {
+    "max_occluded_boundary_frac": 1.0
+   },
+   "note": "occluded-boundary check disabled; all other evidence checks kept"
+  }
+ ],
+ "candidates": {
+  "C0_base": "whole image: coffee spout | coffee outlet",
+  "C1_prompts": "whole image: portafilter spout | spout | coffee spout tip | metal nozzle",
+  "C2_roi_crop": "portafilter ROI (top score) x1.6 crop, short side >= 480 px, prompts spout | portafilter spout | nozzle",
+  "C3_roi_tip": "portafilter ROI mask + depth: points within 8 mm of the 1st-percentile lowest world z, >= 20 pts, xy spread <= 50 mm",
+  "deploy": "per frame: first mask (score order, <= 4) giving a surface_point pose that passes the gate",
+  "C6_handle_crop": "union of SAM 3 'black handle' | 'handle' | 'coffee machine handle' masks -> x2.5 crop, short side >= 480 px -> SAM 3 'metal tip' masks mapped back",
+  "C7_handle_crop_tip": "C6 masks reduced to their lowest compact depth cluster",
+  "C8_twin_tip": "two C6 masks (top 6) with robust 3D centroids 12-30 mm apart horizontally and |dz| <= 6 mm; outlet = midpoint; union mask gated; refuse without a pair or if pairs disagree > 10 mm",
+  "C9_twin_tip_zoff": "C8 with a gravity-frame offset of -6.1 mm fitted on run-1 TRAINING frames (median midpoint z - outlet z over 31 visible training frames)"
+ },
+ "independence": {
+  "pos_m": 0.03,
+  "axis_deg": 5.0,
+  "rule": "measured left-wrist poses; same group only if within 30 mm AND 5 deg; held-out views within the threshold of any TRAIN pose are excluded"
+ },
+ "split": {
+  "rule": "greedy fresh poses (r 0.26-0.43 m, e -23..+7 deg, az 0..50 deg) independent of 226 prior poses (planned Phase A/r1/r2/r3 and MEASURED poses of v3 capture, Phase A, v2 run 1, v3 run 1); every 4th -> train",
+  "n_train": 12,
+  "n_heldout": 34,
+  "heldout_planned_independent_groups": 34
+ },
+ "viewpoints": [
+  {
+   "id": "o4_tr_r400_e-5_az+24",
+   "set": "train",
+   "camera": "left_wrist",
+   "range_m": 0.4,
+   "elev_deg": -5,
+   "azimuth_deg_from_machine_front": 24,
+   "T_world_optical": [
+    [
+     -0.40674,
+     -0.07962,
+     -0.91007,
+     -0.26937
+    ],
+    [
+     0.91355,
+     -0.03545,
+     -0.40519,
+     0.10468
+    ],
+    [
+     0.0,
+     -0.99619,
+     0.08716,
+     1.04234
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r320_e1_az+16",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.32,
+   "elev_deg": 1,
+   "azimuth_deg_from_machine_front": 16,
+   "T_world_optical": [
+    [
+     -0.27564,
+     0.01678,
+     -0.96112,
+     -0.32584
+    ],
+    [
+     0.96126,
+     0.00481,
+     -0.2756,
+     0.03079
+    ],
+    [
+     0.0,
+     -0.99985,
+     -0.01745,
+     1.08278
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r340_e1_az+20",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.34,
+   "elev_deg": 1,
+   "azimuth_deg_from_machine_front": 20,
+   "T_world_optical": [
+    [
+     -0.34202,
+     0.0164,
+     -0.93955,
+     -0.31395
+    ],
+    [
+     0.93969,
+     0.00597,
+     -0.34197,
+     0.05887
+    ],
+    [
+     0.0,
+     -0.99985,
+     -0.01745,
+     1.08313
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r300_e7_az+32",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.3,
+   "elev_deg": 7,
+   "azimuth_deg_from_machine_front": 32,
+   "T_world_optical": [
+    [
+     -0.52992,
+     0.10335,
+     -0.84173,
+     -0.38088
+    ],
+    [
+     0.84805,
+     0.06458,
+     -0.52597,
+     0.10039
+    ],
+    [
+     0.0,
+     -0.99255,
+     -0.12187,
+     1.11376
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_tr_r340_e-2_az+38",
+   "set": "train",
+   "camera": "left_wrist",
+   "range_m": 0.34,
+   "elev_deg": -2,
+   "azimuth_deg_from_machine_front": 38,
+   "T_world_optical": [
+    [
+     -0.61566,
+     -0.0275,
+     -0.78753,
+     -0.36564
+    ],
+    [
+     0.78801,
+     -0.02149,
+     -0.61529,
+     0.1518
+    ],
+    [
+     0.0,
+     -0.99939,
+     0.0349,
+     1.06533
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r340_e-11_az+18",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.34,
+   "elev_deg": -11,
+   "azimuth_deg_from_machine_front": 18,
+   "T_world_optical": [
+    [
+     -0.30902,
+     -0.18147,
+     -0.93358,
+     -0.31598
+    ],
+    [
+     0.95106,
+     -0.05896,
+     -0.30334,
+     0.04574
+    ],
+    [
+     0.0,
+     -0.98163,
+     0.19081,
+     1.01232
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r260_e7_az+26",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.26,
+   "elev_deg": 7,
+   "azimuth_deg_from_machine_front": 26,
+   "T_world_optical": [
+    [
+     -0.43837,
+     0.10954,
+     -0.89209,
+     -0.40146
+    ],
+    [
+     0.89879,
+     0.05342,
+     -0.4351,
+     0.05573
+    ],
+    [
+     0.0,
+     -0.99255,
+     -0.12187,
+     1.10889
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r370_e-5_az+14",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.37,
+   "elev_deg": -5,
+   "azimuth_deg_from_machine_front": 14,
+   "T_world_optical": [
+    [
+     -0.24192,
+     -0.08457,
+     -0.9666,
+     -0.27576
+    ],
+    [
+     0.9703,
+     -0.02108,
+     -0.241,
+     0.03177
+    ],
+    [
+     0.0,
+     -0.99619,
+     0.08716,
+     1.04495
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_tr_r430_e-5_az+26",
+   "set": "train",
+   "camera": "left_wrist",
+   "range_m": 0.43,
+   "elev_deg": -5,
+   "azimuth_deg_from_machine_front": 26,
+   "T_world_optical": [
+    [
+     -0.43837,
+     -0.07834,
+     -0.89537,
+     -0.24839
+    ],
+    [
+     0.89879,
+     -0.03821,
+     -0.4367,
+     0.13038
+    ],
+    [
+     0.0,
+     -0.99619,
+     0.08716,
+     1.03972
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r320_e-5_az+4",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.32,
+   "elev_deg": -5,
+   "azimuth_deg_from_machine_front": 4,
+   "T_world_optical": [
+    [
+     -0.06976,
+     -0.08694,
+     -0.99377,
+     -0.31539
+    ],
+    [
+     0.99756,
+     -0.00608,
+     -0.06949,
+     -0.03516
+    ],
+    [
+     0.0,
+     -0.99619,
+     0.08716,
+     1.04931
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r340_e-5_az+8",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.34,
+   "elev_deg": -5,
+   "azimuth_deg_from_machine_front": 8,
+   "T_world_optical": [
+    [
+     -0.13917,
+     -0.08631,
+     -0.9865,
+     -0.29799
+    ],
+    [
+     0.99027,
+     -0.01213,
+     -0.13864,
+     -0.01026
+    ],
+    [
+     0.0,
+     -0.99619,
+     0.08716,
+     1.04757
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r400_e-5_az+32",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.4,
+   "elev_deg": -5,
+   "azimuth_deg_from_machine_front": 32,
+   "T_world_optical": [
+    [
+     -0.52992,
+     -0.07391,
+     -0.84482,
+     -0.29547
+    ],
+    [
+     0.84805,
+     -0.04619,
+     -0.5279,
+     0.15376
+    ],
+    [
+     0.0,
+     -0.99619,
+     0.08716,
+     1.04234
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_tr_r400_e-2_az+28",
+   "set": "train",
+   "camera": "left_wrist",
+   "range_m": 0.4,
+   "elev_deg": -2,
+   "azimuth_deg_from_machine_front": 28,
+   "T_world_optical": [
+    [
+     -0.46947,
+     -0.03081,
+     -0.88241,
+     -0.28044
+    ],
+    [
+     0.88295,
+     -0.01638,
+     -0.46919,
+     0.13027
+    ],
+    [
+     0.0,
+     -0.99939,
+     0.0349,
+     1.06324
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r260_e1_az+16",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.26,
+   "elev_deg": 1,
+   "azimuth_deg_from_machine_front": 16,
+   "T_world_optical": [
+    [
+     -0.27564,
+     0.01678,
+     -0.96112,
+     -0.38351
+    ],
+    [
+     0.96126,
+     0.00481,
+     -0.2756,
+     0.01425
+    ],
+    [
+     0.0,
+     -0.99985,
+     -0.01745,
+     1.08174
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r300_e4_az+12",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.3,
+   "elev_deg": 4,
+   "azimuth_deg_from_machine_front": 12,
+   "T_world_optical": [
+    [
+     -0.20791,
+     0.06823,
+     -0.97576,
+     -0.34067
+    ],
+    [
+     0.97815,
+     0.0145,
+     -0.20741,
+     0.00482
+    ],
+    [
+     0.0,
+     -0.99756,
+     -0.06976,
+     1.09813
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r320_e4_az+36",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.32,
+   "elev_deg": 4,
+   "azimuth_deg_from_machine_front": 36,
+   "T_world_optical": [
+    [
+     -0.58779,
+     0.05643,
+     -0.80705,
+     -0.37515
+    ],
+    [
+     0.80902,
+     0.041,
+     -0.58635,
+     0.13023
+    ],
+    [
+     0.0,
+     -0.99756,
+     -0.06976,
+     1.09952
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_tr_r340_e-14_az+32",
+   "set": "train",
+   "camera": "left_wrist",
+   "range_m": 0.34,
+   "elev_deg": -14,
+   "azimuth_deg_from_machine_front": 32,
+   "T_world_optical": [
+    [
+     -0.52992,
+     -0.20516,
+     -0.82286,
+     -0.35363
+    ],
+    [
+     0.84805,
+     -0.1282,
+     -0.51418,
+     0.11742
+    ],
+    [
+     0.0,
+     -0.9703,
+     0.24192,
+     0.99495
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r320_e7_az+20",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.32,
+   "elev_deg": 7,
+   "azimuth_deg_from_machine_front": 20,
+   "T_world_optical": [
+    [
+     -0.34202,
+     0.11452,
+     -0.93269,
+     -0.33494
+    ],
+    [
+     0.93969,
+     0.04168,
+     -0.33947,
+     0.05123
+    ],
+    [
+     0.0,
+     -0.99255,
+     -0.12187,
+     1.1162
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r370_e-5_az+40",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.37,
+   "elev_deg": -5,
+   "azimuth_deg_from_machine_front": 40,
+   "T_world_optical": [
+    [
+     -0.64279,
+     -0.06677,
+     -0.76313,
+     -0.35104
+    ],
+    [
+     0.76604,
+     -0.05602,
+     -0.64034,
+     0.17953
+    ],
+    [
+     0.0,
+     -0.99619,
+     0.08716,
+     1.04495
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r400_e-5_az+18",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.4,
+   "elev_deg": -5,
+   "azimuth_deg_from_machine_front": 18,
+   "T_world_optical": [
+    [
+     -0.30902,
+     -0.08289,
+     -0.94744,
+     -0.25443
+    ],
+    [
+     0.95106,
+     -0.02693,
+     -0.30784,
+     0.06574
+    ],
+    [
+     0.0,
+     -0.99619,
+     0.08716,
+     1.04234
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_tr_r370_e-11_az+20",
+   "set": "train",
+   "camera": "left_wrist",
+   "range_m": 0.37,
+   "elev_deg": -11,
+   "azimuth_deg_from_machine_front": 20,
+   "T_world_optical": [
+    [
+     -0.34202,
+     -0.1793,
+     -0.92243,
+     -0.2921
+    ],
+    [
+     0.93969,
+     -0.06526,
+     -0.33574,
+     0.06682
+    ],
+    [
+     0.0,
+     -0.98163,
+     0.19081,
+     1.0066
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r320_e1_az+42",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.32,
+   "elev_deg": 1,
+   "azimuth_deg_from_machine_front": 42,
+   "T_world_optical": [
+    [
+     -0.66913,
+     0.01297,
+     -0.74303,
+     -0.39563
+    ],
+    [
+     0.74314,
+     0.01168,
+     -0.66903,
+     0.15669
+    ],
+    [
+     0.0,
+     -0.99985,
+     -0.01745,
+     1.08278
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r370_e4_az+24",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.37,
+   "elev_deg": 4,
+   "azimuth_deg_from_machine_front": 24,
+   "T_world_optical": [
+    [
+     -0.40674,
+     0.06373,
+     -0.91132,
+     -0.29621
+    ],
+    [
+     0.91355,
+     0.02837,
+     -0.40575,
+     0.09273
+    ],
+    [
+     0.0,
+     -0.99756,
+     -0.06976,
+     1.10301
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r370_e-14_az+24",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.37,
+   "elev_deg": -14,
+   "azimuth_deg_from_machine_front": 24,
+   "T_world_optical": [
+    [
+     -0.40674,
+     -0.22101,
+     -0.88641,
+     -0.30543
+    ],
+    [
+     0.91355,
+     -0.0984,
+     -0.39465,
+     0.08862
+    ],
+    [
+     0.0,
+     -0.9703,
+     0.24192,
+     0.98769
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_tr_r340_e7_az+30",
+   "set": "train",
+   "camera": "left_wrist",
+   "range_m": 0.34,
+   "elev_deg": 7,
+   "azimuth_deg_from_machine_front": 30,
+   "T_world_optical": [
+    [
+     -0.5,
+     0.10554,
+     -0.85957,
+     -0.34115
+    ],
+    [
+     0.86603,
+     0.06093,
+     -0.49627,
+     0.11133
+    ],
+    [
+     0.0,
+     -0.99255,
+     -0.12187,
+     1.11864
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r340_e-20_az+26",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.34,
+   "elev_deg": -20,
+   "azimuth_deg_from_machine_front": 26,
+   "T_world_optical": [
+    [
+     -0.43837,
+     -0.30741,
+     -0.84459,
+     -0.34624
+    ],
+    [
+     0.89879,
+     -0.14993,
+     -0.41193,
+     0.08266
+    ],
+    [
+     0.0,
+     -0.93969,
+     0.34202,
+     0.96091
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r300_e-23_az+22",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.3,
+   "elev_deg": -23,
+   "azimuth_deg_from_machine_front": 22,
+   "T_world_optical": [
+    [
+     -0.37461,
+     -0.36228,
+     -0.85348,
+     -0.37736
+    ],
+    [
+     0.92718,
+     -0.14637,
+     -0.34483,
+     0.04605
+    ],
+    [
+     0.0,
+     -0.9205,
+     0.39073,
+     0.95998
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r260_e-5_az+4",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.26,
+   "elev_deg": -5,
+   "azimuth_deg_from_machine_front": 4,
+   "T_world_optical": [
+    [
+     -0.06976,
+     -0.08694,
+     -0.99377,
+     -0.37502
+    ],
+    [
+     0.99756,
+     -0.00608,
+     -0.06949,
+     -0.03933
+    ],
+    [
+     0.0,
+     -0.99619,
+     0.08716,
+     1.05454
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_tr_r340_e-5_az+48",
+   "set": "train",
+   "camera": "left_wrist",
+   "range_m": 0.34,
+   "elev_deg": -5,
+   "azimuth_deg_from_machine_front": 48,
+   "T_world_optical": [
+    [
+     -0.74314,
+     -0.05832,
+     -0.66658,
+     -0.40676
+    ],
+    [
+     0.66913,
+     -0.06477,
+     -0.74032,
+     0.19431
+    ],
+    [
+     0.0,
+     -0.99619,
+     0.08716,
+     1.04757
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r300_e-2_az+0",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.3,
+   "elev_deg": -2,
+   "azimuth_deg_from_machine_front": 0,
+   "T_world_optical": [
+    [
+     0.0,
+     -0.0349,
+     -0.99939,
+     -0.33358
+    ],
+    [
+     1.0,
+     0.0,
+     0.0,
+     -0.0574
+    ],
+    [
+     -0.0,
+     -0.99939,
+     0.0349,
+     1.06673
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r370_e1_az+18",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.37,
+   "elev_deg": 1,
+   "azimuth_deg_from_machine_front": 18,
+   "T_world_optical": [
+    [
+     -0.30902,
+     0.0166,
+     -0.95091,
+     -0.28156
+    ],
+    [
+     0.95106,
+     0.00539,
+     -0.30897,
+     0.05692
+    ],
+    [
+     0.0,
+     -0.99985,
+     -0.01745,
+     1.08366
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r370_e1_az+34",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.37,
+   "elev_deg": 1,
+   "azimuth_deg_from_machine_front": 34,
+   "T_world_optical": [
+    [
+     -0.55919,
+     0.01447,
+     -0.82891,
+     -0.3267
+    ],
+    [
+     0.82904,
+     0.00976,
+     -0.55911,
+     0.14947
+    ],
+    [
+     0.0,
+     -0.99985,
+     -0.01745,
+     1.08366
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_tr_r260_e1_az+40",
+   "set": "train",
+   "camera": "left_wrist",
+   "range_m": 0.26,
+   "elev_deg": 1,
+   "azimuth_deg_from_machine_front": 40,
+   "T_world_optical": [
+    [
+     -0.64279,
+     0.01337,
+     -0.76593,
+     -0.43426
+    ],
+    [
+     0.76604,
+     0.01122,
+     -0.64269,
+     0.1097
+    ],
+    [
+     0.0,
+     -0.99985,
+     -0.01745,
+     1.08174
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r320_e1_az+8",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.32,
+   "elev_deg": 1,
+   "azimuth_deg_from_machine_front": 8,
+   "T_world_optical": [
+    [
+     -0.13917,
+     0.01728,
+     -0.99012,
+     -0.31656
+    ],
+    [
+     0.99027,
+     0.00243,
+     -0.13915,
+     -0.01287
+    ],
+    [
+     0.0,
+     -0.99985,
+     -0.01745,
+     1.08278
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r340_e1_az+12",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.34,
+   "elev_deg": 1,
+   "azimuth_deg_from_machine_front": 12,
+   "T_world_optical": [
+    [
+     -0.20791,
+     0.01707,
+     -0.978,
+     -0.30088
+    ],
+    [
+     0.97815,
+     0.00363,
+     -0.20788,
+     0.01328
+    ],
+    [
+     0.0,
+     -0.99985,
+     -0.01745,
+     1.08313
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r340_e-11_az+12",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.34,
+   "elev_deg": -11,
+   "azimuth_deg_from_machine_front": 12,
+   "T_world_optical": [
+    [
+     -0.20791,
+     -0.18664,
+     -0.96018,
+     -0.30694
+    ],
+    [
+     0.97815,
+     -0.03967,
+     -0.20409,
+     0.01199
+    ],
+    [
+     0.0,
+     -0.98163,
+     0.19081,
+     1.01232
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_tr_r400_e1_az+24",
+   "set": "train",
+   "camera": "left_wrist",
+   "range_m": 0.4,
+   "elev_deg": 1,
+   "azimuth_deg_from_machine_front": 24,
+   "T_world_optical": [
+    [
+     -0.40674,
+     0.01594,
+     -0.91341,
+     -0.26804
+    ],
+    [
+     0.91355,
+     0.0071,
+     -0.40667,
+     0.10527
+    ],
+    [
+     0.0,
+     -0.99985,
+     -0.01745,
+     1.08418
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r400_e-11_az+24",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.4,
+   "elev_deg": -11,
+   "azimuth_deg_from_machine_front": 24,
+   "T_world_optical": [
+    [
+     -0.40674,
+     -0.17431,
+     -0.89676,
+     -0.2747
+    ],
+    [
+     0.91355,
+     -0.07761,
+     -0.39926,
+     0.10231
+    ],
+    [
+     0.0,
+     -0.98163,
+     0.19081,
+     1.00088
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r260_e7_az+20",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.26,
+   "elev_deg": 7,
+   "azimuth_deg_from_machine_front": 20,
+   "T_world_optical": [
+    [
+     -0.34202,
+     0.11452,
+     -0.93269,
+     -0.3909
+    ],
+    [
+     0.93969,
+     0.04168,
+     -0.33947,
+     0.03086
+    ],
+    [
+     0.0,
+     -0.99255,
+     -0.12187,
+     1.10889
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r260_e7_az+32",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.26,
+   "elev_deg": 7,
+   "azimuth_deg_from_machine_front": 32,
+   "T_world_optical": [
+    [
+     -0.52992,
+     0.10335,
+     -0.84173,
+     -0.41455
+    ],
+    [
+     0.84805,
+     0.06458,
+     -0.52597,
+     0.07935
+    ],
+    [
+     0.0,
+     -0.99255,
+     -0.12187,
+     1.10889
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_tr_r300_e7_az+40",
+   "set": "train",
+   "camera": "left_wrist",
+   "range_m": 0.3,
+   "elev_deg": 7,
+   "azimuth_deg_from_machine_front": 40,
+   "T_world_optical": [
+    [
+     -0.64279,
+     0.09336,
+     -0.76033,
+     -0.4053
+    ],
+    [
+     0.76604,
+     0.07834,
+     -0.638,
+     0.134
+    ],
+    [
+     0.0,
+     -0.99255,
+     -0.12187,
+     1.11376
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r320_e-17_az+16",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.32,
+   "elev_deg": -17,
+   "azimuth_deg_from_machine_front": 16,
+   "T_world_optical": [
+    [
+     -0.27564,
+     -0.28105,
+     -0.91926,
+     -0.33924
+    ],
+    [
+     0.96126,
+     -0.08059,
+     -0.26359,
+     0.02695
+    ],
+    [
+     0.0,
+     -0.9563,
+     0.29237,
+     0.98364
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r430_e-5_az+20",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.43,
+   "elev_deg": -5,
+   "azimuth_deg_from_machine_front": 20,
+   "T_world_optical": [
+    [
+     -0.34202,
+     -0.0819,
+     -0.93612,
+     -0.23087
+    ],
+    [
+     0.93969,
+     -0.02981,
+     -0.34072,
+     0.08911
+    ],
+    [
+     0.0,
+     -0.99619,
+     0.08716,
+     1.03972
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r400_e-5_az+38",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.4,
+   "elev_deg": -5,
+   "azimuth_deg_from_machine_front": 38,
+   "T_world_optical": [
+    [
+     -0.61566,
+     -0.06868,
+     -0.78501,
+     -0.3194
+    ],
+    [
+     0.78801,
+     -0.05366,
+     -0.61332,
+     0.18793
+    ],
+    [
+     0.0,
+     -0.99619,
+     0.08716,
+     1.04234
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_tr_r300_e1_az+50",
+   "set": "train",
+   "camera": "left_wrist",
+   "range_m": 0.3,
+   "elev_deg": 1,
+   "azimuth_deg_from_machine_front": 50,
+   "T_world_optical": [
+    [
+     -0.76604,
+     0.01122,
+     -0.64269,
+     -0.44059
+    ],
+    [
+     0.64279,
+     0.01337,
+     -0.76593,
+     0.17238
+    ],
+    [
+     0.0,
+     -0.99985,
+     -0.01745,
+     1.08244
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "o4_he_r340_e-14_az+38",
+   "set": "heldout",
+   "camera": "left_wrist",
+   "range_m": 0.34,
+   "elev_deg": -14,
+   "azimuth_deg_from_machine_front": 38,
+   "T_world_optical": [
+    [
+     -0.61566,
+     -0.19064,
+     -0.7646,
+     -0.37343
+    ],
+    [
+     0.78801,
+     -0.14894,
+     -0.59737,
+     0.14571
+    ],
+    [
+     0.0,
+     -0.9703,
+     0.24192,
+     0.99495
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "note": ""
+  }
+ ],
+ "readiness_bar": {
+  "min_visible_accept_rate": 0.8,
+  "negatives_accepted": 0,
+  "wrong_location": 0,
+  "min_independent_visible_groups": 10,
+  "decision_order": "no train selection -> not ready; any held-out negative or wrong-location accept -> not ready; < 10 independent visible held-out groups -> INCONCLUSIVE (not ready) regardless of frame rate; frame rate < 0.8 -> not ready; else meets bar (evidence only, readiness flag stays off)",
+  "note": "canonical bar: >= 10 viewpoint groups per family + >= 80 % of visible held-out frames accepted within 10 mm + 0 negatives; wrong-location accepts count as negatives"
+ },
+ "capture_protocol": {
+  "module": "crossbot/perception/capture_protocol.py",
+  "tolerance": {
+   "pos_m": 0.02,
+   "axis_deg": 3.0,
+   "joint_rad": 0.05,
+   "penetration_m": 0.002
+  },
+  "order": "home (planned, else unrecorded sim reset) -> start-state check -> plan (roll variants only) -> execute -> reach check -> record 6-frame burst; failures logged, never substituted; tracking failures NOT recorded",
+  "home": "joint-space move to the fixed HOME joint vector (collision-checked straight joint path, same IK branch); failure -> logged eval-only harness reset"
+ },
+ "render_settings": {
+  "simulation_app": {
+   "headless": true,
+   "disable_viewport_updates": true,
+   "multi_gpu": false,
+   "anti_aliasing": 3,
+   "width": 1280,
+   "height": 720
+  },
+  "rationale": "run-1 OOM diagnosis: non-headless 1280x720 viewport + 1440x900 window, multiGpu enabled with the Intel iGPU listed, DLSS on 9 RTX render products (3 rigs x color/depth/right, 848x480); VRAM 5.6 -> 12.3 GB during run 1 with one Isaac; failures were DLSS-D/LdrColor/GBufferDepth allocations. Change only what does not touch the camera images: drop the viewport and multi-GPU; keep DLSS (anti_aliasing 3) so images match the training data.",
+  "trade_off": "headless = no live window; inspection by contact sheets after the run",
+  "precheck": {
+   "script": "docs/assets/perception/outlet_v4/harness/vram_precheck.py",
+   "min_free_mb": 14000,
+   "other_isaac": "none",
+   "other_app_mb": 512
+  },
+  "sampler": {
+   "script": "docs/assets/perception/outlet_v4/harness/vram_sampler.py",
+   "period_s": 5
+  },
+  "fallback_if_errors_persist": "not in this run; a later revision may switch anti_aliasing to 1 (TAA), which changes images and needs new training data"
+ },
+ "integrity_rule": "tools/perception/capture_integrity.py (renderer GPU-memory errors within a burst window +-2 s or incomplete bursts void the burst; label-free; applied before segmentation/scoring)",
+ "readiness_flag": "TARGET_READINESS['outlet'] stays False in code regardless of the result"
+}

@@ -1,0 +1,1243 @@
+{
+ "schema": "crossbot-perception/capture-plan-v1",
+ "created": "2026-11-12",
+ "owner": "perception",
+ "status": "plan only (no Isaac launched)",
+ "why": "v3 (old mug) has 0 visible outlet views and 3-5 viewpoints per family; new D00864 cup + fill/lid states need fresh validation; old-mug numbers do not transfer.",
+ "rules": [
+  "evaluation only: excluded_from_training=true, target_source=privileged",
+  "aim points/labels are for capture and scoring only, never detector inputs",
+  "6-frame stationary burst per viewpoint; each viewpoint is one held-out group",
+  "standoff >= 0.25 m to the target (D435i min-Z 0.195 m + feature depth)",
+  "pre-check visibility of each aim point by depth consistency (privileged, planning only); record occluded or unreachable views as such, never substitute another view or move/remove the portafilter",
+  "IK/collision feasibility of every wrist pose checked by cuRobo before recording; infeasible poses logged, not replaced",
+  "no bird-eye stand movement (user decision pending); bird-eye recorded as-is",
+  "one Isaac job at a time in a claimed slot; do not interrupt coffee"
+ ],
+ "phases": {
+  "A_outlet": {
+   "needs": "current final station (coffee d7bac6d); no cup required",
+   "slot": "laptop_isaac_1 after coffee releases it, or spark_isaac if free",
+   "aim_point": "spout outlet feature (planning only)",
+   "viewpoints": [
+    {
+     "id": "outlet_r28_e-10_az+35",
+     "target": "spout_outlet",
+     "camera": "left_wrist",
+     "range_m": 0.28,
+     "elev_deg": -10,
+     "azimuth_deg_from_machine_front": 35,
+     "position_world": [
+      -0.4075,
+      0.1008,
+      1.0286
+     ],
+     "T_world_optical": [
+      [
+       -0.57358,
+       -0.14224,
+       -0.80671,
+       -0.40752
+      ],
+      [
+       0.81915,
+       -0.0996,
+       -0.56486,
+       0.10076
+      ],
+      [
+       0.0,
+       -0.98481,
+       0.17365,
+       1.02858
+      ],
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ],
+     "geometric_precheck": "ok"
+    },
+    {
+     "id": "outlet_r28_e-10_az+55",
+     "target": "spout_outlet",
+     "camera": "left_wrist",
+     "range_m": 0.28,
+     "elev_deg": -10,
+     "azimuth_deg_from_machine_front": 55,
+     "position_world": [
+      -0.4752,
+      0.1685,
+      1.0286
+     ],
+     "T_world_optical": [
+      [
+       -0.81915,
+       -0.0996,
+       -0.56486,
+       -0.47524
+      ],
+      [
+       0.57358,
+       -0.14224,
+       -0.80671,
+       0.16848
+      ],
+      [
+       0.0,
+       -0.98481,
+       0.17365,
+       1.02858
+      ],
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ],
+     "geometric_precheck": "ok"
+    },
+    {
+     "id": "outlet_r28_e-10_az-35",
+     "target": "spout_outlet",
+     "camera": "left_wrist",
+     "range_m": 0.28,
+     "elev_deg": -10,
+     "azimuth_deg_from_machine_front": -35,
+     "position_world": [
+      -0.4075,
+      -0.2156,
+      1.0286
+     ],
+     "T_world_optical": [
+      [
+       0.57358,
+       -0.14224,
+       -0.80671,
+       -0.40752
+      ],
+      [
+       0.81915,
+       0.0996,
+       0.56486,
+       -0.21556
+      ],
+      [
+       0.0,
+       -0.98481,
+       0.17365,
+       1.02858
+      ],
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ],
+     "geometric_precheck": "ok"
+    },
+    {
+     "id": "outlet_r28_e-10_az-55",
+     "target": "spout_outlet",
+     "camera": "left_wrist",
+     "range_m": 0.28,
+     "elev_deg": -10,
+     "azimuth_deg_from_machine_front": -55,
+     "position_world": [
+      -0.4752,
+      -0.2833,
+      1.0286
+     ],
+     "T_world_optical": [
+      [
+       0.81915,
+       -0.0996,
+       -0.56486,
+       -0.47524
+      ],
+      [
+       0.57358,
+       0.14224,
+       0.80671,
+       -0.28328
+      ],
+      [
+       0.0,
+       -0.98481,
+       0.17365,
+       1.02858
+      ],
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ],
+     "geometric_precheck": "ok"
+    },
+    {
+     "id": "outlet_r28_e-20_az+35",
+     "target": "spout_outlet",
+     "camera": "left_wrist",
+     "range_m": 0.28,
+     "elev_deg": -20,
+     "azimuth_deg_from_machine_front": 35,
+     "position_world": [
+      -0.4179,
+      0.0935,
+      0.9814
+     ],
+     "T_world_optical": [
+      [
+       -0.57358,
+       -0.28017,
+       -0.76975,
+       -0.41787
+      ],
+      [
+       0.81915,
+       -0.19617,
+       -0.53899,
+       0.09352
+      ],
+      [
+       0.0,
+       -0.93969,
+       0.34202,
+       0.98143
+      ],
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ],
+     "geometric_precheck": "ok"
+    },
+    {
+     "id": "outlet_r28_e-20_az+55",
+     "target": "spout_outlet",
+     "camera": "left_wrist",
+     "range_m": 0.28,
+     "elev_deg": -20,
+     "azimuth_deg_from_machine_front": 55,
+     "position_world": [
+      -0.4825,
+      0.1581,
+      0.9814
+     ],
+     "T_world_optical": [
+      [
+       -0.81915,
+       -0.19617,
+       -0.53899,
+       -0.48248
+      ],
+      [
+       0.57358,
+       -0.28017,
+       -0.76975,
+       0.15813
+      ],
+      [
+       0.0,
+       -0.93969,
+       0.34202,
+       0.98143
+      ],
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ],
+     "geometric_precheck": "ok"
+    },
+    {
+     "id": "outlet_r28_e-20_az-35",
+     "target": "spout_outlet",
+     "camera": "left_wrist",
+     "range_m": 0.28,
+     "elev_deg": -20,
+     "azimuth_deg_from_machine_front": -35,
+     "position_world": [
+      -0.4179,
+      -0.2083,
+      0.9814
+     ],
+     "T_world_optical": [
+      [
+       0.57358,
+       -0.28017,
+       -0.76975,
+       -0.41787
+      ],
+      [
+       0.81915,
+       0.19617,
+       0.53899,
+       -0.20832
+      ],
+      [
+       0.0,
+       -0.93969,
+       0.34202,
+       0.98143
+      ],
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ],
+     "geometric_precheck": "ok"
+    },
+    {
+     "id": "outlet_r28_e-20_az-55",
+     "target": "spout_outlet",
+     "camera": "left_wrist",
+     "range_m": 0.28,
+     "elev_deg": -20,
+     "azimuth_deg_from_machine_front": -55,
+     "position_world": [
+      -0.4825,
+      -0.2729,
+      0.9814
+     ],
+     "T_world_optical": [
+      [
+       0.81915,
+       -0.19617,
+       -0.53899,
+       -0.48248
+      ],
+      [
+       0.57358,
+       0.28017,
+       0.76975,
+       -0.27293
+      ],
+      [
+       0.0,
+       -0.93969,
+       0.34202,
+       0.98143
+      ],
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ],
+     "geometric_precheck": "ok"
+    },
+    {
+     "id": "outlet_r35_e-10_az+35",
+     "target": "spout_outlet",
+     "camera": "left_wrist",
+     "range_m": 0.35,
+     "elev_deg": -10,
+     "azimuth_deg_from_machine_front": 35,
+     "position_world": [
+      -0.3511,
+      0.1403,
+      1.0164
+     ],
+     "T_world_optical": [
+      [
+       -0.57358,
+       -0.14224,
+       -0.80671,
+       -0.35105
+      ],
+      [
+       0.81915,
+       -0.0996,
+       -0.56486,
+       0.1403
+      ],
+      [
+       0.0,
+       -0.98481,
+       0.17365,
+       1.01642
+      ],
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ],
+     "geometric_precheck": "ok"
+    },
+    {
+     "id": "outlet_r35_e-10_az+55",
+     "target": "spout_outlet",
+     "camera": "left_wrist",
+     "range_m": 0.35,
+     "elev_deg": -10,
+     "azimuth_deg_from_machine_front": 55,
+     "position_world": [
+      -0.4357,
+      0.2249,
+      1.0164
+     ],
+     "T_world_optical": [
+      [
+       -0.81915,
+       -0.0996,
+       -0.56486,
+       -0.4357
+      ],
+      [
+       0.57358,
+       -0.14224,
+       -0.80671,
+       0.22495
+      ],
+      [
+       0.0,
+       -0.98481,
+       0.17365,
+       1.01642
+      ],
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ],
+     "geometric_precheck": "ok"
+    },
+    {
+     "id": "outlet_r35_e-10_az-35",
+     "target": "spout_outlet",
+     "camera": "left_wrist",
+     "range_m": 0.35,
+     "elev_deg": -10,
+     "azimuth_deg_from_machine_front": -35,
+     "position_world": [
+      -0.3511,
+      -0.2551,
+      1.0164
+     ],
+     "T_world_optical": [
+      [
+       0.57358,
+       -0.14224,
+       -0.80671,
+       -0.35105
+      ],
+      [
+       0.81915,
+       0.0996,
+       0.56486,
+       -0.2551
+      ],
+      [
+       0.0,
+       -0.98481,
+       0.17365,
+       1.01642
+      ],
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ],
+     "geometric_precheck": "ok"
+    },
+    {
+     "id": "outlet_r35_e-10_az-55",
+     "target": "spout_outlet",
+     "camera": "left_wrist",
+     "range_m": 0.35,
+     "elev_deg": -10,
+     "azimuth_deg_from_machine_front": -55,
+     "position_world": [
+      -0.4357,
+      -0.3397,
+      1.0164
+     ],
+     "T_world_optical": [
+      [
+       0.81915,
+       -0.0996,
+       -0.56486,
+       -0.4357
+      ],
+      [
+       0.57358,
+       0.14224,
+       0.80671,
+       -0.33975
+      ],
+      [
+       0.0,
+       -0.98481,
+       0.17365,
+       1.01642
+      ],
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ],
+     "geometric_precheck": "ok"
+    },
+    {
+     "id": "outlet_r35_e-20_az+35",
+     "target": "spout_outlet",
+     "camera": "left_wrist",
+     "range_m": 0.35,
+     "elev_deg": -20,
+     "azimuth_deg_from_machine_front": 35,
+     "position_world": [
+      -0.364,
+      0.1312,
+      0.9575
+     ],
+     "T_world_optical": [
+      [
+       -0.57358,
+       -0.28017,
+       -0.76975,
+       -0.36399
+      ],
+      [
+       0.81915,
+       -0.19617,
+       -0.53899,
+       0.13124
+      ],
+      [
+       0.0,
+       -0.93969,
+       0.34202,
+       0.95749
+      ],
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ],
+     "geometric_precheck": "ok"
+    },
+    {
+     "id": "outlet_r35_e-20_az+55",
+     "target": "spout_outlet",
+     "camera": "left_wrist",
+     "range_m": 0.35,
+     "elev_deg": -20,
+     "azimuth_deg_from_machine_front": 55,
+     "position_world": [
+      -0.4448,
+      0.212,
+      0.9575
+     ],
+     "T_world_optical": [
+      [
+       -0.81915,
+       -0.19617,
+       -0.53899,
+       -0.44476
+      ],
+      [
+       0.57358,
+       -0.28017,
+       -0.76975,
+       0.21201
+      ],
+      [
+       0.0,
+       -0.93969,
+       0.34202,
+       0.95749
+      ],
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ],
+     "geometric_precheck": "ok"
+    },
+    {
+     "id": "outlet_r35_e-20_az-35",
+     "target": "spout_outlet",
+     "camera": "left_wrist",
+     "range_m": 0.35,
+     "elev_deg": -20,
+     "azimuth_deg_from_machine_front": -35,
+     "position_world": [
+      -0.364,
+      -0.246,
+      0.9575
+     ],
+     "T_world_optical": [
+      [
+       0.57358,
+       -0.28017,
+       -0.76975,
+       -0.36399
+      ],
+      [
+       0.81915,
+       0.19617,
+       0.53899,
+       -0.24604
+      ],
+      [
+       0.0,
+       -0.93969,
+       0.34202,
+       0.95749
+      ],
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ],
+     "geometric_precheck": "ok"
+    },
+    {
+     "id": "outlet_r35_e-20_az-55",
+     "target": "spout_outlet",
+     "camera": "left_wrist",
+     "range_m": 0.35,
+     "elev_deg": -20,
+     "azimuth_deg_from_machine_front": -55,
+     "position_world": [
+      -0.4448,
+      -0.3268,
+      0.9575
+     ],
+     "T_world_optical": [
+      [
+       0.81915,
+       -0.19617,
+       -0.53899,
+       -0.44476
+      ],
+      [
+       0.57358,
+       0.28017,
+       0.76975,
+       -0.32681
+      ],
+      [
+       0.0,
+       -0.93969,
+       0.34202,
+       0.95749
+      ],
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ],
+     "geometric_precheck": "ok"
+    },
+    {
+     "id": "outlet_r30_e-15_az+0_straight",
+     "target": "spout_outlet",
+     "camera": "left_wrist",
+     "range_m": 0.3,
+     "elev_deg": -15,
+     "azimuth_deg_from_machine_front": 0,
+     "position_world": [
+      -0.3436,
+      -0.0574,
+      0.9996
+     ],
+     "T_world_optical": [
+      [
+       0.0,
+       -0.25882,
+       -0.96593,
+       -0.34362
+      ],
+      [
+       1.0,
+       0.0,
+       0.0,
+       -0.0574
+      ],
+      [
+       0.0,
+       -0.96593,
+       0.25882,
+       0.99955
+      ],
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ],
+     "geometric_precheck": "ok",
+     "expected": "handle in line: retain as labelled negative"
+    }
+   ],
+   "geometry": "camera in front of the machine, below the outlet (z 0.96-1.06 m, outlet 1.077 m), looking up past the portafilter handle at azimuth +-35/+-55 deg; one straight-in view expected to be handle-occluded (negative)",
+   "frames": 102
+  },
+  "B_cup_D00864": {
+   "needs": "coffee's D00864 integration with empty/half_full/full variants and separate lid (canonical cupAsset)",
+   "blocked_on": "coffee checkpoint",
+   "viewpoints": [
+    {
+     "id": "cup_empty_side_r30_az0",
+     "target": "D00864/empty",
+     "camera": "left_wrist",
+     "range_m": 0.3,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": 0,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "side view at mid-height+10 deg; lid OFF"
+    },
+    {
+     "id": "cup_empty_side_r30_az90",
+     "target": "D00864/empty",
+     "camera": "left_wrist",
+     "range_m": 0.3,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": 90,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "side view at mid-height+10 deg; lid OFF"
+    },
+    {
+     "id": "cup_empty_side_r30_az180",
+     "target": "D00864/empty",
+     "camera": "left_wrist",
+     "range_m": 0.3,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": 180,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "side view at mid-height+10 deg; lid OFF"
+    },
+    {
+     "id": "cup_empty_side_r30_az270",
+     "target": "D00864/empty",
+     "camera": "left_wrist",
+     "range_m": 0.3,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": 270,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "side view at mid-height+10 deg; lid OFF"
+    },
+    {
+     "id": "cup_empty_side_r45_az0",
+     "target": "D00864/empty",
+     "camera": "left_wrist",
+     "range_m": 0.45,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": 0,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "side view at mid-height+10 deg; lid OFF"
+    },
+    {
+     "id": "cup_empty_side_r45_az90",
+     "target": "D00864/empty",
+     "camera": "left_wrist",
+     "range_m": 0.45,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": 90,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "side view at mid-height+10 deg; lid OFF"
+    },
+    {
+     "id": "cup_empty_side_r45_az180",
+     "target": "D00864/empty",
+     "camera": "left_wrist",
+     "range_m": 0.45,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": 180,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "side view at mid-height+10 deg; lid OFF"
+    },
+    {
+     "id": "cup_empty_side_r45_az270",
+     "target": "D00864/empty",
+     "camera": "left_wrist",
+     "range_m": 0.45,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": 270,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "side view at mid-height+10 deg; lid OFF"
+    },
+    {
+     "id": "cup_empty_oblique_az45",
+     "target": "D00864/empty",
+     "camera": "left_wrist",
+     "range_m": 0.35,
+     "elev_deg": 35,
+     "azimuth_deg_object_frame": 45,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "oblique 35 deg (rim + wall)"
+    },
+    {
+     "id": "cup_empty_oblique_az225",
+     "target": "D00864/empty",
+     "camera": "left_wrist",
+     "range_m": 0.35,
+     "elev_deg": 35,
+     "azimuth_deg_object_frame": 225,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "oblique 35 deg (rim + wall)"
+    },
+    {
+     "id": "cup_empty_rightwrist_r35",
+     "target": "D00864/empty",
+     "camera": "right_wrist",
+     "range_m": 0.35,
+     "elev_deg": 60,
+     "azimuth_deg_object_frame": 135,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "first right-wrist cup views"
+    },
+    {
+     "id": "cup_empty_rightwrist_r50",
+     "target": "D00864/empty",
+     "camera": "right_wrist",
+     "range_m": 0.5,
+     "elev_deg": 60,
+     "azimuth_deg_object_frame": 135,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "first right-wrist cup views"
+    },
+    {
+     "id": "cup_empty_ingripper_az0",
+     "target": "D00864/empty held by left arm, lifted 0.10 m",
+     "camera": "right_wrist",
+     "range_m": 0.35,
+     "elev_deg": 20,
+     "azimuth_deg_object_frame": 0,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "grasped object seen by the OTHER arm's wrist camera; gripper occlusion expected"
+    },
+    {
+     "id": "cup_empty_ingripper_az90",
+     "target": "D00864/empty held by left arm, lifted 0.10 m",
+     "camera": "right_wrist",
+     "range_m": 0.35,
+     "elev_deg": 20,
+     "azimuth_deg_object_frame": 90,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "grasped object seen by the OTHER arm's wrist camera; gripper occlusion expected"
+    },
+    {
+     "id": "cup_empty_underspout_az40",
+     "target": "D00864/empty at cup_place under the outlet",
+     "camera": "left_wrist",
+     "range_m": 0.35,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": 40,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "placement verification; outlet + rim in one view where possible"
+    },
+    {
+     "id": "cup_empty_underspout_az-40",
+     "target": "D00864/empty at cup_place under the outlet",
+     "camera": "left_wrist",
+     "range_m": 0.35,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": -40,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "placement verification; outlet + rim in one view where possible"
+    },
+    {
+     "id": "cup_half_full_side_r30_az0",
+     "target": "D00864/half_full",
+     "camera": "left_wrist",
+     "range_m": 0.3,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": 0,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "side view at mid-height+10 deg; lid OFF"
+    },
+    {
+     "id": "cup_half_full_side_r30_az90",
+     "target": "D00864/half_full",
+     "camera": "left_wrist",
+     "range_m": 0.3,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": 90,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "side view at mid-height+10 deg; lid OFF"
+    },
+    {
+     "id": "cup_half_full_side_r30_az180",
+     "target": "D00864/half_full",
+     "camera": "left_wrist",
+     "range_m": 0.3,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": 180,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "side view at mid-height+10 deg; lid OFF"
+    },
+    {
+     "id": "cup_half_full_side_r30_az270",
+     "target": "D00864/half_full",
+     "camera": "left_wrist",
+     "range_m": 0.3,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": 270,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "side view at mid-height+10 deg; lid OFF"
+    },
+    {
+     "id": "cup_half_full_side_r45_az0",
+     "target": "D00864/half_full",
+     "camera": "left_wrist",
+     "range_m": 0.45,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": 0,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "side view at mid-height+10 deg; lid OFF"
+    },
+    {
+     "id": "cup_half_full_side_r45_az90",
+     "target": "D00864/half_full",
+     "camera": "left_wrist",
+     "range_m": 0.45,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": 90,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "side view at mid-height+10 deg; lid OFF"
+    },
+    {
+     "id": "cup_half_full_side_r45_az180",
+     "target": "D00864/half_full",
+     "camera": "left_wrist",
+     "range_m": 0.45,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": 180,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "side view at mid-height+10 deg; lid OFF"
+    },
+    {
+     "id": "cup_half_full_side_r45_az270",
+     "target": "D00864/half_full",
+     "camera": "left_wrist",
+     "range_m": 0.45,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": 270,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "side view at mid-height+10 deg; lid OFF"
+    },
+    {
+     "id": "cup_half_full_oblique_az45",
+     "target": "D00864/half_full",
+     "camera": "left_wrist",
+     "range_m": 0.35,
+     "elev_deg": 35,
+     "azimuth_deg_object_frame": 45,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "oblique 35 deg (rim + wall)"
+    },
+    {
+     "id": "cup_half_full_oblique_az225",
+     "target": "D00864/half_full",
+     "camera": "left_wrist",
+     "range_m": 0.35,
+     "elev_deg": 35,
+     "azimuth_deg_object_frame": 225,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "oblique 35 deg (rim + wall)"
+    },
+    {
+     "id": "cup_half_full_rightwrist_r35",
+     "target": "D00864/half_full",
+     "camera": "right_wrist",
+     "range_m": 0.35,
+     "elev_deg": 60,
+     "azimuth_deg_object_frame": 135,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "first right-wrist cup views"
+    },
+    {
+     "id": "cup_half_full_rightwrist_r50",
+     "target": "D00864/half_full",
+     "camera": "right_wrist",
+     "range_m": 0.5,
+     "elev_deg": 60,
+     "azimuth_deg_object_frame": 135,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "first right-wrist cup views"
+    },
+    {
+     "id": "cup_half_full_ingripper_az0",
+     "target": "D00864/half_full held by left arm, lifted 0.10 m",
+     "camera": "right_wrist",
+     "range_m": 0.35,
+     "elev_deg": 20,
+     "azimuth_deg_object_frame": 0,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "grasped object seen by the OTHER arm's wrist camera; gripper occlusion expected"
+    },
+    {
+     "id": "cup_half_full_ingripper_az90",
+     "target": "D00864/half_full held by left arm, lifted 0.10 m",
+     "camera": "right_wrist",
+     "range_m": 0.35,
+     "elev_deg": 20,
+     "azimuth_deg_object_frame": 90,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "grasped object seen by the OTHER arm's wrist camera; gripper occlusion expected"
+    },
+    {
+     "id": "cup_half_full_underspout_az40",
+     "target": "D00864/half_full at cup_place under the outlet",
+     "camera": "left_wrist",
+     "range_m": 0.35,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": 40,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "placement verification; outlet + rim in one view where possible"
+    },
+    {
+     "id": "cup_half_full_underspout_az-40",
+     "target": "D00864/half_full at cup_place under the outlet",
+     "camera": "left_wrist",
+     "range_m": 0.35,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": -40,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "placement verification; outlet + rim in one view where possible"
+    },
+    {
+     "id": "cup_full_side_r30_az0",
+     "target": "D00864/full",
+     "camera": "left_wrist",
+     "range_m": 0.3,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": 0,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "side view at mid-height+10 deg; lid OFF"
+    },
+    {
+     "id": "cup_full_side_r30_az90",
+     "target": "D00864/full",
+     "camera": "left_wrist",
+     "range_m": 0.3,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": 90,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "side view at mid-height+10 deg; lid OFF"
+    },
+    {
+     "id": "cup_full_side_r30_az180",
+     "target": "D00864/full",
+     "camera": "left_wrist",
+     "range_m": 0.3,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": 180,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "side view at mid-height+10 deg; lid OFF"
+    },
+    {
+     "id": "cup_full_side_r30_az270",
+     "target": "D00864/full",
+     "camera": "left_wrist",
+     "range_m": 0.3,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": 270,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "side view at mid-height+10 deg; lid OFF"
+    },
+    {
+     "id": "cup_full_side_r45_az0",
+     "target": "D00864/full",
+     "camera": "left_wrist",
+     "range_m": 0.45,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": 0,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "side view at mid-height+10 deg; lid OFF"
+    },
+    {
+     "id": "cup_full_side_r45_az90",
+     "target": "D00864/full",
+     "camera": "left_wrist",
+     "range_m": 0.45,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": 90,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "side view at mid-height+10 deg; lid OFF"
+    },
+    {
+     "id": "cup_full_side_r45_az180",
+     "target": "D00864/full",
+     "camera": "left_wrist",
+     "range_m": 0.45,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": 180,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "side view at mid-height+10 deg; lid OFF"
+    },
+    {
+     "id": "cup_full_side_r45_az270",
+     "target": "D00864/full",
+     "camera": "left_wrist",
+     "range_m": 0.45,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": 270,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "side view at mid-height+10 deg; lid OFF"
+    },
+    {
+     "id": "cup_full_oblique_az45",
+     "target": "D00864/full",
+     "camera": "left_wrist",
+     "range_m": 0.35,
+     "elev_deg": 35,
+     "azimuth_deg_object_frame": 45,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "oblique 35 deg (rim + wall)"
+    },
+    {
+     "id": "cup_full_oblique_az225",
+     "target": "D00864/full",
+     "camera": "left_wrist",
+     "range_m": 0.35,
+     "elev_deg": 35,
+     "azimuth_deg_object_frame": 225,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "oblique 35 deg (rim + wall)"
+    },
+    {
+     "id": "cup_full_rightwrist_r35",
+     "target": "D00864/full",
+     "camera": "right_wrist",
+     "range_m": 0.35,
+     "elev_deg": 60,
+     "azimuth_deg_object_frame": 135,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "first right-wrist cup views"
+    },
+    {
+     "id": "cup_full_rightwrist_r50",
+     "target": "D00864/full",
+     "camera": "right_wrist",
+     "range_m": 0.5,
+     "elev_deg": 60,
+     "azimuth_deg_object_frame": 135,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "first right-wrist cup views"
+    },
+    {
+     "id": "cup_full_ingripper_az0",
+     "target": "D00864/full held by left arm, lifted 0.10 m",
+     "camera": "right_wrist",
+     "range_m": 0.35,
+     "elev_deg": 20,
+     "azimuth_deg_object_frame": 0,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "grasped object seen by the OTHER arm's wrist camera; gripper occlusion expected"
+    },
+    {
+     "id": "cup_full_ingripper_az90",
+     "target": "D00864/full held by left arm, lifted 0.10 m",
+     "camera": "right_wrist",
+     "range_m": 0.35,
+     "elev_deg": 20,
+     "azimuth_deg_object_frame": 90,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "grasped object seen by the OTHER arm's wrist camera; gripper occlusion expected"
+    },
+    {
+     "id": "cup_full_underspout_az40",
+     "target": "D00864/full at cup_place under the outlet",
+     "camera": "left_wrist",
+     "range_m": 0.35,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": 40,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "placement verification; outlet + rim in one view where possible"
+    },
+    {
+     "id": "cup_full_underspout_az-40",
+     "target": "D00864/full at cup_place under the outlet",
+     "camera": "left_wrist",
+     "range_m": 0.35,
+     "elev_deg": 10,
+     "azimuth_deg_object_frame": -40,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": "placement verification; outlet + rim in one view where possible"
+    },
+    {
+     "id": "lid_r30_e60",
+     "target": "D00864 lid (separate rigid object on table)",
+     "camera": "right_wrist",
+     "range_m": 0.3,
+     "elev_deg": 60,
+     "azimuth_deg_object_frame": 0,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": ""
+    },
+    {
+     "id": "lid_r30_e25",
+     "target": "D00864 lid (separate rigid object on table)",
+     "camera": "right_wrist",
+     "range_m": 0.3,
+     "elev_deg": 25,
+     "azimuth_deg_object_frame": 0,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": ""
+    },
+    {
+     "id": "lid_r45_e60",
+     "target": "D00864 lid (separate rigid object on table)",
+     "camera": "right_wrist",
+     "range_m": 0.45,
+     "elev_deg": 60,
+     "azimuth_deg_object_frame": 0,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": ""
+    },
+    {
+     "id": "lid_r45_e25",
+     "target": "D00864 lid (separate rigid object on table)",
+     "camera": "right_wrist",
+     "range_m": 0.45,
+     "elev_deg": 25,
+     "azimuth_deg_object_frame": 0,
+     "frame": "object-relative (aim at the object's measured-at-capture pose; azimuth 0 = toward the handle)",
+     "note": ""
+    }
+   ],
+   "frames": 312
+  }
+ },
+ "acceptance_for_readiness": {
+  "per_family_min_viewpoint_groups": 10,
+  "outlet": "gate accepts >= 80% of visible outlet views within 10 mm and accepts 0 occluded/negative views",
+  "buttons": "identity correct on every identified frame, 0 false instances named, refusal allowed",
+  "cup": "rim/axis within gripper margin on side/in-gripper/under-spout views per fill state, covariance >= 0.95 within 2 sigma on held-out viewpoints"
+ },
+ "estimated_size": "~414 frames x ~1.7 MB = ~0.7 GB (evaluation only, not a dataset)"
+}

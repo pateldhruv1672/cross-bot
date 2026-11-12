@@ -1,0 +1,50 @@
+{
+ "collect_py_sha256": "f46418be1ca7077618b472e1a1c21b97b38ec89b5386c6f35fc05a2ad035982a",
+ "wrapper_sha256": "9aca1198bd05e30ae34a02a7432ba1583cb066e8cdc75c868f9bde279d6bd0e1",
+ "patch_sha256": "a5a6903ae38b0427199233bb0271d12a14dbed0f998abc9a885ef2c970339c84",
+ "capture_protocol_sha256": "49c0b58c4fd0f5bbae9b89425e1371466133f0af86a37070c63c51ee2e085ffa",
+ "prereg_sha256": "7435f3c9cb0725e6da80bf9e831c3fe27d3e42bf375cd0c123139f568841dc16",
+ "perception_commit": "9c09e9402ab5fb63aafef80621627f5f86d69a17",
+ "render_settings": {
+  "simulation_app": {
+   "headless": true,
+   "disable_viewport_updates": true,
+   "multi_gpu": false,
+   "anti_aliasing": 3,
+   "width": 1280,
+   "height": 720
+  },
+  "rationale": "run-1 OOM diagnosis: non-headless 1280x720 viewport + 1440x900 window, multiGpu enabled with the Intel iGPU listed, DLSS on 9 RTX render products (3 rigs x color/depth/right, 848x480); VRAM 5.6 -> 12.3 GB during run 1 with one Isaac; failures were DLSS-D/LdrColor/GBufferDepth allocations. Change only what does not touch the camera images: drop the viewport and multi-GPU; keep DLSS (anti_aliasing 3) so images match the training data.",
+  "trade_off": "headless = no live window; inspection by contact sheets after the run",
+  "precheck": {
+   "script": "docs/assets/perception/outlet_v4/harness/vram_precheck.py",
+   "min_free_mb": 14000,
+   "other_isaac": "none",
+   "other_app_mb": 512
+  },
+  "sampler": {
+   "script": "docs/assets/perception/outlet_v4/harness/vram_sampler.py",
+   "period_s": 5
+  },
+  "fallback_if_errors_persist": "not in this run; a later revision may switch anti_aliasing to 1 (TAA), which changes images and needs new training data"
+ },
+ "datagen_worktree": "C:/Users/Dhruv/robotics/wt/datagen-pipeline",
+ "worktree_head": "c1f6561f01f623947ee4ec4213403285a78a778c",
+ "worktree_porcelain": " M configs/datagen/tasks.yaml\n M crossbot/datagen/curobo_service.py\n M crossbot/datagen/randomize.py\n M crossbot/datagen/world.py\n M envs/coffee_lab/layout.yaml\n M envs/coffee_lab/pack.yaml\n M envs/tasks/coffee_station_task.py\n M scene.py\n M setup.json\n M tools/datagen/probe_isaac.py\n M tools/envs/coffee_station.py\n?? configs/datagen/machine_collision_D00154.json\n?? configs/experiments/\n?? crossbot/datagen/perception_survey.py\n?? crossbot/experiments/\n?? tools/datagen/collect.py\n?? tools/datagen/contact_sheet.py\n?? tools/envs/bird_eye_coverage.py\n",
+ "argv": [
+  "C:/Users/Dhruv/robotics/perception_capture/outlet_capture_v4.py",
+  "--task",
+  "cup_place",
+  "--variant",
+  "table_to_spout",
+  "--indices",
+  "0-0",
+  "--out",
+  "C:/Users/Dhruv/robotics/perception_capture/runs/outlet_v4_r1",
+  "--planner-host",
+  "100.104.2.79",
+  "--perception-validation",
+  "--max-attempts",
+  "1"
+ ]
+}

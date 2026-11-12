@@ -1,0 +1,664 @@
+{
+ "schema": "crossbot-perception/capture-integrity-v1",
+ "rule": "Capture integrity screen (label-free): which recorded viewpoint bursts may be used.",
+ "pad_s": 2.0,
+ "summary": {
+  "train": {
+   "valid": 15,
+   "void": [
+    "o3_tr_r300_e-6_az+72",
+    "o3_tr_r360_e-2_az+24",
+    "o3_tr_r360_e-5_az+20"
+   ]
+  },
+  "heldout": {
+   "valid": 26,
+   "void": [
+    "o3_he_r270_e1_az+22",
+    "o3_he_r290_e1_az+44",
+    "o3_he_r330_e-2_az+26",
+    "o3_he_r330_e1_az+32"
+   ]
+  }
+ },
+ "viewpoints": {
+  "o3_tr_r290_e-8_az+28": {
+   "set": "train",
+   "frames": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_he_r290_e-2_az+26": {
+   "set": "heldout",
+   "frames": [
+    6,
+    7,
+    8,
+    9,
+    10,
+    11
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_he_r290_e-8_az+22": {
+   "set": "heldout",
+   "frames": [
+    12,
+    13,
+    14,
+    15,
+    16,
+    17
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_tr_r330_e-8_az+28": {
+   "set": "train",
+   "frames": [
+    18,
+    19,
+    20,
+    21,
+    22,
+    23
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_he_r250_e-8_az+26": {
+   "set": "heldout",
+   "frames": [
+    24,
+    25,
+    26,
+    27,
+    28,
+    29
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_he_r290_e-8_az+16": {
+   "set": "heldout",
+   "frames": [
+    30,
+    31,
+    32,
+    33,
+    34,
+    35
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_tr_r290_e-14_az+26": {
+   "set": "train",
+   "frames": [
+    36,
+    37,
+    38,
+    39,
+    40,
+    41
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_he_r290_e-8_az+40": {
+   "set": "heldout",
+   "frames": [
+    42,
+    43,
+    44,
+    45,
+    46,
+    47
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_he_r290_e1_az+32": {
+   "set": "heldout",
+   "frames": [
+    48,
+    49,
+    50,
+    51,
+    52,
+    53
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_tr_r290_e-2_az+16": {
+   "set": "train",
+   "frames": [
+    54,
+    55,
+    56,
+    57,
+    58,
+    59
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_he_r290_e4_az+26": {
+   "set": "heldout",
+   "frames": [
+    60,
+    61,
+    62,
+    63,
+    64,
+    65
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_he_r330_e-2_az+26": {
+   "set": "heldout",
+   "frames": [
+    66,
+    67,
+    68,
+    69,
+    70,
+    71
+   ],
+   "valid": false,
+   "reasons": [
+    "render_gpu_memory_errors_80"
+   ]
+  },
+  "o3_tr_r360_e-5_az+28": {
+   "set": "train",
+   "frames": [
+    72,
+    73,
+    74,
+    75,
+    76,
+    77
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_he_r330_e-8_az+22": {
+   "set": "heldout",
+   "frames": [
+    78,
+    79,
+    80,
+    81,
+    82,
+    83
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_he_r230_e-5_az+32": {
+   "set": "heldout",
+   "frames": [
+    84,
+    85,
+    86,
+    87,
+    88,
+    89
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_tr_r250_e1_az+28": {
+   "set": "train",
+   "frames": [
+    90,
+    91,
+    92,
+    93,
+    94,
+    95
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_he_r290_e1_az+38": {
+   "set": "heldout",
+   "frames": [
+    96,
+    97,
+    98,
+    99,
+    100,
+    101
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_he_r270_e1_az+22": {
+   "set": "heldout",
+   "frames": [
+    102,
+    103,
+    104,
+    105,
+    106,
+    107
+   ],
+   "valid": false,
+   "reasons": [
+    "render_gpu_memory_errors_70"
+   ]
+  },
+  "o3_tr_r310_e1_az+22": {
+   "set": "train",
+   "frames": [
+    108,
+    109,
+    110,
+    111,
+    112,
+    113
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_he_r290_e-8_az+8": {
+   "set": "heldout",
+   "frames": [
+    114,
+    115,
+    116,
+    117,
+    118,
+    119
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_tr_r290_e-8_az+48": {
+   "set": "train",
+   "frames": [
+    120,
+    121,
+    122,
+    123,
+    124,
+    125
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_he_r330_e-5_az+16": {
+   "set": "heldout",
+   "frames": [
+    126,
+    127,
+    128,
+    129,
+    130,
+    131
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_he_r230_e-5_az+20": {
+   "set": "heldout",
+   "frames": [
+    132,
+    133,
+    134,
+    135,
+    136,
+    137
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_tr_r360_e-8_az+24": {
+   "set": "train",
+   "frames": [
+    138,
+    139,
+    140,
+    141,
+    142,
+    143
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_he_r360_e-5_az+34": {
+   "set": "heldout",
+   "frames": [
+    144,
+    145,
+    146,
+    147,
+    148,
+    149
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_he_r290_e-14_az+16": {
+   "set": "heldout",
+   "frames": [
+    150,
+    151,
+    152,
+    153,
+    154,
+    155
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_tr_r330_e-14_az+26": {
+   "set": "train",
+   "frames": [
+    156,
+    157,
+    158,
+    159,
+    160,
+    161
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_he_r330_e1_az+32": {
+   "set": "heldout",
+   "frames": [
+    162,
+    163,
+    164,
+    165,
+    166,
+    167
+   ],
+   "valid": false,
+   "reasons": [
+    "render_gpu_memory_errors_75"
+   ]
+  },
+  "o3_tr_r360_e-11_az+28": {
+   "set": "train",
+   "frames": [
+    168,
+    169,
+    170,
+    171,
+    172,
+    173
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_he_r230_e-5_az+38": {
+   "set": "heldout",
+   "frames": [
+    174,
+    175,
+    176,
+    177,
+    178,
+    179
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_he_r290_e4_az+18": {
+   "set": "heldout",
+   "frames": [
+    180,
+    181,
+    182,
+    183,
+    184,
+    185
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_tr_r360_e-5_az+20": {
+   "set": "train",
+   "frames": [
+    186,
+    187,
+    188,
+    189,
+    190,
+    191
+   ],
+   "valid": false,
+   "reasons": [
+    "render_gpu_memory_errors_75"
+   ]
+  },
+  "o3_he_r250_e-8_az+14": {
+   "set": "heldout",
+   "frames": [
+    192,
+    193,
+    194,
+    195,
+    196,
+    197
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_he_r230_e-11_az+32": {
+   "set": "heldout",
+   "frames": [
+    198,
+    199,
+    200,
+    201,
+    202,
+    203
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_tr_r310_e-17_az+32": {
+   "set": "train",
+   "frames": [
+    204,
+    205,
+    206,
+    207,
+    208,
+    209
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_he_r250_e1_az+34": {
+   "set": "heldout",
+   "frames": [
+    210,
+    211,
+    212,
+    213,
+    214,
+    215
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_he_r290_e1_az+44": {
+   "set": "heldout",
+   "frames": [
+    216,
+    217,
+    218,
+    219,
+    220,
+    221
+   ],
+   "valid": false,
+   "reasons": [
+    "render_gpu_memory_errors_111"
+   ]
+  },
+  "o3_tr_r360_e-2_az+24": {
+   "set": "train",
+   "frames": [
+    222,
+    223,
+    224,
+    225,
+    226,
+    227
+   ],
+   "valid": false,
+   "reasons": [
+    "render_gpu_memory_errors_75"
+   ]
+  },
+  "o3_he_r250_e-17_az+28": {
+   "set": "heldout",
+   "frames": [
+    228,
+    229,
+    230,
+    231,
+    232,
+    233
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_he_r390_e-8_az+28": {
+   "set": "heldout",
+   "frames": [
+    234,
+    235,
+    236,
+    237,
+    238,
+    239
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_tr_r290_e-2_az+6": {
+   "set": "train",
+   "frames": [
+    240,
+    241,
+    242,
+    243,
+    244,
+    245
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_he_r330_e4_az+26": {
+   "set": "heldout",
+   "frames": [
+    246,
+    247,
+    248,
+    249,
+    250,
+    251
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_he_r360_e1_az+28": {
+   "set": "heldout",
+   "frames": [
+    252,
+    253,
+    254,
+    255,
+    256,
+    257
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_tr_r270_e-17_az+22": {
+   "set": "train",
+   "frames": [
+    258,
+    259,
+    260,
+    261,
+    262,
+    263
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_he_r290_e-17_az+40": {
+   "set": "heldout",
+   "frames": [
+    264,
+    265,
+    266,
+    267,
+    268,
+    269
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_tr_r300_e-6_az-25": {
+   "set": "train",
+   "frames": [
+    270,
+    271,
+    272,
+    273,
+    274,
+    275
+   ],
+   "valid": true,
+   "reasons": []
+  },
+  "o3_tr_r300_e-6_az+72": {
+   "set": "train",
+   "frames": [
+    276,
+    277,
+    278,
+    279,
+    280,
+    281
+   ],
+   "valid": false,
+   "reasons": [
+    "render_gpu_memory_errors_85"
+   ]
+  },
+  "o3_he_r300_e-6_az+78": {
+   "set": "heldout",
+   "frames": [
+    282,
+    283,
+    284,
+    285,
+    286,
+    287
+   ],
+   "valid": true,
+   "reasons": []
+  }
+ }
+}

@@ -1,0 +1,453 @@
+{
+ "family": "handover",
+ "candidates": [
+  "round marker",
+  "beige circle",
+  "circle",
+  "disc",
+  "coaster",
+  "beige octagon",
+  "octagon",
+  "octagon marker",
+  "beige marker"
+ ],
+ "groups_with_visible_target": [
+  "bird_eye#0",
+  "left_wrist#0",
+  "right_wrist#1",
+  "right_wrist#2",
+  "right_wrist#3"
+ ],
+ "per_prompt": {
+  "round marker": {
+   "mean_group_rate": 0.0,
+   "accepted_on_negatives": 0,
+   "per_group": {
+    "left_wrist#0": {
+     "vis": 6,
+     "tp": 0,
+     "neg": 0,
+     "fp_neg": 0
+    },
+    "bird_eye#0": {
+     "vis": 60,
+     "tp": 0,
+     "neg": 6,
+     "fp_neg": 0
+    },
+    "right_wrist#1": {
+     "vis": 6,
+     "tp": 0,
+     "neg": 0,
+     "fp_neg": 0
+    },
+    "right_wrist#2": {
+     "vis": 6,
+     "tp": 0,
+     "neg": 0,
+     "fp_neg": 0
+    },
+    "right_wrist#3": {
+     "vis": 6,
+     "tp": 0,
+     "neg": 0,
+     "fp_neg": 0
+    }
+   }
+  },
+  "beige circle": {
+   "mean_group_rate": 1.0,
+   "accepted_on_negatives": 0,
+   "per_group": {
+    "left_wrist#0": {
+     "vis": 6,
+     "tp": 6,
+     "neg": 0,
+     "fp_neg": 0
+    },
+    "bird_eye#0": {
+     "vis": 60,
+     "tp": 60,
+     "neg": 6,
+     "fp_neg": 0
+    },
+    "right_wrist#1": {
+     "vis": 6,
+     "tp": 6,
+     "neg": 0,
+     "fp_neg": 0
+    },
+    "right_wrist#2": {
+     "vis": 6,
+     "tp": 6,
+     "neg": 0,
+     "fp_neg": 0
+    },
+    "right_wrist#3": {
+     "vis": 6,
+     "tp": 6,
+     "neg": 0,
+     "fp_neg": 0
+    }
+   }
+  },
+  "circle": {
+   "mean_group_rate": 0.333,
+   "accepted_on_negatives": 135,
+   "per_group": {
+    "left_wrist#0": {
+     "vis": 6,
+     "tp": 2,
+     "neg": 0,
+     "fp_neg": 0
+    },
+    "right_wrist#0": {
+     "vis": 0,
+     "tp": 0,
+     "neg": 54,
+     "fp_neg": 54
+    },
+    "bird_eye#0": {
+     "vis": 60,
+     "tp": 60,
+     "neg": 6,
+     "fp_neg": 6
+    },
+    "left_wrist#1": {
+     "vis": 0,
+     "tp": 0,
+     "neg": 6,
+     "fp_neg": 6
+    },
+    "left_wrist#2": {
+     "vis": 0,
+     "tp": 0,
+     "neg": 6,
+     "fp_neg": 6
+    },
+    "left_wrist#3": {
+     "vis": 0,
+     "tp": 0,
+     "neg": 6,
+     "fp_neg": 5
+    },
+    "left_wrist#4": {
+     "vis": 0,
+     "tp": 0,
+     "neg": 6,
+     "fp_neg": 5
+    },
+    "left_wrist#5": {
+     "vis": 0,
+     "tp": 0,
+     "neg": 6,
+     "fp_neg": 6
+    },
+    "left_wrist#6": {
+     "vis": 0,
+     "tp": 0,
+     "neg": 6,
+     "fp_neg": 3
+    },
+    "left_wrist#7": {
+     "vis": 0,
+     "tp": 0,
+     "neg": 6,
+     "fp_neg": 4
+    },
+    "left_wrist#8": {
+     "vis": 0,
+     "tp": 0,
+     "neg": 42,
+     "fp_neg": 40
+    },
+    "right_wrist#1": {
+     "vis": 6,
+     "tp": 2,
+     "neg": 0,
+     "fp_neg": 0
+    },
+    "right_wrist#2": {
+     "vis": 6,
+     "tp": 0,
+     "neg": 0,
+     "fp_neg": 0
+    },
+    "right_wrist#3": {
+     "vis": 6,
+     "tp": 0,
+     "neg": 0,
+     "fp_neg": 0
+    }
+   }
+  },
+  "disc": {
+   "mean_group_rate": 0.0,
+   "accepted_on_negatives": 54,
+   "per_group": {
+    "left_wrist#0": {
+     "vis": 6,
+     "tp": 0,
+     "neg": 0,
+     "fp_neg": 0
+    },
+    "right_wrist#0": {
+     "vis": 0,
+     "tp": 0,
+     "neg": 54,
+     "fp_neg": 54
+    },
+    "bird_eye#0": {
+     "vis": 60,
+     "tp": 0,
+     "neg": 6,
+     "fp_neg": 0
+    },
+    "right_wrist#1": {
+     "vis": 6,
+     "tp": 0,
+     "neg": 0,
+     "fp_neg": 0
+    },
+    "right_wrist#2": {
+     "vis": 6,
+     "tp": 0,
+     "neg": 0,
+     "fp_neg": 0
+    },
+    "right_wrist#3": {
+     "vis": 6,
+     "tp": 0,
+     "neg": 0,
+     "fp_neg": 0
+    }
+   }
+  },
+  "coaster": {
+   "mean_group_rate": 0.0,
+   "accepted_on_negatives": 13,
+   "per_group": {
+    "left_wrist#0": {
+     "vis": 6,
+     "tp": 0,
+     "neg": 0,
+     "fp_neg": 0
+    },
+    "right_wrist#0": {
+     "vis": 0,
+     "tp": 0,
+     "neg": 54,
+     "fp_neg": 4
+    },
+    "bird_eye#0": {
+     "vis": 60,
+     "tp": 0,
+     "neg": 6,
+     "fp_neg": 6
+    },
+    "right_wrist#1": {
+     "vis": 6,
+     "tp": 0,
+     "neg": 0,
+     "fp_neg": 0
+    },
+    "right_wrist#2": {
+     "vis": 6,
+     "tp": 0,
+     "neg": 0,
+     "fp_neg": 0
+    },
+    "right_wrist#3": {
+     "vis": 6,
+     "tp": 0,
+     "neg": 0,
+     "fp_neg": 0
+    },
+    "right_wrist#4": {
+     "vis": 0,
+     "tp": 0,
+     "neg": 5,
+     "fp_neg": 3
+    }
+   }
+  },
+  "beige octagon": {
+   "mean_group_rate": 0.777,
+   "accepted_on_negatives": 3,
+   "per_group": {
+    "left_wrist#0": {
+     "vis": 6,
+     "tp": 6,
+     "neg": 0,
+     "fp_neg": 0
+    },
+    "bird_eye#0": {
+     "vis": 60,
+     "tp": 3,
+     "neg": 6,
+     "fp_neg": 0
+    },
+    "left_wrist#1": {
+     "vis": 0,
+     "tp": 0,
+     "neg": 6,
+     "fp_neg": 3
+    },
+    "right_wrist#1": {
+     "vis": 6,
+     "tp": 5,
+     "neg": 0,
+     "fp_neg": 0
+    },
+    "right_wrist#2": {
+     "vis": 6,
+     "tp": 6,
+     "neg": 0,
+     "fp_neg": 0
+    },
+    "right_wrist#3": {
+     "vis": 6,
+     "tp": 6,
+     "neg": 0,
+     "fp_neg": 0
+    }
+   }
+  },
+  "octagon": {
+   "mean_group_rate": 0.467,
+   "accepted_on_negatives": 0,
+   "per_group": {
+    "left_wrist#0": {
+     "vis": 6,
+     "tp": 0,
+     "neg": 0,
+     "fp_neg": 0
+    },
+    "bird_eye#0": {
+     "vis": 60,
+     "tp": 0,
+     "neg": 6,
+     "fp_neg": 0
+    },
+    "right_wrist#1": {
+     "vis": 6,
+     "tp": 4,
+     "neg": 0,
+     "fp_neg": 0
+    },
+    "right_wrist#2": {
+     "vis": 6,
+     "tp": 5,
+     "neg": 0,
+     "fp_neg": 0
+    },
+    "right_wrist#3": {
+     "vis": 6,
+     "tp": 5,
+     "neg": 0,
+     "fp_neg": 0
+    }
+   }
+  },
+  "octagon marker": {
+   "mean_group_rate": 0.0,
+   "accepted_on_negatives": 0,
+   "per_group": {
+    "left_wrist#0": {
+     "vis": 6,
+     "tp": 0,
+     "neg": 0,
+     "fp_neg": 0
+    },
+    "bird_eye#0": {
+     "vis": 60,
+     "tp": 0,
+     "neg": 6,
+     "fp_neg": 0
+    },
+    "right_wrist#1": {
+     "vis": 6,
+     "tp": 0,
+     "neg": 0,
+     "fp_neg": 0
+    },
+    "right_wrist#2": {
+     "vis": 6,
+     "tp": 0,
+     "neg": 0,
+     "fp_neg": 0
+    },
+    "right_wrist#3": {
+     "vis": 6,
+     "tp": 0,
+     "neg": 0,
+     "fp_neg": 0
+    }
+   }
+  },
+  "beige marker": {
+   "mean_group_rate": 0.0,
+   "accepted_on_negatives": 0,
+   "per_group": {
+    "left_wrist#0": {
+     "vis": 6,
+     "tp": 0,
+     "neg": 0,
+     "fp_neg": 0
+    },
+    "bird_eye#0": {
+     "vis": 60,
+     "tp": 0,
+     "neg": 6,
+     "fp_neg": 0
+    },
+    "right_wrist#1": {
+     "vis": 6,
+     "tp": 0,
+     "neg": 0,
+     "fp_neg": 0
+    },
+    "right_wrist#2": {
+     "vis": 6,
+     "tp": 0,
+     "neg": 0,
+     "fp_neg": 0
+    },
+    "right_wrist#3": {
+     "vis": 6,
+     "tp": 0,
+     "neg": 0,
+     "fp_neg": 0
+    }
+   }
+  }
+ },
+ "leave_one_viewpoint_out": {
+  "bird_eye#0": {
+   "chosen": "beige circle",
+   "train_rate": 1.0,
+   "heldout_rate": 1.0
+  },
+  "left_wrist#0": {
+   "chosen": "beige circle",
+   "train_rate": 1.0,
+   "heldout_rate": 1.0
+  },
+  "right_wrist#1": {
+   "chosen": "beige circle",
+   "train_rate": 1.0,
+   "heldout_rate": 1.0
+  },
+  "right_wrist#2": {
+   "chosen": "beige circle",
+   "train_rate": 1.0,
+   "heldout_rate": 1.0
+  },
+  "right_wrist#3": {
+   "chosen": "beige circle",
+   "train_rate": 1.0,
+   "heldout_rate": 1.0
+  }
+ },
+ "heldout_mean_rate": 1.0
+}
