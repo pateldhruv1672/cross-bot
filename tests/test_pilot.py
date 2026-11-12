@@ -277,3 +277,122 @@ def test_cloud_recording_and_stats(tmp_path):
     im = cv2.imread(str(tmp_path / "o.png"))
     assert im[5, 120].tolist() == [200, 200, 200] and im[230, 120].tolist() == [255, 255, 255]   # band drawn at the top
     assert im[int(240 - 1 - 3.8 * 60), 120].tolist() == [255, 0, 0]                                # point at y 3.8 inside it
+
+
+# ------------------------------------------------------------------ memory -> navigation goal
+def _memory():
+    G = pytest.importorskip("crossbot.memory.graph")
+    S = pytest.importorskip("crossbot.memory.spatial")
+    return G, S
+
+
+def test_goal_from_perception_observation_in_memory():
+    from crossbot.pilot import goal_resolver as GR
+    G, S = _memory()
+    g = G.MemoryGraph(None, "test")
+    t0 = 1.79e9
+    # camera optical frame 1.0 m above (2.0, 3.0), looking down (+z optical = -z map): object 0.9 m in front of it
+    Rm = np.array([[1.0, 0, 0], [0, -1.0, 0], [0, 0, -1.0]])
+    q = S.R_to_quat(Rm)
+    tf = S.Transform.from_pose("map", "head_d435i_color_optical", [2.0, 3.0, 1.0], q, t0)
+    obs = S.ObjectObservation("g1", "head_d435i", t0, "head_d435i_color_optical", [0.0, 0.0, 0.9], "red mug", 0.9,
+                              position_std=0.02, extent=[0.08, 0.08, 0.1], entity_id="mug_red", identity_confidence=0.9, model="test")
+    out = g.ingest_observation(obs, tf)
+    assert out["entity"] == "mug_red" and np.allclose(g.poses["mug_red"].position, [2.0, 3.0, 0.1])
+    m = {"occupied": np.zeros((120, 120), bool), "res": 0.05, "origin": [0.0, 0.0]}
+    goal = GR.resolve_goal(g.poses, "mug_red", "g1", (5.0, 3.0), m, t0 + 5)
+    assert goal.source == "perception" and goal.frame == "map" and goal.age_s == 5.0
+    assert abs(math.hypot(goal.x - 2.0, goal.y - 3.0) - goal.standoff_m) < 1e-3 and goal.x > 2.0      # approach from the robot's side
+    assert abs(goal.yaw - math.pi) < 0.2                                                             # facing the mug
+    ps = goal.as_pose_stamped(t0 + 5)
+    assert ps["header"]["frame_id"] == "map" and abs(ps["pose"]["orientation"]["w"] ** 2 + ps["pose"]["orientation"]["z"] ** 2 - 1) < 1e-9
+    with pytest.raises(GR.GoalRefused) as e:
+        GR.resolve_goal(g.poses, "mug_red", "g1", (5.0, 3.0), m, t0 + 1000)
+    assert e.value.rule == "stale"
+    with pytest.raises(GR.GoalRefused) as e:
+        GR.resolve_goal(g.poses, "mug_red", "g1", (5.0, 3.0), m, t0 - 100)
+    assert e.value.rule == "clock"
+    with pytest.raises(GR.GoalRefused) as e:
+        GR.resolve_goal(g.poses, "teapot", "g1", (5.0, 3.0), m, t0)
+    assert e.value.rule == "unknown_entity"
+    # a frame without a transform never reaches memory
+    with pytest.raises(S.FrameError):
+        g.ingest_observation(S.ObjectObservation("g1", "head_d435i", t0, "head_d435i_color_optical", [0, 0, 1], "cup", position_std=0.02))
+
+
+def test_goal_refuses_layout_prior_unless_allowed_and_walls():
+    from crossbot.pilot import goal_resolver as GR
+    G, S = _memory()
+    g = G.MemoryGraph(None, "test")
+    g.add_entity("coffee_machine", "appliance", "coffee machine")
+    g.set_layout_pose("coffee_machine", [1.0, 1.0, 0.9], 0.0, std=0.05, extent=[0.3, 0.4, 0.4])
+    m = {"occupied": np.zeros((80, 80), bool), "res": 0.05, "origin": [0.0, 0.0]}
+    with pytest.raises(GR.GoalRefused) as e:
+        GR.resolve_goal(g.poses, "coffee_machine", "g1", (3.0, 3.0), m, 1.79e9)
+    assert e.value.rule == "layout_prior_only"
+    goal = GR.resolve_goal(g.poses, "coffee_machine", "g1", (3.0, 3.0), m, None, allow_layout=True)
+    assert goal.source == "layout" and goal.age_s is None
+    walled = {"occupied": np.ones((80, 80), bool), "res": 0.05, "origin": [0.0, 0.0]}
+    with pytest.raises(GR.GoalRefused) as e:
+        GR.resolve_goal(g.poses, "coffee_machine", "g1", (3.0, 3.0), walled, None, allow_layout=True)
+    assert e.value.rule == "no_free_approach"
+
+
+def test_goal_refuses_possibly_moved_and_uncertain():
+    from crossbot.pilot import goal_resolver as GR
+    G, S = _memory()
+    g = G.MemoryGraph(None, "test")
+    t0 = 1.79e9
+    g.ingest_observation(S.ObjectObservation("go2", "front", t0, "map", [3.0, 3.0, 0.4], "tray", 0.9, position_std=0.4,
+                                             entity_id="tray", identity_confidence=0.9))
+    m = {"occupied": np.zeros((140, 140), bool), "res": 0.05, "origin": [0.0, 0.0]}
+    with pytest.raises(GR.GoalRefused) as e:
+        GR.resolve_goal(g.poses, "tray", "g1", (0.5, 0.5), m, t0 + 1)
+    assert e.value.rule == "uncertain"
+    g.poses["tray"].status = "possibly_moved"
+    with pytest.raises(GR.GoalRefused) as e:
+        GR.resolve_goal(g.poses, "tray", "g1", (0.5, 0.5), m, t0 + 1, max_std_m=1.0)
+    assert e.value.rule == "possibly_moved"
+    g.poses["tray"].status = "missing"
+    with pytest.raises(GR.GoalRefused) as e:
+        GR.resolve_goal(g.poses, "tray", "g1", (0.5, 0.5), m, t0 + 1, max_std_m=1.0, allow_possibly_moved=True)
+    assert e.value.rule == "missing"
+
+
+def test_perception_to_memory_to_goal_chain(tmp_path):
+    """Synthetic RGB-D frame -> real PerceptionPipeline (given 2D detections, no SAM 3) -> memory_ingest.jsonl ->
+    MemoryGraph (in-memory, no Neo4j) -> Nav2 goal. Exercises every contract boundary offline."""
+    P = pytest.importorskip("crossbot.perception.pipeline")
+    T = pytest.importorskip("crossbot.perception.types")
+    G, S = _memory()
+    from crossbot.pilot import goal_resolver as GR, perception_to_memory as PM
+    H, W = 120, 160
+    K = T.CameraIntrinsics(100.0, 100.0, W / 2, H / 2, W, H)
+    Tm = np.eye(4); Tm[:3, :3] = [[1, 0, 0], [0, -1, 0], [0, 0, -1]]; Tm[:3, 3] = [2.0, 3.0, 1.5]     # looking straight down
+    depth = np.full((H, W), 1.5, np.float32)                                                          # floor
+    mask = np.zeros((H, W), bool); mask[50:70, 70:90] = True
+    depth[mask] = 1.4                                                                                  # 0.1 m box top
+    rgb = np.zeros((H, W, 3), np.uint8); rgb[mask] = (200, 30, 30)
+    fr = T.RGBDFrame("g1", "g1_head_d435i", 12.5, "sim", rgb, depth, K, Tm, 12.5, map_frame="world",
+                     optical_frame="g1_head_d435i_color_optical", source={"pose_source": "pilot_sim_link_pose_at_fetch"})
+    det = T.Detection2D("red box", 0.9, (70, 50, 90, 70), mask, "fixture:test", 1, "fixture")
+    pipe = P.PerceptionPipeline(cfg=P.PipelineConfig(out_dir=str(tmp_path), save_artifacts=False))
+    res = pipe.process(fr, ["red box"], detections=[det])
+    assert res["rejected"] is None and res["observations"][0].measured
+    recs = list(PM.iter_records(str(tmp_path / "memory_ingest.jsonl")))
+    g = G.MemoryGraph(None, "test")
+    bad = PM.ingest(g, recs, frame_alias={})                                       # undeclared frame: refused
+    assert bad["ingested"] == 0 and any("not declared" in k for k in bad["skipped"])
+    bad = PM.ingest(g, recs, frame_alias={"world": "map"})                         # sim clock without epoch: refused
+    assert bad["ingested"] == 0 and "sim clock without sim_epoch_unix" in bad["skipped"]
+    epoch = 1.7944e9
+    ok = PM.ingest(g, recs, frame_alias={"world": "map"}, sim_epoch_unix=epoch)
+    assert ok["ingested"] == 1 and not ok["errors"]
+    eid = ok["entities"][0]
+    est = g.poses[eid]
+    assert abs(est.position[0] - 2.0) < 0.05 and abs(est.position[1] - 3.0) < 0.05 and abs(est.position[2] - 0.1) < 0.05
+    assert abs(est.last_seen - (epoch + 12.5)) < 1e-6
+    m = {"occupied": np.zeros((120, 120), bool), "res": 0.05, "origin": [0.0, 0.0]}
+    goal = GR.resolve_goal(g.poses, eid, "g1", (5.0, 3.0), m, epoch + 20.0, label="red box")
+    assert goal.source == "perception" and goal.x > 2.0 and abs(goal.y - 3.0) < 0.1 and abs(goal.yaw - math.pi) < 0.1
+    assert isinstance(goal.x, float) and json.dumps(goal.to_dict())
