@@ -72,9 +72,10 @@ class Sam3VideoTracker:
     """Official SAM 3 video predictor: one session per (sequence, concept); text prompt on the first frame, then
     propagate_in_video. Returned obj_ids are local to the session -> track_namespace = f"sam3video:{seq}:{concept}"."""
 
-    def __init__(self, repo: str = DEFAULT_REPO, revision: Optional[str] = None):
+    def __init__(self, repo: str = DEFAULT_REPO, revision: Optional[str] = None, offload: bool = True):
         import torch
         from sam3.model_builder import build_sam3_video_predictor
+        self.offload = offload
         self.torch = torch
         self.ckpt = checkpoint("sam3", revision)
         t = time.time()
@@ -88,7 +89,8 @@ class Sam3VideoTracker:
         torch = self.torch
         n = len(glob.glob(os.path.join(frames_dir, "*.jpg")))
         torch.cuda.synchronize(); t0 = time.time()
-        sid = self.pred.handle_request({"type": "start_session", "resource_path": frames_dir})["session_id"]
+        sid = self.pred.handle_request({"type": "start_session", "resource_path": frames_dir,
+                                        "offload_video_to_cpu": self.offload, "offload_state_to_cpu": self.offload})["session_id"]
         res: Dict[int, List[Detection2D]] = {}
         try:
             self.pred.handle_request({"type": "add_prompt", "session_id": sid, "frame_index": prompt_frame, "text": concept})
