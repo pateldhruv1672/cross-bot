@@ -1,0 +1,615 @@
+{
+ "robot": "after_s0_k0",
+ "index": 229,
+ "phase": "p_unload",
+ "t": 23.0,
+ "T_torso_tray": [
+  [
+   0.9975877007428662,
+   -0.022591760270398,
+   -0.06563834012562057,
+   0.3098111303020862
+  ],
+  [
+   0.022318072588676442,
+   0.9997389127895391,
+   -0.004899988807820935,
+   0.006628142200516441
+  ],
+  [
+   0.06573190216697183,
+   0.0034232473289360307,
+   0.9978314478985101,
+   0.013639044085996033
+  ],
+  [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ ],
+ "pelvis_z": 0.7467443943023682,
+ "plans": [
+  {
+   "strategy": "down",
+   "feasible": false,
+   "reason": "refused: right arm joint jump 0.052 rad in down at 28 mm",
+   "params": {
+    "dh_m": 0.0,
+    "dists_m": [
+     0.06
+    ],
+    "squat_dx_per_m": 0.0,
+    "squat_pitch_deg_per_m": 0.0
+   },
+   "min_clearance_mm": -0.5,
+   "min_clearance_obj": "tray_floor",
+   "max_ik_pos_err_mm": 0.1,
+   "max_ik_rot_err_deg": 0.01,
+   "max_joint_step_rad": 0.052,
+   "end_hands_out": false,
+   "steps": 13,
+   "wall_s": 0.1
+  },
+  {
+   "strategy": "back",
+   "feasible": false,
+   "reason": "refused: contact/drag at 2 mm of back (-0.5 mm to tray_floor)",
+   "params": {
+    "dh_m": 0.0,
+    "dists_m": [
+     0.22
+    ],
+    "squat_dx_per_m": 0.0,
+    "squat_pitch_deg_per_m": 0.0
+   },
+   "min_clearance_mm": -0.5,
+   "min_clearance_obj": "tray_floor",
+   "max_ik_pos_err_mm": 0.0,
+   "max_ik_rot_err_deg": 0.0,
+   "max_joint_step_rad": 0.011,
+   "end_hands_out": false,
+   "steps": 1,
+   "wall_s": 0.0
+  },
+  {
+   "strategy": "outboard",
+   "feasible": false,
+   "reason": "refused: contact/drag at 2 mm of outboard (-0.5 mm to tray_floor)",
+   "params": {
+    "dh_m": 0.0,
+    "dists_m": [
+     0.12
+    ],
+    "squat_dx_per_m": 0.0,
+    "squat_pitch_deg_per_m": 0.0
+   },
+   "min_clearance_mm": -0.5,
+   "min_clearance_obj": "tray_floor",
+   "max_ik_pos_err_mm": 0.0,
+   "max_ik_rot_err_deg": 0.0,
+   "max_joint_step_rad": 0.012,
+   "end_hands_out": false,
+   "steps": 1,
+   "wall_s": 0.0
+  },
+  {
+   "strategy": "finger_axis",
+   "feasible": false,
+   "reason": "refused: contact/drag at 2 mm of finger_axis (-0.5 mm to tray_floor)",
+   "params": {
+    "dh_m": 0.0,
+    "dists_m": [
+     0.25
+    ],
+    "squat_dx_per_m": 0.0,
+    "squat_pitch_deg_per_m": 0.0
+   },
+   "min_clearance_mm": -0.5,
+   "min_clearance_obj": "tray_floor",
+   "max_ik_pos_err_mm": 0.0,
+   "max_ik_rot_err_deg": 0.0,
+   "max_joint_step_rad": 0.006,
+   "end_hands_out": false,
+   "steps": 1,
+   "wall_s": 0.0
+  },
+  {
+   "strategy": "down+back",
+   "feasible": false,
+   "reason": "refused: hands are still under/inside the tray footprint",
+   "params": {
+    "dh_m": 0.0,
+    "dists_m": [
+     0.012,
+     0.22
+    ],
+    "squat_dx_per_m": 0.0,
+    "squat_pitch_deg_per_m": 0.0
+   },
+   "min_clearance_mm": -0.5,
+   "min_clearance_obj": "tray_floor",
+   "max_ik_pos_err_mm": 0.1,
+   "max_ik_rot_err_deg": 0.01,
+   "max_joint_step_rad": 0.027,
+   "end_hands_out": false,
+   "steps": 116,
+   "wall_s": 0.8
+  },
+  {
+   "strategy": "down+back",
+   "feasible": false,
+   "reason": "refused: right arm joint jump 0.057 rad in back at 244 mm",
+   "params": {
+    "dh_m": 0.0,
+    "dists_m": [
+     0.012,
+     0.25
+    ],
+    "squat_dx_per_m": 0.0,
+    "squat_pitch_deg_per_m": 0.0
+   },
+   "min_clearance_mm": -0.5,
+   "min_clearance_obj": "tray_floor",
+   "max_ik_pos_err_mm": 0.1,
+   "max_ik_rot_err_deg": 0.17,
+   "max_joint_step_rad": 0.057,
+   "end_hands_out": false,
+   "steps": 127,
+   "wall_s": 1.0
+  },
+  {
+   "strategy": "down+back",
+   "feasible": false,
+   "reason": "refused: right arm joint jump 0.058 rad in back at 248 mm",
+   "params": {
+    "dh_m": 0.0,
+    "dists_m": [
+     0.008,
+     0.25
+    ],
+    "squat_dx_per_m": 0.0,
+    "squat_pitch_deg_per_m": 0.0
+   },
+   "min_clearance_mm": -0.5,
+   "min_clearance_obj": "tray_floor",
+   "max_ik_pos_err_mm": 0.1,
+   "max_ik_rot_err_deg": 0.17,
+   "max_joint_step_rad": 0.058,
+   "end_hands_out": false,
+   "steps": 127,
+   "wall_s": 1.0
+  },
+  {
+   "strategy": "down+back",
+   "feasible": false,
+   "reason": "refused: right arm joint jump 0.061 rad in back at 236 mm",
+   "params": {
+    "dh_m": 0.0,
+    "dists_m": [
+     0.02,
+     0.25
+    ],
+    "squat_dx_per_m": 0.0,
+    "squat_pitch_deg_per_m": 0.0
+   },
+   "min_clearance_mm": -0.5,
+   "min_clearance_obj": "tray_floor",
+   "max_ik_pos_err_mm": 0.1,
+   "max_ik_rot_err_deg": 0.25,
+   "max_joint_step_rad": 0.061,
+   "end_hands_out": false,
+   "steps": 127,
+   "wall_s": 1.0
+  },
+  {
+   "strategy": "down+outboard",
+   "feasible": false,
+   "reason": "refused: right arm joint jump 0.058 rad in outboard at 34 mm",
+   "params": {
+    "dh_m": 0.0,
+    "dists_m": [
+     0.012,
+     0.12
+    ],
+    "squat_dx_per_m": 0.0,
+    "squat_pitch_deg_per_m": 0.0
+   },
+   "min_clearance_mm": -0.5,
+   "min_clearance_obj": "tray_floor",
+   "max_ik_pos_err_mm": 0.1,
+   "max_ik_rot_err_deg": 0.01,
+   "max_joint_step_rad": 0.058,
+   "end_hands_out": false,
+   "steps": 22,
+   "wall_s": 0.2
+  },
+  {
+   "strategy": "down+finger_axis",
+   "feasible": false,
+   "reason": "refused: right arm joint jump 0.067 rad in finger_axis at 136 mm",
+   "params": {
+    "dh_m": 0.0,
+    "dists_m": [
+     0.012,
+     0.25
+    ],
+    "squat_dx_per_m": 0.0,
+    "squat_pitch_deg_per_m": 0.0
+   },
+   "min_clearance_mm": -0.5,
+   "min_clearance_obj": "tray_floor",
+   "max_ik_pos_err_mm": 0.1,
+   "max_ik_rot_err_deg": 0.96,
+   "max_joint_step_rad": 0.067,
+   "end_hands_out": false,
+   "steps": 73,
+   "wall_s": 0.6
+  },
+  {
+   "strategy": "down+down",
+   "feasible": false,
+   "reason": "refused: right arm joint jump 0.052 rad in down at 8 mm",
+   "params": {
+    "dh_m": 0.0,
+    "dists_m": [
+     0.02,
+     0.02
+    ],
+    "squat_dx_per_m": 0.0,
+    "squat_pitch_deg_per_m": 0.0
+   },
+   "min_clearance_mm": -0.5,
+   "min_clearance_obj": "tray_floor",
+   "max_ik_pos_err_mm": 0.1,
+   "max_ik_rot_err_deg": 0.01,
+   "max_joint_step_rad": 0.052,
+   "end_hands_out": false,
+   "steps": 13,
+   "wall_s": 0.1
+  },
+  {
+   "strategy": "squat",
+   "feasible": false,
+   "reason": "refused: hands are still under/inside the tray footprint",
+   "params": {
+    "dh_m": -0.02,
+    "dists_m": [],
+    "squat_dx_per_m": 0.0,
+    "squat_pitch_deg_per_m": 0.0
+   },
+   "min_clearance_mm": -0.5,
+   "min_clearance_obj": "tray_floor",
+   "max_ik_pos_err_mm": 0.0,
+   "max_ik_rot_err_deg": 0.0,
+   "max_joint_step_rad": 0.0,
+   "end_hands_out": false,
+   "steps": 10,
+   "wall_s": 0.1
+  },
+  {
+   "strategy": "squat",
+   "feasible": false,
+   "reason": "refused: hands are still under/inside the tray footprint",
+   "params": {
+    "dh_m": -0.03,
+    "dists_m": [],
+    "squat_dx_per_m": 0.0,
+    "squat_pitch_deg_per_m": 0.0
+   },
+   "min_clearance_mm": -0.5,
+   "min_clearance_obj": "tray_floor",
+   "max_ik_pos_err_mm": 0.0,
+   "max_ik_rot_err_deg": 0.0,
+   "max_joint_step_rad": 0.0,
+   "end_hands_out": false,
+   "steps": 15,
+   "wall_s": 0.1
+  },
+  {
+   "strategy": "squat",
+   "feasible": true,
+   "reason": "feasible",
+   "params": {
+    "dh_m": -0.035,
+    "dists_m": [],
+    "squat_dx_per_m": 0.0,
+    "squat_pitch_deg_per_m": 0.0,
+    "retreat_m": 0.3
+   },
+   "min_clearance_mm": -0.5,
+   "min_clearance_obj": "tray_floor",
+   "max_ik_pos_err_mm": 0.0,
+   "max_ik_rot_err_deg": 0.0,
+   "max_joint_step_rad": 0.0,
+   "end_hands_out": true,
+   "steps": 18,
+   "wall_s": 0.6
+  },
+  {
+   "strategy": "squat",
+   "feasible": true,
+   "reason": "feasible",
+   "params": {
+    "dh_m": -0.04,
+    "dists_m": [],
+    "squat_dx_per_m": 0.0,
+    "squat_pitch_deg_per_m": 0.0,
+    "retreat_m": 0.3
+   },
+   "min_clearance_mm": -0.5,
+   "min_clearance_obj": "tray_floor",
+   "max_ik_pos_err_mm": 0.0,
+   "max_ik_rot_err_deg": 0.0,
+   "max_joint_step_rad": 0.0,
+   "end_hands_out": true,
+   "steps": 20,
+   "wall_s": 0.6
+  },
+  {
+   "strategy": "squat",
+   "feasible": true,
+   "reason": "feasible",
+   "params": {
+    "dh_m": -0.05,
+    "dists_m": [],
+    "squat_dx_per_m": 0.0,
+    "squat_pitch_deg_per_m": 0.0,
+    "retreat_m": 0.3
+   },
+   "min_clearance_mm": -0.5,
+   "min_clearance_obj": "tray_floor",
+   "max_ik_pos_err_mm": 0.0,
+   "max_ik_rot_err_deg": 0.0,
+   "max_joint_step_rad": 0.0,
+   "end_hands_out": true,
+   "steps": 25,
+   "wall_s": 0.6
+  },
+  {
+   "strategy": "squat",
+   "feasible": true,
+   "reason": "feasible",
+   "params": {
+    "dh_m": -0.06,
+    "dists_m": [],
+    "squat_dx_per_m": 0.0,
+    "squat_pitch_deg_per_m": 0.0,
+    "retreat_m": 0.3
+   },
+   "min_clearance_mm": -0.5,
+   "min_clearance_obj": "tray_floor",
+   "max_ik_pos_err_mm": 0.0,
+   "max_ik_rot_err_deg": 0.0,
+   "max_joint_step_rad": 0.0,
+   "end_hands_out": true,
+   "steps": 30,
+   "wall_s": 0.7
+  },
+  {
+   "strategy": "squat",
+   "feasible": true,
+   "reason": "feasible",
+   "params": {
+    "dh_m": -0.08,
+    "dists_m": [],
+    "squat_dx_per_m": 0.0,
+    "squat_pitch_deg_per_m": 0.0,
+    "retreat_m": 0.3
+   },
+   "min_clearance_mm": -0.5,
+   "min_clearance_obj": "tray_floor",
+   "max_ik_pos_err_mm": 0.0,
+   "max_ik_rot_err_deg": 0.0,
+   "max_joint_step_rad": 0.0,
+   "end_hands_out": true,
+   "steps": 40,
+   "wall_s": 0.7
+  },
+  {
+   "strategy": "squat+back",
+   "feasible": false,
+   "reason": "refused: hands are still under/inside the tray footprint",
+   "params": {
+    "dh_m": -0.01,
+    "dists_m": [
+     0.22
+    ],
+    "squat_dx_per_m": 0.0,
+    "squat_pitch_deg_per_m": 0.0
+   },
+   "min_clearance_mm": -0.5,
+   "min_clearance_obj": "tray_floor",
+   "max_ik_pos_err_mm": 0.0,
+   "max_ik_rot_err_deg": 0.0,
+   "max_joint_step_rad": 0.011,
+   "end_hands_out": false,
+   "steps": 115,
+   "wall_s": 0.8
+  },
+  {
+   "strategy": "squat+back",
+   "feasible": false,
+   "reason": "refused: hands are still under/inside the tray footprint",
+   "params": {
+    "dh_m": -0.02,
+    "dists_m": [
+     0.22
+    ],
+    "squat_dx_per_m": 0.0,
+    "squat_pitch_deg_per_m": 0.0
+   },
+   "min_clearance_mm": -0.5,
+   "min_clearance_obj": "tray_floor",
+   "max_ik_pos_err_mm": 0.0,
+   "max_ik_rot_err_deg": 0.0,
+   "max_joint_step_rad": 0.011,
+   "end_hands_out": false,
+   "steps": 120,
+   "wall_s": 0.8
+  },
+  {
+   "strategy": "squat+back",
+   "feasible": true,
+   "reason": "feasible",
+   "params": {
+    "dh_m": -0.01,
+    "dists_m": [
+     0.25
+    ],
+    "squat_dx_per_m": 0.0,
+    "squat_pitch_deg_per_m": 0.0,
+    "retreat_m": 0.3
+   },
+   "min_clearance_mm": -0.5,
+   "min_clearance_obj": "tray_floor",
+   "max_ik_pos_err_mm": 0.0,
+   "max_ik_rot_err_deg": 0.0,
+   "max_joint_step_rad": 0.011,
+   "end_hands_out": true,
+   "steps": 130,
+   "wall_s": 1.4
+  },
+  {
+   "strategy": "squat+back",
+   "feasible": true,
+   "reason": "feasible",
+   "params": {
+    "dh_m": -0.02,
+    "dists_m": [
+     0.25
+    ],
+    "squat_dx_per_m": 0.0,
+    "squat_pitch_deg_per_m": 0.0,
+    "retreat_m": 0.3
+   },
+   "min_clearance_mm": -0.5,
+   "min_clearance_obj": "tray_floor",
+   "max_ik_pos_err_mm": 0.0,
+   "max_ik_rot_err_deg": 0.0,
+   "max_joint_step_rad": 0.011,
+   "end_hands_out": true,
+   "steps": 135,
+   "wall_s": 1.4
+  },
+  {
+   "strategy": "squat+outboard",
+   "feasible": false,
+   "reason": "refused: right arm joint jump 0.057 rad in outboard at 50 mm",
+   "params": {
+    "dh_m": -0.015,
+    "dists_m": [
+     0.12
+    ],
+    "squat_dx_per_m": 0.0,
+    "squat_pitch_deg_per_m": 0.0
+   },
+   "min_clearance_mm": -0.5,
+   "min_clearance_obj": "tray_floor",
+   "max_ik_pos_err_mm": 0.1,
+   "max_ik_rot_err_deg": 0.0,
+   "max_joint_step_rad": 0.057,
+   "end_hands_out": false,
+   "steps": 32,
+   "wall_s": 0.2
+  },
+  {
+   "strategy": "squat+finger_axis",
+   "feasible": false,
+   "reason": "refused: right arm joint jump 0.078 rad in finger_axis at 154 mm",
+   "params": {
+    "dh_m": -0.015,
+    "dists_m": [
+     0.25
+    ],
+    "squat_dx_per_m": 0.0,
+    "squat_pitch_deg_per_m": 0.0
+   },
+   "min_clearance_mm": -0.5,
+   "min_clearance_obj": "tray_floor",
+   "max_ik_pos_err_mm": 0.1,
+   "max_ik_rot_err_deg": 0.98,
+   "max_joint_step_rad": 0.078,
+   "end_hands_out": false,
+   "steps": 84,
+   "wall_s": 0.6
+  },
+  {
+   "strategy": "squat",
+   "feasible": true,
+   "reason": "feasible",
+   "params": {
+    "dh_m": -0.05,
+    "dists_m": [],
+    "squat_dx_per_m": -0.3,
+    "squat_pitch_deg_per_m": -60.0,
+    "retreat_m": 0.3
+   },
+   "min_clearance_mm": -0.5,
+   "min_clearance_obj": "tray_floor",
+   "max_ik_pos_err_mm": 0.0,
+   "max_ik_rot_err_deg": 0.0,
+   "max_joint_step_rad": 0.0,
+   "end_hands_out": true,
+   "steps": 25
+  },
+  {
+   "strategy": "squat",
+   "feasible": true,
+   "reason": "feasible",
+   "params": {
+    "dh_m": -0.05,
+    "dists_m": [],
+    "squat_dx_per_m": -0.3,
+    "squat_pitch_deg_per_m": 60.0,
+    "retreat_m": 0.3
+   },
+   "min_clearance_mm": -0.5,
+   "min_clearance_obj": "tray_floor",
+   "max_ik_pos_err_mm": 0.0,
+   "max_ik_rot_err_deg": 0.0,
+   "max_joint_step_rad": 0.0,
+   "end_hands_out": true,
+   "steps": 25
+  },
+  {
+   "strategy": "squat",
+   "feasible": true,
+   "reason": "feasible",
+   "params": {
+    "dh_m": -0.05,
+    "dists_m": [],
+    "squat_dx_per_m": 0.3,
+    "squat_pitch_deg_per_m": -60.0,
+    "retreat_m": 0.3
+   },
+   "min_clearance_mm": -0.5,
+   "min_clearance_obj": "tray_floor",
+   "max_ik_pos_err_mm": 0.0,
+   "max_ik_rot_err_deg": 0.0,
+   "max_joint_step_rad": 0.0,
+   "end_hands_out": true,
+   "steps": 25
+  },
+  {
+   "strategy": "squat",
+   "feasible": true,
+   "reason": "feasible",
+   "params": {
+    "dh_m": -0.05,
+    "dists_m": [],
+    "squat_dx_per_m": 0.3,
+    "squat_pitch_deg_per_m": 60.0,
+    "retreat_m": 0.3
+   },
+   "min_clearance_mm": -0.5,
+   "min_clearance_obj": "tray_floor",
+   "max_ik_pos_err_mm": 0.0,
+   "max_ik_rot_err_deg": 0.0,
+   "max_joint_step_rad": 0.0,
+   "end_hands_out": true,
+   "steps": 25
+  }
+ ]
+}

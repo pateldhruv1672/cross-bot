@@ -71,6 +71,12 @@ p.add_argument("--release-check", action="store_true",
                help="place: unload the preload, then try reachable retreat poses until tray.hands_clear passes (contact "
                     "force <= 0.5 N per hand and every hand point below/outboard of the tray); step back only then, and "
                     "stop if a hand touches (> 1 N) or the tray moves (> 5 mm) while stepping back")
+p.add_argument("--release-squat", type=float, default=0.0,
+               help="with --release-check: after unloading, lower the GR00T pelvis height by this much (m, e.g. 0.065) at "
+                    "<= 0.05 m/s with the arms held, so the hands drop away from the tray floor (release_plan.py analysis "
+                    "of dev24); abort to hold on contact after 10 mm, pelvis drift > 10 mm, torso pitch change > 3 deg or "
+                    "tray motion > 2 mm; step back at the lowered height only if release_plan.release_clear AND "
+                    "tray.hands_clear pass on the measured state; rise after the retreat. 0 = off")
 p.add_argument("--payload-ab", action="store_true",
                help="A/B: every seed twice, once with rigid_half + centre (dev22 model) and once with --payload-split/--payload-com")
 p.add_argument("--place-d", type=float, default=0.5, help="place: destination stand this far beyond the pick stand (m)")
@@ -95,6 +101,7 @@ sys.path.insert(0, REPO)
 from crossbot.robots.g1 import model as M  # noqa: E402
 from crossbot.robots.g1 import wbc as W  # noqa: E402
 from crossbot.robots.g1 import tray as TR  # noqa: E402
+from crossbot.robots.g1 import release_plan as RP  # noqa: E402
 from crossbot.robots.g1.ik import quat_xyzw_to_matrix, rot_log  # noqa: E402
 
 TRAY = TR.FLAT_TRAY if args.tray == "flat" else TR.TraySpec()
@@ -812,7 +819,7 @@ def control(e, t):
                                      "settle_shift_mm": e.get("settle_shift_mm"), "basis": "predicted settled tray (measured + carry filter lag)"}
             e["phase"], e["t_ph"] = "p_settle", t
             cmd = W.BaseCommand()
-    elif e["phase"] in ("p_settle", "p_lower", "p_release", "p_unload", "p_out", "p_retreat", "p_stand"):
+    elif e["phase"] in ("p_settle", "p_lower", "p_release", "p_unload", "p_squat", "p_out", "p_retreat", "p_stand"):
         ph = e["phase"]; tp = t - e["t_ph"]
         cmd = W.BaseCommand(); up = W.UpperBodyCommand("carry") if ph == "p_settle" else up
         if ph == "p_settle" and tp >= 1.5:
@@ -886,7 +893,53 @@ def control(e, t):
                         e["q_unload"][s_], _ = ctrl.ik[s_].solve(Tw, q0=np.asarray(wp["grasp"][s_], float), iters=400)
                 a_ = min(1.0, tp / 1.0); qs = {s_: (1 - a_) * wp["grasp"][s_] + a_ * e["q_unload"][s_] for s_ in wp["grasp"]}
                 if tp >= 1.0:
-                    e["q_from"] = e["q_unload"]; e["phase"], e["t_ph"] = "p_out", t
+                    e["q_from"] = e["q_unload"]
+                    if args.release_squat > 0:
+                        Tw_ = T_w_torso
+                        e["squat0"] = {"pelvis_xy": tr[:2].copy(), "torso_pitch": float(np.arcsin(-Tw_[2, 0])), "tray": T_tray[:3, 3].copy()}
+                        e["phase"], e["t_ph"] = "p_squat", t
+                    else:
+                        e["phase"], e["t_ph"] = "p_out", t
+            elif ph == "p_squat":
+                # arms held at the unloaded joint targets; only the GR00T pelvis height changes (0.05 m/s)
+                qs = e["q_unload"]
+                H0 = 0.74; depth = min(args.release_squat, 0.05 * tp); e["h_cmd"] = H0 - depth
+                cmd = W.BaseCommand(height=e["h_cmd"])
+                s0 = e["squat0"]
+                drift = float(np.linalg.norm(tr[:2] - s0["pelvis_xy"]))
+                dpitch = float(np.degrees(abs(np.arcsin(-T_w_torso[2, 0]) - s0["torso_pitch"])))
+                tmove = float(np.linalg.norm(T_tray[:3, 3] - s0["tray"]))
+                lc = e.get("last_contact") or {}
+                fmax = max([float(np.linalg.norm(lc[s_])) for s_ in lc] or [float("inf")])
+                e.setdefault("squat_log", []).append([round(t, 2), round(depth * 1000, 1), round(float(tr[2]), 4), round(drift * 1000, 1),
+                                                      round(dpitch, 2), round(tmove * 1000, 1), round(fmax, 2)])
+                why_ = None
+                if drift > 0.010: why_ = f"pelvis drift {drift * 1000:.1f} mm"
+                elif dpitch > 3.0: why_ = f"torso pitch change {dpitch:.1f} deg"
+                elif tmove > 0.002: why_ = f"tray moved {tmove * 1000:.1f} mm"
+                elif depth >= 0.010 and fmax > 0.5: why_ = f"hand contact {fmax:.2f} N after {depth * 1000:.0f} mm"
+                if why_:
+                    e["retreat_blocked"] = "squat aborted: " + why_; e["h_hold"] = e["h_cmd"]; e["phase"] = "retreat_blocked"
+                    print("SQUAT_ABORT", e["k"], why_, flush=True)
+                elif tp >= args.release_squat / 0.05 + 1.0:
+                    # measured-state release decision: planner clearance + base sweep, and the unchanged contact check
+                    hn_ = [n for n in e["dof"] if any(f_ in n for f_ in ("thumb", "index", "middle", "ring", "pinky"))]
+                    qm = npy(e["art"].get_dof_positions())[0]
+                    ctx_ = RP.ReleaseContext(T_torso_tray=T_torso_tray_meas,
+                                             q_arm={s_: [float(qm[e["dof"][n]]) for n in M.ARM_JOINTS[s_]] for s_ in ("left", "right")},
+                                             hand_q={n: float(qm[e["dof"][n]]) for n in hn_}, pelvis_height=float(tr[2]), tray=TRAY,
+                                             tray_vs_dest_xy=tuple((np.linalg.inv(e["dest"]["T_world_tray"]) @ T_tray)[:2, 3]),
+                                             provenance={"T_torso_tray": "privileged sim", "q_arm": "measured", "hand_q": "measured",
+                                                         "stand": "privileged layout"})
+                    ok1, why1 = RP.release_clear(ctx_, ctx_.q_arm, T_torso_tray_meas)
+                    ok2, why2 = TR.hands_clear(T_tw, lc, TRAY)
+                    e["release_log"].append({"squat_mm": round(depth * 1000, 1), "release_clear": [ok1, why1], "hands_clear": [ok2, why2], "t": round(t, 2)})
+                    print("SQUAT_RELEASE_CHECK", e["k"], ok1, why1, ok2, why2, flush=True)
+                    if ok1 and ok2:
+                        e["q_retreat"] = e["q_unload"]; e["h_low"] = e["h_cmd"]; e["tray_at_retreat"] = T_tray.copy()
+                        e["phase"], e["t_ph"] = "p_retreat", t
+                    else:
+                        e["retreat_blocked"] = f"after squat: {why1 if not ok1 else why2}"; e["h_hold"] = e["h_cmd"]; e["phase"] = "retreat_blocked"
             elif ph == "p_out":
                 if args.release_check:
                     if e["cand_i"] >= len(e["cands"]):
@@ -910,14 +963,14 @@ def control(e, t):
                     if tp >= T_IN:
                         e["phase"], e["t_ph"] = "p_retreat", t
             elif ph == "p_retreat":
-                qs = e.get("q_retreat", wp["pre"]); cmd = W.BaseCommand(-0.12, 0.0, 0.0)
+                qs = e.get("q_retreat", wp["pre"]); cmd = W.BaseCommand(-0.12, 0.0, 0.0, height=e.get("h_low"))
                 if args.release_check:
                     # never keep stepping back while touching the tray or dragging it
                     lc = e.get("last_contact") or {}
                     fmax = max([float(np.linalg.norm(lc[s_])) for s_ in lc] or [float("inf")])
                     moved = float(np.linalg.norm(T_tray[:2, 3] - e["tray_at_retreat"][:2, 3]))
                     if fmax > 1.0 or moved > 0.005:
-                        cmd = W.BaseCommand()
+                        cmd = W.BaseCommand(height=e.get("h_low")); e["h_hold"] = e.get("h_low")
                         e["retreat_stopped"] = {"t": round(t, 2), "force_N": round(fmax, 2), "tray_moved_mm": round(1000 * moved, 1)}
                         e["phase"] = "retreat_stopped"
                         print("RETREAT_STOPPED", e["k"], e["retreat_stopped"], flush=True)
@@ -925,13 +978,15 @@ def control(e, t):
                     e["phase"], e["t_ph"] = "p_stand", t
             else:
                 qs = e.get("q_retreat", wp["pre"])
+                if e.get("h_low") is not None:          # rise back to the default height after the retreat
+                    cmd = W.BaseCommand(height=e["h_low"] + (0.74 - e["h_low"]) * min(1.0, tp / 2.0))
                 if tp >= 3.0:
                     e["phase"] = "placed_done"
             joints = {n: float(v) for s_ in ("left", "right") for n, v in zip(M.ARM_JOINTS[s_], qs[s_])}
             up = W.UpperBodyCommand("joint", joints=joints, payload=pay)
     if e["phase"] in ("retreat_blocked", "retreat_stopped"):
-        # terminal: stand still, arms where they are; the tray is never dragged (evaluation outcome, not success)
-        cmd = W.BaseCommand()
+        # terminal: stand still, arms where they are, height held (never stand up with the hands under the tray)
+        cmd = W.BaseCommand(height=e.get("h_hold"))
         if e.get("t_term") is None:
             e["t_term"] = t
         if t - e["t_term"] >= 2.0:
@@ -1059,7 +1114,7 @@ def log(e, t, tr, R, lt, T_tray, cmd, out):
                 e["last_contact"] = {"left": M_[:k_].sum(0), "right": M_[k_:].sum(0)}
             except Exception as ex:  # noqa: BLE001
                 e["contact_err"] = f"contact read: {ex}"; e["cv"] = None
-    if e["phase"] in ("carry", "end", "p_settle", "p_lower", "p_release", "p_unload", "p_out", "p_retreat", "p_stand", "placed_done",
+    if e["phase"] in ("carry", "end", "p_settle", "p_lower", "p_release", "p_unload", "p_squat", "p_out", "p_retreat", "p_stand", "placed_done",
                       "retreat_blocked", "retreat_stopped"):
         cups = []
         for v, c0 in zip(e["cup_v"], e["cup0"]):
@@ -1333,7 +1388,7 @@ def metrics(e):
 def place_metrics(e):
     """Final state after release + retreat, against the destination fixture (privileged evaluation)."""
     fin_ph = e.get("phase_final") or e["phase"]
-    rel_info = {"release_log": e.get("release_log"), "retreat_blocked": e.get("retreat_blocked"),
+    rel_info = {"release_log": e.get("release_log"), "retreat_blocked": e.get("retreat_blocked"), "squat_log": e.get("squat_log"),
                 "retreat_stopped": e.get("retreat_stopped"), "lift_trim": e.get("lift_trim"), "final_phase": fin_ph}
     if e["phase"] not in ("placed_done", "p_stand", "p_retreat"):
         return {"done": False, "phase": e["phase"], **rel_info}

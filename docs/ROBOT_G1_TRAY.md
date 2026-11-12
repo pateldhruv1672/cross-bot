@@ -519,3 +519,122 @@ Not claimed or still open:
 - spill is a quasi-static proxy;
 - no hardware;
 - place completion is 0/3.
+
+
+## Release reachability after dev24 (2026-11-12, local analysis; no new simulation)
+
+**Question.** Can the robot take its hands out from under the placed tray at the existing stand, without moving the stand
+or the destination? dev24 placed the tray, then blocked the retreat on all three seeds.
+
+**Method.**
+- [`release_plan.py`](../crossbot/robots/g1/release_plan.py) checks a whole withdrawal motion, not just its end pose.
+  - Hand and forearm collision points come from the Revo2 / G1 collision meshes
+    ([`data/hand_collision_points.npz`](../crossbot/robots/g1/data/README.md), derived, BSD-3), placed by URDF
+    forward kinematics of the arm and hand joints.
+  - The tray (floor and walls) and the stand (top slab, pillar, floor) are boxes.
+  - Every 2 mm step is checked:
+    - arm IK at most 2 mm / 2° error, joint jump at most 0.05 rad per step;
+    - clearance of every point at least 3 mm, except while separating from the initial contact: there the clearance
+      must grow every step, so sliding along the floor in contact (dragging) is refused;
+    - at the end, every hand point is 30 mm below the floor or 20 mm outside the tray footprint, and a 0.30 m straight
+      base retreat keeps 3 mm from the tray and the stand along the whole sweep.
+- **Input state:** the recorded dev24 seed-0 episode at the end of the preload unload (step 229).
+  - Torso pose from the pelvis pose, IMU orientation and waist joints; arm and hand joints as measured. Tray rotation
+    from its recorded up-vector plus the wrist baseline; tray position is privileged sim state.
+  - The reconstruction reproduces the recorded wrist-in-tray positions within 0.3 mm.
+  - At grasp and at release the mesh points touch the tray floor (−0.1 to −0.6 mm), consistent with the physical
+    contact; after the dev24 "unload" the hands were still in contact.
+- **Seeds 1 and 2:** they have no episode, so the seed-0 joints are used with the tray shifted to their recorded
+  wrist-in-tray positions. These results are labelled approximate.
+
+![release reachability](assets/g1_tray/release_reachability/release_reach.png)
+
+The figure shows the recorded seed-0 state in two views, across the tray (y–z) and forward (x–z):
+- tray floor and walls in brown, stand slab in teal (|y| < 0.10);
+- red: the hands after the dev24 unload, touching the floor underside at |y| 0.13–0.30;
+- orange: the arm-only straight-down move, stopped at 29 mm by the right-arm IK;
+- blue: after a 65 mm pelvis squat with the arms still. The hands sit 65–115 mm under the floor, 30 mm outboard of the
+  slab edge; only forearm points outside the footprint rise above the −30 mm line.
+
+**Results** ([strategy_sweep_s0.json](assets/g1_tray/release_reachability/strategy_sweep_s0.json),
+[per_seed_squat.json](assets/g1_tray/release_reachability/per_seed_squat.json)):
+
+| withdrawal (seed 0, recorded state) | result |
+|---|---|
+| arm only, straight down 60 mm | refused at 28 mm: right-arm IK joint jump (near a wrist singularity: smallest Jacobian singular value 0.015–0.06) |
+| arm only, back / outboard / reverse finger axis | refused at the first step: the hands start in contact, so this is sliding along the floor (drag) |
+| arm 12 mm down, then back 250 mm / outboard / finger axis | refused: right-arm joint jump at 244 mm / 34 mm / 136 mm (back: right wrist yaw at its limit, margin 0.00 rad) |
+| **pelvis squat, arms held, 35-80 mm** | **feasible from 35 mm**; 20-30 mm refused (hands still above −30 mm under the footprint); base retreat sweep clear |
+| squat 10-20 mm, then arm back 250 mm | feasible (220 mm leaves fingertips 1 mm short of the footprint margin) |
+| squat 50 mm with ±15 mm forward drift and ±3° torso pitch | feasible on seed 0 |
+
+Per seed:
+- **Minimum squat:** 35 mm (seed 0), 60 mm (seed 1, approximate; limited by four right-hand points 18-20 mm outside the
+  tray corner, inside the conservative 20 mm margin), 30 mm (seed 2, approximate).
+- **75 mm squat:** feasible on all three seeds. On the worst seed (1) it tolerates up to 10 mm forward torso drift and ±3°
+  pitch during the squat; 85 mm tolerates 20 mm.
+- **Load transfer:** with the hands gone, the tray's centre of mass (layout payload, privileged) is 48.5 / 54.5 / 64.5 mm
+  inside the stand slab, limited by x. It cannot tip.
+- **Static balance at the release posture:** the CoM is 72 mm inside the support polygon (measured joints, URDF masses
+  including the hands, 4 contact spheres per foot; no tray load). The squat posture itself is chosen by GR00T and is not
+  predicted here.
+
+**What needs which input:**
+
+| input | here | deployable source |
+|---|---|---|
+| arm and hand joints | measured (encoders) | same |
+| pelvis height, torso pitch, pelvis drift | sim root state (stand-in) | robot state estimate (IMU + leg kinematics) |
+| hand-tray contact force | PhysX contact view (privileged) | Revo2 force/current sensing (not validated) |
+| tray pose in the torso frame | privileged sim pose | head-camera tray estimate; occlusion by the hands at release not validated |
+| stand geometry, tray-vs-destination offset, payload CoM | privileged layout | perception of the stand and cups, or a surveyed map |
+| GR00T height response (straight vertical drop) | **assumption** | must be measured (dev25) |
+
+**Proposed release trajectory (one).** Implemented behind `--release-squat`, compiled and unit-tested, **not run**.
+1. Lower onto the stand, release the thumbs and unload the preload, all as in dev24.
+2. Hold the arm joint targets and command the GR00T pelvis height from 0.74 to **0.665 m (75 mm)** at 0.05 m/s. The hands
+   drop straight away from the floor; no arm IK is needed.
+3. Abort to a held posture at the current height on any of:
+   - hand contact above 0.5 N after 10 mm of descent;
+   - pelvis drift over 10 mm;
+   - torso pitch change over 3°;
+   - tray motion over 2 mm.
+4. After 1 s of settling, decide on the measured state: `release_plan.release_clear` (hands out, plus the 0.30 m base
+   sweep) AND the unchanged `tray.hands_clear` contact check.
+5. Step back 0.30 m at the lowered height with the existing retreat guards (stop on more than 1 N or 5 mm tray motion),
+   then rise to 0.74 m.
+6. On any failure, hold at the current height and never stand up with the hands under the tray.
+
+**Bounded next experiment (dev25; needs the slot and approval).**
+- **Run:** dev24's command plus `--release-squat 0.075` (and `--max-sim 80`). Corrected model, seeds 0-2, dev22 cups.
+  One batch, no reruns.
+- **Pre-registered acceptance per seed:**
+  - R1: pelvis within 10 mm of 0.665 m at squat end + 1 s, drift at most 10 mm, pitch change at most 3°, no fall or step.
+  - R2: hand contact at most 0.5 N per hand from 10 mm of descent on; tray moves at most 2 mm during the squat.
+  - R3: `release_clear` and `hands_clear` pass on the measured state.
+  - R4: 0.30 m retreat without a stop; tray moves at most 2 mm from release to the end.
+  - R5: final |dx| and |dy| at most 20 mm, tilt at most 2°, 4/4 cups upright.
+  - R6: carry spill below 1.
+- **Reported separately:** release success (R1-R4) and full-task success (R1-R6).
+- **Seed 2:** its 24.5 mm placement miss (dev24) is a **separate unresolved criterion**. This experiment does not change
+  placement, so seed 2 may pass the release and still fail the task.
+
+**Tests:** `tests/test_release_plan.py` (12 cases).
+- The synthetic grasp state shows a feasible 65 mm squat that ends clear.
+- Explicit refusals:
+  - squat too shallow;
+  - height outside the GR00T range, and dh ≥ 0;
+  - a stand reaching under the hands;
+  - sliding in contact;
+  - start penetration;
+  - unreachable arm motion;
+  - missing measurements, unknown strategy, missing distance;
+  - tray CoM outside the slab.
+
+**Limits.**
+- Collision geometry is point-sampled (2.5 mm); contact is a 3 mm clearance rule, not physics.
+- The tray-vs-stand yaw difference is neglected.
+- Seeds 1-2 are approximate states.
+- The squat assumes the torso moves straight down; drift tolerance is computed, not measured.
+- GR00T balance during the squat is unverified until dev25.
+- The stand is unchanged.
