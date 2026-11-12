@@ -266,6 +266,9 @@ TRAY_X, TRAY_TORSO_Z = 0.30, 0.02   # grasp-time tray centre in torso_link (offl
 # G1 walks up to it (approach phase) and stops when the MEASURED tray centre is at TRAY_X in its torso frame.
 TRAY_SPAWN_X = 0.60
 BRANCH_MAX_SHOULDER_YAW = 0.8
+# staged pre-grasp (outboard, below) options tried in order per arm until the pre, grasp and dense path stay on the
+# low-yaw branch within 2 mm (training seeds 0,1,18,23: the left could not reach 20 mm out / 18 mm down there)
+STAGED_OPTIONS = [(0.020, args.staged_down), (0.015, 0.015), (0.010, 0.015), (0.010, 0.012)]
 GRASP_ENV = None if args.no_grasp_check else json.load(open(os.path.abspath(args.grasp_envelope)))
 PRE_OUT, PRE_DOWN = 0.02, 0.035   # pre-grasp: hands outboard and below the tray floor, thumbs open
 APPROACH_V, APPROACH_A, T_APPROACH_MAX, T_STOP = 0.3, 0.3, 12.0, 2.0
@@ -663,24 +666,28 @@ def plan_grasp(e, T_tt, ctrl, staged=False):
             # good-branch seed (training seeds, staged insertion: shoulder yaw ~0.1, wrist roll ~-1.5 rad on the left)
             seeds.append(np.array([-0.28, 0.57 * sy, 0.0 * sy, 1.24, -1.13 * sy, 0.73, -1.31 * sy]))
         cands = []
-        for q0 in seeds:
+        for q0, pre in ([(q0_, pre) for q0_ in seeds] if not staged else
+                        [(q0_, np.array([0.0, o_, -d_])) for (o_, d_) in STAGED_OPTIONS for q0_ in seeds]):
             qg, ig = ik.solve(pose(press, 0.0), q0=np.asarray(q0, float), iters=400)
             qp, ip = ik.solve(pose(pre, 0.0), q0=qg, iters=400)
             ql, il = ik.solve(pose(press, LIFT), q0=qg, iters=400)
             sc = ig["pos_err"] + ip["pos_err"] + il["pos_err"] + 0.05 * (ig.get("rot_err", 0) + il.get("rot_err", 0))
-            cands.append((sc, qp, qg, ql, (ip["pos_err"], ig["pos_err"], il["pos_err"])))
-        cands.sort(key=lambda c_: c_[0])
+            cands.append((sc, qp, qg, ql, (ip["pos_err"], ig["pos_err"], il["pos_err"]), pre.copy()))
+        if not staged:
+            cands.sort(key=lambda c_: c_[0])      # staged: keep STAGED_OPTIONS order (nominal first), then score
         best, path_best = cands[0], None
         if staged:
             # staged insertion: keep the low-shoulder-yaw branch on the pre, the grasp AND every point of the dense IK
             # chain (training seeds: the |yaw| > 1.1 rad branch leaves the left hand 15 mm high at the pre-grasp under a
             # 2.3 deg waist roll and ends 10 mm outboard); the path must be reachable within 2 mm
             best = None
-            for c_ in cands:
+            n_s = len(seeds)
+            ordered = [c_ for i_ in range(0, len(cands), n_s) for c_ in sorted(cands[i_:i_ + n_s], key=lambda c_: c_[0])]
+            for c_ in ordered:
                 if max(abs(float(c_[1][2])), abs(float(c_[2][2]))) > BRANCH_MAX_SHOULDER_YAW or c_[4][0] > 0.002:
                     continue
                 qc = c_[1].copy(); path = []; perr = []
-                for off_ in TR.staged_insertion_offsets(PRE_OUT, args.staged_down, args.preload, n=10):
+                for off_ in TR.staged_insertion_offsets(c_[5][1], -c_[5][2], args.preload, n=10):
                     qc, ic = ik.solve(pose(off_, 0.0), q0=qc, iters=200)
                     path.append(qc.copy()); perr.append(ic["pos_err"])
                 if max(perr) <= 0.002 and max(abs(float(q_[2])) for q_ in path) <= BRANCH_MAX_SHOULDER_YAW:
@@ -690,16 +697,18 @@ def plan_grasp(e, T_tt, ctrl, staged=False):
                 # no candidate satisfies the branch / reach rules: plan the best one anyway and let the always-on
                 # pre-lift grasp check decide (it refuses a bad grasp); recorded as a planning fallback
                 e["plan_branch_fallback"] = e.get("plan_branch_fallback", []) + [s_]
-                best = cands[0]; qc = best[1].copy(); path = []; perr = []
-                for off_ in TR.staged_insertion_offsets(PRE_OUT, args.staged_down, args.preload, n=10):
+                best = min(cands, key=lambda c_: c_[0]); qc = best[1].copy(); path = []; perr = []
+                for off_ in TR.staged_insertion_offsets(best[5][1], -best[5][2], args.preload, n=10):
                     qc, ic = ik.solve(pose(off_, 0.0), q0=qc, iters=200)
                     path.append(qc.copy()); perr.append(ic["pos_err"])
                 path_best = (path, perr)
-        _, out["pre"][s_], out["grasp"][s_], out["lift"][s_], errs[s_] = best
+        _, out["pre"][s_], out["grasp"][s_], out["lift"][s_], errs[s_], pre_used = best
+        out.setdefault("pre_offset_mm", {})[s_] = [round(1000 * float(v_), 1) for v_ in pre_used]
         if staged:
             out["in_path"][s_] = path_best[0]; out["in_path_err_mm"][s_] = round(1000 * max(path_best[1]), 2)
             out["grasp"][s_] = path_best[0][-1]
-    print("PLAN", e["k"], {k: [round(x * 1000, 1) for x in v] for k, v in errs.items()}, "in_path_err_mm", out["in_path_err_mm"], flush=True)
+    print("PLAN", e["k"], {k: [round(x * 1000, 1) for x in v] for k, v in errs.items()}, "in_path_err_mm", out["in_path_err_mm"],
+          "pre_offset_mm", out.get("pre_offset_mm"), flush=True)
     return out
 
 

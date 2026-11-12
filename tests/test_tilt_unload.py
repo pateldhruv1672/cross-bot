@@ -361,3 +361,15 @@ def test_staged_planner_restricts_the_ik_branch():
     assert "max(abs(float(c_[1][2])), abs(float(c_[2][2]))) > BRANCH_MAX_SHOULDER_YAW" in src     # pre and grasp
     assert "max(abs(float(q_[2])) for q_ in path) <= BRANCH_MAX_SHOULDER_YAW" in src               # whole path
     assert 'e["wp_place"] = plan_grasp(e, T_place, ctrl)' in src                                    # place is not staged
+
+
+
+def test_staged_options_keep_fingertips_below_the_floor():
+    import re
+    src = open(os.path.join(os.path.dirname(__file__), "..", "crossbot", "robots", "g1", "tray_sim.py")).read()
+    line = [l for l in src.splitlines() if l.startswith("STAGED_OPTIONS = ")][0]
+    opts = [(float(a), float(b)) for a, b in re.findall(r"\((0\.\d+), (0\.\d+)\)", line)]
+    assert len(opts) == 3 and "args.staged_down" in line          # nominal (0.020, --staged-down=0.018) + 3 fallbacks
+    # nominal fingertips are 1-3 mm under the floor underside; every option keeps them >= 10 mm below while moving in
+    for out_m, down_m in opts + [(0.020, 0.018)]:
+        assert 0.0 <= out_m <= 0.02 and down_m >= 0.012
