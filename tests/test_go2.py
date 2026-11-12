@@ -1,4 +1,5 @@
-"""Tests for the Go2 body: policy runner, joint-order mapping and the sport-mode velocity interface.
+"""Tests for the Go2 body: stock Sport-mode interface (hardware path, no transport) and the Isaac Lab simulation
+surrogate (policy runner, joint-order mapping).
 
 Tests that need the real checkpoint (not in git) or the torch reference interpreter skip when those are absent.
 """
@@ -167,3 +168,65 @@ def test_numpy_forward_matches_torch_checkpoint(tmp_path):
                    check=True, env=env, timeout=300)
     ref = np.load(tmp_path / "out.npy")
     np.testing.assert_allclose(p.forward(obs), ref, atol=1e-5, rtol=0)
+
+
+# ---- stock controller interface (hardware path) and labelling ----------------------------------------------------
+from crossbot.robots.go2 import sport_interface as S  # noqa: E402
+
+
+def test_stock_move_limits_and_request():
+    assert S.STOCK_MOVE_LIMITS == {"vx": (-2.5, 3.8), "vy": (-1.0, 1.0), "wz": (-4.0, 4.0)}
+    assert S.stock_move_issues(VelocityCommand(3.8, -1.0, 4.0)) == []
+    assert len(S.stock_move_issues(VelocityCommand(4.0, 0.0, float("inf")))) == 2
+    req = VelocityCommand(0.2, 0.0, 0.3).to_sport_request()
+    assert req["api_id"] == 1008 and json.loads(req["parameter"]) == {"x": 0.2, "y": 0.0, "z": 0.3}
+    assert S.SPORT_API["StopMove"] == 1003 and S.SPORT_API["Damp"] == 1001
+    assert S.CONTROLLER_PROVENANCE["modified_by_crossbot"] is False
+    assert L.VelocityCommand is S.VelocityCommand  # one command type for sim and hardware
+
+
+@pytest.mark.parametrize("params,twist,expected", [
+    ("robot_launch", (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),        # zero stays zero
+    ("robot_launch", (0.0, 0.0, 0.01), (0.0, 0.0, 0.18)),      # dead-band boost to min_angular_z
+    ("robot_launch", (0.05, 0.0, 0.0), (0.08, 0.0, 0.0)),      # boost to min_linear_x
+    ("robot_launch", (1.2, -0.9, -2.0), (0.75, -0.75, -0.9)),  # caps; y capped by max_linear_x, no y minimum
+    ("node_defaults", (0.1, 0.0, 0.5), (0.4, 0.0, 0.4)),       # gain 4.0 then cap 0.40; 0.5*0.8 = 0.40
+    ("node_defaults", (0.02, 0.0, -0.1), (0.22, 0.0, -0.12)),
+])
+def test_go2_robot_sdk_shaping_replica(params, twist, expected):
+    out = S.go2_robot_sdk_move(VelocityCommand(*twist), S.DRIVER_PARAMS[params])
+    assert (out.vx, out.vy, out.wz) == pytest.approx(expected)
+
+
+def test_go2_robot_sdk_swap_xy_mode():
+    p = S.DriverParams(1.0, 1.0, 0.08, 0.18, 0.75, 0.90, axis_mode="swap_xy")
+    out = S.go2_robot_sdk_move(VelocityCommand(0.0, 0.05, 0.0), p)
+    assert (out.vx, out.vy) == (0.08, 0.0)
+    out = S.go2_robot_sdk_move(VelocityCommand(0.03, 0.0, 0.0), p)
+    assert (out.vx, out.vy) == (0.0, 0.08)  # swapped y keeps the x minimum, as in the driver
+
+
+def test_command_shaper_clamps_and_rate_limits():
+    sh = S.CommandShaper()
+    out = sh.step(VelocityCommand(2.0, 0.0, -3.0), dt=0.1)
+    assert out.vx == pytest.approx(0.1) and out.wz == pytest.approx(-0.2)
+    for _ in range(20):
+        out = sh.step(VelocityCommand(2.0, 0.0, -3.0), dt=0.1)
+    assert out.vx == pytest.approx(0.6) and out.wz == pytest.approx(-1.0)
+    with pytest.raises(ValueError):
+        S.CommandShaper(caps={"vx": (-3.0, 1.0), "vy": (-0.3, 0.3), "wz": (-1.0, 1.0)})
+
+
+def test_isaaclab_policy_is_labelled_as_simulation_surrogate():
+    d = load_descriptor()
+    assert d["role"] == "simulation_surrogate" and "not the stock" in d["role_note"].lower()
+    assert L.Go2SimSurrogatePolicy is Go2FlatVelocityPolicy and Go2FlatVelocityPolicy.role == "simulation_surrogate"
+    import yaml
+    root = Path(L.__file__).resolve().parents[3]
+    reg = yaml.safe_load((root / "configs/skills/registries/common.yaml").read_text())["policies"]
+    hw, sim = reg["go2/locomotion"], reg["go2/locomotion_sim_surrogate"]
+    assert hw["backend"] == "sport_mode" and hw["status"] != "verified_hw"
+    assert sim["backend"] == "isaaclab_rl_numpy" and "SIMULATION SURROGATE" in sim["notes"]
+    resume = yaml.safe_load((root / "configs/robots/resumes/go2.yaml").read_text())
+    assert resume["locomotion"]["controller"] == "go2/locomotion"
+    assert "stall" not in resume["safety"]["notes"]  # surrogate limitations are not hardware facts
