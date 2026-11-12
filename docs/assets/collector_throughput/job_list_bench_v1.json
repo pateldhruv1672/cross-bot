@@ -1,0 +1,437 @@
+{
+ "meta": {
+  "purpose": "collector-throughput benchmark (train split only, 1.00x)",
+  "generations": 6,
+  "index_base": 9100,
+  "rule": "skill = SEVEN[(table + n_tables*g) % 7]; index = index_base + 16*g + table, +1000 until train and unused; fill as multitable.assignment",
+  "moved_indices": [
+   [
+    0,
+    0,
+    9100,
+    12100
+   ],
+   [
+    0,
+    3,
+    9103,
+    10103
+   ],
+   [
+    0,
+    5,
+    9105,
+    13105
+   ],
+   [
+    0,
+    7,
+    9107,
+    11107
+   ],
+   [
+    1,
+    5,
+    9121,
+    10121
+   ],
+   [
+    2,
+    5,
+    9137,
+    10137
+   ],
+   [
+    4,
+    2,
+    9166,
+    11166
+   ],
+   [
+    4,
+    5,
+    9169,
+    10169
+   ],
+   [
+    5,
+    0,
+    9180,
+    10180
+   ],
+   [
+    5,
+    6,
+    9186,
+    11186
+   ],
+   [
+    5,
+    7,
+    9187,
+    10187
+   ]
+  ],
+  "split": "train"
+ },
+ "layouts": [
+  "L0",
+  "L1",
+  "L2",
+  "L3",
+  "L4",
+  "L5",
+  "L6",
+  "L7"
+ ],
+ "generations": [
+  [
+   {
+    "task": "press_button",
+    "variant": "power",
+    "index": 12100,
+    "fill": null,
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "one_cup",
+    "index": 9101,
+    "fill": "half",
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "two_cups",
+    "index": 9102,
+    "fill": "full",
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "hot_water_steam",
+    "index": 10103,
+    "fill": null,
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "rinse",
+    "index": 9104,
+    "fill": null,
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "ground_coffee",
+    "index": 13105,
+    "fill": null,
+    "scale": 1.0
+   },
+   {
+    "task": "cup_place",
+    "variant": "table_to_spout",
+    "index": 9106,
+    "fill": "empty",
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "power",
+    "index": 11107,
+    "fill": null,
+    "scale": 1.0
+   }
+  ],
+  [
+   {
+    "task": "press_button",
+    "variant": "one_cup",
+    "index": 9116,
+    "fill": "half",
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "two_cups",
+    "index": 9117,
+    "fill": "full",
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "hot_water_steam",
+    "index": 9118,
+    "fill": null,
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "rinse",
+    "index": 9119,
+    "fill": null,
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "ground_coffee",
+    "index": 9120,
+    "fill": null,
+    "scale": 1.0
+   },
+   {
+    "task": "cup_place",
+    "variant": "table_to_spout",
+    "index": 10121,
+    "fill": "empty",
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "power",
+    "index": 9122,
+    "fill": null,
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "one_cup",
+    "index": 9123,
+    "fill": "full",
+    "scale": 1.0
+   }
+  ],
+  [
+   {
+    "task": "press_button",
+    "variant": "two_cups",
+    "index": 9132,
+    "fill": "full",
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "hot_water_steam",
+    "index": 9133,
+    "fill": null,
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "rinse",
+    "index": 9134,
+    "fill": null,
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "ground_coffee",
+    "index": 9135,
+    "fill": null,
+    "scale": 1.0
+   },
+   {
+    "task": "cup_place",
+    "variant": "table_to_spout",
+    "index": 9136,
+    "fill": "empty",
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "power",
+    "index": 10137,
+    "fill": null,
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "one_cup",
+    "index": 9138,
+    "fill": "full",
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "two_cups",
+    "index": 9139,
+    "fill": "empty",
+    "scale": 1.0
+   }
+  ],
+  [
+   {
+    "task": "press_button",
+    "variant": "hot_water_steam",
+    "index": 9148,
+    "fill": null,
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "rinse",
+    "index": 9149,
+    "fill": null,
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "ground_coffee",
+    "index": 9150,
+    "fill": null,
+    "scale": 1.0
+   },
+   {
+    "task": "cup_place",
+    "variant": "table_to_spout",
+    "index": 9151,
+    "fill": "empty",
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "power",
+    "index": 9152,
+    "fill": null,
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "one_cup",
+    "index": 9153,
+    "fill": "full",
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "two_cups",
+    "index": 9154,
+    "fill": "empty",
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "hot_water_steam",
+    "index": 9155,
+    "fill": null,
+    "scale": 1.0
+   }
+  ],
+  [
+   {
+    "task": "press_button",
+    "variant": "rinse",
+    "index": 9164,
+    "fill": null,
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "ground_coffee",
+    "index": 9165,
+    "fill": null,
+    "scale": 1.0
+   },
+   {
+    "task": "cup_place",
+    "variant": "table_to_spout",
+    "index": 11166,
+    "fill": "empty",
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "power",
+    "index": 9167,
+    "fill": null,
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "one_cup",
+    "index": 9168,
+    "fill": "full",
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "two_cups",
+    "index": 10169,
+    "fill": "empty",
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "hot_water_steam",
+    "index": 9170,
+    "fill": null,
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "rinse",
+    "index": 9171,
+    "fill": null,
+    "scale": 1.0
+   }
+  ],
+  [
+   {
+    "task": "press_button",
+    "variant": "ground_coffee",
+    "index": 10180,
+    "fill": null,
+    "scale": 1.0
+   },
+   {
+    "task": "cup_place",
+    "variant": "table_to_spout",
+    "index": 9181,
+    "fill": "empty",
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "power",
+    "index": 9182,
+    "fill": null,
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "one_cup",
+    "index": 9183,
+    "fill": "full",
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "two_cups",
+    "index": 9184,
+    "fill": "empty",
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "hot_water_steam",
+    "index": 9185,
+    "fill": null,
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "rinse",
+    "index": 11186,
+    "fill": null,
+    "scale": 1.0
+   },
+   {
+    "task": "press_button",
+    "variant": "ground_coffee",
+    "index": 10187,
+    "fill": null,
+    "scale": 1.0
+   }
+  ]
+ ]
+}

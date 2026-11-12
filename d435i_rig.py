@@ -18,7 +18,9 @@ _kc = np.array([K['color'][k] for k in ['fx', 'fy', 'cx', 'cy']], dtype=np.float
 
 
 class D435iRig:
-    def __init__(self, stage, path, translation, orientation_wxyz, fps, seed):
+    def __init__(self, stage, path, translation, orientation_wxyz, fps, seed, color_depth=True):
+        """color_depth=False omits the colour sensor's distance_to_image_plane annotator: fetch()/process() never read
+        it (depth comes from the depth and right imagers), so the recorded rgb/depth_mm/aligned_mm are unchanged."""
         self.path = path
         xf = UsdGeom.Xform.Define(stage, path)
         api = UsdGeom.XformCommonAPI(xf)
@@ -37,7 +39,7 @@ class D435iRig:
             usd.GetHorizontalApertureAttr().Set(10. * W / intr['fx'])
             usd.GetVerticalApertureAttr().Set(10. * H / intr['fy'])
             usd.GetClippingRangeAttr().Set(Gf.Vec2f(.01, 100.))
-            ann = ['rgb', 'distance_to_image_plane'] if name == 'color' else ['distance_to_image_plane']
+            ann = (['rgb', 'distance_to_image_plane'] if color_depth else ['rgb']) if name == 'color' else ['distance_to_image_plane']
             self.sensors[name] = CameraSensor(cam, resolution=(H, W), annotators=ann)
         self.model = DepthObservationModel(PROFILE, seed=seed) if 'seed' in DepthObservationModel.__init__.__code__.co_varnames else DepthObservationModel(PROFILE)
 

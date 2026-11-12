@@ -19,7 +19,7 @@ import argparse, json, math, os, subprocess, sys, time, traceback
 from pathlib import Path
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--stage", choices=["build", "batch"], required=True)
+ap.add_argument("--stage", choices=["build", "batch", "probe"], required=True)
 ap.add_argument("--tables", type=int, default=8); ap.add_argument("--batches", type=int, default=1); ap.add_argument("--start-batch", type=int, default=0)
 ap.add_argument("--layouts", default="docs/assets/multitable/layouts_v1.json", help="comma list of layout files; tables take the first N layouts in order")
 ap.add_argument("--index-base", type=int, default=7000, help="job index = base + 16*batch + table (distinct per run family so seeds/names do not repeat)")
@@ -33,6 +33,19 @@ ap.add_argument("--planner-timeout-s", type=float, default=180.0, help="a planne
 ap.add_argument("--table-plan", default="", help="explicit per-table plan JSON (layout, task, variant, index, fill, scale, baseline); runs ONE batch")
 ap.add_argument("--no-partitions", action="store_true", help="omit the visual-only walls between table cells")
 ap.add_argument("--no-rigs", action="store_true", help="diagnostic only: build without the D435i rigs (never for recording)")
+# collector-throughput fixes (docs/assets/collector_throughput): every flag defaults to the unchanged behaviour
+ap.add_argument("--job-list", default="", help="multi-generation job list JSON {layouts: [layout per table], generations: [[{task, variant, index, fill, scale} per table]]}: generation g of table i replaces assignment(g, i)")
+ap.add_argument("--require-split", default="", help="refuse to start unless every job's split is this value (benchmarks: train)")
+ap.add_argument("--pack", choices=["barrier", "continuous"], default="barrier", help="A: continuous = reset only a finished table and start its next generation at once (crossbot.datagen.packing)")
+ap.add_argument("--light-epoch", type=int, default=1, help="A: generations per stage-wide lighting epoch in --pack continuous (1 = barrier lighting, 0 = one draw per run)")
+ap.add_argument("--async-depth", action="store_true", help="B: D435i surrogate + alignment on per-rig worker threads (crossbot.datagen.async_record)")
+ap.add_argument("--async-depth-queue", type=int, default=3, help="B: max frames in flight per rig and steps pending per episode writer (back-pressure)")
+ap.add_argument("--drop-color-depth-annotator", action="store_true", help="C: no distance_to_image_plane annotator on the colour sensors (never read)")
+ap.add_argument("--pause-finished-renders", action="store_true", help="C: barrier mode only: disable render-product updates of tables whose episode ended")
+ap.add_argument("--instrument", action="store_true", help="D: planner call log (op, status, _s, client wall, request bytes, table), record timing, table-busy fraction")
+ap.add_argument("--probe", choices=["invariance", "render"], default="invariance", help="--stage probe: tools/datagen/multitable_probe.py")
+ap.add_argument("--probe-reset", choices=["none", "table0"], default="none"); ap.add_argument("--probe-ticks", type=int, default=600)
+ap.add_argument("--probe-reset-tick", type=int, default=240); ap.add_argument("--probe-out", default="")
 a, _ = ap.parse_known_args()
 
 from isaacsim import SimulationApp
@@ -120,7 +133,21 @@ def scan_kit_log(path, start):
 ALL_LAYOUTS = [l for f in a.layouts.split(",") for l in json.loads((ROOT / f).read_text())["layouts"]]
 # NOT "--plan": collect.py's argparse (parsed again on import) would prefix-match it to --planner-host
 PLAN = json.loads(Path(a.table_plan).expanduser().read_text()) if a.table_plan else None
-if PLAN:                       # plan mode: tables and their layouts come from the plan (layouts may repeat across tables)
+JOBS = json.loads(Path(a.job_list).expanduser().read_text()) if a.job_list else None
+if JOBS and PLAN:
+    raise SystemExit("--job-list and --table-plan are exclusive")
+if a.pack == "continuous" and PLAN:
+    raise SystemExit("--pack continuous needs several generations (--batches or --job-list), not a one-batch --table-plan")
+if a.pause_finished_renders and a.pack != "barrier":
+    raise SystemExit("--pause-finished-renders is for barrier mode only")
+if JOBS:                       # job-list mode: one layout per table for the whole run, one job per table per generation
+    from crossbot.datagen import packing as PK_
+    by_id = {l["id"]: l for l in ALL_LAYOUTS}; _errs = PK_.check_job_list(JOBS, set(by_id))
+    if _errs:
+        raise SystemExit(f"--job-list invalid: {_errs[:5]}")
+    a.tables = len(JOBS["layouts"]); a.batches = len(JOBS["generations"]); a.start_batch = 0
+    layouts = [by_id[l] for l in JOBS["layouts"]]
+elif PLAN:                       # plan mode: tables and their layouts come from the plan (layouts may repeat across tables)
     by_id = {l["id"]: l for l in ALL_LAYOUTS}; a.tables = len(PLAN["tables"]); a.batches = 1
     layouts = [by_id[t["layout"]] for t in PLAN["tables"]]
 else:
@@ -150,6 +177,7 @@ class Ctx:
 
 
 ctxs = []
+RIG_KW = {"color_depth": False} if a.drop_color_depth_annotator else {}      # C: unread annotator dropped (flag only)
 t_build = time.time()
 for i in range(a.tables):
     lay = layouts[i]; off = np.array(offsets[i], float); root = f"/World/envs/env_{i}"
@@ -171,7 +199,7 @@ for i in range(a.tables):
     ASSET_FIXES = {"deactivated_stray_physics_scenes": [str(p.GetPath()).replace(root, "<env>") for p in stray],
                    "removed_nested_articulation_roots": [str(p.GetPath()).replace(root, "<env>") for p in nested]}
     cps = scene.camera_poses(root)
-    rigs = {} if a.no_rigs else {n: D435iRig(stage, f"{pp}/d435i_{n}", pos, q, fps=CL.REC_HZ, seed=1000 + 10 * i + k) for k, (n, (pp, pos, q)) in enumerate(cps.items())}
+    rigs = {} if a.no_rigs else {n: D435iRig(stage, f"{pp}/d435i_{n}", pos, q, fps=CL.REC_HZ, seed=1000 + 10 * i + k, **RIG_KW) for k, (n, (pp, pos, q)) in enumerate(cps.items())}
     c = Ctx(); c.i = i; c.root = root; c.offset = off; c.layout = lay; c.geo = geo; c.T = T; c.arms = arms; c.rigs = rigs
     c.rig_nominal = {n: (pos, q) for n, (pp, pos, q) in cps.items()}; c.S = randomize.SceneSampler(cfg, geo)
     c.make_ctl = (lambda o: (lambda path: LocalArm(Articulation(path), XformPrim(f"{path}/gripper/xarm_gripper_base_link"), o)))(off)
@@ -245,7 +273,11 @@ def size_context(scale):
             "LID_SEAT_PLANE_Z": LIDM.SEAT_PLANE_Z * float(scale)}
 
 
+CUR = {"table": None, "batch": None}          # D: which table's expert is running (planner call attribution)
+
+
 def install(c):
+    CUR["table"] = c.i
     CL.geo, CL.S, CL.T, CL.arms, CL.rigs, CL.rig_nominal = c.geo, c.S, c.T, c.arms, c.rigs, c.rig_nominal
     CL.ENV_OFFSET = c.offset; CL._make_ctl = c.make_ctl
     for k, v in (getattr(c, "size", None) or dict(SIZE_DEFAULTS)).items():
@@ -403,9 +435,29 @@ FILLS = ("empty", "half", "full")
 def assignment(b, i):
     if PLAN:
         t = PLAN["tables"][i]; return t["task"], t["variant"], t.get("fill")
+    if JOBS:
+        t = JOBS["generations"][b][i]; return t["task"], t["variant"], t.get("fill")
     task, var = SKILLS[(i + 8 * b) % len(SKILLS)]
     needs_cup = task == "cup_place" or cfg["tasks"][task]["variants"][var].get("needs_cup_under_spout")
     return task, var, (FILLS[(b + i) % 3] if needs_cup else None)
+
+
+def job_for(b, i):
+    """(task, variant, fill, index, scale) of batch/generation b on table i: the one job identity both --pack modes use."""
+    task, var, fill = assignment(b, i)
+    if PLAN:
+        return task, var, fill, PLAN["tables"][i]["index"], float(PLAN["tables"][i].get("scale", 1.0))
+    if JOBS:
+        t = JOBS["generations"][b][i]; return task, var, fill, int(t["index"]), float(t.get("scale", 1.0))
+    return task, var, fill, a.index_base + 16 * b + i, 1.0
+
+
+GENS = [int(PLAN["batch"])] if PLAN else list(range(a.start_batch, a.start_batch + a.batches))
+if a.require_split:            # refuse before anything is reset: benchmarks must never touch held-out seeds
+    _bad = [(b, i, config.Job(*job_for(b, i)[:2], job_for(b, i)[3], "?").name) for b in GENS for i in range(a.tables)
+            if config.split_of(job_for(b, i)[0], job_for(b, i)[1], job_for(b, i)[3], cfg["splits"]) != a.require_split]
+    if _bad:
+        raise SystemExit(f"--require-split {a.require_split}: {len(_bad)} jobs are not in that split, e.g. {_bad[:3]}")
 
 
 class MemoryPressure(RuntimeError):
@@ -447,6 +499,13 @@ class TimedPlanner(_Planner):
     the whole run (every table's next physics step raises); the planner service must then be restarted."""
     def call(self, op, **kw):
         global ABORT
+        if PLOG is not None:           # D: same wire bytes, plus op/status/_s/wall/request size/table per call
+            out, rec = TP.instrumented_call(self.c, {"op": op, **kw}, a.planner_timeout_s, PLOG, CUR["table"], CUR["batch"])
+            log_quiet("planner_call", **rec)
+            if out is None:
+                ABORT = ABORT or f"planner timeout: no reply to {op} within {a.planner_timeout_s} s"
+                raise PlannerTimeout(ABORT)
+            return out["result"] if set(out) <= {"result", "_s"} and "result" in out else out
         self.c.send({"op": op, **kw})
         if not self.c.poll(a.planner_timeout_s):
             ABORT = ABORT or f"planner timeout: no reply to {op} within {a.planner_timeout_s} s"
@@ -455,11 +514,52 @@ class TimedPlanner(_Planner):
         return out["result"] if set(out) <= {"result", "_s"} and "result" in out else out
 
 
+from crossbot.datagen import throughput as TP
+PLOG = TP.PlannerLog() if a.instrument else None
+TIMER = TP.Timer()
+
+
+def log_quiet(kind, **kw):
+    LOG.write(json.dumps({"t": round(time.time(), 3), "kind": kind, **kw}, default=str) + "\n")
+
+
 try:
     CL.pl.c.close()
 except Exception:
     pass
 CL.pl = TimedPlanner(a.port, a.planner_host)
+if a.instrument:               # D: record() wall time (measurement only)
+    _record0 = CL.Episode.record
+
+    def _timed_record(self):
+        t0 = time.perf_counter()
+        try:
+            return _record0(self)
+        finally:
+            TIMER.add("record_write" if self.w is not None else "record_bookkeeping", time.perf_counter() - t0)
+    CL.Episode.record = _timed_record
+RW = None
+if a.async_depth:              # B: per-rig FIFO workers; record() submits, AsyncFrameWriter keeps step order
+    from crossbot.datagen import async_record as AR
+    RW = AR.RigWorkers(max_inflight=a.async_depth_queue)
+    for c in ctxs:
+        for n, rg in c.rigs.items():
+            RW.register(rg, f"t{c.i}/{n}")
+    CL._process_frame = RW.process_frame
+
+
+def set_rig_updates(c, enabled):
+    """C (barrier only): enable/disable the RTX render products of table c (replicator HydraTexture.set_updates_enabled)."""
+    for rg in c.rigs.values():
+        for s in rg.sensors.values():
+            ht = getattr(getattr(s, "_hydra_texture", None), "hydra_texture", None)
+            if ht is None or not hasattr(ht, "set_updates_enabled"):
+                raise RuntimeError("render-product pause unsupported: CameraSensor._hydra_texture.hydra_texture.set_updates_enabled missing")
+            ht.set_updates_enabled(bool(enabled))
+
+
+if a.pause_finished_renders:
+    set_rig_updates(ctxs[0], True)          # fails here, before any batch, if this Isaac build lacks the API
 
 
 def _mt_yield():
@@ -469,72 +569,141 @@ def _mt_yield():
 
 
 CL._MT_YIELD = _mt_yield
+
+
+def prepare_table(c, b):
+    """Sample and reset table c for batch/generation b (timeline stopped in barrier mode; playing for a packed refill).
+    Returns (job, scene, fill) or None after a sampler error (the table then has no episode in b)."""
+    install(c)
+    task, var, fill, idx, scale = job_for(b, c.i)
+    c.scale = scale; c.size = size_context(c.scale); install(c)
+    j = config.Job(task, var, idx, config.split_of(task, var, idx, cfg["splits"])); sc = MT_sample(c, j)
+    if "error" in sc:
+        log("sampler_error", table=c.i, job=j.name, error=sc["error"]); return None
+    adjust_spout_cup(sc)
+    if fill:
+        for o_ in sc["objects"]:
+            if (o_.get("asset") or {}).get("part") == "cup" and o_["role"] == "target":
+                OBJ.set_fill(o_, fill)
+    if abs(c.scale - 1.0) > 1e-9:        # same seed/placement, size variant swapped in (cup AND lid, same factor)
+        for o_ in sc["objects"]:
+            if o_.get("family") in OBJ.ASSET_FAMILIES:
+                OBJ.set_scale(o_, c.scale)
+    c.T.reset(sc, {n: rg.path for n, rg in c.rigs.items()}, c.rig_nominal, lights=False)
+    return j, sc, fill
+
+
+def start_episode(c, b, j, sc, fill, lighting, light_table, bdir, packing=None):
+    """Episode meta + writer + Episode for table c (same meta in both --pack modes; packed mode adds `packing`)."""
+    install(c)
+    meta = CL.episode_meta(j, 0, sc)
+    held = j.task == "cup_place"
+    meta.update({
+        "multitable": {"table_id": c.i, "n_tables": a.tables, "batch": b, "env_root": c.root, "table_offset_world_m": c.offset.tolist(),
+                       "frame_convention": "every pose, target, obstacle and T_world_cam in this episode is TABLE-LOCAL (station frame); world = local + table_offset_world_m (translation only)",
+                       "layout_id": c.layout["id"], "machine_pose_local": {"x": c.layout["pose"][0], "y": c.layout["pose"][1], "facing_deg": c.layout["pose"][2]},
+                       "layout_precheck": c.layout.get("precheck"), "scheduler": "cooperative greenlets: one physics step + one render per tick for all tables; planner calls pause sim time for every table",
+                       "lighting_applied": lighting, "lighting_note": "stage-wide dome/key light shared by all tables: this batch applied table %d's draw; scene.lighting of other tables NOT applied" % light_table,
+                       "fill_override": fill, "physx": PHYSX_GPU, "machine_asset_fixes": ASSET_FIXES, "cell_partitions": PARTITIONS, "spawn_adjustments": sc.get("multitable_adjustments", [])},
+        "arm_roles": {"A": c.S.arm_a(), "B": "right" if c.S.arm_a() == "left" else "left", "rule": "A = arm nearest the control panel (SceneSampler.arm_a)"},
+        "machine_side": c.layout.get("side", "left"), "mirrored_fixture_regions": c.geo.get("mirrored"),
+        "cup_size": cup_size_meta(c, sc, PLAN["tables"][c.i] if PLAN else None),
+        "table_id": c.i, "table_offset_world_m": c.offset.tolist(), "setup_sha256_lf": SETUP_SHA_LF, "code": CODE,
+        "split_group": MT.split_group(j.seed, c.layout["id"]), "scene_seed": j.seed,
+        "skill": {"task": j.task, "variant": j.variant, "name": SKILL_NAME.get(j.variant, "press_button(%s)" % j.variant) if j.task == "press_button" or j.variant in SKILL_NAME else j.variant},
+        "privileged_fields": "object_pose, buttons, machine, lid pose, task-state fields are simulator ground truth: labels/verification only, never policy inputs",
+    })
+    if packing is not None:
+        meta["multitable"]["packing"] = packing
+    if THROUGHPUT_FLAGS:
+        meta["multitable"]["collector_throughput_flags"] = THROUGHPUT_FLAGS
+    if held:
+        meta.update({"diagnostic": "held_object_pre_validation", "purpose": "diagnostic attempt: held-object planner fixes (1e7f80b) not yet validated in sim; no training claim",
+                     "excluded_from_training": True})
+    if j.variant == "handover_to_tray":
+        meta["lid_mode"] = "unilateral lid seating by arm B, cup standing on the handover spot (NOT held by the other arm); a synchronized hold+lid expert does not exist at 1e7f80b"
+    w = None if a.no_record else EpisodeWriter(str(bdir), f"t{c.i}__{j.name}", meta)
+    if w is not None and RW is not None:
+        w = AR.AsyncFrameWriter(w, a.async_depth_queue)
+    return CL.Episode(j, sc, w), w
+
+
+def finalize_table(i, ep, w, res, j, fill):
+    """Same bookkeeping as collect._main. Returns (summary row, tracking failure?)."""
+    install(ctxs[i]); res = res or {"ok": False, "failure": "no result"}
+    res.update({"table": i, "episode": j.name, "task": j.task, "variant": j.variant, "fill": fill, "layout": ctxs[i].layout["id"],
+                "sim_s": round(ep.k / CL.PHYS_HZ, 2), "frames": len(ep.track), "recorded": w is not None})
+    res["held_cup_accel"] = ep.accel.summary()
+    trk = "TrackingError" in str(res.get("failure")) or "did not reach the end of the planned trajectory" in str(res.get("failure"))
+    if w is not None:
+        extra_man = {"serving": ep.serving} if ep.lid_path else None
+        if ep.lid_path and ep.serving is None:
+            extra_man = {"serving": LIDM.serving_manifest(False, {"reached_release": False, "lid_state": ep.lid_state})}
+        man = w.close("success" if res["ok"] else "failure", success=res["ok"], failure_mode=res.get("failure"),
+                      notes=json.dumps({k: v for k, v in res.items() if k != "trace"}, default=str)[:2000], extra_manifest=extra_man)
+        res["bytes"] = man["total_bytes"]; res["dir"] = str(w.dir)
+    log("episode", **{k: v for k, v in res.items() if k != "trace"})
+    return res, trk
+
+
+THROUGHPUT_FLAGS = {k: v for k, v in (("pack", a.pack if a.pack != "barrier" else None), ("light_epoch", a.light_epoch if a.pack != "barrier" else None),
+                                      ("async_depth_queue", a.async_depth_queue if a.async_depth else None),
+                                      ("drop_color_depth_annotator", True if a.drop_color_depth_annotator else None),
+                                      ("pause_finished_renders", True if a.pause_finished_renders else None), ("instrument", True if a.instrument else None),
+                                      ("job_list", a.job_list or None)) if v is not None}
+pct = lambda v, q: round(float(np.percentile(v, q)), 1) if v else None
+
+
+def instr_stats(busy, batch=None):
+    """D: planner/record/busy measurements for the summary (None when --instrument is off)."""
+    if not a.instrument:
+        return None
+    calls = PLOG.calls if batch is None else [r for r in PLOG.calls if r.get("batch") == batch]
+    return {"planner": PLOG.summary(calls), "record": TIMER.summary(), "table_busy_fraction": busy.fraction(), "busy_ticks": busy.ticks,
+            "async_depth": RW.stats() if RW is not None else None}
+
+
 stop_reason = None
-for b in ([int(PLAN["batch"])] if PLAN else range(a.start_batch, a.start_batch + a.batches)):
+if a.stage == "probe":
+    exec(compile((ROOT / "tools/datagen/multitable_probe.py").read_text(), "multitable_probe.py", "exec"))
+    LOG.close(); os._exit(0)
+if a.pack == "continuous":
+    exec(compile((ROOT / "tools/datagen/multitable_packed.py").read_text(), "multitable_packed.py", "exec"))
+for b in ([] if a.pack == "continuous" else GENS):
     if stop_reason:
         break
+    CUR["batch"] = b
     bdir = OUT / f"batch_{b:03d}"; bdir.mkdir(exist_ok=True)
     tl.stop(); app.update()
     scs, jobs, fills = {}, {}, {}
     for c in ctxs:
-        install(c)
-        task, var, fill = assignment(b, c.i); idx = PLAN["tables"][c.i]["index"] if PLAN else a.index_base + 16 * b + c.i
-        c.scale = float(PLAN["tables"][c.i].get("scale", 1.0)) if PLAN else 1.0; c.size = size_context(c.scale); install(c)
-        j = config.Job(task, var, idx, config.split_of(task, var, idx, cfg["splits"])); sc = MT_sample(c, j)
-        if "error" in sc:
-            log("sampler_error", table=c.i, job=j.name, error=sc["error"]); continue
-        adj = adjust_spout_cup(sc)
-        if fill:
-            for o_ in sc["objects"]:
-                if (o_.get("asset") or {}).get("part") == "cup" and o_["role"] == "target":
-                    OBJ.set_fill(o_, fill)
-        if abs(c.scale - 1.0) > 1e-9:        # same seed/placement, size variant swapped in (cup AND lid, same factor)
-            for o_ in sc["objects"]:
-                if o_.get("family") in OBJ.ASSET_FAMILIES:
-                    OBJ.set_scale(o_, c.scale)
-        c.T.reset(sc, {n: rg.path for n, rg in c.rigs.items()}, c.rig_nominal, lights=False)
-        scs[c.i], jobs[c.i], fills[c.i] = sc, j, fill
+        p = prepare_table(c, b)
+        if p is None:
+            continue
+        jobs[c.i], scs[c.i], fills[c.i] = p
+    if a.pause_finished_renders:
+        for c in ctxs:
+            set_rig_updates(c, True)
     lighting = scs[min(scs)]["lighting"]; ctxs[0].T.apply_lighting(lighting)      # ONE stage-wide light per batch
     log("phase", name="batch_play", batch=b); tl.play(); app.update(); app.update()
     eps, gls, writers, results = {}, {}, {}, {}
     for c in ctxs:
         if c.i not in scs:
             continue
-        install(c); j, sc = jobs[c.i], scs[c.i]
-        meta = CL.episode_meta(j, 0, sc)
-        held = j.task == "cup_place"
-        meta.update({
-            "multitable": {"table_id": c.i, "n_tables": a.tables, "batch": b, "env_root": c.root, "table_offset_world_m": c.offset.tolist(),
-                           "frame_convention": "every pose, target, obstacle and T_world_cam in this episode is TABLE-LOCAL (station frame); world = local + table_offset_world_m (translation only)",
-                           "layout_id": c.layout["id"], "machine_pose_local": {"x": c.layout["pose"][0], "y": c.layout["pose"][1], "facing_deg": c.layout["pose"][2]},
-                           "layout_precheck": c.layout.get("precheck"), "scheduler": "cooperative greenlets: one physics step + one render per tick for all tables; planner calls pause sim time for every table",
-                           "lighting_applied": lighting, "lighting_note": "stage-wide dome/key light shared by all tables: this batch applied table %d's draw; scene.lighting of other tables NOT applied" % min(scs),
-                           "fill_override": fills[c.i], "physx": PHYSX_GPU, "machine_asset_fixes": ASSET_FIXES, "cell_partitions": PARTITIONS, "spawn_adjustments": sc.get("multitable_adjustments", [])},
-            "arm_roles": {"A": c.S.arm_a(), "B": "right" if c.S.arm_a() == "left" else "left", "rule": "A = arm nearest the control panel (SceneSampler.arm_a)"},
-            "machine_side": c.layout.get("side", "left"), "mirrored_fixture_regions": c.geo.get("mirrored"),
-            "cup_size": cup_size_meta(c, sc, PLAN["tables"][c.i] if PLAN else None),
-            "table_id": c.i, "table_offset_world_m": c.offset.tolist(), "setup_sha256_lf": SETUP_SHA_LF, "code": CODE,
-            "split_group": MT.split_group(j.seed, c.layout["id"]), "scene_seed": j.seed,
-            "skill": {"task": j.task, "variant": j.variant, "name": SKILL_NAME.get(j.variant, "press_button(%s)" % j.variant) if j.task == "press_button" or j.variant in SKILL_NAME else j.variant},
-            "privileged_fields": "object_pose, buttons, machine, lid pose, task-state fields are simulator ground truth: labels/verification only, never policy inputs",
-        })
-        if held:
-            meta.update({"diagnostic": "held_object_pre_validation", "purpose": "diagnostic attempt: held-object planner fixes (1e7f80b) not yet validated in sim; no training claim",
-                         "excluded_from_training": True})
-        if j.variant == "handover_to_tray":
-            meta["lid_mode"] = "unilateral lid seating by arm B, cup standing on the handover spot (NOT held by the other arm); a synchronized hold+lid expert does not exist at 1e7f80b"
-        w = None if a.no_record else EpisodeWriter(str(bdir), f"t{c.i}__{j.name}", meta)
-        ep = CL.Episode(j, sc, w); eps[c.i] = ep; writers[c.i] = w
+        ep, w = start_episode(c, b, jobs[c.i], scs[c.i], fills[c.i], lighting, min(scs), bdir); eps[c.i] = ep; writers[c.i] = w
         gls[c.i] = greenlet.greenlet(lambda c=c, ep=ep: table_run(c, ep), parent=SCHED)
     home_all(eps)
     log("batch_start", batch=b, tables={i: jobs[i].name for i in eps}, fills=fills, mem=meminfo())
     alive = set(gls); tick = 0; step_ms, render_ms, round_ms = [], [], []; flushed = False; mem_min = 1e9; t_batch = time.time(); abort_tick = None
+    busy = TP.BusyMeter(a.tables)
     while alive:
         t_round = time.perf_counter(); vals = {}
         for i in sorted(alive):
             install(ctxs[i]); v = gls[i].switch()
             if gls[i].dead:
                 results[i] = v; alive.discard(i)
+                if a.pause_finished_renders:
+                    set_rig_updates(ctxs[i], False)
             else:
                 vals[i] = v
         round_ms.append((time.perf_counter() - t_round) * 1e3)
@@ -547,6 +716,7 @@ for b in ([int(PLAN["batch"])] if PLAN else range(a.start_batch, a.start_batch +
         if set(vals.values()) != {"step"}:
             raise RuntimeError(f"scheduler desync at tick {tick}: {vals}")
         t0 = time.perf_counter(); SimulationManager.step(steps=1); step_ms.append((time.perf_counter() - t0) * 1e3); tick += 1
+        busy.tick(len(vals))
         if tick % CL.SUB == 0 and any(eps[i].w is not None for i in vals):
             t0 = time.perf_counter(); RenderingManager.render(); render_ms.append((time.perf_counter() - t0) * 1e3)
         if tick % 120 == 0:
@@ -564,27 +734,17 @@ for b in ([int(PLAN["batch"])] if PLAN else range(a.start_batch, a.start_batch +
     # finalize every table (same bookkeeping as collect._main)
     summary = []; tracking = 0
     for i in sorted(eps):
-        install(ctxs[i]); ep, w, res = eps[i], writers[i], results.get(i) or {"ok": False, "failure": "no result"}
-        res.update({"table": i, "episode": jobs[i].name, "task": jobs[i].task, "variant": jobs[i].variant, "fill": fills[i], "layout": ctxs[i].layout["id"],
-                    "sim_s": round(ep.k / CL.PHYS_HZ, 2), "frames": len(ep.track), "recorded": w is not None})
-        res["held_cup_accel"] = ep.accel.summary()
-        if "TrackingError" in str(res.get("failure")) or "did not reach the end of the planned trajectory" in str(res.get("failure")):
-            tracking += 1
-        if w is not None:
-            extra_man = {"serving": ep.serving} if ep.lid_path else None
-            if ep.lid_path and ep.serving is None:
-                extra_man = {"serving": LIDM.serving_manifest(False, {"reached_release": False, "lid_state": ep.lid_state})}
-            man = w.close("success" if res["ok"] else "failure", success=res["ok"], failure_mode=res.get("failure"),
-                          notes=json.dumps({k: v for k, v in res.items() if k != "trace"}, default=str)[:2000], extra_manifest=extra_man)
-            res["bytes"] = man["total_bytes"]; res["dir"] = str(w.dir)
-        summary.append(res); log("episode", **{k: v for k, v in res.items() if k != "trace"})
-    pct = lambda v, q: round(float(np.percentile(v, q)), 1) if v else None
+        res, trk = finalize_table(i, eps[i], writers[i], results.get(i), jobs[i], fills[i])
+        tracking += trk; summary.append(res)
     kit_off, hits = scan_kit_log(KIT_LOG, kit_off)
     stats = {"batch": b, "ticks": tick, "sim_s": round(tick / CL.PHYS_HZ, 2), "wall_s": round(time.time() - t_batch, 1),
              "physics_step_ms": {"p50": pct(step_ms, 50), "p95": pct(step_ms, 95)}, "render_ms": {"p50": pct(render_ms, 50), "p95": pct(render_ms, 95), "n": len(render_ms)},
              "round_ms_incl_experts_record_planner": {"p50": pct(round_ms, 50), "p95": pct(round_ms, 95), "max": pct(round_ms, 100)},
              "mem_end": meminfo(), "mem_min_avail_gib": mem_min if mem_min < 1e9 else None, "kit_error_count": len(hits), "kit_errors": hits[:20],
              "ok": sum(1 for r in summary if r.get("ok")), "n": len(summary), "tracking_failures": tracking, "stop_reason": stop_reason}
+    if a.instrument:
+        stats["instrument"] = instr_stats(busy, b)
+        stats["sums_s"] = {"physics": round(sum(step_ms) / 1e3, 3), "render": round(sum(render_ms) / 1e3, 3), "rounds": round(sum(round_ms) / 1e3, 3)}
     (bdir / "summary.json").write_text(json.dumps({"stats": stats, "episodes": summary}, indent=1, default=str))
     log("batch_done", **stats)
     if ABORT:
@@ -593,6 +753,8 @@ for b in ([int(PLAN["batch"])] if PLAN else range(a.start_batch, a.start_batch +
         stop_reason = stop_reason or f"{len(hits)} GPU/render error lines in the Kit log"
     if tracking >= 2:
         stop_reason = stop_reason or f"tracking failures on {tracking} tables"
+if RW is not None:
+    RW.close()
 log("run_done", stop_reason=stop_reason)
 tl.stop()
 t_end = time.time() + a.hold_s

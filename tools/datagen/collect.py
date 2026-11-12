@@ -85,6 +85,14 @@ jobs = [j for j in config.jobs(cfg) if j.task == a.task and j.variant in VARIANT
 OUT = (ROOT / a.out).resolve(); OUT.mkdir(parents=True, exist_ok=True)
 
 
+def _process_frame(rg, raw):
+    """D435i observation model + alignment for one fetched rig frame, synchronously (default). multitable.py
+    --async-depth swaps in RigWorkers.process_frame (same call per rig, in order, on a per-rig worker thread; returns a
+    Future that its AsyncFrameWriter resolves in step order)."""
+    f = rg.process(raw)
+    return {"rgb": f["rgb"], "depth_mm": f["depth_mm"], "aligned_mm": f["aligned_mm"]}
+
+
 def T_of(path, optical):
     from pxr import Gf
     M = UsdGeom.XformCache().GetLocalToWorldTransform(stage.GetPrimAtPath(path))
@@ -154,7 +162,7 @@ class Episode:
             raw = rg.fetch()
             if raw is None:
                 continue
-            f = rg.process(raw); frames[n] = {"rgb": f["rgb"], "depth_mm": f["depth_mm"], "aligned_mm": f["aligned_mm"]}
+            frames[n] = _process_frame(rg, raw)
             Tc[n] = T_of(f"{rg.path}/color", True)
         armst = {}; act = {}
         for s, c in self.ctl.items():
