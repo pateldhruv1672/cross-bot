@@ -122,3 +122,56 @@ def test_place_pose_shift_is_bounded_and_drops_along_up():
     Td[:3, 3] = (0.29, 0.01, 0.0)
     Tp, shift, rem = TR.place_pose(Th, Td, 0.0, up)
     assert np.allclose(Tp[:3, 3], [0.29, 0.01, 0.07]) and np.allclose(rem, 0.0)
+
+
+
+# ---- dev23 follow-up: carry clearance trim and release clearance check ----
+def test_lift_trim_raises_only_and_is_bounded():
+    assert TR.lift_trim(0.010, 0.035) == pytest.approx(0.025)
+    assert TR.lift_trim(0.045, 0.035) == 0.0                 # never lowers a tray that is already high enough
+    assert TR.lift_trim(-0.02, 0.035, max_raise_m=0.03) == pytest.approx(0.03)
+    with pytest.raises(ValueError):
+        TR.lift_trim(float("nan"), 0.035)
+
+
+def test_set_grasp_raise_moves_target_not_grasp_relation():
+    tc = TR.TrayCarry(TR.CarryConfig(mode="torso"))
+    T_tt = np.eye(4); T_tt[:3, 3] = (0.30, 0.0, 0.045)
+    q = _arm_q(tc, T_tt)
+    tc.set_grasp(T_tt, q)
+    rel0 = {s: tc.T_tray_wrist[s].copy() for s in ("left", "right")}
+    tc.set_grasp(T_tt, q, raise_m=0.02)
+    assert tc.T_torso_tray0[2, 3] == pytest.approx(0.065)
+    for s in ("left", "right"):
+        assert np.allclose(tc.T_tray_wrist[s], rel0[s])
+    # carry target (torso mode) is the raised pose, so the arm targets put the wrists 20 mm higher
+    qa, _ = tc.arm_targets(tc.tray_target(np.zeros(3), np.eye(3), np.zeros(3), {}), q)
+    for s in ("left", "right"):
+        assert tc.ik[s].fk(qa[s])[2, 3] - tc.ik[s].fk(q[s])[2, 3] == pytest.approx(0.02, abs=0.004)
+
+
+def _placed_wrists(dy=0.0, dz=0.0):
+    g = TR.TrayCarry.nominal_grasp(T)
+    out = {}
+    for s, sy in (("left", 1.0), ("right", -1.0)):
+        W = g[s].copy(); W[:3, 3] += np.array([0.0, sy * dy, dz]); out[s] = W
+    return out
+
+
+def test_hands_clear_rejects_contact_and_hands_under_the_floor():
+    zero = {"left": np.zeros(3), "right": np.zeros(3)}
+    ok, why = TR.hands_clear(_placed_wrists(), zero, T)            # at the grasp: fingers under the floor
+    assert not ok and set(why) == {"left", "right"}
+    ok, why = TR.hands_clear(_placed_wrists(dz=-0.045), zero, T)    # lowered 45 mm, no contact
+    assert ok, why
+    ok, why = TR.hands_clear(_placed_wrists(dz=-0.045), {"left": np.array([0.0, -1.2, 0.3]), "right": np.zeros(3)}, T)
+    assert not ok and "contact" in why["left"] and "right" not in why
+    ok, why = TR.hands_clear(_placed_wrists(dy=0.10), zero, T)      # slid outboard past the tray end
+    assert ok, why
+    ok, why = TR.hands_clear(_placed_wrists(dz=-0.045), {"left": np.zeros(3)}, T)   # missing force = not clear
+    assert not ok and why["right"] == "no measurement"
+
+
+def test_retreat_candidates_start_with_the_planned_pre_pose():
+    assert TR.RETREAT_CANDIDATES[0] == (0.02, -0.035)
+    assert all(d <= 0.0 and o >= 0.0 for o, d in TR.RETREAT_CANDIDATES)

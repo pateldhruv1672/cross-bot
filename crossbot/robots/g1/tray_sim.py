@@ -63,6 +63,14 @@ p.add_argument("--payload-split", default="support", choices=["support", "rigid_
 p.add_argument("--payload-com", default="layout", choices=["layout", "centre"],
                help="layout = CoM of tray + cups from the authored cup layout and cup specs (PRIVILEGED sim knowledge); "
                     "centre = dev1-dev22 (0, 0, 0.03)")
+p.add_argument("--carry-clearance", type=float, default=0.0,
+               help="after the hold, raise the carried tray once so its bottom is this far above the pick surface (m; "
+                    "tray.lift_trim, max +30 mm). Measured clearance = PRIVILEGED sim tray height in this harness "
+                    "(head-camera tray z in deployment). 0 = off (dev20-dev23)")
+p.add_argument("--release-check", action="store_true",
+               help="place: unload the preload, then try reachable retreat poses until tray.hands_clear passes (contact "
+                    "force <= 0.5 N per hand and every hand point below/outboard of the tray); step back only then, and "
+                    "stop if a hand touches (> 1 N) or the tray moves (> 5 mm) while stepping back")
 p.add_argument("--payload-ab", action="store_true",
                help="A/B: every seed twice, once with rigid_half + centre (dev22 model) and once with --payload-split/--payload-com")
 p.add_argument("--place-d", type=float, default=0.5, help="place: destination stand this far beyond the pick stand (m)")
@@ -322,7 +330,7 @@ for k, (variant, seed) in enumerate(envs):
         dest = {"T_world_tray": T_dest, "stand_top": float(stand_top)}
     ENV.append({"k": k, "variant": variant, "seed": seed, "root": root, "origin": origin, "yaw0": yaw0, "rng": rng,
                 "cups": cups, "stand": stand, "tray_path": f"{root}/Tray", "offset": OFFSETS[k], "dest": dest,
-                "payload": PAYLOAD_MODELS[k]})
+                "payload": PAYLOAD_MODELS[k], "pick_top": float(stand_top)})
 
 for _ in range(5):
     app.update()
@@ -804,7 +812,7 @@ def control(e, t):
                                      "settle_shift_mm": e.get("settle_shift_mm"), "basis": "predicted settled tray (measured + carry filter lag)"}
             e["phase"], e["t_ph"] = "p_settle", t
             cmd = W.BaseCommand()
-    elif e["phase"] in ("p_settle", "p_lower", "p_release", "p_out", "p_retreat", "p_stand"):
+    elif e["phase"] in ("p_settle", "p_lower", "p_release", "p_unload", "p_out", "p_retreat", "p_stand"):
         ph = e["phase"]; tp = t - e["t_ph"]
         cmd = W.BaseCommand(); up = W.UpperBodyCommand("carry") if ph == "p_settle" else up
         if ph == "p_settle" and tp >= 1.5:
@@ -832,6 +840,8 @@ def control(e, t):
             print("PLACE_PLAN", e["k"], "drop_mm", round(drop * 1000, 1), "fk_vs_priv_mm", e["held_fk_vs_priv_mm"], flush=True)
         if ph != "p_settle":
             wp = e["wp_place"]; pay = None
+            Ti_ = np.linalg.inv(T_tray)
+            T_tw = {s_: Ti_ @ link_T(lt, e["L"][f"{s_}_wrist_yaw_link"]) for s_ in ("left", "right")}
             if ph == "p_lower":
                 a_ = min(1.0, tp / (1.5 * T_LIFT)); qs = {s_: (1 - a_) * wp["start"][s_] + a_ * wp["grasp"][s_] for s_ in wp["grasp"]}
                 if e.get("pay_tc") is not None:
@@ -847,21 +857,85 @@ def control(e, t):
                     hh = h1 + (h0 - h1) * min(1.0, (tp - 0.5 * T_CLOSE) / (0.5 * T_CLOSE))
                 ctrl.hands.command("left", hh); ctrl.hands.command("right", hh)
                 if tp >= T_CLOSE:
-                    e["phase"], e["t_ph"] = "p_out", t
+                    if args.release_check:
+                        # retreat candidates (tray frame, outboard/down) from the placed pose, IK from the grasp waypoint;
+                        # keep only the reachable ones (dev23: the planned pre pose was 21-30 mm out of reach for the left)
+                        e["cands"] = []
+                        for (o_, d_) in TR.RETREAT_CANDIDATES:
+                            qc, ok_ = {}, True
+                            for s_, sy in (("left", 1.0), ("right", -1.0)):
+                                Tw = e["T_place"] @ TR.TrayCarry.nominal_grasp(TRAY)[s_]
+                                Tw = Tw.copy(); Tw[:3, 3] += e["T_place"][:3, :3] @ np.array([0.0, sy * o_, d_])
+                                q_, inf_ = ctrl.ik[s_].solve(Tw, q0=np.asarray(wp["grasp"][s_], float), iters=400)
+                                ok_ &= inf_["pos_err"] < 0.005
+                                qc[s_] = q_
+                            if ok_:
+                                e["cands"].append(((o_, d_), qc))
+                        e["cand_i"] = 0; e["release_log"] = []
+                        print("RETREAT_CANDIDATES", e["k"], [c[0] for c in e["cands"]], flush=True)
+                        e["phase"], e["t_ph"] = "p_unload", t
+                    else:
+                        e["phase"], e["t_ph"] = "p_out", t
+            elif ph == "p_unload":
+                # relieve the grasp preload: hands to the placed pose without the press, 5 mm under the floor
+                if "q_unload" not in e:
+                    e["q_unload"] = {}
+                    for s_ in ("left", "right"):
+                        Tw = e["T_place"] @ TR.TrayCarry.nominal_grasp(TRAY)[s_]
+                        Tw = Tw.copy(); Tw[:3, 3] += e["T_place"][:3, :3] @ np.array([0.0, 0.0, -0.005])
+                        e["q_unload"][s_], _ = ctrl.ik[s_].solve(Tw, q0=np.asarray(wp["grasp"][s_], float), iters=400)
+                a_ = min(1.0, tp / 1.0); qs = {s_: (1 - a_) * wp["grasp"][s_] + a_ * e["q_unload"][s_] for s_ in wp["grasp"]}
+                if tp >= 1.0:
+                    e["q_from"] = e["q_unload"]; e["phase"], e["t_ph"] = "p_out", t
             elif ph == "p_out":
-                a_ = min(1.0, tp / T_IN); qs = {s_: (1 - a_) * wp["grasp"][s_] + a_ * wp["pre"][s_] for s_ in wp["grasp"]}
-                if tp >= T_IN:
-                    e["phase"], e["t_ph"] = "p_retreat", t
+                if args.release_check:
+                    if e["cand_i"] >= len(e["cands"]):
+                        e["retreat_blocked"] = "no reachable retreat pose clears the hands"; e["phase"] = "retreat_blocked"
+                        print("RETREAT_BLOCKED", e["k"], e["retreat_blocked"], e.get("release_log"), flush=True)
+                        qs = e["q_from"]
+                    else:
+                        tgt = e["cands"][e["cand_i"]][1]
+                        a_ = min(1.0, tp / T_IN); qs = {s_: (1 - a_) * e["q_from"][s_] + a_ * tgt[s_] for s_ in tgt}
+                        if tp >= T_IN + 0.5:          # settle, then verify contact and geometry
+                            okc, why = TR.hands_clear(T_tw, e.get("last_contact") or {}, TRAY)
+                            e["release_log"].append({"cand": e["cands"][e["cand_i"]][0], "ok": okc, "why": why, "t": round(t, 2)})
+                            print("RELEASE_CHECK", e["k"], e["cands"][e["cand_i"]][0], okc, why, flush=True)
+                            if okc:
+                                e["q_retreat"] = tgt; e["phase"], e["t_ph"] = "p_retreat", t
+                                e["tray_at_retreat"] = T_tray.copy()
+                            else:
+                                e["q_from"] = tgt; e["cand_i"] += 1; e["t_ph"] = t
+                else:
+                    a_ = min(1.0, tp / T_IN); qs = {s_: (1 - a_) * wp["grasp"][s_] + a_ * wp["pre"][s_] for s_ in wp["grasp"]}
+                    if tp >= T_IN:
+                        e["phase"], e["t_ph"] = "p_retreat", t
             elif ph == "p_retreat":
-                qs = wp["pre"]; cmd = W.BaseCommand(-0.12, 0.0, 0.0)
-                if tp >= 3.0:
+                qs = e.get("q_retreat", wp["pre"]); cmd = W.BaseCommand(-0.12, 0.0, 0.0)
+                if args.release_check:
+                    # never keep stepping back while touching the tray or dragging it
+                    lc = e.get("last_contact") or {}
+                    fmax = max([float(np.linalg.norm(lc[s_])) for s_ in lc] or [float("inf")])
+                    moved = float(np.linalg.norm(T_tray[:2, 3] - e["tray_at_retreat"][:2, 3]))
+                    if fmax > 1.0 or moved > 0.005:
+                        cmd = W.BaseCommand()
+                        e["retreat_stopped"] = {"t": round(t, 2), "force_N": round(fmax, 2), "tray_moved_mm": round(1000 * moved, 1)}
+                        e["phase"] = "retreat_stopped"
+                        print("RETREAT_STOPPED", e["k"], e["retreat_stopped"], flush=True)
+                if e["phase"] == "p_retreat" and tp >= 3.0:
                     e["phase"], e["t_ph"] = "p_stand", t
             else:
-                qs = wp["pre"]
+                qs = e.get("q_retreat", wp["pre"])
                 if tp >= 3.0:
                     e["phase"] = "placed_done"
             joints = {n: float(v) for s_ in ("left", "right") for n, v in zip(M.ARM_JOINTS[s_], qs[s_])}
             up = W.UpperBodyCommand("joint", joints=joints, payload=pay)
+    if e["phase"] in ("retreat_blocked", "retreat_stopped"):
+        # terminal: stand still, arms where they are; the tray is never dragged (evaluation outcome, not success)
+        cmd = W.BaseCommand()
+        if e.get("t_term") is None:
+            e["t_term"] = t
+        if t - e["t_term"] >= 2.0:
+            e["phase_final"] = e["phase"]; e["phase"] = "placed_done"
     if e["phase"] == "placed_done":
         return True
     if e["phase"] == "carry" and args.scenario != "place":
@@ -922,7 +996,16 @@ def start_carry(e, t, st, R, tr):
         ctrl.start_carry(tc, None)
     else:
         cfg = TR.CarryConfig(mode="level", preload=0.0, payload_mass=PAYLOAD, payload_com=COM_BY_SOURCE[e["payload"][1]], payload_split=e["payload"][0])
-        tc = TR.TrayCarry(cfg); tc.set_grasp(T_cmd, q_arms)
+        tc = TR.TrayCarry(cfg)
+        raise_m = 0.0
+        if args.carry_clearance > 0:
+            meas = float(pose(e["tray_v"])[2, 3] - e["pick_top"])          # PRIVILEGED clearance (sim tray state)
+            raise_m = TR.lift_trim(meas, args.carry_clearance, 0.03)
+            e["lift_trim"] = {"measured_clearance_mm": round(1000 * meas, 1), "target_mm": round(1000 * args.carry_clearance, 1),
+                              "raise_mm": round(1000 * raise_m, 1), "source": "privileged sim tray height"}
+            print("LIFT_TRIM", e["k"], e["lift_trim"], flush=True)
+        T_wt_ = link_T(npy(e["art"].get_link_transforms())[0], e["L"]["torso_link"])
+        tc.set_grasp(T_cmd, q_arms, raise_m=raise_m, up=T_wt_[:3, :3].T @ np.array([0.0, 0.0, 1.0]))
         shp = TR.CommandShaper(v_cap=(max(args.speed, 0.05), 0.15, 0.5))
         ctrl.start_carry(tc, shp)
     e["t_carry"] = t
@@ -973,9 +1056,11 @@ def log(e, t, tr, R, lt, T_tray, cmd, out):
                 M_ = npy(e["cv"].get_contact_force_matrix(1.0 / 200))[0]       # (filters, 3) N on the tray
                 k_ = e["cv_split"]
                 rec["tray_contact_N"] = {"left": np.round(M_[:k_].sum(0), 2).tolist(), "right": np.round(M_[k_:].sum(0), 2).tolist()}
+                e["last_contact"] = {"left": M_[:k_].sum(0), "right": M_[k_:].sum(0)}
             except Exception as ex:  # noqa: BLE001
                 e["contact_err"] = f"contact read: {ex}"; e["cv"] = None
-    if e["phase"] in ("carry", "end", "p_settle", "p_lower", "p_release", "p_out", "p_retreat", "p_stand", "placed_done"):
+    if e["phase"] in ("carry", "end", "p_settle", "p_lower", "p_release", "p_unload", "p_out", "p_retreat", "p_stand", "placed_done",
+                      "retreat_blocked", "retreat_stopped"):
         cups = []
         for v, c0 in zip(e["cup_v"], e["cup0"]):
             Tc = pose(v)
@@ -1180,6 +1265,7 @@ def metrics(e):
            "phase_reached": e["phase"], "grasp_source": e.get("grasp_source"), "offset": e.get("offset"),
            "pre_lift_disp": e.get("pre_lift_disp"), "abort": e.get("fail"),
            "payload_model": {"split": e["payload"][0], "com_source": e["payload"][1]},
+           "lift_trim": e.get("lift_trim"),
            "contact_view": {"ok": e.get("cv") is not None, "hand_bodies": e.get("cv_n"), "error": e.get("contact_err")},
            "trace_key": f"{e['variant']}_s{e['seed']}_k{e['k']}"}
     if args.scenario == "place":
@@ -1246,8 +1332,11 @@ def metrics(e):
 
 def place_metrics(e):
     """Final state after release + retreat, against the destination fixture (privileged evaluation)."""
+    fin_ph = e.get("phase_final") or e["phase"]
+    rel_info = {"release_log": e.get("release_log"), "retreat_blocked": e.get("retreat_blocked"),
+                "retreat_stopped": e.get("retreat_stopped"), "lift_trim": e.get("lift_trim"), "final_phase": fin_ph}
     if e["phase"] not in ("placed_done", "p_stand", "p_retreat"):
-        return {"done": False, "phase": e["phase"]}
+        return {"done": False, "phase": e["phase"], **rel_info}
     T_tray = pose(e["tray_v"]); Td = e["dest"]["T_world_tray"]
     rel = np.linalg.inv(Td) @ T_tray
     lt = npy(e["art"].get_link_transforms())[0]
@@ -1259,7 +1348,7 @@ def place_metrics(e):
                      "on_tray": bool(abs(rc[0, 3]) < TRAY.depth_x / 2 and abs(rc[1, 3]) < TRAY.length_y / 2 and -0.01 < rc[2, 3] < 0.15)})
     tilt = math.degrees(math.acos(max(-1.0, min(1.0, T_tray[2, 2]))))
     v = float(np.linalg.norm(lin_vel(e["tray_v"])))
-    out = {"done": e["phase"] == "placed_done", "arrive_err": e.get("place_arrive_err"),
+    out = {"done": fin_ph == "placed_done", **rel_info, "arrive_err": e.get("place_arrive_err"),
            "place_shift_mm": e.get("place_shift_mm"), "place_remaining_mm": e.get("place_remaining_mm"), "drop_mm": None if e.get("drop_m") is None else round(1000 * e["drop_m"], 1),
            "held_fk_vs_priv_mm": e.get("held_fk_vs_priv_mm"),
            "tray_vs_dest_mm": [round(1000 * float(x), 1) for x in rel[:3, 3]],

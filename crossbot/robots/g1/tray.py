@@ -152,11 +152,16 @@ class TrayCarry:
         self.offset = None
 
     # ---------- grasp ----------
-    def set_grasp(self, T_torso_tray: np.ndarray, q_arms: dict) -> None:
-        """Capture the closed chain: wrist poses relative to the tray at grasp time (from FK of the measured arms)."""
-        self.T_torso_tray0 = np.asarray(T_torso_tray, float).copy()
-        inv = np.linalg.inv(self.T_torso_tray0)
+    def set_grasp(self, T_torso_tray: np.ndarray, q_arms: dict, raise_m: float = 0.0, up=None) -> None:
+        """Capture the closed chain: wrist poses relative to the tray at grasp time (from FK of the measured arms).
+        raise_m lifts the carried tray (and hands) by that much along `up` (torso frame; default torso z) from the grasp
+        pose, e.g. the lift_trim correction to a measured clearance; the hand-tray relation is unchanged."""
+        T0 = np.asarray(T_torso_tray, float)
+        inv = np.linalg.inv(T0)
         self.T_tray_wrist = {s: inv @ self.ik[s].fk(np.asarray(q_arms[s], float)) for s in ("left", "right")}
+        u = np.array([0.0, 0.0, 1.0]) if up is None else np.asarray(up, float) / np.linalg.norm(up)
+        self.T_torso_tray0 = T0.copy()
+        self.T_torso_tray0[:3, 3] = T0[:3, 3] + u * float(raise_m)
         self.q_rest = {s: np.asarray(q_arms[s], float).copy() for s in ("left", "right")}
         self.filt = None
 
@@ -388,3 +393,45 @@ def place_pose(T_held, T_dest, drop_m: float, up, max_shift_m: float = 0.025) ->
     shift = dh if n <= max_shift_m else dh * (max_shift_m / n)
     T = T_held.copy(); T[:3, 3] = T_held[:3, 3] + shift - u * float(drop_m)
     return T, shift, dh - shift
+
+
+def lift_trim(measured_clearance_m: float, target_clearance_m: float, max_raise_m: float = 0.03) -> float:
+    """Extra raise (m, >= 0, <= max_raise_m) that brings a held tray from its measured clearance above the pick surface to
+    the target. The bottom-support hands track their targets closely with the 'support' payload model (dev23: wrist
+    within 1.5 mm), but the tray settles below the lift target on the finger compliance, so the clearance is measured
+    after the lift (head camera tray z in deployment; privileged sim state in the harness) and trimmed once. Never lowers."""
+    if not (math.isfinite(measured_clearance_m) and math.isfinite(target_clearance_m)):
+        raise ValueError("non-finite clearance")
+    return float(min(max(target_clearance_m - measured_clearance_m, 0.0), max_raise_m))
+
+
+HAND_POINTS_LOCAL = {s: np.array([[0.0, 0.0, 0.0], [0.06, sy * 0.021, 0.0], [0.13, sy * 0.021, 0.0], [0.20, sy * 0.021, 0.0]])
+                     for s, sy in (("left", -1.0), ("right", 1.0))}   # wrist, palm, mid-finger, fingertip (wrist frame)
+
+
+def hands_clear(T_tray_wrist: dict, hand_force_N: dict, tray: "TraySpec", z_below_m: float = 0.03,
+                y_out_m: float = 0.02, max_force_N: float = 0.5) -> tuple:
+    """Release check before the robot steps away from a placed tray. A hand is clear when its measured contact force on
+    the tray is at most max_force_N AND every hand point (wrist, palm, finger, fingertip; HAND_POINTS_LOCAL) is either
+    z_below_m below the tray floor underside or y_out_m outboard of the tray end. Missing or non-finite data is NOT
+    clear. T_tray_wrist: side -> 4x4 wrist pose in the tray frame. Returns (ok, {side: reason})."""
+    why = {}
+    for s in ("left", "right"):
+        T = T_tray_wrist.get(s); f = hand_force_N.get(s)
+        if T is None or f is None or not np.all(np.isfinite(np.asarray(T, float))) or not np.all(np.isfinite(np.asarray(f, float))):
+            why[s] = "no measurement"; continue
+        T = np.asarray(T, float)
+        P = HAND_POINTS_LOCAL[s] @ T[:3, :3].T + T[:3, 3]
+        fn = float(np.linalg.norm(np.asarray(f, float)))
+        below = P[:, 2] <= -float(z_below_m); out = np.abs(P[:, 1]) >= tray.length_y / 2 + float(y_out_m)
+        if fn > max_force_N:
+            why[s] = f"contact {fn:.2f} N > {max_force_N} N"
+        elif not np.all(below | out):
+            k = int(np.argmin(np.where(below | out, np.inf, P[:, 2])))
+            why[s] = f"hand point {k} at y {P[k, 1] * 1000:.0f} mm, z {P[k, 2] * 1000:.0f} mm is under/inside the tray"
+    return (not why), why
+
+
+# tray-frame hand offsets tried in order after release (y outboard per side, z down): the planned pre-grasp pose first,
+# then straight down, then outboard-first variants for when the arm cannot reach low enough
+RETREAT_CANDIDATES = ((0.02, -0.035), (0.0, -0.045), (0.0, -0.035), (0.04, -0.02), (0.07, -0.01), (0.10, 0.0))
