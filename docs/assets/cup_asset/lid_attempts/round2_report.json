@@ -1,0 +1,874 @@
+[
+ {
+  "episode": "cup_place__handover_to_tray__0000__a0",
+  "schema": "crossbot-episode/v1",
+  "task": "cup_place",
+  "variant": "handover_to_tray",
+  "index": 0,
+  "attempt": 0,
+  "steps": 64,
+  "frames_on_disk": 64,
+  "bytes": 107001636,
+  "outcome": "failure",
+  "success": false,
+  "failure_mode": "lid_close: lid not in the gripper after lift (lid base 189 mm from the TCP; ejected/dropped)",
+  "validate_episode": {
+   "ok": true,
+   "version": "v1",
+   "steps": 64,
+   "cameras": [
+    "left_wrist",
+    "right_wrist",
+    "bird_eye"
+   ],
+   "errors": [],
+   "warnings": []
+  },
+  "phases": [
+   {
+    "phase": "lid_approach",
+    "first_step": 0,
+    "t_sim": 0.26666666666666666
+   },
+   {
+    "phase": "lid_insert",
+    "first_step": 18,
+    "t_sim": 1.4666666666666666
+   },
+   {
+    "phase": "lid_close_gripper",
+    "first_step": 24,
+    "t_sim": 1.8666666666666667
+   },
+   {
+    "phase": "lid_lift",
+    "first_step": 39,
+    "t_sim": 2.8666666666666667
+   }
+  ],
+  "buttons": {
+   "power": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "one_cup": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "two_cups": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "hot_water_steam": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "rinse": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "ground_coffee": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   }
+  },
+  "target_source": "privileged",
+  "expert_type": "curobo_scripted",
+  "station": {
+   "setup_file": "C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\setup.json",
+   "setup_sha256": "5e38f19aa0d6e7c7",
+   "base_separation_m": 0.9,
+   "overrides": {}
+  },
+  "object": {
+   "start_pos": [
+    0.0128,
+    0.1115,
+    0.9
+   ],
+   "end_pos": [
+    0.0128,
+    0.1115,
+    0.9
+   ],
+   "max_tilt_deg": 0.01,
+   "end_tilt_deg": 0.01
+  },
+  "collector_result": {
+   "ok": false,
+   "failure": "lid_close: lid not in the gripper after lift (lid base 189 mm from the TCP; ejected/dropped)",
+   "stages": [
+    {
+     "ok": false,
+     "arm": "right",
+     "grasp": "outside_flange",
+     "grasp_choice": {
+      "choice": "flange",
+      "options": {
+       "dome": {
+        "width_m": 0.0712,
+        "g": 0.45,
+        "tip_band_m": [
+         0.011199555555555556,
+         0.015100000000000002
+        ],
+        "vertical_margin_m": 0.001950222222222223,
+        "lateral_margin_m": 0.004899999999999998,
+        "wedge": true,
+        "worst_margin_m": 0.000950222222222223
+       },
+       "flange": {
+        "width_m": 0.0812,
+        "g": 0.197,
+        "tip_band_m": [
+         0.002077333333333334,
+         0.0051
+        ],
+        "vertical_margin_m": 0.0015113333333333333,
+        "lateral_margin_m": 0.0039000000000000007,
+        "wedge": false,
+        "worst_margin_m": 0.0015113333333333333
+       }
+      }
+     },
+     "pregrasp_offset_mm": [
+      -1.3,
+      -0.47,
+      0.91
+     ],
+     "insert_checks_mm": [
+      {
+       "ok": true,
+       "lateral_err_m": 0.29,
+       "tip_above_lid_base_m": 3.54,
+       "lateral_tol_m": 2.5
+      }
+     ],
+     "failure": "lid not in the gripper after lift (lid base 189 mm from the TCP; ejected/dropped)",
+     "stage": "lid_close"
+    }
+   ],
+   "arm": "right",
+   "episode": "cup_place__handover_to_tray__0000__a0",
+   "attempt": 0,
+   "sim_s": 4.48,
+   "wall_s": 24.8,
+   "frames": 67,
+   "recorded": true
+  }
+ },
+ {
+  "episode": "cup_place__handover_to_tray__0000__a0",
+  "schema": "crossbot-episode/v1",
+  "task": "cup_place",
+  "variant": "handover_to_tray",
+  "index": 0,
+  "attempt": 0,
+  "steps": 63,
+  "frames_on_disk": 63,
+  "bytes": 106383695,
+  "outcome": "failure",
+  "success": false,
+  "failure_mode": "lid_close: lid not in the gripper after lift (lid base 69 mm from the TCP; ejected/dropped)",
+  "validate_episode": {
+   "ok": true,
+   "version": "v1",
+   "steps": 63,
+   "cameras": [
+    "left_wrist",
+    "right_wrist",
+    "bird_eye"
+   ],
+   "errors": [],
+   "warnings": []
+  },
+  "phases": [
+   {
+    "phase": "lid_approach",
+    "first_step": 0,
+    "t_sim": 0.26666666666666666
+   },
+   {
+    "phase": "lid_insert",
+    "first_step": 18,
+    "t_sim": 1.4666666666666666
+   },
+   {
+    "phase": "lid_close_gripper",
+    "first_step": 24,
+    "t_sim": 1.8666666666666667
+   },
+   {
+    "phase": "lid_lift",
+    "first_step": 39,
+    "t_sim": 2.8666666666666667
+   }
+  ],
+  "buttons": {
+   "power": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "one_cup": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "two_cups": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "hot_water_steam": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "rinse": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "ground_coffee": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   }
+  },
+  "target_source": "privileged",
+  "expert_type": "curobo_scripted",
+  "station": {
+   "setup_file": "C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\setup.json",
+   "setup_sha256": "5e38f19aa0d6e7c7",
+   "base_separation_m": 0.9,
+   "overrides": {}
+  },
+  "object": {
+   "start_pos": [
+    0.0128,
+    0.1115,
+    0.9
+   ],
+   "end_pos": [
+    0.0128,
+    0.1115,
+    0.9
+   ],
+   "max_tilt_deg": 0.01,
+   "end_tilt_deg": 0.01
+  },
+  "collector_result": {
+   "ok": false,
+   "failure": "lid_close: lid not in the gripper after lift (lid base 69 mm from the TCP; ejected/dropped)",
+   "stages": [
+    {
+     "ok": false,
+     "arm": "right",
+     "grasp": "outside_flange",
+     "grasp_choice": {
+      "choice": "flange",
+      "options": {
+       "flange": {
+        "width_m": 0.0812,
+        "theta_deg": 5.128626408704413,
+        "tip_descent_m": 0.0030015319455277845,
+        "contact_band_m": [
+         0.0005,
+         0.0051
+        ],
+        "tip_band_m": [
+         0.006201531945527784,
+         0.008101531945527785
+        ],
+        "vertical_margin_m": 0.0009500000000000003,
+        "lateral_margin_m": 0.0039000000000000007,
+        "wedge": false,
+        "worst_margin_m": 0.0009500000000000003
+       },
+       "dome": {
+        "width_m": 0.0712,
+        "theta_deg": 11.270285203817856,
+        "tip_descent_m": 0.0061195224228812305,
+        "contact_band_m": [
+         0.0082,
+         0.015100000000000002
+        ],
+        "tip_band_m": [
+         0.017019522422881232,
+         0.021219522422881235
+        ],
+        "vertical_margin_m": 0.002100000000000001,
+        "lateral_margin_m": 0.008899999999999998,
+        "wedge": true,
+        "observed": "lid_v3/v4 popped out of the tapered dome on lift",
+        "worst_margin_m": -0.007899999999999999
+       }
+      }
+     },
+     "pregrasp_offset_mm": [
+      -1.25,
+      -0.48,
+      0.87
+     ],
+     "insert_checks_mm": [
+      {
+       "ok": true,
+       "lateral_err_m": 0.28,
+       "tip_above_lid_base_m": 7.16,
+       "lateral_tol_m": 2.5
+      }
+     ],
+     "failure": "lid not in the gripper after lift (lid base 69 mm from the TCP; ejected/dropped)",
+     "stage": "lid_close"
+    }
+   ],
+   "arm": "right",
+   "episode": "cup_place__handover_to_tray__0000__a0",
+   "attempt": 0,
+   "sim_s": 4.42,
+   "wall_s": 23.6,
+   "frames": 66,
+   "recorded": true
+  }
+ },
+ {
+  "episode": "cup_place__handover_to_tray__0000__a0",
+  "schema": "crossbot-episode/v1",
+  "task": "cup_place",
+  "variant": "handover_to_tray",
+  "index": 0,
+  "attempt": 0,
+  "steps": 77,
+  "frames_on_disk": 77,
+  "bytes": 129286948,
+  "outcome": "failure",
+  "success": false,
+  "failure_mode": "lid_close: lid not in the gripper after lift (lid base 67 mm from the TCP; ejected/dropped)",
+  "validate_episode": {
+   "ok": true,
+   "version": "v1",
+   "steps": 77,
+   "cameras": [
+    "left_wrist",
+    "right_wrist",
+    "bird_eye"
+   ],
+   "errors": [],
+   "warnings": []
+  },
+  "phases": [
+   {
+    "phase": "lid_approach",
+    "first_step": 0,
+    "t_sim": 0.26666666666666666
+   },
+   {
+    "phase": "lid_insert",
+    "first_step": 18,
+    "t_sim": 1.4666666666666666
+   },
+   {
+    "phase": "lid_close_gripper",
+    "first_step": 24,
+    "t_sim": 1.8666666666666667
+   },
+   {
+    "phase": "lid_lift",
+    "first_step": 54,
+    "t_sim": 3.8666666666666667
+   }
+  ],
+  "buttons": {
+   "power": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "one_cup": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "two_cups": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "hot_water_steam": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "rinse": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "ground_coffee": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   }
+  },
+  "target_source": "privileged",
+  "expert_type": "curobo_scripted",
+  "station": {
+   "setup_file": "C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\setup.json",
+   "setup_sha256": "5e38f19aa0d6e7c7",
+   "base_separation_m": 0.9,
+   "overrides": {}
+  },
+  "object": {
+   "start_pos": [
+    0.0128,
+    0.1115,
+    0.9
+   ],
+   "end_pos": [
+    0.0128,
+    0.1115,
+    0.9
+   ],
+   "max_tilt_deg": 0.01,
+   "end_tilt_deg": 0.01
+  },
+  "collector_result": {
+   "ok": false,
+   "failure": "lid_close: lid not in the gripper after lift (lid base 67 mm from the TCP; ejected/dropped)",
+   "stages": [
+    {
+     "ok": false,
+     "arm": "right",
+     "grasp": "outside_flange",
+     "grasp_choice": {
+      "choice": "flange",
+      "options": {
+       "flange": {
+        "width_m": 0.0812,
+        "theta_deg": 5.128626408704413,
+        "tip_descent_m": 0.0030015319455277845,
+        "contact_band_m": [
+         0.0005,
+         0.0051
+        ],
+        "tip_band_m": [
+         0.006201531945527784,
+         0.008101531945527785
+        ],
+        "vertical_margin_m": 0.0009500000000000003,
+        "lateral_margin_m": 0.0039000000000000007,
+        "wedge": false,
+        "worst_margin_m": 0.0009500000000000003
+       },
+       "dome": {
+        "width_m": 0.0712,
+        "theta_deg": 11.270285203817856,
+        "tip_descent_m": 0.0061195224228812305,
+        "contact_band_m": [
+         0.0082,
+         0.015100000000000002
+        ],
+        "tip_band_m": [
+         0.017019522422881232,
+         0.021219522422881235
+        ],
+        "vertical_margin_m": 0.002100000000000001,
+        "lateral_margin_m": 0.008899999999999998,
+        "wedge": true,
+        "observed": "lid_v3/v4 popped out of the tapered dome on lift",
+        "worst_margin_m": -0.007899999999999999
+       }
+      }
+     },
+     "pregrasp_offset_mm": [
+      -1.25,
+      -0.48,
+      0.87
+     ],
+     "insert_checks_mm": [
+      {
+       "ok": true,
+       "lateral_err_m": 0.28,
+       "tip_above_lid_base_m": 7.16,
+       "lateral_tol_m": 2.5
+      }
+     ],
+     "failure": "lid not in the gripper after lift (lid base 67 mm from the TCP; ejected/dropped)",
+     "stage": "lid_close"
+    }
+   ],
+   "arm": "right",
+   "episode": "cup_place__handover_to_tray__0000__a0",
+   "attempt": 0,
+   "sim_s": 5.33,
+   "wall_s": 29.8,
+   "frames": 80,
+   "recorded": true
+  }
+ },
+ {
+  "episode": "cup_place__handover_to_tray__0000__a0",
+  "schema": "crossbot-episode/v1",
+  "task": "cup_place",
+  "variant": "handover_to_tray",
+  "index": 0,
+  "attempt": 0,
+  "steps": 98,
+  "frames_on_disk": 98,
+  "bytes": 161734915,
+  "outcome": "failure",
+  "success": false,
+  "failure_mode": "lid_close: lid pre-grasp tolerance not met after 3 corrections (gripper not closed)",
+  "validate_episode": {
+   "ok": true,
+   "version": "v1",
+   "steps": 98,
+   "cameras": [
+    "left_wrist",
+    "right_wrist",
+    "bird_eye"
+   ],
+   "errors": [],
+   "warnings": []
+  },
+  "phases": [
+   {
+    "phase": "lid_approach",
+    "first_step": 0,
+    "t_sim": 0.26666666666666666
+   },
+   {
+    "phase": "lid_insert",
+    "first_step": 18,
+    "t_sim": 1.4666666666666666
+   },
+   {
+    "phase": "lid_pregrasp_correct",
+    "first_step": 39,
+    "t_sim": 2.8666666666666667
+   }
+  ],
+  "buttons": {
+   "power": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "one_cup": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "two_cups": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "hot_water_steam": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "rinse": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "ground_coffee": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   }
+  },
+  "target_source": "privileged",
+  "expert_type": "curobo_scripted",
+  "station": {
+   "setup_file": "C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\setup.json",
+   "setup_sha256": "5e38f19aa0d6e7c7",
+   "base_separation_m": 0.9,
+   "overrides": {}
+  },
+  "object": {
+   "start_pos": [
+    0.0128,
+    0.1115,
+    0.9
+   ],
+   "end_pos": [
+    0.0128,
+    0.1115,
+    0.9
+   ],
+   "max_tilt_deg": 0.01,
+   "end_tilt_deg": 0.01
+  },
+  "collector_result": {
+   "ok": false,
+   "failure": "lid_close: lid pre-grasp tolerance not met after 3 corrections (gripper not closed)",
+   "stages": [
+    {
+     "ok": false,
+     "arm": "right",
+     "grasp": "outside_flange",
+     "grasp_choice": {
+      "choice": "flange",
+      "options": {
+       "flange": {
+        "width_m": 0.0812,
+        "theta_deg": 5.128626408704413,
+        "tip_descent_m": 0.0030015319455277845,
+        "contact_band_m": [
+         0.0005,
+         0.0051
+        ],
+        "tip_band_m": [
+         0.006201531945527784,
+         0.008101531945527785
+        ],
+        "vertical_margin_m": 0.0009500000000000003,
+        "lateral_margin_m": 0.0039000000000000007,
+        "wedge": false,
+        "worst_margin_m": 0.0009500000000000003
+       },
+       "dome": {
+        "width_m": 0.0712,
+        "theta_deg": 11.270285203817856,
+        "tip_descent_m": 0.0061195224228812305,
+        "contact_band_m": [
+         0.0082,
+         0.015100000000000002
+        ],
+        "tip_band_m": [
+         0.017019522422881232,
+         0.021219522422881235
+        ],
+        "vertical_margin_m": 0.002100000000000001,
+        "lateral_margin_m": 0.008899999999999998,
+        "wedge": true,
+        "observed": "lid_v3/v4 popped out of the tapered dome on lift",
+        "worst_margin_m": -0.007899999999999999
+       }
+      }
+     },
+     "pregrasp_offset_mm": [
+      -1.25,
+      -0.48,
+      0.87
+     ],
+     "insert_checks_mm": [
+      {
+       "ok": false,
+       "lateral_err_m": 3.53,
+       "tip_above_lid_base_m": 0.57,
+       "lateral_tol_m": 2.5
+      },
+      {
+       "ok": false,
+       "lateral_err_m": 3.6,
+       "tip_above_lid_base_m": 0.44,
+       "lateral_tol_m": 2.5
+      },
+      {
+       "ok": false,
+       "lateral_err_m": 3.6,
+       "tip_above_lid_base_m": 0.44,
+       "lateral_tol_m": 2.5
+      }
+     ],
+     "failure": "lid pre-grasp tolerance not met after 3 corrections (gripper not closed)",
+     "stage": "lid_close"
+    }
+   ],
+   "arm": "right",
+   "episode": "cup_place__handover_to_tray__0000__a0",
+   "attempt": 0,
+   "sim_s": 6.73,
+   "wall_s": 34.0,
+   "frames": 101,
+   "recorded": true
+  }
+ },
+ {
+  "episode": "cup_place__handover_to_tray__0000__a0",
+  "schema": "crossbot-episode/v1",
+  "task": "cup_place",
+  "variant": "handover_to_tray",
+  "index": 0,
+  "attempt": 0,
+  "steps": 102,
+  "frames_on_disk": 102,
+  "bytes": 169697150,
+  "outcome": "failure",
+  "success": false,
+  "failure_mode": "lid_close: lid not in the gripper after lift (lid base 108313 mm from the TCP; ejected/dropped)",
+  "validate_episode": {
+   "ok": true,
+   "version": "v1",
+   "steps": 102,
+   "cameras": [
+    "left_wrist",
+    "right_wrist",
+    "bird_eye"
+   ],
+   "errors": [],
+   "warnings": []
+  },
+  "phases": [
+   {
+    "phase": "lid_approach",
+    "first_step": 0,
+    "t_sim": 0.26666666666666666
+   },
+   {
+    "phase": "lid_insert",
+    "first_step": 33,
+    "t_sim": 2.466666666666667
+   },
+   {
+    "phase": "lid_close_gripper",
+    "first_step": 55,
+    "t_sim": 3.933333333333333
+   },
+   {
+    "phase": "lid_lift",
+    "first_step": 77,
+    "t_sim": 5.4
+   }
+  ],
+  "buttons": {
+   "power": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "one_cup": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "two_cups": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "hot_water_steam": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "rinse": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "ground_coffee": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   }
+  },
+  "target_source": "privileged",
+  "expert_type": "curobo_scripted",
+  "station": {
+   "setup_file": "C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\setup.json",
+   "setup_sha256": "5e38f19aa0d6e7c7",
+   "base_separation_m": 0.9,
+   "overrides": {}
+  },
+  "object": {
+   "start_pos": [
+    0.0128,
+    0.1115,
+    0.9
+   ],
+   "end_pos": [
+    0.0128,
+    0.1115,
+    0.9
+   ],
+   "max_tilt_deg": 0.01,
+   "end_tilt_deg": 0.01
+  },
+  "collector_result": {
+   "ok": false,
+   "failure": "lid_close: lid not in the gripper after lift (lid base 108313 mm from the TCP; ejected/dropped)",
+   "stages": [
+    {
+     "ok": false,
+     "arm": "right",
+     "grasp": "outside_flange",
+     "grasp_choice": {
+      "choice": "flange",
+      "options": {
+       "flange": {
+        "width_m": 0.0812,
+        "theta_deg": 5.128626408704413,
+        "tip_descent_m": 0.0030015319455277845,
+        "contact_band_m": [
+         0.0005,
+         0.0051
+        ],
+        "tip_band_m": [
+         0.006201531945527784,
+         0.008101531945527785
+        ],
+        "vertical_margin_m": 0.0009500000000000003,
+        "lateral_margin_m": 0.0039000000000000007,
+        "wedge": false,
+        "worst_margin_m": 0.0009500000000000003
+       },
+       "dome": {
+        "width_m": 0.0712,
+        "theta_deg": 11.270285203817856,
+        "tip_descent_m": 0.0061195224228812305,
+        "contact_band_m": [
+         0.0082,
+         0.015100000000000002
+        ],
+        "tip_band_m": [
+         0.017019522422881232,
+         0.021219522422881235
+        ],
+        "vertical_margin_m": 0.002100000000000001,
+        "lateral_margin_m": 0.008899999999999998,
+        "wedge": true,
+        "observed": "lid_v3/v4 popped out of the tapered dome on lift",
+        "worst_margin_m": -0.007899999999999999
+       }
+      }
+     },
+     "pregrasp_offset_mm": [
+      -2.18,
+      -2.91,
+      6.94
+     ],
+     "insert_checks_mm": [
+      {
+       "ok": true,
+       "lateral_err_m": 1.03,
+       "tip_above_lid_base_m": 6.46,
+       "lateral_tol_m": 2.5
+      }
+     ],
+     "tcp_drop_during_close_mm": -0.21,
+     "failure": "lid not in the gripper after lift (lid base 108313 mm from the TCP; ejected/dropped)",
+     "stage": "lid_close"
+    }
+   ],
+   "arm": "right",
+   "episode": "cup_place__handover_to_tray__0000__a0",
+   "attempt": 0,
+   "sim_s": 7.02,
+   "wall_s": 37.1,
+   "frames": 105,
+   "recorded": true
+  }
+ }
+]

@@ -629,6 +629,9 @@ def run_make_coffee(ep):
 
 
 LID_FRAME_BASE = 0.0933       # derived lid file: flange bottom above the (cup) frame origin
+LID_CLOSE_RATE = 0.30         # rad/s drive ramp when closing on the lid (~12 mm/s pad speed); default grip() uses 0.9
+LID_SQUEEZE_RAD = 0.02        # force-limited close lead on the lid (default 0.06)
+LID_PRECLOSE_SETTLE_S = 1.0   # hold before the measured pre-close check (lid_v10: TCP sank 5.6 mm after follow() returned)
 LID_SEAT_TOL = {"z_m": 0.001, "xy_m": 0.0015, "tilt_deg": 3.0}   # rel. to the seated (scanned) pose; flange-to-bead clearance 0.8-1.2 mm
 
 
@@ -679,21 +682,27 @@ def run_lid_close(ep, cup_o, side):
         return fail("plan lid grasp: " + str(r.get("status") or r.get("error")))
     gi = r.get("goal_index") or 0; want = np.asarray(cands[gi]["pos"], float); gq = cands[gi]["quat"]
     ep.phase = "lid_approach"; ep.follow(side, r["approach"], C.GRIPPER_OPEN)
-    # tracking offset at the contact-free pre-grasp (end of the approach), measured from the TCP (proprioception)
+    # tracking offset at the contact-free pre-grasp (end of the approach), measured from the TCP (proprioception) in the
+    # steady state (lid_v11: the arm keeps sinking ~6 mm and drifting ~3.5 mm for ~1 s after follow() returns)
+    ep.step(int(LID_PRECLOSE_SETTLE_S * PHYS_HZ))
     cmd_pre = np.asarray(pl.fk(side=side, q=r["approach"]["q"][-1])["pos"], float); meas_pre, _ = _tcp(ep, side)
     try:
         off = LIDM.pregrasp_offset(cmd_pre, meas_pre)
     except ValueError as ex:
         return fail(str(ex))
     out["pregrasp_offset_mm"] = [round(float(v) * 1000, 2) for v in off]
-    ep.phase = "lid_insert"; checks = []
+    ep.phase = "lid_insert"; checks = []; cmd = want + off
     for k in range(3):
-        tcp, _ = _tcp(ep, side)
-        tgt = want + off if k == 0 else tcp + (want - tcp)
+        if k > 0:          # accumulate: next command = last command + remaining measured error (lid_v11 re-commanded `want`)
+            tcp, _ = _tcp(ep, side); cmd = cmd + (want - tcp)
+        tgt = cmd
         ri = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": tgt.tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
         if not ri.get("success"):
             return fail("plan lid insert: " + str(ri.get("status") or ri.get("error")), insert_checks=checks)
         ep.follow(side, ri["traj"], C.GRIPPER_OPEN)
+        # lid_v10: after follow() returned, the TCP kept sinking 5.6 mm during a 2 s close and the descending tips reached
+        # the table. Hold the target and let the arm settle before measuring, so the check sees the steady state.
+        ep.step(int(LID_PRECLOSE_SETTLE_S * PHYS_HZ))
         tcp, _ = _tcp(ep, side); chk = LIDM.grasp_ready(tcp, want, base_z, lat_tol, band); checks.append({kk: (round(v * 1000, 2) if isinstance(v, float) else v) for kk, v in chk.items() if kk != "tip_band_m"})
         if chk["ok"]:
             break
@@ -705,12 +714,22 @@ def run_lid_close(ep, cup_o, side):
         if rr.get("success"):
             ep.follow(side, rr["traj"], C.GRIPPER_OPEN)
         return fail("lid pre-grasp tolerance not met after 3 corrections (gripper not closed)")
-    ep.phase = "lid_close_gripper"; ep.grip(side, C.GRIPPER_CLOSED, 1.0)
+    # lid_v9: the default close (0.9 rad/s, 0.06 rad squeeze lead) drove the pads ~38 mm/s into the 1.2-1.9 mm thick
+    # flange slabs of a 3.9 g body and PhysX depenetration threw the lid 68 mm in one 67 ms frame. Close slowly with a
+    # small force lead (contact force is bounded by the drive stiffness x lead). Documented, not a friction change.
+    tcp_pre_close, _ = _tcp(ep, side)
+    ep.phase = "lid_close_gripper"; ep.grip(side, C.GRIPPER_CLOSED, 1.5, squeeze=LID_SQUEEZE_RAD, rate=LID_CLOSE_RATE)
+    out["tcp_drop_during_close_mm"] = round(float(tcp_pre_close[2] - _tcp(ep, side)[0][2]) * 1000, 2)
+    # lid_v12: the grasp was clean (lid moved <= 0.3 mm, drive stalled at the flange) but every following ep.follow(...,
+    # C.GRIPPER_CLOSED) jumped the drive target from the force-limited value to fully closed: the pads squeezed the
+    # upward-narrowing flange and the 3.9 g lid shot up out of the grip and PhysX blew it away. Hold the force-limited
+    # target (measured contact angle + LID_SQUEEZE_RAD) for every motion while the lid is held.
+    g_hold = float(ep.tgt[side][1]); out["g_hold"] = round(g_hold / max(C.GRIPPER_CLOSED, 1e-9), 3)
     ep.phase = "lid_lift"; tcp, _ = _tcp(ep, side)
     rl = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp + np.array([0, 0, 0.06])).tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
     if not rl.get("success"):
         return fail("plan lid lift: " + str(rl.get("status") or rl.get("error")))
-    ep.follow(side, rl["traj"], C.GRIPPER_CLOSED); ep.step(30)
+    ep.follow(side, rl["traj"], g_hold); ep.step(30)
     lid_o2, lp = _lid_now(ep); rise = lid_o2["pos"][2] - lid_o["pos"][2]
     tcp_l, _ = _tcp(ep, side); sep = float(np.linalg.norm(np.asarray(lid_o2["pos"]) - tcp_l))
     if sep > 0.03:
@@ -733,7 +752,7 @@ def run_lid_close(ep, cup_o, side):
     if not r2.get("success"):
         return fail("plan lid carry: " + "; ".join(why[:4]))
     out["carry_attach"] = r2.get("attach_info")
-    ep.follow(side, r2["traj"], C.GRIPPER_CLOSED)
+    ep.follow(side, r2["traj"], g_hold)
     # straight down to 15 mm above the seat, then align xy from the simulator poses of lid and cup (privileged)
     ep.phase = "lid_align_descend"; aligns = []
     for k in range(4):
@@ -745,7 +764,7 @@ def run_lid_close(ep, cup_o, side):
         ra = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp + d).tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
         if not ra.get("success"):
             return fail("plan lid align: " + str(ra.get("status") or ra.get("error")), align_steps=aligns)
-        ep.follow(side, ra["traj"], C.GRIPPER_CLOSED)
+        ep.follow(side, ra["traj"], g_hold)
     out["align_steps"] = aligns; rel = lid_relation(ep, cup_path)
     if rel["xy_mm"] > 1.2 or rel["tilt_rel_cup_deg"] > 3.0:
         return fail(f"lid not aligned over the cup before seating: {rel}", align_steps=aligns)
@@ -755,7 +774,7 @@ def run_lid_close(ep, cup_o, side):
                            obstacles=W.static_obstacles(geo), other_spheres=osph)
     if not rs.get("success"):
         return fail("plan lid seat: " + str(rs.get("status") or rs.get("error")))
-    ep.follow(side, rs["traj"], C.GRIPPER_CLOSED)
+    ep.follow(side, rs["traj"], g_hold)
     before = lid_relation(ep, cup_path); cup_before_release = np.asarray(T.body_pose(cup_path)["pos"])
     if abs(before["z_mm"]) <= 2.0 and before["xy_mm"] <= 1.5:
         ep.lid_state = "seated"

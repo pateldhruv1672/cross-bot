@@ -158,3 +158,57 @@ bench unknown). ![top view](../assets/coffee_station/base_overhang/top_view.png)
   per episode).
 - Lid closure, closure stability under carry, the tray stage with a lidded cup (side-grasp `run_side_place` written, never run).
 - Collision/visual split, wall thickness, fill line and mass split are documented assumptions; snap retention not modelled.
+
+## 5. Round 2 (coordinator package 2026-11-12): sphere cap, lid grasp analysis, bounded lid trials
+
+### 5a. Attached-object sphere cap (offline + GPU)
+`crossbot/datagen/curobo_service.py::attach_capped` requests `num_spheres` <= the `attached_object` link's slots (16), retries
+12/8/4 if a fit still overflows, and fails closed (cuRobo checks the slot count before disabling the obstacle, so a failed fit
+leaves the world unchanged); `plan_pose` replies `attach_info`. Unit tests: `tests/test_attach_sphere_cap.py`. GPU check
+(`tools/datagen/attach_sphere_check.py`, in-process PlannerService on the Spark, 14 GiB scope, no Isaac, no motion; held
+configuration from the full-cup lift/hold): [gpu_check.json](../assets/datagen/attach_sphere_cap/gpu_check.json)
+
+| Held box | Dims | Auto fit (None) | Capped fit | Box-surface coverage | Max uncovered gap | 5 cm carry plan |
+|---|---|---|---|---|---|---|
+| d00864_open_cup | 80.1 x 80.1 x 105.2 mm | 6 | 9 (requested 16) | 98.1 % | 4.01 mm | yes |
+| d00864_lidded_cup | 86.2 x 86.2 x 116.4 mm | 8 | 8 (requested 16) | 99.0 % | 3.65 mm | yes |
+| d00864_lid | 86.2 x 86.2 x 23.1 mm | 9 | 11 (requested 16) | 99.8 % | 0.78 mm | yes |
+| fallback_6x6x15 | 60.0 x 60.0 x 150.0 mm | 33 | 6 (requested 16) | 99.6 % | 2.15 mm | yes |
+
+Auto fits are nondeterministic (the 6x6x15 cm box gave 22 then 33 spheres in two runs, the D00864 boxes 5-9): the
+overflow is real. Capped fits stay within the 5 mm world PAD. The shared :18733 service (datagen-pipeline d8c655b) does not
+have the cap; the lid trials used a coffee-owned instance on :18735 from this branch (stopped afterwards).
+
+### 5b. Lid grasp: analysis (`crossbot/datagen/lid.py`, `tests/test_lid_handling.py`)
+Finger kinematics from the USD joints: the outer knuckle (pivot y 35.0 / z 59.1 mm, finger joint y 70.46 / z 101.14 mm,
+L = 55.0 mm) moves the parallel fingers inward AND toward the tool tip while closing: **the tips descend 3.0 mm when closing
+on the 81.2 mm flange, 6.2 mm on the 71 mm dome**. The normalized gripper value under a force-limited squeeze is not a width
+(the 71 mm sleeve holds at g 0.455 = 22 deg; geometric contact is 11.4 deg), so an earlier reading of the lid_v3/v4 stalls as
+flange contact was **wrong**: by geometry they were on the dome. Chosen: **outside the flange** (contact band 0-7.2 mm, no
+inward taper below the 0.7 mm bulge); the dome has the larger geometric band but tapers inward and lid_v3/v4 popped out of it.
+Pre-close tip band 6.2-8.1 mm above the lid base (covers the 3.0 mm arc and a measured 2.7 mm arm drop). Proprioceptive
+correction: steady-state tracking offset measured at the contact-free pre-grasp, added to the insert target, then iterated
+(command += remaining measured error); no close unless lateral <= 2.5 mm and tips inside the band. Simulated finger opening
+89 mm vs the real gripper's 84 mm spec: the flange grasp (3.9 mm per side in sim) would have ~1.4 mm per side on hardware.
+
+### 5c. Bounded lid trials: **0/5, stopped** (coordinator cap: at most 5, stop at the first verified closure)
+`collect.py --task cup_place --variant handover_to_tray --indices 0-0 --lid-only --port 18735` (full cup at the handover spot,
+lid staged), laptop slot laptop_isaac_1 (claimed after perception released it; released after).
+
+| Trial | Change | Pre-close check (measured) | Outcome | Cause |
+|---|---|---|---|---|
+| lid_v8 | flange grasp + correction, tips 3.5 mm | lateral 0.29 mm, tips 3.54 mm | lid flicked out on lift | descending tips jammed into the table (stall at g 0.05); arm also sank 2.7 mm while closing |
+| lid_v9 | geometric arc model, tips 7.2 mm | lateral 0.28, tips 7.16 | lid thrown 68 mm during the close | default close 0.9 rad/s with 0.06 rad lead into 1.2-1.9 mm flange slabs of a 3.9 g body (depenetration) |
+| lid_v10 | slow close 0.25 rad/s, 0.02 rad lead | lateral 0.28, tips 7.16 | lid thrown on lift | the TCP kept sinking 5.6 mm after follow() returned; tips reached the table |
+| lid_v11 | 1 s settle before the check | lateral 3.5, tips 0.57 | refused to close (tolerance) | correction loop re-commanded the uncorrected target (bug) |
+| lid_v12 | steady-state offset + accumulating correction | **lateral 1.03 mm, tips 6.46 mm; close clean (lid moved <= 0.3 mm, drive stalled at flange contact, TCP drop 0.2 mm)** | lid shot out on lift and PhysX blew it away | every `follow(..., GRIPPER_CLOSED)` after the force-limited close jumped the drive target to fully closed: the pads squeezed the upward-narrowing flange and ejected the 3.9 g lid |
+
+All five pass `validate_episode`; each records per-step `stage`, `acting_arm`, `fill`, `lid` (state + pose) and
+`manifest.serving` with `lid_verified_after_release: false` (method `post_release_relative_pose_two_free_bodies`, release not
+reached), `meta.requires_lid: true`. [report](../assets/cup_asset/lid_attempts/round2_report.json),
+[lid_v12 frames](../assets/cup_asset/lid_attempts/lid_v12_grasp_sheet.jpg).
+
+**Offline fix after the cap, not trialled:** `run_lid_close` now holds the force-limited gripper target (measured contact angle
++ 0.02 rad) for every motion while the lid is held (`g_hold`). Whether this lifts the lid is **unverified**. Step 4 (one
+complete serving run) was **not** started because no lid closure succeeded. Mid-episode fill change during the brew is still
+not implemented.
