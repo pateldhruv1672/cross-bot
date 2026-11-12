@@ -530,3 +530,72 @@ def test_late_observation_neither_fuses_nor_closes_location(store, backed):
     finally:
         if backed:
             store.wipe_namespace(ns)
+
+
+
+# ---------------- B1-M: merge_entities obeys the same trust rule ----------------
+def _merge_world(g, keep_src):
+    for e, ty in (("cup", "object"), ("cup_b", "object"), ("g1", "robot"), ("xarm", "robot"), ("table", "table")):
+        g.add_entity(e, ty, e, created_t=T2)
+    g.assert_fact("cup_b", "held_by", "g1", T2 + 10, observer="g1", source="perception")          # trusted hold on the duplicate
+    for p, a, b in (("reach", "xarm", "cup"), ("free_hand", "xarm", True), ("loose", "cup", True)):
+        g.assert_fact(a, p, b, T2 + 11, observer="xarm", source="perception")
+    g.assert_fact("cup", "on", "table", T2 + 12, observer="sim", source=keep_src)                    # keep's value
+
+
+@pytest.mark.parametrize("backed", [False, True])
+@pytest.mark.parametrize("keep_src", ["privileged_sim", None])
+@pytest.mark.parametrize("merge_src", ["perception", None])
+def test_probe_B1M_merge_never_drops_a_trusted_hold(store, backed, keep_src, merge_src):
+    """Reviewer B1-M: keep 'cup' has an untrusted on(cup, table); retire 'cup_b' has a trusted held_by(cup_b, g1). The
+    merge must transfer the hold to cup (own source/time), so the deployment pick(cup) stays blocked (mem, Neo4j, reload)."""
+    ns = f"test:int_b1m_{uuid.uuid4().hex[:8]}"
+    try:
+        g = MemoryGraph(store, ns) if backed else MemoryGraph()
+        _merge_world(g, keep_src)
+        out = g.merge_entities("cup", "cup_b", T2 + 30, source=merge_src)
+        assert out["transferred"], out
+        for gg in ([g, MemoryGraph(store, ns)] if backed else [g]):
+            holds = [f for f in gg.facts.values() if f.predicate == "held_by" and f.valid_to is None]
+            assert [(h.subject, h.obj, h.source, h.valid_from) for h in holds] == [("cup", "g1", "perception", T2 + 10)], holds
+            assert holds[0].capability_context.get("transferred_from") == "cup_b"
+            r = H.check_atoms(filtered_view(gg, MemoryFilter.deployment(), now=T2 + 100), PICK_PRE, {}, T2 + 100, block_g=gg)
+            assert not r.ok and any("held_by" in m for m in r.missing), r.missing
+    finally:
+        if backed:
+            store.wipe_namespace(ns)
+
+
+@pytest.mark.parametrize("backed", [False, True])
+def test_merge_positive_control_trusted_keep_value_supersedes(store, backed):
+    """Positive control: keep has a TRUSTED on(cup, table) -> the retired hold is redundant (keep wins, both trusted),
+    it is closed without transfer and pick(cup) passes."""
+    ns = f"test:int_b1mp_{uuid.uuid4().hex[:8]}"
+    try:
+        g = MemoryGraph(store, ns) if backed else MemoryGraph()
+        _merge_world(g, "perception")
+        out = g.merge_entities("cup", "cup_b", T2 + 30, source="perception")
+        assert not out["transferred"] and out["closed"]
+        gg = MemoryGraph(store, ns) if backed else g
+        assert not [f for f in gg.facts.values() if f.predicate == "held_by" and f.valid_to is None]
+        r = H.check_atoms(filtered_view(gg, MemoryFilter.deployment(), now=T2 + 100), PICK_PRE, {}, T2 + 100, block_g=gg)
+        assert r.ok, r.missing
+    finally:
+        if backed:
+            store.wipe_namespace(ns)
+
+
+def test_runtime_merge_does_not_release_hold_zero_commands(tmp_path):
+    """End to end: canvas keep 'tray' with an untrusted on(tray, table_b); duplicate 'tray_b' held by go2 (perceived);
+    a perception merge tray_b -> tray; deliver_tray (not held_by(tray, *)) is rejected as unsafe, zero body commands."""
+    for src in ("privileged_sim", None):
+        f = _fleet(tmp_path / f"m_{src}")
+        _seed(f.canvas.g)
+        g = f.canvas.g
+        g.add_entity("go2", "robot", "go2"); g.add_entity("tray_b", "object", "serving tray")
+        g.assert_fact("tray_b", "held_by", "go2", time.time() - 5, observer="go2", source="perception")
+        g.assert_fact("tray", "on", "table_b", time.time() - 2, observer="x", source=src)
+        g.merge_entities("tray", "tray_b", time.time() - 1, source="perception")
+        tid = _offer(f); _drive(f, 1)
+        rej = [e for e in f.log.history(tid) if e["kind"] == "reject"]
+        assert rej and "unsafe" in rej[0]["reason"] and f.bodies["g1"].calls == [], (src, [e["kind"] for e in f.log.history(tid)])
