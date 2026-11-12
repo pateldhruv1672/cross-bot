@@ -888,12 +888,30 @@ def control(e, t):
                         e["phase"], e["t_ph"] = "p_unload", t
                     else:
                         e["phase"], e["t_ph"] = "p_out", t
-            elif ph == "p_unload" and args.release_unload == "servo":
+            elif ph == "p_unload" and args.release_unload == "servo" and "unload_servo" not in e:
                 # contact-servoed unload: lower both wrists along the MEASURED tray -z until the measured contact clears
-                if "unload_servo" not in e:
-                    e["unload_servo"] = TR.UnloadServo(t); e["unload_dz"] = 0.0; e["q_unload"] = {s_: np.asarray(wp["grasp"][s_], float).copy() for s_ in wp["grasp"]}
-                    e["W_unload0"] = {s_: ctrl.ik[s_].fk(e["q_unload"][s_]) for s_ in e["q_unload"]}
+                # step 1 (1 s): remove the COMMANDED grasp preload (the press offset is our own command, not a measurement):
+                # ramp from the place grasp (pressing up by --preload) to the nominal place grasp. Tray motion is checked.
+                if "q_nom" not in e:
+                    e["q_nom"] = {}
+                    for s_ in ("left", "right"):
+                        Tw = e["T_place"] @ TR.TrayCarry.nominal_grasp(TRAY)[s_]
+                        e["q_nom"][s_], _ = ctrl.ik[s_].solve(Tw, q0=np.asarray(wp["grasp"][s_], float), iters=400)
                     e["tray0_unload"] = T_tray[:3, 3].copy(); e["unload_log"] = []
+                a_ = min(1.0, tp / 1.0)
+                qs = {s_: (1 - a_) * np.asarray(wp["grasp"][s_], float) + a_ * e["q_nom"][s_] for s_ in wp["grasp"]}
+                tm_ = float(np.linalg.norm(T_tray[:3, 3] - e["tray0_unload"]))
+                if tm_ > TR.UNLOAD_LIMITS["tray_move_m"]:
+                    e["retreat_blocked"] = f"unload aborted: tray moved {tm_ * 1000:.1f} mm while removing the preload"
+                    e["phase"] = "retreat_blocked"; print("UNLOAD_ABORT", e["k"], e["retreat_blocked"], flush=True)
+                elif tp >= 1.0:
+                    # step 2 (next ticks): contact servo from the nominal grasp
+                    e["unload_servo"] = TR.UnloadServo(t); e["unload_dz"] = 0.0
+                    e["q_unload"] = {s_: e["q_nom"][s_].copy() for s_ in e["q_nom"]}
+                    e["W_unload0"] = {s_: ctrl.ik[s_].fk(e["q_unload"][s_]) for s_ in e["q_unload"]}
+                    _lc = e.get("last_contact") or {}
+                    print("UNLOAD_SERVO_START", e["k"], {s_: round(float(np.linalg.norm(_lc[s_])), 2) for s_ in _lc}, flush=True)
+            elif ph == "p_unload" and args.release_unload == "servo":
                 lc_ = e.get("last_contact") if e.get("cv") is not None else None
                 st_u, dz, why_u = e["unload_servo"].step(t, lc_, e.get("last_contact_t", float("nan")),
                                                          float(np.linalg.norm(T_tray[:3, 3] - e["tray0_unload"])))
