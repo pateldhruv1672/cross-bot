@@ -153,22 +153,30 @@ press('left', 'brew button')"""
         return world_problem(w, self.world["id"], self._sensor_now(prim), self.max_age_s)
 
     def _carve_boxes(self, prim, target: Optional[Dict[str, Any]], margin=0.015):
-        """Carve only MEASURED object extents (the target, held objects). An object without a measured 3-D extent is
-        refused: carving an invented box could delete a real obstacle from the collision world."""
+        """Carve only MEASURED object extents: the target where it was perceived, and each held object where it is NOW
+        (tool-relative pose from grasp at the current measured joints, as _attach). An object without a measured 3-D
+        extent is refused: carving an invented box could delete a real obstacle from the collision world."""
         boxes = []
-        items = [target] + [h for h in self.holding.values() if h]
-        for t in items:
-            if not t:
-                continue
-            ext = _extent(t)
+        items = []
+        if target:
+            ext = _extent(target)
             if ext is None:
-                raise PrimitiveFailed(prim, f"{t.get('concept') or 'object'} has no measured 3-D extent; refusing to carve an assumed box")
-            c = t["pos"]
+                raise PrimitiveFailed(prim, f"{target.get('concept') or 'object'} has no measured 3-D extent; refusing to carve an assumed box")
+            items.append((target["pos"], ext))
+        held = [a for a in ARMS if self.holding.get(a)]
+        if held:
+            joints = self._obs()["joints"]
+            for a in held:
+                box = self._attach(prim, a, joints[a])["box"]
+                items.append((box["pos"], box["dims"]))
+        for c, ext in items:
             boxes.append({"min": [c[i] - ext[i] / 2 - margin for i in range(3)], "max": [c[i] + ext[i] / 2 + margin for i in range(3)]})
         return boxes
 
-    def _plan_execute(self, prim, arm, goal, o, line=False, attach=None, gripper=None):
+    def _plan_execute(self, prim, arm, goal, o, line=False, carry=False, gripper=None):
+        """carry=True: the arm holds an object; it is attached at THIS plan's start joints (see _attach)."""
         q0 = list(o["joints"][arm]); oq = list(o["joints"][self._other(arm)])
+        attach = self._attach(prim, arm, q0) if carry else None
         op = "depth_plan_line" if line else "depth_plan_pose"
         kw = {"waypoints": [goal]} if line else {"goal": goal}
         plan = self.planner.call(op, side=arm, q_start=q0, other_q=oq, attach=attach, **kw)
@@ -229,7 +237,7 @@ press('left', 'brew button')"""
         goal = pose if isinstance(pose, dict) and "quat" in pose else {"pos": list(pose["pos"] if isinstance(pose, dict) else pose), "quat": TOP_DOWN}
         o = self._refresh_world("plan_to", self._carve_boxes("plan_to", None))
         plan = self.planner.call("depth_plan_pose", side=arm, q_start=list(o["joints"][arm]), other_q=list(o["joints"][self._other(arm)]),
-                                 goal=goal, attach=self._attach("plan_to", arm))
+                                 goal=goal, attach=self._attach("plan_to", arm, o["joints"][arm]))
         bad = None if not plan.get("success") else (check_collision_verdict(plan, self.world["id"], self._sensor_now("plan_to"), self.max_age_s)
                                                     or check_trajectory(plan.get("traj"), self.limits, self.max_vel, o["joints"][arm]))
         return {"feasible": bool(plan.get("success")) and bad is None, "n_waypoints": len((plan.get("traj") or {}).get("q", [])),
@@ -240,25 +248,53 @@ press('left', 'brew button')"""
         arm = self._arm("move_to", arm)
         goal = pose if isinstance(pose, dict) and "quat" in pose else {"pos": list(pose["pos"] if isinstance(pose, dict) else pose), "quat": TOP_DOWN}
         o = self._refresh_world("move_to", self._carve_boxes("move_to", None))
-        self._plan_execute("move_to", arm, goal, o, attach=self._attach("move_to", arm))
+        self._plan_execute("move_to", arm, goal, o, carry=bool(self.holding.get(arm)))
         return True
 
-    def _attach(self, prim, arm):
-        """The held object as a planner attachment, from its MEASURED pose and extent (set by grasp from a fresh
-        observation). No measured extent -> refuse; never a default box."""
+    def _tool_pose(self, prim, arm, q) -> np.ndarray:
+        """World pose of `arm`'s TCP at joints q, from the planner's forward kinematics (4x4). Refuse if unavailable."""
+        try:
+            fk = self.planner.call("fk", side=arm, q=list(q))
+            T = np.eye(4)
+            T[:3, :3] = _quat_to_R(fk["quat"]); T[:3, 3] = np.asarray(fk["pos"], float)
+        except Exception as e:
+            raise PrimitiveFailed(prim, f"no forward kinematics for the {arm} tool ({type(e).__name__}); cannot place the held object") from None
+        if not np.isfinite(T).all():
+            raise PrimitiveFailed(prim, f"forward kinematics for the {arm} tool is not finite")
+        return T
+
+    def _hold(self, prim, arm, target, q):
+        """Record the held object relative to the TOOL at the measured joints q: T_tool_obj = T_world_tool(q)^-1 *
+        T_world_obj (object axes = world axes at that moment; only its measured position and extent are used)."""
+        ext = _extent(target)
+        if ext is None or target.get("pos") is None or len(target["pos"]) != 3:
+            raise PrimitiveFailed(prim, f"held {target.get('concept') or 'object'} has no measured pose/extent")
+        T_wt = self._tool_pose(prim, arm, q)
+        T_wo = np.eye(4); T_wo[:3, 3] = np.asarray(target["pos"], float)
+        rel = np.linalg.inv(T_wt) @ T_wo
+        self.holding[arm] = dict(target, extent=ext, T_tool_obj=rel.tolist(), held_q=list(q))
+        return self.holding[arm]
+
+    def _attach(self, prim, arm, q_start):
+        """The held object as a planner attachment at the START joints of this plan: T_world_obj = FK(q_start) *
+        T_tool_obj, from the pose measured relative to the tool at grasp. Never the grasp-time world pose, never a
+        default box; no measured tool-relative pose -> refuse."""
         h = self.holding.get(arm)
         if not h:
             return None
         ext = _extent(h)
-        if ext is None or h.get("pos") is None or len(h["pos"]) != 3:
-            raise PrimitiveFailed(prim, f"held {h.get('concept') or 'object'} has no measured pose/extent; refusing an assumed attachment")
-        return {"box": {"name": "held_" + arm, "pos": list(h["pos"]), "quat": [1, 0, 0, 0], "dims": ext}}
+        rel = h.get("T_tool_obj")
+        if ext is None or rel is None:
+            raise PrimitiveFailed(prim, f"held {h.get('concept') or 'object'} has no measured tool-relative pose/extent; refusing an assumed attachment")
+        T = self._tool_pose(prim, arm, q_start) @ np.asarray(rel, float)
+        return {"box": {"name": "held_" + arm, "pos": T[:3, 3].tolist(), "quat": _R_to_quat(T[:3, :3]), "dims": ext}}
 
     @primitive("grasp(arm, concept) -> target: perceive, approach from above, re-perceive, descend, close, lift, verify", actuates=True)
     def grasp(self, arm, concept):
         prim = "grasp"; arm = self._arm(prim, arm)
         if self.holding[arm]:
             raise PrimitiveFailed(prim, f"{arm} arm already holds {self.holding[arm]['concept']}")
+        self._tool_pose(prim, arm, self._obs()["joints"][arm])      # FK must exist before anything moves (held-object pose)
         t = self._detect(prim, concept, actuate=True)
         g = self._grasp_pose(t)
         o = self._refresh_world(prim, self._carve_boxes(prim, t))
@@ -276,14 +312,16 @@ press('left', 'brew button')"""
         closed = self._gripper_state(arm)
         if not (closed < 0.97):
             raise PrimitiveFailed(prim, f"gripper closed fully ({closed:.2f}): nothing between the fingers", actuated=True)
-        self.holding[arm] = dict(t, concept=concept)
-        self._plan_execute(prim, arm, offset(g, dz=self.approach_m), self._obs(), line=True, attach=self._attach(prim, arm))
+        o_closed = self._obs()                     # object measured at t, tool at the measured joints after closing
+        self._hold(prim, arm, dict(t, concept=concept), o_closed["joints"][arm])
+        self._plan_execute(prim, arm, offset(g, dz=self.approach_m), o_closed, line=True, carry=True)
         t3 = self._detect(prim, concept)
         if t3["pos"][2] - t["pos"][2] < 0.5 * self.approach_m:
             self.holding[arm] = None
             raise PrimitiveFailed(prim, f"{concept} did not rise with the gripper (dz {t3['pos'][2] - t['pos'][2]:.3f} m)", actuated=True,
                                   evidence=[t3.get("obs_id")])
-        self.holding[arm]["pos"] = t3["pos"]
+        # refine the tool-relative pose from the post-lift measurement at the post-lift joints
+        self._hold(prim, arm, dict(t3, concept=concept, extent=_extent(t3) or _extent(t)), self._obs()["joints"][arm])
         return t3
 
     @primitive("place(arm, concept, target_concept) -> placed pose: perceive target surface, move above, lower, release, retreat, verify", actuates=True)
@@ -306,8 +344,8 @@ press('left', 'brew button')"""
         top = dest["pos"][2] + dest_ext[2] / 2
         g = {"pos": [dest["pos"][0], dest["pos"][1], top + held_ext[2] - self.grasp_depth_m + 0.01], "quat": TOP_DOWN}
         o = self._refresh_world(prim, self._carve_boxes(prim, None))
-        self._plan_execute(prim, arm, offset(g, dz=self.approach_m), o, attach=self._attach(prim, arm))
-        self._plan_execute(prim, arm, g, self._obs(), line=True, attach=self._attach(prim, arm))
+        self._plan_execute(prim, arm, offset(g, dz=self.approach_m), o, carry=True)
+        self._plan_execute(prim, arm, g, self._obs(), line=True, carry=True)
         self._gripper(prim, arm, close=False)
         self.holding[arm] = None
         self._plan_execute(prim, arm, offset(g, dz=self.approach_m), self._obs(), line=True)
@@ -401,6 +439,34 @@ def _extent(t: Optional[Dict[str, Any]]) -> Optional[List[float]]:
     except (TypeError, ValueError):
         return None
     return e if len(e) == 3 and all(math.isfinite(v) and v > 0 for v in e) else None
+
+
+def _quat_to_R(q) -> np.ndarray:
+    """(w, x, y, z) unit quaternion -> 3x3 rotation."""
+    w, a, b, c = (float(v) for v in q)
+    n = math.sqrt(w * w + a * a + b * b + c * c)
+    if not math.isfinite(n) or n < 1e-9:
+        raise ValueError("invalid quaternion")
+    w, a, b, c = w / n, a / n, b / n, c / n
+    return np.array([[1 - 2 * (b * b + c * c), 2 * (a * b - c * w), 2 * (a * c + b * w)],
+                     [2 * (a * b + c * w), 1 - 2 * (a * a + c * c), 2 * (b * c - a * w)],
+                     [2 * (a * c - b * w), 2 * (b * c + a * w), 1 - 2 * (a * a + b * b)]])
+
+
+def _R_to_quat(R) -> List[float]:
+    """3x3 rotation -> (w, x, y, z)."""
+    R = np.asarray(R, float); t = float(np.trace(R))
+    if t > 0:
+        s = math.sqrt(t + 1.0) * 2; q = [0.25 * s, (R[2, 1] - R[1, 2]) / s, (R[0, 2] - R[2, 0]) / s, (R[1, 0] - R[0, 1]) / s]
+    else:
+        i = int(np.argmax(np.diag(R)))
+        if i == 0:
+            s = math.sqrt(1.0 + R[0, 0] - R[1, 1] - R[2, 2]) * 2; q = [(R[2, 1] - R[1, 2]) / s, 0.25 * s, (R[0, 1] + R[1, 0]) / s, (R[0, 2] + R[2, 0]) / s]
+        elif i == 1:
+            s = math.sqrt(1.0 + R[1, 1] - R[0, 0] - R[2, 2]) * 2; q = [(R[0, 2] - R[2, 0]) / s, (R[0, 1] + R[1, 0]) / s, 0.25 * s, (R[1, 2] + R[2, 1]) / s]
+        else:
+            s = math.sqrt(1.0 + R[2, 2] - R[0, 0] - R[1, 1]) * 2; q = [(R[1, 0] - R[0, 1]) / s, (R[0, 2] + R[2, 0]) / s, (R[1, 2] + R[2, 1]) / s, 0.25 * s]
+    return [float(v) for v in q]
 
 
 def _quat_tool_along(d):

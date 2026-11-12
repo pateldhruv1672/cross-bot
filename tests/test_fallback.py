@@ -163,15 +163,19 @@ class FakePlanner:
     world built by the last depth_update (id, stamp, frame count) in plans and dry runs, like the real service; the
     knobs inject the faults the client must refuse."""
     def __init__(self, body, block=False, world_source="depth_tsdf_esdf", dry_collision=False, overspeed=False,
-                 plan_world_id=None, dry_world_id=None, dry_scope=None, world_stamp=None, world_n_frames=None):
+                 plan_world_id=None, dry_world_id=None, dry_scope=None, world_stamp=None, world_n_frames=None, fk=True):
         self.body, self.block, self.world_source, self.dry_collision, self.overspeed = body, block, world_source, dry_collision, overspeed
         self.plan_world_id, self.dry_world_id, self.dry_scope = plan_world_id, dry_world_id, dry_scope
-        self.world_stamp, self.world_n_frames = world_stamp, world_n_frames
+        self.world_stamp, self.world_n_frames, self.fk = world_stamp, world_n_frames, fk
         self.calls = []
         self.world = None
 
     def call(self, op, **kw):
         self.calls.append((op, kw))
+        if op == "fk":                                  # fake kinematics: the TCP is joints 1-3, tool axes = world axes
+            if not self.fk:
+                raise KeyError(op)
+            return {"pos": [float(v) for v in kw["q"][:3]], "quat": [1.0, 0.0, 0.0, 0.0]}
         if op == "depth_update":
             assert kw["frames"] and set(kw["joints"]) == {"left", "right"}
             self.world = {"id": kw.get("world_id") or f"dw_{len(self.calls)}", "source": self.world_source,
@@ -890,3 +894,54 @@ def test_press_bare_surface_normal_vector_is_not_enough(cell):
     ctx.surface_normal = lambda concept, b: {"normal": np.array([1.0, 0.0, 0.0]), "normal_cov": np.eye(3) * 1e-4, "calibration_id": "cov-cal-2"}
     res = _press(body, gate, ctx)
     assert any(s["action"] == "follow_trajectory" for s in body.steps), res
+
+
+
+# ------------------------------------------------------------------ re-review r5 F3: the held object follows the gripper
+F3 = "grasp('right', 'white cup')\nmove_to('right', [0.0, 0.35, 1.1])\nplace('right', 'white cup', 'tray')"
+
+
+def _attached_calls(planner):
+    out = []
+    for op, kw in planner.calls:
+        if op in ("depth_plan_pose", "depth_plan_line", "depth_check") and kw.get("attach"):
+            q0 = kw.get("q_start") if op != "depth_check" else kw["q"][0]
+            out.append((op, np.asarray(kw["attach"]["box"]["pos"]), np.asarray(q0[:3]), kw))
+    return out
+
+
+def test_held_object_attachment_follows_the_gripper_through_move_and_place(cell):
+    body, gate = cell
+    planner = FakePlanner(body)
+    res = CodePolicyFallback(xarm_factory(planner), scripted(F3)).run(
+        Ctx(body, gate), "handover", {"object": "white cup", "target": "tray", "arm": "right"}, "verification_failed")
+    assert res["status"] == "succeeded", res
+    seen = _attached_calls(planner)
+    ops = [op for op, *_ in seen]
+    # grasp lift, move_to (plan + dry run), place approach and descent (plan + dry run) all carry the cup
+    assert ops.count("depth_check") >= 4 and "depth_plan_pose" in ops and "depth_plan_line" in ops
+    for op, box, tcp, kw in seen:          # FakeBody holds the cup 2 cm below the TCP: the model must say the same
+        assert np.allclose(box, tcp + [0, 0, -0.02], atol=1e-6), (op, box.tolist(), tcp.tolist())
+    move = [(box, tcp) for op, box, tcp, kw in seen if np.allclose(kw.get("goal", {}).get("pos", [9, 9, 9]), [0.0, 0.35, 1.1])]
+    assert move and np.allclose(move[0][0], move[0][1] + [0, 0, -0.02])
+    descent = [box for op, box, tcp, kw in seen if op == "depth_plan_line"][-1]
+    assert np.linalg.norm(descent - [0.30, 0.10, 0.90]) > 0.05          # not the grasp-time world pose (reviewer probe F3)
+
+
+def test_carving_uses_the_held_object_current_pose(cell):
+    body, gate = cell
+    planner = FakePlanner(body)
+    CodePolicyFallback(xarm_factory(planner), scripted(F3)).run(
+        Ctx(body, gate), "handover", {"object": "white cup", "target": "tray", "arm": "right"}, "verification_failed")
+    ups = [(k, body_q) for (op, k), body_q in zip(planner.calls, range(len(planner.calls))) if op == "depth_update"]
+    later = [k for k, _ in ups][2:]                                      # after the grasp: a cup is held
+    held_boxes = [b for k in later for b in k["carve"] if abs((b["max"][0] - b["min"][0]) - (0.08 + 0.03)) < 1e-6]
+    assert held_boxes and not any(np.allclose([(b["min"][i] + b["max"][i]) / 2 for i in range(3)], [0.30, 0.10, 0.90], atol=1e-3)
+                                  for b in held_boxes[1:])
+
+
+def test_no_forward_kinematics_refuses_grasp_before_any_command(cell):
+    body, gate = cell
+    res = CodePolicyFallback(xarm_factory(FakePlanner(body, fk=False)), scripted("grasp('right', 'white cup')")).run(
+        Ctx(body, gate), "pick", {"object": "white cup", "arm": "right"}, "primary_failed")
+    assert res["status"] == "failed" and "forward kinematics" in json.dumps(res) and not body.steps
