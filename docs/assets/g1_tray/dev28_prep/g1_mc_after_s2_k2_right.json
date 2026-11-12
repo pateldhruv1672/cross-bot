@@ -1,0 +1,42 @@
+{
+ "dev27": {
+  "draws": 30,
+  "guard_aborts": 0,
+  "jump_max_p50": 0.0052,
+  "jump_max_p95": 0.0054,
+  "jump_max_max": 0.0054,
+  "sigma_min_min": 0.0435,
+  "sigma_min_p50": 0.0453,
+  "reasons": []
+ },
+ "freeze": {
+  "draws": 30,
+  "guard_aborts": 0,
+  "jump_max_p50": 0.0052,
+  "jump_max_p95": 0.0054,
+  "jump_max_max": 0.0054,
+  "sigma_min_min": 0.0437,
+  "sigma_min_p50": 0.0456,
+  "reasons": []
+ },
+ "cap": {
+  "draws": 30,
+  "guard_aborts": 0,
+  "jump_max_p50": 0.0052,
+  "jump_max_p95": 0.0054,
+  "jump_max_max": 0.0054,
+  "sigma_min_min": 0.0435,
+  "sigma_min_p50": 0.0453,
+  "reasons": []
+ },
+ "freeze+cap": {
+  "draws": 30,
+  "guard_aborts": 0,
+  "jump_max_p50": 0.0052,
+  "jump_max_p95": 0.0054,
+  "jump_max_max": 0.0054,
+  "sigma_min_min": 0.0437,
+  "sigma_min_p50": 0.0456,
+  "reasons": []
+ }
+}

@@ -127,3 +127,70 @@ def test_seed0_left_replay_stress_case_is_tight(fx):
     sep, why = _replay(fx, 2.2)
     assert why is None, why
     assert sep is None or sep > 15.0, sep
+
+
+
+# ---- dev28: IK step capping (servo_tilt) and the measured step-back ----
+def test_cap_joint_step():
+    q, c = TR.cap_joint_step(np.zeros(7), np.full(7, 0.01), 0.02)
+    assert not c and np.allclose(q, 0.01)
+    q, c = TR.cap_joint_step(np.zeros(7), np.r_[0.1, 0.05, np.zeros(5)], 0.02)
+    assert c and q[0] == pytest.approx(0.02) and q[1] == pytest.approx(0.01)       # direction preserved
+    with pytest.raises(ValueError):
+        TR.cap_joint_step(np.zeros(7), np.r_[np.nan, np.zeros(6)])
+
+
+def test_pose_error_and_capped_step_is_guarded():
+    T = np.eye(4); T2 = np.eye(4); T2[:3, 3] = [0.003, 0, 0]
+    e = TR.pose_error(T, T2)
+    assert e["pos_err"] == pytest.approx(0.003) and e["rot_err"] == pytest.approx(0.0)
+    # a capped step that leaves 3 mm of pose error must be refused by the unchanged guard
+    assert "position" in TR.tilt_ik_guard(e, np.zeros(7), np.full(7, 0.01), -np.ones(7), np.ones(7))
+
+
+def _seed1_replay(fx, cap, draws=6):
+    """Replay the recorded dev27 seed-1 left servo ticks (torso-tray motion included) with the IMPLEMENTED tilt path,
+    perturbing the reconstructed start (0.01 rad joints, 0.3 deg / 1 mm torso-tray) as in the offline Monte Carlo."""
+    from crossbot.robots.g1.ik import axis_angle
+    ik = ArmIK("left"); rng = np.random.default_rng(27)
+    seq, Ts = fx["seq"], [np.array(T) for T in fx["T_torso_tray"]]; axis = TR.tilt_axis(fx["finger_dir"])
+    qc0 = np.array(fx["q_cmd0"]); res = []
+    for k in range(draws):
+        dq0 = rng.normal(0, 0.01, 7) if k else np.zeros(7)
+        dR = axis_angle(rng.normal(size=3), np.radians(rng.normal(0, 0.3))) if k else np.eye(3)
+        dp = rng.normal(0, 0.001, 3) if k else np.zeros(3)
+        Toff = np.eye(4); Toff[:3, :3] = dR; Toff[:3, 3] = dp
+        q = np.clip(qc0 + dq0, ik.lo, ik.hi); W0 = np.linalg.inv(Toff @ Ts[0]) @ ik.fk(q); jm = 0.0; why = None
+        for (t, d), T in zip(seq, Ts):
+            Wt = (Toff @ T) @ TR.tilt_unload_target(W0, d, axis)
+            qn, info = ik.solve(Wt, q0=q, iters=200, rot_weight=2.0)
+            if cap:
+                qn, c = TR.cap_joint_step(q, qn, cap)
+                if c:
+                    info = TR.pose_error(Wt, ik.fk(qn))
+            why = why or TR.tilt_ik_guard(info, q, qn, ik.lo, ik.hi)
+            jm = max(jm, float(np.max(np.abs(qn - q)))); q = qn
+        res.append((jm, why))
+    return res
+
+
+def test_seed1_left_dev27_replay_capped_stays_inside_guard():
+    fx = json.load(open(os.path.join(os.path.dirname(__file__), "data", "g1_unload_seed1_left_dev27.json")))
+    for jm, why in _seed1_replay(fx, TR.TILT_STEP_CAP_RAD):
+        assert why is None, why
+        assert jm <= TR.TILT_STEP_CAP_RAD + 1e-9
+
+
+def test_retreat_progress_and_decision():
+    along, lat = TR.retreat_progress([1.0, 2.0], [-1.0, 0.0], [0.7, 2.01])
+    assert along == pytest.approx(0.30) and lat == pytest.approx(0.01)
+    ok = {"left": np.zeros(3), "right": np.zeros(3)}
+    assert TR.retreat_decision(0.10, 2.0, ok, 0.0) == "continue"
+    assert TR.retreat_decision(0.30, 5.0, ok, 0.0) == "done"
+    touch = {"left": np.array([0, 0, 1.2]), "right": np.zeros(3)}
+    assert "hand contact" in TR.retreat_decision(0.31, 5.0, touch, 0.0)      # never continue (or finish) on contact
+    assert "tray moved" in TR.retreat_decision(0.10, 2.0, ok, 0.0051)
+    assert "timeout" in TR.retreat_decision(0.20, 12.1, ok, 0.0)
+    assert "missing contact" in TR.retreat_decision(0.10, 2.0, None, 0.0)
+    assert "non-finite" in TR.retreat_decision(float("nan"), 2.0, ok, 0.0)
+    assert TR.retreat_decision(0.25, 3.0, ok, 0.0, dict(TR.RETREAT_LIMITS, target_m=0.25)) == "done"

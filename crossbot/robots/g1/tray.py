@@ -648,3 +648,60 @@ def tilt_ik_guard(info: dict, q_prev, q_new, lo, hi, limits: dict = TILT_IK_LIMI
     if margin < L["limit_margin_rad"]:
         return f"joint-limit margin {margin:.3f} rad < {L['limit_margin_rad']} rad"
     return None
+
+
+# ---- servo_tilt IK step capping (dev28; singularity-aware, guard limits unchanged) ----
+TILT_STEP_CAP_RAD = 0.02
+
+
+def cap_joint_step(q_prev, q_ik, cap_rad: float = TILT_STEP_CAP_RAD):
+    """Scale the IK joint step so no joint moves more than cap_rad this tick (keeps continuity near a singularity,
+    where damped least squares can jump branches). Returns (q, capped). The caller must re-check the achieved pose
+    error against the unchanged guard, so a capped step that cannot follow the target aborts instead of drifting."""
+    qp, qi = np.asarray(q_prev, float), np.asarray(q_ik, float)
+    if not (np.all(np.isfinite(qp)) and np.all(np.isfinite(qi))):
+        raise ValueError("non-finite joint vector")
+    dq = qi - qp; m = float(np.max(np.abs(dq))) if dq.size else 0.0
+    if m <= cap_rad:
+        return qi.copy(), False
+    return qp + dq * (cap_rad / m), True
+
+
+def pose_error(T_target: np.ndarray, T_actual: np.ndarray) -> dict:
+    """{'pos_err' (m), 'rot_err' (rad)} between two 4x4 poses in the same frame."""
+    dR = np.asarray(T_target)[:3, :3] @ np.asarray(T_actual)[:3, :3].T
+    c = float(np.clip((np.trace(dR) - 1.0) / 2.0, -1.0, 1.0))
+    return {"pos_err": float(np.linalg.norm(np.asarray(T_target)[:3, 3] - np.asarray(T_actual)[:3, 3])), "rot_err": float(np.arccos(c))}
+
+
+# ---- step-back until a MEASURED distance (dev28 R4) ----
+RETREAT_LIMITS = {"target_m": 0.30, "timeout_s": 12.0, "force_N": 1.0, "tray_move_m": 0.005}
+
+
+def retreat_progress(p0_xy, back_dir_xy, p_xy):
+    """(along, lateral) displacement in metres of the base from p0 along the unit backward direction measured at the
+    start of the step-back, and perpendicular to it."""
+    b = np.asarray(back_dir_xy, float); b = b / np.linalg.norm(b)
+    d = np.asarray(p_xy, float) - np.asarray(p0_xy, float)
+    return float(d @ b), float(abs(b[0] * d[1] - b[1] * d[0]))
+
+
+def retreat_decision(along_m, elapsed_s, hand_force_N, tray_move_m, limits: dict = RETREAT_LIMITS) -> str:
+    """'continue' | 'done' | 'stop: <reason>' for the measured step-back. Contact (any hand above force_N), tray
+    motion above tray_move_m, a missing or non-finite measurement, or the timeout stops it (hold, never continue on
+    contact); 'done' only once the measured backward distance reaches target_m."""
+    if not _finite(along_m, elapsed_s, tray_move_m):
+        return "stop: missing or non-finite base/tray measurement"
+    fmax = _fmax(hand_force_N)
+    if fmax is None:
+        return "stop: missing contact measurement"
+    L = limits
+    if fmax > L["force_N"]:
+        return f"stop: hand contact {fmax:.2f} N"
+    if tray_move_m > L["tray_move_m"]:
+        return f"stop: tray moved {tray_move_m * 1000:.1f} mm"
+    if along_m >= L["target_m"]:
+        return "done"
+    if elapsed_s > L["timeout_s"]:
+        return f"stop: timeout {elapsed_s:.1f} s at {along_m * 1000:.0f} mm"
+    return "continue"

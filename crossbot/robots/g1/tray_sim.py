@@ -85,6 +85,13 @@ p.add_argument("--release-unload", choices=["planned", "servo", "servo_tilt"], d
                     "tray-frame pose tray.tilt_unload_target (descent + 0.4 deg/mm to 6 mm then 1.2 deg/mm about z x "
                     "finger dir), re-expressed in the torso frame with the current tray pose, full-pose IK guarded by "
                     "tray.tilt_ik_guard")
+p.add_argument("--tilt-step-cap", type=float, default=0.0,
+               help="servo_tilt: cap the IK joint step per tick (rad, e.g. 0.02) via tray.cap_joint_step; the achieved pose "
+                    "error is re-checked against the unchanged tilt_ik_guard. 0 = off (dev27)")
+p.add_argument("--retreat-dist", type=float, default=0.0,
+               help="release check: step back until the MEASURED backward base displacement (sim root state, stand-in for "
+                    "base odometry) reaches this distance (m), via tray.retreat_decision (contact > 1 N, tray > 5 mm, missing "
+                    "data or 12 s timeout stop and hold). 0 = legacy fixed 3 s")
 p.add_argument("--payload-ab", action="store_true",
                help="A/B: every seed twice, once with rigid_half + centre (dev22 model) and once with --payload-split/--payload-com")
 p.add_argument("--place-d", type=float, default=0.5, help="place: destination stand this far beyond the pick stand (m)")
@@ -939,6 +946,11 @@ def control(e, t):
                     for s_ in ("left", "right"):
                         Wt_ = T_torso_tray_meas @ TR.tilt_unload_target(e["W0_tray"][s_], e["unload_dz"], e["tilt_axis"][s_])
                         q_, inf_ = ctrl.ik[s_].solve(Wt_, q0=e["q_unload"][s_], iters=200, rot_weight=2.0)
+                        if args.tilt_step_cap > 0:
+                            q_, capped_ = TR.cap_joint_step(e["q_unload"][s_], q_, args.tilt_step_cap)
+                            if capped_:
+                                inf_ = TR.pose_error(Wt_, ctrl.ik[s_].fk(q_))
+                                e["tilt_capped"] = e.get("tilt_capped", 0) + 1
                         g_ = TR.tilt_ik_guard(inf_, e["q_unload"][s_], q_, ctrl.ik[s_].lo, ctrl.ik[s_].hi)
                         tl_ += [round(1000 * inf_["pos_err"], 3), round(float(np.degrees(inf_["rot_err"])), 3),
                                 round(float(np.max(np.abs(q_ - e["q_unload"][s_]))), 4)]
@@ -1064,7 +1076,26 @@ def control(e, t):
                         e["retreat_stopped"] = {"t": round(t, 2), "force_N": round(fmax, 2), "tray_moved_mm": round(1000 * moved, 1)}
                         e["phase"] = "retreat_stopped"
                         print("RETREAT_STOPPED", e["k"], e["retreat_stopped"], flush=True)
-                if e["phase"] == "p_retreat" and tp >= 3.0:
+                if args.retreat_dist > 0 and e["phase"] == "p_retreat":
+                    # measured step-back: base displacement from the sim root state (labelled odometry stand-in)
+                    if "ret0" not in e:
+                        e["ret0"] = {"p": tr[:2].copy(), "back": -R[:2, 0] / np.linalg.norm(R[:2, 0]), "t": t}; e["retreat_log"] = []
+                    along_, lat_ = TR.retreat_progress(e["ret0"]["p"], e["ret0"]["back"], tr[:2])
+                    lc_r = e.get("last_contact") if e.get("cv") is not None else None
+                    mv_ = float(np.linalg.norm(T_tray[:2, 3] - e["tray_at_retreat"][:2, 3]))
+                    dec_ = TR.retreat_decision(along_, t - e["ret0"]["t"], lc_r, mv_, dict(TR.RETREAT_LIMITS, target_m=args.retreat_dist))
+                    e["retreat_log"].append([round(t, 2), round(1000 * along_, 1), round(1000 * lat_, 1), round(1000 * mv_, 2),
+                                             None if not lc_r else round(TR._fmax(lc_r) or 0.0, 2), dec_])
+                    if dec_ == "done":
+                        e["retreat_done"] = {"t": round(t, 2), "along_mm": round(1000 * along_, 1), "lateral_mm": round(1000 * lat_, 1)}
+                        print("RETREAT_DONE", e["k"], e["retreat_done"], flush=True)
+                        e["phase"], e["t_ph"] = "p_stand", t
+                    elif dec_.startswith("stop"):
+                        cmd = W.BaseCommand(height=e.get("h_low")); e["h_hold"] = e.get("h_low")
+                        e["retreat_stopped"] = {"t": round(t, 2), "reason": dec_, "along_mm": round(1000 * along_, 1)}
+                        e["phase"] = "retreat_stopped"
+                        print("RETREAT_STOPPED", e["k"], e["retreat_stopped"], flush=True)
+                elif e["phase"] == "p_retreat" and tp >= 3.0:
                     e["phase"], e["t_ph"] = "p_stand", t
             else:
                 qs = e.get("q_retreat", wp["pre"])
@@ -1486,7 +1517,8 @@ def place_metrics(e):
     """Final state after release + retreat, against the destination fixture (privileged evaluation)."""
     fin_ph = e.get("phase_final") or e["phase"]
     rel_info = {"release_log": e.get("release_log"), "retreat_blocked": e.get("retreat_blocked"), "squat_log": e.get("squat_log"), "unload_log": e.get("unload_log"), "tilt_log": e.get("tilt_log"),
-                "tilt_finger_dir": e.get("tilt_finger_dir"),
+                "tilt_finger_dir": e.get("tilt_finger_dir"), "tilt_capped_ticks": e.get("tilt_capped", 0),
+                "retreat_log": e.get("retreat_log"), "retreat_done": e.get("retreat_done"),
                 "retreat_stopped": e.get("retreat_stopped"), "lift_trim": e.get("lift_trim"), "final_phase": fin_ph}
     if e["phase"] not in ("placed_done", "p_stand", "p_retreat"):
         return {"done": False, "phase": e["phase"], **rel_info}
