@@ -202,9 +202,7 @@ recorded data, not a live robot):
 * All 4 layout people were found (0.12-0.36 m, visible legs). Guests the Go2 turned away from became `last_seen` with
   ages of 16-17 s.
 * The (5.18, 4.02) "person" seen by the video tracker reappears with the image model (likely a false positive).
-* Keyframe overlays (recorded replay, not a live robot; [evidence](evidence/README.md#sam-3-detections-on-recorded-data)):
-
-  ![Go2 v5 replay keyframes](assets/evidence/perception_sam3/live_v5_replay/keyframes.jpg)
+* Keyframe overlays: Mana Storage `crossbot/perception/live_v5_keyframes.jpg`.
 
 **Not verified.** No robot publishes these topics yet, so there is no live run. There is no multi-lap exploration with
 a moved customer and no other agent querying the results: that needs the integration scheduler + Nav2 in the pilot.
@@ -212,9 +210,7 @@ a moved customer and no other agent querying the results: that needs the integra
 ## Measured results (2026-11-11/12, DGX Spark GB10, recorded data only)
 
 Runs under `~/Dhruv/xarm_bimanual/runs/perception/` (gitignored; overlays, masks, clouds, `memory_ingest.jsonl`,
-`summary.json`, `eval.json` per run). Overlay sheet ([evidence](evidence/README.md#sam-3-detections-on-recorded-data)):
-
-![SAM 3 overlays v1](assets/evidence/perception_sam3/overlays_v1/overlays.jpg)
+`summary.json`, `eval.json` per run). Overlay sheet: Mana Storage `crossbot/perception/overlays_v1.jpg`.
 
 **xArm bimanual demo episode** (`sim_bridge/datasets/raw/ep_20261111_174308_demo_pilot`, 3 D435i, every 5th of 301
 frames, concepts red cube / table / robot gripper; run `xarm_demo_s5`, association replay `xarm_demo_s5_r3`):

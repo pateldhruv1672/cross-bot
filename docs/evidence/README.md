@@ -2,8 +2,7 @@
 
 Screenshots of completed (or partly completed) Cross-Bot tasks, checked into the repository so the docs do not depend
 on expiring Storage links. Every image here is an actual saved simulator render or an overlay produced from recorded
-simulator data; none is a mock-up. Images are re-encoded as JPEG (at most 1280 px wide, except the perception keyframe
-sheet, kept at 1696 px for its labels); the originals stay in Mana Storage under the listed source path.
+simulator data; none is a mock-up. Images are re-encoded as JPEG (at most 1280 px wide); the originals stay in Mana Storage under the listed source path.
 
 Each entry gives the run, the source commit, what the image shows and what it does **not** establish.
 
@@ -11,7 +10,7 @@ Each entry gives the run, the source commit, what the image shows and what it do
 |---|---|---|---|
 | [Datacenter mechanisms](#datacenter-rails-and-faulty-unit-pull) (#22, #24, PR #29) | `scene_v2` 2026-11-12 | `3974954` (merged `797872d`) | Isaac Sim 6.0.1, visible window, scripted force; no robots |
 | [Lidar deskew](#lidar-per-point-deskew-visible-run) (#6, PR #30) | `motion_visible` 2026-11-12 | `b6ca561` (merged `431f7cc`) | Isaac Sim 6.0.1, kinematic stand-ins in a test room |
-| [SAM 3 detections](#sam-3-detections-on-recorded-data) (#9, PR #32, PR #39) | `overlays_v1`, `live_v5` replay | `83ddeed`, `a9f40e8` (merged `0e2538b`) | Recorded simulator data replayed through SAM 3; not a live robot |
+| [SAM 3 detections](#sam-3-detections-on-recorded-data) (#9, PR #32, PR #39, images from PR #42) | `xarm_demo_s5`, `v5_sam3_pack` replay | `83ddeed`, PR #39 (merged `0e2538b`) | Recorded simulator data replayed through SAM 3; not a live robot |
 | [Physical mug grasp](#physical-mug-grasp-curobo-expert) (PR #31, draft) | `probe_grasp_v1` 2026-11-12 | `4101a75` (branch `datagen/pipeline`, not merged) | Isaac physics, friction grasp and lift only |
 
 ## Datacenter: rails and faulty-unit pull
@@ -56,22 +55,18 @@ visible in these frames. Bodies are kinematic stand-ins, not walking robots; not
 
 ## SAM 3 detections on recorded data
 
-![SAM 3 overlays v1](../assets/evidence/perception_sam3/overlays_v1/overlays.jpg)
+Checked in by the perception workstream (PR #42, `docs/assets/perception/`); not duplicated here. Full captions and
+limits: [PERCEPTION.md, Evidence screenshots](../PERCEPTION.md#evidence-screenshots).
 
-*Run `overlays_v1` (Spark GB10, documented at `83ddeed`; Storage `crossbot/perception/overlays_v1.jpg`). Top and middle
-left: xArm demo episode, red cube tracked in bird-eye and wrist D435i views with map-frame centroid and uncertainty
-(e.g. ±20 mm). Middle right: G1 head D435i, both robot hands labelled `self_body` and filtered. Bottom: external scene
-cameras with people, chairs, tables, doors and handles detected but `not_measured` (no depth for those cameras).*
+| xArm demo, three D435i views (run `xarm_demo_s5`, `83ddeed`) | Go2 replay keyframes (session `v5_sam3_pack`, PR #39) |
+|---|---|
+| ![xArm red cube in three D435i views](../assets/perception/xarm_demo_s5/three_cameras_red_cube.jpg) | ![Continuous service keyframes](../assets/perception/live_v5_sam3_pack/keyframes.jpg) |
 
-![Go2 v5 replay keyframes](../assets/evidence/perception_sam3/live_v5_replay/keyframes.jpg)
+*Left: the red cube detected in left wrist, bird-eye and right wrist views, all resolved to entity `0001` (episode xy
+error median 2.6 mm). Right: 12 keyframes in 20.5 s from the Go2 front D435i, SAM 3 p50 0.94 s, max lag 1.6 s.*
 
-*Run `live_v5` replay (Spark, real SAM 3 image model, `ContinuousPerception` at `a9f40e8`; Storage
-`crossbot/perception/live_v5_keyframes.jpg`). 12 keyframes from the Go2 front D435i over 20.5 s; each header shows sim
-time, detections, SAM 3 time and lag (max 1.6 s). Chairs, tables and guests' legs are masked with metric centroids.*
-
-**Limits.** Recorded simulator data replayed in real time, not a live robot loop; one likely false-positive person
-remains; "table" and "robot gripper" were missed in the xArm episode at threshold 0.5. Details:
-[PERCEPTION.md](../PERCEPTION.md).
+**Limits.** Isaac Sim recordings processed on the DGX Spark: recorded replay, not live ROS input and not a physical
+robot; one likely false-positive person remains; RGB-only scene cameras never produce metric poses.
 
 ## Physical mug grasp (cuRobo expert)
 
