@@ -193,7 +193,8 @@
     4.405731970999294e-06
    ],
    "visual_triangles": 42418,
-   "collider_model": "flange slabs from the measured inner/outer flange radii per 0.5 mm + one convex cap hull (top surface to a flat underside at the measured ceiling)",
+   "collider_model": "flange slabs from the measured inner/outer flange radii per 0.5 mm + a flat ceiling slab (measured ceiling to the dome foot) + a dome hull (scanned dome points + foot ring)",
+   "stability": "solver iterations 32/4, maxDepenetrationVelocity 0.1 m/s (light body)",
    "radial_clearance_flange_to_bead_m": {
     "97.5": 0.0012289993260721707,
     "98.0": 0.0007892405219317514,
@@ -359,8 +360,8 @@
   }
  },
  "outputs": {
-  "D00864_cup_open.usd": "d34996a5a9ca8f144a514534c70179414e33cba936ecb1600a32015f0814e7db",
-  "D00864_lid.usd": "3f9ac5f1ecf5c8597cf80634e2694f2f3e48970a8472841044875bc8f40658c3",
+  "D00864_cup_open.usd": "e8c497ad5aa81e0eb72d1c60b9c2d91f48c3d3b07eea71ff84b8d300b64696c7",
+  "D00864_lid.usd": "e5e2d3ab763057190384b9f860fbf2ac6baf68be184e5e540bf9227160fb3bd4",
   "D00864_assembly_check.usda": "541d1763bad4bbd566aaaca0cbca83d153e244b9fefdc25972e36d22a6d218bd"
  }
 }

@@ -212,3 +212,50 @@ reached), `meta.requires_lid: true`. [report](../assets/cup_asset/lid_attempts/r
 + 0.02 rad) for every motion while the lid is held (`g_hold`). Whether this lifts the lid is **unverified**. Step 4 (one
 complete serving run) was **not** started because no lid closure succeeded. Mid-episode fill change during the brew is still
 not implemented.
+
+## 6. Round 3 (coordinator package 2026-11-12, second): g_hold tests, brew-time fill, lid trials 0/3
+
+### 6a. Offline
+- **g_hold:** `tests/test_lid_close_logic.py` runs the real `run_lid_close` from `collect.py` (taken by AST) against a fake world:
+  after the force-limited close every lift/carry/align/seat motion holds the force-limited target and the lid ends
+  verified; mutating the lift or the carry back to `GRIPPER_CLOSED` makes the stage fail (both mutants caught).
+- **Brew-time fill:** `crossbot/datagen/fill.py` (payload = shell + liquid at a fraction; empty/half/full reproduce the baked
+  variants to 2e-5 kg / 2e-5 m / 2e-7 kg m2; level solved on the taper). The derive tool adds a `dynamic` fill variant (empty
+  payload + 20 hidden level meshes at 5 % steps, levels equal to `fill.level_for_fraction`). `make_coffee` spawns the cup
+  `dynamic`; `Episode.update_brew_fill` raises the fill linearly with brew progress to the usable full volume (**assumption**:
+  the station model has no brew volume) only while the cup stands upright within 15 mm / 10 mm of the outlet target, rewriting
+  the cup MassAPI and the visible level; per step `fill.source = sim_payload_brew_ramp`; `wait_brew` fails if the cup did not
+  fill. Tests: `tests/test_fill_dynamic.py`, `tests/test_brew_fill_episode.py` (real methods on a pxr stage with the derived USD).
+- **PhysX check** (`tools/assets/brew_fill_check.py`, fixture, no robot): 21 fill steps 0 -> 1 during simulation; the PhysX
+  property query returns the written mass and COM at every step (0.016057 -> 0.142157 -> 0.268257 kg, COM z 48.9 -> 35.24 ->
+  53.07 mm), cup drift 0.0 mm. [report](../assets/cup_asset/brew_fill_check_v1/report.json),
+  ![fill 50 % / 100 %](../assets/cup_asset/brew_fill_check_v1/top_fill_050_100.jpg)
+
+### 6b. Two defects found during the round (both fixed, documented)
+1. **Lid top collider:** the single cap hull (dome points + a 40.5 mm ring at the ceiling) made the 11 deg dome a **32 deg cone**
+   in physics (what lid_v3/v4 met). Now a flat ceiling slab + a dome hull (scanned dome points + foot ring): dome 35.1 -> 34.1 mm
+   over 8.5-16.5 mm (~7 deg). Lid solver iterations 32/4 and maxDepenetrationVelocity 0.1 m/s (stability for a 3.9 g body).
+   Spawned fit re-check: 5/5 seated (was 4/5), lateral retention to 2 N unchanged ([check_v2](../assets/cup_asset/check_v2/report.json)).
+   The grasp choice is now the smallest contact taper with positive margins: **dome** (7 deg) over flange (17-45 deg above its bulge).
+2. **Attached-object frame (datagen planner, since #31):** cuRobo 0.9 writes fitted sphere centres unchanged as link-local
+   coordinates when `world_objects_pose_offset` is None; the centres are in the planning frame, so held-object spheres sat
+   ~0.5 m from the gripper (lid_v14 state: under the table, every attached carry unplannable, status None). `attach_capped`
+   now passes the planning-frame pose; in-process probe: spheres surround the lid and the carry plans. **Every earlier
+   attached carry (cup to spout, tray) was collision-checked with misplaced spheres.** The shared :18733 still has the bug.
+
+### 6c. Bounded lid trials: **0/3, stopped** (cap 3; laptop_isaac_1 claimed after perception released it, released after)
+
+| Trial | Setup | Result | Cause |
+|---|---|---|---|
+| lid_v13 | flange grasp + g_hold | grip target held at 0.15 (no full close), but the lid squirted up 49 mm / tilted 40 deg in the first lift frame | flange contact above the bulge is a 17-45 deg taper; fake-test-level fix confirmed held grip, not enough |
+| lid_v14 | collider fix, dome grasp, lead 0.01 | **first lid lift: 53.2 mm, held**; carry unplannable for all yaws | attached-object frame bug (6b.2) |
+| lid_v15 | + attach-frame fix | lifted 53.2 mm, carry planned and started; lid tilt grew 0.7 -> 3.4 deg as the arm accelerated laterally (~0.5 m/s, tracking error 6.9 deg), then the lid rotated out of the two-point dome pinch and was thrown (PhysX blow-up despite the 0.1 m/s depenetration cap) | low pinch force (0.01 rad lead) + two narrow contacts allow rotation about the finger axis under carry acceleration; untimed carry trajectory |
+
+All three pass `validate_episode`; `manifest.serving.lid_verified_after_release = false` (release not reached).
+[round3 report](../assets/cup_asset/lid_attempts/round3_report.json), [lid_v15 carry frames](../assets/cup_asset/lid_attempts/lid_v15_carry_sheet.jpg)
+(right wrist: the black lid stays centred between the fingers through lift and the start of the carry; the cup enters the view at
+step 105; at 108 the lid is gone).
+
+**Not done:** no lid closure, therefore no complete serving run (step 4 gated). Untried next options: a slower, time-scaled
+carry (bounded acceleration) with a larger hold lead (e.g. 0.03 rad) now that the lid lifts; contact patches wider than the
+current two lines; making the maxDepenetrationVelocity cap actually apply (the v15 blow-up shows it did not bound the escape).
