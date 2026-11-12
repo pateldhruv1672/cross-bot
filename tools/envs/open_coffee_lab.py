@@ -247,6 +247,8 @@ def isaac_omap():
     dims = gen.get_dimensions(); mn = gen.get_min_bound()
     vals, cnt = np.unique(buf, return_counts=True)
     log("omap values", dict(zip(vals.tolist(), cnt.tolist())), "dims", list(dims), "min", list(mn), "slice z", z_slice)
+    np.save(RUN / "omap_raw.npy", buf)
+    (RUN / "omap_raw.json").write_text(json.dumps({"dims": list(dims), "min_bound": list(mn), "res": res, "values": {"occupied": 4, "free": 5, "unknown": 6}}))
     omap = buf.reshape(dims[1], dims[0])     # rows along y
     tl.stop()
     for p in off:
