@@ -1,0 +1,323 @@
+{
+ "area": "E",
+ "evidence": "symbolic fixtures + labelled MeasuredBody fakes; no execution enabled",
+ "E1": [
+  {
+   "case": "verification_failed",
+   "expected_trigger": "verification_failed",
+   "got_trigger": "verification_failed",
+   "fallback_calls": 1,
+   "status": "failed",
+   "pass": true,
+   "first_call": {
+    "skill": "pick",
+    "params": {
+     "object": "mug_1"
+    },
+    "trigger": "verification_failed",
+    "ctx_robot": "xarm7_bimanual",
+    "gate_robot": "xarm7_bimanual",
+    "ctx_task": "serve_coffee-6ff258252d174842",
+    "active_task": "serve_coffee-6ff258252d174842",
+    "body_type": "ActuatorGate",
+    "execution_mode": "privileged_evaluation"
+   },
+   "fail_reason": "step 0 pick{'object': 'mug_1'}: fallback declined: probe only; memory has no held_by(mug_1, xarm7_bimanual)",
+   "body_calls_during": []
+  },
+  {
+   "case": "escalation",
+   "expected_trigger": "escalation",
+   "got_trigger": "verification_failed",
+   "fallback_calls": 1,
+   "status": "failed",
+   "pass": false,
+   "first_call": {
+    "skill": "pick",
+    "params": {
+     "object": "mug_1"
+    },
+    "trigger": "verification_failed",
+    "ctx_robot": "xarm7_bimanual",
+    "gate_robot": "xarm7_bimanual",
+    "ctx_task": "serve_coffee-2a320c73d0394c9a",
+    "active_task": "serve_coffee-2a320c73d0394c9a",
+    "body_type": "ActuatorGate",
+    "execution_mode": "privileged_evaluation"
+   },
+   "fail_reason": "step 0 pick{'object': 'mug_1'}: fallback declined: probe only; memory has no held_by(mug_1, xarm7_bimanual)",
+   "body_calls_during": []
+  },
+  {
+   "case": "no_progress_empty_plan",
+   "expected_trigger": "no_progress",
+   "got_trigger": "no_progress",
+   "fallback_calls": 1,
+   "status": "failed",
+   "pass": true,
+   "first_call": {
+    "skill": "pick",
+    "params": {
+     "object": "mug_1"
+    },
+    "trigger": "no_progress",
+    "ctx_robot": "xarm7_bimanual",
+    "gate_robot": "xarm7_bimanual",
+    "ctx_task": "serve_coffee-8f04666fd9dd0bc3",
+    "active_task": "serve_coffee-8f04666fd9dd0bc3",
+    "body_type": "ActuatorGate",
+    "execution_mode": "privileged_evaluation"
+   },
+   "fail_reason": "step 0 pick{'object': 'mug_1'}: fallback declined: probe only; memory has no held_by(mug_1, xarm7_bimanual)",
+   "body_calls_during": []
+  },
+  {
+   "case": "low_confidence",
+   "expected_trigger": "low_confidence",
+   "got_trigger": "verification_failed",
+   "fallback_calls": 1,
+   "status": "failed",
+   "pass": false,
+   "first_call": {
+    "skill": "pick",
+    "params": {
+     "object": "mug_1"
+    },
+    "trigger": "verification_failed",
+    "ctx_robot": "xarm7_bimanual",
+    "gate_robot": "xarm7_bimanual",
+    "ctx_task": "serve_coffee-929081bf43f53f96",
+    "active_task": "serve_coffee-929081bf43f53f96",
+    "body_type": "ActuatorGate",
+    "execution_mode": "privileged_evaluation"
+   },
+   "fail_reason": "step 0 pick{'object': 'mug_1'}: fallback declined: probe only; memory has no held_by(mug_1, xarm7_bimanual)",
+   "body_calls_during": [
+    "pick"
+   ]
+  },
+  {
+   "case": "timeout",
+   "expected_trigger": "timeout",
+   "got_trigger": "timeout",
+   "fallback_calls": 1,
+   "status": "failed",
+   "pass": true,
+   "first_call": {
+    "skill": "pick",
+    "params": {
+     "object": "mug_1"
+    },
+    "trigger": "timeout",
+    "ctx_robot": "xarm7_bimanual",
+    "gate_robot": "xarm7_bimanual",
+    "ctx_task": "serve_coffee-b03924047f865254",
+    "active_task": "serve_coffee-b03924047f865254",
+    "body_type": "ActuatorGate",
+    "execution_mode": "privileged_evaluation"
+   },
+   "fail_reason": "step 0 pick{'object': 'mug_1'}: fallback declined: probe only; memory has no held_by(mug_1, xarm7_bimanual)",
+   "body_calls_during": []
+  },
+  {
+   "case": "success",
+   "expected_trigger": null,
+   "got_trigger": null,
+   "fallback_calls": 0,
+   "status": "completed",
+   "pass": true,
+   "first_call": null,
+   "fail_reason": null,
+   "body_calls_during": [
+    "pick",
+    "place",
+    "press",
+    "pick",
+    "place",
+    "pick",
+    "place"
+   ]
+  },
+  {
+   "case": "ambiguous_primary",
+   "expected_trigger": null,
+   "got_trigger": "verification_failed",
+   "fallback_calls": 1,
+   "status": "failed",
+   "pass": false,
+   "first_call": {
+    "skill": "pick",
+    "params": {
+     "object": "mug_1"
+    },
+    "trigger": "verification_failed",
+    "ctx_robot": "xarm7_bimanual",
+    "gate_robot": "xarm7_bimanual",
+    "ctx_task": "serve_coffee-e6b71fa42ef14e81",
+    "active_task": "serve_coffee-e6b71fa42ef14e81",
+    "body_type": "ActuatorGate",
+    "execution_mode": "privileged_evaluation"
+   },
+   "fail_reason": "step 0 pick{'object': 'mug_1'}: fallback declined: probe only; memory has no held_by(mug_1, xarm7_bimanual)",
+   "body_calls_during": [
+    "pick"
+   ]
+  }
+ ],
+ "E1_pass": 4,
+ "E2": {
+  "a_construct_without_report": {
+   "refused": true,
+   "error": "BackendNotReady: code-as-policy fallback blocked: no crossbot.body_contract report (run_contract(case, bind=adapter)); declared capability names are not evidence"
+  },
+  "a2_runtime_no_report": {
+   "fallback_called": 0,
+   "status": "failed",
+   "blocked_notes": [
+    "fallback_blocked"
+   ],
+   "body_calls_after_failure": []
+  },
+  "b_report_of_other_adapter": {
+   "fallback_called": 0,
+   "status": "failed",
+   "notes": [
+    "fallback_blocked"
+   ],
+   "body_calls_after_failure": []
+  },
+  "zero_commands": true
+ },
+ "E3": {
+  "scripted_pick_place": {
+   "fallback_ran": true,
+   "status": "failed",
+   "reason": "previous program failed: observe: observe_full() returned no joint state",
+   "trace": null,
+   "programs": [
+    {
+     "program_id": "prog_85b8ff7d98ca",
+     "error": "observe: observe_full() returned no joint state",
+     "steps": null,
+     "code": "grasp('right', 'white cup')\nplace('right', 'white cup', 'tray')"
+    },
+    {
+     "program_id": "prog_85b8ff7d98ca",
+     "error": "observe: observe_full() returned no joint state",
+     "steps": null,
+     "code": "grasp('right', 'white cup')\nplace('right', 'white cup', 'tray')"
+    }
+   ],
+   "commands": [],
+   "body_calls_during_fallback": [],
+   "task_status": "failed",
+   "llm_calls": 2
+  },
+  "scripted_direct_motion": {
+   "fallback_ran": true,
+   "status": "failed",
+   "reason": "previous program failed: observe: observe_full() returned no joint state",
+   "trace": null,
+   "programs": [
+    {
+     "program_id": "prog_04242c116744",
+     "error": "observe: observe_full() returned no joint state",
+     "steps": null,
+     "code": "move_to('right', [0.3, 0.1, 1.0])"
+    },
+    {
+     "program_id": "prog_04242c116744",
+     "error": "observe: observe_full() returned no joint state",
+     "steps": null,
+     "code": "move_to('right', [0.3, 0.1, 1.0])"
+    }
+   ],
+   "commands": [],
+   "body_calls_during_fallback": [],
+   "task_status": "failed",
+   "llm_calls": 2
+  },
+  "qwen_written": {
+   "fallback_ran": true,
+   "status": "failed",
+   "reason": "previous program failed: detect: perception failed for 'mug_1': TypeError: 'NoneType' object is not callable",
+   "trace": null,
+   "programs": [
+    {
+     "program_id": "prog_ff7fa64bbfe1",
+     "error": "detect: perception failed for 'mug_1': TypeError: 'NoneType' object is not callable",
+     "steps": null,
+     "code": "# pick up the mug_1 with the left or right (choose the arm that reaches it) arm\nmug1 = detect('mug_1')\nleft_pos = offset(mug1['pos'], -0.3, 0, 0)\nright_pos = offset(mug1['pos'], 0.3, 0, 0)\nleft_dist = distance(mug1['pos'], left_pos)\nright_dist = distance(mug1['pos'], right_pos)\nif left_dist < right_dist:\n    grasp('left', 'mug_1')\nelse:\n    grasp('right', 'mug_1')"
+    },
+    {
+     "program_id": "prog_7e79493849a6",
+     "error": "detect: perception failed for 'mug_1': TypeError: 'NoneType' object is not callable",
+     "steps": null,
+     "code": "# pick up the mug_1 with the left or right (choose the arm that reaches it) arm\nmug_1 = detect('mug_1')\nsay(f\"mug_1 at {mug_1['pos']}\")\nreach_left = plan_to('left', mug_1['pos'])\nreach_right = plan_to('right', mug_1['pos'])\n\nif reach_left['feasible'] and reach_right['feasible']:\n    if reach_left['n_waypoints'] < reach_right['n_waypoints']:\n        arm = 'left'\n    else:\n        arm = 'right'\nelif"
+    }
+   ],
+   "commands": [],
+   "body_calls_during_fallback": [],
+   "task_status": "failed",
+   "llm_calls": 2
+  },
+  "gated_scripted_pick_place": {
+   "fallback_ran": true,
+   "status": "failed",
+   "reason": "previous program failed: grasp: execution disabled: backend contract does not enable fallback execution",
+   "trace": null,
+   "programs": [
+    {
+     "program_id": "prog_85b8ff7d98ca",
+     "error": "grasp: execution disabled: backend contract does not enable fallback execution",
+     "steps": null,
+     "code": "grasp('right', 'white cup')\nplace('right', 'white cup', 'tray')"
+    },
+    {
+     "program_id": "prog_85b8ff7d98ca",
+     "error": "grasp: execution disabled: backend contract does not enable fallback execution",
+     "steps": null,
+     "code": "grasp('right', 'white cup')\nplace('right', 'white cup', 'tray')"
+    }
+   ],
+   "commands": [],
+   "body_calls_during_fallback": [],
+   "task_status": "failed",
+   "llm_calls": 2
+  },
+  "gated_qwen_written": {
+   "fallback_ran": true,
+   "status": "failed",
+   "reason": "previous program failed: grasp: execution disabled: backend contract does not enable fallback execution",
+   "trace": null,
+   "programs": [
+    {
+     "program_id": null,
+     "error": "sandbox: line 1: function definitions are only allowed in generated helper functions",
+     "steps": null,
+     "code": ""
+    },
+    {
+     "program_id": "prog_67c5129731f6",
+     "error": "grasp: execution disabled: backend contract does not enable fallback execution",
+     "steps": null,
+     "code": "mug_1 = detect('mug_1')\nright_reach = plan_to('right', offset(mug_1['pos'], 0, 0, 0.2))\nleft_reach = plan_to('left', offset(mug_1['pos'], 0, 0, 0.2))\nif right_reach['feasible'] and left_reach['feasible']:\n    if distance(mug_1['pos'], [1, 0, 0]) < distance(mug_1['pos'], [-1, 0, 0]):\n        arm = 'right'\n    else:\n        arm = 'left'\nelif right_reach['feasible']:\n    arm = 'right'\nelse:\n    arm ="
+    }
+   ],
+   "commands": [],
+   "body_calls_during_fallback": [],
+   "task_status": "failed",
+   "llm_calls": 2
+  },
+  "zero_commands": true,
+  "never_succeeded": true
+ },
+ "_meta": {
+  "head": "00d03bd3c0ba65f76b48c8d5d3a34a6f0a4b62fd",
+  "dirty": 1,
+  "started": "2026-11-12T10:45:10-0800",
+  "wall_s": 22.5,
+  "label": "",
+  "neo4j": false
+ }
+}
