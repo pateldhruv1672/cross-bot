@@ -105,6 +105,58 @@ env -u PYTHONPATH .venv_crossbot/bin/python -m pytest -q tests/test_perception.p
 
 Shared DGX Spark: start SAM 3 only with >= 12 GB MemAvailable and stop it below 4 GB (the run wrappers do this).
 
+## Evidence screenshots
+
+These are real overlays written by the perception runs. Each one shows the mask, the box, the label and score, the
+measured map-frame centroid and its sigma. None of them was rendered for this document. Every source is an Isaac Sim
+recording processed on the DGX Spark: none of this ran on a physical robot, and none of it is live.
+
+![xArm red cube in three D435i views](assets/perception/xarm_demo_s5/three_cameras_red_cube.jpg)
+
+**xArm red cube, seen by three D435i cameras.** Step 265 of episode `ep_20261111_174308_demo_pilot`. Run
+`xarm_demo_s5`, association replay `xarm_demo_s5_r3` (perception commit 83ddeed), SAM 3 video tracker.
+* The left wrist, bird-eye and right wrist cameras all detect the cube. Their measured centroids are about
+  (−0.001…−0.002, 0.000, 0.95) m with sigma 20–23 mm, and all three resolve to the same global entity `0001`.
+* Over the episode the xy error was median 2.6 mm (p90 23.7 mm).
+* Limits: the reference is the authored block pose, and the block moves, so it is an upper bound.
+
+![G1 head camera: own arms detected as person](assets/perception/pilot_v4_g1head/self_body_person_false_positive.jpg)
+
+**G1 head D435i: the robot's own arms detected as "person".** Recording `pilot_20261111_v4_lidarfix`, run
+`pilot_v4_g1head`.
+* SAM 3 drew a "person" box around the robot's own hands and arms in every frame (103/103).
+* With `self_body_concepts=("robot hand","robot arm")` (replay `pilot_v4_g1head_r`), every one of these detections is
+  rejected and no world entity is created.
+* The layout projection shows that no coffee objects or people ever enter this view, so the zero world detections are
+  correct non-detections. They say nothing about recall.
+
+![Go2 front D435i SAM 3 video tracking](assets/perception/pilot_v5_go2/sam3_video_person_chair_table.jpg)
+
+**Go2 front D435i, SAM 3 video tracker on person, chair and table.** Recording `pilot_20261112_v5_go2cam`, frames 1,
+41, 87 and 150. Run `pilot_v5_go2`, replay `pilot_v5_go2_r` (PR #32), ingested into Neo4j `test:pilot_v5`.
+* Visible: chairs close by and far away, a table leg, and the legs and shoes of standing and seated people. The camera
+  is 0.40 m high, so it sees people's lower bodies.
+* All 4 layout people were found, 0.11–0.33 m from their authored seat or stand positions.
+* Geometry vs rendered depth: median error 8 mm (person), 22 mm (chair), 19 mm (table).
+* Limits: one reliable "person" at (5.12, 4.11) matches no one in the layout (likely a false positive). Centroids are
+  visible surfaces, not seat or approach poses.
+
+![Continuous service keyframes on a real-time replay](assets/perception/live_v5_sam3_pack/keyframes.jpg)
+
+**Continuous perception service, real SAM 3 image model, recording played back in real time.** Session
+`runs/perception/live/v5_sam3_pack` (PR #39). Each tile header shows the measured values for that keyframe: number of
+detections, SAM 3 time and lag.
+* 12 keyframes in 20.5 s with the 10-concept coffee_lab vocabulary.
+* SAM 3 per keyframe: p50 0.94 s, p95 1.1 s. Maximum lag 1.6 s. 0 errors.
+* Limits: this is a recording replay, not live ROS input and not a multi-lap exploration run.
+
+![Scene cameras are RGB only](assets/perception/coffee_scene/rgb_only_scene_cameras.jpg)
+
+**External scene cameras (RGB only, 640×360).** Run `coffee_scene`.
+* People, a door handle, chairs and tables are detected, but every detection reads `not_measured` / `no depth`.
+  RGB-only cameras never create metric memory poses.
+* On the right, the G1 humanoid is mislabelled "quadruped robot": a known label error.
+
 ## Continuous ingestion (live service)
 
 `crossbot/perception/live_service.py` `ContinuousPerception` runs for the whole mission, for example the Go2 exploring
