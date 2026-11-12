@@ -1,0 +1,71 @@
+# AI-datacenter environment pack. Same core, robots and skill catalog as coffee_lab; only this pack + its registry differ.
+schema: crossbot.env_pack/v1
+name: datacenter
+version: "0.1"
+description: "Repair workshop + data hall: 2 rows x 4 Vertiv VR3307 racks (48U) with rail-mounted 1U servers, articulated DIMM sockets, xArm-7 repair bench, magnetic hold-open hall door"
+scene:
+  usd: usd/datacenter.usda
+  build: "python envs/datacenter/tools/build_scene.py [--vertiv]   (usd-core or Isaac Sim python)"
+  physics_check: "<isaac>/python.sh envs/datacenter/tools/physics_check.py   (server rails, DIMM latches)"
+  isaac: "6.0.1"
+  xarm_station: "scene.py build(stage) at the bench pose (referenced, not copied)"
+maps:
+  occupancy: maps/datacenter.yaml
+  semantic: maps/datacenter_semantic.json
+  generator: tools/export_maps.py
+priors:
+  format: crossbot.priors/v1
+  file: maps/datacenter_semantic.json
+scenario:
+  file: scenario.yaml
+observation:
+  range_m: {status: 4.0, fault_location: 1.5, health: 1.0}   # status LED / front diagnostic panel / on-module LED
+  enclosed_range_m: 1.5                                       # parts inside a chassis: only with the unit out
+rules:
+  - {name: module_replaced, if: ["fault_location(?srv, ?s)", "inside(?d, ?s)", "health(?d, ok)"],
+     then: ["status(?srv, ok)", "not fault_location(?srv, ?s)"]}
+concepts: [server rack, rack server, server handle, status LED, diagnostic panel, memory module, DIMM latch, motherboard,
+           workbench, ESD bin, parts tray, door, door handle, robot]
+registry: configs/skills/registries/datacenter.yaml
+deployment:
+  go2: {spawn: go2_dock}
+  g1: {spawn: g1_dock}
+  xarm7_bimanual: {mount: bench}
+default_spawn: spare_dock
+tasks:
+  replace_faulty_memory:
+    description: "Find the server whose fault indicator is on, take it to the repair bench, replace the failed memory module with a spare, reinstall the server and confirm it is healthy"
+    params:
+      area: {type: entity, default: cold_aisle}
+      spare: {type: object, default: spare_dimm_1}
+      bench: {type: entity, default: bench_mat}
+      discard: {type: entity, default: esd_bin}
+    bindings:
+      faulty_server: {query: "status(?x, fault)", after: survey_racks}
+      rack_slot: {query: "inside($faulty_server, ?x)", after: survey_racks}
+      faulty_slot: {query: "fault_location($faulty_server, ?x)", after: inspect_server}
+      faulty_module: {query: "inside(?x, $faulty_slot)", after: place_on_bench}
+    steps:
+      - {id: survey_racks, skill: survey, params: {targets: [$area]}}
+      - {id: inspect_server, skill: inspect, params: {target: $faulty_server}, after: [survey_racks]}
+      - {id: report_fault, skill: report, params: {target: $faulty_server, finding: "fault indicator on; panel names $faulty_slot"}, after: [inspect_server]}
+      - {id: extract, skill: extract_unit, params: {object: $faulty_server, slot: $rack_slot}, after: [report_fault]}
+      - {id: carry_to_bench, skill: carry, params: {object: $faulty_server, dest: $bench}, after: [extract]}
+      - {id: place_on_bench, skill: place, params: {object: $faulty_server, target: $bench}, after: [carry_to_bench]}
+      - {id: remove_failed, skill: remove_module, params: {object: $faulty_module, slot: $faulty_slot}, after: [place_on_bench]}
+      - {id: discard_failed, skill: place, params: {object: $faulty_module, target: $discard}, after: [remove_failed]}
+      - {id: pick_spare, skill: pick, params: {object: $spare}, after: [discard_failed]}
+      - {id: insert_spare, skill: insert_module, params: {object: $spare, slot: $faulty_slot}, after: [pick_spare]}
+      - {id: pick_server, skill: pick, params: {object: $faulty_server}, after: [insert_spare]}
+      - {id: carry_to_rack, skill: carry, params: {object: $faulty_server, dest: $rack_slot}, after: [pick_server]}
+      - {id: reinstall, skill: insert_unit, params: {object: $faulty_server, slot: $rack_slot}, after: [carry_to_rack]}
+      - {id: verify, skill: inspect, params: {target: $faulty_server}, after: [reinstall]}
+    success: ["status($faulty_server, ok)", "inside($faulty_server, $rack_slot)", "inside($spare, $faulty_slot)"]
+    examples: ["one of the servers needs its RAM replaced", "find the faulty server and swap the bad memory"]
+  inspect_racks:
+    description: "Patrol an aisle and report every server whose fault indicator is on"
+    params:
+      area: {type: entity, default: cold_aisle}
+    steps:
+      - {id: survey_racks, skill: survey, params: {targets: [$area]}}
+    success: ["inspected_by($area, *)"]

@@ -1,0 +1,79 @@
+schema: crossbot.robot_resume/v1
+identity:
+  id: g1
+  name: Unitree G1 29-DoF + BrainCo Revo2
+  manufacturer: Unitree Robotics (body), BrainCo (hands)
+  model: G1 29-DoF (mode 15) with two Revo2 hands
+  resume_version: "1.0"
+  description: a Unitree G1 humanoid with two BrainCo Revo2 five-finger hands
+embodiment_class: humanoid
+kinematics:
+  format: urdf
+  path: crossbot/robots/g1/data/g1_29dof_mode_15_brainco_hand.urdf
+  url: https://github.com/unitreerobotics/unitree_ros/blob/master/robots/g1_with_brainco_hand/g1_29dof_mode_15_brainco_hand.urdf
+  root_link: pelvis
+base: {type: legged, footprint_m: [0.45, 0.30], mass_kg: 35.0, height_m: 1.32}
+locomotion:
+  max_speed_mps: 2.0
+  nav_speed_mps: 0.4           # AGILE / GR00T lower body, 0.32 m/s measured at cmd 0.4 (docs/ROBOT_G1.md)
+  max_yaw_rate_rps: 0.8
+  max_step_height_m: 0.10
+  stairs: false
+  controller: g1/locomotion
+  status: measured_sim
+sensors:
+  include: configs/robots/g1_sensors.yaml
+  perception_range_m: {d435: 3.0}
+manipulation:
+  arms:
+    - id: left
+      dof: 7
+      reach_m: 0.55
+      payload_kg: 2.0          # Unitree G1 spec "arm max load about 2 kg" (EDU about 3 kg): datasheet, unverified here
+      mount_xyz: [0.0, 0.15, 0.40]
+      z_range_m: [0.55, 1.35]  # ESTIMATE: hand heights reachable standing (torso pitch not used)
+      end_effector: {type: dexterous_hand, model: BrainCo Revo2, dof: 6, max_open_m: 0.10, interface: crossbot.robots.revo2.Revo2Hand}
+      status: estimate
+    - id: right
+      dof: 7
+      reach_m: 0.55
+      payload_kg: 2.0
+      mount_xyz: [0.0, -0.15, 0.40]
+      z_range_m: [0.55, 1.35]
+      end_effector: {type: dexterous_hand, model: BrainCo Revo2, dof: 6, max_open_m: 0.10, interface: crossbot.robots.revo2.Revo2Hand}
+      status: estimate
+  bimanual_payload_kg: 4.0     # ESTIMATE = 2 x arm load; carrying while walking not tested
+  fine_manipulation: false     # Revo2 fingertip precision for sub-mm sockets not demonstrated
+  door_force_n: {push: 60.0, pull: 40.0}    # ESTIMATES (pre-resume manifest); verify on hardware
+  status: estimate
+skills:
+  - {name: navigate_to, policy: g1/navigate}
+  - {name: inspect, policy: g1/inspect}
+  - {name: survey, policy: g1/survey}
+  - {name: report, policy: common/report}
+  - {name: request_help, policy: common/request_help}
+  - {name: pick, policy: g1/pick}
+  - {name: place, policy: g1/place}
+  - {name: carry, policy: g1/carry}
+  - {name: handover, policy: g1/handover}
+  - {name: press, policy: g1/press}
+  - {name: open_door, policy: g1/open_door}
+safety:
+  max_tcp_speed_mps: 0.5
+  max_base_speed_mps: 0.5
+  human_stop_distance_m: 0.6
+  force_limit_n: 60
+  estop: "LocoClient Damp / zero-torque; arm_sdk weight ramp to 0"
+interfaces:
+  hal_backend: crossbot.robots.g1.wbc.G1WholeBodyController (sim) | unitree_sdk2 LocoClient + arm_sdk (real)
+  body_module: crossbot.robots.g1
+  ros: {cmd_vel: /cmd_vel, lowstate: /lowstate, arm_sdk: /arm_sdk, cloud: /livox/lidar, camera: /camera/camera}
+  sdk: unitree_sdk2, bc-stark-sdk 2.0.9 (Revo2)
+compute:
+  onboard: G1 PC2 (Jetson Orin NX, EDU) - unverified
+  endpoints: {llm: "http://100.104.2.79:8000/v1", memory: "bolt://100.104.2.79:7687"}
+  network: "Tailscale to the DGX Spark"
+provenance:
+  sources: [docs/ROBOT_G1.md, crossbot/robots/manifests.py (pre-resume manifest), https://www.unitree.com/g1]
+  verified: false
+  notes: "WBC verified in Isaac (headless); payload, reach heights and door forces are estimates."

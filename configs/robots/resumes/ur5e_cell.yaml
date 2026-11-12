@@ -1,0 +1,53 @@
+# ONBOARDING EXAMPLE: a fixed single-arm cell (UR5e + Robotiq 2F-85 + wrist D435i) added purely as a resume.
+schema: crossbot.robot_resume/v1
+identity:
+  id: ur5e_cell
+  name: UR5e bench cell
+  manufacturer: Universal Robots / Robotiq / Intel
+  model: UR5e + Robotiq 2F-85 + wrist RealSense D435i
+  resume_version: "1.0"
+  description: a fixed single-arm UR5e cell with a Robotiq 2F-85 gripper
+embodiment_class: fixed_manipulator
+kinematics:
+  format: urdf
+  path: ur_description/urdf/ur5e.urdf
+  url: https://github.com/UniversalRobots/Universal_Robots_ROS2_Description
+  root_link: base_link
+base: {type: fixed, footprint_m: [0.6, 0.6]}
+sensors:
+  - {id: wrist, kind: rgbd_camera, model: Intel RealSense D435i, parent_frame: tool0, frame: wrist_color_optical_frame, rate_hz: 30,
+     fov_deg: [69, 42], perception_range_m: 1.0, status: estimate,
+     topics: [{name: /wrist/color/image_raw, type: sensor_msgs/msg/Image}]}
+  - {id: ft, kind: force_torque, model: UR5e built-in F/T, parent_frame: tool0, rate_hz: 500, status: datasheet,
+     topics: [{name: /force_torque_sensor_broadcaster/wrench, type: geometry_msgs/msg/WrenchStamped}]}
+  - {id: joint_state, kind: joint_state, model: UR controller, rate_hz: 500, status: datasheet, topics: [{name: /joint_states, type: sensor_msgs/msg/JointState}]}
+manipulation:
+  arms:
+    - id: arm
+      dof: 6
+      reach_m: 0.85            # UR datasheet
+      payload_kg: 5.0          # UR datasheet (minus gripper ~0.9 kg in practice)
+      mount_xyz: [0.0, 0.0, 0.0]
+      end_effector: {type: parallel_gripper, model: Robotiq 2F-85, dof: 1, max_open_m: 0.085}
+      status: datasheet
+  fine_manipulation: true
+  status: datasheet
+skills:
+  - {name: pick, policy: ur5e_cell/pick}
+  - {name: place, policy: ur5e_cell/place}
+  - {name: press, policy: ur5e_cell/press}
+  - {name: inspect, policy: ur5e_cell/inspect}
+  - {name: report, policy: common/report}
+safety:
+  max_tcp_speed_mps: 0.25
+  human_stop_distance_m: 0.3
+  force_limit_n: 150
+  estop: "UR protective stop / e-stop"
+interfaces:
+  hal_backend: ur_robot_driver (ROS 2) - not integrated
+  ros: {joint_states: /joint_states}
+  sdk: ur_rtde
+provenance:
+  sources: [https://www.universal-robots.com/products/ur5e/, https://robotiq.com/products/2f85-140-adaptive-robot-gripper]
+  verified: false
+  notes: "Datasheet values; resume-only onboarding example."

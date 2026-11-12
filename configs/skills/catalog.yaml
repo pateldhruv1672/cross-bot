@@ -1,0 +1,175 @@
+# Cross-Bot skill catalog: the typed skill interfaces every robot, policy and environment pack shares.
+# Schema: crossbot.skill_catalog/v1 (loaded and validated by crossbot/skills/catalog.py).
+#
+# A skill is an INTERFACE (name, typed parameters, preconditions, effects, success signal, hardware requirements).
+# Implementations are bound per embodiment in a policy registry (configs/skills/registries/<pack>.yaml) by registry
+# key: classical controllers (Nav2, WBC + IK, cuRobo) or VLA policies (pi0.5/openpi, GR00T, Cloak). Swapping a policy
+# is an edit of the registry file; nothing here or in crossbot/ changes.
+#
+# Conditions and effects are binary facts pred(a, b) in the memory vocabulary (crossbot/memory/graph.py), so the
+# executor verifies an effect against the SHARED MEMORY, not the simulator:
+#   held_by(object, robot)   on(object, surface)   inside(object, slot_or_container)   near(robot, entity)
+#   door_state(door, open)   state(device, activated)   inspected_by(entity, robot)   reported(entity, finding)
+# Derived conditions computed by the world/executor (never stored):
+#   reach(self, x)    x is within the reach of one of the robot's arms (fixed bases: arm base distance; mobile bases:
+#                     after an approach, the target height must lie inside the arm's z range)
+#   sees(self, x)     x is inside the range of one of the robot's cameras
+#   free_hand(self)   number of free end-effectors >= what the object needs (object attr min_grippers, default 1)
+#   empty(slot)       nothing is inside the slot
+#   loose(object)     the object is not inside a slot (installed parts must be extracted with their own skill)
+# `self` = the executing robot. "not p(a, b)" = the fact must stop holding; "*" matches anything.
+#
+# requires (checked against the robot RESUME before allocation, with reasons when refused):
+#   mobile: true            base type is not fixed
+#   min_arms: N             number of arms
+#   end_effector_any: [..]  at least one end-effector of these types
+#   sensor_any: [..]        at least one sensor of these kinds
+#   payload_of: <param>     object mass (attr mass_kg) <= payload (per arm, or bimanual payload if min_grippers >= 2)
+#   door_force_of: <param>  door attr open_force_n <= resume manipulation.door_force_n
+#   fine_manipulation: true resume manipulation.fine_manipulation (sub-centimetre insertion, latches)
+schema: crossbot.skill_catalog/v1
+version: 1
+param_types: [entity, object, place, door, robot, slot, device, string, entity_list]
+skills:
+  navigate_to:
+    description: "go to an entity, place or pose (Nav2 on lidar; legged/wheeled bases)"
+    aliases: [move_to]
+    params: {target: entity}
+    requires: {mobile: true}
+    pre: []
+    effects: ["near(self, target)"]
+    success: "localisation within the goal tolerance of the target's approach pose; memory fact near(robot, target)"
+    nominal_s: 20
+  explore_frontier:
+    description: "go to the most informative unexplored frontier"
+    params: {}
+    requires: {mobile: true, sensor_any: [lidar, rgbd_camera, rgb_camera]}
+    pre: []
+    effects: []
+    success: "map coverage increased"
+    nominal_s: 30
+  survey:
+    description: "visit each listed area/entity and look at everything there (status indicators, people, objects)"
+    params: {targets: entity_list}
+    requires: {mobile: true, sensor_any: [rgb_camera, rgbd_camera]}
+    pre: []
+    effects: ["inspected_by(targets, self)"]
+    success: "every target inspected; observations ingested into shared memory"
+    nominal_s: 60
+  inspect:
+    description: "look at an entity from close range and record what it shows (status panels, labels, parts)"
+    params: {target: entity}
+    requires: {sensor_any: [rgb_camera, rgbd_camera]}
+    pre: ["near(self, target)"]
+    effects: ["inspected_by(target, self)"]
+    success: "observation of the target with timestamp in shared memory"
+    nominal_s: 5
+  report:
+    description: "report a finding about an entity to the operators and the shared memory"
+    params: {target: entity, finding: string}
+    requires: {}
+    pre: ["inspected_by(target, *)"]
+    effects: ["reported(target, finding)"]
+    success: "finding stored in memory and sent to the operator channel"
+    nominal_s: 1
+  request_help:
+    description: "ask another robot or a person for help with a step this body cannot do"
+    params: {}
+    requires: {}
+    pre: []
+    effects: []
+    success: "request recorded"
+    nominal_s: 1
+  open_door:
+    description: "open a door (push or pull, badge if needed) and hold it until the robot has passed"
+    params: {door: door}
+    requires: {mobile: true, min_arms: 1, end_effector_any: [dexterous_hand, parallel_gripper], door_force_of: door}
+    pre: ["near(self, door)"]
+    effects: ["door_state(door, open)"]
+    success: "door leaf angle above the passage threshold; memory door_state open"
+    nominal_s: 15
+  pick:
+    description: "grasp an object and lift it (two-handed when the object needs it)"
+    aliases: [carry_tray]
+    params: {object: object}
+    requires: {min_arms: 1, end_effector_any: [dexterous_hand, parallel_gripper], payload_of: object}
+    pre: ["reach(self, object)", "free_hand(self)", "loose(object)"]
+    effects: ["held_by(object, self)"]
+    success: "object lifted clear of its support, grasp stable for 1 s; memory held_by"
+    nominal_s: 10
+  place:
+    description: "put the held object down on/in a target"
+    params: {object: object, target: entity}
+    requires: {min_arms: 1, end_effector_any: [dexterous_hand, parallel_gripper]}
+    pre: ["held_by(object, self)", "reach(self, target)"]
+    effects: ["on(object, target)"]
+    success: "object at rest on the target, gripper open and clear; memory on(object, target)"
+    nominal_s: 10
+  carry:
+    description: "walk/drive to a destination while holding an object (level, two-handed if needed)"
+    params: {object: object, dest: entity}
+    requires: {mobile: true, min_arms: 1, payload_of: object}
+    pre: ["held_by(object, self)"]
+    effects: ["near(self, dest)", "held_by(object, self)"]
+    success: "arrived with the object still held; memory near(robot, dest) and held_by"
+    nominal_s: 30
+  handover:
+    description: "pass a held object to another robot's (or another arm's) gripper"
+    params: {object: object, robot: robot}
+    requires: {min_arms: 1}
+    pre: ["held_by(object, self)", "near(self, robot)"]
+    effects: ["held_by(object, robot)"]
+    success: "receiver grasp confirmed before release"
+    nominal_s: 12
+  press:
+    description: "press a button, switch or touch control"
+    params: {device: device}
+    requires: {min_arms: 1}
+    pre: ["reach(self, device)"]
+    effects: ["state(device, activated)"]
+    success: "device reports activated / indicator changes"
+    nominal_s: 5
+  move_arm_to:
+    description: "move a gripper to an entity or [x, y, z] (collision-free motion)"
+    params: {target: entity}
+    requires: {min_arms: 1}
+    pre: ["reach(self, target)"]
+    effects: []
+    success: "TCP within tolerance of the target"
+    nominal_s: 5
+  extract_unit:
+    description: "pull a rail-mounted unit (e.g. a rack chassis) out of its slot along its rails and lift it free"
+    aliases: [extract_server]
+    params: {object: object, slot: slot}
+    requires: {min_arms: 1, end_effector_any: [dexterous_hand, parallel_gripper], payload_of: object}
+    pre: ["reach(self, slot)", "inside(object, slot)", "free_hand(self)"]
+    effects: ["held_by(object, self)", "not inside(object, slot)"]
+    success: "unit clear of the rails and held; slot empty"
+    nominal_s: 40
+  insert_unit:
+    description: "slide a held rail-mounted unit into an empty slot until it latches"
+    aliases: [insert_server]
+    params: {object: object, slot: slot}
+    requires: {min_arms: 1, end_effector_any: [dexterous_hand, parallel_gripper], payload_of: object}
+    pre: ["held_by(object, self)", "reach(self, slot)", "empty(slot)"]
+    effects: ["inside(object, slot)"]
+    success: "unit fully seated (rail stop reached, latch engaged)"
+    nominal_s: 40
+  remove_module:
+    description: "open the retention latches of a socketed module (e.g. a memory DIMM) and pull the module out"
+    aliases: [remove_dimm]
+    params: {object: object, slot: slot}
+    requires: {min_arms: 1, end_effector_any: [parallel_gripper, dexterous_hand], fine_manipulation: true, payload_of: object}
+    pre: ["reach(self, slot)", "inside(object, slot)", "free_hand(self)"]
+    effects: ["held_by(object, self)", "not inside(object, slot)"]
+    success: "both latches open, module clear of the socket and held"
+    nominal_s: 30
+  insert_module:
+    description: "align a held socketed module with an empty socket and press it in until both latches close"
+    aliases: [insert_dimm]
+    params: {object: object, slot: slot}
+    requires: {min_arms: 1, end_effector_any: [parallel_gripper, dexterous_hand], fine_manipulation: true, payload_of: object}
+    pre: ["held_by(object, self)", "reach(self, slot)", "empty(slot)"]
+    effects: ["inside(object, slot)"]
+    success: "module seated, both latches closed"
+    nominal_s: 30

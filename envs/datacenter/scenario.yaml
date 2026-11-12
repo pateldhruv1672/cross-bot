@@ -1,0 +1,21 @@
+# Hidden ground truth for datacenter runs. NOT priors: robots learn these facts only by observing (survey/inspect).
+default: dimm_fault_b3_u20
+common: {}
+variants:
+  dimm_fault_b3_u20:          # main story: server B3 U20 (0.97 m) has a failed DIMM in slot B1
+    facts:
+      - [srv_b3_u20, status, fault]
+      - [srv_b3_u20, fault_location, srv_b3_u20_dimm_b1]
+      - [dimm_b3_u20_b1, health, failed]
+  dimm_fault_b3_u40:          # same fault at U40 (1.86 m): above the G1's hand height range
+    facts:
+      - [srv_b3_u40, status, fault]
+      - [srv_b3_u40, fault_location, srv_b3_u40_dimm_a1]
+      - [dimm_b3_u40_a1, health, failed]
+  standard_1u_b3_u20:         # same as the main story but a standard 1U two-socket server (12 kg)
+    facts:
+      - [srv_b3_u20, status, fault]
+      - [srv_b3_u20, fault_location, srv_b3_u20_dimm_b1]
+      - [dimm_b3_u20_b1, health, failed]
+    attrs:
+      srv_b3_u20: {mass_kg: 12.0, model: "standard 1U 2-socket server (12 kg)"}

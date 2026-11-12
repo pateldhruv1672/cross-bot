@@ -1,7 +1,7 @@
 """One AgentCanvas body graph per robot system (G1, bimanual xArm-7, Go2).
 
 Body graph:  request -> <robot>_bridge -> crossbot_perceive -> graphOut(result)
-  * <robot>_bridge is the ONLY robot-specific node: it talks to that robot's sensors/skills
+  * <robot>_bridge is the ONLY robot-specific node (generated on demand for any resume id): it talks to that robot's sensors/skills
     (backend "symbolic" now; "isaac"/"ros" backends plug in here: Go2 Nav2, xArm cuRobo/Cloak via sim_node, G1 WBC).
   * crossbot_perceive is shared: normalises observations/effects into memory entities and facts.
 graph_diff() between two robots' body graphs is the reported adaptation cost (nodes/config that changed).
@@ -31,10 +31,9 @@ def _register_nodes():
             raw = be.observe(self.robot) if req.get("mode") == "observe" else be.execute(self.robot, req["step"])
             return {"raw": {"mode": req.get("mode"), **raw}}
 
+    global _BRIDGE_BASE
+    _BRIDGE_BASE = _Bridge
     classes = []
-    for robot, ntype in (("go2", "go2_bridge"), ("g1", "g1_bridge"), ("xarm7_bimanual", "xarm7_bimanual_bridge")):
-        classes.append(type(f"Bridge_{robot}", (_Bridge,), {"node_type": ntype, "robot": robot, "display_name": f"{robot} bridge",
-                                                          "description": f"Sensors and skills of {robot} (backend from config)"}))
 
     class Perceive(BaseCanvasNode):
         node_type = "crossbot_perceive"
@@ -64,12 +63,27 @@ def _register_nodes():
 
 
 _REGISTERED = False
+_BRIDGE_BASE = None
+_BRIDGES: Dict[str, Any] = {}
 
 
-def build_body_graph(robot: str, backend: str = "symbolic"):
+def ensure_bridge(robot: str) -> str:
+    """Register the <robot>_bridge node type on first use, for ANY robot id (robots come from resumes, not code)."""
     global _REGISTERED
     if not _REGISTERED:
         _REGISTERED = _register_nodes()
+    ntype = f"{robot}_bridge"
+    if robot not in _BRIDGES:
+        from app.agent_loop.builtin_nodes import register_node
+        cls = type(f"Bridge_{robot}", (_BRIDGE_BASE,), {"node_type": ntype, "robot": robot, "display_name": f"{robot} bridge",
+                                                      "description": f"Sensors and skills of {robot} (backend from config)"})
+        register_node(cls)
+        _BRIDGES[robot] = cls
+    return ntype
+
+
+def build_body_graph(robot: str, backend: str = "symbolic"):
+    ensure_bridge(robot)
     from app.graph_sdk import Graph
     g = Graph(name=f"{robot}_body", eval_graph=False)
     req = g.add("crossbot_request", id="request")

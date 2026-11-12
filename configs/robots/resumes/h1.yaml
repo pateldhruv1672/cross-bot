@@ -1,0 +1,55 @@
+# ONBOARDING EXAMPLE: added purely as a resume (no code changes) to show what the system does with a new body.
+schema: crossbot.robot_resume/v1
+identity:
+  id: h1
+  name: Unitree H1
+  manufacturer: Unitree Robotics
+  model: H1 (19 DoF, no hands)
+  resume_version: "1.0"
+  description: a Unitree H1 humanoid without hands
+embodiment_class: humanoid
+kinematics:
+  format: urdf
+  path: h1_description/urdf/h1.urdf
+  url: https://github.com/unitreerobotics/unitree_ros/tree/master/robots/h1_description
+  root_link: pelvis
+base: {type: legged, footprint_m: [0.50, 0.35], mass_kg: 47.0, height_m: 1.80}
+locomotion:
+  max_speed_mps: 3.3            # Unitree datasheet
+  nav_speed_mps: 0.5            # ESTIMATE: no Cross-Bot locomotion policy integrated yet
+  max_yaw_rate_rps: 0.8
+  max_step_height_m: 0.10
+  stairs: false
+  controller: h1/locomotion
+  status: datasheet
+sensors:
+  - {id: mid360, kind: lidar, model: Livox MID-360, parent_frame: torso_link, frame: livox_frame, rate_hz: 10, fov_deg: [360, 59], status: datasheet,
+     topics: [{name: /livox/lidar, type: sensor_msgs/msg/PointCloud2, frame_id: livox_frame, rate_hz: 10}]}
+  - {id: d435, kind: rgbd_camera, model: Intel RealSense D435i, parent_frame: torso_link, frame: camera_link, rate_hz: 30, fov_deg: [69, 42],
+     perception_range_m: 3.0, status: datasheet,
+     topics: [{name: /camera/camera/color/image_raw, type: sensor_msgs/msg/Image, frame_id: camera_color_optical_frame, rate_hz: 30}]}
+  - {id: imu, kind: imu, model: H1 body IMU, parent_frame: pelvis, frame: imu_link, rate_hz: 500, status: unknown}
+manipulation:
+  arms:
+    - {id: left, dof: 4, reach_m: 0.55, payload_kg: 0.0, mount_xyz: [0.0, 0.2, 0.45], z_range_m: [0.7, 1.5], end_effector: {type: none}, status: estimate}
+    - {id: right, dof: 4, reach_m: 0.55, payload_kg: 0.0, mount_xyz: [0.0, -0.2, 0.45], z_range_m: [0.7, 1.5], end_effector: {type: none}, status: estimate}
+  fine_manipulation: false
+  status: estimate
+skills:
+  - {name: navigate_to, policy: h1/navigate}
+  - {name: survey, policy: h1/survey}
+  - {name: inspect, policy: h1/inspect}
+  - {name: report, policy: common/report}
+  - {name: request_help, policy: common/request_help}
+safety:
+  max_base_speed_mps: 0.5
+  human_stop_distance_m: 0.8
+  estop: "H1 damping mode"
+interfaces:
+  hal_backend: none yet (resume-only onboarding example)
+  ros: {cmd_vel: /cmd_vel, cloud: /livox/lidar}
+  sdk: unitree_sdk2
+provenance:
+  sources: [https://www.unitree.com/h1]
+  verified: false
+  notes: "Datasheet values; nothing about this robot has been run in Cross-Bot."

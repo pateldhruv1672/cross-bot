@@ -1,0 +1,74 @@
+# AI-datacenter environment pack layout: the ONE file to edit; priors, Nav2 map and USD are generated from it.
+#   python envs/datacenter/tools/export_maps.py       -> maps/datacenter_semantic.json (crossbot.priors/v1) + maps/datacenter.{pgm,yaml}
+#   python envs/datacenter/tools/build_scene.py       -> usd/datacenter.usda (usd-core or Isaac Sim python; physics joints authored)
+# Status: SYNTHETIC layout (no real site). Frame: map, origin at the south-west interior corner of the workshop, +x east,
+# +y north, z up, metres, degrees.
+name: datacenter
+units: {length: m, angle: deg}
+rooms:
+  workshop: {rect: [0.0, 0.0, 5.0, 10.0], label: "repair workshop (xArm bench)"}
+  data_hall: {rect: [5.15, 0.0, 17.0, 10.0], label: "data hall (rack rows, cold aisle)"}
+wall_height: 3.0
+wall_thickness: 0.15
+door:                                  # single leaf between workshop and hall; revolute joint, magnetic hold-open
+  id: hall_door
+  wall_x: 5.075
+  centre_y: 5.0
+  width: 1.2
+  height: 2.2
+  hinge: south
+  swing: into_hall
+  hold_open: true                      # once opened it stays open (magnetic hold-open: carried loads need both hands)
+  open_force_n: 35.0                   # ESTIMATE for a heavy fire-rated leaf with closer
+  open_mode: push                      # from the workshop side
+  approach_workshop: [4.3, 5.0, 0.0]
+  approach_hall: [5.85, 5.0, 180.0]
+racks:
+  model: Vertiv VR3307 (600 x 1200 x 2265 mm, 48U), NVIDIA SimReady CC-BY-4.0 shell; servers/rails/joints built here
+  size: [0.6, 1.2, 2.265]
+  units: 48
+  u_height: 0.04445
+  u1_bottom_z: 0.10
+  rows:
+    - {id: a, centre_y: 3.2, facing: north, x0: 8.3, count: 4}     # fronts face the cold aisle
+    - {id: b, centre_y: 6.8, facing: south, x0: 8.3, count: 4}
+  pitch_x: 0.6
+  servers_at_u: [8, 16, 20, 40]          # modelled 1U servers per rack (others are blanking panels)
+cold_aisle: {id: cold_aisle, rect: [7.8, 3.8, 11.2, 6.2], waypoints: [[8.6, 5.0], [10.4, 5.0]]}
+hot_aisles:
+  - {id: hot_aisle_a, rect: [7.8, 0.6, 11.2, 2.6]}
+  - {id: hot_aisle_b, rect: [7.8, 7.4, 11.2, 9.4]}
+server:
+  model: "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)"
+  size: [0.434, 0.0432, 0.50]           # width x height x depth (19-inch rail mounting)
+  mass_kg: 3.75                         # light edge class chosen so a G1 (about 2 kg per arm) can lift it with two hands: see README
+  min_grippers: 2
+  rail_travel_m: 0.45
+  rail_friction_n: 12.0                 # ESTIMATE: ball-bearing rail breakaway + cable drag
+  dimm_slots: [a1, b1]                  # modelled DIMM slots per server (enclosed: visible only with the unit out)
+  dimm_offsets: {a1: [-0.05, 0.0, 0.02], b1: [0.05, 0.0, 0.02]}
+dimm:
+  model: "DDR5 RDIMM 133.35 x 31.25 mm"
+  size: [0.13335, 0.004, 0.03125]
+  mass_kg: 0.02
+  latch_open_deg: 35.0
+bench:
+  id: bench
+  pos: [2.5, 8.0]
+  yaw_deg: 0.0
+  size: [1.83, 0.91]
+  top_height: 0.9
+  xarm_mount: true                       # the repo bimanual xArm-7 station (scene.py) is mounted on this bench
+  mat: {id: bench_mat, offset: [0.0, -0.15], approach: [2.5, 7.2, 90.0]}     # where a server is placed for service
+  spares_tray: {id: spares_tray, offset: [-0.35, -0.2]}
+  esd_bin: {id: esd_bin, offset: [0.35, -0.2]}
+spares:
+  - {id: spare_dimm_1, rests_on: spares_tray, health: ok}
+  - {id: spare_dimm_2, rests_on: spares_tray, health: ok}
+docks:
+  - {id: go2_dock, pose: [6.0, 1.0, 90.0]}
+  - {id: g1_dock, pose: [1.0, 2.0, 0.0]}
+  - {id: spare_dock, pose: [1.0, 4.0, 0.0]}
+obstacles:                               # static blocks in the hall (CRAC units, PDUs)
+  - {id: crac_1, rect: [15.8, 1.0, 16.8, 3.0], height: 2.0}
+  - {id: crac_2, rect: [15.8, 7.0, 16.8, 9.0], height: 2.0}

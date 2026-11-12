@@ -1,0 +1,53 @@
+# Robot resume (schema crossbot.robot_resume/v1). How to write one: docs/ROBOT_ONBOARDING.md.
+schema: crossbot.robot_resume/v1
+identity:
+  id: go2
+  name: Unitree Go2
+  manufacturer: Unitree Robotics
+  model: Go2 (+ user-added front RealSense D435i)
+  resume_version: "1.0"
+  description: a Unitree Go2 quadruped
+embodiment_class: quadruped
+kinematics:
+  format: urdf
+  path: go2_description/urdf/go2_description.urdf
+  url: https://github.com/unitreerobotics/unitree_ros/blob/master/robots/go2_description/urdf/go2_description.urdf
+  root_link: base
+base: {type: legged, footprint_m: [0.70, 0.31], mass_kg: 15.0, height_m: 0.40}
+locomotion:
+  max_speed_mps: 2.5           # datasheet (Go2 Air/Pro); sim policy trained on |v| <= 1
+  nav_speed_mps: 0.5           # Nav2 MPPI profile (docs/NAVIGATION.md); sim walk 0.44-0.50 m/s measured (docs/ROBOT_GO2.md)
+  max_yaw_rate_rps: 0.9
+  max_step_height_m: 0.15
+  stairs: true
+  controller: go2/locomotion
+  status: measured_sim
+sensors:
+  include: configs/robots/go2_sensors.yaml        # sensors workstream file: mounts, topics, rates, FOV
+  perception_range_m: {d435: 3.0, front_camera: 4.0}
+manipulation: null             # no manipulator in this setup
+skills:
+  - {name: navigate_to, policy: go2/navigate}
+  - {name: explore_frontier, policy: go2/explore}
+  - {name: survey, policy: go2/survey}
+  - {name: inspect, policy: go2/inspect}
+  - {name: report, policy: common/report}
+  - {name: request_help, policy: common/request_help}
+safety:
+  max_base_speed_mps: 0.75
+  human_stop_distance_m: 0.5
+  estop: "sport mode Damp (api_id 1001) / StopMove (1003)"
+  notes: "go2_robot_sdk caps cmd_vel 0.40-0.75 m/s; left in-place turn stall in sim (docs/ROBOT_GO2.md)"
+interfaces:
+  hal_backend: crossbot.robots.go2.locomotion (sim policy) | go2_robot_sdk sport mode (real)
+  body_module: crossbot.robots.go2
+  ros: {cmd_vel: /cmd_vel, odom: /utlidar/robot_odom, cloud: /utlidar/cloud, state: /sportmodestate, domain_id_sim: per-robot}
+  sdk: unitree_sdk2 / go2_robot_sdk (Spark ~/Dhruv/sparky/ros2_ws)
+compute:
+  onboard: Go2 onboard (Jetson Orin on EDU only; unknown here)
+  endpoints: {llm: "http://100.104.2.79:8000/v1", memory: "bolt://100.104.2.79:7687"}
+  network: "Tailscale to the DGX Spark"
+provenance:
+  sources: [docs/ROBOT_GO2.md, docs/NAVIGATION.md, crossbot/robots/manifests.py (pre-resume manifest)]
+  verified: false
+  notes: "Sim-verified locomotion only; not run on the real Go2 yet."

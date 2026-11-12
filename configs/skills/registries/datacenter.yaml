@@ -1,0 +1,35 @@
+# Policy registry for environment pack datacenter. Same robots, same skills catalog; only these bindings differ.
+schema: crossbot.policy_registry/v1
+name: datacenter
+env_pack: datacenter
+include: [common.yaml]
+policies:
+  xarm7_bimanual/pick: {kind: vla, backend: openpi, embodiment: xarm7_bimanual, config: {model: pi05, task: "pick up the {object}"}, endpoint: "ws://100.104.2.79:8100", status: untrained}
+  xarm7_bimanual/place: {kind: vla, backend: openpi, embodiment: xarm7_bimanual, config: {model: pi05}, status: untrained}
+  xarm7_bimanual/press: {kind: vla, backend: openpi, embodiment: xarm7_bimanual, status: untrained}
+  xarm7_bimanual/handover: {kind: vla, backend: openpi, embodiment: xarm7_bimanual, status: untrained}
+  xarm7_bimanual/remove_module: {kind: vla, backend: openpi, embodiment: xarm7_bimanual,
+                                 config: {model: pi05, task: "open both latches of {slot} and pull the memory module out", bimanual: true},
+                                 endpoint: "ws://100.104.2.79:8100", checkpoint: null, data_config: "datacenter DIMM bench (not collected)",
+                                 status: untrained, notes: "needs demonstrations on the articulated DIMM socket (envs/datacenter physics check)"}
+  xarm7_bimanual/insert_module: {kind: vla, backend: openpi, embodiment: xarm7_bimanual, config: {model: pi05, task: "seat the module in {slot} until both latches close"}, status: untrained}
+  g1/pick: {kind: vla, backend: gr00t, embodiment: g1, status: untrained}
+  g1/place: {kind: vla, backend: gr00t, embodiment: g1, status: untrained}
+  g1/carry: {kind: classical, backend: wbc_agile+nav2, embodiment: g1, status: implemented, notes: "walking with a 3-4 kg load in both hands not tested"}
+  g1/handover: {kind: vla, backend: gr00t, embodiment: g1, status: planned}
+  g1/press: {kind: classical, backend: wbc_ik, embodiment: g1, status: implemented}
+  g1/open_door: {kind: vla, backend: gr00t, embodiment: g1, config: {doors: "single leaf, lever, magnetic hold-open"}, status: planned}
+  g1/extract_unit: {kind: vla, backend: gr00t, embodiment: g1, config: {task: "pull the 1U server out on its rails and lift it free", hands: revo2, bimanual: true}, status: untrained}
+  g1/insert_unit: {kind: vla, backend: gr00t, embodiment: g1, config: {task: "slide the server into the rails until it latches"}, status: untrained}
+  generic/cloak_pick: {kind: vla, backend: cloak, applies_to: {end_effector: [parallel_gripper]}, checkpoint: "~/Dhruv/checkpoints/cloak_vla", status: planned}
+  generic/cloak_place: {kind: vla, backend: cloak, applies_to: {end_effector: [parallel_gripper]}, checkpoint: "~/Dhruv/checkpoints/cloak_vla", status: planned}
+  generic/cloak_remove_module: {kind: vla, backend: cloak, applies_to: {end_effector: [parallel_gripper]}, status: planned, notes: "no DIMM data in DROID; zero-shot unlikely"}
+  generic/cloak_insert_module: {kind: vla, backend: cloak, applies_to: {end_effector: [parallel_gripper]}, status: planned}
+bindings:                       # environment-specific skills for existing robots: no resume edits needed
+  xarm7_bimanual: {remove_module: xarm7_bimanual/remove_module, insert_module: xarm7_bimanual/insert_module}
+  g1: {extract_unit: g1/extract_unit, insert_unit: g1/insert_unit}
+defaults:
+  pick: [generic/cloak_pick]
+  place: [generic/cloak_place]
+  remove_module: [generic/cloak_remove_module]
+  insert_module: [generic/cloak_insert_module]

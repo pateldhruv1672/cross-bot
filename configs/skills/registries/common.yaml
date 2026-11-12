@@ -1,0 +1,34 @@
+# Shared policy entries included by every environment registry. Schema: crossbot.policy_registry/v1.
+# status: verified_hw | verified_sim | implemented | untrained | planned (be honest: VLA skills are untrained).
+schema: crossbot.policy_registry/v1
+name: common
+policies:
+  # ---- locomotion / navigation (environment independent) ----
+  go2/locomotion: {kind: classical, backend: isaaclab_rl_numpy, embodiment: go2, config: {module: crossbot.robots.go2.locomotion, real: go2_robot_sdk sport mode Move}, status: verified_sim, evidence: docs/ROBOT_GO2.md}
+  g1/locomotion: {kind: classical, backend: wbc_agile, embodiment: g1, config: {module: crossbot.robots.g1.wbc, lower: agile}, status: verified_sim, evidence: docs/ROBOT_G1.md}
+  go2/navigate: {kind: classical, backend: nav2, embodiment: go2, config: {controller: MPPI, params: configs/nav2/go2}, status: verified_sim, evidence: "docs/NAVIGATION.md (Spark test world, not Isaac)"}
+  g1/navigate: {kind: classical, backend: nav2, embodiment: g1, config: {controller: RegulatedPurePursuit, params: configs/nav2/g1}, status: verified_sim, evidence: "docs/NAVIGATION.md (Spark test world, not Isaac)"}
+  go2/explore: {kind: classical, backend: nav2_frontier, embodiment: go2, status: planned}
+  go2/survey: {kind: classical, backend: nav2_waypoints+sam3, embodiment: go2, config: {perception: crossbot.perception.pipeline}, status: implemented, notes: "waypoint following verified separately; survey loop not run"}
+  g1/survey: {kind: classical, backend: nav2_waypoints+sam3, embodiment: g1, status: implemented}
+  go2/inspect: {kind: classical, backend: sam3_perception, embodiment: go2, config: {module: crossbot.perception.pipeline}, status: implemented}
+  g1/inspect: {kind: classical, backend: sam3_perception, embodiment: g1, status: implemented}
+  xarm7_bimanual/inspect: {kind: classical, backend: sam3_perception, embodiment: xarm7_bimanual, status: implemented}
+  common/report: {kind: scripted, backend: memory_report, config: {writes: shared canvas + operator channel}, status: implemented}
+  common/request_help: {kind: scripted, backend: memory_report, status: implemented}
+  # ---- embodiment-generic defaults (used when a robot has no specific binding; checked by applies_to) ----
+  generic/nav2_lidar: {kind: classical, backend: nav2, applies_to: {base_type: [legged, wheeled, tracked], sensor_kind: [lidar]},
+                       config: {needs: "cmd_vel interface + lidar + odometry; tune footprint from the resume"}, status: implemented,
+                       notes: "the same Nav2 stack the Go2/G1 use; per-robot params generated from the resume footprint"}
+  generic/survey: {kind: classical, backend: nav2_waypoints+sam3, applies_to: {base_type: [legged, wheeled, tracked], sensor_kind: [rgbd_camera, rgb_camera]}, status: implemented}
+  generic/inspect: {kind: classical, backend: sam3_perception, applies_to: {sensor_kind: [rgbd_camera, rgb_camera]}, status: implemented}
+  # ---- arm motion (classical) ----
+  xarm7_bimanual/move_arm_to: {kind: classical, backend: dls_ik, embodiment: xarm7_bimanual, config: {module: controller.ArmController}, status: verified_sim, evidence: "8/8 reach targets 6-10 mm (state/done)"}
+  generic/curobo_move: {kind: classical, backend: curobo, applies_to: {end_effector: [parallel_gripper, dexterous_hand]}, config: {configs: configs/curobo}, status: planned}
+defaults:
+  navigate_to: [generic/nav2_lidar]
+  survey: [generic/survey]
+  inspect: [generic/inspect]
+  report: [common/report]
+  request_help: [common/request_help]
+  move_arm_to: [generic/curobo_move]

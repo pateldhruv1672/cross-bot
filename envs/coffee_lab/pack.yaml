@@ -1,0 +1,67 @@
+# Environment pack wrapper for the coffee lab (reference-only: every file it names is owned by the coffee_env
+# workstream; nothing there is copied or edited). Schema crossbot.env_pack/v1, loader crossbot/core/envpack.py.
+schema: crossbot.env_pack/v1
+name: coffee_lab
+version: "2"
+description: "22 x 42 ft coffee-service lab: seated guests, badge double door, kitchenette, bimanual xArm-7 coffee station"
+scene:
+  usd: envs/coffee_lab/usd/coffee_lab.usda          # built by tools/envs/build_coffee_lab.py (coffee_env)
+  build: "C:/isaac-sim/python.bat tools/envs/open_coffee_lab.py (visible) | tools/envs/build_coffee_lab.py"
+  isaac: "6.0.1"
+  owner: coffee_env workstream
+maps:
+  occupancy: maps/coffee_lab.yaml                   # Nav2 map_server YAML
+  semantic: maps/coffee_lab_semantic.json
+priors:
+  format: semantic_collections                      # declarative adapter, no pack-specific code
+  file: maps/coffee_lab_semantic.json
+  collections:
+    - {key: delivery_tables, type: table, pos: centre, z: top_height, approach: robot_pose, place_point: tray_place}
+    - {key: seats, type: chair, pos: pos, z: seat_height}
+    - {key: cups, type: object, pos: pos, attrs: {mass_kg: 0.35, min_grippers: 1}, facts: [["on", "@id", xarm_station]]}
+    - {key: doors, type: door, pos: centre, approach: approach_inside, attrs: {open_force_n: 30, open_mode: pull}}
+    - {key: docks, type: dock, pos: pose, planar: true, approach: pose}
+    - {key: people, type: person, pos: pos, hidden: true, facts: [[sitting_at, "@id", table]]}
+  singletons:
+    - {key: xarm_station, id: xarm_station, type: workstation, pos: pos, z: table_top_height, yaw: yaw_deg, z_offset_from: table_top_height}
+    - {key: coffee_machine, id: coffee_machine, type: device, pos: pos, place_point: cup_place}
+    - {key: tray_pickup, id: tray, type: object, pos: tray_pos, approach: robot_pose, attrs: {mass_kg: 0.6, min_grippers: 2}, facts: [["on", "@id", xarm_station]]}
+  regions: regions
+  extra_entities:                 # handover spot (user serving workflow 23:52); placeholder offset until the station re-layout lands
+    - {id: handover_spot, type: surface, label: "cup handover spot on the station table", pos: [0, 0, 0], parent: xarm_station, offset: [0.0, -0.15, 0.0],
+       attrs: {status: "placeholder offset from the station centre, update after the coffee_env station commit"}}
+observation:
+  range_m: {sitting_at: 6.0}
+rules:
+  - {name: brew, if: ["state(coffee_machine, activated)", "on(?m, coffee_machine)"], then: ["contents(?m, coffee)"]}
+  - {name: delivered, if: ["on(tray, ?t)", "sitting_at(?p, ?t)"], then: ["delivered_to(tray, ?p)"]}
+concepts: [coffee cup, mug, serving tray, person, door, door handle, card reader, coffee machine, chair, table]
+registry: configs/skills/registries/coffee_lab.yaml
+deployment:
+  go2: {spawn: go2_dock}
+  g1: {spawn: g1_dock}
+  xarm7_bimanual: {mount: xarm_station}
+default_spawn: [1.0, 1.5, 90.0]
+tasks:
+  serve_coffee:
+    description: "User serving workflow (2026-11-11 23:52): Go2 locates the customer; one xArm arm brews and puts the cup on the handover spot; the other arm puts it on the tray; G1 carries the tray to the customer's table"
+    params:
+      person: {type: entity, default: guest_1}
+      cup: {type: object, default: mug_1}
+    bindings:
+      table: {query: "sitting_at($person, ?x)", after: survey_seating}
+    steps:
+      - {id: survey_seating, skill: survey, params: {targets: [seating_area]}, prefer: [quadruped]}
+      - {id: report_guest, skill: report, params: {target: $person, finding: "seated at $table"}, after: [survey_seating], prefer: [quadruped]}
+      - {id: pick_cup, skill: pick, params: {object: $cup}, prefer: [fixed_manipulator]}
+      - {id: cup_to_machine, skill: place, params: {object: $cup, target: coffee_machine}, after: [pick_cup], prefer: [fixed_manipulator]}
+      - {id: brew, skill: press, params: {device: coffee_machine}, after: [cup_to_machine], prefer: [fixed_manipulator]}
+      - {id: pick_brewed, skill: pick, params: {object: $cup}, after: [brew], prefer: [fixed_manipulator]}
+      - {id: cup_to_handover, skill: place, params: {object: $cup, target: handover_spot}, after: [pick_brewed], prefer: [fixed_manipulator]}
+      - {id: pick_from_handover, skill: pick, params: {object: $cup}, after: [cup_to_handover], prefer: [fixed_manipulator]}
+      - {id: cup_to_tray, skill: place, params: {object: $cup, target: tray}, after: [pick_from_handover], prefer: [fixed_manipulator]}
+      - {id: pick_tray, skill: pick, params: {object: tray}, after: [cup_to_tray], prefer: [humanoid]}
+      - {id: carry_tray, skill: carry, params: {object: tray, dest: $table}, after: [pick_tray, report_guest]}
+      - {id: deliver, skill: place, params: {object: tray, target: $table}, after: [carry_tray]}
+    success: ["contents($cup, coffee)", "on($cup, tray)", "on(tray, $table)"]
+    examples: ["bring guest_1 a coffee", "serve a coffee to the guest at table B"]

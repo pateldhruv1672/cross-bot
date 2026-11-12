@@ -1,0 +1,5333 @@
+{
+ "schema": "crossbot.priors/v1",
+ "frame": "map",
+ "source": "layout",
+ "entities": [
+  {
+   "id": "hall_door",
+   "type": "door",
+   "label": "hall door",
+   "pos": [
+    5.075,
+    5.0,
+    1.0
+   ],
+   "approach": [
+    4.3,
+    5.0,
+    0.0
+   ],
+   "attrs": {
+    "open_force_n": 35.0,
+    "open_mode": "push",
+    "hold_open": true,
+    "width": 1.2
+   }
+  },
+  {
+   "id": "rack_a1",
+   "type": "rack",
+   "label": "rack A1",
+   "pos": [
+    8.3,
+    3.2,
+    1.1325
+   ],
+   "yaw_deg": 90.0,
+   "attrs": {
+    "units": 48,
+    "model": "Vertiv VR3307",
+    "front_y": 3.8000000000000003
+   }
+  },
+  {
+   "id": "rack_a1_u8",
+   "type": "slot",
+   "label": "rack a1 U8",
+   "pos": [
+    8.3,
+    3.8000000000000003,
+    0.4328
+   ],
+   "approach": [
+    8.3,
+    4.35,
+    -90.0
+   ],
+   "attrs": {
+    "rack": "rack_a1",
+    "u": 8,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_a1_u8",
+   "type": "object",
+   "label": "server A1 U8",
+   "pos": [
+    8.3,
+    3.8000000000000003,
+    0.4328
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_a1_u8_dimm_a1",
+   "type": "slot",
+   "label": "srv_a1_u8 DIMM A1",
+   "pos": [
+    8.3,
+    3.8000000000000003,
+    0.43275
+   ],
+   "parent": "srv_a1_u8",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a1_u8_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_a1_u8",
+   "pos": [
+    8.3,
+    3.8000000000000003,
+    0.43275
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_a1_u8_dimm_b1",
+   "type": "slot",
+   "label": "srv_a1_u8 DIMM B1",
+   "pos": [
+    8.3,
+    3.8000000000000003,
+    0.43275
+   ],
+   "parent": "srv_a1_u8",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a1_u8_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_a1_u8",
+   "pos": [
+    8.3,
+    3.8000000000000003,
+    0.43275
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_a1_u16",
+   "type": "slot",
+   "label": "rack a1 U16",
+   "pos": [
+    8.3,
+    3.8000000000000003,
+    0.7883
+   ],
+   "approach": [
+    8.3,
+    4.35,
+    -90.0
+   ],
+   "attrs": {
+    "rack": "rack_a1",
+    "u": 16,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_a1_u16",
+   "type": "object",
+   "label": "server A1 U16",
+   "pos": [
+    8.3,
+    3.8000000000000003,
+    0.7883
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_a1_u16_dimm_a1",
+   "type": "slot",
+   "label": "srv_a1_u16 DIMM A1",
+   "pos": [
+    8.3,
+    3.8000000000000003,
+    0.78835
+   ],
+   "parent": "srv_a1_u16",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a1_u16_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_a1_u16",
+   "pos": [
+    8.3,
+    3.8000000000000003,
+    0.78835
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_a1_u16_dimm_b1",
+   "type": "slot",
+   "label": "srv_a1_u16 DIMM B1",
+   "pos": [
+    8.3,
+    3.8000000000000003,
+    0.78835
+   ],
+   "parent": "srv_a1_u16",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a1_u16_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_a1_u16",
+   "pos": [
+    8.3,
+    3.8000000000000003,
+    0.78835
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_a1_u20",
+   "type": "slot",
+   "label": "rack a1 U20",
+   "pos": [
+    8.3,
+    3.8000000000000003,
+    0.9661
+   ],
+   "approach": [
+    8.3,
+    4.35,
+    -90.0
+   ],
+   "attrs": {
+    "rack": "rack_a1",
+    "u": 20,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_a1_u20",
+   "type": "object",
+   "label": "server A1 U20",
+   "pos": [
+    8.3,
+    3.8000000000000003,
+    0.9661
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_a1_u20_dimm_a1",
+   "type": "slot",
+   "label": "srv_a1_u20 DIMM A1",
+   "pos": [
+    8.3,
+    3.8000000000000003,
+    0.96615
+   ],
+   "parent": "srv_a1_u20",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a1_u20_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_a1_u20",
+   "pos": [
+    8.3,
+    3.8000000000000003,
+    0.96615
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_a1_u20_dimm_b1",
+   "type": "slot",
+   "label": "srv_a1_u20 DIMM B1",
+   "pos": [
+    8.3,
+    3.8000000000000003,
+    0.96615
+   ],
+   "parent": "srv_a1_u20",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a1_u20_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_a1_u20",
+   "pos": [
+    8.3,
+    3.8000000000000003,
+    0.96615
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_a1_u40",
+   "type": "slot",
+   "label": "rack a1 U40",
+   "pos": [
+    8.3,
+    3.8000000000000003,
+    1.8552
+   ],
+   "approach": [
+    8.3,
+    4.35,
+    -90.0
+   ],
+   "attrs": {
+    "rack": "rack_a1",
+    "u": 40,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_a1_u40",
+   "type": "object",
+   "label": "server A1 U40",
+   "pos": [
+    8.3,
+    3.8000000000000003,
+    1.8552
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_a1_u40_dimm_a1",
+   "type": "slot",
+   "label": "srv_a1_u40 DIMM A1",
+   "pos": [
+    8.3,
+    3.8000000000000003,
+    1.8551500000000003
+   ],
+   "parent": "srv_a1_u40",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a1_u40_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_a1_u40",
+   "pos": [
+    8.3,
+    3.8000000000000003,
+    1.8551500000000003
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_a1_u40_dimm_b1",
+   "type": "slot",
+   "label": "srv_a1_u40 DIMM B1",
+   "pos": [
+    8.3,
+    3.8000000000000003,
+    1.8551500000000003
+   ],
+   "parent": "srv_a1_u40",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a1_u40_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_a1_u40",
+   "pos": [
+    8.3,
+    3.8000000000000003,
+    1.8551500000000003
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_a2",
+   "type": "rack",
+   "label": "rack A2",
+   "pos": [
+    8.9,
+    3.2,
+    1.1325
+   ],
+   "yaw_deg": 90.0,
+   "attrs": {
+    "units": 48,
+    "model": "Vertiv VR3307",
+    "front_y": 3.8000000000000003
+   }
+  },
+  {
+   "id": "rack_a2_u8",
+   "type": "slot",
+   "label": "rack a2 U8",
+   "pos": [
+    8.9,
+    3.8000000000000003,
+    0.4328
+   ],
+   "approach": [
+    8.9,
+    4.35,
+    -90.0
+   ],
+   "attrs": {
+    "rack": "rack_a2",
+    "u": 8,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_a2_u8",
+   "type": "object",
+   "label": "server A2 U8",
+   "pos": [
+    8.9,
+    3.8000000000000003,
+    0.4328
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_a2_u8_dimm_a1",
+   "type": "slot",
+   "label": "srv_a2_u8 DIMM A1",
+   "pos": [
+    8.9,
+    3.8000000000000003,
+    0.43275
+   ],
+   "parent": "srv_a2_u8",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a2_u8_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_a2_u8",
+   "pos": [
+    8.9,
+    3.8000000000000003,
+    0.43275
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_a2_u8_dimm_b1",
+   "type": "slot",
+   "label": "srv_a2_u8 DIMM B1",
+   "pos": [
+    8.9,
+    3.8000000000000003,
+    0.43275
+   ],
+   "parent": "srv_a2_u8",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a2_u8_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_a2_u8",
+   "pos": [
+    8.9,
+    3.8000000000000003,
+    0.43275
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_a2_u16",
+   "type": "slot",
+   "label": "rack a2 U16",
+   "pos": [
+    8.9,
+    3.8000000000000003,
+    0.7883
+   ],
+   "approach": [
+    8.9,
+    4.35,
+    -90.0
+   ],
+   "attrs": {
+    "rack": "rack_a2",
+    "u": 16,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_a2_u16",
+   "type": "object",
+   "label": "server A2 U16",
+   "pos": [
+    8.9,
+    3.8000000000000003,
+    0.7883
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_a2_u16_dimm_a1",
+   "type": "slot",
+   "label": "srv_a2_u16 DIMM A1",
+   "pos": [
+    8.9,
+    3.8000000000000003,
+    0.78835
+   ],
+   "parent": "srv_a2_u16",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a2_u16_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_a2_u16",
+   "pos": [
+    8.9,
+    3.8000000000000003,
+    0.78835
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_a2_u16_dimm_b1",
+   "type": "slot",
+   "label": "srv_a2_u16 DIMM B1",
+   "pos": [
+    8.9,
+    3.8000000000000003,
+    0.78835
+   ],
+   "parent": "srv_a2_u16",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a2_u16_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_a2_u16",
+   "pos": [
+    8.9,
+    3.8000000000000003,
+    0.78835
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_a2_u20",
+   "type": "slot",
+   "label": "rack a2 U20",
+   "pos": [
+    8.9,
+    3.8000000000000003,
+    0.9661
+   ],
+   "approach": [
+    8.9,
+    4.35,
+    -90.0
+   ],
+   "attrs": {
+    "rack": "rack_a2",
+    "u": 20,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_a2_u20",
+   "type": "object",
+   "label": "server A2 U20",
+   "pos": [
+    8.9,
+    3.8000000000000003,
+    0.9661
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_a2_u20_dimm_a1",
+   "type": "slot",
+   "label": "srv_a2_u20 DIMM A1",
+   "pos": [
+    8.9,
+    3.8000000000000003,
+    0.96615
+   ],
+   "parent": "srv_a2_u20",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a2_u20_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_a2_u20",
+   "pos": [
+    8.9,
+    3.8000000000000003,
+    0.96615
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_a2_u20_dimm_b1",
+   "type": "slot",
+   "label": "srv_a2_u20 DIMM B1",
+   "pos": [
+    8.9,
+    3.8000000000000003,
+    0.96615
+   ],
+   "parent": "srv_a2_u20",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a2_u20_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_a2_u20",
+   "pos": [
+    8.9,
+    3.8000000000000003,
+    0.96615
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_a2_u40",
+   "type": "slot",
+   "label": "rack a2 U40",
+   "pos": [
+    8.9,
+    3.8000000000000003,
+    1.8552
+   ],
+   "approach": [
+    8.9,
+    4.35,
+    -90.0
+   ],
+   "attrs": {
+    "rack": "rack_a2",
+    "u": 40,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_a2_u40",
+   "type": "object",
+   "label": "server A2 U40",
+   "pos": [
+    8.9,
+    3.8000000000000003,
+    1.8552
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_a2_u40_dimm_a1",
+   "type": "slot",
+   "label": "srv_a2_u40 DIMM A1",
+   "pos": [
+    8.9,
+    3.8000000000000003,
+    1.8551500000000003
+   ],
+   "parent": "srv_a2_u40",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a2_u40_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_a2_u40",
+   "pos": [
+    8.9,
+    3.8000000000000003,
+    1.8551500000000003
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_a2_u40_dimm_b1",
+   "type": "slot",
+   "label": "srv_a2_u40 DIMM B1",
+   "pos": [
+    8.9,
+    3.8000000000000003,
+    1.8551500000000003
+   ],
+   "parent": "srv_a2_u40",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a2_u40_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_a2_u40",
+   "pos": [
+    8.9,
+    3.8000000000000003,
+    1.8551500000000003
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_a3",
+   "type": "rack",
+   "label": "rack A3",
+   "pos": [
+    9.5,
+    3.2,
+    1.1325
+   ],
+   "yaw_deg": 90.0,
+   "attrs": {
+    "units": 48,
+    "model": "Vertiv VR3307",
+    "front_y": 3.8000000000000003
+   }
+  },
+  {
+   "id": "rack_a3_u8",
+   "type": "slot",
+   "label": "rack a3 U8",
+   "pos": [
+    9.5,
+    3.8000000000000003,
+    0.4328
+   ],
+   "approach": [
+    9.5,
+    4.35,
+    -90.0
+   ],
+   "attrs": {
+    "rack": "rack_a3",
+    "u": 8,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_a3_u8",
+   "type": "object",
+   "label": "server A3 U8",
+   "pos": [
+    9.5,
+    3.8000000000000003,
+    0.4328
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_a3_u8_dimm_a1",
+   "type": "slot",
+   "label": "srv_a3_u8 DIMM A1",
+   "pos": [
+    9.5,
+    3.8000000000000003,
+    0.43275
+   ],
+   "parent": "srv_a3_u8",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a3_u8_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_a3_u8",
+   "pos": [
+    9.5,
+    3.8000000000000003,
+    0.43275
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_a3_u8_dimm_b1",
+   "type": "slot",
+   "label": "srv_a3_u8 DIMM B1",
+   "pos": [
+    9.5,
+    3.8000000000000003,
+    0.43275
+   ],
+   "parent": "srv_a3_u8",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a3_u8_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_a3_u8",
+   "pos": [
+    9.5,
+    3.8000000000000003,
+    0.43275
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_a3_u16",
+   "type": "slot",
+   "label": "rack a3 U16",
+   "pos": [
+    9.5,
+    3.8000000000000003,
+    0.7883
+   ],
+   "approach": [
+    9.5,
+    4.35,
+    -90.0
+   ],
+   "attrs": {
+    "rack": "rack_a3",
+    "u": 16,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_a3_u16",
+   "type": "object",
+   "label": "server A3 U16",
+   "pos": [
+    9.5,
+    3.8000000000000003,
+    0.7883
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_a3_u16_dimm_a1",
+   "type": "slot",
+   "label": "srv_a3_u16 DIMM A1",
+   "pos": [
+    9.5,
+    3.8000000000000003,
+    0.78835
+   ],
+   "parent": "srv_a3_u16",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a3_u16_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_a3_u16",
+   "pos": [
+    9.5,
+    3.8000000000000003,
+    0.78835
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_a3_u16_dimm_b1",
+   "type": "slot",
+   "label": "srv_a3_u16 DIMM B1",
+   "pos": [
+    9.5,
+    3.8000000000000003,
+    0.78835
+   ],
+   "parent": "srv_a3_u16",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a3_u16_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_a3_u16",
+   "pos": [
+    9.5,
+    3.8000000000000003,
+    0.78835
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_a3_u20",
+   "type": "slot",
+   "label": "rack a3 U20",
+   "pos": [
+    9.5,
+    3.8000000000000003,
+    0.9661
+   ],
+   "approach": [
+    9.5,
+    4.35,
+    -90.0
+   ],
+   "attrs": {
+    "rack": "rack_a3",
+    "u": 20,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_a3_u20",
+   "type": "object",
+   "label": "server A3 U20",
+   "pos": [
+    9.5,
+    3.8000000000000003,
+    0.9661
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_a3_u20_dimm_a1",
+   "type": "slot",
+   "label": "srv_a3_u20 DIMM A1",
+   "pos": [
+    9.5,
+    3.8000000000000003,
+    0.96615
+   ],
+   "parent": "srv_a3_u20",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a3_u20_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_a3_u20",
+   "pos": [
+    9.5,
+    3.8000000000000003,
+    0.96615
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_a3_u20_dimm_b1",
+   "type": "slot",
+   "label": "srv_a3_u20 DIMM B1",
+   "pos": [
+    9.5,
+    3.8000000000000003,
+    0.96615
+   ],
+   "parent": "srv_a3_u20",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a3_u20_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_a3_u20",
+   "pos": [
+    9.5,
+    3.8000000000000003,
+    0.96615
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_a3_u40",
+   "type": "slot",
+   "label": "rack a3 U40",
+   "pos": [
+    9.5,
+    3.8000000000000003,
+    1.8552
+   ],
+   "approach": [
+    9.5,
+    4.35,
+    -90.0
+   ],
+   "attrs": {
+    "rack": "rack_a3",
+    "u": 40,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_a3_u40",
+   "type": "object",
+   "label": "server A3 U40",
+   "pos": [
+    9.5,
+    3.8000000000000003,
+    1.8552
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_a3_u40_dimm_a1",
+   "type": "slot",
+   "label": "srv_a3_u40 DIMM A1",
+   "pos": [
+    9.5,
+    3.8000000000000003,
+    1.8551500000000003
+   ],
+   "parent": "srv_a3_u40",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a3_u40_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_a3_u40",
+   "pos": [
+    9.5,
+    3.8000000000000003,
+    1.8551500000000003
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_a3_u40_dimm_b1",
+   "type": "slot",
+   "label": "srv_a3_u40 DIMM B1",
+   "pos": [
+    9.5,
+    3.8000000000000003,
+    1.8551500000000003
+   ],
+   "parent": "srv_a3_u40",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a3_u40_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_a3_u40",
+   "pos": [
+    9.5,
+    3.8000000000000003,
+    1.8551500000000003
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_a4",
+   "type": "rack",
+   "label": "rack A4",
+   "pos": [
+    10.100000000000001,
+    3.2,
+    1.1325
+   ],
+   "yaw_deg": 90.0,
+   "attrs": {
+    "units": 48,
+    "model": "Vertiv VR3307",
+    "front_y": 3.8000000000000003
+   }
+  },
+  {
+   "id": "rack_a4_u8",
+   "type": "slot",
+   "label": "rack a4 U8",
+   "pos": [
+    10.100000000000001,
+    3.8000000000000003,
+    0.4328
+   ],
+   "approach": [
+    10.100000000000001,
+    4.35,
+    -90.0
+   ],
+   "attrs": {
+    "rack": "rack_a4",
+    "u": 8,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_a4_u8",
+   "type": "object",
+   "label": "server A4 U8",
+   "pos": [
+    10.100000000000001,
+    3.8000000000000003,
+    0.4328
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_a4_u8_dimm_a1",
+   "type": "slot",
+   "label": "srv_a4_u8 DIMM A1",
+   "pos": [
+    10.100000000000001,
+    3.8000000000000003,
+    0.43275
+   ],
+   "parent": "srv_a4_u8",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a4_u8_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_a4_u8",
+   "pos": [
+    10.100000000000001,
+    3.8000000000000003,
+    0.43275
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_a4_u8_dimm_b1",
+   "type": "slot",
+   "label": "srv_a4_u8 DIMM B1",
+   "pos": [
+    10.100000000000001,
+    3.8000000000000003,
+    0.43275
+   ],
+   "parent": "srv_a4_u8",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a4_u8_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_a4_u8",
+   "pos": [
+    10.100000000000001,
+    3.8000000000000003,
+    0.43275
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_a4_u16",
+   "type": "slot",
+   "label": "rack a4 U16",
+   "pos": [
+    10.100000000000001,
+    3.8000000000000003,
+    0.7883
+   ],
+   "approach": [
+    10.100000000000001,
+    4.35,
+    -90.0
+   ],
+   "attrs": {
+    "rack": "rack_a4",
+    "u": 16,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_a4_u16",
+   "type": "object",
+   "label": "server A4 U16",
+   "pos": [
+    10.100000000000001,
+    3.8000000000000003,
+    0.7883
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_a4_u16_dimm_a1",
+   "type": "slot",
+   "label": "srv_a4_u16 DIMM A1",
+   "pos": [
+    10.100000000000001,
+    3.8000000000000003,
+    0.78835
+   ],
+   "parent": "srv_a4_u16",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a4_u16_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_a4_u16",
+   "pos": [
+    10.100000000000001,
+    3.8000000000000003,
+    0.78835
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_a4_u16_dimm_b1",
+   "type": "slot",
+   "label": "srv_a4_u16 DIMM B1",
+   "pos": [
+    10.100000000000001,
+    3.8000000000000003,
+    0.78835
+   ],
+   "parent": "srv_a4_u16",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a4_u16_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_a4_u16",
+   "pos": [
+    10.100000000000001,
+    3.8000000000000003,
+    0.78835
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_a4_u20",
+   "type": "slot",
+   "label": "rack a4 U20",
+   "pos": [
+    10.100000000000001,
+    3.8000000000000003,
+    0.9661
+   ],
+   "approach": [
+    10.100000000000001,
+    4.35,
+    -90.0
+   ],
+   "attrs": {
+    "rack": "rack_a4",
+    "u": 20,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_a4_u20",
+   "type": "object",
+   "label": "server A4 U20",
+   "pos": [
+    10.100000000000001,
+    3.8000000000000003,
+    0.9661
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_a4_u20_dimm_a1",
+   "type": "slot",
+   "label": "srv_a4_u20 DIMM A1",
+   "pos": [
+    10.100000000000001,
+    3.8000000000000003,
+    0.96615
+   ],
+   "parent": "srv_a4_u20",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a4_u20_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_a4_u20",
+   "pos": [
+    10.100000000000001,
+    3.8000000000000003,
+    0.96615
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_a4_u20_dimm_b1",
+   "type": "slot",
+   "label": "srv_a4_u20 DIMM B1",
+   "pos": [
+    10.100000000000001,
+    3.8000000000000003,
+    0.96615
+   ],
+   "parent": "srv_a4_u20",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a4_u20_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_a4_u20",
+   "pos": [
+    10.100000000000001,
+    3.8000000000000003,
+    0.96615
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_a4_u40",
+   "type": "slot",
+   "label": "rack a4 U40",
+   "pos": [
+    10.100000000000001,
+    3.8000000000000003,
+    1.8552
+   ],
+   "approach": [
+    10.100000000000001,
+    4.35,
+    -90.0
+   ],
+   "attrs": {
+    "rack": "rack_a4",
+    "u": 40,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_a4_u40",
+   "type": "object",
+   "label": "server A4 U40",
+   "pos": [
+    10.100000000000001,
+    3.8000000000000003,
+    1.8552
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_a4_u40_dimm_a1",
+   "type": "slot",
+   "label": "srv_a4_u40 DIMM A1",
+   "pos": [
+    10.100000000000001,
+    3.8000000000000003,
+    1.8551500000000003
+   ],
+   "parent": "srv_a4_u40",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a4_u40_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_a4_u40",
+   "pos": [
+    10.100000000000001,
+    3.8000000000000003,
+    1.8551500000000003
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_a4_u40_dimm_b1",
+   "type": "slot",
+   "label": "srv_a4_u40 DIMM B1",
+   "pos": [
+    10.100000000000001,
+    3.8000000000000003,
+    1.8551500000000003
+   ],
+   "parent": "srv_a4_u40",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_a4_u40_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_a4_u40",
+   "pos": [
+    10.100000000000001,
+    3.8000000000000003,
+    1.8551500000000003
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_b1",
+   "type": "rack",
+   "label": "rack B1",
+   "pos": [
+    8.3,
+    6.8,
+    1.1325
+   ],
+   "yaw_deg": -90.0,
+   "attrs": {
+    "units": 48,
+    "model": "Vertiv VR3307",
+    "front_y": 6.2
+   }
+  },
+  {
+   "id": "rack_b1_u8",
+   "type": "slot",
+   "label": "rack b1 U8",
+   "pos": [
+    8.3,
+    6.2,
+    0.4328
+   ],
+   "approach": [
+    8.3,
+    5.65,
+    90.0
+   ],
+   "attrs": {
+    "rack": "rack_b1",
+    "u": 8,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_b1_u8",
+   "type": "object",
+   "label": "server B1 U8",
+   "pos": [
+    8.3,
+    6.2,
+    0.4328
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_b1_u8_dimm_a1",
+   "type": "slot",
+   "label": "srv_b1_u8 DIMM A1",
+   "pos": [
+    8.3,
+    6.2,
+    0.43275
+   ],
+   "parent": "srv_b1_u8",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b1_u8_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_b1_u8",
+   "pos": [
+    8.3,
+    6.2,
+    0.43275
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_b1_u8_dimm_b1",
+   "type": "slot",
+   "label": "srv_b1_u8 DIMM B1",
+   "pos": [
+    8.3,
+    6.2,
+    0.43275
+   ],
+   "parent": "srv_b1_u8",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b1_u8_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_b1_u8",
+   "pos": [
+    8.3,
+    6.2,
+    0.43275
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_b1_u16",
+   "type": "slot",
+   "label": "rack b1 U16",
+   "pos": [
+    8.3,
+    6.2,
+    0.7883
+   ],
+   "approach": [
+    8.3,
+    5.65,
+    90.0
+   ],
+   "attrs": {
+    "rack": "rack_b1",
+    "u": 16,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_b1_u16",
+   "type": "object",
+   "label": "server B1 U16",
+   "pos": [
+    8.3,
+    6.2,
+    0.7883
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_b1_u16_dimm_a1",
+   "type": "slot",
+   "label": "srv_b1_u16 DIMM A1",
+   "pos": [
+    8.3,
+    6.2,
+    0.78835
+   ],
+   "parent": "srv_b1_u16",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b1_u16_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_b1_u16",
+   "pos": [
+    8.3,
+    6.2,
+    0.78835
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_b1_u16_dimm_b1",
+   "type": "slot",
+   "label": "srv_b1_u16 DIMM B1",
+   "pos": [
+    8.3,
+    6.2,
+    0.78835
+   ],
+   "parent": "srv_b1_u16",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b1_u16_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_b1_u16",
+   "pos": [
+    8.3,
+    6.2,
+    0.78835
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_b1_u20",
+   "type": "slot",
+   "label": "rack b1 U20",
+   "pos": [
+    8.3,
+    6.2,
+    0.9661
+   ],
+   "approach": [
+    8.3,
+    5.65,
+    90.0
+   ],
+   "attrs": {
+    "rack": "rack_b1",
+    "u": 20,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_b1_u20",
+   "type": "object",
+   "label": "server B1 U20",
+   "pos": [
+    8.3,
+    6.2,
+    0.9661
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_b1_u20_dimm_a1",
+   "type": "slot",
+   "label": "srv_b1_u20 DIMM A1",
+   "pos": [
+    8.3,
+    6.2,
+    0.96615
+   ],
+   "parent": "srv_b1_u20",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b1_u20_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_b1_u20",
+   "pos": [
+    8.3,
+    6.2,
+    0.96615
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_b1_u20_dimm_b1",
+   "type": "slot",
+   "label": "srv_b1_u20 DIMM B1",
+   "pos": [
+    8.3,
+    6.2,
+    0.96615
+   ],
+   "parent": "srv_b1_u20",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b1_u20_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_b1_u20",
+   "pos": [
+    8.3,
+    6.2,
+    0.96615
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_b1_u40",
+   "type": "slot",
+   "label": "rack b1 U40",
+   "pos": [
+    8.3,
+    6.2,
+    1.8552
+   ],
+   "approach": [
+    8.3,
+    5.65,
+    90.0
+   ],
+   "attrs": {
+    "rack": "rack_b1",
+    "u": 40,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_b1_u40",
+   "type": "object",
+   "label": "server B1 U40",
+   "pos": [
+    8.3,
+    6.2,
+    1.8552
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_b1_u40_dimm_a1",
+   "type": "slot",
+   "label": "srv_b1_u40 DIMM A1",
+   "pos": [
+    8.3,
+    6.2,
+    1.8551500000000003
+   ],
+   "parent": "srv_b1_u40",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b1_u40_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_b1_u40",
+   "pos": [
+    8.3,
+    6.2,
+    1.8551500000000003
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_b1_u40_dimm_b1",
+   "type": "slot",
+   "label": "srv_b1_u40 DIMM B1",
+   "pos": [
+    8.3,
+    6.2,
+    1.8551500000000003
+   ],
+   "parent": "srv_b1_u40",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b1_u40_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_b1_u40",
+   "pos": [
+    8.3,
+    6.2,
+    1.8551500000000003
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_b2",
+   "type": "rack",
+   "label": "rack B2",
+   "pos": [
+    8.9,
+    6.8,
+    1.1325
+   ],
+   "yaw_deg": -90.0,
+   "attrs": {
+    "units": 48,
+    "model": "Vertiv VR3307",
+    "front_y": 6.2
+   }
+  },
+  {
+   "id": "rack_b2_u8",
+   "type": "slot",
+   "label": "rack b2 U8",
+   "pos": [
+    8.9,
+    6.2,
+    0.4328
+   ],
+   "approach": [
+    8.9,
+    5.65,
+    90.0
+   ],
+   "attrs": {
+    "rack": "rack_b2",
+    "u": 8,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_b2_u8",
+   "type": "object",
+   "label": "server B2 U8",
+   "pos": [
+    8.9,
+    6.2,
+    0.4328
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_b2_u8_dimm_a1",
+   "type": "slot",
+   "label": "srv_b2_u8 DIMM A1",
+   "pos": [
+    8.9,
+    6.2,
+    0.43275
+   ],
+   "parent": "srv_b2_u8",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b2_u8_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_b2_u8",
+   "pos": [
+    8.9,
+    6.2,
+    0.43275
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_b2_u8_dimm_b1",
+   "type": "slot",
+   "label": "srv_b2_u8 DIMM B1",
+   "pos": [
+    8.9,
+    6.2,
+    0.43275
+   ],
+   "parent": "srv_b2_u8",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b2_u8_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_b2_u8",
+   "pos": [
+    8.9,
+    6.2,
+    0.43275
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_b2_u16",
+   "type": "slot",
+   "label": "rack b2 U16",
+   "pos": [
+    8.9,
+    6.2,
+    0.7883
+   ],
+   "approach": [
+    8.9,
+    5.65,
+    90.0
+   ],
+   "attrs": {
+    "rack": "rack_b2",
+    "u": 16,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_b2_u16",
+   "type": "object",
+   "label": "server B2 U16",
+   "pos": [
+    8.9,
+    6.2,
+    0.7883
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_b2_u16_dimm_a1",
+   "type": "slot",
+   "label": "srv_b2_u16 DIMM A1",
+   "pos": [
+    8.9,
+    6.2,
+    0.78835
+   ],
+   "parent": "srv_b2_u16",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b2_u16_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_b2_u16",
+   "pos": [
+    8.9,
+    6.2,
+    0.78835
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_b2_u16_dimm_b1",
+   "type": "slot",
+   "label": "srv_b2_u16 DIMM B1",
+   "pos": [
+    8.9,
+    6.2,
+    0.78835
+   ],
+   "parent": "srv_b2_u16",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b2_u16_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_b2_u16",
+   "pos": [
+    8.9,
+    6.2,
+    0.78835
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_b2_u20",
+   "type": "slot",
+   "label": "rack b2 U20",
+   "pos": [
+    8.9,
+    6.2,
+    0.9661
+   ],
+   "approach": [
+    8.9,
+    5.65,
+    90.0
+   ],
+   "attrs": {
+    "rack": "rack_b2",
+    "u": 20,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_b2_u20",
+   "type": "object",
+   "label": "server B2 U20",
+   "pos": [
+    8.9,
+    6.2,
+    0.9661
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_b2_u20_dimm_a1",
+   "type": "slot",
+   "label": "srv_b2_u20 DIMM A1",
+   "pos": [
+    8.9,
+    6.2,
+    0.96615
+   ],
+   "parent": "srv_b2_u20",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b2_u20_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_b2_u20",
+   "pos": [
+    8.9,
+    6.2,
+    0.96615
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_b2_u20_dimm_b1",
+   "type": "slot",
+   "label": "srv_b2_u20 DIMM B1",
+   "pos": [
+    8.9,
+    6.2,
+    0.96615
+   ],
+   "parent": "srv_b2_u20",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b2_u20_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_b2_u20",
+   "pos": [
+    8.9,
+    6.2,
+    0.96615
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_b2_u40",
+   "type": "slot",
+   "label": "rack b2 U40",
+   "pos": [
+    8.9,
+    6.2,
+    1.8552
+   ],
+   "approach": [
+    8.9,
+    5.65,
+    90.0
+   ],
+   "attrs": {
+    "rack": "rack_b2",
+    "u": 40,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_b2_u40",
+   "type": "object",
+   "label": "server B2 U40",
+   "pos": [
+    8.9,
+    6.2,
+    1.8552
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_b2_u40_dimm_a1",
+   "type": "slot",
+   "label": "srv_b2_u40 DIMM A1",
+   "pos": [
+    8.9,
+    6.2,
+    1.8551500000000003
+   ],
+   "parent": "srv_b2_u40",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b2_u40_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_b2_u40",
+   "pos": [
+    8.9,
+    6.2,
+    1.8551500000000003
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_b2_u40_dimm_b1",
+   "type": "slot",
+   "label": "srv_b2_u40 DIMM B1",
+   "pos": [
+    8.9,
+    6.2,
+    1.8551500000000003
+   ],
+   "parent": "srv_b2_u40",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b2_u40_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_b2_u40",
+   "pos": [
+    8.9,
+    6.2,
+    1.8551500000000003
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_b3",
+   "type": "rack",
+   "label": "rack B3",
+   "pos": [
+    9.5,
+    6.8,
+    1.1325
+   ],
+   "yaw_deg": -90.0,
+   "attrs": {
+    "units": 48,
+    "model": "Vertiv VR3307",
+    "front_y": 6.2
+   }
+  },
+  {
+   "id": "rack_b3_u8",
+   "type": "slot",
+   "label": "rack b3 U8",
+   "pos": [
+    9.5,
+    6.2,
+    0.4328
+   ],
+   "approach": [
+    9.5,
+    5.65,
+    90.0
+   ],
+   "attrs": {
+    "rack": "rack_b3",
+    "u": 8,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_b3_u8",
+   "type": "object",
+   "label": "server B3 U8",
+   "pos": [
+    9.5,
+    6.2,
+    0.4328
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_b3_u8_dimm_a1",
+   "type": "slot",
+   "label": "srv_b3_u8 DIMM A1",
+   "pos": [
+    9.5,
+    6.2,
+    0.43275
+   ],
+   "parent": "srv_b3_u8",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b3_u8_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_b3_u8",
+   "pos": [
+    9.5,
+    6.2,
+    0.43275
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_b3_u8_dimm_b1",
+   "type": "slot",
+   "label": "srv_b3_u8 DIMM B1",
+   "pos": [
+    9.5,
+    6.2,
+    0.43275
+   ],
+   "parent": "srv_b3_u8",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b3_u8_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_b3_u8",
+   "pos": [
+    9.5,
+    6.2,
+    0.43275
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_b3_u16",
+   "type": "slot",
+   "label": "rack b3 U16",
+   "pos": [
+    9.5,
+    6.2,
+    0.7883
+   ],
+   "approach": [
+    9.5,
+    5.65,
+    90.0
+   ],
+   "attrs": {
+    "rack": "rack_b3",
+    "u": 16,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_b3_u16",
+   "type": "object",
+   "label": "server B3 U16",
+   "pos": [
+    9.5,
+    6.2,
+    0.7883
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_b3_u16_dimm_a1",
+   "type": "slot",
+   "label": "srv_b3_u16 DIMM A1",
+   "pos": [
+    9.5,
+    6.2,
+    0.78835
+   ],
+   "parent": "srv_b3_u16",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b3_u16_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_b3_u16",
+   "pos": [
+    9.5,
+    6.2,
+    0.78835
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_b3_u16_dimm_b1",
+   "type": "slot",
+   "label": "srv_b3_u16 DIMM B1",
+   "pos": [
+    9.5,
+    6.2,
+    0.78835
+   ],
+   "parent": "srv_b3_u16",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b3_u16_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_b3_u16",
+   "pos": [
+    9.5,
+    6.2,
+    0.78835
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_b3_u20",
+   "type": "slot",
+   "label": "rack b3 U20",
+   "pos": [
+    9.5,
+    6.2,
+    0.9661
+   ],
+   "approach": [
+    9.5,
+    5.65,
+    90.0
+   ],
+   "attrs": {
+    "rack": "rack_b3",
+    "u": 20,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_b3_u20",
+   "type": "object",
+   "label": "server B3 U20",
+   "pos": [
+    9.5,
+    6.2,
+    0.9661
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_b3_u20_dimm_a1",
+   "type": "slot",
+   "label": "srv_b3_u20 DIMM A1",
+   "pos": [
+    9.5,
+    6.2,
+    0.96615
+   ],
+   "parent": "srv_b3_u20",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b3_u20_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_b3_u20",
+   "pos": [
+    9.5,
+    6.2,
+    0.96615
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_b3_u20_dimm_b1",
+   "type": "slot",
+   "label": "srv_b3_u20 DIMM B1",
+   "pos": [
+    9.5,
+    6.2,
+    0.96615
+   ],
+   "parent": "srv_b3_u20",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b3_u20_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_b3_u20",
+   "pos": [
+    9.5,
+    6.2,
+    0.96615
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_b3_u40",
+   "type": "slot",
+   "label": "rack b3 U40",
+   "pos": [
+    9.5,
+    6.2,
+    1.8552
+   ],
+   "approach": [
+    9.5,
+    5.65,
+    90.0
+   ],
+   "attrs": {
+    "rack": "rack_b3",
+    "u": 40,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_b3_u40",
+   "type": "object",
+   "label": "server B3 U40",
+   "pos": [
+    9.5,
+    6.2,
+    1.8552
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_b3_u40_dimm_a1",
+   "type": "slot",
+   "label": "srv_b3_u40 DIMM A1",
+   "pos": [
+    9.5,
+    6.2,
+    1.8551500000000003
+   ],
+   "parent": "srv_b3_u40",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b3_u40_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_b3_u40",
+   "pos": [
+    9.5,
+    6.2,
+    1.8551500000000003
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_b3_u40_dimm_b1",
+   "type": "slot",
+   "label": "srv_b3_u40 DIMM B1",
+   "pos": [
+    9.5,
+    6.2,
+    1.8551500000000003
+   ],
+   "parent": "srv_b3_u40",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b3_u40_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_b3_u40",
+   "pos": [
+    9.5,
+    6.2,
+    1.8551500000000003
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_b4",
+   "type": "rack",
+   "label": "rack B4",
+   "pos": [
+    10.100000000000001,
+    6.8,
+    1.1325
+   ],
+   "yaw_deg": -90.0,
+   "attrs": {
+    "units": 48,
+    "model": "Vertiv VR3307",
+    "front_y": 6.2
+   }
+  },
+  {
+   "id": "rack_b4_u8",
+   "type": "slot",
+   "label": "rack b4 U8",
+   "pos": [
+    10.100000000000001,
+    6.2,
+    0.4328
+   ],
+   "approach": [
+    10.100000000000001,
+    5.65,
+    90.0
+   ],
+   "attrs": {
+    "rack": "rack_b4",
+    "u": 8,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_b4_u8",
+   "type": "object",
+   "label": "server B4 U8",
+   "pos": [
+    10.100000000000001,
+    6.2,
+    0.4328
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_b4_u8_dimm_a1",
+   "type": "slot",
+   "label": "srv_b4_u8 DIMM A1",
+   "pos": [
+    10.100000000000001,
+    6.2,
+    0.43275
+   ],
+   "parent": "srv_b4_u8",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b4_u8_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_b4_u8",
+   "pos": [
+    10.100000000000001,
+    6.2,
+    0.43275
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_b4_u8_dimm_b1",
+   "type": "slot",
+   "label": "srv_b4_u8 DIMM B1",
+   "pos": [
+    10.100000000000001,
+    6.2,
+    0.43275
+   ],
+   "parent": "srv_b4_u8",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b4_u8_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_b4_u8",
+   "pos": [
+    10.100000000000001,
+    6.2,
+    0.43275
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_b4_u16",
+   "type": "slot",
+   "label": "rack b4 U16",
+   "pos": [
+    10.100000000000001,
+    6.2,
+    0.7883
+   ],
+   "approach": [
+    10.100000000000001,
+    5.65,
+    90.0
+   ],
+   "attrs": {
+    "rack": "rack_b4",
+    "u": 16,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_b4_u16",
+   "type": "object",
+   "label": "server B4 U16",
+   "pos": [
+    10.100000000000001,
+    6.2,
+    0.7883
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_b4_u16_dimm_a1",
+   "type": "slot",
+   "label": "srv_b4_u16 DIMM A1",
+   "pos": [
+    10.100000000000001,
+    6.2,
+    0.78835
+   ],
+   "parent": "srv_b4_u16",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b4_u16_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_b4_u16",
+   "pos": [
+    10.100000000000001,
+    6.2,
+    0.78835
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_b4_u16_dimm_b1",
+   "type": "slot",
+   "label": "srv_b4_u16 DIMM B1",
+   "pos": [
+    10.100000000000001,
+    6.2,
+    0.78835
+   ],
+   "parent": "srv_b4_u16",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b4_u16_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_b4_u16",
+   "pos": [
+    10.100000000000001,
+    6.2,
+    0.78835
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_b4_u20",
+   "type": "slot",
+   "label": "rack b4 U20",
+   "pos": [
+    10.100000000000001,
+    6.2,
+    0.9661
+   ],
+   "approach": [
+    10.100000000000001,
+    5.65,
+    90.0
+   ],
+   "attrs": {
+    "rack": "rack_b4",
+    "u": 20,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_b4_u20",
+   "type": "object",
+   "label": "server B4 U20",
+   "pos": [
+    10.100000000000001,
+    6.2,
+    0.9661
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_b4_u20_dimm_a1",
+   "type": "slot",
+   "label": "srv_b4_u20 DIMM A1",
+   "pos": [
+    10.100000000000001,
+    6.2,
+    0.96615
+   ],
+   "parent": "srv_b4_u20",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b4_u20_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_b4_u20",
+   "pos": [
+    10.100000000000001,
+    6.2,
+    0.96615
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_b4_u20_dimm_b1",
+   "type": "slot",
+   "label": "srv_b4_u20 DIMM B1",
+   "pos": [
+    10.100000000000001,
+    6.2,
+    0.96615
+   ],
+   "parent": "srv_b4_u20",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b4_u20_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_b4_u20",
+   "pos": [
+    10.100000000000001,
+    6.2,
+    0.96615
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "rack_b4_u40",
+   "type": "slot",
+   "label": "rack b4 U40",
+   "pos": [
+    10.100000000000001,
+    6.2,
+    1.8552
+   ],
+   "approach": [
+    10.100000000000001,
+    5.65,
+    90.0
+   ],
+   "attrs": {
+    "rack": "rack_b4",
+    "u": 40,
+    "kind": "rack_unit"
+   }
+  },
+  {
+   "id": "srv_b4_u40",
+   "type": "object",
+   "label": "server B4 U40",
+   "pos": [
+    10.100000000000001,
+    6.2,
+    1.8552
+   ],
+   "attrs": {
+    "mass_kg": 3.75,
+    "min_grippers": 2,
+    "model": "1U short-depth edge server (ThinkEdge-SE350-class, 3.75 kg)",
+    "kind": "server"
+   }
+  },
+  {
+   "id": "srv_b4_u40_dimm_a1",
+   "type": "slot",
+   "label": "srv_b4_u40 DIMM A1",
+   "pos": [
+    10.100000000000001,
+    6.2,
+    1.8551500000000003
+   ],
+   "parent": "srv_b4_u40",
+   "offset": [
+    -0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b4_u40_a1",
+   "type": "object",
+   "label": "memory module A1 of srv_b4_u40",
+   "pos": [
+    10.100000000000001,
+    6.2,
+    1.8551500000000003
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "srv_b4_u40_dimm_b1",
+   "type": "slot",
+   "label": "srv_b4_u40 DIMM B1",
+   "pos": [
+    10.100000000000001,
+    6.2,
+    1.8551500000000003
+   ],
+   "parent": "srv_b4_u40",
+   "offset": [
+    0.05,
+    0.0,
+    0.02
+   ],
+   "attrs": {
+    "enclosed": true,
+    "kind": "dimm_socket"
+   }
+  },
+  {
+   "id": "dimm_b4_u40_b1",
+   "type": "object",
+   "label": "memory module B1 of srv_b4_u40",
+   "pos": [
+    10.100000000000001,
+    6.2,
+    1.8551500000000003
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "enclosed": true,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "bench",
+   "type": "workstation",
+   "label": "repair bench (xArm-7 station)",
+   "pos": [
+    2.5,
+    8.0,
+    0.9
+   ],
+   "yaw_deg": 0.0,
+   "attrs": {
+    "top_height": 0.9,
+    "size": [
+     1.83,
+     0.91
+    ]
+   }
+  },
+  {
+   "id": "bench_mat",
+   "type": "surface",
+   "label": "bench mat",
+   "pos": [
+    2.5,
+    7.85,
+    0.9
+   ],
+   "place_point": [
+    2.5,
+    7.85,
+    0.9
+   ],
+   "approach": [
+    2.5,
+    7.2,
+    90.0
+   ],
+   "attrs": {}
+  },
+  {
+   "id": "spares_tray",
+   "type": "surface",
+   "label": "spares tray",
+   "pos": [
+    2.15,
+    7.8,
+    0.9
+   ],
+   "place_point": [
+    2.15,
+    7.8,
+    0.9
+   ],
+   "approach": null,
+   "attrs": {}
+  },
+  {
+   "id": "esd_bin",
+   "type": "surface",
+   "label": "esd bin",
+   "pos": [
+    2.85,
+    7.8,
+    0.9
+   ],
+   "place_point": [
+    2.85,
+    7.8,
+    0.9
+   ],
+   "approach": null,
+   "attrs": {}
+  },
+  {
+   "id": "spare_dimm_1",
+   "type": "object",
+   "label": "spare memory module",
+   "pos": [
+    2.15,
+    7.8,
+    0.9
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "spare_dimm_2",
+   "type": "object",
+   "label": "spare memory module",
+   "pos": [
+    2.15,
+    7.8,
+    0.9
+   ],
+   "attrs": {
+    "mass_kg": 0.02,
+    "min_grippers": 1,
+    "kind": "dimm"
+   }
+  },
+  {
+   "id": "go2_dock",
+   "type": "dock",
+   "label": "go2 dock",
+   "pos": [
+    6.0,
+    1.0,
+    0.0
+   ],
+   "approach": [
+    6.0,
+    1.0,
+    90.0
+   ],
+   "attrs": {}
+  },
+  {
+   "id": "g1_dock",
+   "type": "dock",
+   "label": "g1 dock",
+   "pos": [
+    1.0,
+    2.0,
+    0.0
+   ],
+   "approach": [
+    1.0,
+    2.0,
+    0.0
+   ],
+   "attrs": {}
+  },
+  {
+   "id": "spare_dock",
+   "type": "dock",
+   "label": "spare dock",
+   "pos": [
+    1.0,
+    4.0,
+    0.0
+   ],
+   "approach": [
+    1.0,
+    4.0,
+    0.0
+   ],
+   "attrs": {}
+  }
+ ],
+ "facts": [
+  [
+   "hall_door",
+   "door_state",
+   "closed"
+  ],
+  [
+   "rack_a1_u8",
+   "part_of",
+   "rack_a1"
+  ],
+  [
+   "srv_a1_u8",
+   "inside",
+   "rack_a1_u8"
+  ],
+  [
+   "srv_a1_u8_dimm_a1",
+   "part_of",
+   "srv_a1_u8"
+  ],
+  [
+   "dimm_a1_u8_a1",
+   "inside",
+   "srv_a1_u8_dimm_a1"
+  ],
+  [
+   "dimm_a1_u8_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a1_u8_dimm_b1",
+   "part_of",
+   "srv_a1_u8"
+  ],
+  [
+   "dimm_a1_u8_b1",
+   "inside",
+   "srv_a1_u8_dimm_b1"
+  ],
+  [
+   "dimm_a1_u8_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a1_u8",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_a1_u16",
+   "part_of",
+   "rack_a1"
+  ],
+  [
+   "srv_a1_u16",
+   "inside",
+   "rack_a1_u16"
+  ],
+  [
+   "srv_a1_u16_dimm_a1",
+   "part_of",
+   "srv_a1_u16"
+  ],
+  [
+   "dimm_a1_u16_a1",
+   "inside",
+   "srv_a1_u16_dimm_a1"
+  ],
+  [
+   "dimm_a1_u16_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a1_u16_dimm_b1",
+   "part_of",
+   "srv_a1_u16"
+  ],
+  [
+   "dimm_a1_u16_b1",
+   "inside",
+   "srv_a1_u16_dimm_b1"
+  ],
+  [
+   "dimm_a1_u16_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a1_u16",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_a1_u20",
+   "part_of",
+   "rack_a1"
+  ],
+  [
+   "srv_a1_u20",
+   "inside",
+   "rack_a1_u20"
+  ],
+  [
+   "srv_a1_u20_dimm_a1",
+   "part_of",
+   "srv_a1_u20"
+  ],
+  [
+   "dimm_a1_u20_a1",
+   "inside",
+   "srv_a1_u20_dimm_a1"
+  ],
+  [
+   "dimm_a1_u20_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a1_u20_dimm_b1",
+   "part_of",
+   "srv_a1_u20"
+  ],
+  [
+   "dimm_a1_u20_b1",
+   "inside",
+   "srv_a1_u20_dimm_b1"
+  ],
+  [
+   "dimm_a1_u20_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a1_u20",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_a1_u40",
+   "part_of",
+   "rack_a1"
+  ],
+  [
+   "srv_a1_u40",
+   "inside",
+   "rack_a1_u40"
+  ],
+  [
+   "srv_a1_u40_dimm_a1",
+   "part_of",
+   "srv_a1_u40"
+  ],
+  [
+   "dimm_a1_u40_a1",
+   "inside",
+   "srv_a1_u40_dimm_a1"
+  ],
+  [
+   "dimm_a1_u40_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a1_u40_dimm_b1",
+   "part_of",
+   "srv_a1_u40"
+  ],
+  [
+   "dimm_a1_u40_b1",
+   "inside",
+   "srv_a1_u40_dimm_b1"
+  ],
+  [
+   "dimm_a1_u40_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a1_u40",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_a2_u8",
+   "part_of",
+   "rack_a2"
+  ],
+  [
+   "srv_a2_u8",
+   "inside",
+   "rack_a2_u8"
+  ],
+  [
+   "srv_a2_u8_dimm_a1",
+   "part_of",
+   "srv_a2_u8"
+  ],
+  [
+   "dimm_a2_u8_a1",
+   "inside",
+   "srv_a2_u8_dimm_a1"
+  ],
+  [
+   "dimm_a2_u8_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a2_u8_dimm_b1",
+   "part_of",
+   "srv_a2_u8"
+  ],
+  [
+   "dimm_a2_u8_b1",
+   "inside",
+   "srv_a2_u8_dimm_b1"
+  ],
+  [
+   "dimm_a2_u8_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a2_u8",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_a2_u16",
+   "part_of",
+   "rack_a2"
+  ],
+  [
+   "srv_a2_u16",
+   "inside",
+   "rack_a2_u16"
+  ],
+  [
+   "srv_a2_u16_dimm_a1",
+   "part_of",
+   "srv_a2_u16"
+  ],
+  [
+   "dimm_a2_u16_a1",
+   "inside",
+   "srv_a2_u16_dimm_a1"
+  ],
+  [
+   "dimm_a2_u16_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a2_u16_dimm_b1",
+   "part_of",
+   "srv_a2_u16"
+  ],
+  [
+   "dimm_a2_u16_b1",
+   "inside",
+   "srv_a2_u16_dimm_b1"
+  ],
+  [
+   "dimm_a2_u16_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a2_u16",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_a2_u20",
+   "part_of",
+   "rack_a2"
+  ],
+  [
+   "srv_a2_u20",
+   "inside",
+   "rack_a2_u20"
+  ],
+  [
+   "srv_a2_u20_dimm_a1",
+   "part_of",
+   "srv_a2_u20"
+  ],
+  [
+   "dimm_a2_u20_a1",
+   "inside",
+   "srv_a2_u20_dimm_a1"
+  ],
+  [
+   "dimm_a2_u20_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a2_u20_dimm_b1",
+   "part_of",
+   "srv_a2_u20"
+  ],
+  [
+   "dimm_a2_u20_b1",
+   "inside",
+   "srv_a2_u20_dimm_b1"
+  ],
+  [
+   "dimm_a2_u20_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a2_u20",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_a2_u40",
+   "part_of",
+   "rack_a2"
+  ],
+  [
+   "srv_a2_u40",
+   "inside",
+   "rack_a2_u40"
+  ],
+  [
+   "srv_a2_u40_dimm_a1",
+   "part_of",
+   "srv_a2_u40"
+  ],
+  [
+   "dimm_a2_u40_a1",
+   "inside",
+   "srv_a2_u40_dimm_a1"
+  ],
+  [
+   "dimm_a2_u40_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a2_u40_dimm_b1",
+   "part_of",
+   "srv_a2_u40"
+  ],
+  [
+   "dimm_a2_u40_b1",
+   "inside",
+   "srv_a2_u40_dimm_b1"
+  ],
+  [
+   "dimm_a2_u40_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a2_u40",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_a3_u8",
+   "part_of",
+   "rack_a3"
+  ],
+  [
+   "srv_a3_u8",
+   "inside",
+   "rack_a3_u8"
+  ],
+  [
+   "srv_a3_u8_dimm_a1",
+   "part_of",
+   "srv_a3_u8"
+  ],
+  [
+   "dimm_a3_u8_a1",
+   "inside",
+   "srv_a3_u8_dimm_a1"
+  ],
+  [
+   "dimm_a3_u8_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a3_u8_dimm_b1",
+   "part_of",
+   "srv_a3_u8"
+  ],
+  [
+   "dimm_a3_u8_b1",
+   "inside",
+   "srv_a3_u8_dimm_b1"
+  ],
+  [
+   "dimm_a3_u8_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a3_u8",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_a3_u16",
+   "part_of",
+   "rack_a3"
+  ],
+  [
+   "srv_a3_u16",
+   "inside",
+   "rack_a3_u16"
+  ],
+  [
+   "srv_a3_u16_dimm_a1",
+   "part_of",
+   "srv_a3_u16"
+  ],
+  [
+   "dimm_a3_u16_a1",
+   "inside",
+   "srv_a3_u16_dimm_a1"
+  ],
+  [
+   "dimm_a3_u16_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a3_u16_dimm_b1",
+   "part_of",
+   "srv_a3_u16"
+  ],
+  [
+   "dimm_a3_u16_b1",
+   "inside",
+   "srv_a3_u16_dimm_b1"
+  ],
+  [
+   "dimm_a3_u16_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a3_u16",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_a3_u20",
+   "part_of",
+   "rack_a3"
+  ],
+  [
+   "srv_a3_u20",
+   "inside",
+   "rack_a3_u20"
+  ],
+  [
+   "srv_a3_u20_dimm_a1",
+   "part_of",
+   "srv_a3_u20"
+  ],
+  [
+   "dimm_a3_u20_a1",
+   "inside",
+   "srv_a3_u20_dimm_a1"
+  ],
+  [
+   "dimm_a3_u20_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a3_u20_dimm_b1",
+   "part_of",
+   "srv_a3_u20"
+  ],
+  [
+   "dimm_a3_u20_b1",
+   "inside",
+   "srv_a3_u20_dimm_b1"
+  ],
+  [
+   "dimm_a3_u20_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a3_u20",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_a3_u40",
+   "part_of",
+   "rack_a3"
+  ],
+  [
+   "srv_a3_u40",
+   "inside",
+   "rack_a3_u40"
+  ],
+  [
+   "srv_a3_u40_dimm_a1",
+   "part_of",
+   "srv_a3_u40"
+  ],
+  [
+   "dimm_a3_u40_a1",
+   "inside",
+   "srv_a3_u40_dimm_a1"
+  ],
+  [
+   "dimm_a3_u40_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a3_u40_dimm_b1",
+   "part_of",
+   "srv_a3_u40"
+  ],
+  [
+   "dimm_a3_u40_b1",
+   "inside",
+   "srv_a3_u40_dimm_b1"
+  ],
+  [
+   "dimm_a3_u40_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a3_u40",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_a4_u8",
+   "part_of",
+   "rack_a4"
+  ],
+  [
+   "srv_a4_u8",
+   "inside",
+   "rack_a4_u8"
+  ],
+  [
+   "srv_a4_u8_dimm_a1",
+   "part_of",
+   "srv_a4_u8"
+  ],
+  [
+   "dimm_a4_u8_a1",
+   "inside",
+   "srv_a4_u8_dimm_a1"
+  ],
+  [
+   "dimm_a4_u8_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a4_u8_dimm_b1",
+   "part_of",
+   "srv_a4_u8"
+  ],
+  [
+   "dimm_a4_u8_b1",
+   "inside",
+   "srv_a4_u8_dimm_b1"
+  ],
+  [
+   "dimm_a4_u8_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a4_u8",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_a4_u16",
+   "part_of",
+   "rack_a4"
+  ],
+  [
+   "srv_a4_u16",
+   "inside",
+   "rack_a4_u16"
+  ],
+  [
+   "srv_a4_u16_dimm_a1",
+   "part_of",
+   "srv_a4_u16"
+  ],
+  [
+   "dimm_a4_u16_a1",
+   "inside",
+   "srv_a4_u16_dimm_a1"
+  ],
+  [
+   "dimm_a4_u16_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a4_u16_dimm_b1",
+   "part_of",
+   "srv_a4_u16"
+  ],
+  [
+   "dimm_a4_u16_b1",
+   "inside",
+   "srv_a4_u16_dimm_b1"
+  ],
+  [
+   "dimm_a4_u16_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a4_u16",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_a4_u20",
+   "part_of",
+   "rack_a4"
+  ],
+  [
+   "srv_a4_u20",
+   "inside",
+   "rack_a4_u20"
+  ],
+  [
+   "srv_a4_u20_dimm_a1",
+   "part_of",
+   "srv_a4_u20"
+  ],
+  [
+   "dimm_a4_u20_a1",
+   "inside",
+   "srv_a4_u20_dimm_a1"
+  ],
+  [
+   "dimm_a4_u20_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a4_u20_dimm_b1",
+   "part_of",
+   "srv_a4_u20"
+  ],
+  [
+   "dimm_a4_u20_b1",
+   "inside",
+   "srv_a4_u20_dimm_b1"
+  ],
+  [
+   "dimm_a4_u20_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a4_u20",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_a4_u40",
+   "part_of",
+   "rack_a4"
+  ],
+  [
+   "srv_a4_u40",
+   "inside",
+   "rack_a4_u40"
+  ],
+  [
+   "srv_a4_u40_dimm_a1",
+   "part_of",
+   "srv_a4_u40"
+  ],
+  [
+   "dimm_a4_u40_a1",
+   "inside",
+   "srv_a4_u40_dimm_a1"
+  ],
+  [
+   "dimm_a4_u40_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a4_u40_dimm_b1",
+   "part_of",
+   "srv_a4_u40"
+  ],
+  [
+   "dimm_a4_u40_b1",
+   "inside",
+   "srv_a4_u40_dimm_b1"
+  ],
+  [
+   "dimm_a4_u40_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_a4_u40",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_b1_u8",
+   "part_of",
+   "rack_b1"
+  ],
+  [
+   "srv_b1_u8",
+   "inside",
+   "rack_b1_u8"
+  ],
+  [
+   "srv_b1_u8_dimm_a1",
+   "part_of",
+   "srv_b1_u8"
+  ],
+  [
+   "dimm_b1_u8_a1",
+   "inside",
+   "srv_b1_u8_dimm_a1"
+  ],
+  [
+   "dimm_b1_u8_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b1_u8_dimm_b1",
+   "part_of",
+   "srv_b1_u8"
+  ],
+  [
+   "dimm_b1_u8_b1",
+   "inside",
+   "srv_b1_u8_dimm_b1"
+  ],
+  [
+   "dimm_b1_u8_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b1_u8",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_b1_u16",
+   "part_of",
+   "rack_b1"
+  ],
+  [
+   "srv_b1_u16",
+   "inside",
+   "rack_b1_u16"
+  ],
+  [
+   "srv_b1_u16_dimm_a1",
+   "part_of",
+   "srv_b1_u16"
+  ],
+  [
+   "dimm_b1_u16_a1",
+   "inside",
+   "srv_b1_u16_dimm_a1"
+  ],
+  [
+   "dimm_b1_u16_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b1_u16_dimm_b1",
+   "part_of",
+   "srv_b1_u16"
+  ],
+  [
+   "dimm_b1_u16_b1",
+   "inside",
+   "srv_b1_u16_dimm_b1"
+  ],
+  [
+   "dimm_b1_u16_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b1_u16",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_b1_u20",
+   "part_of",
+   "rack_b1"
+  ],
+  [
+   "srv_b1_u20",
+   "inside",
+   "rack_b1_u20"
+  ],
+  [
+   "srv_b1_u20_dimm_a1",
+   "part_of",
+   "srv_b1_u20"
+  ],
+  [
+   "dimm_b1_u20_a1",
+   "inside",
+   "srv_b1_u20_dimm_a1"
+  ],
+  [
+   "dimm_b1_u20_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b1_u20_dimm_b1",
+   "part_of",
+   "srv_b1_u20"
+  ],
+  [
+   "dimm_b1_u20_b1",
+   "inside",
+   "srv_b1_u20_dimm_b1"
+  ],
+  [
+   "dimm_b1_u20_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b1_u20",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_b1_u40",
+   "part_of",
+   "rack_b1"
+  ],
+  [
+   "srv_b1_u40",
+   "inside",
+   "rack_b1_u40"
+  ],
+  [
+   "srv_b1_u40_dimm_a1",
+   "part_of",
+   "srv_b1_u40"
+  ],
+  [
+   "dimm_b1_u40_a1",
+   "inside",
+   "srv_b1_u40_dimm_a1"
+  ],
+  [
+   "dimm_b1_u40_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b1_u40_dimm_b1",
+   "part_of",
+   "srv_b1_u40"
+  ],
+  [
+   "dimm_b1_u40_b1",
+   "inside",
+   "srv_b1_u40_dimm_b1"
+  ],
+  [
+   "dimm_b1_u40_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b1_u40",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_b2_u8",
+   "part_of",
+   "rack_b2"
+  ],
+  [
+   "srv_b2_u8",
+   "inside",
+   "rack_b2_u8"
+  ],
+  [
+   "srv_b2_u8_dimm_a1",
+   "part_of",
+   "srv_b2_u8"
+  ],
+  [
+   "dimm_b2_u8_a1",
+   "inside",
+   "srv_b2_u8_dimm_a1"
+  ],
+  [
+   "dimm_b2_u8_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b2_u8_dimm_b1",
+   "part_of",
+   "srv_b2_u8"
+  ],
+  [
+   "dimm_b2_u8_b1",
+   "inside",
+   "srv_b2_u8_dimm_b1"
+  ],
+  [
+   "dimm_b2_u8_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b2_u8",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_b2_u16",
+   "part_of",
+   "rack_b2"
+  ],
+  [
+   "srv_b2_u16",
+   "inside",
+   "rack_b2_u16"
+  ],
+  [
+   "srv_b2_u16_dimm_a1",
+   "part_of",
+   "srv_b2_u16"
+  ],
+  [
+   "dimm_b2_u16_a1",
+   "inside",
+   "srv_b2_u16_dimm_a1"
+  ],
+  [
+   "dimm_b2_u16_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b2_u16_dimm_b1",
+   "part_of",
+   "srv_b2_u16"
+  ],
+  [
+   "dimm_b2_u16_b1",
+   "inside",
+   "srv_b2_u16_dimm_b1"
+  ],
+  [
+   "dimm_b2_u16_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b2_u16",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_b2_u20",
+   "part_of",
+   "rack_b2"
+  ],
+  [
+   "srv_b2_u20",
+   "inside",
+   "rack_b2_u20"
+  ],
+  [
+   "srv_b2_u20_dimm_a1",
+   "part_of",
+   "srv_b2_u20"
+  ],
+  [
+   "dimm_b2_u20_a1",
+   "inside",
+   "srv_b2_u20_dimm_a1"
+  ],
+  [
+   "dimm_b2_u20_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b2_u20_dimm_b1",
+   "part_of",
+   "srv_b2_u20"
+  ],
+  [
+   "dimm_b2_u20_b1",
+   "inside",
+   "srv_b2_u20_dimm_b1"
+  ],
+  [
+   "dimm_b2_u20_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b2_u20",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_b2_u40",
+   "part_of",
+   "rack_b2"
+  ],
+  [
+   "srv_b2_u40",
+   "inside",
+   "rack_b2_u40"
+  ],
+  [
+   "srv_b2_u40_dimm_a1",
+   "part_of",
+   "srv_b2_u40"
+  ],
+  [
+   "dimm_b2_u40_a1",
+   "inside",
+   "srv_b2_u40_dimm_a1"
+  ],
+  [
+   "dimm_b2_u40_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b2_u40_dimm_b1",
+   "part_of",
+   "srv_b2_u40"
+  ],
+  [
+   "dimm_b2_u40_b1",
+   "inside",
+   "srv_b2_u40_dimm_b1"
+  ],
+  [
+   "dimm_b2_u40_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b2_u40",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_b3_u8",
+   "part_of",
+   "rack_b3"
+  ],
+  [
+   "srv_b3_u8",
+   "inside",
+   "rack_b3_u8"
+  ],
+  [
+   "srv_b3_u8_dimm_a1",
+   "part_of",
+   "srv_b3_u8"
+  ],
+  [
+   "dimm_b3_u8_a1",
+   "inside",
+   "srv_b3_u8_dimm_a1"
+  ],
+  [
+   "dimm_b3_u8_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b3_u8_dimm_b1",
+   "part_of",
+   "srv_b3_u8"
+  ],
+  [
+   "dimm_b3_u8_b1",
+   "inside",
+   "srv_b3_u8_dimm_b1"
+  ],
+  [
+   "dimm_b3_u8_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b3_u8",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_b3_u16",
+   "part_of",
+   "rack_b3"
+  ],
+  [
+   "srv_b3_u16",
+   "inside",
+   "rack_b3_u16"
+  ],
+  [
+   "srv_b3_u16_dimm_a1",
+   "part_of",
+   "srv_b3_u16"
+  ],
+  [
+   "dimm_b3_u16_a1",
+   "inside",
+   "srv_b3_u16_dimm_a1"
+  ],
+  [
+   "dimm_b3_u16_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b3_u16_dimm_b1",
+   "part_of",
+   "srv_b3_u16"
+  ],
+  [
+   "dimm_b3_u16_b1",
+   "inside",
+   "srv_b3_u16_dimm_b1"
+  ],
+  [
+   "dimm_b3_u16_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b3_u16",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_b3_u20",
+   "part_of",
+   "rack_b3"
+  ],
+  [
+   "srv_b3_u20",
+   "inside",
+   "rack_b3_u20"
+  ],
+  [
+   "srv_b3_u20_dimm_a1",
+   "part_of",
+   "srv_b3_u20"
+  ],
+  [
+   "dimm_b3_u20_a1",
+   "inside",
+   "srv_b3_u20_dimm_a1"
+  ],
+  [
+   "dimm_b3_u20_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b3_u20_dimm_b1",
+   "part_of",
+   "srv_b3_u20"
+  ],
+  [
+   "dimm_b3_u20_b1",
+   "inside",
+   "srv_b3_u20_dimm_b1"
+  ],
+  [
+   "dimm_b3_u20_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b3_u20",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_b3_u40",
+   "part_of",
+   "rack_b3"
+  ],
+  [
+   "srv_b3_u40",
+   "inside",
+   "rack_b3_u40"
+  ],
+  [
+   "srv_b3_u40_dimm_a1",
+   "part_of",
+   "srv_b3_u40"
+  ],
+  [
+   "dimm_b3_u40_a1",
+   "inside",
+   "srv_b3_u40_dimm_a1"
+  ],
+  [
+   "dimm_b3_u40_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b3_u40_dimm_b1",
+   "part_of",
+   "srv_b3_u40"
+  ],
+  [
+   "dimm_b3_u40_b1",
+   "inside",
+   "srv_b3_u40_dimm_b1"
+  ],
+  [
+   "dimm_b3_u40_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b3_u40",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_b4_u8",
+   "part_of",
+   "rack_b4"
+  ],
+  [
+   "srv_b4_u8",
+   "inside",
+   "rack_b4_u8"
+  ],
+  [
+   "srv_b4_u8_dimm_a1",
+   "part_of",
+   "srv_b4_u8"
+  ],
+  [
+   "dimm_b4_u8_a1",
+   "inside",
+   "srv_b4_u8_dimm_a1"
+  ],
+  [
+   "dimm_b4_u8_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b4_u8_dimm_b1",
+   "part_of",
+   "srv_b4_u8"
+  ],
+  [
+   "dimm_b4_u8_b1",
+   "inside",
+   "srv_b4_u8_dimm_b1"
+  ],
+  [
+   "dimm_b4_u8_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b4_u8",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_b4_u16",
+   "part_of",
+   "rack_b4"
+  ],
+  [
+   "srv_b4_u16",
+   "inside",
+   "rack_b4_u16"
+  ],
+  [
+   "srv_b4_u16_dimm_a1",
+   "part_of",
+   "srv_b4_u16"
+  ],
+  [
+   "dimm_b4_u16_a1",
+   "inside",
+   "srv_b4_u16_dimm_a1"
+  ],
+  [
+   "dimm_b4_u16_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b4_u16_dimm_b1",
+   "part_of",
+   "srv_b4_u16"
+  ],
+  [
+   "dimm_b4_u16_b1",
+   "inside",
+   "srv_b4_u16_dimm_b1"
+  ],
+  [
+   "dimm_b4_u16_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b4_u16",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_b4_u20",
+   "part_of",
+   "rack_b4"
+  ],
+  [
+   "srv_b4_u20",
+   "inside",
+   "rack_b4_u20"
+  ],
+  [
+   "srv_b4_u20_dimm_a1",
+   "part_of",
+   "srv_b4_u20"
+  ],
+  [
+   "dimm_b4_u20_a1",
+   "inside",
+   "srv_b4_u20_dimm_a1"
+  ],
+  [
+   "dimm_b4_u20_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b4_u20_dimm_b1",
+   "part_of",
+   "srv_b4_u20"
+  ],
+  [
+   "dimm_b4_u20_b1",
+   "inside",
+   "srv_b4_u20_dimm_b1"
+  ],
+  [
+   "dimm_b4_u20_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b4_u20",
+   "status",
+   "ok"
+  ],
+  [
+   "rack_b4_u40",
+   "part_of",
+   "rack_b4"
+  ],
+  [
+   "srv_b4_u40",
+   "inside",
+   "rack_b4_u40"
+  ],
+  [
+   "srv_b4_u40_dimm_a1",
+   "part_of",
+   "srv_b4_u40"
+  ],
+  [
+   "dimm_b4_u40_a1",
+   "inside",
+   "srv_b4_u40_dimm_a1"
+  ],
+  [
+   "dimm_b4_u40_a1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b4_u40_dimm_b1",
+   "part_of",
+   "srv_b4_u40"
+  ],
+  [
+   "dimm_b4_u40_b1",
+   "inside",
+   "srv_b4_u40_dimm_b1"
+  ],
+  [
+   "dimm_b4_u40_b1",
+   "health",
+   "ok"
+  ],
+  [
+   "srv_b4_u40",
+   "status",
+   "ok"
+  ],
+  [
+   "bench_mat",
+   "part_of",
+   "bench"
+  ],
+  [
+   "spares_tray",
+   "part_of",
+   "bench"
+  ],
+  [
+   "esd_bin",
+   "part_of",
+   "bench"
+  ],
+  [
+   "spare_dimm_1",
+   "on",
+   "spares_tray"
+  ],
+  [
+   "spare_dimm_1",
+   "health",
+   "ok"
+  ],
+  [
+   "spare_dimm_2",
+   "on",
+   "spares_tray"
+  ],
+  [
+   "spare_dimm_2",
+   "health",
+   "ok"
+  ]
+ ],
+ "regions": {
+  "workshop": {
+   "rect": [
+    0.0,
+    0.0,
+    5.0,
+    10.0
+   ],
+   "waypoints": [
+    [
+     2.5,
+     5.0
+    ]
+   ],
+   "label": "repair workshop (xArm bench)"
+  },
+  "data_hall": {
+   "rect": [
+    5.15,
+    0.0,
+    17.0,
+    10.0
+   ],
+   "waypoints": [
+    [
+     11.075,
+     5.0
+    ]
+   ],
+   "label": "data hall (rack rows, cold aisle)"
+  },
+  "cold_aisle": {
+   "rect": [
+    7.8,
+    3.8,
+    11.2,
+    6.2
+   ],
+   "waypoints": [
+    [
+     8.6,
+     5.0
+    ],
+    [
+     10.4,
+     5.0
+    ]
+   ],
+   "label": "cold aisle"
+  },
+  "hot_aisle_a": {
+   "rect": [
+    7.8,
+    0.6,
+    11.2,
+    2.6
+   ],
+   "waypoints": [
+    [
+     9.5,
+     1.6
+    ]
+   ],
+   "label": "hot aisle a"
+  },
+  "hot_aisle_b": {
+   "rect": [
+    7.8,
+    7.4,
+    11.2,
+    9.4
+   ],
+   "waypoints": [
+    [
+     9.5,
+     8.4
+    ]
+   ],
+   "label": "hot aisle b"
+  }
+ },
+ "connections": [
+  {
+   "a": "workshop",
+   "b": "data_hall",
+   "via": "hall_door"
+  }
+ ]
+}

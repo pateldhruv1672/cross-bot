@@ -1,0 +1,25 @@
+# Policy registry for environment pack coffee_lab. Swap a policy = edit its entry (backend/checkpoint/endpoint).
+schema: crossbot.policy_registry/v1
+name: coffee_lab
+env_pack: coffee_lab
+include: [common.yaml]
+policies:
+  xarm7_bimanual/pick: {kind: vla, backend: openpi, embodiment: xarm7_bimanual, config: {model: pi05, task: "pick up the {object}"},
+                        endpoint: "ws://100.104.2.79:8100", checkpoint: null, data_config: "configs/datagen (coffee station, 800 episodes planned)",
+                        status: untrained, notes: "datagen workstream will register its checkpoint here"}
+  xarm7_bimanual/place: {kind: vla, backend: openpi, embodiment: xarm7_bimanual, config: {model: pi05}, endpoint: "ws://100.104.2.79:8100", status: untrained}
+  xarm7_bimanual/press: {kind: vla, backend: openpi, embodiment: xarm7_bimanual, config: {model: pi05, task: "press the brew button"}, status: untrained}
+  xarm7_bimanual/handover: {kind: vla, backend: openpi, embodiment: xarm7_bimanual, config: {model: pi05}, status: untrained}
+  g1/pick: {kind: vla, backend: gr00t, embodiment: g1, config: {upper_body: crossbot.robots.g1.wbc UpperBodyCommand, hands: revo2}, status: untrained}
+  g1/place: {kind: vla, backend: gr00t, embodiment: g1, status: untrained}
+  g1/carry: {kind: classical, backend: wbc_agile+nav2, embodiment: g1, config: {upper_body: hold pose}, status: implemented, notes: "walking with a held object not tested"}
+  g1/handover: {kind: vla, backend: gr00t, embodiment: g1, status: planned}
+  g1/press: {kind: classical, backend: wbc_ik, embodiment: g1, status: implemented}
+  g1/open_door: {kind: vla, backend: gr00t, embodiment: g1, config: {doors: "badge double door, levers, closers"}, status: planned}
+  # cross-embodiment fallback for parallel-gripper arms that have no trained policy (the thesis question)
+  generic/cloak_pick: {kind: vla, backend: cloak, applies_to: {end_effector: [parallel_gripper]}, checkpoint: "~/Dhruv/checkpoints/cloak_vla",
+                       config: {model: pi05_droid + end-effector masking}, status: planned, notes: "zero-shot success unmeasured"}
+  generic/cloak_place: {kind: vla, backend: cloak, applies_to: {end_effector: [parallel_gripper]}, checkpoint: "~/Dhruv/checkpoints/cloak_vla", status: planned}
+defaults:
+  pick: [generic/cloak_pick]
+  place: [generic/cloak_place]

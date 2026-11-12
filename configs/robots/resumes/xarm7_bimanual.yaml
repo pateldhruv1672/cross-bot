@@ -1,0 +1,76 @@
+schema: crossbot.robot_resume/v1
+identity:
+  id: xarm7_bimanual
+  name: Bimanual xArm-7 station
+  manufacturer: UFactory
+  model: 2 x xArm 7 + xArm Gripper on a 1.83 x 0.91 m bench, 3 x RealSense D435i
+  resume_version: "1.0"
+  description: a fixed bimanual station with two UFactory xArm-7 arms on a table
+embodiment_class: fixed_manipulator
+kinematics:
+  format: usd
+  path: assets/ufactory/xarm7.usd          # official Isaac Sim 6 UFactory asset (gripper variant); scene.py builds the station
+  root_link: table_top_centre
+  notes: "robot root = table-top centre, +y towards the back edge; arm bases from setup.json (placeholders, not measured)"
+base: {type: fixed, footprint_m: [1.83, 0.91]}
+locomotion: null
+sensors:
+  - {id: left_wrist, kind: rgbd_camera, model: Intel RealSense D435i, parent_frame: left/xarm_gripper_base_link, frame: left_wrist_color_optical_frame,
+     rate_hz: 30, fov_deg: [69, 42], perception_range_m: 1.0, status: official,
+     topics: [{name: /left_wrist/color/image_raw, type: sensor_msgs/msg/Image, frame_id: left_wrist_color_optical_frame},
+              {name: /left_wrist/aligned_depth_to_color/image_raw, type: sensor_msgs/msg/Image},
+              {name: /left_wrist/depth/color/points, type: sensor_msgs/msg/PointCloud2}]}
+  - {id: right_wrist, kind: rgbd_camera, model: Intel RealSense D435i, parent_frame: right/xarm_gripper_base_link, frame: right_wrist_color_optical_frame,
+     rate_hz: 30, fov_deg: [69, 42], perception_range_m: 1.0, status: official,
+     topics: [{name: /right_wrist/color/image_raw, type: sensor_msgs/msg/Image},
+              {name: /right_wrist/aligned_depth_to_color/image_raw, type: sensor_msgs/msg/Image}]}
+  - {id: bird_eye, kind: rgbd_camera, model: Intel RealSense D435i on TARION TKA01-L arm, parent_frame: world, frame: bird_eye_color_optical_frame,
+     rate_hz: 30, fov_deg: [69, 42], perception_range_m: 1.5, status: estimate,
+     topics: [{name: /bird_eye/color/image_raw, type: sensor_msgs/msg/Image}, {name: /bird_eye/depth/color/points, type: sensor_msgs/msg/PointCloud2}]}
+  - {id: joint_state, kind: joint_state, model: xArm controller, rate_hz: 100, status: official}
+manipulation:
+  arms:
+    - id: left
+      dof: 7
+      reach_m: 0.70            # UFactory datasheet 700 mm
+      payload_kg: 3.5          # UFactory datasheet
+      mount_xyz: [-0.5, 0.25, 0.0]
+      end_effector: {type: parallel_gripper, model: UFactory xArm Gripper, dof: 1, max_open_m: 0.086}
+      status: datasheet
+    - id: right
+      dof: 7
+      reach_m: 0.70
+      payload_kg: 3.5
+      mount_xyz: [0.5, 0.25, 0.0]
+      end_effector: {type: parallel_gripper, model: UFactory xArm Gripper, dof: 1, max_open_m: 0.086}
+      status: datasheet
+  bimanual_payload_kg: 7.0
+  fine_manipulation: true      # repeatability +-0.1 mm (datasheet); insertion policies still need data + training
+  door_force_n: {push: 30.0, pull: 30.0}
+  status: datasheet
+skills:
+  - {name: pick, policy: xarm7_bimanual/pick}
+  - {name: place, policy: xarm7_bimanual/place}
+  - {name: press, policy: xarm7_bimanual/press}
+  - {name: handover, policy: xarm7_bimanual/handover}
+  - {name: inspect, policy: xarm7_bimanual/inspect}
+  - {name: move_arm_to, policy: xarm7_bimanual/move_arm_to}
+  - {name: report, policy: common/report}
+safety:
+  max_tcp_speed_mps: 0.25
+  human_stop_distance_m: 0.3
+  force_limit_n: 50
+  estop: "xArm SDK emergency_stop(); crossbot.hal.safety filter (shadow/execute)"
+interfaces:
+  hal_backend: crossbot.hal (FakeBench / xarm_real / Isaac sim_node)
+  body_module: crossbot.hal
+  ros: {domain_id: 43, joint_states: /joint_states, cameras: [/left_wrist, /right_wrist, /bird_eye]}
+  sdk: xarm-python-sdk; left 192.168.1.220, right 192.168.1.241
+compute:
+  onboard: lab laptop / DGX Spark
+  endpoints: {llm: "http://100.104.2.79:8000/v1", policy_server: "ws://100.104.2.79:8100 (openpi/Cloak, not running)"}
+  network: "lab LAN (arms), Tailscale (Spark)"
+provenance:
+  sources: [setup.json, docs/SIM_TO_REAL.md, crossbot/robots/manifests.py (pre-resume manifest)]
+  verified: false
+  notes: "Twin verified in Isaac; real bench not probed yet."
