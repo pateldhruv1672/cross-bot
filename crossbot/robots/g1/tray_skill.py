@@ -62,6 +62,9 @@ class TrayPerception:
     estimate: TP.TrayEstimate
     cups: List[dict] = field(default_factory=list)
     tilt_deg: Optional[float] = None     # gravity-frame tray tilt
+    mask_border: Dict[str, bool] = field(default_factory=dict)   # image borders the tray mask touches (cut view)
+    prior_consistency: Optional[dict] = None   # estimate vs the prior it was seeded with (None: no prior)
+    cup_scores: List[float] = field(default_factory=list)       # every cup/mug detection score, before thresholds
     notes: str = ("cov6 is a heuristic from plane fit residual, point count and partial-view flags; calibrate against "
                   "perceived-vs-privileged errors before using it as a probability")
 
@@ -82,12 +85,15 @@ class GraspPlan:
 class G1TraySkill:
     TRAY_CONCEPT = "tray"
     CUP_CONCEPT = "cup"
+    CUP_CONCEPTS = ("cup", "mug")        # one detection per object: overlapping cup/mug masks (IoU > 0.5) are merged
 
     def __init__(self, ctrl: G1WholeBodyController, spec: TR.TraySpec = TR.TraySpec(), payload_kg: float = 0.0,
                  payload_com=(0.0, 0.0, 0.03), max_age_s: float = 1.0, min_score: float = 0.5,
                  max_ik_err_m: float = 0.005, pre_out: float = 0.02, pre_down: float = 0.035, lift_m: float = 0.025,
-                 preload_m: float = 0.005):
+                 preload_m: float = 0.005, prior_gate_m: float = 0.02, prior_gate_deg: float = 2.0):
         self.ctrl, self.spec = ctrl, spec
+        self.prior_gate_m, self.prior_gate_deg = float(prior_gate_m), float(prior_gate_deg)
+        self.last_points = None
         self.payload_kg, self.payload_com = float(payload_kg), tuple(payload_com)
         self.max_age_s, self.min_score, self.max_ik_err_m = max_age_s, min_score, max_ik_err_m
         self.pre_out, self.pre_down, self.lift_m, self.preload_m = pre_out, pre_down, lift_m, preload_m
@@ -96,12 +102,16 @@ class G1TraySkill:
     # ---------------- perception ----------------
     def perceive_tray(self, frame: HeadFrame, segmenter, prior: Optional[np.ndarray] = None,
                       with_cups: bool = True) -> TrayPerception:
-        concepts = [self.TRAY_CONCEPT] + ([self.CUP_CONCEPT] if with_cups else [])
+        """`prior` (4x4 tray pose in torso_link, e.g. an earlier whole-tray view moved by base odometry) decides which
+        visible edge to keep on an axis the camera only partly sees; the result reports how far it lands from the prior."""
+        concepts = [self.TRAY_CONCEPT] + (list(self.CUP_CONCEPTS) if with_cups else [])
         dets = segmenter.segment(frame.rgb, concepts)
         trays = sorted([d for d in dets if d.concept == self.TRAY_CONCEPT], key=lambda d: -d.score)
         if not trays or trays[0].score < self.min_score:
             raise TraySkillError(f"no tray detection >= {self.min_score} (got {[round(d.score, 2) for d in trays]})")
+        border = TP.mask_border(trays[0].mask)
         P = TP.mask_points(frame.depth_m, frame.K, trays[0].mask, frame.T_torso_optical)
+        self.last_points = P
         up = frame.R_world_torso.T @ np.array([0.0, 0.0, 1.0])            # gravity up in torso_link
         est = TP.estimate_tray_pose(P, self.spec, up=up, forward=np.array([1.0, 0.0, 0.0]), prior=prior)
         if est is None:
@@ -113,26 +123,54 @@ class G1TraySkill:
         cov = np.diag([sx ** 2, sy ** 2, sp ** 2, sr ** 2, sr ** 2, syaw ** 2])
         T_wt = np.eye(4); T_wt[:3, :3] = frame.R_world_torso
         tilt = TP.tilt_deg(T_wt @ est.T)
-        cups = []
+        pc = None
+        if prior is not None:
+            d = np.linalg.inv(np.asarray(prior, float)) @ est.T
+            dyaw = math.degrees(math.atan2(d[1, 0], d[0, 0]))
+            dxy = float(np.linalg.norm(d[:2, 3]))
+            pc = {"dpos_tray_m": np.round(d[:3, 3], 4).tolist(), "dyaw_deg": round(dyaw, 2),
+                  "ok": bool(dxy <= self.prior_gate_m and abs(dyaw) <= self.prior_gate_deg),
+                  "gate": [self.prior_gate_m, self.prior_gate_deg]}
+        cups, cup_scores = [], []
         if with_cups:
-            cup_pts = [TP.mask_points(frame.depth_m, frame.K, d.mask, frame.T_torso_optical)
-                       for d in dets if d.concept == self.CUP_CONCEPT and d.score >= self.min_score]
+            cdet = sorted([d for d in dets if d.concept in self.CUP_CONCEPTS], key=lambda d: -d.score)
+            cup_scores = [round(float(d.score), 3) for d in cdet]
+            kept = []
+            for d in cdet:
+                if d.score >= self.min_score and all(TP.mask_iou(d.mask, k.mask) <= 0.5 for k in kept):
+                    kept.append(d)
+            cup_pts = [TP.mask_points(frame.depth_m, frame.K, d.mask, frame.T_torso_optical) for d in kept]
             cups = TP.cups_on_tray(cup_pts, est.T, self.spec)
-        return TrayPerception(est.T, cov, frame.stamp_s, float(trays[0].score), est, cups, tilt)
+            for c, d in zip(cups, kept):
+                c["concept"], c["score"] = d.concept, round(float(d.score), 3)
+                c["mask_border"] = TP.mask_border(d.mask)
+        return TrayPerception(est.T, cov, frame.stamp_s, float(trays[0].score), est, cups, tilt, border, pc, cup_scores)
 
     def check_fresh(self, tray: TrayPerception, now: float):
         if tray.age(now) > self.max_age_s:
             raise TraySkillError(f"tray perception is {tray.age(now):.2f} s old (> {self.max_age_s} s): re-perceive")
 
+    def check_grasp_observable(self, tray: TrayPerception):
+        """Refuse a tray pose whose centre was not observed on some axis (footprint cut by the image border or an
+        occluder), UNLESS that axis was resolved by a prior (e.g. a whole-tray view carried over by odometry) AND the
+        estimate agrees with the prior within the gate. The no-prior near-edge fallback biased x by 48-60 mm in dev20."""
+        est = tray.estimate
+        part = [a for a, v in ((est.partial if est is not None else {}) or {}).items() if v]
+        if not part:
+            return
+        unresolved = [a for a in part if not (est.resolved_by_prior or {}).get(a)]
+        if unresolved:
+            raise TraySkillError(f"tray centre unobservable along {unresolved} (truncated footprint, no prior): "
+                                 "re-perceive from a whole-tray view")
+        pc = tray.prior_consistency
+        if not pc or not pc.get("ok"):
+            raise TraySkillError(f"truncated tray view disagrees with its prior ({pc}): re-perceive from a whole-tray view")
+
     # ---------------- planning ----------------
     def plan_grasp(self, tray: TrayPerception, now: float) -> GraspPlan:
         """Bottom-support + thumb-lock grasp waypoints for both arms (multi-seed DLS, chained seeds)."""
         self.check_fresh(tray, now)
-        part = [a for a, v in ((tray.estimate.partial if tray.estimate is not None else {}) or {}).items() if v]
-        if part:
-            # truncated footprint (mask cut by the image border or an occluder): the centre on that axis is not observed;
-            # the near-edge fallback biased x by 48-60 mm in dev20. Same rule as perception's truncated_extent/unobservable flags.
-            raise TraySkillError(f"tray centre unobservable along {part} (truncated footprint): re-perceive from a full view")
+        self.check_grasp_observable(tray)
         g = TR.TrayCarry.nominal_grasp(self.spec)
         T_tt = np.asarray(tray.T_torso_tray, float)
         press = np.array([0.0, 0.0, self.preload_m]); pre = np.array([0.0, self.pre_out, -self.pre_down])

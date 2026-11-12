@@ -32,11 +32,13 @@ class TrayEstimate:
     footprint_m: tuple                # measured (x, y) extent of the visible footprint
     partial: Dict[str, bool] = field(default_factory=dict)   # axis -> footprint shorter than spec (occluded/cropped)
     rim_check_m: Optional[float] = None   # rim-top height above the floor top (spec: height - bottom)
+    resolved_by_prior: Dict[str, bool] = field(default_factory=dict)   # partial axis whose kept edge the prior chose
 
     def to_json(self):
         return {"T": np.round(self.T, 5).tolist(), "n_points": self.n_points, "n_floor": self.n_floor,
                 "plane_rms_m": round(self.plane_rms_m, 5), "footprint_m": [round(v, 4) for v in self.footprint_m],
-                "partial": self.partial, "rim_check_m": None if self.rim_check_m is None else round(self.rim_check_m, 4)}
+                "partial": self.partial, "resolved_by_prior": self.resolved_by_prior,
+                "rim_check_m": None if self.rim_check_m is None else round(self.rim_check_m, 4)}
 
 
 def mask_points(depth_m, K: CameraIntrinsics, mask, T_frame_optical, erode_px: int = 2, max_m: float = 3.0):
@@ -168,8 +170,24 @@ def estimate_tray_pose(P, spec: TraySpec = TraySpec(), up=np.array([0.0, 0.0, 1.
     T = np.eye(4)
     T[:3, 0], T[:3, 1], T[:3, 2] = xa, ya, za
     T[:3, 3] = o + xa * cx_r + ya * cy_r - n * spec.bottom      # floor top -> floor underside
+    resolved = {a: bool(partial[a] and prior is not None) for a in ("x", "y")}
     return TrayEstimate(T, int(len(P)), int(inl.sum()), rms, (2 * hx, 2 * hy), partial,
-                        None if rim_top is None else rim_top)
+                        None if rim_top is None else rim_top, resolved)
+
+
+def mask_border(mask, margin_px: int = 2) -> Dict[str, bool]:
+    """Which image borders the mask touches (within margin_px): a touched border means the object may be cut there."""
+    m = np.asarray(mask, bool)
+    if not m.any():
+        return {"top": False, "bottom": False, "left": False, "right": False}
+    k = max(1, int(margin_px))
+    return {"top": bool(m[:k].any()), "bottom": bool(m[-k:].any()), "left": bool(m[:, :k].any()), "right": bool(m[:, -k:].any())}
+
+
+def mask_iou(a, b) -> float:
+    a, b = np.asarray(a, bool), np.asarray(b, bool)
+    u = np.logical_or(a, b).sum()
+    return float(np.logical_and(a, b).sum() / u) if u else 0.0
 
 
 def tilt_deg(T_world_tray) -> float:
