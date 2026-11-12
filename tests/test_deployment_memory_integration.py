@@ -260,3 +260,137 @@ def test_perception_bridge_refuses_privileged_records_instead_of_relabelling():
     assert MB.to_spatial(o, "new", "cup_1", 0.9) is not None
     for prov in ((("source", "usd_prim_pose"),), (("frame_source", "privileged_sim"),), (("source", "layout"),), (("privileged", True),)):
         assert MB.to_spatial(replace(o, provenance=prov), "new", "cup_1", 0.9) is None, prov
+
+
+
+# ---------------- write side: no provenance by omission (reviewer probe E) ----------------
+def _seed_omitted(c, omit_pred="sitting_at"):
+    """deliver_tray preconditions where ONE fact is written by a producer that does not state its source."""
+    for eid, typ in (("mug_1", "object"), ("tray", "object"), ("guest_1", "person"), ("table_b", "table")):
+        c.add_entity(eid, typ, eid)
+    now = time.time()
+    for s, p, o, obs in (("mug_1", "on", "tray", "xarm7_bimanual"), ("mug_1", "contents", "coffee", "xarm7_bimanual"),
+                         ("guest_1", "sitting_at", "table_b", "go2")):
+        if p == omit_pred:
+            c.assert_fact(s, p, o, now, observer=obs)                          # no source keyword at all
+        else:
+            c.assert_fact(s, p, o, now, observer=obs, source="perception")
+
+
+def test_omitted_source_is_unknown_not_perception():
+    g = MemoryGraph()
+    f = g.assert_fact("cup", "on", "table", 1.0e9, observer="go2")
+    assert f.source == "unknown"
+    assert g.assert_fact("cup", "color", "white", 1.0e9, observer="go2", source="").source == "unknown"
+    assert g.assert_fact("cup", "size", "small", 1.0e9, observer="go2", source=None).source == "unknown"
+    assert not MemoryFilter.deployment().accepts_evidence(f)
+
+
+def test_direct_omitted_source_write_sends_zero_commands(tmp_path):
+    f = _fleet(tmp_path)
+    _seed_omitted(f.canvas.g)
+    tid = _offer(f); _drive(f)
+    hist = [e["kind"] for e in f.log.history(tid)]
+    assert "claim" in hist and "accept" not in hist, hist
+    assert f.bodies["g1"].calls == []
+
+
+def test_unknown_negated_blocker_stays_conservative(tmp_path):
+    """'tray held_by go2' written WITHOUT a source still blocks not held_by(tray, *): reject, zero commands."""
+    f = _fleet(tmp_path)
+    _seed(f.canvas.g)
+    f.canvas.g.add_entity("go2", "robot", "go2")
+    f.canvas.g.assert_fact("tray", "held_by", "go2", time.time(), observer="go2")          # omitted source
+    tid = _offer(f); _drive(f, 1)
+    rej = [e for e in f.log.history(tid) if e["kind"] == "reject"]
+    assert rej and "unsafe" in rej[0]["reason"] and f.bodies["g1"].calls == []
+
+
+def test_local_to_canvas_sync_does_not_launder():
+    """A robot's local fact without a source stays unknown when pushed to the shared canvas."""
+    local, canvas = MemoryGraph(), SharedCanvas()
+    local.add_entity("cup", "object", "cup")
+    local.assert_fact("cup", "on", "table", 1.0e9, observer="go2")
+    canvas.push("go2", local)
+    srcs = {f.source for f in canvas.g.facts.values()}
+    assert srcs == {"unknown"}
+    assert filtered_view(canvas.g, MemoryFilter.deployment()).facts == {}
+
+
+def test_canvas_sync_through_neo4j_does_not_launder(store):
+    """Same through Neo4j: push, reload, and a raw node without a source property all come back 'unknown'."""
+    ns = f"test:int_sync_{uuid.uuid4().hex[:8]}"
+    try:
+        local = MemoryGraph()
+        local.add_entity("cup", "object", "coffee cup")
+        local.assert_fact("cup", "on", "table", 1.0e9, observer="go2")
+        canvas = SharedCanvas(store, ns)
+        canvas.push("go2", local)
+        store.run("MATCH (e:Entity {ns:$ns, id:'cup'}) CREATE (x:Fact {ns:$ns, id:'raw', subject:'cup', predicate:'note', obj_json:'\"x\"', "
+                  "valid_from:1.0e9, observer:'go2', scope:'world', text:'coffee cup note', seq:9})-[:SUBJECT]->(e)", ns=ns)
+        stored = {r["s"] for r in store.run("MATCH (x:Fact {ns:$ns}) RETURN coalesce(x.source, 'MISSING') AS s", ns=ns)}
+        assert "perception" not in stored
+        g = MemoryGraph(store, ns)
+        assert {f.source for f in g.facts.values()} == {"unknown"}
+        from crossbot.retrieval import REGISTRY
+        r = REGISTRY["n4j_dense"](); r.index(g)
+        assert r.search("where is the coffee cup", 2.0e9, 10, filters=MemoryFilter.deployment()) == []
+        assert r.search("where is the coffee cup", 2.0e9, 10)                       # default (research) still sees them
+    finally:
+        store.wipe_namespace(ns)
+
+
+class _PrivBody:
+    contract = {"privileged": True, "backend": "sim"}
+
+    def execute(self, step):
+        return {"success": True, "facts": [{"subject": "mug_1", "predicate": "on", "obj": "tray", "source": "perception"}], "entities": []}
+
+
+def test_interaction_outcomes_from_privileged_backend_are_privileged(tmp_path):
+    """Simulator outcomes of an action are privileged_sim (not 'interaction', not the body's own label)."""
+    f = _fleet(tmp_path, robots=("g1",))
+    agent = f.rts["g1"].agent
+    for body, want in ((_PrivBody(), "privileged_sim"), (type("B", (), {"contract": {"privileged": False}})(), "interaction")):
+        agent.body = body
+        agent.local = MemoryGraph()
+        for e in ("mug_1", "tray"):
+            agent.local.add_entity(e, "object", e)
+        agent.analyze({"action": {"action": "place", "target": "tray"}, "result": {"success": True, "facts": [
+            {"subject": "mug_1", "predicate": "on", "obj": "tray", **({"source": "perception"} if want == "privileged_sim" else {})}]}, "step": 1})
+        srcs = {x.source for x in agent.local.facts.values()}
+        assert srcs == {want}, (want, srcs)
+
+
+# ---------------- stale coordinate-derived located_in ----------------
+def _ingest(g, x, stamp, std=0.05):
+    from crossbot.memory import spatial as S
+    return g.ingest_observation(S.ObjectObservation(robot="go2", sensor="cam", stamp=stamp, frame_id="map", position=[x, 0.5, 0.8],
+                                                    label="cup", position_std=std, entity_id="cup",
+                                                    identity_confidence=0.95))
+
+
+@pytest.mark.parametrize("backed", [False, True])
+def test_coordinate_located_in_closed_when_admitted_view_leaves_every_region(store, backed):
+    ns = f"test:int_loc_{uuid.uuid4().hex[:8]}"
+    try:
+        g = MemoryGraph(store, ns) if backed else MemoryGraph()
+        g.add_place("room_a", "room a", [[0, 0], [1, 0], [1, 1], [0, 1]], t=T1)
+        g.add_entity("table", "fixture", "table", created_t=T1)
+        g.add_entity("cup", "object", "cup", created_t=T1)
+        g.assert_fact("table", "located_in", "room_a", T1, observer="layout", source="layout")            # authored, must stay
+        out = _ingest(g, 0.95, T1 + 1)
+        loc = g.current("cup", "located_in")
+        assert loc is not None and loc.obj == "room_a" and loc.capability_context.get("from_coordinates")
+        g.assert_fact("cup", "near", "table", T1 + 1, observer="go2", source="perception")                # non-location, untouched
+        outs = [_ingest(g, 1.12, T1 + 2 + i) for i in range(4)]                                          # drifts out, no move
+        assert not any(o.get("relocated") for o in outs if isinstance(o, dict)), outs
+        assert g.poses["cup"].position[0] > 1.0                                                           # fused point is outside
+        assert g.current("cup", "located_in") is None                                                     # closed, not left stale
+        assert g.current("table", "located_in") is not None and g.current("cup", "near") is not None
+        assert "cup" not in region_members_py(g, MemoryFilter(regions=["room_a"]), T1 + 100)
+        if backed:
+            assert MemoryGraph(store, ns).current("cup", "located_in") is None                           # persisted
+    finally:
+        if backed:
+            store.wipe_namespace(ns)
