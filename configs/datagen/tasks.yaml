@@ -1,0 +1,98 @@
+# Bimanual xArm-7 coffee station: task mix for the first simulated dataset (800 SUCCESSFUL episodes).
+# Edit `episodes` to change the split; the scheduler (crossbot/datagen/config.py) turns this file into deterministic
+# (task, variant, seed) jobs. Attempts that fail QA or the success checker are quarantined and retried with new seeds
+# until each task reaches its count (or `max_attempt_factor` x count attempts).
+#
+# Status 2026-11-11: proposed by the data-pipeline agent; Dhruv to confirm the split.
+version: 1
+total_successful: 800
+max_attempt_factor: 2.5
+record_hz: 15
+physics_hz: 120
+max_episode_seconds: 30
+
+# Machine buttons, De'Longhi Magnifica ESAM3300 control panel (manual, "Description of control panel"): on/off,
+# one cup, two cups, hot water/steam, rinse/descale, ground coffee. Order left->right as in envs coffee_station
+# MAGNIFICA["buttons"]["labels"] (articulated procedural stand-in; positions are estimates from photos).
+buttons: [power, one_cup, two_cups, hot_water_steam, rinse, ground_coffee]
+
+splits:            # by scene seed AND held-out layouts: test uses machine/object layouts never used in train
+  train: 0.80
+  val: 0.10
+  test: 0.10       # test also holds out one object colour set and the 'tea_box' instance family
+  heldout_object_families: [tea_box]
+
+# Serving workflow (user 2026-11-11 23:52, Firebase apps/xarm-bimanual/state/servingWorkflow): arm A (the arm nearest the
+# espresso machine) makes coffee and puts the cup on the table HANDOVER SPOT; arm B picks it up and puts it on the TRAY;
+# G1 then lifts the tray (G1 workstream, not recorded here). Arm roles are resolved per layout from reach (randomize.py).
+tasks:
+  # ---------------------------------------------------------------- coffee machine buttons (200), arm A
+  press_button:
+    episodes: 200
+    arm: A
+    variants:                     # weight = share of this task's episodes
+      one_cup:         {weight: 0.35, machine_state: {power: true}, expect: {brewing: one_cup}, needs_cup_under_spout: true}
+      two_cups:        {weight: 0.25, machine_state: {power: true}, expect: {brewing: two_cups}, needs_cup_under_spout: true}
+      power:           {weight: 0.20, machine_state: {power: false}, expect: {power: true}}
+      hot_water_steam: {weight: 0.10, machine_state: {power: true}, expect: {hot_water: true}}
+      rinse:           {weight: 0.10, machine_state: {power: true}, expect: {rinsing: true}}
+    instructions:
+      power: ["turn on the coffee machine", "press the power button on the coffee maker", "switch the espresso machine on", "power up the coffee machine"]
+      one_cup: ["press the one cup button", "make a single coffee", "brew one cup of coffee", "start a single espresso"]
+      two_cups: ["press the two cups button", "brew two cups of coffee", "make a double coffee", "start the two-cup brew"]
+      hot_water_steam: ["press the hot water button", "select hot water on the coffee machine", "turn on hot water"]
+      rinse: ["press the rinse button", "rinse the coffee machine", "start the rinse cycle"]
+    success: {button_travel_mm: 3.0, released: true, wrong_button_travel_mm: 1.5, machine_transition: true}
+
+  # ---------------------------------------------------------------- cups (300): the serving chain
+  cup_place:
+    episodes: 300
+    objects: [paper_cup, ceramic_mug]
+    variants:
+      table_to_spout:       {weight: 0.27, arm: A, from: table, to: under_spout}
+      spout_to_handover:    {weight: 0.27, arm: A, from: under_spout, to: handover_spot}
+      handover_to_tray:     {weight: 0.33, arm: B, from: handover_spot, to: tray}
+      make_coffee:          {weight: 0.13, arm: A, from: table, to: handover_spot, chain: [to_spout, press_one_cup, wait_brew, to_handover]}
+    instructions:
+      table_to_spout: ["put the cup under the coffee spout", "place the {color} cup under the spout", "move the cup onto the drip tray", "set the {object} under the coffee machine"]
+      spout_to_handover: ["take the cup from the machine and put it on the handover spot", "move the {color} cup from the spout to the middle of the table", "put the coffee on the handover spot"]
+      handover_to_tray: ["put the cup on the tray", "move the {color} cup from the handover spot to the tray", "place the coffee on the serving tray"]
+      make_coffee: ["make a coffee and put it on the handover spot", "brew a cup of coffee and set it down for the other arm", "make one coffee and place it in the middle of the table"]
+    success: {pos_tol_m: 0.025, upright_tol_deg: 15, stable_s: 0.5, released: true}
+
+  # ---------------------------------------------------------------- other objects (300)
+  object_place:
+    episodes: 300
+    objects: [sugar_jar, milk_carton, tea_box, small_box, ceramic_mug]
+    variants:
+      to_tray:          {weight: 0.35, arm: auto, to: tray}
+      to_mat:           {weight: 0.25, arm: auto, to: mat}
+      next_to_machine:  {weight: 0.15, arm: A, to: beside_machine}
+      handover_to_tray: {weight: 0.25, arm: B, from: table_far_side, to: tray, bimanual: handover}   # in-air handover A -> B
+    instructions:
+      to_tray: ["put the {object} on the tray", "place the {color} {object} onto the serving tray", "move the {object} to the tray"]
+      to_mat: ["put the {object} on the {mat_color} mat", "place the {object} on the mat", "move the {color} {object} onto the mat"]
+      next_to_machine: ["put the {object} next to the coffee machine", "place the {object} beside the espresso machine", "move the {color} {object} next to the coffee maker"]
+      handover_to_tray: ["hand the {object} to the other arm and put it on the tray", "pass the {object} across and place it on the tray", "use both arms to move the {object} to the tray"]
+    success: {pos_tol_m: 0.04, upright_tol_deg: 20, stable_s: 0.5, released: true}
+    excluded: {spoon: "thin flat object: parallel-gripper grasp from the table needs a scoop/edge strategy; v2",
+               tray_lift: "G1 lifts the tray in the serving workflow (G1 workstream); a two-xArm tray lift is not a step of it"}
+
+randomization:            # sampled per episode from the seed (crossbot/datagen/randomize.py)
+  object_xy_jitter_m: 0.10          # around task-specific nominal regions on the table
+  object_yaw_deg: [-180, 180]
+  object_scale: [0.9, 1.1]
+  object_colors: palette            # see objects.py PALETTE; one colour set held out for test
+  distractors: [0, 2]               # extra non-target objects on the table
+  tray_xy_jitter_m: 0.06
+  mat_xy_jitter_m: 0.06
+  light_intensity_scale: [0.6, 1.4]
+  light_yaw_deg: [-40, 40]
+  light_color_temp_k: [3500, 6500]
+  table_texture: [maple, oak, walnut, white_laminate, grey_laminate]
+  camera_jitter:                    # within calibration tolerance (hand-eye residuals ~3-5 mm, < 1 deg)
+    wrist_pos_m: 0.003
+    wrist_rot_deg: 0.75
+    bird_pos_m: 0.01
+    bird_rot_deg: 1.0
+  machine: fixed                    # position from envs/coffee_lab/layout.yaml (coffee_env agent owns placement)

@@ -1,0 +1,105 @@
+"""Procedural object catalogue for the coffee-station tasks (no third-party assets).
+
+Every object is a simple solid the xArm parallel gripper (max opening ~0.085 m at the pads) can hold from the top or
+the side. Dimensions are metres. `grasp` gives the closing width and the height of the grasp point above the object's
+base; `collider` is what PhysX simulates (convex hull of the visual shape).
+"""
+from __future__ import annotations
+from dataclasses import dataclass, field, asdict
+from typing import Dict, List, Tuple
+import numpy as np
+
+GRIPPER_MAX_OPEN_M = 0.084          # xArm gripper pad gap at drive 0 (UFactory spec 86 mm stroke, pads ~1 mm in)
+
+# Colour palette (linear RGB). 'heldout' colours are only used in the test split.
+PALETTE: Dict[str, Tuple[float, float, float]] = {
+    "white": (0.88, 0.88, 0.86), "red": (0.72, 0.10, 0.08), "blue": (0.10, 0.25, 0.70), "green": (0.12, 0.50, 0.20),
+    "yellow": (0.90, 0.75, 0.10), "black": (0.04, 0.04, 0.045), "orange": (0.90, 0.40, 0.08), "teal": (0.05, 0.50, 0.50),
+    "brown": (0.40, 0.24, 0.12), "pink": (0.90, 0.45, 0.60),
+}
+HELDOUT_COLORS = ("pink", "teal")
+
+
+@dataclass
+class ObjectFamily:
+    name: str
+    kind: str                       # cup | mug | cylinder | box
+    size_ranges: Dict[str, Tuple[float, float]]
+    mass_range: Tuple[float, float]
+    colors: Tuple[str, ...]
+    semantic: str
+    words: Tuple[str, ...]          # words used in instructions
+
+
+FAMILIES: Dict[str, ObjectFamily] = {
+    "paper_cup": ObjectFamily("paper_cup", "cup", {"top_d": (0.070, 0.080), "bottom_d": (0.050, 0.058), "h": (0.085, 0.100)},
+                              (0.015, 0.030), ("white", "red", "blue", "green", "brown", "pink"), "cup", ("cup", "paper cup", "coffee cup")),
+    "ceramic_mug": ObjectFamily("ceramic_mug", "mug", {"d": (0.068, 0.076), "h": (0.080, 0.095)},
+                                (0.20, 0.32), ("white", "red", "blue", "black", "yellow", "teal"), "cup", ("mug", "coffee mug", "cup")),
+    "sugar_jar": ObjectFamily("sugar_jar", "cylinder", {"d": (0.055, 0.068), "h": (0.090, 0.115)},
+                              (0.12, 0.25), ("white", "yellow", "blue", "orange"), "container", ("sugar jar", "sugar container", "jar")),
+    "milk_carton": ObjectFamily("milk_carton", "box", {"x": (0.055, 0.065), "y": (0.055, 0.065), "z": (0.120, 0.150)},
+                                (0.15, 0.30), ("white", "blue", "red"), "container", ("milk carton", "milk", "carton")),
+    "tea_box": ObjectFamily("tea_box", "box", {"x": (0.060, 0.075), "y": (0.045, 0.060), "z": (0.070, 0.090)},
+                            (0.05, 0.12), ("green", "yellow", "red", "pink"), "box", ("tea box", "box of tea", "box")),
+    "small_box": ObjectFamily("small_box", "box", {"x": (0.045, 0.065), "y": (0.045, 0.065), "z": (0.040, 0.070)},
+                              (0.04, 0.10), ("orange", "blue", "green", "brown", "teal"), "box", ("small box", "box", "block")),
+}
+
+
+@dataclass
+class ObjectInstance:
+    id: str
+    family: str
+    kind: str
+    dims: Dict[str, float]
+    mass: float
+    color: str
+    rgb: Tuple[float, float, float]
+    pos: List[float]                 # [x, y, z_base] station frame; z_base = bottom of the object
+    yaw_deg: float
+    role: str = "target"             # target | distractor
+    grasp: Dict[str, float] = field(default_factory=dict)
+
+    def height(self) -> float:
+        return self.dims.get("h", self.dims.get("z", 0.0))
+
+    def footprint_radius(self) -> float:
+        if self.kind in ("cup", "mug", "cylinder"):
+            r = max(self.dims.get("top_d", 0), self.dims.get("d", 0), self.dims.get("bottom_d", 0)) / 2
+            return r + (0.03 if self.kind == "mug" else 0.0)      # mug handle
+        return 0.5 * float(np.hypot(self.dims["x"], self.dims["y"]))
+
+    def to_dict(self):
+        return asdict(self)
+
+
+def grasp_spec(kind: str, dims: Dict[str, float]) -> Dict[str, float]:
+    """Top-down grasp: fingers close across the narrowest horizontal width, pads at `z` above the base."""
+    if kind == "cup":
+        h = dims["h"]; z = 0.62 * h                                   # upper-middle of a tapered cup
+        width = dims["bottom_d"] + (dims["top_d"] - dims["bottom_d"]) * (z / h)
+        return {"width": width, "z": z, "approach": "top", "axis_yaw_free": 1.0}
+    if kind in ("mug", "cylinder"):
+        h = dims["h"]
+        return {"width": dims["d"], "z": max(0.035, 0.55 * h), "approach": "top", "axis_yaw_free": 1.0}
+    # box: close across the shorter of x/y (in the object frame)
+    w, axis = (dims["x"], 0.0) if dims["x"] <= dims["y"] else (dims["y"], 90.0)
+    return {"width": w, "z": max(0.025, min(0.06, 0.6 * dims["z"])), "approach": "top", "axis_yaw_deg": axis, "axis_yaw_free": 0.0}
+
+
+def sample_instance(rng: np.random.Generator, family: str, oid: str, allow_colors=None, scale=(1.0, 1.0)) -> ObjectInstance:
+    f = FAMILIES[family]
+    s = float(rng.uniform(*scale))
+    dims = {k: float(rng.uniform(lo, hi)) * s for k, (lo, hi) in f.size_ranges.items()}
+    if f.kind == "cup":
+        dims["bottom_d"] = min(dims["bottom_d"], dims["top_d"] - 0.008)
+    cols = [c for c in f.colors if allow_colors is None or c in allow_colors] or list(f.colors)
+    color = str(rng.choice(cols))
+    g = grasp_spec(f.kind, dims)
+    if g["width"] > GRIPPER_MAX_OPEN_M - 0.012:          # keep >= 12 mm clearance when opening around it
+        k = (GRIPPER_MAX_OPEN_M - 0.012) / g["width"]
+        dims = {kk: v * k for kk, v in dims.items()}
+        g = grasp_spec(f.kind, dims)
+    return ObjectInstance(id=oid, family=family, kind=f.kind, dims=dims, mass=float(rng.uniform(*f.mass_range)), color=color,
+                          rgb=PALETTE[color], pos=[0.0, 0.0, 0.0], yaw_deg=0.0, grasp=g)

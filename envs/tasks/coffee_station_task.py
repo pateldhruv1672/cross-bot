@@ -1,0 +1,237 @@
+"""Isaac Sim task layer for the bimanual xArm-7 coffee-station data generation.
+
+Builds on the shared pieces and does not modify them:
+  * scene.py (work cell, arms, wrist stands) and setup.json      -- xArm twin core
+  * tools/envs/coffee_station.py (articulated Magnifica, TARION stand) -- coffee_env workstream
+and adds what episodes need: procedural task objects (cups, mugs, jars, cartons, boxes), tray / mat / counter-spot
+fixtures, physics materials (finger pads, objects), per-episode appearance randomization (lights, table colour, camera
+jitter) and ground-truth readers (object poses, button travel, finger contacts).
+
+Station frame = scene.py frame (origin on the floor under the table centre, +y to the arm bases, z up). Everything lives
+under /World; per-episode objects under /World/Task so a reset deletes one subtree.
+"""
+from __future__ import annotations
+import math, sys
+from pathlib import Path
+from typing import Dict, List, Optional
+import numpy as np
+from pxr import Gf, Sdf, Usd, UsdGeom, UsdLux, UsdPhysics, UsdShade, PhysxSchema
+
+ROOT = Path(__file__).resolve().parents[2]
+for p in (ROOT, ROOT / "tools" / "envs"):
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+import scene                                   # noqa: E402  (xArm twin core)
+import coffee_station as cs                    # noqa: E402  (coffee_env workstream)
+import build_coffee_lab as bcl                 # noqa: E402
+
+MACHINE_PATH = "/World/Magnifica"
+TASK_PATH = "/World/Task"
+TABLE_COLORS = {"maple": (0.62, 0.45, 0.27), "oak": (0.55, 0.40, 0.24), "walnut": (0.30, 0.19, 0.11),
+                "white_laminate": (0.85, 0.85, 0.83), "grey_laminate": (0.45, 0.46, 0.47)}
+
+
+def _quat_yaw(deg):
+    h = math.radians(deg) / 2
+    return Gf.Quatd(math.cos(h), 0, 0, math.sin(h))
+
+
+def _set_pose(prim, pos, yaw_deg=0.0):
+    xf = UsdGeom.Xformable(prim); xf.ClearXformOpOrder()
+    xf.AddTranslateOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Vec3d(*map(float, pos)))
+    xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(_quat_yaw(yaw_deg))
+
+
+def physics_material(stage, path, static, dynamic, restitution=0.0, combine="max"):
+    mat = UsdShade.Material.Define(stage, path)
+    api = UsdPhysics.MaterialAPI.Apply(mat.GetPrim())
+    api.CreateStaticFrictionAttr(static); api.CreateDynamicFrictionAttr(dynamic); api.CreateRestitutionAttr(restitution)
+    px = PhysxSchema.PhysxMaterialAPI.Apply(mat.GetPrim())
+    px.CreateFrictionCombineModeAttr(combine); px.CreateRestitutionCombineModeAttr("min")
+    return mat
+
+
+def bind_physics_material(prim, mat):
+    UsdShade.MaterialBindingAPI.Apply(prim).Bind(mat, UsdShade.Tokens.weakerThanDescendants, "physics")
+
+
+def _visual_material(stage, path, rgb, rough=0.5, metal=0.0):
+    mat = UsdShade.Material.Define(stage, path)
+    sh = UsdShade.Shader.Define(stage, path + "/Shader"); sh.CreateIdAttr("UsdPreviewSurface")
+    sh.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(*map(float, rgb)))
+    sh.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(float(rough))
+    sh.CreateInput("metallic", Sdf.ValueTypeNames.Float).Set(float(metal))
+    mat.CreateSurfaceOutput().ConnectToSource(sh.ConnectableAPI(), "surface")
+    return mat
+
+
+def _frustum_mesh(stage, path, r_bot, r_top, h, n=32, open_top=True, wall=0.003):
+    """Tapered cup: outer wall + inner wall + rim + bottom (visual). Points in the object frame, base at z=0."""
+    pts, faces, counts = [], [], []
+    ang = np.linspace(0, 2 * np.pi, n, endpoint=False)
+    def ring(r, z): return [(r * math.cos(a), r * math.sin(a), z) for a in ang]
+    rings = [ring(r_bot, 0.0), ring(r_top, h)]
+    if open_top:
+        rings += [ring(r_top - wall, h), ring(r_bot - wall, wall)]
+    for rg in rings: pts += rg
+    nr = len(rings)
+    for k in range(nr - 1):
+        for i in range(n):
+            j = (i + 1) % n
+            faces += [k * n + i, k * n + j, (k + 1) * n + j, (k + 1) * n + i]; counts.append(4)
+    c0 = len(pts); pts.append((0, 0, 0.0)); faces_b = []
+    for i in range(n):
+        j = (i + 1) % n; faces += [c0, (i + 0) % n, j][::-1]; counts.append(3)
+    last = (nr - 1) * n; c1 = len(pts); pts.append((0, 0, wall if open_top else h))
+    for i in range(n):
+        j = (i + 1) % n; faces += [c1, last + i, last + j] if open_top else [c1, n + i, n + j]; counts.append(3)
+    m = UsdGeom.Mesh.Define(stage, path)
+    m.CreatePointsAttr([Gf.Vec3f(*p) for p in pts]); m.CreateFaceVertexIndicesAttr(faces); m.CreateFaceVertexCountsAttr(counts)
+    m.CreateDoubleSidedAttr(True)
+    return m
+
+
+def _collider(prim, approx="convexHull"):
+    UsdPhysics.CollisionAPI.Apply(prim)
+    if prim.IsA(UsdGeom.Mesh):
+        UsdPhysics.MeshCollisionAPI.Apply(prim).CreateApproximationAttr(approx)
+
+
+class CoffeeStationTask:
+    """Owns the station stage. Call build() once, then reset(scene_dict) before each episode (timeline stopped)."""
+
+    def __init__(self, stage):
+        self.stage = stage
+        self.arms: Dict[str, str] = {}
+        self.geo = None
+
+    # ------------------------------------------------------------------ static scene
+    def build(self, geo: Dict):
+        st = self.stage; self.geo = geo
+        self.arms = scene.build(st); scene.add_wrist_hardware(st)
+        mats = {k: bcl._material(st, k, c, 0.4) for k, c in (("silver", (0.74, 0.75, 0.77)), ("black", (0.03, 0.03, 0.035)),
+                                                             ("darkgrey", (0.16, 0.16, 0.17)), ("stand", (0.05, 0.05, 0.055)))}
+        m = geo["machine"]; top = geo["top"]
+        holder = UsdGeom.Xform.Define(st, MACHINE_PATH)
+        asset_yaw = float(m["facing"]) - (-90.0)          # stand-in front faces local -y (front_yaw -90 in layout.yaml)
+        bcl._xf(holder, (m["pos"][0], m["pos"][1], top), asset_yaw)
+        cs.build_magnifica(st, MACHINE_PATH + "/asset", mats, articulated=True)
+        self.stand = cs.build_stand(st, "/World/BirdEyeStand", scene.SETUP, mats)
+        # physics materials: grippy finger pads, ordinary objects, table
+        self.mat_finger = physics_material(st, "/World/PhysicsMaterials/finger", 1.2, 1.0)
+        self.mat_object = physics_material(st, "/World/PhysicsMaterials/object", 0.8, 0.7, combine="average")
+        self.mat_table = physics_material(st, "/World/PhysicsMaterials/table", 0.6, 0.5, combine="average")
+        bind_physics_material(st.GetPrimAtPath("/World/Table"), self.mat_table)
+        self.finger_prims = []
+        for side, path in self.arms.items():
+            for prim in Usd.PrimRange(st.GetPrimAtPath(path)):
+                n = prim.GetName().lower()
+                if ("finger" in n or "knuckle" in n) and prim.HasAPI(UsdPhysics.RigidBodyAPI):
+                    bind_physics_material(prim, self.mat_finger); self.finger_prims.append(prim.GetPath().pathString)
+        UsdGeom.Xform.Define(st, TASK_PATH)
+        return self.arms
+
+    # ------------------------------------------------------------------ per-episode content
+    def clear(self):
+        if self.stage.GetPrimAtPath(TASK_PATH):
+            self.stage.RemovePrim(TASK_PATH)
+        UsdGeom.Xform.Define(self.stage, TASK_PATH)
+
+    def _fixture_box(self, path, size, pos, yaw, rgb, collide=True):
+        cube = UsdGeom.Cube.Define(self.stage, path); cube.CreateSizeAttr(1.0)
+        _set_pose(cube.GetPrim(), pos, yaw)
+        UsdGeom.Xformable(cube).AddScaleOp().Set(Gf.Vec3f(*map(float, size)))
+        cube.CreateDisplayColorAttr([Gf.Vec3f(*map(float, rgb))])
+        if collide:
+            _collider(cube.GetPrim()); bind_physics_material(cube.GetPrim(), self.mat_table)
+        return cube
+
+    def add_fixtures(self, sc: Dict):
+        fx = sc["fixtures"]; st = self.stage
+        if "tray" in fx:
+            t = fx["tray"]; L, W, H = t["size"]; root = TASK_PATH + "/tray"
+            UsdGeom.Xform.Define(st, root); _set_pose(st.GetPrimAtPath(root), t["pos"], t["yaw_deg"])
+            wood = (0.55, 0.38, 0.22)
+            self._fixture_box(root + "/base", (L, W, 0.008), (0, 0, 0.004), 0, wood)
+            for k, (cx, cy, sx, sy) in enumerate([(0, W / 2 - 0.006, L, 0.012), (0, -W / 2 + 0.006, L, 0.012), (L / 2 - 0.006, 0, 0.012, W), (-L / 2 + 0.006, 0, 0.012, W)]):
+                self._fixture_box(root + f"/rim_{k}", (sx, sy, H), (cx, cy, H / 2), 0, wood)
+            UsdPhysics.CollisionAPI.Apply(st.GetPrimAtPath(root + "/base").GetPrim())
+        if "mat" in fx:
+            mt = fx["mat"]; s = mt["size"]
+            self._fixture_box(TASK_PATH + "/mat", s, (mt["pos"][0], mt["pos"][1], mt["pos"][2] + s[2] / 2), mt["yaw_deg"], mt["rgb"])
+        if "spot" in fx:
+            sp = fx["spot"]
+            c = UsdGeom.Cylinder.Define(st, TASK_PATH + "/spot"); c.CreateRadiusAttr(sp["radius"]); c.CreateHeightAttr(0.001); c.CreateAxisAttr("Z")
+            _set_pose(c.GetPrim(), (sp["pos"][0], sp["pos"][1], sp["pos"][2] + 0.0006)); c.CreateDisplayColorAttr([Gf.Vec3f(0.92, 0.92, 0.9)])
+
+    def add_object(self, o: Dict) -> str:
+        st = self.stage; path = f"{TASK_PATH}/{o['id']}"
+        root = UsdGeom.Xform.Define(st, path); _set_pose(root.GetPrim(), o["pos"], o["yaw_deg"])
+        prim = root.GetPrim()
+        UsdPhysics.RigidBodyAPI.Apply(prim)
+        PhysxSchema.PhysxRigidBodyAPI.Apply(prim).CreateSolverPositionIterationCountAttr(16)
+        UsdPhysics.MassAPI.Apply(prim).CreateMassAttr(float(o["mass"]))
+        vis = _visual_material(st, path + "/Looks/mat", o["rgb"], rough=0.35 if o["kind"] == "mug" else 0.6)
+        d = o["dims"]; k = o["kind"]
+        if k == "cup":
+            v = _frustum_mesh(st, path + "/visual", d["bottom_d"] / 2, d["top_d"] / 2, d["h"])
+            c = _frustum_mesh(st, path + "/collider", d["bottom_d"] / 2, d["top_d"] / 2, d["h"], n=24, open_top=False)
+        elif k in ("mug", "cylinder"):
+            v = _frustum_mesh(st, path + "/visual", d["d"] / 2, d["d"] / 2, d["h"], open_top=(k == "mug"))
+            c = _frustum_mesh(st, path + "/collider", d["d"] / 2, d["d"] / 2, d["h"], n=24, open_top=False)
+            if k == "mug":   # handle: visual + its own box collider, on local +x
+                hb = UsdGeom.Cube.Define(st, path + "/handle"); hb.CreateSizeAttr(1.0)
+                UsdGeom.XformCommonAPI(hb).SetTranslate(Gf.Vec3d(d["d"] / 2 + 0.012, 0, d["h"] * 0.55))
+                UsdGeom.XformCommonAPI(hb).SetScale(Gf.Vec3f(0.024, 0.010, d["h"] * 0.55))
+                UsdShade.MaterialBindingAPI.Apply(hb.GetPrim()).Bind(vis); _collider(hb.GetPrim())
+            else:            # jar lid
+                lid = UsdGeom.Cylinder.Define(st, path + "/lid"); lid.CreateRadiusAttr(d["d"] / 2 + 0.002); lid.CreateHeightAttr(0.012); lid.CreateAxisAttr("Z")
+                UsdGeom.XformCommonAPI(lid).SetTranslate(Gf.Vec3d(0, 0, d["h"] - 0.006)); lid.CreateDisplayColorAttr([Gf.Vec3f(0.85, 0.85, 0.85)])
+        else:
+            v = UsdGeom.Cube.Define(st, path + "/visual"); v.CreateSizeAttr(1.0)
+            UsdGeom.XformCommonAPI(v).SetTranslate(Gf.Vec3d(0, 0, d["z"] / 2)); UsdGeom.XformCommonAPI(v).SetScale(Gf.Vec3f(d["x"], d["y"], d["z"]))
+            c = None; _collider(v.GetPrim())
+        UsdShade.MaterialBindingAPI.Apply(v.GetPrim()).Bind(vis)
+        if c is not None:
+            UsdGeom.Imageable(c).MakeInvisible(); _collider(c.GetPrim(), "convexHull")
+        bind_physics_material(prim, self.mat_object)
+        prim.SetCustomDataByKey("crossbot:semantic", o["family"]); prim.SetCustomDataByKey("crossbot:role", o["role"])
+        return path
+
+    def apply_appearance(self, sc: Dict, rig_paths: Dict[str, str], rig_nominal: Dict[str, tuple]):
+        st = self.stage; L = sc["lighting"]
+        dome = UsdLux.DomeLight(st.GetPrimAtPath("/World/Dome")); key = UsdLux.DistantLight(st.GetPrimAtPath("/World/Key"))
+        dome.GetIntensityAttr().Set(float(scene.SETUP.get("lighting", {}).get("dome", 450)) * L["scale"])
+        key.GetIntensityAttr().Set(float(scene.SETUP.get("lighting", {}).get("key", 1200)) * L["scale"])
+        for lt in (dome, key):
+            lt.CreateEnableColorTemperatureAttr(True); lt.CreateColorTemperatureAttr(float(L["temp_k"]))
+        UsdGeom.XformCommonAPI(key).SetRotate(Gf.Vec3f(-35, 15, float(L["yaw_deg"])))
+        top = UsdGeom.Gprim(st.GetPrimAtPath("/World/Table/Top"))
+        top.GetDisplayColorAttr().Set([Gf.Vec3f(*TABLE_COLORS[sc["table_texture"]])])
+        for name, path in rig_paths.items():          # camera-pose jitter within calibration tolerance
+            pos, q = rig_nominal[name]; j = sc["camera_jitter"][name]
+            r = Gf.Rotation(Gf.Vec3d(1, 0, 0), j["rot_deg"][0]) * Gf.Rotation(Gf.Vec3d(0, 1, 0), j["rot_deg"][1]) * Gf.Rotation(Gf.Vec3d(0, 0, 1), j["rot_deg"][2])
+            qn = Gf.Quatd(float(q[0]), Gf.Vec3d(*map(float, q[1:])))
+            qj = (qn * r.GetQuat()).GetNormalized()
+            xf = UsdGeom.Xformable(st.GetPrimAtPath(path)); xf.ClearXformOpOrder()
+            xf.AddTranslateOp().Set(Gf.Vec3d(*[float(a) + float(b) for a, b in zip(pos, j["pos"])]))
+            xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(qj)
+
+    def reset(self, sc: Dict, rig_paths=None, rig_nominal=None) -> List[str]:
+        self.clear(); self.add_fixtures(sc)
+        paths = [self.add_object(o) for o in sc["objects"]]
+        if rig_paths:
+            self.apply_appearance(sc, rig_paths, rig_nominal)
+        return paths
+
+    # ------------------------------------------------------------------ ground truth readers (timeline playing)
+    def button_travel(self) -> Dict[str, float]:
+        """Press depth per button in metres (>= 0) from the coffee_env helper."""
+        return {lab: max(0.0, -dz) for lab, (dz, _) in cs.button_states(self.stage, MACHINE_PATH + "/asset").items()}
+
+    @staticmethod
+    def body_pose(path: str):
+        from omni.physx import get_physx_interface
+        t = get_physx_interface().get_rigidbody_transformation(path)
+        x, y, z, w = t["rotation"]
+        return {"pos": [float(v) for v in t["position"]], "quat": [float(w), float(x), float(y), float(z)]}

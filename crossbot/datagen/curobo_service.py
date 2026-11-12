@@ -1,0 +1,224 @@
+"""cuRobo motion-planning service for the bimanual xArm-7 station (runs in the isolated cuRobo env, ~/Dhruv/envs/curobo).
+
+One cuRobo MotionPlanner (configs/curobo/xarm7_gripper_planning.yml: one xArm-7 + gripper, 119 fitted spheres) serves
+both arms: every request names the arm, and the world (station-frame obstacles + the OTHER arm's collision spheres at its
+current joints) is transformed into that arm's base frame (bases from setup.json) before planning. Planning one arm at a
+time with the other arm as an obstacle matches how the experts run (handovers are sequential).
+
+Protocol: multiprocessing.connection over TCP 127.0.0.1:<port> with an authkey; requests are dicts {"op": ..., ...}
+containing only lists / floats / str, replies the same. Ops: ping, fk, spheres, ik, plan_pose, plan_grasp, plan_waypoints.
+
+    ~/Dhruv/envs/curobo/bin/python -m crossbot.datagen.curobo_service --port 18733      (inside a memory cap)
+"""
+from __future__ import annotations
+import argparse, json, math, os, time, traceback
+from multiprocessing.connection import Listener
+from pathlib import Path
+from typing import Dict, List, Optional
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[2]
+CFG = ROOT / "configs/curobo/xarm7_gripper_planning.yml"
+AUTH = b"crossbot-datagen"
+PAD = 0.005          # world-obstacle inflation per side (m): covers the <= 3 mm sphere-fit gaps plus margin
+
+
+def qmul(a, b):
+    w1, x1, y1, z1 = a; w2, x2, y2, z2 = b
+    return np.array([w1*w2-x1*x2-y1*y2-z1*z2, w1*x2+x1*w2+y1*z2-z1*y2, w1*y2-x1*z2+y1*w2+z1*x2, w1*z2+x1*y2-y1*x2+z1*w2])
+
+
+def quat_to_R(q):
+    w, x, y, z = q
+    return np.array([[1-2*(y*y+z*z), 2*(x*y-z*w), 2*(x*z+y*w)], [2*(x*y+z*w), 1-2*(x*x+z*z), 2*(y*z-x*w)], [2*(x*z-y*w), 2*(y*z+x*w), 1-2*(x*x+y*y)]])
+
+
+def R_to_quat(R):
+    t = np.trace(R)
+    if t > 0:
+        s = math.sqrt(t + 1) * 2; return np.array([s / 4, (R[2, 1] - R[1, 2]) / s, (R[0, 2] - R[2, 0]) / s, (R[1, 0] - R[0, 1]) / s])
+    i = int(np.argmax(np.diag(R))); j, k = (i + 1) % 3, (i + 2) % 3
+    s = math.sqrt(1 + R[i, i] - R[j, j] - R[k, k]) * 2
+    q = [0.0] * 4; q[0] = (R[k, j] - R[j, k]) / s; q[1 + i] = s / 4; q[1 + j] = (R[j, i] + R[i, j]) / s; q[1 + k] = (R[k, i] + R[i, k]) / s
+    return np.array(q)
+
+
+def T_from(pos, quat):
+    T = np.eye(4); T[:3, :3] = quat_to_R(quat); T[:3, 3] = pos; return T
+
+
+def arm_bases(setup: Dict) -> Dict[str, np.ndarray]:
+    top = float(setup["table"]["top_height"]); out = {}
+    for s, a in setup["arms"].items():
+        yaw = math.radians(float(a["yaw_deg"]))
+        out[s] = T_from([a["base_xy"][0], a["base_xy"][1], top + float(a.get("pedestal_height", 0.0))], [math.cos(yaw / 2), 0, 0, math.sin(yaw / 2)])
+    return out
+
+
+class PlannerService:
+    def __init__(self, interpolation_dt: float = 1.0 / 60.0, self_collision_check: bool = True):
+        import torch
+        from curobo.motion_planner import MotionPlanner, MotionPlannerCfg
+        from curobo.types import JointState
+        self.torch, self.JointState = torch, JointState
+        setup = json.loads((ROOT / "setup.json").read_text())
+        self.base = arm_bases(setup); self.base_inv = {s: np.linalg.inv(T) for s, T in self.base.items()}
+        empty = {"cuboid": {"_dummy": {"dims": [0.01, 0.01, 0.01], "pose": [5.0, 5.0, -5.0, 1, 0, 0, 0]}}}
+        cfg = MotionPlannerCfg.create(robot=str(CFG), scene_model=empty, collision_cache={"cuboid": 160, "mesh": 4}, self_collision_check=self_collision_check,
+                                      max_goalset=16, interpolation_dt=interpolation_dt, graph_planner_algorithm="rrt",
+                                      position_tolerance=0.004, orientation_tolerance=0.03)
+        self.mp = MotionPlanner(cfg)
+        t = time.time(); self.mp.warmup(enable_graph=True, num_warmup_iterations=3); self.warmup_s = time.time() - t
+        # link_base is bolted to the table top: its fitted spheres (+ the 6 mm buffer) always touch the table slab, which
+        # would make every start state "in collision". It never moves, so drop it from world collision (self-collision
+        # with the rest of the arm is unaffected).
+        self.mp.disable_link_collision(["link_base"])
+        self.joint_names = list(self.mp.joint_names)
+        self.dof = len(self.joint_names)
+
+    # ---------------------------------------------------------------- helpers
+    def _js(self, q7):
+        q = self.torch.zeros(1, self.dof, device="cuda"); q[0, :7] = self.torch.tensor(q7[:7], dtype=self.torch.float32)
+        return self.JointState.from_position(q, joint_names=self.joint_names)
+
+    def _fk(self, q7):
+        st = self.mp.compute_kinematics(self._js(q7))
+        p = st.tool_poses.get_link_pose("link_tcp")
+        sph = st.robot_spheres.reshape(-1, 4).cpu().numpy() if getattr(st, "robot_spheres", None) is not None else np.zeros((0, 4))
+        return p.position.reshape(3).cpu().numpy(), p.quaternion.reshape(4).cpu().numpy(), sph
+
+    def fk(self, side, q):
+        p, qu, _ = self._fk(q); T = self.base[side] @ T_from(p, qu)
+        return {"pos": T[:3, 3].tolist(), "quat": R_to_quat(T[:3, :3]).tolist()}
+
+    def spheres(self, side, q):
+        _, _, sph = self._fk(q); sph = sph[sph[:, 3] > 0]
+        w = (self.base[side][:3, :3] @ sph[:, :3].T).T + self.base[side][:3, 3]
+        return np.c_[w, sph[:, 3]].tolist()
+
+    def _scene(self, side, obstacles: List[Dict], other_spheres: Optional[List] = None):
+        """World-frame cuboids + other-arm spheres -> SceneCfg in `side`'s base frame."""
+        from curobo._src.geom.types import Cuboid, SceneCfg
+        Tb = self.base_inv[side]; cub = []
+        for o in obstacles:
+            T = Tb @ T_from(o["pos"], o.get("quat", [1, 0, 0, 0]))
+            cub.append(Cuboid(name=o["name"], dims=[float(v) + 2 * PAD * float(o.get("pad_scale", 1.0)) for v in o["dims"]], pose=T[:3, 3].tolist() + R_to_quat(T[:3, :3]).tolist()))
+        for i, (x, y, z, r) in enumerate(other_spheres or []):
+            p = (Tb @ np.array([x, y, z, 1.0]))[:3]
+            s = 1.6 * r                                   # cube between inscribed (2r/sqrt3) and circumscribed (2r): covers the sphere core
+            cub.append(Cuboid(name=f"other_arm_{i}", dims=[s, s, s], pose=p.tolist() + [1, 0, 0, 0]))
+        if not cub:
+            cub.append(Cuboid(name="_dummy", dims=[0.01] * 3, pose=[5, 5, -5, 1, 0, 0, 0]))
+        return SceneCfg(cuboid=cub)
+
+    def _goal(self, side, poses):
+        from curobo.types import GoalToolPose
+        P = []; Q = []
+        for pz in poses:
+            T = self.base_inv[side] @ T_from(pz["pos"], pz["quat"]); P.append(T[:3, 3]); Q.append(R_to_quat(T[:3, :3]))
+        n = len(P)
+        pos = self.torch.tensor(np.array(P), dtype=self.torch.float32, device="cuda").reshape(1, 1, 1, n, 3)
+        quat = self.torch.tensor(np.array(Q), dtype=self.torch.float32, device="cuda").reshape(1, 1, 1, n, 4)
+        return GoalToolPose(tool_frames=self.mp.tool_frames, position=pos, quaternion=quat)
+
+    def _traj(self, traj, last=None):
+        if traj is None:
+            return None
+        pos = traj.position
+        while pos.ndim > 2:
+            pos = pos[0]
+        n = int(last.reshape(-1)[0].item()) if last is not None else pos.shape[0]
+        n = n if n > 0 else pos.shape[0]
+        dt = float(traj.dt.reshape(-1)[0].item()) if getattr(traj, "dt", None) is not None else 1 / 60
+        return {"dt": dt, "q": pos[:n, :7].cpu().numpy().round(6).tolist()}
+
+    def _prep(self, side, obstacles, other_spheres, attach: Optional[Dict], q_start):
+        self.mp.update_world(self._scene(side, obstacles + ([attach["box"]] if attach else []), other_spheres))
+        self.mp.attachment_manager.detach() if hasattr(self.mp.attachment_manager, "detach") else None
+        if attach:     # carried object: obstacle by name -> spheres on attached_object at the current joints
+            self.mp.attachment_manager.attach_from_scene(self._js(q_start), [attach["box"]["name"]], link_name="attached_object")
+
+    # ---------------------------------------------------------------- ops
+    def plan_pose(self, side, q_start, goal, obstacles, other_spheres=None, attach=None, max_attempts=8):
+        self._prep(side, obstacles, other_spheres, attach, q_start)
+        r = self.mp.plan_pose(self._goal(side, [goal]), self._js(q_start), max_attempts=max_attempts)
+        ok = r is not None and bool(r.success.any())
+        out = {"success": ok, "status": str(getattr(r, "status", None)) if r is not None else "none"}
+        if ok:
+            out["traj"] = self._traj(r.get_interpolated_plan(), getattr(r, "path_buffer_last_tstep", None))
+        return out
+
+    def plan_waypoints(self, side, q_start, waypoints, obstacles, other_spheres=None, attach=None, disable_contact=True,
+                       path_tol=(0.01, math.radians(8)), final_tol=(0.004, math.radians(3))):
+        """Straight Cartesian segment(s) (approach / press / retreat), optionally with finger links allowed to touch."""
+        self._prep(side, obstacles, other_spheres, attach, q_start)
+        contact = list(self.mp.kinematics.config.kinematics_config.grasp_contact_link_names or [])
+        if disable_contact: self.mp.disable_link_collision(contact)
+        try:
+            r = self.mp.plan_pose_waypoints(self._goal_waypoints(side, waypoints), self._js(q_start), path_tolerance=tuple(path_tol), final_tolerance=tuple(final_tol))
+        finally:
+            if disable_contact: self.mp.enable_link_collision(contact); self.mp.disable_link_collision(["link_base"])
+        ok = r is not None and bool(r.success.any())
+        out = {"success": ok, "status": str(getattr(r, "status", None)) if r is not None else "none"}
+        if ok:
+            out["traj"] = self._traj(r.get_interpolated_plan(), getattr(r, "path_buffer_last_tstep", None))
+        return out
+
+    def _goal_waypoints(self, side, waypoints):
+        from curobo.types import GoalToolPose
+        P = []; Q = []
+        for pz in waypoints:
+            T = self.base_inv[side] @ T_from(pz["pos"], pz["quat"]); P.append(T[:3, 3]); Q.append(R_to_quat(T[:3, :3]))
+        n = len(P)
+        pos = self.torch.tensor(np.array(P), dtype=self.torch.float32, device="cuda").reshape(1, n, 1, 1, 3)
+        quat = self.torch.tensor(np.array(Q), dtype=self.torch.float32, device="cuda").reshape(1, n, 1, 1, 4)
+        return GoalToolPose(tool_frames=self.mp.tool_frames, position=pos, quaternion=quat)
+
+    def plan_grasp(self, side, q_start, grasps, obstacles, other_spheres=None, approach=0.10, lift=0.10):
+        """Goalset of top-down grasp poses -> approach (collision-free), straight insertion, straight lift."""
+        self._prep(side, obstacles, other_spheres, None, q_start)
+        r = self.mp.plan_grasp(self._goal(side, grasps), self._js(q_start), grasp_approach_offset=-abs(approach), grasp_lift_offset=-abs(lift),
+                               grasp_approach_in_tool_frame=True, grasp_lift_in_tool_frame=False, grasp_lift_axis="z")
+        ok = r.success is not None and bool(r.success.any())
+        out = {"success": ok, "status": str(getattr(r, "status", None))}
+        if ok:
+            out["approach"] = self._traj(r.approach_interpolated_trajectory, r.approach_interpolated_last_tstep)
+            out["grasp"] = self._traj(r.grasp_interpolated_trajectory, r.grasp_interpolated_last_tstep)
+            out["lift"] = self._traj(r.lift_interpolated_trajectory, r.lift_interpolated_last_tstep)
+            gi = getattr(r, "goalset_index", None)
+            out["goal_index"] = int(gi.reshape(-1)[0].item()) if gi is not None else None
+        return out
+
+    def handle(self, m):
+        op = m.pop("op")
+        if op == "ping":
+            return {"ok": True, "warmup_s": self.warmup_s, "joints": self.joint_names}
+        return getattr(self, op)(**m)
+
+
+def main():
+    ap = argparse.ArgumentParser(); ap.add_argument("--port", type=int, default=18733); a = ap.parse_args()
+    svc = PlannerService()
+    print(f"CUROBO_SERVICE_READY port={a.port} warmup={svc.warmup_s:.1f}s", flush=True)
+    with Listener(("127.0.0.1", a.port), authkey=AUTH) as lis:
+        while True:
+            conn = lis.accept()
+            try:
+                while True:
+                    try:
+                        m = conn.recv()
+                    except EOFError:
+                        break
+                    t = time.time()
+                    try:
+                        out = svc.handle(m)
+                    except Exception as e:
+                        out = {"success": False, "error": repr(e), "trace": traceback.format_exc()[-2000:]}
+                    out["_s"] = round(time.time() - t, 3)
+                    conn.send(out)
+            finally:
+                conn.close()
+
+
+if __name__ == "__main__":
+    main()

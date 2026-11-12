@@ -1,0 +1,206 @@
+"""Per-episode scene sampling for the coffee station (pure numpy; the Isaac layer applies the result).
+
+Station frame = scene.py frame: origin on the floor under the table centre, +y towards the arm bases (back edge),
+z up, metres. The coffee machine pose comes from envs/coffee_lab/layout.yaml (owned by the coffee_env workstream) and
+its features from tools/envs/coffee_station.magnifica_features, so moving the machine there moves every target here.
+"""
+from __future__ import annotations
+import json, math, sys
+from pathlib import Path
+from typing import Dict, List, Optional
+import numpy as np
+import yaml
+from . import objects as O
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def station_geometry(root: Path = ROOT) -> Dict:
+    setup = json.loads((root / "setup.json").read_text())
+    lay = yaml.safe_load((root / "envs/coffee_lab/layout.yaml").read_text())
+    sys.path.insert(0, str(root / "tools" / "envs"))
+    import coffee_station as cs                      # coffee_env agent's module: features of the Magnifica stand-in
+    top = float(setup["table"]["top_height"])
+    st = lay["xarm_station"]
+    mach = next(i for i in st["items"] if i.get("semantic") == "coffee_machine")
+    feats = cs.magnifica_features((mach["pos"][0], mach["pos"][1], top), float(mach["facing"]))
+    w, d, h = cs.MAGNIFICA["dims"]
+    tray = next((i for i in st["items"] if i.get("semantic") == "tray"), None)
+    bases = {s: [a["base_xy"][0], a["base_xy"][1]] for s, a in setup["arms"].items()}
+    return {"top": top, "table_size": setup["table"]["size"][:2], "machine": {"pos": [mach["pos"][0], mach["pos"][1]], "facing": float(mach["facing"]),
+            "dims": [w, d, h], "features": feats, "asset": mach.get("asset")}, "tray_nominal": tray["pos"] if tray else [-0.30, -0.25],
+            "arm_bases": bases, "magnifica_spec": cs.MAGNIFICA}
+
+
+def machine_footprint(geo: Dict, margin: float = 0.03):
+    """Oriented rectangle (centre, half extents, yaw) of the machine plus margin, incl. the protruding drip tray."""
+    m = geo["machine"]; w, d, _ = m["dims"]
+    prot = float(geo["magnifica_spec"]["drip_tray"]["protrude"])
+    yaw = math.radians(m["facing"])
+    f = np.array([math.cos(yaw), math.sin(yaw)])
+    c = np.array(m["pos"]) + f * prot / 2
+    return c, np.array([w / 2 + margin, d / 2 + prot / 2 + margin]), yaw
+
+
+def _in_rect(p, c, half, yaw, r=0.0):
+    """Is a disc (centre p, radius r) overlapping the machine rectangle? half = [half width (machine right), half depth (front)]."""
+    f = np.array([math.cos(yaw), math.sin(yaw)]); rt = np.array([math.cos(yaw - math.pi / 2), math.sin(yaw - math.pi / 2)])
+    d = np.asarray(p, float)[:2] - c
+    return abs(float(d @ rt)) <= half[0] + r and abs(float(d @ f)) <= half[1] + r
+
+
+WORK = {"x": (-0.42, 0.42), "y": (-0.36, 0.12)}       # reachable central band of the table (both arms), station frame
+
+
+class SceneSampler:
+    def __init__(self, cfg: Dict, geo: Optional[Dict] = None):
+        self.cfg = cfg; self.geo = geo or station_geometry(); self.R = cfg["randomization"]
+
+    def arm_a(self) -> str:
+        """Arm A = the arm whose base is nearest the machine's control panel (serving workflow)."""
+        b = self.geo["machine"]["features"]["buttons"]; c = np.mean([v[:2] for v in b.values()], axis=0)
+        return min(self.geo["arm_bases"], key=lambda s: float(np.linalg.norm(np.asarray(self.geo["arm_bases"][s]) - c)))
+
+    def _free(self, p, r, placed, extra=()):
+        if not (WORK["x"][0] + r <= p[0] <= WORK["x"][1] - r and WORK["y"][0] + r <= p[1] <= WORK["y"][1] - r):
+            return False
+        c, half, yaw = machine_footprint(self.geo)
+        if _in_rect(p, c, half, yaw, r):
+            return False
+        for q, rq in list(placed) + list(extra):
+            if np.linalg.norm(np.asarray(p[:2]) - np.asarray(q[:2])) < r + rq + 0.02:
+                return False
+        return True
+
+    def _place(self, rng, r, placed, extra=(), region=None, tries=400):
+        reg = region or WORK
+        for _ in range(tries):
+            p = np.array([rng.uniform(*reg["x"]), rng.uniform(*reg["y"])])
+            if self._free(p, r, placed, extra):
+                return p
+        return None
+
+    def sample(self, job) -> Dict:
+        """Returns a JSON-serialisable scene: objects, fixtures (tray, mat, spot), lighting, texture, camera jitter, goal."""
+        cfg, R, geo = self.cfg, self.R, self.geo
+        rng = np.random.default_rng(job.seed)
+        task = cfg["tasks"][job.task]; var = task["variants"][job.variant]
+        test = job.split == "test"
+        held_fam = set(cfg["splits"].get("heldout_object_families", []))
+        colors_ok = None if test else [c for c in O.PALETTE if c not in O.HELDOUT_COLORS]
+        top = geo["top"]; feats = geo["machine"]["features"]
+        placed: List = []; out = {"job": job.to_dict(), "top": top, "machine": geo["machine"], "objects": [], "fixtures": {}}
+        # fixtures --------------------------------------------------------------------------------
+        tn = np.array(geo["tray_nominal"], float) + rng.uniform(-1, 1, 2) * R["tray_xy_jitter_m"]
+        tray = {"pos": [float(tn[0]), float(tn[1]), top], "size": [0.40, 0.28, 0.018], "yaw_deg": float(rng.uniform(-10, 10))}
+        out["fixtures"]["tray"] = tray; placed.append((tn, 0.22))
+        # handover spot between the arms (serving workflow): coaster-sized marker, reachable by both arms
+        hs = None
+        for _ in range(200):
+            c = np.array([rng.uniform(-0.12, 0.12), rng.uniform(-0.22, -0.02)])
+            if self._free(c, 0.06, placed):
+                hs = c; break
+        if hs is not None:
+            out["fixtures"]["handover_spot"] = {"pos": [float(hs[0]), float(hs[1]), top], "radius": 0.055}
+            placed.append((hs, 0.06))
+        mat_p = self._place(rng, 0.10, placed)
+        mat_col = str(rng.choice([c for c in ("green", "blue", "red", "black", "brown") if colors_ok is None or c in colors_ok]))
+        if mat_p is not None:
+            out["fixtures"]["mat"] = {"pos": [float(mat_p[0]), float(mat_p[1]), top], "size": [0.18, 0.18, 0.004], "color": mat_col,
+                                      "rgb": O.PALETTE[mat_col], "yaw_deg": float(rng.uniform(-30, 30))}
+            placed.append((mat_p, 0.12))
+        # target object ---------------------------------------------------------------------------
+        fams = [f for f in task.get("objects", []) if (test or f not in held_fam)]
+        target = None
+        if job.task != "press_button" or var.get("needs_cup_under_spout"):
+            fam = str(rng.choice(fams)) if fams else "paper_cup"
+            if job.task == "press_button":
+                fam = str(rng.choice(["paper_cup", "ceramic_mug"]))
+            target = O.sample_instance(rng, fam, "target", allow_colors=colors_ok, scale=R["object_scale"])
+            target.yaw_deg = float(rng.uniform(*R["object_yaw_deg"]))
+        frm = var.get("from", "table"); goal = None
+        spout = np.array(feats["cup_place"][:2]); spout_z = float(feats["cup_place"][2])
+        if target is not None:
+            r = target.footprint_radius()
+            if job.task == "press_button" or frm == "under_spout":
+                p = spout + rng.uniform(-0.008, 0.008, 2); z = spout_z
+            elif frm == "tray":
+                p = tn + rng.uniform(-0.08, 0.08, 2) * np.array([1, 0.6]); z = top + tray["size"][2]
+            elif frm == "handover_spot" and hs is not None:
+                p = hs + rng.uniform(-0.012, 0.012, 2); z = top
+            elif frm == "table_far_side":
+                # handover: start on the side whose arm will NOT do the placing (right side of the table)
+                p = self._place(rng, r, placed, region={"x": (0.18, 0.40), "y": (-0.34, 0.05)}); z = top
+            else:
+                p = self._place(rng, r, placed); z = top
+            if p is None:
+                return {"error": "could not place target", **out}
+            target.pos = [float(p[0]), float(p[1]), float(z)]
+            placed.append((p, r)); out["objects"].append(target.to_dict())
+            to = var.get("to")
+            if to == "handover_spot" and hs is not None:
+                goal = {"type": "place", "xy": hs.tolist(), "z_base": top}
+            elif to == "under_spout":
+                goal = {"type": "place", "xy": spout.tolist(), "z_base": spout_z}
+            elif to == "tray":
+                gp = tn + rng.uniform(-0.06, 0.06, 2) * np.array([1, 0.5]); goal = {"type": "place", "xy": gp.tolist(), "z_base": top + tray["size"][2]}
+            elif to == "mat" and "mat" in out["fixtures"]:
+                goal = {"type": "place", "xy": out["fixtures"]["mat"]["pos"][:2], "z_base": top + 0.004}
+            elif to == "counter_spot":
+                sp = self._place(rng, r + 0.02, placed)
+                if sp is None: return {"error": "no counter spot", **out}
+                out["fixtures"]["spot"] = {"pos": [float(sp[0]), float(sp[1]), top], "radius": 0.05}
+                goal = {"type": "place", "xy": sp.tolist(), "z_base": top}
+            elif to == "beside_machine":
+                # next to the machine on the table-centre side, level with or just in front of its front face
+                m = geo["machine"]; yaw = math.radians(m["facing"])
+                rt = np.array([math.cos(yaw - math.pi / 2), math.sin(yaw - math.pi / 2)]); fwd = np.array([math.cos(yaw), math.sin(yaw)])
+                side = 1 if abs((np.array(m["pos"]) + rt * 0.3)[0]) < abs((np.array(m["pos"]) - rt * 0.3)[0]) else -1   # towards x = 0
+                gp = np.array(m["pos"]) + rt * side * (m["dims"][0] / 2 + r + 0.05) + fwd * (m["dims"][1] / 2 + rng.uniform(-0.12, 0.04))
+                if any(np.linalg.norm(gp - np.asarray(q[:2])) < r + rq + 0.02 for q, rq in placed):
+                    return {"error": "beside_machine goal occupied", **out}
+                goal = {"type": "place", "xy": gp.tolist(), "z_base": top, "side": int(side)}
+        if job.task == "press_button":
+            goal = {"type": "press", "button": job.variant, "pos": feats["buttons"][job.variant], "expect": var.get("expect", {}),
+                    "machine_state": var.get("machine_state", {})}
+        if goal is None:
+            return {"error": f"no goal for {job.task}/{job.variant}", **out}
+        goal["bimanual"] = var.get("bimanual")
+        if var.get("chain"):
+            goal["chain"] = list(var["chain"]); goal["spout"] = {"xy": spout.tolist(), "z_base": spout_z}
+            goal["button"] = {"name": "one_cup", "pos": feats["buttons"]["one_cup"]}
+        role = var.get("arm", task.get("arm", "auto"))
+        a_arm = self.arm_a()
+        goal["arm_role"] = role
+        goal["arm"] = a_arm if role == "A" else ({"left": "right", "right": "left"}[a_arm] if role == "B" else None)
+        out["goal"] = goal
+        # distractors -------------------------------------------------------------------------------
+        nd = int(rng.integers(R["distractors"][0], R["distractors"][1] + 1))
+        dfams = [f for f in O.FAMILIES if (test or f not in held_fam)]
+        gxy = np.array(goal.get("xy", goal.get("pos", [9, 9])[:2]))
+        for k in range(nd):
+            d = O.sample_instance(rng, str(rng.choice(dfams)), f"distractor_{k}", allow_colors=colors_ok, scale=R["object_scale"])
+            p = self._place(rng, d.footprint_radius(), placed, extra=[(gxy, 0.07)])
+            if p is None: continue
+            d.pos = [float(p[0]), float(p[1]), top]; d.yaw_deg = float(rng.uniform(-180, 180)); d.role = "distractor"
+            placed.append((p, d.footprint_radius())); out["objects"].append(d.to_dict())
+        # appearance ----------------------------------------------------------------------------------
+        out["lighting"] = {"scale": float(rng.uniform(*R["light_intensity_scale"])), "yaw_deg": float(rng.uniform(*R["light_yaw_deg"])),
+                           "temp_k": float(rng.uniform(*R["light_color_temp_k"]))}
+        out["table_texture"] = str(rng.choice(R["table_texture"]))
+        cj = R["camera_jitter"]
+        out["camera_jitter"] = {c: {"pos": (rng.normal(0, 1, 3) * cj[("bird" if c == "bird_eye" else "wrist") + "_pos_m"] / math.sqrt(3)).tolist(),
+                                    "rot_deg": (rng.normal(0, 1, 3) * cj[("bird" if c == "bird_eye" else "wrist") + "_rot_deg"] / math.sqrt(3)).tolist()}
+                                for c in ("left_wrist", "right_wrist", "bird_eye")}
+        # instruction ---------------------------------------------------------------------------------
+        tmpl = list(task["instructions"][job.variant])
+        if test:
+            text = tmpl[-1]
+        else:
+            text = tmpl[int(rng.integers(0, max(1, len(tmpl) - 1)))] if len(tmpl) > 1 else tmpl[0]
+        fam = O.FAMILIES.get(out["objects"][0]["family"]) if out["objects"] else None
+        word = str(rng.choice(fam.words)) if fam else "cup"
+        col = out["objects"][0]["color"] if out["objects"] else ""
+        out["instruction"] = text.format(object=word, color=col, mat_color=out["fixtures"].get("mat", {}).get("color", ""))
+        out["instruction_template"] = text
+        return out
