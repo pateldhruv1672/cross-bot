@@ -1,0 +1,276 @@
+{
+  "synthetic": true,
+  "motion_executed": false,
+  "isaac": false,
+  "service": "in-process PlannerService + curobo_depth.install",
+  "bases_world": {
+    "left": [
+      -0.45,
+      0.387,
+      0.9
+    ],
+    "right": [
+      0.45,
+      0.387,
+      0.9
+    ]
+  },
+  "table_top_z": 0.9,
+  "planner_ready_s": 17.5,
+  "world": {
+    "id": "gpu_check_1794486997731108685",
+    "source": "depth_tsdf_esdf",
+    "n_frames": 1,
+    "stamp": 1.0,
+    "oldest_stamp": 1.0,
+    "clocks": [
+      "synthetic"
+    ],
+    "n_occupied": 54294,
+    "voxel_m": 0.01,
+    "esdf_voxel_m": 0.02,
+    "ms": 610
+  },
+  "E1_other_arm": {
+    "tried": 84,
+    "q_right": [
+      2.0141,
+      -1.707,
+      1.0292,
+      2.8393,
+      3.7142,
+      1.1523,
+      -4.6424
+    ],
+    "q_left": [
+      0.0,
+      -0.6,
+      0.0,
+      1.0,
+      0.0,
+      1.6,
+      0.0
+    ],
+    "arm_overlap_m": -0.0389,
+    "without_other_arm": {
+      "max_penetration_cost_m": 0.0,
+      "collision": false,
+      "checker": "curobo.SceneCollision.get_sphere_distance_raw",
+      "scope": {
+        "side": "right",
+        "other_arm": false,
+        "attached": false,
+        "self_collision": false,
+        "n_waypoints": 1
+      }
+    },
+    "with_other_arm": {
+      "max_penetration_cost_m": 0.159798,
+      "collision": true,
+      "checker": "curobo.SceneCollision.get_sphere_distance_raw",
+      "scope": {
+        "side": "right",
+        "other_arm": true,
+        "attached": false,
+        "self_collision": false,
+        "n_waypoints": 1
+      }
+    }
+  },
+  "E2_attachment": {
+    "tried": 48,
+    "tall_box_via_depth_check": {
+      "max_penetration_cost_m": 0.037068,
+      "collision": true,
+      "checker": "curobo.SceneCollision.get_sphere_distance_raw",
+      "scope": {
+        "side": "right",
+        "other_arm": false,
+        "attached": true,
+        "self_collision": false,
+        "n_waypoints": 1
+      }
+    },
+    "q_right": [
+      -0.5466,
+      0.4302,
+      -5.9277,
+      1.2077,
+      -6.2804,
+      0.6399,
+      1.3572
+    ],
+    "tcp": [
+      0.0755,
+      -0.0597,
+      0.9816
+    ],
+    "without_attach": {
+      "max_penetration_cost_m": 0.0,
+      "collision": false,
+      "checker": "curobo.SceneCollision.get_sphere_distance_raw",
+      "scope": {
+        "side": "right",
+        "other_arm": false,
+        "attached": false,
+        "self_collision": false,
+        "n_waypoints": 1
+      }
+    },
+    "with_attach": {
+      "max_penetration_cost_m": 0.034279,
+      "collision": true,
+      "checker": "curobo.SceneCollision.get_sphere_distance_raw",
+      "scope": {
+        "side": "right",
+        "other_arm": false,
+        "attached": true,
+        "self_collision": false,
+        "n_waypoints": 1
+      }
+    },
+    "attach_clear_of_table": {
+      "max_penetration_cost_m": 0.0,
+      "collision": false,
+      "checker": "curobo.SceneCollision.get_sphere_distance_raw",
+      "scope": {
+        "side": "right",
+        "other_arm": false,
+        "attached": true,
+        "self_collision": false,
+        "n_waypoints": 1
+      }
+    },
+    "n_robot_spheres": 164,
+    "n_active_spheres_after_attach": 135
+  },
+  "E4_attach_detach_sequence": {
+    "attached": {
+      "max_penetration_cost_m": 0.037914,
+      "collision": true,
+      "checker": "curobo.SceneCollision.get_sphere_distance_raw",
+      "scope": {
+        "side": "right",
+        "other_arm": false,
+        "attached": true,
+        "self_collision": false,
+        "n_waypoints": 1
+      }
+    },
+    "then_unattached": {
+      "max_penetration_cost_m": 0.0,
+      "collision": false,
+      "checker": "curobo.SceneCollision.get_sphere_distance_raw",
+      "scope": {
+        "side": "right",
+        "other_arm": false,
+        "attached": false,
+        "self_collision": false,
+        "n_waypoints": 1
+      }
+    },
+    "then_attached_again": {
+      "max_penetration_cost_m": 0.036159,
+      "collision": true,
+      "checker": "curobo.SceneCollision.get_sphere_distance_raw",
+      "scope": {
+        "side": "right",
+        "other_arm": false,
+        "attached": true,
+        "self_collision": false,
+        "n_waypoints": 1
+      }
+    }
+  },
+  "E3_finger_links": {
+    "world": {
+      "id": "gpu_check_1794487024826137563",
+      "source": "depth_tsdf_esdf",
+      "n_frames": 1,
+      "stamp": 1.0,
+      "oldest_stamp": 1.0,
+      "clocks": [
+        "synthetic"
+      ],
+      "n_occupied": 54087,
+      "voxel_m": 0.01,
+      "esdf_voxel_m": 0.02,
+      "ms": 197
+    },
+    "poses": {
+      "pregrasp_10cm": {
+        "plan_success": true,
+        "status": "None",
+        "final_check": {
+          "max_penetration_cost_m": 0.0,
+          "collision": false,
+          "checker": "curobo.SceneCollision.get_sphere_distance_raw",
+          "scope": {
+            "side": "right",
+            "other_arm": true,
+            "attached": false,
+            "self_collision": false,
+            "n_waypoints": 1
+          }
+        },
+        "tcp": [
+          0.0,
+          -0.1,
+          1.07
+        ],
+        "finger_region_spheres": 22,
+        "lowest_finger_sphere_bottom_z": 1.0744,
+        "table_z": 0.9
+      },
+      "grasp_depth": {
+        "plan_success": true,
+        "status": "None",
+        "final_check": {
+          "max_penetration_cost_m": 0.0,
+          "collision": false,
+          "checker": "curobo.SceneCollision.get_sphere_distance_raw",
+          "scope": {
+            "side": "right",
+            "other_arm": true,
+            "attached": false,
+            "self_collision": false,
+            "n_waypoints": 1
+          }
+        },
+        "tcp": [
+          -0.0,
+          -0.1,
+          0.97
+        ],
+        "finger_region_spheres": 22,
+        "lowest_finger_sphere_bottom_z": 0.9744,
+        "table_z": 0.9
+      },
+      "grasp_minus_2cm": {
+        "plan_success": true,
+        "status": "None",
+        "final_check": {
+          "max_penetration_cost_m": 0.0,
+          "collision": false,
+          "checker": "curobo.SceneCollision.get_sphere_distance_raw",
+          "scope": {
+            "side": "right",
+            "other_arm": true,
+            "attached": false,
+            "self_collision": false,
+            "n_waypoints": 1
+          }
+        },
+        "tcp": [
+          0.0,
+          -0.1,
+          0.95
+        ],
+        "finger_region_spheres": 22,
+        "lowest_finger_sphere_bottom_z": 0.9544,
+        "table_z": 0.9
+      }
+    }
+  },
+  "wall_s": 45.2
+}

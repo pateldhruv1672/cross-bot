@@ -1,0 +1,1882 @@
+{
+  "env_pack": "coffee_lab",
+  "namespace": "test:arch_rt:1794481194:aad71700",
+  "request": {
+    "task_id": "serve_coffee-45c57a9e05256443",
+    "kind": "serve_coffee",
+    "params": {
+      "person": "guest_1",
+      "cup": "mug_1"
+    }
+  },
+  "robots": [
+    "g1",
+    "go2",
+    "xarm7_bimanual"
+  ],
+  "agents": "pinned",
+  "wall_s": 6.8,
+  "done_event": {
+    "version_after": 2,
+    "broadcast": true,
+    "reason": "",
+    "evidence": [
+      "f11b17ad2acdb"
+    ],
+    "kind": "delivered",
+    "client_stamp": 1794481198.2876296,
+    "to_agents": [],
+    "stamp": 1794481198.287,
+    "task_kind": "deliver_tray",
+    "task_id": "deliver_tray-0963930750f13188",
+    "created_by": "xarm7_bimanual",
+    "to_capabilities": [],
+    "status_after": "completed",
+    "refs": [
+      "guest_1",
+      "table_a"
+    ],
+    "causes": [
+      "deliver_tray-0963930750f13188"
+    ],
+    "required_capabilities": [],
+    "producer": "g1",
+    "id": "deliver_tray-0963930750f13188:delivered",
+    "text": "g1 delivered (task deliver_tray-0963930750f13188) about guest_1, table_a",
+    "seq": 37,
+    "notice": true,
+    "payload": {
+      "params": {
+        "person": "guest_1",
+        "table": "table_a"
+      }
+    }
+  },
+  "faults_fired": [],
+  "faults_not_fired": [],
+  "harness_transitions_other_than_offer": [],
+  "tasks": [
+    {
+      "status": "completed",
+      "task_kind": "deliver_tray",
+      "recipient": null,
+      "required_capabilities": [
+        "carry",
+        "pick",
+        "place"
+      ],
+      "created_by": "xarm7_bimanual",
+      "claimed_by": "g1",
+      "claim_token": "deliver_tray-0963930750f13188#2",
+      "lease_until": null,
+      "version": 2,
+      "rejected_by": [],
+      "goal": "deliver_tray",
+      "created_at": 1794481197.371,
+      "updated_at": 1794481198.277,
+      "offer_event": "deliver_tray-0963930750f13188:offer",
+      "claimed_at": 1794481197.823,
+      "expires_at": null,
+      "supersedes": null,
+      "accepted_by": "g1",
+      "id": "deliver_tray-0963930750f13188",
+      "payload": {
+        "kind": "deliver_tray",
+        "pack": "coffee_lab",
+        "params": {
+          "cup": "mug_1",
+          "person": "guest_1"
+        },
+        "refs": [
+          "guest_1",
+          "mug_1"
+        ],
+        "required_skills": [
+          "pick",
+          "carry",
+          "place"
+        ],
+        "schema": "crossbot.handover/v1"
+      },
+      "task_id": "deliver_tray-0963930750f13188"
+    },
+    {
+      "status": "completed",
+      "task_kind": "serve_coffee",
+      "recipient": null,
+      "required_capabilities": [
+        "pick",
+        "place",
+        "press"
+      ],
+      "created_by": "operator",
+      "claimed_by": "xarm7_bimanual",
+      "claim_token": "serve_coffee-45c57a9e05256443#2",
+      "lease_until": null,
+      "version": 2,
+      "rejected_by": [],
+      "goal": "serve_coffee",
+      "created_at": 1794481196.064,
+      "updated_at": 1794481197.283,
+      "offer_event": "serve_coffee-45c57a9e05256443:offer",
+      "claimed_at": 1794481196.544,
+      "expires_at": null,
+      "supersedes": null,
+      "accepted_by": "xarm7_bimanual",
+      "id": "serve_coffee-45c57a9e05256443",
+      "payload": {
+        "kind": "serve_coffee",
+        "pack": "coffee_lab",
+        "params": {
+          "cup": "mug_1",
+          "person": "guest_1"
+        },
+        "refs": [
+          "guest_1",
+          "mug_1"
+        ],
+        "required_skills": [
+          "press",
+          "pick",
+          "place"
+        ],
+        "schema": "crossbot.handover/v1"
+      },
+      "task_id": "serve_coffee-45c57a9e05256443"
+    }
+  ],
+  "timeline": [
+    {
+      "broadcast": true,
+      "reason": "",
+      "evidence": [],
+      "kind": "robot_online",
+      "client_stamp": 1794481195.4012852,
+      "to_agents": [],
+      "stamp": 1794481195.401,
+      "to_capabilities": [],
+      "refs": [],
+      "causes": [],
+      "required_capabilities": [],
+      "producer": "g1",
+      "text": "g1 robot_online",
+      "id": "online:g1:1:257578",
+      "seq": 1,
+      "notice": true,
+      "payload": {
+        "backend": "symbolic_world",
+        "embodiment": "humanoid",
+        "execution_mode": "privileged_evaluation",
+        "privileged": true,
+        "restart": false,
+        "skills": [
+          "carry",
+          "handover",
+          "inspect",
+          "move_arm_to",
+          "navigate_to",
+          "open_door",
+          "pick",
+          "place",
+          "press",
+          "report",
+          "request_help",
+          "survey"
+        ]
+      }
+    },
+    {
+      "broadcast": true,
+      "reason": "",
+      "evidence": [],
+      "kind": "robot_online",
+      "to_agents": [],
+      "client_stamp": 1794481195.433296,
+      "stamp": 1794481195.433,
+      "to_capabilities": [],
+      "refs": [],
+      "required_capabilities": [],
+      "causes": [],
+      "producer": "xarm7_bimanual",
+      "text": "xarm7_bimanual robot_online",
+      "id": "online:xarm7_bimanual:1:257580",
+      "seq": 2,
+      "notice": true,
+      "payload": {
+        "backend": "symbolic_world",
+        "embodiment": "fixed_manipulator",
+        "execution_mode": "privileged_evaluation",
+        "privileged": true,
+        "restart": false,
+        "skills": [
+          "handover",
+          "inspect",
+          "move_arm_to",
+          "pick",
+          "place",
+          "press",
+          "report",
+          "request_help"
+        ]
+      }
+    },
+    {
+      "broadcast": true,
+      "reason": "",
+      "evidence": [],
+      "kind": "robot_online",
+      "client_stamp": 1794481195.43706,
+      "to_agents": [],
+      "stamp": 1794481195.437,
+      "to_capabilities": [],
+      "refs": [],
+      "causes": [],
+      "required_capabilities": [],
+      "producer": "go2",
+      "text": "go2 robot_online",
+      "id": "online:go2:1:257579",
+      "seq": 3,
+      "notice": true,
+      "payload": {
+        "backend": "symbolic_world",
+        "embodiment": "quadruped",
+        "execution_mode": "privileged_evaluation",
+        "privileged": true,
+        "restart": false,
+        "skills": [
+          "explore_frontier",
+          "inspect",
+          "navigate_to",
+          "report",
+          "request_help",
+          "survey"
+        ]
+      }
+    },
+    {
+      "broadcast": true,
+      "reason": "",
+      "evidence": [],
+      "kind": "duty_done",
+      "client_stamp": 1794481195.9609597,
+      "to_agents": [],
+      "stamp": 1794481195.961,
+      "to_capabilities": [],
+      "refs": [],
+      "causes": [],
+      "required_capabilities": [],
+      "producer": "go2",
+      "text": "go2 duty_done",
+      "id": "duty:go2:0:1794481195960950547",
+      "seq": 4,
+      "notice": true,
+      "payload": {
+        "params": {
+          "targets": [
+            "seating_area"
+          ]
+        },
+        "skill": "survey"
+      }
+    },
+    {
+      "version_after": 1,
+      "broadcast": true,
+      "reason": "",
+      "evidence": [],
+      "kind": "offer",
+      "to_agents": [],
+      "client_stamp": 1794481196.0636082,
+      "stamp": 1794481196.064,
+      "task_kind": "serve_coffee",
+      "task_id": "serve_coffee-45c57a9e05256443",
+      "created_by": "operator",
+      "to_capabilities": [
+        "pick",
+        "place",
+        "press"
+      ],
+      "status_after": "offered",
+      "refs": [
+        "guest_1",
+        "mug_1"
+      ],
+      "required_capabilities": [
+        "pick",
+        "place",
+        "press"
+      ],
+      "causes": [],
+      "producer": "operator",
+      "text": "operator offer task serve_coffee-45c57a9e05256443 (serve_coffee); status offered; about guest_1, mug_1",
+      "id": "serve_coffee-45c57a9e05256443:offer",
+      "seq": 5,
+      "payload": {
+        "kind": "serve_coffee",
+        "pack": "coffee_lab",
+        "params": {
+          "cup": "mug_1",
+          "person": "guest_1"
+        },
+        "refs": [
+          "guest_1",
+          "mug_1"
+        ],
+        "required_skills": [
+          "press",
+          "pick",
+          "place"
+        ],
+        "schema": "crossbot.handover/v1"
+      }
+    },
+    {
+      "version_after": 2,
+      "broadcast": false,
+      "reason": "",
+      "evidence": [],
+      "kind": "claim",
+      "to_agents": [
+        "operator"
+      ],
+      "client_stamp": 1794481196.5439718,
+      "stamp": 1794481196.544,
+      "task_kind": "serve_coffee",
+      "task_id": "serve_coffee-45c57a9e05256443",
+      "created_by": "operator",
+      "token": "serve_coffee-45c57a9e05256443#2",
+      "to_capabilities": [],
+      "status_after": "claimed",
+      "refs": [],
+      "required_capabilities": [
+        "pick",
+        "place",
+        "press"
+      ],
+      "causes": [],
+      "producer": "xarm7_bimanual",
+      "text": "xarm7_bimanual claim task serve_coffee-45c57a9e05256443 (serve_coffee); status claimed",
+      "id": "ev_847731d7ac0457c38b555ebc",
+      "seq": 6,
+      "payload": {}
+    },
+    {
+      "version_after": 2,
+      "broadcast": false,
+      "reason": "",
+      "evidence": [],
+      "kind": "accept",
+      "client_stamp": 1794481196.5652802,
+      "to_agents": [
+        "operator"
+      ],
+      "stamp": 1794481196.565,
+      "task_kind": "serve_coffee",
+      "task_id": "serve_coffee-45c57a9e05256443",
+      "created_by": "operator",
+      "token": "serve_coffee-45c57a9e05256443#2",
+      "to_capabilities": [],
+      "status_after": "accepted",
+      "refs": [],
+      "causes": [],
+      "required_capabilities": [
+        "pick",
+        "place",
+        "press"
+      ],
+      "producer": "xarm7_bimanual",
+      "id": "serve_coffee-45c57a9e05256443:ack:xarm7_bimanual:serve_coffee-45c57a9e05256443#2",
+      "text": "xarm7_bimanual accept task serve_coffee-45c57a9e05256443 (serve_coffee); status accepted",
+      "seq": 7,
+      "payload": {
+        "checked_at": 1794481196.5652757,
+        "env": {
+          "cup": "mug_1",
+          "person": "guest_1"
+        },
+        "preconditions_checked": [
+          {
+            "age_s": null,
+            "atom": "not held_by(mug_1, *)",
+            "fact_ids": [],
+            "negated": true
+          }
+        ],
+        "takeover_from": null
+      }
+    },
+    {
+      "version_after": 2,
+      "broadcast": false,
+      "reason": "",
+      "evidence": [],
+      "kind": "progress",
+      "client_stamp": 1794481196.575772,
+      "to_agents": [
+        "operator"
+      ],
+      "stamp": 1794481196.576,
+      "task_kind": "serve_coffee",
+      "task_id": "serve_coffee-45c57a9e05256443",
+      "created_by": "operator",
+      "token": "serve_coffee-45c57a9e05256443#2",
+      "to_capabilities": [],
+      "status_after": "in_progress",
+      "refs": [],
+      "causes": [],
+      "required_capabilities": [
+        "pick",
+        "place",
+        "press"
+      ],
+      "producer": "xarm7_bimanual",
+      "id": "serve_coffee-45c57a9e05256443:start:xarm7_bimanual:serve_coffee-45c57a9e05256443#2",
+      "text": "xarm7_bimanual progress task serve_coffee-45c57a9e05256443 (serve_coffee); status in_progress",
+      "seq": 8,
+      "payload": {
+        "phase": "started"
+      }
+    },
+    {
+      "version_after": 2,
+      "broadcast": false,
+      "reason": "",
+      "evidence": [],
+      "kind": "progress",
+      "client_stamp": 1794481196.6091962,
+      "to_agents": [
+        "operator"
+      ],
+      "stamp": 1794481196.609,
+      "task_kind": "serve_coffee",
+      "task_id": "serve_coffee-45c57a9e05256443",
+      "created_by": "operator",
+      "token": "serve_coffee-45c57a9e05256443#2",
+      "to_capabilities": [],
+      "status_after": "in_progress",
+      "refs": [],
+      "required_capabilities": [
+        "pick",
+        "place",
+        "press"
+      ],
+      "causes": [],
+      "producer": "xarm7_bimanual",
+      "text": "xarm7_bimanual progress task serve_coffee-45c57a9e05256443 (serve_coffee); status in_progress",
+      "id": "ev_4bb694a877753acba5d65bc8",
+      "seq": 9,
+      "payload": {
+        "about_to": "pick",
+        "target": "mug_1"
+      }
+    },
+    {
+      "version_after": 2,
+      "broadcast": false,
+      "reason": "",
+      "evidence": [],
+      "kind": "progress",
+      "client_stamp": 1794481196.6715798,
+      "to_agents": [
+        "operator"
+      ],
+      "stamp": 1794481196.671,
+      "task_kind": "serve_coffee",
+      "task_id": "serve_coffee-45c57a9e05256443",
+      "created_by": "operator",
+      "token": "serve_coffee-45c57a9e05256443#2",
+      "to_capabilities": [],
+      "status_after": "in_progress",
+      "refs": [],
+      "causes": [],
+      "required_capabilities": [
+        "pick",
+        "place",
+        "press"
+      ],
+      "producer": "xarm7_bimanual",
+      "id": "serve_coffee-45c57a9e05256443:step1:xarm7_bimanual:serve_coffee-45c57a9e05256443#2",
+      "text": "xarm7_bimanual progress task serve_coffee-45c57a9e05256443 (serve_coffee); status in_progress",
+      "seq": 10,
+      "payload": {
+        "of": 7,
+        "skill": "pick",
+        "step": 1
+      }
+    },
+    {
+      "version_after": 2,
+      "broadcast": false,
+      "reason": "",
+      "evidence": [],
+      "kind": "progress",
+      "client_stamp": 1794481196.7046826,
+      "to_agents": [
+        "operator"
+      ],
+      "stamp": 1794481196.705,
+      "task_kind": "serve_coffee",
+      "task_id": "serve_coffee-45c57a9e05256443",
+      "created_by": "operator",
+      "token": "serve_coffee-45c57a9e05256443#2",
+      "to_capabilities": [],
+      "status_after": "in_progress",
+      "refs": [],
+      "required_capabilities": [
+        "pick",
+        "place",
+        "press"
+      ],
+      "causes": [],
+      "producer": "xarm7_bimanual",
+      "text": "xarm7_bimanual progress task serve_coffee-45c57a9e05256443 (serve_coffee); status in_progress",
+      "id": "ev_76f7a04eea8dfd035731ec07",
+      "seq": 11,
+      "payload": {
+        "about_to": "place",
+        "target": "mug_1"
+      }
+    },
+    {
+      "version_after": 2,
+      "broadcast": false,
+      "reason": "",
+      "evidence": [],
+      "kind": "progress",
+      "client_stamp": 1794481196.7916539,
+      "to_agents": [
+        "operator"
+      ],
+      "stamp": 1794481196.792,
+      "task_kind": "serve_coffee",
+      "task_id": "serve_coffee-45c57a9e05256443",
+      "created_by": "operator",
+      "token": "serve_coffee-45c57a9e05256443#2",
+      "to_capabilities": [],
+      "status_after": "in_progress",
+      "refs": [],
+      "causes": [],
+      "required_capabilities": [
+        "pick",
+        "place",
+        "press"
+      ],
+      "producer": "xarm7_bimanual",
+      "id": "serve_coffee-45c57a9e05256443:step2:xarm7_bimanual:serve_coffee-45c57a9e05256443#2",
+      "text": "xarm7_bimanual progress task serve_coffee-45c57a9e05256443 (serve_coffee); status in_progress",
+      "seq": 12,
+      "payload": {
+        "of": 7,
+        "skill": "place",
+        "step": 2
+      }
+    },
+    {
+      "version_after": 2,
+      "broadcast": false,
+      "reason": "",
+      "evidence": [],
+      "kind": "progress",
+      "client_stamp": 1794481196.8287458,
+      "to_agents": [
+        "operator"
+      ],
+      "stamp": 1794481196.829,
+      "task_kind": "serve_coffee",
+      "task_id": "serve_coffee-45c57a9e05256443",
+      "created_by": "operator",
+      "token": "serve_coffee-45c57a9e05256443#2",
+      "to_capabilities": [],
+      "status_after": "in_progress",
+      "refs": [],
+      "required_capabilities": [
+        "pick",
+        "place",
+        "press"
+      ],
+      "causes": [],
+      "producer": "xarm7_bimanual",
+      "text": "xarm7_bimanual progress task serve_coffee-45c57a9e05256443 (serve_coffee); status in_progress",
+      "id": "ev_6c3f1e818434e6074d53805e",
+      "seq": 13,
+      "payload": {
+        "about_to": "press",
+        "target": "coffee_machine"
+      }
+    },
+    {
+      "version_after": 2,
+      "broadcast": false,
+      "reason": "",
+      "evidence": [],
+      "kind": "progress",
+      "client_stamp": 1794481196.9556608,
+      "to_agents": [
+        "operator"
+      ],
+      "stamp": 1794481196.956,
+      "task_kind": "serve_coffee",
+      "task_id": "serve_coffee-45c57a9e05256443",
+      "created_by": "operator",
+      "token": "serve_coffee-45c57a9e05256443#2",
+      "to_capabilities": [],
+      "status_after": "in_progress",
+      "refs": [],
+      "causes": [],
+      "required_capabilities": [
+        "pick",
+        "place",
+        "press"
+      ],
+      "producer": "xarm7_bimanual",
+      "id": "serve_coffee-45c57a9e05256443:step3:xarm7_bimanual:serve_coffee-45c57a9e05256443#2",
+      "text": "xarm7_bimanual progress task serve_coffee-45c57a9e05256443 (serve_coffee); status in_progress",
+      "seq": 14,
+      "payload": {
+        "of": 7,
+        "skill": "press",
+        "step": 3
+      }
+    },
+    {
+      "version_after": 2,
+      "broadcast": false,
+      "reason": "",
+      "evidence": [],
+      "kind": "progress",
+      "client_stamp": 1794481196.9959946,
+      "to_agents": [
+        "operator"
+      ],
+      "stamp": 1794481196.996,
+      "task_kind": "serve_coffee",
+      "task_id": "serve_coffee-45c57a9e05256443",
+      "created_by": "operator",
+      "token": "serve_coffee-45c57a9e05256443#2",
+      "to_capabilities": [],
+      "status_after": "in_progress",
+      "refs": [],
+      "required_capabilities": [
+        "pick",
+        "place",
+        "press"
+      ],
+      "causes": [],
+      "producer": "xarm7_bimanual",
+      "text": "xarm7_bimanual progress task serve_coffee-45c57a9e05256443 (serve_coffee); status in_progress",
+      "id": "ev_546d7285fbdb71cb35aac07c",
+      "seq": 15,
+      "payload": {
+        "about_to": "pick",
+        "target": "mug_1"
+      }
+    },
+    {
+      "version_after": 2,
+      "broadcast": false,
+      "reason": "",
+      "evidence": [],
+      "kind": "progress",
+      "client_stamp": 1794481197.0550408,
+      "to_agents": [
+        "operator"
+      ],
+      "stamp": 1794481197.055,
+      "task_kind": "serve_coffee",
+      "task_id": "serve_coffee-45c57a9e05256443",
+      "created_by": "operator",
+      "token": "serve_coffee-45c57a9e05256443#2",
+      "to_capabilities": [],
+      "status_after": "in_progress",
+      "refs": [],
+      "causes": [],
+      "required_capabilities": [
+        "pick",
+        "place",
+        "press"
+      ],
+      "producer": "xarm7_bimanual",
+      "id": "serve_coffee-45c57a9e05256443:step4:xarm7_bimanual:serve_coffee-45c57a9e05256443#2",
+      "text": "xarm7_bimanual progress task serve_coffee-45c57a9e05256443 (serve_coffee); status in_progress",
+      "seq": 16,
+      "payload": {
+        "of": 7,
+        "skill": "pick",
+        "step": 4
+      }
+    },
+    {
+      "version_after": 2,
+      "broadcast": false,
+      "reason": "",
+      "evidence": [],
+      "kind": "progress",
+      "client_stamp": 1794481197.065968,
+      "to_agents": [
+        "operator"
+      ],
+      "stamp": 1794481197.066,
+      "task_kind": "serve_coffee",
+      "task_id": "serve_coffee-45c57a9e05256443",
+      "created_by": "operator",
+      "token": "serve_coffee-45c57a9e05256443#2",
+      "to_capabilities": [],
+      "status_after": "in_progress",
+      "refs": [],
+      "required_capabilities": [
+        "pick",
+        "place",
+        "press"
+      ],
+      "causes": [],
+      "producer": "xarm7_bimanual",
+      "text": "xarm7_bimanual progress task serve_coffee-45c57a9e05256443 (serve_coffee); status in_progress",
+      "id": "ev_83bfb02cc2c46668463d81fe",
+      "seq": 17,
+      "payload": {
+        "about_to": "place",
+        "target": "mug_1"
+      }
+    },
+    {
+      "version_after": 2,
+      "broadcast": false,
+      "reason": "",
+      "evidence": [],
+      "kind": "progress",
+      "client_stamp": 1794481197.1200469,
+      "to_agents": [
+        "operator"
+      ],
+      "stamp": 1794481197.12,
+      "task_kind": "serve_coffee",
+      "task_id": "serve_coffee-45c57a9e05256443",
+      "created_by": "operator",
+      "token": "serve_coffee-45c57a9e05256443#2",
+      "to_capabilities": [],
+      "status_after": "in_progress",
+      "refs": [],
+      "causes": [],
+      "required_capabilities": [
+        "pick",
+        "place",
+        "press"
+      ],
+      "producer": "xarm7_bimanual",
+      "id": "serve_coffee-45c57a9e05256443:step5:xarm7_bimanual:serve_coffee-45c57a9e05256443#2",
+      "text": "xarm7_bimanual progress task serve_coffee-45c57a9e05256443 (serve_coffee); status in_progress",
+      "seq": 18,
+      "payload": {
+        "of": 7,
+        "skill": "place",
+        "step": 5
+      }
+    },
+    {
+      "version_after": 2,
+      "broadcast": false,
+      "reason": "",
+      "evidence": [],
+      "kind": "progress",
+      "client_stamp": 1794481197.1403902,
+      "to_agents": [
+        "operator"
+      ],
+      "stamp": 1794481197.14,
+      "task_kind": "serve_coffee",
+      "task_id": "serve_coffee-45c57a9e05256443",
+      "created_by": "operator",
+      "token": "serve_coffee-45c57a9e05256443#2",
+      "to_capabilities": [],
+      "status_after": "in_progress",
+      "refs": [],
+      "required_capabilities": [
+        "pick",
+        "place",
+        "press"
+      ],
+      "causes": [],
+      "producer": "xarm7_bimanual",
+      "text": "xarm7_bimanual progress task serve_coffee-45c57a9e05256443 (serve_coffee); status in_progress",
+      "id": "ev_1e7d6bbb0b2e8d85e1b98e60",
+      "seq": 19,
+      "payload": {
+        "about_to": "pick",
+        "target": "mug_1"
+      }
+    },
+    {
+      "version_after": 2,
+      "broadcast": false,
+      "reason": "",
+      "evidence": [],
+      "kind": "progress",
+      "client_stamp": 1794481197.2068927,
+      "to_agents": [
+        "operator"
+      ],
+      "stamp": 1794481197.207,
+      "task_kind": "serve_coffee",
+      "task_id": "serve_coffee-45c57a9e05256443",
+      "created_by": "operator",
+      "token": "serve_coffee-45c57a9e05256443#2",
+      "to_capabilities": [],
+      "status_after": "in_progress",
+      "refs": [],
+      "causes": [],
+      "required_capabilities": [
+        "pick",
+        "place",
+        "press"
+      ],
+      "producer": "xarm7_bimanual",
+      "id": "serve_coffee-45c57a9e05256443:step6:xarm7_bimanual:serve_coffee-45c57a9e05256443#2",
+      "text": "xarm7_bimanual progress task serve_coffee-45c57a9e05256443 (serve_coffee); status in_progress",
+      "seq": 20,
+      "payload": {
+        "of": 7,
+        "skill": "pick",
+        "step": 6
+      }
+    },
+    {
+      "version_after": 2,
+      "broadcast": false,
+      "reason": "",
+      "evidence": [],
+      "kind": "progress",
+      "client_stamp": 1794481197.228745,
+      "to_agents": [
+        "operator"
+      ],
+      "stamp": 1794481197.228,
+      "task_kind": "serve_coffee",
+      "task_id": "serve_coffee-45c57a9e05256443",
+      "created_by": "operator",
+      "token": "serve_coffee-45c57a9e05256443#2",
+      "to_capabilities": [],
+      "status_after": "in_progress",
+      "refs": [],
+      "required_capabilities": [
+        "pick",
+        "place",
+        "press"
+      ],
+      "causes": [],
+      "producer": "xarm7_bimanual",
+      "text": "xarm7_bimanual progress task serve_coffee-45c57a9e05256443 (serve_coffee); status in_progress",
+      "id": "ev_c057c3a619bdb8ae4e7cb918",
+      "seq": 21,
+      "payload": {
+        "about_to": "place",
+        "target": "mug_1"
+      }
+    },
+    {
+      "version_after": 2,
+      "broadcast": false,
+      "reason": "",
+      "evidence": [],
+      "kind": "progress",
+      "client_stamp": 1794481197.2796512,
+      "to_agents": [
+        "operator"
+      ],
+      "stamp": 1794481197.279,
+      "task_kind": "serve_coffee",
+      "task_id": "serve_coffee-45c57a9e05256443",
+      "created_by": "operator",
+      "token": "serve_coffee-45c57a9e05256443#2",
+      "to_capabilities": [],
+      "status_after": "in_progress",
+      "refs": [],
+      "causes": [],
+      "required_capabilities": [
+        "pick",
+        "place",
+        "press"
+      ],
+      "producer": "xarm7_bimanual",
+      "id": "serve_coffee-45c57a9e05256443:step7:xarm7_bimanual:serve_coffee-45c57a9e05256443#2",
+      "text": "xarm7_bimanual progress task serve_coffee-45c57a9e05256443 (serve_coffee); status in_progress",
+      "seq": 22,
+      "payload": {
+        "of": 7,
+        "skill": "place",
+        "step": 7
+      }
+    },
+    {
+      "version_after": 2,
+      "broadcast": false,
+      "reason": "",
+      "evidence": [
+        "f03ad5fbdc275",
+        "fd375816d6fd7"
+      ],
+      "kind": "complete",
+      "client_stamp": 1794481197.2830281,
+      "to_agents": [
+        "operator"
+      ],
+      "stamp": 1794481197.283,
+      "task_kind": "serve_coffee",
+      "task_id": "serve_coffee-45c57a9e05256443",
+      "created_by": "operator",
+      "token": "serve_coffee-45c57a9e05256443#2",
+      "to_capabilities": [],
+      "status_after": "completed",
+      "refs": [],
+      "causes": [],
+      "required_capabilities": [
+        "pick",
+        "place",
+        "press"
+      ],
+      "producer": "xarm7_bimanual",
+      "id": "serve_coffee-45c57a9e05256443:complete:xarm7_bimanual",
+      "text": "xarm7_bimanual complete task serve_coffee-45c57a9e05256443 (serve_coffee); status completed",
+      "seq": 23,
+      "payload": {
+        "env": {
+          "cup": "mug_1",
+          "person": "guest_1"
+        },
+        "success": [
+          {
+            "age_s": 0.43,
+            "atom": "contents(mug_1, coffee)",
+            "fact_ids": [
+              "fd375816d6fd7"
+            ],
+            "observer": "xarm7_bimanual"
+          },
+          {
+            "age_s": 0.04,
+            "atom": "on(mug_1, tray)",
+            "fact_ids": [
+              "f03ad5fbdc275"
+            ],
+            "observer": "xarm7_bimanual"
+          }
+        ]
+      }
+    },
+    {
+      "version_after": 2,
+      "broadcast": true,
+      "reason": "",
+      "evidence": [
+        "f03ad5fbdc275",
+        "fd375816d6fd7"
+      ],
+      "kind": "cup_ready",
+      "client_stamp": 1794481197.2884195,
+      "to_agents": [],
+      "stamp": 1794481197.288,
+      "task_kind": "serve_coffee",
+      "task_id": "serve_coffee-45c57a9e05256443",
+      "created_by": "operator",
+      "to_capabilities": [],
+      "status_after": "completed",
+      "refs": [
+        "mug_1"
+      ],
+      "causes": [
+        "serve_coffee-45c57a9e05256443"
+      ],
+      "required_capabilities": [],
+      "producer": "xarm7_bimanual",
+      "id": "serve_coffee-45c57a9e05256443:cup_ready",
+      "text": "xarm7_bimanual cup_ready (task serve_coffee-45c57a9e05256443) about mug_1",
+      "seq": 24,
+      "notice": true,
+      "payload": {
+        "params": {
+          "cup": "mug_1"
+        }
+      }
+    },
+    {
+      "version_after": 1,
+      "broadcast": true,
+      "reason": "",
+      "evidence": [
+        "f03ad5fbdc275",
+        "fd375816d6fd7"
+      ],
+      "kind": "offer",
+      "to_agents": [],
+      "client_stamp": 1794481197.3712642,
+      "stamp": 1794481197.371,
+      "task_kind": "deliver_tray",
+      "task_id": "deliver_tray-0963930750f13188",
+      "created_by": "xarm7_bimanual",
+      "to_capabilities": [
+        "carry",
+        "pick",
+        "place"
+      ],
+      "status_after": "offered",
+      "refs": [
+        "guest_1",
+        "mug_1"
+      ],
+      "required_capabilities": [
+        "carry",
+        "pick",
+        "place"
+      ],
+      "causes": [
+        "serve_coffee-45c57a9e05256443"
+      ],
+      "producer": "xarm7_bimanual",
+      "text": "xarm7_bimanual offer task deliver_tray-0963930750f13188 (deliver_tray); status offered; about guest_1, mug_1",
+      "id": "deliver_tray-0963930750f13188:offer",
+      "seq": 25,
+      "payload": {
+        "kind": "deliver_tray",
+        "pack": "coffee_lab",
+        "params": {
+          "cup": "mug_1",
+          "person": "guest_1"
+        },
+        "refs": [
+          "guest_1",
+          "mug_1"
+        ],
+        "required_skills": [
+          "pick",
+          "carry",
+          "place"
+        ],
+        "schema": "crossbot.handover/v1"
+      }
+    },
+    {
+      "version_after": 2,
+      "broadcast": false,
+      "reason": "",
+      "evidence": [],
+      "kind": "claim",
+      "to_agents": [
+        "xarm7_bimanual"
+      ],
+      "client_stamp": 1794481197.8231685,
+      "stamp": 1794481197.823,
+      "task_kind": "deliver_tray",
+      "task_id": "deliver_tray-0963930750f13188",
+      "created_by": "xarm7_bimanual",
+      "token": "deliver_tray-0963930750f13188#2",
+      "to_capabilities": [],
+      "status_after": "claimed",
+      "refs": [],
+      "required_capabilities": [
+        "carry",
+        "pick",
+        "place"
+      ],
+      "causes": [],
+      "producer": "g1",
+      "text": "g1 claim task deliver_tray-0963930750f13188 (deliver_tray); status claimed",
+      "id": "ev_1c104fb7ea0100d39fd14939",
+      "seq": 26,
+      "payload": {}
+    },
+    {
+      "version_after": 2,
+      "broadcast": false,
+      "reason": "",
+      "evidence": [],
+      "kind": "accept",
+      "client_stamp": 1794481197.838817,
+      "to_agents": [
+        "xarm7_bimanual"
+      ],
+      "stamp": 1794481197.839,
+      "task_kind": "deliver_tray",
+      "task_id": "deliver_tray-0963930750f13188",
+      "created_by": "xarm7_bimanual",
+      "token": "deliver_tray-0963930750f13188#2",
+      "to_capabilities": [],
+      "status_after": "accepted",
+      "refs": [],
+      "causes": [],
+      "required_capabilities": [
+        "carry",
+        "pick",
+        "place"
+      ],
+      "producer": "g1",
+      "id": "deliver_tray-0963930750f13188:ack:g1:deliver_tray-0963930750f13188#2",
+      "text": "g1 accept task deliver_tray-0963930750f13188 (deliver_tray); status accepted",
+      "seq": 27,
+      "payload": {
+        "checked_at": 1794481197.8388126,
+        "env": {
+          "cup": "mug_1",
+          "person": "guest_1",
+          "table": "table_a"
+        },
+        "preconditions_checked": [
+          {
+            "age_s": 0.6,
+            "atom": "on(mug_1, tray)",
+            "fact_ids": [
+              "f03ad5fbdc275"
+            ],
+            "observer": "xarm7_bimanual"
+          },
+          {
+            "age_s": 0.99,
+            "atom": "contents(mug_1, coffee)",
+            "fact_ids": [
+              "fd375816d6fd7"
+            ],
+            "observer": "xarm7_bimanual"
+          },
+          {
+            "age_s": null,
+            "atom": "not held_by(tray, *)",
+            "fact_ids": [],
+            "negated": true
+          },
+          {
+            "age_s": 2.37,
+            "atom": "sitting_at(guest_1, ?table)",
+            "fact_ids": [
+              "fa3d024b16d16"
+            ],
+            "observer": "go2"
+          }
+        ],
+        "takeover_from": null
+      }
+    },
+    {
+      "version_after": 2,
+      "broadcast": false,
+      "reason": "",
+      "evidence": [],
+      "kind": "progress",
+      "client_stamp": 1794481197.8616693,
+      "to_agents": [
+        "xarm7_bimanual"
+      ],
+      "stamp": 1794481197.862,
+      "task_kind": "deliver_tray",
+      "task_id": "deliver_tray-0963930750f13188",
+      "created_by": "xarm7_bimanual",
+      "token": "deliver_tray-0963930750f13188#2",
+      "to_capabilities": [],
+      "status_after": "in_progress",
+      "refs": [],
+      "causes": [],
+      "required_capabilities": [
+        "carry",
+        "pick",
+        "place"
+      ],
+      "producer": "g1",
+      "id": "deliver_tray-0963930750f13188:start:g1:deliver_tray-0963930750f13188#2",
+      "text": "g1 progress task deliver_tray-0963930750f13188 (deliver_tray); status in_progress",
+      "seq": 28,
+      "payload": {
+        "phase": "started"
+      }
+    },
+    {
+      "version_after": 2,
+      "broadcast": false,
+      "reason": "",
+      "evidence": [],
+      "kind": "progress",
+      "client_stamp": 1794481197.9027817,
+      "to_agents": [
+        "xarm7_bimanual"
+      ],
+      "stamp": 1794481197.903,
+      "task_kind": "deliver_tray",
+      "task_id": "deliver_tray-0963930750f13188",
+      "created_by": "xarm7_bimanual",
+      "token": "deliver_tray-0963930750f13188#2",
+      "to_capabilities": [],
+      "status_after": "in_progress",
+      "refs": [],
+      "required_capabilities": [
+        "carry",
+        "pick",
+        "place"
+      ],
+      "causes": [],
+      "producer": "g1",
+      "text": "g1 progress task deliver_tray-0963930750f13188 (deliver_tray); status in_progress",
+      "id": "ev_2eba8f4ce2e9ee27a8b9971d",
+      "seq": 29,
+      "payload": {
+        "about_to": "navigate_to",
+        "target": "tray"
+      }
+    },
+    {
+      "version_after": 2,
+      "broadcast": false,
+      "reason": "",
+      "evidence": [],
+      "kind": "progress",
+      "client_stamp": 1794481197.9994576,
+      "to_agents": [
+        "xarm7_bimanual"
+      ],
+      "stamp": 1794481197.999,
+      "task_kind": "deliver_tray",
+      "task_id": "deliver_tray-0963930750f13188",
+      "created_by": "xarm7_bimanual",
+      "token": "deliver_tray-0963930750f13188#2",
+      "to_capabilities": [],
+      "status_after": "in_progress",
+      "refs": [],
+      "required_capabilities": [
+        "carry",
+        "pick",
+        "place"
+      ],
+      "causes": [],
+      "producer": "g1",
+      "text": "g1 progress task deliver_tray-0963930750f13188 (deliver_tray); status in_progress",
+      "id": "ev_70100c5213c6036de9158cd0",
+      "seq": 30,
+      "payload": {
+        "about_to": "pick",
+        "target": "tray"
+      }
+    },
+    {
+      "version_after": 2,
+      "broadcast": false,
+      "reason": "",
+      "evidence": [],
+      "kind": "progress",
+      "client_stamp": 1794481198.054715,
+      "to_agents": [
+        "xarm7_bimanual"
+      ],
+      "stamp": 1794481198.054,
+      "task_kind": "deliver_tray",
+      "task_id": "deliver_tray-0963930750f13188",
+      "created_by": "xarm7_bimanual",
+      "token": "deliver_tray-0963930750f13188#2",
+      "to_capabilities": [],
+      "status_after": "in_progress",
+      "refs": [],
+      "causes": [],
+      "required_capabilities": [
+        "carry",
+        "pick",
+        "place"
+      ],
+      "producer": "g1",
+      "id": "deliver_tray-0963930750f13188:step1:g1:deliver_tray-0963930750f13188#2",
+      "text": "g1 progress task deliver_tray-0963930750f13188 (deliver_tray); status in_progress",
+      "seq": 31,
+      "payload": {
+        "of": 3,
+        "skill": "pick",
+        "step": 1
+      }
+    },
+    {
+      "version_after": 2,
+      "broadcast": false,
+      "reason": "",
+      "evidence": [],
+      "kind": "progress",
+      "client_stamp": 1794481198.0669389,
+      "to_agents": [
+        "xarm7_bimanual"
+      ],
+      "stamp": 1794481198.067,
+      "task_kind": "deliver_tray",
+      "task_id": "deliver_tray-0963930750f13188",
+      "created_by": "xarm7_bimanual",
+      "token": "deliver_tray-0963930750f13188#2",
+      "to_capabilities": [],
+      "status_after": "in_progress",
+      "refs": [],
+      "required_capabilities": [
+        "carry",
+        "pick",
+        "place"
+      ],
+      "causes": [],
+      "producer": "g1",
+      "text": "g1 progress task deliver_tray-0963930750f13188 (deliver_tray); status in_progress",
+      "id": "ev_b5a7dc84b333953e011708e4",
+      "seq": 32,
+      "payload": {
+        "about_to": "carry",
+        "target": "tray"
+      }
+    },
+    {
+      "version_after": 2,
+      "broadcast": false,
+      "reason": "",
+      "evidence": [],
+      "kind": "progress",
+      "client_stamp": 1794481198.1928298,
+      "to_agents": [
+        "xarm7_bimanual"
+      ],
+      "stamp": 1794481198.193,
+      "task_kind": "deliver_tray",
+      "task_id": "deliver_tray-0963930750f13188",
+      "created_by": "xarm7_bimanual",
+      "token": "deliver_tray-0963930750f13188#2",
+      "to_capabilities": [],
+      "status_after": "in_progress",
+      "refs": [],
+      "causes": [],
+      "required_capabilities": [
+        "carry",
+        "pick",
+        "place"
+      ],
+      "producer": "g1",
+      "id": "deliver_tray-0963930750f13188:step2:g1:deliver_tray-0963930750f13188#2",
+      "text": "g1 progress task deliver_tray-0963930750f13188 (deliver_tray); status in_progress",
+      "seq": 33,
+      "payload": {
+        "of": 3,
+        "skill": "carry",
+        "step": 2
+      }
+    },
+    {
+      "version_after": 2,
+      "broadcast": false,
+      "reason": "",
+      "evidence": [],
+      "kind": "progress",
+      "client_stamp": 1794481198.2053483,
+      "to_agents": [
+        "xarm7_bimanual"
+      ],
+      "stamp": 1794481198.205,
+      "task_kind": "deliver_tray",
+      "task_id": "deliver_tray-0963930750f13188",
+      "created_by": "xarm7_bimanual",
+      "token": "deliver_tray-0963930750f13188#2",
+      "to_capabilities": [],
+      "status_after": "in_progress",
+      "refs": [],
+      "required_capabilities": [
+        "carry",
+        "pick",
+        "place"
+      ],
+      "causes": [],
+      "producer": "g1",
+      "text": "g1 progress task deliver_tray-0963930750f13188 (deliver_tray); status in_progress",
+      "id": "ev_e74026c637d740cfd2c9f7c1",
+      "seq": 34,
+      "payload": {
+        "about_to": "place",
+        "target": "tray"
+      }
+    },
+    {
+      "version_after": 2,
+      "broadcast": false,
+      "reason": "",
+      "evidence": [],
+      "kind": "progress",
+      "client_stamp": 1794481198.2700694,
+      "to_agents": [
+        "xarm7_bimanual"
+      ],
+      "stamp": 1794481198.27,
+      "task_kind": "deliver_tray",
+      "task_id": "deliver_tray-0963930750f13188",
+      "created_by": "xarm7_bimanual",
+      "token": "deliver_tray-0963930750f13188#2",
+      "to_capabilities": [],
+      "status_after": "in_progress",
+      "refs": [],
+      "causes": [],
+      "required_capabilities": [
+        "carry",
+        "pick",
+        "place"
+      ],
+      "producer": "g1",
+      "id": "deliver_tray-0963930750f13188:step3:g1:deliver_tray-0963930750f13188#2",
+      "text": "g1 progress task deliver_tray-0963930750f13188 (deliver_tray); status in_progress",
+      "seq": 35,
+      "payload": {
+        "of": 3,
+        "skill": "place",
+        "step": 3
+      }
+    },
+    {
+      "version_after": 2,
+      "broadcast": false,
+      "reason": "",
+      "evidence": [
+        "f11b17ad2acdb"
+      ],
+      "kind": "complete",
+      "client_stamp": 1794481198.2767758,
+      "to_agents": [
+        "xarm7_bimanual"
+      ],
+      "stamp": 1794481198.277,
+      "task_kind": "deliver_tray",
+      "task_id": "deliver_tray-0963930750f13188",
+      "created_by": "xarm7_bimanual",
+      "token": "deliver_tray-0963930750f13188#2",
+      "to_capabilities": [],
+      "status_after": "completed",
+      "refs": [],
+      "causes": [],
+      "required_capabilities": [
+        "carry",
+        "pick",
+        "place"
+      ],
+      "producer": "g1",
+      "id": "deliver_tray-0963930750f13188:complete:g1",
+      "text": "g1 complete task deliver_tray-0963930750f13188 (deliver_tray); status completed",
+      "seq": 36,
+      "payload": {
+        "env": {
+          "cup": "mug_1",
+          "person": "guest_1",
+          "table": "table_a"
+        },
+        "success": [
+          {
+            "age_s": 0.06,
+            "atom": "on(tray, table_a)",
+            "fact_ids": [
+              "f11b17ad2acdb"
+            ],
+            "observer": "g1"
+          }
+        ]
+      }
+    },
+    {
+      "version_after": 2,
+      "broadcast": true,
+      "reason": "",
+      "evidence": [
+        "f11b17ad2acdb"
+      ],
+      "kind": "delivered",
+      "client_stamp": 1794481198.2876296,
+      "to_agents": [],
+      "stamp": 1794481198.287,
+      "task_kind": "deliver_tray",
+      "task_id": "deliver_tray-0963930750f13188",
+      "created_by": "xarm7_bimanual",
+      "to_capabilities": [],
+      "status_after": "completed",
+      "refs": [
+        "guest_1",
+        "table_a"
+      ],
+      "causes": [
+        "deliver_tray-0963930750f13188"
+      ],
+      "required_capabilities": [],
+      "producer": "g1",
+      "id": "deliver_tray-0963930750f13188:delivered",
+      "text": "g1 delivered (task deliver_tray-0963930750f13188) about guest_1, table_a",
+      "seq": 37,
+      "notice": true,
+      "payload": {
+        "params": {
+          "person": "guest_1",
+          "table": "table_a"
+        }
+      }
+    }
+  ],
+  "world_calls_by_robot": {
+    "g1": 4,
+    "go2": 1,
+    "xarm7_bimanual": 7
+  },
+  "execution_mode": "privileged_evaluation",
+  "backend": "symbolic_world",
+  "physics_or_hardware_success": false,
+  "privileged_evaluation_ground_truth": {
+    "contents($cup, coffee)": true,
+    "on($cup, tray)": true
+  },
+  "journals": {
+    "g1": [
+      {
+        "t": 1794481195.425,
+        "robot": "g1",
+        "kind": "online",
+        "restart": false,
+        "caps": [
+          "carry",
+          "handover",
+          "inspect",
+          "move_arm_to",
+          "navigate_to",
+          "open_door",
+          "pick",
+          "place",
+          "press",
+          "report",
+          "request_help",
+          "survey"
+        ]
+      },
+      {
+        "t": 1794481197.839,
+        "robot": "g1",
+        "kind": "claimed",
+        "task": "deliver_tray-0963930750f13188",
+        "task_kind": "deliver_tray"
+      },
+      {
+        "t": 1794481197.86,
+        "robot": "g1",
+        "kind": "accepted",
+        "task": "deliver_tray-0963930750f13188",
+        "checked": [
+          {
+            "atom": "on(mug_1, tray)",
+            "fact_ids": [
+              "f03ad5fbdc275"
+            ],
+            "age_s": 0.6,
+            "observer": "xarm7_bimanual"
+          },
+          {
+            "atom": "contents(mug_1, coffee)",
+            "fact_ids": [
+              "fd375816d6fd7"
+            ],
+            "age_s": 0.99,
+            "observer": "xarm7_bimanual"
+          },
+          {
+            "atom": "not held_by(tray, *)",
+            "fact_ids": [],
+            "age_s": null,
+            "negated": true
+          },
+          {
+            "atom": "sitting_at(guest_1, ?table)",
+            "fact_ids": [
+              "fa3d024b16d16"
+            ],
+            "age_s": 2.37,
+            "observer": "go2"
+          }
+        ]
+      },
+      {
+        "t": 1794481198.054,
+        "robot": "g1",
+        "kind": "step",
+        "task": "deliver_tray-0963930750f13188",
+        "i": 0,
+        "skill": "pick",
+        "params": {
+          "object": "tray"
+        },
+        "ok": true,
+        "agent": "pinned",
+        "reason": "",
+        "evidence": [
+          "f1ff6bc63dd48"
+        ]
+      },
+      {
+        "t": 1794481198.192,
+        "robot": "g1",
+        "kind": "step",
+        "task": "deliver_tray-0963930750f13188",
+        "i": 1,
+        "skill": "carry",
+        "params": {
+          "object": "tray",
+          "dest": "table_a"
+        },
+        "ok": true,
+        "agent": "pinned",
+        "reason": "",
+        "evidence": [
+          "f3b793ad5156b",
+          "f1ff6bc63dd48"
+        ]
+      },
+      {
+        "t": 1794481198.268,
+        "robot": "g1",
+        "kind": "step",
+        "task": "deliver_tray-0963930750f13188",
+        "i": 2,
+        "skill": "place",
+        "params": {
+          "object": "tray",
+          "target": "table_a"
+        },
+        "ok": true,
+        "agent": "pinned",
+        "reason": "",
+        "evidence": [
+          "f11b17ad2acdb"
+        ]
+      },
+      {
+        "t": 1794481198.283,
+        "robot": "g1",
+        "kind": "completed",
+        "task": "deliver_tray-0963930750f13188",
+        "evidence": [
+          "f11b17ad2acdb"
+        ]
+      },
+      {
+        "t": 1794481198.3,
+        "robot": "g1",
+        "kind": "published",
+        "task": "deliver_tray-0963930750f13188",
+        "task_kind": "delivered"
+      },
+      {
+        "t": 1794481200.358,
+        "robot": "g1",
+        "kind": "offline"
+      }
+    ],
+    "go2": [
+      {
+        "t": 1794481195.441,
+        "robot": "go2",
+        "kind": "online",
+        "restart": false,
+        "caps": [
+          "explore_frontier",
+          "inspect",
+          "navigate_to",
+          "report",
+          "request_help",
+          "survey"
+        ]
+      },
+      {
+        "t": 1794481195.972,
+        "robot": "go2",
+        "kind": "duty",
+        "skill": "survey",
+        "ok": true
+      },
+      {
+        "t": 1794481201.116,
+        "robot": "go2",
+        "kind": "offline"
+      }
+    ],
+    "xarm7_bimanual": [
+      {
+        "t": 1794481195.437,
+        "robot": "xarm7_bimanual",
+        "kind": "online",
+        "restart": false,
+        "caps": [
+          "handover",
+          "inspect",
+          "move_arm_to",
+          "pick",
+          "place",
+          "press",
+          "report",
+          "request_help"
+        ]
+      },
+      {
+        "t": 1794481196.565,
+        "robot": "xarm7_bimanual",
+        "kind": "claimed",
+        "task": "serve_coffee-45c57a9e05256443",
+        "task_kind": "serve_coffee"
+      },
+      {
+        "t": 1794481196.574,
+        "robot": "xarm7_bimanual",
+        "kind": "accepted",
+        "task": "serve_coffee-45c57a9e05256443",
+        "checked": [
+          {
+            "atom": "not held_by(mug_1, *)",
+            "fact_ids": [],
+            "age_s": null,
+            "negated": true
+          }
+        ]
+      },
+      {
+        "t": 1794481196.67,
+        "robot": "xarm7_bimanual",
+        "kind": "step",
+        "task": "serve_coffee-45c57a9e05256443",
+        "i": 0,
+        "skill": "pick",
+        "params": {
+          "object": "mug_1"
+        },
+        "ok": true,
+        "agent": "pinned",
+        "reason": "",
+        "evidence": [
+          "f4cb1b4d60715"
+        ]
+      },
+      {
+        "t": 1794481196.788,
+        "robot": "xarm7_bimanual",
+        "kind": "step",
+        "task": "serve_coffee-45c57a9e05256443",
+        "i": 1,
+        "skill": "place",
+        "params": {
+          "object": "mug_1",
+          "target": "coffee_machine"
+        },
+        "ok": true,
+        "agent": "pinned",
+        "reason": "",
+        "evidence": [
+          "faa3f5895d466"
+        ]
+      },
+      {
+        "t": 1794481196.95,
+        "robot": "xarm7_bimanual",
+        "kind": "step",
+        "task": "serve_coffee-45c57a9e05256443",
+        "i": 2,
+        "skill": "press",
+        "params": {
+          "device": "coffee_machine"
+        },
+        "ok": true,
+        "agent": "pinned",
+        "reason": "",
+        "evidence": [
+          "fb228269393c7"
+        ]
+      },
+      {
+        "t": 1794481197.054,
+        "robot": "xarm7_bimanual",
+        "kind": "step",
+        "task": "serve_coffee-45c57a9e05256443",
+        "i": 3,
+        "skill": "pick",
+        "params": {
+          "object": "mug_1"
+        },
+        "ok": true,
+        "agent": "pinned",
+        "reason": "",
+        "evidence": [
+          "fdfb66b6d3fd2"
+        ]
+      },
+      {
+        "t": 1794481197.118,
+        "robot": "xarm7_bimanual",
+        "kind": "step",
+        "task": "serve_coffee-45c57a9e05256443",
+        "i": 4,
+        "skill": "place",
+        "params": {
+          "object": "mug_1",
+          "target": "handover_spot"
+        },
+        "ok": true,
+        "agent": "pinned",
+        "reason": "",
+        "evidence": [
+          "f8c8aaec217a5"
+        ]
+      },
+      {
+        "t": 1794481197.205,
+        "robot": "xarm7_bimanual",
+        "kind": "step",
+        "task": "serve_coffee-45c57a9e05256443",
+        "i": 5,
+        "skill": "pick",
+        "params": {
+          "object": "mug_1"
+        },
+        "ok": true,
+        "agent": "pinned",
+        "reason": "",
+        "evidence": [
+          "fbec5bd9e6510"
+        ]
+      },
+      {
+        "t": 1794481197.279,
+        "robot": "xarm7_bimanual",
+        "kind": "step",
+        "task": "serve_coffee-45c57a9e05256443",
+        "i": 6,
+        "skill": "place",
+        "params": {
+          "object": "mug_1",
+          "target": "tray"
+        },
+        "ok": true,
+        "agent": "pinned",
+        "reason": "",
+        "evidence": [
+          "f03ad5fbdc275"
+        ]
+      },
+      {
+        "t": 1794481197.287,
+        "robot": "xarm7_bimanual",
+        "kind": "completed",
+        "task": "serve_coffee-45c57a9e05256443",
+        "evidence": [
+          "f03ad5fbdc275",
+          "fd375816d6fd7"
+        ]
+      },
+      {
+        "t": 1794481197.369,
+        "robot": "xarm7_bimanual",
+        "kind": "published",
+        "task": "serve_coffee-45c57a9e05256443",
+        "task_kind": "cup_ready"
+      },
+      {
+        "t": 1794481197.374,
+        "robot": "xarm7_bimanual",
+        "kind": "offered",
+        "task": "deliver_tray-0963930750f13188",
+        "cause": "serve_coffee-45c57a9e05256443",
+        "task_kind": "deliver_tray"
+      },
+      {
+        "t": 1794481200.497,
+        "robot": "xarm7_bimanual",
+        "kind": "offline"
+      }
+    ]
+  }
+}

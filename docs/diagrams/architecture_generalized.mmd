@@ -1,29 +1,33 @@
 flowchart LR
   subgraph SWAP["Swappable (data only)"]
-    EP["Env pack<br/>envs/&lt;pack&gt;/pack.yaml<br/>scene · maps · layout priors · rules · tasks · deployment"]
-    REG["Policy registry<br/>configs/skills/registries/&lt;pack&gt;.yaml<br/>robot × skill → policy (status)"]
-    RES["Robot resumes<br/>configs/robots/resumes/*.yaml"]
+    EP["Env pack<br/>scene · maps · priors · rules<br/>handover kinds · duties"]
+    REG["Policy registry<br/>robot × skill → policy (status)"]
+    RES["Robot resumes<br/>capabilities · limits · sensors"]
   end
-  subgraph CORE["Invariant core"]
-    CAT["Skill catalog<br/>typed params · pre / effects"]
-    DEC["Decompose<br/>LLM (Qwen) or scripted<br/>validated + grounded"]
-    ALLOC["Allocate<br/>capability · payload · reach · doors<br/>holding chains · cost"]
-    EXEC["TaskRunner<br/>bindings from memory<br/>ledger · verification"]
-    AG["RobotAgent per robot<br/>LangGraph"]
-    BODY["AgentCanvas body<br/>bridge per resume id"]
-    MEM[("Shared memory<br/>Neo4j graph · vectors · spatial")]
+  subgraph SHARED["Shared state only"]
+    MEM[("Memory canvas<br/>objects · events · map<br/>Neo4j")]
+    LOG[("Handover event log<br/>offer · claim · accept · progress<br/>complete · fail · reject · release")]
   end
-  subgraph BACK["World backends"]
-    SYM["SymbolicWorld (proofs)"]
-    PHY["Physics backend<br/>Isaac Sim (pilot_physics, in progress)"]
+  subgraph R1["Each robot: its own process"]
+    RT["RobotRuntime<br/>poll · capability check · claim<br/>re-verify · accept/reject"]
+    AG["RobotAgent<br/>LangGraph + own planner/LLM"]
+    GATE["ActuatorGate<br/>single owner · fsync journal<br/>lease fence · stop/ack"]
+    LOC[("Robot-local<br/>cursor · checkpoint<br/>actions journal")]
+    BODY["AgentCanvas body<br/>observe · execute · observe_full · safe_stop"]
   end
-  GOAL(["Goal text"]) --> DEC
-  EP --> DEC & EXEC
-  CAT --> DEC & ALLOC
-  RES --> ALLOC
-  REG --> ALLOC
-  DEC --> EXEC --> ALLOC
-  EXEC --> AG --> BODY --> SYM & PHY
+  subgraph BACK["Body backends"]
+    SYM["SymbolicWorld service<br/>(protocol tests)"]
+    PHY["Physics/real backend<br/>(integration; not proven)"]
+  end
+  EXT(["Person/operator request"]) -->|offer| LOG
+  EP --> RT
+  RES --> RT
+  REG --> RT
+  RT <--> LOG
+  RT <--> MEM
+  RT --> AG --> GATE --> BODY --> SYM & PHY
+  RT <--> LOC
+  GATE <--> LOC
   SYM & PHY -- observations / effects --> BODY
   AG <--> MEM
-  EXEC <--> MEM
+  H["Test harness<br/>launch + monitor only"] -. starts processes, posts external request, reads events .-> LOG

@@ -12,6 +12,9 @@ envs/<pack>/pack.yaml (or configs/envpacks/<pack>.yaml) declares
   registry     policy registry for this environment (configs/skills/registries/<pack>.yaml)
   deployment   where each robot starts (mobile) or is mounted (fixed); default_spawn for newly onboarded robots
   tasks        task library: goal templates -> parameterised skill steps, bindings resolved from memory, success
+  handovers    kinds of work robots offer each other (crossbot.handover/v1): params schema, required skills,
+               preconditions + freshness the recipient re-verifies, success atoms, default local recipe, follow-ons
+  duties       standing self-initiated work (e.g. continuous exploration) taken up by capable robots
 The core never branches on the pack name; two packs differ only in these files.
 """
 from __future__ import annotations
@@ -132,6 +135,52 @@ class Deployment(_M):
     mount: Optional[str] = None                                       # entity id whose pose carries the fixed base
 
 
+# ---------------- task handover kinds (crossbot.handover/v1) ----------------
+class HandoverParam(_M):
+    type: Literal["entity", "string", "number", "list"] = "entity"
+    default: Any = None
+    description: str = ""
+
+
+class RecipeStep(_M):
+    skill: str
+    params: Dict[str, Any] = Field(default_factory=dict)
+
+
+class Emit(_M):
+    kind: str                                         # handover kind to offer (offer=True) or event kind to publish
+    when: List[str] = Field(default_factory=list)     # atoms the PRODUCER verifies in shared memory before emitting
+    params: Dict[str, Any] = Field(default_factory=dict)
+    offer: bool = True                                # False: notification event only, nothing to claim
+
+
+class HandoverKind(_M):
+    """One kind of work a robot can offer to others. The recipient's runtime uses this to decide whether it can take
+    the work (required_skills vs its resume), what it must re-verify before accepting (preconditions, freshness_s),
+    what proves completion (success) and, optionally, a default local plan (recipe) its own agent may replace."""
+    description: str
+    params: Dict[str, HandoverParam] = Field(default_factory=dict)
+    required_skills: List[str]
+    preconditions: List[str] = Field(default_factory=list)
+    success: List[str] = Field(default_factory=list)
+    freshness_s: Dict[str, float] = Field(default_factory=dict)   # predicate -> max age of the supporting memory fact
+    lease_s: float = 60.0
+    recipe: List[RecipeStep] = Field(default_factory=list)
+    emits: List[Emit] = Field(default_factory=list)
+    on_stale: List[Emit] = Field(default_factory=list)           # recipient asks for fresh evidence instead of acting
+    external: bool = False                                        # may be posted by a person/operator (a request)
+    prefer: List[str] = Field(default_factory=list)              # role hint: preferred robots claim at once ...
+    defer_s: float = 5.0                                          # ... others wait this long before claiming (each robot applies it itself)
+
+
+class Duty(_M):
+    """Standing, self-initiated work a robot takes up when capable (e.g. continuous exploration). Not dispatched."""
+    skill: str
+    params: Dict[str, Any] = Field(default_factory=dict)
+    every_s: float = 10.0
+    prefer: List[str] = Field(default_factory=list)              # embodiment classes or robot ids
+
+
 class EnvPack(_M):
     schema_: Literal["crossbot.env_pack/v1"] = Field(alias="schema")
     name: str
@@ -148,6 +197,8 @@ class EnvPack(_M):
     deployment: Dict[str, Deployment] = Field(default_factory=dict)
     default_spawn: Optional[Union[str, Tuple[float, float, float]]] = None
     tasks: Dict[str, TaskTemplate]
+    handovers: Dict[str, HandoverKind] = Field(default_factory=dict)   # decentralized task handover kinds
+    duties: List[Duty] = Field(default_factory=list)                  # standing self-initiated robot work
     root: Optional[str] = None
 
     # -- paths --

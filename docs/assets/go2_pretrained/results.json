@@ -1,0 +1,2169 @@
+{
+ "schema": "crossbot.go2_pretrained_benchmark/v1",
+ "pass_checks": {
+  "no_fall": "base height >= 0.15 m and tilt <= 60 deg for the whole run",
+  "stand": "xy drift < 0.20 m and |heading change| < 15 deg",
+  "forward": "steady vx (second half) within 0.10 m/s of 0.5",
+  "stop": "|v_xy| < 0.10 m/s and |wz| < 0.15 rad/s within 1.5 s and held to the end",
+  "left": "steady wz within 0.15 rad/s of +0.5 and heading change >= +69 deg (60 % of 115 deg)",
+  "right": "steady wz within 0.15 rad/s of -0.5 and heading change <= -69 deg"
+ },
+ "runs": [
+  {
+   "run": "isaaclab_flat_5.x_nominal_s1",
+   "mode": "headless",
+   "candidate": "isaaclab_flat_5.x",
+   "condition": "nominal",
+   "runtime": "crossbot numpy runner",
+   "kp_override_diagnostic": null,
+   "robot_mass_kg": 15.019,
+   "actuator": {
+    "type": "task_dcmotor",
+    "kp": 25.0,
+    "kd": 0.5,
+    "effort_limit": 23.5
+   },
+   "fell_at_s": null,
+   "max_torque_nm": 16.63,
+   "checks": {
+    "no_fall": true,
+    "stand": true,
+    "forward": true,
+    "stop": true,
+    "left": false,
+    "right": false
+   },
+   "passed": false,
+   "phases": [
+    {
+     "phase": "stand",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.089,
+     "heading_deg": -4.1,
+     "steady_vx": -0.001,
+     "steady_wz": 0.002,
+     "settle_s": null,
+     "height_m": 0.2347
+    },
+    {
+     "phase": "forward",
+     "cmd": [
+      0.5,
+      0.0,
+      0.0
+     ],
+     "xy_m": 2.325,
+     "heading_deg": 2.5,
+     "steady_vx": 0.482,
+     "steady_wz": 0.007,
+     "settle_s": null,
+     "height_m": 0.1728
+    },
+    {
+     "phase": "stop",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.009,
+     "heading_deg": 11.2,
+     "steady_vx": -0.019,
+     "steady_wz": 0.075,
+     "settle_s": 0.08,
+     "height_m": 0.2225
+    },
+    {
+     "phase": "left",
+     "cmd": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "xy_m": 0.007,
+     "heading_deg": 7.1,
+     "steady_vx": 0.0,
+     "steady_wz": -0.001,
+     "settle_s": null,
+     "height_m": 0.2374
+    },
+    {
+     "phase": "right",
+     "cmd": [
+      0.0,
+      0.0,
+      -0.5
+     ],
+     "xy_m": 0.028,
+     "heading_deg": -35.4,
+     "steady_vx": -0.001,
+     "steady_wz": -0.0,
+     "settle_s": null,
+     "height_m": 0.2389
+    }
+   ]
+  },
+  {
+   "run": "isaaclab_flat_5.x_sensors_s1",
+   "mode": "headless",
+   "candidate": "isaaclab_flat_5.x",
+   "condition": "sensors",
+   "runtime": "crossbot numpy runner",
+   "kp_override_diagnostic": null,
+   "robot_mass_kg": 15.269,
+   "actuator": {
+    "type": "task_dcmotor",
+    "kp": 25.0,
+    "kd": 0.5,
+    "effort_limit": 23.5
+   },
+   "fell_at_s": null,
+   "max_torque_nm": 16.52,
+   "checks": {
+    "no_fall": true,
+    "stand": true,
+    "forward": true,
+    "stop": true,
+    "left": false,
+    "right": false
+   },
+   "passed": false,
+   "phases": [
+    {
+     "phase": "stand",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.083,
+     "heading_deg": -1.3,
+     "steady_vx": -0.001,
+     "steady_wz": -0.002,
+     "settle_s": null,
+     "height_m": 0.2327
+    },
+    {
+     "phase": "forward",
+     "cmd": [
+      0.5,
+      0.0,
+      0.0
+     ],
+     "xy_m": 2.328,
+     "heading_deg": -0.1,
+     "steady_vx": 0.478,
+     "steady_wz": -0.001,
+     "settle_s": null,
+     "height_m": 0.1706
+    },
+    {
+     "phase": "stop",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.008,
+     "heading_deg": 11.9,
+     "steady_vx": -0.02,
+     "steady_wz": 0.081,
+     "settle_s": 0.08,
+     "height_m": 0.2215
+    },
+    {
+     "phase": "left",
+     "cmd": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "xy_m": 0.011,
+     "heading_deg": 6.7,
+     "steady_vx": 0.0,
+     "steady_wz": -0.002,
+     "settle_s": null,
+     "height_m": 0.2355
+    },
+    {
+     "phase": "right",
+     "cmd": [
+      0.0,
+      0.0,
+      -0.5
+     ],
+     "xy_m": 0.033,
+     "heading_deg": -35.6,
+     "steady_vx": -0.001,
+     "steady_wz": -0.0,
+     "settle_s": null,
+     "height_m": 0.2357
+    }
+   ]
+  },
+  {
+   "run": "isaaclab_flat_5.x_stress_s1",
+   "mode": "headless",
+   "candidate": "isaaclab_flat_5.x",
+   "condition": "stress",
+   "runtime": "crossbot numpy runner",
+   "kp_override_diagnostic": null,
+   "robot_mass_kg": 16.519,
+   "actuator": {
+    "type": "task_dcmotor",
+    "kp": 25.0,
+    "kd": 0.5,
+    "effort_limit": 23.5
+   },
+   "fell_at_s": null,
+   "max_torque_nm": 18.94,
+   "checks": {
+    "no_fall": true,
+    "stand": true,
+    "forward": true,
+    "stop": true,
+    "left": false,
+    "right": false
+   },
+   "passed": false,
+   "phases": [
+    {
+     "phase": "stand",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.063,
+     "heading_deg": -3.2,
+     "steady_vx": 0.002,
+     "steady_wz": 0.001,
+     "settle_s": null,
+     "height_m": 0.2332
+    },
+    {
+     "phase": "forward",
+     "cmd": [
+      0.5,
+      0.0,
+      0.0
+     ],
+     "xy_m": 2.313,
+     "heading_deg": -2.8,
+     "steady_vx": 0.473,
+     "steady_wz": -0.011,
+     "settle_s": null,
+     "height_m": 0.1605
+    },
+    {
+     "phase": "stop",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.012,
+     "heading_deg": 11.2,
+     "steady_vx": -0.014,
+     "steady_wz": 0.071,
+     "settle_s": 0.1,
+     "height_m": 0.2071
+    },
+    {
+     "phase": "left",
+     "cmd": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "xy_m": 0.01,
+     "heading_deg": 8.9,
+     "steady_vx": 0.0,
+     "steady_wz": 0.0,
+     "settle_s": null,
+     "height_m": 0.2262
+    },
+    {
+     "phase": "right",
+     "cmd": [
+      0.0,
+      0.0,
+      -0.5
+     ],
+     "xy_m": 0.021,
+     "heading_deg": -36.0,
+     "steady_vx": -0.002,
+     "steady_wz": -0.015,
+     "settle_s": null,
+     "height_m": 0.2266
+    }
+   ]
+  },
+  {
+   "run": "isaaclab_flat_6.0_nominal_s1",
+   "mode": "headless",
+   "candidate": "isaaclab_flat_6.0",
+   "condition": "nominal",
+   "runtime": "crossbot numpy runner",
+   "kp_override_diagnostic": null,
+   "robot_mass_kg": 15.019,
+   "actuator": {
+    "type": "task_dcmotor",
+    "kp": 25.0,
+    "kd": 0.5,
+    "effort_limit": 23.5
+   },
+   "fell_at_s": null,
+   "max_torque_nm": 21.77,
+   "checks": {
+    "no_fall": true,
+    "stand": true,
+    "forward": true,
+    "stop": true,
+    "left": false,
+    "right": true
+   },
+   "passed": false,
+   "phases": [
+    {
+     "phase": "stand",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.131,
+     "heading_deg": -0.0,
+     "steady_vx": -0.002,
+     "steady_wz": 0.007,
+     "settle_s": null,
+     "height_m": 0.3478
+    },
+    {
+     "phase": "forward",
+     "cmd": [
+      0.5,
+      0.0,
+      0.0
+     ],
+     "xy_m": 2.057,
+     "heading_deg": -3.4,
+     "steady_vx": 0.408,
+     "steady_wz": -0.018,
+     "settle_s": null,
+     "height_m": 0.2729
+    },
+    {
+     "phase": "stop",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.041,
+     "heading_deg": -7.2,
+     "steady_vx": -0.0,
+     "steady_wz": -0.016,
+     "settle_s": 0.1,
+     "height_m": 0.3267
+    },
+    {
+     "phase": "left",
+     "cmd": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "xy_m": 0.068,
+     "heading_deg": 33.9,
+     "steady_vx": -0.006,
+     "steady_wz": 0.006,
+     "settle_s": null,
+     "height_m": 0.2798
+    },
+    {
+     "phase": "right",
+     "cmd": [
+      0.0,
+      0.0,
+      -0.5
+     ],
+     "xy_m": 0.042,
+     "heading_deg": -111.7,
+     "steady_vx": 0.005,
+     "steady_wz": -0.457,
+     "settle_s": null,
+     "height_m": 0.3319
+    }
+   ]
+  },
+  {
+   "run": "isaaclab_flat_6.0_sensors_s1",
+   "mode": "headless",
+   "candidate": "isaaclab_flat_6.0",
+   "condition": "sensors",
+   "runtime": "crossbot numpy runner",
+   "kp_override_diagnostic": null,
+   "robot_mass_kg": 15.269,
+   "actuator": {
+    "type": "task_dcmotor",
+    "kp": 25.0,
+    "kd": 0.5,
+    "effort_limit": 23.5
+   },
+   "fell_at_s": null,
+   "max_torque_nm": 20.91,
+   "checks": {
+    "no_fall": true,
+    "stand": true,
+    "forward": true,
+    "stop": true,
+    "left": false,
+    "right": true
+   },
+   "passed": false,
+   "phases": [
+    {
+     "phase": "stand",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.028,
+     "heading_deg": -0.6,
+     "steady_vx": -0.0,
+     "steady_wz": -0.001,
+     "settle_s": null,
+     "height_m": 0.3503
+    },
+    {
+     "phase": "forward",
+     "cmd": [
+      0.5,
+      0.0,
+      0.0
+     ],
+     "xy_m": 1.991,
+     "heading_deg": -4.2,
+     "steady_vx": 0.418,
+     "steady_wz": -0.007,
+     "settle_s": null,
+     "height_m": 0.2899
+    },
+    {
+     "phase": "stop",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.043,
+     "heading_deg": -6.4,
+     "steady_vx": -0.005,
+     "steady_wz": -0.023,
+     "settle_s": 0.04,
+     "height_m": 0.3373
+    },
+    {
+     "phase": "left",
+     "cmd": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "xy_m": 0.086,
+     "heading_deg": 30.8,
+     "steady_vx": -0.008,
+     "steady_wz": 0.004,
+     "settle_s": null,
+     "height_m": 0.273
+    },
+    {
+     "phase": "right",
+     "cmd": [
+      0.0,
+      0.0,
+      -0.5
+     ],
+     "xy_m": 0.066,
+     "heading_deg": -109.0,
+     "steady_vx": -0.001,
+     "steady_wz": -0.449,
+     "settle_s": null,
+     "height_m": 0.3279
+    }
+   ]
+  },
+  {
+   "run": "isaaclab_flat_6.0_stress_s1",
+   "mode": "headless",
+   "candidate": "isaaclab_flat_6.0",
+   "condition": "stress",
+   "runtime": "crossbot numpy runner",
+   "kp_override_diagnostic": null,
+   "robot_mass_kg": 16.519,
+   "actuator": {
+    "type": "task_dcmotor",
+    "kp": 25.0,
+    "kd": 0.5,
+    "effort_limit": 23.5
+   },
+   "fell_at_s": null,
+   "max_torque_nm": 16.82,
+   "checks": {
+    "no_fall": true,
+    "stand": true,
+    "forward": true,
+    "stop": true,
+    "left": false,
+    "right": true
+   },
+   "passed": false,
+   "phases": [
+    {
+     "phase": "stand",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.105,
+     "heading_deg": 5.1,
+     "steady_vx": 0.004,
+     "steady_wz": 0.024,
+     "settle_s": null,
+     "height_m": 0.3492
+    },
+    {
+     "phase": "forward",
+     "cmd": [
+      0.5,
+      0.0,
+      0.0
+     ],
+     "xy_m": 2.47,
+     "heading_deg": 1.0,
+     "steady_vx": 0.501,
+     "steady_wz": -0.006,
+     "settle_s": null,
+     "height_m": 0.2797
+    },
+    {
+     "phase": "stop",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.021,
+     "heading_deg": -10.9,
+     "steady_vx": -0.017,
+     "steady_wz": -0.033,
+     "settle_s": 0.12,
+     "height_m": 0.3053
+    },
+    {
+     "phase": "left",
+     "cmd": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "xy_m": 0.042,
+     "heading_deg": 33.5,
+     "steady_vx": 0.01,
+     "steady_wz": 0.018,
+     "settle_s": null,
+     "height_m": 0.2796
+    },
+    {
+     "phase": "right",
+     "cmd": [
+      0.0,
+      0.0,
+      -0.5
+     ],
+     "xy_m": 0.053,
+     "heading_deg": -110.0,
+     "steady_vx": 0.0,
+     "steady_wz": -0.457,
+     "settle_s": null,
+     "height_m": 0.3234
+    }
+   ]
+  },
+  {
+   "run": "rl_sar_himloco_nominal_s1",
+   "mode": "headless",
+   "candidate": "rl_sar_himloco",
+   "condition": "nominal",
+   "runtime": "rl_sar_cpp",
+   "kp_override_diagnostic": null,
+   "robot_mass_kg": 15.019,
+   "actuator": {
+    "type": "ideal_pd",
+    "kp": 40.0,
+    "kd": 1.0,
+    "effort_limit": 33.5
+   },
+   "fell_at_s": null,
+   "max_torque_nm": 33.5,
+   "checks": {
+    "no_fall": true,
+    "stand": true,
+    "forward": true,
+    "stop": true,
+    "left": false,
+    "right": false
+   },
+   "passed": false,
+   "phases": [
+    {
+     "phase": "stand",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.178,
+     "heading_deg": 8.8,
+     "steady_vx": -0.017,
+     "steady_wz": 0.032,
+     "settle_s": null,
+     "height_m": 0.3794
+    },
+    {
+     "phase": "forward",
+     "cmd": [
+      0.5,
+      0.0,
+      0.0
+     ],
+     "xy_m": 2.313,
+     "heading_deg": 7.5,
+     "steady_vx": 0.487,
+     "steady_wz": 0.058,
+     "settle_s": null,
+     "height_m": 0.2795
+    },
+    {
+     "phase": "stop",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.037,
+     "heading_deg": -6.5,
+     "steady_vx": 0.003,
+     "steady_wz": -0.006,
+     "settle_s": 0.12,
+     "height_m": 0.2783
+    },
+    {
+     "phase": "left",
+     "cmd": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "xy_m": 0.051,
+     "heading_deg": 17.2,
+     "steady_vx": -0.002,
+     "steady_wz": 0.006,
+     "settle_s": null,
+     "height_m": 0.2846
+    },
+    {
+     "phase": "right",
+     "cmd": [
+      0.0,
+      0.0,
+      -0.5
+     ],
+     "xy_m": 0.09,
+     "heading_deg": -58.5,
+     "steady_vx": 0.022,
+     "steady_wz": -0.208,
+     "settle_s": null,
+     "height_m": 0.3182
+    }
+   ]
+  },
+  {
+   "run": "rl_sar_himloco_nominal_s1_py",
+   "mode": "headless",
+   "candidate": "rl_sar_himloco",
+   "condition": "nominal",
+   "runtime": "python",
+   "kp_override_diagnostic": null,
+   "robot_mass_kg": 15.019,
+   "actuator": {
+    "type": "ideal_pd",
+    "kp": 40.0,
+    "kd": 1.0,
+    "effort_limit": 33.5
+   },
+   "fell_at_s": null,
+   "max_torque_nm": 33.5,
+   "checks": {
+    "no_fall": true,
+    "stand": true,
+    "forward": true,
+    "stop": true,
+    "left": false,
+    "right": false
+   },
+   "passed": false,
+   "phases": [
+    {
+     "phase": "stand",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.185,
+     "heading_deg": 8.5,
+     "steady_vx": -0.016,
+     "steady_wz": 0.032,
+     "settle_s": null,
+     "height_m": 0.3776
+    },
+    {
+     "phase": "forward",
+     "cmd": [
+      0.5,
+      0.0,
+      0.0
+     ],
+     "xy_m": 2.406,
+     "heading_deg": 1.3,
+     "steady_vx": 0.481,
+     "steady_wz": 0.033,
+     "settle_s": null,
+     "height_m": 0.285
+    },
+    {
+     "phase": "stop",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.058,
+     "heading_deg": -3.5,
+     "steady_vx": 0.006,
+     "steady_wz": -0.046,
+     "settle_s": 1.02,
+     "height_m": 0.2794
+    },
+    {
+     "phase": "left",
+     "cmd": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "xy_m": 0.042,
+     "heading_deg": 18.3,
+     "steady_vx": -0.004,
+     "steady_wz": 0.008,
+     "settle_s": null,
+     "height_m": 0.2872
+    },
+    {
+     "phase": "right",
+     "cmd": [
+      0.0,
+      0.0,
+      -0.5
+     ],
+     "xy_m": 0.09,
+     "heading_deg": -58.2,
+     "steady_vx": 0.021,
+     "steady_wz": -0.205,
+     "settle_s": null,
+     "height_m": 0.3276
+    }
+   ]
+  },
+  {
+   "run": "rl_sar_himloco_sensors_s1",
+   "mode": "headless",
+   "candidate": "rl_sar_himloco",
+   "condition": "sensors",
+   "runtime": "rl_sar_cpp",
+   "kp_override_diagnostic": null,
+   "robot_mass_kg": 15.269,
+   "actuator": {
+    "type": "ideal_pd",
+    "kp": 40.0,
+    "kd": 1.0,
+    "effort_limit": 33.5
+   },
+   "fell_at_s": null,
+   "max_torque_nm": 33.5,
+   "checks": {
+    "no_fall": true,
+    "stand": false,
+    "forward": true,
+    "stop": true,
+    "left": false,
+    "right": false
+   },
+   "passed": false,
+   "phases": [
+    {
+     "phase": "stand",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.094,
+     "heading_deg": -15.4,
+     "steady_vx": 0.01,
+     "steady_wz": -0.045,
+     "settle_s": null,
+     "height_m": 0.281
+    },
+    {
+     "phase": "forward",
+     "cmd": [
+      0.5,
+      0.0,
+      0.0
+     ],
+     "xy_m": 2.426,
+     "heading_deg": 16.4,
+     "steady_vx": 0.496,
+     "steady_wz": 0.059,
+     "settle_s": null,
+     "height_m": 0.2743
+    },
+    {
+     "phase": "stop",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.052,
+     "heading_deg": -8.0,
+     "steady_vx": 0.014,
+     "steady_wz": -0.02,
+     "settle_s": 0.08,
+     "height_m": 0.2842
+    },
+    {
+     "phase": "left",
+     "cmd": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "xy_m": 0.044,
+     "heading_deg": 20.1,
+     "steady_vx": -0.001,
+     "steady_wz": 0.005,
+     "settle_s": null,
+     "height_m": 0.2852
+    },
+    {
+     "phase": "right",
+     "cmd": [
+      0.0,
+      0.0,
+      -0.5
+     ],
+     "xy_m": 0.102,
+     "heading_deg": -59.9,
+     "steady_vx": 0.025,
+     "steady_wz": -0.198,
+     "settle_s": null,
+     "height_m": 0.3054
+    }
+   ]
+  },
+  {
+   "run": "rl_sar_himloco_sensors_s1_py",
+   "mode": "headless",
+   "candidate": "rl_sar_himloco",
+   "condition": "sensors",
+   "runtime": "python",
+   "kp_override_diagnostic": null,
+   "robot_mass_kg": 15.269,
+   "actuator": {
+    "type": "ideal_pd",
+    "kp": 40.0,
+    "kd": 1.0,
+    "effort_limit": 33.5
+   },
+   "fell_at_s": null,
+   "max_torque_nm": 33.5,
+   "checks": {
+    "no_fall": true,
+    "stand": true,
+    "forward": true,
+    "stop": true,
+    "left": false,
+    "right": false
+   },
+   "passed": false,
+   "phases": [
+    {
+     "phase": "stand",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.094,
+     "heading_deg": -14.7,
+     "steady_vx": 0.009,
+     "steady_wz": -0.048,
+     "settle_s": null,
+     "height_m": 0.282
+    },
+    {
+     "phase": "forward",
+     "cmd": [
+      0.5,
+      0.0,
+      0.0
+     ],
+     "xy_m": 2.409,
+     "heading_deg": 18.1,
+     "steady_vx": 0.497,
+     "steady_wz": 0.06,
+     "settle_s": null,
+     "height_m": 0.2749
+    },
+    {
+     "phase": "stop",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.046,
+     "heading_deg": -8.5,
+     "steady_vx": 0.012,
+     "steady_wz": -0.039,
+     "settle_s": 0.04,
+     "height_m": 0.2804
+    },
+    {
+     "phase": "left",
+     "cmd": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "xy_m": 0.031,
+     "heading_deg": 19.3,
+     "steady_vx": -0.001,
+     "steady_wz": 0.004,
+     "settle_s": null,
+     "height_m": 0.2845
+    },
+    {
+     "phase": "right",
+     "cmd": [
+      0.0,
+      0.0,
+      -0.5
+     ],
+     "xy_m": 0.105,
+     "heading_deg": -59.6,
+     "steady_vx": 0.025,
+     "steady_wz": -0.195,
+     "settle_s": null,
+     "height_m": 0.3038
+    }
+   ]
+  },
+  {
+   "run": "rl_sar_himloco_stress_s1",
+   "mode": "headless",
+   "candidate": "rl_sar_himloco",
+   "condition": "stress",
+   "runtime": "rl_sar_cpp",
+   "kp_override_diagnostic": null,
+   "robot_mass_kg": 16.519,
+   "actuator": {
+    "type": "ideal_pd",
+    "kp": 40.0,
+    "kd": 1.0,
+    "effort_limit": 33.5
+   },
+   "fell_at_s": null,
+   "max_torque_nm": 33.5,
+   "checks": {
+    "no_fall": true,
+    "stand": true,
+    "forward": true,
+    "stop": true,
+    "left": false,
+    "right": false
+   },
+   "passed": false,
+   "phases": [
+    {
+     "phase": "stand",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.081,
+     "heading_deg": -14.1,
+     "steady_vx": 0.008,
+     "steady_wz": -0.034,
+     "settle_s": null,
+     "height_m": 0.2679
+    },
+    {
+     "phase": "forward",
+     "cmd": [
+      0.5,
+      0.0,
+      0.0
+     ],
+     "xy_m": 2.424,
+     "heading_deg": 10.8,
+     "steady_vx": 0.495,
+     "steady_wz": 0.033,
+     "settle_s": null,
+     "height_m": 0.2588
+    },
+    {
+     "phase": "stop",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.052,
+     "heading_deg": -6.8,
+     "steady_vx": 0.004,
+     "steady_wz": -0.023,
+     "settle_s": 0.66,
+     "height_m": 0.269
+    },
+    {
+     "phase": "left",
+     "cmd": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "xy_m": 0.009,
+     "heading_deg": 12.4,
+     "steady_vx": -0.0,
+     "steady_wz": 0.002,
+     "settle_s": null,
+     "height_m": 0.2653
+    },
+    {
+     "phase": "right",
+     "cmd": [
+      0.0,
+      0.0,
+      -0.5
+     ],
+     "xy_m": 0.099,
+     "heading_deg": -64.0,
+     "steady_vx": 0.02,
+     "steady_wz": -0.243,
+     "settle_s": null,
+     "height_m": 0.2794
+    }
+   ]
+  },
+  {
+   "run": "rl_sar_himloco_stress_s1_py",
+   "mode": "headless",
+   "candidate": "rl_sar_himloco",
+   "condition": "stress",
+   "runtime": "python",
+   "kp_override_diagnostic": null,
+   "robot_mass_kg": 16.519,
+   "actuator": {
+    "type": "ideal_pd",
+    "kp": 40.0,
+    "kd": 1.0,
+    "effort_limit": 33.5
+   },
+   "fell_at_s": null,
+   "max_torque_nm": 33.5,
+   "checks": {
+    "no_fall": true,
+    "stand": true,
+    "forward": true,
+    "stop": true,
+    "left": false,
+    "right": false
+   },
+   "passed": false,
+   "phases": [
+    {
+     "phase": "stand",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.08,
+     "heading_deg": -13.9,
+     "steady_vx": 0.008,
+     "steady_wz": -0.034,
+     "settle_s": null,
+     "height_m": 0.2677
+    },
+    {
+     "phase": "forward",
+     "cmd": [
+      0.5,
+      0.0,
+      0.0
+     ],
+     "xy_m": 2.43,
+     "heading_deg": 10.8,
+     "steady_vx": 0.496,
+     "steady_wz": 0.034,
+     "settle_s": null,
+     "height_m": 0.2583
+    },
+    {
+     "phase": "stop",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.049,
+     "heading_deg": -5.9,
+     "steady_vx": 0.003,
+     "steady_wz": -0.019,
+     "settle_s": 0.62,
+     "height_m": 0.2688
+    },
+    {
+     "phase": "left",
+     "cmd": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "xy_m": 0.009,
+     "heading_deg": 12.9,
+     "steady_vx": -0.001,
+     "steady_wz": 0.002,
+     "settle_s": null,
+     "height_m": 0.2689
+    },
+    {
+     "phase": "right",
+     "cmd": [
+      0.0,
+      0.0,
+      -0.5
+     ],
+     "xy_m": 0.099,
+     "heading_deg": -64.5,
+     "steady_vx": 0.02,
+     "steady_wz": -0.243,
+     "settle_s": null,
+     "height_m": 0.2846
+    }
+   ]
+  },
+  {
+   "run": "rl_sar_robot_lab_nominal_s1",
+   "mode": "headless",
+   "candidate": "rl_sar_robot_lab",
+   "condition": "nominal",
+   "runtime": "rl_sar_cpp",
+   "kp_override_diagnostic": null,
+   "robot_mass_kg": 15.019,
+   "actuator": {
+    "type": "ideal_pd",
+    "kp": 20.0,
+    "kd": 0.5,
+    "effort_limit": 23.5
+   },
+   "fell_at_s": null,
+   "max_torque_nm": 23.5,
+   "checks": {
+    "no_fall": true,
+    "stand": false,
+    "forward": true,
+    "stop": false,
+    "left": true,
+    "right": false
+   },
+   "passed": false,
+   "phases": [
+    {
+     "phase": "stand",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.096,
+     "heading_deg": 47.5,
+     "steady_vx": 0.007,
+     "steady_wz": 0.228,
+     "settle_s": null,
+     "height_m": 0.3261
+    },
+    {
+     "phase": "forward",
+     "cmd": [
+      0.5,
+      0.0,
+      0.0
+     ],
+     "xy_m": 2.486,
+     "heading_deg": 33.2,
+     "steady_vx": 0.514,
+     "steady_wz": 0.107,
+     "settle_s": null,
+     "height_m": 0.3167
+    },
+    {
+     "phase": "stop",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.031,
+     "heading_deg": 27.5,
+     "steady_vx": 0.001,
+     "steady_wz": 0.15,
+     "settle_s": null,
+     "height_m": 0.3277
+    },
+    {
+     "phase": "left",
+     "cmd": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "xy_m": 0.139,
+     "heading_deg": 141.1,
+     "steady_vx": 0.023,
+     "steady_wz": 0.64,
+     "settle_s": null,
+     "height_m": 0.2752
+    },
+    {
+     "phase": "right",
+     "cmd": [
+      0.0,
+      0.0,
+      -0.5
+     ],
+     "xy_m": 0.113,
+     "heading_deg": -150.2,
+     "steady_vx": 0.027,
+     "steady_wz": -0.658,
+     "settle_s": null,
+     "height_m": 0.3067
+    }
+   ]
+  },
+  {
+   "run": "rl_sar_robot_lab_nominal_s1_kp25",
+   "mode": "headless",
+   "candidate": "rl_sar_robot_lab",
+   "condition": "nominal",
+   "runtime": "rl_sar_cpp",
+   "kp_override_diagnostic": 25.0,
+   "robot_mass_kg": 15.019,
+   "actuator": {
+    "type": "ideal_pd",
+    "kp": 25.0,
+    "kd": 0.5,
+    "effort_limit": 23.5
+   },
+   "fell_at_s": null,
+   "max_torque_nm": 23.5,
+   "checks": {
+    "no_fall": true,
+    "stand": false,
+    "forward": true,
+    "stop": false,
+    "left": true,
+    "right": true
+   },
+   "passed": false,
+   "phases": [
+    {
+     "phase": "stand",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.1,
+     "heading_deg": 40.1,
+     "steady_vx": 0.011,
+     "steady_wz": 0.173,
+     "settle_s": null,
+     "height_m": 0.3302
+    },
+    {
+     "phase": "forward",
+     "cmd": [
+      0.5,
+      0.0,
+      0.0
+     ],
+     "xy_m": 2.511,
+     "heading_deg": 32.3,
+     "steady_vx": 0.522,
+     "steady_wz": 0.11,
+     "settle_s": null,
+     "height_m": 0.3291
+    },
+    {
+     "phase": "stop",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.048,
+     "heading_deg": 31.2,
+     "steady_vx": 0.008,
+     "steady_wz": 0.2,
+     "settle_s": 2.96,
+     "height_m": 0.3218
+    },
+    {
+     "phase": "left",
+     "cmd": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "xy_m": 0.176,
+     "heading_deg": 139.0,
+     "steady_vx": 0.053,
+     "steady_wz": 0.606,
+     "settle_s": null,
+     "height_m": 0.3173
+    },
+    {
+     "phase": "right",
+     "cmd": [
+      0.0,
+      0.0,
+      -0.5
+     ],
+     "xy_m": 0.18,
+     "heading_deg": -147.3,
+     "steady_vx": 0.054,
+     "steady_wz": -0.642,
+     "settle_s": null,
+     "height_m": 0.3123
+    }
+   ]
+  },
+  {
+   "run": "rl_sar_robot_lab_nominal_s1_py",
+   "mode": "headless",
+   "candidate": "rl_sar_robot_lab",
+   "condition": "nominal",
+   "runtime": "python",
+   "kp_override_diagnostic": null,
+   "robot_mass_kg": 15.019,
+   "actuator": {
+    "type": "ideal_pd",
+    "kp": 20.0,
+    "kd": 0.5,
+    "effort_limit": 23.5
+   },
+   "fell_at_s": null,
+   "max_torque_nm": 23.5,
+   "checks": {
+    "no_fall": true,
+    "stand": false,
+    "forward": true,
+    "stop": false,
+    "left": true,
+    "right": false
+   },
+   "passed": false,
+   "phases": [
+    {
+     "phase": "stand",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.093,
+     "heading_deg": 48.6,
+     "steady_vx": 0.006,
+     "steady_wz": 0.235,
+     "settle_s": null,
+     "height_m": 0.3233
+    },
+    {
+     "phase": "forward",
+     "cmd": [
+      0.5,
+      0.0,
+      0.0
+     ],
+     "xy_m": 2.46,
+     "heading_deg": 32.6,
+     "steady_vx": 0.501,
+     "steady_wz": 0.118,
+     "settle_s": null,
+     "height_m": 0.3131
+    },
+    {
+     "phase": "stop",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.041,
+     "heading_deg": 30.8,
+     "steady_vx": 0.003,
+     "steady_wz": 0.164,
+     "settle_s": null,
+     "height_m": 0.3256
+    },
+    {
+     "phase": "left",
+     "cmd": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "xy_m": 0.161,
+     "heading_deg": 145.6,
+     "steady_vx": 0.043,
+     "steady_wz": 0.645,
+     "settle_s": null,
+     "height_m": 0.2824
+    },
+    {
+     "phase": "right",
+     "cmd": [
+      0.0,
+      0.0,
+      -0.5
+     ],
+     "xy_m": 0.11,
+     "heading_deg": -149.8,
+     "steady_vx": 0.024,
+     "steady_wz": -0.66,
+     "settle_s": null,
+     "height_m": 0.2944
+    }
+   ]
+  },
+  {
+   "run": "rl_sar_robot_lab_sensors_s1",
+   "mode": "headless",
+   "candidate": "rl_sar_robot_lab",
+   "condition": "sensors",
+   "runtime": "rl_sar_cpp",
+   "kp_override_diagnostic": null,
+   "robot_mass_kg": 15.269,
+   "actuator": {
+    "type": "ideal_pd",
+    "kp": 20.0,
+    "kd": 0.5,
+    "effort_limit": 23.5
+   },
+   "fell_at_s": null,
+   "max_torque_nm": 23.5,
+   "checks": {
+    "no_fall": true,
+    "stand": false,
+    "forward": true,
+    "stop": false,
+    "left": true,
+    "right": false
+   },
+   "passed": false,
+   "phases": [
+    {
+     "phase": "stand",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.079,
+     "heading_deg": 45.6,
+     "steady_vx": 0.013,
+     "steady_wz": 0.216,
+     "settle_s": null,
+     "height_m": 0.3255
+    },
+    {
+     "phase": "forward",
+     "cmd": [
+      0.5,
+      0.0,
+      0.0
+     ],
+     "xy_m": 2.534,
+     "heading_deg": 33.7,
+     "steady_vx": 0.528,
+     "steady_wz": 0.117,
+     "settle_s": null,
+     "height_m": 0.3255
+    },
+    {
+     "phase": "stop",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.061,
+     "heading_deg": 29.0,
+     "steady_vx": 0.008,
+     "steady_wz": 0.229,
+     "settle_s": null,
+     "height_m": 0.3255
+    },
+    {
+     "phase": "left",
+     "cmd": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "xy_m": 0.134,
+     "heading_deg": 144.8,
+     "steady_vx": 0.027,
+     "steady_wz": 0.645,
+     "settle_s": null,
+     "height_m": 0.2821
+    },
+    {
+     "phase": "right",
+     "cmd": [
+      0.0,
+      0.0,
+      -0.5
+     ],
+     "xy_m": 0.104,
+     "heading_deg": -148.2,
+     "steady_vx": 0.019,
+     "steady_wz": -0.655,
+     "settle_s": null,
+     "height_m": 0.2961
+    }
+   ]
+  },
+  {
+   "run": "rl_sar_robot_lab_sensors_s1_py",
+   "mode": "headless",
+   "candidate": "rl_sar_robot_lab",
+   "condition": "sensors",
+   "runtime": "python",
+   "kp_override_diagnostic": null,
+   "robot_mass_kg": 15.269,
+   "actuator": {
+    "type": "ideal_pd",
+    "kp": 20.0,
+    "kd": 0.5,
+    "effort_limit": 23.5
+   },
+   "fell_at_s": null,
+   "max_torque_nm": 23.5,
+   "checks": {
+    "no_fall": true,
+    "stand": false,
+    "forward": true,
+    "stop": false,
+    "left": true,
+    "right": false
+   },
+   "passed": false,
+   "phases": [
+    {
+     "phase": "stand",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.08,
+     "heading_deg": 44.5,
+     "steady_vx": 0.015,
+     "steady_wz": 0.21,
+     "settle_s": null,
+     "height_m": 0.3258
+    },
+    {
+     "phase": "forward",
+     "cmd": [
+      0.5,
+      0.0,
+      0.0
+     ],
+     "xy_m": 2.561,
+     "heading_deg": 33.9,
+     "steady_vx": 0.527,
+     "steady_wz": 0.125,
+     "settle_s": null,
+     "height_m": 0.3194
+    },
+    {
+     "phase": "stop",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.067,
+     "heading_deg": 35.2,
+     "steady_vx": 0.007,
+     "steady_wz": 0.209,
+     "settle_s": null,
+     "height_m": 0.3183
+    },
+    {
+     "phase": "left",
+     "cmd": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "xy_m": 0.15,
+     "heading_deg": 143.5,
+     "steady_vx": 0.028,
+     "steady_wz": 0.627,
+     "settle_s": null,
+     "height_m": 0.309
+    },
+    {
+     "phase": "right",
+     "cmd": [
+      0.0,
+      0.0,
+      -0.5
+     ],
+     "xy_m": 0.12,
+     "heading_deg": -151.1,
+     "steady_vx": 0.024,
+     "steady_wz": -0.66,
+     "settle_s": null,
+     "height_m": 0.289
+    }
+   ]
+  },
+  {
+   "run": "rl_sar_robot_lab_stress_s1",
+   "mode": "headless",
+   "candidate": "rl_sar_robot_lab",
+   "condition": "stress",
+   "runtime": "rl_sar_cpp",
+   "kp_override_diagnostic": null,
+   "robot_mass_kg": 16.519,
+   "actuator": {
+    "type": "ideal_pd",
+    "kp": 20.0,
+    "kd": 0.5,
+    "effort_limit": 23.5
+   },
+   "fell_at_s": null,
+   "max_torque_nm": 23.5,
+   "checks": {
+    "no_fall": true,
+    "stand": false,
+    "forward": true,
+    "stop": false,
+    "left": true,
+    "right": false
+   },
+   "passed": false,
+   "phases": [
+    {
+     "phase": "stand",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.115,
+     "heading_deg": 36.4,
+     "steady_vx": 0.001,
+     "steady_wz": 0.208,
+     "settle_s": null,
+     "height_m": 0.3293
+    },
+    {
+     "phase": "forward",
+     "cmd": [
+      0.5,
+      0.0,
+      0.0
+     ],
+     "xy_m": 2.46,
+     "heading_deg": 35.8,
+     "steady_vx": 0.528,
+     "steady_wz": 0.118,
+     "settle_s": null,
+     "height_m": 0.32
+    },
+    {
+     "phase": "stop",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.025,
+     "heading_deg": 30.8,
+     "steady_vx": 0.002,
+     "steady_wz": 0.215,
+     "settle_s": 2.98,
+     "height_m": 0.3139
+    },
+    {
+     "phase": "left",
+     "cmd": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "xy_m": 0.134,
+     "heading_deg": 147.2,
+     "steady_vx": 0.052,
+     "steady_wz": 0.634,
+     "settle_s": null,
+     "height_m": 0.2773
+    },
+    {
+     "phase": "right",
+     "cmd": [
+      0.0,
+      0.0,
+      -0.5
+     ],
+     "xy_m": 0.089,
+     "heading_deg": -148.8,
+     "steady_vx": 0.026,
+     "steady_wz": -0.659,
+     "settle_s": null,
+     "height_m": 0.289
+    }
+   ]
+  },
+  {
+   "run": "rl_sar_robot_lab_stress_s1_py",
+   "mode": "headless",
+   "candidate": "rl_sar_robot_lab",
+   "condition": "stress",
+   "runtime": "python",
+   "kp_override_diagnostic": null,
+   "robot_mass_kg": 16.519,
+   "actuator": {
+    "type": "ideal_pd",
+    "kp": 20.0,
+    "kd": 0.5,
+    "effort_limit": 23.5
+   },
+   "fell_at_s": null,
+   "max_torque_nm": 23.5,
+   "checks": {
+    "no_fall": true,
+    "stand": false,
+    "forward": true,
+    "stop": false,
+    "left": false,
+    "right": false
+   },
+   "passed": false,
+   "phases": [
+    {
+     "phase": "stand",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.112,
+     "heading_deg": 35.2,
+     "steady_vx": -0.003,
+     "steady_wz": 0.212,
+     "settle_s": null,
+     "height_m": 0.3286
+    },
+    {
+     "phase": "forward",
+     "cmd": [
+      0.5,
+      0.0,
+      0.0
+     ],
+     "xy_m": 2.391,
+     "heading_deg": 38.3,
+     "steady_vx": 0.51,
+     "steady_wz": 0.116,
+     "settle_s": null,
+     "height_m": 0.3239
+    },
+    {
+     "phase": "stop",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.053,
+     "heading_deg": 32.8,
+     "steady_vx": 0.012,
+     "steady_wz": 0.219,
+     "settle_s": null,
+     "height_m": 0.3348
+    },
+    {
+     "phase": "left",
+     "cmd": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "xy_m": 0.12,
+     "heading_deg": 146.2,
+     "steady_vx": 0.023,
+     "steady_wz": 0.655,
+     "settle_s": null,
+     "height_m": 0.2807
+    },
+    {
+     "phase": "right",
+     "cmd": [
+      0.0,
+      0.0,
+      -0.5
+     ],
+     "xy_m": 0.11,
+     "heading_deg": -150.4,
+     "steady_vx": 0.029,
+     "steady_wz": -0.66,
+     "settle_s": null,
+     "height_m": 0.2994
+    }
+   ]
+  },
+  {
+   "run": "isaaclab_flat_6.0_sensors_s1",
+   "mode": "visible",
+   "candidate": "isaaclab_flat_6.0",
+   "condition": "sensors",
+   "runtime": "crossbot numpy runner",
+   "kp_override_diagnostic": null,
+   "robot_mass_kg": 15.269,
+   "actuator": {
+    "type": "task_dcmotor",
+    "kp": 25.0,
+    "kd": 0.5,
+    "effort_limit": 23.5
+   },
+   "fell_at_s": null,
+   "max_torque_nm": 23.5,
+   "checks": {
+    "no_fall": true,
+    "stand": true,
+    "forward": true,
+    "stop": true,
+    "left": false,
+    "right": true
+   },
+   "passed": false,
+   "phases": [
+    {
+     "phase": "stand",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.028,
+     "heading_deg": -0.6,
+     "steady_vx": -0.0,
+     "steady_wz": -0.001,
+     "settle_s": null,
+     "height_m": 0.3503
+    },
+    {
+     "phase": "forward",
+     "cmd": [
+      0.5,
+      0.0,
+      0.0
+     ],
+     "xy_m": 1.992,
+     "heading_deg": -4.2,
+     "steady_vx": 0.423,
+     "steady_wz": -0.009,
+     "settle_s": null,
+     "height_m": 0.2876
+    },
+    {
+     "phase": "stop",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.161,
+     "heading_deg": 4.7,
+     "steady_vx": 0.002,
+     "steady_wz": -0.0,
+     "settle_s": 0.4,
+     "height_m": 0.3257
+    },
+    {
+     "phase": "left",
+     "cmd": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "xy_m": 0.043,
+     "heading_deg": 16.6,
+     "steady_vx": -0.001,
+     "steady_wz": -0.003,
+     "settle_s": null,
+     "height_m": 0.272
+    },
+    {
+     "phase": "right",
+     "cmd": [
+      0.0,
+      0.0,
+      -0.5
+     ],
+     "xy_m": 0.098,
+     "heading_deg": -100.2,
+     "steady_vx": -0.001,
+     "steady_wz": -0.458,
+     "settle_s": null,
+     "height_m": 0.3286
+    }
+   ]
+  },
+  {
+   "run": "rl_sar_himloco_sensors_s1",
+   "mode": "visible",
+   "candidate": "rl_sar_himloco",
+   "condition": "sensors",
+   "runtime": "rl_sar_cpp",
+   "kp_override_diagnostic": null,
+   "robot_mass_kg": 15.269,
+   "actuator": {
+    "type": "ideal_pd",
+    "kp": 40.0,
+    "kd": 1.0,
+    "effort_limit": 33.5
+   },
+   "fell_at_s": null,
+   "max_torque_nm": 33.5,
+   "checks": {
+    "no_fall": true,
+    "stand": false,
+    "forward": true,
+    "stop": true,
+    "left": false,
+    "right": false
+   },
+   "passed": false,
+   "phases": [
+    {
+     "phase": "stand",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.094,
+     "heading_deg": -15.4,
+     "steady_vx": 0.01,
+     "steady_wz": -0.045,
+     "settle_s": null,
+     "height_m": 0.281
+    },
+    {
+     "phase": "forward",
+     "cmd": [
+      0.5,
+      0.0,
+      0.0
+     ],
+     "xy_m": 2.422,
+     "heading_deg": 14.0,
+     "steady_vx": 0.495,
+     "steady_wz": 0.064,
+     "settle_s": null,
+     "height_m": 0.2711
+    },
+    {
+     "phase": "stop",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.09,
+     "heading_deg": -11.5,
+     "steady_vx": 0.016,
+     "steady_wz": -0.031,
+     "settle_s": 0.9,
+     "height_m": 0.2827
+    },
+    {
+     "phase": "left",
+     "cmd": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "xy_m": 0.046,
+     "heading_deg": 20.0,
+     "steady_vx": -0.001,
+     "steady_wz": 0.005,
+     "settle_s": null,
+     "height_m": 0.2845
+    },
+    {
+     "phase": "right",
+     "cmd": [
+      0.0,
+      0.0,
+      -0.5
+     ],
+     "xy_m": 0.107,
+     "heading_deg": -59.8,
+     "steady_vx": 0.026,
+     "steady_wz": -0.194,
+     "settle_s": null,
+     "height_m": 0.3029
+    }
+   ]
+  },
+  {
+   "run": "rl_sar_robot_lab_sensors_s1",
+   "mode": "visible",
+   "candidate": "rl_sar_robot_lab",
+   "condition": "sensors",
+   "runtime": "rl_sar_cpp",
+   "kp_override_diagnostic": null,
+   "robot_mass_kg": 15.269,
+   "actuator": {
+    "type": "ideal_pd",
+    "kp": 20.0,
+    "kd": 0.5,
+    "effort_limit": 23.5
+   },
+   "fell_at_s": null,
+   "max_torque_nm": 23.5,
+   "checks": {
+    "no_fall": true,
+    "stand": false,
+    "forward": true,
+    "stop": false,
+    "left": true,
+    "right": false
+   },
+   "passed": false,
+   "phases": [
+    {
+     "phase": "stand",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.079,
+     "heading_deg": 45.6,
+     "steady_vx": 0.013,
+     "steady_wz": 0.216,
+     "settle_s": null,
+     "height_m": 0.3255
+    },
+    {
+     "phase": "forward",
+     "cmd": [
+      0.5,
+      0.0,
+      0.0
+     ],
+     "xy_m": 2.471,
+     "heading_deg": 35.1,
+     "steady_vx": 0.507,
+     "steady_wz": 0.111,
+     "settle_s": null,
+     "height_m": 0.3166
+    },
+    {
+     "phase": "stop",
+     "cmd": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "xy_m": 0.278,
+     "heading_deg": 35.5,
+     "steady_vx": 0.011,
+     "steady_wz": 0.192,
+     "settle_s": null,
+     "height_m": 0.3261
+    },
+    {
+     "phase": "left",
+     "cmd": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "xy_m": 0.134,
+     "heading_deg": 142.3,
+     "steady_vx": 0.029,
+     "steady_wz": 0.616,
+     "settle_s": null,
+     "height_m": 0.3066
+    },
+    {
+     "phase": "right",
+     "cmd": [
+      0.0,
+      0.0,
+      -0.5
+     ],
+     "xy_m": 0.133,
+     "heading_deg": -144.5,
+     "steady_vx": 0.027,
+     "steady_wz": -0.66,
+     "settle_s": null,
+     "height_m": 0.2957
+    }
+   ]
+  }
+ ]
+}

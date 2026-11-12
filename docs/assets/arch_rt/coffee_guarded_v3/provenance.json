@@ -1,0 +1,22 @@
+{
+  "run": "coffee_guarded_v3",
+  "baseCommit": "92d8c97",
+  "robotSourceSha256": "8b7b207171e0204c371c0855eeb0ebfceaf2dd63ec9bbc8cbc2df5cdc955aee7",
+  "executionMode": "privileged_evaluation",
+  "backend": "symbolic_world",
+  "screenshot": "Browser screenshot of the actual run report, not a simulator viewport",
+  "physicsOrHardwareSuccess": false,
+  "runtimeTests": "31 passed before screenshot",
+  "fullSuite": "314 passed, 3 skipped in 57.60s",
+  "testedHead": "5b034a9",
+  "dependenciesMerged": "d7b3363 (PR #56)",
+  "testDb": "crossbot-neo4j-test-arch on 127.0.0.1:7689, isolated disposable, container cap 4GiB; pytest scope cap 6GiB",
+  "skipReasons": [
+    "live Cosmos endpoint opt-in",
+    "unitree_hg.msg unavailable",
+    "kiss_icp unavailable"
+  ],
+  "latestPinnedRun": "coffee_final_v4",
+  "latestPinnedWallSeconds": 6.8,
+  "liveModelStatus": "OPEN: 1 of 3 bounded trials completed after deterministic grounding-contract fixes"
+}
