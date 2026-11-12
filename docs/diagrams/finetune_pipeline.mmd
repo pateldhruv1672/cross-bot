@@ -1,0 +1,30 @@
+%%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 22, "rankSpacing": 46}}}%%
+flowchart TB
+  classDef done fill:#dcfce7,stroke:#15803d,color:#14532d
+  classDef part fill:#fef3c7,stroke:#b45309,color:#78350f
+  classDef todo fill:#f4f4f5,stroke:#a1a1aa,color:#3f3f46,stroke-dasharray:4 3
+  subgraph IN["1 Inputs"]
+    direction LR
+    DS["dataset views A and B<br/>(same episodes, same splits)"]:::todo ~~~ W2["pi0.5 base weights<br/>(openpi)"]:::todo ~~~ W1["pi0.5 DROID + Cloak-VLA weights<br/>downloaded (84 GB), not extracted"]:::part
+  end
+  subgraph CODE["2 Training code (JAX: openpi / Cloak)"]
+    direction LR
+    K3["xArm-7 data config<br/>+ norm stats"]:::todo ~~~ K1["openpi + Cloak training scripts<br/>installed on Spark, training untested"]:::part ~~~ K2["SeeR pointmap encoder: second SigLIP<br/>from RGB weights, added to RGB tokens,<br/>mask token (to implement)"]:::todo
+  end
+  subgraph VAR["3 Model variants (canonical IDs in a model registry)"]
+    direction LR
+    V0["Cloak-VLA zero-shot,<br/>no training (E2)"]:::part ~~~ V1["pi0.5 RGB-only<br/>fine-tune (E1 baseline)"]:::todo ~~~ V2["pi0.5 + pointmap encoder,<br/>RGB-D (E1)"]:::todo ~~~ V3["Cloak-VLA fine-tuned on<br/>flat-mount data (E2)"]:::todo ~~~ V4["factor: joint vs<br/>gripper-frame actions (ZETA)"]:::todo
+  end
+  subgraph RUN["4 Training runs"]
+    direction LR
+    P1["short pilot on the GB10:<br/>memory, steps/s, loss falls"]:::todo --> P2["LoRA fine-tune on Spark;<br/>rented GPU only with approval"]:::todo --> P3["identical seeds, steps, splits<br/>across variants; checkpoints, logs"]:::todo --> P4["offline action error on val:<br/>sanity check, not success"]:::todo
+  end
+  subgraph EVAL["5 Closed-loop evaluation"]
+    direction LR
+    S1["policy server on Spark,<br/>openpi websocket<br/>(script written, untested)"]:::part --> S2["laptop Isaac, sim_node --mode policy<br/>(client written, untested),<br/>visible window"]:::part --> S3["held-out scenes, camera/lighting<br/>perturbations, recorded in<br/>training format"]:::part --> S4["success from sim ground truth,<br/>per scene, confidence intervals,<br/>latency"]:::todo
+  end
+  subgraph PUB["6 Results"]
+    direction LR
+    U1["model registry + private Hugging Face<br/>models and eval recordings"]:::todo ~~~ U2["results to docs, Mana,<br/>Google Doc"]:::todo ~~~ U3["failures become recovery demos<br/>(DAgger), back to Diagram 9"]:::todo
+  end
+  IN --> CODE --> VAR --> RUN --> EVAL --> PUB

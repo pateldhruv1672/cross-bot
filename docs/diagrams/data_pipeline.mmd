@@ -1,0 +1,30 @@
+%%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 22, "rankSpacing": 46}}}%%
+flowchart TB
+  classDef done fill:#dcfce7,stroke:#15803d,color:#14532d
+  classDef part fill:#fef3c7,stroke:#b45309,color:#78350f
+  classDef todo fill:#f4f4f5,stroke:#a1a1aa,color:#3f3f46,stroke-dasharray:4 3
+  subgraph SPEC["1 Task and scene specification"]
+    direction LR
+    T1["pilot task: bimanual handover<br/>object set, success condition"]:::todo ~~~ T2["randomization: object poses, lighting, textures,<br/>distractors, small camera-calibration noise<br/>(wrist mount fixed: flat UFactory stand)"]:::todo
+  end
+  subgraph SRC["2 Demonstration sources"]
+    direction LR
+    X1["scripted expert in sim:<br/>cuRobo motion + grasp/handover<br/>state machine"]:::todo ~~~ X2["VR teleoperation in sim<br/>(xarm-teleop on laptop)"]:::todo ~~~ X3["policy rollouts for recovery data<br/>(sim_node --mode policy)"]:::part ~~~ X4["real bench teleop<br/>(optional, Phase 8)"]:::todo
+  end
+  subgraph REC["3 Recording on the RTX laptop (Isaac Sim 6, visible window)"]
+    direction LR
+    R1["sim_node --record, per frame:<br/>3 x D435i RGB, raw depth mm,<br/>aligned depth mm"]:::done --> R2["steps.jsonl: joint state, actions,<br/>render-time optical extrinsics;<br/>meta.json: intrinsics, D435i profile, git"]:::done --> R3["success label from simulator<br/>ground truth (evaluator only)"]:::todo --> R4["QA: visible pilot, video preview,<br/>depth validity, pose-image sync,<br/>smooth motion, grasp kept"]:::part
+  end
+  subgraph TR["4 Transfer to the DGX Spark"]
+    direction LR
+    M1["manifest.json:<br/>SHA-256 per file"]:::done --> M2["push_episodes.ps1<br/>over Tailscale"]:::done --> M3["ingest.py: verify, then<br/>raw/ or quarantine/"]:::done
+  end
+  subgraph CONV["5 Conversion on the Spark (parallel workers)"]
+    direction LR
+    C1["view A, RGB-only: 3 RGB views,<br/>state, actions (LeRobot / openpi)"]:::todo ~~~ C2["view B, RGB-D: aligned depth to<br/>metric pointmap, end-effector origin,<br/>valid mask (SeeR)"]:::todo ~~~ C3["Cloak wrist gripper mask<br/>(renderer exists, not wired in)"]:::part ~~~ C4["action spaces: joint vs<br/>gripper-frame delta (ZETA)"]:::todo ~~~ C5["coloured point clouds<br/>for inspection (derived)"]:::done
+  end
+  subgraph OUT["6 Dataset release"]
+    direction LR
+    D1["splits by scene seed:<br/>train / val / held-out, frozen"]:::todo --> D2["norm stats per view"]:::todo --> D3["private Hugging Face dataset,<br/>data card, version id"]:::todo
+  end
+  SPEC --> SRC --> REC --> TR --> CONV --> OUT

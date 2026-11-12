@@ -139,7 +139,7 @@ Phases are ordered by dependency. Phases 2 and 3 can run in parallel once Phase 
 
 ### Phase 2: xArm skill layer and the RGB vs RGB-D question (L6, L1)
 
-Purpose: get one embodiment doing real tasks, and answer whether depth helps the policy.
+Purpose: get one embodiment doing real tasks, and answer whether depth helps the policy. Pipeline stages and their status: `docs/DATA_AND_TRAINING.md` (Diagrams 9 and 10).
 
 - [~] Cloak integration (`integrations/cloak/`): xArm-7 embodiment, IK retargeting (median 1.78 mm tip error), mask renderer, mask/twin overlay checked.
 - [~] Cloak-VLA checkpoint downloaded to the Spark (`cloak_VLA.zip`, `pi05_droid.zip`); not yet extracted or served.

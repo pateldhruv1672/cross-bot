@@ -1,0 +1,61 @@
+%%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 22, "rankSpacing": 46}}}%%
+flowchart TB
+  classDef done fill:#dcfce7,stroke:#15803d,color:#14532d
+  classDef part fill:#fef3c7,stroke:#b45309,color:#78350f
+  classDef todo fill:#f4f4f5,stroke:#a1a1aa,color:#3f3f46,stroke-dasharray:4 3
+  subgraph LAP["RTX laptop (Windows, RTX 5080): simulation and recording"]
+    subgraph L0["L0 embodiments + simulation (Isaac Sim 6, visible)"]
+      direction LR
+      A1["xArm-7 bimanual twin,<br/>arms on table"]:::done
+      A2["G1 + Revo2 scene"]:::todo
+      A3["Go2 scene"]:::todo
+      A4["lab layout from floor plan:<br/>doors, seats"]:::todo
+    end
+    subgraph L1["L1 sensors + data contract"]
+      direction LR
+      B1["3 x D435i model<br/>on the xArm bench"]:::done --> B3["recorder: RGB, raw + aligned depth,<br/>render-time poses, state, actions"]:::done
+      B1 --> B4["ROS 2 publisher: images, depth,<br/>point clouds, TF, clock"]:::done
+      B2["G1 head + Go2 front D435i"]:::todo
+    end
+    subgraph CTL["control"]
+      direction LR
+      Q2["cuRobo motion generation"]:::todo --> Q1["DLS Cartesian controller,<br/>joint interpolation"]:::done
+      Q3["policy client<br/>(openpi websocket)"]:::part --> Q1
+    end
+  end
+  NET["Tailscale (wireless, relayed): ROS 2 domain 43, SSH, SHA-256 episode push"]:::done
+  subgraph SPK["DGX Spark (GB10)"]
+    subgraph DATA["data + learning"]
+      direction LR
+      E1["ingest + raw<br/>dataset store"]:::done --> E2["converter: RGB view,<br/>RGB-D pointmap view"]:::todo --> E3["fine-tuning<br/>(openpi / Cloak, JAX)"]:::todo --> E4["model registry"]:::todo --> E5["policy server"]:::part
+    end
+    subgraph PM["L2 perception + L3 memory"]
+      direction LR
+      F1["SAM3 masks + OCC4M-style<br/>tracker, cross-robot IDs"]:::todo --> G1["temporal memory graph,<br/>local per robot"]:::done --> G2["shared canvas + task ledger,<br/>locked promotion, transfer verdicts"]:::done --> G3["GraphRAG + MessyMem<br/>visual evidence"]:::done
+    end
+    subgraph AGC["L4 agents + L5 coordination"]
+      direction LR
+      H3["VLM / LLM endpoint"]:::todo --> H1["LangGraph agent x3<br/>(symbolic lab tested)"]:::done --> H2["AgentCanvas body graph x3"]:::done
+      H4["MessyNav affordance<br/>+ planner"]:::done --> H1
+      I1["peer negotiation,<br/>robot resumes, commitments"]:::todo --> H1
+    end
+    subgraph SKE["L6 skills + L7 evaluation"]
+      direction LR
+      J1["xArm VLA via<br/>policy server"]:::part
+      J2["G1 locomotion + arm"]:::todo
+      J3["Go2 Nav2 + frontier<br/>(go2_ros)"]:::todo
+      K1["retrieval benchmark<br/>(held-out)"]:::done
+      K2["sim ground-truth evaluator,<br/>experiments E1-E9"]:::todo
+    end
+  end
+  subgraph EXT["external"]
+    direction LR
+    X1["GitHub cross-bot,<br/>15-min sync with tests"]:::done
+    X2["Hugging Face private<br/>datasets + models"]:::todo
+    X3["Mana thesis pages, camera feeds,<br/>Google Doc review"]:::done
+  end
+  L0 --> L1
+  L1 --> CTL
+  LAP --> NET --> SPK
+  DATA --> PM --> AGC --> SKE
+  SPK --> EXT
