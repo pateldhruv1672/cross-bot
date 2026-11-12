@@ -117,8 +117,11 @@ def test_policy_swap_is_a_registry_edit(tmp_path):
 def test_llm_decomposer_is_validated():
     pack, cat = load_envpack("datacenter"), load_catalog()
     good = ScriptedVLM({"decompose": lambda p, i: {"task": "replace_faulty_memory", "params": {"spare": "spare_dimm_2"}}})
-    g, info = LLMDecomposer(good).decompose("one of the servers needs its RAM replaced", pack, cat)
+    g, info = LLMDecomposer(good).decompose("one of the servers needs its RAM replaced, use spare_dimm_2", pack, cat)
     assert g.params["spare"] == "spare_dimm_2" and g.source == "llm_template" and "replace_faulty_memory" in good.calls[0]["prompt"]
+    sneaky = ScriptedVLM({"decompose": lambda p, i: {"task": "replace_faulty_memory", "params": {"spare": "dimm_a1_u8_a1"}}})
+    g2, info2 = LLMDecomposer(sneaky).decompose("one of the servers needs its RAM replaced", pack, cat)
+    assert g2.params["spare"] == "spare_dimm_1" and info2["ungrounded_params_reverted_to_default"] == {"spare": "dimm_a1_u8_a1"}
     bad = ScriptedVLM({"decompose": lambda p, i: {"task": "replace_faulty_memory", "params": {"spare": "dimm_from_nowhere"}}})
     with pytest.raises(ValueError, match="not a known entity id"):
         LLMDecomposer(bad).decompose("x", pack, cat)
@@ -138,3 +141,22 @@ def test_packs_are_valid_and_registry_format_published():
     occ = yaml.safe_load(open(dc.path(dc.maps["occupancy"])))
     head = open(dc.path("maps/" + occ["image"]), "rb").read(20).split(b"\n")
     assert head[0] == b"P5" and occ["resolution"] == 0.05
+
+
+def test_llm_agent_failure_falls_back_to_pinned_and_is_recorded():
+    def plan(p, i):
+        raise ValueError("VLM reply has no JSON object (simulated)")
+    tr = TaskRunner("coffee_lab", retriever_factory=_RecentRetriever, agent_llm=ScriptedVLM({"plan": plan}))
+    rep = tr.run(instantiate(tr.pack, "serve_coffee"), use_llm_agents=True)
+    assert rep["achieved"] and len(rep["deviations"]) == len(rep["steps"])
+    assert all("simulated" in d["error"] for d in rep["deviations"])
+    assert tr.llm_agents["xarm7_bimanual"].local is tr.agents["xarm7_bimanual"].local
+
+
+def test_object_already_held_cannot_be_picked_again():
+    tr = TaskRunner("coffee_lab", retriever_factory=_RecentRetriever)
+    w = tr.world
+    w.facts.add("mug_1", "held_by", "xarm7_bimanual")
+    ok, why = w.check_pre("xarm7_bimanual", "pick", {"object": "mug_1"}) if hasattr(w, "check_pre") else (None, None)
+    r = w.execute("xarm7_bimanual", {"action": "pick", "target": "mug_1", "args": {}})
+    assert not r["success"] and "held_by" in (r.get("failure_reason") or "")

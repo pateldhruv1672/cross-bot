@@ -1,0 +1,12 @@
+{
+ "stage": "C:\\Users\\Dhruv\\robotics\\xarm_bimanual\\runs\\tmp_arch\\datacenter\\runs\\scene_v2\\datacenter.usda",
+ "server": "srv_b3_u20",
+ "pull_force_n": 20.0,
+ "travel_m": 0.45,
+ "screenshots": [
+  "C:\\Users\\Dhruv\\robotics\\xarm_bimanual\\runs\\tmp_arch\\datacenter\\runs\\scene_v2\\overview.png",
+  "C:\\Users\\Dhruv\\robotics\\xarm_bimanual\\runs\\tmp_arch\\datacenter\\runs\\scene_v2\\aisle_before.png",
+  "C:\\Users\\Dhruv\\robotics\\xarm_bimanual\\runs\\tmp_arch\\datacenter\\runs\\scene_v2\\aisle_after_pull.png"
+ ],
+ "prims": 354
+}

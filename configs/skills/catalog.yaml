@@ -93,7 +93,7 @@ skills:
     aliases: [carry_tray]
     params: {object: object}
     requires: {min_arms: 1, end_effector_any: [dexterous_hand, parallel_gripper], payload_of: object}
-    pre: ["reach(self, object)", "free_hand(self)", "loose(object)"]
+    pre: ["not held_by(object, *)", "reach(self, object)", "free_hand(self)", "loose(object)"]
     effects: ["held_by(object, self)"]
     success: "object lifted clear of its support, grasp stable for 1 s; memory held_by"
     nominal_s: 10

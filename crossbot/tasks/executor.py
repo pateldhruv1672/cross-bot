@@ -131,6 +131,8 @@ class TaskRunner:
         if agent_llm is not None:
             self.llm_agents = {r: RobotAgent(self.manifests[r], bodies[r], self.canvas, agent_llm, retriever=rf(), analyze_with_vlm=False, clock=clock)
                                for r in self.world.R}
+            for r in self.world.R:                       # one robot = one local memory, whichever planner drives it
+                self.llm_agents[r].local = self.agents[r].local
 
     # ---------------- helpers ----------------
     def observe_all(self):
@@ -244,7 +246,14 @@ class TaskRunner:
                 for robot, grp in itertools.groupby(seq, key=lambda x: x["robot"]):
                     grp = list(grp)
                     use_llm = use_llm_agents and robot == rid
-                    out = self._run_agent(robot, grp, g.task_id, s.id, use_llm)
+                    try:
+                        out = self._run_agent(robot, grp, g.task_id, s.id, use_llm)
+                    except Exception as e:                       # e.g. malformed LLM JSON: record, fall back to pinned
+                        if not use_llm:
+                            raise
+                        report["deviations"].append({"step": s.id, "robot": robot, "error": f"{type(e).__name__}: {str(e)[:300]}"})
+                        out = self._run_agent(robot, [x for x in grp if not self._done_action(x)], g.task_id, s.id, False)
+                        use_llm = False
                     hist = out.get("history", [])
                     runs.append({"robot": robot, "actions": [f"{x['action']}({x.get('target')})" for x in grp],
                                  "history": [{"action": h["action"], "target": h.get("target"), "success": h["success"], "failure_reason": h.get("failure_reason")} for h in hist],

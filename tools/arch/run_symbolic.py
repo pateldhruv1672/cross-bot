@@ -56,7 +56,7 @@ def main(argv=None):
     llm = None
     if a.planner == "llm" or a.agents == "llm":
         from crossbot.vlm import OpenAICompatibleVLM
-        llm = CountingLLM(OpenAICompatibleVLM(max_tokens=1200))
+        llm = CountingLLM(OpenAICompatibleVLM(max_tokens=3000))
     rf = None
     if a.retriever == "recent":
         from crossbot.tasks.executor import _RecentRetriever as rf
