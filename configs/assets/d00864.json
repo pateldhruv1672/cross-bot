@@ -105,5 +105,49 @@
   "mass_split": "package total 20 g kept; split cup/lid by scanned surface area (equal areal density)",
   "liquid_model": "quasi-static rigid payload: the coffee is a visual body plus mass/COM/inertia added to the cup rigid body; no fluid simulation, no sloshing, no spilling. Tilt and headspace are only a spill PROXY.",
   "lid_retention": "slip fit, gravity only; the scan has no snap undercut, so a real lid's snap retention is NOT modelled"
+ },
+ "cup_shell": {
+  "mass_kg": 0.01605654235842779,
+  "com_m": [
+   4.014052717457601e-05,
+   -0.0003204695018725373,
+   0.048902352532617314
+  ],
+  "inertia_about_com": [
+   [
+    2.263522096234477e-05,
+    -8.462150013220644e-10,
+    -5.286598509144231e-09
+   ],
+   [
+    -8.462150013220769e-10,
+    2.2643564571374266e-05,
+    -3.6955471719299734e-09
+   ],
+   [
+    -5.286598509144135e-09,
+    -3.6955471719299866e-09,
+    1.5831877906352244e-05
+   ]
+  ],
+  "note": "thin-shell (area-weighted) mass properties of the open cup body incl. synthesized inner wall/floor (d00864_derive.shell_props)"
+ },
+ "interior": {
+  "floor_z_m": 0.009853189559280872,
+  "brim_z_m": 0.1002,
+  "full_level_z_m": 0.0902,
+  "half_level_z_m": 0.05494200680035466,
+  "wall_thickness_m": 0.0004,
+  "cone_k": 0.09749150278401619,
+  "cone_b": 0.027051079466792347,
+  "axis_xy_m": [
+   6.200000643730164e-05,
+   -0.000336499884724617
+  ],
+  "usable_full_volume_ml": 252.2007656826104
+ },
+ "brew": {
+  "one_cup_target": "full",
+  "note": "the station state model has no brew volume: one_cup brews to the cup usable full volume (assumption); level rises linearly with brew progress"
  }
 }

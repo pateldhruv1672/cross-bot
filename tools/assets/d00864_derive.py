@@ -300,6 +300,26 @@ def main():
                 Pb, Fb = revolve(zq, rin(zq) - 0.0002, c); Pt, Ft = disc(float(rin(zl)) - 0.0002, zl, c, up=True)
                 lb = write_mesh(s, "/Cup/liquid_body", Pb, Fb, double_sided=True); UsdShade.MaterialBindingAPI.Apply(lb.GetPrim()).Bind(coffee)
                 lt = write_mesh(s, "/Cup/liquid_surface", Pt, Ft, double_sided=True); UsdShade.MaterialBindingAPI.Apply(lt.GetPrim()).Bind(coffee)
+    # "dynamic": starts empty (empty payload); LEVEL_STEPS hidden liquid meshes at fractions 1/N..1 of the usable full volume
+    # for the brew-time fill change (collector shows one level and rewrites the payload mass props as the brew progresses)
+    LEVEL_STEPS = 20
+    vs.AddVariant("dynamic"); vs.SetVariantSelection("dynamic")
+    with vs.GetVariantEditContext():
+        f = fills["empty"]; set_mass(rootp, f["payload_mass_kg"], np.array(f["payload_com_m"]), np.array(f["payload_inertia_about_com"]))
+        rootp.SetCustomDataByKey("crossbot:fillVariant", "dynamic"); rootp.SetCustomDataByKey("crossbot:fillFraction", 0.0)
+        rootp.SetCustomDataByKey("crossbot:liquidLevelSteps", LEVEL_STEPS)
+        s.DefinePrim("/Cup/liquid_levels", "Scope")
+        for li in range(LEVEL_STEPS):          # not `k`: k is the cone slope captured by rin()
+            frac = (li + 1) / LEVEL_STEPS; lo_, hi_ = z_floor, z_full
+            for _ in range(60):
+                mid = (lo_ + hi_) / 2; lo_, hi_ = (mid, hi_) if vol(mid) < frac * v_full else (lo_, mid)
+            zl = (lo_ + hi_) / 2; zq = np.linspace(z_floor + 0.0002, zl, 16)
+            Pb, Fb = revolve(zq, rin(zq) - 0.0002, c); Pt, Ft = disc(float(rin(zl)) - 0.0002, zl, c, up=True)
+            base = f"/Cup/liquid_levels/level_{li:02d}"; g = UsdGeom.Xform.Define(s, base)
+            g.GetPrim().SetCustomDataByKey("crossbot:fillFraction", frac); g.GetPrim().SetCustomDataByKey("crossbot:levelZ", float(zl))
+            lb = write_mesh(s, base + "/body", Pb, Fb, double_sided=True); UsdShade.MaterialBindingAPI.Apply(lb.GetPrim()).Bind(coffee)
+            lt = write_mesh(s, base + "/surface", Pt, Ft, double_sided=True); UsdShade.MaterialBindingAPI.Apply(lt.GetPrim()).Bind(coffee)
+            UsdGeom.Imageable(g).CreateVisibilityAttr(UsdGeom.Tokens.invisible)
     vs.SetVariantSelection("empty"); s.GetRootLayer().Save()
     # ---- write the lid ---------------------------------------------------------------------------------------------
     lid_path = out / f"{ASSET}_lid.usd"; s2 = Usd.Stage.CreateNew(str(lid_path))

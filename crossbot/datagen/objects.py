@@ -128,7 +128,8 @@ def asset_block(family: str, fill: str = "empty") -> Dict:
     b = {"id": aid, "revision": cfg["revision"], "part": part, "usd": usd, "license": cfg["license"], "attribution": cfg["attribution"],
          "source_usd_sha256": cfg["source_usd_sha256"], "derive_tool": cfg["derived"]["tool"]}
     if part == "cup":
-        fv = cfg["fill_variants"][fill]
+        # "dynamic" = starts empty and fills during the brew (runtime payload + baked level meshes); numbers = empty
+        fv = cfg["fill_variants"]["empty" if fill == "dynamic" else fill]
         b.update({"fill": fill, "fillFraction": fv["fillFraction"], "liquid_volume_ml": fv["volume_ml"], "liquid_level_z_m": fv["level_z_m"],
                   "headspace_below_brim_m": fv["headspace_below_brim_m"], "payload_mass_kg": fv["payload_mass_kg"], "payload_com_m": fv["payload_com_m"],
                   "principal_inertia": fv["principal_inertia"], "liquid_model": cfg["liquid_model"], "liquid_density_kg_m3": cfg["liquid_density_kg_m3"],

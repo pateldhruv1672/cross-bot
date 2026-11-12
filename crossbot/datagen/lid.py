@@ -109,10 +109,11 @@ def acting_arm_label(side: Optional[str]) -> str:
     return {"left": "left", "right": "right", "both": "both"}.get(side or "", "none")
 
 
-def fill_record(fraction: Optional[float], volume_ml: Optional[float]) -> Optional[Dict]:
+def fill_record(fraction: Optional[float], volume_ml: Optional[float], source: str = "sim_payload_variant") -> Optional[Dict]:
+    """source: sim_payload_variant (fixed per episode) or sim_payload_brew_ramp (rising during the brew)."""
     if fraction is None:
         return None
-    return {"fraction": float(fraction), "volume_ml": float(volume_ml or 0.0), "source": "sim_payload_variant"}
+    return {"fraction": float(fraction), "volume_ml": float(volume_ml or 0.0), "source": source}
 
 
 def lid_record(state: Optional[str], pose: Optional[Dict]) -> Optional[Dict]:

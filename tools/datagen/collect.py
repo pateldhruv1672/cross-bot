@@ -28,7 +28,8 @@ import scene, controller as C
 from d435i_rig import D435iRig, K as RIG_K
 from envs.tasks.coffee_station_task import CoffeeStationTask
 from crossbot.datagen import config, randomize
-from crossbot.datagen import lid as LIDM, world as W, success
+from crossbot.datagen import lid as LIDM
+from crossbot.datagen import fill as FILL, world as W, success
 from crossbot.datagen.planner_client import Planner
 from crossbot.hal.episode import EpisodeWriter
 from crossbot.hal.contract import gripper_norm_from_sim
@@ -54,6 +55,8 @@ rigs = {n: D435iRig(stage, f"{pp}/d435i_{n}", pos, q, fps=REC_HZ, seed=100 + i) 
 rig_nominal = {n: (pos, q) for n, (pp, pos, q) in scene.camera_poses().items()}
 tl = omni.timeline.get_timeline_interface()
 pl = Planner(a.port, a.planner_host)
+from crossbot.datagen.objects import asset_config as _asset_config
+ACFG = _asset_config("D00864")
 lo, hi = (int(x) for x in a.indices.split("-"))
 VARIANTS = [v.strip() for v in a.variant.split(",") if v.strip()]     # comma list: several variants in one Isaac session
 jobs = [j for j in config.jobs(cfg) if j.task == a.task and j.variant in VARIANTS and lo <= j.index <= hi]
@@ -83,6 +86,8 @@ class Episode:
         self.lid_state = "staged" if lid else None; self.acting = None; self.serving = None; self.chain_stage = None
         a0 = (sc["objects"][0].get("asset") or {}) if sc["objects"] else {}
         self.fill_fraction = a0.get("fillFraction"); self.fill_ml = a0.get("liquid_volume_ml")
+        self.fill_source = "sim_payload_variant"; self.fill_dynamic = a0.get("fill") == "dynamic"; self.fill_level_shown = None
+        self.brew_log = []
         from crossbot.datagen import machine as MCH
         ms = (cfg["tasks"][job.task]["variants"][job.variant].get("machine_state") or {})
         self.panel = MCH.ButtonPanel(MCH.MachineState(**ms))
@@ -101,6 +106,8 @@ class Episode:
     def record(self):
         pose = T.body_pose(self.obj_path) if self.obj_path else None; self.track.append(pose)
         travel = T.button_travel(); self.panel.update(self.k / PHYS_HZ, travel)
+        if self.fill_dynamic:
+            self.update_brew_fill(pose)
         self.grip_closed.append(any(g > 0.2 for (_, g) in self.tgt.values()))
         if self.w is None:
             return
@@ -122,13 +129,54 @@ class Episode:
         t_sim = self.k / PHYS_HZ
         # task-state contract (docs/DATASETS.md, dataset/lerobot-export round 2): stage, acting_arm, fill, lid
         extra = {"stage": LIDM.stage_of(self.phase, self.chain_stage), "acting_arm": LIDM.acting_arm_label(self.acting)}
-        fr = LIDM.fill_record(self.fill_fraction, self.fill_ml)
+        fr = LIDM.fill_record(self.fill_fraction, self.fill_ml, self.fill_source)
         if fr is not None:
             extra["fill"] = fr
         if self.lid_path:
             extra["lid"] = LIDM.lid_record(self.lid_state, T.body_pose(self.lid_path))
         self.w.write_step(time.time(), armst, frames, Tc, act, {n: t_sim for n in frames}, t_sim=t_sim, phase=self.phase, **extra,
                           object_pose=pose, buttons={b: round(v, 5) for b, v in travel.items()}, machine=self.panel.state.snapshot())
+
+    def set_fill(self, frac):
+        """Quasi-static brew fill: rewrite the cup payload (shell + liquid at `frac`, crossbot.datagen.fill) on the cup's
+        MassAPI and show the baked liquid level mesh for `frac` (D00864 'dynamic' variant). No fluid is simulated."""
+        from pxr import Gf, UsdGeom, UsdPhysics
+        p = FILL.payload(ACFG, frac); prim = stage.GetPrimAtPath(self.obj_path); api = UsdPhysics.MassAPI(prim)
+        R = np.asarray(p["principal_axes"], float)
+        if np.linalg.det(R) < 0:
+            R[:, 0] *= -1
+        q = Gf.Matrix4d(Gf.Matrix3d(*R.flatten().tolist()).GetTranspose(), Gf.Vec3d(0)).ExtractRotationQuat()
+        api.GetMassAttr().Set(float(p["mass_kg"])); api.GetCenterOfMassAttr().Set(Gf.Vec3f(*map(float, p["com_m"])))
+        api.GetDiagonalInertiaAttr().Set(Gf.Vec3f(*map(float, p["principal_inertia"])))
+        api.GetPrincipalAxesAttr().Set(Gf.Quatf(float(q.GetReal()), Gf.Vec3f(*map(float, q.GetImaginary()))))
+        idx = FILL.visual_level_index(frac)
+        if idx != self.fill_level_shown:
+            if self.fill_level_shown is not None:
+                UsdGeom.Imageable(stage.GetPrimAtPath(f"{self.obj_path}/liquid_levels/level_{self.fill_level_shown:02d}")).MakeInvisible()
+            if idx is not None:
+                UsdGeom.Imageable(stage.GetPrimAtPath(f"{self.obj_path}/liquid_levels/level_{idx:02d}")).MakeVisible()
+            self.fill_level_shown = idx
+        self.fill_fraction = float(p["fraction"]); self.fill_ml = float(p["volume_ml"]); self.fill_source = "sim_payload_brew_ramp"
+        return p
+
+    def update_brew_fill(self, pose):
+        """While the machine brews and the cup stands upright under the outlet, the fill rises linearly with brew progress
+        to the target (one_cup -> usable full, configs/assets/d00864.json brew); otherwise the brew is lost (logged)."""
+        from crossbot.datagen import machine as MCH
+        st = self.panel.state; g = self.sc.get("goal", {}).get("spout")
+        if not st.brewing or not g or pose is None:
+            return
+        dur = MCH.BREW_S[st.brewing]; t = self.k / PHYS_HZ - (st.t_busy_until - dur)
+        under = FILL.cup_under_spout(pose["pos"], success.tilt_deg(pose["quat"]), g["xy"], g["z_base"])
+        if not under:
+            if not self.brew_log or self.brew_log[-1].get("event") != "cup_not_under_spout":
+                self.brew_log.append({"t": round(self.k / PHYS_HZ, 3), "event": "cup_not_under_spout", "cup": [round(v, 4) for v in pose["pos"]]})
+            return
+        f = FILL.brew_fraction(t, dur, BREW_TARGET_FRACTION)
+        if f - (self.fill_fraction or 0.0) >= 0.01 or (f >= BREW_TARGET_FRACTION and (self.fill_fraction or 0.0) < BREW_TARGET_FRACTION):
+            p = self.set_fill(f)
+            if not self.brew_log or f >= BREW_TARGET_FRACTION or len(self.brew_log) % 5 == 0:
+                self.brew_log.append({"t": round(self.k / PHYS_HZ, 3), "fraction": round(f, 3), "volume_ml": round(p["volume_ml"], 1), "mass_kg": round(p["mass_kg"], 5)})
 
     def follow(self, side, traj, grip, settle_s=SETTLE_MAX_S):
         self.acting = side
@@ -598,11 +646,15 @@ def run_make_coffee(ep):
         if not r["ok"]:
             return done(False, "press_one_cup: " + str(r.get("failure")))
         if "wait_brew" in goal["chain"]:
-            ep.phase = "wait_brew"; t_end = ep.panel.state.t_busy_until; n = 0
+            ep.phase = "wait_brew"; ep.chain_stage = "fill"; t_end = ep.panel.state.t_busy_until; n = 0
             while ep.panel.state.brewing and n < int(40 * PHYS_HZ):
                 ep.step(SUB); n += SUB
-            stages.append({"stage": "wait_brew", "ok": not ep.panel.state.brewing, "waited_sim_s": round(n / PHYS_HZ, 2), "t_busy_until": t_end,
-                           "note": "machine state model only; no liquid is simulated"})
+            filled = (not ep.fill_dynamic) or (ep.fill_fraction or 0.0) >= BREW_TARGET_FRACTION - 1e-6
+            stages.append({"stage": "wait_brew", "ok": (not ep.panel.state.brewing) and filled, "waited_sim_s": round(n / PHYS_HZ, 2), "t_busy_until": t_end,
+                           "fill_fraction": ep.fill_fraction, "fill_ml": ep.fill_ml, "brew_log": ep.brew_log[-12:],
+                           "note": "quasi-static fill: payload mass/COM/inertia + baked level mesh rise with brew progress; no fluid simulated"})
+            if not stages[-1]["ok"]:
+                return done(False, "wait_brew: " + ("still brewing" if ep.panel.state.brewing else f"cup not filled (fraction {ep.fill_fraction}); see brew_log"))
     ep.chain_stage = "to_handover"
     r = run_from_spout(ep, o=_obj_now(ep, o0), goal={"type": "place", "xy": goal["xy"], "z_base": goal["z_base"]}, side=a_arm)
     r["stage"] = "to_handover"; stages.append(r)
@@ -628,6 +680,7 @@ def run_make_coffee(ep):
     return done(True)
 
 
+BREW_TARGET_FRACTION = 1.0    # one_cup brews to the cup's usable full volume (no brew volume in the station model; assumption)
 LID_FRAME_BASE = 0.0933       # derived lid file: flange bottom above the (cup) frame origin
 LID_CLOSE_RATE = 0.30         # rad/s drive ramp when closing on the lid (~12 mm/s pad speed); default grip() uses 0.9
 LID_SQUEEZE_RAD = 0.02        # force-limited close lead on the lid (default 0.06)
@@ -932,6 +985,9 @@ for job in jobs:
         sc = S.sample(j)
         if "error" in sc:
             summary.append({"episode": j.name, "ok": False, "failure": "sampler: " + sc["error"], "recorded": False}); continue
+        if j.variant == "make_coffee" and sc["objects"] and (sc["objects"][0].get("asset") or {}).get("part") == "cup" and not a.fill:
+            from crossbot.datagen import objects as OBJ
+            OBJ.set_fill(sc["objects"][0], "dynamic")      # starts empty, fills while the machine brews (Episode.update_brew_fill)
         if a.fill:
             from crossbot.datagen import objects as OBJ
             for o_ in sc["objects"]:
@@ -952,6 +1008,10 @@ for job in jobs:
         if tgt.get("asset"):
             lid_o = next((o for o in sc["objects"] if o.get("role") == "lid"), None)
             meta["cup_asset"] = dict(tgt["asset"], object_id=tgt["id"], lid_initial_state=("staged_on_table" if lid_o else "no_lid_in_scene"))
+            if tgt["asset"].get("fill") == "dynamic":
+                meta["cup_asset"]["brew_fill_model"] = {"target_fraction": BREW_TARGET_FRACTION, "profile": "linear in brew progress",
+                                                        "requires": "cup upright within 15 mm / 10 mm of the outlet target", "source": "sim_payload_brew_ramp",
+                                                        "model": ACFG["liquid_model"]}
             if lid_o:
                 meta["lid_asset"] = dict(lid_o["asset"], object_id=lid_o["id"], retention_model="gravity slip fit from the scanned flange (no snap)",
                                          seated_tolerance=LID_SEAT_TOL)
