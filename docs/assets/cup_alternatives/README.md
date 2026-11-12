@@ -38,7 +38,7 @@ Mug rows measure widths including the handle; the body is 67-69 mm (about 8 mm/s
 ## Physics as authored (provider), quasi-static liquid payload (1000 kg/m3, 10 mm headspace, no fluid simulation)
 | asset | authored mass g | half / full payload g | empty COM z mm | empty tip angle deg |
 |---|---|---|---|---|
-| D00512 | 224.0 | 310 / 395 | 50.3 | 24.6 |
+| D00512 | 224.0 | 310 / 397 | 50.3 | 24.6 |
 | dishware_plastic_cup_a01 | 89.7 | 185 / 277 | 41.4 | 28.8 |
 | dishware_glass_8oz_a01 | 594.0 | 707 / 820 | 39.1 | 35.8 |
 | D00936 | 300.0 | 375 / 452 | 33.4 | 45.6 |

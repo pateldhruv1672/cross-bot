@@ -91,7 +91,8 @@ def main():
         fills = {}
         for name, frac in (("empty", 0.0), ("half", 0.5), ("full", 1.0)):
             if frac == 0: lvl = None; Ml, cl, Il, V = 0.0, np.zeros(3), np.zeros((3, 3)), 0.0
-            else:
+            elif frac == 1.0: lvl = full_level; Ml, cl, Il, V = liquid(pf, lvl, a.density)
+            else:  # half: bisection on level; volume quantised by the slice step (~1.6 ml for D00512)
                 lo_, hi_ = pf["floor"], full_level
                 for _ in range(50):
                     mid = (lo_ + hi_) / 2; _, _, _, V = liquid(pf, mid, a.density)
