@@ -308,3 +308,37 @@ Still open after round 4: live Qwen `locate_person` 1/3; all multi-robot process
 runs; `resolve_block` is operator-only by convention (no authentication/authorization of the operator yet; a pre-hardware
 item); clock-skew bound; prior-actuation churn; `RetryGuard` around fallback commands. No current adapter publishes a
 passing body_contract/v1 report, so takeover and fallback stay disabled. No hardware motion.
+
+
+### Round 5 (review of `13f1451`, 2026-11-12): bounded restart evidence, report-bound readiness
+
+* **Restart reconciliation needs evidence measured after the dispatch (blocker 1).** `GuardedBody` stores the adapter
+  sensor-clock reading (`backend.now()`) in each step's dispatch record (`sensor_t`, with the gate `cmd_id`). `reconcile()`
+  passes the latest `sensor_t` of the step as `measured_after`, so every evidence fact needs its own (or the observation's)
+  stamp strictly after the dispatch. Ambiguous instead of done: no dispatch record, a dispatch without `sensor_t` or
+  `cmd_id`, no finite adapter clock now, or an adapter clock reading earlier than the dispatch. Only `done` reaches
+  `mark_reconciled`, and only for that step's journaled `cmd_id`s (no task-wide marking). The reviewer probe P1 now returns
+  ambiguous. Tests: `test_reviewer_probe_p1_reconcile_refuses_evidence_measured_before_dispatch`,
+  `test_reconcile_without_a_bounded_dispatch_is_ambiguous` (4 cases),
+  `test_dispatch_records_adapter_sensor_clock_and_restart_needs_later_evidence`.
+* **Readiness needs a real body_contract/v1 report bound to this robot and backend (blocker 2).** A declared capability
+  list is refused. The report must be `crossbot.body_contract/v1` with every capability passed, `report.robot` equal to the
+  runtime's robot, `report.backend` equal to the adapter's declared `backend_kind`, and a valid `at` no older than 7 days.
+  Policy: `symbolic` reports only for a privileged adapter in a `privileged_evaluation` runtime; `physics` accepted; `real`
+  refused (no hardware authorization). Test fixtures now carry reports produced by the real `run_contract()` against
+  the symbolic `Body` fixture (xArm `press(coffee_machine)`, G1 `open_door(g1_dock)`); Go2 has only idempotent skills,
+  so its real report fails `ambiguous_outcome_reconciliation` and Go2 stays not-ready. The fixture `Body.observe()`
+  now reports current state (required by `observe_full`) and supports the kit's long step. Tests: `tests/test_runtime_readiness.py`.
+* **Session binding is NOT achieved:** body_contract/v1 reports carry no adapter-instance or session field, so a report
+  cannot be bound to the actuator session in use; recency is the only time binding. Needs a schema change in
+  `crossbot.agent.body_contract` (agent_safety). Open blocker for the coordinator.
+* Non-blocking items fixed: a gate stop left unacknowledged during a fallback blocks the robot even if the later
+  claim-loss stop is acknowledged (`test_unacked_gate_stop_during_fallback_blocks_even_if_later_stop_acks`); a
+  non-finite or unparsable stamp from a non-privileged backend is refused instead of raising
+  (`test_unprivileged_malformed_stamp_is_refused_not_raised`). Not changed: the primary path still verifies from canvas
+  memory (reviewer probe P3 did not reproduce a defect); `resolve_block` operator authentication (N3) remains open.
+
+Full suite on code head `f49a85c` (local, not pushed), disposable `crossbot-neo4j-test-runtime` 127.0.0.1:7689, 6 GiB scope:
+**429 passed, 3 skipped** for `tests envs/coffee_lab/tests` (skips: opt-in Cosmos, `unitree_hg`, `kiss_icp`).
+Raw output: [full-suite.txt](assets/arch_rt/rebase_r5/full-suite.txt). The reviewer's probe file run against `f49a85c`:
+P1 now returns ambiguous and P2 raises `BackendNotReady` (both probe asserts, which assert the gap, fail); P3 unchanged.
