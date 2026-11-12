@@ -89,7 +89,7 @@ recorded real-sensor replay, shadow mode, then explicitly approved guarded motio
 
 ## Evidence
 
-* `tests/test_fallback.py`, 42 tests, all passing (logic only, fake perception, planner and body under the real
+* `tests/test_fallback.py`, 62 tests, all passing (logic only, fake perception, planner and body under the real
   `ActuatorGate`):
   * 21 sandbox escape attempts refused, plus budget and malformed-code cases;
   * privileged, unmeasured, stale and uncertain observations refused;
@@ -103,8 +103,34 @@ recorded real-sensor replay, shadow mode, then explicitly approved guarded motio
   * the registry entries;
   * execution refused without the gate prerequisites.
 
-**Not verified yet:**
-* cuRobo `Mapper`/ESDF planning on the GB10. The Spark went offline at 02:31 PST while this was being tested.
-* Live Qwen program quality.
+### Native cuRobo smoke (synthetic, no actuation)
+
+[Raw evidence](evidence/fallback_20261112/depth_native.json), `tools/fallback/depth_smoke.py` on the GB10,
+6 GiB hard cap and no swap. One synthetic registered RGB-D frame (160×120) observed a plane and raised box:
+* 32,261 occupied voxels, TSDF voxel 10 mm, ESDF voxel 20 mm.
+* Latest depth integration + ESDF: 603 ms (single observed sample, not a latency benchmark).
+* One short xArm trajectory planned successfully against the ESDF; native cuRobo collision query reported zero penetration.
+* Known penetrating/free test spheres returned 0.0499999 m / 0 m collision cost.
+
+This establishes native API integration and simple collision discrimination only, not task completion, full-scene
+coverage, unknown-space safety, hardware calibration or dynamic-obstacle avoidance. No actuator command was sent.
+The installed host GCC cannot compile Torch's Armv9 flags, so the standalone smoke disables optional `torch.compile`
+before importing planner modules, retaining cuRobo CUDA/Warp kernels. Do not mistake compiler fallback for task evidence.
+
+### Live Qwen program-generation smoke (not executed)
+
+[Final generated programs](evidence/fallback_20261112/qwen_generation.json), `tools/fallback/qwen_smoke.py`,
+Qwen3.5-35B-A3B: three generation-only cases (cup to tray, button press, Go2 navigation) passed the AST whitelist;
+3.733 / 1.230 / 1.242 s in this sample. Nothing was executed. Earlier prompt versions produced refused programs
+(raise, try/except, attribute access): 0/3 then 2/3 valid. These are iterative development smoke checks, not held-out
+benchmark performance and not evidence the instructions complete in physics.
+
+**Still not verified:**
+* Sensor replay into the native mapper, calibrated world bounds, unknown-space coverage, fresh-world enforcement throughout execution.
+* End-to-end runtime/ActuatorGate integration with concrete robot adapters.
 * The visible Isaac pilot (forced primary failure, recovery from perceived targets, success counts, perceived vs
-  privileged target error, time). Results and screenshots go in this document when they exist.
+  privileged target error, time). No screenshots of a physical recovery exist yet; none are fabricated here.
+* G1 tray controller and pose-v1 adapters, and insertion primitive (not implemented).
+
+Spark connectivity was unavailable temporarily around 02:31–02:38 PST; uptime and service checks showed no reboot.
+Testing resumed after the coordinator verified access. Execution on the unready pilot remains disabled.

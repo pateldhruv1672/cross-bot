@@ -38,7 +38,10 @@ def ui_prompt(api, objects: Sequence[str], failure: str, instruction: str) -> st
     lines += ["#   " + s for s in api.signatures()]
     lines += ["# Every primitive perceives again with this robot's own cameras, plans collision-free against the depth",
               "# world, dry-runs, executes and verifies. A primitive that cannot do this raises and the program stops.",
-              "# Use only these functions, plain Python, and subscripts on returned dicts. No imports, no attributes.", ""]
+              "# Allowed syntax ONLY: assignments, literals, direct API calls, subscripts, simple arithmetic, if/for/while.",
+              "# NEVER emit imports, attributes (x.y), try/except/finally, raise, assert, with, class, lambda, or file/network I/O.",
+              "# Do not catch errors or raise your own errors. Primitives stop safely on failure and verify their own effects.",
+              "# Do not add your own verification, exception handling, or guessed result fields. Compose API calls directly.", ""]
     lines += [api.examples().strip(), ""]
     lines += [f"objects = {list(objects)!r}", f"failure = {failure!r}", f"# {instruction}"]
     return "\n".join(lines)
@@ -51,8 +54,9 @@ def fgen_prompt(api, name: str, call_example: str) -> str:
                       f"# define function: {call_example}."])
 
 
-JSON_RULE = ('\n\nContinue the script above: write ONLY the Python code for the last comment (no imports, no explanation). '
-             'Reply as JSON {"code": "<python source>"}.')
+JSON_RULE = ('\n\nContinue the script above: write ONLY the Python code for the last comment, not the examples or imports. '
+             'No attributes, try/except, raise, assert, with, class or lambda. Primitives handle failure internally. '
+             'Use direct calls to the documented API. Reply as JSON {"code": "<python source>"}.')
 
 
 def _code(reply: Dict[str, Any]) -> str:
@@ -74,10 +78,13 @@ class ProgramWriter:
 
     def __init__(self, vlm, max_fgen: int = 3, max_depth: int = 2):
         self.vlm, self.max_fgen, self.max_depth = vlm, max_fgen, max_depth
+        self.last_attempt: List[Dict[str, Any]] = []
 
     def write(self, api, objects: Sequence[str], failure: str, instruction: str) -> Dict[str, Any]:
+        self.last_attempt = []
         prompt = ui_prompt(api, objects, failure, instruction)
         code = _code(self.vlm.json(prompt + JSON_RULE, kind="cap_ui"))
+        self.last_attempt.append({"kind": "cap_ui", "code": code})
         calls = 1
         names = api.callable_names()
         tree, _, undefined = validate_program(code, names)
@@ -91,6 +98,7 @@ class ProgramWriter:
             if len(defined) >= self.max_fgen or depth > self.max_depth:
                 raise SandboxError(f"program needs undefined function {name!r} beyond the helper budget")
             src = _code(self.vlm.json(fgen_prompt(api, name, example) + JSON_RULE, kind="cap_fgen")); calls += 1
+            self.last_attempt.append({"kind": "cap_fgen", "name": name, "code": src})
             t2, d2, u2 = validate_program(src, names + defined, allow_defs=True)
             if name not in d2 or any(not isinstance(n, ast.FunctionDef) for n in t2.body):
                 raise SandboxError(f"helper for {name!r} must be exactly function definitions including {name}")
