@@ -121,3 +121,25 @@ def test_map_accuracy_on_perfect_and_shifted_maps():
     assert good["cell_error_median_m"] < 0.03 and good["outline_coverage"] > 0.95
     bad = map_accuracy(pts + [0.3, 0.0], boxes)
     assert bad["cells_within_fraction"] < good["cells_within_fraction"]
+
+
+def test_shared_map_contract():
+    from crossbot.nav_stack.shared import merge_params, navigation_params, slam_params, start_pose
+    with pytest.raises(ValueError): merge_params({"go2":[0,0,0]})
+    with pytest.raises(ValueError): start_pose("nan,0,0")
+    p = merge_params({"go2":[.5,1.7,0],"g1":[3,2,1.57]})
+    assert p["world_frame"] == "world" and p["known_init_poses"] is True
+    assert p["/go2/map_merge/init_pose_x"] == .5
+    for robot in ("go2","g1"):
+        s = slam_params(robot)
+        assert s["mode"] == "mapping" and "map_file_name" not in s
+        assert s["scan_topic"] == f"/{robot}/scan"
+        assert s["map_frame"] == f"{robot}/map"
+        n = navigation_params(robot)
+        glob = n["global_costmap"]["global_costmap"]["ros__parameters"]
+        assert glob["global_frame"] == "world"
+        assert glob["static_layer"]["map_topic"] == "/map"
+        assert glob["robot_base_frame"] == f"{robot}/base_footprint"
+        assert glob["rolling_window"] is True
+        assert n["local_costmap"]["local_costmap"]["ros__parameters"]["global_frame"] == f"{robot}/odom"
+        assert n["bt_navigator"]["ros__parameters"]["odom_topic"] == f"/{robot}/odometry/filtered"

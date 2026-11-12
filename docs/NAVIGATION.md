@@ -224,7 +224,7 @@ Regression of the standard test with this change (both robots, mapping + localiz
 Open issue found by these repeats: **Go2 slam_toolbox localization mode drifts by 0.2 to 0.5 m between runs** with the
 sparse L1 scan (2,160 points per frame, most of them floor), against 0.05 m in the earlier run on main. Mapping mode
 stayed within 0.15 m p95 in every run, and the G1 (MID-360) is unaffected. The global costmap does not feed localization,
-so this is not caused by the fix, but the runs do not prove that. For the Isaac pilot use mapping mode (continuous
+so a direct cause is unlikely; these runs do not establish causality either way. For the Isaac pilot use mapping mode (continuous
 exploration builds the map anyway); Go2 localization in a saved map needs better scans (deskewed accumulation of
 several L1 frames, sensors PR #30) or leg-inertial odometry before it is trusted.
 
@@ -239,3 +239,68 @@ several L1 frames, sensors PR #30) or leg-inertial odometry before it is trusted
 * Few seeds per robot; no repeated statistics, dynamic obstacles (people), doors or multi-room maps yet. slam_toolbox's
   `save_map` (the `.pgm` image) did not write a file in one of the four runs; the pose graph used for localization was
   always written.
+
+
+## Shared online map: Go2 explores, G1 contributes (Refs #8 #10 #14 #16)
+
+No authored coffee-lab occupancy or semantic file is loaded into navigation. Both `slam_toolbox` instances start empty.
+The only calibration prior is each local SLAM origin's known world pose. G1 does not run an explorer, but contributes
+MID-360 scans while delivering. This is map-level fusion, **not** a coupled multi-robot pose-graph optimizer; independent
+SLAM drift remains and needs measurement. People are dynamic semantic observations, not permanent occupancy truth.
+
+`m-explore-ros2` upstream **326cf8a** is the actual dependency: `explore_lite`, `explore_lite_msgs`, and
+`multirobot_map_merge` build on the Spark/Jazzy with system Python (Conda Python lacks ROS build dependencies).
+`crossbot/nav_stack/build_explore.sh` builds the pinned checkout without sudo and applies the checked-in
+`m_explore_world.patch`. It refuses to reset a dirty external checkout. The patch fixes the upstream known-pose merge:
+metres must be converted to pixels, private grid origins and rotated cell centres must be composed, and the output
+must keep its world origin rather than being recentred. It retains upstream discovery, grid warping, composition
+and ROS map publication. Estimated-transform mode is NOT validated by this patch and is not used here.
+
+One-time build from repository root:
+
+```bash
+bash crossbot/nav_stack/build_explore.sh
+source ~/Dhruv/ros_ws/install/setup.bash
+```
+
+Launch requires **explicit calibrated starts**, e.g. Go2 world<-go2/map `(0.5,1.7,0)` and G1 `(3,2,1.57)` for a
+synthetic plumbing test, not claimed coffee-pilot poses:
+
+```bash
+ros2 launch launch/nav_shared.launch.py go2_start:=0.5,1.7,0 g1_start:=3,2,1.57 nav:=false
+```
+
+**Adapter gate before live use:** `/go2/scan`, `/g1/scan` are LaserScan observations projected using each robot's own
+URDF sensor pose and height band, with a common 0.05 m map resolution. `/go2/odometry/filtered` and
+`/g1/odometry/filtered` remain separate. The shared launch owns `world -> <robot>/map`; SLAM owns
+`<robot>/map -> <robot>/odom`; each estimator owns `<robot>/odom -> <robot>/base_footprint`. Scan frames must have TF
+to their corresponding base. Do not let old unprefixed map/odom/base TF publishers compete. Go2 articulation-twist
+odometry remains a labelled stand-in, not a demonstrated estimator. G1 lidar odometry must not also publish the
+EKF-owned TF. Existing single-robot launches remain unchanged.
+
+After both adapters are verified, `nav:=true` starts two namespaced Nav2 stacks, both with static-layer `/map`
+(`world`) and their own rolling local/global costmaps, robot base, scan, odometry, actions and `/robot/cmd_vel`.
+Nav2 never loads an authored map. G1's high lidar still needs near-low-obstacle D435i coverage before safe deployment.
+
+**One exploration owner:** integration PR #38 owns all goals, frontier selection and stale revisits. Do not start the
+standalone `explore_lite` goal loop alongside it. The actual upstream frontier-search library is available in the overlay
+for an adapter; that adapter is not yet implemented here. Candidate JSON on `/explore/frontiers` uses frame `world`.
+Perception returns `/perception/frontier_scores`; no-view/timeout keeps geometric candidates eligible. Rejecting a
+candidate from VLM blockage requires explicit confidence, not a bare boolean. Startup right scan sweep remains
+executor-owned and collision-gated; no unconditional forward-left velocity injection near a wall.
+
+### Verified geometry plumbing, not a completed exploration demo
+
+```bash
+# Isolated ROS graph, no Isaac or hardware commands:
+source /opt/ros/jazzy/setup.bash
+source ~/Dhruv/ros_ws/install/setup.bash
+ROS_DOMAIN_ID=62 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST /usr/bin/python3 -m crossbot.nav_stack.shared_merge_probe
+```
+
+Run `/tmp/merge_probe_result.json` (Spark, 2026-11-12): real patched upstream ROS map-merge node received two synthetic
+OccupancyGrid inputs (8x6 and 12x7 cells, 0.5 m resolution), nonzero grid origins and start translations, G1 yaw 90°.
+30 merged outputs arrived. Occupied cell centres were `(2.75,3.75)` and `(7.75,2.25)` in `world`, exactly matching
+independently calculated positions (0 m error for both). Output origin `(1.0,1.5)`, shape 12x16.
+This verifies transformations/ROS plumbing only. It does not demonstrate live Go2 exploration, shared-map coverage,
+customers found, G1 navigation, collision avoidance, or localization quality. Those acceptance checks remain open.
