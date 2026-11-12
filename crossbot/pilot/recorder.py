@@ -69,6 +69,8 @@ class EpisodeRecorder:
         self._events = open(os.path.join(run_dir, "events.jsonl"), "a", encoding="utf-8")
         self._index = open(os.path.join(run_dir, "frames", "index.jsonl"), "a", encoding="utf-8")
         self.counts: Dict[str, int] = {}
+        self.sinks: Dict[str, Callable] = {}      # cam -> f(cam, sim_t, processed dict, T) on the writer thread (e.g. ROS)
+        self.sink_errors = []
         self.dropped: Dict[str, int] = {}
         self.write_errors: list = []
         self._lidx = None
@@ -93,12 +95,15 @@ class EpisodeRecorder:
         self._events.write(dumps(rec) + "\n"); self._events.flush()
 
     # ---------------------------------------------------------------- frames
-    def frame(self, cam: str, sim_t: float, payload, T_world_optical=None, process: Optional[Callable] = None) -> bool:
+    def frame(self, cam: str, sim_t: float, payload, T_world_optical=None, process: Optional[Callable] = None,
+              sink: Optional[Callable] = None) -> bool:
         """Queue a frame. ``payload`` is a dict with 'rgb' (H,W,3 uint8) and optional 'depth_mm', 'aligned_mm',
         'truth_m', or raw data that ``process`` (run on the writer thread) turns into such a dict. Returns False when the
         queue is full (the frame is dropped and counted, never blocks the simulation)."""
         idx = self.counts.get(cam, 0)
         item = (cam, idx, float(sim_t), time.time(), payload, None if T_world_optical is None else np.asarray(T_world_optical, float), process)
+        if sink is not None:
+            self.sinks[cam] = sink
         try:
             self._q.put_nowait(item)
         except queue.Full:
@@ -155,6 +160,12 @@ class EpisodeRecorder:
                 continue
             try:
                 data = process(payload) if process is not None else payload
+                if cam in self.sinks:
+                    try:
+                        self.sinks[cam](cam, sim_t, data, T)
+                    except Exception as e:   # a live consumer must never lose the recording
+                        if len(self.sink_errors) < 20:
+                            self.sink_errors.append(f"{cam}#{idx}: {type(e).__name__}: {e}")
                 d = os.path.join(self.dir, "frames", cam)
                 os.makedirs(d, exist_ok=True)
                 files = {}

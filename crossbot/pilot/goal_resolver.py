@@ -84,7 +84,7 @@ def _disc_free(m, xy, radius) -> bool:
 
 def resolve_goal(poses: dict, entity_id: str, robot: str, robot_xy: Sequence[float], m: dict, now_s: Optional[float],
                  *, label: str = "", robot_radius_m: float = 0.35, margin_m: float = 0.15, allow_layout: bool = False,
-                 allow_possibly_moved: bool = False, max_age_s: float = 300.0, max_std_m: float = 0.25,
+                 allow_possibly_moved: bool = False, allow_last_seen: bool = False, max_age_s: float = 300.0, max_std_m: float = 0.25,
                  n_angles: int = 36) -> NavGoal:
     """``poses``: MemoryGraph.poses (entity id -> PoseEstimate). ``m``: map from preflight.load_map / with_discs."""
     est = poses.get(entity_id)
@@ -94,6 +94,12 @@ def resolve_goal(poses: dict, entity_id: str, robot: str, robot_xy: Sequence[flo
     if frame != MAP_FRAME:
         raise GoalRefused("frame", f"estimate is in {frame!r}, need {MAP_FRAME!r}")
     status = est.status
+    if status == "merged":
+        raise GoalRefused("merged", "resolve the entity through MemoryGraph.canonical before requesting a goal")
+    if status == "last_seen" and not allow_last_seen:
+        raise GoalRefused("last_seen", f"{entity_id} is only a historical location; request a search explicitly")
+    if status not in ("layout", "confirmed", "possibly_moved", "missing", "last_seen"):
+        raise GoalRefused("status", f"unsupported pose status {status!r}")
     source = "layout" if status == "layout" else "perception"
     if status == "layout" and not allow_layout:
         raise GoalRefused("layout_prior_only", f"{entity_id} has only an authored layout pose (no observation); pass allow_layout to use the prior")
@@ -134,3 +140,30 @@ def resolve_goal(poses: dict, entity_id: str, robot: str, robot_xy: Sequence[flo
                    [round(float(v), 4) for v in p], source, status, round(std, 4), float(est.last_seen),
                    None if age is None else round(age, 3), round(standoff, 3), round(max(0.20, 2.0 * std), 3),
                    list(getattr(est, "observers", []) or []), int(getattr(est, "n_obs", 0)), n_angles)
+
+
+LAST_SEEN_SPEED_MPS = 0.3     # assumed walking drift of a person since last seen (search radius growth)
+LAST_SEEN_MAX_RADIUS_M = 3.0
+
+
+def resolve_memory_goal(graph, entity_id: str, robot: str, robot_xy: Sequence[float], m: dict, now_s: float,
+                        reload: Optional[bool] = None, **kwargs) -> NavGoal:
+    """Preferred graph-aware entry: expire dynamic tracks, canonicalize merged ids, then resolve.
+
+    A last-seen person is refused by default. Explicit allow_last_seen=True produces a search
+    goal whose status remains last_seen, never a confident current-customer location.
+    now_s must use the observation clock. Replayed observations are not live sightings.
+    """
+    if not math.isfinite(float(now_s)):
+        raise GoalRefused("clock", "now_s must be finite")
+    if reload if reload is not None else getattr(graph, "store", None) is not None:
+        graph.reload()            # other processes write the namespace; the in-process mirror only sees its own writes
+    graph.refresh_dynamic(now_s)  # not read-only: first expiry writes a presence 'last_seen' fact (idempotent later)
+    eid = graph.canonical(entity_id)
+    age = graph.last_seen_age(eid, now_s)
+    goal = resolve_goal(graph.poses, eid, robot, robot_xy, m, now_s, **kwargs)
+    if age is not None:
+        goal.age_s = round(float(age), 3)
+    if goal.status == "last_seen":   # memory keeps the final-window std; grow the search radius with age ourselves
+        goal.goal_tolerance_m = round(min(LAST_SEEN_MAX_RADIUS_M, goal.goal_tolerance_m + LAST_SEEN_SPEED_MPS * float(age or 0.0)), 3)
+    return goal

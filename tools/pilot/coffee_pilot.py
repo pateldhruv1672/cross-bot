@@ -29,6 +29,11 @@ ap.add_argument("--no-cameras", action="store_true")
 ap.add_argument("--no-lidar", action="store_true", help="skip the robots' lidars (crossbot.sensors: G1 MID-360, Go2 L1)")
 ap.add_argument("--no-go2-cam", action="store_true", help="skip the Go2 front D435i rig")
 ap.add_argument("--cam-hz", type=float, default=10.0)
+ap.add_argument("--ros", default="none", choices=["none", "go2", "g1"],
+                help="bridge one robot to ROS 2 (crossbot/pilot/ros_io.py): /clock, lidar, /odom, IMU, /ground_truth/odom, /cmd_vel in")
+ap.add_argument("--ros-timeout", type=float, default=0.5, help="drop /cmd_vel after this many sim seconds without a message")
+ap.add_argument("--ros-cam-hz", type=float, default=2.0, help="RGB-D keyframes published to ROS per sim second (compressed)")
+ap.add_argument("--duration", type=float, default=0.0, help="minimum sim seconds to run (for externally commanded runs)")
 ap.add_argument("--go2-actuator", default="dcmotor", choices=["dcmotor", "implicit"])
 ap.add_argument("--gate-timeout", type=float, default=5.0)
 ap.add_argument("--hold", type=float, default=0.0, help="keep the window open (robots keep balancing, not recorded)")
@@ -49,6 +54,9 @@ app = SimulationApp({"headless": args.headless, "width": 1600, "height": 900, "e
 
 import numpy as np  # noqa: E402
 import omni.physx  # noqa: E402
+if args.ros != "none":
+    from isaacsim.core.experimental.utils.app import enable_extension  # noqa: E402
+    enable_extension("isaacsim.ros2.bridge"); app.update()
 import omni.timeline  # noqa: E402
 import omni.usd  # noqa: E402
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics  # noqa: E402
@@ -68,8 +76,9 @@ G1_PIN = G1_ROOT + "/Physics/root_joint"
 PHYS_HZ, CTRL_HZ = 200, 50
 DEC = PHYS_HZ // CTRL_HZ
 REPORT = {"stamp": STAMP, "run_dir": RUN, "args": vars(args), "errors": [], "events": []}
-g1_sched = SC.Schedule(args.g1 or SC.DEFAULT_G1)
-go2_sched = SC.Schedule(args.go2 or SC.DEFAULT_GO2)
+# a ROS-bridged robot stands, then takes /cmd_vel for the rest of the run (phase 'done' accepts external commands)
+g1_sched = SC.Schedule(args.g1 or ("stand:2" if args.ros == "g1" else SC.DEFAULT_G1))
+go2_sched = SC.Schedule(args.go2 or ("stand:2" if args.ros == "go2" else SC.DEFAULT_GO2))
 
 
 def log(*a):
@@ -296,6 +305,27 @@ if not args.no_lidar:
         REPORT["errors"].append({"lidar_setup": traceback.format_exc()})
         log("lidar setup failed:\n" + traceback.format_exc())
 
+ROS = None
+if args.ros != "none":
+    try:
+        from crossbot.pilot.ros_io import PilotRos
+        _lid = next((v["sensor"] for v in LIDARS.values() if v["robot"] == args.ros), None)
+        ROS = PilotRos(args.ros, _lid, timeout_s=args.ros_timeout)
+        # perception input: the bridged robot's RGB-D camera, compressed + throttled (Tailscale DERP ~2 MB/s)
+        _cam = {"go2": "go2_front_d435i", "g1": "g1_head_d435i"}[args.ros]
+        if _cam in cams:
+            _opt = f"{_cam}_color_optical_frame"
+            ROS.add_camera(_cam, {"go2_front_d435i": "/go2/front_d435i", "g1_head_d435i": "/g1/head_d435i"}[_cam], _opt,
+                           cams[_cam]["K"]["color"] if "color" in cams[_cam]["K"] else cams[_cam]["K"], hz=args.ros_cam_hz)
+            cams[_cam]["ros_sink"] = ROS.camera_sink(_cam)
+            cams[_cam]["ros_static"] = (cams[_cam]["T_link_rig"] @ cams[_cam]["T_rig_color_optical"], _opt)
+        REPORT["ros"] = {"robot": args.ros, "topics": ROS.tp, "lidar": getattr(ROS.lidar, "topic", None),
+                         "domain_id": os.environ.get("ROS_DOMAIN_ID"), "rmw": os.environ.get("RMW_IMPLEMENTATION")}
+        log("ros", REPORT["ros"])
+    except Exception:
+        REPORT["errors"].append({"ros_setup": traceback.format_exc()})
+        log("ros setup failed:\n" + traceback.format_exc())
+
 from isaacsim.core.utils.viewports import set_camera_view  # noqa: E402
 _vp = view_from_centre(START_XY["g1"] or START_XY["go2"] or ROOM_CENTRE_XY, 2.3, 1.75, 0.8)
 set_camera_view(eye=np.array(_vp[0]), target=np.array(_vp[1]), camera_prim_path="/OmniverseKit_Persp")
@@ -453,7 +483,10 @@ def g1_tick(t):
     ts = t - S["release_t"] if released else None
     phase, tin = (g1_sched.at(ts) if released else (None, 0.0))
     pname = "gate" if not released else (phase.name if phase else "done")
-    ext = inbox.command("g1", t) if pname in ("external", "done") else None
+    ext = (((ROS.command(t) if ROS is not None and args.ros == "g1" else None) or inbox.command("g1", t))
+           if pname in ("external", "done") else None)
+    if ROS is not None and args.ros == "g1":
+        ROS.body_state(t, tr[:3], tr[3:7], R.T @ vel[:3], R.T @ vel[3:6], R)
     cmd = W.BaseCommand()
     up = W.UpperBodyCommand("hold")
     hand_change_t = None
@@ -544,7 +577,7 @@ def go2_tick(t):
     elif phase is not None and phase.name != "external":
         vx, vy, wz = phase.vx, phase.vy, phase.wz
     else:
-        ext = inbox.command("go2", t)
+        ext = (ROS.command(t) if ROS is not None and args.ros == "go2" else None) or inbox.command("go2", t)
         if ext is not None:
             vx, vy, wz = ext["vx"], ext["vy"], ext["wz"]
     cmd_req = [vx, vy, wz]
@@ -554,6 +587,8 @@ def go2_tick(t):
         if guarded and not S.get("go2_guarded"):
             rec.event(t, "go2_forward_guard", **guard.events[-1]) if guard.events else None
         S["go2_guarded"] = guarded
+    if ROS is not None and args.ros == "go2":
+        ROS.body_state(t, tr[:3], tr[3:7], lin_b, ang_b, R)
     cmd = VelocityCommand(vx, vy, wz)
     act = None
     if not S["go2_dead"]:
@@ -681,6 +716,8 @@ def lidar_fetch(t):
                 if L_["scans"] % 5 == 1 and len(pw):
                     L_["accum"].append(pw[:: max(1, len(pw) // 4000)])
                 rec.cloud(name, t, {"xyz": sc.xyz, "t_offset_ns": np.asarray(sc.t_offset_ns)}, T, info=st)
+            if ROS is not None and L_["robot"] == args.ros:
+                ROS.scans(scans)
         except Exception as e:
             if len(REPORT["errors"]) < 50:
                 REPORT["errors"].append(f"lidar {name}: {type(e).__name__}: {e}")
@@ -704,7 +741,7 @@ def capture(t):
                     c["link_idx"] = h.links.index(c["link"])
                 lt = npy(h.art.get_link_transforms())[0]
                 Tl = T_from(lt[c["link_idx"], :3], lt[c["link_idx"], 3:7])
-                rec.frame(name, t, raw, Tl @ c["T_link_rig"] @ c["T_rig_color_optical"], process=c["rig"].process)
+                rec.frame(name, t, raw, Tl @ c["T_link_rig"] @ c["T_rig_color_optical"], process=c["rig"].process, sink=c.get("ros_sink"))
         except Exception as e:
             if len(REPORT["errors"]) < 50:
                 REPORT["errors"].append(f"capture {name}: {type(e).__name__}: {e}")
@@ -717,6 +754,22 @@ try:
     while app.is_running():
         app.update(); frames += 1
         t = S["sim_t"]
+        if ROS is not None:
+            ROS.clock(t)
+            if not S.get("ros_static_sent") and t > 0.0 and H.get(args.ros) is not None:
+                # world (coffee-lab frame = memory 'map') -> SLAM map (robot start footprint), and base -> camera optical
+                _, _, _tr0, _ = H[args.ros].state()
+                yaw0 = SF.yaw_from_quat_xyzw(_tr0[3:7])
+                Tw = np.eye(4); Tw[:2, :2] = [[math.cos(yaw0), -math.sin(yaw0)], [math.sin(yaw0), math.cos(yaw0)]]; Tw[:2, 3] = _tr0[:2]
+                st = [(Tw, "world", "map")]
+                for c_ in cams.values():
+                    if "ros_static" in c_:
+                        st.append((c_["ros_static"][0], ROS.tp["base_frame"], c_["ros_static"][1]))
+                ROS.static_tf(st)
+                S["ros_static_sent"] = True
+                REPORT.setdefault("ros", {})["world_to_map"] = {"xy": np.round(_tr0[:2], 4).tolist(), "yaw": round(yaw0, 5), "t": round(t, 3),
+                    "note": "SLAM map origin = robot start footprint; declared from the simulator start pose (hardware: calibrate)"}
+            ROS.flush_cameras(); ROS.spin()
         if S["err"]:
             REPORT["errors"].append({"step_callback": S["err"]}); rec.event(t, "error", trace=S["err"][-2000:]); stop.request(t, "controller exception")
             S["err"] = None
@@ -732,8 +785,8 @@ try:
             lidar_fetch(t)
         if cams and t - last_cap >= cap_period - 1e-9:
             capture(t); last_cap = t
-        g1_done = (not use_g1) or S["g1_dead"] or (S["released"] and S["sim_t"] - S["release_t"] >= g1_sched.total)
-        go2_done = (not use_go2) or S["go2_dead"] or t >= go2_sched.total
+        g1_done = (not use_g1) or S["g1_dead"] or (S["released"] and S["sim_t"] - S["release_t"] >= g1_sched.total and t >= args.duration)
+        go2_done = (not use_go2) or S["go2_dead"] or t >= max(go2_sched.total, args.duration)
         live.maybe_write(time.time(), {"t": round(t, 3), "wall": time.time(), "run": RUN, "g1": S.get("g1_last"), "go2": S.get("go2_last"),
                                         "stop": stop.at, "inbox": {"accepted": inbox.accepted, "rejected": len(inbox.rejected)}})
         if (g1_done and go2_done and t > 1.0) or stop.finished(t):
@@ -748,6 +801,9 @@ REPORT["timing"] = {"sim_seconds": round(S["sim_t"], 3), "wall_seconds": round(w
                     "g1_controller_ms_median": round(float(np.median(S["g1_ms"])), 3) if S["g1_ms"] else None,
                     "go2_policy_ms_median": round(float(np.median(S["go2_ms"])), 3) if S["go2_ms"] else None}
 log("timing", REPORT["timing"])
+if ROS is not None:
+    REPORT.setdefault("ros", {}).update(ROS.report())
+    ROS.close()
 
 # ------------------------------------------------------------------------------------------------ hold + close
 sub_keep = sub
