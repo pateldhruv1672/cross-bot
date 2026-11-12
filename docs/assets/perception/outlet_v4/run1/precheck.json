@@ -1,0 +1,12 @@
+{
+ "launch": true,
+ "reasons": [],
+ "gpu": {
+  "used_mb": 14,
+  "free_mb": 15990,
+  "total_mb": 16303
+ },
+ "apps_unknown_vram": [
+  "ChatGPT.exe"
+ ]
+}

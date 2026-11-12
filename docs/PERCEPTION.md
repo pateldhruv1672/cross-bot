@@ -823,3 +823,50 @@ The simulator harness (`docs/assets/perception/outlet_v2/harness/`) wires this p
 - **Unchanged:** the readiness bar, the integrity rule, and the training/held-out disjointness.
 - **Harness:** `docs/assets/perception/outlet_v4/harness/`.
 - **Not run:** the capture needs the coordinator's go-ahead.
+
+
+### Outlet v4 run 1 (2026-11-12 11:35–11:58 PT, pre-registration r4): verdict `not_ready_rate_below_bar`
+
+**Capture**
+- **Pre-launch checks:** the slot registry was empty, no `kit.exe` was running, and the GPU showed 14 MiB used and 15,990 MiB free.
+- **VRAM precheck passed** (`precheck.json`). The only other GPU app listed is `ChatGPT.exe`, whose VRAM is not reported.
+- **Exclusive GPU:** I claimed both laptop slots at 11:35 and released both at 11:58.
+- **Scene:** laptop `datagen-pipeline` `c1f6561` plus its existing uncommitted changes (`collect.py` `f46418be`). No held object.
+- **Planner:** the shared `:18733` (pid 221179, started 02:24) was left untouched.
+- **Harness and settings:** wrapper sha `9aca1198…`, prereg file sha `7435f3c9…` (identical to the repo copy at `9c09e94`).
+  - Render settings were headless, with viewport updates disabled and multi-GPU off.
+  - DLSS, the cameras and the resolution were unchanged.
+
+**Viewpoints** (`capture_viewpoints.json`)
+
+| Outcome | Count |
+|---|---|
+| Recorded | 42 of 46 (252 frames; all 254 files verified on the Spark) |
+| `infeasible_by_plan` | 3 |
+| `tracking_failure` (excluded, not recorded) | 1 |
+| Joint-space home failed, then evaluation-only reset (logged) | 22 |
+
+**VRAM** (`vram.csv`, sampled every 5 s; `vram_analysis.json`)
+- The baseline is about 3.0–3.4 GB, with **transient spikes to 15.9 GB** (82 MB free). Errors begin 98 s into the run, with 3,422 error lines in total.
+- Headless mode removed the steady viewport cost. It did **not** remove the spikes, so the earlier "steady growth" hypothesis is wrong: the memory comes back between spikes.
+- The source of the spikes is still unknown. A next diagnosis needs per-render-product isolation, which is not done here.
+
+**Integrity:** the committed label-free rule voided 4 training and 8 held-out bursts, leaving **7 training and 23 held-out** viewpoints valid.
+
+**Evaluation fix before scoring:** the first evaluation call crashed because prereg r4 has no `selection_rule` key. It wrote only an unread `records.jsonl`, which was deleted. The fix is commit `72baf82` (code only, no analysis change), and the verdict was computed at `72baf82` on a clean tree.
+
+**Held-out result** (frozen `C9_twin_tip_zoff|occl_off`, v4 tip-surface visibility, no tuning or retries)
+
+| Bar item | Required | Result |
+|---|---|---|
+| Independent visible groups | ≥ 10 | **20**, none too close to training views |
+| Visible frames within 10 mm | ≥ 80 % | **73/120 = 60.8 %** → **not ready** |
+| Wrong-location accepts | 0 | **0** |
+| Negatives accepted | 0 | **0 of 277** |
+
+- All 73 accepted frames are within **2.4–4.4 mm**. Training gave 34/42 (81 %).
+- **Misses (diagnosis only):** 41 of the 47 missed frames had no twin pair at all, and 6 were refused for insufficient valid depth.
+  - The misses cluster at **frontal views (az 0–4°: 0/18)** and at the **closest standoff (0.26 m: 4/24)**.
+  - The training views in r4 covered az 20–48° only, so frontal views were never represented in training.
+- **σ calibration:** α = 1.0 fitted on 7 training groups (weak). Held-out joint 2σ coverage is 1.0 on 15 groups, status `calibrated`. This is reported separately and is not part of the bar.
+- **What it does not show:** D00864, hardware, wrist-rate tracking. Readiness stays OFF.
