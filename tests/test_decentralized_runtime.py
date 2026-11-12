@@ -14,6 +14,9 @@ from crossbot.skills.catalog import load_catalog
 from crossbot.skills.registry import load_registry
 from crossbot.tasks import handover as H
 from crossbot.runtime.retrieval import RecentRetriever as _RecentRetriever
+from crossbot.agent.body_contract import CAPABILITIES
+
+SENSOR_PERIOD_S = 1e-3      # symbolic fixture: a full observation is a measurement taken one sensor period after "now"
 
 
 class Crash(Exception):
@@ -22,8 +25,7 @@ class Crash(Exception):
 
 class Body:
     contract = {"backend": "symbolic_world_in_process", "privileged": True, "purpose": "protocol tests only",
-                "capabilities": ["single_actuator_owner", "safe_stop_ack", "session_fencing", "observe_full",
-                                 "ambiguous_outcome_reconciliation"],
+                "capabilities": sorted(CAPABILITIES),        # canonical crossbot.body_contract/v1 names (#57), self-declared
                 "clock": "symbolic_world_t (privileged_evaluation only)", "stamp_policy": "receipt_clock"}
 
     def now(self):
@@ -39,6 +41,7 @@ class Body:
         return self.w.observe(self.r)
 
     def observe_full(self):
+        self.w.t += SENSOR_PERIOD_S      # labelled symbolic clock: the reading is taken after any earlier now() reading
         return {**self.w.observe(self.r, delta=False), "stamp": self.w.t}
 
     def execute(self, step):
@@ -167,6 +170,10 @@ def test_crash_after_actuation_before_outcome_is_reconciled_not_repeated(fleet, 
     assert spin(f, lambda: f.log.get(tid)["status"] == "completed", n=5)
     assert sum(1 for l in f.w.log if l["skill"] == "press") == 1                        # pressed once, not twice
     assert any(j for j in xa2.state.d["actions"].values() if j["status"] == "reconciled:done")
+    # the runtime's fresh-observation verdict is what the gate journal records (mark_reconciled), with its evidence
+    rec = [r for r in xa2.actuator.journal.records if r.get("phase") == "reconciled"]
+    assert rec and all(r.get("by") == "runtime" and r["verdict"] == "done" and "fresh body observation" in r["detail"] for r in rec)
+    assert not [c for c in xa2.actuator.journal.unresolved() if c.get("task_id") == tid]
 
 
 def test_ambiguous_interrupted_pick_fails_explicitly(fleet):
@@ -308,7 +315,11 @@ class ReplayBody:
 
     def _next(self, op, step=None):
         got = self.t.pop(0)
-        assert got["op"] == op and got.get("step") == step
+        # same command; its per-run identity (_cmd: cmd_id/task/token from the ActuatorGate, #59) differs by design
+        strip = lambda s: None if s is None else {k: v for k, v in s.items() if k != "_cmd"}
+        assert got["op"] == op and strip(got.get("step")) == strip(step)
+        if op == "execute":
+            assert {"cmd_id", "task_id", "token"} <= set(step["_cmd"])
         return got["out"]
 
     def observe(self):
@@ -667,3 +678,183 @@ def test_wake_interrupts_the_idle_wait(fleet):
     threading.Timer(0.05, rt.wake).start()
     t0 = time.monotonic(); rt.wait(5.0)
     assert time.monotonic() - t0 < 2.0
+
+
+# ---------------- PR #58 rebase on #57/#59: one stop rule, command identity, measured evidence ----------------
+
+def _probe(rt, effects):
+    """Install a probe skill with the given (pred, a, b, negated) effects on rt's catalog (test-only)."""
+    from types import SimpleNamespace as NS
+    class C:
+        def __init__(self, pred, a, b, negated): self.pred, self.a, self.b, self.negated, self.derived = pred, a, b, negated, False
+        def bind(self, params, robot):
+            v = lambda x: robot if x == "self" else params.get(x, x)
+            return self.pred, v(self.a), v(self.b)
+    spec = NS(effects=[C(*e) for e in effects])
+    class Proxy:
+        def __init__(self, c): self.c = c
+        def get(self, name): return spec if name == "probe_skill" else self.c.get(name)
+        def __getattr__(self, k): return getattr(self.c, k)
+    rt.catalog = Proxy(rt.catalog)
+
+
+def test_n1_evidence_fact_with_its_own_older_stamp_does_not_verify(fleet):
+    f = fleet(robots=("xarm7_bimanual",))
+    rt = f.rts["xarm7_bimanual"]; live = f.bodies["xarm7_bimanual"]
+    _probe(rt, [("held_by", "object", "self", False)])
+    # the observation is stamped after the action end, but the only evidence fact carries its own pre-action stamp
+    live.observe_full = lambda: {"entities": [], "stamp": 5.0,
+                                 "facts": [{"subject": "mug_1", "predicate": "held_by", "obj": rt.me, "stamp": 0.5}]}
+    ok, ev, missing = rt.fresh_effects("probe_skill", {"object": "mug_1"}, measured_after=1.0)
+    assert not ok and not ev and any("not after the action end" in m for m in missing)
+    # same fact, own stamp after the action end: verified (positive control; no observation-level stamp needed)
+    live.observe_full = lambda: {"entities": [],
+                                 "facts": [{"subject": "mug_1", "predicate": "held_by", "obj": rt.me, "stamp": 1.5}]}
+    ok, ev, missing = rt.fresh_effects("probe_skill", {"object": "mug_1"}, measured_after=1.0)
+    assert ok and ev
+
+
+def test_n1_fact_stamped_at_or_without_stamp_relative_to_action_end_does_not_verify(fleet):
+    f = fleet(robots=("xarm7_bimanual",))
+    rt = f.rts["xarm7_bimanual"]; live = f.bodies["xarm7_bimanual"]
+    _probe(rt, [("held_by", "object", "self", False)])
+    for obs in ({"stamp": 1.0, "facts": [{"subject": "mug_1", "predicate": "held_by", "obj": rt.me}]},              # equal: not strictly after
+                {"facts": [{"subject": "mug_1", "predicate": "held_by", "obj": rt.me}]},                            # no stamp at all
+                {"stamp": 5.0, "facts": [{"subject": "mug_1", "predicate": "held_by", "obj": rt.me, "stamp": 1.0}]}):
+        live.observe_full = lambda obs=obs: {"entities": [], **obs}
+        ok, ev, missing = rt.fresh_effects("probe_skill", {"object": "mug_1"}, measured_after=1.0)
+        assert not ok and not ev, obs
+
+
+def test_n2_negation_subject_merely_listed_as_entity_is_not_seen(fleet):
+    f = fleet(robots=("xarm7_bimanual",))
+    rt = f.rts["xarm7_bimanual"]; live = f.bodies["xarm7_bimanual"]
+    _probe(rt, [("held_by", "object", "self", False), ("on", "tray", "table_a", True)])
+    held = {"subject": "mug_1", "predicate": "held_by", "obj": rt.me}
+    tray = {"id": "tray", "type": "tray", "label": "tray"}
+
+    def check(entities, facts, stamp=5.0):
+        live.observe_full = lambda: {"entities": entities, "facts": facts, "stamp": stamp}
+        return rt.fresh_effects("probe_skill", {"object": "mug_1"}, measured_after=1.0)
+
+    ok, ev, missing = check([tray], [held])                       # listed in a scene catalogue only
+    assert ev and not ok and any("did not see" in m and "tray" in m for m in missing)
+    ok, _, _ = check([{**tray, "stamp": 0.5}], [held])            # its own stamp is from before the action
+    assert not ok
+    ok, _, _ = check([tray], [held, {"subject": "tray", "predicate": "on", "obj": "table_b", "stamp": 0.5}])   # only a stale fact
+    assert not ok
+    ok, _, _ = check([{**tray, "stamp": 2.0}], [held])            # measured: own stamp after the action end
+    assert ok
+    ok, _, _ = check([{**tray, "measured": True}], [held])        # measured flag in a fresh observation
+    assert ok
+    ok, _, _ = check([tray], [held, {"subject": "tray", "predicate": "on", "obj": "table_b"}])               # in a fresh fact
+    assert ok
+
+
+class _Backend:
+    """Raw backend for GuardedBody stop tests."""
+    contract = {"backend": "stop_fixture", "privileged": True}
+    def __init__(self, answer=None, delay=0.0, exc=None):
+        self.answer, self.delay, self.exc, self.steps = answer, delay, exc, []
+    def observe(self): return {"entities": [], "facts": []}
+    def safe_stop(self):
+        if self.delay: time.sleep(self.delay)
+        if self.exc: raise self.exc
+        return self.answer
+    def execute(self, step):
+        self.steps.append(step); return {"success": True, "failure_reason": None, "facts": [], "entities": [], "evidence": []}
+
+
+@pytest.mark.parametrize("answer,acked", [
+    (True, True), ({"acknowledged": True, "quiescent": True, "speed": 0.0}, True),
+    ({"acknowledged": False}, False), ({"acknowledged": "yes"}, False), ({"acknowledged": 1}, False), (1, False), ("ok", False),
+    (None, False), ({"acknowledged": True, "quiescent": False}, False), ({"acknowledged": True, "speed": 0.5}, False)])
+def test_guarded_body_stop_uses_the_canonical_rule(tmp_path, answer, acked):
+    from crossbot.runtime.robot import GuardedBody, LocalState
+    gb = GuardedBody(_Backend(answer), "g1", SharedCanvas(), LocalState(tmp_path / "s.json"))
+    assert gb.stop() is acked
+    assert gb.last_stop["acked"] is acked and gb.state.d["last_safe_stop"]["acked"] is acked
+
+
+@pytest.mark.parametrize("backend", [_Backend(True, delay=3.0), _Backend(exc=RuntimeError("bus fault"))])
+def test_guarded_body_stop_is_bounded_and_failures_are_not_acknowledged(tmp_path, backend):
+    from crossbot.runtime.robot import GuardedBody, LocalState
+    gb = GuardedBody(backend, "g1", SharedCanvas(), LocalState(tmp_path / "s.json"))
+    t0 = time.monotonic()
+    assert gb.stop() is False
+    assert time.monotonic() - t0 < gb.STOP_ACK_TIMEOUT_S + 0.5
+    assert "did not answer" in gb.last_stop["detail"] or "raised" in gb.last_stop["detail"]
+
+
+def test_gate_stop_through_guarded_body_sees_backend_quiescence(tmp_path):
+    from crossbot.agent.actuation import call_stop
+    from crossbot.runtime.robot import GuardedBody, LocalState
+    gb = GuardedBody(_Backend({"acknowledged": True, "quiescent": True, "speed": 0.4}), "g1", SharedCanvas(), LocalState(tmp_path / "s.json"))
+    st = call_stop(gb, 1.0)                                   # what ActuatorGate._stop does with its body (the GuardedBody)
+    assert st["method"] == "safe_stop" and st["acked"] is False and "residual speed" in st["detail"]
+
+
+def test_lease_lost_before_command_records_canonical_stop_and_sends_nothing(tmp_path):
+    from crossbot.runtime.robot import GuardedBody, LocalState, LeaseLost
+    be = _Backend({"acknowledged": "yes"})
+    gb = GuardedBody(be, "g1", SharedCanvas(), LocalState(tmp_path / "s.json"))
+    def gate(step): raise LeaseLost("lease expired")
+    gb.gate = gate
+    r = gb.execute({"action": "pick", "target": "mug_1", "args": {}})
+    assert r["success"] is False and r["not_executed"] and r["stop_acked"] is False and not be.steps
+    assert gb.state.d["last_safe_stop"]["acked"] is False
+
+
+def test_command_identity_reaches_backend_and_matches_the_actuation_note(fleet):
+    f = fleet(robots=("xarm7_bimanual",))
+    rt = f.rts["xarm7_bimanual"]; live = f.bodies["xarm7_bimanual"]
+    seen = []
+    inner = live.execute
+    live.execute = lambda step: seen.append(dict(step)) or inner(step)
+    tid = request(f)
+    token = f.log.claim(tid, rt.me, rt.caps, 120)
+    f.log.ack(tid, rt.me, token, payload={"preconditions_checked": []}, lease_s=120)
+    rt.state.d["active"] = {"task": tid, "token": token}
+    rt.body.gate = rt.gate_for({"task": tid, "token": token}, rt.pack.handovers["serve_coffee"])
+    rt.actuator.execute({"action": "press", "target": "coffee_machine", "args": {}})
+    cmd = seen[-1]["_cmd"]
+    assert cmd["task_id"] == tid and cmd["token"] == token and cmd["cmd_id"].startswith(rt.me)
+    notes = [e.get("reason") for e in f.log.history(tid) if e.get("kind") == "progress"]
+    assert any(n and n.startswith(f"actuation:{cmd['cmd_id']} press coffee_machine") for n in notes)
+    assert any(r.get("cmd_id") == cmd["cmd_id"] and r["phase"] == "intent" for r in rt.actuator.journal.records)
+
+
+def test_hanging_stop_after_claim_loss_is_bounded_unacked_and_blocks(fleet):
+    f = fleet(robots=("xarm7_bimanual",))
+    rt = f.rts["xarm7_bimanual"]; live = f.bodies["xarm7_bimanual"]
+    live.safe_stop = lambda: time.sleep(3.0) or True
+    class LosesClaim:
+        def run(self, ctx, skill, params, reason):
+            f.log.release(ctx.task_id, ctx.robot, ctx.token, "renewal lost")
+            return {"status": "succeeded", "reason": "", "evidence": [], "commands": []}
+    rt.fallback = LosesClaim(); live.fail = True
+    request(f)
+    t0 = time.monotonic()
+    for _ in range(3):
+        rt.tick()
+        if rt.state.d.get("blocked"):
+            break
+    assert time.monotonic() - t0 < 2 * rt.body.STOP_ACK_TIMEOUT_S + 3.0
+    amb = next(iter(rt.state.d["ambiguous"].values()))
+    assert amb["stop_acked"] is False and "did not answer" in amb["stop_detail"]
+    assert rt.tick() == "blocked"
+
+
+def test_non_canonical_stop_answer_after_claim_loss_blocks(fleet):
+    f = fleet(robots=("xarm7_bimanual",))
+    rt = f.rts["xarm7_bimanual"]; live = f.bodies["xarm7_bimanual"]
+    live.safe_stop = lambda: {"acknowledged": "yes"}
+    class LosesClaim:
+        def run(self, ctx, skill, params, reason):
+            f.log.release(ctx.task_id, ctx.robot, ctx.token, "renewal lost")
+            return {"status": "succeeded", "reason": "", "evidence": [], "commands": []}
+    rt.fallback = LosesClaim(); live.fail = True
+    request(f)
+    for _ in range(3):
+        rt.tick()
+    assert rt.state.d.get("blocked") and next(iter(rt.state.d["ambiguous"].values()))["stop_acked"] is False

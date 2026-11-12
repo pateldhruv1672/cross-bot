@@ -27,6 +27,7 @@ from ..robots.manifests import manifest_for
 from ..skills.catalog import load_catalog
 from ..skills.registry import load_registry
 from ..tasks import handover as H
+from ..agent.actuation import call_stop
 from .readiness import require_backend, BackendNotReady
 
 OBSERVE_SKILLS = {"survey", "inspect", "explore_frontier"}
@@ -84,10 +85,13 @@ class GuardedBody:
     * write-ahead action journal (robot-local): intent is durable before the command, outcome after it, so a crash in
       between leaves an explicit 'dispatched' record that recovery must reconcile from body + memory state;
     * after observation skills, what the robot saw is written to the shared canvas with the current time (freshness)."""
+    STOP_ACK_TIMEOUT_S = 1.0               # inside the runtime's 3 s lease margin (Fence) like the ActuatorGate's own stop
+
     def __init__(self, body, robot: str, canvas: SharedCanvas, state: "LocalState", clock=time.time):
         self.b, self.r, self.canvas, self.state, self.clock = body, robot, canvas, state, clock
         self.gate = lambda step: None          # set by the runtime: raises LeaseLost to block a command
         self.context = None                    # (task, step index) of the active recipe step, or None (duty)
+        self.last_stop: Optional[Dict[str, Any]] = None
 
     def observe(self):
         return self.b.observe()
@@ -107,8 +111,8 @@ class GuardedBody:
         contract = dict(getattr(self.b, "contract", {}) or {})
         privileged = bool(contract.get("privileged"))
         written, refused = 0, []
-        for e in obs.get("entities", []):
-            self.canvas.g.add_entity(**e)
+        for e in obs.get("entities", []):               # per-entity measurement fields (stamp, measured) are not graph attributes
+            self.canvas.g.add_entity(**{k: e[k] for k in ("id", "type", "label", "aliases", "attrs") if k in e})
         for x in facts:
             src = x.get("source") or obs.get("source")
             stamp = x.get("stamp", obs.get("stamp"))
@@ -129,27 +133,43 @@ class GuardedBody:
             self.state.save()
         return written
 
-    def stop(self):
-        stop = getattr(self.b, "safe_stop", None) or getattr(self.b, "stop", None)
-        if not stop:
-            return False
-        result = stop()
-        return bool(result.get("acknowledged")) if isinstance(result, dict) else result is True
+    # ---- stop: ONE rule, main's crossbot.agent.actuation (stop_status / stop_acknowledged / call_stop) ----
+    def safe_stop(self):
+        """The backend's RAW stop answer (prefers safe_stop(), falls back to stop()), unchanged, so the ActuatorGate's
+        call_stop() reads acknowledged / quiescent / speed itself and applies its own timeout."""
+        fn = getattr(self.b, "safe_stop", None)
+        if not callable(fn):
+            fn = getattr(self.b, "stop", None)
+        if not callable(fn):
+            return {"acknowledged": False, "reason": "backend has no safe_stop()/stop()"}
+        return fn()
+
+    def stop_status(self, reason: str, timeout_s: Optional[float] = None) -> Dict[str, Any]:
+        """Stop the backend directly with a bounded wait and record the canonical reading. A hanging, raising or
+        non-acknowledging backend is NOT acknowledged (never blocks the robot loop)."""
+        st = call_stop(self.b, self.STOP_ACK_TIMEOUT_S if timeout_s is None else timeout_s)
+        self.last_stop = {"acked": bool(st["acked"]), "quiescent": st["quiescent"], "detail": st["detail"],
+                          "method": st.get("method"), "reason": reason, "t": self.clock()}
+        self.state.d["last_safe_stop"] = self.last_stop; self.state.save()
+        return self.last_stop
+
+    def stop(self) -> bool:
+        return self.stop_status("stop()")["acked"]
 
     def execute(self, step):
         try:
             self.gate(step)
         except LeaseLost as e:
-            stop = getattr(self.b, "safe_stop", None)
-            ack = stop() if stop else {"acknowledged": False, "reason": "backend has no stop/ack contract"}
-            self.state.d["last_safe_stop"] = ack; self.state.save()
-            return {"success": False, "failure_reason": f"not executed: {e}", "facts": [], "entities": [], "evidence": []}
+            st = self.stop_status(f"lease lost before {step.get('action')}: {e}")
+            return {"success": False, "failure_reason": f"not executed: {e}; stop {'acknowledged' if st['acked'] else 'NOT acknowledged'}",
+                    "facts": [], "entities": [], "evidence": [], "not_executed": True, "stop_acked": st["acked"]}
+        cmd = step.get("_cmd") if isinstance(step.get("_cmd"), dict) else {}
         aid = None
         if self.context is not None:
             aid = f"{self.context[0]}:{self.context[1]}:{len(self.state.d['actions'])}"
             self.state.d["actions"][aid] = {"task": self.context[0], "step": self.context[1], "action": step.get("action"),
                                             "target": step.get("target"), "args": step.get("args") or {}, "status": "dispatched",
-                                            "t": self.clock()}
+                                            "cmd_id": cmd.get("cmd_id"), "t": self.clock()}
             self.state.save()                                  # durable BEFORE the actuator moves
         out = self.b.execute(step)
         if aid is not None:
@@ -474,7 +494,9 @@ class RobotRuntime:
     def gate_for(self, a, k):
         def gate(step):
             try:
-                cmd = step.get("cmd_id") or f"{self.me}-{uuid.uuid4().hex[:12]}"
+                ident = step.get("_cmd") if isinstance(step.get("_cmd"), dict) else {}
+                # the ActuatorGate's journal id (passed in step["_cmd"] since #59), so the note matches the journal
+                cmd = ident.get("cmd_id") or step.get("cmd_id") or f"{self.me}-{uuid.uuid4().hex[:12]}"
                 self.log.progress(a["task"], self.me, a["token"], payload={"about_to": step.get("action"), "target": step.get("target"), "cmd_id": cmd},
                                   lease_s=k.lease_s, note=f"actuation:{cmd} {step.get('action')} {step.get('target')}")
             except self.log.Refused as e:
@@ -487,27 +509,62 @@ class RobotRuntime:
 
     def fresh_effects(self, skill: str, params: Dict[str, Any], measured_after: Optional[float] = None):
         """Effects checked ONLY against a new full body observation (never accumulated memory): an old matching fact
-        cannot pass after a failed or occluded observation. Returns (ok, evidence, missing)."""
+        cannot pass after a failed or occluded observation. Returns (ok, evidence, missing).
+
+        measured_after (adapter sensor clock, read when the action ended):
+          * every fact used as evidence must carry a measurement stamp STRICTLY after it: the fact's own stamp, else the
+            observation's stamp. Older, equal or unstamped facts are dropped (a cached/pre-action reading proves nothing).
+          * a negated effect holds only if its subject was MEASURED by this observation: it appears in a usable fact, or
+            as an entity with its own stamp (strictly after measured_after) or measured=True. Merely listing an entity
+            id (e.g. a static scene catalogue) is not observing its absence."""
         obs = self.body.observe_full(); self.refresh()
-        if measured_after is not None:                    # the observation must be MEASURED after the action, not cached
-            stamp = obs.get("stamp")
-            if stamp is None or float(stamp) < float(measured_after):
-                return False, [], [f"ambiguous: observation stamp {stamp} is not after the action end {measured_after} (adapter sensor clock)"]
+        obs_stamp = obs.get("stamp")
+
+        def stamp_of(x):
+            s = x.get("stamp", obs_stamp)
+            try:
+                return None if s is None else float(s)
+            except (TypeError, ValueError):
+                return None
+
+        def fresh_enough(st):
+            return measured_after is None or (st is not None and st > float(measured_after))
+
+        facts, stale = [], []
+        for f in obs.get("facts", []):
+            (facts if fresh_enough(stamp_of(f)) else stale).append(f)
+        missing: List[str] = []
+        if measured_after is not None and stale:
+            missing.append(f"ambiguous: {len(stale)} observed fact(s) with stamp not after the action end {measured_after} "
+                           f"(adapter sensor clock; observation stamp {obs_stamp}) ignored")
         fresh = MemoryGraph()
         for e in obs.get("entities", []):
-            fresh.add_entity(**e)
-        for f in obs.get("facts", []):
+            fresh.add_entity(**{k: e[k] for k in ("id", "type", "label", "aliases", "attrs") if k in e})
+        for f in facts:
             fresh.assert_fact(f["subject"], f["predicate"], f["obj"], self.clock(), observer=self.me)
-        ok, ev, missing = H.effects_hold(fresh, self.catalog, skill, params, self.me)
-        seen = {str(e.get("id")) for e in obs.get("entities", [])}
-        for f in obs.get("facts", []):
-            seen.add(str(f.get("subject"))); seen.add(str(f.get("obj")))
-        for c in self.catalog.get(skill).effects:          # a negation holds in an empty graph: require observed absence
+        ok, ev, held_missing = H.effects_hold(fresh, self.catalog, skill, params, self.me)
+        missing += held_missing
+        measured = set()
+        for f in facts:
+            measured.add(str(f.get("subject")))
+            o = f.get("obj")
+            if isinstance(o, str):
+                measured.add(o)
+        for e in obs.get("entities", []):
+            st = e.get("stamp")
+            own = None
+            try:
+                own = None if st is None else float(st)
+            except (TypeError, ValueError):
+                own = None
+            if (own is not None and fresh_enough(own)) or (e.get("measured") is True and fresh_enough(stamp_of({}))):
+                measured.add(str(e.get("id")))
+        for c in self.catalog.get(skill).effects:          # a negation holds in an empty graph: require measured absence
             if c.negated and not c.derived:
                 _, subj, _ = c.bind(params, self.me)
-                unseen = [v for v in (subj if isinstance(subj, list) else [subj]) if str(v) not in seen]
+                unseen = [v for v in (subj if isinstance(subj, list) else [subj]) if str(v) not in measured]
                 if unseen:
-                    ok = False; missing.append(f"unverified: not {c.pred} for {unseen}, which the fresh observation did not see")
+                    ok = False; missing.append(f"unverified: not {c.pred} for {unseen}, which the fresh observation did not see (measure)")
         if ok and not ev:
             ok, missing = False, missing + ["fresh observation has no positive evidence of the effect"]
         return ok, ev, missing
@@ -519,23 +576,37 @@ class RobotRuntime:
         return Fence(self.log.log, a["task"], self.me, a["token"], lease_margin_s=0).check()
 
     def stop_after_claim_loss(self, a, i: int, skill: str, why: str):
-        """Claim lost, or the post-fallback check itself failed: stop and wait for ack, record the step as ambiguous
-        locally, and make NO further task transition. An unacknowledged stop blocks this robot (operator alert)."""
-        try:
-            acked = bool(self.body.stop())
-        except Exception as e:
-            acked, why = False, f"{why}; stop raised {type(e).__name__}: {e}"
+        """Claim lost, or the post-fallback check itself failed: stop and wait (bounded) for the ack, record the step as
+        ambiguous locally, and make NO further task transition. An unacknowledged stop (False, a non-canonical answer,
+        a timeout or an exception: crossbot.agent.actuation.call_stop) blocks this robot with an operator alert."""
+        st = self.body.stop_status(f"claim lost after {skill}: {why}")
+        acked = st["acked"]
         self.state.d.setdefault("ambiguous", {})[f"{a['task']}:{i}"] = {"skill": skill, "reason": why, "stop_acked": acked,
-                                                                         "t": self.clock()}
-        self.note("safe_stop", task=a["task"], i=i, reason=why, stop_acked=acked, after="fallback")
+                                                                         "stop_quiescent": st["quiescent"], "stop_detail": st["detail"],
+                                                                         "stop_method": st["method"], "t": self.clock()}
+        self.note("safe_stop", task=a["task"], i=i, reason=why, stop_acked=acked, stop_detail=st["detail"], after="fallback")
         self.state.d["active"] = None; self.state.save()
         if not acked:
-            self.block(f"stop not acknowledged after {skill} on {a['task']}: {why}")
+            self.block(f"stop not acknowledged after {skill} on {a['task']}: {why} ({st['detail']})")
+
+    def stops_snapshot(self):
+        g = getattr(self, "actuator", None)
+        return (getattr(g, "last_stop", None), self.body.last_stop)
+
+    def unacked_stop(self, before) -> Optional[str]:
+        """A stop issued since `before` (a stops_snapshot()) by the ActuatorGate watchdog or the GuardedBody that was NOT
+        acknowledged, else None."""
+        for src, prev, cur in zip(("gate", "body"), before, self.stops_snapshot()):
+            if cur is not None and cur is not prev and not cur.get("acked"):
+                return f"{src} stop not acknowledged: {cur.get('detail')}"
+        return None
 
     def reconcile(self, a, i: int, skill: str, params: Dict[str, Any]) -> str:
         """An earlier process sent a command for this step and died before recording the outcome. Never repeat it
-        blindly: observe the body now, then decide from memory. Returns done | retry | ambiguous: <why>."""
+        blindly: observe the body now, then decide from memory. Returns done | ambiguous: <why>. The fresh-observation
+        evidence of a 'done' is kept in self.last_reconcile_evidence (recorded in the gate journal via mark_reconciled)."""
         ok, ev, _ = self.fresh_effects(skill, params)
+        self.last_reconcile_evidence = list(ev) if ok and ev else []
         if ok and ev:                                     # positive, freshly sensed outcome, not absence of evidence
             return "done"
         return "ambiguous: fresh body observation does not prove the interrupted action's outcome; operator/backend reconciliation required"
@@ -619,17 +690,27 @@ class RobotRuntime:
                                   event_id=f"{a['task']}:fail:{self.me}")
                     self.state.d["active"] = None; self.state.save(); return
                 if verdict == "done":
+                    # record the runtime's own fresh-observation verdict; re-verifying each command with the gate's
+                    # per-command verifier could leave it 'unknown' and block every later side-effecting command
+                    detail = (f"step {i} {skill} verified done from a fresh body observation at restart; evidence facts "
+                              + ", ".join(map(str, self.last_reconcile_evidence)))
+                    step_cmds = {x.get("cmd_id") for x in pend if x.get("cmd_id")}
                     for cmd in self.actuator.journal.unresolved():
-                        if cmd.get("task_id") == a["task"]:
-                            self.actuator.reconcile(cmd)
+                        if cmd.get("task_id") == a["task"] and (not step_cmds or cmd["cmd_id"] in step_cmds):
+                            self.actuator.mark_reconciled(cmd["cmd_id"], "done", detail)
                     a["step"] = i + 1; self.state.save(); continue
             self.body.context = (a["task"], i)
             for attempt in range(1):                 # no blind replay of potentially-effectful actions
                 t_step = time.monotonic()
+                stops_before = self.stops_snapshot()
                 r = self.act(a, skill, params)
-                if self.lease_lost:
-                    self.note("safe_stop", task=a["task"], i=i, reason=self.lease_lost)
-                    self.state.d["active"] = None; self.state.save(); return
+                unacked = self.unacked_stop(stops_before)
+                if self.lease_lost or unacked:
+                    self.note("safe_stop", task=a["task"], i=i, reason=self.lease_lost or unacked, stop_acked=not unacked)
+                    self.state.d["active"] = None; self.state.save()
+                    if unacked:                      # moving or unknown body: no new claims or duties until an operator checks it
+                        self.block(f"{unacked} during {skill} on {a['task']}")
+                    return
                 self.refresh()
                 ok, ev, missing = H.effects_hold(self.canvas.g, self.catalog, skill, params, self.me)
                 fails = [h.get("failure_reason") for h in r["history"] if not h.get("success")]
