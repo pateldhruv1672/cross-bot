@@ -86,37 +86,54 @@ def rec(concept, pos, sigma=0.004, stamp=100.0, measured=True, **kw):
 
 
 import threading, time
-from crossbot.agent.body_contract import ContractCase, run_contract
+from crossbot.agent.body_contract import ContractCase, ContractSession, feature_problem, run_contract
+import uuid
 
 
 class FakeBody:
     """Protocol fake under the ActuatorGate: executes trajectories, moves a held cup with the gripper. Labelled
-    privileged, backend kind 'symbolic' (not physics). Its readiness evidence is a REAL body_contract/v1 report from
-    run_contract() against this class (fake_report), attached by the fixtures; it declares no capability list."""
+    privileged, backend kind 'symbolic' (not physics). Each fixture instance owns a ContractSession and carries a REAL
+    body_contract/v1.1 report from run_contract(case, bind=<that instance>) (bind_fake): clone checks on isolated
+    shared-state copies + a non-moving live probe of its own session. It declares no capability list."""
     BASE_CONTRACT = {"backend": "fallback_protocol_fixture", "backend_kind": "symbolic", "privileged": True,
                      "mode": "simulation", "fallback_execution": True}
+    sensor_clock = "fake_sim_time"                    # labelled fixture clock (seconds since construction), not wall time
+    BACKEND_KIND = "symbolic"
 
     def __init__(self, shared=None):
         sh = shared if shared is not None else {}
         self.q = sh.setdefault("q", {"left": [0.0] * 7, "right": [0.0] * 7})
         self.grip = sh.setdefault("grip", {"left": 0.0, "right": 0.0})
         self.tcp = sh.setdefault("tcp", {"left": [0.0, 0.0, 1.2], "right": [0.4, 0.1, 1.2]})
+        sid = sh.setdefault("session_id", f"fallback-fixture-{uuid.uuid4().hex[:10]}")
         self.cup = [0.30, 0.10, 0.80]
-        self.steps = []
+        self.steps, self.execute_fault = [], None
         self._stopped = threading.Event()
-        # contract-kit instances (shared state) carry no report; fixture instances carry the real report
-        self.contract = dict(FakeBody.BASE_CONTRACT, body_contract=fake_report()) if shared is None else dict(FakeBody.BASE_CONTRACT)
+        self._t0 = time.monotonic()
+        self._sid, self.freeze, self.stop_broken = sid, None, False          # test hooks (no method replacement)
+        self.contract_session = ContractSession(self, sid, self.BACKEND_KIND, current_session_id=lambda: self._sid)
+        # contract-kit clones (shared state) carry no report; fixture instances carry a report bound to themselves
+        self.contract = dict(FakeBody.BASE_CONTRACT)
+        if shared is None:
+            self.contract["body_contract"] = bind_fake(self)
+
+    def now(self):
+        return time.monotonic() - self._t0
 
     def observe(self):
-        """Current gripper state on every call (body_contract observe_full)."""
+        """Current gripper state on every call (body_contract observe_full), stamped in the fixture's sensor clock."""
+        if self.freeze is not None:
+            return self.freeze
         return {"facts": [{"subject": f"{a}_gripper", "predicate": "state", "obj": "closed" if v > 0.5 else "open"}
-                          for a, v in self.grip.items()], "entities": []}
+                          for a, v in self.grip.items()], "entities": [], "stamp": self.now(), "clock": self.sensor_clock}
 
     def stop(self):
         return True
 
     def safe_stop(self):
         self._stopped.set()
+        if self.stop_broken:
+            return {"acknowledged": False, "quiescent": False, "reason": "controller fault (test hook)"}
         return {"acknowledged": True, "quiescent": True}
 
     def observe_full(self):
@@ -127,6 +144,8 @@ class FakeBody:
             self._stopped.clear(); self._stopped.wait(float(step["args"].get("s", 3.0)))
             return {"success": True, "failure_reason": None, "facts": []}
         self.steps.append(step)
+        if self.execute_fault:                         # test hook: the link dies after the command was sent
+            raise RuntimeError(self.execute_fault)
         a = step["args"]
         if step["action"] == "follow_trajectory":
             self.q[a["arm"]] = list(a["q"][-1])
@@ -139,23 +158,35 @@ class FakeBody:
         return {"success": True, "failure_reason": None, "facts": []}
 
 
-_REPORT = {}
+def fake_case(cls=None):
+    """Isolated ContractCase: each check gets clones sharing a FRESH state dict (own session id), never the live body."""
+    cls = cls or FakeBody
+
+    def setup():
+        shared = {}
+        return lambda: cls(shared)
+    return ContractCase(robot="xarm7_bimanual", setup=setup,
+                        step={"action": "gripper", "target": "right", "args": {"arm": "right", "close": True}},
+                        effects=lambda step: [("right_gripper", "state", "closed")],
+                        long_step={"action": "contract_hold", "target": None, "args": {"s": 3.0}}, backend="symbolic")
+
+
+def bind_fake(body, cls=None, **kw):
+    """run_contract() bound to this live FakeBody (its own session): clone checks of its class + the live probe."""
+    return run_contract(fake_case(cls or type(body)), bind=body, **kw)
 
 
 def fake_report():
-    """Run the real run_contract() once against FakeBody (backend 'symbolic'): step = close the right gripper, whose
-    state the fake observes; long step = contract_hold. Cached for the session."""
-    if not _REPORT:
-        _REPORT["r"] = None                            # guard: FakeBody() inside setup must not recurse
-        def setup():
-            shared = {}
-            return lambda: FakeBody(shared)
-        case = ContractCase(robot="xarm7_bimanual", setup=setup,
-                            step={"action": "gripper", "target": "right", "args": {"arm": "right", "close": True}},
-                            effects=lambda step: [("right_gripper", "state", "closed")],
-                            long_step={"action": "contract_hold", "target": None, "args": {"s": 3.0}}, backend="symbolic")
-        _REPORT["r"] = run_contract(case)
-    return _REPORT["r"]
+    """A bound report of a fresh live FakeBody (fixture shape tests)."""
+    return FakeBody().contract["body_contract"]
+
+
+def start_feature(gate):
+    """Feature start (what the runtime's run_fallback does): pure report check + fresh live probe through the gate."""
+    body = getattr(gate, "body", None)
+    inner = getattr(body, "b", body)
+    return feature_problem(inner.contract.get("body_contract"), gate, "xarm7_bimanual", "symbolic",
+                           execution_mode="privileged_evaluation", privileged=True)
 
 
 class FakePlanner:
@@ -244,6 +275,7 @@ def cell(tmp_path):
     claim = log.claim("fallback_test", "xarm7_bimanual", [], lease_s=3600)
     fence = Fence(log, "fallback_test", "xarm7_bimanual", claim["token"])
     gate = ActuatorGate("xarm7_bimanual", body, state_dir=str(tmp_path / "act"), fence_provider=lambda: fence)
+    assert start_feature(gate) is None                 # feature start: fresh live probe through the gate
     yield body, gate
     gate.close()
 
@@ -506,10 +538,7 @@ def test_sandbox_more_resource_and_shadowing_refusals(code):
 
 def test_dispatch_exception_after_motion_is_ambiguous_never_regenerated(cell):
     body, gate = cell
-    def execute(step):
-        body.steps.append(step)
-        raise RuntimeError("connection lost after command")
-    body.execute = execute
+    body.execute_fault = "connection lost after command"      # hook, not a method replacement (that refuses)
     vlm = scripted("move_to('right', [0.3, 0.1, 1.0])")
     fb = CodePolicyFallback(xarm_factory(FakePlanner(body)), vlm)
     res = fb.run(Ctx(body, gate), "move_arm_to", {"arm": "right", "target": "tray"}, "timeout")
@@ -669,18 +698,24 @@ def test_contract_with_real_pose_v1_records():
         assert why in str(e.value)
 
 
-def _gate_for(tmp_path, body, name="c"):
+def _gate_for(tmp_path, body, name="c", start=True):
     log = EventLog(); log.offer("t", "test", "operator", recipient="xarm7_bimanual")
     claim = log.claim("t", "xarm7_bimanual", [], lease_s=3600)
-    return ActuatorGate("xarm7_bimanual", body, state_dir=str(tmp_path / name),
+    gate = ActuatorGate("xarm7_bimanual", body, state_dir=str(tmp_path / name),
                         fence_provider=lambda: Fence(log, "t", "xarm7_bimanual", claim["token"]))
+    if start:
+        start_feature(gate)                            # outcome checked by the caller through execution_blocker
+    return gate
 
 
 # ------------------------------------------------------------------ review of #53 @28f6e68: blocker 1 (contract report)
-def test_fixture_report_is_a_real_passing_symbolic_run_contract_report():
-    rep = fake_report()
-    assert rep["schema"] == "crossbot.body_contract/v1" and rep["robot"] == "xarm7_bimanual" and rep["backend"] == "symbolic"
+def test_fixture_report_is_a_real_passing_bound_symbolic_run_contract_report():
+    body = FakeBody()
+    rep = body.contract["body_contract"]
+    assert rep["schema"] == "crossbot.body_contract/v1.1" and rep["robot"] == "xarm7_bimanual" and rep["backend"] == "symbolic"
     assert rep["takeover_ready"] and all(v["passed"] for v in rep["results"].values()), rep["results"]
+    assert rep["subject"]["instance_id"] == body.contract_session.identity()["instance_id"] and rep["live_probe"]["passed"]
+    assert body.steps == []                                           # the live fixture body was never commanded
 
 
 @pytest.mark.parametrize("change,why", [
@@ -690,15 +725,17 @@ def test_fixture_report_is_a_real_passing_symbolic_run_contract_report():
     (lambda c: c["body_contract"]["results"]["ambiguous_outcome_reconciliation"].update(passed=False), "ambiguous_outcome_reconciliation"),
     (lambda c: c["body_contract"].update(robot="g1"), "for robot"),
     (lambda c: c["body_contract"].update(schema="crossbot.body_contract/v0"), "schema"),
-    (lambda c: c["body_contract"].update(backend="physics"), "does not match"),
-    (lambda c: c.update(backend_kind="physics"), "does not match"),
-    (lambda c: (c.update(backend_kind="real"), c["body_contract"].update(backend="real")), "not authorized"),
+    (lambda c: c["body_contract"].update(schema="crossbot.body_contract/v1"), "no session binding"),
+    (lambda c: c["body_contract"].update(backend="physics"), "does not match the live session backend"),
+    (lambda c: c.update(backend_kind="physics"), "declares backend 'physics' but its contract session is 'symbolic'"),
+    (lambda c: c.update(backend_kind="real"), "declares backend 'real'"),
     (lambda c: c.pop("backend_kind"), "backend kind"),
     (lambda c: c.update(privileged=False), "privileged_evaluation"),
-    (lambda c: c["body_contract"].update(at=0.0), "valid recent time"),
+    (lambda c: c["body_contract"].update(at=0.0), "predates the live session"),
+    (lambda c: c["body_contract"]["results"]["observe_full"].update(detail="edited"), "tampered"),
     (lambda c: c.pop("fallback_execution"), "does not enable"),
 ])
-def test_execution_requires_bound_body_contract_v1_report(tmp_path, change, why):
+def test_execution_requires_bound_body_contract_report(tmp_path, change, why):
     from crossbot.fallback.api import execution_blocker
     body = FakeBody(); body.contract = json.loads(json.dumps(body.contract)); change(body.contract)
     gate = _gate_for(tmp_path, body)
@@ -729,7 +766,25 @@ def test_contract_read_from_adapter_under_runtime_guarded_body(tmp_path):
     try:
         assert execution_blocker(Ctx(body, gate)) is None
         body.contract = dict(body.contract, body_contract=None)
-        assert "no crossbot.body_contract/v1 report" in execution_blocker(Ctx(body, gate))
+        assert "no crossbot.body_contract report" in execution_blocker(Ctx(body, gate))
+    finally:
+        gate.close()
+
+
+def test_session_on_the_guarded_wrapper_itself_is_refused(tmp_path):
+    from crossbot.fallback.api import execution_blocker
+    class Guarded:
+        def __init__(self, b):
+            self.b = b
+            self.contract_session = ContractSession(self, "wrapper-session", "symbolic")   # a wrapper must not hold one
+        def observe(self): return self.b.observe()
+        def observe_full(self): return self.b.observe_full()
+        def safe_stop(self): return self.b.safe_stop()
+        def execute(self, step): return self.b.execute(step)
+    body = FakeBody(); gate = _gate_for(tmp_path, Guarded(body))
+    try:
+        assert "no genuine ContractSession" in (execution_blocker(Ctx(body, gate)) or "")
+        assert body.steps == []
     finally:
         gate.close()
 
