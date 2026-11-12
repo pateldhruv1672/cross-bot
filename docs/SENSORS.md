@@ -41,9 +41,24 @@ They match point rate, FOV, range limits and range precision, not the exact patt
 * MID-360: 40 elevation rows over -7..52 deg, 5,000 firings/s on a 10 Hz rotor, rows staggered in azimuth.
   The real Livox pattern is non-repetitive (fills in over time); this one repeats every scan (only angle noise of
   0.15 deg 1-sigma differs between scans).
-* L1: 18 slanted vertical sweeps of 120 samples per revolution (180 sweeps/s = the published vertical scan rate),
-  rotor 10 Hz instead of the published 11 Hz (see limits). Repeats every revolution; the real L1 is non-repetitive.
+* L1: 36 slanted vertical sweeps of 60 samples per revolution (360 sweeps/s, 1.5 deg elevation spacing). The real L1
+  does 120-sample sweeps at 180 Hz; that structure lost most of every scan whenever the physics rate aliased with its
+  5.6 ms firing period (coffee-lab scene, Spark: physics 180 Hz -> 1 of 18 sweeps, 200 Hz -> 2 of 18, as seen in the
+  laptop pilot: 236 pts/scan, 11.1 ms span). 60 x 360 Hz returned complete scans at 60, 120, 180, 200, 240, 500 Hz
+  physics (2,040-2,126 pts/scan in that scene) and 2,009 at 1,000 Hz. Rotor 10 Hz instead of 11 Hz (see limits).
+  Repeats every revolution; the real L1 is non-repetitive.
 * `minDistBetweenEchosM = 0.01`: Isaac's default 0.4 m silently removed every return closer than ~0.4 m.
+* `rangeOffsetM` (MID-360 0.05 m, L1 0.025 m) with `nearRangeM` of the same value: rays start outside the sensor's
+  housing. Without it the closed G1 head mesh around the MID-360 (the real head has an optical window) blocked every
+  ray above ~7 deg: on a static G1 in the coffee lab the MID-360 gave 2,751 pts/scan at -7.4..6.8 deg (laptop pilot:
+  2,690, -7.3..6.8). With it: 19,902 pts/scan, -7.45..52.39 deg, at 200 Hz physics.
+
+## Attaching to an imported robot
+
+If the robot asset already contains the sensor link (the G1 USD has `torso_link/mid360_link`, from the URDF), the rig
+creates the OmniLidar as an identity child of that link (`.../mid360_link/rtx_lidar`) and reports `mount_check`, the
+difference between the asset's link pose and the suite mount (G1: 3e-16 m, 1e-4 deg). Before this, the rig wrote the
+OmniLidar onto the link prim itself.
 
 ## Measured (DGX Spark, Isaac Sim 6.0.1 headless, `crossbot/sensors/isaac_lidar_check.py`)
 
@@ -53,11 +68,16 @@ Box room 8 x 6 x 3 m, lidar at (0.7, -0.4, 1.1), 12 scans per case, all four lid
 |---|---|---|---|---|---|---|
 | MID-360 level | 19,898 | 198,981 (200,000) | -7.43..52.40 | 360/360 | 2.4 / 10.1 mm | 0 % |
 | MID-360 G1 mount (pitch 0.040) | 19,899 | 198,994 | -7.43..52.37 | 360/360 | 2.4 / 10.1 mm | 0 % |
-| L1 level | 2,159 | 21,586 (21,600) | 0.38..89.62 | 360/360 | 3.9 / 18.1 mm | 0 % |
-| L1 Go2 mount (pitch 2.878, inverted) | 2,160 | 21,596 | 0.38..89.62 | 360/360 | 2.8 / 15.2 mm | 0 % |
+| L1 level | 2,159 | 21,592 (21,600) | 0.75..89.25 | 360/360 | 3.9 / 18.1 mm | 0 % |
+| L1 Go2 mount (pitch 2.878, inverted) | 2,160 | 21,598 | 0.75..89.25 | 360/360 | 2.8 / 15.4 mm | 0 % |
 
-Blind zone (cube in front of the lidar): at 0.07 m the MID-360 returns nothing (spec blind zone 0.1 m) and the L1
-returns at 0.0696 m (spec 0.05 m); at 0.12 m both return.
+Blind zone (cube in front of the lidar, final profiles): MID-360 returns no near face at 0.04 / 0.07 m and returns at
+0.12 m (spec blind zone 0.1 m); the L1 returns no near face at 0.04 / 0.07 m and returns at 0.12 m (spec 0.05 m, so
+the L1 blind zone is about 5 cm too large). A too-close cube's far face (0.08 / 0.11 m) or the room behind it can
+return: geometry inside the blind zone is seen through rather than shadowing.
+
+Scene check: `crossbot/sensors/isaac_scene_lidar_check.py` (coffee-lab proxy scene, optional static G1 asset,
+`--physhz` to override the physics rate).
 
 End to end (`isaac_rig_smoke.py` + `ros_contract_probe.py`, ROS_DOMAIN_ID 77, 80 simulated s): rig attached on
 stand-in torso_link / base prims; 800 G1 scans and 800 Go2 scans, range error vs the room 2.3 mm / 1.0 mm median.
@@ -89,7 +109,9 @@ the unitree_sdk2_python reference). Messages: `crossbot/sensors/build_unitree_ms
 * L1 rotor 10 Hz, not 11 Hz: on the Spark an 11 Hz lidar crashed the RTX lidar plugin ("device lost") whenever a
   10 Hz lidar (MID-360 or NVIDIA's own Example_Rotary) was in the same stage, and alone it lost ~40 % of points
   with accumulated output. Measured, not understood; worth re-testing on newer Isaac builds.
-* Not verified: anything on the laptop Isaac; the IMU rigs (attach_imu is written, not run), the D435i on the G1/Go2
+* Go2 self-occlusion not tested (only the G1 asset was available on the Spark); the 0.025 m L1 offset may be too
+  small for the Go2 head shell. Laptop pilot numbers above are the integration workstream's measurements.
+* Not verified: the final profiles on the laptop Isaac; the IMU rigs (attach_imu is written, not run), the D435i on the G1/Go2
   (reuses the repo D435iRig, not attached to the robots yet), /utlidar/cloud_deskewed, /utlidar/robot_odom, the
   front camera stream, Unitree state node against a running sim, real hardware.
 * Unitree onboard rates for /lowstate (Go2) and /sportmodestate are assumed; Go2 foot_force counts-to-Newton scale

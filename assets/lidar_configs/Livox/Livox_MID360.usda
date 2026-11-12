@@ -20,9 +20,10 @@ def OmniLidar "Livox_MID360" (
     token omni:sensor:Core:intensityProcessing = "NORMALIZATION"
     uint omni:sensor:Core:maxReturns = 1
     float omni:sensor:Core:minDistBetweenEchosM = 0.01
+    float omni:sensor:Core:rangeOffsetM = 0.05
     float omni:sensor:Core:minReflectance = 0.1
     float omni:sensor:Core:minReflectionRangeM = 40
-    float omni:sensor:Core:nearRangeM = 0.1
+    float omni:sensor:Core:nearRangeM = 0.05
     uint omni:sensor:Core:numberOfChannels = 40
     uint omni:sensor:Core:numberOfEmitters = 40
     uint omni:sensor:Core:patternFiringRateHz = 5000
@@ -40,7 +41,7 @@ def OmniLidar "Livox_MID360" (
     float omni:sensor:Core:startAzimuthOffsetDeg = 0
     uint omni:sensor:Core:stateResolutionStep = 1
     float omni:sensor:Core:waveLengthNm = 905
-    float[] omni:sensor:Core:rangesMinM = [0.1]
+    float[] omni:sensor:Core:rangesMinM = [0.05]
     float[] omni:sensor:Core:rangesMaxM = [70]
     float[] omni:sensor:Core:emitterState:s001:azimuthDeg = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     uint[] omni:sensor:Core:emitterState:s001:channelId = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]

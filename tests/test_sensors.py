@@ -23,7 +23,7 @@ SHIPPED_PROFILE_KEYS = {
     "numberOfEmitters", "numberOfChannels", "rangeCount", "ranges", "stateResolutionStep", "emitterStateCount",
     "emitterStates", "intensityMappingType", "validStartAzimuthDeg", "validEndAzimuthDeg", "reflectionPowerFraction",
     "effectiveApertureSize", "focusDistM", "avgPowerW", "reportRateBaseHz", "numLines", "numRaysPerLine",
-    "minDistBetweenEchosM"}  # last key: USD schema attribute, needed for returns closer than 0.4 m
+    "minDistBetweenEchosM", "rangeOffsetM"}  # last two: USD schema attributes (near returns, robot self-occlusion)
 
 
 @pytest.mark.parametrize("fn,pps,vfov", [(lp.mid360_profile, 200000, (-7, 52)), (lp.l1_profile, 21600, (0, 90))])
@@ -42,6 +42,9 @@ def test_lidar_profile_numbers(fn, pps, vfov):
     el = st["elevationDeg"]
     assert min(el) >= vfov[0] - 1e-6 and max(el) <= vfov[1] + 1e-6
     assert max(el) - min(el) > 0.97 * (vfov[1] - vfov[0])
+    blind = {"Livox": 0.1, "Unitree": 0.05}[prof["name"].split()[0]] if prof["name"].split()[0] in ("Livox", "Unitree") else None
+    assert blind is not None and abs(p["rangeOffsetM"] + p["nearRangeM"] - blind) < 1e-9  # offset clears robot shells
+    assert p["patternFiringRateHz"] >= 360  # 180 Hz firings alias with 180/200 Hz physics and lose most of the scan
 
 
 def test_usda_matches_isaac_omnilidar_schema(tmp_path):

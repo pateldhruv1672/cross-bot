@@ -27,6 +27,15 @@ Scan model (both sensors are modelled as ROTARY scanners; the vendors' internal 
   republishes the cloud at about 15 Hz anyway (crossbot.sensors.ros_contract.ScanRechunker reproduces that).
   Isaac repeats the same pattern every revolution; the real L1 is non-repetitive.
 
+rangeOffsetM + nearRangeM equal the blind zone (MID-360 0.05 + 0.05 m, L1 0.025 + 0.025 m): rays start rangeOffsetM
+out, so a robot shell around the sensor neither returns nor blocks. Measured with a cube in front of the sensor: the
+MID-360 sees no near face closer than 0.1 m (0.07 m: none, 0.12 m: returned), matching its spec; the L1 sees none
+closer than about 0.1 m (0.07 m: none, 0.12 m: returned), worse than its 0.05 m spec. Behind a too-close object the
+far face or the scene behind it can return (seen through instead of shadowed). Without it the closed G1 head mesh around the MID-360 (the real head has an optical
+window) blocked every ray above ~7 deg elevation (measured on the Spark: 2,751 instead of 19,897 points per scan,
+elevation -7.4..6.8 deg, matching the laptop pilot's 2,690). Trade-off: an object inside the blind zone is seen
+through instead of shadowing what is behind it.
+
 minDistBetweenEchosM is set to 0.01 m: the OmniSensorGenericLidarCoreAPI default (0.4 m) silently drops every
 return closer than ~0.4 m (measured on the Spark: a surface at 0.15 / 0.30 m gave no returns, at 0.5 m it did);
 with 0.01 m both lidars return at 0.15 m. The key is not in NVIDIA's shipped JSON files.
@@ -92,7 +101,8 @@ def mid360_profile() -> Dict:
             "intensityProcessing": "normalization",
             "rotationDirection": "CCW",
             "rayType": "IDEALIZED",
-            "nearRangeM": 0.1,
+            "nearRangeM": 0.05,
+            "rangeOffsetM": 0.05,
             "farRangeM": 70.0,
             "startAzimuthOffsetDeg": 0.0,
             "rangeResolutionM": 0.002,
@@ -113,7 +123,7 @@ def mid360_profile() -> Dict:
             "numberOfEmitters": n,
             "numberOfChannels": n,
             "rangeCount": 1,
-            "ranges": [{"min": 0.1, "max": 70.0}],
+            "ranges": [{"min": 0.05, "max": 70.0}],
             "stateResolutionStep": 1,
             "emitterStateCount": 1,
             "emitterStates": [_emitter_state([0.0] * n, el, fire_ns)],
@@ -130,7 +140,7 @@ def mid360_profile() -> Dict:
     }
 
 
-def l1_profile(n: int = 120, fire_hz: int = 180) -> Dict:
+def l1_profile(n: int = 60, fire_hz: int = 360) -> Dict:
     """Unitree L1: 360 x 90 deg hemisphere, 21,600 effective pts/s, 11 Hz rotor, 0.05-30 m (see module doc for the sweep model)."""
     scan_hz = 10
     period_ns = 1e9 / fire_hz
@@ -148,7 +158,8 @@ def l1_profile(n: int = 120, fire_hz: int = 180) -> Dict:
             "intensityProcessing": "normalization",
             "rotationDirection": "CW",
             "rayType": "IDEALIZED",
-            "nearRangeM": 0.05,
+            "nearRangeM": 0.025,
+            "rangeOffsetM": 0.025,
             "farRangeM": 30.0,
             "startAzimuthOffsetDeg": 0.0,
             "rangeResolutionM": 0.008,
@@ -169,7 +180,7 @@ def l1_profile(n: int = 120, fire_hz: int = 180) -> Dict:
             "numberOfEmitters": n,
             "numberOfChannels": n,
             "rangeCount": 1,
-            "ranges": [{"min": 0.05, "max": 30.0}],
+            "ranges": [{"min": 0.025, "max": 30.0}],
             "stateResolutionStep": 1,
             "emitterStateCount": 1,
             "emitterStates": [_emitter_state(az, el, fire_ns)],
@@ -181,8 +192,11 @@ def l1_profile(n: int = 120, fire_hz: int = 180) -> Dict:
             "vertical_fov_deg": [0.0, 90.0],
             "horizontal_fov_deg": 360.0,
             "source": SOURCES["l1"],
-            "approximation": "18 slanted 120-sample vertical sweeps per revolution at 180 Hz on a 10 Hz rotor (real rotor: "
-                             "11 Hz, non-repetitive); mirror optics, intensity and 43,200 pts/s raw sampling not modelled",
+            "approximation": f"{fire_hz // scan_hz} slanted {n}-sample vertical sweeps per revolution at {fire_hz} Hz on a 10 Hz "
+                             "rotor (real L1: 120-sample sweeps at 180 Hz, 11 Hz rotor, non-repetitive). 120 x 180 Hz loses "
+                             "most of each scan whenever the physics step aliases with the 5.6 ms firing period (measured: "
+                             "physics 180 / 200 Hz return 1-2 of 18 sweeps); 60 x 360 Hz is complete at 60-1000 Hz physics. "
+                             "Mirror optics, intensity and 43,200 pts/s raw sampling not modelled",
             "published_rotor_hz": 11,
         },
     }
@@ -229,6 +243,7 @@ def profile_to_usda(profile: Dict, prim_name: str) -> str:
         ("token", "intensityProcessing", '"%s"' % _TOKEN[p["intensityProcessing"]]),
         ("uint", "maxReturns", int(p["maxReturns"])),
         ("float", "minDistBetweenEchosM", float(p.get("minDistBetweenEchosM", 0.4))),
+        ("float", "rangeOffsetM", float(p.get("rangeOffsetM", 0.0))),
         ("float", "minReflectance", float(p["minReflectance"])),
         ("float", "minReflectionRangeM", float(p["minReflectanceRange"])),
         ("float", "nearRangeM", float(p["nearRangeM"])),
