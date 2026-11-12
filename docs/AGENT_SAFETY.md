@@ -145,3 +145,58 @@ What a new backend adapter (Isaac, real xArm/G1/Go2) needs to pass: a `safe_stop
 `{"acknowledged": True, "quiescent": True, "speed": ...}` only after the controller reports zero commanded velocity, an `execute()` that returns promptly once stopped, and an `observe()` that reports
 current state (not deltas) from the robot's own sensors. Tests: `tests/test_body_contract.py` (9), including bodies that
 ack a stop but keep moving, never ack, finish too fast to prove a stop, or observe deltas only.
+
+### Session binding (`crossbot.body_contract/v1.1`, review r5 2026-11-12)
+
+A v1 report was bound only to robot, backend kind and a 7-day age, so a report copied to another adapter instance, or
+replayed after a restart, still passed both the runtime's readiness check and the fallback's. v1.1 binds a report to
+the **live actuator session** of the adapter that will actually be commanded:
+
+* The adapter holds one `ContractSession(adapter_id, code_hash, session_id, session_started_at)` per construction
+  (`adapter.contract_session`, or duck-typed `contract_identity()` / `contract_attest()` / `contract_verify()`).
+  `instance_id` is random per construction; `session_id` names the live actuator session (bridge / ROS node GUID,
+  Isaac stage instance, controller boot id) and is required; `code_hash_of(AdapterClass, ...)` hashes the adapter's
+  source. The session also holds a random HMAC key that is never serialized.
+* `run_contract(case, bind=live_adapter)` records `subject` (robot, backend and the live identity), the
+  `tested_code_hashes` of the adapter copies the checks drove (they need restarts, so they cannot all be the live
+  object), a fresh `nonce`, `report_id = sha256(canonical report)` and `hmac` = HMAC of nonce + report_id under the live
+  key. The session remembers which report each nonce was bound to.
+* `report_problem(report, adapter, robot, backend_kind, now, execution_mode=, privileged=)` is the **one** checker for
+  the runtime (`readiness.require_backend`) and the fallback (`execution_blocker`); both keep their own copies until
+  #58 and #53 switch to it. `None` means accepted; otherwise it returns the reason.
+
+| presented report | result |
+|---|---|
+| same live session, physics backend, all five passed | accepted, **simulation use only** |
+| symbolic backend | only for a privileged adapter in a `privileged_evaluation` run (unchanged) |
+| `backend_kind == "real"`, even with a valid session | refused: no report authorizes hardware motion |
+| v1 report, or v1.1 run without `bind` | refused: no session binding |
+| another adapter instance, session or adapter id (same robot and backend) | refused |
+| pre-restart report after the adapter restarts (new instance, session and key) | refused |
+| `at` before `session_started_at`, older than 7 days or in the future | refused |
+| subject `code_hash` differs from the live adapter, or the checks drove other code | refused |
+| content edited after signing (report_id mismatch), or report_id recomputed (nonce bound to the original) | refused |
+| nonce this session never issued, nonce reused for another report, forged or missing HMAC | refused |
+| live adapter or report without a `session_id` | refused |
+
+Reports are verifiable only inside the live process that holds the session key, which is the point: a report stored in
+memory or on disk is evidence for that session and becomes useless after any restart, so the contract must be re-run.
+Threat model: copied, stale and replayed reports and code drift inside one robot's runtime, not a hostile process that
+already holds the live adapter object.
+
+**Readiness is not physical authorization.** A passing, session-bound report proves protocol conformance of this adapter
+code in this session on a symbolic or physics backend. It may let simulation takeover, fallback or reconciliation run
+when the runtime flags are set. It never authorizes hardware motion: physical motion needs a separate per-run,
+bench-present user authorization that no report can produce, and `report_problem` refuses `real` unconditionally until
+that mechanism exists and is reviewed. Tests: `tests/test_body_contract_session.py`.
+
+Adoption (after #58 / #53 land), replacing the local copies:
+
+```python
+from crossbot.agent.body_contract import report_problem
+why = report_problem(contract_report(contract), body, robot, contract.get("backend_kind"), now,
+                     execution_mode=execution_mode, privileged=contract.get("privileged") is True)
+```
+
+Adapters must then build a `ContractSession` and the readiness fixtures must call `run_contract(case, bind=adapter)`
+with the adapter instance the runtime holds.
