@@ -72,3 +72,51 @@ def test_runtime_recipe_step_reaches_real_xarm_fallback_and_execution_off_sends_
     assert "execution disabled" in seen[0]["reason"] and seen[0]["programs"]
     assert seen[0]["commands"] == [] and b.calls == []
     assert f.log.get(tid)["status"] == "failed"
+
+
+
+# ---------------------------------------------------------------- runtime fallback trigger plumbing (e2e E1)
+def _xarm_with_probe(tmp_path):
+    f = E.make_fleet(tmp_path, robots=("xarm7_bimanual",), body_cls=E.ConfBody, recorder=False)
+    rt = f.rts["xarm7_bimanual"]
+    fb = E.ProbeFallback(rt); rt.fallback = fb
+    return f, rt, fb
+
+
+def _run(f, tag):
+    tid = E.request(f, tag=tag)
+    E.spin(f, lambda: f.log.get(tid)["status"] in E.TERMINAL, n=4)
+    return tid
+
+
+def test_ambiguous_primary_outcome_refuses_the_fallback(tmp_path):
+    """The body reported ambiguous=True; RobotAgent.analyze dropped the flag, so the runtime ran the fallback after an
+    ambiguous actuation (its own rule: ambiguous/stale primary results refuse fallback and automatic replay)."""
+    f, rt, fb = _xarm_with_probe(tmp_path)
+    f.bodies["xarm7_bimanual"].ambiguous_pick = True
+    tid = _run(f, "t-amb")
+    E.close(f)
+    assert fb.calls == []
+    reason = next(e["reason"] for e in f.log.history(tid) if e["kind"] == "fail")
+    assert "ambiguous" in reason and "fallback and automatic replay refused" in reason
+
+
+def test_low_confidence_primary_reaches_the_low_confidence_trigger(tmp_path):
+    f, rt, fb = _xarm_with_probe(tmp_path)
+    f.bodies["xarm7_bimanual"].low_conf = True
+    _run(f, "t-lowc")
+    E.close(f)
+    assert [c["trigger"] for c in fb.calls] == ["low_confidence"]
+
+
+def test_retry_guard_escalation_reaches_the_escalation_trigger(tmp_path):
+    from crossbot.agent.graph import RobotAgent
+    from crossbot.agent.retry import RetryPolicy
+    f, rt, fb = _xarm_with_probe(tmp_path)
+    f.bodies["xarm7_bimanual"].fail = True
+    rt.llm_agent = RobotAgent(rt.manifest, rt.actuator, rt.canvas, E.RepeatLLM({"action": "pick", "target": "mug_1", "args": {}}),
+                              retriever=E.RecentRetriever(), local=rt.agent.local, analyze_with_vlm=False, clock=rt.clock,
+                              memory_filter=rt.memory_filter, retry_policy=RetryPolicy(max_consecutive_failures=2, max_suppressed=1))
+    _run(f, "t-esc")
+    E.close(f)
+    assert [c["trigger"] for c in fb.calls] == ["escalation"]

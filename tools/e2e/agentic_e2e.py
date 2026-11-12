@@ -965,6 +965,13 @@ def area_E(out, tmp, store=None):
             rt.manifest, rt.actuator, rt.canvas, RepeatLLM(pick), retriever=RecentRetriever(), local=rt.agent.local, analyze_with_vlm=False,
             clock=rt.clock, memory_filter=rt.memory_filter)
 
+    def escal_strict(f, rt):                    # POST HOC (added after the first E1 run): guard thresholds within the step budget
+        from crossbot.agent.retry import RetryPolicy
+        f.bodies["xarm7_bimanual"].fail = True
+        rt.llm_agent = __import__("crossbot.agent.graph", fromlist=["RobotAgent"]).RobotAgent(
+            rt.manifest, rt.actuator, rt.canvas, RepeatLLM(pick), retriever=RecentRetriever(), local=rt.agent.local, analyze_with_vlm=False,
+            clock=rt.clock, memory_filter=rt.memory_filter, retry_policy=RetryPolicy(max_consecutive_failures=2, max_suppressed=1))
+
     def empty(f, rt):
         rt.llm_agent = __import__("crossbot.agent.graph", fromlist=["RobotAgent"]).RobotAgent(
             rt.manifest, rt.actuator, rt.canvas, RepeatLLM(pick, "empty"), retriever=RecentRetriever(), local=rt.agent.local,
@@ -981,9 +988,11 @@ def area_E(out, tmp, store=None):
 
     cases = [("verification_failed", fail_body, "verification_failed"), ("escalation", escal, "escalation"),
              ("no_progress_empty_plan", empty, "no_progress"), ("low_confidence", lowc, "low_confidence"),
-             ("timeout", timeout, "timeout"), ("success", lambda f, rt: None, None), ("ambiguous_primary", amb, None)]
+             ("timeout", timeout, "timeout"), ("success", lambda f, rt: None, None), ("ambiguous_primary", amb, None),
+             ("escalation_strict_policy_POSTHOC", escal_strict, "escalation")]
     res["E1"] = [_e1_case(tmp, n, s, e) for n, s, e in cases]
-    res["E1_pass"] = sum(x["pass"] for x in res["E1"])
+    res["E1_pass"] = sum(x["pass"] for x in res["E1"] if "POSTHOC" not in x["case"])
+    res["E1_preregistered_n"] = sum(1 for x in res["E1"] if "POSTHOC" not in x["case"])
     res["E2"] = area_E2(tmp)
     res["E3"] = area_E3(tmp)
     return res
