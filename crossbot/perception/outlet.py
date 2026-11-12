@@ -145,7 +145,8 @@ def twin_tip(frame, cands: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
         return []
     s, ka, kb, mid, sep, dz = pairs[0]
     return [{"concept": "twin_tip", "score": s / 2, "mask": cands[ka]["mask"] | cands[kb]["mask"], "source": "C8_twin_tip",
-             "position_world": [float(x) for x in mid], "twin": {"sep_m": round(sep, 4), "dz_m": round(dz, 4), "n_pairs": len(pairs)}}]
+             "position_world": [float(x) for x in mid], "pair_masks": (cands[ka]["mask"], cands[kb]["mask"]),
+             "twin": {"sep_m": round(sep, 4), "dz_m": round(dz, 4), "n_pairs": len(pairs)}}]
 
 
 def handle_roi_box(dets: Sequence[Dict[str, Any]], expand: float = HANDLE_CROP_EXPAND):

@@ -773,3 +773,53 @@ The simulator harness (`docs/assets/perception/outlet_v2/harness/`) wires this p
 - Any held-object planning.
 
 **Readiness stays OFF.**
+
+
+### Outlet v4 package (offline; no Isaac): visibility revision, render-OOM diagnosis, σ calibration plan
+
+**1. Visibility definition, revision 4** (`tools/perception/outlet_visibility.py`, eval-only)
+- **Disclosure:** this revision was **motivated by the two outlet-v3 run-1 held-out negatives** (frames 96 and 185). Run 1 is therefore **not evidence** for it, and it was not re-scored under v4.
+- **Geometry.** The scored outlet point is the portafilter bbox centre at the mesh bottom. It sits in free air between the two spout tips. From the D00154 mesh (`tip_geometry.json`, generated from `D00154.usd` sha `24636a64…` with the station scale), the tips sit ±9.0 mm laterally and 0–10 mm above that point. Depth agreement at a free-air point is decided by unrelated surfaces, so v4 tests the two **tip surfaces** instead.
+- **Rule.**
+  - A tip is visible when ≥ 3 of its 42 surface samples agree with the recorded depth within 5 mm.
+  - `visible` needs both tips visible and the outlet point in the image.
+  - `partial` (one tip, or too few agreeing samples) is ambiguous.
+  - `out_of_view`, `occluded` and `occluded_near` are negatives, as before.
+  - The scored point and the 10 mm criterion are unchanged.
+- **Training-only check** (`visibility_v3_vs_v4_training.json`):
+
+  | Training set | v3 → v4 |
+  |---|---|
+  | outlet-v3 run 1 | partial→visible 27, visible→visible 63, out_of_view unchanged 180 |
+  | outlet-v2 run 1 | partial→visible 67, occluded_near→visible 1, visible 34, out_of_view 204 |
+
+  - Four disagreement frames, overlaid (`training_tip_visibility_examples.png`), show both tips unobstructed with agreeing samples on their outlines.
+  - The categories are identical at 3, 5 and 10 mm tolerance.
+  - v4 labels **more** frames visible, so every added frame is a miss unless the detector finds it. It does not make the bar easier.
+
+**2. Render OOM with a single Isaac** (`oom_diagnosis.json`, `oom_bursts_v3run1.json`)
+- **What the logs show:**
+  - The run used a non-headless 1280×720 viewport and a 1440×900 window, with multi-GPU enabled (the Intel iGPU is listed).
+  - There were 9 DLSS render products: 3 rigs × color/depth/right at 848×480. DLSS warned that 424×240 is below its minimum input.
+  - VRAM polls went 5.7 → 12.3 GB.
+  - 2,933 errors fell in 7 bursts, mostly `DLSS-D Positional`. They recur every 134–164 s and end just before the next viewpoint's first frame.
+- **Proposal for the next capture** (pre-registered): headless, `disable_viewport_updates`, `multi_gpu=False`, with DLSS and the cameras unchanged so the images match the training data.
+  - Pre-launch check: `vram_precheck.py` requires no other `kit.exe`, ≥ 14,000 MB free, and no other GPU app above 512 MB.
+  - A 5 s VRAM sampler records memory for the whole run.
+  - The integrity rule stays as is.
+
+**3. σ calibration plan for the twin-tip estimate**
+- The midpoint covariance is (C_tipA + C_tipB)/4, from the per-tip surface-point estimates.
+- α is fitted on **training** viewpoint groups only, with leave-one-group-out inside training. Held-out 2σ joint coverage is then checked at that α.
+- Status is `calibrated` if coverage ≥ 0.90 on ≥ 10 held-out groups. It is reported separately from readiness.
+- **Development numbers (outlet-v3 run-1 training, v4 visibility):**
+  - C8: 76/90 visible frames within 10 mm, errors 4.8–8.0 mm. Its z-axis raw coverage is **0.0** (α 3.3) because of a +6 mm z bias.
+  - C9 (−6.1 mm z offset fitted on v2 training): 76/90, errors 2.5–3.7 mm, α 1.0, coverage 1.0.
+- r4 therefore **freezes `C9_twin_tip_zoff|occl_off`**. This departs from r3's tie-break, which favoured C8. The choice used training data only; run-1 held-out C9 rows were not consulted.
+
+**4. Pre-registration revision 4** (`docs/assets/perception/outlet_v4/prereg.json`)
+- **Viewpoints:** 12 training and 34 held-out, 34 planned independent groups, r ≥ 0.26 m.
+  - All are independent (30 mm and 5°) of 226 prior poses: the planned Phase A, r1, r2 and r3 poses, plus the measured poses from the v3 capture, Phase A, v2 run 1 and v3 run 1.
+- **Unchanged:** the readiness bar, the integrity rule, and the training/held-out disjointness.
+- **Harness:** `docs/assets/perception/outlet_v4/harness/`.
+- **Not run:** the capture needs the coordinator's go-ahead.

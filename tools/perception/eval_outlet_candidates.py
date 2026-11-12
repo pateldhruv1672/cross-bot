@@ -12,7 +12,7 @@ Selection rule, readiness bar, gate grid and viewpoint split are read from the p
 is recorded; nothing is chosen on held-out data.
 """
 from __future__ import annotations
-import argparse, dataclasses, hashlib, json, os, subprocess, sys, time
+import argparse, dataclasses, hashlib, json, math, os, subprocess, sys, time
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +22,7 @@ import eval_validation_v3 as ev                                               # 
 from crossbot.perception import manip as M, outlet as O                       # noqa: E402
 from crossbot.perception.target_gate import GATE_SPECS, gate_target, TARGET_READINESS   # noqa: E402
 from crossbot.perception.types import FrameRejected                           # noqa: E402
+import outlet_visibility as OV                                                # noqa: E402
 
 TOL = 0.010          # within-10 mm acceptance criterion (readiness bar)
 
@@ -130,7 +131,16 @@ def deploy(frame, cands, spec, limit=4):
         g = gate_target(frame, d["mask"], o, spec)
         if d.get("position_world") is not None:            # candidate-defined point (e.g. twin-tip midpoint), label-free
             T = o.T_np.copy(); T[:3, 3] = np.asarray(d["position_world"], float)
-            o = dataclasses.replace(o, T=tuple(tuple(float(v) for v in row) for row in T))
+            C6 = np.asarray(o.cov6, float).copy()
+            if d.get("pair_masks") is not None:            # midpoint covariance from the two tip estimates: (Ca + Cb) / 4
+                try:
+                    oa = M.estimate_pose(frame, d["pair_masks"][0], "spout", "surface_point")
+                    ob = M.estimate_pose(frame, d["pair_masks"][1], "spout", "surface_point")
+                    C6[:3, :3] = (np.asarray(oa.cov6, float)[:3, :3] + np.asarray(ob.cov6, float)[:3, :3]) / 4.0
+                except (FrameRejected, ValueError, np.linalg.LinAlgError):
+                    pass
+            o = dataclasses.replace(o, T=tuple(tuple(float(v) for v in row) for row in T),
+                                    cov6=tuple(tuple(float(v) for v in row) for row in C6))
         tried.append({"concept": d["concept"], "accepted": g.accepted, "reasons": list(g.reasons)})
         if g.accepted:
             return o, tried
@@ -185,6 +195,23 @@ def verdict(selected, held, n_groups, bar):
     return "meets_bar_evidence_only_readiness_flag_stays_off"
 
 
+def calibrate(train_rows, held_rows, spec):
+    """Pre-registered sigma calibration: alpha fitted on TRAIN viewpoint groups only (eval_validation_v3.fit_alpha),
+    leave-one-group-out within train, then held-out coverage at that alpha. Reported separately from readiness."""
+    out = {"n_train_frames": len(train_rows), "n_heldout_frames": len(held_rows),
+           "n_train_groups": len({r["group"] for r in train_rows}), "n_heldout_groups": len({r["group"] for r in held_rows})}
+    if not train_rows:
+        out["status"] = "no_train_rows"; return out
+    a = ev.fit_alpha(train_rows); out["alpha_train"] = round(a, 3)
+    out["train_raw"] = ev.coverage(train_rows); out["train_logo"] = ev.calibration(train_rows).get("leave_one_viewpoint_out")
+    out["heldout_at_alpha_train"] = ev.coverage(held_rows, a) if held_rows else None
+    cov = (out["heldout_at_alpha_train"] or {}).get("joint")
+    ok_groups = out["n_heldout_groups"] >= spec["min_heldout_groups"]
+    out["status"] = ("insufficient_heldout_groups" if not ok_groups else
+                     "calibrated" if cov is not None and cov >= spec["min_joint_coverage"] else "not_calibrated")
+    return out
+
+
 def cmd_evaluate(a):
     ep, cache, out = Path(a.episode), Path(a.cache), Path(a.out); out.mkdir(parents=True, exist_ok=True)
     pre = json.load(open(a.prereg)); pre_sha = hashlib.sha256(open(a.prereg, "rb").read()).hexdigest()
@@ -193,6 +220,12 @@ def cmd_evaluate(a):
         raise SystemExit(f"episode capture_plan {meta.get('capture_plan')!r} != pre-registered {pre['capture_plan_id']!r}")
     grid = {g["id"]: dataclasses.replace(GATE_SPECS["outlet"], **g["overrides"]) for g in pre["gate_grid"]}
     planned = {v["id"]: v["set"] for v in pre["viewpoints"]}
+    vdef = pre.get("visibility", {}).get("definition", "point_v3")
+    vpar = pre.get("visibility", {}).get("params", {"tol_m": OV.TOL_M, "min_vis": OV.MIN_VIS})
+    vgeom = OV.load_geometry() if vdef == "tip_surface_v4" else None
+    if vgeom is not None and pre["visibility"].get("geometry_sha256") and \
+            hashlib.sha256(open(OV.GEOMETRY, "rb").read()).hexdigest() != pre["visibility"]["geometry_sha256"]:
+        raise SystemExit("tip geometry differs from the pre-registered sha256")
     vp_json = ep.parent / (ep.name + "_viewpoints.json")
     capture_summary = json.load(open(vp_json)).get("summary") if vp_json.exists() else None
     rows, cam_pose = [], {}
@@ -205,20 +238,28 @@ def cmd_evaluate(a):
             raise SystemExit(f"frame {i}: viewpoint {pv.get('viewpoint_id')!r} set {vset!r} not in the pre-registration")
         cam_pose.setdefault(pv["viewpoint_id"], np.asarray(st["T_world_cam"]["left_wrist"], float))
         z = np.load(ep / "frames" / f"{i:06d}.npz"); lab = ev.labels(meta, st)["spout"][0]
+        tips = OV.tip_samples_world(lab["point"], meta["machine_pose"]["facing"], vgeom) if vdef == "tip_surface_v4" else None
         for cam in ev.CAMS:
-            fr = ev.make_frame(meta, st, z, cam, i); vis = ev.visibility(fr, lab)
+            fr = ev.make_frame(meta, st, z, cam, i)
+            vis = (OV.visibility_tip_surface(fr, lab["point"], tips, tol=vpar["tol_m"], min_vis=vpar["min_vis"])
+                   if vdef == "tip_surface_v4" else ev.visibility(fr, lab))
             cands = frame_candidates(cache, i, cam, fr)
             for c in O.CANDIDATES:
                 for gid, spec in grid.items():
                     o, tried = deploy(fr, cands[c], spec)
                     err = float(np.linalg.norm(o.position - lab["point"])) if o is not None else None
+                    ev_ = (o.position - lab["point"]) if o is not None else None
+                    C3 = np.asarray(o.cov6, float)[:3, :3] if o is not None else None
                     st_ = vis["state"]
                     kind = ("ambiguous" if st_ in ev.AMBIG else
                             ("negative_fp" if o is not None else "negative_tn") if st_ in ev.NEG else
                             ("tp" if o is not None and err <= TOL else "wrong_location" if o is not None else "fn"))
                     rows.append({"i": i, "cam": cam, "set": vset, "viewpoint_id": pv.get("viewpoint_id"), "candidate": c,
                                  "gate": gid, "vis": st_, "kind": kind, "err_mm": None if err is None else round(1000 * err, 2),
-                                 "n_cands": len(cands[c]), "tried": tried})
+                                 "n_cands": len(cands[c]), "tried": tried,
+                                 "err_vec_m": None if ev_ is None else [round(float(x), 5) for x in ev_],
+                                 "cov3": None if C3 is None else C3.round(9).tolist(),
+                                 "range_m": vis.get("range_m") or vis.get("range")})
     with open(out / "records.jsonl", "w") as f:
         for r in rows:
             f.write(json.dumps(r) + "\n")
@@ -239,7 +280,8 @@ def cmd_evaluate(a):
             table[f"{c}|{gid}"] = {s_: agg([r for r in rows if r["candidate"] == c and r["gate"] == gid and r["set"] == s_]) for s_ in ("train", "heldout")}
     # ---- selection on TRAIN only (rule from the pre-registration); held-out rows are not passed in
     order = [f"{c}|{g['id']}" for c in O.CANDIDATES for g in pre["gate_grid"]]
-    selected = select_on_train({k: {"train": v["train"]} for k, v in table.items()}, order)
+    frozen = pre.get("frozen_config")
+    selected = frozen if frozen else select_on_train({k: {"train": v["train"]} for k, v in table.items()}, order)
     bar = pre["readiness_bar"]
     held = table[selected]["heldout"] if selected else None
     gp = pre["independence"]
@@ -248,12 +290,22 @@ def cmd_evaluate(a):
     groups, leak = heldout_groups({v: cam_pose[v] for v in vis_ids["train"]}, {v: cam_pose[v] for v in vis_ids["heldout"]},
                                   gp["pos_m"], gp["axis_deg"])
     decision = verdict(selected, held, len(groups), bar)
+    calib = None
+    if selected and pre.get("calibration"):
+        c_, g_ = selected.split("|")
+        def crow(r):
+            e = np.asarray(r["err_vec_m"], float); C = np.asarray(r["cov3"], float) + np.eye(3) * 1e-12
+            return {"group": r["viewpoint_id"], "nsig": [float(abs(e[k]) / math.sqrt(C[k, k])) for k in range(3)],
+                    "maha2": float(e @ np.linalg.solve(C, e)), "rbin": ev.range_bin(r.get("range_m") or 0.3)}
+        acc = {s_: [crow(r) for r in rows if r["candidate"] == c_ and r["gate"] == g_ and r["set"] == s_ and r["kind"] in ("tp", "wrong_location")
+                    and r["cam"] == "left_wrist"] for s_ in ("train", "heldout")}
+        calib = calibrate(acc["train"], acc["heldout"], pre["calibration"])
     meets = decision.startswith("meets_bar")
     res = {"schema": "crossbot-perception/outlet-candidates-v1", "prereg_sha256": pre_sha, "prereg": a.prereg,
            "selection_rule": pre["selection_rule"], "selected_on_train": selected, "readiness_bar": bar,
            "heldout_of_selected": held, "verdict": decision, "meets_bar_on_heldout": meets,
            "heldout_independent_visible_groups": groups, "heldout_excluded_too_close_to_train": leak,
-           "capture_summary": capture_summary,
+           "capture_summary": capture_summary, "visibility_definition": vdef, "calibration": calib,
            "readiness_flag_in_code": TARGET_READINESS.get("outlet"), "table": table,
            "sets_scored": a.sets, "integrity": a.integrity,
            "provenance": {"repo_head": subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip(),

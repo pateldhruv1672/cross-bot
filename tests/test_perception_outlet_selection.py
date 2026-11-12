@@ -80,3 +80,14 @@ def test_cache_roundtrip_and_crop_mapping(tmp_path):
     ys, xs = np.nonzero(m2)
     assert m2.shape == (480, 848) and xs.min() == box[0] and xs.max() == box[2] - 1 and ys.min() == box[1]
     assert abs(ys.max() - (box[1] + (box[3] - box[1]) / 2)) <= 1
+
+
+def test_calibrate_uses_train_alpha_and_requires_heldout_groups():
+    tr = [{"group": f"t{k}", "nsig": [0.5, 0.5, 0.5], "maha2": 0.75, "rbin": "0.25-0.30"} for k in range(12)]
+    he = [{"group": f"h{k}", "nsig": [0.5, 0.5, 3.0], "maha2": 9.5, "rbin": "0.25-0.30"} for k in range(12)]
+    spec = {"min_heldout_groups": 10, "min_joint_coverage": 0.9}
+    c = E.calibrate(tr, he, spec)
+    assert c["alpha_train"] == 1.0 and c["status"] == "not_calibrated" and c["heldout_at_alpha_train"]["joint"] == 0.0
+    good = [dict(r, nsig=[0.5, 0.5, 0.5], maha2=0.75) for r in he]
+    assert E.calibrate(tr, good, spec)["status"] == "calibrated"
+    assert E.calibrate(tr, good[:5], spec)["status"] == "insufficient_heldout_groups"

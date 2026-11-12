@@ -1,0 +1,26 @@
+{
+ "schema": "crossbot-perception/render-oom-diagnosis-v1",
+ "run": "outlet_v3 run 1 (2026-11-12 08:50-10:00 PT), laptop RTX 5080 Laptop 16 GB (16003 MB), Isaac Sim 6.0.1-rc.7",
+ "facts": {
+  "isaac_processes": "one kit.exe (mine) for the whole run; nvidia-smi also lists ChatGPT.exe (Codex desktop app, VRAM not reported under WDDM)",
+  "kit_args": "non-headless; --/app/renderer/resolution 1280x720; --/app/window 1440x900; --/renderer/multiGpu/enabled=True (GPU table lists the RTX 5080 and the Intel iGPU, render device mask 0x1)",
+  "render_products": "3 D435i rigs x 3 RtxCameras (color with rgb+distance_to_image_plane, depth, right) = 9 render products at 848x480, tick 15 Hz; DLSS (anti_aliasing 3) warns render resolution 424x240 below DLSS minimum -> inputs upscaled",
+  "vram_polls_used_mb": {
+   "t+10min": 5658,
+   "t+25min": 3576,
+   "t+42min": 12082,
+   "t+59min": 12274,
+   "after_exit": 14
+  },
+  "errors": "2933 render-memory error lines in 7 bursts (2-45 s), resources: DLSS-D Positional 644, MemoryManager-allocate 39, LdrColor (848x480) 28, CopyDepth output 11, Indirect diffuse texture 8, GBufferDepth 6",
+  "burst_timing": "bursts start every 134-164 s and each ends 2-45 s before the next viewpoint's first recorded frame (i.e. during repositioning/the pre-record renders); only 2 of the 7 follow-on viewpoints had a harness reset -> not explained by resets",
+  "integrity": "the label-free rule voided exactly the 7 affected bursts (3 train, 4 held-out)"
+ },
+ "hypothesis": "VRAM pressure from 9 DLSS render products plus the 1280x720 viewport/UI, with periodic growth until a DLSS/texture allocation fails and is released (not proven; no in-run VRAM time series)",
+ "proposal": {
+  "bounded_change": "SimulationApp headless=True, disable_viewport_updates=True, multi_gpu=False; anti_aliasing stays 3 (DLSS) so camera images match the training data; resolution/camera count/RTX mode unchanged",
+  "precheck": "vram_precheck.py: no other kit.exe, free >= 14000 MB, no other GPU app > 512 MB (where reported); abort otherwise",
+  "monitoring": "vram_sampler.py every 5 s for the capture PID -> CSV, to test the growth hypothesis",
+  "not_proposed_now": "TAA/no-AA or fewer render products: they change the images (new training data needed)"
+ }
+}
