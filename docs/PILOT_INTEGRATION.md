@@ -461,3 +461,49 @@ out of order only (0.073 m at 8.52 s); verification failed, unchanged.
 SIM-ONLY overlay arrival tolerance is now 0.15 m (#43): 0.15 + live8 SLAM error p95 0.076 = 0.226 < 0.25 evaluation
 tolerance (not guaranteed above the p95; live8 max 0.24 m). Untested live. Domain 44 still has three static TF publishers
 left from live6 (PIDs 248857-248859, started 02:53 by the previous account); not killed, live scripts refuse occupied domains.
+
+
+### live9 package: exclusive GPU, clean bandwidth repeat, live9 (2026-11-12, go2nav)
+
+Preflight: slot registry empty, no Isaac on the laptop GPU (14 MiB used; ChatGPT.exe listed as a GPU app), both laptop slots
+claimed by go2nav, ROS domain 46 empty before every run; slots released after live9. A label-free screening rule
+(`tools/pilot/gpu_screen.py`, committed before the first launch) voids a whole run on any GPU/render/RTX error line, any dropped
+frame or a short lidar scan count. **No run was voided** (0 error lines, 0 dropped frames, all scans;
+`docs/assets/pilot/live9_package/gpu_screen.json`).
+
+**Clean bandwidth repeat** (Go2 standing, 60 sim s each, sim speed 0.32-0.34x, one cloud reader; `bandwidth_repeat.json`):
+
+| mode | received / published | lost | longest burst | max gap | gaps > 0.5 s |
+|---|---|---|---|---|---|
+| **scan10** (laptop LaserScan) | 597 / 597 | **0 %** | 0 | 0.10 s | 0 |
+| cloud15 | 882 / 895 | 1.45 % | 1 msg | 0.13 s | 0 |
+| cloud10 | 142 / 597 | 76 % | 47 msgs | 4.8 s | 16 |
+
+Same ordering as the confounded live8-package test; one run per mode.
+
+**live9** (`pilot_20261112_live9_nav`, scan10, SIM-ONLY overlay with 0.15 m arrival, shaper, strict ordered evaluator, origin
+0.5,1.7,0, same waypoints):
+
+| | live8 (GPU shared) | **live9 (exclusive)** |
+|---|---|---|
+| GT arrival in order (0.25 m) | wp1 0.032 / wp2 **no** (0.266) | **wp1 0.019 m (t 46.1 s) / wp2 0.157 m (t 54.5 s)** |
+| verification | failed | **passed** (Nav2 SUCCEEDED, 0 missed, GT in order, 0 collisions) |
+| path (1.9 m straight) | 5.2 m | 9.7 m |
+| scan loss / gaps > 0.5 s | 0/263 / 0 | 759/760 / 0 (max gap 0.2 s) |
+| scan_guard trips | 0 | 0 |
+| collisions / pilot forward-guard interventions | 0 / 4 | 0 / 15 |
+| SLAM error p50 / p95 / max | 0.031 / 0.076 / 0.24 m | **0.245 / 0.289 / 0.303 m** |
+| sim speed | 0.117x | 0.35x |
+
+Limits: one run. The SLAM estimate jumped ~0.22 m in -x at sim 28.3 s (2.4 s into the mission) and stayed 0.22-0.30 m off,
+so the 0.15 m arrival margin (based on live8's p95 0.076 m) did not hold; ground truth still passed in order, but Nav2,
+working on the offset estimate, drove an extra loop before declaring each goal (path 9.7 m; wp2 was also passed at 0.038 m
+before wp1, out of order). The pilot's privileged forward guard intervened 15 times (no collisions). Cause of the SLAM jump
+not investigated.
+
+![live9 ground-truth path, SLAM estimate and distances](assets/pilot/live9_package/trajectory.png)
+
+*Left: ground truth (blue), SLAM estimate (orange dotted) offset ~0.25 m west; solid circles 0.25 m evaluation, dotted 0.15 m
+arrival. Right: ground-truth distance to each waypoint and SLAM position error (step at 28.3 s).*
+
+![live9 scene cameras](assets/pilot/live9_package/contact_sheet.jpg)

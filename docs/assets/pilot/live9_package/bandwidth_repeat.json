@@ -1,0 +1,58 @@
+{
+ "what": "clean bandwidth repeat, exclusive laptop GPU, Go2 standing (no commands), 60 sim s each, one cloud reader on the Spark (probe on /scan only), pilot d7623d0, nav2 6c8b7e5 (slam/nav off)",
+ "cloud15": {
+  "window_sim": [
+   0.02,
+   59.7
+  ],
+  "published_total": 899,
+  "published_in_window": 895,
+  "received": 882,
+  "lost_fraction": 0.0145,
+  "longest_loss_run": 1,
+  "loss_runs": 13,
+  "max_gap_s": 0.133,
+  "gaps_over_0p5": 0,
+  "p99_gap": 0.133,
+  "rtf_probe": 0.324,
+  "msg": "cloud",
+  "points_p50": 1410
+ },
+ "scan10": {
+  "window_sim": [
+   0.02,
+   59.7
+  ],
+  "published_total": 600,
+  "published_in_window": 597,
+  "received": 597,
+  "lost_fraction": 0.0,
+  "longest_loss_run": 0,
+  "loss_runs": 0,
+  "max_gap_s": 0.1,
+  "gaps_over_0p5": 0,
+  "p99_gap": 0.1,
+  "rtf_probe": 0.344,
+  "msg": "scan",
+  "points_p50": 2072
+ },
+ "cloud10": {
+  "window_sim": [
+   0.02,
+   59.7
+  ],
+  "published_total": 600,
+  "published_in_window": 597,
+  "received": 142,
+  "lost_fraction": 0.7621,
+  "longest_loss_run": 47,
+  "loss_runs": 72,
+  "max_gap_s": 4.8,
+  "gaps_over_0p5": 16,
+  "p99_gap": 4.38,
+  "rtf_probe": 0.318,
+  "msg": "cloud",
+  "points_p50": 2072
+ },
+ "verdict": "scan10 0/597 lost (max gap 0.10 s); cloud15 1.45 % lost, 13 isolated single losses (max gap 0.133 s); cloud10 76 % lost in bursts up to 47 msgs (max gap 4.8 s, 16 gaps > 0.5 s). Sim speed 0.32-0.34x in all three. Confirms the confounded live8-package ordering; one run per mode."
+}

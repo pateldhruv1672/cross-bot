@@ -1,0 +1,147 @@
+{
+ "run": "pilot_20261112_live9_nav",
+ "label": "SIMULATION ONLY: laptop Isaac Sim (pilot d7623d0, scan10, SIM-ONLY shaper), exclusive GPU; Go2 = Isaac Lab SURROGATE; Nav2 #43 6c8b7e5 + nav2_sim_surrogate.yaml (SIM-ONLY, xy 0.15 m) + scan_source external; strict ordered evaluator; domain 46; ground truth evaluation only",
+ "gpu_preflight": {
+  "slots_before": "empty registry (read 10:25 PT)",
+  "nvidia_smi_before": "14 MiB / 16303 MiB used, 0 % util; no kit.exe; ChatGPT.exe listed as a GPU app (no reported memory)",
+  "claimed": [
+   "laptop_isaac_1",
+   "laptop_isaac_2"
+  ],
+  "released": "after live9 (0 kit.exe, 14 MiB)",
+  "ros_domain": "46, preflight empty before every run"
+ },
+ "mission": {
+  "nav2_result": "SUCCEEDED",
+  "navigation_action_succeeded": true,
+  "missed_waypoints": [],
+  "verification": "passed",
+  "waypoints_in_order": true,
+  "waypoints": [
+   {
+    "world": [
+     1.6,
+     1.7,
+     0.0
+    ],
+    "min_dist_any": 0.019075418307760886,
+    "t_closest_any": 67.14,
+    "reached_any_order": true,
+    "min_dist": 0.019075418307760886,
+    "reached": true,
+    "t_reached": 46.06,
+    "visited_out_of_order_only": false
+   },
+   {
+    "world": [
+     1.6,
+     0.9,
+     -1.5708
+    ],
+    "min_dist_any": 0.03753248389178413,
+    "t_closest_any": 34.18,
+    "reached_any_order": true,
+    "min_dist": 0.15732451570323053,
+    "reached": true,
+    "t_reached": 54.54,
+    "visited_out_of_order_only": false
+   }
+  ],
+  "collisions": 0,
+  "path_length_m": 9.733,
+  "straight_line_m": 1.9,
+  "final_position_error_m": 0.158,
+  "sim_time_s": 48.28,
+  "wall_time_s": 144.4,
+  "scan_stream": {
+   "messages": 481,
+   "rate_hz": 10.0,
+   "max_gap_s": 0.1,
+   "gap_p99_s": 0.1,
+   "gaps_over_0p5s": 0,
+   "lag_p50_s": 0.085,
+   "lag_p95_s": 0.1,
+   "lag_max_s": 0.1
+  },
+  "slam_pose_error_start_m": 0.009,
+  "slam_pose_error_during_run_m": {
+   "median": 0.245,
+   "p95": 0.289,
+   "max": 0.303,
+   "samples": 1361
+  },
+  "slam_pose_error_end_m": 0.283
+ },
+ "scan_guard": {
+  "state": "ok",
+  "fresh": true,
+  "t": 74.05,
+  "scan_age_s": 0.15,
+  "slam_age_s": 0.15,
+  "reason": "",
+  "transition": null,
+  "stale_events": 0,
+  "stale_time_s": 0.0,
+  "future_rejected": 0,
+  "cancel_requests": 0,
+  "heartbeats": 1476,
+  "active": [],
+  "max_scan_age_ok_s": 0.3,
+  "max_slam_age_ok_s": 0.3
+ },
+ "scan_link_window": {
+  "window_sim": [
+   0.02,
+   76.07
+  ],
+  "published_in_window": 760,
+  "received": 759,
+  "lost_fraction": 0.0013,
+  "max_gap_s": 0.2,
+  "gaps_over_0p5": 0
+ },
+ "slam_offset": "estimate jumped ~0.22 m in -x at sim 28.3 s (2.4 s after mission start) and stayed 0.22-0.30 m (mean dx -0.19..-0.26, dy ~0): the 0.15 m arrival margin assumption (live8 p95 0.076) was violated; GT in-order arrival still held (wp2 0.157 m), Nav2 completed its own sequence later after an extra loop. Cause not investigated.",
+ "pilot": {
+  "timing": {
+   "sim_seconds": 150.0,
+   "wall_seconds": 429.09,
+   "real_time_factor": 0.35,
+   "render_fps": 21.0,
+   "physics_steps": 30000,
+   "g1_controller_ms_median": 2.054,
+   "go2_policy_ms_median": 0.067
+  },
+  "shaper_counts": {
+   "ticks": 7351,
+   "boosted": {
+    "vx": 1569,
+    "vy": 0,
+    "wz": 942
+   },
+   "zeroed_small": {
+    "vx": 211,
+    "vy": 186,
+    "wz": 40
+   },
+   "override_watchdog": 4928,
+   "override_scan_stale": 0,
+   "passed": 459
+  },
+  "forward_guard_events": 15,
+  "errors": []
+ },
+ "screen": {
+  "void": false,
+  "reasons": [],
+  "gpu_error_lines": 0,
+  "first_lines": [],
+  "frames_dropped": {},
+  "lidar_scans": {
+   "g1_mid360": 1500,
+   "go2_l1": 1500
+  },
+  "lidar_scans_required": 1499,
+  "sim_seconds": 150.0,
+  "rtf": 0.35
+ }
+}

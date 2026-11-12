@@ -1,0 +1,63 @@
+{
+ "rule": "(decided before looking at any live9-package outcome; depends only on the run's own logs and recorder counts,\nnever on navigation results or success labels):\n  VOID the whole run if ANY of\n    1. a stdout/stderr line matches GPU_ERROR (GPU out-of-memory, Vulkan/CUDA allocation or device-lost errors,\n       RTX renderer/sensor errors), anywhere from launch to exit;\n    2. the recorder dropped frames (summary.frames_dropped non-empty);\n    3. a lidar recorded fewer scans than floor(10 Hz x sim_seconds) - 1.\n  A voided run's sensor-derived evidence (scan transport/gaps, SLAM error, Nav2 behaviour, arrival) is not used;\n  it is reported as voided with the matching lines/counts. No partial salvage, no re-labelling.",
+ "tool": "tools/pilot/gpu_screen.py (committed d7623d0 before the first launch)",
+ "runs": {
+  "go2nav_bw9_cloud15": {
+   "void": false,
+   "reasons": [],
+   "gpu_error_lines": 0,
+   "first_lines": [],
+   "frames_dropped": {},
+   "lidar_scans": {
+    "g1_mid360": 600,
+    "go2_l1": 600
+   },
+   "lidar_scans_required": 599,
+   "sim_seconds": 60.0,
+   "rtf": 0.324
+  },
+  "go2nav_bw9_scan10": {
+   "void": false,
+   "reasons": [],
+   "gpu_error_lines": 0,
+   "first_lines": [],
+   "frames_dropped": {},
+   "lidar_scans": {
+    "g1_mid360": 600,
+    "go2_l1": 600
+   },
+   "lidar_scans_required": 599,
+   "sim_seconds": 60.0,
+   "rtf": 0.344
+  },
+  "go2nav_bw9_cloud10": {
+   "void": false,
+   "reasons": [],
+   "gpu_error_lines": 0,
+   "first_lines": [],
+   "frames_dropped": {},
+   "lidar_scans": {
+    "g1_mid360": 600,
+    "go2_l1": 600
+   },
+   "lidar_scans_required": 599,
+   "sim_seconds": 60.0,
+   "rtf": 0.318
+  },
+  "pilot_20261112_live9_nav": {
+   "void": false,
+   "reasons": [],
+   "gpu_error_lines": 0,
+   "first_lines": [],
+   "frames_dropped": {},
+   "lidar_scans": {
+    "g1_mid360": 1500,
+    "go2_l1": 1500
+   },
+   "lidar_scans_required": 1499,
+   "sim_seconds": 150.0,
+   "rtf": 0.35
+  }
+ },
+ "voided": []
+}
