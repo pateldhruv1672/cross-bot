@@ -14,6 +14,7 @@ from pathlib import Path
 ap = argparse.ArgumentParser()
 ap.add_argument("--headless", action="store_true")
 ap.add_argument("--updates", type=int, default=360)
+ap.add_argument("--all-rolls", action="store_true", help="try every roll and keep all attempts (press diagnosis)")
 ap.add_argument("--only", default="", help="regex: run only matching targets")
 ap.add_argument("--press-mm", type=float, default=4.0, help="push this far past the cap surface")
 ap.add_argument("--bird-eye", action="store_true", help="render the bird-eye D435i (RGB + depth) and check tray coverage")
@@ -219,7 +220,7 @@ try:
         for s in tg.get("arms", list(ctl)):
             best = None
             for roll in tg["rolls"]:
-                if best is not None and best["reached"] and ("press" not in best or best["press"]["pressed"]):
+                if not a.all_rolls and best is not None and best["reached"] and ("press" not in best or best["press"]["pressed"]):
                     break                      # first successful roll is enough
                 # teleport back to home between attempts so attempts are independent (a jammed arm cannot drag on)
                 ctl[s].a.set_dof_positions(home_full[s].reshape(1, -1)); ctl[s].a.set_dof_velocities(np.zeros((1, home_full[s].size)))
@@ -259,7 +260,9 @@ try:
                     for _ in range(a.updates // 2):
                         ctl[s].step(p, q); app.update()
                     rec["press"]["released_mm"] = round(1000 * cs.button_states(stage, "/World/Magnifica/asset")[lab][0], 2)
-                if best is None or (rec["reached"], -rec["pos_err_mm"]) > (best["reached"], -best["pos_err_mm"]):
+                report.setdefault("attempts", []).append({"target": name, "arm": s, **rec})
+                key = lambda r_: (r_["reached"], bool(r_.get("press", {}).get("pressed")), -r_["pos_err_mm"])
+                if best is None or key(rec) > key(best):
                     best = rec
             res[name][s] = best
             print("[reach]", name, s, best, flush=True)

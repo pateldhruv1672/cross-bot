@@ -195,6 +195,15 @@ def build_magnifica(stage, path, mats, spec=MAGNIFICA, collide=True, articulated
         off = (-(lo[0] + hi[0]) / 2 * scale[0], -(lo[1] + hi[1]) / 2 * scale[1], -lo[2] * scale[2])
         b._xf(visual, tuple(map(float, off)), 0.0, tuple(map(float, scale)))
         b._apply_physics_mode(stage, visual, "static", None)
+        # The SimReady parts carry their own (now disabled) rigid bodies, which would make their convex hulls separate
+        # static actors that collide with the button caps (the control-housing hull sits 1.8 mm proud of the visual
+        # strip, so the caps were jammed at rest). Strip those APIs: the hulls become colliders of the Body link, and the
+        # articulation's disabled self-collision stops cap-vs-housing contacts while fingers still collide with both.
+        from pxr import Usd as _Usd
+        for prim in _Usd.PrimRange(visual):
+            for api in (UsdPhysics.RigidBodyAPI, UsdPhysics.MassAPI):
+                if prim.HasAPI(api):
+                    prim.RemoveAPI(api)
         root.GetPrim().SetCustomDataByKey("crossbot:visual_model", "PalatialSim D00154 espresso machine, CC-BY-4.0; scaled stand-in, NOT DeLonghi Magnifica")
     bt = spec["buttons"]
     if not articulated:
