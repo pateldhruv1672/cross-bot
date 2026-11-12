@@ -1,0 +1,195 @@
+{
+ "run": "corrected_place_dev24",
+ "source_commit": "aa31d64 (local; g1/tray-carry rebased on main 76ca8b2)",
+ "command": "G1_TRAY_MEM_GB=20 crossbot/robots/g1/run_tray_sim.sh --tray flat --scenario place --speed 0.15 --place-d 0.5 --seeds 3 --variants after --payload-split support --payload-com layout --carry-clearance 0.035 --release-check --cups-visual mesh --video --episode --max-sim 70 --out runs/g1_tray/corrected_place_dev24",
+ "machine": "DGX Spark visible window, systemd scope MemoryMax=20G MemorySwapMax=0, MemAvailable 34-46 GiB around launch; spark_isaac claimed and released after exit",
+ "evaluation_only": "standalone mechanics harness; privileged grasp/approach/carry/destination/drop height/payload CoM and privileged clearance for the trim; contact forces from PhysX contact view (sim sensing); no ActuatorGate/readiness path",
+ "cups": "dev22/dev23 cups unchanged; not a validation of D00864 or fill states",
+ "criteria": {
+  "per_seed": "spill_ratio_max < 1 AND final |dx|,|dy| <= 20 mm AND no post-release tray motion (> 5 mm) AND place sequence completed (hands cleared, robot stepped back)"
+ },
+ "raw_sha256": {
+  "trace.json": "d2aaedbd2f65eefb382f3c8a16518271c251a2ff051a8b7024a79350db4113ea",
+  "summary.json": "57980c6c78c476988d5cb2451a325d25719130aebdf1334250e8eb1a2fc25416",
+  "video.mp4": "e3413c6208af8fe1cc34ef196823b43d2cc259cae4f3efc2413c66eae96e3a14"
+ },
+ "robots": [
+  {
+   "trace_key": "after_s0_k0",
+   "seed": 0,
+   "carry_tilt_median_deg": 2.27,
+   "carry_tilt_max_deg": 4.27,
+   "spill_ratio_max": 0.959,
+   "carry_clearance_mm_median": 26.5,
+   "carry_clearance_mm_min": 9.5,
+   "carry_right_wrist_z_in_tray_mm": -15.3,
+   "lift_trim": {
+    "measured_clearance_mm": 9.5,
+    "target_mm": 35.0,
+    "raise_mm": 25.5,
+    "source": "privileged sim tray height"
+   },
+   "place_final_mm": [
+    8.5,
+    7.2
+   ],
+   "place_final_yaw_deg": 1.4,
+   "tray_bottom_above_stand_mm": 1.9,
+   "tray_tilt_final_deg": 1.15,
+   "post_release_tray_motion_mm": 0.0,
+   "final_hand_contact_N": {
+    "left": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "right": [
+     0.01,
+     0.09,
+     3.77
+    ]
+   },
+   "release_log": [
+    {
+     "cand": [
+      0.0,
+      -0.035
+     ],
+     "ok": false,
+     "why": {
+      "left": "hand point 1 at y 225 mm, z -17 mm is under/inside the tray",
+      "right": "hand point 1 at y -242 mm, z -25 mm is under/inside the tray"
+     },
+     "t": 25.04
+    },
+    {
+     "cand": [
+      0.04,
+      -0.02
+     ],
+     "ok": false,
+     "why": {
+      "left": "hand point 2 at y 230 mm, z -14 mm is under/inside the tray",
+      "right": "contact 3.79 N > 0.5 N"
+     },
+     "t": 27.04
+    }
+   ],
+   "final_phase": "retreat_blocked",
+   "criteria": {
+    "spill_lt_1": true,
+    "place_le_20mm": true,
+    "no_post_release_drag": true
+   },
+   "three_numeric_criteria_met": true,
+   "place_completed": false,
+   "per_seed_pass": false
+  },
+  {
+   "trace_key": "after_s1_k1",
+   "seed": 1,
+   "carry_tilt_median_deg": 2.9,
+   "carry_tilt_max_deg": 4.58,
+   "spill_ratio_max": 0.883,
+   "carry_clearance_mm_median": 26.4,
+   "carry_clearance_mm_min": 11.7,
+   "carry_right_wrist_z_in_tray_mm": -12.4,
+   "lift_trim": {
+    "measured_clearance_mm": 11.7,
+    "target_mm": 35.0,
+    "raise_mm": 23.3,
+    "source": "privileged sim tray height"
+   },
+   "place_final_mm": [
+    14.5,
+    -1.0
+   ],
+   "place_final_yaw_deg": -0.79,
+   "tray_bottom_above_stand_mm": -0.0,
+   "tray_tilt_final_deg": 0.0,
+   "post_release_tray_motion_mm": 0.0,
+   "final_hand_contact_N": {
+    "left": [
+     0.0,
+     0.0,
+     2.52
+    ],
+    "right": [
+     0.0,
+     0.0,
+     1.29
+    ]
+   },
+   "release_log": [],
+   "final_phase": "retreat_blocked",
+   "criteria": {
+    "spill_lt_1": true,
+    "place_le_20mm": true,
+    "no_post_release_drag": true
+   },
+   "three_numeric_criteria_met": true,
+   "place_completed": false,
+   "per_seed_pass": false
+  },
+  {
+   "trace_key": "after_s2_k2",
+   "seed": 2,
+   "carry_tilt_median_deg": 3.75,
+   "carry_tilt_max_deg": 5.76,
+   "spill_ratio_max": 0.912,
+   "carry_clearance_mm_median": 24.9,
+   "carry_clearance_mm_min": 15.1,
+   "carry_right_wrist_z_in_tray_mm": -14.9,
+   "lift_trim": {
+    "measured_clearance_mm": 15.1,
+    "target_mm": 35.0,
+    "raise_mm": 19.9,
+    "source": "privileged sim tray height"
+   },
+   "place_final_mm": [
+    24.5,
+    -6.9
+   ],
+   "place_final_yaw_deg": 1.03,
+   "tray_bottom_above_stand_mm": -0.0,
+   "tray_tilt_final_deg": 0.0,
+   "post_release_tray_motion_mm": 0.2,
+   "final_hand_contact_N": {
+    "left": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "right": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "release_log": [
+    {
+     "cand": [
+      0.0,
+      -0.035
+     ],
+     "ok": false,
+     "why": {
+      "left": "hand point 1 at y 237 mm, z -25 mm is under/inside the tray",
+      "right": "hand point 3 at y -153 mm, z -27 mm is under/inside the tray"
+     },
+     "t": 24.62
+    }
+   ],
+   "final_phase": "retreat_blocked",
+   "criteria": {
+    "spill_lt_1": true,
+    "place_le_20mm": false,
+    "no_post_release_drag": true
+   },
+   "three_numeric_criteria_met": false,
+   "place_completed": false,
+   "per_seed_pass": false
+  }
+ ],
+ "verdict": "0/3 per seed. Carry now passes on all three (spill 0.96/0.88/0.91, median tilt 2.3/2.9/3.8 deg), placement within 20 mm on seeds 0 and 1 (8.5/7.2 and 14.5/-1.0 mm) and 24.5 mm on seed 2, no tray dragged. But no robot could withdraw its hands: no reachable retreat pose cleared the hands (seed 1 had none reachable, seeds 0/2 failed the clearance check), so the release check blocked the step-back on all three and the place task is incomplete."
+}

@@ -434,3 +434,88 @@ Not done or not claimed:
 - Spill is a quasi-static proxy, not fluid.
 - No hardware.
 - The fixes for the two new defects (tray height / wrist pitch, retreat clearance) are not implemented or run.
+
+
+## dev24: corrected model with clearance trim and release check, one planned batch (2026-11-12, evaluation-only)
+
+**Result: 0 of 3 seeds pass.** The carry now passes on all three seeds and no tray was dragged, but no robot could withdraw
+its hands, so the place task never completes.
+
+**Fixes tested (commit `aa31d64`, local; the code commit of this section).**
+
+*(a) Carry height.* The dev23 episode shows that with the `support` split the arm joints already track their targets:
+wrist position within 1.5 mm, finger axis within 2-3 deg, PD residual torques under 1 N m. The legacy arm rode 33 mm higher
+only because its wrists over-rotated 5-11 deg under the excess feed-forward moment. Adding wrist-pitch moment to the support
+split would reproduce that error, so the split is unchanged and the roll fix is kept. Instead:
+- `tray.lift_trim` raises the carried tray once, after the hold, to a measured clearance above the pick surface.
+- In this harness the clearance is measured from the privileged sim tray height (`--carry-clearance 0.035`). On the robot it
+  would be the head-camera tray z, which is accurate even in the truncated grasp view.
+- The trim never lowers the tray and is capped at +30 mm.
+
+*(b) Release.* With `--release-check` the place sequence now runs:
+- release the thumbs, then unload the grasp preload (hands 5 mm under the floor);
+- try reachable retreat poses (`tray.RETREAT_CANDIDATES`, IK error under 5 mm) until `tray.hands_clear` passes. That needs at
+  most 0.5 N contact per hand (PhysX contact view here; hand force sensing on the robot) and every hand point below or
+  outboard of the tray;
+- only then step back, and stop at once on more than 1 N contact or more than 5 mm tray motion;
+- with no clearing pose the outcome is `retreat_blocked`: the robot never steps back while touching the tray.
+
+Regression tests are in `tests/test_tray_payload.py`.
+
+**Run.** `G1_TRAY_MEM_GB=20 crossbot/robots/g1/run_tray_sim.sh --tray flat --scenario place --speed 0.15 --place-d 0.5 --seeds 3
+--variants after --payload-split support --payload-com layout --carry-clearance 0.035 --release-check --cups-visual mesh --video
+--episode --max-sim 70`.
+- Corrected model only, seeds 0-2, the same cups as dev22/dev23 (not D00864 or fill states).
+- Visible Spark window, 20 GiB scope, no swap; slot claimed and released after exit. One batch, not repeated.
+- Evaluation only: privileged grasp, approach, carry target, destination, drop height, payload CoM and trim clearance.
+
+![dev24 actual visible frames](assets/g1_tray/corrected_place_dev24/inspection.jpg)
+
+Real frames from the run video, three robots, far camera (not generated):
+- holding after the lift at the grey pick stands;
+- carrying toward the teal destination stands;
+- trays lowered onto them and thumbs released;
+- at the end every robot is still standing at its stand with its hands at the tray, because the release check blocked the step-back.
+
+![dev24 recorded traces](assets/g1_tray/corrected_place_dev24/traces.png)
+
+Plotted from the recorded `trace.json`: tray tilt, tray bottom above the stand-top height (dashed: 35 mm target), and hand
+contact force magnitude.
+
+| seed | carry tilt median / max | spill proxy | carry clearance median (min) | final place dx, dy | after release | per-seed pass |
+|---|---|---|---|---|---|---|
+| 0 | 2.27 / 4.27 deg | 0.959 | 26.5 mm (9.5 before the trim) | +8.5, +7.2 mm | **retreat_blocked**: pre pose leaves left palm and right palm under the tray; the outboard pose pushes the tray (right 3.8 N, tray lifted 1.9 mm, 1.2 deg) | **no** |
+| 1 | 2.90 / 4.58 deg | 0.883 | 26.4 mm | +14.5, -1.0 mm | **retreat_blocked**: no retreat pose reachable; hands still touch (2.5 / 1.3 N) | **no** |
+| 2 | 3.75 / 5.76 deg | 0.912 | 24.9 mm | **+24.5**, -6.9 mm | **retreat_blocked**: pre pose leaves left palm and right fingertips under the tray; 0 N contact | **no** |
+
+The three numeric criteria (spill below 1, |dx| and |dy| within 20 mm, no post-release drag) hold on seeds 0 and 1, not 2.
+The task fails on every seed because the hands never clear.
+
+Compared with the corrected dev23 group:
+- the spill proxy is below 1 on all three seeds (dev23: two of three);
+- no tray was dragged or dropped (dev23: one dragged 94 mm, one fell);
+- placement error is 8-25 mm.
+
+The trim reached +20-25 mm, but the carry clearance settled at 25-27 mm, not 35 mm. The tray rose to 46 mm and then sank;
+part of the trim is lost to compliance under walking load. Legacy carried at 34-37 mm.
+
+What is now visible:
+- The arm cannot get its hands out from under a tray placed at this height and distance. Every lower or outboard retreat pose
+  is out of IK reach (error over 5 mm), or leaves palm and finger points 14-27 mm under the floor.
+- The release check prevented the dev23-type drag and drop, as intended.
+
+The next fix is geometric:
+- place the tray farther forward or higher relative to the torso, so the "pre" pose is reachable;
+- or lower the pelvis with the GR00T height command (0.50-0.80 m) before releasing;
+- or slide the hands outboard along the tray ends before descending.
+
+None of these is run.
+
+Not claimed or still open:
+- one seed per cell;
+- privileged CoM, trim clearance and targets;
+- carry clearance below its target;
+- no perception in this batch;
+- spill is a quasi-static proxy;
+- no hardware;
+- place completion is 0/3.
