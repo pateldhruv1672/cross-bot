@@ -239,6 +239,33 @@ needs to be remembered for verification.
 - `method_hash_of(adapter)` catches in-memory replacement of adapter methods, at class or instance level. Helper
   modules the adapter calls must be listed in `modules=` to be covered by `code_hash`.
 
+**Round 4 (review of 5db6565 / e6dcb21): gate coordination and residuals.**
+- **G1 (fixed).** An `ActuatorGate` attaches itself to the `ContractSession` of the adapter it commands.
+  `run_contract(bind=live)` checks that gate's command lock non-blocking before starting: while a command is in flight
+  it raises `LiveAdapterBusy` at once, issues no stop and revokes nothing. Its live probe then holds the lock
+  (non-blocking): a command that started during the clone checks makes the probe fail with no stop issued, and the
+  report records `live_probe.gate` (`locked`, `busy` or `none attached`). Lease-loss stopping (`gate._stop`) does not
+  take the lock and is unchanged; exceptions release the lock and drop the run token.
+- **G2 (fixed in the gate).** `ActuatorGate.dispatch_guard` and `execute(step, check=)` are evaluated inside the
+  command lock, after the claim fence and before the intent is journaled or the body is commanded. A refusal or a
+  raising check returns `not_executed`. Callers pass the same shared `report_problem` + `probe_problem`; there is no
+  second policy.
+- **G3 (closed in the runtime migration).** Steps of a task that was started by actuator takeover or restart
+  reconciliation, and fallback dispatches, are re-checked per command by that guard. The 600 s feature-start window
+  therefore also applies to them; a longer task refuses (fail-closed), no threshold changed.
+- **Unresolved, documented (not solved).**
+  - G4: `method_hash_of` misses changed `__defaults__`/`__kwdefaults__`, swapped closure state, replaced properties,
+    callables that already shadowed a method at build time, and module-level helpers.
+  - G5: freshness trusts the adapter's capture stamps; a cached snapshot re-stamped at read time passes. Adapters must
+    stamp capture time.
+  - G6: any object with a non-None `.b`/`.body` counts as a wrapper; a concrete adapter that names a handle `body`
+    cannot hold a session (fail-closed). Check Isaac, G1 and Go2 adapters before adoption.
+  - G8: `call_stop`/`_bounded` leave a daemon thread running after a timeout. A hung `safe_stop()` (from a probe or a
+    lease-loss stop) can therefore complete LATER, after the lock is released, possibly during a subsequent command.
+    That stop is not journaled and not attributed. It errs on the safe side but is unresolved; an adapter bridge
+    should refuse stale stop calls.
+  - In-process minting through the private `_begin_run`/`_attest` remains the documented exclusion.
+
 **Readiness is not physical authorization.** A passing, session-bound report proves protocol conformance of this
 adapter code on isolated clones, plus a non-moving live probe of this session, on a symbolic or physics backend. It may
 let simulation takeover, fallback or reconciliation run when the runtime flags are set. It never authorizes hardware

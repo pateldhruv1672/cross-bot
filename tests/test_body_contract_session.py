@@ -641,3 +641,113 @@ def test_wrapper_held_session_refused_and_probe_problem_is_pure(tmp_path):
         assert "no feature-start live probe" in bc.probe_problem(g)
     finally:
         g.close()
+
+
+
+# -- round 4 (review of 5db6565 / e6dcb21): G1 gate coordination, G7/T1 real in-flight command, pre-dispatch check -------
+def _run_in_thread(fn):
+    out = {}
+    th = threading.Thread(target=lambda: out.setdefault("r", fn()))
+    th.start()
+    return th, out
+
+
+def test_t1_feature_start_refuses_at_once_during_a_real_in_flight_command(tmp_path):
+    live = Arm(World())
+    rep = run_contract(case(), bind=live)
+    g = _gate(live, tmp_path)
+    try:
+        th, out = _run_in_thread(lambda: g.execute({"action": "press", "target": "machine"}))   # 0.8 s command
+        time.sleep(0.2)
+        assert g.in_flight is not None
+        stops, t0 = live.calls["safe_stop"], time.monotonic()
+        why = bc.feature_problem(rep, g, ROBOT)
+        assert time.monotonic() - t0 < 0.3                     # immediate refusal, never a wait for the lock
+        assert why and "in flight" in why and live.calls["safe_stop"] == stops
+        th.join(5)
+        assert out["r"]["success"] is True                    # the command was not interrupted
+    finally:
+        g.close()
+
+
+def test_g1_run_contract_refuses_at_once_while_a_gate_command_is_in_flight(tmp_path):
+    live = Arm(World())
+    rep = run_contract(case(), bind=live)
+    g = _gate(live, tmp_path)
+    try:
+        assert live.contract_session.gate() is g
+        th, out = _run_in_thread(lambda: g.execute({"action": "press", "target": "machine"}))
+        time.sleep(0.2)
+        stops, t0 = live.calls["safe_stop"], time.monotonic()
+        with pytest.raises(bc.LiveAdapterBusy):
+            run_contract(case(), bind=live)
+        assert time.monotonic() - t0 < 0.3 and live.calls["safe_stop"] == stops
+        th.join(5)
+        assert out["r"]["success"] is True and out["r"].get("failure_reason") is None
+        assert check(rep, g) is None                           # refused before the run started: nothing revoked
+    finally:
+        g.close()
+    assert live.contract_session.gate() is None                # a closed gate detaches
+
+
+def test_g1_command_starting_during_the_clone_checks_fails_the_probe_without_a_stop(tmp_path):
+    live = Arm(World())
+    g = _gate(live, tmp_path)
+    try:
+        calls = {"n": 0}
+        base = case()
+
+        def setup():
+            calls["n"] += 1
+            if calls["n"] == 6:                                # last check: a gate command now holds the lock
+                assert g._cmd_lock.acquire(blocking=False)
+            return base.setup()
+        c = ContractCase(ROBOT, setup, base.step, EFFECTS, backend="physics", stop_ack_timeout_s=0.5)
+        try:
+            rep = run_contract(c, bind=live)
+        finally:
+            if g._cmd_lock.locked():
+                g._cmd_lock.release()
+        assert calls["n"] == 6
+        assert not rep["live_probe"]["passed"] and "in flight" in rep["live_probe"]["detail"]
+        assert rep["live_probe"]["gate"] == "busy" and live.calls == {"execute": 0, "safe_stop": 0}
+        assert "no passing live probe" in check(rep, live)
+    finally:
+        g.close()
+
+
+def test_g1_probe_records_gate_coordination(tmp_path):
+    live = Arm(World())
+    assert run_contract(case(), bind=live)["live_probe"]["gate"] == "none attached"
+    g = _gate(live, tmp_path)
+    try:
+        rep = run_contract(case(), bind=live)
+        assert rep["live_probe"]["gate"] == "locked" and check(rep, g) is None
+    finally:
+        g.close()
+
+
+def test_g2_pre_dispatch_check_runs_inside_the_command_lock(tmp_path):
+    live = Arm(World())
+    g = _gate(live, tmp_path)
+    try:
+        seen = {}
+
+        def guard(step):
+            seen["locked"] = g._cmd_lock.locked()
+            return "session changed (test)"
+        g.dispatch_guard = guard
+        r = g.execute({"action": "press", "target": "machine"})
+        assert r["not_executed"] and r["session_refused"] and "session changed" in r["failure_reason"]
+        assert seen["locked"] is True and live.calls["execute"] == 0
+        assert not [x for x in g.journal.records if x.get("phase") == "intent"]       # nothing journaled as dispatched
+        g.dispatch_guard = lambda step: (_ for _ in ()).throw(RuntimeError("boom"))
+        r = g.execute({"action": "press", "target": "machine"})
+        assert r["not_executed"] and "raised RuntimeError" in r["failure_reason"] and live.calls["execute"] == 0
+        g.dispatch_guard = None
+        r = g.execute({"action": "press", "target": "machine"}, check=lambda: "per-call refusal")
+        assert r["not_executed"] and "per-call refusal" in r["failure_reason"] and live.calls["execute"] == 0
+        r = g.execute({"action": "press", "target": "machine"}, check=lambda: None)
+        assert r["success"] and live.calls["execute"] == 1
+    finally:
+        g.close()
