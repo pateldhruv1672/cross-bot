@@ -23,7 +23,7 @@ import numpy as np
 
 
 class LatchLogic:
-    def __init__(self, unlock_seconds=5.0, retract_deg=20.0, badge_radius_m=0.04, open_deg=2.0, relatch_deg=1.0):
+    def __init__(self, unlock_seconds=5.0, retract_deg=20.0, badge_radius_m=0.04, open_deg=2.0, relatch_deg=0.3):
         self.unlock_seconds, self.retract_deg, self.badge_radius_m = unlock_seconds, retract_deg, badge_radius_m
         self.open_deg, self.relatch_deg = open_deg, relatch_deg
         self.unlocked_until = -1e9

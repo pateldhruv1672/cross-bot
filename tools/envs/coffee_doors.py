@@ -26,7 +26,7 @@ LEVER_Z = 1.00        # lever spindle height (photo: ~1.0 m)
 LEVER = {"length": 0.120, "grip_d": 0.019, "rose_d": 0.068, "offset": 0.060, "travel_deg": 45.0, "stiffness_nm_per_deg": 0.033}
 READER_Z = 1.18       # card reader centre: 18 cm above the lever (photo: 15-20 cm)
 CYLINDER_Z = 1.085    # key cylinder between lever and reader
-NOTCH = {"x": 0.016, "z": (0.970, 1.030), "lip_depth": 0.0135}
+NOTCH = {"x": 0.016, "z": (0.970, 1.030), "lip_depth": 0.008}   # bolt (14.5-30.5 mm deep) clears the lip below ~0.4 deg
 BOLT = {"back": 0.012, "throw": 0.016, "travel": 0.022, "depth": (0.0145, 0.0305), "height": 0.03}
 
 

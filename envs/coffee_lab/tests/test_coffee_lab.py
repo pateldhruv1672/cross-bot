@@ -142,6 +142,15 @@ def test_proxy_usd_doors_and_physics(tmp_path):
     assert st.GetPrimAtPath("/World/Room/Floor").HasAPI(UsdPhysics.CollisionAPI)
 
 
+def test_bolt_catches_lip_only_when_closed():
+    import coffee_doors as cd
+    from coffee_door_runtime import LatchLogic
+    lw = next(x for x in LAY["doors"] if x.get("access"))["leaf_width"]
+    clear = cd.BOLT["depth"][0] - cd.NOTCH["lip_depth"]                       # bolt face beyond the lip, door closed
+    max_deg = math.degrees(math.asin(clear / lw))
+    assert LatchLogic().relatch_deg < max_deg                                   # throwing the bolt never lands it on the lip
+
+
 def test_double_badge_door_hardware(tmp_path):
     pytest.importorskip("pxr")
     from pxr import Usd, UsdPhysics
@@ -184,7 +193,8 @@ def test_latch_logic_badge_and_egress():
     assert L.update(1.1, 0.0, 0.0, -45.0, 0.5)["bolt_retracted"]                # unlocked: corridor lever works
     st = L.update(1.5, 30.0, 0.0, 0.0, 0.5)
     assert st["bolt_retracted"]                                                  # held back while the door is open
-    st = L.update(3.0, 0.5, 0.0, 0.0, 0.5)
+    assert L.update(2.5, 0.5, 0.0, 0.0, 0.5)["bolt_retracted"]                  # still 0.5 deg open: bolt held back
+    st = L.update(3.0, 0.1, 0.0, 0.0, 0.5)
     assert not st["bolt_retracted"]                                              # closer brought it back: relatched
     st = L.update(6.5, 0.0, 0.0, -45.0, 0.5)
     assert not st["unlocked"] and not st["bolt_retracted"]                       # 5 s window expired
