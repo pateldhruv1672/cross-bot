@@ -671,38 +671,38 @@
    "model": "TARION TKA01-L",
    "clamp": {
     "edge": "back",
-    "along": 0.0
+    "along": -0.2
    },
    "joints": [
     [
-     5.45,
+     5.25,
      11.67,
      0.95
     ],
     [
-     5.45,
+     5.25,
      11.67,
      1.31
     ],
     [
-     5.45,
+     5.25,
      11.67,
      1.67
     ],
     [
-     5.336,
-     11.419,
-     1.901
+     5.32,
+     11.449,
+     1.946
     ]
    ],
    "camera": [
-    5.33,
-    11.406,
-    1.833
+    5.326,
+    11.43,
+    1.879
    ],
    "look_at": [
-    5.25,
-    11.23,
+    5.415,
+    11.15,
     0.9
    ],
    "estimates": "segment lengths and joint angles"
@@ -712,8 +712,8 @@
   "model": "SimReady stainless espresso machine D00154 scaled to ESAM3300 envelope; NOT an exact Magnifica",
   "prim": "/World/Props/coffee_machine/asset",
   "pos": [
-   4.74,
-   10.964,
+   4.73,
+   11.214,
    0.9
   ],
   "facing_deg": 0.0,
@@ -725,13 +725,13 @@
    0.367
   ],
   "spout": [
-   4.886,
-   10.964,
+   4.877,
+   11.214,
    1.05
   ],
   "cup_place": [
-   4.886,
-   10.964,
+   4.877,
+   11.214,
    0.932
   ],
   "max_cup_height_m": 0.109,
@@ -740,8 +740,8 @@
    {
     "label": "power",
     "pos": [
-     4.899,
-     10.887,
+     4.889,
+     11.136,
      1.273
     ],
     "link": "/World/Props/coffee_machine/asset/btn_power",
@@ -750,8 +750,8 @@
    {
     "label": "one_cup",
     "pos": [
-     4.899,
-     10.918,
+     4.889,
+     11.168,
      1.273
     ],
     "link": "/World/Props/coffee_machine/asset/btn_one_cup",
@@ -760,8 +760,8 @@
    {
     "label": "two_cups",
     "pos": [
-     4.899,
-     10.949,
+     4.889,
+     11.199,
      1.273
     ],
     "link": "/World/Props/coffee_machine/asset/btn_two_cups",
@@ -770,8 +770,8 @@
    {
     "label": "hot_water_steam",
     "pos": [
-     4.899,
-     10.98,
+     4.889,
+     11.229,
      1.273
     ],
     "link": "/World/Props/coffee_machine/asset/btn_hot_water_steam",
@@ -780,8 +780,8 @@
    {
     "label": "rinse",
     "pos": [
-     4.899,
-     11.011,
+     4.889,
+     11.261,
      1.273
     ],
     "link": "/World/Props/coffee_machine/asset/btn_rinse",
@@ -790,8 +790,8 @@
    {
     "label": "ground_coffee",
     "pos": [
-     4.899,
-     11.042,
+     4.889,
+     11.292,
      1.273
     ],
     "link": "/World/Props/coffee_machine/asset/btn_ground_coffee",
@@ -824,16 +824,16 @@
   {
    "id": "mug_2",
    "pos": [
-    5.05,
-    11.2,
+    5.13,
+    11.01,
     0.9
    ]
   },
   {
    "id": "mug_3",
    "pos": [
-    5.23,
-    11.13,
+    5.29,
+    10.95,
     0.9
    ]
   }

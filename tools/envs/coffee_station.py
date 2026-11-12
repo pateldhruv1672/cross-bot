@@ -253,12 +253,17 @@ def build_stand(stage, path, setup, mats):
     tip = np.array(sp["tip"]); cam = np.array(sp["camera"])
     b._cyl(stage, f"{path}/ball_head", tuple((tip + cam) / 2), 0.018, float(np.linalg.norm(cam - tip)) * 0.9, "Z", mats["stand"])
     # D435i body (90 x 25 x 25 mm) on the ball head, long axis horizontal, looking at the target
+    # The body sits BEHIND the optical centre (front glass 2 mm behind it) so the simulated D435i never sees its own housing;
+    # long axis along the image x axis (same optical frame convention as the rig: up_hint +y).
     look = np.array(sp["look_at"]) - cam; look /= np.linalg.norm(look)
+    xo = np.cross(look, [0.0, 1.0, 0.0]); xo /= np.linalg.norm(xo)
+    zl = -look; yl = np.cross(zl, xo)
+    centre = cam - look * (0.0125 + 0.002)
     body = UsdGeom.Cube.Define(stage, f"{path}/d435i_body"); body.CreateSizeAttr(1.0)
     xf = UsdGeom.Xformable(body); xf.ClearXformOpOrder()
-    xf.AddTranslateOp().Set(Gf.Vec3d(*map(float, cam)))
-    q = Gf.Rotation(Gf.Vec3d(0, 0, -1), Gf.Vec3d(*map(float, look))).GetQuat()
-    xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Quatd(q)); xf.AddScaleOp().Set(Gf.Vec3f(0.090, 0.025, 0.025))
+    xf.AddTranslateOp().Set(Gf.Vec3d(*map(float, centre)))
+    m = Gf.Matrix3d(*map(float, np.stack([xo, yl, zl]).ravel()))     # rows = local axes in the world (USD row-vector form)
+    xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(m.ExtractRotation().GetQuat()); xf.AddScaleOp().Set(Gf.Vec3f(0.090, 0.025, 0.025))
     b._bind(body.GetPrim(), mats["stand"])
     return sp
 
