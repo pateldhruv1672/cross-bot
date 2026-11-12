@@ -34,6 +34,12 @@ from isaacsim.core.rendering_manager import RenderingManager
 from isaacsim.core.experimental.prims import Articulation, XformPrim
 
 PHYS_HZ = 120; REC_HZ = 15; SUB = PHYS_HZ // REC_HZ
+SETTLE_MAX_S = 1.0; SETTLE_TOL_DEG = 0.15      # bounded convergence hold at the end of every planned trajectory
+TRACK_FAIL_DEG = 3.0                            # still further than this from the final target after the hold: attempt fails
+
+
+class TrackingError(RuntimeError):
+    pass
 HOME = np.array([0.0, -0.6, 0.0, 1.0, 0.0, 1.6, 0.0])
 QX = None
 
@@ -108,12 +114,29 @@ class Episode:
         self.w.write_step(time.time(), armst, frames, Tc, act, {n: t_sim for n in frames}, t_sim=t_sim, phase=self.phase,
                           object_pose=pose, buttons={b: round(v, 5) for b, v in travel.items()}, machine=self.panel.state.snapshot())
 
-    def follow(self, side, traj, grip):
+    def follow(self, side, traj, grip, settle_s=SETTLE_MAX_S):
         q = np.array(traj["q"]); n = max(1, int(round(traj["dt"] * PHYS_HZ)))
         for k in range(len(q)):
             nxt = q[min(k + 1, len(q) - 1)]
             for i in range(n):
                 self.tgt[side] = (q[k] + (nxt - q[k]) * (i + 1) / n, grip); self.step()
+        self.settle(side, settle_s)
+
+    def settle(self, side, max_s):
+        """Hold the final target until the joints stop converging (bounded). Without it the next segment was planned from
+        a state still lagging the previous trajectory by up to 6 deg on joint 2 (flow_v1: the slide into the cup slot then
+        started 30 mm low and drove the cup into the drip-tray edge). Steady gravity sag (~0.6 deg) remains."""
+        c = self.ctl[side]; prev = None; k = 0
+        while k < int(max_s * PHYS_HZ):
+            err = float(np.max(np.abs(np.degrees(self.tgt[side][0] - self.q(side)))))
+            if err < SETTLE_TOL_DEG or (prev is not None and prev - err < 0.002):
+                break
+            prev = err; self.step(SUB); k += SUB
+        self.last_settle = {"side": side, "steps": k, "max_joint_err_deg": round(err, 3)}
+        if err > TRACK_FAIL_DEG:
+            # flow_v5: an RRT approach swept joint 3 by ~200 deg; the simulated arm stalled at 2.6 rad (blocked) while the
+            # expert kept executing the next segments from the wrong place. Stop the attempt instead.
+            raise TrackingError(f"{side} arm did not reach the end of the planned trajectory: max joint error {err:.1f} deg (phase {self.phase})")
 
     def grip(self, side, to, secs, squeeze=0.06, rate=0.9):
         """Ramp the gripper drive. Closing is force-limited like the real gripper: the target never runs more than
@@ -140,8 +163,8 @@ def run_pick_place(ep, o=None, goal=None, side=None):
     side = side or goal.get("arm") or min(geo["arm_bases"], key=reach)
     other = "right" if side == "left" else "left"
     osph = pl.spheres(side=other, q=ep.q(other).tolist())
-    ep.phase = "grasp_plan"
-    r = pl.plan_grasp(side=side, q_start=ep.q(side).tolist(), grasps=W.grasp_candidates(o), obstacles=obstacles(sc, (o["id"],)), other_spheres=osph)
+    ep.phase = "grasp_plan"     # target included: only the finger links may touch it (insertion/lift), see _side_pick
+    r = pl.plan_grasp(side=side, q_start=ep.q(side).tolist(), grasps=W.grasp_candidates(o), obstacles=obstacles(sc, (o["id"],)) + [W.object_box(o, name="grasp_target")], other_spheres=osph)
     if not r.get("success"):
         return {"ok": False, "failure": "plan_grasp: " + str(r.get("status") or r.get("error")), "arm": side}
     ep.phase = "approach"; ep.follow(side, r["approach"], C.GRIPPER_OPEN)
@@ -291,13 +314,22 @@ def run_press(ep, button=None, expect=None, side=None):
     # was the stand-in housing hull jamming the caps (fixed by coffee_env d7bac6d), not tool-frame or depth error:
     # cuRobo FK matched Isaac's TCP to 0.0 mm at the same joints.
     quats, pre, push = W.press_poses(geo["machine"]["features"], geo["machine"]["facing"], b, depth=PRESS_OVERSHOOT_M)
-    r1 = None
+    # Fallback: the same poses rolled 180 deg about the tool axis (closing axis still along the button row). Every
+    # candidate is accepted only if the straight press stroke is ALSO plannable from the end of its pre-press motion:
+    # flow_v4 reached pre-press from a pose next to the cup slot in a wrist configuration (J6 2.70 rad) from which the
+    # stroke itself was unplannable.
+    quats = list(quats) + [W.qmul(q_, [0.0, 0.0, 0.0, 1.0]) for q_ in quats]
+    r1 = None; why = []
     for qd in quats:
         r1 = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": pre.tolist(), "quat": qd}, obstacles=obs, other_spheres=osph)
-        if r1.get("success"):
+        if not r1.get("success"):
+            why.append("pre: " + str(r1.get("status") or r1.get("error"))); continue
+        chk2 = pl.plan_waypoints(side=side, q_start=list(r1["traj"]["q"][-1]), waypoints=[{"pos": push.tolist(), "quat": qd}], obstacles=obs, other_spheres=osph)
+        if chk2.get("success"):
             break
+        why.append("stroke precheck: " + str(chk2.get("status") or chk2.get("error"))); r1 = {"success": False}
     if not r1.get("success"):
-        return {"ok": False, "failure": "plan pre-press: " + str(r1.get("status") or r1.get("error")), "arm": side}
+        return {"ok": False, "failure": "plan pre-press/stroke: " + "; ".join(why), "arm": side}
     ep.phase = "approach"; ep.follow(side, r1["traj"], ep.tgt[side][1])
     ep.phase = "press"
     r2 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": push.tolist(), "quat": qd}], obstacles=obs, other_spheres=osph)
@@ -331,7 +363,11 @@ SPOUT_GRASP_FRAC = 0.75    # TCP at 75 % of cup height ...
 SIDE_TCP_MIN_M = 0.066     # ... but >= 66 mm above the support: below that the gripper housing (+-40 mm about the tool axis,
                            # 10 cm behind the TCP) hits the table (cuRobo IK sweep, runs/probe_side.py); fingers (+-17 mm)
                            # still clear the brew head under the spout
-SPOUT_DROP_M = 0.012       # cup bottom this far above the drip tray while sliding in (the planner inflates obstacles 5 mm)
+SPOUT_DROP_M = 0.022       # cup bottom this far above the drip tray while sliding in. 12 mm (before flow_v3) left no margin:
+                           # the planner inflates obstacles 5 mm + 5 mm box pad, the loaded arm sags ~6 mm static and dips
+                           # ~8 mm more while moving, and the cup's bottom edge caught the drip-tray front edge (tilted 38 deg)
+SPOUT_RELEASE_M = 0.004    # then lowered straight down to 4 mm above the tray before opening
+SPOUT_LIFT_M = 0.020       # spout -> handover: lift this far off the tray before sliding out (8 mm dragged over the edge)
 
 
 def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10, -20, 20), accept=None):
@@ -340,11 +376,15 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
     h = o["dims"].get("h", 0.09)
     g = W.side_grasp_candidates(o, theta, spread_deg=spread, z_frac=max(SPOUT_GRASP_FRAC, SIDE_TCP_MIN_M / h))
     obs = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + [W.object_box(x) for x in ep.sc["objects"] if x["id"] != o["id"]]
+    # The target itself is an obstacle too: cuRobo's plan_grasp checks the free-space move to the approach pose against
+    # the whole world and only lets the grasp-contact links (fingers) touch during insertion/lift. Leaving the cup out
+    # let the free-space approach sweep through it (flow_v2: the paper cup was knocked over before the grasp).
+    obs_grasp = obs + [W.object_box(o, name="grasp_target")]
     # cuRobo's goalset picks the grasp first and then fails if THAT grasp's approach pose is unreachable, so try the
     # candidates one at a time (closest to the requested axis first)
     r = None; why = "no candidate"
     for k, gk in enumerate(g):
-        r = pl.plan_grasp(side=side, q_start=ep.q(side).tolist(), grasps=[gk], obstacles=obs, other_spheres=osph, approach=approach, lift=lift, lift_axis="x", lift_sign=1.0)   # tool +x is up
+        r = pl.plan_grasp(side=side, q_start=ep.q(side).tolist(), grasps=[gk], obstacles=obs_grasp, other_spheres=osph, approach=approach, lift=lift, lift_axis="x", lift_sign=1.0)   # tool +x is up
         if not r.get("success"):
             why = "plan side grasp: " + str(r.get("status") or r.get("error")); continue
         if accept is not None:
@@ -400,7 +440,7 @@ def run_to_spout(ep, o=None, goal=None, side=None):
     along the same axis (the fingers withdraw around the cup)."""
     sc = ep.sc; goal = goal or sc["goal"]; o = o or sc["objects"][0]; side = side or goal.get("arm") or "left"; other = "right" if side == "left" else "left"
     osph = pl.spheres(side=other, q=ep.q(other).tolist())
-    obs = W.static_obstacles(geo) + W.fixture_obstacles(sc)
+    obs = W.static_obstacles(geo) + W.fixture_obstacles(sc) + [W.object_box(x) for x in sc["objects"] if x["id"] != o["id"]]
     spot = np.array([goal["xy"][0], goal["xy"][1], goal["z_base"] + SPOUT_DROP_M]); lift = 0.05; tried = []
     for mix in SPOUT_MIXES:
         d = _spout_dir(side, goal["xy"], mix); theta = math.atan2(d[1], d[0])
@@ -441,6 +481,12 @@ def run_to_spout(ep, o=None, goal=None, side=None):
         return {"ok": False, "failure": "plan slide in: " + str(r3.get("status") or r3.get("error")), "arm": side, "mix": mix}
     ep.follow(side, r3["traj"], C.GRIPPER_CLOSED)
     tcp_in, _ = _tcp(ep, side)
+    ep.phase = "lower"
+    low = ins - np.array([0.0, 0.0, SPOUT_DROP_M - SPOUT_RELEASE_M])
+    r3b = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": low.tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
+    if r3b.get("success"):
+        ep.follow(side, r3b["traj"], C.GRIPPER_CLOSED)
+    tcp_low, _ = _tcp(ep, side)
     ep.phase = "release"; ep.grip(side, C.GRIPPER_OPEN, 0.6)
     ep.phase = "slide_out"
     tcp, _ = _tcp(ep, side)
@@ -453,15 +499,16 @@ def run_to_spout(ep, o=None, goal=None, side=None):
     ang = math.degrees(math.acos(max(-1.0, min(1.0, float(np.dot(dt, -np.r_[_machine_dir()[:2], 0.0]))))))
     return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side, "slide_out_planned": bool(r4.get("success")),
             "approach": {"mix": list(mix), "tool_axis_xy": [round(float(v), 3) for v in dt[:2]], "angle_from_straight_in_deg": round(ang, 1),
-                         "tcp_minus_commanded_insert_mm": [round(float(v) * 1000, 1) for v in (np.asarray(tcp_in) - ins)]}, "mix_tried": tried}
+                         "tcp_minus_commanded_insert_mm": [round(float(v) * 1000, 1) for v in (np.asarray(tcp_in) - ins)],
+                         "lower_planned": bool(r3b.get("success")), "tcp_minus_commanded_lower_mm": [round(float(v) * 1000, 1) for v in (np.asarray(tcp_low) - low)]}, "mix_tried": tried}
 
 
 def run_from_spout(ep, o=None, goal=None, side=None):
-    """Reach into the recess along the diagonal axis, side-grasp, lift 8 mm off the drip tray, slide out along the
+    """Reach into the recess along the diagonal axis, side-grasp, lift 20 mm off the drip tray, slide out along the
     tool axis, carry to the goal (handover spot), set the cup down, release and back away along the tool axis."""
     sc = ep.sc; goal = goal or sc["goal"]; o = o or sc["objects"][0]; side = side or goal.get("arm") or "left"; other = "right" if side == "left" else "left"
     osph = pl.spheres(side=other, q=ep.q(other).tolist())
-    obs = W.static_obstacles(geo) + W.fixture_obstacles(sc); tried = []; lift = 0.008
+    obs = W.static_obstacles(geo) + W.fixture_obstacles(sc) + [W.object_box(x) for x in sc["objects"] if x["id"] != o["id"]]; tried = []; lift = SPOUT_LIFT_M
     for mix in SPOUT_MIXES:
         d = _spout_dir(side, o["pos"][:2], mix); theta = math.atan2(d[1], d[0])
 
