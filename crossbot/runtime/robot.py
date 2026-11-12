@@ -13,6 +13,7 @@ Robot-local, never shared: cursor, processed events, active task + step checkpoi
 from __future__ import annotations
 import argparse, json, os, random, signal, sys, time, traceback
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
 
 from ..agent.graph import RobotAgent
@@ -466,10 +467,18 @@ class RobotRuntime:
         except BackendNotReady as e:
             self.note("fallback_blocked", task=a["task"], reason=str(e))
             return {"status": "declined", "reason": str(e), "commands": []}
-        ctx = type("FallbackContext", (), {
+        backend = self.body.b
+        contract = dict(getattr(backend, "contract", {}) or {})
+        ctx = SimpleNamespace(**{
             "robot": self.me, "resume": self.resume, "manifest": self.manifest, "task_id": a["task"], "token": a["token"],
             "canvas": self.canvas, "body": self.actuator, "observe_full": self.body.observe_full, "catalog": self.catalog,
-            "registry": self.registry, "clock": self.clock, "note": self.note, "execution_mode": self.execution_mode})()
+            "registry": self.registry, "clock": self.clock, "note": self.note, "execution_mode": self.execution_mode,
+            # Optional sensor-backed fields come ONLY from the concrete adapter; absent -> None, never fabricated.
+            # ctx.clock is the runtime clock; it is not assumed to equal the camera/simulation clock (use ctx.now).
+            "now": getattr(backend, "now", None), "perceive": getattr(backend, "perceive", None),
+            "map_frame": getattr(backend, "map_frame", None), "concepts": getattr(backend, "concepts", None),
+            "backend_mode": contract.get("mode"),
+            "fallback_execution": contract.get("fallback_execution") is True})
         self.note("fallback_started", task=a["task"], skill=skill, trigger=trigger, reason=reason[:300])
         try:
             out = self.fallback.run(ctx, skill, params, {"trigger": trigger, "reason": reason})

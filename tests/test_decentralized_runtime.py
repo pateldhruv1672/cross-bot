@@ -413,3 +413,53 @@ def test_model_planner_gets_json_null_target_and_region_path_completes(fleet):
                 event_id="locate-scripted:offer")
     assert spin(f, lambda: f.log.get("locate-scripted")["status"] == "completed", n=3)
     assert any('with target null' in x for x in prompts)
+
+
+def test_fallback_context_optional_fields_come_only_from_adapter(fleet):
+    f = fleet(robots=("xarm7_bimanual",))
+    rt = f.rts["xarm7_bimanual"]; live = f.bodies["xarm7_bimanual"]
+    seen = {}
+    class Probe:
+        def run(self, ctx, skill, params, reason):
+            seen.update(now=ctx.now, perceive=ctx.perceive, map_frame=ctx.map_frame, concepts=ctx.concepts,
+                        backend_mode=ctx.backend_mode, fallback_execution=ctx.fallback_execution, reason=reason)
+            return {"status": "declined", "reason": "probe only", "evidence": [], "commands": []}
+    rt.fallback = Probe(); live.fail = True
+    tid = request(f)
+    assert spin(f, lambda: f.log.get(tid)["status"] == "failed", n=3)
+    assert seen["now"] is seen["perceive"] is seen["map_frame"] is seen["concepts"] is seen["backend_mode"] is None
+    assert seen["fallback_execution"] is False
+    assert set(seen["reason"]) == {"trigger", "reason"} and seen["reason"]["trigger"] == "verification_failed"
+
+
+def test_symbolic_entity_navigation_preserved_and_unknown_region_rejected(fleet):
+    f = fleet(robots=())
+    target = "table_a"
+    pose = f.w.approach_pose("go2", target)
+    out = f.w.execute("go2", {"action": "navigate_to", "target": target, "args": {}})
+    assert out["success"], out["failure_reason"]
+    assert tuple(f.w.R["go2"]["pose"]) == tuple(pose)
+    before = tuple(f.w.R["go2"]["pose"])
+    bad = f.w.execute("go2", {"action": "navigate_to", "target": "unknown-region-regression", "args": {}})
+    assert not bad["success"] and "unknown entities" in bad["failure_reason"]
+    assert tuple(f.w.R["go2"]["pose"]) == before
+
+
+def test_optional_adapter_sensor_clock_forwarded_without_wall_time_or_binding(fleet):
+    f = fleet(robots=("xarm7_bimanual",))
+    rt = f.rts["xarm7_bimanual"]; live = f.bodies["xarm7_bimanual"]
+    live.now = lambda: 123.25
+    live.perceive = lambda concept, sensors, since_s: {"concept": concept, "stamp": 123.0}
+    live.map_frame = "fixture_sensor_map"; live.concepts = ("fixture",)
+    live.contract = {**live.contract, "mode": "simulation"}
+    captured = {}
+    class Probe:
+        def run(self, ctx, skill, params, reason):
+            captured.update(now=ctx.now(), seen=ctx.perceive("fixture", [], 122), frame=ctx.map_frame,
+                            mode=ctx.backend_mode, execution=ctx.fallback_execution)
+            return {"status": "declined", "reason": "sensor context test only"}
+    rt.fallback = Probe(); live.fail = True
+    tid = request(f)
+    assert spin(f, lambda: f.log.get(tid)["status"] == "failed", n=3)
+    assert captured == {"now": 123.25, "seen": {"concept": "fixture", "stamp": 123.0}, "frame": "fixture_sensor_map",
+                        "mode": "simulation", "execution": False}
