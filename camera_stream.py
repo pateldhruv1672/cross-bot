@@ -8,6 +8,9 @@ ap.add_argument('--fps', type=float, default=10.0)
 ap.add_argument('--cloud-stride', type=int, default=4)
 ap.add_argument('--duration', type=float, default=0)
 a, _ = ap.parse_known_args()
+# Issue #68: refuse launch below the pre-registered free-VRAM threshold and sample VRAM every 5 s beside the run logs.
+from crossbot.sim import vram_guard
+VRAM_GUARD = vram_guard.enforce('perception_camera_stream')
 from isaacsim import SimulationApp
 app = SimulationApp({'headless': False, 'width': 1600, 'height': 900, 'renderer': 'RaytracedLighting'})
 import numpy as np, omni.usd, omni.timeline

@@ -40,6 +40,10 @@ ap.add_argument('--camera-workers', type=int, default=3)
 ap.add_argument('--cloud-stride', type=int, default=8, help='wireless point-cloud subsampling only; recordings remain full-resolution')
 a, _ = ap.parse_known_args()
 
+# Issue #68: refuse launch below the pre-registered free-VRAM threshold and sample VRAM every 5 s beside the run logs.
+from crossbot.sim import vram_guard
+VRAM_GUARD = vram_guard.enforce('datagen_sim_node', out_dir=os.path.join(a.episodes_dir, 'vram_guard_' + vram_guard._stamp()) if a.record else None)
+
 from isaacsim import SimulationApp
 app = SimulationApp({'headless': False, 'width': 1600, 'height': 900, 'renderer': 'RaytracedLighting'})
 import numpy as np, omni.usd, omni.timeline

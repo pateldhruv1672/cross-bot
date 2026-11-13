@@ -1,0 +1,11 @@
+{
+ "baseline_window_s": 60,
+ "warmup_s": 90,
+ "spike_excess_mb": 4000,
+ "return_within_mb": 1500,
+ "burst_spike_pad_s": 10,
+ "growth_confirm_mb": 2000,
+ "growth_confirm_level_mb": 14000,
+ "growth_refute_mb": 1000,
+ "burst_in_spike_frac": 0.8
+}

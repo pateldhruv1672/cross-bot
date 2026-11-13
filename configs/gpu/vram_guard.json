@@ -1,0 +1,29 @@
+{
+ "schema": "crossbot-vram-guard/v1",
+ "sampler_period_s": 5.0,
+ "profiles": [
+  {
+   "id": "rtx5080_laptop_16gb",
+   "match": "RTX 5080 Laptop",
+   "min_free_mb": 14000,
+   "other_app_mb": 512,
+   "exclusive": true,
+   "why": "16 GB card; an idle desktop leaves ~15.9 GB free; outlet_v3/v4 renders peaked at 15.9 GB with ONE Isaac. Camera/RTX-heavy runs need the GPU to themselves (both laptop slots)."
+  },
+  {
+   "id": "gb10_unified",
+   "match": "GB10",
+   "min_free_mb": null,
+   "other_app_mb": null,
+   "exclusive": false,
+   "why": "DGX Spark unified memory: nvidia-smi does not report free VRAM; use MemAvailable + systemd MemoryMax and the slot registry."
+  }
+ ],
+ "default": {
+  "id": "default_discrete",
+  "min_free_fraction": 0.85,
+  "other_app_mb": 1024,
+  "exclusive": false,
+  "why": "unknown discrete GPU: require 85% of total free"
+ }
+}

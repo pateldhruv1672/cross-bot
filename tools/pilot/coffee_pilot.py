@@ -47,6 +47,10 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.join(REPO, "tools", "envs"))
 
+# Issue #68: refuse launch below the pre-registered free-VRAM threshold and sample VRAM every 5 s beside the run logs.
+from crossbot.sim import vram_guard  # noqa: E402
+VRAM_GUARD = vram_guard.enforce("pilot", out_dir=os.path.join(args.out, "vram_guard") if args.out else None)
+
 from isaacsim import SimulationApp  # noqa: E402
 
 # RTX lidar needs motion BVH (crossbot/sensors/isaac_rig.py contract); without it the lidar crashes the renderer
