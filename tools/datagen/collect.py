@@ -455,7 +455,12 @@ def run_press(ep, button=None, expect=None, side=None):
         line_hits = _press_line_hits(*W.button_frame(geo["machine"]["features"], b))
     except Exception as ex:
         line_hits = [{"error": str(ex)[:200]}]
-    obs = W.static_obstacles(geo) + W.fixture_obstacles(sc) + [W.object_box(o) for o in sc["objects"]]
+    def _now(o):      # chain1: in a chain (make_coffee) an earlier stage has MOVED the tracked object; sc["objects"] still holds its spawn pose
+        try:
+            return _obj_now(ep, o) if (getattr(ep, "chain_stage", None) == "press" and ep.obj_path and o is sc["objects"][0]) else o
+        except Exception:
+            return o
+    obs = W.static_obstacles(geo) + W.fixture_obstacles(sc) + [W.object_box(_now(o)) for o in sc["objects"]]
     osph = pl.spheres(side=other, q=ep.q(other).tolist())
     ep.phase = "close_fingers"; ep.grip(side, C.GRIPPER_CLOSED, 1.2, rate=1.2)
     drive = float(ep.ctl[side].q()[ep.ctl[side].grip_idx[0]])
