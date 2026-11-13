@@ -42,6 +42,7 @@ ap.add_argument("--async-depth", action="store_true", help="B: D435i surrogate +
 ap.add_argument("--async-depth-queue", type=int, default=3, help="B: max frames in flight per rig and steps pending per episode writer (back-pressure)")
 ap.add_argument("--drop-color-depth-annotator", action="store_true", help="C: no distance_to_image_plane annotator on the colour sensors (never read)")
 ap.add_argument("--pause-finished-renders", action="store_true", help="C: barrier mode only: disable render-product updates of tables whose episode ended")
+ap.add_argument("--enhanced-determinism", action="store_true", help="A support: PhysX scene enableEnhancedDeterminism (results independent of actors added elsewhere); a physics config change, recorded in meta")
 ap.add_argument("--instrument", action="store_true", help="D: planner call log (op, status, _s, client wall, request bytes, table), record timing, table-busy fraction")
 ap.add_argument("--probe", choices=["invariance", "render"], default="invariance", help="--stage probe: tools/datagen/multitable_probe.py")
 ap.add_argument("--probe-reset", choices=["none", "table0"], default="none"); ap.add_argument("--probe-ticks", type=int, default=600)
@@ -218,6 +219,8 @@ _psa.CreateGpuMaxRigidPatchCountAttr().Set(PHYSX_GPU["gpuMaxRigidPatchCount"])
 if a.physics == "cpu":
     _psa.CreateEnableGPUDynamicsAttr().Set(False); _psa.CreateBroadphaseTypeAttr().Set(a.broadphase)
 PHYSX_GPU["mode"] = a.physics; PHYSX_GPU["broadphase"] = a.broadphase if a.physics == "cpu" else "GPU"
+if a.enhanced_determinism:     # PhysX: without it, adding actors can change the numerics of unrelated actors (A probe seq_v1)
+    _psa.CreateEnableEnhancedDeterminismAttr().Set(True); PHYSX_GPU["enhanced_determinism"] = True
 # floor under all tables, overview camera for the window
 span = np.ptp(np.array(offsets)[:, :2], axis=0) + np.array([4.0, 4.0])
 UsdGeom.XformCommonAPI(stage.GetPrimAtPath("/World/Floor")).SetScale(Gf.Vec3f(float(span[0]), float(span[1]), 0.02))
@@ -650,6 +653,7 @@ THROUGHPUT_FLAGS = {k: v for k, v in (("pack", a.pack if a.pack != "barrier" els
                                       ("async_depth_queue", a.async_depth_queue if a.async_depth else None),
                                       ("drop_color_depth_annotator", True if a.drop_color_depth_annotator else None),
                                       ("pause_finished_renders", True if a.pause_finished_renders else None), ("instrument", True if a.instrument else None),
+                                      ("enhanced_determinism", True if a.enhanced_determinism else None),
                                       ("job_list", a.job_list or None)) if v is not None}
 pct = lambda v, q: round(float(np.percentile(v, q)), 1) if v else None
 

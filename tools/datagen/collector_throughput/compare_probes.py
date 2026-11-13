@@ -16,6 +16,17 @@ def load(js):
     info = json.loads(Path(js).read_text()); arr = np.load(str(js)[: -len(".json")] + ".npz"); return info, arr
 
 
+def quat_fix(d, a_, c_, n_obj):
+    """Orientation deltas sign-invariant (q and -q are the same rotation): the last 7*n_obj columns are object blocks
+    [x y z qx qy qz qw]; replace |q - q'| by min(|q - q'|, |q + q'|) per component set."""
+    d = d.copy(); n = a_.shape[1]
+    for k in range(n_obj):
+        s = n - 7 * (n_obj - k) + 3; qa, qc = a_[:, s:s + 4], c_[:, s:s + 4]
+        alt = np.abs(qa + qc); use = alt.max(axis=1) < np.abs(qa - qc).max(axis=1)
+        d[use, s:s + 4] = alt[use]
+    return d
+
+
 def inv(x):
     ir, ar = load(x.reset); ic, ac = load(x.control); ip, ap_ = load(x.repeat); k0 = ir["reset_info"]["tick"] if ir.get("reset_info") else None
     out = {"reset_tick": k0, "reset_job": (ir.get("reset_info") or {}).get("job"), "tables": {}, "kit_errors": [ir["kit_error_count"], ic["kit_error_count"], ip["kit_error_count"]]}
@@ -26,9 +37,13 @@ def inv(x):
         a_, c_, p_ = ar[t], ac[t], ap_[t]
         if a_.shape != c_.shape:
             out["tables"][t] = {"shape_mismatch": [a_.shape, c_.shape]}; ok = False; continue
-        d = np.abs(a_ - c_).max(axis=1); f = np.abs(c_ - p_).max(axis=1)
+        n_obj = len((ir.get("objects") or {}).get(t[1:], []))
+        raw = np.abs(a_ - c_).max(axis=1)
+        d = quat_fix(np.abs(a_ - c_), a_, c_, n_obj).max(axis=1); f = quat_fix(np.abs(c_ - p_), c_, p_, n_obj).max(axis=1)
         row = {"max_delta_pre_reset": float(d[:k0].max()) if k0 else None, "max_delta_post_reset": float(d[k0:].max()) if k0 else float(d.max()),
-               "floor_repeat_max": float(f.max()), "first_tick_delta_gt_floor": (int(np.argmax(d > f.max())) if (d > f.max()).any() else None)}
+               "raw_max_delta_post_reset_quat_sign_sensitive": float(raw[k0:].max()) if k0 else float(raw.max()),
+               "floor_repeat_max": float(f.max()), "first_tick_delta_gt_floor": (int(np.argmax(d > f.max())) if (d > f.max()).any() else None),
+               "delta_at": {str(k): float(d[k]) for k in ((k0, k0 + 1, k0 + 10, k0 + 60, len(d) - 1) if k0 else ())}}
         row["pass"] = row["max_delta_post_reset"] <= row["floor_repeat_max"]; ok &= row["pass"]; out["tables"][t] = row
     out["new_objects_valid"] = ir.get("valid_new_objects"); out["pass"] = bool(ok)
     return out

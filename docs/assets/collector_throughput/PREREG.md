@@ -87,3 +87,25 @@ the 12 GiB stop floor margin (watch.log). VOIDED; it produced no probe data. Oth
 52 GiB GPU (unified), SAM3, cuRobo :18733, a coffee kin_dryrun, dataset LeRobot exports, three Neo4j test DBs.
 Change: the launch precondition is raised from MemAvailable >= 30 GiB to >= 42 GiB (`MIN_LAUNCH_GIB`). Stop rules,
 arms, jobs and metrics are unchanged. Re-runs use new labels (`*_b`).
+
+## Amendment 2 (2026-11-12 ~16:55 PT, after the A probes, before any benchmark run)
+Probe result (`seq_v1`, 16:37-16:49, kit errors 0/0/0): two no-reset runs were bit-identical (floor 0.0). The
+table-0 reset run diverged on EVERY other table from the reset tick on: ~1e-6 at tick 240 growing to <= 6e-4
+(largest in gripper joint velocities) by tick 599. Table 1's apparent 1.34 delta is a quaternion sign flip of a resting
+cup (q and -q are the same orientation; the metric is now sign-invariant, raw value kept in the output). Gate result:
+**A as built FAILS untouched-table invariance**; per the pre-registration TREAT (with A) was not run.
+PhysX documents the mechanism: without `enableEnhancedDeterminism`, adding actors can change the simulation of other
+actors that do not interact with them. Added `--enhanced-determinism` (default off; PhysX scene flag, recorded in meta).
+It is a physics configuration change, so results with it are a separate condition from the current baseline.
+
+Revised sequence (`run_sequence2.sh`, same stop rules, launch headroom, jobs and metrics):
+1. A invariance trio again with `--enhanced-determinism` on all three runs. PASS rule unchanged (post-reset delta of
+   every untouched table <= floor, sign-invariant orientation).
+2. C render probes (unchanged, 2+2).
+3. Benchmark arms, interleaved per repeat, 2 repeats (3rd only if the slot is still uncontested):
+   - BASE: unchanged.
+   - BC: BASE + `--async-depth --async-depth-queue 3 --drop-color-depth-annotator` (barrier mode; B and C do not
+     depend on A).
+   - only if step 1 PASSES: BASE_ED = BASE + `--enhanced-determinism`; TREAT_ED = BC + `--pack continuous
+     --light-epoch 0 --enhanced-determinism`. A's speedup = TREAT_ED vs BASE_ED (same physics config); ED's cost =
+     BASE_ED vs BASE. If step 1 FAILS, A is reported as not invariant and no A arm runs.
