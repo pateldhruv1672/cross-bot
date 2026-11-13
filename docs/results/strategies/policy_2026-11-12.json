@@ -416,17 +416,167 @@
   "M3": "PASS (p100 9.7e-10 m, 4.0e-10 rad < 1e-5 m / 1e-4 rad)",
   "M5": "PASS (decode within analytic bound for every valid in-range point, all roles)",
   "L": "PASS all 5 conditions",
-  "S": "NOT RUN (spark_isaac held by collector_throughput through this package; pre-registered condition)"
+  "S": "PASS x5 with corrected harness (amendment A1, 0265f5b/e0fa86d); first run at 4e29f65 invalid for B1/B2 (extra images not fed)"
  },
  "hypotheses": {
   "M6_within_10mm_2deg": "HOLDS (p100 5.76 mm, 1.98 deg)",
   "M7_acting_raw_median_le_1pct": "HOLDS (0.349 %; dilated 0.639 %)"
  },
  "smoke": {
-  "status": "not run",
-  "reason": "pre-registration requires state/slots/spark_isaac empty; held by collector_throughput (BASE/TREAT benchmark) from 15:57 PT through package end",
-  "ready": "tools/strategies/smoke_policy_conditions.sh ~/Dhruv/data/strategy_policy ~/Dhruv/data/strategy_policy/smoke",
-  "pi05": "blocked: HF token 403 GatedRepo google/paligemma-3b-pt-224 (checked 15:06 PT)"
+  "status": "run",
+  "window": "2026-11-12 18:24-19:05 PT",
+  "model": "lerobot/smolvla_base",
+  "seed": 0,
+  "steps": 20,
+  "batch": 8,
+  "split": "train",
+  "gates": "live MemAvailable 40 GiB, no Isaac/lerobot-train; spark_isaac read-claim-reread 18:24, released 19:05 after all processes exited",
+  "v1_invalid": {
+   "script": "4e29f65",
+   "reason": "no --policy.input_features: pretrained features kept, depth3/pointmap ignored; B1/B2 losses identical to A0",
+   "dir": "~/Dhruv/data/strategy_policy/smoke_v1_4e29f65",
+   "log_sha256": {
+    "rgb_joint": "4b7bfc19d4d2c8197504d385fe6ab0c15041e042bff8fde0a0bca4bea773e845",
+    "rgb_depth3": "720b0ed7b6b00d9249064ae45983805f99de9a06f36799221f02efc06120304a",
+    "rgb_pointmap": "e3628e791a8ece2646a26e965b2d8ebd607058625fc814d0b94fc768429cac4d",
+    "rgb_gripperframe": "a4b13db50ed1d5da63660e63f7f4a607a3193838eef0c9e12bc13d2b88fcf779",
+    "rgb_mask": "0546b142f6252f031522b7e921d7902a4f5ffa3bd2bff9424d39a18e437d36ce",
+    "smoke.out": "b59ba29653c24beeb496031019e9d7ccf29dc890e48353376fc0e4630d43e409"
+   }
+  },
+  "v2": {
+   "script": "0265f5b (+e0fa86d exec bit)",
+   "dir": "~/Dhruv/data/strategy_policy/smoke",
+   "conditions": {
+    "rgb_joint": {
+     "pass": true,
+     "inputs": "camera1-3",
+     "state_action": [
+      16,
+      16
+     ],
+     "loss": [
+      3.152,
+      1.623,
+      1.296,
+      1.048
+     ],
+     "grad_norm": [
+      15.176,
+      7.382,
+      5.775,
+      4.802
+     ],
+     "step_s": 0.326,
+     "mem_gb": 3.67,
+     "max_rss_kb": 4509244,
+     "wall_s": 27.93,
+     "log_sha256": "edcc21e9c116396b62c8ba3b31a0d101049c321c217afe0a81200d1cf0c0f80f"
+    },
+    "rgb_depth3": {
+     "pass": true,
+     "inputs": "camera1-3+depth1-3",
+     "state_action": [
+      16,
+      16
+     ],
+     "loss": [
+      3.425,
+      1.806,
+      1.535,
+      1.219
+     ],
+     "grad_norm": [
+      16.523,
+      7.749,
+      5.935,
+      5.029
+     ],
+     "step_s": 0.674,
+     "mem_gb": 6.34,
+     "max_rss_kb": 7596496,
+     "wall_s": 37.85,
+     "log_sha256": "ed38f026a80be33f2b8e09326f32552bb147f4d3cf97f0faba8bd94069db3ea4"
+    },
+    "rgb_pointmap": {
+     "pass": true,
+     "inputs": "camera1-3+pointmap1-3",
+     "state_action": [
+      16,
+      16
+     ],
+     "loss": [
+      3.412,
+      1.797,
+      1.529,
+      1.207
+     ],
+     "grad_norm": [
+      16.376,
+      7.791,
+      5.945,
+      5.042
+     ],
+     "step_s": 0.675,
+     "mem_gb": 6.34,
+     "max_rss_kb": 7611680,
+     "wall_s": 37.83,
+     "log_sha256": "92cbd2620c22124a3276b9f9fff16eea65b9da699ae946323f93e0c429b9d9ab"
+    },
+    "rgb_gripperframe": {
+     "pass": true,
+     "inputs": "camera1-3",
+     "state_action": [
+      20,
+      14
+     ],
+     "loss": [
+      2.794,
+      2.063,
+      1.638,
+      1.492
+     ],
+     "grad_norm": [
+      12.029,
+      7.429,
+      5.456,
+      4.284
+     ],
+     "step_s": 0.326,
+     "mem_gb": 3.67,
+     "max_rss_kb": 4258316,
+     "wall_s": 27.93,
+     "log_sha256": "a9b3fc1e2d4033076f4a116d4f6061ccfe7c849e051163dcf8c5300290bbfa08"
+    },
+    "rgb_mask": {
+     "pass": true,
+     "inputs": "camera1-3 (wrists masked)",
+     "state_action": [
+      16,
+      16
+     ],
+     "loss": [
+      3.155,
+      1.625,
+      1.299,
+      1.055
+     ],
+     "grad_norm": [
+      15.194,
+      7.404,
+      5.777,
+      4.868
+     ],
+     "step_s": 0.328,
+     "mem_gb": 3.67,
+     "max_rss_kb": 4345404,
+     "wall_s": 28.11,
+     "log_sha256": "885f523b2658284cf34d067bd4c91d61f232e9f9c7733f8a781cae3c20d0a34e"
+    }
+   },
+   "smoke.out_sha256": "82ac950553248c8a24670fb51f682d1889674a3500822b8bf2152a10f7a6c48b"
+  },
+  "note": "losses not compared between conditions (20 steps, one seed)"
  },
  "provenance": {
   "spark_dir": "~/Dhruv/data/strategy_policy",
@@ -458,7 +608,13 @@
   }
  },
  "not_run": {
-  "E1": "closed-loop success per condition needs trained policies (training not authorised), pi0.5 gated access, #70 depth baseline decision, dataset release",
+  "E1": "closed-loop success per condition needs trained policies (full training not authorised); B1 primary/B2 ablation decided 18:06; dataset release pending audit/QA",
   "E2": "Cloak zero-shot/fine-tuned needs Cloak weights extracted+served, DROID-format single-arm flat-mount data, training authorisation, closed-loop client"
+ },
+ "blocker_corrections_1905": {
+  "pi05_access": "HF token HTTP 200 for PaliGemma tokenizer files (state/datasetPlan/pi05AccessVerification); full model load untested; earlier 15:06 403 is superseded",
+  "depth_baseline": "18:06 Dhruv: B1 depth3 primary, B2 pointmap ablation",
+  "licence": "18:06 Dhruv: CC-BY-4.0 for our contributions, conditional on source licence audit",
+  "still_not_authorised": "full training, E1/E2 task-success runs, dataset release/upload, hardware"
  }
 }
