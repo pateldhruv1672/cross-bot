@@ -567,6 +567,7 @@ for b in ([int(PLAN["batch"])] if PLAN else range(a.start_batch, a.start_batch +
                            "lighting_applied": lighting, "lighting_note": "stage-wide dome/key light shared by all tables: this batch applied table %d's draw; scene.lighting of other tables NOT applied" % min(scs),
                            "fill_override": fills[c.i], "rootcause_fix": {"label": c.fix_label, "knobs": c.fix}, "physx": PHYSX_GPU, "machine_asset_fixes": ASSET_FIXES, "cell_partitions": PARTITIONS, "spawn_adjustments": sc.get("multitable_adjustments", [])},
             "spawn_height": sc.get("spawn_height"),
+            "tray_support": __import__("crossbot.datagen.tray_support", fromlist=["mode"]).mode(),
             "arm_roles": {"A": c.S.arm_a(), "B": "right" if c.S.arm_a() == "left" else "left", "rule": "A = arm nearest the control panel (SceneSampler.arm_a)"},
             "machine_side": c.layout.get("side", "left"), "mirrored_fixture_regions": c.geo.get("mirrored"),
             "cup_size": cup_size_meta(c, sc, PLAN["tables"][c.i] if PLAN else None),
