@@ -70,7 +70,12 @@ if a.probe == "invariance":
             RenderingManager.render()
         for i in eps:
             traces[i].append(snap(i))
-    arrs = {f"t{i}": np.stack(v) for i, v in traces.items()}
+    arrs = {}
+    for i, v in traces.items():          # table 0's state vector changes length at its reset (new objects): split segments
+        if len({len(x) for x in v}) == 1:
+            arrs[f"t{i}"] = np.stack(v)
+        else:
+            arrs[f"t{i}_pre"] = np.stack(v[: a.probe_reset_tick]); arrs[f"t{i}_post"] = np.stack(v[a.probe_reset_tick:])
     np.savez_compressed(str(pout) + ".npz", **arrs)
     info["reset_info"] = reset_info
     info["valid_new_objects"] = None if not reset_info else [bool(np.all(np.isfinite(PX.get_rigidbody_transformation(p)["position"]))) for p in obj_paths[0]]

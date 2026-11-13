@@ -21,7 +21,7 @@ def inv(x):
     out = {"reset_tick": k0, "reset_job": (ir.get("reset_info") or {}).get("job"), "tables": {}, "kit_errors": [ir["kit_error_count"], ic["kit_error_count"], ip["kit_error_count"]]}
     ok = True
     for t in sorted(ar.files):
-        if t == "t0":
+        if t.startswith("t0"):
             continue
         a_, c_, p_ = ar[t], ac[t], ap_[t]
         if a_.shape != c_.shape:
