@@ -13,9 +13,9 @@ Companion to [`paper_strategies.mmd`](paper_strategies.mmd). Audited against `ma
 | S4 | Gripper-frame state/actions vs joint space | Not started | Docs only |
 | S5 | Mask on vs off; zero-shot vs fine-tuned flat-mount | Not started | Docs only |
 | S6 | Persistent object tracks vs stateless re-detection; containment | Partial | Tracks/association on main (`crossbot/perception/association.py`, `memory/spatial.py`, `memory_bridge.py`); no stateless baseline, no ID-switch/PRA metrics |
-| S7 | Shared memory: none / objects / objects + task ledger | Partial | Shared canvas + EventLog ledger on main; no ablation modes |
+| S7 | Shared memory and continuation | Implemented + symbolic held-out run | Published `integration/strategy-share` @ `e1f4087` (base57ae463), prereg3ce1561. 750 runs; stop cases110/condition. Main ledger completes5, escalates0, fails10, strands95; continuation completes30, escalates40, fails10, strands30, repeats0. No physical/multiprocess/DB-backed experimental run. |
 | S8 | Fixed allocation vs discussion with resumes vs peer negotiation | Partial | Legacy `TaskRunner` (fixed), robot resumes (`crossbot/core/resume.py`), decentralized claim/lease (`crossbot/memory/events.py`, `runtime/robot.py`); no discussion or negotiation protocol |
-| S9 | Capability-filtered retrieval; per-body can/should labels | Partial | Body-scoped facts, affordances (`crossbot/nav/affordance.py`), capability checks; retrieval filters (#61) are trust/region filters, not capability filters |
+| S9 | Capability-filtered retrieval + can/should labels | Implemented + synthetic plan classification | Same branch, prerega1256ab. 204 Qwen calls (4 timeouts, no retries); violations main5/30, filter6/32, labels0/33, both0/33. Filter alone exposes main transfer_verdict missing gripper count; empty blocked plans can be misread as achieved. Not executed. |
 | S10 | Replan every step vs progress-triggered vs completion detector | Partial | Only the replan-every-step agent loop (`crossbot/agent/graph.py`); no progress trigger or completion detector |
 | S11 | Facts in prompt vs generated reference vs none | Not started | No comparison; prompt development runs only (`integration/agentic-memory-e2e`, area D) |
 | S12 | Code-agent executive, program-level KDLoop | Implemented + symbolic comparison, negative result | `integration/strategy-exec` @ `21b5716`, prereg `3b8b976`. New tasks code 6/15, loop 7/15, authored recipes 13/15; known tasks code 0/6 vs fixed 6/6. 41 Qwen calls. Loop adapts programs, not the full paper agent design. Deployment OFF. |
@@ -27,9 +27,9 @@ Companion to [`paper_strategies.mmd`](paper_strategies.mmd). Audited against `ma
 | E1 depth for policy | Not run | No policy trained |
 | E2 flat-mount transfer | Not run | |
 | E3 object memory | Not run | |
-| E4 cross-robot continuation | Partial symbolic run | S13 attribution/continuation above; G1 finishes after Go2 crash 2/3, repeats survey once each; G1 restart stalls; xArm restart reconciles 3/3. S7 ablation not yet verified. |
+| E4 cross-robot continuation | Symbolic held-out run | S7 750 runs plus S13 attribution evidence. Ledger continuation avoids repeated side effects but leaves30/110 stranded and escalates40/110. No Neo4j-clock experimental run; DB suite is separate. |
 | E5 coordination | Not run | Symbolic concurrent-task tests only |
-| E6 capability-aware sharing | Not run | |
+| E6 capability-aware sharing | Synthetic plan classification | 204 model calls, no execution; labels remove5 paired violations, no new ones. Capability filter alone gives no demonstrated benefit. |
 | E7 planner calls vs cost | Not run | |
 | E8 memory to policy | Not run | |
 | E9 adaptation cost | Symbolic run | S12 figures above; graph diff only bridge node differs; program-loop cache ignores parameters (known defect), no claim of paper-faithful KDLoop. |
@@ -39,3 +39,5 @@ All evidence above is simulation or symbolic; nothing has run on hardware.
 ## Verification of new strategy packages
 
 S1/S2: exact-head suite 764 passed, 5 optional skips; log `a928e7de...` has no DB skip lines but omits effective DB address, so endpoint not independently attested. S12/S13: exact clean published head, 779 passed, 5 optional skips, log `96176392...` records disposable `bolt://127.0.0.1:7710` connectivity. No GPU/Isaac/hardware runs. All execution stays OFF.
+
+S7/S9 verification: pre-registration commits precede results at `e1f4087`; clean exact published SHA. Full test log `5cfa24094e6e7d2682ffe3c48ef5f3f543cdbf4cdfc6e9d32bcacf29fe199d89` records effective disposable Neo4j `:7707`, 836 passed/5 optional skips, EXIT0. S9 base57ae463 includes #61; this deviation is recorded.
