@@ -1,0 +1,64 @@
+{
+ "reset_tick": 240,
+ "reset_job": "press_button__one_cup__9116__a0",
+ "tables": {
+  "t1": {
+   "max_delta_pre_reset": 0.0,
+   "max_delta_post_reset": 1.339972972869873,
+   "floor_repeat_max": 0.0,
+   "first_tick_delta_gt_floor": 240,
+   "pass": false
+  },
+  "t2": {
+   "max_delta_pre_reset": 0.0,
+   "max_delta_post_reset": 0.0005920529365539551,
+   "floor_repeat_max": 0.0,
+   "first_tick_delta_gt_floor": 240,
+   "pass": false
+  },
+  "t3": {
+   "max_delta_pre_reset": 0.0,
+   "max_delta_post_reset": 0.00041982531547546387,
+   "floor_repeat_max": 0.0,
+   "first_tick_delta_gt_floor": 240,
+   "pass": false
+  },
+  "t4": {
+   "max_delta_pre_reset": 0.0,
+   "max_delta_post_reset": 0.00030308961868286133,
+   "floor_repeat_max": 0.0,
+   "first_tick_delta_gt_floor": 240,
+   "pass": false
+  },
+  "t5": {
+   "max_delta_pre_reset": 0.0,
+   "max_delta_post_reset": 0.0003822743892669678,
+   "floor_repeat_max": 0.0,
+   "first_tick_delta_gt_floor": 240,
+   "pass": false
+  },
+  "t6": {
+   "max_delta_pre_reset": 0.0,
+   "max_delta_post_reset": 0.00034046173095703125,
+   "floor_repeat_max": 0.0,
+   "first_tick_delta_gt_floor": 240,
+   "pass": false
+  },
+  "t7": {
+   "max_delta_pre_reset": 0.0,
+   "max_delta_post_reset": 0.00011277198791503906,
+   "floor_repeat_max": 0.0,
+   "first_tick_delta_gt_floor": 240,
+   "pass": false
+  }
+ },
+ "kit_errors": [
+  0,
+  0,
+  0
+ ],
+ "new_objects_valid": [
+  true
+ ],
+ "pass": false
+}

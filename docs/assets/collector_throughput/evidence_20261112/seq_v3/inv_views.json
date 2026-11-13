@@ -1,0 +1,71 @@
+{
+ "probe": "invariance",
+ "reset": "views",
+ "ticks": 600,
+ "reset_tick": 240,
+ "tables": 8,
+ "code": {
+  "commit": "69e17fd60e172bdd4938c5681be967977453ce33",
+  "branch": "integration/collector-throughput",
+  "dirty": false,
+  "base": "coffee/cup-flow 1e7f80b (reviewed round-7 offline code)"
+ },
+ "flags": {
+  "job_list": "docs/assets/collector_throughput/job_list_bench_v1.json"
+ },
+ "jobs": {
+  "0": "press_button__power__12100__a0",
+  "1": "press_button__one_cup__9101__a0",
+  "2": "press_button__two_cups__9102__a0",
+  "3": "press_button__hot_water_steam__10103__a0",
+  "4": "press_button__rinse__9104__a0",
+  "5": "press_button__ground_coffee__13105__a0",
+  "6": "cup_place__table_to_spout__9106__a0",
+  "7": "press_button__power__11107__a0"
+ },
+ "objects": {
+  "0": [],
+  "1": [
+   "/World/envs/env_1/Task/target"
+  ],
+  "2": [
+   "/World/envs/env_2/Task/target"
+  ],
+  "3": [
+   "/World/envs/env_3/Task/distractor_0"
+  ],
+  "4": [],
+  "5": [],
+  "6": [
+   "/World/envs/env_6/Task/target",
+   "/World/envs/env_6/Task/distractor_0"
+  ],
+  "7": [
+   "/World/envs/env_7/Task/distractor_0",
+   "/World/envs/env_7/Task/distractor_1"
+  ]
+ },
+ "physx": {
+  "gpuTotalAggregatePairsCapacity": 32768,
+  "gpuFoundLostAggregatePairsCapacity": 32768,
+  "gpuFoundLostPairsCapacity": 1048576,
+  "gpuMaxRigidContactCount": 2097152,
+  "gpuMaxRigidPatchCount": 524288,
+  "mode": "cpu",
+  "broadphase": "MBP"
+ },
+ "reset_info": {
+  "tick": 240,
+  "variant": "views"
+ },
+ "valid_new_objects": [],
+ "wall_s": 113.5,
+ "kit_error_count": 0,
+ "kit_errors": [],
+ "mem": {
+  "avail_gib": 24.46,
+  "used_gib": 97.17,
+  "swap_used_gib": 11.6,
+  "rss_gib": 7.08
+ }
+}
