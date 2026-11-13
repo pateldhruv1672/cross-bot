@@ -1351,6 +1351,10 @@ def run_side_place(ep, o, goal, side, lidded=False):
     v = np.asarray(o["pos"][:2]) - np.asarray(geo["arm_bases"][side], float); theta = math.atan2(v[1], v[0])
     obs = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + [W.object_box(x) for x in ep.sc["objects"] if x.get("role") == "distractor"]
     lift = 0.05
+    # chain1 (opt-in FIX["place_extra_dz"]): release height above the goal surface = 3 mm + this. Planner-only replay of
+    # chain8/9: the straight descend to 3 mm above the 8 mm tray floor never plans (0/4; the held cup comes within 1.9 mm
+    # of the padded TABLE under the tray, which is not a declared support), to 6 mm it plans 4/4 (4.9 mm clearance).
+    PLACE_DZ = float(_fx("place_extra_dz", 0.0))
 
     def model_at(pos, quat):
         m = _held_model(o, pos, quat)
@@ -1369,7 +1373,7 @@ def run_side_place(ep, o, goal, side, lidded=False):
         cq = W.yaw_quat(o["yaw_deg"]); why_ = "no place yaw"
         for dd in PLACE_YAW_OFFSETS:
             dy = math.radians(dd); pq = W.side_grasp_candidates(o, cand_["yaw"] + dy, spread_deg=(0,), z_frac=0.5)[0]["quat"]
-            off_ = _rot_z(off0, dy); place_ = np.array([goal["xy"][0], goal["xy"][1], goal["z_base"] + 0.003]) + off_; pre_ = place_ + np.array([0, 0, 0.06])
+            off_ = _rot_z(off0, dy); place_ = np.array([goal["xy"][0], goal["xy"][1], goal["z_base"] + 0.003 + PLACE_DZ]) + off_; pre_ = place_ + np.array([0, 0, 0.06])
             hm = model_at([o["pos"][0], o["pos"][1], o["pos"][2] + lift], cq)
             up = {"axis_tool": HS.up_axis_in_tool(cand_["quat"], cq), "max_tilt_deg": FILL.spill_limits(ACFG, ep.fill_fraction or 0.0)["plan_max_deg"]}
             r2 = carry_plan(side, q0, {"pos": pre_.tolist(), "quat": pq}, obs, osph, hm, up)
@@ -1389,7 +1393,7 @@ def run_side_place(ep, o, goal, side, lidded=False):
         return {"ok": False, "failure": str(err), "arm": side}
     dyaw = math.radians(chosen.get("dd", 0)); gq = chosen.get("quat", cand["quat"]); dt = _tool_axis({"yaw": cand["yaw"] + dyaw})
     tcp, _ = _tcp(ep, side); off = _rot_z(tcp - np.asarray(T.body_pose(ep.obj_path)["pos"]), dyaw)
-    place = np.array([goal["xy"][0], goal["xy"][1], goal["z_base"] + 0.003]) + off; pre = place + np.array([0, 0, 0.06])
+    place = np.array([goal["xy"][0], goal["xy"][1], goal["z_base"] + 0.003 + PLACE_DZ]) + off; pre = place + np.array([0, 0, 0.06])
     p_now = T.body_pose(ep.obj_path); box = model_at(p_now["pos"], p_now["quat"])
     ep.holding[side] = _holding(o)
     ep.phase = "carry"; ep.tilt_guard.active = True
