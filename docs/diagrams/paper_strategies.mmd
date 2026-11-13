@@ -23,9 +23,9 @@ flowchart LR
   S0["GraphRAG time-aware vs BM25, dense, hybrid, temporal<br/><i>DONE: benchmarked 2026-11-11, held-out + scale, Neo4j</i>"]:::done
   S1["memory ablation: scene graph / + analyzer / + keyframes / full<br/><i>RUN: synthetic symbolic held-out; full +0.146 answer accuracy vs scene graph; no real VLM or pixels</i>"]:::part
   S2["keep source vs rewrite; evidence gate; routine reversal<br/><i>RUN: synthetic; history +0.679; evidence gate no answer benefit; trust-class supersession not tested</i>"]:::part
-  S3["EEF-origin pointmap encoder vs RGB-only pi0.5<br/><i>NOT STARTED: no pointmap encoder; depth3 vs pointmap undecided (#70)</i>"]:::todo
-  S4["gripper-frame state/actions vs joint space<br/><i>NOT STARTED</i>"]:::todo
-  S5["mask on vs off; zero-shot vs fine-tuned on flat-mount demos<br/><i>NOT STARTED</i>"]:::todo
+  S3["EEF-origin pointmap inputs vs RGB policy<br/><i>STAGE0 PASS: export and loader; trained-policy E1 NOT RUN</i>"]:::part
+  S4["gripper-frame states/actions vs joints<br/><i>STAGE0 PASS: inverse/IK/loader; E1 NOT RUN</i>"]:::part
+  S5["gripper masks and flat-mount transfer<br/><i>STAGE0 PASS: masks/export/loader; smoke blocked; E2 NOT RUN</i>"]:::part
   S6["persistent tracks vs stateless re-detection; containment<br/><i>RUN: synthetic + recorded Isaac/SAM3; hidden PRA +0.64; containment alone no benefit, false positives; motion model diagnostic only</i>"]:::part
   S7["shared memory: none / objects / objects + task ledger<br/><i>SYMBOLIC RUN: ledger continuation completes 30/110 vs main ledger 5/110; 40 escalate, 30 strand; zero repeats</i>"]:::part
   S8["fixed allocation vs discussion vs peer negotiation<br/><i>SYMBOLIC RUN:840runs; fixed weaker on dropout; negotiation delays stale evidence; no real-concurrency test</i>"]:::part
