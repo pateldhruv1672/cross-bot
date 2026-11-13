@@ -1,0 +1,5 @@
+google/paligemma-3b-pt-224 (https://huggingface.co/google/paligemma-3b-pt-224): gated=manual, license=gemma, button 'Acknowledge license' ('Requests are processed immediately').
+GET resolve/35e4f46485b4d07967e7e9935bc3786aad50687c/tokenizer.json:
+  anonymous -> 401 X-Error-Code GatedRepo: 'Access to model google/paligemma-3b-pt-224 is restricted. You must have access to it and be authenticated to access it. Please log in.'
+  saved HF token (user dhruv1672, fine-grained 'so-101') -> 403 GatedRepo: 'Access to model google/paligemma-3b-pt-224 is restricted and you are not in the authorized list. Visit https://huggingface.co/google/paligemma-3b-pt-224 to ask for access.'
+Token global permissions: discussion.write, post.write only. No token contents recorded.

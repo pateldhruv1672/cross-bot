@@ -1,0 +1,9 @@
+{
+ "name": "diag000-rgbd",
+ "ok": true,
+ "chunks": 10,
+ "root": "/home/digital-twin-admin/Dhruv/data/lerobot_inbox/diag000-rgbd/extracted/diag000-rgbd",
+ "files": 13,
+ "tar_sha256": "5311eb0efd21295fc9a5afc28c3a2fc11270e18a0ce39a9fc12896504821f1a8",
+ "at": 1794488046.2463336
+}

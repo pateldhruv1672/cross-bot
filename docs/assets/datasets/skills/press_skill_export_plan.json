@@ -1,0 +1,63 @@
+{
+ "selected": 5,
+ "diagnostic": true,
+ "plan": [
+  {
+   "dir": "C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\runs\\coffee_flow\\press_v1\\press_button__hot_water_steam__0000__a0",
+   "start": 0,
+   "split_group": "seed:341610629",
+   "split": "train",
+   "verifier_ok": true,
+   "blockers": [
+    "excluded_from_training set by recorder (pilot (privileged scripted expert; not a deployment input)); needs owner/coordinator release",
+    "no code commit in meta (source version only by time window)"
+   ]
+  },
+  {
+   "dir": "C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\runs\\coffee_flow\\press_v1\\press_button__one_cup__0000__a0",
+   "start": 0,
+   "split_group": "seed:1743775335",
+   "split": "train",
+   "verifier_ok": true,
+   "blockers": [
+    "excluded_from_training set by recorder (pilot (privileged scripted expert; not a deployment input)); needs owner/coordinator release",
+    "no code commit in meta (source version only by time window)"
+   ]
+  },
+  {
+   "dir": "C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\runs\\coffee_flow\\press_v1\\press_button__power__0000__a0",
+   "start": 1,
+   "split_group": "seed:2018541814",
+   "split": "train",
+   "verifier_ok": true,
+   "blockers": [
+    "excluded_from_training set by recorder (pilot (privileged scripted expert; not a deployment input)); needs owner/coordinator release",
+    "no code commit in meta (source version only by time window)",
+    "stale first render: trim leading frames (segment boundary) before use"
+   ]
+  },
+  {
+   "dir": "C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\runs\\coffee_flow\\press_v1\\press_button__rinse__0000__a0",
+   "start": 0,
+   "split_group": "seed:187551403",
+   "split": "train",
+   "verifier_ok": true,
+   "blockers": [
+    "excluded_from_training set by recorder (pilot (privileged scripted expert; not a deployment input)); needs owner/coordinator release",
+    "no code commit in meta (source version only by time window)"
+   ]
+  },
+  {
+   "dir": "C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\runs\\coffee_flow\\press_v1\\press_button__two_cups__0000__a0",
+   "start": 0,
+   "split_group": "seed:291051989",
+   "split": "train",
+   "verifier_ok": true,
+   "blockers": [
+    "excluded_from_training set by recorder (pilot (privileged scripted expert; not a deployment input)); needs owner/coordinator release",
+    "no code commit in meta (source version only by time window)"
+   ]
+  }
+ ],
+ "export_seconds": 56.2
+}

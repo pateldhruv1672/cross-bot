@@ -1,0 +1,21 @@
+{
+ "name": "diag000-rgbd",
+ "status": "received",
+ "receipt": {
+  "name": "diag000-rgbd",
+  "ok": true,
+  "chunks": 10,
+  "root": "/home/digital-twin-admin/Dhruv/data/lerobot_inbox/diag000-rgbd/extracted/diag000-rgbd",
+  "files": 13,
+  "tar_sha256": "5311eb0efd21295fc9a5afc28c3a2fc11270e18a0ce39a9fc12896504821f1a8",
+  "at": 1794488046.2463336
+ },
+ "sent_bytes": 254437376,
+ "skipped_chunks": 2,
+ "seconds": 106.2,
+ "MBps": 2.4
+}
+{"event": "converted", "shard": "diag000", "raw_bytes": 626098055, "variants": {"rgb": {"root": "C:\\Users\\Dhruv\\robotics\\lerobot_staging_diag\\shards\\rgb\\diag000", "bytes": 6155386, "seconds": 44.3, "frames": 364}, "rgbd": {"root": "C:\\Users\\Dhruv\\robotics\\lerobot_staging_diag\\shards\\rgbd\\diag000", "bytes": 321481680, "seconds": 77.69, "frames": 364}}, "staging_bytes_after": 327637066, "episodes": [{"episode": "press_button__one_cup__0000__a0", "manifest_sha256": "d40dbe4ce39a407a8e486e05d6cd032bcf5b3705b0c4e43fcad58b9c21ff9c53"}, {"episode": "cup_place__handover_to_tray__0000__a1", "manifest_sha256": "15655fef610b7d274372441ba3af5470c975b55ff3971ac62db7bfda15d925b0"}, {"episode": "cup_place__make_coffee__0001__a0", "manifest_sha256": "3762557154bf233dfba4ac2a193b5a891fe497987febcf549f83704b0c0bd48e"}], "t": 1794487891.6062582}
+{"event": "pruned_staging", "shard": "diag000-rgb", "freed_bytes": 12360826, "tar_sha256": "39436a83eeb2bb2f4831502006a2649db075e545773865b8955b864802a66536", "t": 1794488824.2392302}
+{"event": "pruned_staging", "shard": "diag000-rgbd", "freed_bytes": 643027920, "tar_sha256": "5311eb0efd21295fc9a5afc28c3a2fc11270e18a0ce39a9fc12896504821f1a8", "t": 1794488824.3672242}
+

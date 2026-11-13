@@ -1,0 +1,3 @@
+Read-only, 2026-11-12 04:46 PT. Laptop: tailscale 1.104.6, netcheck UDP true, IPv4 76.133.146.54:59543, IPv6 yes, MappingVariesByDestIP false, PortMapping none, nearest DERP sfo 21 ms; peer promaxgb10-f3ba CurAddr empty, Relay sfo.
+Spark: tailscale 1.102.2, netcheck UDP true, IPv4 130.65.254.15:12792, IPv6 no, MappingVariesByDestIP TRUE (hard NAT), PortMapping none, sfo 2.3 ms; peer ids-twin-lab-02 via relay sfo.
+No configuration changed.

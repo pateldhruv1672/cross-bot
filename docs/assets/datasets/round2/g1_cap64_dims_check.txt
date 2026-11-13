@@ -1,0 +1,1 @@
+state into model (1, 51) action chunk (1, 50, 44) postprocessed action (1, 44); output_features {'action': (44,)} input {'observation.images.camera1': (3, 480, 848), 'observation.state': (51,)}

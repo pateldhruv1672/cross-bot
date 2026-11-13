@@ -1,0 +1,25 @@
+{
+ "status": "converted",
+ "shard": "diag001",
+ "raw_bytes": 145218202,
+ "variants": {
+  "rgbd": {
+   "root": "/home/digital-twin-admin/Dhruv/data/lerobot_diag2/staging/shards/rgbd/diag001",
+   "bytes": 76901090,
+   "seconds": 13.82,
+   "frames": 90
+  }
+ },
+ "raw_verify": [
+  {
+   "episode": "cup_place__table_to_spout__0000__a0",
+   "ok": true,
+   "files": 92,
+   "bad": [],
+   "missing": [],
+   "raw_bytes": 145218202,
+   "manifest_sha256": "58561e009b1355f5c88ab47c09ad01e3b7e7033e1f9f0bf7ee679bcc6bbcd243"
+  }
+ ],
+ "staging_bytes_after": 76901090
+}
