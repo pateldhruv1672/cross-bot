@@ -1,6 +1,7 @@
 {
+  "model_version": "wand_split_v1",
  "source": "PalatialSim D00154 (envs/coffee_lab/assets/simready/espresso_visual/D00154/simready_usd/D00154.usd), per-mesh world AABBs read with pxr by tools/datagen/dump_machine_parts.py on 2026-11-12; mesh frame: front -y, up +z, metres",
- "note": "Isaac collides with the static mesh (per-part hulls); the planner approximates each kept part by its AABB, normalised to MAGNIFICA dims exactly as build_magnifica scales the visual. Decorative or enclosed parts (logo, float indicator, filter basket, cup-warmer plate) are dropped.",
+ "note": "Isaac collides with the static mesh (per-part hulls); the planner approximates each kept part by its AABB, normalised to MAGNIFICA dims exactly as build_magnifica scales the visual. Decorative or enclosed parts (logo, float indicator, filter basket, cup-warmer plate) are dropped. wand_split_v1 (2026-11-13): the L-shaped steam wand is two boxes instead of one AABB over both legs: mesh_steam_wand = upper stem + horizontal arm (z >= 0.152), mesh_steam_wand_tube = vertical tube (z <= 0.153, x >= 0.0845). The single AABB blocked the empty space under the arm next to the cup slot.",
  "parts": {
   "mesh_machine_body": {
    "lo": [
@@ -123,16 +124,12 @@
    ]
   },
   "mesh_steam_wand": {
-   "lo": [
-    0.044,
-    0.0573,
-    0.0639
-   ],
-   "hi": [
-    0.0941,
-    0.0666,
-    0.2059
-   ]
+   "lo": [0.044, 0.0573, 0.152],
+   "hi": [0.0941, 0.0666, 0.2059]
+  },
+  "mesh_steam_wand_tube": {
+   "lo": [0.0845, 0.0573, 0.0639],
+   "hi": [0.0941, 0.0666, 0.153]
   },
   "mesh_wand_grip": {
    "lo": [

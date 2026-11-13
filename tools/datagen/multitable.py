@@ -627,6 +627,7 @@ for b in ([int(PLAN["batch"])] if PLAN else range(a.start_batch, a.start_batch +
         res.update({"table": i, "fix_label": ctxs[i].fix_label, "fix": ctxs[i].fix, "episode": jobs[i].name, "task": jobs[i].task, "variant": jobs[i].variant, "fill": fills[i], "layout": ctxs[i].layout["id"],
                     "sim_s": round(ep.k / CL.PHYS_HZ, 2), "frames": len(ep.track), "recorded": w is not None})
         res["held_cup_accel"] = ep.accel.summary(); res["grasp_diag"] = getattr(ep, "grasp_diag", None)
+        res["machine_collision_model"] = (CL.W._mesh_parts() or {}).get("model_version", "aabb_v0")
         if "TrackingError" in str(res.get("failure")) or "did not reach the end of the planned trajectory" in str(res.get("failure")):
             tracking += 1
         if w is not None:
