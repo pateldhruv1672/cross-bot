@@ -1,0 +1,43 @@
+{
+ "version": 1,
+ "source": "cup machine-pose experiment 2026-11-12 (Dhruv: move the machine so the arm can place the cup easily; mirror for the other arm)",
+ "layouts": [
+  {
+   "id": "LA20",
+   "side": "left",
+   "pose": [
+    -0.72,
+    -0.036,
+    20.0
+   ],
+   "precheck": {
+    "note": "kinematic prescreen only (tools/datagen/kin_pose_search.py on Spark, 2026-11-12); not a reach precheck of the buttons",
+    "table_to_spout_shift_cases_passed": "8/9"
+   }
+  },
+  {
+   "id": "RA160",
+   "side": "right",
+   "pose": [
+    0.72,
+    -0.036,
+    160.0
+   ],
+   "precheck": {
+    "note": "geometric mirror of LA20; prescreen running at launch"
+   }
+  },
+  {
+   "id": "RA180",
+   "side": "right",
+   "pose": [
+    0.72,
+    -0.036,
+    180.0
+   ],
+   "precheck": {
+    "note": "= R0, mirror of the original pose; comparison"
+   }
+  }
+ ]
+}

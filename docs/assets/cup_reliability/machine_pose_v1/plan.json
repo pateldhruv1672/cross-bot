@@ -1,0 +1,66 @@
+{
+ "batch": 0,
+ "note": "machine-pose v1: one attempt per table, reviewed expert code (no fix knobs), slide diagnostics only; diagnostic, excluded from training",
+ "tables": [
+  {
+   "label": "T0 LEFT arm place, machine rotated 20 deg",
+   "fix": {},
+   "layout": "LA20",
+   "task": "cup_place",
+   "variant": "table_to_spout",
+   "index": 0,
+   "fill": "empty",
+   "scale": 1.0
+  },
+  {
+   "label": "T1 RIGHT arm place, mirrored (160 deg)",
+   "fix": {},
+   "layout": "RA160",
+   "task": "cup_place",
+   "variant": "table_to_spout",
+   "index": 0,
+   "fill": "empty",
+   "scale": 1.0
+  },
+  {
+   "label": "T2 RIGHT arm place, mirror of original (180 deg)",
+   "fix": {},
+   "layout": "RA180",
+   "task": "cup_place",
+   "variant": "table_to_spout",
+   "index": 0,
+   "fill": "empty",
+   "scale": 1.0
+  },
+  {
+   "label": "T3 LEFT arm retrieve to table, machine rotated 20 deg",
+   "fix": {},
+   "layout": "LA20",
+   "task": "cup_place",
+   "variant": "spout_to_handover",
+   "index": 0,
+   "fill": "empty",
+   "scale": 1.0
+  },
+  {
+   "label": "T4 RIGHT arm retrieve to table, mirrored (160 deg)",
+   "fix": {},
+   "layout": "RA160",
+   "task": "cup_place",
+   "variant": "spout_to_handover",
+   "index": 0,
+   "fill": "empty",
+   "scale": 1.0
+  },
+  {
+   "label": "T5 RIGHT arm retrieve to table, mirror of original (180 deg)",
+   "fix": {},
+   "layout": "RA180",
+   "task": "cup_place",
+   "variant": "spout_to_handover",
+   "index": 0,
+   "fill": "empty",
+   "scale": 1.0
+  }
+ ]
+}
