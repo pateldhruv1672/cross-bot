@@ -59,6 +59,15 @@ if a.probe == "invariance":
             install(c0); eps[0] = CL.Episode(pp[0], pp[1], None); reset_table_state(0, eps[0])
             obj_paths[0] = [f"{c0.T.task_path}/{o['id']}" for o in pp[1]["objects"]]
             reset_info = {"tick": k, "job": pp[0].name, "objects": obj_paths[0]}
+        elif a.probe_reset in ("views", "prims", "writes") and k == a.probe_reset_tick:     # decomposition of the refill path
+            c0 = ctxs[0]; install(c0)
+            if a.probe_reset == "views":       # only new tensor views (what a new Episode creates)
+                _v = {s: CL._make_ctl(p) for s, p in CL.arms.items()}; _m = Articulation(c0.T.machine_path + "/asset")
+            elif a.probe_reset == "prims":     # only the USD prim reset of table 0 (objects/fixtures/appearance)
+                pp = prepare_table(c0, GENS[1]); obj_paths[0] = [f"{c0.T.task_path}/{o['id']}" for o in pp[1]["objects"]]
+            else:                              # only joint-state writes through the EXISTING views
+                reset_table_state(0, eps[0])
+            reset_info = {"tick": k, "variant": a.probe_reset}
         for i, ep in eps.items():
             for s, cc in ep.ctl.items():
                 q = CL.HOME.copy(); ph = 0.37 * i + (0.0 if s == "left" else 1.1)

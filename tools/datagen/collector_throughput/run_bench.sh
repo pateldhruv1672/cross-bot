@@ -7,6 +7,7 @@
 set -u
 cd "$(dirname "$0")/../../.."
 OUT=$1; PORT=$2; CAP=$3; shift 3; [ "$1" = "--" ] && shift
+[ -d envs/coffee_lab/assets/simready/espresso_visual ] || { echo "REFUSING: envs/coffee_lab/assets/simready/espresso_visual missing (procedural proxy machine would be used)"; exit 3; }
 case $PORT in 18733|18751|7687) echo "REFUSING reserved port $PORT"; exit 3;; esac
 avail=$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo)
 MIN_LAUNCH_GIB=${MIN_LAUNCH_GIB:-42}     # PREREG amendment 1: 33 GiB at launch fell to 12.4 GiB during Kit start-up

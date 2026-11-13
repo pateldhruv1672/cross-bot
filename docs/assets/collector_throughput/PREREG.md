@@ -109,3 +109,18 @@ Revised sequence (`run_sequence2.sh`, same stop rules, launch headroom, jobs and
    - only if step 1 PASSES: BASE_ED = BASE + `--enhanced-determinism`; TREAT_ED = BC + `--pack continuous
      --light-epoch 0 --enhanced-determinism`. A's speedup = TREAT_ED vs BASE_ED (same physics config); ED's cost =
      BASE_ED vs BASE. If step 1 FAILS, A is reported as not invariant and no A arm runs.
+
+## Amendment 3 (2026-11-12 ~17:30 PT, environment fix; no valid benchmark run yet)
+`seq_v2/base_r1` (BASE, no fixes) failed 7/8 presses with TrackingError and no D00154 asset fixes in its build log:
+the new worktree lacked the UNTRACKED `envs/coffee_lab/assets/simready/espresso_visual` (D00154 mesh), so the
+collector used the procedural proxy machine (known Spark finding, multitable blockers (3)). VOIDED as an environment
+mismatch, not a result. The directory (68 files) was copied from `~/Dhruv/wt/cup-size-variants` (aggregate sha256 of
+the sorted per-file sha256 list identical in both trees); run_bench.sh now refuses without it. All earlier probes
+(seq_v1, seq_v2 inv/render) also ran on the proxy machine: they are kept as supporting evidence about the reset
+mechanics/RTX noise but are repeated with the real mesh in `seq_v3`:
+1. A invariance trio (reset, none, none), no ED (ED showed no effect on the perturbation in seq_v2).
+2. Diagnostic decomposition of the refill path, one run each against the same controls: `views` (new tensor views
+   only), `prims` (USD prim reset only), `writes` (joint-state writes through existing views only). Diagnostic only;
+   it does not change the A gate.
+3. C render probes 2+2.
+4. Benchmark rep 1..2: BASE, BC (A arms only if step 1 passes).

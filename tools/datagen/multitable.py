@@ -45,7 +45,7 @@ ap.add_argument("--pause-finished-renders", action="store_true", help="C: barrie
 ap.add_argument("--enhanced-determinism", action="store_true", help="A support: PhysX scene enableEnhancedDeterminism (results independent of actors added elsewhere); a physics config change, recorded in meta")
 ap.add_argument("--instrument", action="store_true", help="D: planner call log (op, status, _s, client wall, request bytes, table), record timing, table-busy fraction")
 ap.add_argument("--probe", choices=["invariance", "render"], default="invariance", help="--stage probe: tools/datagen/multitable_probe.py")
-ap.add_argument("--probe-reset", choices=["none", "table0"], default="none"); ap.add_argument("--probe-ticks", type=int, default=600)
+ap.add_argument("--probe-reset", choices=["none", "table0", "views", "prims", "writes"], default="none"); ap.add_argument("--probe-ticks", type=int, default=600)
 ap.add_argument("--probe-reset-tick", type=int, default=240); ap.add_argument("--probe-out", default="")
 a, _ = ap.parse_known_args()
 
