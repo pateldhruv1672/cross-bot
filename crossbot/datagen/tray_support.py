@@ -29,7 +29,8 @@ from typing import Dict, List, Optional, Sequence
 import numpy as np
 
 VERSION = "flat_v1"
-MODES = ("native", VERSION)
+VERSION_V2 = "flat_v2"       # flat_v1 + the tray front rim made flush with the slab (see design()); Dhruv 2026-11-12 23:04 PT
+MODES = ("native", VERSION, VERSION_V2)
 MODE_ENV = "CROSSBOT_TRAY_SUPPORT"
 LABEL = ("ENGINEERED SIMULATION APPROXIMATION / TASK-DISTRIBUTION CHANGE: D00154 drip-tray support replaced by a flat slab "
          "at the visible grate top (tray_support flat_v1); not the scanned/native collider; no hardware meaning")
@@ -40,6 +41,17 @@ TRAY_PART = "part_01"
 PLINTH_MAT = "part_00/PhysicsMaterials/pm"
 TRAY_MAT = "part_01/PhysicsMaterials/pm"
 GROUP = "TraySupport_flat_v1"
+LABEL_V2 = ("ENGINEERED SIMULATION APPROXIMATION / TASK-DISTRIBUTION CHANGE: D00154 drip-tray support replaced by a flat slab at the "
+            "visible grate top AND the tray front rim lowered flush with it (tray_support flat_v2), so a 1.00x D00864 cup at the "
+            "in-slot target rests level; not the scanned/native collider; no hardware meaning")
+
+
+def group(version: str = VERSION) -> str:
+    return f"TraySupport_{version}"
+
+
+def label(version: str = VERSION) -> str:
+    return LABEL_V2 if version == VERSION_V2 else LABEL
 INSIDE_TOL_M = 0.001          # a part_01 collider is "inside the grid" if its xy box is within the grid box + 1 mm
 
 
@@ -85,8 +97,16 @@ def _sha_points(P) -> str:
     return hashlib.sha256(np.round(np.asarray(P, float), 9).tobytes()).hexdigest()[:16]
 
 
-def design(stage, body_path: str) -> Dict:
-    """flat_v1 geometry from the composed (native) stage, in the Body frame. Pure: authors nothing."""
+def design(stage, body_path: str, version: str = VERSION) -> Dict:
+    """flat_v1 / flat_v2 geometry from the composed (native) stage, in the Body frame. Pure: authors nothing.
+
+    flat_v2 (requested by Dhruv 2026-11-12 23:04 PT: "the cup should not tilt or fall over"): measured with flat_v1, the
+    1.00x D00864 cup (base radius 26.9 mm) at the reviewed in-slot target (outlet +14 mm out) reaches 8-12 mm past the grid
+    front edge onto the tray front rim, whose colliders stand 1.0 mm above the slab: the cup rested at 1.1-1.2 deg and the
+    empty cup, spawned 1.0 mm inside the rim, was thrown out on two tables (run tray1_flat_v1_rest_retrieve). flat_v2
+    therefore lowers every tray/plinth collider part IN FRONT of the grid (y < grid front, overlapping the grid x range)
+    to the slab top (clipped at z <= top: obstacles only shrink) and extends the slab forward to the visible tray front,
+    so the support under the cup is one plane. Nothing is added outside the visible tray footprint."""
     from pxr import Usd, UsdPhysics
     mesh = body_path + "/EspressoMesh/"
     body = stage.GetPrimAtPath(body_path)
@@ -124,8 +144,46 @@ def design(stage, body_path: str) -> Dict:
             C = clip_convex(Q, nrm, off)
             if C is not None:
                 tray_pieces[f"{rel.split('/')[-1]}_{cn}"] = C
-    return {"version": VERSION, "frame": "machine Body (= build_magnifica asset frame: origin bottom centre, front -y)",
-            "slab": {"points": slab, "top_z": top, "bottom_z": floor, "xy_min": [float(gx0), float(gy0)], "xy_max": [float(gx1), float(gy1)],
+    flush = None
+    if version == VERSION_V2:
+        zcut = ([0, 0, 1], top); flush = {"lowered_pieces": [], "lowered_native": [], "zone": "y < grid front, x overlapping the grid, z > slab top"}
+
+        def in_front_zone(lo, hi):
+            return lo[1] < gy0 - 1e-9 and hi[0] > gx0 and lo[0] < gx1 and hi[2] > top + 1e-9
+
+        def front_split(Q):
+            """Q split at the grid front plane: (part behind it, unchanged; part in front of it lowered to the slab top)."""
+            back = clip_convex(Q, [0, -1, 0], -gy0); front = clip_convex(Q, [0, 1, 0], gy0)
+            if front is not None:
+                front = clip_convex(front, *zcut)
+            return back, front
+        for store, pre in ((pieces, "plinth_"), (tray_pieces, "tray_")):
+            for k in list(store):
+                Q = store[k]
+                if in_front_zone(Q.min(0), Q.max(0)):
+                    back, front = front_split(Q); del store[k]; flush["lowered_pieces"].append(pre + k)
+                    if back is not None:
+                        store[k + "_behind_front"] = back
+                    if front is not None:
+                        store[k + "_flush"] = front
+        for p in Usd.PrimRange(tray_part):                  # native tray colliders flat_v1 keeps (wholly outside the grid)
+            if not p.HasAPI(UsdPhysics.CollisionAPI):
+                continue
+            rel = str(p.GetPath()).split("/EspressoMesh/")[-1]
+            if rel in removed:
+                continue
+            Q = _points_in(stage, p, body)
+            if in_front_zone(Q.min(0), Q.max(0)):
+                back, front = front_split(Q); removed.append(rel); flush["lowered_native"].append(rel)
+                if back is not None:
+                    tray_pieces[f"{rel.split('/')[-1]}_behind_front"] = back
+                if front is not None:
+                    tray_pieces[f"{rel.split('/')[-1]}_flush"] = front
+        fy0 = float(min(gy0, ty0))                          # slab extended forward to the visible tray front
+        slab = np.array([[x, y, z] for x in (gx0, gx1) for y in (fy0, gy1) for z in (floor, top)], float)
+        flush["slab_front_y"] = fy0; flush["grid_front_y"] = float(gy0)
+    return {"version": version, "flush": flush, "frame": "machine Body (= build_magnifica asset frame: origin bottom centre, front -y)",
+            "slab": {"points": slab, "top_z": top, "bottom_z": floor, "xy_min": [float(slab[:, 0].min()), float(slab[:, 1].min())], "xy_max": [float(gx1), float(gy1)],
                      "top_rule": "visible drip-grid mesh max z", "bottom_rule": "visible drip-tray mesh min z", "xy_rule": "visible drip-grid xy extent"},
             "tray_xy": {"min": [float(tx0), float(ty0)], "max": [float(tx1), float(ty1)], "rule": "visible drip-tray mesh xy extent (recess cut)"},
             "plinth_pieces": pieces, "tray_pieces": tray_pieces, "plinth_hull_points": hull, "removed": removed}
@@ -133,11 +191,12 @@ def design(stage, body_path: str) -> Dict:
 
 def apply(stage, body_path: str, version: str = VERSION) -> Dict:
     """Author flat_v1 on the composed stage (never the asset file). Returns the JSON-able record."""
-    if version != VERSION:
+    if version not in (VERSION, VERSION_V2):
         raise ValueError(f"unknown tray support version {version!r}")
+    GROUP, LABEL = group(version), label(version)           # local: prim group and label of this version
     from pxr import Gf, Sdf, UsdGeom, UsdPhysics, UsdShade
     from scipy.spatial import ConvexHull
-    d = design(stage, body_path); mesh = body_path + "/EspressoMesh/"
+    d = design(stage, body_path, version); mesh = body_path + "/EspressoMesh/"
     for rel in d["removed"]:
         p = stage.GetPrimAtPath(mesh + rel)
         UsdPhysics.CollisionAPI(p).CreateCollisionEnabledAttr().Set(False)
@@ -153,7 +212,7 @@ def apply(stage, body_path: str, version: str = VERSION) -> Dict:
         mat = UsdShade.Material(stage.GetPrimAtPath(mesh + mat_rel))
         if mat:
             UsdShade.MaterialBindingAPI.Apply(m.GetPrim()).Bind(mat, UsdShade.Tokens.weakerThanDescendants, "physics")
-        m.GetPrim().SetCustomDataByKey("crossbot:tray_support", VERSION)
+        m.GetPrim().SetCustomDataByKey("crossbot:tray_support", version)
         return {"path": f"{GROUP}/{name}", "vertices": int(len(P)), "points_sha": _sha_points(P), "physics_material": mat_rel if mat else None,
                 "bbox_min": np.round(P.min(0), 6).tolist(), "bbox_max": np.round(P.max(0), 6).tolist()}
     added = [mk("slab", d["slab"]["points"], TRAY_MAT)]
@@ -161,10 +220,10 @@ def apply(stage, body_path: str, version: str = VERSION) -> Dict:
         added.append(mk(f"plinth_{k}", Q, PLINTH_MAT))
     for k, Q in d["tray_pieces"].items():
         added.append(mk(f"tray_{k}", Q, TRAY_MAT))
-    rec = {"version": VERSION, "label": LABEL, "removed": d["removed"], "added": added,
+    rec = {"version": version, "label": LABEL, "flush": d.get("flush"), "removed": d["removed"], "added": added,
            "slab": {k: v for k, v in d["slab"].items() if k != "points"}, "tray_xy": d["tray_xy"],
            "plinth_hull_points_sha": _sha_points(d["plinth_hull_points"]), "asset_file_modified": False}
-    stage.GetPrimAtPath(body_path).SetCustomDataByKey("crossbot:tray_support", VERSION)
+    stage.GetPrimAtPath(body_path).SetCustomDataByKey("crossbot:tray_support", version)
     return rec
 
 
