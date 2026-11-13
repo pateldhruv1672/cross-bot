@@ -289,7 +289,9 @@ class RobotAgent:
                 # with the stored values. Invoking with input starts at the entry node; pending tasks are dropped.
                 fresh = {**fresh, "history": [], "warnings": [], "step": int(prev.get("step") or 0),
                          "retry": prev.get("retry") or new_state(), "last_event": prev.get("last_event"), "done": False}
-        out = app.invoke(fresh, cfg)
+        # durability="sync": each super-step's checkpoint is committed before the next step starts (the default "async"
+        # mode can lose the last steps when the process dies, which is exactly the case checkpoints are for)
+        out = app.invoke(fresh, cfg, durability="sync") if cp is not None else app.invoke(fresh, cfg)
         out["outcome"] = "escalated" if out.get("escalation") else ("completed" if out.get("done") else "step_limit")
         return out
 
