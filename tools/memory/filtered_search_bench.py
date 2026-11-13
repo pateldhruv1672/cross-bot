@@ -40,7 +40,7 @@ def _bench_namespaces(s):
 
 def _copy_ns(s, src, dst):
     for lab in ("Entity", "Fact"):
-        s.run(f"MATCH (a:{lab} {{ns:$src}}) WITH properties(a) AS p CREATE (b:{lab}) SET b = p {{.*, ns: $dst}}", src=src, dst=dst)
+        s.run(f"MATCH (a:{lab} {{ns:$src}}) WITH properties(a) AS p CREATE (b:{lab}) SET b = p {{.*, ns: $dst, ns_tok: null}}", src=src, dst=dst)
     s.run("MATCH (f:Fact {ns:$dst}) MATCH (e:Entity {ns:$dst, id:f.subject}) CREATE (f)-[:SUBJECT]->(e)", dst=dst)
 
 
@@ -143,7 +143,7 @@ def crossover(a):
     have, i = 0, 0
     for target in [int(x) for x in a.sizes.split(",")]:
         while have < target:
-            s.run("MATCH (a:Fact {ns:'bench:seed'}) WITH properties(a) AS p CREATE (b:Fact) SET b = p {.*, ns: 'bench:big', id: p.id + '#' + $i}", i=str(i))
+            s.run("MATCH (a:Fact {ns:'bench:seed'}) WITH properties(a) AS p CREATE (b:Fact) SET b = p {.*, ns: 'bench:big', ns_tok: null, id: p.id + '#' + $i}", i=str(i))
             i += 1; have = s.run("MATCH (f:Fact {ns:'bench:big'}) RETURN count(f) AS c")[0]["c"]
         s.wipe_namespace("bench:seed") if False else None
         s.run("CALL db.awaitIndexes(900)"); s.invalidate_counts()

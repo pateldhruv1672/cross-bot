@@ -10,11 +10,12 @@
                       computed in Neo4j (vector.similarity.cosine), relation-aware + temporal re-ranking in Python.
 Query text for the full-text index is tokenised with the same stop-word list as the in-process BM25 and escaped for
 Lucene. Neo4j's cosine scores are (1 + cos) / 2; they are converted back to cos where they are fused with cosines.
-Every query filters on the graph's namespace. Neo4j 5.26 indexes span all namespaces, so candidates come from
-Neo4jStore.vector_search / fulltext_search (exact search over a small namespace, else candidate limits sized by the
-namespace's share of the label and doubled until k survive the filter; in-index SEARCH filtering on Neo4j >= 2026.01
-when the vector index declares `ns` filterable). The neo4j-graphrag hybrid retrievers cannot filter, so their
-effective_search_ratio is sized the same way and widened while fewer than k results survive.
+Every query is restricted to the graph's namespace BEFORE ranking (#11): vector candidates come from
+Neo4jStore.vector_search (in-index SEARCH ... WHERE n.ns on Neo4j >= 2026.01 when the vector index declares `ns`
+filterable, else an exact scan of the namespace through the ns index), full-text candidates from
+Neo4jStore.fulltext_search (namespace token inside the Lucene query). GraphRAG seeds use both (no neo4j-graphrag
+retriever). The one exception is the official-library baseline n4j_hybrid: its full-text leg is pre-filtered, its
+vector leg (db.index.vector.queryNodes) cannot be on 5.26, so its top_k is still widened for the namespace.
 
 Filters (crossbot.memory.filters.MemoryFilter): every retriever takes `filters=` at construction and per search
 (`search(query, t_now, k, filters=...)`); robot, entity type, region, time window and provenance. The default filter
@@ -31,7 +32,7 @@ from .base import Retriever, Hit, tokens, parse_time, temporal_scores
 from .retrievers import get_embedder, rrf
 from .graphrag import GraphRAGRetriever
 from ..memory.graph import MemoryGraph
-from ..memory.store_neo4j import FACT_VEC, ENTITY_VEC, FACT_FT, ENTITY_FT, Neo4jStore
+from ..memory.store_neo4j import FACT_VEC, ENTITY_VEC, FACT_FT, ENTITY_FT, Neo4jStore, ns_token
 from ..memory.filters import MemoryFilter
 
 _LUCENE = re.compile(r'([+\-!(){}\[\]^"~*?:\\/]|&&|\|\|)')
@@ -40,6 +41,12 @@ _LUCENE = re.compile(r'([+\-!(){}\[\]^"~*?:\\/]|&&|\|\|)')
 def lucene(query: str) -> str:
     toks = tokens(query) or re.findall(r"[a-z0-9]+", query.lower())
     return " ".join(_LUCENE.sub(r"\\\1", t) for t in toks) or "*:*"
+
+
+def lucene_ns(query: str, ns: str) -> str:
+    """lucene(query) restricted to one namespace inside Lucene (see Neo4jStore.fulltext_search)."""
+    q = lucene(query)
+    return f"+ns_tok:{ns_token(ns)}^0" + ("" if q == "*:*" else f" +text:({q})")
 
 
 class _Neo4jMixin:
@@ -147,8 +154,12 @@ class N4jHybrid(_Neo4jMixin, Retriever):
         return self._rs[where]
 
     def ranked(self, query, k, t_now=None, filters=None):
+        """Official library retriever. Its full-text leg is namespace-pre-filtered in Lucene (lucene_ns); its vector leg
+        (db.index.vector.queryNodes) cannot be filtered on Neo4j 5.26, so this baseline still widens top_k for the
+        namespace. Agents do not use it (they use n4j_hybrid_rrf / n4j_temporal / n4j_graphrag)."""
         w, p, _ = self._where(filters, t_now, v="node")
-        recs = self._hybrid(self._retriever(w), "Fact", k, query_text=lucene(query), query_vector=self._qv(query), query_params={"ns": self.ns, **p})
+        self.store.ensure_ns_tokens("Fact", self.ns)
+        recs = self._hybrid(self._retriever(w), "Fact", k, query_text=lucene_ns(query, self.ns), query_vector=self._qv(query), query_params={"ns": self.ns, **p})
         return [(rec["id"], rec["score"]) for rec in recs]
 
     def search(self, query, t_now, k=10, filters=None):
@@ -198,20 +209,46 @@ class N4jGraphRAG(_Neo4jMixin, GraphRAGRetriever):
         if not temporal:
             self.name = "n4j_graphrag_notemporal"
 
+    SEED_WHERE = "NOT coalesce(n.implicit, false) AND n.type <> 'keyframe'"
+
     def index(self, graph):
         Retriever.index(self, graph); self._bind(graph); self._index_predicates()
-        from neo4j_graphrag.retrievers import HybridCypherRetriever
-        self.seed_r = HybridCypherRetriever(
-            self.store.driver, ENTITY_VEC, ENTITY_FT,
-            "WITH node, score WHERE node.ns = $ns AND NOT coalesce(node.implicit, false) AND node.type <> 'keyframe' "
-            "RETURN node.id AS id, node.label AS label, node.aliases AS aliases, score, 2 * vector.similarity.cosine(node.embedding, $qv) - 1 AS dense",
-            neo4j_database=self.store.db)
+
+    def seed_candidates(self, query: str, q: List[float]) -> List[Dict]:
+        """Hybrid entity candidates, PRE-FILTERED to this namespace in both legs (#11): Neo4jStore.vector_search
+        (in-index SEARCH on Neo4j >= 2026.01, else an exact scan of the namespace) and Neo4jStore.fulltext_search (namespace
+        token inside Lucene). Fusion is neo4j-graphrag's 'naive' hybrid ranker (HybridCypherRetriever): each leg's
+        scores divided by that leg's maximum, union with the maximum per node, top n_cand; the vector leg's score is the
+        index score (1 + cos) / 2. Unlike the library query, the maxima and the cut are over this namespace's eligible
+        entities only. Rows: id, label, aliases, score (fused), dense (cosine)."""
+        k, ret = self.n_cand, "n.id AS id, n.label AS label, n.aliases AS aliases"
+        vrows = self.store.vector_search(ENTITY_VEC, "Entity", self.ns, q, k, where=self.SEED_WHERE, returns=ret)
+        frows = self.store.fulltext_search(ENTITY_FT, "Entity", self.ns, lucene(query), k, where=self.SEED_WHERE, returns=ret)
+        self.last_seed = {"vector": dict(getattr(self.store, "last_search", {}) or {})}
+        info, fused, dense = {}, {}, {}
+        vmax = max(((1 + r["cos"]) / 2 for r in vrows), default=0.0)
+        for r in vrows:
+            info[r["id"]] = r; dense[r["id"]] = float(r["cos"])
+            fused[r["id"]] = ((1 + r["cos"]) / 2) / vmax if vmax > 0 else 0.0
+        fmax = max((float(r["score"]) for r in frows), default=0.0)
+        for r in frows:
+            info.setdefault(r["id"], r)
+            fused[r["id"]] = max(fused.get(r["id"], 0.0), float(r["score"]) / fmax if fmax > 0 else 0.0)
+        missing = [i for i in fused if i not in dense]
+        if missing:
+            for r in self.store.run("MATCH (n:Entity {ns:$ns}) WHERE n.id IN $ids RETURN n.id AS id, "
+                                    "CASE WHEN n.embedding IS NULL THEN null ELSE 2 * vector.similarity.cosine(n.embedding, $qv) - 1 END AS dense",
+                                    ns=self.ns, ids=missing, qv=q):
+                dense[r["id"]] = float(r["dense"]) if r["dense"] is not None else 0.0
+        top = sorted(fused.items(), key=lambda x: (-x[1], x[0]))[:k]
+        self.last_seed["fulltext"] = dict(getattr(self.store, "last_search", {}) or {})
+        return [{"id": i, "label": info[i]["label"], "aliases": info[i]["aliases"], "score": s, "dense": dense.get(i, 0.0)} for i, s in top]
 
     def link(self, query: str, qv: np.ndarray) -> List[Tuple[str, float]]:
-        """Seeds: hybrid (vector + full-text) entity search in Neo4j, then the same fusion as the reference linker:
-        0.55 x hybrid score + 0.30 x dense cosine + exact name/alias mention bonus."""
+        """Seeds: pre-filtered hybrid (vector + full-text) entity search in Neo4j (seed_candidates), then the same fusion
+        as the reference linker: 0.55 x hybrid score + 0.30 x dense cosine + exact name/alias mention bonus."""
         q = [float(x) for x in qv]
-        recs = self._hybrid(self.seed_r, "Entity", self.n_cand, query_text=lucene(query), query_vector=q, query_params={"ns": self.ns, "qv": q})
+        recs = self.seed_candidates(query, q)
         ql = " " + " ".join(re.findall(r"[a-z0-9']+", query.lower())) + " "
         scores = {}
         for r in recs:

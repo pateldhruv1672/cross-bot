@@ -37,6 +37,17 @@ def _sha(s: str) -> str:
     return hashlib.sha1(s.encode()).hexdigest()
 
 
+def ns_token(ns: str) -> str:
+    """Single Lucene token identifying a namespace (lower-case alphanumerics, survives the standard analyzer intact).
+    Stored as `ns_tok` on every text-indexed :Fact / :Entity and indexed in the full-text indexes next to `text`, so a
+    full-text query is restricted to one namespace INSIDE Lucene (`+ns_tok:<tok>^0 +text:(...)`): the limit then counts
+    namespace hits only, and the ^0 boost keeps BM25 scores identical to a text-only query."""
+    return "ns" + hashlib.sha1(ns.encode()).hexdigest()[:24]
+
+
+FT_PROPS = ("text", "ns_tok")
+
+
 def _pt(p) -> Dict[str, float]:
     return {"x": float(p[0]), "y": float(p[1]), "z": float(p[2])}
 
@@ -103,17 +114,68 @@ class Neo4jStore:
             "CREATE INDEX crossbot_obs_stamp IF NOT EXISTS FOR (o:Observation) ON (o.ns, o.stamp)",
             "CREATE POINT INDEX crossbot_entity_pos IF NOT EXISTS FOR (e:Entity) ON (e.position)",
             "CREATE POINT INDEX crossbot_obs_pos IF NOT EXISTS FOR (o:Observation) ON (o.position)",
-            f"CREATE FULLTEXT INDEX {FACT_FT} IF NOT EXISTS FOR (f:Fact) ON EACH [f.text]",
-            f"CREATE FULLTEXT INDEX {ENTITY_FT} IF NOT EXISTS FOR (e:Entity) ON EACH [e.text]",
+            # full-text indexes carry the namespace token next to the text (namespace pre-filter inside Lucene, #11)
+            f"CREATE FULLTEXT INDEX {FACT_FT} IF NOT EXISTS FOR (f:Fact) ON EACH [f.text, f.ns_tok]",
+            f"CREATE FULLTEXT INDEX {ENTITY_FT} IF NOT EXISTS FOR (e:Entity) ON EACH [e.text, e.ns_tok]",
             # Neo4j >= 2026.01: `ns` is declared filterable so vector_search filters inside the index (SEARCH ... WHERE)
             self._vector_index_stmt(FACT_VEC, "Fact", "embedding", d),
             self._vector_index_stmt(ENTITY_VEC, "Entity", "embedding", d),
             f"CREATE VECTOR INDEX crossbot_keyframe_vec IF NOT EXISTS FOR (k:Keyframe) ON (k.caption_embedding) OPTIONS {{indexConfig: {{`vector.dimensions`: {d}, `vector.similarity_function`: 'cosine'}}}}",
         ]
+        self._migrate_fulltext()
         for q in stmts:
             self.run(q)
         self.run("CALL db.awaitIndexes(300)")
         self._schema_ok = True
+        self.backfill_ns_tokens()
+
+    def _migrate_fulltext(self):
+        """Schema migration (#11): a full-text index created before namespace tokens (ON [text] only) is dropped so
+        ensure_schema recreates it as ON [text, ns_tok]. Lucene re-indexes the label once; nothing else is touched."""
+        for name in (FACT_FT, ENTITY_FT):
+            rows = self.run("SHOW FULLTEXT INDEXES YIELD name, properties WHERE name = $n RETURN properties AS p", n=name)
+            if rows and sorted(rows[0]["p"] or []) != sorted(FT_PROPS):
+                self.run(f"DROP INDEX {name} IF EXISTS")
+        self.__dict__.pop("_tok_ok", None)
+
+    def _auto(self, cypher: str, **p):
+        """implicit (auto-commit) transaction, needed for CALL {...} IN TRANSACTIONS"""
+        with self.driver.session(database=self.db) as ss:
+            ss.run(cypher, **p).consume()
+
+    def backfill_ns_tokens(self, ns: Optional[str] = None) -> int:
+        """Set `ns_tok` on text-indexed nodes written without it (older code, bulk copies). Idempotent; returns how many
+        nodes were updated. ns=None: every namespace."""
+        done = 0
+        for lab in ("Fact", "Entity"):
+            if ns is None:
+                todo = [r["ns"] for r in self.run(f"MATCH (n:{lab}) WHERE n.text IS NOT NULL AND n.ns_tok IS NULL RETURN DISTINCT n.ns AS ns")]
+            else:
+                todo = [ns]
+            for x in todo:
+                c = self.run(f"MATCH (n:{lab} {{ns:$ns}}) WHERE n.text IS NOT NULL AND n.ns_tok IS NULL RETURN count(n) AS c", ns=x)[0]["c"]
+                if c:
+                    self._auto(f"MATCH (n:{lab} {{ns:$ns}}) WHERE n.text IS NOT NULL AND n.ns_tok IS NULL "
+                               "CALL (n) { SET n.ns_tok = $tok } IN TRANSACTIONS OF 5000 ROWS", ns=x, tok=ns_token(x))
+                    done += c
+        return done
+
+    def ensure_ns_tokens(self, label: str, ns: str):
+        """Cheap guard before a pre-filtered full-text query: nodes of `ns` without a token would be invisible to it,
+        so they are backfilled first (checked once per count_ttl_s per namespace)."""
+        cache = self.__dict__.setdefault("_tok_ok", {})
+        now = time.monotonic()
+        if now - cache.get((label, ns), -1e9) < self.count_ttl_s:
+            return
+        tok = ns_token(ns)
+        # missing token (older writers) or a token copied from another namespace (bulk copies keep properties)
+        c = self.run(f"MATCH (n:{label} {{ns:$ns}}) WHERE n.text IS NOT NULL AND (n.ns_tok IS NULL OR n.ns_tok <> $tok) RETURN count(n) AS c",
+                     ns=ns, tok=tok)[0]["c"]
+        if c:
+            self._auto(f"MATCH (n:{label} {{ns:$ns}}) WHERE n.text IS NOT NULL AND (n.ns_tok IS NULL OR n.ns_tok <> $tok) "
+                       "CALL (n) { SET n.ns_tok = $tok } IN TRANSACTIONS OF 5000 ROWS", ns=ns, tok=tok)
+            self.run("CALL db.awaitIndexes(300)")
+        cache[(label, ns)] = now
 
     def _vector_index_stmt(self, name: str, label: str, prop: str, dims: int, filterable: Tuple[str, ...] = ("ns",)) -> str:
         opts = f"OPTIONS {{indexConfig: {{`vector.dimensions`: {int(dims)}, `vector.similarity_function`: 'cosine'}}}}"
@@ -178,6 +240,7 @@ class Neo4jStore:
 
     def invalidate_counts(self):
         self.__dict__.pop("_counts", None)
+        self.__dict__.pop("_tok_ok", None)
 
     def _page_size(self, src: str, lim: int, p: Dict[str, Any]) -> int:
         return self.run(src + "RETURN count(*) AS c", lim=lim, **p)[0]["c"]
@@ -197,11 +260,11 @@ class Neo4jStore:
             return []
         auto = mode is None
         if mode is None:
-            if "ns" in self.vector_filterable(index):
-                mode = "search"
-            else:
-                lim0 = math.ceil(k * oversample * n_all / max(n_ns, 1))
-                mode = "exact" if n_ns <= self.exact_min or (n_ns <= self.exact_max and lim0 >= n_ns // 2) else "ann"
+            # Pre-filtered only (#11): in-index filtered ANN where the server supports it (Neo4j >= 2026.01 with `ns`
+            # declared filterable), else an exact scan of the namespace (MATCH on the ns index, cosine on its nodes).
+            # The ANN-then-post-filter path ('ann') is never chosen automatically any more; it remains an explicit
+            # opt-in for benchmarks.
+            mode = "search" if "ns" in self.vector_filterable(index) else "exact"
         if mode == "exact":
             rows = self.run(f"MATCH (n:{label}) WHERE n.ns = $ns AND n.{prop} IS NOT NULL{extra} "
                             f"WITH n, vector.similarity.cosine(n.{prop}, $v) AS s ORDER BY s DESC LIMIT $k "
@@ -279,21 +342,26 @@ class Neo4jStore:
 
     def fulltext_search(self, index: str, label: str, ns: str, query: str, k: int, oversample: int = 4, where: str = "",
                         params: Optional[Dict[str, Any]] = None, returns: str = "n.id AS id", cap: Optional[int] = None) -> List[Dict[str, Any]]:
-        """Top-k BM25 hits in namespace `ns`. The Lucene index spans all namespaces; the candidate limit is sized by the
-        namespace's share of the label and doubled while fewer than k survive and Lucene still returned a full page.
-        cap=None widens up to every text-indexed node of the label, so the result is complete (every matching node in
-        the namespace that passes `where` was ranked); an explicit cap can underfill, which last_search reports as
-        complete=False."""
+        """Top-k BM25 hits in namespace `ns`, PRE-FILTERED inside Lucene (#11): the query is
+        `+ns_tok:<token>^0 +text:(<query>)`, so the index ranks only this namespace's nodes (the ^0 boost leaves BM25
+        scores equal to a text-only query; IDF statistics are still those of the whole index, as before). `n.ns = $ns`
+        is re-checked on the rows as a guard against a stale token. Only the optional `where` (a MemoryFilter predicate)
+        is applied after Lucene; the page is then widened (doubled) while fewer than k pass and Lucene returned a full
+        page, up to every text node of the namespace, so the result is complete (last_search['complete']). An explicit
+        cap can underfill (complete=False). `query` is an escaped Lucene expression over the text field ('*:*' = all)."""
         assert label.isalnum() and index.replace("_", "").isalnum()
-        p = {**(params or {}), "ns": ns, "q": query, "k": int(k)}
+        self.ensure_ns_tokens(label, ns)
+        tok = ns_token(ns)
+        lq = f"+ns_tok:{tok}^0" + ("" if query.strip() in ("", "*:*") else f" +text:({query})")
+        p = {**(params or {}), "ns": ns, "q": lq, "k": int(k)}
         extra = f" AND ({where})" if where else ""
         n_ns, n_all = self.ns_counts(label, ns, "text")
         if n_ns == 0 or k <= 0:
-            self.last_search = {"mode": "empty", "n_ns": n_ns, "n_all": n_all, "lim": 0, "rounds": 0}
+            self.last_search = {"mode": "empty", "n_ns": n_ns, "n_all": n_all, "lim": 0, "rounds": 0, "complete": True}
             return []
         full = cap is None
-        cap = max(k, n_all) if full else cap
-        lim = min(cap, max(k, math.ceil(k * oversample * n_all / max(n_ns, 1))))
+        cap = max(k, n_ns) if full else cap
+        lim = min(cap, k * oversample if where else k)
         rounds = 0
         while True:
             rounds += 1
@@ -301,12 +369,12 @@ class Neo4jStore:
                             f"WITH collect({{n: n, score: score}}) AS page UNWIND page AS r WITH r.n AS n, r.score AS score, size(page) AS got "
                             f"WHERE n.ns = $ns{extra} RETURN {returns}, score, got ORDER BY score DESC LIMIT $k", lim=lim, **p)
             got = rows[0]["got"] if rows else self.run(f"CALL db.index.fulltext.queryNodes('{index}', $q, {{limit: $lim}}) YIELD node "
-                                                       "RETURN count(node) AS c", q=query, lim=lim)[0]["c"]
+                                                       "RETURN count(node) AS c", q=lq, lim=lim)[0]["c"]
             if len(rows) >= k or got < lim or lim >= cap:
                 break
             lim = min(cap, lim * 2)
-        complete = len(rows) >= k or got < lim or (full and lim >= n_all)
-        self.last_search = {"mode": "fulltext", "n_ns": n_ns, "n_all": n_all, "lim": lim, "rounds": rounds, "complete": complete}
+        complete = len(rows) >= k or got < lim or (full and lim >= n_ns)
+        self.last_search = {"mode": "fulltext-prefiltered", "n_ns": n_ns, "n_all": n_all, "lim": lim, "rounds": rounds, "complete": complete}
         return rows
 
     # ---------------- serialization ----------------
@@ -333,9 +401,9 @@ class Neo4jStore:
     # ---------------- entity / fact writes ----------------
     def upsert_entity(self, ns: str, e: Entity, text: str):
         lab = TYPE_LABELS.get(e.type)
-        q = ("MERGE (n:Entity {ns:$ns, id:$id}) ON CREATE SET n.seq = $seq SET n += $p"
+        q = ("MERGE (n:Entity {ns:$ns, id:$id}) ON CREATE SET n.seq = $seq SET n += $p, n.ns_tok = $nst"
              + (f" SET n:{lab}" if lab else ""))
-        self.run(q, ns=ns, id=e.id, p=self.entity_props(e, text), seq=time.time_ns())
+        self.run(q, ns=ns, id=e.id, p=self.entity_props(e, text), seq=time.time_ns(), nst=ns_token(ns))
 
     def assert_fact(self, ns: str, f: Fact, graph) -> Tuple[str, Optional[Fact], List[Tuple[str, float, str]]]:
         """One transaction: lock subject, read its open facts, apply decide_assert, write. Returns the decision."""
@@ -368,8 +436,8 @@ class Neo4jStore:
                        c=float(ext.confidence), ev=[str(e) for e in ext.evidence], cap=json.dumps(ext.capability_context, default=str))
                 return action, ext, closed
             text = graph.fact_text(f)
-            tx.run("MATCH (s:Entity {ns:$ns, id:$sid}) CREATE (x:Fact) SET x = $p, x.ns = $ns CREATE (x)-[:SUBJECT]->(s)",
-                   ns=ns, sid=f.subject, p=self.fact_props(f, text, obj_is_entity, time.time_ns()))
+            tx.run("MATCH (s:Entity {ns:$ns, id:$sid}) CREATE (x:Fact) SET x = $p, x.ns = $ns, x.ns_tok = $nst CREATE (x)-[:SUBJECT]->(s)",
+                   ns=ns, sid=f.subject, p=self.fact_props(f, text, obj_is_entity, time.time_ns()), nst=ns_token(ns))
             if obj_is_entity:
                 tx.run("MATCH (x:Fact {ns:$ns, id:$id}), (o:Entity {ns:$ns, id:$oid}) CREATE (x)-[:OBJECT]->(o)", ns=ns, id=f.id, oid=f.obj)
                 if f.predicate in REL_TYPES and f.valid_to is None:
@@ -392,7 +460,7 @@ class Neo4jStore:
         ents = list(graph.entities.values())
         erows = [{"p": {**self.entity_props(e, graph.entity_text(e)), "seq": i}} for i, e in enumerate(ents)]
         for i in range(0, len(erows), batch):
-            self.run("UNWIND $rows AS r CREATE (n:Entity) SET n = r.p, n.ns = $ns", rows=erows[i:i + batch], ns=ns)
+            self.run("UNWIND $rows AS r CREATE (n:Entity) SET n = r.p, n.ns = $ns, n.ns_tok = $nst", rows=erows[i:i + batch], ns=ns, nst=ns_token(ns))
         for t, lab in TYPE_LABELS.items():
             self.run(f"MATCH (n:Entity {{ns:$ns, type:$t}}) SET n:{lab}", ns=ns, t=t)
         subj = sorted({f.subject for f in graph.facts.values()} - set(graph.entities))
@@ -403,9 +471,9 @@ class Neo4jStore:
         facts = list(graph.facts.values())
         frows = [{"p": self.fact_props(f, graph.fact_text(f), f.id in obj_ent, len(ents) + i)} for i, f in enumerate(facts)]
         for i in range(0, len(frows), batch):
-            self.run("UNWIND $rows AS r MATCH (s:Entity {ns:$ns, id:r.p.subject}) CREATE (x:Fact) SET x = r.p, x.ns = $ns CREATE (x)-[:SUBJECT]->(s) "
+            self.run("UNWIND $rows AS r MATCH (s:Entity {ns:$ns, id:r.p.subject}) CREATE (x:Fact) SET x = r.p, x.ns = $ns, x.ns_tok = $nst CREATE (x)-[:SUBJECT]->(s) "
                      "WITH x, r WHERE r.p.obj_id IS NOT NULL MATCH (o:Entity {ns:$ns, id:r.p.obj_id}) CREATE (x)-[:OBJECT]->(o)",
-                     rows=frows[i:i + batch], ns=ns)
+                     rows=frows[i:i + batch], ns=ns, nst=ns_token(ns))
         for p, rt in REL_TYPES.items():
             rows = [{"s": f.subject, "o": f.obj, "id": f.id, "scope": f.scope, "body": f.body, "t": f.valid_from, "obs": f.observer}
                     for f in facts if f.predicate == p and f.valid_to is None and f.id in obj_ent]
