@@ -153,7 +153,7 @@ def test_memory_facts_shows_retrieved_facts():
 def test_memory_none_hides_all_memory():
     seen, h = capture(remaining_plan(SC["E8-D1"]["oracle_plan"]))
     r = run("E8-D1", "E8", "none", {"plan": h})
-    assert r["success"] and r["llm_calls"] == {"plan": 5}
+    assert r["success"] and r["llm_calls"] == {"plan": len(SC["E8-D1"]["oracle_plan"]) + 1}
     for p in seen:
         mem = p.split("Memory retrieved for this goal")[1].split("Shared task progress")[0]
         assert mem.strip().endswith("[]") and "sitting_at" not in p
@@ -237,3 +237,9 @@ def test_list_target_does_not_crash_the_agent():
     tr = PS.setup(SC["E8-D1"])
     a = RobotAgent(tr.manifests["g1"], None, tr.canvas, None, local=tr.agents["g1"].local)
     assert a.placement_refusal({"action": "place", "target": "tray", "args": {"target": ["table_a"]}}) is None
+
+
+def test_common_setup_makes_the_coffee_machine_known():
+    seen, h = capture(remaining_plan(SC["E7-D1"]["oracle_plan"]))
+    r = run("E7-D1", "E7", "every_step", {"plan": h})
+    assert r["success"] and "coffee_machine" in seen[0]

@@ -25,6 +25,7 @@ from ..tasks.executor import TaskRunner
 
 REPO = Path(__file__).resolve().parents[2]
 SCENARIOS = REPO / "docs" / "strategies" / "plan_scenarios.json"
+COMMON_SETUP = json.loads(SCENARIOS.read_text()).get("common_setup", []) if SCENARIOS.exists() else []
 CONDITIONS = {
     "E7": {"every_step": {"replan": "every_step", "memory_mode": "facts"},
            "progress": {"replan": "progress", "memory_mode": "facts"},
@@ -168,8 +169,10 @@ def make_llm(seed: int, settings: Optional[Dict[str, Any]] = None):
 
 
 # ---------------- one run ----------------
-def setup(scn: Dict[str, Any]) -> TaskRunner:
+def setup(scn: Dict[str, Any], common: Optional[List[Any]] = None) -> TaskRunner:
     tr = TaskRunner("coffee_lab", use_agentcanvas=False)
+    for op in (COMMON_SETUP if common is None else common):  # world completion applied before anyone observes (amendment 2)
+        apply_op(tr, op)
     for r in tr.agents:                                    # every robot reports what it sees first (shared memory)
         tr.agents[r].observe({})
     for op in scn.get("setup", []):
