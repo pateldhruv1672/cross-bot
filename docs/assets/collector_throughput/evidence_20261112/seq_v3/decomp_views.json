@@ -1,0 +1,118 @@
+{
+ "reset_tick": 240,
+ "reset_job": null,
+ "tables": {
+  "t1": {
+   "max_delta_pre_reset": 0.0,
+   "max_delta_post_reset": 0.0,
+   "raw_max_delta_post_reset_quat_sign_sensitive": 0.0,
+   "floor_repeat_max": 0.0,
+   "first_tick_delta_gt_floor": null,
+   "delta_at": {
+    "240": 0.0,
+    "241": 0.0,
+    "250": 0.0,
+    "300": 0.0,
+    "599": 0.0
+   },
+   "pass": true
+  },
+  "t2": {
+   "max_delta_pre_reset": 0.0,
+   "max_delta_post_reset": 0.0,
+   "raw_max_delta_post_reset_quat_sign_sensitive": 0.0,
+   "floor_repeat_max": 0.0,
+   "first_tick_delta_gt_floor": null,
+   "delta_at": {
+    "240": 0.0,
+    "241": 0.0,
+    "250": 0.0,
+    "300": 0.0,
+    "599": 0.0
+   },
+   "pass": true
+  },
+  "t3": {
+   "max_delta_pre_reset": 0.0,
+   "max_delta_post_reset": 0.0,
+   "raw_max_delta_post_reset_quat_sign_sensitive": 0.0,
+   "floor_repeat_max": 0.0,
+   "first_tick_delta_gt_floor": null,
+   "delta_at": {
+    "240": 0.0,
+    "241": 0.0,
+    "250": 0.0,
+    "300": 0.0,
+    "599": 0.0
+   },
+   "pass": true
+  },
+  "t4": {
+   "max_delta_pre_reset": 0.0,
+   "max_delta_post_reset": 0.0,
+   "raw_max_delta_post_reset_quat_sign_sensitive": 0.0,
+   "floor_repeat_max": 0.0,
+   "first_tick_delta_gt_floor": null,
+   "delta_at": {
+    "240": 0.0,
+    "241": 0.0,
+    "250": 0.0,
+    "300": 0.0,
+    "599": 0.0
+   },
+   "pass": true
+  },
+  "t5": {
+   "max_delta_pre_reset": 0.0,
+   "max_delta_post_reset": 0.0,
+   "raw_max_delta_post_reset_quat_sign_sensitive": 0.0,
+   "floor_repeat_max": 0.0,
+   "first_tick_delta_gt_floor": null,
+   "delta_at": {
+    "240": 0.0,
+    "241": 0.0,
+    "250": 0.0,
+    "300": 0.0,
+    "599": 0.0
+   },
+   "pass": true
+  },
+  "t6": {
+   "max_delta_pre_reset": 0.0,
+   "max_delta_post_reset": 0.0,
+   "raw_max_delta_post_reset_quat_sign_sensitive": 0.0,
+   "floor_repeat_max": 0.0,
+   "first_tick_delta_gt_floor": null,
+   "delta_at": {
+    "240": 0.0,
+    "241": 0.0,
+    "250": 0.0,
+    "300": 0.0,
+    "599": 0.0
+   },
+   "pass": true
+  },
+  "t7": {
+   "max_delta_pre_reset": 0.0,
+   "max_delta_post_reset": 0.0,
+   "raw_max_delta_post_reset_quat_sign_sensitive": 0.0,
+   "floor_repeat_max": 0.0,
+   "first_tick_delta_gt_floor": null,
+   "delta_at": {
+    "240": 0.0,
+    "241": 0.0,
+    "250": 0.0,
+    "300": 0.0,
+    "599": 0.0
+   },
+   "pass": true
+  }
+ },
+ "kit_errors": [
+  0,
+  0,
+  0
+ ],
+ "new_objects_valid": [],
+ "pass": true
+}

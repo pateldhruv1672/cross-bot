@@ -1,0 +1,154 @@
+{
+ "state_source": "lift_hold_full hold step 5 (left arm)",
+ "motion_executed": false,
+ "isaac": false,
+ "boxes": {
+  "d00864_open_cup": {
+   "dims": [
+    0.0801,
+    0.0801,
+    0.1052
+   ],
+   "auto_fit_spheres": 6,
+   "attach": {
+    "slots": 16,
+    "requested": 16,
+    "fitted": 9,
+    "retries": 0
+   },
+   "attach_s": 1.42,
+   "surface_coverage": 0.981,
+   "max_uncovered_gap_mm": 4.01,
+   "sphere_count_coverage_fit": 6,
+   "sphere_radii_mm": [
+    5.7,
+    23.0,
+    23.9,
+    31.1,
+    33.1,
+    68.3
+   ],
+   "plan_up_5cm_with_attach": {
+    "success": true,
+    "status": "None",
+    "attach": {
+     "slots": 16,
+     "requested": 16,
+     "fitted": 6,
+     "retries": 0
+    }
+   }
+  },
+  "d00864_lidded_cup": {
+   "dims": [
+    0.0862,
+    0.0862,
+    0.1164
+   ],
+   "auto_fit_spheres": 8,
+   "attach": {
+    "slots": 16,
+    "requested": 16,
+    "fitted": 8,
+    "retries": 0
+   },
+   "attach_s": 0.97,
+   "surface_coverage": 0.9902,
+   "max_uncovered_gap_mm": 3.65,
+   "sphere_count_coverage_fit": 6,
+   "sphere_radii_mm": [
+    5.8,
+    30.9,
+    32.8,
+    33.5,
+    34.8,
+    71.2
+   ],
+   "plan_up_5cm_with_attach": {
+    "success": true,
+    "status": "None",
+    "attach": {
+     "slots": 16,
+     "requested": 16,
+     "fitted": 6,
+     "retries": 0
+    }
+   }
+  },
+  "d00864_lid": {
+   "dims": [
+    0.0862,
+    0.0862,
+    0.023100000000000002
+   ],
+   "auto_fit_spheres": 9,
+   "attach": {
+    "slots": 16,
+    "requested": 16,
+    "fitted": 11,
+    "retries": 0
+   },
+   "attach_s": 1.4,
+   "surface_coverage": 0.9975,
+   "max_uncovered_gap_mm": 0.78,
+   "sphere_count_coverage_fit": 9,
+   "sphere_radii_mm": [
+    21.5,
+    22.2,
+    22.3,
+    22.9,
+    23.5,
+    24.1,
+    24.8,
+    25.0,
+    25.2
+   ],
+   "plan_up_5cm_with_attach": {
+    "success": true,
+    "status": "None",
+    "attach": {
+     "slots": 16,
+     "requested": 16,
+     "fitted": 9,
+     "retries": 0
+    }
+   }
+  },
+  "fallback_6x6x15": {
+   "dims": [
+    0.06,
+    0.06,
+    0.15
+   ],
+   "auto_fit_spheres": 33,
+   "attach": {
+    "slots": 16,
+    "requested": 16,
+    "fitted": 6,
+    "retries": 0
+   },
+   "attach_s": 1.39,
+   "surface_coverage": 0.996,
+   "max_uncovered_gap_mm": 2.15,
+   "sphere_count_coverage_fit": 6,
+   "sphere_radii_mm": [
+    5.8,
+    7.3,
+    9.3,
+    10.6,
+    54.6,
+    54.8
+   ],
+   "plan_up_5cm_with_attach": {
+    "success": true,
+    "status": "None",
+    "attach": {
+     "slots": 16,
+     "requested": 16,
+     "fitted": 6,
+     "retries": 0
+    }
+   }
+  }
+ }
+}

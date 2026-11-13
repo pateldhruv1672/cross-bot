@@ -1,0 +1,216 @@
+{
+ "version": 1,
+ "source": "tools/datagen/multitable_precheck.py --side right --port 18751 --n 40 --seed 2 -> docs/assets/multitable/layout_precheck_right_seed2.jsonl",
+ "requestedBy": "Dhruv 12:56 PT: coffee machine on the right side as well, arm roles reversed",
+ "candidates": 41,
+ "footprint_ok": 20,
+ "planner_feasible": 20,
+ "feasible_facing_range_deg": [
+  157.9,
+  201.9
+ ],
+ "rule": "as layouts_v1 (footprint + planner reach of all 6 buttons and the cup slot from HOME); machine mirrored to the east edge facing -x, so arm A (nearest the panel) = RIGHT arm and arm B = LEFT. Arm-B-side fixtures mirrored to the left: tray nominal x -> -x, lid staging regions mirrored (crossbot.datagen.multitable.MIRRORED_LID). The handover spot (0, 0.10) is symmetric.",
+ "selection": "R0 = mirror of the canonical pose; R1-R7 hand-picked from planner-feasible candidates to spread facing 157.9..201.9 deg (= -22.1..+21.9 about 180) and position x 0.626..0.72, y -0.096..+0.045",
+ "layouts": [
+  {
+   "id": "R0",
+   "side": "right",
+   "pose": [
+    0.72,
+    -0.036,
+    180.0
+   ],
+   "precheck": {
+    "footprint_ok": true,
+    "buttons_planned": [
+     "ground_coffee",
+     "hot_water_steam",
+     "one_cup",
+     "power",
+     "rinse",
+     "two_cups"
+    ],
+    "slot_planned_mix": [
+     0.8,
+     0.6
+    ],
+    "arm_a": "right"
+   }
+  },
+  {
+   "id": "R1",
+   "side": "right",
+   "pose": [
+    0.629,
+    -0.096,
+    157.9
+   ],
+   "precheck": {
+    "footprint_ok": true,
+    "buttons_planned": [
+     "ground_coffee",
+     "hot_water_steam",
+     "one_cup",
+     "power",
+     "rinse",
+     "two_cups"
+    ],
+    "slot_planned_mix": [
+     0.8,
+     0.6
+    ],
+    "arm_a": "right"
+   }
+  },
+  {
+   "id": "R2",
+   "side": "right",
+   "pose": [
+    0.64,
+    -0.043,
+    164.8
+   ],
+   "precheck": {
+    "footprint_ok": true,
+    "buttons_planned": [
+     "ground_coffee",
+     "hot_water_steam",
+     "one_cup",
+     "power",
+     "rinse",
+     "two_cups"
+    ],
+    "slot_planned_mix": [
+     0.8,
+     0.6
+    ],
+    "arm_a": "right"
+   }
+  },
+  {
+   "id": "R3",
+   "side": "right",
+   "pose": [
+    0.703,
+    -0.082,
+    172.3
+   ],
+   "precheck": {
+    "footprint_ok": true,
+    "buttons_planned": [
+     "ground_coffee",
+     "hot_water_steam",
+     "one_cup",
+     "power",
+     "rinse",
+     "two_cups"
+    ],
+    "slot_planned_mix": [
+     0.8,
+     0.6
+    ],
+    "arm_a": "right"
+   }
+  },
+  {
+   "id": "R4",
+   "side": "right",
+   "pose": [
+    0.696,
+    0.045,
+    185.7
+   ],
+   "precheck": {
+    "footprint_ok": true,
+    "buttons_planned": [
+     "ground_coffee",
+     "hot_water_steam",
+     "one_cup",
+     "power",
+     "rinse",
+     "two_cups"
+    ],
+    "slot_planned_mix": [
+     0.8,
+     0.6
+    ],
+    "arm_a": "right"
+   }
+  },
+  {
+   "id": "R5",
+   "side": "right",
+   "pose": [
+    0.683,
+    0.044,
+    193.8
+   ],
+   "precheck": {
+    "footprint_ok": true,
+    "buttons_planned": [
+     "ground_coffee",
+     "hot_water_steam",
+     "one_cup",
+     "power",
+     "rinse",
+     "two_cups"
+    ],
+    "slot_planned_mix": [
+     0.8,
+     0.6
+    ],
+    "arm_a": "right"
+   }
+  },
+  {
+   "id": "R6",
+   "side": "right",
+   "pose": [
+    0.665,
+    -0.025,
+    201.9
+   ],
+   "precheck": {
+    "footprint_ok": true,
+    "buttons_planned": [
+     "ground_coffee",
+     "hot_water_steam",
+     "one_cup",
+     "power",
+     "rinse",
+     "two_cups"
+    ],
+    "slot_planned_mix": [
+     0.8,
+     0.6
+    ],
+    "arm_a": "right"
+   }
+  },
+  {
+   "id": "R7",
+   "side": "right",
+   "pose": [
+    0.626,
+    -0.0,
+    175.3
+   ],
+   "precheck": {
+    "footprint_ok": true,
+    "buttons_planned": [
+     "ground_coffee",
+     "hot_water_steam",
+     "one_cup",
+     "power",
+     "rinse",
+     "two_cups"
+    ],
+    "slot_planned_mix": [
+     0.8,
+     0.6
+    ],
+    "arm_a": "right"
+   }
+  }
+ ]
+}

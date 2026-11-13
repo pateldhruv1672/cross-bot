@@ -47,12 +47,14 @@ tasks:
   # ---------------------------------------------------------------- cups (300): the serving chain
   cup_place:
     episodes: 300
-    objects: [paper_cup, ceramic_mug]
+    # 2026-11-12 (user): the pinned PalatialSim D00864 to-go cup replaces the procedural paper cup / mug (configs/assets/d00864.json).
+    # fill = USD fill variant at the start of the episode (quasi-static liquid payload; see the asset config).
+    objects: [d00864_cup]
     variants:
-      table_to_spout:       {weight: 0.27, arm: A, from: table, to: under_spout}
-      spout_to_handover:    {weight: 0.27, arm: A, from: under_spout, to: handover_spot}
-      handover_to_tray:     {weight: 0.33, arm: B, from: handover_spot, to: tray}
-      make_coffee:          {weight: 0.13, arm: A, from: table, to: handover_spot, chain: [to_spout, press_one_cup, wait_brew, to_handover]}
+      table_to_spout:       {weight: 0.27, arm: A, from: table, to: under_spout, fill: empty}
+      spout_to_handover:    {weight: 0.27, arm: A, from: under_spout, to: handover_spot, fill: full}
+      handover_to_tray:     {weight: 0.33, arm: B, from: handover_spot, to: tray, fill: full, lid: staged}   # arm B closes the lid first
+      make_coffee:          {weight: 0.13, arm: A, from: table, to: handover_spot, machine_state: {power: true}, fill: empty, lid: staged, chain: [to_spout, press_one_cup, wait_brew, to_handover]}
     instructions:
       table_to_spout: ["put the cup under the coffee spout", "place the {color} cup under the spout", "move the cup onto the drip tray", "set the {object} under the coffee machine"]
       spout_to_handover: ["take the cup from the machine and put it on the handover spot", "move the {color} cup from the spout to the middle of the table", "put the coffee on the handover spot"]
@@ -88,7 +90,7 @@ randomization:            # sampled per episode from the seed (crossbot/datagen/
   mat_xy_jitter_m: 0.06
   light_intensity_scale: [0.6, 1.4]
   light_yaw_deg: [-40, 40]
-  light_color_temp_k: [3500, 6500]
+  light_color_temp_k: [4200, 6500]   # lab LEDs are neutral; 3500 K renders the table orange (pilot_v0)
   table_texture: [maple, oak, walnut, white_laminate, grey_laminate]
   camera_jitter:                    # within calibration tolerance (hand-eye residuals ~3-5 mm, < 1 deg)
     wrist_pos_m: 0.003

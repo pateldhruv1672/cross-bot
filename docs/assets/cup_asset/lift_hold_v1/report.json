@@ -1,0 +1,491 @@
+[
+ {
+  "episode": "cup_place__make_coffee__0001__a0__lift_hold_empty",
+  "schema": "crossbot-episode/v1",
+  "task": "cup_place",
+  "variant": "make_coffee",
+  "index": 1,
+  "attempt": 0,
+  "steps": 202,
+  "frames_on_disk": 202,
+  "bytes": 332861491,
+  "outcome": "success",
+  "success": true,
+  "failure_mode": null,
+  "validate_episode": {
+   "ok": true,
+   "version": "v1",
+   "steps": 202,
+   "cameras": [
+    "left_wrist",
+    "right_wrist",
+    "bird_eye"
+   ],
+   "errors": [],
+   "warnings": []
+  },
+  "phases": [
+   {
+    "phase": "approach",
+    "first_step": 0,
+    "t_sim": 0.26666666666666666
+   },
+   {
+    "phase": "insert",
+    "first_step": 76,
+    "t_sim": 5.333333333333333
+   },
+   {
+    "phase": "close",
+    "first_step": 86,
+    "t_sim": 6.0
+   },
+   {
+    "phase": "lift",
+    "first_step": 101,
+    "t_sim": 7.0
+   },
+   {
+    "phase": "hold",
+    "first_step": 115,
+    "t_sim": 7.933333333333334
+   },
+   {
+    "phase": "lower",
+    "first_step": 160,
+    "t_sim": 10.933333333333334
+   },
+   {
+    "phase": "release",
+    "first_step": 171,
+    "t_sim": 11.666666666666666
+   },
+   {
+    "phase": "retreat",
+    "first_step": 180,
+    "t_sim": 12.266666666666667
+   },
+   {
+    "phase": "settle",
+    "first_step": 190,
+    "t_sim": 12.933333333333334
+   }
+  ],
+  "buttons": {
+   "power": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "one_cup": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "two_cups": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "hot_water_steam": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "rinse": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "ground_coffee": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   }
+  },
+  "target_source": "privileged",
+  "expert_type": "curobo_scripted",
+  "station": {
+   "setup_file": "C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\setup.json",
+   "setup_sha256": "5e38f19aa0d6e7c7",
+   "base_separation_m": 0.9,
+   "overrides": {}
+  },
+  "object": {
+   "start_pos": [
+    -0.2324,
+    0.0249,
+    0.9
+   ],
+   "end_pos": [
+    -0.2377,
+    0.0226,
+    0.9
+   ],
+   "max_tilt_deg": 3.94,
+   "end_tilt_deg": 0.0
+  },
+  "collector_result": {
+   "arm": "left",
+   "fill": "empty",
+   "payload_kg": 0.01605654235842779,
+   "ok": true,
+   "failure": null,
+   "rise_mm": 48.8,
+   "hold_s": 3.0,
+   "max_slip_in_grasp_mm": 0.02,
+   "slip_end_mm": [
+    -0.02,
+    -0.0,
+    0.0
+   ],
+   "tilt_at_lift_deg": 2.34,
+   "tilt_end_hold_deg": 2.34,
+   "grasp_z_above_base_mm": 75.1,
+   "grasp_yaw_deg": -123.1,
+   "replace_check": {
+    "ok": true,
+    "xy_err_m": 0.005779759063250246,
+    "z_err_m": 3.5762786843029915e-08,
+    "tilt_deg": 9.659346157805877e-06,
+    "tail_motion_m": 0.0,
+    "held": false,
+    "reason": null
+   },
+   "lower_planned": true,
+   "retreat_planned": true,
+   "episode": "cup_place__make_coffee__0001__a0",
+   "attempt": 0,
+   "sim_s": 13.72,
+   "wall_s": 80.6,
+   "frames": 205,
+   "recorded": true
+  }
+ },
+ {
+  "episode": "cup_place__make_coffee__0001__a0__lift_hold_full",
+  "schema": "crossbot-episode/v1",
+  "task": "cup_place",
+  "variant": "make_coffee",
+  "index": 1,
+  "attempt": 0,
+  "steps": 205,
+  "frames_on_disk": 205,
+  "bytes": 353112698,
+  "outcome": "success",
+  "success": true,
+  "failure_mode": null,
+  "validate_episode": {
+   "ok": true,
+   "version": "v1",
+   "steps": 205,
+   "cameras": [
+    "left_wrist",
+    "right_wrist",
+    "bird_eye"
+   ],
+   "errors": [],
+   "warnings": []
+  },
+  "phases": [
+   {
+    "phase": "approach",
+    "first_step": 0,
+    "t_sim": 0.26666666666666666
+   },
+   {
+    "phase": "insert",
+    "first_step": 81,
+    "t_sim": 5.666666666666667
+   },
+   {
+    "phase": "close",
+    "first_step": 92,
+    "t_sim": 6.4
+   },
+   {
+    "phase": "lift",
+    "first_step": 107,
+    "t_sim": 7.4
+   },
+   {
+    "phase": "hold",
+    "first_step": 120,
+    "t_sim": 8.266666666666667
+   },
+   {
+    "phase": "lower",
+    "first_step": 165,
+    "t_sim": 11.266666666666667
+   },
+   {
+    "phase": "release",
+    "first_step": 174,
+    "t_sim": 11.866666666666667
+   },
+   {
+    "phase": "retreat",
+    "first_step": 183,
+    "t_sim": 12.466666666666667
+   },
+   {
+    "phase": "settle",
+    "first_step": 193,
+    "t_sim": 13.133333333333333
+   }
+  ],
+  "buttons": {
+   "power": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "one_cup": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "two_cups": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "hot_water_steam": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "rinse": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "ground_coffee": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   }
+  },
+  "target_source": "privileged",
+  "expert_type": "curobo_scripted",
+  "station": {
+   "setup_file": "C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\setup.json",
+   "setup_sha256": "5e38f19aa0d6e7c7",
+   "base_separation_m": 0.9,
+   "overrides": {}
+  },
+  "object": {
+   "start_pos": [
+    -0.2324,
+    0.0249,
+    0.9
+   ],
+   "end_pos": [
+    -0.2381,
+    0.0246,
+    0.9
+   ],
+   "max_tilt_deg": 5.19,
+   "end_tilt_deg": 0.0
+  },
+  "collector_result": {
+   "arm": "left",
+   "fill": "full",
+   "payload_kg": 0.2682573075566413,
+   "ok": true,
+   "failure": null,
+   "rise_mm": 48.2,
+   "hold_s": 3.0,
+   "max_slip_in_grasp_mm": 0.35,
+   "slip_end_mm": [
+    -0.11,
+    -0.05,
+    0.01
+   ],
+   "tilt_at_lift_deg": 4.81,
+   "tilt_end_hold_deg": 4.76,
+   "grasp_z_above_base_mm": 75.1,
+   "grasp_yaw_deg": -143.1,
+   "replace_check": {
+    "ok": true,
+    "xy_err_m": 0.005764424957805781,
+    "z_err_m": 3.5762786843029915e-08,
+    "tilt_deg": 6.156649318400247e-05,
+    "tail_motion_m": 0.0,
+    "held": false,
+    "reason": null
+   },
+   "lower_planned": true,
+   "retreat_planned": true,
+   "episode": "cup_place__make_coffee__0001__a0",
+   "attempt": 0,
+   "sim_s": 13.92,
+   "wall_s": 74.2,
+   "frames": 208,
+   "recorded": true
+  }
+ },
+ {
+  "episode": "cup_place__make_coffee__0001__a0__lift_hold_half",
+  "schema": "crossbot-episode/v1",
+  "task": "cup_place",
+  "variant": "make_coffee",
+  "index": 1,
+  "attempt": 0,
+  "steps": 239,
+  "frames_on_disk": 239,
+  "bytes": 422518271,
+  "outcome": "success",
+  "success": true,
+  "failure_mode": null,
+  "validate_episode": {
+   "ok": true,
+   "version": "v1",
+   "steps": 239,
+   "cameras": [
+    "left_wrist",
+    "right_wrist",
+    "bird_eye"
+   ],
+   "errors": [],
+   "warnings": []
+  },
+  "phases": [
+   {
+    "phase": "approach",
+    "first_step": 0,
+    "t_sim": 0.26666666666666666
+   },
+   {
+    "phase": "insert",
+    "first_step": 106,
+    "t_sim": 7.333333333333333
+   },
+   {
+    "phase": "close",
+    "first_step": 121,
+    "t_sim": 8.333333333333334
+   },
+   {
+    "phase": "lift",
+    "first_step": 136,
+    "t_sim": 9.333333333333334
+   },
+   {
+    "phase": "hold",
+    "first_step": 150,
+    "t_sim": 10.266666666666667
+   },
+   {
+    "phase": "lower",
+    "first_step": 195,
+    "t_sim": 13.266666666666667
+   },
+   {
+    "phase": "release",
+    "first_step": 208,
+    "t_sim": 14.133333333333333
+   },
+   {
+    "phase": "retreat",
+    "first_step": 217,
+    "t_sim": 14.733333333333333
+   },
+   {
+    "phase": "settle",
+    "first_step": 227,
+    "t_sim": 15.4
+   }
+  ],
+  "buttons": {
+   "power": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "one_cup": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "two_cups": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "hot_water_steam": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "rinse": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "ground_coffee": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   }
+  },
+  "target_source": "privileged",
+  "expert_type": "curobo_scripted",
+  "station": {
+   "setup_file": "C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\setup.json",
+   "setup_sha256": "5e38f19aa0d6e7c7",
+   "base_separation_m": 0.9,
+   "overrides": {}
+  },
+  "object": {
+   "start_pos": [
+    -0.2324,
+    0.0249,
+    0.9
+   ],
+   "end_pos": [
+    -0.2338,
+    0.0244,
+    0.9
+   ],
+   "max_tilt_deg": 3.22,
+   "end_tilt_deg": 0.0
+  },
+  "collector_result": {
+   "arm": "left",
+   "fill": "half",
+   "payload_kg": 0.14215692511412742,
+   "ok": true,
+   "failure": null,
+   "rise_mm": 49.8,
+   "hold_s": 3.0,
+   "max_slip_in_grasp_mm": 0.01,
+   "slip_end_mm": [
+    -0.01,
+    0.0,
+    -0.0
+   ],
+   "tilt_at_lift_deg": 0.8,
+   "tilt_end_hold_deg": 0.8,
+   "grasp_z_above_base_mm": 75.1,
+   "grasp_yaw_deg": -143.1,
+   "replace_check": {
+    "ok": true,
+    "xy_err_m": 0.0015367771286445438,
+    "z_err_m": -2.384185793236071e-08,
+    "tilt_deg": 6.409560295679102e-05,
+    "tail_motion_m": 0.0,
+    "held": false,
+    "reason": null
+   },
+   "lower_planned": true,
+   "retreat_planned": true,
+   "episode": "cup_place__make_coffee__0001__a0",
+   "attempt": 0,
+   "sim_s": 16.13,
+   "wall_s": 86.8,
+   "frames": 242,
+   "recorded": true
+  }
+ }
+]

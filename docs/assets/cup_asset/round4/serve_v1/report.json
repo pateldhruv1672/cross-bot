@@ -1,0 +1,141 @@
+[
+ {
+  "episode": "cup_place__make_coffee__0001__a0",
+  "schema": "crossbot-episode/v1",
+  "task": "cup_place",
+  "variant": "make_coffee",
+  "index": 1,
+  "attempt": 0,
+  "steps": 194,
+  "frames_on_disk": 194,
+  "bytes": 346361040,
+  "outcome": "failure",
+  "success": false,
+  "failure_mode": "to_spout: plan slide in: None",
+  "validate_episode": {
+   "ok": true,
+   "version": "v1",
+   "steps": 194,
+   "cameras": [
+    "left_wrist",
+    "right_wrist",
+    "bird_eye"
+   ],
+   "errors": [],
+   "warnings": [
+    "step interval jitter: median 391 ms, max 1485 ms"
+   ]
+  },
+  "phases": [
+   {
+    "phase": "approach",
+    "first_step": 0,
+    "t_sim": 0.26666666666666666
+   },
+   {
+    "phase": "insert",
+    "first_step": 54,
+    "t_sim": 3.8666666666666667
+   },
+   {
+    "phase": "close",
+    "first_step": 63,
+    "t_sim": 4.466666666666667
+   },
+   {
+    "phase": "lift",
+    "first_step": 78,
+    "t_sim": 5.466666666666667
+   },
+   {
+    "phase": "carry",
+    "first_step": 94,
+    "t_sim": 6.533333333333333
+   }
+  ],
+  "buttons": {
+   "power": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "one_cup": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "two_cups": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "hot_water_steam": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "rinse": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "ground_coffee": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   }
+  },
+  "target_source": "privileged",
+  "expert_type": "curobo_scripted",
+  "station": {
+   "setup_file": "C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\setup.json",
+   "setup_sha256": "5e38f19aa0d6e7c7",
+   "base_separation_m": 0.9,
+   "overrides": {}
+  },
+  "object": {
+   "start_pos": [
+    -0.2324,
+    0.0249,
+    0.9
+   ],
+   "end_pos": [
+    -0.5408,
+    0.0346,
+    0.9633
+   ],
+   "max_tilt_deg": 178.76,
+   "end_tilt_deg": 2.3
+  },
+  "collector_result": {
+   "ok": false,
+   "failure": "to_spout: plan slide in: None",
+   "arm": "left",
+   "stages": [
+    {
+     "ok": false,
+     "failure": "plan slide in: None",
+     "arm": "left",
+     "mix": [
+      0.7,
+      0.71
+     ],
+     "stage": "to_spout"
+    }
+   ],
+   "chain": [
+    "to_spout",
+    "press_one_cup",
+    "wait_brew",
+    "to_handover"
+   ],
+   "then_tray": false,
+   "episode": "cup_place__make_coffee__0001__a0",
+   "attempt": 0,
+   "sim_s": 13.15,
+   "wall_s": 82.9,
+   "frames": 197,
+   "recorded": true
+  }
+ }
+]

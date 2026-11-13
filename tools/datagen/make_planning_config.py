@@ -3,7 +3,8 @@ configs/curobo/xarm7_gripper_planning.yml used by crossbot/datagen/curobo_servic
   * gripper drive locked nearly open (0.05 rad): planning uses the widest finger geometry (conservative); the gripper is
     commanded separately by the expert,
   * finger / knuckle links (+ attached_object) are the grasp-contact links cuRobo disables during approach and lift,
-  * attached_object link at link_tcp with 16 spheres for carried objects,
+  * attached_object link at link_tcp with 32 spheres for carried objects (the measured-profile D00864 model needs 30:
+    crossbot/datagen/held_spheres.LAYOUT_32, docs/datagen/COFFEE_FLOW_AND_CUP.md sections 8-9),
   * no robot-sphere buffer (it also inflates self-collision); world obstacles are inflated by 5 mm in the service
     (per-link fit gaps are <= 3 mm for 91-100 % of mesh samples, runs/curobo_check/coverage.json), xArm joint speed limit 179.9 deg/s scaled to 0.6 for demo-like motion.
 """
@@ -19,7 +20,8 @@ k["lock_joints"] = {"drive_joint": 0.05}      # just inside the [0, 0.85] limit:
 k["grasp_contact_link_names"] = contact
 k["extra_links"] = {"attached_object": {"parent_link_name": "link_tcp", "link_name": "attached_object", "joint_name": "attach_joint",
                                         "joint_type": "FIXED", "fixed_transform": [0, 0, 0, 1, 0, 0, 0]}}
-k["extra_collision_spheres"] = {"attached_object": 16}
+ATTACH_SLOTS = 32
+k["extra_collision_spheres"] = {"attached_object": ATTACH_SLOTS}
 if "attached_object" not in k["collision_link_names"]:
     k["collision_link_names"].append("attached_object")
 k["collision_sphere_buffer"] = 0.0          # a robot-sphere buffer also inflates self-collision: 6 mm made every IK solution infeasible; obstacles are inflated instead (curobo_service.PAD)

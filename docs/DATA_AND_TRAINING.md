@@ -4,6 +4,9 @@ Status checked against this repository on 2026-11-11. Diagrams: `docs/diagrams/d
 `finetune_pipeline.mmd` (Diagram 10), `architecture_full.mmd` (Diagram 11). Status: **done** = runs and was verified;
 **written** = code or weights exist but were not run end to end; **todo** = does not exist yet.
 
+
+> Datagen pilot evidence (contact sheets, reach study, what is superseded): [docs/datagen/EVIDENCE.md](datagen/EVIDENCE.md).
+
 ## Data generation (Diagram 9)
 
 | Stage | Status | Where | Next step |

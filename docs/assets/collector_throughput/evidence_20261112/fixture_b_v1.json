@@ -1,0 +1,59 @@
+{
+ "fixture_source": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_000/t0__press_button__power__8000__a0",
+ "fixture_rule": "rgb recorded; clean depth = recorded depth_mm (0 -> inf); right = forward warp by f*B/Z",
+ "steps": 24,
+ "rigs": [
+  "left_wrist",
+  "right_wrist",
+  "bird_eye"
+ ],
+ "seeds": {
+  "left_wrist": 1000,
+  "right_wrist": 1001,
+  "bird_eye": 1002
+ },
+ "alignment_backend": "c",
+ "queue": 3,
+ "equal": true,
+ "compare": {
+  "equal": true,
+  "steps": [
+   24,
+   24
+  ],
+  "frames": [
+   24,
+   24
+  ],
+  "arrays_compared": 216,
+  "array_sha256": "945e1aa44877a71eeba1244afd0aa61c2a5d262c3308cb71999e3a74e05f83ee",
+  "diffs": []
+ },
+ "timing": {
+  "sync": {
+   "total_s": 6.904,
+   "record_path_s": 1.489,
+   "async": null,
+   "writer": null
+  },
+  "async": {
+   "total_s": 6.878,
+   "record_path_s": 0.555,
+   "async": {
+    "rigs": 3,
+    "frames": 72,
+    "busy_s": 1.994,
+    "blocked_s": 0.55,
+    "max_inflight": 3,
+    "max_inflight_seen": 3
+   },
+   "writer": {
+    "steps": 24,
+    "blocked_s": 0.548,
+    "max_pending_seen": 4,
+    "max_pending": 3
+   }
+  }
+ },
+ "note": "record_path_s = time the scheduler thread spends in the record path (sync: full processing; async: fetch-free submit only)."
+}
