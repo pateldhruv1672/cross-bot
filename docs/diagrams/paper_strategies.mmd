@@ -28,7 +28,7 @@ flowchart LR
   S5["mask on vs off; zero-shot vs fine-tuned on flat-mount demos<br/><i>NOT STARTED</i>"]:::todo
   S6["persistent tracks vs stateless re-detection; containment<br/><i>RUN: synthetic + recorded Isaac/SAM3; hidden PRA +0.64; containment alone no benefit, false positives; motion model diagnostic only</i>"]:::part
   S7["shared memory: none / objects / objects + task ledger<br/><i>SYMBOLIC RUN: ledger continuation completes 30/110 vs main ledger 5/110; 40 escalate, 30 strand; zero repeats</i>"]:::part
-  S8["fixed allocation vs discussion with robot resumes vs peer negotiation<br/><i>PARTIAL: legacy fixed allocation, resumes, decentralized claim/lease; no discussion or negotiation</i>"]:::part
+  S8["fixed allocation vs discussion vs peer negotiation<br/><i>SYMBOLIC RUN:840runs; fixed weaker on dropout; negotiation delays stale evidence; no real-concurrency test</i>"]:::part
   S9["capability-filtered retrieval; per-body can/should labels<br/><i>PLAN-ONLY RUN: labels 0/33 violations vs main 5/30; filter alone 6/32 (gripper-count transfer bug)</i>"]:::part
   S10["replan every step vs progress-triggered vs completion detector<br/><i>PARTIAL: replan-every-step loop only; no progress trigger or completion detector</i>"]:::part
   S11["facts in prompt vs generated reference vs none<br/><i>NOT STARTED as a comparison (prompt development only, e2e branch)</i>"]:::todo
@@ -39,7 +39,7 @@ flowchart LR
   E2["E2 flat-mount transfer: task success<br/><i>NOT RUN</i>"]:::todo
   E3["E3 object memory: ID switches, position error, PRA<br/><i>RUN: synthetic50seeds x6scenarios +15recorded episodes; moving-object and stale-track weaknesses; no hardware</i>"]:::part
   E4["E4 cross-robot continuation: completion, repeated work<br/><i>SYMBOLIC RUN: S7 750 runs; continuation reduces stranded95 to30/110, no duplicate brews; DB/distributed eval not run</i>"]:::part
-  E5["E5 coordination: completion, conflicts<br/><i>NOT RUN (symbolic concurrency tests only)</i>"]:::todo
+  E5["E5 coordination: completion, conflicts<br/><i>SYMBOLIC RUN: nominal all100%; dropout claim0.62/0.55 vsfixed0.34; negotiation coffee14/30vsclaim26/30</i>"]:::part
   E6["E6 capability-aware sharing: capability violations<br/><i>SYNTHETIC PLAN CLASSIFICATION: 204 Qwen calls; 4 timeouts; labels help, filtering alone does not; no execution</i>"]:::part
   E7["E7 planner calls: success vs VLM cost<br/><i>NOT RUN</i>"]:::todo
   E8["E8 memory to policy: task success<br/><i>NOT RUN</i>"]:::todo
