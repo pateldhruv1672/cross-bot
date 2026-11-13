@@ -7,7 +7,9 @@ Flow (laptop, where the raw recordings are made):
   push    : upload only chunks the receiver does not already hold with the right hash (resumable), then ask the
             receiver to reassemble, verify the whole-tar hash and extract; a receipt is written on both sides
   prune   : delete a STAGED shard/chunks only after a verified receipt. Raw recordings are never deleted by this tool:
-            every name is a validated token and every delete/replace is resolve-and-contain checked (UnsafeStagingPath).
+            every name is a validated token (R1), every staged path is exactly <base>/<token>... with no symlink/junction in
+            its chain (R1, R3), files are created without following links (R2), and every delete is resolve-and-contain
+            checked (UnsafeStagingPath).
 Receiver side (Spark): `receive-status` / `receive-finish` use only the standard library.
 """
 from __future__ import annotations
@@ -18,25 +20,66 @@ from typing import Dict, Iterable, List, Optional
 CHUNK_MB_DEFAULT = 64
 LEDGER = "ledger.jsonl"
 
-# ------------------------------------------------------------------------------------------- path safety (B1)
-# Every name that becomes a path component (shard, variant, transfer name, chunk file) must be a plain token, and every
-# path is resolved (symlinks followed) and checked to lie strictly inside its staging/inbox base immediately before it
-# is deleted, replaced or moved. Raw recordings outside those bases can therefore never be touched by this tool.
+# ------------------------------------------------------------------------------------------- path safety (B1 + R1-R4)
+# Every name that becomes a path component (shard, variant, transfer name, chunk file) must be a plain token that means
+# the same thing on Linux and Windows (R1). Every staged path must be EXACTLY <base>/<token>[/<token>] after resolution,
+# with its basename preserved (R1), and neither the base, its ancestors nor the path may be a symlink/junction before
+# anything is deleted, replaced or written (R3). Files are created with O_CREAT|O_EXCL (+ O_NOFOLLOW where the OS has it)
+# after removing a regular file, so a pre-planted symlink is refused instead of followed (R2). Remote paths may not start
+# with '-' and only '~' or '~/...' are accepted as home forms (R4). Raw recordings are therefore never touched.
 _TOKEN = re.compile(r"[A-Za-z0-9._-]{1,128}")
 _REMOTE_PATH = re.compile(r"[A-Za-z0-9._/~+-]{1,512}")
 _HOST = re.compile(r"[A-Za-z0-9._@-]{1,253}")
+# Win32 reserved device names; Windows maps them (case-insensitively, with any extension, e.g. "nul.txt", "Com1.tar")
+# to devices in every directory. COM0/LPT0 and the superscript digits are reserved on current Windows too (the latter
+# cannot pass _TOKEN anyway).
+WINDOWS_RESERVED = frozenset({"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$"}
+                             | {f"COM{i}" for i in range(10)} | {f"LPT{i}" for i in range(10)})
+_REPARSE_POINT = 0x400   # stat.FILE_ATTRIBUTE_REPARSE_POINT (symlinks and junctions on Windows)
 
 
 class UnsafeStagingPath(ValueError):
-    """A shard/variant/name/path that could address anything outside the staging or inbox base."""
+    """A shard/variant/name/path that could address anything outside, or anything other than, its staging/inbox slot."""
 
 
 def safe_token(value, kind: str = "name") -> str:
-    """[A-Za-z0-9._-]+ only; never '', '.', '..' or a leading '-' (option injection)."""
+    """[A-Za-z0-9._-]{1,128}; never empty, '.', '..' or any all-dot name; no leading '-' (option injection); no trailing
+    '.' (Windows strips it, so 'a.' would alias 'a' and '...' the parent); no Windows device name with any extension or
+    case ('CON', 'nul.txt', 'Com1.tar')."""
     v = value if isinstance(value, str) else ""
-    if not _TOKEN.fullmatch(v) or v in (".", "..") or v.startswith("-"):
-        raise UnsafeStagingPath(f"unsafe {kind} {value!r}: allowed [A-Za-z0-9._-]+, not '.', '..', empty or leading '-'")
+    why = None
+    if not _TOKEN.fullmatch(v):
+        why = "allowed [A-Za-z0-9._-]{1,128}"
+    elif v.startswith("-"):
+        why = "leading '-'"
+    elif set(v) == {"."}:
+        why = "dot-only name"
+    elif v.endswith((".", " ")):
+        why = "trailing '.' or space (Windows strips it and aliases another name)"
+    elif v.split(".", 1)[0].rstrip(" ").upper() in WINDOWS_RESERVED:
+        why = "Windows reserved device name"
+    if why:
+        raise UnsafeStagingPath(f"unsafe {kind} {value!r}: {why}")
     return v
+
+
+def is_link(p) -> bool:
+    """Symlink, or on Windows any reparse point (symlink or junction). Missing paths are not links."""
+    try:
+        st = os.lstat(p)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    import stat as _stat
+    return _stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & _REPARSE_POINT)
+
+
+def no_links(path) -> Path:
+    """R3: refuse if `path` or any of its existing ancestors (absolute, not resolved) is a symlink or junction."""
+    p = Path(os.path.abspath(path))
+    for q in [p, *p.parents]:
+        if is_link(q):
+            raise UnsafeStagingPath(f"{q} is a symlink/junction (in the chain of {p}); use a real directory")
+    return p
 
 
 def contained(path, base) -> Path:
@@ -48,18 +91,63 @@ def contained(path, base) -> Path:
     return p
 
 
+def exact_path(base, *tokens, kinds=None) -> Path:
+    """<base>/<t1>/.../<tn> with every token validated, no link anywhere in the chain, and the resolved path exactly
+    resolved(base)/t1/.../tn: same depth and the same basenames (R1: catches '...', trailing dots, case aliases)."""
+    b = no_links(base); p = b
+    for i, t in enumerate(tokens):
+        safe_token(t, (kinds or [])[i] if kinds and i < len(kinds) else "name")
+        p = p / t
+    no_links(p)
+    rb, rp = b.resolve(), p.resolve()
+    want = rb.joinpath(*tokens)
+    if rp != want or rp.name != tokens[-1] or len(rp.parts) != len(rb.parts) + len(tokens):
+        raise UnsafeStagingPath(f"{p} resolves to {rp}, not exactly {want}")
+    return p
+
+
 def _rmtree_contained(path, base):
     p = Path(path)
-    if p.is_symlink():
-        raise UnsafeStagingPath(f"refusing to delete through symlink {p}")
+    no_links(base); no_links(p)                      # R3 + no deletion through a symlinked/junctioned target
     contained(p, base); shutil.rmtree(p)
 
 
 def _unlink_contained(path, base):
     p = Path(path)
-    if p.is_symlink():
-        raise UnsafeStagingPath(f"refusing to delete through symlink {p}")
+    no_links(base); no_links(p)
     contained(p, base); p.unlink()
+
+
+_CREATE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+
+
+def safe_create(path, base):
+    """R2: binary file object for a NEW file at `path` inside `base`. A pre-existing regular file is removed first; a
+    pre-existing symlink/junction (or one planted between removal and creation) is refused, never followed."""
+    p = Path(path)
+    no_links(base); no_links(p.parent)
+    if os.path.lexists(p):
+        if is_link(p):
+            raise UnsafeStagingPath(f"refusing to write through pre-planted symlink {p}")
+        contained(p, base); p.unlink()
+    contained(p, base)
+    try:
+        fd = os.open(p, _CREATE_FLAGS, 0o644)
+    except FileExistsError as e:                      # something re-appeared at p (e.g. a planted symlink): refuse
+        raise UnsafeStagingPath(f"{p} re-appeared before creation: {e}") from e
+    return os.fdopen(fd, "wb")
+
+
+def safe_append_text(path, base, text: str):
+    """R2 for the ledger: append without following a symlink (O_NOFOLLOW on POSIX; lstat check on Windows)."""
+    p = Path(path)
+    no_links(base); no_links(p.parent)
+    if is_link(p):
+        raise UnsafeStagingPath(f"refusing to append through symlink {p}")
+    contained(p, base)
+    fd = os.open(p, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o644)
+    with os.fdopen(fd, "ab") as f:
+        f.write(text.encode())
 
 
 def _chunk_name(name: str, file: str) -> str:
@@ -69,9 +157,12 @@ def _chunk_name(name: str, file: str) -> str:
 
 
 def remote_path_arg(p: str) -> str:
-    """Shell-quoted remote path; a leading ~ is expanded remotely via "$HOME" (quoting ~ would disable expansion)."""
-    if not _REMOTE_PATH.fullmatch(p or "") or ".." in Path(p).parts:
+    """Shell-quoted remote path. R4: no leading '-', no '..', and the only home forms are '~' and '~/...' (scp expands
+    '~user' but the quoted ssh form would not, so it is refused for both). A leading ~ becomes "$HOME"."""
+    if not _REMOTE_PATH.fullmatch(p or "") or ".." in Path(p).parts or p.startswith("-"):
         raise UnsafeStagingPath(f"unsafe remote path {p!r}")
+    if "~" in p and not (p == "~" or (p.startswith("~/") and "~" not in p[2:])):
+        raise UnsafeStagingPath(f"unsupported home form in remote path {p!r}: only '~' or '~/...'")
     if p == "~":
         return '"$HOME"'
     if p.startswith("~/"):
@@ -111,9 +202,8 @@ def _ledger(staging: Path) -> List[Dict]:
 
 
 def _append(staging: Path, rec: Dict):
-    staging.mkdir(parents=True, exist_ok=True)
-    with open(staging / LEDGER, "a") as f:
-        f.write(json.dumps({**rec, "t": time.time()}) + "\n")
+    no_links(staging); staging.mkdir(parents=True, exist_ok=True)
+    safe_append_text(staging / LEDGER, staging, json.dumps({**rec, "t": time.time()}) + "\n")
 
 
 def convert_batch(episodes: List[str], staging, shard_id: str, variants=("rgb", "rgbd"), budget_bytes: int = 50 << 30,
@@ -126,7 +216,8 @@ def convert_batch(episodes: List[str], staging, shard_id: str, variants=("rgb", 
     staging = Path(staging)
     safe_token(shard_id, "shard"); [safe_token(v, "variant") for v in variants]
     shards_base = staging / "shards"
-    roots = {v: shards_base / v / shard_id for v in variants}
+    # exact <staging>/shards/<variant>/<shard>, no link in the chain (R1, R3), checked before any work
+    roots = {v: exact_path(staging, "shards", v, shard_id, kinds=["dir", "variant", "shard"]) for v in variants}
     for v, root in roots.items():
         contained(root, shards_base)                       # before any work: refuse traversal and symlink escapes
         for e in episodes:                                  # a raw episode can never sit inside a shard that may be replaced
@@ -143,8 +234,8 @@ def convert_batch(episodes: List[str], staging, shard_id: str, variants=("rgb", 
         return {"status": "raw_verify_failed", "shard": shard_id, "details": [v for v in vers if not v["ok"]]}
     out = {"status": "converted", "shard": shard_id, "raw_bytes": raw, "variants": {}, "raw_verify": vers}
     for v in variants:
-        root = roots[v]
-        if root.exists() or root.is_symlink():
+        root = exact_path(staging, "shards", v, shard_id, kinds=["dir", "variant", "shard"])   # re-checked right before use
+        if os.path.lexists(root):
             _rmtree_contained(root, shards_base)   # only our own partial staging output, re-checked right before deletion
         t0 = time.time()
         info = export(episodes, root, (repo_ids or {}).get(v, f"local/{v}"), v, diagnostic=diagnostic, validate=validate, repo_dir=repo_dir)
@@ -159,9 +250,10 @@ def convert_batch(episodes: List[str], staging, shard_id: str, variants=("rgb", 
 def pack_shard(shard_root, outbox, name: str, chunk_mb: int = CHUNK_MB_DEFAULT) -> Dict:
     """Tar (no extra compression: AV1 video and zstd parquet are already compressed) and split into chunks."""
     safe_token(name, "name")
-    shard_root, outbox = Path(shard_root), Path(outbox); outbox.mkdir(parents=True, exist_ok=True)
-    tar_path = outbox / f"{name}.tar"
-    with tarfile.open(tar_path, "w") as tf:
+    shard_root, outbox = Path(shard_root), Path(outbox)
+    no_links(outbox); outbox.mkdir(parents=True, exist_ok=True)
+    tar_path = exact_path(outbox, f"{name}.tar")
+    with safe_create(tar_path, outbox) as fo, tarfile.open(fileobj=fo, mode="w") as tf:   # R2: never through a planted link
         tf.add(shard_root, arcname=name)
     tar_sha = sha256_file(tar_path); size = tar_path.stat().st_size
     chunks, csize = [], chunk_mb << 20
@@ -171,20 +263,22 @@ def pack_shard(shard_root, outbox, name: str, chunk_mb: int = CHUNK_MB_DEFAULT) 
             buf = f.read(csize)
             if not buf:
                 break
-            cp = outbox / f"{name}.tar.part{i:05d}"
-            cp.write_bytes(buf)
+            cp = exact_path(outbox, f"{name}.tar.part{i:05d}")
+            with safe_create(cp, outbox) as fo:
+                fo.write(buf)
             chunks.append({"file": cp.name, "bytes": len(buf), "sha256": hashlib.sha256(buf).hexdigest()})
             i += 1
     _unlink_contained(tar_path, outbox)
     man = {"name": name, "tar_bytes": size, "tar_sha256": tar_sha, "chunk_mb": chunk_mb, "chunks": chunks,
            "shard_files_sha256": {str(p.relative_to(shard_root)).replace("\\", "/"): sha256_file(p) for p in sorted(shard_root.rglob("*")) if p.is_file()}}
-    (outbox / f"{name}.manifest.json").write_text(json.dumps(man, indent=1))
+    with safe_create(exact_path(outbox, f"{name}.manifest.json"), outbox) as fo:
+        fo.write(json.dumps(man, indent=1).encode())
     return man
 
 
 # ------------------------------------------------------------------------------------------- receiver (stdlib only)
 def receive_status(inbox, name) -> Dict:
-    safe_token(name, "name"); d = Path(inbox) / name; contained(d, inbox)
+    d = exact_path(inbox, name); contained(d, inbox)
     have = {}
     if d.exists():
         for p in d.glob(f"{name}.tar.part*"):
@@ -194,7 +288,7 @@ def receive_status(inbox, name) -> Dict:
 
 
 def receive_finish(inbox, name) -> Dict:
-    safe_token(name, "name"); d = Path(inbox) / name; contained(d, inbox)
+    d = exact_path(inbox, name); contained(d, inbox)
     man = json.loads((d / f"{name}.manifest.json").read_text())
     res = {"name": name, "ok": False, "chunks": len(man["chunks"])}
     for c in man["chunks"]:                                  # manifest comes from the sender: validate before any I/O
@@ -203,16 +297,17 @@ def receive_finish(inbox, name) -> Dict:
         p = d / c["file"]
         if not p.exists() or sha256_file(p) != c["sha256"]:
             res["error"] = f"chunk {c['file']} missing or bad"; return res
-    tar_path = d / f"{name}.tar"
-    with open(tar_path, "wb") as out:
+    tar_path = exact_path(d, f"{name}.tar")
+    with safe_create(tar_path, d) as out:                    # R2: a planted inbox/<name>/<name>.tar link is refused
         for c in man["chunks"]:
             with open(d / c["file"], "rb") as f:
                 shutil.copyfileobj(f, out)
     if sha256_file(tar_path) != man["tar_sha256"]:
         _unlink_contained(tar_path, d); res["error"] = "tar sha256 mismatch"; return res
-    dest = d / "extracted"
-    if dest.exists() or dest.is_symlink():
+    dest = exact_path(d, "extracted")
+    if os.path.lexists(dest):
         _rmtree_contained(dest, d)
+    dest.mkdir()
     with tarfile.open(tar_path) as tf:
         tf.extractall(dest, filter="data") if hasattr(tarfile, "data_filter") else tf.extractall(dest)
     root = dest / name
@@ -229,7 +324,8 @@ def receive_finish(inbox, name) -> Dict:
     for c in man["chunks"]:
         _unlink_contained(d / c["file"], d)   # receiver-side transport copies only; the extracted shard is kept
     res.update(ok=True, root=str(root), files=len(man["shard_files_sha256"]), tar_sha256=man["tar_sha256"], at=time.time())
-    (d / "receipt.json").write_text(json.dumps(res, indent=1))
+    with safe_create(exact_path(d, "receipt.json"), d) as fo:
+        fo.write(json.dumps(res, indent=1).encode())
     return res
 
 
@@ -278,7 +374,8 @@ def push(outbox, name, host: str, inbox: str, remote_py: str, remote_tool: str, 
     rec = json.loads(fin.stdout) if fin.stdout.strip() else {"ok": False, "error": fin.stderr[-500:]}
     out = {"name": name, "status": "received" if rec.get("ok") else "finish_failed", "receipt": rec, "sent_bytes": sent,
            "skipped_chunks": skipped, "seconds": round(secs, 1), "MBps": round(sent / 1e6 / max(secs, 1e-3), 2)}
-    (outbox / f"{name}.push.json").write_text(json.dumps(out, indent=1))
+    with safe_create(exact_path(outbox, f"{name}.push.json"), outbox) as fo:
+        fo.write(json.dumps(out, indent=1).encode())
     return out
 
 
@@ -287,6 +384,11 @@ def prune_staged(outbox, staging, name, shard_root) -> Dict:
     safe_token(name, "name")
     outbox = Path(outbox); pj = outbox / f"{name}.push.json"
     shards_base = Path(staging) / "shards"
+    sr = Path(shard_root)                                   # must be exactly <staging>/shards/<variant>/<shard> (R1, R3)
+    shard_root = exact_path(staging, "shards", sr.parent.name, sr.name, kinds=["dir", "variant", "shard"])
+    if Path(os.path.abspath(sr)) != Path(os.path.abspath(shard_root)):
+        raise UnsafeStagingPath(f"{sr} is not {shard_root}")
+    no_links(outbox)
     contained(shard_root, shards_base)                      # refuse before reading anything
     if not pj.exists():
         return {"pruned": False, "reason": "no push record"}
@@ -298,7 +400,8 @@ def prune_staged(outbox, staging, name, shard_root) -> Dict:
         p = outbox / _chunk_name(name, c.get("file"))
         if p.exists():
             freed += p.stat().st_size; _unlink_contained(p, outbox)
-    if Path(shard_root).exists() or Path(shard_root).is_symlink():
+    shard_root = exact_path(staging, "shards", sr.parent.name, sr.name, kinds=["dir", "variant", "shard"])   # re-check
+    if os.path.lexists(shard_root):
         freed += dir_bytes(shard_root); _rmtree_contained(shard_root, shards_base)
     _append(Path(staging), {"event": "pruned_staging", "shard": name, "freed_bytes": freed, "tar_sha256": man["tar_sha256"]})
     return {"pruned": True, "freed_bytes": freed}
