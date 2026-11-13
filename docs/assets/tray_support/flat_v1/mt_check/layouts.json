@@ -1,0 +1,54 @@
+{
+ "version": 1,
+ "source": "tray flat_v1 check: L0 = original pose; LA20/RA160/RA180 as machine_pose_v1",
+ "layouts": [
+  {
+   "id": "L0",
+   "side": "left",
+   "pose": [
+    -0.72,
+    -0.036,
+    0.0
+   ],
+   "precheck": {
+    "note": "layouts_v1 L0"
+   }
+  },
+  {
+   "id": "LA20",
+   "side": "left",
+   "pose": [
+    -0.72,
+    -0.036,
+    20.0
+   ],
+   "precheck": {
+    "note": "machine_pose_v1"
+   }
+  },
+  {
+   "id": "RA180",
+   "side": "right",
+   "pose": [
+    0.72,
+    -0.036,
+    180.0
+   ],
+   "precheck": {
+    "note": "= R0"
+   }
+  },
+  {
+   "id": "RA160",
+   "side": "right",
+   "pose": [
+    0.72,
+    -0.036,
+    160.0
+   ],
+   "precheck": {
+    "note": "machine_pose_v1"
+   }
+  }
+ ]
+}
