@@ -33,6 +33,22 @@ def scaled_layout(layout: Dict, scale: float, keys=LAYOUT_LENGTH_KEYS) -> Dict:
     return {k: (v * float(scale) if k in keys else v) for k, v in layout.items()}
 
 
+# D00512 (candidate-unvalidated native cup): 30-sphere layout fitted to its MEASURED outer profile (tools/datagen/
+# fit_d00512_layout.py grid search): uncovered max 1.69 mm (D00864 LAYOUT_32: 2.46 mm), overshoot top 3.0 / bottom 4.0 /
+# radial 5.42 mm. LAYOUT_32 on D00512 would leave 3.26 mm uncovered (coverage loss), so it is not used for this cup.
+LAYOUT_D00512_30 = {"n_axis": 4, "z_lo": 0.026, "z_hi": 0.066, "n_ring": 16, "rho": 0.012, "ring_inset": 0.003, "ring_drop": 0.009,
+                    "n_ring_bottom": 10, "rho_bottom": 0.010, "ring_bottom_inset": 0.002, "ring_bottom_z": 0.006}
+
+
+def layout_for_asset(cfg: Dict, slots: int) -> Dict:
+    """Held-cup layout for this asset config and planner capacity (fails closed like layout_for_slots)."""
+    if cfg.get("id") == "D00512":
+        if slots < 30:
+            raise ValueError(f"planner has {slots} attach slots; the D00512 profile model needs 30")
+        return LAYOUT_D00512_30
+    return layout_for_slots(slots)
+
+
 def layout_for_slots(slots: int) -> Dict:
     """The densest profile layout that fits the planner's attached_object slots (fail closed below 16)."""
     n32 = LAYOUT_32["n_axis"] + LAYOUT_32["n_ring"] + LAYOUT_32["n_ring_bottom"]
@@ -43,8 +59,19 @@ def layout_for_slots(slots: int) -> Dict:
     raise ValueError(f"planner has {slots} attached-object slots; the held-cup model needs >= 16")
 
 
+def _profile_outer(cfg: Dict, z):
+    """Measured outer radius r(z) from a native asset's ray-cast profile (configs/assets/d00512.json interior.
+    profile_mm_z_inner_r_outer_r), closed at the base (bottom_d/2) and the brim (top_d/2); piecewise linear."""
+    c = cfg["cup"]; P = np.asarray(cfg["interior"]["profile_mm_z_inner_r_outer_r"], float)
+    zs = np.r_[0.0, P[:, 0] / 1000.0, c["h"]]; rs = np.r_[c["bottom_d"] / 2, P[:, 2] / 1000.0, c["top_d"] / 2]
+    return np.interp(np.asarray(z, float), zs, rs)
+
+
 def outer_radius(cfg: Dict, z):
-    c = cfg["cup"]; g = cfg.get("geometry_outer", {})
+    c = cfg["cup"]
+    if "cone_k" not in c and "profile_mm_z_inner_r_outer_r" in cfg.get("interior", {}):
+        return _profile_outer(cfg, z)
+    g = cfg.get("geometry_outer", {})
     k, b = c["cone_k"], c["cone_b"]; z0, z1 = c["sleeve_z_m"]; st = c["sleeve_thickness_m"]
     wall_top = g.get("wall_top_z_m", 0.0972); bead = c["top_d"] / 2
     z = np.asarray(z, float); r = k * z + b + np.where((z >= z0) & (z <= z1), st, 0.0)
@@ -53,7 +80,7 @@ def outer_radius(cfg: Dict, z):
 
 def cup_spheres(cfg: Dict, layout: Dict = LAYOUT) -> np.ndarray:
     """(N, 4) spheres [x, y, z, r] in the cup frame (axis at cfg interior axis_xy)."""
-    c = cfg["cup"]; h = c["h"]; bead = c["top_d"] / 2; ax = cfg["interior"]["axis_xy_m"]
+    c = cfg["cup"]; h = c["h"]; bead = c["top_d"] / 2; ax = cfg["interior"].get("axis_xy_m", [0.0, 0.0])
     zs = np.linspace(layout["z_lo"], layout["z_hi"], layout["n_axis"]); s = (layout["z_hi"] - layout["z_lo"]) / max(layout["n_axis"] - 1, 1)
     S = [(ax[0], ax[1], float(z), math.sqrt(float(outer_radius(cfg, z + s / 2)) ** 2 + (s / 2) ** 2)) for z in zs]
     rho = layout["rho"]; a = bead - rho + layout["ring_inset"]; zr = h - layout["ring_drop"]
@@ -68,7 +95,7 @@ def cup_spheres(cfg: Dict, layout: Dict = LAYOUT) -> np.ndarray:
 
 
 def surface_samples(cfg: Dict, nz: int = 141, na: int = 72) -> np.ndarray:
-    c = cfg["cup"]; h = c["h"]; ax = np.r_[cfg["interior"]["axis_xy_m"], 0.0]; P = []
+    c = cfg["cup"]; h = c["h"]; ax = np.r_[cfg["interior"].get("axis_xy_m", [0.0, 0.0]), 0.0]; P = []
     for z in np.linspace(0, h, nz):
         r = float(outer_radius(cfg, z)); P += [(r * math.cos(t), r * math.sin(t), z) for t in np.linspace(0, 2 * math.pi, na, endpoint=False)]
     r0 = float(outer_radius(cfg, 0.0))
@@ -82,7 +109,7 @@ def surface_samples(cfg: Dict, nz: int = 141, na: int = 72) -> np.ndarray:
 def cover_metrics(cfg: Dict, S: np.ndarray) -> Dict:
     """uncovered: how far surface points lie outside the sphere union; overshoot: how far spheres reach beyond the cup
     above the brim, below the base and radially (at the same height)."""
-    S = np.asarray(S, float); P = surface_samples(cfg); c = cfg["cup"]; h = c["h"]; ax = np.asarray(cfg["interior"]["axis_xy_m"])
+    S = np.asarray(S, float); P = surface_samples(cfg); c = cfg["cup"]; h = c["h"]; ax = np.asarray(cfg["interior"].get("axis_xy_m", [0.0, 0.0]))
     d = np.linalg.norm(P[:, None, :] - S[None, :, :3], axis=2) - S[None, :, 3]; out = np.maximum(d.min(1), 0.0)
     rad = 0.0
     for x, y, z, r in S:

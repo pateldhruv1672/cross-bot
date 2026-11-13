@@ -18,6 +18,10 @@ ap.add_argument("--fill", default="", help="asset cup fill variant override: emp
 ap.add_argument("--diagnostic", default="", help="lift_hold: side-grasp the cup, lift 50 mm, hold 3 s, put it back (no task success claim)")
 ap.add_argument("--lid-only", action="store_true", help="handover_to_tray with a staged lid: stop after the verified lid closure")
 ap.add_argument("--then-tray", action="store_true", help="make_coffee: append arm B handover spot -> tray (serving workflow) in the same episode")
+ap.add_argument("--cup-family", default="", help="swap every scene's target cup to this pinned asset family (d00512_cup: candidate-unvalidated)")
+ap.add_argument("--arm", default="", help="force the acting arm (left|right) for diagnostics")
+ap.add_argument("--hold-s", type=float, default=2.0, help="grasp_v1 diagnostic hold time")
+ap.add_argument("--contact-log", action="store_true", help="PhysX contact report on both arms' links and the cup: per-link contact pairs per phase")
 ap.add_argument("--open-cup", action="store_true", help="lid PARKED: remove the staged lid from every scene (composed make_coffee --then-tray runs the open-cup tray step)")
 ap.add_argument("--headless", action="store_true"); ap.add_argument("--max-attempts", type=int, default=3); ap.add_argument("--no-record", action="store_true")
 a, _ = ap.parse_known_args()
@@ -123,7 +127,9 @@ class Episode:
         self.ctl = {s: _make_ctl(p) for s, p in arms.items()}
         self.tgt = {s: (HOME.copy(), C.GRIPPER_OPEN) for s in self.ctl}
         self.k = 0; self.t0 = time.time(); self.track = []; self.grip_closed = []; self.events = []; self.phase = "start"
-        self.obj_path = f"{T.task_path}/{sc['objects'][0]['id']}" if sc["objects"] else None
+        _a0 = (sc["objects"][0].get("asset") or {}) if sc["objects"] else {}
+        # native candidate assets (D00512) carry their rigid body on a child prim: body poses must be read there
+        self.obj_path = (f"{T.task_path}/{sc['objects'][0]['id']}" + (f"/{_a0['body_subpath']}" if _a0.get("body_subpath") else "")) if sc["objects"] else None
         lid = next((o for o in sc["objects"] if o.get("role") == "lid"), None)
         self.lid = lid; self.lid_path = f"{T.task_path}/{lid['id']}" if lid else None
         self.lid_state = "staged" if lid else None; self.acting = None; self.serving = None; self.chain_stage = None
@@ -146,6 +152,8 @@ class Episode:
                 _MT_YIELD()       # the scheduler steps physics once for every table (and renders on record ticks)
             else:
                 SimulationManager.step(steps=1)
+                if CONTACT is not None:
+                    CONTACT.poll(self.phase)
             self.k += 1
             if self.tilt_guard.active and self.obj_path and self.k % 2 == 0:      # measured cup acceleration at 60 Hz
                 self.accel.update(self.k / PHYS_HZ, T.body_pose(self.obj_path)["pos"], self.phase)
@@ -538,7 +546,7 @@ def _held_model(o, pos, quat):
     box = W.object_box(o, name="carried"); box["pos"] = [float(pos[0]), float(pos[1]), float(pos[2]) + box["dims"][2] / 2]
     out = {"box": box}
     if (o.get("asset") or {}).get("part") == "cup":
-        out["spheres"] = HS.spheres_world(HS.cup_spheres(ACFG, HELD_LAYOUT), pos, quat)
+        out["spheres"] = HS.spheres_world(HS.cup_spheres(ACFG, HS.layout_for_asset(ACFG, HELD_SLOTS)), pos, quat)
     return out
 
 
@@ -596,7 +604,7 @@ def _other_held(ep, side):
     if not h_:
         return None
     if h_.get("kind") == "cup":
-        p = T.body_pose(ep.obj_path); return np.asarray(HS.spheres_world(HS.cup_spheres(ACFG, HELD_LAYOUT), p["pos"], p["quat"])).tolist()
+        p = T.body_pose(ep.obj_path); return np.asarray(HS.spheres_world(HS.cup_spheres(ACFG, HS.layout_for_asset(ACFG, HELD_SLOTS)), p["pos"], p["quat"])).tolist()
     if h_.get("kind") == "lid":
         p = T.body_pose(ep.lid_path); return np.asarray(HS.spheres_world(HS.lid_spheres(LID_FRAME_BASE, LID_SPHERE_LAYOUT), p["pos"], p["quat"])).tolist()
     raise ValueError(f"other arm holds an unmodelled object type {h_.get('kind')!r}: refusing to plan")
@@ -1345,8 +1353,136 @@ def run_lift_hold(ep, hold_s=3.0, lift=0.05):
     return out
 
 
+GV1_LIFT_M = 0.05
+GV1_RESET = {"xy_mm": 2.0, "tilt_deg": 1.0, "motion_mm_per_0p1s": 0.5}     # pre-registered reset validity (before any arm action)
+
+
+class ContactLog:
+    """PhysX contact report (omni.physx get_contact_report) on every rigid body under the given roots (both arms' links,
+    the cup body). Per phase: each contact pair with summed impulse, step count and max per-step impulse. Diagnostic only:
+    nothing is attached, welded or filtered."""
+    def __init__(self):
+        from omni.physx import get_physx_simulation_interface
+        self.si = get_physx_simulation_interface(); self.pairs = {}; self.enabled = []
+
+    def enable(self, stage, root):
+        from pxr import Usd, UsdPhysics, PhysxSchema
+        for p in Usd.PrimRange(stage.GetPrimAtPath(root)):
+            if p.HasAPI(UsdPhysics.RigidBodyAPI):
+                api = PhysxSchema.PhysxContactReportAPI.Apply(p); api.CreateThresholdAttr().Set(0.0); self.enabled.append(str(p.GetPath()))
+
+    def poll(self, phase):
+        from pxr import PhysicsSchemaTools
+        headers, data = self.si.get_contact_report()
+        for h in headers:
+            a0 = str(PhysicsSchemaTools.intToSdfPath(h.actor0)); a1 = str(PhysicsSchemaTools.intToSdfPath(h.actor1))
+            imp = 0.0
+            for i in range(h.contact_data_offset, h.contact_data_offset + h.num_contact_data):
+                v = data[i].impulse; imp += math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+            k = (phase, *sorted((a0, a1))); r = self.pairs.setdefault(k, {"steps": 0, "impulse_sum": 0.0, "max_step_impulse": 0.0})
+            r["steps"] += 1; r["impulse_sum"] += imp; r["max_step_impulse"] = max(r["max_step_impulse"], imp)
+
+    def classify(self, arms_paths, cup_path, acting):
+        """expected: acting-arm finger/knuckle <-> cup; cup <-> its support (non-arm, outside the hold); arm base links <->
+        non-arm static (mount). Everything else involving an arm link is UNEXPECTED (collision)."""
+        def arm_of(p):
+            for s, ap in arms_paths.items():
+                if p.startswith(ap + "/") or p == ap:
+                    return s
+            return None
+        def is_finger(p):
+            n = p.rsplit("/", 1)[-1].lower(); return any(t in n for t in ("finger", "knuckle", "pad"))
+        def is_base(p):
+            n = p.rsplit("/", 1)[-1].lower(); return n in ("link_base", "link0", "base_link", "base")
+        rows = []
+        for (phase, a0, a1), r in self.pairs.items():
+            s0, s1 = arm_of(a0), arm_of(a1); cup0, cup1 = a0 == cup_path, a1 == cup_path
+            if (cup0 and s1 == acting and is_finger(a1)) or (cup1 and s0 == acting and is_finger(a0)):
+                kind = "grasp"
+            elif (cup0 or cup1) and s0 is None and s1 is None:
+                kind = "cup_support" if phase != "hold" else "cup_support_during_hold"
+            elif (s0 and s1 is None and is_base(a0) and not cup1) or (s1 and s0 is None and is_base(a1) and not cup0):
+                kind = "mount"
+            elif s0 is None and s1 is None:
+                kind = "scene"
+            else:
+                kind = "UNEXPECTED"
+            rows.append(dict(r, phase=phase, a=a0, b=a1, kind=kind))
+        return rows
+
+
+CONTACT = None
+
+
+def run_grasp_v1(ep):
+    """V1 diagnostic (alternative cup, no machine task): validate the reset, side-grasp the cup on the flat table with the
+    tool axis radial from the acting arm's base, lift 50 mm, hold, set it back down (contact band), release, retreat.
+    Real collector checks throughout (plan_grasp, held model, other arm, other held object, contact band); no weld/attach."""
+    sc = ep.sc; o = sc["objects"][0]; side = sc["goal"].get("arm") or "left"; other = "right" if side == "left" else "left"
+    out = {"arm": side, "fill": (o.get("asset") or {}).get("fill"), "payload_kg": o.get("mass"), "asset": (o.get("asset") or {}).get("id")}
+    # reset validity, before any arm action
+    ep.phase = "reset_check"; p0 = T.body_pose(ep.obj_path); ep.step(int(0.4 * PHYS_HZ)); pa = T.body_pose(ep.obj_path)
+    ep.step(int(0.1 * PHYS_HZ)); p1 = T.body_pose(ep.obj_path)
+    drift = float(np.linalg.norm(np.asarray(p1["pos"][:2]) - np.asarray(o["pos"][:2]))) * 1000; tilt = success.tilt_deg(p1["quat"])
+    motion = float(np.linalg.norm(np.asarray(p1["pos"]) - np.asarray(pa["pos"]))) * 1000
+    out["reset"] = {"xy_drift_mm": round(drift, 3), "tilt_deg": round(tilt, 3), "motion_last_0p1s_mm": round(motion, 4), "z_mm": round(p1["pos"][2] * 1000, 2)}
+    if drift > GV1_RESET["xy_mm"] or tilt > GV1_RESET["tilt_deg"] or motion > GV1_RESET["motion_mm_per_0p1s"]:
+        out.update({"ok": False, "invalid_reset": True, "failure": f"invalid_reset {out['reset']}"}); return out
+    o = dict(o, pos=[float(v) for v in p1["pos"]])           # plan from the measured post-settle pose
+    osph = pl.spheres(side=other, q=ep.q(other).tolist())
+    v = np.asarray(o["pos"][:2]) - np.asarray(geo["arm_bases"][side], float); theta = math.atan2(v[1], v[0])
+    ep.phase = "grasp_plan"
+    cand, err = _side_pick(ep, side, o, theta, GV1_LIFT_M, osph, approach=0.08, spread=SIDE_PICK_SPREAD)
+    p_lift = T.body_pose(ep.obj_path); tcp0, _ = _tcp(ep, side)
+    if cand is None:
+        out.update({"ok": False, "stage": "grasp_lift", "failure": "grasp/lift: " + str(err), "rise_mm": round((p_lift["pos"][2] - o["pos"][2]) * 1000, 1)}); return out
+    ep.holding[side] = _holding(o); ep.tilt_guard.active = True
+    rel0 = np.asarray(p_lift["pos"]) - tcp0; tilt0 = success.tilt_deg(p_lift["quat"]); hold_s = float(a.hold_s)
+    ep.phase = "hold"; n = int(hold_s * PHYS_HZ); worst = 0.0; zmin = p_lift["pos"][2]
+    for i in range(0, n, SUB):
+        ep.step(SUB); p = T.body_pose(ep.obj_path); tc, _ = _tcp(ep, side)
+        worst = max(worst, float(np.linalg.norm((np.asarray(p["pos"]) - tc) - rel0))); zmin = min(zmin, p["pos"][2])
+    p_end = T.body_pose(ep.obj_path); tcp_e, _ = _tcp(ep, side); tilt_hold = success.tilt_deg(p_end["quat"])
+    gq = cand["quat"]; place = tcp_e - np.array([0.0, 0.0, GV1_LIFT_M - 0.003])
+    ep.phase = "lower"; obs_t = W.static_obstacles(geo) + W.fixture_obstacles(sc) + [W.object_box(x) for x in sc["objects"] if x["id"] != o["id"] and x.get("role") != "lid"]
+    r = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": place.tolist(), "quat": gq}], obstacles=obs_t, other_spheres=osph,
+                          attach=held_on(ep, o, obs_t, o["pos"][:2], o["pos"][2]), other_held=_other_held(ep, side))
+    if r.get("success"):
+        held_follow(ep, side, r["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
+    ep.phase = "release"; ep.tilt_guard.active = False; ep.holding[side] = None; ep.grip(side, C.GRIPPER_OPEN, 0.6)
+    tcp, _ = _tcp(ep, side); dt = _tool_axis(cand)
+    ep.phase = "retreat"
+    r2 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - 0.10 * dt).tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph,
+                           disable_contact=False, check_gripper=True)
+    if r2.get("success"):
+        ep.follow(side, r2["traj"], C.GRIPPER_OPEN)
+    ep.phase = "settle"; ep.step(int(0.8 * PHYS_HZ))
+    p_fin = T.body_pose(ep.obj_path)
+    s = cfg["tasks"]["cup_place"]["success"]
+    chk = success.placed(ep.track[-12:], o["pos"][:2], o["pos"][2], 0.025, 5.0, s["stable_s"], ep.grip_closed[-12:], REC_HZ) if ep.track else {"ok": None}
+    rise = p_lift["pos"][2] - o["pos"][2]; held_above_mm = (zmin - o["pos"][2]) * 1000
+    crit = [(f"rise {rise*1000:.1f} mm < 45", rise < 0.9 * GV1_LIFT_M), (f"slip {worst*1000:.2f} mm > 3", worst > 0.003),
+            (f"hold tilt {tilt_hold:.1f} deg > 5", tilt_hold > 5.0), (f"cup sank to {held_above_mm:.1f} mm above start during hold", held_above_mm < 0.9 * GV1_LIFT_M * 1000),
+            ("set-down not planned", not r.get("success")), ("re-place: " + str(chk.get("reason")), chk.get("ok") is False)]
+    ok = not any(bad for _, bad in crit)
+    out.update({"ok": bool(ok), "failure": None if ok else ", ".join(x for x, bad in crit if bad), "rise_mm": round(rise * 1000, 1), "hold_s": hold_s,
+                "max_slip_in_grasp_mm": round(worst * 1000, 2), "tilt_at_lift_deg": round(tilt0, 2), "tilt_end_hold_deg": round(tilt_hold, 2),
+                "min_height_during_hold_mm": round(held_above_mm, 1), "tcp_minus_cup_at_lift_mm": [round(float(x) * 1000, 2) for x in rel0],
+                "grasp_z_above_base_mm": round((cand["pos"][2] - o["pos"][2]) * 1000, 1), "grasp_yaw_deg": round(math.degrees(cand["yaw"]), 1),
+                "lower_planned": bool(r.get("success")), "retreat_planned": bool(r2.get("success")), "replace_check": chk,
+                "final_pose": {"xy_err_mm": round(float(np.linalg.norm(np.asarray(p_fin["pos"][:2]) - np.asarray(o["pos"][:2]))) * 1000, 2),
+                               "tilt_deg": round(success.tilt_deg(p_fin["quat"]), 2)}})
+    return out
+
+
 def run_expert(ep):
     v = ep.job.variant; task = ep.job.task
+    if a.diagnostic == "grasp_v1":
+        return run_grasp_v1(ep)
+    if a.diagnostic == "contact_smoke":       # setup check, no arm motion: reset validity + contact report readout
+        sc = ep.sc; o = sc["objects"][0]; ep.phase = "reset_check"; ep.step(int(0.5 * PHYS_HZ)); p1 = T.body_pose(ep.obj_path)
+        return {"ok": True, "no_arm_motion": True, "cup_pose": p1, "xy_drift_mm": round(float(np.linalg.norm(np.asarray(p1["pos"][:2]) - np.asarray(o["pos"][:2]))) * 1000, 3),
+                "tilt_deg": round(success.tilt_deg(p1["quat"]), 3)}
     if a.diagnostic == "lift_hold":
         return run_lift_hold(ep)
     if task == "cup_place_open" and v == "handover_to_tray_open":
@@ -1382,7 +1518,8 @@ def episode_meta(j, att, sc):
             "task": j.task, "variant": j.variant, "index": j.index, "attempt": att, "split": j.split, "seed": j.seed,
             "instruction": sc["instruction"], "scene": sc, "expert": "curobo-0.9.0 plan_grasp/plan_pose/plan_waypoints",
             "physics_hz": PHYS_HZ, "machine_pose": geo["machine"], "machine_override": geo.get("machine_override", False), "station": randomize.setup_fingerprint(), "render_lag_frames": "unmeasured (explicit render after each physics step at record time)",
-            "physics_backend": _physics_backend(), "machine_asset_fixes_single": globals().get("SINGLE_ASSET_FIXES"), "cup_reliability": {"under_spout_spawn": randomize.UNDER_SPOUT_SPAWN_VERSION, "tray_collision_model": "floor+rims v2",
+            "physics_backend": _physics_backend(), "cup_family_override": sc.get("cup_family_override"), "arm_override": sc.get("arm_override"),
+            "asset_status": ((sc["objects"][0].get("asset") or {}).get("status") if sc["objects"] else None), "machine_asset_fixes_single": globals().get("SINGLE_ASSET_FIXES"), "cup_reliability": {"under_spout_spawn": randomize.UNDER_SPOUT_SPAWN_VERSION, "tray_collision_model": "floor+rims v2",
                                                                        "grasp_yaw_search": "v1 (slot-yaw first, re-yawed second)"},
             "target_source": "privileged", "collision_world_source": "authored_mesh_boxes", "expert_type": "curobo_scripted",
             "excluded_from_training": True, "purpose": "pilot (privileged scripted expert; not a deployment input)"}
@@ -1418,6 +1555,16 @@ def _main():
                 sc = S.sample(j)
             if "error" in sc:
                 summary.append({"episode": j.name, "ok": False, "failure": "sampler: " + sc["error"], "recorded": False}); continue
+            if a.cup_family:
+                from crossbot.datagen import objects as OBJ
+                for o_ in sc["objects"]:
+                    if o_.get("role") == "target" and (o_.get("asset") or {}).get("part") == "cup":
+                        OBJ.set_family(o_, a.cup_family, a.fill or None)
+                sc["cup_family_override"] = a.cup_family
+            if a.arm:
+                sc["goal"]["arm"] = a.arm; sc["arm_override"] = a.arm
+            if sc["objects"] and (sc["objects"][0].get("asset") or {}).get("id"):
+                globals()["ACFG"] = _asset_config(sc["objects"][0]["asset"]["id"])     # held model / spill limits follow the episode's cup
             if a.open_cup:      # lid parked (Dhruv 14:39 PT): no staged lid in the scene
                 sc["objects"] = [o_ for o_ in sc["objects"] if o_.get("role") != "lid"]; sc.pop("lid", None); sc["open_cup"] = True
             if j.variant == "make_coffee" and sc["objects"] and (sc["objects"][0].get("asset") or {}).get("part") == "cup" and not a.fill:
@@ -1438,11 +1585,19 @@ def _main():
                 summary.append({"episode": j.name, "ok": False, "failure": "invalid_reset: spawn_height " + str(shr.get("reason")), "invalid_reset": True,
                                 "recorded": False, "spawn_height": shr}); continue
             T.reset(sc, {n: rg.path for n, rg in rigs.items()}, rig_nominal)
+            if a.contact_log:       # reset rebuilt the objects: (re)apply the contact report before play; arms once
+                globals()["CONTACT"] = ContactLog()
+                for _ap in arms.values():
+                    CONTACT.enable(stage, _ap)
+                _tgt = sc["objects"][0] if sc["objects"] else None
+                if _tgt:
+                    _ab = (_tgt.get("asset") or {}).get("body_subpath")
+                    CONTACT.enable(stage, f"{T.task_path}/{_tgt['id']}" + (f"/{_ab}" if _ab else ""))
             tl.play(); app.update(); app.update()
             meta = episode_meta(j, att, sc)
             if sc.get("spawn_height") is not None:
                 meta["spawn_height"] = sc["spawn_height"]
-            ep_name = j.name + (f"__{a.diagnostic}" if a.diagnostic else "") + (f"_{a.fill}" if a.fill else "") + ("__open" if a.open_cup else "")
+            ep_name = j.name + (f"__{a.diagnostic}" if a.diagnostic else "") + (f"_{a.fill}" if a.fill else "") + ("__open" if a.open_cup else "") + (f"_{a.arm}" if a.arm else "") + (f"_{a.cup_family}" if a.cup_family else "")
             w = None if a.no_record else EpisodeWriter(str(OUT), ep_name, meta)
             ep = Episode(j, sc, w)
             for s in ep.ctl:      # start at home without a 4 s settle: write joint state + targets, then settle 0.25 s
@@ -1462,6 +1617,11 @@ def _main():
                 res = {"ok": False, "failure": "exception: " + repr(e), "trace": traceback.format_exc()[-1500:]}
             res.update({"episode": j.name, "attempt": att, "sim_s": round(ep.k / PHYS_HZ, 2), "wall_s": round(time.time() - t0, 1), "frames": len(ep.track), "recorded": w is not None})
             res["held_cup_accel"] = ep.accel.summary()        # spill proxy valid only if the measured peak stays within its budget
+            if CONTACT is not None:
+                _rows = CONTACT.classify(arms, ep.obj_path, sc["goal"].get("arm") or "left")
+                res["contacts"] = _rows; res["contact_report_bodies"] = len(CONTACT.enabled)
+                res["unexpected_contacts"] = [r_ for r_ in _rows if r_["kind"] == "UNEXPECTED"]
+                res["cup_support_during_hold"] = [r_ for r_ in _rows if r_["kind"] == "cup_support_during_hold"]
             if w is not None:
                 extra_man = {"serving": ep.serving} if ep.lid_path else None
                 if ep.lid_path and ep.serving is None:     # lid stage not reached or failed before release: explicit failure record
@@ -1470,9 +1630,15 @@ def _main():
                               extra_manifest=extra_man)
                 res["bytes"] = man["total_bytes"]
             print("EPISODE", json.dumps(res, default=str)[:1500], flush=True); summary.append(res)
+            if a.diagnostic in ("grasp_v1", "contact_smoke"):
+                (OUT / f"episode_{ep_name}.json").write_text(json.dumps(res, indent=1, default=str))
+                if res.get("unexpected_contacts") or "TrackingError" in str(res.get("failure")):
+                    globals()["STOP_GRID_FLAG"] = True; print("GRID_STOP", json.dumps({"episode": j.name, "reason": "collision/TrackingError"}), flush=True)
             if res["ok"]:
                 break
-    (OUT / f"summary_{a.task}_{a.variant.replace(',', '+')}_{a.indices}{'_' + a.diagnostic if a.diagnostic else ''}{'_' + a.fill if a.fill else ''}.json").write_text(json.dumps(summary, indent=1, default=str))
+        if a.diagnostic in ("grasp_v1", "contact_smoke") and globals().get("STOP_GRID_FLAG"):
+            break
+    (OUT / f"summary_{a.task}_{a.variant.replace(',', '+')}_{a.indices}{'_' + a.diagnostic if a.diagnostic else ''}{'_' + a.fill if a.fill else ''}{'_' + a.arm if a.arm else ''}{'_' + a.cup_family if a.cup_family else ''}.json").write_text(json.dumps(summary, indent=1, default=str))
     print("COLLECT_DONE", json.dumps({"attempts": len(summary), "ok": sum(1 for s in summary if s.get("ok"))}), flush=True)
     tl.stop(); app.close() if False else os._exit(0)
 

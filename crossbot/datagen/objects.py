@@ -136,7 +136,8 @@ def grasp_spec(kind: str, dims: Dict[str, float], cfg: Dict = None) -> Dict[str,
     return {"width": w, "z": max(0.025, min(0.06, 0.6 * dims["z"])), "approach": "top", "axis_yaw_deg": axis, "axis_yaw_free": 0.0}
 
 
-ASSET_FAMILIES = {"d00864_cup": ("D00864", "cup"), "d00864_lid": ("D00864", "lid")}
+ASSET_FAMILIES = {"d00864_cup": ("D00864", "cup"), "d00864_lid": ("D00864", "lid"),
+                  "d00512_cup": ("D00512", "cup")}     # D00512: candidate-unvalidated native asset (cup alternatives), never pooled with D00864
 
 
 def asset_block(family: str, fill: str = "empty", scale: float = 1.0) -> Dict:
@@ -144,6 +145,17 @@ def asset_block(family: str, fill: str = "empty", scale: float = 1.0) -> Dict:
     size variant + derived-file sha256 for scaled variants)."""
     aid, part = ASSET_FAMILIES[family]; cfg = asset_config(aid, scale)
     from pathlib import Path
+    if "derived" not in cfg:          # NATIVE asset (D00512): referenced as-is; rigid body is a child prim; fill = payload on it
+        usd = str(Path(cfg["cache_dir"]) / aid / "simready_usd" / f"{aid}.usd").replace("\\", "/")
+        b = {"id": aid, "revision": cfg["revision"], "part": part, "usd": usd, "license": cfg["license"], "attribution": cfg["attribution"],
+             "source_usd_sha256": cfg["source_usd_sha256"], "derive_tool": None, "native": True,
+             "body_subpath": str(cfg["collider_rigid_body_prim"]).split(" ")[0], "fill_authoring": "mass_api_on_rigid_body",
+             "status": cfg.get("status"), "scale": 1.0, "asset_config": cfg["config_file"], "frame_base_z": float(cfg.get("base_z_m", 0.0))}
+        fv = cfg["fill_variants"]["empty" if fill == "dynamic" else fill]
+        b.update({"fill": fill, "fillFraction": fv["fillFraction"], "liquid_volume_ml": fv["volume_ml"], "liquid_level_z_m": fv["level_z_m"],
+                  "headspace_below_brim_m": fv["headspace_below_brim_m"], "payload_mass_kg": fv["payload_mass_kg"], "payload_com_m": fv["payload_com_m"],
+                  "principal_inertia": fv["principal_inertia"], "principal_axes_wxyz": fv["principal_axes_wxyz"], "liquid_model": cfg["liquid_model"]})
+        return b
     usd = str(Path(cfg["cache_dir"]) / cfg["derived"][part]).replace("\\", "/")
     b = {"id": aid, "revision": cfg["revision"], "part": part, "usd": usd, "license": cfg["license"], "attribution": cfg["attribution"],
          "source_usd_sha256": cfg["source_usd_sha256"], "derive_tool": cfg["derived"]["tool"],
@@ -168,6 +180,18 @@ def asset_block(family: str, fill: str = "empty", scale: float = 1.0) -> Dict:
 def set_fill(o: Dict, fill: str) -> Dict:
     """Switch an asset cup's fill variant (scene dict); mass follows the variant's payload. Keeps the size variant."""
     o["asset"] = asset_block(o["family"], fill, (o.get("asset") or {}).get("scale", 1.0)); o["mass"] = o["asset"]["payload_mass_kg"]; return o
+
+
+def set_family(o: Dict, family: str, fill: str = None) -> Dict:
+    """Swap a scene cup (dict) to another pinned cup asset family (e.g. d00512_cup), keeping position (base on its support)
+    and yaw: asset block, measured dims, mass and a generic side/top grasp spec come from that asset's config."""
+    aid, part = ASSET_FAMILIES[family]; cfg = asset_config(aid)
+    fill = fill or (o.get("asset") or {}).get("fill", "empty")
+    o["family"] = family; o["kind"] = "cup"; c = cfg["cup"]
+    o["dims"] = {"top_d": c["top_d"], "bottom_d": c["bottom_d"], "h": c["h"]}
+    o["asset"] = asset_block(family, fill); o["mass"] = o["asset"]["payload_mass_kg"]
+    o["grasp"] = grasp_spec("cup", o["dims"])
+    return o
 
 
 def set_scale(o: Dict, scale: float) -> Dict:

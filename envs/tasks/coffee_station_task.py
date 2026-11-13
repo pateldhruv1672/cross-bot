@@ -39,7 +39,13 @@ def _quat_yaw(deg):
 def _set_pose(prim, pos, yaw_deg=0.0):
     xf = UsdGeom.Xformable(prim); xf.ClearXformOpOrder()
     xf.AddTranslateOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Vec3d(*map(float, pos)))
-    xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(_quat_yaw(yaw_deg))
+    at = prim.GetAttribute("xformOp:orient")
+    if at and at.IsValid() and str(at.GetTypeName()) == "quatf":
+        # keep the precision an asset already authored (D00512's default prim: quatf orient; adding a double op over it
+        # raises; simready-cup-alternatives e0813b5)
+        q = _quat_yaw(yaw_deg); xf.AddOrientOp(UsdGeom.XformOp.PrecisionFloat).Set(Gf.Quatf(float(q.GetReal()), Gf.Vec3f(*map(float, q.GetImaginary()))))
+    else:
+        xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(_quat_yaw(yaw_deg))
 
 
 def physics_material(stage, path, static, dynamic, restitution=0.0, combine="max"):
@@ -218,7 +224,16 @@ class CoffeeStationTask:
         is authored in the cup frame, flange bottom 93.3 mm up), so the frame is offset by asset['frame_base_z']."""
         a = o["asset"]; st = self.stage
         prim = st.DefinePrim(path, "Xform"); prim.GetReferences().AddReference(a["usd"])
-        if a.get("fill"):
+        if a.get("native"):
+            # native candidate asset (D00512): no fill variant set; the fill is the quasi-static payload authored on its
+            # rigid-body prim (mass, COM, principal inertia/axes from configs/assets/<id>.json), as the V0 fixture did
+            body = st.GetPrimAtPath(path + "/" + a["body_subpath"])
+            if body and body.IsValid() and a.get("payload_mass_kg") is not None:
+                m = UsdPhysics.MassAPI.Apply(body); w, x, y, z = a["principal_axes_wxyz"]
+                m.CreateMassAttr().Set(float(a["payload_mass_kg"])); m.CreateCenterOfMassAttr().Set(Gf.Vec3f(*map(float, a["payload_com_m"])))
+                m.CreateDiagonalInertiaAttr().Set(Gf.Vec3f(*map(float, a["principal_inertia"])))
+                m.CreatePrincipalAxesAttr().Set(Gf.Quatf(float(w), Gf.Vec3f(float(x), float(y), float(z))))
+        elif a.get("fill"):
             prim.GetVariantSets().GetVariantSet("fill").SetVariantSelection(a["fill"])
         p = list(o["pos"]); p[2] = float(p[2]) - float(a.get("frame_base_z", 0.0))
         _set_pose(prim, p, o["yaw_deg"])

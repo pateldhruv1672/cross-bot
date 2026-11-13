@@ -14,7 +14,11 @@ LEVEL_STEPS = 20          # visual level meshes baked into the "dynamic" variant
 
 
 def _rin(cfg, z):
-    i = cfg["interior"]; return i["cone_k"] * np.asarray(z) + i["cone_b"] - i["wall_thickness_m"]
+    i = cfg["interior"]
+    if "cone_k" not in i and "profile_mm_z_inner_r_outer_r" in i:       # native asset: measured inner profile (D00512)
+        P = np.asarray(i["profile_mm_z_inner_r_outer_r"], float)
+        return np.interp(np.asarray(z, float), P[:, 0] / 1000.0, P[:, 1] / 1000.0)
+    return i["cone_k"] * np.asarray(z) + i["cone_b"] - i["wall_thickness_m"]
 
 
 def volume_to(cfg, h, n=4000) -> float:

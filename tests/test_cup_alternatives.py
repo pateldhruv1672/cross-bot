@@ -35,10 +35,13 @@ def test_d00512_fill_variants_consistent():
     assert abs(fv["full"]["headspace_below_brim_m"] - 0.010) < 0.001
 
 
-def test_d00512_not_registered_as_family_yet():
-    """Integration into objects.FAMILIES is deliberately a separate, approved step (never pool with D00864)."""
-    src = (ROOT / "crossbot/datagen/objects.py").read_text()
-    assert "d00512" not in src.lower()
+def test_d00512_only_reachable_by_explicit_swap():
+    """V1 (coordinator-approved 16:42 PT): D00512 is an ASSET family for explicit --cup-family swaps only. It is not a
+    sampler family and not in any task's object list, so it can never be drawn into or pooled with D00864 episodes."""
+    from crossbot.datagen import objects as OBJ, config
+    assert OBJ.ASSET_FAMILIES["d00512_cup"] == ("D00512", "cup") and "d00512_cup" not in OBJ.FAMILIES
+    c = config.load()
+    assert all("d00512" not in str(t.get("objects", [])).lower() for t in c["tasks"].values())
 
 
 def test_d00512_fill_principal_axes_reproduce_tensor():

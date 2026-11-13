@@ -72,7 +72,7 @@ def test_attach_slot_capacity_is_consistent():
     assert n32 <= g and HS.layout_for_slots(g) is HS.LAYOUT_32 and HS.layout_for_slots(16) is HS.LAYOUT
     with pytest.raises(ValueError):
         HS.layout_for_slots(12)
-    assert "HELD_LAYOUT = HS.layout_for_slots(HELD_SLOTS)" in COLLECT and "HS.cup_spheres(ACFG, HELD_LAYOUT)" in COLLECT
+    assert "HELD_LAYOUT = HS.layout_for_slots(HELD_SLOTS)" in COLLECT and "HS.cup_spheres(ACFG, HS.layout_for_asset(ACFG, HELD_SLOTS))" in COLLECT
 
 
 def _fn(name, ns=None):
@@ -164,7 +164,7 @@ def test_other_arm_held_models_are_typed_and_fail_closed():
     from crossbot.datagen import held_spheres as HS
     from crossbot.datagen.objects import asset_config
     poses = {"/cup": {"pos": [0.1, 0.2, 0.9], "quat": [1, 0, 0, 0]}, "/lid": {"pos": [0.3, 0.2, 0.9], "quat": [1, 0, 0, 0]}}
-    ns = {"np": np, "math": math, "HS": HS, "ACFG": asset_config("D00864"), "HELD_LAYOUT": HS.LAYOUT_32, "LID_FRAME_BASE": 0.0933, "LID_SPHERE_LAYOUT": None,
+    ns = {"np": np, "math": math, "HS": HS, "ACFG": asset_config("D00864"), "HELD_LAYOUT": HS.LAYOUT_32, "HELD_SLOTS": 32, "LID_FRAME_BASE": 0.0933, "LID_SPHERE_LAYOUT": None,
           "T": types.SimpleNamespace(body_pose=lambda p: poses[p])}
     tree = ast.parse(COLLECT); body = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ("_other_held", "_holding")]
     exec(compile(ast.Module(body=body, type_ignores=[]), "c", "exec"), ns)
