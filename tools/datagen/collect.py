@@ -240,6 +240,8 @@ class Episode:
 
     def follow(self, side, traj, grip, settle_s=SETTLE_MAX_S):
         self.acting = side
+        if grip > 0.2 and (getattr(self, "grip_hold", None) or {}).get(side) is not None:      # cup-rootcause grip1: no jump to full close while holding
+            grip = self.grip_hold[side]
         q = np.array(traj["q"]); n = max(1, int(round(traj["dt"] * PHYS_HZ)))
         for k in range(len(q)):
             nxt = q[min(k + 1, len(q) - 1)]
@@ -267,6 +269,8 @@ class Episode:
         """Ramp the gripper drive. Closing is force-limited like the real gripper: the target never runs more than
         `squeeze` rad ahead of the measured drive angle, so fingers stop at contact instead of driving 0.85 rad into a
         solid collider (which ejected a mug in pilot_v0 handover_to_tray #0)."""
+        if to < 0.2 and getattr(self, "grip_hold", None):
+            self.grip_hold[side] = None
         self.acting = side
         q0 = self.tgt[side][0]; g = float(self.tgt[side][1]); n = int(secs * PHYS_HZ); c = self.ctl[side]
         for i in range(n):
@@ -276,6 +280,25 @@ class Episode:
             else:
                 g = max(to, g - 2 * rate / PHYS_HZ)
             self.tgt[side] = (q0, g); self.step()
+
+    def grip_settle(self, side, to, squeeze=0.06, hold_margin=0.10, max_s=3.0, tol=0.002, win_s=0.15):
+        """cup-rootcause grip1 (diagnostic knob FIX['grip_until_settled']): keep closing force-limited until the MEASURED
+        finger angle stops changing (the pads are on the object and at rest), then hold the drive target at measured +
+        hold_margin. follow() keeps that target while the object is held instead of jumping to the full-close target."""
+        c = self.ctl[side]; q0 = self.tgt[side][0]; g = float(self.tgt[side][1]); n = max(1, int(win_s * PHYS_HZ)); k = 0
+        last = float(c.q()[c.grip_idx[0]]); meas = last; settled = False
+        while k < int(max_s * PHYS_HZ):
+            for _ in range(n):
+                meas = float(c.q()[c.grip_idx[0]]); g = min(to, g + 0.9 / PHYS_HZ, meas + squeeze); self.tgt[side] = (q0, g); self.step()
+            k += n; meas = float(c.q()[c.grip_idx[0]])
+            if abs(meas - last) < tol:
+                settled = True; break
+            last = meas
+        hold = min(to, meas + hold_margin)
+        if getattr(self, "grip_hold", None) is None:
+            self.grip_hold = {}
+        self.grip_hold[side] = hold; self.tgt[side] = (q0, hold)
+        return {"settled": settled, "settle_s": round(k / PHYS_HZ, 2), "finger_rad": round(meas, 4), "hold_target_rad": round(hold, 4)}
 
 
 def obstacles(sc, exclude=()):
@@ -498,6 +521,22 @@ SPOUT_RELEASE_M = 0.004    # then lowered straight down to 4 mm above the tray b
 SPOUT_LIFT_M = 0.020       # spout -> handover: lift this far off the tray before sliding out (8 mm dragged over the edge)
 
 
+def _finger(ep, side):
+    c_ = ep.ctl[side]; return round(float(c_.q()[c_.grip_idx[0]]), 4)
+
+
+def _cup_tilt(ep):
+    from crossbot.datagen import spawn_height as _SH
+    return round(float(_SH.tilt_deg(T.body_pose(ep.obj_path)["quat"])), 2)
+
+
+def _cup_in_tool(ep, side):
+    """Cup frame origin in the TOOL frame (mm): how the cup sits in the gripper (diagnostic)."""
+    from crossbot.datagen import spawn_height as _SH
+    t, q = _tcp(ep, side); R = np.asarray(_SH.quat_wxyz_matrix(q), float)
+    return [round(float(v) * 1000, 2) for v in R.T @ (np.asarray(T.body_pose(ep.obj_path)["pos"], float) - t)]
+
+
 def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10, -20, 20), accept=None):
     """Side grasp with the tool axis along world yaw theta (+spread). `accept(r, g)` may veto a planned grasp before any
     motion (used to pre-check that the carry/slide after this grasp is plannable). Returns (candidate, None) or (None, err)."""
@@ -524,8 +563,15 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
         return None, why
     ep.phase = "approach"; ep.follow(side, r["approach"], C.GRIPPER_OPEN)
     ep.phase = "insert"; ep.follow(side, r["grasp"], C.GRIPPER_OPEN)
+    gd = {"fix": dict(FIX), "cup_in_tool_before_close_mm": _cup_in_tool(ep, side)}
     ep.phase = "close"; ep.grip(side, C.GRIPPER_CLOSED, _fx("close_s", 1.0), squeeze=_fx("grip_squeeze", 0.06))
+    gd["finger_after_ramp_rad"] = _finger(ep, side)
+    if _fx("grip_until_settled"):
+        gd["settle"] = ep.grip_settle(side, C.GRIPPER_CLOSED, squeeze=_fx("grip_squeeze", 0.06), hold_margin=_fx("grip_hold_margin", 0.10))
+    gd["finger_before_lift_rad"] = _finger(ep, side); gd["cup_in_tool_after_close_mm"] = _cup_in_tool(ep, side); gd["cup_tilt_after_close_deg"] = _cup_tilt(ep)
     ep.phase = "lift"; ep.follow(side, r["lift"], C.GRIPPER_CLOSED); ep.step(30)
+    gd["finger_after_lift_rad"] = _finger(ep, side); gd["cup_in_tool_after_lift_mm"] = _cup_in_tool(ep, side); gd["cup_tilt_after_lift_deg"] = _cup_tilt(ep)
+    ep.grasp_diag = gd
     rise = T.body_pose(ep.obj_path)["pos"][2] - o["pos"][2]
     if rise < 0.6 * lift:
         return None, f"grasp slipped (object rose {rise*1000:.0f} mm of {lift*1000:.0f})"
@@ -872,7 +918,8 @@ def run_from_spout(ep, o=None, goal=None, side=None):
     r2 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - 0.14 * dt).tolist(), "quat": gq}], obstacles=obs, other_spheres=osph, attach=held(ep, o),
                            upright=_upright(ep, side), other_held=_other_held(ep, side))
     if not r2.get("success"):
-        return {"ok": False, "failure": "plan slide out: " + str(r2.get("status") or r2.get("error")), "arm": side}
+        return {"ok": False, "failure": "plan slide out: " + str(r2.get("status") or r2.get("error")), "arm": side,
+                "slide_reply": {k_: v_ for k_, v_ in r2.items() if k_ not in ("traj", "rejected_traj") and len(json.dumps(v_, default=str)) < 600}}
     held_follow(ep, side, r2["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
     tcp, _ = _tcp(ep, side); off0 = tcp - np.asarray(T.body_pose(ep.obj_path)["pos"]); p0 = T.body_pose(ep.obj_path)
     spot = np.array([goal["xy"][0], goal["xy"][1], goal["z_base"] + 0.003])
