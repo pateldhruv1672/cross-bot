@@ -1,0 +1,22 @@
+%% Current Cross-Bot architecture (2026-11-12): Evidence and coordination
+%% Legend: solid = merged/baseline; dashed green = experimental branch; dotted amber = gated/OFF/target.
+flowchart TB
+ RGBD["Per-robot RGB-D / lidar / state<br/>timestamps + calibrated frame transforms"] --> PER["SAM3 / semantic perception<br/>depth grounding + uncertainty / visibility"]
+ PER --> TRACK["Association / persistent identity<br/>pose fusion, relocation checks, dynamic people"]
+ TRACK --> LOCAL["Robot-local MemoryGraph<br/>objects + facts + interaction events + evidence"]
+ LOCAL --> PROMOTE["SharedCanvas promotion / merge<br/>entity identity, ownership, temporal validity"]
+ PROMOTE --> NEO[("Neo4j graph / vectors / spatial context<br/>observer · source · evidence · validity interval")]
+ NEO --> READ["Filtered retrieval + GraphRAG / evidence selection"]
+ READ --> AGENT["Each robot plans from its own view"]
+ EXT["S1/S2 source retention + routines<br/>S6 tracking / containment evaluation<br/>S9 capability-conditioned context [branches]"]:::branch -. extend .-> READ
+ NEO --> FRESH["Recipient checks current preconditions<br/>capability + safety + evidence age"]
+ LOG[("Durable handover EventLog")]
+ FRESH <--> LOG
+ AGENT --> PRODUCER["Producer verifies its own task effects<br/>offers next work with entity references"]
+ PRODUCER --> LOG
+ LOG --> CONSUMER["Other capable robot independently claims<br/>and re-verifies; no fleet allocator"]
+ EXP["S7 ledger continuation<br/>S8 claim / fixed / discussion / negotiation [branches]<br/>claim remains main default"]:::branch -. cooperative protocol variants .-> LOG
+ WARN["Trust boundary: layout / simulator truth ≠ deployment observations<br/>Read-side filters merged; write defaults / full wiring not assumed fixed"]:::held -. constrains .-> NEO
+classDef main fill:#f4f4f5,stroke:#71717a,color:#18181b
+classDef branch fill:#eef7f1,stroke:#13795b,color:#14532d,stroke-dasharray:5 3
+classDef held fill:#fff7ed,stroke:#a16207,color:#713f12,stroke-dasharray:2 3

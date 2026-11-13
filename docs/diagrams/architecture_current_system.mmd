@@ -1,0 +1,30 @@
+%% Current Cross-Bot architecture (2026-11-12): Distributed system
+%% Legend: solid = merged/baseline; dashed green = experimental branch; dotted amber = gated/OFF/target.
+flowchart TB
+ REQ["Operator goal / standing duty"] --> EVENTS
+ subgraph SHARED["Shared world state, NOT a central planner"]
+  CANVAS[("Shared memory canvas / Neo4j<br/>objects · places · interactions · time · provenance")]
+  EVENTS[("Durable EventLog<br/>offer · claim · lease · accept · progress · result")]
+ end
+ subgraph PEERS["Three independent robot runtimes"]
+  X["xArm bimanual cell<br/>own LangGraph agent + AgentCanvas body<br/>two arms, one cell runtime today"]
+  G["G1<br/>own LangGraph agent + AgentCanvas body<br/>tray handling / delivery"]
+  D["Go2<br/>own LangGraph agent + AgentCanvas body<br/>survey / navigation / localization"]
+ end
+ CANVAS <--> X & G & D
+ EVENTS <--> X & G & D
+ CFG["Environment pack + resumes + skill-policy registry<br/>capabilities · task preconditions · evidence freshness"] --> PEERS
+ EXP["Experimental runtime extensions [branches]<br/>progress/detector replanning · evidence selection<br/>ledger continuation · capability labels · peer discussion"]:::branch -. augment each runtime .-> PEERS
+ LOCAL["Each robot owns: retry state · cursor · active-step checkpoint<br/>actuator ownership · command journal · stop/reconcile state"] --> PEERS
+ MODEL["Shared Qwen / VLM inference service<br/>serves independent requests, does not allocate work"] -.-> PEERS
+ GATES["One safety boundary PER ROBOT<br/>retry/support guards + ActuatorGate + session-bound contract"]
+ PEERS --> GATES
+ SKILLS["Robot-specific skill implementations<br/>xArm cuRobo/expert and future VLA · G1 control · Go2 Nav2"]
+ GATES --> SKILLS
+ SKILLS --> BACK["AgentCanvas backend / existing HAL<br/>symbolic tests · Isaac simulation · separately gated real adapters"]
+ BACK --> SENSOR["Sensors → per-robot perception / tracking → local memory"]
+ SENSOR --> CANVAS
+ FALL["Per-robot code-as-policy subagent<br/>code MERGED, execution OFF<br/>RGB-D grounded planning, bounded API, same gate"]:::held -. allowed fallback interface .-> GATES
+classDef main fill:#f4f4f5,stroke:#71717a,color:#18181b
+classDef branch fill:#eef7f1,stroke:#13795b,color:#14532d,stroke-dasharray:5 3
+classDef held fill:#fff7ed,stroke:#a16207,color:#713f12,stroke-dasharray:2 3
