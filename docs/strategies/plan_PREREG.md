@@ -115,3 +115,15 @@ initial prompt inputs only):
    xArm external change: while mug_1 is held, a person puts mug_3 into the coffee machine.
 
 Scenario validity re-checked: 29/29. Dev round 3 runs with these scenarios before the held-out set.
+
+
+## Amendment 3 (2026-11-12 ~17:00 PT, after dev round 3, before any held-out run)
+
+**Dev round 3** (head `4a43841`, scenarios `d6362359…`; evidence `docs/results/strategies/plan_dev/round3/`): off the floor.
+E7 every_step 4/4, progress 3/4, detector 2/4 (one `error`); E8 facts 3/4, reference 3/4, none 0/4. One defect: a
+completion-detector reply was cut at the pre-registered 256 tokens (`finish_reason=length`, a long free-text `missing`
+field) and the run ended `error` (E7-D2 detector).
+
+**Change:** completion-detector `max_tokens` 256 -> 512 and its `missing` field asks for "one short sentence" (the same
+truncation control the e2e v3 rules apply to the planner). Nothing else changes. The held-out sets run next, once, with
+head and scenario sha recorded in the result files.
