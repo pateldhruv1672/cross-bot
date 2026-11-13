@@ -44,4 +44,4 @@ S7/S9 verification: pre-registration commits precede results at `e1f4087`; clean
 
 S6/E3 verification: exact clean published0af99bda2f6d188d6492c2565fddbda6eff76ae9; pre-registration85c6186 before results0af99bd. DB suite log `789dc3d1b7dc58d82e4caff688c705dd031ec5e8e9dec20718dfbda272abe254` records effective disposableNeo4j:7706;764passed/5optional skips EXIT0. Motion-model default remainsOFF; no new cover-scene capture authorized.
 
-S8/E5 verification: clean published `662e9b93304b76f46a14348f98c50ffa46873609`; code56e0842 -> preregc02da99 -> results662e9b9. Exact-head DB suite759passed/5optional skips at own:7708. No physical/concurrent deployment evidence; no defaults enabled.
+S8/E5 verification: clean published `662e9b93304b76f46a14348f98c50ffa46873609`; code56e0842 -> preregc02da99 -> results662e9b9. Exact-head suite759passed/5optional skips, noDB skip lines; author reports own:7708 but suite log omits effective endpoint, so endpoint not independently attested. No physical/concurrent deployment evidence; no defaults enabled.
