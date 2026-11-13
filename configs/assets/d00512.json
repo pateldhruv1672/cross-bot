@@ -1,0 +1,315 @@
+{
+ "id": "D00512",
+ "name": "Metal drinking cup (brushed stainless tapered cup)",
+ "repo": "PalatialSim/palatial-nv-asset-library",
+ "revision": "69a87329036cec0440403351c12230970c4e67d8",
+ "source_url": "https://huggingface.co/datasets/PalatialSim/palatial-nv-asset-library/blob/69a87329036cec0440403351c12230970c4e67d8/D00512/simready_usd/D00512.usd",
+ "license": "CC-BY-4.0",
+ "attribution": "D00512 by Palatial Platforms, PalatialSim/palatial-nv-asset-library, CC-BY-4.0 (package simready.hf.PalatialSim.palatial-nv-asset-library.D00512.2026.10.13_00)",
+ "catalogue": "nvidia/simready-central @1b50edd435f5290e27bba9d776a39fdb798cf732 (search hit)",
+ "source_usd_sha256": "57e68a405fadf95c8be00a1944827f12ec03f55f44fe38b63df982ece50375a4",
+ "downloaded_files_sha256": {
+  "D00512/.metadata/D00512_benchmark.json": "936a4c3192581beecca3972068206d5fcb16f832e29751cb86ff282fb914ebc9",
+  "D00512/.metadata/D00512_validation.json": "2051775c708690329c92be96474f8dad81059ba319b8d7fe43d876cfa574ba07",
+  "D00512/.metadata/com.nvidia.simready.conformance.Package@1.0.0.json": "53d2cdc5ce01d5d200762c7c18d846c56ec21320abc71b25fee50ddbadf58f63",
+  "D00512/.metadata/com.nvidia.simready.packaging.bom.json": "0d12f3457bd9763dc13d06c7297c16c5ae0dbd5932aba6b1f792cdb7ab772613",
+  "D00512/com.nvidia.simready.packaging.json": "bea8317c8266121bc2a55d5b54bcd8bcc9096dae193e600d51c4b2428bf54407",
+  "D00512/simready_usd/.thumbs/256x256/D00512.usd.png": "c73ed897aec90f7117279b7b3a214f0fd8f38d0a9e11afcc9a4b502ca1f52a60",
+  "D00512/simready_usd/D00512.usd": "57e68a405fadf95c8be00a1944827f12ec03f55f44fe38b63df982ece50375a4"
+ },
+ "cache_env": "CROSSBOT_ASSET_CACHE",
+ "cache_default": {
+  "win32": "C:/Users/Dhruv/robotics/asset_cache/palatial",
+  "linux": "~/Dhruv/asset_cache/palatial"
+ },
+ "usage": "NATIVE asset, no derivation: reference simready_usd/D00512.usd as-is (colliders: 104 convexHull prims, open interior). Textures not cached in the audit download; fetch the full pinned folder before rendering.",
+ "status": "candidate-unvalidated: catalogue/geometry audit only (reviews/simready_cup_alternatives.md). Not in objects.FAMILIES; no fixture, grasp or manipulation evidence yet. Separate task variant; never pool with D00864.",
+ "frame": "asset frame: z up, metres, origin on the base centre (base at +0.35 mm, axis within 0.05 mm of origin)",
+ "units": {
+  "metersPerUnit": 1.0,
+  "upAxis": "Z",
+  "kilogramsPerUnit": 1.0
+ },
+ "cup": {
+  "bottom_d": 0.04599,
+  "top_d": 0.06753,
+  "rim_inner_d": 0.05841,
+  "h": 0.09805,
+  "mass_kg": 0.224,
+  "handle": false,
+  "open_top": true
+ },
+ "provider_physics": {
+  "mass_kg": 0.224,
+  "density_kg_m3": 7900,
+  "com_m": [
+   4.2426021536812186e-05,
+   -1.8644654119270854e-05,
+   0.050278980284929276
+  ],
+  "diagonal_inertia": [
+   0.00016002319171093404,
+   0.00030060086282901466,
+   0.0003011726657859981
+  ],
+  "principal_axes_xyzw": [
+   -0.4830401539802551,
+   0.5156431198120117,
+   0.48423513770103455,
+   0.5160433053970337
+  ],
+  "material": {
+   "static_friction": 0.5,
+   "dynamic_friction": 0.4,
+   "restitution": 0.5,
+   "friction_combine": "average",
+   "restitution_combine": "average"
+  },
+  "contact_offset_m": 0.002,
+  "rest_offset_m": 0.0,
+  "provider_validation": "FET_003_PHYSX pass; FET_004_PHYSX (RB.MB.001 mass) FAIL; FET_000_PHYSX FAIL; FET_100_ISAAC FAIL; benchmark ground_drop/slope_drop pass, grasp_and_lift skipped (no grasp identifiers)",
+  "mass_note": "authored 224 g vs 150 g from collider-measured shell volume 19.0 ml x 7900; kept AS AUTHORED (pre-registered), not tuned"
+ },
+ "fill_variants": {
+  "empty": {
+   "inertia_about_com": [
+    [
+     0.00030060315509774734,
+     3.690451471207986e-08,
+     -1.0439301162151186e-07
+    ],
+    [
+     3.6904514712075336e-08,
+     0.00030116992559790144,
+     2.286219209246572e-07
+    ],
+    [
+     -1.0439301162151186e-07,
+     2.286219209246572e-07,
+     0.000160023639630298
+    ]
+   ],
+   "principal_axes_wxyz": [
+    0.5160433108164768,
+    -0.48304015905310216,
+    0.5156431252272523,
+    0.4842351427864307
+   ],
+   "fillFraction": 0.0,
+   "volume_ml": 0.0,
+   "level_z_m": null,
+   "headspace_below_brim_m": null,
+   "payload_mass_kg": 0.2240000069141388,
+   "payload_com_m": [
+    4.2426021536812186e-05,
+    -1.8644654119270854e-05,
+    0.050278980284929276
+   ],
+   "principal_inertia": [
+    0.0001600231917109341,
+    0.00030060086282901466,
+    0.0003011726657859981
+   ]
+  },
+  "half": {
+   "inertia_about_com": [
+    [
+     0.0003586238813422534,
+     3.6912005578819784e-08,
+     -1.0834185212627457e-07
+    ],
+    [
+     3.691200557881526e-08,
+     0.00035919054916921684,
+     2.830330894522029e-07
+    ],
+    [
+     -1.0834185212627457e-07,
+     2.830330894522029e-07,
+     0.00018400482463286846
+    ]
+   ],
+   "principal_axes_wxyz": [
+    0.5160746505978198,
+    -0.4830699350879829,
+    0.5156134471175107,
+    0.4842036410189713
+   ],
+   "fillFraction": 0.5,
+   "volume_ml": 85.79710492595584,
+   "level_z_m": 0.052040887408135256,
+   "headspace_below_brim_m": 0.04600892455252839,
+   "payload_mass_kg": 0.3097971118400946,
+   "payload_com_m": [
+    4.160617904417577e-05,
+    -7.348024645611218e-06,
+    0.04432391666122841
+   ],
+   "principal_inertia": [
+    0.0001840043000668897,
+    0.00035862157853691265,
+    0.0003591933765405363
+   ]
+  },
+  "full": {
+   "inertia_about_com": [
+    [
+     0.000432300005814809,
+     3.691630274412762e-08,
+     -1.0449839134825477e-07
+    ],
+    [
+     3.691630274412309e-08,
+     0.0004328666147428909,
+     2.300739507203099e-07
+    ],
+    [
+     -1.0449839134825477e-07,
+     2.300739507203099e-07,
+     0.00021731027647849837
+    ]
+   ],
+   "principal_axes_wxyz": [
+    0.5160122604200196,
+    -0.4832061928709307,
+    0.5157468954885559,
+    0.48399200619568084
+   ],
+   "fillFraction": 1.0,
+   "volume_ml": 173.03454021731758,
+   "level_z_m": 0.08804981196066365,
+   "headspace_below_brim_m": 0.009999999999999995,
+   "payload_mass_kg": 0.39703454713145636,
+   "payload_com_m": [
+    4.1135873158413294e-05,
+    -8.676685059154002e-07,
+    0.05012006199571364
+   ],
+   "principal_inertia": [
+    0.0002173099800785529,
+    0.000432297676764945,
+    0.00043286924019270064
+   ]
+  }
+ },
+ "usable_full_volume_ml": 173.03454021731758,
+ "brim_volume_ml": 198.83981007290848,
+ "interior": {
+  "floor_z_m": 0.0018403513836635355,
+  "brim_z_m": 0.09804981196066365,
+  "full_level_z_m": 0.08804981196066365,
+  "profile_mm_z_inner_r_outer_r": [
+   [
+    2.34,
+    19.75,
+    23.11
+   ],
+   [
+    7.13,
+    21.29,
+    23.71
+   ],
+   [
+    11.92,
+    21.83,
+    24.18
+   ],
+   [
+    16.71,
+    22.32,
+    24.67
+   ],
+   [
+    21.5,
+    22.84,
+    25.15
+   ],
+   [
+    26.29,
+    23.35,
+    25.64
+   ],
+   [
+    31.08,
+    23.87,
+    26.11
+   ],
+   [
+    35.87,
+    24.39,
+    26.58
+   ],
+   [
+    40.66,
+    24.9,
+    27.04
+   ],
+   [
+    45.45,
+    25.36,
+    27.51
+   ],
+   [
+    50.24,
+    25.81,
+    27.96
+   ],
+   [
+    55.03,
+    26.25,
+    28.42
+   ],
+   [
+    59.83,
+    26.69,
+    28.86
+   ],
+   [
+    64.62,
+    27.1,
+    29.3
+   ],
+   [
+    69.41,
+    27.52,
+    29.72
+   ],
+   [
+    74.2,
+    27.94,
+    30.14
+   ],
+   [
+    78.99,
+    28.34,
+    30.53
+   ],
+   [
+    83.78,
+    28.73,
+    30.93
+   ],
+   [
+    88.57,
+    29.16,
+    31.34
+   ],
+   [
+    93.36,
+    29.43,
+    32.58
+   ]
+  ],
+  "floor_above_base_m": 0.0018403513836635355
+ },
+ "liquid_model": "quasi-static rigid payload: visual body plus mass/COM/inertia added to the cup rigid body; no fluid simulation, no sloshing, no spilling. Tilt and headspace are only a spill PROXY.",
+ "liquid_density_kg_m3": 1000.0,
+ "assumptions": {
+  "headspace_full_m": 0.01,
+  "liquid_volume_from": "collider inner radius profile (ray-cast, 36 azimuths, min radius per slice)",
+  "shell_mass": "provider authored, unchanged"
+ },
+ "measured_by": "tools/assets/simready_cup_audit.py (usd-core 0.26.11, trimesh 5.2.1) on the pinned root USD; side_grasp/station numbers in docs/assets/cup_alternatives/measurements.json",
+ "base_z_m": 0.0,
+ "collider_rigid_body_prim": "part_00 (under the referenced default prim /World)"
+}
