@@ -1,0 +1,966 @@
+{
+ "strategy": "S7",
+ "experiment": "E4",
+ "provenance": {
+  "code_commit": "3ce1561b65abbc64d5660ee2b38d288e48ec20bb",
+  "tree": "9dd6b9853eeb65b5040d4a4aa33d30813ce75aeb",
+  "branch": "integration/strategy-share",
+  "base_main": "57ae4630dd3f161473cb5d5444b8a28a5fd487ac",
+  "prereg": "docs/strategies/S7_PREREG.md (committed in 3ce1561 before the held-out run)",
+  "host": "Mana sandbox (x86_64, Python 3.11, 8 worker processes); tree hash identical to the Spark worktree commit",
+  "command": "python -m crossbot.experiments.share.e4_continuation --seeds 10,11,12,13,14 --workers 8 --out e4_heldout.jsonl",
+  "seeds_heldout": [
+   10,
+   11,
+   12,
+   13,
+   14
+  ],
+  "seeds_dev": [
+   0,
+   1
+  ],
+  "n_runs": 750,
+  "evidence_class": "symbolic world, in process, privileged_evaluation (no physics, no hardware, no real perception)",
+  "run_at": "2026-11-12 ~15:20 PT"
+ },
+ "conditions": {
+  "none_restart": {
+   "memory": "private",
+   "ledger": "private",
+   "policy": "restart"
+  },
+  "none_state": {
+   "memory": "private",
+   "ledger": "private",
+   "policy": "state"
+  },
+  "objects_restart": {
+   "memory": "shared",
+   "ledger": "private",
+   "policy": "restart"
+  },
+  "objects_state": {
+   "memory": "shared",
+   "ledger": "private",
+   "policy": "state"
+  },
+  "ledger_main": {
+   "memory": "shared",
+   "ledger": "shared",
+   "policy": "restart"
+  },
+  "ledger_continue": {
+   "memory": "shared",
+   "ledger": "shared",
+   "policy": "ledger"
+  }
+ },
+ "paper_condition": {
+  "none_restart": "none",
+  "none_state": "none",
+  "objects_restart": "objects",
+  "objects_state": "objects",
+  "ledger_main": "objects + ledger, main rule",
+  "ledger_continue": "objects + ledger, continuation"
+ },
+ "summary_by_condition": {
+  "none_restart": {
+   "stop": {
+    "n": 110,
+    "completed": 37,
+    "escalated": 0,
+    "explicit_fail": 40,
+    "stranded": 33,
+    "completion_rate": 0.336,
+    "stranded_rate": 0.3,
+    "repeated_nonidempotent_total": 110,
+    "runs_with_repeats": 32,
+    "double_press_runs": 22,
+    "failed_side_effect_attempts": 33,
+    "takeover_refused_runs": 0,
+    "runs_with_operator_alert": 0,
+    "multi_executor_runs": 32,
+    "delivered_end_to_end": 0
+   },
+   "control": {
+    "n": 15,
+    "completed": 10,
+    "escalated": 0,
+    "explicit_fail": 0,
+    "stranded": 5,
+    "completion_rate": 0.667,
+    "stranded_rate": 0.333,
+    "repeated_nonidempotent_total": 10,
+    "runs_with_repeats": 2,
+    "double_press_runs": 2,
+    "failed_side_effect_attempts": 3,
+    "takeover_refused_runs": 0,
+    "runs_with_operator_alert": 0,
+    "multi_executor_runs": 2,
+    "delivered_end_to_end": 0
+   }
+  },
+  "none_state": {
+   "stop": {
+    "n": 110,
+    "completed": 42,
+    "escalated": 0,
+    "explicit_fail": 35,
+    "stranded": 33,
+    "completion_rate": 0.382,
+    "stranded_rate": 0.3,
+    "repeated_nonidempotent_total": 110,
+    "runs_with_repeats": 32,
+    "double_press_runs": 22,
+    "failed_side_effect_attempts": 33,
+    "takeover_refused_runs": 0,
+    "runs_with_operator_alert": 0,
+    "multi_executor_runs": 32,
+    "delivered_end_to_end": 0
+   },
+   "control": {
+    "n": 15,
+    "completed": 10,
+    "escalated": 0,
+    "explicit_fail": 0,
+    "stranded": 5,
+    "completion_rate": 0.667,
+    "stranded_rate": 0.333,
+    "repeated_nonidempotent_total": 10,
+    "runs_with_repeats": 2,
+    "double_press_runs": 2,
+    "failed_side_effect_attempts": 3,
+    "takeover_refused_runs": 0,
+    "runs_with_operator_alert": 0,
+    "multi_executor_runs": 2,
+    "delivered_end_to_end": 0
+   }
+  },
+  "objects_restart": {
+   "stop": {
+    "n": 110,
+    "completed": 31,
+    "escalated": 0,
+    "explicit_fail": 22,
+    "stranded": 57,
+    "completion_rate": 0.282,
+    "stranded_rate": 0.518,
+    "repeated_nonidempotent_total": 45,
+    "runs_with_repeats": 16,
+    "double_press_runs": 11,
+    "failed_side_effect_attempts": 25,
+    "takeover_refused_runs": 0,
+    "runs_with_operator_alert": 0,
+    "multi_executor_runs": 16,
+    "delivered_end_to_end": 21
+   },
+   "control": {
+    "n": 15,
+    "completed": 15,
+    "escalated": 0,
+    "explicit_fail": 0,
+    "stranded": 0,
+    "completion_rate": 1.0,
+    "stranded_rate": 0.0,
+    "repeated_nonidempotent_total": 0,
+    "runs_with_repeats": 0,
+    "double_press_runs": 0,
+    "failed_side_effect_attempts": 3,
+    "takeover_refused_runs": 0,
+    "runs_with_operator_alert": 0,
+    "multi_executor_runs": 0,
+    "delivered_end_to_end": 5
+   }
+  },
+  "objects_state": {
+   "stop": {
+    "n": 110,
+    "completed": 31,
+    "escalated": 0,
+    "explicit_fail": 22,
+    "stranded": 57,
+    "completion_rate": 0.282,
+    "stranded_rate": 0.518,
+    "repeated_nonidempotent_total": 5,
+    "runs_with_repeats": 5,
+    "double_press_runs": 5,
+    "failed_side_effect_attempts": 25,
+    "takeover_refused_runs": 0,
+    "runs_with_operator_alert": 0,
+    "multi_executor_runs": 16,
+    "delivered_end_to_end": 21
+   },
+   "control": {
+    "n": 15,
+    "completed": 15,
+    "escalated": 0,
+    "explicit_fail": 0,
+    "stranded": 0,
+    "completion_rate": 1.0,
+    "stranded_rate": 0.0,
+    "repeated_nonidempotent_total": 0,
+    "runs_with_repeats": 0,
+    "double_press_runs": 0,
+    "failed_side_effect_attempts": 3,
+    "takeover_refused_runs": 0,
+    "runs_with_operator_alert": 0,
+    "multi_executor_runs": 0,
+    "delivered_end_to_end": 5
+   }
+  },
+  "ledger_main": {
+   "stop": {
+    "n": 110,
+    "completed": 5,
+    "escalated": 0,
+    "explicit_fail": 10,
+    "stranded": 95,
+    "completion_rate": 0.045,
+    "stranded_rate": 0.864,
+    "repeated_nonidempotent_total": 0,
+    "runs_with_repeats": 0,
+    "double_press_runs": 0,
+    "failed_side_effect_attempts": 0,
+    "takeover_refused_runs": 65,
+    "runs_with_operator_alert": 0,
+    "multi_executor_runs": 0,
+    "delivered_end_to_end": 5
+   },
+   "control": {
+    "n": 15,
+    "completed": 15,
+    "escalated": 0,
+    "explicit_fail": 0,
+    "stranded": 0,
+    "completion_rate": 1.0,
+    "stranded_rate": 0.0,
+    "repeated_nonidempotent_total": 0,
+    "runs_with_repeats": 0,
+    "double_press_runs": 0,
+    "failed_side_effect_attempts": 0,
+    "takeover_refused_runs": 0,
+    "runs_with_operator_alert": 0,
+    "multi_executor_runs": 0,
+    "delivered_end_to_end": 10
+   }
+  },
+  "ledger_continue": {
+   "stop": {
+    "n": 110,
+    "completed": 30,
+    "escalated": 40,
+    "explicit_fail": 10,
+    "stranded": 30,
+    "completion_rate": 0.273,
+    "stranded_rate": 0.273,
+    "repeated_nonidempotent_total": 0,
+    "runs_with_repeats": 0,
+    "double_press_runs": 0,
+    "failed_side_effect_attempts": 0,
+    "takeover_refused_runs": 0,
+    "runs_with_operator_alert": 40,
+    "multi_executor_runs": 25,
+    "delivered_end_to_end": 30
+   },
+   "control": {
+    "n": 15,
+    "completed": 15,
+    "escalated": 0,
+    "explicit_fail": 0,
+    "stranded": 0,
+    "completion_rate": 1.0,
+    "stranded_rate": 0.0,
+    "repeated_nonidempotent_total": 0,
+    "runs_with_repeats": 0,
+    "double_press_runs": 0,
+    "failed_side_effect_attempts": 0,
+    "takeover_refused_runs": 0,
+    "runs_with_operator_alert": 0,
+    "multi_executor_runs": 0,
+    "delivered_end_to_end": 10
+   }
+  }
+ },
+ "per_scenario_outcome_counts": {
+  "serve/after_accept": {
+   "none_restart": {
+    "completed": 5,
+    "repeats": 0
+   },
+   "none_state": {
+    "completed": 5,
+    "repeats": 0
+   },
+   "objects_restart": {
+    "completed": 5,
+    "repeats": 0
+   },
+   "objects_state": {
+    "completed": 5,
+    "repeats": 0
+   },
+   "ledger_main": {
+    "completed": 5,
+    "repeats": 0
+   },
+   "ledger_continue": {
+    "completed": 5,
+    "repeats": 0
+   }
+  },
+  "serve/after_step1": {
+   "none_restart": {
+    "explicit_fail": 5,
+    "repeats": 0
+   },
+   "none_state": {
+    "explicit_fail": 5,
+    "repeats": 0
+   },
+   "objects_restart": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "objects_state": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "ledger_main": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "ledger_continue": {
+    "escalated": 5,
+    "repeats": 0
+   }
+  },
+  "serve/after_step2": {
+   "none_restart": {
+    "completed": 5,
+    "repeats": 10
+   },
+   "none_state": {
+    "completed": 5,
+    "repeats": 10
+   },
+   "objects_restart": {
+    "completed": 5,
+    "repeats": 10
+   },
+   "objects_state": {
+    "completed": 5,
+    "repeats": 0
+   },
+   "ledger_main": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "ledger_continue": {
+    "completed": 5,
+    "repeats": 0
+   }
+  },
+  "serve/after_step3": {
+   "none_restart": {
+    "completed": 5,
+    "repeats": 15
+   },
+   "none_state": {
+    "completed": 5,
+    "repeats": 15
+   },
+   "objects_restart": {
+    "completed": 5,
+    "repeats": 15
+   },
+   "objects_state": {
+    "completed": 5,
+    "repeats": 0
+   },
+   "ledger_main": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "ledger_continue": {
+    "completed": 5,
+    "repeats": 0
+   }
+  },
+  "serve/after_step4": {
+   "none_restart": {
+    "explicit_fail": 5,
+    "repeats": 0
+   },
+   "none_state": {
+    "explicit_fail": 5,
+    "repeats": 0
+   },
+   "objects_restart": {
+    "explicit_fail": 2,
+    "repeats": 0,
+    "stranded": 3
+   },
+   "objects_state": {
+    "explicit_fail": 2,
+    "repeats": 0,
+    "stranded": 3
+   },
+   "ledger_main": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "ledger_continue": {
+    "escalated": 5,
+    "repeats": 0
+   }
+  },
+  "serve/after_step5": {
+   "none_restart": {
+    "explicit_fail": 2,
+    "repeats": 15,
+    "completed": 3
+   },
+   "none_state": {
+    "explicit_fail": 2,
+    "repeats": 15,
+    "completed": 3
+   },
+   "objects_restart": {
+    "explicit_fail": 2,
+    "repeats": 5,
+    "stranded": 2,
+    "completed": 1
+   },
+   "objects_state": {
+    "explicit_fail": 2,
+    "repeats": 0,
+    "stranded": 2,
+    "completed": 1
+   },
+   "ledger_main": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "ledger_continue": {
+    "completed": 5,
+    "repeats": 0
+   }
+  },
+  "serve/after_step6": {
+   "none_restart": {
+    "explicit_fail": 3,
+    "repeats": 10,
+    "completed": 2
+   },
+   "none_state": {
+    "explicit_fail": 3,
+    "repeats": 10,
+    "completed": 2
+   },
+   "objects_restart": {
+    "explicit_fail": 3,
+    "repeats": 0,
+    "stranded": 2
+   },
+   "objects_state": {
+    "explicit_fail": 3,
+    "repeats": 0,
+    "stranded": 2
+   },
+   "ledger_main": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "ledger_continue": {
+    "escalated": 5,
+    "repeats": 0
+   }
+  },
+  "serve/control": {
+   "none_restart": {
+    "completed": 5,
+    "repeats": 10
+   },
+   "none_state": {
+    "completed": 5,
+    "repeats": 10
+   },
+   "objects_restart": {
+    "completed": 5,
+    "repeats": 0
+   },
+   "objects_state": {
+    "completed": 5,
+    "repeats": 0
+   },
+   "ledger_main": {
+    "completed": 5,
+    "repeats": 0
+   },
+   "ledger_continue": {
+    "completed": 5,
+    "repeats": 0
+   }
+  },
+  "serve/mid_action0": {
+   "none_restart": {
+    "explicit_fail": 5,
+    "repeats": 0
+   },
+   "none_state": {
+    "explicit_fail": 5,
+    "repeats": 0
+   },
+   "objects_restart": {
+    "explicit_fail": 5,
+    "repeats": 0
+   },
+   "objects_state": {
+    "explicit_fail": 5,
+    "repeats": 0
+   },
+   "ledger_main": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "ledger_continue": {
+    "escalated": 5,
+    "repeats": 0
+   }
+  },
+  "serve/mid_action1": {
+   "none_restart": {
+    "completed": 5,
+    "repeats": 10
+   },
+   "none_state": {
+    "completed": 5,
+    "repeats": 10
+   },
+   "objects_restart": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "objects_state": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "ledger_main": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "ledger_continue": {
+    "completed": 5,
+    "repeats": 0
+   }
+  },
+  "serve/mid_action2": {
+   "none_restart": {
+    "completed": 5,
+    "repeats": 15
+   },
+   "none_state": {
+    "completed": 5,
+    "repeats": 15
+   },
+   "objects_restart": {
+    "completed": 5,
+    "repeats": 15
+   },
+   "objects_state": {
+    "completed": 5,
+    "repeats": 5
+   },
+   "ledger_main": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "ledger_continue": {
+    "completed": 5,
+    "repeats": 0
+   }
+  },
+  "serve/mid_action3": {
+   "none_restart": {
+    "explicit_fail": 5,
+    "repeats": 0
+   },
+   "none_state": {
+    "explicit_fail": 5,
+    "repeats": 0
+   },
+   "objects_restart": {
+    "explicit_fail": 5,
+    "repeats": 0
+   },
+   "objects_state": {
+    "explicit_fail": 5,
+    "repeats": 0
+   },
+   "ledger_main": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "ledger_continue": {
+    "escalated": 5,
+    "repeats": 0
+   }
+  },
+  "serve/mid_action4": {
+   "none_restart": {
+    "explicit_fail": 2,
+    "repeats": 15,
+    "completed": 3
+   },
+   "none_state": {
+    "explicit_fail": 2,
+    "repeats": 15,
+    "completed": 3
+   },
+   "objects_restart": {
+    "explicit_fail": 2,
+    "repeats": 0,
+    "stranded": 3
+   },
+   "objects_state": {
+    "explicit_fail": 2,
+    "repeats": 0,
+    "stranded": 3
+   },
+   "ledger_main": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "ledger_continue": {
+    "escalated": 5,
+    "repeats": 0
+   }
+  },
+  "serve/mid_action5": {
+   "none_restart": {
+    "explicit_fail": 3,
+    "repeats": 10,
+    "completed": 2
+   },
+   "none_state": {
+    "explicit_fail": 3,
+    "repeats": 10,
+    "completed": 2
+   },
+   "objects_restart": {
+    "explicit_fail": 3,
+    "repeats": 0,
+    "stranded": 2
+   },
+   "objects_state": {
+    "explicit_fail": 3,
+    "repeats": 0,
+    "stranded": 2
+   },
+   "ledger_main": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "ledger_continue": {
+    "escalated": 5,
+    "repeats": 0
+   }
+  },
+  "serve/mid_action6": {
+   "none_restart": {
+    "stranded": 3,
+    "repeats": 10,
+    "completed": 2
+   },
+   "none_state": {
+    "stranded": 3,
+    "repeats": 10,
+    "completed": 2
+   },
+   "objects_restart": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "objects_state": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "ledger_main": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "ledger_continue": {
+    "escalated": 5,
+    "repeats": 0
+   }
+  },
+  "locate/after_accept": {
+   "none_restart": {
+    "explicit_fail": 5,
+    "repeats": 0
+   },
+   "none_state": {
+    "explicit_fail": 5,
+    "repeats": 0
+   },
+   "objects_restart": {
+    "completed": 5,
+    "repeats": 0
+   },
+   "objects_state": {
+    "completed": 5,
+    "repeats": 0
+   },
+   "ledger_main": {
+    "explicit_fail": 5,
+    "repeats": 0
+   },
+   "ledger_continue": {
+    "explicit_fail": 5,
+    "repeats": 0
+   }
+  },
+  "locate/control": {
+   "none_restart": {
+    "completed": 5,
+    "repeats": 0
+   },
+   "none_state": {
+    "completed": 5,
+    "repeats": 0
+   },
+   "objects_restart": {
+    "completed": 5,
+    "repeats": 0
+   },
+   "objects_state": {
+    "completed": 5,
+    "repeats": 0
+   },
+   "ledger_main": {
+    "completed": 5,
+    "repeats": 0
+   },
+   "ledger_continue": {
+    "completed": 5,
+    "repeats": 0
+   }
+  },
+  "locate/mid_action0": {
+   "none_restart": {
+    "explicit_fail": 5,
+    "repeats": 0
+   },
+   "none_state": {
+    "completed": 5,
+    "repeats": 0
+   },
+   "objects_restart": {
+    "completed": 5,
+    "repeats": 0
+   },
+   "objects_state": {
+    "completed": 5,
+    "repeats": 0
+   },
+   "ledger_main": {
+    "explicit_fail": 5,
+    "repeats": 0
+   },
+   "ledger_continue": {
+    "explicit_fail": 5,
+    "repeats": 0
+   }
+  },
+  "deliver/after_accept": {
+   "none_restart": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "none_state": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "objects_restart": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "objects_state": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "ledger_main": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "ledger_continue": {
+    "stranded": 5,
+    "repeats": 0
+   }
+  },
+  "deliver/after_step1": {
+   "none_restart": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "none_state": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "objects_restart": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "objects_state": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "ledger_main": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "ledger_continue": {
+    "stranded": 5,
+    "repeats": 0
+   }
+  },
+  "deliver/after_step2": {
+   "none_restart": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "none_state": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "objects_restart": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "objects_state": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "ledger_main": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "ledger_continue": {
+    "stranded": 5,
+    "repeats": 0
+   }
+  },
+  "deliver/control": {
+   "none_restart": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "none_state": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "objects_restart": {
+    "completed": 5,
+    "repeats": 0
+   },
+   "objects_state": {
+    "completed": 5,
+    "repeats": 0
+   },
+   "ledger_main": {
+    "completed": 5,
+    "repeats": 0
+   },
+   "ledger_continue": {
+    "completed": 5,
+    "repeats": 0
+   }
+  },
+  "deliver/mid_action0": {
+   "none_restart": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "none_state": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "objects_restart": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "objects_state": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "ledger_main": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "ledger_continue": {
+    "stranded": 5,
+    "repeats": 0
+   }
+  },
+  "deliver/mid_action1": {
+   "none_restart": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "none_state": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "objects_restart": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "objects_state": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "ledger_main": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "ledger_continue": {
+    "stranded": 5,
+    "repeats": 0
+   }
+  },
+  "deliver/mid_action2": {
+   "none_restart": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "none_state": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "objects_restart": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "objects_state": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "ledger_main": {
+    "stranded": 5,
+    "repeats": 0
+   },
+   "ledger_continue": {
+    "stranded": 5,
+    "repeats": 0
+   }
+  }
+ },
+ "outcome_legend": {
+  "C": "completed (world success + ledger completed)",
+  "E": "escalated (claim refused + operator alert on the task)",
+  "F": "explicit fail",
+  "S": "stranded (open, nobody acting)",
+  "rN": "N repeated non-idempotent executions over 5 seeds"
+ }
+}
