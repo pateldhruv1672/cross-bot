@@ -211,7 +211,8 @@ def _callable_or_none(v):
 class RobotRuntime:
     def __init__(self, robot: str, pack, log, canvas: SharedCanvas, body, *, llm=None, resumes=None, catalog=None, registry=None,
                  state_dir="runs/arch_rt/local", clock=time.time, say=None, retriever_factory=None, claim_jitter_s: float = 0.3,
-                 execution_mode: str = "deployment", fallback=None, step_timeout_s: float = 120.0, min_confidence: float = 0.5):
+                 execution_mode: str = "deployment", fallback=None, step_timeout_s: float = 120.0, min_confidence: float = 0.5,
+                 agent_checkpoints: bool = True):
         self.me, self.pack, self.log, self.canvas = robot, (load_envpack(pack) if isinstance(pack, str) else pack), log, canvas
         self.catalog = catalog or load_catalog()
         self.registry = registry or load_registry(self.pack.registry)
@@ -228,6 +229,16 @@ class RobotRuntime:
         b = self.body = GuardedBody(body, robot, canvas, self.state, clock)
         self.agent = RobotAgent(self.manifest, b, canvas, self.pinned, retriever=rf(), local=local, analyze_with_vlm=False, clock=clock)
         self.llm_agent = RobotAgent(self.manifest, b, canvas, llm, retriever=rf(), local=local, analyze_with_vlm=False, clock=clock) if llm else None
+        # Durable LangGraph checkpoints (#11): robot-local SQLite next to state.json. A thread is one attempt at one
+        # step (robot | task | claim token | step | agent), so a restart mid-step continues that attempt's retry /
+        # escalation state while a new claim or a new step still starts fresh (task semantics unchanged).
+        self.checkpointer = None
+        if agent_checkpoints:
+            from ..agent.graph import open_checkpointer
+            self.checkpointer = open_checkpointer(Path(state_dir) / robot / "agent_checkpoints.sqlite")
+            self.agent.checkpointer = self.checkpointer
+            if self.llm_agent is not None:
+                self.llm_agent.checkpointer = self.checkpointer
         self.caps = sorted(s for s in self.catalog.skills if not skill_gaps(self.resume, s, self.catalog, self.registry))
         self.jitter = claim_jitter_s
         if execution_mode not in ("deployment", "privileged_evaluation"):
@@ -517,6 +528,11 @@ class RobotRuntime:
         near = self.canvas.g.current(self.me, "near")
         return [] if (near is not None and near.obj == tgt) else [{"action": "navigate_to", "target": tgt, "args": {}}]
 
+    def agent_thread(self, a, kind: str) -> str:
+        """LangGraph thread of the current attempt: robot | task | claim token | step | agent kind."""
+        ctx = getattr(self.body, "context", None) or (a.get("task"), a.get("step"))
+        return f"{self.me}|{a['task']}|{a.get('token')}|{ctx[1]}|{kind}"
+
     def act(self, a, skill: str, params: Dict[str, Any]) -> Dict[str, Any]:
         fp = self.catalog.get(skill).first_param()
         in_args = fp is None or isinstance(params.get(fp), list)
@@ -528,7 +544,7 @@ class RobotRuntime:
                     f"{json.dumps(main['args'])}." + (" First: " + ", ".join(f"{x['action']}({x['target']})" for x in seq[:-1]) + "." if len(seq) > 1 else "")
                     + " When it has succeeded (see history), return an empty plan.")
             try:
-                out = self.llm_agent.run(goal, task_id=a["task"], max_steps=len(seq) + 2)
+                out = self.llm_agent.run(goal, task_id=a["task"], max_steps=len(seq) + 2, thread_id=self.agent_thread(a, "llm"))
                 self.refresh()
                 if H.effects_hold(self.canvas.g, self.catalog, skill, params, self.me)[0]:
                     return {"agent": "llm", "history": out.get("history", [])}
@@ -539,7 +555,8 @@ class RobotRuntime:
                 self.note("llm_error", task=a["task"], skill=skill, reason=why)
                 return {"agent": "llm", "history": [{"success": False, "failure_reason": why}]}
         self.pinned.q = [{"step": i + 1, **x} for i, x in enumerate(seq)]
-        out = self.agent.run(f"{label}: " + "; ".join(f"{x['action']}({x['target']})" for x in seq), task_id=a["task"], max_steps=len(seq) + 1)
+        out = self.agent.run(f"{label}: " + "; ".join(f"{x['action']}({x['target']})" for x in seq), task_id=a["task"], max_steps=len(seq) + 1,
+                             thread_id=self.agent_thread(a, "pinned"))
         return {"agent": "pinned", "history": out.get("history", [])}
 
     def gate_for(self, a, k):
