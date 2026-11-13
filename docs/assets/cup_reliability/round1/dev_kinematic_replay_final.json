@@ -1,0 +1,266 @@
+{
+ "run_v3/batch_000/L6/table_to_spout": [
+  {
+   "ok": true,
+   "failure": "None",
+   "stages": [],
+   "max_cup_tilt_deg": 0.0,
+   "wall_s": 90.2
+  }
+ ],
+ "run_v4/batch_001/L0/handover_to_tray": [
+  {
+   "ok": true,
+   "failure": "None",
+   "stages": [
+    {
+     "stage": "to_tray_open",
+     "ok": true,
+     "failure": null
+    }
+   ],
+   "max_cup_tilt_deg": 0.0,
+   "wall_s": 27.9
+  }
+ ],
+ "run_v4/batch_002/L0/spout_to_handover": [
+  {
+   "ok": true,
+   "failure": "None",
+   "stages": [],
+   "max_cup_tilt_deg": 0.0,
+   "wall_s": 37.3
+  }
+ ],
+ "run_v4/batch_003/L0/table_to_spout": [
+  {
+   "ok": true,
+   "failure": "None",
+   "stages": [],
+   "max_cup_tilt_deg": 0.0,
+   "wall_s": 28.6
+  }
+ ],
+ "run_v4/batch_003/L2/handover_to_tray": [
+  {
+   "ok": true,
+   "failure": "None",
+   "stages": [
+    {
+     "stage": "to_tray_open",
+     "ok": true,
+     "failure": null
+    }
+   ],
+   "max_cup_tilt_deg": 0.0,
+   "wall_s": 111.1
+  }
+ ],
+ "run_v4/batch_004/L2/spout_to_handover": [
+  {
+   "ok": true,
+   "failure": "None",
+   "stages": [],
+   "max_cup_tilt_deg": 0.0,
+   "wall_s": 227.9
+  }
+ ],
+ "run_v4/batch_005/L2/table_to_spout": [
+  {
+   "ok": true,
+   "failure": "None",
+   "stages": [],
+   "max_cup_tilt_deg": 0.0,
+   "wall_s": 86.3
+  }
+ ],
+ "run_v4/batch_005/L4/handover_to_tray": [
+  {
+   "ok": true,
+   "failure": "None",
+   "stages": [
+    {
+     "stage": "to_tray_open",
+     "ok": true,
+     "failure": null
+    }
+   ],
+   "max_cup_tilt_deg": 0.0,
+   "wall_s": 29.3
+  }
+ ],
+ "run_v5_right/batch_000/R7/spout_to_handover": [
+  {
+   "ok": true,
+   "failure": "None",
+   "stages": [],
+   "max_cup_tilt_deg": 0.0,
+   "wall_s": 34.9
+  }
+ ],
+ "run_v5_right/batch_001/R7/table_to_spout": [
+  {
+   "ok": true,
+   "failure": "None",
+   "stages": [],
+   "max_cup_tilt_deg": 0.0,
+   "wall_s": 36.5
+  }
+ ],
+ "run_v5_right/batch_003/R0/table_to_spout": [
+  {
+   "ok": false,
+   "failure": "no plannable diagonal approach: plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable.; plan side grasp: Planning to approach pose failed.; plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable.; plan side grasp: Planning to approach pose fai",
+   "stages": [],
+   "max_cup_tilt_deg": 0.0,
+   "wall_s": 848.5
+  }
+ ],
+ "run_v5_right/batch_003/R2/handover_to_tray": [
+  {
+   "ok": true,
+   "failure": "None",
+   "stages": [
+    {
+     "stage": "to_tray_open",
+     "ok": true,
+     "failure": null
+    }
+   ],
+   "max_cup_tilt_deg": 0.0,
+   "wall_s": 15.2
+  }
+ ],
+ "run_v5_right/batch_004/R3/handover_to_tray": [
+  {
+   "ok": true,
+   "failure": "None",
+   "stages": [
+    {
+     "stage": "to_tray_open",
+     "ok": true,
+     "failure": null
+    }
+   ],
+   "max_cup_tilt_deg": 0.0,
+   "wall_s": 16.0
+  }
+ ],
+ "run_v5_right/batch_005/R3/spout_to_handover": [
+  {
+   "ok": true,
+   "failure": "None",
+   "stages": [],
+   "max_cup_tilt_deg": 0.0,
+   "wall_s": 22.5
+  }
+ ],
+ "run_v5_right/batch_006/R3/table_to_spout": [
+  {
+   "ok": true,
+   "failure": "None",
+   "stages": [],
+   "max_cup_tilt_deg": 0.0,
+   "wall_s": 18.3
+  }
+ ],
+ "run_v5_right/batch_006/R5/handover_to_tray": [
+  {
+   "ok": true,
+   "failure": "None",
+   "stages": [
+    {
+     "stage": "to_tray_open",
+     "ok": true,
+     "failure": null
+    }
+   ],
+   "max_cup_tilt_deg": 0.0,
+   "wall_s": 62.1
+  }
+ ],
+ "run_v5_right/batch_007/R5/spout_to_handover": [
+  {
+   "ok": true,
+   "failure": "None",
+   "stages": [],
+   "max_cup_tilt_deg": 0.0,
+   "wall_s": 25.0
+  }
+ ],
+ "run_v5_right/batch_008/R5/table_to_spout": [
+  {
+   "ok": true,
+   "failure": "None",
+   "stages": [],
+   "max_cup_tilt_deg": 0.0,
+   "wall_s": 17.5
+  }
+ ],
+ "run_v5_right/batch_008/R7/handover_to_tray": [
+  {
+   "ok": true,
+   "failure": "None",
+   "stages": [
+    {
+     "stage": "to_tray_open",
+     "ok": true,
+     "failure": null
+    }
+   ],
+   "max_cup_tilt_deg": 0.0,
+   "wall_s": 18.0
+  }
+ ],
+ "run_v6_left/batch_006/L4/spout_to_handover": [
+  {
+   "ok": true,
+   "failure": "None",
+   "stages": [],
+   "max_cup_tilt_deg": 0.0,
+   "wall_s": 18.1
+  }
+ ],
+ "run_v6_left/batch_007/L5/spout_to_handover": [
+  {
+   "ok": true,
+   "failure": "None",
+   "stages": [],
+   "max_cup_tilt_deg": 0.0,
+   "wall_s": 25.3
+  }
+ ],
+ "run_v6_left/batch_008/L5/table_to_spout": [
+  {
+   "ok": true,
+   "failure": "None",
+   "stages": [],
+   "max_cup_tilt_deg": 0.0,
+   "wall_s": 18.6
+  }
+ ],
+ "run_v6_left/batch_008/L7/handover_to_tray": [
+  {
+   "ok": true,
+   "failure": "None",
+   "stages": [
+    {
+     "stage": "to_tray_open",
+     "ok": true,
+     "failure": null
+    }
+   ],
+   "max_cup_tilt_deg": 0.0,
+   "wall_s": 15.5
+  }
+ ],
+ "run_v3/batch_000/L7/spout_to_handover": [
+  {
+   "ok": true,
+   "failure": "None",
+   "stages": [],
+   "max_cup_tilt_deg": 0.0,
+   "wall_s": 30.9
+  }
+ ]
+}

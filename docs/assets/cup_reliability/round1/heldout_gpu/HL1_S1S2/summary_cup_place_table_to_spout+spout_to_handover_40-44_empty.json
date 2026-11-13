@@ -1,0 +1,464 @@
+[
+ {
+  "ok": false,
+  "failure": "xy error 141 mm",
+  "check": {
+   "ok": false,
+   "xy_err_m": 0.14053786463868942,
+   "z_err_m": 0.0022758959770202702,
+   "tilt_deg": 10.04419515561045,
+   "tail_motion_m": 0.00026922470791158426,
+   "held": false,
+   "reason": "xy error 141 mm"
+  },
+  "arm": "left",
+  "slide_out_planned": true,
+  "target": {
+   "model": "profile_spheres",
+   "drop_m": 0.02,
+   "cup_axis_to_outlet_mm": 14.6,
+   "carry_upright_fallback": false,
+   "carry_max_tilt_deg": 10.129016963624466,
+   "slide_held_clearance_mm": 3.16
+  },
+  "approach": {
+   "mix": [
+    0.8,
+    0.6
+   ],
+   "regrasp_yaw_deg": -20.0,
+   "tool_axis_xy": [
+    -0.899,
+    -0.438
+   ],
+   "angle_from_straight_in_deg": 36.9,
+   "tcp_minus_commanded_insert_mm": [
+    -0.9,
+    1.4,
+    -3.1
+   ],
+   "lower_planned": true,
+   "tcp_minus_commanded_lower_mm": [
+    0.9,
+    -0.3,
+    0.4
+   ]
+  },
+  "mix_tried": [
+   {
+    "mix": [
+     0.8,
+     0.6
+    ],
+    "slot_dd": 0,
+    "regrasp": "slot yaw",
+    "error": "plan side grasp: No grasp in goal set was reachable."
+   },
+   {
+    "mix": [
+     0.8,
+     0.6
+    ],
+    "slot_dd": -10,
+    "regrasp": "slot yaw",
+    "error": "plan side grasp: No grasp in goal set was reachable."
+   },
+   {
+    "mix": [
+     0.8,
+     0.6
+    ],
+    "slot_dd": 10,
+    "regrasp": "slot yaw",
+    "error": "precheck carry (0.8, 0.6): None"
+   },
+   {
+    "mix": [
+     0.7,
+     0.71
+    ],
+    "slot_dd": 0,
+    "regrasp": "slot yaw",
+    "error": "precheck carry (0.7, 0.71): None"
+   },
+   {
+    "mix": [
+     0.7,
+     0.71
+    ],
+    "slot_dd": -10,
+    "regrasp": "slot yaw",
+    "error": "plan side grasp: No grasp in goal set was reachable."
+   },
+   {
+    "mix": [
+     0.7,
+     0.71
+    ],
+    "slot_dd": 10,
+    "regrasp": "slot yaw",
+    "error": "precheck carry (0.7, 0.71): None"
+   },
+   {
+    "mix": [
+     0.9,
+     0.44
+    ],
+    "slot_dd": 0,
+    "regrasp": "slot yaw",
+    "error": "plan side grasp: No grasp in goal set was reachable."
+   },
+   {
+    "mix": [
+     0.9,
+     0.44
+    ],
+    "slot_dd": -10,
+    "regrasp": "slot yaw",
+    "error": "plan side grasp: No grasp in goal set was reachable."
+   },
+   {
+    "mix": [
+     0.9,
+     0.44
+    ],
+    "slot_dd": 10,
+    "regrasp": "slot yaw",
+    "error": "plan side grasp: No grasp in goal set was reachable."
+   },
+   {
+    "mix": [
+     0.6,
+     0.8
+    ],
+    "slot_dd": 0,
+    "regrasp": "slot yaw",
+    "error": "precheck carry (0.6, 0.8): None"
+   },
+   {
+    "mix": [
+     0.6,
+     0.8
+    ],
+    "slot_dd": -10,
+    "regrasp": "slot yaw",
+    "error": "plan side grasp: Planning to approach pose failed."
+   },
+   {
+    "mix": [
+     0.6,
+     0.8
+    ],
+    "slot_dd": 10,
+    "regrasp": "slot yaw",
+    "error": "precheck carry (0.6, 0.8): None"
+   },
+   {
+    "mix": [
+     0.8,
+     0.6
+    ],
+    "slot_dd": 0,
+    "regrasp": "re-yawed",
+    "error": null
+   }
+  ],
+  "episode": "cup_place__table_to_spout__0040__a0",
+  "attempt": 0,
+  "sim_s": 20.95,
+  "wall_s": 437.9,
+  "frames": 314,
+  "recorded": true,
+  "held_cup_accel": {
+   "budget_mps2": 0.5,
+   "peak_horizontal_smoothed_mps2": 0.613,
+   "peak_horizontal_raw_mps2": 1.717,
+   "peak_3d_raw_mps2": 2.739,
+   "phase_at_peak": "lower",
+   "samples": 733,
+   "spill_proxy_budget_valid": false,
+   "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"
+  },
+  "bytes": 536477723
+ },
+ {
+  "ok": false,
+  "failure": "plan slide in: none",
+  "arm": "left",
+  "mix": [
+   0.8,
+   0.6
+  ],
+  "episode": "cup_place__table_to_spout__0041__a0",
+  "attempt": 0,
+  "sim_s": 15.64,
+  "wall_s": 109.9,
+  "frames": 234,
+  "recorded": true,
+  "held_cup_accel": {
+   "budget_mps2": 0.5,
+   "peak_horizontal_smoothed_mps2": 0.699,
+   "peak_horizontal_raw_mps2": 4.131,
+   "peak_3d_raw_mps2": 6.769,
+   "phase_at_peak": "carry",
+   "samples": 529,
+   "spill_proxy_budget_valid": false,
+   "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"
+  },
+  "bytes": 369924027
+ },
+ {
+  "ok": false,
+  "failure": "plan carry: None",
+  "arm": "left",
+  "mix": [
+   0.8,
+   0.6
+  ],
+  "episode": "cup_place__table_to_spout__0042__a0",
+  "attempt": 0,
+  "sim_s": 7.93,
+  "wall_s": 53.1,
+  "frames": 119,
+  "recorded": true,
+  "held_cup_accel": {
+   "budget_mps2": 0.5,
+   "peak_horizontal_smoothed_mps2": 0.0,
+   "peak_horizontal_raw_mps2": 0.0,
+   "peak_3d_raw_mps2": 0.0,
+   "phase_at_peak": null,
+   "samples": 0,
+   "spill_proxy_budget_valid": null,
+   "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"
+  },
+  "bytes": 189686362
+ },
+ {
+  "ok": false,
+  "failure": "plan slide in: none",
+  "arm": "left",
+  "mix": [
+   0.7,
+   0.71
+  ],
+  "episode": "cup_place__table_to_spout__0043__a0",
+  "attempt": 0,
+  "sim_s": 10.25,
+  "wall_s": 190.3,
+  "frames": 153,
+  "recorded": true,
+  "held_cup_accel": {
+   "budget_mps2": 0.5,
+   "peak_horizontal_smoothed_mps2": 0.852,
+   "peak_horizontal_raw_mps2": 3.0,
+   "peak_3d_raw_mps2": 5.164,
+   "phase_at_peak": "carry",
+   "samples": 222,
+   "spill_proxy_budget_valid": false,
+   "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"
+  },
+  "bytes": 261580099
+ },
+ {
+  "ok": false,
+  "failure": "xy error 39 mm",
+  "check": {
+   "ok": false,
+   "xy_err_m": 0.038846139357952884,
+   "z_err_m": 0.0051070569992065495,
+   "tilt_deg": 9.824116861249353,
+   "tail_motion_m": 5.3041221763262196e-05,
+   "held": false,
+   "reason": "xy error 39 mm"
+  },
+  "arm": "left",
+  "slide_out_planned": false,
+  "target": {
+   "model": "profile_spheres",
+   "drop_m": 0.02,
+   "cup_axis_to_outlet_mm": 14.6,
+   "carry_upright_fallback": false,
+   "carry_max_tilt_deg": 1.0066501160469337,
+   "slide_held_clearance_mm": 5.59
+  },
+  "approach": {
+   "mix": [
+    0.8,
+    0.6
+   ],
+   "regrasp_yaw_deg": 0.0,
+   "tool_axis_xy": [
+    -0.899,
+    -0.438
+   ],
+   "angle_from_straight_in_deg": 36.9,
+   "tcp_minus_commanded_insert_mm": [
+    -1.5,
+    1.0,
+    -0.5
+   ],
+   "lower_planned": false,
+   "tcp_minus_commanded_lower_mm": [
+    -1.5,
+    1.0,
+    15.5
+   ]
+  },
+  "mix_tried": [
+   {
+    "mix": [
+     0.8,
+     0.6
+    ],
+    "slot_dd": 0,
+    "regrasp": "slot yaw",
+    "error": null
+   }
+  ],
+  "episode": "cup_place__table_to_spout__0044__a0",
+  "attempt": 0,
+  "sim_s": 12.67,
+  "wall_s": 101.4,
+  "frames": 190,
+  "recorded": true,
+  "held_cup_accel": {
+   "budget_mps2": 0.5,
+   "peak_horizontal_smoothed_mps2": 0.681,
+   "peak_horizontal_raw_mps2": 1.383,
+   "peak_3d_raw_mps2": 1.934,
+   "phase_at_peak": "carry",
+   "samples": 275,
+   "spill_proxy_budget_valid": false,
+   "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"
+  },
+  "bytes": 303485485
+ },
+ {
+  "ok": false,
+  "failure": "grasp slipped (object rose -15 mm of 20)",
+  "arm": "left",
+  "mix_tried": [
+   {
+    "mix": [
+     0.8,
+     0.6
+    ],
+    "error": "grasp slipped (object rose -15 mm of 20)"
+   }
+  ],
+  "episode": "cup_place__spout_to_handover__0040__a0",
+  "attempt": 0,
+  "sim_s": 7.55,
+  "wall_s": 40.0,
+  "frames": 113,
+  "recorded": true,
+  "held_cup_accel": {
+   "budget_mps2": 0.5,
+   "peak_horizontal_smoothed_mps2": 0.0,
+   "peak_horizontal_raw_mps2": 0.0,
+   "peak_3d_raw_mps2": 0.0,
+   "phase_at_peak": null,
+   "samples": 0,
+   "spill_proxy_budget_valid": null,
+   "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"
+  },
+  "bytes": 186138589
+ },
+ {
+  "ok": false,
+  "failure": "grasp slipped (object rose -15 mm of 20)",
+  "arm": "left",
+  "mix_tried": [
+   {
+    "mix": [
+     0.8,
+     0.6
+    ],
+    "error": "grasp slipped (object rose -15 mm of 20)"
+   }
+  ],
+  "episode": "cup_place__spout_to_handover__0041__a0",
+  "attempt": 0,
+  "sim_s": 9.92,
+  "wall_s": 58.1,
+  "frames": 148,
+  "recorded": true,
+  "held_cup_accel": {
+   "budget_mps2": 0.5,
+   "peak_horizontal_smoothed_mps2": 0.0,
+   "peak_horizontal_raw_mps2": 0.0,
+   "peak_3d_raw_mps2": 0.0,
+   "phase_at_peak": null,
+   "samples": 0,
+   "spill_proxy_budget_valid": null,
+   "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"
+  },
+  "bytes": 248623022
+ },
+ {
+  "ok": false,
+  "failure": "exception: TrackingError('left arm did not reach the end of the planned trajectory: max joint error 127.9 deg (phase approach)')",
+  "trace": "Traceback (most recent call last):\n  File \"C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\tools\\datagen\\collect.py\", line 1460, in _main\n    res = run_expert(ep)\n          ^^^^^^^^^^^^^^\n  File \"C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\tools\\datagen\\collect.py\", line 1361, in run_expert\n    return run_from_spout(ep)\n           ^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\tools\\datagen\\collect.py\", line 823, in run_from_spout\n    cand, err = _side_pick(ep, side, o, theta, lift, osph, approach=SPOUT_SLIDE_M, spread=RETRIEVE_SPREAD, accept=accept)\n                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\tools\\datagen\\collect.py\", line 525, in _side_pick\n    ep.phase = \"approach\"; ep.follow(side, r[\"approach\"], C.GRIPPER_OPEN)\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\tools\\datagen\\collect.py\", line 248, in follow\n    self.settle(side, settle_s)\n  File \"C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\tools\\datagen\\collect.py\", line 264, in settle\n    raise TrackingError(f\"{side} arm did not reach the end of the planned trajectory: max joint error {err:.1f} deg (phase {self.phase})\")\nTrackingError: left arm did not reach the end of the planned trajectory: max joint error 127.9 deg (phase approach)\n",
+  "episode": "cup_place__spout_to_handover__0042__a0",
+  "attempt": 0,
+  "sim_s": 8.92,
+  "wall_s": 52.0,
+  "frames": 133,
+  "recorded": true,
+  "held_cup_accel": {
+   "budget_mps2": 0.5,
+   "peak_horizontal_smoothed_mps2": 0.0,
+   "peak_horizontal_raw_mps2": 0.0,
+   "peak_3d_raw_mps2": 0.0,
+   "phase_at_peak": null,
+   "samples": 0,
+   "spill_proxy_budget_valid": null,
+   "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"
+  },
+  "bytes": 218496765
+ },
+ {
+  "ok": false,
+  "failure": "exception: TrackingError('left arm did not reach the end of the planned trajectory: max joint error 219.5 deg (phase approach)')",
+  "trace": "Traceback (most recent call last):\n  File \"C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\tools\\datagen\\collect.py\", line 1460, in _main\n    res = run_expert(ep)\n          ^^^^^^^^^^^^^^\n  File \"C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\tools\\datagen\\collect.py\", line 1361, in run_expert\n    return run_from_spout(ep)\n           ^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\tools\\datagen\\collect.py\", line 823, in run_from_spout\n    cand, err = _side_pick(ep, side, o, theta, lift, osph, approach=SPOUT_SLIDE_M, spread=RETRIEVE_SPREAD, accept=accept)\n                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\tools\\datagen\\collect.py\", line 525, in _side_pick\n    ep.phase = \"approach\"; ep.follow(side, r[\"approach\"], C.GRIPPER_OPEN)\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\tools\\datagen\\collect.py\", line 248, in follow\n    self.settle(side, settle_s)\n  File \"C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\tools\\datagen\\collect.py\", line 264, in settle\n    raise TrackingError(f\"{side} arm did not reach the end of the planned trajectory: max joint error {err:.1f} deg (phase {self.phase})\")\nTrackingError: left arm did not reach the end of the planned trajectory: max joint error 219.5 deg (phase approach)\n",
+  "episode": "cup_place__spout_to_handover__0043__a0",
+  "attempt": 0,
+  "sim_s": 11.68,
+  "wall_s": 65.7,
+  "frames": 175,
+  "recorded": true,
+  "held_cup_accel": {
+   "budget_mps2": 0.5,
+   "peak_horizontal_smoothed_mps2": 0.0,
+   "peak_horizontal_raw_mps2": 0.0,
+   "peak_3d_raw_mps2": 0.0,
+   "phase_at_peak": null,
+   "samples": 0,
+   "spill_proxy_budget_valid": null,
+   "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"
+  },
+  "bytes": 243047873
+ },
+ {
+  "ok": false,
+  "failure": "plan slide out: None",
+  "arm": "left",
+  "episode": "cup_place__spout_to_handover__0044__a0",
+  "attempt": 0,
+  "sim_s": 9.82,
+  "wall_s": 68.3,
+  "frames": 147,
+  "recorded": true,
+  "held_cup_accel": {
+   "budget_mps2": 0.5,
+   "peak_horizontal_smoothed_mps2": 0.0,
+   "peak_horizontal_raw_mps2": 0.0,
+   "peak_3d_raw_mps2": 0.0,
+   "phase_at_peak": null,
+   "samples": 0,
+   "spill_proxy_budget_valid": null,
+   "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"
+  },
+  "bytes": 243859028
+ }
+]

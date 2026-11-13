@@ -1,0 +1,11 @@
+{
+ "method": "crossbot.datagen.spawn_height.plan_spawn on the D00154 colliders (offline pxr), 1.00x D00864 cup, offsets 0/4/8/10/12/14 mm out along facing x 0/4/8 mm away from the wand",
+ "result": {
+  "L0": "18/18 rejected: support_not_planar_under_footprint",
+  "HL1": "18/18 rejected: support_not_planar_under_footprint",
+  "HR1": "18/18 rejected: support_not_planar_under_footprint",
+  "HL2": "0-10 mm: overlap_at_spawn_pose; 12-14 mm: support_not_planar_under_footprint",
+  "HR2": "0-10 mm: overlap_at_spawn_pose; 12-14 mm: support_not_planar_under_footprint"
+ },
+ "tool": "tools/datagen/_probe_slot.py"
+}

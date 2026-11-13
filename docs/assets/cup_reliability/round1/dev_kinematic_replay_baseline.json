@@ -1,0 +1,452 @@
+{
+ "run_v3/batch_000/L6/table_to_spout": [
+  {
+   "ok": false,
+   "failure": "no plannable diagonal approach: plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable."
+  },
+  {
+   "ok": false,
+   "failure": "no plannable diagonal approach: plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable."
+  }
+ ],
+ "run_v3/batch_000/L7/spout_to_handover": [
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: precheck slide out (0.8, 0.6): None; precheck slide out (0.7, 0.71): None; precheck slide out (0.9, 0.44): None; plan side grasp: No grasp in goal set was reachable."
+  },
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: precheck slide out (0.8, 0.6): None; precheck slide out (0.7, 0.71): None; precheck slide out (0.9, 0.44): None; plan side grasp: No grasp in goal set was reachable."
+  }
+ ],
+ "run_v4/batch_001/L0/handover_to_tray": [
+  {
+   "ok": false,
+   "failure": "lid_close: plan lid lift: None"
+  },
+  {
+   "ok": false,
+   "failure": "lid_close: plan lid lift: None"
+  }
+ ],
+ "run_v4/batch_001/L7/table_to_spout": [
+  {
+   "ok": false,
+   "failure": "no plannable diagonal approach: plan side grasp: Planning to approach pose failed.; precheck slide (0.7, 0.71): none; plan side grasp: No grasp in goal set was reachable.; precheck carry (0.6, 0.8): None"
+  },
+  {
+   "ok": false,
+   "failure": "no plannable diagonal approach: plan side grasp: Planning to approach pose failed.; precheck slide (0.7, 0.71): none; plan side grasp: No grasp in goal set was reachable.; precheck carry (0.6, 0.8): None"
+  }
+ ],
+ "run_v4/batch_002/L0/spout_to_handover": [
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: precheck slide out (0.8, 0.6): None; precheck slide out (0.7, 0.71): None; precheck slide out (0.9, 0.44): None; plan side grasp: No grasp in goal set was reachable."
+  },
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: precheck slide out (0.8, 0.6): None; precheck slide out (0.7, 0.71): None; precheck slide out (0.9, 0.44): None; plan side grasp: No grasp in goal set was reachable."
+  }
+ ],
+ "run_v4/batch_002/L1/handover_to_tray": [
+  {
+   "ok": false,
+   "failure": "lid_close: plan lid lift: None"
+  },
+  {
+   "ok": false,
+   "failure": "lid_close: plan lid lift: None"
+  }
+ ],
+ "run_v4/batch_003/L0/table_to_spout": [
+  {
+   "ok": true,
+   "failure": "None"
+  },
+  {
+   "ok": true,
+   "failure": "None"
+  }
+ ],
+ "run_v4/batch_003/L1/spout_to_handover": [
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable."
+  },
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable."
+  }
+ ],
+ "run_v4/batch_003/L2/handover_to_tray": [
+  {
+   "ok": false,
+   "failure": "to_tray: plan descend: none"
+  },
+  {
+   "ok": false,
+   "failure": "to_tray: plan carry: None"
+  }
+ ],
+ "run_v4/batch_004/L1/table_to_spout": [
+  {
+   "ok": true,
+   "failure": "None"
+  },
+  {
+   "ok": true,
+   "failure": "None"
+  }
+ ],
+ "run_v4/batch_004/L2/spout_to_handover": [
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: precheck slide out (0.8, 0.6): None; precheck slide out (0.7, 0.71): None; plan side grasp: Planning to grasp pose failed.; plan side grasp: No grasp in goal set was reachable."
+  },
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: precheck slide out (0.8, 0.6): None; precheck slide out (0.7, 0.71): None; precheck slide out (0.9, 0.44): None; plan side grasp: No grasp in goal set was reachable."
+  }
+ ],
+ "run_v4/batch_004/L3/handover_to_tray": [
+  {
+   "ok": false,
+   "failure": "lid_close: plan lid lift: None"
+  },
+  {
+   "ok": false,
+   "failure": "lid_close: plan lid lift: None"
+  }
+ ],
+ "run_v4/batch_005/L2/table_to_spout": [
+  {
+   "ok": false,
+   "failure": "no plannable diagonal approach: plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable."
+  },
+  {
+   "ok": false,
+   "failure": "no plannable diagonal approach: plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable."
+  }
+ ],
+ "run_v4/batch_005/L3/spout_to_handover": [
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: precheck slide out (0.8, 0.6): None; precheck slide out (0.7, 0.71): None; precheck slide out (0.9, 0.44): None; plan side grasp: No grasp in goal set was reachable."
+  },
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: precheck slide out (0.8, 0.6): None; precheck slide out (0.7, 0.71): None; precheck slide out (0.9, 0.44): None; plan side grasp: No grasp in goal set was reachable."
+  }
+ ],
+ "run_v4/batch_005/L4/handover_to_tray": [
+  {
+   "ok": false,
+   "failure": "lid_close: plan lid lift: None"
+  },
+  {
+   "ok": false,
+   "failure": "lid_close: plan lid lift: None"
+  }
+ ],
+ "run_v5_right/batch_000/R6/table_to_spout": [
+  {
+   "ok": false,
+   "failure": "no plannable diagonal approach: plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable."
+  },
+  {
+   "ok": false,
+   "failure": "no plannable diagonal approach: plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable."
+  }
+ ],
+ "run_v5_right/batch_000/R7/spout_to_handover": [
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: plan side grasp: Planning to lift pose failed.; precheck slide out (0.7, 0.71): None; plan side grasp: Planning to lift pose failed.; precheck slide out (0.6, 0.8): None"
+  },
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: plan side grasp: Planning to lift pose failed.; precheck slide out (0.7, 0.71): None; plan side grasp: Planning to lift pose failed.; precheck slide out (0.6, 0.8): None"
+  }
+ ],
+ "run_v5_right/batch_001/R0/handover_to_tray": [
+  {
+   "ok": false,
+   "failure": "lid_close: plan lid lift: None"
+  },
+  {
+   "ok": false,
+   "failure": "lid_close: plan lid lift: None"
+  }
+ ],
+ "run_v5_right/batch_001/R7/table_to_spout": [
+  {
+   "ok": true,
+   "failure": "None"
+  },
+  {
+   "ok": true,
+   "failure": "None"
+  }
+ ],
+ "run_v5_right/batch_002/R0/spout_to_handover": [
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: plan side grasp: Planning to lift pose failed.; plan side grasp: Planning to lift pose failed.; plan side grasp: Planning to lift pose failed.; precheck slide out (0.6, 0.8): None"
+  },
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: plan side grasp: Planning to lift pose failed.; plan side grasp: Planning to lift pose failed.; plan side grasp: Planning to lift pose failed.; precheck slide out (0.6, 0.8): None"
+  }
+ ],
+ "run_v5_right/batch_003/R0/table_to_spout": [
+  {
+   "ok": false,
+   "failure": "no plannable diagonal approach: plan side grasp: Planning to approach pose failed.; plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable."
+  },
+  {
+   "ok": false,
+   "failure": "no plannable diagonal approach: plan side grasp: Planning to approach pose failed.; plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable."
+  }
+ ],
+ "run_v5_right/batch_003/R1/spout_to_handover": [
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: plan side grasp: Planning to lift pose failed.; plan side grasp: Planning to lift pose failed.; plan side grasp: Planning to lift pose failed.; precheck slide out (0.6, 0.8): None"
+  },
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: plan side grasp: Planning to lift pose failed.; plan side grasp: Planning to lift pose failed.; plan side grasp: Planning to lift pose failed.; precheck slide out (0.6, 0.8): None"
+  }
+ ],
+ "run_v5_right/batch_003/R2/handover_to_tray": [
+  {
+   "ok": false,
+   "failure": "lid_close: plan lid grasp: Planning to approach pose failed."
+  },
+  {
+   "ok": false,
+   "failure": "lid_close: plan lid grasp: Planning to approach pose failed."
+  }
+ ],
+ "run_v5_right/batch_004/R2/spout_to_handover": [
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: plan side grasp: Planning to lift pose failed.; plan side grasp: Planning to lift pose failed.; plan side grasp: Planning to lift pose failed.; precheck slide out (0.6, 0.8): None"
+  },
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: plan side grasp: Planning to lift pose failed.; plan side grasp: Planning to grasp pose failed.; plan side grasp: Planning to lift pose failed.; precheck slide out (0.6, 0.8): None"
+  }
+ ],
+ "run_v5_right/batch_004/R3/handover_to_tray": [
+  {
+   "ok": false,
+   "failure": "to_tray: plan descend: none"
+  },
+  {
+   "ok": false,
+   "failure": "to_tray: plan descend: none"
+  }
+ ],
+ "run_v5_right/batch_005/R2/table_to_spout": [
+  {
+   "ok": true,
+   "failure": "None"
+  },
+  {
+   "ok": true,
+   "failure": "None"
+  }
+ ],
+ "run_v5_right/batch_005/R3/spout_to_handover": [
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: plan side grasp: Planning to lift pose failed.; plan side grasp: Planning to lift pose failed.; plan side grasp: Planning to approach pose failed.; precheck slide out (0.6, 0.8): None"
+  },
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: plan side grasp: Planning to lift pose failed.; plan side grasp: Planning to lift pose failed.; plan side grasp: Planning to approach pose failed.; precheck slide out (0.6, 0.8): None"
+  }
+ ],
+ "run_v5_right/batch_005/R4/handover_to_tray": [
+  {
+   "ok": false,
+   "failure": "to_tray: plan descend: none"
+  },
+  {
+   "ok": false,
+   "failure": "to_tray: plan descend: none"
+  }
+ ],
+ "run_v5_right/batch_006/R3/table_to_spout": [
+  {
+   "ok": true,
+   "failure": "None"
+  },
+  {
+   "ok": true,
+   "failure": "None"
+  }
+ ],
+ "run_v5_right/batch_006/R4/spout_to_handover": [
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: plan side grasp: Planning to lift pose failed.; precheck slide out (0.7, 0.71): None; plan side grasp: Planning to lift pose failed.; precheck slide out (0.6, 0.8): None"
+  },
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: plan side grasp: Planning to lift pose failed.; precheck slide out (0.7, 0.71): None; plan side grasp: Planning to lift pose failed.; precheck slide out (0.6, 0.8): None"
+  }
+ ],
+ "run_v5_right/batch_006/R5/handover_to_tray": [
+  {
+   "ok": false,
+   "failure": "to_tray: plan carry: None"
+  },
+  {
+   "ok": false,
+   "failure": "to_tray: plan descend: none"
+  }
+ ],
+ "run_v5_right/batch_007/R4/table_to_spout": [
+  {
+   "ok": false,
+   "failure": "no plannable diagonal approach: plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable."
+  },
+  {
+   "ok": false,
+   "failure": "no plannable diagonal approach: plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable.; plan side grasp: No grasp in goal set was reachable."
+  }
+ ],
+ "run_v5_right/batch_007/R5/spout_to_handover": [
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: plan side grasp: Planning to lift pose failed.; plan side grasp: Planning to lift pose failed.; plan side grasp: Planning to lift pose failed.; precheck slide out (0.6, 0.8): None"
+  },
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: plan side grasp: Planning to lift pose failed.; plan side grasp: Planning to lift pose failed.; plan side grasp: Planning to lift pose failed.; precheck slide out (0.6, 0.8): None"
+  }
+ ],
+ "run_v5_right/batch_007/R6/handover_to_tray": [
+  {
+   "ok": false,
+   "failure": "to_tray: plan descend: none"
+  },
+  {
+   "ok": false,
+   "failure": "to_tray: plan descend: none"
+  }
+ ],
+ "run_v5_right/batch_008/R5/table_to_spout": [
+  {
+   "ok": true,
+   "failure": "None"
+  },
+  {
+   "ok": true,
+   "failure": "None"
+  }
+ ],
+ "run_v5_right/batch_008/R6/spout_to_handover": [
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: plan side grasp: Planning to lift pose failed.; plan side grasp: Planning to lift pose failed.; plan side grasp: Planning to lift pose failed.; precheck slide out (0.6, 0.8): None"
+  },
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: plan side grasp: Planning to lift pose failed.; plan side grasp: Planning to lift pose failed.; plan side grasp: Planning to lift pose failed.; precheck slide out (0.6, 0.8): None"
+  }
+ ],
+ "run_v5_right/batch_008/R7/handover_to_tray": [
+  {
+   "ok": false,
+   "failure": "lid_close: plan lid lift: None"
+  },
+  {
+   "ok": false,
+   "failure": "lid_close: plan lid lift: None"
+  }
+ ],
+ "run_v6_left/batch_006/L3/table_to_spout": [
+  {
+   "ok": true,
+   "failure": "None"
+  },
+  {
+   "ok": true,
+   "failure": "None"
+  }
+ ],
+ "run_v6_left/batch_006/L4/spout_to_handover": [
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: precheck slide out (0.8, 0.6): None; precheck slide out (0.7, 0.71): None; precheck slide out (0.9, 0.44): None; plan side grasp: No grasp in goal set was reachable."
+  },
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: precheck slide out (0.8, 0.6): None; precheck slide out (0.7, 0.71): None; precheck slide out (0.9, 0.44): None; plan side grasp: No grasp in goal set was reachable."
+  }
+ ],
+ "run_v6_left/batch_007/L4/table_to_spout": [
+  {
+   "ok": true,
+   "failure": "None"
+  },
+  {
+   "ok": true,
+   "failure": "None"
+  }
+ ],
+ "run_v6_left/batch_007/L5/spout_to_handover": [
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: plan side grasp: Planning to approach pose failed.; plan side grasp: Planning to approach pose failed.; precheck slide out (0.9, 0.44): None; plan side grasp: No grasp in goal set was reachable."
+  },
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: plan side grasp: Planning to approach pose failed.; plan side grasp: Planning to approach pose failed.; precheck slide out (0.9, 0.44): None; plan side grasp: No grasp in goal set was reachable."
+  }
+ ],
+ "run_v6_left/batch_007/L6/handover_to_tray": [
+  {
+   "ok": false,
+   "failure": "to_tray: plan descend: none"
+  },
+  {
+   "ok": false,
+   "failure": "to_tray: plan descend: none"
+  }
+ ],
+ "run_v6_left/batch_008/L5/table_to_spout": [
+  {
+   "ok": true,
+   "failure": "None"
+  },
+  {
+   "ok": true,
+   "failure": "None"
+  }
+ ],
+ "run_v6_left/batch_008/L6/spout_to_handover": [
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: precheck slide out (0.8, 0.6): None; plan side grasp: Planning to grasp pose failed.; precheck slide out (0.9, 0.44): None; plan side grasp: No grasp in goal set was reachable."
+  },
+  {
+   "ok": false,
+   "failure": "no plannable diagonal reach-in: precheck slide out (0.8, 0.6): None; precheck slide out (0.7, 0.71): none; precheck slide out (0.9, 0.44): None; plan side grasp: No grasp in goal set was reachable."
+  }
+ ],
+ "run_v6_left/batch_008/L7/handover_to_tray": [
+  {
+   "ok": false,
+   "failure": "lid_close: plan lid lift: None"
+  },
+  {
+   "ok": false,
+   "failure": "lid_close: plan lid lift: None"
+  }
+ ]
+}
