@@ -12,7 +12,7 @@ Companion to [`paper_strategies.mmd`](paper_strategies.mmd). Audited against `ma
 | S3 | EEF-origin pointmap encoder vs RGB-only pi0.5 | Not started | Design docs only (`docs/DATA_AND_TRAINING.md`, `finetune_pipeline.mmd`); depth baseline choice open in #70 |
 | S4 | Gripper-frame state/actions vs joint space | Not started | Docs only |
 | S5 | Mask on vs off; zero-shot vs fine-tuned flat-mount | Not started | Docs only |
-| S6 | Persistent object tracks vs stateless re-detection; containment | Partial | Tracks/association on main (`crossbot/perception/association.py`, `memory/spatial.py`, `memory_bridge.py`); no stateless baseline, no ID-switch/PRA metrics |
+| S6 | Persistent tracks, stateless re-detection, containment | Implemented + synthetic and recorded-Isaac evaluation | Published `integration/strategy-track` @ `0af99bd`, prereg/code85c6186 before results. Synthetic hidden PRA difference +0.631; recorded15episodes/SAM3 +0.642. Stateless hidden PRA is zero by definition. Containment-alone +0.004 CI includes zero; motion-model diagnostic improves containment but defaults unchanged. False containment6/15recorded episodes; persistent MOTA -0.02 vs stateless0.26. No hardware. |
 | S7 | Shared memory and continuation | Implemented + symbolic held-out run | Published `integration/strategy-share` @ `e1f4087` (base57ae463), prereg3ce1561. 750 runs; stop cases110/condition. Main ledger completes5, escalates0, fails10, strands95; continuation completes30, escalates40, fails10, strands30, repeats0. No physical/multiprocess/DB-backed experimental run. |
 | S8 | Fixed allocation vs discussion with resumes vs peer negotiation | Partial | Legacy `TaskRunner` (fixed), robot resumes (`crossbot/core/resume.py`), decentralized claim/lease (`crossbot/memory/events.py`, `runtime/robot.py`); no discussion or negotiation protocol |
 | S9 | Capability-filtered retrieval + can/should labels | Implemented + synthetic plan classification | Same branch, prerega1256ab. 204 Qwen calls (4 timeouts, no retries); violations main5/30, filter6/32, labels0/33, both0/33. Filter alone exposes main transfer_verdict missing gripper count; empty blocked plans can be misread as achieved. Not executed. |
@@ -26,7 +26,7 @@ Companion to [`paper_strategies.mmd`](paper_strategies.mmd). Audited against `ma
 | E-Mem retrieval | **Run** | Synthetic lab benchmark. Scale run (330 queries, Neo4j): GraphRAG hit@1 0.85, MRR 0.86, stale-above-gold 0.09; BM25 0.38 / 0.54 / 0.45 |
 | E1 depth for policy | Not run | No policy trained |
 | E2 flat-mount transfer | Not run | |
-| E3 object memory | Not run | |
+| E3 object memory | Synthetic + recorded-Isaac runs | 50synthetic seeds x6scenarios,15recorded Isaac/SAM3episodes. Strong hidden-memory score, but moving-object association lags and false/stale entities remain. Recorded data has no true containment, so containment evidence synthetic-only. PRA is a locally defined5cm metric, not an established OCC4M PRA definition. |
 | E4 cross-robot continuation | Symbolic held-out run | S7 750 runs plus S13 attribution evidence. Ledger continuation avoids repeated side effects but leaves30/110 stranded and escalates40/110. No Neo4j-clock experimental run; DB suite is separate. |
 | E5 coordination | Not run | Symbolic concurrent-task tests only |
 | E6 capability-aware sharing | Synthetic plan classification | 204 model calls, no execution; labels remove5 paired violations, no new ones. Capability filter alone gives no demonstrated benefit. |
@@ -41,3 +41,5 @@ All evidence above is simulation or symbolic; nothing has run on hardware.
 S1/S2: exact-head suite 764 passed, 5 optional skips; log `a928e7de...` has no DB skip lines but omits effective DB address, so endpoint not independently attested. S12/S13: exact clean published head, 779 passed, 5 optional skips, log `96176392...` records disposable `bolt://127.0.0.1:7710` connectivity. No GPU/Isaac/hardware runs. All execution stays OFF.
 
 S7/S9 verification: pre-registration commits precede results at `e1f4087`; clean exact published SHA. Full test log `5cfa24094e6e7d2682ffe3c48ef5f3f543cdbf4cdfc6e9d32bcacf29fe199d89` records effective disposable Neo4j `:7707`, 836 passed/5 optional skips, EXIT0. S9 base57ae463 includes #61; this deviation is recorded.
+
+S6/E3 verification: exact clean published0af99bda2f6d188d6492c2565fddbda6eff76ae9; pre-registration85c6186 before results0af99bd. DB suite log `789dc3d1b7dc58d82e4caff688c705dd031ec5e8e9dec20718dfbda272abe254` records effective disposableNeo4j:7706;764passed/5optional skips EXIT0. Motion-model default remainsOFF; no new cover-scene capture authorized.

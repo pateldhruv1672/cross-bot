@@ -26,7 +26,7 @@ flowchart LR
   S3["EEF-origin pointmap encoder vs RGB-only pi0.5<br/><i>NOT STARTED: no pointmap encoder; depth3 vs pointmap undecided (#70)</i>"]:::todo
   S4["gripper-frame state/actions vs joint space<br/><i>NOT STARTED</i>"]:::todo
   S5["mask on vs off; zero-shot vs fine-tuned on flat-mount demos<br/><i>NOT STARTED</i>"]:::todo
-  S6["persistent object tracks vs stateless re-detection; containment<br/><i>PARTIAL: persistent tracks + association on main; no stateless baseline or containment eval</i>"]:::part
+  S6["persistent tracks vs stateless re-detection; containment<br/><i>RUN: synthetic + recorded Isaac/SAM3; hidden PRA +0.64; containment alone no benefit, false positives; motion model diagnostic only</i>"]:::part
   S7["shared memory: none / objects / objects + task ledger<br/><i>SYMBOLIC RUN: ledger continuation completes 30/110 vs main ledger 5/110; 40 escalate, 30 strand; zero repeats</i>"]:::part
   S8["fixed allocation vs discussion with robot resumes vs peer negotiation<br/><i>PARTIAL: legacy fixed allocation, resumes, decentralized claim/lease; no discussion or negotiation</i>"]:::part
   S9["capability-filtered retrieval; per-body can/should labels<br/><i>PLAN-ONLY RUN: labels 0/33 violations vs main 5/30; filter alone 6/32 (gripper-count transfer bug)</i>"]:::part
@@ -37,7 +37,7 @@ flowchart LR
   EM["E-Mem retrieval: hit@k, MRR, stale-above-gold<br/><i>DONE (synthetic lab bench): scale GraphRAG hit@1 0.85 / MRR 0.86 / stale 0.09 vs BM25 0.38 / 0.54 / 0.45</i>"]:::done
   E1["E1 depth for the policy: closed-loop task success<br/><i>NOT RUN</i>"]:::todo
   E2["E2 flat-mount transfer: task success<br/><i>NOT RUN</i>"]:::todo
-  E3["E3 object memory: ID switches, position error, PRA<br/><i>NOT RUN</i>"]:::todo
+  E3["E3 object memory: ID switches, position error, PRA<br/><i>RUN: synthetic50seeds x6scenarios +15recorded episodes; moving-object and stale-track weaknesses; no hardware</i>"]:::part
   E4["E4 cross-robot continuation: completion, repeated work<br/><i>SYMBOLIC RUN: S7 750 runs; continuation reduces stranded95 to30/110, no duplicate brews; DB/distributed eval not run</i>"]:::part
   E5["E5 coordination: completion, conflicts<br/><i>NOT RUN (symbolic concurrency tests only)</i>"]:::todo
   E6["E6 capability-aware sharing: capability violations<br/><i>SYNTHETIC PLAN CLASSIFICATION: 204 Qwen calls; 4 timeouts; labels help, filtering alone does not; no execution</i>"]:::part
