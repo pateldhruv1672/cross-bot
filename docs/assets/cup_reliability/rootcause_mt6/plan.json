@@ -1,0 +1,81 @@
+{
+ "batch": 0,
+ "note": "cup-rootcause-mt6: six fix arms, same layout L0 and same seed index 0 on every table; one attempt each; diagnostic, excluded from training",
+ "tables": [
+  {
+   "label": "F1 settle 1.0 s before slide",
+   "fix": {
+    "settle_before_slide_s": 1.0
+   },
+   "layout": "L0",
+   "task": "cup_place",
+   "variant": "table_to_spout",
+   "index": 0,
+   "fill": "empty",
+   "scale": 1.0
+  },
+  {
+   "label": "F2 slot target +3 mm away from wand",
+   "fix": {
+    "spout_profile": {
+     "lateral_away_from_wand_m": 0.007
+    }
+   },
+   "layout": "L0",
+   "task": "cup_place",
+   "variant": "table_to_spout",
+   "index": 0,
+   "fill": "empty",
+   "scale": 1.0
+  },
+  {
+   "label": "F3 carry 2x slower",
+   "fix": {
+    "carry_slowdown": 2.0
+   },
+   "layout": "L0",
+   "task": "cup_place",
+   "variant": "table_to_spout",
+   "index": 0,
+   "fill": "empty",
+   "scale": 1.0
+  },
+  {
+   "label": "F4 execute precheck-validated insert",
+   "fix": {
+    "use_precheck_insert": true
+   },
+   "layout": "L0",
+   "task": "cup_place",
+   "variant": "table_to_spout",
+   "index": 0,
+   "fill": "empty",
+   "scale": 1.0
+  },
+  {
+   "label": "F5 slide-target retry +-2..6 mm",
+   "fix": {
+    "slide_retry": true
+   },
+   "layout": "L0",
+   "task": "cup_place",
+   "variant": "table_to_spout",
+   "index": 0,
+   "fill": "empty",
+   "scale": 1.0
+  },
+  {
+   "label": "F6 firmer, slower grasp close",
+   "fix": {
+    "grip_squeeze": 0.15,
+    "close_s": 1.5
+   },
+   "layout": "L0",
+   "task": "cup_place",
+   "variant": "table_to_spout",
+   "index": 0,
+   "fill": "empty",
+   "scale": 1.0
+  }
+ ]
+}

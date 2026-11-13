@@ -67,7 +67,8 @@ class PlannerTimeout(RuntimeError):
 LOG = open(OUT / "run_log.jsonl", "a")
 import faulthandler, signal
 _STACKS = open(OUT / "stacks.txt", "a")
-faulthandler.register(signal.SIGUSR1, file=_STACKS, all_threads=True)      # kill -USR1 <pid> dumps every Python stack
+if hasattr(signal, "SIGUSR1"):        # POSIX only (the Windows laptop has no SIGUSR1)
+    faulthandler.register(signal.SIGUSR1, file=_STACKS, all_threads=True)      # kill -USR1 <pid> dumps every Python stack
 
 
 def log(kind, **kw):
@@ -85,6 +86,11 @@ SETUP_SHA_LF = MT.setup_sha_lf()
 
 
 def meminfo():
+    if not os.path.exists("/proc/meminfo"):      # Windows: same fields from psutil (system RAM; GPU memory is sampled by nvidia-smi)
+        import psutil
+        vm, sw = psutil.virtual_memory(), psutil.swap_memory(); g = 1024 ** 3
+        return {"avail_gib": round(vm.available / g, 2), "used_gib": round((vm.total - vm.available) / g, 2), "swap_used_gib": round(sw.used / g, 2),
+                "rss_gib": round(psutil.Process().memory_info().rss / g, 2)}
     d = {}
     for line in open("/proc/meminfo"):
         k, v = line.split(":"); d[k] = int(v.split()[0]) / 1048576
@@ -172,7 +178,7 @@ for i in range(a.tables):
                    "removed_nested_articulation_roots": [str(p.GetPath()).replace(root, "<env>") for p in nested]}
     cps = scene.camera_poses(root)
     rigs = {} if a.no_rigs else {n: D435iRig(stage, f"{pp}/d435i_{n}", pos, q, fps=CL.REC_HZ, seed=1000 + 10 * i + k) for k, (n, (pp, pos, q)) in enumerate(cps.items())}
-    c = Ctx(); c.i = i; c.root = root; c.offset = off; c.layout = lay; c.geo = geo; c.T = T; c.arms = arms; c.rigs = rigs
+    c = Ctx(); c.i = i; c.fix = (PLAN["tables"][i].get("fix") or {}) if PLAN else {}; c.fix_label = (PLAN["tables"][i].get("label") or "") if PLAN else ""; c.root = root; c.offset = off; c.layout = lay; c.geo = geo; c.T = T; c.arms = arms; c.rigs = rigs
     c.rig_nominal = {n: (pos, q) for n, (pp, pos, q) in cps.items()}; c.S = randomize.SceneSampler(cfg, geo)
     c.make_ctl = (lambda o: (lambda path: LocalArm(Articulation(path), XformPrim(f"{path}/gripper/xarm_gripper_base_link"), o)))(off)
     ctxs.append(c)
@@ -246,6 +252,7 @@ def size_context(scale):
 
 
 def install(c):
+    CL.FIX = dict(getattr(c, "fix", None) or {})        # cup-rootcause-mt6: this table's fix knobs (empty = baseline)
     CL.geo, CL.S, CL.T, CL.arms, CL.rigs, CL.rig_nominal = c.geo, c.S, c.T, c.arms, c.rigs, c.rig_nominal
     CL.ENV_OFFSET = c.offset; CL._make_ctl = c.make_ctl
     for k, v in (getattr(c, "size", None) or dict(SIZE_DEFAULTS)).items():
@@ -334,7 +341,9 @@ def screenshot(name):
             app.update()
     except Exception as ex:
         log("screenshot_error", error=repr(ex))
-    try:          # the whole X display as a second, independent capture
+    try:          # the whole X display as a second, independent capture (Linux only)
+        if os.name == "nt":
+            raise OSError("no X display on Windows")
         subprocess.run(["bash", "-lc", f"DISPLAY=${{DISPLAY:-:1}} import -window root {OUT / ('x11_' + name)} 2>/dev/null || true"], timeout=30)
     except Exception:
         pass
@@ -540,6 +549,8 @@ for b in ([int(PLAN["batch"])] if PLAN else range(a.start_batch, a.start_batch +
         c.T.reset(sc, {n: rg.path for n, rg in c.rigs.items()}, c.rig_nominal, lights=False)
         scs[c.i], jobs[c.i], fills[c.i] = sc, j, fill
     lighting = scs[min(scs)]["lighting"]; ctxs[0].T.apply_lighting(lighting)      # ONE stage-wide light per batch
+    if vp is not None:          # before play: tables reset, no physics stepped yet
+        screenshot(f"overview_b{b:03d}_start.png")
     log("phase", name="batch_play", batch=b); tl.play(); app.update(); app.update()
     eps, gls, writers, results = {}, {}, {}, {}
     for c in ctxs:
@@ -554,7 +565,7 @@ for b in ([int(PLAN["batch"])] if PLAN else range(a.start_batch, a.start_batch +
                            "layout_id": c.layout["id"], "machine_pose_local": {"x": c.layout["pose"][0], "y": c.layout["pose"][1], "facing_deg": c.layout["pose"][2]},
                            "layout_precheck": c.layout.get("precheck"), "scheduler": "cooperative greenlets: one physics step + one render per tick for all tables; planner calls pause sim time for every table",
                            "lighting_applied": lighting, "lighting_note": "stage-wide dome/key light shared by all tables: this batch applied table %d's draw; scene.lighting of other tables NOT applied" % min(scs),
-                           "fill_override": fills[c.i], "physx": PHYSX_GPU, "machine_asset_fixes": ASSET_FIXES, "cell_partitions": PARTITIONS, "spawn_adjustments": sc.get("multitable_adjustments", [])},
+                           "fill_override": fills[c.i], "rootcause_fix": {"label": c.fix_label, "knobs": c.fix}, "physx": PHYSX_GPU, "machine_asset_fixes": ASSET_FIXES, "cell_partitions": PARTITIONS, "spawn_adjustments": sc.get("multitable_adjustments", [])},
             "spawn_height": sc.get("spawn_height"),
             "arm_roles": {"A": c.S.arm_a(), "B": "right" if c.S.arm_a() == "left" else "left", "rule": "A = arm nearest the control panel (SceneSampler.arm_a)"},
             "machine_side": c.layout.get("side", "left"), "mirrored_fixture_regions": c.geo.get("mirrored"),
@@ -574,6 +585,7 @@ for b in ([int(PLAN["batch"])] if PLAN else range(a.start_batch, a.start_batch +
         gls[c.i] = greenlet.greenlet(lambda c=c, ep=ep: table_run(c, ep), parent=SCHED)
     home_all(eps)
     log("batch_start", batch=b, tables={i: jobs[i].name for i in eps}, fills=fills, mem=meminfo())
+
     alive = set(gls); tick = 0; step_ms, render_ms, round_ms = [], [], []; flushed = False; mem_min = 1e9; t_batch = time.time(); abort_tick = None
     while alive:
         t_round = time.perf_counter(); vals = {}
@@ -611,7 +623,7 @@ for b in ([int(PLAN["batch"])] if PLAN else range(a.start_batch, a.start_batch +
     summary = []; tracking = 0
     for i in sorted(eps):
         install(ctxs[i]); ep, w, res = eps[i], writers[i], results.get(i) or {"ok": False, "failure": "no result"}
-        res.update({"table": i, "episode": jobs[i].name, "task": jobs[i].task, "variant": jobs[i].variant, "fill": fills[i], "layout": ctxs[i].layout["id"],
+        res.update({"table": i, "fix_label": ctxs[i].fix_label, "fix": ctxs[i].fix, "episode": jobs[i].name, "task": jobs[i].task, "variant": jobs[i].variant, "fill": fills[i], "layout": ctxs[i].layout["id"],
                     "sim_s": round(ep.k / CL.PHYS_HZ, 2), "frames": len(ep.track), "recorded": w is not None})
         res["held_cup_accel"] = ep.accel.summary()
         if "TrackingError" in str(res.get("failure")) or "did not reach the end of the planned trajectory" in str(res.get("failure")):
@@ -632,6 +644,8 @@ for b in ([int(PLAN["batch"])] if PLAN else range(a.start_batch, a.start_batch +
              "mem_end": meminfo(), "mem_min_avail_gib": mem_min if mem_min < 1e9 else None, "kit_error_count": len(hits), "kit_errors": hits[:20],
              "ok": sum(1 for r in summary if r.get("ok")), "n": len(summary), "tracking_failures": tracking, "stop_reason": stop_reason}
     (bdir / "summary.json").write_text(json.dumps({"stats": stats, "episodes": summary}, indent=1, default=str))
+    if vp is not None:          # after the results are final (app.update steps the playing timeline)
+        screenshot(f"overview_b{b:03d}_end.png")
     log("batch_done", **stats)
     if ABORT:
         stop_reason = stop_reason or ABORT

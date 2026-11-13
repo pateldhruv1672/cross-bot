@@ -524,7 +524,7 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
         return None, why
     ep.phase = "approach"; ep.follow(side, r["approach"], C.GRIPPER_OPEN)
     ep.phase = "insert"; ep.follow(side, r["grasp"], C.GRIPPER_OPEN)
-    ep.phase = "close"; ep.grip(side, C.GRIPPER_CLOSED, 1.0)
+    ep.phase = "close"; ep.grip(side, C.GRIPPER_CLOSED, _fx("close_s", 1.0), squeeze=_fx("grip_squeeze", 0.06))
     ep.phase = "lift"; ep.follow(side, r["lift"], C.GRIPPER_CLOSED); ep.step(30)
     rise = T.body_pose(ep.obj_path)["pos"][2] - o["pos"][2]
     if rise < 0.6 * lift:
@@ -678,6 +678,14 @@ SPOUT_REGRASP_YAWS = (0, -20, 20, -40, 40, -60, 60, -90, 90, -120, 120, 150, -15
 # (padded), gripper spheres >= 10.5 mm and gripper collision meshes >= 17.4 mm from the unpadded wand; outlet 14.6 mm off
 # the cup axis (fill gate 22 mm).
 SPOUT_PROFILE = {"drop_m": 0.020, "away_m": 0.014, "lateral_away_from_wand_m": 0.004}
+# cup-rootcause-mt6 (diagnostic experiment, NOT reviewed behaviour): per-table fix knobs that tools/datagen/multitable.py
+# installs into this module before resuming each table (--table-plan "fix"). Empty = the reviewed baseline. The single
+# station collector never sets it. Padding, sphere models, collision/contact checks, tilt guard and verifier are unchanged.
+FIX = {}
+
+
+def _fx(k, d=None):
+    return FIX.get(k, d) if FIX else d
 
 
 def _spout_dir(side, goal_xy, mix):
@@ -687,11 +695,12 @@ def _spout_dir(side, goal_xy, mix):
 def spout_targets(spout_xy, z_base, off, dt, machine_dir, profile=False, wand_xy=None):
     """In-slot target for the cup: (spot = cup-frame origin target, ins = TCP insert pose, pre = TCP 13 cm before it,
     drop = slide height above the tray). profile=True: D00864 profile-sphere model (SPOUT_PROFILE)."""
-    drop = SPOUT_PROFILE["drop_m"] if profile else SPOUT_DROP_M
+    prof = dict(SPOUT_PROFILE, **(_fx("spout_profile") or {}))
+    drop = prof["drop_m"] if profile else SPOUT_DROP_M
     md = np.r_[np.asarray(machine_dir, float)[:2], 0.0]; md = md / max(np.linalg.norm(md), 1e-9)
     lat = np.array([-md[1], md[0], 0.0])
     side_sign = float(np.sign(np.dot(np.asarray(wand_xy[:2], float) - np.asarray(spout_xy[:2], float), lat[:2]))) if wand_xy is not None else 0.0
-    shift = SPOUT_PROFILE["away_m"] * md - side_sign * SPOUT_PROFILE.get("lateral_away_from_wand_m", 0.0) * lat
+    shift = prof["away_m"] * md - side_sign * prof.get("lateral_away_from_wand_m", 0.0) * lat
     spot = np.array([spout_xy[0], spout_xy[1], z_base + drop]) + (shift if profile else 0.0)
     ins = spot + np.asarray(off, float); pre = ins - SPOUT_SLIDE_M * np.asarray(dt, float)
     return spot, ins, pre, drop
@@ -725,7 +734,7 @@ def run_to_spout(ep, o=None, goal=None, side=None):
     # the GRASP yaw may differ: grasp at a reachable yaw and turn the tool about the vertical during the carry. Pass 1 is
     # exactly the previous behaviour (grasp yaw == slot yaw); pass 2 adds re-yawed grasps (SPOUT_REGRASP_YAWS). In the
     # multitable runs 6/15 table cups had no slot-yaw side grasp reachable at all (kinematic replay).
-    cand = slot = None
+    cand = slot = None; PRE = {}
     for regrasp in ((0,), tuple(d for d in SPOUT_REGRASP_YAWS if d != 0)):
         for mix in SPOUT_MIXES:
             d = _spout_dir(side, goal["xy"], mix); theta = math.atan2(d[1], d[0])
@@ -747,6 +756,8 @@ def run_to_spout(ep, o=None, goal=None, side=None):
                     r3 = pl.plan_waypoints(side=side, q_start=list(r2["traj"]["q"][-1]), waypoints=[{"pos": ins_.tolist(), "quat": slot_c["quat"]}], obstacles=obs, other_spheres=osph, attach=hm2)
                     if not r3.get("success"):
                         return False, f"precheck slide {mix}: " + str(r3.get("status") or r3.get("error"))
+                    PRE[id(cand_)] = {"off": np.asarray(off_, float), "ins": np.asarray(ins_, float), "pre": np.asarray(pre_, float),
+                                      "slide_clearance_mm": r3.get("held_clearance_mm")}
                     return True, None
                 ep.phase = "grasp_plan"
                 cand, err = _side_pick(ep, side, o, theta + math.radians(sdd), lift, osph, approach=0.07, spread=regrasp, accept=accept)
@@ -764,17 +775,43 @@ def run_to_spout(ep, o=None, goal=None, side=None):
     gq = slot["quat"]; dt = _tool_axis(slot); dyaw = slot["yaw"] - cand["yaw"]
     tcp, _ = _tcp(ep, side); off = _rot_z(tcp - np.asarray(T.body_pose(ep.obj_path)["pos"]), dyaw)
     spot, ins, pre, drop = spout_targets(goal["xy"], goal["z_base"], off, dt, _machine_dir(), profile, _wand_xy())
+    from crossbot.datagen import spawn_height as _SH
+    pc = PRE.get(id(cand)) or {}
+    diag = {"fix": dict(FIX), "precheck_slide_clearance_mm": pc.get("slide_clearance_mm"),
+            "inhand_offset_minus_precheck_mm": [round(float(v) * 1000, 2) for v in (off - pc["off"])] if pc else None,
+            "insert_minus_precheck_insert_mm": [round(float(v) * 1000, 2) for v in (ins - pc["ins"])] if pc else None,
+            "cup_tilt_after_lift_deg": round(float(_SH.tilt_deg(T.body_pose(ep.obj_path)["quat"])), 2)}
+    if _fx("use_precheck_insert") and pc:          # fix: execute the TCP insert that the precheck validated (cup lands off by the in-hand shift)
+        ins, pre = pc["ins"].copy(), pc["pre"].copy(); diag["used_precheck_insert"] = True
     ep.holding[side] = _holding(o)
     ep.phase = "carry"; ep.tilt_guard.active = True
     r2 = carry_plan(side, ep.q(side).tolist(), {"pos": pre.tolist(), "quat": gq}, obs, osph, held(ep, o), _upright(ep, side), _other_held(ep, side))
     if not r2.get("success"):
-        return {"ok": False, "failure": "plan carry: " + str(r2.get("status") or r2.get("error")), "arm": side, "mix": mix}
-    held_follow(ep, side, r2["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
+        return {"ok": False, "failure": "plan carry: " + str(r2.get("status") or r2.get("error")), "arm": side, "mix": mix, "diag": diag}
+    ctraj = r2["traj"] if not _fx("carry_slowdown") else dict(r2["traj"], dt=r2["traj"]["dt"] * float(_fx("carry_slowdown")))
+    held_follow(ep, side, ctraj, C.GRIPPER_CLOSED, ep.time_scaling)
+    if _fx("settle_before_slide_s"):               # fix: hold still before planning the slide (arm lag / cup still moving in hand)
+        ep.step(int(float(_fx("settle_before_slide_s")) * PHYS_HZ))
+    tcp_s, _ = _tcp(ep, side); bp_s = T.body_pose(ep.obj_path)
+    diag.update({"cup_tilt_at_slide_start_deg": round(float(_SH.tilt_deg(bp_s["quat"])), 2),
+                 "joint_err_at_slide_start_deg": round(float(np.max(np.abs(np.degrees(ep.tgt[side][0] - ep.q(side))))), 3),
+                 "tcp_minus_pre_mm": [round(float(v) * 1000, 1) for v in (np.asarray(tcp_s) - pre)],
+                 "inhand_offset_at_slide_minus_precheck_mm": [round(float(v) * 1000, 2) for v in (_rot_z(np.asarray(tcp_s) - np.asarray(bp_s["pos"]), dyaw) - pc["off"])] if pc else None})
     ep.phase = "slide_in"
     r3 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": ins.tolist(), "quat": gq}], obstacles=obs, other_spheres=osph, attach=held(ep, o),
                            other_held=_other_held(ep, side))
+    diag["slide_reply"] = {k: (v if not isinstance(v, (list, dict)) or len(json.dumps(v, default=str)) < 600 else "<large>") for k, v in r3.items() if k != "traj"}
+    if not r3.get("success") and _fx("slide_retry"):   # fix: closed-loop retry of the slide target in small steps (same checks)
+        lat_ = np.array([-dt[1], dt[0], 0.0]); diag["slide_retry"] = []
+        for a_, l_, z_ in ((0, -2, 0), (0, 2, 0), (0, -4, 0), (0, 4, 0), (2, 0, 0), (-2, 0, 0), (0, 0, 2), (0, -6, 0), (0, 6, 0), (-4, 0, 0)):
+            ins2 = ins + (a_ * dt + l_ * lat_ + np.array([0.0, 0.0, z_])) / 1000.0
+            r3 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": ins2.tolist(), "quat": gq}], obstacles=obs, other_spheres=osph,
+                                   attach=held(ep, o), other_held=_other_held(ep, side))
+            diag["slide_retry"].append({"delta_mm": [a_, l_, z_], "ok": bool(r3.get("success")), "status": str(r3.get("status") or r3.get("error"))})
+            if r3.get("success"):
+                ins = ins2; break
     if not r3.get("success"):
-        return {"ok": False, "failure": "plan slide in: " + str(r3.get("status") or r3.get("error")), "arm": side, "mix": mix}
+        return {"ok": False, "failure": "plan slide in: " + str(r3.get("status") or r3.get("error")), "arm": side, "mix": mix, "diag": diag}
     held_follow(ep, side, r3["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
     tcp_in, _ = _tcp(ep, side)
     ep.phase = "lower"
@@ -796,7 +833,7 @@ def run_to_spout(ep, o=None, goal=None, side=None):
     s = cfg["tasks"]["cup_place"]["success"]
     chk = success.placed(ep.track[-12:], spot[:2].tolist(), goal["z_base"], s["pos_tol_m"], s["upright_tol_deg"], s["stable_s"], ep.grip_closed[-12:], REC_HZ)
     ang = math.degrees(math.acos(max(-1.0, min(1.0, float(np.dot(dt, -np.r_[_machine_dir()[:2], 0.0]))))))
-    return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side, "slide_out_planned": bool(r4.get("success")),
+    return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side, "slide_out_planned": bool(r4.get("success")), "diag": diag,
             "target": {"model": "profile_spheres" if profile else "box_fit", "drop_m": drop, "cup_axis_to_outlet_mm": round(float(np.linalg.norm(spot[:2] - np.asarray(goal["xy"]))) * 1000, 1),
                        "carry_upright_fallback": bool(r2.get("upright_fallback")), "carry_max_tilt_deg": r2.get("max_tilt_deg"), "slide_held_clearance_mm": r3.get("held_clearance_mm")},
             "approach": {"mix": list(mix), "regrasp_yaw_deg": round(math.degrees(dyaw), 1), "tool_axis_xy": [round(float(v), 3) for v in dt[:2]], "angle_from_straight_in_deg": round(ang, 1),
