@@ -1,0 +1,1634 @@
+{
+ "label": "E5 held-out, symbolic, commit c02da99",
+ "n_runs": 840,
+ "harness_errors": [],
+ "summary": [
+  {
+   "workload": "burst",
+   "fleet": "F3",
+   "condition": "claim",
+   "n_runs": 30,
+   "operator_completion": 1.0,
+   "all_task_completion": 1.0,
+   "serve_delivered": 1.0,
+   "mean_operator_latency_s": 26.21,
+   "mean_alloc_latency_s": 5.408,
+   "makespan_s": 134.19,
+   "alloc_messages_per_run": 0,
+   "alloc_messages_per_task": 0.0,
+   "llm_calls_per_run": 0,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 0,
+   "llm_tokens_per_run": 0,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 30,
+    "locate_person->go2": 90,
+    "locate_person->g1": 30,
+    "serve_coffee->xarm7_bimanual": 30
+   }
+  },
+  {
+   "workload": "burst",
+   "fleet": "F3",
+   "condition": "fixed",
+   "n_runs": 30,
+   "operator_completion": 1.0,
+   "all_task_completion": 1.0,
+   "serve_delivered": 1.0,
+   "mean_operator_latency_s": 26.177,
+   "mean_alloc_latency_s": 8.181,
+   "makespan_s": 128.19,
+   "alloc_messages_per_run": 0,
+   "alloc_messages_per_task": 0.0,
+   "llm_calls_per_run": 0,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 0,
+   "llm_tokens_per_run": 0,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 30,
+    "locate_person->go2": 120,
+    "serve_coffee->xarm7_bimanual": 30
+   },
+   "d_operator_completion_vs_claim": [
+    0.0,
+    0.0,
+    0.0,
+    30
+   ],
+   "d_operator_latency_vs_claim_paired_complete": [
+    -0.033,
+    -0.193,
+    0.107,
+    30
+   ]
+  },
+  {
+   "workload": "burst",
+   "fleet": "F3",
+   "condition": "discussion_det",
+   "n_runs": 30,
+   "operator_completion": 1.0,
+   "all_task_completion": 1.0,
+   "serve_delivered": 1.0,
+   "mean_operator_latency_s": 27.763,
+   "mean_alloc_latency_s": 6.703,
+   "makespan_s": 135.69,
+   "alloc_messages_per_run": 17.333,
+   "alloc_messages_per_task": 2.889,
+   "llm_calls_per_run": 0,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 0,
+   "llm_tokens_per_run": 0,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 30,
+    "locate_person->go2": 90,
+    "locate_person->g1": 30,
+    "serve_coffee->xarm7_bimanual": 30
+   },
+   "d_operator_completion_vs_claim": [
+    0.0,
+    0.0,
+    0.0,
+    30
+   ],
+   "d_operator_latency_vs_claim_paired_complete": [
+    1.553,
+    1.073,
+    2.04,
+    30
+   ]
+  },
+  {
+   "workload": "burst",
+   "fleet": "F3",
+   "condition": "negotiation_det",
+   "n_runs": 30,
+   "operator_completion": 1.0,
+   "all_task_completion": 1.0,
+   "serve_delivered": 1.0,
+   "mean_operator_latency_s": 30.517,
+   "mean_alloc_latency_s": 9.83,
+   "makespan_s": 145.723,
+   "alloc_messages_per_run": 20.9,
+   "alloc_messages_per_task": 3.483,
+   "llm_calls_per_run": 0,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 0,
+   "llm_tokens_per_run": 0,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 30,
+    "locate_person->go2": 90,
+    "locate_person->g1": 30,
+    "serve_coffee->xarm7_bimanual": 30
+   },
+   "d_operator_completion_vs_claim": [
+    0.0,
+    0.0,
+    0.0,
+    30
+   ],
+   "d_operator_latency_vs_claim_paired_complete": [
+    4.307,
+    4.18,
+    4.44,
+    30
+   ]
+  },
+  {
+   "workload": "burst",
+   "fleet": "F3",
+   "condition": "discussion_llm",
+   "n_runs": 10,
+   "operator_completion": 1.0,
+   "all_task_completion": 1.0,
+   "serve_delivered": 1.0,
+   "mean_operator_latency_s": 27.35,
+   "mean_alloc_latency_s": 6.359,
+   "makespan_s": 135.56,
+   "alloc_messages_per_run": 16.5,
+   "alloc_messages_per_task": 2.75,
+   "llm_calls_per_run": 6,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 20.113,
+   "llm_tokens_per_run": 3189.4,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 10,
+    "locate_person->go2": 30,
+    "locate_person->g1": 10,
+    "serve_coffee->xarm7_bimanual": 10
+   },
+   "d_operator_completion_vs_claim": [
+    0.0,
+    0.0,
+    0.0,
+    10
+   ],
+   "d_operator_latency_vs_claim_paired_complete": [
+    1.84,
+    1.08,
+    2.64,
+    10
+   ]
+  },
+  {
+   "workload": "burst",
+   "fleet": "F3",
+   "condition": "negotiation_llm",
+   "n_runs": 10,
+   "operator_completion": 1.0,
+   "all_task_completion": 1.0,
+   "serve_delivered": 1.0,
+   "mean_operator_latency_s": 29.71,
+   "mean_alloc_latency_s": 9.159,
+   "makespan_s": 145.06,
+   "alloc_messages_per_run": 19.4,
+   "alloc_messages_per_task": 3.233,
+   "llm_calls_per_run": 1.4,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 6.311,
+   "llm_tokens_per_run": 913.4,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 10,
+    "locate_person->go2": 30,
+    "locate_person->g1": 10,
+    "serve_coffee->xarm7_bimanual": 10
+   },
+   "d_operator_completion_vs_claim": [
+    0.0,
+    0.0,
+    0.0,
+    10
+   ],
+   "d_operator_latency_vs_claim_paired_complete": [
+    4.2,
+    4.04,
+    4.38,
+    10
+   ]
+  },
+  {
+   "workload": "burst",
+   "fleet": "F4",
+   "condition": "claim",
+   "n_runs": 30,
+   "operator_completion": 1.0,
+   "all_task_completion": 1.0,
+   "serve_delivered": 1.0,
+   "mean_operator_latency_s": 26.183,
+   "mean_alloc_latency_s": 3.902,
+   "makespan_s": 134.19,
+   "alloc_messages_per_run": 0,
+   "alloc_messages_per_task": 0.0,
+   "llm_calls_per_run": 0,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 0,
+   "llm_tokens_per_run": 0,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 30,
+    "locate_person->go2": 60,
+    "locate_person->g1": 30,
+    "locate_person->h1": 30,
+    "serve_coffee->xarm7_bimanual": 30
+   }
+  },
+  {
+   "workload": "burst",
+   "fleet": "F4",
+   "condition": "fixed",
+   "n_runs": 30,
+   "operator_completion": 1.0,
+   "all_task_completion": 1.0,
+   "serve_delivered": 1.0,
+   "mean_operator_latency_s": 26.177,
+   "mean_alloc_latency_s": 8.181,
+   "makespan_s": 128.19,
+   "alloc_messages_per_run": 0,
+   "alloc_messages_per_task": 0.0,
+   "llm_calls_per_run": 0,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 0,
+   "llm_tokens_per_run": 0,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 30,
+    "locate_person->go2": 120,
+    "serve_coffee->xarm7_bimanual": 30
+   },
+   "d_operator_completion_vs_claim": [
+    0.0,
+    0.0,
+    0.0,
+    30
+   ],
+   "d_operator_latency_vs_claim_paired_complete": [
+    -0.007,
+    -0.38,
+    0.34,
+    30
+   ]
+  },
+  {
+   "workload": "burst",
+   "fleet": "F4",
+   "condition": "discussion_det",
+   "n_runs": 30,
+   "operator_completion": 1.0,
+   "all_task_completion": 1.0,
+   "serve_delivered": 1.0,
+   "mean_operator_latency_s": 27.453,
+   "mean_alloc_latency_s": 5.032,
+   "makespan_s": 135.023,
+   "alloc_messages_per_run": 21.767,
+   "alloc_messages_per_task": 3.628,
+   "llm_calls_per_run": 0,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 0,
+   "llm_tokens_per_run": 0,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 30,
+    "locate_person->go2": 51,
+    "locate_person->h1": 39,
+    "locate_person->g1": 30,
+    "serve_coffee->xarm7_bimanual": 30
+   },
+   "d_operator_completion_vs_claim": [
+    0.0,
+    0.0,
+    0.0,
+    30
+   ],
+   "d_operator_latency_vs_claim_paired_complete": [
+    1.269,
+    0.973,
+    1.56,
+    30
+   ]
+  },
+  {
+   "workload": "burst",
+   "fleet": "F4",
+   "condition": "negotiation_det",
+   "n_runs": 30,
+   "operator_completion": 1.0,
+   "all_task_completion": 1.0,
+   "serve_delivered": 1.0,
+   "mean_operator_latency_s": 29.402,
+   "mean_alloc_latency_s": 7.765,
+   "makespan_s": 145.723,
+   "alloc_messages_per_run": 26.8,
+   "alloc_messages_per_task": 4.467,
+   "llm_calls_per_run": 0,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 0,
+   "llm_tokens_per_run": 0,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 30,
+    "locate_person->h1": 23,
+    "locate_person->g1": 30,
+    "locate_person->go2": 67,
+    "serve_coffee->xarm7_bimanual": 30
+   },
+   "d_operator_completion_vs_claim": [
+    0.0,
+    0.0,
+    0.0,
+    30
+   ],
+   "d_operator_latency_vs_claim_paired_complete": [
+    3.219,
+    2.997,
+    3.439,
+    30
+   ]
+  },
+  {
+   "workload": "burst",
+   "fleet": "F4",
+   "condition": "discussion_llm",
+   "n_runs": 10,
+   "operator_completion": 1.0,
+   "all_task_completion": 1.0,
+   "serve_delivered": 1.0,
+   "mean_operator_latency_s": 27.06,
+   "mean_alloc_latency_s": 4.984,
+   "makespan_s": 133.96,
+   "alloc_messages_per_run": 21.4,
+   "alloc_messages_per_task": 3.567,
+   "llm_calls_per_run": 8.1,
+   "llm_errors": 0,
+   "llm_invalid": 23,
+   "llm_wall_s_per_run": 29.503,
+   "llm_tokens_per_run": 5231.5,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 10,
+    "locate_person->go2": 18,
+    "locate_person->h1": 13,
+    "locate_person->g1": 9,
+    "serve_coffee->xarm7_bimanual": 10
+   },
+   "d_operator_completion_vs_claim": [
+    0.0,
+    0.0,
+    0.0,
+    10
+   ],
+   "d_operator_latency_vs_claim_paired_complete": [
+    1.37,
+    0.972,
+    1.756,
+    10
+   ]
+  },
+  {
+   "workload": "burst",
+   "fleet": "F4",
+   "condition": "negotiation_llm",
+   "n_runs": 10,
+   "operator_completion": 1.0,
+   "all_task_completion": 1.0,
+   "serve_delivered": 1.0,
+   "mean_operator_latency_s": 28.214,
+   "mean_alloc_latency_s": 7.035,
+   "makespan_s": 143.46,
+   "alloc_messages_per_run": 26.3,
+   "alloc_messages_per_task": 4.383,
+   "llm_calls_per_run": 7.4,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 27.409,
+   "llm_tokens_per_run": 4471.4,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 10,
+    "locate_person->go2": 20,
+    "locate_person->h1": 12,
+    "locate_person->g1": 8,
+    "serve_coffee->xarm7_bimanual": 10
+   },
+   "d_operator_completion_vs_claim": [
+    0.0,
+    0.0,
+    0.0,
+    10
+   ],
+   "d_operator_latency_vs_claim_paired_complete": [
+    2.524,
+    1.79,
+    3.14,
+    10
+   ]
+  },
+  {
+   "workload": "dropout",
+   "fleet": "F3",
+   "condition": "claim",
+   "n_runs": 30,
+   "operator_completion": 0.624,
+   "all_task_completion": 0.643,
+   "serve_delivered": 0.867,
+   "mean_operator_latency_s": 48.311,
+   "mean_alloc_latency_s": 18.692,
+   "makespan_s": 134.277,
+   "alloc_messages_per_run": 0,
+   "alloc_messages_per_task": 0.0,
+   "llm_calls_per_run": 0,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 0,
+   "llm_tokens_per_run": 0,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 26,
+    "locate_person->g1": 50,
+    "serve_coffee->xarm7_bimanual": 30,
+    "locate_person->go2": 15
+   }
+  },
+  {
+   "workload": "dropout",
+   "fleet": "F3",
+   "condition": "fixed",
+   "n_runs": 30,
+   "operator_completion": 0.343,
+   "all_task_completion": 0.413,
+   "serve_delivered": 0.833,
+   "mean_operator_latency_s": 49.163,
+   "mean_alloc_latency_s": 1.177,
+   "makespan_s": 116.753,
+   "alloc_messages_per_run": 0,
+   "alloc_messages_per_task": 0.0,
+   "llm_calls_per_run": 0,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 0,
+   "llm_tokens_per_run": 0,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 25,
+    "serve_coffee->xarm7_bimanual": 30,
+    "locate_person->go2": 22
+   },
+   "d_operator_completion_vs_claim": [
+    -0.282,
+    -0.333,
+    -0.229,
+    30
+   ],
+   "d_operator_latency_vs_claim_paired_complete": null
+  },
+  {
+   "workload": "dropout",
+   "fleet": "F3",
+   "condition": "discussion_det",
+   "n_runs": 30,
+   "operator_completion": 0.618,
+   "all_task_completion": 0.623,
+   "serve_delivered": 0.833,
+   "mean_operator_latency_s": 47.056,
+   "mean_alloc_latency_s": 16.941,
+   "makespan_s": 132.46,
+   "alloc_messages_per_run": 19.567,
+   "alloc_messages_per_task": 3.01,
+   "llm_calls_per_run": 0,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 0,
+   "llm_tokens_per_run": 0,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 25,
+    "locate_person->g1": 49,
+    "serve_coffee->xarm7_bimanual": 30,
+    "locate_person->go2": 15
+   },
+   "d_operator_completion_vs_claim": [
+    -0.007,
+    -0.02,
+    0.0,
+    30
+   ],
+   "d_operator_latency_vs_claim_paired_complete": [
+    1.415,
+    0.33,
+    2.5,
+    2
+   ]
+  },
+  {
+   "workload": "dropout",
+   "fleet": "F3",
+   "condition": "negotiation_det",
+   "n_runs": 30,
+   "operator_completion": 0.569,
+   "all_task_completion": 0.473,
+   "serve_delivered": 0.467,
+   "mean_operator_latency_s": 43.64,
+   "mean_alloc_latency_s": 10.921,
+   "makespan_s": 111.507,
+   "alloc_messages_per_run": 27.367,
+   "alloc_messages_per_task": 3.601,
+   "llm_calls_per_run": 0,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 0,
+   "llm_tokens_per_run": 0,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 1,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 14,
+    "locate_person->g1": 44,
+    "serve_coffee->xarm7_bimanual": 30,
+    "locate_person->go2": 12
+   },
+   "d_operator_completion_vs_claim": [
+    -0.055,
+    -0.092,
+    -0.023,
+    30
+   ],
+   "d_operator_latency_vs_claim_paired_complete": [
+    3.405,
+    3.33,
+    3.48,
+    2
+   ]
+  },
+  {
+   "workload": "dropout",
+   "fleet": "F3",
+   "condition": "discussion_llm",
+   "n_runs": 10,
+   "operator_completion": 0.638,
+   "all_task_completion": 0.661,
+   "serve_delivered": 0.9,
+   "mean_operator_latency_s": 42.967,
+   "mean_alloc_latency_s": 16.78,
+   "makespan_s": 139.69,
+   "alloc_messages_per_run": 18.4,
+   "alloc_messages_per_task": 2.968,
+   "llm_calls_per_run": 6.8,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 25.751,
+   "llm_tokens_per_run": 3878.6,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 9,
+    "locate_person->g1": 15,
+    "serve_coffee->xarm7_bimanual": 10,
+    "locate_person->go2": 7
+   },
+   "d_operator_completion_vs_claim": [
+    0.0,
+    0.0,
+    0.0,
+    10
+   ],
+   "d_operator_latency_vs_claim_paired_complete": [
+    2.5,
+    2.5,
+    2.5,
+    1
+   ]
+  },
+  {
+   "workload": "dropout",
+   "fleet": "F3",
+   "condition": "negotiation_llm",
+   "n_runs": 10,
+   "operator_completion": 0.58,
+   "all_task_completion": 0.492,
+   "serve_delivered": 0.5,
+   "mean_operator_latency_s": 43.647,
+   "mean_alloc_latency_s": 10.915,
+   "makespan_s": 114.02,
+   "alloc_messages_per_run": 26.9,
+   "alloc_messages_per_task": 3.635,
+   "llm_calls_per_run": 2.4,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 10.255,
+   "llm_tokens_per_run": 1527,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 5,
+    "locate_person->g1": 13,
+    "serve_coffee->xarm7_bimanual": 10,
+    "locate_person->go2": 6
+   },
+   "d_operator_completion_vs_claim": [
+    -0.058,
+    -0.142,
+    0.0,
+    10
+   ],
+   "d_operator_latency_vs_claim_paired_complete": [
+    3.33,
+    3.33,
+    3.33,
+    1
+   ]
+  },
+  {
+   "workload": "dropout",
+   "fleet": "F4",
+   "condition": "claim",
+   "n_runs": 30,
+   "operator_completion": 0.546,
+   "all_task_completion": 0.577,
+   "serve_delivered": 0.867,
+   "mean_operator_latency_s": 36.389,
+   "mean_alloc_latency_s": 4.619,
+   "makespan_s": 125.833,
+   "alloc_messages_per_run": 0,
+   "alloc_messages_per_task": 0.0,
+   "llm_calls_per_run": 0,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 0,
+   "llm_tokens_per_run": 0,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 26,
+    "locate_person->g1": 21,
+    "serve_coffee->xarm7_bimanual": 30,
+    "locate_person->go2": 13,
+    "locate_person->h1": 18
+   }
+  },
+  {
+   "workload": "dropout",
+   "fleet": "F4",
+   "condition": "fixed",
+   "n_runs": 30,
+   "operator_completion": 0.343,
+   "all_task_completion": 0.413,
+   "serve_delivered": 0.833,
+   "mean_operator_latency_s": 49.163,
+   "mean_alloc_latency_s": 1.177,
+   "makespan_s": 116.753,
+   "alloc_messages_per_run": 0,
+   "alloc_messages_per_task": 0.0,
+   "llm_calls_per_run": 0,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 0,
+   "llm_tokens_per_run": 0,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 25,
+    "serve_coffee->xarm7_bimanual": 30,
+    "locate_person->go2": 22
+   },
+   "d_operator_completion_vs_claim": [
+    -0.203,
+    -0.255,
+    -0.152,
+    30
+   ],
+   "d_operator_latency_vs_claim_paired_complete": null
+  },
+  {
+   "workload": "dropout",
+   "fleet": "F4",
+   "condition": "discussion_det",
+   "n_runs": 30,
+   "operator_completion": 0.571,
+   "all_task_completion": 0.612,
+   "serve_delivered": 0.9,
+   "mean_operator_latency_s": 35.312,
+   "mean_alloc_latency_s": 4.084,
+   "makespan_s": 123.94,
+   "alloc_messages_per_run": 22.4,
+   "alloc_messages_per_task": 3.556,
+   "llm_calls_per_run": 0,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 0,
+   "llm_tokens_per_run": 0,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 27,
+    "locate_person->h1": 35,
+    "serve_coffee->xarm7_bimanual": 30,
+    "locate_person->go2": 13,
+    "locate_person->g1": 8
+   },
+   "d_operator_completion_vs_claim": [
+    0.024,
+    0.006,
+    0.049,
+    30
+   ],
+   "d_operator_latency_vs_claim_paired_complete": null
+  },
+  {
+   "workload": "dropout",
+   "fleet": "F4",
+   "condition": "negotiation_det",
+   "n_runs": 30,
+   "operator_completion": 0.552,
+   "all_task_completion": 0.457,
+   "serve_delivered": 0.467,
+   "mean_operator_latency_s": 39.727,
+   "mean_alloc_latency_s": 6.535,
+   "makespan_s": 106.983,
+   "alloc_messages_per_run": 32.733,
+   "alloc_messages_per_task": 4.307,
+   "llm_calls_per_run": 0,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 0,
+   "llm_tokens_per_run": 0,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 2,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 14,
+    "locate_person->g1": 27,
+    "serve_coffee->xarm7_bimanual": 30,
+    "locate_person->go2": 10,
+    "locate_person->h1": 16
+   },
+   "d_operator_completion_vs_claim": [
+    0.006,
+    -0.011,
+    0.022,
+    30
+   ],
+   "d_operator_latency_vs_claim_paired_complete": null
+  },
+  {
+   "workload": "dropout",
+   "fleet": "F4",
+   "condition": "discussion_llm",
+   "n_runs": 10,
+   "operator_completion": 0.58,
+   "all_task_completion": 0.655,
+   "serve_delivered": 1.0,
+   "mean_operator_latency_s": 35.548,
+   "mean_alloc_latency_s": 3.778,
+   "makespan_s": 129.71,
+   "alloc_messages_per_run": 19.5,
+   "alloc_messages_per_task": 3.305,
+   "llm_calls_per_run": 7.9,
+   "llm_errors": 0,
+   "llm_invalid": 12,
+   "llm_wall_s_per_run": 27.636,
+   "llm_tokens_per_run": 5287,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 10,
+    "locate_person->h1": 12,
+    "serve_coffee->xarm7_bimanual": 10,
+    "locate_person->go2": 7
+   },
+   "d_operator_completion_vs_claim": [
+    0.033,
+    0.0,
+    0.083,
+    10
+   ],
+   "d_operator_latency_vs_claim_paired_complete": null
+  },
+  {
+   "workload": "dropout",
+   "fleet": "F4",
+   "condition": "negotiation_llm",
+   "n_runs": 10,
+   "operator_completion": 0.58,
+   "all_task_completion": 0.558,
+   "serve_delivered": 0.7,
+   "mean_operator_latency_s": 38.93,
+   "mean_alloc_latency_s": 5.732,
+   "makespan_s": 119.5,
+   "alloc_messages_per_run": 30.7,
+   "alloc_messages_per_task": 4.515,
+   "llm_calls_per_run": 8.2,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 31.4,
+   "llm_tokens_per_run": 4957.1,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 7,
+    "locate_person->h1": 13,
+    "serve_coffee->xarm7_bimanual": 9,
+    "locate_person->go2": 6,
+    "serve_coffee->g1": 1
+   },
+   "d_operator_completion_vs_claim": [
+    0.033,
+    0.0,
+    0.083,
+    10
+   ],
+   "d_operator_latency_vs_claim_paired_complete": null
+  },
+  {
+   "workload": "nominal",
+   "fleet": "F3",
+   "condition": "claim",
+   "n_runs": 30,
+   "operator_completion": 1.0,
+   "all_task_completion": 1.0,
+   "serve_delivered": 1.0,
+   "mean_operator_latency_s": 30.915,
+   "mean_alloc_latency_s": 0.839,
+   "makespan_s": 127.467,
+   "alloc_messages_per_run": 0,
+   "alloc_messages_per_task": 0.0,
+   "llm_calls_per_run": 0,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 0,
+   "llm_tokens_per_run": 0,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 30,
+    "locate_person->go2": 45,
+    "serve_coffee->xarm7_bimanual": 30,
+    "locate_person->g1": 4
+   }
+  },
+  {
+   "workload": "nominal",
+   "fleet": "F3",
+   "condition": "fixed",
+   "n_runs": 30,
+   "operator_completion": 1.0,
+   "all_task_completion": 1.0,
+   "serve_delivered": 1.0,
+   "mean_operator_latency_s": 30.112,
+   "mean_alloc_latency_s": 0.899,
+   "makespan_s": 126.667,
+   "alloc_messages_per_run": 0,
+   "alloc_messages_per_task": 0.0,
+   "llm_calls_per_run": 0,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 0,
+   "llm_tokens_per_run": 0,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 30,
+    "locate_person->go2": 49,
+    "serve_coffee->xarm7_bimanual": 30
+   },
+   "d_operator_completion_vs_claim": [
+    0.0,
+    0.0,
+    0.0,
+    30
+   ],
+   "d_operator_latency_vs_claim_paired_complete": [
+    -0.803,
+    -1.664,
+    -0.102,
+    30
+   ]
+  },
+  {
+   "workload": "nominal",
+   "fleet": "F3",
+   "condition": "discussion_det",
+   "n_runs": 30,
+   "operator_completion": 1.0,
+   "all_task_completion": 1.0,
+   "serve_delivered": 1.0,
+   "mean_operator_latency_s": 31.675,
+   "mean_alloc_latency_s": 1.379,
+   "makespan_s": 127.967,
+   "alloc_messages_per_run": 10.4,
+   "alloc_messages_per_task": 2.862,
+   "llm_calls_per_run": 0,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 0,
+   "llm_tokens_per_run": 0,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 30,
+    "locate_person->go2": 45,
+    "serve_coffee->xarm7_bimanual": 30,
+    "locate_person->g1": 4
+   },
+   "d_operator_completion_vs_claim": [
+    0.0,
+    0.0,
+    0.0,
+    30
+   ],
+   "d_operator_latency_vs_claim_paired_complete": [
+    0.759,
+    0.423,
+    1.136,
+    30
+   ]
+  },
+  {
+   "workload": "nominal",
+   "fleet": "F3",
+   "condition": "negotiation_det",
+   "n_runs": 30,
+   "operator_completion": 1.0,
+   "all_task_completion": 1.0,
+   "serve_delivered": 1.0,
+   "mean_operator_latency_s": 35.539,
+   "mean_alloc_latency_s": 5.566,
+   "makespan_s": 137.633,
+   "alloc_messages_per_run": 14.433,
+   "alloc_messages_per_task": 3.972,
+   "llm_calls_per_run": 0,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 0,
+   "llm_tokens_per_run": 0,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 30,
+    "locate_person->go2": 45,
+    "serve_coffee->xarm7_bimanual": 30,
+    "locate_person->g1": 4
+   },
+   "d_operator_completion_vs_claim": [
+    0.0,
+    0.0,
+    0.0,
+    30
+   ],
+   "d_operator_latency_vs_claim_paired_complete": [
+    4.624,
+    4.093,
+    5.087,
+    30
+   ]
+  },
+  {
+   "workload": "nominal",
+   "fleet": "F3",
+   "condition": "discussion_llm",
+   "n_runs": 10,
+   "operator_completion": 1.0,
+   "all_task_completion": 1.0,
+   "serve_delivered": 1.0,
+   "mean_operator_latency_s": 34.185,
+   "mean_alloc_latency_s": 1.447,
+   "makespan_s": 127.82,
+   "alloc_messages_per_run": 9.4,
+   "alloc_messages_per_task": 2.848,
+   "llm_calls_per_run": 3.6,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 13.681,
+   "llm_tokens_per_run": 2312.7,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 10,
+    "locate_person->go2": 12,
+    "serve_coffee->xarm7_bimanual": 10,
+    "locate_person->g1": 1
+   },
+   "d_operator_completion_vs_claim": [
+    0.0,
+    0.0,
+    0.0,
+    10
+   ],
+   "d_operator_latency_vs_claim_paired_complete": [
+    1.016,
+    0.365,
+    1.731,
+    10
+   ]
+  },
+  {
+   "workload": "nominal",
+   "fleet": "F3",
+   "condition": "negotiation_llm",
+   "n_runs": 10,
+   "operator_completion": 1.0,
+   "all_task_completion": 1.0,
+   "serve_delivered": 1.0,
+   "mean_operator_latency_s": 37.302,
+   "mean_alloc_latency_s": 5.529,
+   "makespan_s": 136.72,
+   "alloc_messages_per_run": 13.4,
+   "alloc_messages_per_task": 4.061,
+   "llm_calls_per_run": 3.9,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 17.769,
+   "llm_tokens_per_run": 2446.6,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 10,
+    "locate_person->go2": 13,
+    "serve_coffee->xarm7_bimanual": 10
+   },
+   "d_operator_completion_vs_claim": [
+    0.0,
+    0.0,
+    0.0,
+    10
+   ],
+   "d_operator_latency_vs_claim_paired_complete": [
+    4.133,
+    2.951,
+    5.0,
+    10
+   ]
+  },
+  {
+   "workload": "nominal",
+   "fleet": "F4",
+   "condition": "claim",
+   "n_runs": 30,
+   "operator_completion": 1.0,
+   "all_task_completion": 1.0,
+   "serve_delivered": 1.0,
+   "mean_operator_latency_s": 30.915,
+   "mean_alloc_latency_s": 0.839,
+   "makespan_s": 127.467,
+   "alloc_messages_per_run": 0,
+   "alloc_messages_per_task": 0.0,
+   "llm_calls_per_run": 0,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 0,
+   "llm_tokens_per_run": 0,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 30,
+    "locate_person->go2": 45,
+    "serve_coffee->xarm7_bimanual": 30,
+    "locate_person->g1": 4
+   }
+  },
+  {
+   "workload": "nominal",
+   "fleet": "F4",
+   "condition": "fixed",
+   "n_runs": 30,
+   "operator_completion": 1.0,
+   "all_task_completion": 1.0,
+   "serve_delivered": 1.0,
+   "mean_operator_latency_s": 30.112,
+   "mean_alloc_latency_s": 0.899,
+   "makespan_s": 126.667,
+   "alloc_messages_per_run": 0,
+   "alloc_messages_per_task": 0.0,
+   "llm_calls_per_run": 0,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 0,
+   "llm_tokens_per_run": 0,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 30,
+    "locate_person->go2": 49,
+    "serve_coffee->xarm7_bimanual": 30
+   },
+   "d_operator_completion_vs_claim": [
+    0.0,
+    0.0,
+    0.0,
+    30
+   ],
+   "d_operator_latency_vs_claim_paired_complete": [
+    -0.803,
+    -1.664,
+    -0.102,
+    30
+   ]
+  },
+  {
+   "workload": "nominal",
+   "fleet": "F4",
+   "condition": "discussion_det",
+   "n_runs": 30,
+   "operator_completion": 1.0,
+   "all_task_completion": 1.0,
+   "serve_delivered": 1.0,
+   "mean_operator_latency_s": 31.076,
+   "mean_alloc_latency_s": 1.252,
+   "makespan_s": 126.667,
+   "alloc_messages_per_run": 12.767,
+   "alloc_messages_per_task": 3.514,
+   "llm_calls_per_run": 0,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 0,
+   "llm_tokens_per_run": 0,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 30,
+    "locate_person->go2": 45,
+    "serve_coffee->xarm7_bimanual": 30,
+    "locate_person->h1": 4
+   },
+   "d_operator_completion_vs_claim": [
+    0.0,
+    0.0,
+    0.0,
+    30
+   ],
+   "d_operator_latency_vs_claim_paired_complete": [
+    0.161,
+    -0.472,
+    0.723,
+    30
+   ]
+  },
+  {
+   "workload": "nominal",
+   "fleet": "F4",
+   "condition": "negotiation_det",
+   "n_runs": 30,
+   "operator_completion": 1.0,
+   "all_task_completion": 1.0,
+   "serve_delivered": 1.0,
+   "mean_operator_latency_s": 35.539,
+   "mean_alloc_latency_s": 5.566,
+   "makespan_s": 137.633,
+   "alloc_messages_per_run": 16.6,
+   "alloc_messages_per_task": 4.569,
+   "llm_calls_per_run": 0,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 0,
+   "llm_tokens_per_run": 0,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 30,
+    "locate_person->go2": 45,
+    "serve_coffee->xarm7_bimanual": 30,
+    "locate_person->g1": 4
+   },
+   "d_operator_completion_vs_claim": [
+    0.0,
+    0.0,
+    0.0,
+    30
+   ],
+   "d_operator_latency_vs_claim_paired_complete": [
+    4.624,
+    4.093,
+    5.087,
+    30
+   ]
+  },
+  {
+   "workload": "nominal",
+   "fleet": "F4",
+   "condition": "discussion_llm",
+   "n_runs": 10,
+   "operator_completion": 1.0,
+   "all_task_completion": 1.0,
+   "serve_delivered": 1.0,
+   "mean_operator_latency_s": 33.728,
+   "mean_alloc_latency_s": 1.302,
+   "makespan_s": 126.72,
+   "alloc_messages_per_run": 11.5,
+   "alloc_messages_per_task": 3.485,
+   "llm_calls_per_run": 3.7,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 13.319,
+   "llm_tokens_per_run": 2715.8,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 10,
+    "locate_person->go2": 12,
+    "serve_coffee->xarm7_bimanual": 10,
+    "locate_person->h1": 1
+   },
+   "d_operator_completion_vs_claim": [
+    0.0,
+    0.0,
+    0.0,
+    10
+   ],
+   "d_operator_latency_vs_claim_paired_complete": [
+    0.559,
+    -0.455,
+    1.5,
+    10
+   ]
+  },
+  {
+   "workload": "nominal",
+   "fleet": "F4",
+   "condition": "negotiation_llm",
+   "n_runs": 10,
+   "operator_completion": 1.0,
+   "all_task_completion": 1.0,
+   "serve_delivered": 1.0,
+   "mean_operator_latency_s": 37.302,
+   "mean_alloc_latency_s": 5.529,
+   "makespan_s": 136.72,
+   "alloc_messages_per_run": 16.1,
+   "alloc_messages_per_task": 4.879,
+   "llm_calls_per_run": 5.2,
+   "llm_errors": 0,
+   "llm_invalid": 0,
+   "llm_wall_s_per_run": 21.001,
+   "llm_tokens_per_run": 3385.3,
+   "conflicts_total": {
+    "double_active_claims": 0,
+    "claim_refused": 0,
+    "contradictory_commits": 0,
+    "commit_not_honoured": 0,
+    "multi_actor_tasks": 0,
+    "stall_fallbacks": 0,
+    "commits_ignored": 0,
+    "disagreements": 0
+   },
+   "runtime_errors": 0,
+   "assignment": {
+    "deliver_tray->g1": 10,
+    "locate_person->go2": 13,
+    "serve_coffee->xarm7_bimanual": 10
+   },
+   "d_operator_completion_vs_claim": [
+    0.0,
+    0.0,
+    0.0,
+    10
+   ],
+   "d_operator_latency_vs_claim_paired_complete": [
+    4.133,
+    2.951,
+    5.0,
+    10
+   ]
+  }
+ ]
+}
