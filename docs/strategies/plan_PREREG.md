@@ -85,3 +85,33 @@ changes):**
 3. Harness records `git_head` and a dirty flag at the START of a run (round 1 recorded the head at the end).
 
 **Dev round 2** with these changes runs before the held-out set. Only harness/implementation bug fixes may follow it.
+
+
+## Amendment 2 (2026-11-12 ~16:55 PT, after dev round 2, before any held-out run)
+
+**Dev round 2** (head `cc3bbb1`, e2e_v3 rules, seed 1; evidence `docs/results/strategies/plan_dev/round2/`): still at the
+floor, E7 1/4 in every condition, E8 facts 1/4, reference 1/4, none 0/4. Root causes found in the run logs are in the
+**scenarios/world**, identical across conditions, not in S10/S11:
+
+* No robot's memory ever contained the coffee machine: the env pack gives fixed devices no facts, so the planner could
+  not name `coffee_machine` and used its own region `coffee_station` (all xArm brewing runs).
+* With the coffee-machine fact present, main's GraphRAG still does not retrieve it for "Make a coffee in mug_N ..." (entity
+  linking finds only the mug and the tray); it does for goals that name "the coffee machine".
+* G1 navigates to `xarm_station` (memory: tray on xarm_station), which leaves it 0.96 m from the tray (> 0.80 m mobile
+  reach), and repeats this after the "navigate first" refusal in every condition, so every delivery failed before the
+  memory-dependent part of the task.
+
+**Scenario changes** (new sha256 `d6362359b0d3413ae67598ffe97f19c9640919c867fc2b744b35513e339c126a`; conditions,
+seeds, settings, metrics, splits and stop rules unchanged; held-out results not seen; edits decided from dev logs and from
+initial prompt inputs only):
+
+1. `common_setup`: world fact `on(coffee_machine, xarm_station)` added before the first observation in every scenario.
+2. xArm brewing goals name the machine: "Brew a coffee in mug_N at the coffee machine and put it on the tray." (cracked-mug
+   goals likewise). Checked that the initial planner prompt of every scenario contains the facts its task needs
+   (coffee machine, cracked status, guest seat).
+3. G1 delivery scenarios start with G1 already at the tray (`navigate_to tray` in setup); oracle plans lose that step.
+   The approach trap is reported as a finding, not measured here.
+4. `E7-H9` (G1, tray moved by a person while approaching) cannot keep its meaning with that start and is replaced by an
+   xArm external change: while mug_1 is held, a person puts mug_3 into the coffee machine.
+
+Scenario validity re-checked: 29/29. Dev round 3 runs with these scenarios before the held-out set.
