@@ -1,0 +1,13 @@
+=== 18:03:58 size=417 share=0.01 phase=build dir=/home/digital-twin-admin/Dhruv/prep/issue11-before code=6bc71cc53e32c85b645a0a81c3c7bdb3c47cb533 dirty=1 harness=2f26fd983414453a MemAvailable=21G
+{"size": 417, "share_requested": 0.01, "canvas_facts": 834, "canvas_perceived_facts": 417, "total_embedded_facts": 83990, "share_actual": 0.009929753542088344, "distractor_namespaces": 106, "server": "5.26", "built_at": "2026-11-12T18:04:58-0800"}
+BUILD_EXIT 0
+DONE 18:04:58
+=== 18:04:58 size=417 share=0.01 phase=before dir=/home/digital-twin-admin/Dhruv/prep/issue11-before code=6bc71cc53e32c85b645a0a81c3c7bdb3c47cb533 dirty=1 harness=2f26fd983414453a MemAvailable=19G
+56 queries, 432 (query, filter) pairs
+graph         done 18:06:22
+vector        done 18:06:41
+bm25          done 18:06:55
+Traceback (most recent call last):
+neo4j.exceptions.TransientError: {code: Neo.TransientError.General.MemoryPoolOutOfMemoryError} {message: The allocation of an extra 11.0 MiB would use more than the limit 1.0 GiB. Currently using 1.0 GiB. dbms.memory.transaction.total.max threshold reached}
+MEASURE_EXIT 1
+DONE 18:07:34

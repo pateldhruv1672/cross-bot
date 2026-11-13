@@ -1,0 +1,56 @@
+=== 18:09:38 size=417 share=0.01 phase=after dir=/home/digital-twin-admin/Dhruv/wt/memory-issue11 code=a1e5561984fe1b6e6e615041aa9c5fe8ddaa8d57 dirty=0 harness=2f26fd983414453a MemAvailable=16G
+56 queries, 432 (query, filter) pairs
+graph         done 18:10:26
+vector        done 18:10:46
+bm25          done 18:10:50
+temporal      done 18:11:05
+hybrid        done 18:12:05
+MEASURE_EXIT 0
+DONE 18:12:05
+=== 18:12:05 size=3859 share=0.1 phase=build dir=/home/digital-twin-admin/Dhruv/prep/issue11-before code=6bc71cc53e32c85b645a0a81c3c7bdb3c47cb533 dirty=1 harness=2f26fd983414453a MemAvailable=14G
+ft indexes dropped
+{"size": 3859, "share_requested": 0.1, "canvas_facts": 7718, "canvas_perceived_facts": 3859, "total_embedded_facts": 84342, "share_actual": 0.09150838253776292, "distractor_namespaces": 10, "server": "5.26", "built_at": "2026-11-12T18:19:37-0800"}
+BUILD_EXIT 0
+DONE 18:19:38
+=== 18:19:38 size=3859 share=0.1 phase=before dir=/home/digital-twin-admin/Dhruv/prep/issue11-before code=6bc71cc53e32c85b645a0a81c3c7bdb3c47cb533 dirty=1 harness=2f26fd983414453a MemAvailable=18G
+57 queries, 440 (query, filter) pairs
+graph         done 18:24:00
+vector        done 18:25:12
+bm25          done 18:25:29
+temporal      done 18:26:59
+hybrid        done 18:28:52
+MEASURE_EXIT 0
+DONE 18:28:53
+=== 18:28:53 size=3859 share=0.1 phase=after dir=/home/digital-twin-admin/Dhruv/wt/memory-issue11 code=61655496c6039931d031f1c2dc89ea6a92c04c35 dirty=0 harness=2f26fd983414453a MemAvailable=40G
+57 queries, 440 (query, filter) pairs
+graph         done 18:33:40
+vector        done 18:34:55
+bm25          done 18:35:07
+temporal      done 18:36:21
+hybrid        done 18:38:12
+MEASURE_EXIT 0
+DONE 18:38:12
+=== 18:38:12 size=20355 share=0.5 phase=build dir=/home/digital-twin-admin/Dhruv/prep/issue11-before code=6bc71cc53e32c85b645a0a81c3c7bdb3c47cb533 dirty=1 harness=2f26fd983414453a MemAvailable=41G
+ft indexes dropped
+{"size": 20355, "share_requested": 0.5, "canvas_facts": 40710, "canvas_perceived_facts": 20355, "total_embedded_facts": 81594, "share_actual": 0.4989337451283183, "distractor_namespaces": 1, "server": "5.26", "built_at": "2026-11-12T18:46:04-0800"}
+BUILD_EXIT 0
+DONE 18:46:05
+=== 18:46:05 size=20355 share=0.5 phase=before dir=/home/digital-twin-admin/Dhruv/prep/issue11-before code=6bc71cc53e32c85b645a0a81c3c7bdb3c47cb533 dirty=1 harness=2f26fd983414453a MemAvailable=41G
+57 queries, 440 (query, filter) pairs
+graph         done 18:59:26
+vector        done 19:00:30
+bm25          done 19:00:45
+Traceback (most recent call last):
+neo4j.exceptions.TransientError: {code: Neo.TransientError.General.MemoryPoolOutOfMemoryError} {message: The allocation of an extra 17.8 MiB would use more than the limit 1.0 GiB. Currently using 1.0 GiB. dbms.memory.transaction.total.max threshold reached}
+MEASURE_EXIT 1
+DONE 19:01:21
+=== 19:01:21 size=20355 share=0.5 phase=after dir=/home/digital-twin-admin/Dhruv/wt/memory-issue11 code=61655496c6039931d031f1c2dc89ea6a92c04c35 dirty=0 harness=2f26fd983414453a MemAvailable=40G
+57 queries, 440 (query, filter) pairs
+graph         done 19:15:33
+vector        done 19:18:14
+bm25          done 19:18:29
+temporal      done 19:21:07
+hybrid        done 19:21:42
+MEASURE_EXIT 0
+DONE 19:21:43
+CHAIN_DONE

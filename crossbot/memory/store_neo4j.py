@@ -190,14 +190,14 @@ class Neo4jStore:
         self.run("CALL db.awaitIndexes(300)")
 
     # ---------------- namespace-filtered candidate search ----------------
-    # Every label is shared by all namespaces, so a vector / full-text index returns nodes from every namespace.
-    # Neo4j 5.26 cannot filter inside the index, so the candidates are filtered afterwards; with a fixed over-sample
-    # that loses results whenever the namespace is a small share of the label (measured in
-    # docs/results/filtered_vector_2026-11-12.md). Strategy per query:
+    # Every label is shared by all namespaces. Since the issue #11 completion every default query restricts to the
+    # namespace BEFORE ranking (no namespace post-filter):
     #   search    Neo4j >= 2026.01 and the vector index declares `ns` filterable: in-index filtered ANN (Cypher 25 SEARCH)
-    #   exact     namespace has <= exact_max embedded nodes: exact cosine over the namespace (uses the ns index)
-    #   ann       otherwise: HNSW candidates sized by the namespace's share of the label, doubled until k survive
-    #             the filter or the whole index was returned (then the result is exact for this index)
+    #   exact     otherwise (Neo4j 5.26): exact cosine over the namespace's nodes, found through the ns index
+    #   full-text the namespace token `ns_tok` is part of the Lucene query (fulltext_search)
+    # ann (HNSW candidates, then the namespace filter, widened until k survive) is only used when asked for explicitly
+    # (mode="ann"); measured trade-off on 5.26 in docs/evidence/issue11_20261112/REPORT.md: at a 40.7k-fact namespace
+    # exact is complete but ~4x slower at the median than a widened ANN page.
     # exact cosine costs ~5 us per namespace node on the Spark (41.8 ms at 7.7k, 396 ms at 81k facts) while an HNSW page
     # of a few hundred candidates costs ~4 ms (docs/results/filtered_retrieval_2026-11-12.md), so exact search only wins
     # for small namespaces or when the ANN page would have to cover a large part of the namespace anyway
