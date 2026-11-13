@@ -5,31 +5,62 @@ z up, metres. The coffee machine pose comes from envs/coffee_lab/layout.yaml (ow
 its features from tools/envs/coffee_station.magnifica_features, so moving the machine there moves every target here.
 """
 from __future__ import annotations
-import json, math, sys
+import json, os, math, sys
 from pathlib import Path
 from typing import Dict, List, Optional
 import numpy as np
+
+TRAY_BASE_M = 0.008          # tray floor thickness (coffee_station_task tray base box): objects rest on it, not on the rims
+HANDOVER_REACH_M = 0.62      # xArm-7 reach ~0.70 m; keep handover grasps away from the limit
 import yaml
 from . import objects as O
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def setup_path(root: Path = ROOT) -> Path:
+    """setup.json, or the materialized variant named by CROSSBOT_SETUP (same contract as
+    crossbot.experiments.base_spacing.load_setup, used by the base-spacing ablation)."""
+    p = os.environ.get("CROSSBOT_SETUP")
+    return Path(p) if p else Path(root) / "setup.json"
+
+
+def load_setup(root: Path = ROOT) -> Dict:
+    return json.loads(setup_path(root).read_text())
+
+
+def setup_fingerprint(root: Path = ROOT) -> Dict:
+    """What an episode was recorded against: setup file, its sha256 prefix, base separation, and overrides."""
+    import hashlib
+    sp = setup_path(root); raw = sp.read_bytes(); st = json.loads(raw)
+    a, b = (np.array(st["arms"][k]["base_xy"], float) for k in ("left", "right"))
+    return {"setup_file": str(sp), "setup_sha256": hashlib.sha256(raw).hexdigest()[:16], "base_separation_m": round(float(np.linalg.norm(a - b)), 3),
+            "overrides": {k: os.environ[k] for k in ("CROSSBOT_ARM_BASE_X", "CROSSBOT_MACHINE_POSE") if os.environ.get(k)}}
+
+
 def station_geometry(root: Path = ROOT) -> Dict:
-    setup = json.loads((root / "setup.json").read_text())
+    setup = load_setup(root)
     lay = yaml.safe_load((root / "envs/coffee_lab/layout.yaml").read_text())
     sys.path.insert(0, str(root / "tools" / "envs"))
     import coffee_station as cs                      # coffee_env agent's module: features of the Magnifica stand-in
     top = float(setup["table"]["top_height"])
     st = lay["xarm_station"]
-    mach = next(i for i in st["items"] if i.get("semantic") == "coffee_machine")
+    mach = dict(next(i for i in st["items"] if i.get("semantic") == "coffee_machine"))
+    ov = os.environ.get("CROSSBOT_MACHINE_POSE")      # "x,y,facing": proposal verification only; the committed layout stays canonical
+    if ov:
+        x, y, fdeg = (float(v) for v in ov.split(","))
+        mach.update(pos=[x, y], facing=fdeg, override=True)
     feats = cs.magnifica_features((mach["pos"][0], mach["pos"][1], top), float(mach["facing"]))
     w, d, h = cs.MAGNIFICA["dims"]
     tray = next((i for i in st["items"] if i.get("semantic") == "tray"), None)
     bases = {s: [a["base_xy"][0], a["base_xy"][1]] for s, a in setup["arms"].items()}
+    bx = os.environ.get("CROSSBOT_ARM_BASE_X")        # "xl,xr": quick proposals only, applied on top of CROSSBOT_SETUP/setup.json; the ablation uses CROSSBOT_SETUP
+    if bx:
+        xl, xr = (float(v) for v in bx.split(",")); bases["left"][0], bases["right"][0] = xl, xr
     return {"top": top, "table_size": setup["table"]["size"][:2], "machine": {"pos": [mach["pos"][0], mach["pos"][1]], "facing": float(mach["facing"]),
             "dims": [w, d, h], "features": feats, "asset": mach.get("asset")}, "tray_nominal": tray["pos"] if tray else [-0.30, -0.25],
-            "arm_bases": bases, "magnifica_spec": cs.MAGNIFICA}
+            "arm_bases": bases, "magnifica_spec": cs.MAGNIFICA, "mesh_source": getattr(cs, "MESH_SOURCE", None), "machine_override": bool(mach.get("override")),
+            "handover_spot": (st.get("handover_spot") or {}).get("pos")}
 
 
 def machine_footprint(geo: Dict, margin: float = 0.03):
@@ -95,10 +126,12 @@ class SceneSampler:
         tray = {"pos": [float(tn[0]), float(tn[1]), top], "size": [0.40, 0.28, 0.018], "yaw_deg": float(rng.uniform(-10, 10))}
         out["fixtures"]["tray"] = tray; placed.append((tn, 0.22))
         # handover spot between the arms (serving workflow): coaster-sized marker, reachable by both arms
-        hs = None
-        for _ in range(200):
-            c = np.array([rng.uniform(-0.12, 0.12), rng.uniform(-0.22, -0.02)])
-            if self._free(c, 0.06, placed):
+        hs = None                 # anywhere both arms reach comfortably (<= HANDOVER_REACH_M from each base, layout-adaptive)
+        bases = [np.asarray(b, float) for b in self.geo["arm_bases"].values()]
+        nominal = self.geo.get("handover_spot")
+        for _ in range(400):
+            c = (np.asarray(nominal[:2], float) + rng.uniform(-0.04, 0.04, 2)) if nominal else np.array([rng.uniform(-0.15, 0.15), rng.uniform(*WORK["y"])])
+            if all(np.linalg.norm(c - b) <= HANDOVER_REACH_M for b in bases) and self._free(c, 0.06, placed):
                 hs = c; break
         if hs is not None:
             out["fixtures"]["handover_spot"] = {"pos": [float(hs[0]), float(hs[1]), top], "radius": 0.055}
@@ -116,7 +149,9 @@ class SceneSampler:
             fam = str(rng.choice(fams)) if fams else "paper_cup"
             if job.task == "press_button":
                 fam = str(rng.choice(["paper_cup", "ceramic_mug"]))
-            target = O.sample_instance(rng, fam, "target", allow_colors=colors_ok, scale=R["object_scale"])
+            spout_task = job.task == "press_button" or "under_spout" in (var.get("from"), var.get("to")) or bool(var.get("chain"))
+            # under the brew head there is 118 mm above the drip tray: spout cups are never scaled up
+            target = O.sample_instance(rng, fam, "target", allow_colors=colors_ok, scale=(R["object_scale"][0], 1.0) if spout_task else R["object_scale"])
             target.yaw_deg = float(rng.uniform(*R["object_yaw_deg"]))
         frm = var.get("from", "table"); goal = None
         spout = np.array(feats["cup_place"][:2]); spout_z = float(feats["cup_place"][2])
@@ -128,6 +163,14 @@ class SceneSampler:
                 p = tn + rng.uniform(-0.08, 0.08, 2) * np.array([1, 0.6]); z = top + tray["size"][2]
             elif frm == "handover_spot" and hs is not None:
                 p = hs + rng.uniform(-0.012, 0.012, 2); z = top
+            elif spout_task and frm == "table":
+                # the cup will be side-grasped pointing INTO the machine and slid straight in: start it on the table in
+                # front of the brew recess, 15-32 cm out along the facing axis, within +-12 cm laterally
+                fy = math.radians(geo["machine"]["facing"]); fv = np.array([math.cos(fy), math.sin(fy)]); rv = np.array([-fv[1], fv[0]])
+                front = np.array(feats["front_centre"][:2])
+                cs_ = [front + fv * a + rv * b for a in (0.15, 0.32) for b in (-0.12, 0.12)]
+                lo_, hi_ = np.min(cs_, axis=0), np.max(cs_, axis=0)
+                p = self._place(rng, r, placed, region={"x": (float(lo_[0]), float(hi_[0])), "y": (float(lo_[1]), float(hi_[1]))}); z = top
             elif frm == "table_far_side":
                 # handover: start on the side whose arm will NOT do the placing (right side of the table)
                 p = self._place(rng, r, placed, region={"x": (0.18, 0.40), "y": (-0.34, 0.05)}); z = top
@@ -143,7 +186,7 @@ class SceneSampler:
             elif to == "under_spout":
                 goal = {"type": "place", "xy": spout.tolist(), "z_base": spout_z}
             elif to == "tray":
-                gp = tn + rng.uniform(-0.06, 0.06, 2) * np.array([1, 0.5]); goal = {"type": "place", "xy": gp.tolist(), "z_base": top + tray["size"][2]}
+                gp = tn + rng.uniform(-0.06, 0.06, 2) * np.array([1, 0.5]); goal = {"type": "place", "xy": gp.tolist(), "z_base": top + TRAY_BASE_M}
             elif to == "mat" and "mat" in out["fixtures"]:
                 goal = {"type": "place", "xy": out["fixtures"]["mat"]["pos"][:2], "z_base": top + 0.004}
             elif to == "counter_spot":

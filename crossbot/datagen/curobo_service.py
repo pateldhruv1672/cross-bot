@@ -48,10 +48,12 @@ def T_from(pos, quat):
 
 
 def arm_bases(setup: Dict) -> Dict[str, np.ndarray]:
+    """Base frames from setup.json; CROSSBOT_ARM_BASE_X="xl,xr" overrides x for spacing proposals (same as randomize)."""
     top = float(setup["table"]["top_height"]); out = {}
+    bx = os.environ.get("CROSSBOT_ARM_BASE_X"); ov = dict(zip(("left", "right"), (float(v) for v in bx.split(",")))) if bx else {}
     for s, a in setup["arms"].items():
-        yaw = math.radians(float(a["yaw_deg"]))
-        out[s] = T_from([a["base_xy"][0], a["base_xy"][1], top + float(a.get("pedestal_height", 0.0))], [math.cos(yaw / 2), 0, 0, math.sin(yaw / 2)])
+        yaw = math.radians(float(a["yaw_deg"])); x = ov.get(s, a["base_xy"][0])
+        out[s] = T_from([x, a["base_xy"][1], top + float(a.get("pedestal_height", 0.0))], [math.cos(yaw / 2), 0, 0, math.sin(yaw / 2)])
     return out
 
 
@@ -61,7 +63,8 @@ class PlannerService:
         from curobo.motion_planner import MotionPlanner, MotionPlannerCfg
         from curobo.types import JointState
         self.torch, self.JointState = torch, JointState
-        setup = json.loads((ROOT / "setup.json").read_text())
+        from crossbot.datagen.randomize import load_setup
+        setup = load_setup(ROOT)                       # setup.json or CROSSBOT_SETUP (base-spacing variants)
         self.base = arm_bases(setup); self.base_inv = {s: np.linalg.inv(T) for s, T in self.base.items()}
         empty = {"cuboid": {"_dummy": {"dims": [0.01, 0.01, 0.01], "pose": [5.0, 5.0, -5.0, 1, 0, 0, 0]}}}
         cfg = MotionPlannerCfg.create(robot=str(CFG), scene_model=empty, collision_cache={"cuboid": 160, "mesh": 4}, self_collision_check=self_collision_check,
@@ -73,6 +76,7 @@ class PlannerService:
         # would make every start state "in collision". It never moves, so drop it from world collision (self-collision
         # with the rest of the arm is unaffected).
         self.mp.disable_link_collision(["link_base"])
+        self._attached = False
         self.joint_names = list(self.mp.joint_names)
         self.dof = len(self.joint_names)
 
@@ -133,10 +137,16 @@ class PlannerService:
         return {"dt": dt, "q": pos[:n, :7].cpu().numpy().round(6).tolist()}
 
     def _prep(self, side, obstacles, other_spheres, attach: Optional[Dict], q_start):
+        if self._attached:                       # detach BEFORE swapping the world: detach re-enables the named obstacle
+            try:
+                self.mp.attachment_manager.detach()
+            except Exception:
+                pass
+            self._attached = False
         self.mp.update_world(self._scene(side, obstacles + ([attach["box"]] if attach else []), other_spheres))
-        self.mp.attachment_manager.detach() if hasattr(self.mp.attachment_manager, "detach") else None
         if attach:     # carried object: obstacle by name -> spheres on attached_object at the current joints
             self.mp.attachment_manager.attach_from_scene(self._js(q_start), [attach["box"]["name"]], link_name="attached_object")
+            self._attached = True
 
     # ---------------------------------------------------------------- ops
     def plan_pose(self, side, q_start, goal, obstacles, other_spheres=None, attach=None, max_attempts=8):
@@ -174,11 +184,11 @@ class PlannerService:
         quat = self.torch.tensor(np.array(Q), dtype=self.torch.float32, device="cuda").reshape(1, n, 1, 1, 4)
         return GoalToolPose(tool_frames=self.mp.tool_frames, position=pos, quaternion=quat)
 
-    def plan_grasp(self, side, q_start, grasps, obstacles, other_spheres=None, approach=0.10, lift=0.10):
+    def plan_grasp(self, side, q_start, grasps, obstacles, other_spheres=None, approach=0.10, lift=0.10, lift_axis="z", lift_sign=-1.0):
         """Goalset of top-down grasp poses -> approach (collision-free), straight insertion, straight lift."""
         self._prep(side, obstacles, other_spheres, None, q_start)
-        r = self.mp.plan_grasp(self._goal(side, grasps), self._js(q_start), grasp_approach_offset=-abs(approach), grasp_lift_offset=-abs(lift),
-                               grasp_approach_in_tool_frame=True, grasp_lift_in_tool_frame=False, grasp_lift_axis="z")
+        r = self.mp.plan_grasp(self._goal(side, grasps), self._js(q_start), grasp_approach_offset=-abs(approach), grasp_lift_offset=float(lift_sign) * abs(lift),
+                               grasp_approach_in_tool_frame=True, grasp_lift_in_tool_frame=True, grasp_lift_axis=lift_axis)   # tool z points down: -offset = up
         ok = r.success is not None and bool(r.success.any())
         out = {"success": ok, "status": str(getattr(r, "status", None))}
         if ok:
@@ -197,25 +207,32 @@ class PlannerService:
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("--port", type=int, default=18733); a = ap.parse_args()
+    ap = argparse.ArgumentParser(); ap.add_argument("--port", type=int, default=18733)
+    ap.add_argument("--host", default="127.0.0.1", help="127.0.0.1, or the Spark's Tailscale address so laptop Isaac can plan (authkey-protected)")
+    a = ap.parse_args()
     svc = PlannerService()
     print(f"CUROBO_SERVICE_READY port={a.port} warmup={svc.warmup_s:.1f}s", flush=True)
-    with Listener(("127.0.0.1", a.port), authkey=AUTH) as lis:
+    with Listener((a.host, a.port), authkey=AUTH) as lis:
         while True:
             conn = lis.accept()
             try:
                 while True:
                     try:
                         m = conn.recv()
-                    except EOFError:
+                    except (EOFError, OSError):          # client exited (Windows Isaac resets the socket)
                         break
                     t = time.time()
                     try:
                         out = svc.handle(m)
                     except Exception as e:
                         out = {"success": False, "error": repr(e), "trace": traceback.format_exc()[-2000:]}
+                    if not isinstance(out, dict):
+                        out = {"result": out}
                     out["_s"] = round(time.time() - t, 3)
-                    conn.send(out)
+                    try:
+                        conn.send(out)
+                    except OSError:
+                        break
             finally:
                 conn.close()
 

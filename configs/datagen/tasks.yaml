@@ -88,7 +88,7 @@ randomization:            # sampled per episode from the seed (crossbot/datagen/
   mat_xy_jitter_m: 0.06
   light_intensity_scale: [0.6, 1.4]
   light_yaw_deg: [-40, 40]
-  light_color_temp_k: [3500, 6500]
+  light_color_temp_k: [4200, 6500]   # lab LEDs are neutral; 3500 K renders the table orange (pilot_v0)
   table_texture: [maple, oak, walnut, white_laminate, grey_laminate]
   camera_jitter:                    # within calibration tolerance (hand-eye residuals ~3-5 mm, < 1 deg)
     wrist_pos_m: 0.003

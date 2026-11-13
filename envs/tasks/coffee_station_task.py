@@ -164,6 +164,11 @@ class CoffeeStationTask:
             c = UsdGeom.Cylinder.Define(st, TASK_PATH + "/spot"); c.CreateRadiusAttr(sp["radius"]); c.CreateHeightAttr(0.001); c.CreateAxisAttr("Z")
             _set_pose(c.GetPrim(), (sp["pos"][0], sp["pos"][1], sp["pos"][2] + 0.0006)); c.CreateDisplayColorAttr([Gf.Vec3f(0.92, 0.92, 0.9)])
 
+        if "handover_spot" in fx:     # serving workflow: cork coaster where arm A leaves the cup for arm B
+            hs = fx["handover_spot"]
+            c = UsdGeom.Cylinder.Define(st, TASK_PATH + "/handover_spot"); c.CreateRadiusAttr(hs["radius"]); c.CreateHeightAttr(0.002); c.CreateAxisAttr("Z")
+            _set_pose(c.GetPrim(), (hs["pos"][0], hs["pos"][1], hs["pos"][2] + 0.0011)); c.CreateDisplayColorAttr([Gf.Vec3f(0.62, 0.45, 0.30)])
+
     def add_object(self, o: Dict) -> str:
         st = self.stage; path = f"{TASK_PATH}/{o['id']}"
         root = UsdGeom.Xform.Define(st, path); _set_pose(root.GetPrim(), o["pos"], o["yaw_deg"])
@@ -216,6 +221,22 @@ class CoffeeStationTask:
             xf = UsdGeom.Xformable(st.GetPrimAtPath(path)); xf.ClearXformOpOrder()
             xf.AddTranslateOp().Set(Gf.Vec3d(*[float(a) + float(b) for a, b in zip(pos, j["pos"])]))
             xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(qj)
+
+    @staticmethod
+    def _clear_bird_eye_lens(st, body_path):
+        """build_stand centres the 25 mm-deep D435i body ON the camera point, so the bird-eye rig (same point) renders the
+        inside of the cube (all-black frames, datagen probe 2026-11-12). Slide the body 16 mm back along the view axis:
+        its front face then sits 3.5 mm behind the optical centre, as on the real camera."""
+        from pxr import Gf, UsdGeom
+        sp = cs.stand_pose(scene.SETUP)
+        cam = np.array(sp["camera"], float); look = np.array(sp["look_at"], float) - cam; look /= np.linalg.norm(look)
+        prim = st.GetPrimAtPath(body_path)
+        if not prim.IsValid():
+            return
+        for op in UsdGeom.Xformable(prim).GetOrderedXformOps():
+            if op.GetOpType() == UsdGeom.XformOp.TypeTranslate:
+                op.Set(Gf.Vec3d(*map(float, cam - 0.016 * look)))
+                break
 
     def reset(self, sc: Dict, rig_paths=None, rig_nominal=None) -> List[str]:
         self.clear(); self.add_fixtures(sc)
