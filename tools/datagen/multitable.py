@@ -513,6 +513,25 @@ try:
 except Exception:
     pass
 CL.pl = TimedPlanner(a.port, a.planner_host)
+_plain_call = CL.pl.call
+
+
+def _retry_call(op, **kw):
+    """chain1 (opt-in per-table knob FIX["plan_retry"] = N, default 0 = previous behaviour): cuRobo's planning is
+    stochastic; a request that fails WITHOUT a reason (status None: no trajectory found, e.g. the slide-out of chain6
+    that succeeded from the same kind of state in chain5) is sent again, unchanged, up to N times. Gate/clearance
+    refusals carry a status text and are never retried; every returned plan passed the planner's own checks."""
+    r = _plain_call(op, **kw); k = 0
+    n = int((getattr(CL, "FIX", None) or {}).get("plan_retry", 0) or 0) if op in ("plan_waypoints", "plan_pose", "plan_grasp") else 0
+    while k < n and isinstance(r, dict) and not r.get("success") and str(r.get("status") or r.get("error") or "none").lower() == "none" and not ABORT:
+        r = _plain_call(op, **kw); k += 1
+    if k and isinstance(r, dict):
+        r["plan_retries"] = k; RETRIES.append({"op": op, "retries": k, "ok": bool(r.get("success"))})
+    return r
+
+
+RETRIES = []
+CL.pl.call = _retry_call
 
 
 def _mt_yield():
@@ -631,7 +650,7 @@ for b in ([int(PLAN["batch"])] if PLAN else range(a.start_batch, a.start_batch +
         res.update({"table": i, "fix_label": ctxs[i].fix_label, "fix": ctxs[i].fix, "episode": jobs[i].name, "task": jobs[i].task, "variant": jobs[i].variant, "fill": fills[i], "layout": ctxs[i].layout["id"],
                     "sim_s": round(ep.k / CL.PHYS_HZ, 2), "frames": len(ep.track), "recorded": w is not None})
         res["held_cup_accel"] = ep.accel.summary(); res["grasp_diag"] = getattr(ep, "grasp_diag", None)
-        res["machine_collision_model"] = (CL.W._mesh_parts() or {}).get("model_version", "aabb_v0")
+        res["machine_collision_model"] = (CL.W._mesh_parts() or {}).get("model_version", "aabb_v0"); res["plan_retries"] = list(RETRIES)
         if "TrackingError" in str(res.get("failure")) or "did not reach the end of the planned trajectory" in str(res.get("failure")):
             tracking += 1
         if w is not None:
