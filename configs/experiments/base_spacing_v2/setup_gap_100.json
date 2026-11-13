@@ -1,0 +1,181 @@
+{
+ "_note": "Geometry and camera poses are PLACEHOLDERS estimated from one photo (2026-11-11). Replace with tape-measure/CAD values and calibrated extrinsics; every entry keeps its provenance.",
+ "units": "metres, degrees; world frame: origin on the floor below table centre, +x to the operator's right, +y away from the operator (towards the arms), +z up",
+ "table": {
+  "size": [
+   1.83,
+   0.91,
+   0.04
+  ],
+  "top_height": 0.9,
+  "source": "placeholder: typical 72x36 in maple workbench"
+ },
+ "arms": {
+  "left": {
+   "base_xy": [
+    -0.5,
+    0.387
+   ],
+   "pedestal_height": 0.0,
+   "yaw_deg": -60.0,
+   "source": "DERIVED for base_spacing ablation: separation 1.000 m, symmetric about x=0.000; y/yaw unchanged. Original: PROVISIONAL, not measured. Bases on the table top with the UFactory mounting plate (185x136 mm, CAD uploads/files/5tyv9dhhu) flush with the back edge: y = 0.455-0.068. Horizontal centre-to-centre separation 0.90 m (x = +/-0.45; user 2026-11-12 01:10: at most 1.0 m, propose 0.9). Datagen cuRobo plans with the other arm as obstacle: all targets OK at 0.70/0.85/0.90/1.00 m."
+  },
+  "right": {
+   "base_xy": [
+    0.5,
+    0.387
+   ],
+   "pedestal_height": 0.0,
+   "yaw_deg": -120.0,
+   "source": "DERIVED for base_spacing ablation: separation 1.000 m, symmetric about x=0.000; y/yaw unchanged. Original: PROVISIONAL, not measured. Bases on the table top with the UFactory mounting plate (185x136 mm, CAD uploads/files/5tyv9dhhu) flush with the back edge: y = 0.455-0.068. Horizontal centre-to-centre separation 0.90 m (x = +/-0.45; user 2026-11-12 01:10: at most 1.0 m, propose 0.9). Datagen cuRobo plans with the other arm as obstacle: all targets OK at 0.70/0.85/0.90/1.00 m."
+  }
+ },
+ "home_joints_deg": [
+  0,
+  -30,
+  0,
+  30,
+  0,
+  60,
+  0
+ ],
+ "cameras": {
+  "left_wrist": {
+   "parent": "left/gripper",
+   "mount": {
+    "type": "ufactory_camera_stand_2",
+    "radial_axis": [
+     1,
+     0,
+     0
+    ],
+    "hole_line_radial_m": 0.0675,
+    "plate_thickness_m": 0.003,
+    "camera_back_to_depth_origin_m": 0.0208,
+    "mount_centre_to_left_imager_m": 0.0175
+   },
+   "pos": [
+    0.0675,
+    -0.0175,
+    0.0238
+   ],
+   "forward": [
+    0,
+    0,
+    1
+   ],
+   "up": [
+    1,
+    0,
+    0
+   ],
+   "source": "UFactory Camera Stand 2 STEP (uploads/files/yfqszj5w0): D435i rear M3 holes 45 mm apart on a flat tab, hole line 67.5 mm from the flange centre, 3 mm plate. Camera looks along the tool axis; image-down points at the gripper (user: gripper at the bottom of the wrist feed). Assumptions: plate on the gripper_base_link origin plane (flange); camera vertically centred on the hole line; depth origin 20.8 mm in front of the camera back (25 mm body minus 4.2 mm ground-zero) and 17.5 mm from the mount centre toward the left imager (realsense2_description d435 xacro); flange clocking: stand on gripper +x, inner side facing the other arm (fingers open along y, so both fingers sit side by side). Clocking needs confirmation."
+  },
+  "right_wrist": {
+   "parent": "right/gripper",
+   "mount": {
+    "type": "ufactory_camera_stand_2",
+    "radial_axis": [
+     -1,
+     0,
+     0
+    ],
+    "hole_line_radial_m": 0.0675,
+    "plate_thickness_m": 0.003,
+    "camera_back_to_depth_origin_m": 0.0208,
+    "mount_centre_to_left_imager_m": 0.0175
+   },
+   "pos": [
+    -0.0675,
+    0.0175,
+    0.0238
+   ],
+   "forward": [
+    0,
+    0,
+    1
+   ],
+   "up": [
+    -1,
+    0,
+    0
+   ],
+   "source": "UFactory Camera Stand 2 STEP (uploads/files/yfqszj5w0): D435i rear M3 holes 45 mm apart on a flat tab, hole line 67.5 mm from the flange centre, 3 mm plate. Camera looks along the tool axis; image-down points at the gripper (user: gripper at the bottom of the wrist feed). Assumptions: plate on the gripper_base_link origin plane (flange); camera vertically centred on the hole line; depth origin 20.8 mm in front of the camera back (25 mm body minus 4.2 mm ground-zero) and 17.5 mm from the mount centre toward the left imager (realsense2_description d435 xacro); flange clocking: stand rotated 180 deg on the flange (gripper -x) so it mirrors the left stand and sits on the inner side, facing the other arm (user: right mount was connected the wrong way, 2026-11-11) (fingers open along y, so both fingers sit side by side). Clocking needs confirmation."
+  },
+  "bird_eye": {
+   "parent": "world",
+   "pos": [
+    -0.1239,
+    0.1802,
+    1.8787
+   ],
+   "look_at": [
+    -0.035,
+    -0.1,
+    0.9
+   ],
+   "up_hint": [
+    0,
+    1,
+    0
+   ],
+   "source": "derived from setup.json bird_eye_stand (TARION TKA01-L forward kinematics, tools/envs/coffee_station.py --write-setup); stand segment lengths and joint angles are estimates, not measured"
+  }
+ },
+ "workspace_centre": [
+  0.0,
+  0.0,
+  0.9
+ ],
+ "rates": {
+  "physics_hz": 120,
+  "record_hz": 15
+ },
+ "image": {
+  "width": 848,
+  "height": 480
+ },
+ "lighting": {
+  "dome": 450,
+  "key": 1200
+ },
+ "bird_eye_stand": {
+  "model": "TARION TKA01-L desk mount camera stand (C-clamp, three 30 mm steel tubes with gear joints, ball head)",
+  "clamp": {
+   "edge": "back",
+   "along": -0.2
+  },
+  "clamp_inset_m": 0.035,
+  "clamp_height_m": 0.05,
+  "segments_m": [
+   0.36,
+   0.36,
+   0.36
+  ],
+  "segment_elevation_deg": [
+   90.0,
+   90.0,
+   50.0
+  ],
+  "reach_toward_target": true,
+  "tube_diameter_m": 0.03,
+  "ball_head_m": 0.07,
+  "look_at": [
+   -0.035,
+   -0.1,
+   0.9
+  ],
+  "source": "Product (user photos, box label TKA01-L): C-clamp on the table edge, vertical pole, two articulated segments, ball head. Retailer specs: 30 mm (1.18 in) steel tubes, 3 gear joints (180 deg tilt / 360 deg rotation), height range 14-100 cm (Digital Camera World review), folded height 36.5 cm (original) / 42.5 cm (upgraded), clamp opening up to 5-6.8 cm. ESTIMATES: segment length 0.36 m each (from the folded height), clamp position and joint angles (chosen, not measured). ESTIMATES: segment length 0.36 m each (from the folded height), clamp position and joint angles (chosen, not measured). Clamp on the back edge 0.20 m left of centre, pole vertical, middle joint straight, top segment tilted 50 deg down, camera 0.98 m above the table (TARION max 1.00 m). Pose chosen by tools/envs/bird_eye_coverage.py so the whole tray (all 8 corners, >=39 px margin) and the handover spot are in the D435i colour image with unchanged intrinsics. Not visible from above at this height: the cup under the spout (beneath the portafilter/group head) and the front-face buttons; the left (coffee) arm's wrist camera covers them."
+ },
+ "experiment": {
+  "id": "base_spacing_v2",
+  "base_separation_m": 1.0,
+  "derived_from": "bf14c9a0492ddb9f",
+  "total_gap_m": 1.0,
+  "baseline_gap_m": 0.9,
+  "total_gap_delta_m": 0.1,
+  "outward_shift_per_base_m": 0.05,
+  "approval": "cross-bot/state/decisionApprovals/2026-11-12-1806 item 2",
+  "frame": "station frame (scene.py): origin on the floor under the table centre, +y towards the arms; bases share y"
+ }
+}

@@ -1,0 +1,108 @@
+{
+ "batch": 213,
+ "side": "right",
+ "total_gap_m": 1.05,
+ "setup_variant": "configs/experiments/base_spacing_v2/setup_gap_105.json",
+ "setup_variant_sha256": "9efe1054d6177100a6eccf2dbb6796a4fb946b2ecb2da97386bc75326abe7843",
+ "config": "configs/experiments/base_spacing_v2.yaml",
+ "status": "PRE-REGISTERED, NOT RUN: requires gates G1-G5 for every listed layout at this level, spark_isaac claim and coordinator go-ahead",
+ "launch": "CROSSBOT_SETUP=configs/experiments/base_spacing_v2/setup_gap_105.json for BOTH tools/datagen/run_planner.sh and tools/datagen/multitable.py --stage batch --table-plan <this file> --layouts docs/assets/multitable/layouts_v1.json,docs/assets/multitable/layouts_right_v1.json --physics cpu",
+ "tables": [
+  {
+   "layout": "R0",
+   "task": "press_button",
+   "variant": "power",
+   "index": 9016,
+   "fill": null,
+   "scale": 1.0,
+   "group": "right-t0-power-9016",
+   "baseline": {
+    "note": "matched across gap levels by (side, table, index); the in-pilot 0.90 re-run is the comparison baseline; existing multitable recordings are a separate baseline, never pooled"
+   }
+  },
+  {
+   "layout": "R1",
+   "task": "press_button",
+   "variant": "one_cup",
+   "index": 9017,
+   "fill": null,
+   "scale": 1.0,
+   "group": "right-t1-one_cup-9017",
+   "baseline": {
+    "note": "matched across gap levels by (side, table, index); the in-pilot 0.90 re-run is the comparison baseline; existing multitable recordings are a separate baseline, never pooled"
+   }
+  },
+  {
+   "layout": "R2",
+   "task": "press_button",
+   "variant": "two_cups",
+   "index": 9018,
+   "fill": null,
+   "scale": 1.0,
+   "group": "right-t2-two_cups-9018",
+   "baseline": {
+    "note": "matched across gap levels by (side, table, index); the in-pilot 0.90 re-run is the comparison baseline; existing multitable recordings are a separate baseline, never pooled"
+   }
+  },
+  {
+   "layout": "R3",
+   "task": "press_button",
+   "variant": "hot_water_steam",
+   "index": 9019,
+   "fill": null,
+   "scale": 1.0,
+   "group": "right-t3-hot_water_steam-9019",
+   "baseline": {
+    "note": "matched across gap levels by (side, table, index); the in-pilot 0.90 re-run is the comparison baseline; existing multitable recordings are a separate baseline, never pooled"
+   }
+  },
+  {
+   "layout": "R4",
+   "task": "press_button",
+   "variant": "rinse",
+   "index": 9020,
+   "fill": null,
+   "scale": 1.0,
+   "group": "right-t4-rinse-9020",
+   "baseline": {
+    "note": "matched across gap levels by (side, table, index); the in-pilot 0.90 re-run is the comparison baseline; existing multitable recordings are a separate baseline, never pooled"
+   }
+  },
+  {
+   "layout": "R5",
+   "task": "press_button",
+   "variant": "ground_coffee",
+   "index": 9021,
+   "fill": null,
+   "scale": 1.0,
+   "group": "right-t5-ground_coffee-9021",
+   "baseline": {
+    "note": "matched across gap levels by (side, table, index); the in-pilot 0.90 re-run is the comparison baseline; existing multitable recordings are a separate baseline, never pooled"
+   }
+  },
+  {
+   "layout": "R6",
+   "task": "press_button",
+   "variant": "two_cups",
+   "index": 9022,
+   "fill": null,
+   "scale": 1.0,
+   "group": "right-t6-two_cups-9022",
+   "baseline": {
+    "note": "matched across gap levels by (side, table, index); the in-pilot 0.90 re-run is the comparison baseline; existing multitable recordings are a separate baseline, never pooled"
+   }
+  },
+  {
+   "layout": "R7",
+   "task": "press_button",
+   "variant": "hot_water_steam",
+   "index": 9023,
+   "fill": null,
+   "scale": 1.0,
+   "group": "right-t7-hot_water_steam-9023",
+   "baseline": {
+    "note": "matched across gap levels by (side, table, index); the in-pilot 0.90 re-run is the comparison baseline; existing multitable recordings are a separate baseline, never pooled"
+   }
+  }
+ ]
+}

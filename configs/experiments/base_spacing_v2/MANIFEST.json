@@ -1,0 +1,55 @@
+{
+ "setup_gap_090.json": {
+  "total_gap_m": 0.9,
+  "sha256": "d796912fd5269370e75e5813767df510d5d31c8df3e753d7d9867dea585c7108",
+  "left": [
+   -0.45,
+   0.387
+  ],
+  "right": [
+   0.45,
+   0.387
+  ]
+ },
+ "setup_gap_095.json": {
+  "total_gap_m": 0.95,
+  "sha256": "bb8931829960415b74311ee3c09c7f4c0c280c649ce5fc647bd3d1cfd68a1940",
+  "left": [
+   -0.475,
+   0.387
+  ],
+  "right": [
+   0.475,
+   0.387
+  ]
+ },
+ "setup_gap_100.json": {
+  "total_gap_m": 1.0,
+  "sha256": "2f79b2db14452da58b505b45137ff800c09d1bf3882d4d22ba70d33338ffb650",
+  "left": [
+   -0.5,
+   0.387
+  ],
+  "right": [
+   0.5,
+   0.387
+  ]
+ },
+ "setup_gap_105.json": {
+  "total_gap_m": 1.05,
+  "sha256": "9efe1054d6177100a6eccf2dbb6796a4fb946b2ecb2da97386bc75326abe7843",
+  "left": [
+   -0.525,
+   0.387
+  ],
+  "right": [
+   0.525,
+   0.387
+  ]
+ },
+ "_source": {
+  "baseline_setup_sha256": "994cb032e4c216143d704c6fa982424f683f4da0920bc1abb2046f90607bbdcb",
+  "config_sha256": "b8cdb93f4ed6a48c21276c6198c5488e33d07fd8c0778280989d3e157608b46a",
+  "tool": "tools/experiments/base_spacing_v2_offline.py --materialize"
+ }
+}

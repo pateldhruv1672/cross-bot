@@ -283,6 +283,25 @@ def adjust_spout_cup(sc):
     return rec
 
 
+def _base_spacing_meta():
+    """Arm-base layout actually loaded (setup.json or the CROSSBOT_SETUP variant of the base-spacing ablation v2): both base
+    poses (station frame), total gap, experiment block and file sha256. Read once; the same setup feeds Isaac and the planner
+    only if the planner was started with the same CROSSBOT_SETUP (recorded here as an expectation, checked by the operator)."""
+    import hashlib as _h
+    from crossbot.datagen import randomize as _r
+    p = Path(os.environ.get("CROSSBOT_SETUP") or (ROOT / "setup.json")); s = _r.load_setup()
+    bases = {k: {"xy": s["arms"][k]["base_xy"], "z": float(s["table"]["top_height"]) + float(s["arms"][k].get("pedestal_height", 0.0)),
+                 "yaw_deg": s["arms"][k]["yaw_deg"]} for k in ("left", "right")}
+    gap = float(np.hypot(bases["left"]["xy"][0] - bases["right"]["xy"][0], bases["left"]["xy"][1] - bases["right"]["xy"][1]))
+    return {"setup_path": str(p), "setup_sha256": _h.sha256(p.read_bytes()).hexdigest(), "crossbot_setup_env": os.environ.get("CROSSBOT_SETUP"),
+            "total_gap_m": round(gap, 6), "bases_station_frame": bases, "experiment": s.get("experiment"),
+            "frame": "station frame (scene.py): origin on the floor under the table centre, +y towards the arms",
+            "planner_must_use_same_setup": True}
+
+
+BASE_SPACING_META = _base_spacing_meta()
+
+
 def cup_size_meta(c, sc, plan_row):
     """Per-episode size-variant record: scale, derived asset sha256 (cup + lid), payload mass/COM/inertia and fill volume,
     lid model, held-object sphere layouts actually used, and the matched-seed group / 1.00x baseline it pairs with."""
@@ -513,6 +532,7 @@ for b in ([int(PLAN["batch"])] if PLAN else range(a.start_batch, a.start_batch +
             "arm_roles": {"A": c.S.arm_a(), "B": "right" if c.S.arm_a() == "left" else "left", "rule": "A = arm nearest the control panel (SceneSampler.arm_a)"},
             "machine_side": c.layout.get("side", "left"), "mirrored_fixture_regions": c.geo.get("mirrored"),
             "cup_size": cup_size_meta(c, sc, PLAN["tables"][c.i] if PLAN else None),
+            "base_spacing": BASE_SPACING_META,
             "table_id": c.i, "table_offset_world_m": c.offset.tolist(), "setup_sha256_lf": SETUP_SHA_LF, "code": CODE,
             "split_group": MT.split_group(j.seed, c.layout["id"]), "scene_seed": j.seed,
             "skill": {"task": j.task, "variant": j.variant, "name": SKILL_NAME.get(j.variant, "press_button(%s)" % j.variant) if j.task == "press_button" or j.variant in SKILL_NAME else j.variant},

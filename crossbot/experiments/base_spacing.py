@@ -13,7 +13,12 @@ import numpy as np
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-CONFIG = ROOT / "configs" / "experiments" / "base_spacing.yaml"
+CONFIG = ROOT / "configs" / "experiments" / "base_spacing.yaml"            # v1 (issue #27, levels 0.70/0.85/1.00), kept unchanged
+CONFIG_V2 = ROOT / "configs" / "experiments" / "base_spacing_v2.yaml"      # v2 (Dhruv 13:19 / 18:06 PT 2026-11-12): 0.90-1.05 m
+
+
+def file_sha256(path: Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 def load_config(path: Path = CONFIG) -> Dict[str, Any]:
@@ -42,7 +47,7 @@ def station_fingerprint(root: Path = ROOT, setup: Optional[Dict] = None, layout:
     return {"sha256": h[:16], "separation_m": f"{separation(setup):.3f}"}
 
 
-def variant_setup(setup: Dict[str, Any], sep_m: float, cap_m: float = 1.0) -> Dict[str, Any]:
+def variant_setup(setup: Dict[str, Any], sep_m: float, cap_m: float = 1.0, experiment_id: str = "base_spacing_v1") -> Dict[str, Any]:
     """Move both bases symmetrically along x about their midpoint so their horizontal distance is sep_m.
     y, yaw, pedestal height and everything else are unchanged (controls)."""
     if sep_m <= 0 or sep_m > cap_m + 1e-9:
@@ -57,8 +62,95 @@ def variant_setup(setup: Dict[str, Any], sep_m: float, cap_m: float = 1.0) -> Di
         a["base_xy"] = [round(float(mid[0] + sgn * sep_m / 2), 6), round(float(mid[1]), 6)]
         a["source"] = (f"DERIVED for base_spacing ablation: separation {sep_m:.3f} m, symmetric about x={mid[0]:.3f}; "
                        f"y/yaw unchanged. Original: {setup['arms'][side].get('source', '')}")
-    out["experiment"] = {"id": "base_spacing_v1", "base_separation_m": sep_m, "derived_from": station_fingerprint(setup=setup, layout={"xarm_station": {}})["sha256"]}
+    out["experiment"] = {"id": experiment_id, "base_separation_m": sep_m, "derived_from": station_fingerprint(setup=setup, layout={"xarm_station": {}})["sha256"]}
     return out
+
+
+# ------------------------------------------------------------------ v2 (0.90 / 0.95 / 1.00 / 1.05 m) ----------------
+def variant_from_gap(setup: Dict[str, Any], total_gap_m: float, cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """v2: total base-to-base gap `total_gap_m` (one of the pre-registered levels), each base moved outward by half the
+    increase over the baseline, symmetric about the fixed midpoint along the line joining the base origins (= station x:
+    the bases share y). Refuses unregistered levels, closer gaps and anything above the approved simulation cap."""
+    iv = cfg["independent_variable"]; base = float(iv["baseline_m"])
+    if not any(abs(total_gap_m - float(l)) < 1e-9 for l in iv["levels"]):
+        raise ValueError(f"{total_gap_m} m is not a pre-registered level {iv['levels']}")
+    if abs(separation(setup) - base) > 1e-6:
+        raise ValueError(f"setup separation {separation(setup):.4f} m != registered baseline {base} m: the station changed; re-register")
+    if total_gap_m < base - 1e-9:
+        raise ValueError("closer-than-baseline gaps are not part of this ablation")
+    out = variant_setup(setup, total_gap_m, float(iv["max_allowed_m"]), experiment_id=cfg["id"])
+    shift = (total_gap_m - base) / 2
+    out["experiment"].update({"total_gap_m": total_gap_m, "baseline_gap_m": base, "total_gap_delta_m": round(total_gap_m - base, 6),
+                              "outward_shift_per_base_m": round(shift, 6), "approval": iv["approval"]["source"],
+                              "frame": "station frame (scene.py): origin on the floor under the table centre, +y towards the arms; bases share y"})
+    return out
+
+
+def support_check(setup: Dict[str, Any], cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """Mounting plate (axis-aligned, centred on the base origin) fully on the table top, with the edge margins."""
+    S = cfg["checks"]["support"]; pw, pd = S["mount_plate_m"]; tw, td = setup["table"]["size"][:2]; rows = {}; ok = True
+    for side in ("left", "right"):
+        x, y = setup["arms"][side]["base_xy"]
+        mx = tw / 2 - (abs(x) + pw / 2); my = td / 2 - (abs(y) + pd / 2)
+        good = mx >= S["min_side_edge_margin_m"] - 1e-9 and my >= -1e-9
+        rows[side] = {"side_edge_margin_m": round(mx, 4), "back_edge_margin_m": round(my, 4), "ok": good}
+        ok &= good
+    return {"ok": ok, "per_base": rows, "casting_overhang_71": S["casting_overhang_note"]}
+
+
+def _poly_disc_dist(poly: np.ndarray, p) -> float:
+    """Distance from point p to a convex polygon (0 inside)."""
+    p = np.asarray(p, float)[:2]; P = np.asarray(poly, float)
+    c = P.mean(0); ang = np.arctan2(P[:, 1] - c[1], P[:, 0] - c[0]); P = P[np.argsort(ang)]
+    inside = True; best = 1e9
+    for i in range(len(P)):
+        a, b = P[i], P[(i + 1) % len(P)]; e = b - a
+        if e[0] * (p[1] - a[1]) - e[1] * (p[0] - a[0]) < 0:
+            inside = False
+        t = np.clip(((p - a) @ e) / (e @ e), 0, 1); best = min(best, float(np.linalg.norm(p - (a + t * e))))
+    return 0.0 if inside else best
+
+
+def static_collision_check(setup: Dict[str, Any], geo: Dict[str, Any], cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """Base keep-out discs vs the machine footprint (incl. drip tray, rotated layouts), the nominal tray and handover
+    spot, and the bird-eye stand pole; mounting plates vs each other. Clearances are edge-to-edge (m)."""
+    from crossbot.datagen import multitable as M
+    C = cfg["checks"]["static_collision"]; r0 = C["base_keepout_radius_m"]; cn = M.machine_corners(geo); out = {}; problems = []
+    hs = geo.get("handover_spot") or [0.0, 0.10]; tr = geo["tray_nominal"]
+    stand = None
+    try:
+        import sys as _s; _s.path.insert(0, str(ROOT / "tools" / "envs")); import coffee_station as _cs
+        stand = _cs.stand_pose(setup)["clamp_xy"]
+    except Exception:
+        stand = None
+    for side in ("left", "right"):
+        b = np.array(setup["arms"][side]["base_xy"], float)
+        d = {"machine": round(_poly_disc_dist(cn, b) - r0, 4), "tray": round(float(np.linalg.norm(b - np.asarray(tr))) - r0 - C["tray_radius_m"], 4),
+             "handover_spot": round(float(np.linalg.norm(b - np.asarray(hs[:2]))) - r0 - C["handover_radius_m"], 4)}
+        if stand is not None:
+            d["stand_pole"] = round(float(np.linalg.norm(b - np.asarray(stand))) - r0 - C["stand_pole_radius_m"], 4)
+        out[side] = d
+        problems += [f"{side} base vs {k}: {v * 1000:.0f} mm" for k, v in d.items() if v < C["min_clearance_m"]]
+    pw = cfg["checks"]["support"]["mount_plate_m"][0]
+    gap = abs(setup["arms"]["left"]["base_xy"][0] - setup["arms"]["right"]["base_xy"][0]) - pw
+    out["plate_gap_m"] = round(gap, 4)
+    if gap < 0:
+        problems.append("mounting plates overlap")
+    return {"ok": not problems, "problems": problems, "clearance_m": out}
+
+
+def inter_arm_home_distance(setup: Dict[str, Any], chain=None) -> float:
+    """Minimum distance between the two arms' link-origin polylines (link_base .. link_tcp) with both at HOME. A
+    skeleton distance (no link radii): only a comparative indicator across gaps, not a collision check."""
+    from crossbot.experiments import xarm7_kin as K
+    c = chain or K.Chain(); q = [math.radians(v) for v in setup["home_joints_deg"]]
+    _, A = c.fk(q, K.base_T(setup, "left"), frames=True); _, Bp = c.fk(q, K.base_T(setup, "right"), frames=True)
+    return K.polyline_min_dist(A, Bp)
+
+
+def v1_screen_cfg(cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """The v1 spherical screen reused unchanged with the v2 config's constants."""
+    return {"screening": cfg["checks"]["reach_screen"], "roles": cfg["roles"]}
 
 
 # ------------------------------------------------------------------ geometry -----------------------------------------
