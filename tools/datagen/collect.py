@@ -1398,6 +1398,20 @@ def run_side_place(ep, o, goal, side, lidded=False):
     ep.holding[side] = _holding(o)
     ep.phase = "carry"; ep.tilt_guard.active = True
     r2 = carry_plan(side, ep.q(side).tolist(), {"pos": pre.tolist(), "quat": gq}, obs, osph, box, _upright(ep, side), _other_held(ep, side))
+    if not r2.get("success") and _fx("place_yaw_retry"):
+        # chain1 (opt-in): the placing yaw was chosen by the pre-move check with the ideal held model; from the measured
+        # state the carry at that yaw can be unplannable while other yaws plan (planner-only replay of chain10: -30/-60 deg
+        # fail, +30/+60/+90 deg plan with the same obstacles, held model and upright limit). Try the remaining yaws.
+        off0_ = tcp - np.asarray(T.body_pose(ep.obj_path)["pos"]); first_dd = chosen.get("dd", 0)
+        for dd_ in PLACE_YAW_OFFSETS:
+            if dd_ == first_dd:
+                continue
+            dy_ = math.radians(dd_); gq_ = W.side_grasp_candidates(o, cand["yaw"] + dy_, spread_deg=(0,), z_frac=0.5)[0]["quat"]
+            off_ = _rot_z(off0_, dy_); place_ = np.array([goal["xy"][0], goal["xy"][1], goal["z_base"] + 0.003 + PLACE_DZ]) + off_; pre_ = place_ + np.array([0, 0, 0.06])
+            r2 = carry_plan(side, ep.q(side).tolist(), {"pos": pre_.tolist(), "quat": gq_}, obs, osph, box, _upright(ep, side), _other_held(ep, side))
+            if r2.get("success"):
+                dyaw, gq, dt, off, place, pre = dy_, gq_, _tool_axis({"yaw": cand["yaw"] + dy_}), off_, place_, pre_
+                chosen["dd"] = dd_; chosen["yaw_retry_from"] = first_dd; break
     if not r2.get("success"):
         return {"ok": False, "failure": "plan carry: " + str(r2.get("status") or r2.get("error")), "arm": side}
     held_follow(ep, side, r2["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
@@ -1427,7 +1441,7 @@ def run_side_place(ep, o, goal, side, lidded=False):
     ep.phase = "settle"; ep.step(int(0.8 * PHYS_HZ))
     s = cfg["tasks"]["cup_place"]["success"]
     chk = success.placed(ep.track[-12:], goal["xy"], goal["z_base"], s["pos_tol_m"], s["upright_tol_deg"], s["stable_s"], ep.grip_closed[-12:], REC_HZ)
-    return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side, "retreat_planned": bool(r4.get("success")), "descend_fallback": bool(getattr(ep, "descend_fallback", False)),
+    return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side, "retreat_planned": bool(r4.get("success")), "descend_fallback": bool(getattr(ep, "descend_fallback", False)), "place_yaw_deg": chosen.get("dd", 0), "place_yaw_retry_from": chosen.get("yaw_retry_from"),
             "grasp_z_above_base_mm": round((cand["pos"][2] - o["pos"][2]) * 1000, 1)}
 
 
