@@ -83,7 +83,7 @@ Memory (current facts unless "current": false):
 $facts
 The goal is achieved only if its literal request is satisfied NOW according to the memory above. Successful actions alone are not proof:
 cite the fact ids ("fact" field) that show each part of the goal holds. If anything is missing or uncertain, answer done=false.
-Return STRICT JSON ONLY: {"done": true|false, "evidence": ["<fact id>", ...], "missing": "<what is not yet shown, or empty>"}
+Return STRICT JSON ONLY: {"done": true|false, "evidence": ["<fact id>", ...], "missing": "<one short sentence: what is not yet shown, or empty>"}
 """)
 
 REFERENCE_PROMPT = Template(r"""Write a short REFERENCE for robot "$robot" that is about to plan for the goal below. Use ONLY the memory facts given.

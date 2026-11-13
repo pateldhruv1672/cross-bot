@@ -37,7 +37,7 @@ CONDITIONS = {
 BASELINE = {"E7": "every_step", "E8": "facts"}
 # Pre-registered LLM settings (docs/strategies/plan_PREREG.md). Sent explicitly; never the server default.
 LLM_SETTINGS = {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "thinking": False, "max_tokens": 2048,
-                "max_tokens_by_kind": {"complete": 256, "reference": 512}}
+                "max_tokens_by_kind": {"complete": 512, "reference": 512}}
 MAX_STEPS = 12
 # Fixed planner rule text for ALL conditions (pre-registration amendment 1): e2e prompt v3 (cb562cd), not a compared variable.
 PROMPT_RULES = "e2e_v3"
