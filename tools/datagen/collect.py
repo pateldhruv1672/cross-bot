@@ -555,20 +555,35 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
     # cuRobo's goalset picks the grasp first and then fails if THAT grasp's approach pose is unreachable, so try the
     # candidates one at a time (closest to the requested axis first)
     r = None; why = "no candidate"
+    # chain1 (opt-in knob FIX["approach_plans"], default 1 = previous behaviour): cuRobo sometimes returns an approach on a far
+    # IK branch (base/elbow swing of 150-300 deg) that sweeps the arm through the cup or cannot be tracked. Plan the same
+    # grasp several times and keep the plan with the least joint travel; collision checks and gates are the planner's own.
+    n_try = max(1, int(_fx("approach_plans", 1))); ok_sum = float(_fx("approach_ok_sum_deg", 450.0)); tries = []
     for k, gk in enumerate(g):
-        r = pl.plan_grasp(side=side, q_start=ep.q(side).tolist(), grasps=[gk], obstacles=obs_grasp, other_spheres=osph, approach=approach, lift=lift, lift_axis="x", lift_sign=1.0)   # tool +x is up
-        if not r.get("success"):
-            why = "plan side grasp: " + str(r.get("status") or r.get("error")); continue
-        if accept is not None:
-            ok, why = accept(r, gk)
-            if not ok:
-                r = {"success": False}; continue
-        r["goal_index"] = k; break
+        best = None
+        for t_ in range(n_try):
+            r = pl.plan_grasp(side=side, q_start=ep.q(side).tolist(), grasps=[gk], obstacles=obs_grasp, other_spheres=osph, approach=approach, lift=lift, lift_axis="x", lift_sign=1.0)   # tool +x is up
+            if not r.get("success"):
+                why = "plan side grasp: " + str(r.get("status") or r.get("error")); continue
+            if accept is not None:
+                ok, why = accept(r, gk)
+                if not ok:
+                    continue
+            qa = np.asarray(r["approach"]["q"], float)[:, :7]; exc = np.degrees(np.abs(qa - qa[0]).max(0)); s_ = float(exc.sum())
+            tries.append({"cand": k, "sum_deg": round(s_, 0), "max_deg": round(float(exc.max()), 0)})
+            if best is None or s_ < best[0]:
+                best = (s_, r)
+            if n_try == 1 or s_ <= ok_sum:
+                break
+        if best is not None:
+            r = best[1]; r["goal_index"] = k; break
+        r = {"success": False}
+    ep.approach_tries = tries
     if not r or not r.get("success"):
         return None, why
     ep.phase = "approach"; ep.follow(side, r["approach"], C.GRIPPER_OPEN)
     ep.phase = "insert"; ep.follow(side, r["grasp"], C.GRIPPER_OPEN)
-    gd = {"fix": dict(FIX), "cup_in_tool_before_close_mm": _cup_in_tool(ep, side)}
+    gd = {"fix": dict(FIX), "approach_plans": list(getattr(ep, "approach_tries", [])), "cup_in_tool_before_close_mm": _cup_in_tool(ep, side)}
     ep.phase = "close"; ep.grip(side, C.GRIPPER_CLOSED, _fx("close_s", 1.0), squeeze=_fx("grip_squeeze", 0.06))
     gd["finger_after_ramp_rad"] = _finger(ep, side)
     if _fx("grip_until_settled"):
