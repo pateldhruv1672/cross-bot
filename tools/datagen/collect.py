@@ -1405,8 +1405,16 @@ def run_side_place(ep, o, goal, side, lidded=False):
     box_d = dict(box_now, support=sup, contact=con) if sup else dict(box_now)
     r3 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": place.tolist(), "quat": gq}], obstacles=obs, other_spheres=osph, attach=box_d,
                            upright=_upright(ep, side), other_held=_other_held(ep, side))
+    descend_fallback = False
+    if not r3.get("success") and _fx("descend_fallback"):
+        # chain1 (opt-in): the straight 54 mm descend onto the tray found no trajectory from the measured state (chain7/8,
+        # also on retry) while a collision-checked free-space plan to the SAME place pose with the SAME held model, support
+        # and obstacles succeeds (planner-only replay). Use that plan (same gates, same upright limit) instead.
+        r3 = carry_plan(side, ep.q(side).tolist(), {"pos": place.tolist(), "quat": gq}, obs, osph, box_d, _upright(ep, side), _other_held(ep, side))
+        descend_fallback = True
+    ep.descend_fallback = descend_fallback
     if not r3.get("success"):
-        return {"ok": False, "failure": "plan descend: " + str(r3.get("status") or r3.get("error")), "arm": side}
+        return {"ok": False, "failure": "plan descend: " + str(r3.get("status") or r3.get("error")), "arm": side, "descend_fallback_tried": descend_fallback}
     held_follow(ep, side, r3["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
     ep.phase = "release"; ep.tilt_guard.active = False; ep.holding[side] = None; ep.grip(side, C.GRIPPER_OPEN, 0.6)
     tcp, _ = _tcp(ep, side)
@@ -1415,7 +1423,7 @@ def run_side_place(ep, o, goal, side, lidded=False):
     ep.phase = "settle"; ep.step(int(0.8 * PHYS_HZ))
     s = cfg["tasks"]["cup_place"]["success"]
     chk = success.placed(ep.track[-12:], goal["xy"], goal["z_base"], s["pos_tol_m"], s["upright_tol_deg"], s["stable_s"], ep.grip_closed[-12:], REC_HZ)
-    return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side, "retreat_planned": bool(r4.get("success")),
+    return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side, "retreat_planned": bool(r4.get("success")), "descend_fallback": bool(getattr(ep, "descend_fallback", False)),
             "grasp_z_above_base_mm": round((cand["pos"][2] - o["pos"][2]) * 1000, 1)}
 
 
