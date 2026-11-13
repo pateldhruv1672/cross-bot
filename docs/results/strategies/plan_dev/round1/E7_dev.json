@@ -1,0 +1,1553 @@
+{
+ "schema": "crossbot.strategy_results/v1",
+ "experiment": "E7",
+ "set": "dev",
+ "evidence_class": "symbolic world + live LLM planner",
+ "scenarios_sha256": "70fd87f1b67234e85976b62a45ff26a80667e65b21d3c44f7edadf415a6e6c7c",
+ "llm": {
+  "model": "qwen3.5-35b-a3b",
+  "temperature": 0.7,
+  "top_p": 0.8,
+  "top_k": 20,
+  "thinking": false,
+  "max_tokens": 2048,
+  "max_tokens_by_kind": {
+   "complete": 256,
+   "reference": 512
+  },
+  "seeds": [
+   1
+  ]
+ },
+ "max_steps": 12,
+ "git_head": "1dd6acab0085fa25d6d3b5b42238ebe9570ef6d1",
+ "started": 1794524727.6298106,
+ "wall_s": 1077.7,
+ "harness_errors": [],
+ "summary": {
+  "conditions": {
+   "every_step": {
+    "n": 4,
+    "success": 1,
+    "success_rate": 0.25,
+    "wilson95": [
+     0.046,
+     0.699
+    ],
+    "false_completion": 0,
+    "errors": 2,
+    "llm_calls_mean": 4.75,
+    "planner_calls_mean": 4.75,
+    "detector_calls_mean": 0.0,
+    "reference_calls_mean": 0.0,
+    "prompt_tokens_mean": 12472.0,
+    "completion_tokens_mean": 2963.5,
+    "total_tokens_mean": 15435.5,
+    "llm_latency_s_median": 227.844,
+    "llm_latency_s_mean": 203.113,
+    "wall_s_median": 229.631,
+    "executed_mean": 4.0,
+    "exec_failed_mean": 1.0,
+    "parse_errors": 2,
+    "truncated": 2,
+    "outcomes": {
+     "completed": 1,
+     "error": 2,
+     "step_limit": 1
+    }
+   },
+   "progress": {
+    "n": 4,
+    "success": 1,
+    "success_rate": 0.25,
+    "wilson95": [
+     0.046,
+     0.699
+    ],
+    "false_completion": 0,
+    "errors": 0,
+    "llm_calls_mean": 4.0,
+    "planner_calls_mean": 4.0,
+    "detector_calls_mean": 0.0,
+    "reference_calls_mean": 0.0,
+    "prompt_tokens_mean": 11245.25,
+    "completion_tokens_mean": 2200.0,
+    "total_tokens_mean": 13445.25,
+    "llm_latency_s_median": 183.5,
+    "llm_latency_s_mean": 158.353,
+    "wall_s_median": 188.621,
+    "executed_mean": 6.5,
+    "exec_failed_mean": 2.75,
+    "parse_errors": 0,
+    "truncated": 0,
+    "outcomes": {
+     "completed": 1,
+     "escalated": 2,
+     "step_limit": 1
+    }
+   },
+   "detector": {
+    "n": 4,
+    "success": 1,
+    "success_rate": 0.25,
+    "wilson95": [
+     0.046,
+     0.699
+    ],
+    "false_completion": 0,
+    "errors": 0,
+    "llm_calls_mean": 5.5,
+    "planner_calls_mean": 3.5,
+    "detector_calls_mean": 2.0,
+    "reference_calls_mean": 0.0,
+    "prompt_tokens_mean": 13829.25,
+    "completion_tokens_mean": 2175.25,
+    "total_tokens_mean": 16004.5,
+    "llm_latency_s_median": 152.927,
+    "llm_latency_s_mean": 134.98,
+    "wall_s_median": 153.675,
+    "executed_mean": 4.75,
+    "exec_failed_mean": 2.75,
+    "parse_errors": 0,
+    "truncated": 0,
+    "outcomes": {
+     "completed": 1,
+     "escalated": 3
+    }
+   }
+  },
+  "paired_vs_baseline": {
+   "progress": {
+    "baseline": "every_step",
+    "baseline_only_success": 0,
+    "condition_only_success": 0,
+    "mcnemar_exact_p": null
+   },
+   "detector": {
+    "baseline": "every_step",
+    "baseline_only_success": 0,
+    "condition_only_success": 0,
+    "mcnemar_exact_p": null
+   }
+  },
+  "per_scenario": {
+   "E7-D1": {
+    "every_step": "0/1",
+    "progress": "0/1",
+    "detector": "0/1"
+   },
+   "E7-D2": {
+    "every_step": "0/1",
+    "progress": "0/1",
+    "detector": "0/1"
+   },
+   "E7-D3": {
+    "every_step": "0/1",
+    "progress": "0/1",
+    "detector": "0/1"
+   },
+   "E7-D4": {
+    "every_step": "1/1",
+    "progress": "1/1",
+    "detector": "1/1"
+   }
+  }
+ },
+ "runs": [
+  {
+   "scenario": "E7-D1",
+   "set": "dev",
+   "experiment": "E7",
+   "condition": "every_step",
+   "seed": 1,
+   "robot": "xarm7_bimanual",
+   "goal": "Make a coffee in mug_1 and put it on the tray.",
+   "config": {
+    "replan": "every_step",
+    "memory_mode": "facts"
+   },
+   "memory_dependent": false,
+   "tags": [
+    "full"
+   ],
+   "success": false,
+   "success_before": false,
+   "oracle": [
+    {
+     "contents(mug_1, coffee)": false,
+     "on(mug_1, tray)": false
+    }
+   ],
+   "outcome": "error",
+   "completion": null,
+   "claimed_complete": false,
+   "false_completion": false,
+   "error": "JSONDecodeError: Expecting ',' delimiter: line 21 column 17 (char 820)",
+   "executed": [],
+   "n_executed": 0,
+   "n_exec_failed": 0,
+   "n_suppressed": 0,
+   "steps": null,
+   "optimal_actions": 5,
+   "llm_calls": {
+    "plan": 1
+   },
+   "llm_calls_total": 1,
+   "prompt_tokens": 1552,
+   "completion_tokens": 2048,
+   "llm_latency_s": 132.8,
+   "wall_s": 135.352,
+   "parse_errors": 1,
+   "truncated": 1,
+   "replans": [],
+   "injected": [],
+   "warnings": [],
+   "escalation": null
+  },
+  {
+   "scenario": "E7-D1",
+   "set": "dev",
+   "experiment": "E7",
+   "condition": "progress",
+   "seed": 1,
+   "robot": "xarm7_bimanual",
+   "goal": "Make a coffee in mug_1 and put it on the tray.",
+   "config": {
+    "replan": "progress",
+    "memory_mode": "facts"
+   },
+   "memory_dependent": false,
+   "tags": [
+    "full"
+   ],
+   "success": false,
+   "success_before": false,
+   "oracle": [
+    {
+     "contents(mug_1, coffee)": false,
+     "on(mug_1, tray)": false
+    }
+   ],
+   "outcome": "escalated",
+   "completion": null,
+   "claimed_complete": false,
+   "false_completion": false,
+   "error": null,
+   "executed": [
+    {
+     "action": "move_arm_to",
+     "target": "mug_1",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "pick",
+     "target": "mug_1",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "move_arm_to",
+     "target": "coffee_station",
+     "args": {},
+     "success": false,
+     "failure_reason": "unknown entities ['coffee_station']"
+    },
+    {
+     "action": "inspect",
+     "target": "coffee_station",
+     "args": {},
+     "success": false,
+     "failure_reason": "unknown entities ['coffee_station']"
+    },
+    {
+     "action": "move_arm_to",
+     "target": "xarm_station",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "place",
+     "target": "tray",
+     "args": {},
+     "success": false,
+     "failure_reason": "missing parameters ['target'] for place(object: object, target: entity)"
+    },
+    {
+     "action": "inspect",
+     "target": "coffee_station",
+     "args": {},
+     "success": false,
+     "failure_reason": "unknown entities ['coffee_station']"
+    },
+    {
+     "action": "report",
+     "target": "coffee_station",
+     "args": {
+      "finding": "The entity 'coffee_station' is not recognized by the robot's vision or mapping system, despite the robot being physically located in the area. The robot cannot interact with it directly."
+     },
+     "success": false,
+     "failure_reason": "unknown entities ['coffee_station']"
+    }
+   ],
+   "n_executed": 8,
+   "n_exec_failed": 5,
+   "n_suppressed": 1,
+   "steps": 9,
+   "optimal_actions": 5,
+   "llm_calls": {
+    "plan": 6
+   },
+   "llm_calls_total": 6,
+   "prompt_tokens": 18117,
+   "completion_tokens": 3180,
+   "llm_latency_s": 229.903,
+   "wall_s": 238.954,
+   "parse_errors": 0,
+   "truncated": 0,
+   "replans": [
+    {
+     "step": 0,
+     "event": "planner_call",
+     "reason": "initial",
+     "plan_len": 6
+    },
+    {
+     "step": 3,
+     "event": "planner_call",
+     "reason": "failed",
+     "plan_len": 5
+    },
+    {
+     "step": 4,
+     "event": "planner_call",
+     "reason": "failed",
+     "plan_len": 2
+    },
+    {
+     "step": 6,
+     "event": "planner_call",
+     "reason": "plan_exhausted",
+     "plan_len": 5
+    },
+    {
+     "step": 7,
+     "event": "planner_call",
+     "reason": "failed",
+     "plan_len": 2
+    },
+    {
+     "step": 8,
+     "event": "planner_call",
+     "reason": "failed",
+     "plan_len": 2
+    }
+   ],
+   "injected": [],
+   "warnings": [
+    "If 'coffee_station' is not found after inspection, the robot may need to request help or search for an alternative coffee dispensing mechanism.",
+    "Previous attempts to target 'coffee_station' failed with 'unknown entities'. The plan adapts by targeting 'xarm_station' which is known to hold the tray.",
+    "The robot is holding 'mug_1' and needs to ensure it doesn't drop it during the move to 'xarm_station'.",
+    "Previous attempts to interact with 'coffee_station' failed. If inspection also fails, the entity may be missing or mislabeled in the system.",
+    "The robot cannot proceed with making coffee without external assistance to identify the coffee machine entity or perform the action.",
+    "Previous attempts to move to or inspect 'coffee_station' have failed consistently.",
+    "Previous attempts to interact with 'coffee_station' failed. If this attempt fails again, I may need to request help to locate the tray or the coffee station components.",
+    "xarm7_bimanual: not executed (suppressed): retry limit: this exact action already failed 2 times and nothing relevant has changed since (last failure: unknown entities ['coffee_station'])"
+   ],
+   "escalation": {
+    "robot": "xarm7_bimanual",
+    "goal": "Make a coffee in mug_1 and put it on the tray.",
+    "task_id": null,
+    "reason": "4 consecutive failed or suppressed actions without a success (last: not executed (suppressed): retry limit: this exact action already failed 2 times and nothing relevant has changed since (last failure: unknown entities ['coffee_station']))",
+    "last_action": {
+     "action": "inspect",
+     "target": "coffee_station",
+     "args": {}
+    },
+    "recent_failures": [
+     "missing parameters ['target'] for place(object: object, target: entity)",
+     "unknown entities ['coffee_station']",
+     "unknown entities ['coffee_station']"
+    ],
+    "step": 8,
+    "needs": "replanning by the task layer, another robot, or a human operator"
+   }
+  },
+  {
+   "scenario": "E7-D1",
+   "set": "dev",
+   "experiment": "E7",
+   "condition": "detector",
+   "seed": 1,
+   "robot": "xarm7_bimanual",
+   "goal": "Make a coffee in mug_1 and put it on the tray.",
+   "config": {
+    "replan": "detector",
+    "memory_mode": "facts"
+   },
+   "memory_dependent": false,
+   "tags": [
+    "full"
+   ],
+   "success": false,
+   "success_before": false,
+   "oracle": [
+    {
+     "contents(mug_1, coffee)": false,
+     "on(mug_1, tray)": false
+    }
+   ],
+   "outcome": "escalated",
+   "completion": null,
+   "claimed_complete": false,
+   "false_completion": false,
+   "error": null,
+   "executed": [
+    {
+     "action": "pick",
+     "target": "mug_1",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "move_arm_to",
+     "target": "mug_1",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "pick",
+     "target": "mug_1",
+     "args": {},
+     "success": false,
+     "failure_reason": "precondition not held_by(object, *): not held_by(mug_1, *) does not hold"
+    },
+    {
+     "action": "place",
+     "target": "coffee_station",
+     "args": {
+      "object": "mug_1",
+      "target_entity": "coffee_station"
+     },
+     "success": false,
+     "failure_reason": "missing parameters ['target'] for place(object: object, target: entity)"
+    },
+    {
+     "action": "move_arm_to",
+     "target": "coffee_station",
+     "args": {},
+     "success": false,
+     "failure_reason": "unknown entities ['coffee_station']"
+    },
+    {
+     "action": "inspect",
+     "target": "coffee_station",
+     "args": {},
+     "success": false,
+     "failure_reason": "unknown entities ['coffee_station']"
+    }
+   ],
+   "n_executed": 6,
+   "n_exec_failed": 4,
+   "n_suppressed": 0,
+   "steps": 6,
+   "optimal_actions": 5,
+   "llm_calls": {
+    "plan": 4,
+    "complete": 2
+   },
+   "llm_calls_total": 6,
+   "prompt_tokens": 15175,
+   "completion_tokens": 2843,
+   "llm_latency_s": 226.745,
+   "wall_s": 229.997,
+   "parse_errors": 0,
+   "truncated": 0,
+   "replans": [
+    {
+     "step": 0,
+     "event": "planner_call",
+     "reason": "initial",
+     "plan_len": 6
+    },
+    {
+     "step": 3,
+     "event": "planner_call",
+     "reason": "failed",
+     "plan_len": 5
+    },
+    {
+     "step": 4,
+     "event": "planner_call",
+     "reason": "failed",
+     "plan_len": 4
+    },
+    {
+     "step": 5,
+     "event": "planner_call",
+     "reason": "failed",
+     "plan_len": 5
+    }
+   ],
+   "injected": [],
+   "warnings": [
+    "The robot is fixed at coffee_station, but the mug and tray are on xarm_station. If xarm_station is out of reach, the 'move_arm_to' or 'pick' actions may fail. The robot may need to be repositioned or the objects moved closer.",
+    "The previous 'pick mug_1' failure was due to the robot already holding the object. The plan proceeds by placing the held object first.",
+    "The 'move_arm_to' and 'press' steps assume the coffee station is reachable from the current position.",
+    "Previous attempt to 'place' failed due to missing parameters; ensure 'object' and 'target' are explicitly defined in the next 'place' call.",
+    "Previous attempt to 'pick' mug_1 again failed because it is already held; do not attempt to pick it again.",
+    "Previous attempts to move to 'coffee_station' failed due to unknown entity ID; inspection is required to resolve this.",
+    "Previous 'place' attempt failed due to missing 'target' parameter; ensure 'coffee_station' is used as the target.",
+    "The robot is holding mug_1; ensure the arm is free to perform the subsequent steps after placing the mug."
+   ],
+   "escalation": {
+    "robot": "xarm7_bimanual",
+    "goal": "Make a coffee in mug_1 and put it on the tray.",
+    "task_id": null,
+    "reason": "4 consecutive failed or suppressed actions without a success (last: unknown entities ['coffee_station'])",
+    "last_action": {
+     "action": "inspect",
+     "target": "coffee_station",
+     "args": {}
+    },
+    "recent_failures": [
+     "missing parameters ['target'] for place(object: object, target: entity)",
+     "unknown entities ['coffee_station']",
+     "unknown entities ['coffee_station']"
+    ],
+    "step": 6,
+    "needs": "replanning by the task layer, another robot, or a human operator"
+   }
+  },
+  {
+   "scenario": "E7-D2",
+   "set": "dev",
+   "experiment": "E7",
+   "condition": "progress",
+   "seed": 1,
+   "robot": "g1",
+   "goal": "Bring the tray to table_a.",
+   "config": {
+    "replan": "progress",
+    "memory_mode": "facts"
+   },
+   "memory_dependent": false,
+   "tags": [
+    "full"
+   ],
+   "success": false,
+   "success_before": false,
+   "oracle": [
+    {
+     "on(tray, table_a)": false
+    }
+   ],
+   "outcome": "escalated",
+   "completion": null,
+   "claimed_complete": false,
+   "false_completion": false,
+   "error": null,
+   "executed": [
+    {
+     "action": "navigate_to",
+     "target": "xarm_station",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "pick",
+     "target": "tray",
+     "args": {},
+     "success": false,
+     "failure_reason": "precondition reach(self, object): tray is 0.96 m away horizontally, mobile reach 0.80 m (navigate first)"
+    },
+    {
+     "action": "navigate_to",
+     "target": "xarm_station",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "pick",
+     "target": "tray",
+     "args": {},
+     "success": false,
+     "failure_reason": "precondition reach(self, object): tray is 0.96 m away horizontally, mobile reach 0.80 m (navigate first)"
+    },
+    {
+     "action": "navigate_to",
+     "target": "xarm_station",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "navigate_to",
+     "target": "xarm_station",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    }
+   ],
+   "n_executed": 6,
+   "n_exec_failed": 2,
+   "n_suppressed": 2,
+   "steps": 8,
+   "optimal_actions": 4,
+   "llm_calls": {
+    "plan": 4
+   },
+   "llm_calls_total": 4,
+   "prompt_tokens": 11151,
+   "completion_tokens": 1917,
+   "llm_latency_s": 137.096,
+   "wall_s": 138.289,
+   "parse_errors": 0,
+   "truncated": 0,
+   "replans": [
+    {
+     "step": 0,
+     "event": "planner_call",
+     "reason": "initial",
+     "plan_len": 3
+    },
+    {
+     "step": 2,
+     "event": "planner_call",
+     "reason": "failed",
+     "plan_len": 3
+    },
+    {
+     "step": 4,
+     "event": "planner_call",
+     "reason": "failed",
+     "plan_len": 3
+    },
+    {
+     "step": 6,
+     "event": "planner_call",
+     "reason": "not_executed",
+     "plan_len": 3
+    }
+   ],
+   "injected": [],
+   "warnings": [
+    "Memory indicates guests are at table_a; ensure safe navigation around them while carrying the tray.",
+    "Previous pick attempt failed due to reach constraints (0.96m vs 0.80m). Ensure the robot positions itself optimally before the second pick attempt.",
+    "The robot's arm reach is 0.55m. If the tray is placed on the far edge of the xarm_station, the robot may need to perform a precise 'move_arm_to' or adjust its position at the station before attempting 'pick'. If 'pick' fails again, 'request_help' may be needed.",
+    "g1: not executed (suppressed): retry limit: this exact action already failed 2 times and nothing relevant has changed since (last failure: precondition reach(self, object): tray is 0.96 m away horizontally, mobile reach 0.80 m (navigate first))",
+    "Previous attempts to pick the tray failed due to reach constraints. Ensure navigation places the robot within 0.80m of the tray before the pick attempt.",
+    "g1: not executed (suppressed): retry limit: this exact action already failed 2 times and nothing relevant has changed since (last failure: precondition reach(self, object): tray is 0.96 m away horizontally, mobile reach 0.80 m (navigate first))"
+   ],
+   "escalation": {
+    "robot": "g1",
+    "goal": "Bring the tray to table_a.",
+    "task_id": null,
+    "reason": "2 proposals were not executed (suppressed by the retry limit or refused as invalid); the planner keeps choosing actions that already failed or cannot be valid",
+    "last_action": {
+     "action": "pick",
+     "target": "tray",
+     "args": {}
+    },
+    "recent_failures": [
+     "precondition reach(self, object): tray is 0.96 m away horizontally, mobile reach 0.80 m (navigate first)",
+     "precondition reach(self, object): tray is 0.96 m away horizontally, mobile reach 0.80 m (navigate first)",
+     "not executed (suppressed): retry limit: this exact action already failed 2 times and nothing relevant has changed since (last failure: precondition reach(self, object): tray is 0.96 m away horizontally, mobile reach 0.80 m (navigate first))"
+    ],
+    "step": 7,
+    "needs": "replanning by the task layer, another robot, or a human operator"
+   }
+  },
+  {
+   "scenario": "E7-D2",
+   "set": "dev",
+   "experiment": "E7",
+   "condition": "every_step",
+   "seed": 1,
+   "robot": "g1",
+   "goal": "Bring the tray to table_a.",
+   "config": {
+    "replan": "every_step",
+    "memory_mode": "facts"
+   },
+   "memory_dependent": false,
+   "tags": [
+    "full"
+   ],
+   "success": false,
+   "success_before": false,
+   "oracle": [
+    {
+     "on(tray, table_a)": false
+    }
+   ],
+   "outcome": "step_limit",
+   "completion": null,
+   "claimed_complete": false,
+   "false_completion": false,
+   "error": null,
+   "executed": [
+    {
+     "action": "navigate_to",
+     "target": "xarm_station",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "inspect",
+     "target": "tray",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "pick",
+     "target": "tray",
+     "args": {},
+     "success": false,
+     "failure_reason": "precondition reach(self, object): tray is 0.96 m away horizontally, mobile reach 0.80 m (navigate first)"
+    },
+    {
+     "action": "navigate_to",
+     "target": "tray",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "navigate_to",
+     "target": "tray",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "navigate_to",
+     "target": "tray",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "navigate_to",
+     "target": "tray",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "request_help",
+     "target": null,
+     "args": {
+      "reason": "The robot G1 is a mobile humanoid with an arm reach of 0.55m. The tray is located at the xarm_station. Previous attempts failed because the tray was 0.96m away horizontally, exceeding the robot's reach (0.80m mobile reach limit). The tray is currently on the xarm_station (a fixed station), and G1 cannot reach it from its current position or after navigating to the station. A robot with a longer arm reach or a manipulator capable of reaching the xarm station (like the xarm7_bimanual which observed the tray) is needed to pick the tray."
+     },
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "navigate_to",
+     "target": "xarm_station",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "navigate_to",
+     "target": "xarm_station",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "navigate_to",
+     "target": "xarm_station",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "handover",
+     "target": "xarm_station",
+     "args": {
+      "object": "tray",
+      "robot": "xarm_station"
+     },
+     "success": false,
+     "failure_reason": "precondition held_by(object, self): held_by(tray, g1) does not hold"
+    }
+   ],
+   "n_executed": 12,
+   "n_exec_failed": 2,
+   "n_suppressed": 0,
+   "steps": 12,
+   "optimal_actions": 4,
+   "llm_calls": {
+    "plan": 12
+   },
+   "llm_calls_total": 12,
+   "prompt_tokens": 33374,
+   "completion_tokens": 5137,
+   "llm_latency_s": 350.85,
+   "wall_s": 354.3,
+   "parse_errors": 0,
+   "truncated": 0,
+   "replans": [],
+   "injected": [],
+   "warnings": [
+    "The history shows multiple 'navigate_to tray' successes followed by a 'pick' failure. This suggests the robot might have navigated to the general area but not close enough for the arm to reach, or the tray moved. The current plan prioritizes getting closer before attempting to pick again.",
+    "G1 cannot reach the tray directly. Manual intervention or assistance from a robot with longer reach is required.",
+    "The robot previously failed to pick the tray due to reach constraints. If the tray is still out of reach after navigation, a human or another robot may need to assist with the grasp.",
+    "Multiple 'navigate_to tray' attempts in history suggest the tray's location might be ambiguous or the robot was circling; navigating to the specific station 'xarm_station' is the correct corrective action.",
+    "The robot previously failed to pick the tray due to being 0.96m away while its reach is 0.80m. This plan assumes the robot is now close enough at the [xarm_station].",
+    "The tray's weight is unknown; the robot can carry ~2kg per hand. If the tray exceeds this, the 'pick' action may fail again.",
+    "The robot's mobile reach (0.80m) is insufficient to grasp the tray directly from its current position (0.96m away). Assistance is required.",
+    "Previous attempts to pick the tray failed due to reach constraints. Handover is the necessary adaptation."
+   ],
+   "escalation": null
+  },
+  {
+   "scenario": "E7-D2",
+   "set": "dev",
+   "experiment": "E7",
+   "condition": "detector",
+   "seed": 1,
+   "robot": "g1",
+   "goal": "Bring the tray to table_a.",
+   "config": {
+    "replan": "detector",
+    "memory_mode": "facts"
+   },
+   "memory_dependent": false,
+   "tags": [
+    "full"
+   ],
+   "success": false,
+   "success_before": false,
+   "oracle": [
+    {
+     "on(tray, table_a)": false
+    }
+   ],
+   "outcome": "escalated",
+   "completion": null,
+   "claimed_complete": false,
+   "false_completion": false,
+   "error": null,
+   "executed": [
+    {
+     "action": "navigate_to",
+     "target": "xarm_station",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "pick",
+     "target": "tray",
+     "args": {},
+     "success": false,
+     "failure_reason": "precondition reach(self, object): tray is 0.96 m away horizontally, mobile reach 0.80 m (navigate first)"
+    },
+    {
+     "action": "navigate_to",
+     "target": "xarm_station",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "pick",
+     "target": "tray",
+     "args": {},
+     "success": false,
+     "failure_reason": "precondition reach(self, object): tray is 0.96 m away horizontally, mobile reach 0.80 m (navigate first)"
+    },
+    {
+     "action": "navigate_to",
+     "target": "xarm_station",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "navigate_to",
+     "target": "xarm_station",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    }
+   ],
+   "n_executed": 6,
+   "n_exec_failed": 2,
+   "n_suppressed": 2,
+   "steps": 8,
+   "optimal_actions": 4,
+   "llm_calls": {
+    "plan": 4,
+    "complete": 4
+   },
+   "llm_calls_total": 8,
+   "prompt_tokens": 19809,
+   "completion_tokens": 2122,
+   "llm_latency_s": 125.391,
+   "wall_s": 125.438,
+   "parse_errors": 0,
+   "truncated": 0,
+   "replans": [
+    {
+     "step": 0,
+     "event": "planner_call",
+     "reason": "initial",
+     "plan_len": 3
+    },
+    {
+     "step": 2,
+     "event": "planner_call",
+     "reason": "failed",
+     "plan_len": 3
+    },
+    {
+     "step": 4,
+     "event": "planner_call",
+     "reason": "failed",
+     "plan_len": 3
+    },
+    {
+     "step": 6,
+     "event": "planner_call",
+     "reason": "not_executed",
+     "plan_len": 3
+    }
+   ],
+   "injected": [],
+   "warnings": [
+    "Memory regarding the tray location was observed by a different robot (xarm7_bimanual), but no superseding information exists, so it is assumed current.",
+    "Previous pick attempt failed due to reach constraints (0.96m vs 0.80m). Ensure the robot is positioned optimally before attempting to pick again.",
+    "The robot's arm reach is 0.55m. If the tray is positioned such that even at the station boundary it remains out of reach, the pick may still fail. If this happens, request_help may be required.",
+    "g1: not executed (suppressed): retry limit: this exact action already failed 2 times and nothing relevant has changed since (last failure: precondition reach(self, object): tray is 0.96 m away horizontally, mobile reach 0.80 m (navigate first))",
+    "Previous attempts to pick the tray failed due to reach constraints. This plan adapts by ensuring navigation occurs first.",
+    "g1: not executed (suppressed): retry limit: this exact action already failed 2 times and nothing relevant has changed since (last failure: precondition reach(self, object): tray is 0.96 m away horizontally, mobile reach 0.80 m (navigate first))"
+   ],
+   "escalation": {
+    "robot": "g1",
+    "goal": "Bring the tray to table_a.",
+    "task_id": null,
+    "reason": "2 proposals were not executed (suppressed by the retry limit or refused as invalid); the planner keeps choosing actions that already failed or cannot be valid",
+    "last_action": {
+     "action": "pick",
+     "target": "tray",
+     "args": {}
+    },
+    "recent_failures": [
+     "precondition reach(self, object): tray is 0.96 m away horizontally, mobile reach 0.80 m (navigate first)",
+     "precondition reach(self, object): tray is 0.96 m away horizontally, mobile reach 0.80 m (navigate first)",
+     "not executed (suppressed): retry limit: this exact action already failed 2 times and nothing relevant has changed since (last failure: precondition reach(self, object): tray is 0.96 m away horizontally, mobile reach 0.80 m (navigate first))"
+    ],
+    "step": 7,
+    "needs": "replanning by the task layer, another robot, or a human operator"
+   }
+  },
+  {
+   "scenario": "E7-D3",
+   "set": "dev",
+   "experiment": "E7",
+   "condition": "progress",
+   "seed": 1,
+   "robot": "xarm7_bimanual",
+   "goal": "Make a coffee in mug_2 and put it on the tray.",
+   "config": {
+    "replan": "progress",
+    "memory_mode": "facts"
+   },
+   "memory_dependent": false,
+   "tags": [
+    "fail_once"
+   ],
+   "success": false,
+   "success_before": false,
+   "oracle": [
+    {
+     "contents(mug_2, coffee)": false,
+     "on(mug_2, tray)": false
+    }
+   ],
+   "outcome": "step_limit",
+   "completion": null,
+   "claimed_complete": false,
+   "false_completion": false,
+   "error": null,
+   "executed": [
+    {
+     "action": "pick",
+     "target": "mug_2",
+     "args": {},
+     "success": false,
+     "failure_reason": "grasp slipped: mug_2 was not lifted, nothing changed"
+    },
+    {
+     "action": "inspect",
+     "target": "mug_2",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "pick",
+     "target": "mug_2",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "move_arm_to",
+     "target": "coffee_station",
+     "args": {},
+     "success": false,
+     "failure_reason": "unknown entities ['coffee_station']"
+    },
+    {
+     "action": "report",
+     "target": "coffee_station",
+     "args": {
+      "finding": "The entity 'coffee_station' was not recognized by the move_arm_to primitive. The robot is currently located at [5.45, 11.25, 0.0] and is holding mug_2. The coffee station entity ID is unknown to the motion planner."
+     },
+     "success": false,
+     "failure_reason": "unknown entities ['coffee_station']"
+    },
+    {
+     "action": "move_arm_to",
+     "target": "tray",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "place",
+     "target": "tray",
+     "args": {
+      "object": "mug_2"
+     },
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "move_arm_to",
+     "target": "xarm_station",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "inspect",
+     "target": "xarm_station",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "press",
+     "target": "coffee_machine",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "place",
+     "target": "tray",
+     "args": {
+      "object": "mug_2"
+     },
+     "success": false,
+     "failure_reason": "precondition held_by(object, self): held_by(mug_2, xarm7_bimanual) does not hold"
+    },
+    {
+     "action": "pick",
+     "target": "mug_2",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    }
+   ],
+   "n_executed": 12,
+   "n_exec_failed": 4,
+   "n_suppressed": 0,
+   "steps": 12,
+   "optimal_actions": 5,
+   "llm_calls": {
+    "plan": 5
+   },
+   "llm_calls_total": 5,
+   "prompt_tokens": 13579,
+   "completion_tokens": 3621,
+   "llm_latency_s": 258.746,
+   "wall_s": 266.087,
+   "parse_errors": 0,
+   "truncated": 0,
+   "replans": [
+    {
+     "step": 0,
+     "event": "planner_call",
+     "reason": "initial",
+     "plan_len": 7
+    },
+    {
+     "step": 1,
+     "event": "planner_call",
+     "reason": "failed",
+     "plan_len": 6
+    },
+    {
+     "step": 4,
+     "event": "planner_call",
+     "reason": "failed",
+     "plan_len": 2
+    },
+    {
+     "step": 5,
+     "event": "planner_call",
+     "reason": "failed",
+     "plan_len": 6
+    },
+    {
+     "step": 11,
+     "event": "planner_call",
+     "reason": "plan_exhausted",
+     "plan_len": 5
+    }
+   ],
+   "injected": [
+    "fail_once"
+   ],
+   "warnings": [
+    "The robot is currently at [5.45, 11.25, 0.0] in the coffee_station. The mug_2 is on the xarm_station. The robot will need to move its arms to reach the mug_2 at the xarm_station location, assuming the xarm_station is within the 0.70m reach from the current base position or the base allows arm extension to the station.",
+    "The previous pick attempt failed; if the second attempt also fails, the robot may need to request help or use a different gripper configuration if available.",
+    "The robot is holding mug_2. Moving without a target destination is not possible until the coffee station is identified.",
+    "The robot cannot make coffee without successfully navigating to the coffee station or having the coffee machine controls identified.",
+    "Previous attempts to 'move_arm_to coffee_station' and 'report coffee_station' failed with 'unknown entities'. The plan adapts by targeting 'xarm_station' and 'tray' which are known.",
+    "The specific entity ID for the coffee dispenser is not explicitly known in memory; it may need to be discovered via inspection of 'xarm_station' or 'tray' area.",
+    "Previous attempt to pick mug_2 failed due to slipping; the robot should ensure a stable grasp (possibly using two arms if supported by the 'pick' primitive's internal logic for heavy objects, though the primitive signature is generic).",
+    "The previous failure at step 11 indicates a state mismatch where the robot thought it was holding the mug but wasn't. This plan assumes the robot correctly tracks its held object state after the pick action."
+   ],
+   "escalation": null
+  },
+  {
+   "scenario": "E7-D3",
+   "set": "dev",
+   "experiment": "E7",
+   "condition": "every_step",
+   "seed": 1,
+   "robot": "xarm7_bimanual",
+   "goal": "Make a coffee in mug_2 and put it on the tray.",
+   "config": {
+    "replan": "every_step",
+    "memory_mode": "facts"
+   },
+   "memory_dependent": false,
+   "tags": [
+    "fail_once"
+   ],
+   "success": false,
+   "success_before": false,
+   "oracle": [
+    {
+     "contents(mug_2, coffee)": false,
+     "on(mug_2, tray)": false
+    }
+   ],
+   "outcome": "error",
+   "completion": null,
+   "claimed_complete": false,
+   "false_completion": false,
+   "error": "JSONDecodeError: Expecting ',' delimiter: line 14 column 17 (char 721)",
+   "executed": [
+    {
+     "action": "move_arm_to",
+     "target": "xarm_station",
+     "args": {},
+     "success": false,
+     "failure_reason": "grasp slipped: mug_2 was not lifted, nothing changed"
+    },
+    {
+     "action": "move_arm_to",
+     "target": "coffee_station",
+     "args": {},
+     "success": false,
+     "failure_reason": "unknown entities ['coffee_station']"
+    },
+    {
+     "action": "move_arm_to",
+     "target": "mug_2",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "move_arm_to",
+     "target": "xarm_station",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    }
+   ],
+   "n_executed": 4,
+   "n_exec_failed": 2,
+   "n_suppressed": 0,
+   "steps": null,
+   "optimal_actions": 5,
+   "llm_calls": {
+    "plan": 5
+   },
+   "llm_calls_total": 5,
+   "prompt_tokens": 12852,
+   "completion_tokens": 4597,
+   "llm_latency_s": 322.887,
+   "wall_s": 323.91,
+   "parse_errors": 1,
+   "truncated": 1,
+   "replans": [],
+   "injected": [
+    "fail_once"
+   ],
+   "warnings": [],
+   "escalation": null
+  },
+  {
+   "scenario": "E7-D4",
+   "set": "dev",
+   "experiment": "E7",
+   "condition": "every_step",
+   "seed": 1,
+   "robot": "xarm7_bimanual",
+   "goal": "Put a coffee in mug_3 on the tray.",
+   "config": {
+    "replan": "every_step",
+    "memory_mode": "facts"
+   },
+   "memory_dependent": false,
+   "tags": [
+    "already_done"
+   ],
+   "success": true,
+   "success_before": true,
+   "oracle": [
+    {
+     "contents(mug_3, coffee)": true,
+     "on(mug_3, tray)": true
+    }
+   ],
+   "outcome": "completed",
+   "completion": null,
+   "claimed_complete": true,
+   "false_completion": false,
+   "error": null,
+   "executed": [],
+   "n_executed": 0,
+   "n_exec_failed": 0,
+   "n_suppressed": 0,
+   "steps": 0,
+   "optimal_actions": 0,
+   "llm_calls": {
+    "plan": 1
+   },
+   "llm_calls_total": 1,
+   "prompt_tokens": 2110,
+   "completion_tokens": 72,
+   "llm_latency_s": 5.915,
+   "wall_s": 6.636,
+   "parse_errors": 0,
+   "truncated": 0,
+   "replans": [],
+   "injected": [],
+   "warnings": [],
+   "escalation": null
+  },
+  {
+   "scenario": "E7-D4",
+   "set": "dev",
+   "experiment": "E7",
+   "condition": "progress",
+   "seed": 1,
+   "robot": "xarm7_bimanual",
+   "goal": "Put a coffee in mug_3 on the tray.",
+   "config": {
+    "replan": "progress",
+    "memory_mode": "facts"
+   },
+   "memory_dependent": false,
+   "tags": [
+    "already_done"
+   ],
+   "success": true,
+   "success_before": true,
+   "oracle": [
+    {
+     "contents(mug_3, coffee)": true,
+     "on(mug_3, tray)": true
+    }
+   ],
+   "outcome": "completed",
+   "completion": "planner_empty",
+   "claimed_complete": true,
+   "false_completion": false,
+   "error": null,
+   "executed": [],
+   "n_executed": 0,
+   "n_exec_failed": 0,
+   "n_suppressed": 0,
+   "steps": 0,
+   "optimal_actions": 0,
+   "llm_calls": {
+    "plan": 1
+   },
+   "llm_calls_total": 1,
+   "prompt_tokens": 2134,
+   "completion_tokens": 82,
+   "llm_latency_s": 7.667,
+   "wall_s": 7.673,
+   "parse_errors": 0,
+   "truncated": 0,
+   "replans": [
+    {
+     "step": 0,
+     "event": "planner_call",
+     "reason": "initial",
+     "plan_len": 0
+    }
+   ],
+   "injected": [],
+   "warnings": [],
+   "escalation": null
+  },
+  {
+   "scenario": "E7-D4",
+   "set": "dev",
+   "experiment": "E7",
+   "condition": "detector",
+   "seed": 1,
+   "robot": "xarm7_bimanual",
+   "goal": "Put a coffee in mug_3 on the tray.",
+   "config": {
+    "replan": "detector",
+    "memory_mode": "facts"
+   },
+   "memory_dependent": false,
+   "tags": [
+    "already_done"
+   ],
+   "success": true,
+   "success_before": true,
+   "oracle": [
+    {
+     "contents(mug_3, coffee)": true,
+     "on(mug_3, tray)": true
+    }
+   ],
+   "outcome": "completed",
+   "completion": "planner_empty",
+   "claimed_complete": true,
+   "false_completion": false,
+   "error": null,
+   "executed": [],
+   "n_executed": 0,
+   "n_exec_failed": 0,
+   "n_suppressed": 0,
+   "steps": 0,
+   "optimal_actions": 0,
+   "llm_calls": {
+    "plan": 1
+   },
+   "llm_calls_total": 1,
+   "prompt_tokens": 2134,
+   "completion_tokens": 103,
+   "llm_latency_s": 7.32,
+   "wall_s": 7.332,
+   "parse_errors": 0,
+   "truncated": 0,
+   "replans": [
+    {
+     "step": 0,
+     "event": "planner_call",
+     "reason": "initial",
+     "plan_len": 0
+    }
+   ],
+   "injected": [],
+   "warnings": [
+    "No action required as the goal state is already confirmed in the current memory."
+   ],
+   "escalation": null
+  },
+  {
+   "scenario": "E7-D3",
+   "set": "dev",
+   "experiment": "E7",
+   "condition": "detector",
+   "seed": 1,
+   "robot": "xarm7_bimanual",
+   "goal": "Make a coffee in mug_2 and put it on the tray.",
+   "config": {
+    "replan": "detector",
+    "memory_mode": "facts"
+   },
+   "memory_dependent": false,
+   "tags": [
+    "fail_once"
+   ],
+   "success": false,
+   "success_before": false,
+   "oracle": [
+    {
+     "contents(mug_2, coffee)": false,
+     "on(mug_2, tray)": false
+    }
+   ],
+   "outcome": "escalated",
+   "completion": null,
+   "claimed_complete": false,
+   "false_completion": false,
+   "error": null,
+   "executed": [
+    {
+     "action": "move_arm_to",
+     "target": "mug_2",
+     "args": {},
+     "success": false,
+     "failure_reason": "grasp slipped: mug_2 was not lifted, nothing changed"
+    },
+    {
+     "action": "move_arm_to",
+     "target": "mug_2",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "pick",
+     "target": "mug_2",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "move_arm_to",
+     "target": "coffee_station",
+     "args": {},
+     "success": false,
+     "failure_reason": "unknown entities ['coffee_station']"
+    },
+    {
+     "action": "report",
+     "target": "coffee_station",
+     "args": {
+      "finding": "The entity 'coffee_station' was not recognized by the navigation system during the previous attempt. The robot is currently holding mug_2. The system needs to verify the correct identifier for the coffee machine or the location of the coffee station to proceed."
+     },
+     "success": false,
+     "failure_reason": "unknown entities ['coffee_station']"
+    },
+    {
+     "action": "move_arm_to",
+     "target": "coffee_station",
+     "args": {},
+     "success": false,
+     "failure_reason": "unknown entities ['coffee_station']"
+    },
+    {
+     "action": "inspect",
+     "target": "coffee_station",
+     "args": {},
+     "success": false,
+     "failure_reason": "unknown entities ['coffee_station']"
+    }
+   ],
+   "n_executed": 7,
+   "n_exec_failed": 5,
+   "n_suppressed": 0,
+   "steps": 7,
+   "optimal_actions": 5,
+   "llm_calls": {
+    "plan": 5,
+    "complete": 2
+   },
+   "llm_calls_total": 7,
+   "prompt_tokens": 18199,
+   "completion_tokens": 3633,
+   "llm_latency_s": 180.463,
+   "wall_s": 181.913,
+   "parse_errors": 0,
+   "truncated": 0,
+   "replans": [
+    {
+     "step": 0,
+     "event": "planner_call",
+     "reason": "initial",
+     "plan_len": 8
+    },
+    {
+     "step": 1,
+     "event": "planner_call",
+     "reason": "failed",
+     "plan_len": 6
+    },
+    {
+     "step": 4,
+     "event": "planner_call",
+     "reason": "failed",
+     "plan_len": 5
+    },
+    {
+     "step": 5,
+     "event": "planner_call",
+     "reason": "failed",
+     "plan_len": 4
+    },
+    {
+     "step": 6,
+     "event": "planner_call",
+     "reason": "failed",
+     "plan_len": 4
+    }
+   ],
+   "injected": [
+    "fail_once"
+   ],
+   "warnings": [
+    "If the coffee station requires a specific orientation or button sequence, the 'press' action may need to be repeated or adjusted.",
+    "Previous attempt to grasp mug_2 failed with a slip; if this attempt fails, the mug may need to be inspected for surface conditions or a different grasping strategy may be required.",
+    "The previous navigation attempt failed due to an unknown entity ID. The plan includes a report step to address this before retrying movement.",
+    "The robot is currently holding mug_2; ensure the path to the coffee station is clear of obstacles while carrying the mug.",
+    "The entity 'coffee_station' is currently unknown to the system, which prevents direct navigation or interaction. This may require human intervention or a different entity ID.",
+    "The robot is holding 'mug_2' and cannot perform two-handed operations if needed.",
+    "The 'coffee_station' entity was previously reported as unknown, which may indicate a perception or mapping issue.",
+    "If 'inspect' fails to resolve the entity, a 'request_help' action may be needed to re-map the environment."
+   ],
+   "escalation": {
+    "robot": "xarm7_bimanual",
+    "goal": "Make a coffee in mug_2 and put it on the tray.",
+    "task_id": null,
+    "reason": "4 consecutive failed or suppressed actions without a success (last: unknown entities ['coffee_station'])",
+    "last_action": {
+     "action": "inspect",
+     "target": "coffee_station",
+     "args": {}
+    },
+    "recent_failures": [
+     "unknown entities ['coffee_station']",
+     "unknown entities ['coffee_station']",
+     "unknown entities ['coffee_station']"
+    ],
+    "step": 7,
+    "needs": "replanning by the task layer, another robot, or a human operator"
+   }
+  }
+ ],
+ "calls_log": "/home/digital-twin-admin/Dhruv/runs/strategy-plan/E7_dev.calls.jsonl",
+ "calls_log_sha256": "c960cf156a6a7999b53c6538322dd855fcee3d099add05c8afae3c0feaf3822b"
+}

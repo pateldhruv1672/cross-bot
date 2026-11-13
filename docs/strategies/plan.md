@@ -41,6 +41,9 @@ Non-default runs add `completion`, `replans`, `llm_calls` and `config` to the re
 `OpenAICompatibleVLM` gains optional explicit sampling (`temperature`, `top_p`, `top_k`, `seed`; sent only when set),
 per-kind `max_tokens` and a `last` record (usage, finish_reason, latency, raw text); default requests are unchanged.
 
+Fixed base for both experiments (pre-registration amendment 1): planner rules `prompt_rules="e2e_v3"` (the e2e branch's
+prompt v3 rule text). Option `RobotAgent(prompt_rules=...)`; default `"main"` keeps main's text byte-identical.
+
 ## Metrics
 
 * Task success: an oracle over the symbolic world's ground-truth facts after the run (`success.any_of`), never shown to the

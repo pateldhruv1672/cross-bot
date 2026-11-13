@@ -59,3 +59,29 @@ carries this label. Not Isaac, not hardware, not a trained policy.
 * Spark: check MemAvailable first; wait if below 16 GiB; run under `systemd-run --user --scope -p MemoryMax=4G
   -p MemorySwapMax=0 -p CPUQuota=300%`.
 * Results are reported as they come out, including negative results.
+
+
+## Amendment 1 (2026-11-12 ~16:15 PT, after dev round 1, before any held-out run)
+
+**Dev round 1** (head `1dd6aca`, main's planner rules, seed 1; evidence `docs/results/strategies/plan_dev/round1/`):
+E7 1/4 success in every condition (only the already-done scenario E7-D4); E8 facts 1/4, reference 1/4, none 0/4 (only the
+Go2 go-to-table scenario). Failure modes are the planner-prompt defects the e2e workstream already documented on its own dev
+set, not S10/S11 effects: invented ids (the robot's region `coffee_station` used as a skill target), `place` without its
+`target` argument, `move_arm_to` inserted before `pick`, navigating to the station instead of the object, 2 runaway JSON
+replies cut at 2048 tokens (`every_step`), 2 parse errors. At this floor the conditions cannot be distinguished.
+
+**Changes (apply to ALL conditions equally; no condition definition, scenario, seed, setting, split, metric or stop rule
+changes):**
+
+1. Planner rule text fixed to the e2e prompt v3 rules (`integration/agentic-memory-e2e` commit `cb562cd`, developed on that
+   branch's DEV set only, never on these scenarios), selected with `RobotAgent(prompt_rules="e2e_v3")` /
+   `PROMPT_RULES = "e2e_v3"` in the harness. Verified byte-identical to `cb562cd`'s `build_prompt` output; `prompt_rules="main"`
+   (default) is verified byte-identical to main `1e24017`. Main's default prompt is unchanged.
+2. Bug fix in the real agent (main defect surfaced by E8 dev, `none` condition): `RobotAgent.analyze` raised
+   `TypeError: unhashable type: 'list'` when a step's target is a list, which is the valid form for `survey` (its first param
+   `targets` is an entity list); `placement_refusal` had the same pattern for a list surface. 2 dev runs ended `error` from it.
+   Fixed with a regression test (mutant fails). The symbolic world (`crossbot/core/world.py`, not owned here) still raises
+   the same TypeError for a list in an object-typed param; such runs remain `error` = failure, as pre-registered.
+3. Harness records `git_head` and a dirty flag at the START of a run (round 1 recorded the head at the end).
+
+**Dev round 2** with these changes runs before the held-out set. Only harness/implementation bug fixes may follow it.
