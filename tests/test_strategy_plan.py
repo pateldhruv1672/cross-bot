@@ -46,8 +46,8 @@ def scripted(handlers):
     return lambda seed: ScriptedVLM(handlers)
 
 
-def run(sid, exp, cond, handlers):
-    return PS.run_one(SC[sid], exp, cond, 1, llm_factory=scripted(handlers))
+def run(sid, exp, cond, handlers, rules="main"):
+    return PS.run_one(SC[sid], exp, cond, 1, llm_factory=scripted(handlers), prompt_rules=rules)
 
 
 # ---------------- defaults unchanged ----------------
@@ -64,6 +64,19 @@ def test_invalid_modes_raise():
         RobotAgent(None, None, None, None, replan="sometimes")
     with pytest.raises(ValueError):
         RobotAgent(None, None, None, None, memory_mode="all")
+    with pytest.raises(ValueError):
+        RobotAgent(None, None, None, None, prompt_rules="v9")
+
+
+def test_prompt_rules_fixed_base():
+    m = type("M", (), {"robot": "g1", "primitives": {"pick": "x"}, "limits_text": lambda self: "none"})()
+    d = P.build_prompt(m, "goal", [], [], {}, [])
+    assert P.RULES["main"] in d and "11. The goal is achieved" not in d and "one short sentence" not in d
+    v = P.build_prompt(m, "goal", [], [], {}, [], rules="e2e_v3", loop_note=P.LOOP_NOTE_QUEUED)
+    assert "11. The goal is achieved" in v and "first listed param".upper().lower() in v.lower() and v.index("IN ORDER") < v.index("one short sentence")
+    seen = []
+    r = run("E7-D1", "E7", "progress", {"plan": lambda p, i: seen.append(p) or remaining_plan(SC["E7-D1"]["oracle_plan"])(p, i)}, rules="e2e_v3")
+    assert r["success"] and all("10. If the goal says" in p for p in seen) and r["config"]["prompt_rules"] == "e2e_v3"
 
 
 def test_vlm_payload_sends_sampling_only_when_set():
@@ -212,3 +225,15 @@ def test_report_tables_render():
            "llm": {"model": "m", "temperature": 0.7, "top_p": 0.8, "top_k": 20, "seeds": [1]}, "summary": PS.summarize([r], "E7")}
     md = PS.report_tables(doc)
     assert "| `progress` | 1/1" in md and "E7-D1" in md
+
+
+def test_list_target_does_not_crash_the_agent():
+    """main defect found in E8 dev round 1: survey's first param is a list, so target=[...] is a valid planner step, but
+    RobotAgent.analyze (and placement_refusal for a list surface) raised TypeError: unhashable type: 'list'."""
+    plans = iter([[{"action": "survey", "target": ["seating_area"], "args": {}}], []])
+    r = run("E8-D1", "E8", "facts", {"plan": lambda p, i: {"plan": next(plans)}})
+    assert r["error"] is None and r["outcome"] == "completed"
+    assert [x["action"] for x in r["executed"]] == ["survey"] and r["executed"][0]["success"]
+    tr = PS.setup(SC["E8-D1"])
+    a = RobotAgent(tr.manifests["g1"], None, tr.canvas, None, local=tr.agents["g1"].local)
+    assert a.placement_refusal({"action": "place", "target": "tray", "args": {"target": ["table_a"]}}) is None

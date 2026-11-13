@@ -38,6 +38,8 @@ BASELINE = {"E7": "every_step", "E8": "facts"}
 LLM_SETTINGS = {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "thinking": False, "max_tokens": 2048,
                 "max_tokens_by_kind": {"complete": 256, "reference": 512}}
 MAX_STEPS = 12
+# Fixed planner rule text for ALL conditions (pre-registration amendment 1): e2e prompt v3 (cb562cd), not a compared variable.
+PROMPT_RULES = "e2e_v3"
 
 
 def load_scenarios(path: Path = SCENARIOS) -> Dict[str, Any]:
@@ -176,8 +178,8 @@ def setup(scn: Dict[str, Any]) -> TaskRunner:
 
 
 def run_one(scn: Dict[str, Any], experiment: str, condition: str, seed: int, llm_factory: Callable[[int], Any] = make_llm,
-            max_steps: int = MAX_STEPS) -> Dict[str, Any]:
-    cfg = CONDITIONS[experiment][condition]
+            max_steps: int = MAX_STEPS, prompt_rules: str = PROMPT_RULES) -> Dict[str, Any]:
+    cfg = dict(CONDITIONS[experiment][condition], prompt_rules=prompt_rules)
     tr = setup(scn)
     robot = scn["robot"]
     before = judge(tr.world, scn["success"])
@@ -320,7 +322,7 @@ def check_all(path: Path = SCENARIOS) -> List[Dict[str, Any]]:
 def report_tables(doc: Dict[str, Any]) -> str:
     e, s = doc["experiment"], doc["summary"]
     L = [f"**{e} {doc['set']}** · evidence class: {doc['evidence_class']} · scenarios sha256 `{doc['scenarios_sha256'][:12]}` · head `{doc['git_head'][:7]}` · "
-         f"{doc['llm']['model']} T={doc['llm']['temperature']} top_p={doc['llm']['top_p']} top_k={doc['llm']['top_k']} seeds {doc['llm']['seeds']}", "",
+         f"rules `{doc.get('prompt_rules', 'main')}` · {doc['llm']['model']} T={doc['llm']['temperature']} top_p={doc['llm']['top_p']} top_k={doc['llm']['top_k']} seeds {doc['llm']['seeds']}", "",
          "| condition | success | Wilson 95% | false compl. | errors | LLM calls/run | plan | complete | reference | prompt tok/run | compl. tok/run | LLM s/run (median) | executed/run | failed exec/run | trunc. | parse err. |",
          "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for c, v in s["conditions"].items():
@@ -341,9 +343,9 @@ def report_tables(doc: Dict[str, Any]) -> str:
 
 
 def _worker(args):
-    scn, experiment, condition, seed = args
+    scn, experiment, condition, seed, rules = args
     try:
-        return run_one(scn, experiment, condition, seed)
+        return run_one(scn, experiment, condition, seed, prompt_rules=rules)
     except Exception as e:                                 # harness/setup failure: recorded, run not retried
         return {"scenario": scn["id"], "experiment": experiment, "condition": condition, "seed": seed, "harness_error": f"{type(e).__name__}: {e}",
                 "trace": traceback.format_exc()[-1500:]}
@@ -360,6 +362,7 @@ def main(argv=None):
     ap.add_argument("--workers", type=int, default=2)           # <= 2 concurrent LLM requests (one per worker)
     ap.add_argument("--scenarios", default=str(SCENARIOS))
     ap.add_argument("--out", default=None)
+    ap.add_argument("--prompt-rules", default=PROMPT_RULES, choices=["main", "e2e_v3"])
     a = ap.parse_args(argv)
     if a.report:
         print(report_tables(json.loads(Path(a.report).read_text())))
@@ -379,7 +382,10 @@ def main(argv=None):
     scns = [s for s in S["scenarios"] if s["experiment"] == a.experiment and s["set"] == a.set]
     conds = a.conditions.split(",") if a.conditions else list(CONDITIONS[a.experiment])
     seeds = [int(x) for x in a.seeds.split(",")]
-    jobs = [(s, a.experiment, c, sd) for s in scns for sd in seeds for c in conds]
+    jobs = [(s, a.experiment, c, sd, a.prompt_rules) for s in scns for sd in seeds for c in conds]
+    head = os.popen(f"git -C {REPO} rev-parse HEAD").read().strip()
+    dirty = bool(os.popen(f"git -C {REPO} status --porcelain --untracked-files=no").read().strip())
+    print(f"head {head} dirty={dirty} prompt_rules={a.prompt_rules}", flush=True)
     print(f"{a.experiment} {a.set}: {len(scns)} scenarios x {len(seeds)} seeds x {len(conds)} conditions = {len(jobs)} runs; scenarios sha256 {S['_sha256']}", flush=True)
     t0 = time.time()
     res = []
@@ -398,7 +404,7 @@ def main(argv=None):
     ok = [r for r in res if "harness_error" not in r]
     doc = {"schema": "crossbot.strategy_results/v1", "experiment": a.experiment, "set": a.set, "evidence_class": "symbolic world + live LLM planner",
            "scenarios_sha256": S["_sha256"], "llm": {"model": make_llm(0).model, **LLM_SETTINGS, "seeds": seeds}, "max_steps": MAX_STEPS,
-           "git_head": os.popen(f"git -C {REPO} rev-parse HEAD").read().strip(), "started": t0, "wall_s": round(time.time() - t0, 1),
+           "git_head": head, "git_dirty": dirty, "prompt_rules": a.prompt_rules, "started": t0, "wall_s": round(time.time() - t0, 1),
            "harness_errors": [r for r in res if "harness_error" in r], "summary": summarize(ok, a.experiment), "runs": ok,
            "calls_log": str(calls_path), "calls_log_sha256": hashlib.sha256(calls_path.read_bytes()).hexdigest()}
     out.write_text(json.dumps(doc, indent=1, default=str))

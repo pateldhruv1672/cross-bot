@@ -95,13 +95,15 @@ class RobotAgent:
     def __init__(self, manifest, body, canvas: SharedCanvas, llm, retriever: Optional[GraphRAGRetriever] = None,
                  local: Optional[MemoryGraph] = None, keyframes=None, top_k: int = 15, analyze_with_vlm: bool = True, clock=time.time,
                  retry_policy: Optional[RetryPolicy] = None, place_actions=PLACE_ACTIONS, replan: str = "every_step",
-                 memory_mode: str = "facts", detector_llm=None, reference_llm=None):
+                 memory_mode: str = "facts", detector_llm=None, reference_llm=None, prompt_rules: str = "main"):
         if replan not in REPLAN_MODES:
             raise ValueError(f"replan must be one of {REPLAN_MODES}, got {replan!r}")
         if memory_mode not in MEMORY_MODES:
             raise ValueError(f"memory_mode must be one of {MEMORY_MODES}, got {memory_mode!r}")
         self.m, self.body, self.canvas, self.llm = manifest, body, canvas, llm
-        self.replan, self.memory_mode = replan, memory_mode
+        if prompt_rules not in P.RULES:
+            raise ValueError(f"prompt_rules must be one of {tuple(P.RULES)}, got {prompt_rules!r}")
+        self.replan, self.memory_mode, self.prompt_rules = replan, memory_mode, prompt_rules
         self.detector_llm, self.reference_llm = detector_llm or llm, reference_llm or llm
         self.llm_calls: Dict[str, int] = {}
         self._ref_cache: Dict[Any, str] = {}
@@ -152,7 +154,7 @@ class RobotAgent:
 
     def _plan_call(self, s: AgentState) -> AgentState:
         ledger = self.canvas.ledger.get(s.get("task_id") or "", {}) if self.memory_mode != "none" else {}
-        kw = {}
+        kw = {} if self.prompt_rules == "main" else {"rules": self.prompt_rules}
         if self.replan != "every_step":
             kw["loop_note"] = P.LOOP_NOTE_QUEUED
         if self.memory_mode == "reference":
@@ -268,7 +270,7 @@ class RobotAgent:
         label = f"{self.m.robot} {a['action']} {a.get('target') or ''}".strip() + f" at {time.strftime('%H:%M', time.localtime(t))}"
         self.local.add_entity(ev, "event", label, [a["action"]], {"robot": self.m.robot, "outcome": "success" if entry["success"] else "failed"}, t)
         self.local.assert_fact(self.m.robot, "did", ev, t, observer=self.m.robot, source="interaction", evidence=r.get("evidence", []))
-        if a.get("target") and a["target"] in self.local.entities:
+        if isinstance(a.get("target"), str) and a["target"] in self.local.entities:   # survey's first param is a list
             self.local.assert_fact(ev, "target", a["target"], t, observer=self.m.robot, source="interaction")
         self.local.assert_fact(ev, "outcome", "success" if entry["success"] else (entry.get("failure_reason") or "failed"), t, observer=self.m.robot, source="interaction")
         if s.get("last_event"):
@@ -303,7 +305,7 @@ class RobotAgent:
         # catalog form place(object, target): the step target is the object and args.target the surface;
         # short form (no args.target): the step target is the surface
         surface = args.get("target") if isinstance(args.get("target"), str) else action.get("target")
-        e = self._entity(surface) if surface else None
+        e = self._entity(surface) if isinstance(surface, str) and surface else None
         if e is not None and e.attrs.get("support") is False:
             return f"{surface} ({e.type}) is not a support surface according to memory (support=false); choose a surface that supports objects"
         return None
@@ -379,7 +381,7 @@ class RobotAgent:
             cfg["configurable"] = {"thread_id": thread_id or f"{self.m.robot}:{goal}"}
         init = {"goal": goal, "task_id": task_id, "step": 0, "max_steps": max_steps, "history": [], "warnings": [],
                 "retry": new_state(), "suppressed": False, "escalation": None}
-        default = self.replan == "every_step" and self.memory_mode == "facts"
+        default = self.replan == "every_step" and self.memory_mode == "facts" and self.prompt_rules == "main"
         if not default:
             self.llm_calls = {}
             init.update(queue=[], watch={}, completion=None, replans=[])
@@ -389,5 +391,5 @@ class RobotAgent:
             if out.get("done") and not out.get("completion"):
                 out["completion"] = "planner_empty"
             out["llm_calls"] = dict(self.llm_calls)
-            out["config"] = {"replan": self.replan, "memory_mode": self.memory_mode}
+            out["config"] = {"replan": self.replan, "memory_mode": self.memory_mode, "prompt_rules": self.prompt_rules}
         return out
