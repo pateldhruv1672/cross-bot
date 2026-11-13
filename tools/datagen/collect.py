@@ -1004,6 +1004,14 @@ def run_make_coffee(ep):
             ep.phase = "wait_brew"; ep.chain_stage = "fill"; t_end = ep.panel.state.t_busy_until; n = 0
             while ep.panel.state.brewing and n < int(40 * PHYS_HZ):
                 ep.step(SUB); n += SUB
+            # chain1: update_brew_fill only runs while the machine is brewing and steps the level in >= 1 % increments, so the
+            # last increment (to the target at t = brew duration) is skipped when the brew timer ends first (seen: 0.9867).
+            # If the cup stood under the outlet for the whole brew, complete the linear ramp to its end value.
+            if ep.fill_dynamic and not ep.panel.state.brewing and 0.0 < BREW_TARGET_FRACTION - (ep.fill_fraction or 0.0) <= 0.02 \
+                    and not any(b_.get("event") == "cup_not_under_spout" for b_ in ep.brew_log):
+                p_ = ep.set_fill(BREW_TARGET_FRACTION)
+                ep.brew_log.append({"t": round(ep.k / PHYS_HZ, 3), "fraction": BREW_TARGET_FRACTION, "volume_ml": round(p_["volume_ml"], 1), "mass_kg": round(p_["mass_kg"], 5), "event": "brew_end_final_step"})
+                ep.step(SUB)
             filled = (not ep.fill_dynamic) or (ep.fill_fraction or 0.0) >= BREW_TARGET_FRACTION - 1e-6
             stages.append({"stage": "wait_brew", "ok": (not ep.panel.state.brewing) and filled, "waited_sim_s": round(n / PHYS_HZ, 2), "t_busy_until": t_end,
                            "fill_fraction": ep.fill_fraction, "fill_ml": ep.fill_ml, "brew_log": ep.brew_log[-12:],
