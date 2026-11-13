@@ -1,0 +1,18 @@
+%% Current Cross-Bot architecture (2026-11-12): Skill-first data-to-policy path
+%% Legend: solid = merged/baseline; dashed green = experimental branch; dotted amber = gated/OFF/target.
+flowchart LR
+ EXPERT["Scripted / cuRobo experts in Isaac<br/>press · pick cup · place under outlet<br/>remove cup · other arm places OPEN cup on tray"] --> REC["Versioned episode recorder<br/>RGB-D · state · actions · acting arm<br/>task phase · asset / camera / setup provenance"]
+ REC --> GATE["Per-SKILL acceptance gates<br/>safe demonstrator → inspected pilot<br/>sensor / action / contact / split / licence QA"]
+ GATE --> STORE["Raw storage + safe staging<br/>Spark storage chosen, throughput check pending<br/>#72 merged CODE ONLY, deployment held"]
+ STORE --> EXPORT["LeRobot export + loader QA<br/>RGB baseline + B1 depth3 primary<br/>B2 pointmap ablation"]
+ EXPORT --> REPR["S3–S5 representations implemented [branch]<br/>TCP-frame pointmap · gripper-frame action/state<br/>Cloak-renderer masks; loader checks pass"]:::branch
+ REPR --> SMOKE["Short SmolVLA pipeline checks<br/>not a trained serving controller"]:::branch
+ SMOKE --> TRAIN["TARGET: one language-conditioned multitask xArm policy<br/>pi0.5 target / Cloak transfer study<br/>full training NOT authorized"]:::held
+ TRAIN --> TEST["Held-out closed-loop skill tests<br/>then separate full-workflow composition test"]:::held
+ TEST --> REG["Versioned policy registry → guarded runtime skill"]:::held
+ TRUTH["Simulator ground truth"] -. privileged expert generation / scoring ONLY .-> EXPERT
+ TRUTH -. evaluation labels ONLY .-> TEST
+ HOLD["Lid PARKED<br/>no bulk collection / upload / full training<br/>one verified RGB upload conditionally approved"]:::held -. scope .-> GATE
+classDef main fill:#f4f4f5,stroke:#71717a,color:#18181b
+classDef branch fill:#eef7f1,stroke:#13795b,color:#14532d,stroke-dasharray:5 3
+classDef held fill:#fff7ed,stroke:#a16207,color:#713f12,stroke-dasharray:2 3

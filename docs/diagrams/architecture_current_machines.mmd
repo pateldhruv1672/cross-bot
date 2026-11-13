@@ -1,0 +1,28 @@
+%% Current Cross-Bot architecture (2026-11-12): Compute and transport
+%% Legend: solid = merged/baseline; dashed green = experimental branch; dotted amber = gated/OFF/target.
+flowchart LR
+ subgraph LAP["RTX 5080 laptop · Windows · 16 GB VRAM"]
+  ISAAC["Isaac scenes + sensor rendering<br/>local trajectory execution / recording"]
+  ROS["ROS2 images / scan / odom / TF / clock<br/>local LaserScan reduces network volume"]
+ end
+ subgraph SPARK["DGX Spark · GB10 · shared RAM/VRAM budget"]
+  QW["Qwen / vLLM"]
+  SAM["SAM3 service"]
+  CU["cuRobo planning service"]
+  DB[("Neo4j memory + EventLog")]
+  DATA["Dataset store / conversion / short model checks<br/>Isaac jobs only when exclusively scheduled"]
+ end
+ ISAAC <-->|request / reply, NOT ROS| CU
+ ISAAC --> ROS
+ ROS <-->|Tailscale / ROS2 transport| SAM
+ ROS --> DB
+ QW --> DEC["Logical per-robot planners<br/>placement is infrastructure, not centralized decisions"]
+ SAM --> DEC
+ DB <--> DEC
+ ISAAC -. recordings / checksummed transfer .-> DATA
+ NET["Current path: relayed Tailscale<br/>peer relay PLAN ONLY, no config"]:::held -.-> ROS
+ REAL["Real robot adapters / calibrated sensor transforms<br/>bench validation + explicit per-run approval required"]:::held
+ DEC -. future guarded integration .-> REAL
+classDef main fill:#f4f4f5,stroke:#71717a,color:#18181b
+classDef branch fill:#eef7f1,stroke:#13795b,color:#14532d,stroke-dasharray:5 3
+classDef held fill:#fff7ed,stroke:#a16207,color:#713f12,stroke-dasharray:2 3

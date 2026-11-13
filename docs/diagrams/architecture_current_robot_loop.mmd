@@ -1,0 +1,25 @@
+%% Current Cross-Bot architecture (2026-11-12): Inside each robot
+%% Legend: solid = merged/baseline; dashed green = experimental branch; dotted amber = gated/OFF/target.
+flowchart LR
+ TICK["Runtime tick / recover local state"] --> TAKE["Choose capable offer or own duty<br/>atomic claim, lease, fresh preconditions"]
+ TAKE --> OBS["Observe"] --> RET["Retrieve facts + evidence frames<br/>robot capabilities / history / ledger"] --> PLAN["Own planner / LLM"]
+ PLAN --> RG["Retry suppression + support-surface guard"]
+ RG --> AG["ActuatorGate<br/>single owner, fencing, journal"]
+ AG --> BODY["Own AgentCanvas body / bound skill"]
+ BODY --> ANALYZE["Analyze outcome + measured effects"]
+ ANALYZE --> REM["Remember locally → shared canvas"]
+ REM --> VERIFY["Runtime verifies fresh success atoms"]
+ VERIFY -->|success| NEXT["Complete own claim<br/>producer emits follow-on offer"]
+ VERIFY -->|progress| OBS
+ VERIFY -->|ambiguous / stale| BLOCK["Stop / reconcile / block / escalate<br/>no blind repeat of physical effects"]
+ PLAN -. experimental modes .-> REPLAN["S10: every-step / progress / completion detector<br/>S11: facts / reference / none [branch]"]:::branch
+ RET -. experimental context .-> CONTEXT["S1/S2: source/keyframe/evidence choices<br/>S9: capability filter + can/should labels [branch]"]:::branch
+ BLOCK -. only if readiness + authorization .-> FB["Local code-policy fallback [OFF]<br/>cannot claim, complete or release tasks"]:::held
+ FB -. same gate .-> AG
+ CP[("Robot-local disk<br/>cursor · active task / step · retry / journal")]
+ TICK <--> CP
+ AG <--> CP
+ DUR["Issue #11: fuller durable agent checkpoint wiring<br/>work in progress; not assumed merged"]:::branch -.-> CP
+classDef main fill:#f4f4f5,stroke:#71717a,color:#18181b
+classDef branch fill:#eef7f1,stroke:#13795b,color:#14532d,stroke-dasharray:5 3
+classDef held fill:#fff7ed,stroke:#a16207,color:#713f12,stroke-dasharray:2 3

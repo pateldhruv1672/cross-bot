@@ -1,4 +1,213 @@
-# Cross-Bot architecture: one core, swappable environments and policies
+# Cross-Bot architecture (current, 2026-11-12)
+
+This document was rebuilt on 2026-11-12 from the code on `main` (`4bfbd9e`), the verified results of the 2026-11-12 workstreams, and Dhruv's latest decisions. Earlier diagrams (`architecture_full.mmd`, `architecture_generalized.mmd`, `implementation_status.mmd`) are kept for history and marked as superseded. The detailed contracts from the previous revision are kept below under "Detailed contracts and earlier evidence".
+
+**Legend in every diagram:** solid = merged interface or current baseline (not necessarily physically validated); dashed green = implemented on an experimental branch, not integrated into `main`; dotted amber = target, approval gate or execution disabled.
+
+**This is not a readiness certificate.** Merged code, an installed service, validated physics and authorized hardware are four separate states. Deployment actuation, takeover and code-as-policy execution are OFF; no full training or bulk upload is authorized.
+
+## Design principles
+
+1. No central fleet planner, allocator or sequencer. Each robot selects and verifies its own work.
+2. Three robot runtimes: the bimanual xArm cell is currently one runtime, not two independently demonstrated arm agents.
+3. Shared world/task memory does not replace robot-local command journals and recovery state.
+4. The learned policy is a skill implementation under the safety boundary, never a replacement for the agent or actuator gate.
+5. Per-skill data gates are independent of unrelated robots. Full workflow composition is a separate held-out evaluation.
+6. Sim ground truth is labeled expert/scoring input only, never a deployment observation.
+
+## Distributed system
+
+Independent decision loops; shared memory and durable offers, not a fleet executive.
+
+Source: [`docs/diagrams/architecture_current_system.mmd`](diagrams/architecture_current_system.mmd)
+
+```mermaid
+flowchart TB
+ REQ["Operator goal / standing duty"] --> EVENTS
+ subgraph SHARED["Shared world state, NOT a central planner"]
+  CANVAS[("Shared memory canvas / Neo4j<br/>objects · places · interactions · time · provenance")]
+  EVENTS[("Durable EventLog<br/>offer · claim · lease · accept · progress · result")]
+ end
+ subgraph PEERS["Three independent robot runtimes"]
+  X["xArm bimanual cell<br/>own LangGraph agent + AgentCanvas body<br/>two arms, one cell runtime today"]
+  G["G1<br/>own LangGraph agent + AgentCanvas body<br/>tray handling / delivery"]
+  D["Go2<br/>own LangGraph agent + AgentCanvas body<br/>survey / navigation / localization"]
+ end
+ CANVAS <--> X & G & D
+ EVENTS <--> X & G & D
+ CFG["Environment pack + resumes + skill-policy registry<br/>capabilities · task preconditions · evidence freshness"] --> PEERS
+ EXP["Experimental runtime extensions [branches]<br/>progress/detector replanning · evidence selection<br/>ledger continuation · capability labels · peer discussion"]:::branch -. augment each runtime .-> PEERS
+ LOCAL["Each robot owns: retry state · cursor · active-step checkpoint<br/>actuator ownership · command journal · stop/reconcile state"] --> PEERS
+ MODEL["Shared Qwen / VLM inference service<br/>serves independent requests, does not allocate work"] -.-> PEERS
+ GATES["One safety boundary PER ROBOT<br/>retry/support guards + ActuatorGate + session-bound contract"]
+ PEERS --> GATES
+ SKILLS["Robot-specific skill implementations<br/>xArm cuRobo/expert and future VLA · G1 control · Go2 Nav2"]
+ GATES --> SKILLS
+ SKILLS --> BACK["AgentCanvas backend / existing HAL<br/>symbolic tests · Isaac simulation · separately gated real adapters"]
+ BACK --> SENSOR["Sensors → per-robot perception / tracking → local memory"]
+ SENSOR --> CANVAS
+ FALL["Per-robot code-as-policy subagent<br/>code MERGED, execution OFF<br/>RGB-D grounded planning, bounded API, same gate"]:::held -. allowed fallback interface .-> GATES
+classDef main fill:#f4f4f5,stroke:#71717a,color:#18181b
+classDef branch fill:#eef7f1,stroke:#13795b,color:#14532d,stroke-dasharray:5 3
+classDef held fill:#fff7ed,stroke:#a16207,color:#713f12,stroke-dasharray:2 3
+```
+
+## Inside each robot
+
+The same control pattern is instantiated independently for xArm cell, G1 and Go2.
+
+Source: [`docs/diagrams/architecture_current_robot_loop.mmd`](diagrams/architecture_current_robot_loop.mmd)
+
+```mermaid
+flowchart LR
+ TICK["Runtime tick / recover local state"] --> TAKE["Choose capable offer or own duty<br/>atomic claim, lease, fresh preconditions"]
+ TAKE --> OBS["Observe"] --> RET["Retrieve facts + evidence frames<br/>robot capabilities / history / ledger"] --> PLAN["Own planner / LLM"]
+ PLAN --> RG["Retry suppression + support-surface guard"]
+ RG --> AG["ActuatorGate<br/>single owner, fencing, journal"]
+ AG --> BODY["Own AgentCanvas body / bound skill"]
+ BODY --> ANALYZE["Analyze outcome + measured effects"]
+ ANALYZE --> REM["Remember locally → shared canvas"]
+ REM --> VERIFY["Runtime verifies fresh success atoms"]
+ VERIFY -->|success| NEXT["Complete own claim<br/>producer emits follow-on offer"]
+ VERIFY -->|progress| OBS
+ VERIFY -->|ambiguous / stale| BLOCK["Stop / reconcile / block / escalate<br/>no blind repeat of physical effects"]
+ PLAN -. experimental modes .-> REPLAN["S10: every-step / progress / completion detector<br/>S11: facts / reference / none [branch]"]:::branch
+ RET -. experimental context .-> CONTEXT["S1/S2: source/keyframe/evidence choices<br/>S9: capability filter + can/should labels [branch]"]:::branch
+ BLOCK -. only if readiness + authorization .-> FB["Local code-policy fallback [OFF]<br/>cannot claim, complete or release tasks"]:::held
+ FB -. same gate .-> AG
+ CP[("Robot-local disk<br/>cursor · active task / step · retry / journal")]
+ TICK <--> CP
+ AG <--> CP
+ DUR["Issue #11: fuller durable agent checkpoint wiring<br/>work in progress; not assumed merged"]:::branch -.-> CP
+classDef main fill:#f4f4f5,stroke:#71717a,color:#18181b
+classDef branch fill:#eef7f1,stroke:#13795b,color:#14532d,stroke-dasharray:5 3
+classDef held fill:#fff7ed,stroke:#a16207,color:#713f12,stroke-dasharray:2 3
+```
+
+## Evidence and coordination
+
+Observation provenance and fresh re-verification are separate from task-delivery mechanics.
+
+Source: [`docs/diagrams/architecture_current_memory_handover.mmd`](diagrams/architecture_current_memory_handover.mmd)
+
+```mermaid
+flowchart TB
+ RGBD["Per-robot RGB-D / lidar / state<br/>timestamps + calibrated frame transforms"] --> PER["SAM3 / semantic perception<br/>depth grounding + uncertainty / visibility"]
+ PER --> TRACK["Association / persistent identity<br/>pose fusion, relocation checks, dynamic people"]
+ TRACK --> LOCAL["Robot-local MemoryGraph<br/>objects + facts + interaction events + evidence"]
+ LOCAL --> PROMOTE["SharedCanvas promotion / merge<br/>entity identity, ownership, temporal validity"]
+ PROMOTE --> NEO[("Neo4j graph / vectors / spatial context<br/>observer · source · evidence · validity interval")]
+ NEO --> READ["Filtered retrieval + GraphRAG / evidence selection"]
+ READ --> AGENT["Each robot plans from its own view"]
+ EXT["S1/S2 source retention + routines<br/>S6 tracking / containment evaluation<br/>S9 capability-conditioned context [branches]"]:::branch -. extend .-> READ
+ NEO --> FRESH["Recipient checks current preconditions<br/>capability + safety + evidence age"]
+ LOG[("Durable handover EventLog")]
+ FRESH <--> LOG
+ AGENT --> PRODUCER["Producer verifies its own task effects<br/>offers next work with entity references"]
+ PRODUCER --> LOG
+ LOG --> CONSUMER["Other capable robot independently claims<br/>and re-verifies; no fleet allocator"]
+ EXP["S7 ledger continuation<br/>S8 claim / fixed / discussion / negotiation [branches]<br/>claim remains main default"]:::branch -. cooperative protocol variants .-> LOG
+ WARN["Trust boundary: layout / simulator truth ≠ deployment observations<br/>Read-side filters merged; write defaults / full wiring not assumed fixed"]:::held -. constrains .-> NEO
+classDef main fill:#f4f4f5,stroke:#71717a,color:#18181b
+classDef branch fill:#eef7f1,stroke:#13795b,color:#14532d,stroke-dasharray:5 3
+classDef held fill:#fff7ed,stroke:#a16207,color:#713f12,stroke-dasharray:2 3
+```
+
+## Skill-first data-to-policy path
+
+The open-cup workflow and per-skill QA gates supersede the old lid-dependent collection diagram.
+
+Source: [`docs/diagrams/architecture_current_skills_learning.mmd`](diagrams/architecture_current_skills_learning.mmd)
+
+```mermaid
+flowchart LR
+ EXPERT["Scripted / cuRobo experts in Isaac<br/>press · pick cup · place under outlet<br/>remove cup · other arm places OPEN cup on tray"] --> REC["Versioned episode recorder<br/>RGB-D · state · actions · acting arm<br/>task phase · asset / camera / setup provenance"]
+ REC --> GATE["Per-SKILL acceptance gates<br/>safe demonstrator → inspected pilot<br/>sensor / action / contact / split / licence QA"]
+ GATE --> STORE["Raw storage + safe staging<br/>Spark storage chosen, throughput check pending<br/>#72 merged CODE ONLY, deployment held"]
+ STORE --> EXPORT["LeRobot export + loader QA<br/>RGB baseline + B1 depth3 primary<br/>B2 pointmap ablation"]
+ EXPORT --> REPR["S3–S5 representations implemented [branch]<br/>TCP-frame pointmap · gripper-frame action/state<br/>Cloak-renderer masks; loader checks pass"]:::branch
+ REPR --> SMOKE["Short SmolVLA pipeline checks<br/>not a trained serving controller"]:::branch
+ SMOKE --> TRAIN["TARGET: one language-conditioned multitask xArm policy<br/>pi0.5 target / Cloak transfer study<br/>full training NOT authorized"]:::held
+ TRAIN --> TEST["Held-out closed-loop skill tests<br/>then separate full-workflow composition test"]:::held
+ TEST --> REG["Versioned policy registry → guarded runtime skill"]:::held
+ TRUTH["Simulator ground truth"] -. privileged expert generation / scoring ONLY .-> EXPERT
+ TRUTH -. evaluation labels ONLY .-> TEST
+ HOLD["Lid PARKED<br/>no bulk collection / upload / full training<br/>one verified RGB upload conditionally approved"]:::held -. scope .-> GATE
+classDef main fill:#f4f4f5,stroke:#71717a,color:#18181b
+classDef branch fill:#eef7f1,stroke:#13795b,color:#14532d,stroke-dasharray:5 3
+classDef held fill:#fff7ed,stroke:#a16207,color:#713f12,stroke-dasharray:2 3
+```
+
+## Compute and transport
+
+A shared model server or planner is infrastructure, not a central robot decision maker.
+
+Source: [`docs/diagrams/architecture_current_machines.mmd`](diagrams/architecture_current_machines.mmd)
+
+```mermaid
+flowchart LR
+ subgraph LAP["RTX 5080 laptop · Windows · 16 GB VRAM"]
+  ISAAC["Isaac scenes + sensor rendering<br/>local trajectory execution / recording"]
+  ROS["ROS2 images / scan / odom / TF / clock<br/>local LaserScan reduces network volume"]
+ end
+ subgraph SPARK["DGX Spark · GB10 · shared RAM/VRAM budget"]
+  QW["Qwen / vLLM"]
+  SAM["SAM3 service"]
+  CU["cuRobo planning service"]
+  DB[("Neo4j memory + EventLog")]
+  DATA["Dataset store / conversion / short model checks<br/>Isaac jobs only when exclusively scheduled"]
+ end
+ ISAAC <-->|request / reply, NOT ROS| CU
+ ISAAC --> ROS
+ ROS <-->|Tailscale / ROS2 transport| SAM
+ ROS --> DB
+ QW --> DEC["Logical per-robot planners<br/>placement is infrastructure, not centralized decisions"]
+ SAM --> DEC
+ DB <--> DEC
+ ISAAC -. recordings / checksummed transfer .-> DATA
+ NET["Current path: relayed Tailscale<br/>peer relay PLAN ONLY, no config"]:::held -.-> ROS
+ REAL["Real robot adapters / calibrated sensor transforms<br/>bench validation + explicit per-run approval required"]:::held
+ DEC -. future guarded integration .-> REAL
+classDef main fill:#f4f4f5,stroke:#71717a,color:#18181b
+classDef branch fill:#eef7f1,stroke:#13795b,color:#14532d,stroke-dasharray:5 3
+classDef held fill:#fff7ed,stroke:#a16207,color:#713f12,stroke-dasharray:2 3
+```
+
+## Implementation status by subsystem (2026-11-12)
+
+| Subsystem | State | What exists / what is missing | Source |
+|---|---|---|---|
+| Robot-local runtime + LangGraph + AgentCanvas | Merged | Own task selection, claim/reverification, retry/support guard and producer-owned handover. Symbolic protocol evidence is not physical serving success. | crossbot/runtime/robot.py · crossbot/agent/graph.py |
+| Actuation safety + session-bound reports | Merged / OFF | Single owner, durable intent/outcome, lease fencing, explicit stop acknowledgement and bound reports. Enablement issues remain; no hardware/takeover/fallback authorization. | PRs #51 #57 #59 #62 #58 |
+| Local code-as-policy fallback | Merged / OFF | Per-robot subagent, RGB-D-grounded planning and bounded API through the same gate; no task ownership transitions or blind replay. | PR #53 · crossbot/fallback/ |
+| Filtered temporal / spatial shared memory | Merged + integration gaps | Read-side robot/type/region/time/source filtering exists. Privileged write-default and deployment-consumer wiring must not be presented as completely fixed. | PR #61 · integration/memory-deploy-filter |
+| S1/S2 memory and S6 tracking strategies | Experimental branches | Source/keyframe/analyzer/routine and tracking/containment comparisons. Synthetic/recorded evidence, including negative containment and association results; not all adopted in main. | strategy-mem 6aced9a · strategy-track 0af99bd |
+| S7–S11 continuation / allocation / planning context | Experimental branches | Ledger continuation, peer deliberation, capability views, replanning modes and facts/reference comparisons. Defaults and merged runtime are distinguished from experimental variants. | strategy-share e1f4087 · alloc 662e9b9 · plan results/suite pending final verification |
+| S12/S13 executive / attribution | Experimental branches | Program-level code-agent reuse and failure attribution. The attribution gate failed (0.786 vs0.90); authored recipes outperformed code agents on new tasks. | strategy-exec 21b5716 |
+| Dataset export + staging | Merged / deployment held | LeRobot tooling #64 and staging hardening #72 merged. Export L1–L7 and dataset QA/source licences remain open; stage.py merge stays held. | #64 6bc71cc · #72 4bfbd9e |
+| S3–S5 policy input representations | Branch / pipeline verified | All5export/loader conditions pass on train recordings; no E1/E2 policy success. Short smoke is being attempted separately, not full training. | strategy-policy stage0 4e29f65 |
+| Physics skills and geometry | Partial / gated | Open-cup reliability failed held-out; lid parked. Flat tray built geometry-only, support mount alignment pending, spacing prepared offline. G1 placement/perception readiness remain below their gates. | #65 #45 #63 · flat_v1 3f19ee5 · spacing ca56550 |
+| Transport and recorder performance | Partial / measured limits | Collector A reset invariance failed; no measured throughput speedup. Peer-relay planning complete, configuration and benefit untested. | collector 95f480e · issue #69 |
+| Real integrated robot deployment | Blocked / not demonstrated | No trained serving policy or end-to-end physical fleet success. Real probes/calibration, adapter readiness and explicit motion approvals remain necessary. | #25 #26 #66 |
+
+Experimental branches (`integration/strategy-*`) and their pre-registered results are tracked on the `docs/paper-strategies-status` branch (`docs/diagrams/paper_strategies_status.md`); negative and failed-gate results are kept there.
+
+## What changed since the previous architecture document
+
+- Each robot runs its own runtime and LangGraph agent; the centralized `TaskRunner` is only a historical baseline (#47, #58).
+- Robot-local actuation safety: ActuatorGate single owner, durable intent/outcome journal, lease fencing, explicit stop acknowledgement and session-bound body-contract reports (#51, #57, #59, #62). Execution remains OFF.
+- Per-robot code-as-policy fallback merged behind the same gate; it cannot claim, complete or release tasks, and its execution is OFF (#53).
+- Shared memory gained read-side filtering by robot, type, region, time and provenance (#61); write-side defaults and full deployment wiring are still open.
+- Data path is skill-first: per-skill gates, LeRobot export and loader QA (#64), hardened staging (#72, deployment held). Lid workflow parked; open-cup workflow is current. B1 depth3 is the primary RGB-D format, B2 pointmap an ablation.
+- The laptop calls cuRobo on the Spark by request/reply, not ROS. Laptop-to-Spark traffic uses a relayed Tailscale path; a peer relay is a plan only.
+- Paper strategies S1–S13 are implemented on separate branches with symbolic, synthetic or recorded-simulation evidence; they are not merged defaults.
+
+---
+
+## Detailed contracts and earlier evidence (previous revision, retained)
+
+The sections below are the previous revision of this document. The runtime, handover, readiness and fallback contracts still describe merged code; evidence sections describe the state at the time they were written.
+
 
 User requirement (2026-11-11 23:24): the same system must run a coffee lab and an AI datacenter (Go2 surveys the racks
 and reports a faulty server, G1 pulls it and carries it to the xArm bench, the xArm-7 swaps the failed memory module,
@@ -7,7 +216,7 @@ resume must join without code changes.
 
 Diagram: [`docs/diagrams/architecture_generalized.mmd`](diagrams/architecture_generalized.mmd).
 
-## Invariant vs swappable
+### Invariant vs swappable
 
 | Layer | Invariant code | What changes per environment / robot (data only) |
 |---|---|---|
@@ -23,7 +232,7 @@ Diagram: [`docs/diagrams/architecture_generalized.mmd`](diagrams/architecture_ge
 Lint test `tests/test_generalization.py::test_core_is_environment_agnostic` fails if `crossbot/core`, `crossbot/skills`
 or `crossbot/tasks` mention an environment or robot (coffee, server, rack, DIMM, tray, Go2, G1, xArm, H1, UR5e, ...).
 
-## Runtime architecture (user correction 2026-11-12, issue #47)
+### Runtime architecture (user correction 2026-11-12, issue #47)
 
 Each robot has its own agentic system. There is **no fleet planner, allocator or sequential executor**. The only shared
 state is the memory canvas (object memory, event memory and map) and the durable handover event log
@@ -53,7 +262,7 @@ operator would, and reads the log. Its report asserts that it made no transition
 `crossbot.tasks.executor.TaskRunner` remains only as the old centralized baseline used by earlier tests. Earlier
 symbolic `TaskRunner` runs prove resumes, registries and environment packs, **not** this decentralized runtime.
 
-### Handover kinds
+#### Handover kinds
 
 Env packs declare `handovers:` (`crossbot.handover/v1`): typed params, required skills, preconditions, freshness,
 success atoms, lease, optional default recipe, `on_stale` requests and producer-side `emits`. Payloads contain
@@ -63,7 +272,7 @@ Coffee kinds: `serve_coffee` (external request), `deliver_tray` (offered by the 
 and `locate_person` (requested by a recipient that finds customer evidence stale). Go2's continuous survey is a
 standing duty, not a dispatched task.
 
-### Evidence (symbolic protocol, 2026-11-12)
+#### Evidence (symbolic protocol, 2026-11-12)
 
 * `tests/test_decentralized_runtime.py`: duplicate/reordered delivery, crash after command before outcome, crash after
   outcome before checkpoint, ambiguous outcome, stale actuator session, lease loss, takeover re-verification, unsafe
@@ -76,7 +285,7 @@ standing duty, not a dispatched task.
 These are protocol tests on `SymbolicWorld`, not physical serving success. Physical backends must still prove
 fresh observation for reconciliation and stop/ack on lease loss before takeover is enabled on real actuators.
 
-## World backends
+### World backends
 
 `crossbot/core/world.py` `SymbolicWorld` is the symbolic-kinematic backend used for proofs: facts follow memory
 semantics, positions follow holder/support chains, perception is range- and wall-limited, enclosed parts are invisible
@@ -86,7 +295,7 @@ same two calls (`observe(robot)`, `execute(robot, step)` with `step = {action, t
 `crossbot.bodies.agentcanvas_body.register_backend(name, backend)`; the integration workstream is building
 `pilot_physics` on that contract.
 
-## Evidence (2026-11-12)
+### Evidence (2026-11-12)
 
 * Symbolic runs, same `TaskRunner`, only `--env-pack` changed: coffee `serve_coffee` and datacenter
   `replace_faulty_memory` achieved in memory and world (`tests/test_generalization.py`, `runs/arch/*.json`).
@@ -100,13 +309,13 @@ same two calls (`observe(robot)`, `execute(robot, step)` with `step = {action, t
 * Physics (Isaac Sim 6.0.1, visible window, laptop RTX 5080): server rails and DIMM latches,
   `envs/datacenter/evidence/physics_check_laptop_20261112.json`.
 
-## Not verified
+### Not verified
 
 All VLA skills are `untrained` or `planned`; no serving or repair step has run in physics with robots; the datacenter
 layout is synthetic; G1 payload/height ranges are datasheet estimates. Details in `envs/datacenter/README.md`.
 
 
-## Guarded decentralized runtime: issue #47 verification (2026-11-12)
+### Guarded decentralized runtime: issue #47 verification (2026-11-12)
 
 ![Actual symbolic protocol report: three robot-local processes, producer-owned handover](assets/arch_rt/coffee_guarded_v3/protocol-report.png)
 
@@ -122,7 +331,7 @@ manipulation, physical navigation, continuous multi-lap exploration, hardware sa
 success. The serving cell's arm-A/arm-B subagents are not yet split. Datacenter/onboarding results elsewhere in this
 document are centralized baseline results, not a demonstration of this runtime on those packs.
 
-### Same system, explicit backend trust boundary
+#### Same system, explicit backend trust boundary
 
 The existing `crossbot/hal` owns sensor/state/actuation/episode primitives and `crossbot/sim2real` owns replay,
 calibration and shadow/execution tools. Skill bodies sit above them; this runtime introduces no replacement HAL.
@@ -137,7 +346,7 @@ skill adapter is still integration work, not a working hardware entry point.
 `tests/test_decentralized_runtime.py` also replays a recorded **synthetic body transcript** with no world access.
 This is not recorded real-sensor replay and cannot substitute for it.
 
-### Backend readiness is necessary, not a safety certificate
+#### Backend readiness is necessary, not a safety certificate
 
 `crossbot/runtime/readiness.py` refuses fallback/takeover/restart reconciliation without all five capabilities of
 `crossbot.body_contract/v1`, imported from `crossbot.agent.body_contract.CAPABILITIES` (PR #57; the runtime defines no
@@ -151,7 +360,7 @@ code-as-policy execution remain disabled. Simulator `/odom` or world-to-map tran
 Only read-only probe, calibration/real-sensor replay and shadow validation may precede separately approved guarded
 hardware motion. No hardware execution was authorized or performed here.
 
-### Per-robot fallback contract
+#### Per-robot fallback contract
 
 `RobotRuntime(..., fallback=...)` invokes `fallback.run(ctx, skill, params, reason)` locally. `ctx.body.execute(step)`
 is the existing ActuatorGate, with `step={action: catalog_skill, target, args}`. The result has `success`,
@@ -168,7 +377,7 @@ can be stopped. Backend deadlines and acknowledged quiescence still require adap
 `code_policy` registry entries are `planned` only and are not primary bindings or defaults.
 
 
-### Live model reliability remains OPEN
+#### Live model reliability remains OPEN
 
 Fresh guarded `locate_llm_guarded_v2` failed verification (`unknown entities ['seating_area']`), with no `person_located`
 notice. The original raw model response was not captured; its exact emitted action cannot be reconstructed from the
@@ -184,7 +393,7 @@ A pre-declared batch of **three**, not retry-until-success, fresh model-backed p
 open defect and must not be described as reliably fixed. No pinned-planner replay was used to hide these failures.
 
 
-### Final branch verification
+#### Final branch verification
 
 Tested source head `5b034a9` (including merged main `d7b3363`, PR #56): **314 passed, 3 skipped in 57.60 s**.
 [Exact suite output](assets/arch_rt/coffee_guarded_v3/full-suite.txt). Private disposable Neo4j
@@ -196,7 +405,7 @@ The final pinned three-process run `coffee_final_v4` also completed with no harn
 protocol evidence only. Live model reliability and physical adapter integration are still open, as documented above.
 
 
-### Review fixes (2026-11-12, head `3f08aa9`)
+#### Review fixes (2026-11-12, head `3f08aa9`)
 
 * **Fallback verification uses fresh evidence only.** After a fallback returns, effects are checked against a new full body
   observation in an empty graph (same strategy as crash reconciliation), and at least one positive fact is required.
@@ -214,7 +423,7 @@ protocol evidence only. Live model reliability and physical adapter integration 
 Full suite on `3f08aa9`, isolated `crossbot-neo4j-test-arch:7689`: **319 passed, 3 skipped**.
 
 
-### Symbolic region navigation (coordinator-accepted scope, 2026-11-12)
+#### Symbolic region navigation (coordinator-accepted scope, 2026-11-12)
 
 `SymbolicWorld.approach_pose` and `navigate_to` accept an authored layout **region** id. This is privileged simulator
 data, used only by the symbolic protocol backend. Entity ids take precedence over a region of the same name; a region
@@ -225,7 +434,7 @@ navigation path must not call `SymbolicWorld.approach_pose`. Tests: `test_region
 `test_entity_takes_precedence_over_same_named_region_and_region_without_waypoints_uses_rect_centre`.
 
 
-### Safety and fallback review fixes (2026-11-12, round 2)
+#### Safety and fallback review fixes (2026-11-12, round 2)
 
 * **Actuation notes.** Before every command the runtime publishes progress with note `actuation:<cmd_id> <action> <target>`,
   so a later claimant's `prior_actuation`/`takeover_check` sees what may have moved (`test_actuation_note_lets_a_later_claimant_see_prior_actuation`).
@@ -249,7 +458,7 @@ claimed and rejected repeatedly until an operator reconciles it; `RetryGuard` do
 (Restart reconciliation now records the runtime's verdict with `ActuatorGate.mark_reconciled`; see round 4.)
 
 
-### Integration review fixes (2026-11-12, round 3)
+#### Integration review fixes (2026-11-12, round 3)
 
 * **Observation provenance (B4).** `GuardedBody.ingest` writes backend observations with the backend's own source,
   observer, measurement stamp and provenance. A privileged backend's facts are always stored as `source=privileged_sim`,
@@ -263,7 +472,7 @@ claimed and rejected repeatedly until an operator reconciles it; `RetryGuard` do
   source of truth.
 
 
-### Rebase on main `76ca8b2` (#57 body contract, #59 explicit stop ack), round 4 (2026-11-12)
+#### Rebase on main `76ca8b2` (#57 body contract, #59 explicit stop ack), round 4 (2026-11-12)
 
 Rebased (linear, no merge commits) onto main `76ca8b2`; the runtime diff against main is unchanged apart from the items below.
 
@@ -310,7 +519,7 @@ item); clock-skew bound; prior-actuation churn; `RetryGuard` around fallback com
 passing body_contract/v1 report, so takeover and fallback stay disabled. No hardware motion.
 
 
-### Round 5 (review of `13f1451`, 2026-11-12): bounded restart evidence, report-bound readiness
+#### Round 5 (review of `13f1451`, 2026-11-12): bounded restart evidence, report-bound readiness
 
 * **Restart reconciliation needs evidence measured after the dispatch (blocker 1).** `GuardedBody` stores the adapter
   sensor-clock reading (`backend.now()`) in each step's dispatch record (`sensor_t`, with the gate `cmd_id`). `reconcile()`
@@ -344,7 +553,7 @@ Raw output: [full-suite.txt](assets/arch_rt/rebase_r5/full-suite.txt). The revie
 P1 now returns ambiguous and P2 raises `BackendNotReady` (both probe asserts, which assert the gap, fail); P3 unchanged.
 
 
-### Round 6 (re-review of `8ef7858`, 2026-11-12): fallback context fields from the adapter
+#### Round 6 (re-review of `8ef7858`, 2026-11-12): fallback context fields from the adapter
 
 `run_fallback` now forwards the concrete adapter's `sensor_clock` (non-empty string), `surface_normal` and `check_effect`
 (callables) into the fallback context, unchanged; when the adapter does not provide them the fields are `None`, never
