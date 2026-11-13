@@ -3,6 +3,7 @@
 Owner: workstream `strategy_plan` (branch `integration/strategy-plan`, from `main` @ `1e24017`). Experiments: **E7** (S10) and
 **E8** (S11). Pre-registration: [`plan_PREREG.md`](plan_PREREG.md). Scenarios (frozen): [`plan_scenarios.json`](plan_scenarios.json).
 Harness: `crossbot/experiments/planning_strategies.py`. Tests: `tests/test_strategy_plan.py`.
+Results: [`docs/results/strategies/plan_2026-11-12.md`](../results/strategies/plan_2026-11-12.md).
 
 ## Papers and names (as in `docs/diagrams/paper_strategies.mmd`)
 
