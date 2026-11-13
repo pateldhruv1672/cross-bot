@@ -71,6 +71,18 @@ def set_payload_512(body, fv):
     m.CreateMassAttr().Set(float(fv["payload_mass_kg"])); m.CreateCenterOfMassAttr().Set(Gf.Vec3f(*map(float, fv["payload_com_m"])))
     m.CreateDiagonalInertiaAttr().Set(Gf.Vec3f(*map(float, fv["principal_inertia"]))); m.CreatePrincipalAxesAttr().Set(Gf.Quatf(float(w), Gf.Vec3f(float(x), float(y), float(z))))
 
+def reset_pose(path, local_pos):
+    """SH.author_reset_pose semantics (parent frame, yaw 0), but the orient op keeps the precision an asset already
+    authored: D00512's default prim carries an identity xformOp:orient of type quatf, and adding a double-precision
+    orient op over it raises (V0 CPU attempt 1, 16:08 PT, before any physics step)."""
+    prim = st.GetPrimAtPath(path); xf = UsdGeom.Xformable(prim); xf.ClearXformOpOrder()
+    xf.AddTranslateOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Vec3d(*map(float, local_pos)))
+    at = prim.GetAttribute("xformOp:orient")
+    if at and at.IsValid() and str(at.GetTypeName()) == "quatf":
+        xf.AddOrientOp(UsdGeom.XformOp.PrecisionFloat).Set(Gf.Quatf(1.0, 0.0, 0.0, 0.0))
+    else:
+        xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Quatd(1.0, 0.0, 0.0, 0.0))
+
 cells, k, nested = [], 0, []
 def new_cell(machine):
     global k
@@ -99,7 +111,7 @@ def add_cup(root, off, asset, fill, xy, support_paths, tag):
     pos = [float(xy[0]), float(xy[1]), float(rec["spawn_base_z"])]
     p = st.DefinePrim(root + "/cup", "Xform"); p.GetReferences().AddReference(usd)
     if asset == "D00864": p.GetVariantSets().GetVariantSet("fill").SetVariantSelection(fill)
-    SH.author_reset_pose(st, root + "/cup", pos, 0.0)
+    reset_pose(root + "/cup", pos)
     body = rigid_body(root + "/cup"); cell["body"] = body
     if asset == "D00512" and fill != "empty": set_payload_512(body, CFG512["fill_variants"][fill])
     wpos = SH.world_position(st, root + "/cup"); allsup = []
