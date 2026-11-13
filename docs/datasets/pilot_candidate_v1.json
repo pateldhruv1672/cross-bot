@@ -1,0 +1,55 @@
+{
+ "version": "pilot-candidate-v1",
+ "prepared": "2026-11-12 18:30 PT (workstream dataset)",
+ "status": "candidate-not-cleared",
+ "approval_source": "cross-bot/state/decisionApprovals/2026-11-12-1806 (pilotUploadApproval: exactly 1 xArm RGB episode to dhruv1672/crossbot-xarm-coffee-rgb, conditional)",
+ "upload_authorized_now": false,
+ "episode": {
+  "path_spark": "/home/digital-twin-admin/Dhruv/data/multitable/run_v5_right/batch_004/t0__press_button__ground_coffee__8064__a0",
+  "name": "t0__press_button__ground_coffee__8064__a0",
+  "manifest_sha256": "0df80368a86da0270e2d7da5f367c785b735d518178e0833d85d91665da99329",
+  "frames": 104,
+  "skill": "press_button(ground_coffee)",
+  "acting_arm": "right",
+  "layout": "R0",
+  "machine_pose_local": {
+   "x": 0.72,
+   "y": -0.036,
+   "facing_deg": 180.0
+  },
+  "table_id": 0,
+  "scene_seed": 1060140599,
+  "recorder_split": "train",
+  "qa_split": "train",
+  "split_group": "layout:R0",
+  "recorder_commit": "97f98a0573cbb975d13a45cca2512e6fc47095af",
+  "recorder_dirty": false,
+  "physics": "Isaac Sim 6.0, CPU PhysX on GB10",
+  "instruction_recorded": "select ground coffee on the coffee machine",
+  "target_source": "privileged (scripted cuRobo expert)",
+  "why_this_one": "QA accept candidate; recorder split == QA split == train (19 other candidates have conflicting splits); no stale first frames (no trim, so L1 path unused); table 0 (rendered lighting equals recorded scene.lighting); cell partitions present; real D00154 mesh; clean recorder commit"
+ },
+ "completed_checks": {
+  "manifest_hashes": "all files match (press QA v4)",
+  "steps_frames_manifest_counts": "104/104/104",
+  "frame_file_index_equals_row_i (L5)": true,
+  "actions_finite_every_step_both_arms (L2)": true,
+  "sim_clock_15hz_and_sensor_time_eq_sim": true,
+  "every_frame_rgb_non_blank_3_cams": true,
+  "independent_press_verifier": "pass, agrees with recorder",
+  "press_line_hits_on_target_cap": "5/5",
+  "agent_visual_check_of_contact_sheet": "done by Mana 18:3x PT (not a human review): left wrist static on tray/handover spot; right wrist approaches, presses and releases on the machine front; bird-eye shows the right arm reaching but the machine and its buttons are mostly outside the bird-eye frame; no neighbouring tables visible"
+ },
+ "open_before_upload": [
+  "Human review of this episode's contact sheet/video (82/86 candidates not reviewed by a person; agent check is not a substitute)",
+  "Recorder excluded_from_training=true (purpose: pilot, privileged scripted expert) must be released by the owner/coordinator",
+  "L6 arm conditioning: instruction does not name the arm; decide arm in task text or as declared input before export",
+  "Camera baseline v0: colour-optical offset sign mismatch (fix pending) makes exported camera.*.T_world_color geometry wrong by the 15 mm baseline; either fix/re-derive or omit/label the geometry fields for the pilot. RGB pixels unaffected",
+  "Contact: no per-step contact log; collision-free demonstration not established (line hits/button travel/idle arm are proxies)",
+  "Licence audit item: UFactory xArm-7 + gripper USD licence not recorded in repo (README says from Isaac Sim assets; .collect.mapping.json points to a UFactory delivery path). Rendered images only are distributed, but the source terms must be confirmed",
+  "Licence audit item: D00154 lock entry has empty license_files; licence taken from the PalatialSim dataset card (cc-by-4.0 at revision 69a87329, verified read-only 18:2x PT); keep attribution + modification notice",
+  "L1/L2/L4 exporter/gate fixes must land before any content-gate export (not triggered by this episode: untrimmed, finite actions, consistent split), and L3/L7 are n/a for a press clip",
+  "Bird-eye framing: target machine mostly outside the bird-eye view on this R-layout (camera stand decision pending, decisionsForDhruv #6)",
+  "Coordinator verification of every gate before any HF write; export must be regenerated from the hardened code and QA'd"
+ ]
+}

@@ -1,5 +1,5 @@
 ---
-license: unknown   # NOT CHOSEN: dataset licence is Dhruv's decision; see docs/datasets/ATTRIBUTION.md
+license: cc-by-4.0   # our contributions; approved 2026-11-12 subject to source-asset audit (docs/datasets/licence_config_v1.json); third-party assets keep their licences
 task_categories:
 - robotics
 tags:
@@ -13,6 +13,8 @@ configs:
 ---
 
 # Cross-Bot Unitree G1 tray delivery (RGB-D)  (DRAFT card, nothing uploaded yet)
+
+> **Release status:** nothing uploaded; no upload authorized for this repo.
 
 Unitree G1 29-DoF humanoid with BrainCo Revo2 hands picking up, carrying and placing a tray of cups. Robot model: Unitree g1_with_brainco_hand URDF (BSD-3-Clause) Simulated in NVIDIA Isaac Sim 6.0 with a D435i camera model, recorded as `crossbot-episode/v1` and
 converted with `tools/datasets/export_lerobot.py` (repo `pateldhruv1672/cross-bot`, see `docs/DATASETS.md`).
