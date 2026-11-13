@@ -589,7 +589,10 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
     if _fx("grip_until_settled"):
         gd["settle"] = ep.grip_settle(side, C.GRIPPER_CLOSED, squeeze=_fx("grip_squeeze", 0.06), hold_margin=_fx("grip_hold_margin", 0.10))
     gd["finger_before_lift_rad"] = _finger(ep, side); gd["cup_in_tool_after_close_mm"] = _cup_in_tool(ep, side); gd["cup_tilt_after_close_deg"] = _cup_tilt(ep)
-    ep.phase = "lift"; ep.follow(side, r["lift"], C.GRIPPER_CLOSED); ep.step(30)
+    # chain1 (opt-in FIX["lift_slowdown"]): with a full cup the shoulder joint lagged the lift by 5-6 deg (chain7, right arm,
+    # 50 mm in 0.5 s) and the hand swung back 18 mm, dragging the cup off-centre; stretch the lift's time step instead
+    lift_traj = r["lift"] if not _fx("lift_slowdown") else dict(r["lift"], dt=r["lift"]["dt"] * float(_fx("lift_slowdown")))
+    ep.phase = "lift"; ep.follow(side, lift_traj, C.GRIPPER_CLOSED); ep.step(30)
     gd["finger_after_lift_rad"] = _finger(ep, side); gd["cup_in_tool_after_lift_mm"] = _cup_in_tool(ep, side); gd["cup_tilt_after_lift_deg"] = _cup_tilt(ep)
     ep.grasp_diag = gd
     rise = T.body_pose(ep.obj_path)["pos"][2] - o["pos"][2]
