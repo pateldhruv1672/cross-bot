@@ -146,7 +146,7 @@ def forward_merges(graph, associator, state: Dict[str, Any], stamp: float) -> Li
         ents = getattr(graph, "entities", {})
         if a not in ents or bb not in ents:
             still.append(ev); continue
-        r = graph.merge_entities(a, bb, stamp, observer="perception", confidence=0.9,
+        r = graph.merge_entities(a, bb, stamp, observer="perception", source="perception", confidence=0.9,
                                  evidence=[f"perception merge d2={ev.get('d2')} appearance={ev.get('appearance')}"])
         sent.append(f"{bb}->{a}" + ("" if r.get("merged", True) else " (already same)"))
     state["pending_merges"] = still

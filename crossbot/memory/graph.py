@@ -66,7 +66,7 @@ class Fact:
     valid_to: Optional[float] = None
     observer: str = ""
     confidence: float = 0.8
-    source: str = "perception"    # perception | interaction | affordance | promotion | user | layout
+    source: str = "unknown"       # perception | interaction | affordance | promotion | user | layout | privileged_sim | unknown
     scope: str = "world"          # world | body
     body: Optional[str] = None    # robot id when scope == body
     capability_context: Dict[str, Any] = field(default_factory=dict)
@@ -166,9 +166,10 @@ class MemoryGraph:
         return e
 
     def assert_fact(self, subject: str, predicate: str, obj: Any, t: Optional[float] = None, observer: str = "", confidence: float = 0.8,
-                    source: str = "perception", scope: str = "world", body: Optional[str] = None,
+                    source: Optional[str] = None, scope: str = "world", body: Optional[str] = None,
                     capability_context: Optional[Dict[str, Any]] = None, evidence: Optional[List[str]] = None, id: Optional[str] = None,
                     valid_from: Optional[float] = None, **_ignored) -> Fact:
+        source = source or "unknown"          # D1 (#61 review): a writer that states no provenance never gets 'perception'
         t = valid_from if valid_from is not None else (time.time() if t is None else t)
         f = Fact(id or self._new_id(), subject, predicate, obj, t, None, observer, confidence, source, scope, body,
                  dict(capability_context or {}), list(evidence or []))
@@ -440,7 +441,7 @@ class MemoryGraph:
         return eid
 
     def merge_entities(self, keep: str, retire: str, t: float, observer: str = "perception", confidence: float = 0.9,
-                       evidence: Optional[List[str]] = None, source: str = "perception") -> Dict[str, Any]:
+                       evidence: Optional[List[str]] = None, source: Optional[str] = None) -> Dict[str, Any]:
         """Perception decided `retire` is the same physical thing as `keep`. Afterwards:
           * identity: retire same_as keep (fact + SAME_AS edge), retire.attrs.merged_into, keep gets retire's names as aliases;
             later observations / views naming `retire` are redirected to `keep`;
