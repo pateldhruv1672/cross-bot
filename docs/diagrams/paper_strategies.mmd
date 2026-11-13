@@ -21,8 +21,8 @@ flowchart LR
   P13["GEMA"]:::paper
   P14["Go2 scene-graph study"]:::paper
   S0["GraphRAG time-aware vs BM25, dense, hybrid, temporal<br/><i>DONE: benchmarked 2026-11-11, held-out + scale, Neo4j</i>"]:::done
-  S1["memory ablation: scene graph / + analyzer / + keyframes / full<br/><i>PARTIAL: scene graph, analyzer, keyframes built; ablation not run</i>"]:::part
-  S2["keep source frames vs rewrite; evidence-gated writes; routine reversal<br/><i>PARTIAL: source frames + provenance kept; trust-gated supersession on unmerged memory-deploy-filter/e2e; no rewrite comparison or routine reversal</i>"]:::part
+  S1["memory ablation: scene graph / + analyzer / + keyframes / full<br/><i>RUN: synthetic symbolic held-out; full +0.146 answer accuracy vs scene graph; no real VLM or pixels</i>"]:::part
+  S2["keep source vs rewrite; evidence gate; routine reversal<br/><i>RUN: synthetic; history +0.679; evidence gate no answer benefit; trust-class supersession not tested</i>"]:::part
   S3["EEF-origin pointmap encoder vs RGB-only pi0.5<br/><i>NOT STARTED: no pointmap encoder; depth3 vs pointmap undecided (#70)</i>"]:::todo
   S4["gripper-frame state/actions vs joint space<br/><i>NOT STARTED</i>"]:::todo
   S5["mask on vs off; zero-shot vs fine-tuned on flat-mount demos<br/><i>NOT STARTED</i>"]:::todo
@@ -32,18 +32,18 @@ flowchart LR
   S9["capability-filtered retrieval; per-body can/should labels<br/><i>PARTIAL: body-scoped facts, affordances, capability checks; no capability-filtered retrieval</i>"]:::part
   S10["replan every step vs progress-triggered vs completion detector<br/><i>PARTIAL: replan-every-step loop only; no progress trigger or completion detector</i>"]:::part
   S11["facts in prompt vs generated reference vs none<br/><i>NOT STARTED as a comparison (prompt development only, e2e branch)</i>"]:::todo
-  S12["code-agent executive vs fixed primitives; graph diff<br/><i>PARTIAL: code-as-policy fallback merged (#53, execution OFF) + graph_diff; no KDLoop, not compared</i>"]:::part
-  S13["per-stage failure attribution<br/><i>PARTIAL: per-stage outcomes in coffee collector (unmerged); no cross-robot attribution</i>"]:::part
+  S12["code-agent executive vs fixed primitives; graph diff<br/><i>RUN: symbolic Qwen; new tasks code 6/15, program-level KDLoop 7/15, authored 13/15; known code 0/6</i>"]:::part
+  S13["per-stage failure attribution<br/><i>RUN: symbolic held-out 0.786 below 0.90 gate; post-hoc 0.857 needs fresh test; no multi-process or physics</i>"]:::part
   EM["E-Mem retrieval: hit@k, MRR, stale-above-gold<br/><i>DONE (synthetic lab bench): scale GraphRAG hit@1 0.85 / MRR 0.86 / stale 0.09 vs BM25 0.38 / 0.54 / 0.45</i>"]:::done
   E1["E1 depth for the policy: closed-loop task success<br/><i>NOT RUN</i>"]:::todo
   E2["E2 flat-mount transfer: task success<br/><i>NOT RUN</i>"]:::todo
   E3["E3 object memory: ID switches, position error, PRA<br/><i>NOT RUN</i>"]:::todo
-  E4["E4 cross-robot continuation: completion, repeated work<br/><i>NOT RUN (symbolic takeover protocol tests only)</i>"]:::todo
+  E4["E4 cross-robot continuation: completion, repeated work<br/><i>PARTIAL RUN: S13 symbolic attribution/continuation; S7 shared-memory comparison pending verification</i>"]:::part
   E5["E5 coordination: completion, conflicts<br/><i>NOT RUN (symbolic concurrency tests only)</i>"]:::todo
   E6["E6 capability-aware sharing: capability violations<br/><i>NOT RUN</i>"]:::todo
   E7["E7 planner calls: success vs VLM cost<br/><i>NOT RUN</i>"]:::todo
   E8["E8 memory to policy: task success<br/><i>NOT RUN</i>"]:::todo
-  E9["E9 adaptation cost: graph diff, KDLoop budget<br/><i>NOT RUN (graph_diff exists, no KDLoop budget)</i>"]:::todo
+  E9["E9 adaptation cost: graph diff, KDLoop budget<br/><i>SYMBOLIC RUN: 41 Qwen calls; program-level loop only, not full agent-design KDLoop; no physics</i>"]:::part
   P1 --> S0
   P1 --> S1
   P10 --> S2
@@ -76,7 +76,7 @@ flowchart LR
   S10 --> E7
   S11 --> E8
   S12 --> E9
-  L0["Status as of 2026-11-12 (main 1e24017 + named branches); see paper_strategies_status.md"]:::paper
+  L0["Verified updates 2026-11-12: S1/S2 at 6aced9a, S12/S13 at 21b5716; other rows retain earlier audit; see status table"]:::paper
   L1["done"]:::done
   L2["partly implemented"]:::part
   L3["not started / not run"]:::todo
