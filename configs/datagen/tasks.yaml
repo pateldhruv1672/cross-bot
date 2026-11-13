@@ -66,6 +66,7 @@ tasks:
   # LID PARKED: the other arm (B) places the OPEN, unlidded cup from the handover spot on the tray. Separate task block so
   # every existing cup_place job/seed/split is unchanged; never pool with the lidded cup_place/handover_to_tray results.
   cup_place_open:
+    separate_budget: true      # evaluation/pilot jobs; NOT part of total_successful (800) until Dhruv sets a collection budget
     episodes: 60
     objects: [d00864_cup]
     variants:

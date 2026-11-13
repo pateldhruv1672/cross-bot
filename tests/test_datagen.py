@@ -11,7 +11,9 @@ from crossbot.datagen import config, machine, objects, randomize, success, world
 
 def test_task_split_sums_to_800_and_is_deterministic():
     c = config.load(); js = config.jobs(c)
-    assert len(js) == c["total_successful"] == 800
+    main = [j for j in js if not c["tasks"][j.task].get("separate_budget")]
+    assert len(main) == c["total_successful"] == 800
+    assert {j.task for j in js if c["tasks"][j.task].get("separate_budget")} == {"cup_place_open"}
     assert [j.seed for j in js] == [j.seed for j in config.jobs(c)]
     for t in c["tasks"].values():
         assert sum(config.variant_counts(t).values()) == t["episodes"]
