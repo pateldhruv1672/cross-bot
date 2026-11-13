@@ -87,15 +87,49 @@ def variant_from_gap(setup: Dict[str, Any], total_gap_m: float, cfg: Dict[str, A
 
 
 def support_check(setup: Dict[str, Any], cfg: Dict[str, Any]) -> Dict[str, Any]:
-    """Mounting plate (axis-aligned, centred on the base origin) fully on the table top, with the edge margins."""
-    S = cfg["checks"]["support"]; pw, pd = S["mount_plate_m"]; tw, td = setup["table"]["size"][:2]; rows = {}; ok = True
+    """G1a + G1b. G1a (side_edge_screen_ok): the old fixed-baseline screening rectangle (axis-aligned plate centred on the
+    base origin) keeps >= min_side_edge_margin_m from the table SIDE edges. It says nothing about the back edge of the real
+    asymmetric plate, the casting overhang, fastening or the 8 mm plate height: those are G1b (mount_support_status, from the
+    config; only "verified" counts). `ok` = complete support = G1a AND G1b verified (so it is False while G1b is pending)."""
+    S = cfg["checks"]["support"]; pw, pd = S["mount_plate_m"]; tw, td = setup["table"]["size"][:2]; rows = {}; side_ok = True
     for side in ("left", "right"):
         x, y = setup["arms"][side]["base_xy"]
         mx = tw / 2 - (abs(x) + pw / 2); my = td / 2 - (abs(y) + pd / 2)
-        good = mx >= S["min_side_edge_margin_m"] - 1e-9 and my >= -1e-9
-        rows[side] = {"side_edge_margin_m": round(mx, 4), "back_edge_margin_m": round(my, 4), "ok": good}
-        ok &= good
-    return {"ok": ok, "per_base": rows, "casting_overhang_71": S["casting_overhang_note"]}
+        good = mx >= S["min_side_edge_margin_m"] - 1e-9
+        rows[side] = {"side_edge_margin_m": round(mx, 4), "side_edge_screen_ok": good,
+                      "back_edge_margin_screening_model_m": round(my, 4),
+                      "back_edge_note": "screening rectangle only (symmetric, centred); the real plate is asymmetric (63/73 mm) and its back-edge relation is G1b"}
+        side_ok &= good
+    ms = (S.get("mount_support") or {}); status = ms.get("status", "pending")
+    return {"side_edge_screen_ok": side_ok, "mount_support_status": status, "ok": bool(side_ok and status == "verified"),
+            "per_base": rows, "mount_support_unconfirmed": ms.get("unconfirmed"), "mount_model_gap": ms.get("model_gap"),
+            "casting_overhang_71": S["casting_overhang_note"]}
+
+
+def pilot_clearance(cfg: Dict[str, Any], offline: Dict[str, Any], g5: Optional[Dict[str, Any]] = None,
+                    coordinator_go: bool = False) -> Dict[str, Any]:
+    """Whether any pilot level may be launched. Needs: G1b mount support VERIFIED, every offline G1a/G2/G3/G4 cell passing,
+    G5 (cuRobo) evidence passing for the level, and an explicit coordinator go. Any missing item is a blocker; nothing is
+    inferred from offline feasibility alone."""
+    blockers = []
+    ms = (cfg["checks"]["support"].get("mount_support") or {}).get("status", "pending")
+    if ms != "verified":
+        blockers.append(f"G1b mount support/alignment {ms}: real plate tab direction/translation/back-edge offset, fastening and 8 mm height unresolved")
+    for lv, L in (offline.get("levels") or {}).items():
+        for r in L.get("layouts", []):
+            bad = [g for g, ok in (("G2", r.get("collision", {}).get("ok")), ("G3", r.get("screen_pass")), ("G4", r.get("ik_all_required_ok"))) if not ok]
+            if bad:
+                blockers.append(f"{lv} {r.get('layout')}: {','.join(bad)} not passed")
+        sup = L.get("support", {})
+        if not sup.get("side_edge_screen_ok", sup.get("ok")):
+            blockers.append(f"{lv}: G1a side-edge screen not passed")
+    if not g5:
+        blockers.append("G5 cuRobo stage 2 not run")
+    else:
+        blockers += [f"G5 {lv} failed" for lv, ok in g5.items() if not ok]
+    if not coordinator_go:
+        blockers.append("no coordinator go-ahead")
+    return {"cleared": not blockers, "blockers": blockers}
 
 
 def _poly_disc_dist(poly: np.ndarray, p) -> float:

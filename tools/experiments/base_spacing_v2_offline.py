@@ -102,7 +102,7 @@ def main():
     seeds = [home, HOME_PRECHECK] + K.seeds(home, cfg["stage_1b_ik"]["random_seeds"], 0, chain)[1:]
     res = {"stage": "offline_1_1b", "config": "configs/experiments/base_spacing_v2.yaml", "config_sha256": B.file_sha256(B.CONFIG_V2),
            "station": B.station_fingerprint(ROOT), "baseline_setup_sha256": B.file_sha256(ROOT / "setup.json"), "levels": {},
-           "label": "OFFLINE geometry + joint-limit IK only: no collision-aware planning, no physics, no simulator", "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+           "label": "OFFLINE geometry + joint-limit IK only: no collision-aware planning, no physics, no simulator; computed under the OLD fixed-baseline mount model (plate axis-aligned and centred on the base origin, base on the table top, no 8 mm plate); G1b mount support pending", "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
     tmp = Path(tempfile.mkdtemp(prefix="spacing_v2_"))
     for lv in cfg["independent_variable"]["levels"]:
         v = B.variant_from_gap(setup, lv, cfg); sp = tmp / f"setup_gap_{int(round(lv * 100)):03d}.json"
@@ -126,11 +126,13 @@ def main():
                   f"ik={row.get('ik_all_required_ok')} margin={row.get('ik_min_margin_deg')} home_gap={row['inter_arm_home_min_m']} ({row['s']} s)", flush=True)
         res["levels"][f"{lv:.2f}"] = {"bases": {s: v["arms"][s]["base_xy"] for s in ("left", "right")}, "separation_m": round(B.separation(v), 4),
                                       "setup_variant_sha256": hashlib.sha256(sp.read_bytes()).hexdigest(), "support": sup, "layouts": rows,
-                                      "stage1_pass": sup["ok"] and all(r["screen_pass"] and r["collision"]["ok"] for r in rows),
+                                      "stage1_screen_pass_G1a_G2_G3": sup["side_edge_screen_ok"] and all(r["screen_pass"] and r["collision"]["ok"] for r in rows),
+                                      "G1b_mount_support": sup["mount_support_status"],
+                                      "stage1_pass": sup["ok"] and all(r["screen_pass"] and r["collision"]["ok"] for r in rows),   # False while G1b pending
                                       "stage1b_pass": None if a.no_ik else all(r["ik_all_required_ok"] for r in rows)}
     Path(a.out).parent.mkdir(parents=True, exist_ok=True); Path(a.out).write_text(json.dumps(res, indent=1, default=float))
     for k, L in res["levels"].items():
-        print(k, "stage1", L["stage1_pass"], "stage1b", L["stage1b_pass"], "support", L["support"]["ok"])
+        print(k, "G1a+G2+G3", L["stage1_screen_pass_G1a_G2_G3"], "G1b", L["G1b_mount_support"], "stage1 complete", L["stage1_pass"], "G4", L["stage1b_pass"])
 
 
 if __name__ == "__main__":

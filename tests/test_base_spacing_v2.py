@@ -57,15 +57,49 @@ def test_materialized_setups_reproduce_and_hash():
         assert man[p.name]["sha256"] == B.file_sha256(p)
 
 
-def test_support_and_static_checks_on_all_levels():
+def test_support_split_side_edge_screen_passes_but_mount_support_pending():
     from crossbot.datagen import multitable as M
     for g in CFG["independent_variable"]["levels"]:
         v = B.variant_from_gap(SETUP, g, CFG); s = B.support_check(v, CFG)
-        assert s["ok"] and min(r["side_edge_margin_m"] for r in s["per_base"].values()) >= 0.05
+        assert s["side_edge_screen_ok"] and min(r["side_edge_margin_m"] for r in s["per_base"].values()) >= 0.05      # G1a
+        assert s["mount_support_status"] == "pending" and s["ok"] is False                                            # G1b blocks "complete support"
         c = B.static_collision_check(v, M.table_geometry(*M.NOMINAL), CFG)
         assert c["ok"], c["problems"]
     s = copy.deepcopy(SETUP); s["arms"]["left"]["base_xy"][0] = -0.86                     # plate past the side edge
-    assert not B.support_check(s, CFG)["ok"]
+    assert not B.support_check(s, CFG)["side_edge_screen_ok"]
+
+
+def test_g1b_config_records_real_plate_facts_and_model_gap():
+    ms = CFG["checks"]["support"]["mount_support"]
+    assert ms["status"] == "pending" and "8 mm" in ms["model_gap"] and "5 mm" in ms["known"] and "73 mm" in ms["known"]
+    assert any("tab direction" in u for u in ms["unconfirmed"])
+    assert "G1b_mount_support" in CFG["gates"] and "G1a_side_edge_screen" in CFG["gates"] and "G1_support" not in CFG["gates"]
+
+
+def _offline():
+    return json.loads((ROOT / "docs/assets/base_spacing_v2/offline_checks.json").read_text())
+
+
+def test_pending_mount_support_blocks_pilot_clearance_even_if_everything_else_passes():
+    off = _offline(); g5 = {lv: True for lv in off["levels"]}
+    r = B.pilot_clearance(CFG, off, g5=g5, coordinator_go=True)
+    assert not r["cleared"] and len(r["blockers"]) == 1 and r["blockers"][0].startswith("G1b mount support/alignment pending")
+    r0 = B.pilot_clearance(CFG, off)                                                     # as today: G1b + G5 + go missing
+    assert not r0["cleared"] and any("G5" in b for b in r0["blockers"]) and any("coordinator" in b for b in r0["blockers"])
+
+
+def test_pilot_clearance_not_trivially_blocked_once_g1b_verified():
+    cfg = copy.deepcopy(CFG); cfg["checks"]["support"]["mount_support"]["status"] = "verified"
+    off = _offline(); g5 = {lv: True for lv in off["levels"]}
+    assert B.pilot_clearance(cfg, off, g5=g5, coordinator_go=True)["cleared"]
+    off["levels"]["1.05"]["layouts"][0]["ik_all_required_ok"] = False
+    assert not B.pilot_clearance(cfg, off, g5=g5, coordinator_go=True)["cleared"]
+
+
+def test_original_offline_numbers_kept_and_labelled_old_fixed_baseline():
+    lab = json.loads((ROOT / "docs/assets/base_spacing_v2/offline_checks_LABEL.json").read_text())
+    assert lab["applies_to_sha256"] == B.file_sha256(ROOT / "docs/assets/base_spacing_v2/offline_checks.json")
+    assert "OLD fixed-baseline" in lab["model"] and lab["G1b"]["status"] == "pending" and "G1a" in lab["read_as"]["support.ok"]
 
 
 def test_kinematics_zero_pose_and_ik_roundtrip():

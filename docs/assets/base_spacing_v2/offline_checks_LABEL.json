@@ -1,0 +1,23 @@
+{
+ "applies_to": "docs/assets/base_spacing_v2/offline_checks.json",
+ "applies_to_sha256": "381343c3369ab7ba16826a7fdc8b530d7ee00978856437ad8aabab9e95bc61ad",
+ "produced_at_commit": "302d951876e163df3206e4a0f4d18332d44c95ef",
+ "correction": "2026-11-12 ~18:55 PT, after coordinator review of 302d951: the file's support 'ok' and 'stage1_pass' fields only cover G1a (side-edge screening of a symmetric plate rectangle centred on the base origin) plus G2/G3. They are NOT complete mounting-support passes. G1b (back edge, real asymmetric 185x136x8 mm plate, tab direction, translation, fastening, 8 mm height) is PENDING and blocks pilot clearance.",
+ "read_as": {
+  "support.ok": "G1a side-edge screening only",
+  "stage1_pass": "G1a + G2 + G3 screening under the old fixed-baseline model; NOT complete stage 1",
+  "stage1b_pass": "G4 joint-limit IK proxy (no collision) under the old fixed-baseline model"
+ },
+ "model": "OLD fixed-baseline mount model: plate axis-aligned and centred on the base origin, base on the table top (pedestal 0), no 8 mm plate, y flush assumption",
+ "G1b": {
+  "status": "pending",
+  "evidence": [
+   "cross-bot/state/xarmMount",
+   "/workspace/crossbot/reviews/xarm_mount_support_assessment.md"
+  ],
+  "known": "square-to-table confirmed; plate 5 mm inside (tab front) or 5 mm over (tab back) the back edge at the baseline y; casting beyond back edge left +18.9/+21.6 mm, right +6.1/+10.5 mm (all levels)",
+  "unconfirmed": "tab direction, plate axis/clocking, translation/back-edge offset, real table, fastening; 8 mm plate height absent in the sim"
+ },
+ "revalidation": "If G1b changes the base pose or height, G2-G4 (and G5) must be recomputed; the 302d951 numbers then remain only as the old model's results.",
+ "not_changed": "setup.json, base heights, forward/back positions, setup variants and their sha256 (MANIFEST.json) are unchanged."
+}

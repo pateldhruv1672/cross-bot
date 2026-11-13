@@ -3,7 +3,7 @@
 # Pre-registered BEFORE any v2 check or run was executed (git history of this file is the registration record).
 schema: crossbot.experiment/v1
 id: base_spacing_v2
-status: pre-registered (offline stage 1/1b may run; stage 2, pilot and sweep NOT run)
+status: pre-registered (offline G1a/G2-G4 may run; G1b mount support PENDING; stage 2, pilot and sweep NOT run)
 requests:
   - "Dhruv 2026-11-12 13:19 PT (coordinator chat): vary arm base distance up to 15 cm while recording episodes for ablation; current setup is the baseline"
   - "Dhruv confirmed: total base-to-base gap +0/+5/+10/+15 cm, each base outward 0/2.5/5/7.5 cm, symmetric about the fixed midpoint; no closer gaps"
@@ -46,9 +46,22 @@ roles:                             # same as v1 screen roles
 
 checks:
   support:
-    mount_plate_m: [0.185, 0.136]  # UFactory mounting plate, axis-aligned, centred on the base origin (as setup.json source note)
-    min_side_edge_margin_m: 0.05   # plate edge to the table side edge
-    casting_overhang_note: "#71 (base casting over the back edge) NOT decided; y is unchanged at every level, so it is identical across levels and not evaluated here"
+    # CORRECTION 2026-11-12 ~18:50 PT (coordinator review of 302d951): the support check is split. G1a (side-edge screening)
+    # is evaluable offline; G1b (back edge / complete mounting support / alignment / plate height) is PENDING and blocks the pilot.
+    mount_plate_m: [0.185, 0.136]  # G1a screening model: axis-aligned rectangle centred on the base origin (old fixed-baseline assumption)
+    min_side_edge_margin_m: 0.05   # G1a: plate edge to the table side edge
+    mount_support:                 # G1b
+      status: pending              # pending | verified ; only "verified" (with evidence) can clear the pilot
+      evidence: [cross-bot/state/xarmMount, /workspace/crossbot/reviews/xarm_mount_support_assessment.md]
+      known: >-
+        Real plate (user STEP) 185 x 136 x 8 mm, square to the table (Dhruv confirmed). Asymmetric in Y: +Y edge 63 mm and tab edge
+        73 mm from the bolt-circle centre (= base origin). With the current baseline y (centre 68 mm from the back edge) and the long
+        edge along the table, the plate is 5 mm INSIDE (tab to front) or 5 mm OVER the back edge (tab to back). Base casting extends
+        beyond the back edge by left +18.9/+21.6 mm and right +6.1/+10.5 mm, independent of the plate and of the gap level.
+      unconfirmed: [tab direction (front/back), plate axis/clocking on the 12-hole circle, translation / measured back-edge offset,
+                    real table dimensions and edge position, fastening (slots/bolts/clamps)]
+      model_gap: the simulated base sits on the table top; the real base is 8 mm higher (plate thickness); NOT modelled, NOT changed here
+    casting_overhang_note: "#71 (base casting over the back edge) NOT decided; y is unchanged at every level, so it is identical across levels; it is part of G1b, not evaluated as passing"
   static_collision:
     base_keepout_radius_m: 0.09    # link_base/link1 housing (v1 screening value)
     tray_radius_m: 0.20            # nominal tray keep-out (v1 value)
@@ -77,7 +90,10 @@ stage_1b_ik:                       # OFFLINE CPU proxy, joint limits only, NO co
   min_joint_margin_deg_report: true
 
 gates:                             # applied per (gap level, layout); a failing cell is INFEASIBLE and stays in the report
-  G1_support: mounting plates fully on the table top with >= 5 cm side-edge margin
+  G1a_side_edge_screen: mounting-plate screening rectangle (old fixed-baseline model) >= 5 cm from the table SIDE edges (offline)
+  G1b_mount_support: >-
+    complete mounting support and alignment (back-edge overhang of the real 185x136x8 mm plate and of the casting, tab direction,
+    translation, fastening, 8 mm base height) verified against measurements / Dhruv decision. PENDING; blocks pilot clearance.
   G2_static_collision: every base keep-out clearance >= 0 (machine, tray, handover spot, stand pole); plates do not overlap
   G3_reach_screen: no required target out of the 0.70 m spherical screen (marginal reported, not failing)
   G4_ik: every required pose of stage 1b solves within joint limits (offline proxy)
@@ -85,7 +101,8 @@ gates:                             # applied per (gap level, layout); a failing 
     (stage 2, NOT run offline) tools/datagen/multitable_precheck.py with CROSSBOT_SETUP=<variant> and a planner started
     with the same variant; every button pre-press+stroke and the cup slot plannable from HOME with the other arm as obstacle;
     plus base_spacing ik stage-2 pre-poses for arm B (handover, tray)
-  rule: "A level enters the pilot only for the layouts passing G1-G5; layouts failing at a level are reported as infeasible at that level." 
+  rule: "A level enters the pilot only for the layouts passing G1a, G1b, G2-G5; layouts failing at a level are reported as infeasible at that level. G1b pending = no pilot clearance for any level (crossbot.experiments.base_spacing.pilot_clearance)."
+  offline_results_label: "G2-G4 numbers of 302d951 were computed under the OLD fixed-baseline mount model (plate axis-aligned and centred on the base origin, base on the table top, no 8 mm plate); they stay valid only as that model's numbers and must be revalidated if G1b changes the base pose or height." 
 
 stage_2:
   status: not-run (needs a cuRobo planner service; GPU; resource-gated)

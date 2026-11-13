@@ -49,7 +49,8 @@
 ## Pre-registered gates (per level × layout)
 | gate | rule | offline status |
 |---|---|---|
-| G1 support | Mounting plate (185×136 mm) fully on the table top, ≥ 5 cm from the side edges | run |
+| G1a side-edge screen | Screening rectangle of the plate (185×136 mm, axis-aligned, centred on the base origin; old fixed-baseline model) ≥ 5 cm from the table side edges | run: PASS |
+| G1b mount support / alignment | Real 185×136×8 mm plate (square to table, confirmed): tab direction, translation and back-edge offset, casting overhang (#71), fastening, 8 mm base height | **PENDING**: blocks pilot clearance (`pilot_clearance`) |
 | G2 static collision | Base keep-out (r = 9 cm) clearance ≥ 0 to the machine footprint (rotated layouts, incl. drip tray), nominal tray (r = 20 cm), handover spot (r = 6 cm) and bird-eye stand pole; plates do not overlap | run |
 | G3 reach screen | No required target outside the v1 0.70 m spherical screen | run |
 | G4 joint-limit IK (CPU proxy) | Every pose the experts use solves within joint limits, no collision. **Arm A:** press pre-pose plus 6 mm stroke for all 6 buttons; cup-slot pre-slot plus insert for the 4 approach mixes; handover. **Arm B:** handover and tray. | run |
@@ -58,20 +59,20 @@
 ## Offline results (`docs/assets/base_spacing_v2/offline_checks.json`)
 CPU only; no simulator; no planner.
 
-| gap | bases x (m) | G1 min side margin | G2 min clearance machine / tray / handover / stand | G3 arm A buttons / cup place / handover (m) | G3 arm B handover / tray (m) | G4 IK | min joint margin | HOME skeleton gap | setup sha256 = manifest |
+| gap | bases x (m) | G1a side-edge margin (screening) | G2 min clearance machine / tray / handover / stand | G3 arm A buttons / cup place / handover (m) | G3 arm B handover / tray (m) | G4 IK | min joint margin | HOME skeleton gap | setup sha256 = manifest |
 |---|---|---|---|---|---|---|---|---|---|
 | 0.90 | ±0.450 | 0.372 m | 0.120 / 0.256 / 0.384 / 0.132 m | 0.401-0.647 / 0.365-0.524 / 0.536 | 0.536 / 0.547 | 16/16 | 15.6° | 0.590 m | True |
 | 0.95 | ±0.475 | 0.347 m | 0.119 / 0.261 / 0.405 / 0.157 m | 0.396-0.645 / 0.355-0.519 / 0.557 | 0.557 / 0.552 | 16/16 | 18.1° | 0.640 m | True |
 | 1.00 | ±0.500 | 0.323 m | 0.118 / 0.268 / 0.426 / 0.182 m | 0.392-0.644 / 0.346-0.515 / 0.578 | 0.578 / 0.558 | 16/16 | 21.2° | 0.690 m | True |
 | 1.05 | ±0.525 | 0.297 m | 0.118 / 0.275 / 0.448 / 0.207 m | 0.389-0.644 / 0.340-0.512 / 0.600 | 0.600 / 0.565 | 16/16 | 24.5° | 0.740 m | True |
 
-All 64 cells (4 levels × 16 layouts) pass G1–G4.
+All 64 cells (4 levels × 16 layouts) pass G1a (side-edge screening), G2, G3 and G4 under the **old fixed-baseline mount model**: plate axis-aligned and centred on the base origin, base on the table top, no 8 mm plate. **This is not a complete support/geometry pass: G1b is pending.** The numbers stay valid only for that model. They must be revalidated if G1b changes the base pose or height.
 - **G3:** no required target is "marginal" or "out of reach".
 - **What the trend shows:** moving outward slightly helps arm A reach the machine side (buttons 0.401–0.647 → 0.389–0.644 m) and lengthens the handover reach for both arms (0.536 → 0.600 m).
 - **Joint margins:** the minimum joint-limit margin per level is a property of the first feasible IK option, not the best possible. It is indicative only.
 - **Arm skeleton distance:** the inter-arm skeleton distance at HOME grows exactly by the gap increase. It is a comparative indicator, not a collision check.
 
-**Feasible offline does not mean plannable or successful.** The IK proxy ignores collisions. G5 decides which cells enter the pilot.
+**Feasible offline does not mean plannable or successful.** The IK proxy ignores collisions. G1b and G5 decide which cells may enter the pilot.
 
 ## Per-gap pilot protocol (pre-registered, NOT approved to run now)
 **Plans:** `docs/assets/base_spacing_v2/pilot_plans/press_{left,right}_gap{090,095,100,105}.json`.
@@ -85,7 +86,7 @@ All 64 cells (4 levels × 16 layouts) pass G1–G4.
 **Launch:** set `CROSSBOT_SETUP=<variant>` for both the planner and the recorder. Use CPU PhysX and the visible window.
 
 **Prerequisites:**
-- G1–G5 pass for the listed layouts at that level.
+- G1a, G1b (verified), G2–G5 pass for the listed layouts at that level. Check with `crossbot.experiments.base_spacing.pilot_clearance`.
 - `spark_isaac` slot claimed.
 - Collector headroom: 42 GiB between runs.
 - Coordinator go-ahead.
@@ -108,3 +109,26 @@ All 64 cells (4 levels × 16 layouts) pass G1–G4.
 - **Flat-support tray collider** (approved 18:06, not yet built or verified): one tray-collider version is pinned and recorded per run, and spacing and tray changes are never mixed. The press pilot does not touch the tray. Cup-skill spacing runs only after the flat tray passes its own independent verification.
 - **Camera RGB/depth offset-sign correction:** a separate versioned camera baseline (perception). Existing recordings are preserved. Every run records its camera version, and levels are compared only within one version.
 - **Casting overhang #71:** undecided; unchanged across levels.
+
+## Correction 2026-11-12 ~18:55 PT (after coordinator review of 302d951)
+
+**What changed in the gate:** the G1 check of 302d951 only showed the side-edge margin of a symmetric screening rectangle. It did not show complete mounting support. G1 is now split into G1a and G1b, defined above.
+
+**What is known about the real plate** (`cross-bot/state/xarmMount`, `/workspace/crossbot/reviews/xarm_mount_support_assessment.md`):
+- The user's real plate is 185×136×8 mm and stays square to the table (confirmed).
+- It is asymmetric in Y: the +Y edge is 63 mm and the tab edge 73 mm from the base origin.
+- At the current baseline centre (68 mm from the back edge) with the long edge along the table, it sits 5 mm inside the back edge (tab to front) or 5 mm over it (tab to back).
+- The base casting extends past the back edge: left +18.9 / +21.6 mm, right +6.1 / +10.5 mm, at every gap level.
+
+**Still unconfirmed:**
+- tab direction
+- plate axis and clocking
+- translation and measured back-edge offset
+- real table dimensions
+- fastening
+
+The simulation also omits the 8 mm plate height.
+
+**Not changed:** `setup.json`, base heights, forward/back positions, the setup variants and their sha256. The offline numbers of 302d951 (`offline_checks.json`) are kept as they were, labelled by `offline_checks_LABEL.json` (sha256-bound) as results under the old fixed-baseline model.
+
+**Effect on the pilot:** `pilot_clearance()` refuses every level while G1b is pending, even if everything else passes (tested). G5 and the pilot remain unrun.
