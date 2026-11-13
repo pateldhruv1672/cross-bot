@@ -907,6 +907,40 @@ def run_to_spout(ep, o=None, goal=None, side=None):
                          "lower_planned": bool(r3b.get("success")), "tcp_minus_commanded_lower_mm": [round(float(v) * 1000, 1) for v in (np.asarray(tcp_low) - low)]}, "mix_tried": tried}
 
 
+def _retreat(ep, side, tcp, dt, gq, osph):
+    """Back the open gripper away along the tool axis after a release (same plan as before: straight segment, static
+    obstacles). chain1, opt-in FIX["retreat_retry"]: the single 10 cm plan failed intermittently (planner-only replay of
+    chain5 from the recorded state: the same call succeeds on one try and fails on another), which left the arm around
+    the cup for the next stage. With the knob the plan is retried, also at 8 and 12 cm."""
+    dists = (0.10, 0.10, 0.08, 0.12, 0.10, 0.08) if _fx("retreat_retry") else (0.10,)
+    for n_, d_ in enumerate(dists):
+        r_ = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - d_ * dt).tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
+        if r_.get("success"):
+            ep.follow(side, r_["traj"], C.GRIPPER_OPEN); return {"success": True, "tries": n_ + 1, "dist_m": d_}
+    return {"success": False, "tries": len(dists)}
+
+
+def _clear_arm(ep, side, o):
+    """chain1 (opt-in FIX["clear_arm_a"]): after its last stage, move the arm back to the home TCP pose so it is out of
+    the other arm's way (collision-checked free-space plan; the cup at its CURRENT pose is an obstacle). Not fatal."""
+    other = "right" if side == "left" else "left"; osph = pl.spheres(side=other, q=ep.q(other).tolist())
+    obs = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + [W.object_box(_obj_now(ep, o))]
+    hf = pl.fk(side=side, q=HOME.tolist()); best = None; n_ok = 0
+    for _ in range(5):
+        r_ = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": list(hf["pos"]), "quat": list(hf["quat"])}, obstacles=obs, other_spheres=osph)
+        if not r_.get("success"):
+            continue
+        n_ok += 1; qa = np.asarray(r_["traj"]["q"], float)[:, :7]; s_ = float(np.degrees(np.abs(qa - qa[0]).max(0)).sum())
+        if best is None or s_ < best[0]:
+            best = (s_, r_)
+        if s_ <= 450.0:
+            break
+    if best is None:
+        return {"ok": False, "failure": "no plan to the home pose", "arm": side}
+    ep.phase = "clear"; ep.follow(side, best[1]["traj"], C.GRIPPER_OPEN)
+    return {"ok": True, "failure": None, "arm": side, "joint_travel_sum_deg": round(best[0], 0), "plans_ok": n_ok}
+
+
 def run_from_spout(ep, o=None, goal=None, side=None):
     """Reach into the recess along the diagonal axis, side-grasp, lift 20 mm off the drip tray, slide out along the
     tool axis, carry to the goal (handover spot), set the cup down, release and back away along the tool axis."""
@@ -971,9 +1005,7 @@ def run_from_spout(ep, o=None, goal=None, side=None):
     ep.phase = "release"; ep.tilt_guard.active = False; ep.holding[side] = None; ep.grip(side, C.GRIPPER_OPEN, 0.6)
     tcp, _ = _tcp(ep, side)
     ep.phase = "retreat"
-    r5 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - 0.10 * dt).tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
-    if r5.get("success"):
-        ep.follow(side, r5["traj"], C.GRIPPER_OPEN)
+    r5 = _retreat(ep, side, tcp, dt, gq, osph)
     ep.phase = "settle"; ep.step(int(0.8 * PHYS_HZ))
     s = cfg["tasks"]["cup_place"]["success"]
     chk = success.placed(ep.track[-12:], goal["xy"], goal["z_base"], s["pos_tol_m"], s["upright_tol_deg"], s["stable_s"], ep.grip_closed[-12:], REC_HZ)
@@ -1028,6 +1060,8 @@ def run_make_coffee(ep):
         r = run_lid_close(ep, o0, b_arm); r["stage"] = "lid_close"; stages.append(r)
         if not r["ok"]:
             return done(False, "lid_close: " + str(r.get("failure")))
+    if a.then_tray and _fx("clear_arm_a"):
+        r = _clear_arm(ep, a_arm, o0); r["stage"] = "arm_a_clear"; stages.append(r)
     if a.then_tray:
         t = sc["fixtures"]["tray"]
         tray_goal = {"type": "place", "xy": [float(t["pos"][0]), float(t["pos"][1])], "z_base": float(t["pos"][2]) + randomize.TRAY_BASE_M, "arm": b_arm}
@@ -1374,9 +1408,7 @@ def run_side_place(ep, o, goal, side, lidded=False):
     ep.phase = "release"; ep.tilt_guard.active = False; ep.holding[side] = None; ep.grip(side, C.GRIPPER_OPEN, 0.6)
     tcp, _ = _tcp(ep, side)
     ep.phase = "retreat"
-    r4 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - 0.10 * dt).tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
-    if r4.get("success"):
-        ep.follow(side, r4["traj"], C.GRIPPER_OPEN)
+    r4 = _retreat(ep, side, tcp, dt, gq, osph)
     ep.phase = "settle"; ep.step(int(0.8 * PHYS_HZ))
     s = cfg["tasks"]["cup_place"]["success"]
     chk = success.placed(ep.track[-12:], goal["xy"], goal["z_base"], s["pos_tol_m"], s["upright_tol_deg"], s["stable_s"], ep.grip_closed[-12:], REC_HZ)
