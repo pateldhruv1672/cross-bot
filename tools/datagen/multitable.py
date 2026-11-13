@@ -536,6 +536,10 @@ for b in ([int(PLAN["batch"])] if PLAN else range(a.start_batch, a.start_batch +
         j = config.Job(task, var, idx, config.split_of(task, var, idx, cfg["splits"])); sc = MT_sample(c, j)
         if "error" in sc:
             log("sampler_error", table=c.i, job=j.name, error=sc["error"]); continue
+        if CL.a.open_cup:      # lid parked: no staged lid in the scene (same rule as collect._main)
+            sc["objects"] = [o_ for o_ in sc["objects"] if o_.get("role") != "lid"]; sc.pop("lid", None); sc["open_cup"] = True
+        if var == "make_coffee" and not fill and sc["objects"] and (sc["objects"][0].get("asset") or {}).get("part") == "cup":
+            OBJ.set_fill(sc["objects"][0], "dynamic")      # starts empty, fills while the machine brews (same rule as collect._main)
         adj = adjust_spout_cup(sc)
         if fill:
             for o_ in sc["objects"]:
