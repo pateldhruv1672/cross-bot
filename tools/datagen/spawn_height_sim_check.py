@@ -20,7 +20,11 @@ ap = argparse.ArgumentParser(); ap.add_argument("--headless", action="store_true
 ap.add_argument("--physics", choices=["gpu", "cpu"], default="cpu")
 ap.add_argument("--scales", default="0.75,0.80,0.85,0.90,1.00"); ap.add_argument("--settle-s", type=float, default=2.0)
 ap.add_argument("--layouts", default="L0,L1,R6")
+ap.add_argument("--tray-support", choices=["native", "flat_v1"], default="native", help="crossbot.datagen.tray_support version (flat_v1 = approved engineered approximation)")
+ap.add_argument("--jitter-mm", default="0,0", help="cup xy offset from cup_place in mm (preregistered cells only)")
 a, _ = ap.parse_known_args()
+import os as _os
+_os.environ["CROSSBOT_TRAY_SUPPORT"] = a.tray_support          # read by coffee_station.build_magnifica
 from isaacsim import SimulationApp
 app = SimulationApp({"headless": a.headless, "width": 1280, "height": 720})
 import numpy as np, omni.usd, omni.timeline
@@ -68,7 +72,8 @@ for lay in lays:
                 for pr in Usd.PrimRange(st.GetPrimAtPath(root + "/Magnifica")):       # nested SimReady articulation roots (as multitable)
                     if pr.HasAPI(UsdPhysics.ArticulationRootAPI):
                         pr.RemoveAPI(UsdPhysics.ArticulationRootAPI); nested_roots.append(str(pr.GetPath()))
-                o = {"id": "cup", "role": "target", "yaw_deg": 0.0, "pos": list(cp), "asset": blk}
+                _jx, _jy = [float(v) / 1000 for v in a.jitter_mm.split(",")]
+                o = {"id": "cup", "role": "target", "yaw_deg": 0.0, "pos": [cp[0] + _jx, cp[1] + _jy, cp[2]], "asset": blk}
                 sc = {"objects": [o]}
                 os.environ[SH.MODE_ENV] = "legacy" if mode == "legacy" else "collider"
                 rec = SH.apply_under_spout_spawn(sc, st, root + "/Magnifica", cp, table_offset=off)
@@ -142,7 +147,7 @@ head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_out
 eff = {n: (lambda at: None if at is None or not at.IsValid() else str(at.Get()))(px.GetPrim().GetAttribute(n)) for n in (
     "physxScene:enableGPUDynamics", "physxScene:broadphaseType", "physxScene:timeStepsPerSecond", "physxScene:enableCCD", "physxScene:solverType",
     "physxScene:gpuTotalAggregatePairsCapacity", "physxScene:gpuMaxRigidContactCount")}
-rep = {"physics_scene_effective_attrs": eff, "physics_scenes": {**SCENES, "deactivated_count": len(SCENES["deactivated"])}, "nested_articulation_roots_removed": len(nested_roots),
+rep = {"tray_support": a.tray_support, "jitter_mm": a.jitter_mm, "physics_scene_effective_attrs": eff, "physics_scenes": {**SCENES, "deactivated_count": len(SCENES["deactivated"])}, "nested_articulation_roots_removed": len(nested_roots),
        "machine_build": "coffee_station.build_magnifica(articulated=False): static D00154 convex-hull colliders (collector: same hulls on a fixed articulation link)",
        "stepping": "SimulationManager.step(steps=1) per physics step (physics only, no render)", "label": "reset-only fixture check; no robot, no motion command; static machine colliders (articulated=False)",
        "physics_backend": f"PhysX {'CPU dynamics, MBP broadphase' if a.physics == 'cpu' else 'GPU dynamics, GPU broadphase (explicit)'}, TGS, CCD, {HZ} Hz", "repo_head": head,

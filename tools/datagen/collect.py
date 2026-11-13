@@ -1289,6 +1289,8 @@ def _main():
             meta = episode_meta(j, att, sc)
             if sc.get("spawn_height") is not None:
                 meta["spawn_height"] = sc["spawn_height"]
+            from crossbot.datagen import tray_support as _TS
+            meta["tray_support"] = _TS.mode()
             ep_name = j.name + (f"__{a.diagnostic}" if a.diagnostic else "") + (f"_{a.fill}" if a.fill else "")
             w = None if a.no_record else EpisodeWriter(str(OUT), ep_name, meta)
             ep = Episode(j, sc, w)
