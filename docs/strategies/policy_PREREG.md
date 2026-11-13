@@ -50,3 +50,15 @@ LeRobot policy. Same held-out scene protocol. Needs the flat-mount DROID-format 
 Blocked by: training authorisation (none beyond smoke), Gemma access for pi0.5 (#70), depth baseline decision (#70),
 dataset release (contact sheets, contact log, camera baseline fix, licence), Cloak weights extraction/serving check,
 closed-loop policy client verification, cup skills for E2 tasks beyond press.
+
+
+## Amendment A1 (2026-11-12 18:35 PT, before the corrected smoke run; reason: harness defect)
+The first smoke run (18:24-18:30 PT, script at `4e29f65`) passed `--policy.path=lerobot/smolvla_base` without
+`--policy.input_features`/`--policy.output_features`, so the policy kept the pretrained features (3 cameras, state 6,
+action 6). B1 and B2 therefore did NOT feed depth3/pointmap images to the model: their logged losses and gradient norms
+are identical to A0 at every logged step. That run is reported as **invalid for B1/B2** (all 5 exited 0 with finite
+losses, but the condition was not exercised) and is kept with its hashes. The script now sets the policy features
+explicitly per condition (images incl. depth1-3/pointmap1-3; state 16 or 20; action 16 or 14) and fails a condition
+when the logged config lacks them. All five conditions are rerun once with this harness so the five remain equivalent.
+Nothing else changes: same model, seed 0, 20 steps, batch 8, train split, losses not compared. This is a harness
+correction, not a retry to improve results; no further reruns.
