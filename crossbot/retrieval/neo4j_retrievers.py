@@ -223,8 +223,9 @@ class N4jGraphRAG(_Neo4jMixin, GraphRAGRetriever):
         entities only. Rows: id, label, aliases, score (fused), dense (cosine)."""
         k, ret = self.n_cand, "n.id AS id, n.label AS label, n.aliases AS aliases"
         vrows = self.store.vector_search(ENTITY_VEC, "Entity", self.ns, q, k, where=self.SEED_WHERE, returns=ret)
-        frows = self.store.fulltext_search(ENTITY_FT, "Entity", self.ns, lucene(query), k, where=self.SEED_WHERE, returns=ret)
+        # record the vector leg's search diagnostics BEFORE the full-text leg overwrites store.last_search
         self.last_seed = {"vector": dict(getattr(self.store, "last_search", {}) or {})}
+        frows = self.store.fulltext_search(ENTITY_FT, "Entity", self.ns, lucene(query), k, where=self.SEED_WHERE, returns=ret)
         info, fused, dense = {}, {}, {}
         vmax = max(((1 + r["cos"]) / 2 for r in vrows), default=0.0)
         for r in vrows:
