@@ -47,6 +47,39 @@ class CachedVLAWrapper(VLAWrapper):
                                        future_feat_target=fut, use_future_feat=self.use_future_feat, lambda_future_feat=self.lambda_future_feat)
 
 
+def mem_snapshot():
+    """Host memory of this training process tree (main + loader workers) from /proc, in GB, and MemAvailable."""
+    me = os.getpid(); kids = {me}
+    try:
+        for p in os.listdir("/proc"):
+            if p.isdigit():
+                try:
+                    with open(f"/proc/{p}/stat") as f:
+                        ppid = int(f.read().rsplit(")", 1)[1].split()[1])
+                    if ppid == me:
+                        kids.add(int(p))
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    anon = shm = 0
+    for p in kids:
+        try:
+            for line in open(f"/proc/{p}/status"):
+                if line.startswith("RssAnon:"):
+                    anon += int(line.split()[1])
+                elif line.startswith("RssShmem:"):
+                    shm += int(line.split()[1])
+        except Exception:
+            pass
+    avail = 0
+    for line in open("/proc/meminfo"):
+        if line.startswith("MemAvailable:"):
+            avail = int(line.split()[1])
+    g = 2 ** 20
+    return {"rss_anon_gb": round(anon / g, 2), "rss_shmem_gb": round(shm / g, 2), "procs": len(kids), "mem_available_gb": round(avail / g, 1)}
+
+
 def lr_lambda_factory(total, warmup, lr, lr_min):
     def f(step):
         if step < warmup:
@@ -152,11 +185,20 @@ def main():
         train_ds = make_dataset(cfg, os.path.expanduser(cfg.dataset.dataset_dir), val=False, max_episodes=max_eps)
         val_ds = make_dataset(cfg, os.path.expanduser(cfg.dataset.val_dir), val=True, max_episodes=max_eps)
     bs = int(cfg.smoke.batch_size) if smoke else int(T.batch_size)
-    nw = int(cfg.system.num_workers)
-    train_dl = DataLoader(train_ds, batch_size=bs, shuffle=True, num_workers=nw, pin_memory=True, collate_fn=collate_fn,
-                          drop_last=True, persistent_workers=nw > 0, prefetch_factor=4 if nw else None)
+    # Loader memory. Every batch a worker prepares sits in shared memory until the main process takes it:
+    # in flight = num_workers * prefetch_factor batches (plus a pinned copy with pin_memory). With cached DINOv3
+    # features a sample is ~3.6 MB, so batch 128 = ~0.46 GB per batch; the first full run (12 workers x prefetch 4
+    # = 48 batches, ~22 GB shared memory, plus pinned copies) was OOM-killed before step 1 (2026-11-24 07:15).
+    # On the GB10 host and GPU share one memory, so pinning only duplicates batches: pin_memory defaults to off.
+    nw = int(cfg.system.num_workers); pf = int(cfg.system.get("prefetch_factor", 2))
+    pin = bool(cfg.system.get("pin_memory", False)); vnw = int(cfg.system.get("val_num_workers", 2))
+    train_dl = DataLoader(train_ds, batch_size=bs, shuffle=True, num_workers=nw, pin_memory=pin, collate_fn=collate_fn,
+                          drop_last=True, persistent_workers=nw > 0, prefetch_factor=pf if nw else None)
     g = torch.Generator(); g.manual_seed(0)
-    val_dl = DataLoader(val_ds, batch_size=bs, shuffle=True, generator=g, num_workers=min(nw, 8), collate_fn=collate_fn, drop_last=False)
+    val_dl = DataLoader(val_ds, batch_size=bs, shuffle=True, generator=g, num_workers=vnw, collate_fn=collate_fn, drop_last=False,
+                        prefetch_factor=pf if vnw else None)
+    sample_mb = sum(v.numel() * v.element_size() for v in train_ds[0].values() if torch.is_tensor(v)) / 2 ** 20
+    inflight_gb = round(sample_mb * bs * nw * pf * (2 if pin else 1) / 1024, 2)
 
     vision, dino_h, n_reg, patch = ModelFactory.create_vision_encoder(os.path.expanduser(cfg.model.vision_encoder.checkpoint_path), dtype, dev)
     feat_layers = list(cfg.model.vision_encoder.feat_layers)
@@ -194,7 +236,8 @@ def main():
         d["t"] = time.time(); mf.write(json.dumps(d) + "\n"); mf.flush(); print(json.dumps(d), flush=True)
     log({"event": "start", "run_dir": run_dir, "smoke": smoke, "train_anchors": len(train_ds), "val_anchors": len(val_ds),
          "train_invalid_anchors": getattr(train_ds, "n_invalid_anchors", 0), "steps_per_epoch": steps_per_epoch, "plan_steps": plan,
-         "batch": bs, "cached_features": bool(froot), "trainable_params": n_train, "frozen_vision_params": n_vis, "lila_root": LILA_ROOT, "torch": torch.__version__})
+         "batch": bs, "num_workers": nw, "prefetch_factor": pf, "pin_memory": pin, "sample_mb": round(sample_mb, 2),
+         "loader_inflight_gb_est": inflight_gb, "mem": mem_snapshot(), "cached_features": bool(froot), "trainable_params": n_train, "frozen_vision_params": n_vis, "lila_root": LILA_ROOT, "torch": torch.__version__})
 
     def save(tag, extra=None):
         ck = {"model_state_dict": am.state_dict(), "ema_state_dict": {k: v.cpu() for k, v in ema.shadow.items()}, "ema_n": ema.n,
@@ -206,7 +249,7 @@ def main():
         torch.save(inf, os.path.join(run_dir, f"ema_{tag}.pt"))
         return os.path.join(run_dir, f"ema_{tag}.pt")
 
-    t_start = time.time(); win_t = time.time(); win_n = 0
+    t_start = time.time(); win_t = time.time(); win_n = 0; peak = {"rss_anon_gb": 0.0, "rss_shmem_gb": 0.0, "min_avail_gb": 1e9}
     for si in range(state["stage"], len(stages)):
         S = stages[si]
         opt = torch.optim.AdamW(am.parameters(), lr=float(S["lr"]), betas=tuple(T.betas), weight_decay=float(T.weight_decay))
@@ -236,6 +279,9 @@ def main():
                          "loss_mse": info["loss_mse"], "loss_future_feat": info.get("loss_future_feat", 0.0), "grad_norm": float(gn),
                          "lr": opt.param_groups[0]["lr"], "steps_per_s": round(sps, 3), "samples_per_s": round(sps * bs, 1),
                          "peak_mem_gb": round(torch.cuda.max_memory_allocated() / 2 ** 30, 2), "eta_h": round(left / max(sps, 1e-6) / 3600, 2)}
+                    m = mem_snapshot(); d["mem"] = m
+                    peak["rss_anon_gb"] = max(peak["rss_anon_gb"], m["rss_anon_gb"]); peak["rss_shmem_gb"] = max(peak["rss_shmem_gb"], m["rss_shmem_gb"])
+                    peak["min_avail_gb"] = min(peak["min_avail_gb"], m["mem_available_gb"]); d["host_peak"] = dict(peak)
                     log(d)
                     json.dump({**d, "total_steps": total_steps, "run_dir": run_dir, "updated": time.strftime("%Y-%m-%dT%H:%M:%S%z")},
                               open(os.path.join(run_dir, "status.json"), "w"))

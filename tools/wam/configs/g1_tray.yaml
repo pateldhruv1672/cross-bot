@@ -82,5 +82,9 @@ smoke:
   eval_batches: 2
 
 system:
-  num_workers: 12
-  pin_memory: true
+  # Loader memory: in flight = num_workers * prefetch_factor batches in shared memory (~0.46 GB per xArm batch of 128
+  # with cached features). 12 workers x prefetch 4 OOM-killed the first run; see train_lila.py.
+  num_workers: 6
+  prefetch_factor: 2
+  val_num_workers: 2
+  pin_memory: false   # GB10 unified memory: pinning only duplicates batches

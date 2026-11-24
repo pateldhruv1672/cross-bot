@@ -23,4 +23,16 @@ r = {"anchors": idx, "feat_shape": list(fc.shape), "future_shape": list(fu.shape
      "future_max_abs_diff": float((ff.float() - fu.float()).abs().max()), "future_rel_mean_abs_diff": float((ff.float() - fu.float()).abs().mean() / ff.float().abs().mean()),
      "state_equal": bool(torch.equal(bl["state"], bc["state"])), "action_equal": bool(torch.equal(bl["action_sequence"], bc["action_sequence"])),
      "mask_equal": bool(torch.equal(bl["action_mask"], bc["action_mask"])), "task_cond_equal": bool(torch.equal(bl["task_cond"], bc["task_cond"]))}
+r["per_anchor_rel"] = [round(float((fl[i].float() - fc[i].float()).abs().mean() / fl[i].float().abs().mean()), 5) for i in range(len(idx))]
+r["per_anchor_pixel_equal_to_hdf5"] = []
+import h5py, cv2
+from lila_data import _decode
+for i, a in enumerate(idx):
+    g = live.valid_indices[a]; ep = live.episode_metadata[np.searchsorted(live._ep_end_bounds, g, side="right")]
+    r["per_anchor_pixel_equal_to_hdf5"].append([ep["hdf5_path"].split("/")[-1], int(g - ep["global_start"])])
+# same images through the vision encoder one at a time
+with torch.no_grad():
+    single = torch.cat([torch.stack(w.get_vision_features(bl["pixel_values"][i:i + 1]), 1) for i in range(len(idx))])
+r["single_vs_batch4_rel"] = round(float((single.float() - fl.float()).abs().mean() / fl.float().abs().mean()), 5)
+r["single_vs_cache_rel"] = round(float((single.float() - fc.float()).abs().mean() / fc.float().abs().mean()), 5)
 print("CACHE_CHECK", json.dumps(r))
