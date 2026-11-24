@@ -214,7 +214,8 @@ class RobotRuntime:
     def __init__(self, robot: str, pack, log, canvas: SharedCanvas, body, *, llm=None, resumes=None, catalog=None, registry=None,
                  state_dir="runs/arch_rt/local", clock=time.time, say=None, retriever_factory=None, claim_jitter_s: float = 0.3,
                  execution_mode: str = "deployment", fallback=None, step_timeout_s: float = 120.0, min_confidence: float = 0.5,
-                 agent_checkpoints: bool = True, continuation: str = "restart"):
+                 agent_checkpoints: bool = True, continuation: str = "restart",
+                 allocation=None, allocation_options: Optional[Dict[str, Any]] = None):
         self.me, self.pack, self.log, self.canvas = robot, (load_envpack(pack) if isinstance(pack, str) else pack), log, canvas
         self.catalog = catalog or load_catalog()
         self.registry = registry or load_registry(self.pack.registry)
@@ -266,6 +267,8 @@ class RobotRuntime:
         self.continuation = continuation
         if fallback is not None:
             require_backend(body, "code-as-policy fallback", robot, execution_mode)
+        from .allocation import make_strategy               # S8: task allocation strategy (default 'claim' = unchanged)
+        self.alloc = make_strategy(self, allocation, **(allocation_options or {}))
 
     # ---------------- bookkeeping ----------------
     def note(self, event_type: str, **kw):
@@ -421,6 +424,8 @@ class RobotRuntime:
         t = self.pick()
         if t is not None:
             return "task" if self.take(t) else "idle"
+        if getattr(self.alloc, "engaged", None) is not None and self.alloc.engaged(self.clock()):
+            return "idle"                                  # deliberating on a task: stay available, no duty
         return "duty" if self.duty() else "idle"
 
     def read_events(self):
@@ -431,6 +436,7 @@ class RobotRuntime:
             if self.state.seen(eid):
                 continue                                             # at-least-once delivery: dedupe by event id
             self.state.mark(eid)
+            self.alloc.on_event(e)
             if e.get("producer") != self.me and e.get("created_by") == self.me and e.get("kind") in ("reject", "fail", "expire", "release", "lease_expired"):
                 self.note("my_offer_" + e["kind"], task=e.get("task_id"), reason=e.get("reason"), by=e.get("producer"))
             if e.get("kind") == "complete" and e.get("task_id") in self.state.d["waiting"]:
@@ -439,7 +445,7 @@ class RobotRuntime:
 
     def pick(self) -> Optional[Dict[str, Any]]:
         now = time.time()
-        best = []
+        cands = []
         for t in self.log.tasks(statuses=["offered"]):
             tid, p = t["task_id"], t.get("payload") or {}
             if t.get("recipient") not in (None, "", self.me) or self.me in (t.get("rejected_by") or []):
@@ -447,24 +453,24 @@ class RobotRuntime:
             if H.validate_payload(self.pack, p, known=self.memory_ids() | set(p.get("refs") or [])):   # refs vouched by the store
                 continue
             k = self.pack.handovers[p["kind"]]
-            if self.gaps_for(k, p["params"]):
+            gaps = self.gaps_for(k, p["params"])
+            if gaps:
+                self.alloc.on_ineligible(t, k, gaps)
                 continue
             first = self.state.d["first_seen"].setdefault(tid, now)
-            if not self.preferred(k) and now - first < k.defer_s:
-                continue
             if tid in self.state.d["waiting"].values() and now - self.state.d["first_seen"].get("w:" + tid, 0) < 30:
                 continue
-            best.append((0 if self.preferred(k) else 1, float(t.get("created_at") or 0), t))
+            cands.append({"t": t, "k": k, "preferred": self.preferred(k), "first": first})
         self.state.save()
-        if not best:
+        if not cands:
             return None
-        best.sort(key=lambda x: x[:2])
-        return best[0][2]
+        return self.alloc.select(cands, now)            # claim (default): role-hint deferral, then oldest offer first
 
     def take(self, t) -> bool:
         p = t["payload"]; k = self.pack.handovers[p["kind"]]
         time.sleep(random.uniform(0, self.jitter))
         token = self.log.claim(t["task_id"], self.me, self.caps, k.lease_s)
+        self.alloc.on_claim_result(t, token)
         if not token:
             return False
         prev = t.get("claimed_by")
@@ -947,7 +953,7 @@ class RobotRuntime:
 
     def offer(self, tid: str, kind: str, params: Dict[str, Any], evidence: List[str], cause: Optional[str], vouched=()):
         payload = H.make_payload(self.pack, kind, params, known=self.memory_ids() | set(vouched))
-        self.log.offer(tid, kind, self.me, recipient=None, required_capabilities=payload["required_skills"], refs=payload["refs"],
+        self.log.offer(tid, kind, self.me, recipient=self.alloc.recipient_for(kind, payload), required_capabilities=payload["required_skills"], refs=payload["refs"],
                        evidence=evidence, causes=[cause] if cause else [], payload=payload, event_id=f"{tid}:offer")
         self.note("offered", task=tid, kind=kind, cause=cause)
 
