@@ -386,18 +386,24 @@
     "cup on the table"
    ],
    "recovery_options": [],
-   "known_failures": [],
+   "known_failures": [
+    "dev_c3_lila_s1 (2026-11-24): 0/15, all tick cap; demo-like approach then no grasp: min TCP-cup 0.016-0.36 m, gripper never closes on the cup (closes in mid-air in 4 scenes), cup pushed or tipped in 6 scenes, joints saturate near limits afterwards"
+   ],
    "status": "available 2026-11-24: xArm t25 delta run done (WAM agent)",
    "history": {
     "dev_in_range": {
-     "n": 0,
+     "n": 10,
      "s": 0,
-     "runs": []
+     "runs": [
+      "dev_c3_lila_s1"
+     ]
     },
     "dev_left_side": {
-     "n": 0,
+     "n": 5,
      "s": 0,
-     "runs": []
+     "runs": [
+      "dev_c3_lila_s1"
+     ]
     }
    }
   },
