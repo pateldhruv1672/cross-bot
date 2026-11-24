@@ -53,10 +53,13 @@
   "act_s1",
   "act_s2",
   "act_s3",
-  "act_s4",
+  "act_s4"
+ ],
+ "deferred_order": [
   "smolvla_lora_smoke",
   "smolvla_lora",
   "pi05_lora_smoke",
   "pi05_lora"
- ]
+ ],
+ "_deferred_doc": "Dhruv 2026-11-24 02:09 PT: keep ACT as the baseline for now; SmolVLA and pi0.5 LoRA fine-tuning continue once the thesis system work is done. To resume, append deferred_order to order and rerun make_jobs.py."
 }
