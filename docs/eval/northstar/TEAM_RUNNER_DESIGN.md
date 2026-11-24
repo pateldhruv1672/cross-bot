@@ -127,3 +127,19 @@ Interface: `predict(robot, candidate, view) -> {p_success, duration_s, duration_
 2. Smoke: three robots spawned in one coffee_lab scene, idle 60 s, `asset_fixes` and contact logger checked.
 3. Smoke: one order end to end under P0 (dev seed 70000).
 4. P4/W0 hooks; dev seeds 70000-70009 for debugging; then v2.1 commit; then test seeds.
+
+## 9. Implementation status (2026-11-24 11:20 PT)
+
+- `tools/eval/concurrent/team_core.py`: Ledger (EventLog client per robot; resources as leased ledger tasks with
+  renewal every tick), decision hooks with P0/P1/P4 policies, W0 rules predictor (cards -> (s+1)/(n+2)), agents
+  (claim -> accept -> skill generator -> complete/fail -> chained offers brew -> tray_load -> carry), table-check
+  freshness from stored complete events (no shared Python state between agents), order stream, metrics including
+  double claims recomputed from ledger history.
+- `symbolic_body.py` + `test_team_core.py`: logic unit tests only (5 pass: all orders delivered and zero double
+  claims/holds under P0/P1/P4 on dev seed 70000's schedule; P1 keeps checks on the Go2; a failing skill is recorded).
+  These are not results: symbolic bodies have nominal durations and always succeed.
+- `bodies_isaac.py`: XArmBody maps brew/tray_load onto the v1 harness components with leases around the shared
+  resources. G1Body/Go2Body raise NotImplementedError until ported. Still missing: P2/P3 adapters, W1/W2 predictors,
+  the team scene builder and `team_run.py` (Isaac tick loop calling Agent.step/keepalive per robot greenlet).
+- Known simplification to resolve before v2.1: a cup left on the handover spot is not modelled as holding
+  `res:handover_spot` between brew and tray_load (agents release all leases at task end).
