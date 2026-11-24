@@ -135,4 +135,8 @@ Not run: Isaac Sim / GPU closed-loop runs (nothing physical was claimed by this 
 - `integration/press-qa-v1` (local only): parked press QA work, conflicts in multitable.py.
 - `crossbot/wam`, `crossbot/northstar-harness`: waiting for their agents to mark a commit ready; `crossbot/roboharness`: outside this task's list.
 
+### Late merge: `main` moved during the integration
+
+`github/main` advanced from `fbd60c7` to `e5004d4` at 05:10 PT (PR #74: approved thesis research questions; README.md, TODO.md, docs/thesis/RESEARCH_QUESTIONS.md, docs only). Merged into the integration branch as `dfdffaf` without conflicts; no code changed, so the full-suite result at `f695429` stands for the code.
+
 No PR was opened, main was not changed, nothing was force-pushed or deleted.
