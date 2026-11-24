@@ -108,12 +108,13 @@ class Understanding:
         o_emb = self.enc.image([obs.images[c] for c in obs.cameras])
         g = self.text_emb(subtask)
         quality = {c: input_quality(obs.images[c], self.cfg.get("quality")) for c in obs.cameras}
-        per = {}
+        per, models = {}, {}
         for p in candidates:
             bank = self.banks.get(p)
             model = self.bridge.build(bank, subtask, g, o_emb) if bank is not None and len(bank) else None
+            models[p] = model
             per[p] = {"visual_context": visual_context(bank, o_emb, self.bridge.cfg["alpha"], int(self.cfg.get("vis_k", 8)), subtask),
                       "semantic_context": semantic_context(bank, g, self.text_emb(card_text[p]) if card_text and p in card_text else None),
                       "state_compatibility": self.bridge.compatibility(model, obs.state_raw)}
         return {"subtask": subtask, "input_quality": quality, "uncertainty": self.unc.assess(), "per_policy": per,
-                "_o_emb": o_emb, "_g_emb": g}
+                "_o_emb": o_emb, "_g_emb": g, "_models": models}

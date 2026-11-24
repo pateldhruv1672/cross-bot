@@ -49,7 +49,8 @@ class RoboHarness:
         policies = {n: make_policy(c, (cfg.get("policy_overrides", {}) or {}).get(n)) for n, c in cards.items()}
         banks = {}
         for n, p in (cfg.get("banks", {}) or {}).items():
-            bp = Path(p) if Path(p).is_absolute() else root / p
+            from .config import resolve
+            bp = resolve(p)
             if n in cards and (bp / "bank.json").exists():
                 banks[n] = EpisodicBank.load(bp)
             else:
@@ -60,7 +61,8 @@ class RoboHarness:
         agent = make_agent(cfg.get("agent", {"kind": "llm"}), log)
         h = cls(cfg, env, cards, policies, banks, enc, agent, bridge, planner, log, RoutingCode(), run_dir)
         if cfg.get("evolved_state"):
-            h.evolution.load(cfg["evolved_state"])
+            from .config import resolve
+            h.evolution.load(resolve(cfg["evolved_state"]))
         log.append("harness_config", cfg=cfg, encoders_fake=bool(getattr(enc, "fake", False)), agent=getattr(agent, "kind", "?"),
                    planner=type(planner).__name__, banks={k: len(v) for k, v in banks.items()})
         return h
@@ -103,7 +105,8 @@ class RoboHarness:
         if bank is None or len(bank) == 0:
             self.log.append("bridge", subtask=subtask, policy=policy, ok=False, reason="no_bank")
             return {"executed": False}
-        res = self.bridge.run(bank, subtask, ev["_g_emb"], ev["_o_emb"], obs.state_raw, self.planner, self.env.planning_context())
+        res = self.bridge.run(bank, subtask, ev["_g_emb"], ev["_o_emb"], obs.state_raw, self.planner, self.env.planning_context(),
+                              model=(ev.get("_models") or {}).get(policy))
         out = {"executed": False, **res.summary()}
         if res.ok and res.trajectory:
             ex = self.env.execute_joint_trajectory(res.trajectory)

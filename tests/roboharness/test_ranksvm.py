@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from crossbot.roboharness.ranksvm import build_pairs, fit_pairwise, fit_ranksvm, normalize_offsets, pairwise_accuracy, primal_objective
+from crossbot.roboharness.ranksvm import build_pairs, fit_pairwise, fit_pairwise_pg, fit_ranksvm, normalize_offsets, pairwise_accuracy, primal_objective
 
 
 def test_normalize_offsets_range_and_zero():
@@ -58,3 +58,13 @@ def test_against_sklearn_if_available():
     m.fit(Xs, ys)                           # symmetric pairs: same optimum direction, objective counts each pair twice
     w = m.coef_.ravel()
     assert w @ res.w / np.linalg.norm(w) / np.linalg.norm(res.w) > 0.99
+
+
+def test_projected_gradient_solver_matches_coordinate_descent():
+    rng = np.random.default_rng(3)
+    X = rng.normal(size=(300, 6)) + 0.2
+    a = fit_pairwise(X, C=1.0, max_iter=5000, tol=1e-9)
+    b = fit_pairwise_pg(X, C=1.0, max_iter=20000, tol=1e-7)
+    assert b.converged
+    assert abs(a.primal - b.primal) < 1e-3 * max(1.0, a.primal)
+    assert b.w @ a.w / np.linalg.norm(a.w) / np.linalg.norm(b.w) > 0.999

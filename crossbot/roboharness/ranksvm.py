@@ -94,15 +94,43 @@ def fit_pairwise(X: np.ndarray, C: float = 1.0, max_iter: int = 1000, tol: float
     return RankSVMResult(w=w, n_pairs=n, iterations=it, converged=converged, primal=primal_objective(w, X, C), dual=-dual)
 
 
+def fit_pairwise_pg(X: np.ndarray, C: float = 1.0, max_iter: int = 3000, tol: float = 1e-4) -> RankSVMResult:
+    """Same dual QP solved with accelerated projected gradient (FISTA), fully vectorised:
+    grad = X (X^T alpha) - 1, step 1/L with L = ||X||_2^2, projection onto [0, C]. Stops when the relative duality gap
+    (primal(w) - dual(alpha)) / max(1, |primal|) < tol. Used by default (fast for 10^4-10^5 pairs)."""
+    X = np.asarray(X, dtype=np.float64)
+    n, d = X.shape
+    if n == 0:
+        return RankSVMResult(np.zeros(d), 0, 0, True, 0.0, 0.0)
+    L = float(np.linalg.norm(X, 2) ** 2) or 1.0
+    a = np.zeros(n); z = a.copy(); tk = 1.0; it = 0; converged = False; best = None
+    for it in range(1, max_iter + 1):
+        g = X @ (X.T @ z) - 1.0
+        a_new = np.clip(z - g / L, 0.0, C)
+        t_new = 0.5 * (1 + np.sqrt(1 + 4 * tk * tk))
+        z = a_new + ((tk - 1) / t_new) * (a_new - a)
+        a, tk = a_new, t_new
+        if it % 25 == 0 or it == max_iter:
+            w = X.T @ a
+            pr = primal_objective(w, X, C); du = float(a.sum() - 0.5 * w @ w)
+            if best is None or pr < best[0]:
+                best = (pr, w.copy(), du)
+            if (pr - du) / max(1.0, abs(pr)) < tol:
+                converged = True
+                break
+    pr, w, du = best
+    return RankSVMResult(w=w, n_pairs=n, iterations=it, converged=converged, primal=pr, dual=du)
+
+
 def fit_ranksvm(S: np.ndarray, y: np.ndarray, C: float = 1.0, max_pairs: Optional[int] = 20000, seed: int = 0,
-                groups: Optional[np.ndarray] = None, within_groups_only: bool = False, max_iter: int = 1000,
-                tol: float = 1e-4) -> RankSVMResult:
+                groups: Optional[np.ndarray] = None, within_groups_only: bool = False, max_iter: int = 3000,
+                tol: float = 1e-4, solver: str = "pg") -> RankSVMResult:
     """Fit f_score on normalised states S (n x d) with signed temporal offsets y (n,)."""
     S = np.asarray(S, dtype=np.float64)
     y_hat = normalize_offsets(y)
     P = build_pairs(y_hat, max_pairs=max_pairs, seed=seed, groups=groups, within_groups_only=within_groups_only)
     X = S[P[:, 0]] - S[P[:, 1]] if len(P) else np.zeros((0, S.shape[1]))
-    res = fit_pairwise(X, C=C, max_iter=max_iter, tol=tol, seed=seed)
+    res = fit_pairwise_pg(X, C=C, max_iter=max_iter, tol=tol) if solver == "pg" else fit_pairwise(X, C=C, max_iter=max_iter, tol=tol, seed=seed)
     if len(P):
         res.stats["train_pair_accuracy"] = float(np.mean(X @ res.w > 0))
     return res

@@ -70,6 +70,8 @@ def test_evolution_proposes_and_validates(tmp_path):
 
 def test_extract_json_takes_last_object():
     assert extract_json('thinking {"a": 1} answer: {"policy": "b", "why": "x"}') == {"policy": "b", "why": "x"}
+    nested = 'ok {"subtasks": [{"subtask": "a", "policy": "p"}, {"subtask": "b {x}", "policy": "q"}]}'
+    assert extract_json(nested)["subtasks"][1]["subtask"] == "b {x}"
 
 
 def test_fake_encoders_require_explicit_opt_in():

@@ -45,11 +45,13 @@ def _coffee_nodes(data, ep, stride, enc, fk, cams, text_cache):
     return nodes
 
 
-def build_banks(cfg: Dict[str, Any], limit: int = 0) -> Dict[str, Any]:
+def build_banks(cfg: Dict[str, Any], limit: int = 0, only: str = "") -> Dict[str, Any]:
     tc = cfg["train"]["banks"]; enc = make_encoders(cfg.get("encoders", {}))
     cards = load_cards(cfg["cards"], resolve("."))
     report = {"started": time.time(), "encoders_fake": bool(getattr(enc, "fake", False)), "banks": {}}
     for pol, spec in tc.items():
+        if only and pol not in only.split(","):
+            continue
         out = resolve(cfg["banks"][pol])
         if spec["source"] == "coffee_lerobot":
             from .envs.lerobot_data import CAMS, LeRobotEpisodes
@@ -196,10 +198,11 @@ def main(argv=None):
     ap.add_argument("cmd", choices=["build-banks", "calibrate-bridge", "evolve", "download-behavior"])
     ap.add_argument("--config", required=True); ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--queries", type=int, default=40); ap.add_argument("--out", default="")
+    ap.add_argument("--policies", default="", help="build-banks: comma-separated subset")
     a = ap.parse_args(argv)
     cfg = load_config(a.config)
     if a.cmd == "build-banks":
-        rep = build_banks(cfg, a.limit)
+        rep = build_banks(cfg, a.limit, a.policies)
     elif a.cmd == "calibrate-bridge":
         rep = calibrate_bridge(cfg, a.queries)
     elif a.cmd == "download-behavior":

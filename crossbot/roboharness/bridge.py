@@ -32,7 +32,7 @@ PAPER_DEFAULTS = {
 }
 DEFAULTS = dict(PAPER_DEFAULTS, **{
     "k_text": 256, "k_vis": 8, "alpha": 0.5, "segment_radius": 30, "same_gripper": True, "gripper_threshold": 0.5,
-    "eps_support": 0.15, "norm_eps": 1e-6, "c_svm": 1.0, "max_pairs": 20000, "svm_max_iter": 1000,
+    "eps_support": 0.15, "norm_eps": 1e-6, "c_svm": 1.0, "max_pairs": 20000, "svm_max_iter": 3000, "svm_tol": 1e-4, "svm_solver": "pg",
     "score_space": "minmax_support",     # or "raw" (literal w^T s against theta)
     "cost_space": "horizon",             # C_motion / motion_horizon_steps; or "raw" control steps
     "motion_horizon_steps": 150,
@@ -120,7 +120,8 @@ class MemoryBridge:
         ids, offs, grp = np.concatenate(ids), np.concatenate(offs), np.concatenate(grp)
         norm = bank.normalizer(c["norm_eps"])
         S_raw = bank.S_raw[ids]; S = norm(S_raw)
-        svm = fit_ranksvm(S, offs, C=c["c_svm"], max_pairs=c["max_pairs"], seed=c["seed"], max_iter=c["svm_max_iter"])
+        svm = fit_ranksvm(S, offs, C=c["c_svm"], max_pairs=c["max_pairs"], seed=c["seed"], max_iter=c["svm_max_iter"],
+                          tol=c["svm_tol"], solver=c["svm_solver"])
         f = svm.score(S)
         return LocalProgressModel(bank.policy, subtask, norm, svm, anchors, ids, S, S_raw, offs, grp,
                                   float(f.min()), float(f.max()), c)
@@ -209,8 +210,10 @@ class MemoryBridge:
                 return BridgeResult(False, "timeout", theta_final=theta, rounds=rounds, elapsed_s=self.clock() - t0, diagnostics=diag)
             theta -= c["theta_step"]
 
-    def run(self, bank: EpisodicBank, subtask: str, g_emb, o_emb, s_raw_now, planner, plan_ctx=None) -> BridgeResult:
-        model = self.build(bank, subtask, g_emb, o_emb)
+    def run(self, bank: EpisodicBank, subtask: str, g_emb, o_emb, s_raw_now, planner, plan_ctx=None, model=None) -> BridgeResult:
+        """model: a LocalProgressModel already built for the same (bank, subtask, observation), e.g. by the
+        state-compatibility understanding skill; rebuilt otherwise."""
+        model = model if model is not None else self.build(bank, subtask, g_emb, o_emb)
         res = self.select(model, s_raw_now, planner, plan_ctx)
         if model is not None:
             res.diagnostics.update({"n_anchors": int(len(model.anchors)), "n_states": int(len(model.node_ids)),

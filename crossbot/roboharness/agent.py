@@ -75,19 +75,30 @@ Return JSON: {{"param_updates": [{{"target": "harness" | "policy:<name>", "param
 
 
 def extract_json(text: str) -> Dict[str, Any]:
-    """Last balanced JSON object in text (models may print reasoning first)."""
-    best = None
+    """The JSON object that ends LAST in the text (models may print reasoning or examples first); among objects ending
+    at the same place the outermost wins, so a list of items inside the answer object is not mistaken for the answer."""
+    best, best_key = None, None
     for m in re.finditer(r"\{", text):
-        depth = 0
+        depth, instr, esc = 0, False, False
         for j in range(m.start(), len(text)):
             ch = text[j]
-            if ch == "{":
+            if instr:
+                esc = (ch == "\\") and not esc
+                if ch == '"' and not esc:
+                    instr = False
+                continue
+            if ch == '"':
+                instr = True
+            elif ch == "{":
                 depth += 1
             elif ch == "}":
                 depth -= 1
                 if depth == 0:
                     try:
-                        best = json.loads(text[m.start():j + 1])
+                        obj = json.loads(text[m.start():j + 1])
+                        key = (j, -m.start())
+                        if best_key is None or key > best_key:
+                            best, best_key = obj, key
                     except Exception:
                         pass
                     break
@@ -147,7 +158,10 @@ class LLMAgent:
     def decompose(self, instruction, vocab, cards, context) -> Optional[List[Dict[str, Any]]]:
         out = self._ask("decompose", DECOMPOSE.format(instruction=instruction, vocab=_short(vocab, 3000), cards=_yaml_cards(cards),
                                                        context=_short(context, 3000), log=self._log_tail()))
-        return out.get("subtasks") if isinstance(out, dict) else None
+        if not isinstance(out, dict):
+            return None
+        plan = out.get("subtasks") or out.get("plan")
+        return plan if isinstance(plan, list) else None        # a lone item is not a plan: caller falls back
 
     def route(self, subtask, planned, evidence, stats) -> Optional[str]:
         out = self._ask("route", ROUTE.format(subtask=subtask, planned=planned, evidence=_short(evidence, 4000),
@@ -205,5 +219,5 @@ def make_agent(cfg: Dict[str, Any], log):
     if kind == "scripted":
         return ScriptedAgent(log, int(cfg.get("max_retries", 1)))
     client = LLMClient(cfg.get("base_url"), cfg.get("model"), None, int(cfg.get("max_tokens", 2500)),
-                       float(cfg.get("temperature", 0.2)), float(cfg.get("timeout", 300)))
+                       float(cfg.get("temperature", 0.2)), float(cfg.get("timeout", 300)), bool(cfg.get("reasoning_suffix", True)))
     return LLMAgent(client, log, int(cfg.get("max_log", 12)))
