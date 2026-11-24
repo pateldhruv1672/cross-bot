@@ -33,6 +33,7 @@ ap.add_argument("--planner-timeout-s", type=float, default=180.0, help="a planne
 ap.add_argument("--table-plan", default="", help="explicit per-table plan JSON (layout, task, variant, index, fill, scale, baseline); runs ONE batch")
 ap.add_argument("--no-partitions", action="store_true", help="omit the visual-only walls between table cells")
 ap.add_argument("--no-rigs", action="store_true", help="diagnostic only: build without the D435i rigs (never for recording)")
+ap.add_argument("--policy-config", default="", help="closed-loop eval: run a trained policy (tools/eval/policy_client.py) instead of the scripted expert")
 a, _ = ap.parse_known_args()
 
 from isaacsim import SimulationApp
@@ -440,6 +441,18 @@ class MemoryPressure(RuntimeError):
     pass
 
 
+
+def _load_policy():
+    if not a.policy_config:
+        return None
+    sys.path.insert(0, str(ROOT / "tools" / "eval"))
+    import policy_client
+    return policy_client.PolicyRun(a.policy_config)
+
+
+_POLICY = None
+
+
 def table_run(c, ep):
     try:
         wr, ep.w = ep.w, None
@@ -459,8 +472,11 @@ def table_run(c, ep):
                     "note": "reset rejected before the expert ran; counted and logged, never dropped"}
         SCHED.switch("warm_done")
         ep.w = wr; t0 = time.time()
+        global _POLICY
+        if a.policy_config and _POLICY is None:
+            _POLICY = _load_policy()
         try:
-            res = CL.run_expert(ep)
+            res = _POLICY.run(ep) if _POLICY is not None else CL.run_expert(ep)
         except MemoryPressure:
             raise
         except Exception as e:
