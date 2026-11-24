@@ -1,6 +1,7 @@
+# Run lila_g1_tray_delta_v1 (Dhruv 2026-11-24 12:13 via coordinator): ALL 45 train episodes (the G1 set is small, so no 25% sampling, unlike the xArm runs), 5 val; movement-from-current-position targets (action_space delta_state + p1p99, as chosen for the xArm run); same recipe as the xArm runs: 10 epochs (8 + 2), two stages, EMA, batch 128. Validation error in absolute rad after decoding, by group (body joints vs hand commands).
 # LiLa-WAM on the G1 tray-delivery batch (50 episodes -> 45 train / 5 val by seed; camera lag corrected in conversion). 10 Hz: chunk 16 = 1.6 s, execute 8. Head D435 RGB only, 368x208.
 run:
-  name: lila_g1_tray_v1
+  name: lila_g1_tray_delta_v1
   out_root: /home/digital-twin-admin/Dhruv/wam/runs
   seed: 0
 
@@ -58,13 +59,14 @@ training:
   vel_weight_sigma: 0.01
   # Two-stage schedule from the LiLa-WAM README (stage 2 restarts the optimizer at 4e-5); both stages cosine-decayed.
   stages:
-    - {name: stage1, epochs: 24, lr: 2.0e-4, lr_min: 5.0e-5}
-    - {name: stage2, epochs: 6, lr: 4.0e-5, lr_min: 1.0e-5}
+    - {name: stage1, epochs: 8, lr: 2.0e-4, lr_min: 5.0e-5}
+    - {name: stage2, epochs: 2, lr: 4.0e-5, lr_min: 1.0e-5}
 
 eval:
   val_batches: 8
   sample_batches: 4
   dim_groups:
+    body: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]
     legs: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     waist: [12, 13, 14]
     arms: [15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]
@@ -92,7 +94,7 @@ system:
 # Action target and normalization (tools/wam/action_space.py). delta_state: the 29 body joint targets relative to the
 # measured joint state (state dims 0-28); hand commands and base velocity commands stay absolute.
 action_space:
-  target: absolute          # absolute | delta_state
-  norm: minmax              # minmax | std | p1p99
+  target: delta_state       # absolute | delta_state
+  norm: p1p99               # minmax | std | p1p99
   delta_state_index: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1]
   stats_path: /home/digital-twin-admin/Dhruv/wam/data/g1_tray/stats_train_v2_c16.json

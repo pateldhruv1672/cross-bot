@@ -161,8 +161,18 @@ def evaluate(wrapper, action_model, loader, n_batches, n_sample_batches, steps, 
             m = batch["action_mask"][:, :exec_h].to(pred.device).float().unsqueeze(-1)
             errs.append(((pred - gt).abs() * m).sum((0, 1)).cpu().numpy() / max(1.0, float(m.sum())))
             s0 = batch["state"].to(pred.device).float().reshape(gt.shape[0], 1, -1)
-            if s0.shape[-1] == gt.shape[-1]:   # hold-position baseline (action = current state), xArm only
-                hold.append(((s0 - gt).abs() * m).sum((0, 1)).cpu().numpy() / max(1.0, float(m.sum())))
+            if s0.shape[-1] == gt.shape[-1]:   # hold-position baseline (action = current state), xArm
+                hb = s0.expand_as(gt)
+            else:
+                # state and action differ (G1): joints with a state counterpart (action_space.delta_state_index) hold
+                # the measured position s[t]; command dims without one (hand commands, base velocity) repeat the
+                # current command a[t]. That part is optimistic: it knows a[t], so its k=0 error is zero.
+                hb = gt[:, :1].expand_as(gt).clone()
+                didx = hold_index(wrapper, gt.shape[-1])
+                if didx is not None:
+                    jm = didx >= 0
+                    hb[..., jm] = s0[..., didx[jm]].expand(-1, gt.shape[1], -1)
+            hold.append(((hb - gt).abs() * m).sum((0, 1)).cpu().numpy() / max(1.0, float(m.sum())))
     torch.set_rng_state(cpu_state); torch.cuda.set_rng_state(cuda_state)
     action_model.train()
     e = np.mean(errs, 0) if errs else None
@@ -173,8 +183,20 @@ def evaluate(wrapper, action_model, loader, n_batches, n_sample_batches, steps, 
         for g, idx in groups.items():
             out[f"val_l1_exec_{g}"] = float(e[idx].mean())
     if hold:
-        out["val_l1_exec_hold_baseline_mean"] = float(np.mean(hold, 0).mean())
+        h = np.mean(hold, 0)
+        out["val_l1_exec_hold_baseline_mean"] = float(h.mean())
+        out["val_l1_exec_hold_per_dim"] = [round(float(x), 5) for x in h]
+        for g, idx in groups.items():
+            out[f"val_l1_exec_hold_{g}"] = float(h[idx].mean())
     return out
+
+
+def hold_index(wrapper, action_dim):
+    """Per action dim, the state dim holding its measured position (or -1), from action_space.delta_state_index."""
+    sp_ = getattr(wrapper, "space", None)
+    if sp_ is not None and len(sp_.didx) == action_dim:
+        return sp_.didx.to(wrapper.device)
+    return getattr(wrapper, "hold_didx", None)
 
 
 def main():
@@ -230,6 +252,8 @@ def main():
                          device=dev, dtype=dtype, norm_stats_path=os.path.expanduser(cfg.dataset.norm_stats_path),
                          train_config=build_train_config_from_yaml(cfg), future_feat_target_layer=ff.get("target_layer", -1) if ff else -1)
     asp = cfg.get("action_space", None)
+    if asp and asp.get("delta_state_index", None) is not None and len(asp.delta_state_index) == int(cfg.common.action_dim):
+        wrapper.hold_didx = torch.tensor(list(asp.delta_state_index), dtype=torch.long, device=dev)
     if asp and not (str(asp.get("target", "absolute")) == "absolute" and str(asp.get("norm", "minmax")) == "minmax"):
         wrapper.space = ActionSpace(cfg, os.path.expanduser(cfg.dataset.norm_stats_path))
     n_train = sum(p.numel() for p in am.parameters() if p.requires_grad); n_vis = sum(p.numel() for p in vision.parameters())
