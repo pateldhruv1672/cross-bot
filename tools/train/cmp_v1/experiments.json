@@ -50,10 +50,7 @@
   }
  },
  "order": [
-  "act_s1",
-  "act_s2",
-  "act_s3",
-  "act_s4"
+  "act_s1"
  ],
  "deferred_order": [
   "smolvla_lora_smoke",
@@ -61,5 +58,22 @@
   "pi05_lora_smoke",
   "pi05_lora"
  ],
- "_deferred_doc": "Dhruv 2026-11-24 02:09 PT: keep ACT as the baseline for now; SmolVLA and pi0.5 LoRA fine-tuning continue once the thesis system work is done. To resume, append deferred_order to order and rerun make_jobs.py."
+ "_deferred_doc": "Dhruv 2026-11-24 02:09 PT: keep ACT as the baseline for now; SmolVLA and pi0.5 LoRA fine-tuning continue once the thesis system work is done. To resume, append deferred_order to order and rerun make_jobs.py.",
+ "laptop_order": [
+  "act_s2",
+  "act_s3",
+  "act_s4"
+ ],
+ "_laptop_doc": "2026-11-24 04:08 PT (Dhruv: train in parallel, one model per device): act_s2..s4 run sequentially on the RTX 5080 laptop with the same config/split; Spark GPU goes to LiLa-WAM after act_s1.",
+ "laptop_train_fraction": 0.25,
+ "laptop_train_split": {
+  "path": "/home/digital-twin-admin/Dhruv/data/crossbot-serve100-rgb/split_train25.json",
+  "sha256": "d2b230e22bfeb88948e47e8ec6955b14a2036de6a7f9167354d41e56534c8447",
+  "applies_to": [
+   "act_s2",
+   "act_s3",
+   "act_s4"
+  ],
+  "doc": "act_s2..s4 on the laptop train on this 25% per-skill sample of split.json train episodes (Dhruv 04:10 PT); val unchanged; all other settings identical to act_s1. Normalization: LeRobot 0.7.0 reads meta/stats.json and does not recompute per run, so these runs use the same train-view stats as act_s1 (state/action from the 360 train episodes of all skills; image stats from the export)."
+ }
 }
