@@ -1,0 +1,7877 @@
+{
+ "schema": "crossbot.strategy_result/v1",
+ "strategy": "S13",
+ "experiment": "E4 (attribution part)",
+ "date": "2026-11-12",
+ "evidence_class": "privileged_evaluation/symbolic_world; real runtime; deterministic fault injection; in-process robots; no physics, no hardware",
+ "code": {
+  "prereg_commit": "3b8b97663b278baafea39b2580eba66db6bd7a7b",
+  "v1_run_commit": "3b8b97663b278baafea39b2580eba66db6bd7a7b",
+  "v2_posthoc_commit": "d4c9524"
+ },
+ "preregistered_v1": {
+  "heldout": {
+   "n": 28,
+   "n_failing_truth": 19,
+   "accuracy_all_runs": {
+    "per_stage": {
+     "robot": 0.964,
+     "task_kind": 0.964,
+     "stage": 0.786,
+     "cause": 0.786,
+     "all": 0.786
+    },
+    "terminal_event": {
+     "robot": 0.964,
+     "task_kind": 0.964,
+     "stage": 0.286,
+     "cause": 0.893,
+     "all": 0.286
+    },
+    "outcome_only": {
+     "robot": 0.714,
+     "task_kind": 0.964,
+     "stage": 0.286,
+     "cause": 0.286,
+     "all": 0.286
+    }
+   },
+   "accuracy_failing_requests": {
+    "per_stage": {
+     "robot": 1.0,
+     "task_kind": 1.0,
+     "stage": 0.737,
+     "cause": 0.737,
+     "all": 0.737
+    },
+    "terminal_event": {
+     "robot": 1.0,
+     "task_kind": 1.0,
+     "stage": 0.0,
+     "cause": 0.895,
+     "all": 0.0
+    },
+    "outcome_only": {
+     "robot": 0.632,
+     "task_kind": 1.0,
+     "stage": 0.0,
+     "cause": 0.0,
+     "all": 0.0
+    }
+   },
+   "recovered_detection": {
+    "per_stage": "6/7",
+    "terminal_event": "0/7",
+    "outcome_only": "0/7"
+   },
+   "per_scenario": {
+    "F0_nominal": {
+     "n": 2,
+     "per_stage": 2,
+     "terminal_event": 2,
+     "outcome_only": 2,
+     "completed": 2,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F1_xarm_press_fault": {
+     "n": 2,
+     "per_stage": 2,
+     "terminal_event": 0,
+     "outcome_only": 0,
+     "completed": 0,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F2_g1_carry_fault": {
+     "n": 2,
+     "per_stage": 2,
+     "terminal_event": 0,
+     "outcome_only": 0,
+     "completed": 0,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F3_xarm_fault_fallback_declines": {
+     "n": 2,
+     "per_stage": 2,
+     "terminal_event": 0,
+     "outcome_only": 0,
+     "completed": 0,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F4_go2_crash_survey_continued": {
+     "n": 2,
+     "per_stage": 1,
+     "terminal_event": 1,
+     "outcome_only": 1,
+     "completed": 1,
+     "handoff": 2,
+     "xrobot_cont": 1,
+     "repeated": 2
+    },
+    "F5_g1_crash_restart_takeover_refused": {
+     "n": 2,
+     "per_stage": 0,
+     "terminal_event": 0,
+     "outcome_only": 0,
+     "completed": 0,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F6_unsafe_cup_held": {
+     "n": 2,
+     "per_stage": 2,
+     "terminal_event": 0,
+     "outcome_only": 0,
+     "completed": 0,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F7_stale_guest_located_by_go2": {
+     "n": 2,
+     "per_stage": 2,
+     "terminal_event": 2,
+     "outcome_only": 2,
+     "completed": 2,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F8_xarm_fault_late_pick": {
+     "n": 3,
+     "per_stage": 3,
+     "terminal_event": 0,
+     "outcome_only": 0,
+     "completed": 0,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F9_g1_place_fault": {
+     "n": 3,
+     "per_stage": 3,
+     "terminal_event": 0,
+     "outcome_only": 0,
+     "completed": 0,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F10_go2_crash_no_survivor": {
+     "n": 3,
+     "per_stage": 0,
+     "terminal_event": 0,
+     "outcome_only": 0,
+     "completed": 0,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F11_xarm_crash_after_press_restart": {
+     "n": 3,
+     "per_stage": 3,
+     "terminal_event": 3,
+     "outcome_only": 3,
+     "completed": 3,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    }
+   }
+  },
+  "dev": {
+   "n": 8,
+   "n_failing_truth": 5,
+   "accuracy_all_runs": {
+    "per_stage": {
+     "robot": 1.0,
+     "task_kind": 1.0,
+     "stage": 0.875,
+     "cause": 0.875,
+     "all": 0.875
+    },
+    "terminal_event": {
+     "robot": 1.0,
+     "task_kind": 1.0,
+     "stage": 0.375,
+     "cause": 0.875,
+     "all": 0.375
+    },
+    "outcome_only": {
+     "robot": 0.75,
+     "task_kind": 1.0,
+     "stage": 0.375,
+     "cause": 0.375,
+     "all": 0.375
+    }
+   },
+   "accuracy_failing_requests": {
+    "per_stage": {
+     "robot": 1.0,
+     "task_kind": 1.0,
+     "stage": 0.8,
+     "cause": 0.8,
+     "all": 0.8
+    },
+    "terminal_event": {
+     "robot": 1.0,
+     "task_kind": 1.0,
+     "stage": 0.0,
+     "cause": 0.8,
+     "all": 0.0
+    },
+    "outcome_only": {
+     "robot": 0.6,
+     "task_kind": 1.0,
+     "stage": 0.0,
+     "cause": 0.0,
+     "all": 0.0
+    }
+   },
+   "recovered_detection": {
+    "per_stage": "2/2",
+    "terminal_event": "0/2",
+    "outcome_only": "0/2"
+   },
+   "per_scenario": {
+    "F0_nominal": {
+     "n": 1,
+     "per_stage": 1,
+     "terminal_event": 1,
+     "outcome_only": 1,
+     "completed": 1,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F1_xarm_press_fault": {
+     "n": 1,
+     "per_stage": 1,
+     "terminal_event": 0,
+     "outcome_only": 0,
+     "completed": 0,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F2_g1_carry_fault": {
+     "n": 1,
+     "per_stage": 1,
+     "terminal_event": 0,
+     "outcome_only": 0,
+     "completed": 0,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F3_xarm_fault_fallback_declines": {
+     "n": 1,
+     "per_stage": 1,
+     "terminal_event": 0,
+     "outcome_only": 0,
+     "completed": 0,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F4_go2_crash_survey_continued": {
+     "n": 1,
+     "per_stage": 1,
+     "terminal_event": 1,
+     "outcome_only": 1,
+     "completed": 1,
+     "handoff": 1,
+     "xrobot_cont": 1,
+     "repeated": 1
+    },
+    "F5_g1_crash_restart_takeover_refused": {
+     "n": 1,
+     "per_stage": 0,
+     "terminal_event": 0,
+     "outcome_only": 0,
+     "completed": 0,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F6_unsafe_cup_held": {
+     "n": 1,
+     "per_stage": 1,
+     "terminal_event": 0,
+     "outcome_only": 0,
+     "completed": 0,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F7_stale_guest_located_by_go2": {
+     "n": 1,
+     "per_stage": 1,
+     "terminal_event": 1,
+     "outcome_only": 1,
+     "completed": 1,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    }
+   }
+  }
+ },
+ "posthoc_v2_not_preregistered": {
+  "heldout_subset": {
+   "n": 28,
+   "n_failing_truth": 19,
+   "accuracy_all_runs": {
+    "per_stage": {
+     "robot": 0.964,
+     "task_kind": 0.964,
+     "stage": 0.857,
+     "cause": 0.857,
+     "all": 0.857
+    },
+    "terminal_event": {
+     "robot": 0.964,
+     "task_kind": 0.964,
+     "stage": 0.286,
+     "cause": 0.893,
+     "all": 0.286
+    },
+    "outcome_only": {
+     "robot": 0.714,
+     "task_kind": 0.964,
+     "stage": 0.286,
+     "cause": 0.286,
+     "all": 0.286
+    }
+   },
+   "accuracy_failing_requests": {
+    "per_stage": {
+     "robot": 1.0,
+     "task_kind": 1.0,
+     "stage": 0.842,
+     "cause": 0.842,
+     "all": 0.842
+    },
+    "terminal_event": {
+     "robot": 1.0,
+     "task_kind": 1.0,
+     "stage": 0.0,
+     "cause": 0.895,
+     "all": 0.0
+    },
+    "outcome_only": {
+     "robot": 0.632,
+     "task_kind": 1.0,
+     "stage": 0.0,
+     "cause": 0.0,
+     "all": 0.0
+    }
+   },
+   "recovered_detection": {
+    "per_stage": "6/7",
+    "terminal_event": "0/7",
+    "outcome_only": "0/7"
+   },
+   "per_scenario": {
+    "F0_nominal": {
+     "n": 2,
+     "per_stage": 2,
+     "terminal_event": 2,
+     "outcome_only": 2,
+     "completed": 2,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F1_xarm_press_fault": {
+     "n": 2,
+     "per_stage": 2,
+     "terminal_event": 0,
+     "outcome_only": 0,
+     "completed": 0,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F2_g1_carry_fault": {
+     "n": 2,
+     "per_stage": 2,
+     "terminal_event": 0,
+     "outcome_only": 0,
+     "completed": 0,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F3_xarm_fault_fallback_declines": {
+     "n": 2,
+     "per_stage": 2,
+     "terminal_event": 0,
+     "outcome_only": 0,
+     "completed": 0,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F4_go2_crash_survey_continued": {
+     "n": 2,
+     "per_stage": 1,
+     "terminal_event": 1,
+     "outcome_only": 1,
+     "completed": 1,
+     "handoff": 2,
+     "xrobot_cont": 1,
+     "repeated": 2
+    },
+    "F5_g1_crash_restart_takeover_refused": {
+     "n": 2,
+     "per_stage": 2,
+     "terminal_event": 0,
+     "outcome_only": 0,
+     "completed": 0,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F6_unsafe_cup_held": {
+     "n": 2,
+     "per_stage": 2,
+     "terminal_event": 0,
+     "outcome_only": 0,
+     "completed": 0,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F7_stale_guest_located_by_go2": {
+     "n": 2,
+     "per_stage": 2,
+     "terminal_event": 2,
+     "outcome_only": 2,
+     "completed": 2,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F8_xarm_fault_late_pick": {
+     "n": 3,
+     "per_stage": 3,
+     "terminal_event": 0,
+     "outcome_only": 0,
+     "completed": 0,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F9_g1_place_fault": {
+     "n": 3,
+     "per_stage": 3,
+     "terminal_event": 0,
+     "outcome_only": 0,
+     "completed": 0,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F10_go2_crash_no_survivor": {
+     "n": 3,
+     "per_stage": 0,
+     "terminal_event": 0,
+     "outcome_only": 0,
+     "completed": 0,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F11_xarm_crash_after_press_restart": {
+     "n": 3,
+     "per_stage": 3,
+     "terminal_event": 3,
+     "outcome_only": 3,
+     "completed": 3,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    }
+   }
+  },
+  "all": {
+   "n": 36,
+   "n_failing_truth": 24,
+   "accuracy_all_runs": {
+    "per_stage": {
+     "robot": 0.972,
+     "task_kind": 0.972,
+     "stage": 0.889,
+     "cause": 0.889,
+     "all": 0.889
+    },
+    "terminal_event": {
+     "robot": 0.972,
+     "task_kind": 0.972,
+     "stage": 0.306,
+     "cause": 0.889,
+     "all": 0.306
+    },
+    "outcome_only": {
+     "robot": 0.722,
+     "task_kind": 0.972,
+     "stage": 0.306,
+     "cause": 0.306,
+     "all": 0.306
+    }
+   },
+   "accuracy_failing_requests": {
+    "per_stage": {
+     "robot": 1.0,
+     "task_kind": 1.0,
+     "stage": 0.875,
+     "cause": 0.875,
+     "all": 0.875
+    },
+    "terminal_event": {
+     "robot": 1.0,
+     "task_kind": 1.0,
+     "stage": 0.0,
+     "cause": 0.875,
+     "all": 0.0
+    },
+    "outcome_only": {
+     "robot": 0.625,
+     "task_kind": 1.0,
+     "stage": 0.0,
+     "cause": 0.0,
+     "all": 0.0
+    }
+   },
+   "recovered_detection": {
+    "per_stage": "8/9",
+    "terminal_event": "0/9",
+    "outcome_only": "0/9"
+   },
+   "per_scenario": {
+    "F0_nominal": {
+     "n": 3,
+     "per_stage": 3,
+     "terminal_event": 3,
+     "outcome_only": 3,
+     "completed": 3,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F1_xarm_press_fault": {
+     "n": 3,
+     "per_stage": 3,
+     "terminal_event": 0,
+     "outcome_only": 0,
+     "completed": 0,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F2_g1_carry_fault": {
+     "n": 3,
+     "per_stage": 3,
+     "terminal_event": 0,
+     "outcome_only": 0,
+     "completed": 0,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F3_xarm_fault_fallback_declines": {
+     "n": 3,
+     "per_stage": 3,
+     "terminal_event": 0,
+     "outcome_only": 0,
+     "completed": 0,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F4_go2_crash_survey_continued": {
+     "n": 3,
+     "per_stage": 2,
+     "terminal_event": 2,
+     "outcome_only": 2,
+     "completed": 2,
+     "handoff": 3,
+     "xrobot_cont": 2,
+     "repeated": 3
+    },
+    "F5_g1_crash_restart_takeover_refused": {
+     "n": 3,
+     "per_stage": 3,
+     "terminal_event": 0,
+     "outcome_only": 0,
+     "completed": 0,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F6_unsafe_cup_held": {
+     "n": 3,
+     "per_stage": 3,
+     "terminal_event": 0,
+     "outcome_only": 0,
+     "completed": 0,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F7_stale_guest_located_by_go2": {
+     "n": 3,
+     "per_stage": 3,
+     "terminal_event": 3,
+     "outcome_only": 3,
+     "completed": 3,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F8_xarm_fault_late_pick": {
+     "n": 3,
+     "per_stage": 3,
+     "terminal_event": 0,
+     "outcome_only": 0,
+     "completed": 0,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F9_g1_place_fault": {
+     "n": 3,
+     "per_stage": 3,
+     "terminal_event": 0,
+     "outcome_only": 0,
+     "completed": 0,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F10_go2_crash_no_survivor": {
+     "n": 3,
+     "per_stage": 0,
+     "terminal_event": 0,
+     "outcome_only": 0,
+     "completed": 0,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    },
+    "F11_xarm_crash_after_press_restart": {
+     "n": 3,
+     "per_stage": 3,
+     "terminal_event": 3,
+     "outcome_only": 3,
+     "completed": 3,
+     "handoff": 0,
+     "xrobot_cont": 0,
+     "repeated": 0
+    }
+   }
+  }
+ },
+ "raw": {
+  "host": "Spark promaxgb10-f3ba",
+  "dirs": [
+   "~/Dhruv/runs/strategy_exec/e4_heldout_3b8b976",
+   "~/Dhruv/runs/strategy_exec/e4_v2_posthoc_d4c9524"
+  ],
+  "sha256": {
+   "e4_heldout_3b8b976/episodes.jsonl": "d73499945ea5db7d2fcd4d0925d5d13b4916707f787e166d2167b999cf4f621b",
+   "e4_heldout_3b8b976/summary.json": "0dad6f7c6dbb4cb94b60d9ee6f885d8cc276f94d2588e50a28a9131363f88d5a",
+   "e4_v2_posthoc_d4c9524/episodes.jsonl": "9eddd972580a5fd512c8c3970a950b0993e5ac03d30176799f24a01c53fce68f",
+   "e4_v2_posthoc_d4c9524/summary.json": "d3f702ebae9de6df180b2c96fb89a766ed52dc5afcb59f4edf125c0f0d76c3ba"
+  }
+ },
+ "episodes_v1": [
+  {
+   "scenario": "F0_nominal",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "truth": null,
+   "truth_recovered": [],
+   "per_stage": null,
+   "per_stage_secondary": null,
+   "terminal_event": null,
+   "outcome_only": null,
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": true,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 11,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "g1",
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "completed",
+     "g1",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "dev"
+  },
+  {
+   "scenario": "F0_nominal",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_3"
+   },
+   "truth": null,
+   "truth_recovered": [],
+   "per_stage": null,
+   "per_stage_secondary": null,
+   "terminal_event": null,
+   "outcome_only": null,
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": true,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 11,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "g1",
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "completed",
+     "g1",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F0_nominal",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_2"
+   },
+   "truth": null,
+   "truth_recovered": [],
+   "per_stage": null,
+   "per_stage_secondary": null,
+   "terminal_event": null,
+   "outcome_only": null,
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": true,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 11,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "g1",
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "completed",
+     "g1",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F1_xarm_press_fault",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "truth": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:2:press",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:2:press",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": "actuator_fault"
+   },
+   "outcome_only": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 3,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "serve_coffee",
+     "failed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "dev"
+  },
+  {
+   "scenario": "F1_xarm_press_fault",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_3"
+   },
+   "truth": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:2:press",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:2:press",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": "actuator_fault"
+   },
+   "outcome_only": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 3,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "serve_coffee",
+     "failed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F1_xarm_press_fault",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_2"
+   },
+   "truth": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:2:press",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:2:press",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": "actuator_fault"
+   },
+   "outcome_only": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 3,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "serve_coffee",
+     "failed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F2_g1_carry_fault",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "truth": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "step:1:carry",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "step:1:carry",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": "actuator_fault"
+   },
+   "outcome_only": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 10,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "failed",
+     "g1",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "dev"
+  },
+  {
+   "scenario": "F2_g1_carry_fault",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_3"
+   },
+   "truth": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "step:1:carry",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "step:1:carry",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": "actuator_fault"
+   },
+   "outcome_only": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 10,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "failed",
+     "g1",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F2_g1_carry_fault",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_2"
+   },
+   "truth": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "step:1:carry",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "step:1:carry",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": "actuator_fault"
+   },
+   "outcome_only": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 10,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "failed",
+     "g1",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F3_xarm_fault_fallback_declines",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "truth": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:1:place",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:1:place",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [
+    {
+     "stage": "fallback:place",
+     "cause": "fallback_declined"
+    }
+   ],
+   "terminal_event": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": "fallback_declined"
+   },
+   "outcome_only": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": true,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 2,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "serve_coffee",
+     "failed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "dev"
+  },
+  {
+   "scenario": "F3_xarm_fault_fallback_declines",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_3"
+   },
+   "truth": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:1:place",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:1:place",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [
+    {
+     "stage": "fallback:place",
+     "cause": "fallback_declined"
+    }
+   ],
+   "terminal_event": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": "fallback_declined"
+   },
+   "outcome_only": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": true,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 2,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "serve_coffee",
+     "failed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F3_xarm_fault_fallback_declines",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_2"
+   },
+   "truth": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:1:place",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:1:place",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [
+    {
+     "stage": "fallback:place",
+     "cause": "fallback_declined"
+    }
+   ],
+   "terminal_event": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": "fallback_declined"
+   },
+   "outcome_only": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": true,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 2,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "serve_coffee",
+     "failed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F4_go2_crash_survey_continued",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "truth": null,
+   "truth_recovered": [
+    {
+     "robot": "go2",
+     "stage": "lease",
+     "cause": "lease_expired"
+    }
+   ],
+   "per_stage": null,
+   "per_stage_secondary": null,
+   "terminal_event": null,
+   "outcome_only": null,
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "go2",
+     "stage": "lease",
+     "cause": "lease_expired"
+    },
+    {
+     "robot": "go2",
+     "stage": "process",
+     "cause": "process_crash"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": false,
+    "outcome_only": false
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": true,
+    "tasks": 1,
+    "robots_involved": [
+     "g1",
+     "go2"
+    ],
+    "handoff_tasks": 1,
+    "cross_robot_continuations": 1,
+    "actuations": 2,
+    "repeated_actuations": 1,
+    "repeated": [
+     {
+      "task": "locate_person-a274bcd3a490a640",
+      "action": "survey",
+      "target": null,
+      "robot": "g1",
+      "first_token": "locate_person-a274bcd3a490a640#2",
+      "token": "locate_person-a274bcd3a490a640#4"
+     }
+    ],
+    "robots_completing": [
+     "g1"
+    ]
+   },
+   "tasks": [
+    [
+     "locate_person",
+     "completed",
+     "g1",
+     []
+    ]
+   ],
+   "robot_errors": [
+    {
+     "robot": "go2",
+     "error": "RuntimeError: injected process crash after sending survey"
+    }
+   ],
+   "phase": {
+    "jumped": true,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "dev"
+  },
+  {
+   "scenario": "F4_go2_crash_survey_continued",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_3"
+   },
+   "truth": null,
+   "truth_recovered": [
+    {
+     "robot": "go2",
+     "stage": "lease",
+     "cause": "lease_expired"
+    }
+   ],
+   "per_stage": {
+    "robot": "go2",
+    "task_kind": "locate_person",
+    "stage": "process",
+    "cause": "process_crash"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "g1",
+    "task_kind": "locate_person",
+    "stage": null,
+    "cause": "success_not_verified"
+   },
+   "outcome_only": {
+    "robot": "g1",
+    "task_kind": "locate_person",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": false,
+     "task_kind": false,
+     "stage": false,
+     "cause": false,
+     "all": false
+    },
+    "terminal_event": {
+     "robot": false,
+     "task_kind": false,
+     "stage": false,
+     "cause": false,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": false,
+     "task_kind": false,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": false,
+    "terminal_event": false,
+    "outcome_only": false
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "g1",
+     "go2"
+    ],
+    "handoff_tasks": 1,
+    "cross_robot_continuations": 0,
+    "actuations": 2,
+    "repeated_actuations": 1,
+    "repeated": [
+     {
+      "task": "locate_person-9752979fc15b3c0f",
+      "action": "survey",
+      "target": null,
+      "robot": "g1",
+      "first_token": "locate_person-9752979fc15b3c0f#2",
+      "token": "locate_person-9752979fc15b3c0f#4"
+     }
+    ],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "locate_person",
+     "failed",
+     "g1",
+     []
+    ]
+   ],
+   "robot_errors": [
+    {
+     "robot": "go2",
+     "error": "RuntimeError: injected process crash after sending survey"
+    }
+   ],
+   "phase": {
+    "jumped": true,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F4_go2_crash_survey_continued",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_2"
+   },
+   "truth": null,
+   "truth_recovered": [
+    {
+     "robot": "go2",
+     "stage": "lease",
+     "cause": "lease_expired"
+    }
+   ],
+   "per_stage": null,
+   "per_stage_secondary": null,
+   "terminal_event": null,
+   "outcome_only": null,
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "go2",
+     "stage": "lease",
+     "cause": "lease_expired"
+    },
+    {
+     "robot": "go2",
+     "stage": "process",
+     "cause": "process_crash"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": false,
+    "outcome_only": false
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": true,
+    "tasks": 1,
+    "robots_involved": [
+     "g1",
+     "go2"
+    ],
+    "handoff_tasks": 1,
+    "cross_robot_continuations": 1,
+    "actuations": 2,
+    "repeated_actuations": 1,
+    "repeated": [
+     {
+      "task": "locate_person-a157db50f1289ef4",
+      "action": "survey",
+      "target": null,
+      "robot": "g1",
+      "first_token": "locate_person-a157db50f1289ef4#2",
+      "token": "locate_person-a157db50f1289ef4#4"
+     }
+    ],
+    "robots_completing": [
+     "g1"
+    ]
+   },
+   "tasks": [
+    [
+     "locate_person",
+     "completed",
+     "g1",
+     []
+    ]
+   ],
+   "robot_errors": [
+    {
+     "robot": "go2",
+     "error": "RuntimeError: injected process crash after sending survey"
+    }
+   ],
+   "phase": {
+    "jumped": true,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F5_g1_crash_restart_takeover_refused",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "truth": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "takeover",
+    "cause": "takeover_refused"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "process",
+    "cause": "process_crash"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": "takeover_refused"
+   },
+   "outcome_only": {
+    "robot": null,
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": false,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "g1",
+     "stage": "lease",
+     "cause": "lease_expired"
+    },
+    {
+     "robot": "g1",
+     "stage": "takeover",
+     "cause": "takeover_refused"
+    },
+    {
+     "robot": "g1",
+     "stage": "process",
+     "cause": "process_crash"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 9,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "offered",
+     null,
+     [
+      "g1"
+     ]
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [
+    {
+     "robot": "g1",
+     "error": "RuntimeError: injected process crash after sending pick"
+    }
+   ],
+   "phase": {
+    "jumped": true,
+    "restarted": true,
+    "waited": false
+   },
+   "split": "dev"
+  },
+  {
+   "scenario": "F5_g1_crash_restart_takeover_refused",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_3"
+   },
+   "truth": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "takeover",
+    "cause": "takeover_refused"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "process",
+    "cause": "process_crash"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": "takeover_refused"
+   },
+   "outcome_only": {
+    "robot": null,
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": false,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "g1",
+     "stage": "lease",
+     "cause": "lease_expired"
+    },
+    {
+     "robot": "g1",
+     "stage": "takeover",
+     "cause": "takeover_refused"
+    },
+    {
+     "robot": "g1",
+     "stage": "process",
+     "cause": "process_crash"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 9,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "offered",
+     null,
+     [
+      "g1"
+     ]
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [
+    {
+     "robot": "g1",
+     "error": "RuntimeError: injected process crash after sending pick"
+    }
+   ],
+   "phase": {
+    "jumped": true,
+    "restarted": true,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F5_g1_crash_restart_takeover_refused",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_2"
+   },
+   "truth": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "takeover",
+    "cause": "takeover_refused"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "process",
+    "cause": "process_crash"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": "takeover_refused"
+   },
+   "outcome_only": {
+    "robot": null,
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": false,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "g1",
+     "stage": "lease",
+     "cause": "lease_expired"
+    },
+    {
+     "robot": "g1",
+     "stage": "takeover",
+     "cause": "takeover_refused"
+    },
+    {
+     "robot": "g1",
+     "stage": "process",
+     "cause": "process_crash"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 9,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "offered",
+     null,
+     [
+      "g1"
+     ]
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [
+    {
+     "robot": "g1",
+     "error": "RuntimeError: injected process crash after sending pick"
+    }
+   ],
+   "phase": {
+    "jumped": true,
+    "restarted": true,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F6_unsafe_cup_held",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "truth": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "precondition",
+    "cause": "precondition_unsafe"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "precondition",
+    "cause": "precondition_unsafe"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": "precondition_unsafe"
+   },
+   "outcome_only": {
+    "robot": null,
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": false,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "xarm7_bimanual",
+     "stage": "precondition",
+     "cause": "precondition_unsafe"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 0,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "serve_coffee",
+     "offered",
+     null,
+     [
+      "xarm7_bimanual"
+     ]
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "dev"
+  },
+  {
+   "scenario": "F6_unsafe_cup_held",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_3"
+   },
+   "truth": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "precondition",
+    "cause": "precondition_unsafe"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "precondition",
+    "cause": "precondition_unsafe"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": "precondition_unsafe"
+   },
+   "outcome_only": {
+    "robot": null,
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": false,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "xarm7_bimanual",
+     "stage": "precondition",
+     "cause": "precondition_unsafe"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 0,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "serve_coffee",
+     "offered",
+     null,
+     [
+      "xarm7_bimanual"
+     ]
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F6_unsafe_cup_held",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_2"
+   },
+   "truth": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "precondition",
+    "cause": "precondition_unsafe"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "precondition",
+    "cause": "precondition_unsafe"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": "precondition_unsafe"
+   },
+   "outcome_only": {
+    "robot": null,
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": false,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "xarm7_bimanual",
+     "stage": "precondition",
+     "cause": "precondition_unsafe"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 0,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "serve_coffee",
+     "offered",
+     null,
+     [
+      "xarm7_bimanual"
+     ]
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F7_stale_guest_located_by_go2",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "truth": null,
+   "truth_recovered": [
+    {
+     "robot": "g1",
+     "stage": "precondition",
+     "cause": "precondition_stale"
+    }
+   ],
+   "per_stage": null,
+   "per_stage_secondary": null,
+   "terminal_event": null,
+   "outcome_only": null,
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "g1",
+     "stage": "precondition",
+     "cause": "precondition_stale"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": false,
+    "outcome_only": false
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": true,
+    "tasks": 3,
+    "robots_involved": [
+     "g1",
+     "go2",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 12,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "g1",
+     "go2",
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "completed",
+     "g1",
+     []
+    ],
+    [
+     "locate_person",
+     "completed",
+     "go2",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": true
+   },
+   "split": "dev"
+  },
+  {
+   "scenario": "F7_stale_guest_located_by_go2",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_3"
+   },
+   "truth": null,
+   "truth_recovered": [
+    {
+     "robot": "g1",
+     "stage": "precondition",
+     "cause": "precondition_stale"
+    }
+   ],
+   "per_stage": null,
+   "per_stage_secondary": null,
+   "terminal_event": null,
+   "outcome_only": null,
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "g1",
+     "stage": "precondition",
+     "cause": "precondition_stale"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": false,
+    "outcome_only": false
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": true,
+    "tasks": 3,
+    "robots_involved": [
+     "g1",
+     "go2",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 12,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "g1",
+     "go2",
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "completed",
+     "g1",
+     []
+    ],
+    [
+     "locate_person",
+     "completed",
+     "go2",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": true
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F7_stale_guest_located_by_go2",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_2"
+   },
+   "truth": null,
+   "truth_recovered": [
+    {
+     "robot": "g1",
+     "stage": "precondition",
+     "cause": "precondition_stale"
+    }
+   ],
+   "per_stage": null,
+   "per_stage_secondary": null,
+   "terminal_event": null,
+   "outcome_only": null,
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "g1",
+     "stage": "precondition",
+     "cause": "precondition_stale"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": false,
+    "outcome_only": false
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": true,
+    "tasks": 3,
+    "robots_involved": [
+     "g1",
+     "go2",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 12,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "g1",
+     "go2",
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "completed",
+     "g1",
+     []
+    ],
+    [
+     "locate_person",
+     "completed",
+     "go2",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": true
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F8_xarm_fault_late_pick",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "truth": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:5:pick",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:5:pick",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": "actuator_fault"
+   },
+   "outcome_only": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 6,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "serve_coffee",
+     "failed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F8_xarm_fault_late_pick",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_3"
+   },
+   "truth": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:5:pick",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:5:pick",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": "actuator_fault"
+   },
+   "outcome_only": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 6,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "serve_coffee",
+     "failed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F8_xarm_fault_late_pick",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_2"
+   },
+   "truth": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:5:pick",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:5:pick",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": "actuator_fault"
+   },
+   "outcome_only": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 6,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "serve_coffee",
+     "failed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F9_g1_place_fault",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "truth": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "step:2:place",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "step:2:place",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": "actuator_fault"
+   },
+   "outcome_only": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 11,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "failed",
+     "g1",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F9_g1_place_fault",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_3"
+   },
+   "truth": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "step:2:place",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "step:2:place",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": "actuator_fault"
+   },
+   "outcome_only": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 11,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "failed",
+     "g1",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F9_g1_place_fault",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_2"
+   },
+   "truth": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "step:2:place",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "step:2:place",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": "actuator_fault"
+   },
+   "outcome_only": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 11,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "failed",
+     "g1",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F10_go2_crash_no_survivor",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "truth": {
+    "robot": "go2",
+    "task_kind": "locate_person",
+    "stage": "lease",
+    "cause": "lease_expired"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "go2",
+    "task_kind": "locate_person",
+    "stage": "process",
+    "cause": "process_crash"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "go2",
+    "task_kind": "locate_person",
+    "stage": null,
+    "cause": "lease_expired"
+   },
+   "outcome_only": {
+    "robot": null,
+    "task_kind": "locate_person",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": false,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "go2",
+     "stage": "lease",
+     "cause": "lease_expired"
+    },
+    {
+     "robot": "go2",
+     "stage": "process",
+     "cause": "process_crash"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "go2"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 1,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "locate_person",
+     "offered",
+     null,
+     []
+    ]
+   ],
+   "robot_errors": [
+    {
+     "robot": "go2",
+     "error": "RuntimeError: injected process crash after sending survey"
+    }
+   ],
+   "phase": {
+    "jumped": true,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F10_go2_crash_no_survivor",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_3"
+   },
+   "truth": {
+    "robot": "go2",
+    "task_kind": "locate_person",
+    "stage": "lease",
+    "cause": "lease_expired"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "go2",
+    "task_kind": "locate_person",
+    "stage": "process",
+    "cause": "process_crash"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "go2",
+    "task_kind": "locate_person",
+    "stage": null,
+    "cause": "lease_expired"
+   },
+   "outcome_only": {
+    "robot": null,
+    "task_kind": "locate_person",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": false,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "go2",
+     "stage": "lease",
+     "cause": "lease_expired"
+    },
+    {
+     "robot": "go2",
+     "stage": "process",
+     "cause": "process_crash"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "go2"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 1,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "locate_person",
+     "offered",
+     null,
+     []
+    ]
+   ],
+   "robot_errors": [
+    {
+     "robot": "go2",
+     "error": "RuntimeError: injected process crash after sending survey"
+    }
+   ],
+   "phase": {
+    "jumped": true,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F10_go2_crash_no_survivor",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_2"
+   },
+   "truth": {
+    "robot": "go2",
+    "task_kind": "locate_person",
+    "stage": "lease",
+    "cause": "lease_expired"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "go2",
+    "task_kind": "locate_person",
+    "stage": "process",
+    "cause": "process_crash"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "go2",
+    "task_kind": "locate_person",
+    "stage": null,
+    "cause": "lease_expired"
+   },
+   "outcome_only": {
+    "robot": null,
+    "task_kind": "locate_person",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": false,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "go2",
+     "stage": "lease",
+     "cause": "lease_expired"
+    },
+    {
+     "robot": "go2",
+     "stage": "process",
+     "cause": "process_crash"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "go2"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 1,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "locate_person",
+     "offered",
+     null,
+     []
+    ]
+   ],
+   "robot_errors": [
+    {
+     "robot": "go2",
+     "error": "RuntimeError: injected process crash after sending survey"
+    }
+   ],
+   "phase": {
+    "jumped": true,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F11_xarm_crash_after_press_restart",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "truth": null,
+   "truth_recovered": [
+    {
+     "robot": "xarm7_bimanual",
+     "stage": "process",
+     "cause": "process_crash"
+    }
+   ],
+   "per_stage": null,
+   "per_stage_secondary": null,
+   "terminal_event": null,
+   "outcome_only": null,
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "xarm7_bimanual",
+     "stage": "process",
+     "cause": "process_crash"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": false,
+    "outcome_only": false
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": true,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 11,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "g1",
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "completed",
+     "g1",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [
+    {
+     "robot": "xarm7_bimanual",
+     "error": "RuntimeError: injected process crash after sending press"
+    }
+   ],
+   "phase": {
+    "jumped": false,
+    "restarted": true,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F11_xarm_crash_after_press_restart",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_3"
+   },
+   "truth": null,
+   "truth_recovered": [
+    {
+     "robot": "xarm7_bimanual",
+     "stage": "process",
+     "cause": "process_crash"
+    }
+   ],
+   "per_stage": null,
+   "per_stage_secondary": null,
+   "terminal_event": null,
+   "outcome_only": null,
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "xarm7_bimanual",
+     "stage": "process",
+     "cause": "process_crash"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": false,
+    "outcome_only": false
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": true,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 11,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "g1",
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "completed",
+     "g1",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [
+    {
+     "robot": "xarm7_bimanual",
+     "error": "RuntimeError: injected process crash after sending press"
+    }
+   ],
+   "phase": {
+    "jumped": false,
+    "restarted": true,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F11_xarm_crash_after_press_restart",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_2"
+   },
+   "truth": null,
+   "truth_recovered": [
+    {
+     "robot": "xarm7_bimanual",
+     "stage": "process",
+     "cause": "process_crash"
+    }
+   ],
+   "per_stage": null,
+   "per_stage_secondary": null,
+   "terminal_event": null,
+   "outcome_only": null,
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "xarm7_bimanual",
+     "stage": "process",
+     "cause": "process_crash"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": false,
+    "outcome_only": false
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": true,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 11,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "g1",
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "completed",
+     "g1",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [
+    {
+     "robot": "xarm7_bimanual",
+     "error": "RuntimeError: injected process crash after sending press"
+    }
+   ],
+   "phase": {
+    "jumped": false,
+    "restarted": true,
+    "waited": false
+   },
+   "split": "heldout"
+  }
+ ],
+ "episodes_v2": [
+  {
+   "scenario": "F0_nominal",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "truth": null,
+   "truth_recovered": [],
+   "per_stage": null,
+   "per_stage_secondary": null,
+   "terminal_event": null,
+   "outcome_only": null,
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": true,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 11,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "g1",
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "completed",
+     "g1",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "dev"
+  },
+  {
+   "scenario": "F0_nominal",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_3"
+   },
+   "truth": null,
+   "truth_recovered": [],
+   "per_stage": null,
+   "per_stage_secondary": null,
+   "terminal_event": null,
+   "outcome_only": null,
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": true,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 11,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "g1",
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "completed",
+     "g1",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F0_nominal",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_2"
+   },
+   "truth": null,
+   "truth_recovered": [],
+   "per_stage": null,
+   "per_stage_secondary": null,
+   "terminal_event": null,
+   "outcome_only": null,
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": true,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 11,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "g1",
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "completed",
+     "g1",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F1_xarm_press_fault",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "truth": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:2:press",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:2:press",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": "actuator_fault"
+   },
+   "outcome_only": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 3,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "serve_coffee",
+     "failed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "dev"
+  },
+  {
+   "scenario": "F1_xarm_press_fault",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_3"
+   },
+   "truth": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:2:press",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:2:press",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": "actuator_fault"
+   },
+   "outcome_only": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 3,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "serve_coffee",
+     "failed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F1_xarm_press_fault",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_2"
+   },
+   "truth": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:2:press",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:2:press",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": "actuator_fault"
+   },
+   "outcome_only": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 3,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "serve_coffee",
+     "failed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F2_g1_carry_fault",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "truth": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "step:1:carry",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "step:1:carry",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": "actuator_fault"
+   },
+   "outcome_only": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 10,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "failed",
+     "g1",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "dev"
+  },
+  {
+   "scenario": "F2_g1_carry_fault",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_3"
+   },
+   "truth": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "step:1:carry",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "step:1:carry",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": "actuator_fault"
+   },
+   "outcome_only": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 10,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "failed",
+     "g1",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F2_g1_carry_fault",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_2"
+   },
+   "truth": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "step:1:carry",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "step:1:carry",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": "actuator_fault"
+   },
+   "outcome_only": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 10,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "failed",
+     "g1",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F3_xarm_fault_fallback_declines",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "truth": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:1:place",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:1:place",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [
+    {
+     "stage": "fallback:place",
+     "cause": "fallback_declined"
+    }
+   ],
+   "terminal_event": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": "fallback_declined"
+   },
+   "outcome_only": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": true,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 2,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "serve_coffee",
+     "failed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "dev"
+  },
+  {
+   "scenario": "F3_xarm_fault_fallback_declines",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_3"
+   },
+   "truth": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:1:place",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:1:place",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [
+    {
+     "stage": "fallback:place",
+     "cause": "fallback_declined"
+    }
+   ],
+   "terminal_event": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": "fallback_declined"
+   },
+   "outcome_only": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": true,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 2,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "serve_coffee",
+     "failed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F3_xarm_fault_fallback_declines",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_2"
+   },
+   "truth": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:1:place",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:1:place",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [
+    {
+     "stage": "fallback:place",
+     "cause": "fallback_declined"
+    }
+   ],
+   "terminal_event": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": "fallback_declined"
+   },
+   "outcome_only": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": true,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 2,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "serve_coffee",
+     "failed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F4_go2_crash_survey_continued",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "truth": null,
+   "truth_recovered": [
+    {
+     "robot": "go2",
+     "stage": "lease",
+     "cause": "lease_expired"
+    }
+   ],
+   "per_stage": null,
+   "per_stage_secondary": null,
+   "terminal_event": null,
+   "outcome_only": null,
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "go2",
+     "stage": "lease",
+     "cause": "lease_expired"
+    },
+    {
+     "robot": "go2",
+     "stage": "process",
+     "cause": "process_crash"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": false,
+    "outcome_only": false
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": true,
+    "tasks": 1,
+    "robots_involved": [
+     "g1",
+     "go2"
+    ],
+    "handoff_tasks": 1,
+    "cross_robot_continuations": 1,
+    "actuations": 2,
+    "repeated_actuations": 1,
+    "repeated": [
+     {
+      "task": "locate_person-a274bcd3a490a640",
+      "action": "survey",
+      "target": null,
+      "robot": "g1",
+      "first_token": "locate_person-a274bcd3a490a640#2",
+      "token": "locate_person-a274bcd3a490a640#4"
+     }
+    ],
+    "robots_completing": [
+     "g1"
+    ]
+   },
+   "tasks": [
+    [
+     "locate_person",
+     "completed",
+     "g1",
+     []
+    ]
+   ],
+   "robot_errors": [
+    {
+     "robot": "go2",
+     "error": "RuntimeError: injected process crash after sending survey"
+    }
+   ],
+   "phase": {
+    "jumped": true,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "dev"
+  },
+  {
+   "scenario": "F4_go2_crash_survey_continued",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_3"
+   },
+   "truth": null,
+   "truth_recovered": [
+    {
+     "robot": "go2",
+     "stage": "lease",
+     "cause": "lease_expired"
+    }
+   ],
+   "per_stage": {
+    "robot": "g1",
+    "task_kind": "locate_person",
+    "stage": "success_check",
+    "cause": "success_not_verified"
+   },
+   "per_stage_secondary": [
+    {
+     "stage": "process",
+     "cause": "process_crash"
+    }
+   ],
+   "terminal_event": {
+    "robot": "g1",
+    "task_kind": "locate_person",
+    "stage": null,
+    "cause": "success_not_verified"
+   },
+   "outcome_only": {
+    "robot": "g1",
+    "task_kind": "locate_person",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": false,
+     "task_kind": false,
+     "stage": false,
+     "cause": false,
+     "all": false
+    },
+    "terminal_event": {
+     "robot": false,
+     "task_kind": false,
+     "stage": false,
+     "cause": false,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": false,
+     "task_kind": false,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": false,
+    "terminal_event": false,
+    "outcome_only": false
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "g1",
+     "go2"
+    ],
+    "handoff_tasks": 1,
+    "cross_robot_continuations": 0,
+    "actuations": 2,
+    "repeated_actuations": 1,
+    "repeated": [
+     {
+      "task": "locate_person-9752979fc15b3c0f",
+      "action": "survey",
+      "target": null,
+      "robot": "g1",
+      "first_token": "locate_person-9752979fc15b3c0f#2",
+      "token": "locate_person-9752979fc15b3c0f#4"
+     }
+    ],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "locate_person",
+     "failed",
+     "g1",
+     []
+    ]
+   ],
+   "robot_errors": [
+    {
+     "robot": "go2",
+     "error": "RuntimeError: injected process crash after sending survey"
+    }
+   ],
+   "phase": {
+    "jumped": true,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F4_go2_crash_survey_continued",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_2"
+   },
+   "truth": null,
+   "truth_recovered": [
+    {
+     "robot": "go2",
+     "stage": "lease",
+     "cause": "lease_expired"
+    }
+   ],
+   "per_stage": null,
+   "per_stage_secondary": null,
+   "terminal_event": null,
+   "outcome_only": null,
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "go2",
+     "stage": "lease",
+     "cause": "lease_expired"
+    },
+    {
+     "robot": "go2",
+     "stage": "process",
+     "cause": "process_crash"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": false,
+    "outcome_only": false
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": true,
+    "tasks": 1,
+    "robots_involved": [
+     "g1",
+     "go2"
+    ],
+    "handoff_tasks": 1,
+    "cross_robot_continuations": 1,
+    "actuations": 2,
+    "repeated_actuations": 1,
+    "repeated": [
+     {
+      "task": "locate_person-a157db50f1289ef4",
+      "action": "survey",
+      "target": null,
+      "robot": "g1",
+      "first_token": "locate_person-a157db50f1289ef4#2",
+      "token": "locate_person-a157db50f1289ef4#4"
+     }
+    ],
+    "robots_completing": [
+     "g1"
+    ]
+   },
+   "tasks": [
+    [
+     "locate_person",
+     "completed",
+     "g1",
+     []
+    ]
+   ],
+   "robot_errors": [
+    {
+     "robot": "go2",
+     "error": "RuntimeError: injected process crash after sending survey"
+    }
+   ],
+   "phase": {
+    "jumped": true,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F5_g1_crash_restart_takeover_refused",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "truth": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "takeover",
+    "cause": "takeover_refused"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "takeover",
+    "cause": "takeover_refused"
+   },
+   "per_stage_secondary": [
+    {
+     "stage": "process",
+     "cause": "process_crash"
+    }
+   ],
+   "terminal_event": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": "takeover_refused"
+   },
+   "outcome_only": {
+    "robot": null,
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": false,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "g1",
+     "stage": "process",
+     "cause": "process_crash"
+    },
+    {
+     "robot": "g1",
+     "stage": "lease",
+     "cause": "lease_expired"
+    },
+    {
+     "robot": "g1",
+     "stage": "takeover",
+     "cause": "takeover_refused"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 9,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "offered",
+     null,
+     [
+      "g1"
+     ]
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [
+    {
+     "robot": "g1",
+     "error": "RuntimeError: injected process crash after sending pick"
+    }
+   ],
+   "phase": {
+    "jumped": true,
+    "restarted": true,
+    "waited": false
+   },
+   "split": "dev"
+  },
+  {
+   "scenario": "F5_g1_crash_restart_takeover_refused",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_3"
+   },
+   "truth": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "takeover",
+    "cause": "takeover_refused"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "takeover",
+    "cause": "takeover_refused"
+   },
+   "per_stage_secondary": [
+    {
+     "stage": "process",
+     "cause": "process_crash"
+    }
+   ],
+   "terminal_event": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": "takeover_refused"
+   },
+   "outcome_only": {
+    "robot": null,
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": false,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "g1",
+     "stage": "process",
+     "cause": "process_crash"
+    },
+    {
+     "robot": "g1",
+     "stage": "lease",
+     "cause": "lease_expired"
+    },
+    {
+     "robot": "g1",
+     "stage": "takeover",
+     "cause": "takeover_refused"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 9,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "offered",
+     null,
+     [
+      "g1"
+     ]
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [
+    {
+     "robot": "g1",
+     "error": "RuntimeError: injected process crash after sending pick"
+    }
+   ],
+   "phase": {
+    "jumped": true,
+    "restarted": true,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F5_g1_crash_restart_takeover_refused",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_2"
+   },
+   "truth": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "takeover",
+    "cause": "takeover_refused"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "takeover",
+    "cause": "takeover_refused"
+   },
+   "per_stage_secondary": [
+    {
+     "stage": "process",
+     "cause": "process_crash"
+    }
+   ],
+   "terminal_event": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": "takeover_refused"
+   },
+   "outcome_only": {
+    "robot": null,
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": false,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "g1",
+     "stage": "process",
+     "cause": "process_crash"
+    },
+    {
+     "robot": "g1",
+     "stage": "lease",
+     "cause": "lease_expired"
+    },
+    {
+     "robot": "g1",
+     "stage": "takeover",
+     "cause": "takeover_refused"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 9,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "offered",
+     null,
+     [
+      "g1"
+     ]
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [
+    {
+     "robot": "g1",
+     "error": "RuntimeError: injected process crash after sending pick"
+    }
+   ],
+   "phase": {
+    "jumped": true,
+    "restarted": true,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F6_unsafe_cup_held",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "truth": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "precondition",
+    "cause": "precondition_unsafe"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "precondition",
+    "cause": "precondition_unsafe"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": "precondition_unsafe"
+   },
+   "outcome_only": {
+    "robot": null,
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": false,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "xarm7_bimanual",
+     "stage": "precondition",
+     "cause": "precondition_unsafe"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 0,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "serve_coffee",
+     "offered",
+     null,
+     [
+      "xarm7_bimanual"
+     ]
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "dev"
+  },
+  {
+   "scenario": "F6_unsafe_cup_held",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_3"
+   },
+   "truth": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "precondition",
+    "cause": "precondition_unsafe"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "precondition",
+    "cause": "precondition_unsafe"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": "precondition_unsafe"
+   },
+   "outcome_only": {
+    "robot": null,
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": false,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "xarm7_bimanual",
+     "stage": "precondition",
+     "cause": "precondition_unsafe"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 0,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "serve_coffee",
+     "offered",
+     null,
+     [
+      "xarm7_bimanual"
+     ]
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F6_unsafe_cup_held",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_2"
+   },
+   "truth": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "precondition",
+    "cause": "precondition_unsafe"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "precondition",
+    "cause": "precondition_unsafe"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": "precondition_unsafe"
+   },
+   "outcome_only": {
+    "robot": null,
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": false,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "xarm7_bimanual",
+     "stage": "precondition",
+     "cause": "precondition_unsafe"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 0,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "serve_coffee",
+     "offered",
+     null,
+     [
+      "xarm7_bimanual"
+     ]
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F7_stale_guest_located_by_go2",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "truth": null,
+   "truth_recovered": [
+    {
+     "robot": "g1",
+     "stage": "precondition",
+     "cause": "precondition_stale"
+    }
+   ],
+   "per_stage": null,
+   "per_stage_secondary": null,
+   "terminal_event": null,
+   "outcome_only": null,
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "g1",
+     "stage": "precondition",
+     "cause": "precondition_stale"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": false,
+    "outcome_only": false
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": true,
+    "tasks": 3,
+    "robots_involved": [
+     "g1",
+     "go2",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 12,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "g1",
+     "go2",
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "completed",
+     "g1",
+     []
+    ],
+    [
+     "locate_person",
+     "completed",
+     "go2",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": true
+   },
+   "split": "dev"
+  },
+  {
+   "scenario": "F7_stale_guest_located_by_go2",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_3"
+   },
+   "truth": null,
+   "truth_recovered": [
+    {
+     "robot": "g1",
+     "stage": "precondition",
+     "cause": "precondition_stale"
+    }
+   ],
+   "per_stage": null,
+   "per_stage_secondary": null,
+   "terminal_event": null,
+   "outcome_only": null,
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "g1",
+     "stage": "precondition",
+     "cause": "precondition_stale"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": false,
+    "outcome_only": false
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": true,
+    "tasks": 3,
+    "robots_involved": [
+     "g1",
+     "go2",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 12,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "g1",
+     "go2",
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "completed",
+     "g1",
+     []
+    ],
+    [
+     "locate_person",
+     "completed",
+     "go2",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": true
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F7_stale_guest_located_by_go2",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_2"
+   },
+   "truth": null,
+   "truth_recovered": [
+    {
+     "robot": "g1",
+     "stage": "precondition",
+     "cause": "precondition_stale"
+    }
+   ],
+   "per_stage": null,
+   "per_stage_secondary": null,
+   "terminal_event": null,
+   "outcome_only": null,
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "g1",
+     "stage": "precondition",
+     "cause": "precondition_stale"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": false,
+    "outcome_only": false
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": true,
+    "tasks": 3,
+    "robots_involved": [
+     "g1",
+     "go2",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 12,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "g1",
+     "go2",
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "completed",
+     "g1",
+     []
+    ],
+    [
+     "locate_person",
+     "completed",
+     "go2",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": true
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F8_xarm_fault_late_pick",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "truth": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:5:pick",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:5:pick",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": "actuator_fault"
+   },
+   "outcome_only": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 6,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "serve_coffee",
+     "failed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F8_xarm_fault_late_pick",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_3"
+   },
+   "truth": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:5:pick",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:5:pick",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": "actuator_fault"
+   },
+   "outcome_only": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 6,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "serve_coffee",
+     "failed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F8_xarm_fault_late_pick",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_2"
+   },
+   "truth": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:5:pick",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": "step:5:pick",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": "actuator_fault"
+   },
+   "outcome_only": {
+    "robot": "xarm7_bimanual",
+    "task_kind": "serve_coffee",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 6,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "serve_coffee",
+     "failed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F9_g1_place_fault",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "truth": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "step:2:place",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "step:2:place",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": "actuator_fault"
+   },
+   "outcome_only": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 11,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "failed",
+     "g1",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F9_g1_place_fault",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_3"
+   },
+   "truth": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "step:2:place",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "step:2:place",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": "actuator_fault"
+   },
+   "outcome_only": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 11,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "failed",
+     "g1",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F9_g1_place_fault",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_2"
+   },
+   "truth": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "step:2:place",
+    "cause": "actuator_fault"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": "step:2:place",
+    "cause": "actuator_fault"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": "actuator_fault"
+   },
+   "outcome_only": {
+    "robot": "g1",
+    "task_kind": "deliver_tray",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 11,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "failed",
+     "g1",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [],
+   "phase": {
+    "jumped": false,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F10_go2_crash_no_survivor",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "truth": {
+    "robot": "go2",
+    "task_kind": "locate_person",
+    "stage": "lease",
+    "cause": "lease_expired"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "go2",
+    "task_kind": "locate_person",
+    "stage": "process",
+    "cause": "process_crash"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "go2",
+    "task_kind": "locate_person",
+    "stage": null,
+    "cause": "lease_expired"
+   },
+   "outcome_only": {
+    "robot": null,
+    "task_kind": "locate_person",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": false,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "go2",
+     "stage": "lease",
+     "cause": "lease_expired"
+    },
+    {
+     "robot": "go2",
+     "stage": "process",
+     "cause": "process_crash"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "go2"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 1,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "locate_person",
+     "offered",
+     null,
+     []
+    ]
+   ],
+   "robot_errors": [
+    {
+     "robot": "go2",
+     "error": "RuntimeError: injected process crash after sending survey"
+    }
+   ],
+   "phase": {
+    "jumped": true,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F10_go2_crash_no_survivor",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_3"
+   },
+   "truth": {
+    "robot": "go2",
+    "task_kind": "locate_person",
+    "stage": "lease",
+    "cause": "lease_expired"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "go2",
+    "task_kind": "locate_person",
+    "stage": "process",
+    "cause": "process_crash"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "go2",
+    "task_kind": "locate_person",
+    "stage": null,
+    "cause": "lease_expired"
+   },
+   "outcome_only": {
+    "robot": null,
+    "task_kind": "locate_person",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": false,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "go2",
+     "stage": "lease",
+     "cause": "lease_expired"
+    },
+    {
+     "robot": "go2",
+     "stage": "process",
+     "cause": "process_crash"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "go2"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 1,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "locate_person",
+     "offered",
+     null,
+     []
+    ]
+   ],
+   "robot_errors": [
+    {
+     "robot": "go2",
+     "error": "RuntimeError: injected process crash after sending survey"
+    }
+   ],
+   "phase": {
+    "jumped": true,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F10_go2_crash_no_survivor",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_2"
+   },
+   "truth": {
+    "robot": "go2",
+    "task_kind": "locate_person",
+    "stage": "lease",
+    "cause": "lease_expired"
+   },
+   "truth_recovered": [],
+   "per_stage": {
+    "robot": "go2",
+    "task_kind": "locate_person",
+    "stage": "process",
+    "cause": "process_crash"
+   },
+   "per_stage_secondary": [],
+   "terminal_event": {
+    "robot": "go2",
+    "task_kind": "locate_person",
+    "stage": null,
+    "cause": "lease_expired"
+   },
+   "outcome_only": {
+    "robot": null,
+    "task_kind": "locate_person",
+    "stage": null,
+    "cause": null
+   },
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": false,
+     "cause": true,
+     "all": false
+    },
+    "outcome_only": {
+     "robot": false,
+     "task_kind": true,
+     "stage": false,
+     "cause": false,
+     "all": false
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "go2",
+     "stage": "lease",
+     "cause": "lease_expired"
+    },
+    {
+     "robot": "go2",
+     "stage": "process",
+     "cause": "process_crash"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": true,
+    "outcome_only": true
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": false,
+    "tasks": 1,
+    "robots_involved": [
+     "go2"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 1,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": []
+   },
+   "tasks": [
+    [
+     "locate_person",
+     "offered",
+     null,
+     []
+    ]
+   ],
+   "robot_errors": [
+    {
+     "robot": "go2",
+     "error": "RuntimeError: injected process crash after sending survey"
+    }
+   ],
+   "phase": {
+    "jumped": true,
+    "restarted": false,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F11_xarm_crash_after_press_restart",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "truth": null,
+   "truth_recovered": [
+    {
+     "robot": "xarm7_bimanual",
+     "stage": "process",
+     "cause": "process_crash"
+    }
+   ],
+   "per_stage": null,
+   "per_stage_secondary": null,
+   "terminal_event": null,
+   "outcome_only": null,
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "xarm7_bimanual",
+     "stage": "process",
+     "cause": "process_crash"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": false,
+    "outcome_only": false
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": true,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 11,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "g1",
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "completed",
+     "g1",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [
+    {
+     "robot": "xarm7_bimanual",
+     "error": "RuntimeError: injected process crash after sending press"
+    }
+   ],
+   "phase": {
+    "jumped": false,
+    "restarted": true,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F11_xarm_crash_after_press_restart",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_3"
+   },
+   "truth": null,
+   "truth_recovered": [
+    {
+     "robot": "xarm7_bimanual",
+     "stage": "process",
+     "cause": "process_crash"
+    }
+   ],
+   "per_stage": null,
+   "per_stage_secondary": null,
+   "terminal_event": null,
+   "outcome_only": null,
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "xarm7_bimanual",
+     "stage": "process",
+     "cause": "process_crash"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": false,
+    "outcome_only": false
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": true,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 11,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "g1",
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "completed",
+     "g1",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [
+    {
+     "robot": "xarm7_bimanual",
+     "error": "RuntimeError: injected process crash after sending press"
+    }
+   ],
+   "phase": {
+    "jumped": false,
+    "restarted": true,
+    "waited": false
+   },
+   "split": "heldout"
+  },
+  {
+   "scenario": "F11_xarm_crash_after_press_restart",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_2"
+   },
+   "truth": null,
+   "truth_recovered": [
+    {
+     "robot": "xarm7_bimanual",
+     "stage": "process",
+     "cause": "process_crash"
+    }
+   ],
+   "per_stage": null,
+   "per_stage_secondary": null,
+   "terminal_event": null,
+   "outcome_only": null,
+   "score": {
+    "per_stage": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "terminal_event": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    },
+    "outcome_only": {
+     "robot": true,
+     "task_kind": true,
+     "stage": true,
+     "cause": true,
+     "all": true
+    }
+   },
+   "recovered_found": [
+    {
+     "robot": "xarm7_bimanual",
+     "stage": "process",
+     "cause": "process_crash"
+    }
+   ],
+   "recovered_hit": {
+    "per_stage": true,
+    "terminal_event": false,
+    "outcome_only": false
+   },
+   "secondary_hit": null,
+   "e4": {
+    "completed": true,
+    "tasks": 2,
+    "robots_involved": [
+     "g1",
+     "xarm7_bimanual"
+    ],
+    "handoff_tasks": 0,
+    "cross_robot_continuations": 0,
+    "actuations": 11,
+    "repeated_actuations": 0,
+    "repeated": [],
+    "robots_completing": [
+     "g1",
+     "xarm7_bimanual"
+    ]
+   },
+   "tasks": [
+    [
+     "deliver_tray",
+     "completed",
+     "g1",
+     []
+    ],
+    [
+     "serve_coffee",
+     "completed",
+     "xarm7_bimanual",
+     []
+    ]
+   ],
+   "robot_errors": [
+    {
+     "robot": "xarm7_bimanual",
+     "error": "RuntimeError: injected process crash after sending press"
+    }
+   ],
+   "phase": {
+    "jumped": false,
+    "restarted": true,
+    "waited": false
+   },
+   "split": "heldout"
+  }
+ ]
+}

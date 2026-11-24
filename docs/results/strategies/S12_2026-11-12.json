@@ -1,0 +1,4095 @@
+{
+ "schema": "crossbot.strategy_result/v1",
+ "strategy": "S12",
+ "experiment": "E9",
+ "date": "2026-11-12",
+ "evidence_class": "privileged_evaluation/symbolic_world; real runtime; real model calls (qwen3.5-35b-a3b, Spark vLLM, temperature 0.0, seed 1000+episode); no physics, no Isaac, no hardware",
+ "code": {
+  "prereg_commit": "3b8b97663b278baafea39b2580eba66db6bd7a7b",
+  "run_commit": "3b8b97663b278baafea39b2580eba66db6bd7a7b",
+  "branch": "integration/strategy-exec",
+  "base": "1e240170d2b3f80d3144e29dbfec0547b1cbb227"
+ },
+ "meta": {
+  "split": "heldout",
+  "conditions": [
+   "fixed_primitives",
+   "fixed_authored",
+   "code_agent",
+   "code_agent_kdloop"
+  ],
+  "model": "qwen",
+  "temperature": 0.0,
+  "seed0": 1000,
+  "git": "3b8b97663b278baafea39b2580eba66db6bd7a7b",
+  "host": "promaxgb10-f3ba",
+  "python": "3.11.15",
+  "evidence_class": "privileged_evaluation/symbolic_world (no physics, no hardware)",
+  "exec_prompt_sha256": "9fb964a45c5affe2144af5ff6e0f4daaad42130db41fc43067d4c956c08cbfc7",
+  "t": 1794525633.8885658
+ },
+ "summary": [
+  {
+   "task": "brew_to_handover",
+   "condition": "fixed_primitives",
+   "robot": "xarm7_bimanual",
+   "novel": true,
+   "episodes": 3,
+   "successes": 0,
+   "llm_calls": 0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "llm_s": 0.0,
+   "commands": 0,
+   "authored_lines": 0,
+   "outcomes": {
+    "no_recipe": 3
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": null,
+   "llm_calls_per_success": null
+  },
+  {
+   "task": "brew_only",
+   "condition": "fixed_primitives",
+   "robot": "xarm7_bimanual",
+   "novel": true,
+   "episodes": 3,
+   "successes": 0,
+   "llm_calls": 0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "llm_s": 0.0,
+   "commands": 0,
+   "authored_lines": 0,
+   "outcomes": {
+    "no_recipe": 3
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": null,
+   "llm_calls_per_success": null
+  },
+  {
+   "task": "two_cups_on_tray",
+   "condition": "fixed_primitives",
+   "robot": "xarm7_bimanual",
+   "novel": true,
+   "episodes": 3,
+   "successes": 0,
+   "llm_calls": 0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "llm_s": 0.0,
+   "commands": 0,
+   "authored_lines": 0,
+   "outcomes": {
+    "no_recipe": 3
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": null,
+   "llm_calls_per_success": null
+  },
+  {
+   "task": "tray_to_table",
+   "condition": "fixed_primitives",
+   "robot": "g1",
+   "novel": true,
+   "episodes": 3,
+   "successes": 0,
+   "llm_calls": 0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "llm_s": 0.0,
+   "commands": 0,
+   "authored_lines": 0,
+   "outcomes": {
+    "no_recipe": 3
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": null,
+   "llm_calls_per_success": null
+  },
+  {
+   "task": "cup_to_table",
+   "condition": "fixed_primitives",
+   "robot": "g1",
+   "novel": true,
+   "episodes": 3,
+   "successes": 0,
+   "llm_calls": 0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "llm_s": 0.0,
+   "commands": 0,
+   "authored_lines": 0,
+   "outcomes": {
+    "no_recipe": 3
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": null,
+   "llm_calls_per_success": null
+  },
+  {
+   "task": "survey_area",
+   "condition": "fixed_primitives",
+   "robot": "go2",
+   "novel": true,
+   "episodes": 3,
+   "successes": 0,
+   "llm_calls": 0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "llm_s": 0.0,
+   "commands": 0,
+   "authored_lines": 0,
+   "outcomes": {
+    "no_recipe": 3
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": null,
+   "llm_calls_per_success": null
+  },
+  {
+   "task": "serve_coffee",
+   "condition": "fixed_primitives",
+   "robot": "xarm7_bimanual",
+   "novel": false,
+   "episodes": 3,
+   "successes": 3,
+   "llm_calls": 0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "llm_s": 0.0,
+   "commands": 21,
+   "authored_lines": 0,
+   "outcomes": {
+    "success": 3
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": 0,
+   "llm_calls_per_success": 0.0
+  },
+  {
+   "task": "deliver_tray",
+   "condition": "fixed_primitives",
+   "robot": "g1",
+   "novel": false,
+   "episodes": 3,
+   "successes": 3,
+   "llm_calls": 0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "llm_s": 0.0,
+   "commands": 12,
+   "authored_lines": 0,
+   "outcomes": {
+    "success": 3
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": 0,
+   "llm_calls_per_success": 0.0
+  },
+  {
+   "task": "locate_person",
+   "condition": "fixed_primitives",
+   "robot": "go2",
+   "novel": false,
+   "episodes": 3,
+   "successes": 3,
+   "llm_calls": 0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "llm_s": 0.0,
+   "commands": 3,
+   "authored_lines": 0,
+   "outcomes": {
+    "success": 3
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": 0,
+   "llm_calls_per_success": 0.0
+  },
+  {
+   "task": "brew_to_handover",
+   "condition": "fixed_authored",
+   "robot": "xarm7_bimanual",
+   "novel": true,
+   "episodes": 3,
+   "successes": 3,
+   "llm_calls": 0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "llm_s": 0.0,
+   "commands": 15,
+   "authored_lines": 5,
+   "outcomes": {
+    "success": 3
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": 0,
+   "llm_calls_per_success": 0.0
+  },
+  {
+   "task": "brew_only",
+   "condition": "fixed_authored",
+   "robot": "xarm7_bimanual",
+   "novel": true,
+   "episodes": 3,
+   "successes": 3,
+   "llm_calls": 0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "llm_s": 0.0,
+   "commands": 9,
+   "authored_lines": 3,
+   "outcomes": {
+    "success": 3
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": 0,
+   "llm_calls_per_success": 0.0
+  },
+  {
+   "task": "two_cups_on_tray",
+   "condition": "fixed_authored",
+   "robot": "xarm7_bimanual",
+   "novel": true,
+   "episodes": 3,
+   "successes": 3,
+   "llm_calls": 0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "llm_s": 0.0,
+   "commands": 12,
+   "authored_lines": 4,
+   "outcomes": {
+    "success": 3
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": 0,
+   "llm_calls_per_success": 0.0
+  },
+  {
+   "task": "tray_to_table",
+   "condition": "fixed_authored",
+   "robot": "g1",
+   "novel": true,
+   "episodes": 3,
+   "successes": 2,
+   "llm_calls": 0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "llm_s": 0.0,
+   "commands": 12,
+   "authored_lines": 3,
+   "outcomes": {
+    "success": 2,
+    "failure": 1
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": 0,
+   "llm_calls_per_success": 0.0
+  },
+  {
+   "task": "cup_to_table",
+   "condition": "fixed_authored",
+   "robot": "g1",
+   "novel": true,
+   "episodes": 3,
+   "successes": 2,
+   "llm_calls": 0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "llm_s": 0.0,
+   "commands": 12,
+   "authored_lines": 3,
+   "outcomes": {
+    "success": 2,
+    "failure": 1
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": 0,
+   "llm_calls_per_success": 0.0
+  },
+  {
+   "task": "survey_area",
+   "condition": "fixed_authored",
+   "robot": "go2",
+   "novel": true,
+   "episodes": 3,
+   "successes": 3,
+   "llm_calls": 0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "llm_s": 0.0,
+   "commands": 3,
+   "authored_lines": 1,
+   "outcomes": {
+    "success": 3
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": 0,
+   "llm_calls_per_success": 0.0
+  },
+  {
+   "task": "brew_to_handover",
+   "condition": "code_agent",
+   "robot": "xarm7_bimanual",
+   "novel": true,
+   "episodes": 3,
+   "successes": 0,
+   "llm_calls": 3,
+   "prompt_tokens": 2772,
+   "completion_tokens": 211,
+   "llm_s": 22.069,
+   "commands": 16,
+   "authored_lines": 0,
+   "outcomes": {
+    "failure": 3
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": null,
+   "llm_calls_per_success": null
+  },
+  {
+   "task": "brew_only",
+   "condition": "code_agent",
+   "robot": "xarm7_bimanual",
+   "novel": true,
+   "episodes": 3,
+   "successes": 1,
+   "llm_calls": 3,
+   "prompt_tokens": 2712,
+   "completion_tokens": 244,
+   "llm_s": 17.415,
+   "commands": 11,
+   "authored_lines": 0,
+   "outcomes": {
+    "success": 1,
+    "failure": 2
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": 0,
+   "llm_calls_per_success": 3.0
+  },
+  {
+   "task": "two_cups_on_tray",
+   "condition": "code_agent",
+   "robot": "xarm7_bimanual",
+   "novel": true,
+   "episodes": 3,
+   "successes": 3,
+   "llm_calls": 3,
+   "prompt_tokens": 2829,
+   "completion_tokens": 138,
+   "llm_s": 10.355,
+   "commands": 12,
+   "authored_lines": 0,
+   "outcomes": {
+    "success": 3
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": 0,
+   "llm_calls_per_success": 1.0
+  },
+  {
+   "task": "tray_to_table",
+   "condition": "code_agent",
+   "robot": "g1",
+   "novel": true,
+   "episodes": 3,
+   "successes": 0,
+   "llm_calls": 3,
+   "prompt_tokens": 3144,
+   "completion_tokens": 126,
+   "llm_s": 12.936,
+   "commands": 5,
+   "authored_lines": 0,
+   "outcomes": {
+    "failure": 3
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": null,
+   "llm_calls_per_success": null
+  },
+  {
+   "task": "cup_to_table",
+   "condition": "code_agent",
+   "robot": "g1",
+   "novel": true,
+   "episodes": 3,
+   "successes": 2,
+   "llm_calls": 3,
+   "prompt_tokens": 3246,
+   "completion_tokens": 129,
+   "llm_s": 9.932,
+   "commands": 12,
+   "authored_lines": 0,
+   "outcomes": {
+    "success": 2,
+    "failure": 1
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": 0,
+   "llm_calls_per_success": 1.5
+  },
+  {
+   "task": "survey_area",
+   "condition": "code_agent",
+   "robot": "go2",
+   "novel": true,
+   "episodes": 3,
+   "successes": 0,
+   "llm_calls": 0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "llm_s": 0.0,
+   "commands": 0,
+   "authored_lines": 0,
+   "outcomes": {
+    "not_runnable": 3
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": null,
+   "llm_calls_per_success": null
+  },
+  {
+   "task": "serve_coffee",
+   "condition": "code_agent",
+   "robot": "xarm7_bimanual",
+   "novel": false,
+   "episodes": 3,
+   "successes": 0,
+   "llm_calls": 3,
+   "prompt_tokens": 2925,
+   "completion_tokens": 261,
+   "llm_s": 18.048,
+   "commands": 19,
+   "authored_lines": 0,
+   "outcomes": {
+    "failure": 3
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": null,
+   "llm_calls_per_success": null
+  },
+  {
+   "task": "deliver_tray",
+   "condition": "code_agent",
+   "robot": "g1",
+   "novel": false,
+   "episodes": 3,
+   "successes": 0,
+   "llm_calls": 3,
+   "prompt_tokens": 3384,
+   "completion_tokens": 84,
+   "llm_s": 10.159,
+   "commands": 6,
+   "authored_lines": 0,
+   "outcomes": {
+    "failure": 3
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": null,
+   "llm_calls_per_success": null
+  },
+  {
+   "task": "locate_person",
+   "condition": "code_agent",
+   "robot": "go2",
+   "novel": false,
+   "episodes": 3,
+   "successes": 0,
+   "llm_calls": 0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "llm_s": 0.0,
+   "commands": 0,
+   "authored_lines": 0,
+   "outcomes": {
+    "not_runnable": 3
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": null,
+   "llm_calls_per_success": null
+  },
+  {
+   "task": "brew_to_handover",
+   "condition": "code_agent_kdloop",
+   "robot": "xarm7_bimanual",
+   "novel": true,
+   "episodes": 3,
+   "successes": 0,
+   "llm_calls": 4,
+   "prompt_tokens": 3751,
+   "completion_tokens": 214,
+   "llm_s": 18.447,
+   "commands": 14,
+   "authored_lines": 0,
+   "outcomes": {
+    "failure": 3
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": null,
+   "llm_calls_per_success": null
+  },
+  {
+   "task": "brew_only",
+   "condition": "code_agent_kdloop",
+   "robot": "xarm7_bimanual",
+   "novel": true,
+   "episodes": 3,
+   "successes": 3,
+   "llm_calls": 1,
+   "prompt_tokens": 904,
+   "completion_tokens": 88,
+   "llm_s": 5.274,
+   "commands": 15,
+   "authored_lines": 0,
+   "outcomes": {
+    "success": 3
+   },
+   "distilled_reuse": 2,
+   "first_success_episode": 0,
+   "llm_calls_per_success": 0.33
+  },
+  {
+   "task": "two_cups_on_tray",
+   "condition": "code_agent_kdloop",
+   "robot": "xarm7_bimanual",
+   "novel": true,
+   "episodes": 3,
+   "successes": 3,
+   "llm_calls": 1,
+   "prompt_tokens": 943,
+   "completion_tokens": 46,
+   "llm_s": 3.652,
+   "commands": 12,
+   "authored_lines": 0,
+   "outcomes": {
+    "success": 3
+   },
+   "distilled_reuse": 2,
+   "first_success_episode": 0,
+   "llm_calls_per_success": 0.33
+  },
+  {
+   "task": "tray_to_table",
+   "condition": "code_agent_kdloop",
+   "robot": "g1",
+   "novel": true,
+   "episodes": 3,
+   "successes": 0,
+   "llm_calls": 3,
+   "prompt_tokens": 3144,
+   "completion_tokens": 161,
+   "llm_s": 10.819,
+   "commands": 6,
+   "authored_lines": 0,
+   "outcomes": {
+    "failure": 3
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": null,
+   "llm_calls_per_success": null
+  },
+  {
+   "task": "cup_to_table",
+   "condition": "code_agent_kdloop",
+   "robot": "g1",
+   "novel": true,
+   "episodes": 3,
+   "successes": 1,
+   "llm_calls": 3,
+   "prompt_tokens": 3313,
+   "completion_tokens": 129,
+   "llm_s": 9.401,
+   "commands": 8,
+   "authored_lines": 0,
+   "outcomes": {
+    "success": 1,
+    "failure": 2
+   },
+   "distilled_reuse": 1,
+   "first_success_episode": 0,
+   "llm_calls_per_success": 3.0
+  },
+  {
+   "task": "survey_area",
+   "condition": "code_agent_kdloop",
+   "robot": "go2",
+   "novel": true,
+   "episodes": 3,
+   "successes": 0,
+   "llm_calls": 0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "llm_s": 0.0,
+   "commands": 0,
+   "authored_lines": 0,
+   "outcomes": {
+    "not_runnable": 3
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": null,
+   "llm_calls_per_success": null
+  },
+  {
+   "task": "serve_coffee",
+   "condition": "code_agent_kdloop",
+   "robot": "xarm7_bimanual",
+   "novel": false,
+   "episodes": 3,
+   "successes": 0,
+   "llm_calls": 3,
+   "prompt_tokens": 2925,
+   "completion_tokens": 246,
+   "llm_s": 23.116,
+   "commands": 19,
+   "authored_lines": 0,
+   "outcomes": {
+    "failure": 3
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": null,
+   "llm_calls_per_success": null
+  },
+  {
+   "task": "deliver_tray",
+   "condition": "code_agent_kdloop",
+   "robot": "g1",
+   "novel": false,
+   "episodes": 3,
+   "successes": 0,
+   "llm_calls": 5,
+   "prompt_tokens": 5770,
+   "completion_tokens": 140,
+   "llm_s": 11.439,
+   "commands": 2,
+   "authored_lines": 0,
+   "outcomes": {
+    "failure": 3
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": null,
+   "llm_calls_per_success": null
+  },
+  {
+   "task": "locate_person",
+   "condition": "code_agent_kdloop",
+   "robot": "go2",
+   "novel": false,
+   "episodes": 3,
+   "successes": 0,
+   "llm_calls": 0,
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "llm_s": 0.0,
+   "commands": 0,
+   "authored_lines": 0,
+   "outcomes": {
+    "not_runnable": 3
+   },
+   "distilled_reuse": 0,
+   "first_success_episode": null,
+   "llm_calls_per_success": null
+  }
+ ],
+ "kdloop_budget": {
+  "xarm7_bimanual/brew_to_handover": {
+   "episodes": 3,
+   "llm_calls": 4,
+   "prompt_tokens": 3751,
+   "completion_tokens": 214,
+   "llm_s": 18.447,
+   "skips": 0,
+   "confirmed": 0,
+   "by_phase": {
+    "think": 3,
+    "critic_rebuttal": 1
+   },
+   "exhausted": null
+  },
+  "xarm7_bimanual/brew_only": {
+   "episodes": 3,
+   "llm_calls": 1,
+   "prompt_tokens": 904,
+   "completion_tokens": 88,
+   "llm_s": 5.274,
+   "skips": 0,
+   "confirmed": 3,
+   "by_phase": {
+    "think": 1
+   },
+   "exhausted": null
+  },
+  "xarm7_bimanual/two_cups_on_tray": {
+   "episodes": 3,
+   "llm_calls": 1,
+   "prompt_tokens": 943,
+   "completion_tokens": 46,
+   "llm_s": 3.652,
+   "skips": 0,
+   "confirmed": 3,
+   "by_phase": {
+    "think": 1
+   },
+   "exhausted": null
+  },
+  "g1/tray_to_table": {
+   "episodes": 3,
+   "llm_calls": 3,
+   "prompt_tokens": 3144,
+   "completion_tokens": 161,
+   "llm_s": 10.819,
+   "skips": 0,
+   "confirmed": 0,
+   "by_phase": {
+    "think": 3
+   },
+   "exhausted": "exhausted: 3 consecutive refutations of class precondition"
+  },
+  "g1/cup_to_table": {
+   "episodes": 3,
+   "llm_calls": 3,
+   "prompt_tokens": 3313,
+   "completion_tokens": 129,
+   "llm_s": 9.401,
+   "skips": 1,
+   "confirmed": 1,
+   "by_phase": {
+    "think": 2,
+    "critic_rebuttal": 1
+   },
+   "exhausted": null
+  },
+  "xarm7_bimanual/serve_coffee": {
+   "episodes": 3,
+   "llm_calls": 3,
+   "prompt_tokens": 2925,
+   "completion_tokens": 246,
+   "llm_s": 23.116,
+   "skips": 0,
+   "confirmed": 0,
+   "by_phase": {
+    "think": 3
+   },
+   "exhausted": "exhausted: 3 consecutive refutations of class precondition"
+  },
+  "g1/deliver_tray": {
+   "episodes": 3,
+   "llm_calls": 5,
+   "prompt_tokens": 5770,
+   "completion_tokens": 140,
+   "llm_s": 11.439,
+   "skips": 2,
+   "confirmed": 0,
+   "by_phase": {
+    "think": 3,
+    "critic_rebuttal": 2
+   },
+   "exhausted": null
+  }
+ },
+ "kdloop_coverage": {
+  "g1/cup_to_table": {
+   "classes": {
+    "precondition": 1
+   },
+   "confirmed": 1,
+   "consecutive_skips": 1,
+   "episodes": 2,
+   "exhausted": null,
+   "recent": [
+    "precondition"
+   ],
+   "reflect": [
+    {
+     "episode": 2,
+     "trigger": "skip",
+     "verdict": "frontier-open"
+    }
+   ],
+   "refuted": 1,
+   "since_confirmed": 1,
+   "skips": 1
+  },
+  "g1/deliver_tray": {
+   "classes": {
+    "precondition": 1
+   },
+   "confirmed": 0,
+   "consecutive_skips": 2,
+   "episodes": 1,
+   "exhausted": null,
+   "recent": [
+    "precondition"
+   ],
+   "reflect": [
+    {
+     "episode": 1,
+     "trigger": "skip",
+     "verdict": "frontier-open"
+    },
+    {
+     "episode": 1,
+     "trigger": "skip",
+     "verdict": "frontier-open"
+    }
+   ],
+   "refuted": 1,
+   "since_confirmed": 1,
+   "skips": 2
+  },
+  "g1/tray_to_table": {
+   "classes": {
+    "precondition": 3
+   },
+   "confirmed": 0,
+   "consecutive_skips": 0,
+   "episodes": 3,
+   "exhausted": "exhausted: 3 consecutive refutations of class precondition",
+   "recent": [
+    "precondition",
+    "precondition",
+    "precondition"
+   ],
+   "reflect": [
+    {
+     "episode": 3,
+     "trigger": "axis-3",
+     "verdict": "exhausted: 3 consecutive refutations of class precondition"
+    }
+   ],
+   "refuted": 3,
+   "since_confirmed": 3,
+   "skips": 0
+  },
+  "xarm7_bimanual/brew_only": {
+   "classes": {},
+   "confirmed": 3,
+   "consecutive_skips": 0,
+   "episodes": 3,
+   "exhausted": null,
+   "recent": [],
+   "reflect": [],
+   "refuted": 0,
+   "since_confirmed": 0,
+   "skips": 0
+  },
+  "xarm7_bimanual/brew_to_handover": {
+   "classes": {
+    "goal_not_reached": 2,
+    "precondition": 1
+   },
+   "confirmed": 0,
+   "consecutive_skips": 0,
+   "episodes": 3,
+   "exhausted": null,
+   "recent": [
+    "goal_not_reached",
+    "goal_not_reached",
+    "precondition"
+   ],
+   "reflect": [
+    {
+     "episode": 3,
+     "trigger": "heartbeat-3",
+     "verdict": "frontier-open"
+    }
+   ],
+   "refuted": 3,
+   "since_confirmed": 3,
+   "skips": 0
+  },
+  "xarm7_bimanual/serve_coffee": {
+   "classes": {
+    "precondition": 3
+   },
+   "confirmed": 0,
+   "consecutive_skips": 0,
+   "episodes": 3,
+   "exhausted": "exhausted: 3 consecutive refutations of class precondition",
+   "recent": [
+    "precondition",
+    "precondition",
+    "precondition"
+   ],
+   "reflect": [
+    {
+     "episode": 3,
+     "trigger": "axis-3",
+     "verdict": "exhausted: 3 consecutive refutations of class precondition"
+    }
+   ],
+   "refuted": 3,
+   "since_confirmed": 3,
+   "skips": 0
+  },
+  "xarm7_bimanual/two_cups_on_tray": {
+   "classes": {},
+   "confirmed": 3,
+   "consecutive_skips": 0,
+   "episodes": 3,
+   "exhausted": null,
+   "recent": [],
+   "reflect": [],
+   "refuted": 0,
+   "since_confirmed": 0,
+   "skips": 0
+  }
+ },
+ "graph_diff": {
+  "rows": [
+   {
+    "a": "xarm7_bimanual",
+    "b": "g1",
+    "nodes_a": 4,
+    "nodes_b": 4,
+    "changed": [
+     "bridge"
+    ],
+    "added": [],
+    "removed": [],
+    "edges_same": true
+   },
+   {
+    "a": "xarm7_bimanual",
+    "b": "go2",
+    "nodes_a": 4,
+    "nodes_b": 4,
+    "changed": [
+     "bridge"
+    ],
+    "added": [],
+    "removed": [],
+    "edges_same": true
+   },
+   {
+    "a": "xarm7_bimanual",
+    "b": "h1",
+    "nodes_a": 4,
+    "nodes_b": 4,
+    "changed": [
+     "bridge"
+    ],
+    "added": [],
+    "removed": [],
+    "edges_same": true
+   },
+   {
+    "a": "xarm7_bimanual",
+    "b": "ur5e_cell",
+    "nodes_a": 4,
+    "nodes_b": 4,
+    "changed": [
+     "bridge"
+    ],
+    "added": [],
+    "removed": [],
+    "edges_same": true
+   },
+   {
+    "a": "g1",
+    "b": "go2",
+    "nodes_a": 4,
+    "nodes_b": 4,
+    "changed": [
+     "bridge"
+    ],
+    "added": [],
+    "removed": [],
+    "edges_same": true
+   },
+   {
+    "a": "g1",
+    "b": "h1",
+    "nodes_a": 4,
+    "nodes_b": 4,
+    "changed": [
+     "bridge"
+    ],
+    "added": [],
+    "removed": [],
+    "edges_same": true
+   },
+   {
+    "a": "g1",
+    "b": "ur5e_cell",
+    "nodes_a": 4,
+    "nodes_b": 4,
+    "changed": [
+     "bridge"
+    ],
+    "added": [],
+    "removed": [],
+    "edges_same": true
+   },
+   {
+    "a": "go2",
+    "b": "h1",
+    "nodes_a": 4,
+    "nodes_b": 4,
+    "changed": [
+     "bridge"
+    ],
+    "added": [],
+    "removed": [],
+    "edges_same": true
+   },
+   {
+    "a": "go2",
+    "b": "ur5e_cell",
+    "nodes_a": 4,
+    "nodes_b": 4,
+    "changed": [
+     "bridge"
+    ],
+    "added": [],
+    "removed": [],
+    "edges_same": true
+   },
+   {
+    "a": "h1",
+    "b": "ur5e_cell",
+    "nodes_a": 4,
+    "nodes_b": 4,
+    "changed": [
+     "bridge"
+    ],
+    "added": [],
+    "removed": [],
+    "edges_same": true
+   }
+  ],
+  "note": "same for every executive condition: the executive is above the body graph"
+ },
+ "llm_calls": {
+  "n": 41,
+  "errors": 0,
+  "models": [
+   "qwen3.5-35b-a3b"
+  ],
+  "temperatures": [
+   0.0
+  ],
+  "prompt_tokens": 41762,
+  "completion_tokens": 2217,
+  "latency_s": 183.06
+ },
+ "raw": {
+  "host": "Spark promaxgb10-f3ba",
+  "dir": "~/Dhruv/runs/strategy_exec/e9_heldout_3b8b976",
+  "sha256": {
+   "e9_heldout_3b8b976/episodes.jsonl": "7f9bb3c057beb42896770127fd5a82bda49257707bf4edee4e284653ca3ea26a",
+   "e9_heldout_3b8b976/kdloop_memory.json": "2bcb70e85be934fd092bc56582be486219ae04ac0206c07f77bffccf536eac83",
+   "e9_heldout_3b8b976/llm_calls.jsonl": "b5c60b57fdee10cd17092ad96539bca8addc40ceeab77761cdc2d3f822e6cdc5",
+   "e9_heldout_3b8b976/summary.json": "e54fdcc191e5ced5ec614abef33c600de747c9aba5dee24d2504f8b6e20daff9",
+   "graphdiff_3b8b976/graphdiff.json": "788bc216aa183d031a6d08e3c04aa63cddf1b0df5c6bfc99939ff7432da1692a",
+   "e9_dev_r1/episodes.jsonl": "eae0f277ee068d752e3972efe0e47703c76e86a9b6a774fa425d12b625723a66",
+   "e9_dev_r2/episodes.jsonl": "0dc78478bc3f4e6f670c54d3dc2c5e83e4dd27e0d6e0ee795f48842b163a3388"
+  }
+ },
+ "episodes": [
+  {
+   "task": "brew_to_handover",
+   "condition": "fixed_primitives",
+   "episode": 0,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_1"
+   },
+   "novel": true,
+   "outcome": "no_recipe",
+   "status": "failed",
+   "claimed_by": "xarm7_bimanual",
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": "success not verified in memory: memory has no contents(mug_1, coffee); memory has no on(mug_1, handover_spot)",
+   "reason": null,
+   "commands": 0,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "brew_to_handover",
+   "condition": "fixed_primitives",
+   "episode": 1,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_2"
+   },
+   "novel": true,
+   "outcome": "no_recipe",
+   "status": "failed",
+   "claimed_by": "xarm7_bimanual",
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": "success not verified in memory: memory has no contents(mug_2, coffee); memory has no on(mug_2, handover_spot)",
+   "reason": null,
+   "commands": 0,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "brew_to_handover",
+   "condition": "fixed_primitives",
+   "episode": 2,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_3"
+   },
+   "novel": true,
+   "outcome": "no_recipe",
+   "status": "failed",
+   "claimed_by": "xarm7_bimanual",
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": "success not verified in memory: memory has no contents(mug_3, coffee); memory has no on(mug_3, handover_spot)",
+   "reason": null,
+   "commands": 0,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "brew_only",
+   "condition": "fixed_primitives",
+   "episode": 0,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_3"
+   },
+   "novel": true,
+   "outcome": "no_recipe",
+   "status": "failed",
+   "claimed_by": "xarm7_bimanual",
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": "success not verified in memory: memory has no contents(mug_3, coffee)",
+   "reason": null,
+   "commands": 0,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "brew_only",
+   "condition": "fixed_primitives",
+   "episode": 1,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_1"
+   },
+   "novel": true,
+   "outcome": "no_recipe",
+   "status": "failed",
+   "claimed_by": "xarm7_bimanual",
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": "success not verified in memory: memory has no contents(mug_1, coffee)",
+   "reason": null,
+   "commands": 0,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "brew_only",
+   "condition": "fixed_primitives",
+   "episode": 2,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_2"
+   },
+   "novel": true,
+   "outcome": "no_recipe",
+   "status": "failed",
+   "claimed_by": "xarm7_bimanual",
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": "success not verified in memory: memory has no contents(mug_2, coffee)",
+   "reason": null,
+   "commands": 0,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "two_cups_on_tray",
+   "condition": "fixed_primitives",
+   "episode": 0,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_1",
+    "cup2": "mug_2"
+   },
+   "novel": true,
+   "outcome": "no_recipe",
+   "status": "failed",
+   "claimed_by": "xarm7_bimanual",
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": "success not verified in memory: memory has no on(mug_1, tray); memory has no on(mug_2, tray)",
+   "reason": null,
+   "commands": 0,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "two_cups_on_tray",
+   "condition": "fixed_primitives",
+   "episode": 1,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_2",
+    "cup2": "mug_3"
+   },
+   "novel": true,
+   "outcome": "no_recipe",
+   "status": "failed",
+   "claimed_by": "xarm7_bimanual",
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": "success not verified in memory: memory has no on(mug_2, tray); memory has no on(mug_3, tray)",
+   "reason": null,
+   "commands": 0,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "two_cups_on_tray",
+   "condition": "fixed_primitives",
+   "episode": 2,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_3",
+    "cup2": "mug_1"
+   },
+   "novel": true,
+   "outcome": "no_recipe",
+   "status": "failed",
+   "claimed_by": "xarm7_bimanual",
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": "success not verified in memory: memory has no on(mug_3, tray); memory has no on(mug_1, tray)",
+   "reason": null,
+   "commands": 0,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "tray_to_table",
+   "condition": "fixed_primitives",
+   "episode": 0,
+   "robot": "g1",
+   "params": {
+    "table": "table_a"
+   },
+   "novel": true,
+   "outcome": "no_recipe",
+   "status": "failed",
+   "claimed_by": "g1",
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": "success not verified in memory: memory has no on(tray, table_a)",
+   "reason": null,
+   "commands": 0,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "tray_to_table",
+   "condition": "fixed_primitives",
+   "episode": 1,
+   "robot": "g1",
+   "params": {
+    "table": "table_b"
+   },
+   "novel": true,
+   "outcome": "no_recipe",
+   "status": "failed",
+   "claimed_by": "g1",
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": "success not verified in memory: memory has no on(tray, table_b)",
+   "reason": null,
+   "commands": 0,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "tray_to_table",
+   "condition": "fixed_primitives",
+   "episode": 2,
+   "robot": "g1",
+   "params": {
+    "table": "table_c"
+   },
+   "novel": true,
+   "outcome": "no_recipe",
+   "status": "failed",
+   "claimed_by": "g1",
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": "success not verified in memory: memory has no on(tray, table_c)",
+   "reason": null,
+   "commands": 0,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "cup_to_table",
+   "condition": "fixed_primitives",
+   "episode": 0,
+   "robot": "g1",
+   "params": {
+    "cup": "mug_1",
+    "table": "table_b"
+   },
+   "novel": true,
+   "outcome": "no_recipe",
+   "status": "failed",
+   "claimed_by": "g1",
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": "success not verified in memory: memory has no on(mug_1, table_b)",
+   "reason": null,
+   "commands": 0,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "cup_to_table",
+   "condition": "fixed_primitives",
+   "episode": 1,
+   "robot": "g1",
+   "params": {
+    "cup": "mug_2",
+    "table": "table_c"
+   },
+   "novel": true,
+   "outcome": "no_recipe",
+   "status": "failed",
+   "claimed_by": "g1",
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": "success not verified in memory: memory has no on(mug_2, table_c)",
+   "reason": null,
+   "commands": 0,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "cup_to_table",
+   "condition": "fixed_primitives",
+   "episode": 2,
+   "robot": "g1",
+   "params": {
+    "cup": "mug_3",
+    "table": "table_a"
+   },
+   "novel": true,
+   "outcome": "no_recipe",
+   "status": "failed",
+   "claimed_by": "g1",
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": "success not verified in memory: memory has no on(mug_3, table_a)",
+   "reason": null,
+   "commands": 0,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "survey_area",
+   "condition": "fixed_primitives",
+   "episode": 0,
+   "robot": "go2",
+   "params": {
+    "area": "lounge"
+   },
+   "novel": true,
+   "outcome": "no_recipe",
+   "status": "failed",
+   "claimed_by": "go2",
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": "success not verified in memory: memory has no inspected_by(lounge, *)",
+   "reason": null,
+   "commands": 0,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "survey_area",
+   "condition": "fixed_primitives",
+   "episode": 1,
+   "robot": "go2",
+   "params": {
+    "area": "kitchenette"
+   },
+   "novel": true,
+   "outcome": "no_recipe",
+   "status": "failed",
+   "claimed_by": "go2",
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": "success not verified in memory: memory has no inspected_by(kitchenette, *)",
+   "reason": null,
+   "commands": 0,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "survey_area",
+   "condition": "fixed_primitives",
+   "episode": 2,
+   "robot": "go2",
+   "params": {
+    "area": "entrance"
+   },
+   "novel": true,
+   "outcome": "no_recipe",
+   "status": "failed",
+   "claimed_by": "go2",
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": "success not verified in memory: memory has no inspected_by(entrance, *)",
+   "reason": null,
+   "commands": 0,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "serve_coffee",
+   "condition": "fixed_primitives",
+   "episode": 0,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "novel": false,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "xarm7_bimanual",
+   "success": true,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": null,
+   "commands": 7,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "serve_coffee",
+   "condition": "fixed_primitives",
+   "episode": 1,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_2"
+   },
+   "novel": false,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "xarm7_bimanual",
+   "success": true,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": null,
+   "commands": 7,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "serve_coffee",
+   "condition": "fixed_primitives",
+   "episode": 2,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_3"
+   },
+   "novel": false,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "xarm7_bimanual",
+   "success": true,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": null,
+   "commands": 7,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "deliver_tray",
+   "condition": "fixed_primitives",
+   "episode": 0,
+   "robot": "g1",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "novel": false,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "g1",
+   "success": true,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": null,
+   "commands": 4,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "deliver_tray",
+   "condition": "fixed_primitives",
+   "episode": 1,
+   "robot": "g1",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_3"
+   },
+   "novel": false,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "g1",
+   "success": true,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": null,
+   "commands": 4,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "deliver_tray",
+   "condition": "fixed_primitives",
+   "episode": 2,
+   "robot": "g1",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_2"
+   },
+   "novel": false,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "g1",
+   "success": true,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": null,
+   "commands": 4,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "locate_person",
+   "condition": "fixed_primitives",
+   "episode": 0,
+   "robot": "go2",
+   "params": {
+    "person": "guest_1"
+   },
+   "novel": false,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "go2",
+   "success": true,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": null,
+   "commands": 1,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "locate_person",
+   "condition": "fixed_primitives",
+   "episode": 1,
+   "robot": "go2",
+   "params": {
+    "person": "guest_3"
+   },
+   "novel": false,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "go2",
+   "success": true,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": null,
+   "commands": 1,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "locate_person",
+   "condition": "fixed_primitives",
+   "episode": 2,
+   "robot": "go2",
+   "params": {
+    "person": "guest_2"
+   },
+   "novel": false,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "go2",
+   "success": true,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": null,
+   "commands": 1,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "brew_to_handover",
+   "condition": "fixed_authored",
+   "episode": 0,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_1"
+   },
+   "novel": true,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "xarm7_bimanual",
+   "success": true,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": null,
+   "commands": 5,
+   "authored_lines": 5,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "brew_to_handover",
+   "condition": "fixed_authored",
+   "episode": 1,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_2"
+   },
+   "novel": true,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "xarm7_bimanual",
+   "success": true,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": null,
+   "commands": 5,
+   "authored_lines": 5,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "brew_to_handover",
+   "condition": "fixed_authored",
+   "episode": 2,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_3"
+   },
+   "novel": true,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "xarm7_bimanual",
+   "success": true,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": null,
+   "commands": 5,
+   "authored_lines": 5,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "brew_only",
+   "condition": "fixed_authored",
+   "episode": 0,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_3"
+   },
+   "novel": true,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "xarm7_bimanual",
+   "success": true,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": null,
+   "commands": 3,
+   "authored_lines": 3,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "brew_only",
+   "condition": "fixed_authored",
+   "episode": 1,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_1"
+   },
+   "novel": true,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "xarm7_bimanual",
+   "success": true,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": null,
+   "commands": 3,
+   "authored_lines": 3,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "brew_only",
+   "condition": "fixed_authored",
+   "episode": 2,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_2"
+   },
+   "novel": true,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "xarm7_bimanual",
+   "success": true,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": null,
+   "commands": 3,
+   "authored_lines": 3,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "two_cups_on_tray",
+   "condition": "fixed_authored",
+   "episode": 0,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_1",
+    "cup2": "mug_2"
+   },
+   "novel": true,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "xarm7_bimanual",
+   "success": true,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": null,
+   "commands": 4,
+   "authored_lines": 4,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "two_cups_on_tray",
+   "condition": "fixed_authored",
+   "episode": 1,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_2",
+    "cup2": "mug_3"
+   },
+   "novel": true,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "xarm7_bimanual",
+   "success": true,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": null,
+   "commands": 4,
+   "authored_lines": 4,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "two_cups_on_tray",
+   "condition": "fixed_authored",
+   "episode": 2,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_3",
+    "cup2": "mug_1"
+   },
+   "novel": true,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "xarm7_bimanual",
+   "success": true,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": null,
+   "commands": 4,
+   "authored_lines": 4,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "tray_to_table",
+   "condition": "fixed_authored",
+   "episode": 0,
+   "robot": "g1",
+   "params": {
+    "table": "table_a"
+   },
+   "novel": true,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "g1",
+   "success": true,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": null,
+   "commands": 4,
+   "authored_lines": 3,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "tray_to_table",
+   "condition": "fixed_authored",
+   "episode": 1,
+   "robot": "g1",
+   "params": {
+    "table": "table_b"
+   },
+   "novel": true,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "g1",
+   "success": true,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": null,
+   "commands": 4,
+   "authored_lines": 3,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "tray_to_table",
+   "condition": "fixed_authored",
+   "episode": 2,
+   "robot": "g1",
+   "params": {
+    "table": "table_c"
+   },
+   "novel": true,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "g1",
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": "step 2 place{'object': 'tray', 'target': 'table_c'}: memory has no on(tray, table_c); precondition reach(self, target): table_c is 1.43 m away horizontally, mobile reach 0.80 m (navigate first)",
+   "reason": null,
+   "commands": 4,
+   "authored_lines": 3,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "cup_to_table",
+   "condition": "fixed_authored",
+   "episode": 0,
+   "robot": "g1",
+   "params": {
+    "cup": "mug_1",
+    "table": "table_b"
+   },
+   "novel": true,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "g1",
+   "success": true,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": null,
+   "commands": 4,
+   "authored_lines": 3,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "cup_to_table",
+   "condition": "fixed_authored",
+   "episode": 1,
+   "robot": "g1",
+   "params": {
+    "cup": "mug_2",
+    "table": "table_c"
+   },
+   "novel": true,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "g1",
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": "step 2 place{'object': 'mug_2', 'target': 'table_c'}: memory has no on(mug_2, table_c); precondition reach(self, target): table_c is 1.43 m away horizontally, mobile reach 0.80 m (navigate first)",
+   "reason": null,
+   "commands": 4,
+   "authored_lines": 3,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "cup_to_table",
+   "condition": "fixed_authored",
+   "episode": 2,
+   "robot": "g1",
+   "params": {
+    "cup": "mug_3",
+    "table": "table_a"
+   },
+   "novel": true,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "g1",
+   "success": true,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": null,
+   "commands": 4,
+   "authored_lines": 3,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "survey_area",
+   "condition": "fixed_authored",
+   "episode": 0,
+   "robot": "go2",
+   "params": {
+    "area": "lounge"
+   },
+   "novel": true,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "go2",
+   "success": true,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": null,
+   "commands": 1,
+   "authored_lines": 1,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "survey_area",
+   "condition": "fixed_authored",
+   "episode": 1,
+   "robot": "go2",
+   "params": {
+    "area": "kitchenette"
+   },
+   "novel": true,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "go2",
+   "success": true,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": null,
+   "commands": 1,
+   "authored_lines": 1,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "survey_area",
+   "condition": "fixed_authored",
+   "episode": 2,
+   "robot": "go2",
+   "params": {
+    "area": "entrance"
+   },
+   "novel": true,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "go2",
+   "success": true,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": null,
+   "commands": 1,
+   "authored_lines": 1,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "brew_to_handover",
+   "condition": "code_agent",
+   "episode": 0,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_1"
+   },
+   "novel": true,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "xarm7_bimanual",
+   "success": false,
+   "exec_status": "ambiguous",
+   "exec_reason": "executive ambiguous: program completed but the goal is not confirmed by this robot's fresh observation; success not verified in memory: memory has no contents(mug_1, coffee)",
+   "failure": "executive code_agent: executive ambiguous: program completed but the goal is not confirmed by this robot's fresh observation; success not verified in memory: memory has no contents(mug_1, coffee)",
+   "reason": null,
+   "commands": 4,
+   "authored_lines": 0,
+   "program_hash": "0270d8457f013321",
+   "code": "move_arm_to(params['cup'])\npick(params['cup'])\npress('coffee_machine')\nplace(params['cup'], 'handover_spot')",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 924,
+    "completion_tokens": 43,
+    "llm_s": 4.088,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 4,
+    "executive_s": 4.124,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "brew_to_handover",
+   "condition": "code_agent",
+   "episode": 1,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_2"
+   },
+   "novel": true,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "xarm7_bimanual",
+   "success": false,
+   "exec_status": "ambiguous",
+   "exec_reason": "executive ambiguous: primitive failed after actuation: place: place not successful: precondition held_by(object, self): held_by(mug_2, xarm7_bimanual) does not hold; success not verified in memory: memory has no on(mug_2, handover_spot)",
+   "failure": "executive code_agent: executive ambiguous: primitive failed after actuation: place: place not successful: precondition held_by(object, self): held_by(mug_2, xarm7_bimanual) does not hold; success not verified in memory: memory has no on(mug_2, handover_spot)",
+   "reason": null,
+   "commands": 6,
+   "authored_lines": 0,
+   "program_hash": "fa1ac7448827646e",
+   "code": "if not holds(params['cup'], 'contents', 'coffee'):\n    move_arm_to(params['cup'])\n    pick(params['cup'])\n    press('coffee_machine')\n    place(params['cup'], 'coffee_machine')\nmove_arm_to('handover_spot')\nplace(params['cup'], 'handover_spot')",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 924,
+    "completion_tokens": 83,
+    "llm_s": 8.241,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 6,
+    "executive_s": 8.286,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "brew_to_handover",
+   "condition": "code_agent",
+   "episode": 2,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_3"
+   },
+   "novel": true,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "xarm7_bimanual",
+   "success": false,
+   "exec_status": "ambiguous",
+   "exec_reason": "executive ambiguous: primitive failed after actuation: place: place not successful: precondition held_by(object, self): held_by(mug_3, xarm7_bimanual) does not hold; success not verified in memory: memory has no on(mug_3, handover_spot)",
+   "failure": "executive code_agent: executive ambiguous: primitive failed after actuation: place: place not successful: precondition held_by(object, self): held_by(mug_3, xarm7_bimanual) does not hold; success not verified in memory: memory has no on(mug_3, handover_spot)",
+   "reason": null,
+   "commands": 6,
+   "authored_lines": 0,
+   "program_hash": "a38291734696026a",
+   "code": "if not holds(params['cup'], 'contents', 'coffee'):\n    move_arm_to('coffee_machine')\n    pick(params['cup'])\n    place(params['cup'], 'coffee_machine')\n    press('coffee_machine')\n    move_arm_to('handover_spot')\n    place(params['cup'], 'handover_spot')",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 924,
+    "completion_tokens": 85,
+    "llm_s": 9.74,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 6,
+    "executive_s": 9.787,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "brew_only",
+   "condition": "code_agent",
+   "episode": 0,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_3"
+   },
+   "novel": true,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "xarm7_bimanual",
+   "success": true,
+   "exec_status": "succeeded",
+   "exec_reason": "",
+   "failure": null,
+   "reason": null,
+   "commands": 5,
+   "authored_lines": 0,
+   "program_hash": "8990428533af8d63",
+   "code": "if not holds(params['cup'], 'contents', 'coffee'):\n    if not holds('coffee_machine', 'state', 'activated'):\n        press('coffee_machine')\n    pick(params['cup'])\n    place(params['cup'], 'coffee_machine')\n    pick(params['cup'])\n    place(params['cup'], 'xarm_station')",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 904,
+    "completion_tokens": 88,
+    "llm_s": 5.58,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 5,
+    "executive_s": 5.642,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "brew_only",
+   "condition": "code_agent",
+   "episode": 1,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_1"
+   },
+   "novel": true,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "xarm7_bimanual",
+   "success": false,
+   "exec_status": "ambiguous",
+   "exec_reason": "executive ambiguous: primitive failed after actuation: place: place not successful: precondition held_by(object, self): held_by(mug_1, xarm7_bimanual) does not hold; success not verified in memory: memory has no contents(mug_1, coffee)",
+   "failure": "executive code_agent: executive ambiguous: primitive failed after actuation: place: place not successful: precondition held_by(object, self): held_by(mug_1, xarm7_bimanual) does not hold; success not verified in memory: memory has no contents(mug_1, coffee)",
+   "reason": null,
+   "commands": 1,
+   "authored_lines": 0,
+   "program_hash": "a587597d6426f780",
+   "code": "if not holds(params['cup'], 'contents', 'coffee'):\n    if not holds(params['cup'], 'on', 'coffee_machine'):\n        place(params['cup'], 'coffee_machine')\n    press('coffee_machine')\n    say('Coffee brewed')",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 904,
+    "completion_tokens": 68,
+    "llm_s": 5.975,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 1,
+    "executive_s": 5.983,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "brew_only",
+   "condition": "code_agent",
+   "episode": 2,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_2"
+   },
+   "novel": true,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "xarm7_bimanual",
+   "success": false,
+   "exec_status": "ambiguous",
+   "exec_reason": "executive ambiguous: primitive failed after actuation: place: place not successful: unknown entities ['table_1']",
+   "failure": "executive code_agent: executive ambiguous: primitive failed after actuation: place: place not successful: unknown entities ['table_1']",
+   "reason": null,
+   "commands": 5,
+   "authored_lines": 0,
+   "program_hash": "6f0988df703fbdfc",
+   "code": "if not holds(params['cup'], 'contents', 'coffee'):\n    if not holds('coffee_machine', 'state', 'activated'):\n        press('coffee_machine')\n    pick(params['cup'])\n    place(params['cup'], 'coffee_machine')\n    pick(params['cup'])\n    place(params['cup'], 'table_1')",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 904,
+    "completion_tokens": 88,
+    "llm_s": 5.86,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 5,
+    "executive_s": 5.886,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "two_cups_on_tray",
+   "condition": "code_agent",
+   "episode": 0,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_1",
+    "cup2": "mug_2"
+   },
+   "novel": true,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "xarm7_bimanual",
+   "success": true,
+   "exec_status": "succeeded",
+   "exec_reason": "",
+   "failure": null,
+   "reason": null,
+   "commands": 4,
+   "authored_lines": 0,
+   "program_hash": "1d61924f0f520318",
+   "code": "pick(params['cup'])\nplace(params['cup'], 'tray')\npick(params['cup2'])\nplace(params['cup2'], 'tray')",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 943,
+    "completion_tokens": 46,
+    "llm_s": 4.217,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 4,
+    "executive_s": 4.241,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "two_cups_on_tray",
+   "condition": "code_agent",
+   "episode": 1,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_2",
+    "cup2": "mug_3"
+   },
+   "novel": true,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "xarm7_bimanual",
+   "success": true,
+   "exec_status": "succeeded",
+   "exec_reason": "",
+   "failure": null,
+   "reason": null,
+   "commands": 4,
+   "authored_lines": 0,
+   "program_hash": "1d61924f0f520318",
+   "code": "pick(params['cup'])\nplace(params['cup'], 'tray')\npick(params['cup2'])\nplace(params['cup2'], 'tray')",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 943,
+    "completion_tokens": 46,
+    "llm_s": 3.041,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 4,
+    "executive_s": 3.063,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "two_cups_on_tray",
+   "condition": "code_agent",
+   "episode": 2,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_3",
+    "cup2": "mug_1"
+   },
+   "novel": true,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "xarm7_bimanual",
+   "success": true,
+   "exec_status": "succeeded",
+   "exec_reason": "",
+   "failure": null,
+   "reason": null,
+   "commands": 4,
+   "authored_lines": 0,
+   "program_hash": "1d61924f0f520318",
+   "code": "pick(params['cup'])\nplace(params['cup'], 'tray')\npick(params['cup2'])\nplace(params['cup2'], 'tray')",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 943,
+    "completion_tokens": 46,
+    "llm_s": 3.097,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 4,
+    "executive_s": 3.121,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "tray_to_table",
+   "condition": "code_agent",
+   "episode": 0,
+   "robot": "g1",
+   "params": {
+    "table": "table_a"
+   },
+   "novel": true,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "g1",
+   "success": false,
+   "exec_status": "ambiguous",
+   "exec_reason": "executive ambiguous: primitive failed after actuation: pick: pick not successful: precondition reach(self, object): tray is 10.09 m away horizontally, mobile reach 0.80 m (navigate first); success not verified in memory: memory has no on(tray, table_a)",
+   "failure": "executive code_agent: executive ambiguous: primitive failed after actuation: pick: pick not successful: precondition reach(self, object): tray is 10.09 m away horizontally, mobile reach 0.80 m (navigate first); success not verified in memory: memory has no on(tray, table_a)",
+   "reason": null,
+   "commands": 2,
+   "authored_lines": 0,
+   "program_hash": "a23e224c15397b72",
+   "code": "navigate_to('table_a')\npick('tray')\nplace('tray', params['table'])",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 1048,
+    "completion_tokens": 30,
+    "llm_s": 1.923,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 2,
+    "executive_s": 1.935,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "tray_to_table",
+   "condition": "code_agent",
+   "episode": 1,
+   "robot": "g1",
+   "params": {
+    "table": "table_b"
+   },
+   "novel": true,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "g1",
+   "success": false,
+   "exec_status": "ambiguous",
+   "exec_reason": "executive ambiguous: primitive failed after actuation: pick: pick not successful: precondition reach(self, object): tray is 9.17 m away horizontally, mobile reach 0.80 m (navigate first); success not verified in memory: memory has no on(tray, table_b)",
+   "failure": "executive code_agent: executive ambiguous: primitive failed after actuation: pick: pick not successful: precondition reach(self, object): tray is 9.17 m away horizontally, mobile reach 0.80 m (navigate first); success not verified in memory: memory has no on(tray, table_b)",
+   "reason": null,
+   "commands": 2,
+   "authored_lines": 0,
+   "program_hash": "6be9ac7385ef25bf",
+   "code": "navigate_to('table_b')\nif not holds('tray', 'held_by', 'self'):\n    pick('tray')\ncarry('tray', params['table'])\nplace('tray', params['table'])",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 1048,
+    "completion_tokens": 63,
+    "llm_s": 8.131,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 2,
+    "executive_s": 8.154,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "tray_to_table",
+   "condition": "code_agent",
+   "episode": 2,
+   "robot": "g1",
+   "params": {
+    "table": "table_c"
+   },
+   "novel": true,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "g1",
+   "success": false,
+   "exec_status": "ambiguous",
+   "exec_reason": "executive ambiguous: primitive failed after actuation: pick: pick not successful: precondition reach(self, object): tray is 3.95 m away horizontally, mobile reach 0.80 m (navigate first); success not verified in memory: memory has no on(tray, table_c)",
+   "failure": "executive code_agent: executive ambiguous: primitive failed after actuation: pick: pick not successful: precondition reach(self, object): tray is 3.95 m away horizontally, mobile reach 0.80 m (navigate first); success not verified in memory: memory has no on(tray, table_c)",
+   "reason": null,
+   "commands": 1,
+   "authored_lines": 0,
+   "program_hash": "243271004e9b0eff",
+   "code": "pick('tray')\ncarry('tray', params['table'])\nplace('tray', params['table'])",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 1048,
+    "completion_tokens": 33,
+    "llm_s": 2.882,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 1,
+    "executive_s": 2.891,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "cup_to_table",
+   "condition": "code_agent",
+   "episode": 0,
+   "robot": "g1",
+   "params": {
+    "cup": "mug_1",
+    "table": "table_b"
+   },
+   "novel": true,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "g1",
+   "success": true,
+   "exec_status": "succeeded",
+   "exec_reason": "",
+   "failure": null,
+   "reason": null,
+   "commands": 4,
+   "authored_lines": 0,
+   "program_hash": "77f8cddf3f9988f7",
+   "code": "navigate_to(params['cup'])\npick(params['cup'])\nnavigate_to(params['table'])\nplace(params['cup'], params['table'])",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 1082,
+    "completion_tokens": 43,
+    "llm_s": 3.797,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 4,
+    "executive_s": 3.834,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "cup_to_table",
+   "condition": "code_agent",
+   "episode": 1,
+   "robot": "g1",
+   "params": {
+    "cup": "mug_2",
+    "table": "table_c"
+   },
+   "novel": true,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "g1",
+   "success": false,
+   "exec_status": "ambiguous",
+   "exec_reason": "executive ambiguous: primitive failed after actuation: place: place not successful: precondition reach(self, target): table_c is 1.43 m away horizontally, mobile reach 0.80 m (navigate first); success not verified in memory: memory has no on(mug_2, table_c)",
+   "failure": "executive code_agent: executive ambiguous: primitive failed after actuation: place: place not successful: precondition reach(self, target): table_c is 1.43 m away horizontally, mobile reach 0.80 m (navigate first); success not verified in memory: memory has no on(mug_2, table_c)",
+   "reason": null,
+   "commands": 4,
+   "authored_lines": 0,
+   "program_hash": "77f8cddf3f9988f7",
+   "code": "navigate_to(params['cup'])\npick(params['cup'])\nnavigate_to(params['table'])\nplace(params['cup'], params['table'])",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 1082,
+    "completion_tokens": 43,
+    "llm_s": 3.099,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 4,
+    "executive_s": 3.128,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "cup_to_table",
+   "condition": "code_agent",
+   "episode": 2,
+   "robot": "g1",
+   "params": {
+    "cup": "mug_3",
+    "table": "table_a"
+   },
+   "novel": true,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "g1",
+   "success": true,
+   "exec_status": "succeeded",
+   "exec_reason": "",
+   "failure": null,
+   "reason": null,
+   "commands": 4,
+   "authored_lines": 0,
+   "program_hash": "77f8cddf3f9988f7",
+   "code": "navigate_to(params['cup'])\npick(params['cup'])\nnavigate_to(params['table'])\nplace(params['cup'], params['table'])",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 1082,
+    "completion_tokens": 43,
+    "llm_s": 3.036,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 4,
+    "executive_s": 3.066,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "survey_area",
+   "condition": "code_agent",
+   "episode": 0,
+   "robot": "go2",
+   "params": {
+    "area": "lounge"
+   },
+   "novel": true,
+   "outcome": "not_runnable",
+   "status": null,
+   "claimed_by": null,
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": "BackendNotReady: code-agent executive blocked: body contract report has not passed: ambiguous_outcome_reconciliation",
+   "commands": null,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "survey_area",
+   "condition": "code_agent",
+   "episode": 1,
+   "robot": "go2",
+   "params": {
+    "area": "kitchenette"
+   },
+   "novel": true,
+   "outcome": "not_runnable",
+   "status": null,
+   "claimed_by": null,
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": "BackendNotReady: code-agent executive blocked: body contract report has not passed: ambiguous_outcome_reconciliation",
+   "commands": null,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "survey_area",
+   "condition": "code_agent",
+   "episode": 2,
+   "robot": "go2",
+   "params": {
+    "area": "entrance"
+   },
+   "novel": true,
+   "outcome": "not_runnable",
+   "status": null,
+   "claimed_by": null,
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": "BackendNotReady: code-agent executive blocked: body contract report has not passed: ambiguous_outcome_reconciliation",
+   "commands": null,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "serve_coffee",
+   "condition": "code_agent",
+   "episode": 0,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "novel": false,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "xarm7_bimanual",
+   "success": false,
+   "exec_status": "ambiguous",
+   "exec_reason": "executive ambiguous: primitive failed after actuation: move_arm_to: move_arm_to not successful: precondition reach(self, target): guest_1 is 9.52 m from the nearest arm base (left), reach 0.70 m; success not verified in memory: memory has no contents(mug_1, coffee); memory has no on(mug_1, tray)",
+   "failure": "executive code_agent: executive ambiguous: primitive failed after actuation: move_arm_to: move_arm_to not successful: precondition reach(self, target): guest_1 is 9.52 m from the nearest arm base (left), reach 0.70 m; success not verified in memory: memory has no contents(mug_1, coffee); memory has no on(mug_1, tray)",
+   "reason": null,
+   "commands": 6,
+   "authored_lines": 0,
+   "program_hash": "059bdee8ed676984",
+   "code": "move_arm_to(params['cup'])\npick(params['cup'])\npress('coffee_machine')\nmove_arm_to('handover_spot')\nhandover(params['cup'], 'tray')\nmove_arm_to(params['person'])\nhandover('tray', params['person'])",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 975,
+    "completion_tokens": 75,
+    "llm_s": 5.097,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 6,
+    "executive_s": 5.142,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "serve_coffee",
+   "condition": "code_agent",
+   "episode": 1,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_2"
+   },
+   "novel": false,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "xarm7_bimanual",
+   "success": false,
+   "exec_status": "ambiguous",
+   "exec_reason": "executive ambiguous: primitive failed after actuation: handover: handover not successful: unknown entities ['robot_2']; success not verified in memory: memory has no on(mug_2, tray)",
+   "failure": "executive code_agent: executive ambiguous: primitive failed after actuation: handover: handover not successful: unknown entities ['robot_2']; success not verified in memory: memory has no on(mug_2, tray)",
+   "reason": null,
+   "commands": 7,
+   "authored_lines": 0,
+   "program_hash": "1be90bd5edf129cc",
+   "code": "move_arm_to(params['cup'])\npick(params['cup'])\nmove_arm_to('coffee_machine')\nplace(params['cup'], 'coffee_machine')\npress('coffee_machine')\nmove_arm_to('handover_spot')\nhandover(params['cup'], 'robot_2')\nmove_arm_to('tray')\nplace(params['cup'], 'tray')\nsay('Coffee served to ' + params['person'])",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 975,
+    "completion_tokens": 108,
+    "llm_s": 7.894,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 7,
+    "executive_s": 7.945,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "serve_coffee",
+   "condition": "code_agent",
+   "episode": 2,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_3"
+   },
+   "novel": false,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "xarm7_bimanual",
+   "success": false,
+   "exec_status": "ambiguous",
+   "exec_reason": "executive ambiguous: primitive failed after actuation: place: place not successful: precondition held_by(object, self): held_by(mug_3, xarm7_bimanual) does not hold; success not verified in memory: memory has no contents(mug_3, coffee); memory has no on(mug_3, tray)",
+   "failure": "executive code_agent: executive ambiguous: primitive failed after actuation: place: place not successful: precondition held_by(object, self): held_by(mug_3, xarm7_bimanual) does not hold; success not verified in memory: memory has no contents(mug_3, coffee); memory has no on(mug_3, tray)",
+   "reason": null,
+   "commands": 6,
+   "authored_lines": 0,
+   "program_hash": "841bedf3c43b700a",
+   "code": "move_arm_to(params['cup'])\npick(params['cup'])\npress('coffee_machine')\nmove_arm_to('handover_spot')\nhandover(params['cup'], 'tray')\nplace(params['cup'], 'tray')\nsay('Coffee served to ' + params['person'])",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 975,
+    "completion_tokens": 78,
+    "llm_s": 5.057,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 6,
+    "executive_s": 5.093,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "deliver_tray",
+   "condition": "code_agent",
+   "episode": 0,
+   "robot": "g1",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "novel": false,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "g1",
+   "success": false,
+   "exec_status": "ambiguous",
+   "exec_reason": "executive ambiguous: primitive failed after actuation: carry: carry not successful: precondition held_by(object, self): held_by(tray, g1) does not hold; success not verified in memory: memory has no on(tray, table_a)",
+   "failure": "executive code_agent: executive ambiguous: primitive failed after actuation: carry: carry not successful: precondition held_by(object, self): held_by(tray, g1) does not hold; success not verified in memory: memory has no on(tray, table_a)",
+   "reason": null,
+   "commands": 2,
+   "authored_lines": 0,
+   "program_hash": "a99e821c683dfbd6",
+   "code": "navigate_to(params['table'])\ncarry('tray', params['table'])",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 1128,
+    "completion_tokens": 28,
+    "llm_s": 3.251,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 2,
+    "executive_s": 3.266,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "deliver_tray",
+   "condition": "code_agent",
+   "episode": 1,
+   "robot": "g1",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_3"
+   },
+   "novel": false,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "g1",
+   "success": false,
+   "exec_status": "ambiguous",
+   "exec_reason": "executive ambiguous: primitive failed after actuation: carry: carry not successful: precondition held_by(object, self): held_by(tray, g1) does not hold; success not verified in memory: memory has no on(tray, table_b)",
+   "failure": "executive code_agent: executive ambiguous: primitive failed after actuation: carry: carry not successful: precondition held_by(object, self): held_by(tray, g1) does not hold; success not verified in memory: memory has no on(tray, table_b)",
+   "reason": null,
+   "commands": 2,
+   "authored_lines": 0,
+   "program_hash": "a99e821c683dfbd6",
+   "code": "navigate_to(params['table'])\ncarry('tray', params['table'])",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 1128,
+    "completion_tokens": 28,
+    "llm_s": 3.476,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 2,
+    "executive_s": 3.492,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "deliver_tray",
+   "condition": "code_agent",
+   "episode": 2,
+   "robot": "g1",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_2"
+   },
+   "novel": false,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "g1",
+   "success": false,
+   "exec_status": "ambiguous",
+   "exec_reason": "executive ambiguous: primitive failed after actuation: carry: carry not successful: precondition held_by(object, self): held_by(tray, g1) does not hold; success not verified in memory: memory has no on(tray, table_a)",
+   "failure": "executive code_agent: executive ambiguous: primitive failed after actuation: carry: carry not successful: precondition held_by(object, self): held_by(tray, g1) does not hold; success not verified in memory: memory has no on(tray, table_a)",
+   "reason": null,
+   "commands": 2,
+   "authored_lines": 0,
+   "program_hash": "a99e821c683dfbd6",
+   "code": "navigate_to(params['table'])\ncarry('tray', params['table'])",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 1128,
+    "completion_tokens": 28,
+    "llm_s": 3.432,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 2,
+    "executive_s": 3.449,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "locate_person",
+   "condition": "code_agent",
+   "episode": 0,
+   "robot": "go2",
+   "params": {
+    "person": "guest_1"
+   },
+   "novel": false,
+   "outcome": "not_runnable",
+   "status": null,
+   "claimed_by": null,
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": "BackendNotReady: code-agent executive blocked: body contract report has not passed: ambiguous_outcome_reconciliation",
+   "commands": null,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "locate_person",
+   "condition": "code_agent",
+   "episode": 1,
+   "robot": "go2",
+   "params": {
+    "person": "guest_3"
+   },
+   "novel": false,
+   "outcome": "not_runnable",
+   "status": null,
+   "claimed_by": null,
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": "BackendNotReady: code-agent executive blocked: body contract report has not passed: ambiguous_outcome_reconciliation",
+   "commands": null,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "locate_person",
+   "condition": "code_agent",
+   "episode": 2,
+   "robot": "go2",
+   "params": {
+    "person": "guest_2"
+   },
+   "novel": false,
+   "outcome": "not_runnable",
+   "status": null,
+   "claimed_by": null,
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": "BackendNotReady: code-agent executive blocked: body contract report has not passed: ambiguous_outcome_reconciliation",
+   "commands": null,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "brew_to_handover",
+   "condition": "code_agent_kdloop",
+   "episode": 0,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_1"
+   },
+   "novel": true,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "xarm7_bimanual",
+   "success": false,
+   "exec_status": "ambiguous",
+   "exec_reason": "executive ambiguous: program completed but the goal is not confirmed by this robot's fresh observation; success not verified in memory: memory has no contents(mug_1, coffee)",
+   "failure": "executive code_agent_kdloop: executive ambiguous: program completed but the goal is not confirmed by this robot's fresh observation; success not verified in memory: memory has no contents(mug_1, coffee)",
+   "reason": null,
+   "commands": 4,
+   "authored_lines": 0,
+   "program_hash": "0270d8457f013321",
+   "code": "move_arm_to(params['cup'])\npick(params['cup'])\npress('coffee_machine')\nplace(params['cup'], 'handover_spot')",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 924,
+    "completion_tokens": 43,
+    "llm_s": 4.424,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 4,
+    "executive_s": 4.453,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "brew_to_handover",
+   "condition": "code_agent_kdloop",
+   "episode": 1,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_2"
+   },
+   "novel": true,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "xarm7_bimanual",
+   "success": false,
+   "exec_status": "ambiguous",
+   "exec_reason": "executive ambiguous: program completed but the goal is not confirmed by this robot's fresh observation; success not verified in memory: memory has no contents(mug_2, coffee)",
+   "failure": "executive code_agent_kdloop: executive ambiguous: program completed but the goal is not confirmed by this robot's fresh observation; success not verified in memory: memory has no contents(mug_2, coffee)",
+   "reason": null,
+   "commands": 4,
+   "authored_lines": 0,
+   "program_hash": "3ebe3d40844835f3",
+   "code": "move_arm_to('coffee_machine')\npress('coffee_machine')\npick(params['cup'])\nplace(params['cup'], 'handover_spot')",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 2,
+    "llm_calls_by_phase": {
+     "think": 1,
+     "critic_rebuttal": 1
+    },
+    "prompt_tokens": 1903,
+    "completion_tokens": 86,
+    "llm_s": 8.735,
+    "llm_errors": 0,
+    "proposals": 2,
+    "commands": 4,
+    "executive_s": 8.756,
+    "source": "generated",
+    "critic_blocks": 1
+   }
+  },
+  {
+   "task": "brew_to_handover",
+   "condition": "code_agent_kdloop",
+   "episode": 2,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_3"
+   },
+   "novel": true,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "xarm7_bimanual",
+   "success": false,
+   "exec_status": "ambiguous",
+   "exec_reason": "executive ambiguous: primitive failed after actuation: place: place not successful: precondition held_by(object, self): held_by(mug_3, xarm7_bimanual) does not hold; success not verified in memory: memory has no on(mug_3, handover_spot)",
+   "failure": "executive code_agent_kdloop: executive ambiguous: primitive failed after actuation: place: place not successful: precondition held_by(object, self): held_by(mug_3, xarm7_bimanual) does not hold; success not verified in memory: memory has no on(mug_3, handover_spot)",
+   "reason": null,
+   "commands": 6,
+   "authored_lines": 0,
+   "program_hash": "a38291734696026a",
+   "code": "if not holds(params['cup'], 'contents', 'coffee'):\n    move_arm_to('coffee_machine')\n    pick(params['cup'])\n    place(params['cup'], 'coffee_machine')\n    press('coffee_machine')\n    move_arm_to('handover_spot')\n    place(params['cup'], 'handover_spot')",
+   "reflect": "frontier-open",
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 924,
+    "completion_tokens": 85,
+    "llm_s": 5.288,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 6,
+    "executive_s": 5.339,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "brew_only",
+   "condition": "code_agent_kdloop",
+   "episode": 0,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_3"
+   },
+   "novel": true,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "xarm7_bimanual",
+   "success": true,
+   "exec_status": "succeeded",
+   "exec_reason": "",
+   "failure": null,
+   "reason": null,
+   "commands": 5,
+   "authored_lines": 0,
+   "program_hash": "8990428533af8d63",
+   "code": "if not holds(params['cup'], 'contents', 'coffee'):\n    if not holds('coffee_machine', 'state', 'activated'):\n        press('coffee_machine')\n    pick(params['cup'])\n    place(params['cup'], 'coffee_machine')\n    pick(params['cup'])\n    place(params['cup'], 'xarm_station')",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 904,
+    "completion_tokens": 88,
+    "llm_s": 5.274,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 5,
+    "executive_s": 5.305,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "brew_only",
+   "condition": "code_agent_kdloop",
+   "episode": 1,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_1"
+   },
+   "novel": true,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "xarm7_bimanual",
+   "success": true,
+   "exec_status": "succeeded",
+   "exec_reason": "",
+   "failure": null,
+   "reason": null,
+   "commands": 5,
+   "authored_lines": 0,
+   "program_hash": "8990428533af8d63",
+   "code": "if not holds(params['cup'], 'contents', 'coffee'):\n    if not holds('coffee_machine', 'state', 'activated'):\n        press('coffee_machine')\n    pick(params['cup'])\n    place(params['cup'], 'coffee_machine')\n    pick(params['cup'])\n    place(params['cup'], 'xarm_station')",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 0,
+    "llm_calls_by_phase": {},
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "llm_s": 0,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 5,
+    "executive_s": 0.032,
+    "source": "distilled",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "brew_only",
+   "condition": "code_agent_kdloop",
+   "episode": 2,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_2"
+   },
+   "novel": true,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "xarm7_bimanual",
+   "success": true,
+   "exec_status": "succeeded",
+   "exec_reason": "",
+   "failure": null,
+   "reason": null,
+   "commands": 5,
+   "authored_lines": 0,
+   "program_hash": "8990428533af8d63",
+   "code": "if not holds(params['cup'], 'contents', 'coffee'):\n    if not holds('coffee_machine', 'state', 'activated'):\n        press('coffee_machine')\n    pick(params['cup'])\n    place(params['cup'], 'coffee_machine')\n    pick(params['cup'])\n    place(params['cup'], 'xarm_station')",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 0,
+    "llm_calls_by_phase": {},
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "llm_s": 0,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 5,
+    "executive_s": 0.023,
+    "source": "distilled",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "two_cups_on_tray",
+   "condition": "code_agent_kdloop",
+   "episode": 0,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_1",
+    "cup2": "mug_2"
+   },
+   "novel": true,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "xarm7_bimanual",
+   "success": true,
+   "exec_status": "succeeded",
+   "exec_reason": "",
+   "failure": null,
+   "reason": null,
+   "commands": 4,
+   "authored_lines": 0,
+   "program_hash": "1d61924f0f520318",
+   "code": "pick(params['cup'])\nplace(params['cup'], 'tray')\npick(params['cup2'])\nplace(params['cup2'], 'tray')",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 943,
+    "completion_tokens": 46,
+    "llm_s": 3.652,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 4,
+    "executive_s": 3.677,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "two_cups_on_tray",
+   "condition": "code_agent_kdloop",
+   "episode": 1,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_2",
+    "cup2": "mug_3"
+   },
+   "novel": true,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "xarm7_bimanual",
+   "success": true,
+   "exec_status": "succeeded",
+   "exec_reason": "",
+   "failure": null,
+   "reason": null,
+   "commands": 4,
+   "authored_lines": 0,
+   "program_hash": "1d61924f0f520318",
+   "code": "pick(params['cup'])\nplace(params['cup'], 'tray')\npick(params['cup2'])\nplace(params['cup2'], 'tray')",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 0,
+    "llm_calls_by_phase": {},
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "llm_s": 0,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 4,
+    "executive_s": 0.018,
+    "source": "distilled",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "two_cups_on_tray",
+   "condition": "code_agent_kdloop",
+   "episode": 2,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_3",
+    "cup2": "mug_1"
+   },
+   "novel": true,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "xarm7_bimanual",
+   "success": true,
+   "exec_status": "succeeded",
+   "exec_reason": "",
+   "failure": null,
+   "reason": null,
+   "commands": 4,
+   "authored_lines": 0,
+   "program_hash": "1d61924f0f520318",
+   "code": "pick(params['cup'])\nplace(params['cup'], 'tray')\npick(params['cup2'])\nplace(params['cup2'], 'tray')",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 0,
+    "llm_calls_by_phase": {},
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "llm_s": 0,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 4,
+    "executive_s": 0.065,
+    "source": "distilled",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "tray_to_table",
+   "condition": "code_agent_kdloop",
+   "episode": 0,
+   "robot": "g1",
+   "params": {
+    "table": "table_a"
+   },
+   "novel": true,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "g1",
+   "success": false,
+   "exec_status": "ambiguous",
+   "exec_reason": "executive ambiguous: primitive failed after actuation: pick: pick not successful: precondition reach(self, object): tray is 10.09 m away horizontally, mobile reach 0.80 m (navigate first); success not verified in memory: memory has no on(tray, table_a)",
+   "failure": "executive code_agent_kdloop: executive ambiguous: primitive failed after actuation: pick: pick not successful: precondition reach(self, object): tray is 10.09 m away horizontally, mobile reach 0.80 m (navigate first); success not verified in memory: memory has no on(tray, table_a)",
+   "reason": null,
+   "commands": 2,
+   "authored_lines": 0,
+   "program_hash": "e1d81708415f7be4",
+   "code": "navigate_to('table_a')\nif not holds('tray', 'held_by', 'self'):\n    pick('tray')\ncarry('tray', params['table'])\nplace('tray', params['table'])",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 1048,
+    "completion_tokens": 63,
+    "llm_s": 4.562,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 2,
+    "executive_s": 4.579,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "tray_to_table",
+   "condition": "code_agent_kdloop",
+   "episode": 1,
+   "robot": "g1",
+   "params": {
+    "table": "table_b"
+   },
+   "novel": true,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "g1",
+   "success": false,
+   "exec_status": "ambiguous",
+   "exec_reason": "executive ambiguous: primitive failed after actuation: pick: pick not successful: precondition reach(self, object): tray is 9.17 m away horizontally, mobile reach 0.80 m (navigate first); success not verified in memory: memory has no on(tray, table_b)",
+   "failure": "executive code_agent_kdloop: executive ambiguous: primitive failed after actuation: pick: pick not successful: precondition reach(self, object): tray is 9.17 m away horizontally, mobile reach 0.80 m (navigate first); success not verified in memory: memory has no on(tray, table_b)",
+   "reason": null,
+   "commands": 2,
+   "authored_lines": 0,
+   "program_hash": "6be9ac7385ef25bf",
+   "code": "navigate_to('table_b')\nif not holds('tray', 'held_by', 'self'):\n    pick('tray')\ncarry('tray', params['table'])\nplace('tray', params['table'])",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 1048,
+    "completion_tokens": 63,
+    "llm_s": 3.916,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 2,
+    "executive_s": 3.937,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "tray_to_table",
+   "condition": "code_agent_kdloop",
+   "episode": 2,
+   "robot": "g1",
+   "params": {
+    "table": "table_c"
+   },
+   "novel": true,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "g1",
+   "success": false,
+   "exec_status": "ambiguous",
+   "exec_reason": "executive ambiguous: primitive failed after actuation: pick: pick not successful: precondition reach(self, object): tray is 4.14 m away horizontally, mobile reach 0.80 m (navigate first); success not verified in memory: memory has no on(tray, table_c)",
+   "failure": "executive code_agent_kdloop: executive ambiguous: primitive failed after actuation: pick: pick not successful: precondition reach(self, object): tray is 4.14 m away horizontally, mobile reach 0.80 m (navigate first); success not verified in memory: memory has no on(tray, table_c)",
+   "reason": null,
+   "commands": 2,
+   "authored_lines": 0,
+   "program_hash": "f89f601d7ac1cdfb",
+   "code": "navigate_to('table_c')\npick('tray')\nplace('tray', params['table'])",
+   "reflect": "exhausted: 3 consecutive refutations of class precondition",
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 1048,
+    "completion_tokens": 35,
+    "llm_s": 2.341,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 2,
+    "executive_s": 2.36,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "cup_to_table",
+   "condition": "code_agent_kdloop",
+   "episode": 0,
+   "robot": "g1",
+   "params": {
+    "cup": "mug_1",
+    "table": "table_b"
+   },
+   "novel": true,
+   "outcome": "success",
+   "status": "completed",
+   "claimed_by": "g1",
+   "success": true,
+   "exec_status": "succeeded",
+   "exec_reason": "",
+   "failure": null,
+   "reason": null,
+   "commands": 4,
+   "authored_lines": 0,
+   "program_hash": "77f8cddf3f9988f7",
+   "code": "navigate_to(params['cup'])\npick(params['cup'])\nnavigate_to(params['table'])\nplace(params['cup'], params['table'])",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 1082,
+    "completion_tokens": 43,
+    "llm_s": 2.593,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 4,
+    "executive_s": 2.623,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "cup_to_table",
+   "condition": "code_agent_kdloop",
+   "episode": 1,
+   "robot": "g1",
+   "params": {
+    "cup": "mug_2",
+    "table": "table_c"
+   },
+   "novel": true,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "g1",
+   "success": false,
+   "exec_status": "ambiguous",
+   "exec_reason": "executive ambiguous: primitive failed after actuation: place: place not successful: precondition reach(self, target): table_c is 1.43 m away horizontally, mobile reach 0.80 m (navigate first); success not verified in memory: memory has no on(mug_2, table_c)",
+   "failure": "executive code_agent_kdloop: executive ambiguous: primitive failed after actuation: place: place not successful: precondition reach(self, target): table_c is 1.43 m away horizontally, mobile reach 0.80 m (navigate first); success not verified in memory: memory has no on(mug_2, table_c)",
+   "reason": null,
+   "commands": 4,
+   "authored_lines": 0,
+   "program_hash": "77f8cddf3f9988f7",
+   "code": "navigate_to(params['cup'])\npick(params['cup'])\nnavigate_to(params['table'])\nplace(params['cup'], params['table'])",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 0,
+    "llm_calls_by_phase": {},
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "llm_s": 0,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 4,
+    "executive_s": 0.021,
+    "source": "distilled",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "cup_to_table",
+   "condition": "code_agent_kdloop",
+   "episode": 2,
+   "robot": "g1",
+   "params": {
+    "cup": "mug_3",
+    "table": "table_a"
+   },
+   "novel": true,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "g1",
+   "success": false,
+   "exec_status": "failed",
+   "exec_reason": "executive failed: blocked: identical to a refuted program (executive ambiguous: primitive failed after actuation: place: place not successful: precondition reach(self, target): table_c is 1.43 m away horizontally, mobil); success not verified in memory: memory has no on(mug_3, table_a)",
+   "failure": "executive code_agent_kdloop: executive failed: blocked: identical to a refuted program (executive ambiguous: primitive failed after actuation: place: place not successful: precondition reach(self, target): table_c is 1.43 m away horizontally, mobil); success not verified in memory: memory has no on(mug_3, table_a)",
+   "reason": null,
+   "commands": 0,
+   "authored_lines": 0,
+   "program_hash": "77f8cddf3f9988f7",
+   "code": "navigate_to(params['cup'])\npick(params['cup'])\nnavigate_to(params['table'])\nplace(params['cup'], params['table'])",
+   "reflect": "frontier-open",
+   "budget": {
+    "llm_calls": 2,
+    "llm_calls_by_phase": {
+     "think": 1,
+     "critic_rebuttal": 1
+    },
+    "prompt_tokens": 2231,
+    "completion_tokens": 86,
+    "llm_s": 6.808,
+    "llm_errors": 0,
+    "proposals": 2,
+    "commands": 0,
+    "executive_s": 6.811,
+    "source": "generated",
+    "critic_blocks": 2
+   }
+  },
+  {
+   "task": "survey_area",
+   "condition": "code_agent_kdloop",
+   "episode": 0,
+   "robot": "go2",
+   "params": {
+    "area": "lounge"
+   },
+   "novel": true,
+   "outcome": "not_runnable",
+   "status": null,
+   "claimed_by": null,
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": "BackendNotReady: code-agent executive blocked: body contract report has not passed: ambiguous_outcome_reconciliation",
+   "commands": null,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "survey_area",
+   "condition": "code_agent_kdloop",
+   "episode": 1,
+   "robot": "go2",
+   "params": {
+    "area": "kitchenette"
+   },
+   "novel": true,
+   "outcome": "not_runnable",
+   "status": null,
+   "claimed_by": null,
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": "BackendNotReady: code-agent executive blocked: body contract report has not passed: ambiguous_outcome_reconciliation",
+   "commands": null,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "survey_area",
+   "condition": "code_agent_kdloop",
+   "episode": 2,
+   "robot": "go2",
+   "params": {
+    "area": "entrance"
+   },
+   "novel": true,
+   "outcome": "not_runnable",
+   "status": null,
+   "claimed_by": null,
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": "BackendNotReady: code-agent executive blocked: body contract report has not passed: ambiguous_outcome_reconciliation",
+   "commands": null,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "serve_coffee",
+   "condition": "code_agent_kdloop",
+   "episode": 0,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "novel": false,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "xarm7_bimanual",
+   "success": false,
+   "exec_status": "ambiguous",
+   "exec_reason": "executive ambiguous: primitive failed after actuation: move_arm_to: move_arm_to not successful: precondition reach(self, target): guest_1 is 9.52 m from the nearest arm base (left), reach 0.70 m; success not verified in memory: memory has no contents(mug_1, coffee); memory has no on(mug_1, tray)",
+   "failure": "executive code_agent_kdloop: executive ambiguous: primitive failed after actuation: move_arm_to: move_arm_to not successful: precondition reach(self, target): guest_1 is 9.52 m from the nearest arm base (left), reach 0.70 m; success not verified in memory: memory has no contents(mug_1, coffee); memory has no on(mug_1, tray)",
+   "reason": null,
+   "commands": 6,
+   "authored_lines": 0,
+   "program_hash": "059bdee8ed676984",
+   "code": "move_arm_to(params['cup'])\npick(params['cup'])\npress('coffee_machine')\nmove_arm_to('handover_spot')\nhandover(params['cup'], 'tray')\nmove_arm_to(params['person'])\nhandover('tray', params['person'])",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 975,
+    "completion_tokens": 75,
+    "llm_s": 6.892,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 6,
+    "executive_s": 6.929,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "serve_coffee",
+   "condition": "code_agent_kdloop",
+   "episode": 1,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_2"
+   },
+   "novel": false,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "xarm7_bimanual",
+   "success": false,
+   "exec_status": "ambiguous",
+   "exec_reason": "executive ambiguous: primitive failed after actuation: handover: handover not successful: precondition held_by(object, self): held_by(tray, xarm7_bimanual) does not hold",
+   "failure": "executive code_agent_kdloop: executive ambiguous: primitive failed after actuation: handover: handover not successful: precondition held_by(object, self): held_by(tray, xarm7_bimanual) does not hold",
+   "reason": null,
+   "commands": 7,
+   "authored_lines": 0,
+   "program_hash": "e228b3e0afe37b41",
+   "code": "if not holds(params['cup'], 'contents', 'coffee'):\n    press('coffee_machine')\n    pick(params['cup'])\n    place(params['cup'], 'coffee_machine')\n    press('coffee_machine')\n    pick(params['cup'])\n    place(params['cup'], 'tray')\n    handover('tray', params['person'])",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 975,
+    "completion_tokens": 93,
+    "llm_s": 9.392,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 7,
+    "executive_s": 9.428,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "serve_coffee",
+   "condition": "code_agent_kdloop",
+   "episode": 2,
+   "robot": "xarm7_bimanual",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_3"
+   },
+   "novel": false,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "xarm7_bimanual",
+   "success": false,
+   "exec_status": "ambiguous",
+   "exec_reason": "executive ambiguous: primitive failed after actuation: place: place not successful: precondition held_by(object, self): held_by(mug_3, xarm7_bimanual) does not hold; success not verified in memory: memory has no contents(mug_3, coffee); memory has no on(mug_3, tray)",
+   "failure": "executive code_agent_kdloop: executive ambiguous: primitive failed after actuation: place: place not successful: precondition held_by(object, self): held_by(mug_3, xarm7_bimanual) does not hold; success not verified in memory: memory has no contents(mug_3, coffee); memory has no on(mug_3, tray)",
+   "reason": null,
+   "commands": 6,
+   "authored_lines": 0,
+   "program_hash": "841bedf3c43b700a",
+   "code": "move_arm_to(params['cup'])\npick(params['cup'])\npress('coffee_machine')\nmove_arm_to('handover_spot')\nhandover(params['cup'], 'tray')\nplace(params['cup'], 'tray')\nsay('Coffee served to ' + params['person'])",
+   "reflect": "exhausted: 3 consecutive refutations of class precondition",
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 975,
+    "completion_tokens": 78,
+    "llm_s": 6.832,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 6,
+    "executive_s": 6.871,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "deliver_tray",
+   "condition": "code_agent_kdloop",
+   "episode": 0,
+   "robot": "g1",
+   "params": {
+    "cup": "mug_1",
+    "person": "guest_1"
+   },
+   "novel": false,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "g1",
+   "success": false,
+   "exec_status": "ambiguous",
+   "exec_reason": "executive ambiguous: primitive failed after actuation: carry: carry not successful: precondition held_by(object, self): held_by(tray, g1) does not hold; success not verified in memory: memory has no on(tray, table_a)",
+   "failure": "executive code_agent_kdloop: executive ambiguous: primitive failed after actuation: carry: carry not successful: precondition held_by(object, self): held_by(tray, g1) does not hold; success not verified in memory: memory has no on(tray, table_a)",
+   "reason": null,
+   "commands": 2,
+   "authored_lines": 0,
+   "program_hash": "a99e821c683dfbd6",
+   "code": "navigate_to(params['table'])\ncarry('tray', params['table'])",
+   "reflect": null,
+   "budget": {
+    "llm_calls": 1,
+    "llm_calls_by_phase": {
+     "think": 1
+    },
+    "prompt_tokens": 1128,
+    "completion_tokens": 28,
+    "llm_s": 1.946,
+    "llm_errors": 0,
+    "proposals": 1,
+    "commands": 2,
+    "executive_s": 1.966,
+    "source": "generated",
+    "critic_blocks": 0
+   }
+  },
+  {
+   "task": "deliver_tray",
+   "condition": "code_agent_kdloop",
+   "episode": 1,
+   "robot": "g1",
+   "params": {
+    "cup": "mug_2",
+    "person": "guest_3"
+   },
+   "novel": false,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "g1",
+   "success": false,
+   "exec_status": "failed",
+   "exec_reason": "executive failed: blocked: identical to a refuted program (executive ambiguous: primitive failed after actuation: carry: carry not successful: precondition held_by(object, self): held_by(tray, g1) does not hold; success); success not verified in memory: memory has no on(tray, table_b)",
+   "failure": "executive code_agent_kdloop: executive failed: blocked: identical to a refuted program (executive ambiguous: primitive failed after actuation: carry: carry not successful: precondition held_by(object, self): held_by(tray, g1) does not hold; success); success not verified in memory: memory has no on(tray, table_b)",
+   "reason": null,
+   "commands": 0,
+   "authored_lines": 0,
+   "program_hash": "a99e821c683dfbd6",
+   "code": "navigate_to(params['table'])\ncarry('tray', params['table'])",
+   "reflect": "frontier-open",
+   "budget": {
+    "llm_calls": 2,
+    "llm_calls_by_phase": {
+     "think": 1,
+     "critic_rebuttal": 1
+    },
+    "prompt_tokens": 2321,
+    "completion_tokens": 56,
+    "llm_s": 4.52,
+    "llm_errors": 0,
+    "proposals": 2,
+    "commands": 0,
+    "executive_s": 4.522,
+    "source": "generated",
+    "critic_blocks": 2
+   }
+  },
+  {
+   "task": "deliver_tray",
+   "condition": "code_agent_kdloop",
+   "episode": 2,
+   "robot": "g1",
+   "params": {
+    "cup": "mug_3",
+    "person": "guest_2"
+   },
+   "novel": false,
+   "outcome": "failure",
+   "status": "failed",
+   "claimed_by": "g1",
+   "success": false,
+   "exec_status": "failed",
+   "exec_reason": "executive failed: blocked: identical to a refuted program (executive ambiguous: primitive failed after actuation: carry: carry not successful: precondition held_by(object, self): held_by(tray, g1) does not hold; success); success not verified in memory: memory has no on(tray, table_a)",
+   "failure": "executive code_agent_kdloop: executive failed: blocked: identical to a refuted program (executive ambiguous: primitive failed after actuation: carry: carry not successful: precondition held_by(object, self): held_by(tray, g1) does not hold; success); success not verified in memory: memory has no on(tray, table_a)",
+   "reason": null,
+   "commands": 0,
+   "authored_lines": 0,
+   "program_hash": "a99e821c683dfbd6",
+   "code": "navigate_to(params['table'])\ncarry('tray', params['table'])",
+   "reflect": "frontier-open",
+   "budget": {
+    "llm_calls": 2,
+    "llm_calls_by_phase": {
+     "think": 1,
+     "critic_rebuttal": 1
+    },
+    "prompt_tokens": 2321,
+    "completion_tokens": 56,
+    "llm_s": 4.973,
+    "llm_errors": 0,
+    "proposals": 2,
+    "commands": 0,
+    "executive_s": 4.976,
+    "source": "generated",
+    "critic_blocks": 2
+   }
+  },
+  {
+   "task": "locate_person",
+   "condition": "code_agent_kdloop",
+   "episode": 0,
+   "robot": "go2",
+   "params": {
+    "person": "guest_1"
+   },
+   "novel": false,
+   "outcome": "not_runnable",
+   "status": null,
+   "claimed_by": null,
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": "BackendNotReady: code-agent executive blocked: body contract report has not passed: ambiguous_outcome_reconciliation",
+   "commands": null,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "locate_person",
+   "condition": "code_agent_kdloop",
+   "episode": 1,
+   "robot": "go2",
+   "params": {
+    "person": "guest_3"
+   },
+   "novel": false,
+   "outcome": "not_runnable",
+   "status": null,
+   "claimed_by": null,
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": "BackendNotReady: code-agent executive blocked: body contract report has not passed: ambiguous_outcome_reconciliation",
+   "commands": null,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  },
+  {
+   "task": "locate_person",
+   "condition": "code_agent_kdloop",
+   "episode": 2,
+   "robot": "go2",
+   "params": {
+    "person": "guest_2"
+   },
+   "novel": false,
+   "outcome": "not_runnable",
+   "status": null,
+   "claimed_by": null,
+   "success": false,
+   "exec_status": null,
+   "exec_reason": null,
+   "failure": null,
+   "reason": "BackendNotReady: code-agent executive blocked: body contract report has not passed: ambiguous_outcome_reconciliation",
+   "commands": null,
+   "authored_lines": 0,
+   "program_hash": null,
+   "code": null,
+   "reflect": null,
+   "budget": null
+  }
+ ]
+}
