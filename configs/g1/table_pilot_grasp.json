@@ -1,0 +1,30 @@
+{
+  "version": "g1-table-pilot-geometric-v1",
+  "source": "Analytic nominal table-height grasp, not calibrated on held-out or old stand runs. New task, no claim of equivalence to old empirical envelope.",
+  "min_contact_N": 1.0,
+  "margin_mm": 5.0,
+  "left": {
+    "lo": [
+      -0.045,
+      0.263,
+      -0.016
+    ],
+    "hi": [
+      -0.035,
+      0.273,
+      -0.006
+    ]
+  },
+  "right": {
+    "lo": [
+      -0.045,
+      -0.273,
+      -0.016
+    ],
+    "hi": [
+      -0.035,
+      -0.263,
+      -0.006
+    ]
+  }
+}
