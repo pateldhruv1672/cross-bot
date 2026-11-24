@@ -57,5 +57,5 @@ Note: `crossbot/policy-eval` gained one commit (`6e07a18`, training queue config
 
 - `crossbot/wam` (LiLa-WAM adapter, `ac2c2a1`): status `waiting-gpu-for-smoke`, not marked ready.
 - `crossbot/northstar-harness` (North Star harness, `cfe593e`): status `M2 smoke running`, not marked ready.
-- `crossbot/roboharness` (`92590e0`): started 04:35 by another agent; not in this task's list.
-They will be merged when their status nodes mark a commit ready.
+- `crossbot/roboharness`: **merged** at `8c62e33` (status ready-for-training) as `a343c5d` (see MERGE_LOG.md, entry 16).
+`crossbot/wam` and `crossbot/northstar-harness` will be merged when their status nodes mark a commit ready.

@@ -139,4 +139,11 @@ Not run: Isaac Sim / GPU closed-loop runs (nothing physical was claimed by this 
 
 `github/main` advanced from `fbd60c7` to `e5004d4` at 05:10 PT (PR #74: approved thesis research questions; README.md, TODO.md, docs/thesis/RESEARCH_QUESTIONS.md, docs only). Merged into the integration branch as `dfdffaf` without conflicts; no code changed, so the full-suite result at `f695429` stands for the code.
 
+### 16. `crossbot/roboharness` (tip `8c62e33`, marked ready-for-training in parallelRun/roboharness) -> `a343c5d`
+
+- Conflicts: none (3 commits on top of policy-eval `6e07a18`; 49 files: crossbot/roboharness, configs/docs/tests/tools for it, and a 3-line opt-in hook in `tools/datagen/multitable.py` that loads the RoboHarness runner when a policy config says `runner: roboharness`).
+- Tests: tests/roboharness + test_multitable_layout + test_planner_gate_stubs on :7713: 64 passed, 1 failed, 1 skipped. The failure (`test_orchestrator_team.py::test_episode_success_with_bridges_and_memory_update`, 4 stages instead of 2) also fails at the branch tip in the crossbot venv and passes in the LeRobot env: the first route hinged on a 0.003 score margin of the fake banks' state compatibility (numpy 2.4 vs 2.2). Fixed in the test only (`77f8bb0`: card stats make policy a the clear first choice, as the reroute test already does); tests/roboharness then 41 passed, 1 skipped in both envs. Skip: `sklearn` not installed (reference comparison for the ranking-SVM solver).
+- Full suite at `77f8bb0` (clean snapshot, dirty=0, Neo4j bolt://127.0.0.1:7712 verify_connectivity OK): **1491 passed, 0 failed, 24 skipped**, 493.7 s, RC=0; 0 Neo4j skips; skips as in the previous full suite plus the sklearn one. Log Spark `~/Dhruv/integ/logs/full_77f8bb0.log` (sha256 `576d6aebaf5b65df4c7e7de1dc910645d919ed158f95ba00a648aa6a2b0c3f4f`).
+- Not verified by this merge (from the branch's own status): no Isaac or OmniGibson closed-loop episode, FK vs cuRobo cross-check, RLC server.
+
 No PR was opened, main was not changed, nothing was force-pushed or deleted.
