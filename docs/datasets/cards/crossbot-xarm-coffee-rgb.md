@@ -1,5 +1,5 @@
 ---
-license: unknown   # NOT CHOSEN: dataset licence is Dhruv's decision; see docs/datasets/ATTRIBUTION.md
+license: cc-by-4.0   # our contributions; approved 2026-11-12 subject to source-asset audit (docs/datasets/licence_config_v1.json); third-party assets keep their licences
 task_categories:
 - robotics
 tags:
@@ -13,6 +13,8 @@ configs:
 ---
 
 # Cross-Bot xArm-7 bimanual coffee station (RGB)  (DRAFT card, nothing uploaded yet)
+
+> **Release status:** nothing uploaded. Exactly one RGB pilot episode is conditionally approved and blocked on the gates in `docs/datasets/pilot_candidate_v1.json`; no bulk upload.
 
 Bimanual UFactory xArm-7 work cell operating an espresso-machine stand-in (button presses, cup to spout, handover, tray). Robot models: UFactory xArm-7 and gripper description Simulated in NVIDIA Isaac Sim 6.0 with a D435i camera model, recorded as `crossbot-episode/v1` and
 converted with `tools/datasets/export_lerobot.py` (repo `pateldhruv1672/cross-bot`, see `docs/DATASETS.md`).

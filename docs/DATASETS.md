@@ -9,6 +9,19 @@ Target repos (public, approved by Dhruv, currently empty, verified via the Hub A
 `dhruv1672/crossbot-xarm-coffee-rgb`, `dhruv1672/crossbot-xarm-coffee-rgbd` (one xArm recording exported twice, 800
 episodes) and `dhruv1672/crossbot-g1-tray-delivery-rgbd` (G1, 400 episodes).
 
+## Decisions in force (Dhruv, 2026-11-12 18:06 PT; canonical `cross-bot/state/decisionApprovals/2026-11-12-1806`)
+
+- Raw storage: network or Spark, conditional on capacity + sustained-transfer checks; no deletion authorized
+  ([datasets/STORAGE_AND_TRANSFER.md](datasets/STORAGE_AND_TRANSFER.md)). Failed-attempt retention / per-session cap: **undecided**.
+- Licence: CC-BY-4.0 for our contributions, subject to the source-asset audit
+  ([datasets/licence_config_v1.json](datasets/licence_config_v1.json), [datasets/ATTRIBUTION.md](datasets/ATTRIBUTION.md)).
+- Depth: B1 depth3 primary, B2 metric point map as ablation (no full training authorized).
+- Upload: exactly one xArm RGB pilot episode to `dhruv1672/crossbot-xarm-coffee-rgb`, only after QA, export blockers and the
+  licence audit clear for that episode ([datasets/pilot_candidate_v1.json](datasets/pilot_candidate_v1.json)). Nothing uploaded.
+- Correction (2026-11-12 18:3x PT): multitable `scene` / `machine_pose` / `multitable` meta fields are JSON objects (verified in
+  all 107 press metas). An earlier QA note calling them Python repr strings was wrong; `normalize_meta` only parses
+  strings and is a no-op for these recordings.
+
 ## 0. Skill-first multitask plan (current direction, 2026-11-12)
 
 **Correction (Dhruv, 11:21 PT):** the unit of data is a short, independently verified skill episode. One

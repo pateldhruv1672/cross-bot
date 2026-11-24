@@ -1,0 +1,54 @@
+{
+ "version": "licence-config-v1",
+ "prepared": "2026-11-12 18:30 PT",
+ "status": "approved-subject-to-audit (not released)",
+ "decision_source": "cross-bot/state/decisionApprovals/2026-11-12-1806 (licenceApproval)",
+ "our_contributions_licence": {
+  "spdx": "CC-BY-4.0",
+  "url": "https://creativecommons.org/licenses/by/4.0/",
+  "scope": "Cross-Bot recordings, conversions, labels, metadata and documentation we author. Third-party assets visible in renders keep their own licences; nothing third-party is relicensed."
+ },
+ "third_party_visible_in_pilot_candidate": [
+  {
+   "name": "Compact silver espresso machine (D00154)",
+   "provider": "PalatialSim / Palatial Platforms",
+   "repo": "PalatialSim/palatial-nv-asset-library",
+   "revision": "69a87329036cec0440403351c12230970c4e67d8",
+   "url": "https://huggingface.co/datasets/PalatialSim/palatial-nv-asset-library/blob/69a87329036cec0440403351c12230970c4e67d8/D00154/simready_usd/D00154.usd",
+   "licence": "CC-BY-4.0",
+   "licence_evidence": "dataset card cardData.license=cc-by-4.0 at that revision (HF API read 2026-11-12); envs/coffee_lab/assets.lock.json license=CC-BY-4.0, zip sha256 51848b3f48daec32..., license_files []",
+   "modified": "scaled to a De'Longhi ESAM3300 envelope; procedural labelled pressable controls added; multitable build deactivated a stray nested physicsScene and removed a nested articulation root (physics only)",
+   "attribution_required": true
+  },
+  {
+   "name": "UFactory xArm-7 and xArm gripper",
+   "source": "assets/ufactory (README: 'from Isaac Sim assets'; .collect.mapping.json source path: UFactory USD/URDF delivery 2025-04-21)",
+   "licence": "UNVERIFIED - must be confirmed before release",
+   "distributed_as": "rendered pixels and joint data only; USD not redistributed"
+  }
+ ],
+ "generated_no_third_party_in_pilot_candidate": [
+  "work-cell table top (display colour 'white_laminate', no texture file)",
+  "tray and mat fixtures (procedural boxes)",
+  "handover spot marker",
+  "distractor objects (procedural sugar_jar cylinder, small_box)",
+  "bird-eye stand (procedural)",
+  "cell partitions (procedural, visual only)",
+  "D435i wrist camera bodies (procedural)",
+  "dome and distant lights (intensity/colour only, no HDRI texture)"
+ ],
+ "other_scene_assets_not_in_pilot_candidate": "To Go Cup D00864 (modified), mugs D00160/dishware_mug_coffee_a01, tray D00951, coffee-lab furniture (NVIDIA/ForgeCAD SimReady, CC-BY-4.0): see ATTRIBUTION.md; must be re-audited per episode when present",
+ "software": [
+  "NVIDIA Isaac Sim 6.0 (rendering)",
+  "LeRobot 0.7.0 (Apache-2.0) conversion"
+ ],
+ "per_repo": {
+  "dhruv1672/crossbot-xarm-coffee-rgb": "pilot of exactly 1 episode conditionally approved; nothing uploaded",
+  "dhruv1672/crossbot-xarm-coffee-rgbd": "no upload authorized",
+  "dhruv1672/crossbot-g1-tray-delivery-rgbd": "no upload authorized"
+ },
+ "blocking_items": [
+  "UFactory xArm USD source licence",
+  "per-episode asset audit for any episode beyond the candidate"
+ ]
+}
