@@ -20,6 +20,9 @@ torch.set_num_threads(int(os.environ.get("OMP_NUM_THREADS", "4")))
 from lerobot.configs.policies import PreTrainedConfig
 from lerobot.policies.factory import get_policy_class, make_pre_post_processors
 from lerobot.datasets.lerobot_dataset import LeRobotDataset
+import sys as _sys
+_sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import act_delta as AD
 
 split = json.load(open(os.path.join(a.root, "split.json")))
 task = split["tasks"][a.skill - 1]
@@ -27,12 +30,13 @@ eps = [int(x) for x in a.episodes.split(",")] if a.episodes else split["per_task
 cfg = PreTrainedConfig.from_pretrained(a.ckpt); cfg.device = "cpu"
 pol = get_policy_class(cfg.type).from_pretrained(a.ckpt, config=cfg); pol.to("cpu").eval()
 pre, post = make_pre_post_processors(cfg, pretrained_path=a.ckpt, preprocessor_overrides={"device_processor": {"device": "cpu"}})
+INFO = AD.read_sidecar(a.ckpt); DEC = AD.ChunkDecoder(INFO, pol)     # delta_state checkpoints: decode exactly as the server does
 ds = LeRobotDataset(a.repo_id, root=a.root, episodes=eps)
 names = ds.meta.features["action"]["names"]
 img_keys = [k for k in ds.meta.features if k.startswith("observation.images.")]
 print(json.dumps({"ckpt": a.ckpt, "skill": a.skill, "task": task, "episodes": eps, "frames": len(ds), "fps": ds.meta.fps,
                   "n_action_steps": cfg.n_action_steps, "chunk": cfg.chunk_size, "img_keys": img_keys,
-                  "policy_inputs": list(cfg.input_features)}), flush=True)
+                  "policy_inputs": list(cfg.input_features), "action_target": INFO.get("target")}), flush=True)
 
 def batch(item):
     x = {k: item[k].unsqueeze(0) for k in img_keys}
@@ -45,17 +49,19 @@ ep_index = np.asarray(ds.hf_dataset["episode_index"]) if hasattr(ds, "hf_dataset
 t0 = time.time(); dumped = False
 for e in eps:
     idx = [i for i in range(len(ds)) if int(ds.hf_dataset[i]["episode_index"]) == e] if ep_index is None else np.nonzero(ep_index == e)[0].tolist()
-    pol.reset(); pre.reset() if hasattr(pre, "reset") else None
+    pol.reset(); DEC.reset(); pre.reset() if hasattr(pre, "reset") else None
     dep, hold, fresh, holdf, gt, pr = [], [], [], [], [], []
     dump = {"imgs": {k: [] for k in img_keys}, "state": [], "act": [], "deploy": []}
     for j, i in enumerate(idx):
         it = ds[i]; x = batch(it); act_gt = it["action"].numpy(); st = it["observation.state"].numpy()
         with torch.inference_mode():
-            y = post(pol.select_action(pre(x))).squeeze(0).float().numpy()
+            DEC.before(pol, st)
+            y = DEC.after(post(pol.select_action(pre(x))).squeeze(0).float().numpy())
             if j % a.stride == 0:
                 chunk = pol.predict_action_chunk(pre(x)) if hasattr(pol, "predict_action_chunk") else None
                 if chunk is not None:
                     f0 = post(chunk[:, 0]).squeeze(0).float().numpy()
+                    f0 = AD.decode(f0, st, INFO["delta_state_index"]) if INFO.get("target") == "delta_state" else f0
                     fresh.append(np.abs(f0 - act_gt)); holdf.append(np.abs(st - act_gt))
         dep.append(np.abs(y - act_gt)); hold.append(np.abs(st - act_gt)); gt.append(act_gt); pr.append(y)
         if a.dump_obs and not dumped and j < 60:
