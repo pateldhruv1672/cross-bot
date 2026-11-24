@@ -370,7 +370,7 @@ def first_frame_discontinuity(ep: Dict[str, Any], ratio: float = 5.0, abs_min: f
 
 
 # ----------------------------------------------------------------------------------------------- features
-def build_features(ep: Dict[str, Any], variant: str) -> Dict[str, Dict[str, Any]]:
+def build_features(ep: Dict[str, Any], variant: str, policy_inputs=None) -> Dict[str, Dict[str, Any]]:
     if variant not in ("rgb", "rgbd", "rgbd_input"):
         raise ValueError(variant)
     meta = ep["meta"]; prof = profile_for(meta)
@@ -408,6 +408,8 @@ def build_features(ep: Dict[str, Any], variant: str) -> Dict[str, Dict[str, Any]
     adim = feats["action"]["shape"][0]
     feats["aux.action_mask"] = {"dtype": "float32", "shape": (adim,), "names": feats["action"]["names"]}
     feats["source.frame_index"] = {"dtype": "int64", "shape": (1,), "names": None}
+    if policy_inputs is not None:            # optional S3/S4/S5 condition (crossbot/datasets/policy_inputs.py)
+        feats = policy_inputs.features(meta, feats)
     return feats
 
 
@@ -425,7 +427,8 @@ def task_state(row: Dict[str, Any]) -> Dict[str, Any]:
             "privileged.lid_pose": lp.astype(np.float32)}
 
 
-def frame_dict(ep, prof, i: int, npz, variant: str, lab_vec: np.ndarray, t0_wall: float, offset_m: float, gaps: set) -> Dict[str, Any]:
+def frame_dict(ep, prof, i: int, npz, variant: str, lab_vec: np.ndarray, t0_wall: float, offset_m: float, gaps: set,
+               policy_inputs=None, sidecar=None) -> Dict[str, Any]:
     meta, row = ep["meta"], ep["rows"][i]
     f: Dict[str, Any] = {}
     for cam, cm in meta["cameras"].items():
@@ -459,6 +462,8 @@ def frame_dict(ep, prof, i: int, npz, variant: str, lab_vec: np.ndarray, t0_wall
     f["aux.action_mask"] = action_mask(f["action"].shape[0], meta, sk.get("arms"))
     f["source.frame_index"] = np.asarray([ep.get("start", 0) + i], np.int64)
     f["task"] = (ep.get("skill") or {}).get("instruction") or instruction(meta) or f"{meta.get('task', 'unknown')} ({meta.get('variant', '')})"
+    if policy_inputs is not None:
+        policy_inputs.apply(ep, i, row, npz, f, sidecar)
     return f
 
 
@@ -516,9 +521,12 @@ def episode_provenance(ep, lab, gate, variant) -> Dict[str, Any]:
 
 def export(episode_dirs: Iterable, root, repo_id: str, variant: str, diagnostic: bool = True, validate=None,
            depth_offset_m: float = DEFAULT_RGB_TO_DEPTH_OFFSET_M, image_writer_threads: int = 8,
-           max_frames: Optional[int] = None, repo_dir: Optional[Path] = None, parquet_zstd_level: Optional[int] = 9) -> Dict[str, Any]:
+           max_frames: Optional[int] = None, repo_dir: Optional[Path] = None, parquet_zstd_level: Optional[int] = 9,
+           policy_inputs=None) -> Dict[str, Any]:
     """Write one LeRobot v3 dataset at ``root`` from crossbot episodes (all must share robot, cameras and fps).
-    With ``diagnostic=False`` every episode must pass ``gate_episode``; otherwise gate results are recorded only."""
+    With ``diagnostic=False`` every episode must pass ``gate_episode``; otherwise gate results are recorded only.
+    ``policy_inputs`` (``policy_inputs.PolicyInputs``) selects an optional S3/S4/S5 input condition; None (default) and
+    the all-default config leave the export unchanged."""
     import lerobot
     from lerobot.datasets.lerobot_dataset import LeRobotDataset, CODEBASE_VERSION
     t_start = time.time()
@@ -530,9 +538,10 @@ def export(episode_dirs: Iterable, root, repo_id: str, variant: str, diagnostic:
         bad = [(e["dir"].name, g["errors"]) for e, g in zip(eps, gates) if not g["ok"]]
         if bad:
             raise ValueError(f"dataset-content gate failed: {bad}")
-    feats = build_features(eps[0], variant)
+    pin = None if policy_inputs is None or policy_inputs.is_default else policy_inputs
+    feats = build_features(eps[0], variant, pin)
     for e in eps[1:]:
-        if build_features(e, variant) != feats:
+        if build_features(e, variant, pin) != feats:
             raise ValueError(f"{e['dir'].name}: features differ from {eps[0]['dir'].name}")
     fps = int(eps[0]["meta"]["record_hz"])
     if any(int(e["meta"]["record_hz"]) != fps for e in eps):
@@ -545,9 +554,13 @@ def export(episode_dirs: Iterable, root, repo_id: str, variant: str, diagnostic:
         prof = profile_for(ep["meta"]); lab = episode_labels(ep, diagnostic)
         t0 = ep["rows"][0]["t_wall"]; gaps = set(gate["gaps"]); te = time.time()
         n = len(ep["rows"]) if max_frames is None else min(max_frames, len(ep["rows"]))
+        side = None
+        if pin is not None and pin.mask != "off":
+            from crossbot.datasets.policy_inputs import load_mask_sidecar
+            side = load_mask_sidecar(pin.mask_root, ep)
         for i in range(n):
             with np.load(ep["frames"][i]) as z:
-                ds.add_frame(frame_dict(ep, prof, i, z, variant, lab["vector"], t0, depth_offset_m, gaps))
+                ds.add_frame(frame_dict(ep, prof, i, z, variant, lab["vector"], t0, depth_offset_m, gaps, pin, side))
         ds.save_episode()
         prov.append({"episode_index": k, **episode_provenance(ep, lab, gate, variant), "exported_frames": n})
         per_ep.append({"episode": ep["dir"].name, "frames": n, "seconds": round(time.time() - te, 2)})
@@ -568,6 +581,7 @@ def export(episode_dirs: Iterable, root, repo_id: str, variant: str, diagnostic:
     export_info = {"converter": CONVERTER_VERSION, "converter_commit": _git_head(repo_dir) if repo_dir else None,
                    "lerobot": getattr(lerobot, "__version__", None), "codebase_version": CODEBASE_VERSION,
                    "variant": variant, "depth_input_encoding": DEPTH3 if variant == "rgbd_input" else None, "diagnostic": diagnostic, "repo_id": repo_id, "fps": fps,
+                   "policy_inputs": pin.describe() if pin is not None else None,
                    "label_names": LABEL_NAMES, "target_source_code": TARGET_SOURCE_CODE, "lid_state_code": LID_STATES, "acting_arm_code": ARM_CODES,
                    "privileged_note": profile_for(eps[0]["meta"]).privileged_note,
                    "parquet_recompress": recompress, "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "seconds": round(time.time() - t_start, 2),

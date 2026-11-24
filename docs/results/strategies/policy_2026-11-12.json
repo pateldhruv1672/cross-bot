@@ -1,0 +1,464 @@
+{
+ "id": "policy",
+ "strategies": [
+  "S3",
+  "S4",
+  "S5"
+ ],
+ "experiments": [
+  "E1",
+  "E2"
+ ],
+ "date": "2026-11-12",
+ "evidence_class": "recorded Isaac simulation data (press_button QA accept candidates, train split 76/86; scripted cuRobo expert; privileged targets; diagnostic, excluded_from_training). Pipeline evidence, not policy performance.",
+ "branch": "integration/strategy-policy",
+ "base": {
+  "dataset/lerobot-export": "ba7e9f200179898cf67579ee6528b6a741ecaf4d",
+  "main": "1e240170d2b3f80d3144e29dbfec0547b1cbb227",
+  "merge": "bf259d3"
+ },
+ "prereg_commit": "f7233e4",
+ "code_commit_for_runs": "2b31a75 (masks, first stats, exports, loader QA); 8acb4f8 (stats rerun: reporting precision only)",
+ "inputs": {
+  "qa_list": "~/Dhruv/data/press_qa/press_qa_v4.jsonl",
+  "selection": "decision == accept_candidate and split == train (76 episodes, 7825 frames after trim)",
+  "heldout_loaded": false
+ },
+ "stage0_measures": {
+  "tool": "tools/strategies/policy_repr_stats.py",
+  "evidence_class": "recorded Isaac simulation data (press_button QA accept candidates; diagnostic)",
+  "split": "train",
+  "episodes": 76,
+  "stride": 5,
+  "seconds": 627.7,
+  "kinematics": {
+   "urdf": "configs/curobo/xarm7_gripper.urdf",
+   "urdf_sha256": "232d886d20772125688109f267359e705780d30e9967b80bba2b652269e66d92"
+  },
+  "M1_fk_vs_recorded_tcp": {
+   "spread_mm": {
+    "p50": 0.00543033,
+    "p95": 0.0125639,
+    "p100": 0.0131017,
+    "n": 152
+   },
+   "spread_deg": {
+    "p50": 0.000330613,
+    "p95": 0.000674855,
+    "p100": 0.000829924,
+    "n": 152
+   }
+  },
+  "M2_gripper_frame_inverse": {
+   "pos_m": {
+    "p50": 5.55112e-17,
+    "p95": 8.32667e-17,
+    "p100": 2.01228e-16,
+    "n": 15650
+   },
+   "rot_rad": {
+    "p50": 6.79579e-19,
+    "p95": 5.57244e-17,
+    "p100": 1.52907e-16,
+    "n": 15650
+   }
+  },
+  "M3_ik_to_joints": {
+   "pos_m": {
+    "p50": 6.21383e-11,
+    "p95": 7.66856e-10,
+    "p100": 9.67133e-10,
+    "n": 1595
+   },
+   "rot_rad": {
+    "p50": 1.61339e-11,
+    "p95": 2.01833e-10,
+    "p100": 4.00245e-10,
+    "n": 1595
+   },
+   "joint_dev_from_commanded_rad": {
+    "p50": 0.00267981,
+    "p95": 0.0162571,
+    "p100": 0.024672,
+    "n": 1595
+   }
+  },
+  "M4_action_std": {
+   "joint": {
+    "left_j1": 0.703362,
+    "left_j2": 0.524353,
+    "left_j3": 0.740368,
+    "left_j4": 0.244324,
+    "left_j5": 0.75915,
+    "left_j6": 0.650641,
+    "left_j7": 1.159581,
+    "left_gripper": 0.488746,
+    "right_j1": 0.657304,
+    "right_j2": 0.456633,
+    "right_j3": 0.685799,
+    "right_j4": 0.215136,
+    "right_j5": 0.540455,
+    "right_j6": 0.30146,
+    "right_j7": 1.1066,
+    "right_gripper": 0.490756
+   },
+   "gripper_frame": {
+    "left_dx": 0.002814000006765127,
+    "left_dy": 0.002251999918371439,
+    "left_dz": 0.005475999787449837,
+    "left_drx": 0.012151000089943409,
+    "left_dry": 0.007052999921143055,
+    "left_drz": 0.008200000040233135,
+    "left_gripper": 0.4887639880180359,
+    "right_dx": 0.002271000063046813,
+    "right_dy": 0.00228899996727705,
+    "right_dz": 0.005907000042498112,
+    "right_drx": 0.014826999977231026,
+    "right_dry": 0.007751999888569117,
+    "right_drz": 0.009827000088989735,
+    "right_gripper": 0.49077698588371277
+   }
+  },
+  "M5_pointmap": {
+   "acting_wrist": {
+    "valid_fraction": {
+     "p50": 0.859208,
+     "p95": 0.990695,
+     "p100": 0.997691,
+     "n": 1595
+    },
+    "clipped_fraction_of_valid": {
+     "p50": 0.0,
+     "p95": 0.0,
+     "p100": 0.737941,
+     "n": 1595
+    },
+    "quant_err_median_mm": {
+     "p50": 3.01009,
+     "p95": 5.00116,
+     "p100": 6.93768,
+     "n": 1595
+    },
+    "quant_err_max_mm": {
+     "p50": 9.2743,
+     "p95": 10.8944,
+     "p100": 11.7877,
+     "n": 1595
+    },
+    "within_bound": true,
+    "median_point_distance_m": {
+     "p50": 0.41629,
+     "p95": 0.940685,
+     "p100": 1.88615,
+     "n": 1595
+    }
+   },
+   "idle_wrist": {
+    "valid_fraction": {
+     "p50": 0.991352,
+     "p95": 0.99756,
+     "p100": 0.997875,
+     "n": 1595
+    },
+    "clipped_fraction_of_valid": {
+     "p50": 0.0,
+     "p95": 0.0059687,
+     "p100": 0.027417,
+     "n": 1595
+    },
+    "quant_err_median_mm": {
+     "p50": 4.71085,
+     "p95": 5.26026,
+     "p100": 5.54338,
+     "n": 1595
+    },
+    "quant_err_max_mm": {
+     "p50": 10.3521,
+     "p95": 11.3281,
+     "p100": 11.7878,
+     "n": 1595
+    },
+    "within_bound": true,
+    "median_point_distance_m": {
+     "p50": 0.832627,
+     "p95": 0.97889,
+     "p100": 1.04083,
+     "n": 1595
+    }
+   },
+   "bird_eye": {
+    "valid_fraction": {
+     "p50": 0.979493,
+     "p95": 0.984235,
+     "p100": 0.989035,
+     "n": 1595
+    },
+    "clipped_fraction_of_valid": {
+     "p50": 0.0289339,
+     "p95": 0.08376,
+     "p100": 0.144211,
+     "n": 1595
+    },
+    "quant_err_median_mm": {
+     "p50": 4.32041,
+     "p95": 4.48685,
+     "p100": 4.62285,
+     "n": 1595
+    },
+    "quant_err_max_mm": {
+     "p50": 11.765,
+     "p95": 11.7863,
+     "p100": 11.7878,
+     "n": 1595
+    },
+    "within_bound": true,
+    "median_point_distance_m": {
+     "p50": 0.656315,
+     "p95": 0.757852,
+     "p100": 0.815484,
+     "n": 1595
+    }
+   }
+  },
+  "M6_wrist_mount_vs_cloak_flat_stand": {
+   "dev_mm": {
+    "p50": 2.49726,
+    "p95": 4.80976,
+    "p100": 5.75543,
+    "n": 3190
+   },
+   "dev_deg": {
+    "p50": 0.640329,
+    "p95": 1.30387,
+    "p100": 1.9753,
+    "n": 3190
+   }
+  },
+  "M7_gripper_mask_fraction": {
+   "raw": {
+    "acting_wrist": {
+     "p5": 0.00347877,
+     "p50": 0.0034886,
+     "p95": 0.00364092,
+     "p100": 0.00411016,
+     "n": 1595
+    },
+    "idle_wrist": {
+     "p5": 0.00069035,
+     "p50": 0.00069035,
+     "p95": 0.00069035,
+     "p100": 0.00069035,
+     "n": 1595
+    }
+   },
+   "dilated": {
+    "acting_wrist": {
+     "p5": 0.00638512,
+     "p50": 0.00638512,
+     "p95": 0.00716637,
+     "p100": 0.00787883,
+     "n": 1595
+    },
+    "idle_wrist": {
+     "p5": 0.00265822,
+     "p50": 0.00265822,
+     "p95": 0.00265822,
+     "p100": 0.00265822,
+     "n": 1595
+    }
+   }
+  }
+ },
+ "loader_qa": {
+  "rgb_joint": {
+   "ok": true,
+   "errors": [],
+   "episodes": 76,
+   "frames": 7825,
+   "max_abs_err": {
+    "state_action": 0.0,
+    "camera_geometry": 5.960212434708012e-08
+   },
+   "rgb_psnr": {
+    "checked": 2442,
+    "psnr_db_min": 39.55,
+    "psnr_db_median": 41.9
+   },
+   "policy_input_checks": null,
+   "bytes_total": 123847204,
+   "dataloader_full_pass": {
+    "batches": 979,
+    "seconds": 138.99,
+    "workers": 2,
+    "frames_per_s": 56.3
+   }
+  },
+  "rgb_pointmap": {
+   "ok": true,
+   "errors": [],
+   "episodes": 76,
+   "frames": 7825,
+   "max_abs_err": {
+    "state_action": 0.0,
+    "camera_geometry": 5.960212434708012e-08
+   },
+   "rgb_psnr": {
+    "checked": 2442,
+    "psnr_db_min": 39.55,
+    "psnr_db_median": 41.9
+   },
+   "policy_input_checks": {
+    "joint_aux_max_abs_err": 0.0,
+    "pointmap": {
+     "checked": 2442,
+     "exact": 2442
+    },
+    "mask_fraction_mean": null
+   },
+   "bytes_total": 2322320348,
+   "dataloader_full_pass": {
+    "batches": 979,
+    "seconds": 306.51,
+    "workers": 2,
+    "frames_per_s": 25.5
+   }
+  },
+  "rgb_gripperframe": {
+   "ok": true,
+   "errors": [],
+   "episodes": 76,
+   "frames": 7825,
+   "max_abs_err": {
+    "state_action": 0.0,
+    "camera_geometry": 5.960212434708012e-08
+   },
+   "rgb_psnr": {
+    "checked": 2442,
+    "psnr_db_min": 39.55,
+    "psnr_db_median": 41.9
+   },
+   "policy_input_checks": {
+    "joint_aux_max_abs_err": 0.0,
+    "pointmap": {
+     "checked": 0,
+     "exact": 0
+    },
+    "mask_fraction_mean": null
+   },
+   "bytes_total": 125211914,
+   "dataloader_full_pass": {
+    "batches": 979,
+    "seconds": 189.89,
+    "workers": 2,
+    "frames_per_s": 41.2
+   }
+  },
+  "rgb_mask": {
+   "ok": true,
+   "errors": [],
+   "episodes": 76,
+   "frames": 7825,
+   "max_abs_err": {
+    "state_action": 0.0,
+    "camera_geometry": 5.960212434708012e-08
+   },
+   "rgb_psnr": {
+    "checked": 2442,
+    "psnr_db_min": 39.55,
+    "psnr_db_median": 41.92
+   },
+   "policy_input_checks": {
+    "joint_aux_max_abs_err": 0.0,
+    "pointmap": {
+     "checked": 0,
+     "exact": 0
+    },
+    "mask_fraction_mean": [
+     0.00441,
+     0.00474
+    ]
+   },
+   "bytes_total": 124070295,
+   "dataloader_full_pass": {
+    "batches": 979,
+    "seconds": 159.59,
+    "workers": 2,
+    "frames_per_s": 49.0
+   }
+  },
+  "rgb_depth3": {
+   "ok": true,
+   "errors": [],
+   "episodes": 76,
+   "frames": 7825,
+   "max_abs_err": {
+    "state_action": 0.0,
+    "camera_geometry": 5.960212434708012e-08
+   },
+   "rgb_psnr": {
+    "checked": 2442,
+    "psnr_db_min": 39.55,
+    "psnr_db_median": 41.9
+   },
+   "policy_input_checks": null,
+   "bytes_total": 1776042470,
+   "dataloader_full_pass": {
+    "batches": 979,
+    "seconds": 337.95,
+    "workers": 2,
+    "frames_per_s": 23.2
+   }
+  }
+ },
+ "gates": {
+  "M1": "PASS (p100 0.0131 mm, 0.00083 deg < 0.1 mm / 0.1 deg)",
+  "M2": "PASS (p100 2.0e-16 m, 1.5e-16 rad < 1e-9)",
+  "M3": "PASS (p100 9.7e-10 m, 4.0e-10 rad < 1e-5 m / 1e-4 rad)",
+  "M5": "PASS (decode within analytic bound for every valid in-range point, all roles)",
+  "L": "PASS all 5 conditions",
+  "S": "NOT RUN (spark_isaac held by collector_throughput through this package; pre-registered condition)"
+ },
+ "hypotheses": {
+  "M6_within_10mm_2deg": "HOLDS (p100 5.76 mm, 1.98 deg)",
+  "M7_acting_raw_median_le_1pct": "HOLDS (0.349 %; dilated 0.639 %)"
+ },
+ "smoke": {
+  "status": "not run",
+  "reason": "pre-registration requires state/slots/spark_isaac empty; held by collector_throughput (BASE/TREAT benchmark) from 15:57 PT through package end",
+  "ready": "tools/strategies/smoke_policy_conditions.sh ~/Dhruv/data/strategy_policy ~/Dhruv/data/strategy_policy/smoke",
+  "pi05": "blocked: HF token 403 GatedRepo google/paligemma-3b-pt-224 (checked 15:06 PT)"
+ },
+ "provenance": {
+  "spark_dir": "~/Dhruv/data/strategy_policy",
+  "sha256": {
+   "stage0_stats.json": "3f81512b72d350069ad8da33e1a8bcf7fb6f03b5443d91203eb23a7af95439ff",
+   "stage0_stats_v2.json": "2e2a98d0c73763e91487d0971374927e42afb6127ad9710567f394644ff82a8a",
+   "qa_rgb_joint.json": "9a17e0e11addf7c06878d95893e7c039b435500a073478e5fd3cc92088c9e20e",
+   "qa_rgb_depth3.json": "b55155c1ed1b59a0fcdfee40a01916e6bc28e541b564d08acd291da53dafc27a",
+   "qa_rgb_pointmap.json": "599c2af936b2a6189c45a43a4b53209279e9625357de1d8399edaabca7cfe545",
+   "qa_rgb_gripperframe.json": "4c1df1cec59b04814714dcc6e93e93789380e90f0954346f652e9da1dd080a4f",
+   "qa_rgb_mask.json": "ad0594ebf30cf6dc77a911c2f1e1301f1b220721977e167f8c17a92f126f8a38",
+   "stage0.log": "5cf3e684316117504a44a67209e9559f392783549c1d76424e47ca4d159220bf",
+   "masks/render_summary.json": "e94ca0844616de3473f4be0fea001d28bf5d6fdfd1965dc6156f9dcfea27e0d9"
+  },
+  "cloak_commit": "d99a8fac8e6f318e3f87e8dc876e8e5a3de8cdad",
+  "timings_s": {
+   "masks": 140.7,
+   "stats": 581.8,
+   "export_rgb_joint": 697.8,
+   "export_rgb_pointmap": 1663.7,
+   "export_rgb_gripperframe": 728.0,
+   "export_rgb_mask": 662.0,
+   "export_rgb_depth3": 1073.3,
+   "qa_rgb_joint": 256.7,
+   "qa_rgb_pointmap": 841.6,
+   "qa_rgb_gripperframe": 343.7,
+   "qa_rgb_mask": 296.2,
+   "qa_rgb_depth3": 726.4
+  }
+ },
+ "not_run": {
+  "E1": "closed-loop success per condition needs trained policies (training not authorised), pi0.5 gated access, #70 depth baseline decision, dataset release",
+  "E2": "Cloak zero-shot/fine-tuned needs Cloak weights extracted+served, DROID-format single-arm flat-mount data, training authorisation, closed-loop client"
+ }
+}

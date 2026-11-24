@@ -11,6 +11,7 @@ import numpy as np
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 from crossbot.datasets.lerobot_export import load_episode, profile_for, T_color, K3   # noqa: E402
+from crossbot.datasets import policy_inputs as PI                                     # noqa: E402
 
 
 def dir_bytes(p: Path) -> int:
@@ -73,6 +74,15 @@ def main():
     if len(prov) != ds.num_episodes:
         E.append(f"{len(prov)} provenance rows for {ds.num_episodes} episodes")
     sources = {p["episode_index"]: load_episode(_locate(p, a.source_root)) for p in prov}
+    # Optional S3/S4/S5 policy-input condition recorded by the exporter: expected values are recomputed from source.
+    pin_d = (json.loads((root / "meta" / "crossbot_export.json").read_text()).get("policy_inputs") or None)
+    pin = None
+    if pin_d:
+        pin = PI.PolicyInputs(state_action=pin_d["state_action"], pointmap=pin_d["pointmap"],
+                              pointmap_cams=tuple(pin_d["pointmap_cams"]) if pin_d.get("pointmap_cams") else None,
+                              mask=pin_d["mask"], mask_root=pin_d.get("mask_root"), mask_cams=tuple(pin_d.get("mask_cams") or ()))
+        out["policy_inputs"] = pin_d
+    pm_checked = pm_exact = 0; side_cache = {}; max_joint_aux = 0.0; mask_fr = []
     depth_checked = depth_exact = rgb_checked = 0; psnrs = []; max_geo = 0.0; max_state = 0.0
     dtypes = {}
     t1 = time.time()
@@ -88,6 +98,25 @@ def main():
         row = src["rows"][sfi]
         z = np.load(src["frames"][sfi])
         prof = profile_for(src["meta"]); vals = prof.values(row)
+        if pin is not None and pin.state_action == "gripper_frame":
+            for k_aux, k_src in (("aux.joint_state", "observation.state"), ("aux.joint_action", "action")):
+                if np.isfinite(vals[k_src]).any():
+                    max_joint_aux = max(max_joint_aux, float(np.nanmax(np.abs(it[k_aux].numpy() - vals[k_src]))))
+            vals = {**vals, **PI.gripper_frame_values(row)}
+        if pin is not None and pin.pointmap:
+            src_ep = {**src, "skill": (prov[ep_i].get("skill") or None)}
+            arm = PI.acting_arm(src_ep, row); Te = PI.tcp_pose(row["arms"][arm])
+            for cam, cm in src["meta"]["cameras"].items():
+                k = f"observation.images.{cam}_pointmap"
+                if k in it and fi % a.rgb_stride == 0:
+                    with np.load(src["frames"][sfi]) as zz:
+                        ref = PI.encode_pointmap(*PI.eef_pointmap(zz[f"{cam}_aligned_mm"], K3(cm["K_color"]), T_color(row["T_world_cam"][cam]), Te))
+                    got = (it[k].permute(1, 2, 0).numpy() * 255.0).round().astype(np.uint8)
+                    pm_checked += 1; pm_exact += int(np.array_equal(got, ref))
+                    if not np.array_equal(got, ref) and pm_checked - pm_exact <= 3:
+                        E.append(f"{k} idx {idx}: pointmap not exact ({int((got != ref).any(-1).sum())} px differ)")
+        if pin is not None and pin.mask != "off" and "aux.mask_fraction" in it:
+            mask_fr.append(it["aux.mask_fraction"].numpy().tolist())
         for k in ("observation.state", "action"):
             d = np.nanmax(np.abs(it[k].numpy() - vals[k])) if np.isfinite(vals[k]).any() else 0.0
             max_state = max(max_state, float(d))
@@ -101,7 +130,12 @@ def main():
                 E.append(f"{vk}: shape {tuple(img.shape)}"); break
             if fi % a.rgb_stride == 0:
                 dec = (img.permute(1, 2, 0).numpy() * 255.0).round().clip(0, 255).astype(np.uint8)
-                psnrs.append(psnr(dec, z[f"{cam}_rgb"])); rgb_checked += 1
+                ref_rgb = z[f"{cam}_rgb"]
+                if pin is not None and pin.mask != "off" and cam in pin.mask_cams:
+                    if ep_i not in side_cache:
+                        side_cache = {ep_i: PI.load_mask_sidecar(pin.mask_root, src)}
+                    ref_rgb, _ = PI.apply_mask(ref_rgb, side_cache[ep_i]["masks"][cam][sfi])
+                psnrs.append(psnr(dec, ref_rgb)); rgb_checked += 1
             for key, srck in (("depth_raw", "depth_mm"), ("depth_aligned", "aligned_mm")):
                 dk = f"observation.images.{cam}_{key}"
                 if dk not in it:
@@ -122,6 +156,13 @@ def main():
     out["rgb"] = {"checked": rgb_checked, "psnr_db_min": round(min(psnrs), 2) if psnrs else None,
                   "psnr_db_median": round(float(np.median(psnrs)), 2) if psnrs else None}
     out["max_abs_err"] = {"state_action": max_state, "camera_geometry": max_geo}
+    if pin is not None:
+        out["policy_input_checks"] = {"joint_aux_max_abs_err": max_joint_aux, "pointmap": {"checked": pm_checked, "exact": pm_exact},
+                                      "mask_fraction_mean": (np.asarray(mask_fr).mean(0).round(5).tolist() if mask_fr else None)}
+        if max_joint_aux > 1e-5:
+            E.append(f"aux joint state/action error {max_joint_aux}")
+        if pm_checked and pm_exact != pm_checked:
+            E.append(f"pointmap exact {pm_exact}/{pm_checked}")
     if depth_checked and depth_exact != depth_checked:
         E.append(f"depth exact {depth_exact}/{depth_checked}")
     if max_geo > 1e-5:
