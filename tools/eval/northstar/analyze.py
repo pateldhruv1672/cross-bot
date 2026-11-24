@@ -50,7 +50,15 @@ def main():
     for rd in a.runs:
         cfg, eps, dec, stats = load_run(rd); cond = cfg.get("mode", "C1"); group = cfg.get("scene_group", "?")
         for e in eps:
-            h = e.get("harness") or {}; st = {s.get("stage"): bool(s.get("ok")) for s in h.get("stages", []) if s.get("stage")}
+            h = e.get("harness") or {}
+            if h:
+                st = {}
+                for s_ in h.get("stages", []):          # a recovered stage counts as ok if its last attempt succeeded
+                    if s_.get("stage"):
+                        st[s_["stage"]] = bool(s_.get("ok"))
+            else:                                      # C1: collect.run_make_coffee stage names
+                nm = {"to_spout": "S1", "press_one_cup": "S2", "wait_brew": "brew", "to_handover": "S3", "handover_to_tray": "S4"}
+                st = {nm[s_["stage"]]: bool(s_.get("ok")) for s_ in e.get("stages", []) if s_.get("stage") in nm}
             per[cond].append({"scene": e["episode"], "group": group, "ok": bool(e.get("ok")), "stages": st, "sim_s": e.get("sim_s"), "wall_s": e.get("wall_s"),
                               "failed_attempts": h.get("failed_attempts"), "failure": e.get("failure"), "lookahead_wall_s": h.get("lookahead_wall_s"),
                               "invalid": bool(e.get("aborted") or e.get("invalid_reset")), "run": str(rd)})

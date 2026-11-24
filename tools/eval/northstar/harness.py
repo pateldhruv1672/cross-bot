@@ -222,7 +222,7 @@ class HarnessRun:
     def choose(self, stage, group):
         cands = []
         for name, card in self.cards["components"].items():
-            if card["stage"] != stage or name not in self.cfg.get("enabled_components", [name for name in self.cards["components"] if name.startswith("expert.")]):
+            if card["stage"] != stage or name not in self.cfg.get("enabled_components", [n_ for n_ in self.cards["components"] if n_.startswith("expert.")]):
                 continue
             h = card.get("history", {}).get(group, {"n": 0, "s": 0}); est = (h["s"] + 1) / (h["n"] + 2)
             cands.append({"component": name, "n": h["n"], "s": h["s"], "estimate": round(est, 3), "kind": card["kind"]})
@@ -231,7 +231,7 @@ class HarnessRun:
 
     def run(self, c, ep):
         sc = ep.sc; g = sc["goal"]; a_arm = g.get("arm") or "left"; b_arm = "right" if a_arm == "left" else "left"
-        group = self.cfg.get("scene_group", "dev_in_range"); stages = []; attempts = 0; t_ep = time.time(); look_wall = 0.0; look_wait_ticks = 0
+        group = (self.cfg.get("scene_groups") or {}).get(str(c.i), self.cfg.get("scene_group", "dev_in_range")); stages = []; attempts = 0; t_ep = time.time(); look_wall = 0.0; look_wait_ticks = 0
         self.log("episode_start", table=c.i, episode=ep.job.name, mode=self.mode, group=group, arm_a=a_arm, handover=g.get("xy"), cfg=self.cfg)
         try:
             for stage, sname in STAGES:
