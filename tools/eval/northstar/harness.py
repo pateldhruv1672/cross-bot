@@ -189,7 +189,7 @@ def critic_async(frame_rgb, question, out_path, log):
                     "messages": [{"role": "system", "content": "You are a helpful assistant. Answer the question in the following format: <think>\nyour reasoning\n</think>\n\n<answer>\nyour answer\n</answer>."},
                                  {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + b64}},
                                                               {"type": "text", "text": question + " Answer with one line 'P=<probability between 0 and 1>' at the end."}]}]}
-            t0 = time.time(); r = requests.post("http://127.0.0.1:8001/v1/chat/completions", json=body, headers=hdr, timeout=300)
+            t0 = time.time(); r = requests.post("http://127.0.0.1:8001/v1/chat/completions", json=body, headers=hdr, timeout=900)
             js = r.json()
             if "choices" not in js:
                 raise RuntimeError(f"critic HTTP {r.status_code}: {str(js)[:200]}")
