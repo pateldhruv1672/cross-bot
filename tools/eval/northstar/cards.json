@@ -493,6 +493,35 @@
      "runs": []
     }
    }
+  },
+  "act.s1_delta": {
+   "stage": "S1",
+   "kind": "learned",
+   "entry": "tools/eval/policy_server.py ACT ~/Dhruv/train/cmp_v1/act_s1_t25_delta/checkpoints/last (delta_state targets via crossbot_action_space.json sidecar; 25% sample, 22 skill-1 episodes)",
+   "inputs": [
+    "3 RGB cameras 480x848",
+    "16-D joint/gripper state"
+   ],
+   "privileged_inputs": false,
+   "applicability": [
+    "checkpoint exists",
+    "cup on the table"
+   ],
+   "recovery_options": [],
+   "known_failures": [],
+   "status": "training on the laptop (2026-11-24, ETA ~16:00 PT)",
+   "history": {
+    "dev_in_range": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    },
+    "dev_left_side": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    }
+   }
   }
  },
  "history_note": "Development history only. dev_c4_b1 tables 5 and 7 (S4) were killed by an infrastructure failure and are not counted for S4."
