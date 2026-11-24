@@ -88,7 +88,7 @@ def _privileged_body(body, depth: int = 6) -> bool:
 class RobotAgent:
     def __init__(self, manifest, body, canvas: SharedCanvas, llm, retriever: Optional[GraphRAGRetriever] = None,
                  local: Optional[MemoryGraph] = None, keyframes=None, top_k: int = 15, analyze_with_vlm: bool = True, clock=time.time,
-                 retry_policy: Optional[RetryPolicy] = None, place_actions=PLACE_ACTIONS, memory_filter=None):
+                 retry_policy: Optional[RetryPolicy] = None, place_actions=PLACE_ACTIONS, memory_filter=None, checkpointer=None):
         self.m, self.body, self.canvas, self.llm = manifest, body, canvas, llm
         # MemoryFilter for what planning may read (retrieval, self state). None = unfiltered (labelled research /
         # symbolic evaluation tools such as TaskRunner); RobotRuntime passes MemoryFilter.deployment() in deployment.
@@ -100,6 +100,8 @@ class RobotAgent:
         self._indexed_n = -1
         self.guard_policy = RetryGuard(retry_policy)
         self.place_actions = set(place_actions)
+        self.checkpointer = checkpointer          # durable LangGraph checkpointer (see run / open_checkpointer)
+        self.last_resume: Optional[Dict[str, Any]] = None
 
     def _view(self, g):
         return filtered_view(g, self.memory_filter, now=self.clock() + 1.0) if self.memory_filter is not None else g
@@ -297,11 +299,58 @@ class RobotAgent:
         return g.compile(checkpointer=checkpointer)
 
     def run(self, goal: str, task_id: Optional[str] = None, max_steps: int = 20, checkpointer=None, thread_id: Optional[str] = None) -> AgentState:
-        app = self.build(checkpointer)
+        """Run the agent on `goal`. With a checkpointer (argument, else self.checkpointer) every super-step is persisted
+        under thread_id (default: robot | task | goal digest). If that thread already has a checkpoint (a previous
+        process died, or the same thread is run again) the run CONTINUES ITS STATE instead of starting blank:
+          * an escalated thread stays escalated: nothing executes, the stored escalation is returned;
+          * otherwise retry counters, history, step count, warnings and last event are restored and a new pass starts at
+            `observe`: a node that was in flight when the process died (e.g. `act`) is never replayed, the next action
+            goes through plan and guard again, so suppression counts every failure from before the restart.
+        Without a checkpointer behaviour is unchanged."""
+        cp = checkpointer if checkpointer is not None else self.checkpointer
+        app = self.build(cp)
         cfg = {"recursion_limit": 10 * max_steps + 20}
-        if checkpointer is not None:
-            cfg["configurable"] = {"thread_id": thread_id or f"{self.m.robot}:{goal}"}
-        out = app.invoke({"goal": goal, "task_id": task_id, "step": 0, "max_steps": max_steps, "history": [], "warnings": [],
-                          "retry": new_state(), "suppressed": False, "escalation": None}, cfg)
+        fresh = {"goal": goal, "task_id": task_id, "step": 0, "max_steps": max_steps, "history": [], "warnings": [],
+                 "retry": new_state(), "suppressed": False, "escalation": None}
+        self.last_resume = None
+        if cp is not None:
+            tid = thread_id or default_thread_id(self.m.robot, goal, task_id)
+            cfg["configurable"] = {"thread_id": tid}
+            snap = app.get_state(cfg)
+            prev = dict(snap.values or {}) if snap is not None else {}
+            if prev:
+                self.last_resume = {"thread_id": tid, "pending": list(snap.next or ()), "step": prev.get("step", 0),
+                                    "escalated": bool(prev.get("escalation")), "n_history": len(prev.get("history") or [])}
+                if prev.get("escalation"):
+                    prev["outcome"] = "escalated"
+                    return prev
+                # reducers: history / warnings are appended (empty input keeps the stored lists); the rest overwrites
+                # with the stored values. Invoking with input starts at the entry node; pending tasks are dropped.
+                fresh = {**fresh, "history": [], "warnings": [], "step": int(prev.get("step") or 0),
+                         "retry": prev.get("retry") or new_state(), "last_event": prev.get("last_event"), "done": False}
+        # durability="sync": each super-step's checkpoint is committed before the next step starts (the default "async"
+        # mode can lose the last steps when the process dies, which is exactly the case checkpoints are for)
+        out = app.invoke(fresh, cfg, durability="sync") if cp is not None else app.invoke(fresh, cfg)
         out["outcome"] = "escalated" if out.get("escalation") else ("completed" if out.get("done") else "step_limit")
         return out
+
+
+def default_thread_id(robot: str, goal: str, task_id: Optional[str] = None) -> str:
+    import hashlib as _h
+    return f"{robot}|{task_id or '-'}|{_h.sha1(goal.encode()).hexdigest()[:16]}"
+
+
+def open_checkpointer(path):
+    """Durable robot-local LangGraph checkpointer: the official SqliteSaver (langgraph-checkpoint-sqlite) on a WAL-mode
+    SQLite file. Robot-local on purpose (BRIEF / runtime docstring: cursor, active task and agent history live in
+    state_dir/<robot> and are never shared): it keeps working when the shared Neo4j or the network is down, has a single
+    writer (the robot's process), and survives process restarts; the shared memory canvas stays world knowledge only."""
+    import sqlite3
+    from pathlib import Path
+    from langgraph.checkpoint.sqlite import SqliteSaver
+    p = Path(path); p.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(p), check_same_thread=False)
+    conn.execute("PRAGMA journal_mode=WAL"); conn.execute("PRAGMA synchronous=FULL")
+    saver = SqliteSaver(conn)
+    saver.setup()
+    return saver

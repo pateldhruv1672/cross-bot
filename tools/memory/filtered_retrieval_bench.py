@@ -37,11 +37,12 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 
-SIZES = {417: (240, 40), 1300: (960, 80), 3859: (2880, 120)}
+SIZES = {417: (240, 40), 1300: (960, 80), 3859: (2880, 120), 20355: (16000, 120)}
 CANVAS = "bench:canvas"
-STATE = os.path.expanduser("~/.cache/crossbot_filtered_retrieval_state.json")
+STATE = os.path.expanduser(os.environ.get("CROSSBOT_BENCH_STATE", "~/.cache/crossbot_filtered_retrieval_state.json"))
+CODE = os.environ.get("CROSSBOT_BENCH_CODE", "")          # label of the library code under test (before / after)
 KINDS = ["none", "default", "asof", "robot", "type", "region", "window", "combo"]
-RETRIEVERS = ["vector", "vector_exact", "vector_ann", "hybrid", "graph", "temporal"]
+RETRIEVERS = ["vector", "vector_exact", "vector_ann", "bm25", "hybrid", "graph", "temporal"]
 
 
 def _store():
@@ -69,7 +70,7 @@ def _auto(s, cypher, **p):
 
 def _copy_ns(s, src, dst):
     for lab in ("Entity", "Fact"):
-        _auto(s, f"MATCH (a:{lab} {{ns:$src}}) WITH properties(a) AS p CALL (p) {{ CREATE (b:{lab}) SET b = p {{.*, ns: $dst}} }} IN TRANSACTIONS OF 5000 ROWS",
+        _auto(s, f"MATCH (a:{lab} {{ns:$src}}) WITH properties(a) AS p CALL (p) {{ CREATE (b:{lab}) SET b = p {{.*, ns: $dst, ns_tok: null}} }} IN TRANSACTIONS OF 5000 ROWS",
               src=src, dst=dst)
     s.run("MATCH (f:Fact {ns:$dst}) MATCH (e:Entity {ns:$dst, id:f.subject}) CREATE (f)-[:SUBJECT]->(e)", dst=dst)
     s.run("MATCH (f:Fact {ns:$dst}) WHERE f.obj_id IS NOT NULL MATCH (e:Entity {ns:$dst, id:f.obj_id}) CREATE (f)-[:OBJECT]->(e)", dst=dst)
@@ -159,7 +160,7 @@ def _ref_time(q, flt):
 def measure(a):
     from crossbot.memory.graph import MemoryGraph
     from crossbot.bench.metrics import per_query
-    from crossbot.retrieval.neo4j_retrievers import N4jDense, N4jHybrid, N4jGraphRAG, N4jTemporal
+    from crossbot.retrieval.neo4j_retrievers import N4jDense, N4jHybrid, N4jGraphRAG, N4jTemporal, N4jBM25
     from crossbot.retrieval.retrievers import get_embedder
     st = json.load(open(STATE))
     s = _store(); emb = get_embedder()
@@ -171,7 +172,7 @@ def measure(a):
     ids = [r["id"] for r in rows_t]; M = np.array([r["v"] for r in rows_t], np.float32); M /= np.linalg.norm(M, axis=1, keepdims=True)
     Q = emb([q.text for q in qs]); Q = Q / np.linalg.norm(Q, axis=1, keepdims=True)
     make = {"vector": lambda: N4jDense(emb), "vector_exact": lambda: N4jDense(emb, mode="exact"), "vector_ann": lambda: N4jDense(emb, mode="ann"),
-            "hybrid": lambda: N4jHybrid(emb), "graph": lambda: N4jGraphRAG(embedder=emb), "temporal": lambda: N4jTemporal(emb)}
+            "bm25": lambda: N4jBM25(emb), "hybrid": lambda: N4jHybrid(emb), "graph": lambda: N4jGraphRAG(embedder=emb), "temporal": lambda: N4jTemporal(emb)}
     os.makedirs(a.out, exist_ok=True)
     out = open(os.path.join(a.out, "rows.jsonl"), "a")
     plan = [(qi, q, kind, *fm) for qi, q in enumerate(qs) for kind in a.kinds.split(",") for fm in [_filters(q, g, kind)] if fm is not None]
@@ -212,7 +213,8 @@ def measure(a):
                        "violations": sum(1 for x in ranked if not ok(x)),
                        "privileged": sum(1 for x in ranked if x in g.facts and g.facts[x].source == "privileged_sim"),
                        "temporal_consistency": (float(np.mean([g.facts[x].current_at(t_ref) for x in ranked])) if ranked and t_ref is not None else None),
-                       "diag": getattr(r, "last_hybrid", None) if rn == "hybrid" else (getattr(st_, "last_search", None) if rn.startswith("vector") else None)}
+                       "diag": getattr(r, "last_hybrid", None) if rn == "hybrid" else (getattr(st_, "last_search", None) if (rn.startswith("vector") or rn == "bm25") else None),
+                       "code": CODE}
                 if rn.startswith("vector") and how == "filtered":
                     sel = np.array([ok(x) for x in ids])
                     sc = M[sel] @ Q[qi]; eid = [x for x, b in zip(ids, sel) if b]
@@ -229,17 +231,32 @@ def report(a):
     rows = [json.loads(l) for l in open(os.path.join(a.out, "rows.jsonl"))]
     agg = collections.defaultdict(list)
     for r in rows:
-        agg[(r["size"], r["retriever"], r["kind"], r["how"])].append(r)
+        agg[(r["size"], r["retriever"] + ("@" + r["code"] if r.get("code") else ""), r["kind"], r["how"])].append(r)
     mean = lambda v, k: (float(np.mean([x[k] for x in v if x.get(k) is not None])) if any(x.get(k) is not None for x in v) else None)
     fmt = lambda x, d=3: "-" if x is None else f"{x:.{d}f}"
     L = ["| size | retriever | filter | how | n | p50 ms | p95 ms | recall@10 | hit@1 | fill | violations/q | privileged/q | temporal consist. | exact-recall@10 |",
          "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     order = {k: i for i, k in enumerate(RETRIEVERS)}; ko = {k: i for i, k in enumerate(KINDS)}
+    order.update({f"{k}@{c}": i + (0.5 if c == "after" else 0) for i, k in enumerate(RETRIEVERS) for c in ("before", "after")})
     for key in sorted(agg, key=lambda k: (k[0], order.get(k[1], 99), ko.get(k[2], 99), k[3])):
         v = agg[key]; lat = [x["latency_ms"] for x in v]
         L.append(f"| {key[0]} | {key[1]} | {key[2]} | {key[3]} | {len(v)} | {np.median(lat):.1f} | {np.percentile(lat, 95):.1f} | "
                  f"{fmt(mean(v, 'recall@10'))} | {fmt(mean(v, 'hit@1'))} | {fmt(mean(v, 'fill'))} | {fmt(mean(v, 'violations'), 2)} | "
                  f"{fmt(mean(v, 'privileged'), 2)} | {fmt(mean(v, 'temporal_consistency'))} | {fmt(mean(v, 'exact_recall@10'))} |")
+    pool = collections.defaultdict(list)
+    for r in rows:
+        pool[(r["size"], r.get("code", ""), r["retriever"], r["how"])].append(r)
+    L += ["", "Pooled over filter kinds (non-'none' kinds only):", "",
+          "| size | code | retriever | how | n | p50 ms | p95 ms | recall@10 | hit@1 | fill | violations | privileged (non-none) |",
+          "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for key in sorted(pool, key=lambda k: (k[0], k[1], order.get(k[2], 99), k[3])):
+        v = [x for x in pool[key] if x["kind"] != "none"]
+        if not v:
+            continue
+        lat = [x["latency_ms"] for x in v]
+        L.append(f"| {key[0]} | {key[1]} | {key[2]} | {key[3]} | {len(v)} | {np.median(lat):.1f} | {np.percentile(lat, 95):.1f} | "
+                 f"{fmt(mean(v, 'recall@10'))} | {fmt(mean(v, 'hit@1'))} | {fmt(mean(v, 'fill'))} | {sum(x['violations'] for x in v)} | "
+                 f"{sum(x['privileged'] for x in v)} |")
     open(os.path.join(a.out, "summary.md"), "w").write("\n".join(L) + "\n")
     print("\n".join(L))
 

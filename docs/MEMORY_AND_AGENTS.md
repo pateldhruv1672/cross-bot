@@ -293,12 +293,18 @@ Summaries: `docs/results/bench_heldout_neo4j_2026-11-11.md`, `docs/results/bench
   314 ms p95 on 3.9k facts, measured on the Spark under load from other jobs; from the laptop add about 40 ms per
   query round trip (DERP relay). Hub entities (rooms) pull every historical fact that points at them. Next steps:
   push the walk into one Cypher query, prefilter incoming facts by validity at the walk time, cap hub fan-out.
-- **Vector index filtering.** Neo4j 5.26 vector and full-text queries are global. Since #11 the namespace and
-  `MemoryFilter` predicates are applied with candidate pages sized by the namespace share and widened until k survive
-  (exact pass for small namespaces or short filtered pages), so results fill k whenever k eligible facts exist; on
-  Neo4j >= 2026.01 the namespace filter runs inside the vector index. The neo4j-graphrag hybrid query still cannot
-  filter inside the index and gets slow under selective filters (p95 up to 0.9 s at 3.9k facts in an 84k index); see
-  [filtered_retrieval_2026-11-12.md](results/filtered_retrieval_2026-11-12.md).
+- **Namespace pre-filtering (#11 completion).** Every agent-used query is restricted to its namespace before ranking:
+  full-text through the namespace token `ns_tok` inside the Lucene query, vector through in-index `SEARCH ... WHERE
+  n.ns` on Neo4j >= 2026.01 or an exact scan of the namespace on 5.26, GraphRAG seeds through both. The
+  `MemoryFilter` predicates (robot, type, region, time, source) are applied after, widened within the namespace until k
+  pass. Only the official-library `n4j_hybrid` baseline keeps a namespace post-filter on its vector leg (5.26 cannot
+  filter `db.index.vector.queryNodes`). Latency before/after at 417 / 3.9k / 20k facts:
+  [docs/evidence/issue11_20261112/REPORT.md](evidence/issue11_20261112/REPORT.md).
+- **Durable agent checkpoints (#11).** `RobotRuntime` gives its LangGraph agents a robot-local SQLite checkpointer
+  (`state_dir/<robot>/agent_checkpoints.sqlite`, official `SqliteSaver`, WAL, synchronous durability). One thread per
+  step attempt (robot | task | claim token | step | agent). After a process restart the same attempt continues its
+  retry counters, history and escalation: an escalated attempt executes nothing, and a node that was in flight (e.g.
+  `act`) is never replayed outside the guard. New claims or steps start fresh, so task semantics are unchanged.
 - **Mirror.** `MemoryGraph` keeps an in-process mirror; another process's writes appear after `reload()` (the store
   is consistent; the mirror can be stale). Writes always go through Neo4j transactions.
 - **Not verified end to end:** live perception (Isaac sensors -> SAM3 -> map-frame observations -> memory) is a later
