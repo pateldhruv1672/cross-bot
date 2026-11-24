@@ -1,0 +1,24 @@
+name: og_primitives
+family: tamp
+version: OmniGibson 3.8 StarterSemanticActionPrimitives + cuRobo
+description: Symbolic action primitives (navigate_to, grasp, place_on_top, place_inside, open, close, toggle_on/off) with
+  motion planning; the TAMP role of the paper on BEHAVIOR.
+interface:
+  inputs:
+  - object handles from the task scope (privileged poses)
+  outputs: joint actions through the robot controllers
+  control_hz: 30
+capabilities:
+  subtasks:
+  - '*'
+training_tasks:
+- n/a (planner)
+assumptions:
+- goal predicate maps to a primitive sequence (ontop, inside, toggled_on, open, closed, nextto, under)
+constraints:
+- no deformable or particle handling
+- fails on predicates without a primitive mapping
+execution_stats: {}
+impl:
+  class: crossbot.roboharness.policies.OGPrimitivePolicy
+  args: {}

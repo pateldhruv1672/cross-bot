@@ -1,0 +1,22 @@
+name: replay_b
+family: other
+version: smoke
+description: Replays recorded dataset actions (CPU smoke only; not a policy).
+interface:
+  inputs:
+  - recorded observation
+  outputs: recorded action
+  control_hz: 15
+capabilities:
+  subtasks:
+  - '*'
+training_tasks:
+- n/a
+assumptions:
+- recorded run
+constraints:
+- smoke only
+execution_stats: {}
+impl:
+  class: crossbot.roboharness.policies.ReplayPolicy
+  args: {}

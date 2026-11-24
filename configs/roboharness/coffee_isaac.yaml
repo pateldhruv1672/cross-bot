@@ -1,0 +1,33 @@
+# Isaac coffee_lab serving chain (bimanual xArm-7, open cup): ACT per skill + scripted cuRobo expert v3 (TAMP analogue).
+extends: base.yaml
+name: coffee_isaac
+label: eval
+cards:
+  - configs/roboharness/cards/coffee/act.yaml
+  - configs/roboharness/cards/coffee/scripted_expert_v3.yaml
+banks:
+  act: ~/Dhruv/data/roboharness/banks/coffee/act
+  scripted_expert_v3: ~/Dhruv/data/roboharness/banks/coffee/scripted_expert_v3
+planner: {kind: curobo_service, host: 100.104.2.79, port: 18735, control_hz: 15}
+run_dir: ~/Dhruv/sim-eval/roboharness
+env:
+  kind: coffee_isaac
+  # dev scene of the ACT replay contract; held-out test scenes come from the evaluation protocol manifest
+  table_plan: ~/Dhruv/sim-eval/replay_contract_i1_v1/plan_i1.json
+  layouts: docs/assets/tray_support/flat_v1/mt_check/layouts.json
+  planner_host: 100.104.2.79
+  planner_port: 18735
+  env_vars: {CROSSBOT_TRAY_SUPPORT: flat_v2}
+  pose_noise_frac: [0.05, 0.10]     # [paper] 5-10 % noise on simulator object poses for the TAMP-style policy
+  seed: 0
+train:
+  report_dir: ~/Dhruv/data/roboharness/reports
+  banks:
+    act: {source: coffee_lerobot, root: ~/Dhruv/data/crossbot-serve100-rgb, split: train_all, stride: 3}
+    scripted_expert_v3: {source: coffee_lerobot, root: ~/Dhruv/data/crossbot-serve100-rgb, split: train_all, stride: 3}
+  calibrate:
+    policy: act
+    root: ~/Dhruv/data/crossbot-serve100-rgb
+    split: val_all
+    seed: 0
+    grid: {c_svm: [0.1, 1.0, 10.0], k_vis: [4, 8, 16], segment_radius: [15, 30, 45], eps_support: [0.1, 0.15, 0.25]}

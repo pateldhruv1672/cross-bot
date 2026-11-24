@@ -1,0 +1,45 @@
+# RoboHarness baseline: shared defaults. Paper-fixed values are marked [paper]; the rest are our choices for details the
+# paper leaves open (docs/roboharness/DEVIATIONS.md).
+bridge:
+  lambda_motion: 0.2        # [paper] App. C.2
+  theta_init: 0.9           # [paper] App. C.2
+  theta_step: 0.02          # [paper] App. C.2
+  time_limit_s: 10.0        # [paper] App. C.2
+  k_text: 256
+  k_vis: 8
+  alpha: 0.5                # SigLIP2 weight in sim_vis (paper: alpha in [0,1], value not given)
+  segment_radius: 30        # nodes each side of an anchor (2 s at 15 Hz)
+  same_gripper: true        # [paper] segments keep subtask and gripper state
+  eps_support: 0.15
+  c_svm: 1.0
+  max_pairs: 20000
+  score_space: minmax_support
+  cost_space: horizon
+  motion_horizon_steps: 150
+  candidates_per_round: 256
+  plan_top_m: 8
+  on_timeout: skip
+run:
+  max_attempts_per_subtask: 3
+  bridge_enabled: true
+  bridge_trigger: transition
+  use_agent_routing: true
+  memory_update_on_success: true    # [paper] successful executions extend the policy's bank
+  memory_record_stride: 5
+  understanding_enabled: true
+understanding:
+  pose_window: 10
+  vis_k: 8
+evolution:
+  enabled: true             # [paper] all three components enabled in simulation
+  persistent_failures: 2
+  max_proposals_per_episode: 1
+  max_total_proposals: 20
+  validation_window: 3
+agent:
+  kind: llm                 # Cosmos-Reason2-8B on crossbot-cosmos :8001 (open-model replacement for Codex/GPT-5.5)
+  model: cosmos-reason2-8b
+  max_tokens: 2500
+  temperature: 0.2
+encoders:
+  device: cuda

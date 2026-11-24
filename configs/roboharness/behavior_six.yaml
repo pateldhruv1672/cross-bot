@@ -1,0 +1,43 @@
+# BEHAVIOR-1K six tasks of the paper (0, 1, 5, 16, 18, 22), R1Pro, pi0.5 (RLC checkpoints) + OmniGibson primitives.
+extends: base.yaml
+name: behavior_six
+label: eval
+cards:
+  - configs/roboharness/cards/behavior/pi05_rlc.yaml
+  - configs/roboharness/cards/behavior/og_primitives.yaml
+banks:
+  pi05_rlc: ~/Dhruv/data/roboharness/banks/behavior/pi05_rlc
+  og_primitives: ~/Dhruv/data/roboharness/banks/behavior/og_primitives
+planner: {kind: og_curobo, control_hz: 30}
+run_dir: ~/Dhruv/sim-eval/roboharness_behavior
+env:
+  kind: behavior
+  task_ids: [0, 1, 5, 16, 18, 22]
+  policy_host: 127.0.0.1
+  policy_port: 8000
+  partial_scene_load: true
+  cameras: [head, left_wrist, right_wrist]
+  subtask_cap_steps: 3000
+  instances: {dev: [10, 11, 12], test: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]}   # paper: 10 episodes per task
+encoders: {device: cuda}
+train:
+  report_dir: ~/Dhruv/data/roboharness/reports
+  download_behavior:
+    repo: behavior-1k/2025-challenge-demos
+    local_dir: ~/Dhruv/data/behavior-demos
+    task_ids: [0, 1, 5, 16, 18, 22]
+    video_keys: [observation.images.rgb.head]
+  banks:
+    pi05_rlc:
+      source: behavior_lerobot
+      root: ~/Dhruv/data/behavior-demos
+      task_ids: [0, 1, 5, 16, 18, 22]
+      stride: 10
+      fps: 30
+      video_glob: true
+      video_key: observation.images.rgb.head
+      proprio_key: observation.state
+      proprio_indices: {eef_left_pos: [186, 189], eef_left_quat: [189, 193], arm_left_qpos: [158, 165], gripper_left_qpos: [193, 195],
+                        eef_right_pos: [225, 228], eef_right_quat: [228, 232], arm_right_qpos: [197, 204], gripper_right_qpos: [232, 234]}
+      task_text: {"0": turning on radio, "1": picking up trash, "5": setting mousetraps, "16": moving boxes to storage,
+                  "18": tidying bedroom, "22": putting shoes on rack}

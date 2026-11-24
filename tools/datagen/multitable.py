@@ -446,6 +446,9 @@ def _load_policy():
     if not a.policy_config:
         return None
     sys.path.insert(0, str(ROOT / "tools" / "eval"))
+    if json.load(open(a.policy_config)).get("runner") == "roboharness":     # RoboHarness baseline (crossbot/roboharness)
+        from crossbot.roboharness.envs.coffee import CoffeeRoboHarnessRun
+        return CoffeeRoboHarnessRun(a.policy_config)
     import policy_client
     return policy_client.PolicyRun(a.policy_config)
 
