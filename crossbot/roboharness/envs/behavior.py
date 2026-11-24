@@ -163,15 +163,14 @@ class BehaviorEnv(EnvAdapter):
 
     # ------------------------------------------------------------------ bridge
     def execute_joint_trajectory(self, traj):
-        """traj rows are full-joint configurations from the OmniGibson cuRobo generator; executed through the robot's
-        joint controllers via the primitives helper (same path the primitives use)."""
+        """traj rows are full-joint configurations from the OmniGibson cuRobo generator (get_full_js=True); each is
+        converted with robot.q_to_action, the same call the semantic primitives use for motion plans."""
+        import torch as th
         n = 0
         for row in traj:
             q = row[0] if isinstance(row, (list, tuple)) else row
-            a = self.primitives._q_to_action(q) if hasattr(self.primitives, "_q_to_action") else None
-            if a is None:
-                return {"ok": False, "reason": "no joint->action mapping in this OmniGibson version", "steps": n}
-            self.step(a); n += 1
+            a = self.E.robot.q_to_action(th.as_tensor(q, dtype=th.float32))
+            self.step(a.cpu().numpy() if hasattr(a, "cpu") else a); n += 1
         return {"ok": True, "steps": n}
 
     def planning_context(self):

@@ -60,6 +60,15 @@ $PY -m crossbot.roboharness.run_eval --config configs/roboharness/coffee_isaac.y
 tools/roboharness/serve_rlc.sh 8000 &
 conda run -n behavior python -m crossbot.roboharness.run_eval --config configs/roboharness/behavior_six.yaml --split test
 ```
+Evolution protocol: as in the paper, the default evaluation keeps evolution ON and retains validated changes and memory
+across the trials of the SAME task (one harness per task; nothing carries across tasks). The optional `train evolve`
+phase on dev scenes plus `evolved_state: <dir>` and `evolution.enabled: false` gives a frozen-test variant; report
+which one was used.
+
+ACT server for the coffee runs: `~/Dhruv/envs/lerobot/bin/python tools/eval/policy_server.py --config <server.json>
+--port 18790` with `{"name": "act", "device": "cuda", "skills": {"1": {"ckpt": ".../act_s1/checkpoints/last/pretrained_model"},
+..., "4": {...}}}` (act_s1 Spark; act_s2..s4 copied from the laptop queue).
+
 Outputs: `<run_dir>/execution_log.jsonl` (H), `episodes.jsonl`, `results.json` (per-task SR/PS, means, config hash,
 agent and encoder kind), `state/` (evolved cards, parameters, routing-code history, banks).
 
