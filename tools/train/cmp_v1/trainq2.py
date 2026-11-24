@@ -1,10 +1,10 @@
 
-"""Cross-Bot training queue on the DGX Spark, v2 (2026-11-24). No cgroup/systemd memory caps (Dhruv). First fit in jobs.json
+"""Cross-Bot training queue on the DGX Spark, v3 (2026-11-24): ONE training job at a time, in jobs.json order. No cgroup/systemd memory caps (Dhruv). First fit in jobs.json
 order: a job starts when MemAvailable minus its estimate stays >= RESERVE GiB; at most one launch per RAMP_S so the last
 job's memory shows up before the next decision. Jobs started by an earlier runner are adopted by pid (exit code unknown:
 finished = output_dir/checkpoints/last exists). jobs.json is re-read every loop. State status.json, samples mem.log."""
 import json, os, subprocess, time
-Q = os.path.dirname(os.path.abspath(__file__)); RESERVE = 6; RAMP_S = 150
+Q = os.path.dirname(os.path.abspath(__file__)); RESERVE = 6; RAMP_S = 150; MAX_RUNNING = 1   # Dhruv 2026-11-24: train one after another
 def avail(): return int(open("/proc/meminfo").read().split("MemAvailable:")[1].split()[0]) / 1048576
 def alive(pid):
     try:
@@ -27,7 +27,7 @@ while True:
             fin = os.path.exists(os.path.join(outdir(J[n]), "checkpoints", "last")) if n in J else False
             st[n].update(state="done" if fin else "failed", rc=None, ended=now, note="adopted; judged by checkpoints/last"); del adopted[n]
     a = avail()
-    if time.time() - last_launch > RAMP_S:
+    if time.time() - last_launch > RAMP_S and len(procs) + len(adopted) < MAX_RUNNING:
         for j in jobs:
             if j["name"] in st or j.get("hold"): continue
             if a - j["est_gib"] >= RESERVE:
