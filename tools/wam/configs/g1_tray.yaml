@@ -21,7 +21,8 @@ dataset:
   data_mode: clean
   camera_names: ["head_rgb"]
   image_size: [368, 208]
-  image_aug: true
+  image_aug: false   # off: training reads cached DINOv3 features
+  feature_root: /home/digital-twin-admin/Dhruv/wam/feats/g1_tray
   future_frame_offset: null
   indices_config:
     state_indices: [0]

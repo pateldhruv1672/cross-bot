@@ -17,9 +17,34 @@ from omegaconf import OmegaConf
 from torch.utils.data import DataLoader
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lila_data import make_dataset, collate_fn, LILA_ROOT  # noqa: E402
+from lila_data import make_dataset, make_cached_dataset, collate_fn, LILA_ROOT  # noqa: E402
 from models.model_runner import ModelFactory, VLAWrapper  # noqa: E402  (upstream, path set by lila_data)
+from models.vla_model_fm import calc_flow_matching_loss  # noqa: E402
 from train import build_train_config_from_yaml  # noqa: E402
+
+
+class CachedVLAWrapper(VLAWrapper):
+    """Upstream VLAWrapper whose frozen-DINOv3 outputs may come precomputed in the batch (dino_cached /
+    future_cached, raw bf16 bits). Same loss call as upstream VLAWrapper.forward otherwise."""
+    def vision_from_batch(self, batch):
+        if "dino_cached" in batch:
+            f = batch["dino_cached"].to(self.device, non_blocking=True).view(torch.bfloat16)
+            return [f[:, i] for i in range(f.shape[1])]
+        return self.get_vision_features(batch["pixel_values"])
+
+    def forward(self, batch):
+        if "dino_cached" not in batch:
+            return super().forward(batch)
+        feats = self.vision_from_batch(batch)
+        x1 = self.normalize_action(batch["action_sequence"].to(self.device, self.dtype))
+        q = batch["state"].to(self.device, self.dtype)
+        q = self.normalize_state(q.unsqueeze(1) if q.dim() == 2 else q)
+        tc = batch.get("task_cond"); tc = tc.to(self.device, self.dtype) if tc is not None else None
+        fut = batch["future_cached"].to(self.device, non_blocking=True).view(torch.bfloat16) if self.use_future_feat else None
+        return calc_flow_matching_loss(self.action_model, x1=x1, dino_features_list=feats, qpos_history=q, task_cond=tc,
+                                       time_sampler=self.time_sampler, time_mu=self.time_mu, time_sigma=self.time_sigma,
+                                       use_velocity_weighting=self.use_vel_weight, alpha=self.vel_weight_alpha, sigma=self.vel_weight_sigma,
+                                       future_feat_target=fut, use_future_feat=self.use_future_feat, lambda_future_feat=self.lambda_future_feat)
 
 
 def lr_lambda_factory(total, warmup, lr, lr_min):
@@ -52,7 +77,7 @@ def sample_chunk(wrapper, action_model, batch, steps, gen):
     dev, dt_ = wrapper.device, wrapper.dtype
     q = batch["state"].to(dev, dt_)
     q = q.unsqueeze(1) if q.dim() == 2 else q
-    feats = wrapper.get_vision_features(batch["pixel_values"])
+    feats = wrapper.vision_from_batch(batch)
     tc = batch.get("task_cond"); tc = tc.to(dev, dt_) if tc is not None else None
     B, L, D = batch["action_sequence"].shape
     x = torch.randn((B, L, D), device=dev, generator=gen).to(dt_)
@@ -119,8 +144,13 @@ def main():
     torch.backends.cuda.matmul.allow_tf32 = True; torch.backends.cudnn.allow_tf32 = True
 
     max_eps = int(cfg.smoke.max_episodes) if smoke else 0
-    train_ds = make_dataset(cfg, os.path.expanduser(cfg.dataset.dataset_dir), val=False, max_episodes=max_eps)
-    val_ds = make_dataset(cfg, os.path.expanduser(cfg.dataset.val_dir), val=True, max_episodes=max_eps)
+    froot = cfg.dataset.get("feature_root", None)
+    if froot:   # precomputed frozen-DINOv3 features (tools/wam/precompute_dino_features.py)
+        train_ds = make_cached_dataset(cfg, cfg.dataset.dataset_dir, os.path.join(froot, "train"), val=False, max_episodes=max_eps)
+        val_ds = make_cached_dataset(cfg, cfg.dataset.val_dir, os.path.join(froot, "val"), val=True, max_episodes=max_eps)
+    else:
+        train_ds = make_dataset(cfg, os.path.expanduser(cfg.dataset.dataset_dir), val=False, max_episodes=max_eps)
+        val_ds = make_dataset(cfg, os.path.expanduser(cfg.dataset.val_dir), val=True, max_episodes=max_eps)
     bs = int(cfg.smoke.batch_size) if smoke else int(T.batch_size)
     nw = int(cfg.system.num_workers)
     train_dl = DataLoader(train_ds, batch_size=bs, shuffle=True, num_workers=nw, pin_memory=True, collate_fn=collate_fn,
@@ -134,7 +164,7 @@ def main():
     am = ModelFactory.create_action_model(cfg, dino_hidden_size=dino_h, num_dino_layers=len(feat_layers), task_cond_dim=tc_dim, patch_size=patch)
     am.to(dev)   # fp32 master weights; bf16 autocast below
     ff = cfg.model.get("future_feat", {})
-    wrapper = VLAWrapper(vision_encoder=vision, action_model=am, time_sampler=T.time_sampler, feat_layers=feat_layers,
+    wrapper = CachedVLAWrapper(vision_encoder=vision, action_model=am, time_sampler=T.time_sampler, feat_layers=feat_layers,
                          include_cls_register=cfg.model.vision_encoder.include_cls_register, num_register_tokens=n_reg,
                          device=dev, dtype=dtype, norm_stats_path=os.path.expanduser(cfg.dataset.norm_stats_path),
                          train_config=build_train_config_from_yaml(cfg), future_feat_target_layer=ff.get("target_layer", -1) if ff else -1)
@@ -164,7 +194,7 @@ def main():
         d["t"] = time.time(); mf.write(json.dumps(d) + "\n"); mf.flush(); print(json.dumps(d), flush=True)
     log({"event": "start", "run_dir": run_dir, "smoke": smoke, "train_anchors": len(train_ds), "val_anchors": len(val_ds),
          "train_invalid_anchors": getattr(train_ds, "n_invalid_anchors", 0), "steps_per_epoch": steps_per_epoch, "plan_steps": plan,
-         "batch": bs, "trainable_params": n_train, "frozen_vision_params": n_vis, "lila_root": LILA_ROOT, "torch": torch.__version__})
+         "batch": bs, "cached_features": bool(froot), "trainable_params": n_train, "frozen_vision_params": n_vis, "lila_root": LILA_ROOT, "torch": torch.__version__})
 
     def save(tag, extra=None):
         ck = {"model_state_dict": am.state_dict(), "ema_state_dict": {k: v.cpu() for k, v in ema.shadow.items()}, "ema_n": ema.n,

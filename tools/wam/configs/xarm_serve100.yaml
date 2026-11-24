@@ -1,4 +1,4 @@
-# LiLa-WAM on the xArm-7 coffee-serving skills (serve100: 360 train / 40 val episodes, same by-run split as ACT). 15 Hz: chunk 24 steps = 1.6 s, execute 12 (0.8 s), future-feature target 24 steps ahead. Image = [bird_eye|left_wrist|right_wrist] mosaic, 768x144. Epoch budget set after the smoke throughput measurement.
+# LiLa-WAM on the xArm-7 coffee-serving skills (serve100: 360 train / 40 val episodes, same by-run split as ACT). 15 Hz: chunk 24 steps = 1.6 s, execute 12 (0.8 s), future-feature target 24 steps ahead. Image = [bird_eye|left_wrist|right_wrist] mosaic, 768x144. Budget: 10 epochs (8 + 2) = ~830k samples, sized from the measured GB10 throughput with cached DINOv3 features.
 run:
   name: lila_xarm_serve100_v1
   out_root: /home/digital-twin-admin/Dhruv/wam/runs
@@ -21,7 +21,8 @@ dataset:
   data_mode: clean
   camera_names: ["mosaic3"]
   image_size: [768, 144]
-  image_aug: true
+  image_aug: false   # off: training reads cached DINOv3 features (upstream default is also false)
+  feature_root: /home/digital-twin-admin/Dhruv/wam/feats/xarm_serve100
   future_frame_offset: null
   indices_config:
     state_indices: [0]
@@ -57,8 +58,8 @@ training:
   vel_weight_sigma: 0.01
   # Two-stage schedule from the LiLa-WAM README (stage 2 restarts the optimizer at 4e-5); both stages cosine-decayed.
   stages:
-    - {name: stage1, epochs: 24, lr: 2.0e-4, lr_min: 5.0e-5}
-    - {name: stage2, epochs: 6, lr: 4.0e-5, lr_min: 1.0e-5}
+    - {name: stage1, epochs: 8, lr: 2.0e-4, lr_min: 5.0e-5}
+    - {name: stage2, epochs: 2, lr: 4.0e-5, lr_min: 1.0e-5}
 
 eval:
   val_batches: 8
