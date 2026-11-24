@@ -1,6 +1,6 @@
 # Cross-Bot
 
-Cross-embodiment robot agents for the **Cognitive Portability** thesis: can robots with different bodies (xArm-7 with parallel gripper, Unitree G1 with Revo2 hands, Unitree Go2) share object-centric memory and task progress, so that one robot can continue a task another started?
+Cross-embodiment robot agents for the thesis **Predict, Then Coordinate: Decentralized Heterogeneous Robot Teams that Choose Who Does What, and Where to Hand Over**. Robots with different bodies (xArm-7 bimanual station, Unitree G1 with Revo2 hands, Unitree Go2) work concurrently in a shared environment with no central planner; before each coordination decision (claiming a task, using a shared resource, choosing a handover state) a robot predicts its outcome, then commits through a durable claim-and-lease protocol. Research questions, metrics and the 299A/299B split: **[docs/thesis/RESEARCH_QUESTIONS.md](docs/thesis/RESEARCH_QUESTIONS.md)**. The original question (can robots with different bodies share object-centric memory and task progress, so one can continue a task another started?) is kept as RQ3, cognitive portability.
 
 This repository currently contains the first embodiment and the infrastructure under it:
 
