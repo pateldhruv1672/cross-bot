@@ -1,0 +1,512 @@
+{
+ "scenario": "stand",
+ "speed": 0.3,
+ "lower": "gr00t",
+ "preload_m": 0.01,
+ "payload_kg": 2.18,
+ "cups": [
+  {
+   "name": "mug",
+   "mass": 0.61,
+   "spill_angle_deg": 18.0
+  },
+  {
+   "name": "mug",
+   "mass": 0.61,
+   "spill_angle_deg": 18.0
+  },
+  {
+   "name": "espresso_cup",
+   "mass": 0.18,
+   "spill_angle_deg": 23.2
+  },
+  {
+   "name": "espresso_cup",
+   "mass": 0.18,
+   "spill_angle_deg": 23.2
+  }
+ ],
+ "mat": false,
+ "push_n": null,
+ "push_method": "force",
+ "tray": "flat",
+ "tray_spec": {
+  "length_y": 0.448,
+  "depth_x": 0.329,
+  "height": 0.035,
+  "wall": 0.014,
+  "bottom": 0.008,
+  "mass": 0.6,
+  "mu_top": 0.45
+ },
+ "thumb_swing": [
+  0.0,
+  0.525,
+  0.05,
+  0.05,
+  0.05,
+  0.05
+ ],
+ "thumb_lock": [
+  0.6375,
+  0.525,
+  0.05,
+  0.05,
+  0.05,
+  0.05
+ ],
+ "target_source": {
+  "approach": "privileged_sim_state",
+  "grasp": "privileged+offset(0.0, 0.0, 0.0, 0.0)",
+  "carry": "privileged_sim_state",
+  "torso_orientation": "sim_link_state (IMU stand-in)",
+  "view_to_grasp_odometry": null,
+  "place_destination": null,
+  "place_lowering": null,
+  "eval_gate": null
+ },
+ "view_x": 0.0,
+ "cups_visual": "proxy",
+ "place_d": null,
+ "eval_gate": null,
+ "grasp_offsets": [
+  [
+   0.0,
+   0.0,
+   0.0,
+   0.0
+  ],
+  [
+   0.025,
+   0.0,
+   0.0,
+   0.0
+  ],
+  [
+   -0.025,
+   0.0,
+   0.0,
+   0.0
+  ],
+  [
+   0.04,
+   0.0,
+   0.0,
+   0.0
+  ],
+  [
+   -0.04,
+   0.0,
+   0.0,
+   0.0
+  ],
+  [
+   0.0,
+   0.005,
+   0.0,
+   0.0
+  ],
+  [
+   0.0,
+   -0.005,
+   0.0,
+   0.0
+  ],
+  [
+   0.0,
+   0.01,
+   0.0,
+   0.0
+  ],
+  [
+   0.0,
+   0.0,
+   0.0,
+   2.0
+  ],
+  [
+   0.0,
+   0.0,
+   0.0,
+   -2.0
+  ]
+ ],
+ "perceive": "off",
+ "error": null,
+ "sim_s": 23.5,
+ "wall_s": 128.2,
+ "headless": false,
+ "results": [
+  {
+   "variant": "after",
+   "seed": 0,
+   "fell_at_s": null,
+   "arrived_s": null,
+   "phase_reached": "end",
+   "grasp_source": "privileged+offset(0.0, 0.0, 0.0, 0.0)",
+   "offset": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "pre_lift_disp": {
+    "xy_mm": 0.1,
+    "z_mm": -0.0,
+    "yaw_deg": -0.0
+   },
+   "abort": null,
+   "carry_s": 10.06,
+   "distance_m": 0.0,
+   "tray_tilt_max_deg": 17.12,
+   "tray_tilt_p95_deg": 16.55,
+   "tray_acc_h_max": 1.577,
+   "tray_acc_h_p95": 0.117,
+   "cup_slide_max_mm": 5.7,
+   "hand_slip_max_mm": 3.4,
+   "spill_ratio_max": 1.121,
+   "cups_upright": 4,
+   "cups_on_tray": 4,
+   "pelvis_z_min": 0.747,
+   "pelvis_z_mean": 0.747,
+   "tray_z_end": 0.831,
+   "tray_held": true,
+   "success": false,
+   "failure": "spill_risk"
+  },
+  {
+   "variant": "after",
+   "seed": 0,
+   "fell_at_s": null,
+   "arrived_s": null,
+   "phase_reached": "end",
+   "grasp_source": "privileged+offset(0.025, 0.0, 0.0, 0.0)",
+   "offset": [
+    0.025,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "pre_lift_disp": {
+    "xy_mm": 0.5,
+    "z_mm": 0.0,
+    "yaw_deg": -0.09
+   },
+   "abort": null,
+   "carry_s": 10.06,
+   "distance_m": 0.0,
+   "tray_tilt_max_deg": 14.31,
+   "tray_tilt_p95_deg": 14.07,
+   "tray_acc_h_max": 0.757,
+   "tray_acc_h_p95": 0.107,
+   "cup_slide_max_mm": 2.6,
+   "hand_slip_max_mm": 10.0,
+   "spill_ratio_max": 0.904,
+   "cups_upright": 4,
+   "cups_on_tray": 4,
+   "pelvis_z_min": 0.746,
+   "pelvis_z_mean": 0.746,
+   "tray_z_end": 0.834,
+   "tray_held": true,
+   "success": true,
+   "failure": null
+  },
+  {
+   "variant": "after",
+   "seed": 0,
+   "fell_at_s": null,
+   "arrived_s": null,
+   "phase_reached": "end",
+   "grasp_source": "privileged+offset(-0.025, 0.0, 0.0, 0.0)",
+   "offset": [
+    -0.025,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "pre_lift_disp": {
+    "xy_mm": 0.0,
+    "z_mm": 0.0,
+    "yaw_deg": 0.0
+   },
+   "abort": null,
+   "carry_s": 10.06,
+   "distance_m": 0.0,
+   "tray_tilt_max_deg": 9.4,
+   "tray_tilt_p95_deg": 8.11,
+   "tray_acc_h_max": 1.024,
+   "tray_acc_h_p95": 0.094,
+   "cup_slide_max_mm": 0.1,
+   "hand_slip_max_mm": 3.3,
+   "spill_ratio_max": 0.658,
+   "cups_upright": 4,
+   "cups_on_tray": 4,
+   "pelvis_z_min": 0.746,
+   "pelvis_z_mean": 0.746,
+   "tray_z_end": 0.819,
+   "tray_held": true,
+   "success": true,
+   "failure": null
+  },
+  {
+   "variant": "after",
+   "seed": 0,
+   "fell_at_s": null,
+   "arrived_s": null,
+   "phase_reached": "end",
+   "grasp_source": "privileged+offset(0.04, 0.0, 0.0, 0.0)",
+   "offset": [
+    0.04,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "pre_lift_disp": {
+    "xy_mm": 0.8,
+    "z_mm": -0.0,
+    "yaw_deg": -0.62
+   },
+   "abort": null,
+   "carry_s": 10.06,
+   "distance_m": 0.0,
+   "tray_tilt_max_deg": 18.96,
+   "tray_tilt_p95_deg": 18.92,
+   "tray_acc_h_max": 2.052,
+   "tray_acc_h_p95": 0.157,
+   "cup_slide_max_mm": 23.0,
+   "hand_slip_max_mm": 3.0,
+   "spill_ratio_max": 1.084,
+   "cups_upright": 4,
+   "cups_on_tray": 4,
+   "pelvis_z_min": 0.745,
+   "pelvis_z_mean": 0.746,
+   "tray_z_end": 0.837,
+   "tray_held": true,
+   "success": false,
+   "failure": "spill_risk"
+  },
+  {
+   "variant": "after",
+   "seed": 0,
+   "fell_at_s": null,
+   "arrived_s": null,
+   "phase_reached": "end",
+   "grasp_source": "privileged+offset(-0.04, 0.0, 0.0, 0.0)",
+   "offset": [
+    -0.04,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "pre_lift_disp": {
+    "xy_mm": 0.0,
+    "z_mm": -0.0,
+    "yaw_deg": 0.0
+   },
+   "abort": null,
+   "carry_s": 10.02,
+   "distance_m": 0.0,
+   "tray_tilt_max_deg": 180.0,
+   "tray_tilt_p95_deg": 180.0,
+   "tray_acc_h_max": 8.312,
+   "tray_acc_h_p95": 4.196,
+   "cup_slide_max_mm": 639.8,
+   "hand_slip_max_mm": 745.3,
+   "spill_ratio_max": 9.443,
+   "cups_upright": 0,
+   "cups_on_tray": 1,
+   "pelvis_z_min": 0.745,
+   "pelvis_z_mean": 0.746,
+   "tray_z_end": 0.043,
+   "tray_held": false,
+   "success": false,
+   "failure": "tray_lost,cup_tipped,cup_off_tray,spill_risk"
+  },
+  {
+   "variant": "after",
+   "seed": 0,
+   "fell_at_s": null,
+   "arrived_s": null,
+   "phase_reached": "end",
+   "grasp_source": "privileged+offset(0.0, 0.005, 0.0, 0.0)",
+   "offset": [
+    0.0,
+    0.005,
+    0.0,
+    0.0
+   ],
+   "pre_lift_disp": {
+    "xy_mm": 0.3,
+    "z_mm": -0.0,
+    "yaw_deg": -0.12
+   },
+   "abort": null,
+   "carry_s": 10.06,
+   "distance_m": 0.0,
+   "tray_tilt_max_deg": 8.68,
+   "tray_tilt_p95_deg": 8.58,
+   "tray_acc_h_max": 0.897,
+   "tray_acc_h_p95": 0.165,
+   "cup_slide_max_mm": 0.9,
+   "hand_slip_max_mm": 3.4,
+   "spill_ratio_max": 0.681,
+   "cups_upright": 4,
+   "cups_on_tray": 4,
+   "pelvis_z_min": 0.746,
+   "pelvis_z_mean": 0.746,
+   "tray_z_end": 0.827,
+   "tray_held": true,
+   "success": true,
+   "failure": null
+  },
+  {
+   "variant": "after",
+   "seed": 0,
+   "fell_at_s": null,
+   "arrived_s": null,
+   "phase_reached": "end",
+   "grasp_source": "privileged+offset(0.0, -0.005, 0.0, 0.0)",
+   "offset": [
+    0.0,
+    -0.005,
+    0.0,
+    0.0
+   ],
+   "pre_lift_disp": {
+    "xy_mm": 0.7,
+    "z_mm": -0.0,
+    "yaw_deg": 0.27
+   },
+   "abort": null,
+   "carry_s": 10.06,
+   "distance_m": 0.0,
+   "tray_tilt_max_deg": 8.61,
+   "tray_tilt_p95_deg": 8.56,
+   "tray_acc_h_max": 0.898,
+   "tray_acc_h_p95": 0.176,
+   "cup_slide_max_mm": 0.6,
+   "hand_slip_max_mm": 3.9,
+   "spill_ratio_max": 0.669,
+   "cups_upright": 4,
+   "cups_on_tray": 4,
+   "pelvis_z_min": 0.746,
+   "pelvis_z_mean": 0.746,
+   "tray_z_end": 0.828,
+   "tray_held": true,
+   "success": true,
+   "failure": null
+  },
+  {
+   "variant": "after",
+   "seed": 0,
+   "fell_at_s": null,
+   "arrived_s": null,
+   "phase_reached": "end",
+   "grasp_source": "privileged+offset(0.0, 0.01, 0.0, 0.0)",
+   "offset": [
+    0.0,
+    0.01,
+    0.0,
+    0.0
+   ],
+   "pre_lift_disp": {
+    "xy_mm": 1.5,
+    "z_mm": -0.0,
+    "yaw_deg": -0.53
+   },
+   "abort": null,
+   "carry_s": 10.02,
+   "distance_m": 0.0,
+   "tray_tilt_max_deg": 8.71,
+   "tray_tilt_p95_deg": 8.51,
+   "tray_acc_h_max": 0.948,
+   "tray_acc_h_p95": 0.207,
+   "cup_slide_max_mm": 0.4,
+   "hand_slip_max_mm": 2.1,
+   "spill_ratio_max": 0.567,
+   "cups_upright": 4,
+   "cups_on_tray": 4,
+   "pelvis_z_min": 0.745,
+   "pelvis_z_mean": 0.746,
+   "tray_z_end": 0.828,
+   "tray_held": true,
+   "success": true,
+   "failure": null
+  },
+  {
+   "variant": "after",
+   "seed": 0,
+   "fell_at_s": null,
+   "arrived_s": null,
+   "phase_reached": "end",
+   "grasp_source": "privileged+offset(0.0, 0.0, 0.0, 2.0)",
+   "offset": [
+    0.0,
+    0.0,
+    0.0,
+    2.0
+   ],
+   "pre_lift_disp": {
+    "xy_mm": 0.2,
+    "z_mm": 0.0,
+    "yaw_deg": -0.23
+   },
+   "abort": null,
+   "carry_s": 10.06,
+   "distance_m": 0.0,
+   "tray_tilt_max_deg": 14.97,
+   "tray_tilt_p95_deg": 14.95,
+   "tray_acc_h_max": 1.07,
+   "tray_acc_h_p95": 0.221,
+   "cup_slide_max_mm": 2.5,
+   "hand_slip_max_mm": 8.9,
+   "spill_ratio_max": 0.869,
+   "cups_upright": 4,
+   "cups_on_tray": 4,
+   "pelvis_z_min": 0.746,
+   "pelvis_z_mean": 0.746,
+   "tray_z_end": 0.831,
+   "tray_held": true,
+   "success": true,
+   "failure": null
+  },
+  {
+   "variant": "after",
+   "seed": 0,
+   "fell_at_s": null,
+   "arrived_s": null,
+   "phase_reached": "end",
+   "grasp_source": "privileged+offset(0.0, 0.0, 0.0, -2.0)",
+   "offset": [
+    0.0,
+    0.0,
+    0.0,
+    -2.0
+   ],
+   "pre_lift_disp": {
+    "xy_mm": 0.1,
+    "z_mm": -0.0,
+    "yaw_deg": -0.06
+   },
+   "abort": null,
+   "carry_s": 10.06,
+   "distance_m": 0.0,
+   "tray_tilt_max_deg": 9.15,
+   "tray_tilt_p95_deg": 8.93,
+   "tray_acc_h_max": 0.634,
+   "tray_acc_h_p95": 0.177,
+   "cup_slide_max_mm": 0.2,
+   "hand_slip_max_mm": 2.4,
+   "spill_ratio_max": 0.851,
+   "cups_upright": 4,
+   "cups_on_tray": 4,
+   "pelvis_z_min": 0.746,
+   "pelvis_z_mean": 0.746,
+   "tray_z_end": 0.827,
+   "tray_held": true,
+   "success": true,
+   "failure": null
+  }
+ ],
+ "success_after": "7/10"
+}

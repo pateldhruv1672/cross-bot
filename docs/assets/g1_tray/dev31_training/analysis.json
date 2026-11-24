@@ -1,0 +1,26 @@
+{
+ "runs": {
+  "train_diag31a": "seeds 15-24, dev29 settings (joint insertion) + grasp logging, --no-grasp-check",
+  "train_fix31b": "seeds 0-2,15-24, staged insertion + grasp check (envelope v1)",
+  "train_fix31c": "+ branch check on grasp only (place plan wrongly staged)",
+  "train_fix31d": "+ branch check on pre/grasp/path, place unstaged",
+  "train_fix31e": "+ staged pre options per arm (final, = dev31 code)"
+ },
+ "diagnosis": {
+  "hypothesis_tested": "'fingers on the end edge' (dev30)",
+  "result": "refuted in its literal form: the first contact is the distal finger links on the FLOOR UNDERSIDE (tray_floor box), not the end wall, made while the wrist is still 35-40 mm outboard of its target",
+  "evidence_contact_timing": "train_diag31a per-link PhysX contacts: bad seeds 15,16,18,21,24 left first contact t=1.08-1.10 s into 'in' (left_middle_distal / left_index_distal) at wrist y 307.5-309.3 mm, z -8.6..-11.1 mm; good seeds 17,19,22,23 first contact t=1.18-1.38 s at y 278-290, z -14.4..-14.9 (index distal, under the floor near the target)",
+  "evidence_geometry": "FK of logged arm joints + hand collision points (2.5 mm) vs tray boxes: bad seeds reach the floor underside (signed distance <= 0.9 mm) at t 1.1 s, wrist y 307 mm; good seeds at t 1.4 s, wrist y 276 mm",
+  "mechanism": "joint-space interpolation pre -> grasp couples rise and inward motion per IK branch; on one branch the hand rises before moving in, the fingertips press the floor underside with the preload and friction-lock the hand ~20 mm outboard (end y 288 vs 268)",
+  "root_cause": "IK branch chosen at plan time: joint mode bad = left shoulder yaw 0.16 rad / wrist roll -1.56 (good 0.55 / -1.02); staged mode bad branch = yaw 1.16-1.19 / roll +0.30..+0.35 with 2.3 deg waist roll leaving the left pre 15 mm high",
+  "left_pre_reachability": "left pre (20 mm out, 35 mm down) unreachable by 3-16 mm depending on stance (offline scan); staged options 20/18 then 15/15 mm reachable on all training seeds (IK <= 0.1 mm)"
+ },
+ "fix": "staged insertion (in at the low height, then straight up; dense IK chain) + low-shoulder-yaw IK branch on pre, grasp and every path point (|yaw| <= 0.8 rad, reach <= 2 mm) + per-arm pre options; place plan unchanged",
+ "grasp_check": "always on; envelope v2 from staged training good grasps (seeds 2,15,16,17,19,21,22,24), margin 5 mm, contact >= 1 N; refused = thumbs open, safe hold, never lifted",
+ "training_results_frozen_evaluator": {
+  "train_fix31e": "grasp check 12/12 pass (seed 20 refused: tray launched during the initial settle, a setup transient before any robot motion, cause not identified); release 9/13, full 5/13; spill <1 on 12/12 grasped; R5 fails 19 (45.5 mm), 21 (21.5), 23 (22.1), 24 (32.4); release fails 0 (hands under tray after squat), 1 (unload IK 2.20 mm), 18 (squat drift 10.1 mm)",
+  "train_diag31a_baseline": "grasp clusters 5 bad / 4 good / 1 setup; spill >1 on all 5 bad"
+ },
+ "placement_decomposition_train31e": "x residual = no-sway landing +7.4 mm (FK-held bias, median) + lowering-induced pelvis sway +6.2 mm (median) + ~1.9 mm; seeds 19/24 exceed the 25 mm arm shift after a 40 mm stop overshoot. Not addressed in this package.",
+ "heldout_inspection_note": "dev30 traces of seeds 3-7 were inspected for the diagnosis (contact timing, cluster positions); no envelope, threshold or option value was derived from them"
+}

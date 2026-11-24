@@ -1,0 +1,467 @@
+{
+ "scenario": "place",
+ "speed": 0.15,
+ "lower": "gr00t",
+ "preload_m": 0.01,
+ "payload_kg": 2.18,
+ "cups": [
+  {
+   "name": "mug",
+   "mass": 0.61,
+   "spill_angle_deg": 18.0
+  },
+  {
+   "name": "mug",
+   "mass": 0.61,
+   "spill_angle_deg": 18.0
+  },
+  {
+   "name": "espresso_cup",
+   "mass": 0.18,
+   "spill_angle_deg": 23.2
+  },
+  {
+   "name": "espresso_cup",
+   "mass": 0.18,
+   "spill_angle_deg": 23.2
+  }
+ ],
+ "mat": false,
+ "push_n": null,
+ "push_method": "force",
+ "tray": "flat",
+ "tray_spec": {
+  "length_y": 0.448,
+  "depth_x": 0.329,
+  "height": 0.035,
+  "wall": 0.014,
+  "bottom": 0.008,
+  "mass": 0.6,
+  "mu_top": 0.45
+ },
+ "thumb_swing": [
+  0.0,
+  0.525,
+  0.05,
+  0.05,
+  0.05,
+  0.05
+ ],
+ "thumb_lock": [
+  0.6375,
+  0.525,
+  0.05,
+  0.05,
+  0.05,
+  0.05
+ ],
+ "target_source": {
+  "approach": "privileged_sim_state",
+  "grasp": "privileged",
+  "carry": "privileged_sim_state",
+  "torso_orientation": "sim_link_state (IMU stand-in)",
+  "view_to_grasp_odometry": null,
+  "place_destination": "authored evaluation fixture (privileged)",
+  "place_lowering": "hand FK of the held tray + privileged destination height",
+  "eval_gate": null
+ },
+ "view_x": 0.0,
+ "cups_visual": "mesh",
+ "cup_asset_content_sha256": {
+  "mug_red": "b82371ce5c879c0b28ca95579606c43397c89d8508f6ff0ecd37970a3ae9ad38",
+  "mug_white": "ac0e2f75ab8dad0ad705229032dbda92fcbeea1550858ce83c6cd1f362dbf425"
+ },
+ "payload": {
+  "split": "support",
+  "com_source": "layout",
+  "com_m": [
+   0.0,
+   0.0394,
+   0.0347
+  ],
+  "note": "layout CoM uses the authored cup layout/specs (privileged)"
+ },
+ "place_d": 0.5,
+ "eval_gate": null,
+ "grasp_offsets": null,
+ "perceive": "off",
+ "error": null,
+ "sim_s": 29.1,
+ "wall_s": 68.8,
+ "headless": false,
+ "results": [
+  {
+   "variant": "after",
+   "seed": 0,
+   "fell_at_s": null,
+   "arrived_s": 4.0,
+   "phase_reached": "placed_done",
+   "grasp_source": "privileged",
+   "offset": null,
+   "pre_lift_disp": {
+    "xy_mm": 0.4,
+    "z_mm": -0.0,
+    "yaw_deg": -0.11
+   },
+   "abort": null,
+   "payload_model": {
+    "split": "support",
+    "com_source": "layout"
+   },
+   "lift_trim": {
+    "measured_clearance_mm": 9.5,
+    "target_mm": 35.0,
+    "raise_mm": 25.5,
+    "source": "privileged sim tray height"
+   },
+   "contact_view": {
+    "ok": true,
+    "hand_bodies": [
+     19,
+     19
+    ],
+    "error": null
+   },
+   "trace_key": "after_s0_k0",
+   "place": {
+    "done": false,
+    "release_log": [
+     {
+      "cand": [
+       0.0,
+       -0.035
+      ],
+      "ok": false,
+      "why": {
+       "left": "hand point 1 at y 225 mm, z -17 mm is under/inside the tray",
+       "right": "hand point 1 at y -242 mm, z -25 mm is under/inside the tray"
+      },
+      "t": 25.04
+     },
+     {
+      "cand": [
+       0.04,
+       -0.02
+      ],
+      "ok": false,
+      "why": {
+       "left": "hand point 2 at y 230 mm, z -14 mm is under/inside the tray",
+       "right": "contact 3.79 N > 0.5 N"
+      },
+      "t": 27.04
+     }
+    ],
+    "retreat_blocked": "no reachable retreat pose clears the hands",
+    "retreat_stopped": null,
+    "lift_trim": {
+     "measured_clearance_mm": 9.5,
+     "target_mm": 35.0,
+     "raise_mm": 25.5,
+     "source": "privileged sim tray height"
+    },
+    "final_phase": "retreat_blocked",
+    "arrive_err": {
+     "dx_mm": -29.4,
+     "dy_mm": -10.5,
+     "yaw_deg": 0.07,
+     "settle_shift_mm": 29.1,
+     "basis": "predicted settled tray (measured + carry filter lag)"
+    },
+    "place_shift_mm": [
+     1.8,
+     -15.9,
+     -0.0
+    ],
+    "place_remaining_mm": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "drop_mm": 35.9,
+    "held_fk_vs_priv_mm": 8.4,
+    "tray_vs_dest_mm": [
+     8.5,
+     7.2,
+     1.9
+    ],
+    "tray_vs_dest_yaw_deg": 1.4,
+    "tray_bottom_above_stand_mm": 1.9,
+    "tray_tilt_deg": 1.15,
+    "tray_speed_mps": 0.0041,
+    "wrist_in_tray_m": {
+     "left": [
+      -0.152,
+      0.299,
+      -0.05
+     ],
+     "right": [
+      -0.15,
+      -0.312,
+      -0.023
+     ]
+    },
+    "cups_upright": 4,
+    "cups_on_tray": 4,
+    "robot_fell": false,
+    "success": false,
+    "criteria": "done, no fall, tray bottom within 6 mm of the stand top, tilt < 3 deg, speed < 2 cm/s, all cups upright and on the tray, tray within 40 mm of the destination centre in x/y, both wrists below the floor or outboard"
+   },
+   "carry_s": 3.98,
+   "distance_m": 0.52,
+   "tray_tilt_max_deg": 4.27,
+   "tray_tilt_p95_deg": 3.81,
+   "tray_tilt_median_deg": 2.27,
+   "tray_acc_h_max": 2.163,
+   "tray_acc_h_p95": 2.039,
+   "cup_slide_max_mm": 0.2,
+   "hand_slip_max_mm": 10.4,
+   "spill_ratio_max": 0.959,
+   "cups_upright": 4,
+   "cups_on_tray": 4,
+   "pelvis_z_min": 0.732,
+   "pelvis_z_mean": 0.739,
+   "tray_z_end": 0.812,
+   "tray_held": true,
+   "success": false,
+   "failure": "place_failed"
+  },
+  {
+   "variant": "after",
+   "seed": 1,
+   "fell_at_s": null,
+   "arrived_s": 3.68,
+   "phase_reached": "placed_done",
+   "grasp_source": "privileged",
+   "offset": null,
+   "pre_lift_disp": {
+    "xy_mm": 0.4,
+    "z_mm": -0.0,
+    "yaw_deg": 0.17
+   },
+   "abort": null,
+   "payload_model": {
+    "split": "support",
+    "com_source": "layout"
+   },
+   "lift_trim": {
+    "measured_clearance_mm": 11.7,
+    "target_mm": 35.0,
+    "raise_mm": 23.3,
+    "source": "privileged sim tray height"
+   },
+   "contact_view": {
+    "ok": true,
+    "hand_bodies": [
+     19,
+     19
+    ],
+    "error": null
+   },
+   "trace_key": "after_s1_k1",
+   "place": {
+    "done": false,
+    "release_log": [],
+    "retreat_blocked": "no reachable retreat pose clears the hands",
+    "retreat_stopped": null,
+    "lift_trim": {
+     "measured_clearance_mm": 11.7,
+     "target_mm": 35.0,
+     "raise_mm": 23.3,
+     "source": "privileged sim tray height"
+    },
+    "final_phase": "retreat_blocked",
+    "arrive_err": {
+     "dx_mm": 8.3,
+     "dy_mm": 8.5,
+     "yaw_deg": 2.38,
+     "settle_shift_mm": 30.7,
+     "basis": "predicted settled tray (measured + carry filter lag)"
+    },
+    "place_shift_mm": [
+     1.1,
+     25.0,
+     0.6
+    ],
+    "place_remaining_mm": [
+     0.1,
+     2.6,
+     0.1
+    ],
+    "drop_mm": 36.1,
+    "held_fk_vs_priv_mm": 10.2,
+    "tray_vs_dest_mm": [
+     14.5,
+     -1.0,
+     -0.0
+    ],
+    "tray_vs_dest_yaw_deg": -0.79,
+    "tray_bottom_above_stand_mm": -0.0,
+    "tray_tilt_deg": 0.0,
+    "tray_speed_mps": 0.0,
+    "wrist_in_tray_m": {
+     "left": [
+      -0.149,
+      0.28,
+      -0.023
+     ],
+     "right": [
+      -0.156,
+      -0.258,
+      -0.031
+     ]
+    },
+    "cups_upright": 4,
+    "cups_on_tray": 4,
+    "robot_fell": false,
+    "success": false,
+    "criteria": "done, no fall, tray bottom within 6 mm of the stand top, tilt < 3 deg, speed < 2 cm/s, all cups upright and on the tray, tray within 40 mm of the destination centre in x/y, both wrists below the floor or outboard"
+   },
+   "carry_s": 3.66,
+   "distance_m": 0.49,
+   "tray_tilt_max_deg": 4.58,
+   "tray_tilt_p95_deg": 4.35,
+   "tray_tilt_median_deg": 2.9,
+   "tray_acc_h_max": 2.129,
+   "tray_acc_h_p95": 1.969,
+   "cup_slide_max_mm": 0.1,
+   "hand_slip_max_mm": 9.4,
+   "spill_ratio_max": 0.883,
+   "cups_upright": 4,
+   "cups_on_tray": 4,
+   "pelvis_z_min": 0.731,
+   "pelvis_z_mean": 0.739,
+   "tray_z_end": 0.81,
+   "tray_held": true,
+   "success": false,
+   "failure": "place_failed"
+  },
+  {
+   "variant": "after",
+   "seed": 2,
+   "fell_at_s": null,
+   "arrived_s": 3.64,
+   "phase_reached": "placed_done",
+   "grasp_source": "privileged",
+   "offset": null,
+   "pre_lift_disp": {
+    "xy_mm": 0.3,
+    "z_mm": -0.0,
+    "yaw_deg": 0.04
+   },
+   "abort": null,
+   "payload_model": {
+    "split": "support",
+    "com_source": "layout"
+   },
+   "lift_trim": {
+    "measured_clearance_mm": 15.1,
+    "target_mm": 35.0,
+    "raise_mm": 19.9,
+    "source": "privileged sim tray height"
+   },
+   "contact_view": {
+    "ok": true,
+    "hand_bodies": [
+     19,
+     19
+    ],
+    "error": null
+   },
+   "trace_key": "after_s2_k2",
+   "place": {
+    "done": false,
+    "release_log": [
+     {
+      "cand": [
+       0.0,
+       -0.035
+      ],
+      "ok": false,
+      "why": {
+       "left": "hand point 1 at y 237 mm, z -25 mm is under/inside the tray",
+       "right": "hand point 3 at y -153 mm, z -27 mm is under/inside the tray"
+      },
+      "t": 24.62
+     }
+    ],
+    "retreat_blocked": "no reachable retreat pose clears the hands",
+    "retreat_stopped": null,
+    "lift_trim": {
+     "measured_clearance_mm": 15.1,
+     "target_mm": 35.0,
+     "raise_mm": 19.9,
+     "source": "privileged sim tray height"
+    },
+    "final_phase": "retreat_blocked",
+    "arrive_err": {
+     "dx_mm": 9.9,
+     "dy_mm": -10.2,
+     "yaw_deg": 2.08,
+     "settle_shift_mm": 33.4,
+     "basis": "predicted settled tray (measured + carry filter lag)"
+    },
+    "place_shift_mm": [
+     -8.4,
+     -9.6,
+     -1.1
+    ],
+    "place_remaining_mm": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "drop_mm": 35.0,
+    "held_fk_vs_priv_mm": 13.3,
+    "tray_vs_dest_mm": [
+     24.5,
+     -6.9,
+     -0.0
+    ],
+    "tray_vs_dest_yaw_deg": 1.03,
+    "tray_bottom_above_stand_mm": -0.0,
+    "tray_tilt_deg": 0.0,
+    "tray_speed_mps": 0.0,
+    "wrist_in_tray_m": {
+     "left": [
+      -0.154,
+      0.273,
+      -0.047
+     ],
+     "right": [
+      -0.164,
+      -0.263,
+      -0.064
+     ]
+    },
+    "cups_upright": 4,
+    "cups_on_tray": 4,
+    "robot_fell": false,
+    "success": false,
+    "criteria": "done, no fall, tray bottom within 6 mm of the stand top, tilt < 3 deg, speed < 2 cm/s, all cups upright and on the tray, tray within 40 mm of the destination centre in x/y, both wrists below the floor or outboard"
+   },
+   "carry_s": 3.62,
+   "distance_m": 0.48,
+   "tray_tilt_max_deg": 5.76,
+   "tray_tilt_p95_deg": 5.27,
+   "tray_tilt_median_deg": 3.75,
+   "tray_acc_h_max": 2.014,
+   "tray_acc_h_p95": 1.85,
+   "cup_slide_max_mm": 0.1,
+   "hand_slip_max_mm": 10.1,
+   "spill_ratio_max": 0.912,
+   "cups_upright": 4,
+   "cups_on_tray": 4,
+   "pelvis_z_min": 0.731,
+   "pelvis_z_mean": 0.738,
+   "tray_z_end": 0.808,
+   "tray_held": true,
+   "success": false,
+   "failure": "place_failed"
+  }
+ ],
+ "success_after": "0/3",
+ "episode": {
+  "dir": "runs/g1_tray/corrected_place_dev24/episodes/g1_tray_place_after_s0",
+  "frames": 291
+ }
+}

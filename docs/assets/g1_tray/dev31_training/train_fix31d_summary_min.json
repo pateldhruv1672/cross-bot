@@ -1,0 +1,653 @@
+[
+ {
+  "seed": 0,
+  "spill_ratio_max": null,
+  "tray_tilt_median_deg": null,
+  "failure": "never reached carry (phase grasp_refused)",
+  "place": {
+   "grasp_check": {
+    "t": 11.3,
+    "ok": false,
+    "reasons": [
+     "left wrist x -161.3 mm outside [-157.4, -144.4]",
+     "left wrist y 281.5 mm outside [264.6, 275.6]",
+     "left wrist z -9.1 mm outside [-20.3, -9.9]",
+     "right wrist x -156.2 mm outside [-155.8, -144.6]",
+     "right wrist y -261.7 mm outside [-273.5, -262.5]"
+    ],
+    "wrist_in_tray_mm": {
+     "left": [
+      -161.3,
+      281.5,
+      -9.1
+     ],
+     "right": [
+      -156.2,
+      -261.7,
+      -18.9
+     ]
+    },
+    "contact_N": {
+     "left": 3.54,
+     "right": 13.49
+    }
+   },
+   "grasp_refused": true,
+   "grasp_branch": {
+    "left": 1.173,
+    "right": -0.076
+   },
+   "plan_branch_fallback": [
+    "left"
+   ],
+   "in_path_err_mm": {
+    "left": 0.2,
+    "right": 0.07
+   },
+   "tray_vs_dest_mm": null,
+   "retreat_blocked": null,
+   "retreat_done": null
+  }
+ },
+ {
+  "seed": 1,
+  "spill_ratio_max": null,
+  "tray_tilt_median_deg": null,
+  "failure": "never reached carry (phase grasp_refused)",
+  "place": {
+   "grasp_check": {
+    "t": 11.3,
+    "ok": false,
+    "reasons": [
+     "left wrist x -161.5 mm outside [-157.4, -144.4]",
+     "left wrist y 280.7 mm outside [264.6, 275.6]",
+     "left wrist z -9.2 mm outside [-20.3, -9.9]",
+     "right wrist y -262.1 mm outside [-273.5, -262.5]"
+    ],
+    "wrist_in_tray_mm": {
+     "left": [
+      -161.5,
+      280.7,
+      -9.2
+     ],
+     "right": [
+      -155.3,
+      -262.1,
+      -18.8
+     ]
+    },
+    "contact_N": {
+     "left": 4.1,
+     "right": 13.75
+    }
+   },
+   "grasp_refused": true,
+   "grasp_branch": {
+    "left": 1.182,
+    "right": -0.52
+   },
+   "plan_branch_fallback": [
+    "left"
+   ],
+   "in_path_err_mm": {
+    "left": 3.33,
+    "right": 0.08
+   },
+   "tray_vs_dest_mm": null,
+   "retreat_blocked": null,
+   "retreat_done": null
+  }
+ },
+ {
+  "seed": 2,
+  "spill_ratio_max": 0.912,
+  "tray_tilt_median_deg": 2.42,
+  "failure": null,
+  "place": {
+   "grasp_check": {
+    "t": 11.24,
+    "ok": true,
+    "reasons": [],
+    "wrist_in_tray_mm": {
+     "left": [
+      -151.0,
+      270.0,
+      -15.0
+     ],
+     "right": [
+      -150.4,
+      -268.5,
+      -16.3
+     ]
+    },
+    "contact_N": {
+     "left": 6.8,
+     "right": 7.28
+    }
+   },
+   "grasp_refused": false,
+   "grasp_branch": {
+    "left": 0.108,
+    "right": -0.076
+   },
+   "plan_branch_fallback": null,
+   "in_path_err_mm": {
+    "left": 0.1,
+    "right": 0.07
+   },
+   "tray_vs_dest_mm": [
+    11.7,
+    -17.2,
+    0.0
+   ],
+   "retreat_blocked": null,
+   "retreat_done": {
+    "t": 34.8,
+    "along_mm": 300.0,
+    "lateral_mm": 14.3
+   }
+  }
+ },
+ {
+  "seed": 15,
+  "spill_ratio_max": 0.945,
+  "tray_tilt_median_deg": 2.32,
+  "failure": null,
+  "place": {
+   "grasp_check": {
+    "t": 11.34,
+    "ok": true,
+    "reasons": [],
+    "wrist_in_tray_mm": {
+     "left": [
+      -151.9,
+      269.7,
+      -14.5
+     ],
+     "right": [
+      -151.3,
+      -268.8,
+      -16.9
+     ]
+    },
+    "contact_N": {
+     "left": 7.52,
+     "right": 7.4
+    }
+   },
+   "grasp_refused": false,
+   "grasp_branch": {
+    "left": 0.212,
+    "right": -0.074
+   },
+   "plan_branch_fallback": null,
+   "in_path_err_mm": {
+    "left": 0.09,
+    "right": 0.08
+   },
+   "tray_vs_dest_mm": [
+    9.6,
+    -0.5,
+    0.0
+   ],
+   "retreat_blocked": null,
+   "retreat_done": {
+    "t": 35.08,
+    "along_mm": 300.2,
+    "lateral_mm": 5.8
+   }
+  }
+ },
+ {
+  "seed": 16,
+  "spill_ratio_max": 0.905,
+  "tray_tilt_median_deg": 2.31,
+  "failure": null,
+  "place": {
+   "grasp_check": {
+    "t": 11.24,
+    "ok": true,
+    "reasons": [],
+    "wrist_in_tray_mm": {
+     "left": [
+      -150.7,
+      270.0,
+      -15.0
+     ],
+     "right": [
+      -150.4,
+      -268.5,
+      -16.4
+     ]
+    },
+    "contact_N": {
+     "left": 6.99,
+     "right": 7.15
+    }
+   },
+   "grasp_refused": false,
+   "grasp_branch": {
+    "left": 0.111,
+    "right": -0.074
+   },
+   "plan_branch_fallback": null,
+   "in_path_err_mm": {
+    "left": 0.09,
+    "right": 0.08
+   },
+   "tray_vs_dest_mm": [
+    19.7,
+    -8.3,
+    0.0
+   ],
+   "retreat_blocked": null,
+   "retreat_done": {
+    "t": 36.98,
+    "along_mm": 300.9,
+    "lateral_mm": 9.4
+   }
+  }
+ },
+ {
+  "seed": 17,
+  "spill_ratio_max": 0.927,
+  "tray_tilt_median_deg": 2.3,
+  "failure": null,
+  "place": {
+   "grasp_check": {
+    "t": 11.34,
+    "ok": true,
+    "reasons": [],
+    "wrist_in_tray_mm": {
+     "left": [
+      -151.3,
+      269.9,
+      -14.6
+     ],
+     "right": [
+      -151.0,
+      -268.6,
+      -16.7
+     ]
+    },
+    "contact_N": {
+     "left": 6.61,
+     "right": 6.7
+    }
+   },
+   "grasp_refused": false,
+   "grasp_branch": {
+    "left": 0.212,
+    "right": -0.075
+   },
+   "plan_branch_fallback": null,
+   "in_path_err_mm": {
+    "left": 0.1,
+    "right": 0.07
+   },
+   "tray_vs_dest_mm": [
+    18.3,
+    0.9,
+    -0.0
+   ],
+   "retreat_blocked": null,
+   "retreat_done": {
+    "t": 36.58,
+    "along_mm": 300.3,
+    "lateral_mm": 19.7
+   }
+  }
+ },
+ {
+  "seed": 18,
+  "spill_ratio_max": null,
+  "tray_tilt_median_deg": null,
+  "failure": "never reached carry (phase grasp_refused)",
+  "place": {
+   "grasp_check": {
+    "t": 11.3,
+    "ok": false,
+    "reasons": [
+     "left wrist x -160.4 mm outside [-157.4, -144.4]",
+     "left wrist y 280.0 mm outside [264.6, 275.6]",
+     "left wrist z -9.4 mm outside [-20.3, -9.9]",
+     "right wrist x -158.0 mm outside [-155.8, -144.6]",
+     "right wrist y -262.4 mm outside [-273.5, -262.5]"
+    ],
+    "wrist_in_tray_mm": {
+     "left": [
+      -160.4,
+      280.0,
+      -9.4
+     ],
+     "right": [
+      -158.0,
+      -262.4,
+      -18.6
+     ]
+    },
+    "contact_N": {
+     "left": 3.71,
+     "right": 12.08
+    }
+   },
+   "grasp_refused": true,
+   "grasp_branch": {
+    "left": 1.159,
+    "right": -0.075
+   },
+   "plan_branch_fallback": [
+    "left"
+   ],
+   "in_path_err_mm": {
+    "left": 0.12,
+    "right": 0.07
+   },
+   "tray_vs_dest_mm": null,
+   "retreat_blocked": null,
+   "retreat_done": null
+  }
+ },
+ {
+  "seed": 19,
+  "spill_ratio_max": 0.924,
+  "tray_tilt_median_deg": 2.71,
+  "failure": null,
+  "place": {
+   "grasp_check": {
+    "t": 11.26,
+    "ok": true,
+    "reasons": [],
+    "wrist_in_tray_mm": {
+     "left": [
+      -150.4,
+      269.7,
+      -14.9
+     ],
+     "right": [
+      -149.9,
+      -268.8,
+      -16.4
+     ]
+    },
+    "contact_N": {
+     "left": 6.88,
+     "right": 6.85
+    }
+   },
+   "grasp_refused": false,
+   "grasp_branch": {
+    "left": 0.111,
+    "right": -0.076
+   },
+   "plan_branch_fallback": null,
+   "in_path_err_mm": {
+    "left": 0.09,
+    "right": 0.08
+   },
+   "tray_vs_dest_mm": [
+    12.7,
+    -1.1,
+    -0.0
+   ],
+   "retreat_blocked": null,
+   "retreat_done": {
+    "t": 36.4,
+    "along_mm": 300.6,
+    "lateral_mm": 18.7
+   }
+  }
+ },
+ {
+  "seed": 20,
+  "spill_ratio_max": null,
+  "tray_tilt_median_deg": null,
+  "failure": "never reached carry (phase grasp_refused)",
+  "place": {
+   "grasp_check": {
+    "t": 20.62,
+    "ok": false,
+    "reasons": [
+     "left wrist x -254.5 mm outside [-157.4, -144.4]",
+     "left wrist y 349.3 mm outside [264.6, 275.6]",
+     "left wrist z -2.9 mm outside [-20.3, -9.9]",
+     "right wrist x -234.1 mm outside [-155.8, -144.6]",
+     "right wrist y -180.4 mm outside [-273.5, -262.5]",
+     "right wrist z -33.9 mm outside [-21.6, -11.1]",
+     "right contact 0.00 N < 1.0 N"
+    ],
+    "wrist_in_tray_mm": {
+     "left": [
+      -254.5,
+      349.3,
+      -2.9
+     ],
+     "right": [
+      -234.1,
+      -180.4,
+      -33.9
+     ]
+    },
+    "contact_N": {
+     "left": 2.96,
+     "right": 0.0
+    }
+   },
+   "grasp_refused": true,
+   "grasp_branch": {
+    "left": 1.406,
+    "right": -1.452
+   },
+   "plan_branch_fallback": [
+    "left",
+    "right"
+   ],
+   "in_path_err_mm": {
+    "left": 43.9,
+    "right": 31.14
+   },
+   "tray_vs_dest_mm": null,
+   "retreat_blocked": null,
+   "retreat_done": null
+  }
+ },
+ {
+  "seed": 21,
+  "spill_ratio_max": 0.946,
+  "tray_tilt_median_deg": 2.59,
+  "failure": null,
+  "place": {
+   "grasp_check": {
+    "t": 11.26,
+    "ok": true,
+    "reasons": [],
+    "wrist_in_tray_mm": {
+     "left": [
+      -150.4,
+      270.4,
+      -15.2
+     ],
+     "right": [
+      -150.2,
+      -268.1,
+      -16.1
+     ]
+    },
+    "contact_N": {
+     "left": 6.41,
+     "right": 7.28
+    }
+   },
+   "grasp_refused": false,
+   "grasp_branch": {
+    "left": 0.111,
+    "right": -0.075
+   },
+   "plan_branch_fallback": null,
+   "in_path_err_mm": {
+    "left": 0.09,
+    "right": 0.08
+   },
+   "tray_vs_dest_mm": [
+    33.7,
+    -7.7,
+    0.0
+   ],
+   "retreat_blocked": null,
+   "retreat_done": {
+    "t": 37.12,
+    "along_mm": 300.5,
+    "lateral_mm": 34.2
+   }
+  }
+ },
+ {
+  "seed": 22,
+  "spill_ratio_max": 0.956,
+  "tray_tilt_median_deg": 2.0,
+  "failure": null,
+  "place": {
+   "grasp_check": {
+    "t": 11.24,
+    "ok": true,
+    "reasons": [],
+    "wrist_in_tray_mm": {
+     "left": [
+      -151.9,
+      269.8,
+      -15.0
+     ],
+     "right": [
+      -150.7,
+      -268.6,
+      -16.4
+     ]
+    },
+    "contact_N": {
+     "left": 7.22,
+     "right": 6.99
+    }
+   },
+   "grasp_refused": false,
+   "grasp_branch": {
+    "left": 0.107,
+    "right": -0.077
+   },
+   "plan_branch_fallback": null,
+   "in_path_err_mm": {
+    "left": 0.09,
+    "right": 0.07
+   },
+   "tray_vs_dest_mm": [
+    22.6,
+    -9.6,
+    0.0
+   ],
+   "retreat_blocked": null,
+   "retreat_done": {
+    "t": 34.6,
+    "along_mm": 300.0,
+    "lateral_mm": 40.0
+   }
+  }
+ },
+ {
+  "seed": 23,
+  "spill_ratio_max": null,
+  "tray_tilt_median_deg": null,
+  "failure": "never reached carry (phase grasp_refused)",
+  "place": {
+   "grasp_check": {
+    "t": 11.36,
+    "ok": false,
+    "reasons": [
+     "left wrist x -160.6 mm outside [-157.4, -144.4]",
+     "left wrist y 280.2 mm outside [264.6, 275.6]",
+     "left wrist z -7.9 mm outside [-20.3, -9.9]",
+     "right wrist x -158.4 mm outside [-155.8, -144.6]"
+    ],
+    "wrist_in_tray_mm": {
+     "left": [
+      -160.6,
+      280.2,
+      -7.9
+     ],
+     "right": [
+      -158.4,
+      -262.6,
+      -18.5
+     ]
+    },
+    "contact_N": {
+     "left": 5.21,
+     "right": 10.96
+    }
+   },
+   "grasp_refused": true,
+   "grasp_branch": {
+    "left": 1.182,
+    "right": -0.076
+   },
+   "plan_branch_fallback": [
+    "left"
+   ],
+   "in_path_err_mm": {
+    "left": 2.69,
+    "right": 0.06
+   },
+   "tray_vs_dest_mm": null,
+   "retreat_blocked": null,
+   "retreat_done": null
+  }
+ },
+ {
+  "seed": 24,
+  "spill_ratio_max": 0.936,
+  "tray_tilt_median_deg": 2.47,
+  "failure": null,
+  "place": {
+   "grasp_check": {
+    "t": 11.24,
+    "ok": true,
+    "reasons": [],
+    "wrist_in_tray_mm": {
+     "left": [
+      -149.5,
+      270.5,
+      -15.1
+     ],
+     "right": [
+      -149.7,
+      -268.0,
+      -16.0
+     ]
+    },
+    "contact_N": {
+     "left": 6.86,
+     "right": 6.9
+    }
+   },
+   "grasp_refused": false,
+   "grasp_branch": {
+    "left": 0.115,
+    "right": -0.07
+   },
+   "plan_branch_fallback": null,
+   "in_path_err_mm": {
+    "left": 0.09,
+    "right": 0.1
+   },
+   "tray_vs_dest_mm": [
+    23.2,
+    17.9,
+    0.0
+   ],
+   "retreat_blocked": null,
+   "retreat_done": {
+    "t": 36.34,
+    "along_mm": 300.1,
+    "lateral_mm": 12.9
+   }
+  }
+ }
+]

@@ -1,0 +1,160 @@
+{
+ "scenario": "place",
+ "speed": 0.15,
+ "lower": "gr00t",
+ "preload_m": 0.01,
+ "payload_kg": 2.18,
+ "cups": [
+  {
+   "name": "mug",
+   "mass": 0.61,
+   "spill_angle_deg": 18.0
+  },
+  {
+   "name": "mug",
+   "mass": 0.61,
+   "spill_angle_deg": 18.0
+  },
+  {
+   "name": "espresso_cup",
+   "mass": 0.18,
+   "spill_angle_deg": 23.2
+  },
+  {
+   "name": "espresso_cup",
+   "mass": 0.18,
+   "spill_angle_deg": 23.2
+  }
+ ],
+ "mat": false,
+ "push_n": null,
+ "push_method": "force",
+ "tray": "flat",
+ "tray_spec": {
+  "length_y": 0.448,
+  "depth_x": 0.329,
+  "height": 0.035,
+  "wall": 0.014,
+  "bottom": 0.008,
+  "mass": 0.6,
+  "mu_top": 0.45
+ },
+ "thumb_swing": [
+  0.0,
+  0.525,
+  0.05,
+  0.05,
+  0.05,
+  0.05
+ ],
+ "thumb_lock": [
+  0.6375,
+  0.525,
+  0.05,
+  0.05,
+  0.05,
+  0.05
+ ],
+ "target_source": {
+  "approach": "privileged_sim_state",
+  "grasp": "privileged",
+  "carry": "privileged_sim_state",
+  "torso_orientation": "sim_link_state (IMU stand-in)",
+  "view_to_grasp_odometry": null,
+  "place_destination": "authored evaluation fixture (privileged)",
+  "place_lowering": "hand FK of the held tray + privileged destination height",
+  "eval_gate": null
+ },
+ "view_x": 0.0,
+ "cups_visual": "mesh",
+ "cup_asset_content_sha256": {
+  "mug_red": "b82371ce5c879c0b28ca95579606c43397c89d8508f6ff0ecd37970a3ae9ad38",
+  "mug_white": "ac0e2f75ab8dad0ad705229032dbda92fcbeea1550858ce83c6cd1f362dbf425"
+ },
+ "payload": {
+  "split": "support",
+  "com_source": "layout",
+  "com_m": [
+   0.0,
+   0.0394,
+   0.0347
+  ],
+  "note": "layout CoM uses the authored cup layout/specs (privileged)"
+ },
+ "place_d": 0.5,
+ "eval_gate": null,
+ "grasp_offsets": null,
+ "perceive": "off",
+ "error": null,
+ "sim_s": 3.04,
+ "wall_s": 2.4,
+ "headless": false,
+ "results": [
+  {
+   "variant": "after",
+   "seed": 20,
+   "fell_at_s": null,
+   "arrived_s": null,
+   "phase_reached": "scene_invalid",
+   "grasp_source": null,
+   "offset": null,
+   "pre_lift_disp": null,
+   "abort": null,
+   "payload_model": {
+    "split": "support",
+    "com_source": "layout"
+   },
+   "lift_trim": null,
+   "contact_view": {
+    "ok": true,
+    "hand_bodies": [
+     19,
+     19
+    ],
+    "error": null
+   },
+   "trace_key": "after_s20_k0",
+   "place": {
+    "done": false,
+    "phase": "scene_invalid",
+    "release_log": null,
+    "retreat_blocked": null,
+    "squat_log": null,
+    "unload_log": null,
+    "tilt_log": null,
+    "tilt_finger_dir": null,
+    "tilt_capped_ticks": 0,
+    "retreat_log": null,
+    "retreat_done": null,
+    "tilt_clear": null,
+    "settle_ready": null,
+    "place_blocked": null,
+    "settle_log": null,
+    "scene_invalid": {
+     "t": 0.0,
+     "reasons": [
+      "tray moved 17.6 mm horizontally",
+      "cup 0 moved 8.8 mm on the tray",
+      "cup 1 moved 94.3 mm on the tray",
+      "cup 1 z +25.3 mm",
+      "cup 1 tilt 75.3 deg",
+      "cup 2 moved 11.4 mm on the tray",
+      "cup 3 moved 19.4 mm on the tray"
+     ]
+    },
+    "place_bias_x_mm": 14.0,
+    "grasp_check": null,
+    "grasp_refused": false,
+    "in_path_err_mm": null,
+    "plan_branch_fallback": null,
+    "grasp_branch": null,
+    "retreat_stopped": null,
+    "lift_trim": null,
+    "final_phase": "scene_invalid"
+   },
+   "success": false,
+   "failure": "never reached carry (phase scene_invalid)"
+  }
+ ],
+ "success_after": "0/1"
+}

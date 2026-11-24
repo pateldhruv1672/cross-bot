@@ -1,0 +1,454 @@
+{
+ "criteria_limits": {
+  "R0_sep_mm": 18.0,
+  "tray_mm": 2.0,
+  "ik_pos_mm": 2.0,
+  "R1_desc_mm": 73.0,
+  "R1_s": 4.0,
+  "lead_mm": 10.0,
+  "drift_mm": 10.0,
+  "pitch_deg": 3.0,
+  "foot_mm": 5.0,
+  "R2_N": 0.5,
+  "R4_m": 0.3,
+  "rise_z": 0.735,
+  "R5_mm": 20.0,
+  "R5_tilt": 2.0,
+  "cups": 4,
+  "R6": 1.0
+ },
+ "robots": [
+  {
+   "trace_key": "after_s3_k0",
+   "seed": 3,
+   "guard_stops": {},
+   "R0": {
+    "pass": true,
+    "separated_mm": 8.0,
+    "first_clear": [
+     25.66,
+     "settle",
+     4.8,
+     0.46
+    ],
+    "tray_move_mm": 0.0,
+    "ik_pos_max_mm": 0.016,
+    "ik_rot_max_deg": 0.0,
+    "jump_max_rad": 0.0057,
+    "capped_ticks": 0,
+    "tilt_clear": {
+     "t": 25.66,
+     "d_mm": 4.8
+    }
+   },
+   "R1": {
+    "time_to_73mm_s": 1.46,
+    "final_descent_mm": 92.7,
+    "lead_max_mm": 10.0,
+    "drift_max_mm": 5.5,
+    "pitch_max_deg": 0.53,
+    "rise_max_mm": 0.0,
+    "foot_lift_mm": 0.01,
+    "foot_slip_mm": 0.01,
+    "foot_error": null,
+    "squat_aborted": null,
+    "pass": true
+   },
+   "R2": {
+    "contact_max_N": 0.0,
+    "missing": 0,
+    "tray_move_max_mm": 0.0,
+    "pass": true
+   },
+   "R3": {
+    "pass": true,
+    "detail": [
+     {
+      "squat_mm": 75.0,
+      "release_clear": [
+       true,
+       "clear"
+      ],
+      "hands_clear": [
+       true,
+       {}
+      ],
+      "t": 28.74
+     }
+    ]
+   },
+   "R4": {
+    "retreat_done": {
+     "t": 35.48,
+     "along_mm": 300.6,
+     "lateral_mm": 25.6
+    },
+    "retreat_stopped": null,
+    "tray_move_release_to_end_mm": 0.0,
+    "pelvis_z_end": 0.7464,
+    "final_phase": "placed_done",
+    "pass": true
+   },
+   "R5": {
+    "dx_mm": 13.9,
+    "dy_mm": -7.0,
+    "tilt_deg": 0.0,
+    "cups": 4,
+    "settle_ready": {
+     "t": 21.06,
+     "after_stop_s": 4.06
+    },
+    "pass": true
+   },
+   "R6": {
+    "spill": 0.955,
+    "pass": true
+   },
+   "fell": false,
+   "release_R0_R4": true,
+   "full_R0_R6": true
+  },
+  {
+   "trace_key": "after_s4_k1",
+   "seed": 4,
+   "guard_stops": {
+    "retreat_blocked": "unload aborted: contact rising 10.75 N (start 5.82 N): pushing, not leaving"
+   },
+   "R0": {
+    "pass": false,
+    "separated_mm": null,
+    "first_clear": null,
+    "tray_move_mm": 0.02,
+    "ik_pos_max_mm": 0.063,
+    "ik_rot_max_deg": 0.015,
+    "jump_max_rad": 0.0026,
+    "capped_ticks": 0,
+    "tilt_clear": null
+   },
+   "R1": {
+    "pass": false,
+    "why": "not reached"
+   },
+   "R2": {
+    "pass": false,
+    "why": "not reached"
+   },
+   "R3": {
+    "pass": false,
+    "why": "not reached"
+   },
+   "R4": {
+    "pass": false,
+    "why": "not reached"
+   },
+   "R5": {
+    "dx_mm": 13.5,
+    "dy_mm": -8.2,
+    "tilt_deg": 0.0,
+    "cups": 4,
+    "settle_ready": {
+     "t": 21.1,
+     "after_stop_s": 4.1
+    },
+    "pass": true
+   },
+   "R6": {
+    "spill": 1.134,
+    "pass": false
+   },
+   "fell": false,
+   "release_R0_R4": false,
+   "full_R0_R6": false
+  },
+  {
+   "trace_key": "after_s5_k2",
+   "seed": 5,
+   "guard_stops": {},
+   "R0": {
+    "pass": true,
+    "separated_mm": 9.6,
+    "first_clear": [
+     25.7,
+     "settle",
+     6.0,
+     0.38
+    ],
+    "tray_move_mm": 0.0,
+    "ik_pos_max_mm": 0.021,
+    "ik_rot_max_deg": 0.0,
+    "jump_max_rad": 0.006,
+    "capped_ticks": 0,
+    "tilt_clear": {
+     "t": 25.7,
+     "d_mm": 6.0
+    }
+   },
+   "R1": {
+    "time_to_73mm_s": 1.42,
+    "final_descent_mm": 93.8,
+    "lead_max_mm": 10.0,
+    "drift_max_mm": 7.2,
+    "pitch_max_deg": 0.48,
+    "rise_max_mm": 0.0,
+    "foot_lift_mm": 0.01,
+    "foot_slip_mm": 0.01,
+    "foot_error": null,
+    "squat_aborted": null,
+    "pass": true
+   },
+   "R2": {
+    "contact_max_N": 0.15,
+    "missing": 0,
+    "tray_move_max_mm": 0.0,
+    "pass": true
+   },
+   "R3": {
+    "pass": true,
+    "detail": [
+     {
+      "squat_mm": 75.0,
+      "release_clear": [
+       true,
+       "clear"
+      ],
+      "hands_clear": [
+       true,
+       {}
+      ],
+      "t": 28.9
+     }
+    ]
+   },
+   "R4": {
+    "retreat_done": {
+     "t": 34.84,
+     "along_mm": 300.4,
+     "lateral_mm": 15.5
+    },
+    "retreat_stopped": null,
+    "tray_move_release_to_end_mm": 0.0,
+    "pelvis_z_end": 0.7459,
+    "final_phase": "placed_done",
+    "pass": true
+   },
+   "R5": {
+    "dx_mm": 4.8,
+    "dy_mm": -11.4,
+    "tilt_deg": 0.0,
+    "cups": 4,
+    "settle_ready": {
+     "t": 20.98,
+     "after_stop_s": 3.92
+    },
+    "pass": true
+   },
+   "R6": {
+    "spill": 0.977,
+    "pass": true
+   },
+   "fell": false,
+   "release_R0_R4": true,
+   "full_R0_R6": true
+  },
+  {
+   "trace_key": "after_s6_k3",
+   "seed": 6,
+   "guard_stops": {
+    "retreat_blocked": "unload aborted: contact rising 11.62 N (start 5.67 N): pushing, not leaving"
+   },
+   "R0": {
+    "pass": false,
+    "separated_mm": null,
+    "first_clear": null,
+    "tray_move_mm": 0.05,
+    "ik_pos_max_mm": 0.085,
+    "ik_rot_max_deg": 0.032,
+    "jump_max_rad": 0.0033,
+    "capped_ticks": 0,
+    "tilt_clear": null
+   },
+   "R1": {
+    "pass": false,
+    "why": "not reached"
+   },
+   "R2": {
+    "pass": false,
+    "why": "not reached"
+   },
+   "R3": {
+    "pass": false,
+    "why": "not reached"
+   },
+   "R4": {
+    "pass": false,
+    "why": "not reached"
+   },
+   "R5": {
+    "dx_mm": 27.3,
+    "dy_mm": 10.8,
+    "tilt_deg": 0.0,
+    "cups": 4,
+    "settle_ready": {
+     "t": 20.76,
+     "after_stop_s": 3.98
+    },
+    "pass": false
+   },
+   "R6": {
+    "spill": 1.141,
+    "pass": false
+   },
+   "fell": false,
+   "release_R0_R4": false,
+   "full_R0_R6": false
+  },
+  {
+   "trace_key": "after_s7_k4",
+   "seed": 7,
+   "guard_stops": {
+    "retreat_blocked": "unload aborted: contact rising 7.74 N (start 6.33 N): pushing, not leaving"
+   },
+   "R0": {
+    "pass": false,
+    "separated_mm": null,
+    "first_clear": null,
+    "tray_move_mm": 0.04,
+    "ik_pos_max_mm": 0.067,
+    "ik_rot_max_deg": 0.016,
+    "jump_max_rad": 0.0024,
+    "capped_ticks": 0,
+    "tilt_clear": null
+   },
+   "R1": {
+    "pass": false,
+    "why": "not reached"
+   },
+   "R2": {
+    "pass": false,
+    "why": "not reached"
+   },
+   "R3": {
+    "pass": false,
+    "why": "not reached"
+   },
+   "R4": {
+    "pass": false,
+    "why": "not reached"
+   },
+   "R5": {
+    "dx_mm": 18.5,
+    "dy_mm": -0.5,
+    "tilt_deg": 0.0,
+    "cups": 4,
+    "settle_ready": {
+     "t": 20.8,
+     "after_stop_s": 4.04
+    },
+    "pass": true
+   },
+   "R6": {
+    "spill": 1.174,
+    "pass": false
+   },
+   "fell": false,
+   "release_R0_R4": false,
+   "full_R0_R6": false
+  }
+ ],
+ "episode_foot_check": {
+  "episode": "runs/g1_tray/heldout_dev30/episodes/g1_tray_place_after_s3",
+  "seed": 3,
+  "motion": {
+   "left": {
+    "lift_m": 4.570220450972329e-07,
+    "slip_m": 1.2857998647305498e-06
+   },
+   "right": {
+    "lift_m": 0.0,
+    "slip_m": 1.5735581964229376e-06
+   },
+   "lift_m": 4.570220450972329e-07,
+   "slip_m": 1.5735581964229376e-06
+  },
+  "trace_vs_episode_mm": {
+   "lift": 0.01,
+   "slip": 0.01
+  }
+ },
+ "release_pass": "2/5",
+ "full_pass": "2/5",
+ "run": "heldout_dev30",
+ "source_commit": "87af75e (local; settings = 89f5dca + per-robot foot trace)",
+ "command": "env G1_TRAY_MEM_GB=20 crossbot/robots/g1/run_tray_sim.sh --tray flat --scenario place --speed 0.15 --place-d 0.5 --seed0 3 --seeds 5 --variants after --payload-split support --payload-com layout --carry-clearance 0.035 --release-check --release-unload servo_tilt --tilt-step-cap 0.02 --tilt-margin torso --settle-still --retreat-dist 0.30 --release-squat 0.075 --cups-visual mesh --video --episode --max-sim 80 --out runs/g1_tray/heldout_dev30",
+ "machine": "Spark s_c39cc520 verified live; visible window; 20 GiB scope no swap; MemAvailable 38.3 GiB at launch; spark_isaac claimed and released after exit; services untouched",
+ "raw_sha256": {
+  "trace.json": "beb4a83a14606c3e13f99e58b2e5c2c780cf8314a34a76386dc77bb3fa2c7f42",
+  "summary.json": "2407360d4d4e36b63eea24a147872afeca96223bc8317bd9b974e7a8ba6e086c",
+  "video.mp4": "e9361778ed4b5b5b79e79f5ffb27830ee56f95710a9e6abc168caf0a6d498df1",
+  "log": "949ed0114e81d931d8d04165d519872f3ffe675843f45c142160904e06911afc"
+ },
+ "diagnosis_post_hoc": {
+  "cluster": {
+   "pass_seeds": [
+    3,
+    5
+   ],
+   "fail_seeds": [
+    4,
+    6,
+    7
+   ],
+   "insertion": "during 'in' the joint-space path bulges the wrists outboard; seeds 3/5 peak |y|~302 mm then settle at 264-269 (L) / 274-275 (R), seeds 4/6/7 peak ~317 mm and stay at 288-289 (L) / 286-290 (R): ~20 mm further outboard, bimodal",
+   "after_lift": "left wrist z in tray frame +3.4..+4.3 mm (fail) vs -14 mm (pass): tray hangs ~18 mm lower on the left hand",
+   "carry": "median tilt 6.5-7.0 deg (fail) vs 1.9-2.4 (pass); hand slip 18.7-21.6 vs 10.8-11.0 mm; spill 1.134/1.141/1.174 vs 0.955/0.977",
+   "unload": "left preload at servo start 5.5-10.5 N (fail) vs 2.6 (pass); UnloadServo aborted on 'contact rising' within 0.4-1.6 mm (fail-safe)",
+   "place": "held_fk_vs_priv 18.2-18.9 mm (fail) vs 8.7-10.1 (pass); seed 6 place 27.3 mm",
+   "not_the_cause": "cup layout (same 2 mugs at +y, 2 espresso at -y, within ~15 mm), payload model, stance (tray-pelvis x 305-308, y -5..+6 mm in both clusters), pre waypoint (left 9.6-10.3 mm unreachable in ALL seeds incl. passing)",
+   "hypothesis": "contact-state bifurcation in the hand insertion: in the fail cluster the fingers end on/against the tray end edge instead of fully under the floor; tuned seeds 0-2 all fell in the good cluster by chance (dev29 3/3 not representative). Not proven which surface is contacted; next step is an offline contact/geometry check of the 'in' path and a guard that verifies the measured grasp (wrist-in-tray y/z) before lift"
+  },
+  "safe_hold": {
+   "after_s4_k1": {
+    "hold_s": 13.2,
+    "pelvis_z_mm": [
+     747.0,
+     747.1
+    ],
+    "tray_move_mm": 0.02,
+    "contact_N": [
+     5.03,
+     10.06
+    ],
+    "upright_min": 0.99989,
+    "feet": null
+   },
+   "after_s6_k3": {
+    "hold_s": 13.42,
+    "pelvis_z_mm": [
+     745.9,
+     746.0
+    ],
+    "tray_move_mm": 0.06,
+    "contact_N": [
+     4.93,
+     11.93
+    ],
+    "upright_min": 0.99983,
+    "feet": null
+   },
+   "after_s7_k4": {
+    "hold_s": 13.52,
+    "pelvis_z_mm": [
+     746.5,
+     746.7
+    ],
+    "tray_move_mm": 0.09,
+    "contact_N": [
+     4.71,
+     12.04
+    ],
+    "upright_min": 0.99988,
+    "feet": null
+   }
+  }
+ }
+}

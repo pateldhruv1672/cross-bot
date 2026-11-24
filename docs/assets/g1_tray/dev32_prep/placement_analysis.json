@@ -1,0 +1,883 @@
+{
+ "data": "training seeds only: train_fix31e (fit set; seeds 0-2,15-19,21-24 placed), train_fix31d (same seeds, separate run: replicate check, NOT independent validation), dev29 (seeds 0-2, joint insertion). Held-out dev30/dev31 not used for choosing anything.",
+ "definitions": {
+  "fk_err": "privileged tray position minus the hand-FK held-tray estimate at place planning (= E(at p_lower) + arm shift + remaining), dest frame, mm; EVALUATION comparison only",
+  "sway": "pelvis horizontal displacement from place planning to tray touchdown (sim root state), mm",
+  "unexpl": "final - (fk_err - remaining) - sway"
+ },
+ "per_seed": [
+  {
+   "run": "train31e",
+   "seed": 0,
+   "fk_err_mm": [
+    5.9,
+    -4.2
+   ],
+   "sway_mm": [
+    4.5,
+    -2.0
+   ],
+   "remaining_mm": [
+    0.0,
+    0.0
+   ],
+   "shift_mm": [
+    -9.3,
+    15.9
+   ],
+   "final_mm": [
+    10.4,
+    -13.5
+   ],
+   "unexplained_mm": [
+    0.1,
+    -7.4
+   ],
+   "hand_slip_mm": 7.3
+  },
+  {
+   "run": "train31e",
+   "seed": 1,
+   "fk_err_mm": [
+    5.4,
+    -3.5
+   ],
+   "sway_mm": [
+    4.2,
+    2.9
+   ],
+   "remaining_mm": [
+    0.0,
+    0.0
+   ],
+   "shift_mm": [
+    -1.5,
+    17.7
+   ],
+   "final_mm": [
+    9.4,
+    -12.0
+   ],
+   "unexplained_mm": [
+    -0.2,
+    -11.4
+   ],
+   "hand_slip_mm": 7.6
+  },
+  {
+   "run": "train31e",
+   "seed": 2,
+   "fk_err_mm": [
+    5.9,
+    -5.0
+   ],
+   "sway_mm": [
+    5.2,
+    -2.5
+   ],
+   "remaining_mm": [
+    0.0,
+    0.0
+   ],
+   "shift_mm": [
+    -15.7,
+    15.1
+   ],
+   "final_mm": [
+    14.0,
+    -14.7
+   ],
+   "unexplained_mm": [
+    2.9,
+    -7.2
+   ],
+   "hand_slip_mm": 10.3
+  },
+  {
+   "run": "train31e",
+   "seed": 15,
+   "fk_err_mm": [
+    7.0,
+    -3.3
+   ],
+   "sway_mm": [
+    3.8,
+    1.5
+   ],
+   "remaining_mm": [
+    0.0,
+    0.0
+   ],
+   "shift_mm": [
+    -5.8,
+    -5.3
+   ],
+   "final_mm": [
+    9.7,
+    -0.0
+   ],
+   "unexplained_mm": [
+    -1.2,
+    1.9
+   ],
+   "hand_slip_mm": 9.0
+  },
+  {
+   "run": "train31e",
+   "seed": 16,
+   "fk_err_mm": [
+    5.9,
+    -4.5
+   ],
+   "sway_mm": [
+    6.0,
+    -0.4
+   ],
+   "remaining_mm": [
+    0.0,
+    0.0
+   ],
+   "shift_mm": [
+    -13.0,
+    -1.9
+   ],
+   "final_mm": [
+    12.9,
+    -3.5
+   ],
+   "unexplained_mm": [
+    1.1,
+    1.5
+   ],
+   "hand_slip_mm": 9.1
+  },
+  {
+   "run": "train31e",
+   "seed": 17,
+   "fk_err_mm": [
+    7.6,
+    -4.5
+   ],
+   "sway_mm": [
+    6.4,
+    2.2
+   ],
+   "remaining_mm": [
+    0.0,
+    0.0
+   ],
+   "shift_mm": [
+    -14.6,
+    -5.7
+   ],
+   "final_mm": [
+    15.4,
+    -0.5
+   ],
+   "unexplained_mm": [
+    1.4,
+    1.8
+   ],
+   "hand_slip_mm": 11.1
+  },
+  {
+   "run": "train31e",
+   "seed": 18,
+   "fk_err_mm": [
+    7.1,
+    -5.1
+   ],
+   "sway_mm": [
+    5.9,
+    -2.9
+   ],
+   "remaining_mm": [
+    0.0,
+    0.0
+   ],
+   "shift_mm": [
+    -14.9,
+    13.7
+   ],
+   "final_mm": [
+    14.7,
+    -15.3
+   ],
+   "unexplained_mm": [
+    1.8,
+    -7.3
+   ],
+   "hand_slip_mm": 10.9
+  },
+  {
+   "run": "train31e",
+   "seed": 19,
+   "fk_err_mm": [
+    6.8,
+    -5.1
+   ],
+   "sway_mm": [
+    11.0,
+    3.1
+   ],
+   "remaining_mm": [
+    -22.7,
+    -2.5
+   ],
+   "shift_mm": [
+    -24.7,
+    -2.7
+   ],
+   "final_mm": [
+    45.5,
+    1.2
+   ],
+   "unexplained_mm": [
+    5.0,
+    0.7
+   ],
+   "hand_slip_mm": 10.3
+  },
+  {
+   "run": "train31e",
+   "seed": 21,
+   "fk_err_mm": [
+    7.0,
+    -5.4
+   ],
+   "sway_mm": [
+    7.9,
+    3.7
+   ],
+   "remaining_mm": [
+    -3.5,
+    -2.6
+   ],
+   "shift_mm": [
+    -20.0,
+    -14.7
+   ],
+   "final_mm": [
+    21.5,
+    8.4
+   ],
+   "unexplained_mm": [
+    3.1,
+    7.6
+   ],
+   "hand_slip_mm": 9.2
+  },
+  {
+   "run": "train31e",
+   "seed": 22,
+   "fk_err_mm": [
+    7.9,
+    -3.9
+   ],
+   "sway_mm": [
+    6.9,
+    -1.1
+   ],
+   "remaining_mm": [
+    0.0,
+    0.0
+   ],
+   "shift_mm": [
+    -15.1,
+    -0.3
+   ],
+   "final_mm": [
+    16.1,
+    -4.6
+   ],
+   "unexplained_mm": [
+    1.3,
+    0.5
+   ],
+   "hand_slip_mm": 11.9
+  },
+  {
+   "run": "train31e",
+   "seed": 23,
+   "fk_err_mm": [
+    10.0,
+    -4.1
+   ],
+   "sway_mm": [
+    9.6,
+    -5.2
+   ],
+   "remaining_mm": [
+    0.0,
+    0.0
+   ],
+   "shift_mm": [
+    -15.2,
+    -9.2
+   ],
+   "final_mm": [
+    22.1,
+    -5.6
+   ],
+   "unexplained_mm": [
+    2.5,
+    3.7
+   ],
+   "hand_slip_mm": 14.4
+  },
+  {
+   "run": "train31e",
+   "seed": 24,
+   "fk_err_mm": [
+    6.6,
+    -5.0
+   ],
+   "sway_mm": [
+    7.4,
+    2.8
+   ],
+   "remaining_mm": [
+    -14.0,
+    -8.2
+   ],
+   "shift_mm": [
+    -21.4,
+    -12.5
+   ],
+   "final_mm": [
+    32.4,
+    13.4
+   ],
+   "unexplained_mm": [
+    4.4,
+    7.4
+   ],
+   "hand_slip_mm": 8.4
+  },
+  {
+   "run": "train31d",
+   "seed": 2,
+   "fk_err_mm": [
+    5.7,
+    -4.7
+   ],
+   "sway_mm": [
+    5.0,
+    -3.1
+   ],
+   "remaining_mm": [
+    0.0,
+    0.0
+   ],
+   "shift_mm": [
+    -12.1,
+    16.4
+   ],
+   "final_mm": [
+    11.7,
+    -17.2
+   ],
+   "unexplained_mm": [
+    1.0,
+    -9.4
+   ],
+   "hand_slip_mm": 9.8
+  },
+  {
+   "run": "train31d",
+   "seed": 15,
+   "fk_err_mm": [
+    7.0,
+    -3.4
+   ],
+   "sway_mm": [
+    3.9,
+    1.2
+   ],
+   "remaining_mm": [
+    0.0,
+    0.0
+   ],
+   "shift_mm": [
+    -5.6,
+    -4.9
+   ],
+   "final_mm": [
+    9.6,
+    -0.5
+   ],
+   "unexplained_mm": [
+    -1.3,
+    1.7
+   ],
+   "hand_slip_mm": 8.9
+  },
+  {
+   "run": "train31d",
+   "seed": 16,
+   "fk_err_mm": [
+    6.0,
+    -4.1
+   ],
+   "sway_mm": [
+    7.7,
+    -0.1
+   ],
+   "remaining_mm": [
+    -1.0,
+    0.3
+   ],
+   "shift_mm": [
+    -23.9,
+    6.5
+   ],
+   "final_mm": [
+    19.7,
+    -8.3
+   ],
+   "unexplained_mm": [
+    5.0,
+    -3.7
+   ],
+   "hand_slip_mm": 8.2
+  },
+  {
+   "run": "train31d",
+   "seed": 17,
+   "fk_err_mm": [
+    7.4,
+    -4.3
+   ],
+   "sway_mm": [
+    7.2,
+    2.5
+   ],
+   "remaining_mm": [
+    0.0,
+    0.0
+   ],
+   "shift_mm": [
+    -19.6,
+    -7.1
+   ],
+   "final_mm": [
+    18.3,
+    0.9
+   ],
+   "unexplained_mm": [
+    3.7,
+    2.6
+   ],
+   "hand_slip_mm": 10.4
+  },
+  {
+   "run": "train31d",
+   "seed": 19,
+   "fk_err_mm": [
+    6.1,
+    -5.7
+   ],
+   "sway_mm": [
+    5.9,
+    0.7
+   ],
+   "remaining_mm": [
+    0.0,
+    0.0
+   ],
+   "shift_mm": [
+    -12.2,
+    -6.0
+   ],
+   "final_mm": [
+    12.7,
+    -1.1
+   ],
+   "unexplained_mm": [
+    0.7,
+    4.0
+   ],
+   "hand_slip_mm": 10.1
+  },
+  {
+   "run": "train31d",
+   "seed": 21,
+   "fk_err_mm": [
+    6.2,
+    -5.0
+   ],
+   "sway_mm": [
+    7.7,
+    0.0
+   ],
+   "remaining_mm": [
+    -13.7,
+    1.2
+   ],
+   "shift_mm": [
+    -24.7,
+    2.2
+   ],
+   "final_mm": [
+    33.7,
+    -7.7
+   ],
+   "unexplained_mm": [
+    6.1,
+    -1.6
+   ],
+   "hand_slip_mm": 8.6
+  },
+  {
+   "run": "train31d",
+   "seed": 22,
+   "fk_err_mm": [
+    8.1,
+    -4.4
+   ],
+   "sway_mm": [
+    9.1,
+    -1.7
+   ],
+   "remaining_mm": [
+    -1.2,
+    0.3
+   ],
+   "shift_mm": [
+    -24.0,
+    6.2
+   ],
+   "final_mm": [
+    22.6,
+    -9.6
+   ],
+   "unexplained_mm": [
+    4.2,
+    -3.2
+   ],
+   "hand_slip_mm": 11.6
+  },
+  {
+   "run": "train31d",
+   "seed": 24,
+   "fk_err_mm": [
+    6.3,
+    -2.1
+   ],
+   "sway_mm": [
+    6.1,
+    3.1
+   ],
+   "remaining_mm": [
+    -7.4,
+    -7.2
+   ],
+   "shift_mm": [
+    -17.9,
+    -17.3
+   ],
+   "final_mm": [
+    23.2,
+    17.9
+   ],
+   "unexplained_mm": [
+    3.3,
+    9.7
+   ],
+   "hand_slip_mm": 7.8
+  },
+  {
+   "run": "dev29",
+   "seed": 0,
+   "fk_err_mm": [
+    5.6,
+    -1.8
+   ],
+   "sway_mm": [
+    5.1,
+    2.3
+   ],
+   "remaining_mm": [
+    0.0,
+    0.0
+   ],
+   "shift_mm": [
+    -8.8,
+    -18.8
+   ],
+   "final_mm": [
+    12.7,
+    8.0
+   ],
+   "unexplained_mm": [
+    2.0,
+    7.5
+   ],
+   "hand_slip_mm": 10.4
+  },
+  {
+   "run": "dev29",
+   "seed": 1,
+   "fk_err_mm": [
+    6.1,
+    -0.9
+   ],
+   "sway_mm": [
+    6.8,
+    -7.5
+   ],
+   "remaining_mm": [
+    0.0,
+    0.0
+   ],
+   "shift_mm": [
+    -5.7,
+    0.9
+   ],
+   "final_mm": [
+    14.9,
+    -13.2
+   ],
+   "unexplained_mm": [
+    2.0,
+    -4.7
+   ],
+   "hand_slip_mm": 9.4
+  },
+  {
+   "run": "dev29",
+   "seed": 2,
+   "fk_err_mm": [
+    3.8,
+    7.1
+   ],
+   "sway_mm": [
+    8.1,
+    -3.4
+   ],
+   "remaining_mm": [
+    0.0,
+    0.0
+   ],
+   "shift_mm": [
+    -16.0,
+    8.9
+   ],
+   "final_mm": [
+    14.5,
+    -1.2
+   ],
+   "unexplained_mm": [
+    2.6,
+    -5.0
+   ],
+   "hand_slip_mm": 10.1
+  }
+ ],
+ "components": {
+  "train31e": {
+   "fk_err_x": {
+    "median": 6.9,
+    "min": 5.4,
+    "max": 10.0
+   },
+   "fk_err_y": {
+    "median": -4.5,
+    "min": -5.4,
+    "max": -3.3
+   },
+   "sway_x": {
+    "median": 6.2,
+    "min": 3.8,
+    "max": 11.0
+   },
+   "sway_y": {
+    "median": 0.5,
+    "min": -5.2,
+    "max": 3.7
+   },
+   "unexpl_x": {
+    "median": 1.6,
+    "min": -1.2,
+    "max": 5.0
+   },
+   "unexpl_y": {
+    "median": 1.1,
+    "min": -11.4,
+    "max": 7.6
+   },
+   "n": 12
+  },
+  "train31d": {
+   "fk_err_x": {
+    "median": 6.3,
+    "min": 5.7,
+    "max": 8.1
+   },
+   "fk_err_y": {
+    "median": -4.3,
+    "min": -5.7,
+    "max": -2.1
+   },
+   "sway_x": {
+    "median": 6.7,
+    "min": 3.9,
+    "max": 9.1
+   },
+   "sway_y": {
+    "median": 0.4,
+    "min": -3.1,
+    "max": 3.1
+   },
+   "unexpl_x": {
+    "median": 3.5,
+    "min": -1.3,
+    "max": 6.1
+   },
+   "unexpl_y": {
+    "median": 0.1,
+    "min": -9.4,
+    "max": 9.7
+   },
+   "n": 8
+  },
+  "dev29": {
+   "fk_err_x": {
+    "median": 5.6,
+    "min": 3.8,
+    "max": 6.1
+   },
+   "fk_err_y": {
+    "median": -0.9,
+    "min": -1.8,
+    "max": 7.1
+   },
+   "sway_x": {
+    "median": 6.8,
+    "min": 5.1,
+    "max": 8.1
+   },
+   "sway_y": {
+    "median": -3.4,
+    "min": -7.5,
+    "max": 2.3
+   },
+   "unexpl_x": {
+    "median": 2.0,
+    "min": 2.0,
+    "max": 2.6
+   },
+   "unexpl_y": {
+    "median": -4.7,
+    "min": -5.0,
+    "max": 7.5
+   },
+   "n": 3
+  }
+ },
+ "findings": [
+  "x bias is consistent: hand-FK estimate lags the actual tray by +5.4..+10.0 mm (median +6.6) because T_held = FK(commanded arms) o grasp-time COMMANDED tray-in-hand (no slip/sag); hand slip during carry 7-14 mm",
+  "lowering sway adds +3.8..+11.0 mm in x (median ~6.5); y sway is not consistent (-7.5..+3.7)",
+  "y: fk component consistent (median -4.3) but sway+unexplained y spread -11..+10 mm, so no y correction is supported",
+  "seeds 19, 21, 24 (31e) and 16, 21, 22, 24 (31d) are limited by the 25 mm arm shift (remaining 1-23 mm after a stop overshoot); an arm-target correction cannot help them and can worsen y through clipping"
+ ],
+ "candidates_replay": {
+  "arm_target_offset_cx": "c_x = 14.0 mm (median final x of rem-free 31e seeds). R5 xy pass 31e 8/12 -> 10/12, 31d 5/8 -> 4/8, dev29 3/3 -> 3/3: limited by the 25 mm shift cap; NOT implemented",
+  "walk_stop_offset_cx": "same c_x applied to the EXISTING place stop target: 31e 8/12 -> 11/12, 31d 5/8 -> 8/8, dev29 3/3 -> 3/3 (model: linear superposition, sway unchanged)",
+  "loo_stop_31e": [
+   {
+    "seed": 0,
+    "c_x": 14.3,
+    "x_after": -3.9,
+    "y": -13.5,
+    "pass_xy": true
+   },
+   {
+    "seed": 1,
+    "c_x": 14.3,
+    "x_after": -4.9,
+    "y": -12.0,
+    "pass_xy": true
+   },
+   {
+    "seed": 2,
+    "c_x": 13.8,
+    "x_after": 0.2,
+    "y": -14.7,
+    "pass_xy": true
+   },
+   {
+    "seed": 15,
+    "c_x": 14.3,
+    "x_after": -4.7,
+    "y": -0.0,
+    "pass_xy": true
+   },
+   {
+    "seed": 16,
+    "c_x": 14.3,
+    "x_after": -1.4,
+    "y": -3.5,
+    "pass_xy": true
+   },
+   {
+    "seed": 17,
+    "c_x": 13.4,
+    "x_after": 2.0,
+    "y": -0.5,
+    "pass_xy": true
+   },
+   {
+    "seed": 18,
+    "c_x": 13.4,
+    "x_after": 1.2,
+    "y": -15.3,
+    "pass_xy": true
+   },
+   {
+    "seed": 19,
+    "c_x": 14.0,
+    "x_after": 31.5,
+    "y": 1.2,
+    "pass_xy": false
+   },
+   {
+    "seed": 21,
+    "c_x": 14.0,
+    "x_after": 7.5,
+    "y": 8.4,
+    "pass_xy": true
+   },
+   {
+    "seed": 22,
+    "c_x": 13.4,
+    "x_after": 2.7,
+    "y": -4.6,
+    "pass_xy": true
+   },
+   {
+    "seed": 23,
+    "c_x": 13.4,
+    "x_after": 8.7,
+    "y": -5.6,
+    "pass_xy": true
+   },
+   {
+    "seed": 24,
+    "c_x": 14.0,
+    "x_after": 18.4,
+    "y": 13.4,
+    "pass_xy": true
+   }
+  ]
+ },
+ "implemented": "tray.place_stop_target_x + --place-bias-x (default 0 = OFF; bounded |c| <= 15 mm). A constant offset of the existing stop rule, no new walking or re-step behaviour. Proposed value 0.014 m (training median). It is a calibration constant estimated with privileged sim ground truth: in deployment it would need its own calibration; it is not an oracle at run time.",
+ "not_deployment": "the fk_err comparison uses privileged tray poses and is evaluation information only; the stop rule itself still uses the privileged tray pose and destination in this harness (unchanged limitation)",
+ "carry_clearance": "train31e median carry clearance 26.1-26.9 mm vs 35 mm target (trim raises 21.5-28 mm requested; finger compliance)",
+ "training_release_failures_31e": {
+  "0": "after squat: hands still under/inside the tray footprint (release_clear)",
+  "1": "unload IK position error 2.20 mm > 2 mm at 7.0 mm",
+  "18": "squat pelvis drift 10.1 mm > 10 mm",
+  "20": "spawn transient (refused by the grasp check)"
+ }
+}

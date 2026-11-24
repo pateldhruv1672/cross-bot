@@ -1,0 +1,77 @@
+{
+ "version": 2,
+ "source": "end-of-close wrist-in-tray of TRAINING good grasps under --insertion staged: train_fix31b seeds 2,15,16,17,19,21,22,24 (n=8); held-out seeds 3-7 and 8-14 NOT used",
+ "margin_mm": 5.0,
+ "min_contact_N": 1.0,
+ "left": {
+  "lo": [
+   -0.1574,
+   0.2646,
+   -0.0203
+  ],
+  "hi": [
+   -0.1444,
+   0.2756,
+   -0.0099
+  ]
+ },
+ "right": {
+  "lo": [
+   -0.1558,
+   -0.2735,
+   -0.0216
+  ],
+  "hi": [
+   -0.1446,
+   -0.2625,
+   -0.0111
+  ]
+ },
+ "training_good_range_mm": {
+  "left": {
+   "x": [
+    -152.4,
+    -149.4
+   ],
+   "y": [
+    269.6,
+    270.6
+   ],
+   "z": [
+    -15.3,
+    -14.9
+   ]
+  },
+  "right": {
+   "x": [
+    -150.8,
+    -149.6
+   ],
+   "y": [
+    -268.5,
+    -267.5
+   ],
+   "z": [
+    -16.6,
+    -16.1
+   ]
+  },
+  "contact_min_N": 6.26
+ },
+ "training_bad": {
+  "staged_high_yaw_branch": {
+   "seeds": [
+    0,
+    1,
+    18,
+    23
+   ],
+   "left_y_mm": [
+    279.9,
+    281.6
+   ]
+  },
+  "joint_mode_v1": "see grasp_envelope v1 history in git"
+ },
+ "provenance": "wrist from sim link poses, tray pose privileged (evaluation-only); deployment needs perceived tray pose + hand FK"
+}

@@ -1,0 +1,26 @@
+{
+ "stageA": {
+  "prereg": "c8417a8 (code 559f0ee); gate frozen in tools/g1_stage_gate.py",
+  "run": "runs/g1_tray/train_stageA32",
+  "sha256": {
+   "trace": "e6a71e24549d9360...",
+   "video": "1b3a9e0c8d3da678...",
+   "log": "41ef31f179eb8a22..."
+  },
+  "gate": {
+   "G1_startup_refusals": "0/13 PASS",
+   "G2_grasp_check": "13/13 PASS (seed 20 now spawns validly with the strip)",
+   "G3_x_median_mm": 10.1,
+   "G3": "FAIL (limit +-7 mm)",
+   "gate_pass": false
+  },
+  "info_not_gate": "release 11/13, full 11/13; R5 inside +-20 mm on 13/13 (x 6.0..18.2, median 10.1); spill 0.915-0.970; foot lift <=0.01 slip <=0.05 mm exact on 11 squatting seeds; release failures: 16 squat drift 10.1 mm > 10, 20 unload IK 2.28 mm > 2",
+  "post_hoc_not_acted_on": "x median fell from 14.0 (31e, offset 0) to 10.1 with the 14 mm stop offset, not to ~0 as the linear replay predicted. Final x correlates negatively with walk-stop arrival error (seeds stopping 15-19 mm short end at +15..+18; arriving +6..+10 end at +6..+8): the arm shift absorbs only part of the arrival error and the arrival spread grew; physics also changed (collider strip). Not tuned, not rerun."
+ },
+ "diag_legacy_seed20": {
+  "run": "runs/g1_tray/diag_legacy_seed20 (trace a668936d3a1576c9..., log 6ca452fcebcc34d2...)",
+  "result": "as expected: SCENE_INVALID at the first tick (tray moved 17.6 mm; cup 1, the mug with the penetrating handle, moved 94.3 mm, +25.3 mm z, tilt 75.3 deg; cups 0/2/3 8.8-19.4 mm); phase scene_invalid at 2.0 s; base command 0 throughout, no approach/grasp; pelvis settle drift 65.9 mm equals the normal settle drift of every Stage A robot (59.7-66.7 mm)",
+  "conclusion": "end-to-end confirmation: legacy collider reproduces the ejection, the strip removes it (seed 20 valid in Stage A), the settle check refuses before task motion"
+ },
+ "stageB": "NOT RUN: Stage A gate G3 failed; per instruction no adjustment, no rerun. Seeds 25-34 remain unused."
+}

@@ -1,0 +1,20 @@
+{
+ "unload_diagnosis_dev25_seed0": {
+  "source": "dev25 episode steps 219/220/229/231/251; FK of measured vs commanded arm joints; URDF gravity",
+  "finding": "ff == arm gravity torque; wrist actual 2-6 mm below target after unload (left -22.1 vs -19.0, right -27.1 vs -25.3 mm in tray frame); PD pushes up 1.7-2.5 N; unload target derived from planned place pose, not measured hand-tray relation"
+ },
+ "offline_monitor_replay": {
+  "model": "static map interp(h_cmd -> pelvis) from diagnostic steady states [(0.665,0.6529),(0.71,0.7096),(0.73,0.7404),(0.74,0.7467)] + first-order lag 0.25 s",
+  "result": {
+   "lead_5mm": "reached 74.1 mm at 2.68 s",
+   "lead_10mm": "reached 74.0 mm at 1.50 s",
+   "lead_15mm": "reached 74.3 mm at 1.44 s"
+  },
+  "label": "model replay, not a simulation"
+ },
+ "diagnostic_raw_sha256": {
+  "trace.json": "d40c1126466a87e5078683f7e61b5031dc545fce6ea019787cec4a1a289e0a8b",
+  "summary.json": "9ade08f182b82b2814f8543ec0e80431927597a5f3c2cb935264efd77e660755",
+  "log": "a8de4641ed599db4741aedcb8a1fdfada05e3be3283071bfc61c8e946b6536e9"
+ }
+}

@@ -1,0 +1,169 @@
+{
+ "0": [
+  "wt/g1-tray/runs/g1_tray/cap_retreat_dev28",
+  "wt/g1-tray/runs/g1_tray/corrected_place_dev24",
+  "wt/g1-tray/runs/g1_tray/dev10",
+  "wt/g1-tray/runs/g1_tray/dev11",
+  "wt/g1-tray/runs/g1_tray/dev12",
+  "wt/g1-tray/runs/g1_tray/dev13",
+  "wt/g1-tray/runs/g1_tray/dev14",
+  "wt/g1-tray/runs/g1_tray/dev15",
+  "wt/g1-tray/runs/g1_tray/dev16",
+  "wt/g1-tray/runs/g1_tray/dev17",
+  "wt/g1-tray/runs/g1_tray/dev18",
+  "wt/g1-tray/runs/g1_tray/dev19",
+  "wt/g1-tray/runs/g1_tray/dev2",
+  "wt/g1-tray/runs/g1_tray/dev3",
+  "wt/g1-tray/runs/g1_tray/dev4",
+  "wt/g1-tray/runs/g1_tray/dev5",
+  "wt/g1-tray/runs/g1_tray/dev6",
+  "wt/g1-tray/runs/g1_tray/dev7",
+  "wt/g1-tray/runs/g1_tray/dev8",
+  "wt/g1-tray/runs/g1_tray/dev9",
+  "wt/g1-tray/runs/g1_tray/dev_stand1",
+  "wt/g1-tray/runs/g1_tray/flat_shadow_dev20",
+  "wt/g1-tray/runs/g1_tray/margin_settle_dev29",
+  "wt/g1-tray/runs/g1_tray/payload_ab_dev23",
+  "wt/g1-tray/runs/g1_tray/perceived_place_dev22",
+  "wt/g1-tray/runs/g1_tray/servo_squat_dev26",
+  "wt/g1-tray/runs/g1_tray/squat_release_dev25",
+  "wt/g1-tray/runs/g1_tray/tilt_squat_dev27",
+  "wt/g1-tray/runs/g1_tray/tol_sweep_dev21",
+  "wt/g1-tray/runs/g1_tray/train_fix31b",
+  "wt/g1-tray/runs/g1_tray/train_fix31c",
+  "wt/g1-tray/runs/g1_tray/train_fix31d",
+  "wt/g1-tray/runs/g1_tray/train_fix31e"
+ ],
+ "1": [
+  "wt/g1-tray/runs/g1_tray/cap_retreat_dev28",
+  "wt/g1-tray/runs/g1_tray/corrected_place_dev24",
+  "wt/g1-tray/runs/g1_tray/margin_settle_dev29",
+  "wt/g1-tray/runs/g1_tray/payload_ab_dev23",
+  "wt/g1-tray/runs/g1_tray/servo_squat_dev26",
+  "wt/g1-tray/runs/g1_tray/squat_release_dev25",
+  "wt/g1-tray/runs/g1_tray/tilt_squat_dev27",
+  "wt/g1-tray/runs/g1_tray/train_fix31b",
+  "wt/g1-tray/runs/g1_tray/train_fix31c",
+  "wt/g1-tray/runs/g1_tray/train_fix31d",
+  "wt/g1-tray/runs/g1_tray/train_fix31e"
+ ],
+ "2": [
+  "wt/g1-tray/runs/g1_tray/cap_retreat_dev28",
+  "wt/g1-tray/runs/g1_tray/corrected_place_dev24",
+  "wt/g1-tray/runs/g1_tray/margin_settle_dev29",
+  "wt/g1-tray/runs/g1_tray/payload_ab_dev23",
+  "wt/g1-tray/runs/g1_tray/servo_squat_dev26",
+  "wt/g1-tray/runs/g1_tray/squat_release_dev25",
+  "wt/g1-tray/runs/g1_tray/tilt_squat_dev27",
+  "wt/g1-tray/runs/g1_tray/train_fix31b",
+  "wt/g1-tray/runs/g1_tray/train_fix31c",
+  "wt/g1-tray/runs/g1_tray/train_fix31d",
+  "wt/g1-tray/runs/g1_tray/train_fix31e"
+ ],
+ "3": [
+  "wt/g1-tray/runs/g1_tray/heldout_dev30"
+ ],
+ "4": [
+  "wt/g1-tray/runs/g1_tray/heldout_dev30"
+ ],
+ "5": [
+  "wt/g1-tray/runs/g1_tray/heldout_dev30"
+ ],
+ "6": [
+  "wt/g1-tray/runs/g1_tray/heldout_dev30"
+ ],
+ "7": [
+  "wt/g1-tray/runs/g1_tray/heldout_dev30"
+ ],
+ "8": [
+  "wt/g1-tray/runs/g1_tray/heldout_dev31"
+ ],
+ "9": [
+  "wt/g1-tray/runs/g1_tray/heldout_dev31"
+ ],
+ "10": [
+  "wt/g1-tray/runs/g1_tray/heldout_dev31"
+ ],
+ "11": [
+  "wt/g1-tray/runs/g1_tray/heldout_dev31"
+ ],
+ "12": [
+  "wt/g1-tray/runs/g1_tray/heldout_dev31"
+ ],
+ "13": [
+  "wt/g1-tray/runs/g1_tray/heldout_dev31"
+ ],
+ "14": [
+  "wt/g1-tray/runs/g1_tray/heldout_dev31"
+ ],
+ "15": [
+  "wt/g1-tray/runs/g1_tray/train_diag31a",
+  "wt/g1-tray/runs/g1_tray/train_fix31b",
+  "wt/g1-tray/runs/g1_tray/train_fix31c",
+  "wt/g1-tray/runs/g1_tray/train_fix31d",
+  "wt/g1-tray/runs/g1_tray/train_fix31e"
+ ],
+ "16": [
+  "wt/g1-tray/runs/g1_tray/train_diag31a",
+  "wt/g1-tray/runs/g1_tray/train_fix31b",
+  "wt/g1-tray/runs/g1_tray/train_fix31c",
+  "wt/g1-tray/runs/g1_tray/train_fix31d",
+  "wt/g1-tray/runs/g1_tray/train_fix31e"
+ ],
+ "17": [
+  "wt/g1-tray/runs/g1_tray/train_diag31a",
+  "wt/g1-tray/runs/g1_tray/train_fix31b",
+  "wt/g1-tray/runs/g1_tray/train_fix31c",
+  "wt/g1-tray/runs/g1_tray/train_fix31d",
+  "wt/g1-tray/runs/g1_tray/train_fix31e"
+ ],
+ "18": [
+  "wt/g1-tray/runs/g1_tray/train_diag31a",
+  "wt/g1-tray/runs/g1_tray/train_fix31b",
+  "wt/g1-tray/runs/g1_tray/train_fix31c",
+  "wt/g1-tray/runs/g1_tray/train_fix31d",
+  "wt/g1-tray/runs/g1_tray/train_fix31e"
+ ],
+ "19": [
+  "wt/g1-tray/runs/g1_tray/train_diag31a",
+  "wt/g1-tray/runs/g1_tray/train_fix31b",
+  "wt/g1-tray/runs/g1_tray/train_fix31c",
+  "wt/g1-tray/runs/g1_tray/train_fix31d",
+  "wt/g1-tray/runs/g1_tray/train_fix31e"
+ ],
+ "20": [
+  "wt/g1-tray/runs/g1_tray/train_diag31a",
+  "wt/g1-tray/runs/g1_tray/train_fix31b",
+  "wt/g1-tray/runs/g1_tray/train_fix31c",
+  "wt/g1-tray/runs/g1_tray/train_fix31d",
+  "wt/g1-tray/runs/g1_tray/train_fix31e"
+ ],
+ "21": [
+  "wt/g1-tray/runs/g1_tray/train_diag31a",
+  "wt/g1-tray/runs/g1_tray/train_fix31b",
+  "wt/g1-tray/runs/g1_tray/train_fix31c",
+  "wt/g1-tray/runs/g1_tray/train_fix31d",
+  "wt/g1-tray/runs/g1_tray/train_fix31e"
+ ],
+ "22": [
+  "wt/g1-tray/runs/g1_tray/train_diag31a",
+  "wt/g1-tray/runs/g1_tray/train_fix31b",
+  "wt/g1-tray/runs/g1_tray/train_fix31c",
+  "wt/g1-tray/runs/g1_tray/train_fix31d",
+  "wt/g1-tray/runs/g1_tray/train_fix31e"
+ ],
+ "23": [
+  "wt/g1-tray/runs/g1_tray/train_diag31a",
+  "wt/g1-tray/runs/g1_tray/train_fix31b",
+  "wt/g1-tray/runs/g1_tray/train_fix31c",
+  "wt/g1-tray/runs/g1_tray/train_fix31d",
+  "wt/g1-tray/runs/g1_tray/train_fix31e"
+ ],
+ "24": [
+  "wt/g1-tray/runs/g1_tray/train_diag31a",
+  "wt/g1-tray/runs/g1_tray/train_fix31b",
+  "wt/g1-tray/runs/g1_tray/train_fix31c",
+  "wt/g1-tray/runs/g1_tray/train_fix31d",
+  "wt/g1-tray/runs/g1_tray/train_fix31e"
+ ]
+}

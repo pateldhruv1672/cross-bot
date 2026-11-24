@@ -1,0 +1,674 @@
+[
+ {
+  "t": 5.7,
+  "tag": "grasp",
+  "phase": "stop",
+  "ok": true,
+  "score": 0.918,
+  "n_pts": 118537,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "pos_err_mm": 60.0,
+  "pos_err_tray_mm": [
+   59.9,
+   -3.4,
+   -0.4
+  ],
+  "yaw_err_deg": -0.3,
+  "normal_err_deg": 0.04,
+  "tilt_perc_deg": 0.04,
+  "cups_seen": null,
+  "footprint_mm": [
+   263.2,
+   443.8
+  ],
+  "rim_check_mm": 27.9,
+  "latency_s": 0.82
+ },
+ {
+  "t": 12.5,
+  "tag": "monitor",
+  "phase": "hold",
+  "ok": true,
+  "score": 0.934,
+  "n_pts": 152886,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "pos_err_mm": 46.5,
+  "pos_err_tray_mm": [
+   43.3,
+   1.6,
+   -16.9
+  ],
+  "yaw_err_deg": -0.24,
+  "normal_err_deg": 2.48,
+  "tilt_perc_deg": 5.69,
+  "cups_seen": 0,
+  "footprint_mm": [
+   282.1,
+   444.6
+  ],
+  "rim_check_mm": 27.7,
+  "latency_s": 1.024
+ },
+ {
+  "t": 13.0,
+  "tag": "monitor",
+  "phase": "hold",
+  "ok": true,
+  "score": 0.918,
+  "n_pts": 168814,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "pos_err_mm": 40.4,
+  "pos_err_tray_mm": [
+   40.4,
+   0.2,
+   2.8
+  ],
+  "yaw_err_deg": -0.04,
+  "normal_err_deg": 0.48,
+  "tilt_perc_deg": 6.87,
+  "cups_seen": 0,
+  "footprint_mm": [
+   285.7,
+   444.4
+  ],
+  "rim_check_mm": 27.7,
+  "latency_s": 1.036
+ },
+ {
+  "t": 13.5,
+  "tag": "monitor",
+  "phase": "carry",
+  "ok": true,
+  "score": 0.918,
+  "n_pts": 168745,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "pos_err_mm": 39.6,
+  "pos_err_tray_mm": [
+   39.6,
+   0.1,
+   1.5
+  ],
+  "yaw_err_deg": -0.06,
+  "normal_err_deg": 0.14,
+  "tilt_perc_deg": 6.92,
+  "cups_seen": 0,
+  "footprint_mm": [
+   286.2,
+   444.6
+  ],
+  "rim_check_mm": 27.6,
+  "latency_s": 1.112
+ },
+ {
+  "t": 14.0,
+  "tag": "monitor",
+  "phase": "carry",
+  "ok": true,
+  "score": 0.918,
+  "n_pts": 172403,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "pos_err_mm": 47.6,
+  "pos_err_tray_mm": [
+   47.5,
+   0.6,
+   -2.1
+  ],
+  "yaw_err_deg": 0.07,
+  "normal_err_deg": 0.58,
+  "tilt_perc_deg": 7.98,
+  "cups_seen": 0,
+  "footprint_mm": [
+   277.6,
+   444.5
+  ],
+  "rim_check_mm": 27.7,
+  "latency_s": 1.052
+ },
+ {
+  "t": 14.5,
+  "tag": "monitor",
+  "phase": "carry",
+  "ok": true,
+  "score": 0.898,
+  "n_pts": 172498,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "pos_err_mm": 48.5,
+  "pos_err_tray_mm": [
+   48.5,
+   0.5,
+   -0.1
+  ],
+  "yaw_err_deg": 0.1,
+  "normal_err_deg": 0.07,
+  "tilt_perc_deg": 7.98,
+  "cups_seen": 0,
+  "footprint_mm": [
+   278.2,
+   444.8
+  ],
+  "rim_check_mm": 27.7,
+  "latency_s": 1.063
+ },
+ {
+  "t": 15.0,
+  "tag": "monitor",
+  "phase": "carry",
+  "ok": true,
+  "score": 0.898,
+  "n_pts": 172291,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "pos_err_mm": 50.0,
+  "pos_err_tray_mm": [
+   50.0,
+   -0.3,
+   0.9
+  ],
+  "yaw_err_deg": -0.14,
+  "normal_err_deg": 0.12,
+  "tilt_perc_deg": 8.14,
+  "cups_seen": 0,
+  "footprint_mm": [
+   276.2,
+   444.8
+  ],
+  "rim_check_mm": 27.7,
+  "latency_s": 1.059
+ },
+ {
+  "t": 15.5,
+  "tag": "monitor",
+  "phase": "carry",
+  "ok": true,
+  "score": 0.891,
+  "n_pts": 172626,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "pos_err_mm": 48.7,
+  "pos_err_tray_mm": [
+   48.7,
+   0.1,
+   0.9
+  ],
+  "yaw_err_deg": -0.05,
+  "normal_err_deg": 0.13,
+  "tilt_perc_deg": 8.21,
+  "cups_seen": 0,
+  "footprint_mm": [
+   277.5,
+   444.7
+  ],
+  "rim_check_mm": 27.6,
+  "latency_s": 1.068
+ },
+ {
+  "t": 16.0,
+  "tag": "monitor",
+  "phase": "carry",
+  "ok": true,
+  "score": 0.875,
+  "n_pts": 172394,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "pos_err_mm": 49.4,
+  "pos_err_tray_mm": [
+   49.4,
+   -0.2,
+   0.8
+  ],
+  "yaw_err_deg": -0.12,
+  "normal_err_deg": 0.06,
+  "tilt_perc_deg": 8.17,
+  "cups_seen": 0,
+  "footprint_mm": [
+   277.2,
+   444.3
+  ],
+  "rim_check_mm": 27.7,
+  "latency_s": 1.064
+ },
+ {
+  "t": 16.5,
+  "tag": "monitor",
+  "phase": "carry",
+  "ok": true,
+  "score": 0.875,
+  "n_pts": 171949,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "pos_err_mm": 50.0,
+  "pos_err_tray_mm": [
+   50.0,
+   -0.4,
+   0.8
+  ],
+  "yaw_err_deg": -0.32,
+  "normal_err_deg": 0.12,
+  "tilt_perc_deg": 8.28,
+  "cups_seen": 0,
+  "footprint_mm": [
+   276.8,
+   444.6
+  ],
+  "rim_check_mm": 27.7,
+  "latency_s": 1.046
+ },
+ {
+  "t": 17.0,
+  "tag": "monitor",
+  "phase": "carry",
+  "ok": true,
+  "score": 0.879,
+  "n_pts": 173664,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "pos_err_mm": 49.8,
+  "pos_err_tray_mm": [
+   49.8,
+   -0.2,
+   0.8
+  ],
+  "yaw_err_deg": -0.29,
+  "normal_err_deg": 0.1,
+  "tilt_perc_deg": 8.31,
+  "cups_seen": 0,
+  "footprint_mm": [
+   277.3,
+   444.6
+  ],
+  "rim_check_mm": 27.7,
+  "latency_s": 1.067
+ },
+ {
+  "t": 17.5,
+  "tag": "monitor",
+  "phase": "carry",
+  "ok": true,
+  "score": 0.879,
+  "n_pts": 173356,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "pos_err_mm": 49.6,
+  "pos_err_tray_mm": [
+   49.6,
+   -0.5,
+   0.9
+  ],
+  "yaw_err_deg": -0.34,
+  "normal_err_deg": 0.12,
+  "tilt_perc_deg": 8.35,
+  "cups_seen": 0,
+  "footprint_mm": [
+   277.6,
+   444.9
+  ],
+  "rim_check_mm": 27.7,
+  "latency_s": 1.052
+ },
+ {
+  "t": 18.0,
+  "tag": "monitor",
+  "phase": "carry",
+  "ok": true,
+  "score": 0.871,
+  "n_pts": 173376,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "pos_err_mm": 49.6,
+  "pos_err_tray_mm": [
+   49.6,
+   -0.3,
+   0.8
+  ],
+  "yaw_err_deg": -0.24,
+  "normal_err_deg": 0.1,
+  "tilt_perc_deg": 8.39,
+  "cups_seen": 0,
+  "footprint_mm": [
+   277.0,
+   444.5
+  ],
+  "rim_check_mm": 27.7,
+  "latency_s": 1.064
+ },
+ {
+  "t": 18.5,
+  "tag": "monitor",
+  "phase": "carry",
+  "ok": true,
+  "score": 0.871,
+  "n_pts": 174274,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "pos_err_mm": 48.9,
+  "pos_err_tray_mm": [
+   48.9,
+   -0.1,
+   0.9
+  ],
+  "yaw_err_deg": -0.18,
+  "normal_err_deg": 0.12,
+  "tilt_perc_deg": 8.39,
+  "cups_seen": 0,
+  "footprint_mm": [
+   278.4,
+   444.6
+  ],
+  "rim_check_mm": 27.7,
+  "latency_s": 1.064
+ },
+ {
+  "t": 19.0,
+  "tag": "monitor",
+  "phase": "carry",
+  "ok": true,
+  "score": 0.875,
+  "n_pts": 174580,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "pos_err_mm": 49.2,
+  "pos_err_tray_mm": [
+   49.2,
+   -0.2,
+   0.8
+  ],
+  "yaw_err_deg": -0.25,
+  "normal_err_deg": 0.12,
+  "tilt_perc_deg": 8.43,
+  "cups_seen": 0,
+  "footprint_mm": [
+   278.4,
+   444.8
+  ],
+  "rim_check_mm": 27.7,
+  "latency_s": 1.078
+ },
+ {
+  "t": 19.5,
+  "tag": "monitor",
+  "phase": "carry",
+  "ok": true,
+  "score": 0.871,
+  "n_pts": 174583,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "pos_err_mm": 48.3,
+  "pos_err_tray_mm": [
+   48.3,
+   0.1,
+   0.8
+  ],
+  "yaw_err_deg": -0.01,
+  "normal_err_deg": 0.12,
+  "tilt_perc_deg": 8.44,
+  "cups_seen": 0,
+  "footprint_mm": [
+   278.4,
+   444.4
+  ],
+  "rim_check_mm": 27.7,
+  "latency_s": 1.069
+ },
+ {
+  "t": 20.0,
+  "tag": "monitor",
+  "phase": "carry",
+  "ok": true,
+  "score": 0.883,
+  "n_pts": 173027,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "pos_err_mm": 48.0,
+  "pos_err_tray_mm": [
+   48.0,
+   0.4,
+   0.8
+  ],
+  "yaw_err_deg": 0.09,
+  "normal_err_deg": 0.13,
+  "tilt_perc_deg": 8.42,
+  "cups_seen": 0,
+  "footprint_mm": [
+   278.3,
+   444.2
+  ],
+  "rim_check_mm": 27.7,
+  "latency_s": 1.062
+ },
+ {
+  "t": 20.5,
+  "tag": "monitor",
+  "phase": "carry",
+  "ok": true,
+  "score": 0.855,
+  "n_pts": 172884,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "pos_err_mm": 48.4,
+  "pos_err_tray_mm": [
+   48.4,
+   0.1,
+   0.9
+  ],
+  "yaw_err_deg": -0.01,
+  "normal_err_deg": 0.13,
+  "tilt_perc_deg": 8.44,
+  "cups_seen": 0,
+  "footprint_mm": [
+   278.2,
+   444.4
+  ],
+  "rim_check_mm": 27.7,
+  "latency_s": 1.055
+ },
+ {
+  "t": 21.0,
+  "tag": "monitor",
+  "phase": "carry",
+  "ok": true,
+  "score": 0.852,
+  "n_pts": 172384,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "pos_err_mm": 47.9,
+  "pos_err_tray_mm": [
+   47.9,
+   0.2,
+   0.9
+  ],
+  "yaw_err_deg": 0.0,
+  "normal_err_deg": 0.15,
+  "tilt_perc_deg": 8.47,
+  "cups_seen": 0,
+  "footprint_mm": [
+   278.6,
+   444.3
+  ],
+  "rim_check_mm": 27.7,
+  "latency_s": 1.054
+ },
+ {
+  "t": 21.5,
+  "tag": "monitor",
+  "phase": "carry",
+  "ok": true,
+  "score": 0.844,
+  "n_pts": 172694,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "pos_err_mm": 48.3,
+  "pos_err_tray_mm": [
+   48.3,
+   0.1,
+   0.9
+  ],
+  "yaw_err_deg": 0.02,
+  "normal_err_deg": 0.12,
+  "tilt_perc_deg": 8.43,
+  "cups_seen": 0,
+  "footprint_mm": [
+   278.2,
+   444.4
+  ],
+  "rim_check_mm": 27.7,
+  "latency_s": 1.059
+ },
+ {
+  "t": 22.0,
+  "tag": "monitor",
+  "phase": "carry",
+  "ok": true,
+  "score": 0.871,
+  "n_pts": 173138,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "pos_err_mm": 48.2,
+  "pos_err_tray_mm": [
+   48.2,
+   0.3,
+   0.8
+  ],
+  "yaw_err_deg": 0.02,
+  "normal_err_deg": 0.11,
+  "tilt_perc_deg": 8.45,
+  "cups_seen": 0,
+  "footprint_mm": [
+   278.3,
+   444.4
+  ],
+  "rim_check_mm": 27.7,
+  "latency_s": 1.071
+ },
+ {
+  "t": 22.5,
+  "tag": "monitor",
+  "phase": "carry",
+  "ok": true,
+  "score": 0.863,
+  "n_pts": 172697,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "pos_err_mm": 48.7,
+  "pos_err_tray_mm": [
+   48.7,
+   -0.0,
+   0.8
+  ],
+  "yaw_err_deg": -0.18,
+  "normal_err_deg": 0.08,
+  "tilt_perc_deg": 8.43,
+  "cups_seen": 0,
+  "footprint_mm": [
+   278.4,
+   444.4
+  ],
+  "rim_check_mm": 27.7,
+  "latency_s": 1.041
+ },
+ {
+  "t": 23.0,
+  "tag": "monitor",
+  "phase": "carry",
+  "ok": true,
+  "score": 0.887,
+  "n_pts": 172646,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "pos_err_mm": 49.1,
+  "pos_err_tray_mm": [
+   49.0,
+   -0.3,
+   0.8
+  ],
+  "yaw_err_deg": -0.31,
+  "normal_err_deg": 0.11,
+  "tilt_perc_deg": 8.44,
+  "cups_seen": 0,
+  "footprint_mm": [
+   278.9,
+   444.8
+  ],
+  "rim_check_mm": 27.7,
+  "latency_s": 1.058
+ },
+ {
+  "t": 23.5,
+  "tag": "monitor",
+  "phase": "end",
+  "ok": true,
+  "score": 0.883,
+  "n_pts": 173219,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "pos_err_mm": 49.1,
+  "pos_err_tray_mm": [
+   49.1,
+   -0.2,
+   0.9
+  ],
+  "yaw_err_deg": -0.22,
+  "normal_err_deg": 0.12,
+  "tilt_perc_deg": 8.45,
+  "cups_seen": 0,
+  "footprint_mm": [
+   278.2,
+   444.7
+  ],
+  "rim_check_mm": 27.7,
+  "latency_s": 1.058
+ }
+]

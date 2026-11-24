@@ -1,0 +1,18 @@
+{
+ "total_mass_kg": 33.82,
+ "com_world": [
+  0.8533,
+  0.0023,
+  0.6688
+ ],
+ "sole_z": -0.0,
+ "support_polygon_area_cm2": 522.8,
+ "com_margin_to_support_edge_mm": 72.0,
+ "com_minus_support_centroid_mm": [
+  -15.6,
+  3.0
+ ],
+ "index": 229,
+ "phase": "p_unload",
+ "note": "static, measured joints + sim pelvis pose, URDF masses incl. hands, sole = 4 URDF contact spheres per foot; tray load not included (resting on the stand)"
+}

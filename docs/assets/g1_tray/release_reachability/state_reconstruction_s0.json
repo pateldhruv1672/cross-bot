@@ -1,0 +1,110 @@
+{
+ "100": {
+  "phase": "close",
+  "t": 10.1,
+  "trace_t": 10.1,
+  "wrist_reconstruction_err_mm": [
+   0.0,
+   0.1
+  ],
+  "T_torso_tray_xyz_mm": [
+   308.6,
+   33.4,
+   13.4
+  ],
+  "pelvis_z": 0.7465,
+  "per_side": {
+   "left": {
+    "min_clear_mm": -0.1,
+    "to": "tray_floor",
+    "lowest_under_floor_mm": 0.1
+   },
+   "right": {
+    "min_clear_mm": -0.1,
+    "to": "tray_floor",
+    "lowest_under_floor_mm": 0.1
+   }
+  }
+ },
+ "203": {
+  "phase": "p_lower",
+  "t": 20.400000000000002,
+  "trace_t": 20.4,
+  "wrist_reconstruction_err_mm": [
+   0.3,
+   0.3
+  ],
+  "T_torso_tray_xyz_mm": [
+   307.6,
+   5.3,
+   20.7
+  ],
+  "pelvis_z": 0.7472,
+  "per_side": {
+   "left": {
+    "min_clear_mm": -0.5,
+    "to": "tray_floor",
+    "lowest_under_floor_mm": 0.5
+   },
+   "right": {
+    "min_clear_mm": -0.6,
+    "to": "tray_floor",
+    "lowest_under_floor_mm": 0.6
+   }
+  }
+ },
+ "219": {
+  "phase": "p_release",
+  "t": 22.0,
+  "trace_t": 22.0,
+  "wrist_reconstruction_err_mm": [
+   0.0,
+   0.0
+  ],
+  "T_torso_tray_xyz_mm": [
+   308.3,
+   7.9,
+   17.6
+  ],
+  "pelvis_z": 0.7469,
+  "per_side": {
+   "left": {
+    "min_clear_mm": 0.0,
+    "to": "tray_floor",
+    "lowest_under_floor_mm": -0.0
+   },
+   "right": {
+    "min_clear_mm": -0.5,
+    "to": "tray_floor",
+    "lowest_under_floor_mm": 0.5
+   }
+  }
+ },
+ "229": {
+  "phase": "p_unload",
+  "t": 23.0,
+  "trace_t": 23.0,
+  "wrist_reconstruction_err_mm": [
+   0.2,
+   0.2
+  ],
+  "T_torso_tray_xyz_mm": [
+   309.8,
+   6.6,
+   13.6
+  ],
+  "pelvis_z": 0.7467,
+  "per_side": {
+   "left": {
+    "min_clear_mm": 0.1,
+    "to": "tray_floor",
+    "lowest_under_floor_mm": -0.1
+   },
+   "right": {
+    "min_clear_mm": -0.5,
+    "to": "tray_floor",
+    "lowest_under_floor_mm": 0.5
+   }
+  }
+ }
+}

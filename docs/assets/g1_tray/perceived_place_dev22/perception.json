@@ -1,0 +1,1163 @@
+[
+ {
+  "t": 5.7,
+  "tag": "view",
+  "phase": "view_stop",
+  "ok": true,
+  "score": 0.953,
+  "n_pts": 107800,
+  "partial": {
+   "x": false,
+   "y": false
+  },
+  "resolved_by_prior": {
+   "x": false,
+   "y": false
+  },
+  "mask_border": {
+   "top": false,
+   "bottom": false,
+   "left": false,
+   "right": false
+  },
+  "prior_consistency": null,
+  "pos_err_mm": 4.5,
+  "pos_err_tray_mm": [
+   0.5,
+   4.3,
+   1.2
+  ],
+  "yaw_err_deg": 0.17,
+  "normal_err_deg": 0.09,
+  "tilt_perc_deg": 0.09,
+  "cups_seen": 4,
+  "cups_on_tray": 4,
+  "cup_scores": [
+   0.957,
+   0.953,
+   0.953,
+   0.949,
+   0.93,
+   0.926,
+   0.922,
+   0.922
+  ],
+  "footprint_mm": [
+   327.3,
+   443.5
+  ],
+  "rim_check_mm": 27.8,
+  "grasp_observable": true,
+  "full_view": true,
+  "latency_s": 0.975
+ },
+ {
+  "t": 8.64,
+  "tag": "grasp",
+  "phase": "stop",
+  "odom_prior_err_tray_mm": [
+   -0.3,
+   5.1,
+   1.2
+  ],
+  "odom_prior_yaw_err_deg": 0.24,
+  "base_moved_mm": 138.0,
+  "ok": true,
+  "score": 0.953,
+  "n_pts": 110614,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "resolved_by_prior": {
+   "x": true,
+   "y": false
+  },
+  "mask_border": {
+   "top": false,
+   "bottom": false,
+   "left": false,
+   "right": false
+  },
+  "prior_consistency": {
+   "dpos_tray_m": [
+    -0.0023,
+    -0.0074,
+    -0.0012
+   ],
+   "dyaw_deg": -1.0,
+   "ok": true,
+   "gate": [
+    0.02,
+    2.0
+   ]
+  },
+  "pos_err_mm": 3.4,
+  "pos_err_tray_mm": [
+   -2.5,
+   -2.3,
+   -0.0
+  ],
+  "yaw_err_deg": -0.76,
+  "normal_err_deg": 0.05,
+  "tilt_perc_deg": 0.05,
+  "cups_seen": 4,
+  "cups_on_tray": 4,
+  "cup_scores": [
+   0.953,
+   0.953,
+   0.953,
+   0.945,
+   0.945,
+   0.941,
+   0.938,
+   0.934
+  ],
+  "footprint_mm": [
+   266.2,
+   444.8
+  ],
+  "rim_check_mm": 27.8,
+  "no_prior_err_tray_mm": [
+   60.3,
+   -3.1,
+   -0.0
+  ],
+  "grasp_observable": true,
+  "latency_s": 1.376
+ },
+ {
+  "t": 15.4,
+  "tag": "monitor",
+  "phase": "hold",
+  "ok": true,
+  "score": 0.957,
+  "n_pts": 140987,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "resolved_by_prior": {
+   "x": false,
+   "y": false
+  },
+  "mask_border": {
+   "top": false,
+   "bottom": true,
+   "left": false,
+   "right": false
+  },
+  "prior_consistency": null,
+  "pos_err_mm": 52.5,
+  "pos_err_tray_mm": [
+   48.8,
+   1.8,
+   -19.4
+  ],
+  "yaw_err_deg": -0.21,
+  "normal_err_deg": 2.7,
+  "tilt_perc_deg": 4.22,
+  "cups_seen": 4,
+  "cups_on_tray": 4,
+  "cup_scores": [
+   0.957,
+   0.957,
+   0.957,
+   0.953,
+   0.938,
+   0.938,
+   0.938,
+   0.934
+  ],
+  "footprint_mm": [
+   276.5,
+   444.8
+  ],
+  "rim_check_mm": 27.8,
+  "grasp_observable": false,
+  "grasp_refusal": "tray centre unobservable along ['x'] (truncated footprint, no prior): re-perceive from a whole-tray view",
+  "latency_s": 1.904
+ },
+ {
+  "t": 15.9,
+  "tag": "monitor",
+  "phase": "hold",
+  "ok": true,
+  "score": 0.961,
+  "n_pts": 160099,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "resolved_by_prior": {
+   "x": false,
+   "y": false
+  },
+  "mask_border": {
+   "top": false,
+   "bottom": true,
+   "left": false,
+   "right": false
+  },
+  "prior_consistency": null,
+  "pos_err_mm": 46.8,
+  "pos_err_tray_mm": [
+   46.8,
+   -0.5,
+   2.8
+  ],
+  "yaw_err_deg": -0.48,
+  "normal_err_deg": 0.56,
+  "tilt_perc_deg": 6.75,
+  "cups_seen": 4,
+  "cups_on_tray": 4,
+  "cup_scores": [
+   0.957,
+   0.953,
+   0.953,
+   0.953,
+   0.949,
+   0.945,
+   0.945,
+   0.945
+  ],
+  "footprint_mm": [
+   280.7,
+   445.3
+  ],
+  "rim_check_mm": 27.7,
+  "grasp_observable": false,
+  "grasp_refusal": "tray centre unobservable along ['x'] (truncated footprint, no prior): re-perceive from a whole-tray view",
+  "latency_s": 3.622
+ },
+ {
+  "t": 16.44,
+  "tag": "monitor",
+  "phase": "carry",
+  "ok": true,
+  "score": 0.953,
+  "n_pts": 159533,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "resolved_by_prior": {
+   "x": false,
+   "y": false
+  },
+  "mask_border": {
+   "top": false,
+   "bottom": true,
+   "left": false,
+   "right": false
+  },
+  "prior_consistency": null,
+  "pos_err_mm": 45.2,
+  "pos_err_tray_mm": [
+   45.2,
+   -0.2,
+   2.2
+  ],
+  "yaw_err_deg": -0.17,
+  "normal_err_deg": 0.07,
+  "tilt_perc_deg": 6.81,
+  "cups_seen": 4,
+  "cups_on_tray": 4,
+  "cup_scores": [
+   0.949,
+   0.949,
+   0.949,
+   0.945,
+   0.938,
+   0.938,
+   0.938,
+   0.938
+  ],
+  "footprint_mm": [
+   281.7,
+   445.2
+  ],
+  "rim_check_mm": 27.6,
+  "grasp_observable": false,
+  "grasp_refusal": "tray centre unobservable along ['x'] (truncated footprint, no prior): re-perceive from a whole-tray view",
+  "latency_s": 2.617
+ },
+ {
+  "t": 16.94,
+  "tag": "monitor",
+  "phase": "carry",
+  "ok": true,
+  "score": 0.957,
+  "n_pts": 154407,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "resolved_by_prior": {
+   "x": false,
+   "y": false
+  },
+  "mask_border": {
+   "top": false,
+   "bottom": true,
+   "left": false,
+   "right": false
+  },
+  "prior_consistency": null,
+  "pos_err_mm": 53.0,
+  "pos_err_tray_mm": [
+   52.3,
+   -1.2,
+   8.3
+  ],
+  "yaw_err_deg": -0.27,
+  "normal_err_deg": 1.29,
+  "tilt_perc_deg": 9.67,
+  "cups_seen": 4,
+  "cups_on_tray": 4,
+  "cup_scores": [
+   0.961,
+   0.961,
+   0.961,
+   0.957,
+   0.945,
+   0.941,
+   0.941,
+   0.941
+  ],
+  "footprint_mm": [
+   273.5,
+   444.3
+  ],
+  "rim_check_mm": 27.7,
+  "grasp_observable": false,
+  "grasp_refusal": "tray centre unobservable along ['x'] (truncated footprint, no prior): re-perceive from a whole-tray view",
+  "latency_s": 3.828
+ },
+ {
+  "t": 17.44,
+  "tag": "monitor",
+  "phase": "carry",
+  "ok": true,
+  "score": 0.949,
+  "n_pts": 141946,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "resolved_by_prior": {
+   "x": false,
+   "y": false
+  },
+  "mask_border": {
+   "top": false,
+   "bottom": true,
+   "left": false,
+   "right": false
+  },
+  "prior_consistency": null,
+  "pos_err_mm": 60.1,
+  "pos_err_tray_mm": [
+   59.7,
+   -5.1,
+   -5.4
+  ],
+  "yaw_err_deg": -0.11,
+  "normal_err_deg": 1.15,
+  "tilt_perc_deg": 8.95,
+  "cups_seen": 4,
+  "cups_on_tray": 4,
+  "cup_scores": [
+   0.953,
+   0.949,
+   0.949,
+   0.945,
+   0.934,
+   0.934,
+   0.934,
+   0.93
+  ],
+  "footprint_mm": [
+   270.5,
+   445.5
+  ],
+  "rim_check_mm": 27.8,
+  "grasp_observable": false,
+  "grasp_refusal": "tray centre unobservable along ['x'] (truncated footprint, no prior): re-perceive from a whole-tray view",
+  "latency_s": 1.092
+ },
+ {
+  "t": 17.94,
+  "tag": "monitor",
+  "phase": "carry",
+  "ok": true,
+  "score": 0.945,
+  "n_pts": 148477,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "resolved_by_prior": {
+   "x": false,
+   "y": false
+  },
+  "mask_border": {
+   "top": false,
+   "bottom": true,
+   "left": false,
+   "right": false
+  },
+  "prior_consistency": null,
+  "pos_err_mm": 70.7,
+  "pos_err_tray_mm": [
+   70.1,
+   8.0,
+   3.5
+  ],
+  "yaw_err_deg": 0.53,
+  "normal_err_deg": 1.18,
+  "tilt_perc_deg": 10.06,
+  "cups_seen": 4,
+  "cups_on_tray": 4,
+  "cup_scores": [
+   0.945,
+   0.945,
+   0.941,
+   0.934,
+   0.93,
+   0.926,
+   0.91,
+   0.906
+  ],
+  "footprint_mm": [
+   257.7,
+   444.5
+  ],
+  "rim_check_mm": 27.8,
+  "grasp_observable": false,
+  "grasp_refusal": "tray centre unobservable along ['x'] (truncated footprint, no prior): re-perceive from a whole-tray view",
+  "latency_s": 1.124
+ },
+ {
+  "t": 18.44,
+  "tag": "monitor",
+  "phase": "carry",
+  "ok": true,
+  "score": 0.941,
+  "n_pts": 144467,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "resolved_by_prior": {
+   "x": false,
+   "y": false
+  },
+  "mask_border": {
+   "top": false,
+   "bottom": true,
+   "left": false,
+   "right": false
+  },
+  "prior_consistency": null,
+  "pos_err_mm": 71.1,
+  "pos_err_tray_mm": [
+   70.5,
+   9.2,
+   -1.9
+  ],
+  "yaw_err_deg": -0.49,
+  "normal_err_deg": 1.88,
+  "tilt_perc_deg": 8.75,
+  "cups_seen": 4,
+  "cups_on_tray": 4,
+  "cup_scores": [
+   0.945,
+   0.941,
+   0.938,
+   0.922,
+   0.918,
+   0.914,
+   0.82,
+   0.781
+  ],
+  "footprint_mm": [
+   258.1,
+   444.6
+  ],
+  "rim_check_mm": 27.8,
+  "grasp_observable": false,
+  "grasp_refusal": "tray centre unobservable along ['x'] (truncated footprint, no prior): re-perceive from a whole-tray view",
+  "latency_s": 1.172
+ },
+ {
+  "t": 18.94,
+  "tag": "monitor",
+  "phase": "carry",
+  "ok": true,
+  "score": 0.938,
+  "n_pts": 139533,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "resolved_by_prior": {
+   "x": false,
+   "y": false
+  },
+  "mask_border": {
+   "top": false,
+   "bottom": true,
+   "left": false,
+   "right": false
+  },
+  "prior_consistency": null,
+  "pos_err_mm": 72.8,
+  "pos_err_tray_mm": [
+   72.6,
+   3.1,
+   -4.8
+  ],
+  "yaw_err_deg": -1.05,
+  "normal_err_deg": 1.86,
+  "tilt_perc_deg": 7.02,
+  "cups_seen": 4,
+  "cups_on_tray": 4,
+  "cup_scores": [
+   0.941,
+   0.938,
+   0.93,
+   0.926,
+   0.926,
+   0.918,
+   0.816,
+   0.801
+  ],
+  "footprint_mm": [
+   254.0,
+   444.4
+  ],
+  "rim_check_mm": 27.7,
+  "grasp_observable": false,
+  "grasp_refusal": "tray centre unobservable along ['x'] (truncated footprint, no prior): re-perceive from a whole-tray view",
+  "latency_s": 1.076
+ },
+ {
+  "t": 19.44,
+  "tag": "monitor",
+  "phase": "carry",
+  "ok": true,
+  "score": 0.922,
+  "n_pts": 140270,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "resolved_by_prior": {
+   "x": false,
+   "y": false
+  },
+  "mask_border": {
+   "top": false,
+   "bottom": true,
+   "left": false,
+   "right": false
+  },
+  "prior_consistency": null,
+  "pos_err_mm": 73.0,
+  "pos_err_tray_mm": [
+   72.5,
+   -7.9,
+   2.5
+  ],
+  "yaw_err_deg": -1.07,
+  "normal_err_deg": 0.19,
+  "tilt_perc_deg": 6.68,
+  "cups_seen": 4,
+  "cups_on_tray": 4,
+  "cup_scores": [
+   0.938,
+   0.938,
+   0.922,
+   0.918,
+   0.914,
+   0.902,
+   0.863,
+   0.812
+  ],
+  "footprint_mm": [
+   253.1,
+   444.6
+  ],
+  "rim_check_mm": 27.7,
+  "grasp_observable": false,
+  "grasp_refusal": "tray centre unobservable along ['x'] (truncated footprint, no prior): re-perceive from a whole-tray view",
+  "latency_s": 1.121
+ },
+ {
+  "t": 19.94,
+  "tag": "monitor",
+  "phase": "carry",
+  "ok": true,
+  "score": 0.93,
+  "n_pts": 149008,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "resolved_by_prior": {
+   "x": false,
+   "y": false
+  },
+  "mask_border": {
+   "top": false,
+   "bottom": true,
+   "left": false,
+   "right": false
+  },
+  "prior_consistency": null,
+  "pos_err_mm": 75.6,
+  "pos_err_tray_mm": [
+   74.6,
+   -10.1,
+   6.9
+  ],
+  "yaw_err_deg": -0.3,
+  "normal_err_deg": 2.46,
+  "tilt_perc_deg": 8.32,
+  "cups_seen": 4,
+  "cups_on_tray": 4,
+  "cup_scores": [
+   0.938,
+   0.938,
+   0.922,
+   0.918,
+   0.918,
+   0.902,
+   0.863,
+   0.84
+  ],
+  "footprint_mm": [
+   252.4,
+   444.3
+  ],
+  "rim_check_mm": 27.7,
+  "grasp_observable": false,
+  "grasp_refusal": "tray centre unobservable along ['x'] (truncated footprint, no prior): re-perceive from a whole-tray view",
+  "latency_s": 1.652
+ },
+ {
+  "t": 20.44,
+  "tag": "monitor",
+  "phase": "carry",
+  "ok": true,
+  "score": 0.953,
+  "n_pts": 151308,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "resolved_by_prior": {
+   "x": false,
+   "y": false
+  },
+  "mask_border": {
+   "top": false,
+   "bottom": false,
+   "left": false,
+   "right": false
+  },
+  "prior_consistency": null,
+  "pos_err_mm": 68.0,
+  "pos_err_tray_mm": [
+   67.8,
+   -4.8,
+   -1.8
+  ],
+  "yaw_err_deg": 0.94,
+  "normal_err_deg": 0.96,
+  "tilt_perc_deg": 9.96,
+  "cups_seen": 4,
+  "cups_on_tray": 4,
+  "cup_scores": [
+   0.941,
+   0.938,
+   0.926,
+   0.922,
+   0.918,
+   0.906,
+   0.875,
+   0.836
+  ],
+  "footprint_mm": [
+   256.2,
+   443.9
+  ],
+  "rim_check_mm": 27.7,
+  "grasp_observable": false,
+  "grasp_refusal": "tray centre unobservable along ['x'] (truncated footprint, no prior): re-perceive from a whole-tray view",
+  "latency_s": 1.106
+ },
+ {
+  "t": 20.94,
+  "tag": "monitor",
+  "phase": "p_settle",
+  "ok": true,
+  "score": 0.949,
+  "n_pts": 151535,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "resolved_by_prior": {
+   "x": false,
+   "y": false
+  },
+  "mask_border": {
+   "top": false,
+   "bottom": true,
+   "left": false,
+   "right": false
+  },
+  "prior_consistency": null,
+  "pos_err_mm": 58.8,
+  "pos_err_tray_mm": [
+   57.6,
+   11.1,
+   -5.1
+  ],
+  "yaw_err_deg": 1.61,
+  "normal_err_deg": 0.7,
+  "tilt_perc_deg": 9.71,
+  "cups_seen": 4,
+  "cups_on_tray": 4,
+  "cup_scores": [
+   0.941,
+   0.938,
+   0.938,
+   0.918,
+   0.918,
+   0.918,
+   0.836,
+   0.812
+  ],
+  "footprint_mm": [
+   265.4,
+   444.8
+  ],
+  "rim_check_mm": 27.8,
+  "grasp_observable": false,
+  "grasp_refusal": "tray centre unobservable along ['x'] (truncated footprint, no prior): re-perceive from a whole-tray view",
+  "latency_s": 1.076
+ },
+ {
+  "t": 21.44,
+  "tag": "monitor",
+  "phase": "p_settle",
+  "ok": true,
+  "score": 0.953,
+  "n_pts": 161421,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "resolved_by_prior": {
+   "x": false,
+   "y": false
+  },
+  "mask_border": {
+   "top": false,
+   "bottom": false,
+   "left": false,
+   "right": false
+  },
+  "prior_consistency": null,
+  "pos_err_mm": 43.4,
+  "pos_err_tray_mm": [
+   43.1,
+   4.2,
+   1.0
+  ],
+  "yaw_err_deg": 0.51,
+  "normal_err_deg": 0.09,
+  "tilt_perc_deg": 9.28,
+  "cups_seen": 4,
+  "cups_on_tray": 4,
+  "cup_scores": [
+   0.953,
+   0.953,
+   0.949,
+   0.945,
+   0.938,
+   0.938,
+   0.934,
+   0.93
+  ],
+  "footprint_mm": [
+   277.8,
+   444.1
+  ],
+  "rim_check_mm": 27.7,
+  "grasp_observable": false,
+  "grasp_refusal": "tray centre unobservable along ['x'] (truncated footprint, no prior): re-perceive from a whole-tray view",
+  "latency_s": 1.639
+ },
+ {
+  "t": 21.94,
+  "tag": "monitor",
+  "phase": "p_settle",
+  "ok": true,
+  "score": 0.953,
+  "n_pts": 165778,
+  "partial": {
+   "x": true,
+   "y": false
+  },
+  "resolved_by_prior": {
+   "x": false,
+   "y": false
+  },
+  "mask_border": {
+   "top": false,
+   "bottom": true,
+   "left": false,
+   "right": false
+  },
+  "prior_consistency": null,
+  "pos_err_mm": 35.3,
+  "pos_err_tray_mm": [
+   35.3,
+   0.8,
+   -0.2
+  ],
+  "yaw_err_deg": -0.36,
+  "normal_err_deg": 0.19,
+  "tilt_perc_deg": 8.46,
+  "cups_seen": 4,
+  "cups_on_tray": 4,
+  "cup_scores": [
+   0.953,
+   0.953,
+   0.953,
+   0.949,
+   0.941,
+   0.941,
+   0.941,
+   0.938
+  ],
+  "footprint_mm": [
+   295.2,
+   445.4
+  ],
+  "rim_check_mm": 27.7,
+  "grasp_observable": false,
+  "grasp_refusal": "tray centre unobservable along ['x'] (truncated footprint, no prior): re-perceive from a whole-tray view",
+  "latency_s": 1.554
+ },
+ {
+  "t": 29.8,
+  "tag": "monitor",
+  "phase": "p_stand",
+  "ok": true,
+  "score": 0.945,
+  "n_pts": 59830,
+  "partial": {
+   "x": false,
+   "y": false
+  },
+  "resolved_by_prior": {
+   "x": false,
+   "y": false
+  },
+  "mask_border": {
+   "top": false,
+   "bottom": false,
+   "left": false,
+   "right": false
+  },
+  "prior_consistency": null,
+  "pos_err_mm": 46.4,
+  "pos_err_tray_mm": [
+   -25.9,
+   -38.5,
+   -1.4
+  ],
+  "yaw_err_deg": -0.68,
+  "normal_err_deg": 1.52,
+  "tilt_perc_deg": 1.52,
+  "cups_seen": 4,
+  "cups_on_tray": 4,
+  "cup_scores": [
+   0.945,
+   0.941,
+   0.941,
+   0.938,
+   0.93,
+   0.926,
+   0.926,
+   0.918
+  ],
+  "footprint_mm": [
+   326.5,
+   442.2
+  ],
+  "rim_check_mm": 28.1,
+  "grasp_observable": true,
+  "latency_s": 0.675
+ },
+ {
+  "t": 30.3,
+  "tag": "monitor",
+  "phase": "p_stand",
+  "ok": true,
+  "score": 0.934,
+  "n_pts": 57507,
+  "partial": {
+   "x": false,
+   "y": false
+  },
+  "resolved_by_prior": {
+   "x": false,
+   "y": false
+  },
+  "mask_border": {
+   "top": false,
+   "bottom": false,
+   "left": false,
+   "right": false
+  },
+  "prior_consistency": null,
+  "pos_err_mm": 10.1,
+  "pos_err_tray_mm": [
+   2.8,
+   9.2,
+   -2.8
+  ],
+  "yaw_err_deg": 0.18,
+  "normal_err_deg": 0.75,
+  "tilt_perc_deg": 0.75,
+  "cups_seen": 4,
+  "cups_on_tray": 4,
+  "cup_scores": [
+   0.938,
+   0.938,
+   0.926,
+   0.922,
+   0.914,
+   0.914,
+   0.906,
+   0.906
+  ],
+  "footprint_mm": [
+   326.8,
+   442.9
+  ],
+  "rim_check_mm": 27.9,
+  "grasp_observable": true,
+  "latency_s": 0.664
+ },
+ {
+  "t": 30.8,
+  "tag": "monitor",
+  "phase": "p_stand",
+  "ok": true,
+  "score": 0.945,
+  "n_pts": 66787,
+  "partial": {
+   "x": false,
+   "y": false
+  },
+  "resolved_by_prior": {
+   "x": false,
+   "y": false
+  },
+  "mask_border": {
+   "top": false,
+   "bottom": false,
+   "left": false,
+   "right": false
+  },
+  "prior_consistency": null,
+  "pos_err_mm": 6.3,
+  "pos_err_tray_mm": [
+   0.3,
+   4.0,
+   4.8
+  ],
+  "yaw_err_deg": 0.09,
+  "normal_err_deg": 0.37,
+  "tilt_perc_deg": 0.37,
+  "cups_seen": 4,
+  "cups_on_tray": 4,
+  "cup_scores": [
+   0.945,
+   0.941,
+   0.938,
+   0.934,
+   0.926,
+   0.922,
+   0.918,
+   0.918
+  ],
+  "footprint_mm": [
+   326.6,
+   442.2
+  ],
+  "rim_check_mm": 27.9,
+  "grasp_observable": true,
+  "latency_s": 0.704
+ },
+ {
+  "t": 31.3,
+  "tag": "monitor",
+  "phase": "p_stand",
+  "ok": true,
+  "score": 0.949,
+  "n_pts": 62675,
+  "partial": {
+   "x": false,
+   "y": false
+  },
+  "resolved_by_prior": {
+   "x": false,
+   "y": false
+  },
+  "mask_border": {
+   "top": false,
+   "bottom": false,
+   "left": false,
+   "right": false
+  },
+  "prior_consistency": null,
+  "pos_err_mm": 12.4,
+  "pos_err_tray_mm": [
+   -12.1,
+   -2.6,
+   -0.6
+  ],
+  "yaw_err_deg": -0.43,
+  "normal_err_deg": 0.17,
+  "tilt_perc_deg": 0.17,
+  "cups_seen": 4,
+  "cups_on_tray": 4,
+  "cup_scores": [
+   0.945,
+   0.941,
+   0.941,
+   0.938,
+   0.922,
+   0.918,
+   0.918,
+   0.914
+  ],
+  "footprint_mm": [
+   325.9,
+   441.9
+  ],
+  "rim_check_mm": 27.8,
+  "grasp_observable": true,
+  "latency_s": 0.691
+ },
+ {
+  "t": 31.8,
+  "tag": "monitor",
+  "phase": "p_stand",
+  "ok": true,
+  "score": 0.949,
+  "n_pts": 62755,
+  "partial": {
+   "x": false,
+   "y": false
+  },
+  "resolved_by_prior": {
+   "x": false,
+   "y": false
+  },
+  "mask_border": {
+   "top": false,
+   "bottom": false,
+   "left": false,
+   "right": false
+  },
+  "prior_consistency": null,
+  "pos_err_mm": 2.2,
+  "pos_err_tray_mm": [
+   2.0,
+   -0.6,
+   0.6
+  ],
+  "yaw_err_deg": 0.02,
+  "normal_err_deg": 0.04,
+  "tilt_perc_deg": 0.04,
+  "cups_seen": 4,
+  "cups_on_tray": 4,
+  "cup_scores": [
+   0.945,
+   0.941,
+   0.938,
+   0.934,
+   0.934,
+   0.93,
+   0.926,
+   0.926
+  ],
+  "footprint_mm": [
+   330.2,
+   441.6
+  ],
+  "rim_check_mm": 28.0,
+  "grasp_observable": true,
+  "latency_s": 0.686
+ },
+ {
+  "t": 32.34,
+  "tag": "monitor",
+  "phase": "p_stand",
+  "ok": true,
+  "score": 0.945,
+  "n_pts": 64103,
+  "partial": {
+   "x": false,
+   "y": false
+  },
+  "resolved_by_prior": {
+   "x": false,
+   "y": false
+  },
+  "mask_border": {
+   "top": false,
+   "bottom": false,
+   "left": false,
+   "right": false
+  },
+  "prior_consistency": null,
+  "pos_err_mm": 5.0,
+  "pos_err_tray_mm": [
+   -4.4,
+   0.8,
+   2.1
+  ],
+  "yaw_err_deg": -0.08,
+  "normal_err_deg": 0.02,
+  "tilt_perc_deg": 0.02,
+  "cups_seen": 4,
+  "cups_on_tray": 4,
+  "cup_scores": [
+   0.945,
+   0.941,
+   0.941,
+   0.941,
+   0.93,
+   0.93,
+   0.926,
+   0.922
+  ],
+  "footprint_mm": [
+   328.5,
+   442.3
+  ],
+  "rim_check_mm": 27.7,
+  "grasp_observable": true,
+  "latency_s": 0.708
+ }
+]

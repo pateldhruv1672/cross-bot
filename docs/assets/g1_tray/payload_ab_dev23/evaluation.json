@@ -1,0 +1,201 @@
+{
+ "run": "payload_ab_dev23",
+ "source_commit": "9ddab70 (local, branch g1/tray-carry rebased on main 76ca8b2; not pushed)",
+ "command": "G1_TRAY_MEM_GB=20 crossbot/robots/g1/run_tray_sim.sh --tray flat --scenario place --speed 0.15 --place-d 0.5 --seeds 3 --variants after --payload-ab --payload-split support --payload-com layout --cups-visual mesh --video --episode --max-sim 60 --out runs/g1_tray/payload_ab_dev23",
+ "machine": "DGX Spark, visible window, systemd scope MemoryMax=20G MemorySwapMax=0, MemAvailable 34.4 GiB at launch, slot spark_isaac claimed 04:09 and released after exit",
+ "evaluation_only": "standalone mechanics harness; privileged grasp pose, approach, carry target, destination fixture, drop height and layout payload CoM; no ActuatorGate/readiness path, nothing deployable",
+ "cups": "dev22 cups unchanged (cylinder physics, SimReady mug visuals verified by assets.content-lock.json); NOT a validation of D00864 or new fill states",
+ "criteria": {
+  "corrected_per_seed": "spill_ratio_max < 1 AND final |dx|,|dy| <= 20 mm",
+  "group": "median of per-seed carry median tilt <= 4 deg (reported)",
+  "paired": "corrected minus legacy, same seed"
+ },
+ "raw_sha256": {
+  "trace.json": "30c9f3756c4160604f2aa05aa232891502f3e3038d8dea240df0ce4b68dbe924",
+  "summary.json": "da1c404e7a8b8f9cd3c7729a5b73031a5fd14629822ad9becccb54d1d38baf69",
+  "video.mp4": "c9890874a73874442c152f0670eb8121a54291be50566886f5d2a0288cd2af47"
+ },
+ "robots": [
+  {
+   "trace_key": "after_s0_k0",
+   "seed": 0,
+   "group": "legacy rigid_half+centre",
+   "carry_tilt_median_deg": 7.97,
+   "carry_tilt_max_deg": 9.6,
+   "spill_ratio_max": 1.278,
+   "spill_pass": false,
+   "place_at_release_mm_approx": [
+    26.9,
+    -18.6
+   ],
+   "place_final_mm": [
+    24.9,
+    -24.4
+   ],
+   "place_final_yaw_deg": 4.03,
+   "place_pass_20mm": false,
+   "carry_tray_above_stand_top_mm": 33.5,
+   "carry_right_wrist_z_in_tray_mm": -58.9,
+   "hand_slip_max_mm": 8.3,
+   "per_seed_pass": null,
+   "fate": null
+  },
+  {
+   "trace_key": "after_s1_k1",
+   "seed": 1,
+   "group": "legacy rigid_half+centre",
+   "carry_tilt_median_deg": 9.32,
+   "carry_tilt_max_deg": 10.4,
+   "spill_ratio_max": 1.254,
+   "spill_pass": false,
+   "place_at_release_mm_approx": [
+    21.8,
+    13.5
+   ],
+   "place_final_mm": [
+    25.8,
+    7.4
+   ],
+   "place_final_yaw_deg": 1.56,
+   "place_pass_20mm": false,
+   "carry_tray_above_stand_top_mm": 36.6,
+   "carry_right_wrist_z_in_tray_mm": -51.1,
+   "hand_slip_max_mm": 7.1,
+   "per_seed_pass": null,
+   "fate": null
+  },
+  {
+   "trace_key": "after_s2_k2",
+   "seed": 2,
+   "group": "legacy rigid_half+centre",
+   "carry_tilt_median_deg": 8.28,
+   "carry_tilt_max_deg": 9.8,
+   "spill_ratio_max": 1.283,
+   "spill_pass": false,
+   "place_at_release_mm_approx": [
+    23.5,
+    -11.4
+   ],
+   "place_final_mm": [
+    20.5,
+    -12.6
+   ],
+   "place_final_yaw_deg": 0.84,
+   "place_pass_20mm": false,
+   "carry_tray_above_stand_top_mm": 36.0,
+   "carry_right_wrist_z_in_tray_mm": -59.0,
+   "hand_slip_max_mm": 7.3,
+   "per_seed_pass": null,
+   "fate": null
+  },
+  {
+   "trace_key": "after_s0_k3",
+   "seed": 0,
+   "group": "corrected support+layout",
+   "carry_tilt_median_deg": 2.34,
+   "carry_tilt_max_deg": 3.81,
+   "spill_ratio_max": 0.971,
+   "spill_pass": true,
+   "place_at_release_mm_approx": [
+    15.3,
+    -4.5
+   ],
+   "place_final_mm": [
+    24.5,
+    -98.3
+   ],
+   "place_final_yaw_deg": 19.35,
+   "place_pass_20mm": false,
+   "carry_tray_above_stand_top_mm": 3.4,
+   "carry_right_wrist_z_in_tray_mm": -15.9,
+   "hand_slip_max_mm": 9.7,
+   "per_seed_pass": false,
+   "fate": "placed ~15 mm off, then dragged 94 mm in -y and yawed 19 deg by the left hand during retreat (left wrist 13 mm under floor, up to 14 N lateral)"
+  },
+  {
+   "trace_key": "after_s1_k4",
+   "seed": 1,
+   "group": "corrected support+layout",
+   "carry_tilt_median_deg": 3.23,
+   "carry_tilt_max_deg": 4.75,
+   "spill_ratio_max": 0.951,
+   "spill_pass": true,
+   "place_at_release_mm_approx": [
+    15.3,
+    -0.6
+   ],
+   "place_final_mm": [
+    -872.5,
+    -169.2
+   ],
+   "place_final_yaw_deg": -91.31,
+   "place_pass_20mm": false,
+   "carry_tray_above_stand_top_mm": 6.4,
+   "carry_right_wrist_z_in_tray_mm": -12.3,
+   "hand_slip_max_mm": 9.7,
+   "per_seed_pass": false,
+   "fate": "placed ~15 mm off, then dragged by the left hand during retreat and fell off the stand to the floor (cups off)"
+  },
+  {
+   "trace_key": "after_s2_k5",
+   "seed": 2,
+   "group": "corrected support+layout",
+   "carry_tilt_median_deg": 5.8,
+   "carry_tilt_max_deg": 8.66,
+   "spill_ratio_max": 1.151,
+   "spill_pass": false,
+   "place_at_release_mm_approx": [
+    31.6,
+    -9.2
+   ],
+   "place_final_mm": [
+    31.6,
+    -9.2
+   ],
+   "place_final_yaw_deg": -2.66,
+   "place_pass_20mm": false,
+   "carry_tray_above_stand_top_mm": 4.2,
+   "carry_right_wrist_z_in_tray_mm": -16.7,
+   "hand_slip_max_mm": 7.3,
+   "per_seed_pass": false,
+   "fate": "spill proxy 1.15 and placed 31.6 mm off in x"
+  }
+ ],
+ "groups": {
+  "legacy": {
+   "spill_pass": "0/3",
+   "place_pass_20mm": "0/3",
+   "median_of_median_tilt_deg": 8.28
+  },
+  "corrected": {
+   "per_seed_pass": "0/3",
+   "spill_pass": "2/3",
+   "place_pass_20mm": "0/3",
+   "median_of_median_tilt_deg": 3.23
+  }
+ },
+ "paired": [
+  {
+   "seed": 0,
+   "d_tilt_median_deg": -5.63,
+   "d_spill": -0.307,
+   "d_right_wrist_z_mm": 43.0,
+   "d_tray_height_mm": -30.1
+  },
+  {
+   "seed": 1,
+   "d_tilt_median_deg": -6.09,
+   "d_spill": -0.303,
+   "d_right_wrist_z_mm": 38.8,
+   "d_tray_height_mm": -30.2
+  },
+  {
+   "seed": 2,
+   "d_tilt_median_deg": -2.48,
+   "d_spill": -0.132,
+   "d_right_wrist_z_mm": 42.3,
+   "d_tray_height_mm": -31.8
+  }
+ ],
+ "verdict": "Corrected model FAILED the pre-registered per-seed criterion (0/3). It removed most of the hold roll and brought the spill proxy below 1 on 2/3 seeds, but the carried tray rides ~30 mm lower and two placements failed during the retreat (left hand not clear of the tray). Legacy 0/3 (spill 3/3 fail, place 0/3 within 20 mm)."
+}

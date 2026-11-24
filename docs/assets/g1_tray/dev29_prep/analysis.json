@@ -1,0 +1,529 @@
+{
+ "seed1_singularity_mc": "see g1_mc28_*.json (tools/g1_dev28_mc.py): perturbations = start 0.01k rad/0.3k deg/1k mm + linear torso-tray rotation drift 0.3k deg, k=1,2,3, 30 draws, rng 28",
+ "seed1_left_summary": {
+  "k1": {
+   "dev28_path(cap)": "3/30 aborts, orientation 0.55-0.67 deg at 7.8-8.8 mm (reproduces measured 0.68 deg at 8.8 mm)",
+   "freeze+cap": "1/30 (position 2.14 mm)",
+   "torso_margin+cap": "0/30, sigma_min>=0.0174, rot<=0.002 deg, pos<=0.086 mm"
+  },
+  "k2": {
+   "dev28_path": "3/30",
+   "freeze+cap": "3/30",
+   "torso_margin+cap": "0/30, sigma_min>=0.0133, rot<=0.005 deg"
+  },
+  "k3": {
+   "dev28_path": "3/30",
+   "freeze+cap": "3/30",
+   "torso_margin+cap": "0/30, sigma_min>=0.0088, rot<=0.037 deg, pos<=0.243 mm"
+  }
+ },
+ "other_hands": "torso_margin+cap 0/30 at k=1 and k=3 for s0 L/R, s1 R, s2 L/R; sigma_min>=0.0395, rot<=0.001 deg, jumps<=0.0092 rad (dev28 path also 0 aborts there)",
+ "choice": "unload margin after the first measured clear as a pure torso-frame translation (orientation held, translate down measured tray -z), keep the 0.02 rad step cap; guard unchanged",
+ "placement": {
+  "per_seed": {
+   "after_s0_k0": {
+    "yaw_deg": 0.13,
+    "phases": {
+     "carry": [
+      13.42,
+      [
+       -499.5,
+       4.9
+      ],
+      [
+       0.5,
+       23.5
+      ]
+     ],
+     "p_settle": [
+      17.42,
+      [
+       3.3,
+       20.1
+      ],
+      [
+       4.7,
+       13.3
+      ]
+     ],
+     "p_lower": [
+      18.92,
+      [
+       5.1,
+       13.6
+      ],
+      [
+       8.5,
+       7.2
+      ]
+     ],
+     "p_release": [
+      20.42,
+      [
+       8.5,
+       7.2
+      ],
+      [
+       8.5,
+       7.2
+      ]
+     ],
+     "p_unload": [
+      22.04,
+      [
+       8.5,
+       7.2
+      ],
+      [
+       8.5,
+       7.2
+      ]
+     ],
+     "p_squat": [
+      24.26,
+      [
+       8.5,
+       7.2
+      ],
+      [
+       8.5,
+       7.2
+      ]
+     ],
+     "p_retreat": [
+      26.76,
+      [
+       8.5,
+       7.2
+      ],
+      [
+       8.5,
+       7.2
+      ]
+     ],
+     "p_stand": [
+      33.34,
+      [
+       8.5,
+       7.2
+      ],
+      [
+       8.5,
+       7.2
+      ]
+     ],
+     "placed_done": [
+      36.34,
+      [
+       8.5,
+       7.2
+      ],
+      [
+       8.5,
+       7.2
+      ]
+     ]
+    },
+    "plan_err_mm": [
+     5.1,
+     13.6
+    ],
+    "shift_mm": [
+     1.8,
+     -15.9
+    ],
+    "pred_land_if_exec_exact": [
+     6.9,
+     -2.3
+    ],
+    "end_p_lower": [
+     8.5,
+     7.2
+    ],
+    "touchdown": [
+     20.02,
+     [
+      8.6,
+      7.4
+     ]
+    ],
+    "final": [
+     8.5,
+     7.2
+    ],
+    "fk_vs_priv": 8.4,
+    "arrive_err": {
+     "dx_mm": -29.4,
+     "dy_mm": -10.5,
+     "yaw_deg": 0.07,
+     "settle_shift_mm": 29.1,
+     "basis": "predicted settled tray (measured + carry filter lag)"
+    }
+   },
+   "after_s1_k1": {
+    "yaw_deg": 0.67,
+    "phases": {
+     "carry": [
+      13.46,
+      [
+       -499.5,
+       4.7
+      ],
+      [
+       -39.8,
+       -4.9
+      ]
+     ],
+     "p_settle": [
+      17.14,
+      [
+       -36.9,
+       -2.4
+      ],
+      [
+       5.4,
+       -28.9
+      ]
+     ],
+     "p_lower": [
+      18.64,
+      [
+       5.1,
+       -28.2
+      ],
+      [
+       14.5,
+       -1.0
+      ]
+     ],
+     "p_release": [
+      20.14,
+      [
+       14.5,
+       -1.0
+      ],
+      [
+       14.5,
+       -1.0
+      ]
+     ],
+     "p_unload": [
+      21.74,
+      [
+       14.5,
+       -1.0
+      ],
+      [
+       14.5,
+       -1.0
+      ]
+     ],
+     "placed_done": [
+      25.84,
+      [
+       14.5,
+       -1.0
+      ],
+      [
+       14.5,
+       -1.0
+      ]
+     ]
+    },
+    "plan_err_mm": [
+     5.1,
+     -28.2
+    ],
+    "shift_mm": [
+     1.1,
+     25.0
+    ],
+    "pred_land_if_exec_exact": [
+     6.2,
+     -3.2
+    ],
+    "end_p_lower": [
+     14.5,
+     -1.0
+    ],
+    "touchdown": [
+     19.6,
+     [
+      16.0,
+      -1.6
+     ]
+    ],
+    "final": [
+     14.5,
+     -1.0
+    ],
+    "fk_vs_priv": 10.2,
+    "arrive_err": {
+     "dx_mm": 8.3,
+     "dy_mm": 8.5,
+     "yaw_deg": 2.38,
+     "settle_shift_mm": 30.7,
+     "basis": "predicted settled tray (measured + carry filter lag)"
+    }
+   },
+   "after_s2_k2": {
+    "yaw_deg": -0.71,
+    "phases": {
+     "carry": [
+      13.38,
+      [
+       -499.9,
+       15.8
+      ],
+      [
+       -42.3,
+       -5.5
+      ]
+     ],
+     "p_settle": [
+      17.02,
+      [
+       -39.1,
+       -1.7
+      ],
+      [
+       14.3,
+       16.0
+      ]
+     ],
+     "p_lower": [
+      18.52,
+      [
+       13.5,
+       15.8
+      ],
+      [
+       24.4,
+       -6.8
+      ]
+     ],
+     "p_release": [
+      20.02,
+      [
+       24.4,
+       -6.8
+      ],
+      [
+       24.4,
+       -6.8
+      ]
+     ],
+     "p_unload": [
+      21.62,
+      [
+       24.4,
+       -6.8
+      ],
+      [
+       24.4,
+       -6.8
+      ]
+     ],
+     "p_squat": [
+      23.68,
+      [
+       24.4,
+       -6.8
+      ],
+      [
+       24.4,
+       -6.8
+      ]
+     ],
+     "p_retreat": [
+      26.14,
+      [
+       24.4,
+       -6.8
+      ],
+      [
+       24.4,
+       -6.8
+      ]
+     ],
+     "p_stand": [
+      32.42,
+      [
+       24.4,
+       -6.8
+      ],
+      [
+       24.4,
+       -6.8
+      ]
+     ],
+     "placed_done": [
+      35.42,
+      [
+       24.4,
+       -6.8
+      ],
+      [
+       24.4,
+       -6.8
+      ]
+     ]
+    },
+    "plan_err_mm": [
+     13.5,
+     15.8
+    ],
+    "shift_mm": [
+     -8.4,
+     -9.6
+    ],
+    "pred_land_if_exec_exact": [
+     5.1,
+     6.2
+    ],
+    "end_p_lower": [
+     24.4,
+     -6.8
+    ],
+    "touchdown": [
+     19.34,
+     [
+      30.7,
+      -5.5
+     ]
+    ],
+    "final": [
+     24.4,
+     -6.8
+    ],
+    "fk_vs_priv": 13.3,
+    "arrive_err": {
+     "dx_mm": 9.9,
+     "dy_mm": -10.2,
+     "yaw_deg": 2.08,
+     "settle_shift_mm": 33.4,
+     "basis": "predicted settled tray (measured + carry filter lag)"
+    }
+   }
+  },
+  "cause": "plan frozen 1.5 s after the walking stop while the pelvis still sways (up to 48 mm peak-to-peak, decaying to <3 mm by ~3-3.7 s); the place target is held in the torso frame, so pelvis sway between plan and touchdown carries the tray: seed 2 pelvis +24.2/-16.3 mm plan->touchdown, tray touched down at (30.7,-5.5) mm then slid to (24.4,-6.8). No tray slip in the hands during lowering (wrist_in_tray constant within 0.5 mm). If executed without sway the plan would have landed at (6.9,-2.3)/(6.2,-3.2)/(5.1,6.2) mm",
+  "fix": "tray.StillnessGate: plan only after measured horizontal base speed <= 0.015 m/s for 0.5 s, >= 1.5 s after stop; 6 s timeout = hold (never lower)",
+  "offline_estimate": {
+   "after_s0_k0": {
+    "15.0": {
+     "t_after_stop": 2.92,
+     "sway_max_next1.5s_mm": 3.6,
+     "sway_at_+1.0s": [
+      2.1,
+      -2.8
+     ],
+     "est_place_mm": [
+      9.0,
+      -5.1
+     ]
+    },
+    "20.0": {
+     "t_after_stop": 2.82,
+     "sway_max_next1.5s_mm": 4.2,
+     "sway_at_+1.0s": [
+      2.9,
+      -2.9
+     ],
+     "est_place_mm": [
+      9.8,
+      -5.2
+     ]
+    },
+    "25.0": {
+     "t_after_stop": 2.32,
+     "sway_max_next1.5s_mm": 4.7,
+     "sway_at_+1.0s": [
+      2.1,
+      -2.4
+     ],
+     "est_place_mm": [
+      9.0,
+      -4.7
+     ]
+    }
+   },
+   "after_s1_k1": {
+    "15.0": {
+     "t_after_stop": 3.5,
+     "sway_max_next1.5s_mm": 2.7,
+     "sway_at_+1.0s": [
+      -1.7,
+      1.2
+     ],
+     "est_place_mm": [
+      4.5,
+      -2.0
+     ]
+    },
+    "20.0": {
+     "t_after_stop": 3.36,
+     "sway_max_next1.5s_mm": 3.1,
+     "sway_at_+1.0s": [
+      -2.0,
+      1.8
+     ],
+     "est_place_mm": [
+      4.2,
+      -1.4
+     ]
+    },
+    "25.0": {
+     "t_after_stop": 2.48,
+     "sway_max_next1.5s_mm": 9.9,
+     "sway_at_+1.0s": [
+      2.7,
+      -8.8
+     ],
+     "est_place_mm": [
+      8.9,
+      -12.0
+     ]
+    }
+   },
+   "after_s2_k2": {
+    "15.0": {
+     "t_after_stop": 3.68,
+     "sway_max_next1.5s_mm": 3.8,
+     "sway_at_+1.0s": [
+      -2.5,
+      -1.6
+     ],
+     "est_place_mm": [
+      2.6,
+      4.6
+     ]
+    },
+    "20.0": {
+     "t_after_stop": 2.68,
+     "sway_max_next1.5s_mm": 9.6,
+     "sway_at_+1.0s": [
+      4.1,
+      8.0
+     ],
+     "est_place_mm": [
+      9.2,
+      14.2
+     ]
+    },
+    "25.0": {
+     "t_after_stop": 2.64,
+     "sway_max_next1.5s_mm": 9.8,
+     "sway_at_+1.0s": [
+      4.0,
+      8.4
+     ],
+     "est_place_mm": [
+      9.1,
+      14.6
+     ]
+    }
+   }
+  },
+  "estimate_note": "from dev28 pelvis series: first time the gate would pass and the recorded sway over the next 1.0 s added to the no-sway landing; lowering-induced sway and post-touchdown sliding not modelled"
+ }
+}
