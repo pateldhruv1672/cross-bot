@@ -330,7 +330,7 @@
    ],
    "recovery_options": [],
    "known_failures": [],
-   "status": "pending",
+   "status": "superseded by per-stage lila.s1..s4 cards (same backend, one skill per stage)",
    "history": {
     "dev_in_range": {
      "n": 0,
@@ -359,6 +359,122 @@
    "recovery_options": [],
    "known_failures": [],
    "status": "available",
+   "history": {
+    "dev_in_range": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    },
+    "dev_left_side": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    }
+   }
+  },
+  "lila.s1": {
+   "stage": "S1",
+   "kind": "learned",
+   "entry": "tools/eval/policy_server_lila.py (crossbot/wam) skill 1 s1_table_to_outlet; run ~/Dhruv/wam/runs/lila_xarm_serve100_t25_delta_v1 ema_best.pt (delta_state targets, chunk 24, execute 12 at 15 Hz)",
+   "inputs": [
+    "3 RGB cameras mosaic (bird_eye|left_wrist|right_wrist) 768x144",
+    "16-D joint/gripper state"
+   ],
+   "privileged_inputs": false,
+   "applicability": [
+    "backend ready (parallelRun/wam)",
+    "cup on the table"
+   ],
+   "recovery_options": [],
+   "known_failures": [],
+   "status": "available 2026-11-24: xArm t25 delta run done (WAM agent)",
+   "history": {
+    "dev_in_range": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    },
+    "dev_left_side": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    }
+   }
+  },
+  "lila.s2": {
+   "stage": "S2",
+   "kind": "learned",
+   "entry": "tools/eval/policy_server_lila.py (crossbot/wam) skill 2 s2_press_button; run ~/Dhruv/wam/runs/lila_xarm_serve100_t25_delta_v1 ema_best.pt (delta_state targets, chunk 24, execute 12 at 15 Hz)",
+   "inputs": [
+    "3 RGB cameras mosaic (bird_eye|left_wrist|right_wrist) 768x144",
+    "16-D joint/gripper state"
+   ],
+   "privileged_inputs": false,
+   "applicability": [
+    "backend ready (parallelRun/wam)",
+    "previous stage done"
+   ],
+   "recovery_options": [],
+   "known_failures": [],
+   "status": "available 2026-11-24: xArm t25 delta run done (WAM agent)",
+   "history": {
+    "dev_in_range": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    },
+    "dev_left_side": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    }
+   }
+  },
+  "lila.s3": {
+   "stage": "S3",
+   "kind": "learned",
+   "entry": "tools/eval/policy_server_lila.py (crossbot/wam) skill 3 s3_outlet_to_handover; run ~/Dhruv/wam/runs/lila_xarm_serve100_t25_delta_v1 ema_best.pt (delta_state targets, chunk 24, execute 12 at 15 Hz)",
+   "inputs": [
+    "3 RGB cameras mosaic (bird_eye|left_wrist|right_wrist) 768x144",
+    "16-D joint/gripper state"
+   ],
+   "privileged_inputs": false,
+   "applicability": [
+    "backend ready (parallelRun/wam)",
+    "previous stage done"
+   ],
+   "recovery_options": [],
+   "known_failures": [],
+   "status": "available 2026-11-24: xArm t25 delta run done (WAM agent)",
+   "history": {
+    "dev_in_range": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    },
+    "dev_left_side": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    }
+   }
+  },
+  "lila.s4": {
+   "stage": "S4",
+   "kind": "learned",
+   "entry": "tools/eval/policy_server_lila.py (crossbot/wam) skill 4 s4_handover_to_tray; run ~/Dhruv/wam/runs/lila_xarm_serve100_t25_delta_v1 ema_best.pt (delta_state targets, chunk 24, execute 12 at 15 Hz)",
+   "inputs": [
+    "3 RGB cameras mosaic (bird_eye|left_wrist|right_wrist) 768x144",
+    "16-D joint/gripper state"
+   ],
+   "privileged_inputs": false,
+   "applicability": [
+    "backend ready (parallelRun/wam)",
+    "previous stage done"
+   ],
+   "recovery_options": [],
+   "known_failures": [],
+   "status": "available 2026-11-24: xArm t25 delta run done (WAM agent)",
    "history": {
     "dev_in_range": {
      "n": 0,
