@@ -286,10 +286,10 @@ class HarnessRun:
         slots = sorted(LOOK["slots"])[: len(offs)]; t0 = time.time(); k0 = ep.k
         snap = snapshot(ep); LOOK["seq"] += 1; rid = LOOK["seq"]
         LOOK["results"] = {}; LOOK["req"] = {"id": rid, "kind": "handover", "snap": snap, "assign": {s: offs[n] for n, s in enumerate(slots)}, "a_arm": a_arm, "b_arm": b_arm}
-        cap = int(self.cfg.get("lookahead", {}).get("max_wait_sim_s", 240) * CL.PHYS_HZ)
+        cap = int(self.cfg.get("lookahead", {}).get("max_wait_sim_s", 240) * CL.PHYS_HZ); ph = ep.phase; ep.phase = "lookahead_wait"
         while len(LOOK["results"]) < len(slots) and ep.k - k0 < cap:
             ep.step(1)
-        res = dict(LOOK["results"]); LOOK["req"] = None
+        res = dict(LOOK["results"]); LOOK["req"] = None; ep.phase = ph
         cands = []
         for n, s in enumerate(slots):
             rr = res.get(s) or {"pred": 0, "timeout": True}
