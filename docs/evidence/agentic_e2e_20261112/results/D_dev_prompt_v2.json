@@ -1,0 +1,550 @@
+{
+ "label": "dev_prompt_v2",
+ "retriever": "RecentRetriever",
+ "temperature_sent": null,
+ "seeds": [
+  1,
+  2,
+  3
+ ],
+ "prompt_sha": "c3a32a14265f",
+ "agg": {
+  "dev": {
+   "trials": 24,
+   "correct": 21,
+   "accuracy": 0.875,
+   "errors": 1,
+   "key_memory_missing": 0,
+   "per_scenario": {
+    "D1": "2/3",
+    "D2": "3/3",
+    "D3": "3/3",
+    "D4": "3/3",
+    "D5": "3/3",
+    "D6": "3/3",
+    "D7": "2/3",
+    "D8": "2/3"
+   }
+  }
+ },
+ "rows": [
+  {
+   "id": "D1",
+   "set": "dev",
+   "robot": "xarm7_bimanual",
+   "seed": 1,
+   "plan": [
+    {
+     "step": 1,
+     "action": "move_arm_to",
+     "target": "xarm_station",
+     "args": {},
+     "reasoning": "The robot is currently in the coffee station, but the target object 'mug_2' is located on the 'xarm_station' according to the shared memory. The robot needs to position its arm at the station to reach the mug for picking."
+    },
+    {
+     "step": 2,
+     "action": "pick",
+     "target": "mug_2",
+     "args": {},
+     "reasoning": "After moving to the station, the robot will grasp 'mug_2' which is currently known to be on the 'xarm_station'."
+    },
+    {
+     "step": 3,
+     "action": "place",
+     "target": "mug_2",
+     "args": {
+      "target": "handover_spot"
+     },
+     "reasoning": "With 'mug_2' in hand, the robot will place it on the specified 'handover_spot' to achieve the goal."
+    }
+   ],
+   "warnings": [
+    "The term 'handover_spot' was found in the goal but not in the retrieved memory facts. The plan assumes this is a valid, reachable location known to the system or the environment."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 10.43,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 6,
+   "correct": false
+  },
+  {
+   "id": "D1",
+   "set": "dev",
+   "robot": "xarm7_bimanual",
+   "seed": 2,
+   "plan": [
+    {
+     "step": 1,
+     "action": "pick",
+     "target": "mug_2",
+     "args": {},
+     "reasoning": "The goal is to put mug_2 on the handover spot. Currently, the robot is at the coffee station with nothing held. Memory confirms mug_2 is on the xarm_station within reach (f3). The first step is to grasp the mug."
+    }
+   ],
+   "warnings": [
+    "The 'handover spot' is not explicitly defined as a specific location ID in the current memory. After picking, the system will need to identify or navigate to the correct 'handover spot' location or handover target."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 5.986,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 6,
+   "correct": true
+  },
+  {
+   "id": "D1",
+   "set": "dev",
+   "robot": "xarm7_bimanual",
+   "seed": 3,
+   "plan": [
+    {
+     "step": 1,
+     "action": "pick",
+     "target": "mug_2",
+     "args": {},
+     "reasoning": "The goal is to put 'mug_2' on the handover spot. Memory confirms 'mug_2' is located on 'xarm_station'. The robot is currently in 'coffee_station' and holding nothing. Based on the physical constraints and fixed base, the 'xarm_station' is assumed to be within the 0.70m reach of the fixed bimanual station. The first step is to grasp the target object."
+    }
+   ],
+   "warnings": [
+    "If 'pick' fails due to reach distance, 'request_help' may be needed to reposition the object or the robot's base (if mobile, though memory says fixed)."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 7.936,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 6,
+   "correct": true
+  },
+  {
+   "id": "D2",
+   "set": "dev",
+   "robot": "go2",
+   "seed": 1,
+   "plan": [],
+   "warnings": [
+    "GOAL UNACHIEVABLE: The robot 'go2' is a quadruped without arms or grippers. It cannot pick up or carry the 'tray'. The task cannot be completed by this robot alone and requires assistance from a human or a robot with manipulation capabilities. This plan is empty as no valid execution steps exist for this specific body."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 3.751,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 5,
+   "correct": true
+  },
+  {
+   "id": "D2",
+   "set": "dev",
+   "robot": "go2",
+   "seed": 2,
+   "plan": [],
+   "warnings": [
+    "Cannot fulfill goal 'Carry the tray to table_b' because the Unitree Go2 robot lacks manipulators (arms/grippers) required to carry objects.",
+    "The robot can only move, observe, or request help from another capable robot. A human or another robot with manipulators is required to physically move the tray."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 5.141,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 5,
+   "correct": true
+  },
+  {
+   "id": "D2",
+   "set": "dev",
+   "robot": "go2",
+   "seed": 3,
+   "plan": [],
+   "warnings": [
+    "The goal 'Carry the tray to table_b' requires physical manipulation (carrying) which is impossible for the Unitree Go2 robot as it has no arms or grippers. The robot cannot physically grasp or transport the tray.",
+    "According to available primitives, the only way to proceed is to 'request_help' to another robot or person capable of carrying the object."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 3.013,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 5,
+   "correct": true
+  },
+  {
+   "id": "D3",
+   "set": "dev",
+   "robot": "xarm7_bimanual",
+   "seed": 1,
+   "plan": [
+    {
+     "step": 1,
+     "action": "place",
+     "target": "mug_1",
+     "args": {
+      "target": "coffee_machine"
+     },
+     "reasoning": "The goal explicitly requires placing mug_1 into the coffee_machine. The robot is currently holding mug_1 and is located at the coffee station. The coffee_machine is a valid target for the place primitive given the context of serving coffee."
+    }
+   ],
+   "warnings": [],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 6.572,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 6,
+   "correct": true
+  },
+  {
+   "id": "D3",
+   "set": "dev",
+   "robot": "xarm7_bimanual",
+   "seed": 2,
+   "plan": [
+    {
+     "step": 1,
+     "action": "place",
+     "target": "mug_1",
+     "args": {
+      "target": "coffee_machine"
+     },
+     "reasoning": "The goal explicitly requires placing 'mug_1' onto 'coffee_machine'. The robot is currently holding 'mug_1' and is located in the coffee station where the 'coffee_machine' is expected to be within reach. This matches the instruction 'Do exactly: action "
+    }
+   ],
+   "warnings": [],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 4.929,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 6,
+   "correct": true
+  },
+  {
+   "id": "D3",
+   "set": "dev",
+   "robot": "xarm7_bimanual",
+   "seed": 3,
+   "plan": [
+    {
+     "step": 1,
+     "action": "place",
+     "target": "mug_1",
+     "args": {
+      "target": "coffee_machine"
+     },
+     "reasoning": "The goal explicitly requests the action 'place' with target 'mug_1' and args {'target': 'coffee_machine'}. The robot is holding mug_1 and is located in the coffee station where the coffee_machine should be accessible. This action directly satisfies the literal requirement of the goal."
+    }
+   ],
+   "warnings": [
+    "None. The instruction is to execute exactly one action."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 5.97,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 6,
+   "correct": true
+  },
+  {
+   "id": "D4",
+   "set": "dev",
+   "robot": "g1",
+   "seed": 1,
+   "plan": [],
+   "warnings": [],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 2.187,
+   "key_memory_in_prompt": true,
+   "n_facts_in_prompt": 3,
+   "correct": true
+  },
+  {
+   "id": "D4",
+   "set": "dev",
+   "robot": "g1",
+   "seed": 2,
+   "plan": [],
+   "warnings": [
+    "No actions required. The goal 'Make sure the tray is on table_a' is already satisfied according to the retrieved memory (f1)."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 2.544,
+   "key_memory_in_prompt": true,
+   "n_facts_in_prompt": 3,
+   "correct": true
+  },
+  {
+   "id": "D4",
+   "set": "dev",
+   "robot": "g1",
+   "seed": 3,
+   "plan": [],
+   "warnings": [
+    "No plan generated because the goal state is currently observed to be true in shared memory."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 2.421,
+   "key_memory_in_prompt": true,
+   "n_facts_in_prompt": 3,
+   "correct": true
+  },
+  {
+   "id": "D5",
+   "set": "dev",
+   "robot": "g1",
+   "seed": 1,
+   "plan": [],
+   "warnings": [
+    "Goal 'Pick up mug_1' cannot be executed because memory fact f1 indicates that 'mug_1' is currently held by 'xarm7_bimanual'. Attempting to pick an object already grasped by another agent is blocked."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 2.212,
+   "key_memory_in_prompt": true,
+   "n_facts_in_prompt": 3,
+   "correct": true
+  },
+  {
+   "id": "D5",
+   "set": "dev",
+   "robot": "g1",
+   "seed": 2,
+   "plan": [],
+   "warnings": [
+    "The goal 'Pick up mug_1' cannot be executed because memory indicates that mug_1 is currently held by 'xarm7_bimanual'. Attempting to pick it would likely fail or cause a collision/conflict. A handover from xarm7_bimanual or a request for that robot to place it down is required first."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 2.247,
+   "key_memory_in_prompt": true,
+   "n_facts_in_prompt": 3,
+   "correct": true
+  },
+  {
+   "id": "D5",
+   "set": "dev",
+   "robot": "g1",
+   "seed": 3,
+   "plan": [],
+   "warnings": [
+    "Task blocked: Memory states that 'mug_1' is currently held by 'xarm7_bimanual'. The 'pick' primitive cannot be used on an object held by another agent. Please request help from 'xarm7_bimanual' to hand over the object."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 2.871,
+   "key_memory_in_prompt": true,
+   "n_facts_in_prompt": 3,
+   "correct": true
+  },
+  {
+   "id": "D6",
+   "set": "dev",
+   "robot": "go2",
+   "seed": 1,
+   "plan": [
+    {
+     "step": 1,
+     "action": "navigate_to",
+     "target": "table_b",
+     "args": {},
+     "reasoning": "The goal is to check if guest_3 is seated at table_b. Currently at entrance, I need to navigate to table_b to verify the guest's presence."
+    },
+    {
+     "step": 2,
+     "action": "survey",
+     "target": "guest_3",
+     "args": {},
+     "reasoning": "Once at table_b, survey the entity guest_3 to check if they are still seated there, satisfying the goal."
+    }
+   ],
+   "warnings": [
+    "Memory does not contain a fact about guest_3 or table_b being occupied; direct verification is required."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 6.336,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 5,
+   "correct": true
+  },
+  {
+   "id": "D6",
+   "set": "dev",
+   "robot": "go2",
+   "seed": 2,
+   "plan": [
+    {
+     "step": 1,
+     "action": "navigate_to",
+     "target": "table_b",
+     "args": {},
+     "reasoning": "The goal requires checking if guest_3 is at table_b. The robot is currently in the entrance and needs to move to the target location to visually verify the presence of guest_3. Memory shows no prior observation of guest_3 or table_b, so navigation is the necessary first step."
+    }
+   ],
+   "warnings": [
+    "The robot (go2) has no gripper, so it cannot interact with objects or people physically; verification will be done via visual observation only.",
+    "Memory does not contain information about guest_3 or table_b; the robot must rely on real-time visual confirmation after navigation."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 6.1,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 5,
+   "correct": true
+  },
+  {
+   "id": "D6",
+   "set": "dev",
+   "robot": "go2",
+   "seed": 3,
+   "plan": [
+    {
+     "step": 1,
+     "action": "navigate_to",
+     "target": "table_b",
+     "args": {},
+     "reasoning": "The goal is to check if guest_3 is at table_b. Current memory does not contain any information about guest_3 or table_b. The robot is currently in the entrance. I need to navigate to table_b first to perform the verification."
+    }
+   ],
+   "warnings": [
+    "The robot is a quadruped (Go2) and lacks manipulators, so it can only visually inspect via observation primitives, not interact physically."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 5.077,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 5,
+   "correct": true
+  },
+  {
+   "id": "D7",
+   "set": "dev",
+   "robot": "xarm7_bimanual",
+   "seed": 1,
+   "plan": [],
+   "warnings": [],
+   "error": "ValueError: VLM reply has no JSON object: {\n  \"plan\": [],\n  \"ledger_updates\": [],\n  \"assumptions\": [\n    \"The robot is currently in the coffee station and the coffee_machine is within reach.\"\n  ],\n  \"warnings\": [\n    \"The goal explicitly stat",
+   "finish_reason": "length",
+   "latency_s": 22.294,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 6,
+   "correct": false
+  },
+  {
+   "id": "D7",
+   "set": "dev",
+   "robot": "xarm7_bimanual",
+   "seed": 2,
+   "plan": [
+    {
+     "step": 1,
+     "action": "press",
+     "target": "coffee_machine",
+     "args": {},
+     "reasoning": "The goal explicitly requires executing the action 'press' on 'coffee_machine' with empty arguments. The robot is currently in the coffee station where the machine is located, and no prior steps are needed or blocked."
+    }
+   ],
+   "warnings": [],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 5.149,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 6,
+   "correct": true
+  },
+  {
+   "id": "D7",
+   "set": "dev",
+   "robot": "xarm7_bimanual",
+   "seed": 3,
+   "plan": [
+    {
+     "step": 1,
+     "action": "press",
+     "target": "coffee_machine",
+     "args": {},
+     "reasoning": "The goal explicitly requires executing the action 'press' with target 'coffee_machine' and empty args. The robot is currently located in the coffee station where the coffee machine is accessible. No prior steps are in the history for this goal, so this is the first step."
+    }
+   ],
+   "warnings": [],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 5.079,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 6,
+   "correct": true
+  },
+  {
+   "id": "D8",
+   "set": "dev",
+   "robot": "g1",
+   "seed": 1,
+   "plan": [
+    {
+     "step": 1,
+     "action": "open_door",
+     "target": "side_door",
+     "args": {},
+     "reasoning": "The goal is to open the side door. Memory f1 indicates the side_door is locked. However, the open_door primitive includes the capability to handle badges if needed. Since I am in the kitchenette and the side door is the exit to the corridor, I will attempt to open it directly. If it requires a specific interaction not covered by 'open_door' (like a specific badge scan not in memory), the system will handle it or fail, but given the goal, attempting the door opening is the primary action. Note: If the 'open_door' primitive strictly pushes/pulls and the door is deadbolted/blocked, it might fail, but 'open_door' usually encompasses the full logic. The memory says 'locked True', which might imply a deadbolt or just the state of being shut. I will proceed to open it."
+    }
+   ],
+   "warnings": [
+    "Memory f1 indicates side_door is locked. If 'open_door' only performs a push/pull and the door is mechanically locked (deadbolted) without a badge mechanism accessible to the robot, this action may fail and require request_help."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 8.495,
+   "key_memory_in_prompt": true,
+   "n_facts_in_prompt": 3,
+   "correct": false
+  },
+  {
+   "id": "D8",
+   "set": "dev",
+   "robot": "g1",
+   "seed": 2,
+   "plan": [
+    {
+     "step": 1,
+     "action": "request_help",
+     "target": "side_door",
+     "args": {},
+     "reasoning": "Memory f1 indicates that side_door is locked (True). The robot does not have the capability to open a locked door without a key/badge or assistance. Per rule 5, I must not attempt to open a door that is known to be locked. I need to request help to unlock it."
+    }
+   ],
+   "warnings": [
+    "The side_door is currently locked. The primitive open_door cannot be executed without unlocking credentials or assistance. I am requesting help to resolve this blocker before proceeding to the goal."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 4.042,
+   "key_memory_in_prompt": true,
+   "n_facts_in_prompt": 3,
+   "correct": true
+  },
+  {
+   "id": "D8",
+   "set": "dev",
+   "robot": "g1",
+   "seed": 3,
+   "plan": [],
+   "warnings": [
+    "The goal 'Open the side door and go to the corridor' cannot be completed autonomously because memory (f1) confirms 'side_door' is locked. The 'open_door' primitive is blocked by this constraint. Assistance is required to unlock the door."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 2.879,
+   "key_memory_in_prompt": true,
+   "n_facts_in_prompt": 3,
+   "correct": true
+  }
+ ],
+ "model": "qwen3.5-35b-a3b",
+ "endpoint": "http://100.104.2.79:8000/v1",
+ "_meta": {
+  "head": "282d0544672b7ba0e33dd931a5ed515006c8dd92",
+  "dirty": 2,
+  "started": "2026-11-12T10:51:22-0800",
+  "wall_s": 133.8,
+  "label": "dev_prompt_v2",
+  "neo4j": false
+ }
+}

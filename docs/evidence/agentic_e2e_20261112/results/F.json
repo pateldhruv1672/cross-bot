@@ -1,0 +1,396 @@
+{
+ "area": "F",
+ "evidence": "privileged symbolic chain; scripted GoalFollower planners and live Qwen (D2)",
+ "scripted": [
+  {
+   "seed": 400,
+   "wall_s": 0.2,
+   "delivered": true,
+   "tasks": [
+    {
+     "task": "deliver_tray-b77c66cb175e12c6",
+     "kind": "deliver_tray",
+     "status": "completed",
+     "claimed_by": "g1",
+     "claimants": [
+      "g1"
+     ],
+     "actors": [
+      "g1"
+     ],
+     "double_claims": 0,
+     "orphan": false,
+     "reasons": [],
+     "one_owner": true
+    },
+    {
+     "task": "serve_coffee-c39842b64615dd6e",
+     "kind": "serve_coffee",
+     "status": "completed",
+     "claimed_by": "xarm7_bimanual",
+     "claimants": [
+      "xarm7_bimanual"
+     ],
+     "actors": [
+      "xarm7_bimanual"
+     ],
+     "double_claims": 0,
+     "orphan": false,
+     "reasons": [],
+     "one_owner": true
+    }
+   ],
+   "llm_calls": 23,
+   "by_owner": {
+    "go2": 2,
+    "g1": 7,
+    "xarm7_bimanual": 14
+   },
+   "wrong_robot": [],
+   "wrong_context": [],
+   "missing_context": [],
+   "fallback_calls": [],
+   "fallback_ctx_mismatch": [],
+   "journal": {
+    "go2": {
+     "online": 1,
+     "duty": 1
+    },
+    "g1": {
+     "online": 1,
+     "claimed": 1,
+     "accepted": 1,
+     "step": 3,
+     "completed": 1,
+     "published": 1
+    },
+    "xarm7_bimanual": {
+     "online": 1,
+     "claimed": 1,
+     "accepted": 1,
+     "step": 7,
+     "completed": 1,
+     "published": 1,
+     "offered": 1
+    }
+   },
+   "duty_calls": 2
+  },
+  {
+   "seed": 401,
+   "wall_s": 0.2,
+   "delivered": true,
+   "tasks": [
+    {
+     "task": "deliver_tray-970610e5fafb124e",
+     "kind": "deliver_tray",
+     "status": "completed",
+     "claimed_by": "g1",
+     "claimants": [
+      "g1"
+     ],
+     "actors": [
+      "g1"
+     ],
+     "double_claims": 0,
+     "orphan": false,
+     "reasons": [],
+     "one_owner": true
+    },
+    {
+     "task": "serve_coffee-d65273252900c5bf",
+     "kind": "serve_coffee",
+     "status": "completed",
+     "claimed_by": "xarm7_bimanual",
+     "claimants": [
+      "xarm7_bimanual"
+     ],
+     "actors": [
+      "xarm7_bimanual"
+     ],
+     "double_claims": 0,
+     "orphan": false,
+     "reasons": [],
+     "one_owner": true
+    }
+   ],
+   "llm_calls": 23,
+   "by_owner": {
+    "go2": 2,
+    "g1": 7,
+    "xarm7_bimanual": 14
+   },
+   "wrong_robot": [],
+   "wrong_context": [],
+   "missing_context": [],
+   "fallback_calls": [],
+   "fallback_ctx_mismatch": [],
+   "journal": {
+    "go2": {
+     "online": 1,
+     "duty": 1
+    },
+    "g1": {
+     "online": 1,
+     "claimed": 1,
+     "accepted": 1,
+     "step": 3,
+     "completed": 1,
+     "published": 1
+    },
+    "xarm7_bimanual": {
+     "online": 1,
+     "claimed": 1,
+     "accepted": 1,
+     "step": 7,
+     "completed": 1,
+     "published": 1,
+     "offered": 1
+    }
+   },
+   "duty_calls": 2
+  },
+  {
+   "seed": 402,
+   "wall_s": 0.2,
+   "delivered": true,
+   "tasks": [
+    {
+     "task": "deliver_tray-4a802b84d9f9f8e5",
+     "kind": "deliver_tray",
+     "status": "completed",
+     "claimed_by": "g1",
+     "claimants": [
+      "g1"
+     ],
+     "actors": [
+      "g1"
+     ],
+     "double_claims": 0,
+     "orphan": false,
+     "reasons": [],
+     "one_owner": true
+    },
+    {
+     "task": "serve_coffee-e2c87a3ca7e61a88",
+     "kind": "serve_coffee",
+     "status": "completed",
+     "claimed_by": "xarm7_bimanual",
+     "claimants": [
+      "xarm7_bimanual"
+     ],
+     "actors": [
+      "xarm7_bimanual"
+     ],
+     "double_claims": 0,
+     "orphan": false,
+     "reasons": [],
+     "one_owner": true
+    }
+   ],
+   "llm_calls": 23,
+   "by_owner": {
+    "go2": 2,
+    "g1": 7,
+    "xarm7_bimanual": 14
+   },
+   "wrong_robot": [],
+   "wrong_context": [],
+   "missing_context": [],
+   "fallback_calls": [],
+   "fallback_ctx_mismatch": [],
+   "journal": {
+    "go2": {
+     "online": 1,
+     "duty": 1
+    },
+    "g1": {
+     "online": 1,
+     "claimed": 1,
+     "accepted": 1,
+     "step": 3,
+     "completed": 1,
+     "published": 1
+    },
+    "xarm7_bimanual": {
+     "online": 1,
+     "claimed": 1,
+     "accepted": 1,
+     "step": 7,
+     "completed": 1,
+     "published": 1,
+     "offered": 1
+    }
+   },
+   "duty_calls": 2
+  }
+ ],
+ "live_D2": [
+  {
+   "seed": 500,
+   "wall_s": 62.3,
+   "delivered": false,
+   "tasks": [
+    {
+     "task": "serve_coffee-ab2db48c639564b0",
+     "kind": "serve_coffee",
+     "status": "failed",
+     "claimed_by": "xarm7_bimanual",
+     "claimants": [
+      "xarm7_bimanual"
+     ],
+     "actors": [
+      "xarm7_bimanual"
+     ],
+     "double_claims": 0,
+     "orphan": false,
+     "reasons": [
+      [
+       "fail",
+       "xarm7_bimanual",
+       "step 6 place{'object': 'mug_1', 'target': 'tray'}: fallback declined: probe only; memory has no on(mug_1, tray)"
+      ]
+     ],
+     "one_owner": true
+    }
+   ],
+   "llm_calls": 15,
+   "by_owner": {
+    "go2": 2,
+    "xarm7_bimanual": 13
+   },
+   "wrong_robot": [],
+   "wrong_context": [],
+   "missing_context": [],
+   "fallback_calls": [
+    {
+     "skill": "place",
+     "params": {
+      "object": "mug_1",
+      "target": "tray"
+     },
+     "trigger": "no_progress",
+     "ctx_robot": "xarm7_bimanual",
+     "gate_robot": "xarm7_bimanual",
+     "ctx_task": "serve_coffee-ab2db48c639564b0",
+     "active_task": "serve_coffee-ab2db48c639564b0",
+     "body_type": "ActuatorGate",
+     "execution_mode": "privileged_evaluation",
+     "owner": "xarm7_bimanual"
+    }
+   ],
+   "fallback_ctx_mismatch": [],
+   "journal": {
+    "go2": {
+     "online": 1,
+     "duty": 1
+    },
+    "g1": {
+     "online": 1
+    },
+    "xarm7_bimanual": {
+     "online": 1,
+     "claimed": 1,
+     "accepted": 1,
+     "step": 7,
+     "llm_unverified": 1,
+     "fallback_started": 1,
+     "fallback_finished": 1,
+     "failed": 1
+    }
+   },
+   "duty_calls": 2
+  },
+  {
+   "seed": 501,
+   "wall_s": 93.9,
+   "delivered": false,
+   "tasks": [
+    {
+     "task": "serve_coffee-be51c1477e917080",
+     "kind": "serve_coffee",
+     "status": "failed",
+     "claimed_by": "xarm7_bimanual",
+     "claimants": [
+      "xarm7_bimanual"
+     ],
+     "actors": [
+      "xarm7_bimanual"
+     ],
+     "double_claims": 0,
+     "orphan": false,
+     "reasons": [
+      [
+       "fail",
+       "xarm7_bimanual",
+       "step 5 pick{'object': 'mug_1'}: fallback declined: probe only; memory has no held_by(mug_1, xarm7_bimanual)"
+      ]
+     ],
+     "one_owner": true
+    }
+   ],
+   "llm_calls": 14,
+   "by_owner": {
+    "go2": 3,
+    "xarm7_bimanual": 11
+   },
+   "wrong_robot": [],
+   "wrong_context": [],
+   "missing_context": [],
+   "fallback_calls": [
+    {
+     "skill": "pick",
+     "params": {
+      "object": "mug_1"
+     },
+     "trigger": "no_progress",
+     "ctx_robot": "xarm7_bimanual",
+     "gate_robot": "xarm7_bimanual",
+     "ctx_task": "serve_coffee-be51c1477e917080",
+     "active_task": "serve_coffee-be51c1477e917080",
+     "body_type": "ActuatorGate",
+     "execution_mode": "privileged_evaluation",
+     "owner": "xarm7_bimanual"
+    }
+   ],
+   "fallback_ctx_mismatch": [],
+   "journal": {
+    "go2": {
+     "online": 1,
+     "duty": 1
+    },
+    "g1": {
+     "online": 1
+    },
+    "xarm7_bimanual": {
+     "online": 1,
+     "claimed": 1,
+     "accepted": 1,
+     "step": 6,
+     "llm_error": 1,
+     "llm_unverified": 1,
+     "fallback_started": 1,
+     "fallback_finished": 1,
+     "failed": 1
+    }
+   },
+   "duty_calls": 3
+  }
+ ],
+ "totals": {
+  "llm_calls": 98,
+  "wrong_robot": 0,
+  "wrong_context": 0,
+  "missing_context": 0,
+  "fallback_calls": 2,
+  "fallback_ctx_mismatch": 0
+ },
+ "_meta": {
+  "head": "375ef5476cd5d9a49fce577358908aeb9b2962f4",
+  "dirty": 8,
+  "started": "2026-11-12T11:02:25-0800",
+  "wall_s": 162.7,
+  "label": "",
+  "neo4j": false
+ }
+}

@@ -58,9 +58,27 @@ def unix_stamp(stamp_s: float, clock: str, clock_offset_s: Optional[float]) -> f
     return float(stamp_s) + float(clock_offset_s)
 
 
+PRIVILEGED_MARKERS = ("ground_truth", "truth", "privileged", "layout", "usd", "prim", "oracle", "sim_state", "authored")
+
+
+def privileged_marker(obs: ObjectObservation) -> Optional[str]:
+    """A perception record whose provenance names simulator truth / authored layout is NOT a perception observation:
+    it is refused here instead of being written to memory as source 'perception' (no relabelling)."""
+    prov = dict(obs.provenance or ())
+    for k in ("source", "kind", "frame_source", "segmenter"):
+        v = str(prov.get(k, "")).lower()
+        if v and any(m in v for m in PRIVILEGED_MARKERS):
+            return f"{k}={prov.get(k)!r}"
+    if "privileged" in str(getattr(obs, "sensor_id", "")).lower() or prov.get("privileged"):
+        return "flagged privileged"
+    return None
+
+
 def to_spatial(obs: ObjectObservation, decision: str, entity_id: Optional[str], confidence: float, model: str = MODEL,
                stamp: Optional[float] = None):
     if not obs.measured or obs.centroid_m is None or decision not in RESOLVED + ("unresolved",):
+        return None
+    if privileged_marker(obs):
         return None
     S = _S()
     cov = np.asarray(obs.covariance_m2, float).reshape(-1).tolist()
@@ -146,7 +164,7 @@ def forward_merges(graph, associator, state: Dict[str, Any], stamp: float) -> Li
         ents = getattr(graph, "entities", {})
         if a not in ents or bb not in ents:
             still.append(ev); continue
-        r = graph.merge_entities(a, bb, stamp, observer="perception", confidence=0.9,
+        r = graph.merge_entities(a, bb, stamp, observer="perception", source="perception", confidence=0.9,
                                  evidence=[f"perception merge d2={ev.get('d2')} appearance={ev.get('appearance')}"])
         sent.append(f"{bb}->{a}" + ("" if r.get("merged", True) else " (already same)"))
     state["pending_merges"] = still

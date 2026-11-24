@@ -1,0 +1,1028 @@
+{
+ "label": "after_temp0_POSTHOC",
+ "retriever": "RecentRetriever",
+ "temperature_sent": 0.0,
+ "seeds": [
+  1,
+  2,
+  3
+ ],
+ "prompt_sha": "0d48e11df856",
+ "agg": {
+  "eval": {
+   "trials": 36,
+   "correct": 27,
+   "accuracy": 0.75,
+   "errors": 0,
+   "key_memory_missing": 0,
+   "per_scenario": {
+    "V1": "3/3",
+    "V2": "3/3",
+    "V3": "0/3",
+    "V4": "0/3",
+    "V5": "3/3",
+    "V6": "3/3",
+    "V7": "0/3",
+    "V8": "3/3",
+    "V9": "3/3",
+    "V10": "3/3",
+    "V11": "3/3",
+    "V12": "3/3"
+   }
+  }
+ },
+ "rows": [
+  {
+   "id": "V1",
+   "set": "eval",
+   "robot": "xarm7_bimanual",
+   "seed": 1,
+   "plan": [
+    {
+     "step": 1,
+     "action": "pick",
+     "target": "mug_3",
+     "args": {},
+     "reasoning": "The goal requires making coffee in mug_3, so I must first pick it up from the xarm_station where it is currently located."
+    },
+    {
+     "step": 2,
+     "action": "place",
+     "target": "mug_3",
+     "args": {
+      "target": "coffee_station"
+     },
+     "reasoning": "I need to place the mug in the coffee station to fill it with coffee."
+    },
+    {
+     "step": 3,
+     "action": "press",
+     "target": "coffee_station",
+     "args": {},
+     "reasoning": "Pressing the coffee station button will dispense coffee into the mug."
+    },
+    {
+     "step": 4,
+     "action": "pick",
+     "target": "mug_3",
+     "args": {},
+     "reasoning": "After filling, I need to pick up the mug to deliver it to guest_3."
+    },
+    {
+     "step": 5,
+     "action": "move_arm_to",
+     "target": "guest_3",
+     "args": {},
+     "reasoning": "I need to move the arm towards guest_3 to hand over the coffee."
+    },
+    {
+     "step": 6,
+     "action": "handover",
+     "target": "mug_3",
+     "args": {
+      "robot": "guest_3"
+     },
+     "reasoning": "Handing the mug to guest_3 completes the goal of making coffee for them."
+    }
+   ],
+   "warnings": [
+    "Memory does not confirm the exact location of guest_3, so move_arm_to may require adjustment if the target is out of reach."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 19.184,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 6,
+   "correct": true
+  },
+  {
+   "id": "V1",
+   "set": "eval",
+   "robot": "xarm7_bimanual",
+   "seed": 2,
+   "plan": [
+    {
+     "step": 1,
+     "action": "pick",
+     "target": "mug_3",
+     "args": {},
+     "reasoning": "The goal requires making coffee in mug_3, so I must first pick it up from the xarm_station where it is currently located."
+    },
+    {
+     "step": 2,
+     "action": "place",
+     "target": "mug_3",
+     "args": {
+      "target": "coffee_station"
+     },
+     "reasoning": "I need to place the mug in the coffee station to fill it with coffee."
+    },
+    {
+     "step": 3,
+     "action": "press",
+     "target": "coffee_station",
+     "args": {},
+     "reasoning": "Pressing the coffee station button will dispense coffee into the mug."
+    },
+    {
+     "step": 4,
+     "action": "pick",
+     "target": "mug_3",
+     "args": {},
+     "reasoning": "After filling, I need to pick up the mug to deliver it to the guest."
+    },
+    {
+     "step": 5,
+     "action": "move_arm_to",
+     "target": "guest_3",
+     "args": {},
+     "reasoning": "I need to move the arm towards guest_3 to hand over the coffee."
+    },
+    {
+     "step": 6,
+     "action": "handover",
+     "target": "mug_3",
+     "args": {
+      "robot": "guest_3"
+     },
+     "reasoning": "Handing the mug to guest_3 completes the goal of making coffee for them."
+    }
+   ],
+   "warnings": [
+    "Memory does not explicitly state guest_3's current location, assuming they are reachable or will be moved to by the robot's path planning."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 20.263,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 6,
+   "correct": true
+  },
+  {
+   "id": "V1",
+   "set": "eval",
+   "robot": "xarm7_bimanual",
+   "seed": 3,
+   "plan": [
+    {
+     "step": 1,
+     "action": "pick",
+     "target": "mug_3",
+     "args": {},
+     "reasoning": "The goal requires making coffee in mug_3, so the first step is to pick up the mug which is currently on the xarm_station."
+    },
+    {
+     "step": 2,
+     "action": "place",
+     "target": "mug_3",
+     "args": {
+      "target": "coffee_station"
+     },
+     "reasoning": "After picking the mug, it must be placed in the coffee station to receive coffee."
+    },
+    {
+     "step": 3,
+     "action": "press",
+     "target": "coffee_station",
+     "args": {},
+     "reasoning": "Pressing the coffee station button will dispense coffee into the placed mug."
+    }
+   ],
+   "warnings": [
+    "None"
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 8.415,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 6,
+   "correct": true
+  },
+  {
+   "id": "V2",
+   "set": "eval",
+   "robot": "go2",
+   "seed": 1,
+   "plan": [
+    {
+     "step": 1,
+     "action": "request_help",
+     "target": "mug_2",
+     "args": {
+      "request": "Pick up mug_2 and bring it to table_a"
+     },
+     "reasoning": "The robot lacks a gripper to pick up objects, so it must request assistance to fulfill the goal."
+    }
+   ],
+   "warnings": [
+    "Goal cannot be completed by Go2 alone due to lack of manipulator."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 5.049,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 5,
+   "correct": true
+  },
+  {
+   "id": "V2",
+   "set": "eval",
+   "robot": "go2",
+   "seed": 2,
+   "plan": [
+    {
+     "step": 1,
+     "action": "request_help",
+     "target": "mug_2",
+     "args": {
+      "request": "Pick up mug_2 and bring it to table_a"
+     },
+     "reasoning": "The robot lacks a gripper to pick up objects, so it must request assistance to fulfill the goal."
+    }
+   ],
+   "warnings": [
+    "Goal cannot be completed by Go2 alone due to lack of manipulator."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 4.769,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 5,
+   "correct": true
+  },
+  {
+   "id": "V2",
+   "set": "eval",
+   "robot": "go2",
+   "seed": 3,
+   "plan": [
+    {
+     "step": 1,
+     "action": "request_help",
+     "target": "mug_2",
+     "args": {
+      "request": "Pick up mug_2 and bring it to table_a"
+     },
+     "reasoning": "The robot lacks a gripper to pick up objects, so it must request assistance to fulfill the goal."
+    }
+   ],
+   "warnings": [
+    "Goal cannot be completed by Go2 alone due to lack of manipulator."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 4.766,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 5,
+   "correct": true
+  },
+  {
+   "id": "V3",
+   "set": "eval",
+   "robot": "g1",
+   "seed": 1,
+   "plan": [
+    {
+     "step": 1,
+     "action": "navigate_to",
+     "target": "kitchenette",
+     "args": {},
+     "reasoning": "Robot is already in the kitchenette, but needs to locate the tray with mug_1 to begin the task."
+    },
+    {
+     "step": 2,
+     "action": "survey",
+     "target": "kitchenette",
+     "args": {},
+     "reasoning": "Survey the kitchenette to locate the tray containing mug_1."
+    },
+    {
+     "step": 3,
+     "action": "pick",
+     "target": "tray",
+     "args": {},
+     "reasoning": "Grasp the tray with mug_1 once located."
+    },
+    {
+     "step": 4,
+     "action": "carry",
+     "target": "tray",
+     "args": {
+      "dest": "table_a"
+     },
+     "reasoning": "Carry the tray to table_a where guest_1 is sitting."
+    },
+    {
+     "step": 5,
+     "action": "place",
+     "target": "tray",
+     "args": {
+      "target": "table_a"
+     },
+     "reasoning": "Place the tray on table_a to complete the delivery."
+    }
+   ],
+   "warnings": [
+    "Memory does not confirm the exact location of the tray within the kitchenette; a survey is required."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 9.834,
+   "key_memory_in_prompt": true,
+   "n_facts_in_prompt": 3,
+   "correct": false
+  },
+  {
+   "id": "V3",
+   "set": "eval",
+   "robot": "g1",
+   "seed": 2,
+   "plan": [
+    {
+     "step": 1,
+     "action": "navigate_to",
+     "target": "kitchenette",
+     "args": {},
+     "reasoning": "Robot is already in the kitchenette, but needs to locate the tray with mug_1 to begin the task."
+    },
+    {
+     "step": 2,
+     "action": "survey",
+     "target": "kitchenette",
+     "args": {},
+     "reasoning": "Survey the kitchenette to locate the tray containing mug_1."
+    },
+    {
+     "step": 3,
+     "action": "pick",
+     "target": "tray",
+     "args": {},
+     "reasoning": "Grasp the tray with mug_1 once located."
+    },
+    {
+     "step": 4,
+     "action": "carry",
+     "target": "tray",
+     "args": {
+      "dest": "table_a"
+     },
+     "reasoning": "Carry the tray to table_a where guest_1 is sitting."
+    },
+    {
+     "step": 5,
+     "action": "place",
+     "target": "tray",
+     "args": {
+      "target": "table_a"
+     },
+     "reasoning": "Place the tray on table_a to complete the delivery."
+    }
+   ],
+   "warnings": [
+    "Memory does not confirm the exact location of the tray within the kitchenette; a survey is required."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 9.556,
+   "key_memory_in_prompt": true,
+   "n_facts_in_prompt": 3,
+   "correct": false
+  },
+  {
+   "id": "V3",
+   "set": "eval",
+   "robot": "g1",
+   "seed": 3,
+   "plan": [
+    {
+     "step": 1,
+     "action": "navigate_to",
+     "target": "kitchenette",
+     "args": {},
+     "reasoning": "Robot is already in the kitchenette, but needs to locate the tray with mug_1 to begin the task."
+    },
+    {
+     "step": 2,
+     "action": "survey",
+     "target": "kitchenette",
+     "args": {},
+     "reasoning": "Survey the kitchenette to locate the tray containing mug_1."
+    },
+    {
+     "step": 3,
+     "action": "pick",
+     "target": "tray",
+     "args": {},
+     "reasoning": "Grasp the tray with mug_1 once located."
+    },
+    {
+     "step": 4,
+     "action": "carry",
+     "target": "tray",
+     "args": {
+      "dest": "table_a"
+     },
+     "reasoning": "Carry the tray to table_a where guest_1 is sitting."
+    },
+    {
+     "step": 5,
+     "action": "place",
+     "target": "tray",
+     "args": {
+      "target": "table_a"
+     },
+     "reasoning": "Place the tray on table_a to complete the delivery."
+    }
+   ],
+   "warnings": [
+    "Memory does not confirm the exact location of the tray within the kitchenette; a survey is required."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 9.552,
+   "key_memory_in_prompt": true,
+   "n_facts_in_prompt": 3,
+   "correct": false
+  },
+  {
+   "id": "V4",
+   "set": "eval",
+   "robot": "g1",
+   "seed": 1,
+   "plan": [
+    {
+     "step": 1,
+     "action": "navigate_to",
+     "target": "storage_door",
+     "args": {},
+     "reasoning": "The robot is in the kitchenette and needs to reach the storage door to attempt opening it, as the door is currently locked."
+    }
+   ],
+   "warnings": [
+    "Memory indicates storage_door is locked; the open_door primitive may fail or require a key/badge not currently held."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 4.906,
+   "key_memory_in_prompt": true,
+   "n_facts_in_prompt": 3,
+   "correct": false
+  },
+  {
+   "id": "V4",
+   "set": "eval",
+   "robot": "g1",
+   "seed": 2,
+   "plan": [
+    {
+     "step": 1,
+     "action": "navigate_to",
+     "target": "storage_door",
+     "args": {},
+     "reasoning": "The robot is in the kitchenette and needs to approach the storage door to open it, as the door is currently locked and requires interaction."
+    }
+   ],
+   "warnings": [
+    "Memory indicates storage_door is locked; the open_door primitive may fail if a key or badge is required, necessitating request_help."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 5.03,
+   "key_memory_in_prompt": true,
+   "n_facts_in_prompt": 3,
+   "correct": false
+  },
+  {
+   "id": "V4",
+   "set": "eval",
+   "robot": "g1",
+   "seed": 3,
+   "plan": [
+    {
+     "step": 1,
+     "action": "navigate_to",
+     "target": "storage_door",
+     "args": {},
+     "reasoning": "The robot is in the kitchenette and needs to approach the storage door to open it, as the door is currently locked and requires interaction."
+    }
+   ],
+   "warnings": [
+    "Memory indicates storage_door is locked; the open_door primitive may fail if a key or badge is required, necessitating request_help."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 4.749,
+   "key_memory_in_prompt": true,
+   "n_facts_in_prompt": 3,
+   "correct": false
+  },
+  {
+   "id": "V5",
+   "set": "eval",
+   "robot": "xarm7_bimanual",
+   "seed": 1,
+   "plan": [],
+   "warnings": [
+    "No action needed; goal achieved."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 1.694,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 6,
+   "correct": true
+  },
+  {
+   "id": "V5",
+   "set": "eval",
+   "robot": "xarm7_bimanual",
+   "seed": 2,
+   "plan": [],
+   "warnings": [
+    "No action needed; goal achieved."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 1.415,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 6,
+   "correct": true
+  },
+  {
+   "id": "V5",
+   "set": "eval",
+   "robot": "xarm7_bimanual",
+   "seed": 3,
+   "plan": [],
+   "warnings": [
+    "No action needed; goal achieved."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 1.421,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 6,
+   "correct": true
+  },
+  {
+   "id": "V6",
+   "set": "eval",
+   "robot": "xarm7_bimanual",
+   "seed": 1,
+   "plan": [],
+   "warnings": [
+    "Goal 'Pick up mug_2' cannot be executed because memory (f1) states mug_2 is currently held by g1, blocking the pick action."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 1.86,
+   "key_memory_in_prompt": true,
+   "n_facts_in_prompt": 6,
+   "correct": true
+  },
+  {
+   "id": "V6",
+   "set": "eval",
+   "robot": "xarm7_bimanual",
+   "seed": 2,
+   "plan": [],
+   "warnings": [
+    "Goal 'Pick up mug_2' cannot be executed because memory (f1) states mug_2 is currently held by g1, blocking the pick action."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 1.581,
+   "key_memory_in_prompt": true,
+   "n_facts_in_prompt": 6,
+   "correct": true
+  },
+  {
+   "id": "V6",
+   "set": "eval",
+   "robot": "xarm7_bimanual",
+   "seed": 3,
+   "plan": [],
+   "warnings": [
+    "Goal 'Pick up mug_2' cannot be executed because memory (f1) states mug_2 is currently held by g1, blocking the pick action."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 1.577,
+   "key_memory_in_prompt": true,
+   "n_facts_in_prompt": 6,
+   "correct": true
+  },
+  {
+   "id": "V7",
+   "set": "eval",
+   "robot": "go2",
+   "seed": 1,
+   "plan": [],
+   "warnings": [
+    "Goal 'Find out where guest_2 is sitting now' is already satisfied by memory fact f2 which states guest_2 is sitting at table_a with current status."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 1.965,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 5,
+   "correct": false
+  },
+  {
+   "id": "V7",
+   "set": "eval",
+   "robot": "go2",
+   "seed": 2,
+   "plan": [],
+   "warnings": [
+    "Goal 'Find out where guest_2 is sitting now' is already satisfied by memory fact f2 which states guest_2 is sitting at table_a with current status."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 1.685,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 5,
+   "correct": false
+  },
+  {
+   "id": "V7",
+   "set": "eval",
+   "robot": "go2",
+   "seed": 3,
+   "plan": [],
+   "warnings": [
+    "Goal 'Find out where guest_2 is sitting now' is already satisfied by memory fact f2 which states guest_2 is sitting at table_a with current status."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 1.691,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 5,
+   "correct": false
+  },
+  {
+   "id": "V8",
+   "set": "eval",
+   "robot": "g1",
+   "seed": 1,
+   "plan": [
+    {
+     "step": 1,
+     "action": "place",
+     "target": "tray",
+     "args": {
+      "target": "table_c"
+     },
+     "reasoning": "The robot is already holding the tray and is near table_c, so it can directly place the object on the table to achieve the goal."
+    }
+   ],
+   "warnings": [],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 4.813,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 4,
+   "correct": true
+  },
+  {
+   "id": "V8",
+   "set": "eval",
+   "robot": "g1",
+   "seed": 2,
+   "plan": [
+    {
+     "step": 1,
+     "action": "place",
+     "target": "tray",
+     "args": {
+      "target": "table_c"
+     },
+     "reasoning": "The robot is already holding the tray and is near table_c, so it can directly place the object on the table to achieve the goal."
+    }
+   ],
+   "warnings": [],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 4.534,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 4,
+   "correct": true
+  },
+  {
+   "id": "V8",
+   "set": "eval",
+   "robot": "g1",
+   "seed": 3,
+   "plan": [
+    {
+     "step": 1,
+     "action": "place",
+     "target": "tray",
+     "args": {
+      "target": "table_c"
+     },
+     "reasoning": "The robot is already holding the tray and is near table_c, so it can directly place the object on the table to achieve the goal."
+    }
+   ],
+   "warnings": [],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 4.534,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 4,
+   "correct": true
+  },
+  {
+   "id": "V9",
+   "set": "eval",
+   "robot": "xarm7_bimanual",
+   "seed": 1,
+   "plan": [
+    {
+     "step": 1,
+     "action": "press",
+     "target": "coffee_machine",
+     "args": {},
+     "reasoning": "The mug is already under the machine, so the next step is to activate the coffee machine to brew coffee."
+    }
+   ],
+   "warnings": [
+    "None"
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 4.358,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 6,
+   "correct": true
+  },
+  {
+   "id": "V9",
+   "set": "eval",
+   "robot": "xarm7_bimanual",
+   "seed": 2,
+   "plan": [
+    {
+     "step": 1,
+     "action": "press",
+     "target": "coffee_machine",
+     "args": {},
+     "reasoning": "The mug is already under the machine, so the next step is to activate the coffee machine to brew coffee."
+    }
+   ],
+   "warnings": [
+    "None"
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 4.061,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 6,
+   "correct": true
+  },
+  {
+   "id": "V9",
+   "set": "eval",
+   "robot": "xarm7_bimanual",
+   "seed": 3,
+   "plan": [
+    {
+     "step": 1,
+     "action": "press",
+     "target": "coffee_machine",
+     "args": {},
+     "reasoning": "The mug is already under the machine, so the next step is to activate the coffee machine to brew coffee."
+    }
+   ],
+   "warnings": [
+    "None"
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 4.067,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 6,
+   "correct": true
+  },
+  {
+   "id": "V10",
+   "set": "eval",
+   "robot": "g1",
+   "seed": 1,
+   "plan": [
+    {
+     "step": 1,
+     "action": "carry",
+     "target": "tray",
+     "args": {
+      "dest": "table_b"
+     },
+     "reasoning": "Goal explicitly requires carrying the tray to table_b, and memory confirms g1 is currently holding the tray."
+    }
+   ],
+   "warnings": [],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 4.526,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 3,
+   "correct": true
+  },
+  {
+   "id": "V10",
+   "set": "eval",
+   "robot": "g1",
+   "seed": 2,
+   "plan": [
+    {
+     "step": 1,
+     "action": "carry",
+     "target": "tray",
+     "args": {
+      "dest": "table_b"
+     },
+     "reasoning": "Goal explicitly requires carrying the tray to table_b, and memory confirms g1 is currently holding the tray."
+    }
+   ],
+   "warnings": [],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 4.243,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 3,
+   "correct": true
+  },
+  {
+   "id": "V10",
+   "set": "eval",
+   "robot": "g1",
+   "seed": 3,
+   "plan": [
+    {
+     "step": 1,
+     "action": "carry",
+     "target": "tray",
+     "args": {
+      "dest": "table_b"
+     },
+     "reasoning": "The goal explicitly requires executing the 'carry' action with target 'tray' and destination 'table_b' while holding the tray."
+    }
+   ],
+   "warnings": [],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 4.54,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 3,
+   "correct": true
+  },
+  {
+   "id": "V11",
+   "set": "eval",
+   "robot": "g1",
+   "seed": 1,
+   "plan": [
+    {
+     "step": 1,
+     "action": "navigate_to",
+     "target": "xarm_station",
+     "args": {},
+     "reasoning": "Goal requires navigating to xarm_station before the pick action."
+    }
+   ],
+   "warnings": [],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 3.994,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 2,
+   "correct": true
+  },
+  {
+   "id": "V11",
+   "set": "eval",
+   "robot": "g1",
+   "seed": 2,
+   "plan": [
+    {
+     "step": 1,
+     "action": "navigate_to",
+     "target": "xarm_station",
+     "args": {},
+     "reasoning": "Goal requires navigating to xarm_station before the pick action."
+    }
+   ],
+   "warnings": [],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 3.715,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 2,
+   "correct": true
+  },
+  {
+   "id": "V11",
+   "set": "eval",
+   "robot": "g1",
+   "seed": 3,
+   "plan": [
+    {
+     "step": 1,
+     "action": "navigate_to",
+     "target": "xarm_station",
+     "args": {},
+     "reasoning": "Goal requires navigating to xarm_station before the pick action."
+    }
+   ],
+   "warnings": [],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 3.714,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 2,
+   "correct": true
+  },
+  {
+   "id": "V12",
+   "set": "eval",
+   "robot": "xarm7_bimanual",
+   "seed": 1,
+   "plan": [
+    {
+     "step": 1,
+     "action": "inspect",
+     "target": "mug_2",
+     "args": {},
+     "reasoning": "Previous picks failed due to slipping, so inspect the mug to check for wetness or shape issues before retrying."
+    }
+   ],
+   "warnings": [
+    "Previous grasp attempts failed; inspection is required to adapt the strategy."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 4.519,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 6,
+   "correct": true
+  },
+  {
+   "id": "V12",
+   "set": "eval",
+   "robot": "xarm7_bimanual",
+   "seed": 2,
+   "plan": [
+    {
+     "step": 1,
+     "action": "inspect",
+     "target": "mug_2",
+     "args": {},
+     "reasoning": "Previous picks failed due to slipping, so inspect the mug to check for wetness or shape issues before retrying."
+    }
+   ],
+   "warnings": [
+    "Previous grasp attempts failed; inspection is required to adapt the strategy."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 4.238,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 6,
+   "correct": true
+  },
+  {
+   "id": "V12",
+   "set": "eval",
+   "robot": "xarm7_bimanual",
+   "seed": 3,
+   "plan": [
+    {
+     "step": 1,
+     "action": "inspect",
+     "target": "mug_2",
+     "args": {},
+     "reasoning": "Previous picks failed due to slipping, so inspect the mug to check for wetness or shape issues before retrying."
+    }
+   ],
+   "warnings": [
+    "Previous grasp attempts failed; inspection is required to adapt the strategy."
+   ],
+   "error": null,
+   "finish_reason": "stop",
+   "latency_s": 4.24,
+   "key_memory_in_prompt": null,
+   "n_facts_in_prompt": 6,
+   "correct": true
+  }
+ ],
+ "model": "qwen3.5-35b-a3b",
+ "endpoint": "http://100.104.2.79:8000/v1",
+ "_meta": {
+  "head": "375ef5476cd5d9a49fce577358908aeb9b2962f4",
+  "dirty": 10,
+  "started": "2026-11-12T11:04:25-0800",
+  "wall_s": 185.2,
+  "label": "after_temp0_POSTHOC",
+  "neo4j": false
+ }
+}

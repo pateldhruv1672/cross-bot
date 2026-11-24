@@ -147,16 +147,20 @@ class CheckResult:
         return {"ok": self.ok, "env": self.env, "checked": self.checked, "missing": self.missing, "stale": self.stale}
 
 
-def check_atoms(g, atoms: Iterable[str], env: Dict[str, Any], now: float, freshness_s: Optional[Dict[str, float]] = None) -> CheckResult:
+def check_atoms(g, atoms: Iterable[str], env: Dict[str, Any], now: float, freshness_s: Optional[Dict[str, float]] = None,
+                block_g=None) -> CheckResult:
     """Evaluate atoms like on($item, surface), sitting_at($person, ?table), not held_by(item, *) against CURRENT memory facts.
-    ?vars bind to the most recently confirmed match and are returned in env. Freshness bounds are per predicate."""
+    ?vars bind to the most recently confirmed match and are returned in env. Freshness bounds are per predicate.
+    block_g: graph for NEGATED atoms (default g). Deployment passes the provenance-filtered view as g and the full graph
+    as block_g: positive atoms need trusted evidence, while any evidence (even untrusted) still blocks a negation."""
     env, fr = dict(env), dict(freshness_s or {})
+    bg = g if block_g is None else block_g
     res = CheckResult(True, env)
     for raw in atoms:
         neg, p, a, b = parse_atom(subst(raw, env))
         a_var, b_var = a.startswith("?"), (b or "").startswith("?")
         cands = []
-        for f in _cur(g, p, None if (a_var or a == "*") else a):
+        for f in _cur(bg if neg else g, p, None if (a_var or a == "*") else a):
             o = _ov(f.obj)
             if b is None or b == "*" or b_var or o == b or str(o) == str(b):
                 cands.append(f)
@@ -184,8 +188,10 @@ def check_atoms(g, atoms: Iterable[str], env: Dict[str, Any], now: float, freshn
     return res
 
 
-def effects_hold(g, catalog, skill: str, params: Dict[str, Any], robot: str) -> Tuple[bool, List[str], List[str]]:
-    """Catalog effects of skill(params) by robot, checked in memory: (all hold, evidence fact ids, missing)."""
+def effects_hold(g, catalog, skill: str, params: Dict[str, Any], robot: str, block_g=None) -> Tuple[bool, List[str], List[str]]:
+    """Catalog effects of skill(params) by robot, checked in memory: (all hold, evidence fact ids, missing).
+    block_g: graph for negated effects (default g); see check_atoms."""
+    bg = g if block_g is None else block_g
     spec = catalog.get(skill)
     ev, missing = [], []
     for c in spec.effects:
@@ -193,7 +199,7 @@ def effects_hold(g, catalog, skill: str, params: Dict[str, Any], robot: str) -> 
             continue
         p, a, b = c.bind(params, robot)
         for v in (a if isinstance(a, list) else [a]):
-            ids = [f.id for f in _cur(g, p, v) if b is None or b == "*" or _ov(f.obj) == b or str(_ov(f.obj)) == str(b)]
+            ids = [f.id for f in _cur(bg if c.negated else g, p, v) if b is None or b == "*" or _ov(f.obj) == b or str(_ov(f.obj)) == str(b)]
             if c.negated:
                 if ids:
                     missing.append(f"memory still has {p}({v}, {b})")

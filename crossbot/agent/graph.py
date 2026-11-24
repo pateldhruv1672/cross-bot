@@ -22,6 +22,7 @@ from ..memory.canvas import SharedCanvas
 from ..memory import analyzer as A
 from ..memory.retriever import select_frames
 from ..retrieval.graphrag import GraphRAGRetriever
+from ..memory.view import filtered_view
 from . import planner as P
 from .retry import RetryGuard, RetryPolicy, new_state, relevant_entities, state_digest
 
@@ -72,11 +73,27 @@ class AgentState(TypedDict, total=False):
     escalation: Optional[Dict[str, Any]]
 
 
+def _privileged_body(body, depth: int = 6) -> bool:
+    """True when the body or any wrapped body (ActuatorGate -> GuardedBody -> adapter) declares a privileged contract."""
+    seen = set()
+    while body is not None and depth > 0 and id(body) not in seen:
+        seen.add(id(body)); depth -= 1
+        c = getattr(body, "contract", None)
+        if isinstance(c, dict) and c.get("privileged"):
+            return True
+        body = getattr(body, "b", None) or getattr(body, "body", None) or getattr(body, "inner", None)
+    return False
+
+
 class RobotAgent:
     def __init__(self, manifest, body, canvas: SharedCanvas, llm, retriever: Optional[GraphRAGRetriever] = None,
                  local: Optional[MemoryGraph] = None, keyframes=None, top_k: int = 15, analyze_with_vlm: bool = True, clock=time.time,
-                 retry_policy: Optional[RetryPolicy] = None, place_actions=PLACE_ACTIONS):
+                 retry_policy: Optional[RetryPolicy] = None, place_actions=PLACE_ACTIONS, memory_filter=None):
         self.m, self.body, self.canvas, self.llm = manifest, body, canvas, llm
+        # MemoryFilter for what planning may read (retrieval, self state). None = unfiltered (labelled research /
+        # symbolic evaluation tools such as TaskRunner); RobotRuntime passes MemoryFilter.deployment() in deployment.
+        self.memory_filter = memory_filter
+        self._view_key = None
         self.local = local or MemoryGraph()
         self.retriever = retriever or GraphRAGRetriever()
         self.keyframes, self.k, self.analyze_vlm, self.clock = keyframes, top_k, analyze_with_vlm, clock
@@ -84,8 +101,11 @@ class RobotAgent:
         self.guard_policy = RetryGuard(retry_policy)
         self.place_actions = set(place_actions)
 
+    def _view(self, g):
+        return filtered_view(g, self.memory_filter, now=self.clock() + 1.0) if self.memory_filter is not None else g
+
     def self_state(self) -> str:
-        g, me = self.local, self.m.robot
+        g, me = self._view(self.local), self.m.robot
         loc = g.current(me, "located_in")
         held = [f.subject for f in g.facts.values() if f.predicate == "held_by" and f.obj == me and f.valid_to is None]
         near = g.current(me, "near")
@@ -98,15 +118,20 @@ class RobotAgent:
         t = self.clock()
         for e in obs.get("entities", []):
             self.local.add_entity(**e)
+        # Provenance is preserved, never defaulted to perception: a privileged adapter's facts are privileged_sim
+        # (as GuardedBody.ingest writes them); otherwise the fact's or the observation's own source; else 'unknown'.
+        privileged = _privileged_body(self.body)
         for f in obs.get("facts", []):
-            self.local.assert_fact(**{**f, "t": f.get("t", t), "observer": self.m.robot})
+            src = "privileged_sim" if privileged else (f.get("source") or obs.get("source") or "unknown")
+            self.local.assert_fact(**{**f, "t": f.get("t", t), "observer": self.m.robot, "source": src})
         self.canvas.push(self.m.robot, self.local)
         return {"observation": {k: v for k, v in obs.items() if k not in ("facts", "entities")}}
 
     def retrieve(self, s: AgentState) -> AgentState:
-        g = self.canvas.g
-        if len(g.facts) != self._indexed_n:
-            self.retriever.index(g); self._indexed_n = len(g.facts)
+        g = self._view(self.canvas.g)                 # planning retrieval reads only admitted evidence (graph walk included)
+        key = (id(self.canvas.g), len(self.canvas.g.facts), len(g.facts))
+        if key != self._view_key or len(g.facts) != self._indexed_n:
+            self.retriever.index(g); self._indexed_n = len(g.facts); self._view_key = key
         q = s["goal"]
         if s.get("history") and not s["history"][-1].get("success"):
             q += f" (last attempt failed: {s['history'][-1].get('action')} {s['history'][-1].get('target')})"
@@ -139,28 +164,42 @@ class RobotAgent:
     def act(self, s: AgentState) -> AgentState:
         return {"result": self.body.execute(s["action"]), "step": s.get("step", 0) + 1}
 
+    def _interaction_source(self) -> str:
+        """Provenance of what the robot learns by acting: measured interaction on a real/unprivileged body; simulator
+        outcomes (privileged backend) are privileged_sim, never interaction."""
+        return "privileged_sim" if _privileged_body(self.body) else "interaction"
+
     def analyze(self, s: AgentState) -> AgentState:
         a, r, t = s["action"], s["result"] or {}, self.clock()
+        src = self._interaction_source()
         for e in r.get("entities", []):
             self.local.add_entity(**e)
         if self.analyze_vlm and a.get("action") in MANIPULATION and r.get("frames"):
             res = self.llm.json(A.build_prompt(self.local, self.m, a["action"], a.get("target"), list(r["frames"]), r.get("force_n")),
                                 images=[r["frames"][c] for c in r["frames"]], kind="analyze")
-            entry = A.apply_analysis(self.local, res, self.m, a["action"], a.get("target"), t, r.get("force_n"), r.get("evidence"))
+            entry = A.apply_analysis(self.local, res, self.m, a["action"], a.get("target"), t, r.get("force_n"), r.get("evidence"), source=src)
         else:
             entry = {"action": a["action"], "target": a.get("target"), "success": bool(r.get("success")), "failure_reason": r.get("failure_reason"), "t": t}
+        # outcome qualifiers the runtime's fallback/replay rules read from the history (e2e E1: they were dropped here, so
+        # an ambiguous primary still triggered the fallback and low confidence never did)
+        for k in ("ambiguous", "stale", "not_executed", "confidence", "cmd_id"):
+            if r.get(k) is not None and k not in entry:
+                entry[k] = r[k]
         for f in r.get("facts", []):                 # effects the body measured directly (e.g. object now on tray)
-            self.local.assert_fact(**{**f, "t": f.get("t", t), "observer": self.m.robot, "source": "interaction"})
+            # body-reported effects: privileged -> privileged_sim; else the result's own source, else interaction (the
+            # body measured them while executing this robot's command)
+            self.local.assert_fact(**{**f, "t": f.get("t", t), "observer": self.m.robot,
+                                      "source": src if src == "privileged_sim" else (f.get("source") or src)})
         # event record: robot did <event>; event -> target, outcome, next
         ev = f"ev_{self.m.robot}_{int(t * 1000)}_{s.get('step', 0)}"
         label = f"{self.m.robot} {a['action']} {a.get('target') or ''}".strip() + f" at {time.strftime('%H:%M', time.localtime(t))}"
         self.local.add_entity(ev, "event", label, [a["action"]], {"robot": self.m.robot, "outcome": "success" if entry["success"] else "failed"}, t)
-        self.local.assert_fact(self.m.robot, "did", ev, t, observer=self.m.robot, source="interaction", evidence=r.get("evidence", []))
+        self.local.assert_fact(self.m.robot, "did", ev, t, observer=self.m.robot, source=src, evidence=r.get("evidence", []))
         if a.get("target") and a["target"] in self.local.entities:
-            self.local.assert_fact(ev, "target", a["target"], t, observer=self.m.robot, source="interaction")
-        self.local.assert_fact(ev, "outcome", "success" if entry["success"] else (entry.get("failure_reason") or "failed"), t, observer=self.m.robot, source="interaction")
+            self.local.assert_fact(ev, "target", a["target"], t, observer=self.m.robot, source=src)
+        self.local.assert_fact(ev, "outcome", "success" if entry["success"] else (entry.get("failure_reason") or "failed"), t, observer=self.m.robot, source=src)
         if s.get("last_event"):
-            self.local.assert_fact(s["last_event"], "next", ev, t, observer=self.m.robot, source="interaction")
+            self.local.assert_fact(s["last_event"], "next", ev, t, observer=self.m.robot, source=src)
         return {"history": [entry], "last_event": ev}
 
     def remember(self, s: AgentState) -> AgentState:

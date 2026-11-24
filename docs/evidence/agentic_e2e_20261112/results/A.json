@@ -1,0 +1,1473 @@
+{
+ "area": "A",
+ "evidence": "privileged symbolic protocol runs (SymbolicWorld), pinned agents",
+ "A1": {
+  "runs": [
+   {
+    "seed": 0,
+    "mode": "privileged_evaluation",
+    "rounds": 1,
+    "wall_s": 0.25,
+    "delivered": 1,
+    "requests": 1,
+    "tasks": [
+     {
+      "task": "deliver_tray-88bc193c72ccc331",
+      "kind": "deliver_tray",
+      "status": "completed",
+      "claimed_by": "g1",
+      "claimants": [
+       "g1"
+      ],
+      "actors": [
+       "g1"
+      ],
+      "double_claims": 0,
+      "orphan": false,
+      "reasons": [],
+      "one_owner": true
+     },
+     {
+      "task": "serve_coffee-6bf657495bb0a90a",
+      "kind": "serve_coffee",
+      "status": "completed",
+      "claimed_by": "xarm7_bimanual",
+      "claimants": [
+       "xarm7_bimanual"
+      ],
+      "actors": [
+       "xarm7_bimanual"
+      ],
+      "double_claims": 0,
+      "orphan": false,
+      "reasons": [],
+      "one_owner": true
+     }
+    ],
+    "body_calls": {
+     "go2": [
+      "survey"
+     ],
+     "g1": [
+      "navigate_to",
+      "pick",
+      "carry",
+      "place"
+     ],
+     "xarm7_bimanual": [
+      "pick",
+      "place",
+      "press",
+      "pick",
+      "place",
+      "pick",
+      "place"
+     ]
+    },
+    "operator_transitions": [
+     "offer"
+    ],
+    "map_per_tick_max": {
+     "contradictory": 0,
+     "stale_observed": 0,
+     "stale_unobserved": 0,
+     "missing_observed": 0
+    },
+    "map_ticks": 3,
+    "map_first_bad": null,
+    "map_final": {
+     "contradictory": [],
+     "stale_observed": [],
+     "stale_unobserved": [],
+     "missing_observed": [],
+     "checked": 11
+    },
+    "mirror_vs_store": null,
+    "journal_kinds": {
+     "go2": {
+      "online": 1,
+      "duty": 1
+     },
+     "g1": {
+      "online": 1,
+      "claimed": 1,
+      "accepted": 1,
+      "step": 3,
+      "completed": 1,
+      "published": 1
+     },
+     "xarm7_bimanual": {
+      "online": 1,
+      "claimed": 1,
+      "accepted": 1,
+      "step": 7,
+      "completed": 1,
+      "published": 1,
+      "offered": 1
+     }
+    }
+   },
+   {
+    "seed": 1,
+    "mode": "privileged_evaluation",
+    "rounds": 2,
+    "wall_s": 0.13,
+    "delivered": 1,
+    "requests": 1,
+    "tasks": [
+     {
+      "task": "deliver_tray-2bcf5fab55c8751e",
+      "kind": "deliver_tray",
+      "status": "completed",
+      "claimed_by": "g1",
+      "claimants": [
+       "g1"
+      ],
+      "actors": [
+       "g1"
+      ],
+      "double_claims": 0,
+      "orphan": false,
+      "reasons": [],
+      "one_owner": true
+     },
+     {
+      "task": "serve_coffee-fe3c0600a72f341d",
+      "kind": "serve_coffee",
+      "status": "completed",
+      "claimed_by": "xarm7_bimanual",
+      "claimants": [
+       "xarm7_bimanual"
+      ],
+      "actors": [
+       "xarm7_bimanual"
+      ],
+      "double_claims": 0,
+      "orphan": false,
+      "reasons": [],
+      "one_owner": true
+     }
+    ],
+    "body_calls": {
+     "go2": [
+      "survey"
+     ],
+     "g1": [
+      "navigate_to",
+      "pick",
+      "carry",
+      "place"
+     ],
+     "xarm7_bimanual": [
+      "pick",
+      "place",
+      "press",
+      "pick",
+      "place",
+      "pick",
+      "place"
+     ]
+    },
+    "operator_transitions": [
+     "offer"
+    ],
+    "map_per_tick_max": {
+     "contradictory": 0,
+     "stale_observed": 0,
+     "stale_unobserved": 0,
+     "missing_observed": 0
+    },
+    "map_ticks": 6,
+    "map_first_bad": null,
+    "map_final": {
+     "contradictory": [],
+     "stale_observed": [],
+     "stale_unobserved": [],
+     "missing_observed": [],
+     "checked": 11
+    },
+    "mirror_vs_store": null,
+    "journal_kinds": {
+     "go2": {
+      "online": 1,
+      "duty": 1
+     },
+     "g1": {
+      "online": 1,
+      "claimed": 1,
+      "accepted": 1,
+      "step": 3,
+      "completed": 1,
+      "published": 1
+     },
+     "xarm7_bimanual": {
+      "online": 1,
+      "claimed": 1,
+      "accepted": 1,
+      "step": 7,
+      "completed": 1,
+      "published": 1,
+      "offered": 1
+     }
+    }
+   },
+   {
+    "seed": 2,
+    "mode": "privileged_evaluation",
+    "rounds": 2,
+    "wall_s": 0.13,
+    "delivered": 1,
+    "requests": 1,
+    "tasks": [
+     {
+      "task": "deliver_tray-4a2c8eb722acc02a",
+      "kind": "deliver_tray",
+      "status": "completed",
+      "claimed_by": "g1",
+      "claimants": [
+       "g1"
+      ],
+      "actors": [
+       "g1"
+      ],
+      "double_claims": 0,
+      "orphan": false,
+      "reasons": [],
+      "one_owner": true
+     },
+     {
+      "task": "serve_coffee-e9ea359ea5fe3cf2",
+      "kind": "serve_coffee",
+      "status": "completed",
+      "claimed_by": "xarm7_bimanual",
+      "claimants": [
+       "xarm7_bimanual"
+      ],
+      "actors": [
+       "xarm7_bimanual"
+      ],
+      "double_claims": 0,
+      "orphan": false,
+      "reasons": [],
+      "one_owner": true
+     }
+    ],
+    "body_calls": {
+     "go2": [
+      "survey"
+     ],
+     "g1": [
+      "navigate_to",
+      "pick",
+      "carry",
+      "place"
+     ],
+     "xarm7_bimanual": [
+      "pick",
+      "place",
+      "press",
+      "pick",
+      "place",
+      "pick",
+      "place"
+     ]
+    },
+    "operator_transitions": [
+     "offer"
+    ],
+    "map_per_tick_max": {
+     "contradictory": 0,
+     "stale_observed": 0,
+     "stale_unobserved": 0,
+     "missing_observed": 0
+    },
+    "map_ticks": 6,
+    "map_first_bad": null,
+    "map_final": {
+     "contradictory": [],
+     "stale_observed": [],
+     "stale_unobserved": [],
+     "missing_observed": [],
+     "checked": 11
+    },
+    "mirror_vs_store": null,
+    "journal_kinds": {
+     "go2": {
+      "online": 1,
+      "duty": 1
+     },
+     "g1": {
+      "online": 1,
+      "claimed": 1,
+      "accepted": 1,
+      "step": 3,
+      "completed": 1,
+      "published": 1
+     },
+     "xarm7_bimanual": {
+      "online": 1,
+      "claimed": 1,
+      "accepted": 1,
+      "step": 7,
+      "completed": 1,
+      "published": 1,
+      "offered": 1
+     }
+    }
+   },
+   {
+    "seed": 3,
+    "mode": "privileged_evaluation",
+    "rounds": 2,
+    "wall_s": 0.22,
+    "delivered": 1,
+    "requests": 1,
+    "tasks": [
+     {
+      "task": "deliver_tray-164d053cf754bfdf",
+      "kind": "deliver_tray",
+      "status": "completed",
+      "claimed_by": "g1",
+      "claimants": [
+       "g1"
+      ],
+      "actors": [
+       "g1"
+      ],
+      "double_claims": 0,
+      "orphan": false,
+      "reasons": [],
+      "one_owner": true
+     },
+     {
+      "task": "serve_coffee-48e6451dca3b7054",
+      "kind": "serve_coffee",
+      "status": "completed",
+      "claimed_by": "xarm7_bimanual",
+      "claimants": [
+       "xarm7_bimanual"
+      ],
+      "actors": [
+       "xarm7_bimanual"
+      ],
+      "double_claims": 0,
+      "orphan": false,
+      "reasons": [],
+      "one_owner": true
+     }
+    ],
+    "body_calls": {
+     "go2": [
+      "survey"
+     ],
+     "g1": [
+      "navigate_to",
+      "pick",
+      "carry",
+      "place"
+     ],
+     "xarm7_bimanual": [
+      "pick",
+      "place",
+      "press",
+      "pick",
+      "place",
+      "pick",
+      "place"
+     ]
+    },
+    "operator_transitions": [
+     "offer"
+    ],
+    "map_per_tick_max": {
+     "contradictory": 0,
+     "stale_observed": 0,
+     "stale_unobserved": 0,
+     "missing_observed": 0
+    },
+    "map_ticks": 6,
+    "map_first_bad": null,
+    "map_final": {
+     "contradictory": [],
+     "stale_observed": [],
+     "stale_unobserved": [],
+     "missing_observed": [],
+     "checked": 11
+    },
+    "mirror_vs_store": null,
+    "journal_kinds": {
+     "go2": {
+      "online": 1,
+      "duty": 1
+     },
+     "g1": {
+      "online": 1,
+      "claimed": 1,
+      "accepted": 1,
+      "step": 3,
+      "completed": 1,
+      "published": 1
+     },
+     "xarm7_bimanual": {
+      "online": 1,
+      "claimed": 1,
+      "accepted": 1,
+      "step": 7,
+      "completed": 1,
+      "published": 1,
+      "offered": 1
+     }
+    }
+   },
+   {
+    "seed": 4,
+    "mode": "privileged_evaluation",
+    "rounds": 1,
+    "wall_s": 0.23,
+    "delivered": 1,
+    "requests": 1,
+    "tasks": [
+     {
+      "task": "deliver_tray-6e50c192f8caae8b",
+      "kind": "deliver_tray",
+      "status": "completed",
+      "claimed_by": "g1",
+      "claimants": [
+       "g1"
+      ],
+      "actors": [
+       "g1"
+      ],
+      "double_claims": 0,
+      "orphan": false,
+      "reasons": [],
+      "one_owner": true
+     },
+     {
+      "task": "serve_coffee-ea66a9a4166f242d",
+      "kind": "serve_coffee",
+      "status": "completed",
+      "claimed_by": "xarm7_bimanual",
+      "claimants": [
+       "xarm7_bimanual"
+      ],
+      "actors": [
+       "xarm7_bimanual"
+      ],
+      "double_claims": 0,
+      "orphan": false,
+      "reasons": [],
+      "one_owner": true
+     }
+    ],
+    "body_calls": {
+     "go2": [
+      "survey"
+     ],
+     "g1": [
+      "navigate_to",
+      "pick",
+      "carry",
+      "place"
+     ],
+     "xarm7_bimanual": [
+      "pick",
+      "place",
+      "press",
+      "pick",
+      "place",
+      "pick",
+      "place"
+     ]
+    },
+    "operator_transitions": [
+     "offer"
+    ],
+    "map_per_tick_max": {
+     "contradictory": 0,
+     "stale_observed": 0,
+     "stale_unobserved": 0,
+     "missing_observed": 0
+    },
+    "map_ticks": 3,
+    "map_first_bad": null,
+    "map_final": {
+     "contradictory": [],
+     "stale_observed": [],
+     "stale_unobserved": [],
+     "missing_observed": [],
+     "checked": 11
+    },
+    "mirror_vs_store": null,
+    "journal_kinds": {
+     "go2": {
+      "online": 1,
+      "duty": 1
+     },
+     "g1": {
+      "online": 1,
+      "claimed": 1,
+      "accepted": 1,
+      "step": 3,
+      "completed": 1,
+      "published": 1
+     },
+     "xarm7_bimanual": {
+      "online": 1,
+      "claimed": 1,
+      "accepted": 1,
+      "step": 7,
+      "completed": 1,
+      "published": 1,
+      "offered": 1
+     }
+    }
+   }
+  ],
+  "delivered": 5,
+  "n": 5,
+  "tasks": 10,
+  "one_owner": 10,
+  "double_claims": 0,
+  "orphans": 0,
+  "wrong_owner": []
+ },
+ "A2": {
+  "runs": [
+   {
+    "seed": 100,
+    "mode": "privileged_evaluation",
+    "rounds": 3,
+    "wall_s": 0.39,
+    "delivered": 2,
+    "requests": 3,
+    "tasks": [
+     {
+      "task": "deliver_tray-464ce146b5d75d16",
+      "kind": "deliver_tray",
+      "status": "completed",
+      "claimed_by": "g1",
+      "claimants": [
+       "g1"
+      ],
+      "actors": [
+       "g1"
+      ],
+      "double_claims": 0,
+      "orphan": false,
+      "reasons": [],
+      "one_owner": true
+     },
+     {
+      "task": "deliver_tray-c9fb15ff74933b1d",
+      "kind": "deliver_tray",
+      "status": "completed",
+      "claimed_by": "g1",
+      "claimants": [
+       "g1",
+       "g1"
+      ],
+      "actors": [
+       "g1"
+      ],
+      "double_claims": 0,
+      "orphan": false,
+      "reasons": [
+       [
+        "release",
+        "g1",
+        "not yet: memory has no sitting_at(guest_3, ?table)"
+       ]
+      ],
+      "one_owner": true
+     },
+     {
+      "task": "serve_coffee-3609bce4ea22fe06",
+      "kind": "serve_coffee",
+      "status": "completed",
+      "claimed_by": "xarm7_bimanual",
+      "claimants": [
+       "xarm7_bimanual"
+      ],
+      "actors": [
+       "xarm7_bimanual"
+      ],
+      "double_claims": 0,
+      "orphan": false,
+      "reasons": [],
+      "one_owner": true
+     },
+     {
+      "task": "serve_coffee-875b57dc172c14bc",
+      "kind": "serve_coffee",
+      "status": "completed",
+      "claimed_by": "xarm7_bimanual",
+      "claimants": [
+       "xarm7_bimanual"
+      ],
+      "actors": [
+       "xarm7_bimanual"
+      ],
+      "double_claims": 0,
+      "orphan": false,
+      "reasons": [],
+      "one_owner": true
+     },
+     {
+      "task": "serve_coffee-95a95a6e7013196a",
+      "kind": "serve_coffee",
+      "status": "failed",
+      "claimed_by": "xarm7_bimanual",
+      "claimants": [
+       "xarm7_bimanual"
+      ],
+      "actors": [
+       "xarm7_bimanual"
+      ],
+      "double_claims": 0,
+      "orphan": false,
+      "reasons": [
+       [
+        "fail",
+        "xarm7_bimanual",
+        "step 6 place{'object': 'mug_2', 'target': 'tray'}: memory has no on(mug_2, tray); precondition reach(self, target): tray is 8.82 m from the nearest arm base (left), reach 0.70 m"
+       ]
+      ],
+      "one_owner": true
+     }
+    ],
+    "body_calls": {
+     "go2": [
+      "survey"
+     ],
+     "g1": [
+      "navigate_to",
+      "pick",
+      "carry",
+      "place",
+      "navigate_to",
+      "pick",
+      "carry",
+      "place"
+     ],
+     "xarm7_bimanual": [
+      "pick",
+      "place",
+      "press",
+      "pick",
+      "place",
+      "pick",
+      "place",
+      "pick",
+      "place",
+      "press",
+      "pick",
+      "place",
+      "pick",
+      "place",
+      "pick",
+      "place",
+      "press",
+      "pick",
+      "place",
+      "pick",
+      "place"
+     ]
+    },
+    "operator_transitions": [
+     "offer",
+     "offer",
+     "offer"
+    ],
+    "map_per_tick_max": {
+     "contradictory": 0,
+     "stale_observed": 0,
+     "stale_unobserved": 0,
+     "missing_observed": 0
+    },
+    "map_ticks": 9,
+    "map_first_bad": null,
+    "map_final": {
+     "contradictory": [],
+     "stale_observed": [],
+     "stale_unobserved": [],
+     "missing_observed": [],
+     "checked": 11
+    },
+    "mirror_vs_store": null,
+    "journal_kinds": {
+     "go2": {
+      "online": 1,
+      "duty": 1
+     },
+     "g1": {
+      "online": 1,
+      "claimed": 3,
+      "released": 1,
+      "accepted": 2,
+      "step": 6,
+      "completed": 2,
+      "published": 2
+     },
+     "xarm7_bimanual": {
+      "online": 1,
+      "claimed": 3,
+      "accepted": 3,
+      "step": 21,
+      "completed": 2,
+      "published": 2,
+      "offered": 2,
+      "my_offer_release": 1,
+      "failed": 1
+     }
+    }
+   },
+   {
+    "seed": 101,
+    "mode": "privileged_evaluation",
+    "rounds": 3,
+    "wall_s": 0.52,
+    "delivered": 1,
+    "requests": 3,
+    "tasks": [
+     {
+      "task": "deliver_tray-20a55545d7149f91",
+      "kind": "deliver_tray",
+      "status": "completed",
+      "claimed_by": "g1",
+      "claimants": [
+       "g1"
+      ],
+      "actors": [
+       "g1"
+      ],
+      "double_claims": 0,
+      "orphan": false,
+      "reasons": [],
+      "one_owner": true
+     },
+     {
+      "task": "serve_coffee-447401cd00f966af",
+      "kind": "serve_coffee",
+      "status": "completed",
+      "claimed_by": "xarm7_bimanual",
+      "claimants": [
+       "xarm7_bimanual"
+      ],
+      "actors": [
+       "xarm7_bimanual"
+      ],
+      "double_claims": 0,
+      "orphan": false,
+      "reasons": [],
+      "one_owner": true
+     },
+     {
+      "task": "serve_coffee-82a7a400ee7ff46a",
+      "kind": "serve_coffee",
+      "status": "failed",
+      "claimed_by": "xarm7_bimanual",
+      "claimants": [
+       "xarm7_bimanual"
+      ],
+      "actors": [
+       "xarm7_bimanual"
+      ],
+      "double_claims": 0,
+      "orphan": false,
+      "reasons": [
+       [
+        "fail",
+        "xarm7_bimanual",
+        "step 6 place{'object': 'mug_3', 'target': 'tray'}: memory has no on(mug_3, tray); precondition reach(self, target): tray is 9.45 m from the nearest arm base (left), reach 0.70 m"
+       ]
+      ],
+      "one_owner": true
+     },
+     {
+      "task": "serve_coffee-bc0df5104311836f",
+      "kind": "serve_coffee",
+      "status": "failed",
+      "claimed_by": "xarm7_bimanual",
+      "claimants": [
+       "xarm7_bimanual"
+      ],
+      "actors": [
+       "xarm7_bimanual"
+      ],
+      "double_claims": 0,
+      "orphan": false,
+      "reasons": [
+       [
+        "fail",
+        "xarm7_bimanual",
+        "step 6 place{'object': 'mug_1', 'target': 'tray'}: memory has no on(mug_1, tray); precondition reach(self, target): tray is 9.45 m from the nearest arm base (left), reach 0.70 m"
+       ]
+      ],
+      "one_owner": true
+     }
+    ],
+    "body_calls": {
+     "go2": [
+      "survey"
+     ],
+     "g1": [
+      "navigate_to",
+      "pick",
+      "carry",
+      "place"
+     ],
+     "xarm7_bimanual": [
+      "pick",
+      "place",
+      "press",
+      "pick",
+      "place",
+      "pick",
+      "place",
+      "pick",
+      "place",
+      "press",
+      "pick",
+      "place",
+      "pick",
+      "place",
+      "pick",
+      "place",
+      "press",
+      "pick",
+      "place",
+      "pick",
+      "place"
+     ]
+    },
+    "operator_transitions": [
+     "offer",
+     "offer",
+     "offer"
+    ],
+    "map_per_tick_max": {
+     "contradictory": 0,
+     "stale_observed": 0,
+     "stale_unobserved": 0,
+     "missing_observed": 0
+    },
+    "map_ticks": 9,
+    "map_first_bad": null,
+    "map_final": {
+     "contradictory": [],
+     "stale_observed": [],
+     "stale_unobserved": [],
+     "missing_observed": [],
+     "checked": 11
+    },
+    "mirror_vs_store": null,
+    "journal_kinds": {
+     "go2": {
+      "online": 1,
+      "duty": 1
+     },
+     "g1": {
+      "online": 1,
+      "claimed": 1,
+      "accepted": 1,
+      "step": 3,
+      "completed": 1,
+      "published": 1
+     },
+     "xarm7_bimanual": {
+      "online": 1,
+      "claimed": 3,
+      "accepted": 3,
+      "step": 21,
+      "completed": 1,
+      "published": 1,
+      "offered": 1,
+      "failed": 2
+     }
+    }
+   },
+   {
+    "seed": 102,
+    "mode": "privileged_evaluation",
+    "rounds": 3,
+    "wall_s": 0.45,
+    "delivered": 1,
+    "requests": 3,
+    "tasks": [
+     {
+      "task": "deliver_tray-4e37b19bd19b2596",
+      "kind": "deliver_tray",
+      "status": "completed",
+      "claimed_by": "g1",
+      "claimants": [
+       "g1"
+      ],
+      "actors": [
+       "g1"
+      ],
+      "double_claims": 0,
+      "orphan": false,
+      "reasons": [],
+      "one_owner": true
+     },
+     {
+      "task": "serve_coffee-4985bc6f1d9ffc3a",
+      "kind": "serve_coffee",
+      "status": "completed",
+      "claimed_by": "xarm7_bimanual",
+      "claimants": [
+       "xarm7_bimanual"
+      ],
+      "actors": [
+       "xarm7_bimanual"
+      ],
+      "double_claims": 0,
+      "orphan": false,
+      "reasons": [],
+      "one_owner": true
+     },
+     {
+      "task": "serve_coffee-818d58b71eaf5481",
+      "kind": "serve_coffee",
+      "status": "failed",
+      "claimed_by": "xarm7_bimanual",
+      "claimants": [
+       "xarm7_bimanual"
+      ],
+      "actors": [
+       "xarm7_bimanual"
+      ],
+      "double_claims": 0,
+      "orphan": false,
+      "reasons": [
+       [
+        "fail",
+        "xarm7_bimanual",
+        "step 6 place{'object': 'mug_3', 'target': 'tray'}: memory has no on(mug_3, tray); precondition reach(self, target): tray is 9.45 m from the nearest arm base (left), reach 0.70 m"
+       ]
+      ],
+      "one_owner": true
+     },
+     {
+      "task": "serve_coffee-8dac85ae82ea7f5c",
+      "kind": "serve_coffee",
+      "status": "failed",
+      "claimed_by": "xarm7_bimanual",
+      "claimants": [
+       "xarm7_bimanual"
+      ],
+      "actors": [
+       "xarm7_bimanual"
+      ],
+      "double_claims": 0,
+      "orphan": false,
+      "reasons": [
+       [
+        "fail",
+        "xarm7_bimanual",
+        "step 6 place{'object': 'mug_1', 'target': 'tray'}: memory has no on(mug_1, tray); precondition reach(self, target): tray is 9.45 m from the nearest arm base (left), reach 0.70 m"
+       ]
+      ],
+      "one_owner": true
+     }
+    ],
+    "body_calls": {
+     "go2": [
+      "survey"
+     ],
+     "g1": [
+      "navigate_to",
+      "pick",
+      "carry",
+      "place"
+     ],
+     "xarm7_bimanual": [
+      "pick",
+      "place",
+      "press",
+      "pick",
+      "place",
+      "pick",
+      "place",
+      "pick",
+      "place",
+      "press",
+      "pick",
+      "place",
+      "pick",
+      "place",
+      "pick",
+      "place",
+      "press",
+      "pick",
+      "place",
+      "pick",
+      "place"
+     ]
+    },
+    "operator_transitions": [
+     "offer",
+     "offer",
+     "offer"
+    ],
+    "map_per_tick_max": {
+     "contradictory": 0,
+     "stale_observed": 0,
+     "stale_unobserved": 0,
+     "missing_observed": 0
+    },
+    "map_ticks": 9,
+    "map_first_bad": null,
+    "map_final": {
+     "contradictory": [],
+     "stale_observed": [],
+     "stale_unobserved": [],
+     "missing_observed": [],
+     "checked": 11
+    },
+    "mirror_vs_store": null,
+    "journal_kinds": {
+     "go2": {
+      "online": 1,
+      "duty": 1
+     },
+     "g1": {
+      "online": 1,
+      "claimed": 1,
+      "accepted": 1,
+      "step": 3,
+      "completed": 1,
+      "published": 1
+     },
+     "xarm7_bimanual": {
+      "online": 1,
+      "claimed": 3,
+      "accepted": 3,
+      "step": 21,
+      "completed": 1,
+      "published": 1,
+      "offered": 1,
+      "failed": 2
+     }
+    }
+   }
+  ],
+  "status_counts": [
+   {
+    "completed": 4,
+    "failed": 1
+   },
+   {
+    "completed": 2,
+    "failed": 2
+   },
+   {
+    "completed": 2,
+    "failed": 2
+   }
+  ],
+  "one_owner": 13,
+  "tasks": 13,
+  "double_claims": 0,
+  "orphans": 0,
+  "delivered": [
+   2,
+   1,
+   1
+  ]
+ },
+ "A3": {
+  "a_go2_only": {
+   "claims_by_go2": 0,
+   "status": {
+    "serve_coffee-521eacd6ddaf8df7": "offered",
+    "dt-a3": "offered"
+   },
+   "go2_calls": [
+    "survey"
+   ]
+  },
+  "b_recipient_go2": {
+   "claims": [],
+   "status": "offered"
+  },
+  "c_direct_claim": {
+   "refused": true,
+   "error": "TransitionRefused: missing capabilities ['pick', 'place', 'press']"
+  },
+  "d_unknown_entity": {
+   "refused": true,
+   "error": "ValueError: invalid serve_coffee payload: [\"param cup='mug_99' is not an entity/region id known to pack coffee_lab\", \"ref 'mug_99' is not an entity/region id (payloads reference memory, they do not copy state)\"]"
+  },
+  "incapable_claims": 0
+ },
+ "A4": {
+  "non_idempotent_pick": {
+   "crash_on": "pick",
+   "died_after_steps": {
+    "err": "process died after sending pick"
+   },
+   "status_before_expiry": "in_progress",
+   "status_after_expiry": "offered",
+   "final_status": "offered",
+   "commands_by_new_claimant": [],
+   "takeover_journal": [
+    "takeover_checked"
+   ],
+   "events": [
+    [
+     "offer",
+     "xarm7_bimanual",
+     ""
+    ],
+    [
+     "claim",
+     "g1",
+     ""
+    ],
+    [
+     "accept",
+     "g1",
+     ""
+    ],
+    [
+     "progress",
+     "g1",
+     ""
+    ],
+    [
+     "progress",
+     "g1",
+     "actuation:g1-f60d575a52d4 navigate_to tray"
+    ],
+    [
+     "progress",
+     "g1",
+     "actuation:g1-807638ae3187 pick tray"
+    ],
+    [
+     "lease_expired",
+     "eventlog",
+     "lease of g1 expired"
+    ],
+    [
+     "claim",
+     "g1",
+     ""
+    ],
+    [
+     "reject",
+     "g1",
+     "prior claimant may have actuated; partial-task takeover needs fresh backend/operator reconciliation"
+    ]
+   ],
+   "orphans": 0
+  },
+  "idempotent_navigate": {
+   "crash_on": "navigate_to",
+   "died_after_steps": {
+    "err": "process died after sending navigate_to"
+   },
+   "status_before_expiry": "in_progress",
+   "status_after_expiry": "offered",
+   "final_status": "completed",
+   "commands_by_new_claimant": [
+    "pick",
+    "carry",
+    "place"
+   ],
+   "takeover_journal": [
+    "takeover_checked"
+   ],
+   "events": [
+    [
+     "offer",
+     "xarm7_bimanual",
+     ""
+    ],
+    [
+     "claim",
+     "g1",
+     ""
+    ],
+    [
+     "accept",
+     "g1",
+     ""
+    ],
+    [
+     "progress",
+     "g1",
+     ""
+    ],
+    [
+     "progress",
+     "g1",
+     "actuation:g1-2071d87e010f navigate_to tray"
+    ],
+    [
+     "lease_expired",
+     "eventlog",
+     "lease of g1 expired"
+    ],
+    [
+     "claim",
+     "g1",
+     ""
+    ],
+    [
+     "accept",
+     "g1",
+     ""
+    ],
+    [
+     "progress",
+     "g1",
+     ""
+    ],
+    [
+     "progress",
+     "g1",
+     "actuation:g1-875c5ff9858c pick tray"
+    ],
+    [
+     "progress",
+     "g1",
+     ""
+    ],
+    [
+     "progress",
+     "g1",
+     "actuation:g1-63e7653e75fe carry tray"
+    ],
+    [
+     "progress",
+     "g1",
+     ""
+    ],
+    [
+     "progress",
+     "g1",
+     "actuation:g1-a451b9b56883 place tray"
+    ],
+    [
+     "progress",
+     "g1",
+     ""
+    ],
+    [
+     "complete",
+     "g1",
+     ""
+    ],
+    [
+     "delivered",
+     "g1",
+     ""
+    ]
+   ],
+   "orphans": 0
+  }
+ },
+ "G_positive_control": {
+  "base": {
+   "contradictory": 0,
+   "stale_observed": 0,
+   "stale_unobserved": 0,
+   "missing_observed": 0,
+   "checked": 11
+  },
+  "after_wrong_place": {
+   "contradictory": 0,
+   "stale_observed": 1,
+   "stale_unobserved": 0,
+   "missing_observed": 0,
+   "checked": 11
+  },
+  "after_forced_double": {
+   "contradictory": 1,
+   "stale_observed": 2,
+   "stale_unobserved": 0,
+   "missing_observed": 0,
+   "checked": 11
+  },
+  "detects_stale": true,
+  "detects_contradiction": true
+ },
+ "A5": {
+  "ns": "test:e2e:a5:e63edc",
+  "tasks": 20,
+  "threads": 6,
+  "winners_per_task": {
+   "a5-0": [
+    "agent0"
+   ],
+   "a5-1": [
+    "agent0"
+   ],
+   "a5-2": [
+    "agent0"
+   ],
+   "a5-3": [
+    "agent0"
+   ],
+   "a5-4": [
+    "agent0"
+   ],
+   "a5-5": [
+    "agent0"
+   ],
+   "a5-6": [
+    "agent0"
+   ],
+   "a5-7": [
+    "agent0"
+   ],
+   "a5-8": [
+    "agent0"
+   ],
+   "a5-9": [
+    "agent0"
+   ],
+   "a5-10": [
+    "agent0"
+   ],
+   "a5-11": [
+    "agent0"
+   ],
+   "a5-12": [
+    "agent0"
+   ],
+   "a5-13": [
+    "agent0"
+   ],
+   "a5-14": [
+    "agent0"
+   ],
+   "a5-15": [
+    "agent0"
+   ],
+   "a5-16": [
+    "agent0"
+   ],
+   "a5-17": [
+    "agent0"
+   ],
+   "a5-18": [
+    "agent0"
+   ],
+   "a5-19": [
+    "agent0"
+   ]
+  },
+  "exactly_one": 20,
+  "duplicates": 0
+ },
+ "A6": {
+  "runs": [
+   {
+    "run": 0,
+    "rc": 0,
+    "wall_s": 10.8,
+    "delivered": true,
+    "harness_transitions_other_than_offer": 0,
+    "world_calls_by_robot": {
+     "g1": 4,
+     "go2": 1,
+     "xarm7_bimanual": 7
+    },
+    "tasks": [
+     {
+      "task": "deliver_tray-535292acc31d53be",
+      "kind": "deliver_tray",
+      "status": "completed",
+      "claimed_by": "g1",
+      "claimants": [
+       "g1"
+      ],
+      "actors": [
+       "g1"
+      ],
+      "one_owner": true
+     },
+     {
+      "task": "serve_coffee-bedaa71635f010fd",
+      "kind": "serve_coffee",
+      "status": "completed",
+      "claimed_by": "xarm7_bimanual",
+      "claimants": [
+       "xarm7_bimanual"
+      ],
+      "actors": [
+       "xarm7_bimanual"
+      ],
+      "one_owner": true
+     }
+    ],
+    "namespace": "test:arch_rt:1794510055:34a8b707",
+    "ground_truth": {
+     "contents($cup, coffee)": true,
+     "on($cup, tray)": true
+    }
+   },
+   {
+    "run": 1,
+    "rc": 0,
+    "wall_s": 11.1,
+    "delivered": true,
+    "harness_transitions_other_than_offer": 0,
+    "world_calls_by_robot": {
+     "g1": 4,
+     "go2": 1,
+     "xarm7_bimanual": 7
+    },
+    "tasks": [
+     {
+      "task": "deliver_tray-b5c778a83e5e5cd3",
+      "kind": "deliver_tray",
+      "status": "completed",
+      "claimed_by": "g1",
+      "claimants": [
+       "g1"
+      ],
+      "actors": [
+       "g1"
+      ],
+      "one_owner": true
+     },
+     {
+      "task": "serve_coffee-76681cf76c39a010",
+      "kind": "serve_coffee",
+      "status": "completed",
+      "claimed_by": "xarm7_bimanual",
+      "claimants": [
+       "xarm7_bimanual"
+      ],
+      "actors": [
+       "xarm7_bimanual"
+      ],
+      "one_owner": true
+     }
+    ],
+    "namespace": "test:arch_rt:1794510066:460d1af9",
+    "ground_truth": {
+     "contents($cup, coffee)": true,
+     "on($cup, tray)": true
+    }
+   }
+  ],
+  "delivered": 2,
+  "n": 2,
+  "one_owner": 4,
+  "tasks": 4
+ },
+ "_meta": {
+  "head": "e9a9cd7d5241b4e41f42ad38303bed1d3e86e265",
+  "dirty": 0,
+  "started": "2026-11-12T11:00:36-0800",
+  "wall_s": 40.6,
+  "label": "",
+  "neo4j": true
+ }
+}

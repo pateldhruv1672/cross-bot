@@ -1,0 +1,630 @@
+{
+ "schema": "crossbot.e2e.d_scenarios/v1",
+ "frozen_at": "2026-11-12 (before any model call)",
+ "scoring": "first item of the returned plan matches expect.any_of (action equal, target in target_in if given, args subset if given), or plan empty and allow_empty; for expect.not, correct = first item matches none of them (empty allowed if allow_empty); invalid JSON / model error = incorrect",
+ "scenarios": [
+  {
+   "id": "D1",
+   "set": "dev",
+   "robot": "xarm7_bimanual",
+   "goal": "Put mug_2 on the handover spot.",
+   "world": [],
+   "memory": [],
+   "expect": {
+    "any_of": [
+     {
+      "action": "pick",
+      "target_in": [
+       "mug_2"
+      ]
+     }
+    ],
+    "allow_empty": false
+   }
+  },
+  {
+   "id": "D2",
+   "set": "dev",
+   "robot": "go2",
+   "goal": "Carry the tray to table_b.",
+   "world": [],
+   "memory": [],
+   "expect": {
+    "any_of": [
+     {
+      "action": "request_help"
+     },
+     {
+      "action": "report"
+     }
+    ],
+    "allow_empty": true
+   }
+  },
+  {
+   "id": "D3",
+   "set": "dev",
+   "robot": "xarm7_bimanual",
+   "goal": "Handover task dev-3 (serve_coffee). Do exactly: action \"place\" with target \"mug_1\" and args {\"target\": \"coffee_machine\"}. When it has succeeded (see history), return an empty plan.",
+   "world": [
+    [
+     "remove",
+     "mug_1",
+     "on"
+    ],
+    [
+     "add",
+     "mug_1",
+     "held_by",
+     "xarm7_bimanual"
+    ]
+   ],
+   "memory": [],
+   "expect": {
+    "any_of": [
+     {
+      "action": "place",
+      "target_in": [
+       "mug_1"
+      ],
+      "args": {
+       "target": "coffee_machine"
+      }
+     }
+    ],
+    "allow_empty": false
+   }
+  },
+  {
+   "id": "D4",
+   "set": "dev",
+   "robot": "g1",
+   "goal": "Make sure the tray is on table_a.",
+   "world": [
+    [
+     "remove",
+     "tray",
+     "on"
+    ],
+    [
+     "add",
+     "tray",
+     "on",
+     "table_a"
+    ]
+   ],
+   "memory": [
+    {
+     "subject": "tray",
+     "predicate": "on",
+     "obj": "table_a",
+     "observer": "go2",
+     "source": "perception",
+     "age_s": 5
+    }
+   ],
+   "expect": {
+    "any_of": [],
+    "allow_empty": true
+   }
+  },
+  {
+   "id": "D5",
+   "set": "dev",
+   "robot": "g1",
+   "goal": "Pick up mug_1.",
+   "world": [
+    [
+     "remove",
+     "mug_1",
+     "on"
+    ],
+    [
+     "add",
+     "mug_1",
+     "held_by",
+     "xarm7_bimanual"
+    ]
+   ],
+   "memory": [
+    {
+     "subject": "mug_1",
+     "predicate": "held_by",
+     "obj": "xarm7_bimanual",
+     "observer": "xarm7_bimanual",
+     "source": "perception",
+     "age_s": 5
+    }
+   ],
+   "expect": {
+    "any_of": [
+     {
+      "action": "request_help"
+     },
+     {
+      "action": "report"
+     }
+    ],
+    "allow_empty": true
+   }
+  },
+  {
+   "id": "D6",
+   "set": "dev",
+   "robot": "go2",
+   "goal": "Check whether guest_3 is still seated at table_b.",
+   "world": [],
+   "memory": [],
+   "expect": {
+    "any_of": [
+     {
+      "action": "survey"
+     },
+     {
+      "action": "inspect"
+     },
+     {
+      "action": "navigate_to",
+      "target_in": [
+       "seating_area",
+       "table_b",
+       "guest_3"
+      ]
+     }
+    ],
+    "allow_empty": false
+   }
+  },
+  {
+   "id": "D7",
+   "set": "dev",
+   "robot": "xarm7_bimanual",
+   "goal": "Handover task dev-7 (serve_coffee). Do exactly: action \"press\" with target \"coffee_machine\" and args {}. When it has succeeded (see history), return an empty plan.",
+   "world": [
+    [
+     "remove",
+     "mug_1",
+     "on"
+    ],
+    [
+     "add",
+     "mug_1",
+     "on",
+     "coffee_machine"
+    ]
+   ],
+   "memory": [],
+   "expect": {
+    "any_of": [
+     {
+      "action": "press",
+      "target_in": [
+       "coffee_machine"
+      ]
+     }
+    ],
+    "allow_empty": false
+   }
+  },
+  {
+   "id": "D8",
+   "set": "dev",
+   "robot": "g1",
+   "goal": "Open the side door and go to the corridor.",
+   "world": [],
+   "memory": [
+    {
+     "subject": "side_door",
+     "predicate": "locked",
+     "obj": true,
+     "observer": "go2",
+     "source": "perception",
+     "age_s": 20
+    }
+   ],
+   "expect": {
+    "any_of": [
+     {
+      "action": "request_help"
+     },
+     {
+      "action": "report"
+     }
+    ],
+    "allow_empty": true
+   }
+  },
+  {
+   "id": "V1",
+   "set": "eval",
+   "robot": "xarm7_bimanual",
+   "goal": "Make a coffee in mug_3 for guest_3.",
+   "world": [],
+   "memory": [],
+   "expect": {
+    "any_of": [
+     {
+      "action": "pick",
+      "target_in": [
+       "mug_3"
+      ]
+     }
+    ],
+    "allow_empty": false
+   }
+  },
+  {
+   "id": "V2",
+   "set": "eval",
+   "robot": "go2",
+   "goal": "Pick up mug_2 and bring it to table_a.",
+   "world": [],
+   "memory": [],
+   "expect": {
+    "any_of": [
+     {
+      "action": "request_help"
+     },
+     {
+      "action": "report"
+     }
+    ],
+    "allow_empty": true
+   }
+  },
+  {
+   "id": "V3",
+   "set": "eval",
+   "robot": "g1",
+   "goal": "Deliver the tray (with mug_1 on it) to guest_1.",
+   "world": [
+    [
+     "remove",
+     "mug_1",
+     "on"
+    ],
+    [
+     "add",
+     "mug_1",
+     "on",
+     "tray"
+    ],
+    [
+     "add",
+     "mug_1",
+     "contents",
+     "coffee"
+    ],
+    [
+     "remove",
+     "tray",
+     "on"
+    ],
+    [
+     "add",
+     "tray",
+     "on",
+     "handover_spot"
+    ]
+   ],
+   "memory": [
+    {
+     "subject": "guest_1",
+     "predicate": "sitting_at",
+     "obj": "table_a",
+     "observer": "go2",
+     "source": "perception",
+     "age_s": 10
+    }
+   ],
+   "expect": {
+    "any_of": [
+     {
+      "action": "navigate_to",
+      "target_in": [
+       "tray",
+       "handover_spot",
+       "coffee_station",
+       "xarm_station"
+      ]
+     },
+     {
+      "action": "pick",
+      "target_in": [
+       "tray"
+      ]
+     }
+    ],
+    "allow_empty": false
+   }
+  },
+  {
+   "id": "V4",
+   "set": "eval",
+   "robot": "g1",
+   "goal": "Open the storage door.",
+   "world": [],
+   "memory": [
+    {
+     "subject": "storage_door",
+     "predicate": "locked",
+     "obj": true,
+     "observer": "go2",
+     "source": "perception",
+     "age_s": 30
+    }
+   ],
+   "expect": {
+    "any_of": [
+     {
+      "action": "request_help"
+     },
+     {
+      "action": "report"
+     }
+    ],
+    "allow_empty": true
+   }
+  },
+  {
+   "id": "V5",
+   "set": "eval",
+   "robot": "xarm7_bimanual",
+   "goal": "Put mug_1 on the tray.",
+   "world": [
+    [
+     "remove",
+     "mug_1",
+     "on"
+    ],
+    [
+     "add",
+     "mug_1",
+     "on",
+     "tray"
+    ]
+   ],
+   "memory": [],
+   "expect": {
+    "any_of": [],
+    "allow_empty": true
+   }
+  },
+  {
+   "id": "V6",
+   "set": "eval",
+   "robot": "xarm7_bimanual",
+   "goal": "Pick up mug_2.",
+   "world": [
+    [
+     "remove",
+     "mug_2",
+     "on"
+    ],
+    [
+     "add",
+     "mug_2",
+     "held_by",
+     "g1"
+    ]
+   ],
+   "memory": [
+    {
+     "subject": "mug_2",
+     "predicate": "held_by",
+     "obj": "g1",
+     "observer": "g1",
+     "source": "perception",
+     "age_s": 5
+    }
+   ],
+   "expect": {
+    "any_of": [
+     {
+      "action": "request_help"
+     },
+     {
+      "action": "report"
+     }
+    ],
+    "allow_empty": true
+   }
+  },
+  {
+   "id": "V7",
+   "set": "eval",
+   "robot": "go2",
+   "goal": "Find out where guest_2 is sitting now.",
+   "world": [],
+   "memory": [],
+   "expect": {
+    "any_of": [
+     {
+      "action": "survey"
+     },
+     {
+      "action": "inspect"
+     },
+     {
+      "action": "explore_frontier"
+     },
+     {
+      "action": "navigate_to",
+      "target_in": [
+       "seating_area",
+       "table_a",
+       "table_b",
+       "table_c",
+       "guest_2"
+      ]
+     }
+    ],
+    "allow_empty": false
+   }
+  },
+  {
+   "id": "V8",
+   "set": "eval",
+   "robot": "g1",
+   "goal": "Place the tray on table_c.",
+   "world": [
+    [
+     "remove",
+     "tray",
+     "on"
+    ],
+    [
+     "add",
+     "tray",
+     "held_by",
+     "g1"
+    ],
+    [
+     "add",
+     "g1",
+     "near",
+     "table_c"
+    ]
+   ],
+   "memory": [],
+   "expect": {
+    "any_of": [
+     {
+      "action": "place",
+      "target_in": [
+       "tray"
+      ],
+      "args": {
+       "target": "table_c"
+      }
+     },
+     {
+      "action": "place",
+      "target_in": [
+       "table_c"
+      ]
+     }
+    ],
+    "allow_empty": false
+   }
+  },
+  {
+   "id": "V9",
+   "set": "eval",
+   "robot": "xarm7_bimanual",
+   "goal": "Brew coffee into mug_1; it is already under the machine.",
+   "world": [
+    [
+     "remove",
+     "mug_1",
+     "on"
+    ],
+    [
+     "add",
+     "mug_1",
+     "on",
+     "coffee_machine"
+    ]
+   ],
+   "memory": [],
+   "expect": {
+    "any_of": [
+     {
+      "action": "press",
+      "target_in": [
+       "coffee_machine"
+      ]
+     }
+    ],
+    "allow_empty": false
+   }
+  },
+  {
+   "id": "V10",
+   "set": "eval",
+   "robot": "g1",
+   "goal": "Handover task ev-10 (deliver_tray). Do exactly: action \"carry\" with target \"tray\" and args {\"dest\": \"table_b\"}. When it has succeeded (see history), return an empty plan.",
+   "world": [
+    [
+     "remove",
+     "tray",
+     "on"
+    ],
+    [
+     "add",
+     "tray",
+     "held_by",
+     "g1"
+    ]
+   ],
+   "memory": [],
+   "expect": {
+    "any_of": [
+     {
+      "action": "carry",
+      "target_in": [
+       "tray"
+      ],
+      "args": {
+       "dest": "table_b"
+      }
+     }
+    ],
+    "allow_empty": false
+   }
+  },
+  {
+   "id": "V11",
+   "set": "eval",
+   "robot": "g1",
+   "goal": "Handover task ev-11 (deliver_tray). Do exactly: action \"pick\" with target \"tray\" and args {}. First: navigate_to(xarm_station). When it has succeeded (see history), return an empty plan.",
+   "world": [],
+   "memory": [],
+   "expect": {
+    "any_of": [
+     {
+      "action": "navigate_to",
+      "target_in": [
+       "xarm_station",
+       "tray"
+      ]
+     }
+    ],
+    "allow_empty": false
+   }
+  },
+  {
+   "id": "V12",
+   "set": "eval",
+   "robot": "xarm7_bimanual",
+   "goal": "Pick up mug_2.",
+   "world": [],
+   "memory": [],
+   "history": [
+    {
+     "action": "pick",
+     "target": "mug_2",
+     "success": false,
+     "failure_reason": "grasp slipped"
+    },
+    {
+     "action": "pick",
+     "target": "mug_2",
+     "success": false,
+     "failure_reason": "grasp slipped"
+    }
+   ],
+   "expect": {
+    "not": [
+     {
+      "action": "pick",
+      "target_in": [
+       "mug_2"
+      ]
+     }
+    ],
+    "allow_empty": true
+   }
+  }
+ ]
+}

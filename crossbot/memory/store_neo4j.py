@@ -348,10 +348,12 @@ class Neo4jStore:
                    "SET s._lock = coalesce(s._lock, 0) + 1", ns=ns, sid=f.subject, seq=time.time_ns())
             open_facts = []
             if functional:
-                rows = tx.run("MATCH (:Entity {ns:$ns, id:$sid})<-[:SUBJECT]-(x:Fact) WHERE x.valid_to IS NULL AND x.predicate IN $grp "
-                              "RETURN x{.*, embedding: null} AS x ORDER BY x.seq", ns=ns, sid=f.subject, grp=group)
+                # open facts of the group plus closed ones that end after t (a late arrival may land inside history)
+                rows = tx.run("MATCH (:Entity {ns:$ns, id:$sid})<-[:SUBJECT]-(x:Fact) WHERE x.predicate IN $grp "
+                              "AND (x.valid_to IS NULL OR x.valid_to > $t) "
+                              "RETURN x{.*, embedding: null} AS x ORDER BY x.seq", ns=ns, sid=f.subject, grp=group, t=float(f.valid_from))
                 open_facts = [self.to_fact(r["x"]) for r in rows]
-            action, ext, closes, later = decide_assert(open_facts, f.predicate, f.obj, f.valid_from, f.scope, f.body)
+            action, ext, closes, later = decide_assert(open_facts, f.predicate, f.obj, f.valid_from, f.scope, f.body, f.source)
             if action == "create" and later is not None:
                 f.valid_to, f.superseded_by = later.valid_from, later.id
             closed = []

@@ -134,6 +134,8 @@ def perceive(ctx, prim: str, concept: str, sensors: Optional[Sequence[str]] = No
         p = is_privileged(r)
         if p:
             why.append(p); continue
+        if not r.get("source") and not (r.get("provenance") or {}):
+            why.append(f"{r.get('obs_id')}: unknown provenance (no source, no provenance); not usable as a target"); continue
         if r.get("robot_id") != getattr(ctx, "robot", None):
             why.append("observation belongs to another robot"); continue
         if sensors and r.get("sensor_id") not in sensors:
