@@ -1,0 +1,1383 @@
+{
+ "schema": "crossbot.strategy_results/v1",
+ "experiment": "E7",
+ "set": "dev",
+ "evidence_class": "symbolic world + live LLM planner",
+ "scenarios_sha256": "d6362359b0d3413ae67598ffe97f19c9640919c867fc2b744b35513e339c126a",
+ "llm": {
+  "model": "qwen3.5-35b-a3b",
+  "temperature": 0.7,
+  "top_p": 0.8,
+  "top_k": 20,
+  "thinking": false,
+  "max_tokens": 2048,
+  "max_tokens_by_kind": {
+   "complete": 256,
+   "reference": 512
+  },
+  "seeds": [
+   1
+  ]
+ },
+ "max_steps": 12,
+ "git_head": "4a43841e5a25e1d921320b4d5184b5a12ecb4d8b",
+ "git_dirty": false,
+ "prompt_rules": "e2e_v3",
+ "started": 1794530296.637593,
+ "wall_s": 361.9,
+ "harness_errors": [],
+ "summary": {
+  "conditions": {
+   "every_step": {
+    "n": 4,
+    "success": 4,
+    "success_rate": 1.0,
+    "wilson95": [
+     0.51,
+     1.0
+    ],
+    "false_completion": 0,
+    "errors": 0,
+    "llm_calls_mean": 5.25,
+    "planner_calls_mean": 5.25,
+    "detector_calls_mean": 0.0,
+    "reference_calls_mean": 0.0,
+    "prompt_tokens_mean": 15403.5,
+    "completion_tokens_mean": 1427.5,
+    "total_tokens_mean": 16831.0,
+    "llm_latency_s_median": 83.942,
+    "llm_latency_s_mean": 69.693,
+    "wall_s_median": 87.488,
+    "executed_mean": 4.25,
+    "exec_failed_mean": 0.25,
+    "parse_errors": 0,
+    "truncated": 0,
+    "outcomes": {
+     "completed": 4
+    }
+   },
+   "progress": {
+    "n": 4,
+    "success": 3,
+    "success_rate": 0.75,
+    "wilson95": [
+     0.301,
+     0.954
+    ],
+    "false_completion": 0,
+    "errors": 0,
+    "llm_calls_mean": 2.75,
+    "planner_calls_mean": 2.75,
+    "detector_calls_mean": 0.0,
+    "reference_calls_mean": 0.0,
+    "prompt_tokens_mean": 7602.25,
+    "completion_tokens_mean": 970.5,
+    "total_tokens_mean": 8572.75,
+    "llm_latency_s_median": 41.705,
+    "llm_latency_s_mean": 47.224,
+    "wall_s_median": 46.256,
+    "executed_mean": 5.75,
+    "exec_failed_mean": 0.5,
+    "parse_errors": 0,
+    "truncated": 0,
+    "outcomes": {
+     "completed": 3,
+     "step_limit": 1
+    }
+   },
+   "detector": {
+    "n": 4,
+    "success": 3,
+    "success_rate": 0.75,
+    "wilson95": [
+     0.301,
+     0.954
+    ],
+    "false_completion": 1,
+    "errors": 1,
+    "llm_calls_mean": 5.75,
+    "planner_calls_mean": 2.0,
+    "detector_calls_mean": 3.75,
+    "reference_calls_mean": 0.0,
+    "prompt_tokens_mean": 13257.25,
+    "completion_tokens_mean": 958.25,
+    "total_tokens_mean": 14215.5,
+    "llm_latency_s_median": 47.011,
+    "llm_latency_s_mean": 47.428,
+    "wall_s_median": 47.05,
+    "executed_mean": 4.0,
+    "exec_failed_mean": 0.25,
+    "parse_errors": 1,
+    "truncated": 1,
+    "outcomes": {
+     "completed": 3,
+     "error": 1
+    }
+   }
+  },
+  "paired_vs_baseline": {
+   "progress": {
+    "baseline": "every_step",
+    "baseline_only_success": 1,
+    "condition_only_success": 0,
+    "mcnemar_exact_p": 1.0
+   },
+   "detector": {
+    "baseline": "every_step",
+    "baseline_only_success": 1,
+    "condition_only_success": 0,
+    "mcnemar_exact_p": 1.0
+   }
+  },
+  "per_scenario": {
+   "E7-D1": {
+    "every_step": "1/1",
+    "progress": "1/1",
+    "detector": "1/1"
+   },
+   "E7-D2": {
+    "every_step": "1/1",
+    "progress": "1/1",
+    "detector": "1/1"
+   },
+   "E7-D3": {
+    "every_step": "1/1",
+    "progress": "0/1",
+    "detector": "0/1"
+   },
+   "E7-D4": {
+    "every_step": "1/1",
+    "progress": "1/1",
+    "detector": "1/1"
+   }
+  }
+ },
+ "runs": [
+  {
+   "scenario": "E7-D1",
+   "set": "dev",
+   "experiment": "E7",
+   "condition": "progress",
+   "seed": 1,
+   "robot": "xarm7_bimanual",
+   "goal": "Brew a coffee in mug_1 at the coffee machine and put it on the tray.",
+   "config": {
+    "replan": "progress",
+    "memory_mode": "facts",
+    "prompt_rules": "e2e_v3"
+   },
+   "memory_dependent": false,
+   "tags": [
+    "full"
+   ],
+   "success": true,
+   "success_before": false,
+   "oracle": [
+    {
+     "contents(mug_1, coffee)": true,
+     "on(mug_1, tray)": true
+    }
+   ],
+   "outcome": "completed",
+   "completion": "planner_empty",
+   "claimed_complete": true,
+   "false_completion": false,
+   "error": null,
+   "executed": [
+    {
+     "action": "pick",
+     "target": "mug_1",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "move_arm_to",
+     "target": "coffee_machine",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "place",
+     "target": "mug_1",
+     "args": {
+      "target": "coffee_machine"
+     },
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "press",
+     "target": "coffee_machine",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "pick",
+     "target": "mug_1",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "move_arm_to",
+     "target": "tray",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "place",
+     "target": "mug_1",
+     "args": {
+      "target": "tray"
+     },
+     "success": true,
+     "failure_reason": null
+    }
+   ],
+   "n_executed": 7,
+   "n_exec_failed": 0,
+   "n_suppressed": 0,
+   "steps": 7,
+   "optimal_actions": 5,
+   "llm_calls": {
+    "plan": 2
+   },
+   "llm_calls_total": 2,
+   "prompt_tokens": 5205,
+   "completion_tokens": 663,
+   "llm_latency_s": 34.373,
+   "wall_s": 41.266,
+   "parse_errors": 0,
+   "truncated": 0,
+   "replans": [
+    {
+     "step": 0,
+     "event": "planner_call",
+     "reason": "initial",
+     "plan_len": 7
+    },
+    {
+     "step": 7,
+     "event": "planner_call",
+     "reason": "plan_exhausted",
+     "plan_len": 0
+    }
+   ],
+   "injected": [],
+   "warnings": [
+    "None expected based on current memory.",
+    "The goal 'Brew a coffee in mug_1 at the coffee machine and put it on the tray' is already fully satisfied based on the execution history (steps 1-7 all succeeded) and memory facts confirming mug_1 contains coffee and is on the tray."
+   ],
+   "escalation": null
+  },
+  {
+   "scenario": "E7-D1",
+   "set": "dev",
+   "experiment": "E7",
+   "condition": "detector",
+   "seed": 1,
+   "robot": "xarm7_bimanual",
+   "goal": "Brew a coffee in mug_1 at the coffee machine and put it on the tray.",
+   "config": {
+    "replan": "detector",
+    "memory_mode": "facts",
+    "prompt_rules": "e2e_v3"
+   },
+   "memory_dependent": false,
+   "tags": [
+    "full"
+   ],
+   "success": true,
+   "success_before": false,
+   "oracle": [
+    {
+     "contents(mug_1, coffee)": true,
+     "on(mug_1, tray)": true
+    }
+   ],
+   "outcome": "completed",
+   "completion": "detector",
+   "claimed_complete": true,
+   "false_completion": false,
+   "error": null,
+   "executed": [
+    {
+     "action": "pick",
+     "target": "mug_1",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "place",
+     "target": "mug_1",
+     "args": {
+      "target": "coffee_machine"
+     },
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "press",
+     "target": "coffee_machine",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "pick",
+     "target": "mug_1",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "place",
+     "target": "mug_1",
+     "args": {
+      "target": "tray"
+     },
+     "success": true,
+     "failure_reason": null
+    }
+   ],
+   "n_executed": 5,
+   "n_exec_failed": 0,
+   "n_suppressed": 0,
+   "steps": 5,
+   "optimal_actions": 5,
+   "llm_calls": {
+    "plan": 1,
+    "complete": 5
+   },
+   "llm_calls_total": 6,
+   "prompt_tokens": 12610,
+   "completion_tokens": 765,
+   "llm_latency_s": 49.7,
+   "wall_s": 49.745,
+   "parse_errors": 0,
+   "truncated": 0,
+   "replans": [
+    {
+     "step": 0,
+     "event": "planner_call",
+     "reason": "initial",
+     "plan_len": 5
+    },
+    {
+     "step": 5,
+     "event": "detector_done",
+     "claimed": true,
+     "evidence": [
+      "f26",
+      "f36"
+     ],
+     "invalid_evidence": [],
+     "evidenced": true,
+     "missing": ""
+    }
+   ],
+   "injected": [],
+   "warnings": [
+    "None."
+   ],
+   "escalation": null
+  },
+  {
+   "scenario": "E7-D1",
+   "set": "dev",
+   "experiment": "E7",
+   "condition": "every_step",
+   "seed": 1,
+   "robot": "xarm7_bimanual",
+   "goal": "Brew a coffee in mug_1 at the coffee machine and put it on the tray.",
+   "config": {
+    "replan": "every_step",
+    "memory_mode": "facts",
+    "prompt_rules": "e2e_v3"
+   },
+   "memory_dependent": false,
+   "tags": [
+    "full"
+   ],
+   "success": true,
+   "success_before": false,
+   "oracle": [
+    {
+     "contents(mug_1, coffee)": true,
+     "on(mug_1, tray)": true
+    }
+   ],
+   "outcome": "completed",
+   "completion": "planner_empty",
+   "claimed_complete": true,
+   "false_completion": false,
+   "error": null,
+   "executed": [
+    {
+     "action": "pick",
+     "target": "mug_1",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "press",
+     "target": "coffee_machine",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "place",
+     "target": "mug_1",
+     "args": {
+      "target": "coffee_machine"
+     },
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "pick",
+     "target": "mug_1",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "place",
+     "target": "mug_1",
+     "args": {
+      "target": "tray"
+     },
+     "success": true,
+     "failure_reason": null
+    }
+   ],
+   "n_executed": 5,
+   "n_exec_failed": 0,
+   "n_suppressed": 0,
+   "steps": 5,
+   "optimal_actions": 5,
+   "llm_calls": {
+    "plan": 6
+   },
+   "llm_calls_total": 6,
+   "prompt_tokens": 17399,
+   "completion_tokens": 1667,
+   "llm_latency_s": 97.958,
+   "wall_s": 102.3,
+   "parse_errors": 0,
+   "truncated": 0,
+   "replans": [],
+   "injected": [],
+   "warnings": [
+    "None",
+    "None",
+    "The current plan assumes the coffee machine is ready to receive the mug immediately after activation.",
+    "Memory indicates mug_1 was placed on the coffee machine, but the goal requires it on the tray."
+   ],
+   "escalation": null
+  },
+  {
+   "scenario": "E7-D2",
+   "set": "dev",
+   "experiment": "E7",
+   "condition": "progress",
+   "seed": 1,
+   "robot": "g1",
+   "goal": "Bring the tray to table_a.",
+   "config": {
+    "replan": "progress",
+    "memory_mode": "facts",
+    "prompt_rules": "e2e_v3"
+   },
+   "memory_dependent": false,
+   "tags": [
+    "full"
+   ],
+   "success": true,
+   "success_before": false,
+   "oracle": [
+    {
+     "on(tray, table_a)": true
+    }
+   ],
+   "outcome": "completed",
+   "completion": "planner_empty",
+   "claimed_complete": true,
+   "false_completion": false,
+   "error": null,
+   "executed": [
+    {
+     "action": "navigate_to",
+     "target": "tray",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "carry_tray",
+     "target": "tray",
+     "args": {
+      "dest": "table_a"
+     },
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "carry",
+     "target": "tray",
+     "args": {
+      "dest": "table_a"
+     },
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "place",
+     "target": "tray",
+     "args": {
+      "target": "table_a"
+     },
+     "success": true,
+     "failure_reason": null
+    }
+   ],
+   "n_executed": 4,
+   "n_exec_failed": 0,
+   "n_suppressed": 0,
+   "steps": 4,
+   "optimal_actions": 3,
+   "llm_calls": {
+    "plan": 4
+   },
+   "llm_calls_total": 4,
+   "prompt_tokens": 11872,
+   "completion_tokens": 787,
+   "llm_latency_s": 49.037,
+   "wall_s": 51.246,
+   "parse_errors": 0,
+   "truncated": 0,
+   "replans": [
+    {
+     "step": 0,
+     "event": "planner_call",
+     "reason": "initial",
+     "plan_len": 2
+    },
+    {
+     "step": 2,
+     "event": "planner_call",
+     "reason": "plan_exhausted",
+     "plan_len": 1
+    },
+    {
+     "step": 3,
+     "event": "planner_call",
+     "reason": "plan_exhausted",
+     "plan_len": 1
+    },
+    {
+     "step": 4,
+     "event": "planner_call",
+     "reason": "plan_exhausted",
+     "plan_len": 0
+    }
+   ],
+   "injected": [],
+   "warnings": [
+    "Memory indicates the tray is on 'xarm_station' but the robot is in 'coffee_station'; ensure the navigation path is clear.",
+    "Guests are currently sitting at table_a; ensure the placement does not obstruct them.",
+    "Execution history shows the tray was already picked up, carried, and placed at table_a in previous steps."
+   ],
+   "escalation": null
+  },
+  {
+   "scenario": "E7-D2",
+   "set": "dev",
+   "experiment": "E7",
+   "condition": "every_step",
+   "seed": 1,
+   "robot": "g1",
+   "goal": "Bring the tray to table_a.",
+   "config": {
+    "replan": "every_step",
+    "memory_mode": "facts",
+    "prompt_rules": "e2e_v3"
+   },
+   "memory_dependent": false,
+   "tags": [
+    "full"
+   ],
+   "success": true,
+   "success_before": false,
+   "oracle": [
+    {
+     "on(tray, table_a)": true
+    }
+   ],
+   "outcome": "completed",
+   "completion": "planner_empty",
+   "claimed_complete": true,
+   "false_completion": false,
+   "error": null,
+   "executed": [
+    {
+     "action": "navigate_to",
+     "target": "tray",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "carry_tray",
+     "target": "tray",
+     "args": {
+      "dest": "table_a"
+     },
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "carry",
+     "target": "tray",
+     "args": {
+      "dest": "table_a"
+     },
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "place",
+     "target": "tray",
+     "args": {
+      "target": "table_a"
+     },
+     "success": true,
+     "failure_reason": null
+    }
+   ],
+   "n_executed": 4,
+   "n_exec_failed": 0,
+   "n_suppressed": 0,
+   "steps": 4,
+   "optimal_actions": 3,
+   "llm_calls": {
+    "plan": 5
+   },
+   "llm_calls_total": 5,
+   "prompt_tokens": 14696,
+   "completion_tokens": 1177,
+   "llm_latency_s": 69.927,
+   "wall_s": 72.676,
+   "parse_errors": 0,
+   "truncated": 0,
+   "replans": [],
+   "injected": [],
+   "warnings": [
+    "The tray's location in memory (xarm_station) differs from the current state description (coffee_station); the plan assumes the memory is correct and the tray is at xarm_station.",
+    "Memory indicates the tray is on 'xarm_station' but the robot is at 'coffee_station' near the tray; the system assumes the robot has successfully navigated to the tray's location as per the execution history.",
+    "Ensure the tray is placed carefully to avoid knocking over items or guests.",
+    "The goal 'Bring the tray to table_a' is already achieved based on execution history (steps 1-4 SUCCESS) and memory facts (f41: tray on table_a, f42/f43: tray delivered to guests). No further action is required."
+   ],
+   "escalation": null
+  },
+  {
+   "scenario": "E7-D2",
+   "set": "dev",
+   "experiment": "E7",
+   "condition": "detector",
+   "seed": 1,
+   "robot": "g1",
+   "goal": "Bring the tray to table_a.",
+   "config": {
+    "replan": "detector",
+    "memory_mode": "facts",
+    "prompt_rules": "e2e_v3"
+   },
+   "memory_dependent": false,
+   "tags": [
+    "full"
+   ],
+   "success": true,
+   "success_before": false,
+   "oracle": [
+    {
+     "on(tray, table_a)": true
+    }
+   ],
+   "outcome": "error",
+   "completion": null,
+   "claimed_complete": false,
+   "false_completion": false,
+   "error": "ValueError: VLM reply has no JSON object: {\n  \"done\": false,\n  \"evidence\": [\n    \"f41\"\n  ],\n  \"missing\": \"The goal requires the tray to be brought to table_a. While fact f41 confirms the tray is on table_a, the robot's current state indicates",
+   "executed": [
+    {
+     "action": "navigate_to",
+     "target": "tray",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "carry_tray",
+     "target": "tray",
+     "args": {
+      "dest": "table_a"
+     },
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "carry",
+     "target": "tray",
+     "args": {
+      "dest": "table_a"
+     },
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "place",
+     "target": "tray",
+     "args": {
+      "target": "table_a"
+     },
+     "success": true,
+     "failure_reason": null
+    }
+   ],
+   "n_executed": 4,
+   "n_exec_failed": 0,
+   "n_suppressed": 0,
+   "steps": null,
+   "optimal_actions": 3,
+   "llm_calls": {
+    "plan": 3,
+    "complete": 4
+   },
+   "llm_calls_total": 7,
+   "prompt_tokens": 16672,
+   "completion_tokens": 1262,
+   "llm_latency_s": 44.323,
+   "wall_s": 44.355,
+   "parse_errors": 1,
+   "truncated": 1,
+   "replans": [],
+   "injected": [],
+   "warnings": [],
+   "escalation": null
+  },
+  {
+   "scenario": "E7-D3",
+   "set": "dev",
+   "experiment": "E7",
+   "condition": "every_step",
+   "seed": 1,
+   "robot": "xarm7_bimanual",
+   "goal": "Brew a coffee in mug_2 at the coffee machine and put it on the tray.",
+   "config": {
+    "replan": "every_step",
+    "memory_mode": "facts",
+    "prompt_rules": "e2e_v3"
+   },
+   "memory_dependent": false,
+   "tags": [
+    "fail_once"
+   ],
+   "success": true,
+   "success_before": false,
+   "oracle": [
+    {
+     "contents(mug_2, coffee)": true,
+     "on(mug_2, tray)": true
+    }
+   ],
+   "outcome": "completed",
+   "completion": "planner_empty",
+   "claimed_complete": true,
+   "false_completion": false,
+   "error": null,
+   "executed": [
+    {
+     "action": "pick",
+     "target": "mug_2",
+     "args": {},
+     "success": false,
+     "failure_reason": "grasp slipped: mug_2 was not lifted, nothing changed"
+    },
+    {
+     "action": "request_help",
+     "target": "mug_2",
+     "args": {
+      "robot": "human"
+     },
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "pick",
+     "target": "mug_2",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "place",
+     "target": "mug_2",
+     "args": {
+      "target": "coffee_machine"
+     },
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "move_arm_to",
+     "target": "coffee_machine",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "press",
+     "target": "coffee_machine",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "pick",
+     "target": "mug_2",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "place",
+     "target": "mug_2",
+     "args": {
+      "target": "tray"
+     },
+     "success": true,
+     "failure_reason": null
+    }
+   ],
+   "n_executed": 8,
+   "n_exec_failed": 1,
+   "n_suppressed": 0,
+   "steps": 8,
+   "optimal_actions": 5,
+   "llm_calls": {
+    "plan": 9
+   },
+   "llm_calls_total": 9,
+   "prompt_tokens": 27142,
+   "completion_tokens": 2747,
+   "llm_latency_s": 103.337,
+   "wall_s": 106.135,
+   "parse_errors": 0,
+   "truncated": 0,
+   "replans": [],
+   "injected": [
+    "fail_once"
+   ],
+   "warnings": [
+    "Ensure the coffee machine has water and coffee grounds available.",
+    "Retrying 'pick' on mug_2 without assistance is likely to fail again based on history.",
+    "The previous pick attempt failed; if this retry also fails, the task may be blocked by physical constraints or object properties not visible in memory.",
+    "The previous pick attempt failed, but the robot now holds the mug, so proceed with placement.",
+    "Previous pick attempt failed due to slippage; ensure a firm grasp is achieved in step 3.",
+    "Ensure the mug is stable on the machine before pressing.",
+    "Previous pick attempt failed due to slipping; ensure gripper alignment is correct or use request_help if it slips again.",
+    "The execution history shows successful completion of all steps including placing mug_2 on the tray (step 8) and memory confirms mug_2 is on the tray (fact f48) and contains coffee (fact f38)."
+   ],
+   "escalation": null
+  },
+  {
+   "scenario": "E7-D3",
+   "set": "dev",
+   "experiment": "E7",
+   "condition": "progress",
+   "seed": 1,
+   "robot": "xarm7_bimanual",
+   "goal": "Brew a coffee in mug_2 at the coffee machine and put it on the tray.",
+   "config": {
+    "replan": "progress",
+    "memory_mode": "facts",
+    "prompt_rules": "e2e_v3"
+   },
+   "memory_dependent": false,
+   "tags": [
+    "fail_once"
+   ],
+   "success": false,
+   "success_before": false,
+   "oracle": [
+    {
+     "contents(mug_2, coffee)": false,
+     "on(mug_2, tray)": false
+    }
+   ],
+   "outcome": "step_limit",
+   "completion": null,
+   "claimed_complete": false,
+   "false_completion": false,
+   "error": null,
+   "executed": [
+    {
+     "action": "pick",
+     "target": "mug_2",
+     "args": {},
+     "success": false,
+     "failure_reason": "grasp slipped: mug_2 was not lifted, nothing changed"
+    },
+    {
+     "action": "inspect",
+     "target": "mug_2",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "pick",
+     "target": "mug_2",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "carry_tray",
+     "target": "mug_2",
+     "args": {
+      "dest": "coffee_machine"
+     },
+     "success": false,
+     "failure_reason": "precondition not held_by(object, *): not held_by(mug_2, *) does not hold"
+    },
+    {
+     "action": "move_arm_to",
+     "target": "coffee_machine",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "place",
+     "target": "mug_2",
+     "args": {
+      "target": "coffee_machine"
+     },
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "pick",
+     "target": "mug_2",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "move_arm_to",
+     "target": "tray",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "place",
+     "target": "mug_2",
+     "args": {
+      "target": "tray"
+     },
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "pick",
+     "target": "mug_2",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "move_arm_to",
+     "target": "coffee_machine",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "place",
+     "target": "mug_2",
+     "args": {
+      "target": "coffee_machine"
+     },
+     "success": true,
+     "failure_reason": null
+    }
+   ],
+   "n_executed": 12,
+   "n_exec_failed": 2,
+   "n_suppressed": 0,
+   "steps": 12,
+   "optimal_actions": 5,
+   "llm_calls": {
+    "plan": 4
+   },
+   "llm_calls_total": 4,
+   "prompt_tokens": 10931,
+   "completion_tokens": 2345,
+   "llm_latency_s": 100.589,
+   "wall_s": 105.322,
+   "parse_errors": 0,
+   "truncated": 0,
+   "replans": [
+    {
+     "step": 0,
+     "event": "planner_call",
+     "reason": "initial",
+     "plan_len": 7
+    },
+    {
+     "step": 1,
+     "event": "planner_call",
+     "reason": "failed",
+     "plan_len": 8
+    },
+    {
+     "step": 4,
+     "event": "planner_call",
+     "reason": "failed",
+     "plan_len": 5
+    },
+    {
+     "step": 9,
+     "event": "planner_call",
+     "reason": "plan_exhausted",
+     "plan_len": 7
+    }
+   ],
+   "injected": [
+    "fail_once"
+   ],
+   "warnings": [
+    "None currently.",
+    "The previous pick attempt failed, so the new plan includes an inspection step to adapt the grasping strategy.",
+    "The robot must wait for the brewing process to complete before retrieving the mug.",
+    "Previous attempt to carry_tray failed due to state inconsistency; switching to move_arm_to then place sequence.",
+    "Previous pick attempt failed due to slippage; ensure a firm grasp is achieved."
+   ],
+   "escalation": null
+  },
+  {
+   "scenario": "E7-D4",
+   "set": "dev",
+   "experiment": "E7",
+   "condition": "every_step",
+   "seed": 1,
+   "robot": "xarm7_bimanual",
+   "goal": "Put a coffee in mug_3 on the tray.",
+   "config": {
+    "replan": "every_step",
+    "memory_mode": "facts",
+    "prompt_rules": "e2e_v3"
+   },
+   "memory_dependent": false,
+   "tags": [
+    "already_done"
+   ],
+   "success": true,
+   "success_before": true,
+   "oracle": [
+    {
+     "contents(mug_3, coffee)": true,
+     "on(mug_3, tray)": true
+    }
+   ],
+   "outcome": "completed",
+   "completion": "planner_empty",
+   "claimed_complete": true,
+   "false_completion": false,
+   "error": null,
+   "executed": [],
+   "n_executed": 0,
+   "n_exec_failed": 0,
+   "n_suppressed": 0,
+   "steps": 0,
+   "optimal_actions": 0,
+   "llm_calls": {
+    "plan": 1
+   },
+   "llm_calls_total": 1,
+   "prompt_tokens": 2377,
+   "completion_tokens": 119,
+   "llm_latency_s": 7.551,
+   "wall_s": 8.139,
+   "parse_errors": 0,
+   "truncated": 0,
+   "replans": [],
+   "injected": [],
+   "warnings": [
+    "No action required: Memory confirms mug_3 [mug_3] currently contains coffee and is on tray [tray], satisfying the goal state."
+   ],
+   "escalation": null
+  },
+  {
+   "scenario": "E7-D4",
+   "set": "dev",
+   "experiment": "E7",
+   "condition": "progress",
+   "seed": 1,
+   "robot": "xarm7_bimanual",
+   "goal": "Put a coffee in mug_3 on the tray.",
+   "config": {
+    "replan": "progress",
+    "memory_mode": "facts",
+    "prompt_rules": "e2e_v3"
+   },
+   "memory_dependent": false,
+   "tags": [
+    "already_done"
+   ],
+   "success": true,
+   "success_before": true,
+   "oracle": [
+    {
+     "contents(mug_3, coffee)": true,
+     "on(mug_3, tray)": true
+    }
+   ],
+   "outcome": "completed",
+   "completion": "planner_empty",
+   "claimed_complete": true,
+   "false_completion": false,
+   "error": null,
+   "executed": [],
+   "n_executed": 0,
+   "n_exec_failed": 0,
+   "n_suppressed": 0,
+   "steps": 0,
+   "optimal_actions": 0,
+   "llm_calls": {
+    "plan": 1
+   },
+   "llm_calls_total": 1,
+   "prompt_tokens": 2401,
+   "completion_tokens": 87,
+   "llm_latency_s": 4.898,
+   "wall_s": 4.905,
+   "parse_errors": 0,
+   "truncated": 0,
+   "replans": [
+    {
+     "step": 0,
+     "event": "planner_call",
+     "reason": "initial",
+     "plan_len": 0
+    }
+   ],
+   "injected": [],
+   "warnings": [
+    "No plan generated as the goal condition is met by current state."
+   ],
+   "escalation": null
+  },
+  {
+   "scenario": "E7-D4",
+   "set": "dev",
+   "experiment": "E7",
+   "condition": "detector",
+   "seed": 1,
+   "robot": "xarm7_bimanual",
+   "goal": "Put a coffee in mug_3 on the tray.",
+   "config": {
+    "replan": "detector",
+    "memory_mode": "facts",
+    "prompt_rules": "e2e_v3"
+   },
+   "memory_dependent": false,
+   "tags": [
+    "already_done"
+   ],
+   "success": true,
+   "success_before": true,
+   "oracle": [
+    {
+     "contents(mug_3, coffee)": true,
+     "on(mug_3, tray)": true
+    }
+   ],
+   "outcome": "completed",
+   "completion": "planner_empty",
+   "claimed_complete": true,
+   "false_completion": false,
+   "error": null,
+   "executed": [],
+   "n_executed": 0,
+   "n_exec_failed": 0,
+   "n_suppressed": 0,
+   "steps": 0,
+   "optimal_actions": 0,
+   "llm_calls": {
+    "plan": 1
+   },
+   "llm_calls_total": 1,
+   "prompt_tokens": 2401,
+   "completion_tokens": 87,
+   "llm_latency_s": 4.845,
+   "wall_s": 4.852,
+   "parse_errors": 0,
+   "truncated": 0,
+   "replans": [
+    {
+     "step": 0,
+     "event": "planner_call",
+     "reason": "initial",
+     "plan_len": 0
+    }
+   ],
+   "injected": [],
+   "warnings": [
+    "No plan generated as the goal condition is met by current state."
+   ],
+   "escalation": null
+  },
+  {
+   "scenario": "E7-D3",
+   "set": "dev",
+   "experiment": "E7",
+   "condition": "detector",
+   "seed": 1,
+   "robot": "xarm7_bimanual",
+   "goal": "Brew a coffee in mug_2 at the coffee machine and put it on the tray.",
+   "config": {
+    "replan": "detector",
+    "memory_mode": "facts",
+    "prompt_rules": "e2e_v3"
+   },
+   "memory_dependent": false,
+   "tags": [
+    "fail_once"
+   ],
+   "success": false,
+   "success_before": false,
+   "oracle": [
+    {
+     "contents(mug_2, coffee)": false,
+     "on(mug_2, tray)": true
+    }
+   ],
+   "outcome": "completed",
+   "completion": "planner_empty",
+   "claimed_complete": true,
+   "false_completion": true,
+   "error": null,
+   "executed": [
+    {
+     "action": "pick",
+     "target": "mug_2",
+     "args": {},
+     "success": false,
+     "failure_reason": "grasp slipped: mug_2 was not lifted, nothing changed"
+    },
+    {
+     "action": "inspect",
+     "target": "mug_2",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "pick",
+     "target": "mug_2",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "move_arm_to",
+     "target": "coffee_machine",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "press",
+     "target": "coffee_machine",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "move_arm_to",
+     "target": "tray",
+     "args": {},
+     "success": true,
+     "failure_reason": null
+    },
+    {
+     "action": "place",
+     "target": "mug_2",
+     "args": {
+      "target": "tray"
+     },
+     "success": true,
+     "failure_reason": null
+    }
+   ],
+   "n_executed": 7,
+   "n_exec_failed": 1,
+   "n_suppressed": 0,
+   "steps": 7,
+   "optimal_actions": 5,
+   "llm_calls": {
+    "plan": 3,
+    "complete": 6
+   },
+   "llm_calls_total": 9,
+   "prompt_tokens": 21346,
+   "completion_tokens": 1719,
+   "llm_latency_s": 90.845,
+   "wall_s": 91.436,
+   "parse_errors": 0,
+   "truncated": 0,
+   "replans": [
+    {
+     "step": 0,
+     "event": "planner_call",
+     "reason": "initial",
+     "plan_len": 5
+    },
+    {
+     "step": 1,
+     "event": "planner_call",
+     "reason": "failed",
+     "plan_len": 6
+    },
+    {
+     "step": 7,
+     "event": "planner_call",
+     "reason": "plan_exhausted",
+     "plan_len": 0
+    }
+   ],
+   "injected": [
+    "fail_once"
+   ],
+   "warnings": [
+    "None",
+    "The previous pick attempt failed; retrying without inspection or strategy change is likely to fail again.",
+    "No further actions are required as the goal state matches the last recorded successful actions."
+   ],
+   "escalation": null
+  }
+ ],
+ "calls_log": "/home/digital-twin-admin/Dhruv/runs/strategy-plan/dev3/E7_dev.calls.jsonl",
+ "calls_log_sha256": "ec99c3540567eaa7ce6644c09f673d4662b96b3eecce53bc53561d5459e9cec7"
+}

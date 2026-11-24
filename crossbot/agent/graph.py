@@ -12,9 +12,20 @@ with the explicit terminal outcome "escalated" when the robot is stuck. run() re
 
 Memory: each robot writes to its LOCAL MemoryGraph and pushes to the SharedCanvas; retrieval runs GraphRAG over the
 canvas (which includes everything pushed by every robot), optionally followed by MessyMem visual-evidence selection.
+
+Paper strategies S10/S11 (docs/strategies/plan.md); defaults reproduce main exactly:
+  replan="every_step"  (default) plan node calls the planner every step and executes only the first step;
+  replan="progress"    the planner's whole plan is queued and executed in order; the planner is called again only on a
+                       progress trigger: initial, plan exhausted, last step failed / not executed, or the world facts about
+                       the robot, the goal's entities and the remaining steps' entities changed since the last own action;
+  replan="detector"    progress-triggered, plus a short completion-detector call after every successful action that stops
+                       the run (completion="detector") only when it cites current memory facts showing the goal holds.
+  memory_mode="facts"     (default) retrieved facts JSON in the planner prompt;
+  memory_mode="reference" an LLM first writes a short reference from the retrieved facts; the planner sees only that text;
+  memory_mode="none"      no retrieval, no facts, no ledger, no memory frames (own state and own history remain).
 """
 from __future__ import annotations
-import operator, time
+import json, operator, re, time
 from typing import Annotated, Any, Dict, List, Optional, TypedDict
 from langgraph.graph import StateGraph, END
 from ..memory.graph import MemoryGraph
@@ -25,6 +36,9 @@ from ..retrieval.graphrag import GraphRAGRetriever
 from ..memory.view import filtered_view
 from . import planner as P
 from .retry import RetryGuard, RetryPolicy, new_state, relevant_entities, state_digest
+
+REPLAN_MODES = ("every_step", "progress", "detector")
+MEMORY_MODES = ("facts", "reference", "none")
 
 MANIPULATION = {"pick", "place", "press", "open_door", "carry_tray", "handover", "swipe_left", "swipe_right"}
 PLACE_ACTIONS = {"place"}          # actions whose target must be a support surface (catalog skill place)
@@ -72,6 +86,11 @@ class AgentState(TypedDict, total=False):
     suppressed: bool
     escalation: Optional[Dict[str, Any]]
     capability: Dict[str, Any]          # S9 capability view of the last retrieval (dropped facts, labels); absent by default
+    # S10/S11 (non-default modes only)
+    queue: List[Dict[str, Any]]
+    watch: Dict[str, Any]
+    completion: Optional[str]
+    replans: Annotated[List[Dict[str, Any]], operator.add]
 
 
 def _privileged_body(body, depth: int = 6) -> bool:
@@ -89,13 +108,25 @@ def _privileged_body(body, depth: int = 6) -> bool:
 class RobotAgent:
     def __init__(self, manifest, body, canvas: SharedCanvas, llm, retriever: Optional[GraphRAGRetriever] = None,
                  local: Optional[MemoryGraph] = None, keyframes=None, top_k: int = 15, analyze_with_vlm: bool = True, clock=time.time,
-                 retry_policy: Optional[RetryPolicy] = None, place_actions=PLACE_ACTIONS, memory_filter=None, checkpointer=None, capability=None):
+                 retry_policy: Optional[RetryPolicy] = None, place_actions=PLACE_ACTIONS, memory_filter=None, checkpointer=None, capability=None,
+                 replan: str = "every_step", memory_mode: str = "facts", detector_llm=None, reference_llm=None,
+                 prompt_rules: str = P.DEFAULT_RULES):
+        if replan not in REPLAN_MODES:
+            raise ValueError(f"replan must be one of {REPLAN_MODES}, got {replan!r}")
+        if memory_mode not in MEMORY_MODES:
+            raise ValueError(f"memory_mode must be one of {MEMORY_MODES}, got {memory_mode!r}")
         self.m, self.body, self.canvas, self.llm = manifest, body, canvas, llm
         # MemoryFilter for what planning may read (retrieval, self state). None = unfiltered (labelled research /
         # symbolic evaluation tools such as TaskRunner); RobotRuntime passes MemoryFilter.deployment() in deployment.
         self.memory_filter = memory_filter
         self._view_key = None
         self.capability = capability        # crossbot.retrieval.capability.CapabilityView (paper strategy S9); None = main
+        if prompt_rules not in P.RULES:
+            raise ValueError(f"prompt_rules must be one of {tuple(P.RULES)}, got {prompt_rules!r}")
+        self.replan, self.memory_mode, self.prompt_rules = replan, memory_mode, prompt_rules
+        self.detector_llm, self.reference_llm = detector_llm or llm, reference_llm or llm
+        self.llm_calls: Dict[str, int] = {}
+        self._ref_cache: Dict[Any, str] = {}
         self.local = local or MemoryGraph()
         self.retriever = retriever or GraphRAGRetriever()
         self.keyframes, self.k, self.analyze_vlm, self.clock = keyframes, top_k, analyze_with_vlm, clock
@@ -132,6 +163,8 @@ class RobotAgent:
         return {"observation": {k: v for k, v in obs.items() if k not in ("facts", "entities")}}
 
     def retrieve(self, s: AgentState) -> AgentState:
+        if self.memory_mode == "none":                       # S11 'no memory': nothing retrieved, nothing shown
+            return {"facts": [], "frames": []}
         g = self._view(self.canvas.g)                 # planning retrieval reads only admitted evidence (graph walk included)
         key = (id(self.canvas.g), len(self.canvas.g.facts), len(g.facts))
         if key != self._view_key or len(g.facts) != self._indexed_n:
@@ -153,9 +186,20 @@ class RobotAgent:
         return {"facts": facts, "frames": frames, "capability": {"condition": cv.condition, "dropped": dropped, "labels": len(labels)}}
 
     def plan(self, s: AgentState) -> AgentState:
-        ledger = self.canvas.ledger.get(s.get("task_id") or "", {})
-        prompt = P.build_prompt(self.m, s["goal"], s.get("history", []), s.get("facts", []), ledger, s.get("frames", []), self_state=self.self_state())
+        if self.replan == "every_step":
+            return self._plan_call(s)
+        return self._plan_queued(s)
+
+    def _plan_call(self, s: AgentState) -> AgentState:
+        ledger = self.canvas.ledger.get(s.get("task_id") or "", {}) if self.memory_mode != "none" else {}
+        kw = {} if self.prompt_rules == P.DEFAULT_RULES else {"rules": self.prompt_rules}
+        if self.replan != "every_step":
+            kw["loop_note"] = P.LOOP_NOTE_QUEUED
+        if self.memory_mode == "reference":
+            kw["memory_text"] = self._reference(s)
+        prompt = P.build_prompt(self.m, s["goal"], s.get("history", []), s.get("facts", []), ledger, s.get("frames", []), self_state=self.self_state(), **kw)
         imgs = [x for x in [s.get("observation", {}).get("image_path")] + [f.get("image_path") for f in s.get("frames", [])] if x]
+        self.llm_calls["plan"] = self.llm_calls.get("plan", 0) + 1
         out = self.llm.json(prompt, images=imgs, kind="plan")
         plan = [p for p in out.get("plan", []) if isinstance(p, dict)]
         bad = [p for p in plan if p.get("action") not in self.m.primitives]
@@ -172,6 +216,77 @@ class RobotAgent:
                     out.setdefault("warnings", []).append(str(e))
         warn = list(out.get("warnings", [])) + [f"dropped unknown primitive {p.get('action')}" for p in bad]
         return {"plan": plan, "action": plan[0] if plan else None, "done": not plan, "warnings": warn}
+
+    # ---------------- S10: progress-triggered replanning and completion detector ----------------
+    def _known(self) -> set:
+        return set(self.local.entities) | set(self.canvas.g.entities)
+
+    def _watch_entities(self, goal: str, queue: List[Dict[str, Any]]) -> List[str]:
+        known = self._known()
+        ents = {self.m.robot} | {t for t in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", goal or "") if t in known}
+        for a in queue:
+            ents |= relevant_entities(self.m.robot, a, known)
+        return sorted(ents)
+
+    def _watch_digest(self, ents: List[str]) -> str:
+        return state_digest((self.local, self.canvas.g), set(ents))
+
+    def _plan_queued(self, s: AgentState) -> AgentState:
+        hist = s.get("history") or []
+        last = hist[-1] if hist else None
+        step = s.get("step", 0)
+        if self.replan == "detector" and last and last.get("success") and not last.get("suppressed"):
+            done, info = self._detect(s)
+            if done:
+                return {"plan": [], "action": None, "done": True, "queue": [], "completion": "detector",
+                        "replans": [{"step": step, "event": "detector_done", **info}], "warnings": []}
+        queue = [a for a in (s.get("queue") or []) if isinstance(a, dict)]
+        reason = None
+        if not queue:
+            reason = "initial" if not hist else "plan_exhausted"
+        elif last is not None and not last.get("success"):
+            reason = "not_executed" if last.get("suppressed") else "failed"
+        else:
+            w = s.get("watch") or {}
+            if w.get("ents") and self._watch_digest(w["ents"]) != w.get("digest"):
+                reason = "state_changed"
+        if reason is None:                                   # no trigger: execute the next queued step, no planner call
+            a = queue.pop(0)
+            return {"plan": [a] + queue, "action": a, "done": False, "queue": queue, "warnings": []}
+        out = self._plan_call(s)
+        plan = out["plan"]
+        out["queue"] = plan[1:]
+        out["replans"] = [{"step": step, "event": "planner_call", "reason": reason, "plan_len": len(plan)}]
+        if out["done"]:
+            out["completion"] = "planner_empty"
+        return out
+
+    def _detect(self, s: AgentState):
+        """Completion detector: done only with cited, shown, current fact ids (facts mode); reference/none modes have no
+        ids to cite, so their verdict is taken as given and reported as unevidenced."""
+        mem = self._reference(s) if self.memory_mode == "reference" else None
+        prompt = P.build_completion_prompt(self.m, s["goal"], s.get("history", []), s.get("facts", []), self_state=self.self_state(), memory_text=mem)
+        self.llm_calls["complete"] = self.llm_calls.get("complete", 0) + 1
+        out = self.detector_llm.json(prompt, images=[], kind="complete")
+        claimed = out.get("done") is True or str(out.get("done")).lower() == "true"
+        cited = [str(x) for x in (out.get("evidence") or []) if isinstance(x, (str, int))]
+        if self.memory_mode != "facts":
+            return claimed, {"claimed": claimed, "evidence": cited, "evidenced": False, "missing": out.get("missing")}
+        shown = {f.get("fact"): f for f in (s.get("facts") or [])}
+        valid = [x for x in cited if x in shown and shown[x].get("current") is not False]
+        return claimed and bool(valid), {"claimed": claimed, "evidence": valid, "invalid_evidence": [x for x in cited if x not in valid],
+                                         "evidenced": bool(valid), "missing": out.get("missing")}
+
+    # ---------------- S11: generated reference ----------------
+    def _reference(self, s: AgentState) -> str:
+        facts = s.get("facts") or []
+        key = (s.get("goal"), tuple((f.get("fact"), f.get("current")) for f in facts))
+        if key not in self._ref_cache:
+            self.llm_calls["reference"] = self.llm_calls.get("reference", 0) + 1
+            out = self.reference_llm.json(P.build_reference_prompt(self.m, s["goal"], facts), images=[], kind="reference")
+            ref = out.get("reference")
+            self._ref_cache[key] = ref if isinstance(ref, str) else json.dumps(ref, default=str)
+        return self._ref_cache[key]
 
     def act(self, s: AgentState) -> AgentState:
         return {"result": self.body.execute(s["action"]), "step": s.get("step", 0) + 1}
@@ -207,7 +322,7 @@ class RobotAgent:
         label = f"{self.m.robot} {a['action']} {a.get('target') or ''}".strip() + f" at {time.strftime('%H:%M', time.localtime(t))}"
         self.local.add_entity(ev, "event", label, [a["action"]], {"robot": self.m.robot, "outcome": "success" if entry["success"] else "failed"}, t)
         self.local.assert_fact(self.m.robot, "did", ev, t, observer=self.m.robot, source=src, evidence=r.get("evidence", []))
-        if a.get("target") and a["target"] in self.local.entities:
+        if isinstance(a.get("target"), str) and a["target"] in self.local.entities:   # survey's first param is a list
             self.local.assert_fact(ev, "target", a["target"], t, observer=self.m.robot, source=src)
         self.local.assert_fact(ev, "outcome", "success" if entry["success"] else (entry.get("failure_reason") or "failed"), t, observer=self.m.robot, source=src)
         if s.get("last_event"):
@@ -216,7 +331,10 @@ class RobotAgent:
 
     def remember(self, s: AgentState) -> AgentState:
         self.canvas.push(self.m.robot, self.local)
-        return {}
+        if self.replan == "every_step":
+            return {}
+        ents = self._watch_entities(s.get("goal", ""), s.get("queue") or [])   # snapshot after the robot's own action
+        return {"watch": {"ents": ents, "digest": self._watch_digest(ents)}}
 
     # ---------------- issue #12: retry suppression and placement validation ----------------
     def _entity(self, eid):
@@ -239,7 +357,7 @@ class RobotAgent:
         # catalog form place(object, target): the step target is the object and args.target the surface;
         # short form (no args.target): the step target is the surface
         surface = args.get("target") if isinstance(args.get("target"), str) else action.get("target")
-        e = self._entity(surface) if surface else None
+        e = self._entity(surface) if isinstance(surface, str) and surface else None
         if e is not None and e.attrs.get("support") is False:
             return f"{surface} ({e.type}) is not a support surface according to memory (support=false); choose a surface that supports objects"
         return None
@@ -322,6 +440,10 @@ class RobotAgent:
         cfg = {"recursion_limit": 10 * max_steps + 20}
         fresh = {"goal": goal, "task_id": task_id, "step": 0, "max_steps": max_steps, "history": [], "warnings": [],
                  "retry": new_state(), "suppressed": False, "escalation": None}
+        default = self.replan == "every_step" and self.memory_mode == "facts" and self.prompt_rules == P.DEFAULT_RULES
+        self.llm_calls = {}
+        if not default:                     # S10/S11 non-default modes (strategy-plan)
+            fresh.update(queue=[], watch={}, completion=None, replans=[])
         self.last_resume = None
         if cp is not None:
             tid = thread_id or default_thread_id(self.m.robot, goal, task_id)
@@ -342,6 +464,11 @@ class RobotAgent:
         # mode can lose the last steps when the process dies, which is exactly the case checkpoints are for)
         out = app.invoke(fresh, cfg, durability="sync") if cp is not None else app.invoke(fresh, cfg)
         out["outcome"] = "escalated" if out.get("escalation") else ("completed" if out.get("done") else "step_limit")
+        # Integration: annotated in every mode (the strategy harness also runs every_step + e2e_v3, now the default)
+        if out.get("done") and not out.get("completion"):
+            out["completion"] = "planner_empty"
+        out["llm_calls"] = dict(self.llm_calls)
+        out["config"] = {"replan": self.replan, "memory_mode": self.memory_mode, "prompt_rules": self.prompt_rules}
         return out
 
 
