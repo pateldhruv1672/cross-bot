@@ -53,8 +53,10 @@ def test_state_resume_point_uses_this_robots_effects_and_success():
 
 
 def test_ledger_main_measures_the_stranded_takeover_defect():
+    # Recorded E4 held-out (2026-11-12): outcome 'stranded', no operator alert. integration/thesis-system fixed the
+    # defect (agentic e2e A4): main's refused takeover now raises one operator alert, so the run is 'escalated'.
     r = E4.run_one(_sc("serve/after_step2"), "ledger_main", 0)
-    assert r["outcome"] == "stranded" and r["takeover_refused"] == 1 and r["operator_alerts"] == 0
+    assert r["outcome"] == "escalated" and r["takeover_refused"] == 1 and r["operator_alerts"] == 1
     assert not r["world_success"] and r["executors"] == ["xarm7_bimanual"]
 
 

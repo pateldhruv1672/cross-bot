@@ -194,6 +194,8 @@ def run_one(sc: Dict[str, Any], condition: str, *, llm=None, horizon_s: float = 
     from ..runtime.allocation import static_assignment
     allocation, variant = CONDITIONS[condition]
     pack = load_envpack("coffee_lab").model_copy(deep=True)
+    from .prereg_pack import pin_prereg_preconditions
+    pin_prereg_preconditions(pack)                        # pre-registered serve_coffee preconditions (see prereg_pack.py)
     cat, res = load_catalog(), load_resumes()
     reg = load_registry(pack.registry)
     robots = list(sc["robots"])

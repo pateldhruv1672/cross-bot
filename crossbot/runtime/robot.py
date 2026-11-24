@@ -227,7 +227,10 @@ class RobotRuntime:
         self.say = say or (lambda *a: None)
         self.pinned = PinnedPlanner()
         self.llm = llm
-        rf = retriever_factory or (lambda: None)
+        # Planner memory retrieval defaults to query-relevant GraphRAG over the runtime's filtered memory view (agentic
+        # e2e C3: RecentRetriever, the k newest facts, reached recall@10 0.0 for current-location queries). Protocol
+        # harnesses that want RecentRetriever pass it explicitly.
+        rf = retriever_factory or planning_retriever("graphrag")
         local = MemoryGraph()
         b = self.body = GuardedBody(body, robot, canvas, self.state, clock)
         # Memory evidence admitted for decisions that ALLOW actuation (crossbot/memory/view.py): deployment reads only
@@ -516,8 +519,18 @@ class RobotRuntime:
                     return
             elif prior:
                 self.body.observe_full(); self.refresh()
-                self.log.reject(a["task"], self.me, "prior claimant may have actuated; partial-task takeover needs fresh backend/operator reconciliation",
-                                token=a["token"], event_id=f"{a['task']}:takeover-refused:{self.me}:{a['token']}")
+                why = "prior claimant may have actuated; partial-task takeover needs fresh backend/operator reconciliation"
+                self.log.reject(a["task"], self.me, why, token=a["token"], event_id=f"{a['task']}:takeover-refused:{self.me}:{a['token']}")
+                # Agentic e2e A4 (2026-11-12): the refusal left the task offered with no robot able to take it safely
+                # (every later claimant sees the same prior actuation), stranded without notice. Escalate explicitly: one
+                # operator alert per task (deterministic event id, so later refusals do not repeat it), linked to the task
+                # so its producer sees it, naming the unverified prior actions and the claimant that performed them.
+                self.log.publish("operator_alert", self.me,
+                                 payload={"reason": why, "robot": self.me, "task": a["task"], "kind": "takeover_refused",
+                                          "takeover_from": a.get("takeover_from"), "verdict": verdict,
+                                          "prior_actions": [{"action": x.get("action"), "target": x.get("target")} for x in prior][:10]},
+                                 refs=[], task_id=a["task"], event_id=f"{a['task']}:takeover-refused-alert")
+                self.note("takeover_escalated", task=a["task"], reason=why)
                 self.state.d["active"] = None; self.state.save(); return
         res = H.check_atoms(self.mem(), k.preconditions, a["env"], time.time(), k.freshness_s, block_g=self.canvas.g)
         if res.ok:
@@ -1034,7 +1047,6 @@ def main(argv=None):
     if a.agents == "llm":
         from ..vlm import OpenAICompatibleVLM
         llm = OpenAICompatibleVLM.from_env() if hasattr(OpenAICompatibleVLM, "from_env") else OpenAICompatibleVLM()
-    from .retrieval import RecentRetriever
     from ..bodies.agentcanvas_body import AgentCanvasBody, register_backend
     register_backend("runtime_body", body)
     agent_body = AgentCanvasBody(a.robot, backend="runtime_body")

@@ -422,8 +422,11 @@ def test_runtime_replays_recorded_body_without_world_access(fleet):
     assert spin(f, lambda: f.log.get(tid)["status"] == "completed", n=5)
     commands = [x["step"] for x in trace if x["op"] == "execute"]
     g = fleet(robots=())
+    # the transcript was recorded from the privileged symbolic world (observations carry no measured provenance), so the
+    # replay runs as labelled privileged evaluation; in deployment the positive tray precondition (pack, e2e A2) would
+    # rightly refuse 'unknown'-source evidence
     g.rts["xarm7_bimanual"] = RobotRuntime("xarm7_bimanual", g.pack, g.log, g.canvas, ReplayBody(trace), state_dir=g.dir / "replay",
-                                            retriever_factory=_RecentRetriever, claim_jitter_s=0)
+                                            retriever_factory=_RecentRetriever, claim_jitter_s=0, execution_mode="privileged_evaluation")
     g.rts["xarm7_bimanual"].start()
     tid2 = request(g)
     assert spin(g, lambda: g.log.get(tid2)["status"] == "completed", n=5)

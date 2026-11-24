@@ -101,6 +101,8 @@ def exp_pack(oracle_for: Optional[str] = None):
     """coffee_lab + the experiment's novel kinds (recipe empty, except the one whose oracle the fixed_authored condition
     gets). The pack file on disk is not changed."""
     pack = load_envpack("coffee_lab").model_copy(deep=True)
+    from .prereg_pack import pin_prereg_preconditions
+    pin_prereg_preconditions(pack)                        # pre-registered serve_coffee preconditions (see prereg_pack.py)
     for name, t in NOVEL.items():
         spec = dict(t["spec"])
         if name == oracle_for:

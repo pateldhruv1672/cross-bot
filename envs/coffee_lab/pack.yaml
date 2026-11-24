@@ -51,7 +51,10 @@ handovers:              # decentralized task handover kinds (crossbot.handover/v
       cup: {type: entity, default: mug_1}
     required_skills: [press, pick, place]
     prefer: [fixed_manipulator]
-    preconditions: ["not held_by($cup, *)"]
+    # Resource preconditions (agentic e2e A2, 2026-11-12): the recipe ends by placing the cup on the tray, so the tray must
+    # be back at the station and free BEFORE the cell accepts; otherwise it brewed and then failed at the last step while
+    # the tray was still at a guest table. Checked on accept from fresh memory like every handover precondition.
+    preconditions: ["not held_by($cup, *)", "on(tray, xarm_station)", "not held_by(tray, *)"]
     success: ["contents($cup, coffee)", "on($cup, tray)"]
     lease_s: 120
     recipe:

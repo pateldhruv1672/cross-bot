@@ -188,6 +188,8 @@ def run_one(sc: Scenario, condition: str, seed: int, max_rounds: int = 900, quie
     store-parity check; default in-process backends (same semantics, crossbot.memory.events._MemBackend)."""
     cfg = CONDITIONS[condition]
     pack = load_envpack("coffee_lab").model_copy(deep=True)
+    from ..prereg_pack import pin_prereg_preconditions
+    pin_prereg_preconditions(pack)                        # pre-registered serve_coffee preconditions (see prereg_pack.py)
     clock = SimClock()
     shim = types.SimpleNamespace(time=clock, time_ns=lambda: int(clock() * 1e9), sleep=lambda s: None, monotonic=_time.monotonic,
                                  strftime=_time.strftime, localtime=_time.localtime)
