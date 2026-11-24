@@ -2,8 +2,10 @@
 flowchart LR
   classDef paper fill:#eef2ff,stroke:#4f46e5,color:#1e1b4b
   classDef strat fill:#f4f4f5,stroke:#71717a,color:#27272a
-  classDef run fill:#dcfce7,stroke:#15803d,color:#14532d
   classDef exp fill:#fff7ed,stroke:#c2410c,color:#431407
+  classDef done fill:#dcfce7,stroke:#15803d,color:#14532d
+  classDef part fill:#fef3c7,stroke:#b45309,color:#78350f
+  classDef todo fill:#f4f4f5,stroke:#a1a1aa,color:#3f3f46,stroke-dasharray:4 3
   P1["MessyMem"]:::paper
   P2["MessyNav"]:::paper
   P3["OCC4M"]:::paper
@@ -18,30 +20,30 @@ flowchart LR
   P12["MIRA, Astra on RoboMME"]:::paper
   P13["GEMA"]:::paper
   P14["Go2 scene-graph study"]:::paper
-  S0["GraphRAG time-aware vs BM25, dense, hybrid, temporal (running)"]:::run
-  S1["memory ablation: scene graph / + analyzer / + keyframes / full"]:::strat
-  S2["keep source frames vs rewrite; evidence-gated writes; routine reversal"]:::strat
-  S3["EEF-origin pointmap encoder vs RGB-only pi0.5"]:::strat
-  S4["gripper-frame state/actions vs joint space"]:::strat
-  S5["mask on vs off; zero-shot vs fine-tuned on flat-mount demos"]:::strat
-  S6["persistent object tracks vs stateless re-detection; containment"]:::strat
-  S7["shared memory: none / objects / objects + task ledger"]:::strat
-  S8["fixed allocation vs discussion with robot resumes vs peer negotiation"]:::strat
-  S9["capability-filtered retrieval; per-body can/should labels"]:::strat
-  S10["replan every step vs progress-triggered vs completion detector"]:::strat
-  S11["facts in prompt vs generated reference vs none"]:::strat
-  S12["code-agent executive vs fixed primitives; graph diff"]:::strat
-  S13["per-stage failure attribution"]:::strat
-  EM["E-Mem retrieval: hit@k, MRR, stale-above-gold"]:::exp
-  E1["E1 depth for the policy: closed-loop task success"]:::exp
-  E2["E2 flat-mount transfer: task success"]:::exp
-  E3["E3 object memory: ID switches, position error, PRA"]:::exp
-  E4["E4 cross-robot continuation: completion, repeated work"]:::exp
-  E5["E5 coordination: completion, conflicts"]:::exp
-  E6["E6 capability-aware sharing: capability violations"]:::exp
-  E7["E7 planner calls: success vs VLM cost"]:::exp
-  E8["E8 memory to policy: task success"]:::exp
-  E9["E9 adaptation cost: graph diff, KDLoop budget"]:::exp
+  S0["GraphRAG time-aware vs BM25, dense, hybrid, temporal<br/><i>DONE: benchmarked 2026-11-11, held-out + scale, Neo4j</i>"]:::done
+  S1["memory ablation: scene graph / + analyzer / + keyframes / full<br/><i>RUN: synthetic symbolic held-out; full +0.146 answer accuracy vs scene graph; no real VLM or pixels</i>"]:::part
+  S2["keep source vs rewrite; evidence gate; routine reversal<br/><i>RUN: synthetic; history +0.679; evidence gate no answer benefit; trust-class supersession not tested</i>"]:::part
+  S3["EEF-origin pointmap inputs vs RGB policy<br/><i>STAGE0 PASS: export and loader; trained-policy E1 NOT RUN</i>"]:::part
+  S4["gripper-frame states/actions vs joints<br/><i>STAGE0 PASS: inverse/IK/loader; E1 NOT RUN</i>"]:::part
+  S5["gripper masks and flat-mount transfer<br/><i>STAGE0 PASS: masks/export/loader; smoke blocked; E2 NOT RUN</i>"]:::part
+  S6["persistent tracks vs stateless re-detection; containment<br/><i>RUN: synthetic + recorded Isaac/SAM3; hidden PRA +0.64; containment alone no benefit, false positives; motion model diagnostic only</i>"]:::part
+  S7["shared memory: none / objects / objects + task ledger<br/><i>SYMBOLIC RUN: ledger continuation completes 30/110 vs main ledger 5/110; 40 escalate, 30 strand; zero repeats</i>"]:::part
+  S8["fixed allocation vs discussion vs peer negotiation<br/><i>SYMBOLIC RUN:840runs; fixed weaker on dropout; negotiation delays stale evidence; no real-concurrency test</i>"]:::part
+  S9["capability-filtered retrieval; per-body can/should labels<br/><i>PLAN-ONLY RUN: labels 0/33 violations vs main 5/30; filter alone 6/32 (gripper-count transfer bug)</i>"]:::part
+  S10["replan every step vs progress-triggered vs completion detector<br/><i>PARTIAL: replan-every-step loop only; no progress trigger or completion detector</i>"]:::part
+  S11["facts in prompt vs generated reference vs none<br/><i>NOT STARTED as a comparison (prompt development only, e2e branch)</i>"]:::todo
+  S12["code-agent executive vs fixed primitives; graph diff<br/><i>RUN: symbolic Qwen; new tasks code 6/15, program-level KDLoop 7/15, authored 13/15; known code 0/6</i>"]:::part
+  S13["per-stage failure attribution<br/><i>RUN: symbolic held-out 0.786 below 0.90 gate; post-hoc 0.857 needs fresh test; no multi-process or physics</i>"]:::part
+  EM["E-Mem retrieval: hit@k, MRR, stale-above-gold<br/><i>DONE (synthetic lab bench): scale GraphRAG hit@1 0.85 / MRR 0.86 / stale 0.09 vs BM25 0.38 / 0.54 / 0.45</i>"]:::done
+  E1["E1 depth for the policy: closed-loop task success<br/><i>NOT RUN</i>"]:::todo
+  E2["E2 flat-mount transfer: task success<br/><i>NOT RUN</i>"]:::todo
+  E3["E3 object memory: ID switches, position error, PRA<br/><i>RUN: synthetic50seeds x6scenarios +15recorded episodes; moving-object and stale-track weaknesses; no hardware</i>"]:::part
+  E4["E4 cross-robot continuation: completion, repeated work<br/><i>SYMBOLIC RUN: S7 750 runs; continuation reduces stranded95 to30/110, no duplicate brews; DB/distributed eval not run</i>"]:::part
+  E5["E5 coordination: completion, conflicts<br/><i>SYMBOLIC RUN: nominal all100%; dropout claim0.62/0.55 vsfixed0.34; negotiation coffee14/30vsclaim26/30</i>"]:::part
+  E6["E6 capability-aware sharing: capability violations<br/><i>SYNTHETIC PLAN CLASSIFICATION: 204 Qwen calls; 4 timeouts; labels help, filtering alone does not; no execution</i>"]:::part
+  E7["E7 planner calls: success vs VLM cost<br/><i>NOT RUN</i>"]:::todo
+  E8["E8 memory to policy: task success<br/><i>NOT RUN</i>"]:::todo
+  E9["E9 adaptation cost: graph diff, KDLoop budget<br/><i>SYMBOLIC RUN: 41 Qwen calls; program-level loop only, not full agent-design KDLoop; no physics</i>"]:::part
   P1 --> S0
   P1 --> S1
   P10 --> S2
@@ -74,3 +76,7 @@ flowchart LR
   S10 --> E7
   S11 --> E8
   S12 --> E9
+  L0["Verified updates 2026-11-12: S1/S2 at 6aced9a, S12/S13 at 21b5716; other rows retain earlier audit; see status table"]:::paper
+  L1["done"]:::done
+  L2["partly implemented"]:::part
+  L3["not started / not run"]:::todo
