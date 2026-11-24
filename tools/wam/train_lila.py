@@ -68,7 +68,7 @@ def evaluate(wrapper, action_model, loader, n_batches, n_sample_batches, steps, 
     action_model.eval()
     cpu_state = torch.get_rng_state(); cuda_state = torch.cuda.get_rng_state()
     torch.manual_seed(1234); gen = torch.Generator(device="cuda").manual_seed(1234)
-    fl, ff, errs = [], [], []
+    fl, ff, errs, hold = [], [], [], []
     for bi, batch in enumerate(loader):
         if bi >= max(n_batches, n_sample_batches):
             break
@@ -83,6 +83,9 @@ def evaluate(wrapper, action_model, loader, n_batches, n_sample_batches, steps, 
             gt = batch["action_sequence"][:, :exec_h].to(pred.device).float()
             m = batch["action_mask"][:, :exec_h].to(pred.device).float().unsqueeze(-1)
             errs.append(((pred - gt).abs() * m).sum((0, 1)).cpu().numpy() / max(1.0, float(m.sum())))
+            s0 = batch["state"].to(pred.device).float().reshape(gt.shape[0], 1, -1)
+            if s0.shape[-1] == gt.shape[-1]:   # hold-position baseline (action = current state), xArm only
+                hold.append(((s0 - gt).abs() * m).sum((0, 1)).cpu().numpy() / max(1.0, float(m.sum())))
     torch.set_rng_state(cpu_state); torch.cuda.set_rng_state(cuda_state)
     action_model.train()
     e = np.mean(errs, 0) if errs else None
@@ -92,6 +95,8 @@ def evaluate(wrapper, action_model, loader, n_batches, n_sample_batches, steps, 
         out["val_l1_exec_mean"] = float(e.mean())
         for g, idx in groups.items():
             out[f"val_l1_exec_{g}"] = float(e[idx].mean())
+    if hold:
+        out["val_l1_exec_hold_baseline_mean"] = float(np.mean(hold, 0).mean())
     return out
 
 

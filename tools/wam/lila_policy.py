@@ -67,7 +67,7 @@ class LilaPolicy:
         feats = self.w.get_vision_features(px); qn = self.w.normalize_state(st)
         a = torch.randn((1, self.L, self.D), device=self.dev, generator=self.gen).to(self.dtype)
         ts = torch.linspace(0, 1, self.steps + 1, device=self.dev)
-        with torch.autocast("cuda", dtype=self.dtype):
+        with torch.autocast(self.dev.type, dtype=self.dtype):
             for i in range(self.steps):
                 v = self.am(t=ts[i].expand(1), noisy_actions=a, qpos_history=qn, dino_features_list=feats, task_cond=self.tc)["final_pred"]
                 a = a + v.to(self.dtype) * (ts[i + 1] - ts[i])
