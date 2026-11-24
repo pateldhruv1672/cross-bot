@@ -27,6 +27,23 @@ KEY = open(a.authkey_file, "rb").read().strip()
 CACHE = {}
 
 
+
+def load_policy(ck, cfg):
+    """Full checkpoints load directly. LoRA checkpoints (adapter_config.json, Dhruv 2026-11-24: SmolVLA and pi0.5 are
+    LoRA fine-tuned) load the frozen base named in the adapter config with this run's config (features, normalization
+    shapes), then apply the saved adapter and merge it for inference."""
+    import os
+    cls = get_policy_class(cfg.type)
+    if not os.path.exists(os.path.join(ck, "adapter_config.json")):
+        return cls.from_pretrained(ck, config=cfg)
+    from peft import PeftConfig as _PC, PeftModel
+    base = _PC.from_pretrained(ck).base_model_name_or_path
+    cfg.use_peft = False
+    pol = cls.from_pretrained(base, config=cfg)
+    pm = PeftModel.from_pretrained(pol, ck)
+    return pm.merge_and_unload()
+
+
 def _has_rename(pre):
     for s in getattr(pre, "steps", []):
         m = getattr(s, "rename_map", None)
@@ -39,7 +56,7 @@ def load(spec):
     ck = spec["ckpt"]
     if ck not in CACHE:
         cfg = PreTrainedConfig.from_pretrained(ck); cfg.device = DEV
-        pol = get_policy_class(cfg.type).from_pretrained(ck, config=cfg); pol.to(DEV).eval()
+        pol = load_policy(ck, cfg); pol.to(DEV).eval()
         pre, post = make_pre_post_processors(cfg, pretrained_path=ck, preprocessor_overrides={"device_processor": {"device": DEV}})
         rm = {} if _has_rename(pre) else (spec.get("rename_map") or {})
         CACHE[ck] = (pol, pre, post, rm)

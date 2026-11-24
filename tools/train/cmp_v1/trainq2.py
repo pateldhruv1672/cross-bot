@@ -30,6 +30,10 @@ while True:
     if time.time() - last_launch > RAMP_S and len(procs) + len(adopted) < MAX_RUNNING:
         for j in jobs:
             if j["name"] in st or j.get("hold"): continue
+            dep = j.get("after")
+            if dep and (st.get(dep) or {}).get("state") == "failed":
+                st[j["name"]] = {"state": "blocked", "reason": f"dependency {dep} failed", "ended": now}; continue
+            if dep and (st.get(dep) or {}).get("state") != "done": break       # wait for the dependency (strict order)
             if a - j["est_gib"] >= RESERVE:
                 log = open(f"{Q}/{j['name']}.log", "ab")
                 p = subprocess.Popen(j["cmd"], stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env, start_new_session=True, cwd=os.path.expanduser("~"))
