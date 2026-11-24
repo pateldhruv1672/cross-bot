@@ -1,10 +1,42 @@
 # Cross-Bot: thesis implementation plan
 
-Working title: **Cognitive Portability: reusing a robot agent's memory, task progress and experience across embodiments.**
+Working title (updated 2026-11-24): **Predict, Then Coordinate: Decentralized Heterogeneous Robot Teams that Choose Who Does What, and Where to Hand Over.** Research questions, metrics and the 299A/299B split: [docs/thesis/RESEARCH_QUESTIONS.md](docs/thesis/RESEARCH_QUESTIONS.md).
 
-Working question: *What can be reused when a high-level robot agent moves between bodies, what must change, and how do we measure the reuse?*
+Earlier working title: *Cognitive Portability: reusing a robot agent's memory, task progress and experience across embodiments.* That question is now RQ3 (scaling and transfer); sections 1-4 below are the original plan and remain the platform the new questions build on.
 
 This file is the engineering plan for the thesis. It turns the design we agreed (see the Mana thesis notes and the literature review) into ordered work with dependencies and acceptance criteria. Status markers: `[x]` done and verified, `[~]` partly done, `[ ]` not started. "Verified" means checked by a test or a measured run, not just written.
+
+---
+
+## 0. Current plan (2026-11-24): predict, then coordinate
+
+**Claim to test.** Robots with different bodies work *concurrently* on a stream of tasks with no central planner. Before each coordination decision (claiming a task, using a shared resource such as the tray, handover spot or machine outlet, choosing a handover state) a robot predicts the outcome from its own body-specific experience and a world model that accounts for what its teammates are doing, then commits through the durable claim/lease protocol (#50, #58).
+
+- **RQ1** Coordination with prediction vs claim-first-come, fixed allocation, peer discussion (S8) and RoboHarness-style routing per robot. Primary metric: team throughput (tasks/hour).
+- **RQ2** Predictor fidelity: rules vs a light learned world-action model (LiLa-WAM) vs multi-robot simulator lookahead (privileged oracle). Share of oracle gain recovered, calibration (Brier/ECE), decision time.
+- **RQ3** Team size 2 -> 4+, a new body joining mid-run, environment change (coffee_lab -> BEHAVIOR-1K) with the same code.
+
+**Not claimed as novel on their own:** decentralized LLM agents (DynaHMRC 2606.14882), multi-embodiment collaboration (CHORUS), outcome-aware routing/handover within one robot (RoboHarness 2607.18060), program self-repair (HiPhys-RSI), light WAMs, model-predictive lookahead.
+
+### Work packages
+| Status | Item | Where |
+|---|---|---|
+| `[x]` | Research questions approved, abstract draft v2 | docs/thesis/RESEARCH_QUESTIONS.md |
+| `[x]` | Coffee evaluation protocol v1 + held-out scene manifest committed before any run | branch `crossbot/northstar-harness`, f5ee8e5 |
+| `[~]` | ACT per skill: s1 on all 90 train episodes (Spark); s2-s4 on a seeded 25% sample, 22 episodes each (laptop, run in sequence) | ~/Dhruv/train/cmp_v1, split_train25.json |
+| `[~]` | LiLa-WAM light world-action model: installed (torch cu132 for GB10), DINOv3 ViT-L/16 weights verified, xArm data converted (3 views mosaicked), training next; G1 tray model after | branch `crossbot/wam` |
+| `[~]` | North Star-style harness: capability cards, program library, simulator lookahead at decision points, bounded repair loop | branch `crossbot/northstar-harness` |
+| `[ ]` | Protocol v2 for concurrent robots (RQ1/RQ2 conditions, team throughput primary), committed before v2 runs | branch `crossbot/northstar-harness` |
+| `[~]` | RoboHarness faithful re-implementation (main baseline), train- and inference-ready, plus one-instance-per-robot team mode; no training until other jobs finish | branch `crossbot/roboharness` |
+| `[~]` | Integrate branches into one system branch; fix e2e defects (stranded task after refused takeover, missing tray precondition, runtime retriever recall 0.0) | branch `integration/thesis-system` |
+| `[ ]` | Closed-loop ACT and LiLa-WAM results on held-out coffee scenes (299A baseline + preliminary result) | |
+| `[ ]` | Concurrent 3-robot coffee experiments (xArm cell, G1, Go2): RQ1 + RQ2 | |
+| `[ ]` | Rerun symbolic agent tests with Cosmos-Reason2 instead of Qwen | |
+| `[ ]` | BEHAVIOR-1K: openpi/JAX on the Spark, RLC pi0.5 checkpoints, two-robot task wrappers, xArm-7 station import; six tasks for RQ3 | ~/Dhruv/behavior-1k |
+| `[ ]` | Literature review (50+ papers, IEEE), 299A report, 12-slide deck, dated 299B plan | |
+
+### Compute rules
+DGX Spark and RTX 5080 laptop both train, one training job per device at a time; simulation and evaluation may run beside training. No memory caps on the Spark; shared services (Neo4j, SAM3, cuRobo, Cosmos-Reason2) stay up.
 
 ---
 
@@ -280,6 +312,12 @@ flowchart LR
 | Flat UFactory wrist mount is fixed; never plan around a different mount | user, 2026-11-11 |
 | Use cuRobo for motion generation (Linux service or Windows fork) | user, 2026-11-11 |
 | Build a generalized memory + agent system; the coffee-service scenario is the first test case | user, 2026-11-11 |
+| Thesis reframed: concurrent heterogeneous team, predict outcomes before coordination decisions (RQ1-RQ3) | user, 2026-11-24 |
+| Light world-action model LiLa-WAM instead of fine-tuning the 16B Cosmos 3 WAM; simulator lookahead is the top priority | user, 2026-11-24 |
+| ACT is the only policy baseline for now; s1 full data, s2-s4 on 25% samples; SmolVLA / pi0.5 LoRA later | user, 2026-11-24 |
+| RoboHarness re-implemented faithfully as the main baseline; North Star (HiPhys-RSI) style program library + capability cards | user, 2026-11-24 |
+| Train on both the Spark and the laptop in parallel, one job per device | user, 2026-11-24 |
+| No runs labelled "pilot"; real fine-tuning and preregistered evaluation | user, 2026-11-24 |
 
 ## 6. Open questions
 
@@ -287,4 +325,7 @@ flowchart LR
 2. Pilot task for data collection (proposed: handover)?
 3. Real bench measurements and real wrist-camera frame.
 4. Which pi0.5 / pi0.7 checkpoint to fine-tune, and is LoRA on the Spark enough?
-5. First team task that needs all three robots.
+5. First team task that needs all three robots. (Proposed: concurrent coffee orders, xArm cell + G1 + Go2.)
+6. Submission deadline, advisor and committee names, and which report page limit applies (20-30 vs 12-20 pages).
+7. Primary metric confirmed as team throughput, or success rate?
+8. Should Cosmos 3 Nano replace Cosmos-Reason2 as the critic/planner?
