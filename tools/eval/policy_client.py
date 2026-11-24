@@ -6,8 +6,8 @@ recording and episode writer as data collection, so observations match the datas
   action  = the same 16 values as joint/gripper TARGETS (dataset action = the recorder's commanded target at each frame)
 Each 15 Hz action is linearly interpolated over the 8 physics steps to the next frame (the expert also interpolates its
 targets per physics step). Skill sequencer (preregistered, identical for every policy):
-  1 place cup under outlet -> 2 press one-cup -> [hold still until the brew fill reaches 0.999, max 90 s; the dataset
-  has no brew-wait clip] -> 3 cup to handover spot -> 4 right arm cup to tray.
+  1 place cup under outlet -> 2 press one-cup -> [hold still until the machine stops brewing, then the expert's own
+  fill rule (collect.run_make_coffee), max 90 s; the dataset has no brew-wait clip] -> 3 cup to handover spot -> 4 right arm cup to tray.
 A skill ENDS when its completion condition (the exporter's own cut condition, privileged sim state used for evaluation
 only, never as policy input) has held for 0.5 s AND the commanded action has been still (< 2 mrad / tick) for 1 s, or at
 its tick cap (2x the longest training clip). Outcome = condition held at the end. A failed skill ends the chain.
@@ -104,13 +104,18 @@ class PolicyRun:
                                     "held_ticks_at_end": held, "held_max": held_max, "wall_s": round(time.time() - s_t0, 1)})
             if not ok:
                 ok_chain = False; break
-            if k == 1:                               # brew wait: hold the last targets until the cup is full
-                ep.phase = "wait_brew"; w = 0
-                while w < BREW_MAX_T and ((tap.last.get("fill") or {}).get("fraction") or 0.0) < 0.999:
+            if k == 1:                               # brew wait: the scripted expert's exact rule (collect.run_make_coffee)
+                import collect as CL
+                ep.phase = "wait_brew"; ep.chain_stage = "fill"; w = 0
+                while ep.panel.state.brewing and w < BREW_MAX_T:
                     tick(prev); w += 1
-                stats["brew_wait_ticks"] = w
-                if ((tap.last.get("fill") or {}).get("fraction") or 0.0) < 0.999:
-                    stats["skills"].append({"skill": "wait_brew", "ok": False}); ok_chain = False; break
+                if ep.fill_dynamic and not ep.panel.state.brewing and 0.0 < CL.BREW_TARGET_FRACTION - (ep.fill_fraction or 0.0) <= 0.02 \
+                        and not any(b_.get("event") == "cup_not_under_spout" for b_ in ep.brew_log):
+                    ep.set_fill(CL.BREW_TARGET_FRACTION); ep.brew_log.append({"event": "brew_end_final_step", "fraction": CL.BREW_TARGET_FRACTION}); tick(prev)
+                filled = (not ep.fill_dynamic) or (ep.fill_fraction or 0.0) >= CL.BREW_TARGET_FRACTION - 1e-6
+                stats["brew_wait_ticks"] = w; stats["fill_fraction_after_brew"] = ep.fill_fraction
+                if ep.panel.state.brewing or not filled:
+                    stats["skills"].append({"skill": "wait_brew", "ok": False, "brewing": bool(ep.panel.state.brewing), "fill": ep.fill_fraction}); ok_chain = False; break
         try:
             conn.send({"op": "bye"}); conn.recv(); conn.close()
         except Exception:
