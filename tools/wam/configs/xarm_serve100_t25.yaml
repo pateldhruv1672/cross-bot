@@ -88,3 +88,11 @@ system:
   prefetch_factor: 2
   val_num_workers: 2
   pin_memory: false   # GB10 unified memory: pinning only duplicates batches
+
+# Action target and normalization (tools/wam/action_space.py). absolute + minmax = upstream LiLa-WAM (used by the
+# runs so far). delta_state predicts arm joints relative to the current state (grippers stay absolute).
+action_space:
+  target: absolute          # absolute | delta_state
+  norm: minmax              # minmax | std | p1p99
+  delta_state_index: [0, 1, 2, 3, 4, 5, 6, -1, 8, 9, 10, 11, 12, 13, 14, -1]
+  stats_path: /home/digital-twin-admin/Dhruv/wam/data/xarm_serve100/stats_train_v2_c24.json

@@ -88,3 +88,11 @@ system:
   prefetch_factor: 2
   val_num_workers: 2
   pin_memory: false   # GB10 unified memory: pinning only duplicates batches
+
+# Action target and normalization (tools/wam/action_space.py). delta_state: the 29 body joint targets relative to the
+# measured joint state (state dims 0-28); hand commands and base velocity commands stay absolute.
+action_space:
+  target: absolute          # absolute | delta_state
+  norm: minmax              # minmax | std | p1p99
+  delta_state_index: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1]
+  stats_path: /home/digital-twin-admin/Dhruv/wam/data/g1_tray/stats_train_v2_c16.json

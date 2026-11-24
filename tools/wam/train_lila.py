@@ -20,28 +20,47 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lila_data import make_dataset, make_cached_dataset, collate_fn, LILA_ROOT  # noqa: E402
 from models.model_runner import ModelFactory, VLAWrapper  # noqa: E402  (upstream, path set by lila_data)
 from models.vla_model_fm import calc_flow_matching_loss  # noqa: E402
+from action_space import ActionSpace  # noqa: E402
 from train import build_train_config_from_yaml  # noqa: E402
 
 
 class CachedVLAWrapper(VLAWrapper):
     """Upstream VLAWrapper whose frozen-DINOv3 outputs may come precomputed in the batch (dino_cached /
-    future_cached, raw bf16 bits). Same loss call as upstream VLAWrapper.forward otherwise."""
+    future_cached, raw bf16 bits), and whose action target / normalization may follow tools/wam/action_space.py
+    (`space`; None = upstream absolute actions with min-max, computed exactly as upstream). Same loss call as upstream."""
+    space = None
+
     def vision_from_batch(self, batch):
         if "dino_cached" in batch:
             f = batch["dino_cached"].to(self.device, non_blocking=True).view(torch.bfloat16)
             return [f[:, i] for i in range(f.shape[1])]
         return self.get_vision_features(batch["pixel_values"])
 
+    def norm_state_(self, q):
+        return self.normalize_state(q) if self.space is None else self.space.norm_state(q.float()).to(q.dtype)
+
+    def encode_(self, a, q):
+        return self.normalize_action(a) if self.space is None else self.space.encode(a.float(), q.float()).to(a.dtype)
+
+    def decode_(self, x, q):
+        return self.denormalize_action(x) if self.space is None else self.space.decode(x.float(), q.float())
+
     def forward(self, batch):
-        if "dino_cached" not in batch:
+        if "dino_cached" not in batch and self.space is None:
             return super().forward(batch)
         feats = self.vision_from_batch(batch)
-        x1 = self.normalize_action(batch["action_sequence"].to(self.device, self.dtype))
         q = batch["state"].to(self.device, self.dtype)
-        q = self.normalize_state(q.unsqueeze(1) if q.dim() == 2 else q)
+        q = q.unsqueeze(1) if q.dim() == 2 else q
+        x1 = self.encode_(batch["action_sequence"].to(self.device, self.dtype), q)
+        qn = self.norm_state_(q)
         tc = batch.get("task_cond"); tc = tc.to(self.device, self.dtype) if tc is not None else None
-        fut = batch["future_cached"].to(self.device, non_blocking=True).view(torch.bfloat16) if self.use_future_feat else None
-        return calc_flow_matching_loss(self.action_model, x1=x1, dino_features_list=feats, qpos_history=q, task_cond=tc,
+        fut = None
+        if self.use_future_feat:
+            if "future_cached" in batch:
+                fut = batch["future_cached"].to(self.device, non_blocking=True).view(torch.bfloat16)
+            elif batch.get("future_pixel_values") is not None:
+                fut = self.get_future_target_features(batch["future_pixel_values"])
+        return calc_flow_matching_loss(self.action_model, x1=x1, dino_features_list=feats, qpos_history=qn, task_cond=tc,
                                        time_sampler=self.time_sampler, time_mu=self.time_mu, time_sigma=self.time_sigma,
                                        use_velocity_weighting=self.use_vel_weight, alpha=self.vel_weight_alpha, sigma=self.vel_weight_sigma,
                                        future_feat_target=fut, use_future_feat=self.use_future_feat, lambda_future_feat=self.lambda_future_feat)
@@ -117,9 +136,9 @@ def sample_chunk(wrapper, action_model, batch, steps, gen):
     ts = torch.linspace(0, 1, steps + 1, device=dev)
     with torch.autocast("cuda", dtype=dt_):
         for i in range(steps):
-            v = action_model(t=ts[i].expand(B), noisy_actions=x, qpos_history=wrapper.normalize_state(q), dino_features_list=feats, task_cond=tc)["final_pred"]
+            v = action_model(t=ts[i].expand(B), noisy_actions=x, qpos_history=wrapper.norm_state_(q), dino_features_list=feats, task_cond=tc)["final_pred"]
             x = x + v.to(dt_) * (ts[i + 1] - ts[i])
-    return wrapper.denormalize_action(x.float())
+    return wrapper.decode_(x.float(), q)
 
 
 def evaluate(wrapper, action_model, loader, n_batches, n_sample_batches, steps, exec_h, groups):
@@ -210,6 +229,9 @@ def main():
                          include_cls_register=cfg.model.vision_encoder.include_cls_register, num_register_tokens=n_reg,
                          device=dev, dtype=dtype, norm_stats_path=os.path.expanduser(cfg.dataset.norm_stats_path),
                          train_config=build_train_config_from_yaml(cfg), future_feat_target_layer=ff.get("target_layer", -1) if ff else -1)
+    asp = cfg.get("action_space", None)
+    if asp and not (str(asp.get("target", "absolute")) == "absolute" and str(asp.get("norm", "minmax")) == "minmax"):
+        wrapper.space = ActionSpace(cfg, os.path.expanduser(cfg.dataset.norm_stats_path))
     n_train = sum(p.numel() for p in am.parameters() if p.requires_grad); n_vis = sum(p.numel() for p in vision.parameters())
     ema = EMA(am, float(T.ema_decay))
 
@@ -237,7 +259,8 @@ def main():
     log({"event": "start", "run_dir": run_dir, "smoke": smoke, "train_anchors": len(train_ds), "val_anchors": len(val_ds),
          "train_invalid_anchors": getattr(train_ds, "n_invalid_anchors", 0), "steps_per_epoch": steps_per_epoch, "plan_steps": plan,
          "batch": bs, "num_workers": nw, "prefetch_factor": pf, "pin_memory": pin, "sample_mb": round(sample_mb, 2),
-         "loader_inflight_gb_est": inflight_gb, "mem": mem_snapshot(), "cached_features": bool(froot), "trainable_params": n_train, "frozen_vision_params": n_vis, "lila_root": LILA_ROOT, "torch": torch.__version__})
+         "loader_inflight_gb_est": inflight_gb, "mem": mem_snapshot(), "cached_features": bool(froot),
+         "action_space": wrapper.space.describe() if wrapper.space is not None else "upstream absolute + minmax", "trainable_params": n_train, "frozen_vision_params": n_vis, "lila_root": LILA_ROOT, "torch": torch.__version__})
 
     def save(tag, extra=None):
         ck = {"model_state_dict": am.state_dict(), "ema_state_dict": {k: v.cpu() for k, v in ema.shadow.items()}, "ema_n": ema.n,
