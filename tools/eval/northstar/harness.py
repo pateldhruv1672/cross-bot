@@ -116,7 +116,11 @@ def run_component(comp, stage, ep, a_arm, b_arm, params=None):
         exc = None
     except Exception as e:          # TrackingError, tilt abort (spill proxy), planner refusals raised as exceptions
         r = {"ok": False, "failure": "exception: " + repr(e)[:300]}; exc = type(e).__name__
-    m = StageCheck.measure(ep); rule = StageCheck.ok(stage, m, ep, a_arm, b_arm)
+    try:
+        m = StageCheck.measure(ep); rule = StageCheck.ok(stage, m, ep, a_arm, b_arm)
+    except Exception as e:          # e.g. a tilt abort (spill proxy) raised while the cup settles after the component returned
+        m = {"error": repr(e)[:300], "grip": {s: 1.0 for s in ep.ctl}}; rule = False
+        r = dict(r, ok=False, failure=(r.get("failure") or "") + " | post-check: " + repr(e)[:200]); exc = exc or type(e).__name__
     return {"component": comp, "stage": stage, "params": params, "component_ok": bool(r.get("ok")), "rule_ok": bool(rule), "ok": bool(rule) and bool(r.get("ok")),
             "failure": r.get("failure"), "exception": exc, "measure": m, "wall_s": round(time.time() - t0, 1), "sim_s": round((ep.k - k0) / CL.PHYS_HZ, 2)}
 
@@ -246,7 +250,12 @@ class HarnessRun:
                 forced = (self.cfg.get("force") or {}).get(stage)
                 if forced:          # stage-isolated evaluation (protocol section 3): expert prefix, the named component for this stage
                     comp = forced; reason = "forced by condition config"
-                params = {} if comp.startswith("expert.") else {"_servers": self.cfg.get("policy_servers", {})}
+                srv = json.loads(json.dumps(self.cfg.get("policy_servers", {})))
+                pt = (self.cfg.get("policy_port_by_table") or {}).get(str(c.i))
+                if pt:                                         # one policy server per table (separate action queues)
+                    for v_ in srv.values():
+                        v_["port"] = int(pt)
+                params = {} if comp.startswith("expert.") else {"_servers": srv}
                 if self.mode == "C5" and stage == "S3" and LOOK["slots"]:
                     choice, info, wall, waited = self.lookahead_handover(c, ep, a_arm, b_arm)
                     look_wall += wall; look_wait_ticks += waited; params = {"handover_offset_xy": choice}

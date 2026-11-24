@@ -30,14 +30,26 @@
    "status": "available",
    "history": {
     "dev_in_range": {
-     "n": 0,
-     "s": 0,
-     "runs": []
+     "n": 6,
+     "s": 6,
+     "runs": [
+      "dev_c4_b1/t0_60001",
+      "dev_c4_b1/t1_60004",
+      "dev_c4_b1/t2_60006",
+      "dev_c4_b1/t3_60007",
+      "dev_c4_b1/t4_60018",
+      "smoke_c5_d60001_v1"
+     ]
     },
     "dev_left_side": {
-     "n": 0,
-     "s": 0,
-     "runs": []
+     "n": 4,
+     "s": 4,
+     "runs": [
+      "dev_c4_b1/t5_60000",
+      "dev_c4_b1/t6_60002",
+      "dev_c4_b1/t7_60003",
+      "smoke_c5_d60000_v2"
+     ]
     }
    }
   },
@@ -62,14 +74,26 @@
    "status": "available",
    "history": {
     "dev_in_range": {
-     "n": 0,
-     "s": 0,
-     "runs": []
+     "n": 6,
+     "s": 6,
+     "runs": [
+      "dev_c4_b1/t0_60001",
+      "dev_c4_b1/t1_60004",
+      "dev_c4_b1/t2_60006",
+      "dev_c4_b1/t3_60007",
+      "dev_c4_b1/t4_60018",
+      "smoke_c5_d60001_v1"
+     ]
     },
     "dev_left_side": {
-     "n": 0,
-     "s": 0,
-     "runs": []
+     "n": 4,
+     "s": 4,
+     "runs": [
+      "dev_c4_b1/t5_60000",
+      "dev_c4_b1/t6_60002",
+      "dev_c4_b1/t7_60003",
+      "smoke_c5_d60000_v2"
+     ]
     }
    }
   },
@@ -98,20 +122,35 @@
     "cuRobo home then retry"
    ],
    "known_failures": [
-    "left-side handover spots under-represented in successful collection (5/100 training runs)"
+    "left-side handover spots under-represented in successful collection (5/100 training runs)",
+    "dev_c4_b1 60001: carry/descend to the nominal handover spot unplannable (all carry yaws); C5 smoke on the same scene succeeded at -15 mm",
+    "dev_c4_b1 60006: slide-out plan none",
+    "dev_c4_b1 60002 (left side): tilt abort 47 deg during carry (spill proxy)"
    ],
    "prior_evidence": "serve100 collection",
    "status": "available",
    "history": {
     "dev_in_range": {
-     "n": 0,
-     "s": 0,
-     "runs": []
+     "n": 6,
+     "s": 4,
+     "runs": [
+      "dev_c4_b1/t0_60001",
+      "dev_c4_b1/t1_60004",
+      "dev_c4_b1/t2_60006",
+      "dev_c4_b1/t3_60007",
+      "dev_c4_b1/t4_60018",
+      "smoke_c5_d60001_v1"
+     ]
     },
     "dev_left_side": {
-     "n": 0,
-     "s": 0,
-     "runs": []
+     "n": 4,
+     "s": 3,
+     "runs": [
+      "dev_c4_b1/t5_60000",
+      "dev_c4_b1/t6_60002",
+      "dev_c4_b1/t7_60003",
+      "smoke_c5_d60000_v2"
+     ]
     }
    }
   },
@@ -134,20 +173,29 @@
     "cuRobo home then retry"
    ],
    "known_failures": [
-    "held-model planning refusals near the tray rim"
+    "held-model planning refusals near the tray rim",
+    "dev_c4_b1 60018: TrackingError in arm A clear phase (38 deg, retry 8 deg)",
+    "smoke_c5_d60000_v2 imagination -15 mm: side grasp at the handover spot unreachable"
    ],
    "prior_evidence": "serve100 collection",
    "status": "available",
    "history": {
     "dev_in_range": {
-     "n": 0,
-     "s": 0,
-     "runs": []
+     "n": 4,
+     "s": 3,
+     "runs": [
+      "dev_c4_b1/t1_60004",
+      "dev_c4_b1/t3_60007",
+      "dev_c4_b1/t4_60018",
+      "smoke_c5_d60001_v1"
+     ]
     },
     "dev_left_side": {
-     "n": 0,
-     "s": 0,
-     "runs": []
+     "n": 1,
+     "s": 1,
+     "runs": [
+      "smoke_c5_d60000_v2"
+     ]
     }
    }
   },
@@ -165,13 +213,17 @@
     "cup on the table"
    ],
    "recovery_options": [],
-   "known_failures": [],
-   "status": "training (30k steps, ~05:35 PT)",
+   "known_failures": [
+    "smoke dev 60004: arm moves toward the machine repeatedly, never grasps the cup; tick cap 800"
+   ],
+   "status": "available: checkpoint step 30000 (~/Dhruv/train/cmp_v1/act_s1/checkpoints/last)",
    "history": {
     "dev_in_range": {
-     "n": 0,
+     "n": 1,
      "s": 0,
-     "runs": []
+     "runs": [
+      "smoke_c2_act_s1_d60004"
+     ]
     },
     "dev_left_side": {
      "n": 0,
@@ -320,5 +372,6 @@
     }
    }
   }
- }
+ },
+ "history_note": "Development history only. dev_c4_b1 tables 5 and 7 (S4) were killed by an infrastructure failure and are not counted for S4."
 }

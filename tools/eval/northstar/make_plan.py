@@ -16,6 +16,7 @@ def main():
     ap.add_argument("--enable", default="", help="extra components to enable, comma list (e.g. act.s1)")
     ap.add_argument("--force", default="", help="stage=component, comma list (e.g. S1=act.s1)")
     ap.add_argument("--stop-after", default="", help="stage-isolated: end the episode after this stage (e.g. S1)")
+    ap.add_argument("--policy-ports-per-table", action="store_true", help="real table n uses policy server port policy_port + n")
     ap.add_argument("--policy-port", type=int, default=0); ap.add_argument("--authkey-file", default="~/Dhruv/sim-eval/policy_server.key")
     a = ap.parse_args(); man = json.loads((ROOT / "docs/eval/northstar/heldout_manifest.json").read_text())
     scenes = [int(s) for s in a.scenes.split(",")]
@@ -35,7 +36,11 @@ def main():
     enabled = ["expert.to_spout", "expert.press", "expert.from_spout", "expert.to_tray"] + [c for c in a.enable.split(",") if c]
     force = dict(kv.split("=") for kv in a.force.split(",") if kv)
     servers = {c: {"port": a.policy_port, "authkey_file": a.authkey_file} for c in enabled if not c.startswith("expert.")}
-    cfg = {"mode": a.mode, "out_dir": str(rd.resolve()), "scenes": scenes, "scene_group": grp[scenes[0]],
+    ppt = {}
+    if a.policy_ports_per_table:
+        for n_, i in enumerate(real_idx):
+            ppt[str(i)] = a.policy_port + n_
+    cfg = {"mode": a.mode, "policy_port_by_table": ppt, "out_dir": str(rd.resolve()), "scenes": scenes, "scene_group": grp[scenes[0]],
            "scene_groups": {str(i): grp[tables[i]["index"]] for i in real_idx}, "cards": "tools/eval/northstar/cards.json",
            "enabled_components": enabled, "force": force, "policy_servers": servers, "recovery": a.mode not in ("C1", "C2", "C3"), "stop_after": a.stop_after or None,
            "lookahead": {"handover_offsets_m": offs, "critic": not a.no_critic, "max_wait_sim_s": 300}}
