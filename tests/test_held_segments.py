@@ -135,7 +135,9 @@ def test_lid_model_fits_slots_and_never_extends_below_the_lid():
 def test_spout_target_shifts_away_from_the_wand():
     ns = {"np": np, "math": math}
     tree = ast.parse(COLLECT)
-    body = [n for n in tree.body if (isinstance(n, ast.FunctionDef) and n.name == "spout_targets") or
+    # spout_targets reads opt-in fix knobs through _fx (FIX is None outside a fix run: defaults apply)
+    ns["FIX"] = None
+    body = [n for n in tree.body if (isinstance(n, ast.FunctionDef) and n.name in ("spout_targets", "_fx")) or
             (isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id in ("SPOUT_PROFILE", "SPOUT_DROP_M", "SPOUT_SLIDE_M") for t in n.targets))]
     exec(compile(ast.Module(body=body, type_ignores=[]), "c", "exec"), ns)
     md = [1.0, 0.0]; spout = [-0.65, -0.057]
