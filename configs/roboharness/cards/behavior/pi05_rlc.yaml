@@ -1,0 +1,28 @@
+name: pi05_rlc
+family: vla
+version: IliaLarchenko/behavior_submission checkpoint_1 (task 5) / checkpoint_2 (0, 1, 16, 18, 22)
+description: 'pi0.5 adapted to BEHAVIOR-1K by the Robot Learning Collective (1st place 2025 challenge): task embeddings, stage
+  prediction, delta actions. Language-free task conditioning by task id.'
+interface:
+  inputs:
+  - head + wrist RGB 224px
+  - R1Pro proprioception
+  - task_id
+  outputs: 23-D R1Pro action chunks
+  control_hz: 30
+  server: behavior-1k-solution scripts/serve_b1k.py (websocket)
+capabilities:
+  subtasks:
+  - '*'
+training_tasks:
+- all 50 BEHAVIOR 2025 challenge tasks (whole-task demonstrations)
+assumptions:
+- trained on OmniGibson 3.7 / Isaac 4.5; our runtime is OmniGibson 3.8 / Isaac 5.1
+constraints:
+- 'whole-task policy: a subtask is pursued until its predicate holds or the step cap'
+execution_stats: {}
+impl:
+  class: crossbot.roboharness.policies.OpenPIWebsocketPolicy
+  args:
+    host: 127.0.0.1
+    port: 8000

@@ -1,0 +1,32 @@
+# CPU smoke: route one recorded VALIDATION serving run through the whole harness (understanding, routing, Memory Bridge
+# planning, memory update, evolution bookkeeping). Two replay "policies" exercise routing and bridging. Label: smoke.
+extends: base.yaml
+name: smoke_replay
+label: smoke
+cards:
+  - configs/roboharness/cards/smoke/replay_a.yaml
+  - configs/roboharness/cards/smoke/replay_b.yaml
+banks:
+  replay_a: ~/Dhruv/data/roboharness/banks/smoke/replay_a
+  replay_b: ~/Dhruv/data/roboharness/banks/smoke/replay_b
+planner: {kind: linear, max_step_rad: 0.03}
+run_dir: ~/Dhruv/data/roboharness/smoke_runs
+agent: {kind: scripted}
+encoders: {device: cpu}
+bridge: {candidates_per_round: 64, time_limit_s: 10.0}
+env:
+  kind: coffee_replay
+  dataset_root: ~/Dhruv/data/crossbot-serve100-rgb
+  split: val_all
+  n_runs: 1
+train:
+  report_dir: ~/Dhruv/data/roboharness/reports
+  banks:
+    replay_a: {source: coffee_lerobot, root: ~/Dhruv/data/crossbot-serve100-rgb, split: train_all, stride: 6}
+    replay_b: {source: coffee_lerobot, root: ~/Dhruv/data/crossbot-serve100-rgb, split: train_all, stride: 6}
+  calibrate:
+    policy: replay_a
+    root: ~/Dhruv/data/crossbot-serve100-rgb
+    split: val_all
+    seed: 0
+    grid: {c_svm: [1.0], k_vis: [4, 8], segment_radius: [30], eps_support: [0.15]}

@@ -1,0 +1,37 @@
+name: act
+family: act
+version: cmp_v1 (act_s1 full data; act_s2-s4 25% sample)
+description: ACT (LeRobot 0.7.0), one model per coffee skill, trained on the serve100 scripted-expert demonstrations (3 RGB
+  cameras, 16-D joint state, 15 Hz joint-target actions).
+interface:
+  inputs:
+  - observation.images.left_wrist/right_wrist/bird_eye 480x848 RGB
+  - observation.state 16-D [L q1-7, L grip, R q1-7, R grip]
+  outputs: 16-D joint/gripper targets at 15 Hz
+  control_hz: 15
+  server: tools/eval/policy_server.py (LeRobot env, multiprocessing.connection, authkey)
+capabilities:
+  subtasks: &id001
+  - pick up the cup from the table and place it under the coffee outlet
+  - press the one cup button
+  - take the cup out from under the outlet and put it on the handover spot on the table
+  - pick up the cup from the handover spot and place it on the tray
+training_tasks: *id001
+assumptions:
+- scene layout within the serve100 distribution
+- cup starts upright on the table
+- open cup (no lid)
+constraints:
+- closed-loop visuomotor; no object-pose input
+- act_s2..s4 trained on 25% of training episodes
+execution_stats: {}
+impl:
+  class: crossbot.roboharness.policies.ACTServerPolicy
+  args:
+    port: 18790
+    authkey_file: ~/Dhruv/sim-eval/policy_server.key
+    skill_map:
+      pick up the cup from the table and place it under the coffee outlet: 1
+      press the one cup button: 2
+      take the cup out from under the outlet and put it on the handover spot on the table: 3
+      pick up the cup from the handover spot and place it on the tray: 4

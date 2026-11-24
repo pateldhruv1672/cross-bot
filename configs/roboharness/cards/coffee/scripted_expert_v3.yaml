@@ -1,0 +1,40 @@
+name: scripted_expert_v3
+family: tamp
+version: curobo-0.9.0 plan_grasp/plan_pose/plan_waypoints (collect.py stages)
+description: 'Scripted cuRobo expert of the coffee station (the demonstrator of the dataset): grasp/carry/slide/place and
+  button press planned from object poses. Plays the TAMP role of the paper; object poses carry 5-10 % relative noise.'
+interface:
+  inputs:
+  - object poses (noisy)
+  - scene fixtures
+  - joint state
+  outputs: planned joint trajectories executed by the env
+  control_hz: 15
+capabilities:
+  subtasks:
+  - pick up the cup from the table and place it under the coffee outlet
+  - press the one cup button
+  - take the cup out from under the outlet and put it on the handover spot on the table
+  - pick up the cup from the handover spot and place it on the tray
+training_tasks:
+- n/a (planner)
+assumptions:
+- object pose estimate available
+- known fixture geometry
+constraints:
+- fails when pose noise moves a grasp outside tolerance
+- held open cup is light; side grasp can slip
+exposed_params:
+  grasp_z_offset_m:
+    grid:
+    - -0.01
+    - -0.005
+    - 0.0
+    - 0.005
+    - 0.01
+    value: 0.0
+    description: vertical offset added to the estimated cup position before planning (SIMPACT-like grasp-pose adjustment)
+execution_stats: {}
+impl:
+  class: crossbot.roboharness.policies.ScriptedExpertPolicy
+  args: {}
