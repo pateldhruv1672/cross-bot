@@ -1,0 +1,10 @@
+# S2 keep-source vs rewrite, evidence-gated writes, routine reversal: DEVELOPMENT seeds (never reported as the result).
+name: s2_dev
+queries_per_type: 20
+retrievers: [bm25, temporal, graphrag]
+conditions: [S2_append_open, S2_append_gated, S2_rewrite_open, S2_rewrite_gated, S2_routine_none, S2_routine_frozen, S2_routine_cumulative]
+world_defaults: {minutes: 720, misdetect_rate: 0.06, inference_rate: 0.04, low_conf_frac: 0.2, routines: true}
+worlds:
+  - {seed: 0}
+  - {seed: 1}
+  - {seed: 2}
