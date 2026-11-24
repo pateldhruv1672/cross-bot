@@ -25,7 +25,7 @@ def cmd(outdir, steps, save_freq):
     return [PY, os.path.join(D, "train_act_delta.py"), "--crossbot.delta_stats=" + STATS, "--policy.type=act",
             "--dataset.episodes=[" + ",".join(map(str, EPS)) + "]", "--output_dir=" + outdir, f"--steps={steps}", "--batch_size=8",
             f"--save_freq={save_freq}", "--num_workers=4", "--policy.push_to_hub=false", "--policy.device=cuda", "--dataset.root=" + ROOT,
-            "--dataset.repo_id=dhruv1672/crossbot-serve100-rgb-train", "--trackio.enable=false", "--seed=0", "--log_freq=50"]
+            "--dataset.repo_id=dhruv1672/crossbot-serve100-rgb-train", "--trackio.enable=false", "--seed=0", "--log_freq=" + ("1" if steps <= 10 else "50")]
 def busy():
     q = json.load(open(os.path.join(H, "status.json"), encoding="utf-8")) if os.path.exists(os.path.join(H, "status.json")) else {}
     s4 = q.get("act_s4", {}).get("state"); fin = "_queue" in q and q["_queue"].get("finished", "") >= q.get("act_s4", {}).get("started", "~")
@@ -91,7 +91,7 @@ while True:
     if not b: break
     time.sleep(120)
 st["_waiter"]["state"] = "released"; st["_waiter"]["released"] = now(); save()
-smoke_out = os.path.join(OUT, JOB + "_smoke"); smoke_log = os.path.join(OUT, JOB + "_smoke.log")
+smoke_out = os.path.join(OUT, JOB + "_smoke2"); smoke_log = os.path.join(OUT, JOB + "_smoke2.log")
 ok = run(smoke_out, smoke_log, 2, 2, "smoke")
 if ok:
     txt = open(smoke_log, encoding="utf-8", errors="replace").read(); l1 = [float(x) for x in re.findall(r"l1_loss:([0-9.]+)", txt)]
