@@ -36,6 +36,9 @@ def _harness(tmp_path, env, succeeds_a, succeeds_b, evolution=None):
 def test_episode_success_with_bridges_and_memory_update(tmp_path):
     env = FakeEnv(["reach", "press"])
     h = _harness(tmp_path, env, {"reach", "press"}, set())
+    # routing must prefer a: without stats the choice hinged on a 0.003 score margin (state-compatibility of the fake
+    # banks), which flips between numpy 2.2 and 2.4 (b chosen first, two failures, reroute -> 4 stages)
+    h.cards["a"].data["execution_stats"] = {"reach": {"attempts": 10, "successes": 9}, "press": {"attempts": 10, "successes": 9}}
     n0 = len(h.banks["a"]) + len(h.banks["b"])
     r = h.run_episode({"id": "e1", "task": "t"})
     assert r["success"] and r["progress_score"] == 1.0 and r["n_stages"] == 2
