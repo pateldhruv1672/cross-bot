@@ -15,6 +15,7 @@ def main():
     ap.add_argument("--imagination", type=int, default=3); ap.add_argument("--run-dir", required=True); ap.add_argument("--no-critic", action="store_true")
     ap.add_argument("--enable", default="", help="extra components to enable, comma list (e.g. act.s1)")
     ap.add_argument("--force", default="", help="stage=component, comma list (e.g. S1=act.s1)")
+    ap.add_argument("--stop-after", default="", help="stage-isolated: end the episode after this stage (e.g. S1)")
     ap.add_argument("--policy-port", type=int, default=0); ap.add_argument("--authkey-file", default="~/Dhruv/sim-eval/policy_server.key")
     a = ap.parse_args(); man = json.loads((ROOT / "docs/eval/northstar/heldout_manifest.json").read_text())
     scenes = [int(s) for s in a.scenes.split(",")]
@@ -36,7 +37,7 @@ def main():
     servers = {c: {"port": a.policy_port, "authkey_file": a.authkey_file} for c in enabled if not c.startswith("expert.")}
     cfg = {"mode": a.mode, "out_dir": str(rd.resolve()), "scenes": scenes, "scene_group": grp[scenes[0]],
            "scene_groups": {str(i): grp[tables[i]["index"]] for i in real_idx}, "cards": "tools/eval/northstar/cards.json",
-           "enabled_components": enabled, "force": force, "policy_servers": servers, "recovery": a.mode not in ("C1", "C2", "C3"),
+           "enabled_components": enabled, "force": force, "policy_servers": servers, "recovery": a.mode not in ("C1", "C2", "C3"), "stop_after": a.stop_after or None,
            "lookahead": {"handover_offsets_m": offs, "critic": not a.no_critic, "max_wait_sim_s": 300}}
     (rd / "harness.json").write_text(json.dumps(cfg, indent=1)); print(rd / "plan.json", grp, len(tables))
 

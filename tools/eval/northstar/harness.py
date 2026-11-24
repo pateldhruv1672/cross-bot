@@ -265,6 +265,8 @@ class HarnessRun:
                         self.log("recovery", table=c.i, stage=stage, action="none: cup still held", skipped=True)
                 if not r["ok"]:
                     return self._done(c.i, False, f"{stage}: {r.get('failure') or 'completion rule not met'}", stages, attempts, t_ep, look_wall, look_wait_ticks)
+                if self.cfg.get("stop_after") == stage:        # stage-isolated evaluation ends after the evaluated stage
+                    return self._done(c.i, True, None, stages, attempts, t_ep, look_wall, look_wait_ticks)
             return self._done(c.i, True, None, stages, attempts, t_ep, look_wall, look_wait_ticks)
         except Exception as e:
             self.log("harness_error", table=c.i, error=repr(e), trace=traceback.format_exc()[-1500:])
