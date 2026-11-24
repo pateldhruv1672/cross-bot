@@ -139,8 +139,13 @@ def ingest_frame_result(graph, frame: RGBDFrame, result: Dict[str, Any], associa
             seen.append(eid)
     if state is not None:
         out["merges"] = forward_merges(graph, associator, state, ts)
+        if any(ev.get("kind") in ("contained", "released") for ev in associator.events[state.get("cont_idx", 0):]) or state.get("pending_containment"):
+            out["containment"] = forward_containment(graph, associator, state, ts, robot=frame.robot_id)
+        else:
+            state["cont_idx"] = len(associator.events)
     if send_view and frame.depth_m is not None:
-        occl = [v["entity_id"] for v in result.get("visibility", []) if v.get("visibility") == "occluded"]
+        # contained entities (S6 containment) are hidden by their container: not evidence of absence
+        occl = [v["entity_id"] for v in result.get("visibility", []) if v.get("visibility") in ("occluded", "contained")]
         seen += [v["entity_id"] for v in result.get("visibility", []) if v.get("visibility") == "explained_by_detection"]
         resolved = [associator.resolve(x) for x in seen]
         out["view"] = graph.ingest_view(view_of(frame, [x for x in resolved if x], [associator.resolve(x) or x for x in occl], ts), transform=tf)
@@ -168,4 +173,35 @@ def forward_merges(graph, associator, state: Dict[str, Any], stamp: float) -> Li
                                  evidence=[f"perception merge d2={ev.get('d2')} appearance={ev.get('appearance')}"])
         sent.append(f"{bb}->{a}" + ("" if r.get("merged", True) else " (already same)"))
     state["pending_merges"] = still
+    return sent
+
+
+def forward_containment(graph, associator, state: Dict[str, Any], stamp: float, robot: str = "perception") -> List[str]:
+    """Forward S6 containment edges (associator events 'contained' / 'released', only produced with
+    AssociationConfig.containment=True) to memory as the functional relational fact `inside` (entity inside/under its
+    container), and close it on release. An edge naming an entity memory has not seen yet stays pending."""
+    sent = []
+    evs = associator.events
+    pending = state.setdefault("pending_containment", [])
+    for ev in evs[state.get("cont_idx", 0):]:
+        if ev.get("kind") in ("contained", "released"):
+            pending.append(ev)
+    state["cont_idx"] = len(evs)
+    ents = getattr(graph, "entities", {})
+    still = []
+    for ev in pending:
+        child, cont = associator.resolve(ev["entity_id"]) or ev["entity_id"], associator.resolve(ev["container"]) or ev["container"]
+        if child not in ents or cont not in ents:
+            still.append(ev); continue
+        if ev["kind"] == "contained":
+            f = graph.assert_fact(child, "inside", cont, stamp, observer=robot, source="perception", confidence=0.7,
+                                  evidence=[f"perception containment: {ev.get('evidence', '')}"],
+                                  capability_context={"inferred": True, "planar_dist_m": ev.get("planar_dist_m")})
+            sent.append(f"{child} inside {cont} ({f.id})")
+        else:
+            cur = graph.current(child, "inside")
+            if cur is not None and cur.valid_to is None:
+                graph.retract(cur.id, stamp)
+                sent.append(f"{child} released from {cont}")
+    state["pending_containment"] = still
     return sent

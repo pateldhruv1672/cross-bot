@@ -1,0 +1,624 @@
+{
+ "schema": "crossbot-e3/recorded-v1",
+ "split": "heldout",
+ "plan": "configs/experiments/e3_recorded_episodes.json",
+ "plan_sha256": "7a641baf93316b1b6d7ec6c36accfbbf6c3391dc6fbb67dbbb8bc56a8a43e44d",
+ "evidence_class": "recorded sim data (Isaac Sim, SAM 3 image model, privileged GT for scoring only)",
+ "summary": {
+  "all|stateless": {
+   "episodes": 15,
+   "idsw_total": 12,
+   "idsw_per_episode": 0.8,
+   "episodes_with_idsw": 6,
+   "matches": 298,
+   "fn": 411,
+   "fp": 103,
+   "gt_instances": 709,
+   "final_memory_success": 0.3333333333333333,
+   "mota": 0.2581100141043724,
+   "pos_err_xy_m": {
+    "n": 298,
+    "median": 0.011914325124640253,
+    "p90": 0.028641488619539447
+   },
+   "pos_err_xy_m_by_state": {
+    "visible": {
+     "n": 277,
+     "median": 0.010139123952911394,
+     "p90": 0.024444297686179825
+    },
+    "occluded": {
+     "n": 21,
+     "median": 0.028641488619539447,
+     "p90": 0.033775015183428424
+    }
+   },
+   "pra": {
+    "n": 655,
+    "acc": 0.3648854961832061
+   },
+   "pra_by_state": {
+    "visible": {
+     "n": 444,
+     "acc": 0.5247747747747747
+    },
+    "occluded": {
+     "n": 211,
+     "acc": 0.02843601895734597
+    },
+    "not_visible_displaced": {
+     "n": 66,
+     "acc": 0.09090909090909091
+    },
+    "not_visible_in_place": {
+     "n": 145,
+     "acc": 0.0
+    }
+   },
+   "assoc_ms_per_step_mean": 0.143879326859556
+  },
+  "all|persistent": {
+   "episodes": 15,
+   "idsw_total": 14,
+   "idsw_per_episode": 0.9333333333333333,
+   "episodes_with_idsw": 9,
+   "matches": 607,
+   "fn": 102,
+   "fp": 608,
+   "gt_instances": 709,
+   "final_memory_success": 0.2,
+   "mota": -0.021156558533145242,
+   "pos_err_xy_m": {
+    "n": 607,
+    "median": 0.013611006874492673,
+    "p90": 0.03713392485633408
+   },
+   "pos_err_xy_m_by_state": {
+    "visible": {
+     "n": 420,
+     "median": 0.013461260464381702,
+     "p90": 0.03016451822731124
+    },
+    "occluded": {
+     "n": 187,
+     "median": 0.015785576621472508,
+     "p90": 0.0544306913748424
+    }
+   },
+   "pra": {
+    "n": 655,
+    "acc": 0.7358778625954199
+   },
+   "pra_by_state": {
+    "visible": {
+     "n": 444,
+     "acc": 0.7905405405405406
+    },
+    "occluded": {
+     "n": 211,
+     "acc": 0.6208530805687204
+    },
+    "not_visible_displaced": {
+     "n": 66,
+     "acc": 0.21212121212121213
+    },
+    "not_visible_in_place": {
+     "n": 145,
+     "acc": 0.8068965517241379
+    }
+   },
+   "assoc_ms_per_step_mean": 0.33614745845614247
+  },
+  "all|persistent+containment": {
+   "episodes": 15,
+   "idsw_total": 14,
+   "idsw_per_episode": 0.9333333333333333,
+   "episodes_with_idsw": 9,
+   "matches": 607,
+   "fn": 102,
+   "fp": 608,
+   "gt_instances": 709,
+   "final_memory_success": 0.2,
+   "mota": -0.021156558533145242,
+   "pos_err_xy_m": {
+    "n": 607,
+    "median": 0.013611006874492673,
+    "p90": 0.03713392485633408
+   },
+   "pos_err_xy_m_by_state": {
+    "visible": {
+     "n": 420,
+     "median": 0.013461260464381702,
+     "p90": 0.03016451822731124
+    },
+    "occluded": {
+     "n": 187,
+     "median": 0.015785576621472508,
+     "p90": 0.0544306913748424
+    }
+   },
+   "pra": {
+    "n": 655,
+    "acc": 0.7358778625954199
+   },
+   "pra_by_state": {
+    "visible": {
+     "n": 444,
+     "acc": 0.7905405405405406
+    },
+    "occluded": {
+     "n": 211,
+     "acc": 0.6208530805687204
+    },
+    "not_visible_displaced": {
+     "n": 66,
+     "acc": 0.21212121212121213
+    },
+    "not_visible_in_place": {
+     "n": 145,
+     "acc": 0.8068965517241379
+    }
+   },
+   "assoc_ms_per_step_mean": 0.33840107296974326
+  },
+  "all|persistent+motion": {
+   "episodes": 15,
+   "idsw_total": 3,
+   "idsw_per_episode": 0.2,
+   "episodes_with_idsw": 3,
+   "matches": 614,
+   "fn": 95,
+   "fp": 482,
+   "gt_instances": 709,
+   "final_memory_success": 0.4,
+   "mota": 0.18194640338504942,
+   "pos_err_xy_m": {
+    "n": 614,
+    "median": 0.015105807017348127,
+    "p90": 0.029828144105845604
+   },
+   "pos_err_xy_m_by_state": {
+    "visible": {
+     "n": 427,
+     "median": 0.009605828434123475,
+     "p90": 0.026153001660130504
+    },
+    "occluded": {
+     "n": 187,
+     "median": 0.02298086996233342,
+     "p90": 0.05491868901903979
+    }
+   },
+   "pra": {
+    "n": 655,
+    "acc": 0.8213740458015267
+   },
+   "pra_by_state": {
+    "visible": {
+     "n": 444,
+     "acc": 0.8828828828828829
+    },
+    "occluded": {
+     "n": 211,
+     "acc": 0.6919431279620853
+    },
+    "not_visible_displaced": {
+     "n": 66,
+     "acc": 0.22727272727272727
+    },
+    "not_visible_in_place": {
+     "n": 145,
+     "acc": 0.903448275862069
+    }
+   },
+   "assoc_ms_per_step_mean": 0.2994031961959817
+  },
+  "all|persistent+containment+motion": {
+   "episodes": 15,
+   "idsw_total": 3,
+   "idsw_per_episode": 0.2,
+   "episodes_with_idsw": 3,
+   "matches": 614,
+   "fn": 95,
+   "fp": 482,
+   "gt_instances": 709,
+   "final_memory_success": 0.4666666666666667,
+   "mota": 0.18194640338504942,
+   "pos_err_xy_m": {
+    "n": 614,
+    "median": 0.014993878338875256,
+    "p90": 0.02915603966396468
+   },
+   "pos_err_xy_m_by_state": {
+    "visible": {
+     "n": 427,
+     "median": 0.009605828434123475,
+     "p90": 0.026153001660130504
+    },
+    "occluded": {
+     "n": 187,
+     "median": 0.02211252609279514,
+     "p90": 0.03699358767853766
+    }
+   },
+   "pra": {
+    "n": 655,
+    "acc": 0.8351145038167939
+   },
+   "pra_by_state": {
+    "visible": {
+     "n": 444,
+     "acc": 0.8828828828828829
+    },
+    "occluded": {
+     "n": 211,
+     "acc": 0.7345971563981043
+    },
+    "not_visible_displaced": {
+     "n": 66,
+     "acc": 0.36363636363636365
+    },
+    "not_visible_in_place": {
+     "n": 145,
+     "acc": 0.903448275862069
+    }
+   },
+   "assoc_ms_per_step_mean": 0.32544717467202233
+  },
+  "wrist_only|stateless": {
+   "episodes": 15,
+   "idsw_total": 3,
+   "idsw_per_episode": 0.2,
+   "episodes_with_idsw": 3,
+   "matches": 151,
+   "fn": 537,
+   "fp": 43,
+   "gt_instances": 688,
+   "final_memory_success": 0.13333333333333333,
+   "mota": 0.1526162790697675,
+   "pos_err_xy_m": {
+    "n": 151,
+    "median": 0.020750680324419287,
+    "p90": 0.031282174122751874
+   },
+   "pos_err_xy_m_by_state": {
+    "visible": {
+     "n": 97,
+     "median": 0.015631561619106702,
+     "p90": 0.029480557358391404
+    },
+    "occluded": {
+     "n": 39,
+     "median": 0.020267506297270792,
+     "p90": 0.02871547541966294
+    },
+    "out_of_view": {
+     "n": 15,
+     "median": 0.031145811024083675,
+     "p90": 0.03503266002477068
+    }
+   },
+   "pra": {
+    "n": 642,
+    "acc": 0.22741433021806853
+   },
+   "pra_by_state": {
+    "visible": {
+     "n": 160,
+     "acc": 0.5875
+    },
+    "occluded": {
+     "n": 98,
+     "acc": 0.37755102040816324
+    },
+    "out_of_view": {
+     "n": 384,
+     "acc": 0.0390625
+    },
+    "not_visible_displaced": {
+     "n": 147,
+     "acc": 0.04081632653061224
+    },
+    "not_visible_in_place": {
+     "n": 335,
+     "acc": 0.1373134328358209
+    }
+   },
+   "assoc_ms_per_step_mean": 0.05525014984539204
+  },
+  "wrist_only|persistent": {
+   "episodes": 15,
+   "idsw_total": 7,
+   "idsw_per_episode": 0.4666666666666667,
+   "episodes_with_idsw": 6,
+   "matches": 563,
+   "fn": 125,
+   "fp": 450,
+   "gt_instances": 688,
+   "final_memory_success": 0.13333333333333333,
+   "mota": 0.15406976744186052,
+   "pos_err_xy_m": {
+    "n": 563,
+    "median": 0.02046183959810601,
+    "p90": 0.04182105806413917
+   },
+   "pos_err_xy_m_by_state": {
+    "visible": {
+     "n": 160,
+     "median": 0.017098378106478115,
+     "p90": 0.030994198590184274
+    },
+    "occluded": {
+     "n": 97,
+     "median": 0.022576579930167727,
+     "p90": 0.07420646557626244
+    },
+    "out_of_view": {
+     "n": 306,
+     "median": 0.02046123757087883,
+     "p90": 0.05154800617889403
+    }
+   },
+   "pra": {
+    "n": 642,
+    "acc": 0.7570093457943925
+   },
+   "pra_by_state": {
+    "visible": {
+     "n": 160,
+     "acc": 0.94375
+    },
+    "occluded": {
+     "n": 98,
+     "acc": 0.7653061224489796
+    },
+    "out_of_view": {
+     "n": 384,
+     "acc": 0.6770833333333334
+    },
+    "not_visible_displaced": {
+     "n": 147,
+     "acc": 0.10204081632653061
+    },
+    "not_visible_in_place": {
+     "n": 335,
+     "acc": 0.9552238805970149
+    }
+   },
+   "assoc_ms_per_step_mean": 0.15119206565678295
+  },
+  "wrist_only|persistent+containment": {
+   "episodes": 15,
+   "idsw_total": 7,
+   "idsw_per_episode": 0.4666666666666667,
+   "episodes_with_idsw": 6,
+   "matches": 563,
+   "fn": 125,
+   "fp": 450,
+   "gt_instances": 688,
+   "final_memory_success": 0.13333333333333333,
+   "mota": 0.15406976744186052,
+   "pos_err_xy_m": {
+    "n": 563,
+    "median": 0.02046183959810601,
+    "p90": 0.04182105806413917
+   },
+   "pos_err_xy_m_by_state": {
+    "visible": {
+     "n": 160,
+     "median": 0.017098378106478115,
+     "p90": 0.030994198590184274
+    },
+    "occluded": {
+     "n": 97,
+     "median": 0.022576579930167727,
+     "p90": 0.07420646557626244
+    },
+    "out_of_view": {
+     "n": 306,
+     "median": 0.02046123757087883,
+     "p90": 0.05154800617889403
+    }
+   },
+   "pra": {
+    "n": 642,
+    "acc": 0.7570093457943925
+   },
+   "pra_by_state": {
+    "visible": {
+     "n": 160,
+     "acc": 0.94375
+    },
+    "occluded": {
+     "n": 98,
+     "acc": 0.7653061224489796
+    },
+    "out_of_view": {
+     "n": 384,
+     "acc": 0.6770833333333334
+    },
+    "not_visible_displaced": {
+     "n": 147,
+     "acc": 0.10204081632653061
+    },
+    "not_visible_in_place": {
+     "n": 335,
+     "acc": 0.9552238805970149
+    }
+   },
+   "assoc_ms_per_step_mean": 0.16029061834114758
+  },
+  "wrist_only|persistent+motion": {
+   "episodes": 15,
+   "idsw_total": 2,
+   "idsw_per_episode": 0.13333333333333333,
+   "episodes_with_idsw": 2,
+   "matches": 564,
+   "fn": 124,
+   "fp": 403,
+   "gt_instances": 688,
+   "final_memory_success": 0.26666666666666666,
+   "mota": 0.23110465116279066,
+   "pos_err_xy_m": {
+    "n": 564,
+    "median": 0.024681059855886884,
+    "p90": 0.03405811010453956
+   },
+   "pos_err_xy_m_by_state": {
+    "visible": {
+     "n": 160,
+     "median": 0.015631561619106702,
+     "p90": 0.02922501289767781
+    },
+    "occluded": {
+     "n": 98,
+     "median": 0.024681059855886884,
+     "p90": 0.02886842831731265
+    },
+    "out_of_view": {
+     "n": 306,
+     "median": 0.02546238094904251,
+     "p90": 0.05312640717315499
+    }
+   },
+   "pra": {
+    "n": 642,
+    "acc": 0.7897196261682243
+   },
+   "pra_by_state": {
+    "visible": {
+     "n": 160,
+     "acc": 0.99375
+    },
+    "occluded": {
+     "n": 98,
+     "acc": 0.8979591836734694
+    },
+    "out_of_view": {
+     "n": 384,
+     "acc": 0.6770833333333334
+    },
+    "not_visible_displaced": {
+     "n": 147,
+     "acc": 0.10204081632653061
+    },
+    "not_visible_in_place": {
+     "n": 335,
+     "acc": 0.9940298507462687
+    }
+   },
+   "assoc_ms_per_step_mean": 0.1570355601034897
+  },
+  "wrist_only|persistent+containment+motion": {
+   "episodes": 15,
+   "idsw_total": 2,
+   "idsw_per_episode": 0.13333333333333333,
+   "episodes_with_idsw": 2,
+   "matches": 564,
+   "fn": 124,
+   "fp": 403,
+   "gt_instances": 688,
+   "final_memory_success": 0.26666666666666666,
+   "mota": 0.23110465116279066,
+   "pos_err_xy_m": {
+    "n": 564,
+    "median": 0.024681059855886884,
+    "p90": 0.03405811010453956
+   },
+   "pos_err_xy_m_by_state": {
+    "visible": {
+     "n": 160,
+     "median": 0.015631561619106702,
+     "p90": 0.02922501289767781
+    },
+    "occluded": {
+     "n": 98,
+     "median": 0.024681059855886884,
+     "p90": 0.02886842831731265
+    },
+    "out_of_view": {
+     "n": 306,
+     "median": 0.02546238094904251,
+     "p90": 0.05312640717315499
+    }
+   },
+   "pra": {
+    "n": 642,
+    "acc": 0.7897196261682243
+   },
+   "pra_by_state": {
+    "visible": {
+     "n": 160,
+     "acc": 0.99375
+    },
+    "occluded": {
+     "n": 98,
+     "acc": 0.8979591836734694
+    },
+    "out_of_view": {
+     "n": 384,
+     "acc": 0.6770833333333334
+    },
+    "not_visible_displaced": {
+     "n": 147,
+     "acc": 0.10204081632653061
+    },
+    "not_visible_in_place": {
+     "n": 335,
+     "acc": 0.9940298507462687
+    }
+   },
+   "assoc_ms_per_step_mean": 0.15049417405129034
+  }
+ },
+ "tests": {
+  "all R1 PRA non-visible: persistent - stateless": {
+   "n": 10,
+   "mean_diff": 0.6422845839492217,
+   "ci95": [
+    0.4116769302669333,
+    0.8495699613077123
+   ]
+  },
+  "all R2 IDSW per episode: stateless - persistent": {
+   "n": 15,
+   "mean_diff": -0.13333333333333333,
+   "ci95": [
+    -0.8666666666666667,
+    0.6666666666666666
+   ]
+  },
+  "all RD2 IDSW per episode: (persistent+motion) - persistent": {
+   "n": 15,
+   "mean_diff": -0.7333333333333333,
+   "ci95": [
+    -1.2016666666666664,
+    -0.26666666666666666
+   ]
+  },
+  "wrist_only R1 PRA non-visible: persistent - stateless": {
+   "n": 14,
+   "mean_diff": 0.6131349924774617,
+   "ci95": [
+    0.437639481756911,
+    0.7792121332853755
+   ]
+  },
+  "wrist_only R2 IDSW per episode: stateless - persistent": {
+   "n": 15,
+   "mean_diff": -0.26666666666666666,
+   "ci95": [
+    -0.6,
+    0.06666666666666667
+   ]
+  },
+  "wrist_only RD2 IDSW per episode: (persistent+motion) - persistent": {
+   "n": 15,
+   "mean_diff": -0.3333333333333333,
+   "ci95": [
+    -0.6666666666666666,
+    -0.06666666666666667
+   ]
+  }
+ }
+}
