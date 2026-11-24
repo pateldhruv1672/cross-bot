@@ -1,0 +1,19 @@
+{
+ "batch": 0,
+ "note": "wand1: ONE table, table -> machine (cup placed under the outlet), original machine pose, empty cup, flat_v2 tray; planner steam-wand model wand_split_v1 (arm + tube instead of one AABB); grasp knob = fingers settle before the lift and stay force-limited; diagnostic, excluded from training",
+ "tables": [
+  {
+   "label": "W1 L0 place under outlet, wand_split_v1 + force-limited hold",
+   "fix": {
+    "grip_until_settled": true,
+    "grip_hold_margin": 0.1
+   },
+   "layout": "L0",
+   "task": "cup_place",
+   "variant": "table_to_spout",
+   "index": 0,
+   "fill": "empty",
+   "scale": 1.0
+  }
+ ]
+}

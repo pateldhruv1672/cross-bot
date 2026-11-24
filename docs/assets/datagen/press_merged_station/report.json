@@ -1,0 +1,928 @@
+[
+ {
+  "episode": "press_button__hot_water_steam__0000__a0",
+  "schema": "crossbot-episode/v1",
+  "task": "press_button",
+  "variant": "hot_water_steam",
+  "index": 0,
+  "attempt": 0,
+  "steps": 84,
+  "frames_on_disk": 84,
+  "bytes": 139669584,
+  "outcome": "success",
+  "success": true,
+  "failure_mode": null,
+  "validate_episode": {
+   "ok": true,
+   "version": "v1",
+   "steps": 84,
+   "cameras": [
+    "left_wrist",
+    "right_wrist",
+    "bird_eye"
+   ],
+   "errors": [],
+   "warnings": []
+  },
+  "phases": [
+   {
+    "phase": "close_fingers",
+    "first_step": 0,
+    "t_sim": 0.26666666666666666
+   },
+   {
+    "phase": "approach",
+    "first_step": 18,
+    "t_sim": 1.4666666666666666
+   },
+   {
+    "phase": "press",
+    "first_step": 57,
+    "t_sim": 4.066666666666666
+   },
+   {
+    "phase": "release",
+    "first_step": 69,
+    "t_sim": 4.866666666666666
+   },
+   {
+    "phase": "settle",
+    "first_step": 76,
+    "t_sim": 5.333333333333333
+   }
+  ],
+  "buttons": {
+   "power": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "one_cup": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "two_cups": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "hot_water_steam": {
+    "max_mm": 4.01,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "rinse": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "ground_coffee": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   }
+  },
+  "target_source": "privileged",
+  "expert_type": "curobo_scripted",
+  "station": {
+   "setup_file": "C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\setup.json",
+   "setup_sha256": "5e38f19aa0d6e7c7",
+   "base_separation_m": 0.9,
+   "overrides": {}
+  },
+  "object": {
+   "start_pos": [
+    -0.0313,
+    -0.2862,
+    0.9
+   ],
+   "end_pos": [
+    -0.0313,
+    -0.2862,
+    0.9
+   ],
+   "max_tilt_deg": 0.0,
+   "end_tilt_deg": 0.0
+  },
+  "collector_result": {
+   "ok": true,
+   "failure": null,
+   "check": {
+    "ok": true,
+    "target_max_travel_mm": 4.01,
+    "wrong_buttons": {},
+    "final_state": {
+     "power": true,
+     "brewing": null,
+     "hot_water": true,
+     "rinsing": false,
+     "ground_coffee": false
+    },
+    "reason": null
+   },
+   "arm": "left",
+   "press_axis": "horizontal",
+   "press_diag": {
+    "tcp_minus_push_mm": [
+     4.3,
+     -2.9,
+     -5.4
+    ],
+    "axial_short_mm": 4.3,
+    "travel_at_hold_mm": 4.01,
+    "line_hits": [
+     {
+      "off_mm": [
+       0,
+       0
+      ],
+      "hit": true,
+      "collider": "/World/Magnifica/asset/btn_hot_water_steam/cap",
+      "behind_cap_surface_mm": -0.1
+     },
+     {
+      "off_mm": [
+       0,
+       5.0
+      ],
+      "hit": true,
+      "collider": "/World/Magnifica/asset/btn_hot_water_steam/cap",
+      "behind_cap_surface_mm": -0.1
+     },
+     {
+      "off_mm": [
+       0,
+       -5.0
+      ],
+      "hit": true,
+      "collider": "/World/Magnifica/asset/btn_hot_water_steam/cap",
+      "behind_cap_surface_mm": -0.1
+     },
+     {
+      "off_mm": [
+       5.0,
+       0
+      ],
+      "hit": true,
+      "collider": "/World/Magnifica/asset/btn_hot_water_steam/cap",
+      "behind_cap_surface_mm": -0.1
+     },
+     {
+      "off_mm": [
+       -5.0,
+       0
+      ],
+      "hit": true,
+      "collider": "/World/Magnifica/asset/btn_hot_water_steam/cap",
+      "behind_cap_surface_mm": -0.1
+     }
+    ]
+   },
+   "episode": "press_button__hot_water_steam__0000__a0",
+   "attempt": 0,
+   "sim_s": 5.8,
+   "wall_s": 30.1,
+   "frames": 87,
+   "recorded": true
+  }
+ },
+ {
+  "episode": "press_button__one_cup__0000__a0",
+  "schema": "crossbot-episode/v1",
+  "task": "press_button",
+  "variant": "one_cup",
+  "index": 0,
+  "attempt": 0,
+  "steps": 81,
+  "frames_on_disk": 81,
+  "bytes": 138854741,
+  "outcome": "success",
+  "success": true,
+  "failure_mode": null,
+  "validate_episode": {
+   "ok": true,
+   "version": "v1",
+   "steps": 81,
+   "cameras": [
+    "left_wrist",
+    "right_wrist",
+    "bird_eye"
+   ],
+   "errors": [],
+   "warnings": []
+  },
+  "phases": [
+   {
+    "phase": "close_fingers",
+    "first_step": 0,
+    "t_sim": 0.26666666666666666
+   },
+   {
+    "phase": "approach",
+    "first_step": 18,
+    "t_sim": 1.4666666666666666
+   },
+   {
+    "phase": "press",
+    "first_step": 56,
+    "t_sim": 4.0
+   },
+   {
+    "phase": "release",
+    "first_step": 67,
+    "t_sim": 4.733333333333333
+   },
+   {
+    "phase": "settle",
+    "first_step": 74,
+    "t_sim": 5.2
+   }
+  ],
+  "buttons": {
+   "power": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "one_cup": {
+    "max_mm": 4.01,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "two_cups": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "hot_water_steam": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "rinse": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "ground_coffee": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   }
+  },
+  "target_source": "privileged",
+  "expert_type": "curobo_scripted",
+  "station": {
+   "setup_file": "C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\setup.json",
+   "setup_sha256": "5e38f19aa0d6e7c7",
+   "base_separation_m": 0.9,
+   "overrides": {}
+  },
+  "object": {
+   "start_pos": [
+    -0.6291,
+    -0.0621,
+    0.9465
+   ],
+   "end_pos": [
+    -0.6291,
+    -0.0621,
+    0.9465
+   ],
+   "max_tilt_deg": 4.21,
+   "end_tilt_deg": 4.21
+  },
+  "collector_result": {
+   "ok": true,
+   "failure": null,
+   "check": {
+    "ok": true,
+    "target_max_travel_mm": 4.01,
+    "wrong_buttons": {},
+    "final_state": {
+     "power": true,
+     "brewing": "one_cup",
+     "hot_water": false,
+     "rinsing": false,
+     "ground_coffee": false
+    },
+    "reason": null
+   },
+   "arm": "left",
+   "press_axis": "horizontal",
+   "press_diag": {
+    "tcp_minus_push_mm": [
+     4.2,
+     -2.3,
+     -5.3
+    ],
+    "axial_short_mm": 4.2,
+    "travel_at_hold_mm": 4.01,
+    "line_hits": [
+     {
+      "off_mm": [
+       0,
+       0
+      ],
+      "hit": true,
+      "collider": "/World/Magnifica/asset/btn_one_cup/cap",
+      "behind_cap_surface_mm": -0.1
+     },
+     {
+      "off_mm": [
+       0,
+       5.0
+      ],
+      "hit": true,
+      "collider": "/World/Magnifica/asset/btn_one_cup/cap",
+      "behind_cap_surface_mm": -0.1
+     },
+     {
+      "off_mm": [
+       0,
+       -5.0
+      ],
+      "hit": true,
+      "collider": "/World/Magnifica/asset/btn_one_cup/cap",
+      "behind_cap_surface_mm": -0.1
+     },
+     {
+      "off_mm": [
+       5.0,
+       0
+      ],
+      "hit": true,
+      "collider": "/World/Magnifica/asset/btn_one_cup/cap",
+      "behind_cap_surface_mm": -0.1
+     },
+     {
+      "off_mm": [
+       -5.0,
+       0
+      ],
+      "hit": true,
+      "collider": "/World/Magnifica/asset/btn_one_cup/cap",
+      "behind_cap_surface_mm": -0.1
+     }
+    ]
+   },
+   "episode": "press_button__one_cup__0000__a0",
+   "attempt": 0,
+   "sim_s": 5.65,
+   "wall_s": 29.8,
+   "frames": 84,
+   "recorded": true
+  }
+ },
+ {
+  "episode": "press_button__power__0000__a0",
+  "schema": "crossbot-episode/v1",
+  "task": "press_button",
+  "variant": "power",
+  "index": 0,
+  "attempt": 0,
+  "steps": 81,
+  "frames_on_disk": 81,
+  "bytes": 136863001,
+  "outcome": "success",
+  "success": true,
+  "failure_mode": null,
+  "validate_episode": {
+   "ok": true,
+   "version": "v1",
+   "steps": 81,
+   "cameras": [
+    "left_wrist",
+    "right_wrist",
+    "bird_eye"
+   ],
+   "errors": [],
+   "warnings": []
+  },
+  "phases": [
+   {
+    "phase": "close_fingers",
+    "first_step": 0,
+    "t_sim": 0.26666666666666666
+   },
+   {
+    "phase": "approach",
+    "first_step": 18,
+    "t_sim": 1.4666666666666666
+   },
+   {
+    "phase": "press",
+    "first_step": 56,
+    "t_sim": 4.0
+   },
+   {
+    "phase": "release",
+    "first_step": 67,
+    "t_sim": 4.733333333333333
+   },
+   {
+    "phase": "settle",
+    "first_step": 73,
+    "t_sim": 5.133333333333334
+   }
+  ],
+  "buttons": {
+   "power": {
+    "max_mm": 4.01,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "one_cup": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "two_cups": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "hot_water_steam": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "rinse": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "ground_coffee": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   }
+  },
+  "target_source": "privileged",
+  "expert_type": "curobo_scripted",
+  "station": {
+   "setup_file": "C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\setup.json",
+   "setup_sha256": "5e38f19aa0d6e7c7",
+   "base_separation_m": 0.9,
+   "overrides": {}
+  },
+  "object": {
+   "start_pos": [
+    -0.0243,
+    0.0383,
+    0.9
+   ],
+   "end_pos": [
+    -0.0243,
+    0.0383,
+    0.9
+   ],
+   "max_tilt_deg": 0.0,
+   "end_tilt_deg": 0.0
+  },
+  "collector_result": {
+   "ok": true,
+   "failure": null,
+   "check": {
+    "ok": true,
+    "target_max_travel_mm": 4.01,
+    "wrong_buttons": {},
+    "final_state": {
+     "power": true,
+     "brewing": null,
+     "hot_water": false,
+     "rinsing": false,
+     "ground_coffee": false
+    },
+    "reason": null
+   },
+   "arm": "left",
+   "press_axis": "horizontal",
+   "press_diag": {
+    "tcp_minus_push_mm": [
+     4.2,
+     -2.2,
+     -5.7
+    ],
+    "axial_short_mm": 4.2,
+    "travel_at_hold_mm": 4.01,
+    "line_hits": [
+     {
+      "off_mm": [
+       0,
+       0
+      ],
+      "hit": true,
+      "collider": "/World/Magnifica/asset/btn_power/cap",
+      "behind_cap_surface_mm": -0.1
+     },
+     {
+      "off_mm": [
+       0,
+       5.0
+      ],
+      "hit": true,
+      "collider": "/World/Magnifica/asset/btn_power/cap",
+      "behind_cap_surface_mm": -0.1
+     },
+     {
+      "off_mm": [
+       0,
+       -5.0
+      ],
+      "hit": true,
+      "collider": "/World/Magnifica/asset/btn_power/cap",
+      "behind_cap_surface_mm": -0.1
+     },
+     {
+      "off_mm": [
+       5.0,
+       0
+      ],
+      "hit": true,
+      "collider": "/World/Magnifica/asset/btn_power/cap",
+      "behind_cap_surface_mm": -0.1
+     },
+     {
+      "off_mm": [
+       -5.0,
+       0
+      ],
+      "hit": true,
+      "collider": "/World/Magnifica/asset/btn_power/cap",
+      "behind_cap_surface_mm": -0.1
+     }
+    ]
+   },
+   "episode": "press_button__power__0000__a0",
+   "attempt": 0,
+   "sim_s": 5.6,
+   "wall_s": 28.8,
+   "frames": 84,
+   "recorded": true
+  }
+ },
+ {
+  "episode": "press_button__rinse__0000__a0",
+  "schema": "crossbot-episode/v1",
+  "task": "press_button",
+  "variant": "rinse",
+  "index": 0,
+  "attempt": 0,
+  "steps": 85,
+  "frames_on_disk": 85,
+  "bytes": 138905668,
+  "outcome": "success",
+  "success": true,
+  "failure_mode": null,
+  "validate_episode": {
+   "ok": true,
+   "version": "v1",
+   "steps": 85,
+   "cameras": [
+    "left_wrist",
+    "right_wrist",
+    "bird_eye"
+   ],
+   "errors": [],
+   "warnings": []
+  },
+  "phases": [
+   {
+    "phase": "close_fingers",
+    "first_step": 0,
+    "t_sim": 0.26666666666666666
+   },
+   {
+    "phase": "approach",
+    "first_step": 18,
+    "t_sim": 1.4666666666666666
+   },
+   {
+    "phase": "press",
+    "first_step": 57,
+    "t_sim": 4.066666666666666
+   },
+   {
+    "phase": "release",
+    "first_step": 70,
+    "t_sim": 4.933333333333334
+   },
+   {
+    "phase": "settle",
+    "first_step": 78,
+    "t_sim": 5.466666666666667
+   }
+  ],
+  "buttons": {
+   "power": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "one_cup": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "two_cups": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "hot_water_steam": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "rinse": {
+    "max_mm": 4.01,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "ground_coffee": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   }
+  },
+  "target_source": "privileged",
+  "expert_type": "curobo_scripted",
+  "station": {
+   "setup_file": "C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\setup.json",
+   "setup_sha256": "5e38f19aa0d6e7c7",
+   "base_separation_m": 0.9,
+   "overrides": {}
+  },
+  "collector_result": {
+   "ok": true,
+   "failure": null,
+   "check": {
+    "ok": true,
+    "target_max_travel_mm": 4.01,
+    "wrong_buttons": {},
+    "final_state": {
+     "power": true,
+     "brewing": null,
+     "hot_water": false,
+     "rinsing": true,
+     "ground_coffee": false
+    },
+    "reason": null
+   },
+   "arm": "left",
+   "press_axis": "horizontal",
+   "press_diag": {
+    "tcp_minus_push_mm": [
+     4.2,
+     -3.1,
+     -5.1
+    ],
+    "axial_short_mm": 4.2,
+    "travel_at_hold_mm": 4.01,
+    "line_hits": [
+     {
+      "off_mm": [
+       0,
+       0
+      ],
+      "hit": true,
+      "collider": "/World/Magnifica/asset/btn_rinse/cap",
+      "behind_cap_surface_mm": -0.1
+     },
+     {
+      "off_mm": [
+       0,
+       5.0
+      ],
+      "hit": true,
+      "collider": "/World/Magnifica/asset/btn_rinse/cap",
+      "behind_cap_surface_mm": -0.1
+     },
+     {
+      "off_mm": [
+       0,
+       -5.0
+      ],
+      "hit": true,
+      "collider": "/World/Magnifica/asset/btn_rinse/cap",
+      "behind_cap_surface_mm": -0.1
+     },
+     {
+      "off_mm": [
+       5.0,
+       0
+      ],
+      "hit": true,
+      "collider": "/World/Magnifica/asset/btn_rinse/cap",
+      "behind_cap_surface_mm": -0.1
+     },
+     {
+      "off_mm": [
+       -5.0,
+       0
+      ],
+      "hit": true,
+      "collider": "/World/Magnifica/asset/btn_rinse/cap",
+      "behind_cap_surface_mm": -0.1
+     }
+    ]
+   },
+   "episode": "press_button__rinse__0000__a0",
+   "attempt": 0,
+   "sim_s": 5.92,
+   "wall_s": 30.3,
+   "frames": 88,
+   "recorded": true
+  }
+ },
+ {
+  "episode": "press_button__two_cups__0000__a0",
+  "schema": "crossbot-episode/v1",
+  "task": "press_button",
+  "variant": "two_cups",
+  "index": 0,
+  "attempt": 0,
+  "steps": 82,
+  "frames_on_disk": 82,
+  "bytes": 145279990,
+  "outcome": "success",
+  "success": true,
+  "failure_mode": null,
+  "validate_episode": {
+   "ok": true,
+   "version": "v1",
+   "steps": 82,
+   "cameras": [
+    "left_wrist",
+    "right_wrist",
+    "bird_eye"
+   ],
+   "errors": [],
+   "warnings": []
+  },
+  "phases": [
+   {
+    "phase": "close_fingers",
+    "first_step": 0,
+    "t_sim": 0.26666666666666666
+   },
+   {
+    "phase": "approach",
+    "first_step": 18,
+    "t_sim": 1.4666666666666666
+   },
+   {
+    "phase": "press",
+    "first_step": 56,
+    "t_sim": 4.0
+   },
+   {
+    "phase": "release",
+    "first_step": 68,
+    "t_sim": 4.8
+   },
+   {
+    "phase": "settle",
+    "first_step": 75,
+    "t_sim": 5.266666666666667
+   }
+  ],
+  "buttons": {
+   "power": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "one_cup": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "two_cups": {
+    "max_mm": 4.01,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "hot_water_steam": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "rinse": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   },
+   "ground_coffee": {
+    "max_mm": 0.0,
+    "min_mm": 0.0,
+    "final_mm": 0.0
+   }
+  },
+  "target_source": "privileged",
+  "expert_type": "curobo_scripted",
+  "station": {
+   "setup_file": "C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\setup.json",
+   "setup_sha256": "5e38f19aa0d6e7c7",
+   "base_separation_m": 0.9,
+   "overrides": {}
+  },
+  "object": {
+   "start_pos": [
+    -0.6302,
+    -0.064,
+    0.9466
+   ],
+   "end_pos": [
+    -0.6302,
+    -0.064,
+    0.9466
+   ],
+   "max_tilt_deg": 4.21,
+   "end_tilt_deg": 4.21
+  },
+  "collector_result": {
+   "ok": true,
+   "failure": null,
+   "check": {
+    "ok": true,
+    "target_max_travel_mm": 4.01,
+    "wrong_buttons": {},
+    "final_state": {
+     "power": true,
+     "brewing": "two_cups",
+     "hot_water": false,
+     "rinsing": false,
+     "ground_coffee": false
+    },
+    "reason": null
+   },
+   "arm": "left",
+   "press_axis": "horizontal",
+   "press_diag": {
+    "tcp_minus_push_mm": [
+     4.3,
+     -2.7,
+     -5.4
+    ],
+    "axial_short_mm": 4.3,
+    "travel_at_hold_mm": 4.01,
+    "line_hits": [
+     {
+      "off_mm": [
+       0,
+       0
+      ],
+      "hit": true,
+      "collider": "/World/Magnifica/asset/btn_two_cups/cap",
+      "behind_cap_surface_mm": -0.1
+     },
+     {
+      "off_mm": [
+       0,
+       5.0
+      ],
+      "hit": true,
+      "collider": "/World/Magnifica/asset/btn_two_cups/cap",
+      "behind_cap_surface_mm": -0.1
+     },
+     {
+      "off_mm": [
+       0,
+       -5.0
+      ],
+      "hit": true,
+      "collider": "/World/Magnifica/asset/btn_two_cups/cap",
+      "behind_cap_surface_mm": -0.1
+     },
+     {
+      "off_mm": [
+       5.0,
+       0
+      ],
+      "hit": true,
+      "collider": "/World/Magnifica/asset/btn_two_cups/cap",
+      "behind_cap_surface_mm": -0.1
+     },
+     {
+      "off_mm": [
+       -5.0,
+       0
+      ],
+      "hit": true,
+      "collider": "/World/Magnifica/asset/btn_two_cups/cap",
+      "behind_cap_surface_mm": -0.1
+     }
+    ]
+   },
+   "episode": "press_button__two_cups__0000__a0",
+   "attempt": 0,
+   "sim_s": 5.72,
+   "wall_s": 30.2,
+   "frames": 85,
+   "recorded": true
+  }
+ }
+]

@@ -1,0 +1,1656 @@
+"""Collect expert episodes for the coffee station (pick-and-place family) in Isaac Sim, recorded in episode contract v1.
+
+Expert = cuRobo (planner service, crossbot/datagen/curobo_service.py) + physical gripper: plan_grasp (approach, straight
+insertion, close, straight lift), carry with the object attached in the planner, straight descent, release, retreat, home.
+No attachment or teleport in physics: the object moves only through contact. Every attempt is written (success or not);
+QA (crossbot/datagen/qa.py) decides what is training data.
+
+    C:/isaac-sim/python.bat tools/datagen/collect.py --task cup_place --variant table_to_spout --indices 0-4 \
+        --out runs/datagen/pilot --planner-host 100.104.2.79
+"""
+import argparse, json, math, os, sys, time, traceback
+from pathlib import Path
+ap = argparse.ArgumentParser()
+MULTI = os.environ.get("CROSSBOT_MULTITABLE") == "1"     # imported by tools/datagen/multitable.py (several tables, one stage)
+ap.add_argument("--task", required=not MULTI); ap.add_argument("--variant", required=not MULTI); ap.add_argument("--indices", default="0-4")
+ap.add_argument("--out", default="runs/datagen/pilot"); ap.add_argument("--planner-host", default="127.0.0.1"); ap.add_argument("--port", type=int, default=18733)
+ap.add_argument("--fill", default="", help="asset cup fill variant override: empty|half|full (default: the task variant's fill)")
+ap.add_argument("--diagnostic", default="", help="lift_hold: side-grasp the cup, lift 50 mm, hold 3 s, put it back (no task success claim)")
+ap.add_argument("--lid-only", action="store_true", help="handover_to_tray with a staged lid: stop after the verified lid closure")
+ap.add_argument("--then-tray", action="store_true", help="make_coffee: append arm B handover spot -> tray (serving workflow) in the same episode")
+ap.add_argument("--open-cup", action="store_true", help="lid PARKED: remove the staged lid from every scene (composed make_coffee --then-tray runs the open-cup tray step)")
+ap.add_argument("--headless", action="store_true"); ap.add_argument("--max-attempts", type=int, default=3); ap.add_argument("--no-record", action="store_true")
+a, _ = ap.parse_known_args()
+if not MULTI:            # multitable.py owns the SimulationApp, the stage and the tables
+    from isaacsim import SimulationApp
+    app = SimulationApp({"headless": a.headless, "width": 1280, "height": 720})
+else:
+    app = None
+import numpy as np, omni.usd, omni.timeline
+from pxr import UsdGeom
+ROOT = Path(__file__).resolve().parents[2]; sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / "tools" / "envs"))
+import scene, controller as C
+from d435i_rig import D435iRig, K as RIG_K
+from envs.tasks.coffee_station_task import CoffeeStationTask
+from crossbot.datagen import config, randomize
+from crossbot.datagen import lid as LIDM
+from crossbot.datagen import fill as FILL
+from crossbot.datagen import held_spheres as HS, world as W, success
+from crossbot.datagen.planner_client import Planner
+from crossbot.hal.episode import EpisodeWriter
+from crossbot.hal.contract import gripper_norm_from_sim
+import coffee_station as cs
+from isaacsim.core.simulation_manager import SimulationManager
+from isaacsim.core.rendering_manager import RenderingManager
+from isaacsim.core.experimental.prims import Articulation, XformPrim
+
+PHYS_HZ = 120; REC_HZ = 15; SUB = PHYS_HZ // REC_HZ
+SETTLE_MAX_S = 1.0; SETTLE_TOL_DEG = 0.15      # bounded convergence hold at the end of every planned trajectory
+TRACK_FAIL_DEG = 3.0                            # still further than this from the final target after the hold: attempt fails
+
+
+class TrackingError(RuntimeError):
+    pass
+HOME = np.array([0.0, -0.6, 0.0, 1.0, 0.0, 1.6, 0.0])
+QX = None
+
+# Per-table context. Single station: built here. MULTI: tools/datagen/multitable.py builds one context per table (geo with
+# that table's machine pose, CoffeeStationTask under /World/envs/env_<i>, its rigs) and installs it into these module
+# globals before it resumes that table's expert (cooperative scheduling: exactly one expert runs at a time).
+ENV_OFFSET = np.zeros(3)          # world translation of the current table's station frame (single station: 0)
+_MT_YIELD = None                  # MULTI: hands control back to the scheduler, which steps physics once for all tables
+
+
+def _make_ctl(path):
+    return C.ArmController(Articulation(path), XformPrim(f"{path}/gripper/xarm_gripper_base_link"))
+
+
+cfg = config.load()
+stage = omni.usd.get_context().get_stage()
+if not MULTI:
+    if os.environ.get("CROSSBOT_MACHINE_POSE"):
+        # cup-reliability validation: a single station at a multitable layout pose; same geometry path as
+        # tools/datagen/multitable.py (right-side layouts mirror the tray and the lid staging, arm roles swap)
+        from crossbot.datagen import multitable as _MT
+        _mp = [float(v) for v in os.environ["CROSSBOT_MACHINE_POSE"].split(",")]
+        geo = _MT.table_geometry(*_mp); geo["stand"] = cs.stand_pose(scene.SETUP); S = randomize.SceneSampler(cfg, geo)
+    else:
+        S = randomize.SceneSampler(cfg); geo = S.geo; geo["stand"] = cs.stand_pose(scene.SETUP)
+    T = CoffeeStationTask(stage); arms = T.build(geo)
+    # cup-reliability: the same D00154 fix as tools/datagen/multitable.py (single station had it missing: the referenced
+    # machine adds a second /World/physicsScene -> "Physics scenes stepping is not the same" and a nested articulation root)
+    from pxr import Usd as _Usd, UsdPhysics as _UsdPhysics
+    _stray = [p for p in _Usd.PrimRange(stage.GetPrimAtPath(T.machine_path)) if p.IsA(_UsdPhysics.Scene)]
+    _nested = [p for p in _Usd.PrimRange(stage.GetPrimAtPath(T.machine_path)) if p.HasAPI(_UsdPhysics.ArticulationRootAPI)
+               and p.GetPath() != stage.GetPrimAtPath(T.machine_path + "/asset").GetPath()]
+    for _p in _stray:
+        _p.SetActive(False)
+    for _p in _nested:
+        _p.RemoveAPI(_UsdPhysics.ArticulationRootAPI)
+    SINGLE_ASSET_FIXES = {"deactivated_stray_physics_scenes": [str(p.GetPath()) for p in _stray], "removed_nested_articulation_roots": [str(p.GetPath()) for p in _nested],
+                          "active_physics_scenes": [str(p.GetPath()) for p in stage.Traverse() if p.IsA(_UsdPhysics.Scene) and p.IsActive()]}
+    print("ASSET_FIXES", json.dumps(SINGLE_ASSET_FIXES), flush=True)
+    rigs = {n: D435iRig(stage, f"{pp}/d435i_{n}", pos, q, fps=REC_HZ, seed=100 + i) for i, (n, (pp, pos, q)) in enumerate(scene.camera_poses().items())}
+    rig_nominal = {n: (pos, q) for n, (pp, pos, q) in scene.camera_poses().items()}
+else:
+    S = geo = T = arms = rigs = rig_nominal = None
+tl = omni.timeline.get_timeline_interface()
+pl = Planner(a.port, a.planner_host)
+from crossbot.datagen.objects import asset_config as _asset_config
+ACFG = _asset_config("D00864")
+HELD_SLOTS = int(pl.attach_slots())                      # live planner capacity (configs: 32 since round 6)
+HELD_LAYOUT = HS.layout_for_slots(HELD_SLOTS)            # 30-sphere profile model with 32 slots; fails closed below 16
+lo, hi = (int(x) for x in a.indices.split("-"))
+VARIANTS = [v.strip() for v in (a.variant or "").split(",") if v.strip()]     # comma list: several variants in one Isaac session
+jobs = [j for j in config.jobs(cfg) if j.task == a.task and j.variant in VARIANTS and lo <= j.index <= hi]
+OUT = (ROOT / a.out).resolve(); OUT.mkdir(parents=True, exist_ok=True)
+
+
+def T_of(path, optical):
+    from pxr import Gf
+    M = UsdGeom.XformCache().GetLocalToWorldTransform(stage.GetPrimAtPath(path))
+    t = np.array(M.ExtractTranslation()); q = M.ExtractRotationQuat()
+    if optical:
+        q = q * Gf.Quatd(0, Gf.Vec3d(1, 0, 0))
+    q = q.GetNormalized(); R = np.array(Gf.Matrix3d(q).GetTranspose())
+    M4 = np.eye(4); M4[:3, :3] = R; M4[:3, 3] = t - ENV_OFFSET; return M4      # station frame (tables are only translated)
+
+
+class Episode:
+    """Physics stepping + 15 Hz recording + bookkeeping for one attempt."""
+    def __init__(self, job, sc, writer):
+        self.job, self.sc, self.w = job, sc, writer
+        self.ctl = {s: _make_ctl(p) for s, p in arms.items()}
+        self.tgt = {s: (HOME.copy(), C.GRIPPER_OPEN) for s in self.ctl}
+        self.k = 0; self.t0 = time.time(); self.track = []; self.grip_closed = []; self.events = []; self.phase = "start"
+        self.obj_path = f"{T.task_path}/{sc['objects'][0]['id']}" if sc["objects"] else None
+        lid = next((o for o in sc["objects"] if o.get("role") == "lid"), None)
+        self.lid = lid; self.lid_path = f"{T.task_path}/{lid['id']}" if lid else None
+        self.lid_state = "staged" if lid else None; self.acting = None; self.serving = None; self.chain_stage = None
+        a0 = (sc["objects"][0].get("asset") or {}) if sc["objects"] else {}
+        self.fill_fraction = a0.get("fillFraction"); self.fill_ml = a0.get("liquid_volume_ml")
+        self.fill_source = "sim_payload_variant"; self.fill_dynamic = a0.get("fill") == "dynamic"; self.fill_level_shown = None
+        self.brew_log = []
+        self.tilt_guard = HS.TiltGuard()          # active while a cup is carried (carry .. release)
+        self.holding = {"left": None, "right": None}; self.time_scaling = []
+        self.accel = HS.AccelMonitor(FILL.CARRY_ACCEL_MAX)        # validity of the spill proxy's acceleration budget
+        from crossbot.datagen import machine as MCH
+        ms = (cfg["tasks"][job.task]["variants"][job.variant].get("machine_state") or {})
+        self.panel = MCH.ButtonPanel(MCH.MachineState(**ms))
+
+    def step(self, n=1):
+        for _ in range(n):
+            for s, (q, g) in self.tgt.items():
+                self.ctl[s].apply(q, g)
+            if MULTI:
+                _MT_YIELD()       # the scheduler steps physics once for every table (and renders on record ticks)
+            else:
+                SimulationManager.step(steps=1)
+            self.k += 1
+            if self.tilt_guard.active and self.obj_path and self.k % 2 == 0:      # measured cup acceleration at 60 Hz
+                self.accel.update(self.k / PHYS_HZ, T.body_pose(self.obj_path)["pos"], self.phase)
+            if self.k % SUB == 0:
+                self.record()
+
+    def q(self, s):
+        return self.ctl[s].q()[self.ctl[s].arm_idx].copy()
+
+    def record(self):
+        pose = T.body_pose(self.obj_path) if self.obj_path else None; self.track.append(pose)
+        if pose is not None:
+            # abort limit follows the current fill (quasi-static brim proxy minus the 0.5 m/s^2 carry-acceleration tilt
+            # minus 1 deg): full cup 11.4 deg, empty 20 deg (crossbot.datagen.fill.spill_limits). PROXY, not spill-safe.
+            self.tilt_guard.limit = FILL.spill_limits(ACFG, self.fill_fraction or 0.0)["abort_deg"]
+            self.tilt_guard.check(pose["quat"], self.phase)      # raises HS.TiltAbort -> the attempt fails
+        travel = T.button_travel(); self.panel.update(self.k / PHYS_HZ, travel)
+        if self.fill_dynamic:
+            self.update_brew_fill(pose)
+        self.grip_closed.append(any(g > 0.2 for (_, g) in self.tgt.values()))
+        if self.w is None:
+            return
+        if not MULTI:             # MULTI: the scheduler rendered once for all tables after this physics step
+            RenderingManager.render()
+        frames = {}; Tc = {}
+        for n, rg in rigs.items():
+            raw = rg.fetch()
+            if raw is None:
+                continue
+            f = rg.process(raw); frames[n] = {"rgb": f["rgb"], "depth_mm": f["depth_mm"], "aligned_mm": f["aligned_mm"]}
+            Tc[n] = T_of(f"{rg.path}/color", True)
+        armst = {}; act = {}
+        for s, c in self.ctl.items():
+            qq = c.q(); tcp, quat, _ = c.tcp_pose()
+            armst[s] = {"q": qq[c.arm_idx].tolist(), "gripper": float(gripper_norm_from_sim(float(qq[c.grip_idx[0]]))),
+                        "tcp_pos": [float(v) for v in tcp], "tcp_quat": [float(v) for v in quat]}
+            qt, gt = self.tgt[s]
+            act[s] = {"q": [float(v) for v in qt], "gripper": float(gripper_norm_from_sim(float(gt)))}
+        t_sim = self.k / PHYS_HZ
+        # task-state contract (docs/DATASETS.md, dataset/lerobot-export round 2): stage, acting_arm, fill, lid
+        extra = {"stage": LIDM.stage_of(self.phase, self.chain_stage), "acting_arm": LIDM.acting_arm_label(self.acting)}
+        fr = LIDM.fill_record(self.fill_fraction, self.fill_ml, self.fill_source)
+        if fr is not None:
+            extra["fill"] = fr
+        if self.lid_path:
+            extra["lid"] = LIDM.lid_record(self.lid_state, T.body_pose(self.lid_path))
+        self.w.write_step(time.time(), armst, frames, Tc, act, {n: t_sim for n in frames}, t_sim=t_sim, phase=self.phase, **extra,
+                          object_pose=pose, buttons={b: round(v, 5) for b, v in travel.items()}, machine=self.panel.state.snapshot())
+
+    def set_fill(self, frac):
+        """Quasi-static brew fill: rewrite the cup payload (shell + liquid at `frac`, crossbot.datagen.fill) on the cup's
+        MassAPI and show the baked liquid level mesh for `frac` (D00864 'dynamic' variant). No fluid is simulated."""
+        from pxr import Gf, UsdGeom, UsdPhysics
+        p = FILL.payload(ACFG, frac); prim = stage.GetPrimAtPath(self.obj_path); api = UsdPhysics.MassAPI(prim)
+        R = np.asarray(p["principal_axes"], float)
+        if np.linalg.det(R) < 0:
+            R[:, 0] *= -1
+        q = Gf.Matrix4d(Gf.Matrix3d(*R.flatten().tolist()).GetTranspose(), Gf.Vec3d(0)).ExtractRotationQuat()
+        api.GetMassAttr().Set(float(p["mass_kg"])); api.GetCenterOfMassAttr().Set(Gf.Vec3f(*map(float, p["com_m"])))
+        api.GetDiagonalInertiaAttr().Set(Gf.Vec3f(*map(float, p["principal_inertia"])))
+        api.GetPrincipalAxesAttr().Set(Gf.Quatf(float(q.GetReal()), Gf.Vec3f(*map(float, q.GetImaginary()))))
+        idx = FILL.visual_level_index(frac)
+        if idx != self.fill_level_shown:
+            if self.fill_level_shown is not None:
+                UsdGeom.Imageable(stage.GetPrimAtPath(f"{self.obj_path}/liquid_levels/level_{self.fill_level_shown:02d}")).MakeInvisible()
+            if idx is not None:
+                UsdGeom.Imageable(stage.GetPrimAtPath(f"{self.obj_path}/liquid_levels/level_{idx:02d}")).MakeVisible()
+            self.fill_level_shown = idx
+        self.fill_fraction = float(p["fraction"]); self.fill_ml = float(p["volume_ml"]); self.fill_source = "sim_payload_brew_ramp"
+        return p
+
+    def update_brew_fill(self, pose):
+        """While the machine brews and the cup stands upright under the outlet, the fill rises linearly with brew progress
+        to the target (one_cup -> usable full, configs/assets/d00864.json brew); otherwise the brew is lost (logged)."""
+        from crossbot.datagen import machine as MCH
+        st = self.panel.state; g = self.sc.get("goal", {}).get("spout")
+        if not st.brewing or not g or pose is None:
+            return
+        dur = MCH.BREW_S[st.brewing]; t = self.k / PHYS_HZ - (st.t_busy_until - dur)
+        # outlet within 22 mm of the cup axis: the D00864 target is 14 mm out from the body (SPOUT_PROFILE) and the outlet
+        # stays >= 14 mm inside the 36.1 mm inner rim
+        under = FILL.cup_under_spout(pose["pos"], success.tilt_deg(pose["quat"]), g["xy"], g["z_base"], xy_tol=0.022)
+        if not under:
+            if not self.brew_log or self.brew_log[-1].get("event") != "cup_not_under_spout":
+                self.brew_log.append({"t": round(self.k / PHYS_HZ, 3), "event": "cup_not_under_spout", "cup": [round(v, 4) for v in pose["pos"]]})
+            return
+        f = FILL.brew_fraction(t, dur, BREW_TARGET_FRACTION)
+        if f - (self.fill_fraction or 0.0) >= 0.01 or (f >= BREW_TARGET_FRACTION and (self.fill_fraction or 0.0) < BREW_TARGET_FRACTION):
+            p = self.set_fill(f)
+            if not self.brew_log or f >= BREW_TARGET_FRACTION or len(self.brew_log) % 5 == 0:
+                self.brew_log.append({"t": round(self.k / PHYS_HZ, 3), "fraction": round(f, 3), "volume_ml": round(p["volume_ml"], 1), "mass_kg": round(p["mass_kg"], 5)})
+
+    def follow(self, side, traj, grip, settle_s=SETTLE_MAX_S):
+        self.acting = side
+        if grip > 0.2 and (getattr(self, "grip_hold", None) or {}).get(side) is not None:      # cup-rootcause grip1: no jump to full close while holding
+            grip = self.grip_hold[side]
+        q = np.array(traj["q"]); n = max(1, int(round(traj["dt"] * PHYS_HZ)))
+        for k in range(len(q)):
+            nxt = q[min(k + 1, len(q) - 1)]
+            for i in range(n):
+                self.tgt[side] = (q[k] + (nxt - q[k]) * (i + 1) / n, grip); self.step()
+        self.settle(side, settle_s)
+
+    def settle(self, side, max_s):
+        """Hold the final target until the joints stop converging (bounded). Without it the next segment was planned from
+        a state still lagging the previous trajectory by up to 6 deg on joint 2 (flow_v1: the slide into the cup slot then
+        started 30 mm low and drove the cup into the drip-tray edge). Steady gravity sag (~0.6 deg) remains."""
+        c = self.ctl[side]; prev = None; k = 0
+        while k < int(max_s * PHYS_HZ):
+            err = float(np.max(np.abs(np.degrees(self.tgt[side][0] - self.q(side)))))
+            if err < SETTLE_TOL_DEG or (prev is not None and prev - err < 0.002):
+                break
+            prev = err; self.step(SUB); k += SUB
+        self.last_settle = {"side": side, "steps": k, "max_joint_err_deg": round(err, 3)}
+        if err > TRACK_FAIL_DEG:
+            # flow_v5: an RRT approach swept joint 3 by ~200 deg; the simulated arm stalled at 2.6 rad (blocked) while the
+            # expert kept executing the next segments from the wrong place. Stop the attempt instead.
+            raise TrackingError(f"{side} arm did not reach the end of the planned trajectory: max joint error {err:.1f} deg (phase {self.phase})")
+
+    def grip(self, side, to, secs, squeeze=0.06, rate=0.9):
+        """Ramp the gripper drive. Closing is force-limited like the real gripper: the target never runs more than
+        `squeeze` rad ahead of the measured drive angle, so fingers stop at contact instead of driving 0.85 rad into a
+        solid collider (which ejected a mug in pilot_v0 handover_to_tray #0)."""
+        if to < 0.2 and getattr(self, "grip_hold", None):
+            self.grip_hold[side] = None
+        self.acting = side
+        q0 = self.tgt[side][0]; g = float(self.tgt[side][1]); n = int(secs * PHYS_HZ); c = self.ctl[side]
+        for i in range(n):
+            if to > g:
+                meas = float(c.q()[c.grip_idx[0]])
+                g = min(to, g + rate / PHYS_HZ, meas + squeeze)
+            else:
+                g = max(to, g - 2 * rate / PHYS_HZ)
+            self.tgt[side] = (q0, g); self.step()
+
+    def grip_settle(self, side, to, squeeze=0.06, hold_margin=0.10, max_s=3.0, tol=0.002, win_s=0.15):
+        """cup-rootcause grip1 (diagnostic knob FIX['grip_until_settled']): keep closing force-limited until the MEASURED
+        finger angle stops changing (the pads are on the object and at rest), then hold the drive target at measured +
+        hold_margin. follow() keeps that target while the object is held instead of jumping to the full-close target."""
+        c = self.ctl[side]; q0 = self.tgt[side][0]; g = float(self.tgt[side][1]); n = max(1, int(win_s * PHYS_HZ)); k = 0
+        last = float(c.q()[c.grip_idx[0]]); meas = last; settled = False
+        while k < int(max_s * PHYS_HZ):
+            for _ in range(n):
+                meas = float(c.q()[c.grip_idx[0]]); g = min(to, g + 0.9 / PHYS_HZ, meas + squeeze); self.tgt[side] = (q0, g); self.step()
+            k += n; meas = float(c.q()[c.grip_idx[0]])
+            if abs(meas - last) < tol:
+                settled = True; break
+            last = meas
+        hold = min(to, meas + hold_margin)
+        if getattr(self, "grip_hold", None) is None:
+            self.grip_hold = {}
+        self.grip_hold[side] = hold; self.tgt[side] = (q0, hold)
+        return {"settled": settled, "settle_s": round(k / PHYS_HZ, 2), "finger_rad": round(meas, 4), "hold_target_rad": round(hold, 4)}
+
+
+def obstacles(sc, exclude=()):
+    # the lid is never taken from the (initial) scene dict: once moved it is tracked from physics by the lid stage
+    return W.static_obstacles(geo) + W.fixture_obstacles(sc) + [W.object_box(o) for o in sc["objects"] if o["id"] not in exclude and o.get("role") != "lid"]
+
+
+def run_pick_place(ep, o=None, goal=None, side=None):
+    sc = ep.sc; goal = goal or sc["goal"]; o = o or sc["objects"][0]
+    def reach(s):          # auto arm: the one whose worse of (object, goal) horizontal distance is smaller
+        b = np.asarray(geo["arm_bases"][s]); return max(float(np.linalg.norm(b - np.asarray(o["pos"][:2]))), float(np.linalg.norm(b - np.asarray(goal["xy"]))))
+    side = side or goal.get("arm") or min(geo["arm_bases"], key=reach)
+    other = "right" if side == "left" else "left"
+    osph = pl.spheres(side=other, q=ep.q(other).tolist())
+    ep.phase = "grasp_plan"     # target included: only the finger links may touch it (insertion/lift), see _side_pick
+    r = pl.plan_grasp(side=side, q_start=ep.q(side).tolist(), grasps=W.grasp_candidates(o), obstacles=obstacles(sc, (o["id"],)) + [W.object_box(o, name="grasp_target")], other_spheres=osph)
+    if not r.get("success"):
+        return {"ok": False, "failure": "plan_grasp: " + str(r.get("status") or r.get("error")), "arm": side}
+    ep.phase = "approach"; ep.follow(side, r["approach"], C.GRIPPER_OPEN)
+    ep.phase = "insert"; ep.follow(side, r["grasp"], C.GRIPPER_OPEN)
+    ep.phase = "close"; ep.grip(side, C.GRIPPER_CLOSED, 1.0)
+    ep.phase = "lift"; ep.follow(side, r["lift"], C.GRIPPER_CLOSED); ep.step(30)
+    z_lift = T.body_pose(ep.obj_path)["pos"][2] - o["pos"][2]
+    if z_lift < 0.04:
+        return {"ok": False, "failure": f"grasp slipped (object rose {z_lift*1000:.0f} mm)", "arm": side}
+    # carry: goal TCP = place xy, object bottom 3 mm above the surface, same tool yaw as the grasp
+    gi = r.get("goal_index") or 0; gq = W.grasp_candidates(o)[gi]["quat"]
+    tcp_now, _, _ = ep.ctl[side].tcp_pose(); obj_now = T.body_pose(ep.obj_path)["pos"]
+    tcp_minus_obj_z = float(tcp_now[2] - obj_now[2])
+    gx, gy = goal["xy"]; zb = goal["z_base"] + 0.003
+    place = {"pos": [gx, gy, zb + tcp_minus_obj_z], "quat": gq}; pre = {"pos": [gx, gy, zb + tcp_minus_obj_z + 0.08], "quat": gq}
+    ep.holding[side] = _holding(o)
+    obs_c = obstacles(sc, (o["id"],))
+    ep.phase = "carry"; ep.tilt_guard.active = True
+    r2 = carry_plan(side, ep.q(side).tolist(), pre, obs_c, osph, held(ep, o), _upright(ep, side), _other_held(ep, side))
+    if not r2.get("success"):
+        return {"ok": False, "failure": "plan carry: " + str(r2.get("status") or r2.get("error")), "arm": side}
+    held_follow(ep, side, r2["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
+    ep.phase = "descend"
+    r3 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[place], obstacles=obs_c, other_spheres=osph,
+                           attach=held_on(ep, o, obs_c, goal["xy"], goal["z_base"]), other_held=_other_held(ep, side))
+    if not r3.get("success"):
+        return {"ok": False, "failure": "plan descend: " + str(r3.get("status") or r3.get("error")), "arm": side}
+    held_follow(ep, side, r3["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
+    ep.phase = "release"; ep.tilt_guard.active = False; ep.holding[side] = None; ep.grip(side, C.GRIPPER_OPEN, 0.6)
+    ep.phase = "retreat"
+    tcp_now, _, _ = ep.ctl[side].tcp_pose()
+    r4 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": [float(tcp_now[0]), float(tcp_now[1]), float(tcp_now[2]) + 0.08], "quat": gq}],
+                           obstacles=W.static_obstacles(geo), other_spheres=osph)
+    if r4.get("success"):
+        ep.follow(side, r4["traj"], C.GRIPPER_OPEN)
+    ep.phase = "settle"; ep.step(int(0.8 * PHYS_HZ))
+    s = cfg["tasks"][ep.job.task]["success"]
+    chk = success.placed(ep.track[-12:], goal["xy"], goal["z_base"], s["pos_tol_m"], s["upright_tol_deg"], s["stable_s"], ep.grip_closed[-12:], REC_HZ)
+    return {"ok": bool(chk["ok"]), "failure": None if chk["ok"] else chk.get("reason"), "check": chk, "arm": side, "retreat_planned": bool(r4.get("success")),
+            "grasp_rise_mm": round(z_lift * 1000, 1)}
+
+
+# ------------------------------------------------------------------------------------------------ machine experts
+def _machine_dir():
+    fy = math.radians(geo["machine"]["facing"]); return np.array([math.cos(fy), math.sin(fy), 0.0])
+
+
+def _tcp(ep, side):
+    t, q, _ = ep.ctl[side].tcp_pose(); return np.asarray(t, float), [float(v) for v in q]
+
+
+def _press_line_hits(p, n, offsets=((0, 0), (0, 0.005), (0, -0.005), (0.005, 0), (-0.005, 0))):
+    """Diagnostic: first collider hit by rays fired along -normal from 6 cm in front of the button (cap centre and
+    +-5 mm), so a press that stalls can be traced to what the fingers actually touch."""
+    from omni.physx import get_physx_scene_query_interface
+    q = get_physx_scene_query_interface(); n = np.asarray(n, float); p = np.asarray(p, float)
+    side = np.cross(n, [0.0, 0.0, 1.0]); side = side / (np.linalg.norm(side) + 1e-9); up = np.array([0.0, 0.0, 1.0])
+    out = []
+    for a, b_ in offsets:
+        o = p + n * 0.06 + side * a + up * b_ + ENV_OFFSET       # raycasts are in the world frame
+        h = q.raycast_closest(carb_float3(o), carb_float3(-n), 0.12)
+        out.append({"off_mm": [a * 1000, b_ * 1000], "hit": h.get("hit"), "collider": h.get("collision", "")[-60:],
+                    "behind_cap_surface_mm": round((h.get("distance", 0.0) - 0.06) * 1000, 2) if h.get("hit") else None})
+    return out
+
+
+def carb_float3(v):
+    import carb
+    return carb.Float3(float(v[0]), float(v[1]), float(v[2]))
+
+
+def _press_physics_diag(ep, side, b, q7):
+    """Diagnostic for stalled presses (CROSSBOT_PRESS_DIAG=1): Isaac TCP vs cuRobo FK at the same joints, where the finger
+    bodies actually are relative to the TCP and to the button face, the button joint drive/limits and the arm drives."""
+    from pxr import UsdGeom, UsdPhysics, Usd
+    st = T.stage; out = {}
+    tcp, quat, _ = ep.ctl[side].tcp_pose(); tcp = np.asarray(tcp, float)
+    w, x, y, z = [float(v) for v in quat]
+    R = np.array([[1-2*(y*y+z*z), 2*(x*y-z*w), 2*(x*z+y*w)], [2*(x*y+z*w), 1-2*(x*x+z*z), 2*(y*z-x*w)], [2*(x*z-y*w), 2*(y*z+x*w), 1-2*(x*x+y*y)]])
+    try:
+        fk = pl.fk(side=side, q=list(map(float, q7)))
+        fp = np.asarray(fk.get("pos") or fk.get("position"), float)
+        out["curobo_fk_minus_isaac_tcp_mm"] = [round(v * 1000, 2) for v in (fp - tcp)]
+    except Exception as ex:
+        out["curobo_fk_error"] = str(ex)[:200]
+    p, n = W.button_frame(geo["machine"]["features"], b)
+    cache = UsdGeom.BBoxCache(Usd.TimeCode.Default(), ["default", "proxy"], useExtentsHint=False)
+    fingers = {}
+    for path in T.finger_prims:
+        if ("/" + side) not in path.lower() and side not in path.lower():
+            continue
+        rng = cache.ComputeWorldBound(st.GetPrimAtPath(path)).ComputeAlignedRange()
+        if rng.IsEmpty():
+            continue
+        lo, hi = np.array(rng.GetMin()), np.array(rng.GetMax())
+        cs_ = np.array([[a, b_, c_] for a in (lo[0], hi[0]) for b_ in (lo[1], hi[1]) for c_ in (lo[2], hi[2])])
+        loc = (cs_ - tcp) @ R                      # corners in the TCP frame (x up, z along the tool)
+        fingers[path.split("/")[-1]] = {"tool_z_max_mm": round(float(loc[:, 2].max()) * 1000, 1),
+                                        "tool_x_mm": [round(float(loc[:, 0].min()) * 1000, 1), round(float(loc[:, 0].max()) * 1000, 1)],
+                                        "tool_y_mm": [round(float(loc[:, 1].min()) * 1000, 1), round(float(loc[:, 1].max()) * 1000, 1)],
+                                        "ahead_of_cap_surface_mm": round(float(((cs_ - p) @ n).min()) * 1000, 1),
+                                        "ahead_of_face_mm": round(float(((cs_ - np.asarray(geo["machine"]["features"]["button_face_point"])) @ n).min()) * 1000, 1)}
+    out["fingers_world_aabb_note"] = "world AABB of each finger body (visual+collision), so extents are conservative"
+    out["fingers"] = fingers
+    jp = None
+    for prim in st.Traverse():
+        if prim.GetName() == f"btn_{b}_joint":
+            jp = prim; break
+    if jp is not None:
+        pj = UsdPhysics.PrismaticJoint(jp); drv = UsdPhysics.DriveAPI(jp, "linear")
+        out["button_joint"] = {"path": str(jp.GetPath()), "lower": pj.GetLowerLimitAttr().Get(), "upper": pj.GetUpperLimitAttr().Get(),
+                               "axis": pj.GetAxisAttr().Get(), "stiffness": drv.GetStiffnessAttr().Get(), "damping": drv.GetDampingAttr().Get(),
+                               "target": drv.GetTargetPositionAttr().Get(), "max_force": drv.GetMaxForceAttr().Get()}
+    arm = []
+    for prim in st.Traverse():
+        ps = str(prim.GetPath())
+        if prim.IsA(UsdPhysics.RevoluteJoint) and ("joint" in prim.GetName()) and side in ps.lower() and prim.GetName()[-1].isdigit():
+            d = UsdPhysics.DriveAPI(prim, "angular")
+            if d:
+                arm.append({"joint": prim.GetName(), "stiffness": d.GetStiffnessAttr().Get(), "damping": d.GetDampingAttr().Get(), "max_force": d.GetMaxForceAttr().Get()})
+    out["arm_drives"] = arm[:8]
+    try:
+        eff = ep.ctl[side].a.get_measured_joint_efforts()
+        out["measured_efforts"] = [round(float(v), 2) for v in np.asarray(eff).reshape(-1)[:7]]
+    except Exception as ex:
+        out["measured_efforts_error"] = str(ex)[:120]
+    return out
+
+
+PRESS_OVERSHOOT_M = 0.006       # 4.5 mm gave 3.47 mm travel (TCP ~3.5 mm axially short in sim): 6 mm puts the TCP at the face plane
+
+
+def run_press(ep, button=None, expect=None, side=None):
+    """Close the fingers, stand off 6 cm along the button normal, push 6 mm past the cap along -normal, hold, back off."""
+    sc, goal = ep.sc, ep.sc["goal"]; side = side or goal.get("arm") or "left"; other = "right" if side == "left" else "left"
+    b = button or goal["button"]; expect = goal.get("expect", {}) if expect is None else expect
+    try:
+        line_hits = _press_line_hits(*W.button_frame(geo["machine"]["features"], b))
+    except Exception as ex:
+        line_hits = [{"error": str(ex)[:200]}]
+    def _now(o):      # chain1: in a chain (make_coffee) an earlier stage has MOVED the tracked object; sc["objects"] still holds its spawn pose
+        try:
+            return _obj_now(ep, o) if (getattr(ep, "chain_stage", None) == "press" and ep.obj_path and o is sc["objects"][0]) else o
+        except Exception:
+            return o
+    obs = W.static_obstacles(geo) + W.fixture_obstacles(sc) + [W.object_box(_now(o)) for o in sc["objects"]]
+    osph = pl.spheres(side=other, q=ep.q(other).tolist())
+    ep.phase = "close_fingers"; ep.grip(side, C.GRIPPER_CLOSED, 1.2, rate=1.2)
+    drive = float(ep.ctl[side].q()[ep.ctl[side].grip_idx[0]])
+    if drive < 0.75:
+        return {"ok": False, "failure": f"fingers did not close (drive {drive:.2f} rad)", "arm": side}
+    # Push PRESS_OVERSHOOT_M past the cap's outer surface (4 mm travel, 3 mm trigger). The earlier stall (0.1-1.3 mm travel)
+    # was the stand-in housing hull jamming the caps (fixed by coffee_env d7bac6d), not tool-frame or depth error:
+    # cuRobo FK matched Isaac's TCP to 0.0 mm at the same joints.
+    quats, pre, push = W.press_poses(geo["machine"]["features"], geo["machine"]["facing"], b, depth=PRESS_OVERSHOOT_M)
+    # Fallback: the same poses rolled 180 deg about the tool axis (closing axis still along the button row). Every
+    # candidate is accepted only if the straight press stroke is ALSO plannable from the end of its pre-press motion:
+    # flow_v4 reached pre-press from a pose next to the cup slot in a wrist configuration (J6 2.70 rad) from which the
+    # stroke itself was unplannable.
+    quats = list(quats) + [W.qmul(q_, [0.0, 0.0, 0.0, 1.0]) for q_ in quats]
+    r1 = None; why = []
+    for qd in quats:
+        r1 = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": pre.tolist(), "quat": qd}, obstacles=obs, other_spheres=osph)
+        if not r1.get("success"):
+            why.append("pre: " + str(r1.get("status") or r1.get("error"))); continue
+        chk2 = pl.plan_waypoints(side=side, q_start=list(r1["traj"]["q"][-1]), waypoints=[{"pos": push.tolist(), "quat": qd}], obstacles=obs, other_spheres=osph)
+        if chk2.get("success"):
+            break
+        why.append("stroke precheck: " + str(chk2.get("status") or chk2.get("error"))); r1 = {"success": False}
+    if not r1.get("success"):
+        return {"ok": False, "failure": "plan pre-press/stroke: " + "; ".join(why), "arm": side}
+    ep.phase = "approach"; ep.follow(side, r1["traj"], ep.tgt[side][1])
+    ep.phase = "press"
+    r2 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": push.tolist(), "quat": qd}], obstacles=obs, other_spheres=osph)
+    if not r2.get("success"):
+        return {"ok": False, "failure": "plan press: " + str(r2.get("status") or r2.get("error")), "arm": side}
+    ep.follow(side, r2["traj"], ep.tgt[side][1]); ep.step(int(0.3 * PHYS_HZ))
+    tcp_end, _ = _tcp(ep, side)
+    _, nrm = W.button_frame(geo["machine"]["features"], b)
+    diag = {"tcp_minus_push_mm": [round(float(v) * 1000, 1) for v in (np.asarray(tcp_end) - push)],
+            "axial_short_mm": round(float(np.dot(np.asarray(tcp_end) - push, nrm)) * 1000, 1),
+            "travel_at_hold_mm": round(float(T.button_travel().get(b, 0.0)) * 1000, 2), "line_hits": line_hits}
+    if os.environ.get("CROSSBOT_PRESS_DIAG"):
+        try:
+            diag["physics"] = _press_physics_diag(ep, side, b, ep.q(side))
+        except Exception as ex:
+            diag["physics_error"] = repr(ex)[:300]
+    ep.phase = "release"
+    r3 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": pre.tolist(), "quat": qd}], obstacles=obs, other_spheres=osph)
+    if r3.get("success"):
+        ep.follow(side, r3["traj"], ep.tgt[side][1])
+    ep.phase = "settle"; ep.step(int(0.5 * PHYS_HZ))
+    s = cfg["tasks"]["press_button"]["success"]
+    neighbours = {k: round(float(v) * 1000, 3) for k, v in ep.panel.max_travel.items() if k != b}
+    chk = success.button_task(ep.panel.presses, ep.panel.max_travel, b, expect, ep.panel.state.snapshot(), T.button_travel(),
+                              s["button_travel_mm"], s["wrong_button_travel_mm"])
+    return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side, "press_axis": "horizontal" if abs(W.button_frame(geo["machine"]["features"], b)[1][2]) < 0.5 else "vertical", "press_diag": diag,
+            "neighbour_max_travel_mm": neighbours, "target_travel_after_release_mm": round(float(T.button_travel().get(b, 0.0)) * 1000, 3)}
+
+
+SPOUT_GRASP_FRAC = 0.75    # TCP at 75 % of cup height ...
+SIDE_TCP_MIN_M = 0.066     # ... but >= 66 mm above the support: below that the gripper housing (+-40 mm about the tool axis,
+                           # 10 cm behind the TCP) hits the table (cuRobo IK sweep, runs/probe_side.py); fingers (+-17 mm)
+                           # still clear the brew head under the spout
+SPOUT_DROP_M = 0.022       # cup bottom this far above the drip tray while sliding in. 12 mm (before flow_v3) left no margin:
+                           # the planner inflates obstacles 5 mm + 5 mm box pad, the loaded arm sags ~6 mm static and dips
+                           # ~8 mm more while moving, and the cup's bottom edge caught the drip-tray front edge (tilted 38 deg)
+SPOUT_RELEASE_M = 0.004    # then lowered straight down to 4 mm above the tray before opening
+SPOUT_LIFT_M = 0.020       # spout -> handover: lift this far off the tray before sliding out (8 mm dragged over the edge)
+
+
+def _finger(ep, side):
+    c_ = ep.ctl[side]; return round(float(c_.q()[c_.grip_idx[0]]), 4)
+
+
+def _cup_tilt(ep):
+    from crossbot.datagen import spawn_height as _SH
+    return round(float(_SH.tilt_deg(T.body_pose(ep.obj_path)["quat"])), 2)
+
+
+def _cup_in_tool(ep, side):
+    """Cup frame origin in the TOOL frame (mm): how the cup sits in the gripper (diagnostic)."""
+    from crossbot.datagen import spawn_height as _SH
+    t, q = _tcp(ep, side); R = np.asarray(_SH.quat_wxyz_matrix(q), float)
+    return [round(float(v) * 1000, 2) for v in R.T @ (np.asarray(T.body_pose(ep.obj_path)["pos"], float) - t)]
+
+
+def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10, -20, 20), accept=None):
+    """Side grasp with the tool axis along world yaw theta (+spread). `accept(r, g)` may veto a planned grasp before any
+    motion (used to pre-check that the carry/slide after this grasp is plannable). Returns (candidate, None) or (None, err)."""
+    h = o["dims"].get("h", 0.09)
+    g = W.side_grasp_candidates(o, theta, spread_deg=spread, z_frac=max(SPOUT_GRASP_FRAC, SIDE_TCP_MIN_M / h))
+    obs = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + [W.object_box(x) for x in ep.sc["objects"] if x["id"] != o["id"]]
+    # The target itself is an obstacle too: cuRobo's plan_grasp checks the free-space move to the approach pose against
+    # the whole world and only lets the grasp-contact links (fingers) touch during insertion/lift. Leaving the cup out
+    # let the free-space approach sweep through it (flow_v2: the paper cup was knocked over before the grasp).
+    obs_grasp = obs + [W.object_box(o, name="grasp_target")]
+    # cuRobo's goalset picks the grasp first and then fails if THAT grasp's approach pose is unreachable, so try the
+    # candidates one at a time (closest to the requested axis first)
+    r = None; why = "no candidate"
+    # chain1 (opt-in knob FIX["approach_plans"], default 1 = previous behaviour): cuRobo sometimes returns an approach on a far
+    # IK branch (base/elbow swing of 150-300 deg) that sweeps the arm through the cup or cannot be tracked. Plan the same
+    # grasp several times and keep the plan with the least joint travel; collision checks and gates are the planner's own.
+    n_try = max(1, int(_fx("approach_plans", 1))); ok_sum = float(_fx("approach_ok_sum_deg", 450.0)); tries = []
+    for k, gk in enumerate(g):
+        best = None
+        for t_ in range(n_try):
+            r = pl.plan_grasp(side=side, q_start=ep.q(side).tolist(), grasps=[gk], obstacles=obs_grasp, other_spheres=osph, approach=approach, lift=lift, lift_axis="x", lift_sign=1.0)   # tool +x is up
+            if not r.get("success"):
+                why = "plan side grasp: " + str(r.get("status") or r.get("error")); continue
+            if accept is not None:
+                ok, why = accept(r, gk)
+                if not ok:
+                    continue
+            qa = np.asarray(r["approach"]["q"], float)[:, :7]; exc = np.degrees(np.abs(qa - qa[0]).max(0)); s_ = float(exc.sum())
+            tries.append({"cand": k, "sum_deg": round(s_, 0), "max_deg": round(float(exc.max()), 0)})
+            if best is None or s_ < best[0]:
+                best = (s_, r)
+            if n_try == 1 or s_ <= ok_sum:
+                break
+        if best is not None:
+            r = best[1]; r["goal_index"] = k; break
+        r = {"success": False}
+    ep.approach_tries = tries
+    if not r or not r.get("success"):
+        return None, why
+    ep.phase = "approach"; ep.follow(side, r["approach"], C.GRIPPER_OPEN)
+    ep.phase = "insert"; ep.follow(side, r["grasp"], C.GRIPPER_OPEN)
+    gd = {"fix": dict(FIX), "approach_plans": list(getattr(ep, "approach_tries", [])), "cup_in_tool_before_close_mm": _cup_in_tool(ep, side)}
+    ep.phase = "close"; ep.grip(side, C.GRIPPER_CLOSED, _fx("close_s", 1.0), squeeze=_fx("grip_squeeze", 0.06))
+    gd["finger_after_ramp_rad"] = _finger(ep, side)
+    if _fx("grip_until_settled"):
+        gd["settle"] = ep.grip_settle(side, C.GRIPPER_CLOSED, squeeze=_fx("grip_squeeze", 0.06), hold_margin=_fx("grip_hold_margin", 0.10))
+    gd["finger_before_lift_rad"] = _finger(ep, side); gd["cup_in_tool_after_close_mm"] = _cup_in_tool(ep, side); gd["cup_tilt_after_close_deg"] = _cup_tilt(ep)
+    # chain1 (opt-in FIX["lift_slowdown"]): with a full cup the shoulder joint lagged the lift by 5-6 deg (chain7, right arm,
+    # 50 mm in 0.5 s) and the hand swung back 18 mm, dragging the cup off-centre; stretch the lift's time step instead
+    lift_traj = r["lift"] if not _fx("lift_slowdown") else dict(r["lift"], dt=r["lift"]["dt"] * float(_fx("lift_slowdown")))
+    ep.phase = "lift"; ep.follow(side, lift_traj, C.GRIPPER_CLOSED); ep.step(30)
+    gd["finger_after_lift_rad"] = _finger(ep, side); gd["cup_in_tool_after_lift_mm"] = _cup_in_tool(ep, side); gd["cup_tilt_after_lift_deg"] = _cup_tilt(ep)
+    ep.grasp_diag = gd
+    rise = T.body_pose(ep.obj_path)["pos"][2] - o["pos"][2]
+    if rise < 0.6 * lift:
+        return None, f"grasp slipped (object rose {rise*1000:.0f} mm of {lift*1000:.0f})"
+    return g[r["goal_index"]], None
+
+
+def _held_model(o, pos, quat):
+    """Attach payload for a held object. The open D00864 cup gets its measured-profile spheres (crossbot.datagen.
+    held_spheres: 16 spheres, surface within 2.4 mm, top overshoot 6 mm); everything else the padded box fit."""
+    box = W.object_box(o, name="carried"); box["pos"] = [float(pos[0]), float(pos[1]), float(pos[2]) + box["dims"][2] / 2]
+    out = {"box": box}
+    if (o.get("asset") or {}).get("part") == "cup":
+        out["spheres"] = HS.spheres_world(HS.cup_spheres(ACFG, HELD_LAYOUT), pos, quat)
+    return out
+
+
+def support_under(obstacles, xy, z_base, tol=0.006, margin=0.0):
+    """Names of the boxes whose top face is within `tol` of z_base under xy: the INTENDED contact of a held descent
+    (table, drip tray + plinth, tray). Boxes are yaw-only (station frame)."""
+    out = []
+    for b in obstacles:
+        q = b.get("quat", [1, 0, 0, 0]); yaw = math.atan2(2 * (q[0] * q[3] + q[1] * q[2]), 1 - 2 * (q[2] ** 2 + q[3] ** 2))
+        d = np.asarray(xy[:2], float) - np.asarray(b["pos"][:2], float); c, s = math.cos(-yaw), math.sin(-yaw)
+        lx, ly = c * d[0] - s * d[1], s * d[0] + c * d[1]; hx, hy, hz = [v / 2 for v in b["dims"]]
+        if abs(lx) <= hx + margin and abs(ly) <= hy + margin and abs(b["pos"][2] + hz - z_base) <= tol:
+            out.append(b["name"])
+    return out
+
+
+def held(ep, o):
+    """Attach payload for the held object at its current pose (no intended contact)."""
+    return _carry_box(ep, o)
+
+
+CONTACT_BAND_M = 0.015      # held object may overlap a (padded) place support only while its base is within this band
+CONTACT_FOOTPRINT_M = 0.010  # ... and with its base centre inside the support footprint shrunk by this margin
+CONTACT_PEN_TOL_M = 0.001    # base may touch, never sink: reference >= support top - 1 mm (resting contact 0.76 mm, lid_v16)
+
+
+def place_contact(obs, xy, z_base, ref):
+    """(support names, contact spec) for a held descent onto the surface under xy at z_base (validated again by the
+    planner service against its SUPPORT_KINDS whitelist)."""
+    names = support_under(obs, xy, z_base)
+    if not names:
+        return [], None
+    by = {b["name"]: b for b in obs}; top = max(by[n]["pos"][2] + by[n]["dims"][2] / 2 for n in names)
+    return names, {"kind": "place", "ref": [float(v) for v in ref], "ref_min_z": top - CONTACT_PEN_TOL_M, "band_top_z": top + CONTACT_BAND_M,
+                   "lateral": {"footprint_margin": CONTACT_FOOTPRINT_M}}
+
+
+def held_on(ep, o, obs, xy, z_base):
+    """Held cup descending onto its support: held model + whitelisted support + explicit contact band/containment.
+    Reference point = the cup frame origin (its base centre)."""
+    m = _carry_box(ep, o); names, c = place_contact(obs, xy, z_base, T.body_pose(ep.obj_path)["pos"])
+    if names:
+        m["support"] = names; m["contact"] = c
+    return m
+
+
+HELD_KINDS = ("cup", "lid")
+
+
+def _other_held(ep, side):
+    """World spheres of the object the OTHER arm holds (an obstacle for this arm), or None if it holds nothing.
+    Supported types are explicit: the D00864 cup (profile model at its live pose) and the lid (32-sphere model at its
+    live pose). Anything else raises: an unmodelled held object must not be silently ignored."""
+    oth = "right" if side == "left" else "left"; h_ = (getattr(ep, "holding", {}) or {}).get(oth)
+    if not h_:
+        return None
+    if h_.get("kind") == "cup":
+        p = T.body_pose(ep.obj_path); return np.asarray(HS.spheres_world(HS.cup_spheres(ACFG, HELD_LAYOUT), p["pos"], p["quat"])).tolist()
+    if h_.get("kind") == "lid":
+        p = T.body_pose(ep.lid_path); return np.asarray(HS.spheres_world(HS.lid_spheres(LID_FRAME_BASE, LID_SPHERE_LAYOUT), p["pos"], p["quat"])).tolist()
+    raise ValueError(f"other arm holds an unmodelled object type {h_.get('kind')!r}: refusing to plan")
+
+
+def _holding(o):
+    """ep.holding entry for a held scene object (cup asset -> 'cup'; other kinds are recorded as such and make the
+    other arm's planning fail closed via _other_held)."""
+    return {"kind": "cup" if o.get("kind") == "cup_asset" else str(o.get("kind")), "id": o.get("id")}
+
+
+def _carry_box(ep, o):
+    p = T.body_pose(ep.obj_path); return _held_model(o, p["pos"], p["quat"])
+
+
+def _upright(ep, side):
+    """Held-object up axis in the tool frame from the measured poses (constant while rigidly held)."""
+    lim = FILL.spill_limits(ACFG, ep.fill_fraction or 0.0)
+    _, tq = _tcp(ep, side); return {"axis_tool": HS.up_axis_in_tool(tq, T.body_pose(ep.obj_path)["quat"]), "max_tilt_deg": lim["plan_max_deg"]}
+
+
+def carry_plan(side, q_start, goal, obs, osph, attach, upright, other_held=None):
+    """Collision-free carry that keeps the held cup within upright['max_tilt_deg'] of vertical. cuRobo 0.9 has no path
+    orientation cost: the free-space plan is checked along its path by the service; if it tilts too far (serve_v1: the
+    empty cup went to 179 deg), fall back to straight Cartesian segments at the goal orientation (up to a clear height,
+    across, down to the goal), whose path orientation tolerance is 8 deg."""
+    r = pl.plan_pose(side=side, q_start=list(q_start), goal=goal, obstacles=obs, other_spheres=osph, attach=attach, upright=upright, other_held=other_held)
+    if r.get("success") or "upright_violation" not in str(r.get("status")):
+        return r
+    tried = []
+    for wps in cartesian_chains(np.asarray(pl.fk(side=side, q=list(q_start))["pos"]), goal):
+        r2 = pl.plan_waypoints(side=side, q_start=list(q_start), waypoints=wps, obstacles=obs, other_spheres=osph, attach=attach, upright=upright, other_held=other_held)
+        tried.append(str(r2.get("status")))
+        if r2.get("success"):
+            break
+    r2["upright_fallback"] = True; r2["free_space_status"] = r.get("status"); r2["fallback_tried"] = tried
+    return r2
+
+
+def cartesian_chains(p0, goal):
+    """Straight-segment carries at the goal orientation, tried in order: direct; up-across-down with 2 / 5 cm clearance."""
+    g = np.asarray(goal["pos"], float); q = goal["quat"]; out = [[{"pos": g.tolist(), "quat": q}]]
+    for dz in (0.02, 0.05):
+        zs = max(p0[2], g[2]) + dz
+        out.append([{"pos": [float(p0[0]), float(p0[1]), zs], "quat": q}, {"pos": [float(g[0]), float(g[1]), zs], "quat": q}, {"pos": g.tolist(), "quat": q}])
+    return out
+
+
+def _yaw_of(quat_wxyz):
+    w, x, y, z = quat_wxyz; return math.degrees(math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))
+
+
+def _obj_now(ep, o):
+    """The scene object dict with its CURRENT simulated pose (later stages start where physics left the cup)."""
+    p = T.body_pose(ep.obj_path); o2 = json.loads(json.dumps(o, default=list))
+    o2["pos"] = [float(v) for v in p["pos"]]; o2["yaw_deg"] = float(_yaw_of(p["quat"])); return o2
+
+
+# Approach direction into the brew recess = a * (into the machine) + b * (lateral, from the arm's side). Straight in
+# (b = 0) is blocked by the portafilter handle (#60 check_station_reach: 18.8 mm short); #60 reached the cup pose with
+# (0.8, 0.6) to 6.0 mm. The planner picks the first mix whose grasp, carry and slide are all plannable.
+SPOUT_MIXES = W.SPOUT_MIXES
+SPOUT_SLIDE_M = 0.13
+SPOUT_PICK_SPREAD = (0, -10, 10)      # table -> spout: tool-yaw offsets (deg) around each approach mix, tried in order
+RETRIEVE_SPREAD = (0, -10, 10)        # spout -> handover: same, for the reach-in grasp
+# table -> spout grasp yaw offsets (deg) from the slot yaw, tried after the slot yaw itself failed for every mix: the tool
+# turns about the vertical during the carry (axisymmetric cup), so the slot insertion is unchanged
+SIDE_PICK_SPREAD = (0, -15, 15, -30, 30)             # side pick (lidded cup at the handover spot): unchanged
+PLACE_YAW_OFFSETS = (0, -30, 30, -60, 60, -90, 90, -120, 120, 180)   # tool re-yaw (deg) between pick and place, tried in order
+SPOUT_REGRASP_YAWS = (0, -20, 20, -40, 40, -60, 60, -90, 90, -120, 120, 150, -150, 180)
+# D00864 with the measured-profile spheres (docs section 8, offline replay of serve_v1): the outlet sits 36.8 mm in front
+# of the machine-body block and the cup rim radius is 37.6 mm, so the cup cannot be centred under the outlet; and the
+# held model needs 100.2 + 6.0 (top) + 12.1 (bottom) mm of the 134 mm between drip tray and portafilter handle plus the
+# 5 mm padding on both. Slide 20 mm above the tray, 14 mm out from the body along the machine's facing direction:
+# straight slide clears the padded boxes by >= 1.6 mm (sphere model); the outlet stays 14 mm off the cup axis, 22 mm
+# inside the inner rim (36.1 mm).
+# round 6 (offline solve with fingers checked, docs section 9): + 4 mm sideways AWAY from the steam wand (sign from the wand
+# obstacle position). Mix (0.8, 0.6), wrist spread 0 (the collector's first candidate): gripper gate certified >= 3.08 mm
+# (padded), gripper spheres >= 10.5 mm and gripper collision meshes >= 17.4 mm from the unpadded wand; outlet 14.6 mm off
+# the cup axis (fill gate 22 mm).
+SPOUT_PROFILE = {"drop_m": 0.020, "away_m": 0.014, "lateral_away_from_wand_m": 0.004}
+# cup-rootcause-mt6 (diagnostic experiment, NOT reviewed behaviour): per-table fix knobs that tools/datagen/multitable.py
+# installs into this module before resuming each table (--table-plan "fix"). Empty = the reviewed baseline. The single
+# station collector never sets it. Padding, sphere models, collision/contact checks, tilt guard and verifier are unchanged.
+FIX = {}
+
+
+def _fx(k, d=None):
+    return FIX.get(k, d) if FIX else d
+
+
+def _spout_dir(side, goal_xy, mix):
+    return W.spout_approach_dir(geo["machine"], geo["arm_bases"][side], goal_xy, mix)
+
+
+def spout_targets(spout_xy, z_base, off, dt, machine_dir, profile=False, wand_xy=None):
+    """In-slot target for the cup: (spot = cup-frame origin target, ins = TCP insert pose, pre = TCP 13 cm before it,
+    drop = slide height above the tray). profile=True: D00864 profile-sphere model (SPOUT_PROFILE)."""
+    prof = dict(SPOUT_PROFILE, **(_fx("spout_profile") or {}))
+    drop = prof["drop_m"] if profile else SPOUT_DROP_M
+    md = np.r_[np.asarray(machine_dir, float)[:2], 0.0]; md = md / max(np.linalg.norm(md), 1e-9)
+    lat = np.array([-md[1], md[0], 0.0])
+    side_sign = float(np.sign(np.dot(np.asarray(wand_xy[:2], float) - np.asarray(spout_xy[:2], float), lat[:2]))) if wand_xy is not None else 0.0
+    shift = prof["away_m"] * md - side_sign * prof.get("lateral_away_from_wand_m", 0.0) * lat
+    spot = np.array([spout_xy[0], spout_xy[1], z_base + drop]) + (shift if profile else 0.0)
+    ins = spot + np.asarray(off, float); pre = ins - SPOUT_SLIDE_M * np.asarray(dt, float)
+    return spot, ins, pre, drop
+
+
+def _wand_xy():
+    """Steam-wand obstacle centre (the in-slot target shifts away from it)."""
+    w = next((b for b in W.static_obstacles(geo) if b["name"] == "machine_steam_wand"), None)
+    return None if w is None else w["pos"][:2]
+
+
+def _rot_z(v, ang):
+    """Rotate a 3-vector about the world vertical by ang (rad)."""
+    c, s = math.cos(ang), math.sin(ang); v = np.asarray(v, float); return np.array([c * v[0] - s * v[1], s * v[0] + c * v[1], v[2]])
+
+
+def _tool_axis(cand):
+    return np.array([math.cos(cand["yaw"]), math.sin(cand["yaw"]), 0.0])
+
+
+def run_to_spout(ep, o=None, goal=None, side=None):
+    """Side-grasp the cup on the table with the tool axis along a DIAGONAL approach into the brew recess, carry it to
+    13 cm before the slot along that axis, slide in under the spout, set it on the drip tray, release and back out
+    along the same axis (the fingers withdraw around the cup)."""
+    sc = ep.sc; goal = goal or sc["goal"]; o = o or sc["objects"][0]; side = side or goal.get("arm") or "left"; other = "right" if side == "left" else "left"
+    osph = pl.spheres(side=other, q=ep.q(other).tolist())
+    obs = W.static_obstacles(geo) + W.fixture_obstacles(sc) + [W.object_box(x) for x in sc["objects"] if x["id"] != o["id"]]
+    profile = (o.get("asset") or {}).get("part") == "cup"; lift = 0.05; tried = []
+    h = o["dims"].get("h", 0.09); zf = max(SPOUT_GRASP_FRAC, SIDE_TCP_MIN_M / h)
+    # cup-reliability round 1: the slot needs the tool along the slot axis at insertion, but the cup is axisymmetric, so
+    # the GRASP yaw may differ: grasp at a reachable yaw and turn the tool about the vertical during the carry. Pass 1 is
+    # exactly the previous behaviour (grasp yaw == slot yaw); pass 2 adds re-yawed grasps (SPOUT_REGRASP_YAWS). In the
+    # multitable runs 6/15 table cups had no slot-yaw side grasp reachable at all (kinematic replay).
+    cand = slot = None; PRE = {}
+    for regrasp in ((0,), tuple(d for d in SPOUT_REGRASP_YAWS if d != 0)):
+        for mix in SPOUT_MIXES:
+            d = _spout_dir(side, goal["xy"], mix); theta = math.atan2(d[1], d[0])
+            for sdd in SPOUT_PICK_SPREAD:
+                slot_c = W.side_grasp_candidates(o, theta + math.radians(sdd), spread_deg=(0,), z_frac=zf)[0]
+
+                def accept(r, cand_, mix=mix, slot_c=slot_c):
+                    """Before moving: is carry -> pre-slot -> slide-in plannable from the end of this grasp's lift?"""
+                    dt_ = _tool_axis(slot_c); dy = slot_c["yaw"] - cand_["yaw"]
+                    off_ = _rot_z(np.asarray(cand_["pos"], float) - np.asarray(o["pos"], float), dy)
+                    _, ins_, pre_, _ = spout_targets(goal["xy"], goal["z_base"], off_, dt_, _machine_dir(), profile, _wand_xy())
+                    hm = _held_model(o, [o["pos"][0], o["pos"][1], o["pos"][2] + lift], W.yaw_quat(o["yaw_deg"]))
+                    q0 = r["lift"]["q"][-1]
+                    up = {"axis_tool": HS.up_axis_in_tool(cand_["quat"], W.yaw_quat(o["yaw_deg"])), "max_tilt_deg": FILL.spill_limits(ACFG, ep.fill_fraction or 0.0)["plan_max_deg"]}
+                    r2 = carry_plan(side, q0, {"pos": pre_.tolist(), "quat": slot_c["quat"]}, obs, osph, hm, up)
+                    if not r2.get("success"):
+                        return False, f"precheck carry {mix}: " + str(r2.get("status") or r2.get("error"))
+                    hm2 = _held_model(o, (np.asarray(pre_) - off_).tolist(), W.qmul(W.yaw_quat(math.degrees(dy)), W.yaw_quat(o["yaw_deg"])))
+                    r3 = pl.plan_waypoints(side=side, q_start=list(r2["traj"]["q"][-1]), waypoints=[{"pos": ins_.tolist(), "quat": slot_c["quat"]}], obstacles=obs, other_spheres=osph, attach=hm2)
+                    if not r3.get("success"):
+                        return False, f"precheck slide {mix}: " + str(r3.get("status") or r3.get("error"))
+                    PRE[id(cand_)] = {"off": np.asarray(off_, float), "ins": np.asarray(ins_, float), "pre": np.asarray(pre_, float),
+                                      "slide_clearance_mm": r3.get("held_clearance_mm")}
+                    return True, None
+                ep.phase = "grasp_plan"
+                cand, err = _side_pick(ep, side, o, theta + math.radians(sdd), lift, osph, approach=0.07, spread=regrasp, accept=accept)
+                tried.append({"mix": mix, "slot_dd": sdd, "regrasp": "slot yaw" if regrasp == (0,) else "re-yawed", "error": err})
+                if cand is not None:
+                    slot = slot_c; break
+                if err and err.startswith("grasp slipped"):
+                    return {"ok": False, "failure": err, "arm": side, "mix_tried": tried}
+            if cand is not None:
+                break
+        if cand is not None:
+            break
+    if cand is None:
+        return {"ok": False, "failure": "no plannable diagonal approach: " + "; ".join(str(t["error"]) for t in tried[:8]), "arm": side, "mix_tried": tried}
+    gq = slot["quat"]; dt = _tool_axis(slot); dyaw = slot["yaw"] - cand["yaw"]
+    tcp, _ = _tcp(ep, side); off = _rot_z(tcp - np.asarray(T.body_pose(ep.obj_path)["pos"]), dyaw)
+    spot, ins, pre, drop = spout_targets(goal["xy"], goal["z_base"], off, dt, _machine_dir(), profile, _wand_xy())
+    from crossbot.datagen import spawn_height as _SH
+    pc = PRE.get(id(cand)) or {}
+    diag = {"fix": dict(FIX), "precheck_slide_clearance_mm": pc.get("slide_clearance_mm"),
+            "inhand_offset_minus_precheck_mm": [round(float(v) * 1000, 2) for v in (off - pc["off"])] if pc else None,
+            "insert_minus_precheck_insert_mm": [round(float(v) * 1000, 2) for v in (ins - pc["ins"])] if pc else None,
+            "cup_tilt_after_lift_deg": round(float(_SH.tilt_deg(T.body_pose(ep.obj_path)["quat"])), 2)}
+    if _fx("use_precheck_insert") and pc:          # fix: execute the TCP insert that the precheck validated (cup lands off by the in-hand shift)
+        ins, pre = pc["ins"].copy(), pc["pre"].copy(); diag["used_precheck_insert"] = True
+    ep.holding[side] = _holding(o)
+    ep.phase = "carry"; ep.tilt_guard.active = True
+    r2 = carry_plan(side, ep.q(side).tolist(), {"pos": pre.tolist(), "quat": gq}, obs, osph, held(ep, o), _upright(ep, side), _other_held(ep, side))
+    if not r2.get("success"):
+        return {"ok": False, "failure": "plan carry: " + str(r2.get("status") or r2.get("error")), "arm": side, "mix": mix, "diag": diag}
+    ctraj = r2["traj"] if not _fx("carry_slowdown") else dict(r2["traj"], dt=r2["traj"]["dt"] * float(_fx("carry_slowdown")))
+    held_follow(ep, side, ctraj, C.GRIPPER_CLOSED, ep.time_scaling)
+    if _fx("settle_before_slide_s"):               # fix: hold still before planning the slide (arm lag / cup still moving in hand)
+        ep.step(int(float(_fx("settle_before_slide_s")) * PHYS_HZ))
+    tcp_s, _ = _tcp(ep, side); bp_s = T.body_pose(ep.obj_path)
+    diag.update({"cup_tilt_at_slide_start_deg": round(float(_SH.tilt_deg(bp_s["quat"])), 2),
+                 "joint_err_at_slide_start_deg": round(float(np.max(np.abs(np.degrees(ep.tgt[side][0] - ep.q(side))))), 3),
+                 "tcp_minus_pre_mm": [round(float(v) * 1000, 1) for v in (np.asarray(tcp_s) - pre)],
+                 "inhand_offset_at_slide_minus_precheck_mm": [round(float(v) * 1000, 2) for v in (_rot_z(np.asarray(tcp_s) - np.asarray(bp_s["pos"]), dyaw) - pc["off"])] if pc else None})
+    ep.phase = "slide_in"
+    r3 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": ins.tolist(), "quat": gq}], obstacles=obs, other_spheres=osph, attach=held(ep, o),
+                           other_held=_other_held(ep, side))
+    diag["slide_reply"] = {k: (v if not isinstance(v, (list, dict)) or len(json.dumps(v, default=str)) < 600 else "<large>") for k, v in r3.items() if k != "traj"}
+    if not r3.get("success") and _fx("slide_retry"):   # fix: closed-loop retry of the slide target in small steps (same checks)
+        lat_ = np.array([-dt[1], dt[0], 0.0]); diag["slide_retry"] = []
+        for a_, l_, z_ in ((0, -2, 0), (0, 2, 0), (0, -4, 0), (0, 4, 0), (2, 0, 0), (-2, 0, 0), (0, 0, 2), (0, -6, 0), (0, 6, 0), (-4, 0, 0)):
+            ins2 = ins + (a_ * dt + l_ * lat_ + np.array([0.0, 0.0, z_])) / 1000.0
+            r3 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": ins2.tolist(), "quat": gq}], obstacles=obs, other_spheres=osph,
+                                   attach=held(ep, o), other_held=_other_held(ep, side))
+            diag["slide_retry"].append({"delta_mm": [a_, l_, z_], "ok": bool(r3.get("success")), "status": str(r3.get("status") or r3.get("error"))})
+            if r3.get("success"):
+                ins = ins2; break
+    if not r3.get("success"):
+        return {"ok": False, "failure": "plan slide in: " + str(r3.get("status") or r3.get("error")), "arm": side, "mix": mix, "diag": diag}
+    held_follow(ep, side, r3["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
+    tcp_in, _ = _tcp(ep, side)
+    ep.phase = "lower"
+    low = ins - np.array([0.0, 0.0, drop - SPOUT_RELEASE_M])
+    r3b = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": low.tolist(), "quat": gq}], obstacles=obs, other_spheres=osph,
+                            attach=held_on(ep, o, obs, spot[:2], goal["z_base"]), other_held=_other_held(ep, side))
+    if r3b.get("success"):
+        held_follow(ep, side, r3b["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
+    tcp_low, _ = _tcp(ep, side)
+    ep.phase = "release"; ep.tilt_guard.active = False; ep.holding[side] = None; ep.grip(side, C.GRIPPER_OPEN, 0.6)
+    ep.phase = "slide_out"
+    tcp, _ = _tcp(ep, side)
+    # released: no held object, but the fingers withdraw past the steam wand -> fingers enabled + gripper gate
+    r4 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - SPOUT_SLIDE_M * dt).tolist(), "quat": gq}], obstacles=obs, other_spheres=osph,
+                           disable_contact=False, check_gripper=True)
+    if r4.get("success"):
+        ep.follow(side, r4["traj"], C.GRIPPER_OPEN)
+    ep.phase = "settle"; ep.step(int(0.8 * PHYS_HZ))
+    s = cfg["tasks"]["cup_place"]["success"]
+    chk = success.placed(ep.track[-12:], spot[:2].tolist(), goal["z_base"], s["pos_tol_m"], s["upright_tol_deg"], s["stable_s"], ep.grip_closed[-12:], REC_HZ)
+    ang = math.degrees(math.acos(max(-1.0, min(1.0, float(np.dot(dt, -np.r_[_machine_dir()[:2], 0.0]))))))
+    return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side, "slide_out_planned": bool(r4.get("success")), "diag": diag,
+            "target": {"model": "profile_spheres" if profile else "box_fit", "drop_m": drop, "cup_axis_to_outlet_mm": round(float(np.linalg.norm(spot[:2] - np.asarray(goal["xy"]))) * 1000, 1),
+                       "carry_upright_fallback": bool(r2.get("upright_fallback")), "carry_max_tilt_deg": r2.get("max_tilt_deg"), "slide_held_clearance_mm": r3.get("held_clearance_mm")},
+            "approach": {"mix": list(mix), "regrasp_yaw_deg": round(math.degrees(dyaw), 1), "tool_axis_xy": [round(float(v), 3) for v in dt[:2]], "angle_from_straight_in_deg": round(ang, 1),
+                         "tcp_minus_commanded_insert_mm": [round(float(v) * 1000, 1) for v in (np.asarray(tcp_in) - ins)],
+                         "lower_planned": bool(r3b.get("success")), "tcp_minus_commanded_lower_mm": [round(float(v) * 1000, 1) for v in (np.asarray(tcp_low) - low)]}, "mix_tried": tried}
+
+
+def _retreat(ep, side, tcp, dt, gq, osph):
+    """Back the open gripper away along the tool axis after a release (same plan as before: straight segment, static
+    obstacles). chain1, opt-in FIX["retreat_retry"]: the single 10 cm plan failed intermittently (planner-only replay of
+    chain5 from the recorded state: the same call succeeds on one try and fails on another), which left the arm around
+    the cup for the next stage. With the knob the plan is retried, also at 8 and 12 cm."""
+    dists = (0.10, 0.10, 0.08, 0.12, 0.10, 0.08) if _fx("retreat_retry") else (0.10,)
+    for n_, d_ in enumerate(dists):
+        r_ = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - d_ * dt).tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
+        if r_.get("success"):
+            ep.follow(side, r_["traj"], C.GRIPPER_OPEN); return {"success": True, "tries": n_ + 1, "dist_m": d_}
+    return {"success": False, "tries": len(dists)}
+
+
+def _clear_arm(ep, side, o):
+    """chain1 (opt-in FIX["clear_arm_a"]): after its last stage, move the arm back to the home TCP pose so it is out of
+    the other arm's way (collision-checked free-space plan; the cup at its CURRENT pose is an obstacle). Not fatal."""
+    other = "right" if side == "left" else "left"; osph = pl.spheres(side=other, q=ep.q(other).tolist())
+    obs = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + [W.object_box(_obj_now(ep, o))]
+    hf = pl.fk(side=side, q=HOME.tolist()); best = None; n_ok = 0
+    for _ in range(5):
+        r_ = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": list(hf["pos"]), "quat": list(hf["quat"])}, obstacles=obs, other_spheres=osph)
+        if not r_.get("success"):
+            continue
+        n_ok += 1; qa = np.asarray(r_["traj"]["q"], float)[:, :7]; s_ = float(np.degrees(np.abs(qa - qa[0]).max(0)).sum())
+        if best is None or s_ < best[0]:
+            best = (s_, r_)
+        if s_ <= 450.0:
+            break
+    if best is None:
+        return {"ok": False, "failure": "no plan to the home pose", "arm": side}
+    ep.phase = "clear"; ep.follow(side, best[1]["traj"], C.GRIPPER_OPEN)
+    return {"ok": True, "failure": None, "arm": side, "joint_travel_sum_deg": round(best[0], 0), "plans_ok": n_ok}
+
+
+def run_from_spout(ep, o=None, goal=None, side=None):
+    """Reach into the recess along the diagonal axis, side-grasp, lift 20 mm off the drip tray, slide out along the
+    tool axis, carry to the goal (handover spot), set the cup down, release and back away along the tool axis."""
+    sc = ep.sc; goal = goal or sc["goal"]; o = o or sc["objects"][0]; side = side or goal.get("arm") or "left"; other = "right" if side == "left" else "left"
+    osph = pl.spheres(side=other, q=ep.q(other).tolist())
+    obs = W.static_obstacles(geo) + W.fixture_obstacles(sc) + [W.object_box(x) for x in sc["objects"] if x["id"] != o["id"]]; tried = []; lift = SPOUT_LIFT_M
+    for mix in SPOUT_MIXES:
+        d = _spout_dir(side, o["pos"][:2], mix); theta = math.atan2(d[1], d[0])
+
+        def accept(r, cand, mix=mix):
+            dt = _tool_axis(cand); q0 = r["lift"]["q"][-1]
+            tcp0 = np.asarray(cand["pos"], float) + np.array([0, 0, lift])
+            hm = _held_model(o, [o["pos"][0], o["pos"][1], o["pos"][2] + lift], W.yaw_quat(o["yaw_deg"]))
+            r2 = pl.plan_waypoints(side=side, q_start=list(q0), waypoints=[{"pos": (tcp0 - 0.14 * dt).tolist(), "quat": cand["quat"]}], obstacles=obs, other_spheres=osph, attach=hm)
+            return (True, None) if r2.get("success") else (False, f"precheck slide out {mix}: " + str(r2.get("status") or r2.get("error")))
+        ep.phase = "grasp_plan"
+        cand, err = _side_pick(ep, side, o, theta, lift, osph, approach=SPOUT_SLIDE_M, spread=RETRIEVE_SPREAD, accept=accept)
+        tried.append({"mix": mix, "error": err})
+        if cand is not None:
+            break
+        if err and err.startswith("grasp slipped"):
+            return {"ok": False, "failure": err, "arm": side, "mix_tried": tried}
+    if cand is None:
+        return {"ok": False, "failure": "no plannable diagonal reach-in: " + "; ".join(str(t["error"]) for t in tried), "arm": side, "mix_tried": tried}
+    gq = cand["quat"]; dt = _tool_axis(cand)
+    tcp, _ = _tcp(ep, side)
+    ep.holding[side] = _holding(o); ep.tilt_guard.active = True
+    ep.phase = "slide_out"
+    r2 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - 0.14 * dt).tolist(), "quat": gq}], obstacles=obs, other_spheres=osph, attach=held(ep, o),
+                           upright=_upright(ep, side), other_held=_other_held(ep, side))
+    if not r2.get("success"):
+        return {"ok": False, "failure": "plan slide out: " + str(r2.get("status") or r2.get("error")), "arm": side,
+                "slide_reply": {k_: v_ for k_, v_ in r2.items() if k_ not in ("traj", "rejected_traj") and len(json.dumps(v_, default=str)) < 600}}
+    held_follow(ep, side, r2["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
+    tcp, _ = _tcp(ep, side); off0 = tcp - np.asarray(T.body_pose(ep.obj_path)["pos"]); p0 = T.body_pose(ep.obj_path)
+    spot = np.array([goal["xy"][0], goal["xy"][1], goal["z_base"] + 0.003])
+    # cup-reliability round 1: the placing tool yaw may differ from the reach-in yaw (axisymmetric cup): plan the carry
+    # AND the descend for each placing yaw before moving, first yaw = the previous behaviour (no re-yaw)
+    ep.phase = "carry"; why = []; r3 = r4 = None
+    for dd in PLACE_YAW_OFFSETS:
+        dy = math.radians(dd); gq_d = W.qmul(W.yaw_quat(dd), gq); off = _rot_z(off0, dy); place = spot + off; pre = place + np.array([0, 0, 0.06])
+        r3 = carry_plan(side, ep.q(side).tolist(), {"pos": pre.tolist(), "quat": gq_d}, obs, osph, held(ep, o), _upright(ep, side), _other_held(ep, side))
+        if not r3.get("success"):
+            why.append(f"carry {dd:+d}: " + str(r3.get("status") or r3.get("error"))); continue
+        cup_pre = pre - off; hm = _held_model(o, cup_pre.tolist(), W.qmul(W.yaw_quat(dd), p0["quat"]))
+        sup, con = place_contact(obs, goal["xy"], goal["z_base"], cup_pre)
+        r4 = pl.plan_waypoints(side=side, q_start=list(r3["traj"]["q"][-1]), waypoints=[{"pos": place.tolist(), "quat": gq_d}], obstacles=obs, other_spheres=osph,
+                               attach=dict(hm, support=sup, contact=con) if sup else hm, upright=_upright(ep, side), other_held=_other_held(ep, side))
+        if not r4.get("success"):
+            why.append(f"descend {dd:+d}: " + str(r4.get("status") or r4.get("error"))); continue
+        gq = gq_d; dt = _tool_axis({"yaw": math.atan2(dt[1], dt[0]) + dy}); break
+    else:
+        return {"ok": False, "failure": "plan carry/descend to the goal: " + "; ".join(why[:6]), "arm": side}
+    held_follow(ep, side, r3["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
+    ep.phase = "descend"
+    # re-plan the descend from the measured state (the carry was executed with tracking error); same attach rules
+    r4 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": place.tolist(), "quat": gq}], obstacles=obs, other_spheres=osph,
+                           attach=held_on(ep, o, obs, goal["xy"], goal["z_base"]), upright=_upright(ep, side), other_held=_other_held(ep, side))
+    if not r4.get("success"):
+        return {"ok": False, "failure": "plan descend: " + str(r4.get("status") or r4.get("error")), "arm": side}
+    held_follow(ep, side, r4["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
+    ep.phase = "release"; ep.tilt_guard.active = False; ep.holding[side] = None; ep.grip(side, C.GRIPPER_OPEN, 0.6)
+    tcp, _ = _tcp(ep, side)
+    ep.phase = "retreat"
+    r5 = _retreat(ep, side, tcp, dt, gq, osph)
+    ep.phase = "settle"; ep.step(int(0.8 * PHYS_HZ))
+    s = cfg["tasks"]["cup_place"]["success"]
+    chk = success.placed(ep.track[-12:], goal["xy"], goal["z_base"], s["pos_tol_m"], s["upright_tol_deg"], s["stable_s"], ep.grip_closed[-12:], REC_HZ)
+    return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side, "retreat_planned": bool(r5.get("success")), "mix": list(mix), "mix_tried": tried}
+
+
+def run_make_coffee(ep):
+    """Serving chain in ONE recorded episode (privileged scripted expert):
+    arm A table -> under the spout (diagonal) -> press one_cup -> wait for the brew -> spout -> handover spot,
+    then (--then-tray) arm B handover spot -> tray. Each stage has its own success check; the episode succeeds only if
+    every stage does. A failed stage stops the chain."""
+    sc, goal = ep.sc, ep.sc["goal"]; a_arm = goal.get("arm") or "left"; b_arm = "right" if a_arm == "left" else "left"
+    o0 = sc["objects"][0]; spout = {"type": "place", "xy": goal["spout"]["xy"], "z_base": goal["spout"]["z_base"], "arm": a_arm}
+    stages = []
+
+    def done(ok, failure=None):
+        return {"ok": ok, "failure": failure, "arm": a_arm, "stages": stages, "chain": goal.get("chain"), "then_tray": bool(a.then_tray)}
+    ep.chain_stage = "to_spout"
+    r = run_to_spout(ep, o=o0, goal=spout, side=a_arm); r["stage"] = "to_spout"; stages.append(r)
+    if not r["ok"]:
+        return done(False, "to_spout: " + str(r.get("failure")))
+    if "press_one_cup" in (goal.get("chain") or []):
+        ep.chain_stage = "press"
+        r = run_press(ep, button="one_cup", expect={"brewing": "one_cup"}, side=a_arm); r["stage"] = "press_one_cup"; stages.append(r)
+        if not r["ok"]:
+            return done(False, "press_one_cup: " + str(r.get("failure")))
+        if "wait_brew" in goal["chain"]:
+            ep.phase = "wait_brew"; ep.chain_stage = "fill"; t_end = ep.panel.state.t_busy_until; n = 0
+            while ep.panel.state.brewing and n < int(40 * PHYS_HZ):
+                ep.step(SUB); n += SUB
+            # chain1: update_brew_fill only runs while the machine is brewing and steps the level in >= 1 % increments, so the
+            # last increment (to the target at t = brew duration) is skipped when the brew timer ends first (seen: 0.9867).
+            # If the cup stood under the outlet for the whole brew, complete the linear ramp to its end value.
+            if ep.fill_dynamic and not ep.panel.state.brewing and 0.0 < BREW_TARGET_FRACTION - (ep.fill_fraction or 0.0) <= 0.02 \
+                    and not any(b_.get("event") == "cup_not_under_spout" for b_ in ep.brew_log):
+                p_ = ep.set_fill(BREW_TARGET_FRACTION)
+                ep.brew_log.append({"t": round(ep.k / PHYS_HZ, 3), "fraction": BREW_TARGET_FRACTION, "volume_ml": round(p_["volume_ml"], 1), "mass_kg": round(p_["mass_kg"], 5), "event": "brew_end_final_step"})
+                ep.step(SUB)
+            filled = (not ep.fill_dynamic) or (ep.fill_fraction or 0.0) >= BREW_TARGET_FRACTION - 1e-6
+            stages.append({"stage": "wait_brew", "ok": (not ep.panel.state.brewing) and filled, "waited_sim_s": round(n / PHYS_HZ, 2), "t_busy_until": t_end,
+                           "fill_fraction": ep.fill_fraction, "fill_ml": ep.fill_ml, "brew_log": ep.brew_log[-12:],
+                           "note": "quasi-static fill: payload mass/COM/inertia + baked level mesh rise with brew progress; no fluid simulated"})
+            if not stages[-1]["ok"]:
+                return done(False, "wait_brew: " + ("still brewing" if ep.panel.state.brewing else f"cup not filled (fraction {ep.fill_fraction}); see brew_log"))
+    ep.chain_stage = "to_handover"
+    r = run_from_spout(ep, o=_obj_now(ep, o0), goal={"type": "place", "xy": goal["xy"], "z_base": goal["z_base"]}, side=a_arm)
+    r["stage"] = "to_handover"; stages.append(r)
+    if not r["ok"]:
+        return done(False, "to_handover: " + str(r.get("failure")))
+    if ep.lid_path:          # serving: the OTHER arm closes the lid on the filled cup at the handover spot
+        ep.chain_stage = "lid"
+        r = run_lid_close(ep, o0, b_arm); r["stage"] = "lid_close"; stages.append(r)
+        if not r["ok"]:
+            return done(False, "lid_close: " + str(r.get("failure")))
+    if a.then_tray and _fx("clear_arm_a"):
+        r = _clear_arm(ep, a_arm, o0); r["stage"] = "arm_a_clear"; stages.append(r)
+    if a.then_tray:
+        t = sc["fixtures"]["tray"]
+        tray_goal = {"type": "place", "xy": [float(t["pos"][0]), float(t["pos"][1])], "z_base": float(t["pos"][2]) + randomize.TRAY_BASE_M, "arm": b_arm}
+        ep.chain_stage = "to_tray"
+        if ep.lid_path:
+            r = run_side_place(ep, _obj_now(ep, o0), tray_goal, b_arm, lidded=True)
+            rel = lid_relation(ep, ep.obj_path); r["lid_relation_at_tray"] = rel; r["lid_still_seated"] = _seated(rel); r["ok"] = bool(r["ok"]) and _seated(rel)
+        else:            # open cup (lid parked): the same open-cup tray skill as cup_place_open/handover_to_tray_open
+            r = run_side_place(ep, _obj_now(ep, o0), tray_goal, b_arm, lidded=False)
+        r["stage"] = "handover_to_tray"; stages.append(r)
+        if not r["ok"]:
+            return done(False, "handover_to_tray: " + str(r.get("failure")))
+    return done(True)
+
+
+BREW_TARGET_FRACTION = 1.0    # one_cup brews to the cup's usable full volume (no brew volume in the station model; assumption)
+LID_FRAME_BASE = 0.0933       # derived lid file: flange bottom above the (cup) frame origin
+# size variants (cup-size-variants): multitable.py installs the scaled values per table/episode; defaults = 1.00x
+LID_GRIP = None                # crossbot.datagen.lid grip dims (None = lid.LID, 1.00x)
+LID_SPHERE_LAYOUT = None       # held-lid sphere layout (None = held_spheres.LID_LAYOUT, 1.00x)
+LID_SEAT_PLANE_Z = None        # seat-plane height for the reported seat_plane_offset (None = lid.SEAT_PLANE_Z, 1.00x)
+LID_ALIGN_ABOVE_M = 0.022  # align the lid this far above the seat (was 15 mm in lid_v16): at 15 mm the skirt is only 0.6 mm
+                           # above the padded cup box, so no held-lid model can be checked there (round 6, docs section 9)
+LID_SEAT_DEPTH_TOL_M = 0.001   # seat contact: lid base may reach at most 1 mm below its scanned seated height
+LID_SEAT_BAND_M = 0.021        # lid spheres may overlap the (padded) cup only while the lid base is within this band
+LID_SEAT_LATERAL_TOL_M = 0.0015  # ... and with the lid axis within 1.5 mm of the cup axis (align check: 1.2 mm)
+LID_CLOSE_RATE = 0.30         # rad/s drive ramp when closing on the lid (~12 mm/s pad speed); default grip() uses 0.9
+LID_SQUEEZE_RAD = 0.01        # force-limited close lead on the lid (default 0.06; 0.02 in round 2)
+LID_PRECLOSE_SETTLE_S = 1.0   # hold before the measured pre-close check (lid_v10: TCP sank 5.6 mm after follow() returned)
+LID_SEAT_TOL = {"z_m": 0.001, "xy_m": 0.0015, "tilt_deg": 3.0}   # rel. to the seated (scanned) pose; flange-to-bead clearance 0.8-1.2 mm
+
+
+def _lid_now(ep):
+    p = T.body_pose(ep.lid_path); o = json.loads(json.dumps(ep.lid, default=list))
+    o["pos"] = [p["pos"][0], p["pos"][1], p["pos"][2] + LID_FRAME_BASE]; o["yaw_deg"] = float(_yaw_of(p["quat"])); return o, p
+
+
+def lid_relation(ep, cup_path):
+    """Lid frame relative to the cup frame (both rigid bodies): seated pose = identity (scan)."""
+    c = T.body_pose(cup_path); l_ = T.body_pose(ep.lid_path)
+    rel = np.asarray(l_["pos"]) - np.asarray(c["pos"])
+    def zaxis(q):
+        w, x, y, z = q; return np.array([2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)])
+    ang = math.degrees(math.acos(max(-1.0, min(1.0, float(np.dot(zaxis(l_["quat"]), zaxis(c["quat"])))))))
+    return {"rel_mm": [round(float(v) * 1000, 2) for v in rel], "xy_mm": round(float(np.linalg.norm(rel[:2])) * 1000, 2),
+            "z_mm": round(float(rel[2]) * 1000, 2), "tilt_rel_cup_deg": round(ang, 2)}
+
+
+def _seated(r):
+    return abs(r["z_mm"]) <= LID_SEAT_TOL["z_m"] * 1000 and r["xy_mm"] <= LID_SEAT_TOL["xy_m"] * 1000 and r["tilt_rel_cup_deg"] <= LID_SEAT_TOL["tilt_deg"]
+
+
+def held_follow(ep, side, traj, grip, log=None):
+    """Follow `traj` with the lid held, uniformly time-scaled so the TCP stays within LIDM.CARRY_LIMITS (speed,
+    acceleration, rotation rate; derived from the lid_v15 trace). TCP poses from the planner's FK at every 2nd sample."""
+    q = traj["q"]; step = 2 if len(q) > 6 else 1; idx = list(range(0, len(q), step))
+    if idx[-1] != len(q) - 1:
+        idx.append(len(q) - 1)
+    fk = [pl.fk(side=side, q=q[i]) for i in idx]
+    ts = LIDM.time_scale_factor([f["pos"] for f in fk], [f["quat"] for f in fk], traj["dt"] * step)
+    if log is not None:
+        log.append({k: round(v, 4) for k, v in ts.items()})
+    ep.follow(side, dict(traj, dt=traj["dt"] * ts["s"]), grip)
+    return ts
+
+
+def lid_grasp_order(cands, lid_xy, cup_xy):
+    """Top-down lid grasps ordered by |cos| between the finger-closing axis (world yaw = cand yaw) and the lid->cup
+    direction: closing axis perpendicular to the cup first, so neither knuckle swings toward the cup."""
+    u = np.asarray(cup_xy[:2], float) - np.asarray(lid_xy[:2], float); n = float(np.linalg.norm(u))
+    if n < 1e-6:
+        return list(cands)
+    u = u / n
+    return sorted(cands, key=lambda c: abs(math.cos(c["yaw"]) * u[0] + math.sin(c["yaw"]) * u[1]))
+
+
+def run_lid_close(ep, cup_o, side):
+    """Arm `side` (B) closes the lid on the cup. Outside-the-flange top-down grasp (crossbot.datagen.lid.choose_lid_grasp)
+    with proprioceptive correction: the tracking offset measured at the contact-free pre-grasp is added to the insert
+    target, and the measured TCP must be inside the lateral/tip-height tolerance before the gripper closes (else the
+    attempt stops without closing). The lid is carried over the cup, its xy aligned to the cup from the simulator poses
+    (privileged) at 15 mm above the seat, lowered straight to 1 mm above the seat, released, and verified: seated (z
+    within 1 mm, xy within 1.5 mm, tilt within 3 deg of the scanned seated pose) right after release AND after 1.5 s
+    with both grippers away. Retention is the asset's gravity slip fit; no attachment, weld, fixed joint or teleport."""
+    other = "right" if side == "left" else "left"; cup_path = ep.obj_path
+    osph = pl.spheres(side=other, q=ep.q(other).tolist())
+    lid_o, _ = _lid_now(ep); cup_now = _obj_now(ep, cup_o); base_z = lid_o["pos"][2]
+    cup_box = W.object_box(cup_now, name="cup")
+    others = [W.object_box(x) for x in ep.sc["objects"] if x.get("role") == "distractor"]
+    gc_ = LIDM.choose_lid_grasp(LID_GRIP)
+    out = {"ok": False, "arm": side, "grasp": gc_["choice"], "grasp_choice": gc_}
+    band = gc_["options"][gc_["choice"]]["tip_band_m"]; lat_tol = 0.0025
+
+    def fail(msg, **kw):
+        ep.lid_state = "failed"; out.update(kw); out["failure"] = msg; return out
+    ep.phase = "lid_grasp_plan"; ep.lid_state = "staged"
+    # cup-reliability round 1: the lid lift is planned with the fingers enabled (round 6), so a grasp whose closing axis
+    # points at the cup starts the lift with a knuckle inside the padded cup box (multitable: 7/14 lid stages "plan lid
+    # lift: None"). Try the grasp yaws one at a time, closing axis most perpendicular to the lid->cup direction first,
+    # and accept a grasp only if the held-lid lift off the table (fingers enabled, table contact band) plans from it.
+    cands = lid_grasp_order(W.grasp_candidates(lid_o), lid_o["pos"], cup_now["pos"])
+    obs_g = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + others + [cup_box, W.object_box(lid_o, name="grasp_target")]
+    obs_l0 = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + others + [cup_box]
+    r = {}; why = []; gi = None
+    for k, gc in enumerate(cands):
+        r = pl.plan_grasp(side=side, q_start=ep.q(side).tolist(), grasps=[gc], obstacles=obs_g, other_spheres=osph, approach=0.06, lift=0.06)
+        if not r.get("success"):
+            why.append(f"yaw {math.degrees(gc['yaw']):.0f}: " + str(r.get("status") or r.get("error"))); continue
+        lb0 = W.object_box(lid_o, name="carried"); lb0["pos"] = [lid_o["pos"][0], lid_o["pos"][1], lid_o["pos"][2] + lb0["dims"][2] / 2]
+        lp0 = T.body_pose(ep.lid_path); base0 = HS.lid_base_point(lp0["pos"], lp0["quat"], LID_FRAME_BASE)
+        pre_att = {"box": lb0, "spheres": HS.spheres_world(HS.lid_spheres(LID_FRAME_BASE), lp0["pos"], lp0["quat"])}
+        names0, con0 = place_contact(obs_l0, base0[:2], base0[2], base0)
+        if names0:
+            pre_att["support"] = names0; pre_att["contact"] = con0
+        qg = r["grasp"]["q"][-1]; fg = pl.fk(side=side, q=qg)
+        rl0 = pl.plan_waypoints(side=side, q_start=list(qg), waypoints=[{"pos": (np.asarray(fg["pos"]) + np.array([0, 0, 0.06])).tolist(), "quat": gc["quat"]}],
+                                obstacles=obs_l0, other_spheres=osph, attach=pre_att)
+        if not rl0.get("success"):
+            why.append(f"yaw {math.degrees(gc['yaw']):.0f}: precheck lift " + str(rl0.get("status"))); r = {}; continue
+        gi = k; break
+    if gi is None:
+        return fail("plan lid grasp: " + "; ".join(why[:6]))
+    out["grasp_yaw_tried"] = len(why) + 1
+    want = np.asarray(cands[gi]["pos"], float); gq = cands[gi]["quat"]
+    ep.phase = "lid_approach"; ep.follow(side, r["approach"], C.GRIPPER_OPEN)
+    # tracking offset at the contact-free pre-grasp (end of the approach), measured from the TCP (proprioception) in the
+    # steady state (lid_v11: the arm keeps sinking ~6 mm and drifting ~3.5 mm for ~1 s after follow() returns)
+    ep.step(int(LID_PRECLOSE_SETTLE_S * PHYS_HZ))
+    cmd_pre = np.asarray(pl.fk(side=side, q=r["approach"]["q"][-1])["pos"], float); meas_pre, _ = _tcp(ep, side)
+    try:
+        off = LIDM.pregrasp_offset(cmd_pre, meas_pre)
+    except ValueError as ex:
+        return fail(str(ex))
+    out["pregrasp_offset_mm"] = [round(float(v) * 1000, 2) for v in off]
+    ep.phase = "lid_insert"; checks = []; cmd = want + off
+    for k in range(3):
+        if k > 0:          # accumulate: next command = last command + remaining measured error (lid_v11 re-commanded `want`)
+            tcp, _ = _tcp(ep, side); cmd = cmd + (want - tcp)
+        tgt = cmd
+        ri = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": tgt.tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
+        if not ri.get("success"):
+            return fail("plan lid insert: " + str(ri.get("status") or ri.get("error")), insert_checks=checks)
+        ep.follow(side, ri["traj"], C.GRIPPER_OPEN)
+        # lid_v10: after follow() returned, the TCP kept sinking 5.6 mm during a 2 s close and the descending tips reached
+        # the table. Hold the target and let the arm settle before measuring, so the check sees the steady state.
+        ep.step(int(LID_PRECLOSE_SETTLE_S * PHYS_HZ))
+        tcp, _ = _tcp(ep, side); chk = LIDM.grasp_ready(tcp, want, base_z, lat_tol, band); checks.append({kk: (round(v * 1000, 2) if isinstance(v, float) else v) for kk, v in chk.items() if kk != "tip_band_m"})
+        if chk["ok"]:
+            break
+        ep.phase = "lid_pregrasp_correct"
+    out["insert_checks_mm"] = checks
+    if not checks[-1]["ok"]:
+        tcp, _ = _tcp(ep, side)
+        rr = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp + np.array([0, 0, 0.05])).tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
+        if rr.get("success"):
+            ep.follow(side, rr["traj"], C.GRIPPER_OPEN)
+        return fail("lid pre-grasp tolerance not met after 3 corrections (gripper not closed)")
+    # lid_v9: the default close (0.9 rad/s, 0.06 rad squeeze lead) drove the pads ~38 mm/s into the 1.2-1.9 mm thick
+    # flange slabs of a 3.9 g body and PhysX depenetration threw the lid 68 mm in one 67 ms frame. Close slowly with a
+    # small force lead (contact force is bounded by the drive stiffness x lead). Documented, not a friction change.
+    tcp_pre_close, _ = _tcp(ep, side)
+    ep.phase = "lid_close_gripper"; ep.grip(side, C.GRIPPER_CLOSED, 1.5, squeeze=LID_SQUEEZE_RAD, rate=LID_CLOSE_RATE)
+    out["tcp_drop_during_close_mm"] = round(float(tcp_pre_close[2] - _tcp(ep, side)[0][2]) * 1000, 2)
+    # lid_v12: the grasp was clean (lid moved <= 0.3 mm, drive stalled at the flange) but every following ep.follow(...,
+    # C.GRIPPER_CLOSED) jumped the drive target from the force-limited value to fully closed: the pads squeezed the
+    # upward-narrowing flange and the 3.9 g lid shot up out of the grip and PhysX blew it away. Hold the force-limited
+    # target (measured contact angle + LID_SQUEEZE_RAD) for every motion while the lid is held.
+    # round 4: hold at the measured contact angle + LIDM.LID_HOLD_LEAD (0.02 rad, bounded from lid_v13; the close itself
+    # still uses the 0.01 rad lead), never above the full-close target
+    meas = float(ep.ctl[side].q()[ep.ctl[side].grip_idx[0]])
+    g_hold = min(float(C.GRIPPER_CLOSED), meas + LIDM.LID_HOLD_LEAD); out["g_hold"] = round(g_hold / max(C.GRIPPER_CLOSED, 1e-9), 3)
+    out["hold_lead_rad"] = LIDM.LID_HOLD_LEAD; out["time_scaling"] = []
+    obs_l = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + others + [cup_box]
+    ep.holding[side] = {"kind": "lid", "id": "lid"}     # the other arm sees the held lid (32-sphere model) as an obstacle
+
+    def lid_held(contact=None):
+        """Held lid: explicit 32-sphere model on the lid body pose (crossbot.datagen.held_spheres.lid_spheres);
+        contact = 'table' (lift off the table) or 'seat' (onto the cup) adds the whitelisted support + contact band."""
+        lo, lp_ = _lid_now(ep); lb = W.object_box(lo, name="carried"); lb["pos"] = [lo["pos"][0], lo["pos"][1], lo["pos"][2] + lb["dims"][2] / 2]
+        m = {"box": lb, "spheres": HS.spheres_world(HS.lid_spheres(LID_FRAME_BASE, LID_SPHERE_LAYOUT), lp_["pos"], lp_["quat"])}
+        base = HS.lid_base_point(lp_["pos"], lp_["quat"], LID_FRAME_BASE)
+        if contact == "table":
+            names, c = place_contact(obs_l, base[:2], base[2], base)
+            if names:
+                m["support"] = names; m["contact"] = c
+        elif contact == "seat":
+            cpz = T.body_pose(cup_path); rim = HS.lid_base_point(cpz["pos"], cpz["quat"], LID_FRAME_BASE)    # seated lid base = cup rim centre (tilt-aware)
+            seat = float(rim[2])
+            m["support"] = [cup_box["name"]]
+            m["contact"] = {"kind": "lid_seat", "ref": base.tolist(), "ref_min_z": seat - LID_SEAT_DEPTH_TOL_M, "band_top_z": seat - LID_SEAT_DEPTH_TOL_M + LID_SEAT_BAND_M,
+                            "lateral": {"center": [float(rim[0]), float(rim[1])], "tol": LID_SEAT_LATERAL_TOL_M}}
+        return m
+    ep.phase = "lid_lift"; tcp, _ = _tcp(ep, side)
+    rl = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp + np.array([0, 0, 0.06])).tolist(), "quat": gq}], obstacles=obs_l, other_spheres=osph,
+                           attach=lid_held("table"), other_held=_other_held(ep, side))
+    if not rl.get("success"):
+        return fail("plan lid lift: " + str(rl.get("status") or rl.get("error")))
+    held_follow(ep, side, rl["traj"], g_hold, out["time_scaling"]); ep.step(30)
+    lid_o2, lp = _lid_now(ep); rise = lid_o2["pos"][2] - lid_o["pos"][2]
+    tcp_l, _ = _tcp(ep, side); sep = float(np.linalg.norm(np.asarray(lid_o2["pos"]) - tcp_l))
+    if sep > 0.03:
+        return fail(f"lid not in the gripper after lift (lid base {sep*1000:.0f} mm from the TCP; ejected/dropped)")
+    if rise < 0.04:
+        return fail(f"lid grasp slipped (rose {rise*1000:.0f} mm)")
+    out["lid_rise_mm"] = round(rise * 1000, 1); ep.lid_state = "grasped"
+    # carry to 15 mm above the seat (flange bottom then 15 mm above the bead top): yaw alternatives (lid symmetric)
+    tcp, _ = _tcp(ep, side); cp = np.asarray(T.body_pose(cup_path)["pos"]); off0 = tcp - np.asarray(lp["pos"])
+    lbox = W.object_box(lid_o2, name="carried"); lbox["pos"] = [lid_o2["pos"][0], lid_o2["pos"][1], lid_o2["pos"][2] + lbox["dims"][2] / 2]
+    ep.phase = "lid_carry"; why = []; r2 = {}
+    for dyaw in (0.0, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0):
+        Rz = np.array([[math.cos(math.radians(dyaw)), -math.sin(math.radians(dyaw)), 0], [math.sin(math.radians(dyaw)), math.cos(math.radians(dyaw)), 0], [0, 0, 1]])
+        q_try = W.qmul(W.yaw_quat(dyaw), gq); pre = cp + Rz @ off0 + np.array([0, 0, LID_ALIGN_ABOVE_M + 0.04])
+        r2 = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": pre.tolist(), "quat": q_try},
+                          obstacles=obs_l, other_spheres=osph, attach=lid_held(), other_held=_other_held(ep, side))
+        if r2.get("success"):
+            gq = q_try; break
+        why.append(f"yaw {dyaw:+.0f}: " + str(r2.get("status") or r2.get("error")))
+    if not r2.get("success"):
+        return fail("plan lid carry: " + "; ".join(why[:4]))
+    out["carry_attach"] = r2.get("attach_info")
+    held_follow(ep, side, r2["traj"], g_hold, out["time_scaling"])
+    # straight down to 15 mm above the seat, then align xy from the simulator poses of lid and cup (privileged)
+    ep.phase = "lid_align_descend"; aligns = []
+    for k in range(4):
+        rel = lid_relation(ep, cup_path); tcp, _ = _tcp(ep, side)
+        d = -np.array(rel["rel_mm"]) / 1000.0; d[2] = (LID_ALIGN_ABOVE_M - rel["rel_mm"][2] / 1000.0)
+        aligns.append({"rel_mm": rel["rel_mm"], "tilt_rel_cup_deg": rel["tilt_rel_cup_deg"]})
+        if k > 0 and rel["xy_mm"] <= 0.8 and abs(rel["z_mm"] - LID_ALIGN_ABOVE_M * 1000) <= 3.0:
+            break
+        ra = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp + d).tolist(), "quat": gq}], obstacles=obs_l, other_spheres=osph, attach=lid_held(), other_held=_other_held(ep, side))
+        if not ra.get("success"):
+            return fail("plan lid align: " + str(ra.get("status") or ra.get("error")), align_steps=aligns)
+        held_follow(ep, side, ra["traj"], g_hold, out["time_scaling"])
+    out["align_steps"] = aligns; rel = lid_relation(ep, cup_path)
+    if rel["xy_mm"] > 1.2 or rel["tilt_rel_cup_deg"] > 3.0:
+        return fail(f"lid not aligned over the cup before seating: {rel}", align_steps=aligns)
+    ep.lid_state = "aligned"
+    ep.phase = "lid_seat"; tcp, _ = _tcp(ep, side)
+    rs = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - np.array([0, 0, rel["rel_mm"][2] / 1000.0 - 0.001])).tolist(), "quat": gq}],
+                           obstacles=obs_l, other_spheres=osph, attach=lid_held("seat"), other_held=_other_held(ep, side))      # seat: the cup is the intended, bounded contact
+    if not rs.get("success"):
+        return fail("plan lid seat: " + str(rs.get("status") or rs.get("error")))
+    held_follow(ep, side, rs["traj"], g_hold, out["time_scaling"])
+    before = lid_relation(ep, cup_path); cup_before_release = np.asarray(T.body_pose(cup_path)["pos"])
+    if abs(before["z_mm"]) <= 2.0 and before["xy_mm"] <= 1.5:
+        ep.lid_state = "seated"
+    ep.phase = "lid_release"; ep.holding[side] = None; ep.grip(side, C.GRIPPER_OPEN, 0.6); ep.lid_state = "released"
+    tcp, _ = _tcp(ep, side)
+    ep.phase = "lid_retreat"
+    r4 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp + np.array([0, 0, 0.06])).tolist(), "quat": gq}],
+                           obstacles=W.static_obstacles(geo), other_spheres=osph)
+    if r4.get("success"):
+        ep.follow(side, r4["traj"], C.GRIPPER_OPEN)
+    ep.phase = "lid_verify"; ep.step(int(0.5 * PHYS_HZ)); after = lid_relation(ep, cup_path)
+    ep.step(int(1.5 * PHYS_HZ)); later = lid_relation(ep, cup_path)
+    drift = float(np.linalg.norm(np.asarray(later["rel_mm"]) - np.asarray(after["rel_mm"])))
+    cup_c = T.body_pose(cup_path); cup_moved = float(np.linalg.norm(np.asarray(cup_c["pos"])[:2] - np.asarray(cup_now["pos"][:2]))) * 1000
+    gap = {s_: float(np.linalg.norm(_tcp(ep, s_)[0] - np.asarray(T.body_pose(ep.lid_path)["pos"]) - np.array([0, 0, LID_FRAME_BASE]))) for s_ in ("left", "right")}
+    ok = _seated(after) and _seated(later) and drift <= 0.5 and success.tilt_deg(cup_c["quat"]) < 5.0 and min(gap.values()) > 0.03
+    ep.lid_state = "verified_closed" if ok else "failed"
+    cp_, lp_ = T.body_pose(ep.obj_path), T.body_pose(ep.lid_path)
+    sp_ = LIDM.seat_plane_offset(cp_["pos"], cp_["quat"], lp_["pos"], lp_["quat"], z_plane=LID_SEAT_PLANE_Z)      # reported only; pass/fail unchanged
+    evidence = {"relation_after_release": after, "relation_after_1p5s": later, "drift_mm": round(drift, 2), "tolerance": LID_SEAT_TOL,
+                "seat_plane_after_1p5s_mm": {"xy": round(sp_["xy_m"] * 1000, 2), "dz": round(sp_["dz_m"] * 1000, 2), "origin_xy": round(sp_["origin_xy_m"] * 1000, 2),
+                                             "tilt_deg": round(sp_["tilt_deg"], 2), "note": "xy at the flange/bead plane (96.5 mm); the verifier's xy is at the frame origin"},
+                "both_grippers_away_min_mm": round(min(gap.values()) * 1000, 1), "retention_model": "gravity slip fit (scanned flange over bead, no snap)",
+                "cup_tilt_deg": round(success.tilt_deg(cup_c["quat"]), 2), "privileged_poses": True}
+    ep.serving = LIDM.serving_manifest(ok, evidence)
+    out.update({"ok": bool(ok), "failure": None if ok else f"lid not verified seated: after {after}, later {later}, drift {drift:.2f} mm",
+                "relation_before_release": before, "cup_moved_by_lid_phase_mm": round(cup_moved, 1),
+                "cup_moved_during_release_mm": round(float(np.linalg.norm(np.asarray(cup_c["pos"]) - cup_before_release)) * 1000, 2),
+                "retreat_planned": bool(r4.get("success")), **{k: v for k, v in evidence.items() if k not in ("tolerance",)}})
+    return out
+
+
+LIDDED_H = 0.1114             # D00864 cup + seated lid height (planner box while carrying a lidded cup)
+
+
+def run_side_place(ep, o, goal, side, lidded=False):
+    """Side grasp (tool horizontal, pads 59-91 mm up the cup: below the lid flange at 93 mm), lift, carry, set down on
+    the goal, release, retreat along the tool axis. Used for the lidded cup, where a top-down grasp would close on
+    the lid flange (widest point within the 67 mm finger span)."""
+    other = "right" if side == "left" else "left"; osph = pl.spheres(side=other, q=ep.q(other).tolist())
+    v = np.asarray(o["pos"][:2]) - np.asarray(geo["arm_bases"][side], float); theta = math.atan2(v[1], v[0])
+    obs = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + [W.object_box(x) for x in ep.sc["objects"] if x.get("role") == "distractor"]
+    lift = 0.05
+    # chain1 (opt-in FIX["place_extra_dz"]): release height above the goal surface = 3 mm + this. Planner-only replay of
+    # chain8/9: the straight descend to 3 mm above the 8 mm tray floor never plans (0/4; the held cup comes within 1.9 mm
+    # of the padded TABLE under the tray, which is not a declared support), to 6 mm it plans 4/4 (4.9 mm clearance).
+    PLACE_DZ = float(_fx("place_extra_dz", 0.0))
+
+    def model_at(pos, quat):
+        m = _held_model(o, pos, quat)
+        if lidded:      # the profile spheres do not include the lid: box fit for the lidded cup
+            m.pop("spheres", None)
+            m["box"]["dims"][2] = LIDDED_H + 0.005; m["box"]["pos"][2] = float(pos[2]) + m["box"]["dims"][2] / 2
+        return m
+    chosen = {}
+
+    def accept(r, cand_):
+        """cup-reliability round 1: before moving, is a carry + descend onto the goal plannable from this grasp's lift,
+        for some placing tool yaw (the cup is axisymmetric; the tool may turn about the vertical in the carry)? The old
+        code kept the pick yaw and planned the tray carry/descend only after the pick (multitable: 5/14 lidded-cup
+        stages ended in an unplannable tray descend)."""
+        q0 = r["lift"]["q"][-1]; off0 = np.asarray(cand_["pos"], float) - np.asarray(o["pos"], float)
+        cq = W.yaw_quat(o["yaw_deg"]); why_ = "no place yaw"
+        for dd in PLACE_YAW_OFFSETS:
+            dy = math.radians(dd); pq = W.side_grasp_candidates(o, cand_["yaw"] + dy, spread_deg=(0,), z_frac=0.5)[0]["quat"]
+            off_ = _rot_z(off0, dy); place_ = np.array([goal["xy"][0], goal["xy"][1], goal["z_base"] + 0.003 + PLACE_DZ]) + off_; pre_ = place_ + np.array([0, 0, 0.06])
+            hm = model_at([o["pos"][0], o["pos"][1], o["pos"][2] + lift], cq)
+            up = {"axis_tool": HS.up_axis_in_tool(cand_["quat"], cq), "max_tilt_deg": FILL.spill_limits(ACFG, ep.fill_fraction or 0.0)["plan_max_deg"]}
+            r2 = carry_plan(side, q0, {"pos": pre_.tolist(), "quat": pq}, obs, osph, hm, up)
+            if not r2.get("success"):
+                why_ = f"precheck carry {dd:+d}: " + str(r2.get("status")); continue
+            cup_pre = pre_ - off_; hm2 = model_at(cup_pre.tolist(), W.qmul(W.yaw_quat(dd), cq))
+            sup_, con_ = place_contact(obs, goal["xy"], goal["z_base"], cup_pre)
+            att = dict(hm2, support=sup_, contact=con_) if sup_ else hm2
+            r3 = pl.plan_waypoints(side=side, q_start=list(r2["traj"]["q"][-1]), waypoints=[{"pos": place_.tolist(), "quat": pq}], obstacles=obs, other_spheres=osph, attach=att)
+            if not r3.get("success"):
+                why_ = f"precheck descend {dd:+d}: " + str(r3.get("status")); continue
+            chosen["dd"] = dd; chosen["quat"] = pq; return True, None
+        return False, why_
+    ep.phase = "grasp_plan"
+    cand, err = _side_pick(ep, side, o, theta, lift, osph, approach=0.08, spread=SIDE_PICK_SPREAD, accept=accept)
+    if cand is None:
+        return {"ok": False, "failure": str(err), "arm": side}
+    dyaw = math.radians(chosen.get("dd", 0)); gq = chosen.get("quat", cand["quat"]); dt = _tool_axis({"yaw": cand["yaw"] + dyaw})
+    tcp, _ = _tcp(ep, side); off = _rot_z(tcp - np.asarray(T.body_pose(ep.obj_path)["pos"]), dyaw)
+    place = np.array([goal["xy"][0], goal["xy"][1], goal["z_base"] + 0.003 + PLACE_DZ]) + off; pre = place + np.array([0, 0, 0.06])
+    p_now = T.body_pose(ep.obj_path); box = model_at(p_now["pos"], p_now["quat"])
+    ep.holding[side] = _holding(o)
+    ep.phase = "carry"; ep.tilt_guard.active = True
+    r2 = carry_plan(side, ep.q(side).tolist(), {"pos": pre.tolist(), "quat": gq}, obs, osph, box, _upright(ep, side), _other_held(ep, side))
+    if not r2.get("success") and _fx("place_yaw_retry"):
+        # chain1 (opt-in): the placing yaw was chosen by the pre-move check with the ideal held model; from the measured
+        # state the carry at that yaw can be unplannable while other yaws plan (planner-only replay of chain10: -30/-60 deg
+        # fail, +30/+60/+90 deg plan with the same obstacles, held model and upright limit). Try the remaining yaws.
+        off0_ = tcp - np.asarray(T.body_pose(ep.obj_path)["pos"]); first_dd = chosen.get("dd", 0)
+        for dd_ in PLACE_YAW_OFFSETS:
+            if dd_ == first_dd:
+                continue
+            dy_ = math.radians(dd_); gq_ = W.side_grasp_candidates(o, cand["yaw"] + dy_, spread_deg=(0,), z_frac=0.5)[0]["quat"]
+            off_ = _rot_z(off0_, dy_); place_ = np.array([goal["xy"][0], goal["xy"][1], goal["z_base"] + 0.003 + PLACE_DZ]) + off_; pre_ = place_ + np.array([0, 0, 0.06])
+            r2 = carry_plan(side, ep.q(side).tolist(), {"pos": pre_.tolist(), "quat": gq_}, obs, osph, box, _upright(ep, side), _other_held(ep, side))
+            if r2.get("success"):
+                dyaw, gq, dt, off, place, pre = dy_, gq_, _tool_axis({"yaw": cand["yaw"] + dy_}), off_, place_, pre_
+                chosen["dd"] = dd_; chosen["yaw_retry_from"] = first_dd; break
+    if not r2.get("success"):
+        return {"ok": False, "failure": "plan carry: " + str(r2.get("status") or r2.get("error")), "arm": side}
+    held_follow(ep, side, r2["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
+    ep.phase = "descend"
+    # the held model must be at the CURRENT cup pose: the old code reused the pre-carry box (at the handover spot) for the
+    # descend at the tray, so the attached box was offset by the whole carry (a cause of "plan descend: none")
+    p_now = T.body_pose(ep.obj_path); box_now = model_at(p_now["pos"], p_now["quat"])
+    sup, con = place_contact(obs, goal["xy"], goal["z_base"], p_now["pos"])
+    box_d = dict(box_now, support=sup, contact=con) if sup else dict(box_now)
+    r3 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": place.tolist(), "quat": gq}], obstacles=obs, other_spheres=osph, attach=box_d,
+                           upright=_upright(ep, side), other_held=_other_held(ep, side))
+    descend_fallback = False
+    if not r3.get("success") and _fx("descend_fallback"):
+        # chain1 (opt-in): the straight 54 mm descend onto the tray found no trajectory from the measured state (chain7/8,
+        # also on retry) while a collision-checked free-space plan to the SAME place pose with the SAME held model, support
+        # and obstacles succeeds (planner-only replay). Use that plan (same gates, same upright limit) instead.
+        r3 = carry_plan(side, ep.q(side).tolist(), {"pos": place.tolist(), "quat": gq}, obs, osph, box_d, _upright(ep, side), _other_held(ep, side))
+        descend_fallback = True
+    ep.descend_fallback = descend_fallback
+    if not r3.get("success"):
+        return {"ok": False, "failure": "plan descend: " + str(r3.get("status") or r3.get("error")), "arm": side, "descend_fallback_tried": descend_fallback}
+    held_follow(ep, side, r3["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
+    ep.phase = "release"; ep.tilt_guard.active = False; ep.holding[side] = None; ep.grip(side, C.GRIPPER_OPEN, 0.6)
+    tcp, _ = _tcp(ep, side)
+    ep.phase = "retreat"
+    r4 = _retreat(ep, side, tcp, dt, gq, osph)
+    ep.phase = "settle"; ep.step(int(0.8 * PHYS_HZ))
+    s = cfg["tasks"]["cup_place"]["success"]
+    chk = success.placed(ep.track[-12:], goal["xy"], goal["z_base"], s["pos_tol_m"], s["upright_tol_deg"], s["stable_s"], ep.grip_closed[-12:], REC_HZ)
+    return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side, "retreat_planned": bool(r4.get("success")), "descend_fallback": bool(getattr(ep, "descend_fallback", False)), "place_yaw_deg": chosen.get("dd", 0), "place_yaw_retry_from": chosen.get("yaw_retry_from"),
+            "grasp_z_above_base_mm": round((cand["pos"][2] - o["pos"][2]) * 1000, 1)}
+
+
+def run_open_to_tray(ep):
+    """Open-cup workflow step 3 (lid parked): arm B side-grasps the OPEN cup at the handover spot and places it on the
+    tray (profile-sphere held model, spill-proxy tilt limits for its fill)."""
+    sc, goal = ep.sc, ep.sc["goal"]; cup = sc["objects"][0]; side = goal.get("arm") or "right"
+    ep.chain_stage = "to_tray_open"
+    r = run_side_place(ep, _obj_now(ep, cup), {"type": "place", "xy": goal["xy"], "z_base": goal["z_base"]}, side, lidded=False)
+    r["stage"] = "to_tray_open"
+    return dict(r, stages=[dict(r)], arm=side)
+
+
+def run_handover_lid_tray(ep):
+    """Serving after brewing: arm B closes the lid on the (full) cup at the handover spot, then carries the lidded cup to
+    the tray. Success requires the lid verified seated before the carry AND still seated (relative pose) at the tray."""
+    sc, goal = ep.sc, ep.sc["goal"]; cup = sc["objects"][0]; side = goal.get("arm") or "right"
+    stages = []
+    ep.chain_stage = "lid"
+    r = run_lid_close(ep, cup, side); r["stage"] = "lid_close"; stages.append(r)
+    if not r["ok"]:
+        return {"ok": False, "failure": "lid_close: " + str(r.get("failure")), "stages": stages, "arm": side}
+    if a.lid_only:
+        return {"ok": True, "failure": None, "stages": stages, "arm": side, "note": "--lid-only: tray stage skipped"}
+    cup_now = _obj_now(ep, cup)
+    r = run_side_place(ep, cup_now, {"type": "place", "xy": goal["xy"], "z_base": goal["z_base"]}, side, lidded=True)
+    rel = lid_relation(ep, ep.obj_path); r["lid_relation_at_tray"] = rel; r["lid_still_seated"] = _seated(rel); r["stage"] = "to_tray"; stages.append(r)
+    ep.lid_state = "seated" if _seated(rel) else "failed"
+    ok = bool(r["ok"]) and _seated(rel)
+    return {"ok": ok, "failure": None if ok else "to_tray: " + str(r.get("failure") or f"lid unseated in carry {rel}"), "stages": stages, "arm": side}
+
+
+def run_lift_hold(ep, hold_s=3.0, lift=0.05):
+    """Diagnostic: side-grasp the cup with the serving approach axis, lift `lift`, hold `hold_s`, lower it back to the
+    table, release, retreat. Reports rise, slip in the grasp during the hold, tilt, and the re-placed pose."""
+    sc = ep.sc; o = sc["objects"][0]; side = sc["goal"].get("arm") or "left"; other = "right" if side == "left" else "left"
+    osph = pl.spheres(side=other, q=ep.q(other).tolist())
+    d = _spout_dir(side, sc["goal"].get("xy", o["pos"][:2]), SPOUT_MIXES[0]); theta = math.atan2(d[1], d[0])
+    ep.phase = "grasp_plan"
+    cand, err = _side_pick(ep, side, o, theta, lift, osph, approach=0.07, spread=(0, -10, 10, -20, 20))
+    p_lift = T.body_pose(ep.obj_path); tcp0, _ = _tcp(ep, side)
+    out = {"arm": side, "fill": (o.get("asset") or {}).get("fill"), "payload_kg": o.get("mass")}
+    if cand is None:
+        out.update({"ok": False, "failure": "lift: " + str(err), "rise_mm": round((p_lift["pos"][2] - o["pos"][2]) * 1000, 1)}); return out
+    rel0 = np.asarray(p_lift["pos"]) - tcp0; tilt0 = success.tilt_deg(p_lift["quat"])
+    ep.phase = "hold"; n = int(hold_s * PHYS_HZ); worst = 0.0
+    for i in range(0, n, SUB):
+        ep.step(SUB); p = T.body_pose(ep.obj_path); tc, _ = _tcp(ep, side)
+        worst = max(worst, float(np.linalg.norm((np.asarray(p["pos"]) - tc) - rel0)))
+    p_end = T.body_pose(ep.obj_path); tcp_e, _ = _tcp(ep, side)
+    slip = (np.asarray(p_end["pos"]) - tcp_e) - rel0; tilt_hold = success.tilt_deg(p_end["quat"])
+    gq = cand["quat"]; place = tcp_e - np.array([0.0, 0.0, lift - 0.003])
+    ep.phase = "lower"; obs_t = W.static_obstacles(geo) + W.fixture_obstacles(sc) + [W.object_box(x) for x in sc["objects"] if x["id"] != o["id"] and x.get("role") != "lid"]
+    r = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": place.tolist(), "quat": gq}], obstacles=obs_t, other_spheres=osph,
+                          attach=held_on(ep, o, obs_t, o["pos"][:2], o["pos"][2]), other_held=_other_held(ep, side))
+    if r.get("success"):
+        held_follow(ep, side, r["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
+    ep.phase = "release"; ep.tilt_guard.active = False; ep.holding[side] = None; ep.grip(side, C.GRIPPER_OPEN, 0.6)
+    tcp, _ = _tcp(ep, side); dt = _tool_axis(cand)
+    ep.phase = "retreat"
+    r2 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - 0.10 * dt).tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
+    if r2.get("success"):
+        ep.follow(side, r2["traj"], C.GRIPPER_OPEN)
+    ep.phase = "settle"; ep.step(int(0.8 * PHYS_HZ))
+    s = cfg["tasks"]["cup_place"]["success"]
+    chk = success.placed(ep.track[-12:], o["pos"][:2], o["pos"][2], 0.025, s["upright_tol_deg"], s["stable_s"], ep.grip_closed[-12:], REC_HZ)
+    rise = p_lift["pos"][2] - o["pos"][2]
+    ok = rise >= 0.9 * lift and worst <= 0.003 and tilt_hold <= 5.0 and bool(chk["ok"])
+    out.update({"ok": bool(ok), "failure": None if ok else ", ".join(x for x, bad in [(f"rise {rise*1000:.0f} mm", rise < 0.9 * lift), (f"slip {worst*1000:.1f} mm", worst > 0.003),
+                                                                                     (f"tilt {tilt_hold:.1f} deg", tilt_hold > 5.0), ("re-place: " + str(chk.get("reason")), not chk["ok"])] if bad),
+                "rise_mm": round(rise * 1000, 1), "hold_s": hold_s, "max_slip_in_grasp_mm": round(worst * 1000, 2), "slip_end_mm": [round(float(v) * 1000, 2) for v in slip],
+                "tilt_at_lift_deg": round(tilt0, 2), "tilt_end_hold_deg": round(tilt_hold, 2), "grasp_z_above_base_mm": round((cand["pos"][2] - o["pos"][2]) * 1000, 1),
+                "grasp_yaw_deg": round(math.degrees(cand["yaw"]), 1), "replace_check": chk, "lower_planned": bool(r.get("success")), "retreat_planned": bool(r2.get("success"))})
+    return out
+
+
+def run_expert(ep):
+    v = ep.job.variant; task = ep.job.task
+    if a.diagnostic == "lift_hold":
+        return run_lift_hold(ep)
+    if task == "cup_place_open" and v == "handover_to_tray_open":
+        return run_open_to_tray(ep)
+    if task == "cup_place" and v == "handover_to_tray" and ep.lid_path:      # PARKED (Dhruv 14:39 PT): lid closing kept, not evaluated
+        return run_handover_lid_tray(ep)
+    if task == "press_button":
+        return run_press(ep)
+    if task == "cup_place" and v == "table_to_spout":
+        return run_to_spout(ep)
+    if task == "cup_place" and v == "spout_to_handover":
+        return run_from_spout(ep)
+    if task == "cup_place" and v == "make_coffee":
+        return run_make_coffee(ep)
+    return run_pick_place(ep)
+
+
+
+def _physics_backend():
+    """Physics device actually used (laptop single station: GPU PhysX by default; multitable on the Spark: CPU)."""
+    try:
+        from isaacsim.core.simulation_manager import SimulationManager as _SM
+        return {"device": str(_SM.get_physics_sim_device()), "source": "SimulationManager.get_physics_sim_device"}
+    except Exception as e:
+        return {"device": "unknown", "error": repr(e)[:120]}
+
+
+def episode_meta(j, att, sc):
+    """Episode meta (crossbot-episode/v1) for job j / attempt att on the CURRENT table context (shared by multitable.py)."""
+    meta = {"source": "sim/isaac-6/curobo-expert", "robot": "xarm7_bimanual", "record_hz": REC_HZ, "calibration_id": "sim-nominal",
+            "arms": {s: {"base": geo["arm_bases"][s], "gripper": "xarm_gripper"} for s in arms},
+            "cameras": {n: {"K_color": RIG_K["color"], "K_depth": RIG_K["depth"], "size": [848, 480]} for n in rigs},
+            "task": j.task, "variant": j.variant, "index": j.index, "attempt": att, "split": j.split, "seed": j.seed,
+            "instruction": sc["instruction"], "scene": sc, "expert": "curobo-0.9.0 plan_grasp/plan_pose/plan_waypoints",
+            "physics_hz": PHYS_HZ, "machine_pose": geo["machine"], "machine_override": geo.get("machine_override", False), "station": randomize.setup_fingerprint(), "render_lag_frames": "unmeasured (explicit render after each physics step at record time)",
+            "physics_backend": _physics_backend(), "machine_asset_fixes_single": globals().get("SINGLE_ASSET_FIXES"), "cup_reliability": {"under_spout_spawn": randomize.UNDER_SPOUT_SPAWN_VERSION, "tray_collision_model": "floor+rims v2",
+                                                                       "grasp_yaw_search": "v1 (slot-yaw first, re-yawed second)"},
+            "target_source": "privileged", "collision_world_source": "authored_mesh_boxes", "expert_type": "curobo_scripted",
+            "excluded_from_training": True, "purpose": "pilot (privileged scripted expert; not a deployment input)"}
+    tgt = sc["objects"][0] if sc["objects"] else {}
+    if tgt.get("asset"):
+        lid_o = next((o for o in sc["objects"] if o.get("role") == "lid"), None)
+        meta["cup_asset"] = dict(tgt["asset"], object_id=tgt["id"], lid_initial_state=("staged_on_table" if lid_o else "no_lid_in_scene"))
+        if tgt["asset"].get("fill") == "dynamic":
+            meta["cup_asset"]["brew_fill_model"] = {"target_fraction": BREW_TARGET_FRACTION, "profile": "linear in brew progress",
+                                                    "requires": "cup upright within 15 mm / 10 mm of the outlet target", "source": "sim_payload_brew_ramp",
+                                                    "model": ACFG["liquid_model"]}
+        if lid_o:
+            meta["lid_asset"] = dict(lid_o["asset"], object_id=lid_o["id"], retention_model="gravity slip fit from the scanned flange (no snap)",
+                                     seated_tolerance=LID_SEAT_TOL)
+            meta["requires_lid"] = True
+        meta["object_generation"] = "pinned_scanned_asset_v1 (D00864 open cup)"
+    else:
+        meta["object_generation"] = "procedural_v0 (" + str(tgt.get("family")) + ")"
+    if a.diagnostic:
+        meta.update({"diagnostic": a.diagnostic, "purpose": "diagnostic (no task success claim)", "excluded_from_training": True})
+    if j.variant == "make_coffee" and a.then_tray:
+        meta["chain_extension"] = "arm B handover_spot -> tray appended in the same episode (serving workflow); instruction unchanged"
+    return meta
+
+
+def _main():
+    summary = []
+    for job in jobs:
+        for att in range(a.max_attempts):
+            j = config.Job(job.task, job.variant, job.index, job.split, attempt=att)
+            from crossbot.datagen import multitable as _MT
+            with _MT.mirrored_lid_regions(geo):
+                sc = S.sample(j)
+            if "error" in sc:
+                summary.append({"episode": j.name, "ok": False, "failure": "sampler: " + sc["error"], "recorded": False}); continue
+            if a.open_cup:      # lid parked (Dhruv 14:39 PT): no staged lid in the scene
+                sc["objects"] = [o_ for o_ in sc["objects"] if o_.get("role") != "lid"]; sc.pop("lid", None); sc["open_cup"] = True
+            if j.variant == "make_coffee" and sc["objects"] and (sc["objects"][0].get("asset") or {}).get("part") == "cup" and not a.fill:
+                from crossbot.datagen import objects as OBJ
+                OBJ.set_fill(sc["objects"][0], "dynamic")      # starts empty, fills while the machine brews (Episode.update_brew_fill)
+            if a.fill:
+                from crossbot.datagen import objects as OBJ
+                for o_ in sc["objects"]:
+                    if (o_.get("asset") or {}).get("part") == "cup" and o_["role"] == "target":
+                        OBJ.set_fill(o_, a.fill)
+            tl.stop(); app.update()
+            from crossbot.datagen import spawn_height as SH_
+            try:      # collider-derived under-spout cup reset height (reset only); CROSSBOT_SPAWN_HEIGHT=legacy keeps the spec height
+                shr = SH_.apply_under_spout_spawn(sc, T.stage, T.machine_path, geo["machine"]["features"]["cup_place"])
+            except Exception as e:
+                shr = {"ok": False, "reason": "exception: " + repr(e)}; sc["spawn_height"] = shr
+            if shr is not None and not shr.get("ok", False):
+                summary.append({"episode": j.name, "ok": False, "failure": "invalid_reset: spawn_height " + str(shr.get("reason")), "invalid_reset": True,
+                                "recorded": False, "spawn_height": shr}); continue
+            T.reset(sc, {n: rg.path for n, rg in rigs.items()}, rig_nominal)
+            tl.play(); app.update(); app.update()
+            meta = episode_meta(j, att, sc)
+            if sc.get("spawn_height") is not None:
+                meta["spawn_height"] = sc["spawn_height"]
+            from crossbot.datagen import tray_support as _TS
+            meta["tray_support"] = _TS.mode()
+            ep_name = j.name + (f"__{a.diagnostic}" if a.diagnostic else "") + (f"_{a.fill}" if a.fill else "") + ("__open" if a.open_cup else "")
+            w = None if a.no_record else EpisodeWriter(str(OUT), ep_name, meta)
+            ep = Episode(j, sc, w)
+            for s in ep.ctl:      # start at home without a 4 s settle: write joint state + targets, then settle 0.25 s
+                c = ep.ctl[s]; full = c.q().copy(); full[c.arm_idx] = HOME; full[c.grip_idx] = 0.0
+                c.a.set_dof_positions(full.reshape(1, -1)); c.a.set_dof_position_targets(full.reshape(1, -1))
+            # warm-up: the first frames after a reset are stale (previous episode) or uninitialised noise (pilot_v1 step 0);
+            # settle and flush the render products before the recorder starts
+            wr, ep.w = ep.w, None
+            ep.phase = "settle_start"; ep.step(30)
+            for _ in range(4):
+                RenderingManager.render(); [rg.fetch() for rg in rigs.values()]
+            ep.w = wr
+            t0 = time.time()
+            try:
+                res = run_expert(ep)
+            except Exception as e:
+                res = {"ok": False, "failure": "exception: " + repr(e), "trace": traceback.format_exc()[-1500:]}
+            res.update({"episode": j.name, "attempt": att, "sim_s": round(ep.k / PHYS_HZ, 2), "wall_s": round(time.time() - t0, 1), "frames": len(ep.track), "recorded": w is not None})
+            res["held_cup_accel"] = ep.accel.summary()        # spill proxy valid only if the measured peak stays within its budget
+            if w is not None:
+                extra_man = {"serving": ep.serving} if ep.lid_path else None
+                if ep.lid_path and ep.serving is None:     # lid stage not reached or failed before release: explicit failure record
+                    extra_man = {"serving": LIDM.serving_manifest(False, {"reached_release": False, "lid_state": ep.lid_state})}
+                man = w.close("success" if res["ok"] else "failure", success=res["ok"], failure_mode=res.get("failure"), notes=json.dumps({k: v for k, v in res.items() if k != "trace"}, default=str)[:2000],
+                              extra_manifest=extra_man)
+                res["bytes"] = man["total_bytes"]
+            print("EPISODE", json.dumps(res, default=str)[:1500], flush=True); summary.append(res)
+            if res["ok"]:
+                break
+    (OUT / f"summary_{a.task}_{a.variant.replace(',', '+')}_{a.indices}{'_' + a.diagnostic if a.diagnostic else ''}{'_' + a.fill if a.fill else ''}.json").write_text(json.dumps(summary, indent=1, default=str))
+    print("COLLECT_DONE", json.dumps({"attempts": len(summary), "ok": sum(1 for s in summary if s.get("ok"))}), flush=True)
+    tl.stop(); app.close() if False else os._exit(0)
+
+
+if not MULTI:
+    _main()

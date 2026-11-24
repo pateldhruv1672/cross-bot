@@ -1,0 +1,139 @@
+[
+ {
+  "ok": false,
+  "failure": "exception: TrackingError('right arm did not reach the end of the planned trajectory: max joint error 8.2 deg (phase approach)')",
+  "trace": "e 1353, in run_expert\n    return run_open_to_tray(ep)\n           ^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\tools\\datagen\\collect.py\", line 1280, in run_open_to_tray\n    r = run_side_place(ep, _obj_now(ep, cup), {\"type\": \"place\", \"xy\": goal[\"xy\"], \"z_base\": goal[\"z_base\"]}, side, lidded=False)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\tools\\datagen\\collect.py\", line 1238, in run_side_place\n    cand, err = _side_pick(ep, side, o, theta, lift, osph, approach=0.08, spread=SIDE_PICK_SPREAD, accept=accept)\n                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\tools\\datagen\\collect.py\", line 525, in _side_pick\n    ep.phase = \"approach\"; ep.follow(side, r[\"approach\"], C.GRIPPER_OPEN)\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\tools\\datagen\\collect.py\", line 248, in follow\n    self.settle(side, settle_s)\n  File \"C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\tools\\datagen\\collect.py\", line 264, in settle\n    raise TrackingError(f\"{side} arm did not reach the end of the planned trajectory: max joint error {err:.1f} deg (phase {self.phase})\")\nTrackingError: right arm did not reach the end of the planned trajectory: max joint error 8.2 deg (phase approach)\n",
+  "episode": "cup_place_open__handover_to_tray_open__0000__a0",
+  "attempt": 0,
+  "sim_s": 4.57,
+  "wall_s": 31.1,
+  "frames": 68,
+  "recorded": true,
+  "held_cup_accel": {
+   "budget_mps2": 0.5,
+   "peak_horizontal_smoothed_mps2": 0.0,
+   "peak_horizontal_raw_mps2": 0.0,
+   "peak_3d_raw_mps2": 0.0,
+   "phase_at_peak": null,
+   "samples": 0,
+   "spill_proxy_budget_valid": null,
+   "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"
+  },
+  "bytes": 98297816
+ },
+ {
+  "ok": false,
+  "failure": "grasp slipped (object rose -872 mm of 50)",
+  "arm": "right",
+  "stage": "to_tray_open",
+  "stages": [
+   {
+    "ok": false,
+    "failure": "grasp slipped (object rose -872 mm of 50)",
+    "arm": "right",
+    "stage": "to_tray_open"
+   }
+  ],
+  "episode": "cup_place_open__handover_to_tray_open__0001__a0",
+  "attempt": 0,
+  "sim_s": 7.62,
+  "wall_s": 44.4,
+  "frames": 114,
+  "recorded": true,
+  "held_cup_accel": {
+   "budget_mps2": 0.5,
+   "peak_horizontal_smoothed_mps2": 0.0,
+   "peak_horizontal_raw_mps2": 0.0,
+   "peak_3d_raw_mps2": 0.0,
+   "phase_at_peak": null,
+   "samples": 0,
+   "spill_proxy_budget_valid": null,
+   "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"
+  },
+  "bytes": 174843953
+ },
+ {
+  "ok": false,
+  "failure": "plan carry: none",
+  "arm": "right",
+  "stage": "to_tray_open",
+  "stages": [
+   {
+    "ok": false,
+    "failure": "plan carry: none",
+    "arm": "right",
+    "stage": "to_tray_open"
+   }
+  ],
+  "episode": "cup_place_open__handover_to_tray_open__0002__a0",
+  "attempt": 0,
+  "sim_s": 7.93,
+  "wall_s": 60.4,
+  "frames": 119,
+  "recorded": true,
+  "held_cup_accel": {
+   "budget_mps2": 0.5,
+   "peak_horizontal_smoothed_mps2": 0.0,
+   "peak_horizontal_raw_mps2": 0.0,
+   "peak_3d_raw_mps2": 0.0,
+   "phase_at_peak": null,
+   "samples": 0,
+   "spill_proxy_budget_valid": null,
+   "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"
+  },
+  "bytes": 208354410
+ },
+ {
+  "ok": false,
+  "failure": "grasp slipped (object rose -8215 mm of 50)",
+  "arm": "right",
+  "stage": "to_tray_open",
+  "stages": [
+   {
+    "ok": false,
+    "failure": "grasp slipped (object rose -8215 mm of 50)",
+    "arm": "right",
+    "stage": "to_tray_open"
+   }
+  ],
+  "episode": "cup_place_open__handover_to_tray_open__0003__a0",
+  "attempt": 0,
+  "sim_s": 8.1,
+  "wall_s": 90.2,
+  "frames": 121,
+  "recorded": true,
+  "held_cup_accel": {
+   "budget_mps2": 0.5,
+   "peak_horizontal_smoothed_mps2": 0.0,
+   "peak_horizontal_raw_mps2": 0.0,
+   "peak_3d_raw_mps2": 0.0,
+   "phase_at_peak": null,
+   "samples": 0,
+   "spill_proxy_budget_valid": null,
+   "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"
+  },
+  "bytes": 211806324
+ },
+ {
+  "ok": false,
+  "failure": "exception: TrackingError('right arm did not reach the end of the planned trajectory: max joint error 47.9 deg (phase approach)')",
+  "trace": " 1353, in run_expert\n    return run_open_to_tray(ep)\n           ^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\tools\\datagen\\collect.py\", line 1280, in run_open_to_tray\n    r = run_side_place(ep, _obj_now(ep, cup), {\"type\": \"place\", \"xy\": goal[\"xy\"], \"z_base\": goal[\"z_base\"]}, side, lidded=False)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\tools\\datagen\\collect.py\", line 1238, in run_side_place\n    cand, err = _side_pick(ep, side, o, theta, lift, osph, approach=0.08, spread=SIDE_PICK_SPREAD, accept=accept)\n                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\tools\\datagen\\collect.py\", line 525, in _side_pick\n    ep.phase = \"approach\"; ep.follow(side, r[\"approach\"], C.GRIPPER_OPEN)\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\tools\\datagen\\collect.py\", line 248, in follow\n    self.settle(side, settle_s)\n  File \"C:\\Users\\Dhruv\\robotics\\wt\\coffee-flow\\tools\\datagen\\collect.py\", line 264, in settle\n    raise TrackingError(f\"{side} arm did not reach the end of the planned trajectory: max joint error {err:.1f} deg (phase {self.phase})\")\nTrackingError: right arm did not reach the end of the planned trajectory: max joint error 47.9 deg (phase approach)\n",
+  "episode": "cup_place_open__handover_to_tray_open__0004__a0",
+  "attempt": 0,
+  "sim_s": 4.73,
+  "wall_s": 69.1,
+  "frames": 71,
+  "recorded": true,
+  "held_cup_accel": {
+   "budget_mps2": 0.5,
+   "peak_horizontal_smoothed_mps2": 0.0,
+   "peak_horizontal_raw_mps2": 0.0,
+   "peak_3d_raw_mps2": 0.0,
+   "phase_at_peak": null,
+   "samples": 0,
+   "spill_proxy_budget_valid": null,
+   "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"
+  },
+  "bytes": 101400904
+ }
+]

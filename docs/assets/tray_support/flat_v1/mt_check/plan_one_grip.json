@@ -1,0 +1,19 @@
+{
+ "batch": 0,
+ "note": "grip1: ONE table, retrieval from under the outlet, original machine pose, empty cup, flat_v2 tray; grasp change = fingers settle on the cup before the lift and stay force-limited (no jump to full close); diagnostic, excluded from training",
+ "tables": [
+  {
+   "label": "G1 L0 retrieve, fingers settle before lift + force-limited hold",
+   "fix": {
+    "grip_until_settled": true,
+    "grip_hold_margin": 0.1
+   },
+   "layout": "L0",
+   "task": "cup_place",
+   "variant": "spout_to_handover",
+   "index": 0,
+   "fill": "empty",
+   "scale": 1.0
+  }
+ ]
+}

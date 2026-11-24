@@ -205,6 +205,10 @@ def build_magnifica(stage, path, mats, spec=MAGNIFICA, collide=True, articulated
                 if prim.HasAPI(api):
                     prim.RemoveAPI(api)
         root.GetPrim().SetCustomDataByKey("crossbot:visual_model", "PalatialSim D00154 espresso machine, CC-BY-4.0; scaled stand-in, NOT DeLonghi Magnifica")
+        # versioned drip-tray support collider (crossbot.datagen.tray_support): CROSSBOT_TRAY_SUPPORT=native (default,
+        # pinned colliders unchanged) | flat_v1 (approved engineered simulation approximation; task-distribution change)
+        from crossbot.datagen import tray_support as _TS
+        root.GetPrim().SetCustomDataByKey("crossbot:tray_support", _TS.apply_mode(stage, bp)["version"])
     bt = spec["buttons"]
     if not articulated:
         for lab, x in zip(bt["labels"], bt["x"]):

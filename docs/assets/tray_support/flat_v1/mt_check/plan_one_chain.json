@@ -1,0 +1,27 @@
+{
+ "batch": 0,
+ "note": "chain1: ONE table, full serving chain in one episode (table -> under outlet, press one_cup, wait for brew, outlet -> handover spot, other arm -> tray), open cup (lid parked), original machine pose, flat_v2 tray, planner model wand_split_v1, grasp knob grip_until_settled; demo episode, one attempt; approach_plans=5 (keep the approach plan with least joint travel); retreat_retry + clear_arm_a (arm A returns to its home pose before arm B acts); plan_retry=3 (resend a plan request that failed without a reason); lift_slowdown=3; descend_fallback; place_extra_dz=4 mm (tray release 7 mm above the tray floor)",
+ "tables": [
+  {
+   "label": "C1 L0 full chain make_coffee + tray, open cup",
+   "fix": {
+    "grip_until_settled": true,
+    "grip_hold_margin": 0.1,
+    "approach_plans": 5,
+    "approach_ok_sum_deg": 450,
+    "retreat_retry": true,
+    "clear_arm_a": true,
+    "plan_retry": 3,
+    "lift_slowdown": 3.0,
+    "descend_fallback": true,
+    "place_extra_dz": 0.004
+   },
+   "layout": "L0",
+   "task": "cup_place",
+   "variant": "make_coffee",
+   "index": 0,
+   "fill": null,
+   "scale": 1.0
+  }
+ ]
+}

@@ -1,0 +1,319 @@
+{
+ "episode": "/tmp/lid_v16",
+ "segments": {
+  "lift": {
+   "step": 78,
+   "runs": [
+    {
+     "success": true,
+     "status": "None",
+     "gate": {
+      "samples": 77,
+      "held": {
+       "min_mm": 8.65,
+       "certified_mm": 8.18,
+       "obstacle": "tray",
+       "step_max_mm": 0.95,
+       "unpadded_min_mm": 13.73,
+       "unpadded_obstacle": "tray"
+      },
+      "gripper": {
+       "min_mm": 4.31,
+       "certified_mm": 3.84,
+       "obstacle": "cup",
+       "step_max_mm": 0.95,
+       "unpadded_min_mm": 9.31,
+       "unpadded_obstacle": "cup"
+      }
+     },
+     "attach": {
+      "slots": 32,
+      "requested": 32,
+      "fitted": 9,
+      "retries": 0
+     }
+    },
+    {
+     "success": true,
+     "status": "None",
+     "gate": {
+      "samples": 79,
+      "held": {
+       "min_mm": 9.49,
+       "certified_mm": 9.01,
+       "obstacle": "tray",
+       "step_max_mm": 0.96,
+       "unpadded_min_mm": 14.63,
+       "unpadded_obstacle": "tray"
+      },
+      "gripper": {
+       "min_mm": 4.31,
+       "certified_mm": 3.83,
+       "obstacle": "cup",
+       "step_max_mm": 0.96,
+       "unpadded_min_mm": 9.31,
+       "unpadded_obstacle": "cup"
+      }
+     },
+     "attach": {
+      "slots": 32,
+      "requested": 32,
+      "fitted": 7,
+      "retries": 0
+     }
+    },
+    {
+     "success": true,
+     "status": "None",
+     "gate": {
+      "samples": 77,
+      "held": {
+       "min_mm": 9.09,
+       "certified_mm": 8.6,
+       "obstacle": "tray",
+       "step_max_mm": 0.98,
+       "unpadded_min_mm": 14.24,
+       "unpadded_obstacle": "tray"
+      },
+      "gripper": {
+       "min_mm": 4.31,
+       "certified_mm": 3.82,
+       "obstacle": "cup",
+       "step_max_mm": 0.98,
+       "unpadded_min_mm": 9.31,
+       "unpadded_obstacle": "cup"
+      }
+     },
+     "attach": {
+      "slots": 32,
+      "requested": 32,
+      "fitted": 9,
+      "retries": 0
+     }
+    }
+   ]
+  },
+  "carry": {
+   "step": 109,
+   "runs": [
+    {
+     "success": true,
+     "status": "None",
+     "gate": {
+      "samples": 233,
+      "held": {
+       "min_mm": 9.73,
+       "certified_mm": 9.23,
+       "obstacle": "cup",
+       "step_max_mm": 1.0,
+       "unpadded_min_mm": 16.79,
+       "unpadded_obstacle": "cup"
+      },
+      "gripper": {
+       "min_mm": 17.93,
+       "certified_mm": 17.44,
+       "obstacle": "cup",
+       "step_max_mm": 0.98,
+       "unpadded_min_mm": 24.5,
+       "unpadded_obstacle": "cup"
+      }
+     },
+     "attach": {
+      "slots": 32,
+      "requested": 32,
+      "fitted": 9,
+      "retries": 0
+     }
+    },
+    {
+     "success": true,
+     "status": "None",
+     "gate": {
+      "samples": 242,
+      "held": {
+       "min_mm": 9.64,
+       "certified_mm": 9.14,
+       "obstacle": "cup",
+       "step_max_mm": 1.0,
+       "unpadded_min_mm": 16.71,
+       "unpadded_obstacle": "cup"
+      },
+      "gripper": {
+       "min_mm": 17.93,
+       "certified_mm": 17.44,
+       "obstacle": "cup",
+       "step_max_mm": 0.99,
+       "unpadded_min_mm": 24.87,
+       "unpadded_obstacle": "cup"
+      }
+     },
+     "attach": {
+      "slots": 32,
+      "requested": 32,
+      "fitted": 8,
+      "retries": 0
+     }
+    },
+    {
+     "success": true,
+     "status": "None",
+     "gate": {
+      "samples": 231,
+      "held": {
+       "min_mm": 9.72,
+       "certified_mm": 9.23,
+       "obstacle": "cup",
+       "step_max_mm": 1.0,
+       "unpadded_min_mm": 16.79,
+       "unpadded_obstacle": "cup"
+      },
+      "gripper": {
+       "min_mm": 17.93,
+       "certified_mm": 17.44,
+       "obstacle": "cup",
+       "step_max_mm": 0.99,
+       "unpadded_min_mm": 24.87,
+       "unpadded_obstacle": "cup"
+      }
+     },
+     "attach": {
+      "slots": 32,
+      "requested": 32,
+      "fitted": 9,
+      "retries": 0
+     }
+    }
+   ]
+  },
+  "align": {
+   "step": 148,
+   "runs": [
+    {
+     "success": false,
+     "status": "none",
+     "gate": null,
+     "attach": {
+      "slots": 32,
+      "requested": 32,
+      "fitted": 8,
+      "retries": 0
+     }
+    },
+    {
+     "success": false,
+     "status": "none",
+     "gate": null,
+     "attach": {
+      "slots": 32,
+      "requested": 32,
+      "fitted": 9,
+      "retries": 0
+     }
+    },
+    {
+     "success": false,
+     "status": "none",
+     "gate": null,
+     "attach": {
+      "slots": 32,
+      "requested": 32,
+      "fitted": 9,
+      "retries": 0
+     }
+    }
+   ]
+  },
+  "seat": {
+   "step": 159,
+   "runs": [
+    {
+     "success": false,
+     "status": "gripper_clearance_violation -3.9 mm (cup)",
+     "gate": {
+      "samples": 21,
+      "held": {
+       "min_mm": 74.01,
+       "certified_mm": 73.51,
+       "obstacle": "table",
+       "step_max_mm": 1.0,
+       "unpadded_min_mm": 79.01,
+       "unpadded_obstacle": "table"
+      },
+      "gripper": {
+       "min_mm": -3.44,
+       "certified_mm": -3.94,
+       "obstacle": "cup",
+       "step_max_mm": 0.99,
+       "unpadded_min_mm": 2.25,
+       "unpadded_obstacle": "cup"
+      }
+     },
+     "attach": {
+      "slots": 32,
+      "requested": 32,
+      "fitted": 9,
+      "retries": 0
+     }
+    },
+    {
+     "success": false,
+     "status": "gripper_clearance_violation -3.9 mm (cup)",
+     "gate": {
+      "samples": 21,
+      "held": {
+       "min_mm": 68.55,
+       "certified_mm": 68.06,
+       "obstacle": "table",
+       "step_max_mm": 0.99,
+       "unpadded_min_mm": 73.55,
+       "unpadded_obstacle": "table"
+      },
+      "gripper": {
+       "min_mm": -3.44,
+       "certified_mm": -3.93,
+       "obstacle": "cup",
+       "step_max_mm": 0.98,
+       "unpadded_min_mm": 2.25,
+       "unpadded_obstacle": "cup"
+      }
+     },
+     "attach": {
+      "slots": 32,
+      "requested": 32,
+      "fitted": 6,
+      "retries": 0
+     }
+    },
+    {
+     "success": false,
+     "status": "gripper_clearance_violation -3.9 mm (cup)",
+     "gate": {
+      "samples": 22,
+      "held": {
+       "min_mm": 71.81,
+       "certified_mm": 71.33,
+       "obstacle": "table",
+       "step_max_mm": 0.95,
+       "unpadded_min_mm": 76.81,
+       "unpadded_obstacle": "table"
+      },
+      "gripper": {
+       "min_mm": -3.44,
+       "certified_mm": -3.92,
+       "obstacle": "cup",
+       "step_max_mm": 0.95,
+       "unpadded_min_mm": 2.25,
+       "unpadded_obstacle": "cup"
+      }
+     },
+     "attach": {
+      "slots": 32,
+      "requested": 32,
+      "fitted": 8,
+      "retries": 0
+     }
+    }
+   ]
+  }
+ }
+}

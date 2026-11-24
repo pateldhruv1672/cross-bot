@@ -1,0 +1,66 @@
+{
+ "batch": 0,
+ "note": "tray flat_v1 check 2026-11-12: cup spawned under the outlet by the sampler (v2 in-slot target), CROSSBOT_TRAY_SUPPORT=flat_v1; one attempt per table; diagnostic, excluded from training; flat_v1 is an engineered simulation collider (task-distribution change)",
+ "tables": [
+  {
+   "label": "T0 L0 original pose, empty cup",
+   "fix": {},
+   "layout": "L0",
+   "task": "cup_place",
+   "variant": "spout_to_handover",
+   "index": 0,
+   "fill": "empty",
+   "scale": 1.0
+  },
+  {
+   "label": "T1 LA20 (pair of mp1 T3), empty",
+   "fix": {},
+   "layout": "LA20",
+   "task": "cup_place",
+   "variant": "spout_to_handover",
+   "index": 0,
+   "fill": "empty",
+   "scale": 1.0
+  },
+  {
+   "label": "T2 RA180 (pair of mp1 T5), empty",
+   "fix": {},
+   "layout": "RA180",
+   "task": "cup_place",
+   "variant": "spout_to_handover",
+   "index": 0,
+   "fill": "empty",
+   "scale": 1.0
+  },
+  {
+   "label": "T3 RA160 (pair of mp1 T4), empty",
+   "fix": {},
+   "layout": "RA160",
+   "task": "cup_place",
+   "variant": "spout_to_handover",
+   "index": 0,
+   "fill": "empty",
+   "scale": 1.0
+  },
+  {
+   "label": "T4 L0 original pose, full cup",
+   "fix": {},
+   "layout": "L0",
+   "task": "cup_place",
+   "variant": "spout_to_handover",
+   "index": 0,
+   "fill": "full",
+   "scale": 1.0
+  },
+  {
+   "label": "T5 RA180, half-full cup",
+   "fix": {},
+   "layout": "RA180",
+   "task": "cup_place",
+   "variant": "spout_to_handover",
+   "index": 0,
+   "fill": "half",
+   "scale": 1.0
+  }
+ ]
+}

@@ -1,0 +1,30 @@
+{
+ "label": "fixture check; frame = app update (physics 120 Hz, frames may contain >1 substep)",
+ "rows": {
+  "A_api_applied": {
+   "applied_schemas": [
+    "PhysicsRigidBodyAPI",
+    "PhysxRigidBodyAPI",
+    "MaterialBindingAPI",
+    "PhysicsMassAPI"
+   ],
+   "maxDepenetrationVelocity_attr": 0.10000000149011612,
+   "z_start_mm": -0.86,
+   "z_end_mm": 0.0,
+   "max_rise_per_frame_mm": 0.849,
+   "max_height_mm": 0.0
+  },
+  "B_api_removed": {
+   "applied_schemas": [
+    "PhysicsRigidBodyAPI",
+    "MaterialBindingAPI",
+    "PhysicsMassAPI"
+   ],
+   "maxDepenetrationVelocity_attr": 0.10000000149011612,
+   "z_start_mm": 0.01,
+   "z_end_mm": 0.01,
+   "max_rise_per_frame_mm": 0.005,
+   "max_height_mm": 0.01
+  }
+ }
+}

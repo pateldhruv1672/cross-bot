@@ -1,0 +1,203 @@
+{
+ "id": "D00864",
+ "name": "To Go Cup",
+ "repo": "PalatialSim/palatial-nv-asset-library",
+ "revision": "69a87329036cec0440403351c12230970c4e67d8",
+ "source_url": "https://huggingface.co/datasets/PalatialSim/palatial-nv-asset-library/blob/69a87329036cec0440403351c12230970c4e67d8/D00864/simready_usd/D00864.usd",
+ "license": "CC-BY-4.0",
+ "attribution": "To Go Cup (D00864) by Palatial Platforms, PalatialSim/palatial-nv-asset-library, CC-BY-4.0",
+ "source_usd_sha256": "0c8e415dfbd1cb52e5b8f428f6678cae7099296788f764db2fcef48bc6130f2c",
+ "manifest": "D00864-manifest.json (sha256 per file; verified by tools/assets/d00864_derive.py)",
+ "cache_env": "CROSSBOT_ASSET_CACHE",
+ "cache_default": {
+  "win32": "C:/Users/Dhruv/robotics/asset_cache/palatial",
+  "linux": "~/Dhruv/asset_cache/palatial"
+ },
+ "scale": 0.75,
+ "scale_tag": "s075",
+ "reference_config": "configs/assets/d00864.json (1.00x, frozen reference)",
+ "derived": {
+  "cup": "D00864_derived_s075/D00864_cup_open.usd",
+  "lid": "D00864_derived_s075/D00864_lid.usd",
+  "report": "D00864_derived_s075/derived_report.json",
+  "tool": "tools/assets/d00864_derive.py --scale 0.75",
+  "outputs_sha256": {
+   "D00864_cup_open.usd": "a389692e9cc3fe89a4038e1f13ac4796c26eae609aac698240b7d1aabaa8751f",
+   "D00864_lid.usd": "1036ce2f174708a578daaea617cbfe3b094c5ae49f381dfffb814ef80e496302",
+   "D00864_assembly_check.usda": "541d1763bad4bbd566aaaca0cbca83d153e244b9fefdc25972e36d22a6d218bd"
+  },
+  "generated_with": "Spark Isaac Sim python (pxr), tools/assets/d00864_scale_configs.py"
+ },
+ "frame": "asset frame = cup frame: z up, metres, origin on the cup's base centre (+-0.4 mm); the lid file uses the same frame (seated pose)",
+ "scale_rules": {
+  "factor": 0.75,
+  "about": "cup base centre (frame origin), uniform x/y/z, cup and lid together",
+  "scanned_thickness_rule": "sleeve, rim bead and lid flange are scanned surface: they scale with s",
+  "assumed_wall_rule": "paper wall T_WALL 0.0004 m physical (not scaled); flange collider slab floor 0.6 mm physical",
+  "headspace_rule": "full = brim - s x 10 mm (0.0075 m)",
+  "areal_density_kg_m2": 0.34779628439173615,
+  "shell_area_m2": {
+   "cup_incl_synth_inner": 0.025901175558087495,
+   "lid": 0.006377856151645472
+  },
+  "total_shell_mass_kg": 0.011226527292408157
+ },
+ "cup": {
+  "bottom_d": 0.03981453457013354,
+  "cone_d_at_z0": 0.040576619200188534,
+  "top_d": 0.056343092594818595,
+  "h": 0.07515,
+  "sleeve_z_m": [
+   0.0195,
+   0.05865000000000001
+  ],
+  "sleeve_thickness_m": 0.0008558195267149323,
+  "cone_k": 0.0974915027840164,
+  "cone_b": 0.020288309600094267,
+  "mass_kg": 0.009008332620480885
+ },
+ "geometry_outer": {
+  "wall_top_z_m": 0.07289999999999999,
+  "bead_outer_r_m": 0.028171546297409297,
+  "base_ring_r_m": [
+   0.01938380542842623,
+   0.01990726728506677
+  ]
+ },
+ "lid": {
+  "flange_bottom_z_m": 0.069975,
+  "top_z_m": 0.08357113972306252,
+  "ceiling_z_m": 0.0753,
+  "outer_d": 0.06096872475237132,
+  "dome_d_mid": 0.051655096424031,
+  "mass_kg": 0.0022181946719272727,
+  "radial_clearance_flange_to_bead_m": {
+   "73.5": 0.0005919303914488153,
+   "73.88": 0.0008125422863265036,
+   "74.25": 0.0008572440064312029,
+   "74.62": 0.0008013562970649764,
+   "75.0": 0.0006280209735206807
+  },
+  "flange_lead_in_inner_r_m": {
+   "bottom": 0.029655111271962027,
+   "at_bead": 0.028763476688858113
+  }
+ },
+ "lid_grip": {
+  "flange_outer_bottom_d": 0.060899999999999996,
+  "flange_outer_top_d": 0.05895,
+  "flange_top_z": 0.005325,
+  "dome_d_bottom": 0.0534,
+  "dome_d_top": 0.0504,
+  "dome_top_z": 0.013575,
+  "dome_bottom_z": 0.005775000000000001
+ },
+ "fill_variants": {
+  "empty": {
+   "fillFraction": 0.0,
+   "volume_ml": 0.0,
+   "level_z_m": null,
+   "headspace_below_brim_m": null,
+   "payload_mass_kg": 0.009008332620480885,
+   "payload_com_m": [
+    4.5562678568673706e-05,
+    -0.0003244457705514101,
+    0.03670225904009227
+   ],
+   "principal_inertia": [
+    4.979878170143767e-06,
+    7.1311011110924466e-06,
+    7.133793820994065e-06
+   ]
+  },
+  "half": {
+   "fillFraction": 0.5,
+   "volume_ml": 52.68514659700704,
+   "level_z_m": 0.041258859715445226,
+   "headspace_below_brim_m": 0.03389114028455477,
+   "payload_mass_kg": 0.061693479217487926,
+   "payload_com_m": [
+    5.9599867578047174e-05,
+    -0.00033473977212771357,
+    0.026883868772828327
+   ],
+   "principal_inertia": [
+    1.815705114481661e-05,
+    1.9714104191606024e-05,
+    1.9716801236760678e-05
+   ]
+  },
+  "full": {
+   "fillFraction": 1.0,
+   "volume_ml": 105.37029306259966,
+   "level_z_m": 0.06764999999999999,
+   "headspace_below_brim_m": 0.007500000000000007,
+   "payload_mass_kg": 0.11437862568308055,
+   "payload_com_m": [
+    6.0705420880356936e-05,
+    -0.0003355505161754759,
+    0.039790138410728246
+   ],
+   "principal_inertia": [
+    3.495448316696039e-05,
+    5.347211685276376e-05,
+    5.347481070653342e-05
+   ]
+  }
+ },
+ "liquid_model": "quasi-static rigid payload: the coffee is a visual body plus mass/COM/inertia added to the cup rigid body; no fluid simulation, no sloshing, no spilling. Tilt and headspace are only a spill PROXY.",
+ "liquid_density_kg_m3": 1000.0,
+ "assumptions": {
+  "wall_thickness_m": 0.0004,
+  "headspace_full_m": 0.0075,
+  "liquid_density_kg_m3": 1000.0,
+  "mass_split": "1.00x areal density 0.34780 kg/m2 (package 20 g / 1.00x shell area) x scaled shell area; split cup/lid by area",
+  "liquid_model": "quasi-static rigid payload: the coffee is a visual body plus mass/COM/inertia added to the cup rigid body; no fluid simulation, no sloshing, no spilling. Tilt and headspace are only a spill PROXY.",
+  "lid_retention": "slip fit, gravity only; the scan has no snap undercut, so a real lid's snap retention is NOT modelled"
+ },
+ "cup_shell": {
+  "mass_kg": 0.009008332620480885,
+  "com_m": [
+   4.5562678568673706e-05,
+   -0.0003244457705514101,
+   0.03670225904009227
+  ],
+  "inertia_about_com": [
+   [
+    7.131126513228775e-06,
+    -2.6775235394788274e-10,
+    -1.6764878753355508e-09
+   ],
+   [
+    -2.677523539478678e-10,
+    7.13376648034956e-06,
+    -1.1665258238454978e-09
+   ],
+   [
+    -1.6764878753355334e-09,
+    -1.1665258238455144e-09,
+    4.979880108651945e-06
+   ]
+  ],
+  "note": "thin-shell (area-weighted) mass properties of the open cup body incl. synthesized inner wall/floor (d00864_derive.shell_props)"
+ },
+ "interior": {
+  "floor_z_m": 0.0074898921694606544,
+  "brim_z_m": 0.07515,
+  "full_level_z_m": 0.06764999999999999,
+  "half_level_z_m": 0.041258859715445226,
+  "wall_thickness_m": 0.0004,
+  "cone_k": 0.0974915027840164,
+  "cone_b": 0.020288309600094267,
+  "axis_xy_m": [
+   6.200000643730164e-05,
+   -0.000336499884724617
+  ],
+  "usable_full_volume_ml": 105.37029326593894,
+  "brim_full_volume_ml": 122.35667072997396
+ },
+ "brew": {
+  "one_cup_target": "full",
+  "note": "the station state model has no brew volume: one_cup brews to the cup usable full volume (assumption); level rises linearly with brew progress"
+ }
+}

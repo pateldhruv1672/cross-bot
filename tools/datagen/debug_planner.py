@@ -4,7 +4,7 @@ def main():
     from crossbot.datagen import config, randomize, world as W
     from crossbot.datagen.curobo_service import PlannerService
     import coffee_station as cs
-    geo = randomize.station_geometry(); geo["stand"] = cs.stand_pose(json.load(open(ROOT + "/setup.json")))
+    geo = randomize.station_geometry(); geo["stand"] = cs.stand_pose(randomize.load_setup())
     svc = PlannerService()
     home = [0.0, -0.6, 0.0, 1.0, 0.0, 1.6, 0.0]
     f = svc.fk("left", home); g = {"pos": [f["pos"][0], f["pos"][1] - 0.05, f["pos"][2] - 0.05], "quat": f["quat"]}

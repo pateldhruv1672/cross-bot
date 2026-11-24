@@ -1,0 +1,272 @@
+{
+ "flow_v1": {
+  "ok": false,
+  "failure": "to_spout: xy error 202 mm, tilt 84 deg, still moving 23.5 mm",
+  "arm": "left",
+  "stages": [
+   {
+    "ok": false,
+    "failure": "xy error 202 mm, tilt 84 deg, still moving 23.5 mm",
+    "check": {
+     "ok": false,
+     "xy_err_m": 0.201757939689863,
+     "z_err_m": -0.016132342910766595,
+     "tilt_deg": 84.35132907925065,
+     "tail_motion_m": 0.023494761639333804,
+     "held": false,
+     "reason": "xy error 202 mm, tilt 84 deg, still moving 23.5 mm"
+    },
+    "arm": "left",
+    "slide_out_planned": true,
+    "approach": {
+     "mix": [
+      0.8,
+      0.6
+     ],
+     "tool_axis_xy": [
+      -0.8,
+      -0.6
+     ],
+     "angle_from_straight_in_deg": 36.9,
+     "tcp_minus_commanded_insert_mm": [
+      10.0,
+      -1.1,
+      -9.3
+     ]
+    },
+    "mix_tried": [
+     {
+      "mix": [
+       0.8,
+       0.6
+      ],
+      "error": null
+     }
+    ],
+    "stage": "to_spout"
+   }
+  ],
+  "chain": [
+   "to_spout",
+   "press_one_cup",
+   "wait_brew",
+   "to_handover"
+  ],
+  "then_tray": true,
+  "episode": "cup_place__make_coffee__0001__a0",
+  "attempt": 0,
+  "sim_s": 11.1,
+  "wall_s": 68.4,
+  "frames": 166,
+  "recorded": true,
+  "bytes": 274309179
+ },
+ "flow_v2": {
+  "ok": false,
+  "failure": "to_spout: grasp slipped (object rose 26 mm of 50)",
+  "arm": "left",
+  "stages": [
+   {
+    "ok": false,
+    "failure": "grasp slipped (object rose 26 mm of 50)",
+    "arm": "left",
+    "mix_tried": [
+     {
+      "mix": [
+       0.8,
+       0.6
+      ],
+      "error": "grasp slipped (object rose 26 mm of 50)"
+     }
+    ],
+    "stage": "to_spout"
+   }
+  ],
+  "chain": [
+   "to_spout",
+   "press_one_cup",
+   "wait_brew",
+   "to_handover"
+  ],
+  "then_tray": true,
+  "episode": "cup_place__make_coffee__0001__a0",
+  "attempt": 0,
+  "sim_s": 6.25,
+  "wall_s": 38.2,
+  "frames": 93,
+  "recorded": true,
+  "bytes": 168899003
+ },
+ "flow_v3": {
+  "ok": false,
+  "failure": "to_spout: xy error 163 mm, tilt 84 deg, still moving 12.4 mm",
+  "arm": "left",
+  "stages": [
+   {
+    "ok": false,
+    "failure": "xy error 163 mm, tilt 84 deg, still moving 12.4 mm",
+    "check": {
+     "ok": false,
+     "xy_err_m": 0.16343343165361435,
+     "z_err_m": -0.016277003383636468,
+     "tilt_deg": 84.38224032021547,
+     "tail_motion_m": 0.012365443111035747,
+     "held": false,
+     "reason": "xy error 163 mm, tilt 84 deg, still moving 12.4 mm"
+    },
+    "arm": "left",
+    "slide_out_planned": true,
+    "approach": {
+     "mix": [
+      0.8,
+      0.6
+     ],
+     "tool_axis_xy": [
+      -0.892,
+      -0.452
+     ],
+     "angle_from_straight_in_deg": 26.9,
+     "tcp_minus_commanded_insert_mm": [
+      13.6,
+      -3.7,
+      -6.6
+     ]
+    },
+    "mix_tried": [
+     {
+      "mix": [
+       0.8,
+       0.6
+      ],
+      "error": null
+     }
+    ],
+    "stage": "to_spout"
+   }
+  ],
+  "chain": [
+   "to_spout",
+   "press_one_cup",
+   "wait_brew",
+   "to_handover"
+  ],
+  "then_tray": true,
+  "episode": "cup_place__make_coffee__0001__a0",
+  "attempt": 0,
+  "sim_s": 12.07,
+  "wall_s": 67.9,
+  "frames": 181,
+  "recorded": true,
+  "bytes": 313066889
+ },
+ "flow_v4": {
+  "ok": false,
+  "failure": "press_one_cup: plan press: None",
+  "arm": "left",
+  "stages": [
+   {
+    "ok": true,
+    "failure": null,
+    "check": {
+     "ok": true,
+     "xy_err_m": 0.005395375289038485,
+     "z_err_m": 0.004539084339141852,
+     "tilt_deg": 3.3843755263197006,
+     "tail_motion_m": 0.0,
+     "held": false,
+     "reason": null
+    },
+    "arm": "left",
+    "slide_out_planned": true,
+    "approach": {
+     "mix": [
+      0.8,
+      0.6
+     ],
+     "tool_axis_xy": [
+      -0.8,
+      -0.6
+     ],
+     "angle_from_straight_in_deg": 36.9,
+     "tcp_minus_commanded_insert_mm": [
+      5.1,
+      -0.4,
+      -3.0
+     ],
+     "lower_planned": true,
+     "tcp_minus_commanded_lower_mm": [
+      -0.5,
+      0.6,
+      0.8
+     ]
+    },
+    "mix_tried": [
+     {
+      "mix": [
+       0.8,
+       0.6
+      ],
+      "error": null
+     }
+    ],
+    "stage": "to_spout"
+   },
+   {
+    "ok": false,
+    "failure": "plan press: None",
+    "arm": "left",
+    "stage": "press_one_cup"
+   }
+  ],
+  "chain": [
+   "to_spout",
+   "press_one_cup",
+   "wait_brew",
+   "to_handover"
+  ],
+  "then_tray": true,
+  "episode": "cup_place__make_coffee__0001__a0",
+  "attempt": 0,
+  "sim_s": 18.07,
+  "wall_s": 100.3,
+  "frames": 271,
+  "recorded": true,
+  "bytes": 446367118
+ },
+ "flow_v5": {
+  "ok": false,
+  "failure": "to_spout: grasp slipped (object rose 0 mm of 50)",
+  "arm": "left",
+  "stages": [
+   {
+    "ok": false,
+    "failure": "grasp slipped (object rose 0 mm of 50)",
+    "arm": "left",
+    "mix_tried": [
+     {
+      "mix": [
+       0.8,
+       0.6
+      ],
+      "error": "grasp slipped (object rose 0 mm of 50)"
+     }
+    ],
+    "stage": "to_spout"
+   }
+  ],
+  "chain": [
+   "to_spout",
+   "press_one_cup",
+   "wait_brew",
+   "to_handover"
+  ],
+  "then_tray": true,
+  "episode": "cup_place__make_coffee__0001__a0",
+  "attempt": 0,
+  "sim_s": 9.88,
+  "wall_s": 63.7,
+  "frames": 148,
+  "recorded": true,
+  "bytes": 247862062
+ }
+}

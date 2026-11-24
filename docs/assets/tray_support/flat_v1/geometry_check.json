@@ -1,0 +1,3435 @@
+{
+ "tool": "tools/assets/tray_support_manifest.py",
+ "repo_head": "15d85e8 (see provenance)",
+ "physics": "none (geometry only)",
+ "summary": {
+  "native": {
+   "0.75|ok|inclined_planar": 11,
+   "0.75|overlap_at_spawn_pose|inclined_planar": 4,
+   "0.8|ok|inclined_planar": 11,
+   "0.8|overlap_at_spawn_pose|inclined_planar": 4,
+   "0.85|ok|inclined_planar": 9,
+   "0.85|overlap_at_spawn_pose|inclined_planar": 6,
+   "0.9|ok|inclined_planar": 8,
+   "0.9|overlap_at_spawn_pose|inclined_planar": 6,
+   "1.0|overlap_at_spawn_pose|inclined_planar": 9,
+   "1.0|support_not_planar_under_footprint|non_planar": 4,
+   "1.0|ok|inclined_planar": 2,
+   "0.9|support_not_planar_under_footprint|non_planar": 1
+  },
+  "flat_v1": {
+   "0.75|ok|flat": 11,
+   "0.75|overlap_at_spawn_pose|flat": 4,
+   "0.8|ok|flat": 11,
+   "0.8|overlap_at_spawn_pose|flat": 4,
+   "0.85|ok|flat": 9,
+   "0.85|overlap_at_spawn_pose|flat": 6,
+   "0.9|ok|flat": 8,
+   "0.9|overlap_at_spawn_pose|flat": 6,
+   "1.0|overlap_at_spawn_pose|flat": 8,
+   "1.0|support_not_planar_under_footprint|non_planar": 3,
+   "1.0|ok|flat": 4,
+   "0.9|support_not_planar_under_footprint|non_planar": 1
+  }
+ },
+ "nominal_xy": [
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 0.75,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.041,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 0.8,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.113,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 0.85,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.185,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 0.9,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.257,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 1.0,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.401,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 0.75,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.032,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 0.8,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.104,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 0.85,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.175,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 0.9,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.247,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 1.0,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.391,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 0.75,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.04,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 0.8,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.112,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 0.85,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.184,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 0.9,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.257,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 1.0,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.401,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 0.75,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 0.8,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 0.85,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 0.9,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 1.0,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 0.75,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 0.8,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 0.85,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 0.9,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 1.0,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 0.75,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 0.8,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 0.85,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 0.9,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 1.0,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  }
+ ],
+ "rows": [
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 0.75,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.041,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 0.75,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -5.606,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 0.75,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.475,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 0.75,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -5.606,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 0.75,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.475,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 0.8,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.113,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 0.8,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -5.678,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 0.8,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.547,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 0.8,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -5.678,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 0.8,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.547,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 0.85,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.185,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 0.85,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -5.75,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 0.85,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.619,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 0.85,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -5.75,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 0.85,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.619,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 0.9,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.257,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 0.9,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -5.823,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 0.9,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.691,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_0",
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 0.9,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -5.823,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 0.9,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.691,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_0",
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 1.0,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.401,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 1.0,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "support_not_planar_under_footprint",
+   "surface": "non_planar",
+   "incline_deg": 3.301,
+   "legacy_signed_gap_mm": -5.967,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 1.0,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.835,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_0",
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 1.0,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": false,
+   "reason": "support_not_planar_under_footprint",
+   "surface": "non_planar",
+   "incline_deg": 3.301,
+   "legacy_signed_gap_mm": -5.967,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L0",
+   "scale": 1.0,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.835,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_0",
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 0.75,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.032,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 0.75,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -5.751,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 0.75,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.578,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 0.75,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -5.485,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 0.75,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.313,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 0.8,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.104,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 0.8,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -5.823,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 0.8,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.65,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 0.8,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -5.557,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 0.8,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.384,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 0.85,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.175,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 0.85,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -5.895,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 0.85,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.722,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_0",
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 0.85,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -5.629,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 0.85,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.456,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 0.9,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.247,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 0.9,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -5.967,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 0.9,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.794,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_0",
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 0.9,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.118,
+   "legacy_signed_gap_mm": -5.701,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 0.9,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.528,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 1.0,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.391,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 1.0,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.11,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 1.0,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.883,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_0",
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 1.0,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": false,
+   "reason": "support_not_planar_under_footprint",
+   "surface": "non_planar",
+   "incline_deg": 3.331,
+   "legacy_signed_gap_mm": -5.845,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "L1",
+   "scale": 1.0,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.672,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_0",
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 0.75,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.04,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 0.75,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.605,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 0.75,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -5.799,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 0.75,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.281,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 0.75,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -5.475,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 0.8,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.112,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 0.8,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.677,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_0",
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 0.8,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -5.871,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 0.8,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.353,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 0.8,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -5.547,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 0.85,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.184,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 0.85,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.75,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_0",
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 0.85,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -5.943,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 0.85,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.425,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 0.85,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.122,
+   "legacy_signed_gap_mm": -5.619,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 0.9,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.257,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 0.9,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.822,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_0",
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 0.9,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.016,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 0.9,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.498,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 0.9,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": false,
+   "reason": "support_not_planar_under_footprint",
+   "surface": "non_planar",
+   "incline_deg": 3.325,
+   "legacy_signed_gap_mm": -5.691,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 1.0,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.401,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 1.0,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.081,
+   "legacy_signed_gap_mm": -6.883,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": [
+    "Collider_0",
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 1.0,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.16,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 1.0,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "inclined_planar",
+   "incline_deg": 3.108,
+   "legacy_signed_gap_mm": -6.937,
+   "active_supports": [
+    "Collider_0"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "native",
+   "layout": "R6",
+   "scale": 1.0,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": false,
+   "reason": "support_not_planar_under_footprint",
+   "surface": "non_planar",
+   "incline_deg": 4.616,
+   "legacy_signed_gap_mm": -5.836,
+   "active_supports": [
+    "Collider_2"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 0.75,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 0.75,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 0.75,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 0.75,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 0.75,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 0.8,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 0.8,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 0.8,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 0.8,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 0.8,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 0.85,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 0.85,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 0.85,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.162,
+   "active_supports": [
+    "Collider_0"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 0.85,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 0.85,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.162,
+   "active_supports": [
+    "Collider_0"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 0.9,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 0.9,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 0.9,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": [
+    "Collider_0",
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 0.9,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 0.9,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": [
+    "Collider_0",
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 1.0,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 1.0,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "support_not_planar_under_footprint",
+   "surface": "non_planar",
+   "incline_deg": 0.703,
+   "legacy_signed_gap_mm": -1.019,
+   "active_supports": [
+    "tray_Collider_5_front_of_grid"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 1.0,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": [
+    "Collider_0",
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 1.0,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.973,
+   "active_supports": [
+    "tray_Collider_26_front_of_grid"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L0",
+   "scale": 1.0,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": [
+    "Collider_0",
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 0.75,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 0.75,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 0.75,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 0.75,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 0.75,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 0.8,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 0.8,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 0.8,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -4.989,
+   "active_supports": [
+    "Collider_0"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 0.8,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 0.8,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 0.85,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 0.85,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 0.85,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": [
+    "Collider_0",
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 0.85,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.08,
+   "active_supports": [
+    "slab",
+    "tray_Collider_26_front_of_grid"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 0.85,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 0.9,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 0.9,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 0.9,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": [
+    "Collider_0",
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 0.9,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.898,
+   "active_supports": [
+    "tray_Collider_26_front_of_grid"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 0.9,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 1.0,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 1.0,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 1.0,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "support_not_planar_under_footprint",
+   "surface": "non_planar",
+   "incline_deg": 2.484,
+   "legacy_signed_gap_mm": -0.816,
+   "active_supports": [
+    "Collider_28"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 1.0,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -1.024,
+   "active_supports": [
+    "tray_Collider_26_front_of_grid",
+    "tray_Collider_5_front_of_grid"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "L1",
+   "scale": 1.0,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": [
+    "Collider_0",
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 0.75,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 0.75,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 0.75,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 0.75,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 0.75,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 0.8,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 0.8,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": [
+    "Collider_0",
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 0.8,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 0.8,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 0.8,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 0.85,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 0.85,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": [
+    "Collider_0",
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 0.85,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 0.85,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 0.85,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -1.009,
+   "active_supports": [
+    "tray_Collider_5_front_of_grid"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 0.9,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 0.9,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": [
+    "Collider_0",
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 0.9,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 0.9,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 0.9,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": false,
+   "reason": "support_not_planar_under_footprint",
+   "surface": "non_planar",
+   "incline_deg": 0.969,
+   "legacy_signed_gap_mm": -1.017,
+   "active_supports": [
+    "tray_Collider_5_front_of_grid"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 1.0,
+   "jitter_m": [
+    0.0,
+    0.0
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 1.0,
+   "jitter_m": [
+    0.008,
+    0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.921,
+   "active_supports": [
+    "Collider_28"
+   ],
+   "overlapping": [
+    "Collider_0",
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 1.0,
+   "jitter_m": [
+    -0.008,
+    0.008
+   ],
+   "ok": true,
+   "reason": null,
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -0.016,
+   "active_supports": [
+    "slab"
+   ],
+   "overlapping": []
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 1.0,
+   "jitter_m": [
+    0.008,
+    -0.008
+   ],
+   "ok": false,
+   "reason": "overlap_at_spawn_pose",
+   "surface": "flat",
+   "incline_deg": null,
+   "legacy_signed_gap_mm": -6.937,
+   "active_supports": [
+    "Collider_0"
+   ],
+   "overlapping": [
+    "Collider_4"
+   ]
+  },
+  {
+   "mode": "flat_v1",
+   "layout": "R6",
+   "scale": 1.0,
+   "jitter_m": [
+    -0.008,
+    -0.008
+   ],
+   "ok": false,
+   "reason": "support_not_planar_under_footprint",
+   "surface": "non_planar",
+   "incline_deg": 1.079,
+   "legacy_signed_gap_mm": -1.024,
+   "active_supports": [
+    "tray_Collider_26_front_of_grid",
+    "tray_Collider_5_front_of_grid"
+   ],
+   "overlapping": []
+  }
+ ],
+ "provenance": {
+  "generated_in": "Mana sandbox (pxr usd-core, scipy 1.17.1), from git-archive of 4e0fc03 + working files byte-identical to commit 15d85e8 (sha256 verified for tray_support.py, coffee_station.py, spawn_height.py, tray_support_manifest.py, spawn_height_report.py); D00154 package and D00864 caches copied from Spark (D00154.usd sha256 matches)",
+  "code_commit": "15d85e8"
+ }
+}

@@ -1,0 +1,195 @@
+{
+ "label": "fixture check, no robot; quasi-static payload model, no fluid",
+ "ok": true,
+ "rows": [
+  {
+   "fraction": 0.0,
+   "set_mass": 0.016057,
+   "physx_mass": 0.016057,
+   "set_com_z_mm": 48.9,
+   "physx_com_z_mm": 48.9,
+   "visible_level": null,
+   "cup_drift_mm": 0.0
+  },
+  {
+   "fraction": 0.05,
+   "set_mass": 0.028667,
+   "physx_mass": 0.028667,
+   "set_com_z_mm": 32.87,
+   "physx_com_z_mm": 32.87,
+   "visible_level": 0,
+   "cup_drift_mm": 0.0
+  },
+  {
+   "fraction": 0.1,
+   "set_mass": 0.041277,
+   "physx_mass": 0.041277,
+   "set_com_z_mm": 28.18,
+   "physx_com_z_mm": 28.18,
+   "visible_level": 1,
+   "cup_drift_mm": 0.0
+  },
+  {
+   "fraction": 0.15,
+   "set_mass": 0.053887,
+   "physx_mass": 0.053887,
+   "set_com_z_mm": 26.84,
+   "physx_com_z_mm": 26.84,
+   "visible_level": 2,
+   "cup_drift_mm": 0.0
+  },
+  {
+   "fraction": 0.2,
+   "set_mass": 0.066497,
+   "physx_mass": 0.066497,
+   "set_com_z_mm": 26.91,
+   "physx_com_z_mm": 26.91,
+   "visible_level": 3,
+   "cup_drift_mm": 0.0
+  },
+  {
+   "fraction": 0.25,
+   "set_mass": 0.079107,
+   "physx_mass": 0.079107,
+   "set_com_z_mm": 27.69,
+   "physx_com_z_mm": 27.69,
+   "visible_level": 4,
+   "cup_drift_mm": 0.0
+  },
+  {
+   "fraction": 0.3,
+   "set_mass": 0.091717,
+   "physx_mass": 0.091717,
+   "set_com_z_mm": 28.86,
+   "physx_com_z_mm": 28.86,
+   "visible_level": 5,
+   "cup_drift_mm": 0.0
+  },
+  {
+   "fraction": 0.35,
+   "set_mass": 0.104327,
+   "physx_mass": 0.104327,
+   "set_com_z_mm": 30.28,
+   "physx_com_z_mm": 30.28,
+   "visible_level": 6,
+   "cup_drift_mm": 0.0
+  },
+  {
+   "fraction": 0.4,
+   "set_mass": 0.116937,
+   "physx_mass": 0.116937,
+   "set_com_z_mm": 31.85,
+   "physx_com_z_mm": 31.85,
+   "visible_level": 7,
+   "cup_drift_mm": 0.0
+  },
+  {
+   "fraction": 0.45,
+   "set_mass": 0.129547,
+   "physx_mass": 0.129547,
+   "set_com_z_mm": 33.52,
+   "physx_com_z_mm": 33.52,
+   "visible_level": 8,
+   "cup_drift_mm": 0.0
+  },
+  {
+   "fraction": 0.5,
+   "set_mass": 0.142157,
+   "physx_mass": 0.142157,
+   "set_com_z_mm": 35.24,
+   "physx_com_z_mm": 35.24,
+   "visible_level": 9,
+   "cup_drift_mm": 0.0
+  },
+  {
+   "fraction": 0.55,
+   "set_mass": 0.154767,
+   "physx_mass": 0.154767,
+   "set_com_z_mm": 37.01,
+   "physx_com_z_mm": 37.01,
+   "visible_level": 10,
+   "cup_drift_mm": 0.0
+  },
+  {
+   "fraction": 0.6,
+   "set_mass": 0.167377,
+   "physx_mass": 0.167377,
+   "set_com_z_mm": 38.79,
+   "physx_com_z_mm": 38.79,
+   "visible_level": 11,
+   "cup_drift_mm": 0.0
+  },
+  {
+   "fraction": 0.65,
+   "set_mass": 0.179987,
+   "physx_mass": 0.179987,
+   "set_com_z_mm": 40.59,
+   "physx_com_z_mm": 40.59,
+   "visible_level": 12,
+   "cup_drift_mm": 0.0
+  },
+  {
+   "fraction": 0.7,
+   "set_mass": 0.192597,
+   "physx_mass": 0.192597,
+   "set_com_z_mm": 42.39,
+   "physx_com_z_mm": 42.39,
+   "visible_level": 13,
+   "cup_drift_mm": 0.0
+  },
+  {
+   "fraction": 0.75,
+   "set_mass": 0.205207,
+   "physx_mass": 0.205207,
+   "set_com_z_mm": 44.19,
+   "physx_com_z_mm": 44.19,
+   "visible_level": 14,
+   "cup_drift_mm": 0.0
+  },
+  {
+   "fraction": 0.8,
+   "set_mass": 0.217817,
+   "physx_mass": 0.217817,
+   "set_com_z_mm": 45.99,
+   "physx_com_z_mm": 45.99,
+   "visible_level": 15,
+   "cup_drift_mm": 0.0
+  },
+  {
+   "fraction": 0.85,
+   "set_mass": 0.230427,
+   "physx_mass": 0.230427,
+   "set_com_z_mm": 47.78,
+   "physx_com_z_mm": 47.78,
+   "visible_level": 16,
+   "cup_drift_mm": 0.0
+  },
+  {
+   "fraction": 0.9,
+   "set_mass": 0.243037,
+   "physx_mass": 0.243037,
+   "set_com_z_mm": 49.55,
+   "physx_com_z_mm": 49.55,
+   "visible_level": 17,
+   "cup_drift_mm": 0.0
+  },
+  {
+   "fraction": 0.95,
+   "set_mass": 0.255647,
+   "physx_mass": 0.255647,
+   "set_com_z_mm": 51.32,
+   "physx_com_z_mm": 51.32,
+   "visible_level": 18,
+   "cup_drift_mm": 0.0
+  },
+  {
+   "fraction": 1.0,
+   "set_mass": 0.268257,
+   "physx_mass": 0.268257,
+   "set_com_z_mm": 53.07,
+   "physx_com_z_mm": 53.07,
+   "visible_level": 19,
+   "cup_drift_mm": 0.0
+  }
+ ]
+}

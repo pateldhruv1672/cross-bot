@@ -11,7 +11,9 @@ from crossbot.datagen import config, machine, objects, randomize, success, world
 
 def test_task_split_sums_to_800_and_is_deterministic():
     c = config.load(); js = config.jobs(c)
-    assert len(js) == c["total_successful"] == 800
+    main = [j for j in js if not c["tasks"][j.task].get("separate_budget")]
+    assert len(main) == c["total_successful"] == 800
+    assert {j.task for j in js if c["tasks"][j.task].get("separate_budget")} == {"cup_place_open"}
     assert [j.seed for j in js] == [j.seed for j in config.jobs(c)]
     for t in c["tasks"].values():
         assert sum(config.variant_counts(t).values()) == t["episodes"]
@@ -62,6 +64,20 @@ def test_objects_fit_the_gripper():
     for fam in objects.FAMILIES:
         for k in range(50):
             o = objects.sample_instance(rng, fam, "x", scale=(0.9, 1.1))
+            if fam in objects.ASSET_FAMILIES:
+                # scanned assets keep their measured size (D00864 sleeve 73.6 mm: 10 mm total clearance at the 84 mm
+                # pad gap, not 12), and their grasp z is a TCP height chosen for the fingertips, which sit 10 mm above
+                # the xArm TCP: check that the tips land inside the object instead
+                if o.grasp.get("grasp") == "outside_flange":
+                    # D00864 lid flange (81.2 mm) against the SIMULATED finger opening (collision inner faces 89 mm,
+                    # crossbot.datagen.lid.GRIPPER_OPEN_GAP_M): 3.9 mm per side. The real gripper spec (86 mm stroke,
+                    # GRIPPER_MAX_OPEN_M 84 mm) would leave ~1.4 mm per side: sim-only grasp, flagged in the docs.
+                    from crossbot.datagen.lid import GRIPPER_OPEN_GAP_M
+                    assert o.grasp["width"] <= GRIPPER_OPEN_GAP_M - 0.007 + 1e-9
+                else:
+                    assert o.grasp["width"] <= objects.GRIPPER_MAX_OPEN_M - 0.008 + 1e-9
+                assert 0 < o.grasp["z"] + 0.010 < o.height()
+                continue
             assert o.grasp["width"] <= objects.GRIPPER_MAX_OPEN_M - 0.012 + 1e-9
             assert 0 < o.grasp["z"] < o.height()
 

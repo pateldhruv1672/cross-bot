@@ -1,3 +1,4 @@
+import os
 """Build the dual xArm-7 + xArm-gripper URDF used by cuRobo, with arm bases where the twin puts them.
 
 Source: xarm_ros2 (jazzy, xArm-Developer, BSD-3) xarm_description, expanded once with xacro
@@ -69,7 +70,7 @@ def build_single(single_urdf: Path) -> ET.ElementTree:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--single", default=str(ROOT / "configs/curobo/xarm7_gripper_single.urdf"))
-    ap.add_argument("--setup", default=str(ROOT / "setup.json"))
+    ap.add_argument("--setup", default=os.environ.get("CROSSBOT_SETUP") or str(ROOT / "setup.json"))
     ap.add_argument("--out", default=str(ROOT / "configs/curobo/dual_xarm7.urdf"))
     ap.add_argument("--single-out", default=str(ROOT / "configs/curobo/xarm7_gripper.urdf"))
     a = ap.parse_args()

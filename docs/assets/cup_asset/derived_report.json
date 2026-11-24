@@ -1,0 +1,367 @@
+{
+ "asset": {
+  "id": "D00864",
+  "repo": "PalatialSim/palatial-nv-asset-library",
+  "revision": "69a87329036cec0440403351c12230970c4e67d8",
+  "name": "To Go Cup",
+  "license": "CC-BY-4.0",
+  "attribution": "To Go Cup (D00864) by Palatial Platforms, PalatialSim/palatial-nv-asset-library, CC-BY-4.0",
+  "source_usd_sha256": "0c8e415dfbd1cb52e5b8f428f6678cae7099296788f764db2fcef48bc6130f2c",
+  "package_manifest_verified": true,
+  "upstream_metadata": {
+   "Palatial_Repair": "{'date': '2026-10-13', 'pipeline_version': '2026-10-13.1'}",
+   "Palatial_Source": "{'catalog_id': 'batch18_D00864_To_Go_Cup', 'hf_revision': '154e2d76f519421b55c0a0f4f22e7b4a37b2cc90', 'usd_path': 'batch18/D00864 To Go Cup/IsaacSim_assets_6a69762acb2d3efc6589828b/IsaacSim_asset_6a69762acb2d3efc6589828b.usd', 'usd_sha256': 'f1935ee72050fbc76bc390a644056384a372f6b85c01a9279f60949923560381'}",
+   "SimReady_Metadata": "{'asset_extents': Gf.Vec3d(0.08117800205945969, 0.08129699900746346, 0.1110969963331172), 'asset_license': 'CC-BY-4.0', 'asset_name': 'To Go Cup', 'asset_type': 'rigid_body', 'author': 'Palatial Platforms', 'category': 'cup', 'mass': 0.019999999552965164, 'profile': 'Robotics-Prop', 'qcode': 'Q81727', 'rigid_body_count': 1, 'source_file': 'textured_mesh_6a69762acb2d3efc6589828b.obj', 'usd_date_generated': '2026-07-29'}"
+  }
+ },
+ "original_physics": {
+  "mass_kg": 0.019999999552965164,
+  "com_m": [
+   3.409567943890579e-05,
+   -0.00032613740768283606,
+   0.062400031834840775
+  ],
+  "density": 600.0,
+  "diagonal_inertia": [
+   1.2610616977326572e-05,
+   2.4938019123510458e-05,
+   2.4940476578194648e-05
+  ],
+  "static_friction": 0.4000000059604645,
+  "dynamic_friction": 0.30000001192092896,
+  "restitution": 0.10000000149011612,
+  "colliders": "146 convex hulls of the closed cup+lid solid (no interior)",
+  "up_axis": "Z",
+  "meters_per_unit": 1.0,
+  "extent_m": [
+   [
+    -0.04052700102329254,
+    -0.040984999388456345,
+    0.0003311899642994831
+   ],
+   [
+    0.040651001036167145,
+    0.04031199961900711,
+    0.11142818629741669
+   ]
+  ],
+  "visual_points": 54897,
+  "visual_triangles": 109864
+ },
+ "geometry": {
+  "cone_k": 0.09749150278401619,
+  "cone_b": 0.027051079466792347,
+  "cone_rms_m": 1.6682527253569493e-05,
+  "cone_maxres_m": 4.494793271092937e-05,
+  "half_angle_deg": 5.568254807546887,
+  "sleeve_thickness_m": 0.0011410927022865959,
+  "sleeve_z_m": [
+   0.026,
+   0.0782
+  ],
+  "base_ring_r_m": [
+   0.025845073904568305,
+   0.026543023046755695
+  ],
+  "floor_underside_z_m": 0.009453189559280872,
+  "wall_top_z_m": 0.0972,
+  "bead_outer_r_m": 0.03756206172987906,
+  "brim_z_m": 0.1002,
+  "lid_flange_inner_r_m": {
+   "93.5": 0.039540148362616025,
+   "94.0": 0.039505054819290314,
+   "94.5": 0.03940680739414133,
+   "95.0": 0.03926271201157919,
+   "95.5": 0.03910481144384954,
+   "96.0": 0.03893222431735426,
+   "96.5": 0.03872851967307804,
+   "97.0": 0.03800592836910537,
+   "97.5": 0.03879106105595123,
+   "98.0": 0.03835130225181081,
+   "98.5": 0.03864545144498107,
+   "99.0": 0.038705053738454,
+   "99.5": 0.03863053679263236,
+   "100.0": 0.038399423027906644
+  },
+  "lid_flange_outer_r_m": {
+   "93.5": 0.040589291741489036,
+   "94.0": 0.04064581650158088,
+   "94.5": 0.040182849942709514,
+   "95.0": 0.04002157663926548,
+   "95.5": 0.03985827074862508,
+   "96.0": 0.03970162913142567,
+   "96.5": 0.03953409893715532,
+   "97.0": 0.039358508212027216,
+   "97.5": 0.038907485488373986,
+   "98.0": 0.03928886735152196,
+   "98.5": 0.039419528585794894,
+   "99.0": 0.03944895733909985,
+   "99.5": 0.03939581294829767,
+   "100.0": 0.039257284514907974
+  },
+  "lid_flange_bottom_z_m": 0.0933,
+  "lid_ceiling_z_m": 0.1004,
+  "lid_top_z_m": 0.11142818629741669,
+  "lid_dome_r_m": {
+   "101.5": 0.03518358921710025,
+   "102.5": 0.034766949299013784,
+   "103.5": 0.034663621313699135,
+   "104.5": 0.034568483206193226,
+   "105.5": 0.03448206211580657,
+   "106.5": 0.034391399782901434,
+   "107.5": 0.03431023696383958,
+   "108.5": 0.03422682196473519,
+   "109.5": 0.03412664478454151,
+   "110.5": 0.033853582950419854
+  }
+ },
+ "assumptions": {
+  "wall_thickness_m": 0.0004,
+  "headspace_full_m": 0.01,
+  "liquid_density_kg_m3": 1000.0,
+  "mass_split": "package total 20 g kept; split cup/lid by scanned surface area (equal areal density)",
+  "liquid_model": "quasi-static rigid payload: the coffee is a visual body plus mass/COM/inertia added to the cup rigid body; no fluid simulation, no sloshing, no spilling. Tilt and headspace are only a spill PROXY.",
+  "lid_retention": "slip fit, gravity only; the scan has no snap undercut, so a real lid's snap retention is NOT modelled"
+ },
+ "interior": {
+  "floor_z_m": 0.009853189559280872,
+  "brim_z_m": 0.1002,
+  "inner_radius_floor_m": 0.027611681724142415,
+  "inner_radius_brim_m": 0.03641972804575077,
+  "brim_full_volume_ml": 292.7652385038165,
+  "usable_full_volume_ml": 252.2007656826104,
+  "full_level_z_m": 0.0902,
+  "half_level_z_m": 0.05494200680035466,
+  "note": "interior = scanned outer paper cone (rms fit residual 0.017 mm) minus the assumed wall; half = 50% of the usable full volume, solved on the tapered profile"
+ },
+ "parts": {
+  "cup": {
+   "mass_kg": 0.01605654235842779,
+   "com_m": [
+    4.014052717457601e-05,
+    -0.0003204695018725373,
+    0.048902352532617314
+   ],
+   "inertia_about_com": [
+    [
+     2.263522096234477e-05,
+     -8.462150013220644e-10,
+     -5.286598509144231e-09
+    ],
+    [
+     -8.462150013220769e-10,
+     2.2643564571374266e-05,
+     -3.6955471719299734e-09
+    ],
+    [
+     -5.286598509144135e-09,
+     -3.6955471719299866e-09,
+     1.5831877906352244e-05
+    ]
+   ],
+   "visual_triangles": 67446,
+   "colliders": 161,
+   "collider_model": "open container: 160 wall slabs (base ring, paper, sleeve, upper paper, bead) + floor slab; nothing spans the mouth"
+  },
+  "lid": {
+   "mass_kg": 0.003943457194537373,
+   "com_m": [
+    4.7912201883571165e-05,
+    -0.0004984539029157301,
+    0.1035019611915699
+   ],
+   "inertia_about_com": [
+    [
+     2.3511011634889306e-06,
+     5.320685852400904e-11,
+     -1.079222836457152e-10
+    ],
+    [
+     5.32068585240048e-11,
+     2.3399332606682253e-06,
+     5.703158459791322e-10
+    ],
+    [
+     -1.0792228364572842e-10,
+     5.703158459791326e-10,
+     4.405731807881995e-06
+    ]
+   ],
+   "principal_inertia": [
+    2.3399328494517827e-06,
+    2.351101411588074e-06,
+    4.405731970999294e-06
+   ],
+   "visual_triangles": 42418,
+   "collider_model": "flange slabs from the measured inner/outer flange radii per 0.5 mm + a flat ceiling slab (measured ceiling to the dome foot) + a dome hull (scanned dome points + foot ring)",
+   "stability": "PhysX defaults (no PhysX API overrides; round-4 fixtures showed the depenetration cap weakens the thin-slab fit)",
+   "radial_clearance_flange_to_bead_m": {
+    "97.5": 0.0012289993260721707,
+    "98.0": 0.0007892405219317514,
+    "98.5": 0.0010833897151020094,
+    "99.0": 0.0011429920085749418,
+    "99.5": 0.0010684750627533018,
+    "100.0": 0.0008373612980275835
+   },
+   "flange_lead_in_inner_r_m": {
+    "bottom": 0.039540148362616025,
+    "at_bead": 0.03835130225181081
+   }
+  }
+ },
+ "fill_variants": {
+  "empty": {
+   "fillFraction": 0.0,
+   "liquid": null,
+   "payload_mass_kg": 0.01605654235842779,
+   "payload_com_m": [
+    4.014052717457601e-05,
+    -0.0003204695018725373,
+    0.048902352532617314
+   ],
+   "payload_inertia_about_com": [
+    [
+     2.263522096234477e-05,
+     -8.462150013220644e-10,
+     -5.286598509144231e-09
+    ],
+    [
+     -8.462150013220769e-10,
+     2.2643564571374266e-05,
+     -3.6955471719299734e-09
+    ],
+    [
+     -5.286598509144135e-09,
+     -3.6955471719299866e-09,
+     1.5831877906352244e-05
+    ]
+   ],
+   "principal_inertia": [
+    1.583187179269881e-05,
+    2.263514066084255e-05,
+    2.264365098652992e-05
+   ],
+   "principal_axes_quat_wxyz": [
+    0.5242320480811453,
+    0.4741225549099501,
+    0.5243820518749639,
+    -0.47477576429480034
+   ]
+  },
+  "half": {
+   "fillFraction": 0.5,
+   "liquid": {
+    "volume_ml": 126.10038275569961,
+    "mass_kg": 0.12610038275569962,
+    "com_m": [
+     6.200000643730164e-05,
+     -0.000336499884724617,
+     0.03350374077035998
+    ],
+    "level_z_m": 0.05494200680035466,
+    "level_above_floor_m": 0.04508881724107379,
+    "headspace_below_brim_m": 0.04525799319964534,
+    "surface_radius_m": 0.03200745827572856,
+    "inertia_about_own_com": [
+     4.95071904331542e-05,
+     4.95071904331542e-05,
+     5.65341009643092e-05
+    ]
+   },
+   "payload_mass_kg": 0.14215692511412742,
+   "payload_com_m": [
+    5.953099091496007e-05,
+    -0.00033468926226581247,
+    0.03524300505047276
+   ],
+   "payload_inertia_about_com": [
+    [
+     7.551966771273876e-05,
+     -8.412240409710176e-10,
+     -4.923361714473275e-10
+    ],
+    [
+     -8.412240409710301e-10,
+     7.552801446752166e-05,
+     -7.2113610594839145e-09
+    ],
+    [
+     -4.923361714472316e-10,
+     -7.211361059483928e-09,
+     7.236598933653482e-05
+    ]
+   ],
+   "principal_inertia": [
+    7.236597281282377e-05,
+    7.551958423471382e-05,
+    7.552811446925763e-05
+   ],
+   "principal_axes_quat_wxyz": [
+    0.47524743154664956,
+    0.5236585145061533,
+    -0.4739776312362984,
+    0.5246587882435104
+   ]
+  },
+  "full": {
+   "fillFraction": 1.0,
+   "liquid": {
+    "volume_ml": 252.2007651982135,
+    "mass_kg": 0.2522007651982135,
+    "com_m": [
+     6.200000643730164e-05,
+     -0.000336499884724617,
+     0.053336569151499265
+    ],
+    "level_z_m": 0.0902,
+    "level_above_floor_m": 0.08034681044071913,
+    "headspace_below_brim_m": 0.009999999999999995,
+    "surface_radius_m": 0.03544481301791061,
+    "inertia_about_own_com": [
+     0.00019774860225646327,
+     0.00019774860225646327,
+     0.00012856091036422945
+    ]
+   },
+   "payload_mass_kg": 0.2682573075566413,
+   "payload_com_m": [
+    6.069160720705506e-05,
+    -0.0003355403860864228,
+    0.053071159095698685
+   ],
+   "payload_inertia_about_com": [
+    [
+     0.00022068063856705064,
+     -8.409253070173495e-10,
+     -6.749798147681193e-09
+    ],
+    [
+     -8.40925307017362e-10,
+     0.00022068898551012262,
+     -2.622527539903866e-09
+    ],
+    [
+     -6.749798147681097e-09,
+     -2.6225275399038794e-09,
+     0.00014439279936288998
+    ]
+   ],
+   "principal_inertia": [
+    0.00014439279867553193,
+    0.00022068055532768578,
+    0.00022068906943684558
+   ],
+   "principal_axes_quat_wxyz": [
+    0.5242060418029975,
+    0.47451426377993494,
+    0.5242361120873751,
+    -0.47457427025717874
+   ]
+  }
+ },
+ "outputs": {
+  "D00864_cup_open.usd": "0d7b17c1c152382a483c4506e30f40af26b3bebe111210f5ee03701544c41f37",
+  "D00864_lid.usd": "3813553ad5e438c3f73a7354bfd3ddd7b59f9fd87e346316b87abf2a730391df",
+  "D00864_assembly_check.usda": "541d1763bad4bbd566aaaca0cbca83d153e244b9fefdc25972e36d22a6d218bd"
+ }
+}

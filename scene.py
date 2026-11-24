@@ -61,9 +61,15 @@ def _box(stage, path, size, pos, color, collide=True):
     return c
 
 
-def build(stage):
+def build(stage, root='/World', shared=True):
+    """Work cell under `root` (default '/World', the single-station layout). `shared` also creates what one stage needs
+    once: /World, physics scene, dome/key light and floor. Multi-table data generation (tools/datagen/multitable.py)
+    builds several cells under /World/envs/env_<i> (an Xform carrying the table offset) with shared=True only for the
+    first one; every cell keeps the station frame locally."""
     UsdGeom.SetStageMetersPerUnit(stage, 1.0); UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
     world = UsdGeom.Xform.Define(stage, '/World'); stage.SetDefaultPrim(world.GetPrim())
+    if not shared:
+        return _build_cell(stage, root)
     ps = UsdPhysics.Scene.Define(stage, '/World/physicsScene')
     ps.CreateGravityDirectionAttr(Gf.Vec3f(0, 0, -1)); ps.CreateGravityMagnitudeAttr(9.81)
     px = PhysxSchema.PhysxSceneAPI.Apply(ps.GetPrim()); px.CreateTimeStepsPerSecondAttr(SETUP['rates']['physics_hz'])
@@ -73,18 +79,23 @@ def build(stage):
     UsdGeom.XformCommonAPI(key).SetRotate(Gf.Vec3f(-35, 15, 0))
     t = SETUP['table']; top = t['top_height']
     _box(stage, '/World/Floor', (8, 8, 0.02), (0, 0, -0.01), (0.32, 0.33, 0.35))
-    _box(stage, '/World/Table/Top', t['size'], (0, 0, top - t['size'][2] / 2), (0.62, 0.45, 0.27))
+    return _build_cell(stage, root)
+
+
+def _build_cell(stage, root):
+    t = SETUP['table']; top = t['top_height']
+    _box(stage, f'{root}/Table/Top', t['size'], (0, 0, top - t['size'][2] / 2), (0.62, 0.45, 0.27))
     for i, (sx, sy) in enumerate([(-1, -1), (-1, 1), (1, -1), (1, 1)]):
-        _box(stage, f'/World/Table/Leg{i}', (0.06, 0.06, top - t['size'][2]),
+        _box(stage, f'{root}/Table/Leg{i}', (0.06, 0.06, top - t['size'][2]),
              (sx * (t['size'][0] / 2 - 0.06), sy * (t['size'][1] / 2 - 0.06), (top - t['size'][2]) / 2), (0.25, 0.25, 0.27))
     arms = {}
     for side, cfg in SETUP['arms'].items():
         bx, by = cfg['base_xy']; ph = float(cfg.get('pedestal_height', 0.0))
         if ph > 0:   # optional riser; the real bench has none (arm bases on the table top)
-            ped = UsdGeom.Cylinder.Define(stage, f'/World/{side}_pedestal'); ped.CreateRadiusAttr(0.075); ped.CreateHeightAttr(ph)
+            ped = UsdGeom.Cylinder.Define(stage, f'{root}/{side}_pedestal'); ped.CreateRadiusAttr(0.075); ped.CreateHeightAttr(ph)
             UsdGeom.XformCommonAPI(ped).SetTranslate(Gf.Vec3d(bx, by, top + ph / 2)); ped.CreateDisplayColorAttr([Gf.Vec3f(0.75, 0.76, 0.78)])
             UsdPhysics.CollisionAPI.Apply(ped.GetPrim())
-        arm = stage.DefinePrim(f'/World/{side}', 'Xform')
+        arm = stage.DefinePrim(f'{root}/{side}', 'Xform')
         arm.GetReferences().AddReference(ARM_USD)
         xf = UsdGeom.Xformable(arm); xf.ClearXformOpOrder()
         cal = CALIBRATION['arms'].get(side) if CALIBRATION else None
@@ -94,35 +105,35 @@ def build(stage):
         else:
             xf.AddTranslateOp().Set(Gf.Vec3d(bx, by, top + ph))
             xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Quatd(*quat_from_yaw(cfg['yaw_deg'])))
-        arms[side] = f'/World/{side}'
+        arms[side] = f'{root}/{side}'
     return arms
 
 
-def camera_poses():
-    """(parent path, local translation, local quat wxyz) for each rig."""
+def camera_poses(root='/World'):
+    """(parent path, local translation, local quat wxyz) for each rig (parents under `root`, see build)."""
     out = {}
     for name, c in SETUP['cameras'].items():
         cal = CALIBRATION['cameras'].get(name) if CALIBRATION else None
         if cal:   # measured pose (optical frame converted to the USD camera frame in twin_sync)
-            parent = '/World' if cal['parent'] == 'world' else f"/World/{cal['parent'].split('/')[0]}/gripper/xarm_gripper_base_link"
+            parent = root if cal['parent'] == 'world' else f"{root}/{cal['parent'].split('/')[0]}/gripper/xarm_gripper_base_link"
             out[name] = (parent, cal['pos'], tuple(cal['quat']))
             continue
         if c['parent'] == 'world':
             fwd = np.subtract(c['look_at'], c['pos'])
-            out[name] = ('/World', c['pos'], look_quat(fwd, c['up_hint']))
+            out[name] = (root, c['pos'], look_quat(fwd, c['up_hint']))
         else:
             side = c['parent'].split('/')[0]
-            parent = f'/World/{side}/gripper/xarm_gripper_base_link'
+            parent = f'{root}/{side}/gripper/xarm_gripper_base_link'
             out[name] = (parent, c['pos'], look_quat(c['forward'], c['up']))
     return out
 
 
-def add_wrist_hardware(stage):
+def add_wrist_hardware(stage, root='/World'):
     """Visual-only UFactory camera-stand tab and D435i body on each gripper base (no collision, no mass)."""
     for name, c in SETUP['cameras'].items():
         m = c.get('mount')
         if not m: continue
-        side = c['parent'].split('/')[0]; parent = f'/World/{side}/gripper/xarm_gripper_base_link'
+        side = c['parent'].split('/')[0]; parent = f'{root}/{side}/gripper/xarm_gripper_base_link'
         r = np.asarray(m['radial_axis'], float); t = np.cross([0, 0, 1], r)
         def place(path, radial, tang, axial, size_r, size_t, size_a, color):
             cube = UsdGeom.Cube.Define(stage, path); cube.CreateSizeAttr(1.0)

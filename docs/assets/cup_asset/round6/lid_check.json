@@ -1,0 +1,385 @@
+{
+ "episode": "/tmp/lid_v16",
+ "segments": {
+  "lift": {
+   "step": 78,
+   "runs": [
+    {
+     "success": true,
+     "status": "None",
+     "gate": {
+      "samples": 77,
+      "held": {
+       "min_mm": 24.68,
+       "certified_mm": 24.19,
+       "obstacle": "tray",
+       "step_max_mm": 0.99,
+       "unpadded_min_mm": 30.85,
+       "unpadded_obstacle": "tray"
+      },
+      "gripper": {
+       "min_mm": 4.31,
+       "certified_mm": 3.82,
+       "obstacle": "cup",
+       "step_max_mm": 0.99,
+       "unpadded_min_mm": 9.31,
+       "unpadded_obstacle": "cup"
+      }
+     },
+     "attach": {
+      "slots": 32,
+      "requested": 32,
+      "fitted": 32,
+      "retries": 0,
+      "model": "explicit"
+     }
+    },
+    {
+     "success": true,
+     "status": "None",
+     "gate": {
+      "samples": 76,
+      "held": {
+       "min_mm": 24.69,
+       "certified_mm": 24.2,
+       "obstacle": "tray",
+       "step_max_mm": 1.0,
+       "unpadded_min_mm": 30.85,
+       "unpadded_obstacle": "tray"
+      },
+      "gripper": {
+       "min_mm": 4.31,
+       "certified_mm": 3.81,
+       "obstacle": "cup",
+       "step_max_mm": 1.0,
+       "unpadded_min_mm": 9.31,
+       "unpadded_obstacle": "cup"
+      }
+     },
+     "attach": {
+      "slots": 32,
+      "requested": 32,
+      "fitted": 32,
+      "retries": 0,
+      "model": "explicit"
+     }
+    },
+    {
+     "success": true,
+     "status": "None",
+     "gate": {
+      "samples": 76,
+      "held": {
+       "min_mm": 24.68,
+       "certified_mm": 24.18,
+       "obstacle": "tray",
+       "step_max_mm": 1.0,
+       "unpadded_min_mm": 30.85,
+       "unpadded_obstacle": "tray"
+      },
+      "gripper": {
+       "min_mm": 4.31,
+       "certified_mm": 3.81,
+       "obstacle": "cup",
+       "step_max_mm": 1.0,
+       "unpadded_min_mm": 9.31,
+       "unpadded_obstacle": "cup"
+      }
+     },
+     "attach": {
+      "slots": 32,
+      "requested": 32,
+      "fitted": 32,
+      "retries": 0,
+      "model": "explicit"
+     }
+    }
+   ]
+  },
+  "carry": {
+   "step": 109,
+   "runs": [
+    {
+     "success": true,
+     "status": "None",
+     "gate": {
+      "samples": 206,
+      "held": {
+       "min_mm": 10.08,
+       "certified_mm": 9.58,
+       "obstacle": "cup",
+       "step_max_mm": 1.0,
+       "unpadded_min_mm": 17.0,
+       "unpadded_obstacle": "cup"
+      },
+      "gripper": {
+       "min_mm": 9.79,
+       "certified_mm": 9.3,
+       "obstacle": "cup",
+       "step_max_mm": 1.0,
+       "unpadded_min_mm": 16.86,
+       "unpadded_obstacle": "cup"
+      }
+     },
+     "attach": {
+      "slots": 32,
+      "requested": 32,
+      "fitted": 32,
+      "retries": 0,
+      "model": "explicit"
+     }
+    },
+    {
+     "success": true,
+     "status": "None",
+     "gate": {
+      "samples": 206,
+      "held": {
+       "min_mm": 10.08,
+       "certified_mm": 9.58,
+       "obstacle": "cup",
+       "step_max_mm": 1.0,
+       "unpadded_min_mm": 17.0,
+       "unpadded_obstacle": "cup"
+      },
+      "gripper": {
+       "min_mm": 9.79,
+       "certified_mm": 9.3,
+       "obstacle": "cup",
+       "step_max_mm": 1.0,
+       "unpadded_min_mm": 16.86,
+       "unpadded_obstacle": "cup"
+      }
+     },
+     "attach": {
+      "slots": 32,
+      "requested": 32,
+      "fitted": 32,
+      "retries": 0,
+      "model": "explicit"
+     }
+    },
+    {
+     "success": true,
+     "status": "None",
+     "gate": {
+      "samples": 206,
+      "held": {
+       "min_mm": 10.08,
+       "certified_mm": 9.58,
+       "obstacle": "cup",
+       "step_max_mm": 1.0,
+       "unpadded_min_mm": 17.0,
+       "unpadded_obstacle": "cup"
+      },
+      "gripper": {
+       "min_mm": 9.79,
+       "certified_mm": 9.3,
+       "obstacle": "cup",
+       "step_max_mm": 1.0,
+       "unpadded_min_mm": 16.86,
+       "unpadded_obstacle": "cup"
+      }
+     },
+     "attach": {
+      "slots": 32,
+      "requested": 32,
+      "fitted": 32,
+      "retries": 0,
+      "model": "explicit"
+     }
+    }
+   ]
+  },
+  "align": {
+   "step": 148,
+   "runs": [
+    {
+     "success": true,
+     "status": "None",
+     "gate": {
+      "samples": 45,
+      "held": {
+       "min_mm": 7.45,
+       "certified_mm": 7.0,
+       "obstacle": "cup",
+       "step_max_mm": 0.89,
+       "unpadded_min_mm": 12.45,
+       "unpadded_obstacle": "cup"
+      },
+      "gripper": {
+       "min_mm": 17.52,
+       "certified_mm": 17.08,
+       "obstacle": "cup",
+       "step_max_mm": 0.89,
+       "unpadded_min_mm": 22.71,
+       "unpadded_obstacle": "cup"
+      }
+     },
+     "attach": {
+      "slots": 32,
+      "requested": 32,
+      "fitted": 32,
+      "retries": 0,
+      "model": "explicit"
+     }
+    },
+    {
+     "success": true,
+     "status": "None",
+     "gate": {
+      "samples": 42,
+      "held": {
+       "min_mm": 7.45,
+       "certified_mm": 6.96,
+       "obstacle": "cup",
+       "step_max_mm": 0.96,
+       "unpadded_min_mm": 12.45,
+       "unpadded_obstacle": "cup"
+      },
+      "gripper": {
+       "min_mm": 17.52,
+       "certified_mm": 17.04,
+       "obstacle": "cup",
+       "step_max_mm": 0.96,
+       "unpadded_min_mm": 22.71,
+       "unpadded_obstacle": "cup"
+      }
+     },
+     "attach": {
+      "slots": 32,
+      "requested": 32,
+      "fitted": 32,
+      "retries": 0,
+      "model": "explicit"
+     }
+    },
+    {
+     "success": true,
+     "status": "None",
+     "gate": {
+      "samples": 45,
+      "held": {
+       "min_mm": 7.45,
+       "certified_mm": 7.0,
+       "obstacle": "cup",
+       "step_max_mm": 0.89,
+       "unpadded_min_mm": 12.45,
+       "unpadded_obstacle": "cup"
+      },
+      "gripper": {
+       "min_mm": 17.52,
+       "certified_mm": 17.08,
+       "obstacle": "cup",
+       "step_max_mm": 0.88,
+       "unpadded_min_mm": 22.71,
+       "unpadded_obstacle": "cup"
+      }
+     },
+     "attach": {
+      "slots": 32,
+      "requested": 32,
+      "fitted": 32,
+      "retries": 0,
+      "model": "explicit"
+     }
+    }
+   ]
+  },
+  "seat": {
+   "step": 159,
+   "runs": [
+    {
+     "success": true,
+     "status": "None",
+     "gate": {
+      "samples": 22,
+      "held": {
+       "min_mm": 89.13,
+       "certified_mm": 88.65,
+       "obstacle": "table",
+       "step_max_mm": 0.96,
+       "unpadded_min_mm": 94.13,
+       "unpadded_obstacle": "table"
+      },
+      "gripper": {
+       "min_mm": 2.25,
+       "certified_mm": 1.78,
+       "obstacle": "cup (support, unpadded)",
+       "step_max_mm": 0.95,
+       "unpadded_min_mm": 2.25,
+       "unpadded_obstacle": "cup"
+      }
+     },
+     "attach": {
+      "slots": 32,
+      "requested": 32,
+      "fitted": 32,
+      "retries": 0,
+      "model": "explicit"
+     }
+    },
+    {
+     "success": true,
+     "status": "None",
+     "gate": {
+      "samples": 21,
+      "held": {
+       "min_mm": 89.13,
+       "certified_mm": 88.64,
+       "obstacle": "table",
+       "step_max_mm": 0.99,
+       "unpadded_min_mm": 94.13,
+       "unpadded_obstacle": "table"
+      },
+      "gripper": {
+       "min_mm": 2.25,
+       "certified_mm": 1.76,
+       "obstacle": "cup (support, unpadded)",
+       "step_max_mm": 0.98,
+       "unpadded_min_mm": 2.25,
+       "unpadded_obstacle": "cup"
+      }
+     },
+     "attach": {
+      "slots": 32,
+      "requested": 32,
+      "fitted": 32,
+      "retries": 0,
+      "model": "explicit"
+     }
+    },
+    {
+     "success": true,
+     "status": "None",
+     "gate": {
+      "samples": 22,
+      "held": {
+       "min_mm": 89.13,
+       "certified_mm": 88.65,
+       "obstacle": "table",
+       "step_max_mm": 0.96,
+       "unpadded_min_mm": 94.13,
+       "unpadded_obstacle": "table"
+      },
+      "gripper": {
+       "min_mm": 2.25,
+       "certified_mm": 1.78,
+       "obstacle": "cup (support, unpadded)",
+       "step_max_mm": 0.95,
+       "unpadded_min_mm": 2.25,
+       "unpadded_obstacle": "cup"
+      }
+     },
+     "attach": {
+      "slots": 32,
+      "requested": 32,
+      "fitted": 32,
+      "retries": 0,
+      "model": "explicit"
+     }
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,155 @@
+{
+ "tool": "tools/envs/measure_base_overhang.py",
+ "arm_usd": "assets/ufactory/xarm7/xarm7.usd",
+ "table_back_edge_y_m": 0.455,
+ "table_top_z_m": 0.9,
+ "method": "max world y of transformed mesh points under the prim named link_base",
+ "arms": {
+  "left": {
+   "base_xy": [
+    -0.45,
+    0.387
+   ],
+   "yaw_deg": -60.0,
+   "link_base_prims": [
+    "/World/left/world/link_base",
+    "/World/left/world/visuals/link_base",
+    "/World/left/world/collisions/link_base"
+   ],
+   "visual": {
+    "meshes": [
+     "/World/left/world/visuals/link_base/mesh"
+    ],
+    "n_points": 8664,
+    "x_range_m": [
+     -0.513,
+     -0.387
+    ],
+    "y_range_m": [
+     0.324,
+     0.45
+    ],
+    "z_range_m": [
+     0.9,
+     1.0504
+    ],
+    "rearmost_point_m": [
+     -0.45,
+     0.45,
+     0.909
+    ],
+    "rear_overhang_past_back_edge_m": -0.005,
+    "max_radius_from_base_axis_m": 0.063,
+    "footprint_lowest_2cm_y_max_m": 0.45,
+    "footprint_lowest_2cm_overhang_m": -0.005,
+    "transformed_aabb_overhang_m": 0.0181
+   },
+   "collision": {
+    "meshes": [
+     "/World/left/world/collisions/link_base/mesh"
+    ],
+    "n_points": 18282,
+    "x_range_m": [
+     -0.5129,
+     -0.387
+    ],
+    "y_range_m": [
+     0.324,
+     0.4766
+    ],
+    "z_range_m": [
+     0.9,
+     1.0548
+    ],
+    "rearmost_point_m": [
+     -0.4793,
+     0.4766,
+     0.9288
+    ],
+    "rear_overhang_past_back_edge_m": 0.0216,
+    "max_radius_from_base_axis_m": 0.0943,
+    "footprint_lowest_2cm_y_max_m": 0.4739,
+    "footprint_lowest_2cm_overhang_m": 0.0189,
+    "transformed_aabb_overhang_m": 0.0434
+   },
+   "mounting_plate_analytic_not_usd": {
+    "axis_aligned_136mm_along_y_back_edge_overhang_m": 0.0,
+    "rotated_with_arm_yaw_back_edge_overhang_m": 0.0461,
+    "note": "plate orientation on the real bench is unknown/unmeasured; the USD asset has no plate"
+   }
+  },
+  "right": {
+   "base_xy": [
+    0.45,
+    0.387
+   ],
+   "yaw_deg": -120.0,
+   "link_base_prims": [
+    "/World/right/world/link_base",
+    "/World/right/world/visuals/link_base",
+    "/World/right/world/collisions/link_base"
+   ],
+   "visual": {
+    "meshes": [
+     "/World/right/world/visuals/link_base/mesh"
+    ],
+    "n_points": 8664,
+    "x_range_m": [
+     0.387,
+     0.513
+    ],
+    "y_range_m": [
+     0.324,
+     0.45
+    ],
+    "z_range_m": [
+     0.9,
+     1.0504
+    ],
+    "rearmost_point_m": [
+     0.45,
+     0.45,
+     0.901
+    ],
+    "rear_overhang_past_back_edge_m": -0.005,
+    "max_radius_from_base_axis_m": 0.063,
+    "footprint_lowest_2cm_y_max_m": 0.45,
+    "footprint_lowest_2cm_overhang_m": -0.005,
+    "transformed_aabb_overhang_m": 0.0181
+   },
+   "collision": {
+    "meshes": [
+     "/World/right/world/collisions/link_base/mesh"
+    ],
+    "n_points": 18282,
+    "x_range_m": [
+     0.3871,
+     0.5136
+    ],
+    "y_range_m": [
+     0.324,
+     0.4655
+    ],
+    "z_range_m": [
+     0.9,
+     1.0548
+    ],
+    "rearmost_point_m": [
+     0.475,
+     0.4655,
+     0.927
+    ],
+    "rear_overhang_past_back_edge_m": 0.0105,
+    "max_radius_from_base_axis_m": 0.0943,
+    "footprint_lowest_2cm_y_max_m": 0.4611,
+    "footprint_lowest_2cm_overhang_m": 0.0061,
+    "transformed_aabb_overhang_m": 0.0434
+   },
+   "mounting_plate_analytic_not_usd": {
+    "axis_aligned_136mm_along_y_back_edge_overhang_m": 0.0,
+    "rotated_with_arm_yaw_back_edge_overhang_m": 0.0461,
+    "note": "plate orientation on the real bench is unknown/unmeasured; the USD asset has no plate"
+   }
+  }
+ }
+}

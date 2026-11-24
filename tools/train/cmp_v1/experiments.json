@@ -1,0 +1,65 @@
+{
+ "_doc": "Cross-Bot ACT / SmolVLA / pi0.5 comparison on the DGX Spark. Single source of truth for training; make_jobs.py turns it into jobs.json for trainq2.py (one job at a time, in this order). Dhruv 2026-11-24: ACT first, then SmolVLA and pi0.5 with LoRA fine-tuning.",
+ "dataset": {
+  "root": "/home/digital-twin-admin/Dhruv/data/crossbot-serve100-rgb-train",
+  "repo_id": "dhruv1672/crossbot-serve100-rgb-train",
+  "split": "split.json (360 train / 40 val episodes, by run)",
+  "normalization": "state/action stats from the 360 train episodes only"
+ },
+ "out_root": "/home/digital-twin-admin/Dhruv/train/cmp_v1",
+ "seed": 0,
+ "act": {
+  "steps": 30000,
+  "batch_size": 8,
+  "save_freq": 5000,
+  "num_workers": 4,
+  "per_skill": true
+ },
+ "lora_common": {
+  "_doc": "LoRA on the action expert attention (q,v) and the state/action/time projections (LeRobot's per-policy default targets). r=32, alpha=2r (LeRobot notes the PEFT default alpha=8 dampens higher ranks; the pilot used r16/alpha8). Base weights frozen. Equal sample budget for both VLAs: 320k samples (~3.9 epochs of 83,126 train frames).",
+  "r": 32,
+  "lora_alpha": 64,
+  "samples": 320000,
+  "save_freq": 2000,
+  "num_workers": 8,
+  "smoke_steps": 40
+ },
+ "smolvla_lora": {
+  "path": "lerobot/smolvla_base",
+  "batch_size": 32,
+  "extra": [],
+  "lr_preset": "1e-4 peak, cosine to 2.5e-6, 1000 warmup (LeRobot SmolVLA preset)",
+  "rename_map": {
+   "observation.images.bird_eye": "observation.images.camera1",
+   "observation.images.left_wrist": "observation.images.camera2",
+   "observation.images.right_wrist": "observation.images.camera3"
+  }
+ },
+ "pi05_lora": {
+  "path": "lerobot/pi05_base",
+  "batch_size": 16,
+  "extra": [
+   "--policy.dtype=bfloat16",
+   "--policy.gradient_checkpointing=true"
+  ],
+  "lr_preset": "2.5e-5 peak, cosine to 2.5e-6, 1000 warmup (LeRobot/openpi pi0.5 preset)",
+  "rename_map": {
+   "observation.images.bird_eye": "observation.images.base_0_rgb",
+   "observation.images.left_wrist": "observation.images.left_wrist_0_rgb",
+   "observation.images.right_wrist": "observation.images.right_wrist_0_rgb"
+  }
+ },
+ "order": [
+  "act_s1",
+  "act_s2",
+  "act_s3",
+  "act_s4"
+ ],
+ "deferred_order": [
+  "smolvla_lora_smoke",
+  "smolvla_lora",
+  "pi05_lora_smoke",
+  "pi05_lora"
+ ],
+ "_deferred_doc": "Dhruv 2026-11-24 02:09 PT: keep ACT as the baseline for now; SmolVLA and pi0.5 LoRA fine-tuning continue once the thesis system work is done. To resume, append deferred_order to order and rerun make_jobs.py."
+}

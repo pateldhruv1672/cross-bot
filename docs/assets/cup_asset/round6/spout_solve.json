@@ -1,0 +1,1071 @@
+{
+ "source": "/tmp/spout_solve_quick.json (tools/datagen/offline_spout_solve.py --quick, serve_v1 start state)",
+ "slots": 32,
+ "cup_spheres": 30,
+ "urdf_fk_vs_planner_tcp_m": 4.045084847762478e-08,
+ "mesh_drives_rad": [
+  0.05,
+  0.3895
+ ],
+ "rows": [
+  {
+   "mix": [
+    0.8,
+    0.6
+   ],
+   "spread_deg": 0,
+   "away_mm": 14.0,
+   "lateral_away_from_wand_mm": 0.0,
+   "carry": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 48.1,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 56.91,
+    "held_certified_mm": 11.61,
+    "mesh_to_wand_mm": null
+   },
+   "slide": {
+    "ok": false,
+    "status": "gripper_clearance_violation -0.2 mm (machine_steam_wand)",
+    "gripper_certified_mm": -0.19,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 7.34,
+    "held_certified_mm": 4.97,
+    "mesh_to_wand_mm": 16.35
+   }
+  },
+  {
+   "mix": [
+    0.8,
+    0.6
+   ],
+   "spread_deg": 0,
+   "away_mm": 14.0,
+   "lateral_away_from_wand_mm": 4.0,
+   "carry": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 46.79,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 55.47,
+    "held_certified_mm": 9.45,
+    "mesh_to_wand_mm": null
+   },
+   "slide": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 3.09,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 10.51,
+    "held_certified_mm": 4.97,
+    "mesh_to_wand_mm": 19.54
+   },
+   "lower": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 3.08,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 10.51,
+    "held_certified_mm": 4.98,
+    "mesh_to_wand_mm": 19.54
+   },
+   "slide_out": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 3.08,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 10.51,
+    "held_certified_mm": null,
+    "mesh_to_wand_mm": 17.44
+   }
+  },
+  {
+   "mix": [
+    0.8,
+    0.6
+   ],
+   "spread_deg": 0,
+   "away_mm": 14.0,
+   "lateral_away_from_wand_mm": 8.0,
+   "carry": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 45.7,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 54.22,
+    "held_certified_mm": 9.39,
+    "mesh_to_wand_mm": null
+   },
+   "slide": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 3.86,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 9.94,
+    "held_certified_mm": 4.96,
+    "mesh_to_wand_mm": 22.75
+   },
+   "lower": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 3.88,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 9.94,
+    "held_certified_mm": 4.97,
+    "mesh_to_wand_mm": 22.75
+   },
+   "slide_out": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 6.6,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 13.87,
+    "held_certified_mm": null,
+    "mesh_to_wand_mm": 20.6
+   }
+  },
+  {
+   "mix": [
+    0.8,
+    0.6
+   ],
+   "spread_deg": 0,
+   "away_mm": 17.0,
+   "lateral_away_from_wand_mm": 0.0,
+   "carry": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 50.47,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 59.21,
+    "held_certified_mm": 12.82,
+    "mesh_to_wand_mm": null
+   },
+   "slide": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 1.83,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 9.39,
+    "held_certified_mm": 5.32,
+    "mesh_to_wand_mm": 17.59
+   },
+   "lower": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 1.81,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 9.37,
+    "held_certified_mm": 5.33,
+    "mesh_to_wand_mm": 18.12
+   },
+   "slide_out": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 1.82,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 9.39,
+    "held_certified_mm": null,
+    "mesh_to_wand_mm": 16.01
+   }
+  },
+  {
+   "mix": [
+    0.8,
+    0.6
+   ],
+   "spread_deg": 0,
+   "away_mm": 17.0,
+   "lateral_away_from_wand_mm": 4.0,
+   "carry": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 49.2,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 57.81,
+    "held_certified_mm": 10.35,
+    "mesh_to_wand_mm": null
+   },
+   "slide": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 4.34,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 10.91,
+    "held_certified_mm": 5.32,
+    "mesh_to_wand_mm": 21.35
+   },
+   "lower": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 4.41,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 10.91,
+    "held_certified_mm": 5.39,
+    "mesh_to_wand_mm": 21.34
+   },
+   "slide_out": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 4.81,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 12.33,
+    "held_certified_mm": null,
+    "mesh_to_wand_mm": 19.2
+   }
+  },
+  {
+   "mix": [
+    0.8,
+    0.6
+   ],
+   "spread_deg": 0,
+   "away_mm": 17.0,
+   "lateral_away_from_wand_mm": 8.0,
+   "carry": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 48.15,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 56.6,
+    "held_certified_mm": 9.4,
+    "mesh_to_wand_mm": null
+   },
+   "slide": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 3.86,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 10.05,
+    "held_certified_mm": 5.23,
+    "mesh_to_wand_mm": 24.54
+   },
+   "lower": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 3.86,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 10.05,
+    "held_certified_mm": 5.32,
+    "mesh_to_wand_mm": 24.54
+   },
+   "slide_out": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 8.06,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 15.51,
+    "held_certified_mm": null,
+    "mesh_to_wand_mm": 22.43
+   }
+  },
+  {
+   "mix": [
+    0.8,
+    0.6
+   ],
+   "spread_deg": 0,
+   "away_mm": 20.0,
+   "lateral_away_from_wand_mm": 0.0,
+   "carry": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 52.88,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 61.55,
+    "held_certified_mm": 14.04,
+    "mesh_to_wand_mm": null
+   },
+   "slide": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 4.08,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 11.61,
+    "held_certified_mm": 5.33,
+    "mesh_to_wand_mm": 19.94
+   },
+   "lower": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 0.35,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 7.87,
+    "held_certified_mm": 5.32,
+    "mesh_to_wand_mm": 16.36
+   },
+   "slide_out": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 4.09,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 11.61,
+    "held_certified_mm": null,
+    "mesh_to_wand_mm": 17.89
+   }
+  },
+  {
+   "mix": [
+    0.8,
+    0.6
+   ],
+   "spread_deg": 0,
+   "away_mm": 20.0,
+   "lateral_away_from_wand_mm": 4.0,
+   "carry": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 51.66,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 60.2,
+    "held_certified_mm": 11.47,
+    "mesh_to_wand_mm": null
+   },
+   "slide": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 4.36,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 11.21,
+    "held_certified_mm": 5.32,
+    "mesh_to_wand_mm": 23.14
+   },
+   "lower": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 4.39,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 11.21,
+    "held_certified_mm": 5.32,
+    "mesh_to_wand_mm": 23.14
+   },
+   "slide_out": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 6.78,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 14.35,
+    "held_certified_mm": null,
+    "mesh_to_wand_mm": 21.0
+   }
+  },
+  {
+   "mix": [
+    0.8,
+    0.6
+   ],
+   "spread_deg": 0,
+   "away_mm": 20.0,
+   "lateral_away_from_wand_mm": 8.0,
+   "carry": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 50.64,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 59.03,
+    "held_certified_mm": 9.44,
+    "mesh_to_wand_mm": null
+   },
+   "slide": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 3.88,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 10.35,
+    "held_certified_mm": 5.32,
+    "mesh_to_wand_mm": 26.35
+   },
+   "lower": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 3.96,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 10.35,
+    "held_certified_mm": 5.37,
+    "mesh_to_wand_mm": 23.38
+   },
+   "slide_out": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 9.81,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 17.33,
+    "held_certified_mm": null,
+    "mesh_to_wand_mm": 24.2
+   }
+  },
+  {
+   "mix": [
+    0.8,
+    0.6
+   ],
+   "spread_deg": -10,
+   "grasp": "failed"
+  },
+  {
+   "mix": [
+    0.8,
+    0.6
+   ],
+   "spread_deg": 10,
+   "grasp": "failed"
+  },
+  {
+   "mix": [
+    0.7,
+    0.71
+   ],
+   "spread_deg": 0,
+   "grasp": "failed"
+  },
+  {
+   "mix": [
+    0.7,
+    0.71
+   ],
+   "spread_deg": -10,
+   "away_mm": 14.0,
+   "lateral_away_from_wand_mm": 0.0,
+   "carry": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 47.86,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 56.52,
+    "held_certified_mm": 10.82,
+    "mesh_to_wand_mm": null
+   },
+   "slide": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 0.47,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 8.04,
+    "held_certified_mm": 4.96,
+    "mesh_to_wand_mm": 16.86
+   },
+   "lower": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 0.47,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 8.02,
+    "held_certified_mm": 4.94,
+    "mesh_to_wand_mm": 16.83
+   },
+   "slide_out": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 0.47,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 8.04,
+    "held_certified_mm": null,
+    "mesh_to_wand_mm": 14.71
+   }
+  },
+  {
+   "mix": [
+    0.7,
+    0.71
+   ],
+   "spread_deg": -10,
+   "away_mm": 14.0,
+   "lateral_away_from_wand_mm": 4.0,
+   "carry": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 46.78,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 55.28,
+    "held_certified_mm": 9.41,
+    "mesh_to_wand_mm": null
+   },
+   "slide": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 3.6,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 10.25,
+    "held_certified_mm": 4.97,
+    "mesh_to_wand_mm": 20.14
+   },
+   "lower": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 3.62,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 10.25,
+    "held_certified_mm": 4.98,
+    "mesh_to_wand_mm": 20.14
+   },
+   "slide_out": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 3.59,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 11.08,
+    "held_certified_mm": null,
+    "mesh_to_wand_mm": 17.98
+   }
+  },
+  {
+   "mix": [
+    0.7,
+    0.71
+   ],
+   "spread_deg": -10,
+   "away_mm": 14.0,
+   "lateral_away_from_wand_mm": 8.0,
+   "carry": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 45.94,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 54.25,
+    "held_certified_mm": 8.27,
+    "mesh_to_wand_mm": null
+   },
+   "slide": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 3.78,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 9.6,
+    "held_certified_mm": 4.98,
+    "mesh_to_wand_mm": 23.37
+   },
+   "lower": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 3.83,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 9.6,
+    "held_certified_mm": 5.02,
+    "mesh_to_wand_mm": 23.37
+   },
+   "slide_out": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 6.97,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 14.35,
+    "held_certified_mm": null,
+    "mesh_to_wand_mm": 21.29
+   }
+  },
+  {
+   "mix": [
+    0.7,
+    0.71
+   ],
+   "spread_deg": -10,
+   "away_mm": 17.0,
+   "lateral_away_from_wand_mm": 0.0,
+   "carry": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 50.29,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 58.88,
+    "held_certified_mm": 11.95,
+    "mesh_to_wand_mm": null
+   },
+   "slide": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 2.64,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 10.19,
+    "held_certified_mm": 5.33,
+    "mesh_to_wand_mm": 18.59
+   },
+   "lower": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 2.66,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 10.19,
+    "held_certified_mm": 5.36,
+    "mesh_to_wand_mm": 18.59
+   },
+   "slide_out": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 2.63,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 10.19,
+    "held_certified_mm": null,
+    "mesh_to_wand_mm": 16.5
+   }
+  },
+  {
+   "mix": [
+    0.7,
+    0.71
+   ],
+   "spread_deg": -10,
+   "away_mm": 17.0,
+   "lateral_away_from_wand_mm": 4.0,
+   "carry": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 49.25,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 57.69,
+    "held_certified_mm": 9.57,
+    "mesh_to_wand_mm": null
+   },
+   "slide": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 4.0,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 10.43,
+    "held_certified_mm": 5.32,
+    "mesh_to_wand_mm": 21.85
+   },
+   "lower": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 4.0,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 10.43,
+    "held_certified_mm": 5.34,
+    "mesh_to_wand_mm": 21.29
+   },
+   "slide_out": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 5.45,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 13.01,
+    "held_certified_mm": null,
+    "mesh_to_wand_mm": 19.7
+   }
+  },
+  {
+   "mix": [
+    0.7,
+    0.71
+   ],
+   "spread_deg": -10,
+   "away_mm": 17.0,
+   "lateral_away_from_wand_mm": 8.0,
+   "carry": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 48.43,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 56.69,
+    "held_certified_mm": 8.86,
+    "mesh_to_wand_mm": null
+   },
+   "slide": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 3.77,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 9.77,
+    "held_certified_mm": 5.32,
+    "mesh_to_wand_mm": 25.12
+   },
+   "lower": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 3.8,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 9.77,
+    "held_certified_mm": 5.32,
+    "mesh_to_wand_mm": 25.12
+   },
+   "slide_out": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 8.59,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 16.08,
+    "held_certified_mm": null,
+    "mesh_to_wand_mm": 22.98
+   }
+  },
+  {
+   "mix": [
+    0.7,
+    0.71
+   ],
+   "spread_deg": -10,
+   "away_mm": 20.0,
+   "lateral_away_from_wand_mm": 0.0,
+   "carry": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 52.76,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 61.29,
+    "held_certified_mm": 13.1,
+    "mesh_to_wand_mm": null
+   },
+   "slide": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 4.7,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 11.78,
+    "held_certified_mm": 5.32,
+    "mesh_to_wand_mm": 20.43
+   },
+   "lower": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 4.75,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 11.78,
+    "held_certified_mm": 5.34,
+    "mesh_to_wand_mm": 20.43
+   },
+   "slide_out": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 4.98,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 12.48,
+    "held_certified_mm": null,
+    "mesh_to_wand_mm": 18.57
+   }
+  },
+  {
+   "mix": [
+    0.7,
+    0.71
+   ],
+   "spread_deg": -10,
+   "away_mm": 20.0,
+   "lateral_away_from_wand_mm": 4.0,
+   "carry": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 51.76,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 60.13,
+    "held_certified_mm": 10.64,
+    "mesh_to_wand_mm": null
+   },
+   "slide": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 4.06,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 10.8,
+    "held_certified_mm": 5.32,
+    "mesh_to_wand_mm": 23.59
+   },
+   "lower": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 4.07,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 10.8,
+    "held_certified_mm": 5.34,
+    "mesh_to_wand_mm": 23.59
+   },
+   "slide_out": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 7.54,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 15.11,
+    "held_certified_mm": null,
+    "mesh_to_wand_mm": 21.49
+   }
+  },
+  {
+   "mix": [
+    0.7,
+    0.71
+   ],
+   "spread_deg": -10,
+   "away_mm": 20.0,
+   "lateral_away_from_wand_mm": 8.0,
+   "carry": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 50.97,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 59.16,
+    "held_certified_mm": 9.33,
+    "mesh_to_wand_mm": null
+   },
+   "slide": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 3.84,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 10.15,
+    "held_certified_mm": 5.34,
+    "mesh_to_wand_mm": 26.85
+   },
+   "lower": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 3.86,
+    "gripper_obstacle": "machine_portafilter_handle",
+    "gripper_unpadded_mm": 10.15,
+    "held_certified_mm": 5.33,
+    "mesh_to_wand_mm": 24.28
+   },
+   "slide_out": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 10.45,
+    "gripper_obstacle": "machine_steam_wand",
+    "gripper_unpadded_mm": 17.99,
+    "held_certified_mm": null,
+    "mesh_to_wand_mm": 24.7
+   }
+  },
+  {
+   "mix": [
+    0.7,
+    0.71
+   ],
+   "spread_deg": 10,
+   "away_mm": 14.0,
+   "lateral_away_from_wand_mm": 0.0,
+   "carry": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 48.56,
+    "gripper_obstacle": "machine_wand_grip",
+    "gripper_unpadded_mm": 54.12,
+    "held_certified_mm": 9.35,
+    "mesh_to_wand_mm": null
+   },
+   "slide": {
+    "ok": false,
+    "status": "none",
+    "gripper_certified_mm": null,
+    "gripper_obstacle": null,
+    "gripper_unpadded_mm": null,
+    "held_certified_mm": null,
+    "mesh_to_wand_mm": null
+   }
+  },
+  {
+   "mix": [
+    0.7,
+    0.71
+   ],
+   "spread_deg": 10,
+   "away_mm": 14.0,
+   "lateral_away_from_wand_mm": 4.0,
+   "carry": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 48.59,
+    "gripper_obstacle": "machine_wand_grip",
+    "gripper_unpadded_mm": 54.12,
+    "held_certified_mm": 9.29,
+    "mesh_to_wand_mm": null
+   },
+   "slide": {
+    "ok": false,
+    "status": "none",
+    "gripper_certified_mm": null,
+    "gripper_obstacle": null,
+    "gripper_unpadded_mm": null,
+    "held_certified_mm": null,
+    "mesh_to_wand_mm": null
+   }
+  },
+  {
+   "mix": [
+    0.7,
+    0.71
+   ],
+   "spread_deg": 10,
+   "away_mm": 14.0,
+   "lateral_away_from_wand_mm": 8.0,
+   "carry": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 48.58,
+    "gripper_obstacle": "machine_wand_grip",
+    "gripper_unpadded_mm": 54.12,
+    "held_certified_mm": 9.29,
+    "mesh_to_wand_mm": null
+   },
+   "slide": {
+    "ok": false,
+    "status": "none",
+    "gripper_certified_mm": null,
+    "gripper_obstacle": null,
+    "gripper_unpadded_mm": null,
+    "held_certified_mm": null,
+    "mesh_to_wand_mm": null
+   }
+  },
+  {
+   "mix": [
+    0.7,
+    0.71
+   ],
+   "spread_deg": 10,
+   "away_mm": 17.0,
+   "lateral_away_from_wand_mm": 0.0,
+   "carry": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 51.57,
+    "gripper_obstacle": "machine_wand_grip",
+    "gripper_unpadded_mm": 57.12,
+    "held_certified_mm": 10.11,
+    "mesh_to_wand_mm": null
+   },
+   "slide": {
+    "ok": false,
+    "status": "none",
+    "gripper_certified_mm": null,
+    "gripper_obstacle": null,
+    "gripper_unpadded_mm": null,
+    "held_certified_mm": null,
+    "mesh_to_wand_mm": null
+   }
+  },
+  {
+   "mix": [
+    0.7,
+    0.71
+   ],
+   "spread_deg": 10,
+   "away_mm": 17.0,
+   "lateral_away_from_wand_mm": 4.0,
+   "carry": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 51.58,
+    "gripper_obstacle": "machine_wand_grip",
+    "gripper_unpadded_mm": 57.12,
+    "held_certified_mm": 9.38,
+    "mesh_to_wand_mm": null
+   },
+   "slide": {
+    "ok": false,
+    "status": "none",
+    "gripper_certified_mm": null,
+    "gripper_obstacle": null,
+    "gripper_unpadded_mm": null,
+    "held_certified_mm": null,
+    "mesh_to_wand_mm": null
+   }
+  },
+  {
+   "mix": [
+    0.7,
+    0.71
+   ],
+   "spread_deg": 10,
+   "away_mm": 17.0,
+   "lateral_away_from_wand_mm": 8.0,
+   "carry": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 51.57,
+    "gripper_obstacle": "machine_wand_grip",
+    "gripper_unpadded_mm": 57.12,
+    "held_certified_mm": 9.01,
+    "mesh_to_wand_mm": null
+   },
+   "slide": {
+    "ok": false,
+    "status": "none",
+    "gripper_certified_mm": null,
+    "gripper_obstacle": null,
+    "gripper_unpadded_mm": null,
+    "held_certified_mm": null,
+    "mesh_to_wand_mm": null
+   }
+  },
+  {
+   "mix": [
+    0.7,
+    0.71
+   ],
+   "spread_deg": 10,
+   "away_mm": 20.0,
+   "lateral_away_from_wand_mm": 0.0,
+   "carry": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 54.57,
+    "gripper_obstacle": "machine_wand_grip",
+    "gripper_unpadded_mm": 60.11,
+    "held_certified_mm": 12.5,
+    "mesh_to_wand_mm": null
+   },
+   "slide": {
+    "ok": false,
+    "status": "none",
+    "gripper_certified_mm": null,
+    "gripper_obstacle": null,
+    "gripper_unpadded_mm": null,
+    "held_certified_mm": null,
+    "mesh_to_wand_mm": null
+   }
+  },
+  {
+   "mix": [
+    0.7,
+    0.71
+   ],
+   "spread_deg": 10,
+   "away_mm": 20.0,
+   "lateral_away_from_wand_mm": 4.0,
+   "carry": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 54.57,
+    "gripper_obstacle": "machine_wand_grip",
+    "gripper_unpadded_mm": 60.11,
+    "held_certified_mm": 9.4,
+    "mesh_to_wand_mm": null
+   },
+   "slide": {
+    "ok": false,
+    "status": "none",
+    "gripper_certified_mm": null,
+    "gripper_obstacle": null,
+    "gripper_unpadded_mm": null,
+    "held_certified_mm": null,
+    "mesh_to_wand_mm": null
+   }
+  },
+  {
+   "mix": [
+    0.7,
+    0.71
+   ],
+   "spread_deg": 10,
+   "away_mm": 20.0,
+   "lateral_away_from_wand_mm": 8.0,
+   "carry": {
+    "ok": true,
+    "status": "None",
+    "gripper_certified_mm": 54.57,
+    "gripper_obstacle": "machine_wand_grip",
+    "gripper_unpadded_mm": 60.11,
+    "held_certified_mm": 6.35,
+    "mesh_to_wand_mm": null
+   },
+   "slide": {
+    "ok": false,
+    "status": "none",
+    "gripper_certified_mm": null,
+    "gripper_obstacle": null,
+    "gripper_unpadded_mm": null,
+    "held_certified_mm": null,
+    "mesh_to_wand_mm": null
+   }
+  }
+ ]
+}

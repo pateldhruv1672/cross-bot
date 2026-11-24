@@ -1,0 +1,210 @@
+{
+ "episode": "/tmp/serve_v1",
+ "slots": 32,
+ "layout_spheres": 30,
+ "urdf_fk_vs_planner_tcp_m": 4.045084847762478e-08,
+ "drives_rad": [
+  0.05,
+  0.3895
+ ],
+ "wand": {
+  "name": "machine_steam_wand",
+  "dims": [
+   0.0804715025906736,
+   0.008717349397590371,
+   0.17142763157894741
+  ],
+  "pos": [
+   -0.6506830120481928,
+   0.05346632124352333,
+   1.0605625
+  ],
+  "quat": [
+   0.7071067811865476,
+   0.0,
+   0.0,
+   0.7071067811865475
+  ]
+ },
+ "results": [
+  {
+   "mix": [
+    0.8,
+    0.6
+   ],
+   "spread_deg": 0,
+   "away_mm": 14.0,
+   "lateral_away_from_wand_mm": 4.0,
+   "cup_axis_to_outlet_mm": 14.6,
+   "carry": {
+    "success": true,
+    "status": "None",
+    "max_tilt_deg": 3.3148766032324963,
+    "gate": {
+     "samples": 340,
+     "held": {
+      "min_mm": 9.95,
+      "certified_mm": 9.45,
+      "obstacle": "machine_portafilter_handle",
+      "step_max_mm": 1.0,
+      "unpadded_min_mm": 18.23,
+      "unpadded_obstacle": "machine_portafilter_handle"
+     },
+     "gripper": {
+      "min_mm": 47.29,
+      "certified_mm": 46.79,
+      "obstacle": "machine_portafilter_handle",
+      "step_max_mm": 0.99,
+      "unpadded_min_mm": 55.47,
+      "unpadded_obstacle": "machine_portafilter_handle"
+     }
+    },
+    "fallback": false
+   },
+   "slide": {
+    "success": true,
+    "status": "None",
+    "gate": {
+     "samples": 156,
+     "held": {
+      "min_mm": 5.46,
+      "certified_mm": 4.97,
+      "obstacle": "machine_machine_body",
+      "step_max_mm": 0.98,
+      "unpadded_min_mm": 10.46,
+      "unpadded_obstacle": "machine_machine_body"
+     },
+     "gripper": {
+      "min_mm": 3.58,
+      "certified_mm": 3.09,
+      "obstacle": "machine_steam_wand",
+      "step_max_mm": 0.98,
+      "unpadded_min_mm": 10.51,
+      "unpadded_obstacle": "machine_steam_wand"
+     }
+    },
+    "mesh_mm": {
+     "drive_0.050": {
+      "machine_steam_wand": 19.54
+     },
+     "drive_0.390": {
+      "machine_steam_wand": 36.2
+     }
+    },
+    "cup_unpadded": {
+     "min_mm": 13.14,
+     "obstacle": "machine_machine_body"
+    }
+   },
+   "probes": {
+    "lower_10mm_into_tray": {
+     "success": false,
+     "status": "none",
+     "contact": null
+    },
+    "slide_wand_as_support": {
+     "success": false,
+     "status": "invalid_support: 'machine_steam_wand' is not a whitelisted 'place' support"
+    },
+    "lower_nominal": {
+     "success": true,
+     "status": "None",
+     "contact": {
+      "kind": "place",
+      "support": [
+       "machine_base_plinth",
+       "machine_drip_tray"
+      ],
+      "overlap_samples": 13,
+      "violations": 0,
+      "first_violation": null,
+      "ref_min_margin_mm": 4.14,
+      "lateral_max_in_band_mm": 0.0
+     }
+    }
+   },
+   "lower": {
+    "success": true,
+    "status": "None",
+    "gate": {
+     "samples": 33,
+     "contact": {
+      "kind": "place",
+      "support": [
+       "machine_base_plinth",
+       "machine_drip_tray"
+      ],
+      "overlap_samples": 13,
+      "violations": 0,
+      "first_violation": null,
+      "ref_min_margin_mm": 4.14,
+      "lateral_max_in_band_mm": 0.0
+     },
+     "held": {
+      "min_mm": 5.46,
+      "certified_mm": 5.0,
+      "obstacle": "machine_machine_body",
+      "step_max_mm": 0.93,
+      "unpadded_min_mm": 10.46,
+      "unpadded_obstacle": "machine_machine_body"
+     },
+     "gripper": {
+      "min_mm": 3.58,
+      "certified_mm": 3.12,
+      "obstacle": "machine_steam_wand",
+      "step_max_mm": 0.92,
+      "unpadded_min_mm": 10.51,
+      "unpadded_obstacle": "machine_steam_wand"
+     }
+    },
+    "support": [
+     "machine_base_plinth",
+     "machine_drip_tray"
+    ],
+    "mesh_mm": {
+     "drive_0.050": {
+      "machine_steam_wand": 19.54
+     },
+     "drive_0.390": {
+      "machine_steam_wand": 36.2
+     }
+    },
+    "cup_unpadded": {
+     "min_mm": 3.14,
+     "obstacle": "machine_base_plinth"
+    }
+   },
+   "slide_out": {
+    "success": true,
+    "status": "None",
+    "gate": {
+     "samples": 156,
+     "gripper": {
+      "min_mm": 3.58,
+      "certified_mm": 3.08,
+      "obstacle": "machine_steam_wand",
+      "step_max_mm": 0.99,
+      "unpadded_min_mm": 10.51,
+      "unpadded_obstacle": "machine_steam_wand"
+     }
+    },
+    "mesh_mm": {
+     "drive_0.000": {
+      "machine_steam_wand": 17.44
+     },
+     "drive_0.050": {
+      "machine_steam_wand": 19.54
+     }
+    }
+   }
+  }
+ ],
+ "model_metrics": {
+  "n": 30,
+  "uncovered_max_m": 2.46,
+  "uncovered_p99_m": 2.13,
+  "over_top_m": 3.0,
+  "over_bottom_m": 4.0,
+  "over_radial_m": 4.66
+ }
+}

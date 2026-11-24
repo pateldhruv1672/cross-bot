@@ -1,0 +1,8 @@
+{"t": 1794514202.719, "kind": "built", "tables": 8, "s": 2.2, "offsets": [[-3.9, 1.2, 0.0], [-1.3, 1.2, 0.0], [1.3, 1.2, 0.0], [3.9, 1.2, 0.0], [-3.9, -1.2, 0.0], [-1.3, -1.2, 0.0], [1.3, -1.2, 0.0], [3.9, -1.2, 0.0]], "layouts": ["L0", "L1", "L2", "L3", "L4", "L5", "L6", "L7"], "code": {"commit": "b8f8f41edc5640eb1f0c54d58fd8fb147332f714", "branch": "datagen/multitable", "dirty": true, "base": "coffee/cup-flow 1e7f80b (reviewed round-7 offline code)"}, "mem": {"avail_gib": 34.85, "used_gib": 86.77, "swap_used_gib": 9.2, "rss_gib": 5.21}, "rigs": 0, "render_cameras": 0}
+{"t": 1794514202.72, "kind": "phase", "name": "reset_tables"}
+{"t": 1794514202.859, "kind": "phase", "name": "play"}
+{"t": 1794514203.973, "kind": "phase", "name": "episodes"}
+{"t": 1794514203.993, "kind": "phase", "name": "home_set", "mem": {"avail_gib": 34.15, "used_gib": 87.47, "swap_used_gib": 9.2, "rss_gib": 5.61}}
+{"t": 1794514203.994, "kind": "tick", "k": 0, "last_step_ms": null, "last_render_ms": null, "mem": {"avail_gib": 34.15, "used_gib": 87.47, "swap_used_gib": 9.2, "rss_gib": 5.61}}
+{"t": 1794514204.937, "kind": "tick", "k": 15, "last_step_ms": 65.0, "last_render_ms": 17.7, "mem": {"avail_gib": 34.21, "used_gib": 87.42, "swap_used_gib": 9.2, "rss_gib": 5.55}}
+{"t": 1794514205.949, "kind": "tick", "k": 30, "last_step_ms": 53.8, "last_render_ms": 24.0, "mem": {"avail_gib": 34.19, "used_gib": 87.43, "swap_used_gib": 9.2, "rss_gib": 5.55}}
