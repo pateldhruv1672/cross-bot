@@ -12,6 +12,8 @@ import argparse, json, math, os, sys, time, traceback
 from pathlib import Path
 ap = argparse.ArgumentParser()
 MULTI = os.environ.get("CROSSBOT_MULTITABLE") == "1"     # imported by tools/datagen/multitable.py (several tables, one stage)
+FIDUCIALS = os.environ.get("CROSSBOT_FIDUCIALS") == "1"   # ArUco stickers on the fixed fixtures (crossbot/perception/fiducials.py)
+TAG_PREVIEW = os.environ.get("CROSSBOT_TAG_PREVIEW", "")   # dir: save camera frames + overview shots after reset, skip the expert
 ap.add_argument("--task", required=not MULTI); ap.add_argument("--variant", required=not MULTI); ap.add_argument("--indices", default="0-4")
 ap.add_argument("--out", default="runs/datagen/pilot"); ap.add_argument("--planner-host", default="127.0.0.1"); ap.add_argument("--port", type=int, default=18733)
 ap.add_argument("--fill", default="", help="asset cup fill variant override: empty|half|full (default: the task variant's fill)")
@@ -1590,6 +1592,45 @@ def episode_meta(j, att, sc):
     return meta
 
 
+def _look(eye, target):
+    """USD camera transform (camera looks down -z, +y up) at eye towards target, station frame."""
+    from pxr import Gf
+    eye = np.asarray(eye, float) + ENV_OFFSET; z = eye - (np.asarray(target, float) + ENV_OFFSET); z /= np.linalg.norm(z)
+    x = np.cross([0, 0, 1.0], z); x /= np.linalg.norm(x); y = np.cross(z, x)
+    return Gf.Matrix4d(*x, 0, *y, 0, *z, 0, *eye, 1)
+
+
+def _tag_preview(out, sc):
+    """Preview of the fiducial layout: every rig's documented-model frame (rgb, depth, K, T_world_cam) + scene truth for
+    offline detection checks, and two viewport shots (wide, machine close-up). Visual check only; nothing is recorded."""
+    from crossbot.perception import fiducials as FID
+    import omni.kit.app
+    from omni.kit.viewport.utility import get_active_viewport, capture_viewport_to_file
+    out.mkdir(parents=True, exist_ok=True)
+    rec = {"truth": {str(k): v.tolist() for k, v in FID.truth(geo, sc).items()}, "machine": geo["machine"], "top": geo["top"],
+           "fixtures": sc.get("fixtures"), "placed": sc.get("fiducials")}
+    for n, rg in rigs.items():
+        RenderingManager.render(); r = rg.read()
+        np.savez_compressed(out / f"{n}.npz", rgb=r["rgb"], depth_mm=r.get("aligned_mm", r.get("depth_mm")), K=np.asarray(RIG_K), T_world_cam=T_of(rg.path, True))
+    (out / "scene.json").write_text(json.dumps(rec, default=list))
+    m = geo["machine"]; f = np.array([math.cos(math.radians(m["facing"])), math.sin(math.radians(m["facing"])), 0.0])
+    top = np.array([m["pos"][0], m["pos"][1], geo["top"] + m["dims"][2]])
+    shots = {"overview": (top + f * 1.25 + np.array([0.35, 0.0, 0.75]), np.array([m["pos"][0] + f[0] * 0.45, m["pos"][1] + f[1] * 0.45, geo["top"]])),
+             "machine_closeup": (top + f * 0.42 + np.array([0.0, 0.0, 0.30]), top + f * 0.08)}
+    from pxr import UsdGeom
+    vp = get_active_viewport()
+    for name, (eye, tgt) in shots.items():
+        cam = UsdGeom.Camera.Define(stage, f"/World/TagPreview_{name}"); cam.CreateFocalLengthAttr(18.0)
+        xf = UsdGeom.Xformable(cam); xf.ClearXformOpOrder(); xf.AddTransformOp().Set(_look(eye, tgt))
+        vp.camera_path = cam.GetPath().pathString
+        for _ in range(30):
+            app.update()
+        capture_viewport_to_file(vp, str(out / f"{name}.png"))
+        for _ in range(30):
+            app.update()
+    print("TAG_PREVIEW", json.dumps({"out": str(out), "placed": [t["id"] for t in (sc.get("fiducials") or [])]}), flush=True)
+
+
 def _main():
     summary = []
     for job in jobs:
@@ -1620,6 +1661,9 @@ def _main():
                 summary.append({"episode": j.name, "ok": False, "failure": "invalid_reset: spawn_height " + str(shr.get("reason")), "invalid_reset": True,
                                 "recorded": False, "spawn_height": shr}); continue
             T.reset(sc, {n: rg.path for n, rg in rigs.items()}, rig_nominal)
+            if FIDUCIALS:       # visual-only stickers (no physics); rebuilt every reset because reset() clears the task path
+                from crossbot.perception import fiducials as FID
+                sc["fiducials"] = FID.add_tags(T.stage, T.task_path + "/fiducials", geo, sc, ROOT / "assets" / "fiducials")
             tl.play(); app.update(); app.update()
             meta = episode_meta(j, att, sc)
             if sc.get("spawn_height") is not None:
@@ -1639,6 +1683,9 @@ def _main():
             for _ in range(4):
                 RenderingManager.render(); [rg.fetch() for rg in rigs.values()]
             ep.w = wr
+            if TAG_PREVIEW:
+                _tag_preview(Path(TAG_PREVIEW) / j.name, sc)
+                summary.append({"episode": j.name, "ok": None, "preview": True, "recorded": False}); break
             t0 = time.time()
             try:
                 res = run_expert(ep)
