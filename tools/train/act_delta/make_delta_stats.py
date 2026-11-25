@@ -11,8 +11,12 @@ ap.add_argument("--std-floor", type=float, default=1e-3, help="minimum std (rad 
                 "would otherwise be divided by ~0 in MEAN_STD normalization (cf. the constant-dim guard in tools/wam/action_space.py)")
 a = ap.parse_args()
 raw = open(a.split25, "rb").read(); s = json.loads(raw)
-task, v = next((t, v) for t, v in s["per_task"].items() if v["job"] == a.job)
-eps = sorted(v["train"])
+if a.job == "all":     # every episode of the dataset (Dhruv 2026-11-24: SmolVLA on all 400 episodes, all 4 skills)
+    import glob as _g, pyarrow.parquet as _pq
+    task = "all"; eps = sorted({int(e) for f in _g.glob(os.path.join(a.root, "data/*/*.parquet")) for e in _pq.read_table(f, columns=["episode_index"]).column(0).to_pylist()})
+else:
+    task, v = next((t, v) for t, v in s["per_task"].items() if v["job"] == a.job)
+    eps = sorted(v["train"])
 st = AD.compute_delta_stats(a.root, eps, chunk=a.chunk)
 raw_std = st["std"].copy(); st["std"] = st["std"].clip(min=a.std_floor).astype(st["std"].dtype)
 out = {"doc": "delta-state action statistics (tools/eval/act_delta.py), training episodes only", "job": a.job, "task": task,

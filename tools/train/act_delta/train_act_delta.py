@@ -33,7 +33,19 @@ def main():
     orig_make, orig_save = LT.make_train_eval_datasets, LT.save_checkpoint
 
     def make(cfg):
+        val = opt.get("val_episodes")
+        if val:          # explicit held-out episodes for eval loss (LeRobot's eval_split would take them out of training)
+            cfg.dataset.eval_split = 0.0
         ds, ev = orig_make(cfg)
+        if val:
+            from lerobot.datasets.lerobot_dataset import LeRobotDataset
+            from lerobot.datasets.factory import resolve_delta_timestamps
+            ve = json.load(open(val, encoding="utf-8"))["val_episodes"]
+            ev = LeRobotDataset(cfg.dataset.repo_id, root=cfg.dataset.root, episodes=ve,
+                                delta_timestamps=resolve_delta_timestamps(cfg.trainable_config, ds.meta, cfg.rename_map),
+                                revision=cfg.dataset.revision, video_backend=cfg.dataset.video_backend, return_uint8=True,
+                                tolerance_s=cfg.tolerance_s)
+            print(json.dumps({"crossbot_val": "held-out eval dataset", "episodes": len(ve), "frames": len(ev)}), flush=True)
         AD.make_delta(ds, delta_stats)
         if ev is not None:
             AD.make_delta(ev, delta_stats)
