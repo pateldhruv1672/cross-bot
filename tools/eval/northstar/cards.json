@@ -522,6 +522,119 @@
      "runs": []
     }
    }
+  },
+  "pi05.s1": {
+   "stage": "S1",
+   "kind": "learned",
+   "entry": "policy_server.py pi0.5 LoRA60 (merged bf16), skill 1: pick cup, place under outlet",
+   "inputs": [
+    "3 RGB cameras 480x848",
+    "16-D joint/gripper state"
+   ],
+   "privileged_inputs": false,
+   "applicability": [
+    "checkpoint exists",
+    "cup on the table"
+   ],
+   "recovery_options": [],
+   "known_failures": [],
+   "status": "training-scene checks on the laptop",
+   "history": {
+    "dev_in_range": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    },
+    "dev_left_side": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    }
+   }
+  },
+  "pi05.s2": {
+   "stage": "S2",
+   "kind": "learned",
+   "entry": "policy_server.py pi0.5 LoRA60 (merged bf16), skill 2: press one-cup button",
+   "inputs": [
+    "3 RGB",
+    "16-D state"
+   ],
+   "privileged_inputs": false,
+   "applicability": [
+    "checkpoint exists"
+   ],
+   "recovery_options": [],
+   "known_failures": [],
+   "status": "training-scene checks on the laptop",
+   "history": {
+    "dev_in_range": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    },
+    "dev_left_side": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    }
+   }
+  },
+  "pi05.s3": {
+   "stage": "S3",
+   "kind": "learned",
+   "entry": "policy_server.py pi0.5 LoRA60 (merged bf16), skill 3: take cup from machine to table",
+   "inputs": [
+    "3 RGB",
+    "16-D state"
+   ],
+   "privileged_inputs": false,
+   "applicability": [
+    "checkpoint exists"
+   ],
+   "recovery_options": [],
+   "known_failures": [],
+   "status": "training-scene checks on the laptop",
+   "history": {
+    "dev_in_range": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    },
+    "dev_left_side": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    }
+   }
+  },
+  "pi05.s4": {
+   "stage": "S4",
+   "kind": "learned",
+   "entry": "policy_server.py pi0.5 LoRA60 (merged bf16), skill 4: pick cup, place on tray",
+   "inputs": [
+    "3 RGB",
+    "16-D state"
+   ],
+   "privileged_inputs": false,
+   "applicability": [
+    "checkpoint exists"
+   ],
+   "recovery_options": [],
+   "known_failures": [],
+   "status": "training-scene checks on the laptop",
+   "history": {
+    "dev_in_range": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    },
+    "dev_left_side": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    }
+   }
   }
  },
  "history_note": "Development history only. dev_c4_b1 tables 5 and 7 (S4) were killed by an infrastructure failure and are not counted for S4."
