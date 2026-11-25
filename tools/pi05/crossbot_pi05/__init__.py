@@ -60,6 +60,11 @@ def install_rlc(rlc_root=None):
         _auto_make_mesh._crossbot_auto = True
         jax.make_mesh = _auto_make_mesh
     _patch_restore_params()
+    # b1k NormalizeWithPerTimestamp(use_quantiles=True) calls openpi array_typing.tree_leaves, which this openpi
+    # revision does not define (only reached with quantile normalisation, screening arms B/C).
+    import openpi.shared.array_typing as _at
+    if not hasattr(_at, "tree_leaves"):
+        _at.tree_leaves = jax.tree_util.tree_leaves
     import b1k.models.pi_behavior_config as C
     total = sum(NUM_STAGES)
     offsets = tuple([0] + [sum(NUM_STAGES[:i + 1]) for i in range(len(NUM_STAGES) - 1)])

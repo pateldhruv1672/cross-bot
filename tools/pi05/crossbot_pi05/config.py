@@ -9,6 +9,7 @@ Overrides come from environment variables so the same entry point serves smoke a
   PI05_LORA (1 = gemma LoRA variants, fallback if full fine-tuning does not fit), PI05_FAST_TOKENS (max FAST tokens).
   Test hooks: PI05_INIT=none (random init), PI05_VARIANT=dummy (tiny gemma, CPU pipeline tests only)."""
 import dataclasses, json, os, pathlib
+import numpy as np
 from . import ACTION_HORIZON, DELTA_MASK, MODEL_ACTION_DIM, NUM_STAGES, install_rlc
 
 install_rlc()
@@ -31,6 +32,24 @@ def _env(k, d):
 
 
 @dataclasses.dataclass(frozen=True)
+class TokenizeFASTActionsFromQuantile(b1k_transforms.TokenizeFASTActions):
+    """Upstream TokenizeFASTActions assumes its input actions are z-scored (per-timestamp or global) and re-derives the
+    raw delta actions from mean/std before mapping them to [-1, 1] with the global q01/q99. Under openpi's quantile
+    normalisation (screening arm C) the input is already (x - q01) / (q99 - q01 + 1e-6) * 2 - 1, so invert that and hand
+    upstream global z-scores; the FAST targets are then identical to arm A's. The flow-matching actions are untouched."""
+
+    def __call__(self, data):
+        if "actions" not in data or self.norm_stats is None:
+            return super().__call__(data)
+        st = self.norm_stats["actions"]; n = len(st.q01)
+        a = np.array(data["actions"], dtype=np.float64, copy=True)
+        raw = (a[:, :n] + 1.0) / 2.0 * (st.q99 - st.q01 + 1e-6) + st.q01
+        a[:, :n] = (raw - st.mean) / np.maximum(st.std, 1e-12)
+        out = super().__call__({**data, "actions": a})
+        return {**data, "fast_tokens": out["fast_tokens"], "fast_token_mask": out["fast_token_mask"]}
+
+
+@dataclasses.dataclass(frozen=True)
 class CrossbotDataConfig(_config.DataConfigFactory):
     """Our data: frame cache + split file. Transforms are the upstream ones (see crossbot_pi05.data)."""
     cache_root: str = ""
@@ -43,13 +62,14 @@ class CrossbotDataConfig(_config.DataConfigFactory):
                                             outputs=[_transforms.AbsoluteActions(list(DELTA_MASK))])
         model_inputs = [b1k_transforms.TaskIndexToTaskId(), _transforms.PadStatesAndActions(model_config.action_dim)]
         tok = assets_dirs / (self.assets.asset_id or self.repo_id) / "fast_tokenizer"
+        quant = _env("PI05_NORM", "zscore_ts") == "quantile"
         if self.use_fast_tokenization and getattr(model_config, "use_fast_auxiliary", False) and tok.exists() and base.norm_stats is not None:
-            model_inputs.append(b1k_transforms.TokenizeFASTActions(
+            fast_cls = TokenizeFASTActionsFromQuantile if quant else b1k_transforms.TokenizeFASTActions
+            model_inputs.append(fast_cls(
                 tokenizer_path=str(tok), encoded_dim_ranges=model_config.get_fast_dim_ranges(),
-                max_fast_tokens=model_config.max_fast_tokens, norm_stats=base.norm_stats, use_per_timestamp=True))
+                max_fast_tokens=model_config.max_fast_tokens, norm_stats=base.norm_stats, use_per_timestamp=not quant))
         # PI05_NORM: "zscore_ts" (RLC: per-chunk-position z-score, default) or "quantile" (openpi pi0.5 default: global
         # q01/q99 -> [-1, 1]); screening arm C. The FAST tokens always use the global q01/q99 as upstream.
-        quant = _env("PI05_NORM", "zscore_ts") == "quantile"
         return dataclasses.replace(base, data_transforms=data_transforms, model_transforms=_transforms.Group(inputs=model_inputs),
                                    use_per_timestamp_norm=not quant, use_quantile_norm=quant, action_sequence_keys=("actions",))
 

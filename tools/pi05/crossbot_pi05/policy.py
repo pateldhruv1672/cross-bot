@@ -87,3 +87,42 @@ class Pi05XarmPolicy:
             if self.voting:
                 self._vote(logits)
         return self.q.popleft()
+
+
+
+class OpenpiXarmPolicy:
+    """Arm B inference: plain openpi Policy, text prompt per skill, synchronous chunk execution (predict 30, execute 26,
+    re-predict). openpi's sampler has no inpainting, and there are no stages. Same interface as Pi05XarmPolicy."""
+
+    def __init__(self, ckpt_dir, num_steps=10, execute=26, **_):
+        from . import openpi_plain as OP
+        from openpi.policies import policy_config as _pc
+        self.cfg = OP.make_config(); self.prompts = OP.PROMPTS
+        self.policy = _pc.create_trained_policy(self.cfg, ckpt_dir, sample_kwargs={"num_steps": num_steps})
+        self.execute = execute; self.keep = 0; self.inpaint = False; self.voting = False
+        self.task_id = 0; self.reset()
+
+    def reset(self):
+        self.stage = 0; self.q = deque(); self.last = {}
+
+    def set_task(self, skill):
+        self.task_id = SKILLS.index(skill) if isinstance(skill, str) else int(skill); self.reset()
+
+    def predict_chunk(self, images, state, initial_actions=None):
+        t0 = time.perf_counter()
+        obs = {"image": {key: resize_with_pad(np.asarray(images[f"observation.images.{cam}"]), IMAGE_SIZE, IMAGE_SIZE) for cam, key in CAMERAS},
+               "image_mask": {key: np.True_ for _, key in CAMERAS}, "state": np.asarray(state, np.float32),
+               "prompt": self.prompts[self.task_id]}
+        a = np.asarray(self.policy.infer(obs)["actions"])[:, :16]
+        self.last = {"ms": (time.perf_counter() - t0) * 1e3}
+        return a, None
+
+    def act(self, images, state):
+        if not self.q:
+            a, _ = self.predict_chunk(images, state); self.q.extend(a[: self.execute])
+        return self.q.popleft()
+
+
+def make_policy(ckpt_dir, **kw):
+    """PI05_MODE=openpi -> OpenpiXarmPolicy (arm B), else Pi05XarmPolicy (RLC recipe, arms A and C)."""
+    return OpenpiXarmPolicy(ckpt_dir, **kw) if os.environ.get("PI05_MODE", "") == "openpi" else Pi05XarmPolicy(ckpt_dir, **kw)

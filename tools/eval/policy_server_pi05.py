@@ -9,7 +9,7 @@ import numpy as np
 from multiprocessing.connection import Listener
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pi05"))
 from crossbot_pi05 import SKILLS  # noqa: E402
-from crossbot_pi05.policy import Pi05XarmPolicy  # noqa: E402
+from crossbot_pi05.policy import make_policy  # noqa: E402
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--ckpt", required=True); ap.add_argument("--port", type=int, default=18797)
@@ -17,7 +17,7 @@ ap.add_argument("--authkey-file", default=os.path.expanduser("~/Dhruv/sim-eval/p
 ap.add_argument("--num-steps", type=int, default=20); ap.add_argument("--no-inpaint", action="store_true"); ap.add_argument("--no-voting", action="store_true")
 a = ap.parse_args()
 KEY = open(a.authkey_file, "rb").read().strip()
-P = Pi05XarmPolicy(a.ckpt, num_steps=a.num_steps, inpaint=not a.no_inpaint, stage_voting=not a.no_voting)
+P = make_policy(a.ckpt, num_steps=a.num_steps, inpaint=not a.no_inpaint, stage_voting=not a.no_voting)   # PI05_MODE=openpi: arm B
 print(json.dumps({"loaded": a.ckpt, "execute": P.execute, "keep": P.keep, "inpaint": P.inpaint, "voting": P.voting}), flush=True)
 with Listener(("127.0.0.1", a.port), authkey=KEY) as L:
     print("POLICY_SERVER_LISTENING", a.port, flush=True)
