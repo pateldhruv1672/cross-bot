@@ -7,6 +7,7 @@ never policy inputs.
 """
 from __future__ import annotations
 import hashlib, json
+from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
@@ -168,3 +169,76 @@ def classify(rec: Dict[str, Any], verifier: Optional[Dict[str, Any]] = None) -> 
         if "stale render" in e:
             blockers.append("stale first render: trim leading frames (segment boundary) before use")
     return {"class": "usable_for_training", "reasons": [], "blockers": blockers}
+
+
+
+# ------------------------------------------------------------------------------------------- acting arm in the instruction
+ARMS = ("left", "right")
+
+
+def arm_instruction(text: str, arm: Optional[str]) -> str:
+    """Name the acting arm in the task text (one-arm skills): ``"press the power button" -> "press the power button
+    with the left arm"``. Only from explicit metadata (goal.arm); an unknown arm leaves the text unchanged."""
+    text = (text or "").strip()
+    if arm not in ARMS or not text:
+        return text
+    if instruction_arm(text) is not None:
+        return text
+    return f"{text} with the {arm} arm"
+
+
+def instruction_arm(text: Optional[str]) -> Optional[str]:
+    """The arm a task text names (``"... with the left arm"``), ``"both"`` if it names both, else None."""
+    t = (text or "").lower()
+    named = [a for a in ARMS if f"{a} arm" in t]
+    return None if not named else (named[0] if len(named) == 1 else "both")
+
+
+# ------------------------------------------------------------------------------------------- one split policy
+SPLITS_PATH = Path(__file__).resolve().parents[2] / "configs" / "datasets" / "splits_v1.json"
+_SPLITS: Optional[Dict[str, Any]] = None
+
+
+def split_policy() -> Dict[str, Any]:
+    global _SPLITS
+    if _SPLITS is None:
+        _SPLITS = json.loads(SPLITS_PATH.read_text())
+    return _SPLITS
+
+
+def normalize_split(s: Optional[str]) -> Optional[str]:
+    """train | heldout | None; legacy aliases (val, test, held_out, eval) -> heldout."""
+    if s is None:
+        return None
+    s = str(s).lower()
+    return s if s in ("train", "heldout") else split_policy()["legacy_aliases"].get(s, s)
+
+
+def layout_split(layout_id: Optional[str]) -> Optional[str]:
+    if not layout_id:
+        return None
+    return "heldout" if layout_id in set(split_policy()["heldout_layouts"]) else "train"
+
+
+def layout_of(meta: Dict[str, Any]) -> Optional[str]:
+    mt = meta.get("multitable")
+    return mt.get("layout_id") if isinstance(mt, dict) else None
+
+
+def canonical_split(meta: Dict[str, Any]) -> Dict[str, Any]:
+    """The split of one recorded episode under the single policy, reconciled with what the recorder wrote.
+    Returns {split: train|heldout|None, policy, group, conflict: str|None, recorded, recorded_policy}."""
+    pol = split_policy(); layout = layout_of(meta)
+    out = {"policy": pol["policy"], "group": f"layout:{layout}" if layout else None, "split": layout_split(layout),
+           "recorded": meta.get("split"), "recorded_policy": meta.get("split_policy"), "conflict": None}
+    rec = normalize_split(meta.get("split"))
+    if out["split"] is None:
+        out["conflict"] = "no machine layout in meta: the layout-grouped policy cannot assign a split"
+        return out
+    if meta.get("split_policy") == pol["policy"]:
+        if rec != out["split"]:
+            out["conflict"] = f"recorded split {meta.get('split')!r} != policy split {out['split']!r} under the same policy"
+    elif rec == "heldout" and out["split"] == "train":
+        out["conflict"] = (f"legacy job split {meta.get('split')!r} (held-out colours/families possible) on train layout "
+                           f"{layout}: excluded, never relabelled into train")
+    return out

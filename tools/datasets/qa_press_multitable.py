@@ -219,12 +219,9 @@ def main():
         if dup and r.get("batch_aborted"):
             r["notes"].append("scene re-recorded after abort in " + ", ".join(x for x in valid if x != r["dir"]))
     # grouped splits: hold out whole machine layouts (orientation geometry), one per side, deterministic salted hash
-    layouts = sorted({r.get("layout") for r in res if r.get("layout")})
-    held = set()
-    for side in ("L", "R"):
-        cand = [l for l in layouts if l.startswith(side)]
-        if cand:
-            held.add(min(cand, key=lambda l: hashlib.sha256(f"crossbot-press-mt-v1:{l}".encode()).hexdigest()))
+    # frozen in configs/datasets/splits_v1.json (same L5/R1 this hash rule produced on 2026-11-12); one policy for
+    # recorder, QA and exporter
+    held = set(SK.split_policy()["heldout_layouts"])
     for r in res:
         r["split_group"] = f"layout:{r.get('layout')}"; r["split"] = "heldout" if r.get("layout") in held else "train"
         r["decision"] = "accept_candidate" if not r["reasons"] else "exclude"

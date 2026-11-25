@@ -16,12 +16,16 @@ def _meta(**over):
     m = {"source": "isaac_sim_test", "robot": "xarm7_bimanual", "arms": {"left": {}, "right": {}}, "record_hz": HZ,
          "calibration_id": "sim-test", "cameras": {c: {"K_color": K, "K_depth": {**K, "fx": 45.0, "fy": 45.0}, "size": [W, H]} for c in CAMS},
          "task": "press_button", "variant": "one_cup", "split": "train", "target_source": "privileged",
-         "instruction": "press the one cup button", "expert": "curobo test"}
+         "instruction": "press the one cup button with the left arm", "expert": "curobo test",
+         "scene": {"goal": {"type": "press", "button": "one_cup", "arm": "left"}}}
     m.update(over)
     return m
 
 
-def _write(root, name="ep0", n=N, gap_at=None, stale=False, step_extra=None, serving=None, success=True, **meta_over):
+NO_CONTACT = {"v": "physx-contact-report-v1", "pairs": [], "unexpected": 0, "press_target": 0}
+
+
+def _write(root, name="ep0", n=N, gap_at=None, stale=False, step_extra=None, serving=None, success=True, contacts=True, **meta_over):
     rng = np.random.default_rng(0)
     w = EpisodeWriter(str(root), name, _meta(**meta_over))
     base = rng.integers(0, 255, (H, W, 3), dtype=np.uint8)
@@ -39,7 +43,7 @@ def _write(root, name="ep0", n=N, gap_at=None, stale=False, step_extra=None, ser
         act = {a: {"q": [0.1 * i + 0.01] * 7, "gripper": 1.0} for a in ("left", "right")}
         w.write_step(1000.0 + i * 0.3, arms, frames, Tc, act, t_sensor={c: t for c in CAMS}, t_sim=t, phase="approach",
                      object_pose={"pos": [0.1, 0.2, 0.9], "quat": [1, 0, 0, 0]}, buttons={"one_cup": 0.001 * i},
-                     **(step_extra(i) if step_extra else {}))
+                     **({"contacts": NO_CONTACT} if contacts else {}), **(step_extra(i) if step_extra else {}))
     w.close("success" if success else "failure", success=success)
     d = Path(root) / name
     if serving is not None:          # recorder-side serving record (manifest is rewritten with fresh hashes)
@@ -94,7 +98,7 @@ def test_frame_values(tmp_path):
         assert f["observation.images.bird_eye_depth_raw"].dtype == np.uint16 and f["observation.images.bird_eye_depth_raw"].shape == (H, W, 1)
         assert np.array_equal(f["observation.images.bird_eye_depth_aligned"][..., 0], z["bird_eye_aligned_mm"])
     assert f["observation.state"].shape == (16,) and np.isclose(f["observation.state"][0], 0.3)
-    assert np.isclose(f["action"][7], 1.0) and f["task"] == "press the one cup button"
+    assert np.isclose(f["action"][7], 1.0) and f["task"] == "press the one cup button with the left arm"
     assert np.isclose(f["camera.bird_eye.T_world_color"].reshape(4, 4)[2, 3], 1.53)
     assert np.isclose(f["camera.bird_eye.T_world_depth"].reshape(4, 4)[0, 3], 0.1 - 0.015)
 

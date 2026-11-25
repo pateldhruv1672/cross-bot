@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 import numpy as np
 
-CONVERTER_VERSION = "crossbot-lerobot-export/1"
+CONVERTER_VERSION = "crossbot-lerobot-export/2"  # 2: press QA v1 gates (actions, frame numbering, arm in instruction, one split policy, applied lighting, contact log, trim labels)
 SCHEMA = "crossbot-episode/v1"
 DEPTH_SUFFIXES = (("depth_raw", "depth_mm"), ("depth_aligned", "aligned_mm"))
 LABEL_NAMES = ["success", "scripted_expert", "held_out", "privileged_targets", "diagnostic", "excluded_from_training",
@@ -252,21 +252,24 @@ def episode_labels(ep: Dict[str, Any], diagnostic: bool) -> Dict[str, Any]:
         "outcome": man.get("outcome"), "failure_mode": man.get("failure_mode"),
         "expert": meta.get("expert"), "scripted_expert": bool(meta.get("expert")),
         "target_source": target_source or "unknown",
-        "split": split, "held_out": None if split is None else split in HELD_OUT_SPLITS,
+        "split": split,
         "excluded_from_training": excluded, "diagnostic": bool(diagnostic),
     }
     code = lambda b: -1 if b is None else int(bool(b))
-    if ep.get("verifier") is not None:          # skill clip: success = recorded outcome AND offline verifier
+    if ep.get("verifier") is not None:          # skill item: recorded outcome and offline verifier
         v_ok = bool(ep["verifier"].get("ok"))
-        segment = ep.get("start", 0) > 0 or ep.get("end") != ep.get("source_steps")
-        lab["episode_manifest_success"] = lab["success"]
-        if segment:            # a clip of a longer recording: the clip's own verifier decides (whole-chain outcome kept apart)
+        lab["episode_manifest_success"] = lab["success"]; lab["segment_kind"] = segment_kind(ep)
+        if lab["segment_kind"] == "skill_clip":
+            # an explicitly declared sub-skill clip of a longer chain: the clip's own verifier decides
             lab["success_source"] = "segment verifier"; lab["success"] = v_ok
         else:
+            # the whole recording or a TRIM of it (e.g. stale leading renders cut): trimming never turns a failed
+            # recording into a success; both the manifest outcome and the verifier on the kept frames must pass
             lab["success_source"] = "manifest.success AND skill verifier"
             lab["success"] = None if lab["success"] is None else bool(lab["success"] and v_ok)
-    if ep.get("split") is not None:
-        lab["split"] = ep["split"]; lab["held_out"] = ep["split"] == "heldout"
+    sp = split_of_episode(ep)
+    lab["split"] = sp["split"]; lab["held_out"] = None if sp["split"] is None else sp["split"] == "heldout"
+    lab["split_policy"] = sp
     lab["full_serving_success"] = full_serving_success(meta, man)
     lab["vector"] = np.asarray([code(lab["success"]), code(lab["scripted_expert"]), code(lab["held_out"]),
                                 TARGET_SOURCE_CODE.get(lab["target_source"], -1), code(lab["diagnostic"]),
@@ -299,6 +302,105 @@ def instruction(meta) -> Optional[str]:
     return meta.get("instruction") or (meta.get("scene") or {}).get("instruction")
 
 
+def segment_kind(ep: Dict[str, Any]) -> str:
+    """whole | trim | skill_clip. Any cut is a TRIM unless the export item explicitly declares
+    ``segment_kind: skill_clip`` (a sub-skill cut from a longer chain, judged by its own verifier)."""
+    declared = ep.get("segment_kind")
+    if declared in ("trim", "skill_clip", "whole"):
+        return declared
+    if ep.get("start", 0) == 0 and ep.get("end") in (None, ep.get("source_steps")):
+        return "whole"
+    return "trim"           # undeclared cuts are conservative: the recording's own outcome still has to be success
+
+
+def split_of_episode(ep: Dict[str, Any]) -> Dict[str, Any]:
+    """One split policy (configs/datasets/splits_v1.json): multitable episodes are split by machine layout; an export
+    item's split or a recorder split that disagrees is a conflict (gate error), never silently re-labelled.
+    Single-station episodes (no layout) keep their recorded split, normalised to train|heldout."""
+    from . import skills as SK
+    meta = ep["meta"]
+    if SK.layout_of(meta):
+        sp = SK.canonical_split(meta)
+        item = SK.normalize_split(ep.get("split"))
+        if sp["conflict"] is None and item is not None and item != sp["split"]:
+            sp = dict(sp, conflict=f"export item split {ep.get('split')!r} != policy split {sp['split']!r}")
+        return sp
+    s = SK.normalize_split(ep.get("split") if ep.get("split") is not None else meta.get("split"))
+    return {"policy": "recorded (single station)", "group": None, "split": s, "recorded": meta.get("split"), "conflict": None}
+
+
+def acting_arm(ep: Dict[str, Any]) -> Optional[str]:
+    """Acting arm of a one-arm skill, from explicit metadata only (export item skill.arms, else scene.goal.arm)."""
+    arms = (ep.get("skill") or {}).get("arms")
+    if arms and len(arms) == 1 and arms[0] in ("left", "right"):
+        return arms[0]
+    g = ((ep["meta"].get("scene") or {}).get("goal") or {}).get("arm")
+    return g if g in ("left", "right") else None
+
+
+def task_text(ep: Dict[str, Any]) -> Optional[str]:
+    """Instruction used as the LeRobot task: the export item's skill instruction, else the recorded instruction; the
+    acting arm is named whenever explicit metadata gives it (one multitask model serves both arms)."""
+    from . import skills as SK
+    t = (ep.get("skill") or {}).get("instruction") or instruction(ep["meta"])
+    return SK.arm_instruction(t, acting_arm(ep)) if t else t
+
+
+def effective_lighting(meta: Dict[str, Any]) -> Dict[str, Any]:
+    """Lighting actually rendered. Multitable stages share ONE dome/key light per batch, so ``scene.lighting`` (each
+    table's own draw) was stale on every table but the drawing one; the applied values are in
+    ``multitable.lighting_applied``. Recorders from press-qa-v1 write the applied values into scene.lighting and keep
+    the per-table draw as scene.lighting_sampled."""
+    sc = meta.get("scene") or {}; mt = meta.get("multitable") if isinstance(meta.get("multitable"), dict) else None
+    if mt is not None:
+        ap = mt.get("lighting_applied")
+        if ap is None:
+            return {"lighting": None, "source": "missing", "scene_field_stale": None}
+        return {"lighting": ap, "source": "multitable.lighting_applied", "scene_field_stale": sc.get("lighting") != ap}
+    return {"lighting": sc.get("lighting"), "source": "scene.lighting", "scene_field_stale": False}
+
+
+def action_problems(ep: Dict[str, Any]) -> List[str]:
+    """Missing or invalid commanded actions/states on any kept step: non-finite values (missing arm actions export as
+    NaN), gripper commands outside 0..1."""
+    prof = profile_for(ep["meta"]); bad = []
+    for k, row in enumerate(ep["rows"]):
+        try:
+            v = prof.values(row)
+        except (KeyError, TypeError, ValueError) as e:
+            bad.append(f"step {ep.get('start', 0) + k}: unreadable action/state ({type(e).__name__}: {e})"); continue
+        if not np.isfinite(v["action"]).all():
+            bad.append(f"step {ep.get('start', 0) + k}: action missing or non-finite"); continue
+        if not np.isfinite(v["observation.state"]).all():
+            bad.append(f"step {ep.get('start', 0) + k}: state non-finite"); continue
+        if ep["meta"].get("robot") == "xarm7_bimanual":
+            g = v["action"][[7, 15]]
+            if (g < -1e-6).any() or (g > 1 + 1e-6).any():
+                bad.append(f"step {ep.get('start', 0) + k}: gripper action outside 0..1 ({g.tolist()})")
+    return bad
+
+
+def numbering_problems(ep: Dict[str, Any]) -> List[str]:
+    """Kept row k must be source step start+k: steps.jsonl ``i`` and frames/NNNNNN.npz agree and are contiguous."""
+    s = ep.get("start", 0); out = []
+    for k, row in enumerate(ep["rows"]):
+        if row.get("i") != s + k:
+            out.append(f"row {k}: step index {row.get('i')} != {s + k}"); break
+    for k, f in enumerate(ep["frames"]):
+        if Path(f).stem != f"{s + k:06d}":
+            out.append(f"frame file {Path(f).name} at position {k} != {s + k:06d}.npz"); break
+    return out
+
+
+def contact_summary(ep: Dict[str, Any]) -> Dict[str, Any]:
+    from crossbot.datagen import contact_log as CLG
+    return CLG.summarize(ep["rows"])
+
+
+CONTACT_REQUIRED_TASKS = {"press_button"}
+ONE_ARM_SKILLS = {"press_button"}
+
+
 def gate_episode(ep: Dict[str, Any], validate=None) -> Dict[str, Any]:
     """Dataset-content gate: structural validity (validate_episode), regular simulator clock at record_hz,
     complete labels and a natural-language instruction. Diagnostic exports report the result but do not require it."""
@@ -320,8 +422,28 @@ def gate_episode(ep: Dict[str, Any], validate=None) -> Dict[str, Any]:
         dt = np.diff(t); gaps = [int(i) + 1 for i in np.nonzero(np.abs(dt - 1.0 / hz) > 1e-3)[0]]
         if gaps:
             errors.append(f"{len(gaps)} step(s) off the {hz} Hz simulator clock (first at step {gaps[0]})")
-    if not instruction(meta):
+    text = task_text(ep)
+    if not text:
         errors.append("no natural-language instruction in meta")
+    arm = acting_arm(ep)
+    if meta.get("robot") == "xarm7_bimanual" and arm is None and (meta.get("task") in ONE_ARM_SKILLS or (ep.get("skill") or {}).get("name") in ONE_ARM_SKILLS):
+        errors.append("one-arm skill without an explicit acting arm (scene.goal.arm / export item skill.arms)")
+    if meta.get("robot") == "xarm7_bimanual" and arm is not None:
+        from . import skills as SK
+        named = SK.instruction_arm(text)
+        if named != arm:
+            errors.append(f"instruction {text!r} does not name the acting arm ({arm})")
+    errors += [f"actions: {m}" for m in action_problems(ep)[:5]]
+    errors += [f"frame numbering: {m}" for m in numbering_problems(ep)]
+    li = effective_lighting(meta)
+    if li["source"] == "missing":
+        errors.append("multitable episode without multitable.lighting_applied: rendered lighting unknown")
+    if meta.get("task") in CONTACT_REQUIRED_TASKS or (ep.get("skill") or {}).get("name") in CONTACT_REQUIRED_TASKS:
+        cs = contact_summary(ep)
+        if not cs["complete"]:
+            errors.append(f"contact log missing: {cs['logged_steps']}/{cs['steps']} steps carry a {cs['version']} record")
+        elif cs["unexpected_steps"]:
+            errors.append(f"unexpected robot contact on {cs['unexpected_steps']} step(s), first at kept step {cs['first_unexpected_step']}: {cs['pair_kinds']}")
     lab = episode_labels(ep, diagnostic=False)
     if lab["success"] is None:
         errors.append("manifest has no success label")
@@ -329,6 +451,8 @@ def gate_episode(ep: Dict[str, Any], validate=None) -> Dict[str, Any]:
         errors.append("target_source not recorded (perception|privileged)")
     if lab["split"] is None:
         errors.append("split not recorded")
+    if lab["split_policy"].get("conflict"):
+        errors.append(f"split conflict: {lab['split_policy']['conflict']}")
     if lab["excluded_from_training"]:
         errors.append("episode is marked excluded_from_training")
     man = ep["manifest"]
@@ -408,6 +532,7 @@ def build_features(ep: Dict[str, Any], variant: str) -> Dict[str, Dict[str, Any]
     adim = feats["action"]["shape"][0]
     feats["aux.action_mask"] = {"dtype": "float32", "shape": (adim,), "names": feats["action"]["names"]}
     feats["source.frame_index"] = {"dtype": "int64", "shape": (1,), "names": None}
+    feats["aux.contact_unexpected"] = {"dtype": "int64", "shape": (1,), "names": None}     # -1 = not logged on this step
     return feats
 
 
@@ -458,7 +583,11 @@ def frame_dict(ep, prof, i: int, npz, variant: str, lab_vec: np.ndarray, t0_wall
     f["skill.arg"] = np.asarray([sk.get("arg", -1)], np.int64)
     f["aux.action_mask"] = action_mask(f["action"].shape[0], meta, sk.get("arms"))
     f["source.frame_index"] = np.asarray([ep.get("start", 0) + i], np.int64)
-    f["task"] = (ep.get("skill") or {}).get("instruction") or instruction(meta) or f"{meta.get('task', 'unknown')} ({meta.get('variant', '')})"
+    if row.get("i") != ep.get("start", 0) + i:
+        raise ValueError(f"{ep['dir'].name}: kept row {i} is source step {row.get('i')}, expected {ep.get('start', 0) + i}")
+    c = row.get("contacts")
+    f["aux.contact_unexpected"] = np.asarray([int(c.get("unexpected", 0)) if isinstance(c, dict) else -1], np.int64)
+    f["task"] = task_text(ep) or f"{meta.get('task', 'unknown')} ({meta.get('variant', '')})"
     return f
 
 
@@ -485,7 +614,7 @@ def load_item(item) -> Dict[str, Any]:
         raise ValueError(f"bad segment [{s},{e}) of {n}")
     ep["rows"], ep["frames"] = ep["rows"][s:e], ep["frames"][s:e]
     ep.update(start=s, end=e, source_steps=n, skill=item.get("skill"), verifier=item.get("verifier"),
-              split_group=item.get("split_group"), split=item.get("split"))
+              split_group=item.get("split_group"), split=item.get("split"), segment_kind=item.get("segment_kind"))
     return ep
 
 
@@ -511,7 +640,9 @@ def episode_provenance(ep, lab, gate, variant) -> Dict[str, Any]:
             "serving_required": serving_required(meta), "manifest_serving": man.get("serving"), "variant_export": variant,
             "source_episode_id": f"{meta.get('episode')}@{sha256_file(ep['dir'] / 'manifest.json')[:16]}" if (ep["dir"] / "manifest.json").exists() else meta.get("episode"),
             "segment": {"start": ep.get("start", 0), "end": ep.get("end"), "source_steps": ep.get("source_steps")},
-            "skill": ep.get("skill"), "verifier": ep.get("verifier"), "split_group": ep.get("split_group")}
+            "skill": ep.get("skill"), "verifier": ep.get("verifier"), "split_group": ep.get("split_group"),
+            "segment_kind": segment_kind(ep), "instruction_effective": task_text(ep), "acting_arm": acting_arm(ep),
+            "split_policy": lab.get("split_policy"), "lighting_effective": effective_lighting(meta), "contacts": contact_summary(ep)}
 
 
 def export(episode_dirs: Iterable, root, repo_id: str, variant: str, diagnostic: bool = True, validate=None,

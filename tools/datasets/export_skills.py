@@ -46,11 +46,14 @@ def main():
         arg = SK.BUTTONS.index(goal["button"]) if a.skill == "press_button" else -1
         start = stale_trim(ep)
         ver = SK.VERIFIERS[a.skill](ep, start, None)
-        grp = SK.split_group(ep["meta"])
-        items.append({"dir": r["path"], "start": start, "end": None, "verifier": ver, "split_group": grp,
-                      "split": SK.assign_split(grp, a.heldout_fraction),
+        if SK.layout_of(ep["meta"]):            # multitable: the single layout-grouped policy (configs/datasets/splits_v1.json)
+            pol = SK.canonical_split(ep["meta"]); grp, split = pol["group"], pol["split"]
+        else:
+            grp = SK.split_group(ep["meta"]); split = SK.assign_split(grp, a.heldout_fraction)
+        items.append({"dir": r["path"], "start": start, "end": None, "verifier": ver, "split_group": grp, "segment_kind": "trim",
+                      "split": split,
                       "skill": {"name": skill.name, "id": skill.id, "arg": arg, "arms": [goal.get("arm")],
-                                "instruction": skill.instruction.format(button=goal["button"].replace("_", " ")),
+                                "instruction": SK.arm_instruction(skill.instruction.format(button=goal["button"].replace("_", " ")), goal.get("arm")),
                                 "params": {"button": goal["button"]}}})
         plan.append({k: items[-1][k] for k in ("dir", "start", "split_group", "split")} | {"verifier_ok": ver["ok"], "blockers": r.get("blockers")})
     diagnostic = any(r.get("blockers") for r in sel) or not sel

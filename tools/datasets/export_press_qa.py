@@ -28,10 +28,11 @@ def main():
         ep = load_episode(q["dir"]); goal = ep["meta"]["scene"]["goal"]
         ver = SK.verify_press(ep, q.get("trim_start", 0))
         assert ver["ok"], q["dir"]
-        items.append({"dir": q["dir"], "start": q.get("trim_start", 0), "end": None, "verifier": ver,
-                      "split_group": q["split_group"], "split": q["split"],
+        pol = SK.canonical_split(ep["meta"])      # one policy (configs/datasets/splits_v1.json); QA split must agree
+        items.append({"dir": q["dir"], "start": q.get("trim_start", 0), "end": None, "verifier": ver, "segment_kind": "trim",
+                      "split_group": pol["group"] or q["split_group"], "split": q["split"],
                       "skill": {"name": sk.name, "id": sk.id, "arg": SK.BUTTONS.index(goal["button"]), "arms": [goal["arm"]],
-                                "instruction": sk.instruction.format(button=goal["button"].replace("_", " ")),
+                                "instruction": SK.arm_instruction(sk.instruction.format(button=goal["button"].replace("_", " ")), goal["arm"]),
                                 "params": {"button": goal["button"], "layout": q["layout"], "side": q.get("side") or q["layout"][0]}}})
     info = export(items, a.root, a.repo_id, a.variant, diagnostic=True, validate=validate_episode, repo_dir=REPO)
     json.dump({"selected": len(items), "variant": a.variant, "splits": {s: sum(i["split"] == s for i in items) for s in ("train", "heldout")},

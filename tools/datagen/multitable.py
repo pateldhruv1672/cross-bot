@@ -43,6 +43,7 @@ ap.add_argument("--async-depth-queue", type=int, default=3, help="B: max frames 
 ap.add_argument("--drop-color-depth-annotator", action="store_true", help="C: no distance_to_image_plane annotator on the colour sensors (never read)")
 ap.add_argument("--pause-finished-renders", action="store_true", help="C: barrier mode only: disable render-product updates of tables whose episode ended")
 ap.add_argument("--enhanced-determinism", action="store_true", help="A support: PhysX scene enableEnhancedDeterminism (results independent of actors added elsewhere); a physics config change, recorded in meta")
+ap.add_argument("--no-contact-log", action="store_true", help="press-qa-v1: do NOT record per-step PhysX robot contacts (episodes then fail the press content gate)")
 ap.add_argument("--instrument", action="store_true", help="D: planner call log (op, status, _s, client wall, request bytes, table), record timing, table-busy fraction")
 ap.add_argument("--probe", choices=["invariance", "render"], default="invariance", help="--stage probe: tools/datagen/multitable_probe.py")
 ap.add_argument("--probe-reset", choices=["none", "table0", "views", "prims", "writes"], default="none"); ap.add_argument("--probe-ticks", type=int, default=600)
@@ -137,6 +138,8 @@ PLAN = json.loads(Path(a.table_plan).expanduser().read_text()) if a.table_plan e
 JOBS = json.loads(Path(a.job_list).expanduser().read_text()) if a.job_list else None
 if JOBS and PLAN:
     raise SystemExit("--job-list and --table-plan are exclusive")
+if a.pack == "continuous" and not a.no_contact_log and not a.no_record:
+    raise SystemExit("press-qa-v1: the per-step contact log is wired into the barrier loop only; use --pack barrier or --no-contact-log")
 if a.pack == "continuous" and PLAN:
     raise SystemExit("--pack continuous needs several generations (--batches or --job-list), not a one-batch --table-plan")
 if a.pause_finished_renders and a.pack != "barrier":
@@ -213,6 +216,44 @@ PHYSX_GPU = {"gpuTotalAggregatePairsCapacity": 1 << 15, "gpuFoundLostAggregatePa
              "gpuMaxRigidContactCount": 1 << 21, "gpuMaxRigidPatchCount": 1 << 19}
 _psa.CreateGpuTotalAggregatePairsCapacityAttr().Set(PHYSX_GPU["gpuTotalAggregatePairsCapacity"])
 _psa.CreateGpuFoundLostAggregatePairsCapacityAttr().Set(PHYSX_GPU["gpuFoundLostAggregatePairsCapacity"])
+
+# press-qa-v1 per-step robot contact log: PhysxContactReportAPI (threshold 0) on every rigid link of both arms of every
+# table; polled after EVERY physics step, routed per table (crossbot.datagen.contact_log), written on record ticks.
+from crossbot.datagen import contact_log as CLG
+from crossbot.datasets import skills as SKD
+CONTACT_ROUTER = None; CONTACT_INFO = None
+if not a.no_contact_log and not a.no_record:
+    from pxr import Usd as _Usd, UsdPhysics as _UP
+    from omni.physx import get_physx_simulation_interface
+    from pxr import PhysicsSchemaTools as _PST
+    _n_bodies = 0
+    for c_ in ctxs:
+        for _ap in c_.arms.values():
+            for p_ in _Usd.PrimRange(stage.GetPrimAtPath(_ap)):
+                if p_.HasAPI(_UP.RigidBodyAPI):
+                    _api = PhysxSchema.PhysxContactReportAPI.Apply(p_); _api.CreateThresholdAttr().Set(0.0); _n_bodies += 1
+    if _n_bodies == 0:
+        raise SystemExit("contact log: no rigid arm links found under the arm roots")
+    CONTACT_ROUTER = CLG.ContactRouter(); _CSI = get_physx_simulation_interface()
+    ARM_ROOTS_LOCAL = {s: CLG.table_of(p)[1] for s, p in ctxs[0].arms.items()}
+    CONTACT_INFO = {"version": CLG.VERSION, "bodies_with_contact_report": _n_bodies, "threshold": 0.0, "arm_roots_local": ARM_ROOTS_LOCAL,
+                    "polled": "after every physics step; pairs summed per record interval (8 physics steps at 120 Hz / 15 Hz)",
+                    "classes": "press_target | mount | self | scene are expected; any other kind is UNEXPECTED"}
+
+    def poll_contacts():
+        headers, data = _CSI.get_contact_report()
+        for h in headers:
+            imp = 0.0
+            for k_ in range(h.contact_data_offset, h.contact_data_offset + h.num_contact_data):
+                v_ = data[k_].impulse; imp += math.sqrt(v_[0] * v_[0] + v_[1] * v_[1] + v_[2] * v_[2])
+            CONTACT_ROUTER.add(str(_PST.intToSdfPath(h.actor0)), str(_PST.intToSdfPath(h.actor1)), imp)
+        CONTACT_ROUTER.tick()
+
+    def _contact_hook(ep):
+        g = ep.sc.get("goal") or {}
+        return CLG.step_record(CONTACT_ROUTER.drain(CUR["table"]), ARM_ROOTS_LOCAL, g.get("arm"), g.get("button") if g.get("type") == "press" else None)
+    CL._CONTACT_HOOK = _contact_hook
+
 _psa.CreateGpuFoundLostPairsCapacityAttr().Set(PHYSX_GPU["gpuFoundLostPairsCapacity"])
 _psa.CreateGpuMaxRigidContactCountAttr().Set(PHYSX_GPU["gpuMaxRigidContactCount"])
 _psa.CreateGpuMaxRigidPatchCountAttr().Set(PHYSX_GPU["gpuMaxRigidPatchCount"])
@@ -457,8 +498,9 @@ def job_for(b, i):
 
 GENS = [int(PLAN["batch"])] if PLAN else list(range(a.start_batch, a.start_batch + a.batches))
 if a.require_split:            # refuse before anything is reset: benchmarks must never touch held-out seeds
+    _want = SKD.normalize_split(a.require_split)       # layout-grouped policy: table i always runs layout i
     _bad = [(b, i, config.Job(*job_for(b, i)[:2], job_for(b, i)[3], "?").name) for b in GENS for i in range(a.tables)
-            if config.split_of(job_for(b, i)[0], job_for(b, i)[1], job_for(b, i)[3], cfg["splits"]) != a.require_split]
+            if SKD.layout_split(layouts[i]["id"]) != _want]
     if _bad:
         raise SystemExit(f"--require-split {a.require_split}: {len(_bad)} jobs are not in that split, e.g. {_bad[:3]}")
 
@@ -580,7 +622,9 @@ def prepare_table(c, b):
     install(c)
     task, var, fill, idx, scale = job_for(b, c.i)
     c.scale = scale; c.size = size_context(c.scale); install(c)
-    j = config.Job(task, var, idx, config.split_of(task, var, idx, cfg["splits"])); sc = MT_sample(c, j)
+    # press-qa-v1: ONE split policy (configs/datasets/splits_v1.json): the machine layout decides train/heldout for every
+    # skill; held-out layouts also get the sampler's held-out colours/families (job split "test"), so train never sees them
+    j = config.Job(task, var, idx, "test" if SKD.layout_split(c.layout["id"]) == "heldout" else "train"); sc = MT_sample(c, j)
     if "error" in sc:
         log("sampler_error", table=c.i, job=j.name, error=sc["error"]); return None
     adjust_spout_cup(sc)
@@ -600,6 +644,12 @@ def start_episode(c, b, j, sc, fill, lighting, light_table, bdir, packing=None):
     """Episode meta + writer + Episode for table c (same meta in both --pack modes; packed mode adds `packing`)."""
     install(c)
     meta = CL.episode_meta(j, 0, sc)
+    # press-qa-v1: scene.lighting = the lighting actually rendered (one stage-wide draw per batch/epoch); the table's own
+    # sampled draw is kept as scene.lighting_sampled. Earlier recorders left the stale per-table draw in scene.lighting.
+    meta["scene"] = dict(sc, lighting=lighting, lighting_sampled=sc.get("lighting"), lighting_applied_from_table=light_table)
+    meta.update({"split": SKD.layout_split(c.layout["id"]), "split_policy": SKD.split_policy()["policy"], "split_job": j.split})
+    if CONTACT_INFO is not None:
+        meta["contact_log"] = CONTACT_INFO
     held = j.task == "cup_place"
     meta.update({
         "multitable": {"table_id": c.i, "n_tables": a.tables, "batch": b, "env_root": c.root, "table_offset_world_m": c.offset.tolist(),
@@ -612,7 +662,7 @@ def start_episode(c, b, j, sc, fill, lighting, light_table, bdir, packing=None):
         "machine_side": c.layout.get("side", "left"), "mirrored_fixture_regions": c.geo.get("mirrored"),
         "cup_size": cup_size_meta(c, sc, PLAN["tables"][c.i] if PLAN else None),
         "table_id": c.i, "table_offset_world_m": c.offset.tolist(), "setup_sha256_lf": SETUP_SHA_LF, "code": CODE,
-        "split_group": MT.split_group(j.seed, c.layout["id"]), "scene_seed": j.seed,
+        "split_group": f"layout:{c.layout['id']}", "scene_group": MT.split_group(j.seed, c.layout["id"]), "scene_seed": j.seed,
         "skill": {"task": j.task, "variant": j.variant, "name": SKILL_NAME.get(j.variant, "press_button(%s)" % j.variant) if j.task == "press_button" or j.variant in SKILL_NAME else j.variant},
         "privileged_fields": "object_pose, buttons, machine, lid pose, task-state fields are simulator ground truth: labels/verification only, never policy inputs",
     })
@@ -696,6 +746,8 @@ for b in ([] if a.pack == "continuous" else GENS):
             continue
         ep, w = start_episode(c, b, jobs[c.i], scs[c.i], fills[c.i], lighting, min(scs), bdir); eps[c.i] = ep; writers[c.i] = w
         gls[c.i] = greenlet.greenlet(lambda c=c, ep=ep: table_run(c, ep), parent=SCHED)
+    if CONTACT_ROUTER is not None:
+        CONTACT_ROUTER.buf.clear()       # nothing from the reset/previous batch leaks into the first recorded step
     home_all(eps)
     log("batch_start", batch=b, tables={i: jobs[i].name for i in eps}, fills=fills, mem=meminfo())
     alive = set(gls); tick = 0; step_ms, render_ms, round_ms = [], [], []; flushed = False; mem_min = 1e9; t_batch = time.time(); abort_tick = None
@@ -720,6 +772,8 @@ for b in ([] if a.pack == "continuous" else GENS):
         if set(vals.values()) != {"step"}:
             raise RuntimeError(f"scheduler desync at tick {tick}: {vals}")
         t0 = time.perf_counter(); SimulationManager.step(steps=1); step_ms.append((time.perf_counter() - t0) * 1e3); tick += 1
+        if CONTACT_ROUTER is not None:
+            poll_contacts()
         busy.tick(len(vals))
         if tick % CL.SUB == 0 and any(eps[i].w is not None for i in vals):
             t0 = time.perf_counter(); RenderingManager.render(); render_ms.append((time.perf_counter() - t0) * 1e3)

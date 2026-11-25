@@ -76,11 +76,12 @@ def test_setup_hash_is_line_ending_independent():
 
 def test_segment_keeps_source_rows_and_labels(tmp_path):
     d = _press(tmp_path)
-    ep = lx.load_item({"dir": str(d), "start": 2, "end": 10, "verifier": {"ok": True}, "skill": {"id": 0, "arg": 1, "arms": ["left"]}})
+    ep = lx.load_item({"dir": str(d), "start": 2, "end": 10, "verifier": {"ok": True}, "segment_kind": "skill_clip",
+                       "skill": {"id": 0, "arg": 1, "arms": ["left"]}})
     assert len(ep["rows"]) == 8 and ep["rows"][0]["i"] == 2 and ep["source_steps"] == N
     lab = lx.episode_labels(ep, diagnostic=True)
     assert lab["success"] is True and lab["success_source"] == "segment verifier"
-    ep2 = lx.load_item({"dir": str(d), "start": 2, "end": 10, "verifier": {"ok": False}})
+    ep2 = lx.load_item({"dir": str(d), "start": 2, "end": 10, "verifier": {"ok": False}, "segment_kind": "skill_clip"})
     assert lx.episode_labels(ep2, diagnostic=True)["success"] is False
     prof = lx.profile_for(ep["meta"])
     with np.load(ep["frames"][0]) as z:
@@ -104,7 +105,7 @@ def test_skill_export_round_trip(tmp_path):
     ds = LeRobotDataset("test/skills", root=tmp_path / "ds", video_backend="pyav")
     assert ds.num_episodes == 2 and len(ds) == 2 * (N - 1)
     it = ds[0]
-    assert it["task"] == "press the one_cup button" and int(it["source.frame_index"]) == 1 and int(it["skill.arg"]) == 1
+    assert it["task"] == "press the one_cup button with the left arm" and int(it["source.frame_index"]) == 1 and int(it["skill.arg"]) == 1
     prov = [json.loads(l) for l in (tmp_path / "ds" / "meta" / "crossbot_episodes.jsonl").read_text().splitlines()]
     assert prov[0]["segment"] == {"start": 1, "end": N, "source_steps": N} and prov[0]["source_episode_id"].startswith("p0@")
 

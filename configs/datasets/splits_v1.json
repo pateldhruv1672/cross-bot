@@ -1,0 +1,21 @@
+{
+ "policy": "layout-grouped-v1",
+ "description": "One split policy for every multitable skill episode: a machine LAYOUT is either train or heldout, for all skills, seeds and arms. Recorder and exporter both read this file; a recorded split that disagrees is an error, never silently re-labelled.",
+ "labels": [
+  "train",
+  "heldout"
+ ],
+ "heldout_layouts": [
+  "L5",
+  "R1"
+ ],
+ "heldout_provenance": "Same two layouts the 2026-11-12 press QA held out (salted hash crossbot-press-mt-v1, one layout per side); frozen here so new recordings cannot shift the split.",
+ "new_layouts": "train unless added to heldout_layouts before recording",
+ "legacy_aliases": {
+  "val": "heldout",
+  "test": "heldout",
+  "held_out": "heldout",
+  "eval": "heldout"
+ },
+ "legacy_rule": "Episodes recorded before this policy carry a per-job hash split (80/10/10) that also drove held-out colours. If that legacy split is held-out but the layout is train, the episode is excluded (split_conflict): it may carry held-out-only colours and must not enter train."
+}

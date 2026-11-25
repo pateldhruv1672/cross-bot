@@ -58,6 +58,8 @@ QX = None
 # globals before it resumes that table's expert (cooperative scheduling: exactly one expert runs at a time).
 ENV_OFFSET = np.zeros(3)          # world translation of the current table's station frame (single station: 0)
 _MT_YIELD = None                  # MULTI: hands control back to the scheduler, which steps physics once for all tables
+_CONTACT_HOOK = None              # MULTI (press-qa-v1): f(episode) -> per-step `contacts` record (crossbot.datagen.contact_log)
+ONE_ARM_TASKS = {"press_button"}  # skills whose instruction names the acting arm (goal.arm); chains/bimanual keep their text
 
 
 def _make_ctl(path):
@@ -179,6 +181,8 @@ class Episode:
             extra["fill"] = fr
         if self.lid_path:
             extra["lid"] = LIDM.lid_record(self.lid_state, T.body_pose(self.lid_path))
+        if _CONTACT_HOOK is not None:
+            extra["contacts"] = _CONTACT_HOOK(self)
         self.w.write_step(time.time(), armst, frames, Tc, act, {n: t_sim for n in frames}, t_sim=t_sim, phase=self.phase, **extra,
                           object_pose=pose, buttons={b: round(v, 5) for b, v in travel.items()}, machine=self.panel.state.snapshot())
 
@@ -1235,13 +1239,21 @@ def run_expert(ep):
 
 
 
+def _armed_instruction(j, sc):
+    """press-qa-v1: one-arm skills name the acting arm (explicit goal.arm) so one multitask policy is arm-conditioned
+    through its task text (crossbot.datasets.skills.arm_instruction)."""
+    from crossbot.datasets.skills import arm_instruction
+    return arm_instruction(sc["instruction"], (sc.get("goal") or {}).get("arm")) if j.task in ONE_ARM_TASKS else sc["instruction"]
+
+
 def episode_meta(j, att, sc):
     """Episode meta (crossbot-episode/v1) for job j / attempt att on the CURRENT table context (shared by multitable.py)."""
     meta = {"source": "sim/isaac-6/curobo-expert", "robot": "xarm7_bimanual", "record_hz": REC_HZ, "calibration_id": "sim-nominal",
             "arms": {s: {"base": geo["arm_bases"][s], "gripper": "xarm_gripper"} for s in arms},
             "cameras": {n: {"K_color": RIG_K["color"], "K_depth": RIG_K["depth"], "size": [848, 480]} for n in rigs},
             "task": j.task, "variant": j.variant, "index": j.index, "attempt": att, "split": j.split, "seed": j.seed,
-            "instruction": sc["instruction"], "scene": sc, "expert": "curobo-0.9.0 plan_grasp/plan_pose/plan_waypoints",
+            "instruction": _armed_instruction(j, sc), "instruction_base": sc["instruction"],
+            "instruction_arm": (sc.get("goal") or {}).get("arm") if j.task in ONE_ARM_TASKS else None, "scene": sc, "expert": "curobo-0.9.0 plan_grasp/plan_pose/plan_waypoints",
             "physics_hz": PHYS_HZ, "machine_pose": geo["machine"], "machine_override": geo.get("machine_override", False), "station": randomize.setup_fingerprint(), "render_lag_frames": "unmeasured (explicit render after each physics step at record time)",
             "target_source": "privileged", "collision_world_source": "authored_mesh_boxes", "expert_type": "curobo_scripted",
             "excluded_from_training": True, "purpose": "pilot (privileged scripted expert; not a deployment input)"}
