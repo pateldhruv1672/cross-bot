@@ -536,7 +536,15 @@ try:
     CL.pl.c.close()
 except Exception:
     pass
-CL.pl = TimedPlanner(a.port, a.planner_host)
+class _LazyPlanner:
+    """CROSSBOT_LAZY_PLANNER=1: connect only on the first planner call (learned-only stages never call it; a call with the
+    planner down then fails loudly at that point instead of at startup)."""
+    def __init__(self, *ar): self._ar = ar; self._p = None
+    def call(self, *ar, **kw): return self.__getattr__('call')(*ar, **kw)   # bound early by wrappers; connect on use
+    def __getattr__(self, n):
+        if self._p is None: self._p = TimedPlanner(*self._ar)
+        return getattr(self._p, n)
+CL.pl = _LazyPlanner(a.port, a.planner_host) if os.environ.get('CROSSBOT_LAZY_PLANNER') else TimedPlanner(a.port, a.planner_host)
 _plain_call = CL.pl.call
 
 

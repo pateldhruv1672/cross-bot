@@ -13,7 +13,7 @@ import numpy as np, torch
 ap = argparse.ArgumentParser()
 ap.add_argument("--ckpt", required=True); ap.add_argument("--root", required=True); ap.add_argument("--repo-id", default="dhruv1672/crossbot-serve100-rgb-train")
 ap.add_argument("--skill", type=int, default=1); ap.add_argument("--episodes", default="", help="comma list; default = split.json val of the skill")
-ap.add_argument("--stride", type=int, default=5); ap.add_argument("--max-eps", type=int, default=10); ap.add_argument("--out", required=True)
+ap.add_argument("--stride", type=int, default=5); ap.add_argument("--n-action-steps", type=int, default=0, help="override how many predicted steps are executed before re-predicting (0 = checkpoint value)"); ap.add_argument("--max-eps", type=int, default=10); ap.add_argument("--out", required=True)
 ap.add_argument("--dump-obs", default="", help="optional .npz: first episode's uint8 frames/state/actions for the server replay check")
 a = ap.parse_args()
 torch.set_num_threads(int(os.environ.get("OMP_NUM_THREADS", "4")))
@@ -28,6 +28,7 @@ split = json.load(open(os.path.join(a.root, "split.json")))
 task = split["tasks"][a.skill - 1]
 eps = [int(x) for x in a.episodes.split(",")] if a.episodes else split["per_task"][task]["val"][: a.max_eps]
 cfg = PreTrainedConfig.from_pretrained(a.ckpt); cfg.device = "cpu"
+if a.n_action_steps: cfg.n_action_steps = a.n_action_steps
 pol = get_policy_class(cfg.type).from_pretrained(a.ckpt, config=cfg); pol.to("cpu").eval()
 pre, post = make_pre_post_processors(cfg, pretrained_path=a.ckpt, preprocessor_overrides={"device_processor": {"device": "cpu"}})
 INFO = AD.read_sidecar(a.ckpt); DEC = AD.ChunkDecoder(INFO, pol)     # delta_state checkpoints: decode exactly as the server does

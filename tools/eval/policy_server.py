@@ -62,6 +62,7 @@ def load(spec):
     ck = spec["ckpt"]
     if ck not in CACHE:
         cfg = PreTrainedConfig.from_pretrained(ck); cfg.device = DEV
+        if spec.get("n_action_steps"): cfg.n_action_steps = int(spec["n_action_steps"])   # execute only the first N predicted steps, then re-predict
         pol = load_policy(ck, cfg); pol.to(DEV).eval()
         pre, post = make_pre_post_processors(cfg, pretrained_path=ck, preprocessor_overrides={"device_processor": {"device": DEV}})
         rm = {} if _has_rename(pre) else (spec.get("rename_map") or {})

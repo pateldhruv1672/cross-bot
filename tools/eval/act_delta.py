@@ -121,6 +121,15 @@ def read_sidecar(pretrained_dir):
     return json.load(open(p, encoding="utf-8"))
 
 
+def _queue(policy):
+    # The policy's pending-action queue: ACT keeps policy._action_queue, SmolVLA/pi0 keep policy._queues['action'].
+    q = getattr(policy, "_action_queue", None)
+    if q is None:
+        qs = getattr(policy, "_queues", None)
+        q = qs.get("action") if isinstance(qs, dict) else None
+    return q
+
+
 class ChunkDecoder:
     """Adds the chunk-start state back for delta_state checkpoints served through policy.select_action().
     Call before(policy, state) right before select_action and after(action) on the unnormalized output."""
@@ -130,14 +139,14 @@ class ChunkDecoder:
         self.didx = list(info.get("delta_state_index", DELTA_STATE_INDEX)); self.anchor = None
         if self.delta:
             cfg = getattr(policy, "config", None)
-            if not hasattr(policy, "_action_queue") or getattr(cfg, "temporal_ensemble_coeff", None) is not None:
-                raise RuntimeError("delta_state decoding needs ACT action chunking (n_action_steps queue, no temporal ensembling)")
+            if _queue(policy) is None or getattr(cfg, "temporal_ensemble_coeff", None) is not None:
+                raise RuntimeError("delta_state decoding needs an action-chunk queue (ACT _action_queue or SmolVLA/pi0 _queues['action']), no temporal ensembling")
 
     def reset(self):
         self.anchor = None
 
     def before(self, policy, state):
-        if self.delta and len(policy._action_queue) == 0:      # select_action will predict a new chunk from this state
+        if self.delta and len(_queue(policy)) == 0:      # select_action will predict a new chunk from this state
             self.anchor = np.asarray(state, dtype=np.float64).copy()
 
     def after(self, action):

@@ -95,7 +95,16 @@ if not MULTI:
 else:
     S = geo = T = arms = rigs = rig_nominal = None
 tl = omni.timeline.get_timeline_interface()
-pl = Planner(a.port, a.planner_host)
+class _LazyPlanner:
+    """CROSSBOT_LAZY_PLANNER=1 (planner host unreachable; learned-only stages): connect on the first real planner call;
+    attach_slots() answers the configured slot count (CROSSBOT_PLANNER_SLOTS, default 32 = curobo_service config since round 6)."""
+    def __init__(self, *ar): self._ar = ar; self._p = None
+    def call(self, *ar, **kw): return self.__getattr__('call')(*ar, **kw)   # bound early by wrappers; connect on use
+    def attach_slots(self): return int(os.environ.get('CROSSBOT_PLANNER_SLOTS', '32'))
+    def __getattr__(self, n):
+        if self._p is None: self._p = Planner(*self._ar)
+        return getattr(self._p, n)
+pl = _LazyPlanner(a.port, a.planner_host) if os.environ.get('CROSSBOT_LAZY_PLANNER') else Planner(a.port, a.planner_host)
 from crossbot.datagen.objects import asset_config as _asset_config
 ACFG = _asset_config("D00864")
 HELD_SLOTS = int(pl.attach_slots())                      # live planner capacity (configs: 32 since round 6)
