@@ -1,0 +1,9 @@
+{
+  "description": "Select public datasets in SimReady Central; pin immutable revision and verify the asset license before downloading.",
+  "catalog": "https://huggingface.co/spaces/nvidia/simready-central",
+  "props": [
+    {"name": "optional_simready_prop", "repo_id": "REPLACE_WITH_DATASET_OWNER/REPOSITORY",
+     "revision": "REPLACE_WITH_COMMIT_SHA", "path": "REPLACE_WITH_USD_FILE_PATH",
+     "license": "VERIFY_WITH_DATASET_CARD", "world_position": [1.7, 0.0, 0.0]}
+  ]
+}

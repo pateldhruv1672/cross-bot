@@ -1,0 +1,20 @@
+{
+  "g1_head_left": {
+    "parent_prim": "REPLACE_WITH_VALID_G1_HEAD_LINK_PRIM_PATH",
+    "translation": [0.0, 0.0, 0.0],
+    "resolution": [640, 480],
+    "frequency": 30
+  },
+  "xarm_left_wrist": {
+    "parent_prim": "REPLACE_WITH_VALID_LEFT_WRIST_LINK_PRIM_PATH",
+    "translation": [0.0, 0.0, 0.0],
+    "resolution": [640, 480],
+    "frequency": 30
+  },
+  "xarm_right_wrist": {
+    "parent_prim": "REPLACE_WITH_VALID_RIGHT_WRIST_LINK_PRIM_PATH",
+    "translation": [0.0, 0.0, 0.0],
+    "resolution": [640, 480],
+    "frequency": 30
+  }
+}

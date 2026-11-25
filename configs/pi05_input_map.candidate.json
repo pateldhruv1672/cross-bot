@@ -1,0 +1,19 @@
+{
+  "approved": false,
+  "_verification_notes": {
+    "camera_key_map": "CONFIRMED by user: one bird's-eye/overhead camera (base_0_rgb) + one dedicated wrist camera per xArm (left_wrist_0_rgb, right_wrist_0_rgb). Mapped to this scene's existing verified cameras (configs/camera_mounts.validated.json).",
+    "state_joint_names": "CONFIRMED from zwonzis/xarm7_dataset_colored meta/info.json: observation.state is real 8D (joint_1..joint_7, gripper), not the model's internal 32D padding. Order is positional, matched to this scene's verified xarm_left joint names.",
+    "action_representation": "CONFIRMED from checkpoint train_config.json: policy.use_relative_actions=false -> absolute, not delta. Units assumed radians for the arm (dataset min/max values are consistent with xArm7 joint radian ranges); NOT independently confirmed against xArm SDK docs.",
+    "action_joint_names": "CONFIRMED positional order from checkpoint's action_feature_names (joint_1..joint_7 then gripper, gripper handled separately below).",
+    "gripper_scale_offset": "UNVERIFIED INFERENCE, not a documented fact: dataset gripper action stats show raw range ~0 to ~850, matching the real UFactory xArm SDK gripper-position convention (0=closed, 850=open) documented in the official xArm Python SDK. This scene's drive_joint (per xarm-teleop prior art) opens near 0.84 rad and closes near 0.001 rad -- i.e. roughly 1/1000th scale, same direction (0=closed on both sides). scale=0.001, offset=0.0 is my best derived hypothesis from cross-referencing these two sources, NOT a verified calibration. Do not approve this without confirming it, e.g. by commanding a few known gripper values in sim and visually checking open/close behavior matches."
+  },
+  "camera_key_map": {
+    "observation.images.base_0_rgb": "overhead",
+    "observation.images.left_wrist_0_rgb": "xarm_left_wrist",
+    "observation.images.right_wrist_0_rgb": "xarm_right_wrist"
+  },
+  "state_joint_names": ["joint1", "joint2", "joint3", "joint4", "joint5", "joint6", "joint7", "drive_joint"],
+  "action_representation": "absolute_joint_rad",
+  "action_joint_names": ["joint1", "joint2", "joint3", "joint4", "joint5", "joint6", "joint7"],
+  "gripper": {"approved": false, "joint_name": "drive_joint", "scale": 0.001, "offset": 0.0}
+}

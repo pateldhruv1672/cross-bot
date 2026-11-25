@@ -1,0 +1,6 @@
+{
+  "xarm_left": {"allowed_joint_names": ["joint1", "joint2", "joint3", "joint4", "joint5", "joint6", "joint7", "drive_joint"], "max_delta_rad": 0.06},
+  "xarm_right": {"allowed_joint_names": ["joint1", "joint2", "joint3", "joint4", "joint5", "joint6", "joint7", "drive_joint"], "max_delta_rad": 0.06},
+  "g1_revo2": {"allowed_joint_names": [], "max_delta_rad": 0.04},
+  "go2": {"allowed_joint_names": [], "max_delta_rad": 0.03}
+}

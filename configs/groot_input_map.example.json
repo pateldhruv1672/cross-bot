@@ -1,0 +1,9 @@
+{
+  "approved": false,
+  "camera_key_map": {"observation.images.head_stereo_left": "REPLACE_WITH_HEAD_CAMERA"},
+  "arm_state_joint_names": [],
+  "hand_state_joint_names": [],
+  "arm_representation": "relative_joint_rad",
+  "arm_action_joint_names": [],
+  "hand_action_calibration": []
+}

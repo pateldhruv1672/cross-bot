@@ -1,0 +1,20 @@
+{
+  "g1_head_left": {
+    "parent_prim": "/World/g1_revo2/torso_link/head_link",
+    "translation": [0.0, 0.0, 0.0],
+    "resolution": [640, 480],
+    "frequency": 30
+  },
+  "g1_left_hand": {
+    "parent_prim": "/World/g1_revo2/left_wrist_yaw_link/left_hand_palm_link",
+    "translation": [0.0, 0.0, 0.05],
+    "resolution": [640, 480],
+    "frequency": 30
+  },
+  "g1_right_hand": {
+    "parent_prim": "/World/g1_revo2/right_wrist_yaw_link/right_hand_palm_link",
+    "translation": [0.0, 0.0, 0.05],
+    "resolution": [640, 480],
+    "frequency": 30
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "approved": false,
+  "model": "unitreerobotics/UnifoLM-VLA-Base",
+  "upstream_server": "http://127.0.0.1:8777/act",
+  "camera_key_map": {
+    "full_image": "REPLACE_WITH_ACTUAL_G1_CAMERA_KEY"
+  },
+  "state_joint_names": [],
+  "action_joint_names": [],
+  "action_representation": "NOT_YET_VALIDATED",
+  "joint_limits_rad": {},
+  "action_calibration": [],
+  "revo2_retargeting_approved": false,
+  "task_name": "",
+  "timeout_s": 120,
+  "notes": "The upstream model may use hands other than Revo2 and action conventions that are not joint radians. Determine actual checkpoint action layout and normalization, then build a validated retargeter before approval."
+}

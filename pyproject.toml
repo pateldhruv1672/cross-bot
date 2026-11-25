@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cognitive-portability-isaacsim"
+version = "0.1.0"
+description = "Cognitive portability evaluation and memory system for heterogeneous robot embodiments"
+requires-python = ">=3.10"
+dependencies = ["langgraph>=1.0,<2"]
+
+[project.optional-dependencies]
+graph-sqlite = ["langgraph-checkpoint-sqlite>=3.0,<4"]
+assets = ["huggingface_hub>=0.28"]
+workers = ["numpy>=1.24", "pillow>=10", "json-numpy>=2.0"]
+test = ["pytest>=8"]
+
+[project.scripts]
+cogport = "cogport.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["cogport*"]

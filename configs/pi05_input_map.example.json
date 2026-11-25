@@ -1,0 +1,12 @@
+{
+  "approved": false,
+  "camera_key_map": {
+    "observation.images.base_0_rgb": "REPLACE_WITH_SIM_BASE_CAMERA",
+    "observation.images.left_wrist_0_rgb": "REPLACE_WITH_SIM_LEFT_WRIST_CAMERA",
+    "observation.images.right_wrist_0_rgb": "REPLACE_WITH_SIM_RIGHT_WRIST_CAMERA"
+  },
+  "state_joint_names": [],
+  "action_representation": "VERIFY_ABSOLUTE_OR_DELTA",
+  "action_joint_names": [],
+  "gripper": {"approved": false, "joint_name": "REPLACE", "scale": 1.0, "offset": 0.0}
+}
