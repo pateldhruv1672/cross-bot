@@ -17,12 +17,17 @@ def main():
     ap.add_argument("--force", default="", help="stage=component, comma list (e.g. S1=act.s1)")
     ap.add_argument("--stop-after", default="", help="stage-isolated: end the episode after this stage (e.g. S1)")
     ap.add_argument("--policy-ports-per-table", action="store_true", help="real table n uses policy server port policy_port + n")
+    ap.add_argument("--group", default="", help="label for scenes outside the held-out manifest (e.g. train_scene_check: indices of TRAINING collection runs, never a result)")
     ap.add_argument("--policy-port", type=int, default=0); ap.add_argument("--authkey-file", default="~/Dhruv/sim-eval/policy_server.key")
     a = ap.parse_args(); man = json.loads((ROOT / "docs/eval/northstar/heldout_manifest.json").read_text())
     scenes = [int(s) for s in a.scenes.split(",")]
     if a.mode == "C5" and len(scenes) != 1:
         raise SystemExit("C5 runs one scene per launch (imagination tables copy it)")
-    grp = {s: next(g for g, rows in man["groups"].items() if any(r["index"] == s for r in rows)) for s in scenes}
+    grp = {s: next((g for g, rows in man["groups"].items() if any(r["index"] == s for r in rows)), a.group or None) for s in scenes}
+    if None in grp.values():
+        raise SystemExit(f"scene not in the manifest and no --group given: {grp}")
+    if a.group and any(g != a.group for g in grp.values()):
+        raise SystemExit(f"--group given but some scenes are manifest scenes: {grp}")
     tables = []
     for s in scenes:
         row = {"layout": "L0", "task": "cup_place", "variant": "make_coffee", "index": s, "fill": None, "scale": 1.0, "fix": FIX}
