@@ -13,7 +13,8 @@ Checkpoints trained with the delta-state action target (sidecar crossbot_action_
 are decoded here: the server adds the state at the chunk start back to the unnormalized prediction. Absolute checkpoints
 (no sidecar) are served unchanged.
 Inputs use the DATASET keys (observation.images.left_wrist/right_wrist/bird_eye, observation.state); the server applies the
-training rename map (camera1/2/3, base_0_rgb, ...) unless the saved preprocessor already does."""
+training rename map (camera1/2/3, base_0_rgb, ...) unless the saved preprocessor already does.
+Optional spec key "dump_obs": path prefix; the first observation after each start is saved to <prefix>_s<k>.npz."""
 import argparse, json, os, time
 import numpy as np, torch
 from multiprocessing.connection import Listener
@@ -89,11 +90,14 @@ with Listener(("127.0.0.1", a.port), authkey=KEY) as L:
                     conn.send({"ok": True, "name": C.get("name"), "skills": sorted(C.get("skills", {"all": 1}))})
                 elif op == "start":
                     pol, pre, post, rm, dec = load(spec_for(m["skill"])); pol.reset(); dec.reset(); pre.reset() if hasattr(pre, "reset") else None
-                    cur.update(k=m["skill"], task=m["task"]); conn.send({"ok": True})
+                    cur.update(k=m["skill"], task=m["task"], dumped=False); conn.send({"ok": True})
                 elif op == "act":
                     t0 = time.perf_counter(); pol, pre, post, rm, dec = load(spec_for(cur["k"]))
                     obs = {rm.get(k, k): np.frombuffer(b, np.uint8).reshape(sh).copy() for k, (b, sh) in m["images"].items()}
                     obs["observation.state"] = np.asarray(m["state"], np.float32)
+                    dump = spec_for(cur["k"]).get("dump_obs")          # debugging: save the first observation of each skill
+                    if dump and not cur.get("dumped"):
+                        np.savez_compressed(f"{dump}_s{cur['k']}.npz", **{k.replace(".", "__"): v for k, v in obs.items()}); cur["dumped"] = True
                     x = prepare_observation_for_inference(obs, torch.device(DEV), task=cur["task"], robot_type="xarm7_bimanual")
                     dec.before(pol, m["state"])                 # delta checkpoints: remember s[t] when a new chunk is predicted
                     with torch.inference_mode():
