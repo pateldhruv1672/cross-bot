@@ -1,0 +1,27 @@
+{
+ "doc": "Held-out runs for validation LOSS only (not in split_train60); 4 runs x 4 skills; sha1(crossbot-val60:<index>)",
+ "val_runs": [
+  164,
+  346,
+  690,
+  773
+ ],
+ "val_episodes": [
+  88,
+  89,
+  90,
+  91,
+  176,
+  177,
+  178,
+  179,
+  348,
+  349,
+  350,
+  351,
+  392,
+  393,
+  394,
+  395
+ ]
+}
