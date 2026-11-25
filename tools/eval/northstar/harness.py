@@ -374,6 +374,7 @@ def _policy_stage(stage, ep, a_arm, b_arm, srv):
     if not hasattr(ep, "_ns_tap"):
         ep._ns_tap = PC._Tap(ep)
     tap = ep._ns_tap; k = _SKILL_K[stage]; name, task, cap = PC.SKILLS[k - 1]
+    cap = int(round(cap * float(os.environ.get("CROSSBOT_CAP_SCALE", "1"))))   # longer step limit for re-checks; 1 = standard protocol
     key = open(os.path.expanduser(srv["authkey_file"]), "rb").read().strip()
     conn = Client(("127.0.0.1", int(srv["port"])), authkey=key); conn.send({"op": "hello"}); hello = conn.recv()
     prev = np.concatenate([ep.tgt["left"][0], [gripper_norm_from_sim(float(ep.tgt["left"][1]))], ep.tgt["right"][0], [gripper_norm_from_sim(float(ep.tgt["right"][1]))]]).astype(float)
