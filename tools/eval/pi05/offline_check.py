@@ -32,7 +32,7 @@ for sk, eps in PER.items():
     for i in range(min(len(ds), 100)):
         it = ds[i]
         x = {k: it[k].unsqueeze(0) for k in it if k.startswith("observation.images.")}
-        st = it["observation.state"].numpy(); x["observation.state"] = it["observation.state"].unsqueeze(0); x["task"] = [tasks[sk]]
+        st = it["observation.state"].numpy(); x["observation.state"] = torch.as_tensor(DEC.model_state(st, tasks[sk]), dtype=torch.float32).unsqueeze(0); x["task"] = [tasks[sk]]
         t1 = time.time()
         with torch.inference_mode():
             DEC.before(pol, st); a = DEC.after(post(pol.select_action(pre(x))).squeeze(0).float().cpu().numpy())

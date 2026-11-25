@@ -6,6 +6,9 @@
      training episodes only by make_delta_stats.py); state statistics unchanged;
   3. every saved checkpoint gets crossbot_action_space.json in its pretrained_model directory, which inference uses to
      add the chunk-start state back.
+Optional data fix (2026-11-25, act_delta.py): --crossbot.fix_stats=<make_fix_stats.py json> canonicalises the arm-joint
+state (and replaces state statistics); --crossbot.state_noise=<rad> perturbs the training state; --crossbot.tail_frames=T
+--crossbot.tail_repeat=R oversample the end of every training episode; idle-arm state masking is on unless --crossbot.idle_mask=0. Held-out validation uses canonical state, no noise.
 Usage: python train_act_delta.py --crossbot.delta_stats=<json> <usual lerobot-train arguments>"""
 import json, os, sys
 
@@ -28,6 +31,13 @@ def main():
             "stats_file": os.path.basename(opt["delta_stats"]), "stats_episodes": stats_js["episodes"],
             "stats_sha256": stats_js.get("sha256_of_inputs"), "convention": "tools/wam/action_space.py delta_state (crossbot/wam)",
             "decode": "absolute = unnormalized prediction + state at the chunk start on delta dims"}
+    fix = json.load(open(opt["fix_stats"], encoding="utf-8")) if opt.get("fix_stats") else None
+    noise = float(opt.get("state_noise", 0)); tail_t, tail_r = int(opt.get("tail_frames", 0)), int(opt.get("tail_repeat", 0))
+    if fix:
+        idle = fix.get("idle_mask") if opt.get("idle_mask", "1") == "1" else None
+        info["state_canon"] = {"centers": fix["centers"], "idle_mask": idle, "stats_file": os.path.basename(opt["fix_stats"]), "split_sha256": fix.get("split_sha256"),
+                               "rule": "model state = c + wrap(q - c) on arm joints; decode anchor = raw state"}
+        info["train_fix"] = {"state_noise_rad": noise, "tail_frames": tail_t, "tail_repeat": tail_r}
     import lerobot.scripts.lerobot_train as LT
     from lerobot.utils.constants import PRETRAINED_MODEL_DIR
     orig_make, orig_save = LT.make_train_eval_datasets, LT.save_checkpoint
@@ -49,6 +59,11 @@ def main():
         AD.make_delta(ds, delta_stats)
         if ev is not None:
             AD.make_delta(ev, delta_stats)
+        if fix:
+            AD.make_fix(ds, fix["centers"], fix["state_stats"], noise, idle)
+            if ev is not None:
+                AD.make_fix(ev, fix["centers"], fix["state_stats"], 0.0, idle)
+            print(json.dumps({"crossbot_fix": "state canonicalised", "state_noise": noise, "tail": [tail_t, tail_r]}), flush=True)
         print(json.dumps({"crossbot_delta": "dataset wrapped", "class": type(ds).__name__,
                           "action_mean": [round(float(v), 4) for v in ds.meta.stats["action"]["mean"]]}), flush=True)
         return ds, ev
@@ -59,6 +74,8 @@ def main():
         return out
 
     LT.make_train_eval_datasets, LT.save_checkpoint = make, save
+    if tail_t > 0 and tail_r > 0:
+        LT.EpisodeAwareSampler = AD.tail_sampler_class(LT.EpisodeAwareSampler, tail_t, tail_r)
     sys.argv = [sys.argv[0]] + args
     LT.main()
 

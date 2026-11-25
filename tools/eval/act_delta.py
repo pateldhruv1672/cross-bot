@@ -107,6 +107,114 @@ def make_delta(dataset, delta_stats):
     return dataset
 
 
+# ------------------------------------------------------------------------------------------------ data fix (2026-11-25)
+# The planner records the same physical arm pose with joints a full turn (2*pi) apart, so the policy sees joint values at
+# test time that it never saw with that image. Fix without new demonstrations:
+#   * state canonicalisation: every arm joint is mapped into one 2*pi window whose cut lies in the largest gap of the
+#     training values (c + wrap(q - c)); the action target stays the raw motion a - s (branch independent) and inference
+#     adds it to the RAW simulator state, so the commanded joint path is unchanged;
+#   * state noise: training perturbs the observed state and computes the target relative to the perturbed state, so the
+#     policy learns to move back toward the demonstration (DART-like, state only);
+#   * end-of-episode oversampling: the last T frames of every training episode are drawn R extra times per epoch, so
+#     "hold still at the end of the skill" is learned (the harness ends a skill only after the arm stops).
+TWO_PI = 2.0 * np.pi
+
+
+def canon_state(state, centers):
+    """Copy of state with state[..., d] mapped into [c - pi, c + pi) for every (d, c) in centers (torch or numpy)."""
+    if hasattr(state, "clone"):
+        out = state.clone()
+        for d, c in centers.items():
+            v = out[..., int(d)] - c
+            out[..., int(d)] = c + v - TWO_PI * ((v + np.pi) / TWO_PI).floor()
+        return out
+    out = np.array(state, dtype=np.float64, copy=True)
+    for d, c in centers.items():
+        v = out[..., int(d)] - c
+        out[..., int(d)] = c + v - TWO_PI * np.floor((v + np.pi) / TWO_PI)
+    return out
+
+
+def gap_centers(S, dims=ARM_DIMS):
+    """Per joint: the window centre opposite the middle of the largest empty arc of the training values.
+    Returns ({dim: centre}, {dim: largest gap in rad})."""
+    cen, gap = {}, {}
+    for d in dims:
+        a = np.sort(np.mod(np.asarray(S)[:, d], TWO_PI)); g = np.diff(np.concatenate([a, a[:1] + TWO_PI])); i = int(np.argmax(g))
+        cut = a[i] + g[i] / 2.0
+        cen[int(d)] = float(np.mod(cut + np.pi + np.pi, TWO_PI) - np.pi); gap[int(d)] = float(g[i])
+    return cen, gap
+
+
+class FixLeRobotDataset(DeltaLeRobotDataset):
+    """Delta target + canonical state + optional state noise (settings in self._crossbot_fix)."""
+
+    def _fix(self, item):
+        F = self._crossbot_fix; s = item["observation.state"]
+        if F.get("state_noise"):
+            import torch
+            n = torch.zeros_like(s); n[..., ARM_DIMS] = torch.randn_like(n[..., ARM_DIMS]) * float(F["state_noise"]); s = s + n
+        item["action"] = encode(item["action"], s)
+        item["observation.state"] = idle_mask(canon_state(s, F["centers"]), F.get("idle"), item.get("task"))
+        return item
+
+    def __getitem__(self, idx):
+        out = _LRD.__getitem__(self, idx)
+        return [self._fix(i) for i in out] if isinstance(out, list) else self._fix(out)
+
+    def __getitems__(self, indices):
+        return [self._fix(i) for i in _LRD.__getitems__(self, indices)]
+
+
+def idle_mask(state, idle, task):
+    """Replace the idle arm's state (arm not used by this skill) with a constant, so the policy conditions only on the acting
+    arm: idle = {task string: {"dims": [...], "value": [...]}}. Unknown task or no idle map: unchanged."""
+    if not idle or task not in idle:
+        return state
+    m = idle[task]; out = state.clone() if hasattr(state, "clone") else np.array(state, dtype=np.float64, copy=True)
+    for d, v in zip(m["dims"], m["value"]):
+        out[..., int(d)] = v
+    return out
+
+
+def make_fix(dataset, centers, state_stats=None, state_noise=0.0, idle=None):
+    """Turn a delta dataset (make_delta) into the fixed variant in place; replaces the state statistics with those of the
+    canonical states (centers keys may be str from JSON)."""
+    dataset.__class__ = FixLeRobotDataset
+    dataset._crossbot_fix = {"centers": {int(k): float(v) for k, v in centers.items()}, "state_noise": float(state_noise), "idle": idle}
+    if state_stats is not None:
+        ref = dataset.meta.stats["observation.state"]["mean"]
+        conv = (lambda v: __import__("torch").as_tensor(v)) if hasattr(ref, "dim") else (lambda v: np.asarray(v))
+        dataset.meta.stats["observation.state"] = {k: conv(v) for k, v in state_stats.items()}
+    return dataset
+
+
+def tail_sampler_class(base, tail_frames, tail_repeat):
+    """Subclass of LeRobot's EpisodeAwareSampler that appends the last `tail_frames` frames of every used episode
+    `tail_repeat` extra times (training sampler only: shuffle=True)."""
+
+    class TailSampler(base):
+        def __init__(self, dataset_from_indices, dataset_to_indices, episode_indices_to_use=None, drop_n_first_frames=0,
+                     drop_n_last_frames=0, shuffle=False, seed=0, absolute_to_relative_idx=None):
+            super().__init__(dataset_from_indices, dataset_to_indices, episode_indices_to_use, drop_n_first_frames,
+                             drop_n_last_frames, shuffle, seed, absolute_to_relative_idx)
+            self._tail = np.zeros(0, dtype=np.int64); self._base_n = self._num_frames
+            if shuffle and tail_frames > 0 and tail_repeat > 0:
+                fr = np.asarray(dataset_from_indices, dtype=np.int64); to = np.asarray(dataset_to_indices, dtype=np.int64) - drop_n_last_frames
+                use = range(len(fr)) if episode_indices_to_use is None else [int(e) for e in episode_indices_to_use]
+                t = [np.arange(max(fr[e], to[e] - tail_frames), to[e]) for e in use if to[e] > fr[e]]
+                self._tail = np.tile(np.concatenate(t), tail_repeat) if t else self._tail
+                self._num_frames = self._base_n + len(self._tail)
+
+        def _frame_index(self, position):
+            if position < self._base_n:
+                return super()._frame_index(position)
+            a = int(self._tail[position - self._base_n])
+            return self._absolute_to_relative[a] if self._absolute_to_relative is not None else a
+
+    return TailSampler
+
+
 # ------------------------------------------------------------------------------------------------ sidecar and inference decode
 def write_sidecar(pretrained_dir, info):
     os.makedirs(pretrained_dir, exist_ok=True)
@@ -144,6 +252,15 @@ class ChunkDecoder:
 
     def reset(self):
         self.anchor = None
+
+    def model_state(self, state, task=None):
+        """State as the model saw it in training (canonicalised arm joints and masked idle arm when the checkpoint was
+        trained with the data fix); the anchor for decoding stays the raw state."""
+        sc = self.info.get("state_canon") or {}
+        if not sc.get("centers"):
+            return state
+        s = canon_state(np.asarray(state, dtype=np.float64), {int(k): v for k, v in sc["centers"].items()})
+        return idle_mask(s, sc.get("idle_mask"), task)
 
     def before(self, policy, state):
         if self.delta and len(_queue(policy)) == 0:      # select_action will predict a new chunk from this state

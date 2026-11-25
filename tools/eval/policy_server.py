@@ -94,7 +94,7 @@ with Listener(("127.0.0.1", a.port), authkey=KEY) as L:
                 elif op == "act":
                     t0 = time.perf_counter(); pol, pre, post, rm, dec = load(spec_for(cur["k"]))
                     obs = {rm.get(k, k): np.frombuffer(b, np.uint8).reshape(sh).copy() for k, (b, sh) in m["images"].items()}
-                    obs["observation.state"] = np.asarray(m["state"], np.float32)
+                    obs["observation.state"] = np.asarray(dec.model_state(m["state"], cur["task"]), np.float32)   # canonical state if trained with the data fix
                     dump = spec_for(cur["k"]).get("dump_obs")          # debugging: save the first observation of each skill
                     if dump and not cur.get("dumped"):
                         np.savez_compressed(f"{dump}_s{cur['k']}.npz", **{k.replace(".", "__"): v for k, v in obs.items()}); cur["dumped"] = True
