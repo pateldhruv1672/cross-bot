@@ -62,3 +62,15 @@ def test_tags_sit_on_their_surfaces():
     assert abs(tr[0][2, 3] - (0.75 + 0.367 + F.LIFT_M)) < 1e-9 and abs(tr[2][2, 3] - (0.75 + F.LIFT_M)) < 1e-9
     for i in (0, 1, 2, 3):
         assert np.allclose(tr[i][:3, 2], [0, 0, 1])          # all face up
+
+
+def test_plane_solve_recovers_tags():
+    """Corners intersected with the known support plane: sub-5 mm per tag, no range bias."""
+    cam = look_at(np.array([-0.20, 0.05, 1.85]), np.array([-0.45, -0.02, 0.80]))
+    dets = F.plane_detect(render(cam), K, cam, GEO, SC)
+    tr = F.truth(GEO, SC)
+    assert {d["id"] for d in dets} == {0, 1, 2, 3}
+    for d in dets:
+        assert np.linalg.norm(d["T_world_tag"][:3, 3] - tr[d["id"]][:3, 3]) < 0.005, (d["id"], d["T_world_tag"][:3, 3], tr[d["id"]][:3, 3])
+    fp = F.fixture_poses(dets, GEO, SC)
+    assert np.hypot(fp["machine"]["xyz"][0] - GEO["machine"]["pos"][0], fp["machine"]["xyz"][1] - GEO["machine"]["pos"][1]) < 0.004

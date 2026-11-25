@@ -602,11 +602,22 @@ for b in ([int(PLAN["batch"])] if PLAN else range(a.start_batch, a.start_batch +
                     OBJ.set_scale(o_, c.scale)
         spawn_fix(c, sc)
         c.T.reset(sc, {n: rg.path for n, rg in c.rigs.items()}, c.rig_nominal, lights=False)
+        if CL.FIDUCIALS:      # visual-only ArUco stickers (no physics); rebuilt every reset because reset() clears the task path
+            from crossbot.perception import fiducials as FID
+            sc["fiducials"] = FID.add_tags(c.T.stage, c.T.task_path + "/fiducials", c.geo, sc, ROOT / "assets" / "fiducials")
         scs[c.i], jobs[c.i], fills[c.i] = sc, j, fill
     lighting = scs[min(scs)]["lighting"]; ctxs[0].T.apply_lighting(lighting)      # ONE stage-wide light per batch
     if vp is not None:          # before play: tables reset, no physics stepped yet
         screenshot(f"overview_b{b:03d}_start.png")
     log("phase", name="batch_play", batch=b); tl.play(); app.update(); app.update()
+    if CL.TAG_PREVIEW:     # fiducial preview: every table's rig frames + viewport shots, then stop (no expert, nothing recorded)
+        CL.app, CL.stage = app, stage
+        for _ in range(4):
+            RenderingManager.render(); [rg.fetch() for c in ctxs for rg in c.rigs.values()]
+        for c in ctxs:
+            if c.i in scs:
+                install(c); CL._tag_preview(Path(CL.TAG_PREVIEW) / f"t{c.i}__{jobs[c.i].name}", scs[c.i])
+        log("tag_preview_done", batch=b); stop_reason = "tag preview"; break
     eps, gls, writers, results = {}, {}, {}, {}
     for c in ctxs:
         if c.i not in scs:

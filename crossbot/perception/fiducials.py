@@ -159,8 +159,54 @@ def detect(rgb: np.ndarray, K: np.ndarray, T_world_cam: np.ndarray, dist: Option
         proj, _ = cv2.projectPoints(obj, rv, tv, K, dist)
         err = float(np.sqrt(np.mean(np.sum((proj.reshape(-1, 2) - img) ** 2, axis=1))))
         Tc = np.eye(4); Tc[:3, :3] = cv2.Rodrigues(rv)[0]; Tc[:3, 3] = tv.ravel()
-        out.append({"id": i, "T_world_tag": T_world_cam @ Tc, "reproj_px": err, "side_px": float(np.mean(np.linalg.norm(img - np.roll(img, 1, 0), axis=1))),
+        out.append({"id": i, "T_world_tag": T_world_cam @ Tc, "reproj_px": err, "corners_px": img.tolist(), "side_px": float(np.mean(np.linalg.norm(img - np.roll(img, 1, 0), axis=1))),
                     "range_m": float(np.linalg.norm(tv))})
+    return out
+
+
+def support_z(tag_id: int, geo: Dict, sc: Dict) -> float:
+    """Height of the surface a tag is printed on, from the FIXED station model (table top, machine model height, tray
+    model base thickness); no per-episode pose enters."""
+    t = next(t for t in TAGS if t["id"] == tag_id); top = float(geo["top"])
+    if t["parent"] == "machine":
+        return top + float(geo["machine"]["dims"][2]) + LIFT_M
+    if t["parent"] == "tray":
+        return top + 0.008 + LIFT_M
+    return top + LIFT_M
+
+
+def plane_pose(det: Dict, K: np.ndarray, T_world_cam: np.ndarray, plane_z: float, dist: Optional[np.ndarray] = None) -> Optional[np.ndarray]:
+    """Marker pose from its 4 image corners intersected with the known horizontal support plane (z = plane_z). Removes
+    the range (scale) error of the single-tag PnP: at 20-30 px a ~0.5 px corner bias is a 3-7 % range error, while the
+    ray directions stay accurate. Returns world <- marker (upright), or None if a ray misses the plane."""
+    import cv2
+    px = np.asarray(det["corners_px"], np.float64).reshape(-1, 1, 2)
+    und = cv2.undistortPoints(px, K, np.zeros(5) if dist is None else dist).reshape(-1, 2)
+    R, o = T_world_cam[:3, :3], T_world_cam[:3, 3]
+    P = []
+    for u, v in und:
+        d = R @ np.array([u, v, 1.0])
+        if abs(d[2]) < 1e-9:
+            return None
+        s = (plane_z - o[2]) / d[2]
+        if s <= 0:
+            return None
+        P.append(o + s * d)
+    P = np.array(P)                                  # corners 0..3 = TL, TR, BR, BL of the marker (x right, y up)
+    ex = (P[1] - P[0]) + (P[2] - P[3]); ey = (P[0] - P[3]) + (P[1] - P[2])
+    yaw = math.atan2(ex[1] - ey[0], ex[0] + ey[1])   # mean of the x-edge heading and the y-edge heading minus 90 deg
+    M = _T(P.mean(axis=0), yaw); M[2, 3] = plane_z
+    return M
+
+
+def plane_detect(rgb, K, T_world_cam, geo, sc, dist=None) -> List[Dict]:
+    """detect() + plane_pose(): T_world_tag replaced by the plane solve, PnP pose kept as T_world_tag_pnp."""
+    out = []
+    for d in detect(rgb, K, T_world_cam, dist):
+        M = plane_pose(d, K, T_world_cam, support_z(d["id"], geo, sc), dist)
+        if M is None:
+            continue
+        d = dict(d, T_world_tag_pnp=d["T_world_tag"], T_world_tag=M, solve="plane"); out.append(d)
     return out
 
 

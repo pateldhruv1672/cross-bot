@@ -1531,6 +1531,8 @@ def run_lift_hold(ep, hold_s=3.0, lift=0.05):
 
 def run_expert(ep):
     v = ep.job.variant; task = ep.job.task
+    if os.environ.get("CROSSBOT_EXPERT") == "look_machine":
+        return run_look_machine(ep)
     if a.diagnostic == "lift_hold":
         return run_lift_hold(ep)
     if task == "cup_place_open" and v == "handover_to_tray_open":
@@ -1592,6 +1594,121 @@ def episode_meta(j, att, sc):
     return meta
 
 
+# ------------------------------------------------------------------------------------------------ perceived inputs
+LOOK_H_M = float(os.environ.get("CROSSBOT_LOOK_H_M", "0.30"))      # wrist colour camera height above the machine top tags
+
+
+def _qmat(q):
+    w, x, y, z = [float(v) for v in q]
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+                     [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                     [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
+
+
+def rig_frame(name, tries=40, ep=None):
+    """Fresh colour frame of rig `name`: rgb, aligned depth (mm, colour frame), K (3x3 colour), T_world_cam (colour optical)."""
+    rg = rigs[name]; r = prev = None; stable = False
+    # The RTX annotators return frames with a latency of a few renders and no renders happen while the arm moves with
+    # --no-record: render until two consecutive frames agree (scene static after the settle), never take the first one.
+    for k in range(tries):
+        if ep is not None:          # advance sim time like the recorder (sensors tick at 15 Hz of SIM time), arm held
+            ep.step(SUB)
+        RenderingManager.render(); r = rg.read()
+        if r is None or k < 6:
+            prev = r; continue
+        if prev is not None and float(np.mean(np.abs(r["rgb"].astype(np.int16) - prev["rgb"].astype(np.int16)))) < 0.5:
+            stable = True; break
+        prev = r
+    if r is None or not stable:
+        raise RuntimeError(f"rig {name}: no stable frame after {tries} renders")
+    Kc = RIG_K["color"]
+    return {"rgb": r["rgb"], "depth_mm": r.get("aligned_mm"), "K": np.array([[Kc["fx"], 0, Kc["cx"]], [0, Kc["fy"], Kc["cy"]], [0, 0, 1.0]]),
+            "T_world_cam": T_of(f"{rg.path}/color", True)}
+
+
+def look_poses(side, prior, cam_off):
+    """TCP goals that put `side`'s wrist colour camera LOOK_H_M above the midpoint of the machine-top tags of a machine at
+    `prior` (x, y, facing_deg), tool (and camera axis) pointing down; several tool yaws, nearest the arm's radial first."""
+    from crossbot.perception import fiducials as FID
+    w, d, h = geo["machine"]["dims"]; fy = math.radians(prior[2])
+    mid = np.array([d / 2 - 0.075 - FID.texture_side(0.060) / 2, 0.0])
+    tgt = np.array([prior[0], prior[1]]) + np.array([[math.cos(fy), -math.sin(fy)], [math.sin(fy), math.cos(fy)]]) @ mid
+    tz = float(geo["top"]) + h
+    base = np.asarray(geo["arm_bases"][side], float); rad = math.atan2(tgt[1] - base[1], tgt[0] - base[0])
+    out = []
+    for dy in (0, 30, -30, 60, -60, 90, -90, 135, -135, 180):
+        yaw = rad + math.radians(dy); qd = W.down_quat(yaw); R = _qmat(qd)
+        cam = R @ cam_off; gb = np.array([tgt[0] - cam[0], tgt[1] - cam[1], tz + LOOK_H_M - cam[2]])
+        tcp = gb + R @ np.asarray(scene.TCP_IN_GRIPPER_BASE, float)
+        out.append({"pos": tcp.tolist(), "quat": [float(v) for v in qd], "tool_yaw_deg": round(math.degrees(yaw), 1)})
+    return out, np.r_[tgt, tz]
+
+
+def look_machine(ep, side, prior, save_dir=None):
+    """Perceived-input mode: move `side`'s wrist camera above the machine-top ArUco tags (aim from a PRIOR machine pose:
+    the station map / layout, never the simulator), read one colour frame and solve the tags on the machine-top plane.
+    Returns the measured machine pose (x, y, facing_deg) or None, plus diagnostics."""
+    from crossbot.perception import fiducials as FID
+    rg = rigs[f"{side}_wrist"]; tcp, q, gbp = ep.ctl[side].tcp_pose(); Rg = _qmat(q)
+    Tc0 = T_of(f"{rg.path}/color", True)
+    cam_off = Rg.T @ (Tc0[:3, 3] - np.asarray(gbp, float))      # colour camera (optical) in the gripper base, at rest
+    cam_R = Rg.T @ Tc0[:3, :3]
+    other = "right" if side == "left" else "left"; osph = pl.spheres(side=other, q=ep.q(other).tolist())
+    gp = dict(geo); gp["machine"] = dict(geo["machine"], pos=[prior[0], prior[1]], facing=float(prior[2]))
+    obs = W.static_obstacles(gp) + W.fixture_obstacles(ep.sc) + [W.object_box(o) for o in ep.sc["objects"] if o.get("role") != "lid"]
+    goals, tgt = look_poses(side, prior, cam_off); r = None; used = None; tried = []
+    ep.phase = "look_machine"
+    for g in goals:
+        r = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": g["pos"], "quat": g["quat"]}, obstacles=obs, other_spheres=osph)
+        tried.append({"tool_yaw_deg": g["tool_yaw_deg"], "ok": bool(r.get("success")), "status": r.get("status")})
+        if r.get("success"):
+            used = g; break
+    diag = {"prior": list(prior), "aim_point": tgt.round(4).tolist(), "cam_in_gripper_base": cam_off.round(4).tolist(), "tried": tried}
+    if used is None:
+        return None, dict(diag, failure="no plannable look pose")
+    ep.follow(side, r["traj"], C.GRIPPER_OPEN); ep.step(int(0.3 * PHYS_HZ))
+    fr = rig_frame(f"{side}_wrist", ep=ep if os.environ.get("CROSSBOT_FRAME_STEP", "1") == "1" else None)
+    _, q2, gb2 = ep.ctl[side].tcp_pose(); R2 = _qmat(q2)
+    T_fk = np.eye(4); T_fk[:3, :3] = R2 @ cam_R; T_fk[:3, 3] = np.asarray(gb2, float) + R2 @ cam_off      # gripper link pose (physics) x mount
+    d_fk = T_fk[:3, 3] - fr["T_world_cam"][:3, 3]
+    ang = math.degrees(math.acos(max(-1.0, min(1.0, (np.trace(T_fk[:3, :3].T @ fr["T_world_cam"][:3, :3]) - 1) / 2))))
+    diag_cam = {"usd_vs_link_pos_mm": round(float(np.linalg.norm(d_fk)) * 1e3, 2), "usd_vs_link_rot_deg": round(ang, 3)}
+    if os.environ.get("CROSSBOT_WRIST_POSE", "link") == "link":       # camera pose from the gripper link (physics) + mount
+        fr["T_world_cam_usd"] = fr["T_world_cam"]; fr["T_world_cam"] = T_fk
+    dets = FID.plane_detect(fr["rgb"], fr["K"], fr["T_world_cam"], geo, ep.sc)
+    mach = [d for d in dets if d["id"] in (0, 1)]
+    fp = FID.fixture_poses(mach, geo, ep.sc)
+    diag.update({"camera_pose_check": diag_cam, "wrist_pose_source": os.environ.get("CROSSBOT_WRIST_POSE", "link"), "look_pose": used, "tags": [{"id": d["id"], "side_px": round(d["side_px"], 1), "reproj_px": round(d["reproj_px"], 3),
+                                                "range_m": round(d["range_m"], 3)} for d in dets]})
+    if save_dir:
+        Path(save_dir).mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(Path(save_dir) / f"{side}_wrist_look.npz", **fr)
+    if "machine" not in fp:
+        return None, dict(diag, failure="machine tags not detected")
+    m = fp["machine"]; return (m["xyz"][0], m["xyz"][1], m["yaw_deg"]), dict(diag, machine=m)
+
+
+def run_look_machine(ep):
+    """Diagnostic expert (CROSSBOT_EXPERT=look_machine): arm A's wrist look at the machine tags only; scores the measured
+    machine pose and the implied cup_place against the scene definition (scoring only)."""
+    from crossbot.perception import fiducials as FID
+    side = ep.sc["goal"].get("arm") or "left"; m = geo["machine"]
+    pert = [float(v) for v in os.environ.get("CROSSBOT_LOOK_PRIOR_PERTURB", "0.03,-0.02,4").split(",")]
+    prior = (m["pos"][0] + pert[0], m["pos"][1] + pert[1], float(m["facing"]) + pert[2])
+    out = Path(os.environ.get("CROSSBOT_LOOK_OUT", str(OUT))) / ep.job.name
+    meas, diag = look_machine(ep, side, prior, out)
+    res = {"ok": meas is not None, "failure": diag.get("failure"), "look": diag, "prior_perturbation": pert}
+    if meas is not None:
+        T0 = FID._T((m["pos"][0], m["pos"][1], geo["top"]), math.radians(m["facing"])); T1 = FID._T((meas[0], meas[1], geo["top"]), math.radians(meas[2]))
+        cp = np.r_[np.asarray(m["features"]["cup_place"], float), 1.0]; c1 = T1 @ np.linalg.inv(T0) @ cp
+        res["score"] = {"machine_xy_mm": round(float(np.hypot(meas[0] - m["pos"][0], meas[1] - m["pos"][1])) * 1e3, 2),
+                        "machine_yaw_deg": round((meas[2] - m["facing"] + 180) % 360 - 180, 3),
+                        "cup_place_xy_mm": round(float(np.linalg.norm(c1[:2] - cp[:2])) * 1e3, 2), "note": "truth used for scoring only"}
+    out.mkdir(parents=True, exist_ok=True); (out / "look_result.json").write_text(json.dumps(res, indent=1, default=str))
+    print("LOOK_MACHINE", json.dumps(res.get("score") or res.get("failure")), flush=True)
+    return res
+
+
 def _look(eye, target):
     """USD camera transform (camera looks down -z, +y up) at eye towards target, station frame."""
     from pxr import Gf
@@ -1610,17 +1727,26 @@ def _tag_preview(out, sc):
     rec = {"truth": {str(k): v.tolist() for k, v in FID.truth(geo, sc).items()}, "machine": geo["machine"], "top": geo["top"],
            "fixtures": sc.get("fixtures"), "placed": sc.get("fiducials")}
     for n, rg in rigs.items():
-        RenderingManager.render(); r = rg.read()
-        np.savez_compressed(out / f"{n}.npz", rgb=r["rgb"], depth_mm=r.get("aligned_mm", r.get("depth_mm")), K=np.asarray(RIG_K), T_world_cam=T_of(rg.path, True))
+        r = None
+        for _ in range(40):          # sensors need a few rendered frames before the annotators return data
+            RenderingManager.render(); r = rg.read()
+            if r is not None:
+                break
+            app.update()
+        if r is None:
+            raise RuntimeError(f"rig {n}: no frame after 40 renders")
+        Kc = RIG_K["color"]       # colour camera: intrinsics and pose of <rig>/color (15 mm from the rig origin), aligned depth
+        np.savez_compressed(out / f"{n}.npz", rgb=r["rgb"], depth_mm=r.get("aligned_mm", r.get("depth_mm")),
+                            K=np.array([[Kc["fx"], 0, Kc["cx"]], [0, Kc["fy"], Kc["cy"]], [0, 0, 1.0]]), T_world_cam=T_of(f"{rg.path}/color", True))
     (out / "scene.json").write_text(json.dumps(rec, default=list))
     m = geo["machine"]; f = np.array([math.cos(math.radians(m["facing"])), math.sin(math.radians(m["facing"])), 0.0])
     top = np.array([m["pos"][0], m["pos"][1], geo["top"] + m["dims"][2]])
     shots = {"overview": (top + f * 1.25 + np.array([0.35, 0.0, 0.75]), np.array([m["pos"][0] + f[0] * 0.45, m["pos"][1] + f[1] * 0.45, geo["top"]])),
              "machine_closeup": (top + f * 0.42 + np.array([0.0, 0.0, 0.30]), top + f * 0.08)}
-    from pxr import UsdGeom
+    from pxr import UsdGeom, Gf
     vp = get_active_viewport()
     for name, (eye, tgt) in shots.items():
-        cam = UsdGeom.Camera.Define(stage, f"/World/TagPreview_{name}"); cam.CreateFocalLengthAttr(18.0)
+        cam = UsdGeom.Camera.Define(stage, f"/World/TagPreview_{name}"); cam.CreateFocalLengthAttr(18.0); cam.CreateClippingRangeAttr(Gf.Vec2f(0.01, 100.0))   # default near clip is 1 m
         xf = UsdGeom.Xformable(cam); xf.ClearXformOpOrder(); xf.AddTransformOp().Set(_look(eye, tgt))
         vp.camera_path = cam.GetPath().pathString
         for _ in range(30):
