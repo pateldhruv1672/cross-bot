@@ -2,7 +2,7 @@
 #
 # Status: PLACEHOLDER arrangement. Only the 22 x 42 ft footprint (6.706 x 12.802 m) and the scenario
 # (push/pull doors, some locked; guests sit; xArm coffee station; G1 delivers a tray; Go2 maps) come from the user.
-# Door positions, furniture placement and wall openings are Mana's proposal until the real plan is supplied.
+# Door positions, furniture placement and wall openings are an AI assistant's proposal until the real plan is supplied.
 #
 # Frame: origin = south-west INTERIOR corner at floor level; +x east along the 22 ft wall, +y north along the
 # 42 ft wall, +z up. Metres and degrees. `facing` = world yaw (deg, CCW from +x) the object's front points to.
@@ -140,10 +140,13 @@ xarm_station:                  # moved to the north-east corner (user 2026-11-11
     # operator's left), rotated 90 deg ANTICLOCKWISE from the 23:40 pose -> front (spout, drip tray, panel) faces +x,
     # towards the arms' shared workspace. Visual: SimReady stainless espresso machine scaled to the ESAM3300 envelope
     # (stand-in, not a Magnifica); pressable buttons + spout pose from coffee_station.py.
-    - {id: coffee_machine, asset: magnifica, pos: [-0.7105, -0.2855], facing: 0, physics: static, semantic: coffee_machine}
+    # 2026-11-12 00:50 the user allowed moving the machine so ONE arm (A = left) reaches buttons and spout (~0.6 m):
+    # kept against the west table edge, front +x, moved 0.25 m north from the extreme SW corner. Pose agreed with the
+    # datagen cuRobo reach study (feasible centres x -0.72..-0.36, y -0.076..+0.16; one 4 cm grid step of margin).
+    - {id: coffee_machine, asset: magnifica, pos: [-0.72, -0.036], facing: 0, physics: static, semantic: coffee_machine}
     - {id: mug_1, asset: mug_white, pos: [-0.30, 0.05], facing: 0, physics: dynamic, mass: 0.30, semantic: cup}
-    - {id: mug_2, asset: mug_red, pos: [-0.40, -0.05], facing: 0, physics: dynamic, mass: 0.35, semantic: cup}
-    - {id: mug_3, asset: mug_white, pos: [-0.22, -0.12], facing: 30, physics: dynamic, mass: 0.30, semantic: cup}
+    - {id: mug_2, asset: mug_red, pos: [-0.32, -0.24], facing: 0, physics: dynamic, mass: 0.35, semantic: cup}
+    - {id: mug_3, asset: mug_white, pos: [-0.16, -0.30], facing: 30, physics: dynamic, mass: 0.30, semantic: cup}
     - {id: tray, asset: tray, pos: [0.35, -0.15], facing: -90, physics: dynamic, mass: 0.9, semantic: tray}
   handover_spot: {pos: [0.0, 0.10], radius: 0.06, note: "cup set down by arm A, picked by arm B"}
   serving: {tray_pickup_robot_pose: [5.80, 10.35, 90]}

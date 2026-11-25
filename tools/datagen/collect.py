@@ -14,6 +14,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--task", required=True); ap.add_argument("--variant", required=True); ap.add_argument("--indices", default="0-4")
 ap.add_argument("--out", default="runs/datagen/pilot"); ap.add_argument("--planner-host", default="127.0.0.1"); ap.add_argument("--port", type=int, default=18733)
 ap.add_argument("--headless", action="store_true"); ap.add_argument("--max-attempts", type=int, default=3); ap.add_argument("--no-record", action="store_true")
+ap.add_argument("--perception-validation", action="store_true", help="privileged eval-only noncontact wrist approach capture, excluded from training")
 a, _ = ap.parse_known_args()
 from isaacsim import SimulationApp
 app = SimulationApp({"headless": a.headless, "width": 1280, "height": 720})
@@ -104,7 +105,7 @@ class Episode:
             act[s] = {"q": [float(v) for v in qt], "gripper": float(gripper_norm_from_sim(float(gt)))}
         t_sim = self.k / PHYS_HZ
         self.w.write_step(time.time(), armst, frames, Tc, act, {n: t_sim for n in frames}, t_sim=t_sim, phase=self.phase,
-                          object_pose=pose, buttons={b: round(v, 5) for b, v in travel.items()}, machine=self.panel.state.snapshot())
+                          perception_validation=getattr(self, "perception_label", None), object_pose=pose, buttons={b: round(v, 5) for b, v in travel.items()}, machine=self.panel.state.snapshot())
 
     def follow(self, side, traj, grip):
         q = np.array(traj["q"]); n = max(1, int(round(traj["dt"] * PHYS_HZ)))
@@ -431,7 +432,52 @@ def run_from_spout(ep):
     return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side, "retreat_planned": bool(r5.get("success"))}
 
 
+def run_perception_validation(ep):
+    """Collision-planned camera viewpoints only; no grasp, press, teleport or task-success claim.
+    Record stationary bursts at each reached distance with all 3 D435i; transitions are intentionally not recorded.
+    Targets and projections are isolated PRIVILEGED evaluation labels, never detections."""
+    from crossbot.datagen.perception_survey import target_list, optical_look_at
+    from crossbot.datagen.curobo_service import T_from, R_to_quat
+    mount = {}
+    for s in ('left','right'):
+        tcp, q = _tcp(ep,s); cam = rigs[s + '_wrist']
+        mount[s] = np.linalg.inv(T_from(tcp, q)) @ T_of(f'{cam.path}/color',True)
+    labels = target_list(ep.sc, geo); outcomes = []
+    for label in labels:
+        side = label['arm']; other = 'right' if side == 'left' else 'left'; camera = side + '_wrist'
+        for distance in (.50, .35, .22):
+            wanted = optical_look_at(label['point'],label['ray'],distance)
+            r = None
+            for roll in (0., np.pi, np.pi/2, -np.pi/2):
+                rr = np.eye(4); rr[:2,:2] = [[np.cos(roll),-np.sin(roll)],[np.sin(roll),np.cos(roll)]]
+                goal = wanted @ rr @ np.linalg.inv(mount[side])
+                r = pl.plan_pose(side=side,q_start=ep.q(side).tolist(),goal={'pos':goal[:3,3].tolist(),'quat':R_to_quat(goal[:3,:3]).tolist()},
+                    obstacles=obstacles(ep.sc),other_spheres=pl.spheres(side=other,q=ep.q(other).tolist()))
+                if r.get('success'): break
+            record = {'concept':label['concept'],'arm':side,'camera':camera,'requested_distance_m':distance,'planned':bool(r.get('success')),
+                      'point_world_privileged_eval_only':label['point']}
+            if not r.get('success'):
+                outcomes.append(record); continue
+            writer, ep.w = ep.w, None
+            ep.phase = 'validation_reposition_not_recorded'; ep.follow(side,r['traj'],C.GRIPPER_OPEN); ep.step(48)
+            ep.w = writer
+            camT = T_of(f'{rigs[camera].path}/color',True)
+            pc = np.linalg.inv(camT) @ np.r_[label['point'],1.]
+            K = RIG_K['color']; u = K['fx']*pc[0]/pc[2]+K['cx']; v = K['fy']*pc[1]/pc[2]+K['cy']
+            record.update({'actual_distance_m':float(np.linalg.norm(pc[:3])), 'pixel_privileged_eval_only':[float(u),float(v)],
+                'in_frustum_proxy_only':bool(pc[2]>0 and 0<=u<848 and 0<=v<480)})
+            # Frustum projection alone is NOT visibility. Actual RGB/depth/mask inspection is required.
+            ep.perception_label = record; ep.phase = 'validation_' + label['concept']
+            for _ in range(3): RenderingManager.render(); [rg.fetch() for rg in rigs.values()]
+            ep.step(6*SUB); outcomes.append(record)
+    ep.perception_label = None
+    return {'ok':False,'failure':'evaluation-only, not a manipulation success','evaluation_only':True,
+            'viewpoints':outcomes,'reached':sum(bool(o.get('planned')) for o in outcomes)}
+
+
 def run_expert(ep):
+    if a.perception_validation:
+        return run_perception_validation(ep)
     v = ep.job.variant; task = ep.job.task
     if task == "press_button":
         return run_press(ep)
@@ -449,6 +495,14 @@ for job in jobs:
         sc = S.sample(j)
         if "error" in sc:
             summary.append({"episode": j.name, "ok": False, "failure": "sampler: " + sc["error"], "recorded": False}); continue
+        if a.perception_validation and "handover_spot" not in sc["fixtures"]:
+            # The ordinary sampler can omit an occupied marker. This eval-only scene explicitly requests it at the
+            # canonical station location, with provenance recorded; no runtime detection consumes this coordinate.
+            hs = geo.get("handover_spot")
+            if hs is None:
+                raise ValueError("validation requires a canonical handover marker")
+            sc["fixtures"]["handover_spot"] = {"pos":[float(hs[0]),float(hs[1]),float(geo["top"])], "radius":.055}
+            sc["validation_fixture_override"] = "handover marker explicitly added at canonical pose for evaluation"
         tl.stop(); app.update()
         T.reset(sc, {n: rg.path for n, rg in rigs.items()}, rig_nominal)
         tl.play(); app.update(); app.update()
@@ -458,6 +512,11 @@ for job in jobs:
                 "task": j.task, "variant": j.variant, "index": j.index, "attempt": att, "split": j.split, "seed": j.seed,
                 "instruction": sc["instruction"], "scene": sc, "expert": "curobo-0.9.0 plan_grasp/plan_pose/plan_waypoints",
                 "physics_hz": PHYS_HZ, "machine_pose": geo["machine"], "machine_override": geo.get("machine_override", False), "station": randomize.setup_fingerprint(), "render_lag_frames": "unmeasured (explicit render after each physics step at record time)"}
+        meta.update({"target_source":"privileged", "collision_world_source":"authored_mesh_boxes", "expert_type":"curobo_scripted"})
+        if a.perception_validation:
+            meta.update({"purpose":"perception_validation_only", "excluded_from_training":True,
+                         "success_oracle_source":"privileged_eval_only", "capture_policy":"stationary six-frame bursts; reposition gaps are intentional",
+                         "station_source_commit":"coffee/station-option-a@d7bac6d", "ground_truth_access":"evaluation labels only; never input to perception"})
         w = None if a.no_record else EpisodeWriter(str(OUT), j.name, meta)
         ep = Episode(j, sc, w)
         for s in ep.ctl:      # start at home without a 4 s settle: write joint state + targets, then settle 0.25 s
@@ -475,6 +534,8 @@ for job in jobs:
             res = run_expert(ep)
         except Exception as e:
             res = {"ok": False, "failure": "exception: " + repr(e), "trace": traceback.format_exc()[-1500:]}
+        if a.perception_validation:
+            (OUT / (j.name + "_viewpoints.json")).write_text(json.dumps(res, indent=1, default=str))
         res.update({"episode": j.name, "attempt": att, "sim_s": round(ep.k / PHYS_HZ, 2), "wall_s": round(time.time() - t0, 1), "frames": len(ep.track), "recorded": w is not None})
         if w is not None:
             man = w.close("success" if res["ok"] else "failure", success=res["ok"], failure_mode=res.get("failure"), notes=json.dumps({k: v for k, v in res.items() if k != "trace"}, default=str)[:2000])

@@ -107,8 +107,10 @@ W, L = lay["room"]["size"]
 SHOTS = [
     ("v2_station_operator_left", (4.55, 9.95, 1.75), (5.40, 11.20, 0.98), True),
     ("v2_station_operator_right", (6.35, 9.95, 1.75), (5.30, 11.20, 0.98), True),
-    ("v2_station_top", (5.45, 11.25, 3.2), (5.45, 11.2501, 0.9), True),
-    ("v2_station_machine", (5.25, 10.55, 1.30), (4.80, 10.97, 1.02), True),
+    ("v2_station_top", (5.45, 11.23, 2.70), (5.45, 11.2301, 0.9), False),   # ceiling hidden: the old 3.2 m eye sat above it
+    ("v2_station_side_back_edge", (3.70, 11.65, 1.02), (5.45, 11.65, 0.93), False),
+    ("v2_station_cup_spout", (5.33, 10.62, 1.20), (4.86, 11.21, 0.99), True),
+    ("v2_station_machine", (5.30, 10.70, 1.40), (4.80, 11.21, 1.05), True),
     ("v2_station_tray", (5.85, 10.15, 1.55), (5.70, 11.15, 0.92), True),
     ("v2_overview", (W + 3.4, -3.6, 10.5), (W / 2, L / 2 - 0.6, 0.0), False),
     ("v2_door_outside", (1.45, -3.45, 1.20), (1.45, 0.0, 1.12), True),
