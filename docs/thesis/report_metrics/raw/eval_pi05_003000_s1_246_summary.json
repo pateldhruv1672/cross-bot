@@ -1,0 +1,161 @@
+{
+ "stats": {
+  "batch": 0,
+  "ticks": 6440,
+  "sim_s": 53.67,
+  "wall_s": 403.5,
+  "physics_step_ms": {
+   "p50": 4.9,
+   "p95": 6.3
+  },
+  "render_ms": {
+   "p50": 37.9,
+   "p95": 42.5,
+   "n": 802
+  },
+  "round_ms_incl_experts_record_planner": {
+   "p50": 0.9,
+   "p95": 271.4,
+   "max": 96398.2
+  },
+  "mem_end": {
+   "avail_gib": 34.05,
+   "used_gib": 29.4,
+   "swap_used_gib": 0.49,
+   "rss_gib": 5.43
+  },
+  "mem_min_avail_gib": 33.42,
+  "kit_error_count": 0,
+  "kit_errors": [],
+  "ok": 0,
+  "n": 1,
+  "tracking_failures": 0,
+  "stop_reason": null
+ },
+ "episodes": [
+  {
+   "ok": false,
+   "failure": "S1: cap",
+   "harness": {
+    "mode": "C2",
+    "stages": [
+     {
+      "component": "pi05.s1",
+      "stage": "S1",
+      "params": {
+       "_servers": {
+        "pi05.s1": {
+         "port": 18792,
+         "authkey_file": "C:/Users/Dhruv/robotics/northstar-laptop-runs/pi05_003000/s1_246/policy.key"
+        }
+       }
+      },
+      "component_ok": false,
+      "rule_ok": false,
+      "ok": false,
+      "failure": "cap",
+      "exception": null,
+      "measure": {
+       "cup_pos": [
+        -0.5631,
+        -0.0045,
+        0.9276
+       ],
+       "tilt_deg": 84.46,
+       "speed_mps": 0.0,
+       "grip": {
+        "left": 0.002,
+        "right": 0.003
+       },
+       "buttons": {
+        "power": 0.0,
+        "one_cup": 0.0,
+        "two_cups": 0.0,
+        "hot_water_steam": 0.0,
+        "rinse": 0.0,
+        "ground_coffee": 0.0
+       },
+       "machine": {
+        "power": true,
+        "brewing": null,
+        "hot_water": false,
+        "rinsing": false,
+        "ground_coffee": false
+       }
+      },
+      "wall_s": 401.9,
+      "sim_s": 53.42
+     }
+    ],
+    "attempts": 1,
+    "failed_attempts": 1,
+    "wall_s": 401.9,
+    "lookahead_wall_s": 0.0,
+    "lookahead_wait_sim_s": 0.0
+   },
+   "wall_s": 401.9,
+   "cup_start": {
+    "spawn": [
+     -0.2702,
+     0.0684,
+     0.9
+    ],
+    "at_record_start": [
+     -0.2702,
+     0.0684,
+     0.9
+    ],
+    "drift_xy_mm": 0.0,
+    "axis_to_outlet_mm": 384.4,
+    "settled_xyz": [
+     -0.27016,
+     0.06838,
+     0.9
+    ],
+    "settled_tilt_deg": 0.0,
+    "dz_spawn_to_settled_mm": 0.0,
+    "settle_speed_mps": 0.0,
+    "settle_ang_speed_dps": 0.0
+   },
+   "table": 0,
+   "role": "real",
+   "fix_label": "C2 train_scene_check 246 real (pi0.5 ckpt 003000, S1)",
+   "fix": {
+    "grip_until_settled": true,
+    "grip_hold_margin": 0.1,
+    "approach_plans": 5,
+    "approach_ok_sum_deg": 450,
+    "retreat_retry": true,
+    "clear_arm_a": true,
+    "plan_retry": 3,
+    "lift_slowdown": 3.0,
+    "descend_fallback": true,
+    "place_extra_dz": 0.004,
+    "place_yaw_retry": true
+   },
+   "episode": "cup_place__make_coffee__0246__a0",
+   "task": "cup_place",
+   "variant": "make_coffee",
+   "fill": null,
+   "layout": "L0",
+   "sim_s": 53.67,
+   "frames": 805,
+   "recorded": true,
+   "held_cup_accel": {
+    "budget_mps2": 0.5,
+    "peak_horizontal_smoothed_mps2": 0.0,
+    "peak_horizontal_raw_mps2": 0.0,
+    "peak_3d_raw_mps2": 0.0,
+    "phase_at_peak": null,
+    "samples": 0,
+    "spill_proxy_budget_valid": null,
+    "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"
+   },
+   "grasp_diag": null,
+   "machine_collision_model": "wand_split_v1",
+   "plan_retries": [],
+   "bytes": 1213369699,
+   "dir": "C:\\Users\\Dhruv\\robotics\\northstar-laptop-runs\\pi05_003000\\s1_246\\batch_000\\t0__cup_place__make_coffee__0246__a0"
+  }
+ ]
+}
