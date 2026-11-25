@@ -25,8 +25,9 @@ depends on the GPU check on the DGX Spark.
 | 10 | 1.3× cubic speed-up (26 actions in 20 steps, off while the gripper changes) | **Dropped** | Changes execution timing relative to the demonstrations; asked to skip. |
 | 11 | Correction rules (reopen gripper after failed grasps; radio-task rule) | **Dropped** | BEHAVIOR-specific hand-written rules; keeping the comparison a pure learned policy. The regrasp rule could be revisited later. |
 | 12 | Image augmentation (crop 95 % + resize + ±5° rotation on non-wrist cameras, colour jitter on all) | **Kept** | Upstream `preprocess_observation`. |
-| 13 | Vision backbone "frozen" | **Kept as upstream** | Upstream runs SigLIP in eval mode but still updates its weights. If memory on the GB10 requires it, `PI05_FREEZE_VISION=1` truly freezes the SigLIP weights; the run notes record which setting was used. |
-| 14 | EMA 0.99, AdamW, warmup 1000 + cosine 1e-4 → 1e-5 | **Kept, adapted** | Same values; the cosine decays over our step budget. |
+| 13 | Vision backbone "frozen" | **Kept as upstream** | Upstream runs SigLIP in eval mode but still updates its weights; we do the same (full fine-tune of the VLM, as Physical Intelligence recommends). `PI05_FREEZE_VISION=1` exists but is not used. |
+| 14 | EMA 0.99, AdamW, warmup 1000 + cosine 1e-4 → 1e-5 | **Adapted: EMA dropped** | AdamW and the schedule as upstream; the cosine decays over our step budget. EMA does not fit on the DGX Spark next to the shared services: params + EMA + AdamW moments are 50.7 GB live after init and the first step exhausts memory (4 attempts at batch 8-16, 24 Nov). Without EMA a batch-16 step leaves 27 GB free. `PI05_EMA=none` in every run. |
+| 19 | orbax checkpoints of the full train state | **Adapted** | Only the inference parameters are saved, in bfloat16 (the policy loads them as bfloat16 anyway), plus norm stats and the FAST tokenizer; device-to-host copies limited to 1-2 GB at a time. Writing the AdamW moments as well needs a ~38 GB host copy (unified memory) and swapped the Spark. Runs therefore cannot resume from a checkpoint (`PI05_SAVE_TRAIN_STATE=1` restores upstream behaviour). |
 | 15 | Train on all 50 tasks, then fine-tune 4 checkpoints on task subsets | **Dropped** | One model for our 4 skills. |
 | 16 | Initialisation from openpi pi05_base | **Kept** | `gs://openpi-assets/checkpoints/pi05_base/params` through `PiBehaviorWeightLoader` (new task / stage / FAST / KV modules random). Initialising from the RLC BEHAVIOR checkpoint is a possible ablation only: its task and stage tables are sized for 50 BEHAVIOR tasks, so they would be dropped; not run unless cheap. |
 | 17 | 32-dim action space, loss over all 32 dims | **Kept** | Our 16 dims are zero-padded to 32 as in openpi; the loss averages over all 32 like upstream. The per-dimension loss *names* in the training log follow BEHAVIOR's R1Pro layout; for us dims 0-6 are the left arm, 7 the left gripper, 8-14 the right arm, 15 the right gripper, 16-31 padding. |
@@ -36,14 +37,16 @@ depends on the GPU check on the DGX Spark.
 stratified by collection shard batch and a superset of `split_train25.json` (tools/pi05/make_train44.py, seed 0).
 Validation unchanged: the 40 held-out episodes of `split.json`.
 
-**Framework.** RLC's openpi/JAX code is the reference implementation, so it is used as is when JAX runs on the
-DGX Spark (aarch64, GB10 sm_121, CUDA 13). Check: `tools/pi05/check_jax_spark.py` (GPU matmul, PiBehavior forward
-and one train step at full size). Status at writing: the RLC venv on the Spark sees the GPU (jax 0.5.3,
-`CudaDevice(id=0)`); the forward/train-step check was interrupted by the Spark going offline. If JAX turns out not to
-be workable, the techniques above are ported onto LeRobot 0.7's PyTorch pi05 policy instead and this file is updated.
+**Framework.** RLC's openpi/JAX code is used as is, but not with its pinned JAX. On the DGX Spark (aarch64, GB10
+sm_121, CUDA 13) RLC's jax 0.5.3 (CUDA 12 build) aborts inside XLA's Triton GEMM path ("Unsupported conversion from
+bf16 to f16", LLVM), and with Triton GEMMs disabled reaches only ~11 bf16 TFLOPs. A separate venv
+(`~/Dhruv/pi05/venv-rlc13`: RLC's dependencies + jax 0.10.2 `[cuda13]`, flax 0.12.8, orbax 0.12, jaxtyping 0.2.36)
+reaches ~100 bf16 TFLOPs (torch 2.15 cu132 on the same GPU: ~95). Three small compatibility shims in
+`crossbot_pi05.install_rlc`, no model changes: `jax.make_mesh` axes default to `Auto` (jax >= 0.7 defaults to
+`Explicit`, which breaks RLC's vmapped image augmentation); openpi `restore_params` reads orbax 0.12's `StepMetadata`;
+checkpoint saving as in row 19. No PyTorch port was needed.
 
-**Verified so far (CPU, tiny test model, synthetic data, separate CPU machine).** Norm statistics and correlation Cholesky,
-FAST tokenizer training, the full data/transform pipeline, model initialisation with our 4 tasks × 5 stages, 4
-optimizer steps through upstream `train.py`, checkpoint save/restore, offline evaluation and the robot wrapper's
-receding-horizon loop with inpainting and stage voting. Not yet verified: anything on the GPU, real data, real
-weights, accuracy.
+**Verified on the Spark (24 Nov).** Full-size train step (3,403.8 M parameters with the RLC heads, 15 flow samples)
+at batch 8 and 16; pi05_base loads; data pipeline on the real frame cache; checkpoint save and reload; offline
+evaluation; policy-server parity (bit-identical actions over 120 calls with deterministic XLA ops). Accuracy and
+closed-loop behaviour are measured by the screening runs (`SCREENING.md`).

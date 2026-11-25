@@ -47,6 +47,19 @@ def install_rlc(rlc_root=None):
             sys.modules.setdefault(name, types.ModuleType(name))
         eu = types.ModuleType("omnigibson.learning.utils.eval_utils"); eu.PROPRIOCEPTION_INDICES = {"R1Pro": {}}
         sys.modules["omnigibson.learning.utils.eval_utils"] = eu
+    # openpi was written for jax 0.5, where jax.make_mesh axes behave as "Auto". From jax 0.7 the default is "Explicit"
+    # (sharding in types) and RLC's vmapped augmentation fails ("inconsistent axis specs"). On the Spark we run jax
+    # 0.10 (CUDA 13; jax 0.5's CUDA 12 build reaches ~11 of ~100 bf16 TFLOPs on the GB10), so keep the old semantics.
+    import jax
+    if hasattr(jax.sharding, "AxisType") and not getattr(jax.make_mesh, "_crossbot_auto", False):
+        _make_mesh = jax.make_mesh
+
+        def _auto_make_mesh(axis_shapes, axis_names, *a, **k):
+            k.setdefault("axis_types", (jax.sharding.AxisType.Auto,) * len(axis_names))
+            return _make_mesh(axis_shapes, axis_names, *a, **k)
+        _auto_make_mesh._crossbot_auto = True
+        jax.make_mesh = _auto_make_mesh
+    _patch_restore_params()
     import b1k.models.pi_behavior_config as C
     total = sum(NUM_STAGES)
     offsets = tuple([0] + [sum(NUM_STAGES[:i + 1]) for i in range(len(NUM_STAGES) - 1)])
@@ -66,3 +79,31 @@ def stage_of(frame_index, episode_length, task_index):
     """RLC ComputeSubtaskStateFromMeta: split the episode into NUM_STAGES[task] equal parts by time."""
     n = NUM_STAGES[task_index]
     return int(max(0, min(n - 1, int(frame_index / (episode_length / n)))))
+
+
+def _patch_restore_params():
+    """openpi's restore_params indexes ckptr.metadata(path)["params"]; orbax >= 0.11.2x returns a StepMetadata object
+    (tree under .item_metadata). Same function otherwise, so released and our checkpoints both load."""
+    import openpi.models.model as M
+    if getattr(M.restore_params, "_crossbot", False):
+        return
+    import pathlib, jax, numpy as np, orbax.checkpoint as ocp
+    from flax import traverse_util
+
+    def restore_params(params_path, *, restore_type=jax.Array, dtype=None, sharding=None):
+        params_path = pathlib.Path(params_path).resolve() if not str(params_path).startswith("gs://") else params_path
+        if restore_type is jax.Array and sharding is None:
+            sharding = jax.sharding.NamedSharding(jax.sharding.Mesh(jax.devices(), ("x",)), jax.sharding.PartitionSpec())
+        with ocp.PyTreeCheckpointer() as ckptr:
+            md = ckptr.metadata(params_path)
+            tree = getattr(md, "item_metadata", md)
+            tree = getattr(tree, "tree", tree)
+            item = {"params": tree["params"]}
+            params = ckptr.restore(params_path, ocp.args.PyTreeRestore(item=item, restore_args=jax.tree.map(
+                lambda _: ocp.ArrayRestoreArgs(sharding=sharding, restore_type=restore_type, dtype=dtype), item)))["params"]
+        flat = traverse_util.flatten_dict(params)
+        if all(kp[-1] == "value" for kp in flat):
+            flat = {kp[:-1]: v for kp, v in flat.items()}
+        return traverse_util.unflatten_dict(flat)
+    restore_params._crossbot = True
+    M.restore_params = restore_params

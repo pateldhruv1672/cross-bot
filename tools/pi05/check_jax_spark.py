@@ -5,6 +5,9 @@ reporting compile/step times and peak device memory.  PI05_CHECK_VARIANT=dummy r
     <rlc venv>/bin/python tools/pi05/check_jax_spark.py [--batch 4]"""
 import argparse, json, os, sys, time
 os.environ.setdefault("XLA_PYTHON_CLIENT_MEM_FRACTION", "0.6")
+# jax 0.5.3 / CUDA 12 on the GB10 (sm_121): XLA's Triton GEMM path aborts with "Unsupported conversion from bf16 to
+# f16" (LLVM). cuBLAS GEMMs work, so Triton GEMM fusion is disabled.
+os.environ.setdefault("XLA_FLAGS", "--xla_gpu_enable_triton_gemm=false")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from crossbot_pi05 import NUM_STAGES, install_rlc
 install_rlc()
@@ -23,6 +26,7 @@ cfg = PiBehaviorConfig(paligemma_variant=pg, action_expert_variant=ae, action_ho
                        use_fast_auxiliary=True, fast_loss_weight=0.05, fast_encoded_dims="0:16", max_fast_tokens=120,
                        use_kv_transform=True, use_knowledge_insulation=False, subtask_loss_weight=0.1)
 t = time.time(); model = cfg.create(jax.random.key(0)); out["init_s"] = round(time.time() - t, 1)
+model.load_correlation_matrix({"actions": {"action_correlation_cholesky": np.eye(30 * 32)}})   # placeholder Sigma = I
 n_params = sum(int(np.prod(v.value.shape)) for v in jax.tree.leaves(nnx.state(model, nnx.Param), is_leaf=lambda z: isinstance(z, nnx.VariableState)))
 out["params_M"] = round(n_params / 1e6, 1)
 B = a.batch; rng = np.random.default_rng(0)
@@ -35,9 +39,10 @@ act = jnp.asarray(rng.normal(size=(B, 30, 32)), jnp.float32)
 model.train()
 graphdef, state = nnx.split(model); tx = optax.adamw(1e-4)
 params = state.filter(nnx.Param); opt = tx.init(params)
+del model   # train with the split state only (no second parameter copy), as openpi's train step does
 
 
-@jax.jit
+@(lambda f: jax.jit(f, donate_argnums=(0, 1)))   # donate params/optimizer state like openpi
 def step(params, opt, rng):
     def loss_fn(p):
         m = nnx.merge(graphdef, p, state.filter(nnx.Not(nnx.Param)))

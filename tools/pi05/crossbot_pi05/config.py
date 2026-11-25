@@ -47,8 +47,11 @@ class CrossbotDataConfig(_config.DataConfigFactory):
             model_inputs.append(b1k_transforms.TokenizeFASTActions(
                 tokenizer_path=str(tok), encoded_dim_ranges=model_config.get_fast_dim_ranges(),
                 max_fast_tokens=model_config.max_fast_tokens, norm_stats=base.norm_stats, use_per_timestamp=True))
+        # PI05_NORM: "zscore_ts" (RLC: per-chunk-position z-score, default) or "quantile" (openpi pi0.5 default: global
+        # q01/q99 -> [-1, 1]); screening arm C. The FAST tokens always use the global q01/q99 as upstream.
+        quant = _env("PI05_NORM", "zscore_ts") == "quantile"
         return dataclasses.replace(base, data_transforms=data_transforms, model_transforms=_transforms.Group(inputs=model_inputs),
-                                   use_per_timestamp_norm=True, use_quantile_norm=False, action_sequence_keys=("actions",))
+                                   use_per_timestamp_norm=not quant, use_quantile_norm=quant, action_sequence_keys=("actions",))
 
 
 def make_config(**over) -> _config.TrainConfig:
