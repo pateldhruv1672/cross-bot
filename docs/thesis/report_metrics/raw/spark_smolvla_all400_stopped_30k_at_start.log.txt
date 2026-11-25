@@ -1,0 +1,1 @@
+Training:   0%|          | 100/30000 [02:42<12:54:34,  1.55s/step]INFO 2026-11-24 21:43:15 ot_train.py:894 step:100 smpl:3K ep:14 epch:0.03 loss:2.782 grdn:7.700 lr:5.1e-06 data_s:0.043 prep_s:0.009 updt_s:1.576 step_s:1.629 smp/s:20 mem_gb:10.01 losses_after_forward:2.681 losses_after_in_ep_bound:2.498 losses_after_rm_padding:2.498

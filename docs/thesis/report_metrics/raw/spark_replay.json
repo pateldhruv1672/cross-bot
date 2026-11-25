@@ -1,0 +1,33 @@
+{
+ "frames": 60,
+ "episode": 4,
+ "server_vs_direct_max_abs": 0.0,
+ "server_vs_direct_mean_abs": 0.0,
+ "per_joint_max_abs": [
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0
+ ],
+ "server_vs_recorded_mae_left_arm": 0.40993009848846107,
+ "direct_vs_recorded_mae_left_arm": 0.4099300801753998,
+ "hello": {
+  "ok": true,
+  "name": "act",
+  "skills": [
+   "1"
+  ]
+ }
+}

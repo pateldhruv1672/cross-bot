@@ -1,0 +1,165 @@
+{
+ "pi05": {
+  "last_step": 3550,
+  "last_train_loss": 0.013,
+  "val_loss": {
+   "1000": 0.0302,
+   "2000": 0.0203,
+   "3000": 0.0184
+  },
+  "median_step_s": 11.184,
+  "peak_mem_gb": 31.2,
+  "trainable_params": "711M of 4.85B"
+ },
+ "act": {
+  "act_s1_full": {
+   "steps": 30000,
+   "final_loss": 0.026000000000000002,
+   "final_l1": 0.021399999999999995,
+   "median_step_s": 0.554
+  },
+  "act_s1_t25_delta": {
+   "steps": 30000,
+   "final_loss": 0.0362,
+   "final_l1": 0.03200000000000001,
+   "median_step_s": 0.334
+  },
+  "act_s2": {
+   "steps": 30000,
+   "final_loss": 0.020799999999999996,
+   "final_l1": 0.014300000000000002,
+   "median_step_s": 0.294
+  },
+  "act_s3": {
+   "steps": 30000,
+   "final_loss": 0.0241,
+   "final_l1": 0.0191,
+   "median_step_s": 0.3045
+  },
+  "act_s4": {
+   "steps": 30000,
+   "final_loss": 0.047299999999999995,
+   "final_l1": 0.041499999999999995,
+   "median_step_s": 0.301
+  }
+ },
+ "lila": {
+  "lila_xarm_serve100_t25_v1": {
+   "best_val_l1_exec_mean": 0.06401181221008301,
+   "steps": 1550,
+   "hours": 0.757
+  },
+  "lila_xarm_serve100_t25_delta_v1": {
+   "best_val_l1_exec_mean": 0.01856420934200287,
+   "steps": 1550,
+   "hours": 0.75
+  },
+  "lila_g1_tray_delta_v1": {
+   "best_val_l1_exec_mean": 0.007185985334217548,
+   "steps": 4520,
+   "hours": 1.521
+  }
+ },
+ "closed_loop": [
+  {
+   "method": "ACT",
+   "skill": 1,
+   "n": 5,
+   "successes": 0,
+   "rule_ok": 0,
+   "tcp_cup_min_m_median": 0.087,
+   "cup_goal_xy_end_m_median": 0.343,
+   "wilson95": "(0.0, 0.434)"
+  },
+  {
+   "method": "ACT",
+   "skill": 2,
+   "n": 5,
+   "successes": 0,
+   "rule_ok": 4,
+   "tcp_cup_min_m_median": 0.149,
+   "cup_goal_xy_end_m_median": 0.001,
+   "wilson95": "(0.0, 0.434)"
+  },
+  {
+   "method": "ACT",
+   "skill": 3,
+   "n": 4,
+   "successes": 2,
+   "rule_ok": 2,
+   "tcp_cup_min_m_median": 0.0475,
+   "cup_goal_xy_end_m_median": 0.338,
+   "wilson95": "(0.15, 0.85)"
+  },
+  {
+   "method": "ACT",
+   "skill": 4,
+   "n": 5,
+   "successes": 0,
+   "rule_ok": 0,
+   "tcp_cup_min_m_median": 0.12,
+   "cup_goal_xy_end_m_median": 0.398,
+   "wilson95": "(0.0, 0.434)"
+  },
+  {
+   "method": "ACT (3 steps/chunk)",
+   "skill": 1,
+   "n": 5,
+   "successes": 0,
+   "rule_ok": 0,
+   "tcp_cup_min_m_median": 0.366,
+   "cup_goal_xy_end_m_median": 0.354,
+   "wilson95": "(0.0, 0.434)"
+  },
+  {
+   "method": "Replay of recorded actions",
+   "skill": 1,
+   "n": 5,
+   "successes": 5,
+   "rule_ok": 5,
+   "tcp_cup_min_m_median": 0.069,
+   "cup_goal_xy_end_m_median": 0.002,
+   "wilson95": "(0.566, 1.0)"
+  },
+  {
+   "method": "\u03c00.5 ckpt 3000",
+   "skill": 1,
+   "n": 2,
+   "successes": 0,
+   "rule_ok": 0,
+   "tcp_cup_min_m_median": 0.173,
+   "cup_goal_xy_end_m_median": 0.2455,
+   "wilson95": "(0.0, 0.658)"
+  },
+  {
+   "method": "\u03c00.5 ckpt 3000",
+   "skill": 2,
+   "n": 1,
+   "successes": 0,
+   "rule_ok": 1,
+   "tcp_cup_min_m_median": 0.148,
+   "cup_goal_xy_end_m_median": 0.002,
+   "wilson95": "(0.0, 0.793)"
+  },
+  {
+   "method": "\u03c00.5 ckpt 3000",
+   "skill": 3,
+   "n": 1,
+   "successes": 0,
+   "rule_ok": 0,
+   "tcp_cup_min_m_median": 0.056,
+   "cup_goal_xy_end_m_median": 0.654,
+   "wilson95": "(0.0, 0.793)"
+  },
+  {
+   "method": "\u03c00.5 ckpt 3000",
+   "skill": 4,
+   "n": 1,
+   "successes": 0,
+   "rule_ok": 0,
+   "tcp_cup_min_m_median": 0.105,
+   "cup_goal_xy_end_m_median": 0.384,
+   "wilson95": "(0.0, 0.793)"
+  }
+ ]
+}

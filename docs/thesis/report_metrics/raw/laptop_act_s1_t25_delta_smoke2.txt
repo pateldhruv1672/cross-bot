@@ -1,0 +1,2 @@
+Training:  50%|â–ˆâ–ˆâ–ˆâ–ˆâ–ˆ     | 1/2 [00:12<00:12, 12.98s/step]INFO 2026-11-24 13:11:17 ot_train.py:894 step:1 smpl:8 ep:0 epch:0.00 loss:84.291 grdn:1196.915 lr:1.0e-05 data_s:10.297 prep_s:0.062 updt_s:2.625 step_s:12.984 smp/s:1 mem_gb:7.97 l1_loss:0.547 kld_loss:8.374
+Training: 100%|â–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆ| 2/2 [00:13<00:00,  5.53s/step]INFO 2026-11-24 13:11:17 ot_train.py:894 step:2 smpl:16 ep:0 epch:0.00 loss:68.586 grdn:1047.613 lr:1.0e-05 data_s:0.002 prep_s:0.000 updt_s:0.315 step_s:0.318 smp/s:25 mem_gb:8.37 l1_loss:0.464 kld_loss:6.812
