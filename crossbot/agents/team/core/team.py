@@ -199,6 +199,20 @@ class PlannerAgent(Agent):
         if phase == "intake":
             return self.intake(state)
         if phase in ("accepted", "running"):
+            t = state.get("task") or {}
+            if t.get("token"):
+                lost = self.ho.still_mine(t, t["token"])
+                if lost:                                  # lease lost (expired / taken): stop; the task is re-offered and this
+                    self.ho.stop_lease(t, why=lost)       # process re-claims it through the normal intake path on its next tick
+                    self.ctx.journal("claim_lost", task=t.get("task_id"), reason=lost, phase=phase)
+                    return Command(goto=END, update={"phase": "lost", "outcome": {"status": "claim_lost", "reason": lost},
+                                                     "route": [self.visit("claim lost: " + lost + "; ending this thread, re-claim via intake")]})
+                self.ho.keep_lease(t)                     # idempotent: (re)starts the renewal timer, e.g. after a process restart
+            return self.decide_running(state)
+        return Command(goto=END, update={"route": [self.visit(f"end ({phase})")]})
+
+    def decide_running(self, state):
+        if True:
             outc = self.outcome_check(state)              # step 5: re-observed memory vs the last step's prediction
             if not outc:
                 return self.plan_step(state)
@@ -211,7 +225,6 @@ class PlannerAgent(Agent):
             upd.setdefault("prediction", done_pred)
             upd["predictions"] = list(upd.get("predictions") or []) + outc
             return Command(goto=cmd.goto, update=upd)
-        return Command(goto=END, update={"route": [self.visit(f"end ({phase})")]})
 
     def intake(self, state):
         t = state["task"]

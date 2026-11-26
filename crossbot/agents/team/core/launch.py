@@ -90,7 +90,8 @@ def preintake_observe(srv, canvas, pack, routes):
         out.append({"robot": robot, "executor": ex, "skill": skill, "target": target or robot, "success": bool(res.get("success")),
                     "failure_reason": res.get("failure_reason"), "facts": n, "entities": [e["id"] for e in res.get("entities") or []],
                     "projection": res.get("projection"), "positions": sum(1 for c in body.calls if c.get("op") == "position"),
-                    "position_failures": [c for c in body.calls if c.get("op") == "position_failed"], "t": time.time()})
+                    "position_failures": [c for c in body.calls if c.get("op") == "position_failed"],
+                    "position_skipped": [c for c in body.calls if c.get("op") == "position_skipped"], "t": time.time()})
     return out
 
 def spawn(robot, pack, ns, addr, key, out, team, max_s, planner="qwen", approvals="auto", mode="team", backend="symbolic"):
