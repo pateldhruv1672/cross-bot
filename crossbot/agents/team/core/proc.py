@@ -17,7 +17,7 @@ def load_factory(spec: str):
 
 
 def build_context(robot, pack_name, ns, world_addr, key, state_dir, execution_mode="privileged_evaluation", approvals="auto",
-                  planner="qwen", say=print, mode="team"):
+                  planner="qwen", say=print, mode="team", backend="symbolic"):
     from ....core.capability import skill_gaps
     from ....core.envpack import load_envpack
     from ....core.resume import load_resumes
@@ -41,6 +41,8 @@ def build_context(robot, pack_name, ns, world_addr, key, state_dir, execution_mo
                                              if payload.get("schema") else None)
     log = HandoverLog(EventLog(store, ns, validator=validator))
     client = WorldClient(tuple(world_addr), key.encode(), robot)
+    if backend == "live":                     # live bridge: measured facts keep their own source; nothing privileged reaches memory
+        client.contract = {"backend": "live_bridge", "privileged": False, "purpose": "live Isaac executors", "stamp_policy": "receipt_clock"}
     if execution_mode == "deployment" and client.contract.get("privileged"):
         raise ValueError("deployment mode refuses a privileged (ground-truth) backend")
     body = BodyAdapter(client, robot, canvas)
@@ -156,13 +158,14 @@ def main(argv=None):
     ap.add_argument("--execution-mode", default="privileged_evaluation", choices=["privileged_evaluation", "deployment"])
     ap.add_argument("--approvals", default="auto", choices=["auto", "file"])
     ap.add_argument("--planner", default="qwen", choices=["qwen", "none"])
+    ap.add_argument("--backend", default="symbolic", choices=["symbolic", "live"])
     ap.add_argument("--mode", default="team", choices=["team", "baseline"], help="team: agents decide everything; baseline: labelled pack fallbacks on")
     ap.add_argument("--tick-s", type=float, default=1.0); ap.add_argument("--max-s", type=float, default=1800)
     a = ap.parse_args(argv)
     from ....agent.graph import open_checkpointer
     host, port = a.world.rsplit(":", 1)
     ctx = build_context(a.robot, a.pack, a.ns, (host, int(port)), os.environ["CROSSBOT_WORLD_KEY"], a.state_dir, a.execution_mode,
-                        a.approvals, a.planner, say=lambda s: print(s, flush=True), mode=a.mode)
+                        a.approvals, a.planner, say=lambda s: print(s, flush=True), mode=a.mode, backend=a.backend)
     team = load_factory(a.team)(ctx)
     proc = TeamProcess(ctx, team, open_checkpointer(Path(a.state_dir) / a.robot / "team_checkpoints.sqlite"))
     stop = {"v": False}

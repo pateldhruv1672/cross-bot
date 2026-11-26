@@ -49,8 +49,9 @@ class BodyAdapter:
             self.canvas.g.add_entity(**{**{k: e[k] for k in ("id", "type", "label", "aliases") if k in e}, "attrs": attrs})
         n = 0
         for f in (facts if facts is not None else out.get("facts", [])) or []:
+            ev = list(out.get("evidence") or []) + list(extra_evidence) + ([f"provenance:{f['provenance']}"] if f.get("provenance") else [])
             self.canvas.g.assert_fact(f["subject"], f["predicate"], f["obj"], float(f.get("t") or t), observer=f.get("observer") or self.robot,
-                                      source=self._src(f), evidence=list(out.get("evidence") or []) + list(extra_evidence))
+                                      source=self._src(f), evidence=ev)
             n += 1
         return n
 
@@ -73,7 +74,7 @@ class BodyAdapter:
                "failure_reason": out.get("failure_reason"), "backend": out.get("backend") or self.contract.get("backend"),
                "evidence": list(out.get("evidence") or []), "facts_written": n, "wall_s": round(self.clock() - t0, 3),
                "sim_time_s": out.get("sim_time_s"), "rules_fired": out.get("rules_fired"), "arm": out.get("arm"),
-               "fallbacks": list(out.get("fallbacks") or []), "facts_seen": list(facts)[:100]}
+               "fallbacks": list(out.get("fallbacks") or []), "facts_seen": list(facts)[:100], "measured": out.get("measured")}
         self.calls.append(rec)
         return rec
 
