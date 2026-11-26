@@ -1,0 +1,13 @@
+{
+ "n": 13,
+ "G1_scene_invalid": [],
+ "G1": true,
+ "G2_grasp_fail": [],
+ "G2": true,
+ "G3_x_median_mm": 4.6,
+ "G3_n_placed": 13,
+ "G3": true,
+ "release_info": "11/13",
+ "full_info": "4/13",
+ "gate_pass": true
+}
