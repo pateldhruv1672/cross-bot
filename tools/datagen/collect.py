@@ -2278,6 +2278,7 @@ def run_make_coffee_perceived(ep):
 PRIMITIVES = os.environ.get("CROSSBOT_PRIMITIVES") == "1"
 ENTITY_ALIASES = {"mug_1": "customer_cup", "cup": "customer_cup", "coffee_machine": "espresso_machine",
                   "handover_spot": "handover_coaster", "tray": "serving_tray", "xarm_station": "station_table"}
+CUP_SUPPORT_TOL_M = 0.004   # measured surface around the cup base within this of a candidate support height (table 0, tray floor 8 mm apart)
 TRAY_SUPPORT_TOL_M = 0.006   # measured tray floor within this of (table plane + declared floor thickness) counts as resting on the table
 ARM_REACH_M = float(os.environ.get("CROSSBOT_ARM_REACH_M", "0.75"))
 SLOT_MATCH_M = 0.04          # an entity within this of the machine's slot spot counts as standing in the machine
@@ -2380,6 +2381,26 @@ def _tray_support(frames, xyz, yaw_deg, top, table_size, cup_xy=None):
     return {"floor_z": round(zf, 4), "floor_above_table_mm": round((zf - top) * 1e3, 1), "expected_mm": round(_R.TRAY_BASE_M * 1e3, 1),
             "residual_mm": round(off * 1e3, 1), "centre_inside_table": bool(inside), "views": used,
             "on_table": bool(inside and abs(off) <= TRAY_SUPPORT_TOL_M)}
+
+
+def _surface_around(frames, xy, r_in, r_out, zlo, zhi):
+    """Depth points on the surface around a standing object (annulus r_in..r_out about its axis, height band zlo..zhi),
+    from cameras looking down. Returns {median_z, iqr_mm, n, views} or None."""
+    zs = []; used = []
+    for n, fr in frames.items():
+        T_ = np.asarray(fr["T_world_cam"], float)
+        if fr.get("depth_mm") is None or T_[2, 2] > -0.5:
+            continue
+        d = np.asarray(fr["depth_mm"], float) / 1000.0; K = np.asarray(fr["K"], float); v, u = np.nonzero(d > 0)
+        z = d[v, u]; x = (u - K[0, 2]) * z / K[0, 0]; y = (v - K[1, 2]) * z / K[1, 1]
+        Pw = T_[:3, :3] @ np.stack([x, y, z]) + T_[:3, 3:4]
+        rr = np.hypot(Pw[0] - xy[0], Pw[1] - xy[1]); m = (rr > r_in) & (rr < r_out) & (Pw[2] > zlo) & (Pw[2] < zhi)
+        if int(m.sum()) > 150:
+            zs.append(Pw[2][m]); used.append(n)
+    if not zs:
+        return None
+    a = np.concatenate(zs); q1, q3 = np.percentile(a, [25, 75])
+    return {"median_z": float(np.median(a)), "iqr_mm": round(float(q3 - q1) * 1e3, 2), "n": int(a.size), "views": used}
 
 
 def run_station_primitives(ep):
@@ -2548,6 +2569,43 @@ def run_station_primitives(ep):
                 "arm_bases": {s: [round(float(v), 4) for v in (list(b) + [top])[:3]] for s, b in geo["arm_bases"].items()},
                 "reach_m": {s: ARM_REACH_M for s in geo["arm_bases"]}, "table_top_z": top, "source": "declared interface fact (station calibration)"}
 
+    def cup_support(frames, xyz):
+        """Measured support of the cup: the surface height around its base (depth) and the footprints of the remembered
+        supports. Exactly one support or None (ambiguous -> no fact). Returns (support_id or None, evidence)."""
+        r = float(SIZE["model"]["top_d"]) / 2
+        if in_slot_now(xyz, scene_from_memory()):
+            return "espresso_machine", {"rule": "cup axis within %.0f mm of the machine slot spot (machine pose from its tags)" % (SLOT_MATCH_M * 1e3)}
+        srf = _surface_around(frames, xyz[:2], r + 0.010, r + 0.040, top - 0.03, top + 0.04)
+        ev = {"surface": srf, "cup_base_z": round(float(xyz[2]), 4)}
+        if srf is None:
+            ev["why"] = "no downward view of the surface around the cup"; return None, ev
+        if srf["iqr_mm"] > 4.0:
+            ev["why"] = "surface around the cup is not one plane (IQR %.1f mm)" % srf["iqr_mm"]; return None, ev
+        cands = []
+        tr = MEM.recall("serving_tray")
+        if tr is not None:
+            c, s_ = math.cos(math.radians(tr.get("yaw_deg") or 0.0)), math.sin(math.radians(tr.get("yaw_deg") or 0.0))
+            dx, dy = xyz[0] - tr["xyz"][0], xyz[1] - tr["xyz"][1]
+            if abs(c * dx + s_ * dy) < 0.19 and abs(-s_ * dx + c * dy) < 0.13:
+                cands.append(("serving_tray", top + randomize.TRAY_BASE_M))
+        ho = MEM.recall("handover_coaster")
+        L, Wd = geo["table_size"]
+        if abs(xyz[0]) <= L / 2 and abs(xyz[1]) <= Wd / 2:
+            hit_ho = ho is not None and float(np.hypot(xyz[0] - ho["xyz"][0], xyz[1] - ho["xyz"][1])) < 0.055
+            cands.append(("handover_coaster" if hit_ho else "station_table", top))
+        ok_ = [(sid, h) for sid, h in cands if abs(srf["median_z"] - h) <= CUP_SUPPORT_TOL_M]
+        ev["candidates"] = [{"id": sid, "surface_z": round(h, 4), "residual_mm": round((srf["median_z"] - h) * 1e3, 1)} for sid, h in cands]
+        if ok_ and ok_[0][0] == "serving_tray":
+            ok_ = ok_[:1]                    # the tray footprint lies on the table: inside it the tray floor is the support
+        if len(ok_) != 1:
+            ev["why"] = "no support matches the measured surface" if not ok_ else "more than one support matches"; return None, ev
+        return ok_[0][0], ev
+
+    def support_fact(eid, sid, ev, position):
+        src_ = (ev.get("rule") or "depth around the cup base: surface %.1f mm above the table plane, inside the %s footprint"
+                % ((ev["surface"]["median_z"] - top) * 1e3, sid.replace("_", " ")))
+        return {"s": eid, "p": "on", "o": sid, "position": position, "source": src_}
+
     def p_look(prm):
         tgt = canon(prm.get("target") or prm.get("entity") or "station"); mem = scene_from_memory(); facts = []; meas = {}
         if tgt in ("xarm_station", "station", "station_table", "xarm7_bimanual"):
@@ -2598,6 +2656,9 @@ def run_station_primitives(ep):
                 rm = remember("customer_cup", "paper coffee cup", [cup["xy"][0], cup["xy"][1], cup["z_base"]], sensor=sens, etype="cup", ev=["cosmos+sam3+depth"])
                 facts.append(fact_obs("customer_cup", rm, sens))
                 facts.append({"s": "customer_cup", "p": "size", "o": {"top_d_mm": round(1e3 * float(SIZE["model"]["top_d"]), 1), "h_mm": round(1e3 * float(SIZE["model"]["h"]), 1)}, "source": SIZE["source"]})
+                sid, sev = cup_support(fr, rm["xyz"]); meas["cup_support"] = dict(sev, support=sid)
+                if sid is not None:            # exactly one measured support, else no relation (fail closed)
+                    facts.append(support_fact("customer_cup", sid, sev, rm["xyz"]))
                 fm = measure_fill(fr, rm["xyz"][:2], cup["rim_z"], rm["xyz"][2]); meas["fill"] = fm
                 if fm.get("fill") is not None:
                     facts += fill_facts("customer_cup", fm["fill"])
@@ -2815,7 +2876,13 @@ def run_station_primitives(ep):
             ev_["truth_under_outlet"] = bool(FILL.cup_under_spout(tp, success.tilt_deg(tp_["quat"]), goal_t["spout"]["xy"], goal_t["spout"]["z_base"], xy_tol=0.022))
         ok = bool(r_.get("ok")) and at_target
         why = None if ok else (str(r_.get("failure")) if not r_.get("ok") else ("not re-perceived after the motion" if rm is None else "re-perceived %.1f mm from the release spot" % err))
-        facts = [{"s": eid, "p": "on", "o": tid, "source": src_tag, "position": [round(v, 4) for v in rm["xyz"]]}] if ok else []
+        sid = None
+        if rm is not None:                    # measured support after release: must agree with the target, else the place failed
+            sid, sev = cup_support(fr, rm["xyz"]); meas["cup_support"] = dict(sev, support=sid)
+            if ok and sid is not None and sid != tid:
+                ok = False; why = "measured support after release is %s, not %s" % (sid, tid)
+        on_src = src_tag + ("; support measured: " + (sev.get("rule") or "depth around the cup base") if sid == tid else "; support not separately measured (%s)" % ((meas.get("cup_support") or {}).get("why") or "no view"))
+        facts = [{"s": eid, "p": "on", "o": tid, "source": on_src, "support_measured": sid == tid, "position": [round(v, 4) for v in rm["xyz"]]}] if ok else []
         if ok and isinstance(meas.get("fill"), dict) and meas["fill"].get("fill") is not None:
             facts += fill_facts(eid, meas["fill"]["fill"])
         return ok, why, {"facts": facts, "measured": meas, "evaluation_only": ev_}
