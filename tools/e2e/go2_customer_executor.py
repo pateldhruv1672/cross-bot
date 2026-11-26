@@ -43,6 +43,8 @@ ap.add_argument("--no-dock-return", action="store_true", help="stay at the last 
 ap.add_argument("--max-wall", type=float, default=0.0, help="wall-clock limit in s (0 = none)")
 ap.add_argument("--no-cosmos", action="store_true")
 ap.add_argument("--vlm", choices=["qwen", "cosmos"], default="qwen", help="vision-language model that points at people and describes them")
+ap.add_argument("--identity", choices=["agent", "baseline"], default="agent",
+                help="agent: customer-memory LangGraph agent; baseline: old position-only person memory (labelled fallback)")
 ap.add_argument("--customer-registry", default=None, help="customer memory file (default: <exec dir>/customer_registry.json)")
 ap.add_argument("--sam3-port", type=int, default=18742, help="SAM 3 server (a dedicated instance; the shared :18741 is the fallback)")
 ap.add_argument("--windowed", action="store_true")
@@ -1132,7 +1134,9 @@ class PersonMemory:
 import types  # noqa: E402
 from crossbot.agents.team.go2.customer_memory import Registry, build_customer_memory_agent, qwen_json  # noqa: E402
 REG = Registry(args.customer_registry or os.path.join(EXEC, "customer_registry.json"))
-MEMP = types.SimpleNamespace(tracks=REG.customers)      # read-only view used by planning (remembered people as obstacles)
+MEMP = types.SimpleNamespace(tracks=REG.customers)
+OLD_MEMP = PersonMemory(os.path.join(EXEC, "person_memory_baseline.json"), args.arrival_id)   # baseline only (--identity baseline)
+FALLBACKS_USED = []      # read-only view used by planning (remembered people as obstacles)
 CM_AGENT = build_customer_memory_agent(
     REG, arrival_id=args.arrival_id,
     llm=None if args.no_cosmos else (lambda prompt: qwen_json(QWEN_URL, perc.cosmos_key, QWEN_MODEL, prompt)))
@@ -1307,7 +1311,7 @@ class Survey:
                     self.wps, plen = [np.array(w) for w in r[0]], r[1]
                 if getattr(self, "view_t0", None) is None:
                     self.view_t0 = t
-                self.best_d, self.best_t = 1e9, t
+                self.best_d, self.best_e, self.best_t = 1e9, 9.0, t
                 self.legs.append({"view": self.vi, "waypoints": [np.round(w, 3).tolist() for w in self.wps], "astar_len_m": round(plen, 2)})
                 self.stage = "nav"
         elif self.stage == "nav":
@@ -1315,9 +1319,9 @@ class Survey:
                 self.stage = "turn"
             else:
                 w = self.wps[0]; d = w - p[:2]; dist = float(np.linalg.norm(d))
-                turning = abs(wrap(math.atan2(d[1], d[0]) - yaw)) > 0.6
-                if dist < self.best_d - 0.1 or turning:          # turning in place toward the waypoint is progress
-                    self.best_d, self.best_t = min(dist, self.best_d), t
+                e_now = abs(wrap(math.atan2(d[1], d[0]) - yaw))
+                if dist < self.best_d - 0.1 or e_now < getattr(self, "best_e", 9.0) - 0.15:   # closer, or turned toward it
+                    self.best_d, self.best_e, self.best_t = min(dist, self.best_d), min(e_now, getattr(self, "best_e", 9.0)), t
                 elif t - self.best_t > 8.0:                    # no progress for 8 s: step back and plan again
                     self.backups = getattr(self, "backups", 0) + 1
                     ev("stuck", view=self.vi, xy=np.round(p[:2], 3).tolist(), waypoint=np.round(w, 3).tolist(), dist=round(dist, 2), backups=self.backups)
@@ -1331,7 +1335,7 @@ class Survey:
                         self.stage, self.backup_t0 = "backup", t
                     S["go2_cmd"] = (0.0, 0.0, 0.0); return
                 if dist < (0.12 if len(self.wps) == 1 else 0.22):
-                    self.wps.pop(0); self.best_d, self.best_t = 1e9, t
+                    self.wps.pop(0); self.best_d, self.best_e, self.best_t = 1e9, 9.0, t
                 else:
                     e = wrap(math.atan2(d[1], d[0]) - yaw)
                     if abs(e) > 0.6:
@@ -1403,7 +1407,13 @@ class Survey:
             b = pp["best"]
             dets_in.append({"k": k_, "xy": [float(pp["xy"][0]), float(pp["xy"][1])], "table": pp["table"], "seat": pp["seat"],
                             "posture": b.get("vlm_posture") or pp["posture"], "appearance": b.get("appearance") or pp.get("description")})
-        cm_out = CM_AGENT.invoke({"detections": dets_in, "visible": visible, "regions": list(self.targets), "t": round(S["sim_t"], 2)})
+        if args.identity == "baseline":                     # old behaviour, kept only as a labelled baseline
+            FALLBACKS_USED.append({"id": "F6", "where": "go2 executor identity", "why": "--identity baseline: position-only person memory"})
+            old_ = OLD_MEMP.update(persons, self.targets, S["sim_t"])
+            cm_out = {"decisions": [{"k": k_, "id": p_["id"], "decision": "new arrival" if p_.get("new") else "known", "how": p_.get("identity")}
+                                    for k_, p_ in enumerate(old_)], "log": ["baseline person memory"], "facts": []}
+        else:
+            cm_out = CM_AGENT.invoke({"detections": dets_in, "visible": visible, "regions": list(self.targets), "t": round(S["sim_t"], 2)})
         by_k = {d.get("k"): d for d in cm_out["decisions"] if d.get("k") is not None}
         for k_, pp in enumerate(persons):
             d = by_k.get(k_, {})
@@ -1458,6 +1468,9 @@ class Survey:
                         "identity": "Go2 customer-memory agent (LangGraph): position association, Qwen appearance re-identification, new arrivals, departures; persistent registry",
                         "truth": "simulator actors only in truth_* (scoring)"},
                     "customer_memory_agent": self.cm, "customer_registry": REG.customers,
+                    "fallbacks": FALLBACKS_USED + [
+                        {"id": "F7", "where": "go2 executor localisation", "why": "base pose for navigation and back-projection comes from the simulator (no odometry/localisation stack in this executor yet)"},
+                        {"id": "S1", "where": "scenario", "why": "customer walk and door opening are scripted scenario actors, not robot behaviour"}],
                     "scans": [{**{k: v for k, v in s.items() if k != "dets"}, "dets": [{k: v for k, v in d.items() if k not in ("_rgb",)} for d in s.get("dets", [])]} for s in self.scans]}
         if hit:
             measured.update({"truth_position_error_m": hit["truth_position_error_m"], "measured_table": hit["table"], "truth_table": hit["truth_table"]})

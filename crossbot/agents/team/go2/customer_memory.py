@@ -62,9 +62,9 @@ class Registry:
         if preferred and preferred not in self.customers:
             return preferred
         n = 1
-        while f"guest_{n}" in self.customers or f"guest_{n}" == preferred:
+        while f"customer_{n}" in self.customers or f"customer_{n}" == preferred:
             n += 1
-        return f"guest_{n}"
+        return f"customer_{n}"
 
 
 def qwen_json(url: str, key: str, model: str, prompt: str, timeout: float = 60.0) -> Optional[Dict[str, Any]]:
@@ -115,7 +115,9 @@ def build_customer_memory_agent(registry: Registry, *, llm: Optional[Callable[[s
             dup = None
             for o in near:
                 if llm is None or not (o.get("appearance") and d.get("appearance")):
-                    dup = o; break
+                    if math.dist(o["xy"], d["xy"]) < 0.5:      # no appearance to compare: only near-coincident detections merge
+                        dup = o; break
+                    continue
                 ans = llm(f"""Two detections from the same look around a cafe, {math.dist(o['xy'], d['xy']):.2f} m apart at the same table:
 A: "{o['appearance']}" ({o.get('posture', '?')})
 B: "{d['appearance']}" ({d.get('posture', '?')})
