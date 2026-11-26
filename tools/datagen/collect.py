@@ -729,9 +729,116 @@ def _yaw_of(quat_wxyz):
     w, x, y, z = quat_wxyz; return math.degrees(math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# Primitive mode without simulator reads (fallbacks F9 / F11; CROSSBOT_SIM_READS_BASELINE=1 restores the old reads).
+# _CUPEST tracks the cup from the robot's own data: the perceived pose until a grasp, then joint-encoder forward
+# kinematics (planner FK of the measured joint angles) times the in-hand offset fixed at the grasp, then the pose at release.
+# Every remaining simulator read made while a primitive runs is recorded in _LEDGER and reported in that call's result.
+_CUPEST = None
+_LEDGER = None
+_HOOKS = {}
+
+
+def _qwxyz_mul(a, b):
+    w1, x1, y1, z1 = a; w2, x2, y2, z2 = b
+    return [w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2, w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+            w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2, w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2]
+
+
+def _qwxyz_inv(q):
+    return [q[0], -q[1], -q[2], -q[3]]
+
+
+def _qwxyz_rot(q, v):
+    p = _qwxyz_mul(_qwxyz_mul(q, [0.0, float(v[0]), float(v[1]), float(v[2])]), _qwxyz_inv(q)); return np.asarray(p[1:], float)
+
+
+def _fallback(fid, where, why):
+    if _LEDGER is None:
+        return
+    k = (fid, where)
+    if k in _LEDGER:
+        _LEDGER[k]["count"] += 1
+    else:
+        _LEDGER[k] = {"id": fid, "where": where, "why": why, "count": 1}
+
+
+class CupEstimate:
+    """Cup pose from the robot's own data. FK frame is checked against the controller's TCP once per grasp; if the two
+    disagree (> 5 mm / > 2 deg) the controller TCP (simulated gripper link pose) is used and reported as F11."""
+    def __init__(self):
+        self.pos = None; self.quat = [1.0, 0.0, 0.0, 0.0]; self.std = 0.003; self.source = None
+        self.held = None; self.off = None; self.q0 = None; self.expect = False; self.events = []; self.release = None; self.fk_ok = {}
+
+    def set_seen(self, xyz, std, source):
+        if self.held is None:
+            self.pos = np.asarray(xyz, float); self.quat = [1.0, 0.0, 0.0, 0.0]; self.std = float(std); self.source = source
+
+    def _fk(self, ep, side):
+        f = pl.fk(side=side, q=ep.q(side).tolist()); p = np.asarray(f["pos"], float); q = [float(v) for v in f["quat"]]
+        if side not in self.fk_ok:
+            tp, tq = _tcp(ep, side); d = float(np.linalg.norm(p - tp)); dot = abs(float(np.dot(q, tq)))
+            if dot < 0.999 and abs(float(np.dot([q[3], q[0], q[1], q[2]], tq))) >= 0.999:
+                self.fk_quat_xyzw = True
+            self.fk_ok[side] = {"pos_diff_mm": round(d * 1e3, 2), "quat_dot": round(dot, 5)}
+        if getattr(self, "fk_quat_xyzw", False):
+            q = [q[3], q[0], q[1], q[2]]
+        if self.fk_ok[side]["pos_diff_mm"] > 5.0:
+            _fallback("F11", "CupEstimate._fk", "planner FK disagrees with the controller TCP by %.1f mm: controller TCP (simulated gripper link pose) used" % self.fk_ok[side]["pos_diff_mm"])
+            tp, tq = _tcp(ep, side); return np.asarray(tp, float), list(tq)
+        return p, q
+
+    def on_close(self, ep, side, finger_rad=None, closed_target=None):
+        if not self.expect or self.pos is None:
+            return
+        p, q = self._fk(ep, side); self.held = side; self.q0 = q
+        self.off = _qwxyz_rot(_qwxyz_inv(q), self.pos - p)        # cup centre in the tool frame, from the PERCEIVED cup at grasp
+        contact = None if finger_rad is None or closed_target is None else bool(finger_rad < closed_target - 0.05)
+        self.events.append({"event": "grasp", "arm": side, "tcp_fk": [round(float(v), 4) for v in p], "cup_seen_at_grasp": [round(float(v), 4) for v in self.pos],
+                            "cup_source_at_grasp": self.source, "finger_rad": None if finger_rad is None else round(float(finger_rad), 4),
+                            "fingers_stopped_by_contact": contact})
+        self.source = "proprioception (joint FK x in-hand offset at grasp)"; self.std = max(self.std, 0.004)
+
+    def pose(self, ep):
+        if self.held is not None:
+            p, q = self._fk(ep, self.held)
+            self.pos = p + _qwxyz_rot(q, self.off); self.quat = _qwxyz_mul(q, _qwxyz_mul(_qwxyz_inv(self.q0), [1.0, 0.0, 0.0, 0.0]))
+        return {"pos": [float(v) for v in self.pos], "quat": [float(v) for v in self.quat]}
+
+    def on_open(self, ep, side):
+        if self.held != side:
+            return
+        pz = self.pose(ep); self.held = None; self.std = 0.006
+        self.release = {"xyz": pz["pos"], "std_m": self.std, "provenance": "proprioception",
+                        "covariance_m2": [[self.std ** 2, 0, 0], [0, self.std ** 2, 0], [0, 0, (self.std / 2) ** 2]],
+                        "how": "joint-encoder FK at release x in-hand offset fixed from the perceived cup at grasp"}
+        self.events.append({"event": "release", "arm": side, "cup_estimate": [round(v, 4) for v in pz["pos"]]})
+
+    def reanchor(self, ep, xyz, source):
+        """A camera saw the held cup: re-fix the in-hand offset from that observation."""
+        if self.held is None:
+            return
+        p, q = self._fk(ep, self.held); self.pos = np.asarray(xyz, float)
+        self.off = _qwxyz_rot(_qwxyz_inv(q), self.pos - p); self.q0 = q; self.quat = [1.0, 0.0, 0.0, 0.0]; self.source = source
+        self.events.append({"event": "reanchor", "arm": self.held, "cup_seen": [round(float(v), 4) for v in xyz], "source": source})
+
+
+def _cup_pose(ep):
+    if _CUPEST is not None and _CUPEST.pos is not None:
+        return _CUPEST.pose(ep)
+    if _LEDGER is not None:
+        _fallback("F11", __import__("sys")._getframe(1).f_code.co_name, "simulated cup pose read (no estimate from the robot's own data)")
+    return T.body_pose(ep.obj_path)
+
+
+def _hook(name, *args):
+    f = _HOOKS.get(name)
+    return f(*args) if f else None
+
+
 def _obj_now(ep, o):
     """The scene object dict with its CURRENT simulated pose (later stages start where physics left the cup)."""
-    p = T.body_pose(ep.obj_path); o2 = json.loads(json.dumps(o, default=list))
+    p = _cup_pose(ep); o2 = json.loads(json.dumps(o, default=list))
     o2["pos"] = [float(v) for v in p["pos"]]; o2["yaw_deg"] = float(_yaw_of(p["quat"])); return o2
 
 
@@ -853,14 +960,14 @@ def run_to_spout(ep, o=None, goal=None, side=None):
     if cand is None:
         return {"ok": False, "failure": "no plannable diagonal approach: " + "; ".join(str(t["error"]) for t in tried[:8]), "arm": side, "mix_tried": tried}
     gq = slot["quat"]; dt = _tool_axis(slot); dyaw = slot["yaw"] - cand["yaw"]
-    tcp, _ = _tcp(ep, side); off = _rot_z(tcp - np.asarray(T.body_pose(ep.obj_path)["pos"]), dyaw)
+    tcp, _ = _tcp(ep, side); off = _rot_z(tcp - np.asarray(_cup_pose(ep)["pos"]), dyaw)
     spot, ins, pre, drop = spout_targets(goal["xy"], goal["z_base"], off, dt, _machine_dir(), profile, _wand_xy())
     from crossbot.datagen import spawn_height as _SH
     pc = PRE.get(id(cand)) or {}
     diag = {"fix": dict(FIX), "precheck_slide_clearance_mm": pc.get("slide_clearance_mm"),
             "inhand_offset_minus_precheck_mm": [round(float(v) * 1000, 2) for v in (off - pc["off"])] if pc else None,
             "insert_minus_precheck_insert_mm": [round(float(v) * 1000, 2) for v in (ins - pc["ins"])] if pc else None,
-            "cup_tilt_after_lift_deg": round(float(_SH.tilt_deg(T.body_pose(ep.obj_path)["quat"])), 2)}
+            "cup_tilt_after_lift_deg": round(float(_SH.tilt_deg(_cup_pose(ep)["quat"])), 2)}
     if _fx("use_precheck_insert") and pc:          # fix: execute the TCP insert that the precheck validated (cup lands off by the in-hand shift)
         ins, pre = pc["ins"].copy(), pc["pre"].copy(); diag["used_precheck_insert"] = True
     ep.holding[side] = _holding(o)
@@ -872,7 +979,7 @@ def run_to_spout(ep, o=None, goal=None, side=None):
     held_follow(ep, side, ctraj, C.GRIPPER_CLOSED, ep.time_scaling)
     if _fx("settle_before_slide_s"):               # fix: hold still before planning the slide (arm lag / cup still moving in hand)
         ep.step(int(float(_fx("settle_before_slide_s")) * PHYS_HZ))
-    tcp_s, _ = _tcp(ep, side); bp_s = T.body_pose(ep.obj_path)
+    tcp_s, _ = _tcp(ep, side); bp_s = _cup_pose(ep)
     diag.update({"cup_tilt_at_slide_start_deg": round(float(_SH.tilt_deg(bp_s["quat"])), 2),
                  "joint_err_at_slide_start_deg": round(float(np.max(np.abs(np.degrees(ep.tgt[side][0] - ep.q(side))))), 3),
                  "tcp_minus_pre_mm": [round(float(v) * 1000, 1) for v in (np.asarray(tcp_s) - pre)],
@@ -1008,7 +1115,8 @@ def run_from_spout(ep, o=None, goal=None, side=None):
         return {"ok": False, "failure": "plan slide out: " + str(r2.get("status") or r2.get("error")), "arm": side,
                 "slide_reply": {k_: v_ for k_, v_ in r2.items() if k_ not in ("traj", "rejected_traj") and len(json.dumps(v_, default=str)) < 600}}
     held_follow(ep, side, r2["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
-    tcp, _ = _tcp(ep, side); off0 = tcp - np.asarray(T.body_pose(ep.obj_path)["pos"]); p0 = T.body_pose(ep.obj_path)
+    _hook("after_slide_out", ep, side)          # primitive mode: wrist re-observation of the cup as soon as it is out of the brew head (F9)
+    tcp, _ = _tcp(ep, side); off0 = tcp - np.asarray(_cup_pose(ep)["pos"]); p0 = _cup_pose(ep)
     spot = np.array([goal["xy"][0], goal["xy"][1], goal["z_base"] + 0.003])
     # cup-reliability round 1: the placing tool yaw may differ from the reach-in yaw (axisymmetric cup): plan the carry
     # AND the descend for each placing yaw before moving, first yaw = the previous behaviour (no re-yaw)
@@ -1422,9 +1530,9 @@ def run_side_place(ep, o, goal, side, lidded=False):
     if cand is None:
         return {"ok": False, "failure": str(err), "arm": side}
     dyaw = math.radians(chosen.get("dd", 0)); gq = chosen.get("quat", cand["quat"]); dt = _tool_axis({"yaw": cand["yaw"] + dyaw})
-    tcp, _ = _tcp(ep, side); off = _rot_z(tcp - np.asarray(T.body_pose(ep.obj_path)["pos"]), dyaw)
+    tcp, _ = _tcp(ep, side); off = _rot_z(tcp - np.asarray(_cup_pose(ep)["pos"]), dyaw)
     place = np.array([goal["xy"][0], goal["xy"][1], goal["z_base"] + 0.003 + PLACE_DZ]) + off; pre = place + np.array([0, 0, 0.06])
-    p_now = T.body_pose(ep.obj_path); box = model_at(p_now["pos"], p_now["quat"])
+    p_now = _cup_pose(ep); box = model_at(p_now["pos"], p_now["quat"])
     ep.holding[side] = _holding(o)
     ep.phase = "carry"; ep.tilt_guard.active = True
     r2 = carry_plan(side, ep.q(side).tolist(), {"pos": pre.tolist(), "quat": gq}, obs, osph, box, _upright(ep, side), _other_held(ep, side))
@@ -1432,7 +1540,7 @@ def run_side_place(ep, o, goal, side, lidded=False):
         # chain1 (opt-in): the placing yaw was chosen by the pre-move check with the ideal held model; from the measured
         # state the carry at that yaw can be unplannable while other yaws plan (planner-only replay of chain10: -30/-60 deg
         # fail, +30/+60/+90 deg plan with the same obstacles, held model and upright limit). Try the remaining yaws.
-        off0_ = tcp - np.asarray(T.body_pose(ep.obj_path)["pos"]); first_dd = chosen.get("dd", 0)
+        off0_ = tcp - np.asarray(_cup_pose(ep)["pos"]); first_dd = chosen.get("dd", 0)
         for dd_ in PLACE_YAW_OFFSETS:
             if dd_ == first_dd:
                 continue
@@ -1448,7 +1556,7 @@ def run_side_place(ep, o, goal, side, lidded=False):
     ep.phase = "descend"
     # the held model must be at the CURRENT cup pose: the old code reused the pre-carry box (at the handover spot) for the
     # descend at the tray, so the attached box was offset by the whole carry (a cause of "plan descend: none")
-    p_now = T.body_pose(ep.obj_path); box_now = model_at(p_now["pos"], p_now["quat"])
+    p_now = _cup_pose(ep); box_now = model_at(p_now["pos"], p_now["quat"])
     sup, con = place_contact(obs, goal["xy"], goal["z_base"], p_now["pos"])
     box_d = dict(box_now, support=sup, contact=con) if sup else dict(box_now)
     r3 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": place.tolist(), "quat": gq}], obstacles=obs, other_spheres=osph, attach=box_d,
@@ -2147,6 +2255,7 @@ class PrimitiveServer(LiveGate):
 
 
 def run_station_primitives(ep):
+    global _LEDGER
     from crossbot.datagen import multitable as _MT
     from crossbot.perception.station_memory import StationMemory
     sc_t, goal_t = ep.sc, ep.sc["goal"]
@@ -2156,6 +2265,34 @@ def run_station_primitives(ep):
     MEM = StationMemory(ns, robot=os.environ.get("CROSSBOT_MEMORY_WRITER", "xarm_cell"))
     srv = PrimitiveServer(os.environ["CROSSBOT_LIVE_DIR"], ns)
     stages = []; away = {"left": False, "right": False}; slot_spot = {}
+    global _CUPEST, _LEDGER
+    BASE_READS = os.environ.get("CROSSBOT_SIM_READS_BASELINE") == "1"     # baseline flag: old simulator reads inside skills
+    _CUPEST = None if BASE_READS else CupEstimate(); _LEDGER = None; all_fb = {}
+    _orig_bp = T.body_pose; _orig_grip = ep.grip; _orig_settle = ep.grip_settle
+
+    def _bp_rec(path, *a_, **k_):
+        if _LEDGER is not None and path == ep.obj_path:
+            caller = __import__("sys")._getframe(1).f_code.co_name
+            if caller == "step":
+                if getattr(ep.tilt_guard, "active", False):
+                    _fallback("F11", "Episode.step tilt guard", "safety tilt guard reads the simulated cup acceleration (the recorder's true-pose log is logging only)")
+            elif caller not in ("p_place", "p_look", "_cup_pose", "evaluation"):
+                _fallback("F11", caller, "simulated cup pose read inside a skill")
+        return _orig_bp(path, *a_, **k_)
+    T.body_pose = _bp_rec
+
+    def _grip_hook(orig):
+        def g_(side, to, *a_, **k_):
+            out = orig(side, to, *a_, **k_)
+            if _CUPEST is not None:
+                c_ = ep.ctl[side]; fr = float(c_.q()[c_.grip_idx[0]])
+                if to >= 0.2:
+                    _CUPEST.on_close(ep, side, fr, float(to))
+                else:
+                    _CUPEST.on_open(ep, side)
+            return out
+        return g_
+    ep.grip = _grip_hook(_orig_grip); ep.grip_settle = _grip_hook(_orig_settle)
     perc = {"mode": "primitives", "memory": {"namespace": MEM.ns, "uri": MEM.uri, "writer": MEM.robot, "log": MEM.log}, "calls": srv.log,
             "remaining_privileged": ["catalogue models (cup dims, machine model with slot and buttons, tray support height)",
                                      "station calibration (arm bases, table height, camera mounts)", "distractor and mat boxes (planner obstacles)",
@@ -2164,14 +2301,17 @@ def run_station_primitives(ep):
                                      "machine collision body is the scene truth until the machine is in memory"]}
 
     def done(ok, failure=None):
-        geo.clear(); geo.update(geo_t); ep.sc = sc_t
+        global _CUPEST, _LEDGER
+        geo.clear(); geo.update(geo_t); ep.sc = sc_t; T.body_pose = _orig_bp; ep.grip = _orig_grip; ep.grip_settle = _orig_settle; _HOOKS.clear()
+        perc["fallbacks_all_calls"] = list(all_fb.values()); perc["cup_estimate_events"] = _CUPEST.events if _CUPEST else None
+        perc["sim_reads_baseline"] = BASE_READS; _CUPEST = None; _LEDGER = None
         return {"ok": ok, "failure": failure, "stages": stages, "perceived": perc, "mode": "primitives"}
 
     def canon(e):
         e = str(e or ""); return ENTITY_ALIASES.get(e, e)
 
-    def remember(eid, label, xyz, yaw=None, sensor="", etype="object", ev=()):
-        MEM.observe(eid, label, [float(v) for v in xyz], yaw, sensor=sensor, entity_type=etype, evidence=list(ev))
+    def remember(eid, label, xyz, yaw=None, sensor="", etype="object", ev=(), std=0.003):
+        MEM.observe(eid, label, [float(v) for v in xyz], yaw, sensor=sensor, std_m=float(std), entity_type=etype, evidence=list(ev))
         r_ = MEM.recall(eid)
         if r_ is None:
             raise RuntimeError("memory read-back missing " + eid)
@@ -2192,6 +2332,8 @@ def run_station_primitives(ep):
             fxs["tray"]["yaw_deg"] = float(mem["serving_tray"]["yaw_deg"] or 0.0)
         if mem["customer_cup"]:
             sc["objects"][0] = _cup_dict(o0, {"xy": mem["customer_cup"]["xyz"][:2], "z_base": mem["customer_cup"]["xyz"][2]})
+            if _CUPEST is not None:
+                _CUPEST.set_seen(mem["customer_cup"]["xyz"], mem["customer_cup"].get("std_m") or 0.003, "memory (perceived)")
         geo.clear(); geo.update(g); ep.sc = sc; ep.sc_truth = sc_t
         return mem
 
@@ -2257,7 +2399,7 @@ def run_station_primitives(ep):
             if cup is not None:
                 sens = "+".join(cup.get("views", [])) or "cameras"
                 rm = remember("customer_cup", "paper coffee cup", [cup["xy"][0], cup["xy"][1], cup["z_base"]], sensor=sens, etype="cup", ev=["cosmos+sam3+depth"])
-                facts.append(fact_obs("customer_cup", rm, sens)); ev_["cup_xy_err_mm"] = _xy_mm(rm["xyz"], T.body_pose(ep.obj_path)["pos"])
+                facts.append(fact_obs("customer_cup", rm, sens)); ev_["cup_xy_err_mm"] = _xy_mm(rm["xyz"], _orig_bp(ep.obj_path)["pos"])
         if not facts:
             return False, "nothing perceived for target %s" % tgt, {"measured": meas}
         return True, None, {"facts": facts, "measured": meas, "evaluation_only": ev_}
@@ -2269,6 +2411,7 @@ def run_station_primitives(ep):
         side, dist = arm_for([r_["xyz"]], prm.get("arm"))
         meas = {"arm_candidate": side, "arm_dist_m": dist, "entity_position": [round(v, 4) for v in r_["xyz"]],
                 "note": "no motion: grasp, carry and set-down are one cuRobo skill here; the grasp runs at the start of the next place of this entity. No held state is claimed."}
+        _fallback("F8", "pick", "reach check only: the grasp runs inside the next place of this entity (combined cuRobo pick-and-place skill)")
         if side is None:
             return False, "no arm reaches %s (per-arm distance %s m, limit %.2f m)" % (eid, dist, ARM_REACH_M), {"measured": meas}
         return True, None, {"facts": [], "measured": meas}
@@ -2299,6 +2442,10 @@ def run_station_primitives(ep):
         if side is None:
             return False, "no single arm reaches both %s and %s (per-arm distances %s m, limit %.2f m): hand over via a surface both arms reach" % (eid, tid, dist, ARM_REACH_M), {"measured": meas}
         clear_other(side); o_p = ep.sc["objects"][0]; goal = {"type": "place", "xy": dst["xy"], "z_base": dst["z_base"], "arm": side}
+        _fallback("F8", "place", "grasp, carry and release run as one skill (pick does not grasp)")
+        _HOOKS["after_slide_out"] = after_slide_out
+        if _CUPEST is not None:
+            _CUPEST.expect = True; _CUPEST.release = None
         if kind == "surface->machine_slot":
             r_ = run_to_spout(ep, o=o_p, goal=goal, side=side); release = slot_xy(); slot_spot["xy"] = release
         elif kind == "machine_slot->surface":
@@ -2306,20 +2453,33 @@ def run_station_primitives(ep):
         else:
             r_ = run_side_place(ep, o_p, goal, side, lidded=False); release = dst["xy"]
         away[side] = True; r_["stage"] = "place:%s->%s" % (eid, tid); stages.append(r_)
-        fr = rig_frames(list(rigs), ep=ep); cup, cd = perceive_cup(ep, fr, model, near=release, near_tol=0.05); src_tag = "cosmos+sam3+depth"
+        if _CUPEST is not None:
+            _CUPEST.expect = False
+            if _CUPEST.held is not None:      # skill ended without opening (failure): the cup may still be in hand
+                meas["still_held_by"] = _CUPEST.held
+        _HOOKS.pop("after_slide_out", None)
+        fr = rig_frames(list(rigs), ep=ep); cup, cd = perceive_cup(ep, fr, model, near=release, near_tol=0.05); src_tag = "cosmos+sam3+depth"; std_c = 0.003
         if cup is None and dst["kind"] == "machine_slot" and r_.get("ok"):
-            cup = {"xy": release, "z_base": dst["z_base"], "views": []}; src_tag = "own release pose (cup hidden under the brew head)"
+            rel = _CUPEST.release if _CUPEST is not None else None
+            if rel is not None:          # F9 fix: measured end-effector pose at release (proprioception) with its covariance
+                cup = {"xy": rel["xyz"][:2], "z_base": rel["xyz"][2], "views": []}; src_tag = "proprioception (joint FK at release x in-hand offset)"; std_c = rel["std_m"]
+                meas["release_estimate"] = rel
+            else:
+                cup = {"xy": release, "z_base": dst["z_base"], "views": []}; src_tag = "own release target (cup hidden under the brew head)"
+                _fallback("F9", "place", "cup hidden under the brew head and no proprioceptive release estimate: position taken from the placement target")
         if cup is None:          # not where it should be: look for it anywhere so memory stays true
             cup, cd = perceive_cup(ep, fr, model)
         rm = None
         if cup is not None:
-            rm = remember(eid, "paper coffee cup", [cup["xy"][0], cup["xy"][1], cup["z_base"]], sensor="+".join(cup.get("views", [])) or "arm_release",
-                          etype="cup", ev=[src_tag])
+            rm = remember(eid, "paper coffee cup", [cup["xy"][0], cup["xy"][1], cup["z_base"]], sensor="+".join(cup.get("views", [])) or "joint_encoders",
+                          etype="cup", ev=[src_tag], std=std_c)
         err = None if rm is None else _xy_mm(rm["xyz"], release)
         at_target = err is not None and err <= s_cfg["pos_tol_m"] * 1e3
         meas.update(skill_ok=bool(r_.get("ok")), skill_failure=r_.get("failure"), perceived=None if rm is None else [round(v, 4) for v in rm["xyz"]],
                     perceived_source=src_tag if rm else None, err_to_release_mm=err, release_xy=[round(v, 4) for v in release])
-        tp = T.body_pose(ep.obj_path)["pos"]
+        def evaluation():
+            return _orig_bp(ep.obj_path)
+        tp_ = evaluation(); tp = tp_["pos"]
         if tid == "espresso_machine":
             ttrue = goal_t["spout"]["xy"]
         elif tid == "serving_tray":
@@ -2330,7 +2490,7 @@ def run_station_primitives(ep):
             ttrue = None
         ev_ = {"truth_cup_xy": [round(float(v), 4) for v in tp], "truth_err_to_true_target_mm": _xy_mm(tp, ttrue) if ttrue is not None else None}
         if tid == "espresso_machine":
-            ev_["truth_under_outlet"] = bool(FILL.cup_under_spout(tp, success.tilt_deg(T.body_pose(ep.obj_path)["quat"]), goal_t["spout"]["xy"], goal_t["spout"]["z_base"], xy_tol=0.022))
+            ev_["truth_under_outlet"] = bool(FILL.cup_under_spout(tp, success.tilt_deg(tp_["quat"]), goal_t["spout"]["xy"], goal_t["spout"]["z_base"], xy_tol=0.022))
         ok = bool(r_.get("ok")) and at_target
         why = None if ok else (str(r_.get("failure")) if not r_.get("ok") else ("not re-perceived after the motion" if rm is None else "re-perceived %.1f mm from the release spot" % err))
         facts = [{"s": eid, "p": "on", "o": tid, "source": src_tag, "position": [round(v, 4) for v in rm["xyz"]]}] if ok else []
@@ -2361,11 +2521,32 @@ def run_station_primitives(ep):
             ep.set_fill(BREW_TARGET_FRACTION); ep.step(SUB)
         filled = (not ep.fill_dynamic) or (ep.fill_fraction or 0.0) >= BREW_TARGET_FRACTION - 1e-6
         meas.update(waited_sim_s=round(n / PHYS_HZ, 2), fill_fraction=ep.fill_fraction, brew_log=ep.brew_log[-4:], fill_source="simulated machine brew state")
+        _fallback("F11", "press", "press success and fill level read from the simulated machine (button travel, brew state), not from the robot's sensors")
         facts = [{"s": "espresso_machine", "p": "brewed", "o": button, "source": "machine"}]
         if filled:
             facts.append({"s": "customer_cup", "p": "filled_with", "o": "coffee", "source": "machine brew log (sim)", "fill_fraction": ep.fill_fraction})
         ok = (not ep.panel.state.brewing) and filled
         return ok, None if ok else ("brew did not fill a cup: %s" % [b_.get("event") for b_ in ep.brew_log[-4:]]), {"facts": facts, "measured": meas}
+
+    def after_slide_out(ep_, side):
+        """F9: as soon as the cup is out of the brew head, look at it with the holding arm's wrist camera (and the bird-eye
+        camera) and re-fix the in-hand offset from that observation."""
+        try:
+            est = _CUPEST.pose(ep_)["pos"] if _CUPEST is not None else None
+            fr_ = rig_frames(["%s_wrist" % side, "bird_eye"], ep=ep_)
+            cup_, cd_ = perceive_cup(ep_, fr_, model, near=est[:2] if est is not None else None, near_tol=0.06)
+            rec = {"event": "reobserve_after_slide_out", "arm": side, "seen": cup_ is not None, "estimate_before": None if est is None else [round(float(v), 4) for v in est]}
+            if cup_ is not None:
+                xyz = [cup_["xy"][0], cup_["xy"][1], cup_["z_base"]]; sens = "+".join(cup_.get("views", [])) or "wrist"
+                remember("customer_cup", "paper coffee cup", xyz, sensor=sens, etype="cup", ev=["cosmos+sam3+depth (held, after leaving the brew head)"])
+                if _CUPEST is not None:
+                    rec["estimate_minus_seen_mm"] = round(float(np.linalg.norm(np.subtract(est, xyz))) * 1e3, 2) if est is not None else None
+                    _CUPEST.reanchor(ep_, xyz, "camera (%s) after leaving the brew head" % sens)
+            if _CUPEST is not None:
+                _CUPEST.events.append(rec)
+        except Exception as ex_:
+            if _CUPEST is not None:
+                _CUPEST.events.append({"event": "reobserve_after_slide_out", "error": str(ex_)[:200]})
 
     H = {"look": p_look, "pick": p_pick, "place": p_place, "press": p_press}
     while True:
@@ -2376,10 +2557,17 @@ def run_station_primitives(ep):
         if sk not in H:
             srv.reply(ep, cmd, False, "unknown primitive %s; this executor offers %s" % (sk, sorted(H))); continue
         ep.chain_stage = "%s %s" % (sk, prm.get("entity") or prm.get("target") or ""); ep.phase = sk; _plog("primitive " + sk, ep, params=prm)
+        _LEDGER = {}; n_ev = len(_CUPEST.events) if _CUPEST else 0
         try:
             ok, why, extra = H[sk](prm)
         except Exception as ex:
             ok, why, extra = False, "%s: %s" % (type(ex).__name__, str(ex)[:300]), {}
+        fbs = list(_LEDGER.values()); _LEDGER = None
+        for f_ in fbs:
+            k_ = (f_["id"], f_["where"]); all_fb[k_] = dict(all_fb.get(k_, dict(f_, count=0)), count=all_fb.get(k_, {"count": 0})["count"] + f_["count"])
+        extra = dict(extra, fallbacks=fbs, sim_reads_baseline=BASE_READS)
+        if _CUPEST is not None and len(_CUPEST.events) > n_ev:
+            extra["cup_estimate_events"] = _CUPEST.events[n_ev:]
         srv.reply(ep, cmd, ok, why, **extra)
     n_fail = sum(1 for x in srv.log if not x.get("success"))
     return done(bool(srv.log), None if srv.log else "no primitive calls before STOP")
