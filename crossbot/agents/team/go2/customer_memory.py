@@ -3,6 +3,7 @@
 Detections come from the Go2's own perception (SAM 3 person masks + aligned depth for the 3D position, Qwen3.5 pointing,
 posture and appearance per person). This agent decides WHO each detection is:
   associate   geometric association to remembered customers (position gate) -> matched / candidates / unmatched
+  consolidate one person fused into two clusters from two viewpoints counts once (position + Qwen appearance check)
   reidentify  Qwen compares an unmatched or ambiguous detection's appearance with remembered customers' descriptions
               (a person who moved seats is the same customer, not a new one)
   register    still-unknown people become new customers; a new person in a region surveyed before is a NEW ARRIVAL
@@ -103,6 +104,30 @@ def build_customer_memory_agent(registry: Registry, *, llm: Optional[Callable[[s
         log.append(f"associate: {len(matched)} matched by position, {len(unmatched)} unmatched")
         return {"matched": matched, "unmatched": unmatched, "log": log}
 
+    def consolidate(s: CMState) -> CMState:
+        """One person seen twice in one survey (two views fused into two nearby clusters) is one person: an unmatched
+        detection within 1.0 m of another detection of this survey, at the same table, with a matching appearance
+        (Qwen judges; without a model, position alone) is dropped as a duplicate view."""
+        keep, log = [], list(s.get("log", []))
+        others = list(s["matched"])
+        for d in s["unmatched"]:
+            near = [o for o in others + keep if o is not d and math.dist(o["xy"], d["xy"]) < 1.0 and o.get("table") == d.get("table")]
+            dup = None
+            for o in near:
+                if llm is None or not (o.get("appearance") and d.get("appearance")):
+                    dup = o; break
+                ans = llm(f"""Two detections from the same look around a cafe, {math.dist(o['xy'], d['xy']):.2f} m apart at the same table:
+A: "{o['appearance']}" ({o.get('posture', '?')})
+B: "{d['appearance']}" ({d.get('posture', '?')})
+Are A and B the same person seen from two viewpoints? Answer only JSON: {{"same": true|false, "why": "<short>"}}""")
+                if (ans or {}).get("same") is True:
+                    dup = o; break
+            if dup is not None:
+                log.append(f"consolidate: detection at {[round(v, 2) for v in d['xy']]} is the same person as {dup.get('id', 'another detection')} (duplicate view)")
+            else:
+                keep.append(d)
+        return {"unmatched": keep, "log": log}
+
     def reidentify(s: CMState) -> CMState:
         matched, still, log = list(s["matched"]), [], list(s.get("log", []))
         taken = {m["id"] for m in matched}
@@ -182,10 +207,12 @@ Answer only JSON: {{"same_as": "<customer id or null>", "confidence": <0-1>, "wh
         return {"facts": facts}
 
     g = StateGraph(CMState)
-    for name, fn in (("associate", associate), ("reidentify", reidentify), ("register", register), ("departures", departures), ("persist", persist)):
+    for name, fn in (("associate", associate), ("consolidate", consolidate), ("reidentify", reidentify), ("register", register), ("departures", departures), ("persist", persist)):
         g.add_node(name, fn)
     g.add_edge(START, "associate")
-    g.add_conditional_edges("associate", lambda s: "reidentify" if s["unmatched"] and llm is not None else "register",
+    g.add_conditional_edges("associate", lambda s: "consolidate" if s["unmatched"] else "register",
+                            {"consolidate": "consolidate", "register": "register"})
+    g.add_conditional_edges("consolidate", lambda s: "reidentify" if s["unmatched"] and llm is not None else "register",
                             {"reidentify": "reidentify", "register": "register"})
     g.add_edge("reidentify", "register"); g.add_edge("register", "departures"); g.add_edge("departures", "persist"); g.add_edge("persist", END)
     return g.compile()

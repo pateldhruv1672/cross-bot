@@ -1315,8 +1315,9 @@ class Survey:
                 self.stage = "turn"
             else:
                 w = self.wps[0]; d = w - p[:2]; dist = float(np.linalg.norm(d))
-                if dist < self.best_d - 0.1:
-                    self.best_d, self.best_t = dist, t
+                turning = abs(wrap(math.atan2(d[1], d[0]) - yaw)) > 0.6
+                if dist < self.best_d - 0.1 or turning:          # turning in place toward the waypoint is progress
+                    self.best_d, self.best_t = min(dist, self.best_d), t
                 elif t - self.best_t > 8.0:                    # no progress for 8 s: step back and plan again
                     self.backups = getattr(self, "backups", 0) + 1
                     ev("stuck", view=self.vi, xy=np.round(p[:2], 3).tolist(), waypoint=np.round(w, 3).tolist(), dist=round(dist, 2), backups=self.backups)
