@@ -70,7 +70,10 @@ class OpenAICompatibleVLM:
                           headers={"Authorization": "Bearer " + self.api_key} if self.api_key else {}, json=body)
         r.raise_for_status()
         j = r.json()
-        text = j["choices"][0]["message"]["content"]
+        msg = j["choices"][0]["message"]
+        # reasoning models served by vLLM with a reasoning parser (Cosmos-Reason2) can return the whole answer in
+        # reasoning_content with content None
+        text = msg.get("content") or msg.get("reasoning_content") or msg.get("reasoning") or ""
         self.last.update(latency_s=round(_time.time() - t0, 3), usage=j.get("usage"), finish_reason=j["choices"][0].get("finish_reason"), text=text)
         return parse_json(text)
 
