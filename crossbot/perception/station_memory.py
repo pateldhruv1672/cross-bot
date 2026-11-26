@@ -18,6 +18,7 @@ import numpy as np
 
 DEFAULT_ENV = "~/.config/crossbot/crossbot-neo4j-test-aruco.env"
 DYNAMIC_TYPES = ("person", "cup")
+SHARED_NS_PREFIX = "test:agent_teams:"     # agent-team runs: one namespace per run on the shared database, written and read back by every robot
 
 
 def _yaw_quat(yaw_deg: float) -> List[float]:
@@ -39,8 +40,9 @@ class StationMemory:
         from crossbot.memory.graph import MemoryGraph
         path = os.path.expanduser(env_path or os.environ.get("CROSSBOT_MEMORY_ENV", DEFAULT_ENV))
         e = testdb._parse(path)
-        if not testdb.is_disposable(e["NEO4J_URI"]):
-            raise RuntimeError(f"refusing non-disposable memory database {e['NEO4J_URI']}")
+        if not testdb.is_disposable(e["NEO4J_URI"]) and not str(namespace).startswith(SHARED_NS_PREFIX):
+            raise RuntimeError(f"refusing non-disposable memory database {e['NEO4J_URI']} for namespace {namespace!r} "
+                               f"(the shared database is allowed only for {SHARED_NS_PREFIX}* run namespaces)")
         self.uri, self.ns, self.robot = e["NEO4J_URI"], namespace, robot
         self._MG = MemoryGraph
         self.store = Neo4jStore(e["NEO4J_URI"], e["NEO4J_USER"], e["NEO4J_PASSWORD"], e.get("NEO4J_DATABASE", "neo4j"))

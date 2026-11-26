@@ -159,7 +159,7 @@ class Episode:
                 SimulationManager.step(steps=1)
             self.k += 1
             if self.tilt_guard.active and self.obj_path and self.k % 2 == 0:      # measured cup acceleration at 60 Hz
-                self.accel.update(self.k / PHYS_HZ, T.body_pose(self.obj_path)["pos"], self.phase)
+                self.accel.update(self.k / PHYS_HZ, _tilt_pose(self)["pos"], self.phase)
             if self.k % SUB == 0:
                 self.record()
 
@@ -172,7 +172,7 @@ class Episode:
             # abort limit follows the current fill (quasi-static brim proxy minus the 0.5 m/s^2 carry-acceleration tilt
             # minus 1 deg): full cup 11.4 deg, empty 20 deg (crossbot.datagen.fill.spill_limits). PROXY, not spill-safe.
             self.tilt_guard.limit = FILL.spill_limits(ACFG, self.fill_fraction or 0.0)["abort_deg"]
-            self.tilt_guard.check(pose["quat"], self.phase)      # raises HS.TiltAbort -> the attempt fails
+            self.tilt_guard.check(_tilt_pose(self)["quat"] if self.tilt_guard.active else pose["quat"], self.phase)      # raises HS.TiltAbort -> the attempt fails
         travel = T.button_travel(); self.panel.update(self.k / PHYS_HZ, travel)
         if self.fill_dynamic:
             self.update_brew_fill(pose)
@@ -498,11 +498,13 @@ def run_press(ep, button=None, expect=None, side=None):
     if not r1.get("success"):
         return {"ok": False, "failure": "plan pre-press/stroke: " + "; ".join(why), "arm": side}
     ep.phase = "approach"; ep.follow(side, r1["traj"], ep.tgt[side][1])
+    ep.step(int(0.2 * PHYS_HZ)); _hook("press_pre", ep, side)       # primitive mode: effort baseline at the pre-press pose
     ep.phase = "press"
     r2 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": push.tolist(), "quat": qd}], obstacles=obs, other_spheres=osph)
     if not r2.get("success"):
         return {"ok": False, "failure": "plan press: " + str(r2.get("status") or r2.get("error")), "arm": side}
     ep.follow(side, r2["traj"], ep.tgt[side][1]); ep.step(int(0.3 * PHYS_HZ))
+    _hook("press_hold", ep, side, b, push, W.button_frame(geo["machine"]["features"], b)[1])     # primitive mode: sensed travel + push force
     tcp_end, _ = _tcp(ep, side)
     _, nrm = W.button_frame(geo["machine"]["features"], b)
     diag = {"tcp_minus_push_mm": [round(float(v) * 1000, 1) for v in (np.asarray(tcp_end) - push)],
@@ -556,6 +558,11 @@ def _cup_in_tool(ep, side):
 def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10, -20, 20), accept=None):
     """Side grasp with the tool axis along world yaw theta (+spread). `accept(r, g)` may veto a planned grasp before any
     motion (used to pre-check that the carry/slide after this grasp is plannable). Returns (candidate, None) or (None, err)."""
+    if _SPLIT["mode"] == "place":           # F8: the grasp was made by pick; resume from it without moving
+        st_ = _SPLIT["state"] or {}; caller = sys._getframe(1).f_code.co_name
+        if st_.get("side") == side and (caller == "run_from_spout" or (abs(float(st_.get("theta", 99.0)) - float(theta)) < 0.05 and tuple(st_.get("spread") or ()) == tuple(spread))):
+            return st_["cand"], None
+        return None, "held grasp was made for another approach"
     h = o["dims"].get("h", 0.09)
     g = W.side_grasp_candidates(o, theta, spread_deg=spread, z_frac=max(SPOUT_GRASP_FRAC, SIDE_TCP_MIN_M / h))
     obs = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + [W.object_box(x) for x in ep.sc["objects"] if x["id"] != o["id"]]
@@ -614,6 +621,8 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
         rise = T.body_pose(ep.obj_path)["pos"][2] - o["pos"][2]
         if rise < 0.6 * lift:
             return None, f"grasp slipped (object rose {rise*1000:.0f} mm of {lift*1000:.0f})"
+    if _SPLIT["mode"] == "pick":
+        _SPLIT["state"] = {"side": side, "theta": float(theta), "spread": tuple(spread), "cand": g[r["goal_index"]], "grasp_diag": gd}
     return g[r["goal_index"]], None
 
 
@@ -742,6 +751,32 @@ def _yaw_of(quat_wxyz):
 _CUPEST = None
 _LEDGER = None
 _HOOKS = {}
+_SPLIT = {"mode": None, "state": None}      # F8: "pick" runs a skill up to the verified grasp; "place" resumes it from the held grasp
+
+
+def _efforts(ep, side):
+    """Joint efforts of the arm articulation (robot's own sensing). Tries the API names of the installed Isaac version."""
+    a_ = ep.ctl[side].a
+    for nm in ("get_dof_projected_joint_forces", "get_measured_joint_efforts", "get_dof_efforts", "get_applied_joint_efforts"):
+        f = getattr(a_, nm, None)
+        if f is None:
+            continue
+        try:
+            v = f(); v = v.numpy() if hasattr(v, "numpy") else v
+            return {"api": nm, "tau": np.asarray(v, float).reshape(-1).tolist()}
+        except Exception as ex:
+            last = "%s: %s" % (nm, str(ex)[:80])
+    return {"api": "none (%s)" % (locals().get("last") or "no effort API"), "tau": None}
+
+
+def _tilt_pose(ep):
+    """Cup pose for the tilt guard: robot state (gripper link pose from the joint state, i.e. forward kinematics, times the
+    in-hand offset) while held in primitive mode; otherwise the simulated cup (baseline), reported as F11."""
+    if _CUPEST is not None and _CUPEST.held is not None and getattr(_CUPEST, "off_tcp", None) is not None:
+        return _CUPEST.fast_pose(ep)
+    if _LEDGER is not None and getattr(ep.tilt_guard, "active", False):
+        _fallback("F11", "tilt guard", "tilt guard reads the simulated cup (no in-hand estimate available)")
+    return T.body_pose(ep.obj_path)
 
 
 def _qwxyz_mul(a, b):
@@ -798,6 +833,7 @@ class CupEstimate:
             return
         p, q = self._fk(ep, side); self.held = side; self.q0 = q
         self.off = _qwxyz_rot(_qwxyz_inv(q), self.pos - p)        # cup centre in the tool frame, from the PERCEIVED cup at grasp
+        tp_, tq_ = _tcp(ep, side); self.q0_tcp = list(tq_); self.off_tcp = _qwxyz_rot(_qwxyz_inv(list(tq_)), self.pos - np.asarray(tp_, float))
         contact = None if finger_rad is None or closed_target is None else bool(finger_rad < closed_target - 0.05)
         self.events.append({"event": "grasp", "arm": side, "tcp_fk": [round(float(v), 4) for v in p], "cup_seen_at_grasp": [round(float(v), 4) for v in self.pos],
                             "cup_source_at_grasp": self.source, "finger_rad": None if finger_rad is None else round(float(finger_rad), 4),
@@ -809,6 +845,12 @@ class CupEstimate:
             p, q = self._fk(ep, self.held)
             self.pos = p + _qwxyz_rot(q, self.off); self.quat = _qwxyz_mul(q, _qwxyz_mul(_qwxyz_inv(self.q0), [1.0, 0.0, 0.0, 0.0]))
         return {"pos": [float(v) for v in self.pos], "quat": [float(v) for v in self.quat]}
+
+    def fast_pose(self, ep):
+        """Per-step pose for the tilt guard: gripper link pose (forward kinematics of the joint state) x in-hand offset."""
+        tp, tq = _tcp(ep, self.held); tq = list(tq)
+        return {"pos": [float(v) for v in np.asarray(tp, float) + _qwxyz_rot(tq, self.off_tcp)],
+                "quat": [float(v) for v in _qwxyz_mul(tq, _qwxyz_inv(self.q0_tcp))]}
 
     def on_open(self, ep, side):
         if self.held != side:
@@ -825,6 +867,7 @@ class CupEstimate:
             return
         p, q = self._fk(ep, self.held); self.pos = np.asarray(xyz, float)
         self.off = _qwxyz_rot(_qwxyz_inv(q), self.pos - p); self.q0 = q; self.quat = [1.0, 0.0, 0.0, 0.0]; self.source = source
+        tp_, tq_ = _tcp(ep, self.held); self.q0_tcp = list(tq_); self.off_tcp = _qwxyz_rot(_qwxyz_inv(list(tq_)), self.pos - np.asarray(tp_, float))
         self.events.append({"event": "reanchor", "arm": self.held, "cup_seen": [round(float(v), 4) for v in xyz], "source": source})
 
 
@@ -964,6 +1007,8 @@ def run_to_spout(ep, o=None, goal=None, side=None):
             break
     if cand is None:
         return {"ok": False, "failure": "no plannable diagonal approach: " + "; ".join(str(t["error"]) for t in tried[:8]), "arm": side, "mix_tried": tried}
+    if _SPLIT["mode"] == "pick":            # F8: pick ends with the verified grasp and lift; place resumes from here
+        return {"ok": True, "picked": True, "failure": None, "arm": side, "skill": "run_to_spout"}
     gq = slot["quat"]; dt = _tool_axis(slot); dyaw = slot["yaw"] - cand["yaw"]
     tcp, _ = _tcp(ep, side); off = _rot_z(tcp - np.asarray(_cup_pose(ep)["pos"]), dyaw)
     spot, ins, pre, drop = spout_targets(goal["xy"], goal["z_base"], off, dt, _machine_dir(), profile, _wand_xy())
@@ -1113,14 +1158,17 @@ def run_from_spout(ep, o=None, goal=None, side=None):
     gq = cand["quat"]; dt = _tool_axis(cand)
     tcp, _ = _tcp(ep, side)
     ep.holding[side] = _holding(o); ep.tilt_guard.active = True
-    ep.phase = "slide_out"
-    r2 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - 0.14 * dt).tolist(), "quat": gq}], obstacles=obs, other_spheres=osph, attach=held(ep, o),
-                           upright=_upright(ep, side), other_held=_other_held(ep, side))
-    if not r2.get("success"):
-        return {"ok": False, "failure": "plan slide out: " + str(r2.get("status") or r2.get("error")), "arm": side,
-                "slide_reply": {k_: v_ for k_, v_ in r2.items() if k_ not in ("traj", "rejected_traj") and len(json.dumps(v_, default=str)) < 600}}
-    held_follow(ep, side, r2["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
-    _hook("after_slide_out", ep, side)          # primitive mode: wrist re-observation of the cup as soon as it is out of the brew head (F9)
+    if _SPLIT["mode"] != "place":          # F8: in place mode the slide out already happened in pick
+        ep.phase = "slide_out"
+        r2 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - 0.14 * dt).tolist(), "quat": gq}], obstacles=obs, other_spheres=osph, attach=held(ep, o),
+                               upright=_upright(ep, side), other_held=_other_held(ep, side))
+        if not r2.get("success"):
+            return {"ok": False, "failure": "plan slide out: " + str(r2.get("status") or r2.get("error")), "arm": side,
+                    "slide_reply": {k_: v_ for k_, v_ in r2.items() if k_ not in ("traj", "rejected_traj") and len(json.dumps(v_, default=str)) < 600}}
+        held_follow(ep, side, r2["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
+        _hook("after_slide_out", ep, side)          # primitive mode: wrist re-observation of the cup as soon as it is out of the brew head (F9)
+    if _SPLIT["mode"] == "pick":            # F8: pick from the machine slot = grasp, lift, slide out of the brew head
+        return {"ok": True, "picked": True, "failure": None, "arm": side, "skill": "run_from_spout"}
     tcp, _ = _tcp(ep, side); off0 = tcp - np.asarray(_cup_pose(ep)["pos"]); p0 = _cup_pose(ep)
     spot = np.array([goal["xy"][0], goal["xy"][1], goal["z_base"] + 0.003])
     # cup-reliability round 1: the placing tool yaw may differ from the reach-in yaw (axisymmetric cup): plan the carry
@@ -1534,6 +1582,11 @@ def run_side_place(ep, o, goal, side, lidded=False):
     cand, err = _side_pick(ep, side, o, theta, lift, osph, approach=0.08, spread=SIDE_PICK_SPREAD, accept=accept)
     if cand is None:
         return {"ok": False, "failure": str(err), "arm": side}
+    if _SPLIT["mode"] == "pick":            # F8: pick ends with the verified grasp and lift
+        _SPLIT["state"]["chosen"] = dict(chosen)
+        return {"ok": True, "picked": True, "failure": None, "arm": side, "skill": "run_side_place"}
+    if _SPLIT["mode"] == "place" and not chosen:
+        chosen.update((_SPLIT["state"] or {}).get("chosen") or {})
     dyaw = math.radians(chosen.get("dd", 0)); gq = chosen.get("quat", cand["quat"]); dt = _tool_axis({"yaw": cand["yaw"] + dyaw})
     tcp, _ = _tcp(ep, side); off = _rot_z(tcp - np.asarray(_cup_pose(ep)["pos"]), dyaw)
     place = np.array([goal["xy"][0], goal["xy"][1], goal["z_base"] + 0.003 + PLACE_DZ]) + off; pre = place + np.array([0, 0, 0.06])
@@ -1914,7 +1967,7 @@ def perceive_cup(ep, frames, model, near=None, near_tol=0.06):
     (top_d, h). Candidates must match the catalogue radius (+-6 mm) and, if `near` is given, lie within near_tol of it.
     Multi-view: candidates within 15 mm are fused (inverse-variance)."""
     from crossbot.perception import station_obs as SO
-    r_model = float(model["top_d"]) / 2; cands = []; cosmos = {}
+    r_model = None if model.get("top_d") is None else float(model["top_d"]) / 2; cands = []; cosmos = {}
     for n, fr in frames.items():
         f = SO.rgbd_frame(fr, "xarm_cell", n, ep.k / PHYS_HZ)
         # Cosmos-Reason2 says WHICH object is the customer cup (a point); SAM 3 + depth give its geometry. A SAM 3 mask
@@ -1926,7 +1979,7 @@ def perceive_cup(ep, frames, model, near=None, near_tol=0.06):
         # scene 700: SAM 3 returns no mask for "paper coffee cup" on the plain white cup, but finds it as "cup"; the
         # catalogue-radius and no-handle checks below still reject mugs
         for c in SO.cup_candidates(_seg(), f, concepts=("paper coffee cup", "cup")):
-            if "xy" not in c or abs(c["radius"] - r_model) > 0.006 or "handle_not_visible" not in c["quality"]:
+            if "xy" not in c or (r_model is not None and abs(c["radius"] - r_model) > 0.006) or "handle_not_visible" not in c["quality"]:
                 continue
             if near is not None and np.hypot(c["xy"][0] - near[0], c["xy"][1] - near[1]) > near_tol:
                 continue
@@ -1946,7 +1999,7 @@ def perceive_cup(ep, frames, model, near=None, near_tol=0.06):
     grp = [c for c in cands if np.hypot(c["xy"][0] - best["xy"][0], c["xy"][1] - best["xy"][1]) < 0.015]
     w = np.array([1.0 / max(c["sigma_xy_m"], 5e-4) ** 2 for c in grp]); xy = (np.array([c["xy"] for c in grp]) * w[:, None]).sum(0) / w.sum()
     rim = float(np.average([c["rim_z"] for c in grp], weights=w))
-    return {"xy": xy.tolist(), "rim_z": rim, "z_base": rim - float(model["h"]), "views": [c["sensor"] for c in grp],
+    return {"xy": xy.tolist(), "rim_z": rim, "z_base": None if model.get("h") is None else rim - float(model["h"]), "views": [c["sensor"] for c in grp],
             "scores": [round(c["score"], 3) for c in grp], "radius": [round(c["radius"], 4) for c in grp],
             "cosmos_selected": [bool(c.get("cosmos_point")) for c in grp], "cosmos": cosmos}, {"n_candidates": len(cands), "cosmos": cosmos}
 
@@ -2219,12 +2272,30 @@ def run_make_coffee_perceived(ep):
 # press(entity). No stage list and no order check: every call rebuilds the planning scene from shared memory read at call
 # time, chooses the motion type and the arm from geometry, runs the cuRobo skill in physics, re-perceives the result and
 # writes it back to memory. Which primitive to call, on what, and when is decided by the robot's agents, not here.
-# The stage executor above (LiveGate + run_make_coffee_perceived) stays as the labelled baseline.
+# pick grasps, lifts and verifies the grasp (F8); place only carries, sets down and releases. Baselines kept behind flags:
+# CROSSBOT_PLACE_GRASPS_BASELINE=1 (old combined grasp-in-place), CROSSBOT_SIM_READS_BASELINE=1 (old simulator reads),
+# CROSSBOT_CUP_SIZE_CATALOGUE=1 (catalogue cup size). The stage executor (LiveGate + run_make_coffee_perceived) stays too.
 PRIMITIVES = os.environ.get("CROSSBOT_PRIMITIVES") == "1"
 ENTITY_ALIASES = {"mug_1": "customer_cup", "cup": "customer_cup", "coffee_machine": "espresso_machine",
                   "handover_spot": "handover_coaster", "tray": "serving_tray"}
 ARM_REACH_M = float(os.environ.get("CROSSBOT_ARM_REACH_M", "0.75"))
 SLOT_MATCH_M = 0.04          # an entity within this of the machine's slot spot counts as standing in the machine
+PRESS_TRAVEL_MIN_M = 0.003   # machine spec: one_cup triggers at 3 mm cap travel
+PRESS_FORCE_MIN_N = 0.3      # sensed push force along the button normal that counts as contact
+PRESS_SHORT_MIN_M = 0.001    # or: the stiff arm stopped this far short of the commanded push (pushed back by the button spring)
+FINGERTIP_BEYOND_TCP_M = 0.0025   # gripper geometry: closed fingertip face beyond the TCP along the press axis (press calibration: 4.5 mm push -> 3.47 mm travel with the TCP 3.5 mm short)
+SKILLS_SPEC = {
+    "look": {"params": {"target": "optional: 'station' (default) | 'espresso_machine' | an entity id", "arm": "optional 'left'|'right' (espresso_machine only)"},
+             "effect": "perceive and write to memory; cups: position, size from depth, fill level from depth when visible from above"},
+    "pick": {"params": {"entity": "entity id (cups only)", "for_target": "entity id the object will be placed on next; required when picking from a table surface, optional from the machine slot", "arm": "optional"},
+             "effect": "approach, grasp, lift (and slide out of the machine slot); verified by finger contact (drive stopped short of closed + grip effort), camera re-perception in hand (rise with the lift, centred between the pads)"},
+    "place": {"params": {"entity": "the held entity", "target": "espresso_machine | handover_coaster | serving_tray | any remembered surface entity", "arm": "ignored: the holding arm places"},
+              "effect": "carry, set down, release, retreat; refuses if the entity is not held (place never grasps)"},
+    "press": {"params": {"entity": "espresso_machine", "button": "one_cup (default) | two_cups | other machine buttons", "arm": "optional"},
+              "effect": "press the button; success from the robot's own sensing (fingertip travel past the cap from kinematics + push force from joint efforts); then wait the machine's specified brew time"}}
+
+
+CATALOG_INSPECT = {"params": {"target": "xarm_station | station | espresso_machine | an entity id"}, "effect": "same as look; adds inspected_by(target, xarm7_bimanual) and measured.station_calibration"}
 
 
 class PrimitiveServer(LiveGate):
@@ -2234,8 +2305,10 @@ class PrimitiveServer(LiveGate):
         super().__init__(d); self.ns = memory_ns
 
     def next(self, ep, timeout_sim_s=7200.0):
-        self._write("ready.json", {"executor": "xarm7_bimanual_station", "mode": "primitives", "primitives": list(self.PRIMS),
-                                   "memory_namespace": self.ns, "t_wall": time.time(), "sim_t": ep.k / PHYS_HZ})
+        self._write("ready.json", {"executor": "xarm7_bimanual_station", "mode": "primitives", "primitives": list(self.PRIMS), "skills": dict(SKILLS_SPEC, inspect=CATALOG_INSPECT),
+                                   "catalog": {"skills": ["inspect", "pick", "place", "press"], "params": {"inspect": ["target"], "pick": ["object", "for_target"], "place": ["object", "target"], "press": ["device", "button"]},
+                                               "cmd_arm": "cmd.arm is honoured; the call is refused (never switched) when that arm cannot reach"},
+                                   "entity_aliases": ENTITY_ALIASES, "memory_namespace": self.ns, "t_wall": time.time(), "sim_t": ep.k / PHYS_HZ})
         n = 0
         while True:
             if (self.d.parent / "STOP").exists():
@@ -2259,29 +2332,59 @@ class PrimitiveServer(LiveGate):
                     wall_s=round(time.time() - cmd["_t0"], 1), executor_mode="primitives", **kw)
 
 
+def _cup_inside_z(frames, xy, r, zlo, zhi):
+    """Depth points inside the cup (within 0.55 r of its axis) seen by cameras looking down: the liquid surface, or the
+    inner bottom when empty. Returns the median height or None."""
+    zs = []; used = []
+    for n, fr in frames.items():
+        T_ = np.asarray(fr["T_world_cam"], float)
+        if fr.get("depth_mm") is None or T_[2, 2] > -0.5:
+            continue
+        d = np.asarray(fr["depth_mm"], float) / 1000.0; K = np.asarray(fr["K"], float); v, u = np.nonzero(d > 0)
+        z = d[v, u]; x = (u - K[0, 2]) * z / K[0, 0]; y = (v - K[1, 2]) * z / K[1, 1]
+        Pw = T_[:3, :3] @ np.stack([x, y, z]) + T_[:3, 3:4]
+        rr = np.hypot(Pw[0] - xy[0], Pw[1] - xy[1]); m = (rr < 0.55 * r) & (Pw[2] > zlo) & (Pw[2] < zhi)
+        if int(m.sum()) > 30:
+            zs.append(Pw[2][m]); used.append(n)
+    if not zs:
+        return None
+    a = np.concatenate(zs)
+    return {"median_z": float(np.median(a)), "n": int(a.size), "views": used}
+
+
 def run_station_primitives(ep):
     global _LEDGER
     from crossbot.datagen import multitable as _MT
+    from crossbot.datagen import machine as _MCH
     from crossbot.perception.station_memory import StationMemory
     sc_t, goal_t = ep.sc, ep.sc["goal"]
-    o0 = sc_t["objects"][0]; model = o0["dims"]; top = float(geo["top"])
+    o0 = sc_t["objects"][0]; top = float(geo["top"])
     geo_t = json.loads(json.dumps(geo, default=list)); s_cfg = cfg["tasks"][ep.job.task]["success"]
     ns = os.environ.get("CROSSBOT_MEMORY_NS") or "xarm_prims_%s_%d" % (str(sc_t.get("id", "scene")).replace("/", "_"), int(time.time()))
     MEM = StationMemory(ns, robot=os.environ.get("CROSSBOT_MEMORY_WRITER", "xarm_cell"))
     srv = PrimitiveServer(os.environ["CROSSBOT_LIVE_DIR"], ns)
     stages = []; away = {"left": False, "right": False}; slot_spot = {}
-    global _CUPEST, _LEDGER
-    BASE_READS = os.environ.get("CROSSBOT_SIM_READS_BASELINE") == "1"     # baseline flag: old simulator reads inside skills
+    global _CUPEST
+    BASE_READS = os.environ.get("CROSSBOT_SIM_READS_BASELINE") == "1"
+    BASE_PLACE = os.environ.get("CROSSBOT_PLACE_GRASPS_BASELINE") == "1"
+    SIZE_CAT = os.environ.get("CROSSBOT_CUP_SIZE_CATALOGUE") == "1"
     _CUPEST = None if BASE_READS else CupEstimate(); _LEDGER = None; all_fb = {}
+    _SPLIT.update(mode=None, state=None)
+    cat_model = dict(o0["dims"])
+    SIZE = {"model": dict(cat_model), "source": "catalogue", "measured": None}
+    CUPINFO = {"bottom_z": None, "bottom_source": None, "fill": None}
     _orig_bp = T.body_pose; _orig_grip = ep.grip; _orig_settle = ep.grip_settle
+    perc = {"mode": "primitives", "memory": {"namespace": MEM.ns, "uri": MEM.uri, "writer": MEM.robot, "log": MEM.log}, "calls": srv.log,
+            "baseline_flags": {"sim_reads": BASE_READS, "place_grasps": BASE_PLACE, "cup_size_catalogue": SIZE_CAT},
+            "declared_interface_facts": ["station calibration: arm bases, table height, camera mounts", "machine model: slot, buttons, button travel spec, brew time per button",
+                                         "support heights of known fixtures (tray floor)", "cup profile shape (taper) for the held-cup model"],
+            "remaining_privileged": ["distractor and mat boxes (planner obstacles)", "machine prior pose (aims the first wrist look only)",
+                                     "machine collision body is the scene truth until the machine is in memory"]}
 
     def _bp_rec(path, *a_, **k_):
         if _LEDGER is not None and path == ep.obj_path:
-            caller = __import__("sys")._getframe(1).f_code.co_name
-            if caller == "step":
-                if getattr(ep.tilt_guard, "active", False):
-                    _fallback("F11", "Episode.step tilt guard", "safety tilt guard reads the simulated cup acceleration (the recorder's true-pose log is logging only)")
-            elif caller not in ("p_place", "p_look", "_cup_pose", "evaluation", "record"):     # record: the recorder's evaluation log, not a decision
+            caller = sys._getframe(1).f_code.co_name
+            if caller not in ("p_place", "p_look", "p_pick", "p_press", "_cup_pose", "evaluation", "record", "update_brew_fill", "step"):
                 _fallback("F11", caller, "simulated cup pose read inside a skill")
         return _orig_bp(path, *a_, **k_)
     T.body_pose = _bp_rec
@@ -2298,18 +2401,13 @@ def run_station_primitives(ep):
             return out
         return g_
     ep.grip = _grip_hook(_orig_grip); ep.grip_settle = _grip_hook(_orig_settle)
-    perc = {"mode": "primitives", "memory": {"namespace": MEM.ns, "uri": MEM.uri, "writer": MEM.robot, "log": MEM.log}, "calls": srv.log,
-            "remaining_privileged": ["catalogue models (cup dims, machine model with slot and buttons, tray support height)",
-                                     "station calibration (arm bases, table height, camera mounts)", "distractor and mat boxes (planner obstacles)",
-                                     "machine prior pose (aims the first wrist look only)", "in-skill physics reads during a motion",
-                                     "brew and fill state from the simulated machine",
-                                     "machine collision body is the scene truth until the machine is in memory"]}
 
     def done(ok, failure=None):
         global _CUPEST, _LEDGER
         geo.clear(); geo.update(geo_t); ep.sc = sc_t; T.body_pose = _orig_bp; ep.grip = _orig_grip; ep.grip_settle = _orig_settle; _HOOKS.clear()
         perc["fallbacks_all_calls"] = list(all_fb.values()); perc["cup_estimate_events"] = _CUPEST.events if _CUPEST else None
-        perc["sim_reads_baseline"] = BASE_READS; _CUPEST = None; _LEDGER = None
+        perc["cup_size"] = {"source": SIZE["source"], "measured": SIZE["measured"]}; _SPLIT.update(mode=None, state=None)
+        _CUPEST = None; _LEDGER = None
         return {"ok": ok, "failure": failure, "stages": stages, "perceived": perc, "mode": "primitives"}
 
     def canon(e):
@@ -2322,8 +2420,10 @@ def run_station_primitives(ep):
             raise RuntimeError("memory read-back missing " + eid)
         return r_
 
+    def cup_obj(xy, z_base):
+        return _cup_dict(dict(o0, dims=SIZE["model"]), {"xy": xy, "z_base": z_base})
+
     def scene_from_memory():
-        """Planning scene from what memory holds NOW (fresh MemoryGraph per entity), installed as the skills' geo / ep.sc."""
         mem = {k: MEM.recall(k) for k in ("espresso_machine", "handover_coaster", "serving_tray", "customer_cup")}
         m = mem["espresso_machine"]
         g = _MT.table_geometry(m["xyz"][0], m["xyz"][1], m["yaw_deg"]) if m else json.loads(json.dumps(geo_t, default=list))
@@ -2336,9 +2436,11 @@ def run_station_primitives(ep):
             fxs["tray"]["pos"] = [mem["serving_tray"]["xyz"][0], mem["serving_tray"]["xyz"][1], top]
             fxs["tray"]["yaw_deg"] = float(mem["serving_tray"]["yaw_deg"] or 0.0)
         if mem["customer_cup"]:
-            sc["objects"][0] = _cup_dict(o0, {"xy": mem["customer_cup"]["xyz"][:2], "z_base": mem["customer_cup"]["xyz"][2]})
+            sc["objects"][0] = cup_obj(mem["customer_cup"]["xyz"][:2], mem["customer_cup"]["xyz"][2])
             if _CUPEST is not None:
                 _CUPEST.set_seen(mem["customer_cup"]["xyz"], mem["customer_cup"].get("std_m") or 0.003, "memory (perceived)")
+        else:
+            sc["objects"][0] = dict(sc["objects"][0], dims=SIZE["model"])
         geo.clear(); geo.update(g); ep.sc = sc; ep.sc_truth = sc_t
         return mem
 
@@ -2352,13 +2454,13 @@ def run_station_primitives(ep):
     def arm_for(points, want=None):
         d = {s: [round(float(np.linalg.norm(np.asarray(b, float) - np.asarray(p[:2], float))), 3) for p in points] for s, b in geo["arm_bases"].items()}
         if want:
-            return (want if want in d else None), d
+            return (want if (want in d and max(d[want]) <= ARM_REACH_M) else None), d
         ok = [s for s, ds in d.items() if max(ds) <= ARM_REACH_M]
         return (min(ok, key=lambda s: max(d[s])) if ok else None), d
 
     def clear_other(side):
         other = "right" if side == "left" else "left"
-        if not away[other]:
+        if not away[other] or (_CUPEST is not None and _CUPEST.held == other):
             return None
         r_ = _clear_arm(ep, other, ep.sc["objects"][0]); away[other] = not r_["ok"]
         stages.append(dict(r_, stage="arm_clear_%s" % other)); return r_
@@ -2367,8 +2469,59 @@ def run_station_primitives(ep):
         return {"s": eid, "p": "observed_at", "o": sensor, "source": "perception", "position": [round(v, 4) for v in rm["xyz"]],
                 "yaw_deg": None if rm.get("yaw_deg") is None else round(rm["yaw_deg"], 2)}
 
+    def see_cup(frames, near=None, near_tol=0.08, support_z=None):
+        """Cosmos + SAM 3 + depth; size from depth on first sight on a known support (rim minus support height)."""
+        mdl = SIZE["model"] if (SIZE["source"] != "catalogue" or SIZE_CAT) else {"top_d": None, "h": None}
+        cup, cd = perceive_cup(ep, frames, mdl, near=near, near_tol=near_tol)
+        if cup is None:
+            return None, cd
+        r_med = float(np.median(cup["radius"]))
+        if SIZE["source"] == "catalogue" and not SIZE_CAT:
+            h = None if support_z is None else cup["rim_z"] - support_z
+            if h is not None and 0.05 <= h <= 0.20 and 0.02 <= r_med <= 0.05:
+                SIZE["model"] = dict(cat_model, top_d=2 * r_med, h=h); SIZE["source"] = "depth"
+                SIZE["measured"] = {"top_d_mm": round(2e3 * r_med, 1), "h_mm": round(1e3 * h, 1), "catalogue_top_d_mm": round(1e3 * float(cat_model["top_d"]), 1),
+                                    "catalogue_h_mm": round(1e3 * float(cat_model["h"]), 1), "views": cup.get("views")}
+            else:
+                SIZE["model"] = dict(cat_model); SIZE["source"] = "catalogue (measurement failed)"
+                _fallback("F11", "cup size", "cup size taken from the catalogue: depth measurement not usable (h=%s, r=%.4f)" % (None if h is None else round(h, 4), r_med))
+        elif SIZE_CAT:
+            _fallback("F11", "cup size", "baseline flag CROSSBOT_CUP_SIZE_CATALOGUE=1: catalogue cup size")
+        if SIZE["source"] == "catalogue (measurement failed)":
+            _fallback("F11", "cup size", "cup size from the catalogue (earlier depth measurement failed)")
+        cup["z_base"] = cup["rim_z"] - float(SIZE["model"]["h"])
+        return cup, cd
+
+    def measure_fill(frames, xy, rim_z, z_base):
+        r = float(SIZE["model"]["top_d"]) / 2
+        ins = _cup_inside_z(frames, xy, r, z_base - 0.005, rim_z + 0.005)
+        out = {"inside": ins, "rim_z": round(float(rim_z), 4), "z_base": round(float(z_base), 4)}
+        if ins is None:
+            out["fill"] = None; out["why"] = "no downward view into the cup"; return out
+        if CUPINFO["bottom_z"] is None and ins["median_z"] - z_base < 0.02:
+            CUPINFO["bottom_z"] = ins["median_z"] - z_base; CUPINFO["bottom_source"] = "depth inside the empty cup"
+        if CUPINFO["bottom_z"] is None:
+            out["fill"] = None; out["why"] = "inner bottom not yet measured (cup never seen empty)"; return out
+        bz = z_base + CUPINFO["bottom_z"]; f = (ins["median_z"] - bz) / max(1e-3, rim_z - bz)
+        out["fill"] = round(float(np.clip(f, 0.0, 1.0)), 3); out["surface_z"] = round(ins["median_z"], 4); out["inner_bottom_z"] = round(bz, 4)
+        out["definition"] = "liquid height above the inner bottom / inner depth to the rim (depth camera)"; CUPINFO["fill"] = out["fill"]
+        return out
+
+    def fill_facts(eid, f):
+        out = [{"s": eid, "p": "fill_fraction", "o": f, "source": "depth camera into the cup"}]
+        if f is not None and f >= 0.5:
+            out.append({"s": eid, "p": "contents", "o": "coffee", "fill_fraction": f, "source": "depth camera into the cup"})
+        return out
+
+    def calibration():
+        return {"frame": "station (table) frame: x/y on the table plane, z up, metres; all fact positions use it",
+                "arm_bases": {s: [round(float(v), 4) for v in (list(b) + [top])[:3]] for s, b in geo["arm_bases"].items()},
+                "reach_m": {s: ARM_REACH_M for s in geo["arm_bases"]}, "table_top_z": top, "source": "declared interface fact (station calibration)"}
+
     def p_look(prm):
         tgt = canon(prm.get("target") or prm.get("entity") or "station"); mem = scene_from_memory(); facts = []; meas = {}
+        if tgt in ("xarm_station", "station", "xarm7_bimanual"):
+            tgt = "station"
         if tgt == "espresso_machine":
             mm = mem["espresso_machine"]
             if mm:
@@ -2379,6 +2532,8 @@ def run_station_primitives(ep):
             side, dist = arm_for([prior], prm.get("arm"))
             if side is None:
                 return False, "no arm reaches the machine look pose", {"measured": {"arm_dist_m": dist}}
+            if _CUPEST is not None and _CUPEST.held == side:
+                return False, "the %s arm is holding the cup; look with the other arm" % side, {}
             clear_other(side)
             objs = [ep.sc["objects"][0]] if mem["customer_cup"] else []
             m_, ld = look_machine(ep, side, prior, objects=objs)
@@ -2390,64 +2545,189 @@ def run_station_primitives(ep):
             facts.append(fact_obs("espresso_machine", rm, side + "_wrist"))
             ev_ = {"machine_xy_err_mm": _xy_mm(rm["xyz"], geo_t["machine"]["pos"]),
                    "machine_yaw_err_deg": round((rm["yaw_deg"] - geo_t["machine"]["facing"] + 180) % 360 - 180, 3)}
-            return True, None, {"facts": facts, "measured": meas, "evaluation_only": ev_}
+            facts.append({"s": "espresso_machine", "p": "inspected_by", "o": "xarm7_bimanual", "position": facts[0]["position"]})
+            return True, None, {"facts": facts, "measured": dict(meas, station_calibration=calibration()), "evaluation_only": ev_}
         fr = rig_frames(list(rigs), ep=ep); ev_ = {}
         fx = perceive_fixtures(ep, {"bird_eye": fr["bird_eye"]})
         for key, eid, lab in (("handover", "handover_coaster", "handover coaster"), ("tray", "serving_tray", "serving tray")):
             if key in fx and tgt in ("station", eid):
                 rm = remember(eid, lab, fx[key]["xyz"], fx[key].get("yaw_deg"), sensor=str(fx[key].get("sensor")), ev=["aruco %s tag" % key])
                 facts.append(fact_obs(eid, rm, str(fx[key].get("sensor"))))
-        if tgt in ("station", "customer_cup"):
-            near = mem["customer_cup"]["xyz"][:2] if (mem["customer_cup"] and tgt == "customer_cup") else None
-            cup, cd = perceive_cup(ep, fr, model, near=near, near_tol=0.08)
-            meas["cup_views"] = cd.get("views") if isinstance(cd, dict) else None
+        if tgt in ("station", "customer_cup") and not (_CUPEST is not None and _CUPEST.held):
+            near = mem["customer_cup"]["xyz"][:2] if mem["customer_cup"] else None
+            cup, cd = see_cup(fr, near=near, near_tol=0.08 if near else 0.5, support_z=None if mem["customer_cup"] else top)
             if cup is not None:
                 sens = "+".join(cup.get("views", [])) or "cameras"
                 rm = remember("customer_cup", "paper coffee cup", [cup["xy"][0], cup["xy"][1], cup["z_base"]], sensor=sens, etype="cup", ev=["cosmos+sam3+depth"])
-                facts.append(fact_obs("customer_cup", rm, sens)); ev_["cup_xy_err_mm"] = _xy_mm(rm["xyz"], _orig_bp(ep.obj_path)["pos"])
+                facts.append(fact_obs("customer_cup", rm, sens))
+                facts.append({"s": "customer_cup", "p": "size", "o": {"top_d_mm": round(1e3 * float(SIZE["model"]["top_d"]), 1), "h_mm": round(1e3 * float(SIZE["model"]["h"]), 1)}, "source": SIZE["source"]})
+                fm = measure_fill(fr, rm["xyz"][:2], cup["rim_z"], rm["xyz"][2]); meas["fill"] = fm
+                if fm.get("fill") is not None:
+                    facts += fill_facts("customer_cup", fm["fill"])
+                ev_["cup_xy_err_mm"] = _xy_mm(rm["xyz"], _orig_bp(ep.obj_path)["pos"]); ev_["sim_fill_fraction"] = ep.fill_fraction
+        meas["station_calibration"] = calibration()
         if not facts:
             return False, "nothing perceived for target %s" % tgt, {"measured": meas}
+        facts.append({"s": "xarm_station" if tgt == "station" else tgt, "p": "inspected_by", "o": "xarm7_bimanual"})
         return True, None, {"facts": facts, "measured": meas, "evaluation_only": ev_}
 
-    def p_pick(prm):
-        eid = canon(prm.get("entity") or prm.get("object")); mem = scene_from_memory(); r_ = MEM.recall(eid)
-        if r_ is None:
-            return False, "%s not in memory (look first)" % eid, {}
-        side, dist = arm_for([r_["xyz"]], prm.get("arm"))
-        meas = {"arm_candidate": side, "arm_dist_m": dist, "entity_position": [round(v, 4) for v in r_["xyz"]],
-                "note": "no motion: grasp, carry and set-down are one cuRobo skill here; the grasp runs at the start of the next place of this entity. No held state is claimed."}
-        _fallback("F8", "pick", "reach check only: the grasp runs inside the next place of this entity (combined cuRobo pick-and-place skill)")
-        if side is None:
-            return False, "no arm reaches %s (per-arm distance %s m, limit %.2f m)" % (eid, dist, ARM_REACH_M), {"measured": meas}
-        return True, None, {"facts": [], "measured": meas}
+    def target_of(tid, mem):
+        if tid == "espresso_machine":
+            if not mem["espresso_machine"]:
+                return None, "espresso_machine not in memory (look at it first)"
+            cp = geo["machine"]["features"]["cup_place"]
+            return {"kind": "machine_slot", "xy": [float(cp[0]), float(cp[1])], "z_base": float(cp[2])}, None
+        rt = MEM.recall(tid)
+        if rt is None:
+            return None, "%s not in memory (look first)" % tid
+        return {"kind": "surface", "xy": [float(rt["xyz"][0]), float(rt["xyz"][1])], "z_base": top + (randomize.TRAY_BASE_M if tid == "serving_tray" else 0.0)}, None
 
-    def p_place(prm):
-        eid = canon(prm.get("entity") or prm.get("object")); tid = canon(prm.get("target")); mem = scene_from_memory()
+    def in_slot_now(xyz, mem):
+        return bool(mem["espresso_machine"]) and float(np.linalg.norm(np.subtract(xyz[:2], slot_xy()))) < SLOT_MATCH_M
+
+    def verify_grasp(side, eid, src_z, lift, slot_pick):
+        """F8: finger contact (drive stopped short of closed, grip effort), camera re-perception in hand (rise with the lift,
+        centred between the pads), in-hand offset re-fixed from the camera."""
+        c_ = ep.ctl[side]; drive = float(c_.q()[c_.grip_idx[0]]); chk = {"drive_rad": round(drive, 4), "closed_target_rad": float(C.GRIPPER_CLOSED)}
+        chk["not_fully_closed"] = drive < float(C.GRIPPER_CLOSED) - 0.05
+        eff = _efforts(ep, side); chk["effort_api"] = eff.get("api")
+        if eff.get("tau") is not None:
+            g_ = np.asarray(eff["tau"], float).reshape(-1)
+            chk["grip_effort"] = round(float(abs(g_[c_.grip_idx[0]])), 3) if g_.size > c_.grip_idx[0] else None
+        est = _CUPEST.pose(ep)["pos"] if _CUPEST is not None else None
+        fr = rig_frames(["%s_wrist" % side, "bird_eye"], ep=ep)
+        cup, cd = see_cup(fr, near=est[:2] if est is not None else None, near_tol=0.07)
+        chk["seen_in_hand"] = cup is not None
+        if cup is not None:
+            seen = [cup["xy"][0], cup["xy"][1], cup["z_base"]]; chk["rise_mm"] = round((seen[2] - src_z) * 1e3, 1)
+            chk["rose_with_lift"] = (seen[2] - src_z) >= 0.6 * lift
+            tp, tq = _tcp(ep, side); rel = _qwxyz_rot(_qwxyz_inv(list(tq)), np.asarray(seen) - np.asarray(tp))
+            chk["cup_in_tool_mm"] = [round(float(v) * 1e3, 1) for v in rel]
+            chk["centred_between_pads"] = abs(float(rel[1])) <= 0.008
+            if _CUPEST is not None:
+                _CUPEST.reanchor(ep, seen, "camera in hand after pick (%s)" % "+".join(cup.get("views", [])))
+            remember(eid, "paper coffee cup", seen, sensor="+".join(cup.get("views", [])), etype="cup", ev=["cosmos+sam3+depth (held)"])
+            if slot_pick:
+                chk["fill"] = measure_fill(fr, seen[:2], cup["rim_z"], seen[2])
+        ok = chk["not_fully_closed"] and (chk.get("rose_with_lift", True)) and (chk.get("centred_between_pads", True))
+        if cup is None:
+            _fallback("F8", "pick verification", "cup not visible in hand: rise and pad centring not confirmed by camera (finger contact only)")
+        return ok, chk
+
+    def p_pick(prm):
+        eid = canon(prm.get("entity") or prm.get("object")); ft = canon(prm.get("for_target")) if prm.get("for_target") else None
+        mem = scene_from_memory()
+        if BASE_PLACE:
+            _fallback("F8", "pick", "baseline flag CROSSBOT_PLACE_GRASPS_BASELINE=1: reach check only, grasp inside place")
+            r_ = MEM.recall(eid); side, dist = arm_for([r_["xyz"]] if r_ else [[0, 0]], prm.get("arm"))
+            return (r_ is not None and side is not None), None if (r_ is not None and side is not None) else "not in memory or out of reach", {"measured": {"arm_candidate": side, "arm_dist_m": dist}}
+        if _CUPEST is not None and _CUPEST.held is not None:
+            return False, "already holding %s with the %s arm" % ((_SPLIT.get("state") or {}).get("eid"), _CUPEST.held), {}
         if eid != "customer_cup":
             return False, "no grasp model for %s at this station (cups only)" % eid, {}
         src = mem.get(eid)
         if src is None:
             return False, "%s not in memory (look first)" % eid, {}
-        if tid == "espresso_machine":
-            if not mem["espresso_machine"]:
-                return False, "espresso_machine not in memory (look at it first)", {}
-            cp = geo["machine"]["features"]["cup_place"]; dst = {"kind": "machine_slot", "xy": [float(cp[0]), float(cp[1])], "z_base": float(cp[2])}
+        slot = in_slot_now(src["xyz"], mem)
+        dst = None
+        if ft:
+            dst, why = target_of(ft, mem)
+            if dst is None:
+                return False, why, {}
+        if not slot and dst is None:
+            return False, "pick from a table surface needs for_target (the grasp is chosen so the following place is plannable)", {}
+        pts = [src["xyz"]] + ([dst["xy"]] if dst else [])
+        side, dist = arm_for(pts, prm.get("arm"))
+        meas = {"from": [round(v, 4) for v in src["xyz"]], "source_kind": "machine_slot" if slot else "surface", "for_target": ft, "arm": side, "arm_dist_m": dist, "reach_limit_m": ARM_REACH_M}
+        if side is None:
+            return False, "no single arm reaches %s%s (per-arm distances %s m, limit %.2f m)" % (eid, (" and " + ft) if ft else "", dist, ARM_REACH_M), {"measured": meas}
+        if slot and dst is not None and dst["kind"] == "machine_slot":
+            return False, "%s is already in the machine slot" % eid, {"measured": meas}
+        clear_other(side); o_p = ep.sc["objects"][0]
+        goal = {"type": "place", "xy": (dst or {"xy": src["xyz"][:2]})["xy"], "z_base": (dst or {"z_base": top})["z_base"], "arm": side}
+        if slot:
+            fn, lift = run_from_spout, SPOUT_LIFT_M
+        elif dst["kind"] == "machine_slot":
+            fn, lift = run_to_spout, 0.05
         else:
-            rt = MEM.recall(tid)
-            if rt is None:
-                return False, "%s not in memory (look first)" % tid, {}
-            dst = {"kind": "surface", "xy": [float(rt["xyz"][0]), float(rt["xyz"][1])], "z_base": top + (randomize.TRAY_BASE_M if tid == "serving_tray" else 0.0)}
-        in_slot = bool(mem["espresso_machine"]) and float(np.linalg.norm(np.subtract(src["xyz"][:2], slot_xy()))) < SLOT_MATCH_M
-        kind = ("machine_slot" if in_slot else "surface") + "->" + dst["kind"]
-        side, dist = arm_for([src["xyz"], dst["xy"]], prm.get("arm"))
-        meas = {"motion": kind, "arm": side, "arm_dist_m": dist, "reach_limit_m": ARM_REACH_M,
-                "from": [round(v, 4) for v in src["xyz"]], "target_xy": [round(v, 4) for v in dst["xy"]]}
+            fn, lift = run_side_place, 0.05
+        _HOOKS["after_slide_out"] = after_slide_out
+        _SPLIT.update(mode="pick", state=None)
+        if _CUPEST is not None:
+            _CUPEST.expect = True
+        try:
+            r_ = fn(ep, o_p, goal, side) if fn is run_side_place else fn(ep, o=o_p, goal=goal, side=side)
+        finally:
+            _SPLIT["mode"] = None; _HOOKS.pop("after_slide_out", None)
+            if _CUPEST is not None:
+                _CUPEST.expect = False
+        away[side] = True; r_["stage"] = "pick:%s" % eid; stages.append(r_); meas["skill"] = fn.__name__
+        if not r_.get("picked"):
+            _SPLIT["state"] = None
+            return False, "grasp: %s" % (r_.get("failure") or "skill ended without a grasp"), {"measured": dict(meas, skill_failure=r_.get("failure"))}
+        st = _SPLIT["state"] or {}; st.update(eid=eid, for_target=ft, skill=fn.__name__, kind=meas["source_kind"], arm=side); _SPLIT["state"] = st
+        ok, chk = verify_grasp(side, eid, src["xyz"][2], lift, slot)
+        meas["grasp_check"] = chk
+        if slot and isinstance(chk.get("fill"), dict) and chk["fill"].get("fill") is not None:
+            meas["fill"] = chk["fill"]
+        tp = _orig_bp(ep.obj_path)["pos"]
+        ev_ = {"truth_cup_z_rise_mm": round((float(tp[2]) - float(src["xyz"][2])) * 1e3, 1), "sim_fill_fraction": ep.fill_fraction}
+        facts = [{"s": eid, "p": "held_by", "o": "xarm7_bimanual", "arm": side, "source": "finger contact + camera in hand" if chk.get("seen_in_hand") else "finger contact"}] if ok else []
+        if ok and meas.get("fill"):
+            facts += fill_facts(eid, meas["fill"]["fill"])
+        why = None if ok else "grasp not verified: %s" % {k: chk.get(k) for k in ("not_fully_closed", "rose_with_lift", "centred_between_pads", "seen_in_hand")}
+        return ok, why, {"facts": facts, "measured": meas, "evaluation_only": ev_}
+
+    def p_place(prm):
+        eid = canon(prm.get("entity") or prm.get("object")); tid = canon(prm.get("target")); mem = scene_from_memory()
+        if eid != "customer_cup":
+            return False, "no grasp model for %s at this station (cups only)" % eid, {}
+        dst, why = target_of(tid, mem)
+        if dst is None:
+            return False, why, {}
+        st = _SPLIT.get("state") or {}
+        held = _CUPEST is not None and _CUPEST.held is not None and st.get("eid") == eid
+        meas = {"target_xy": [round(v, 4) for v in dst["xy"]], "target_kind": dst["kind"]}
+        if BASE_PLACE or _CUPEST is None:
+            return place_combined(eid, tid, dst, mem, meas, prm)
+        if not held:
+            return False, "not holding %s: pick it first (place never grasps)" % eid, {"measured": meas}
+        side = st["arm"]; meas["arm"] = side; meas["held_by"] = side
+        skill = st["skill"]
+        if skill == "run_to_spout" and dst["kind"] != "machine_slot":
+            return False, "the grasp was made for the machine slot (pick for_target=espresso_machine); place it there or put it down and pick again", {"measured": meas}
+        if skill != "run_to_spout" and dst["kind"] == "machine_slot":
+            return False, "the grasp was not made for the machine slot; pick with for_target=espresso_machine", {"measured": meas}
+        d_side = float(np.linalg.norm(np.asarray(geo["arm_bases"][side], float) - np.asarray(dst["xy"], float))); meas["arm_to_target_m"] = round(d_side, 3)
+        if d_side > ARM_REACH_M:
+            return False, "the %s arm holds %s but %s is %.2f m from its base (limit %.2f m): put it down on a surface both arms reach" % (side, eid, tid, d_side, ARM_REACH_M), {"measured": meas}
+        clear_other(side); o_p = ep.sc["objects"][0]; goal = {"type": "place", "xy": dst["xy"], "z_base": dst["z_base"], "arm": side}
+        _SPLIT["mode"] = "place"
+        try:
+            if skill == "run_to_spout":
+                r_ = run_to_spout(ep, o=o_p, goal=goal, side=side); release = slot_xy(); slot_spot["xy"] = release
+            elif skill == "run_from_spout":
+                r_ = run_from_spout(ep, o=o_p, goal=goal, side=side); release = dst["xy"]
+            else:
+                r_ = run_side_place(ep, o_p, goal, side, lidded=False); release = dst["xy"]
+        finally:
+            _SPLIT["mode"] = None
+        r_["stage"] = "place:%s->%s" % (eid, tid); stages.append(r_)
+        return after_place(eid, tid, dst, r_, release, meas)
+
+    def place_combined(eid, tid, dst, mem, meas, prm):
+        """Baseline (CROSSBOT_PLACE_GRASPS_BASELINE=1 or simulator-read baseline): grasp, carry and release in one skill."""
+        _fallback("F8", "place", "baseline: grasp, carry and release run as one skill (pick does not grasp)")
+        src = mem.get(eid)
+        if src is None:
+            return False, "%s not in memory (look first)" % eid, {}
+        in_slot = in_slot_now(src["xyz"], mem); kind = ("machine_slot" if in_slot else "surface") + "->" + dst["kind"]
+        side, dist = arm_for([src["xyz"], dst["xy"]], prm.get("arm")); meas.update(motion=kind, arm=side, arm_dist_m=dist)
         if kind == "machine_slot->machine_slot":
             return False, "%s is already in the machine slot" % eid, {"measured": meas}
         if side is None:
             return False, "no single arm reaches both %s and %s (per-arm distances %s m, limit %.2f m): hand over via a surface both arms reach" % (eid, tid, dist, ARM_REACH_M), {"measured": meas}
         clear_other(side); o_p = ep.sc["objects"][0]; goal = {"type": "place", "xy": dst["xy"], "z_base": dst["z_base"], "arm": side}
-        _fallback("F8", "place", "grasp, carry and release run as one skill (pick does not grasp)")
         _HOOKS["after_slide_out"] = after_slide_out
         if _CUPEST is not None:
             _CUPEST.expect = True; _CUPEST.release = None
@@ -2457,27 +2737,34 @@ def run_station_primitives(ep):
             r_ = run_from_spout(ep, o=o_p, goal=goal, side=side); release = dst["xy"]
         else:
             r_ = run_side_place(ep, o_p, goal, side, lidded=False); release = dst["xy"]
-        away[side] = True; r_["stage"] = "place:%s->%s" % (eid, tid); stages.append(r_)
+        _HOOKS.pop("after_slide_out", None)
         if _CUPEST is not None:
             _CUPEST.expect = False
-            if _CUPEST.held is not None:      # skill ended without opening (failure): the cup may still be in hand
-                meas["still_held_by"] = _CUPEST.held
-        _HOOKS.pop("after_slide_out", None)
-        fr = rig_frames(list(rigs), ep=ep); cup, cd = perceive_cup(ep, fr, model, near=release, near_tol=0.05); src_tag = "cosmos+sam3+depth"; std_c = 0.003
+        away[side] = True; r_["stage"] = "place:%s->%s" % (eid, tid); stages.append(r_)
+        return after_place(eid, tid, dst, r_, release, meas)
+
+    def after_place(eid, tid, dst, r_, release, meas):
+        if _CUPEST is not None and _CUPEST.held is not None:
+            meas["still_held_by"] = _CUPEST.held
+        else:
+            _SPLIT["state"] = None
+        fr = rig_frames(list(rigs), ep=ep); cup, cd = see_cup(fr, near=release, near_tol=0.05); src_tag = "cosmos+sam3+depth"; std_c = 0.003
         if cup is None and dst["kind"] == "machine_slot" and r_.get("ok"):
             rel = _CUPEST.release if _CUPEST is not None else None
-            if rel is not None:          # F9 fix: measured end-effector pose at release (proprioception) with its covariance
+            if rel is not None:
                 cup = {"xy": rel["xyz"][:2], "z_base": rel["xyz"][2], "views": []}; src_tag = "proprioception (joint FK at release x in-hand offset)"; std_c = rel["std_m"]
                 meas["release_estimate"] = rel
             else:
                 cup = {"xy": release, "z_base": dst["z_base"], "views": []}; src_tag = "own release target (cup hidden under the brew head)"
                 _fallback("F9", "place", "cup hidden under the brew head and no proprioceptive release estimate: position taken from the placement target")
-        if cup is None:          # not where it should be: look for it anywhere so memory stays true
-            cup, cd = perceive_cup(ep, fr, model)
+        if cup is None:
+            cup, cd = see_cup(fr)
         rm = None
         if cup is not None:
             rm = remember(eid, "paper coffee cup", [cup["xy"][0], cup["xy"][1], cup["z_base"]], sensor="+".join(cup.get("views", [])) or "joint_encoders",
                           etype="cup", ev=[src_tag], std=std_c)
+            if cup.get("rim_z") is not None:
+                fm = measure_fill(fr, rm["xyz"][:2], cup["rim_z"], rm["xyz"][2]); meas["fill"] = fm
         err = None if rm is None else _xy_mm(rm["xyz"], release)
         at_target = err is not None and err <= s_cfg["pos_tol_m"] * 1e3
         meas.update(skill_ok=bool(r_.get("ok")), skill_failure=r_.get("failure"), perceived=None if rm is None else [round(v, 4) for v in rm["xyz"]],
@@ -2485,21 +2772,37 @@ def run_station_primitives(ep):
         def evaluation():
             return _orig_bp(ep.obj_path)
         tp_ = evaluation(); tp = tp_["pos"]
-        if tid == "espresso_machine":
-            ttrue = goal_t["spout"]["xy"]
-        elif tid == "serving_tray":
-            ttrue = sc_t["fixtures"]["tray"]["pos"][:2]
-        elif tid == "handover_coaster":
-            ttrue = goal_t["xy"]
-        else:
-            ttrue = None
-        ev_ = {"truth_cup_xy": [round(float(v), 4) for v in tp], "truth_err_to_true_target_mm": _xy_mm(tp, ttrue) if ttrue is not None else None}
+        ttrue = {"espresso_machine": goal_t["spout"]["xy"], "serving_tray": sc_t["fixtures"]["tray"]["pos"][:2], "handover_coaster": goal_t["xy"]}.get(tid)
+        ev_ = {"truth_cup_xy": [round(float(v), 4) for v in tp], "truth_err_to_true_target_mm": _xy_mm(tp, ttrue) if ttrue is not None else None, "sim_fill_fraction": ep.fill_fraction}
         if tid == "espresso_machine":
             ev_["truth_under_outlet"] = bool(FILL.cup_under_spout(tp, success.tilt_deg(tp_["quat"]), goal_t["spout"]["xy"], goal_t["spout"]["z_base"], xy_tol=0.022))
         ok = bool(r_.get("ok")) and at_target
         why = None if ok else (str(r_.get("failure")) if not r_.get("ok") else ("not re-perceived after the motion" if rm is None else "re-perceived %.1f mm from the release spot" % err))
         facts = [{"s": eid, "p": "on", "o": tid, "source": src_tag, "position": [round(v, 4) for v in rm["xyz"]]}] if ok else []
+        if ok and isinstance(meas.get("fill"), dict) and meas["fill"].get("fill") is not None:
+            facts += fill_facts(eid, meas["fill"]["fill"])
         return ok, why, {"facts": facts, "measured": meas, "evaluation_only": ev_}
+
+    PRESS = {}
+
+    def press_pre(ep_, side):
+        PRESS["pre"] = _efforts(ep_, side)
+
+    def press_hold(ep_, side, b, push, nrm):
+        PRESS["hold"] = _efforts(ep_, side); tp, _ = _tcp(ep_, side)
+        cap_pt = np.asarray(push, float) + PRESS_OVERSHOOT_M * np.asarray(nrm, float)      # cap face at rest (press_poses pushes OVERSHOOT past it)
+        PRESS["axial_short_m"] = float(np.dot(np.asarray(tp, float) - np.asarray(push, float), np.asarray(nrm, float)))
+        PRESS["travel_m"] = float(np.dot(cap_pt - np.asarray(tp, float), np.asarray(nrm, float))) + FINGERTIP_BEYOND_TCP_M
+        f = None
+        if PRESS["pre"].get("tau") is not None and PRESS["hold"].get("tau") is not None:
+            try:
+                c_ = ep_.ctl[side]; J = np.asarray(c_.a.get_jacobian_matrices().numpy())[0, c_.link_row][:, c_.arm_idx]
+                dtau = (np.asarray(PRESS["hold"]["tau"], float).reshape(-1) - np.asarray(PRESS["pre"]["tau"], float).reshape(-1))[c_.arm_idx]
+                w = np.linalg.pinv(J.T) @ dtau; f = w[:3]
+            except Exception as ex_:
+                PRESS["force_error"] = str(ex_)[:160]
+        PRESS["force_vec_n"] = None if f is None else [round(float(v), 3) for v in f]
+        PRESS["force_along_press_n"] = None if f is None else round(float(np.dot(f, -np.asarray(nrm, float))), 3)
 
     def p_press(prm):
         eid = canon(prm.get("entity") or prm.get("target") or "espresso_machine"); mem = scene_from_memory(); button = prm.get("button") or "one_cup"
@@ -2511,35 +2814,58 @@ def run_station_primitives(ep):
         if button not in btns:
             return False, "machine has no button %s (has %s)" % (button, sorted(btns)), {}
         side, dist = arm_for([btns[button]], prm.get("arm"))
+        if side is not None and _CUPEST is not None and _CUPEST.held == side:
+            other = "right" if side == "left" else "left"; d_o = dist[other][0]
+            if prm.get("arm"):
+                return False, "the requested %s arm is holding the cup" % side, {"measured": {"arm_dist_m": dist}}
+            if d_o <= ARM_REACH_M:
+                side = other
+            else:
+                return False, "the %s arm holds the cup and the other arm cannot reach %s" % (side, button), {}
         if side is None:
             return False, "no arm reaches button %s (%s m)" % (button, dist), {"measured": {"arm_dist_m": dist}}
-        clear_other(side)
-        r_ = run_press(ep, button=button, expect={"brewing": button}, side=side); r_["stage"] = "press:%s" % button; stages.append(r_); away[side] = True
-        meas = {"arm": side, "arm_dist_m": dist, "press_ok": bool(r_.get("ok")), "press_failure": r_.get("failure")}
-        if not r_.get("ok"):
-            return False, "press: %s" % r_.get("failure"), {"measured": meas}
+        clear_other(side); PRESS.clear()
+        _HOOKS["press_pre"] = press_pre; _HOOKS["press_hold"] = press_hold
+        try:
+            r_ = run_press(ep, button=button, expect={"brewing": button}, side=side)
+        finally:
+            _HOOKS.pop("press_pre", None); _HOOKS.pop("press_hold", None)
+        r_["stage"] = "press:%s" % button; stages.append(r_); away[side] = True
+        meas = {"arm": side, "arm_dist_m": dist, "sensed_travel_mm": None if "travel_m" not in PRESS else round(PRESS["travel_m"] * 1e3, 2),
+                "sensed_force_along_press_n": PRESS.get("force_along_press_n"), "sensed_force_vec_n": PRESS.get("force_vec_n"),
+                "effort_api": (PRESS.get("hold") or {}).get("api"), "travel_min_mm": PRESS_TRAVEL_MIN_M * 1e3, "force_min_n": PRESS_FORCE_MIN_N,
+                "motion_ok": bool(r_.get("failure") is None or r_.get("ok")) and "travel_m" in PRESS}
+        ev_ = {"sim_check": r_.get("check"), "sim_ok": bool(r_.get("ok")), "sim_failure": r_.get("failure"), "sim_travel_mm": (r_.get("press_diag") or {}).get("travel_at_hold_mm")}
+        travel_ok = PRESS.get("travel_m") is not None and PRESS["travel_m"] >= PRESS_TRAVEL_MIN_M
+        short_ok = PRESS.get("axial_short_m") is not None and PRESS["axial_short_m"] >= PRESS_SHORT_MIN_M
+        if PRESS.get("force_along_press_n") is None:
+            force_ok = short_ok
+            _fallback("F11", "press", "no joint-effort reading (%s): contact judged from the arm being pushed back (kinematics) only" % (PRESS.get("force_error") or (PRESS.get("hold") or {}).get("api")))
+        else:
+            force_ok = PRESS["force_along_press_n"] >= PRESS_FORCE_MIN_N or short_ok
+        meas["sensed_axial_short_mm"] = None if PRESS.get("axial_short_m") is None else round(PRESS["axial_short_m"] * 1e3, 2)
+        meas["contact_rule"] = "push force >= %.1f N (joint efforts) or arm pushed back >= %.1f mm" % (PRESS_FORCE_MIN_N, PRESS_SHORT_MIN_M * 1e3)
+        pressed = travel_ok and force_ok and "travel_m" in PRESS
+        if not pressed:
+            return False, "press not sensed: travel %s mm (min %.1f), force %s N (min %.1f)%s" % (meas["sensed_travel_mm"], PRESS_TRAVEL_MIN_M * 1e3, PRESS.get("force_along_press_n"), PRESS_FORCE_MIN_N,
+                                                                                         ("; " + str(r_.get("failure"))) if r_.get("failure") else ""), {"measured": meas, "evaluation_only": ev_}
+        wait_s = float(_MCH.BREW_S.get(button, 0.0)) + 1.0 if button in _MCH.BREW_S else 0.0
         n = 0; ep.phase = "wait_brew"
-        while ep.panel.state.brewing and n < int(40 * PHYS_HZ):
+        while n < int(wait_s * PHYS_HZ):
             ep.step(SUB); n += SUB
-        if ep.fill_dynamic and not ep.panel.state.brewing and 0.0 < BREW_TARGET_FRACTION - (ep.fill_fraction or 0.0) <= 0.02 \
-                and not any(b_.get("event") == "cup_not_under_spout" for b_ in ep.brew_log):
-            ep.set_fill(BREW_TARGET_FRACTION); ep.step(SUB)
-        filled = (not ep.fill_dynamic) or (ep.fill_fraction or 0.0) >= BREW_TARGET_FRACTION - 1e-6
-        meas.update(waited_sim_s=round(n / PHYS_HZ, 2), fill_fraction=ep.fill_fraction, brew_log=ep.brew_log[-4:], fill_source="simulated machine brew state")
-        _fallback("F11", "press", "press success and fill level read from the simulated machine (button travel, brew state), not from the robot's sensors")
-        facts = [{"s": "espresso_machine", "p": "brewed", "o": button, "source": "machine"}]
-        if filled:
-            facts.append({"s": "customer_cup", "p": "filled_with", "o": "coffee", "source": "machine brew log (sim)", "fill_fraction": ep.fill_fraction})
-        ok = (not ep.panel.state.brewing) and filled
-        return ok, None if ok else ("brew did not fill a cup: %s" % [b_.get("event") for b_ in ep.brew_log[-4:]]), {"facts": facts, "measured": meas}
+        meas.update(waited_sim_s=round(n / PHYS_HZ, 2), wait_rule="machine spec brew time %s s + 1 s" % _MCH.BREW_S.get(button))
+        ev_.update(sim_fill_fraction=ep.fill_fraction, sim_brewing_now=bool(ep.panel.state.brewing), sim_brew_log=ep.brew_log[-4:])
+        facts = [{"s": "espresso_machine", "p": "state", "o": "activated", "button": button, "source": "fingertip travel (kinematics) + push force (joint efforts)"}]
+        if button in _MCH.BREW_S:
+            facts.append({"s": "espresso_machine", "p": "brew_started", "o": button, "source": "sensed press; fill to be read from the camera"})
+        return True, None, {"facts": facts, "measured": meas, "evaluation_only": ev_}
 
     def after_slide_out(ep_, side):
-        """F9: as soon as the cup is out of the brew head, look at it with the holding arm's wrist camera (and the bird-eye
-        camera) and re-fix the in-hand offset from that observation."""
+        """As soon as the cup is out of the brew head: wrist + bird-eye re-observation, in-hand offset re-fixed (F9)."""
         try:
             est = _CUPEST.pose(ep_)["pos"] if _CUPEST is not None else None
             fr_ = rig_frames(["%s_wrist" % side, "bird_eye"], ep=ep_)
-            cup_, cd_ = perceive_cup(ep_, fr_, model, near=est[:2] if est is not None else None, near_tol=0.06)
+            cup_, cd_ = see_cup(fr_, near=est[:2] if est is not None else None, near_tol=0.06)
             rec = {"event": "reobserve_after_slide_out", "arm": side, "seen": cup_ is not None, "estimate_before": None if est is None else [round(float(v), 4) for v in est]}
             if cup_ is not None:
                 xyz = [cup_["xy"][0], cup_["xy"][1], cup_["z_base"]]; sens = "+".join(cup_.get("views", [])) or "wrist"
@@ -2553,12 +2879,32 @@ def run_station_primitives(ep):
             if _CUPEST is not None:
                 _CUPEST.events.append({"event": "reobserve_after_slide_out", "error": str(ex_)[:200]})
 
-    H = {"look": p_look, "pick": p_pick, "place": p_place, "press": p_press}
+    H = {"look": p_look, "inspect": p_look, "pick": p_pick, "place": p_place, "press": p_press}
+    PARAM_ALIASES = {"object": "entity", "device": "entity"}
+
+    def callers_ids(fx_list, prm_raw):
+        rev = {canon(v): v for v in prm_raw.values() if isinstance(v, str) and canon(v) != v}
+        rev.update(CALLER_IDS)
+        out = []
+        for f_ in fx_list or []:
+            f2 = dict(f_)
+            for k_ in ("s", "o"):
+                if isinstance(f2.get(k_), str) and f2[k_] in rev:
+                    f2[k_] = rev[f2[k_]]
+            out.append(f2)
+        return out
+    CALLER_IDS = {}
     while True:
         cmd = srv.next(ep)
         if cmd is None:
             break
-        sk = cmd.get("skill"); prm = cmd.get("params") or {}
+        sk = cmd.get("skill"); prm_raw = dict(cmd.get("params") or {})
+        prm = {PARAM_ALIASES.get(k, k): v for k, v in prm_raw.items()}
+        if cmd.get("arm") and not prm.get("arm"):
+            prm["arm"] = cmd["arm"]
+        for v in prm_raw.values():           # remember which ids this caller uses, so later facts come back in its vocabulary
+            if isinstance(v, str) and canon(v) != v:
+                CALLER_IDS[canon(v)] = v
         if sk not in H:
             srv.reply(ep, cmd, False, "unknown primitive %s; this executor offers %s" % (sk, sorted(H))); continue
         ep.chain_stage = "%s %s" % (sk, prm.get("entity") or prm.get("target") or ""); ep.phase = sk; _plog("primitive " + sk, ep, params=prm)
@@ -2566,17 +2912,17 @@ def run_station_primitives(ep):
         try:
             ok, why, extra = H[sk](prm)
         except Exception as ex:
-            ok, why, extra = False, "%s: %s" % (type(ex).__name__, str(ex)[:300]), {}
+            ok, why, extra = False, "%s: %s" % (type(ex).__name__, str(ex)[:300]), {"traceback": traceback.format_exc()[-1500:]}
         fbs = list(_LEDGER.values()); _LEDGER = None
         for f_ in fbs:
             k_ = (f_["id"], f_["where"]); all_fb[k_] = dict(all_fb.get(k_, dict(f_, count=0)), count=all_fb.get(k_, {"count": 0})["count"] + f_["count"])
-        extra = dict(extra, fallbacks=fbs, sim_reads_baseline=BASE_READS)
+        extra = dict(extra, fallbacks=fbs, cup_size_source=SIZE["source"], held=None if _CUPEST is None else _CUPEST.held)
+        if "facts" in extra:
+            extra["facts"] = callers_ids(extra["facts"], prm_raw)
         if _CUPEST is not None and len(_CUPEST.events) > n_ev:
             extra["cup_estimate_events"] = _CUPEST.events[n_ev:]
         srv.reply(ep, cmd, ok, why, **extra)
-    n_fail = sum(1 for x in srv.log if not x.get("success"))
     return done(bool(srv.log), None if srv.log else "no primitive calls before STOP")
-
 
 def _look(eye, target):
     """USD camera transform (camera looks down -z, +y up) at eye towards target, station frame."""
