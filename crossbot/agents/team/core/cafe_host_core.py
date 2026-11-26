@@ -1,0 +1,308 @@
+"""Shared cafe host core (pure Python, no Kit imports): the part of the ONE-process cafe host that is testable on a CPU.
+
+The Kit shell (cafe_host.py) owns SimulationApp, the coffee_lab stage, PhysX and the cameras, and calls HostCore.tick() every
+control tick. HostCore owns everything that must be identical for every robot:
+
+  * executor slots: <run>/<executor>/{ready.json, cmd/, res/} exactly as the existing file protocol
+    (Firebase parallelRun/e2eLive/protocol) that CoreLiveWorldServer (live.py) already speaks, so the team launcher does not change;
+  * ONE command at a time per robot, all robots stepped in the same physics loop (controller.start / controller.step, LIVE_CAFE.md);
+  * results written atomically with seq, sim_t0, sim_t1, wall_s and fallbacks [{id, where, why}]; a controller exception becomes
+    a failed result with fallback HOST-EXC, never a silent retry;
+  * physical identity: every controller declares entities() {pack id: prim path}; one pack id must name ONE prim for all robots
+    (the same tray and cup), else the host refuses to start;
+  * a host-side scenario controller (customer arrival) whose events go only to scenario.jsonl as scoring truth. The host never
+    writes shared memory and never issues commands: commands come only from the robots' agents through the bridge.
+"""
+from __future__ import annotations
+import importlib, json, os, shutil, time, traceback
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional
+
+REQUIRED_ROBOTS = ("xarm7_bimanual", "g1", "go2")
+CONTROLLER_METHODS = ("setup", "start", "step", "cameras", "stop")
+
+
+class BindingError(RuntimeError):
+    pass
+
+
+def load_factory(spec: str) -> Callable:
+    """'pkg.module:factory' -> callable. Import errors are binding errors (the host refuses to start)."""
+    if ":" not in spec:
+        raise BindingError(f"binding {spec!r} must be module:factory")
+    mod, fn = spec.split(":", 1)
+    try:
+        m = importlib.import_module(mod)
+    except Exception as e:
+        raise BindingError(f"cannot import {mod}: {type(e).__name__}: {e}") from e
+    f = getattr(m, fn, None)
+    if not callable(f):
+        raise BindingError(f"{mod} has no callable {fn}")
+    return f
+
+
+def parse_bind(s: str) -> Dict[str, Any]:
+    """robot=executor=module:factory[?{"json": "kwargs"}]"""
+    try:
+        robot, executor, rest = s.split("=", 2)
+    except ValueError:
+        raise BindingError(f"--bind {s!r}: expected robot=executor=module:factory")
+    spec, _, kw = rest.partition("?")
+    return {"robot": robot, "executor": executor, "factory": spec, "kwargs": json.loads(kw) if kw else {}}
+
+
+def jdump(path: Path, obj: Any) -> None:
+    path = Path(path); path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(obj, indent=1, default=str), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+class Slot:
+    """One robot's executor directory and its controller."""
+
+    def __init__(self, robot: str, executor: str, ctl, run_dir: Path, journal: Callable):
+        self.robot, self.executor, self.ctl = robot, executor, ctl
+        self.d = Path(run_dir) / executor
+        for sub in ("cmd", "res"):
+            (self.d / sub).mkdir(parents=True, exist_ok=True)
+        self.journal = journal
+        self.busy: Optional[Dict[str, Any]] = None       # {cmd, sim_t0, wall0}
+        self.done: set = {p.stem for p in (self.d / "res").glob("*.json")}
+        self.n = {"cmds": 0, "ok": 0, "failed": 0}
+        self.last_ready = -1e9
+
+    def ready_doc(self, sim_t: float, state: Optional[str] = None) -> Dict[str, Any]:
+        base = {}
+        if hasattr(self.ctl, "ready"):
+            try:
+                base = dict(self.ctl.ready() or {})
+            except Exception as e:
+                base = {"state": "failed", "error": f"ready(): {type(e).__name__}: {e}"}
+        doc = {"executor": self.executor, "robot": self.robot, "skills": list(base.get("skills") or getattr(self.ctl, "skills", ()) or []),
+               **base, "host": "cafe_host", "t_wall": time.time(), "sim_t": round(sim_t, 3)}
+        if state:
+            doc["state"] = state
+        doc.setdefault("state", "busy" if self.busy else "idle")
+        return doc
+
+    def write_ready(self, sim_t: float, state: Optional[str] = None) -> None:
+        jdump(self.d / "ready.json", self.ready_doc(sim_t, state))
+        self.last_ready = sim_t
+
+    def next_cmd(self) -> Optional[Dict[str, Any]]:
+        for p in sorted((self.d / "cmd").glob("*.json")):
+            if p.stem in self.done:
+                continue
+            try:
+                return json.loads(p.read_text(encoding="utf-8"))
+            except Exception:
+                return None                      # partially written: the bridge writes .tmp then renames, so retry next tick
+        return None
+
+    def finish(self, res: Dict[str, Any], sim_t: float) -> Dict[str, Any]:
+        b = self.busy or {}
+        cmd = b.get("cmd") or {}
+        out = dict(res or {})
+        out.setdefault("success", False)
+        out.setdefault("failure_reason", None if out["success"] else "controller returned no failure_reason")
+        out.update({"seq": cmd.get("seq"), "robot": self.robot, "skill": cmd.get("skill"), "params": cmd.get("params"),
+                    "arm": out.get("arm", cmd.get("arm")), "sim_t0": b.get("sim_t0"), "sim_t1": round(sim_t, 4),
+                    "wall_s": round(time.time() - b.get("wall0", time.time()), 2)})
+        out["fallbacks"] = list(out.get("fallbacks") or [])
+        out.setdefault("facts", []); out.setdefault("evidence", []); out.setdefault("measured", {})
+        jdump(self.d / "res" / f"{cmd.get('seq')}.json", out)
+        self.done.add(str(cmd.get("seq")))
+        self.n["ok" if out["success"] else "failed"] += 1
+        self.journal("result", robot=self.robot, seq=cmd.get("seq"), skill=cmd.get("skill"), success=out["success"],
+                     failure_reason=out.get("failure_reason"), fallbacks=[f.get("id") for f in out["fallbacks"] if isinstance(f, dict)],
+                     sim_t0=b.get("sim_t0"), sim_t1=round(sim_t, 4))
+        self.busy = None
+        return out
+
+    def tick(self, sim_t: float, dt: float) -> None:
+        if self.busy is None:
+            cmd = self.next_cmd()
+            if cmd is None:
+                return
+            self.busy = {"cmd": cmd, "sim_t0": round(sim_t, 4), "wall0": time.time()}
+            self.n["cmds"] += 1
+            self.journal("command", robot=self.robot, seq=cmd.get("seq"), skill=cmd.get("skill"), params=cmd.get("params"), arm=cmd.get("arm"))
+            self.write_ready(sim_t, "busy")
+            try:
+                r = self.ctl.start(cmd)
+            except Exception as e:
+                r = {"success": False, "failure_reason": f"controller.start raised {type(e).__name__}: {e}",
+                     "fallbacks": [{"id": "HOST-EXC", "where": f"{self.robot}.start", "why": traceback.format_exc()[-600:]}]}
+            if r is not None:
+                self.finish(r, sim_t); self.write_ready(sim_t)
+            return
+        try:
+            r = self.ctl.step(sim_t, dt)
+        except Exception as e:
+            r = {"success": False, "failure_reason": f"controller.step raised {type(e).__name__}: {e}",
+                 "fallbacks": [{"id": "HOST-EXC", "where": f"{self.robot}.step", "why": traceback.format_exc()[-600:]}]}
+        if r is not None:
+            self.finish(r, sim_t); self.write_ready(sim_t)
+
+
+class HostCore:
+    def __init__(self, run_dir, bindings: List[Dict[str, Any]], scenario=None, ready_every_s: float = 1.0):
+        self.run_dir = Path(run_dir); self.run_dir.mkdir(parents=True, exist_ok=True)
+        self.bindings, self.scenario, self.ready_every_s = bindings, scenario, ready_every_s
+        self.slots: List[Slot] = []
+        self.jf = open(self.run_dir / "host_journal.jsonl", "a", encoding="utf-8")
+        self.sf = open(self.run_dir / "scenario.jsonl", "a", encoding="utf-8")
+        self.sim_t, self.ticks, self.wall0 = 0.0, 0, time.time()
+        self.identity: Dict[str, Dict[str, str]] = {}
+        self.stopped = None
+
+    def journal(self, kind: str, **kw) -> None:
+        self.jf.write(json.dumps({"kind": kind, "sim_t": round(self.sim_t, 4), "wall": round(time.time(), 3), **kw}, default=str) + "\n")
+        self.jf.flush()
+
+    def scenario_event(self, kind: str, **kw) -> None:
+        """Scoring truth only (customer entered, seated at ...). Never shared memory, never a command."""
+        self.sf.write(json.dumps({"kind": kind, "sim_t": round(self.sim_t, 4), "wall": round(time.time(), 3), **kw}, default=str) + "\n")
+        self.sf.flush()
+
+    def build(self, host_ctx) -> None:
+        """Construct every bound controller (factory(host_ctx, **kwargs)) and check the contract and physical identity."""
+        seen = {}
+        for b in self.bindings:
+            ctl = load_factory(b["factory"])(host_ctx, **b["kwargs"])
+            missing = [m for m in CONTROLLER_METHODS if not callable(getattr(ctl, m, None))]
+            if missing:
+                raise BindingError(f"{b['robot']} controller {type(ctl).__name__} lacks {missing} (LIVE_CAFE.md contract)")
+            self.slots.append(Slot(b["robot"], b["executor"], ctl, self.run_dir, self.journal))
+            seen[b["robot"]] = b
+        absent = [r for r in REQUIRED_ROBOTS if r not in seen]
+        if absent:
+            raise BindingError(f"no controller bound for {absent}; the integrated cafe run needs all three robots")
+
+    def setup(self, stage, world, lab_frame) -> None:
+        for s in self.slots:
+            s.ctl.setup(stage, world, lab_frame)
+            self.journal("setup", robot=s.robot, executor=s.executor, controller=type(s.ctl).__name__)
+        if self.scenario is not None:
+            self.scenario.setup(stage, world, lab_frame, self.scenario_event)
+        self.check_identity()
+        for s in self.slots:
+            s.write_ready(0.0)
+
+    def check_identity(self) -> None:
+        clash = []
+        for s in self.slots:
+            ents = {}
+            if hasattr(s.ctl, "entities"):
+                ents = dict(s.ctl.entities() or {})
+            for pid, prim in ents.items():
+                cur = self.identity.setdefault(pid, {})
+                cur[s.robot] = prim
+        for pid, by in self.identity.items():
+            if len(set(by.values())) > 1:
+                clash.append({"entity": pid, "prims": by})
+        jdump(self.run_dir / "identity.json", {"entities": self.identity, "clashes": clash})
+        if clash:
+            raise BindingError(f"physical identity clash (one pack id, several prims): {clash}")
+        no_decl = [s.robot for s in self.slots if not hasattr(s.ctl, "entities")]
+        if no_decl:
+            self.journal("identity_undeclared", robots=no_decl, why="controller has no entities(); same-object identity cannot be checked for it")
+
+    def tick(self, sim_t: float, dt: float) -> bool:
+        """One control tick. Returns False once STOP exists (run dir or any executor dir)."""
+        self.sim_t, self.ticks = sim_t, self.ticks + 1
+        if self.scenario is not None:
+            try:
+                self.scenario.step(sim_t, dt)
+            except Exception as e:
+                self.journal("scenario_error", error=f"{type(e).__name__}: {e}")
+        for s in self.slots:
+            s.tick(sim_t, dt)
+            if s.busy is None and sim_t - s.last_ready >= self.ready_every_s:
+                s.write_ready(sim_t)
+        stop = [p for p in [self.run_dir / "STOP"] + [s.d / "STOP" for s in self.slots] if p.exists()]
+        if stop:
+            self.stopped = str(stop[0]); return False
+        return True
+
+    def stop(self, reason: str) -> Dict[str, Any]:
+        for s in self.slots:
+            if s.busy is not None:
+                s.finish({"success": False, "failure_reason": f"host stopped ({reason}) while the command was running",
+                          "fallbacks": [{"id": "HOST-STOP", "where": "cafe_host", "why": reason}]}, self.sim_t)
+            try:
+                s.ctl.stop()
+            except Exception as e:
+                self.journal("stop_error", robot=s.robot, error=str(e)[:300])
+            s.write_ready(self.sim_t, "stopped")
+        if self.scenario is not None and hasattr(self.scenario, "stop"):
+            self.scenario.stop()
+        wall = time.time() - self.wall0
+        rep = {"reason": reason, "sim_t": round(self.sim_t, 3), "wall_s": round(wall, 1), "ticks": self.ticks,
+               "real_time_factor": round(self.sim_t / wall, 3) if wall > 0 else None,
+               "robots": {s.robot: {"executor": s.executor, "controller": type(s.ctl).__name__, **s.n} for s in self.slots},
+               "identity": self.identity}
+        jdump(self.run_dir / "host_report.json", rep)
+        self.jf.close(); self.sf.close()
+        return rep
+
+
+# ------------------------------------------------------------------ preflight (no Kit): the machine-checkable readiness list
+def preflight(usd: str, binds: List[str], scenario: Optional[str], run_spec: Dict[str, Any], check_services: bool = False) -> Dict[str, Any]:
+    """Every item: {id, ok, detail, owner}. The Kit host refuses to start unless all required items pass."""
+    items = []
+
+    def add(i, ok, detail, owner):
+        items.append({"id": i, "ok": bool(ok), "detail": detail, "owner": owner})
+
+    add("usd", Path(os.path.expanduser(usd or "")).exists(), f"coffee_lab stage {usd}", "core (built scene on the laptop)")
+    parsed = []
+    for s in binds:
+        try:
+            parsed.append(parse_bind(s))
+        except Exception as e:
+            add("bind_syntax", False, str(e), "core")
+    owners = {"xarm7_bimanual": "xarmPrimitives (in-process station controller on xarm_station.usda)",
+              "g1": "g1Executor (G1Body binding for G1CafeController 338a831)",
+              "go2": "go2Team (in-process Go2 controller split from go2_customer_executor.py)"}
+    for r in REQUIRED_ROBOTS:
+        b = next((x for x in parsed if x["robot"] == r), None)
+        if b is None:
+            add(f"bind_{r}", False, f"no --bind for {r}", owners[r]); continue
+        try:
+            f = load_factory(b["factory"])
+            why = f.preflight(**b["kwargs"]) if callable(getattr(f, "preflight", None)) else None
+            add(f"bind_{r}", not why, why or b["factory"], owners[r])
+        except BindingError as e:
+            add(f"bind_{r}", False, str(e), owners[r])
+    if scenario:
+        try:
+            load_factory(scenario); add("scenario", True, scenario, "go2Team (host-side customer arrival, no memory writes)")
+        except BindingError as e:
+            add("scenario", False, str(e), "go2Team (host-side customer arrival, no memory writes)")
+    else:
+        add("scenario", False, "no --scenario: nobody enters the cafe", "go2Team (host-side customer arrival, no memory writes)")
+    ff = shutil.which("ffmpeg") or os.environ.get("CROSSBOT_FFMPEG")
+    if not ff:
+        try:
+            import imageio_ffmpeg
+            ff = imageio_ffmpeg.get_ffmpeg_exe()
+        except Exception:
+            ff = None
+    add("ffmpeg", bool(ff), ff or "no ffmpeg (1x video cannot be encoded)", "core")
+    # goal-only policy on the team launcher arguments that will be used with this host
+    req = run_spec.get("request", "none")
+    add("goal_only_request", req in ("none", "", None), f"launcher --request {req!r} (must be none: the customer's arrival is the only trigger)", "core")
+    add("no_seeded_destination", not run_spec.get("scenario") and not run_spec.get("events"),
+        "launcher --scenario/--events empty (no pre-seeded sitting_at or privileged events)", "core")
+    add("strict_live", run_spec.get("backend") == "live" and set(run_spec.get("routes", {})) >= set(REQUIRED_ROBOTS),
+        f"--backend live with routes for all three robots: {run_spec.get('routes')}", "core")
+    add("layout_priors", run_spec.get("layout_priors") in ("pack", "none"),
+        f"--layout-priors {run_spec.get('layout_priors')} (pack = static fixtures/map only, labelled 'layout'; no people)", "core / Dhruv decision")
+    add("planner_backend", bool(run_spec.get("planner_backend")), f"planner backend {run_spec.get('planner_backend')!r} (Qwen on the Spark is stopped)",
+        "coordinator / Dhruv decision")
+    if check_services:
+        env = Path(os.path.expanduser(run_spec.get("neo4j_env") or "~/.crossbot/neo4j.env"))
+        add("neo4j_env", env.exists(), str(env), "core")
+    return {"ok": all(i["ok"] for i in items), "items": items, "t": time.time()}

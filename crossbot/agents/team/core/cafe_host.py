@@ -1,0 +1,172 @@
+"""ONE-process shared cafe host (Kit shell). Owns SimulationApp, envs/coffee_lab stage, PhysX and the cameras; every robot is an
+in-process LIVE_CAFE controller stepped in the same physics loop; the robots' agents reach their controllers ONLY through the
+existing file protocol and CoreLiveWorldServer (team launcher unchanged: --backend live --live-route ...).
+
+    <isaac python> -m crossbot.agents.team.core.cafe_host --run-dir <run> --usd <coffee_lab.usda> \
+        --bind xarm7_bimanual=station=<module:factory> --bind g1=g1=crossbot.agents.team.core.cafe_bindings:g1?{"body": "<module:Class>"} \
+        --bind go2=go2_customer=<module:factory> --scenario <module:factory> --run-spec <run>/run_spec.json
+
+The host runs the preflight first and refuses to start when any binding, the customer scenario, ffmpeg or the goal-only launcher
+policy is missing (preflight.json lists each item and its owner). It never issues commands and never writes shared memory.
+Visible by default (Dhruv: Isaac runs visibly on the laptop); one Isaac process at a time is the caller's claim protocol.
+"""
+from __future__ import annotations
+import argparse, json, math, os, sys, time, traceback
+from pathlib import Path
+
+from .cafe_host_core import BindingError, HostCore, jdump, parse_bind, preflight, load_factory
+
+# fixed cafe cameras, coffee_lab frame (eye, target, hfov); the first three match the Go2 executor's views
+FIXED_CAMS = {
+    "entrance": ((3.05, 2.75, 2.20), (1.10, 0.00, 0.95), 78.0),
+    "seating": ((5.75, 8.30, 2.35), (3.00, 4.40, 0.45), 82.0),
+    "overview": ((6.45, 0.22, 2.55), (2.60, 6.40, 0.00), 100.0),
+}
+
+
+def look_at_quat_wxyz(eye, target):
+    import numpy as np
+    f = np.asarray(target, float) - np.asarray(eye, float); f /= np.linalg.norm(f)
+    up = np.array([0.0, 0.0, 1.0])
+    r = np.cross(f, up); r = r / (np.linalg.norm(r) or 1.0); u = np.cross(r, f)
+    R = np.stack([r, u, -f], 1)                              # USD camera looks down -Z with +Y up
+    w = math.sqrt(max(0.0, 1 + R[0, 0] + R[1, 1] + R[2, 2])) / 2
+    if w < 1e-6:
+        return (0.0, 1.0, 0.0, 0.0)
+    return (w, (R[2, 1] - R[1, 2]) / (4 * w), (R[0, 2] - R[2, 0]) / (4 * w), (R[1, 0] - R[0, 1]) / (4 * w))
+
+
+class HostCtx:
+    """What a controller factory receives: the app, the stage, the lab frame, the physics rate and a physics-step hook."""
+
+    def __init__(self, app, stage, run_dir, physics_hz, args):
+        self.app, self.stage, self.run_dir, self.physics_hz, self.args = app, stage, Path(run_dir), physics_hz, args
+        self.lab_frame = {"name": "coffee_lab", "origin": [0.0, 0.0, 0.0], "yaw_deg": 0.0, "units": "m",
+                          "doc": "docs/COFFEE_LAB.md: origin SW interior corner, +x east, +y north"}
+        self._phys = []
+        self.sim_t = 0.0
+
+    def on_physics(self, cb):
+        """cb(dt) at the PhysX rate (torque-level control such as the Go2 policy); controllers' step() runs at the app rate."""
+        self._phys.append(cb)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--run-dir", required=True); ap.add_argument("--usd", required=True)
+    ap.add_argument("--bind", action="append", default=[], help="robot=executor=module:factory[?json-kwargs]")
+    ap.add_argument("--scenario", default=None, help="module:factory host-side customer arrival (scoring truth only)")
+    ap.add_argument("--run-spec", default=None, help="JSON with the team launcher arguments used with this host (goal-only checks)")
+    ap.add_argument("--physics-hz", type=int, default=200); ap.add_argument("--cam-hz", type=float, default=15.0)
+    ap.add_argument("--cam-res", default="848x480"); ap.add_argument("--preflight-only", action="store_true")
+    ap.add_argument("--check-services", action="store_true")
+    a = ap.parse_args(argv)
+    run = Path(os.path.expanduser(a.run_dir)); run.mkdir(parents=True, exist_ok=True)
+    spec = json.loads(Path(a.run_spec).read_text(encoding="utf-8")) if a.run_spec else {}
+    pf = preflight(a.usd, a.bind, a.scenario, spec, check_services=a.check_services)
+    jdump(run / "preflight.json", pf)
+    for it in pf["items"]:
+        print(("PASS " if it["ok"] else "FAIL ") + f"{it['id']}: {it['detail']}  [{it['owner']}]", flush=True)
+    if a.preflight_only or not pf["ok"]:
+        return 0 if pf["ok"] else 2
+
+    from isaacsim import SimulationApp
+    app = SimulationApp({"headless": False, "width": 1600, "height": 900})
+    import numpy as np
+    import omni.physx, omni.timeline, omni.usd
+    import omni.replicator.core as rep
+    from pxr import Gf, Usd, UsdGeom
+    from .cafe_record import JpegRec, build_videos
+
+    ctx_usd = omni.usd.get_context(); ctx_usd.open_stage(os.path.expanduser(a.usd))
+    t0 = time.time()
+    for _ in range(5):
+        app.update()
+    while True:
+        _, _, total = ctx_usd.get_stage_loading_status()
+        if total == 0 and time.time() - t0 > 5:
+            break
+        if time.time() - t0 > 900:
+            raise SystemExit("stage load timeout")
+        app.update()
+    stage = ctx_usd.get_stage()
+    stage.SetEditTarget(Usd.EditTarget(stage.GetSessionLayer()))     # all host/controller edits on the session layer
+    host = HostCtx(app, stage, run, a.physics_hz, a)
+    core = HostCore(run, [parse_bind(b) for b in a.bind],
+                    scenario=load_factory(a.scenario)(host) if a.scenario else None)
+    status = {"reason": None}
+    rec = None
+    try:
+        core.build(host)
+        core.setup(stage, host, host.lab_frame)
+        W, H = (int(v) for v in a.cam_res.split("x"))
+        cam_paths = {}
+        for name, (eye, tgt, hfov) in FIXED_CAMS.items():
+            p = f"/World/CafeHostCameras/{name}"
+            cam = UsdGeom.Camera.Define(stage, p)
+            xf = UsdGeom.Xformable(cam.GetPrim()); xf.ClearXformOpOrder()
+            xf.AddTranslateOp().Set(Gf.Vec3d(*eye)); xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Quatd(*look_at_quat_wxyz(eye, tgt)))
+            ha = 2 * 10.0 * math.tan(math.radians(hfov / 2))
+            cam.GetFocalLengthAttr().Set(10.0); cam.GetHorizontalApertureAttr().Set(ha); cam.GetVerticalApertureAttr().Set(ha * H / W)
+            cam.GetClippingRangeAttr().Set(Gf.Vec2f(0.05, 100.0))
+            cam_paths[name] = p
+        for s in core.slots:
+            for i, p in enumerate(s.ctl.cameras() or []):
+                cam_paths[f"{s.robot}_{i}_{p.rstrip('/').split('/')[-1]}"] = p
+        anns = {}
+        for name, p in cam_paths.items():
+            try:
+                rp = rep.create.render_product(p, (W, H))
+                ann = rep.AnnotatorRegistry.get_annotator("rgb"); ann.attach([rp]); anns[name] = ann
+            except Exception as e:
+                core.journal("camera_error", camera=name, prim=p, error=f"{type(e).__name__}: {e}")
+        core.journal("cameras", cameras=cam_paths, recording=sorted(anns))
+        rec = JpegRec(str(run / "rec"))
+
+        S = {"steps": 0, "err": None}
+
+        def on_step(dt):
+            try:
+                S["steps"] += 1
+                host.sim_t = S["steps"] / a.physics_hz
+                for cb in host._phys:
+                    cb(dt)
+            except Exception:
+                S["err"] = traceback.format_exc()
+        sub = omni.physx.get_physx_interface().subscribe_physics_step_events(on_step)   # noqa: F841 (keep alive)
+        omni.timeline.get_timeline_interface().play()
+        last_t, last_cap, period = 0.0, -1e9, 1.0 / a.cam_hz
+        while app.is_running():
+            app.update()
+            t = host.sim_t
+            if S["err"]:
+                core.journal("physics_callback_error", error=S["err"][-1500:]); S["err"] = None
+            if not core.tick(t, max(0.0, t - last_t)):
+                status["reason"] = f"STOP file {core.stopped}"; break
+            last_t = t
+            if t - last_cap >= period - 1e-9 and t > 0:
+                for name, ann in anns.items():
+                    try:
+                        d = ann.get_data()
+                        if d is not None and getattr(d, "size", 0):
+                            rec.frame(name, t, np.ascontiguousarray(np.asarray(d)[..., :3], dtype=np.uint8))
+                    except Exception as e:
+                        core.journal("capture_error", camera=name, error=f"{type(e).__name__}: {e}")
+                last_cap = t
+        status["reason"] = status["reason"] or "window closed"
+    except BindingError as e:
+        status["reason"] = f"binding error: {e}"; core.journal("binding_error", error=str(e))
+    except Exception:
+        status["reason"] = "host exception"; core.journal("host_exception", error=traceback.format_exc()[-3000:])
+    finally:
+        rep_ = core.stop(status["reason"])
+        if rec is not None:
+            rec.close()
+            rep_["video"] = build_videos(str(run / "rec"), a.cam_hz, order=tuple(FIXED_CAMS))
+            jdump(run / "host_report.json", rep_)
+        app.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
