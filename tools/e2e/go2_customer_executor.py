@@ -25,9 +25,10 @@ on exit 1x videos (per camera + 2x2 mosaic, sim time burnt in) are built from th
 """
 import argparse, base64, json, math, os, queue, re, subprocess, sys, threading, time, traceback, urllib.request
 
+COSMOS_URL = os.environ.get("CROSSBOT_COSMOS_URL", "http://127.0.0.1:8001").rstrip("/")   # laptop: Spark over Tailscale
 ap = argparse.ArgumentParser()
 ap.add_argument("--exec-dir", required=True, help="<run dir>/go2_customer (cmd/, res/, ready.json live here)")
-ap.add_argument("--usd", default=os.path.expanduser("~/Dhruv/wt/thesis-system/envs/coffee_lab/usd/coffee_lab.usda"))
+ap.add_argument("--usd", default=os.environ.get("CROSSBOT_COFFEE_LAB_USD") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "envs", "coffee_lab", "usd", "coffee_lab.usda"))
 ap.add_argument("--cam-hz", type=float, default=10.0)
 ap.add_argument("--customer-id", default="guest_1")
 ap.add_argument("--customer-seat", default="chair_c_s1", help="free chair the customer sits on (layout prop id)")
@@ -705,7 +706,7 @@ class Perception:
         body = {"model": "cosmos-reason2-8b", "temperature": 0, "max_tokens": 600, "messages": [{"role": "user", "content": [
             {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(buf.tobytes()).decode()}},
             {"type": "text", "text": "Describe the person in this image in one short sentence: clothing, and whether they are sitting or standing. Answer with the sentence only."}]}]}
-        req = urllib.request.Request("http://127.0.0.1:8001/v1/chat/completions", data=json.dumps(body).encode(),
+        req = urllib.request.Request(COSMOS_URL + "/v1/chat/completions", data=json.dumps(body).encode(),
                                      headers={"Authorization": "Bearer " + self.cosmos_key, "Content-Type": "application/json"})
         t = time.time()
         try:
@@ -786,7 +787,7 @@ class Perception:
 
 
 perc = Perception()
-REPORT["perception"] = {"sam3": f"connected :{perc.port}" if perc.seg else perc.err, "cosmos": "disabled" if args.no_cosmos else "127.0.0.1:8001 cosmos-reason2-8b"}
+REPORT["perception"] = {"sam3": f"connected :{perc.port}" if perc.seg else perc.err, "cosmos": "disabled" if args.no_cosmos else COSMOS_URL + " cosmos-reason2-8b"}
 log("perception", REPORT["perception"])
 
 
@@ -1017,7 +1018,7 @@ def cosmos_points(rgb):
     body = {"model": "cosmos-reason2-8b", "temperature": 0, "max_tokens": 160, "messages": [{"role": "user", "content": [
         {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(buf.tobytes()).decode()}},
         {"type": "text", "text": q}]}]}
-    req = urllib.request.Request("http://127.0.0.1:8001/v1/chat/completions", data=json.dumps(body).encode(),
+    req = urllib.request.Request(COSMOS_URL + "/v1/chat/completions", data=json.dumps(body).encode(),
                                  headers={"Authorization": "Bearer " + perc.cosmos_key, "Content-Type": "application/json"})
     try:
         m = json.load(urllib.request.urlopen(req, timeout=45))["choices"][0]["message"]
