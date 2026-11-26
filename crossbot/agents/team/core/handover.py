@@ -5,6 +5,7 @@ EventLog protocol (crossbot.memory.events, via crossbot.runtime.logclient.Handov
 Payloads are built and validated from the environment pack's handover kinds (crossbot.tasks.handover), so a kind says
 WHAT must become true (success atoms), never HOW."""
 from __future__ import annotations
+import threading
 import time
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -12,9 +13,89 @@ from ....tasks import handover as H
 from ....core.capability import skill_gaps
 
 
+class LeaseKeeper:
+    """Renews ONE accepted claim through the EventLog (progress with the fencing token) on a background timer, every
+    lease_s/4, for as long as this robot process lives and holds the claim, including while a planner call is in flight.
+    Daemon thread: when the process dies, renewals stop and the lease expires as the protocol intends. Stops on complete /
+    fail / release (stop_lease), when the claim is no longer ours (still_mine) or on a refusal by the log. Every renewal
+    and the stop reason are journalled. The pack lease length is unchanged."""
+
+    def __init__(self, tools, task: Dict[str, Any], lease_s: float):
+        self.tools, self.task, self.lease_s = tools, dict(task), float(lease_s)
+        self.every = max(2.0, self.lease_s / 4.0)
+        self.stop_ev, self.n, self.t0 = threading.Event(), 0, time.time()
+        self.th = threading.Thread(target=self._run, daemon=True, name=f"lease-{tools.ctx.robot}-{task['task_id']}")
+
+    @property
+    def alive(self) -> bool:
+        return self.th.is_alive() and not self.stop_ev.is_set()
+
+    def _run(self):
+        ctx, tid, tok = self.tools.ctx, self.task["task_id"], self.task["token"]
+        while not self.stop_ev.wait(self.every):
+            try:
+                why = self.tools.still_mine(self.task, tok)
+            except Exception as e:                       # transient read error: keep the timer, try again next period
+                ctx.journal("lease_renewal_error", task=tid, n=self.n, reason=f"{type(e).__name__}: {str(e)[:200]}")
+                continue
+            if why:
+                ctx.journal("lease_renewal_stopped", task=tid, renewals=self.n, reason=why, held_s=round(time.time() - self.t0, 1))
+                return
+            try:
+                self.n += 1
+                self.tools.log.progress(tid, ctx.robot, tok, payload={"note": "lease renewal (team process alive)", "n": self.n},
+                                        lease_s=self.lease_s, event_id=f"{tid}:lease:{ctx.robot}:{tok}:{self.n}", note="lease renewal")
+                ctx.journal("lease_renewal", task=tid, n=self.n, lease_s=self.lease_s, held_s=round(time.time() - self.t0, 1))
+            except self.tools.log.Refused as e:
+                ctx.journal("lease_renewal_stopped", task=tid, renewals=self.n, reason=f"refused: {str(e)[:200]}", held_s=round(time.time() - self.t0, 1))
+                return
+            except Exception as e:                       # transient write error: logged, retried next period
+                ctx.journal("lease_renewal_error", task=tid, n=self.n, reason=f"{type(e).__name__}: {str(e)[:200]}")
+
+    def stop(self, why: str):
+        if self.stop_ev.is_set():
+            return
+        self.stop_ev.set()
+        if threading.current_thread() is not self.th:
+            self.th.join(timeout=30)
+        self.tools.ctx.journal("lease_renewal_stopped", task=self.task["task_id"], renewals=self.n, reason=why,
+                               held_s=round(time.time() - self.t0, 1))
+
+
 class HandoverTools:
     def __init__(self, ctx):
         self.ctx = ctx
+
+    # ---------- claim lease renewal (one registry per robot process, shared by every HandoverTools on this ctx) ----------
+    def _keepers(self) -> Dict[str, LeaseKeeper]:
+        return self.ctx.extra.setdefault("_lease_keepers", {})
+
+    def keep_lease(self, task: Dict[str, Any]) -> Optional[LeaseKeeper]:
+        """Start renewing this accepted claim unless a live keeper already renews the same token (idempotent)."""
+        if not task.get("token"):
+            return None
+        lock = self.ctx.extra.setdefault("_lease_lock", threading.Lock())
+        with lock:
+            ks = self._keepers()
+            cur = ks.get(task["task_id"])
+            if cur and cur.alive and cur.task.get("token") == task["token"]:
+                return cur
+            if cur:
+                cur.stop("replaced by a keeper for token " + str(task["token"]))
+            k = self.ctx.pack.handovers[(task.get("payload") or {})["kind"]]
+            kp = ks[task["task_id"]] = LeaseKeeper(self, task, k.lease_s)
+            kp.th.start()
+            self.ctx.journal("lease_renewal_started", task=task["task_id"], lease_s=kp.lease_s, every_s=kp.every)
+            return kp
+
+    def stop_lease(self, task: Dict[str, Any], why: str):
+        kp = self._keepers().pop((task or {}).get("task_id"), None)
+        if kp:
+            kp.stop(why)
+
+    def stop_all_leases(self, why: str):
+        for tid in list(self._keepers()):
+            self.stop_lease({"task_id": tid}, why)
 
     @property
     def log(self):
@@ -86,6 +167,7 @@ class HandoverTools:
         k = self.ctx.pack.handovers[task["payload"]["kind"]]
         self.log.ack(task["task_id"], self.ctx.robot, token, {"env": env, "accepted_by": self.ctx.robot}, lease_s=k.lease_s,
                      event_id=f"{task['task_id']}:accept:{self.ctx.robot}:{token}")
+        self.keep_lease({**task, "token": token})
         return self._j("accept", task=task["task_id"])
 
     def progress(self, task, token, payload, n: int) -> Dict[str, Any]:
@@ -95,15 +177,18 @@ class HandoverTools:
         return self._j("progress", task=task["task_id"], n=n)
 
     def complete(self, task, token, outcome, evidence) -> Dict[str, Any]:
+        self.stop_lease(task, "complete")
         self.log.complete(task["task_id"], self.ctx.robot, token, outcome, list(evidence),
                           event_id=f"{task['task_id']}:complete:{self.ctx.robot}")
         return self._j("complete", task=task["task_id"], evidence=list(evidence)[:10])
 
     def fail(self, task, token, reason) -> Dict[str, Any]:
+        self.stop_lease(task, "fail")
         self.log.fail(task["task_id"], self.ctx.robot, token, reason[:500], event_id=f"{task['task_id']}:fail:{self.ctx.robot}:{token}")
         return self._j("fail", task=task["task_id"], reason=reason[:300])
 
     def release(self, task, token, reason) -> Dict[str, Any]:
+        self.stop_lease(task, "release")
         self.log.release(task["task_id"], self.ctx.robot, token, reason[:500], event_id=f"{task['task_id']}:release:{self.ctx.robot}:{token}")
         return self._j("release", task=task["task_id"], reason=reason[:300])
 
