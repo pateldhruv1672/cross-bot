@@ -14,6 +14,7 @@ G1 additions:
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from typing import Any, Dict
@@ -53,9 +54,14 @@ class G1Planner(PlannerAgent):
         base = super().prompt(state, check)
         k = self.kind(state)
         rows = "\n".join(M.fact_rows(self.ctx.canvas.g, time.time()))
-        return (base + f"\n\nYOUR BODY IN WORDS: {self.body_text()}\n\nSHARED MEMORY WITH AGE AND OBSERVER (same facts as above):\n{rows}\n\n"
-                f"FRESHNESS: this task trusts these facts only within (s): {json.dumps(k.freshness_s or {})}. The safety agent vetoes carrying "
-                f"or placing at a destination chosen by a fact that is no longer fresh; observe it again (or ask another robot) first.")
+        if demo_table():
+            fresh = (f"DESTINATION: this run delivers to the configured table {demo_table()} (a demo fixture, not a customer observation); "
+                     f"carry and place only there.")
+        else:
+            fresh = (f"FRESHNESS: this task trusts these facts only within (s): {json.dumps(k.freshness_s or {})}. The safety agent vetoes carrying "
+                     f"or placing at a destination chosen by a fact that is no longer fresh; observe it again (or ask another robot) first.")
+        # base already ends with the core's code-grounded candidate steps (PlannerAgent.candidates_text, core 4c20ffe)
+        return base + f"\n\nYOUR BODY IN WORDS: {self.body_text()}\n\nSHARED MEMORY WITH AGE AND OBSERVER (same facts as above):\n{rows}\n\n" + fresh
 
     # ---------------- loop guard (F4): repeated no-progress is shown to the model and journalled ----------------
     def plan_step(self, state):
@@ -216,7 +222,9 @@ class G1Planner(PlannerAgent):
         return super().node(state)
 
     KEEPALIVE_S = 60.0
-    PLAN_BUDGET_S = 150.0      # longest the team may plan without executing a step (unless a handover answer is awaited in time)
+    # Longest the team may plan without executing a step (unless a handover answer is awaited in time). Follows core 4c20ffe:
+    # no planner budget by default (thinking-on planner calls have no timeout); CROSSBOT_PLANNER_BUDGET=1 restores 150 s.
+    PLAN_BUDGET_S = 150.0 if os.environ.get("CROSSBOT_PLANNER_BUDGET") == "1" else None
 
     def _progress(self, state, t):
         """Seconds since the team last made progress: accept, or the last step that actually executed (vetoed steps do not count)."""
@@ -245,7 +253,7 @@ class G1Planner(PlannerAgent):
         if state.get("phase") == "refreshing" and ((state.get("scratch") or {}).get("refresh") or {}).get("mode") != "running":
             return None                                   # before accept the lease cannot be renewed
         idle = self._progress(state, t)
-        if idle > self.PLAN_BUDGET_S and not self._awaiting_answer(state, t):
+        if self.PLAN_BUDGET_S is not None and idle > self.PLAN_BUDGET_S and not self._awaiting_answer(state, t):
             return "exhausted"
         hb = getattr(self, "_hb", None)
         if hb is None:
