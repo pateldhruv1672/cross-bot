@@ -17,7 +17,7 @@ def load_factory(spec: str):
 
 
 def build_context(robot, pack_name, ns, world_addr, key, state_dir, execution_mode="privileged_evaluation", approvals="auto",
-                  planner="qwen", say=print):
+                  planner="qwen", say=print, mode="team"):
     from ....core.capability import skill_gaps
     from ....core.envpack import load_envpack
     from ....core.resume import load_resumes
@@ -46,7 +46,7 @@ def build_context(robot, pack_name, ns, world_addr, key, state_dir, execution_mo
     body = BodyAdapter(client, robot, canvas)
     caps = sorted(s for s in catalog.skills if not skill_gaps(resume, s, catalog, registry))
     ctx = TeamContext(robot=robot, pack=pack, catalog=catalog, registry=registry, resume=resume, caps=caps, canvas=canvas, log=log,
-                      body=body, state_dir=Path(state_dir), execution_mode=execution_mode, approvals=approvals, say=say)
+                      body=body, state_dir=Path(state_dir), execution_mode=execution_mode, approvals=approvals, say=say, mode=mode)
     ctx.store = Neo4jTeamStore(canvas, log, robot)
     ctx.planner = QwenPlanner() if planner == "qwen" else None
     return ctx
@@ -106,11 +106,11 @@ class TeamProcess:
         self.st.d["runs"] += 1; self.st.save()
         self.ctx.body.observe(full=True)
         desc = self.team.describe()
-        self.ctx.log.publish("robot_online", self.ctx.robot, payload={"skills": self.ctx.caps, "team": desc, "n_agents": len(desc),
+        self.ctx.log.publish("robot_online", self.ctx.robot, payload={"skills": self.ctx.caps, "team": desc, "n_agents": len(desc), "mode": self.ctx.mode,
                              "framework": "langgraph-team-core", "backend": self.ctx.body.contract.get("backend"),
                              "privileged": self.ctx.body.privileged, "execution_mode": self.ctx.execution_mode, "restart": self.st.d["runs"] > 1},
                              event_id=f"online:{self.ctx.robot}:{self.st.d['runs']}:{os.getpid()}")
-        self.ctx.journal("online", team=desc, restart=self.st.d["runs"] > 1)
+        self.ctx.journal("online", team=desc, restart=self.st.d["runs"] > 1, mode=self.ctx.mode)
         act = self.st.d.get("active")
         if act:                                               # resume the interrupted team thread from its checkpoint
             cfg = {"configurable": {"thread_id": act["thread"]}}
@@ -156,12 +156,13 @@ def main(argv=None):
     ap.add_argument("--execution-mode", default="privileged_evaluation", choices=["privileged_evaluation", "deployment"])
     ap.add_argument("--approvals", default="auto", choices=["auto", "file"])
     ap.add_argument("--planner", default="qwen", choices=["qwen", "none"])
+    ap.add_argument("--mode", default="team", choices=["team", "baseline"], help="team: agents decide everything; baseline: labelled pack fallbacks on")
     ap.add_argument("--tick-s", type=float, default=1.0); ap.add_argument("--max-s", type=float, default=1800)
     a = ap.parse_args(argv)
     from ....agent.graph import open_checkpointer
     host, port = a.world.rsplit(":", 1)
     ctx = build_context(a.robot, a.pack, a.ns, (host, int(port)), os.environ["CROSSBOT_WORLD_KEY"], a.state_dir, a.execution_mode,
-                        a.approvals, a.planner, say=lambda s: print(s, flush=True))
+                        a.approvals, a.planner, say=lambda s: print(s, flush=True), mode=a.mode)
     team = load_factory(a.team)(ctx)
     proc = TeamProcess(ctx, team, open_checkpointer(Path(a.state_dir) / a.robot / "team_checkpoints.sqlite"))
     stop = {"v": False}
