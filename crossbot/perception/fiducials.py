@@ -93,7 +93,7 @@ def marker_png(tag_id: int, out_dir, px_per_module: int = 60) -> str:
     cv2.imwrite(str(p), img); return str(p)
 
 
-def add_tags(stage, root: str, geo: Dict, sc: Dict, tex_dir) -> List[Dict]:
+def add_tags(stage, root: str, geo: Dict, sc: Dict, tex_dir, parent_prims: Optional[Dict[str, str]] = None) -> List[Dict]:
     """Define the sticker quads under `root` (a per-episode path, e.g. the task path that reset() clears). Returns what
     was placed (id, world pose) for the episode metadata."""
     from pxr import Gf, Sdf, UsdGeom, UsdShade, Vt
@@ -106,7 +106,8 @@ def add_tags(stage, root: str, geo: Dict, sc: Dict, tex_dir) -> List[Dict]:
         tex = Path(tex_dir) / f"aruco_{DICT.lower()}_id{t['id']}.png"
         if not tex.exists():
             raise FileNotFoundError(tex)
-        path = f"{root}/tag_{t['id']}"
+        pprim = (parent_prims or {}).get(t["parent"])      # e.g. the rigid tray body: the sticker moves with it
+        path = f"{pprim}/aruco_tag_{t['id']}" if pprim else f"{root}/tag_{t['id']}"
         e = texture_side(t["size"]) / 2
         mesh = UsdGeom.Mesh.Define(stage, path)
         mesh.CreatePointsAttr([Gf.Vec3f(-e, -e, 0), Gf.Vec3f(e, -e, 0), Gf.Vec3f(e, e, 0), Gf.Vec3f(-e, e, 0)])
@@ -115,7 +116,7 @@ def add_tags(stage, root: str, geo: Dict, sc: Dict, tex_dir) -> List[Dict]:
         mesh.CreateDoubleSidedAttr(False)
         st = UsdGeom.PrimvarsAPI(mesh).CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.vertex)
         st.Set(Vt.Vec2fArray([Gf.Vec2f(0, 0), Gf.Vec2f(1, 0), Gf.Vec2f(1, 1), Gf.Vec2f(0, 1)]))
-        M = T_true[t["id"]]
+        M = tag_in_parent(t, geo, sc) if pprim else T_true[t["id"]]
         xf = UsdGeom.Xformable(mesh); xf.ClearXformOpOrder()
         xf.AddTransformOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Matrix4d(*M.T.flatten().tolist()))
         mat = UsdShade.Material.Define(stage, path + "/mat")
@@ -132,7 +133,8 @@ def add_tags(stage, root: str, geo: Dict, sc: Dict, tex_dir) -> List[Dict]:
         sh.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).ConnectToSource(tx.ConnectableAPI(), "rgb")
         mat.CreateSurfaceOutput().ConnectToSource(sh.ConnectableAPI(), "surface")
         UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(mat)
-        placed.append({"id": t["id"], "label": t["label"], "size_m": t["size"], "T_world_tag": M.round(6).tolist()})
+        placed.append({"id": t["id"], "label": t["label"], "size_m": t["size"], "T_world_tag": T_true[t["id"]].round(6).tolist(),
+                       "parent_prim": pprim, "why": "tray pose estimate of the xArm (bird-eye ArUco)" if pprim else None})
     return placed
 
 

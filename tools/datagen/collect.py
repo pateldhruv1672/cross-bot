@@ -3240,7 +3240,9 @@ def _main():
             T.reset(sc, {n: rg.path for n, rg in rigs.items()}, rig_nominal)
             if FIDUCIALS:       # visual-only stickers (no physics); rebuilt every reset because reset() clears the task path
                 from crossbot.perception import fiducials as FID
-                sc["fiducials"] = FID.add_tags(T.stage, T.task_path + "/fiducials", geo, sc, ROOT / "assets" / "fiducials")
+                _tr = (sc.get("fixtures") or {}).get("tray") or {}
+                sc["fiducials"] = FID.add_tags(T.stage, T.task_path + "/fiducials", geo, sc, ROOT / "assets" / "fiducials",
+                                               parent_prims={"tray": T.task_path + "/tray"} if _tr.get("model") == "g1_flat_tray" else None)
             tl.play(); app.update(); app.update()
             meta = episode_meta(j, att, sc)
             if sc.get("spawn_height") is not None:

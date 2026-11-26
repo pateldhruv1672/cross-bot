@@ -604,7 +604,9 @@ for b in ([int(PLAN["batch"])] if PLAN else range(a.start_batch, a.start_batch +
         c.T.reset(sc, {n: rg.path for n, rg in c.rigs.items()}, c.rig_nominal, lights=False)
         if CL.FIDUCIALS:      # visual-only ArUco stickers (no physics); rebuilt every reset because reset() clears the task path
             from crossbot.perception import fiducials as FID
-            sc["fiducials"] = FID.add_tags(c.T.stage, c.T.task_path + "/fiducials", c.geo, sc, ROOT / "assets" / "fiducials")
+            _tr = (sc.get("fixtures") or {}).get("tray") or {}
+            sc["fiducials"] = FID.add_tags(c.T.stage, c.T.task_path + "/fiducials", c.geo, sc, ROOT / "assets" / "fiducials",
+                                           parent_prims={"tray": c.T.task_path + "/tray"} if _tr.get("model") == "g1_flat_tray" else None)
         scs[c.i], jobs[c.i], fills[c.i] = sc, j, fill
     lighting = scs[min(scs)]["lighting"]; ctxs[0].T.apply_lighting(lighting)      # ONE stage-wide light per batch
     if vp is not None:          # before play: tables reset, no physics stepped yet
