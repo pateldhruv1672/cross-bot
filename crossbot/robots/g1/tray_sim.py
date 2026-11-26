@@ -1045,14 +1045,19 @@ def control(e, t):
         if not rt["pp"].done:
             vx_, wz_ = rt["pp"].step(tr[:2], yaw)
             cmd = W.BaseCommand(vx_, 0.0, float(np.clip(wz_, -args.turn_rate, args.turn_rate)))
+            if exe_stalled(rt, t, tr):
+                exe_abort(e, t, tr, f"carry route stalled: moved < {EXE_STALL_M} m in {EXE_STALL_S:.0f} s, {math.hypot(rt['route'][-1][0] - tr[0], rt['route'][-1][1] - tr[1]):.2f} m before the route end")
+                cmd = W.BaseCommand()
         else:
             err_ = math.atan2(math.sin(rt["yaw_goal"] - yaw), math.cos(rt["yaw_goal"] - yaw))
             cmd = W.BaseCommand(0.0, 0.0, float(np.clip(1.2 * err_, -args.turn_rate, args.turn_rate)))
             if abs(err_) < math.radians(3.0):
                 rt["t_route_done"] = round(t - rt["t0"], 2)
                 e["phase"], e["t_carry"] = "carry", t          # hand over to the final approach to the destination counter
-        if t - rt["t0"] > rt["timeout_s"]:
-            e["fail"] = f"route timeout after {rt['timeout_s']:.0f} s"; e["phase"] = "dead"
+        if e["phase"] == "exe_route" and t - rt["t0"] > rt["timeout_s"]:
+            exe_abort(e, t, tr, f"carry route timeout after {rt['timeout_s']:.0f} s"); cmd = W.BaseCommand()
+    if e["phase"] == "exe_abort_hold":
+        cmd = W.BaseCommand(); up = W.UpperBodyCommand("carry")
     if e["phase"] == "carry" and args.scenario == "place":
         # short carry to the destination counter: stop when the held tray is over it (destination pose = privileged
         # evaluation fixture, tray-in-torso = privileged sim state standing in for hand FK of the held tray)
@@ -1839,7 +1844,7 @@ def exe_route_start(e, t, tr, R):
     if src != "caller" and np.linalg.norm(P[-1] - goal) > 0.05:      # baseline planner only: caller routes are never extended
         P = np.vstack([P, goal])
     L_ = float(np.sum(np.linalg.norm(np.diff(P, axis=0), axis=1)))
-    e["exe_rt"] = {"pp": PurePursuit(P, v_max=args.speed, wz_max=args.turn_rate), "t0": t, "route": np.round(P, 3).tolist(), "source": src,
+    e["exe_rt"] = {"pp": PurePursuit(P, v_max=args.speed, wz_max=args.turn_rate, v_min=EXE_V_MIN), "t0": t, "prog": (t, [float(tr[0]), float(tr[1])]), "route": np.round(P, 3).tolist(), "source": src,
                    "length_m": round(L_, 2), "yaw_goal": math.atan2(fwd[1], fwd[0]), "timeout_s": 60.0 + 3.0 * L_ / max(args.speed, 0.05),
                    "d_hold_m": round(d_hold, 3)}
     e["phase"] = "exe_route"
@@ -1877,7 +1882,8 @@ def exe_nav_start(e, t, tr, R):
             pts.append(p_)
     P = np.array(pts)
     L_ = float(np.sum(np.linalg.norm(np.diff(P, axis=0), axis=1))) if len(P) > 1 else 0.0
-    e["exe_nav"] = {"pp": PurePursuit(P, v_max=args.speed, wz_max=args.turn_rate) if len(P) > 1 else None, "t0": t, "t_stage": t,
+    e["exe_nav"] = {"pp": PurePursuit(P, v_max=args.speed, wz_max=args.turn_rate, v_min=EXE_V_MIN) if len(P) > 1 else None, "t0": t, "t_stage": t,
+                    "prog": (t, [float(tr[0]), float(tr[1])]),
                     "stage": "route" if len(P) > 1 else "align", "target": tgt, "goal_xy": xy, "goal_yaw_deg": yd, "arrival": gate,
                     "route": np.round(P, 3).tolist(), "source": "caller (G1 Navigation)", "length_m": round(L_, 2),
                     "timeout_s": 60.0 + 3.0 * L_ / max(args.speed, 0.05)}
@@ -1892,6 +1898,9 @@ def exe_nav_step(e, t, tr, R):
         if not nv["pp"].done:
             vx_, wz_ = nv["pp"].step(tr[:2], yaw)
             cmd_ = W.BaseCommand(vx_, 0.0, float(np.clip(wz_, -args.turn_rate, args.turn_rate)))
+            if exe_stalled(nv, t, tr):
+                exe_nav_done(e, t, tr, R, f"navigate_to route stalled: moved < {EXE_STALL_M} m in {EXE_STALL_S:.0f} s")
+                return W.BaseCommand(), up_
         else:
             nv["t_route_done"] = round(t - nv["t0"], 2); nv["route_end_err_m"] = round(math.hypot(gx - tr[0], gy - tr[1]), 3)
             nv["stage"], nv["t_stage"] = "align", t
@@ -1941,6 +1950,26 @@ def exe_nav_done(e, t, tr, R, why):
     e["exe_nav"] = None; e["phase"] = "settle"
 
 
+EXE_V_MIN, EXE_STALL_S, EXE_STALL_M = 0.08, 20.0, 0.05   # GR00T barely steps below ~0.08 m/s; f10_lab_1125 stood 205 s at vx 0.044
+
+
+def exe_stalled(st_, t, tr):
+    """Progress watchdog for route following: True when the pelvis moved < EXE_STALL_M in the last EXE_STALL_S."""
+    t0_, xy0_ = st_["prog"]
+    if math.hypot(float(tr[0]) - xy0_[0], float(tr[1]) - xy0_[1]) >= EXE_STALL_M:
+        st_["prog"] = (t, [float(tr[0]), float(tr[1])]); return False
+    return t - t0_ > EXE_STALL_S
+
+
+def exe_abort(e, t, tr, why):
+    """Stop the route, keep standing and holding (no collapse), report the failure with the pose and cause."""
+    rp = EXE.lab.xyz(tr[:3])
+    e["exe_abort"] = {"t": round(t, 2), "why": why, "pose_lab": rp}
+    e["phase"] = "exe_abort_hold"
+    print("EXE_ABORT", json.dumps(e["exe_abort"]), flush=True)
+    EXE.fail_state(f"{why} at {rp[:2]} (robot standing, tray in hands)")
+
+
 def exe_watch(e):
     if e["phase"] in ("exe_route", "carry") and EXE.allow("carry"):
         _up = pose(e["tray_v"])[2, 2]
@@ -1957,7 +1986,7 @@ def exe_watch(e):
             e.pop("exe_low_since", None)
     ph = e["phase"]
     if ph == "dead":
-        EXE.fail_state("robot fell / sim invalid at t=%s: %s" % (e.get("fell_at"), e.get("fail")))
+        EXE.fail_state(("robot fell at t=%s: %s" % (e["fell_at"], e.get("fail"))) if e.get("fell_at") else ("simulation stopped this robot: %s" % e.get("fail")))
     elif ph == "scene_invalid":
         EXE.fail_state("scene invalid at start: " + str(e.get("scene_invalid")))
     elif e.get("refused_done") or ph == "grasp_refused":
