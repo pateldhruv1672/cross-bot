@@ -1,0 +1,8 @@
+# Safety envelope parameters (Dhruv 2026-11-26 15:40). Pack data, read by crossbot/agents/team/core/clearance.py.
+# Each robot keeps a clearance disk of this radius free of furniture, people and other robots, so it can always turn in place.
+clearance_radius_m: {default: 0.5, g1: 0.5, go2: 0.5}
+people_clearance_m: 0.5       # robots also respect the resume's human stop distance where it is larger
+sigma_k: 1.0                  # distances are widened by k x reported pose sigma (own + partner's)
+sigma_limit_m: 0.6            # above this own-pose sigma a robot may only walk to a safe area and re-anchor there
+safe_area_min_clear_m: 1.0    # safe areas: open-floor zones found in the occupancy map with this much free radius
+safe_area_separation_m: 2.5

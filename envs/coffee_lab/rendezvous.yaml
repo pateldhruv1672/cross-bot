@@ -7,8 +7,10 @@ customers: {table_b: "guest_3 (layout, seated at chair_b_e1)", table_c: "no seat
 # (the G1 café controller requires its route to end there). Go2: free in the occupancy map inflated by 0.30 m and >= 0.8 m
 # from the G1's planned routes and stopping poses (run rv_1126_e: a Go2 pose on the G1's route stalled the G1 0.4 m short).
 approaches:
-  table_b: {g1: [5.15, 1.95, 90.0], go2: [4.2, 1.2, 90.0]}
-  table_c: {g1: [5.25, 7.0, 180.0], go2: [5.9, 6.4, 135.0]}
+  table_b: {g1: [5.15, 1.95, 90.0], go2: [3.8, 1.0, 90.0]}
+  table_c: {g1: [5.25, 7.0, 180.0], go2: [5.6, 5.4, 90.0]}
+# 2026-11-26 16:0x: Go2 poses moved so both 0.5 m clearance disks (safety.yaml) stay free with ~0.5 m of pose uncertainty:
+# >= 1.6 m from the G1's pose, >= 0.9 m furniture clearance in the map, >= 1.0 m from people (run rv_1126_i came within 0.65 m).
 # Nominal walking speeds used by the planners (robot résumé limits for the active controllers, not datasheet maxima).
 speeds_mps: {g1: 0.15, go2: 0.55}
 # Slowest speed each controller tracks reliably (the Go2 surrogate's progress watchdog backs up below ~0.3 m/s: run

@@ -910,6 +910,8 @@ class NavigateTask:
             xy, yaw = [float(pr_["goal"][0]), float(pr_["goal"][1])], float(pr_["goal"][2])     # pack approach pose at that table
         elif tgt in ctl.prior.docks:
             d = ctl.prior.docks[tgt]; xy, yaw = d["pose"][:2], d["pose"][2]
+        elif tgt in ctl.safe_areas():
+            xy, yaw = list(ctl.safe_areas()[tgt]["approach"][:2]), None
         else:
             b = ctl.prior.regions[tgt]
             xy, yaw = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], None
@@ -988,6 +990,16 @@ class Go2CafeController:
     def cameras(self) -> list:
         return list(self.body.cameras())
 
+    def safe_areas(self) -> Dict[str, Any]:
+        """Open-floor safe areas from the occupancy map (core.clearance): recovery / restart walk targets."""
+        if getattr(self, "_safe", None) is None:
+            try:
+                from crossbot.agents.team.core.clearance import safe_area_targets
+                self._safe = safe_area_targets()
+            except Exception:
+                self._safe = {}
+        return self._safe
+
     def ready(self) -> Dict[str, Any]:
         bound = self.body.ensure_bound()
         pose = self.body.pose() if bound else None
@@ -996,7 +1008,7 @@ class Go2CafeController:
         return {"executor": EXECUTOR, "robot": ROBOT, "skills": list(SKILLS),
                 "state": "failed" if dead else ("busy" if self.active else ("idle" if bound else "binding")),
                 "go2_dead": dead, "busy": self.active is not None,
-                "accepts": {"survey": {"targets": regions}, "navigate_to": {"target": regions + sorted(k for k, d in self.prior.docks.items() if d.get("robot") == ROBOT)}},
+                "accepts": {"survey": {"targets": regions}, "navigate_to": {"target": regions + sorted(k for k, d in self.prior.docks.items() if d.get("robot") == ROBOT) + sorted(self.safe_areas())}},
                 "robot_pose_lab": [round(float(pose[0]), 3), round(float(pose[1]), 3), round(math.degrees(pose[2]), 1)] if pose is not None else None,
                 "pose_source": POSE_SOURCE if self.body_pose_is_sim() else POSE_SOURCE_LEG, "pose_estimate": self.body.estimate(),
                 "speed_factor": self.speed_factor, "frame": "coffee_lab", "entity_aliases": {},
@@ -1022,7 +1034,7 @@ class Go2CafeController:
                 tgt = pr.get("target")
                 if tgt in self.prior.tables and not (isinstance(pr.get("goal"), (list, tuple)) and len(pr["goal"]) == 3):
                     return self.result(False, f"navigate_to table {tgt!r} needs params.goal [x, y, yaw_deg] (the pack approach pose)", [], {}, [])
-                if tgt not in self.prior.regions and tgt not in self.prior.docks and tgt not in self.prior.tables:
+                if tgt not in self.prior.regions and tgt not in self.prior.docks and tgt not in self.prior.tables and tgt not in self.safe_areas():
                     return self.result(False, f"unknown navigate_to target {tgt!r}", [], {}, [])
                 self.task = NavigateTask(self, cmd)
             else:

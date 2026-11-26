@@ -135,7 +135,9 @@ class SafetyNode(Agent):
 
     def __init__(self, spec, ctx, rules: Optional[List[Rule]] = None, approval_rules: Optional[List[Rule]] = None):
         super().__init__(spec, ctx)
-        self.rules: List[Rule] = [self.rule_skill_and_args, self.rule_claim, self.rule_stop, self.rule_memory_preconditions] + list(rules or [])
+        self.rules: List[Rule] = [self.rule_skill_and_args, self.rule_claim, self.rule_stop, self.rule_memory_preconditions,
+                                  self.rule_localisation, self.rule_clearance] + list(rules or [])
+        self._last_checks: Dict[str, Any] = {}
         self.approval_rules: List[Rule] = list(approval_rules or [])
 
     # ---- base rules ----
@@ -173,6 +175,83 @@ class SafetyNode(Agent):
                     return f"precondition {c} fails: memory has {pred}({subj}, {getattr(f, 'obj', None)})"
         return None
 
+    # ---- safety envelope (core.clearance; Dhruv 2026-11-26): clearance disk + localisation limit + safe areas ----
+    WALK_SKILLS = ("navigate_to", "carry", "explore_frontier", "go_to_safe_area")
+
+    def _own_pose(self):
+        """Own pose + sigma from the robot's own published estimate (shared memory at_position of this robot)."""
+        best = None
+        g = self.ctx.mem()
+        for f in (g.facts.values() if hasattr(g, "facts") else []):
+            if f.subject == self.ctx.robot and f.predicate == "at_position" and getattr(f, "valid_to", None) is None and isinstance(f.obj, list):
+                if best is None or (getattr(f, "t", 0) or 0) >= (getattr(best, "t", 0) or 0):
+                    best = f
+        if best is None:
+            return None, 0.0
+        sig = getattr(best, "position_std", None) or (getattr(best, "attrs", None) or {}).get("position_std") or 0.0
+        return [float(best.obj[0]), float(best.obj[1])], float(sig)
+
+    def _robots(self):
+        ids = set()
+        for eid, e in (getattr(getattr(self.ctx, "canvas", None), "g", None).entities.items() if getattr(self.ctx, "canvas", None) else []):
+            if getattr(e, "type", "") == "robot":
+                ids.add(eid)
+        return ids or {"g1", "go2", "xarm7_bimanual"}
+
+    def _target_xy(self, step):
+        from . import clearance as CL
+        p = dict(step.get("params") or {})
+        if p.get("approach"):
+            return [float(p["approach"][0]), float(p["approach"][1])], "approach"
+        tgt = p.get("target") or p.get("dest") or p.get("door")
+        if isinstance(tgt, str) and tgt.startswith("safe_area_"):
+            m = CL.pack_map(self.ctx.pack)
+            env = CL.envelope(self.ctx.pack)
+            for z in (m.safe_areas(float(env["safe_area_min_clear_m"]), float(env["safe_area_separation_m"])) if m else []):
+                if z["id"] == tgt:
+                    return z["xy"], "safe area"
+        try:
+            pri = {(e["id"] if isinstance(e, dict) else e.id): (e if isinstance(e, dict) else dict(e.__dict__)) for e in self.ctx.pack.load_priors().entities}
+            a = (pri.get(tgt) or {}).get("approach")
+            if a:
+                return [float(a[0]), float(a[1])], "map approach of " + str(tgt)
+        except Exception:
+            pass
+        return None, None
+
+    def rule_localisation(self, step, state, ctx):
+        """C2: with own pose sigma above the pack limit the only walk allowed is to a safe area (re-anchor there, then restart)."""
+        if step.get("skill") not in self.WALK_SKILLS:
+            return None
+        from . import clearance as CL
+        env = CL.envelope(ctx.pack)
+        xy, sig = self._own_pose()
+        tgt = (step.get("params") or {}).get("target") or ""
+        self._last_checks["localisation"] = {"sigma_m": round(sig, 3), "limit_m": env["sigma_limit_m"]}
+        if xy is not None and sig > float(env["sigma_limit_m"]) and not str(tgt).startswith("safe_area_"):
+            z = CL.nearest_safe_area(ctx, xy, self._robots(), sig)
+            return (f"C2 localisation: own pose sigma {sig:.2f} m > {env['sigma_limit_m']} m; walk to a safe area first "
+                    f"({z['id'] if z else 'none found'} at {z['xy'] if z else '-'}) and re-anchor there")
+        return None
+
+    def rule_clearance(self, step, state, ctx):
+        """C1: the walk target keeps this robot's clearance disk (pack safety.yaml radius, widened by own + partners' sigma) free of
+        furniture (map prior), people and other robots' published poses, so the robot can turn in place there."""
+        if step.get("skill") not in self.WALK_SKILLS:
+            return None
+        from . import clearance as CL
+        xy, how = self._target_xy(step)
+        if xy is None:
+            self._last_checks["clearance"] = {"skipped": "target has no known stopping point (executor keeps distance)"}
+            return None
+        _, sig = self._own_pose()
+        viol, info = CL.check_point(ctx, xy, sig, self._robots(), what=f"{how} {xy}")
+        self._last_checks["clearance"] = {**info, "violations": viol}
+        if viol and how != "safe area":
+            z = CL.nearest_safe_area(ctx, xy, self._robots(), sig)
+            viol = viol + ([f"nearest free safe area: {z['id']} at {z['xy']}"] if z else [])
+        return "; ".join(viol) if viol else None
+
     def explain(self, step, vetoes: List[str]) -> str:
         return "; ".join(vetoes)
 
@@ -193,6 +272,9 @@ class SafetyNode(Agent):
                 if why:
                     approval = why; break
         verdict = {"ok": not vetoes, "vetoes": vetoes, "approval": approval, "skill": step.get("skill")}
+        self.ctx.journal("safety_check", agent=self.name, skill=step.get("skill"), params=step.get("params"), ok=not vetoes, vetoes=vetoes,
+                         rules=[getattr(r, "__name__", str(r)) for r in self.rules], envelope=dict(self._last_checks))
+        self._last_checks = {}
         out = {"verdict": verdict, "route": [self.visit("veto: " + "; ".join(vetoes) if vetoes else ("needs approval: " + approval if approval else "ok"),
                                                        skill=step.get("skill"))]}
         if vetoes:

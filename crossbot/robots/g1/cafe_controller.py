@@ -103,6 +103,11 @@ class G1CafeController:
     def __init__(self, body: G1Body, layout: dict, tables=None, route_fallback: str = "off", tray_mass_kg: float = 2.18):
         self.body = body
         self.tables, self.tables_out, self.pickup = load_cafe_tables(layout, tables)
+        try:      # safe areas (core.clearance, open floor from the occupancy map): walking-only targets for recovery / restart
+            from crossbot.agents.team.core.clearance import safe_area_targets
+            self.tables_out.update(safe_area_targets())
+        except Exception:
+            pass
         self.route_fallback = route_fallback     # "off" (team mode) | "baseline" (executor A*, reported as F10)
         self.tray_mass = tray_mass_kg
         self.state = "idle"                       # idle (no tray) -> holding -> at_table -> idle (next delivery) | failed

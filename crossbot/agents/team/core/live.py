@@ -118,7 +118,8 @@ class CoreLiveWorldServer(LiveWorldServer):
         if not pose:
             return []
         return [{"subject": robot, "predicate": "at_position", "obj": [round(float(v), 4) for v in pose], "source": rd.get("pose_source") or "executor_ready",
-                 "position": [float(pose[0]), float(pose[1]), 0.0], "position_std": 0.05, "provenance": f"live:{ex}:ready", "t": rd.get("t_wall")}]
+                 "position": [float(pose[0]), float(pose[1]), 0.0],
+                 "position_std": float(((rd.get("pose_estimate") or {}).get("sigma_xy_m")) or 0.05), "provenance": f"live:{ex}:ready", "t": rd.get("t_wall")}]
 
     # ---------------- protocol ----------------
     def handle(self, op: str, *a):

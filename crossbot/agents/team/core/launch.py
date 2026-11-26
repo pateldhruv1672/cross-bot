@@ -49,6 +49,20 @@ def seed_layout_priors(pack, canvas, t=None, join=False):
             continue
         canvas.g.assert_fact(s, p, o, t, observer="map", source="layout", evidence=["envs pack priors"])
         facts.append(f"{p}({s}, {o})")
+    try:     # safe areas: open floor found in the occupancy map (core.clearance), registered as places every team can walk to
+        from .clearance import pack_map, envelope
+        m, env = pack_map(pack), envelope(pack)
+        for z in (m.safe_areas(float(env["safe_area_min_clear_m"]), float(env["safe_area_separation_m"])) if m else []):
+            if join and z["id"] in canvas.g.entities:
+                continue
+            canvas.g.add_entity(z["id"], "place", z["id"].replace("_", " ") + f" (open floor, {z['free_radius_m']} m free)", ["safe area"],
+                                {"safe_area": True, "free_radius_m": z["free_radius_m"],
+                                 "registered_from": {"source": "occupancy map", "observer": "map", "t": t}}, t)
+            if hasattr(canvas.g, "set_layout_pose"):
+                canvas.g.set_layout_pose(z["id"], [z["xy"][0], z["xy"][1], 0.0], t)
+            ents.append(z["id"])
+    except Exception:
+        pass
     return {"entities": len(ents), "facts": facts}
 
 
