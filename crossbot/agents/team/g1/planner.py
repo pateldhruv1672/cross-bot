@@ -60,8 +60,12 @@ class G1Planner(PlannerAgent):
         else:
             fresh = (f"FRESHNESS: this task trusts these facts only within (s): {json.dumps(k.freshness_s or {})}. The safety agent vetoes carrying "
                      f"or placing at a destination chosen by a fact that is no longer fresh; observe it again (or ask another robot) first.")
-        # base already ends with the core's code-grounded candidate steps (PlannerAgent.candidates_text, core 4c20ffe)
-        return base + f"\n\nYOUR BODY IN WORDS: {self.body_text()}\n\nSHARED MEMORY WITH AGE AND OBSERVER (same facts as above):\n{rows}\n\n" + fresh
+        expect = ('EXPECT: give each step an "expect" list of the memory atoms you predict it makes true, in the fact form above, '
+                  'e.g. {"skill": "pick", "params": {...}, "expect": ["held_by(tray, ' + self.ctx.robot + ')"]}. The prediction check tests '
+                  'your chosen step against memory and the declared rules before safety; after execution you see where re-observed '
+                  'memory differs from your prediction.')
+        return (base + f"\n\nYOUR BODY IN WORDS: {self.body_text()}\n\nSHARED MEMORY WITH AGE AND OBSERVER (same facts as above):\n{rows}\n\n"
+                + fresh + "\n\n" + expect)
 
     # ---------------- loop guard (F4): repeated no-progress is shown to the model and journalled ----------------
     def plan_step(self, state):
