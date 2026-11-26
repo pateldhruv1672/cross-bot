@@ -40,9 +40,10 @@ def _yaw(R) -> float:
 class LabFrame:
     """scene -> coffee_lab rigid transform (2D + yaw): destination tray pose -> table tray_place, heading -> robot yaw."""
 
-    def __init__(self, T_dest_scene, table: str):
+    def __init__(self, T_dest_scene, table: str, identity: bool = False):
         d = DELIVERIES[table]
         self.table = table
+        self.identity = identity
         self.p0 = np.asarray(T_dest_scene, float)[:2, 3].copy()
         self.yaw_scene = _yaw(np.asarray(T_dest_scene, float))
         self.yaw_lab = math.radians(d["robot_pose"][2])
@@ -50,6 +51,8 @@ class LabFrame:
         c, s = math.cos(self.dyaw), math.sin(self.dyaw)
         self.R = np.array([[c, -s], [s, c]])
         self.q0 = np.array(d["tray_place"], float)
+        if identity:                       # lab layout: the scene frame IS the coffee_lab frame
+            self.p0 = np.zeros(2); self.q0 = np.zeros(2); self.R = np.eye(2); self.dyaw = 0.0
 
     def xyz(self, p) -> list:
         p = np.asarray(p, float)
@@ -68,6 +71,8 @@ class Executor:
         self.d = Path(os.path.expanduser(run_dir))
         (self.d / "cmd").mkdir(parents=True, exist_ok=True); (self.d / "res").mkdir(exist_ok=True)
         self.table, self.robot, self.name, self.scene_note = table, robot, name, scene_note
+        self.tables = [table]               # lab layout: every table with a destination counter
+        self.dest_table = None              # table chosen by the accepted carry
         self.active: Optional[dict] = None
         self.done_seqs = {p.stem for p in (self.d / "res").glob("*.json")}
         self.state = "idle_before_pick"          # idle_before_pick | holding | at_table | delivered | failed
@@ -91,7 +96,7 @@ class Executor:
     def ready(self):
         self._atomic(self.d / "ready.json", {"executor": self.name, "robot": self.robot, "skills": list(SKILLS),
                                               "t_wall": time.time(), "sim_t": round(self.sim_t, 3), "state": self.state,
-                                              "table": self.table, "busy": self.active is not None, "scene": self.scene_note})
+                                              "table": self.table, "tables": self.tables, "busy": self.active is not None, "scene": self.scene_note})
 
     def poll(self, sim_t: float):
         """Cheap: called every loop iteration; touches the disk at most every 0.25 s wall."""
@@ -125,8 +130,12 @@ class Executor:
             bad = f"skill {skill!r} not supported by the G1 live executor (supports {list(SKILLS)})"
         elif obj != "tray":
             bad = f"object {obj!r}: the G1 executor scene only has the tray"
-        elif skill in ("carry", "place") and tgt != self.table:
-            bad = f"{skill} target {tgt!r}: this executor run is set up for {self.table} (--executor-table); other tables are not in its scene"
+        elif skill in ("carry", "place") and tgt not in self.tables:
+            bad = f"{skill} target {tgt!r}: not a delivery point in this executor scene (has {self.tables})"
+        elif skill == "place" and self.dest_table is not None and tgt != self.dest_table:
+            bad = f"place target {tgt!r}: the robot carried the tray to {self.dest_table}"
+        elif skill == "carry" and pr.get("route") is not None and not (isinstance(pr.get("route"), list) and all(isinstance(w, (list, tuple)) and len(w) == 2 for w in pr["route"])):
+            bad = "carry params.route must be a list of [x, y] lab-frame waypoints"
         elif skill == "pick" and self.state != "idle_before_pick":
             bad = f"pick refused in state {self.state} (one delivery per executor run)"
         elif skill == "carry" and self.state != "holding":
@@ -137,6 +146,8 @@ class Executor:
             self.active = c
             self.finish(False, bad, [], {}, [])
             return
+        if skill == "carry":
+            self.dest_table = tgt
         self.active = c
 
     def allow(self, skill: str) -> bool:

@@ -104,6 +104,8 @@ p.add_argument("--executor-dir", default="",
                     "steps and records until STOP. Needs --scenario place and one robot")
 p.add_argument("--executor-table", default="table_a", help="coffee-lab delivery table this executor scene stands in for")
 p.add_argument("--exe-cams", default="wide,hands,side", help="executor 1x recording cameras")
+p.add_argument("--executor-layout", choices=("local", "lab"), default="local",
+               help="local: pick and destination counters 0.5 m apart (scene placed in the lab frame by one transform). lab: scene frame = coffee_lab frame, robot + pick counter at the lab tray pickup pose, a destination counter at EVERY table's tray_place; carry follows a route (params.route from the caller, else A* on the authored lab map, labelled) then the final approach")
 p.add_argument("--release-unload", choices=["planned", "servo", "servo_tilt"], default="planned",
                help="planned = dev24/dev25 unload to the planned pose 5 mm under the floor; servo = tray.UnloadServo: "
                     "lower the hands along the measured tray -z until measured contact <= 0.5 N for 0.2 s, then 3 mm more "
@@ -207,6 +209,28 @@ if args.cups_visual == "mesh":
     CUP_ASSET_DIGESTS = {_aid: _lk["assets"][_aid]["content_manifest_sha256"] for _aid in ("mug_red", "mug_white")}
 DT = 0.02
 EXE = None
+LAB_PICK = LAB_DELIV = None
+if args.executor_layout == "lab":
+    import yaml
+    _lay = yaml.safe_load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "envs", "coffee_lab", "layout.yaml")))
+    LAB_PICK = None
+    if LAB_PICK is None:
+        def _find(d, k):
+            if isinstance(d, dict):
+                if k in d:
+                    return d[k]
+                for v in d.values():
+                    r = _find(v, k)
+                    if r is not None:
+                        return r
+            if isinstance(d, list):
+                for v in d:
+                    r = _find(v, k)
+                    if r is not None:
+                        return r
+            return None
+        LAB_PICK = [float(x) for x in _find(_lay, "tray_pickup_robot_pose")]
+    LAB_DELIV = {d["table"]: d for d in _lay["deliveries"]}
 variants = [v for v in args.variants.split(",") if v]
 envs = [(v, s) for v in variants for s in ([int(x) for x in args.seed_list.split(",")] if args.seed_list else range(args.seed0, args.seed0 + args.seeds))]
 OFFSETS = [None] * len(envs)
@@ -310,10 +334,13 @@ PRE_OUT, PRE_DOWN = 0.02, 0.035   # pre-grasp: hands outboard and below the tray
 APPROACH_V, APPROACH_A, T_APPROACH_MAX, T_STOP = 0.3, 0.3, 12.0, 2.0
 
 
-def box(path, size, pos, color, rigid=False):
+def box(path, size, pos, color, rigid=False, yaw=0.0):
     c = UsdGeom.Cube.Define(stage, path)
     c.CreateSizeAttr(1.0)
-    c.AddTranslateOp().Set(Gf.Vec3d(*pos)); c.AddScaleOp().Set(Gf.Vec3f(*size))
+    c.AddTranslateOp().Set(Gf.Vec3d(*pos))
+    if yaw:
+        c.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(yaw_quat(yaw))
+    c.AddScaleOp().Set(Gf.Vec3f(*size))
     c.CreateDisplayColorAttr([color])
     UsdPhysics.CollisionAPI.Apply(c.GetPrim())
     return c.GetPrim()
@@ -334,6 +361,8 @@ for k, (variant, seed) in enumerate(envs):
     root = f"/World/envs/env_{k}"
     origin = np.array([0.0, k * spread, 0.0])
     yaw0 = float(rng.uniform(-math.radians(3), math.radians(3)))
+    if args.executor_layout == "lab":
+        origin = np.array([LAB_PICK[0], LAB_PICK[1], 0.0]); yaw0 = math.radians(LAB_PICK[2])
     UsdGeom.Xform.Define(stage, root)
     rob = stage.DefinePrim(f"{root}/G1", "Xform")
     rob.GetReferences().AddReference(args.usd)
@@ -401,8 +430,9 @@ for k, (variant, seed) in enumerate(envs):
     # part only (x +0.08..+0.14), so the G1's feet and knees fit underneath while it walks up and grasps.
     _c = lambda dx: tray_w[:2] + (Rz @ np.array([dx, 0.0, 0.0]))[:2]
     _s = _c(0.05); _p = _c(0.11)
-    stand = box(f"{root}/Stand", (0.18, 0.20, 0.04), (_s[0], _s[1], stand_top - 0.02), (0.25, 0.25, 0.28))
-    _pil = box(f"{root}/StandPillar", (0.06, 0.20, stand_top - 0.04), (_p[0], _p[1], (stand_top - 0.04) / 2), (0.25, 0.25, 0.28))
+    _syaw = yaw0 if args.executor_layout == "lab" else 0.0       # existing runs keep their axis-aligned counters
+    stand = box(f"{root}/Stand", (0.18, 0.20, 0.04), (_s[0], _s[1], stand_top - 0.02), (0.25, 0.25, 0.28), yaw=_syaw)
+    _pil = box(f"{root}/StandPillar", (0.06, 0.20, stand_top - 0.04), (_p[0], _p[1], (stand_top - 0.04) / 2), (0.25, 0.25, 0.28), yaw=_syaw)
     for _pr in (stand, _pil):
         pass
     bind(stand, M_WOOD)
@@ -417,8 +447,23 @@ for k, (variant, seed) in enumerate(envs):
         bind(dst, M_WOOD)
         T_dest = np.eye(4); T_dest[:3, :3] = Rz; T_dest[:3, 3] = tray_w + Rz @ np.array([args.place_d, 0.0, 0.0])
         dest = {"T_world_tray": T_dest, "stand_top": float(stand_top)}
+    dests = None
+    if args.executor_layout == "lab":
+        # one counter of the same shape at every lab delivery point (tray_place, facing the robot_pose yaw); the tray centre
+        # sits at tray_place. Authored fixtures (privileged), like the destination above; no room geometry in physics.
+        dests = {}
+        for _tb, _dv in LAB_DELIV.items():
+            _yw = math.radians(_dv["robot_pose"][2]); _Rd = np.array([[math.cos(_yw), -math.sin(_yw), 0], [math.sin(_yw), math.cos(_yw), 0], [0, 0, 1]])
+            _tc = np.array([_dv["tray_place"][0], _dv["tray_place"][1], stand_top])
+            _a, _b2 = _tc + _Rd @ np.array([0.05, 0, 0]), _tc + _Rd @ np.array([0.11, 0, 0])
+            _dsr = box(f"{root}/DestStand_{_tb}", (0.18, 0.20, 0.04), (_a[0], _a[1], stand_top - 0.02), (0.22, 0.30, 0.26), yaw=_yw)
+            box(f"{root}/DestPillar_{_tb}", (0.06, 0.20, stand_top - 0.04), (_b2[0], _b2[1], (stand_top - 0.04) / 2), (0.22, 0.30, 0.26), yaw=_yw)
+            bind(_dsr, M_WOOD)
+            _Td = np.eye(4); _Td[:3, :3] = _Rd; _Td[:3, 3] = _tc
+            dests[_tb] = {"T_world_tray": _Td, "stand_top": float(stand_top), "robot_pose": _dv["robot_pose"]}
+        dest = dests.get(args.executor_table, dest)
     ENV.append({"k": k, "variant": variant, "seed": seed, "root": root, "origin": origin, "yaw0": yaw0, "rng": rng,
-                "cups": cups, "stand": stand, "tray_path": f"{root}/Tray", "offset": OFFSETS[k], "dest": dest,
+                "cups": cups, "stand": stand, "tray_path": f"{root}/Tray", "offset": OFFSETS[k], "dest": dest, "dests": dests,
                 "payload": PAYLOAD_MODELS[k], "pick_top": float(stand_top),
                 "tray_spawn_T": _tray_spawn_T(tray_w, Rz)})
 
@@ -951,6 +996,8 @@ def control(e, t):
                     exe_pick_done(e, t)
                     if EXE.allow("carry"):
                         start_carry(e, t, st, R, tr)
+                        if args.executor_layout == "lab":
+                            exe_route_start(e, t, tr, R)
         tl = tg.copy(); tl[:3, 3] += tg[:3, :3] @ np.array([0, 0, lift])
         # joint-space execution of the pre-planned waypoints (robot standing still; IK solved once, multi-seed)
         wp = e["wp"]
@@ -984,6 +1031,20 @@ def control(e, t):
             e["pay_tc"].cfg.payload_mass = PAYLOAD * frac
             pay = (e["pay_tc"], tl)
         up = W.UpperBodyCommand("joint", joints=joints, payload=pay)
+    if e["phase"] == "exe_route":
+        up = W.UpperBodyCommand("carry")
+        rt = e["exe_rt"]; yaw = yaw_of(R)
+        if not rt["pp"].done:
+            vx_, wz_ = rt["pp"].step(tr[:2], yaw)
+            cmd = W.BaseCommand(vx_, 0.0, float(np.clip(wz_, -args.turn_rate, args.turn_rate)))
+        else:
+            err_ = math.atan2(math.sin(rt["yaw_goal"] - yaw), math.cos(rt["yaw_goal"] - yaw))
+            cmd = W.BaseCommand(0.0, 0.0, float(np.clip(1.2 * err_, -args.turn_rate, args.turn_rate)))
+            if abs(err_) < math.radians(3.0):
+                rt["t_route_done"] = round(t - rt["t0"], 2)
+                e["phase"], e["t_carry"] = "carry", t          # hand over to the final approach to the destination counter
+        if t - rt["t0"] > rt["timeout_s"]:
+            e["fail"] = f"route timeout after {rt['timeout_s']:.0f} s"; e["phase"] = "dead"
     if e["phase"] == "carry" and args.scenario == "place":
         # short carry to the destination counter: stop when the held tray is over it (destination pose = privileged
         # evaluation fixture, tray-in-torso = privileged sim state standing in for hand FK of the held tray)
@@ -1668,8 +1729,9 @@ def exe_carry_done(e, t, tr, R):
     meas = {"robot_pose_lab": rp + [EXE.lab.yaw_deg(R)], "robot_pose_source": "sim pelvis root state (odometry stand-in)",
             "hand_contact_N": {"left": round(hl, 2), "right": round(hr, 2)}, "arrive_err": e.get("place_arrive_err"),
             "carry_distance_m": round(float(np.linalg.norm(tr[:2] - e["xy_start"])), 3), "carry_s": e.get("arrived"),
-            "carry_route": "straight walk of place_d in the executor scene (not the lab route)", **exe_truth(e)}
-    facts = [{"s": "g1", "p": "near", "o": EXE.table, "source": "physics", "position": rp}]
+            "carry_route": ({k_: v_ for k_, v_ in e["exe_rt"].items() if k_ != "pp"} if e.get("exe_rt") else "straight walk of place_d in the executor scene (not the lab route)"),
+            "carry_tilt_max_deg_truth": e.get("exe_tilt_max"), **exe_truth(e)}
+    facts = [{"s": "g1", "p": "near", "o": EXE.dest_table or EXE.table, "source": "physics", "position": rp}]
     if held:
         facts.append({"s": "tray", "p": "held_by", "o": "g1", "source": "physics"})
     why = None if ok else ("tray not held at arrival" if not held else "did not arrive within 30 s")
@@ -1699,7 +1761,7 @@ def exe_place_done(e, t, tr, R):
     meas = {"fk_estimate_lab": est, "support": sc, "release": {"blocked": e.get("retreat_blocked"), "stopped": e.get("retreat_stopped"), "phase_final": blocked},
             "tray_position_source": "hand-FK of measured arm joints at the last carry tick before release, composed with the torso pose (sim link state, odometry stand-in)",
             "place_arrive_err": e.get("place_arrive_err"), **exe_truth(e)}
-    facts = [{"s": "tray", "p": "on", "o": EXE.table, "source": "physics", "position": est}] if ok else []
+    facts = [{"s": "tray", "p": "on", "o": EXE.dest_table or EXE.table, "source": "physics", "position": est}] if ok else []
     why = None
     if not ok:
         why = ("release did not complete: " + str(e.get("retreat_blocked") or e.get("retreat_stopped"))) if blocked else \
@@ -1708,7 +1770,56 @@ def exe_place_done(e, t, tr, R):
     EXE.state = "delivered" if ok else "failed"
 
 
+def exe_route_start(e, t, tr, R):
+    # carry along a route in the lab frame: caller's params.route (G1 team Navigation agent) or, if absent, A* on the authored
+    # lab map (fallback, labelled). Goal = 0.45 m before the arrival pose for the destination counter, then turn to its heading.
+    from crossbot.robots.g1.carry_route import PurePursuit, plan  # noqa: E402
+    pr_ = (EXE.active or {}).get("params") or {}
+    tb = pr_.get("dest")
+    e["dest"] = e["dests"][tb]
+    Td = e["dest"]["T_world_tray"]; fwd = Td[:3, 0]
+    T_tray = pose(e["tray_v"])
+    d_hold = float((R.T @ (T_tray[:3, 3] - tr[:3]))[0])          # tray ahead of the pelvis while held
+    arrive = Td[:2, 3] - fwd[:2] * d_hold
+    goal = arrive - fwd[:2] * 0.45
+    src, route = "caller", pr_.get("route")
+    if route:
+        P = np.array([[float(a), float(b)] for a, b in route])
+        P = np.vstack([tr[:2], P])
+    else:
+        src = "executor fallback: A* on the authored lab map envs/coffee_lab/maps (privileged, no room geometry in physics)"
+        try:
+            P = plan(tr[:2], goal)
+        except Exception as ex:  # noqa: BLE001
+            rp_ = e["dest"].get("robot_pose")
+            try:
+                P = plan(tr[:2], np.asarray(rp_[:2], float)); src += f"; goal not free ({ex}), planned to the layout robot_pose"
+            except Exception as ex2:  # noqa: BLE001
+                P = np.array([tr[:2], goal]); src += f"; A* failed ({ex2}), straight line"
+    if np.linalg.norm(P[-1] - goal) > 0.05:
+        P = np.vstack([P, goal])
+    L_ = float(np.sum(np.linalg.norm(np.diff(P, axis=0), axis=1)))
+    e["exe_rt"] = {"pp": PurePursuit(P, v_max=args.speed, wz_max=args.turn_rate), "t0": t, "route": np.round(P, 3).tolist(), "source": src,
+                   "length_m": round(L_, 2), "yaw_goal": math.atan2(fwd[1], fwd[0]), "timeout_s": 60.0 + 3.0 * L_ / max(args.speed, 0.05),
+                   "d_hold_m": round(d_hold, 3)}
+    e["phase"] = "exe_route"
+    print("EXE_ROUTE", json.dumps({k_: v_ for k_, v_ in e["exe_rt"].items() if k_ != "pp"}), flush=True)
+
+
 def exe_watch(e):
+    if e["phase"] in ("exe_route", "carry") and EXE.allow("carry"):
+        _up = pose(e["tray_v"])[2, 2]
+        e["exe_tilt_max"] = round(max(e.get("exe_tilt_max") or 0.0, float(np.degrees(np.arccos(np.clip(_up, -1, 1))))), 2)
+        lc = e.get("last_contact") or {}
+        lo = all(float(np.linalg.norm(lc.get(s_, np.zeros(3)))) < 0.5 for s_ in ("left", "right")) if lc else False
+        tt = S["ticks"] * DT
+        if lo:
+            e.setdefault("exe_low_since", tt)
+            if tt - e["exe_low_since"] > 1.0:
+                e["fail"] = f"tray lost during carry: both hand contact forces < 0.5 N since t={e['exe_low_since']:.2f}"
+                EXE.fail_state(e["fail"]); return
+        else:
+            e.pop("exe_low_since", None)
     ph = e["phase"]
     if ph == "dead":
         EXE.fail_state("robot fell / sim invalid at t=%s: %s" % (e.get("fell_at"), e.get("fail")))
@@ -1747,7 +1858,9 @@ if args.executor_dir:
     EXE = TE.Executor(args.executor_dir, args.executor_table,
                       scene_note=f"G1 tray scene: flat tray + {len(ENV[0]['cup_v'])} cups on a pick counter; carry = straight {args.place_d} m walk; "
                                  f"destination = counter of the same shape (top {ENV[0]['dest']['stand_top']:.3f} m) placed at {args.executor_table} tray_place in the lab frame")
-    EXE.lab = TE.LabFrame(ENV[0]["dest"]["T_world_tray"], args.executor_table)
+    EXE.lab = TE.LabFrame(ENV[0]["dest"]["T_world_tray"], args.executor_table, identity=args.executor_layout == "lab")
+    if args.executor_layout == "lab":
+        EXE.tables = sorted(ENV[0]["dests"])
     EXE.ready()
     from isaacsim.sensors.experimental.rtx import CameraSensor as _CS, RtxCamera as _RC  # noqa: E402
     from isaacsim.core.utils.viewports import set_camera_view as _scv  # noqa: E402
@@ -1772,6 +1885,9 @@ def exe_cam_views():
     v = {}
     cen = np.array([rt[0], rt[1], 0.85])
     v["wide"] = (cen + _Rh @ np.array([-1.6, -2.4, 0.9]), cen)
+    if args.executor_layout == "lab":
+        v["wide"] = (cen + np.array([-2.2, -2.2, 1.5]), cen)
+        v["side"] = (np.array([3.6, -2.5, 8.0]), np.array([3.6, 6.5, 0.0]))      # lab overview
     v["hands"] = ((Tt @ np.array([0.40, -0.60, 0.22, 1.0]))[:3], (Tt @ np.array([-0.06, -0.224, 0.03, 1.0]))[:3])
     v["side"] = (_mid + _Rh @ np.array([0.0, -3.0, 0.6]) + np.array([0, 0, 0.7]), _mid + np.array([0, 0, 0.0]))
     return v
