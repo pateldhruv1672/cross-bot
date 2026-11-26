@@ -1,0 +1,180 @@
+"""Planner agent (G1): the robot's one reasoning model (Qwen3.5-35B on the DGX Spark, thinking off) and the team's
+supervisor (core PlannerAgent: claim decision, accept, one step per call from goal + skills + rules + memory, Command
+routing to Safety and the workers, completion with evidence, follow-on events).
+
+G1 additions:
+  * claim: never claims its own requests (e.g. the locate_person it offered for another robot).
+  * stale preconditions are REFRESHED, not failed: when a precondition is present but older than its freshness bound
+    (e.g. the guest's table seen 225 s ago with a 60 s bound), the team keeps the claim (phase "refreshing") and the
+    model chooses how to get a fresh observation: observe itself (survey / inspect / walk there), request it from the
+    other robots through the handover log (a kind whose goal re-observes that fact), or wait for one already requested.
+    It accepts as soon as the preconditions are fresh, and releases the claim before its lease runs out otherwise
+    (a claim cannot be renewed before accept), so another robot or a later attempt can take it.
+  * the planning prompt adds the G1 body, memory WITH AGES and the freshness bounds the Safety agent enforces."""
+from __future__ import annotations
+
+import json
+import time
+from typing import Any, Dict
+
+from langgraph.graph import END
+from langgraph.types import Command
+
+from crossbot.agents.team.core import PlannerAgent, last_json
+from crossbot.tasks import handover as H
+
+from . import memory as M
+from .memory_audit import refresh_options
+from .rules import OBSERVATION_SKILLS
+
+TERMINAL = ("completed", "failed", "cancelled", "expired", "rejected")
+
+
+class G1Planner(PlannerAgent):
+    max_refresh_calls = 6
+
+    def __init__(self, spec, ctx, limits):
+        super().__init__(spec, ctx)
+        self.limits = limits
+
+    # ---------------- prompt for goal planning (running phase) ----------------
+    def body_text(self) -> str:
+        r, L = self.ctx.resume, self.limits
+        return (f"{self.ctx.robot}: {r.identity.name}; mobile {r.embodiment_class}, walks at up to {L.max_base_speed_mps} m/s; two dexterous "
+                f"hands, bimanual payload {r.manipulation.bimanual_payload_kg} kg; keeps {L.human_stop_distance_m} m from people; a tray needs both "
+                f"hands and must stay level (tilt limit {L.tray_tilt_max_deg} deg). To pick, place or inspect X you must first be near X itself "
+                f"(memory fact near({self.ctx.robot}, X)): navigate_to X, or carry the held object to X. Do not compute distances yourself.")
+
+    def prompt(self, state, check) -> str:
+        base = super().prompt(state, check)
+        k = self.kind(state)
+        rows = "\n".join(M.fact_rows(self.ctx.canvas.g, time.time()))
+        return (base + f"\n\nYOUR BODY IN WORDS: {self.body_text()}\n\nSHARED MEMORY WITH AGE AND OBSERVER (same facts as above):\n{rows}\n\n"
+                f"FRESHNESS: this task trusts these facts only within (s): {json.dumps(k.freshness_s or {})}. The safety agent vetoes carrying "
+                f"or placing at a destination chosen by a fact that is no longer fresh; observe it again (or ask another robot) first.")
+
+    # ---------------- claim ----------------
+    def decide_claim(self, state):
+        rec = self.ctx.log.get(state["task"]["task_id"]) or {}
+        if rec.get("created_by") == self.ctx.robot:
+            return False, "my own request for another robot"
+        return super().decide_claim(state)
+
+    def node(self, state):
+        if state.get("phase") == "refreshing":
+            return self.refresh(state)
+        return super().node(state)
+
+    def intake(self, state):
+        t = state["task"]
+        ok, why = self.decide_claim(state)
+        if not ok:
+            return Command(goto=END, update={"phase": "declined", "outcome": {"status": "declined", "reason": why}, "route": [self.visit("declined: " + why)]})
+        token = self.ho.claim(t)
+        if not token:
+            return Command(goto=END, update={"phase": "lost", "outcome": {"status": "claim_refused", "reason": "another robot holds it or it closed"},
+                                             "route": [self.visit("claim refused")]})
+        t = {**t, "token": token, "claimed_at": time.time()}
+        res = self.ho.check_preconditions(t)
+        if res.ok:
+            return self.accept(state, t, res, "claimed + accepted: " + why)
+        if res.stale and not res.missing:
+            return Command(goto=self.spec.name, update={"task": t, "phase": "refreshing", "handovers": [{"op": "claim", "task": t["task_id"]}],
+                                                        "scratch": {"refresh": {"stale": list(res.stale), "since": time.time(), "calls": 0}},
+                                                        "route": [self.visit("claimed; preconditions present but STALE, refreshing: " + "; ".join(res.stale))]})
+        why2 = "preconditions not in memory: " + "; ".join(res.missing + res.stale)
+        rel = self.ho.release(t, token, why2)
+        return Command(goto=END, update={"task": t, "phase": "released", "outcome": {"status": "released", "reason": why2}, "handovers": [rel],
+                                         "route": [self.visit("released: " + why2)]})
+
+    def accept(self, state, t, res, note):
+        env = {**t["env"], **{k_: v for k_, v in (res.env or {}).items() if not str(k_).startswith("_")}}
+        acc = self.ho.accept(t, t["token"], env)
+        t = {**t, "env": env, "status": "accepted", "accepted_at": time.time()}
+        return Command(goto=self.spec.name, update={"task": t, "phase": "running", "handovers": [acc], "route": [self.visit(note + f"; env {env}")]})
+
+    # ---------------- refreshing stale preconditions ----------------
+    def _poll(self, t, until, req=None) -> str:
+        while time.time() < until:
+            time.sleep(1.0)
+            if self.ho.check_preconditions(t).ok:
+                return "fresh"
+            if req and (self.ctx.log.get(req) or {}).get("status") in TERMINAL:
+                return "request finished"
+        return "timeout"
+
+    def refresh(self, state):
+        t, k = state["task"], self.kind(state)
+        sc = dict((state.get("scratch") or {}).get("refresh") or {})
+        res = self.ho.check_preconditions(t)
+        if res.ok:
+            return self.accept(state, t, res, "preconditions fresh again; accepted")
+        lease_end = t["claimed_at"] + float(k.lease_s) - self.limits.lease_margin_s
+        if res.missing or time.time() >= lease_end or int(sc.get("calls") or 0) >= self.max_refresh_calls:
+            why = ("stale: " if not res.missing else "not yet: ") + "; ".join(res.missing + res.stale) + \
+                  ("; released before the claim lease ends (it cannot be renewed before accept)" if time.time() >= lease_end else "")
+            rel = self.ho.release(t, t["token"], why)
+            return Command(goto=END, update={"phase": "released", "outcome": {"status": "released", "reason": why}, "handovers": [rel],
+                                             "route": [self.visit("released: " + why)]})
+        req = sc.get("request")
+        if req and (self.ctx.log.get(req["task"]) or {}).get("status") not in TERMINAL:     # a request is open: wait, no model call
+            got = self._poll(t, min(lease_end, time.time() + 15), req["task"])
+            return Command(goto=self.spec.name, update={"route": [self.visit(f"waiting for {req['kind']} {req['task']}: {got}")]})
+        opts = refresh_options(self.ctx, res.stale)
+        own = [s for s in OBSERVATION_SKILLS if s in self.ctx.caps] + ["navigate_to"]
+        hist = "\n".join(f"- {h.get('skill')} {json.dumps(h.get('params'))} -> {'OK' if h.get('ok') else 'FAILED ' + str(h.get('why'))[:160]}"
+                         for h in (state.get("history") or [])[-8:]) or "nothing yet"
+        prompt = f"""You are the PLANNER of the robot '{self.ctx.robot}' ({self.body_text()})
+You CLAIMED task {t['task_id']} ({t['kind']}: {k.description}), params {json.dumps(t['env'])}, goal {'; '.join(k.success)}.
+Before you may ACCEPT it, every precondition must hold in shared memory AND be fresh. Now:
+STALE (too old to trust): {res.stale}
+Freshness bounds (s): {json.dumps(k.freshness_s or {})}. Time left on your claim before you must release it: {lease_end - time.time():.0f} s.
+Ways to get a fresh observation: {json.dumps(opts)}. Your observation/walking skills now: {own} (no manipulation before accepting).
+Handover kinds other robots can do: {self.ho.kinds_text(exclude=[t['kind']])}
+SHARED MEMORY (with age and observer):
+{chr(10).join(M.fact_rows(self.ctx.canvas.g, time.time()))}
+WHAT YOU DID SO FAR FOR THIS: {hist}
+Feedback: {state.get('feedback') or 'none'}
+Choose ONE: "observe" (run one of your observation/walking skills yourself; fields skill, params), "request" (offer a handover kind to the other robots; fields kind, params), "wait" (field seconds 5-30), or "release" (give the task back; field why).
+Answer ONLY JSON: {{"reasoning": "<2-3 sentences>", "action": "observe|request|wait|release", "skill": null, "params": {{}}, "kind": null, "seconds": null, "why": null}}"""
+        sc["calls"] = int(sc.get("calls") or 0) + 1
+        try:
+            out, txt, dt = self.ctx.planner.ask_json(prompt, key="action")
+        except Exception as e:
+            out, txt, dt = {"action": "wait", "seconds": 10, "reasoning": f"planner unreachable: {type(e).__name__}"}, str(e), 0.0
+        calls = int(state.get("planner_calls") or 0) + 1
+        pdir = self.ctx.state_dir / self.ctx.robot / "planner_calls"
+        pdir.mkdir(parents=True, exist_ok=True)
+        (pdir / f"{t['task_id']}_refresh_{calls:02d}.txt").write_text(prompt + "\n\n===== REPLY =====\n" + txt, encoding="utf-8")
+        out = out or {"action": "wait", "seconds": 5, "reasoning": "unparsable reply"}
+        a = out.get("action")
+        self.ctx.journal("refresh_decision", task=t["task_id"], action=a, reason=str(out.get("reasoning"))[:500], skill=out.get("skill"),
+                         params=out.get("params"), handover_kind=out.get("kind"), latency_s=round(dt, 1))
+        upd: Dict[str, Any] = {"planner_calls": calls, "scratch": {"refresh": sc}, "reasoning": str(out.get("reasoning"))[:800], "feedback": ""}
+        if a == "observe":
+            step = {"skill": out.get("skill"), "params": dict(out.get("params") or {}), "why": "refresh stale precondition"}
+            agent = self.route_for(step["skill"])
+            if agent is None:
+                return Command(goto=self.spec.name, update={**upd, "feedback": f"no agent runs skill {step['skill']!r}"})
+            step["agent"] = agent
+            return Command(goto=self.team.safety.name, update={**upd, "step": step, "route": [self.visit(f"refresh: observe {step['skill']}{json.dumps(step['params'])} -> {agent}")]})
+        if a == "request":
+            kind = out.get("kind")
+            if kind not in self.ctx.pack.handovers or kind == t["kind"]:
+                return Command(goto=self.spec.name, update={**upd, "feedback": f"unknown or invalid handover kind {kind!r}"})
+            try:
+                params = H.subst(dict(out.get("params") or {}), t["env"])
+                rec = self.ho.offer(kind, params, cause=t["task_id"], vouched=(t["payload"].get("refs") or []))
+                sc["request"] = {"task": rec["task"], "kind": kind, "at": time.time()}
+                return Command(goto=self.spec.name, update={**upd, "scratch": {"refresh": sc}, "handovers": [rec],
+                                                            "route": [self.visit(f"refresh: requested {kind} {json.dumps(params)} from the other robots")]})
+            except Exception as e:
+                return Command(goto=self.spec.name, update={**upd, "feedback": f"offer refused: {type(e).__name__}: {str(e)[:200]}"})
+        if a == "release":
+            why = "stale: " + "; ".join(res.stale) + "; " + str(out.get("why") or "")
+            rel = self.ho.release(t, t["token"], why)
+            return Command(goto=END, update={**upd, "phase": "released", "outcome": {"status": "released", "reason": why}, "handovers": [rel],
+                                             "route": [self.visit("released: " + why)]})
+        secs = max(5.0, min(30.0, float(out.get("seconds") or 10)))
+        got = self._poll(t, min(lease_end, time.time() + secs))
+        return Command(goto=self.spec.name, update={**upd, "route": [self.visit(f"refresh: waited ({got})")]})

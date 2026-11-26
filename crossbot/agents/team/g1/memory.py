@@ -86,6 +86,21 @@ def priors(pack) -> Dict[str, Dict[str, Any]]:
         return {}
 
 
+LOCATION = ("sitting_at", "on", "held_by", "located_in", "near", "inside")
+
+
+def known_ids(ctx) -> set:
+    """Ids shared memory knows: registered entities and regions, plus every id a CURRENT location fact refers to (a table
+    another robot saw a guest at is known even if nobody registered the table itself)."""
+    g = ctx.canvas.g
+    ids = set(g.entities) | set(g.regions)
+    for f in current(g):
+        ids.add(f.subject)
+        if f.predicate in LOCATION and isinstance(f.obj, str):
+            ids.add(f.obj)
+    return ids
+
+
 def dist2(a, b) -> float:
     return math.dist(a[:2], b[:2])
 

@@ -1,5 +1,7 @@
 """Symbolic-world scenarios for the G1 LangGraph team, with the other robots' own runtime processes.
 
+The G1 runs its LangGraph team (crossbot.agents.team.g1:build_team on the core RobotTeam API); the xArm and the Go2 run
+their existing runtime processes (crossbot.runtime.robot, recipe baseline, labelled) as counterparts until their teams merge.
 The world service is the symbolic world (privileged ground truth, labelled privileged_evaluation); every robot is its
 own OS process; the shared memory canvas and the handover log live in a disposable Neo4j namespace (test:arch_rt:...).
 The driver acts only as (a) the operator who offers ONE deliver_tray task and (b) the labelled test fixture that sets up
@@ -41,10 +43,11 @@ def spawn_runtime(robot, pack, ns, addr, key, state_dir, log_dir, max_s, agents=
 
 
 def spawn_g1_team(pack, ns, addr, key, state_dir, log_dir, max_s):
+    """The G1 team process: the core team process (crossbot.agents.team.core.proc) with this directory's build_team."""
     env = dict(os.environ, CROSSBOT_WORLD_KEY=key, PYTHONUNBUFFERED="1"); env.pop("PYTHONPATH", None)
     out = open(Path(log_dir) / "g1_team.log", "a")
-    cmd = [sys.executable, "-m", "crossbot.agents.team.g1.main", "--pack", pack, "--ns", ns, "--world", f"{addr[0]}:{addr[1]}",
-           "--state-dir", str(state_dir), "--max-s", str(max_s)]
+    cmd = [sys.executable, "-m", "crossbot.agents.team.core.proc", "--robot", "g1", "--pack", pack, "--ns", ns, "--world", f"{addr[0]}:{addr[1]}",
+           "--state-dir", str(state_dir), "--team", "crossbot.agents.team.g1:build_team", "--max-s", str(max_s)]
     return subprocess.Popen(cmd, cwd=REPO, env=env, stdout=out, stderr=subprocess.STDOUT)
 
 
@@ -90,7 +93,8 @@ def run(scenario: str, out_dir: str, timeout_s: float = 900, pack_name: str = "c
             for e in log.poll_all(after_seq=cursor):
                 cursor = max(cursor, int(e.get("seq") or 0)); timeline.append(e)
                 if e.get("kind") in ("offer", "claim", "accept", "release", "reject", "complete", "fail", "delivered", "person_located", "robot_online"):
-                    mark("log", kind=e.get("kind"), producer=e.get("producer"), task=e.get("task_id"), reason=(e.get("reason") or "")[:160])
+                    mark("log", kind=e.get("kind"), producer=e.get("producer"), task=e.get("task_id"), task_kind=e.get("task_kind"),
+                         reason=(e.get("reason") or "")[:160])
 
         def mem_fact(s, p):
             canvas.g.reload()
@@ -139,9 +143,12 @@ def run(scenario: str, out_dir: str, timeout_s: float = 900, pack_name: str = "c
         jr = out / "local" / "g1" / "team_journal.jsonl"
         journal = [json.loads(x) for x in jr.read_text().splitlines()] if jr.exists() else []
         calls = sorted((out / "local" / "g1" / "planner_calls").glob("*.txt")) if (out / "local" / "g1" / "planner_calls").exists() else []
+        calls_n = len(calls) + sum(1 for x in journal if x.get("kind") == "claim_decision")
         report = {"scenario": scenario, "namespace": ns, "wall_s": round(time.time() - t0, 1), "deliver_task": root, "delivered_event": done,
                   "true_table": true_table, "privileged_ground_truth": truth, "success": bool(done) and all(truth.values()),
-                  "driver_marks": marks, "planner_calls": len(calls),
+                  "driver_marks": marks, "planner_calls": calls_n,
+                  "agents_visited": sorted({x.get("agent") for x in journal if x.get("kind") == "route" and x.get("agent")}),
+                  "route": [{k: x.get(k) for k in ("t", "agent", "note")} for x in journal if x.get("kind") == "route"],
                   "g1_world_calls": [c for c in srv.handle("calls") if c[0] == "g1" and c[1] == "execute"],
                   "tasks": log.tasks(), "timeline": timeline, "g1_journal": journal,
                   "execution_mode": "privileged_evaluation", "backend": "symbolic_world", "physics_or_hardware_success": False,
