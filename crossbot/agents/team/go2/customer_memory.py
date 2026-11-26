@@ -41,12 +41,17 @@ class Registry:
         d = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
         self.customers: Dict[str, Dict[str, Any]] = d.get("customers", {})
         self.surveyed = set(d.get("surveyed_regions", []))
+        self.observed: List[List[float]] = d.get("observed_points", [])     # places seen in earlier surveys (seats in view)
+
+    def seen_before(self, xy, r=0.7) -> bool:
+        return any(math.dist(xy, p[:2]) < r for p in self.observed)
 
     def save(self):
         tmp = self.path + ".tmp"
         os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"customers": self.customers, "surveyed_regions": sorted(self.surveyed), "saved_at": time.time()}, f, indent=1)
+            json.dump({"customers": self.customers, "surveyed_regions": sorted(self.surveyed), "observed_points": self.observed,
+                       "saved_at": time.time()}, f, indent=1)
         os.replace(tmp, self.path)
 
     def present(self):
@@ -132,14 +137,17 @@ Answer only JSON: {{"same_as": "<customer id or null>", "confidence": <0-1>, "wh
                 c["appearance"] = m["appearance"]
             decisions.append({"k": m.get("k"), "id": m["id"], "decision": "known", "how": m["how"], "xy": c["xy"], "table": c["table"]})
         for d in s["unmatched"]:
-            cid = registry.new_id(arrival_id if baseline else None)
+            # a NEW ARRIVAL only where an earlier survey actually saw that place (and nobody remembered was there);
+            # a person at a place never seen before is just registered: we cannot know when they came
+            arrived = baseline and registry.seen_before(d["xy"])
+            cid = registry.new_id(arrival_id if arrived else None)
             registry.customers[cid] = {"xy": [round(v, 3) for v in d["xy"]], "table": d.get("table"), "seat": d.get("seat"),
                                        "posture": d.get("posture"), "appearance": d.get("appearance"), "first_seen": s["t"], "last_seen": s["t"],
-                                       "n_obs": 1, "misses": 0, "status": "present", "new_arrival": baseline}
-            decisions.append({"k": d.get("k"), "id": cid, "decision": "new arrival" if baseline else "registered (first look at this region)",
+                                       "n_obs": 1, "misses": 0, "status": "present", "new_arrival": arrived}
+            decisions.append({"k": d.get("k"), "id": cid, "decision": "new arrival" if arrived else ("registered (place not seen before)" if baseline else "registered (first look at this region)"),
                               "how": "not matched by position or appearance to anyone remembered",
                               "xy": registry.customers[cid]["xy"], "table": d.get("table")})
-            log.append(f"register: {cid} ({'new arrival' if baseline else 'first survey'})")
+            log.append(f"register: {cid} ({'new arrival' if arrived else 'first sighting of that place'})")
         registry.surveyed |= set(regions)
         return {"decisions": decisions, "log": log}
 
@@ -160,6 +168,9 @@ Answer only JSON: {{"same_as": "<customer id or null>", "confidence": <0-1>, "wh
         return {"decisions": dec, "log": log}
 
     def persist(s: CMState) -> CMState:
+        for v in s.get("visible") or []:                  # remember which places this survey saw (after the arrival test)
+            if not registry.seen_before(v, 0.2):
+                registry.observed.append([round(float(v[0]), 3), round(float(v[1]), 3), s["t"]])
         registry.save()
         facts = []
         for d in s["decisions"]:

@@ -74,6 +74,21 @@ def jdump(path, obj):
 
 
 # ------------------------------------------------------------------------------------------------ recording + 1x videos
+def _ffmpeg():
+    import shutil
+    exe = os.environ.get("CROSSBOT_FFMPEG") or shutil.which("ffmpeg")
+    if not exe:
+        try:
+            import imageio_ffmpeg
+            exe = imageio_ffmpeg.get_ffmpeg_exe()
+        except Exception:
+            exe = "ffmpeg"
+    return exe
+
+
+FFMPEG = _ffmpeg()
+
+
 def build_videos(rec_dir, fps, cams_order=("entrance", "seating", "overview", "go2_head_d435i")):
     """Resample every camera onto one sim-time grid (nearest earlier frame) -> 1x videos (H.264) per camera + 2x2 mosaic."""
     import cv2
@@ -92,7 +107,7 @@ def build_videos(rec_dir, fps, cams_order=("entrance", "seating", "overview", "g
     out = {"sim_t0": round(t0, 3), "sim_t1": round(t1, 3), "fps": fps, "speed": "1x simulation time", "videos": {}}
 
     def writer(path, w, h):
-        return subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}",
+        return subprocess.Popen([FFMPEG, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}",
                                  "-r", str(fps), "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "23", path],
                                 stdin=subprocess.PIPE)
     procs = {c: writer(os.path.join(rec_dir, f"{c}_1x.mp4"), W, H) for c in cams}
@@ -994,7 +1009,7 @@ def observe_obstacles(dep, T_wc, exclude=None, tag=""):
     return n_nav
 
 
-def plan_views(region_ids, start_xy, people_xy=(), max_views=5, rng=(0.9, 4.0), min_clear=0.65):
+def plan_views(region_ids, start_xy, people_xy=(), max_views=5, rng=(1.3, 4.0), min_clear=0.65):
     """Next-best-view coverage of the target regions from the map alone: targets = seats on the map inside the regions
     (weight 3) + free cells sampled every 0.4 m (weight 1); candidates = reachable inflated-free cells within 1 m of the
     regions, 12 headings; a target counts as seen inside the colour FOV (minus 4 deg) and range; greedy gain minus travel."""
