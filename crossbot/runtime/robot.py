@@ -215,7 +215,7 @@ class RobotRuntime:
                  state_dir="runs/arch_rt/local", clock=time.time, say=None, retriever_factory=None, claim_jitter_s: float = 0.3,
                  execution_mode: str = "deployment", fallback=None, step_timeout_s: float = 120.0, min_confidence: float = 0.5,
                  agent_checkpoints: bool = True, continuation: str = "restart",
-                 allocation=None, allocation_options: Optional[Dict[str, Any]] = None):
+                 allocation=None, allocation_options: Optional[Dict[str, Any]] = None, planning: str = "recipe", planner=None):
         self.me, self.pack, self.log, self.canvas = robot, (load_envpack(pack) if isinstance(pack, str) else pack), log, canvas
         self.catalog = catalog or load_catalog()
         self.registry = registry or load_registry(self.pack.registry)
@@ -227,6 +227,22 @@ class RobotRuntime:
         self.say = say or (lambda *a: None)
         self.pinned = PinnedPlanner()
         self.llm = llm
+        if planning not in ("recipe", "goal"):
+            raise ValueError("planning must be recipe or goal")
+        self.planning = planning                  # recipe: pack recipe steps (baseline); goal: the robot's model plans the steps
+        if planning == "goal" and planner is None:
+            from .task_planner import CosmosClient
+            planner = CosmosClient()
+        self.planner = planner
+        if planning == "recipe":                  # baseline mode: attach the labelled scripted recipes kept outside the pack
+            bfile = Path(__file__).resolve().parents[2] / "envs" / str(getattr(self.pack, "name", "")) / "baselines" / "scripted_recipes.yaml"
+            if bfile.exists():
+                import yaml
+                from ..core.envpack import RecipeStep
+                for kname, steps in (yaml.safe_load(bfile.read_text(encoding="utf-8")) or {}).items():
+                    k_ = self.pack.handovers.get(kname)
+                    if k_ is not None and not k_.recipe:
+                        k_.recipe = [RecipeStep(**s) for s in steps.get("recipe", [])]
         # Planner memory retrieval defaults to query-relevant GraphRAG over the runtime's filtered memory view (agentic
         # e2e C3: RecentRetriever, the k newest facts, reached recall@10 0.0 for current-location queries). Protocol
         # harnesses that want RecentRetriever pass it explicitly.
@@ -873,7 +889,10 @@ class RobotRuntime:
         if a["phase"] == "accepted":
             self.log.progress(a["task"], self.me, a["token"], payload={"phase": "started"}, lease_s=k.lease_s, event_id=f"{a['task']}:start:{self.me}:{a['token']}")
             a["phase"] = "running"; self.state.save()
-        for i in range(a.get("step") or 0, len(k.recipe)):
+        if self.planning == "goal":                 # the robot's reasoning model plans the steps; no recipe is read
+            if not self._execute_goal(a, k):
+                return
+        for i in (range(a.get("step") or 0, len(k.recipe)) if self.planning != "goal" else []):
             st = k.recipe[i]
             skill, params = self.catalog.canonical(st.skill), H.subst(st.params, a["env"])
             ok, why = False, ""
@@ -964,6 +983,89 @@ class RobotRuntime:
         a.update(phase="completed", env=res.env); self.state.save()
         self.note("completed", task=a["task"], evidence=ev)
 
+    # ---------------- goal-level planning (planning == "goal") ----------------
+    def _execute_goal(self, a, k) -> bool:
+        """Closed-loop goal planning: ask the reasoning model (task_planner) for the remaining steps from the current
+        memory, execute ONE step through the same act()/gate path as recipe steps, observe, record, ask again. Ends when
+        the model says the goal holds (the success atoms are verified after this returns) or on the step/failure limits.
+        Returns False when the task was failed here."""
+        from . import task_planner as TPL
+        hist = a.setdefault("goal_history", [])
+        caps = [s for s in self.caps if s in self.manifest.primitives] if hasattr(self.manifest, "primitives") else list(self.caps)
+        skills = TPL.skills_text(self.catalog, caps)
+        rules = TPL.rules_text(self.pack)
+        feedback, calls, fails_in_row = "", 0, 0
+        max_exec, max_calls = 14, 16
+
+        def fail(why):
+            self.log.fail(a["task"], self.me, a["token"], why[:500], event_id=f"{a['task']}:fail:{self.me}")
+            self.note("failed", task=a["task"], reason=why); self.state.d["active"] = None; self.state.save()
+            return False
+        while True:
+            if sum(1 for h in hist if h.get("executed")) >= max_exec or calls >= max_calls:
+                return fail(f"goal planning: limit reached ({len(hist)} steps, {calls} planner calls) without the goal")
+            self.refresh(); g = self.mem()
+            res = H.check_atoms(g, k.success, a["env"], time.time(), k.freshness_s, block_g=self.canvas.g)
+            known = self.memory_ids()
+            ents = sorted(e for e in known if not str(e).startswith(("chair_", "seat")))[:60]
+            emb = TPL.reach_table(self.me, self.resume, self.pack, self.canvas.g, ents)
+            prompt = TPL.build_prompt(self.me, a["kind"], k, a["env"], skills, rules, emb, TPL.facts_text(g), hist,
+                                      feedback + (" Memory check: the goal is NOT yet verified (missing: " + "; ".join(res.missing + res.stale) + ")."
+                                                  if not res.ok and hist else ""))
+            calls += 1
+            try:
+                txt, dt = self.planner.ask(prompt)
+            except Exception as e:
+                return fail(f"goal planning: planner unreachable: {type(e).__name__}: {str(e)[:200]}")
+            out = TPL.parse_plan(txt)
+            if out is None:
+                feedback = "Your last answer had no parsable JSON with a 'plan' key. Answer with ONLY the JSON."
+                self.note("plan_unparsable", task=a["task"], reason=txt[-400:]); continue
+            plan = [p for p in out.get("plan") or [] if isinstance(p, dict)]
+            self.note("plan", task=a["task"], call=calls, planner=f"{self.planner.model}", latency_s=round(dt, 1),
+                      reasoning=str(out.get("reasoning"))[:800], plan=plan, goal_holds=out.get("goal_holds"), verified=res.ok)
+            a.setdefault("plans", []).append({"call": calls, "t": time.time(), "reasoning": out.get("reasoning"), "plan": plan,
+                                              "goal_holds": out.get("goal_holds"), "memory_success": res.ok}); self.state.save()
+            if not plan:
+                if res.ok:
+                    return True
+                feedback = "You returned an empty plan but the goal is not verified in memory."
+                if calls >= 3 and not any(h.get("executed") for h in hist[-3:]):
+                    return fail("goal planning: planner stopped but the goal does not hold: " + "; ".join(res.missing + res.stale))
+                continue
+            step = plan[0]
+            bad = TPL.validate_step(step, self.catalog, caps, known)
+            if bad:
+                hist.append({"skill": step.get("skill"), "params": step.get("params"), "ok": False, "why": "REJECTED before execution: " + bad, "executed": False})
+                self.note("plan_step_rejected", task=a["task"], reason=bad); self.state.save()
+                feedback = ""; continue
+            skill, params = self.catalog.canonical(step["skill"]), dict(step["params"])
+            n = len(hist)
+            self.body.context = (a["task"], n)
+            stops_before = self.stops_snapshot()
+            r = self.act(a, skill, params)
+            unacked = self.unacked_stop(stops_before)
+            if self.lease_lost or unacked:
+                self.note("safe_stop", task=a["task"], i=n, reason=self.lease_lost or unacked, stop_acked=not unacked)
+                self.state.d["active"] = None; self.state.save()
+                if unacked:
+                    self.block(f"{unacked} during {skill} on {a['task']}")
+                return False
+            self.refresh()
+            ok, ev, missing = H.effects_hold(self.mem(), self.catalog, skill, params, self.me, block_g=self.canvas.g)
+            fails = [h.get("failure_reason") for h in r["history"] if not h.get("success")]
+            why = "; ".join(missing + [f for f in fails if f])
+            hist.append({"skill": skill, "params": params, "arm": step.get("arm"), "ok": bool(ok), "why": why[:300] or None,
+                         "executed": True, "planned_by": self.planner.model, "plan_call": calls})
+            self.state.save()
+            self.note("step", task=a["task"], i=n, skill=skill, params=params, ok=ok, agent="goal_planner", reason=why[:300], evidence=ev)
+            self.log.progress(a["task"], self.me, a["token"], payload={"step": n + 1, "skill": skill, "params": params, "ok": bool(ok),
+                              "planned_by": self.planner.model}, lease_s=k.lease_s, event_id=f"{a['task']}:gstep{n + 1}:{self.me}:{a['token']}")
+            fails_in_row = 0 if ok else fails_in_row + 1
+            if fails_in_row >= 3:
+                return fail(f"goal planning: 3 failed steps in a row, last {skill}{params}: {why}"[:500])
+            feedback = ""
+
     def offer(self, tid: str, kind: str, params: Dict[str, Any], evidence: List[str], cause: Optional[str], vouched=()):
         payload = H.make_payload(self.pack, kind, params, known=self.memory_ids() | set(vouched))
         self.log.offer(tid, kind, self.me, recipient=self.alloc.recipient_for(kind, payload), required_capabilities=payload["required_skills"], refs=payload["refs"],
@@ -1025,7 +1127,8 @@ def build_arg_parser():
     ap = argparse.ArgumentParser(description="One robot's own runtime process")
     ap.add_argument("--robot", required=True); ap.add_argument("--pack", required=True); ap.add_argument("--ns", required=True)
     ap.add_argument("--world", required=True, help="host:port of the body backend service (symbolic world or physics bridge)")
-    ap.add_argument("--state-dir", required=True); ap.add_argument("--agents", choices=["pinned", "llm"], default="pinned")
+    ap.add_argument("--state-dir", required=True); ap.add_argument("--agents", choices=["pinned", "llm", "cosmos"], default="pinned",
+                    help="pinned/llm: recipe steps from the pack; cosmos: goal-level planning by Cosmos-Reason2 (no recipe)")
     ap.add_argument("--execution-mode", choices=["deployment", "privileged_evaluation"], default="deployment")
     ap.add_argument("--tick-s", type=float, default=1.0); ap.add_argument("--max-s", type=float, default=900)
     ap.add_argument("--retriever", choices=["graphrag", "recent"], default="graphrag",
@@ -1057,7 +1160,8 @@ def main(argv=None):
     validator = lambda kind, payload, refs: (("; ".join(H.validate_payload(pack, payload, known=set(canvas.g.entities) | set(canvas.g.regions))) or None)
                                              if payload.get("schema") else None)
     rt = RobotRuntime(a.robot, pack, HandoverLog(EventLog(store, a.ns, validator=validator)), canvas, agent_body, llm=llm, state_dir=a.state_dir, execution_mode=a.execution_mode,
-                      say=lambda s: print(s, flush=True), retriever_factory=planning_retriever(a.retriever))
+                      say=lambda s: print(s, flush=True), retriever_factory=planning_retriever(a.retriever),
+                      planning="goal" if a.agents == "cosmos" else "recipe")
     stop = {"v": False}
     signal.signal(signal.SIGTERM, lambda *_: stop.update(v=True))
     rt.start()

@@ -44,7 +44,7 @@ deployment:
 default_spawn: [1.0, 1.5, 90.0]
 handovers:              # decentralized task handover kinds (crossbot.handover/v1, crossbot/tasks/handover.py)
   serve_coffee:
-    description: "A guest wants a coffee (a request from a person/operator or from a robot that met the guest). The coffee cell brews it, moves the cup through the handover spot onto the tray, then offers the tray for delivery."
+    description: "A guest wants a coffee (requested by a person/operator or by a robot that met the guest). Done when the cup holds coffee and stands on the tray, ready for delivery. No procedure is given: the claiming robot plans it (agents=cosmos) from its skills, its body and memory."
     external: true
     params:
       person: {type: entity, default: guest_1}
@@ -57,14 +57,8 @@ handovers:              # decentralized task handover kinds (crossbot.handover/v
     preconditions: ["not held_by($cup, *)", "on(tray, xarm_station)", "not held_by(tray, *)"]
     success: ["contents($cup, coffee)", "on($cup, tray)"]
     lease_s: 120
-    recipe:
-      - {skill: pick, params: {object: $cup}}
-      - {skill: place, params: {object: $cup, target: coffee_machine}}
-      - {skill: press, params: {device: coffee_machine}}
-      - {skill: pick, params: {object: $cup}}
-      - {skill: place, params: {object: $cup, target: handover_spot}}
-      - {skill: pick, params: {object: $cup}}
-      - {skill: place, params: {object: $cup, target: tray}}
+    # no recipe: the claiming robot plans the steps (crossbot/runtime/task_planner.py). The former scripted sequence is kept
+    # only as the labelled baseline in envs/coffee_lab/baselines/scripted_recipes.yaml (used by agents=pinned|llm).
     emits:
       - {kind: cup_ready, offer: false, when: ["contents($cup, coffee)", "on($cup, tray)"], params: {cup: $cup}}
       - {kind: deliver_tray, when: ["on($cup, tray)", "contents($cup, coffee)"], params: {cup: $cup, person: $person}}

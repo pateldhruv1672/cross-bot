@@ -1,0 +1,11 @@
+# BASELINE ONLY: the scripted serve_coffee sequence that used to live in pack.yaml. Loaded by the robot runtime only in
+# recipe mode (agents=pinned|llm) for comparison; goal mode (agents=cosmos) never reads it.
+serve_coffee:
+  recipe:
+    - {skill: pick, params: {object: $cup}}
+    - {skill: place, params: {object: $cup, target: coffee_machine}}
+    - {skill: press, params: {device: coffee_machine}}
+    - {skill: pick, params: {object: $cup}}
+    - {skill: place, params: {object: $cup, target: handover_spot}}
+    - {skill: pick, params: {object: $cup}}
+    - {skill: place, params: {object: $cup, target: tray}}

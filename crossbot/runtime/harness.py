@@ -143,7 +143,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--env-pack", default="coffee_lab"); ap.add_argument("--request", default="serve_coffee")
     ap.add_argument("--params", default="{}"); ap.add_argument("--out", required=True)
-    ap.add_argument("--agents", choices=["pinned", "llm"], default="pinned"); ap.add_argument("--timeout", type=float, default=600)
+    ap.add_argument("--agents", choices=["pinned", "llm", "cosmos"], default="pinned"); ap.add_argument("--timeout", type=float, default=600)
     ap.add_argument("--faults", default="[]", help='JSON list, e.g. [{"at_kind":"claimed","task_kind":"deliver_tray","kill":"g1","restart_after_s":3}]')
     ap.add_argument("--done-event", default="delivered"); ap.add_argument("--robots", nargs="*")
     ap.add_argument("--keep-ns", action="store_true")
