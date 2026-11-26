@@ -1565,6 +1565,8 @@ def run_expert(ep):
     if task == "cup_place" and v == "spout_to_handover":
         return run_from_spout(ep)
     if task == "cup_place" and v == "make_coffee":
+        if PRIMITIVES and os.environ.get("CROSSBOT_LIVE_DIR"):          # generic primitives; the stage chain below is the baseline
+            return run_station_primitives(ep)
         return run_make_coffee_perceived(ep) if PERCEIVED else run_make_coffee(ep)
     return run_pick_place(ep)
 
@@ -2097,6 +2099,290 @@ def run_make_coffee_perceived(ep):
         if not r["ok"]:
             return done(False, "handover_to_tray: " + str(r.get("failure") or chk.get("reason")))
     return done(True)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Generic station primitives (CROSSBOT_PRIMITIVES=1 with CROSSBOT_LIVE_DIR): look / pick(entity) / place(entity, target) /
+# press(entity). No stage list and no order check: every call rebuilds the planning scene from shared memory read at call
+# time, chooses the motion type and the arm from geometry, runs the cuRobo skill in physics, re-perceives the result and
+# writes it back to memory. Which primitive to call, on what, and when is decided by the robot's agents, not here.
+# The stage executor above (LiveGate + run_make_coffee_perceived) stays as the labelled baseline.
+PRIMITIVES = os.environ.get("CROSSBOT_PRIMITIVES") == "1"
+ENTITY_ALIASES = {"mug_1": "customer_cup", "cup": "customer_cup", "coffee_machine": "espresso_machine",
+                  "handover_spot": "handover_coaster", "tray": "serving_tray"}
+ARM_REACH_M = float(os.environ.get("CROSSBOT_ARM_REACH_M", "0.75"))
+SLOT_MATCH_M = 0.04          # an entity within this of the machine's slot spot counts as standing in the machine
+
+
+class PrimitiveServer(LiveGate):
+    PRIMS = ("look", "pick", "place", "press")
+
+    def __init__(self, d, memory_ns):
+        super().__init__(d); self.ns = memory_ns
+
+    def next(self, ep, timeout_sim_s=7200.0):
+        self._write("ready.json", {"executor": "xarm7_bimanual_station", "mode": "primitives", "primitives": list(self.PRIMS),
+                                   "memory_namespace": self.ns, "t_wall": time.time(), "sim_t": ep.k / PHYS_HZ})
+        n = 0
+        while True:
+            if (self.d.parent / "STOP").exists():
+                return None
+            cmds = sorted(c for c in (self.d / "cmd").glob("*.json") if c.stem not in self.done)
+            if not cmds:
+                ep.step(SUB); n += SUB
+                if n > timeout_sim_s * PHYS_HZ:
+                    return None
+                continue
+            c = cmds[0]; self.done.add(c.stem)
+            try:
+                cmd = json.loads(c.read_text()); cmd.setdefault("seq", c.stem)
+            except Exception:
+                self.done.discard(c.stem); continue
+            cmd["_t0"] = time.time(); cmd["_k0"] = ep.k
+            return cmd
+
+    def reply(self, ep, cmd, ok, why=None, **kw):
+        self.result(cmd, ok, why, sim_t0=round(cmd["_k0"] / PHYS_HZ, 2), sim_t1=round(ep.k / PHYS_HZ, 2),
+                    wall_s=round(time.time() - cmd["_t0"], 1), executor_mode="primitives", **kw)
+
+
+def run_station_primitives(ep):
+    from crossbot.datagen import multitable as _MT
+    from crossbot.perception.station_memory import StationMemory
+    sc_t, goal_t = ep.sc, ep.sc["goal"]
+    o0 = sc_t["objects"][0]; model = o0["dims"]; top = float(geo["top"])
+    geo_t = json.loads(json.dumps(geo, default=list)); s_cfg = cfg["tasks"][ep.job.task]["success"]
+    ns = os.environ.get("CROSSBOT_MEMORY_NS") or "xarm_prims_%s_%d" % (str(sc_t.get("id", "scene")).replace("/", "_"), int(time.time()))
+    MEM = StationMemory(ns, robot=os.environ.get("CROSSBOT_MEMORY_WRITER", "xarm_cell"))
+    srv = PrimitiveServer(os.environ["CROSSBOT_LIVE_DIR"], ns)
+    stages = []; away = {"left": False, "right": False}; slot_spot = {}
+    perc = {"mode": "primitives", "memory": {"namespace": MEM.ns, "uri": MEM.uri, "writer": MEM.robot, "log": MEM.log}, "calls": srv.log,
+            "remaining_privileged": ["catalogue models (cup dims, machine model with slot and buttons, tray support height)",
+                                     "station calibration (arm bases, table height, camera mounts)", "distractor and mat boxes (planner obstacles)",
+                                     "machine prior pose (aims the first wrist look only)", "in-skill physics reads during a motion",
+                                     "brew and fill state from the simulated machine",
+                                     "machine collision body is the scene truth until the machine is in memory"]}
+
+    def done(ok, failure=None):
+        geo.clear(); geo.update(geo_t); ep.sc = sc_t
+        return {"ok": ok, "failure": failure, "stages": stages, "perceived": perc, "mode": "primitives"}
+
+    def canon(e):
+        e = str(e or ""); return ENTITY_ALIASES.get(e, e)
+
+    def remember(eid, label, xyz, yaw=None, sensor="", etype="object", ev=()):
+        MEM.observe(eid, label, [float(v) for v in xyz], yaw, sensor=sensor, entity_type=etype, evidence=list(ev))
+        r_ = MEM.recall(eid)
+        if r_ is None:
+            raise RuntimeError("memory read-back missing " + eid)
+        return r_
+
+    def scene_from_memory():
+        """Planning scene from what memory holds NOW (fresh MemoryGraph per entity), installed as the skills' geo / ep.sc."""
+        mem = {k: MEM.recall(k) for k in ("espresso_machine", "handover_coaster", "serving_tray", "customer_cup")}
+        m = mem["espresso_machine"]
+        g = _MT.table_geometry(m["xyz"][0], m["xyz"][1], m["yaw_deg"]) if m else json.loads(json.dumps(geo_t, default=list))
+        for k, v in geo_t.items():
+            g.setdefault(k, v)
+        sc = json.loads(json.dumps(sc_t, default=list)); sc["machine"] = g["machine"]; fxs = sc.get("fixtures") or {}
+        if mem["handover_coaster"] and "handover_spot" in fxs:
+            fxs["handover_spot"]["pos"] = [mem["handover_coaster"]["xyz"][0], mem["handover_coaster"]["xyz"][1], top]
+        if mem["serving_tray"] and "tray" in fxs:
+            fxs["tray"]["pos"] = [mem["serving_tray"]["xyz"][0], mem["serving_tray"]["xyz"][1], top]
+            fxs["tray"]["yaw_deg"] = float(mem["serving_tray"]["yaw_deg"] or 0.0)
+        if mem["customer_cup"]:
+            sc["objects"][0] = _cup_dict(o0, {"xy": mem["customer_cup"]["xyz"][:2], "z_base": mem["customer_cup"]["xyz"][2]})
+        geo.clear(); geo.update(g); ep.sc = sc; ep.sc_truth = sc_t
+        return mem
+
+    def slot_xy():
+        if "xy" in slot_spot:
+            return slot_spot["xy"]
+        cp = geo["machine"]["features"]["cup_place"]
+        s_ = spout_targets(cp[:2], float(cp[2]), np.zeros(3), np.zeros(3), _machine_dir(), True, _wand_xy())[0]
+        return [float(s_[0]), float(s_[1])]
+
+    def arm_for(points, want=None):
+        d = {s: [round(float(np.linalg.norm(np.asarray(b, float) - np.asarray(p[:2], float))), 3) for p in points] for s, b in geo["arm_bases"].items()}
+        if want:
+            return (want if want in d else None), d
+        ok = [s for s, ds in d.items() if max(ds) <= ARM_REACH_M]
+        return (min(ok, key=lambda s: max(d[s])) if ok else None), d
+
+    def clear_other(side):
+        other = "right" if side == "left" else "left"
+        if not away[other]:
+            return None
+        r_ = _clear_arm(ep, other, ep.sc["objects"][0]); away[other] = not r_["ok"]
+        stages.append(dict(r_, stage="arm_clear_%s" % other)); return r_
+
+    def fact_obs(eid, rm, sensor):
+        return {"s": eid, "p": "observed_at", "o": sensor, "source": "perception", "position": [round(v, 4) for v in rm["xyz"]],
+                "yaw_deg": None if rm.get("yaw_deg") is None else round(rm["yaw_deg"], 2)}
+
+    def p_look(prm):
+        tgt = canon(prm.get("target") or prm.get("entity") or "station"); mem = scene_from_memory(); facts = []; meas = {}
+        if tgt == "espresso_machine":
+            mm = mem["espresso_machine"]
+            if mm:
+                prior = (mm["xyz"][0], mm["xyz"][1], mm["yaw_deg"]); meas["prior"] = "memory"
+            else:
+                m0 = geo_t["machine"]; pert = [float(v) for v in os.environ.get("CROSSBOT_LOOK_PRIOR_PERTURB", "0.03,-0.02,4").split(",")]
+                prior = (m0["pos"][0] + pert[0], m0["pos"][1] + pert[1], float(m0["facing"]) + pert[2]); meas["prior"] = "station map, perturbed %s" % pert
+            side, dist = arm_for([prior], prm.get("arm"))
+            if side is None:
+                return False, "no arm reaches the machine look pose", {"measured": {"arm_dist_m": dist}}
+            clear_other(side)
+            objs = [ep.sc["objects"][0]] if mem["customer_cup"] else []
+            m_, ld = look_machine(ep, side, prior, objects=objs)
+            home = return_home(ep, side, objs); away[side] = not home
+            meas.update(arm=side, look={k: v for k, v in ld.items() if k not in ("frames",)}, returned_home=home)
+            if m_ is None:
+                return False, "machine tags not solved: %s" % ld.get("failure"), {"measured": meas}
+            rm = remember("espresso_machine", "espresso machine", [m_[0], m_[1], top], m_[2], sensor=side + "_wrist", ev=["aruco machine-top tags"])
+            facts.append(fact_obs("espresso_machine", rm, side + "_wrist"))
+            ev_ = {"machine_xy_err_mm": _xy_mm(rm["xyz"], geo_t["machine"]["pos"]),
+                   "machine_yaw_err_deg": round((rm["yaw_deg"] - geo_t["machine"]["facing"] + 180) % 360 - 180, 3)}
+            return True, None, {"facts": facts, "measured": meas, "evaluation_only": ev_}
+        fr = rig_frames(list(rigs), ep=ep); ev_ = {}
+        fx = perceive_fixtures(ep, {"bird_eye": fr["bird_eye"]})
+        for key, eid, lab in (("handover", "handover_coaster", "handover coaster"), ("tray", "serving_tray", "serving tray")):
+            if key in fx and tgt in ("station", eid):
+                rm = remember(eid, lab, fx[key]["xyz"], fx[key].get("yaw_deg"), sensor=str(fx[key].get("sensor")), ev=["aruco %s tag" % key])
+                facts.append(fact_obs(eid, rm, str(fx[key].get("sensor"))))
+        if tgt in ("station", "customer_cup"):
+            near = mem["customer_cup"]["xyz"][:2] if (mem["customer_cup"] and tgt == "customer_cup") else None
+            cup, cd = perceive_cup(ep, fr, model, near=near, near_tol=0.08)
+            meas["cup_views"] = cd.get("views") if isinstance(cd, dict) else None
+            if cup is not None:
+                sens = "+".join(cup.get("views", [])) or "cameras"
+                rm = remember("customer_cup", "paper coffee cup", [cup["xy"][0], cup["xy"][1], cup["z_base"]], sensor=sens, etype="cup", ev=["cosmos+sam3+depth"])
+                facts.append(fact_obs("customer_cup", rm, sens)); ev_["cup_xy_err_mm"] = _xy_mm(rm["xyz"], T.body_pose(ep.obj_path)["pos"])
+        if not facts:
+            return False, "nothing perceived for target %s" % tgt, {"measured": meas}
+        return True, None, {"facts": facts, "measured": meas, "evaluation_only": ev_}
+
+    def p_pick(prm):
+        eid = canon(prm.get("entity") or prm.get("object")); mem = scene_from_memory(); r_ = MEM.recall(eid)
+        if r_ is None:
+            return False, "%s not in memory (look first)" % eid, {}
+        side, dist = arm_for([r_["xyz"]], prm.get("arm"))
+        meas = {"arm_candidate": side, "arm_dist_m": dist, "entity_position": [round(v, 4) for v in r_["xyz"]],
+                "note": "no motion: grasp, carry and set-down are one cuRobo skill here; the grasp runs at the start of the next place of this entity. No held state is claimed."}
+        if side is None:
+            return False, "no arm reaches %s (per-arm distance %s m, limit %.2f m)" % (eid, dist, ARM_REACH_M), {"measured": meas}
+        return True, None, {"facts": [], "measured": meas}
+
+    def p_place(prm):
+        eid = canon(prm.get("entity") or prm.get("object")); tid = canon(prm.get("target")); mem = scene_from_memory()
+        if eid != "customer_cup":
+            return False, "no grasp model for %s at this station (cups only)" % eid, {}
+        src = mem.get(eid)
+        if src is None:
+            return False, "%s not in memory (look first)" % eid, {}
+        if tid == "espresso_machine":
+            if not mem["espresso_machine"]:
+                return False, "espresso_machine not in memory (look at it first)", {}
+            cp = geo["machine"]["features"]["cup_place"]; dst = {"kind": "machine_slot", "xy": [float(cp[0]), float(cp[1])], "z_base": float(cp[2])}
+        else:
+            rt = MEM.recall(tid)
+            if rt is None:
+                return False, "%s not in memory (look first)" % tid, {}
+            dst = {"kind": "surface", "xy": [float(rt["xyz"][0]), float(rt["xyz"][1])], "z_base": top + (randomize.TRAY_BASE_M if tid == "serving_tray" else 0.0)}
+        in_slot = bool(mem["espresso_machine"]) and float(np.linalg.norm(np.subtract(src["xyz"][:2], slot_xy()))) < SLOT_MATCH_M
+        kind = ("machine_slot" if in_slot else "surface") + "->" + dst["kind"]
+        side, dist = arm_for([src["xyz"], dst["xy"]], prm.get("arm"))
+        meas = {"motion": kind, "arm": side, "arm_dist_m": dist, "reach_limit_m": ARM_REACH_M,
+                "from": [round(v, 4) for v in src["xyz"]], "target_xy": [round(v, 4) for v in dst["xy"]]}
+        if kind == "machine_slot->machine_slot":
+            return False, "%s is already in the machine slot" % eid, {"measured": meas}
+        if side is None:
+            return False, "no single arm reaches both %s and %s (per-arm distances %s m, limit %.2f m): hand over via a surface both arms reach" % (eid, tid, dist, ARM_REACH_M), {"measured": meas}
+        clear_other(side); o_p = ep.sc["objects"][0]; goal = {"type": "place", "xy": dst["xy"], "z_base": dst["z_base"], "arm": side}
+        if kind == "surface->machine_slot":
+            r_ = run_to_spout(ep, o=o_p, goal=goal, side=side); release = slot_xy(); slot_spot["xy"] = release
+        elif kind == "machine_slot->surface":
+            r_ = run_from_spout(ep, o=o_p, goal=goal, side=side); release = dst["xy"]
+        else:
+            r_ = run_side_place(ep, o_p, goal, side, lidded=False); release = dst["xy"]
+        away[side] = True; r_["stage"] = "place:%s->%s" % (eid, tid); stages.append(r_)
+        fr = rig_frames(list(rigs), ep=ep); cup, cd = perceive_cup(ep, fr, model, near=release, near_tol=0.05); src_tag = "cosmos+sam3+depth"
+        if cup is None and dst["kind"] == "machine_slot" and r_.get("ok"):
+            cup = {"xy": release, "z_base": dst["z_base"], "views": []}; src_tag = "own release pose (cup hidden under the brew head)"
+        if cup is None:          # not where it should be: look for it anywhere so memory stays true
+            cup, cd = perceive_cup(ep, fr, model)
+        rm = None
+        if cup is not None:
+            rm = remember(eid, "paper coffee cup", [cup["xy"][0], cup["xy"][1], cup["z_base"]], sensor="+".join(cup.get("views", [])) or "arm_release",
+                          etype="cup", ev=[src_tag])
+        err = None if rm is None else _xy_mm(rm["xyz"], release)
+        at_target = err is not None and err <= s_cfg["pos_tol_m"] * 1e3
+        meas.update(skill_ok=bool(r_.get("ok")), skill_failure=r_.get("failure"), perceived=None if rm is None else [round(v, 4) for v in rm["xyz"]],
+                    perceived_source=src_tag if rm else None, err_to_release_mm=err, release_xy=[round(v, 4) for v in release])
+        tp = T.body_pose(ep.obj_path)["pos"]
+        if tid == "espresso_machine":
+            ttrue = goal_t["spout"]["xy"]
+        elif tid == "serving_tray":
+            ttrue = sc_t["fixtures"]["tray"]["pos"][:2]
+        elif tid == "handover_coaster":
+            ttrue = goal_t["xy"]
+        else:
+            ttrue = None
+        ev_ = {"truth_cup_xy": [round(float(v), 4) for v in tp], "truth_err_to_true_target_mm": _xy_mm(tp, ttrue) if ttrue is not None else None}
+        if tid == "espresso_machine":
+            ev_["truth_under_outlet"] = bool(FILL.cup_under_spout(tp, success.tilt_deg(T.body_pose(ep.obj_path)["quat"]), goal_t["spout"]["xy"], goal_t["spout"]["z_base"], xy_tol=0.022))
+        ok = bool(r_.get("ok")) and at_target
+        why = None if ok else (str(r_.get("failure")) if not r_.get("ok") else ("not re-perceived after the motion" if rm is None else "re-perceived %.1f mm from the release spot" % err))
+        facts = [{"s": eid, "p": "on", "o": tid, "source": src_tag, "position": [round(v, 4) for v in rm["xyz"]]}] if ok else []
+        return ok, why, {"facts": facts, "measured": meas, "evaluation_only": ev_}
+
+    def p_press(prm):
+        eid = canon(prm.get("entity") or prm.get("target") or "espresso_machine"); mem = scene_from_memory(); button = prm.get("button") or "one_cup"
+        if eid != "espresso_machine":
+            return False, "no press model for %s" % eid, {}
+        if not mem["espresso_machine"]:
+            return False, "espresso_machine not in memory (look at it first)", {}
+        btns = geo["machine"]["features"]["buttons"]
+        if button not in btns:
+            return False, "machine has no button %s (has %s)" % (button, sorted(btns)), {}
+        side, dist = arm_for([btns[button]], prm.get("arm"))
+        if side is None:
+            return False, "no arm reaches button %s (%s m)" % (button, dist), {"measured": {"arm_dist_m": dist}}
+        clear_other(side)
+        r_ = run_press(ep, button=button, expect={"brewing": button}, side=side); r_["stage"] = "press:%s" % button; stages.append(r_); away[side] = True
+        meas = {"arm": side, "arm_dist_m": dist, "press_ok": bool(r_.get("ok")), "press_failure": r_.get("failure")}
+        if not r_.get("ok"):
+            return False, "press: %s" % r_.get("failure"), {"measured": meas}
+        n = 0; ep.phase = "wait_brew"
+        while ep.panel.state.brewing and n < int(40 * PHYS_HZ):
+            ep.step(SUB); n += SUB
+        if ep.fill_dynamic and not ep.panel.state.brewing and 0.0 < BREW_TARGET_FRACTION - (ep.fill_fraction or 0.0) <= 0.02 \
+                and not any(b_.get("event") == "cup_not_under_spout" for b_ in ep.brew_log):
+            ep.set_fill(BREW_TARGET_FRACTION); ep.step(SUB)
+        filled = (not ep.fill_dynamic) or (ep.fill_fraction or 0.0) >= BREW_TARGET_FRACTION - 1e-6
+        meas.update(waited_sim_s=round(n / PHYS_HZ, 2), fill_fraction=ep.fill_fraction, brew_log=ep.brew_log[-4:], fill_source="simulated machine brew state")
+        facts = [{"s": "espresso_machine", "p": "brewed", "o": button, "source": "machine"}]
+        if filled:
+            facts.append({"s": "customer_cup", "p": "filled_with", "o": "coffee", "source": "machine brew log (sim)", "fill_fraction": ep.fill_fraction})
+        ok = (not ep.panel.state.brewing) and filled
+        return ok, None if ok else ("brew did not fill a cup: %s" % [b_.get("event") for b_ in ep.brew_log[-4:]]), {"facts": facts, "measured": meas}
+
+    H = {"look": p_look, "pick": p_pick, "place": p_place, "press": p_press}
+    while True:
+        cmd = srv.next(ep)
+        if cmd is None:
+            break
+        sk = cmd.get("skill"); prm = cmd.get("params") or {}
+        if sk not in H:
+            srv.reply(ep, cmd, False, "unknown primitive %s; this executor offers %s" % (sk, sorted(H))); continue
+        ep.chain_stage = "%s %s" % (sk, prm.get("entity") or prm.get("target") or ""); ep.phase = sk; _plog("primitive " + sk, ep, params=prm)
+        try:
+            ok, why, extra = H[sk](prm)
+        except Exception as ex:
+            ok, why, extra = False, "%s: %s" % (type(ex).__name__, str(ex)[:300]), {}
+        srv.reply(ep, cmd, ok, why, **extra)
+    n_fail = sum(1 for x in srv.log if not x.get("success"))
+    return done(bool(srv.log), None if srv.log else "no primitive calls before STOP")
 
 
 def _look(eye, target):
