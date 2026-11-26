@@ -1,0 +1,138 @@
+{
+ "approved": "Dhruv 2026-11-26 12:02 PT: swap the caf\u00e9 cup to D00864 and use one flat tray for both xArm and G1",
+ "base": "core/cafe-host b5f202b4da606a624e78d62cd6373765e870c48e",
+ "stage": {
+  "laptop": "C:/Users/Dhruv/robotics/crossbot-agents/envs/coffee_lab/usd/coffee_lab.usda",
+  "sha256_new": "3d071ab24c20f00647e22f3f234e561f9b1134289636eaa0ba388c86b8927a53",
+  "backup": "coffee_lab.usda.bak_d00951_20261126",
+  "sha256_before": "53bcf453568904a83542d5ac76e5e3b3058ce0981b25766140e6aa8d5539e6b7",
+  "how": "tools/envs/swap_station_props.py --ids mug_1,tray (pxr only, no Isaac); only /World/Props/mug_1, /World/Props/tray, /World/Looks/FlatTrayWood and layer customData changed"
+ },
+ "measurements": {
+  "tray": {
+   "holder_world_xyz": [
+    5.8,
+    11.1,
+    0.9
+   ],
+   "holder_yaw_deg": 0.0,
+   "rigid_bodies": [
+    "/World/Props/tray"
+   ],
+   "mass_kg": 0.6000000238418579,
+   "colliders": [
+    "floor",
+    "wall_px",
+    "wall_nx",
+    "wall_py",
+    "wall_ny"
+   ],
+   "local_min": [
+    -0.224,
+    -0.1645,
+    -0.0
+   ],
+   "local_max": [
+    0.224,
+    0.1645,
+    0.035
+   ],
+   "extent": [
+    0.448,
+    0.329,
+    0.035
+   ],
+   "world_min": [
+    5.576,
+    10.9355,
+    0.9
+   ],
+   "world_max": [
+    6.024,
+    11.2645,
+    0.935
+   ],
+   "tag3": {
+    "parent": "/World/Props/tray",
+    "in_tray_xyz": [
+     0.1553,
+     0.0953,
+     0.0086
+    ],
+    "world_xyz": [
+     5.9553,
+     11.1953,
+     0.9086
+    ],
+    "custom": {
+     "dictionary": "DICT_4X4_50",
+     "frame": "OpenCV marker frame = quad frame; parent = tray body",
+     "id": 3,
+     "size_m": 0.04
+    },
+    "has_physics": []
+   },
+   "on_table": {
+    "bottom_minus_table_top_mm": -0.0,
+    "inside_table_xy": true,
+    "margin_to_table_edges_m": 0.1405
+   },
+   "overlaps_other_station_props": []
+  },
+  "cup": {
+   "ref": [
+    "../assets/simready/to_go_cup/D00864_derived/D00864_cup_open.usd"
+   ],
+   "rigid_bodies": [
+    [
+     "/World/Props/mug_1/asset",
+     0.016056543216109276
+    ]
+   ],
+   "world_min": [
+    5.112,
+    11.262,
+    0.9
+   ],
+   "world_max": [
+    5.188,
+    11.338,
+    1.0001
+   ],
+   "extent": [
+    0.0761,
+    0.076,
+    0.1001
+   ],
+   "custom": {
+    "asset": "to_go_cup",
+    "id": "mug_1",
+    "physics": "dynamic",
+    "semantic": "cup"
+   },
+   "on_table": {
+    "bottom_minus_table_top_mm": 0.0,
+    "inside_table_xy": true,
+    "margin_to_table_edges_m": 0.367
+   },
+   "overlaps_other_station_props": []
+  },
+  "station_props_considered": [
+   "coffee_machine"
+  ],
+  "g1_preflight_stage": null,
+  "g1_gate": {
+   "spec": "TraySpec(length_y=0.448, depth_x=0.329, height=0.035, wall=0.014, bottom=0.008, mass=0.6, mu_top=0.45)",
+   "frame_offset_deg": 90.0,
+   "reasons": []
+  }
+ },
+ "xarm_station_preflight": [
+  "ROOT /tmp/xarm_root",
+  "object_model_gaps(new layout) = []",
+  "preflight(sim-fill-unverified, new layout) = xarm station: the launcher's memory database and namespace are not set in this process (CROSSBOT_MEMORY_ENV and CROSSBOT_MEMORY_NS=test:agent_teams:*); owner core launcher",
+  "preflight with launcher memory env present = None",
+  "object_model_gaps(b5f202b layout) ids = ['cup_model', 'tray_model']"
+ ],
+ "render": "software z-buffer render of the USD geometry (numpy), not Isaac; machine and arms not drawn (their assets were not in the render environment)"
+}
