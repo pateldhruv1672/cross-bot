@@ -314,10 +314,12 @@ class TrayCarry:
         return q, {"pos_err": float(np.linalg.norm(T_target[:3, 3] - T[:3, 3])),
                    "rot_err": float(np.linalg.norm(rot_log(T_target[:3, :3] @ T[:3, :3].T)))}
 
-    def arm_targets(self, T_torso_tray: np.ndarray, q_prev: dict) -> tuple:
+    def arm_targets(self, T_torso_tray: np.ndarray, q_prev: dict, offsets: Optional[dict] = None) -> tuple:
         out, info = {}, {}
         for s, sy in (("left", 1.0), ("right", -1.0)):
             T = T_torso_tray @ self.T_tray_wrist[s]
+            if offsets is not None:
+                T = T.copy(); T[:3, 3] += T_torso_tray[:3, :3] @ np.asarray(offsets[s], float)   # tray-frame offset
             if self.cfg.preload:
                 T = T.copy()
                 T[:3, 3] -= T_torso_tray[:3, :3] @ np.array([0.0, sy * self.cfg.preload, 0.0])   # inward along tray y
@@ -872,3 +874,86 @@ def place_stop_target_x(dest_x_m: float, bias_x_m: float) -> float:
     if abs(bias_x_m) > PLACE_BIAS_MAX_M + 1e-12:
         raise ValueError(f"place bias {bias_x_m * 1000:.1f} mm exceeds the {PLACE_BIAS_MAX_M * 1000:.0f} mm bound")
     return float(dest_x_m - bias_x_m)
+
+
+# ---- hand-level PID (default off; Dhruv 2026-11-25) ----
+def imu_roll_pitch(R) -> tuple:
+    R = np.asarray(R, float)
+    return math.atan2(R[2, 1], R[2, 2]), math.asin(max(-1.0, min(1.0, -R[2, 0])))
+
+
+class _PID:
+    # per-axis PID: filtered derivative, conditional-integration anti-windup, output clamp and output rate limit
+    def __init__(self, kp, ki, kd, i_max, out_max, rate_max, n, d_alpha=0.3):
+        self.kp, self.ki, self.kd, self.i_max, self.out_max, self.rate_max, self.a = kp, ki, kd, i_max, out_max, rate_max, d_alpha
+        self.i = np.zeros(n); self.e_prev = None; self.df = np.zeros(n); self.u = np.zeros(n)
+
+    def step(self, e, ff, dt):
+        e = np.asarray(e, float)
+        if self.e_prev is not None:
+            self.df = (1 - self.a) * self.df + self.a * (e - self.e_prev) / dt
+        self.e_prev = e.copy()
+        P, D = self.kp * e, self.kd * self.df
+        u_try = P + self.ki * self.i + D + ff
+        sat = (np.abs(u_try) >= self.out_max) & (np.sign(u_try) == np.sign(e))
+        self.i = np.where(sat, self.i, np.clip(self.i + e * dt, -self.i_max, self.i_max))
+        I = self.ki * self.i
+        u = np.clip(P + I + D + ff, -self.out_max, self.out_max)
+        u = self.u + np.clip(u - self.u, -self.rate_max * dt, self.rate_max * dt)
+        self.u = u
+        return u, P, I, D
+
+
+class HandLevelPID:
+    """Keeps both palms at their lift-off roll/pitch in the gravity frame and holds their relative pose, from the robot's
+    own sensing only: pelvis IMU orientation (inside the 'level' carry target) composed with FK of the MEASURED arm joint
+    angles. Errors: roll/pitch of the hand-implied tray frame vs the level target (rad, tray x/y), and the hand-to-hand
+    vector vs its grasp value in the target tray frame (y spacing, z height difference, m). Outputs: a counter-rotation of
+    the tray target (both wrists rotate, which also produces the differential hand height) and equal-and-opposite wrist
+    offsets. Optional roll feed-forward kff * IMU yaw rate for turns. Cannot observe in-hand slip."""
+
+    def __init__(self, kp: float, ki: float, kd: float, kff: float = 0.0, kp_rel: float = 0.5, ki_rel: float = 1.0,
+                 ang_max: float = 0.10, ang_rate: float = 0.5, rel_max: float = 0.015, rel_rate: float = 0.05):
+        if not all(math.isfinite(v) for v in (kp, ki, kd, kff, kp_rel, ki_rel)) or min(kp, ki, kd, kp_rel, ki_rel) < 0:
+            raise ValueError("HandLevelPID gains must be finite and >= 0 (kff may be signed)")
+        self.kff = kff
+        self.ang = _PID(kp, ki, kd, 0.05, ang_max, ang_rate, 2)
+        self.rel = _PID(kp_rel, ki_rel, 0.0, 0.02, rel_max, rel_rate, 2)
+        self.last = None
+
+    def step(self, T_target, T_meas_wrist: dict, T_tray_wrist: dict, wz_imu: float, R_pelvis, dt: float):
+        Tt = np.asarray(T_target, float)
+        Tm = [np.asarray(T_meas_wrist[k], float) @ np.linalg.inv(T_tray_wrist[k]) for k in ("left", "right")]
+        e_ang = tilt_error_from_fk(Tt, Tm)
+        d_meas = Tt[:3, :3].T @ (np.asarray(T_meas_wrist["left"])[:3, 3] - np.asarray(T_meas_wrist["right"])[:3, 3])
+        d0 = np.asarray(T_tray_wrist["left"])[:3, 3] - np.asarray(T_tray_wrist["right"])[:3, 3]
+        e_rel = (d_meas - d0)[1:3]
+        if not (np.all(np.isfinite(e_ang)) and np.all(np.isfinite(e_rel)) and dt > 0):
+            self.last = {"error": "non-finite"}
+            return Tt, None
+        ff = np.array([self.kff * float(wz_imu), 0.0])
+        ua, Pa, Ia, Da = self.ang.step(e_ang, ff, dt)
+        ur, _, _, _ = self.rel.step(e_rel, np.zeros(2), dt)
+        oy, oz = -ur[0] / 2.0, -ur[1] / 2.0
+        offsets = {"left": np.array([0.0, oy, oz]), "right": np.array([0.0, -oy, -oz])}
+        rr, pp = imu_roll_pitch(R_pelvis)
+        m = lambda v: np.round(1000 * np.asarray(v, float), 2).tolist()
+        self.last = {"imu_rp_mrad": m([rr, pp]), "hand_rp_err_mrad": m(e_ang), "P": m(Pa), "I": m(Ia), "D": m(Da),
+                     "ff": m(ff), "u_mrad": m(ua), "hh_off_mm": m(e_rel), "rel_u_mm": m(ur), "wz": round(float(wz_imu), 3)}
+        return apply_tilt_correction(Tt, ua), offsets
+
+
+def tilt_error_from_fk(T_target, T_meas_list) -> np.ndarray:
+    """Roll/pitch (rad) of the measured tray estimates relative to the target, in the target tray frame."""
+    from .ik import rot_log
+    es = [rot_log(np.asarray(T_target, float)[:3, :3].T @ np.asarray(Tm, float)[:3, :3])[:2] for Tm in T_meas_list]
+    return np.mean(es, axis=0)
+
+
+def apply_tilt_correction(T_target, u_xy) -> np.ndarray:
+    """Rotate the target about its own x/y axes by -u (counter-rotation), position unchanged."""
+    ux, uy = -float(u_xy[0]), -float(u_xy[1])
+    Rx = np.array([[1, 0, 0], [0, math.cos(ux), -math.sin(ux)], [0, math.sin(ux), math.cos(ux)]])
+    Ry = np.array([[math.cos(uy), 0, math.sin(uy)], [0, 1, 0], [-math.sin(uy), 0, math.cos(uy)]])
+    T = np.asarray(T_target, float).copy(); T[:3, :3] = T[:3, :3] @ Rx @ Ry
+    return T

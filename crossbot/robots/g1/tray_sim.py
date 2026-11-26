@@ -90,6 +90,15 @@ p.add_argument("--turn-rate", type=float, default=0.4,
 p.add_argument("--thumb-press-m", type=float, default=0.002,
                help="flat-tray thumb lock: how far the FK thumb-tip target presses into the rim top (m); 0.002 = previous default. "
                     "Deeper = firmer clamp (position target, force via the hand PD).")
+p.add_argument("--hand-level-pid", default="",
+               help="carry: kp,ki,kd[,kff] hand-level PID (pelvis IMU + FK of measured arm joints; holds palm roll/pitch and the "
+                    "hand-to-hand pose; kff = roll feed-forward rad per rad/s of IMU yaw rate). Empty = off. See tray.HandLevelPID")
+p.add_argument("--tray-tilt-source", choices=("fk", "camera", "fused"), default="fk",
+               help="tilt input of the hand-level PID. Only fk is wired; camera/fused (crossbot/perception/tray_tilt.py) "
+                    "are written and unit-tested but not connected to the sim loop")
+p.add_argument("--tray-grip", choices=("default", "firm"), default="default",
+               help="firm: thumb lock pressed 6 mm into the rim, fingers curled 0.12 up into the tray floor (clamp against "
+                    "the thumb), hand PD kp 10 / kd 0.15 with joint max efforts set to the URDF effort limits. Contact only")
 p.add_argument("--release-unload", choices=["planned", "servo", "servo_tilt"], default="planned",
                help="planned = dev24/dev25 unload to the planned pose 5 mm under the floor; servo = tray.UnloadServo: "
                     "lower the hands along the measured tray -z until measured contact <= 0.5 N for 0.2 s, then 3 mm more "
@@ -521,12 +530,15 @@ for _s, _sy in (("left", 1.0), ("right", -1.0)):
             _best = (_q, _inf)
     Q_INIT[_s] = _best[0]
     print("QINIT", _s, round(_best[1]["pos_err"] * 1000, 2), np.round(_best[0], 2).tolist(), flush=True)
-THUMB = TR.TrayCarry.thumb_lock(TRAY, "left", press_m=args.thumb_press_m) if args.tray == "flat" else None
+_press = max(args.thumb_press_m, 0.006) if args.tray_grip == "firm" else args.thumb_press_m
+THUMB = TR.TrayCarry.thumb_lock(TRAY, "left", press_m=_press) if args.tray == "flat" else None
 if args.tray == "flat" and THUMB is None:
     raise SystemExit("no FK thumb lock for this tray")
 swing_cmd = np.array(THUMB["swing"]) if THUMB else np.array(TR.TrayCarry.THUMB_SWING)
 grasp_cmd = (np.array([float(x) for x in args.grasp.split(",")]) if args.grasp
              else np.array(THUMB["lock"]) if THUMB else np.array(TR.TrayCarry.GRASP_CLOSURE))
+if args.tray_grip == "firm" and not args.grasp:
+    grasp_cmd = grasp_cmd.copy(); grasp_cmd[2:] = np.maximum(grasp_cmd[2:], 0.12)
 print("THUMB", args.tray, "swing", swing_cmd.tolist(), "lock", grasp_cmd.tolist(),
       "fk_margin_mm", None if THUMB is None else round(THUMB["margin_m"] * 1000, 1), flush=True)
 for e in ENV:
@@ -568,7 +580,18 @@ for e in ENV:
     art.set_dof_positions(f32(q), IDX0); art.set_dof_velocities(f32(np.zeros_like(q)), IDX0)
     e["targets"] = q.copy(); art.set_dof_position_targets(f32(q), IDX0)
     kp, kd = npy(art.get_dof_stiffnesses()), npy(art.get_dof_dampings())
-    kp[0, e["hand"]] = args.hand_kp; kd[0, e["hand"]] = args.hand_kd
+    if args.tray_grip == "firm":
+        kp[0, e["hand"]] = 10.0; kd[0, e["hand"]] = 0.15
+        _inv = {i: n for n, i in e["dof"].items()}
+        _me = npy(art.get_dof_max_forces())
+        for i in e["hand"]:
+            _j = model.joints.get(_inv[i])
+            if _j is not None and _j.effort > 0:
+                _me[0, i] = _j.effort
+        art.set_dof_max_forces(f32(_me), IDX0)
+        e["hand_max_effort"] = {_inv[i]: round(float(_me[0, i]), 3) for i in e["hand"]}
+    else:
+        kp[0, e["hand"]] = args.hand_kp; kd[0, e["hand"]] = args.hand_kd
     e["kp"], e["kd"] = kp, kd
     arm_ = npy(art.get_dof_armatures()); arm_[0, e["hand"]] = args.hand_armature; art.set_dof_armatures(f32(arm_), IDX0)
     e["ff"] = np.zeros_like(q)
@@ -1349,6 +1372,10 @@ def start_carry(e, t, st, R, tr):
         tc.set_grasp(T_cmd, q_arms, raise_m=raise_m, up=T_wt_[:3, :3].T @ np.array([0.0, 0.0, 1.0]))
         shp = TR.CommandShaper(v_cap=(max(args.speed, 0.05), 0.15, 0.5))
         ctrl.start_carry(tc, shp)
+        if args.tray_tilt_source != "fk":
+            raise SystemExit("--tray-tilt-source camera/fused is not wired into the sim loop yet")
+        if args.hand_level_pid:
+            ctrl.hand_pid = TR.HandLevelPID(*[float(x) for x in args.hand_level_pid.split(",")])
     e["t_carry"] = t
     e["h_ref_carry"] = float(npy(e["art"].get_root_transforms())[0][2]) if hasattr(e["art"], "get_root_transforms") else None
     e["phase"] = "carry"
@@ -1398,6 +1425,12 @@ def log(e, t, tr, R, lt, T_tray, cmd, out):
         rec["wrist_in_tray"] = {s_: np.round((Ti @ link_T(lt, e["L"][f"{s_}_wrist_yaw_link"]))[:3, 3], 4).tolist() for s_ in ("left", "right")}
         _Wt = {s_: Ti @ link_T(lt, e["L"][f"{s_}_wrist_yaw_link"]) for s_ in ("left", "right")}
         rec["wrist_in_tray_yaw_deg"] = {s_: round(math.degrees(math.atan2(_Wt[s_][1, 0], _Wt[s_][0, 0])), 2) for s_ in _Wt}
+        if getattr(e["ctrl"], "hand_pid", None) is not None and e["phase"] == "carry" and e["ctrl"].hand_pid.last:
+            rec["hand_pid"] = e["ctrl"].hand_pid.last
+        if e["phase"] == "carry":
+            _qh = npy(e["art"].get_dof_positions())[0]
+            rec["q_hand"] = [round(float(_qh[i]), 4) for i in e["hand"]]
+            rec["q_hand_tgt"] = [round(float(e["targets"][0, i]), 4) for i in e["hand"]]
         try:
             _q = npy(e["art"].get_dof_positions())[0]
             rec["wrist_err_mrad"] = {s_: [round(1000 * float(_q[e["dof"][n]] - e["targets"][0, e["dof"][n]]), 1)
