@@ -1,0 +1,1408 @@
+{
+ "criteria_limits": {
+  "R0_sep_mm": 18.0,
+  "tray_mm": 2.0,
+  "ik_pos_mm": 2.0,
+  "R1_desc_mm": 73.0,
+  "R1_s": 4.0,
+  "lead_mm": 10.0,
+  "drift_mm": 10.0,
+  "pitch_deg": 3.0,
+  "foot_mm": 5.0,
+  "R2_N": 0.5,
+  "R4_m": 0.3,
+  "rise_z": 0.735,
+  "R5_mm": 20.0,
+  "R5_tilt": 2.0,
+  "cups": 4,
+  "R6": 1.0
+ },
+ "robots": [
+  {
+   "trace_key": "after_s0_k0",
+   "seed": 0,
+   "guard_stops": {},
+   "grasp_check": {
+    "t": 11.3,
+    "ok": true,
+    "reasons": [],
+    "wrist_in_tray_mm": {
+     "left": [
+      -151.9,
+      270.8,
+      -14.5
+     ],
+     "right": [
+      -151.1,
+      -267.9,
+      -16.7
+     ]
+    },
+    "contact_N": {
+     "left": 6.34,
+     "right": 7.35
+    }
+   },
+   "R0": {
+    "pass": true,
+    "separated_mm": 9.8,
+    "first_clear": [
+     25.64,
+     "settle",
+     6.8,
+     0.43
+    ],
+    "tray_move_mm": 0.0,
+    "ik_pos_max_mm": 0.021,
+    "ik_rot_max_deg": 0.0,
+    "jump_max_rad": 0.0063,
+    "capped_ticks": 0,
+    "tilt_clear": {
+     "t": 25.64,
+     "d_mm": 6.8
+    }
+   },
+   "R1": {
+    "time_to_73mm_s": 1.48,
+    "final_descent_mm": 92.8,
+    "lead_max_mm": 10.0,
+    "drift_max_mm": 6.1,
+    "pitch_max_deg": 0.52,
+    "rise_max_mm": 0.0,
+    "foot_lift_mm": 0.0,
+    "foot_slip_mm": 0.01,
+    "foot_error": null,
+    "squat_aborted": null,
+    "pass": true
+   },
+   "R2": {
+    "contact_max_N": 0.11,
+    "missing": 0,
+    "tray_move_max_mm": 0.0,
+    "pass": true
+   },
+   "R3": {
+    "pass": true,
+    "detail": [
+     {
+      "squat_mm": 75.0,
+      "release_clear": [
+       true,
+       "clear"
+      ],
+      "hands_clear": [
+       true,
+       {}
+      ],
+      "t": 28.66
+     }
+    ]
+   },
+   "R4": {
+    "retreat_done": {
+     "t": 33.68,
+     "along_mm": 300.1,
+     "lateral_mm": 8.1
+    },
+    "retreat_stopped": null,
+    "tray_move_release_to_end_mm": 0.0,
+    "pelvis_z_end": 0.7461,
+    "final_phase": "placed_done",
+    "pass": true
+   },
+   "R5": {
+    "dx_mm": -3.5,
+    "dy_mm": -3.2,
+    "tilt_deg": 0.0,
+    "cups": 4,
+    "settle_ready": {
+     "t": 20.84,
+     "after_stop_s": 3.98
+    },
+    "pass": true
+   },
+   "R6": {
+    "spill": 1.042,
+    "pass": false
+   },
+   "fell": false,
+   "release_R0_R4": true,
+   "full_R0_R6": false
+  },
+  {
+   "trace_key": "after_s1_k1",
+   "seed": 1,
+   "guard_stops": {
+    "retreat_blocked": "unload aborted: left IK position error 2.04 mm > 2 mm at unload 9.0 mm"
+   },
+   "grasp_check": {
+    "t": 11.34,
+    "ok": true,
+    "reasons": [],
+    "wrist_in_tray_mm": {
+     "left": [
+      -151.5,
+      269.9,
+      -14.5
+     ],
+     "right": [
+      -151.2,
+      -268.6,
+      -16.8
+     ]
+    },
+    "contact_N": {
+     "left": 7.07,
+     "right": 6.9
+    }
+   },
+   "R0": {
+    "pass": false,
+    "separated_mm": null,
+    "first_clear": [
+     25.52,
+     "settle",
+     6.0,
+     0.48
+    ],
+    "tray_move_mm": 0.0,
+    "ik_pos_max_mm": 1.764,
+    "ik_rot_max_deg": 0.191,
+    "jump_max_rad": 0.02,
+    "capped_ticks": 13,
+    "tilt_clear": {
+     "t": 25.52,
+     "d_mm": 6.0
+    }
+   },
+   "R1": {
+    "pass": false,
+    "why": "not reached"
+   },
+   "R2": {
+    "pass": false,
+    "why": "not reached"
+   },
+   "R3": {
+    "pass": false,
+    "why": "not reached"
+   },
+   "R4": {
+    "pass": false,
+    "why": "not reached"
+   },
+   "R5": {
+    "dx_mm": -7.9,
+    "dy_mm": -8.1,
+    "tilt_deg": 0.0,
+    "cups": 4,
+    "settle_ready": {
+     "t": 20.8,
+     "after_stop_s": 3.96
+    },
+    "pass": true
+   },
+   "R6": {
+    "spill": 1.009,
+    "pass": false
+   },
+   "fell": false,
+   "release_R0_R4": false,
+   "full_R0_R6": false
+  },
+  {
+   "trace_key": "after_s2_k2",
+   "seed": 2,
+   "guard_stops": {},
+   "grasp_check": {
+    "t": 11.3,
+    "ok": true,
+    "reasons": [],
+    "wrist_in_tray_mm": {
+     "left": [
+      -149.5,
+      270.4,
+      -15.0
+     ],
+     "right": [
+      -150.3,
+      -268.1,
+      -16.2
+     ]
+    },
+    "contact_N": {
+     "left": 6.96,
+     "right": 7.27
+    }
+   },
+   "R0": {
+    "pass": true,
+    "separated_mm": 8.8,
+    "first_clear": [
+     25.52,
+     "settle",
+     5.8,
+     0.39
+    ],
+    "tray_move_mm": 0.0,
+    "ik_pos_max_mm": 0.014,
+    "ik_rot_max_deg": 0.0,
+    "jump_max_rad": 0.0048,
+    "capped_ticks": 0,
+    "tilt_clear": {
+     "t": 25.52,
+     "d_mm": 5.8
+    }
+   },
+   "R1": {
+    "time_to_73mm_s": 1.44,
+    "final_descent_mm": 93.8,
+    "lead_max_mm": 10.0,
+    "drift_max_mm": 6.9,
+    "pitch_max_deg": 0.51,
+    "rise_max_mm": 0.0,
+    "foot_lift_mm": 0.0,
+    "foot_slip_mm": 0.01,
+    "foot_error": null,
+    "squat_aborted": null,
+    "pass": true
+   },
+   "R2": {
+    "contact_max_N": 0.01,
+    "missing": 0,
+    "tray_move_max_mm": 0.0,
+    "pass": true
+   },
+   "R3": {
+    "pass": true,
+    "detail": [
+     {
+      "squat_mm": 75.0,
+      "release_clear": [
+       true,
+       "clear"
+      ],
+      "hands_clear": [
+       true,
+       {}
+      ],
+      "t": 28.5
+     }
+    ]
+   },
+   "R4": {
+    "retreat_done": {
+     "t": 34.88,
+     "along_mm": 300.3,
+     "lateral_mm": 5.3
+    },
+    "retreat_stopped": null,
+    "tray_move_release_to_end_mm": 0.0,
+    "pelvis_z_end": 0.7463,
+    "final_phase": "placed_done",
+    "pass": true
+   },
+   "R5": {
+    "dx_mm": 6.5,
+    "dy_mm": 9.1,
+    "tilt_deg": 0.0,
+    "cups": 4,
+    "settle_ready": {
+     "t": 20.82,
+     "after_stop_s": 4.06
+    },
+    "pass": true
+   },
+   "R6": {
+    "spill": 0.998,
+    "pass": true
+   },
+   "fell": false,
+   "release_R0_R4": true,
+   "full_R0_R6": true
+  },
+  {
+   "trace_key": "after_s15_k3",
+   "seed": 15,
+   "guard_stops": {},
+   "grasp_check": {
+    "t": 11.26,
+    "ok": true,
+    "reasons": [],
+    "wrist_in_tray_mm": {
+     "left": [
+      -150.4,
+      270.4,
+      -15.1
+     ],
+     "right": [
+      -150.0,
+      -268.1,
+      -16.1
+     ]
+    },
+    "contact_N": {
+     "left": 6.56,
+     "right": 7.37
+    }
+   },
+   "R0": {
+    "pass": true,
+    "separated_mm": 9.0,
+    "first_clear": [
+     25.88,
+     "settle",
+     6.0,
+     0.42
+    ],
+    "tray_move_mm": 0.0,
+    "ik_pos_max_mm": 0.015,
+    "ik_rot_max_deg": 0.0,
+    "jump_max_rad": 0.0049,
+    "capped_ticks": 0,
+    "tilt_clear": {
+     "t": 25.88,
+     "d_mm": 6.0
+    }
+   },
+   "R1": {
+    "time_to_73mm_s": 1.44,
+    "final_descent_mm": 93.0,
+    "lead_max_mm": 10.0,
+    "drift_max_mm": 5.7,
+    "pitch_max_deg": 0.63,
+    "rise_max_mm": 0.0,
+    "foot_lift_mm": 0.0,
+    "foot_slip_mm": 0.02,
+    "foot_error": null,
+    "squat_aborted": null,
+    "pass": true
+   },
+   "R2": {
+    "contact_max_N": 0.07,
+    "missing": 0,
+    "tray_move_max_mm": 0.0,
+    "pass": true
+   },
+   "R3": {
+    "pass": true,
+    "detail": [
+     {
+      "squat_mm": 75.0,
+      "release_clear": [
+       true,
+       "clear"
+      ],
+      "hands_clear": [
+       true,
+       {}
+      ],
+      "t": 28.84
+     }
+    ]
+   },
+   "R4": {
+    "retreat_done": {
+     "t": 33.9,
+     "along_mm": 300.0,
+     "lateral_mm": 25.4
+    },
+    "retreat_stopped": null,
+    "tray_move_release_to_end_mm": 0.0,
+    "pelvis_z_end": 0.7462,
+    "final_phase": "placed_done",
+    "pass": true
+   },
+   "R5": {
+    "dx_mm": 0.6,
+    "dy_mm": 1.7,
+    "tilt_deg": 0.0,
+    "cups": 4,
+    "settle_ready": {
+     "t": 21.16,
+     "after_stop_s": 4.16
+    },
+    "pass": true
+   },
+   "R6": {
+    "spill": 0.993,
+    "pass": true
+   },
+   "fell": false,
+   "release_R0_R4": true,
+   "full_R0_R6": true
+  },
+  {
+   "trace_key": "after_s16_k4",
+   "seed": 16,
+   "guard_stops": {},
+   "grasp_check": {
+    "t": 11.24,
+    "ok": true,
+    "reasons": [],
+    "wrist_in_tray_mm": {
+     "left": [
+      -151.0,
+      270.2,
+      -15.0
+     ],
+     "right": [
+      -150.2,
+      -268.3,
+      -16.3
+     ]
+    },
+    "contact_N": {
+     "left": 6.43,
+     "right": 7.29
+    }
+   },
+   "R0": {
+    "pass": true,
+    "separated_mm": 9.0,
+    "first_clear": [
+     26.18,
+     "settle",
+     6.0,
+     0.41
+    ],
+    "tray_move_mm": 0.0,
+    "ik_pos_max_mm": 0.016,
+    "ik_rot_max_deg": 0.0,
+    "jump_max_rad": 0.0056,
+    "capped_ticks": 0,
+    "tilt_clear": {
+     "t": 26.18,
+     "d_mm": 6.0
+    }
+   },
+   "R1": {
+    "time_to_73mm_s": 1.42,
+    "final_descent_mm": 93.3,
+    "lead_max_mm": 10.0,
+    "drift_max_mm": 6.9,
+    "pitch_max_deg": 0.56,
+    "rise_max_mm": 0.0,
+    "foot_lift_mm": 0.0,
+    "foot_slip_mm": 0.03,
+    "foot_error": null,
+    "squat_aborted": null,
+    "pass": true
+   },
+   "R2": {
+    "contact_max_N": 0.0,
+    "missing": 0,
+    "tray_move_max_mm": 0.0,
+    "pass": true
+   },
+   "R3": {
+    "pass": true,
+    "detail": [
+     {
+      "squat_mm": 75.0,
+      "release_clear": [
+       true,
+       "clear"
+      ],
+      "hands_clear": [
+       true,
+       {}
+      ],
+      "t": 29.14
+     }
+    ]
+   },
+   "R4": {
+    "retreat_done": {
+     "t": 34.84,
+     "along_mm": 300.7,
+     "lateral_mm": 9.1
+    },
+    "retreat_stopped": null,
+    "tray_move_release_to_end_mm": 0.0,
+    "pelvis_z_end": 0.7459,
+    "final_phase": "placed_done",
+    "pass": true
+   },
+   "R5": {
+    "dx_mm": 4.6,
+    "dy_mm": -8.4,
+    "tilt_deg": 0.0,
+    "cups": 4,
+    "settle_ready": {
+     "t": 21.44,
+     "after_stop_s": 4.18
+    },
+    "pass": true
+   },
+   "R6": {
+    "spill": 0.983,
+    "pass": true
+   },
+   "fell": false,
+   "release_R0_R4": true,
+   "full_R0_R6": true
+  },
+  {
+   "trace_key": "after_s17_k5",
+   "seed": 17,
+   "guard_stops": {},
+   "grasp_check": {
+    "t": 11.34,
+    "ok": true,
+    "reasons": [],
+    "wrist_in_tray_mm": {
+     "left": [
+      -151.2,
+      271.1,
+      -14.6
+     ],
+     "right": [
+      -151.0,
+      -267.7,
+      -16.4
+     ]
+    },
+    "contact_N": {
+     "left": 6.2,
+     "right": 7.55
+    }
+   },
+   "R0": {
+    "pass": true,
+    "separated_mm": 10.2,
+    "first_clear": [
+     25.6,
+     "settle",
+     6.4,
+     0.5
+    ],
+    "tray_move_mm": 0.0,
+    "ik_pos_max_mm": 0.018,
+    "ik_rot_max_deg": 0.0,
+    "jump_max_rad": 0.0057,
+    "capped_ticks": 0,
+    "tilt_clear": {
+     "t": 25.6,
+     "d_mm": 6.4
+    }
+   },
+   "R1": {
+    "time_to_73mm_s": 1.44,
+    "final_descent_mm": 93.4,
+    "lead_max_mm": 10.0,
+    "drift_max_mm": 6.1,
+    "pitch_max_deg": 0.53,
+    "rise_max_mm": 0.0,
+    "foot_lift_mm": 0.0,
+    "foot_slip_mm": 0.01,
+    "foot_error": null,
+    "squat_aborted": null,
+    "pass": true
+   },
+   "R2": {
+    "contact_max_N": 0.21,
+    "missing": 0,
+    "tray_move_max_mm": 0.0,
+    "pass": true
+   },
+   "R3": {
+    "pass": true,
+    "detail": [
+     {
+      "squat_mm": 75.0,
+      "release_clear": [
+       true,
+       "clear"
+      ],
+      "hands_clear": [
+       true,
+       {}
+      ],
+      "t": 28.82
+     }
+    ]
+   },
+   "R4": {
+    "retreat_done": {
+     "t": 34.24,
+     "along_mm": 300.4,
+     "lateral_mm": 4.8
+    },
+    "retreat_stopped": null,
+    "tray_move_release_to_end_mm": 0.0,
+    "pelvis_z_end": 0.746,
+    "final_phase": "placed_done",
+    "pass": true
+   },
+   "R5": {
+    "dx_mm": -3.1,
+    "dy_mm": 3.6,
+    "tilt_deg": 0.0,
+    "cups": 4,
+    "settle_ready": {
+     "t": 20.84,
+     "after_stop_s": 3.94
+    },
+    "pass": true
+   },
+   "R6": {
+    "spill": 1.066,
+    "pass": false
+   },
+   "fell": false,
+   "release_R0_R4": true,
+   "full_R0_R6": false
+  },
+  {
+   "trace_key": "after_s18_k6",
+   "seed": 18,
+   "guard_stops": {
+    "retreat_blocked": "after squat: hands are still under/inside the tray footprint"
+   },
+   "grasp_check": {
+    "t": 11.34,
+    "ok": true,
+    "reasons": [],
+    "wrist_in_tray_mm": {
+     "left": [
+      -151.2,
+      271.0,
+      -14.5
+     ],
+     "right": [
+      -151.2,
+      -267.7,
+      -16.5
+     ]
+    },
+    "contact_N": {
+     "left": 6.29,
+     "right": 7.83
+    }
+   },
+   "R0": {
+    "pass": false,
+    "separated_mm": 10.4,
+    "first_clear": [
+     25.6,
+     "settle",
+     7.0,
+     0.39
+    ],
+    "tray_move_mm": 0.0,
+    "ik_pos_max_mm": 0.027,
+    "ik_rot_max_deg": 0.0,
+    "jump_max_rad": 0.0077,
+    "capped_ticks": 0,
+    "tilt_clear": {
+     "t": 25.6,
+     "d_mm": 7.0
+    }
+   },
+   "R1": {
+    "pass": false,
+    "why": "not reached"
+   },
+   "R2": {
+    "pass": false,
+    "why": "not reached"
+   },
+   "R3": {
+    "pass": false,
+    "why": "not reached"
+   },
+   "R4": {
+    "pass": false,
+    "why": "not reached"
+   },
+   "R5": {
+    "dx_mm": -5.0,
+    "dy_mm": 4.0,
+    "tilt_deg": 0.0,
+    "cups": 4,
+    "settle_ready": {
+     "t": 20.76,
+     "after_stop_s": 3.86
+    },
+    "pass": true
+   },
+   "R6": {
+    "spill": 1.057,
+    "pass": false
+   },
+   "fell": false,
+   "release_R0_R4": false,
+   "full_R0_R6": false
+  },
+  {
+   "trace_key": "after_s19_k7",
+   "seed": 19,
+   "guard_stops": {},
+   "grasp_check": {
+    "t": 11.24,
+    "ok": true,
+    "reasons": [],
+    "wrist_in_tray_mm": {
+     "left": [
+      -150.9,
+      270.1,
+      -15.0
+     ],
+     "right": [
+      -150.9,
+      -268.4,
+      -16.4
+     ]
+    },
+    "contact_N": {
+     "left": 6.88,
+     "right": 7.28
+    }
+   },
+   "R0": {
+    "pass": true,
+    "separated_mm": 8.6,
+    "first_clear": [
+     25.66,
+     "settle",
+     5.6,
+     0.44
+    ],
+    "tray_move_mm": 0.0,
+    "ik_pos_max_mm": 0.019,
+    "ik_rot_max_deg": 0.0,
+    "jump_max_rad": 0.0059,
+    "capped_ticks": 0,
+    "tilt_clear": {
+     "t": 25.66,
+     "d_mm": 5.6
+    }
+   },
+   "R1": {
+    "time_to_73mm_s": 1.42,
+    "final_descent_mm": 93.3,
+    "lead_max_mm": 10.0,
+    "drift_max_mm": 4.7,
+    "pitch_max_deg": 0.6,
+    "rise_max_mm": 0.0,
+    "foot_lift_mm": 0.01,
+    "foot_slip_mm": 0.03,
+    "foot_error": null,
+    "squat_aborted": null,
+    "pass": true
+   },
+   "R2": {
+    "contact_max_N": 0.0,
+    "missing": 0,
+    "tray_move_max_mm": 0.0,
+    "pass": true
+   },
+   "R3": {
+    "pass": true,
+    "detail": [
+     {
+      "squat_mm": 75.0,
+      "release_clear": [
+       true,
+       "clear"
+      ],
+      "hands_clear": [
+       true,
+       {}
+      ],
+      "t": 28.62
+     }
+    ]
+   },
+   "R4": {
+    "retreat_done": {
+     "t": 35.14,
+     "along_mm": 300.1,
+     "lateral_mm": 25.3
+    },
+    "retreat_stopped": null,
+    "tray_move_release_to_end_mm": 0.0,
+    "pelvis_z_end": 0.7462,
+    "final_phase": "placed_done",
+    "pass": true
+   },
+   "R5": {
+    "dx_mm": 6.7,
+    "dy_mm": 7.7,
+    "tilt_deg": 0.0,
+    "cups": 4,
+    "settle_ready": {
+     "t": 20.98,
+     "after_stop_s": 4.2
+    },
+    "pass": true
+   },
+   "R6": {
+    "spill": 0.957,
+    "pass": true
+   },
+   "fell": false,
+   "release_R0_R4": true,
+   "full_R0_R6": true
+  },
+  {
+   "trace_key": "after_s20_k8",
+   "seed": 20,
+   "guard_stops": {},
+   "grasp_check": {
+    "t": 11.3,
+    "ok": true,
+    "reasons": [],
+    "wrist_in_tray_mm": {
+     "left": [
+      -150.6,
+      270.2,
+      -12.9
+     ],
+     "right": [
+      -152.9,
+      -268.0,
+      -17.6
+     ]
+    },
+    "contact_N": {
+     "left": 7.99,
+     "right": 6.73
+    }
+   },
+   "R0": {
+    "pass": true,
+    "separated_mm": 8.2,
+    "first_clear": [
+     24.38,
+     "settle",
+     4.4,
+     0.47
+    ],
+    "tray_move_mm": 0.01,
+    "ik_pos_max_mm": 0.026,
+    "ik_rot_max_deg": 0.001,
+    "jump_max_rad": 0.0073,
+    "capped_ticks": 0,
+    "tilt_clear": {
+     "t": 24.38,
+     "d_mm": 4.4
+    }
+   },
+   "R1": {
+    "time_to_73mm_s": 1.42,
+    "final_descent_mm": 93.4,
+    "lead_max_mm": 10.0,
+    "drift_max_mm": 6.5,
+    "pitch_max_deg": 0.51,
+    "rise_max_mm": 0.0,
+    "foot_lift_mm": 0.01,
+    "foot_slip_mm": 0.04,
+    "foot_error": null,
+    "squat_aborted": null,
+    "pass": true
+   },
+   "R2": {
+    "contact_max_N": 0.0,
+    "missing": 0,
+    "tray_move_max_mm": 0.0,
+    "pass": true
+   },
+   "R3": {
+    "pass": true,
+    "detail": [
+     {
+      "squat_mm": 75.0,
+      "release_clear": [
+       true,
+       "clear"
+      ],
+      "hands_clear": [
+       true,
+       {}
+      ],
+      "t": 27.46
+     }
+    ]
+   },
+   "R4": {
+    "retreat_done": {
+     "t": 33.6,
+     "along_mm": 300.3,
+     "lateral_mm": 63.6
+    },
+    "retreat_stopped": null,
+    "tray_move_release_to_end_mm": 0.0,
+    "pelvis_z_end": 0.7464,
+    "final_phase": "placed_done",
+    "pass": true
+   },
+   "R5": {
+    "dx_mm": 25.3,
+    "dy_mm": -10.7,
+    "tilt_deg": 0.0,
+    "cups": 4,
+    "settle_ready": {
+     "t": 19.82,
+     "after_stop_s": 2.66
+    },
+    "pass": false
+   },
+   "R6": {
+    "spill": 0.976,
+    "pass": true
+   },
+   "fell": false,
+   "release_R0_R4": true,
+   "full_R0_R6": false
+  },
+  {
+   "trace_key": "after_s21_k9",
+   "seed": 21,
+   "guard_stops": {},
+   "grasp_check": {
+    "t": 11.26,
+    "ok": true,
+    "reasons": [],
+    "wrist_in_tray_mm": {
+     "left": [
+      -150.9,
+      270.0,
+      -15.1
+     ],
+     "right": [
+      -150.3,
+      -268.5,
+      -16.2
+     ]
+    },
+    "contact_N": {
+     "left": 6.78,
+     "right": 7.34
+    }
+   },
+   "R0": {
+    "pass": true,
+    "separated_mm": 9.4,
+    "first_clear": [
+     26.02,
+     "settle",
+     6.4,
+     0.38
+    ],
+    "tray_move_mm": 0.0,
+    "ik_pos_max_mm": 0.021,
+    "ik_rot_max_deg": 0.0,
+    "jump_max_rad": 0.006,
+    "capped_ticks": 0,
+    "tilt_clear": {
+     "t": 26.02,
+     "d_mm": 6.4
+    }
+   },
+   "R1": {
+    "time_to_73mm_s": 1.42,
+    "final_descent_mm": 94.4,
+    "lead_max_mm": 10.0,
+    "drift_max_mm": 6.2,
+    "pitch_max_deg": 0.45,
+    "rise_max_mm": 0.0,
+    "foot_lift_mm": 0.0,
+    "foot_slip_mm": 0.02,
+    "foot_error": null,
+    "squat_aborted": null,
+    "pass": true
+   },
+   "R2": {
+    "contact_max_N": 0.05,
+    "missing": 0,
+    "tray_move_max_mm": 0.0,
+    "pass": true
+   },
+   "R3": {
+    "pass": true,
+    "detail": [
+     {
+      "squat_mm": 75.0,
+      "release_clear": [
+       true,
+       "clear"
+      ],
+      "hands_clear": [
+       true,
+       {}
+      ],
+      "t": 28.98
+     }
+    ]
+   },
+   "R4": {
+    "retreat_done": {
+     "t": 34.46,
+     "along_mm": 300.6,
+     "lateral_mm": 6.4
+    },
+    "retreat_stopped": null,
+    "tray_move_release_to_end_mm": 0.0,
+    "pelvis_z_end": 0.746,
+    "final_phase": "placed_done",
+    "pass": true
+   },
+   "R5": {
+    "dx_mm": -3.8,
+    "dy_mm": -1.0,
+    "tilt_deg": 0.0,
+    "cups": 4,
+    "settle_ready": {
+     "t": 21.24,
+     "after_stop_s": 3.88
+    },
+    "pass": true
+   },
+   "R6": {
+    "spill": 1.02,
+    "pass": false
+   },
+   "fell": false,
+   "release_R0_R4": true,
+   "full_R0_R6": false
+  },
+  {
+   "trace_key": "after_s22_k10",
+   "seed": 22,
+   "guard_stops": {},
+   "grasp_check": {
+    "t": 11.26,
+    "ok": true,
+    "reasons": [],
+    "wrist_in_tray_mm": {
+     "left": [
+      -150.5,
+      270.4,
+      -15.2
+     ],
+     "right": [
+      -150.2,
+      -268.2,
+      -16.1
+     ]
+    },
+    "contact_N": {
+     "left": 6.5,
+     "right": 7.64
+    }
+   },
+   "R0": {
+    "pass": true,
+    "separated_mm": 9.2,
+    "first_clear": [
+     25.86,
+     "settle",
+     6.2,
+     0.48
+    ],
+    "tray_move_mm": 0.01,
+    "ik_pos_max_mm": 0.012,
+    "ik_rot_max_deg": 0.0,
+    "jump_max_rad": 0.0048,
+    "capped_ticks": 0,
+    "tilt_clear": {
+     "t": 25.86,
+     "d_mm": 6.2
+    }
+   },
+   "R1": {
+    "time_to_73mm_s": 1.44,
+    "final_descent_mm": 93.3,
+    "lead_max_mm": 10.0,
+    "drift_max_mm": 6.1,
+    "pitch_max_deg": 0.53,
+    "rise_max_mm": 0.0,
+    "foot_lift_mm": 0.0,
+    "foot_slip_mm": 0.03,
+    "foot_error": null,
+    "squat_aborted": null,
+    "pass": true
+   },
+   "R2": {
+    "contact_max_N": 0.0,
+    "missing": 0,
+    "tray_move_max_mm": 0.0,
+    "pass": true
+   },
+   "R3": {
+    "pass": true,
+    "detail": [
+     {
+      "squat_mm": 75.0,
+      "release_clear": [
+       true,
+       "clear"
+      ],
+      "hands_clear": [
+       true,
+       {}
+      ],
+      "t": 28.82
+     }
+    ]
+   },
+   "R4": {
+    "retreat_done": {
+     "t": 35.5,
+     "along_mm": 301.2,
+     "lateral_mm": 21.7
+    },
+    "retreat_stopped": null,
+    "tray_move_release_to_end_mm": 0.0,
+    "pelvis_z_end": 0.7465,
+    "final_phase": "placed_done",
+    "pass": true
+   },
+   "R5": {
+    "dx_mm": 8.5,
+    "dy_mm": 3.6,
+    "tilt_deg": 0.0,
+    "cups": 4,
+    "settle_ready": {
+     "t": 21.1,
+     "after_stop_s": 4.06
+    },
+    "pass": true
+   },
+   "R6": {
+    "spill": 1.013,
+    "pass": false
+   },
+   "fell": false,
+   "release_R0_R4": true,
+   "full_R0_R6": false
+  },
+  {
+   "trace_key": "after_s23_k11",
+   "seed": 23,
+   "guard_stops": {},
+   "grasp_check": {
+    "t": 11.24,
+    "ok": true,
+    "reasons": [],
+    "wrist_in_tray_mm": {
+     "left": [
+      -150.6,
+      270.1,
+      -15.0
+     ],
+     "right": [
+      -150.8,
+      -268.3,
+      -16.3
+     ]
+    },
+    "contact_N": {
+     "left": 6.66,
+     "right": 7.19
+    }
+   },
+   "R0": {
+    "pass": true,
+    "separated_mm": 9.4,
+    "first_clear": [
+     25.68,
+     "settle",
+     6.4,
+     0.35
+    ],
+    "tray_move_mm": 0.0,
+    "ik_pos_max_mm": 0.015,
+    "ik_rot_max_deg": 0.0,
+    "jump_max_rad": 0.0063,
+    "capped_ticks": 0,
+    "tilt_clear": {
+     "t": 25.68,
+     "d_mm": 6.4
+    }
+   },
+   "R1": {
+    "time_to_73mm_s": 1.44,
+    "final_descent_mm": 93.4,
+    "lead_max_mm": 10.0,
+    "drift_max_mm": 6.8,
+    "pitch_max_deg": 0.63,
+    "rise_max_mm": 0.0,
+    "foot_lift_mm": 0.0,
+    "foot_slip_mm": 0.26,
+    "foot_error": null,
+    "squat_aborted": null,
+    "pass": true
+   },
+   "R2": {
+    "contact_max_N": 0.0,
+    "missing": 0,
+    "tray_move_max_mm": 0.0,
+    "pass": true
+   },
+   "R3": {
+    "pass": true,
+    "detail": [
+     {
+      "squat_mm": 75.0,
+      "release_clear": [
+       true,
+       "clear"
+      ],
+      "hands_clear": [
+       true,
+       {}
+      ],
+      "t": 28.66
+     }
+    ]
+   },
+   "R4": {
+    "retreat_done": {
+     "t": 35.52,
+     "along_mm": 300.4,
+     "lateral_mm": 14.4
+    },
+    "retreat_stopped": null,
+    "tray_move_release_to_end_mm": 0.0,
+    "pelvis_z_end": 0.7467,
+    "final_phase": "placed_done",
+    "pass": true
+   },
+   "R5": {
+    "dx_mm": 13.3,
+    "dy_mm": -7.8,
+    "tilt_deg": 0.0,
+    "cups": 4,
+    "settle_ready": {
+     "t": 20.9,
+     "after_stop_s": 4.08
+    },
+    "pass": true
+   },
+   "R6": {
+    "spill": 1.001,
+    "pass": false
+   },
+   "fell": false,
+   "release_R0_R4": true,
+   "full_R0_R6": false
+  },
+  {
+   "trace_key": "after_s24_k12",
+   "seed": 24,
+   "guard_stops": {},
+   "grasp_check": {
+    "t": 11.24,
+    "ok": true,
+    "reasons": [],
+    "wrist_in_tray_mm": {
+     "left": [
+      -151.6,
+      270.4,
+      -15.1
+     ],
+     "right": [
+      -150.7,
+      -268.2,
+      -16.2
+     ]
+    },
+    "contact_N": {
+     "left": 6.45,
+     "right": 7.57
+    }
+   },
+   "R0": {
+    "pass": true,
+    "separated_mm": 8.8,
+    "first_clear": [
+     25.56,
+     "settle",
+     5.6,
+     0.48
+    ],
+    "tray_move_mm": 0.0,
+    "ik_pos_max_mm": 0.012,
+    "ik_rot_max_deg": 0.0,
+    "jump_max_rad": 0.0054,
+    "capped_ticks": 0,
+    "tilt_clear": {
+     "t": 25.56,
+     "d_mm": 5.6
+    }
+   },
+   "R1": {
+    "time_to_73mm_s": 1.4,
+    "final_descent_mm": 94.1,
+    "lead_max_mm": 10.0,
+    "drift_max_mm": 6.1,
+    "pitch_max_deg": 0.5,
+    "rise_max_mm": 0.0,
+    "foot_lift_mm": 0.0,
+    "foot_slip_mm": 0.05,
+    "foot_error": null,
+    "squat_aborted": null,
+    "pass": true
+   },
+   "R2": {
+    "contact_max_N": 0.0,
+    "missing": 0,
+    "tray_move_max_mm": 0.0,
+    "pass": true
+   },
+   "R3": {
+    "pass": true,
+    "detail": [
+     {
+      "squat_mm": 75.0,
+      "release_clear": [
+       true,
+       "clear"
+      ],
+      "hands_clear": [
+       true,
+       {}
+      ],
+      "t": 28.6
+     }
+    ]
+   },
+   "R4": {
+    "retreat_done": {
+     "t": 36.76,
+     "along_mm": 300.2,
+     "lateral_mm": 34.9
+    },
+    "retreat_stopped": null,
+    "tray_move_release_to_end_mm": 0.0,
+    "pelvis_z_end": 0.7462,
+    "final_phase": "placed_done",
+    "pass": true
+   },
+   "R5": {
+    "dx_mm": 33.1,
+    "dy_mm": 13.9,
+    "tilt_deg": 0.0,
+    "cups": 4,
+    "settle_ready": {
+     "t": 20.88,
+     "after_stop_s": 4.06
+    },
+    "pass": false
+   },
+   "R6": {
+    "spill": 0.992,
+    "pass": true
+   },
+   "fell": false,
+   "release_R0_R4": true,
+   "full_R0_R6": false
+  }
+ ],
+ "episode_foot_check": null,
+ "release_pass": "11/13",
+ "full_pass": "4/13"
+}

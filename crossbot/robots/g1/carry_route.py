@@ -104,8 +104,9 @@ def plan(start_xy, goal_xy, m=None):
 class PurePursuit:
     """(vx, wz) along a polyline: turn in place above `turn_in_place_deg`, slow down for heading error and at the goal."""
 
-    def __init__(self, path, v_max=0.3, lookahead=0.45, k_yaw=1.2, wz_max=0.5, turn_in_place_deg=35.0, goal_tol=0.10):
+    def __init__(self, path, v_max=0.3, lookahead=0.45, k_yaw=1.2, wz_max=0.5, turn_in_place_deg=35.0, goal_tol=0.10, v_min=0.0):
         self.path = np.asarray(path, float)
+        self.v_min = v_min      # walking-speed floor: the lower-body policy does not step below ~0.08 m/s
         self.v_max, self.L, self.k, self.wz_max = v_max, lookahead, k_yaw, wz_max
         self.turn_deg, self.goal_tol = turn_in_place_deg, goal_tol
         self.seg = 0
@@ -143,6 +144,8 @@ class PurePursuit:
             return 0.0, wz
         dist = np.linalg.norm(goal - xy)
         vx = self.v_max * max(0.0, math.cos(err)) ** 2 * min(1.0, dist / 0.6)
+        if vx > 0.0 and self.v_min > 0.0:
+            vx = max(vx, min(self.v_min, self.v_max))
         return float(vx), wz
 
 

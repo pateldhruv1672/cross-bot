@@ -1,0 +1,147 @@
+{
+ "scenario": "turn",
+ "speed": 0.15,
+ "lower": "gr00t",
+ "preload_m": 0.01,
+ "payload_kg": 2.18,
+ "cups": [
+  {
+   "name": "mug",
+   "mass": 0.61,
+   "spill_angle_deg": 18.0
+  },
+  {
+   "name": "mug",
+   "mass": 0.61,
+   "spill_angle_deg": 18.0
+  },
+  {
+   "name": "espresso_cup",
+   "mass": 0.18,
+   "spill_angle_deg": 23.2
+  },
+  {
+   "name": "espresso_cup",
+   "mass": 0.18,
+   "spill_angle_deg": 23.2
+  }
+ ],
+ "mat": false,
+ "push_n": null,
+ "push_method": "force",
+ "tray": "flat",
+ "tray_spec": {
+  "length_y": 0.448,
+  "depth_x": 0.329,
+  "height": 0.035,
+  "wall": 0.014,
+  "bottom": 0.008,
+  "mass": 0.6,
+  "mu_top": 0.45
+ },
+ "thumb_swing": [
+  0.0,
+  0.525,
+  0.05,
+  0.05,
+  0.05,
+  0.05
+ ],
+ "thumb_lock": [
+  0.6375,
+  0.525,
+  0.05,
+  0.05,
+  0.05,
+  0.05
+ ],
+ "target_source": {
+  "approach": "privileged_sim_state",
+  "grasp": "privileged",
+  "carry": "privileged_sim_state",
+  "torso_orientation": "sim_link_state (IMU stand-in)",
+  "view_to_grasp_odometry": null,
+  "place_destination": null,
+  "place_lowering": null,
+  "eval_gate": null
+ },
+ "view_x": 0.0,
+ "cups_visual": "mesh",
+ "cup_asset_content_sha256": {
+  "mug_red": "b82371ce5c879c0b28ca95579606c43397c89d8508f6ff0ecd37970a3ae9ad38",
+  "mug_white": "ac0e2f75ab8dad0ad705229032dbda92fcbeea1550858ce83c6cd1f362dbf425"
+ },
+ "payload": {
+  "split": "support",
+  "com_source": "layout",
+  "com_m": [
+   0.0,
+   0.0394,
+   0.0347
+  ],
+  "note": "layout CoM uses the authored cup layout/specs (privileged)"
+ },
+ "place_d": null,
+ "eval_gate": null,
+ "grasp_offsets": null,
+ "perceive": "off",
+ "error": null,
+ "sim_s": 53.5,
+ "wall_s": 51.2,
+ "headless": false,
+ "results": [
+  {
+   "variant": "after",
+   "seed": 0,
+   "fell_at_s": null,
+   "arrived_s": 37.02,
+   "phase_reached": "end",
+   "grasp_source": "privileged",
+   "offset": null,
+   "pre_lift_disp": {
+    "xy_mm": 0.0,
+    "z_mm": -0.0,
+    "yaw_deg": -0.0
+   },
+   "abort": null,
+   "payload_model": {
+    "split": "support",
+    "com_source": "layout"
+   },
+   "lift_trim": {
+    "measured_clearance_mm": 7.6,
+    "target_mm": 35.0,
+    "raise_mm": 27.4,
+    "source": "privileged sim tray height"
+   },
+   "contact_view": {
+    "ok": true,
+    "hand_bodies": [
+     19,
+     19
+    ],
+    "error": null
+   },
+   "trace_key": "after_s0_k0",
+   "carry_s": 40.06,
+   "distance_m": 3.26,
+   "tray_tilt_max_deg": 180.0,
+   "tray_tilt_p95_deg": 180.0,
+   "tray_tilt_median_deg": 5.33,
+   "tray_acc_h_max": 9.046,
+   "tray_acc_h_p95": 3.46,
+   "cup_slide_max_mm": 727.9,
+   "hand_slip_max_mm": 1820.2,
+   "spill_ratio_max": 9.96,
+   "cups_upright": 0,
+   "cups_on_tray": 0,
+   "pelvis_z_min": 0.731,
+   "pelvis_z_mean": 0.738,
+   "tray_z_end": 0.0,
+   "tray_held": false,
+   "success": false,
+   "failure": "tray_lost,cup_tipped,cup_off_tray,spill_risk"
+  }
+ ],
+ "success_after": "0/1"
+}

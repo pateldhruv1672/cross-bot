@@ -261,6 +261,7 @@ class G1WholeBodyController:
             self.q_target[self.upper_idx[i]] = float(v)
 
     def stop_carry(self) -> None:
+        self.hand_pid = None
         self.carry, self.shaper = None, None
 
     def reset(self, state: Optional[RobotState] = None):
@@ -282,8 +283,14 @@ class G1WholeBodyController:
         R = quat_xyzw_to_matrix(state.root_quat_xyzw)
         p = np.zeros(3) if state.root_pos is None else np.asarray(state.root_pos, float)
         T = self.carry.tray_target(p, R, np.asarray(state.root_ang_vel_b, float), {n: q[n] for n in WAIST_JOINTS}, self.dt)
+        pid = getattr(self, "hand_pid", None)
+        offs = None
         prev = {s: self.upper_goal[self.arm_slices[s]] for s in ("left", "right")}
-        qa, info = self.carry.arm_targets(T, prev)
+        if pid is not None:
+            qb = np.asarray(state.joint_pos, float)[self.upper_idx]
+            Tw = {k: self.carry.ik[k].fk(qb[self.arm_slices[k]]) for k in ("left", "right")}
+            T, offs = pid.step(T, Tw, self.carry.T_tray_wrist, float(np.asarray(state.root_ang_vel_b, float)[2]), R, self.dt)
+        qa, info = self.carry.arm_targets(T, prev, offs)
         for s in ("left", "right"):
             self.upper_goal[self.arm_slices[s]] = qa[s]
         self.carry_T = T
