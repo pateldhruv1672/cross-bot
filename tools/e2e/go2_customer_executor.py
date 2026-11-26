@@ -1114,7 +1114,8 @@ class PersonMemory:
         return out
 
 
-from crossbot.agents.go2_customer_memory import Registry, build_customer_memory_agent, qwen_json  # noqa: E402
+import types  # noqa: E402
+from crossbot.agents.team.go2.customer_memory import Registry, build_customer_memory_agent, qwen_json  # noqa: E402
 REG = Registry(args.customer_registry or os.path.join(EXEC, "customer_registry.json"))
 MEMP = types.SimpleNamespace(tracks=REG.customers)      # read-only view used by planning (remembered people as obstacles)
 CM_AGENT = build_customer_memory_agent(
