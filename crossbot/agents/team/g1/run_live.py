@@ -18,6 +18,28 @@ REPO = Path(__file__).resolve().parents[4]
 LIVE_SKILLS = "navigate_to,pick,carry,place"
 
 
+def planning_metrics(journal):
+    """Planner calls and vetoes before each executed action (the first gap = before the first useful action)."""
+    gaps, cur, t_start = [], {"planner_calls": 0, "vetoes": 0}, None
+    for x in journal:
+        k, ag, note = x.get("kind"), x.get("agent"), str(x.get("note") or "")
+        t_start = t_start or x.get("t")
+        if k in ("plan", "refresh_decision", "claim_decision"):
+            cur["planner_calls"] += 1
+        elif k == "route" and ag == "g1_safety" and note.startswith("veto"):
+            cur["vetoes"] += 1
+        elif k == "route" and ag in ("g1_skills", "g1_navigation") and (note.startswith("ok") or note.startswith("arrived") or note.startswith("NOT arrived") or note.startswith("failed")):
+            gaps.append({**cur, "then": note[:120], "t": x.get("t")})
+            cur = {"planner_calls": 0, "vetoes": 0}
+    if cur["planner_calls"] or cur["vetoes"]:
+        gaps.append({**cur, "then": "(no further executed action)"})
+    return {"before_first_action": gaps[0] if gaps else cur, "gaps": gaps,
+            "max_vetoes_in_a_gap": max([g["vetoes"] for g in gaps] or [0]),
+            "keep_alives": sum(1 for x in journal if x.get("kind") == "keep_alive"),
+            "budget_exhausted": [x.get("reason") for x in journal if x.get("kind") == "planning_budget_exhausted"],
+            "remedies": sum(1 for x in journal if x.get("kind") == "remedy")}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True); ap.add_argument("--live-dir", required=True); ap.add_argument("--ready", required=True)
@@ -134,12 +156,13 @@ def main(argv=None):
                   "actions": [{k: r.get(k) for k in ("seq", "skill", "params", "success", "failure_reason", "sim_t0", "sim_t1", "wall_s", "bridge_wait_s")} for r in live],
                   "fallbacks": {"used": list(used.values()), "labels": labels,
                                 "loop_guard_events": sum(1 for x in j if x.get("kind") == "loop_guard")},
+                  "planning_metrics": planning_metrics(j),
                   "agents_visited": sorted({x.get("agent") for x in j if x.get("kind") == "route" and x.get("agent")}),
                   "route": [{k: x.get(k) for k in ("t", "agent", "note")} for x in j if x.get("kind") == "route"],
                   "planner_calls": sum(int(x.get("planner_calls") or 0) for x in j if x.get("kind") == "team_run") + sum(1 for x in j if x.get("kind") == "claim_decision"),
                   "driver_marks": marks, "timeline": timeline}
         (out / "report.json").write_text(json.dumps(report, indent=1, default=str))
-        print(json.dumps({k: report[k] for k in ("delivered", "wall_s", "actions", "fallbacks", "agents_visited", "planner_calls")}, indent=1, default=str))
+        print(json.dumps({k: report[k] for k in ("delivered", "wall_s", "actions", "fallbacks", "planning_metrics", "agents_visited", "planner_calls")}, indent=1, default=str))
         srv.close()
         try:
             store.wipe_namespace(ns)

@@ -14,6 +14,7 @@ G1 additions:
 from __future__ import annotations
 
 import json
+import re
 import time
 from typing import Any, Dict
 
@@ -66,7 +67,37 @@ class G1Planner(PlannerAgent):
                     ". Do not repeat them; choose a different step from the memory and the reasons above.")
             self.ctx.journal("loop_guard", task=(state.get("task") or {}).get("task_id"), reason=note[:600])
             state = {**state, "feedback": ((state.get("feedback") or "") + " " + note).strip()}
+        rem = self.remedies(state)
+        if rem:
+            state = {**state, "feedback": ((state.get("feedback") or "") + " " + rem).strip()}
         return super().plan_step(state)
+
+    def remedies(self, state) -> str:
+        """Turn the safety rules that vetoed the last step(s) into the action that resolves them, so the next planner call
+        chooses the remedy instead of retrying a vetoed action. The remedies restate what each rule allows (world rules),
+        not a task recipe; the kind to ask for comes from the env pack (on_stale)."""
+        hist = state.get("history") or []
+        tail = []
+        for h in reversed(hist):
+            if h.get("executed"):
+                break
+            tail.append(str(h.get("why") or ""))
+        ids = sorted({m for w in tail for m in re.findall(r"\bS(?:5|6|8|9|10|11|12)\b", w)}, key=lambda s: int(s[1:]))
+        if not ids:
+            return ""
+        k = self.kind(state)
+        ask = getattr(k, "on_stale", None) or "a handover kind whose goal re-observes that fact"
+        R = {"S5": "S5: navigate_to the object/target named in the veto itself before pick/place.",
+             "S6": f"S6: the fact that chose the destination is stale. Do not move or place; refresh it: offer_handover kind {ask} "
+                   f"(the robot that perceives it answers) and wait for the fresh fact, or observe it yourself only with a skill your body runs.",
+             "S8": "S8: only place is allowed now.",
+             "S9": "S9: you are already there; do the next manipulation (place / pick) directly, do not walk again.",
+             "S10": f"S10: your body cannot run that skill; for a fresh observation offer_handover kind {ask}.",
+             "S11": "S11: you hold the tray; the only way to move is carry(object, dest=<table>).",
+             "S12": "S12: walks must end at a map approach pose; use the object or table the veto names."}
+        text = "REMEDIES for the vetoes since your last executed step (" + str(len(tail)) + " vetoed): " + " ".join(R[i] for i in ids)
+        self.ctx.journal("remedy", task=(state.get("task") or {}).get("task_id"), rules=ids, vetoed=len(tail))
+        return text
 
     # ---------------- claim ----------------
     def decide_claim(self, state):
@@ -78,7 +109,15 @@ class G1Planner(PlannerAgent):
     def node(self, state):
         t = state.get("task") or {}
         if t.get("token") and state.get("phase") in ("accepted", "running", "refreshing"):
-            self._keep_alive(state, t)
+            if self._keep_alive(state, t) == "exhausted":
+                hist = state.get("history") or []
+                vetoed = sum(1 for h in hist if not h.get("executed"))
+                why = (f"planning budget exhausted: {self._progress(state, t):.0f} s without an executed step "
+                       f"(limit {self.PLAN_BUDGET_S:.0f} s; {int(state.get('planner_calls') or 0)} planner calls, {vetoed} vetoed steps so far)")
+                self.ctx.journal("planning_budget_exhausted", task=t["task_id"], reason=why)
+                rel = self.ho.release(t, t["token"], why)
+                return Command(goto=END, update={"phase": "released", "outcome": {"status": "released", "reason": why}, "handovers": [rel],
+                                                 "route": [self.visit("released: " + why)]})
         if state.get("phase") == "refreshing":
             return self.refresh(state)
         if state.get("phase") in ("accepted", "running") and t.get("token"):
@@ -92,22 +131,51 @@ class G1Planner(PlannerAgent):
         return super().node(state)
 
     KEEPALIVE_S = 60.0
+    PLAN_BUDGET_S = 150.0      # longest the team may plan without executing a step (unless a handover answer is awaited in time)
+
+    def _progress(self, state, t):
+        """Seconds since the team last made progress: accept, or the last step that actually executed (vetoed steps do not count)."""
+        prog = getattr(self, "_prog", None)
+        if prog is None:
+            prog = self._prog = {}
+        n = sum(1 for h in state.get("history") or [] if h.get("executed"))
+        p = prog.setdefault(t["task_id"], {"n": n, "t": float(t.get("claimed_at") or time.time())})
+        if n > p["n"]:
+            p.update(n=n, t=time.time())
+        return time.time() - p["t"]
+
+    def _awaiting_answer(self, state, t) -> bool:
+        """A handover request for a stale fact is open and still within the refresh budget."""
+        sc = (state.get("scratch") or {}).get("refresh") or {}
+        if sc.get("mode") != "running" or not sc.get("request"):
+            return False
+        k = self.kind(state)
+        return time.time() < float(sc.get("since") or 0) + float(k.lease_s) - self.limits.lease_margin_s
 
     def _keep_alive(self, state, t):
-        """Renew the claim lease while the team plans or waits (body calls renew it themselves): without this a 180 s
-        lease ran out while the planner was still deciding (live run f10_lab_1125b)."""
+        """Renew the claim lease ONLY while the team is making progress: within PLAN_BUDGET_S of accept or of the last executed
+        step, or while a handover answer is awaited within its deadline (body calls renew it themselves in skills.py).
+        Returns "exhausted" when the planning budget ran out: the caller releases the task, so a stuck planner cannot hold
+        a claim forever (f10_lab_1125b planned 142 s on vetoed steps)."""
+        if state.get("phase") == "refreshing" and ((state.get("scratch") or {}).get("refresh") or {}).get("mode") != "running":
+            return None                                   # before accept the lease cannot be renewed
+        idle = self._progress(state, t)
+        if idle > self.PLAN_BUDGET_S and not self._awaiting_answer(state, t):
+            return "exhausted"
         hb = getattr(self, "_hb", None)
         if hb is None:
             hb = self._hb = {}
         last = hb.get(t["task_id"], float(t.get("claimed_at") or time.time()))
-        if time.time() - last < self.KEEPALIVE_S or state.get("phase") == "refreshing" and ((state.get("scratch") or {}).get("refresh") or {}).get("mode") != "running":
-            return
+        if time.time() - last < self.KEEPALIVE_S:
+            return None
         hb[t["task_id"]] = time.time()
         try:
-            self.ho.progress(t, t["token"], {"note": "planner keep-alive", "phase": state.get("phase")}, f"ka{int(time.time())}")
-            self.ctx.journal("keep_alive", task=t["task_id"], phase=state.get("phase"))
+            self.ho.progress(t, t["token"], {"note": "planner keep-alive", "phase": state.get("phase"), "idle_s": round(idle, 1)},
+                             f"ka{int(time.time())}")
+            self.ctx.journal("keep_alive", task=t["task_id"], phase=state.get("phase"), idle_s=round(idle, 1))
         except Exception as e:
             self.ctx.journal("keep_alive_error", task=t["task_id"], reason=f"{type(e).__name__}: {str(e)[:200]}")
+        return None
 
     def _bounded_check(self, t):
         """Freshness of the task's freshness-bounded preconditions only (the others legitimately change once work starts)."""
