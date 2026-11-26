@@ -41,6 +41,10 @@ class PlannerAgent(Agent):
         fb = m.get("fallback")
         if fb:
             self.ctx.fallback(fb["id"], f"{fb['where']} <- {where}", fb["why"], task=task_id)
+        if (m.get("repetition") or {}).get("flag"):
+            self.ctx.journal("planner_repetition", task=task_id, where=where, seed=m.get("seed"), **{k: m["repetition"].get(k) for k in ("max_repeats", "repeated_share", "top")})
+        self.ctx.journal("planner_call", task=task_id, where=where, **{k: m.get(k) for k in ("seed", "finish_reason", "prompt_tokens", "completion_tokens",
+                                                                                         "reasoning_tokens", "latency_s")})
         if m.get("finish_reason") == "length":
             self.ctx.journal("CONTEXT_FULL", task=task_id, where=where, prompt_tokens=m.get("prompt_tokens"),
                              completion_tokens=m.get("completion_tokens"), latency_s=m.get("latency_s"))
@@ -86,7 +90,20 @@ class PlannerAgent(Agent):
                  f"{self.ho.kinds_text(exclude=[t['kind']])}\n"
                  f"Offer a handover only when work outside your own goal must follow for someone (other robots will claim it); "
                  f"do it after your own goal holds, then return an empty plan.")
-        return base + extra
+        return base + "\n\n" + self.candidates_text(state) + extra
+
+    def candidates_text(self, state) -> str:
+        """Code-grounded candidate next steps with predicted effects from the declared rules (core.predict). Team prompts that
+        override prompt() include this too, so every robot's planner chooses among grounded, predicted options."""
+        from . import predict
+        from ....tasks import handover as H
+        t, k = state["task"], self.kind(state)
+        goal = [H.subst(a, t["env"]) for a in (getattr(k, "success", None) or [])]
+        try:
+            return predict.text(self.ctx.robot, self.ctx.caps, self.ctx.catalog, self.ctx.mem(), getattr(self.ctx.pack, "rules", []), goal)
+        except Exception as ex:                       # never silently: the planner sees it and the run lists it
+            self.ctx.fallback("PREDICT-ERROR", "PlannerAgent.candidates_text", f"{type(ex).__name__}: {str(ex)[:200]}", task=t.get("task_id"))
+            return f"CANDIDATE NEXT STEPS: not available ({type(ex).__name__}); plan from the skills, rules and memory above."
 
     def decide_claim(self, state) -> (bool, str):
         if not self.decide_claims or self.ctx.planner is None:
@@ -326,8 +343,9 @@ class PlannerAgent(Agent):
         meta = self.planner_meta("plan_step", state["task"]["task_id"])
         pdir = self.ctx.state_dir / self.ctx.robot / "planner_calls"
         pdir.mkdir(parents=True, exist_ok=True)
-        head = {k: meta.get(k) for k in ("finish_reason", "prompt_tokens", "completion_tokens", "latency_s", "structured", "thinking",
-                                         "max_tokens", "timeout_s", "reasoning_chars", "content_chars", "fallback")}
+        head = {k: meta.get(k) for k in ("seed", "finish_reason", "prompt_tokens", "completion_tokens", "reasoning_tokens", "latency_s",
+                                         "first_token_s", "structured", "thinking", "sampling", "max_tokens", "timeout_s", "reasoning_chars",
+                                         "content_chars", "repetition", "fallback")}
         (pdir / f"{state['task']['task_id']}_{calls:02d}.txt").write_text(prompt + "\n\n===== META =====\n" + json.dumps(head, default=str)
                                                                          + "\n\n===== REPLY =====\n" + txt, encoding="utf-8")
         if meta.get("finish_reason") == "length":

@@ -128,6 +128,10 @@ class Rule(_M):
     name: str
     if_: List[str] = Field(alias="if")
     then: List[str]
+    # optional: `trigger` = one of the `if` atoms that must become true IN THE SAME STEP for the rule to fire (an event, e.g. a
+    # button press), so conditions made true later do not fire it; `note` = plain-language timing/meaning shown to planners.
+    trigger: Optional[str] = None
+    note: Optional[str] = None
 
 
 class Deployment(_M):
