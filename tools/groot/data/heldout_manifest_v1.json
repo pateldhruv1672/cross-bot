@@ -664,5 +664,13 @@
   "videos/observation.images.right_wrist/chunk-000/file-014.mp4": "5f902684131d588525ba735323aab526280859717af3aaaa23d4636a9a1b1b4c",
   "videos/observation.images.right_wrist/chunk-000/file-016.mp4": "5cbc38b0ab663cf550489a33e1f50c6e0d47ec83d4558863869395d980a79795",
   "videos/observation.images.right_wrist/chunk-000/file-019.mp4": "88e8bdb71ac3990c838efd8a2edd2eb296495d731d1d8a77ec969a6f19ce78a9"
- }
+ },
+ "known_source_defects": [
+  {
+   "run": 179,
+   "episode_index_in_heldout": 6,
+   "camera": "bird_eye",
+   "defect": "all 276 source frames black (mean 0, max 0) in the original recording; excluded from evaluation by the failed video check"
+  }
+ ]
 }

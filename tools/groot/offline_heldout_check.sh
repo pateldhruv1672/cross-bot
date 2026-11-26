@@ -13,8 +13,12 @@ G=$HOME/Dhruv/third_party/Isaac-GR00T
 cd $G && source .venv/bin/activate && source scripts/activate_spark.sh >/dev/null
 export LD_LIBRARY_PATH=$HOME/Dhruv/envs/nvpl/root/usr/lib/aarch64-linux-gnu:$LD_LIBRARY_PATH
 export PYTHONPATH=$HOME/Dhruv/third_party/Isaac-GR00T-708617f
-N=$(python3 -c "import json;print(json.load(open('$DS/meta/info.json'))['total_episodes'])")
-IDS=$(seq -s ' ' 0 $((N-1)))
+# episodes whose videos failed the conversion checks (e.g. run 179: bird-eye camera black in the source recording) are skipped
+IDS=$(python3 -c "
+import json; c=json.load(open('$DS/meta/crossbot_heldout_checks.json')); n=c['summary']['episodes']
+bad={v['episode_index'] for v in c['videos'] if not v.get('ok')}; print(' '.join(str(i) for i in range(n) if i not in bad))")
+N=$(echo $IDS | wc -w); echo "skipped (failed video checks): $(python3 -c "
+import json; c=json.load(open('$DS/meta/crossbot_heldout_checks.json')); print(sorted({(v['episode_index'], v['run'], v['cam']) for v in c['videos'] if not v.get('ok')}))")" > "$OUT/skipped.txt"
 echo "checkpoint=$CK dataset=$DS episodes=$N execution_horizon=$EH started=$(date -Is)" > "$OUT/header.txt"
 python $PYTHONPATH/gr00t/eval/open_loop_eval.py --dataset-path "$DS" --embodiment-tag NEW_EMBODIMENT --model-path "$CK" \
   --traj-ids $IDS --execution-horizon "$EH" --steps 1000 --save-plot-path "$OUT/plots" > "$OUT/open_loop_eval.log" 2>&1
