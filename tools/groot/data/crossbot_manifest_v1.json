@@ -1,0 +1,1598 @@
+{
+ "manifest_version": "xarm_c2s_groot_v1",
+ "created": "2026-11-26T03:51:31-0800",
+ "approval": {
+  "path": "cross-bot/state/parallelRun/xarmCompletion/grootProposal/existingDataPlan",
+  "text": "Dhruv: Okay, start training. Local N1.7 cup-to-spout fine-tune only, using the existing dominant-IK training cohort after per-episode QA; no new collection, release, or changes to source exclusion flags.",
+  "approvedAt": 1795693676352,
+  "scope": "Local GR00T N1.7 cup-to-spout fine-tune only. Training IDs = reviewed passing subset of the 22 dominant-IK train60 candidates. No release, no change to source flags."
+ },
+ "source": {
+  "repo": "dhruv1672/crossbot-coffee-serving-100-skills",
+  "revision": "b5a6b5fb2bd0088850758de112975b4f35d707c5",
+  "skill": "pick up the cup from the table and place it under the coffee outlet",
+  "source_flags_preserved": "label.episode diagnostic=1, excluded_from_training=1 unchanged in the source; this manifest is the only training permission record"
+ },
+ "selection": {
+  "split_train60": {
+   "branch": "crossbot/northstar-harness",
+   "path": "configs/train/pi05_lora60/split_train60.json",
+   "blob": "15529f13a9dc11be5d71b59dadf58935ad1ebeaa"
+  },
+  "heldout_never_trained": {
+   "val_heldout_runs": [
+    164,
+    346,
+    690,
+    773
+   ],
+   "heldout_rest_runs": [
+    2,
+    13,
+    14,
+    38,
+    41,
+    53,
+    66,
+    71,
+    90,
+    92,
+    119,
+    149,
+    179,
+    236,
+    242,
+    278,
+    290,
+    314,
+    349,
+    367,
+    379,
+    401,
+    416,
+    428,
+    429,
+    445,
+    446,
+    490,
+    560,
+    615,
+    618,
+    630,
+    654,
+    661,
+    689,
+    736
+   ],
+   "non_dominant_train_runs": [
+    5,
+    50,
+    51,
+    55,
+    117,
+    157,
+    207,
+    210,
+    228,
+    246,
+    253,
+    257,
+    294,
+    361,
+    397,
+    400,
+    402,
+    427,
+    455,
+    470,
+    492,
+    513,
+    514,
+    539,
+    604,
+    606,
+    613,
+    642,
+    648,
+    653,
+    666,
+    668,
+    700,
+    740,
+    751,
+    753,
+    754,
+    771
+   ]
+  },
+  "dominant_ik_signature": {
+   "sign_j7": 1,
+   "round_j1_over_pi": 0,
+   "round_j5_over_pi": -1,
+   "basis": "end-of-episode joint configuration"
+  }
+ },
+ "pairing": "next_target: row t = observation.state[s] (measured) with action = commanded target A[s+1], s = t+2; video frame t = source frame s. First 2 source frames dropped per episode (stale render: frames 0 and 1 identical on bird_eye and right_wrist in 22/22 and showing the pre-episode scene; joints move <= 0.0208 rad over them). Last source frame dropped (no next target).",
+ "candidates": 22,
+ "approved_training_runs": [
+  1,
+  7,
+  28,
+  47,
+  187,
+  212,
+  233,
+  239,
+  266,
+  279,
+  291,
+  320,
+  418,
+  447,
+  601,
+  643,
+  678,
+  679,
+  724,
+  728,
+  743,
+  788
+ ],
+ "rejected_runs": [],
+ "episodes": [
+  {
+   "episode_index": 0,
+   "run": 1,
+   "source_episode_index": 0,
+   "source_frames": 260,
+   "frames": 257,
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-000.mp4",
+     "from_timestamp": 0.0,
+     "to_timestamp": 17.333333333333332
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-000.mp4",
+     "from_timestamp": 0.0,
+     "to_timestamp": 17.333333333333332
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-000.mp4",
+     "from_timestamp": 0.0,
+     "to_timestamp": 17.333333333333332
+    }
+   },
+   "qa": {
+    "run": 1,
+    "source_episode_index": 0,
+    "episode": "t0__cup_place__make_coffee__0001__a0",
+    "seed": 1641683959,
+    "frames": 260,
+    "xy_err_mm": 14.51,
+    "tilt_deg": 0.0,
+    "end_speed_mps": 0.0,
+    "grip_end": 0.0,
+    "alpha_lead": 0.122,
+    "max_dA": 0.071,
+    "max_dS": 0.071,
+    "source_flags": {
+     "diagnostic": 1,
+     "excluded_from_training": 1
+    },
+    "checks": {
+     "label_success": true,
+     "segment_verifier_success": true,
+     "completion_xy_le_25mm": true,
+     "completion_tilt_lt_15deg": true,
+     "completion_at_rest_lt_4mmps": true,
+     "completion_gripper_open_lt_0p15": true,
+     "skill_id_2_left_arm_only": true,
+     "clock_15hz_contiguous_no_gaps": true,
+     "no_command_jump_gt_0p1rad": true,
+     "no_state_jump_gt_0p2rad": true,
+     "dominant_ik_branch": true,
+     "in_split_train60": true,
+     "not_heldout": true,
+     "length_within_216_399": true
+    },
+    "pass_lowdim": true,
+    "failed": []
+   },
+   "parquet_sha256": "4797ce99d3b154c585e47179d97e4e9caa82c8ada655871e6795ed524baf923f",
+   "lead_drop": 2,
+   "source_rows_used": [
+    2,
+    258
+   ]
+  },
+  {
+   "episode_index": 1,
+   "run": 7,
+   "source_episode_index": 12,
+   "source_frames": 249,
+   "frames": 246,
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-000.mp4",
+     "from_timestamp": 193.39999999999998,
+     "to_timestamp": 209.99999999999997
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-000.mp4",
+     "from_timestamp": 193.39999999999998,
+     "to_timestamp": 209.99999999999997
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-000.mp4",
+     "from_timestamp": 193.39999999999998,
+     "to_timestamp": 209.99999999999997
+    }
+   },
+   "qa": {
+    "run": 7,
+    "source_episode_index": 12,
+    "episode": "t0__cup_place__make_coffee__0007__a0",
+    "seed": 2062797163,
+    "frames": 249,
+    "xy_err_mm": 13.96,
+    "tilt_deg": 0.0,
+    "end_speed_mps": 0.0,
+    "grip_end": 0.0,
+    "alpha_lead": 0.144,
+    "max_dA": 0.071,
+    "max_dS": 0.072,
+    "source_flags": {
+     "diagnostic": 1,
+     "excluded_from_training": 1
+    },
+    "checks": {
+     "label_success": true,
+     "segment_verifier_success": true,
+     "completion_xy_le_25mm": true,
+     "completion_tilt_lt_15deg": true,
+     "completion_at_rest_lt_4mmps": true,
+     "completion_gripper_open_lt_0p15": true,
+     "skill_id_2_left_arm_only": true,
+     "clock_15hz_contiguous_no_gaps": true,
+     "no_command_jump_gt_0p1rad": true,
+     "no_state_jump_gt_0p2rad": true,
+     "dominant_ik_branch": true,
+     "in_split_train60": true,
+     "not_heldout": true,
+     "length_within_216_399": true
+    },
+    "pass_lowdim": true,
+    "failed": []
+   },
+   "parquet_sha256": "a7c17ef15bf71fd1399a6ff14535a89a8aa0d53255e9e536210fb6b90cadb23c",
+   "lead_drop": 2,
+   "source_rows_used": [
+    2,
+    247
+   ]
+  },
+  {
+   "episode_index": 2,
+   "run": 28,
+   "source_episode_index": 24,
+   "source_frames": 221,
+   "frames": 218,
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-000.mp4",
+     "from_timestamp": 394.0666666666666,
+     "to_timestamp": 408.79999999999995
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-000.mp4",
+     "from_timestamp": 394.0666666666666,
+     "to_timestamp": 408.79999999999995
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-000.mp4",
+     "from_timestamp": 394.0666666666666,
+     "to_timestamp": 408.79999999999995
+    }
+   },
+   "qa": {
+    "run": 28,
+    "source_episode_index": 24,
+    "episode": "t0__cup_place__make_coffee__0028__a0",
+    "seed": 1895491474,
+    "frames": 221,
+    "xy_err_mm": 14.49,
+    "tilt_deg": 0.0,
+    "end_speed_mps": 0.0,
+    "grip_end": 0.0,
+    "alpha_lead": 0.114,
+    "max_dA": 0.071,
+    "max_dS": 0.071,
+    "source_flags": {
+     "diagnostic": 1,
+     "excluded_from_training": 1
+    },
+    "checks": {
+     "label_success": true,
+     "segment_verifier_success": true,
+     "completion_xy_le_25mm": true,
+     "completion_tilt_lt_15deg": true,
+     "completion_at_rest_lt_4mmps": true,
+     "completion_gripper_open_lt_0p15": true,
+     "skill_id_2_left_arm_only": true,
+     "clock_15hz_contiguous_no_gaps": true,
+     "no_command_jump_gt_0p1rad": true,
+     "no_state_jump_gt_0p2rad": true,
+     "dominant_ik_branch": true,
+     "in_split_train60": true,
+     "not_heldout": true,
+     "length_within_216_399": true
+    },
+    "pass_lowdim": true,
+    "failed": []
+   },
+   "parquet_sha256": "26955f6c6b42e2af94b88aa0a437194c4f9d3bdd80a7e35044b807c0aaff5371",
+   "lead_drop": 2,
+   "source_rows_used": [
+    2,
+    219
+   ]
+  },
+  {
+   "episode_index": 3,
+   "run": 47,
+   "source_episode_index": 36,
+   "source_frames": 245,
+   "frames": 242,
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-000.mp4",
+     "from_timestamp": 574.6666666666666,
+     "to_timestamp": 591.0
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-000.mp4",
+     "from_timestamp": 574.6666666666666,
+     "to_timestamp": 591.0
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-000.mp4",
+     "from_timestamp": 574.6666666666666,
+     "to_timestamp": 591.0
+    }
+   },
+   "qa": {
+    "run": 47,
+    "source_episode_index": 36,
+    "episode": "t0__cup_place__make_coffee__0047__a0",
+    "seed": 215043088,
+    "frames": 245,
+    "xy_err_mm": 13.37,
+    "tilt_deg": 0.0,
+    "end_speed_mps": 0.0,
+    "grip_end": 0.0002,
+    "alpha_lead": 0.125,
+    "max_dA": 0.071,
+    "max_dS": 0.072,
+    "source_flags": {
+     "diagnostic": 1,
+     "excluded_from_training": 1
+    },
+    "checks": {
+     "label_success": true,
+     "segment_verifier_success": true,
+     "completion_xy_le_25mm": true,
+     "completion_tilt_lt_15deg": true,
+     "completion_at_rest_lt_4mmps": true,
+     "completion_gripper_open_lt_0p15": true,
+     "skill_id_2_left_arm_only": true,
+     "clock_15hz_contiguous_no_gaps": true,
+     "no_command_jump_gt_0p1rad": true,
+     "no_state_jump_gt_0p2rad": true,
+     "dominant_ik_branch": true,
+     "in_split_train60": true,
+     "not_heldout": true,
+     "length_within_216_399": true
+    },
+    "pass_lowdim": true,
+    "failed": []
+   },
+   "parquet_sha256": "9e31734deadac4760a27b4ddd2840f402131557113d2cb5876bd81df46c23933",
+   "lead_drop": 2,
+   "source_rows_used": [
+    2,
+    243
+   ]
+  },
+  {
+   "episode_index": 4,
+   "run": 187,
+   "source_episode_index": 96,
+   "source_frames": 247,
+   "frames": 244,
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-003.mp4",
+     "from_timestamp": 249.13333333333333,
+     "to_timestamp": 265.59999999999997
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-003.mp4",
+     "from_timestamp": 249.13333333333333,
+     "to_timestamp": 265.59999999999997
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-003.mp4",
+     "from_timestamp": 249.13333333333333,
+     "to_timestamp": 265.59999999999997
+    }
+   },
+   "qa": {
+    "run": 187,
+    "source_episode_index": 96,
+    "episode": "t0__cup_place__make_coffee__0187__a0",
+    "seed": 404033286,
+    "frames": 247,
+    "xy_err_mm": 13.17,
+    "tilt_deg": 0.0,
+    "end_speed_mps": 0.0,
+    "grip_end": 0.0,
+    "alpha_lead": 0.097,
+    "max_dA": 0.071,
+    "max_dS": 0.072,
+    "source_flags": {
+     "diagnostic": 1,
+     "excluded_from_training": 1
+    },
+    "checks": {
+     "label_success": true,
+     "segment_verifier_success": true,
+     "completion_xy_le_25mm": true,
+     "completion_tilt_lt_15deg": true,
+     "completion_at_rest_lt_4mmps": true,
+     "completion_gripper_open_lt_0p15": true,
+     "skill_id_2_left_arm_only": true,
+     "clock_15hz_contiguous_no_gaps": true,
+     "no_command_jump_gt_0p1rad": true,
+     "no_state_jump_gt_0p2rad": true,
+     "dominant_ik_branch": true,
+     "in_split_train60": true,
+     "not_heldout": true,
+     "length_within_216_399": true
+    },
+    "pass_lowdim": true,
+    "failed": []
+   },
+   "parquet_sha256": "b3e1be0f7374834696882efc69489d8ae73ea9f824b1fba5a559b009f56e6644",
+   "lead_drop": 2,
+   "source_rows_used": [
+    2,
+    245
+   ]
+  },
+  {
+   "episode_index": 5,
+   "run": 212,
+   "source_episode_index": 108,
+   "source_frames": 233,
+   "frames": 230,
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-004.mp4",
+     "from_timestamp": 127.2,
+     "to_timestamp": 142.73333333333335
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-004.mp4",
+     "from_timestamp": 127.2,
+     "to_timestamp": 142.73333333333335
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-004.mp4",
+     "from_timestamp": 127.2,
+     "to_timestamp": 142.73333333333335
+    }
+   },
+   "qa": {
+    "run": 212,
+    "source_episode_index": 108,
+    "episode": "t0__cup_place__make_coffee__0212__a0",
+    "seed": 779970025,
+    "frames": 233,
+    "xy_err_mm": 15.03,
+    "tilt_deg": 0.0,
+    "end_speed_mps": 0.0,
+    "grip_end": 0.0,
+    "alpha_lead": 0.119,
+    "max_dA": 0.071,
+    "max_dS": 0.072,
+    "source_flags": {
+     "diagnostic": 1,
+     "excluded_from_training": 1
+    },
+    "checks": {
+     "label_success": true,
+     "segment_verifier_success": true,
+     "completion_xy_le_25mm": true,
+     "completion_tilt_lt_15deg": true,
+     "completion_at_rest_lt_4mmps": true,
+     "completion_gripper_open_lt_0p15": true,
+     "skill_id_2_left_arm_only": true,
+     "clock_15hz_contiguous_no_gaps": true,
+     "no_command_jump_gt_0p1rad": true,
+     "no_state_jump_gt_0p2rad": true,
+     "dominant_ik_branch": true,
+     "in_split_train60": true,
+     "not_heldout": true,
+     "length_within_216_399": true
+    },
+    "pass_lowdim": true,
+    "failed": []
+   },
+   "parquet_sha256": "022a3be338ce7080e81454c88e8056c55fd4f59d580ad4da463ff97adce4b21a",
+   "lead_drop": 2,
+   "source_rows_used": [
+    2,
+    231
+   ]
+  },
+  {
+   "episode_index": 6,
+   "run": 233,
+   "source_episode_index": 116,
+   "source_frames": 247,
+   "frames": 244,
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-005.mp4",
+     "from_timestamp": 68.53333333333333,
+     "to_timestamp": 85.0
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-005.mp4",
+     "from_timestamp": 68.53333333333333,
+     "to_timestamp": 85.0
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-005.mp4",
+     "from_timestamp": 68.53333333333333,
+     "to_timestamp": 85.0
+    }
+   },
+   "qa": {
+    "run": 233,
+    "source_episode_index": 116,
+    "episode": "t0__cup_place__make_coffee__0233__a0",
+    "seed": 307388273,
+    "frames": 247,
+    "xy_err_mm": 12.89,
+    "tilt_deg": 0.0,
+    "end_speed_mps": 0.0,
+    "grip_end": 0.0001,
+    "alpha_lead": 0.125,
+    "max_dA": 0.071,
+    "max_dS": 0.072,
+    "source_flags": {
+     "diagnostic": 1,
+     "excluded_from_training": 1
+    },
+    "checks": {
+     "label_success": true,
+     "segment_verifier_success": true,
+     "completion_xy_le_25mm": true,
+     "completion_tilt_lt_15deg": true,
+     "completion_at_rest_lt_4mmps": true,
+     "completion_gripper_open_lt_0p15": true,
+     "skill_id_2_left_arm_only": true,
+     "clock_15hz_contiguous_no_gaps": true,
+     "no_command_jump_gt_0p1rad": true,
+     "no_state_jump_gt_0p2rad": true,
+     "dominant_ik_branch": true,
+     "in_split_train60": true,
+     "not_heldout": true,
+     "length_within_216_399": true
+    },
+    "pass_lowdim": true,
+    "failed": []
+   },
+   "parquet_sha256": "e8ae91b9a402c81e9f2234069c41e79dc0653128616ec9187ddaefab97a72e6b",
+   "lead_drop": 2,
+   "source_rows_used": [
+    2,
+    245
+   ]
+  },
+  {
+   "episode_index": 7,
+   "run": 239,
+   "source_episode_index": 124,
+   "source_frames": 270,
+   "frames": 267,
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-005.mp4",
+     "from_timestamp": 190.4,
+     "to_timestamp": 208.4
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-005.mp4",
+     "from_timestamp": 190.4,
+     "to_timestamp": 208.4
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-005.mp4",
+     "from_timestamp": 190.4,
+     "to_timestamp": 208.4
+    }
+   },
+   "qa": {
+    "run": 239,
+    "source_episode_index": 124,
+    "episode": "t0__cup_place__make_coffee__0239__a0",
+    "seed": 124860755,
+    "frames": 270,
+    "xy_err_mm": 13.64,
+    "tilt_deg": 0.0,
+    "end_speed_mps": 0.0,
+    "grip_end": 0.0,
+    "alpha_lead": 0.083,
+    "max_dA": 0.071,
+    "max_dS": 0.072,
+    "source_flags": {
+     "diagnostic": 1,
+     "excluded_from_training": 1
+    },
+    "checks": {
+     "label_success": true,
+     "segment_verifier_success": true,
+     "completion_xy_le_25mm": true,
+     "completion_tilt_lt_15deg": true,
+     "completion_at_rest_lt_4mmps": true,
+     "completion_gripper_open_lt_0p15": true,
+     "skill_id_2_left_arm_only": true,
+     "clock_15hz_contiguous_no_gaps": true,
+     "no_command_jump_gt_0p1rad": true,
+     "no_state_jump_gt_0p2rad": true,
+     "dominant_ik_branch": true,
+     "in_split_train60": true,
+     "not_heldout": true,
+     "length_within_216_399": true
+    },
+    "pass_lowdim": true,
+    "failed": []
+   },
+   "parquet_sha256": "b089539a3bbda2662a49ed4109beb40a0db9c4bd3543a60bb410fec593a6e841",
+   "lead_drop": 2,
+   "source_rows_used": [
+    2,
+    268
+   ]
+  },
+  {
+   "episode_index": 8,
+   "run": 266,
+   "source_episode_index": 144,
+   "source_frames": 234,
+   "frames": 231,
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-006.mp4",
+     "from_timestamp": 183.73333333333332,
+     "to_timestamp": 199.33333333333331
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-006.mp4",
+     "from_timestamp": 183.73333333333332,
+     "to_timestamp": 199.33333333333331
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-006.mp4",
+     "from_timestamp": 183.73333333333332,
+     "to_timestamp": 199.33333333333331
+    }
+   },
+   "qa": {
+    "run": 266,
+    "source_episode_index": 144,
+    "episode": "t0__cup_place__make_coffee__0266__a0",
+    "seed": 1862850788,
+    "frames": 234,
+    "xy_err_mm": 15.05,
+    "tilt_deg": 0.0,
+    "end_speed_mps": 0.0,
+    "grip_end": 0.0,
+    "alpha_lead": 0.112,
+    "max_dA": 0.071,
+    "max_dS": 0.072,
+    "source_flags": {
+     "diagnostic": 1,
+     "excluded_from_training": 1
+    },
+    "checks": {
+     "label_success": true,
+     "segment_verifier_success": true,
+     "completion_xy_le_25mm": true,
+     "completion_tilt_lt_15deg": true,
+     "completion_at_rest_lt_4mmps": true,
+     "completion_gripper_open_lt_0p15": true,
+     "skill_id_2_left_arm_only": true,
+     "clock_15hz_contiguous_no_gaps": true,
+     "no_command_jump_gt_0p1rad": true,
+     "no_state_jump_gt_0p2rad": true,
+     "dominant_ik_branch": true,
+     "in_split_train60": true,
+     "not_heldout": true,
+     "length_within_216_399": true
+    },
+    "pass_lowdim": true,
+    "failed": []
+   },
+   "parquet_sha256": "1a8cd641270ac73c2c84b28976a6b0a086700e17d7018bd2cdc59bf8e4ea6b96",
+   "lead_drop": 2,
+   "source_rows_used": [
+    2,
+    232
+   ]
+  },
+  {
+   "episode_index": 9,
+   "run": 279,
+   "source_episode_index": 152,
+   "source_frames": 234,
+   "frames": 231,
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-007.mp4",
+     "from_timestamp": 0.0,
+     "to_timestamp": 15.6
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-007.mp4",
+     "from_timestamp": 0.0,
+     "to_timestamp": 15.6
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-007.mp4",
+     "from_timestamp": 0.0,
+     "to_timestamp": 15.6
+    }
+   },
+   "qa": {
+    "run": 279,
+    "source_episode_index": 152,
+    "episode": "t0__cup_place__make_coffee__0279__a0",
+    "seed": 47007151,
+    "frames": 234,
+    "xy_err_mm": 13.38,
+    "tilt_deg": 0.0,
+    "end_speed_mps": 0.0,
+    "grip_end": 0.0002,
+    "alpha_lead": 0.085,
+    "max_dA": 0.071,
+    "max_dS": 0.072,
+    "source_flags": {
+     "diagnostic": 1,
+     "excluded_from_training": 1
+    },
+    "checks": {
+     "label_success": true,
+     "segment_verifier_success": true,
+     "completion_xy_le_25mm": true,
+     "completion_tilt_lt_15deg": true,
+     "completion_at_rest_lt_4mmps": true,
+     "completion_gripper_open_lt_0p15": true,
+     "skill_id_2_left_arm_only": true,
+     "clock_15hz_contiguous_no_gaps": true,
+     "no_command_jump_gt_0p1rad": true,
+     "no_state_jump_gt_0p2rad": true,
+     "dominant_ik_branch": true,
+     "in_split_train60": true,
+     "not_heldout": true,
+     "length_within_216_399": true
+    },
+    "pass_lowdim": true,
+    "failed": []
+   },
+   "parquet_sha256": "ace2cf5e2ed77e422f3e6c646aab652f4dc99c6e97cc47069bc59bb89ee96c21",
+   "lead_drop": 2,
+   "source_rows_used": [
+    2,
+    232
+   ]
+  },
+  {
+   "episode_index": 10,
+   "run": 291,
+   "source_episode_index": 160,
+   "source_frames": 232,
+   "frames": 229,
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-007.mp4",
+     "from_timestamp": 129.79999999999998,
+     "to_timestamp": 145.26666666666665
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-007.mp4",
+     "from_timestamp": 129.79999999999998,
+     "to_timestamp": 145.26666666666665
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-007.mp4",
+     "from_timestamp": 129.79999999999998,
+     "to_timestamp": 145.26666666666665
+    }
+   },
+   "qa": {
+    "run": 291,
+    "source_episode_index": 160,
+    "episode": "t0__cup_place__make_coffee__0291__a0",
+    "seed": 949133670,
+    "frames": 232,
+    "xy_err_mm": 13.87,
+    "tilt_deg": 0.0,
+    "end_speed_mps": 0.0,
+    "grip_end": 0.0,
+    "alpha_lead": 0.109,
+    "max_dA": 0.07,
+    "max_dS": 0.071,
+    "source_flags": {
+     "diagnostic": 1,
+     "excluded_from_training": 1
+    },
+    "checks": {
+     "label_success": true,
+     "segment_verifier_success": true,
+     "completion_xy_le_25mm": true,
+     "completion_tilt_lt_15deg": true,
+     "completion_at_rest_lt_4mmps": true,
+     "completion_gripper_open_lt_0p15": true,
+     "skill_id_2_left_arm_only": true,
+     "clock_15hz_contiguous_no_gaps": true,
+     "no_command_jump_gt_0p1rad": true,
+     "no_state_jump_gt_0p2rad": true,
+     "dominant_ik_branch": true,
+     "in_split_train60": true,
+     "not_heldout": true,
+     "length_within_216_399": true
+    },
+    "pass_lowdim": true,
+    "failed": []
+   },
+   "parquet_sha256": "fde3b7974d05201cd21ac835fd613b2d8d22ce41122112b8d20e4fb946da57f2",
+   "lead_drop": 2,
+   "source_rows_used": [
+    2,
+    230
+   ]
+  },
+  {
+   "episode_index": 11,
+   "run": 320,
+   "source_episode_index": 172,
+   "source_frames": 245,
+   "frames": 242,
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-008.mp4",
+     "from_timestamp": 0.0,
+     "to_timestamp": 16.333333333333332
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-008.mp4",
+     "from_timestamp": 0.0,
+     "to_timestamp": 16.333333333333332
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-008.mp4",
+     "from_timestamp": 0.0,
+     "to_timestamp": 16.333333333333332
+    }
+   },
+   "qa": {
+    "run": 320,
+    "source_episode_index": 172,
+    "episode": "t0__cup_place__make_coffee__0320__a0",
+    "seed": 168093985,
+    "frames": 245,
+    "xy_err_mm": 13.88,
+    "tilt_deg": 0.0,
+    "end_speed_mps": 0.0,
+    "grip_end": 0.0001,
+    "alpha_lead": 0.125,
+    "max_dA": 0.071,
+    "max_dS": 0.072,
+    "source_flags": {
+     "diagnostic": 1,
+     "excluded_from_training": 1
+    },
+    "checks": {
+     "label_success": true,
+     "segment_verifier_success": true,
+     "completion_xy_le_25mm": true,
+     "completion_tilt_lt_15deg": true,
+     "completion_at_rest_lt_4mmps": true,
+     "completion_gripper_open_lt_0p15": true,
+     "skill_id_2_left_arm_only": true,
+     "clock_15hz_contiguous_no_gaps": true,
+     "no_command_jump_gt_0p1rad": true,
+     "no_state_jump_gt_0p2rad": true,
+     "dominant_ik_branch": true,
+     "in_split_train60": true,
+     "not_heldout": true,
+     "length_within_216_399": true
+    },
+    "pass_lowdim": true,
+    "failed": []
+   },
+   "parquet_sha256": "82b848f62df64bc08324d10d8940039eedf8035d05ddc3e230f30526940a7dea",
+   "lead_drop": 2,
+   "source_rows_used": [
+    2,
+    243
+   ]
+  },
+  {
+   "episode_index": 12,
+   "run": 418,
+   "source_episode_index": 216,
+   "source_frames": 233,
+   "frames": 230,
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-010.mp4",
+     "from_timestamp": 125.19999999999999,
+     "to_timestamp": 140.73333333333332
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-010.mp4",
+     "from_timestamp": 125.19999999999999,
+     "to_timestamp": 140.73333333333332
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-010.mp4",
+     "from_timestamp": 125.19999999999999,
+     "to_timestamp": 140.73333333333332
+    }
+   },
+   "qa": {
+    "run": 418,
+    "source_episode_index": 216,
+    "episode": "t0__cup_place__make_coffee__0418__a0",
+    "seed": 1699440549,
+    "frames": 233,
+    "xy_err_mm": 13.61,
+    "tilt_deg": 0.0,
+    "end_speed_mps": 0.0,
+    "grip_end": 0.0002,
+    "alpha_lead": 0.082,
+    "max_dA": 0.071,
+    "max_dS": 0.081,
+    "source_flags": {
+     "diagnostic": 1,
+     "excluded_from_training": 1
+    },
+    "checks": {
+     "label_success": true,
+     "segment_verifier_success": true,
+     "completion_xy_le_25mm": true,
+     "completion_tilt_lt_15deg": true,
+     "completion_at_rest_lt_4mmps": true,
+     "completion_gripper_open_lt_0p15": true,
+     "skill_id_2_left_arm_only": true,
+     "clock_15hz_contiguous_no_gaps": true,
+     "no_command_jump_gt_0p1rad": true,
+     "no_state_jump_gt_0p2rad": true,
+     "dominant_ik_branch": true,
+     "in_split_train60": true,
+     "not_heldout": true,
+     "length_within_216_399": true
+    },
+    "pass_lowdim": true,
+    "failed": []
+   },
+   "parquet_sha256": "eabb30f64d06a39a028cb5b2b9bea395722122ebbfb872b45ddc439ffb171077",
+   "lead_drop": 2,
+   "source_rows_used": [
+    2,
+    231
+   ]
+  },
+  {
+   "episode_index": 13,
+   "run": 447,
+   "source_episode_index": 240,
+   "source_frames": 307,
+   "frames": 304,
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-011.mp4",
+     "from_timestamp": 173.53333333333336,
+     "to_timestamp": 194.00000000000003
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-011.mp4",
+     "from_timestamp": 173.53333333333336,
+     "to_timestamp": 194.00000000000003
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-011.mp4",
+     "from_timestamp": 173.53333333333336,
+     "to_timestamp": 194.00000000000003
+    }
+   },
+   "qa": {
+    "run": 447,
+    "source_episode_index": 240,
+    "episode": "t0__cup_place__make_coffee__0447__a0",
+    "seed": 2089844047,
+    "frames": 307,
+    "xy_err_mm": 14.09,
+    "tilt_deg": 0.0,
+    "end_speed_mps": 0.0,
+    "grip_end": 0.0002,
+    "alpha_lead": 0.071,
+    "max_dA": 0.071,
+    "max_dS": 0.071,
+    "source_flags": {
+     "diagnostic": 1,
+     "excluded_from_training": 1
+    },
+    "checks": {
+     "label_success": true,
+     "segment_verifier_success": true,
+     "completion_xy_le_25mm": true,
+     "completion_tilt_lt_15deg": true,
+     "completion_at_rest_lt_4mmps": true,
+     "completion_gripper_open_lt_0p15": true,
+     "skill_id_2_left_arm_only": true,
+     "clock_15hz_contiguous_no_gaps": true,
+     "no_command_jump_gt_0p1rad": true,
+     "no_state_jump_gt_0p2rad": true,
+     "dominant_ik_branch": true,
+     "in_split_train60": true,
+     "not_heldout": true,
+     "length_within_216_399": true
+    },
+    "pass_lowdim": true,
+    "failed": []
+   },
+   "parquet_sha256": "15a85ac42373e97f3967a17d776b7b741a079e086f13e8c79e2484f5440a382d",
+   "lead_drop": 2,
+   "source_rows_used": [
+    2,
+    305
+   ]
+  },
+  {
+   "episode_index": 14,
+   "run": 601,
+   "source_episode_index": 276,
+   "source_frames": 222,
+   "frames": 219,
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-013.mp4",
+     "from_timestamp": 139.86666666666667,
+     "to_timestamp": 154.66666666666669
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-013.mp4",
+     "from_timestamp": 139.86666666666667,
+     "to_timestamp": 154.66666666666669
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-013.mp4",
+     "from_timestamp": 139.86666666666667,
+     "to_timestamp": 154.66666666666669
+    }
+   },
+   "qa": {
+    "run": 601,
+    "source_episode_index": 276,
+    "episode": "t0__cup_place__make_coffee__0601__a0",
+    "seed": 1660142229,
+    "frames": 222,
+    "xy_err_mm": 15.1,
+    "tilt_deg": 0.0,
+    "end_speed_mps": 0.0,
+    "grip_end": 0.0,
+    "alpha_lead": 0.112,
+    "max_dA": 0.071,
+    "max_dS": 0.071,
+    "source_flags": {
+     "diagnostic": 1,
+     "excluded_from_training": 1
+    },
+    "checks": {
+     "label_success": true,
+     "segment_verifier_success": true,
+     "completion_xy_le_25mm": true,
+     "completion_tilt_lt_15deg": true,
+     "completion_at_rest_lt_4mmps": true,
+     "completion_gripper_open_lt_0p15": true,
+     "skill_id_2_left_arm_only": true,
+     "clock_15hz_contiguous_no_gaps": true,
+     "no_command_jump_gt_0p1rad": true,
+     "no_state_jump_gt_0p2rad": true,
+     "dominant_ik_branch": true,
+     "in_split_train60": true,
+     "not_heldout": true,
+     "length_within_216_399": true
+    },
+    "pass_lowdim": true,
+    "failed": []
+   },
+   "parquet_sha256": "a9b432c50e7ad0baa7746307c61537179af75b8d06d827ca28fc0d90937b481b",
+   "lead_drop": 2,
+   "source_rows_used": [
+    2,
+    220
+   ]
+  },
+  {
+   "episode_index": 15,
+   "run": 643,
+   "source_episode_index": 308,
+   "source_frames": 223,
+   "frames": 220,
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-015.mp4",
+     "from_timestamp": 0.0,
+     "to_timestamp": 14.866666666666667
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-015.mp4",
+     "from_timestamp": 0.0,
+     "to_timestamp": 14.866666666666667
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-015.mp4",
+     "from_timestamp": 0.0,
+     "to_timestamp": 14.866666666666667
+    }
+   },
+   "qa": {
+    "run": 643,
+    "source_episode_index": 308,
+    "episode": "t0__cup_place__make_coffee__0643__a0",
+    "seed": 881564349,
+    "frames": 223,
+    "xy_err_mm": 13.25,
+    "tilt_deg": 0.0,
+    "end_speed_mps": 0.0,
+    "grip_end": 0.0,
+    "alpha_lead": 0.096,
+    "max_dA": 0.071,
+    "max_dS": 0.071,
+    "source_flags": {
+     "diagnostic": 1,
+     "excluded_from_training": 1
+    },
+    "checks": {
+     "label_success": true,
+     "segment_verifier_success": true,
+     "completion_xy_le_25mm": true,
+     "completion_tilt_lt_15deg": true,
+     "completion_at_rest_lt_4mmps": true,
+     "completion_gripper_open_lt_0p15": true,
+     "skill_id_2_left_arm_only": true,
+     "clock_15hz_contiguous_no_gaps": true,
+     "no_command_jump_gt_0p1rad": true,
+     "no_state_jump_gt_0p2rad": true,
+     "dominant_ik_branch": true,
+     "in_split_train60": true,
+     "not_heldout": true,
+     "length_within_216_399": true
+    },
+    "pass_lowdim": true,
+    "failed": []
+   },
+   "parquet_sha256": "75c5fa9ca1db1f5867761076458e0657a5e8919afe374bc95e837c34cc732243",
+   "lead_drop": 2,
+   "source_rows_used": [
+    2,
+    221
+   ]
+  },
+  {
+   "episode_index": 16,
+   "run": 678,
+   "source_episode_index": 336,
+   "source_frames": 240,
+   "frames": 237,
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-016.mp4",
+     "from_timestamp": 130.4,
+     "to_timestamp": 146.4
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-016.mp4",
+     "from_timestamp": 130.4,
+     "to_timestamp": 146.4
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-016.mp4",
+     "from_timestamp": 130.4,
+     "to_timestamp": 146.4
+    }
+   },
+   "qa": {
+    "run": 678,
+    "source_episode_index": 336,
+    "episode": "t0__cup_place__make_coffee__0678__a0",
+    "seed": 32412628,
+    "frames": 240,
+    "xy_err_mm": 15.57,
+    "tilt_deg": 0.0,
+    "end_speed_mps": 0.0,
+    "grip_end": 0.0,
+    "alpha_lead": 0.109,
+    "max_dA": 0.071,
+    "max_dS": 0.072,
+    "source_flags": {
+     "diagnostic": 1,
+     "excluded_from_training": 1
+    },
+    "checks": {
+     "label_success": true,
+     "segment_verifier_success": true,
+     "completion_xy_le_25mm": true,
+     "completion_tilt_lt_15deg": true,
+     "completion_at_rest_lt_4mmps": true,
+     "completion_gripper_open_lt_0p15": true,
+     "skill_id_2_left_arm_only": true,
+     "clock_15hz_contiguous_no_gaps": true,
+     "no_command_jump_gt_0p1rad": true,
+     "no_state_jump_gt_0p2rad": true,
+     "dominant_ik_branch": true,
+     "in_split_train60": true,
+     "not_heldout": true,
+     "length_within_216_399": true
+    },
+    "pass_lowdim": true,
+    "failed": []
+   },
+   "parquet_sha256": "be1fe18fdba7938e3d2e46d12c4aa67baeabeb73cc1e241feab46349ea6a23fe",
+   "lead_drop": 2,
+   "source_rows_used": [
+    2,
+    238
+   ]
+  },
+  {
+   "episode_index": 17,
+   "run": 679,
+   "source_episode_index": 340,
+   "source_frames": 234,
+   "frames": 231,
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-016.mp4",
+     "from_timestamp": 190.0,
+     "to_timestamp": 205.6
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-016.mp4",
+     "from_timestamp": 190.0,
+     "to_timestamp": 205.6
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-016.mp4",
+     "from_timestamp": 190.0,
+     "to_timestamp": 205.6
+    }
+   },
+   "qa": {
+    "run": 679,
+    "source_episode_index": 340,
+    "episode": "t0__cup_place__make_coffee__0679__a0",
+    "seed": 49616520,
+    "frames": 234,
+    "xy_err_mm": 13.0,
+    "tilt_deg": 0.0,
+    "end_speed_mps": 0.0,
+    "grip_end": 0.0002,
+    "alpha_lead": 0.074,
+    "max_dA": 0.071,
+    "max_dS": 0.072,
+    "source_flags": {
+     "diagnostic": 1,
+     "excluded_from_training": 1
+    },
+    "checks": {
+     "label_success": true,
+     "segment_verifier_success": true,
+     "completion_xy_le_25mm": true,
+     "completion_tilt_lt_15deg": true,
+     "completion_at_rest_lt_4mmps": true,
+     "completion_gripper_open_lt_0p15": true,
+     "skill_id_2_left_arm_only": true,
+     "clock_15hz_contiguous_no_gaps": true,
+     "no_command_jump_gt_0p1rad": true,
+     "no_state_jump_gt_0p2rad": true,
+     "dominant_ik_branch": true,
+     "in_split_train60": true,
+     "not_heldout": true,
+     "length_within_216_399": true
+    },
+    "pass_lowdim": true,
+    "failed": []
+   },
+   "parquet_sha256": "0969f57ba85b6438b14e75006276950c5c4843c554384f516be39b829b0dc030",
+   "lead_drop": 2,
+   "source_rows_used": [
+    2,
+    232
+   ]
+  },
+  {
+   "episode_index": 18,
+   "run": 724,
+   "source_episode_index": 356,
+   "source_frames": 253,
+   "frames": 250,
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-017.mp4",
+     "from_timestamp": 120.33333333333334,
+     "to_timestamp": 137.20000000000002
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-017.mp4",
+     "from_timestamp": 120.33333333333334,
+     "to_timestamp": 137.20000000000002
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-017.mp4",
+     "from_timestamp": 120.33333333333334,
+     "to_timestamp": 137.20000000000002
+    }
+   },
+   "qa": {
+    "run": 724,
+    "source_episode_index": 356,
+    "episode": "t0__cup_place__make_coffee__0724__a0",
+    "seed": 254268255,
+    "frames": 253,
+    "xy_err_mm": 13.25,
+    "tilt_deg": 0.0,
+    "end_speed_mps": 0.0,
+    "grip_end": 0.0,
+    "alpha_lead": 0.092,
+    "max_dA": 0.071,
+    "max_dS": 0.074,
+    "source_flags": {
+     "diagnostic": 1,
+     "excluded_from_training": 1
+    },
+    "checks": {
+     "label_success": true,
+     "segment_verifier_success": true,
+     "completion_xy_le_25mm": true,
+     "completion_tilt_lt_15deg": true,
+     "completion_at_rest_lt_4mmps": true,
+     "completion_gripper_open_lt_0p15": true,
+     "skill_id_2_left_arm_only": true,
+     "clock_15hz_contiguous_no_gaps": true,
+     "no_command_jump_gt_0p1rad": true,
+     "no_state_jump_gt_0p2rad": true,
+     "dominant_ik_branch": true,
+     "in_split_train60": true,
+     "not_heldout": true,
+     "length_within_216_399": true
+    },
+    "pass_lowdim": true,
+    "failed": []
+   },
+   "parquet_sha256": "60ba62a3e1733879f1e83e73b33f59982e55db17549af89d348dafaf1474ad49",
+   "lead_drop": 2,
+   "source_rows_used": [
+    2,
+    251
+   ]
+  },
+  {
+   "episode_index": 19,
+   "run": 728,
+   "source_episode_index": 360,
+   "source_frames": 243,
+   "frames": 240,
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-017.mp4",
+     "from_timestamp": 179.33333333333334,
+     "to_timestamp": 195.53333333333333
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-017.mp4",
+     "from_timestamp": 179.33333333333334,
+     "to_timestamp": 195.53333333333333
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-017.mp4",
+     "from_timestamp": 179.33333333333334,
+     "to_timestamp": 195.53333333333333
+    }
+   },
+   "qa": {
+    "run": 728,
+    "source_episode_index": 360,
+    "episode": "t0__cup_place__make_coffee__0728__a0",
+    "seed": 130614340,
+    "frames": 243,
+    "xy_err_mm": 13.32,
+    "tilt_deg": 0.0,
+    "end_speed_mps": 0.0,
+    "grip_end": 0.0002,
+    "alpha_lead": 0.084,
+    "max_dA": 0.071,
+    "max_dS": 0.072,
+    "source_flags": {
+     "diagnostic": 1,
+     "excluded_from_training": 1
+    },
+    "checks": {
+     "label_success": true,
+     "segment_verifier_success": true,
+     "completion_xy_le_25mm": true,
+     "completion_tilt_lt_15deg": true,
+     "completion_at_rest_lt_4mmps": true,
+     "completion_gripper_open_lt_0p15": true,
+     "skill_id_2_left_arm_only": true,
+     "clock_15hz_contiguous_no_gaps": true,
+     "no_command_jump_gt_0p1rad": true,
+     "no_state_jump_gt_0p2rad": true,
+     "dominant_ik_branch": true,
+     "in_split_train60": true,
+     "not_heldout": true,
+     "length_within_216_399": true
+    },
+    "pass_lowdim": true,
+    "failed": []
+   },
+   "parquet_sha256": "ea7d4c7db331ed148d6455eae537fe557a5f3780505d44256e32ea46be0f1fa7",
+   "lead_drop": 2,
+   "source_rows_used": [
+    2,
+    241
+   ]
+  },
+  {
+   "episode_index": 20,
+   "run": 743,
+   "source_episode_index": 372,
+   "source_frames": 246,
+   "frames": 243,
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-018.mp4",
+     "from_timestamp": 133.66666666666669,
+     "to_timestamp": 150.0666666666667
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-018.mp4",
+     "from_timestamp": 133.66666666666669,
+     "to_timestamp": 150.0666666666667
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-018.mp4",
+     "from_timestamp": 133.66666666666669,
+     "to_timestamp": 150.0666666666667
+    }
+   },
+   "qa": {
+    "run": 743,
+    "source_episode_index": 372,
+    "episode": "t0__cup_place__make_coffee__0743__a0",
+    "seed": 147089914,
+    "frames": 246,
+    "xy_err_mm": 14.06,
+    "tilt_deg": 0.0,
+    "end_speed_mps": 0.0,
+    "grip_end": 0.0001,
+    "alpha_lead": 0.115,
+    "max_dA": 0.071,
+    "max_dS": 0.072,
+    "source_flags": {
+     "diagnostic": 1,
+     "excluded_from_training": 1
+    },
+    "checks": {
+     "label_success": true,
+     "segment_verifier_success": true,
+     "completion_xy_le_25mm": true,
+     "completion_tilt_lt_15deg": true,
+     "completion_at_rest_lt_4mmps": true,
+     "completion_gripper_open_lt_0p15": true,
+     "skill_id_2_left_arm_only": true,
+     "clock_15hz_contiguous_no_gaps": true,
+     "no_command_jump_gt_0p1rad": true,
+     "no_state_jump_gt_0p2rad": true,
+     "dominant_ik_branch": true,
+     "in_split_train60": true,
+     "not_heldout": true,
+     "length_within_216_399": true
+    },
+    "pass_lowdim": true,
+    "failed": []
+   },
+   "parquet_sha256": "8fcaf21f6fbb0b5e13b67e291654104ccb4958145ea3558bc9cb5d463650d15f",
+   "lead_drop": 2,
+   "source_rows_used": [
+    2,
+    244
+   ]
+  },
+  {
+   "episode_index": 21,
+   "run": 788,
+   "source_episode_index": 396,
+   "source_frames": 284,
+   "frames": 281,
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-019.mp4",
+     "from_timestamp": 177.06666666666666,
+     "to_timestamp": 196.0
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-019.mp4",
+     "from_timestamp": 177.06666666666666,
+     "to_timestamp": 196.0
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-019.mp4",
+     "from_timestamp": 177.06666666666666,
+     "to_timestamp": 196.0
+    }
+   },
+   "qa": {
+    "run": 788,
+    "source_episode_index": 396,
+    "episode": "t0__cup_place__make_coffee__0788__a0",
+    "seed": 2093004076,
+    "frames": 284,
+    "xy_err_mm": 14.44,
+    "tilt_deg": 0.0,
+    "end_speed_mps": 0.0,
+    "grip_end": 0.0001,
+    "alpha_lead": 0.081,
+    "max_dA": 0.071,
+    "max_dS": 0.072,
+    "source_flags": {
+     "diagnostic": 1,
+     "excluded_from_training": 1
+    },
+    "checks": {
+     "label_success": true,
+     "segment_verifier_success": true,
+     "completion_xy_le_25mm": true,
+     "completion_tilt_lt_15deg": true,
+     "completion_at_rest_lt_4mmps": true,
+     "completion_gripper_open_lt_0p15": true,
+     "skill_id_2_left_arm_only": true,
+     "clock_15hz_contiguous_no_gaps": true,
+     "no_command_jump_gt_0p1rad": true,
+     "no_state_jump_gt_0p2rad": true,
+     "dominant_ik_branch": true,
+     "in_split_train60": true,
+     "not_heldout": true,
+     "length_within_216_399": true
+    },
+    "pass_lowdim": true,
+    "failed": []
+   },
+   "parquet_sha256": "72576b998fde63688389de8c1079477bef8989e3d635ec9dd086f1a23c0a007f",
+   "lead_drop": 2,
+   "source_rows_used": [
+    2,
+    282
+   ]
+  }
+ ],
+ "video_checks": "pending (Spark conversion + alignment verification)",
+ "camera_latency_note": "Image change lags joint speed by 2 frames (bird_eye 22/22) and 1-2 frames (left_wrist). Kept as recorded: policy_client builds observations from the same recorder frames, so training and Isaac deployment share this latency."
+}

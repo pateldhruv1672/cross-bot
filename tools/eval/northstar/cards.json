@@ -635,6 +635,38 @@
      "runs": []
     }
    }
+  },
+  "groot.s1": {
+   "stage": "S1",
+   "kind": "learned",
+   "entry": "tools/eval/groot_server.py GR00T N1.7-3B selective fine-tune run_20261126_0430_s3000/checkpoint-3000 (Spark)",
+   "inputs": [
+    "3 RGB cameras 480x848 (recorder frames, latency as recorded)",
+    "16-D joint/gripper state",
+    "skill instruction"
+   ],
+   "privileged_inputs": false,
+   "applicability": [
+    "checkpoint exists",
+    "cup on the table",
+    "served for skill 1 only"
+   ],
+   "recovery_options": [],
+   "known_failures": [],
+   "prior_evidence": "trained on 22 dominant-IK runs of split_train60 (tools/groot/data/crossbot_manifest_v1.json); no closed-loop result yet",
+   "status": "staged: not yet evaluated",
+   "history": {
+    "dev_in_range": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    },
+    "dev_left_side": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    }
+   }
   }
  },
  "history_note": "Development history only. dev_c4_b1 tables 5 and 7 (S4) were killed by an infrastructure failure and are not counted for S4."
