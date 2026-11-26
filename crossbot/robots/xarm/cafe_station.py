@@ -43,6 +43,7 @@ VALIDATED_TRAY = {"kind": "flat_fixture_tray", "size": [0.40, 0.28], "floor_m": 
                   "why": "place-on-tray height (8 mm floor), tray collision boxes and the ArUco corner tag pose assume the flat fixture tray"}
 PACK_IDS = {"mug_1": "customer_cup", "tray": "serving_tray", "coffee_machine": "espresso_machine", "handover_spot": "handover_coaster",
             "xarm_station": "station_table"}
+STATION_TO_PACK = {v: k for k, v in PACK_IDS.items()}
 
 
 def _layout(path=None):
@@ -342,8 +343,9 @@ class CafeStation:
                      ("CROSSBOT_MEMORY_WRITER", STATION_ROBOT), ("CROSSBOT_COSMOS_URL", self.cosmos_url)):
             os.environ.setdefault(k, v)
         os.environ["CROSSBOT_LIVE_DIR"] = str(Path(self.host.run_dir) / "station_internal")
-        if self.profile == "sim-fill-unverified":       # untested post-brew look-in motion is skipped; the result says fill unknown
-            os.environ["CROSSBOT_POST_BREW_LOOK"] = "0"
+        os.environ["CROSSBOT_RUN_PROFILE"] = self.profile
+        if self.profile == "sim-fill-unverified":       # untested post-brew look-in motion is skipped; the result says fill unknown;
+            os.environ["CROSSBOT_POST_BREW_LOOK"] = "0"  # press emits brewed_with(coffee_machine, mug_1) only from measured press + cup measured in the slot
         argv = sys.argv
         sys.argv = [argv[0], "--port", str(self.planner[1]), "--planner-host", self.planner[0], "--then-tray", "--open-cup", "--no-record",
                     "--out", str(Path(self.host.run_dir) / "station_internal" / "collect_out")]
@@ -416,6 +418,10 @@ class CafeStation:
                 res = dict(seq=cmd.get("seq"), robot=cmd.get("robot"), skill=cmd.get("skill"), params=cmd.get("params"), success=bool(ok),
                            failure_reason=why, t_wall=time.time(), profile=ctl.profile, **kw)
                 res = json.loads(json.dumps(res, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)))
+                for f_ in res.get("facts") or []:      # cafe results always use the cafe's pack ids (one id per physical object)
+                    for k_ in ("s", "o"):
+                        if isinstance(f_.get(k_), str) and f_[k_] in STATION_TO_PACK:
+                            f_[k_] = STATION_TO_PACK[f_[k_]]
                 self.log.append(res); st["result"] = res
         CL.PrimitiveServer = CafeServer
 

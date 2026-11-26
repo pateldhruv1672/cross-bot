@@ -3067,6 +3067,23 @@ def run_station_primitives(ep):
         if button in _MCH.BREW_S:
             facts.append({"s": "espresso_machine", "p": "brew_started", "o": button, "source": "sensed press"})
         mc = MEM.recall("customer_cup")
+        if os.environ.get("CROSSBOT_RUN_PROFILE") == "sim-fill-unverified":
+            # coordination trial profile: the brew is evidenced by the MEASURED press plus the cup MEASURED standing in the
+            # machine slot (memory pose from perception / proprioceptive release estimate), never by simulator state
+            wlast = next((x for x in reversed(MEM.log) if x.get("op") == "write" and x.get("entity") == "customer_cup"), None) or {}
+            if mc is not None and in_slot_now(mc["xyz"], scene_from_memory()):
+                d_slot = float(np.linalg.norm(np.subtract(mc["xyz"][:2], slot_xy()))) * 1e3
+                src_ = ("measured press of %s (fingertip travel %s mm from kinematics, push force %s N from joint efforts) while the cup "
+                        "was measured standing in the machine slot (%s, %.1f mm from the slot spot, std %.1f mm)"
+                        % (button, meas.get("sensed_travel_mm"), PRESS.get("force_along_press_n"), wlast.get("sensor") or "memory observation",
+                           d_slot, 1e3 * float(mc.get("std_m") or 0.0)))
+                facts.append({"s": "espresso_machine", "p": "brewed_with", "o": "customer_cup", "button": button,
+                              "position": [round(float(v), 4) for v in mc["xyz"]], "source": src_})
+                meas["brewed_with"] = {"emitted": True, "cup_slot_distance_mm": round(d_slot, 1), "cup_observation": {k: wlast.get(k) for k in ("sensor", "evidence", "std_m") if k in wlast}}
+            else:
+                meas["brewed_with"] = {"emitted": False, "why": "the cup was not measured standing in the machine slot at the press "
+                                       + ("(cup not in memory)" if mc is None else "(memory cup %s is %.0f mm from the slot spot)" % (
+                                           [round(float(v), 3) for v in mc["xyz"]], float(np.linalg.norm(np.subtract(mc["xyz"][:2], slot_xy()))) * 1e3))}
         if os.environ.get("CROSSBOT_POST_BREW_LOOK", "1") == "0":      # profile sim-fill-unverified (cafe trial): no look-in motion
             meas["fill_after_brew"] = {"fill": None, "interior_visible": False, "measured": False,
                                        "why": "post-brew wrist look skipped by run profile (camera fill verification deferred); fill unknown"}
