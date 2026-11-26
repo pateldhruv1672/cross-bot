@@ -271,31 +271,46 @@ def aruco_png(dictionary, tag_id, out_dir, px_per_module=60):
 
 
 def build_flat_tray(stage, path, a, usd_dir, mass):
-    """Flat serving tray as ONE rigid body at the holder (`path`): floor + four walls as box colliders, origin = centre of
-    the floor underside, local +x = long side. Dimensions from the layout asset (G1 FLAT_TRAY: 0.448 x 0.329 m, 35 mm
-    rim, 14 mm walls, 8 mm floor). An ArUco sticker (no physics) is parented to the body so it moves with the tray."""
-    L, W, H = (float(v) for v in a["dims"]); t, b = float(a["wall"]), float(a["floor"])
-    holder = stage.GetPrimAtPath(path)
-    UsdPhysics.RigidBodyAPI.Apply(holder)
-    UsdPhysics.MassAPI.Apply(holder).CreateMassAttr(float(mass))
-    holder.AddAppliedSchema("PhysxRigidBodyAPI")
-    holder.CreateAttribute("physxRigidBody:enableCCD", Sdf.ValueTypeNames.Bool).Set(True)
-    look = _material(stage, "FlatTrayWood", (0.55, 0.38, 0.22), 0.55)
-    pm = UsdShade.Material.Define(stage, path + "/PhysicsMaterial")
-    pma = UsdPhysics.MaterialAPI.Apply(pm.GetPrim())
-    pma.CreateStaticFrictionAttr(0.45); pma.CreateDynamicFrictionAttr(0.40); pma.CreateRestitutionAttr(0.0)
-    parts = [("floor", (L, W, b), (0.0, 0.0, b / 2)),
-             ("wall_px", (t, W, H), (L / 2 - t / 2, 0.0, H / 2)), ("wall_nx", (t, W, H), (-L / 2 + t / 2, 0.0, H / 2)),
-             ("wall_py", (L, t, H), (0.0, W / 2 - t / 2, H / 2)), ("wall_ny", (L, t, H), (0.0, -W / 2 + t / 2, H / 2))]
-    for n, size, c in parts:
-        cube = UsdGeom.Cube.Define(stage, f"{path}/{n}")
-        cube.CreateSizeAttr(1.0)
-        _xf(cube, c, 0.0, size)
-        UsdPhysics.CollisionAPI.Apply(cube.GetPrim())
-        _bind(cube.GetPrim(), look)
-        UsdShade.MaterialBindingAPI(cube.GetPrim()).Bind(pm, UsdShade.Tokens.weakerThanDescendants, "physics")
-    holder.SetCustomDataByKey("crossbot:model", a.get("desc", ""))
-    holder.SetCustomDataByKey("crossbot:tray_dims", Gf.Vec3d(L, W, H))
+    """The G1 tray, built exactly as the G1 tray experiments build it (crossbot/robots/g1/tray_sim.py lines 377-390 at
+    88a5338, the runs where the G1 picked the tray up and walked: f10_lab_1125, walk40, the two-table slide batch):
+    TraySpec FLAT_TRAY from crossbot/robots/g1/tray.py, one rigid body at the holder (MassAPI = FLAT_TRAY.mass, CCD), five
+    unit cubes scaled to bottom / wall_front / wall_back / wall_left / wall_right with box colliders and the light-tan wood
+    display colour (0.55, 0.36, 0.20), no render material, and the same physics material (static 0.45, dynamic 0.40,
+    restitution 0, friction combine 'average', bound strongerThanDescendants on every part). Tray frame as in tray_sim:
+    origin = centre of the floor underside, local +x = depth (0.329 m), local +y = long side (0.448 m); the layout turns it
+    with front_yaw. Only addition: the ArUco sticker for the xArm (no physics), parented to the body."""
+    from crossbot.robots.g1.tray import FLAT_TRAY as TRAY
+    want = (TRAY.depth_x, TRAY.length_y, TRAY.height)
+    if any(abs(float(x) - y) > 1e-9 for x, y in zip(a["dims"], want)) or abs(float(a["wall"]) - TRAY.wall) > 1e-9 \
+            or abs(float(a["floor"]) - TRAY.bottom) > 1e-9 or abs(float(mass) - TRAY.mass) > 1e-9:
+        raise ValueError(f"layout flat_tray {a['dims']}, wall {a['wall']}, floor {a['floor']}, mass {mass} != G1 FLAT_TRAY {TRAY}")
+    tp = stage.GetPrimAtPath(path)
+    UsdPhysics.RigidBodyAPI.Apply(tp)
+    UsdPhysics.MassAPI.Apply(tp).CreateMassAttr(TRAY.mass)
+    tp.AddAppliedSchema("PhysxRigidBodyAPI")
+    tp.CreateAttribute("physxRigidBody:enableCCD", Sdf.ValueTypeNames.Bool).Set(True)
+    # tray_sim material("/World/Materials/wood", 0.45, 0.40): kept under the tray so the prop stays self-contained
+    m_wood = UsdShade.Material.Define(stage, path + "/Materials/wood")
+    api = UsdPhysics.MaterialAPI.Apply(m_wood.GetPrim())
+    api.CreateStaticFrictionAttr(0.45); api.CreateDynamicFrictionAttr(0.40); api.CreateRestitutionAttr(0.0)
+    m_wood.GetPrim().AddAppliedSchema("PhysxMaterialAPI")
+    m_wood.GetPrim().CreateAttribute("physxMaterial:frictionCombineMode", Sdf.ValueTypeNames.Token).Set("average")
+    wood = (0.55, 0.36, 0.20)
+    Lx, Ly, H, t, b = TRAY.depth_x, TRAY.length_y, TRAY.height, TRAY.wall, TRAY.bottom
+    parts = [("bottom", (Lx, Ly, b), (0, 0, b / 2)),
+             ("wall_front", (t, Ly, H), (Lx / 2 - t / 2, 0, H / 2)), ("wall_back", (t, Ly, H), (-Lx / 2 + t / 2, 0, H / 2)),
+             ("wall_left", (Lx, t, H), (0, Ly / 2 - t / 2, H / 2)), ("wall_right", (Lx, t, H), (0, -Ly / 2 + t / 2, H / 2))]
+    for n, sz, pos in parts:                       # tray_sim box(): unit cube, translate, scale, displayColor, collider
+        c = UsdGeom.Cube.Define(stage, f"{path}/{n}")
+        c.CreateSizeAttr(1.0)
+        c.AddTranslateOp().Set(Gf.Vec3d(*pos))
+        c.AddScaleOp().Set(Gf.Vec3f(*sz))
+        c.CreateDisplayColorAttr([wood])
+        UsdPhysics.CollisionAPI.Apply(c.GetPrim())
+        UsdShade.MaterialBindingAPI.Apply(c.GetPrim()).Bind(m_wood, UsdShade.Tokens.strongerThanDescendants, "physics")
+    tp.SetCustomDataByKey("crossbot:model", a.get("desc", ""))
+    tp.SetCustomDataByKey("crossbot:tray_dims", Gf.Vec3d(Lx, Ly, H))
+    tp.SetCustomDataByKey("crossbot:tray_build", "crossbot/robots/g1/tray_sim.py:377-390 @88a5338 (TraySpec FLAT_TRAY)")
     fid = a.get("fiducial")
     if fid:
         tex = aruco_png(fid["dictionary"], fid["id"], Path(usd_dir) / "textures")
@@ -308,7 +323,7 @@ def build_flat_tray(stage, path, a, usd_dir, mass):
         mesh.CreateDoubleSidedAttr(False)
         st = UsdGeom.PrimvarsAPI(mesh).CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.vertex)
         st.Set([Gf.Vec2f(0, 0), Gf.Vec2f(1, 0), Gf.Vec2f(1, 1), Gf.Vec2f(0, 1)])
-        _xf(mesh, (float(fid["xy"][0]), float(fid["xy"][1]), b + ARUCO_LIFT_M))
+        _xf(mesh, (float(fid["xy"][0]), float(fid["xy"][1]), b + ARUCO_LIFT_M), float(fid.get("yaw", 0.0)))
         mat = UsdShade.Material.Define(stage, tp + "/mat")
         sh = UsdShade.Shader.Define(stage, tp + "/mat/surface"); sh.CreateIdAttr("UsdPreviewSurface")
         sh.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(0.95); sh.CreateInput("metallic", Sdf.ValueTypeNames.Float).Set(0.0)
