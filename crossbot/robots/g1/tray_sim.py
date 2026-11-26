@@ -109,6 +109,9 @@ p.add_argument("--legacy-mug-collider", action="store_true",
                     "visual strip and collides as part of the cup body. Default: stripped (cylinder proxy only, as documented)")
 p.add_argument("--place-bias-x", type=float, default=0.0,
                help="constant place walk-stop offset along the heading (m, |x| <= 0.015; training-seed calibration, 0 = off)")
+p.add_argument("--place-arm-shift-max", type=float, default=0.025,
+               help="max horizontal arm correction at lowering, closing the gap between the measured held-tray FK and the "
+                    "destination (m, arm workspace; dev32-prep residual-x follow-up, default preserves existing 25 mm)")
 p.add_argument("--no-grasp-check", action="store_true", help="diagnosis only: lift without the pre-lift grasp check")
 p.add_argument("--retreat-dist", type=float, default=0.0,
                help="release check: step back until the MEASURED backward base displacement (sim root state, stand-in for "
@@ -983,7 +986,7 @@ def control(e, t):
             # lower onto the destination: the arms close up to 25 mm of the remaining horizontal offset between the held
             # tray (hand FK) and the destination (privileged fixture pose, in the torso frame now), then drop
             T_td_now = np.linalg.inv(T_w_torso) @ e["dest"]["T_world_tray"]
-            T_place, _shift, _rem = TR.place_pose(T_held, T_td_now, drop, zt, max_shift_m=0.025)
+            T_place, _shift, _rem = TR.place_pose(T_held, T_td_now, drop, zt, max_shift_m=args.place_arm_shift_max)
             e["place_shift_mm"] = [round(1000 * float(v), 1) for v in _shift]
             e["place_remaining_mm"] = [round(1000 * float(v), 1) for v in _rem]
             e["held_fk_vs_priv_mm"] = round(1000 * float(np.linalg.norm(T_held[:3, 3] - T_torso_tray_meas[:3, 3])), 1)
@@ -1674,7 +1677,7 @@ def place_metrics(e):
                 "retreat_log": e.get("retreat_log"), "retreat_done": e.get("retreat_done"),
                 "tilt_clear": None if "tilt_clear" not in e else {k_: v_ for k_, v_ in e["tilt_clear"].items() if k_ in ("t", "d_mm")},
                 "settle_ready": e.get("settle_ready"), "place_blocked": e.get("place_blocked"), "settle_log": e.get("settle_log"),
-                "scene_invalid": e.get("scene_invalid"), "place_bias_x_mm": round(1000 * args.place_bias_x, 1),
+                "scene_invalid": e.get("scene_invalid"), "place_bias_x_mm": round(1000 * args.place_bias_x, 1), "place_arm_shift_max_mm": round(1000 * args.place_arm_shift_max, 1),
                 "grasp_check": e.get("grasp_check"), "grasp_refused": bool(e.get("refused_done") or e.get("phase") == "grasp_refused"),
                 "in_path_err_mm": (e.get("wp") or {}).get("in_path_err_mm"), "plan_branch_fallback": e.get("plan_branch_fallback"),
                 "grasp_branch": None if not e.get("wp") else {s_: round(float(e["wp"]["grasp"][s_][2]), 3) for s_ in ("left", "right")},
