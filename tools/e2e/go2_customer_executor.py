@@ -42,6 +42,8 @@ ap.add_argument("--arrival-id", default="guest_1", help="entity id given to the 
 ap.add_argument("--no-dock-return", action="store_true", help="stay at the last viewpoint instead of parking at the Go2 dock")
 ap.add_argument("--max-wall", type=float, default=0.0, help="wall-clock limit in s (0 = none)")
 ap.add_argument("--no-cosmos", action="store_true")
+ap.add_argument("--vlm", choices=["qwen", "cosmos"], default="qwen", help="vision-language model that points at people and describes them")
+ap.add_argument("--customer-registry", default=None, help="customer memory file (default: <exec dir>/customer_registry.json)")
 ap.add_argument("--sam3-port", type=int, default=18742, help="SAM 3 server (a dedicated instance; the shared :18741 is the fallback)")
 ap.add_argument("--windowed", action="store_true")
 ap.add_argument("--videos-only", default=None, help="only build the 1x videos for an existing rec dir and exit")
@@ -702,6 +704,14 @@ class Perception:
     def describe(self, crop):
         if args.no_cosmos:
             return None, "disabled"
+        if args.vlm == "qwen":
+            ok, buf = cv2.imencode(".jpg", cv2.cvtColor(crop, cv2.COLOR_RGB2BGR)); t = time.time()
+            try:
+                txt = qwen_chat([{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode()}},
+                                 {"type": "text", "text": "Describe the person in this image in one short sentence: clothing, hair, and whether they are sitting or standing. Answer with the sentence only."}], max_tokens=80)
+            except Exception as e:
+                return None, f"error: {str(e)[:160]}"
+            return txt.strip()[:300], f"{time.time() - t:.1f}s"
         ok, buf = cv2.imencode(".png", cv2.cvtColor(crop, cv2.COLOR_RGB2BGR))
         body = {"model": "cosmos-reason2-8b", "temperature": 0, "max_tokens": 600, "messages": [{"role": "user", "content": [
             {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(buf.tobytes()).decode()}},
@@ -754,7 +764,10 @@ class Perception:
             r = {"k": k, "score": round(float(d.score), 3), "box": [round(float(v), 1) for v in d.box_xyxy]}
             if pts is not None:
                 mk = cv2.dilate(d.mask.astype(np.uint8), np.ones((31, 31), np.uint8)) > 0
-                r["cosmos_agree"] = any(0 <= int(b_) < mk.shape[0] and 0 <= int(a_) < mk.shape[1] and mk[int(b_), int(a_)] for a_, b_ in pts)
+                inside = [j for j, (a_, b_) in enumerate(pts) if 0 <= int(b_) < mk.shape[0] and 0 <= int(a_) < mk.shape[1] and mk[int(b_), int(a_)]]
+                r["cosmos_agree"] = bool(inside)
+                if inside and inside[0] < len(VLM_ATTRS):
+                    r["vlm_posture"], r["appearance"] = VLM_ATTRS[inside[0]].get("posture"), VLM_ATTRS[inside[0]].get("appearance")
                 r["accepted"] = bool(r["cosmos_agree"] and d.score >= 0.35)
             else:
                 r["cosmos_agree"] = None; r["accepted"] = bool(d.score >= 0.5)
@@ -1101,13 +1114,63 @@ class PersonMemory:
         return out
 
 
-MEMP = PersonMemory(os.path.join(EXEC, "person_memory.json"), args.arrival_id)
+from crossbot.agents.go2_customer_memory import Registry, build_customer_memory_agent, qwen_json  # noqa: E402
+REG = Registry(args.customer_registry or os.path.join(EXEC, "customer_registry.json"))
+MEMP = types.SimpleNamespace(tracks=REG.customers)      # read-only view used by planning (remembered people as obstacles)
+CM_AGENT = build_customer_memory_agent(
+    REG, arrival_id=args.arrival_id,
+    llm=None if args.no_cosmos else (lambda prompt: qwen_json(QWEN_URL, perc.cosmos_key, QWEN_MODEL, prompt)))
+
+
+QWEN_URL = os.environ.get("CROSSBOT_QWEN_URL", "http://127.0.0.1:8002").rstrip("/")
+QWEN_MODEL = os.environ.get("CROSSBOT_QWEN_MODEL", "qwen3.5-35b-a3b")
+VLM_ATTRS = []          # per point of the last vlm_points() call: {"posture", "appearance"}
+
+
+def qwen_chat(content, max_tokens=500, timeout=60):
+    body = {"model": QWEN_MODEL, "temperature": 0, "max_tokens": max_tokens, "chat_template_kwargs": {"enable_thinking": False},
+            "messages": [{"role": "user", "content": content}]}
+    req = urllib.request.Request(QWEN_URL + "/v1/chat/completions", data=json.dumps(body).encode(),
+                                 headers={"Authorization": "Bearer " + perc.cosmos_key, "Content-Type": "application/json"})
+    m = json.load(urllib.request.urlopen(req, timeout=timeout))["choices"][0]["message"]
+    return str(m.get("content") or m.get("reasoning") or "")
+
+
+def qwen_points(rgb):
+    """Qwen3.5 points at every person and says posture + appearance. -> (pixel points, note); VLM_ATTRS filled."""
+    VLM_ATTRS.clear()
+    ok, buf = cv2.imencode(".jpg", cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
+    q = ('List every person (a human, not a robot) in this image as JSON only: [{"point_2d": [x, y], "posture": "sitting|standing|walking", '
+         '"appearance": "short description of clothing and hair"}] with x, y the torso centre. Answer [] if there is no person.')
+    try:
+        txt = qwen_chat([{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode()}},
+                         {"type": "text", "text": q}])
+    except Exception as e:
+        return None, f"error: {str(e)[:120]}"
+    h, w = rgb.shape[:2]
+    s_, e_ = txt.find("["), txt.rfind("]")
+    try:
+        items = json.loads(txt[s_:e_ + 1]) if s_ >= 0 else []
+    except Exception:
+        items = []
+    pts = []
+    for it in items if isinstance(items, list) else []:
+        pt = it.get("point_2d") or it.get("point") if isinstance(it, dict) else None
+        if not pt or len(pt) < 2:
+            continue
+        p = (float(pt[0]) / 1000 * w, float(pt[1]) / 1000 * h)
+        if all(abs(p[0] - a) + abs(p[1] - b) > 8 for a, b in pts):
+            pts.append(p); VLM_ATTRS.append({"posture": it.get("posture"), "appearance": it.get("appearance")})
+    return pts, txt[-200:]
 
 
 def cosmos_points(rgb):
-    """Cosmos-Reason2 points at every person (0-1000 normalised) -> pixel points. ([], note) when unavailable."""
+    """Person pointing by the configured VLM (Qwen3.5 default; Cosmos-Reason2 with --vlm cosmos). Pixel points."""
     if args.no_cosmos:
         return None, "disabled"
+    if args.vlm == "qwen":
+        return qwen_points(rgb)
+    VLM_ATTRS.clear()
     ok, buf = cv2.imencode(".png", cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
     q = ('Point to every person (a human, not a robot) in the image. Answer only JSON: {"points": [[x, y], ...]} with x, y in '
          '0-1000 normalised image coordinates. If there is no person answer {"points": []}.')
@@ -1306,7 +1369,31 @@ class Survey:
             b = pp["best"]
             x0, y0, x1, y1 = b["crop"]
             pp["description"], pp["cosmos_latency"] = perc.describe(np.ascontiguousarray(b["_rgb"][y0:y1, x0:x1]))
-        persons = MEMP.update(persons, self.targets, S["sim_t"])
+        # what this survey could see: map seats in a scanned view's FOV, range and line of sight (for departures)
+        visible = []
+        for sc in self.scans:
+            gp = sc.get("go2_pose")
+            if not gp:
+                continue
+            C0 = np.array([gp["xy"]], float); yw = math.radians(gp["yaw_deg"])
+            Ts = np.array([s["pos"] for s in SEM_SEATS], float)
+            dv = Ts - C0; dist = np.linalg.norm(dv, axis=1); bear = np.arctan2(dv[:, 1], dv[:, 0])
+            infov = (np.abs((bear - yw + np.pi) % (2 * np.pi) - np.pi) < math.radians(CAM_HFOV / 2 - 4)) & (dist > 0.6) & (dist < 4.0)
+            los = line_of_sight(C0, Ts)[0]
+            visible += [Ts[k].round(3).tolist() for k in np.nonzero(infov & los)[0]]
+        dets_in = []
+        for k_, pp in enumerate(persons):
+            b = pp["best"]
+            dets_in.append({"k": k_, "xy": [float(pp["xy"][0]), float(pp["xy"][1])], "table": pp["table"], "seat": pp["seat"],
+                            "posture": b.get("vlm_posture") or pp["posture"], "appearance": b.get("appearance") or pp.get("description")})
+        cm_out = CM_AGENT.invoke({"detections": dets_in, "visible": visible, "regions": list(self.targets), "t": round(S["sim_t"], 2)})
+        by_k = {d.get("k"): d for d in cm_out["decisions"] if d.get("k") is not None}
+        for k_, pp in enumerate(persons):
+            d = by_k.get(k_, {})
+            pp["id"] = d.get("id", f"unknown_{k_}")
+            pp["identity"] = d.get("how") or d.get("decision")
+            pp["new"] = d.get("decision") == "new arrival"
+        self.cm = {"decisions": cm_out["decisions"], "log": cm_out.get("log"), "facts": cm_out.get("facts"), "visible_seats": len(visible)}
         # simulator truth, for scoring only: nearest actor (layout people + the live customer) to each perceived person
         actors = {pid: person_xy(pp) for pid, pp in PEOPLE.items() if pid != customer.pid}
         actors[customer.pid] = customer.seat_xy if customer.phase == "seated" else customer.xy
@@ -1316,7 +1403,7 @@ class Survey:
         for pp in persons:
             pos = [round(float(pp["xy"][0]), 3), round(float(pp["xy"][1]), 3), round(float(pp["z_med"]), 3)]
             ta = min(actors, key=lambda k: np.linalg.norm(actors[k] - pp["xy"]))
-            rec_ = {"id": pp["id"], "new_arrival": bool(pp.get("new") and MEMP.tracks[pp["id"]].get("new_arrival")), "identity": pp["identity"],
+            rec_ = {"id": pp["id"], "new_arrival": bool(pp.get("new")), "identity": pp["identity"], "appearance": REG.customers.get(pp["id"], {}).get("appearance"),
                     "position": pos, "posture": pp["posture"], "table": pp["table"], "nearest_seat": pp["seat"], "seat_dist_m": pp["seat_dist_m"],
                     "views": pp["views"], "z_top": pp["z_top"], "description": pp["description"], "cosmos_latency": pp["cosmos_latency"],
                     "sam3_score": pp["best"]["score"], "cosmos_point_in_mask": pp["best"].get("cosmos_agree"), "n_points": pp["best"]["n_points"],
@@ -1328,10 +1415,17 @@ class Survey:
             if pp["posture"] == "sitting" and pp["seat_dist_m"] < 1.0:
                 facts.append({"s": pp["id"], "p": "sitting_at", "o": pp["table"], "source": "perception", "position": pos,
                               "description": pp["description"], "new_arrival": rec_["new_arrival"]})
+        for d in self.cm["decisions"]:
+            if d.get("decision") == "left":
+                facts.append({"s": d["id"], "p": "left", "o": d.get("table"), "source": "perception (customer-memory agent)"})
         want = self.want
         hit = next((m for m in mp if m["id"] == want), None) if want else None
-        ok = (hit is not None) if self.skill == "locate_person" else True
-        reason = None if ok else f"{want} not found in {self.targets}"
+        n_plan, n_scan = len(self.views), len(self.scans)
+        errs = [s.get("error") for s in self.scans if s.get("error")]
+        complete = n_plan > 0 and n_scan >= max(1, math.ceil(0.6 * n_plan)) and not errs
+        ok = complete and ((hit is not None) if self.skill == "locate_person" else True)
+        reason = None if ok else (f"incomplete survey: {n_scan}/{n_plan} planned views scanned" + (f"; perception errors: {errs[:2]}" if errs else "")
+                                  if not complete else f"{want} not found in {self.targets}")
         p, yaw, _ = go2_pose()
         measured = {"persons": mp, "target": want, "target_regions": self.regions, "new_arrivals": [m["id"] for m in mp if m["new_arrival"]],
                     "detections_outside_target_regions": outside, "view_plan": {"views": self.views, **self.plan_info}, "legs": self.legs,
@@ -1341,12 +1435,12 @@ class Survey:
                         "viewpoints": "next-best-view coverage of the target regions on the occupancy map (seats + free cells), greedy gain minus travel",
                         "navigation": "A* on the inflated Nav2 occupancy map (+ remembered people as obstacles), pure pursuit; forward stop from the head depth camera",
                         "localisation": "simulator base pose (privileged odometry)",
-                        "detection": "Cosmos-Reason2 points at persons; SAM 3 'person' masks accepted where a Cosmos point falls inside",
+                        "detection": f"{'Qwen3.5-35B' if args.vlm == 'qwen' else 'Cosmos-Reason2'} points at persons (posture, appearance); SAM 3 'person' masks accepted where a VLM point falls inside",
                         "position": "mask + D435i colour-aligned depth (observation model) -> 3D -> world; views fused (0.6 m)",
                         "table": "table of the nearest seat on the map to the measured position",
-                        "identity": "Go2 person memory: association by remembered position (0.8 m gate); unseen-before person in an already surveyed region = new arrival",
+                        "identity": "Go2 customer-memory agent (LangGraph): position association, Qwen appearance re-identification, new arrivals, departures; persistent registry",
                         "truth": "simulator actors only in truth_* (scoring)"},
-                    "person_memory": MEMP.tracks,
+                    "customer_memory_agent": self.cm, "customer_registry": REG.customers,
                     "scans": [{**{k: v for k, v in s.items() if k != "dets"}, "dets": [{k: v for k, v in d.items() if k not in ("_rgb",)} for d in s.get("dets", [])]} for s in self.scans]}
         if hit:
             measured.update({"truth_position_error_m": hit["truth_position_error_m"], "measured_table": hit["table"], "truth_table": hit["truth_table"]})
