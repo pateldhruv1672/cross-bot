@@ -60,6 +60,7 @@ def main(argv=None):
     ap.add_argument("--physics-hz", type=int, default=200); ap.add_argument("--cam-hz", type=float, default=15.0)
     ap.add_argument("--cam-res", default="848x480"); ap.add_argument("--preflight-only", action="store_true")
     ap.add_argument("--check-services", action="store_true")
+    ap.add_argument("--follow-cam", default="", help="comma-separated robot ids: a camera that follows their midpoint (recorded)")
     a = ap.parse_args(argv)
     run = Path(os.path.expanduser(a.run_dir)); run.mkdir(parents=True, exist_ok=True)
     spec = json.loads(Path(a.run_spec).read_text(encoding="utf-8-sig")) if a.run_spec else {}
@@ -69,7 +70,8 @@ def main(argv=None):
     for k_spec, k_env in (("memory_env", "CROSSBOT_MEMORY_ENV"), ("namespace", "CROSSBOT_MEMORY_NS")):
         if spec.get(k_spec):
             os.environ[k_env] = str(spec[k_spec])
-    pf = preflight(a.usd, a.bind, a.scenario, spec, check_services=a.check_services)
+    required = tuple(spec.get("robots") or ())
+    pf = preflight(a.usd, a.bind, a.scenario, spec, check_services=a.check_services, required=required or None)
     jdump(run / "preflight.json", pf)
     for it in pf["items"]:
         print(("PASS " if it["ok"] else "FAIL ") + f"{it['id']}: {it['detail']}  [{it['owner']}]", flush=True)
@@ -102,7 +104,7 @@ def main(argv=None):
     asset_report = stage_asset_report(a.usd)
     host = HostCtx(app, stage, run, a.physics_hz, a)
     core = HostCore(run, [parse_bind(b) for b in a.bind],
-                    scenario=load_factory(a.scenario)(host) if a.scenario else None)
+                    scenario=load_factory(a.scenario)(host) if a.scenario else None, **({"required": required} if required else {}))
     core.journal("asset_fixes", **asset_fixes)
     core.journal("stage_assets", missing=asset_report["missing"], machine_specific=asset_report["machine_specific"], remote=asset_report["remote"])
     if asset_report["missing"]:                                       # a missing asset loads silently (e.g. no G1): refuse
@@ -123,6 +125,33 @@ def main(argv=None):
             cam.GetFocalLengthAttr().Set(10.0); cam.GetHorizontalApertureAttr().Set(ha); cam.GetVerticalApertureAttr().Set(ha * H / W)
             cam.GetClippingRangeAttr().Set(Gf.Vec2f(0.05, 100.0))
             cam_paths[name] = p
+        follow = [r.strip() for r in a.follow_cam.split(",") if r.strip()]
+        if follow:
+            cam = UsdGeom.Camera.Define(stage, "/World/CafeHostCameras/follow")
+            ha = 2 * 10.0 * math.tan(math.radians(80.0 / 2))
+            cam.GetFocalLengthAttr().Set(10.0); cam.GetHorizontalApertureAttr().Set(ha); cam.GetVerticalApertureAttr().Set(ha * H / W)
+            cam.GetClippingRangeAttr().Set(Gf.Vec2f(0.05, 100.0))
+            cam_paths["follow"] = "/World/CafeHostCameras/follow"
+        robot_prims = {r: core.identity.get(r, {}).get(r) for r in [s.robot for s in core.slots]}
+        scoring = run / "scoring"; scoring.mkdir(parents=True, exist_ok=True)
+        truth_f = open(scoring / "robots_truth.jsonl", "a", encoding="utf-8")   # SCORING ONLY: never read by robots or agents
+
+        def _world_xy(path):
+            p = stage.GetPrimAtPath(path) if path else None
+            if not p:
+                return None
+            t_ = UsdGeom.Xformable(p).ComputeLocalToWorldTransform(0).ExtractTranslation()
+            return [float(t_[0]), float(t_[1]), float(t_[2])]
+
+        def _follow_update():
+            pts = [_world_xy(robot_prims.get(r)) for r in follow]
+            pts = [q for q in pts if q is not None]
+            if not pts:
+                return
+            c = np.mean(np.array(pts), axis=0)
+            eye = (c[0] - 2.6, c[1] - 2.6, 2.4); tgt = (c[0], c[1], 0.4)
+            xf = UsdGeom.Xformable(stage.GetPrimAtPath("/World/CafeHostCameras/follow")); xf.ClearXformOpOrder()
+            xf.AddTranslateOp().Set(Gf.Vec3d(*eye)); xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Quatd(*look_at_quat_wxyz(eye, tgt)))
         for s in core.slots:
             for i, p in enumerate(s.ctl.cameras() or []):
                 cam_paths[f"{s.robot}_{i}_{p.rstrip('/').split('/')[-1]}"] = p
@@ -149,6 +178,7 @@ def main(argv=None):
         sub = omni.physx.get_physx_interface().subscribe_physics_step_events(on_step)   # noqa: F841 (keep alive)
         omni.timeline.get_timeline_interface().play()
         last_t, last_cap, period = 0.0, -1e9, 1.0 / a.cam_hz
+        last_truth = -1e9
         while app.is_running():
             app.update()
             t = host.sim_t
@@ -157,6 +187,11 @@ def main(argv=None):
             if not core.tick(t, max(0.0, t - last_t)):
                 status["reason"] = f"STOP file {core.stopped}"; break
             last_t = t
+            if follow:
+                _follow_update()
+            if t - last_truth >= 0.5:
+                truth_f.write(json.dumps({"sim_t": round(t, 3), "robots": {r: _world_xy(p_) for r, p_ in robot_prims.items()}}) + "\n")
+                truth_f.flush(); last_truth = t
             if t - last_cap >= period - 1e-9 and t > 0:
                 for name, ann in anns.items():
                     try:

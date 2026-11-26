@@ -49,6 +49,11 @@ GO2_ROOT = "/World/Robots/go2/robot"
 POSE_SOURCE = "physics: simulator base pose (F7 localisation fallback; no odometry stack)"   # 'physics' => never a perceived pose
 F7 = {"id": "F7", "where": "go2 cafe controller localisation",
       "why": "base pose for navigation and back-projection comes from the simulator (no odometry/localisation stack yet)"}
+LDOCK = {"id": "L-DOCK", "where": "go2 leg-inertial odometry initialisation",
+         "why": "odometry starts at the mapped go2_dock pose (layout prior); afterwards only joint encoders + IMU"}
+GO2OBS = {"id": "GO2-OBS", "where": "go2 locomotion policy observation",
+          "why": "base linear/angular velocity and gravity direction from the simulator root state (IMU/estimator stand-in)"}
+POSE_SOURCE_LEG = "leg-inertial odometry (joint encoders + IMU), started at the mapped dock pose"
 L1 = {"id": "L1", "where": "go2 cafe controller planning",
       "why": "layout prior (Nav2 map + semantic regions/seats/table ids) used for paths, view targets and names; not counted as explored"}
 UNKNOWN, FREE, OCCUPIED = 0, 1, 2
@@ -898,9 +903,12 @@ class SurveyTask:
 class NavigateTask:
     def __init__(self, ctl, cmd):
         self.c, self.cmd = ctl, cmd
-        tgt = (cmd.get("params") or {}).get("target")
-        self.target = tgt
-        if tgt in ctl.prior.docks:
+        pr_ = cmd.get("params") or {}
+        tgt = pr_.get("target")
+        self.target, self.held_s, self._last_t = tgt, 0.0, None
+        if tgt in ctl.prior.tables and isinstance(pr_.get("goal"), (list, tuple)) and len(pr_["goal"]) == 3:
+            xy, yaw = [float(pr_["goal"][0]), float(pr_["goal"][1])], float(pr_["goal"][2])     # pack approach pose at that table
+        elif tgt in ctl.prior.docks:
             d = ctl.prior.docks[tgt]; xy, yaw = d["pose"][:2], d["pose"][2]
         else:
             b = ctl.prior.regions[tgt]
@@ -910,7 +918,13 @@ class NavigateTask:
     def step(self, t):
         c = self.c
         pose = c.body.pose()
-        st, out = self.nav.step(t, pose)
+        dt = 0.0 if self._last_t is None else t - self._last_t
+        self._last_t = t
+        if c.speed_factor <= 0.0:                    # local hold: stand still, pause the navigator's clocks
+            self.held_s += dt
+            c.body.drive(0.0, 0.0, 0.0)
+            return None
+        st, out = self.nav.step(t - self.held_s, pose)
         if st == "run":
             c.drive(*out); return None
         c.drive(0, 0, 0)
@@ -942,6 +956,14 @@ class Go2CafeController:
         self.counts = {"commands": 0, "map_frames": 0}
         self.ents: Dict[str, str] = {}
         self._force_map = False
+        self.speed_factor = 1.0                  # set_speed(f): 0 = hold in place (local), else scales commanded velocities
+
+    def body_pose_is_sim(self) -> bool:
+        return getattr(self.body, "odometry", "sim") != "leg"
+
+    def set_speed(self, factor: float) -> None:
+        self.speed_factor = max(0.0, min(1.0, float(factor)))
+        self.event("speed_factor", factor=self.speed_factor)
 
     # ---------------- contract ----------------
     def setup(self, stage, world, lab_frame) -> None:
@@ -949,6 +971,9 @@ class Go2CafeController:
             d.mkdir(parents=True, exist_ok=True)
         self.body.setup(stage, world, lab_frame)
         self.hfov = self.planner.hfov = float(self.body.hfov_deg)
+        if not self.body_pose_is_sim():
+            d = self.prior.docks.get("go2_dock") or next((v for v in self.prior.docks.values() if v.get("robot") == ROBOT), None)
+            self.body.odom_reset(float(d["pose"][0]), float(d["pose"][1]), math.radians(float(d["pose"][2])))
         self.ents = {"go2": self.body.root}
         try:
             for tid, prim in (self.body.find_ids(set(self.prior.tables)) or {}).items():
@@ -973,9 +998,10 @@ class Go2CafeController:
                 "go2_dead": dead, "busy": self.active is not None,
                 "accepts": {"survey": {"targets": regions}, "navigate_to": {"target": regions + sorted(k for k, d in self.prior.docks.items() if d.get("robot") == ROBOT)}},
                 "robot_pose_lab": [round(float(pose[0]), 3), round(float(pose[1]), 3), round(math.degrees(pose[2]), 1)] if pose is not None else None,
-                "pose_source": POSE_SOURCE, "frame": "coffee_lab", "entity_aliases": {},
+                "pose_source": POSE_SOURCE if self.body_pose_is_sim() else POSE_SOURCE_LEG, "pose_estimate": self.body.estimate(),
+                "speed_factor": self.speed_factor, "frame": "coffee_lab", "entity_aliases": {},
                 "explored": {r: self.obs.coverage(r) for r in regions}, "identity_owner": "go2_team",
-                "fallbacks_standing": [F7, L1], **({"bind_error": self.body.err} if not bound and getattr(self.body, "err", None) else {})}
+                "fallbacks_standing": ([F7] if self.body_pose_is_sim() else [LDOCK]) + [L1] + ([GO2OBS] if getattr(self.body, "policy_obs", "sim") == "sim" else []), **({"bind_error": self.body.err} if not bound and getattr(self.body, "err", None) else {})}
 
     def start(self, cmd: dict) -> Optional[dict]:
         self.counts["commands"] += 1
@@ -994,7 +1020,9 @@ class Go2CafeController:
                 self.task = SurveyTask(self, cmd, self.max_views)
             elif sk == "navigate_to":
                 tgt = pr.get("target")
-                if tgt not in self.prior.regions and tgt not in self.prior.docks:
+                if tgt in self.prior.tables and not (isinstance(pr.get("goal"), (list, tuple)) and len(pr["goal"]) == 3):
+                    return self.result(False, f"navigate_to table {tgt!r} needs params.goal [x, y, yaw_deg] (the pack approach pose)", [], {}, [])
+                if tgt not in self.prior.regions and tgt not in self.prior.docks and tgt not in self.prior.tables:
                     return self.result(False, f"unknown navigate_to target {tgt!r}", [], {}, [])
                 self.task = NavigateTask(self, cmd)
             else:
@@ -1025,17 +1053,23 @@ class Go2CafeController:
         except Exception:
             pass
         _jdump(self.exec_dir / "controller_report.json", {"counts": self.counts, "explored_map": self.obs.summary(), "events": self.events[-400:]})
+        if getattr(self.body, "score_log", None):                   # SCORING ONLY (after-run odometry error), never read in the run
+            _jdump(self.score_dir / "odometry_scoring.json", {"scoring_only": True, "samples": self.body.score_log})
         self.body.stop()
 
     # ---------------- helpers used by tasks ----------------
     def drive(self, vx, vy, wz):
-        self.body.drive(float(vx), float(vy), float(wz))
+        f = self.speed_factor
+        self.body.drive(float(vx) * f, float(vy) * f, float(wz) * f)
 
     def depth_guard(self) -> bool:
         raw = self.body.last_raw
         if raw is None:
             return False
-        z = raw["truth"]; h, w = z.shape
+        z = getattr(self.body, "last_depth_m", None) if getattr(self.body, "odometry", "sim") == "leg" else None
+        if z is None:
+            z = raw["truth"]                                        # clean renderer depth (fallback GO2-DEPTH, sim odometry mode)
+        h, w = z.shape
         band = z[int(h * 0.35):int(h * 0.95), int(w * 0.35):int(w * 0.65)]
         band = band[np.isfinite(band) & (band > 0.05)]
         return bool(band.size and np.percentile(band, 3) < 0.45)
@@ -1094,7 +1128,7 @@ class Go2CafeController:
         self.drive(0, 0, 0)
         if isinstance(self.task, SurveyTask) and ok:
             self.last_people = [p_["position"][:2] for p_ in measured.get("persons", [])]
-        fbs = [F7, L1] + list(extra_fb)
+        fbs = ([F7] if self.body_pose_is_sim() else [LDOCK]) + [L1] + ([GO2OBS] if getattr(self.body, "policy_obs", "sim") == "sim" else []) + list(extra_fb)
         if not self.perc.require_vlm:
             fbs.append({"id": "V0", "where": "go2 cafe perception", "why": "require_vlm off: SAM 3 score >= 0.5 accepted without a VLM point"})
         res = {"success": bool(ok), "failure_reason": reason, "facts": facts, "measured": measured, "evidence": [str(e) for e in evidence],
@@ -1111,7 +1145,17 @@ class Go2CafeController:
 class Go2IsaacBody:
     """The coffee_lab Go2 (articulation already in the stage), its flat-ground velocity policy and the head D435i rig."""
 
-    def __init__(self, host, root=GO2_ROOT, cam_pitch=0.0, cam_hz=15.0, ctrl_hz=50):
+    def __init__(self, host, root=GO2_ROOT, cam_pitch=0.0, cam_hz=15.0, ctrl_hz=50, odometry: str = "sim", policy_obs: str = "sim"):
+        """odometry 'leg': pose from leg-inertial odometry (joint encoders + IMU, crossbot.sensors.leg_odometry), started at the
+        mapped dock pose; 'sim' (default, old behaviour): simulator base pose, fallback F7. policy_obs 'imu': the locomotion
+        policy gets angular rate from the IMU, gravity from the attitude filter and base velocity from the leg odometry; 'sim'
+        (default): from the simulator root state (listed as fallback GO2-OBS)."""
+        if odometry not in ("sim", "leg") or policy_obs not in ("sim", "imu"):
+            raise ValueError(f"odometry {odometry!r} / policy_obs {policy_obs!r}")
+        if policy_obs == "imu" and odometry != "leg":
+            raise ValueError("policy_obs 'imu' needs odometry 'leg' (base velocity estimate)")
+        self.odometry, self.policy_obs = odometry, policy_obs
+        self.odom, self.imu, self.score_log, self._last_score_t = None, None, [], -1e9
         self.host, self.root, self.cam_pitch, self.cam_hz = host, root, float(cam_pitch), cam_hz
         self.phys_hz = int(getattr(host, "physics_hz", 200) or 200)
         self.dec = max(1, round(self.phys_hz / ctrl_hz))
@@ -1150,6 +1194,19 @@ class Go2IsaacBody:
         self.K = RIG.K["color"]
         self.W, self.H = RIG.W, RIG.H
         self.hfov_deg = 2 * math.degrees(math.atan(RIG.W / 2 / self.K["fx"]))
+        if self.odometry == "leg":
+            from crossbot.sensors.isaac_rig import attach_imu
+            from crossbot.sensors.leg_odometry import GO2 as GO2_LEGS, LegInertialOdometry
+            self.imu = attach_imu(stage, robot_root=self.root, sensor=load_suite("go2").sensors["imu"], seed=11)
+            self.odom = LegInertialOdometry(GO2_LEGS)
+
+    def odom_reset(self, x, y, yaw_rad, sigma_xy=0.05):
+        """Known start: the mapped dock pose (layout prior), never the simulator."""
+        if self.odom is not None:
+            self.odom.reset(x, y, yaw_rad, sigma_xy=sigma_xy)
+
+    def estimate(self):
+        return self.odom.estimate() if self.odom is not None else None
 
     hfov_deg = 87.0
     K = None
@@ -1222,21 +1279,48 @@ class Go2IsaacBody:
             return
         self.steps += 1
         art = o.art
-        qq, qd = self._np(art.get_dof_positions())[0], self._np(art.get_dof_velocities())[0]
+        qq, qd = self._np(art.get_dof_positions())[0], self._np(art.get_dof_velocities())[0]   # joint encoders
+        t_s = self.steps / self.phys_hz
+        imu = None
+        if self.odom is not None:
+            imu = self.imu.read()
+            self.odom.update(t_s, {n: float(qq[i]) for n, i in zip(self.pol.joint_names, o.idx)}, imu["gyro"], imu["accel"])
+        if t_s - self._last_score_t >= 0.5:                           # SCORING ONLY: simulator pose next to the estimate
+            tr_ = self._np(art.get_root_transforms())[0]
+            self.score_log.append({"t": round(t_s, 3), "truth": [round(float(tr_[0]), 4), round(float(tr_[1]), 4),
+                                   round(math.degrees(self.SF.yaw_from_quat_xyzw(tr_[3:7])), 2)], "est": self.estimate()})
+            self._last_score_t = t_s
         if self.steps % self.dec == 0 and not self.dead:
-            tr, vel = self._np(art.get_root_transforms())[0], self._np(art.get_root_velocities())[0]
-            R = self.q2m(tr[3:7])
-            o.pt = self.pol.step(R.T @ vel[:3], R.T @ vel[3:6], R.T @ np.array([0.0, 0.0, -1.0]), self.VC(*self.cmd), qq[o.idx], qd[o.idx])
-            if self.fall.check(self.steps / self.phys_hz, float(tr[2]), self.SF.tilt_deg_from_quat_xyzw(tr[3:7])):
+            if self.policy_obs == "imu":
+                Rwb = self.odom.R_wb()
+                o.pt = self.pol.step(np.array(self.odom.v_body), np.asarray(imu["gyro"], float), Rwb.T @ np.array([0.0, 0.0, -1.0]),
+                                     self.VC(*self.cmd), qq[o.idx], qd[o.idx])
+            else:
+                tr, vel = self._np(art.get_root_transforms())[0], self._np(art.get_root_velocities())[0]
+                R = self.q2m(tr[3:7])
+                o.pt = self.pol.step(R.T @ vel[:3], R.T @ vel[3:6], R.T @ np.array([0.0, 0.0, -1.0]), self.VC(*self.cmd), qq[o.idx], qd[o.idx])
+            if self.odom is not None:
+                Rwb = self.odom.R_wb()
+                tilt = math.degrees(math.acos(max(-1.0, min(1.0, float(Rwb[2, 2])))))
+                fell = self.fall.check(t_s, float(self.odom.z), tilt)
+            else:
+                tr = self._np(art.get_root_transforms())[0]
+                fell = self.fall.check(t_s, float(tr[2]), self.SF.tilt_deg_from_quat_xyzw(tr[3:7]))
+            if fell:
                 self.dead, self.fall_why = True, self.fall.reason
         o.tau[0, o.idx] = -2.0 * qd[o.idx] if self.dead else self.pol.pd_torque(o.pt, qq[o.idx], qd[o.idx])
         art.set_dof_actuation_forces(self._ten(o, o.tau, True), o.idx0)
 
     def pose(self):
+        if self.odom is not None:
+            return np.array([self.odom.x, self.odom.y, self.odom.yaw])
         tr = self._np(self.o.art.get_root_transforms())[0]
         return np.array([tr[0], tr[1], self.SF.yaw_from_quat_xyzw(tr[3:7])])
 
     def T_wc(self):
+        if self.odom is not None:                                   # camera pose from the estimated base pose + static mount
+            T = np.eye(4); T[:3, :3] = self.odom.R_wb(); T[:3, 3] = [self.odom.x, self.odom.y, self.odom.z]
+            return T @ self.T_base_rig @ self.T_rig_color_opt
         lt = self._np(self.o.art.get_link_transforms())[0]
         T = np.eye(4); T[:3, :3] = self.q2m(lt[self.o.base_idx, 3:7]); T[:3, 3] = lt[self.o.base_idx, :3]
         return T @ self.T_base_rig @ self.T_rig_color_opt
@@ -1245,6 +1329,12 @@ class Go2IsaacBody:
         raw = self.rig.fetch() if self.rig is not None else None
         if raw is not None:
             self.last_raw = raw
+            if self.odometry == "leg":                             # obstacle guard on the modelled D435i depth, not clean depth
+                try:
+                    dm = np.asarray(self.rig.process(raw)["depth_mm"], np.float32) / 1000.0
+                    self.last_depth_m = np.where(dm > 0, dm, np.nan)
+                except Exception:
+                    self.last_depth_m = None
         return raw
 
     def process(self, raw):
@@ -1277,15 +1367,22 @@ class Go2IsaacBody:
 
 # ============================================================================================ host binding
 def go2(host, vlm: str = "cosmos", max_views: int = 5, cam_pitch: float = 0.0, cam_hz: float = 15.0,
-        sam3_ports=(18742, 18741), require_vlm: bool = True, executor: str = EXECUTOR):
-    """--bind go2=go2_customer=crossbot.robots.go2.cafe_controller:go2[?json]"""
-    body = Go2IsaacBody(host, cam_pitch=cam_pitch, cam_hz=cam_hz)
+        sam3_ports=(18742, 18741), require_vlm: bool = True, executor: str = EXECUTOR, odometry: str = "sim", policy_obs: str = "sim"):
+    """--bind go2=go2_customer=crossbot.robots.go2.cafe_controller:go2[?kwargs] (odometry=leg for robot-centric pose)"""
+    body = Go2IsaacBody(host, cam_pitch=cam_pitch, cam_hz=cam_hz, odometry=odometry, policy_obs=policy_obs)
     return Go2CafeController(body, Path(host.run_dir) / executor, perceiver=Perceiver(vlm, sam3_ports, require_vlm), max_views=max_views)
 
 
-def _preflight(vlm: str = "cosmos", require_vlm: bool = True, **_) -> Optional[str]:
-    """Kit-free: map files, rig profile, policy weights, perception keys."""
+def _preflight(vlm: str = "cosmos", require_vlm: bool = True, odometry: str = "sim", **_) -> Optional[str]:
+    """Kit-free: map files, rig profile, policy weights, perception keys (not needed for navigation-only runs: require_vlm=false)."""
     probs = []
+    if odometry == "leg":
+        try:
+            from crossbot.sensors.leg_odometry import GO2 as _g  # noqa: F401
+            from crossbot.sensors.specs import load_suite
+            load_suite("go2").sensors["imu"]
+        except Exception as e:
+            probs.append(f"leg odometry: {type(e).__name__}: {e}")
     try:
         MapPrior()
     except Exception as e:
@@ -1298,7 +1395,7 @@ def _preflight(vlm: str = "cosmos", require_vlm: bool = True, **_) -> Optional[s
     except Exception as e:
         probs.append(f"go2 policy module: {type(e).__name__}: {e}")
     kf = Path(os.path.expanduser("~/.config/crossbot/sam3_server.key"))
-    if not (os.environ.get("SAM3_SERVER_KEY") or kf.exists()):
+    if require_vlm and not (os.environ.get("SAM3_SERVER_KEY") or kf.exists()):
         probs.append("no SAM 3 key (SAM3_SERVER_KEY or ~/.config/crossbot/sam3_server.key)")
     if vlm not in ("cosmos", "qwen"):
         probs.append(f"vlm {vlm!r} not in cosmos|qwen")

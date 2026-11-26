@@ -1,0 +1,21 @@
+# G1 + Go2 rendezvous experiment data (Dhruv 2026-11-26 13:51; robot-centric correction 13:55). Pack data, not code.
+# Table naming: the user's "table 2" / "table 3" are the café's second and third delivery tables in layout order
+# (envs/coffee_lab/layout.yaml deliveries: table_a, table_b, table_c) -> table_b and table_c.
+user_table_names: {"table 2": table_b, "table 3": table_c}
+customers: {table_b: "guest_3 (layout, seated at chair_b_e1)", table_c: "no seated customer in the layout; destination is the named table"}
+# Separate approach poses per robot (x, y, yaw_deg, coffee_lab frame). G1: the authored delivery robot_pose of each table
+# (the G1 café controller requires its route to end there). Go2: chosen free in the occupancy map inflated by 0.30 m,
+# >= 0.8 m from the G1 pose, behind it on the shared corridor toward table_c (single file).
+approaches:
+  table_b: {g1: [5.15, 1.95, 90.0], go2: [4.35, 1.95, 45.0]}
+  table_c: {g1: [5.25, 7.0, 180.0], go2: [5.25, 6.0, 90.0]}
+# Nominal walking speeds used by the planners (robot résumé limits for the active controllers, not datasheet maxima).
+speeds_mps: {g1: 0.15, go2: 0.55}
+gap_rule:                 # along-route separation on the shared leg; every threshold widened by 2 x combined pose sigma
+  gap_event_m: 1.5        # trailing robot posts a gap event after two fresh updates above this
+  hold_m: 2.0             # leader holds locally (no planner) at or above this, or when peer telemetry is stale
+  resume_m: 1.0           # leader resumes the agreed pace below this with fresh telemetry
+  stale_s: 3.0
+  slowdown_default: 0.3   # what the leader's planner is asked to apply; the planner decides
+  follow_start_m: 1.0     # follower departs once the leader is this far along the shared route
+telemetry_hz: 1.0

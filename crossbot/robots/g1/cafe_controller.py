@@ -112,6 +112,10 @@ class G1CafeController:
         self._fb = []
         self._job = None
         self.sim_t = 0.0
+        self.speed_factor = 1.0                   # set_speed(f) from the robot's own agent; 0 = hold locally
+
+    def set_speed(self, factor: float) -> None:
+        self.speed_factor = max(0.0, min(1.0, float(factor)))
 
     # ---------------- contract ----------------
     def setup(self, stage, world, lab_frame) -> None:
@@ -287,6 +291,13 @@ class G1CafeController:
 
     def _route_step(self, j, sim_t, dt):
         p = self._pose(); yaw = math.radians(p[3]); posture = "carry" if j["loaded"] else "hold"
+        f = self.speed_factor
+        if f <= 0.0:                                 # local hold: stand still and pause the route clocks (timeout, stall)
+            self.body.drive(0.0, 0.0, 0.0, posture)
+            j["t0"] += dt; j["prog"] = (j["prog"][0] + dt, j["prog"][1]); j["held_s"] = round(j.get("held_s", 0.0) + dt, 3)
+            if j.get("t_stage") is not None:
+                j["t_stage"] += dt
+            return None
         if j["loaded"]:
             h = self.body.hand_contacts_N()
             if all(float(h.get(s, 0.0)) < TRAY_LOST_N for s in ("left", "right")):
@@ -302,7 +313,7 @@ class G1CafeController:
         if j["stage"] == "route":
             if not j["pp"].done:
                 vx, wz = j["pp"].step(np.array(p[:2]), yaw)
-                self.body.drive(vx, 0.0, float(np.clip(wz, -0.4, 0.4)), posture)
+                self.body.drive(vx * f, 0.0, float(np.clip(wz * f, -0.4, 0.4)), posture)
                 t0, xy0 = j["prog"]
                 if math.hypot(p[0] - xy0[0], p[1] - xy0[1]) >= STALL_M:
                     j["prog"] = (sim_t, list(p[:2]))
@@ -341,7 +352,8 @@ class G1CafeController:
         return self._finish(False, why, [], self._route_meas(j))
 
     def _route_meas(self, j):
-        return {"route": {k: v for k, v in j.items() if k not in ("pp", "prog", "low_since")}, "hand_contact_N": self.body.hand_contacts_N()}
+        return {"route": {k: v for k, v in j.items() if k not in ("pp", "prog", "low_since")}, "hand_contact_N": self.body.hand_contacts_N(),
+                "speed_factor": self.speed_factor}
 
     def _arrive(self, j):
         p = self._pose(); g = j["gate"]

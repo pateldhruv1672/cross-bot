@@ -83,6 +83,14 @@ handovers:              # decentralized task handover kinds (crossbot.handover/v
       - {kind: locate_person, params: {person: $person}}
     emits:
       - {kind: delivered, offer: false, when: ["on(tray, $table)"], params: {person: $person, table: $table}}
+  rendezvous:
+    description: "Two robots meet at a named table (each at its own approach pose, data in envs/coffee_lab/rendezvous.yaml), agree through the EventLog who leads, at what pace and where to, then walk single file to the next table. Each robot plans its own steps from its own pose estimate and its partner's published telemetry; nothing is scripted centrally."
+    params:
+      meet: {type: entity}
+      then: {type: entity}
+    required_skills: [navigate_to]
+    success: ["arrived_at(*, $then)"]
+    lease_s: 600
   locate_person:
     description: "Find where a person is now and record it in shared memory (asked for when a recipient finds the location stale)."
     params:

@@ -98,6 +98,26 @@ class Slot:
         self.done: set = {p.stem for p in (self.d / "res").glob("*.json")}
         self.n = {"cmds": 0, "ok": 0, "failed": 0}
         self.last_ready = -1e9
+        self.speed_mtime = None
+
+    def poll_speed(self, sim_t: float) -> None:
+        """<executor>/speed.json {"factor": f, "by": robot, "why": ...} written by the robot's OWN agent; applied mid-command
+        through ctl.set_speed (0 = hold locally). The host only relays the robot's own instruction to its controller."""
+        p = self.d / "speed.json"
+        try:
+            mt = p.stat().st_mtime
+        except FileNotFoundError:
+            return
+        if mt == self.speed_mtime or not callable(getattr(self.ctl, "set_speed", None)):
+            return
+        try:
+            doc = json.loads(p.read_text(encoding="utf-8"))
+            self.ctl.set_speed(float(doc["factor"]))
+            self.speed_mtime = mt
+            self.journal("speed_change", robot=self.robot, factor=float(doc["factor"]), by=doc.get("by"), why=doc.get("why"), sim_t=round(sim_t, 3))
+        except Exception as e:
+            self.speed_mtime = mt
+            self.journal("speed_error", robot=self.robot, error=f"{type(e).__name__}: {e}")
 
     def ready_doc(self, sim_t: float, state: Optional[str] = None) -> Dict[str, Any]:
         base = {}
@@ -174,7 +194,8 @@ class Slot:
 
 
 class HostCore:
-    def __init__(self, run_dir, bindings: List[Dict[str, Any]], scenario=None, ready_every_s: float = 1.0):
+    def __init__(self, run_dir, bindings: List[Dict[str, Any]], scenario=None, ready_every_s: float = 1.0, required=REQUIRED_ROBOTS):
+        self.required = tuple(required)
         self.run_dir = Path(run_dir); self.run_dir.mkdir(parents=True, exist_ok=True)
         self.bindings, self.scenario, self.ready_every_s = bindings, scenario, ready_every_s
         self.slots: List[Slot] = []
@@ -203,9 +224,9 @@ class HostCore:
                 raise BindingError(f"{b['robot']} controller {type(ctl).__name__} lacks {missing} (LIVE_CAFE.md contract)")
             self.slots.append(Slot(b["robot"], b["executor"], ctl, self.run_dir, self.journal))
             seen[b["robot"]] = b
-        absent = [r for r in REQUIRED_ROBOTS if r not in seen]
+        absent = [r for r in self.required if r not in seen]
         if absent:
-            raise BindingError(f"no controller bound for {absent}; the integrated cafe run needs all three robots")
+            raise BindingError(f"no controller bound for {absent}; this run requires {list(self.required)}")
 
     def setup(self, stage, world, lab_frame) -> None:
         for s in self.slots:
@@ -245,8 +266,9 @@ class HostCore:
             except Exception as e:
                 self.journal("scenario_error", error=f"{type(e).__name__}: {e}")
         for s in self.slots:
+            s.poll_speed(sim_t)
             s.tick(sim_t, dt)
-            if s.busy is None and sim_t - s.last_ready >= self.ready_every_s:
+            if sim_t - s.last_ready >= self.ready_every_s:          # also while busy: the robot's own pose estimate stays fresh
                 s.write_ready(sim_t)
         stop = [p for p in [self.run_dir / "STOP"] + [s.d / "STOP" for s in self.slots] if p.exists()]
         if stop:
@@ -343,7 +365,8 @@ def fix_stage_physics(stage) -> Dict[str, Any]:
 
 
 # ------------------------------------------------------------------ preflight (no Kit): the machine-checkable readiness list
-def preflight(usd: str, binds: List[str], scenario: Optional[str], run_spec: Dict[str, Any], check_services: bool = False) -> Dict[str, Any]:
+def preflight(usd: str, binds: List[str], scenario: Optional[str], run_spec: Dict[str, Any], check_services: bool = False,
+              required=None) -> Dict[str, Any]:
     """Every item: {id, ok, detail, owner}. The Kit host refuses to start unless all required items pass."""
     items = []
 
@@ -375,7 +398,9 @@ def preflight(usd: str, binds: List[str], scenario: Optional[str], run_spec: Dic
     owners = {"xarm7_bimanual": "xarmPrimitives (in-process station controller on xarm_station.usda)",
               "g1": "g1Executor (G1Body binding for G1CafeController 338a831)",
               "go2": "go2Team (in-process Go2 controller split from go2_customer_executor.py)"}
-    for r in REQUIRED_ROBOTS:
+    required = tuple(required or run_spec.get("robots") or REQUIRED_ROBOTS)
+    cafe_trial = run_spec.get("experiment", "cafe_trial") == "cafe_trial"
+    for r in required:
         b = next((x for x in parsed if x["robot"] == r), None)
         if b is None:
             add(f"bind_{r}", False, f"no --bind for {r}", owners[r]); continue
@@ -439,4 +464,9 @@ def preflight(usd: str, binds: List[str], scenario: Optional[str], run_spec: Dic
     if check_services:
         env = Path(os.path.expanduser(run_spec.get("neo4j_env") or "~/.crossbot/neo4j.env"))
         add("neo4j_env", env.exists(), str(env), "core")
+    if not cafe_trial:                       # e.g. the G1+Go2 rendezvous: the cafe-trial launcher/profile checks do not apply
+        cafe_only = {"scenario", "goal_only_request", "no_seeded_destination", "strict_live", "layout_priors", "planner_backend",
+                     "trial_profile", "pinned_overlays"}
+        items = [i for i in items if i["id"] not in cafe_only]
+        add("experiment", True, f"experiment {run_spec.get('experiment')!r}; robots {list(required)}; cafe-trial-only checks skipped", "core")
     return {"ok": all(i["ok"] for i in items), "items": items, "t": time.time()}
