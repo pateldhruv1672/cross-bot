@@ -1880,6 +1880,57 @@ def look_machine(ep, side, prior, save_dir=None, objects=None):
     m = fp["machine"]; return (m["xyz"][0], m["xyz"][1], m["yaw_deg"]), dict(diag, machine=m)
 
 
+def _mat_wxyz(R):
+    R = np.asarray(R, float); tr = np.trace(R)
+    if tr > 0:
+        s_ = math.sqrt(tr + 1.0) * 2; return [0.25 * s_, (R[2, 1] - R[1, 2]) / s_, (R[0, 2] - R[2, 0]) / s_, (R[1, 0] - R[0, 1]) / s_]
+    i_ = int(np.argmax([R[0, 0], R[1, 1], R[2, 2]])); j_, k_ = (i_ + 1) % 3, (i_ + 2) % 3
+    s_ = math.sqrt(1.0 + R[i_, i_] - R[j_, j_] - R[k_, k_]) * 2; q_ = [0.0, 0.0, 0.0, 0.0]
+    q_[0] = (R[k_, j_] - R[j_, k_]) / s_; q_[1 + i_] = 0.25 * s_; q_[1 + j_] = (R[j_, i_] + R[i_, j_]) / s_; q_[1 + k_] = (R[k_, i_] + R[i_, k_]) / s_
+    return [float(v) for v in q_]
+
+
+def look_into_cup(ep, side, cup_xy, rim_z, front_xy, objects):
+    """Move `side`'s wrist colour camera in front of and above a cup (e.g. standing under the brew head) and look down
+    into it at an angle, through the gap between the rim and the machine. Candidate views go from steep to shallow; the
+    first plannable one is used. Returns (frame with the camera pose from the gripper link, diagnostics) or (None, diag)."""
+    rg = rigs[f"{side}_wrist"]; tcp, q, gbp = ep.ctl[side].tcp_pose(); Rg0 = _qmat(q)
+    Tc0 = T_of(f"{rg.path}/color", True)
+    cam_off = Rg0.T @ (Tc0[:3, 3] - np.asarray(gbp, float)); cam_R = Rg0.T @ Tc0[:3, :3]
+    other = "right" if side == "left" else "left"; osph = pl.spheres(side=other, q=ep.q(other).tolist())
+    obs = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + [W.object_box(o) for o in objects]
+    fv = np.asarray(front_xy, float); fv = fv / max(1e-6, np.linalg.norm(fv))
+    tgt = np.array([cup_xy[0], cup_xy[1], rim_z - 0.03]); tried = []; r = None; used = None
+    ep.phase = "look_into_cup"
+    for dist, elev in ((0.14, 55), (0.18, 45), (0.22, 40), (0.26, 35), (0.18, 35), (0.30, 30)):
+        for lat in (0.0, 0.05, -0.05):
+            lv = np.array([-fv[1], fv[0]])
+            exy = np.asarray(cup_xy, float) + dist * fv + lat * lv
+            eye = np.array([exy[0], exy[1], tgt[2] + float(np.hypot(dist, lat)) * math.tan(math.radians(elev))])
+            zc = tgt - eye; zc /= np.linalg.norm(zc); xc = np.cross(zc, [0.0, 0.0, 1.0]); xc /= np.linalg.norm(xc); yc = np.cross(zc, xc)
+            for roll in (1.0, -1.0):
+                Rc = np.stack([roll * xc, roll * yc, zc], axis=1)          # optical camera axes in the world (x right, y down, z forward)
+                Rg = Rc @ cam_R.T; gb = eye - Rg @ cam_off; tcp_g = gb + Rg @ np.asarray(scene.TCP_IN_GRIPPER_BASE, float)
+                g = {"pos": tcp_g.tolist(), "quat": _mat_wxyz(Rg)}
+                r = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal=g, obstacles=obs, other_spheres=osph)
+                tried.append({"dist": dist, "elev_deg": elev, "lat": lat, "roll": roll, "ok": bool(r.get("success")), "status": r.get("status")})
+                if r.get("success"):
+                    used = {"eye": eye.round(4).tolist(), "dist": dist, "elev_deg": elev, "lat": lat, "roll": roll}; break
+            if used:
+                break
+        if used:
+            break
+    diag = {"aim": tgt.round(4).tolist(), "tried": len(tried), "first_failures": tried[:4]}
+    if used is None:
+        return None, dict(diag, failure="no plannable view into the cup")
+    ep.follow(side, r["traj"], C.GRIPPER_OPEN); ep.step(int(0.3 * PHYS_HZ))
+    fr = rig_frame(f"{side}_wrist", ep=ep)
+    _, q2, gb2 = ep.ctl[side].tcp_pose(); R2 = _qmat(q2)
+    T_fk = np.eye(4); T_fk[:3, :3] = R2 @ cam_R; T_fk[:3, 3] = np.asarray(gb2, float) + R2 @ cam_off
+    fr["T_world_cam_usd"] = fr["T_world_cam"]; fr["T_world_cam"] = T_fk                # camera pose from the gripper link (robot state)
+    return fr, dict(diag, view=used, camera_from="gripper link pose (joint state) x camera mount")
+
+
 def return_home(ep, side, objects):
     """Perceived mode: after the wrist look, bring the arm back to the home TCP pose (where every scripted skill starts in
     the oracle chain) with the PERCEIVED objects as obstacles. perc_v5: going straight from the look pose into the
@@ -2334,13 +2385,13 @@ class PrimitiveServer(LiveGate):
                     wall_s=round(time.time() - cmd["_t0"], 1), executor_mode="primitives", **kw)
 
 
-def _cup_inside_z(frames, xy, r, zlo, zhi):
+def _cup_inside_z(frames, xy, r, zlo, zhi, min_down=0.5):
     """Depth points inside the cup (within 0.55 r of its axis) seen by cameras looking down: the liquid surface, or the
     inner bottom when empty. Returns the median height or None."""
     zs = []; used = []
     for n, fr in frames.items():
         T_ = np.asarray(fr["T_world_cam"], float)
-        if fr.get("depth_mm") is None or T_[2, 2] > -0.5:
+        if fr.get("depth_mm") is None or T_[2, 2] > -min_down:
             continue
         d = np.asarray(fr["depth_mm"], float) / 1000.0; K = np.asarray(fr["K"], float); v, u = np.nonzero(d > 0)
         z = d[v, u]; x = (u - K[0, 2]) * z / K[0, 0]; y = (v - K[1, 2]) * z / K[1, 1]
@@ -2543,9 +2594,9 @@ def run_station_primitives(ep):
         cup["z_base"] = cup["rim_z"] - float(SIZE["model"]["h"])
         return cup, cd
 
-    def measure_fill(frames, xy, rim_z, z_base):
+    def measure_fill(frames, xy, rim_z, z_base, min_down=0.5):
         r = float(SIZE["model"]["top_d"]) / 2
-        ins = _cup_inside_z(frames, xy, r, z_base - 0.005, rim_z + 0.005)
+        ins = _cup_inside_z(frames, xy, r, z_base - 0.005, rim_z + 0.005, min_down=min_down)
         out = {"inside": ins, "rim_z": round(float(rim_z), 4), "z_base": round(float(z_base), 4)}
         if ins is None:
             out["fill"] = None; out["why"] = "no downward view into the cup"; return out
@@ -2606,6 +2657,39 @@ def run_station_primitives(ep):
                 % ((ev["surface"]["median_z"] - top) * 1e3, sid.replace("_", " ")))
         return {"s": eid, "p": "on", "o": sid, "position": position, "source": src_}
 
+    def fill_in_slot(side_pref=None):
+        """Fill of the cup standing in the machine: a wrist camera looks into it at an angle (the bird-eye view is blocked
+        by the brew head). Returns (fill dict, facts). fill dict always says whether the interior was seen."""
+        mc = MEM.recall("customer_cup")
+        if mc is None:
+            return {"fill": None, "interior_visible": False, "why": "cup not in memory"}, []
+        h_ = float(SIZE["model"]["h"]); zb = float(mc["xyz"][2]); rim_ = zb + h_
+        mm_ = MEM.recall("espresso_machine"); cp_ = geo["machine"]["features"]["cup_place"]
+        front = np.subtract(cp_[:2], mm_["xyz"][:2]) if mm_ is not None else np.subtract(cp_[:2], geo["machine"]["pos"][:2])
+        cands = [side_pref] if side_pref else []
+        sd, dd = arm_for([mc["xyz"]], None)
+        cands += [s_ for s_ in ("left", "right") if s_ not in cands]
+        last = None
+        for s_ in cands:
+            if _CUPEST is not None and _CUPEST.held == s_:
+                continue
+            if max(dd.get(s_, [9.0])) > ARM_REACH_M:
+                continue
+            fr_, ld = look_into_cup(ep, s_, mc["xyz"][:2], rim_, front, [ep.sc["objects"][0]])
+            if fr_ is None:
+                last = {"arm": s_, "look": ld}; continue
+            fm = measure_fill({f"{s_}_wrist": fr_}, mc["xyz"][:2], rim_, zb, min_down=0.3)
+            home = return_home(ep, s_, [ep.sc["objects"][0]]); away[s_] = not home
+            fm.update(arm=s_, view=ld.get("view"), camera_from=ld.get("camera_from"), interior_visible=fm.get("inside") is not None)
+            if fm.get("fill") is None and fm.get("inside") is None:
+                fm["why"] = "cup interior not visible from the %s wrist view (brew head or rim occludes the liquid)" % s_
+                last = fm; continue
+            src_ = "%s wrist depth camera looking into the cup in the machine" % s_
+            fx_ = [dict(f_, source=src_) for f_ in fill_facts("customer_cup", fm["fill"])] if fm.get("fill") is not None else []
+            return fm, fx_
+        out = {"fill": None, "interior_visible": False, "why": (last or {}).get("why") or "no plannable wrist view into the cup in the machine", "attempt": last}
+        return out, []
+
     def p_look(prm):
         tgt = canon(prm.get("target") or prm.get("entity") or "station"); mem = scene_from_memory(); facts = []; meas = {}
         if tgt in ("xarm_station", "station", "station_table", "xarm7_bimanual"):
@@ -2635,6 +2719,23 @@ def run_station_primitives(ep):
                    "machine_yaw_err_deg": round((rm["yaw_deg"] - geo_t["machine"]["facing"] + 180) % 360 - 180, 3)}
             facts.append({"s": "espresso_machine", "p": "inspected_by", "o": "xarm7_bimanual", "position": facts[0]["position"]})
             return True, None, {"facts": facts, "measured": dict(meas, station_calibration=calibration()), "evaluation_only": ev_}
+        if tgt == "customer_cup":
+            mc = MEM.recall("customer_cup")
+            if _CUPEST is not None and _CUPEST.held:
+                fr = rig_frames(list(rigs), ep=ep); pz = _cup_pose(ep)["pos"]; h_ = float(SIZE["model"]["h"])
+                fm = measure_fill({"bird_eye": fr["bird_eye"]}, pz[:2], pz[2] + h_, pz[2])
+                fm.update(interior_visible=fm.get("inside") is not None, held_by=_CUPEST.held, pose_from="in-hand estimate (joint state x grasp offset)")
+                if fm.get("inside") is None:
+                    fm["why"] = "cup interior not visible from the bird-eye camera while held"
+                fx_ = [{"s": "customer_cup", "p": "held_by", "o": "xarm7_bimanual", "arm": _CUPEST.held, "source": "finger contact (held since pick)"}]
+                fx_ += fill_facts("customer_cup", fm["fill"]) if fm.get("fill") is not None else []
+                fx_.append({"s": "customer_cup", "p": "inspected_by", "o": "xarm7_bimanual"})
+                return True, None, {"facts": fx_, "measured": {"fill": fm, "station_calibration": calibration()}, "evaluation_only": {"sim_fill_fraction": ep.fill_fraction}}
+            if mc is not None and in_slot_now(mc["xyz"], mem):
+                fm, fx_ = fill_in_slot(prm.get("arm"))
+                fx_ = [fact_obs("customer_cup", mc, "memory")] + fx_ + [{"s": "customer_cup", "p": "on", "o": "espresso_machine", "position": mc["xyz"], "source": "cup axis at the machine slot spot (machine pose from its tags)"},
+                                                                       {"s": "customer_cup", "p": "inspected_by", "o": "xarm7_bimanual"}]
+                return True, None, {"facts": fx_, "measured": {"fill": fm, "station_calibration": calibration()}, "evaluation_only": {"sim_fill_fraction": ep.fill_fraction}}
         fr = rig_frames(list(rigs), ep=ep); ev_ = {}
         fx = perceive_fixtures(ep, {"bird_eye": fr["bird_eye"]})
         for key, eid, lab in (("handover", "handover_coaster", "handover coaster"), ("tray", "serving_tray", "serving tray")):
@@ -2661,6 +2762,7 @@ def run_station_primitives(ep):
                 if sid is not None:            # exactly one measured support, else no relation (fail closed)
                     facts.append(support_fact("customer_cup", sid, sev, rm["xyz"]))
                 fm = measure_fill(fr, rm["xyz"][:2], cup["rim_z"], rm["xyz"][2]); meas["fill"] = fm
+                fm["interior_visible"] = fm.get("inside") is not None
                 if fm.get("fill") is not None:
                     facts += fill_facts("customer_cup", fm["fill"])
                 ev_["cup_xy_err_mm"] = _xy_mm(rm["xyz"], _orig_bp(ep.obj_path)["pos"]); ev_["sim_fill_fraction"] = ep.fill_fraction
@@ -2864,6 +2966,7 @@ def run_station_primitives(ep):
                           etype="cup", ev=[src_tag], std=std_c)
             if cup.get("rim_z") is not None:
                 fm = measure_fill(fr, rm["xyz"][:2], cup["rim_z"], rm["xyz"][2]); meas["fill"] = fm
+                fm["interior_visible"] = fm.get("inside") is not None
         err = None if rm is None else _xy_mm(rm["xyz"], release)
         at_target = err is not None and err <= s_cfg["pos_tol_m"] * 1e3
         meas.update(skill_ok=bool(r_.get("ok")), skill_failure=r_.get("failure"), perceived=None if rm is None else [round(v, 4) for v in rm["xyz"]],
@@ -2962,7 +3065,14 @@ def run_station_primitives(ep):
         ev_.update(sim_fill_fraction=ep.fill_fraction, sim_brewing_now=bool(ep.panel.state.brewing), sim_brew_log=ep.brew_log[-4:])
         facts = [{"s": "espresso_machine", "p": "state", "o": "activated", "button": button, "source": "fingertip travel (kinematics) + push force (joint efforts)"}]
         if button in _MCH.BREW_S:
-            facts.append({"s": "espresso_machine", "p": "brew_started", "o": button, "source": "sensed press; fill to be read from the camera"})
+            facts.append({"s": "espresso_machine", "p": "brew_started", "o": button, "source": "sensed press"})
+        mc = MEM.recall("customer_cup")
+        if mc is not None and in_slot_now(mc["xyz"], scene_from_memory()):
+            fm, fx_ = fill_in_slot(side_pref=side)
+            meas["fill_after_brew"] = fm; facts += fx_          # contents(cup, coffee) only when the camera measured it
+        else:
+            meas["fill_after_brew"] = {"fill": None, "interior_visible": False, "why": "no cup in the machine slot according to memory"}
+        ev_["sim_fill_fraction_after_look"] = ep.fill_fraction
         return True, None, {"facts": facts, "measured": meas, "evaluation_only": ev_}
 
     def after_slide_out(ep_, side):
