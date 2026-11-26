@@ -35,8 +35,11 @@ $env:CROSSBOT_G1_LIVE_SKILLS = "navigate_to,pick,carry,place"; $env:CROSSBOT_G1_
 & "$Venv\Scripts\python.exe" -m crossbot.agents.team.core.launch --backend live --live-dir $LiveDir --live-route g1=g1 `
   --ns $Ns --robots g1 --teams g1=crossbot.agents.team.g1:build_team --request none --mode team --layout-priors pack `
   --done-task deliver_tray --keep-ns --timeout $Timeout --out "$Out\team" *> "$Out\team_launcher.log"
-# --done-task (stop when a deliver_tray task reaches a terminal state; read the log from the current seq when joining an
-# existing namespace) is requested from core: split/requests/g1Team/oneCoffeeDemoCore. Team mode publishes no pack
-# "delivered" event, and the xArm run's earlier "complete" events are in the same namespace.
+# --done-task (core d118b2c): stops when a deliver_tray task that was open at join reaches a terminal state; joining starts
+# the log cursor at the namespace's current seq, and layout priors add only missing entities (no placement facts), so the
+# xArm's measured on(cup, tray) is kept. Live runs keep their namespace (forced). Strict observe(g1) reports the
+# executor's ready.json pose; CROSSBOT_G1_READY stays as the G1 Navigation fallback only.
+# Honest limit for the report: physical state does not cross the two Isaac processes; the G1 scene starts from its own
+# tray and cups; the handover crosses only through shared memory and the EventLog (SCENE-SWAP).
 "TEAM_EXIT $LASTEXITCODE $(Get-Date -Format o)" | Out-File -Append "$Out\exit.txt"
 "run dir: $Out  namespace: $Ns  (the executor owner stops the G1 executor and encodes the 1x videos)"
