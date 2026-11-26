@@ -1,0 +1,13 @@
+{
+ "name": "lila_wam_xarm_delta",
+ "device": "cuda",
+ "run_dir": "/home/digital-twin-admin/Dhruv/wam/runs/lila_xarm_serve100_t25_delta_v1",
+ "ckpt": "ema_best.pt",
+ "seed": 0,
+ "skills": {
+  "1": "s1_table_to_outlet",
+  "2": "s2_press_button",
+  "3": "s3_outlet_to_handover",
+  "4": "s4_handover_to_tray"
+ }
+}
