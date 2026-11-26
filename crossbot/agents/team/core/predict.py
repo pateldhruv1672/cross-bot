@@ -199,6 +199,8 @@ def check_step(robot: str, caps, step: Dict[str, Any], catalog, g, rules) -> Dic
             exp_check.append({"expect": ea, "status": "unparsable"}); continue
         if neg:
             continue
+        arms = {str(step.get("arm") or "")} | {"left", "right"} if step.get("arm") else set()
+        a, b = (robot if x in arms and x else x for x in (a, b))     # 'held_by(mug_1, left)' -> the robot id the catalog records
         ok = holds(after, p, a, b)
         status = "predicted" if ok else ("contradicted" if p in producible else "not covered by declared effects/rules")
         exp_check.append({"expect": ea, "status": status})

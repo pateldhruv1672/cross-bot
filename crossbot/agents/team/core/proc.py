@@ -90,10 +90,13 @@ class TeamProcess:
         cfg = {"configurable": {"thread_id": thread}, "recursion_limit": 400}
         self.st.d["active"] = {"thread": thread, **meta}; self.st.save()
         t0 = time.time()
-        res = self.graph.invoke(inp, cfg)
-        while res and res.get("__interrupt__"):
-            intr = res["__interrupt__"][0]
-            res = self.graph.invoke(Command(resume=self.approve(intr.value)), cfg)
+        try:
+            res = self.graph.invoke(inp, cfg)
+            while res and res.get("__interrupt__"):          # waiting for an operator: the claim is still held and renewed
+                intr = res["__interrupt__"][0]
+                res = self.graph.invoke(Command(resume=self.approve(intr.value)), cfg)
+        finally:                                             # the thread ended (or raised): nobody works the claim any more
+            self.ho.stop_all_leases("team thread ended")
         route = res.get("route") or []
         if (res.get("outcome") or {}).get("status") == "idle":      # nothing to do: not worth a journal line
             self.st.d["active"] = None; self.st.save()
