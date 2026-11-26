@@ -299,7 +299,14 @@ def preflight(usd: str, binds: List[str], scenario: Optional[str], run_spec: Dic
             add(f"bind_{r}", False, f"no --bind for {r}", owners[r]); continue
         try:
             f = load_factory(b["factory"])
-            why = f.preflight(**b["kwargs"]) if callable(getattr(f, "preflight", None)) else None
+            pf = getattr(f, "preflight", None)
+            kw = dict(b["kwargs"])
+            if callable(pf):                       # the built stage goes to binding preflights that take it (usd= or **kwargs)
+                import inspect
+                ps = inspect.signature(pf).parameters
+                if "usd" in ps or any(p.kind is p.VAR_KEYWORD for p in ps.values()):
+                    kw.setdefault("usd", usd)
+            why = pf(**kw) if callable(pf) else None
             add(f"bind_{r}", not why, why or b["factory"], owners[r])
         except BindingError as e:
             add(f"bind_{r}", False, str(e), owners[r])
