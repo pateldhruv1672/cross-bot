@@ -1,0 +1,220 @@
+"""Go2 customer-memory agent (LangGraph). One survey's person detections in, an updated persistent customer registry out.
+
+Detections come from the Go2's own perception (SAM 3 person masks + aligned depth for the 3D position, Qwen3.5 pointing,
+posture and appearance per person). This agent decides WHO each detection is:
+  associate   geometric association to remembered customers (position gate) -> matched / candidates / unmatched
+  consolidate one person fused into two clusters from two viewpoints counts once (position + Qwen appearance check)
+  reidentify  Qwen compares an unmatched or ambiguous detection's appearance with remembered customers' descriptions
+              (a person who moved seats is the same customer, not a new one)
+  register    still-unknown people become new customers; a new person in a region surveyed before is a NEW ARRIVAL
+  departures  a remembered customer whose position was inside this survey's visible area but who was not detected
+              twice in a row is marked as left
+  persist     registry written atomically (survives commands, runs and restarts); facts for shared memory returned
+The registry file is the agent's long-term memory; the facts go to the shared memory through the bridge.
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import time
+import urllib.request
+from typing import Any, Callable, Dict, List, Optional, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+
+
+class CMState(TypedDict, total=False):
+    detections: List[Dict[str, Any]]        # {xy, table, seat, posture, appearance, crop_path?, score}
+    visible: List[List[float]]              # map points (x, y) this survey could see (for departures)
+    regions: List[str]
+    t: float
+    matched: List[Dict[str, Any]]
+    unmatched: List[Dict[str, Any]]
+    decisions: List[Dict[str, Any]]
+    facts: List[List[Any]]
+    log: List[str]
+
+
+class Registry:
+    def __init__(self, path: str):
+        self.path = path
+        d = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
+        self.customers: Dict[str, Dict[str, Any]] = d.get("customers", {})
+        self.surveyed = set(d.get("surveyed_regions", []))
+        self.observed: List[List[float]] = d.get("observed_points", [])     # places seen in earlier surveys (seats in view)
+
+    def seen_before(self, xy, r=0.7) -> bool:
+        return any(math.dist(xy, p[:2]) < r for p in self.observed)
+
+    def save(self):
+        tmp = self.path + ".tmp"
+        os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"customers": self.customers, "surveyed_regions": sorted(self.surveyed), "observed_points": self.observed,
+                       "saved_at": time.time()}, f, indent=1)
+        os.replace(tmp, self.path)
+
+    def present(self):
+        return {k: v for k, v in self.customers.items() if v.get("status") != "left"}
+
+    def new_id(self, preferred: Optional[str]):
+        if preferred and preferred not in self.customers:
+            return preferred
+        n = 1
+        while f"customer_{n}" in self.customers or f"customer_{n}" == preferred:
+            n += 1
+        return f"customer_{n}"
+
+
+def qwen_json(url: str, key: str, model: str, prompt: str, timeout: float = 60.0) -> Optional[Dict[str, Any]]:
+    body = {"model": model, "temperature": 0, "max_tokens": 400, "chat_template_kwargs": {"enable_thinking": False},
+            "messages": [{"role": "user", "content": prompt}]}
+    req = urllib.request.Request(url.rstrip("/") + "/v1/chat/completions", data=json.dumps(body).encode(),
+                                 headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
+    try:
+        m = json.load(urllib.request.urlopen(req, timeout=timeout))["choices"][0]["message"]
+    except Exception:
+        return None
+    txt = str(m.get("content") or m.get("reasoning") or "")
+    s, e = txt.find("{"), txt.rfind("}")
+    try:
+        return json.loads(txt[s:e + 1]) if s >= 0 else None
+    except Exception:
+        return None
+
+
+def build_customer_memory_agent(registry: Registry, *, llm: Optional[Callable[[str], Optional[Dict[str, Any]]]] = None,
+                                gate_m: float = 0.8, arrival_id: Optional[str] = None, misses_to_leave: int = 2):
+    """Compiled LangGraph graph. `llm(prompt) -> dict|None` answers the re-identification question (Qwen)."""
+
+    def associate(s: CMState) -> CMState:
+        present = registry.present()
+        used, matched, unmatched, log = set(), [], [], []
+        pairs = sorted(((math.dist(d["xy"], c["xy"]), i, cid) for i, d in enumerate(s["detections"]) for cid, c in present.items()))
+        taken = set()
+        for dd, i, cid in pairs:
+            if dd > gate_m or i in taken or cid in used:
+                continue
+            taken.add(i); used.add(cid)
+            matched.append({**s["detections"][i], "id": cid, "how": f"position ({dd:.2f} m from remembered)"})
+        for i, d in enumerate(s["detections"]):
+            if i not in taken:
+                unmatched.append(d)
+        log.append(f"associate: {len(matched)} matched by position, {len(unmatched)} unmatched")
+        return {"matched": matched, "unmatched": unmatched, "log": log}
+
+    def consolidate(s: CMState) -> CMState:
+        """One person seen twice in one survey (two views fused into two nearby clusters) is one person: an unmatched
+        detection within 1.0 m of another detection of this survey, at the same table, with a matching appearance
+        (Qwen judges; without a model, position alone) is dropped as a duplicate view."""
+        keep, log = [], list(s.get("log", []))
+        others = list(s["matched"])
+        for d in s["unmatched"]:
+            near = [o for o in others + keep if o is not d and math.dist(o["xy"], d["xy"]) < 1.0 and o.get("table") == d.get("table")]
+            dup = None
+            for o in near:
+                if llm is None or not (o.get("appearance") and d.get("appearance")):
+                    if math.dist(o["xy"], d["xy"]) < 0.5:      # no appearance to compare: only near-coincident detections merge
+                        dup = o; break
+                    continue
+                ans = llm(f"""Two detections from the same look around a cafe, {math.dist(o['xy'], d['xy']):.2f} m apart at the same table:
+A: "{o['appearance']}" ({o.get('posture', '?')})
+B: "{d['appearance']}" ({d.get('posture', '?')})
+Are A and B the same person seen from two viewpoints? Answer only JSON: {{"same": true|false, "why": "<short>"}}""")
+                if (ans or {}).get("same") is True:
+                    dup = o; break
+            if dup is not None:
+                log.append(f"consolidate: detection at {[round(v, 2) for v in d['xy']]} is the same person as {dup.get('id', 'another detection')} (duplicate view)")
+            else:
+                keep.append(d)
+        return {"unmatched": keep, "log": log}
+
+    def reidentify(s: CMState) -> CMState:
+        matched, still, log = list(s["matched"]), [], list(s.get("log", []))
+        taken = {m["id"] for m in matched}
+        cands = {cid: c for cid, c in registry.present().items() if cid not in taken}
+        for d in s["unmatched"]:
+            if not cands or llm is None or not d.get("appearance"):
+                still.append(d); continue
+            listing = "\n".join(f'- {cid}: "{c.get("appearance", "unknown")}", last seen at table {c.get("table")}, {c.get("posture", "?")}'
+                                for cid, c in cands.items())
+            ans = llm(f"""A robot is keeping track of customers in a cafe. It just saw a person: "{d['appearance']}", {d.get('posture', '?')}, at table {d.get('table')}.
+Customers it remembers who were NOT seen at their old place in this look:
+{listing}
+Is the person one of these customers (who may have moved), or someone new? Judge by clothing and appearance only.
+Answer only JSON: {{"same_as": "<customer id or null>", "confidence": <0-1>, "why": "<short>"}}""")
+            sid = (ans or {}).get("same_as")
+            if sid in cands and float((ans or {}).get("confidence") or 0) >= 0.6:
+                matched.append({**d, "id": sid, "how": f"appearance re-identified ({(ans or {}).get('why', '')[:80]})"}); cands.pop(sid)
+                log.append(f"reidentify: matched {sid} by appearance")
+            else:
+                still.append(d)
+        return {"matched": matched, "unmatched": still, "log": log}
+
+    def register(s: CMState) -> CMState:
+        regions = s.get("regions") or []
+        baseline = bool(regions) and all(r in registry.surveyed for r in regions)
+        decisions, log = [], list(s.get("log", []))
+        for m in s["matched"]:
+            c = registry.customers[m["id"]]
+            c.update({"xy": [round(v, 3) for v in m["xy"]], "table": m.get("table"), "seat": m.get("seat"), "posture": m.get("posture"),
+                      "last_seen": s["t"], "n_obs": c.get("n_obs", 0) + 1, "misses": 0, "status": "present"})
+            if m.get("appearance") and not c.get("appearance"):
+                c["appearance"] = m["appearance"]
+            decisions.append({"k": m.get("k"), "id": m["id"], "decision": "known", "how": m["how"], "xy": c["xy"], "table": c["table"]})
+        for d in s["unmatched"]:
+            # a NEW ARRIVAL only where an earlier survey actually saw that place (and nobody remembered was there);
+            # a person at a place never seen before is just registered: we cannot know when they came
+            arrived = baseline and registry.seen_before(d["xy"])
+            cid = registry.new_id(arrival_id if arrived else None)
+            registry.customers[cid] = {"xy": [round(v, 3) for v in d["xy"]], "table": d.get("table"), "seat": d.get("seat"),
+                                       "posture": d.get("posture"), "appearance": d.get("appearance"), "first_seen": s["t"], "last_seen": s["t"],
+                                       "n_obs": 1, "misses": 0, "status": "present", "new_arrival": arrived}
+            decisions.append({"k": d.get("k"), "id": cid, "decision": "new arrival" if arrived else ("registered (place not seen before)" if baseline else "registered (first look at this region)"),
+                              "how": "not matched by position or appearance to anyone remembered",
+                              "xy": registry.customers[cid]["xy"], "table": d.get("table")})
+            log.append(f"register: {cid} ({'new arrival' if arrived else 'first sighting of that place'})")
+        registry.surveyed |= set(regions)
+        return {"decisions": decisions, "log": log}
+
+    def departures(s: CMState) -> CMState:
+        seen = {d["id"] for d in s["decisions"]}
+        vis = s.get("visible") or []
+        log, dec = list(s.get("log", [])), list(s["decisions"])
+        for cid, c in registry.present().items():
+            if cid in seen:
+                continue
+            if any(math.dist(c["xy"], v) < 0.5 for v in vis):          # its place was in view and nobody was there
+                c["misses"] = c.get("misses", 0) + 1
+                if c["misses"] >= misses_to_leave:
+                    c["status"], c["left_at"] = "left", s["t"]
+                    dec.append({"id": cid, "decision": "left", "table": c.get("table")}); log.append(f"departures: {cid} left")
+                else:
+                    log.append(f"departures: {cid} not seen at its place ({c['misses']}/{misses_to_leave})")
+        return {"decisions": dec, "log": log}
+
+    def persist(s: CMState) -> CMState:
+        for v in s.get("visible") or []:                  # remember which places this survey saw (after the arrival test)
+            if not registry.seen_before(v, 0.2):
+                registry.observed.append([round(float(v[0]), 3), round(float(v[1]), 3), s["t"]])
+        registry.save()
+        facts = []
+        for d in s["decisions"]:
+            c = registry.customers[d["id"]]
+            if d["decision"] == "left":
+                facts.append(["left", d["id"], c.get("table")])
+            else:
+                facts.append(["sitting_at" if c.get("posture") == "sitting" else "located_near", d["id"], c.get("table")])
+        return {"facts": facts}
+
+    g = StateGraph(CMState)
+    for name, fn in (("associate", associate), ("consolidate", consolidate), ("reidentify", reidentify), ("register", register), ("departures", departures), ("persist", persist)):
+        g.add_node(name, fn)
+    g.add_edge(START, "associate")
+    g.add_conditional_edges("associate", lambda s: "consolidate" if s["unmatched"] else "register",
+                            {"consolidate": "consolidate", "register": "register"})
+    g.add_conditional_edges("consolidate", lambda s: "reidentify" if s["unmatched"] and llm is not None else "register",
+                            {"reidentify": "reidentify", "register": "register"})
+    g.add_edge("reidentify", "register"); g.add_edge("register", "departures"); g.add_edge("departures", "persist"); g.add_edge("persist", END)
+    return g.compile()

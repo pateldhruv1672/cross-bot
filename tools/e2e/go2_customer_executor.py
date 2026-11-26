@@ -43,6 +43,8 @@ ap.add_argument("--no-dock-return", action="store_true", help="stay at the last 
 ap.add_argument("--max-wall", type=float, default=0.0, help="wall-clock limit in s (0 = none)")
 ap.add_argument("--no-cosmos", action="store_true")
 ap.add_argument("--vlm", choices=["qwen", "cosmos"], default="qwen", help="vision-language model that points at people and describes them")
+ap.add_argument("--identity", choices=["agent", "baseline"], default="agent",
+                help="agent: customer-memory LangGraph agent; baseline: old position-only person memory (labelled fallback)")
 ap.add_argument("--customer-registry", default=None, help="customer memory file (default: <exec dir>/customer_registry.json)")
 ap.add_argument("--sam3-port", type=int, default=18742, help="SAM 3 server (a dedicated instance; the shared :18741 is the fallback)")
 ap.add_argument("--windowed", action="store_true")
@@ -74,6 +76,21 @@ def jdump(path, obj):
 
 
 # ------------------------------------------------------------------------------------------------ recording + 1x videos
+def _ffmpeg():
+    import shutil
+    exe = os.environ.get("CROSSBOT_FFMPEG") or shutil.which("ffmpeg")
+    if not exe:
+        try:
+            import imageio_ffmpeg
+            exe = imageio_ffmpeg.get_ffmpeg_exe()
+        except Exception:
+            exe = "ffmpeg"
+    return exe
+
+
+FFMPEG = _ffmpeg()
+
+
 def build_videos(rec_dir, fps, cams_order=("entrance", "seating", "overview", "go2_head_d435i")):
     """Resample every camera onto one sim-time grid (nearest earlier frame) -> 1x videos (H.264) per camera + 2x2 mosaic."""
     import cv2
@@ -92,7 +109,7 @@ def build_videos(rec_dir, fps, cams_order=("entrance", "seating", "overview", "g
     out = {"sim_t0": round(t0, 3), "sim_t1": round(t1, 3), "fps": fps, "speed": "1x simulation time", "videos": {}}
 
     def writer(path, w, h):
-        return subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}",
+        return subprocess.Popen([FFMPEG, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}",
                                  "-r", str(fps), "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "23", path],
                                 stdin=subprocess.PIPE)
     procs = {c: writer(os.path.join(rec_dir, f"{c}_1x.mp4"), W, H) for c in cams}
@@ -994,7 +1011,7 @@ def observe_obstacles(dep, T_wc, exclude=None, tag=""):
     return n_nav
 
 
-def plan_views(region_ids, start_xy, people_xy=(), max_views=5, rng=(0.9, 4.0), min_clear=0.65):
+def plan_views(region_ids, start_xy, people_xy=(), max_views=5, rng=(1.3, 4.0), min_clear=0.65):
     """Next-best-view coverage of the target regions from the map alone: targets = seats on the map inside the regions
     (weight 3) + free cells sampled every 0.4 m (weight 1); candidates = reachable inflated-free cells within 1 m of the
     regions, 12 headings; a target counts as seen inside the colour FOV (minus 4 deg) and range; greedy gain minus travel."""
@@ -1114,9 +1131,12 @@ class PersonMemory:
         return out
 
 
-from crossbot.agents.go2_customer_memory import Registry, build_customer_memory_agent, qwen_json  # noqa: E402
+import types  # noqa: E402
+from crossbot.agents.team.go2.customer_memory import Registry, build_customer_memory_agent, qwen_json  # noqa: E402
 REG = Registry(args.customer_registry or os.path.join(EXEC, "customer_registry.json"))
-MEMP = types.SimpleNamespace(tracks=REG.customers)      # read-only view used by planning (remembered people as obstacles)
+MEMP = types.SimpleNamespace(tracks=REG.customers)
+OLD_MEMP = PersonMemory(os.path.join(EXEC, "person_memory_baseline.json"), args.arrival_id)   # baseline only (--identity baseline)
+FALLBACKS_USED = []      # read-only view used by planning (remembered people as obstacles)
 CM_AGENT = build_customer_memory_agent(
     REG, arrival_id=args.arrival_id,
     llm=None if args.no_cosmos else (lambda prompt: qwen_json(QWEN_URL, perc.cosmos_key, QWEN_MODEL, prompt)))
@@ -1291,7 +1311,7 @@ class Survey:
                     self.wps, plen = [np.array(w) for w in r[0]], r[1]
                 if getattr(self, "view_t0", None) is None:
                     self.view_t0 = t
-                self.best_d, self.best_t = 1e9, t
+                self.best_d, self.best_e, self.best_t = 1e9, 9.0, t
                 self.legs.append({"view": self.vi, "waypoints": [np.round(w, 3).tolist() for w in self.wps], "astar_len_m": round(plen, 2)})
                 self.stage = "nav"
         elif self.stage == "nav":
@@ -1299,8 +1319,9 @@ class Survey:
                 self.stage = "turn"
             else:
                 w = self.wps[0]; d = w - p[:2]; dist = float(np.linalg.norm(d))
-                if dist < self.best_d - 0.1:
-                    self.best_d, self.best_t = dist, t
+                e_now = abs(wrap(math.atan2(d[1], d[0]) - yaw))
+                if dist < self.best_d - 0.1 or e_now < getattr(self, "best_e", 9.0) - 0.15:   # closer, or turned toward it
+                    self.best_d, self.best_e, self.best_t = min(dist, self.best_d), min(e_now, getattr(self, "best_e", 9.0)), t
                 elif t - self.best_t > 8.0:                    # no progress for 8 s: step back and plan again
                     self.backups = getattr(self, "backups", 0) + 1
                     ev("stuck", view=self.vi, xy=np.round(p[:2], 3).tolist(), waypoint=np.round(w, 3).tolist(), dist=round(dist, 2), backups=self.backups)
@@ -1314,7 +1335,7 @@ class Survey:
                         self.stage, self.backup_t0 = "backup", t
                     S["go2_cmd"] = (0.0, 0.0, 0.0); return
                 if dist < (0.12 if len(self.wps) == 1 else 0.22):
-                    self.wps.pop(0); self.best_d, self.best_t = 1e9, t
+                    self.wps.pop(0); self.best_d, self.best_e, self.best_t = 1e9, 9.0, t
                 else:
                     e = wrap(math.atan2(d[1], d[0]) - yaw)
                     if abs(e) > 0.6:
@@ -1386,7 +1407,13 @@ class Survey:
             b = pp["best"]
             dets_in.append({"k": k_, "xy": [float(pp["xy"][0]), float(pp["xy"][1])], "table": pp["table"], "seat": pp["seat"],
                             "posture": b.get("vlm_posture") or pp["posture"], "appearance": b.get("appearance") or pp.get("description")})
-        cm_out = CM_AGENT.invoke({"detections": dets_in, "visible": visible, "regions": list(self.targets), "t": round(S["sim_t"], 2)})
+        if args.identity == "baseline":                     # old behaviour, kept only as a labelled baseline
+            FALLBACKS_USED.append({"id": "F6", "where": "go2 executor identity", "why": "--identity baseline: position-only person memory"})
+            old_ = OLD_MEMP.update(persons, self.targets, S["sim_t"])
+            cm_out = {"decisions": [{"k": k_, "id": p_["id"], "decision": "new arrival" if p_.get("new") else "known", "how": p_.get("identity")}
+                                    for k_, p_ in enumerate(old_)], "log": ["baseline person memory"], "facts": []}
+        else:
+            cm_out = CM_AGENT.invoke({"detections": dets_in, "visible": visible, "regions": list(self.targets), "t": round(S["sim_t"], 2)})
         by_k = {d.get("k"): d for d in cm_out["decisions"] if d.get("k") is not None}
         for k_, pp in enumerate(persons):
             d = by_k.get(k_, {})
@@ -1441,6 +1468,9 @@ class Survey:
                         "identity": "Go2 customer-memory agent (LangGraph): position association, Qwen appearance re-identification, new arrivals, departures; persistent registry",
                         "truth": "simulator actors only in truth_* (scoring)"},
                     "customer_memory_agent": self.cm, "customer_registry": REG.customers,
+                    "fallbacks": FALLBACKS_USED + [
+                        {"id": "F7", "where": "go2 executor localisation", "why": "base pose for navigation and back-projection comes from the simulator (no odometry/localisation stack in this executor yet)"},
+                        {"id": "S1", "where": "scenario", "why": "customer walk and door opening are scripted scenario actors, not robot behaviour"}],
                     "scans": [{**{k: v for k, v in s.items() if k != "dets"}, "dets": [{k: v for k, v in d.items() if k not in ("_rgb",)} for d in s.get("dets", [])]} for s in self.scans]}
         if hit:
             measured.update({"truth_position_error_m": hit["truth_position_error_m"], "measured_table": hit["table"], "truth_table": hit["truth_table"]})
