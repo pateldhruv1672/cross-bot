@@ -34,8 +34,11 @@ def main(argv=None):
     rec = []
     for o in ovs:
         git(dest, "checkout", o["commit"], "--", o["path"])
-        same = subprocess.run(["git", "-C", str(dest), "diff", "--quiet", o["commit"], "--", o["path"]]).returncode == 0
-        rec.append({**o, "verified_identical": same})
+        # every file of the overlay commit present and byte-identical (modified / deleted / type-changed = not identical);
+        # files the core has under the same path but the overlay commit lacks stay and are listed
+        same = subprocess.run(["git", "-C", str(dest), "diff", "--quiet", "--diff-filter=MDT", o["commit"], "--", o["path"]]).returncode == 0
+        extra = [x for x in git(dest, "diff", "--name-only", "--diff-filter=A", o["commit"], "--", o["path"]).splitlines() if x]
+        rec.append({**o, "verified_identical": same, "core_files_kept": extra})
     out = {"core": git(dest, "rev-parse", "HEAD"), "overlays": rec, "trial_profile": spec.get("trial_profile"),
            "assembledAt": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "verified": all(r["verified_identical"] for r in rec) and git(dest, "rev-parse", "HEAD") == core}
     (dest / ".overlay.json").write_text(json.dumps(out, indent=1), encoding="utf-8")
