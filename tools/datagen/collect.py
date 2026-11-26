@@ -1771,28 +1771,50 @@ def perceive_fixtures(ep, frames):
     return out
 
 
+COSMOS = os.environ.get("CROSSBOT_COSMOS", "1") != "0"          # perceived mode: Cosmos-Reason2 picks the cup mask
+COSMOS_CUP_Q = "Point to the disposable paper coffee cup (not a mug with a handle)."
+
+
 def perceive_cup(ep, frames, model, near=None, near_tol=0.06):
     """Cup axis xy + base height from SAM 3 masks + depth over the given frames. model = the cup's catalogue entry
     (top_d, h). Candidates must match the catalogue radius (+-6 mm) and, if `near` is given, lie within near_tol of it.
     Multi-view: candidates within 15 mm are fused (inverse-variance)."""
     from crossbot.perception import station_obs as SO
-    r_model = float(model["top_d"]) / 2; cands = []
+    r_model = float(model["top_d"]) / 2; cands = []; cosmos = {}
     for n, fr in frames.items():
         f = SO.rgbd_frame(fr, "xarm_cell", n, ep.k / PHYS_HZ)
-        for c in SO.cup_candidates(_seg(), f):
+        # Cosmos-Reason2 says WHICH object is the customer cup (a point); SAM 3 + depth give its geometry. A SAM 3 mask
+        # agrees when its box holds the point (20 px margin); see below for views where it does not.
+        pt = None; view = []
+        if COSMOS:
+            pt, raw = SO.cosmos_point(fr["rgb"], COSMOS_CUP_Q)
+            cosmos[n] = {"point_px": None if pt is None else [round(pt[0], 1), round(pt[1], 1)], "raw": raw if pt is None else None}
+        # scene 700: SAM 3 returns no mask for "paper coffee cup" on the plain white cup, but finds it as "cup"; the
+        # catalogue-radius and no-handle checks below still reject mugs
+        for c in SO.cup_candidates(_seg(), f, concepts=("paper coffee cup", "cup")):
             if "xy" not in c or abs(c["radius"] - r_model) > 0.006 or "handle_not_visible" not in c["quality"]:
                 continue
             if near is not None and np.hypot(c["xy"][0] - near[0], c["xy"][1] - near[1]) > near_tol:
                 continue
-            cands.append(c)
+            if pt is not None:
+                x0, y0, x1, y1 = c["box"]
+                c["cosmos_point"] = bool(x0 - 20 <= pt[0] <= x1 + 20 and y0 - 20 <= pt[1] <= y1 + 20)
+            view.append(c)
+        # Cosmos disambiguates only when it agrees with a SAM 3 mask; a point on nothing (it sometimes points at an
+        # image edge when no cup is visible) leaves SAM 3 filtering alone for that view
+        agree = [c for c in view if c.get("cosmos_point")]
+        cands.extend(agree if agree else view)
+        if n in cosmos:
+            cosmos[n]["agrees_with_sam3"] = bool(agree)
     if not cands:
-        return None, {"n_candidates": 0}
+        return None, {"n_candidates": 0, "cosmos": cosmos}
     best = max(cands, key=lambda c: c["score"])
     grp = [c for c in cands if np.hypot(c["xy"][0] - best["xy"][0], c["xy"][1] - best["xy"][1]) < 0.015]
     w = np.array([1.0 / max(c["sigma_xy_m"], 5e-4) ** 2 for c in grp]); xy = (np.array([c["xy"] for c in grp]) * w[:, None]).sum(0) / w.sum()
     rim = float(np.average([c["rim_z"] for c in grp], weights=w))
     return {"xy": xy.tolist(), "rim_z": rim, "z_base": rim - float(model["h"]), "views": [c["sensor"] for c in grp],
-            "scores": [round(c["score"], 3) for c in grp], "radius": [round(c["radius"], 4) for c in grp]}, {"n_candidates": len(cands)}
+            "scores": [round(c["score"], 3) for c in grp], "radius": [round(c["radius"], 4) for c in grp],
+            "cosmos_selected": [bool(c.get("cosmos_point")) for c in grp], "cosmos": cosmos}, {"n_candidates": len(cands), "cosmos": cosmos}
 
 
 def _cup_dict(o, cup):

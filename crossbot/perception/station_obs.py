@@ -51,3 +51,41 @@ def cup_candidates(seg, frame: RGBDFrame, concepts: Sequence[str] = CUP_CONCEPTS
                     "n_points": int(o.n_points), "residual_m": float(o.residual_m), "box": [float(v) for v in d.box_xyxy],
                     "quality": list(o.quality), "sensor": frame.sensor_id})
     return sorted([c for c in out if "xy" in c], key=lambda c: -c["score"]) + [c for c in out if "xy" not in c]
+
+
+COSMOS_URL = os.environ.get("CROSSBOT_COSMOS_URL", "http://127.0.0.1:8001")
+COSMOS_MODEL = os.environ.get("CROSSBOT_COSMOS_MODEL", "cosmos-reason2-8b")
+VLLM_ENV = Path.home() / ".config/crossbot/vllm.env"
+
+
+def _cosmos_key() -> str:
+    for line in (VLLM_ENV.read_text().splitlines() if VLLM_ENV.exists() else []):
+        k, _, v = line.partition("=")
+        if "KEY" in k.upper() and v.strip():
+            return v.strip().strip('"')
+    return os.environ.get("VLLM_API_KEY", "")
+
+
+def cosmos_point(rgb: np.ndarray, query: str, timeout_s: float = 60.0):
+    """Ask Cosmos-Reason2 (the shared vLLM server) to point at the object `query` describes in one image. Returns
+    ((x_px, y_px) or None, raw answer text). The model answers point_2d in 0-1000 normalised image coordinates (checked on
+    848x480 frames: y up to 650), converted here to pixels. None = no parsable point (unreachable, refused, no object)."""
+    import base64, io, json, re, urllib.request
+    from PIL import Image
+    h, w = rgb.shape[:2]; buf = io.BytesIO(); Image.fromarray(np.asarray(rgb, np.uint8)).save(buf, "PNG")
+    q = query + ' Answer only JSON: {"point_2d": [x, y], "label": "..."}. If it is not visible answer {"point_2d": null}.'
+    body = {"model": COSMOS_MODEL, "temperature": 0, "max_tokens": 1500, "messages": [{"role": "user", "content": [
+        {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()}},
+        {"type": "text", "text": q}]}]}
+    req = urllib.request.Request(COSMOS_URL + "/v1/chat/completions", data=json.dumps(body).encode(),
+                                 headers={"Authorization": "Bearer " + _cosmos_key(), "Content-Type": "application/json"})
+    try:
+        m = json.load(urllib.request.urlopen(req, timeout=timeout_s))["choices"][0]["message"]
+    except Exception as ex:                       # server down: caller falls back to SAM 3 alone and records it
+        return None, "error: " + str(ex)[:120]
+    txt = " ".join(str(m.get(k) or "") for k in ("content", "reasoning_content", "reasoning"))
+    hit = re.findall(r'"point_2d"\s*:\s*\[\s*([0-9.]+)\s*,\s*([0-9.]+)\s*\]', txt)
+    if not hit:
+        return None, txt[-200:]
+    nx, ny = (float(v) for v in hit[-1])
+    return (nx / 1000.0 * w, ny / 1000.0 * h), txt[-200:]
