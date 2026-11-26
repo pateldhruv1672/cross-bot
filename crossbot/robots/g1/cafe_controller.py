@@ -138,7 +138,8 @@ class G1CafeController:
         """What the core live bridge reads (core-bridge-g1): skills, accepted params, state, pose."""
         tabs = sorted(self.tables)
         return {"executor": ROBOT, "robot": ROBOT, "skills": list(SKILLS), "state": self.state, "busy": self.active is not None,
-                "accepts": {"navigate_to": {"target": list(PICK_TARGETS) + tabs}, "pick": {"object": ["tray"]},
+                "accepts": {"navigate_to": {"target": list(PICK_TARGETS) + tabs + sorted(k for k, v in self.tables_out.items() if "approach" in v)},
+                            "pick": {"object": ["tray"]},
                             "carry": {"object": ["tray"], "dest": tabs}, "place": {"object": ["tray"], "target": tabs}},
                 "tables_out_of_scope": self.tables_out, "deliveries": self.deliveries,
                 "robot_pose_lab": self._pose(), "robot_pose_source": self.body.pose_source, "frame": "coffee_lab",
@@ -211,7 +212,7 @@ class G1CafeController:
             tgt = pr.get("target")
             if self.state != "idle":
                 return f"navigate_to refused in state {self.state}; only carry moves a loaded robot"
-            if tgt not in PICK_TARGETS and tgt not in self.tables:
+            if tgt not in PICK_TARGETS and tgt not in self.tables and not (tgt in self.tables_out and "approach" in self.tables_out[tgt]):
                 return self._table_reason(tgt, "navigate_to target")
             return self._route_checks(pr, tgt, p, required=True)
         if sk == "pick":
@@ -244,7 +245,7 @@ class G1CafeController:
     def _approach(self, tgt) -> dict:
         if tgt in PICK_TARGETS:
             return {"xy": list(self.pickup["xy"]), "yaw_deg": self.pickup["yaw_deg"]}
-        a = self.tables[tgt]["approach"]
+        a = (self.tables.get(tgt) or self.tables_out[tgt])["approach"]   # out-of-placement-scope tables: walking only
         return {"xy": a[:2], "yaw_deg": a[2]}
 
     def _route_checks(self, pr, tgt, p, required) -> Optional[str]:
@@ -291,6 +292,8 @@ class G1CafeController:
 
     def _route_step(self, j, sim_t, dt):
         p = self._pose(); yaw = math.radians(p[3]); posture = "carry" if j["loaded"] else "hold"
+        if not j.get("clock_started"):               # the host steps a controller only while it is busy, so the sim time seen
+            j["t0"], j["prog"], j["clock_started"] = sim_t, (sim_t, j["prog"][1]), True   # in start() can be stale: start clocks here
         f = self.speed_factor
         if f <= 0.0:                                 # local hold: stand still and pause the route clocks (timeout, stall)
             self.body.drive(0.0, 0.0, 0.0, posture)

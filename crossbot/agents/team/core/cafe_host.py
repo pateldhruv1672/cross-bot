@@ -60,6 +60,8 @@ def main(argv=None):
     ap.add_argument("--physics-hz", type=int, default=200); ap.add_argument("--cam-hz", type=float, default=15.0)
     ap.add_argument("--cam-res", default="848x480"); ap.add_argument("--preflight-only", action="store_true")
     ap.add_argument("--check-services", action="store_true")
+    ap.add_argument("--preflight-json", default=None, help="use a preflight.json written moments ago by --preflight-only in a separate "
+                    "process (pxr from omni.usd.libs must not be imported before Kit registers its schemas)")
     ap.add_argument("--follow-cam", default="", help="comma-separated robot ids: a camera that follows their midpoint (recorded)")
     a = ap.parse_args(argv)
     run = Path(os.path.expanduser(a.run_dir)); run.mkdir(parents=True, exist_ok=True)
@@ -71,7 +73,14 @@ def main(argv=None):
         if spec.get(k_spec):
             os.environ[k_env] = str(spec[k_spec])
     required = tuple(spec.get("robots") or ())
-    pf = preflight(a.usd, a.bind, a.scenario, spec, check_services=a.check_services, required=required or None)
+    if a.preflight_json:
+        pf = json.loads(Path(a.preflight_json).read_text(encoding="utf-8"))
+        if time.time() - float(pf.get("t", 0)) > 900 or pf.get("binds") != a.bind or pf.get("usd") != a.usd:
+            print("FAIL preflight_json: stale or for other bindings/stage; rerun --preflight-only", flush=True)
+            return 2
+    else:
+        pf = preflight(a.usd, a.bind, a.scenario, spec, check_services=a.check_services, required=required or None)
+        pf.update({"binds": a.bind, "usd": a.usd})
     jdump(run / "preflight.json", pf)
     for it in pf["items"]:
         print(("PASS " if it["ok"] else "FAIL ") + f"{it['id']}: {it['detail']}  [{it['owner']}]", flush=True)
@@ -132,7 +141,13 @@ def main(argv=None):
             cam.GetFocalLengthAttr().Set(10.0); cam.GetHorizontalApertureAttr().Set(ha); cam.GetVerticalApertureAttr().Set(ha * H / W)
             cam.GetClippingRangeAttr().Set(Gf.Vec2f(0.05, 100.0))
             cam_paths["follow"] = "/World/CafeHostCameras/follow"
-        robot_prims = {r: core.identity.get(r, {}).get(r) for r in [s.robot for s in core.slots]}
+        robot_prims = {}
+        from pxr import UsdPhysics as _UP
+        for r_ in [s.robot for s in core.slots]:           # the moving base link (pelvis / base), not the static robot Xform
+            root_ = core.identity.get(r_, {}).get(r_)
+            rp = stage.GetPrimAtPath(root_) if root_ else None
+            base_ = next((str(q.GetPath()) for q in (Usd.PrimRange(rp) if rp else []) if q.GetName() in ("pelvis", "base") and q.HasAPI(_UP.RigidBodyAPI)), None)
+            robot_prims[r_] = base_ or root_
         scoring = run / "scoring"; scoring.mkdir(parents=True, exist_ok=True)
         truth_f = open(scoring / "robots_truth.jsonl", "a", encoding="utf-8")   # SCORING ONLY: never read by robots or agents
 
@@ -140,7 +155,7 @@ def main(argv=None):
             p = stage.GetPrimAtPath(path) if path else None
             if not p:
                 return None
-            t_ = UsdGeom.Xformable(p).ComputeLocalToWorldTransform(0).ExtractTranslation()
+            t_ = UsdGeom.Xformable(p).ComputeLocalToWorldTransform(Usd.TimeCode.Default()).ExtractTranslation()
             return [float(t_[0]), float(t_[1]), float(t_[2])]
 
         def _follow_update():

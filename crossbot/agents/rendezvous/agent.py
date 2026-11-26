@@ -418,8 +418,12 @@ class Agent:
                 return self.finish("leg1_failed", res)
             self.phase = "wait_partner"
             t0 = time.time()
-            while not [e for e in self.peer_events("rv_arrived") if e["payload"].get("table") == self.goal["meet"]]:
-                self.poll(); time.sleep(0.5)
+            while not [e for e in self.peer_events("rv_arrived") if e["payload"].get("table") == self.goal["meet"] and e["payload"].get("success")]:
+                self.poll()
+                done = [e for e in self.peer_events("rv_done") if e["payload"].get("outcome") != "done"]
+                if done:
+                    return self.finish("partner_failed", {"partner_outcome": done[-1]["payload"].get("outcome"), "event_seq": done[-1]["seq"]})
+                time.sleep(0.5)
             self.j("partner_arrived", waited_s=round(time.time() - t0, 1))
             self.phase = "negotiate"
             ag = self.negotiate(self.goal["then"])

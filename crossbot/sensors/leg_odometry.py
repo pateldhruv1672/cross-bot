@@ -103,7 +103,12 @@ class LegInertialOdometry:
         self.var_xy, self.var_yaw, self._t, self._feet, self.dist = sigma_xy ** 2, sigma_yaw ** 2, None, None, 0.0
 
     def update(self, t: float, q: Dict[str, float], gyro: Sequence[float], accel: Sequence[float],
-               foot_force: Optional[Dict[str, float]] = None, force_threshold: float = 15.0) -> None:
+               foot_force: Optional[Dict[str, float]] = None, force_threshold: float = 15.0,
+               leg_load: Optional[Dict[str, float]] = None, load_frac: float = 0.5) -> None:
+        """leg_load: per-leg load indicator from the robot's own motors (e.g. |knee torque|); stance = legs carrying at least
+        load_frac of the most loaded leg. Preferred over foot height: in a low-clearance trot all four feet stay within a
+        couple of centimetres, and averaging swing legs in cancels the velocity over a gait cycle (measured: estimate stuck
+        while the robot walked 5.6 m, run rv_1126_d)."""
         feet = foot_positions(self.geo, q)
         w = np.asarray(gyro, float); a = np.asarray(accel, float)
         if self._t is None:
@@ -128,6 +133,9 @@ class LegInertialOdometry:
         hz = {k: (R @ p)[2] for k, p in feet.items()}
         if foot_force:
             st = tuple(k for k in feet if float(foot_force.get(k, 0.0)) > force_threshold)
+        elif leg_load:
+            mx = max(float(v) for v in leg_load.values()) or 1e-9
+            st = tuple(k for k in feet if float(leg_load.get(k, 0.0)) >= load_frac * mx)
         else:
             lo = min(hz.values()); st = tuple(k for k in feet if hz[k] <= lo + self.stance_band_m)
         vs = [-(feet[k] - self._feet[k]) / dt - np.cross(w, feet[k]) for k in st]

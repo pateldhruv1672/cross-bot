@@ -1284,7 +1284,9 @@ class Go2IsaacBody:
         imu = None
         if self.odom is not None:
             imu = self.imu.read()
-            self.odom.update(t_s, {n: float(qq[i]) for n, i in zip(self.pol.joint_names, o.idx)}, imu["gyro"], imu["accel"])
+            load = {leg: abs(float(o.tau[0, i])) for n, i in zip(self.pol.joint_names, o.idx) for leg in (n.split("_")[0],) if n.endswith("calf_joint")}
+            self.odom.update(t_s, {n: float(qq[i]) for n, i in zip(self.pol.joint_names, o.idx)}, imu["gyro"], imu["accel"],
+                             leg_load=load)                     # stance from the robot's own knee-motor torque command
         if t_s - self._last_score_t >= 0.5:                           # SCORING ONLY: simulator pose next to the estimate
             tr_ = self._np(art.get_root_transforms())[0]
             self.score_log.append({"t": round(t_s, 3), "truth": [round(float(tr_[0]), 4), round(float(tr_[1]), 4),
