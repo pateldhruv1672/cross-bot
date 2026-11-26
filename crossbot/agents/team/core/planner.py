@@ -24,7 +24,7 @@ def reply_schema(key: str) -> Dict[str, Any]:
             "additionalProperties": True}
 
 
-def repetition(text: str, n: int = 12, min_count: int = 3, flag_repeats: int = 5, flag_share: float = 0.10) -> Dict[str, Any]:
+def repetition(text: str, n: int = 12, min_count: int = 3, flag_repeats: int = 10, flag_share: float = 0.10) -> Dict[str, Any]:
     """Diagnostic (never cuts a call): word 12-grams occurring min_count+ times in the reasoning. flag = one of them occurs
     flag_repeats+ times or repeated 12-grams cover more than flag_share of the reasoning (quoting a prompt line 3 times is not
     a loop; the 31k-token greedy loop repeated whole paragraphs)."""
