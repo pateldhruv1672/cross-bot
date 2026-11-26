@@ -1,0 +1,21 @@
+model,skill,episodes,deploy_mae_rad,hold_mae_rad,source
+"ACT S1 full, absolute, 100 steps/chunk",1,held-out val (10 ep),0.799742830651147,0.0038285714150073807,spark_s1_val.json
+"ACT S1 full, absolute, 100 steps/chunk",1,training (5 ep),0.06804285730634417,0.0033571428378179136,spark_s1_train5.json
+"ACT S1 25% delta, 100 steps/chunk",1,held-out val (10 ep),0.4317714285714286,0.0038285714150073807,spark_s1_t25_delta_val.json
+"ACT S1 25% delta, 10 steps/chunk",1,held-out val (10 ep),0.02927142857142857,0.0038285714150073807,spark_s1_t25_delta_val_nas10.json
+"ACT S1 25% delta, 3 steps/chunk",1,held-out val (10 ep),0.015957142857142857,0.0038285714150073807,spark_s1_t25_delta_val_nas3.json
+"π0.5 ckpt 3000, 50 steps/chunk",1,training (ep 0),0.2474,0.0041,offline_003000.json
+"π0.5 ckpt 3000, 50 steps/chunk",2,training (ep 1),0.0151,0.0021,offline_003000.json
+"π0.5 ckpt 3000, 50 steps/chunk",3,training (ep 2),0.07,0.0036,offline_003000.json
+"π0.5 ckpt 3000, 50 steps/chunk",4,training (ep 3),0.3359,0.0069,offline_003000.json
+"π0.5 ckpt 3000, 10 steps/chunk",1,training (ep 0),0.0318,0.0032,offline_003000_nas10.json
+"π0.5 ckpt 3000, 10 steps/chunk",2,training (ep 1),0.0153,0.0021,offline_003000_nas10.json
+"π0.5 ckpt 3000, 10 steps/chunk",3,training (ep 2),0.0216,0.0029,offline_003000_nas10.json
+"π0.5 ckpt 3000, 10 steps/chunk",4,training (ep 3),0.0989,0.0086,offline_003000_nas10.json
+"π0.5 ckpt 3000, 1 step/chunk",1,training (ep 0),0.0088,0.0032,offline_003000_nas1.json
+"π0.5 ckpt 3000, 1 step/chunk",2,training (ep 1),0.0057,0.0021,offline_003000_nas1.json
+"π0.5 ckpt 3000, 1 step/chunk",3,training (ep 2),0.0071,0.0029,offline_003000_nas1.json
+"π0.5 ckpt 3000, 1 step/chunk",4,training (ep 3),0.014,0.0086,offline_003000_nas1.json
+"LiLa-WAM xArm S1–S4, 25%, absolute",all,held-out val,0.06401181221008301,,metrics.jsonl best
+"LiLa-WAM xArm S1–S4, 25%, delta",all,held-out val,0.01856420934200287,,metrics.jsonl best
+"LiLa-WAM G1 tray delivery, delta",all,held-out val,0.007185985334217548,,metrics.jsonl best

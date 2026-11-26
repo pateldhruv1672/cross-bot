@@ -154,7 +154,31 @@ class CoffeeStationTask:
 
     def add_fixtures(self, sc: Dict):
         fx = sc["fixtures"]; st = self.stage
-        if "tray" in fx:
+        if "tray" in fx and fx["tray"].get("model") == "g1_flat_tray":
+            # G1 FLAT_TRAY exactly as the G1 recordings build it (crossbot/robots/g1/tray_sim.py:377-390 @88a5338): one rigid
+            # body with mass and CCD, five wood boxes (bottom + four walls), wood physics material mu 0.45/0.40, restitution 0,
+            # friction combine average. Box parts in the tray frame; here the 0.448 m side lies along the tray-frame x.
+            t = fx["tray"]; Lx, Ly, H = [float(v) for v in t["size"]]; tw, b = float(t["wall"]), float(t["floor"])
+            root = self.task_path + "/tray"
+            tray = UsdGeom.Xform.Define(st, root); _set_pose(tray.GetPrim(), t["pos"], t["yaw_deg"])
+            tp = tray.GetPrim()
+            UsdPhysics.RigidBodyAPI.Apply(tp)
+            UsdPhysics.MassAPI.Apply(tp).CreateMassAttr(float(t["mass"]))
+            PhysxSchema.PhysxRigidBodyAPI.Apply(tp).CreateEnableCCDAttr(bool(t.get("ccd", True)))
+            mu_s, mu_d = t.get("mu", [0.45, 0.40])
+            m_wood = physics_material(st, self.task_path + "/PhysicsMaterials/tray_wood", float(mu_s), float(mu_d), 0.0, combine="average")
+            wood = tuple(float(v) for v in t.get("rgb", (0.55, 0.36, 0.20)))
+            parts = [("bottom", (Lx, Ly, b), (0, 0, b / 2)),
+                     ("wall_front", (tw, Ly, H), (Lx / 2 - tw / 2, 0, H / 2)), ("wall_back", (tw, Ly, H), (-Lx / 2 + tw / 2, 0, H / 2)),
+                     ("wall_left", (Lx, tw, H), (0, Ly / 2 - tw / 2, H / 2)), ("wall_right", (Lx, tw, H), (0, -Ly / 2 + tw / 2, H / 2))]
+            for n, sz, pos in parts:
+                c = UsdGeom.Cube.Define(st, f"{root}/{n}"); c.CreateSizeAttr(1.0)
+                c.AddTranslateOp().Set(Gf.Vec3d(*pos)); c.AddScaleOp().Set(Gf.Vec3f(*sz))
+                c.CreateDisplayColorAttr([Gf.Vec3f(*wood)])
+                UsdPhysics.CollisionAPI.Apply(c.GetPrim())
+                UsdShade.MaterialBindingAPI.Apply(c.GetPrim()).Bind(m_wood, UsdShade.Tokens.strongerThanDescendants, "physics")
+            tp.SetCustomDataByKey("crossbot:tray_model", "g1_flat_tray")
+        elif "tray" in fx:              # BASELINE fixture_v1: old static procedural fixture tray (colliders only, no rigid body)
             t = fx["tray"]; L, W, H = t["size"]; root = self.task_path + "/tray"
             UsdGeom.Xform.Define(st, root); _set_pose(st.GetPrimAtPath(root), t["pos"], t["yaw_deg"])
             wood = (0.55, 0.38, 0.22)

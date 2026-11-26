@@ -1,0 +1,31 @@
+{
+ "pick_cup_and_place_on_tray": {
+  "episode": 3,
+  "frames": 100,
+  "deploy_mae_rad": 0.0989,
+  "hold_mae_rad": 0.0086,
+  "chunk_ms_median": 345.0
+ },
+ "pick_cup_and_place_under_outlet": {
+  "episode": 0,
+  "frames": 100,
+  "deploy_mae_rad": 0.0318,
+  "hold_mae_rad": 0.0032,
+  "chunk_ms_median": 357.0
+ },
+ "press_button": {
+  "episode": 1,
+  "frames": 79,
+  "deploy_mae_rad": 0.0153,
+  "hold_mae_rad": 0.0021,
+  "chunk_ms_median": 344.0
+ },
+ "take_cup_from_machine_and_place_on_table": {
+  "episode": 2,
+  "frames": 100,
+  "deploy_mae_rad": 0.0216,
+  "hold_mae_rad": 0.0029,
+  "chunk_ms_median": 356.0
+ },
+ "vram_peak_gb": 9.53
+}

@@ -1,0 +1,9 @@
+[Unit]
+Description=Cross-Bot pi0.5 LoRA-vision + full action expert, 60% per skill, 5000 steps (Dhruv 2026-11-24 22:20)
+
+[Service]
+Type=simple
+ExecStart=%h/Dhruv/train/cmp_v1/pi05_lora60/train5k.sh
+StandardOutput=append:%h/Dhruv/train/cmp_v1/pi05_lora60/train5k.log
+StandardError=append:%h/Dhruv/train/cmp_v1/pi05_lora60/train5k.log
+Restart=no

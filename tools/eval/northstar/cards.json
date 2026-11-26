@@ -1,0 +1,641 @@
+{
+ "version": 1,
+ "selection_rule": "applicable components only; maximise (s+1)/(n+2) of development history for the scene group; ties -> scripted expert",
+ "history_source": "development scenes only (docs/eval/northstar/heldout_manifest.json dev_*); test results never update cards",
+ "components": {
+  "expert.to_spout": {
+   "stage": "S1",
+   "kind": "scripted",
+   "entry": "collect.run_to_spout(ep, o, goal, side)",
+   "inputs": [
+    "cup pose (privileged simulator truth)",
+    "machine geometry",
+    "arm joint state"
+   ],
+   "privileged_inputs": true,
+   "applicability": [
+    "cup on the table, upright, not grasped",
+    "arm A gripper open",
+    "cup within the sampler's start band or reachable by the planner"
+   ],
+   "recovery_options": [
+    "retry with plan_retry=3 and approach_plans=5 (already default in serve100 knobs)",
+    "cuRobo home then retry"
+   ],
+   "known_failures": [
+    "TrackingError on slide_in when the scene uses the proxy machine (spark v1/v2, invalid runs)",
+    "side-grasp instability of the light open cup (cup_reliability round 1, GPU PhysX)"
+   ],
+   "prior_evidence": "serve100 collection: 100 full-chain successes of 200 attempts on the laptop (stage split not extracted); Spark smoke expert_smoke_i1_spark_v3 ok",
+   "status": "available",
+   "history": {
+    "dev_in_range": {
+     "n": 6,
+     "s": 6,
+     "runs": [
+      "dev_c4_b1/t0_60001",
+      "dev_c4_b1/t1_60004",
+      "dev_c4_b1/t2_60006",
+      "dev_c4_b1/t3_60007",
+      "dev_c4_b1/t4_60018",
+      "smoke_c5_d60001_v1"
+     ]
+    },
+    "dev_left_side": {
+     "n": 4,
+     "s": 4,
+     "runs": [
+      "dev_c4_b1/t5_60000",
+      "dev_c4_b1/t6_60002",
+      "dev_c4_b1/t7_60003",
+      "smoke_c5_d60000_v2"
+     ]
+    }
+   }
+  },
+  "expert.press": {
+   "stage": "S2",
+   "kind": "scripted",
+   "entry": "collect.run_press(ep, 'one_cup')",
+   "inputs": [
+    "button pose (machine geometry)",
+    "arm joint state"
+   ],
+   "privileged_inputs": false,
+   "applicability": [
+    "cup under the outlet",
+    "arm A free (not holding)"
+   ],
+   "recovery_options": [
+    "re-press once"
+   ],
+   "known_failures": [],
+   "prior_evidence": "press_button runs v4-v6: 88/90 verified presses (multitable)",
+   "status": "available",
+   "history": {
+    "dev_in_range": {
+     "n": 6,
+     "s": 6,
+     "runs": [
+      "dev_c4_b1/t0_60001",
+      "dev_c4_b1/t1_60004",
+      "dev_c4_b1/t2_60006",
+      "dev_c4_b1/t3_60007",
+      "dev_c4_b1/t4_60018",
+      "smoke_c5_d60001_v1"
+     ]
+    },
+    "dev_left_side": {
+     "n": 4,
+     "s": 4,
+     "runs": [
+      "dev_c4_b1/t5_60000",
+      "dev_c4_b1/t6_60002",
+      "dev_c4_b1/t7_60003",
+      "smoke_c5_d60000_v2"
+     ]
+    }
+   }
+  },
+  "expert.from_spout": {
+   "stage": "S3",
+   "kind": "scripted",
+   "entry": "collect.run_from_spout(ep, o, goal={xy: handover}, side=A)",
+   "inputs": [
+    "cup pose (privileged)",
+    "handover spot",
+    "arm joint state"
+   ],
+   "privileged_inputs": true,
+   "parameters": {
+    "handover_offset_xy": [
+     0.0,
+     0.0
+    ]
+   },
+   "applicability": [
+    "cup under the outlet, filled, upright, not grasped",
+    "machine idle"
+   ],
+   "recovery_options": [
+    "retry with alternate handover offset (lookahead D1)",
+    "cuRobo home then retry"
+   ],
+   "known_failures": [
+    "left-side handover spots under-represented in successful collection (5/100 training runs)",
+    "dev_c4_b1 60001: carry/descend to the nominal handover spot unplannable (all carry yaws); C5 smoke on the same scene succeeded at -15 mm",
+    "dev_c4_b1 60006: slide-out plan none",
+    "dev_c4_b1 60002 (left side): tilt abort 47 deg during carry (spill proxy)"
+   ],
+   "prior_evidence": "serve100 collection",
+   "status": "available",
+   "history": {
+    "dev_in_range": {
+     "n": 6,
+     "s": 4,
+     "runs": [
+      "dev_c4_b1/t0_60001",
+      "dev_c4_b1/t1_60004",
+      "dev_c4_b1/t2_60006",
+      "dev_c4_b1/t3_60007",
+      "dev_c4_b1/t4_60018",
+      "smoke_c5_d60001_v1"
+     ]
+    },
+    "dev_left_side": {
+     "n": 4,
+     "s": 3,
+     "runs": [
+      "dev_c4_b1/t5_60000",
+      "dev_c4_b1/t6_60002",
+      "dev_c4_b1/t7_60003",
+      "smoke_c5_d60000_v2"
+     ]
+    }
+   }
+  },
+  "expert.to_tray": {
+   "stage": "S4",
+   "kind": "scripted",
+   "entry": "collect.run_side_place(ep, cup, tray_goal, side=B, lidded=False)",
+   "inputs": [
+    "cup pose (privileged)",
+    "tray pose",
+    "arm joint state"
+   ],
+   "privileged_inputs": true,
+   "applicability": [
+    "cup at the handover spot, upright, not grasped",
+    "arm A cleared (collect._clear_arm)"
+   ],
+   "recovery_options": [
+    "place_yaw_retry",
+    "cuRobo home then retry"
+   ],
+   "known_failures": [
+    "held-model planning refusals near the tray rim",
+    "dev_c4_b1 60018: TrackingError in arm A clear phase (38 deg, retry 8 deg)",
+    "smoke_c5_d60000_v2 imagination -15 mm: side grasp at the handover spot unreachable"
+   ],
+   "prior_evidence": "serve100 collection",
+   "status": "available",
+   "history": {
+    "dev_in_range": {
+     "n": 4,
+     "s": 3,
+     "runs": [
+      "dev_c4_b1/t1_60004",
+      "dev_c4_b1/t3_60007",
+      "dev_c4_b1/t4_60018",
+      "smoke_c5_d60001_v1"
+     ]
+    },
+    "dev_left_side": {
+     "n": 1,
+     "s": 1,
+     "runs": [
+      "smoke_c5_d60000_v2"
+     ]
+    }
+   }
+  },
+  "act.s1": {
+   "stage": "S1",
+   "kind": "learned",
+   "entry": "policy_server.py ACT ~/Dhruv/train/cmp_v1/act_s1/checkpoints/last",
+   "inputs": [
+    "3 RGB cameras 480x848",
+    "16-D joint/gripper state"
+   ],
+   "privileged_inputs": false,
+   "applicability": [
+    "checkpoint exists",
+    "cup on the table"
+   ],
+   "recovery_options": [],
+   "known_failures": [
+    "smoke dev 60004: arm moves toward the machine repeatedly, never grasps the cup; tick cap 800"
+   ],
+   "status": "available: checkpoint step 30000 (~/Dhruv/train/cmp_v1/act_s1/checkpoints/last)",
+   "history": {
+    "dev_in_range": {
+     "n": 1,
+     "s": 0,
+     "runs": [
+      "smoke_c2_act_s1_d60004"
+     ]
+    },
+    "dev_left_side": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    }
+   }
+  },
+  "act.s2": {
+   "stage": "S2",
+   "kind": "learned",
+   "entry": "policy_server.py ACT act_s2",
+   "inputs": [
+    "3 RGB",
+    "16-D state"
+   ],
+   "privileged_inputs": false,
+   "applicability": [
+    "checkpoint exists"
+   ],
+   "recovery_options": [],
+   "known_failures": [],
+   "status": "queued on the laptop",
+   "history": {
+    "dev_in_range": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    },
+    "dev_left_side": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    }
+   }
+  },
+  "act.s3": {
+   "stage": "S3",
+   "kind": "learned",
+   "entry": "policy_server.py ACT act_s3",
+   "inputs": [
+    "3 RGB",
+    "16-D state"
+   ],
+   "privileged_inputs": false,
+   "applicability": [
+    "checkpoint exists"
+   ],
+   "recovery_options": [],
+   "known_failures": [],
+   "status": "queued on the laptop",
+   "history": {
+    "dev_in_range": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    },
+    "dev_left_side": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    }
+   }
+  },
+  "act.s4": {
+   "stage": "S4",
+   "kind": "learned",
+   "entry": "policy_server.py ACT act_s4",
+   "inputs": [
+    "3 RGB",
+    "16-D state"
+   ],
+   "privileged_inputs": false,
+   "applicability": [
+    "checkpoint exists"
+   ],
+   "recovery_options": [],
+   "known_failures": [],
+   "status": "queued on the laptop",
+   "history": {
+    "dev_in_range": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    },
+    "dev_left_side": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    }
+   }
+  },
+  "wam.s1_s4": {
+   "stage": "S1-S4",
+   "kind": "learned",
+   "entry": "policy_server.py LiLa-WAM backend",
+   "inputs": [
+    "RGB",
+    "state"
+   ],
+   "privileged_inputs": false,
+   "applicability": [
+    "backend ready (parallelRun/wam)"
+   ],
+   "recovery_options": [],
+   "known_failures": [],
+   "status": "superseded by per-stage lila.s1..s4 cards (same backend, one skill per stage)",
+   "history": {
+    "dev_in_range": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    },
+    "dev_left_side": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    }
+   }
+  },
+  "curobo.home": {
+   "stage": "recovery",
+   "kind": "primitive",
+   "entry": "planned move of one arm to HOME with the scene as obstacles",
+   "inputs": [
+    "arm joint state",
+    "scene obstacles"
+   ],
+   "privileged_inputs": true,
+   "applicability": [
+    "arm not holding the cup"
+   ],
+   "recovery_options": [],
+   "known_failures": [],
+   "status": "available",
+   "history": {
+    "dev_in_range": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    },
+    "dev_left_side": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    }
+   }
+  },
+  "lila.s1": {
+   "stage": "S1",
+   "kind": "learned",
+   "entry": "tools/eval/policy_server_lila.py (crossbot/wam) skill 1 s1_table_to_outlet; run ~/Dhruv/wam/runs/lila_xarm_serve100_t25_delta_v1 ema_best.pt (delta_state targets, chunk 24, execute 12 at 15 Hz)",
+   "inputs": [
+    "3 RGB cameras mosaic (bird_eye|left_wrist|right_wrist) 768x144",
+    "16-D joint/gripper state"
+   ],
+   "privileged_inputs": false,
+   "applicability": [
+    "backend ready (parallelRun/wam)",
+    "cup on the table"
+   ],
+   "recovery_options": [],
+   "known_failures": [
+    "dev_c3_lila_s1 (2026-11-24): 0/15, all tick cap; demo-like approach then no grasp: min TCP-cup 0.016-0.36 m, gripper never closes on the cup (closes in mid-air in 4 scenes), cup pushed or tipped in 6 scenes, joints saturate near limits afterwards"
+   ],
+   "status": "available 2026-11-24: xArm t25 delta run done (WAM agent)",
+   "history": {
+    "dev_in_range": {
+     "n": 10,
+     "s": 0,
+     "runs": [
+      "dev_c3_lila_s1"
+     ]
+    },
+    "dev_left_side": {
+     "n": 5,
+     "s": 0,
+     "runs": [
+      "dev_c3_lila_s1"
+     ]
+    }
+   }
+  },
+  "lila.s2": {
+   "stage": "S2",
+   "kind": "learned",
+   "entry": "tools/eval/policy_server_lila.py (crossbot/wam) skill 2 s2_press_button; run ~/Dhruv/wam/runs/lila_xarm_serve100_t25_delta_v1 ema_best.pt (delta_state targets, chunk 24, execute 12 at 15 Hz)",
+   "inputs": [
+    "3 RGB cameras mosaic (bird_eye|left_wrist|right_wrist) 768x144",
+    "16-D joint/gripper state"
+   ],
+   "privileged_inputs": false,
+   "applicability": [
+    "backend ready (parallelRun/wam)",
+    "previous stage done"
+   ],
+   "recovery_options": [],
+   "known_failures": [],
+   "status": "available 2026-11-24: xArm t25 delta run done (WAM agent)",
+   "history": {
+    "dev_in_range": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    },
+    "dev_left_side": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    }
+   }
+  },
+  "lila.s3": {
+   "stage": "S3",
+   "kind": "learned",
+   "entry": "tools/eval/policy_server_lila.py (crossbot/wam) skill 3 s3_outlet_to_handover; run ~/Dhruv/wam/runs/lila_xarm_serve100_t25_delta_v1 ema_best.pt (delta_state targets, chunk 24, execute 12 at 15 Hz)",
+   "inputs": [
+    "3 RGB cameras mosaic (bird_eye|left_wrist|right_wrist) 768x144",
+    "16-D joint/gripper state"
+   ],
+   "privileged_inputs": false,
+   "applicability": [
+    "backend ready (parallelRun/wam)",
+    "previous stage done"
+   ],
+   "recovery_options": [],
+   "known_failures": [],
+   "status": "available 2026-11-24: xArm t25 delta run done (WAM agent)",
+   "history": {
+    "dev_in_range": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    },
+    "dev_left_side": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    }
+   }
+  },
+  "lila.s4": {
+   "stage": "S4",
+   "kind": "learned",
+   "entry": "tools/eval/policy_server_lila.py (crossbot/wam) skill 4 s4_handover_to_tray; run ~/Dhruv/wam/runs/lila_xarm_serve100_t25_delta_v1 ema_best.pt (delta_state targets, chunk 24, execute 12 at 15 Hz)",
+   "inputs": [
+    "3 RGB cameras mosaic (bird_eye|left_wrist|right_wrist) 768x144",
+    "16-D joint/gripper state"
+   ],
+   "privileged_inputs": false,
+   "applicability": [
+    "backend ready (parallelRun/wam)",
+    "previous stage done"
+   ],
+   "recovery_options": [],
+   "known_failures": [],
+   "status": "available 2026-11-24: xArm t25 delta run done (WAM agent)",
+   "history": {
+    "dev_in_range": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    },
+    "dev_left_side": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    }
+   }
+  },
+  "act.s1_delta": {
+   "stage": "S1",
+   "kind": "learned",
+   "entry": "tools/eval/policy_server.py ACT ~/Dhruv/train/cmp_v1/act_s1_t25_delta/checkpoints/last (delta_state targets via crossbot_action_space.json sidecar; 25% sample, 22 skill-1 episodes)",
+   "inputs": [
+    "3 RGB cameras 480x848",
+    "16-D joint/gripper state"
+   ],
+   "privileged_inputs": false,
+   "applicability": [
+    "checkpoint exists",
+    "cup on the table"
+   ],
+   "recovery_options": [],
+   "known_failures": [],
+   "status": "training on the laptop (2026-11-24, ETA ~16:00 PT)",
+   "history": {
+    "dev_in_range": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    },
+    "dev_left_side": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    }
+   }
+  },
+  "pi05.s1": {
+   "stage": "S1",
+   "kind": "learned",
+   "entry": "policy_server.py pi0.5 LoRA60 (merged bf16), skill 1: pick cup, place under outlet",
+   "inputs": [
+    "3 RGB cameras 480x848",
+    "16-D joint/gripper state"
+   ],
+   "privileged_inputs": false,
+   "applicability": [
+    "checkpoint exists",
+    "cup on the table"
+   ],
+   "recovery_options": [],
+   "known_failures": [],
+   "status": "training-scene checks on the laptop",
+   "history": {
+    "dev_in_range": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    },
+    "dev_left_side": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    }
+   }
+  },
+  "pi05.s2": {
+   "stage": "S2",
+   "kind": "learned",
+   "entry": "policy_server.py pi0.5 LoRA60 (merged bf16), skill 2: press one-cup button",
+   "inputs": [
+    "3 RGB",
+    "16-D state"
+   ],
+   "privileged_inputs": false,
+   "applicability": [
+    "checkpoint exists"
+   ],
+   "recovery_options": [],
+   "known_failures": [],
+   "status": "training-scene checks on the laptop",
+   "history": {
+    "dev_in_range": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    },
+    "dev_left_side": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    }
+   }
+  },
+  "pi05.s3": {
+   "stage": "S3",
+   "kind": "learned",
+   "entry": "policy_server.py pi0.5 LoRA60 (merged bf16), skill 3: take cup from machine to table",
+   "inputs": [
+    "3 RGB",
+    "16-D state"
+   ],
+   "privileged_inputs": false,
+   "applicability": [
+    "checkpoint exists"
+   ],
+   "recovery_options": [],
+   "known_failures": [],
+   "status": "training-scene checks on the laptop",
+   "history": {
+    "dev_in_range": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    },
+    "dev_left_side": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    }
+   }
+  },
+  "pi05.s4": {
+   "stage": "S4",
+   "kind": "learned",
+   "entry": "policy_server.py pi0.5 LoRA60 (merged bf16), skill 4: pick cup, place on tray",
+   "inputs": [
+    "3 RGB",
+    "16-D state"
+   ],
+   "privileged_inputs": false,
+   "applicability": [
+    "checkpoint exists"
+   ],
+   "recovery_options": [],
+   "known_failures": [],
+   "status": "training-scene checks on the laptop",
+   "history": {
+    "dev_in_range": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    },
+    "dev_left_side": {
+     "n": 0,
+     "s": 0,
+     "runs": []
+    }
+   }
+  }
+ },
+ "history_note": "Development history only. dev_c4_b1 tables 5 and 7 (S4) were killed by an infrastructure failure and are not counted for S4."
+}

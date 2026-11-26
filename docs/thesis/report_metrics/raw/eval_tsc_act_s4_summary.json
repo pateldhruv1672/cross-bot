@@ -1,0 +1,1522 @@
+{
+ "stats": {
+  "batch": 0,
+  "ticks": 15312,
+  "sim_s": 127.6,
+  "wall_s": 3343.2,
+  "physics_step_ms": {
+   "p50": 16.7,
+   "p95": 19.5
+  },
+  "render_ms": {
+   "p50": 128.3,
+   "p95": 137.2,
+   "n": 1911
+  },
+  "round_ms_incl_experts_record_planner": {
+   "p50": 2.9,
+   "p95": 1133.4,
+   "max": 328261.2
+  },
+  "mem_end": {
+   "avail_gib": 35.34,
+   "used_gib": 28.12,
+   "swap_used_gib": 0.43,
+   "rss_gib": 2.34
+  },
+  "mem_min_avail_gib": 31.32,
+  "kit_error_count": 0,
+  "kit_errors": [],
+  "ok": 0,
+  "n": 5,
+  "tracking_failures": 0,
+  "stop_reason": null
+ },
+ "episodes": [
+  {
+   "ok": false,
+   "failure": "S4: cap",
+   "harness": {
+    "mode": "C2",
+    "stages": [
+     {
+      "component": "expert.to_spout",
+      "stage": "S1",
+      "params": {},
+      "component_ok": true,
+      "rule_ok": true,
+      "ok": true,
+      "failure": null,
+      "exception": null,
+      "measure": {
+       "cup_pos": [
+        -0.6198,
+        -0.059,
+        0.9426
+       ],
+       "tilt_deg": 0.0,
+       "speed_mps": 0.0,
+       "grip": {
+        "left": 0.0,
+        "right": 0.002
+       },
+       "buttons": {
+        "power": 0.0,
+        "one_cup": 0.0,
+        "two_cups": 0.0,
+        "hot_water_steam": 0.0,
+        "rinse": 0.0,
+        "ground_coffee": 0.0
+       },
+       "machine": {
+        "power": true,
+        "brewing": null,
+        "hot_water": false,
+        "rinsing": false,
+        "ground_coffee": false
+       }
+      },
+      "wall_s": 813.5,
+      "sim_s": 19.48
+     },
+     {
+      "component": "expert.press",
+      "stage": "S2",
+      "params": {},
+      "component_ok": true,
+      "rule_ok": true,
+      "ok": true,
+      "failure": null,
+      "exception": null,
+      "measure": {
+       "cup_pos": [
+        -0.6197,
+        -0.0589,
+        0.9426
+       ],
+       "tilt_deg": 0.0,
+       "speed_mps": 0.0,
+       "grip": {
+        "left": 1.0,
+        "right": 0.002
+       },
+       "buttons": {
+        "power": 0.0,
+        "one_cup": 0.0,
+        "two_cups": 0.0,
+        "hot_water_steam": 0.0,
+        "rinse": 0.0,
+        "ground_coffee": 0.0
+       },
+       "machine": {
+        "power": true,
+        "brewing": "one_cup",
+        "hot_water": false,
+        "rinsing": false,
+        "ground_coffee": false
+       }
+      },
+      "wall_s": 150.8,
+      "sim_s": 5.88
+     },
+     {
+      "stage": "brew",
+      "ok": true,
+      "waited_sim_s": 17.93,
+      "fill_fraction": 1.0
+     },
+     {
+      "component": "expert.from_spout",
+      "stage": "S3",
+      "params": {},
+      "component_ok": true,
+      "rule_ok": true,
+      "ok": true,
+      "failure": null,
+      "exception": null,
+      "measure": {
+       "cup_pos": [
+        0.0265,
+        0.0725,
+        0.9
+       ],
+       "tilt_deg": 0.0,
+       "speed_mps": 0.0,
+       "grip": {
+        "left": 0.0,
+        "right": 0.002
+       },
+       "buttons": {
+        "power": 0.0,
+        "one_cup": 0.0,
+        "two_cups": 0.0,
+        "hot_water_steam": 0.0,
+        "rinse": 0.0,
+        "ground_coffee": 0.0
+       },
+       "machine": {
+        "power": true,
+        "brewing": null,
+        "hot_water": false,
+        "rinsing": false,
+        "ground_coffee": false
+       }
+      },
+      "wall_s": 566.5,
+      "sim_s": 16.92
+     },
+     {
+      "component": "act.s4",
+      "stage": "S4",
+      "params": {
+       "_servers": {
+        "act.s4": {
+         "port": 18792,
+         "authkey_file": "C:/Users/Dhruv/robotics/northstar-laptop-runs/tsc_act_s4/policy.key"
+        }
+       }
+      },
+      "component_ok": false,
+      "rule_ok": false,
+      "ok": false,
+      "failure": "cap",
+      "exception": null,
+      "measure": {
+       "cup_pos": [
+        0.0265,
+        0.0725,
+        0.9
+       ],
+       "tilt_deg": 0.0,
+       "speed_mps": 0.0,
+       "grip": {
+        "left": 0.002,
+        "right": 0.0
+       },
+       "buttons": {
+        "power": 0.0,
+        "one_cup": 0.0,
+        "two_cups": 0.0,
+        "hot_water_steam": 0.0,
+        "rinse": 0.0,
+        "ground_coffee": 0.0
+       },
+       "machine": {
+        "power": true,
+        "brewing": null,
+        "hot_water": false,
+        "rinsing": false,
+        "ground_coffee": false
+       }
+      },
+      "wall_s": 1318.1,
+      "sim_s": 61.8
+     }
+    ],
+    "attempts": 4,
+    "failed_attempts": 1,
+    "wall_s": 3256.5,
+    "lookahead_wall_s": 0.0,
+    "lookahead_wait_sim_s": 0.0
+   },
+   "wall_s": 3256.5,
+   "cup_start": {
+    "spawn": [
+     -0.3296,
+     -0.1149,
+     0.9
+    ],
+    "at_record_start": [
+     -0.3296,
+     -0.1149,
+     0.9
+    ],
+    "drift_xy_mm": 0.0,
+    "axis_to_outlet_mm": 309.2,
+    "settled_xyz": [
+     -0.32961,
+     -0.11493,
+     0.9
+    ],
+    "settled_tilt_deg": 0.0,
+    "dz_spawn_to_settled_mm": -0.0,
+    "settle_speed_mps": 0.0,
+    "settle_ang_speed_dps": 0.0
+   },
+   "table": 0,
+   "role": "real",
+   "fix_label": "C2 train_scene_check 788 real",
+   "fix": {
+    "grip_until_settled": true,
+    "grip_hold_margin": 0.1,
+    "approach_plans": 5,
+    "approach_ok_sum_deg": 450,
+    "retreat_retry": true,
+    "clear_arm_a": true,
+    "plan_retry": 3,
+    "lift_slowdown": 3.0,
+    "descend_fallback": true,
+    "place_extra_dz": 0.004,
+    "place_yaw_retry": true
+   },
+   "episode": "cup_place__make_coffee__0788__a0",
+   "task": "cup_place",
+   "variant": "make_coffee",
+   "fill": null,
+   "layout": "L0",
+   "sim_s": 122.33,
+   "frames": 1835,
+   "recorded": true,
+   "held_cup_accel": {
+    "budget_mps2": 0.5,
+    "peak_horizontal_smoothed_mps2": 1.309,
+    "peak_horizontal_raw_mps2": 2.859,
+    "peak_3d_raw_mps2": 4.875,
+    "phase_at_peak": "slide_out",
+    "samples": 1099,
+    "spill_proxy_budget_valid": false,
+    "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"
+   },
+   "grasp_diag": {
+    "fix": {
+     "grip_until_settled": true,
+     "grip_hold_margin": 0.1,
+     "approach_plans": 5,
+     "approach_ok_sum_deg": 450,
+     "retreat_retry": true,
+     "clear_arm_a": true,
+     "plan_retry": 3,
+     "lift_slowdown": 3.0,
+     "descend_fallback": true,
+     "place_extra_dz": 0.004,
+     "place_yaw_retry": true
+    },
+    "approach_plans": [
+     {
+      "cand": 0,
+      "sum_deg": 122.0,
+      "max_deg": 51.0
+     }
+    ],
+    "cup_in_tool_before_close_mm": [
+     -70.84,
+     0.58,
+     2.82
+    ],
+    "finger_after_ramp_rad": 0.2261,
+    "settle": {
+     "settled": true,
+     "settle_s": 0.15,
+     "finger_rad": 0.2261,
+     "hold_target_rad": 0.3261
+    },
+    "finger_before_lift_rad": 0.2261,
+    "cup_in_tool_after_close_mm": [
+     -70.33,
+     -1.02,
+     2.57
+    ],
+    "cup_tilt_after_close_deg": 0.47,
+    "finger_after_lift_rad": 0.2338,
+    "cup_in_tool_after_lift_mm": [
+     -70.35,
+     -1.22,
+     2.7
+    ],
+    "cup_tilt_after_lift_deg": 0.64
+   },
+   "machine_collision_model": "wand_split_v1",
+   "plan_retries": [],
+   "bytes": 3306053828,
+   "dir": "C:\\Users\\Dhruv\\robotics\\northstar-laptop-runs\\tsc_act_s4\\batch_000\\t0__cup_place__make_coffee__0788__a0"
+  },
+  {
+   "ok": false,
+   "failure": "S4: cap",
+   "harness": {
+    "mode": "C2",
+    "stages": [
+     {
+      "component": "expert.to_spout",
+      "stage": "S1",
+      "params": {},
+      "component_ok": true,
+      "rule_ok": true,
+      "ok": true,
+      "failure": null,
+      "exception": null,
+      "measure": {
+       "cup_pos": [
+        -0.62,
+        -0.0613,
+        0.9426
+       ],
+       "tilt_deg": 0.0,
+       "speed_mps": 0.0,
+       "grip": {
+        "left": 0.0,
+        "right": 0.002
+       },
+       "buttons": {
+        "power": 0.0,
+        "one_cup": 0.0,
+        "two_cups": 0.0,
+        "hot_water_steam": 0.0,
+        "rinse": 0.0,
+        "ground_coffee": 0.0
+       },
+       "machine": {
+        "power": true,
+        "brewing": null,
+        "hot_water": false,
+        "rinsing": false,
+        "ground_coffee": false
+       }
+      },
+      "wall_s": 554.4,
+      "sim_s": 17.5
+     },
+     {
+      "component": "expert.press",
+      "stage": "S2",
+      "params": {},
+      "component_ok": true,
+      "rule_ok": true,
+      "ok": true,
+      "failure": null,
+      "exception": null,
+      "measure": {
+       "cup_pos": [
+        -0.6202,
+        -0.0613,
+        0.9426
+       ],
+       "tilt_deg": 0.0,
+       "speed_mps": 0.0,
+       "grip": {
+        "left": 1.0,
+        "right": 0.002
+       },
+       "buttons": {
+        "power": 0.0,
+        "one_cup": 0.0,
+        "two_cups": 0.0,
+        "hot_water_steam": 0.0,
+        "rinse": 0.0,
+        "ground_coffee": 0.0
+       },
+       "machine": {
+        "power": true,
+        "brewing": "one_cup",
+        "hot_water": false,
+        "rinsing": false,
+        "ground_coffee": false
+       }
+      },
+      "wall_s": 171.7,
+      "sim_s": 5.93
+     },
+     {
+      "stage": "brew",
+      "ok": true,
+      "waited_sim_s": 17.53,
+      "fill_fraction": 1.0
+     },
+     {
+      "component": "expert.from_spout",
+      "stage": "S3",
+      "params": {},
+      "component_ok": true,
+      "rule_ok": true,
+      "ok": true,
+      "failure": null,
+      "exception": null,
+      "measure": {
+       "cup_pos": [
+        0.014,
+        0.0812,
+        0.9
+       ],
+       "tilt_deg": 0.0,
+       "speed_mps": 0.0,
+       "grip": {
+        "left": 0.0,
+        "right": 0.002
+       },
+       "buttons": {
+        "power": 0.0,
+        "one_cup": 0.0,
+        "two_cups": 0.0,
+        "hot_water_steam": 0.0,
+        "rinse": 0.0,
+        "ground_coffee": 0.0
+       },
+       "machine": {
+        "power": true,
+        "brewing": null,
+        "hot_water": false,
+        "rinsing": false,
+        "ground_coffee": false
+       }
+      },
+      "wall_s": 600.0,
+      "sim_s": 18.1
+     },
+     {
+      "component": "act.s4",
+      "stage": "S4",
+      "params": {
+       "_servers": {
+        "act.s4": {
+         "port": 18793,
+         "authkey_file": "C:/Users/Dhruv/robotics/northstar-laptop-runs/tsc_act_s4/policy.key"
+        }
+       }
+      },
+      "component_ok": false,
+      "rule_ok": false,
+      "ok": false,
+      "failure": "cap",
+      "exception": null,
+      "measure": {
+       "cup_pos": [
+        0.0448,
+        0.042,
+        0.9277
+       ],
+       "tilt_deg": 84.46,
+       "speed_mps": 0.0,
+       "grip": {
+        "left": 0.002,
+        "right": 0.0
+       },
+       "buttons": {
+        "power": 0.0,
+        "one_cup": 0.0,
+        "two_cups": 0.0,
+        "hot_water_steam": 0.0,
+        "rinse": 0.0,
+        "ground_coffee": 0.0
+       },
+       "machine": {
+        "power": true,
+        "brewing": null,
+        "hot_water": false,
+        "rinsing": false,
+        "ground_coffee": false
+       }
+      },
+      "wall_s": 1331.7,
+      "sim_s": 61.75
+     }
+    ],
+    "attempts": 4,
+    "failed_attempts": 1,
+    "wall_s": 3049.1,
+    "lookahead_wall_s": 0.0,
+    "lookahead_wait_sim_s": 0.0
+   },
+   "wall_s": 3049.1,
+   "cup_start": {
+    "spawn": [
+     -0.3593,
+     0.0781,
+     0.9
+    ],
+    "at_record_start": [
+     -0.3593,
+     0.0781,
+     0.9
+    ],
+    "drift_xy_mm": 0.0,
+    "axis_to_outlet_mm": 305.7,
+    "settled_xyz": [
+     -0.35932,
+     0.0781,
+     0.9
+    ],
+    "settled_tilt_deg": 0.0,
+    "dz_spawn_to_settled_mm": -0.0,
+    "settle_speed_mps": 0.0,
+    "settle_ang_speed_dps": 0.0
+   },
+   "table": 1,
+   "role": "real",
+   "fix_label": "C2 train_scene_check 700 real",
+   "fix": {
+    "grip_until_settled": true,
+    "grip_hold_margin": 0.1,
+    "approach_plans": 5,
+    "approach_ok_sum_deg": 450,
+    "retreat_retry": true,
+    "clear_arm_a": true,
+    "plan_retry": 3,
+    "lift_slowdown": 3.0,
+    "descend_fallback": true,
+    "place_extra_dz": 0.004,
+    "place_yaw_retry": true
+   },
+   "episode": "cup_place__make_coffee__0700__a0",
+   "task": "cup_place",
+   "variant": "make_coffee",
+   "fill": null,
+   "layout": "L0",
+   "sim_s": 121.13,
+   "frames": 1817,
+   "recorded": true,
+   "held_cup_accel": {
+    "budget_mps2": 0.5,
+    "peak_horizontal_smoothed_mps2": 0.683,
+    "peak_horizontal_raw_mps2": 2.015,
+    "peak_3d_raw_mps2": 4.12,
+    "phase_at_peak": "carry",
+    "samples": 860,
+    "spill_proxy_budget_valid": false,
+    "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"
+   },
+   "grasp_diag": {
+    "fix": {
+     "grip_until_settled": true,
+     "grip_hold_margin": 0.1,
+     "approach_plans": 5,
+     "approach_ok_sum_deg": 450,
+     "retreat_retry": true,
+     "clear_arm_a": true,
+     "plan_retry": 3,
+     "lift_slowdown": 3.0,
+     "descend_fallback": true,
+     "place_extra_dz": 0.004,
+     "place_yaw_retry": true
+    },
+    "approach_plans": [
+     {
+      "cand": 0,
+      "sum_deg": 127.0,
+      "max_deg": 50.0
+     }
+    ],
+    "cup_in_tool_before_close_mm": [
+     -69.12,
+     -1.71,
+     2.34
+    ],
+    "finger_after_ramp_rad": 0.2284,
+    "settle": {
+     "settled": true,
+     "settle_s": 0.15,
+     "finger_rad": 0.2284,
+     "hold_target_rad": 0.3284
+    },
+    "finger_before_lift_rad": 0.2284,
+    "cup_in_tool_after_close_mm": [
+     -69.09,
+     -1.98,
+     2.78
+    ],
+    "cup_tilt_after_close_deg": 0.43,
+    "finger_after_lift_rad": 0.2366,
+    "cup_in_tool_after_lift_mm": [
+     -69.07,
+     -2.19,
+     3.18
+    ],
+    "cup_tilt_after_lift_deg": 0.38
+   },
+   "machine_collision_model": "wand_split_v1",
+   "plan_retries": [],
+   "bytes": 3493827494,
+   "dir": "C:\\Users\\Dhruv\\robotics\\northstar-laptop-runs\\tsc_act_s4\\batch_000\\t1__cup_place__make_coffee__0700__a0"
+  },
+  {
+   "ok": false,
+   "failure": "S4: cap",
+   "harness": {
+    "mode": "C2",
+    "stages": [
+     {
+      "component": "expert.to_spout",
+      "stage": "S1",
+      "params": {},
+      "component_ok": true,
+      "rule_ok": true,
+      "ok": true,
+      "failure": null,
+      "exception": null,
+      "measure": {
+       "cup_pos": [
+        -0.6203,
+        -0.059,
+        0.9426
+       ],
+       "tilt_deg": 0.0,
+       "speed_mps": 0.0,
+       "grip": {
+        "left": 0.0,
+        "right": 0.002
+       },
+       "buttons": {
+        "power": 0.0,
+        "one_cup": 0.0,
+        "two_cups": 0.0,
+        "hot_water_steam": 0.0,
+        "rinse": 0.0,
+        "ground_coffee": 0.0
+       },
+       "machine": {
+        "power": true,
+        "brewing": null,
+        "hot_water": false,
+        "rinsing": false,
+        "ground_coffee": false
+       }
+      },
+      "wall_s": 495.5,
+      "sim_s": 16.53
+     },
+     {
+      "component": "expert.press",
+      "stage": "S2",
+      "params": {},
+      "component_ok": true,
+      "rule_ok": true,
+      "ok": true,
+      "failure": null,
+      "exception": null,
+      "measure": {
+       "cup_pos": [
+        -0.6202,
+        -0.059,
+        0.9426
+       ],
+       "tilt_deg": 0.0,
+       "speed_mps": 0.0,
+       "grip": {
+        "left": 1.0,
+        "right": 0.002
+       },
+       "buttons": {
+        "power": 0.0,
+        "one_cup": 0.0,
+        "two_cups": 0.0,
+        "hot_water_steam": 0.0,
+        "rinse": 0.0,
+        "ground_coffee": 0.0
+       },
+       "machine": {
+        "power": true,
+        "brewing": "one_cup",
+        "hot_water": false,
+        "rinsing": false,
+        "ground_coffee": false
+       }
+      },
+      "wall_s": 152.7,
+      "sim_s": 5.33
+     },
+     {
+      "stage": "brew",
+      "ok": true,
+      "waited_sim_s": 18.0,
+      "fill_fraction": 1.0
+     },
+     {
+      "component": "expert.from_spout",
+      "stage": "S3",
+      "params": {},
+      "component_ok": true,
+      "rule_ok": true,
+      "ok": true,
+      "failure": null,
+      "exception": null,
+      "measure": {
+       "cup_pos": [
+        0.0263,
+        0.0921,
+        0.9
+       ],
+       "tilt_deg": 0.0,
+       "speed_mps": 0.0,
+       "grip": {
+        "left": 0.0,
+        "right": 0.002
+       },
+       "buttons": {
+        "power": 0.0,
+        "one_cup": 0.0,
+        "two_cups": 0.0,
+        "hot_water_steam": 0.0,
+        "rinse": 0.0,
+        "ground_coffee": 0.0
+       },
+       "machine": {
+        "power": true,
+        "brewing": null,
+        "hot_water": false,
+        "rinsing": false,
+        "ground_coffee": false
+       }
+      },
+      "wall_s": 576.5,
+      "sim_s": 17.04
+     },
+     {
+      "component": "act.s4",
+      "stage": "S4",
+      "params": {
+       "_servers": {
+        "act.s4": {
+         "port": 18794,
+         "authkey_file": "C:/Users/Dhruv/robotics/northstar-laptop-runs/tsc_act_s4/policy.key"
+        }
+       }
+      },
+      "component_ok": false,
+      "rule_ok": false,
+      "ok": false,
+      "failure": "cap",
+      "exception": null,
+      "measure": {
+       "cup_pos": [
+        0.0263,
+        0.0921,
+        0.9
+       ],
+       "tilt_deg": 0.0,
+       "speed_mps": 0.0,
+       "grip": {
+        "left": 0.001,
+        "right": 0.0
+       },
+       "buttons": {
+        "power": 0.0,
+        "one_cup": 0.0,
+        "two_cups": 0.0,
+        "hot_water_steam": 0.0,
+        "rinse": 0.0,
+        "ground_coffee": 0.0
+       },
+       "machine": {
+        "power": true,
+        "brewing": null,
+        "hot_water": false,
+        "rinsing": false,
+        "ground_coffee": false
+       }
+      },
+      "wall_s": 1358.0,
+      "sim_s": 61.77
+     }
+    ],
+    "attempts": 4,
+    "failed_attempts": 1,
+    "wall_s": 2980.0,
+    "lookahead_wall_s": 0.0,
+    "lookahead_wait_sim_s": 0.0
+   },
+   "wall_s": 2980.0,
+   "cup_start": {
+    "spawn": [
+     -0.3042,
+     0.0724,
+     0.9
+    ],
+    "at_record_start": [
+     -0.3042,
+     0.0724,
+     0.9
+    ],
+    "drift_xy_mm": 0.0,
+    "axis_to_outlet_mm": 353.9,
+    "settled_xyz": [
+     -0.30421,
+     0.07238,
+     0.9
+    ],
+    "settled_tilt_deg": 0.0,
+    "dz_spawn_to_settled_mm": -0.0,
+    "settle_speed_mps": 0.0,
+    "settle_ang_speed_dps": 0.819
+   },
+   "table": 2,
+   "role": "real",
+   "fix_label": "C2 train_scene_check 233 real",
+   "fix": {
+    "grip_until_settled": true,
+    "grip_hold_margin": 0.1,
+    "approach_plans": 5,
+    "approach_ok_sum_deg": 450,
+    "retreat_retry": true,
+    "clear_arm_a": true,
+    "plan_retry": 3,
+    "lift_slowdown": 3.0,
+    "descend_fallback": true,
+    "place_extra_dz": 0.004,
+    "place_yaw_retry": true
+   },
+   "episode": "cup_place__make_coffee__0233__a0",
+   "task": "cup_place",
+   "variant": "make_coffee",
+   "fill": null,
+   "layout": "L0",
+   "sim_s": 119.0,
+   "frames": 1785,
+   "recorded": true,
+   "held_cup_accel": {
+    "budget_mps2": 0.5,
+    "peak_horizontal_smoothed_mps2": 1.743,
+    "peak_horizontal_raw_mps2": 3.499,
+    "peak_3d_raw_mps2": 5.236,
+    "phase_at_peak": "carry",
+    "samples": 849,
+    "spill_proxy_budget_valid": false,
+    "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"
+   },
+   "grasp_diag": {
+    "fix": {
+     "grip_until_settled": true,
+     "grip_hold_margin": 0.1,
+     "approach_plans": 5,
+     "approach_ok_sum_deg": 450,
+     "retreat_retry": true,
+     "clear_arm_a": true,
+     "plan_retry": 3,
+     "lift_slowdown": 3.0,
+     "descend_fallback": true,
+     "place_extra_dz": 0.004,
+     "place_yaw_retry": true
+    },
+    "approach_plans": [
+     {
+      "cand": 0,
+      "sum_deg": 130.0,
+      "max_deg": 52.0
+     }
+    ],
+    "cup_in_tool_before_close_mm": [
+     -70.75,
+     0.63,
+     2.8
+    ],
+    "finger_after_ramp_rad": 0.23,
+    "settle": {
+     "settled": true,
+     "settle_s": 0.15,
+     "finger_rad": 0.2301,
+     "hold_target_rad": 0.3301
+    },
+    "finger_before_lift_rad": 0.2301,
+    "cup_in_tool_after_close_mm": [
+     -70.87,
+     -0.34,
+     2.66
+    ],
+    "cup_tilt_after_close_deg": 0.42,
+    "finger_after_lift_rad": 0.2374,
+    "cup_in_tool_after_lift_mm": [
+     -70.84,
+     -0.55,
+     3.07
+    ],
+    "cup_tilt_after_lift_deg": 0.25
+   },
+   "machine_collision_model": "wand_split_v1",
+   "plan_retries": [],
+   "bytes": 3196504536,
+   "dir": "C:\\Users\\Dhruv\\robotics\\northstar-laptop-runs\\tsc_act_s4\\batch_000\\t2__cup_place__make_coffee__0233__a0"
+  },
+  {
+   "ok": false,
+   "failure": "S4: cap",
+   "harness": {
+    "mode": "C2",
+    "stages": [
+     {
+      "component": "expert.to_spout",
+      "stage": "S1",
+      "params": {},
+      "component_ok": true,
+      "rule_ok": true,
+      "ok": true,
+      "failure": null,
+      "exception": null,
+      "measure": {
+       "cup_pos": [
+        -0.6185,
+        -0.0617,
+        0.9426
+       ],
+       "tilt_deg": 0.0,
+       "speed_mps": 0.0,
+       "grip": {
+        "left": 0.0,
+        "right": 0.002
+       },
+       "buttons": {
+        "power": 0.0,
+        "one_cup": 0.0,
+        "two_cups": 0.0,
+        "hot_water_steam": 0.0,
+        "rinse": 0.0,
+        "ground_coffee": 0.0
+       },
+       "machine": {
+        "power": true,
+        "brewing": null,
+        "hot_water": false,
+        "rinsing": false,
+        "ground_coffee": false
+       }
+      },
+      "wall_s": 498.2,
+      "sim_s": 17.78
+     },
+     {
+      "component": "expert.press",
+      "stage": "S2",
+      "params": {},
+      "component_ok": true,
+      "rule_ok": true,
+      "ok": true,
+      "failure": null,
+      "exception": null,
+      "measure": {
+       "cup_pos": [
+        -0.6184,
+        -0.0618,
+        0.9426
+       ],
+       "tilt_deg": 0.0,
+       "speed_mps": 0.0,
+       "grip": {
+        "left": 1.0,
+        "right": 0.002
+       },
+       "buttons": {
+        "power": 0.0,
+        "one_cup": 0.0,
+        "two_cups": 0.0,
+        "hot_water_steam": 0.0,
+        "rinse": 0.0,
+        "ground_coffee": 0.0
+       },
+       "machine": {
+        "power": true,
+        "brewing": "one_cup",
+        "hot_water": false,
+        "rinsing": false,
+        "ground_coffee": false
+       }
+      },
+      "wall_s": 157.4,
+      "sim_s": 5.58
+     },
+     {
+      "stage": "brew",
+      "ok": true,
+      "waited_sim_s": 17.67,
+      "fill_fraction": 1.0
+     },
+     {
+      "component": "expert.from_spout",
+      "stage": "S3",
+      "params": {},
+      "component_ok": true,
+      "rule_ok": true,
+      "ok": true,
+      "failure": null,
+      "exception": null,
+      "measure": {
+       "cup_pos": [
+        0.0039,
+        0.0819,
+        0.9
+       ],
+       "tilt_deg": 0.0,
+       "speed_mps": 0.0,
+       "grip": {
+        "left": 0.0,
+        "right": 0.002
+       },
+       "buttons": {
+        "power": 0.0,
+        "one_cup": 0.0,
+        "two_cups": 0.0,
+        "hot_water_steam": 0.0,
+        "rinse": 0.0,
+        "ground_coffee": 0.0
+       },
+       "machine": {
+        "power": true,
+        "brewing": null,
+        "hot_water": false,
+        "rinsing": false,
+        "ground_coffee": false
+       }
+      },
+      "wall_s": 755.4,
+      "sim_s": 24.48
+     },
+     {
+      "component": "act.s4",
+      "stage": "S4",
+      "params": {
+       "_servers": {
+        "act.s4": {
+         "port": 18795,
+         "authkey_file": "C:/Users/Dhruv/robotics/northstar-laptop-runs/tsc_act_s4/policy.key"
+        }
+       }
+      },
+      "component_ok": false,
+      "rule_ok": false,
+      "ok": false,
+      "failure": "cap",
+      "exception": null,
+      "measure": {
+       "cup_pos": [
+        0.0037,
+        0.0712,
+        0.9
+       ],
+       "tilt_deg": 0.0,
+       "speed_mps": 0.0,
+       "grip": {
+        "left": 0.0,
+        "right": 0.0
+       },
+       "buttons": {
+        "power": 0.0,
+        "one_cup": 0.0,
+        "two_cups": 0.0,
+        "hot_water_steam": 0.0,
+        "rinse": 0.0,
+        "ground_coffee": 0.0
+       },
+       "machine": {
+        "power": true,
+        "brewing": null,
+        "hot_water": false,
+        "rinsing": false,
+        "ground_coffee": false
+       }
+      },
+      "wall_s": 1214.7,
+      "sim_s": 61.77
+     }
+    ],
+    "attempts": 4,
+    "failed_attempts": 1,
+    "wall_s": 3025.4,
+    "lookahead_wall_s": 0.0,
+    "lookahead_wait_sim_s": 0.0
+   },
+   "wall_s": 3025.4,
+   "cup_start": {
+    "spawn": [
+     -0.2272,
+     -0.1425,
+     0.9
+    ],
+    "at_record_start": [
+     -0.2272,
+     -0.1425,
+     0.9
+    ],
+    "drift_xy_mm": 0.0,
+    "axis_to_outlet_mm": 415.0,
+    "settled_xyz": [
+     -0.22722,
+     -0.14245,
+     0.9
+    ],
+    "settled_tilt_deg": 0.0,
+    "dz_spawn_to_settled_mm": 0.0,
+    "settle_speed_mps": 0.0,
+    "settle_ang_speed_dps": 0.0
+   },
+   "table": 3,
+   "role": "real",
+   "fix_label": "C2 train_scene_check 55 real",
+   "fix": {
+    "grip_until_settled": true,
+    "grip_hold_margin": 0.1,
+    "approach_plans": 5,
+    "approach_ok_sum_deg": 450,
+    "retreat_retry": true,
+    "clear_arm_a": true,
+    "plan_retry": 3,
+    "lift_slowdown": 3.0,
+    "descend_fallback": true,
+    "place_extra_dz": 0.004,
+    "place_yaw_retry": true
+   },
+   "episode": "cup_place__make_coffee__0055__a0",
+   "task": "cup_place",
+   "variant": "make_coffee",
+   "fill": null,
+   "layout": "L0",
+   "sim_s": 127.6,
+   "frames": 1914,
+   "recorded": true,
+   "held_cup_accel": {
+    "budget_mps2": 0.5,
+    "peak_horizontal_smoothed_mps2": 0.977,
+    "peak_horizontal_raw_mps2": 1.63,
+    "peak_3d_raw_mps2": 2.172,
+    "phase_at_peak": "descend",
+    "samples": 1445,
+    "spill_proxy_budget_valid": false,
+    "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"
+   },
+   "grasp_diag": {
+    "fix": {
+     "grip_until_settled": true,
+     "grip_hold_margin": 0.1,
+     "approach_plans": 5,
+     "approach_ok_sum_deg": 450,
+     "retreat_retry": true,
+     "clear_arm_a": true,
+     "plan_retry": 3,
+     "lift_slowdown": 3.0,
+     "descend_fallback": true,
+     "place_extra_dz": 0.004,
+     "place_yaw_retry": true
+    },
+    "approach_plans": [
+     {
+      "cand": 0,
+      "sum_deg": 153.0,
+      "max_deg": 48.0
+     }
+    ],
+    "cup_in_tool_before_close_mm": [
+     -73.86,
+     0.15,
+     0.73
+    ],
+    "finger_after_ramp_rad": 0.2225,
+    "settle": {
+     "settled": true,
+     "settle_s": 0.15,
+     "finger_rad": 0.2225,
+     "hold_target_rad": 0.3225
+    },
+    "finger_before_lift_rad": 0.2225,
+    "cup_in_tool_after_close_mm": [
+     -73.08,
+     -1.02,
+     0.9
+    ],
+    "cup_tilt_after_close_deg": 0.32,
+    "finger_after_lift_rad": 0.2325,
+    "cup_in_tool_after_lift_mm": [
+     -72.91,
+     -0.86,
+     1.72
+    ],
+    "cup_tilt_after_lift_deg": 0.51
+   },
+   "machine_collision_model": "wand_split_v1",
+   "plan_retries": [],
+   "bytes": 3818995198,
+   "dir": "C:\\Users\\Dhruv\\robotics\\northstar-laptop-runs\\tsc_act_s4\\batch_000\\t3__cup_place__make_coffee__0055__a0"
+  },
+  {
+   "ok": false,
+   "failure": "S4: cap",
+   "harness": {
+    "mode": "C2",
+    "stages": [
+     {
+      "component": "expert.to_spout",
+      "stage": "S1",
+      "params": {},
+      "component_ok": true,
+      "rule_ok": true,
+      "ok": true,
+      "failure": null,
+      "exception": null,
+      "measure": {
+       "cup_pos": [
+        -0.6195,
+        -0.0589,
+        0.9426
+       ],
+       "tilt_deg": 0.0,
+       "speed_mps": 0.0,
+       "grip": {
+        "left": 0.0,
+        "right": 0.002
+       },
+       "buttons": {
+        "power": 0.0,
+        "one_cup": 0.0,
+        "two_cups": 0.0,
+        "hot_water_steam": 0.0,
+        "rinse": 0.0,
+        "ground_coffee": 0.0
+       },
+       "machine": {
+        "power": true,
+        "brewing": null,
+        "hot_water": false,
+        "rinsing": false,
+        "ground_coffee": false
+       }
+      },
+      "wall_s": 433.0,
+      "sim_s": 16.69
+     },
+     {
+      "component": "expert.press",
+      "stage": "S2",
+      "params": {},
+      "component_ok": true,
+      "rule_ok": true,
+      "ok": true,
+      "failure": null,
+      "exception": null,
+      "measure": {
+       "cup_pos": [
+        -0.6194,
+        -0.059,
+        0.9426
+       ],
+       "tilt_deg": 0.0,
+       "speed_mps": 0.0,
+       "grip": {
+        "left": 1.0,
+        "right": 0.002
+       },
+       "buttons": {
+        "power": 0.0,
+        "one_cup": 0.0,
+        "two_cups": 0.0,
+        "hot_water_steam": 0.0,
+        "rinse": 0.0,
+        "ground_coffee": 0.0
+       },
+       "machine": {
+        "power": true,
+        "brewing": "one_cup",
+        "hot_water": false,
+        "rinsing": false,
+        "ground_coffee": false
+       }
+      },
+      "wall_s": 173.6,
+      "sim_s": 6.02
+     },
+     {
+      "stage": "brew",
+      "ok": true,
+      "waited_sim_s": 17.8,
+      "fill_fraction": 1.0
+     },
+     {
+      "component": "expert.from_spout",
+      "stage": "S3",
+      "params": {},
+      "component_ok": true,
+      "rule_ok": true,
+      "ok": true,
+      "failure": null,
+      "exception": null,
+      "measure": {
+       "cup_pos": [
+        0.0209,
+        0.0771,
+        0.9
+       ],
+       "tilt_deg": 0.0,
+       "speed_mps": 0.0,
+       "grip": {
+        "left": 0.0,
+        "right": 0.002
+       },
+       "buttons": {
+        "power": 0.0,
+        "one_cup": 0.0,
+        "two_cups": 0.0,
+        "hot_water_steam": 0.0,
+        "rinse": 0.0,
+        "ground_coffee": 0.0
+       },
+       "machine": {
+        "power": true,
+        "brewing": null,
+        "hot_water": false,
+        "rinsing": false,
+        "ground_coffee": false
+       }
+      },
+      "wall_s": 568.5,
+      "sim_s": 16.73
+     },
+     {
+      "component": "act.s4",
+      "stage": "S4",
+      "params": {
+       "_servers": {
+        "act.s4": {
+         "port": 18796,
+         "authkey_file": "C:/Users/Dhruv/robotics/northstar-laptop-runs/tsc_act_s4/policy.key"
+        }
+       }
+      },
+      "component_ok": false,
+      "rule_ok": false,
+      "ok": false,
+      "failure": "cap",
+      "exception": null,
+      "measure": {
+       "cup_pos": [
+        -0.0193,
+        0.1041,
+        0.9
+       ],
+       "tilt_deg": 0.0,
+       "speed_mps": 0.0,
+       "grip": {
+        "left": 0.001,
+        "right": 0.0
+       },
+       "buttons": {
+        "power": 0.0,
+        "one_cup": 0.0,
+        "two_cups": 0.0,
+        "hot_water_steam": 0.0,
+        "rinse": 0.0,
+        "ground_coffee": 0.0
+       },
+       "machine": {
+        "power": true,
+        "brewing": null,
+        "hot_water": false,
+        "rinsing": false,
+        "ground_coffee": false
+       }
+      },
+      "wall_s": 1353.0,
+      "sim_s": 61.77
+     }
+    ],
+    "attempts": 4,
+    "failed_attempts": 1,
+    "wall_s": 2919.9,
+    "lookahead_wall_s": 0.0,
+    "lookahead_wait_sim_s": 0.0
+   },
+   "wall_s": 2919.9,
+   "cup_start": {
+    "spawn": [
+     -0.2702,
+     0.0684,
+     0.9
+    ],
+    "at_record_start": [
+     -0.2702,
+     0.0684,
+     0.9
+    ],
+    "drift_xy_mm": 0.0,
+    "axis_to_outlet_mm": 384.4,
+    "settled_xyz": [
+     -0.27016,
+     0.06838,
+     0.9
+    ],
+    "settled_tilt_deg": 0.0,
+    "dz_spawn_to_settled_mm": -0.0,
+    "settle_speed_mps": 0.0,
+    "settle_ang_speed_dps": 0.0
+   },
+   "table": 4,
+   "role": "real",
+   "fix_label": "C2 train_scene_check 246 real",
+   "fix": {
+    "grip_until_settled": true,
+    "grip_hold_margin": 0.1,
+    "approach_plans": 5,
+    "approach_ok_sum_deg": 450,
+    "retreat_retry": true,
+    "clear_arm_a": true,
+    "plan_retry": 3,
+    "lift_slowdown": 3.0,
+    "descend_fallback": true,
+    "place_extra_dz": 0.004,
+    "place_yaw_retry": true
+   },
+   "episode": "cup_place__make_coffee__0246__a0",
+   "task": "cup_place",
+   "variant": "make_coffee",
+   "fill": null,
+   "layout": "L0",
+   "sim_s": 119.33,
+   "frames": 1790,
+   "recorded": true,
+   "held_cup_accel": {
+    "budget_mps2": 0.5,
+    "peak_horizontal_smoothed_mps2": 1.401,
+    "peak_horizontal_raw_mps2": 2.988,
+    "peak_3d_raw_mps2": 5.303,
+    "phase_at_peak": "carry",
+    "samples": 891,
+    "spill_proxy_budget_valid": false,
+    "label": "measured from simulated cup pose at 60 Hz; spill proxy only, not spill-safe"
+   },
+   "grasp_diag": {
+    "fix": {
+     "grip_until_settled": true,
+     "grip_hold_margin": 0.1,
+     "approach_plans": 5,
+     "approach_ok_sum_deg": 450,
+     "retreat_retry": true,
+     "clear_arm_a": true,
+     "plan_retry": 3,
+     "lift_slowdown": 3.0,
+     "descend_fallback": true,
+     "place_extra_dz": 0.004,
+     "place_yaw_retry": true
+    },
+    "approach_plans": [
+     {
+      "cand": 0,
+      "sum_deg": 124.0,
+      "max_deg": 51.0
+     }
+    ],
+    "cup_in_tool_before_close_mm": [
+     -70.43,
+     -0.5,
+     2.33
+    ],
+    "finger_after_ramp_rad": 0.2271,
+    "settle": {
+     "settled": true,
+     "settle_s": 0.15,
+     "finger_rad": 0.2271,
+     "hold_target_rad": 0.3271
+    },
+    "finger_before_lift_rad": 0.2271,
+    "cup_in_tool_after_close_mm": [
+     -70.36,
+     -0.95,
+     2.75
+    ],
+    "cup_tilt_after_close_deg": 0.46,
+    "finger_after_lift_rad": 0.2353,
+    "cup_in_tool_after_lift_mm": [
+     -70.36,
+     -1.16,
+     3.09
+    ],
+    "cup_tilt_after_lift_deg": 0.49
+   },
+   "machine_collision_model": "wand_split_v1",
+   "plan_retries": [],
+   "bytes": 2916723887,
+   "dir": "C:\\Users\\Dhruv\\robotics\\northstar-laptop-runs\\tsc_act_s4\\batch_000\\t4__cup_place__make_coffee__0246__a0"
+  }
+ ]
+}

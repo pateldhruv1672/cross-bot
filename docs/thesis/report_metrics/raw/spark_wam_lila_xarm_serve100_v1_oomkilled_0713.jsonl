@@ -1,0 +1,2 @@
+{"event": "start", "run_dir": "/home/digital-twin-admin/Dhruv/wam/runs/lila_xarm_serve100_v1", "smoke": false, "train_anchors": 83126, "val_anchors": 9544, "train_invalid_anchors": 0, "steps_per_epoch": 649, "plan_steps": [5192, 1298], "batch": 128, "cached_features": true, "trainable_params": 212052496, "frozen_vision_params": 303129600, "lila_root": "/home/digital-twin-admin/Dhruv/wam/LiLa-WAM", "torch": "2.15.0+cu132", "t": 1795533239.9552772}
+{"event": "stage_start", "stage": "stage1", "lr": 0.0002, "lr_min": 5e-05, "steps": 5192, "t": 1795533239.9561446}

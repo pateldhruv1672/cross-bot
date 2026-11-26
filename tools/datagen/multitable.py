@@ -34,6 +34,7 @@ ap.add_argument("--table-plan", default="", help="explicit per-table plan JSON (
 ap.add_argument("--no-partitions", action="store_true", help="omit the visual-only walls between table cells")
 ap.add_argument("--no-rigs", action="store_true", help="diagnostic only: build without the D435i rigs (never for recording)")
 ap.add_argument("--policy-config", default="", help="closed-loop eval: run a trained policy (tools/eval/policy_client.py) instead of the scripted expert")
+ap.add_argument("--harness-config", default="", help="North Star harness (tools/eval/northstar/harness.py): plan rows with role real/imagination")
 a, _ = ap.parse_known_args()
 
 from isaacsim import SimulationApp
@@ -178,8 +179,9 @@ for i in range(a.tables):
     ASSET_FIXES = {"deactivated_stray_physics_scenes": [str(p.GetPath()).replace(root, "<env>") for p in stray],
                    "removed_nested_articulation_roots": [str(p.GetPath()).replace(root, "<env>") for p in nested]}
     cps = scene.camera_poses(root)
-    rigs = {} if a.no_rigs else {n: D435iRig(stage, f"{pp}/d435i_{n}", pos, q, fps=CL.REC_HZ, seed=1000 + 10 * i + k) for k, (n, (pp, pos, q)) in enumerate(cps.items())}
-    c = Ctx(); c.i = i; c.fix = (PLAN["tables"][i].get("fix") or {}) if PLAN else {}; c.fix_label = (PLAN["tables"][i].get("label") or "") if PLAN else ""; c.root = root; c.offset = off; c.layout = lay; c.geo = geo; c.T = T; c.arms = arms; c.rigs = rigs
+    rigs = {} if a.no_rigs else {n: D435iRig(stage, f"{pp}/d435i_{n}", pos, q, fps=CL.REC_HZ, seed=1000 + 10 * i + k) for k, (n, (pp, pos, q)) in enumerate(cps.items())
+            if not (PLAN and PLAN["tables"][i].get("role") == "imagination" and n != "bird_eye")}   # imagination tables (harness lookahead): bird-eye only; rigs carry no physics
+    c = Ctx(); c.i = i; c.fix = (PLAN["tables"][i].get("fix") or {}) if PLAN else {}; c.fix_label = (PLAN["tables"][i].get("label") or "") if PLAN else ""; c.role = (PLAN["tables"][i].get("role") or "real") if PLAN else "real"; c.root = root; c.offset = off; c.layout = lay; c.geo = geo; c.T = T; c.arms = arms; c.rigs = rigs
     c.rig_nominal = {n: (pos, q) for n, (pp, pos, q) in cps.items()}; c.S = randomize.SceneSampler(cfg, geo)
     c.make_ctl = (lambda o: (lambda path: LocalArm(Articulation(path), XformPrim(f"{path}/gripper/xarm_gripper_base_link"), o)))(off)
     ctxs.append(c)
@@ -454,6 +456,7 @@ def _load_policy():
 
 
 _POLICY = None
+_HARNESS = None
 
 
 def table_run(c, ep):
@@ -475,11 +478,16 @@ def table_run(c, ep):
                     "note": "reset rejected before the expert ran; counted and logged, never dropped"}
         SCHED.switch("warm_done")
         ep.w = wr; t0 = time.time()
-        global _POLICY
+        global _POLICY, _HARNESS
         if a.policy_config and _POLICY is None:
             _POLICY = _load_policy()
+        if a.harness_config and _HARNESS is None:
+            sys.path.insert(0, str(ROOT / "tools" / "eval" / "northstar")); import harness as _H; _HARNESS = _H.HarnessRun(a.harness_config)
         try:
-            res = _POLICY.run(ep) if _POLICY is not None else CL.run_expert(ep)
+            if _HARNESS is not None:
+                res = _HARNESS.imagine(c, ep) if c.role == "imagination" else _HARNESS.run(c, ep)
+            else:
+                res = _POLICY.run(ep) if _POLICY is not None else CL.run_expert(ep)
         except MemoryPressure:
             raise
         except Exception as e:
@@ -531,7 +539,15 @@ try:
     CL.pl.c.close()
 except Exception:
     pass
-CL.pl = TimedPlanner(a.port, a.planner_host)
+class _LazyPlanner:
+    """CROSSBOT_LAZY_PLANNER=1: connect only on the first planner call (learned-only stages never call it; a call with the
+    planner down then fails loudly at that point instead of at startup)."""
+    def __init__(self, *ar): self._ar = ar; self._p = None
+    def call(self, *ar, **kw): return self.__getattr__('call')(*ar, **kw)   # bound early by wrappers; connect on use
+    def __getattr__(self, n):
+        if self._p is None: self._p = TimedPlanner(*self._ar)
+        return getattr(self._p, n)
+CL.pl = _LazyPlanner(a.port, a.planner_host) if os.environ.get('CROSSBOT_LAZY_PLANNER') else TimedPlanner(a.port, a.planner_host)
 _plain_call = CL.pl.call
 
 
@@ -589,11 +605,24 @@ for b in ([int(PLAN["batch"])] if PLAN else range(a.start_batch, a.start_batch +
                     OBJ.set_scale(o_, c.scale)
         spawn_fix(c, sc)
         c.T.reset(sc, {n: rg.path for n, rg in c.rigs.items()}, c.rig_nominal, lights=False)
+        if CL.FIDUCIALS:      # visual-only ArUco stickers (no physics); rebuilt every reset because reset() clears the task path
+            from crossbot.perception import fiducials as FID
+            _tr = (sc.get("fixtures") or {}).get("tray") or {}
+            sc["fiducials"] = FID.add_tags(c.T.stage, c.T.task_path + "/fiducials", c.geo, sc, ROOT / "assets" / "fiducials",
+                                           parent_prims={"tray": c.T.task_path + "/tray"} if _tr.get("model") == "g1_flat_tray" else None)
         scs[c.i], jobs[c.i], fills[c.i] = sc, j, fill
     lighting = scs[min(scs)]["lighting"]; ctxs[0].T.apply_lighting(lighting)      # ONE stage-wide light per batch
     if vp is not None:          # before play: tables reset, no physics stepped yet
         screenshot(f"overview_b{b:03d}_start.png")
     log("phase", name="batch_play", batch=b); tl.play(); app.update(); app.update()
+    if CL.TAG_PREVIEW:     # fiducial preview: every table's rig frames + viewport shots, then stop (no expert, nothing recorded)
+        CL.app, CL.stage = app, stage
+        for _ in range(4):
+            RenderingManager.render(); [rg.fetch() for c in ctxs for rg in c.rigs.values()]
+        for c in ctxs:
+            if c.i in scs:
+                install(c); CL._tag_preview(Path(CL.TAG_PREVIEW) / f"t{c.i}__{jobs[c.i].name}", scs[c.i])
+        log("tag_preview_done", batch=b); stop_reason = "tag preview"; break
     eps, gls, writers, results = {}, {}, {}, {}
     for c in ctxs:
         if c.i not in scs:
@@ -623,7 +652,7 @@ for b in ([int(PLAN["batch"])] if PLAN else range(a.start_batch, a.start_batch +
                          "excluded_from_training": True})
         if j.variant == "handover_to_tray":
             meta["lid_mode"] = "unilateral lid seating by arm B, cup standing on the handover spot (NOT held by the other arm); a synchronized hold+lid expert does not exist at 1e7f80b"
-        w = None if a.no_record else EpisodeWriter(str(bdir), f"t{c.i}__{j.name}", meta)
+        w = None if (a.no_record or getattr(c, "role", "real") == "imagination") else EpisodeWriter(str(bdir), f"t{c.i}__{j.name}", meta)
         ep = CL.Episode(j, sc, w); eps[c.i] = ep; writers[c.i] = w
         gls[c.i] = greenlet.greenlet(lambda c=c, ep=ep: table_run(c, ep), parent=SCHED)
     home_all(eps)
@@ -666,7 +695,7 @@ for b in ([int(PLAN["batch"])] if PLAN else range(a.start_batch, a.start_batch +
     summary = []; tracking = 0
     for i in sorted(eps):
         install(ctxs[i]); ep, w, res = eps[i], writers[i], results.get(i) or {"ok": False, "failure": "no result"}
-        res.update({"table": i, "fix_label": ctxs[i].fix_label, "fix": ctxs[i].fix, "episode": jobs[i].name, "task": jobs[i].task, "variant": jobs[i].variant, "fill": fills[i], "layout": ctxs[i].layout["id"],
+        res.update({"table": i, "role": getattr(ctxs[i], "role", "real"), "fix_label": ctxs[i].fix_label, "fix": ctxs[i].fix, "episode": jobs[i].name, "task": jobs[i].task, "variant": jobs[i].variant, "fill": fills[i], "layout": ctxs[i].layout["id"],
                     "sim_s": round(ep.k / CL.PHYS_HZ, 2), "frames": len(ep.track), "recorded": w is not None})
         res["held_cup_accel"] = ep.accel.summary(); res["grasp_diag"] = getattr(ep, "grasp_diag", None)
         res["machine_collision_model"] = (CL.W._mesh_parts() or {}).get("model_version", "aabb_v0"); res["plan_retries"] = list(RETRIES)

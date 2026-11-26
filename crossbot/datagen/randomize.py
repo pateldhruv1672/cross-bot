@@ -11,6 +11,26 @@ from typing import Dict, List, Optional
 import numpy as np
 
 TRAY_BASE_M = 0.008          # tray floor thickness (coffee_station_task tray base box): objects rest on it, not on the rims
+
+# Serving tray model (Dhruv 2026-11-26 12:37 PT, fullCafeTrial/trayDecision): the xArm scenes use the SAME tray as the G1
+# demonstration recordings and the G1 pickup test: crossbot/robots/g1/tray.py:47 FLAT_TRAY (TraySpec 0.448 x 0.329 m,
+# 35 mm rim, 14 mm walls, 8 mm floor, 0.6 kg) built as tray_sim.py:377-390 @88a5338 (rigid body, CCD, five wood boxes,
+# wood physics material mu 0.45/0.40). Laid with its 0.448 m side along the station x, like the old tray.
+# ArUco id 3 sits on its floor, parented to the tray body, ONLY because the xArm's tray pose estimate reads it; the tag
+# position is the cafe tray's (envs/coffee_lab/layout.yaml flat_tray.fiducial.xy), so both scenes carry the same tray.
+# Baseline (labelled): CROSSBOT_XARM_TRAY=fixture_v1 = the old static procedural fixture tray 0.40 x 0.28, 18 mm rims.
+TRAY_MODEL_ENV = "CROSSBOT_XARM_TRAY"
+G1_FLAT_TRAY = {"model": "g1_flat_tray", "size": [0.448, 0.329, 0.035], "wall": 0.014, "floor": 0.008, "mass": 0.6,
+                "mu": [0.45, 0.40], "rgb": [0.55, 0.36, 0.20], "ccd": True, "tag_xy": [0.1553, 0.0953],
+                "source": "crossbot/robots/g1/tray.py:47 FLAT_TRAY + tray_sim.py:377-390 @88a5338 (G1 demonstrations, pickup test)"}
+
+
+def tray_model() -> str:
+    import os
+    m = os.environ.get(TRAY_MODEL_ENV, "g1_flat")
+    if m not in ("g1_flat", "fixture_v1"):
+        raise ValueError(f"{TRAY_MODEL_ENV}={m!r}: expected g1_flat or fixture_v1")
+    return m
 HANDOVER_REACH_M = 0.62      # xArm-7 reach ~0.70 m; keep handover grasps away from the limit
 import yaml
 from . import objects as O
@@ -109,6 +129,26 @@ def task_cups(cfg: Dict) -> List[str]:
     return list(cfg["tasks"]["cup_place"]["objects"])       # reachable central band of the table (both arms), station frame
 
 
+
+def tray_footprint_conflicts(sc, margin=0.005):
+    """Objects (or fixtures) whose footprint overlaps the tray footprint (+margin). The tray is spawned at the sampled pose
+    with the placement radius of the old tray, so a larger tray can overlap a nearby object; the scene RECORDS it (a run
+    must not start on a conflicted layout) instead of silently moving anything."""
+    t = (sc.get("fixtures") or {}).get("tray")
+    if not t:
+        return []
+    L, W = float(t["size"][0]) / 2 + margin, float(t["size"][1]) / 2 + margin
+    c, s = math.cos(math.radians(t["yaw_deg"])), math.sin(math.radians(t["yaw_deg"]))
+    out = []
+    for o in sc.get("objects", []):
+        d = o["dims"]; r = max(d.get("top_d", 0), d.get("d", 0), d.get("bottom_d", 0)) / 2 or math.hypot(d.get("x", 0), d.get("y", 0)) / 2
+        dx, dy = o["pos"][0] - t["pos"][0], o["pos"][1] - t["pos"][1]
+        u, v = c * dx + s * dy, -s * dx + c * dy
+        qx, qy = max(abs(u) - L, 0.0), max(abs(v) - W, 0.0)
+        if math.hypot(qx, qy) < r:
+            out.append({"id": o["id"], "pos": [round(o["pos"][0], 3), round(o["pos"][1], 3)], "radius_m": round(r, 3)})
+    return out
+
 class SceneSampler:
     def __init__(self, cfg: Dict, geo: Optional[Dict] = None):
         self.cfg = cfg; self.geo = geo or station_geometry(); self.R = cfg["randomization"]
@@ -160,7 +200,11 @@ class SceneSampler:
         # fixtures --------------------------------------------------------------------------------
         tn = np.array(geo["tray_nominal"], float) + rng.uniform(-1, 1, 2) * R["tray_xy_jitter_m"]
         tray = {"pos": [float(tn[0]), float(tn[1]), top], "size": [0.40, 0.28, 0.018], "yaw_deg": float(rng.uniform(-10, 10))}
-        out["fixtures"]["tray"] = tray; placed.append((tn, 0.22))
+        if tray_model() == "g1_flat":        # same pose (same rng draws), the G1 tray instead of the fixture tray
+            tray.update(json.loads(json.dumps(G1_FLAT_TRAY)))
+        else:
+            tray.update({"model": "fixture_v1", "label": "BASELINE: old static procedural fixture tray (0.40 x 0.28, 18 mm rims)"})
+        out["fixtures"]["tray"] = tray; placed.append((tn, 0.22))     # placement radius unchanged: layouts stay identical
         # handover spot between the arms (serving workflow): coaster-sized marker, reachable by both arms
         hs = None                 # anywhere both arms reach comfortably (<= HANDOVER_REACH_M from each base, layout-adaptive)
         bases = [np.asarray(b, float) for b in self.geo["arm_bases"].values()]
@@ -208,7 +252,7 @@ class SceneSampler:
             elif job.task == "press_button" or frm == "under_spout":
                 p = spout + rng.uniform(-0.008, 0.008, 2); z = spout_z
             elif frm == "tray":
-                p = tn + rng.uniform(-0.08, 0.08, 2) * np.array([1, 0.6]); z = top + tray["size"][2]
+                p = tn + rng.uniform(-0.08, 0.08, 2) * np.array([1, 0.6]); z = top + (tray["floor"] if "floor" in tray else tray["size"][2])
             elif frm == "handover_spot" and hs is not None:
                 p = hs + rng.uniform(-0.012, 0.012, 2); z = top
             elif spout_task and frm == "table":
@@ -315,4 +359,5 @@ class SceneSampler:
         col = out["objects"][0]["color"] if out["objects"] else ""
         out["instruction"] = text.format(object=word, color=col, mat_color=out["fixtures"].get("mat", {}).get("color", ""))
         out["instruction_template"] = text
+        out["fixtures"]["tray"]["footprint_conflicts"] = tray_footprint_conflicts(out)
         return out

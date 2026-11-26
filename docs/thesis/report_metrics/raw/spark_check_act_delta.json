@@ -1,0 +1,43 @@
+{
+ "episodes": [
+  4,
+  40,
+  60,
+  104,
+  128,
+  188,
+  244,
+  268,
+  320,
+  360
+ ],
+ "A_round_trip": {
+  "windows": 2461,
+  "max_abs_err_float32": 2.384185791015625e-07,
+  "max_abs_err_float64": 0.0
+ },
+ "B_oracle_decode": {
+  "max_abs_err_vs_recorded_action": 3.523309715092182e-07,
+  "per_episode": {
+   "4": 3.2846401154529303e-07,
+   "40": 3.2846401154529303e-07,
+   "60": 1.4837314665783197e-07,
+   "104": 3.523309715092182e-07,
+   "128": 3.2846401154529303e-07,
+   "188": 1.4837314665783197e-07,
+   "244": 3.2846401154529303e-07,
+   "268": 3.523309715092182e-07,
+   "320": 3.523309715092182e-07,
+   "360": 1.4837314665783197e-07
+  },
+  "n_action_steps": 100,
+  "note": "float32 unnormalize/normalize round trip; tolerance 1e-4 rad"
+ },
+ "C_loader": {
+  "frames": 16,
+  "dataloader_vs_encode_max_abs": 0.0,
+  "getitem_vs_encode_max_abs": 0.0,
+  "stats_mean_is_delta": true
+ },
+ "pass": true
+}

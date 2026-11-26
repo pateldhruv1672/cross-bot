@@ -1,0 +1,10 @@
+{
+ "name": "act_s1_t25_delta",
+ "device": "cuda",
+ "skills": {
+  "1": {
+   "ckpt": "/home/digital-twin-admin/Dhruv/train/cmp_v1/act_s1_t25_delta/checkpoints/last/pretrained_model",
+   "rename_map": {}
+  }
+ }
+}
