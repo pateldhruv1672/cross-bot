@@ -89,8 +89,19 @@ class Go2Planner(PlannerAgent):
             offers = [{"kind": o.get("kind"), "params": (o.get("payload") or {}).get("params")} for o in HandoverTools(self.ctx).open_offers()][:6]
         except Exception:
             offers = []
-        lines = "\n".join(f"- {cid}: {c.get('status')}, table {c.get('table')}, last seen {int(now - c['last_seen_wall'])} s ago"
-                          if c.get("last_seen_wall") else f"- {cid}: {c.get('status')}, table {c.get('table')}" for cid, c in cust.items()) or "none yet"
+        lines = "\n".join(f"- {cid}: {c.get('status')}, {c.get('posture') or '?'}, table {c.get('table')}, "
+                          f"{'arrived after an earlier look' if c.get('new_arrival') else 'already there at the first look'}"
+                          + (f", last seen {int(now - c['last_seen_wall'])} s ago" if c.get("last_seen_wall") else "")
+                          for cid, c in cust.items()) or "none yet"
+        coffee = {}                                   # person -> status of any serve_coffee task in the shared EventLog
+        try:
+            for t in self.ctx.log.tasks():
+                p_ = t.get("payload") or {}
+                if p_.get("kind") == "serve_coffee":
+                    coffee[(p_.get("params") or {}).get("person")] = t.get("status")
+        except Exception as e:
+            self.ctx.journal("duty_log_error", error=f"{type(e).__name__}: {e}")
+        crows = "\n".join(f"- {cid}: {coffee.get(cid) or 'no serve_coffee task'}" for cid, c in cust.items() if c.get("status") == "present") or "none"
         last = "\n".join(f"- {r}: {('%d s ago' % int(now - surveys[r])) if r in surveys else 'never'}" for r in regions)
         prompt = f"""You are the planner of the Go2 quadruped in a cafe. Nobody gives you a task right now. Decide whether to look around now, and where.
 Your job: keep the shared customer memory true (who is in the cafe, where they sit, who arrived, who left) so the other robots can serve them.
@@ -101,8 +112,11 @@ Customers in memory:
 {lines}
 Door states in memory: {doors or 'unknown'}
 Open requests from other robots: {json.dumps(offers) if offers else 'none'}
-Rules of thumb: survey a region that was never surveyed; re-survey where customers sit when your knowledge is older than about 60 s or a door event suggests someone arrived or left; otherwise stay idle (surveys cost time and battery).
-Answer only JSON: {{"plan": [{{"skill": "survey", "params": {{"targets": ["<region>"]}}}}] or [], "why": "<one sentence>"}}"""
+Coffee orders (serve_coffee tasks in the shared task log) per present customer:
+{crows}
+A serve_coffee handover asks the coffee station to make a coffee for one customer; the delivery follows from there. You may offer it for a customer you remember.
+Rules of thumb: survey a region that was never surveyed; re-survey where customers sit when your knowledge is older than about 60 s or a door event suggests someone arrived or left; offer serve_coffee once for a customer who arrived and sat down and has no task yet; otherwise stay idle (surveys cost time and battery).
+Answer only JSON: {{"plan": [{{"skill": "survey", "params": {{"targets": ["<region>"]}}}}] or [{{"skill": "offer_handover", "params": {{"kind": "serve_coffee", "person": "<customer id>"}}}}] or [], "why": "<one sentence>"}}"""
         out, txt, dt = self.ctx.planner.ask_json(prompt, key="plan")
         plan = (out or {}).get("plan") or []
         step = plan[0] if plan and isinstance(plan[0], dict) else None
@@ -110,6 +124,9 @@ Answer only JSON: {{"plan": [{{"skill": "survey", "params": {{"targets": ["<regi
             out["why"] = out.get("reasoning")         # core answer schema carries {reasoning, plan}
         self.ctx.journal("duty_decision", planner=getattr(self.ctx.planner, "model", "?"), latency_s=round(dt, 1), why=(out or {}).get("why"),
                          step=step, regions=regions, customers=len(cust))
+        if step and step.get("skill") == "offer_handover":
+            self.offer_from_duty(step, cust, coffee, (out or {}).get("why"))
+            return None
         if not step or step.get("skill") != "survey":
             return None
         tg = [t for t in ((step.get("params") or {}).get("targets") or []) if t in regions] or None
@@ -118,6 +135,26 @@ Answer only JSON: {{"plan": [{{"skill": "survey", "params": {{"targets": ["<regi
         for r in tg:
             surveys[r] = now
         return {"skill": "survey", "params": {"targets": tg}, "why": (out or {}).get("why") or "planner decided to survey"}
+
+
+    def offer_from_duty(self, step, cust, coffee, why):
+        """The planner chose to offer serve_coffee for a customer. Offered only for a PRESENT customer in this robot's memory
+        with no serve_coffee task yet (refusals are journalled, never retried here); the EventLog carries it to capable robots."""
+        p = dict(step.get("params") or {})
+        kind, person = p.pop("kind", None), p.get("person")
+        bad = (f"kind {kind!r} is not serve_coffee" if kind != "serve_coffee" else
+               f"{person!r} is not a present customer in memory" if (cust.get(person) or {}).get("status") != "present" else
+               f"a serve_coffee task for {person} already exists ({coffee.get(person)})" if coffee.get(person) else None)
+        if bad:
+            self.ctx.journal("duty_offer_refused", step=step, reason=bad); return None
+        try:
+            from ..core import HandoverTools
+            rec = HandoverTools(self.ctx).offer("serve_coffee", {"person": person}, cause=f"go2_duty:{person}", vouched=[person], via="planner_duty")
+            self.ctx.journal("duty_offer", kind="serve_coffee", person=person, why=why, rec=rec)
+            return rec
+        except Exception as e:
+            self.ctx.journal("duty_offer_refused", step=step, reason=f"{type(e).__name__}: {str(e)[:300]}")
+            return None
 
 
 # ------------------------------------------------------------------ exploration worker
@@ -142,7 +179,7 @@ class Go2CustomerMemory(VerifierAgent):
         if measured.get("persons") is not None:                      # live executor: perception only (no identities)
             return [{"k": i, "xy": p["position"][:2], "table": p.get("table"), "seat": p.get("nearest_seat"),
                      "posture": p.get("posture"), "appearance": p.get("appearance") or p.get("description")}
-                    for i, p in enumerate(measured["persons"])], [], "live"
+                    for i, p in enumerate(measured["persons"])], measured.get("visible_seats_xy", []), "live"
         # symbolic world: persons are reported as sitting_at(<scenario id>, table) facts. The scenario id is NOT used as
         # identity: only the place is kept (table centre from the map priors), identity comes from the registry.
         pri = self.ctx.extra.get("priors") or {}
@@ -168,6 +205,12 @@ class Go2CustomerMemory(VerifierAgent):
         res = state.get("result") or {}
         if not res.get("success"):
             return None
+        measured = res.get("measured") or {}
+        if str(res.get("backend", "")).startswith("live") and (
+                measured.get("identity_owner") != "go2_team" or not isinstance(measured.get("persons"), list)):
+            reason = "live survey has no team-owned anonymous camera observations; refusing a world-fact identity fallback"
+            self.ctx.journal("customer_memory_skip", reason=reason)
+            return reason
         reg = self.ctx.extra["registry"]
         dets, vis, mode = self.detections(state)
         regions = list(((state.get("step") or {}).get("params") or {}).get("targets") or ["seating_area"])
@@ -187,8 +230,34 @@ class Go2CustomerMemory(VerifierAgent):
                 else:
                     self.ctx.store.put(("world",), f"go2:at:{d['id']}", {"subject": d["id"], "predicate": "customer_at", "obj": c.get("table"),
                                                                          "source": "perception" if mode == "live" else "privileged_sim"})
+        if mode == "live":
+            self.publish(out, res)
         self.ctx.journal("customer_memory", mode=mode, decisions=out["decisions"], log=out.get("log"), n_customers=len(reg.customers))
         return None
+
+    def publish(self, out, res):
+        """Live mode: the identities this agent decided become shared-memory facts other robots read (G1 reads sitting_at):
+        sitting_at / located_near(customer, table) with the camera-measured position, left(customer, table) on departures.
+        Source perception (camera + depth), identity by this agent; registered as person entities with provenance."""
+        reg = self.ctx.extra["registry"]
+        facts, ents, now = [], [], time.time()
+        for pred, cid, table in out.get("facts") or []:
+            c = reg.customers.get(cid) or {}
+            f = {"subject": cid, "predicate": pred, "obj": table or "cafe", "source": "perception", "observer": self.ctx.robot, "t": now,
+                 "sensor": "go2 head D435i (SAM 3 + VLM point + depth); identity by go2_customer_memory", "provenance": f"go2_customer_memory:{cid}"}
+            if pred != "left" and c.get("xy"):
+                f.update({"position": [float(c["xy"][0]), float(c["xy"][1]), 0.7], "position_std": 0.25})
+            facts.append(f)
+            ents.append({"id": cid, "type": "person", "label": (c.get("appearance") or cid)[:80]})
+        if not facts:
+            return 0
+        try:
+            n = self.ctx.body.ingest({"entities": ents, "evidence": list(res.get("evidence") or [])[:3], "source": "perception"}, facts)
+        except Exception as e:
+            self.ctx.journal("customer_memory_publish_error", error=f"{type(e).__name__}: {e}")
+            return 0
+        self.ctx.journal("customer_memory_published", facts=[[f["predicate"], f["subject"], f["obj"]] for f in facts], n=n)
+        return n
 
 
 # ------------------------------------------------------------------ safety rules
