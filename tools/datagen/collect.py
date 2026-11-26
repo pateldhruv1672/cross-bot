@@ -543,14 +543,14 @@ def _finger(ep, side):
 
 def _cup_tilt(ep):
     from crossbot.datagen import spawn_height as _SH
-    return round(float(_SH.tilt_deg(T.body_pose(ep.obj_path)["quat"])), 2)
+    return round(float(_SH.tilt_deg(_cup_pose(ep)["quat"])), 2)
 
 
 def _cup_in_tool(ep, side):
     """Cup frame origin in the TOOL frame (mm): how the cup sits in the gripper (diagnostic)."""
     from crossbot.datagen import spawn_height as _SH
     t, q = _tcp(ep, side); R = np.asarray(_SH.quat_wxyz_matrix(q), float)
-    return [round(float(v) * 1000, 2) for v in R.T @ (np.asarray(T.body_pose(ep.obj_path)["pos"], float) - t)]
+    return [round(float(v) * 1000, 2) for v in R.T @ (np.asarray(_cup_pose(ep)["pos"], float) - t)]
 
 
 def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10, -20, 20), accept=None):
@@ -606,9 +606,14 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
     ep.phase = "lift"; ep.follow(side, lift_traj, C.GRIPPER_CLOSED); ep.step(30)
     gd["finger_after_lift_rad"] = _finger(ep, side); gd["cup_in_tool_after_lift_mm"] = _cup_in_tool(ep, side); gd["cup_tilt_after_lift_deg"] = _cup_tilt(ep)
     ep.grasp_diag = gd
-    rise = T.body_pose(ep.obj_path)["pos"][2] - o["pos"][2]
-    if rise < 0.6 * lift:
-        return None, f"grasp slipped (object rose {rise*1000:.0f} mm of {lift*1000:.0f})"
+    if _CUPEST is not None:      # primitive mode: held check from the fingers (stopped short of closed = contact), not the simulated cup
+        gd["held_check"] = {"source": "finger joint angle after lift", "finger_after_lift_rad": gd["finger_after_lift_rad"], "closed_target_rad": float(C.GRIPPER_CLOSED)}
+        if gd["finger_after_lift_rad"] >= float(C.GRIPPER_CLOSED) - 0.05:
+            return None, "grasp slipped (fingers closed to %.3f rad after the lift: no contact)" % gd["finger_after_lift_rad"]
+    else:
+        rise = T.body_pose(ep.obj_path)["pos"][2] - o["pos"][2]
+        if rise < 0.6 * lift:
+            return None, f"grasp slipped (object rose {rise*1000:.0f} mm of {lift*1000:.0f})"
     return g[r["goal_index"]], None
 
 
@@ -659,7 +664,7 @@ def place_contact(obs, xy, z_base, ref):
 def held_on(ep, o, obs, xy, z_base):
     """Held cup descending onto its support: held model + whitelisted support + explicit contact band/containment.
     Reference point = the cup frame origin (its base centre)."""
-    m = _carry_box(ep, o); names, c = place_contact(obs, xy, z_base, T.body_pose(ep.obj_path)["pos"])
+    m = _carry_box(ep, o); names, c = place_contact(obs, xy, z_base, _cup_pose(ep)["pos"])
     if names:
         m["support"] = names; m["contact"] = c
     return m
@@ -689,13 +694,13 @@ def _holding(o):
 
 
 def _carry_box(ep, o):
-    p = T.body_pose(ep.obj_path); return _held_model(o, p["pos"], p["quat"])
+    p = _cup_pose(ep); return _held_model(o, p["pos"], p["quat"])
 
 
 def _upright(ep, side):
     """Held-object up axis in the tool frame from the measured poses (constant while rigidly held)."""
     lim = FILL.spill_limits(ACFG, ep.fill_fraction or 0.0)
-    _, tq = _tcp(ep, side); return {"axis_tool": HS.up_axis_in_tool(tq, T.body_pose(ep.obj_path)["quat"]), "max_tilt_deg": lim["plan_max_deg"]}
+    _, tq = _tcp(ep, side); return {"axis_tool": HS.up_axis_in_tool(tq, _cup_pose(ep)["quat"]), "max_tilt_deg": lim["plan_max_deg"]}
 
 
 def carry_plan(side, q_start, goal, obs, osph, attach, upright, other_held=None):
@@ -2276,7 +2281,7 @@ def run_station_primitives(ep):
             if caller == "step":
                 if getattr(ep.tilt_guard, "active", False):
                     _fallback("F11", "Episode.step tilt guard", "safety tilt guard reads the simulated cup acceleration (the recorder's true-pose log is logging only)")
-            elif caller not in ("p_place", "p_look", "_cup_pose", "evaluation"):
+            elif caller not in ("p_place", "p_look", "_cup_pose", "evaluation", "record"):     # record: the recorder's evaluation log, not a decision
                 _fallback("F11", caller, "simulated cup pose read inside a skill")
         return _orig_bp(path, *a_, **k_)
     T.body_pose = _bp_rec
