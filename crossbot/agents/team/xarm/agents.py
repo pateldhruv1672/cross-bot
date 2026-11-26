@@ -90,6 +90,12 @@ class XarmPlanner(PlannerAgent):
             fb += " Memory check: the goal is NOT yet verified (missing: " + "; ".join(check.missing + check.stale) + ")."
         base = TPL.build_prompt(self.ctx.robot, t["kind"], k, t["env"], TPL.skills_text(self.ctx.catalog, skills), TPL.rules_text(self.ctx.pack),
                                 self.body_text(state), TPL.facts_text(self.ctx.mem()), hist, fb.strip())
+        pick = self.ctx.catalog.get("pick")
+        if self.model.live and "for_target" in (getattr(pick, "optional", ()) or ()):
+            base += ("\nFor pick from a table or other flat support, include params.for_target: the observed support you intend "
+                     "to place the object on next. Choose it from the goal, world rules and measured reach; the same arm "
+                     "must reach both the object and that support. If the destination pose is missing, inspect it first. "
+                     "This selects a compatible grasp, not a place command. From the machine slot the argument is optional.")
         return base + (f"\n\nYOUR TEAM (agents inside this robot; you are its planner):\n{self.team_text()}\n"
                        f"Each step goes to the safety agent first (hard checks it can veto), then to the agent that runs it; the memory audit then "
                        f"checks that what you expected really happened. In every plan step also give \"expect\": the facts you predict will hold "

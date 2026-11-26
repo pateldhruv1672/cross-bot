@@ -30,7 +30,11 @@ def evaluate(step, *, arms, points, occupied, facts, attrs, lease_ok, stopped,
     if not isinstance(step, dict):
         return ["proposal must be an object"]
     skill, params, arm_id = step.get("skill"), step.get("params"), step.get("arm")
-    if not isinstance(skill, str) or skill not in PARAMS or not isinstance(params, dict) or set(params) != PARAMS[skill]:
+    if not isinstance(skill, str) or skill not in PARAMS or not isinstance(params, dict):
+        return ["unsupported skill or arguments"]
+    required = PARAMS[skill]
+    optional = {"for_target"} if skill == "pick" else set()
+    if not required <= params.keys() <= required | optional:
         return ["unsupported skill or arguments"]
     if stopped or not lease_ok:
         return ["stop active or task lease not owned"]
@@ -46,6 +50,13 @@ def evaluate(step, *, arms, points, occupied, facts, attrs, lease_ok, stopped,
     obj = params.get("object")
     where = [(p, o) for s, p, o in facts if s == obj and p in {"on", "inside", "held_by"}]
     if skill == "pick":
+        destination = params.get("for_target")
+        if destination == obj:
+            errors.append("pick destination cannot be the object itself")
+        elif destination is not None:
+            carry_distance = distance(arms[arm_id], points.get(destination))
+            if carry_distance > arms[arm_id].reach:
+                errors.append(f"{arm_id} cannot reach planned pick destination {destination} ({carry_distance:.3f} m > {arms[arm_id].reach:.3f} m or pose unavailable)")
         if occupied[arm_id] is not None or any(p == "held_by" for p, _ in where) or obj in occupied.values():
             errors.append("object already held or selected gripper not empty")
         if len(where) != 1 or where[0][0] != "on":
