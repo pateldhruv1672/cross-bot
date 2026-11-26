@@ -52,8 +52,27 @@ class BodyAdapter:
             ev = list(out.get("evidence") or []) + list(extra_evidence) + ([f"provenance:{f['provenance']}"] if f.get("provenance") else [])
             self.canvas.g.assert_fact(f["subject"], f["predicate"], f["obj"], float(f.get("t") or t), observer=f.get("observer") or self.robot,
                                       source=self._src(f), evidence=ev)
+            if f.get("position") is not None and not self.privileged:
+                self.store_position(f, float(f.get("t") or t), ev)
             n += 1
         return n
+
+    def store_position(self, f: Dict[str, Any], t: float, evidence) -> None:
+        """A measured fact's position becomes a perceived pose observation of its subject in shared memory (xArm team request
+        liveB_toCore #2), with the fact's own source, observer and std (default 2 cm); never written for privileged results."""
+        from ....memory import spatial as S
+        from ....perception import memory_bridge as MB
+        try:
+            eid = f["subject"]
+            ent = self.canvas.g.entities.get(eid)
+            obs = S.ObjectObservation(robot=f.get("observer") or self.robot, sensor=str(f.get("sensor") or f.get("provenance") or ""), stamp=t,
+                                      frame_id="world", position=[float(v) for v in f["position"]][:3], label=(ent.label if ent else eid.replace("_", " ")),
+                                      score=1.0, position_std=float(f.get("position_std") or 0.02), orientation=None, entity_id=eid,
+                                      identity_confidence=1.0, evidence=list(evidence)[:6], model="", source=self._src(f))
+            self.canvas.g.ingest_observation(obs, MB.frame_transform("world", t, declared_identity=True), entity_type=(ent.type if ent else "object"))
+            self.calls.append({"op": "position", "entity": eid, "t": t})
+        except Exception as ex:                                  # the fact itself is stored; report the missing pose
+            self.calls.append({"op": "position_failed", "entity": f.get("subject"), "error": str(ex)[:200], "t": t})
 
     def observe(self, full: bool = False) -> Dict[str, Any]:
         obs = self.c.observe_full() if full else self.c.observe()

@@ -102,7 +102,7 @@ def summarize(out: Path, robots: List[str], tasks, timeline) -> Dict[str, Any]:
 
 def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, timeout_s=1500, done_event=None,
         backend="symbolic", live_dir=None, live_routes=None, planner="qwen", approvals="auto", keep_ns=False, events=None, mode="team",
-        quiet_s=25.0, ns=None, scenario=None, done_offer=None, ready_wait_s=600.0):
+        quiet_s=25.0, ns=None, scenario=None, done_offer=None, ready_wait_s=600.0, layout_priors="pack"):
     from ....core.envpack import load_envpack
     from ....core.resume import load_resumes
     from ....core.world import SymbolicWorld
@@ -140,7 +140,7 @@ def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, ti
         if backend == "live":
             from ....memory.canvas import SharedCanvas
             cv = SharedCanvas(store, ns)
-            priors = seed_layout_priors(pack, cv)
+            priors = seed_layout_priors(pack, cv) if layout_priors == "pack" else {"entities": 0, "facts": [], "skipped": f"--layout-priors {layout_priors}"}
             for sc in scenario or []:            # scenario inputs standing in for another robot (e.g. Go2's guest registration)
                 if sc.get("entity"):
                     cv.g.add_entity(sc["entity"], sc.get("type", "object"), sc.get("label") or sc["entity"].replace("_", " "), [],
@@ -238,7 +238,7 @@ def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, ti
                 summ["fallbacks"]["priors"] = {"id": "PRIOR-layout", "where": "launch.seed_layout_priors",
                                                "why": "object start placements taken from the layout map, not perceived", "facts": priors["facts"]}
             from .readback import readback
-            rb = {"all": readback(ns), "go2": readback(ns, "go2")}
+            rb = {"all": readback(ns), **{r_: readback(ns, r_) for r_ in sorted(set(robots) | {"go2"})}}
             (out / "readback.json").write_text(json.dumps(rb, indent=1, default=str))
         report = {"env_pack": pack_name, "namespace": ns, "backend": backend, "mode": mode, "fallbacks": summ["fallbacks"],
                   "neo4j": {"uri": nenv.get("NEO4J_URI"), "database": nenv.get("NEO4J_DATABASE", "neo4j"), "namespace": ns, "kept": keep_ns},
@@ -284,12 +284,13 @@ def main(argv=None):
     ap.add_argument("--scenario", default="[]", help='JSON list [{"entity":"guest_1","type":"person","fact":["sitting_at","guest_1","table_a"]}]')
     ap.add_argument("--done-offer", default=None, help="stop once a task of this kind has been offered (partial-team runs)")
     ap.add_argument("--ready-wait", type=float, default=600.0)
+    ap.add_argument("--layout-priors", default="pack", choices=["pack", "none"], help="none for scenes that are not the pack layout (e.g. station scene 788)")
     a = ap.parse_args(argv)
     rep = run(a.env_pack, None if a.request in ("", "none") else a.request, json.loads(a.params), a.out, robots=a.robots,
               teams=dict(x.split("=", 1) for x in a.teams), timeout_s=a.timeout, done_event=a.done_event, backend=a.backend,
               live_dir=a.live_dir, live_routes=dict(x.split("=", 1) for x in a.live_route), planner=a.planner, approvals=a.approvals,
               keep_ns=a.keep_ns, events=json.loads(a.events), mode=a.mode, ns=a.ns, scenario=json.loads(a.scenario),
-              done_offer=a.done_offer, ready_wait_s=a.ready_wait)
+              done_offer=a.done_offer, ready_wait_s=a.ready_wait, layout_priors=a.layout_priors)
     print(Path(a.out, "summary.json").read_text())
 
 

@@ -5,6 +5,8 @@ param(
   [string]$Request = "serve_coffee",
   [string]$Scenario = '[{"entity":"guest_1","type":"person","fact":["sitting_at","guest_1","table_a"]}]',
   [string]$DoneOffer = "deliver_tray",
+  [ValidateSet("none","pack")][string]$LayoutPriors = "none",   # scene 788 is not the coffee_lab layout: no pack priors
+  [string]$Params = "{}",
   [int]$Timeout = 2400,
   [string]$PrimsWorktree = "C:\Users\Dhruv\robotics\wt\xarm-prims",
   [string]$Venv = "C:\Users\Dhruv\robotics\venvs\agent-teams"
@@ -42,7 +44,7 @@ Remove-Item Env:CROSSBOT_NEO4J_TEST_ALLOW_ANY
 $env:CROSSBOT_QWEN_URL = "http://127.0.0.1:8002/v1"; $env:CROSSBOT_NEO4J_ENV = $NeoEnv; $env:PYTHONUNBUFFERED = "1"; $env:PYTHONPATH = $Repo
 & "$Venv\Scripts\python.exe" -m crossbot.agents.team.core.launch --backend live --live-dir "$Out\live" --live-route xarm7_bimanual=station `
   --ns $Ns --robots xarm7_bimanual --teams xarm7_bimanual=crossbot.agents.team.xarm:build_team --request $Request --mode $Mode `
-  --scenario $Scenario --done-offer $DoneOffer --timeout $Timeout --out "$Out\team" *> "$Out\team_launcher.log"
+  --scenario $Scenario --done-offer $DoneOffer --layout-priors $LayoutPriors --params $Params --timeout $Timeout --out "$Out\team" *> "$Out\team_launcher.log"
 "TEAM_EXIT $LASTEXITCODE $(Get-Date -Format o)" | Out-File -Append "$Out\exit.txt"
 
 # 3) stop the station (1x videos are encoded on STOP) and wait for it to exit
