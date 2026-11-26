@@ -1,7 +1,14 @@
 # Report metrics: training and evaluation (Cross-Bot, DATA 299A)
 
-Everything in this folder is rebuilt by `python build.py` from the extracts in `raw/`. Re-extract and rebuild when new
-runs finish (pi0.5 checkpoint 4000, remaining laptop closed-loop runs).
+Everything in this folder is rebuilt by `python build.py` from the extracts in `raw/`.
+
+Status (rebuilt 2026-11-25 15:4x PT):
+- pi0.5 LoRA60 stopped on purpose after checkpoint 4000 (of 5000). Held-out validation loss 0.0302 / 0.0203 / 0.0184 /
+  0.0167 at steps 1000-4000. Step time rose from about 11 s to about 17 s at step 2000 (cause not established).
+  Checkpoint 4000 is published at https://huggingface.co/dhruv1672/crossbot-pi05-lora60-coffee.
+- Closed loop (fig05/fig06, tables/closed_loop_*): pi0.5 checkpoint 3000, all 20 training-scene runs (5 scenes x 4
+  skills; S2 scene 233 invalid because the scripted stage before it failed). S1 0/5, S2 2/4, S3 0/5, S4 0/5. Training
+  scenes only: a check that the policy reproduces its own data, not a result. Checkpoint 4000 has no closed-loop runs yet.
 
 ## Figures (`figures/`, PNG 200 dpi + PDF)
 | File | Content |
