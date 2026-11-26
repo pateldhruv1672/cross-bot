@@ -99,6 +99,11 @@ p.add_argument("--tray-tilt-source", choices=("fk", "camera", "fused"), default=
 p.add_argument("--tray-grip", choices=("default", "firm"), default="default",
                help="firm: thumb lock pressed 6 mm into the rim, fingers curled 0.12 up into the tray floor (clamp against "
                     "the thumb), hand PD kp 10 / kd 0.15 with joint max efforts set to the URDF effort limits. Contact only")
+p.add_argument("--executor-dir", default="",
+               help="live executor mode (e2e protocol): cmd/res/ready.json/STOP in this dir; pick/carry/place on command; "
+                    "steps and records until STOP. Needs --scenario place and one robot")
+p.add_argument("--executor-table", default="table_a", help="coffee-lab delivery table this executor scene stands in for")
+p.add_argument("--exe-cams", default="wide,hands,side", help="executor 1x recording cameras")
 p.add_argument("--release-unload", choices=["planned", "servo", "servo_tilt"], default="planned",
                help="planned = dev24/dev25 unload to the planned pose 5 mm under the floor; servo = tray.UnloadServo: "
                     "lower the hands along the measured tray -z until measured contact <= 0.5 N for 0.2 s, then 3 mm more "
@@ -201,6 +206,7 @@ if args.cups_visual == "mesh":
             raise SystemExit(f"{_aid} does not match envs/coffee_lab/assets.content-lock.json: {_r}")
     CUP_ASSET_DIGESTS = {_aid: _lk["assets"][_aid]["content_manifest_sha256"] for _aid in ("mug_red", "mug_white")}
 DT = 0.02
+EXE = None
 variants = [v for v in args.variants.split(",") if v]
 envs = [(v, s) for v in variants for s in ([int(x) for x in args.seed_list.split(",")] if args.seed_list else range(args.seed0, args.seed0 + args.seeds))]
 OFFSETS = [None] * len(envs)
@@ -489,6 +495,8 @@ if args.video:
 for e in ENV:
     try:
         PhysxSchema.PhysxContactReportAPI.Apply(stage.GetPrimAtPath(e["tray_path"])).CreateThresholdAttr(0.0)
+        if args.executor_dir:   # a sleeping body reports no contacts: keep the tray awake so its support can be measured
+            PhysxSchema.PhysxRigidBodyAPI.Apply(stage.GetPrimAtPath(e["tray_path"])).CreateSleepThresholdAttr(0.0)
     except Exception as ex:  # noqa: BLE001
         e["contact_err"] = f"contact report api: {ex}"
 print("SETUP", [(e["root"], e.get("hand_mat"), e.get("hand_mat_fail")) for e in ENV], flush=True)
@@ -790,7 +798,7 @@ def control(e, t):
         if not ok_s and not e.get("scene_invalid"):
             e["scene_invalid"] = {"t": round(t, 2), "reasons": why_s}
             print("SCENE_INVALID", e["k"], e["scene_invalid"], flush=True)
-        if t >= T_SETTLE:
+        if t >= T_SETTLE and (EXE is None or e.get("scene_invalid") or EXE.allow("pick")):
             if e.get("scene_invalid"):
                 e["phase"], e["t_ph"] = "scene_invalid", t
             else:
@@ -937,7 +945,12 @@ def control(e, t):
             if ph == "remove" and tp >= T_REMOVE:
                 e["phase"], e["t_ph"] = "hold", t
             if ph == "hold" and tp >= T_HOLD:
-                start_carry(e, t, st, R, tr)
+                if EXE is None:
+                    start_carry(e, t, st, R, tr)
+                else:
+                    exe_pick_done(e, t)
+                    if EXE.allow("carry"):
+                        start_carry(e, t, st, R, tr)
         tl = tg.copy(); tl[:3, 3] += tg[:3, :3] @ np.array([0, 0, lift])
         # joint-space execution of the pre-planned waypoints (robot standing still; IK solved once, multi-seed)
         wp = e["wp"]
@@ -993,6 +1006,10 @@ def control(e, t):
                                      "settle_shift_mm": e.get("settle_shift_mm"), "basis": "predicted settled tray (measured + carry filter lag)"}
             e["phase"], e["t_ph"] = "p_settle", t
             cmd = W.BaseCommand()
+            if EXE is not None:
+                exe_carry_done(e, t, tr, R)
+                if not EXE.allow("place"):
+                    e["phase"] = "exe_wait_place"
     elif e["phase"] in ("p_settle", "p_lower", "p_release", "p_unload", "p_squat", "p_out", "p_retreat", "p_stand"):
         ph = e["phase"]; tp = t - e["t_ph"]
         cmd = W.BaseCommand(); up = W.UpperBodyCommand("carry") if ph == "p_settle" else up
@@ -1284,6 +1301,13 @@ def control(e, t):
                     e["phase"] = "placed_done"
             joints = {n: float(v) for s_ in ("left", "right") for n, v in zip(M.ARM_JOINTS[s_], qs[s_])}
             up = W.UpperBodyCommand("joint", joints=joints, payload=pay)
+    if EXE is not None and ctrl.carry is not None and getattr(ctrl.carry, "T_tray_wrist", None) is not None \
+            and e["phase"] in ("carry", "exe_wait_place", "p_settle", "p_lower"):
+        e["exe_fk_tray_w"] = T_w_torso @ fk_tray_in_torso(e, q)
+    if e["phase"] == "exe_wait_place":
+        cmd = W.BaseCommand(); up = W.UpperBodyCommand("carry")
+        if EXE.allow("place"):
+            e["phase"], e["t_ph"] = "p_settle", t
     if e["phase"] in ("retreat_blocked", "retreat_stopped"):
         # terminal: stand still, arms where they are, height held (never stand up with the hands under the tray)
         cmd = W.BaseCommand(height=e.get("h_hold"))
@@ -1291,6 +1315,8 @@ def control(e, t):
             e["t_term"] = t
         if t - e["t_term"] >= 2.0:
             e["phase_final"] = e["phase"]; e["phase"] = "placed_done"
+    if e["phase"] == "placed_done" and EXE is not None:
+        exe_place_done(e, t, tr, R)
     if e["phase"] == "placed_done":
         # keep balancing until the batch ends (the lower policy keeps running): after a blocked/stopped release hold the
         # lowered height and the arm targets; after a completed place stand at the default height
@@ -1557,8 +1583,132 @@ def perceive_now(tag, with_cups):
 
 sub = omni.physx.get_physx_interface().subscribe_physics_step_events(on_step)
 
+# ---------------- live executor (e2e protocol) ----------------
+def fk_tray_in_torso(e, q):
+    # held-tray pose in torso_link from the MEASURED arm joints (encoders) and the grasp-time wrist-in-tray transforms
+    ctrl = e["ctrl"]; qb = np.asarray(q, float)[e["body"]][ctrl.upper_idx]
+    Ts = [ctrl.carry.ik[s_].fk(qb[ctrl.arm_slices[s_]]) @ np.linalg.inv(ctrl.carry.T_tray_wrist[s_]) for s_ in ("left", "right")]
+    T = Ts[0].copy(); T[:3, 3] = 0.5 * (Ts[0][:3, 3] + Ts[1][:3, 3])
+    return T
+
+
+def exe_contacts(e):
+    hands = {k_: np.asarray(v_, float) for k_, v_ in (e.get("last_contact") or {}).items()}
+    net = np.zeros(3)
+    try:
+        net = npy(e["cv"].get_net_contact_forces(1.0 / 200))[0]
+    except Exception as ex:  # noqa: BLE001
+        e["exe_net_err"] = str(ex)
+    return hands, net
+
+
+def exe_dest_contact(e):
+    # PhysX contact report (the tray has PhysxContactReportAPI): force between the tray and the destination counter
+    # (DestStand / DestPillar) in the last physics step = impulse / physics dt. Physics measurement, no pose truth.
+    from omni.physx import get_physx_simulation_interface  # noqa: E402
+    from pxr import PhysicsSchemaTools  # noqa: E402
+    hdrs, data = get_physx_simulation_interface().get_contact_report()
+    tray = e["tray_path"]; imp = np.zeros(3); n = 0
+    for h in hdrs:
+        ps_ = [str(PhysicsSchemaTools.intToSdfPath(x_)) for x_ in (h.actor0, h.actor1, h.collider0, h.collider1)]
+        hit_t = any(q_.startswith(tray) for q_ in ps_)
+        hit_d = any(q_.startswith(e["root"]) and ("/DestStand" in q_ or "/DestPillar" in q_) for q_ in ps_)
+        if hit_t and hit_d:
+            for i_ in range(h.contact_data_offset, h.contact_data_offset + h.num_contact_data):
+                imp += np.asarray(data[i_].impulse, float); n += 1
+    return {"tray_dest_contact_points": n, "tray_dest_force_N": round(float(np.linalg.norm(imp)) / (DT / 4), 2)}
+
+
+def exe_truth(e):
+    T_tray = pose(e["tray_v"])
+    up = T_tray[:3, 2]
+    cups = [np.linalg.inv(T_tray) @ pose(v_) for v_ in e["cup_v"]]
+    on = [bool(abs(c_[0, 3]) < TRAY.depth_x / 2 + 0.01 and abs(c_[1, 3]) < TRAY.length_y / 2 + 0.01 and -0.01 < c_[2, 3] < 0.12) for c_ in cups]
+    upright = [float(np.degrees(np.arccos(np.clip(c_[2, 2], -1, 1)))) for c_ in cups]
+    return {"truth_tray_lab": EXE.lab.xyz(T_tray[:3, 3]), "truth_tray_tilt_deg": round(float(np.degrees(np.arccos(np.clip(up[2], -1, 1)))), 2),
+            "truth_tray_speed_mps": round(float(np.linalg.norm(lin_vel(e["tray_v"]))), 4),
+            "truth_cups_on_tray": int(sum(on)), "truth_cups_upright": int(sum(u_ < 20 for u_ in upright)), "truth_cups_total": len(cups)}
+
+
+def exe_pick_done(e, t):
+    if not EXE.allow("pick"):
+        return
+    hands, net = exe_contacts(e)
+    hl = float(np.linalg.norm(hands.get("left", np.zeros(3)))); hr = float(np.linalg.norm(hands.get("right", np.zeros(3))))
+    gc = e.get("grasp_check") or {}
+    ok = hl > 1.0 and hr > 1.0 and gc.get("ok", True)
+    meas = {"hand_contact_N": {"left": round(hl, 2), "right": round(hr, 2)}, "grasp_check": gc, "lift_mm": round(1000 * LIFT, 1), **exe_truth(e)}
+    facts = [{"s": "tray", "p": "held_by", "o": "g1", "source": "physics"}] if ok else []
+    EXE.finish(ok, None if ok else f"tray not held by both hands (contact N left {hl:.1f}, right {hr:.1f}; grasp check {gc.get('reasons')})",
+               facts, meas, [str(EXE.d / "video")])
+    EXE.state = "holding" if ok else "failed"
+
+
+def exe_carry_done(e, t, tr, R):
+    if not EXE.allow("carry"):
+        return
+    hands, net = exe_contacts(e)
+    hl = float(np.linalg.norm(hands.get("left", np.zeros(3)))); hr = float(np.linalg.norm(hands.get("right", np.zeros(3))))
+    held = hl > 1.0 and hr > 1.0
+    ok = held and e.get("arrived") is not None
+    rp = EXE.lab.xyz(tr[:3])
+    meas = {"robot_pose_lab": rp + [EXE.lab.yaw_deg(R)], "robot_pose_source": "sim pelvis root state (odometry stand-in)",
+            "hand_contact_N": {"left": round(hl, 2), "right": round(hr, 2)}, "arrive_err": e.get("place_arrive_err"),
+            "carry_distance_m": round(float(np.linalg.norm(tr[:2] - e["xy_start"])), 3), "carry_s": e.get("arrived"),
+            "carry_route": "straight walk of place_d in the executor scene (not the lab route)", **exe_truth(e)}
+    facts = [{"s": "g1", "p": "near", "o": EXE.table, "source": "physics", "position": rp}]
+    if held:
+        facts.append({"s": "tray", "p": "held_by", "o": "g1", "source": "physics"})
+    why = None if ok else ("tray not held at arrival" if not held else "did not arrive within 30 s")
+    EXE.finish(ok, why, facts, meas, [str(EXE.d / "video")])
+    EXE.state = "at_table" if ok else "failed"
+
+
+def exe_place_done(e, t, tr, R):
+    if not EXE.allow("place"):
+        return
+    if e.get("exe_place_t") is None:
+        e["exe_place_t"] = t
+    if t - e["exe_place_t"] < 1.0:        # one more second at rest before measuring
+        return
+    hands, net = exe_contacts(e)
+    sc = TE.support_check(hands, net, TRAY.mass)
+    dc = exe_dest_contact(e)
+    if dc["tray_dest_contact_points"] == 0 and t - e["exe_place_t"] < 1.5:      # no report this step: try the next ticks
+        return
+    w_all = PAYLOAD * 9.81
+    sc.update(dc, expected_N=round(w_all, 2), net_err=e.get("exe_net_err"),
+              supported=bool(dc["tray_dest_contact_points"] > 0 and abs(dc["tray_dest_force_N"] - w_all) <= 0.35 * w_all))
+    T_est = e.get("exe_fk_tray_w")
+    est = None if T_est is None else EXE.lab.xyz(T_est[:3, 3])
+    blocked = e.get("phase_final")
+    ok = sc["hands_off"] and sc["supported"] and not blocked
+    meas = {"fk_estimate_lab": est, "support": sc, "release": {"blocked": e.get("retreat_blocked"), "stopped": e.get("retreat_stopped"), "phase_final": blocked},
+            "tray_position_source": "hand-FK of measured arm joints at the last carry tick before release, composed with the torso pose (sim link state, odometry stand-in)",
+            "place_arrive_err": e.get("place_arrive_err"), **exe_truth(e)}
+    facts = [{"s": "tray", "p": "on", "o": EXE.table, "source": "physics", "position": est}] if ok else []
+    why = None
+    if not ok:
+        why = ("release did not complete: " + str(e.get("retreat_blocked") or e.get("retreat_stopped"))) if blocked else \
+              (f"tray not resting on the support with the hands off ({sc})")
+    EXE.finish(ok, why, facts, meas, [str(EXE.d / "video")])
+    EXE.state = "delivered" if ok else "failed"
+
+
+def exe_watch(e):
+    ph = e["phase"]
+    if ph == "dead":
+        EXE.fail_state("robot fell / sim invalid at t=%s: %s" % (e.get("fell_at"), e.get("fail")))
+    elif ph == "scene_invalid":
+        EXE.fail_state("scene invalid at start: " + str(e.get("scene_invalid")))
+    elif e.get("refused_done") or ph == "grasp_refused":
+        if EXE.allow("pick") or EXE.state != "failed":
+            EXE.fail_state("grasp check refused the lift: " + str((e.get("grasp_check") or {}).get("reasons")))
+
+
 # ---------------- run ----------------
-out_dir = args.out or os.path.join(REPO, "runs", "g1_tray", f"{args.scenario}_{args.speed:.2f}_{time.strftime('%Y%m%d_%H%M%S')}")
+out_dir = args.out or (os.path.join(os.path.expanduser(args.executor_dir), "sim") if args.executor_dir else
+                       os.path.join(REPO, "runs", "g1_tray", f"{args.scenario}_{args.speed:.2f}_{time.strftime('%Y%m%d_%H%M%S')}"))
 os.makedirs(out_dir, exist_ok=True)
 vid_dir = os.path.join(out_dir, "video_frames")
 writer = None
@@ -1577,13 +1727,68 @@ if REC is not None:
             "notes": "arms.q = G1 arm joints (7 each, G1 limits, not xArm); gripper = mean Revo2 closure 0..1; extra fields: body_q (29), "
                      "pelvis, tray and cup poses, base command, controller targets"}
     writer = EpisodeWriter(os.path.join(out_dir, "episodes"), f"g1_tray_{args.scenario}_{REC['variant']}_s{REC['seed']}", meta)
+if args.executor_dir:
+    from crossbot.robots.g1 import tray_executor as TE  # noqa: E402
+    if args.scenario != "place" or len(ENV) != 1:
+        raise SystemExit("--executor-dir needs --scenario place and exactly one robot (one seed, --variants after)")
+    EXE = TE.Executor(args.executor_dir, args.executor_table,
+                      scene_note=f"G1 tray scene: flat tray + {len(ENV[0]['cup_v'])} cups on a pick counter; carry = straight {args.place_d} m walk; "
+                                 f"destination = counter of the same shape (top {ENV[0]['dest']['stand_top']:.3f} m) placed at {args.executor_table} tray_place in the lab frame")
+    EXE.lab = TE.LabFrame(ENV[0]["dest"]["T_world_tray"], args.executor_table)
+    EXE.ready()
+    from isaacsim.sensors.experimental.rtx import CameraSensor as _CS, RtxCamera as _RC  # noqa: E402
+    from isaacsim.core.utils.viewports import set_camera_view as _scv  # noqa: E402
+    EXECAMS = {}
+    for _n in [c_ for c_ in args.exe_cams.split(",") if c_]:
+        _pp = f"/World/ExeCam_{_n}"
+        _c = _RC(_pp, tick_rate=10, translations=np.array([0.0, 0.0, 0.0]), orientations=np.array([1.0, 0, 0, 0]))
+        _u = UsdGeom.Camera(stage.GetPrimAtPath(_pp))
+        _u.GetClippingRangeAttr().Set(Gf.Vec2f(0.05, 100.0)); _u.GetFocalLengthAttr().Set(18.0 if _n != "hands" else 14.0)
+        _u.GetHorizontalApertureAttr().Set(20.955); _u.GetVerticalApertureAttr().Set(11.79)
+        _dir = EXE.d / "video" / _n; _dir.mkdir(parents=True, exist_ok=True)
+        EXECAMS[_n] = {"path": _pp, "sensor": _CS(_c, resolution=(540, 960), annotators=["rgb"]), "dir": _dir, "n": 0, "ts": []}
+    _e0 = ENV[0]
+    _Rh = _e0["dest"]["T_world_tray"][:3, :3]
+    _mid = 0.5 * (_e0["tray_spawn_T"][:3, 3] + _e0["dest"]["T_world_tray"][:3, 3])
+
+
+def exe_cam_views():
+    e = ENV[0]
+    rt = npy(e["art"].get_root_transforms())[0]
+    Tt = pose(e["tray_v"])
+    v = {}
+    cen = np.array([rt[0], rt[1], 0.85])
+    v["wide"] = (cen + _Rh @ np.array([-1.6, -2.4, 0.9]), cen)
+    v["hands"] = ((Tt @ np.array([0.40, -0.60, 0.22, 1.0]))[:3], (Tt @ np.array([-0.06, -0.224, 0.03, 1.0]))[:3])
+    v["side"] = (_mid + _Rh @ np.array([0.0, -3.0, 0.6]) + np.array([0, 0, 0.7]), _mid + np.array([0, 0, 0.0]))
+    return v
+
+
+def exe_capture():
+    from PIL import Image  # noqa: E402
+    vs = exe_cam_views()
+    for n_, c_ in EXECAMS.items():
+        if n_ in vs:
+            _scv(eye=vs[n_][0].tolist(), target=vs[n_][1].tolist(), camera_prim_path=c_["path"])
+        rg, _ = c_["sensor"].get_data("rgb")
+        if rg is not None:
+            Image.fromarray(np.array(rg.numpy()[..., :3], dtype=np.uint8)).save(str(c_["dir"] / f"{c_['n']:05d}.jpg"), quality=85)
+            c_["ts"].append(round(S["ticks"] * DT, 3)); c_["n"] += 1
+
+
 wall0 = time.time()
 frame_i = 0
 QX = Gf.Quatd(0.0, Gf.Vec3d(1, 0, 0))
 cache = UsdGeom.XformCache()
-while not S["done"] and S["err"] is None and S["ticks"] * DT < t_carry0 + args.max_sim and time.time() - wall0 < 3600:
-    sim.step(render=not args.headless or VIDEO is not None or REC is not None or PERC is not None)
+while S["err"] is None and ((EXE is not None and not EXE.stopped()) or
+                            (EXE is None and not S["done"] and S["ticks"] * DT < t_carry0 + args.max_sim and time.time() - wall0 < 3600)):
+    sim.step(render=not args.headless or VIDEO is not None or REC is not None or PERC is not None or EXE is not None)
     frame_i += 1
+    if EXE is not None:
+        EXE.poll(S["ticks"] * DT)
+        exe_watch(ENV[0])
+        if frame_i % 2 == 0:
+            exe_capture()
     if PERC is not None:
         _e, _t = PERC["env"], S["ticks"] * DT
         _want = None
@@ -1651,6 +1856,20 @@ while not S["done"] and S["err"] is None and S["ticks"] * DT < t_carry0 + args.m
                               cups=[c["p"] for c in last.get("cups", [])], privileged_fields=["pelvis", "tray", "cups", "imu_sim"])
 sub = None
 sim.pause()
+if EXE is not None:
+    if S["err"] is not None:
+        EXE.fail_state("executor crashed: " + S["err"][-400:])
+    _vi = {}
+    for n_, c_ in EXECAMS.items():
+        ts_ = c_["ts"]
+        if len(ts_) > 5 and ts_[-1] > ts_[0]:
+            fps_ = (len(ts_) - 1) / (ts_[-1] - ts_[0])
+            outp = EXE.d / "video" / f"{n_}_1x.mp4"
+            os.system(f"ffmpeg -loglevel error -y -framerate {fps_:.4f} -i {c_['dir']}/%05d.jpg -c:v libx264 -pix_fmt yuv420p -crf 23 {outp}")
+            _vi[n_] = {"file": str(outp), "frames": len(ts_), "fps": round(fps_, 3), "sim_t0": ts_[0], "sim_t1": ts_[-1], "speed": "1x simulation time"}
+        json.dump(ts_, open(EXE.d / "video" / f"{n_}_timestamps.json", "w"))
+    json.dump(_vi, open(EXE.d / "video" / "index.json", "w"), indent=1)
+    EXE.close()
 
 # ---------------- metrics ----------------
 def metrics(e):
