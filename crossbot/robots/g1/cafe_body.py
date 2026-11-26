@@ -56,11 +56,13 @@ def load_tray_sim_hosted(cfg: dict) -> dict:
 
 
 def _find_tagged(stage, ident=None, semantic=None):
+    """Prims whose customData crossbot:id / crossbot:semantic match (nested dictionary, as build_coffee_lab._tag writes)."""
     out = []
+    if ident is None and semantic is None:
+        return out
     for p in stage.Traverse():
-        cd = p.GetCustomData() or {}
-        if (ident is None or cd.get("crossbot:id") == ident) and (semantic is None or cd.get("crossbot:semantic") == semantic) \
-                and (ident is not None or semantic is not None):
+        if (ident is None or p.GetCustomDataByKey("crossbot:id") == ident) and \
+                (semantic is None or p.GetCustomDataByKey("crossbot:semantic") == semantic):
             out.append(p)
     return out
 
@@ -93,6 +95,8 @@ def check_tray_geometry(lo, hi, spec_flat, spec_rim) -> tuple:
     side, along the robot's forward axis at the grasp), y = long side, z up from the underside at 0, origin centred.
     Returns (spec or None, yaw_offset_deg, reasons). A prim whose long side lies along its own x gets an EXPLICIT +90 deg
     grasp-frame offset (reported, never silent). Every failed condition is listed."""
+    if not (np.all(np.isfinite(lo)) and np.all(np.isfinite(hi))) or np.any(hi < lo) or np.any(np.abs(hi) > 1e6):
+        return None, 0.0, ["tray geometry did not resolve (empty bounds: referenced asset missing?)"]
     ext = hi - lo
     centre = (hi[:2] + lo[:2]) / 2
     rim = float(ext[2])
@@ -193,7 +197,7 @@ class CafeG1Body(TraySimBody):
                 desks[tb] = str(ps[0].GetPath())
         self.refs = {"robot_holder": str(holder.GetPath()), "robot": str(robot.GetPath()), "tray": str(tray.GetPath()), "tray_body": str(rbs[0].GetPath()), "tray_frame_offset_deg": yaw_off,
                      "tray_local_bounds": [np.round(lo, 4).tolist(), np.round(hi, 4).tolist()],
-                     "cups": {(p.GetCustomData() or {}).get("crossbot:id"): str(p.GetPath()) for p in cups}, "desks": desks}
+                     "cups": {p.GetCustomDataByKey("crossbot:id"): str(p.GetPath()) for p in cups}, "desks": desks}
         usd = os.environ.get("CROSSBOT_G1_REVO2_USD", "")
         argv = DEFAULT_ARGV + (["--usd", usd] if usd else []) + self.argv_extra
         cfg = {"argv": argv, "app": getattr(self.host, "app", None), "stage": stage, "tray_spec": spec, "build_env": self._build_env}
