@@ -18,7 +18,9 @@ G1 rules:
   S10 live body   only skills the live G1 executor runs (rules.live_skills); survey/inspect are not live on the G1, so a fresh
                   customer observation is requested from the Go2 (locate_person handover) instead.
   S11 loaded walk while holding the tray the only way to move is carry(object, dest) (the executor's loaded-walk skill),
-                  never navigate_to."""
+                  never navigate_to.
+  S12 approach    on the live body a walk must end at a map approach pose (the executor checks arrival against it): a
+                  target without one (a station, a person) is refused with the objects or table that do have one."""
 from __future__ import annotations
 
 from typing import Any, Dict, Optional
@@ -36,7 +38,8 @@ class G1Safety(SafetyNode):
     def __init__(self, spec, ctx, limits):
         self.limits, self.pri = limits, M.priors(ctx.pack)
         super().__init__(spec, ctx, rules=[self.s2_phase, self.s4_hands, self.s5_near, self.s6_fresh_target, self.s7_people,
-                                           self.s8_tray, self.s9_noop, self.s10_live_body, self.s11_loaded_walk])
+                                           self.s8_tray, self.s9_noop, self.s10_live_body, self.s11_loaded_walk,
+                                           self.s12_approach])
 
     def s2_phase(self, step, state, ctx) -> Optional[str]:
         if state.get("phase") == "refreshing" and step.get("skill") not in OBSERVATION_SKILLS + ("navigate_to",):
@@ -125,6 +128,20 @@ class G1Safety(SafetyNode):
         mine = sorted(f.subject for f in M.current(ctx.mem()) if f.predicate == "held_by" and f.obj == ctx.robot)
         return (f"S11 loaded walk: holding {mine}; move with carry(object={mine[0]}, dest=<table>) instead of navigate_to"
                 if mine else None)
+
+    def s12_approach(self, step, state, ctx) -> Optional[str]:
+        if live_skills() is None or step.get("skill") not in ("navigate_to", "carry"):
+            return None
+        p = step.get("params") or {}
+        tgt = p.get("dest") if step.get("skill") == "carry" else p.get("target")
+        if M.approach_pose(self.pri, tgt):
+            return None
+        g = ctx.mem()
+        on_it = sorted(f.subject for f in M.current(g) if f.predicate == "on" and f.obj == tgt and M.approach_pose(self.pri, f.subject))
+        table = M.value(g, tgt, "sitting_at")
+        hint = (f"; objects on it with one: {on_it} (navigate_to the object itself)" if on_it else "") + \
+               (f"; {tgt} sits at {table}: go to {table}" if table else "")
+        return f"S12 approach: {tgt} has no map approach pose, which the live body needs to end a walk" + hint
 
     def s9_noop(self, step, state, ctx) -> Optional[str]:
         g, p = ctx.mem(), step.get("params") or {}

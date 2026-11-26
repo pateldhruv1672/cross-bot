@@ -12,6 +12,38 @@ from typing import Any, Dict
 from crossbot.agents.team.core import HandoverTools, step_for
 
 
+HEARTBEAT_S = 60.0
+
+
+def _call_with_heartbeat(ctx, ho, task, state, step, skill, agent):
+    """A live physical step can outlast the claim lease (a 10 m loaded walk took 316 s against a 180 s lease, and the claim
+    was lost mid-carry). While the body call runs, renew the lease with a progress event every HEARTBEAT_S."""
+    import threading
+    box = {}
+
+    def call():
+        try:
+            box["out"] = ctx.body.c.execute(step)
+        except Exception as e:
+            box["err"] = e
+    th = threading.Thread(target=call, daemon=True)
+    th.start()
+    beats = 0
+    k = sum(1 for h in state.get("history") or [] if h.get("executed")) + 1
+    while th.is_alive():
+        th.join(timeout=HEARTBEAT_S)
+        if th.is_alive() and task.get("token") and state.get("phase") in ("accepted", "running"):
+            beats += 1
+            try:
+                ho.progress(task, task["token"], {"step": k, "skill": skill, "agent": agent, "heartbeat": beats, "note": "body still executing"},
+                            f"{k}hb{beats}")
+            except Exception as e:
+                ctx.journal("heartbeat_error", task=task.get("task_id"), reason=f"{type(e).__name__}: {str(e)[:200]}")
+    if "err" in box:
+        raise box["err"]
+    return box["out"]
+
+
 def execute(ctx, state: Dict[str, Any], skill: str, params: Dict[str, Any], agent: str, extra_args: Dict[str, Any] = None) -> Dict[str, Any]:
     """extra_args (e.g. route) are added to the dispatched step AFTER Safety checked the planner's params; the live executor
     receives them as params (physics bridge), the symbolic world ignores them (reported as ignored_args)."""
@@ -25,7 +57,7 @@ def execute(ctx, state: Dict[str, Any], skill: str, params: Dict[str, Any], agen
     try:
         step = step_for(ctx.catalog, skill, params)
         step["args"] = {**(step.get("args") or {}), **(extra_args or {})}
-        out = ctx.body.c.execute(step)
+        out = _call_with_heartbeat(ctx, ho, task, state, step, skill, agent)
     except Exception as e:                                  # backend down: a failed step, never a crash of the team
         out = {"success": False, "failure_reason": f"body error {type(e).__name__}: {e}"}
     seen = out.get("seen_facts") or out.get("facts") or []
