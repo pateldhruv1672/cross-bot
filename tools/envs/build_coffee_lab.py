@@ -530,7 +530,21 @@ def _robot_defaults(name):
     return pos, kp, kd
 
 
-def place_robots(stage, lay):
+def _local_robot_src(a, usd_dir):
+    """Machine-independent first: a pack copy (a['pack_path'], relative to envs/coffee_lab, gitignored like every staged asset)
+    is referenced RELATIVE to the output stage, so the built USD works on any machine with the same pack folder. Otherwise the
+    env override / layout path, which is absolute and machine-specific (reported, so a stage built on one machine is not
+    silently launched on another without its robot)."""
+    pp = a.get("pack_path")
+    if pp and (cl.ENV_DIR / pp).exists() and usd_dir is not None:
+        return os.path.relpath(cl.ENV_DIR / pp, usd_dir).replace("\\", "/"), False
+    src = os.environ.get(a.get("env", ""), a["path"])
+    if pp:
+        print(f"WARNING robot asset: pack copy {cl.ENV_DIR / pp} missing; referencing machine-specific {src}", flush=True)
+    return src, True
+
+
+def place_robots(stage, lay, usd_dir=None):
     """Robots at their docks. spawn_z puts the root link (G1 pelvis / Go2 base) at that height with the default
     joint targets; pinned: true keeps the URDF world fixed joint (a docking gantry) until a controller frees it by
     setting physics:jointEnabled = false on that joint (see docs/COFFEE_LAB.md)."""
@@ -539,7 +553,7 @@ def place_robots(stage, lay):
     for name, r in lay["robots"].items():
         a = lay["assets"][r["asset"]]
         d = docks[r["dock"]]
-        src = _isaac_url(lay, a["path"]) if a["source"] == "isaac" else os.environ.get(a.get("env", ""), a["path"])
+        src, machine_specific = (_isaac_url(lay, a["path"]), False) if a["source"] == "isaac" else _local_robot_src(a, usd_dir)
         path = f"/World/Robots/{name}"
         holder = UsdGeom.Xform.Define(stage, path)
         _xf(holder, (d["pos"][0], d["pos"][1], 0.0), d["facing"])
@@ -585,7 +599,7 @@ def place_robots(stage, lay):
             z_rest = UsdGeom.XformCache().GetLocalToWorldTransform(root_link).ExtractTranslation()[2]
             dz = float(r["spawn_z"]) - float(z_rest)
         _xf(rp, (0, 0, dz))
-        out[name] = {"src": src, "joints_set": n_set, "finger_drives": n_hand, "root_link": str(root_link.GetPath()) if root_link else None,
+        out[name] = {"src": src, "machine_specific_src": machine_specific, "joints_set": n_set, "finger_drives": n_hand, "root_link": str(root_link.GetPath()) if root_link else None,
                      "spawn_z": r.get("spawn_z"), "pinned": bool(r.get("pinned", False)), "pin_joints": [str(p.GetPath()) for p in pins]}
     return out
 
@@ -666,7 +680,7 @@ def build(out_dir=None, proxy=False, people=True, robots=True, layout=None):
     if not proxy and people:
         report["people"] = place_people(stage, lay)
     if not proxy and robots:
-        report["robots"] = place_robots(stage, lay)
+        report["robots"] = place_robots(stage, lay, usd_dir)
     foreign = [p for p in stage.Traverse() if p.IsA(UsdPhysics.Scene) and p.GetPath() != ps.GetPath()]
     for p in foreign:   # referenced robots/assets may carry their own PhysicsScene; one scene steps everything
         p.SetActive(False)

@@ -60,3 +60,14 @@ Floor, walls, ceiling, ceiling light panels (UsdLux RectLight), door frames, doo
 lock indicators, dock pads: procedural geometry with UsdPreviewSurface materials in `tools/envs/build_coffee_lab.py`.
 The xArm-7 station is the repo's own work cell (`scene.py`, `setup.json`, UFactory xArm-7 USD under `assets/ufactory`,
 see `NOTICE.md`).
+
+## Robot assets staged in the pack (machine-independent references)
+
+The built `usd/coffee_lab.usda` references local robot assets by a path relative to itself when the layout entry has
+`pack_path` and the pack copy exists (`assets/` is gitignored like every staged asset). A stage built on one machine then
+loads its robots on any machine with the same pack folder; an absolute fallback is reported as `machine_specific_src` in the
+build report and the cafe host refuses a stage whose references are missing.
+
+| Asset | Pack copy | Source | Files (sha256 of the root layer) |
+|---|---|---|---|
+| g1_revo2 | `assets/robots/g1_revo2/g1_revo2_pelvis_root/` | laptop `C:/Users/Dhruv/robotics/assets/usd/g1_revo2/g1_revo2_pelvis_root` (local URDF conversion) | 9 files, 13.1 MB; `g1_revo2_pelvis_root.usda` 1215ebf6…1c47bd |

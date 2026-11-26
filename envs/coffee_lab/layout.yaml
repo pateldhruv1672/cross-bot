@@ -80,7 +80,7 @@ assets:
   person_m_medical:  {source: isaac, path: "Isaac/People/Characters/M_Medical_01/M_Medical_01.usd", license: "NVIDIA Isaac Sim asset terms", desc: "Isaac Sim character"}
   person_m_constr:   {source: isaac, path: "Isaac/People/Characters/male_adult_construction_05_new/male_adult_construction_05_new.usd", license: "NVIDIA Isaac Sim asset terms", desc: "Isaac Sim character"}
   go2:  {source: isaac, path: "Isaac/IsaacLab/Robots/Unitree/Go2/go2.usd", license: "BSD-3-Clause (Unitree), via Isaac Lab", desc: "Unitree Go2 (Isaac Lab asset)", dims: [0.70, 0.31, 0.40]}
-  g1_revo2: {source: local, path: "C:/Users/Dhruv/robotics/assets/usd/g1_revo2/g1_revo2_pelvis_root/g1_revo2_pelvis_root.usda", env: CROSSBOT_G1_REVO2_USD, license: "BSD-3-Clause (Unitree g1_with_brainco_hand URDF), converted locally", desc: "Unitree G1 29-DoF + BrainCo Revo2 hands", dims: [0.45, 0.60, 1.32]}
+  g1_revo2: {source: local, pack_path: "assets/robots/g1_revo2/g1_revo2_pelvis_root/g1_revo2_pelvis_root.usda", path: "C:/Users/Dhruv/robotics/assets/usd/g1_revo2/g1_revo2_pelvis_root/g1_revo2_pelvis_root.usda", env: CROSSBOT_G1_REVO2_USD, license: "BSD-3-Clause (Unitree g1_with_brainco_hand URDF), converted locally", desc: "Unitree G1 29-DoF + BrainCo Revo2 hands", dims: [0.45, 0.60, 1.32]}
 
 isaac_assets_root: "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0"
 
