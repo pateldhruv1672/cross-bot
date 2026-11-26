@@ -23,6 +23,7 @@ from langgraph.types import Command
 from crossbot.agents.team.core import PlannerAgent, last_json
 from crossbot.tasks import handover as H
 
+from crossbot.core.world import parse_atom
 from . import memory as M
 from .memory_audit import refresh_options
 from .rules import OBSERVATION_SKILLS, live_skills
@@ -75,9 +76,49 @@ class G1Planner(PlannerAgent):
         return super().decide_claim(state)
 
     def node(self, state):
+        t = state.get("task") or {}
+        if t.get("token") and state.get("phase") in ("accepted", "running", "refreshing"):
+            self._keep_alive(state, t)
         if state.get("phase") == "refreshing":
             return self.refresh(state)
+        if state.get("phase") in ("accepted", "running") and t.get("token"):
+            bc = self._bounded_check(t)
+            if bc is not None and bc.stale and not bc.missing:          # a task-bound fact went stale mid-task (e.g. during a pick)
+                return Command(goto=self.spec.name, update={
+                    "phase": "refreshing",
+                    "scratch": {"refresh": {"mode": "running", "prev_phase": state.get("phase"), "stale": list(bc.stale),
+                                            "since": time.time(), "calls": 0}},
+                    "route": [self.visit("task-bound fact went STALE mid-task, refreshing before the next step: " + "; ".join(bc.stale))]})
         return super().node(state)
+
+    KEEPALIVE_S = 60.0
+
+    def _keep_alive(self, state, t):
+        """Renew the claim lease while the team plans or waits (body calls renew it themselves): without this a 180 s
+        lease ran out while the planner was still deciding (live run f10_lab_1125b)."""
+        hb = getattr(self, "_hb", None)
+        if hb is None:
+            hb = self._hb = {}
+        last = hb.get(t["task_id"], float(t.get("claimed_at") or time.time()))
+        if time.time() - last < self.KEEPALIVE_S or state.get("phase") == "refreshing" and ((state.get("scratch") or {}).get("refresh") or {}).get("mode") != "running":
+            return
+        hb[t["task_id"]] = time.time()
+        try:
+            self.ho.progress(t, t["token"], {"note": "planner keep-alive", "phase": state.get("phase")}, f"ka{int(time.time())}")
+            self.ctx.journal("keep_alive", task=t["task_id"], phase=state.get("phase"))
+        except Exception as e:
+            self.ctx.journal("keep_alive_error", task=t["task_id"], reason=f"{type(e).__name__}: {str(e)[:200]}")
+
+    def _bounded_check(self, t):
+        """Freshness of the task's freshness-bounded preconditions only (the others legitimately change once work starts)."""
+        k = self.ctx.pack.handovers.get(t.get("kind")) if t.get("kind") else None
+        if k is None or not k.freshness_s:
+            return None
+        atoms = [a for a in (k.preconditions or []) if parse_atom(a)[1] in k.freshness_s and not parse_atom(a)[0]]
+        if not atoms:
+            return None
+        params = {**((t.get("payload") or {}).get("params") or {}), **(t.get("env") or {})}
+        return M.freshness_check(self.ctx.mem(), atoms, params, k.freshness_s, block_g=self.ctx.canvas.g)
 
     def intake(self, state):
         t = state["task"]
@@ -120,10 +161,21 @@ class G1Planner(PlannerAgent):
     def refresh(self, state):
         t, k = state["task"], self.kind(state)
         sc = dict((state.get("scratch") or {}).get("refresh") or {})
-        res = self.ho.check_preconditions(t)
+        running = sc.get("mode") == "running"
+        res = self._bounded_check(t) if running else self.ho.check_preconditions(t)
+        if running and (res is None or res.ok or res.missing):
+            note = "task-bound facts fresh again; resuming" if (res is None or res.ok) else "fact changed (" + "; ".join(res.missing) + "); replanning"
+            return Command(goto=self.spec.name, update={"phase": sc.get("prev_phase") or "running", "scratch": {"refresh": None},
+                                                        "feedback": "" if (res is None or res.ok) else note, "route": [self.visit(note)]})
         if res.ok:
             return self.accept(state, t, res, "preconditions fresh again; accepted")
-        lease_end = t["claimed_at"] + float(k.lease_s) - self.limits.lease_margin_s
+        # before accept the claim lease cannot be renewed; mid-task the keep-alive renews it, so the budget is the refresh time itself
+        lease_end = (float(sc.get("since") or time.time()) + float(k.lease_s) - self.limits.lease_margin_s) if running else \
+            (t["claimed_at"] + float(k.lease_s) - self.limits.lease_margin_s)
+        if running and (time.time() >= lease_end or int(sc.get("calls") or 0) >= self.max_refresh_calls):
+            note = "could not get a fresh " + "; ".join(res.stale) + " in time; decide what to do with what you hold"
+            return Command(goto=self.spec.name, update={"phase": sc.get("prev_phase") or "running", "scratch": {"refresh": None},
+                                                        "feedback": note, "route": [self.visit(note)]})
         if res.missing or time.time() >= lease_end or int(sc.get("calls") or 0) >= self.max_refresh_calls:
             why = ("stale: " if not res.missing else "not yet: ") + "; ".join(res.missing + res.stale) + \
                   ("; released before the claim lease ends (it cannot be renewed before accept)" if time.time() >= lease_end else "")
@@ -146,10 +198,10 @@ class G1Planner(PlannerAgent):
                          for h in (state.get("history") or [])[-8:]) or "nothing yet"
         prompt = f"""You are the PLANNER of the robot '{self.ctx.robot}' ({self.body_text()})
 You CLAIMED task {t['task_id']} ({t['kind']}: {k.description}), params {json.dumps(t['env'])}, goal {'; '.join(k.success)}.
-Before you may ACCEPT it, every precondition must hold in shared memory AND be fresh. Now:
+{"You ACCEPTED it and are carrying it out; a fact the destination depends on went stale, so carrying or placing must wait until it is fresh. Now:" if running else "Before you may ACCEPT it, every precondition must hold in shared memory AND be fresh. Now:"}
 STALE (too old to trust): {res.stale}
 Freshness bounds (s): {json.dumps(k.freshness_s or {})}. Time left on your claim before you must release it: {lease_end - time.time():.0f} s.
-Ways to get a fresh observation: {json.dumps(opts)}. Your observation/walking skills now: {own} (no manipulation before accepting).{body_note}
+Ways to get a fresh observation: {json.dumps(opts)}. Your observation/walking skills now: {own}{"" if running else " (no manipulation before accepting)"}.{body_note}
 Handover kinds other robots can do: {self.ho.kinds_text(exclude=[t['kind']])}
 SHARED MEMORY (with age and observer):
 {chr(10).join(M.fact_rows(self.ctx.canvas.g, time.time()))}
