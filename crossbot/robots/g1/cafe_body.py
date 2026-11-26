@@ -284,7 +284,11 @@ class CafeG1Body(TraySimBody):
         spec = ns["TRAY"]
         on, items = [], [(spec.mass, (0.0, 0.0, spec.bottom / 2))]
         from pxr import UsdPhysics
-        for cid, path in (self.refs.get("cups") or {}).items():
+        for cid, holder_path in (self.refs.get("cups") or {}).items():
+            rbs = _rigid_descendant(stage, stage.GetPrimAtPath(holder_path))     # café cups: the body is a descendant of the holder
+            if len(rbs) != 1:
+                continue
+            path = str(rbs[0].GetPath())
             v = self._view.create_rigid_body_view(path)
             rel = (Ti @ pose(v))[:3, 3]
             if abs(rel[0]) < spec.depth_x / 2 and abs(rel[1]) < spec.length_y / 2 and -0.01 < rel[2] < 0.15:
