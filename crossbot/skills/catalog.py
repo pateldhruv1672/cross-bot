@@ -67,6 +67,9 @@ class SkillSpec(BaseModel):
     description: str
     aliases: List[str] = Field(default_factory=list)
     params: Dict[str, str] = Field(default_factory=dict)
+    # optional typed parameters the planner MAY supply (never injected), e.g. pick.for_target = the entity the object is
+    # picked for, so the executor can choose a grasp suited to the later placement. Not used in pre/effects.
+    optional: Dict[str, str] = Field(default_factory=dict)
     requires: Requires = Field(default_factory=Requires)
     pre: List[Cond] = Field(default_factory=list)
     effects: List[Cond] = Field(default_factory=list)
@@ -78,7 +81,7 @@ class SkillSpec(BaseModel):
     def _parse(cls, v):
         return [Cond.parse(x) if isinstance(x, str) else x for x in (v or [])]
 
-    @field_validator("params")
+    @field_validator("params", "optional")
     @classmethod
     def _types(cls, v):
         bad = {k: t for k, t in v.items() if t not in PARAM_TYPES}
@@ -96,10 +99,13 @@ class SkillSpec(BaseModel):
             p = getattr(self.requires, k)
             if p and p not in self.params:
                 raise ValueError(f"skill {self.name}: requires.{k} names unknown parameter {p!r}")
+        clash = set(self.params) & set(self.optional)
+        if clash:
+            raise ValueError(f"skill {self.name}: {sorted(clash)} are both required and optional")
         return self
 
     def signature(self) -> str:
-        return f"{self.name}(" + ", ".join(f"{k}: {t}" for k, t in self.params.items()) + ")"
+        return f"{self.name}(" + ", ".join([f"{k}: {t}" for k, t in self.params.items()] + [f"{k}?: {t}" for k, t in self.optional.items()]) + ")"
 
     def first_param(self) -> Optional[str]:
         return next(iter(self.params), None)
