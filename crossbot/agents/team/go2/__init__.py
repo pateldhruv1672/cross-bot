@@ -32,7 +32,10 @@ def fallback(ctx, fid: str, where: str, why: str):
     rec = {"id": fid, "where": where, "why": why}
     if rec not in FALLBACKS:
         FALLBACKS.append(rec)
-        ctx.journal("fallback_used", **rec)
+        if callable(getattr(ctx, "fallback", None)):      # core run-report fallback list (journalled there)
+            ctx.fallback(fid, where, why)
+        else:
+            ctx.journal("fallback_used", **rec)
 
 
 # ------------------------------------------------------------------ shared registry (Store-backed)
@@ -100,12 +103,6 @@ Door states in memory: {doors or 'unknown'}
 Open requests from other robots: {json.dumps(offers) if offers else 'none'}
 Rules of thumb: survey a region that was never surveyed; re-survey where customers sit when your knowledge is older than about 60 s or a door event suggests someone arrived or left; otherwise stay idle (surveys cost time and battery).
 Answer only JSON: {{"plan": [{{"skill": "survey", "params": {{"targets": ["<region>"]}}}}] or [], "why": "<one sentence>"}}"""
-        try:                                   # core predict step: candidate steps with predicted effects (if any apply with no task)
-            cand = self.candidates_text(state)
-            if cand:
-                prompt += "\n\n" + cand
-        except Exception as e:
-            self.ctx.journal("candidates_text_unavailable", reason=f"{type(e).__name__}: {e}")
         out, txt, dt = self.ctx.planner.ask_json(prompt, key="plan")
         plan = (out or {}).get("plan") or []
         step = plan[0] if plan and isinstance(plan[0], dict) else None
