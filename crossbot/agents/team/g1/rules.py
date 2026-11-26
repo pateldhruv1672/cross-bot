@@ -42,3 +42,29 @@ def live_skills() -> Optional[Tuple[str, ...]]:
     G1: fresh customer observations come from the Go2 through shared memory / the locate_person handover."""
     v = os.environ.get("CROSSBOT_G1_LIVE_SKILLS")
     return tuple(s.strip() for s in v.split(",") if s.strip()) if v else None
+
+
+def demo_table() -> Optional[str]:
+    """One-coffee cafe demo (cross-bot/state/parallelRun/xarmCompletion/oneCoffeeDemo): the customer table is a CONFIGURED demo
+    fixture (CROSSBOT_G1_DEMO_TABLE, e.g. table_a), not a customer observation. No Go2 dependency and no dynamic customer
+    lookup in this milestone: the destination is this table, freshness of the guest's location is not required, and every
+    use is reported as fallback DEMO-TABLE. Unset = the normal thesis behaviour (destination from fresh memory)."""
+    v = os.environ.get("CROSSBOT_G1_DEMO_TABLE")
+    return v.strip() if v and v.strip() else None
+
+
+def start_pose_file() -> Optional[str]:
+    """Executor ready.json whose measured robot_pose_lab is the G1's start pose before its first skill result (strict live
+    runs make no symbolic observation)."""
+    v = os.environ.get("CROSSBOT_G1_READY")
+    return v.strip() if v and v.strip() else None
+
+
+def on_stale_kinds(kind_spec) -> list:
+    """Kinds the env pack declares for refreshing a stale precondition of this task kind (on_stale entries are objects)."""
+    out = []
+    for o in (getattr(kind_spec, "on_stale", None) or []):
+        k = getattr(o, "kind", None) if not isinstance(o, (str, dict)) else (o if isinstance(o, str) else o.get("kind"))
+        if k:
+            out.append(k)
+    return out

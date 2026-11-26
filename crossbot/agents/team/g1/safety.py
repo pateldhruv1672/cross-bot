@@ -19,6 +19,7 @@ G1 rules:
                   customer observation is requested from the Go2 (locate_person handover) instead.
   S11 loaded walk while holding the tray the only way to move is carry(object, dest) (the executor's loaded-walk skill),
                   never navigate_to.
+  S13 demo        one-coffee demo (CROSSBOT_G1_DEMO_TABLE): carry/place only to the configured table; replaces S6 there.
   S12 approach    on the live body a walk must end at a map approach pose (the executor checks arrival against it): a
                   target without one (a station, a person) is refused with the objects or table that do have one."""
 from __future__ import annotations
@@ -31,7 +32,7 @@ from crossbot.runtime import task_planner as TPL
 from crossbot.tasks import handover as H
 
 from . import memory as M
-from .rules import MOBILITY_SKILLS, OBSERVATION_SKILLS, live_skills
+from .rules import MOBILITY_SKILLS, OBSERVATION_SKILLS, live_skills, demo_table
 
 
 class G1Safety(SafetyNode):
@@ -68,6 +69,10 @@ class G1Safety(SafetyNode):
         sk, p, task = step.get("skill"), step.get("params") or {}, state.get("task") or {}
         if sk not in ("carry", "place") or task.get("kind") not in ctx.pack.handovers:
             return None
+        if demo_table():                                   # S13: demo destination is the configured table only
+            target = p.get("dest") if sk == "carry" else p.get("target")
+            return None if target == demo_table() else (f"S13 demo destination: this run delivers only to the configured table "
+                                                         f"{demo_table()} (demo fixture), not {target}")
         k = ctx.pack.handovers[task["kind"]]
         target, obj = (p.get("dest") if sk == "carry" else p.get("target")), p.get("object")
         g = ctx.mem()

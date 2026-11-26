@@ -12,6 +12,7 @@ Planner's decision, and every move has passed Safety first.
           arrival_tolerance_m of it. Only the body's report counts; Memory audit checks shared memory afterwards."""
 from __future__ import annotations
 
+import json
 import math
 import time
 from typing import Any, Dict, List
@@ -21,6 +22,7 @@ from langgraph.graph import END
 from crossbot.agents.team.core import ExecutorAgent
 
 from . import memory as M
+from .rules import start_pose_file
 from . import skills as S
 
 
@@ -116,6 +118,14 @@ class G1Navigation(ExecutorAgent):
         self.ctx.refresh()
         g = self.ctx.mem()
         start = M.position(g, self.pri, self.ctx.robot)
+        if start is None and start_pose_file():            # strict live runs: no symbolic observation before the first result
+            try:
+                rp = json.loads(open(start_pose_file(), encoding="utf-8").read()).get("robot_pose_lab")
+                if rp:
+                    start = [float(rp[0]), float(rp[1])]
+                    self.ctx.journal("start_pose", source="executor ready.json robot_pose_lab (measured; pelvis odometry stand-in)", pose=rp)
+            except Exception as e:
+                self.ctx.journal("start_pose_error", reason=f"{type(e).__name__}: {str(e)[:200]}")
         ap = M.approach_pose(self.pri, target)
         dest = ap or M.position(g, self.pri, target)
         e = self.ctx.canvas.g.entities.get(target)

@@ -27,7 +27,7 @@ from crossbot.tasks import handover as H
 from crossbot.core.world import parse_atom
 from . import memory as M
 from .memory_audit import refresh_options
-from .rules import OBSERVATION_SKILLS, live_skills
+from .rules import OBSERVATION_SKILLS, live_skills, demo_table, on_stale_kinds
 
 TERMINAL = ("completed", "failed", "cancelled", "expired", "rejected")
 
@@ -86,7 +86,7 @@ class G1Planner(PlannerAgent):
         if not ids:
             return ""
         k = self.kind(state)
-        ask = getattr(k, "on_stale", None) or "a handover kind whose goal re-observes that fact"
+        ask = ", ".join(on_stale_kinds(k)) or "a handover kind whose goal re-observes that fact"
         R = {"S5": "S5: navigate_to the object/target named in the veto itself before pick/place.",
              "S6": f"S6: the fact that chose the destination is stale. Do not move or place; refresh it: offer_handover kind {ask} "
                    f"(the robot that perceives it answers) and wait for the fresh fact, or observe it yourself only with a skill your body runs.",
@@ -116,7 +116,7 @@ class G1Planner(PlannerAgent):
         t = state.get("task") or {}
         k = self.kind(state)
         why = None
-        if kind and kind == getattr(k, "on_stale", None):
+        if kind and kind in on_stale_kinds(k):
             bc = self._bounded_check(t) if t.get("token") else None
             if bc is not None and bc.ok:
                 why = (f"REJECTED: {kind} would refresh facts that are FRESH now; continue with the step they were needed for "
@@ -132,6 +132,57 @@ class G1Planner(PlannerAgent):
             h = {"skill": step.get("skill"), "params": step.get("params"), "ok": False, "executed": False, "why": why}
             return Command(goto=self.spec.name, update={**upd, "history": [h], "route": [self.visit(why)]})
         return super().offer_step(state, step, upd, dt)
+
+    # ---------------- one-coffee demo: configured customer table ----------------
+    def demo_intake(self, state, t, why):
+        """Accept with the destination bound to the configured demo table. Every precondition that does not choose the
+        destination (cup on the tray, coffee in it, tray not held) must still hold in memory, as written by the robot that
+        prepared the tray (xArm measurements); only the guest-location atoms are replaced by the fixture, and that is
+        reported as fallback DEMO-TABLE."""
+        from types import SimpleNamespace
+        k = self.ctx.pack.handovers[t["kind"]]
+        table = demo_table()
+        fresh_preds = set((k.freshness_s or {}).keys())
+        keep, dropped, var = [], [], None
+        for a in k.preconditions or []:
+            neg, pr, s, o = parse_atom(a)
+            if not neg and pr in fresh_preds:
+                dropped.append(a)
+                if str(o).startswith("?"):
+                    var = str(o)[1:]
+            else:
+                keep.append(a)
+        params = {**((t.get("payload") or {}).get("params") or {}), **(t.get("env") or {})}
+        res = M.freshness_check(self.ctx.mem(), keep, params, {}, block_g=self.ctx.canvas.g)
+        if not res.ok:
+            why2 = "preconditions not in memory: " + "; ".join(list(res.missing) + list(res.stale))
+            rel = self.ho.release(t, t["token"], why2)
+            return Command(goto=END, update={"task": t, "phase": "released", "outcome": {"status": "released", "reason": why2},
+                                             "handovers": [rel], "route": [self.visit("released: " + why2)]})
+        self.ctx.fallback("DEMO-TABLE", "G1Planner.demo_intake",
+                          f"destination bound to the configured demo table {table} (CROSSBOT_G1_DEMO_TABLE); preconditions not checked: {dropped}",
+                          task=t["task_id"])
+        env = {**(res.env or {}), **({var: table} if var else {}), "_demo_table": table}
+        return self.accept(state, t, SimpleNamespace(ok=True, env=env, stale=[], missing=[]),
+                           f"claimed + accepted (demo: destination = configured table {table}, labelled DEMO-TABLE): " + why)
+
+    # ---------------- completion only after physical verification ----------------
+    def finish(self, state, check):
+        """Complete only when the Tray verifier passed the place step: tray on the target, released, and resting supported by
+        the table with the hands off (executor contact forces). Memory saying on(tray, table) is not enough on its own."""
+        tray = (state.get("scratch") or {}).get("tray") or {}
+        crit = {c.get("check"): c.get("result") for c in tray.get("checks") or []}
+        need = ("on_target", "released", "stable")
+        missing = [c for c in need if crit.get(c) != "pass"]
+        if tray.get("skill") != "place" or tray.get("verdict") == "fail" or missing:
+            why = ("goal facts hold in memory but the delivery is not physically verified: last tray verdict "
+                   f"{tray.get('skill')}/{tray.get('verdict')}, checks not passed {missing}")
+            self.ctx.journal("completion_withheld", task=(state.get("task") or {}).get("task_id"), reason=why)
+            fails = int((state.get("scratch") or {}).get("withheld") or 0) + 1
+            if fails >= 3:
+                return self.fail(state, why)
+            return Command(goto=self.spec.name, update={"feedback": why, "scratch": {"withheld": fails}, "route": [self.visit(why[:290])]})
+        return super().finish(state, check)
 
     # ---------------- claim ----------------
     def decide_claim(self, state):
@@ -214,7 +265,7 @@ class G1Planner(PlannerAgent):
     def _bounded_check(self, t):
         """Freshness of the task's freshness-bounded preconditions only (the others legitimately change once work starts)."""
         k = self.ctx.pack.handovers.get(t.get("kind")) if t.get("kind") else None
-        if k is None or not k.freshness_s:
+        if k is None or not k.freshness_s or demo_table():     # demo: the destination is a configured fixture, nothing to refresh
             return None
         atoms = [a for a in (k.preconditions or []) if parse_atom(a)[1] in k.freshness_s and not parse_atom(a)[0]]
         if not atoms:
@@ -232,6 +283,8 @@ class G1Planner(PlannerAgent):
             return Command(goto=END, update={"phase": "lost", "outcome": {"status": "claim_refused", "reason": "another robot holds it or it closed"},
                                              "route": [self.visit("claim refused")]})
         t = {**t, "token": token, "claimed_at": time.time()}
+        if demo_table():
+            return self.demo_intake(state, t, why)
         res = self.ho.check_preconditions(t)
         if res.ok:
             return self.accept(state, t, res, "claimed + accepted: " + why)

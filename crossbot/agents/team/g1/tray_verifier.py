@@ -17,6 +17,7 @@ from crossbot.core.world import parse_atom
 from crossbot.tasks import handover as H
 
 from . import memory as M
+from .rules import demo_table
 
 
 def _c(name: str, ok: Optional[bool], detail: str) -> Dict[str, Any]:
@@ -69,8 +70,18 @@ class G1TrayVerifier(VerifierAgent):
             on = val(obj, "on") if rep else M.value(g, obj, "on")
             checks += [_c("on_target", on == target, f"on({obj}) = {on}, target {target} (body report)"),
                        _c("released", holder != me and on == target, f"held_by({obj}) = {holder} (body report)")]
+            meas = ((res.get("physics") or {}).get("measured") or {})
+            sup, rel = meas.get("support") or {}, meas.get("release") or {}
+            if sup:
+                checks.append(_c("stable", bool(sup.get("supported") and sup.get("hands_off") and not rel.get("blocked")),
+                                 f"support {sup.get('support_z_N')} N vs tray+load weight {sup.get('tray_weight_N')} N, hands off {sup.get('hands_off')}, "
+                                 f"release blocked {rel.get('blocked')} (executor contact forces)"))
+            else:
+                checks.append(_c("stable", None, "no support measurement in the body report"))
             person = params.get("person")
-            if person and k is not None:
+            if demo_table():
+                checks.append(_c("right_table", target == demo_table(), f"placed at {target}; configured demo table {demo_table()} (fixture, DEMO-TABLE)"))
+            elif person and k is not None:
                 f = M.latest(g, person, "sitting_at")
                 bound = (k.freshness_s or {}).get("sitting_at")
                 fresh = f is not None and (bound is None or M.age_s(f) <= bound)
