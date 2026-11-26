@@ -949,10 +949,29 @@ def _clear_arm(ep, side, o):
             best = (s_, r_)
         if s_ <= 450.0:
             break
+    lifted = False
     if best is None:
-        return {"ok": False, "failure": "no plan to the home pose", "arm": side}
+        # live run1 (e2e): after the handover release the start state had no plan home; lift straight up first, then retry
+        cur = pl.fk(side=side, q=ep.q(side).tolist())
+        for dz in (0.06, 0.10):
+            r_ = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": [cur["pos"][0], cur["pos"][1], cur["pos"][2] + dz], "quat": list(cur["quat"])},
+                              obstacles=obs, other_spheres=osph)
+            if r_.get("success"):
+                ep.phase = "clear"; ep.follow(side, r_["traj"], C.GRIPPER_OPEN); lifted = dz; break
+        if lifted:
+            for _ in range(5):
+                r_ = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": list(hf["pos"]), "quat": list(hf["quat"])}, obstacles=obs, other_spheres=osph)
+                if r_.get("success"):
+                    qa = np.asarray(r_["traj"]["q"], float)[:, :7]; s_ = float(np.degrees(np.abs(qa - qa[0]).max(0)).sum())
+                    if best is None or s_ < best[0]:
+                        best = (s_, r_)
+                    n_ok += 1
+                    if s_ <= 450.0:
+                        break
+    if best is None:
+        return {"ok": False, "failure": "no plan to the home pose" + (f" (also after lifting {lifted} m)" if lifted else " (lift failed too)"), "arm": side}
     ep.phase = "clear"; ep.follow(side, best[1]["traj"], C.GRIPPER_OPEN)
-    return {"ok": True, "failure": None, "arm": side, "joint_travel_sum_deg": round(best[0], 0), "plans_ok": n_ok}
+    return {"ok": True, "failure": None, "arm": side, "joint_travel_sum_deg": round(best[0], 0), "plans_ok": n_ok, "lifted_first_m": lifted or None}
 
 
 def run_from_spout(ep, o=None, goal=None, side=None):
@@ -1822,6 +1841,58 @@ def _cup_dict(o, cup):
     o2["yaw_deg"] = 0.0; o2["pose_source"] = "perceived"; return o2      # axisymmetric cup: yaw is not observable
 
 
+class LiveGate:
+    """Live executor for the decentralized robot agents (CROSSBOT_LIVE_DIR): the station waits, stepping physics and
+    recording, until the xArm agent's world bridge sends the command for the next stage, runs that stage, and writes the
+    result. Protocol (file-based): cmd/<seq>.json in, res/<seq>.json out, ready.json while idle; STOP in the run dir ends
+    it. pick commands are acknowledged as such: the grasp is executed inside the following place stage (combined cuRobo
+    pick-and-place skill). A command that does not match the next stage is refused with the reason."""
+    def __init__(self, d):
+        self.d = Path(d); (self.d / "cmd").mkdir(parents=True, exist_ok=True); (self.d / "res").mkdir(exist_ok=True)
+        self.done = set(); self.log = []
+
+    def _write(self, name, obj):
+        tmp = self.d / (name + ".tmp"); tmp.write_text(json.dumps(obj, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)))
+        tmp.replace(self.d / name)
+
+    def result(self, cmd, ok, why=None, **kw):
+        res = dict(seq=cmd["seq"], robot=cmd.get("robot"), skill=cmd.get("skill"), params=cmd.get("params"), success=bool(ok),
+                   failure_reason=why, t_wall=time.time(), **kw)
+        self._write("res/%s.json" % cmd["seq"], res); self.log.append(res)
+
+    def wait(self, ep, name, match, timeout_sim_s=3600.0):
+        self._write("ready.json", {"executor": "xarm7_bimanual_station", "next_stage": name, "t_wall": time.time(), "sim_t": ep.k / PHYS_HZ})
+        n = 0
+        while True:
+            if (self.d.parent / "STOP").exists():
+                return None
+            cmds = sorted(c for c in (self.d / "cmd").glob("*.json") if c.stem not in self.done)
+            if not cmds:
+                ep.step(SUB); n += SUB
+                if n > timeout_sim_s * PHYS_HZ:
+                    return None
+                continue
+            c = cmds[0]; self.done.add(c.stem)
+            try:
+                cmd = json.loads(c.read_text()); cmd.setdefault("seq", c.stem)
+            except Exception:
+                self.done.discard(c.stem); continue                 # partially written: read again next poll
+            prm = cmd.get("params") or {}
+            if cmd.get("skill") == "pick":
+                self.result(cmd, True, None, note="grasp executes inside the next place stage (combined cuRobo pick-and-place skill)",
+                            sim_t=ep.k / PHYS_HZ); continue
+            if match(cmd.get("skill"), prm):
+                cmd["_t0"] = time.time(); cmd["_k0"] = ep.k; return cmd
+            self.result(cmd, False, "station executor: next stage is %s, refused %s %s" % (name, cmd.get("skill"), json.dumps(prm)))
+
+    def finish(self, ep, cmd, r, **kw):
+        if cmd is None:
+            return
+        self.result(cmd, bool(r.get("ok")), None if r.get("ok") else str(r.get("failure") or (r.get("truth_check") or {}).get("reason")),
+                    stage=r.get("stage"), sim_t0=cmd["_k0"] / PHYS_HZ, sim_t1=ep.k / PHYS_HZ, wall_s=round(time.time() - cmd["_t0"], 1),
+                    measured={k: r.get(k) for k in ("truth_under_outlet", "truth_cup_to_cup_place_mm", "own_check_ok", "fill_fraction", "waited_sim_s") if k in r}, **kw)
+
+
 def run_make_coffee_perceived(ep):
     """make_coffee --then-tray with PERCEIVED goals (CROSSBOT_PERCEIVED=1). The cuRobo skills are the unchanged scripted
     experts; what changes is where their goals come from: machine pose (-> spout slot, buttons, machine collision boxes)
@@ -1921,18 +1992,30 @@ def run_make_coffee_perceived(ep):
     geo.clear(); geo.update(geo_p); ep.sc = sc_p; ep.sc_truth = sc_t
     goal = sc_p["goal"]; spout = {"type": "place", "xy": goal["spout"]["xy"], "z_base": goal["spout"]["z_base"], "arm": a_arm}
 
+    LIVE = LiveGate(os.environ["CROSSBOT_LIVE_DIR"]) if os.environ.get("CROSSBOT_LIVE_DIR") else None
+    if LIVE is not None:
+        perc["live"] = LIVE.log
+        cmd = LIVE.wait(ep, "to_spout", lambda sk, pr: sk == "place" and pr.get("target") == "coffee_machine")
+        if cmd is None:
+            return done(False, "live: stopped or no command before to_spout")
     _plog('to_spout start', ep); t0 = time.time(); ep.chain_stage = "to_spout"
     r = run_to_spout(ep, o=o_p, goal=spout, side=a_arm); r["stage"] = "to_spout"
     p_ = T.body_pose(ep.obj_path)
     r["truth_under_outlet"] = bool(FILL.cup_under_spout(p_["pos"], success.tilt_deg(p_["quat"]), goal_t["spout"]["xy"], goal_t["spout"]["z_base"], xy_tol=0.022))
     r["truth_cup_to_cup_place_mm"] = _xy_mm(p_["pos"], goal_t["spout"]["xy"]); r["own_check_ok"] = r["ok"]; r["ok"] = bool(r["ok"]) and r["truth_under_outlet"]
     stages.append(r); tick("to_spout", t0)
+    if LIVE is not None:
+        LIVE.finish(ep, cmd, r)
     if not r["ok"]:
         return done(False, "to_spout: " + str(r.get("failure") or "cup not under the true outlet"))
     # where the skill itself set the cup down: the D00864 in-slot spot is shifted 14 mm out from the body and 4 mm away from
     # the wand relative to cup_place (spout_targets, profile=True); perc_v6 used cup_place and was 14 mm off
     _spot = spout_targets(spout["xy"], spout["z_base"], np.zeros(3), np.zeros(3), _machine_dir(), True, _wand_xy())[0]
     place_memory = {"xy": [float(_spot[0]), float(_spot[1])], "source": "own in-slot place target (spout_targets on the perceived machine)"}
+    if LIVE is not None:
+        cmd = LIVE.wait(ep, "press", lambda sk, pr: sk == "press")
+        if cmd is None:
+            return done(False, "live: stopped or no command before press")
     _plog('press start', ep); t0 = time.time(); ep.chain_stage = "press"
     r = run_press(ep, button="one_cup", expect={"brewing": "one_cup"}, side=a_arm); r["stage"] = "press_one_cup"; stages.append(r); tick("press", t0)
     if not r["ok"]:
@@ -1946,6 +2029,9 @@ def run_make_coffee_perceived(ep):
     filled = (not ep.fill_dynamic) or (ep.fill_fraction or 0.0) >= BREW_TARGET_FRACTION - 1e-6
     stages.append({"stage": "wait_brew", "ok": (not ep.panel.state.brewing) and filled, "waited_sim_s": round(n / PHYS_HZ, 2),
                    "fill_fraction": ep.fill_fraction, "brew_log": ep.brew_log[-6:], "note": "brew gate uses the TRUE outlet and cup"}); tick("wait_brew", t0)
+    if LIVE is not None:               # the agent's press step = press + brew until the cup is filled
+        LIVE.finish(ep, cmd, dict(stages[-1], ok=bool(stages[-2]["ok"]) and bool(stages[-1]["ok"]), stage="press_one_cup+wait_brew",
+                                  failure=stages[-2].get("failure") or (None if stages[-1]["ok"] else "cup not filled")))
     if not stages[-1]["ok"]:
         return done(False, "wait_brew: cup not filled")
     # cup at the outlet: re-perceive (wrist + bird-eye); under the brew head it is often hidden -> the arm's own release pose
@@ -1960,13 +2046,23 @@ def run_make_coffee_perceived(ep):
         cup2 = dict(cup2, xy=rc["xyz"][:2], z_base=rc["xyz"][2])
     perc["cup_at_spout"] = dict(cup2, **d2, truth_xy_err_mm=_xy_mm(cup2["xy"], tc), truth_z_base_err_mm=round((cup2["z_base"] - tc[2]) * 1e3, 2))
     tick("perceive_cup_spout", t0)
+    if LIVE is not None:
+        cmd = LIVE.wait(ep, "to_handover", lambda sk, pr: sk == "place" and pr.get("target") == "handover_spot")
+        if cmd is None:
+            return done(False, "live: stopped or no command before to_handover")
     _plog('to_handover start', ep); t0 = time.time(); ep.chain_stage = "to_handover"
     r = run_from_spout(ep, o=_cup_dict(o0, cup2), goal={"type": "place", "xy": goal["xy"], "z_base": goal["z_base"]}, side=a_arm)
     r["stage"] = "to_handover"; r["own_check_ok"] = r["ok"]
     chk = success.placed(ep.track[-12:], goal_t["xy"], goal_t["z_base"], s_cfg["pos_tol_m"], s_cfg["upright_tol_deg"], s_cfg["stable_s"], ep.grip_closed[-12:], REC_HZ)
     r["truth_check"] = chk; r["ok"] = bool(r["ok"]) and bool(chk["ok"]); stages.append(r); tick("to_handover", t0)
+    if LIVE is not None:
+        LIVE.finish(ep, cmd, r)
     if not r["ok"]:
         return done(False, "to_handover: " + str(r.get("failure") or chk.get("reason")))
+    if a.then_tray and LIVE is not None:
+        cmd = LIVE.wait(ep, "to_tray", lambda sk, pr: sk == "place" and pr.get("target") == "tray")
+        if cmd is None:
+            return done(False, "live: stopped or no command before to_tray")
     if a.then_tray and _fx("clear_arm_a"):
         r = _clear_arm(ep, a_arm, o0); r["stage"] = "arm_a_clear"; stages.append(r)
     if a.then_tray:
@@ -1996,6 +2092,8 @@ def run_make_coffee_perceived(ep):
         chk = success.placed(ep.track[-12:], [float(tt["pos"][0]), float(tt["pos"][1])], float(tt["pos"][2]) + randomize.TRAY_BASE_M,
                              s_cfg["pos_tol_m"], s_cfg["upright_tol_deg"], s_cfg["stable_s"], ep.grip_closed[-12:], REC_HZ)
         r["truth_check"] = chk; r["ok"] = bool(r["ok"]) and bool(chk["ok"]); stages.append(r); tick("to_tray", t0)
+        if LIVE is not None:
+            LIVE.finish(ep, cmd, r, cup_on_tray_measured=perc.get("cup_at_handover"))
         if not r["ok"]:
             return done(False, "handover_to_tray: " + str(r.get("failure") or chk.get("reason")))
     return done(True)

@@ -25,7 +25,7 @@ export CROSSBOT_TRAY_SUPPORT=flat_v2 DISPLAY=${DISPLAY:-:1} CROSSBOT_FIDUCIALS=1
 # recording stays ON: with --no-record the RTX camera sensors stop being consumed and leak CUDA interop fds until Isaac crashes
 ./isaac.sh tools/datagen/multitable.py --stage batch --tables 1 --table-plan "$OUT/plan.json" \
   --layouts docs/assets/tray_support/flat_v1/mt_check/layouts.json --port 18735 --planner-host 100.104.2.79 \
-  --physics cpu --then-tray --open-cup --out "$OUT" 2>&1 | tee "$OUT/isaac.log"
+  --physics cpu --then-tray --open-cup --max-ticks ${MAX_TICKS:-72000} --out "$OUT" 2>&1 | tee "$OUT/isaac.log"
 python3 - "$OUT" <<'EOF'
 import json, glob, sys
 for f in glob.glob(sys.argv[1] + "/batch_000/summary.json"):
