@@ -340,6 +340,9 @@ def preflight(usd: str, binds: List[str], scenario: Optional[str], run_spec: Dic
     except Exception as e:
         ok_prof, detail = False, f"trial profile {prof!r}: {type(e).__name__}: {e}"
     add("trial_profile", ok_prof, detail, "core")
+    ns_ = str(run_spec.get("namespace") or "")
+    add("memory_namespace", ns_.startswith("test:agent_teams:") and bool(run_spec.get("memory_env")),
+        f"namespace {ns_!r} (launcher --ns must equal it), memory env {run_spec.get('memory_env')!r}", "core / launching chat")
     ov = run_spec.get("overlays") or []
     bad = [o for o in ov if not (isinstance(o, dict) and o.get("path") and o.get("branch") and len(str(o.get("commit") or "")) == 40)]
     add("pinned_overlays", bool(ov) and not bad and len(str(run_spec.get("core_commit") or "")) == 40,

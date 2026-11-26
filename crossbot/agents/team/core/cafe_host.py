@@ -65,6 +65,10 @@ def main(argv=None):
     spec = json.loads(Path(a.run_spec).read_text(encoding="utf-8-sig")) if a.run_spec else {}
     if spec.get("trial_profile"):                 # controllers that load the env pack see the same profile as the teams
         os.environ["CROSSBOT_TRIAL_PROFILE"] = spec["trial_profile"]
+    # controllers that write shared memory (xArm station) use the SAME database and namespace as the team launcher (--ns)
+    for k_spec, k_env in (("memory_env", "CROSSBOT_MEMORY_ENV"), ("namespace", "CROSSBOT_MEMORY_NS")):
+        if spec.get(k_spec):
+            os.environ[k_env] = str(spec[k_spec])
     pf = preflight(a.usd, a.bind, a.scenario, spec, check_services=a.check_services)
     jdump(run / "preflight.json", pf)
     for it in pf["items"]:
