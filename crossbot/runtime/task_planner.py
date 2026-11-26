@@ -44,6 +44,8 @@ class CosmosClient:
     def ask(self, prompt: str) -> Tuple[str, float]:
         body = {"model": self.model, "temperature": 0, "max_tokens": self.max_tokens,
                 "messages": [{"role": "user", "content": prompt}]}
+        if os.environ.get("CROSSBOT_PLANNER_THINKING", "on").lower() == "off":   # answer directly (reasoning goes in the JSON)
+            body["chat_template_kwargs"] = {"enable_thinking": False}
         req = urllib.request.Request(self.url + "/chat/completions", data=json.dumps(body).encode(),
                                      headers={"Authorization": "Bearer " + self.key, "Content-Type": "application/json"})
         t = time.time()

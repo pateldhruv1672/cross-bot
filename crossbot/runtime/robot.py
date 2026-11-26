@@ -1017,6 +1017,11 @@ class RobotRuntime:
                 txt, dt = self.planner.ask(prompt)
             except Exception as e:
                 return fail(f"goal planning: planner unreachable: {type(e).__name__}: {str(e)[:200]}")
+            try:                                          # evidence: every prompt and reply the planner saw
+                pdir = self.journal.parent / "planner_calls"; pdir.mkdir(parents=True, exist_ok=True)
+                (pdir / f"{a['task']}_{calls:02d}.txt").write_text(prompt + "\n\n===== REPLY =====\n" + txt, encoding="utf-8")
+            except Exception:
+                pass
             out = TPL.parse_plan(txt)
             if out is None:
                 feedback = "Your last answer had no parsable JSON with a 'plan' key. Answer with ONLY the JSON."
