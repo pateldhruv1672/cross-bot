@@ -1,0 +1,676 @@
+{
+ "manifest_version": "xarm_c2s_groot_heldout_v1",
+ "created": "2026-11-26T13:00:09-0800",
+ "source": {
+  "repo": "dhruv1672/crossbot-coffee-serving-100-skills",
+  "revision": "b5a6b5fb2bd0088850758de112975b4f35d707c5"
+ },
+ "skill": "pick up the cup from the table and place it under the coffee outlet",
+ "selection": "cup-to-spout episodes (skill 2) whose run is outside split_train60 (configs/train/pi05_lora60/split_train60.json) and whose end-of-episode joint configuration has the dominant IK signature (sign j7 = 1, round(j1/pi) = 0, round(j5/pi) = -1, see training manifest). None is in the 22-run training manifest. Never used for training or statistics.",
+ "training_manifest": {
+  "path": "tools/groot/data/crossbot_manifest_v1.json",
+  "sha256": "02227080f1b9a4438392143ba3ddac5cb152333b094687bc633751eb45a83cba"
+ },
+ "pairing": "identical to training: row t = state of source frame t+2, action = commanded target of source frame t+3, video frame t = source frame t+2",
+ "runs": [
+  14,
+  53,
+  66,
+  71,
+  90,
+  119,
+  179,
+  242,
+  278,
+  314,
+  349,
+  416,
+  445,
+  446,
+  615,
+  618,
+  630,
+  689,
+  773
+ ],
+ "episodes": [
+  {
+   "run": 14,
+   "source_episode_index": 20,
+   "episode": "t0__cup_place__make_coffee__0014__a0",
+   "source_frames": 249,
+   "data_file": "data/chunk-000/file-020.parquet",
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-000.mp4",
+     "from_timestamp": 322.5999999999999,
+     "to_timestamp": 339.19999999999993
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-000.mp4",
+     "from_timestamp": 322.5999999999999,
+     "to_timestamp": 339.19999999999993
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-000.mp4",
+     "from_timestamp": 322.5999999999999,
+     "to_timestamp": 339.19999999999993
+    }
+   },
+   "in_val_heldout": false,
+   "ik_signature": [
+    1,
+    0,
+    -1
+   ]
+  },
+  {
+   "run": 53,
+   "source_episode_index": 48,
+   "episode": "t0__cup_place__make_coffee__0053__a0",
+   "source_frames": 311,
+   "data_file": "data/chunk-000/file-048.parquet",
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-001.mp4",
+     "from_timestamp": 119.0,
+     "to_timestamp": 139.73333333333335
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-001.mp4",
+     "from_timestamp": 119.0,
+     "to_timestamp": 139.73333333333335
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-001.mp4",
+     "from_timestamp": 119.0,
+     "to_timestamp": 139.73333333333335
+    }
+   },
+   "in_val_heldout": false,
+   "ik_signature": [
+    1,
+    0,
+    -1
+   ]
+  },
+  {
+   "run": 66,
+   "source_episode_index": 56,
+   "episode": "t0__cup_place__make_coffee__0066__a0",
+   "source_frames": 245,
+   "data_file": "data/chunk-000/file-056.parquet",
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-001.mp4",
+     "from_timestamp": 249.46666666666667,
+     "to_timestamp": 265.8
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-001.mp4",
+     "from_timestamp": 249.46666666666667,
+     "to_timestamp": 265.8
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-001.mp4",
+     "from_timestamp": 249.46666666666667,
+     "to_timestamp": 265.8
+    }
+   },
+   "in_val_heldout": false,
+   "ik_signature": [
+    1,
+    0,
+    -1
+   ]
+  },
+  {
+   "run": 71,
+   "source_episode_index": 60,
+   "episode": "t0__cup_place__make_coffee__0071__a0",
+   "source_frames": 250,
+   "data_file": "data/chunk-000/file-060.parquet",
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-002.mp4",
+     "from_timestamp": 0.0,
+     "to_timestamp": 16.666666666666668
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-002.mp4",
+     "from_timestamp": 0.0,
+     "to_timestamp": 16.666666666666668
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-002.mp4",
+     "from_timestamp": 0.0,
+     "to_timestamp": 16.666666666666668
+    }
+   },
+   "in_val_heldout": false,
+   "ik_signature": [
+    1,
+    0,
+    -1
+   ]
+  },
+  {
+   "run": 90,
+   "source_episode_index": 64,
+   "episode": "t0__cup_place__make_coffee__0090__a0",
+   "source_frames": 216,
+   "data_file": "data/chunk-000/file-064.parquet",
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-002.mp4",
+     "from_timestamp": 58.266666666666666,
+     "to_timestamp": 72.66666666666667
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-002.mp4",
+     "from_timestamp": 58.266666666666666,
+     "to_timestamp": 72.66666666666667
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-002.mp4",
+     "from_timestamp": 58.266666666666666,
+     "to_timestamp": 72.66666666666667
+    }
+   },
+   "in_val_heldout": false,
+   "ik_signature": [
+    1,
+    0,
+    -1
+   ]
+  },
+  {
+   "run": 119,
+   "source_episode_index": 76,
+   "episode": "t0__cup_place__make_coffee__0119__a0",
+   "source_frames": 235,
+   "data_file": "data/chunk-000/file-076.parquet",
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-002.mp4",
+     "from_timestamp": 243.8,
+     "to_timestamp": 259.4666666666667
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-002.mp4",
+     "from_timestamp": 243.8,
+     "to_timestamp": 259.4666666666667
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-002.mp4",
+     "from_timestamp": 243.8,
+     "to_timestamp": 259.4666666666667
+    }
+   },
+   "in_val_heldout": false,
+   "ik_signature": [
+    1,
+    0,
+    -1
+   ]
+  },
+  {
+   "run": 179,
+   "source_episode_index": 92,
+   "episode": "t0__cup_place__make_coffee__0179__a0",
+   "source_frames": 276,
+   "data_file": "data/chunk-000/file-092.parquet",
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-003.mp4",
+     "from_timestamp": 184.4,
+     "to_timestamp": 202.8
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-003.mp4",
+     "from_timestamp": 184.4,
+     "to_timestamp": 202.8
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-003.mp4",
+     "from_timestamp": 184.4,
+     "to_timestamp": 202.8
+    }
+   },
+   "in_val_heldout": false,
+   "ik_signature": [
+    1,
+    0,
+    -1
+   ]
+  },
+  {
+   "run": 242,
+   "source_episode_index": 128,
+   "episode": "t0__cup_place__make_coffee__0242__a0",
+   "source_frames": 257,
+   "data_file": "data/chunk-000/file-128.parquet",
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-005.mp4",
+     "from_timestamp": 251.0666666666667,
+     "to_timestamp": 268.20000000000005
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-005.mp4",
+     "from_timestamp": 251.0666666666667,
+     "to_timestamp": 268.20000000000005
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-005.mp4",
+     "from_timestamp": 251.0666666666667,
+     "to_timestamp": 268.20000000000005
+    }
+   },
+   "in_val_heldout": false,
+   "ik_signature": [
+    1,
+    0,
+    -1
+   ]
+  },
+  {
+   "run": 278,
+   "source_episode_index": 148,
+   "episode": "t0__cup_place__make_coffee__0278__a0",
+   "source_frames": 276,
+   "data_file": "data/chunk-000/file-148.parquet",
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-006.mp4",
+     "from_timestamp": 239.79999999999998,
+     "to_timestamp": 258.2
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-006.mp4",
+     "from_timestamp": 239.79999999999998,
+     "to_timestamp": 258.2
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-006.mp4",
+     "from_timestamp": 239.79999999999998,
+     "to_timestamp": 258.2
+    }
+   },
+   "in_val_heldout": false,
+   "ik_signature": [
+    1,
+    0,
+    -1
+   ]
+  },
+  {
+   "run": 314,
+   "source_episode_index": 168,
+   "episode": "t0__cup_place__make_coffee__0314__a0",
+   "source_frames": 245,
+   "data_file": "data/chunk-000/file-168.parquet",
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-007.mp4",
+     "from_timestamp": 254.2,
+     "to_timestamp": 270.5333333333333
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-007.mp4",
+     "from_timestamp": 254.2,
+     "to_timestamp": 270.5333333333333
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-007.mp4",
+     "from_timestamp": 254.2,
+     "to_timestamp": 270.5333333333333
+    }
+   },
+   "in_val_heldout": false,
+   "ik_signature": [
+    1,
+    0,
+    -1
+   ]
+  },
+  {
+   "run": 349,
+   "source_episode_index": 180,
+   "episode": "t0__cup_place__make_coffee__0349__a0",
+   "source_frames": 227,
+   "data_file": "data/chunk-000/file-180.parquet",
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-008.mp4",
+     "from_timestamp": 131.20000000000002,
+     "to_timestamp": 146.33333333333334
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-008.mp4",
+     "from_timestamp": 131.20000000000002,
+     "to_timestamp": 146.33333333333334
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-008.mp4",
+     "from_timestamp": 131.20000000000002,
+     "to_timestamp": 146.33333333333334
+    }
+   },
+   "in_val_heldout": false,
+   "ik_signature": [
+    1,
+    0,
+    -1
+   ]
+  },
+  {
+   "run": 416,
+   "source_episode_index": 212,
+   "episode": "t0__cup_place__make_coffee__0416__a0",
+   "source_frames": 242,
+   "data_file": "data/chunk-000/file-212.parquet",
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-010.mp4",
+     "from_timestamp": 61.33333333333333,
+     "to_timestamp": 77.46666666666667
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-010.mp4",
+     "from_timestamp": 61.33333333333333,
+     "to_timestamp": 77.46666666666667
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-010.mp4",
+     "from_timestamp": 61.33333333333333,
+     "to_timestamp": 77.46666666666667
+    }
+   },
+   "in_val_heldout": false,
+   "ik_signature": [
+    1,
+    0,
+    -1
+   ]
+  },
+  {
+   "run": 445,
+   "source_episode_index": 232,
+   "episode": "t0__cup_place__make_coffee__0445__a0",
+   "source_frames": 241,
+   "data_file": "data/chunk-000/file-232.parquet",
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-011.mp4",
+     "from_timestamp": 58.86666666666667,
+     "to_timestamp": 74.93333333333334
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-011.mp4",
+     "from_timestamp": 58.86666666666667,
+     "to_timestamp": 74.93333333333334
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-011.mp4",
+     "from_timestamp": 58.86666666666667,
+     "to_timestamp": 74.93333333333334
+    }
+   },
+   "in_val_heldout": false,
+   "ik_signature": [
+    1,
+    0,
+    -1
+   ]
+  },
+  {
+   "run": 446,
+   "source_episode_index": 236,
+   "episode": "t0__cup_place__make_coffee__0446__a0",
+   "source_frames": 235,
+   "data_file": "data/chunk-000/file-236.parquet",
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-011.mp4",
+     "from_timestamp": 115.2,
+     "to_timestamp": 130.86666666666667
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-011.mp4",
+     "from_timestamp": 115.2,
+     "to_timestamp": 130.86666666666667
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-011.mp4",
+     "from_timestamp": 115.2,
+     "to_timestamp": 130.86666666666667
+    }
+   },
+   "in_val_heldout": false,
+   "ik_signature": [
+    1,
+    0,
+    -1
+   ]
+  },
+  {
+   "run": 615,
+   "source_episode_index": 292,
+   "episode": "t0__cup_place__make_coffee__0615__a0",
+   "source_frames": 225,
+   "data_file": "data/chunk-000/file-292.parquet",
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-014.mp4",
+     "from_timestamp": 56.666666666666664,
+     "to_timestamp": 71.66666666666666
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-014.mp4",
+     "from_timestamp": 56.666666666666664,
+     "to_timestamp": 71.66666666666666
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-014.mp4",
+     "from_timestamp": 56.666666666666664,
+     "to_timestamp": 71.66666666666666
+    }
+   },
+   "in_val_heldout": false,
+   "ik_signature": [
+    1,
+    0,
+    -1
+   ]
+  },
+  {
+   "run": 618,
+   "source_episode_index": 296,
+   "episode": "t0__cup_place__make_coffee__0618__a0",
+   "source_frames": 254,
+   "data_file": "data/chunk-000/file-296.parquet",
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-014.mp4",
+     "from_timestamp": 117.66666666666664,
+     "to_timestamp": 134.59999999999997
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-014.mp4",
+     "from_timestamp": 117.66666666666664,
+     "to_timestamp": 134.59999999999997
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-014.mp4",
+     "from_timestamp": 117.66666666666664,
+     "to_timestamp": 134.59999999999997
+    }
+   },
+   "in_val_heldout": false,
+   "ik_signature": [
+    1,
+    0,
+    -1
+   ]
+  },
+  {
+   "run": 630,
+   "source_episode_index": 300,
+   "episode": "t0__cup_place__make_coffee__0630__a0",
+   "source_frames": 234,
+   "data_file": "data/chunk-000/file-300.parquet",
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-014.mp4",
+     "from_timestamp": 176.79999999999995,
+     "to_timestamp": 192.39999999999995
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-014.mp4",
+     "from_timestamp": 176.79999999999995,
+     "to_timestamp": 192.39999999999995
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-014.mp4",
+     "from_timestamp": 176.79999999999995,
+     "to_timestamp": 192.39999999999995
+    }
+   },
+   "in_val_heldout": false,
+   "ik_signature": [
+    1,
+    0,
+    -1
+   ]
+  },
+  {
+   "run": 689,
+   "source_episode_index": 344,
+   "episode": "t0__cup_place__make_coffee__0689__a0",
+   "source_frames": 253,
+   "data_file": "data/chunk-000/file-344.parquet",
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-016.mp4",
+     "from_timestamp": 246.06666666666663,
+     "to_timestamp": 262.9333333333333
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-016.mp4",
+     "from_timestamp": 246.06666666666663,
+     "to_timestamp": 262.9333333333333
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-016.mp4",
+     "from_timestamp": 246.06666666666663,
+     "to_timestamp": 262.9333333333333
+    }
+   },
+   "in_val_heldout": false,
+   "ik_signature": [
+    1,
+    0,
+    -1
+   ]
+  },
+  {
+   "run": 773,
+   "source_episode_index": 392,
+   "episode": "t0__cup_place__make_coffee__0773__a0",
+   "source_frames": 236,
+   "data_file": "data/chunk-000/file-392.parquet",
+   "video_source": {
+    "bird_eye": {
+     "file": "videos/observation.images.bird_eye/chunk-000/file-019.mp4",
+     "from_timestamp": 118.46666666666667,
+     "to_timestamp": 134.2
+    },
+    "left_wrist": {
+     "file": "videos/observation.images.left_wrist/chunk-000/file-019.mp4",
+     "from_timestamp": 118.46666666666667,
+     "to_timestamp": 134.2
+    },
+    "right_wrist": {
+     "file": "videos/observation.images.right_wrist/chunk-000/file-019.mp4",
+     "from_timestamp": 118.46666666666667,
+     "to_timestamp": 134.2
+    }
+   },
+   "in_val_heldout": true,
+   "ik_signature": [
+    1,
+    0,
+    -1
+   ]
+  }
+ ],
+ "source_sha256": {
+  "data/chunk-000/file-020.parquet": "802a8bd8821c5d272ce62f5ea205f573fed39976eb9d76ff9ea153cd07a826d3",
+  "data/chunk-000/file-048.parquet": "10cfd3bc43d558cc21e2ac1881a6474039f795543f0efd684fd95f750349a5a0",
+  "data/chunk-000/file-056.parquet": "53705199c27651bf9057062438c41f70709beddb4f964890a47607abaa16cc89",
+  "data/chunk-000/file-060.parquet": "12f5cbe684f7cee0da1d3d121fe75341ca612d6659804adb5b4b430c97998817",
+  "data/chunk-000/file-064.parquet": "8bc4aabf87cbb59bb03218bae6a78298fdeed0f96ace1835ed267f873d604635",
+  "data/chunk-000/file-076.parquet": "40ed33402b896a122a81291047a7bd79acc1ba3ce1eae098f1622eefaf04825e",
+  "data/chunk-000/file-092.parquet": "c3ffdcff9e6226decab256fdc519289e0905ce93a36e4042dfa1ee1bf31926b8",
+  "data/chunk-000/file-128.parquet": "aba0a878a6953c99d58fab5ce44c11ba4fff75ef8388a1671d8d29cc6023fc3b",
+  "data/chunk-000/file-148.parquet": "e8bf267192714fbcb359ad7ef56de0b66d9427922ff5beb04fd89dcc7fa6e79c",
+  "data/chunk-000/file-168.parquet": "eef2848e48bc13fdb492f8de58c52bc517379cfa307b178e09988e490135588d",
+  "data/chunk-000/file-180.parquet": "660213effae21d99a3107896902819e63cd81556a50b9a30d6c538029cbb0efd",
+  "data/chunk-000/file-212.parquet": "91c6d0e5b012df23b455bb49bea161e96c35500c03d1a3a24f4f6e63b585e4b1",
+  "data/chunk-000/file-232.parquet": "acd8c3908191102fbcb07ea8560451ac783609a132a7859482f6d9eae1239b98",
+  "data/chunk-000/file-236.parquet": "cfce3f6b10f94b4742a6d10c3fde6062e1d2822b995d30096bdf2685858be0f0",
+  "data/chunk-000/file-292.parquet": "c11ea0c80f8a773c06c72b7237afaacaf527d1690e79616fe869d2f055117d7f",
+  "data/chunk-000/file-296.parquet": "3b16600998815acb2a9fc83e59081857b8c1850f8a2fbcc1fe381972dccfe9bb",
+  "data/chunk-000/file-300.parquet": "1407a1a6464a82d1b2dc5866c49c4099ef9c275f1d28c600acbcd062a156fbc5",
+  "data/chunk-000/file-344.parquet": "14f81fe996d0262c2356ca0dd708a4840a45c2c74fd3e1ffdf058fcebc162909",
+  "data/chunk-000/file-392.parquet": "f77783290e7fde1f7c26bccaa8d2b7669e02b65dbceed58f624848a5baf499ed",
+  "videos/observation.images.bird_eye/chunk-000/file-000.mp4": "09e486bb3d08d6109be5eb450af11aae389971f356bf26db81b9636b86d8c1c1",
+  "videos/observation.images.bird_eye/chunk-000/file-001.mp4": "bebe2549bad8e6139d81a0d4e801f9873ad9aeeb207218b58c0a15f0d48f350f",
+  "videos/observation.images.bird_eye/chunk-000/file-002.mp4": "934d339ae4b38836f1278620fdb099e80384bf1518a316ca0eb0bf8695636065",
+  "videos/observation.images.bird_eye/chunk-000/file-003.mp4": "94de4c9af5e1c12d1b20e6397ecd2c8abd8855738e0d206f1a60ea994ccf0951",
+  "videos/observation.images.bird_eye/chunk-000/file-005.mp4": "4a4d1616535898f50e9f4f3a71398cc32cbe8c5661b5bdab8f293386e4ddcedb",
+  "videos/observation.images.bird_eye/chunk-000/file-006.mp4": "84e905f16c07e116b5bc654d1fbe3ed5428f8ab842b21f79fe23f6ac7c4920a1",
+  "videos/observation.images.bird_eye/chunk-000/file-007.mp4": "173c366397c935c102ac078fad5d45f619668528d139cec61ad3472a9c357a6c",
+  "videos/observation.images.bird_eye/chunk-000/file-008.mp4": "470e5064b5bcf9a435f0ea68dc6ae9b000d4db1271214406152c2e2a2fba5581",
+  "videos/observation.images.bird_eye/chunk-000/file-010.mp4": "5a38e8b27fdfa1a6cc9b519b10e956f3f9cf04711528260b61cbbb1f245637bf",
+  "videos/observation.images.bird_eye/chunk-000/file-011.mp4": "34a1972226eec93d646e20c36d94a00584c38a93c9f12058b4263a194f3c244e",
+  "videos/observation.images.bird_eye/chunk-000/file-014.mp4": "8c51e98e4fdc8ecd7ec536ed080752d354654259634b6670903652b830868251",
+  "videos/observation.images.bird_eye/chunk-000/file-016.mp4": "0f0f96ebc0fc2d0b5581153df73692bbf1ff41c33cc45ebc9d702b66f225b867",
+  "videos/observation.images.bird_eye/chunk-000/file-019.mp4": "615440bf37c436a57a2ff64a07466a48b49a7591c19aa5b22b125814a7ea3e51",
+  "videos/observation.images.left_wrist/chunk-000/file-000.mp4": "be56fdfa915b7257d6d026692f49002f4398873236c9acaa0ea41b828c074501",
+  "videos/observation.images.left_wrist/chunk-000/file-001.mp4": "5ab6e759fef1d81a46b4912f21ab91f70a4d4fb479e7f24071e762aea24bf436",
+  "videos/observation.images.left_wrist/chunk-000/file-002.mp4": "1e1bd5e459a6d02aba4b8d18b5002d605fe8559e44d96775f0f68269cbada350",
+  "videos/observation.images.left_wrist/chunk-000/file-003.mp4": "2eac7eb50fab19f4d726d1a34a2ec9eeda616fed73538a1289da4407f0bc8a82",
+  "videos/observation.images.left_wrist/chunk-000/file-005.mp4": "cf286d3a6b21786009362a13533907b3f668d794ca956835080a434f578eb7e6",
+  "videos/observation.images.left_wrist/chunk-000/file-006.mp4": "2f56eed0924aa8b7e32798ddf46d751c52f6da2da4cdadc52157d1219217e254",
+  "videos/observation.images.left_wrist/chunk-000/file-007.mp4": "c46f7b6e2e089477376a2e848f1e0d568741ffca502a108496ed8827992eeaea",
+  "videos/observation.images.left_wrist/chunk-000/file-008.mp4": "10013af5732728dd48a8eb789c611460463e7d8d37eea517f6cd093c4b5b9c54",
+  "videos/observation.images.left_wrist/chunk-000/file-010.mp4": "f53a9bee4c2314e88082f6b9996387f1739d7cd1978ef135da6a249d019f318f",
+  "videos/observation.images.left_wrist/chunk-000/file-011.mp4": "16bdf5ac08a0e0ce1fb7c7c443c7ee3de0e20a9feae8a47b6ec3272600106a16",
+  "videos/observation.images.left_wrist/chunk-000/file-014.mp4": "53a56f79d3132b351030edbfc8bbb3d3bb7ec4dcdbb16490c9c9160ac25a6838",
+  "videos/observation.images.left_wrist/chunk-000/file-016.mp4": "2fb9e9ae2b869963aa03579e3c67c049dc79a29621e47b5c8a018ee384963c59",
+  "videos/observation.images.left_wrist/chunk-000/file-019.mp4": "d55c7be280b8055ff6481fedbf159051ce29ddefe93651d515a85d6ce311e1b0",
+  "videos/observation.images.right_wrist/chunk-000/file-000.mp4": "97b4d15cb19f0e58adaaa3c728fc023f39e39d33f0c7fe5fe3b71d39d14a9828",
+  "videos/observation.images.right_wrist/chunk-000/file-001.mp4": "a9a86b988f93a83364f2510b797f168adbd4e87a4e4dc6e1ac7c086ccab78b1f",
+  "videos/observation.images.right_wrist/chunk-000/file-002.mp4": "02c176f1915d59fbcbcb54dd7e3cbeaf069ed8a1301eb349ae97c005e2d2cadc",
+  "videos/observation.images.right_wrist/chunk-000/file-003.mp4": "11287aa969589f070f05ea2ae8cae79774e11f7ac198e93a3cc159e233053761",
+  "videos/observation.images.right_wrist/chunk-000/file-005.mp4": "3fd2b8cb55dcb4c8a7650f318e4edab00776710fc0540a8dbc134b23fcade404",
+  "videos/observation.images.right_wrist/chunk-000/file-006.mp4": "cc30a1b35c4b6d936400b024bb3ad57e09de8ef8d1cb814c5eb5b3ce68518035",
+  "videos/observation.images.right_wrist/chunk-000/file-007.mp4": "a80d689e1bdf7089d447b3f5735ed26f3eaf44650d33246515135c298bb177d8",
+  "videos/observation.images.right_wrist/chunk-000/file-008.mp4": "feb8d23923faa3e37d416ff3dea76ae652958bf7465e95d72d4c93b2188d853c",
+  "videos/observation.images.right_wrist/chunk-000/file-010.mp4": "6cf8e9251cd57841e3c3baa82bec3f8375a499f364805cf20ffcddb447765765",
+  "videos/observation.images.right_wrist/chunk-000/file-011.mp4": "570e209557549c67ee4e978d695ef148d518345a197d607f501acab644d3ef08",
+  "videos/observation.images.right_wrist/chunk-000/file-014.mp4": "5f902684131d588525ba735323aab526280859717af3aaaa23d4636a9a1b1b4c",
+  "videos/observation.images.right_wrist/chunk-000/file-016.mp4": "5cbc38b0ab663cf550489a33e1f50c6e0d47ec83d4558863869395d980a79795",
+  "videos/observation.images.right_wrist/chunk-000/file-019.mp4": "88e8bdb71ac3990c838efd8a2edd2eb296495d731d1d8a77ec969a6f19ce78a9"
+ },
+ "known_source_defects": [
+  {
+   "run": 179,
+   "episode_index_in_heldout": 6,
+   "camera": "bird_eye",
+   "defect": "all 276 source frames black (mean 0, max 0) in the original recording; excluded from evaluation by the failed video check"
+  }
+ ]
+}
