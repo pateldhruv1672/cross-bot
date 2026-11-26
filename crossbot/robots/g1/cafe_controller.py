@@ -120,6 +120,11 @@ class G1CafeController:
     def cameras(self) -> list:
         return list(self.body.cameras())
 
+    def entities(self) -> dict:
+        """{pack id: prim path} of every physical object this controller acts on (host identity check)."""
+        f = getattr(self.body, "entities", None)
+        return dict(f() or {}) if f else {}
+
     def stop(self) -> None:
         if self.active is not None:
             self._finish(False, "controller stopped by the host", [], {})

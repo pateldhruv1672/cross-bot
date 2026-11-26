@@ -156,11 +156,14 @@ p.add_argument("--eval-gate", default="",
                help="closed perception only: 'x,y,z,yaw_deg' tolerance (m, deg). Refuse the perceived grasp when the "
                     "perceived-vs-privileged error exceeds it (EVALUATION gate using privileged state; not deployable)")
 p.add_argument("--perc-period", type=float, default=0.5, help="sim seconds between shadow perception calls in hold/carry")
-args = p.parse_args()
+# HOSTED: a dict when crossbot.robots.g1.cafe_body loads this file's construction + control code into the shared café host
+# (host owns the app, stage and physics loop); None for every standalone run, where nothing below changes.
+HOSTED = globals().get("HOSTED")
+args = p.parse_args(HOSTED["argv"] if HOSTED else None)
 
 from isaacsim import SimulationApp  # noqa: E402
 
-app = SimulationApp({"headless": args.headless, "width": 1600, "height": 900})
+app = HOSTED["app"] if HOSTED else SimulationApp({"headless": args.headless, "width": 1600, "height": 900})
 
 import numpy as np  # noqa: E402
 import omni.physx  # noqa: E402
@@ -177,8 +180,8 @@ from crossbot.robots.g1 import tray as TR  # noqa: E402
 from crossbot.robots.g1 import release_plan as RP  # noqa: E402
 from crossbot.robots.g1.ik import quat_xyzw_to_matrix, rot_log  # noqa: E402
 
-TRAY = TR.FLAT_TRAY if args.tray == "flat" else TR.TraySpec()
-CUPS = [(TR.MUG, (0.08, 0.10)), (TR.MUG, (-0.08, 0.10)), (TR.ESPRESSO, (0.08, -0.10)), (TR.ESPRESSO, (-0.08, -0.10))]
+TRAY = HOSTED["tray_spec"] if HOSTED else (TR.FLAT_TRAY if args.tray == "flat" else TR.TraySpec())
+CUPS = [] if HOSTED else [(TR.MUG, (0.08, 0.10)), (TR.MUG, (-0.08, 0.10)), (TR.ESPRESSO, (0.08, -0.10)), (TR.ESPRESSO, (-0.08, -0.10))]   # hosted: cups are the café's, payload set at pick time
 PAYLOAD = TRAY.mass + sum(c.mass for c, _ in CUPS)
 _pm, LAYOUT_COM = TR.payload_from_items([(TRAY.mass, (0.0, 0.0, TRAY.bottom / 2))] +
                                          [(c.mass, (cx, cy, TRAY.bottom + c.com_height)) for c, (cx, cy) in CUPS])
@@ -283,13 +286,16 @@ elif args.scenario == "turn":
 # ---------------- stage ----------------
 from isaacsim.core.api import SimulationContext  # noqa: E402
 
-sim = SimulationContext(physics_dt=1.0 / 200, rendering_dt=1.0 / 20, stage_units_in_meters=1.0)
-stage = omni.usd.get_context().get_stage()
-UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
-scene_prim = [p_ for p_ in stage.Traverse() if p_.IsA(UsdPhysics.Scene)]
-ps = scene_prim[0] if scene_prim else UsdPhysics.Scene.Define(stage, "/physicsScene").GetPrim()
-pxs = PhysxSchema.PhysxSceneAPI.Apply(ps)
-pxs.CreateTimeStepsPerSecondAttr(200)
+if HOSTED:
+    sim, stage = None, HOSTED["stage"]          # the café host owns the simulation, stage and physics scene
+else:
+    sim = SimulationContext(physics_dt=1.0 / 200, rendering_dt=1.0 / 20, stage_units_in_meters=1.0)
+    stage = omni.usd.get_context().get_stage()
+    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
+    scene_prim = [p_ for p_ in stage.Traverse() if p_.IsA(UsdPhysics.Scene)]
+    ps = scene_prim[0] if scene_prim else UsdPhysics.Scene.Define(stage, "/physicsScene").GetPrim()
+    pxs = PhysxSchema.PhysxSceneAPI.Apply(ps)
+    pxs.CreateTimeStepsPerSecondAttr(200)
 
 
 def material(path, mu_s, mu_d, combine="average"):
@@ -305,17 +311,19 @@ def bind(prim, mat):
     UsdShade.MaterialBindingAPI.Apply(prim).Bind(mat, UsdShade.Tokens.strongerThanDescendants, "physics")
 
 
-M_GROUND = material("/World/Materials/ground", 1.0, 0.9)
-M_WOOD = material("/World/Materials/wood", 0.45, 0.40)
-M_MAT = material("/World/Materials/rubber_mat", 0.90, 0.85)
-M_CERAMIC = material("/World/Materials/ceramic", 0.45, 0.40)
-M_HAND = material("/World/Materials/hand_rubber", 0.9, 0.8, "max")
-ground = UsdGeom.Cube.Define(stage, "/World/Ground")
-ground.CreateSizeAttr(1.0); ground.AddTranslateOp().Set(Gf.Vec3d(0, 0, -0.05)); ground.AddScaleOp().Set(Gf.Vec3f(400, 400, 0.1))
-ground.CreateDisplayColorAttr([(0.42, 0.42, 0.44)])
-UsdPhysics.CollisionAPI.Apply(ground.GetPrim()); bind(ground.GetPrim(), M_GROUND)
-UsdLux.DistantLight.Define(stage, "/World/Sun").CreateIntensityAttr(2500)
-UsdLux.DomeLight.Define(stage, "/World/Dome").CreateIntensityAttr(600)
+MAT_ROOT = "/World/G1Materials" if HOSTED else "/World/Materials"
+M_GROUND = material(f"{MAT_ROOT}/ground", 1.0, 0.9)
+M_WOOD = material(f"{MAT_ROOT}/wood", 0.45, 0.40)
+M_MAT = material(f"{MAT_ROOT}/rubber_mat", 0.90, 0.85)
+M_CERAMIC = material(f"{MAT_ROOT}/ceramic", 0.45, 0.40)
+M_HAND = material(f"{MAT_ROOT}/hand_rubber", 0.9, 0.8, "max")
+if not HOSTED:                                  # the café stage has its own floor and lights
+    ground = UsdGeom.Cube.Define(stage, "/World/Ground")
+    ground.CreateSizeAttr(1.0); ground.AddTranslateOp().Set(Gf.Vec3d(0, 0, -0.05)); ground.AddScaleOp().Set(Gf.Vec3f(400, 400, 0.1))
+    ground.CreateDisplayColorAttr([(0.42, 0.42, 0.44)])
+    UsdPhysics.CollisionAPI.Apply(ground.GetPrim()); bind(ground.GetPrim(), M_GROUND)
+    UsdLux.DistantLight.Define(stage, "/World/Sun").CreateIntensityAttr(2500)
+    UsdLux.DomeLight.Define(stage, "/World/Dome").CreateIntensityAttr(600)
 
 ctrl0 = W.G1WholeBodyController(args.lower)
 model = M.default_model()
@@ -361,7 +369,7 @@ def yaw_quat(y):
 
 
 ENV = []
-for k, (variant, seed) in enumerate(envs):
+for k, (variant, seed) in enumerate([] if HOSTED else envs):
     rng = np.random.default_rng(1000 + seed)
     root = f"/World/envs/env_{k}"
     origin = np.array([0.0, k * spread, 0.0])
@@ -472,7 +480,9 @@ for k, (variant, seed) in enumerate(envs):
                 "payload": PAYLOAD_MODELS[k], "pick_top": float(stand_top),
                 "tray_spawn_T": _tray_spawn_T(tray_w, Rz)})
 
-for _ in range(5):
+if HOSTED:                      # one env built from the café prims (robot already in the stage, shared tray/cups/desks)
+    ENV.append(HOSTED["build_env"](globals()))
+for _ in range(0 if HOSTED else 5):
     app.update()
 
 HAND_LINKS = set(model.descendants("left_wrist_yaw_link")) | set(model.descendants("right_wrist_yaw_link"))
@@ -480,7 +490,7 @@ HAND_LINKS = set(model.descendants("left_wrist_yaw_link")) | set(model.descendan
 for e in ENV:
     for prim in stage.Traverse():
         ps_ = str(prim.GetPath())
-        if not ps_.startswith(e["root"] + "/G1"):
+        if not ps_.startswith(e.get("robot_prim", e["root"] + "/G1")):
             continue
         if prim.IsA(UsdPhysics.FixedJoint):
             fj = UsdPhysics.FixedJoint(prim)
@@ -497,7 +507,7 @@ for e in ENV:
             bind(prim, M_HAND)              # binds the instanced finger colliders below (strongerThanDescendants)
             e["hand_mat"] = e.get("hand_mat", 0) + 1
     e["art_root"] = next(str(q.GetPath()) for q in stage.Traverse()
-                         if str(q.GetPath()).startswith(e["root"] + "/G1") and q.HasAPI(UsdPhysics.ArticulationRootAPI))
+                         if str(q.GetPath()).startswith(e.get("robot_prim", e["root"] + "/G1")) and q.HasAPI(UsdPhysics.ArticulationRootAPI))
 
 # video + head camera
 REC = None
@@ -545,21 +555,22 @@ if args.video:
 for e in ENV:
     try:
         PhysxSchema.PhysxContactReportAPI.Apply(stage.GetPrimAtPath(e["tray_path"])).CreateThresholdAttr(0.0)
-        if args.executor_dir:   # a sleeping body reports no contacts: keep the tray awake so its support can be measured
+        if args.executor_dir or HOSTED:   # a sleeping body reports no contacts: keep the tray awake so its support can be measured
             PhysxSchema.PhysxRigidBodyAPI.Apply(stage.GetPrimAtPath(e["tray_path"])).CreateSleepThresholdAttr(0.0)
     except Exception as ex:  # noqa: BLE001
         e["contact_err"] = f"contact report api: {ex}"
 print("SETUP", [(e["root"], e.get("hand_mat"), e.get("hand_mat_fail")) for e in ENV], flush=True)
-sim.initialize_physics()
-sim.play()
 from isaacsim.core.simulation_manager import SimulationManager  # noqa: E402
 
 view = None
-for _ in range(200):
-    app.update()
-    view = SimulationManager.get_physics_sim_view()
-    if view is not None:
-        break
+if not HOSTED:                  # hosted: the café host plays the timeline; views are bound on the first physics step
+    sim.initialize_physics()
+    sim.play()
+    for _ in range(200):
+        app.update()
+        view = SimulationManager.get_physics_sim_view()
+        if view is not None:
+            break
 
 
 def npy(x):
@@ -599,7 +610,7 @@ if args.tray_grip == "firm" and not args.grasp:
     grasp_cmd = grasp_cmd.copy(); grasp_cmd[2:] = np.maximum(grasp_cmd[2:], 0.12)
 print("THUMB", args.tray, "swing", swing_cmd.tolist(), "lock", grasp_cmd.tolist(),
       "fk_margin_mm", None if THUMB is None else round(THUMB["margin_m"] * 1000, 1), flush=True)
-for e in ENV:
+def _init_env_views(e, view):
     art = view.create_articulation_view(e["art_root"])
     assert art is not None and art.count == 1, e["art_root"]
     e["art"] = art
@@ -614,7 +625,7 @@ for e in ENV:
         _hb = {"left": [], "right": []}
         for q_ in stage.Traverse():
             ps_ = str(q_.GetPath())
-            if ps_.startswith(e["root"] + "/G1") and q_.GetName() in HAND_LINKS and q_.HasAPI(UsdPhysics.RigidBodyAPI):
+            if ps_.startswith(e.get("robot_prim", e["root"] + "/G1")) and q_.GetName() in HAND_LINKS and q_.HasAPI(UsdPhysics.RigidBodyAPI):
                 _hb["left" if q_.GetName().startswith("left") else "right"].append(ps_)
         _flt = _hb["left"] + _hb["right"]
         if _flt:
@@ -659,7 +670,11 @@ for e in ENV:
     e["arrived"] = None
     e["push"] = None
 
-HAS_FORCE = hasattr(ENV[0]["art"], "apply_forces_and_torques_at_position")
+
+if not HOSTED:
+    for e in ENV:
+        _init_env_views(e, view)
+HAS_FORCE = False if HOSTED else hasattr(ENV[0]["art"], "apply_forces_and_torques_at_position")
 
 
 def pose(v):
@@ -848,7 +863,8 @@ def control(e, t):
         if not ok_s and not e.get("scene_invalid"):
             e["scene_invalid"] = {"t": round(t, 2), "reasons": why_s}
             print("SCENE_INVALID", e["k"], e["scene_invalid"], flush=True)
-        if t >= T_SETTLE and ((EXE is None and (not e.get("ext") or e.get("ext_pick"))) or e.get("scene_invalid")
+        if t >= T_SETTLE and ((EXE is None and (not e.get("ext") or e.get("ext_pick")))
+                             or (e.get("scene_invalid") and (not e.get("ext") or e.get("ext_pick")))
                              or (EXE is not None and EXE.allow("pick"))):
             if e.get("scene_invalid"):
                 e["phase"], e["t_ph"] = "scene_invalid", t
@@ -984,7 +1000,7 @@ def control(e, t):
             off = press; lift = LIFT * min(1.0, tp / T_LIFT)
             if tp >= T_LIFT:
                 e["phase"], e["t_ph"] = "remove", t
-                for _pr in (e["stand"], stage.GetPrimAtPath(e["root"] + "/StandPillar")):
+                for _pr in (() if e["stand"] is None else (e["stand"], stage.GetPrimAtPath(e["root"] + "/StandPillar"))):
                     UsdPhysics.CollisionAPI(_pr).CreateCollisionEnabledAttr(False)
                     UsdGeom.Imageable(_pr).MakeInvisible()
         elif ph == "grasp_refused":
@@ -1682,7 +1698,7 @@ def perceive_now(tag, with_cups):
     return True
 
 
-sub = omni.physx.get_physx_interface().subscribe_physics_step_events(on_step)
+sub = None if HOSTED else omni.physx.get_physx_interface().subscribe_physics_step_events(on_step)   # hosted: host.on_physics drives on_step
 
 # ---------------- live executor (e2e protocol) ----------------
 def _ffmpeg():
@@ -1726,7 +1742,8 @@ def exe_dest_contact(e):
     for h in hdrs:
         ps_ = [str(PhysicsSchemaTools.intToSdfPath(x_)) for x_ in (h.actor0, h.actor1, h.collider0, h.collider1)]
         hit_t = any(q_.startswith(tray) for q_ in ps_)
-        hit_d = any(q_.startswith(e["root"]) and ("/DestStand" in q_ or "/DestPillar" in q_) for q_ in ps_)
+        hit_d = any(q_.startswith(e["root"]) and ("/DestStand" in q_ or "/DestPillar" in q_) for q_ in ps_) or \
+            any(q_.startswith(c_) for q_ in ps_ for c_ in (e["dest"].get("contact_prims") or ()))
         if hit_t and hit_d:
             for i_ in range(h.contact_data_offset, h.contact_data_offset + h.num_contact_data):
                 imp += np.asarray(data[i_].impulse, float); n += 1
