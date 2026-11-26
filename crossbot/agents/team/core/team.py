@@ -19,6 +19,7 @@ from .handover import HandoverTools
 from .spec import AgentSpec
 from .state import TeamState
 
+import os
 NAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 OFFER = "offer_handover"
 
@@ -28,7 +29,26 @@ class PlannerAgent(Agent):
     its preconditions (accept), then closed-loop goal planning: ONE step per call from the goal, skills, world rules,
     body, shared memory and the results so far; route the step to the agent that handles it; finish when the success
     atoms hold in memory. Duty mode (no task): duty(); default none. Override prompt()/decide_claim()/duty() per robot."""
-    max_exec, max_calls, max_fails = 16, 22, 3
+    # No planner budget (Dhruv 2026-11-26 00:39, experiment): no step or call limit; CROSSBOT_PLANNER_BUDGET=1 restores 16/22.
+    # max_fails (consecutive failed executor steps) stays as a safety stop, not a budget.
+    max_exec, max_calls = (16, 22) if os.environ.get("CROSSBOT_PLANNER_BUDGET") == "1" else (None, None)
+    max_fails = 3
+
+    def planner_meta(self, where: str, task_id=None) -> dict:
+        """After every planner call: report a free-text fallback in the run's fallbacks list and log CONTEXT_FULL when the
+        reply stopped because the context is full (there is no other token limit)."""
+        m = dict(getattr(self.ctx.planner, "last_meta", None) or {})
+        fb = m.get("fallback")
+        if fb:
+            self.ctx.fallback(fb["id"], f"{fb['where']} <- {where}", fb["why"], task=task_id)
+        if (m.get("repetition") or {}).get("flag"):
+            self.ctx.journal("planner_repetition", task=task_id, where=where, seed=m.get("seed"), **{k: m["repetition"].get(k) for k in ("max_repeats", "repeated_share", "top")})
+        self.ctx.journal("planner_call", task=task_id, where=where, **{k: m.get(k) for k in ("seed", "finish_reason", "prompt_tokens", "completion_tokens",
+                                                                                         "reasoning_tokens", "latency_s")})
+        if m.get("finish_reason") == "length":
+            self.ctx.journal("CONTEXT_FULL", task=task_id, where=where, prompt_tokens=m.get("prompt_tokens"),
+                             completion_tokens=m.get("completion_tokens"), latency_s=m.get("latency_s"))
+        return m
 
     def __init__(self, spec, ctx, decide_claims: bool = True):
         super().__init__(spec, ctx)
@@ -70,7 +90,20 @@ class PlannerAgent(Agent):
                  f"{self.ho.kinds_text(exclude=[t['kind']])}\n"
                  f"Offer a handover only when work outside your own goal must follow for someone (other robots will claim it); "
                  f"do it after your own goal holds, then return an empty plan.")
-        return base + extra
+        return base + "\n\n" + self.candidates_text(state) + extra
+
+    def candidates_text(self, state) -> str:
+        """Code-grounded candidate next steps with predicted effects from the declared rules (core.predict). Team prompts that
+        override prompt() include this too, so every robot's planner chooses among grounded, predicted options."""
+        from . import predict
+        from ....tasks import handover as H
+        t, k = state["task"], self.kind(state)
+        goal = [H.subst(a, t["env"]) for a in (getattr(k, "success", None) or [])]
+        try:
+            return predict.text(self.ctx.robot, self.ctx.caps, self.ctx.catalog, self.ctx.mem(), getattr(self.ctx.pack, "rules", []), goal)
+        except Exception as ex:                       # never silently: the planner sees it and the run lists it
+            self.ctx.fallback("PREDICT-ERROR", "PlannerAgent.candidates_text", f"{type(ex).__name__}: {str(ex)[:200]}", task=t.get("task_id"))
+            return f"CANDIDATE NEXT STEPS: not available ({type(ex).__name__}); plan from the skills, rules and memory above."
 
     def decide_claim(self, state) -> (bool, str):
         if not self.decide_claims or self.ctx.planner is None:
@@ -83,6 +116,7 @@ class PlannerAgent(Agent):
              f"Your current tasks: {[x['task_id'] for x in others] or 'none'}.\n"
              f'Should YOU claim it now? Answer ONLY JSON: {{"claim": true|false, "why": "<one sentence>"}}')
         out, txt, dt = self.ctx.planner.ask_json(p, key="claim")
+        self.planner_meta("claim", t["task_id"])
         self.ctx.journal("claim_decision", task=t["task_id"], claim=None if out is None else out.get("claim"), reason=(out or {}).get("why"),
                          latency_s=round(dt, 1), raw=None if out else txt[-300:])
         if out is None:
@@ -146,6 +180,7 @@ class PlannerAgent(Agent):
              f"SHARED MEMORY (current facts, newest first, with age):\n{frows}\n\nOPEN HANDOVER TASKS:\n{trows}\n\n"
              f'Answer ONLY JSON: {{"skill": "<one of your skills or null>", "params": {{...}}, "why": "<one sentence citing the memory that makes it worth doing now>"}}')
         out, txt, dt = self.ctx.planner.ask_json(p, key="skill")
+        self.planner_meta("duty")
         step = None
         if out and out.get("skill"):
             step = {"skill": out.get("skill"), "params": dict(out.get("params") or {}), "why": str(out.get("why"))[:300]}
@@ -232,6 +267,7 @@ class PlannerAgent(Agent):
              f"you cannot do with your own body? If more work is needed, offer it as handover task(s) with entity ids from memory.\n"
              f'Answer ONLY JSON: {{"why": "<reasoning>", "offers": [{{"kind": "<kind>", "params": {{"<param>": "<entity id>"}}}}]}}')
         out, txt, dt = self.ctx.planner.ask_json(p, key="offers")
+        self.planner_meta("follow_ons", t["task_id"])
         self.ctx.journal("follow_on_decision", task=t["task_id"], reason=(out or {}).get("why"), offers=(out or {}).get("offers"),
                          latency_s=round(dt, 1), raw=None if out else txt[-300:])
         recs = []
@@ -286,7 +322,8 @@ class PlannerAgent(Agent):
     def plan_step(self, state):
         hist = state.get("history") or []
         calls = int(state.get("planner_calls") or 0)
-        if sum(1 for h in hist if h.get("executed")) >= self.max_exec or calls >= self.max_calls:
+        if (self.max_exec is not None and sum(1 for h in hist if h.get("executed")) >= self.max_exec) or \
+                (self.max_calls is not None and calls >= self.max_calls):
             return self.fail(state, f"limit reached ({len(hist)} steps, {calls} planner calls) without the goal")
         if int(state.get("fails_in_row") or 0) >= self.max_fails:
             last = hist[-1] if hist else {}
@@ -303,9 +340,17 @@ class PlannerAgent(Agent):
         except Exception as e:
             return self.fail(state, f"planner unreachable: {type(e).__name__}: {str(e)[:200]}")
         calls += 1
+        meta = self.planner_meta("plan_step", state["task"]["task_id"])
         pdir = self.ctx.state_dir / self.ctx.robot / "planner_calls"
         pdir.mkdir(parents=True, exist_ok=True)
-        (pdir / f"{state['task']['task_id']}_{calls:02d}.txt").write_text(prompt + "\n\n===== REPLY =====\n" + txt, encoding="utf-8")
+        head = {k: meta.get(k) for k in ("seed", "finish_reason", "prompt_tokens", "completion_tokens", "reasoning_tokens", "latency_s",
+                                         "first_token_s", "structured", "thinking", "sampling", "max_tokens", "timeout_s", "reasoning_chars",
+                                         "content_chars", "repetition", "fallback")}
+        (pdir / f"{state['task']['task_id']}_{calls:02d}.txt").write_text(prompt + "\n\n===== META =====\n" + json.dumps(head, default=str)
+                                                                         + "\n\n===== REPLY =====\n" + txt, encoding="utf-8")
+        if meta.get("finish_reason") == "length":
+            return Command(goto=self.spec.name, update={"planner_calls": calls, "feedback": "Your previous answer did not fit in the context. Answer more briefly.",
+                                                        "route": [self.visit("CONTEXT_FULL", latency_s=round(dt, 1))]})
         if out is None:
             return Command(goto=self.spec.name, update={"planner_calls": calls, "feedback": "Your last answer had no parsable JSON with a 'plan' key. Answer with ONLY the JSON.",
                                                         "route": [self.visit("unparsable reply", latency_s=round(dt, 1))]})

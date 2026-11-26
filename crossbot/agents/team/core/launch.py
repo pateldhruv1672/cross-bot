@@ -61,6 +61,18 @@ def preintake_observe(srv, canvas, pack, routes):
     stays empty and the request's refs stay missing. Listed in the report as PREINTAKE (launcher-issued sensing)."""
     from .world import BodyAdapter
     out = []
+    types = getattr(srv, "pack_types", {}) or {}
+    for robot, ex in routes.items():           # executor-addressable ids: registered as entities ONLY (type from the pack
+        rd = srv.ready(ex) or {}               # vocabulary, executor id as alias), no pose, no facts; labelled interface
+        declared = []
+        for pid, ex_id in (rd.get("entity_aliases") or {}).items():
+            if pid in types and pid not in canvas.g.entities:
+                canvas.g.add_entity(pid, types[pid], pid.replace("_", " "), [ex_id],
+                                    {"registered_from": {"source": "executor_interface", "observer": robot, "executor": ex,
+                                                         "note": "addressable by the executor (ready.json entity_aliases); no pose or state known"}}, time.time())
+                declared.append(pid)
+        if declared:
+            out.append({"robot": robot, "executor": ex, "declared_entities": declared, "pose": None, "facts": 0, "t": time.time()})
     for robot, ex in routes.items():
         rd = srv.ready(ex) or {}
         sk = rd.get("skills") or {}
@@ -112,6 +124,10 @@ def summarize(out: Path, robots: List[str], tasks, timeline) -> Dict[str, Any]:
                   "route": [{k: x.get(k) for k in ("t", "agent", "note")} for x in j if x["kind"] == "route"],
                   "fallbacks": [{k: x.get(k) for k in ("id", "where", "why", "task", "skill", "t")} for x in j if x["kind"] == "fallback"],
                   "loop_guards": [{k: x.get(k) for k in ("task", "repeats", "reason")} for x in j if x["kind"] == "loop_guard"],
+                  "planner_calls_log": [{k: x.get(k) for k in ("where", "task", "seed", "finish_reason", "prompt_tokens", "completion_tokens",
+                                                               "reasoning_tokens", "latency_s")} for x in j if x["kind"] == "planner_call"],
+                  "context_full": [{k: x.get(k) for k in ("where", "task", "prompt_tokens", "completion_tokens", "latency_s")} for x in j if x["kind"] == "CONTEXT_FULL"],
+                  "planner_repetition": [{k: x.get(k) for k in ("where", "task", "seed", "max_repeats", "repeated_share", "top")} for x in j if x["kind"] == "planner_repetition"],
                   "duty_decisions": [{k: x.get(k) for k in ("skill", "params", "reason", "rejected")} for x in j if x["kind"] == "duty_decision"],
                   "follow_on_decisions": [{k: x.get(k) for k in ("task", "reason", "offers")} for x in j if x["kind"] == "follow_on_decision"],
                   "follow_ons_not_offered": [x.get("kind_not_offered") for x in j if x["kind"] == "follow_on_not_offered"],
@@ -131,7 +147,7 @@ def summarize(out: Path, robots: List[str], tasks, timeline) -> Dict[str, Any]:
             "per_robot": per}
 
 
-def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, timeout_s=1500, done_event=None,
+def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, timeout_s="default", done_event=None,
         backend="symbolic", live_dir=None, live_routes=None, planner="qwen", approvals="auto", keep_ns=False, events=None, mode="team",
         quiet_s=25.0, ns=None, scenario=None, done_offer=None, ready_wait_s=600.0, layout_priors="pack", preintake=True, done_task=None):
     from ....core.envpack import load_envpack
@@ -143,6 +159,10 @@ def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, ti
     from ....skills.registry import load_registry
     from ....tasks import handover as H
     from ....runtime.logclient import HandoverLog
+    if timeout_s == "default":                # live team runs: no run timeout (Dhruv stops them); symbolic keeps 1500 s
+        timeout_s = None if backend == "live" else 1500
+    if timeout_s is not None and timeout_s <= 0:
+        timeout_s = None
     out = Path(out_dir); (out / "logs").mkdir(parents=True, exist_ok=True)
     pack, cat = load_envpack(pack_name), load_catalog()
     world = SymbolicWorld(pack, load_resumes(), cat, load_registry(pack.registry))
@@ -201,7 +221,7 @@ def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, ti
             if preintake:
                 preintake_log = preintake_observe(srv, cv, pack, dict(live_routes or {}))
                 timeline += [{"kind": "preintake", **x} for x in preintake_log]
-        procs = {r: spawn(r, pack_name, ns, srv.address, key, out, teams.get(r, EXAMPLE), timeout_s + 120, planner, approvals, mode, backend)
+        procs = {r: spawn(r, pack_name, ns, srv.address, key, out, teams.get(r, EXAMPLE), (timeout_s + 120) if timeout_s else 10 ** 9, planner, approvals, mode, backend)
                  for r in robots}
         online = set()
         while time.time() - t0 < 120 and len(online) < len(robots):
@@ -222,7 +242,7 @@ def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, ti
         pending = list(events or [])           # [{"at_s": 30, "set_fact": [s, p, o]}]: PRIVILEGED scenario events (a guest arrives)
         done, quiet_since, offer_since = None, None, None
         OPEN = ("offered", "claimed", "accepted", "in_progress")
-        while time.time() - t0 < timeout_s and done is None:
+        while (timeout_s is None or time.time() - t0 < timeout_s) and done is None:
             if done_event is None and root and not done_task:     # team mode default: the request's task tree has settled (no pack event needed)
                 ts = log.tasks()
                 rt = next((x for x in ts if x["task_id"] == root), None)
@@ -330,7 +350,7 @@ def main(argv=None):
     ap.add_argument("--env-pack", default="coffee_lab"); ap.add_argument("--request", default="serve_coffee")
     ap.add_argument("--params", default="{}"); ap.add_argument("--out", required=True)
     ap.add_argument("--teams", nargs="*", default=[], help="robot=module:factory")
-    ap.add_argument("--robots", nargs="*"); ap.add_argument("--timeout", type=float, default=1500)
+    ap.add_argument("--robots", nargs="*"); ap.add_argument("--timeout", type=float, default=None, help="run timeout s; default none for live, 1500 for symbolic; <=0 = none")
     ap.add_argument("--done-event", default=None, help="stop on this published event (baseline: delivered); team default: task tree settled")
     ap.add_argument("--mode", default="team", choices=["team", "baseline"]); ap.add_argument("--backend", default="symbolic", choices=["symbolic", "live"])
     ap.add_argument("--live-dir"); ap.add_argument("--live-route", nargs="*", default=[], help="robot=executor")
@@ -344,10 +364,12 @@ def main(argv=None):
     ap.add_argument("--no-preintake", action="store_true", help="live runs: skip the launcher's one pre-intake look per executor")
     ap.add_argument("--layout-priors", default="pack", choices=["pack", "none"], help="none for scenes that are not the pack layout (e.g. station scene 788)")
     a = ap.parse_args(argv)
-    rep = run(a.env_pack, None if a.request in ("", "none") else a.request, json.loads(a.params), a.out, robots=a.robots,
-              teams=dict(x.split("=", 1) for x in a.teams), timeout_s=a.timeout, done_event=a.done_event, backend=a.backend,
+    def _json_arg(v):                         # "@path" reads the JSON from a file (Windows PowerShell 5.1 strips quotes)
+        return json.loads(open(v[1:], encoding="utf-8-sig").read() if isinstance(v, str) and v.startswith("@") else v)
+    rep = run(a.env_pack, None if a.request in ("", "none") else a.request, _json_arg(a.params), a.out, robots=a.robots,
+              teams=dict(x.split("=", 1) for x in a.teams), timeout_s="default" if a.timeout is None else a.timeout, done_event=a.done_event, backend=a.backend,
               live_dir=a.live_dir, live_routes=dict(x.split("=", 1) for x in a.live_route), planner=a.planner, approvals=a.approvals,
-              keep_ns=a.keep_ns, events=json.loads(a.events), mode=a.mode, ns=a.ns, scenario=json.loads(a.scenario),
+              keep_ns=a.keep_ns, events=_json_arg(a.events), mode=a.mode, ns=a.ns, scenario=_json_arg(a.scenario),
               done_offer=a.done_offer, ready_wait_s=a.ready_wait, layout_priors=a.layout_priors, preintake=not a.no_preintake, done_task=a.done_task)
     print(Path(a.out, "summary.json").read_text())
 

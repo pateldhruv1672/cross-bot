@@ -7,9 +7,9 @@ param(
   [string]$DoneOffer = "deliver_tray",
   [ValidateSet("none","pack")][string]$LayoutPriors = "none",   # scene 788 is not the coffee_lab layout: no pack priors
   [string]$Params = "{}",
-  [int]$Timeout = 2400,
+  [int]$Timeout = 0,      # 0 = no run timeout (no budget; stop the run by hand). The executor no-result watchdog stays.
   [string]$PrimsWorktree = "C:\Users\Dhruv\robotics\wt\xarm-prims",
-  [string]$MinPrims = "832ce3d",   # station primitives with the shared-db rule (test:agent_teams:* only), F8 split, cmd.arm, aliases
+  [string]$MinPrims = "f7b4b1b",   # station primitives: measured tray/cup support (0cdb5c8, ac8e0af), scalar size facts   # station primitives with the shared-db rule (test:agent_teams:* only), F8 split, cmd.arm, aliases
   [string]$Venv = "C:\Users\Dhruv\robotics\venvs\agent-teams"
 )
 # xArm team -> core live bridge (strict) -> xArm station primitives executor, one visible Isaac process on this laptop.
@@ -32,7 +32,8 @@ $Ns = "test:agent_teams:${unix}:${hex}"
 if (-not $Name) { $Name = "xteam_{0}_{1}_{2}" -f $Mode, $Scene, (Get-Date -Format MMdd_HHmmss) }
 $Out = "C:\Users\Dhruv\robotics\sim-eval\xarm-prims\$Name"
 New-Item -ItemType Directory -Force "$Out\live\station", "$Out\team" | Out-Null
-$hdr = [ordered]@{ name = $Name; scene = $Scene; mode = $Mode; namespace = $Ns; neo4j_env = $NeoEnv; started = (Get-Date -Format o)
+$Overlay = Join-Path $Repo ".overlay.json"      # written by the overlay sync: which team-branch commit each overlaid directory came from
+$hdr = [ordered]@{ overlay = $(if (Test-Path $Overlay) { Get-Content -Raw $Overlay | ConvertFrom-Json } else { $null }); name = $Name; scene = $Scene; mode = $Mode; namespace = $Ns; neo4j_env = $NeoEnv; started = (Get-Date -Format o)
   team_worktree = $Repo; team_head = (git -C $Repo rev-parse HEAD); team_overlay = (git -C $Repo status --porcelain | Out-String).Trim()
   prims_worktree = $PrimsWorktree; prims_head = (git -C $PrimsWorktree rev-parse HEAD); prims_dirty = (git -C $PrimsWorktree status --porcelain | Measure-Object).Count }
 $hdr | ConvertTo-Json | Out-File -Encoding utf8 "$Out\run_header.json"
@@ -42,11 +43,14 @@ $env:CROSSBOT_MEMORY_ENV = $NeoEnv; $env:CROSSBOT_MEMORY_NS = $Ns; $env:CROSSBOT
 Start-Process powershell -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "$PrimsWorktree\tools\datagen\run_primitives_laptop.ps1", "-Scene", "$Scene", "-Name", "$Name" `
   -WorkingDirectory $PrimsWorktree -RedirectStandardOutput "$Out\station_console.log" -RedirectStandardError "$Out\station_console.err"
 
-# 2) team processes + strict live bridge (waits for station ready.json)
+# 2) team processes + strict live bridge (waits for station ready.json). JSON args go through files: PowerShell 5.1 strips
+#    embedded double quotes from native-command arguments.
+[IO.File]::WriteAllText("$Out\scenario.json", $Scenario, [Text.UTF8Encoding]::new($false))
+[IO.File]::WriteAllText("$Out\params.json", $Params, [Text.UTF8Encoding]::new($false))
 $env:CROSSBOT_QWEN_URL = "http://127.0.0.1:8002/v1"; $env:CROSSBOT_NEO4J_ENV = $NeoEnv; $env:PYTHONUNBUFFERED = "1"; $env:PYTHONPATH = $Repo
 & "$Venv\Scripts\python.exe" -m crossbot.agents.team.core.launch --backend live --live-dir "$Out\live" --live-route xarm7_bimanual=station `
   --ns $Ns --robots xarm7_bimanual --teams xarm7_bimanual=crossbot.agents.team.xarm:build_team --request $Request --mode $Mode `
-  --scenario $Scenario --done-offer $DoneOffer --layout-priors $LayoutPriors --params $Params --timeout $Timeout --out "$Out\team" *> "$Out\team_launcher.log"
+  --scenario "@$Out\scenario.json" --done-offer $DoneOffer --layout-priors $LayoutPriors --params "@$Out\params.json" --timeout $Timeout --out "$Out\team" *> "$Out\team_launcher.log"
 "TEAM_EXIT $LASTEXITCODE $(Get-Date -Format o)" | Out-File -Append "$Out\exit.txt"
 
 # 3) stop the station (1x videos are encoded on STOP) and wait for it to exit
