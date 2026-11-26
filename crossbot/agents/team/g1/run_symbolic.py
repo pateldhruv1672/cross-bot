@@ -144,7 +144,20 @@ def run(scenario: str, out_dir: str, timeout_s: float = 900, pack_name: str = "c
         journal = [json.loads(x) for x in jr.read_text().splitlines()] if jr.exists() else []
         calls = sorted((out / "local" / "g1" / "planner_calls").glob("*.txt")) if (out / "local" / "g1" / "planner_calls").exists() else []
         calls_n = len(calls) + sum(1 for x in journal if x.get("kind") == "claim_decision")
-        report = {"scenario": scenario, "namespace": ns, "wall_s": round(time.time() - t0, 1), "deliver_task": root, "delivered_event": done,
+        used = {}
+        for x in journal:
+            if x.get("kind") == "fallback":
+                k_ = (x.get("id"), x.get("where"))
+                used.setdefault(k_, {"id": x.get("id"), "where": x.get("where"), "why": x.get("why"), "count": 0})["count"] += 1
+        fallbacks = {"g1_team": list(used.values()),
+                     "loop_guard_events": sum(1 for x in journal if x.get("kind") == "loop_guard"),
+                     "unregistered_references": [x.get("items") for x in journal if x.get("kind") == "unregistered_reference"][-3:],
+                     "labels_not_g1": [
+                         {"what": "symbolic world backend", "why": "privileged ground truth, execution_mode privileged_evaluation (labelled)"},
+                         {"what": "world fixture", "why": "cup with coffee placed on the tray before start (stands in for the xArm's serve_coffee)"},
+                         {"what": "xArm and Go2 counterparts", "why": "crossbot.runtime.robot recipe baseline (--agents pinned); Go2 survey is the pack duty (F2, go2Team) until their teams merge"},
+                         {"what": "route map", "why": "A* on the env pack's authored occupancy grid (labelled evaluation input; live SLAM map in deployment)"}]}
+        report = {"scenario": scenario, "fallbacks": fallbacks, "namespace": ns, "wall_s": round(time.time() - t0, 1), "deliver_task": root, "delivered_event": done,
                   "true_table": true_table, "privileged_ground_truth": truth, "success": bool(done) and all(truth.values()),
                   "driver_marks": marks, "planner_calls": calls_n,
                   "agents_visited": sorted({x.get("agent") for x in journal if x.get("kind") == "route" and x.get("agent")}),
@@ -181,7 +194,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))      # run the cleanup (children, namespace) on SIGTERM too
     rep = run(a.scenario, a.out, a.timeout)
-    print(json.dumps({k: rep[k] for k in ("scenario", "wall_s", "success", "true_table", "privileged_ground_truth", "planner_calls")}, indent=1, default=str))
+    print(json.dumps({k: rep[k] for k in ("scenario", "wall_s", "success", "true_table", "privileged_ground_truth", "planner_calls", "fallbacks")}, indent=1, default=str))
 
 
 if __name__ == "__main__":

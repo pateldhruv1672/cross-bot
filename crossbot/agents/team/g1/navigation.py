@@ -3,7 +3,10 @@ then an arrival check. It runs the walk skills of the G1 skill layer (navigate_t
 Planner's decision, and every move has passed Safety first.
 
   route   destination = the map's approach pose of the target (else its position in memory); start = the robot's last
-          at_position; doors within route_door_margin_m of the straight segment are on the route.
+          at_position; A* on the occupancy map (crossbot.robots.g1.carry_route) gives lab-frame [x, y] waypoints; doors near
+          the route are listed. The route is ALWAYS passed to the skill layer as params.route (F10: the executor never plans
+          its own route in team mode). Map: the env pack's authored occupancy grid (labelled evaluation input; a live
+          SLAM/Nav2 map in deployment). No route -> the step still goes, and fallback F10 is journalled, never silent.
   move    a door memory says is closed is opened first (navigate to it, open_door), then the walk skill itself.
   arrive  near(self, target) reported by the body, and (when the map has an approach pose) the reported position within
           arrival_tolerance_m of it. Only the body's report counts; Memory audit checks shared memory afterwards."""
@@ -29,10 +32,73 @@ def seg_dist(p, a, b) -> float:
     return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
 
 
+def snap_free(m, p, max_m: float = 0.8):
+    """Nearest free cell of the inflated grid to p (robots stand next to furniture, inside its inflation), within max_m."""
+    from crossbot.robots.g1 import carry_route as CR
+    c0 = CR._cell(m, p)
+    free = m["free"]
+    r = int(math.ceil(max_m / m["res"]))
+    best = None
+    for dy in range(-r, r + 1):
+        for dx in range(-r, r + 1):
+            c = (c0[0] + dy, c0[1] + dx)
+            if 0 <= c[0] < free.shape[0] and 0 <= c[1] < free.shape[1] and free[c]:
+                d = dy * dy + dx * dx
+                if best is None or d < best[0]:
+                    best = (d, c)
+    if best is None:
+        return None
+    return tuple(float(v) for v in CR._pt(m, best[1]))
+
+
+def reachable_near(m, start_xy, goal_xy, max_m: float = 2.0):
+    """Free cell connected to start (flood fill on the inflated grid) closest to goal, within max_m of it."""
+    from collections import deque
+    from crossbot.robots.g1 import carry_route as CR
+    free = m["free"]
+    s, g = CR._cell(m, start_xy), CR._cell(m, goal_xy)
+    if not (0 <= s[0] < free.shape[0] and 0 <= s[1] < free.shape[1]) or not free[s]:
+        return None
+    lim = (max_m / m["res"]) ** 2
+    seen, q, best = {s}, deque([s]), None
+    while q:
+        c = q.popleft()
+        d = (c[0] - g[0]) ** 2 + (c[1] - g[1]) ** 2
+        if d <= lim and (best is None or d < best[0]):
+            best = (d, c)
+        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            n = (c[0] + dy, c[1] + dx)
+            if n not in seen and 0 <= n[0] < free.shape[0] and 0 <= n[1] < free.shape[1] and free[n]:
+                seen.add(n); q.append(n)
+    return None if best is None else tuple(float(v) for v in CR._pt(m, best[1]))
+
+
 class G1Navigation(ExecutorAgent):
     def __init__(self, spec, ctx, limits):
         super().__init__(spec, ctx)
         self.limits, self.pri = limits, M.priors(ctx.pack)
+        self._map = None
+
+    def plan_route(self, start, dest):
+        """A* waypoints [[x, y], ...] in the lab frame from start to dest; (None, reason) if no route."""
+        from crossbot.robots.g1 import carry_route as CR
+        if not start or not dest:
+            return None, f"no start ({start}) or destination ({dest}) position in memory or map"
+        try:
+            if self._map is None:
+                self._map = CR.load_map()
+            s = snap_free(self._map, start[:2], 1.2)
+            if s is None:
+                return None, f"start {start[:2]} is not near free space"
+            d = reachable_near(self._map, s, dest[:2])       # stations sit inside their inflation: nearest REACHABLE free cell
+            if d is None:
+                return None, f"no free cell reachable from {s} near {dest[:2]}"
+            pts = CR.plan(s, d, self._map)
+            wps = [[round(float(x), 3), round(float(y), 3)] for x, y in pts]
+            wps[-1] = [round(float(dest[0]), 3), round(float(dest[1]), 3)]
+            return wps, None
+        except Exception as e:
+            return None, f"{type(e).__name__}: {e}"
 
     def graph(self, g):
         g.add_node("route", self.route)
@@ -52,6 +118,15 @@ class G1Navigation(ExecutorAgent):
         start = M.position(g, self.pri, self.ctx.robot)
         ap = M.approach(self.pri, target)
         dest = ap or M.position(g, self.pri, target)
+        e = self.ctx.canvas.g.entities.get(target)
+        reg = self.ctx.canvas.g.regions.get(target)
+        if dest is None and reg is not None and getattr(reg, "polygon", None):   # a region: its map polygon's centroid
+            pts = [(float(v["x"]), float(v["y"])) if isinstance(v, dict) else (float(v[0]), float(v[1])) for v in reg.polygon]
+            dest = [sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)]
+        if dest is None and getattr(e, "type", "") == "person":     # a person without a measured position: their table, from fresh memory
+            f = M.latest(g, target, "sitting_at")
+            if f is not None and isinstance(f.obj, str):
+                dest = M.approach(self.pri, f.obj) or M.position(g, self.pri, f.obj)
         doors: List[Dict[str, Any]] = []
         if start and dest and skill != "open_door":
             for eid, e in self.ctx.canvas.g.entities.items():
@@ -60,10 +135,15 @@ class G1Navigation(ExecutorAgent):
                 p = M.position(g, self.pri, eid)
                 if p and seg_dist(p, start, dest) <= self.limits.route_door_margin_m:
                     doors.append({"door": eid, "state": M.value(g, eid, "door_state"), "dist_to_route_m": round(seg_dist(p, start, dest), 2)})
+        wps, why = (self.plan_route(start, dest) if skill != "open_door" else (None, "open_door: no route"))
         nav = {"t": time.time(), "skill": skill, "target": target, "start": start, "dest_point": dest,
-               "dest_kind": "approach" if ap else "position", "length_m": round(M.dist2(start, dest), 2) if start and dest else None,
+               "dest_kind": "approach" if ap else "position", "straight_m": round(M.dist2(start, dest), 2) if start and dest else None,
+               "route": wps, "route_error": why, "route_m": round(sum(math.dist(a, b) for a, b in zip(wps, wps[1:])), 2) if wps else None,
+               "map": "env pack occupancy grid (authored; labelled evaluation input)",
                "doors_on_route": doors, "speed_limit_mps": min(self.limits.max_base_speed_mps, float(self.ctx.resume.locomotion.nav_speed_mps))}
-        return {"work": {"nav": nav, "visits": [self.visit(f"route {skill} -> {target}: {nav['length_m']} m, doors {[d['door'] for d in doors]}")]}}
+        note = (f"route {skill} -> {target}: {len(wps)} waypoints, {nav['route_m']} m (straight {nav['straight_m']} m), doors {[d['door'] for d in doors]}"
+                if wps else f"route {skill} -> {target}: NO route ({why})")
+        return {"work": {"nav": nav, "visits": [self.visit(note)]}}
 
     def move(self, io):
         w, state = dict(io["work"]), io["inp"]
@@ -78,7 +158,12 @@ class G1Navigation(ExecutorAgent):
                 pre.append({"skill": sk, "params": pr, "ok": r["success"], "why": r.get("failure_reason")})
                 w["visits"].append(self.visit(f"door {d['door']}: {sk} {'ok' if r['success'] else 'failed: ' + str(r.get('failure_reason'))}"))
         st = state["step"]
-        w["rec"] = {**S.execute(self.ctx, state, st["skill"], dict(st.get("params") or {}), self.name), "door_steps": pre}
+        extra = {"route": nav["route"]} if nav.get("route") and st["skill"] in ("navigate_to", "carry") else {}
+        if not extra and st["skill"] in ("navigate_to", "carry"):
+            self.ctx.journal("fallback", id="F10", where=f"g1_navigation {st['skill']} {st.get('params')}",
+                             why="no route passed (" + str(nav.get("route_error")) + "); the skill layer decides the path")
+        w["rec"] = {**S.execute(self.ctx, state, st["skill"], dict(st.get("params") or {}), self.name, extra_args=extra), "door_steps": pre,
+                    "route_passed": bool(extra)}
         return {"work": w}
 
     def arrive(self, io):

@@ -1,8 +1,9 @@
 """Safety agent (G1): hard rule checks on every step BEFORE it reaches Navigation or the skill layer. Code only; the
 planner model cannot override a veto (core SafetyNode), it receives the reasons and plans again.
 
-Core base rules (always on): skill on this body + arguments known to memory (G1 widens "known" to ids that current
-location facts refer to), claim still mine, operator STOP file, catalog preconditions that are memory facts.
+Core base rules (always on): skill on this body + arguments are REGISTERED memory entities or regions (F5: an id only
+referenced by a fact is not enough; Memory audit gets it registered from an observation first), claim still mine,
+operator STOP file, catalog preconditions that are memory facts.
 G1 rules:
   S2 phase        while the task is claimed but not accepted (refreshing stale memory) only observation and walking.
   S4 hands        pick only with free hands and an object nobody holds.
@@ -31,10 +32,6 @@ class G1Safety(SafetyNode):
         self.limits, self.pri = limits, M.priors(ctx.pack)
         super().__init__(spec, ctx, rules=[self.s2_phase, self.s4_hands, self.s5_near, self.s6_fresh_target, self.s7_people,
                                            self.s8_tray, self.s9_noop])
-
-    @staticmethod
-    def rule_skill_and_args(step, state, ctx):
-        return TPL.validate_step(step, ctx.catalog, ctx.caps, M.known_ids(ctx))
 
     def s2_phase(self, step, state, ctx) -> Optional[str]:
         if state.get("phase") == "refreshing" and step.get("skill") not in OBSERVATION_SKILLS + ("navigate_to",):
@@ -111,5 +108,7 @@ class G1Safety(SafetyNode):
 
     def s9_noop(self, step, state, ctx) -> Optional[str]:
         if step.get("skill") == "navigate_to" and M.value(ctx.mem(), ctx.robot, "near") == (step.get("params") or {}).get("target"):
-            return f"S9 no-op: memory already has near({ctx.robot}, {step['params']['target']}); moving there again changes nothing"
+            here = sorted(f.subject for f in M.current(ctx.mem()) if f.predicate == "on" and f.obj == step["params"]["target"])
+            return (f"S9 no-op: memory already has near({ctx.robot}, {step['params']['target']}); moving there again changes nothing"
+                    + (f". Objects on it: {here}; to pick one, navigate_to that object itself" if here else ""))
         return None

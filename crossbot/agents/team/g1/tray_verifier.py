@@ -61,7 +61,8 @@ class G1TrayVerifier(VerifierAgent):
                        _c("level", tilt_ok, f"tilt {tilt} deg, limit {self.limits.tray_tilt_max_deg} (IMU + joint-FK hand pose)")]
         elif skill == "carry":
             checks += [_c("held", holder == me, f"held_by({obj}) = {holder} (body report)"),
-                       _c("level_during_walk", tilt_ok, f"max tilt {tilt} deg, limit {self.limits.tray_tilt_max_deg}"),
+                       _c("level_during_walk", tilt_ok, f"max tilt {tilt} deg, limit {self.limits.tray_tilt_max_deg}"
+                          + (f"; simulator truth {tele.get('truth_tray_tilt_deg_max')} deg (scoring only, not used)" if tele.get("truth_tray_tilt_deg_max") is not None else "")),
                        _c("arrived", nav.get("arrived"), str(nav.get("arrival")))]
         elif skill == "place":
             target = p.get("target")

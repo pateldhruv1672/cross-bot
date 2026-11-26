@@ -53,6 +53,18 @@ class G1Planner(PlannerAgent):
                 f"FRESHNESS: this task trusts these facts only within (s): {json.dumps(k.freshness_s or {})}. The safety agent vetoes carrying "
                 f"or placing at a destination chosen by a fact that is no longer fresh; observe it again (or ask another robot) first.")
 
+    # ---------------- loop guard (F4): repeated no-progress is shown to the model and journalled ----------------
+    def plan_step(self, state):
+        hist = state.get("history") or []
+        tail = hist[-3:]
+        if len(tail) == 3 and not any(h.get("ok") for h in tail):
+            note = ("LOOP GUARD: your last 3 steps made no progress: " +
+                    "; ".join(f"{h.get('skill')}{json.dumps(h.get('params'))} -> {str(h.get('why'))[:120]}" for h in tail) +
+                    ". Do not repeat them; choose a different step from the memory and the reasons above.")
+            self.ctx.journal("loop_guard", task=(state.get("task") or {}).get("task_id"), reason=note[:600])
+            state = {**state, "feedback": ((state.get("feedback") or "") + " " + note).strip()}
+        return super().plan_step(state)
+
     # ---------------- claim ----------------
     def decide_claim(self, state):
         rec = self.ctx.log.get(state["task"]["task_id"]) or {}
