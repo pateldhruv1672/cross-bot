@@ -3,6 +3,8 @@ import numpy as np, json, glob, sys, os, subprocess
 from PIL import Image, ImageDraw, ImageFont
 import imageio_ffmpeg
 ep, resdir, out = sys.argv[1], sys.argv[2], sys.argv[3]
+SCENE = sys.argv[4] if len(sys.argv) > 4 else "788"
+WHO = sys.argv[5] if len(sys.argv) > 5 else "DIAGNOSTIC: calls sent by a test driver (no planner)"
 os.makedirs(out, exist_ok=True)
 ff = imageio_ffmpeg.get_ffmpeg_exe()
 frames = sorted(glob.glob(os.path.join(ep, "frames", "*.npz")))
@@ -17,7 +19,7 @@ def label(c):
 def panel(t, speed):
     im = Image.new("RGB", (W, H), (250, 250, 250)); d = ImageDraw.Draw(im)
     d.text((22, 14), "xArm station: generic primitives from shared memory", font=ft, fill=(24, 24, 27))
-    d.text((22, 50), "scene 788 · DIAGNOSTIC: calls sent by a test driver (no planner); arm chosen by reach", font=fs, fill=(82, 82, 91))
+    d.text((22, 50), "scene %s · %s; arm chosen by reach unless the caller names one" % (SCENE, WHO), font=fs, fill=(82, 82, 91))
     d.text((22, 72), "sim t = %6.1f s    %s" % (t, speed), font=fb, fill=(19, 121, 91))
     y = 104
     for c in calls:
@@ -50,6 +52,6 @@ def encode(path, fps_in, speed_text, step):
         g.paste(cap(Image.fromarray(z["right_wrist_rgb"]), "right arm wrist"), (W, H))
         p.stdin.write(np.asarray(g, np.uint8).tobytes())
     p.stdin.close(); p.wait()
-encode(os.path.join(out, "primitives_788_multicam_1x.mp4"), 15, "1x speed (simulation time)", 1)
-encode(os.path.join(out, "primitives_788_multicam_4x_speed.mp4"), 15, "4x speed (sped up)", 4)
+encode(os.path.join(out, "primitives_%s_multicam_1x.mp4" % SCENE), 15, "1x speed (simulation time)", 1)
+encode(os.path.join(out, "primitives_%s_multicam_4x_speed.mp4" % SCENE), 15, "4x speed (sped up)", 4)
 print("done", len(frames), "frames", rows[-1]["t_sim"], "s sim")

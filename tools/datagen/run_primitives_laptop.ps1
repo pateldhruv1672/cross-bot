@@ -19,3 +19,10 @@ if (-not $env:CROSSBOT_MEMORY_NS) { $env:CROSSBOT_MEMORY_NS = "xarm_prims_$Name"
 if (-not $env:CROSSBOT_COSMOS_URL) { $env:CROSSBOT_COSMOS_URL = "http://100.104.2.79:8001" }
 & C:\isaac-sim\python.bat tools/datagen/multitable.py --stage batch --tables 1 --table-plan "$Out\plan.json" --layouts docs/assets/tray_support/flat_v1/mt_check/layouts.json --port $Port --planner-host 100.104.2.79 --physics cpu --then-tray --open-cup --max-ticks $MaxTicks --out $Out *> "$Out\isaac.log"
 "EXIT $LASTEXITCODE $(Get-Date -Format o)" | Out-File "$Out\exit.txt"
+# 1x multi-camera video (simulation time; 4x copy labelled) from the recorded frames, encoded after Isaac has exited
+$ep = Get-ChildItem "$Out\batch_000" -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($ep -and (Test-Path "$Out\live\station\res")) {
+  $who = if (Test-Path "$Out\team") { "goal-only xArm team via the core live bridge" } else { "DIAGNOSTIC: calls sent by a test driver (no planner)" }
+  & C:\isaac-sim\python.bat tools/e2e/make_primitives_video.py $ep.FullName "$Out\live\station\res" "$Out\video" "$Scene" $who *> "$Out\video.log"
+  "VIDEO $LASTEXITCODE $(Get-Date -Format o) $Out\video" | Out-File -Append "$Out\exit.txt"
+} else { "VIDEO skipped: no recorded episode or results" | Out-File -Append "$Out\exit.txt" }
