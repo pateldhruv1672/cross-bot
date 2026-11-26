@@ -90,20 +90,7 @@ class PlannerAgent(Agent):
                  f"{self.ho.kinds_text(exclude=[t['kind']])}\n"
                  f"Offer a handover only when work outside your own goal must follow for someone (other robots will claim it); "
                  f"do it after your own goal holds, then return an empty plan.")
-        return base + "\n\n" + self.candidates_text(state) + extra
-
-    def candidates_text(self, state) -> str:
-        """Code-grounded candidate next steps with predicted effects from the declared rules (core.predict). Team prompts that
-        override prompt() include this too, so every robot's planner chooses among grounded, predicted options."""
-        from . import predict
-        from ....tasks import handover as H
-        t, k = state["task"], self.kind(state)
-        goal = [H.subst(a, t["env"]) for a in (getattr(k, "success", None) or [])]
-        try:
-            return predict.text(self.ctx.robot, self.ctx.caps, self.ctx.catalog, self.ctx.mem(), getattr(self.ctx.pack, "rules", []), goal)
-        except Exception as ex:                       # never silently: the planner sees it and the run lists it
-            self.ctx.fallback("PREDICT-ERROR", "PlannerAgent.candidates_text", f"{type(ex).__name__}: {str(ex)[:200]}", task=t.get("task_id"))
-            return f"CANDIDATE NEXT STEPS: not available ({type(ex).__name__}); plan from the skills, rules and memory above."
+        return base + extra
 
     def decide_claim(self, state) -> (bool, str):
         if not self.decide_claims or self.ctx.planner is None:
@@ -212,7 +199,18 @@ class PlannerAgent(Agent):
         if phase == "intake":
             return self.intake(state)
         if phase in ("accepted", "running"):
-            return self.plan_step(state)
+            outc = self.outcome_check(state)              # step 5: re-observed memory vs the last step's prediction
+            if not outc:
+                return self.plan_step(state)
+            rec = outc[0]
+            note = (" Your last step's predicted effects were " + ("all observed in memory." if rec["match"] else
+                    "NOT all observed (not in memory after the step: " + "; ".join(rec["not_observed"]) + ")."))
+            done_pred = {**(state.get("prediction") or {}), "compared": True}
+            cmd = self.plan_step({**state, "prediction": done_pred, "feedback": ((state.get("feedback") or "") + note).strip()})
+            upd = dict(getattr(cmd, "update", None) or {})
+            upd.setdefault("prediction", done_pred)
+            upd["predictions"] = list(upd.get("predictions") or []) + outc
+            return Command(goto=cmd.goto, update=upd)
         return Command(goto=END, update={"route": [self.visit(f"end ({phase})")]})
 
     def intake(self, state):
@@ -319,6 +317,26 @@ class PlannerAgent(Agent):
         return Command(goto=END, update={"phase": "completed", "outcome": {"status": "completed", "evidence": ev}, "handovers": recs,
                                          "route": [self.visit("goal verified; completed")]})
 
+    def outcome_check(self, state) -> List[Dict[str, Any]]:
+        """Step 5 (re-observe and compare): the last executed step's prediction vs memory after execution + audit. Mismatches are
+        written to memory (team Store, namespace ('robot', <id>, 'prediction_outcomes')) and given to the planner."""
+        pred = state.get("prediction") or {}
+        hist = state.get("history") or []
+        last = hist[-1] if hist else {}
+        if not pred or not last.get("executed") or pred.get("compared"):
+            return []
+        from . import predict
+        cmp_ = predict.compare(pred, self.ctx.mem())
+        rec = {"task": (state.get("task") or {}).get("task_id"), "skill": pred.get("skill"), "params": pred.get("params"), "arm": pred.get("arm"),
+               "executed_ok": last.get("ok"), "predicted": pred.get("predicted_atoms"), **cmp_, "t": time.time()}
+        self.ctx.journal("prediction_outcome", **rec)
+        if not cmp_["match"] and getattr(self.ctx, "store", None) is not None:
+            try:
+                self.ctx.store.put(("robot", self.ctx.robot, "prediction_outcomes"), f"{rec['task']}:{int(rec['t'] * 1000)}", rec)
+            except Exception as ex:
+                self.ctx.journal("prediction_outcome_store_error", error=str(ex)[:200])
+        return [rec]
+
     def plan_step(self, state):
         hist = state.get("history") or []
         calls = int(state.get("planner_calls") or 0)
@@ -372,7 +390,7 @@ class PlannerAgent(Agent):
                  "why": f"REJECTED: no agent in this team runs skill {step.get('skill')!r}; your skills are {self.ctx.caps}"}
             return Command(goto=self.spec.name, update={**upd, "history": [h], "route": [self.visit(h["why"])]})
         step["agent"] = agent
-        return Command(goto=self.team.safety.name, update={**upd, "step": step,
+        return Command(goto=self.team.CHECK, update={**upd, "step": step,
                        "route": [self.visit(f"step {step.get('skill')}{json.dumps(step.get('params'))} -> {agent}", latency_s=round(dt, 1))]})
 
     def offer_step(self, state, step, upd, dt):
@@ -393,6 +411,7 @@ class PlannerAgent(Agent):
 
 
 class RobotTeam:
+    CHECK = "prediction_check"           # core node: checks the planner's CHOSEN step against memory + declared rules
     """Builder. agents: every non-planner agent (exactly one SafetyNode and one MemoryAuditNode; at least one executor or
     worker; any number of monitors (fanout) and verifiers). Agent names must match [A-Za-z0-9_-]+ and be unique."""
 
@@ -401,6 +420,8 @@ class RobotTeam:
         planner.team = self
         names = [planner.name] + [a.name for a in self.agents]
         bad = [n for n in names if not NAME_RE.match(n)]
+        if self.CHECK in names:
+            raise ValueError(f"agent name {self.CHECK!r} is reserved for the core prediction check node")
         if bad or len(set(names)) != len(names):
             raise ValueError(f"agent names must be unique [A-Za-z0-9_-]+: {names}")
         self.safety = self._one(SafetyNode, "safety")
@@ -466,6 +487,33 @@ class RobotTeam:
             return upd
         return node
 
+    def _check_node(self):
+        """Step 3 of observe -> decide -> CHECK -> execute -> compare. Never ranks or picks: pass, or a reason for the planner."""
+        from . import predict
+
+        def node(state: TeamState):
+            step = dict(state.get("step") or {})
+            t0 = time.time()
+            try:
+                r = predict.check_step(self.ctx.robot, self.ctx.caps, step, self.ctx.catalog, self.ctx.mem(), getattr(self.ctx.pack, "rules", []))
+            except Exception as ex:
+                self.ctx.fallback("PREDICT-ERROR", "RobotTeam.prediction_check", f"{type(ex).__name__}: {str(ex)[:200]}", step=step.get("skill"))
+                r = {"ok": True, "reasons": [], "prediction": None, "error": str(ex)[:200]}
+            self.ctx.journal("prediction_check", step=step, ok=r["ok"], reasons=r["reasons"], prediction=r.get("prediction"),
+                             latency_s=round(time.time() - t0, 3))
+            visit = {"agent": self.CHECK, "role": "prediction", "t": time.time(),
+                     "note": ("pass" if r["ok"] else "returned to planner: " + "; ".join(r["reasons"]))[:300]}
+            if r["ok"]:
+                return {"prediction": {**(r.get("prediction") or {}), "compared": False}, "route": [visit]}
+            h = {"skill": step.get("skill"), "params": step.get("params"), "arm": step.get("arm"), "ok": False, "executed": False,
+                 "why": "PREDICTION CHECK: " + "; ".join(r["reasons"])}
+            return {"prediction": {}, "history": [h], "route": [visit],
+                    "feedback": "The prediction check returned your step: " + "; ".join(r["reasons"])}
+        return node
+
+    def _after_check(self, state: TeamState):
+        return self.safety.name if state.get("prediction") else self.planner.name     # {} = returned to the planner
+
     def _after_safety(self, state: TeamState):
         v = state.get("verdict") or {}
         if not v.get("ok"):
@@ -484,7 +532,9 @@ class RobotTeam:
 
     def build(self) -> StateGraph:
         g = StateGraph(TeamState)
-        g.add_node(self.planner.name, self.planner.node, destinations=tuple([self.safety.name, self.planner.name, END]))
+        g.add_node(self.planner.name, self.planner.node, destinations=tuple([self.CHECK, self.planner.name, END]))
+        g.add_node(self.CHECK, self._check_node())
+        g.add_conditional_edges(self.CHECK, self._after_check, [self.safety.name, self.planner.name])
         g.add_node(self.safety.name, self._safety_node())
         for a in self.agents:
             if a is self.safety:
