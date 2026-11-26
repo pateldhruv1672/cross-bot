@@ -216,10 +216,16 @@ Answer with ONLY this JSON (no other text after it):
 
 
 def rules_text(pack) -> str:
+    """The pack's declared rules as plain text (not pre-evaluated). A rule's trigger and note are shown when declared."""
     out = []
     for r in getattr(pack, "rules", []) or []:
         d = r if isinstance(r, dict) else r.__dict__
-        out.append(f"- {d.get('name')}: if {' and '.join(d.get('if') or d.get('if_') or [])} then {' and '.join(d.get('then') or [])}")
+        line = f"- {d.get('name')}: if {' and '.join(d.get('if') or d.get('if_') or [])} then {' and '.join(d.get('then') or [])}"
+        if d.get("trigger"):
+            line += f" (fires only in the step that makes {d['trigger']} true)"
+        if d.get("note"):
+            line += f". Note: {d['note']}"
+        out.append(line)
     return "\n".join(out) or "none given"
 
 
