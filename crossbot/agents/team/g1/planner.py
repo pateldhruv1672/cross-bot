@@ -1,0 +1,424 @@
+"""Planner agent (G1): the robot's one reasoning model (Qwen3.5-35B on the DGX Spark, thinking off) and the team's
+supervisor (core PlannerAgent: claim decision, accept, one step per call from goal + skills + rules + memory, Command
+routing to Safety and the workers, completion with evidence, follow-on events).
+
+G1 additions:
+  * claim: never claims its own requests (e.g. the locate_person it offered for another robot).
+  * stale preconditions are REFRESHED, not failed: when a precondition is present but older than its freshness bound
+    (e.g. the guest's table seen 225 s ago with a 60 s bound), the team keeps the claim (phase "refreshing") and the
+    model chooses how to get a fresh observation: observe itself (survey / inspect / walk there), request it from the
+    other robots through the handover log (a kind whose goal re-observes that fact), or wait for one already requested.
+    It accepts as soon as the preconditions are fresh, and releases the claim before its lease runs out otherwise
+    (a claim cannot be renewed before accept), so another robot or a later attempt can take it.
+  * the planning prompt adds the G1 body, memory WITH AGES and the freshness bounds the Safety agent enforces."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+from typing import Any, Dict
+
+from langgraph.graph import END
+from langgraph.types import Command
+
+from crossbot.agents.team.core import PlannerAgent, last_json
+from crossbot.tasks import handover as H
+
+from crossbot.core.world import parse_atom
+from . import memory as M
+from .memory_audit import refresh_options
+from .rules import OBSERVATION_SKILLS, live_skills, demo_table, on_stale_kinds
+
+TERMINAL = ("completed", "failed", "cancelled", "expired", "rejected")
+
+
+class G1Planner(PlannerAgent):
+    max_refresh_calls = 6
+
+    def __init__(self, spec, ctx, limits):
+        super().__init__(spec, ctx)
+        self.limits = limits
+
+    # ---------------- prompt for goal planning (running phase) ----------------
+    def body_text(self) -> str:
+        r, L = self.ctx.resume, self.limits
+        return (f"{self.ctx.robot}: {r.identity.name}; mobile {r.embodiment_class}, walks at up to {L.max_base_speed_mps} m/s; two dexterous "
+                f"hands, bimanual payload {r.manipulation.bimanual_payload_kg} kg; keeps {L.human_stop_distance_m} m from people; a tray needs both "
+                f"hands and must stay level (tilt limit {L.tray_tilt_max_deg} deg). To pick, place or inspect X you must first be near X itself "
+                f"(memory fact near({self.ctx.robot}, X)): navigate_to X with empty hands, or carry the held tray to a table (carry ends at the "
+                f"table's approach pose and reports near; then place directly, never walk there again). Do not compute distances yourself."
+                + ("" if live_skills() is None else f" Skills your body runs in this run: {list(live_skills())}."))
+
+    def prompt(self, state, check) -> str:
+        base = super().prompt(state, check)
+        k = self.kind(state)
+        rows = "\n".join(M.fact_rows(self.ctx.canvas.g, time.time()))
+        if demo_table():
+            fresh = (f"DESTINATION: this run delivers to the configured table {demo_table()} (a demo fixture, not a customer observation); "
+                     f"carry and place only there.")
+        else:
+            fresh = (f"FRESHNESS: this task trusts these facts only within (s): {json.dumps(k.freshness_s or {})}. The safety agent vetoes carrying "
+                     f"or placing at a destination chosen by a fact that is no longer fresh; observe it again (or ask another robot) first.")
+        expect = ('EXPECT: give each step an "expect" list of the memory atoms you predict it makes true, in the fact form above, '
+                  'e.g. {"skill": "pick", "params": {...}, "expect": ["held_by(tray, ' + self.ctx.robot + ')"]}. The prediction check tests '
+                  'your chosen step against memory and the declared rules before safety; after execution you see where re-observed '
+                  'memory differs from your prediction.')
+        return (base + f"\n\nYOUR BODY IN WORDS: {self.body_text()}\n\nSHARED MEMORY WITH AGE AND OBSERVER (same facts as above):\n{rows}\n\n"
+                + fresh + "\n\n" + expect)
+
+    # ---------------- loop guard (F4): repeated no-progress is shown to the model and journalled ----------------
+    def plan_step(self, state):
+        hist = state.get("history") or []
+        tail = hist[-3:]
+        if len(tail) == 3 and not any(h.get("ok") for h in tail):
+            note = ("LOOP GUARD: your last 3 steps made no progress: " +
+                    "; ".join(f"{h.get('skill')}{json.dumps(h.get('params'))} -> {str(h.get('why'))[:120]}" for h in tail) +
+                    ". Do not repeat them; choose a different step from the memory and the reasons above.")
+            self.ctx.journal("loop_guard", task=(state.get("task") or {}).get("task_id"), reason=note[:600])
+            state = {**state, "feedback": ((state.get("feedback") or "") + " " + note).strip()}
+        rem = self.remedies(state)
+        if rem:
+            state = {**state, "feedback": ((state.get("feedback") or "") + " " + rem).strip()}
+        return super().plan_step(state)
+
+    def remedies(self, state) -> str:
+        """Turn the safety rules that vetoed the last step(s) into the action that resolves them, so the next planner call
+        chooses the remedy instead of retrying a vetoed action. The remedies restate what each rule allows (world rules),
+        not a task recipe; the kind to ask for comes from the env pack (on_stale)."""
+        hist = (state.get("history") or [])[int((state.get("scratch") or {}).get("resumed_at_hist") or 0):]   # only since the last refresh
+        tail = []
+        for h in reversed(hist):
+            if h.get("executed"):
+                break
+            tail.append(str(h.get("why") or ""))
+        ids = sorted({m for w in tail for m in re.findall(r"\bS(?:5|6|8|9|10|11|12)\b", w)}, key=lambda s: int(s[1:]))
+        if not ids:
+            return ""
+        k = self.kind(state)
+        ask = ", ".join(on_stale_kinds(k)) or "a handover kind whose goal re-observes that fact"
+        R = {"S5": "S5: navigate_to the object/target named in the veto itself before pick/place.",
+             "S6": f"S6: the fact that chose the destination is stale. Do not move or place; refresh it: offer_handover kind {ask} "
+                   f"(the robot that perceives it answers) and wait for the fresh fact, or observe it yourself only with a skill your body runs.",
+             "S8": "S8: only place is allowed now.",
+             "S9": "S9: you are already there; do the next manipulation (place / pick) directly, do not walk again.",
+             "S10": f"S10: your body cannot run that skill; for a fresh observation offer_handover kind {ask}.",
+             "S11": "S11: you hold the tray; the only way to move is carry(object, dest=<table>).",
+             "S12": "S12: walks must end at a map approach pose; use the object or table the veto names."}
+        bc = self._bounded_check(state.get("task") or {}) if (state.get("task") or {}).get("token") else None
+        if bc is not None and bc.ok:                        # the stale fact has been refreshed: those remedies no longer apply
+            fresh = "; ".join(f"{a}" for a in (getattr(bc, "fresh", None) or [])) or "the task's freshness-bounded facts"
+            for i in ("S6", "S10"):
+                if i in R:
+                    R[i] = (f"{i}: no longer applies, {fresh} is FRESH now; do not offer another handover or observe again, "
+                            f"continue with the step it blocked (carry / place).")
+        text = "REMEDIES for the vetoes since your last executed step (" + str(len(tail)) + " vetoed): " + " ".join(R[i] for i in ids)
+        self.ctx.journal("remedy", task=(state.get("task") or {}).get("task_id"), rules=ids, vetoed=len(tail))
+        return text
+
+    # ---------------- redundant handover requests ----------------
+    def offer_step(self, state, step, upd, dt):
+        """Refuse an offer that cannot help: a refresh kind (the pack's on_stale for this task) while the task-bound facts
+        are fresh, or the same kind+params while an earlier offer of it is still open (f10_lab_1125c re-offered
+        locate_person 9 times after the answer arrived)."""
+        params = dict(step.get("params") or {})
+        kind = params.get("kind")
+        t = state.get("task") or {}
+        k = self.kind(state)
+        why = None
+        if kind and kind in on_stale_kinds(k):
+            bc = self._bounded_check(t) if t.get("token") else None
+            if bc is not None and bc.ok:
+                why = (f"REJECTED: {kind} would refresh facts that are FRESH now; continue with the step they were needed for "
+                       f"(carry / place)")
+        if why is None and kind:
+            same = [x for x in self.ctx.log.tasks(statuses=["offered", "claimed", "accepted", "in_progress"])
+                    if (x.get("payload") or {}).get("kind") == kind and x.get("created_by") == self.ctx.robot
+                    and all(((x.get("payload") or {}).get("params") or {}).get(p) == v for p, v in params.items() if p != "kind")]
+            if same:
+                why = f"REJECTED: {kind} {json.dumps({p: v for p, v in params.items() if p != 'kind'})} is already requested ({same[0].get('task_id')}); wait for its facts"
+        if why:
+            self.ctx.journal("offer_refused", task=t.get("task_id"), kind=kind, reason=why)
+            h = {"skill": step.get("skill"), "params": step.get("params"), "ok": False, "executed": False, "why": why}
+            return Command(goto=self.spec.name, update={**upd, "history": [h], "route": [self.visit(why)]})
+        return super().offer_step(state, step, upd, dt)
+
+    # ---------------- one-coffee demo: configured customer table ----------------
+    def demo_intake(self, state, t, why):
+        """Accept with the destination bound to the configured demo table. Every precondition that does not choose the
+        destination (cup on the tray, coffee in it, tray not held) must still hold in memory, as written by the robot that
+        prepared the tray (xArm measurements); only the guest-location atoms are replaced by the fixture, and that is
+        reported as fallback DEMO-TABLE."""
+        from types import SimpleNamespace
+        k = self.ctx.pack.handovers[t["kind"]]
+        table = demo_table()
+        fresh_preds = set((k.freshness_s or {}).keys())
+        keep, dropped, var = [], [], None
+        for a in k.preconditions or []:
+            neg, pr, s, o = parse_atom(a)
+            if not neg and pr in fresh_preds:
+                dropped.append(a)
+                if str(o).startswith("?"):
+                    var = str(o)[1:]
+            else:
+                keep.append(a)
+        params = {**((t.get("payload") or {}).get("params") or {}), **(t.get("env") or {})}
+        res = M.freshness_check(self.ctx.mem(), keep, params, {}, block_g=self.ctx.canvas.g)
+        if not res.ok:
+            why2 = "preconditions not in memory: " + "; ".join(list(res.missing) + list(res.stale))
+            rel = self.ho.release(t, t["token"], why2)
+            return Command(goto=END, update={"task": t, "phase": "released", "outcome": {"status": "released", "reason": why2},
+                                             "handovers": [rel], "route": [self.visit("released: " + why2)]})
+        self.ctx.fallback("DEMO-TABLE", "G1Planner.demo_intake",
+                          f"destination bound to the configured demo table {table} (CROSSBOT_G1_DEMO_TABLE); preconditions not checked: {dropped}",
+                          task=t["task_id"])
+        env = {**(res.env or {}), **({var: table} if var else {}), "_demo_table": table}
+        return self.accept(state, t, SimpleNamespace(ok=True, env=env, stale=[], missing=[]),
+                           f"claimed + accepted (demo: destination = configured table {table}, labelled DEMO-TABLE): " + why)
+
+    # ---------------- completion only after physical verification ----------------
+    def finish(self, state, check):
+        """Complete only when the Tray verifier passed the place step: tray on the target, released, and resting supported by
+        the table with the hands off (executor contact forces). Memory saying on(tray, table) is not enough on its own."""
+        tray = (state.get("scratch") or {}).get("tray") or {}
+        crit = {c.get("check"): c.get("result") for c in tray.get("checks") or []}
+        need = ("on_target", "released", "stable")
+        missing = [c for c in need if crit.get(c) != "pass"]
+        if tray.get("skill") != "place" or tray.get("verdict") == "fail" or missing:
+            why = ("goal facts hold in memory but the delivery is not physically verified: last tray verdict "
+                   f"{tray.get('skill')}/{tray.get('verdict')}, checks not passed {missing}")
+            self.ctx.journal("completion_withheld", task=(state.get("task") or {}).get("task_id"), reason=why)
+            fails = int((state.get("scratch") or {}).get("withheld") or 0) + 1
+            if fails >= 3:
+                return self.fail(state, why)
+            return Command(goto=self.spec.name, update={"feedback": why, "scratch": {"withheld": fails}, "route": [self.visit(why[:290])]})
+        return super().finish(state, check)
+
+    # ---------------- claim ----------------
+    def decide_claim(self, state):
+        rec = self.ctx.log.get(state["task"]["task_id"]) or {}
+        if rec.get("created_by") == self.ctx.robot:
+            return False, "my own request for another robot"
+        return super().decide_claim(state)
+
+    def node(self, state):
+        t = state.get("task") or {}
+        if t.get("token") and state.get("phase") in ("accepted", "running", "refreshing"):
+            if self._keep_alive(state, t) == "exhausted":
+                hist = state.get("history") or []
+                vetoed = sum(1 for h in hist if not h.get("executed"))
+                why = (f"planning budget exhausted: {self._progress(state, t):.0f} s without an executed step "
+                       f"(limit {self.PLAN_BUDGET_S:.0f} s; {int(state.get('planner_calls') or 0)} planner calls, {vetoed} vetoed steps so far)")
+                self.ctx.journal("planning_budget_exhausted", task=t["task_id"], reason=why)
+                rel = self.ho.release(t, t["token"], why)
+                return Command(goto=END, update={"phase": "released", "outcome": {"status": "released", "reason": why}, "handovers": [rel],
+                                                 "route": [self.visit("released: " + why)]})
+        if state.get("phase") == "refreshing":
+            return self.refresh(state)
+        if state.get("phase") in ("accepted", "running") and t.get("token"):
+            bc = self._bounded_check(t)
+            if bc is not None and bc.stale and not bc.missing:          # a task-bound fact went stale mid-task (e.g. during a pick)
+                return Command(goto=self.spec.name, update={
+                    "phase": "refreshing",
+                    "scratch": {"refresh": {"mode": "running", "prev_phase": state.get("phase"), "stale": list(bc.stale),
+                                            "since": time.time(), "calls": 0}},
+                    "route": [self.visit("task-bound fact went STALE mid-task, refreshing before the next step: " + "; ".join(bc.stale))]})
+        return super().node(state)
+
+    KEEPALIVE_S = 60.0
+    # Longest the team may plan without executing a step (unless a handover answer is awaited in time). Follows core 4c20ffe:
+    # no planner budget by default (thinking-on planner calls have no timeout); CROSSBOT_PLANNER_BUDGET=1 restores 150 s.
+    PLAN_BUDGET_S = 150.0 if os.environ.get("CROSSBOT_PLANNER_BUDGET") == "1" else None
+
+    def _progress(self, state, t):
+        """Seconds since the team last made progress: accept, or the last step that actually executed (vetoed steps do not count)."""
+        prog = getattr(self, "_prog", None)
+        if prog is None:
+            prog = self._prog = {}
+        n = sum(1 for h in state.get("history") or [] if h.get("executed"))
+        p = prog.setdefault(t["task_id"], {"n": n, "t": float(t.get("claimed_at") or time.time())})
+        if n > p["n"]:
+            p.update(n=n, t=time.time())
+        return time.time() - p["t"]
+
+    def _awaiting_answer(self, state, t) -> bool:
+        """A handover request for a stale fact is open and still within the refresh budget."""
+        sc = (state.get("scratch") or {}).get("refresh") or {}
+        if sc.get("mode") != "running" or not sc.get("request"):
+            return False
+        k = self.kind(state)
+        return time.time() < float(sc.get("since") or 0) + float(k.lease_s) - self.limits.lease_margin_s
+
+    def _keep_alive(self, state, t):
+        """Renew the claim lease ONLY while the team is making progress: within PLAN_BUDGET_S of accept or of the last executed
+        step, or while a handover answer is awaited within its deadline (body calls renew it themselves in skills.py).
+        Returns "exhausted" when the planning budget ran out: the caller releases the task, so a stuck planner cannot hold
+        a claim forever (f10_lab_1125b planned 142 s on vetoed steps)."""
+        if state.get("phase") == "refreshing" and ((state.get("scratch") or {}).get("refresh") or {}).get("mode") != "running":
+            return None                                   # before accept the lease cannot be renewed
+        idle = self._progress(state, t)
+        if self.PLAN_BUDGET_S is not None and idle > self.PLAN_BUDGET_S and not self._awaiting_answer(state, t):
+            return "exhausted"
+        hb = getattr(self, "_hb", None)
+        if hb is None:
+            hb = self._hb = {}
+        last = hb.get(t["task_id"], float(t.get("claimed_at") or time.time()))
+        if time.time() - last < self.KEEPALIVE_S:
+            return None
+        hb[t["task_id"]] = time.time()
+        try:
+            self.ho.progress(t, t["token"], {"note": "planner keep-alive", "phase": state.get("phase"), "idle_s": round(idle, 1)},
+                             f"ka{int(time.time())}")
+            self.ctx.journal("keep_alive", task=t["task_id"], phase=state.get("phase"), idle_s=round(idle, 1))
+        except Exception as e:
+            self.ctx.journal("keep_alive_error", task=t["task_id"], reason=f"{type(e).__name__}: {str(e)[:200]}")
+        return None
+
+    def _bounded_check(self, t):
+        """Freshness of the task's freshness-bounded preconditions only (the others legitimately change once work starts)."""
+        k = self.ctx.pack.handovers.get(t.get("kind")) if t.get("kind") else None
+        if k is None or not k.freshness_s or demo_table():     # demo: the destination is a configured fixture, nothing to refresh
+            return None
+        atoms = [a for a in (k.preconditions or []) if parse_atom(a)[1] in k.freshness_s and not parse_atom(a)[0]]
+        if not atoms:
+            return None
+        params = {**((t.get("payload") or {}).get("params") or {}), **(t.get("env") or {})}
+        return M.freshness_check(self.ctx.mem(), atoms, params, k.freshness_s, block_g=self.ctx.canvas.g)
+
+    def intake(self, state):
+        t = state["task"]
+        ok, why = self.decide_claim(state)
+        if not ok:
+            return Command(goto=END, update={"phase": "declined", "outcome": {"status": "declined", "reason": why}, "route": [self.visit("declined: " + why)]})
+        token = self.ho.claim(t)
+        if not token:
+            return Command(goto=END, update={"phase": "lost", "outcome": {"status": "claim_refused", "reason": "another robot holds it or it closed"},
+                                             "route": [self.visit("claim refused")]})
+        t = {**t, "token": token, "claimed_at": time.time()}
+        if demo_table():
+            return self.demo_intake(state, t, why)
+        res = self.ho.check_preconditions(t)
+        if res.ok:
+            return self.accept(state, t, res, "claimed + accepted: " + why)
+        if res.stale and not res.missing:
+            return Command(goto=self.spec.name, update={"task": t, "phase": "refreshing", "handovers": [{"op": "claim", "task": t["task_id"]}],
+                                                        "scratch": {"refresh": {"stale": list(res.stale), "since": time.time(), "calls": 0}},
+                                                        "route": [self.visit("claimed; preconditions present but STALE, refreshing: " + "; ".join(res.stale))]})
+        why2 = "preconditions not in memory: " + "; ".join(res.missing + res.stale)
+        rel = self.ho.release(t, token, why2)
+        return Command(goto=END, update={"task": t, "phase": "released", "outcome": {"status": "released", "reason": why2}, "handovers": [rel],
+                                         "route": [self.visit("released: " + why2)]})
+
+    def accept(self, state, t, res, note):
+        env = {**t["env"], **{k_: v for k_, v in (res.env or {}).items() if not str(k_).startswith("_")}}
+        acc = self.ho.accept(t, t["token"], env)
+        t = {**t, "env": env, "status": "accepted", "accepted_at": time.time()}
+        return Command(goto=self.spec.name, update={"task": t, "phase": "running", "handovers": [acc], "route": [self.visit(note + f"; env {env}")]})
+
+    # ---------------- refreshing stale preconditions ----------------
+    def _poll(self, t, until, req=None) -> str:
+        while time.time() < until:
+            time.sleep(1.0)
+            if self.ho.check_preconditions(t).ok:
+                return "fresh"
+            if req and (self.ctx.log.get(req) or {}).get("status") in TERMINAL:
+                return "request finished"
+        return "timeout"
+
+    def refresh(self, state):
+        t, k = state["task"], self.kind(state)
+        sc = dict((state.get("scratch") or {}).get("refresh") or {})
+        running = sc.get("mode") == "running"
+        res = self._bounded_check(t) if running else self.ho.check_preconditions(t)
+        if running and (res is None or res.ok or res.missing):
+            note = "task-bound facts fresh again; resuming" if (res is None or res.ok) else "fact changed (" + "; ".join(res.missing) + "); replanning"
+            if res is None or res.ok:                      # an answered request is progress: restart the planning budget
+                p = getattr(self, "_prog", {}).get(t["task_id"])
+                if p is not None:
+                    p["t"] = time.time()
+            return Command(goto=self.spec.name, update={"phase": sc.get("prev_phase") or "running",
+                                                        "scratch": {"refresh": None, "resumed_at_hist": len(state.get("history") or [])},
+                                                        "feedback": "" if (res is None or res.ok) else note, "route": [self.visit(note)]})
+        if res.ok:
+            return self.accept(state, t, res, "preconditions fresh again; accepted")
+        # before accept the claim lease cannot be renewed; mid-task the keep-alive renews it, so the budget is the refresh time itself
+        lease_end = (float(sc.get("since") or time.time()) + float(k.lease_s) - self.limits.lease_margin_s) if running else \
+            (t["claimed_at"] + float(k.lease_s) - self.limits.lease_margin_s)
+        if running and (time.time() >= lease_end or int(sc.get("calls") or 0) >= self.max_refresh_calls):
+            note = "could not get a fresh " + "; ".join(res.stale) + " in time; decide what to do with what you hold"
+            return Command(goto=self.spec.name, update={"phase": sc.get("prev_phase") or "running", "scratch": {"refresh": None},
+                                                        "feedback": note, "route": [self.visit(note)]})
+        if res.missing or time.time() >= lease_end or int(sc.get("calls") or 0) >= self.max_refresh_calls:
+            why = ("stale: " if not res.missing else "not yet: ") + "; ".join(res.missing + res.stale) + \
+                  ("; released before the claim lease ends (it cannot be renewed before accept)" if time.time() >= lease_end else "")
+            rel = self.ho.release(t, t["token"], why)
+            return Command(goto=END, update={"phase": "released", "outcome": {"status": "released", "reason": why}, "handovers": [rel],
+                                             "route": [self.visit("released: " + why)]})
+        req = sc.get("request")
+        if req and (self.ctx.log.get(req["task"]) or {}).get("status") not in TERMINAL:     # a request is open: wait, no model call
+            got = self._poll(t, min(lease_end, time.time() + 15), req["task"])
+            return Command(goto=self.spec.name, update={"route": [self.visit(f"waiting for {req['kind']} {req['task']}: {got}")]})
+        opts = refresh_options(self.ctx, res.stale)
+        live = live_skills()
+        own = [s for s in OBSERVATION_SKILLS if s in self.ctx.caps and (live is None or s in live)]
+        if live is None:
+            own = own + ["navigate_to"]                 # symbolic world (history): walking past reveals facts
+        observe_line = ('"observe" (run one of your observation/walking skills yourself; fields skill, params), ' if own else "")
+        body_note = ("" if own else "\nYour body CANNOT observe in this run (the live G1 executor has no camera skills): get the fresh fact "
+                     "from the robot that perceives customers through a handover request, or wait for its facts in shared memory.")
+        hist = "\n".join(f"- {h.get('skill')} {json.dumps(h.get('params'))} -> {'OK' if h.get('ok') else 'FAILED ' + str(h.get('why'))[:160]}"
+                         for h in (state.get("history") or [])[-8:]) or "nothing yet"
+        prompt = f"""You are the PLANNER of the robot '{self.ctx.robot}' ({self.body_text()})
+You CLAIMED task {t['task_id']} ({t['kind']}: {k.description}), params {json.dumps(t['env'])}, goal {'; '.join(k.success)}.
+{"You ACCEPTED it and are carrying it out; a fact the destination depends on went stale, so carrying or placing must wait until it is fresh. Now:" if running else "Before you may ACCEPT it, every precondition must hold in shared memory AND be fresh. Now:"}
+STALE (too old to trust): {res.stale}
+Freshness bounds (s): {json.dumps(k.freshness_s or {})}. Time left on your claim before you must release it: {lease_end - time.time():.0f} s.
+Ways to get a fresh observation: {json.dumps(opts)}. Your observation/walking skills now: {own}{"" if running else " (no manipulation before accepting)"}.{body_note}
+Handover kinds other robots can do: {self.ho.kinds_text(exclude=[t['kind']])}
+SHARED MEMORY (with age and observer):
+{chr(10).join(M.fact_rows(self.ctx.canvas.g, time.time()))}
+WHAT YOU DID SO FAR FOR THIS: {hist}
+Feedback: {state.get('feedback') or 'none'}
+Choose ONE: {observe_line}"request" (offer a handover kind to the other robots; fields kind, params), "wait" (field seconds 5-30), or "release" (give the task back; field why).
+Answer ONLY JSON: {{"reasoning": "<2-3 sentences>", "action": "{'observe|' if own else ''}request|wait|release", "skill": null, "params": {{}}, "kind": null, "seconds": null, "why": null}}"""
+        sc["calls"] = int(sc.get("calls") or 0) + 1
+        try:
+            out, txt, dt = self.ctx.planner.ask_json(prompt, key="action")
+        except Exception as e:
+            out, txt, dt = {"action": "wait", "seconds": 10, "reasoning": f"planner unreachable: {type(e).__name__}"}, str(e), 0.0
+        calls = int(state.get("planner_calls") or 0) + 1
+        pdir = self.ctx.state_dir / self.ctx.robot / "planner_calls"
+        pdir.mkdir(parents=True, exist_ok=True)
+        (pdir / f"{t['task_id']}_refresh_{calls:02d}.txt").write_text(prompt + "\n\n===== REPLY =====\n" + txt, encoding="utf-8")
+        out = out or {"action": "wait", "seconds": 5, "reasoning": "unparsable reply"}
+        a = out.get("action")
+        self.ctx.journal("refresh_decision", task=t["task_id"], action=a, reason=str(out.get("reasoning"))[:500], skill=out.get("skill"),
+                         params=out.get("params"), handover_kind=out.get("kind"), latency_s=round(dt, 1))
+        upd: Dict[str, Any] = {"planner_calls": calls, "scratch": {"refresh": sc}, "reasoning": str(out.get("reasoning"))[:800], "feedback": ""}
+        if a == "observe":
+            step = {"skill": out.get("skill"), "params": dict(out.get("params") or {}), "why": "refresh stale precondition"}
+            agent = self.route_for(step["skill"])
+            if agent is None:
+                return Command(goto=self.spec.name, update={**upd, "feedback": f"no agent runs skill {step['skill']!r}"})
+            step["agent"] = agent
+            return Command(goto=self.team.safety.name, update={**upd, "step": step, "route": [self.visit(f"refresh: observe {step['skill']}{json.dumps(step['params'])} -> {agent}")]})
+        if a == "request":
+            kind = out.get("kind")
+            if kind not in self.ctx.pack.handovers or kind == t["kind"]:
+                return Command(goto=self.spec.name, update={**upd, "feedback": f"unknown or invalid handover kind {kind!r}"})
+            try:
+                params = H.subst(dict(out.get("params") or {}), t["env"])
+                rec = self.ho.offer(kind, params, cause=t["task_id"], vouched=(t["payload"].get("refs") or []))
+                sc["request"] = {"task": rec["task"], "kind": kind, "at": time.time()}
+                return Command(goto=self.spec.name, update={**upd, "scratch": {"refresh": sc}, "handovers": [rec],
+                                                            "route": [self.visit(f"refresh: requested {kind} {json.dumps(params)} from the other robots")]})
+            except Exception as e:
+                return Command(goto=self.spec.name, update={**upd, "feedback": f"offer refused: {type(e).__name__}: {str(e)[:200]}"})
+        if a == "release":
+            why = "stale: " + "; ".join(res.stale) + "; " + str(out.get("why") or "")
+            rel = self.ho.release(t, t["token"], why)
+            return Command(goto=END, update={**upd, "phase": "released", "outcome": {"status": "released", "reason": why}, "handovers": [rel],
+                                             "route": [self.visit("released: " + why)]})
+        secs = max(5.0, min(30.0, float(out.get("seconds") or 10)))
+        got = self._poll(t, min(lease_end, time.time() + secs))
+        return Command(goto=self.spec.name, update={**upd, "route": [self.visit(f"refresh: waited ({got})")]})
