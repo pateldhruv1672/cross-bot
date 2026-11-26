@@ -1,18 +1,22 @@
-# xArm station policy
+# xArm station team (owner: xarmTeam)
 
-The station policy evaluates a proposed primitive against the selected arm, fresh station facts, gripper state, task lease, stop state, and the adapter's clearance verdict. The prompt uses goal atoms, available skills, world rules, observed facts and per-arm reach. A separate observation audit checks the resulting facts against expectations rather than equating executor success with task success.
+`build_team(ctx)` (core API) returns five LangGraph agents:
 
-`SymbolicStation` uses full, privileged `SymbolicWorld` observations and separate local gripper occupancy. Its clearance verdict does **not** represent collision checking. On ambiguous pick/place outcomes, the caller must stop dispatch until reconciliation rather than treat the occupancy cache as authoritative. The model prompt is not a motion authorization path.
+| Agent | Role | What it does |
+|---|---|---|
+| `xarm_planner` | planner (Qwen3.5-35B) | Plans ONE step per call from the handover goal, catalog skills, pack world rules, per-arm reach and shared memory; chooses skill, arm and order; replans after every result; after the goal is verified, decides follow-on handovers (e.g. `deliver_tray` for G1) through core `follow_ons` (team mode; pack emits only under the baseline flag, labelled F1). Each step carries `expect`, its own prediction. |
+| `xarm_monitor` | worker (`inspect`) | Station perception: `inspect(<entity>)` is executed by the live executor's `look` (bird-eye D435i, ArUco fixtures, Cosmos-pointed SAM 3 cup + depth); records the fact changes in memory. |
+| `xarm_executor` | executor (`pick`, `place`, `press`) | Runs ONE primitive through the core live bridge with the arm the safety agent approved. |
+| `xarm_safety` | safety | Hard veto before motion: selected-arm reach, gripper/held object, payload, placement support/occupancy, press preconditions from the world rules (no dispense without a receptacle), claim, stop. Fails closed when geometry is unknown. Logs the prediction (catalog + rule effects + planner `expect`). |
+| `xarm_audit` | audit | Catalog and world-rule effects vs fresh memory, prediction check, per-arm gripper record (changes only on verified effects), perceived positions and the executor's declared station calibration from skill results. |
 
-Focused coffee-lab reproduction: pick a mug with the left arm; veto pressing with a full gripper and no positioned cup; veto left-arm tray placement (0.939 m versus 0.700 m); place onto the machine and press with an empty gripper; independently verify `contents` in a fresh snapshot. Removing the contents observation causes the audit to fail even when executor success is true. The reproduction is not a proof of goal-only planning, handover, or Isaac motion.
+Geometry sources: in live runs arm bases/reach come only from the executor's declared station calibration (`measured.station_calibration` or `measured.arm_bases`) and object positions only from perceived facts (`position`). Pack map priors are used for geometry only in the (historical) symbolic world.
 
-Live integration requires a separate contract: the draft `pick` only validates reach and the following `place` performs the whole physical move. A successful check must not write `held_by`. Use a distinct preparation state with observed source pose, chosen arm and matching subsequent operation, or wait for a separately observed physical grasp. Explicit trajectory clearance and fresh measured effects remain mandatory.
+Fallbacks journalled by this team: `XS1` (live) - the safety agent cannot pre-check swept-volume collisions; motion relies on the executor's collision-checked cuRobo plan (refused when none exists). All other fallbacks come from the executor results and core (`ctx.fallback`).
 
-
-## LangGraph team (core API v1)
-
-`build_team(ctx)` returns five agents: `xarm_planner` (Qwen3.5-35B; goal-only planning, replans after every result), `xarm_monitor` (fan-out observation plus fact-level change detection), `xarm_executor` (one primitive with the approved arm), `xarm_safety` (base rules plus the station rule above; it may only fill a missing arm when exactly one arm passes) and `xarm_audit` (catalog and world-rule effects against fresh memory; per-arm gripper record only on verified effects).
-
-Fallbacks: pack `emits` are off in team mode (F1). If the goal holds and nothing was offered, the planner gets one generic question about follow-on work (no kind named) and offers the handover itself. `CROSSBOT_TEAM_PACK_EMITS=1` restores the core behaviour as a labelled baseline. Until the symbolic world honours `params.arm`, every symbolic execution journals F3 (world checks the nearest arm; the safety agent checked the selected arm first).
-
-Run: `env -u PYTHONPATH ~/Dhruv/xarm_bimanual/.venv_crossbot/bin/python -m crossbot.agents.team.core.launch --out <dir> --teams xarm7_bimanual=crossbot.agents.team.xarm:build_team`.
+Live run (laptop, after the executor is ready; Isaac only, one process, claim via `laptopIsaacClaim`):
+```
+python -m crossbot.agents.team.core.launch --backend live --live-dir <run> --live-route xarm7_bimanual=<executor dir> \
+    --teams xarm7_bimanual=crossbot.agents.team.xarm:build_team --request serve_coffee --out <run>/team
+```
+History (not acceptance evidence): `station.py`/`symbolic.py` and the symbolic run `xarm_team1` (2026-11-25) predate the Isaac-only rule.

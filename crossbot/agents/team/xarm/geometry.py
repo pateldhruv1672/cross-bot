@@ -1,14 +1,18 @@
-"""Station model for the xArm team: per-arm geometry from the robot resume + env-pack priors, object locations from
-shared memory (never simulator truth), and world-rule reasoning from the pack rules. Used by the planner prompt,
-the safety agent and the memory audit."""
+"""Station model for the xArm team: per-arm geometry and object positions for the safety agent, the planner prompt and
+the memory audit; world-rule reasoning from the pack rules.
+
+Two sources, never mixed silently:
+  * symbolic (privileged history only): arm bases from the robot resume mounted on the pack's station prior, object points
+    from memory relations + pack map priors.
+  * live (Isaac): arm bases/reach from the executor's DECLARED station calibration (an interface fact, read from a skill
+    result's `measured`), object positions only from perceived/measured facts (`position` on skill-result facts). Pack
+    priors are NOT used for positions in live runs (the scene may not be the café layout). Unknown -> the safety agent vetoes."""
 from __future__ import annotations
 import math
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from ....core.world import parse_atom
 from .station import Arm
-
-LOCATION = ("held_by", "on", "inside")
 
 
 def current_facts(g) -> Set[Tuple[str, str, Any]]:
@@ -21,21 +25,40 @@ def current_facts(g) -> Set[Tuple[str, str, Any]]:
 
 
 class StationModel:
-    def __init__(self, ctx):
-        self.ctx = ctx
+    def __init__(self, ctx, live: bool = False):
+        self.ctx, self.live = ctx, live
         pri = ctx.pack.load_priors()
         self.pri = {e.id: e for e in pri.entities}
         dep = ctx.pack.deployment.get(ctx.robot)
         self.mount = getattr(dep, "mount", None) if dep is not None and not isinstance(dep, dict) else (dep or {}).get("mount")
-        m = self.pri[self.mount]
-        yaw = math.radians(float(m.yaw_deg or 0.0))
-        top = float((m.attrs or {}).get("top_height", m.pos[2]))
-        self.arms: Dict[str, Arm] = {}
-        for a in ctx.resume.manipulation.arms:
-            x, y, z = a.mount_xyz
-            o = (m.pos[0] + x * math.cos(yaw) - y * math.sin(yaw), m.pos[1] + x * math.sin(yaw) + y * math.cos(yaw), top + z)
-            self.arms[a.id] = Arm(tuple(float(v) for v in o), float(a.reach_m), float(a.payload_kg))
+        self.resume_arms = {a.id: a for a in ctx.resume.manipulation.arms}
+        self.prior_arms: Dict[str, Arm] = {}
+        m = self.pri.get(self.mount)
+        if m is not None:
+            yaw = math.radians(float(m.yaw_deg or 0.0))
+            top = float((m.attrs or {}).get("top_height", m.pos[2]))
+            for a in ctx.resume.manipulation.arms:
+                x, y, z = a.mount_xyz
+                o = (m.pos[0] + x * math.cos(yaw) - y * math.sin(yaw), m.pos[1] + x * math.sin(yaw) + y * math.cos(yaw), top + z)
+                self.prior_arms[a.id] = Arm(tuple(float(v) for v in o), float(a.reach_m), float(a.payload_kg))
         self.rules = [(r.name, [parse_atom(c) for c in r.if_], [parse_atom(c) for c in r.then]) for r in ctx.pack.rules]
+
+    # ---------- arms ----------
+    def arms(self, calibration: Optional[Dict[str, Any]] = None) -> Dict[str, Arm]:
+        """Live: only arms the executor declared (arm_bases {arm: [x, y, z]}, optional reach_m {arm: r} | r). Symbolic: resume on prior."""
+        if not self.live:
+            return dict(self.prior_arms)
+        cal = calibration or {}
+        bases = cal.get("arm_bases") or {}
+        reach = cal.get("reach_m")
+        out = {}
+        for aid, b in bases.items():
+            ra = self.resume_arms.get(aid)
+            if ra is None or not isinstance(b, (list, tuple)) or len(b) != 3:
+                continue
+            r = reach.get(aid) if isinstance(reach, dict) else reach
+            out[aid] = Arm(tuple(float(v) for v in b), float(r if r is not None else ra.reach_m), float(ra.payload_kg))
+        return out
 
     # ---------- positions ----------
     def prior_point(self, eid, depth=0) -> Optional[Tuple[float, float, float]]:
@@ -50,14 +73,17 @@ class StationModel:
             return tuple(float(a) + float(b) for a, b in zip(p, off))
         return tuple(float(v) for v in e.pos)
 
-    def reach_point(self, eid, facts, holding, depth=0):
-        """Where an arm must go for entity eid, from memory: held -> that arm; resting on a movable or parented support ->
-        follows it; resting on a fixture with a place point -> that point; else its own map prior."""
+    def reach_point(self, eid, facts, holding, arms, poses=None, depth=0):
         if depth > 6:
             return None
         for arm, obj in holding.items():
-            if obj == eid:
-                return self.arms[arm].origin
+            if obj == eid and arm in arms:
+                return arms[arm].origin
+        if poses and eid in poses:
+            return tuple(float(v) for v in poses[eid]["position"])
+        if self.live:
+            sup = next((o for s, p, o in facts if s == eid and p in ("on", "inside") and isinstance(o, str)), None)
+            return self.reach_point(sup, facts, holding, arms, poses, depth + 1) if sup and poses and sup in poses else None
         e = self.pri.get(eid)
         if e is not None and e.place_point and not e.parent:
             return tuple(float(v) for v in e.place_point)
@@ -65,24 +91,26 @@ class StationModel:
         if sup is not None and sup in self.pri:
             se = self.pri[sup]
             if se.type in ("object", "robot") or se.parent or se.place_point:
-                return self.reach_point(sup, facts, holding, depth + 1)
+                return self.reach_point(sup, facts, holding, arms, poses, depth + 1)
         return self.prior_point(eid)
 
-    def points(self, facts, holding, ids) -> Dict[str, Tuple[float, float, float]]:
+    def points(self, facts, holding, ids, arms, poses=None) -> Dict[str, Tuple[float, float, float]]:
         out = {}
         for e in ids:
-            p = self.reach_point(e, facts, holding)
+            p = self.reach_point(e, facts, holding, arms, poses)
             if p is not None:
                 out[e] = p
         return out
 
-    def station_ids(self, ids) -> List[str]:
-        """Entities near this station (within 3 m of the mount): what the arms could ever touch."""
+    def station_ids(self, ids, poses=None) -> List[str]:
+        """Entities this station could touch: live -> everything with a perceived position; symbolic -> priors within 3 m."""
+        if self.live:
+            return sorted(e for e in ids if poses and e in poses and e not in (self.ctx.robot,))
         mp = self.prior_point(self.mount)
         out = []
         for e in ids:
             p = self.prior_point(e)
-            if p is not None and e not in (self.mount, self.ctx.robot) and math.dist(p[:2], mp[:2]) <= 3.0:
+            if p is not None and mp is not None and e not in (self.mount, self.ctx.robot) and math.dist(p[:2], mp[:2]) <= 3.0:
                 out.append(e)
         return sorted(out)
 
@@ -94,7 +122,7 @@ class StationModel:
             ce = ents.get(e)
             if ce is not None and getattr(ce, "attrs", None):
                 a.update(ce.attrs)
-            a["_type"] = self.pri[e].type if e in self.pri else getattr(ce, "type", None)
+            a["_type"] = getattr(ce, "type", None) or (self.pri[e].type if e in self.pri else None)
             out[e] = a
         return out
 
@@ -121,9 +149,7 @@ class StationModel:
             yield from self._match(conds, facts, e2, i + 1)
 
     def activation(self, device, facts):
-        """Rules conditioned on state(device, activated): (unmet rule names with their unmet conditions, effects the
-        press would cause NOW). A press is only useful (and safe for a dispenser) when the rule's other conditions hold
-        at the moment of the press."""
+        """Rules conditioned on state(device, activated): (unmet conditions, effects the press would cause NOW)."""
         trig = (False, "state", device, "activated")
         unmet, effects = [], set()
         for name, ifs, thens in self.rules:
