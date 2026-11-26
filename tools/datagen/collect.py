@@ -2277,7 +2277,8 @@ def run_make_coffee_perceived(ep):
 # CROSSBOT_CUP_SIZE_CATALOGUE=1 (catalogue cup size). The stage executor (LiveGate + run_make_coffee_perceived) stays too.
 PRIMITIVES = os.environ.get("CROSSBOT_PRIMITIVES") == "1"
 ENTITY_ALIASES = {"mug_1": "customer_cup", "cup": "customer_cup", "coffee_machine": "espresso_machine",
-                  "handover_spot": "handover_coaster", "tray": "serving_tray"}
+                  "handover_spot": "handover_coaster", "tray": "serving_tray", "xarm_station": "station_table"}
+TRAY_SUPPORT_TOL_M = 0.006   # measured tray floor within this of (table plane + declared floor thickness) counts as resting on the table
 ARM_REACH_M = float(os.environ.get("CROSSBOT_ARM_REACH_M", "0.75"))
 SLOT_MATCH_M = 0.04          # an entity within this of the machine's slot spot counts as standing in the machine
 PRESS_TRAVEL_MIN_M = 0.003   # machine spec: one_cup triggers at 3 mm cap travel
@@ -2350,6 +2351,35 @@ def _cup_inside_z(frames, xy, r, zlo, zhi):
         return None
     a = np.concatenate(zs)
     return {"median_z": float(np.median(a)), "n": int(a.size), "views": used}
+
+
+def _tray_support(frames, xyz, yaw_deg, top, table_size, cup_xy=None):
+    """Measured support of the tray: bird-eye depth points on the tray floor (inner rectangle around the tag-solved centre,
+    away from the rims and any cup on it). The tray rests on the table when its floor is at the table plane plus the declared
+    floor thickness and its centre lies inside the table footprint. Returns a dict or None (no downward view)."""
+    from crossbot.datagen import randomize as _R
+    c, s_ = math.cos(math.radians(yaw_deg or 0.0)), math.sin(math.radians(yaw_deg or 0.0)); zs = []; used = []
+    for n, fr in frames.items():
+        T_ = np.asarray(fr["T_world_cam"], float)
+        if fr.get("depth_mm") is None or T_[2, 2] > -0.5:
+            continue
+        d = np.asarray(fr["depth_mm"], float) / 1000.0; K = np.asarray(fr["K"], float); v, u = np.nonzero(d > 0)
+        z = d[v, u]; x = (u - K[0, 2]) * z / K[0, 0]; y = (v - K[1, 2]) * z / K[1, 1]
+        Pw = T_[:3, :3] @ np.stack([x, y, z]) + T_[:3, 3:4]
+        dx, dy = Pw[0] - xyz[0], Pw[1] - xyz[1]; lx, ly = c * dx + s_ * dy, -s_ * dx + c * dy
+        m = (np.abs(lx) < 0.15) & (np.abs(ly) < 0.09) & (Pw[2] > top - 0.03) & (Pw[2] < top + 0.03)
+        if cup_xy is not None:
+            m &= np.hypot(Pw[0] - cup_xy[0], Pw[1] - cup_xy[1]) > 0.06
+        if int(m.sum()) > 200:
+            zs.append(Pw[2][m]); used.append(n)
+    if not zs:
+        return None
+    zf = float(np.median(np.concatenate(zs))); L, Wd = table_size
+    inside = abs(xyz[0]) <= L / 2 and abs(xyz[1]) <= Wd / 2
+    off = zf - (top + _R.TRAY_BASE_M)
+    return {"floor_z": round(zf, 4), "floor_above_table_mm": round((zf - top) * 1e3, 1), "expected_mm": round(_R.TRAY_BASE_M * 1e3, 1),
+            "residual_mm": round(off * 1e3, 1), "centre_inside_table": bool(inside), "views": used,
+            "on_table": bool(inside and abs(off) <= TRAY_SUPPORT_TOL_M)}
 
 
 def run_station_primitives(ep):
@@ -2520,7 +2550,7 @@ def run_station_primitives(ep):
 
     def p_look(prm):
         tgt = canon(prm.get("target") or prm.get("entity") or "station"); mem = scene_from_memory(); facts = []; meas = {}
-        if tgt in ("xarm_station", "station", "xarm7_bimanual"):
+        if tgt in ("xarm_station", "station", "station_table", "xarm7_bimanual"):
             tgt = "station"
         if tgt == "espresso_machine":
             mm = mem["espresso_machine"]
@@ -2553,6 +2583,13 @@ def run_station_primitives(ep):
             if key in fx and tgt in ("station", eid):
                 rm = remember(eid, lab, fx[key]["xyz"], fx[key].get("yaw_deg"), sensor=str(fx[key].get("sensor")), ev=["aruco %s tag" % key])
                 facts.append(fact_obs(eid, rm, str(fx[key].get("sensor"))))
+                if key == "tray":          # measured support of the tray (bird-eye depth), for preconditions such as on(tray, xarm_station)
+                    mc = MEM.recall("customer_cup")
+                    sup = _tray_support({"bird_eye": fr["bird_eye"]}, rm["xyz"], rm.get("yaw_deg"), top, geo["table_size"], cup_xy=None if mc is None else mc["xyz"][:2])
+                    meas["tray_support"] = sup
+                    if sup and sup["on_table"]:
+                        facts.append({"s": "serving_tray", "p": "on", "o": "station_table", "position": rm["xyz"],
+                                      "source": "bird-eye depth: tray floor %.1f mm above the table plane (declared floor %.1f mm), centre inside the table footprint" % (sup["floor_above_table_mm"], sup["expected_mm"])})
         if tgt in ("station", "customer_cup") and not (_CUPEST is not None and _CUPEST.held):
             near = mem["customer_cup"]["xyz"][:2] if mem["customer_cup"] else None
             cup, cd = see_cup(fr, near=near, near_tol=0.08 if near else 0.5, support_z=None if mem["customer_cup"] else top)
