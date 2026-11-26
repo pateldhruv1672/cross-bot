@@ -2655,7 +2655,8 @@ def run_station_primitives(ep):
                 sens = "+".join(cup.get("views", [])) or "cameras"
                 rm = remember("customer_cup", "paper coffee cup", [cup["xy"][0], cup["xy"][1], cup["z_base"]], sensor=sens, etype="cup", ev=["cosmos+sam3+depth"])
                 facts.append(fact_obs("customer_cup", rm, sens))
-                facts.append({"s": "customer_cup", "p": "size", "o": {"top_d_mm": round(1e3 * float(SIZE["model"]["top_d"]), 1), "h_mm": round(1e3 * float(SIZE["model"]["h"]), 1)}, "source": SIZE["source"]})
+                facts.append({"s": "customer_cup", "p": "top_diameter_mm", "o": round(1e3 * float(SIZE["model"]["top_d"]), 1), "source": SIZE["source"]})      # scalar objects only
+                facts.append({"s": "customer_cup", "p": "height_mm", "o": round(1e3 * float(SIZE["model"]["h"]), 1), "source": SIZE["source"]})
                 sid, sev = cup_support(fr, rm["xyz"]); meas["cup_support"] = dict(sev, support=sid)
                 if sid is not None:            # exactly one measured support, else no relation (fail closed)
                     facts.append(support_fact("customer_cup", sid, sev, rm["xyz"]))
