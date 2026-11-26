@@ -119,9 +119,11 @@ class XarmPlanner(PlannerAgent):
             fb += " Memory check: the goal is NOT yet verified (missing: " + "; ".join(check.missing + check.stale) + ")."
         base = TPL.build_prompt(self.ctx.robot, t["kind"], k, t["env"], TPL.skills_text(self.ctx.catalog, skills), TPL.rules_text(self.ctx.pack),
                                 self.body_text(state), TPL.facts_text(self.ctx.mem()), hist, fb.strip())
+        base = base.replace("<2-4 sentences: why this order>", "<why this is the next step>")
+        base += "\n\n" + self.candidates_text(state)
         base += ("\nOnly the FIRST step of your plan runs; you are asked again with the new memory after it. Return exactly ONE step "
                  "(the next one) in plan. Use only the distances and REACHABLE marks above; "
-                 "do not guess positions. Give \"expect\" inside the step as a JSON list of strings.")
+                 "candidate effects are predictions, not observations or clearance. Do not guess positions. Give \"expect\" inside the step as a JSON list of strings.")
         pick = self.ctx.catalog.get("pick")
         if self.model.live and "for_target" in (getattr(pick, "optional", ()) or ()):
             base += ("\nFor pick from a table or other flat support, include params.for_target: the observed support you intend "
