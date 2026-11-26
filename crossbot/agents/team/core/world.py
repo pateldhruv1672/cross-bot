@@ -57,18 +57,29 @@ class BodyAdapter:
             n += 1
         return n
 
+    NON_SENSOR_SOURCES = {"privileged_sim", "physics", "scenario", "layout", "interaction", "unknown", "launcher", "prior", "symbolic"}
+
     def store_position(self, f: Dict[str, Any], t: float, evidence) -> None:
         """A measured fact's position becomes a perceived pose observation of its subject in shared memory (xArm team request
         liveB_toCore #2), with the fact's own source, observer and std (default 2 cm); never written for privileged results."""
         from ....memory import spatial as S
         from ....perception import memory_bridge as MB
+        desc = str(self._src(f) or "")
+        base = desc.split(":", 1)[0].strip().lower()
+        if f.get("measured") is False or base in self.NON_SENSOR_SOURCES:     # not a camera/depth measurement: no perceived pose
+            self.calls.append({"op": "position_skipped", "entity": f.get("subject"), "reason": f"fact source {desc[:80]!r} is not a sensor measurement",
+                               "t": t})
+            return
         try:
             eid = f["subject"]
             ent = self.canvas.g.entities.get(eid)
-            obs = S.ObjectObservation(robot=f.get("observer") or self.robot, sensor=str(f.get("sensor") or f.get("provenance") or ""), stamp=t,
-                                      frame_id="world", position=[float(v) for v in f["position"]][:3], label=(ent.label if ent else eid.replace("_", " ")),
+            # Memory contract: an observation's source is the category 'perception'. Executors describe HOW they measured
+            # (e.g. "bird-eye depth: tray floor 10.0 mm above the table plane"); that description is kept as the sensor and evidence.
+            obs = S.ObjectObservation(robot=f.get("observer") or self.robot, sensor=str(f.get("sensor") or f.get("provenance") or desc[:120] or "unspecified"),
+                                      stamp=t, frame_id="world", position=[float(v) for v in f["position"]][:3], label=(ent.label if ent else eid.replace("_", " ")),
                                       score=1.0, position_std=float(f.get("position_std") or 0.02), orientation=None, entity_id=eid,
-                                      identity_confidence=1.0, evidence=list(evidence)[:6], model="", source=self._src(f))
+                                      identity_confidence=1.0, evidence=(list(evidence)[:5] + [f"fact_source:{desc[:200]}"]), model="",
+                                      source="perception")
             self.canvas.g.ingest_observation(obs, MB.frame_transform("world", t, declared_identity=True), entity_type=(ent.type if ent else "object"))
             self.calls.append({"op": "position", "entity": eid, "t": t})
         except Exception as ex:                                  # the fact itself is stored; report the missing pose
