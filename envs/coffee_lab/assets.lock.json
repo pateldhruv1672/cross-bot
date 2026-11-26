@@ -152,5 +152,17 @@
   "license_files": [
    "fixture_cabinet_a01\\.metadata\\LICENSE.txt"
   ]
+ },
+ "to_go_cup": {
+  "url": "https://huggingface.co/datasets/PalatialSim/palatial-nv-asset-library/blob/69a87329036cec0440403351c12230970c4e67d8/D00864/simready_usd/D00864.usd",
+  "license": "CC-BY-4.0",
+  "root_usd": "D00864/simready_usd/D00864.usd",
+  "zip_sha256": "b128f1de698b3329266592bb5cc5962eb70d2798bfab475873a202cf4db15ccf",
+  "zip_bytes": 37396195,
+  "license_files": [],
+  "derived_usd": "D00864_derived/D00864_cup_open.usd",
+  "derived_usd_sha256": "0d7b17c1c152382a483c4506e30f40af26b3bebe111210f5ee03701544c41f37",
+  "derived_from": "configs/assets/d00864.json via tools/assets/d00864_derive.py (derived_report.json outputs hash matches)",
+  "derived_fill_variant": "empty"
  }
 }

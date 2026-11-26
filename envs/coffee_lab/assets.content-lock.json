@@ -87,6 +87,34 @@
     "d361f9b2e938ffc97e504a8b8decc50b17dc217c5f58fc36122644b889b0cccb",
     "f49be9aad9d7effc478b178eeeee7b3b91fa13b56fca94d0b9041a97b0417ff6"
    ]
+  },
+  "to_go_cup": {
+   "hf_repo": "datasets/PalatialSim/palatial-nv-asset-library",
+   "revision": "69a87329036cec0440403351c12230970c4e67d8",
+   "path": "D00864",
+   "license": "CC-BY-4.0 (package com.nvidia.simready.packaging.json license cc-by-4.0; no LICENSE file in the package)",
+   "attribution": "To Go Cup (D00864) by Palatial Platforms, PalatialSim/palatial-nv-asset-library",
+   "hf_match": {
+    "match": 11,
+    "mismatch": 0,
+    "missing_local": 0,
+    "extra_local": 0,
+    "against": "pinned manifest D00864-manifest.json (state cupAsset), 11 files"
+   },
+   "content_manifest_sha256": "bff311e3a2734b5f8a5f02e9be1f71b05882d18f134f7bfe3b1c1cc04a50f57f",
+   "files": {
+    "D00864/.metadata/D00864_benchmark.json": "ab420fbaa23737cc906b39da8a0edbfd9ce50ccfe1fa820bf9ad9257e96db837",
+    "D00864/.metadata/D00864_validation.json": "9a0705bd44483c7cce89ce50bf1139b8ec70d3f1401e3280f26f531d9a33c4f5",
+    "D00864/.metadata/com.nvidia.simready.conformance.Package@1.0.0.json": "ffccb5033129049e2da73f26eb8f574d86512c329de69d0c1d16b5b1ef752503",
+    "D00864/.metadata/com.nvidia.simready.packaging.bom.json": "3550f24a1b9e6e54215182fda7c6c0c1c76f0abd538085cf13d18023e8c5764f",
+    "D00864/com.nvidia.simready.packaging.json": "fb1030e1cfc1bdadcf37ec9bcc2accfe624d39aba415b39df588cc1c20f13594",
+    "D00864/simready_usd/.thumbs/256x256/D00864.usd.png": "9f6762ca5220bcb9c2f6295467c149452b2739ec9ad5a7cd3ae716b79f0ba1f3",
+    "D00864/simready_usd/D00864.usd": "0c8e415dfbd1cb52e5b8f428f6678cae7099296788f764db2fcef48bc6130f2c",
+    "D00864/simready_usd/textures/texture_base_color.png": "82a93dd77cf51d408bad82a3a5dd9ab83b3b6a933c80b7b16661af9664fb1f51",
+    "D00864/simready_usd/textures/texture_metallic.png": "334c4a79f661f8f9c215b7fd06284d5fb3fe7fd3822f10dc8842f85f664c9a7f",
+    "D00864/simready_usd/textures/texture_normal.png": "c3a94cead431360afd2b9872f1571171591bcd42ee57b605a49e4f62aaa3046d",
+    "D00864/simready_usd/textures/texture_roughness.png": "9ed75ed3c8339f24dff86f887b3274e9cd118b53a8797ae2f279dffd6a0c8470"
+   }
   }
  }
 }

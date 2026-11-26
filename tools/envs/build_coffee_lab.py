@@ -130,7 +130,8 @@ def _asset_file(lay, asset_id):
     lock = json.loads((cl.ENV_DIR / "assets.lock.json").read_text(encoding="utf-8"))
     if asset_id not in lock:
         raise FileNotFoundError(f"asset {asset_id} not fetched; run tools/envs/fetch_assets.py")
-    f = cl.ENV_DIR / "assets" / "simready" / asset_id / lock[asset_id]["root_usd"]
+    rel = lock[asset_id].get("derived_usd") if lay["assets"][asset_id].get("derived") else lock[asset_id]["root_usd"]
+    f = cl.ENV_DIR / "assets" / "simready" / asset_id / rel      # derived: a validated derivative of the package (e.g. open cup)
     if not f.exists():
         raise FileNotFoundError(f"{f} missing; run tools/envs/fetch_assets.py")
     return f
@@ -216,6 +217,9 @@ def place_prop(stage, lay, p, usd_dir, proxy, mats):
     _xf(holder, p["pos"], p["asset_yaw"])
     _tag(holder.GetPrim(), p["id"], p.get("semantic"), asset=p["asset"], physics=p.get("physics", "static"))
     dims = a["dims"]
+    if a["source"] == "procedural" and a.get("builder") == "build_coffee_lab.build_flat_tray":
+        build_flat_tray(stage, path, a, usd_dir, p.get("mass", a.get("mass")))
+        return path
     if a["source"] == "procedural":
         import coffee_station
         inner = path + "/asset"
@@ -237,12 +241,89 @@ def place_prop(stage, lay, p, usd_dir, proxy, mats):
     inner = stage.DefinePrim(path + "/asset", "Xform")
     inner.GetReferences().AddReference(os.path.relpath(f, usd_dir).replace("\\", "/"))
     _select_physics_variant(inner)
+    if a.get("derived", {}).get("fill_variant"):
+        inner.GetVariantSets().GetVariantSet("fill").SetVariantSelection(a["derived"]["fill_variant"])
     _localize_reset_xforms(inner)
     off = (-(lo[0] + hi[0]) / 2 * s, -(lo[1] + hi[1]) / 2 * s, -lo[2] * s)
     _xf(inner, off, 0.0, (s, s, s) if abs(s - 1.0) > 1e-9 else None)
     _apply_physics_mode(stage, inner, p.get("physics", "static"), p.get("mass"))
     if a.get("double_sided"):
         _double_sided(inner)
+    return path
+
+
+# ---------------------------------------------------------------- flat serving tray (procedural)
+ARUCO_MODULES, ARUCO_BORDER = 6, 1          # 4x4 data + black border = 6 modules; 1 white quiet-zone module (crossbot/perception/fiducials.py)
+ARUCO_LIFT_M = 0.0006
+
+
+def aruco_png(dictionary, tag_id, out_dir, px_per_module=60):
+    """Printed sticker texture, same generator as crossbot/perception/fiducials.marker_png."""
+    import cv2
+    d = cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, dictionary))
+    mk = cv2.aruco.generateImageMarker(d, int(tag_id), ARUCO_MODULES * px_per_module)
+    b = ARUCO_BORDER * px_per_module
+    img = cv2.copyMakeBorder(mk, b, b, b, b, cv2.BORDER_CONSTANT, value=255)
+    p = Path(out_dir) / f"aruco_{dictionary.lower()}_id{tag_id}.png"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    cv2.imwrite(str(p), img)
+    return p
+
+
+def build_flat_tray(stage, path, a, usd_dir, mass):
+    """Flat serving tray as ONE rigid body at the holder (`path`): floor + four walls as box colliders, origin = centre of
+    the floor underside, local +x = long side. Dimensions from the layout asset (G1 FLAT_TRAY: 0.448 x 0.329 m, 35 mm
+    rim, 14 mm walls, 8 mm floor). An ArUco sticker (no physics) is parented to the body so it moves with the tray."""
+    L, W, H = (float(v) for v in a["dims"]); t, b = float(a["wall"]), float(a["floor"])
+    holder = stage.GetPrimAtPath(path)
+    UsdPhysics.RigidBodyAPI.Apply(holder)
+    UsdPhysics.MassAPI.Apply(holder).CreateMassAttr(float(mass))
+    holder.AddAppliedSchema("PhysxRigidBodyAPI")
+    holder.CreateAttribute("physxRigidBody:enableCCD", Sdf.ValueTypeNames.Bool).Set(True)
+    look = _material(stage, "FlatTrayWood", (0.55, 0.38, 0.22), 0.55)
+    pm = UsdShade.Material.Define(stage, path + "/PhysicsMaterial")
+    pma = UsdPhysics.MaterialAPI.Apply(pm.GetPrim())
+    pma.CreateStaticFrictionAttr(0.45); pma.CreateDynamicFrictionAttr(0.40); pma.CreateRestitutionAttr(0.0)
+    parts = [("floor", (L, W, b), (0.0, 0.0, b / 2)),
+             ("wall_px", (t, W, H), (L / 2 - t / 2, 0.0, H / 2)), ("wall_nx", (t, W, H), (-L / 2 + t / 2, 0.0, H / 2)),
+             ("wall_py", (L, t, H), (0.0, W / 2 - t / 2, H / 2)), ("wall_ny", (L, t, H), (0.0, -W / 2 + t / 2, H / 2))]
+    for n, size, c in parts:
+        cube = UsdGeom.Cube.Define(stage, f"{path}/{n}")
+        cube.CreateSizeAttr(1.0)
+        _xf(cube, c, 0.0, size)
+        UsdPhysics.CollisionAPI.Apply(cube.GetPrim())
+        _bind(cube.GetPrim(), look)
+        UsdShade.MaterialBindingAPI(cube.GetPrim()).Bind(pm, UsdShade.Tokens.weakerThanDescendants, "physics")
+    holder.SetCustomDataByKey("crossbot:model", a.get("desc", ""))
+    holder.SetCustomDataByKey("crossbot:tray_dims", Gf.Vec3d(L, W, H))
+    fid = a.get("fiducial")
+    if fid:
+        tex = aruco_png(fid["dictionary"], fid["id"], Path(usd_dir) / "textures")
+        s = float(fid["size"]); e = s * (ARUCO_MODULES + 2 * ARUCO_BORDER) / ARUCO_MODULES / 2
+        tp = f"{path}/aruco_tag_{fid['id']}"
+        mesh = UsdGeom.Mesh.Define(stage, tp)
+        mesh.CreatePointsAttr([Gf.Vec3f(-e, -e, 0), Gf.Vec3f(e, -e, 0), Gf.Vec3f(e, e, 0), Gf.Vec3f(-e, e, 0)])
+        mesh.CreateFaceVertexCountsAttr([4]); mesh.CreateFaceVertexIndicesAttr([0, 1, 2, 3])
+        mesh.CreateNormalsAttr([Gf.Vec3f(0, 0, 1)] * 4); mesh.SetNormalsInterpolation("vertex")
+        mesh.CreateDoubleSidedAttr(False)
+        st = UsdGeom.PrimvarsAPI(mesh).CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.vertex)
+        st.Set([Gf.Vec2f(0, 0), Gf.Vec2f(1, 0), Gf.Vec2f(1, 1), Gf.Vec2f(0, 1)])
+        _xf(mesh, (float(fid["xy"][0]), float(fid["xy"][1]), b + ARUCO_LIFT_M))
+        mat = UsdShade.Material.Define(stage, tp + "/mat")
+        sh = UsdShade.Shader.Define(stage, tp + "/mat/surface"); sh.CreateIdAttr("UsdPreviewSurface")
+        sh.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(0.95); sh.CreateInput("metallic", Sdf.ValueTypeNames.Float).Set(0.0)
+        rd = UsdShade.Shader.Define(stage, tp + "/mat/st"); rd.CreateIdAttr("UsdPrimvarReader_float2")
+        rd.CreateInput("varname", Sdf.ValueTypeNames.Token).Set("st")
+        tx = UsdShade.Shader.Define(stage, tp + "/mat/tex"); tx.CreateIdAttr("UsdUVTexture")
+        tx.CreateInput("file", Sdf.ValueTypeNames.Asset).Set(os.path.relpath(tex, usd_dir).replace("\\", "/"))
+        tx.CreateInput("sourceColorSpace", Sdf.ValueTypeNames.Token).Set("sRGB")
+        tx.CreateInput("st", Sdf.ValueTypeNames.Float2).ConnectToSource(rd.ConnectableAPI(), "result")
+        tx.CreateOutput("rgb", Sdf.ValueTypeNames.Float3)
+        sh.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).ConnectToSource(tx.ConnectableAPI(), "rgb")
+        mat.CreateSurfaceOutput().ConnectToSource(sh.ConnectableAPI(), "surface")
+        UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(mat)
+        mesh.GetPrim().SetCustomDataByKey("crossbot:fiducial", {"dictionary": fid["dictionary"], "id": int(fid["id"]), "size_m": s,
+                                                               "frame": "OpenCV marker frame = quad frame; parent = tray body"})
     return path
 
 
