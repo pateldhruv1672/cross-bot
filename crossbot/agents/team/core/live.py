@@ -9,6 +9,8 @@ Contract (strict, the default for team runs; Dhruv 2026-11-25: never route an un
   * the planner's arm is forwarded (cmd["arm"]).
   * results are passed through RAW: facts keep their source and gain provenance live:<executor>:<seq>; measured (incl. truth_*
     for scoring only), evidence, fallbacks and failure_reason are returned unchanged; NO symbolic bookkeeping effects.
+  * ids: executor ids in results are projected onto the env pack ids the agents and task atoms use (inverse of the executor's
+    ready.json entity_aliases); entities are registered from result facts with pack-declared types and the executor ids as aliases.
   * observe(robot): no symbolic observation in live mode; robots learn from their own skill results (measured facts) only.
   * the symbolic world object is kept only as the session / stop bookkeeping the WorldClient protocol needs.
 strict=False restores the parent's labelled behaviour (symbolic effects after physics success) as a baseline."""
@@ -22,14 +24,37 @@ from ....runtime.physics_bridge import LiveWorldServer
 DEAD_STATES = ("failed", "dead", "stopped", "error")
 
 
-def convert_facts(res: Dict[str, Any], executor: str) -> list:
+def convert_facts(res: Dict[str, Any], executor: str, project: Optional[Dict[str, str]] = None) -> list:
+    """Executor facts -> memory facts. `project` maps executor entity ids to the env pack ids the agents use (inverse of the
+    executor's ready.json entity_aliases); the executor's own id is kept on the fact as executor_id."""
+    project = project or {}
     out = []
     for f in res.get("facts") or []:
         s, p, o = f.get("s", f.get("subject")), f.get("p", f.get("predicate")), f.get("o", f.get("obj"))
         if s is None or p is None:
             continue
-        out.append({"subject": s, "predicate": p, "obj": o, "source": f.get("source") or "unknown", "position": f.get("position"),
-                    "provenance": f"live:{executor}:{res.get('seq')}", "t": f.get("t")})
+        s2 = project.get(s, s) if isinstance(s, str) else s
+        o2 = project.get(o, o) if isinstance(o, str) else o
+        out.append({"subject": s2, "predicate": p, "obj": o2, "source": f.get("source") or "unknown", "position": f.get("position"),
+                    "provenance": f"live:{executor}:{res.get('seq')}", "t": f.get("t"),
+                    **({"executor_ids": [x for x in (s, o) if isinstance(x, str) and project.get(x, x) != x]} if (s2 != s or o2 != o) else {})})
+    return out
+
+
+def entities_from_facts(facts: list, types: Dict[str, str], project: Dict[str, str], executor: str, seq) -> list:
+    """Every fact subject becomes a registered entity (EventLog refs need registered ids). Type comes from the pack's declared
+    vocabulary (no pose); aliases are the executor's ids for it; registered_from carries the measuring result's provenance."""
+    inv: Dict[str, list] = {}
+    for ex_id, pid in project.items():
+        inv.setdefault(pid, []).append(ex_id)
+    seen, out = set(), []
+    for f in facts:
+        e = f["subject"]
+        if not isinstance(e, str) or e in seen:
+            continue
+        seen.add(e)
+        out.append({"id": e, "type": types.get(e, "object"), "label": e.replace("_", " "), "aliases": sorted(inv.get(e, [])),
+                    "attrs": {"registered_from": {"source": f.get("source"), "provenance": f"live:{executor}:{seq}", "position": f.get("position")}}})
     return out
 
 
@@ -37,6 +62,17 @@ class CoreLiveWorldServer(LiveWorldServer):
     strict: bool = True
     _arm: Dict[str, Any] = {}
     refused: list = []
+    pack_types: Dict[str, str] = {}          # env pack id -> declared type (set by the launcher from pack priors, no poses)
+
+    def projection(self, executor: str) -> Dict[str, str]:
+        """executor id -> env pack id, from the executor's published ready.json entity_aliases {pack/caller id: executor id}.
+        Only ids the pack declares are used as targets, so a generic caller alias (e.g. 'cup') never becomes a memory id."""
+        rd = self.ready(executor) or {}
+        out: Dict[str, str] = {}
+        for caller, ex_id in (rd.get("entity_aliases") or {}).items():
+            if caller in self.pack_types and ex_id not in out:
+                out[ex_id] = caller
+        return out
 
     # ---------------- capability check ----------------
     def ready(self, executor: str) -> Optional[Dict[str, Any]]:
@@ -106,8 +142,10 @@ class CoreLiveWorldServer(LiveWorldServer):
         res = self._physics(ex, robot, skill, params)
         with self.lock:
             self.calls.append((robot, "execute", skill, bool(res.get("success"))))
+        proj = self.projection(ex)
+        facts = convert_facts(res, ex, proj)
         return {"success": bool(res.get("success")), "failure_reason": res.get("failure_reason"), "skill": skill, "params": params,
-                "facts": convert_facts(res, ex), "entities": [], "evidence": list(res.get("evidence") or []) + [f"live:{ex}:{res.get('seq')}"],
+                "facts": facts, "entities": entities_from_facts(facts, self.pack_types, proj, ex, res.get("seq")), "projection": proj, "evidence": list(res.get("evidence") or []) + [f"live:{ex}:{res.get('seq')}"],
                 "measured": res.get("measured"), "fallbacks": list(res.get("fallbacks") or []), "arm": res.get("arm", self._arm.get(robot)),
                 "sim_time_s": (res.get("sim_t1") or 0) - (res.get("sim_t0") or 0) if res.get("sim_t1") is not None else None,
                 "backend": "live:" + ex, "source": "live", "raw": res}

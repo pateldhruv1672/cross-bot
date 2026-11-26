@@ -50,6 +50,35 @@ def seed_layout_priors(pack, canvas, t=None):
     return {"entities": len(ents), "facts": facts}
 
 
+
+def preintake_observe(srv, canvas, pack, routes):
+    """Pre-intake observation (live runs): before the request is posted, each live executor that offers a sensing skill
+    (inspect / look) looks at its own station ONCE through the strict bridge. The measured result is ingested into shared
+    memory exactly like an agent's skill result (facts with source + provenance, positions as pose observations, entities
+    registered with pack-declared types and executor aliases). Nothing is seeded: if the executor perceives nothing, memory
+    stays empty and the request's refs stay missing. Listed in the report as PREINTAKE (launcher-issued sensing)."""
+    from .world import BodyAdapter
+    out = []
+    for robot, ex in routes.items():
+        rd = srv.ready(ex) or {}
+        sk = rd.get("skills") or {}
+        skill = "inspect" if "inspect" in sk else ("look" if "look" in sk else None)
+        if skill is None:
+            out.append({"robot": robot, "executor": ex, "skipped": "executor offers no sensing skill"}); continue
+        dep = (getattr(pack, "deployment", None) or {}).get(robot)          # e.g. xarm7_bimanual: {mount: xarm_station}
+        dep = dep if isinstance(dep, dict) else (getattr(dep, "__dict__", {}) or {})
+        target = dep.get("mount")
+        res = srv.handle("execute", robot, {"action": skill, "target": target or robot, "args": {}})
+        class _C:                                   # non-privileged body contract for ingest
+            contract = {"backend": "live_bridge", "privileged": False}
+        body = BodyAdapter(_C(), robot, canvas)
+        n = body.ingest(res, res.get("facts") or []) if res.get("success") else 0
+        out.append({"robot": robot, "executor": ex, "skill": skill, "target": target or robot, "success": bool(res.get("success")),
+                    "failure_reason": res.get("failure_reason"), "facts": n, "entities": [e["id"] for e in res.get("entities") or []],
+                    "projection": res.get("projection"), "positions": sum(1 for c in body.calls if c.get("op") == "position"),
+                    "position_failures": [c for c in body.calls if c.get("op") == "position_failed"], "t": time.time()})
+    return out
+
 def spawn(robot, pack, ns, addr, key, out, team, max_s, planner="qwen", approvals="auto", mode="team", backend="symbolic"):
     env = dict(os.environ, CROSSBOT_WORLD_KEY=key, PYTHONUNBUFFERED="1"); env.pop("PYTHONPATH", None)
     fh = open(Path(out) / "logs" / f"{robot}.log", "a")
@@ -102,7 +131,7 @@ def summarize(out: Path, robots: List[str], tasks, timeline) -> Dict[str, Any]:
 
 def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, timeout_s=1500, done_event=None,
         backend="symbolic", live_dir=None, live_routes=None, planner="qwen", approvals="auto", keep_ns=False, events=None, mode="team",
-        quiet_s=25.0, ns=None, scenario=None, done_offer=None, ready_wait_s=600.0, layout_priors="pack"):
+        quiet_s=25.0, ns=None, scenario=None, done_offer=None, ready_wait_s=600.0, layout_priors="pack", preintake=True):
     from ....core.envpack import load_envpack
     from ....core.resume import load_resumes
     from ....core.world import SymbolicWorld
@@ -121,6 +150,7 @@ def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, ti
     if backend == "live":
         from .live import CoreLiveWorldServer       # forwards the planner's arm (B5)
         CoreLiveWorldServer.live_dir, CoreLiveWorldServer.routes = Path(live_dir), dict(live_routes or {})
+        CoreLiveWorldServer.pack_types = {e.id: e.type for e in pack.load_priors().entities}   # declared vocabulary only, no poses
         srv = CoreLiveWorldServer(world, key.encode()).start()
     else:
         from ....runtime.world_service import WorldServer
@@ -131,7 +161,7 @@ def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, ti
     store = Neo4jStore.from_env()
     log = HandoverLog(EventLog(store, ns))
     teams = dict(teams or {})
-    procs, priors = {}, None
+    procs, priors, preintake_log = {}, None, []
     if backend == "live":
         keep_ns = True                       # live runs keep their namespace: the backend proof reads it back
     t0 = time.time(); timeline, cursor = [], 0
@@ -156,6 +186,9 @@ def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, ti
                     time.sleep(2.0)
                 timeline.append({"kind": "live_executor_ready" if rp.exists() else "live_executor_missing", "robot": r_, "executor": ex_,
                                  "t": time.time(), "waited_s": round(time.time() - t_ready, 1)})
+            if preintake:
+                preintake_log = preintake_observe(srv, cv, pack, dict(live_routes or {}))
+                timeline += [{"kind": "preintake", **x} for x in preintake_log]
         procs = {r: spawn(r, pack_name, ns, srv.address, key, out, teams.get(r, EXAMPLE), timeout_s + 120, planner, approvals, mode, backend)
                  for r in robots}
         online = set()
@@ -231,6 +264,11 @@ def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, ti
         nenv = read_env()
         if backend == "live":
             refused = list(getattr(srv, "refused", []) or [])
+            if preintake_log:
+                summ["fallbacks"]["preintake"] = {"id": "PREINTAKE", "where": "launch.preintake_observe",
+                                                  "why": "the launcher (not an agent) asked each live executor to look once before the request, so the "
+                                                         "request's refs exist as perceived entities; results are measured, ids projected to pack ids",
+                                                  "calls": preintake_log}
             if scen:
                 summ["fallbacks"]["scenario"] = {"id": "SCENARIO", "where": "launch --scenario",
                                                  "why": "inputs another robot would provide in a full run (not perceived in this run)", "items": scen}
@@ -284,13 +322,14 @@ def main(argv=None):
     ap.add_argument("--scenario", default="[]", help='JSON list [{"entity":"guest_1","type":"person","fact":["sitting_at","guest_1","table_a"]}]')
     ap.add_argument("--done-offer", default=None, help="stop once a task of this kind has been offered (partial-team runs)")
     ap.add_argument("--ready-wait", type=float, default=600.0)
+    ap.add_argument("--no-preintake", action="store_true", help="live runs: skip the launcher's one pre-intake look per executor")
     ap.add_argument("--layout-priors", default="pack", choices=["pack", "none"], help="none for scenes that are not the pack layout (e.g. station scene 788)")
     a = ap.parse_args(argv)
     rep = run(a.env_pack, None if a.request in ("", "none") else a.request, json.loads(a.params), a.out, robots=a.robots,
               teams=dict(x.split("=", 1) for x in a.teams), timeout_s=a.timeout, done_event=a.done_event, backend=a.backend,
               live_dir=a.live_dir, live_routes=dict(x.split("=", 1) for x in a.live_route), planner=a.planner, approvals=a.approvals,
               keep_ns=a.keep_ns, events=json.loads(a.events), mode=a.mode, ns=a.ns, scenario=json.loads(a.scenario),
-              done_offer=a.done_offer, ready_wait_s=a.ready_wait, layout_priors=a.layout_priors)
+              done_offer=a.done_offer, ready_wait_s=a.ready_wait, layout_priors=a.layout_priors, preintake=not a.no_preintake)
     print(Path(a.out, "summary.json").read_text())
 
 

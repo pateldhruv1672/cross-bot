@@ -228,10 +228,12 @@ def validate_step(step: Dict[str, Any], catalog, caps: Sequence[str], known: set
     spec = catalog.get(sk)
     params = step.get("params") or {}
     want = set((spec.params or {}).keys())
-    if set(params) != want:
-        return f"{sk} takes parameters {sorted(want)}, got {sorted(params)}"
+    opt = dict(getattr(spec, "optional", None) or {})
+    if not want <= set(params) or not set(params) <= want | set(opt):
+        extra = f" (optional: {sorted(opt)})" if opt else ""
+        return f"{sk} takes parameters {sorted(want)}{extra}, got {sorted(params)}"
     for k, v in params.items():
-        kinds = str(spec.params.get(k))
+        kinds = str(spec.params.get(k) or opt.get(k))
         vals = v if isinstance(v, list) else [v]
         if kinds in ("entity", "object", "device", "robot", "entity_list"):
             bad = [x for x in vals if not isinstance(x, str) or x not in known]
