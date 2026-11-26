@@ -61,6 +61,18 @@ def preintake_observe(srv, canvas, pack, routes):
     stays empty and the request's refs stay missing. Listed in the report as PREINTAKE (launcher-issued sensing)."""
     from .world import BodyAdapter
     out = []
+    types = getattr(srv, "pack_types", {}) or {}
+    for robot, ex in routes.items():           # executor-addressable ids: registered as entities ONLY (type from the pack
+        rd = srv.ready(ex) or {}               # vocabulary, executor id as alias), no pose, no facts; labelled interface
+        declared = []
+        for pid, ex_id in (rd.get("entity_aliases") or {}).items():
+            if pid in types and pid not in canvas.g.entities:
+                canvas.g.add_entity(pid, types[pid], pid.replace("_", " "), [ex_id],
+                                    {"registered_from": {"source": "executor_interface", "observer": robot, "executor": ex,
+                                                         "note": "addressable by the executor (ready.json entity_aliases); no pose or state known"}}, time.time())
+                declared.append(pid)
+        if declared:
+            out.append({"robot": robot, "executor": ex, "declared_entities": declared, "pose": None, "facts": 0, "t": time.time()})
     for robot, ex in routes.items():
         rd = srv.ready(ex) or {}
         sk = rd.get("skills") or {}
@@ -344,10 +356,12 @@ def main(argv=None):
     ap.add_argument("--no-preintake", action="store_true", help="live runs: skip the launcher's one pre-intake look per executor")
     ap.add_argument("--layout-priors", default="pack", choices=["pack", "none"], help="none for scenes that are not the pack layout (e.g. station scene 788)")
     a = ap.parse_args(argv)
-    rep = run(a.env_pack, None if a.request in ("", "none") else a.request, json.loads(a.params), a.out, robots=a.robots,
+    def _json_arg(v):                         # "@path" reads the JSON from a file (Windows PowerShell 5.1 strips quotes)
+        return json.loads(open(v[1:], encoding="utf-8-sig").read() if isinstance(v, str) and v.startswith("@") else v)
+    rep = run(a.env_pack, None if a.request in ("", "none") else a.request, _json_arg(a.params), a.out, robots=a.robots,
               teams=dict(x.split("=", 1) for x in a.teams), timeout_s=a.timeout, done_event=a.done_event, backend=a.backend,
               live_dir=a.live_dir, live_routes=dict(x.split("=", 1) for x in a.live_route), planner=a.planner, approvals=a.approvals,
-              keep_ns=a.keep_ns, events=json.loads(a.events), mode=a.mode, ns=a.ns, scenario=json.loads(a.scenario),
+              keep_ns=a.keep_ns, events=_json_arg(a.events), mode=a.mode, ns=a.ns, scenario=_json_arg(a.scenario),
               done_offer=a.done_offer, ready_wait_s=a.ready_wait, layout_priors=a.layout_priors, preintake=not a.no_preintake, done_task=a.done_task)
     print(Path(a.out, "summary.json").read_text())
 
