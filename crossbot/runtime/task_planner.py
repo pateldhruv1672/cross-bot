@@ -92,37 +92,6 @@ def skills_text(catalog, caps: Sequence[str]) -> str:
     return "\n".join(out)
 
 
-def reach_table(robot: str, resume, pack, g, entities: Sequence[str]) -> str:
-    """Per-arm reach for a fixed-base robot, from its resume (arm mounts, reach) and positions in memory. Mobile robots:
-    a note that they must go near a target first."""
-    if getattr(resume, "mobile", False):
-        return f"{robot} is mobile: it must be near a target (navigate_to/carry) before it can pick, place or press there."
-    dep = (getattr(pack, "deployment", None) or {}).get(robot)
-    mount = (dep or {}).get("mount") if isinstance(dep, dict) else getattr(dep, "mount", None)
-    mp = _pos(g, mount)
-    arms = list(getattr(getattr(resume, "manipulation", None), "arms", None) or [])
-    if mp is None or not arms:
-        return f"{robot}: no arm geometry available."
-    yaw = math.radians(_yaw(g, mount) or 0.0)
-    top = mp[2] if len(mp) > 2 else 0.0
-    rows = []
-    for a in arms:
-        x, y, z = a.mount_xyz
-        b = (mp[0] + x * math.cos(yaw) - y * math.sin(yaw), mp[1] + x * math.sin(yaw) + y * math.cos(yaw), top + z)
-        reach_ok, far = [], []
-        for e in entities:
-            p = _reach_point(g, e)
-            if p is None:
-                continue
-            d = math.dist(b[:len(p)], p[:len(b)]) if len(p) >= 3 else math.dist(b[:2], p[:2])
-            (reach_ok if d <= a.reach_m + 0.03 else far).append(f"{e} ({d:.2f} m)")
-        rows.append(f"- arm '{a.id}' (reach {a.reach_m:.2f} m) can reach: {', '.join(reach_ok) or 'nothing listed'}; "
-                    f"cannot reach: {', '.join(far) or 'none'}")
-    return (f"{robot} is a fixed station with {len(arms)} arms. Each pick and each place is done by ONE arm, and an arm can only "
-            f"pick or place at entities it can reach; an arm holding an object cannot pass it directly to the other arm in the air.\n"
-            + "\n".join(rows))
-
-
 def _pos(g, eid):
     if not eid:
         return None
@@ -132,29 +101,72 @@ def _pos(g, eid):
             return tuple(float(v) for v in est.position)
     except Exception:
         pass
-    e = getattr(g, "entities", {}).get(eid)
-    p = getattr(e, "pos", None) or (getattr(e, "attrs", {}) or {}).get("pos") if e is not None else None
-    return tuple(float(v) for v in p) if p else None
-
-
-def _yaw(g, eid):
-    e = getattr(g, "entities", {}).get(eid)
-    if e is None:
-        return None
-    for k in ("yaw", "yaw_deg"):
-        v = getattr(e, k, None) if hasattr(e, k) else (getattr(e, "attrs", {}) or {}).get(k)
-        if v is not None:
-            return float(v)
     return None
 
 
-def _reach_point(g, eid):
-    e = getattr(g, "entities", {}).get(eid)
-    attrs = (getattr(e, "attrs", None) or {}) if e is not None else {}
-    pp = attrs.get("place_point")
-    if pp:
-        return tuple(float(v) for v in pp)
-    return _pos(g, eid)
+def _prior_pos(pri, eid, depth=0):
+    e = pri.get(eid) if pri else None
+    if e is None or depth > 3:
+        return None
+    if e.get("parent"):
+        p = _prior_pos(pri, e["parent"], depth + 1)
+        off = e.get("offset") or (0.0, 0.0, 0.0)
+        return None if p is None else tuple(float(a) + float(b) for a, b in zip(p, off))
+    return tuple(float(v) for v in (e.get("place_point") or e.get("pos") or ())) or None
+
+
+def entity_point(g, pri, eid, depth=0):
+    """Where an entity is, for reach: a measured pose in memory first; an object resting on a support (current fact
+    on(x, s) in memory) is at the support; otherwise the environment map prior (place point for fixtures)."""
+    p = _pos(g, eid)
+    if p is not None and len(p) >= 2:
+        return p
+    if depth < 3:
+        for f in getattr(g, "facts", {}).values():
+            if f.subject == eid and f.predicate == "on" and getattr(f, "valid_to", None) is None and isinstance(f.obj, str):
+                q = entity_point(g, pri, f.obj, depth + 1)
+                if q is not None:
+                    return q
+    return _prior_pos(pri, eid)
+
+
+def reach_table(robot: str, resume, pack, g, entities: Sequence[str]) -> str:
+    """Per-arm reach for a fixed-base robot, from its resume (arm mounts, reach) and entity positions (memory, else the
+    pack's map priors). Mobile robots: a note that they must go near a target first."""
+    if getattr(resume, "mobile", False):
+        return f"{robot} is mobile: it must be near a target (navigate_to/carry) before it can pick, place or press there."
+    try:
+        pri = {e["id"] if isinstance(e, dict) else e.id: (e if isinstance(e, dict) else e.__dict__) for e in pack.load_priors().entities}
+    except Exception:
+        pri = {}
+    dep = (getattr(pack, "deployment", None) or {}).get(robot)
+    mount = (dep or {}).get("mount") if isinstance(dep, dict) else getattr(dep, "mount", None)
+    mp = entity_point(g, pri, mount) if mount else None
+    arms = list(getattr(getattr(resume, "manipulation", None), "arms", None) or [])
+    if mp is None or not arms:
+        return f"{robot}: no arm geometry available."
+    yaw = math.radians(float((pri.get(mount) or {}).get("yaw_deg") or 0.0))
+    top = mp[2] if len(mp) > 2 else 0.0
+    rows = []
+    for a in arms:
+        x, y, z = a.mount_xyz
+        b = (mp[0] + x * math.cos(yaw) - y * math.sin(yaw), mp[1] + x * math.sin(yaw) + y * math.cos(yaw), top + z)
+        reach_ok, far = [], []
+        for e in entities:
+            if e == mount or e == robot:
+                continue
+            p = entity_point(g, pri, e)
+            if p is None:
+                continue
+            d = math.dist(b, p) if len(p) >= 3 else math.dist(b[:2], p[:2])
+            if d > 3.0:
+                continue                              # far away things are not part of this station
+            (reach_ok if d <= a.reach_m + 0.03 else far).append(f"{e} ({d:.2f} m)")
+        rows.append(f"- arm '{a.id}' (reach {a.reach_m:.2f} m) can reach: {', '.join(reach_ok) or 'nothing listed'}; "
+                    f"cannot reach: {', '.join(far) or 'none'}")
+    return (f"{robot} is a fixed station with {len(arms)} arms (distances from each arm base, current positions). Each pick and each place is done by ONE arm, "
+            f"and an arm can only pick or place at entities it can reach; an arm holding an object cannot pass it directly to the other arm in the air.\n"
+            + "\n".join(rows))
 
 
 def facts_text(g, max_n: int = 160) -> str:
