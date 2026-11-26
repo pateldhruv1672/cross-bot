@@ -78,6 +78,9 @@ p.add_argument("--release-squat", type=float, default=0.0,
                     "of dev24); abort to hold on contact after 10 mm, pelvis drift > 10 mm, torso pitch change > 3 deg or "
                     "tray motion > 2 mm; step back at the lowered height only if release_plan.release_clear AND "
                     "tray.hands_clear pass on the measured state; rise after the retreat. 0 = off")
+p.add_argument("--squat-lead-m", type=float, default=0.010,
+               help="SquatMonitor command lead-ahead over the measured pelvis descent (m); dev25/dev26 default is 0.010; "
+                    "lowering it makes the squat command track measured descent more closely (candidate fix for s16-style drift aborts)")
 p.add_argument("--release-unload", choices=["planned", "servo", "servo_tilt"], default="planned",
                help="planned = dev24/dev25 unload to the planned pose 5 mm under the floor; servo = tray.UnloadServo: "
                     "lower the hands along the measured tray -z until measured contact <= 0.5 N for 0.2 s, then 3 mm more "
@@ -1147,7 +1150,7 @@ def control(e, t):
                 qs = e["q_unload"]
                 H0 = 0.74; s0 = e["squat0"]
                 if "squat_mon" not in e:
-                    e["squat_mon"] = TR.SquatMonitor(float(tr[2]), t, args.release_squat, strict=args.release_unload in ("servo", "servo_tilt"))
+                    e["squat_mon"] = TR.SquatMonitor(float(tr[2]), t, args.release_squat, strict=args.release_unload in ("servo", "servo_tilt"), limits=dict(TR.SQUAT_LIMITS, lead_m=args.squat_lead_m))
                     e["squat_cmd"] = 0.0; e["squat_t"] = t
                 mon = e["squat_mon"]
                 e["squat_cmd"] = min(e["squat_cmd"] + 0.05 * max(0.0, t - e["squat_t"]), mon.command(float(tr[2]))); e["squat_t"] = t
