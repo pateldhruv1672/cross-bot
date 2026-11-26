@@ -176,8 +176,8 @@ class PlannerAgent(Agent):
             evs = sorted({fid for c in r.checked for fid in c["fact_ids"][:1]})
             try:
                 if e.offer:
-                    rec = self.ho.offer(e.kind, params, cause=t["task_id"], evidence=evs, vouched=(t["payload"].get("refs") or []))
-                    rec["via"] = "pack_emits_fallback"
+                    rec = self.ho.offer(e.kind, params, cause=t["task_id"], evidence=evs, vouched=(t["payload"].get("refs") or []),
+                                        via="pack_emits_fallback")
                 else:
                     rec = self.ho.publish(e.kind, {"params": params}, refs=[v for v in params.values() if isinstance(v, str)], evidence=evs,
                                           causes=[t["task_id"]], task_id=t["task_id"])
@@ -237,8 +237,7 @@ class PlannerAgent(Agent):
             h = {"skill": OFFER, "params": step.get("params"), "ok": False, "executed": False, "why": f"REJECTED: unknown handover kind {kind!r}"}
             return Command(goto=self.spec.name, update={**upd, "history": [h], "route": [self.visit(h["why"])]})
         try:
-            rec = self.ho.offer(kind, params, cause=t["task_id"], vouched=(t["payload"].get("refs") or []))
-            rec["via"] = "planner"
+            rec = self.ho.offer(kind, params, cause=t["task_id"], vouched=(t["payload"].get("refs") or []), via="planner")
             h = {"skill": OFFER, "params": {"kind": kind, **params}, "ok": True, "executed": False, "why": None}
             return Command(goto=self.spec.name, update={**upd, "history": [h], "handovers": [rec],
                                                         "route": [self.visit(f"offered {kind} {json.dumps(params)}", latency_s=round(dt, 1))]})

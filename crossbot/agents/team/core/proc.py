@@ -93,6 +93,9 @@ class TeamProcess:
             intr = res["__interrupt__"][0]
             res = self.graph.invoke(Command(resume=self.approve(intr.value)), cfg)
         route = res.get("route") or []
+        if (res.get("outcome") or {}).get("status") == "idle":      # nothing to do: not worth a journal line
+            self.st.d["active"] = None; self.st.save()
+            return res
         self.ctx.journal("team_run", thread=thread, **meta, outcome=res.get("outcome"), phase=res.get("phase"), wall_s=round(time.time() - t0, 1),
                          agents_visited=sorted({r["agent"] for r in route}), n_route=len(route), planner_calls=res.get("planner_calls"),
                          history=res.get("history"), handovers=res.get("handovers"), vetoes=len(res.get("vetoes") or []))
