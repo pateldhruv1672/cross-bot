@@ -43,14 +43,39 @@ def load_factory(spec: str) -> Callable:
     return f
 
 
+def _kwargs(kw: str) -> Dict[str, Any]:
+    """'{"json": ...}', '@file.json' or 'k=v&k2=v2' (Windows PowerShell 5.1 strips the quotes of inline JSON arguments)."""
+    if not kw:
+        return {}
+    if kw.startswith("@"):
+        return json.loads(Path(kw[1:]).read_text(encoding="utf-8-sig"))
+    if kw.lstrip().startswith("{"):
+        return json.loads(kw)
+    out: Dict[str, Any] = {}
+    for part in kw.split("&"):
+        k, sep, v = part.partition("=")
+        if not sep or not k:
+            raise BindingError(f"binding kwargs {kw!r}: expected k=v&k2=v2, JSON or @file")
+        try:
+            out[k] = json.loads(v)
+        except ValueError:
+            out[k] = v
+    return out
+
+
 def parse_bind(s: str) -> Dict[str, Any]:
-    """robot=executor=module:factory[?{"json": "kwargs"}]"""
+    """robot=executor=module:factory[?kwargs] with kwargs as k=v&k2=v2, JSON or @file.json"""
     try:
         robot, executor, rest = s.split("=", 2)
     except ValueError:
         raise BindingError(f"--bind {s!r}: expected robot=executor=module:factory")
     spec, _, kw = rest.partition("?")
-    return {"robot": robot, "executor": executor, "factory": spec, "kwargs": json.loads(kw) if kw else {}}
+    try:
+        return {"robot": robot, "executor": executor, "factory": spec, "kwargs": _kwargs(kw)}
+    except BindingError:
+        raise
+    except Exception as e:
+        raise BindingError(f"--bind {s!r}: kwargs not readable: {type(e).__name__}: {e}") from e
 
 
 def jdump(path: Path, obj: Any) -> None:
