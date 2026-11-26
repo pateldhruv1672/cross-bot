@@ -15,10 +15,15 @@ base = f"https://huggingface.co/{'datasets/' if rtype=='dataset' else ''}{repo}/
 def cdn(f):
     r = requests.get(base + f, headers=H, allow_redirects=False, stream=True, timeout=30); r.close()
     return r.headers.get("location") or base + f
+
+
+def auth_for(u):
+    # Signed CDN URLs must not carry the token; direct huggingface.co URLs (small, non-LFS files) need it.
+    return H if u.startswith("https://huggingface.co/") else {}
 for f in files:
     out = os.path.join(dest, f); os.makedirs(os.path.dirname(out), exist_ok=True)
     if os.path.exists(out + ".done"): print("skip", f, flush=True); continue
-    url = cdn(f); total = int(requests.head(url, timeout=30).headers["content-length"])
+    url = cdn(f); total = int(requests.head(url, headers=auth_for(url), timeout=30, allow_redirects=True).headers["content-length"])
     if not os.path.exists(out) or os.path.getsize(out) != total:
         with open(out, "ab") as fh: fh.truncate(total)
     segf = out + ".segs"; done = set(json.load(open(segf))) if os.path.exists(segf) else set()
@@ -28,7 +33,7 @@ for f in files:
         for attempt in range(20):
             try:
                 u = cdn(f)
-                with requests.get(u, headers={"Range": f"bytes={s}-{e}"}, stream=True, timeout=(20, 60)) as r:
+                with requests.get(u, headers={**auth_for(u), "Range": f"bytes={s}-{e}"}, stream=True, timeout=(20, 60)) as r:
                     assert r.status_code == 206, r.status_code
                     buf = bytearray()
                     for c in r.iter_content(4 << 20): buf += c
