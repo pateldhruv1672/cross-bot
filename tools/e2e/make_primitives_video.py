@@ -9,7 +9,7 @@ frames = sorted(glob.glob(os.path.join(ep, "frames", "*.npz")))
 rows = [json.loads(l) for l in open(os.path.join(ep, "steps.jsonl"), encoding="utf-8")]
 calls = [json.load(open(f, encoding="utf-8")) for f in sorted(glob.glob(os.path.join(resdir, "*.json")))]
 F = "C:/Windows/Fonts/segoeui.ttf"; FB = "C:/Windows/Fonts/segoeuib.ttf"
-ft, fb, fs = ImageFont.truetype(FB, 26), ImageFont.truetype(FB, 18), ImageFont.truetype(F, 16)
+ft, fb, fs = ImageFont.truetype(FB, 24), ImageFont.truetype(FB, 17), ImageFont.truetype(F, 15)
 W, H = 848, 480
 def label(c):
     p = c.get("params") or {}
@@ -17,7 +17,7 @@ def label(c):
 def panel(t, speed):
     im = Image.new("RGB", (W, H), (250, 250, 250)); d = ImageDraw.Draw(im)
     d.text((22, 14), "xArm station: generic primitives from shared memory", font=ft, fill=(24, 24, 27))
-    d.text((22, 50), "scene 788 · calls sent by a test driver (no planner); arm chosen by reach", font=fs, fill=(82, 82, 91))
+    d.text((22, 50), "scene 788 · DIAGNOSTIC: calls sent by a test driver (no planner); arm chosen by reach", font=fs, fill=(82, 82, 91))
     d.text((22, 72), "sim t = %6.1f s    %s" % (t, speed), font=fb, fill=(19, 121, 91))
     y = 104
     for c in calls:
@@ -27,16 +27,14 @@ def panel(t, speed):
         elif t <= t1 + 0.05 and t1 - t0 > 0.05:
             col, mark = (24, 24, 27), "now "
         else:
-            col, mark = ((19, 121, 91), "ok  ") if c["success"] else ((190, 18, 60), "FAIL")
+            col, mark = ((19, 121, 91), "ok  ") if c["success"] else ((190, 18, 60), "no  ")
         arm = (c.get("measured") or {}).get("arm")
         d.text((22, y), "%s %s  %s%s" % (mark, c["seq"], label(c), ("  [%s arm]" % arm) if arm and c["skill"] in ("place", "press") else ""), font=fs, fill=col)
-        y += 24
-        if t > t1 and c["skill"] == "place" and c["success"]:
-            m = c.get("measured") or {}
-            d.text((52, y - 4), "re-perceived %.1f mm from release spot (%s)" % (m.get("err_to_release_mm") or -1, m.get("perceived_source")), font=fs, fill=(113, 113, 122)); y += 20
+        y += 21
+        if t > t1 and not c["success"] and c.get("failure_reason"):
+            d.text((60, y - 3), "refused: " + str(c["failure_reason"])[:78], font=fs, fill=(113, 113, 122)); y += 19
     fb_all = sorted({"%s %s" % (f["id"], f["where"]) for c in calls if (c.get("sim_t0") or 0) <= t for f in (c.get("fallbacks") or [])})
-    d.text((22, H - 70), "fallbacks so far: " + (", ".join(fb_all) if fb_all else "none"), font=fs, fill=(146, 64, 14))
-    d.text((22, H - 44), "F8 grasp inside place · F11 tilt guard / machine state from sim (labelled)", font=fs, fill=(113, 113, 122))
+    d.text((22, max(y + 6, H - 30)), "fallbacks so far: " + (", ".join(fb_all) if fb_all else "none"), font=fs, fill=(146, 64, 14))
     return im
 def cap(im, text):
     d = ImageDraw.Draw(im); d.rectangle([0, 0, 260, 30], fill=(255, 255, 255)); d.text((8, 4), text, font=fb, fill=(24, 24, 27)); return im
