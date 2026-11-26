@@ -435,3 +435,77 @@ def from_layout_file(body: G1Body, path: Optional[str] = None, tables=None, rout
     path = path or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "envs", "coffee_lab", "layout.yaml")
     with open(path, encoding="utf-8") as f:
         return G1CafeController(body, yaml.safe_load(f), tables=tables, route_fallback=route_fallback)
+
+
+class DirBridge:
+    """File protocol (cross-bot/state/parallelRun/e2eLive/protocol) around one controller: <run>/cmd/<seq>.json in,
+    <run>/res/<seq>.json out (atomic), ready.json while idle, STOP ends. Lets the controller run in the existing one-robot
+    Isaac process today and under the café host later (the host polls the same directories)."""
+
+    def __init__(self, run_dir: str, controller: G1CafeController):
+        import json as _json
+        from pathlib import Path as _Path
+        self.json, self.d, self.c = _json, _Path(run_dir), controller
+        for sub in ("cmd", "res"):
+            (self.d / sub).mkdir(parents=True, exist_ok=True)
+        self.done, self.last_ready, self.log = set(), 0.0, open(self.d / "controller_log.jsonl", "a", encoding="utf-8")
+        self.ready()
+
+    def _atomic(self, path, obj):
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(self.json.dumps(obj, default=str, indent=1), encoding="utf-8"); tmp.replace(path)
+
+    def ready(self):
+        import time as _time
+        self._atomic(self.d / "ready.json", {**self.c.ready(), "t_wall": _time.time(), "sim_t": round(self.c.sim_t, 3)})
+        self.last_ready = _time.time()
+
+    def stopped(self) -> bool:
+        return (self.d / "STOP").exists()
+
+    def _write(self, res):
+        self._atomic(self.d / "res" / f"{res['seq']}.json", res)
+        self.done.add(res["seq"]); self.log.write(self.json.dumps({"ev": "res", "res": res}, default=str) + "\n"); self.log.flush()
+        print("EXE_RES " + self.json.dumps(res, default=str), flush=True)
+        self.ready()
+
+    def tick(self, sim_t: float, dt: float):
+        import time as _time
+        self.c.sim_t = sim_t
+        if self.c.active is None:
+            for p in sorted((self.d / "cmd").glob("*.json")):
+                if p.stem in self.done:
+                    continue
+                try:
+                    cmd = self.json.loads(p.read_text(encoding="utf-8"))
+                except Exception:  # noqa: BLE001  partially written: next tick
+                    break
+                cmd.setdefault("seq", p.stem)
+                self.log.write(self.json.dumps({"ev": "cmd", "cmd": cmd}, default=str) + "\n"); self.log.flush()
+                try:
+                    res = self.c.start(cmd)
+                except Exception as ex:  # noqa: BLE001  never crash the physics loop: fail the command, keep stepping
+                    res = self._crash(ex)
+                if res is not None:
+                    self._write(res)
+                break
+            if self.c.active is None and _time.time() - self.last_ready >= 2.0:
+                self.ready()
+            return
+        try:
+            res = self.c.step(sim_t, dt)
+        except Exception as ex:  # noqa: BLE001
+            res = self._crash(ex)
+        if res is not None:
+            self._write(res)
+
+    def _crash(self, ex):
+        import traceback as _tb
+        self.log.write(self.json.dumps({"ev": "error", "trace": _tb.format_exc()}) + "\n"); self.log.flush()
+        if self.c.active is None:
+            return None
+        self.c.state = "failed"
+        return self.c._finish(False, f"controller error: {ex!r}", [], {})
+
+    def close(self):
+        self.c.stop(); self.log.close()

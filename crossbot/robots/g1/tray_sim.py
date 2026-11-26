@@ -104,6 +104,8 @@ p.add_argument("--executor-dir", default="",
                     "steps and records until STOP. Needs --scenario place and one robot")
 p.add_argument("--executor-table", default="table_a", help="coffee-lab delivery table this executor scene stands in for")
 p.add_argument("--exe-cams", default="wide,hands,side", help="executor 1x recording cameras")
+p.add_argument("--cafe-controller", action="store_true",
+               help="drive this robot with crossbot.robots.g1.cafe_controller (non-blocking controller + TraySimBody) over the --executor-dir file protocol instead of the standalone Executor; needs --executor-layout lab")
 p.add_argument("--route-fallback", choices=("off", "baseline"), default="off",
                help="F10: off (team mode) = lab-layout carry requires params.route from the G1 Navigation agent; baseline = old behaviour, the executor plans its own route (A* on the authored map), reported as fallback F10 in every result")
 p.add_argument("--executor-layout", choices=("local", "lab"), default="local",
@@ -211,6 +213,7 @@ if args.cups_visual == "mesh":
     CUP_ASSET_DIGESTS = {_aid: _lk["assets"][_aid]["content_manifest_sha256"] for _aid in ("mug_red", "mug_white")}
 DT = 0.02
 EXE = None
+CAFE = None             # --cafe-controller: DirBridge(G1CafeController(TraySimBody))
 LAB_PICK = LAB_DELIV = None
 if args.executor_layout == "lab":
     import yaml
@@ -845,7 +848,8 @@ def control(e, t):
         if not ok_s and not e.get("scene_invalid"):
             e["scene_invalid"] = {"t": round(t, 2), "reasons": why_s}
             print("SCENE_INVALID", e["k"], e["scene_invalid"], flush=True)
-        if t >= T_SETTLE and (EXE is None or e.get("scene_invalid") or EXE.allow("pick")):
+        if t >= T_SETTLE and ((EXE is None and (not e.get("ext") or e.get("ext_pick"))) or e.get("scene_invalid")
+                             or (EXE is not None and EXE.allow("pick"))):
             if e.get("scene_invalid"):
                 e["phase"], e["t_ph"] = "scene_invalid", t
             else:
@@ -996,6 +1000,8 @@ def control(e, t):
             if ph == "hold" and tp >= T_HOLD:
                 if EXE is None:
                     start_carry(e, t, st, R, tr)
+                    if e.get("ext"):            # café controller: stand holding until it commands a walk or a place
+                        e["phase"], e["t_ph"], e["ext_pick"] = "ext_hold", t, False
                 else:
                     exe_pick_done(e, t)
                     if EXE.allow("carry"):
@@ -1037,6 +1043,24 @@ def control(e, t):
         up = W.UpperBodyCommand("joint", joints=joints, payload=pay)
     if EXE is not None and e["phase"] == "settle" and t >= T_SETTLE and EXE.allow("navigate_to") and e.get("exe_nav") is None:
         exe_nav_start(e, t, tr, R)
+    if e.get("ext"):
+        # café controller hooks (TraySimBody): base velocity comes from the controller, arms/hands from this scene's code
+        xc = e.get("ext_cmd")
+        if e["phase"] == "settle" and xc is not None and not e.get("ext_pick"):
+            e["phase"] = "ext_walk"
+        if e["phase"] == "ext_walk":
+            v_ = xc or (0.0, 0.0, 0.0)
+            cmd = W.BaseCommand(v_[0], v_[1], v_[2]); up = W.UpperBodyCommand("hold")
+            if e.get("ext_pick"):
+                e["phase"], e["ext_cmd"] = "settle", None          # hand back to the standalone approach + grasp
+                cmd = W.BaseCommand()
+        if e["phase"] == "ext_hold":
+            v_ = xc or (0.0, 0.0, 0.0)
+            cmd = W.BaseCommand(v_[0], v_[1], v_[2]); up = W.UpperBodyCommand("carry")
+            if e.get("ext_place"):
+                e["dest"] = e["dests"][e["ext_place"]]
+                e["phase"], e["t_carry"], e["ext_place"], e["ext_cmd"] = "carry", t, None, None
+                cmd = W.BaseCommand()
     if e["phase"] == "exe_nav":
         cmd, up = exe_nav_step(e, t, tr, R)
     if e["phase"] == "exe_route":
@@ -1375,7 +1399,7 @@ def control(e, t):
                     e["phase"] = "placed_done"
             joints = {n: float(v) for s_ in ("left", "right") for n, v in zip(M.ARM_JOINTS[s_], qs[s_])}
             up = W.UpperBodyCommand("joint", joints=joints, payload=pay)
-    if EXE is not None and ctrl.carry is not None and getattr(ctrl.carry, "T_tray_wrist", None) is not None \
+    if (EXE is not None or e.get("ext")) and ctrl.carry is not None and getattr(ctrl.carry, "T_tray_wrist", None) is not None \
             and e["phase"] in ("carry", "exe_wait_place", "p_settle", "p_lower"):
         e["exe_fk_tray_w"] = T_w_torso @ fk_tray_in_torso(e, q)
     if e["phase"] == "exe_wait_place":
@@ -2015,21 +2039,29 @@ if REC is not None:
             "notes": "arms.q = G1 arm joints (7 each, G1 limits, not xArm); gripper = mean Revo2 closure 0..1; extra fields: body_q (29), "
                      "pelvis, tray and cup poses, base command, controller targets"}
     writer = EpisodeWriter(os.path.join(out_dir, "episodes"), f"g1_tray_{args.scenario}_{REC['variant']}_s{REC['seed']}", meta)
+if args.cafe_controller and not (args.executor_dir and args.executor_layout == "lab"):
+    raise SystemExit("--cafe-controller needs --executor-dir and --executor-layout lab")
 if args.executor_dir:
     from crossbot.robots.g1 import tray_executor as TE  # noqa: E402
+    from pathlib import Path as _P  # noqa: E402
     if args.scenario != "place" or len(ENV) != 1:
         raise SystemExit("--executor-dir needs --scenario place and exactly one robot (one seed, --variants after)")
-    EXE = TE.Executor(args.executor_dir, args.executor_table,
-                      scene_note=f"G1 tray scene: flat tray + {len(ENV[0]['cup_v'])} cups on a pick counter; carry = straight {args.place_d} m walk; "
-                                 f"destination = counter of the same shape (top {ENV[0]['dest']['stand_top']:.3f} m) placed at {args.executor_table} tray_place in the lab frame")
-    EXE.lab = TE.LabFrame(ENV[0]["dest"]["T_world_tray"], args.executor_table, identity=args.executor_layout == "lab")
-    EXE.layout, EXE.route_fallback = args.executor_layout, args.route_fallback
-    EXE.pose_fn = exe_pose_lab
-    if args.executor_layout == "lab":
-        EXE.approach_fn = exe_approach
-    if args.executor_layout == "lab":
-        EXE.tables = sorted(ENV[0]["dests"])
-    EXE.ready()
+    _exe_dir = _P(args.executor_dir)
+    if args.cafe_controller:
+        from crossbot.robots.g1 import cafe_controller as CC, tray_body as TB  # noqa: E402
+        CAFE = CC.DirBridge(args.executor_dir, CC.from_layout_file(TB.TraySimBody(globals(), ENV[0]), route_fallback=args.route_fallback))
+    else:
+        EXE = TE.Executor(args.executor_dir, args.executor_table,
+                          scene_note=f"G1 tray scene: flat tray + {len(ENV[0]['cup_v'])} cups on a pick counter; carry = straight {args.place_d} m walk; "
+                                     f"destination = counter of the same shape (top {ENV[0]['dest']['stand_top']:.3f} m) placed at {args.executor_table} tray_place in the lab frame")
+        EXE.lab = TE.LabFrame(ENV[0]["dest"]["T_world_tray"], args.executor_table, identity=args.executor_layout == "lab")
+        EXE.layout, EXE.route_fallback = args.executor_layout, args.route_fallback
+        EXE.pose_fn = exe_pose_lab
+        if args.executor_layout == "lab":
+            EXE.approach_fn = exe_approach
+        if args.executor_layout == "lab":
+            EXE.tables = sorted(ENV[0]["dests"])
+        EXE.ready()
     from isaacsim.sensors.experimental.rtx import CameraSensor as _CS, RtxCamera as _RC  # noqa: E402
     from isaacsim.core.utils.viewports import set_camera_view as _scv  # noqa: E402
     EXECAMS = {}
@@ -2039,7 +2071,7 @@ if args.executor_dir:
         _u = UsdGeom.Camera(stage.GetPrimAtPath(_pp))
         _u.GetClippingRangeAttr().Set(Gf.Vec2f(0.05, 100.0)); _u.GetFocalLengthAttr().Set(18.0 if _n != "hands" else 14.0)
         _u.GetHorizontalApertureAttr().Set(20.955); _u.GetVerticalApertureAttr().Set(11.79)
-        _dir = EXE.d / "video" / _n; _dir.mkdir(parents=True, exist_ok=True)
+        _dir = _exe_dir / "video" / _n; _dir.mkdir(parents=True, exist_ok=True)
         EXECAMS[_n] = {"path": _pp, "sensor": _CS(_c, resolution=(540, 960), annotators=["rgb"]), "dir": _dir, "n": 0, "ts": []}
     _e0 = ENV[0]
     _Rh = _e0["dest"]["T_world_tray"][:3, :3]
@@ -2077,13 +2109,17 @@ wall0 = time.time()
 frame_i = 0
 QX = Gf.Quatd(0.0, Gf.Vec3d(1, 0, 0))
 cache = UsdGeom.XformCache()
-while S["err"] is None and ((EXE is not None and not EXE.stopped()) or
-                            (EXE is None and not S["done"] and S["ticks"] * DT < t_carry0 + args.max_sim and time.time() - wall0 < 3600)):
-    sim.step(render=not args.headless or VIDEO is not None or REC is not None or PERC is not None or EXE is not None)
+while S["err"] is None and ((EXE is not None and not EXE.stopped()) or (CAFE is not None and not CAFE.stopped()) or
+                            (EXE is None and CAFE is None and not S["done"] and S["ticks"] * DT < t_carry0 + args.max_sim and time.time() - wall0 < 3600)):
+    sim.step(render=not args.headless or VIDEO is not None or REC is not None or PERC is not None or EXE is not None or CAFE is not None)
     frame_i += 1
     if EXE is not None:
         EXE.poll(S["ticks"] * DT)
         exe_watch(ENV[0])
+        if frame_i % 2 == 0:
+            exe_capture()
+    if CAFE is not None:
+        CAFE.tick(S["ticks"] * DT, DT)
         if frame_i % 2 == 0:
             exe_capture()
     if PERC is not None:
@@ -2153,21 +2189,21 @@ while S["err"] is None and ((EXE is not None and not EXE.stopped()) or
                               cups=[c["p"] for c in last.get("cups", [])], privileged_fields=["pelvis", "tray", "cups", "imu_sim"])
 sub = None
 sim.pause()
-if EXE is not None:
-    if S["err"] is not None:
+if EXE is not None or CAFE is not None:
+    if S["err"] is not None and EXE is not None:
         EXE.fail_state("executor crashed: " + S["err"][-400:])
     _vi = {}
     for n_, c_ in EXECAMS.items():
         ts_ = c_["ts"]
         if len(ts_) > 5 and ts_[-1] > ts_[0]:
             fps_ = (len(ts_) - 1) / (ts_[-1] - ts_[0])
-            outp = EXE.d / "video" / f"{n_}_1x.mp4"
+            outp = _exe_dir / "video" / f"{n_}_1x.mp4"
             if _ffmpeg():
                 os.system(f'"{_ffmpeg()}" -loglevel error -y -framerate {fps_:.4f} -i "{c_["dir"]}/%05d.jpg" -c:v libx264 -pix_fmt yuv420p -crf 23 "{outp}"')
             _vi[n_] = {"file": str(outp), "frames": len(ts_), "fps": round(fps_, 3), "sim_t0": ts_[0], "sim_t1": ts_[-1], "speed": "1x simulation time"}
-        json.dump(ts_, open(EXE.d / "video" / f"{n_}_timestamps.json", "w"))
-    json.dump(_vi, open(EXE.d / "video" / "index.json", "w"), indent=1)
-    EXE.close()
+        json.dump(ts_, open(_exe_dir / "video" / f"{n_}_timestamps.json", "w"))
+    json.dump(_vi, open(_exe_dir / "video" / "index.json", "w"), indent=1)
+    EXE.close() if EXE is not None else CAFE.close()
 
 # ---------------- metrics ----------------
 def metrics(e):
