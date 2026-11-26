@@ -1,0 +1,437 @@
+"""Non-blocking G1 tray controller for the shared café host (crossbot/agents/team/LIVE_CAFE.md, agents/team-core).
+
+Contract (one command at a time, stepped by the host's physics loop, never blocks):
+    setup(stage, world, lab_frame) / start(cmd) -> None | result / step(sim_t, dt) -> None | result / cameras() / stop()
+Result = the live executor res protocol (seq, skill, success, failure_reason, facts with a measured source, measured incl.
+robot_pose_lab and truth_* for scoring only, evidence, sim_t0/sim_t1) plus fallbacks [{id, where, why}].
+
+What lives here: command admission, café table scope from envs/coffee_lab/layout.yaml, caller-routed walking (F10: the route
+comes from G1 Navigation; the executor never plans in team mode), arrival gates, tray-loss detection, stable-release gate and
+more than one delivery per process. What does NOT live here: whole-body control. Every physical action goes through a G1Body
+binding (GR00T lower policy, arm IK, Revo2 hands, contact sensing) that the café host provides. The standalone tray-counter
+executor (tray_sim.py + tray_executor.py) is unchanged and stays the labelled baseline.
+"""
+from __future__ import annotations
+
+import math
+import os
+from typing import Optional, Protocol
+
+import numpy as np
+
+from crossbot.robots.g1.tray_executor import route_bad, support_check
+
+ROBOT = "g1"
+SKILLS = ("navigate_to", "pick", "carry", "place")
+PICK_TARGETS = ("tray", "xarm_station", "pick_counter", "tray_pickup")
+ROUTE_END_TOL_M = 0.10                      # route must end within this of the authored approach pose
+ROUTE_START_TOL_M = 0.50                    # route must start within this of the measured pelvis
+ARRIVE_TOL_M, ARRIVE_TOL_YAW_DEG = 0.50, 15.0
+PICK_POSE_TOL_M, PICK_POSE_TOL_YAW_DEG = 0.15, 10.0
+V_MIN, STALL_S, STALL_M = 0.08, 20.0, 0.05  # GR00T barely steps below ~0.08 m/s (f10_lab_1125 stall)
+TRAY_LOST_N, TRAY_LOST_S = 0.5, 1.0         # both hands below this force for this long = tray lost
+HELD_N = 1.0
+MAX_TABLE_STANDOFF_M, MAX_FACING_ERR_DEG = 1.0, 25.0
+
+
+class G1Body(Protocol):
+    """Whole-body binding the café host must provide (not implemented in this module)."""
+
+    pose_source: str        # e.g. "Isaac pelvis root state (odometry stand-in)"; labelled in every result
+    pose_fallback: Optional[dict]   # {id, where, why} when the pose is a simulator read (G1-S3), else None
+
+    def setup(self, stage, world, lab_frame) -> None: ...
+    def pose_lab(self) -> Optional[list]: ...                       # [x, y, z, yaw_deg] coffee_lab frame
+    def fallen(self) -> bool: ...
+    def drive(self, vx: float, vy: float, wz: float, posture: str) -> None: ...   # posture "hold" | "carry"
+    def hand_contacts_N(self) -> dict: ...                          # {"left": N, "right": N}
+    def begin_pick(self, target: str) -> None: ...                  # approach + grasp + lift at the current pose
+    def pick_step(self, sim_t: float) -> Optional[dict]: ...        # None while running; {ok, reason, measured, fallbacks}
+    def begin_place(self, table: dict) -> None: ...                 # final approach + lower + release + retreat
+    def place_step(self, sim_t: float) -> Optional[dict]: ...       # None while running; {ok, reason, measured{hand_N, net_N,
+                                                                    #  tray_mass, release, tray_lab, tray_speed}, fallbacks}
+    def cameras(self) -> list: ...
+    def stop(self) -> None: ...
+
+
+def _wrap_deg(a: float) -> float:
+    return (a + 180.0) % 360.0 - 180.0
+
+
+def load_cafe_tables(layout: dict, scope=None) -> tuple[dict, dict, dict]:
+    """Delivery tables from layout.yaml, plus the tray pickup pose. A table whose authored robot_pose cannot reach its
+    tray_place (too far or not facing it) is reported as out of scope, never silently corrected."""
+    def find(d, k):
+        if isinstance(d, dict):
+            if k in d:
+                return d[k]
+            for v in d.values():
+                r = find(v, k)
+                if r is not None:
+                    return r
+        if isinstance(d, list):
+            for v in d:
+                r = find(v, k)
+                if r is not None:
+                    return r
+        return None
+    pickup = [float(v) for v in find(layout, "tray_pickup_robot_pose")]
+    ok, out = {}, {}
+    for d in layout.get("deliveries") or []:
+        tb = d["table"]
+        if scope and tb not in scope:
+            continue
+        rx, ry, ryaw = (float(v) for v in d["robot_pose"]); tx, ty = (float(v) for v in d["tray_place"])
+        dist = math.hypot(tx - rx, ty - ry)
+        facing = abs(_wrap_deg(math.degrees(math.atan2(ty - ry, tx - rx)) - ryaw))
+        rec = {"table": tb, "tray_place": [tx, ty], "approach": [rx, ry, ryaw], "standoff_m": round(dist, 3),
+               "facing_err_deg": round(facing, 1)}
+        if dist > MAX_TABLE_STANDOFF_M or facing > MAX_FACING_ERR_DEG:
+            out[tb] = {**rec, "reason": f"layout robot_pose is {dist:.2f} m from tray_place and {facing:.0f} deg off facing it"}
+        else:
+            ok[tb] = rec
+    missing = [t for t in (scope or []) if t not in ok and t not in out]
+    for t in missing:
+        out[t] = {"table": t, "reason": "not a delivery in layout.yaml"}
+    return ok, out, {"xy": pickup[:2], "yaw_deg": pickup[2]}
+
+
+class G1CafeController:
+    robot = ROBOT
+    skills = SKILLS
+
+    def __init__(self, body: G1Body, layout: dict, tables=None, route_fallback: str = "off", tray_mass_kg: float = 2.18):
+        self.body = body
+        self.tables, self.tables_out, self.pickup = load_cafe_tables(layout, tables)
+        self.route_fallback = route_fallback     # "off" (team mode) | "baseline" (executor A*, reported as F10)
+        self.tray_mass = tray_mass_kg
+        self.state = "idle"                       # idle (no tray) -> holding -> at_table -> idle (next delivery) | failed
+        self.dest = None
+        self.deliveries = 0
+        self.active = None
+        self._fb = []
+        self._job = None
+        self.sim_t = 0.0
+
+    # ---------------- contract ----------------
+    def setup(self, stage, world, lab_frame) -> None:
+        self.body.setup(stage, world, lab_frame)
+
+    def cameras(self) -> list:
+        return list(self.body.cameras())
+
+    def stop(self) -> None:
+        if self.active is not None:
+            self._finish(False, "controller stopped by the host", [], {})
+        self.body.stop()
+
+    def ready(self) -> dict:
+        """What the core live bridge reads (core-bridge-g1): skills, accepted params, state, pose."""
+        tabs = sorted(self.tables)
+        return {"executor": ROBOT, "robot": ROBOT, "skills": list(SKILLS), "state": self.state, "busy": self.active is not None,
+                "accepts": {"navigate_to": {"target": list(PICK_TARGETS) + tabs}, "pick": {"object": ["tray"]},
+                            "carry": {"object": ["tray"], "dest": tabs}, "place": {"object": ["tray"], "target": tabs}},
+                "tables_out_of_scope": self.tables_out, "deliveries": self.deliveries,
+                "robot_pose_lab": self._pose(), "robot_pose_source": self.body.pose_source, "frame": "coffee_lab",
+                "approach_poses": {"tray": self.pickup, **{t: {"xy": r["approach"][:2], "yaw_deg": r["approach"][2]}
+                                                           for t, r in self.tables.items()}}}
+
+    def start(self, cmd: dict) -> Optional[dict]:
+        if self.active is not None:
+            return self._res(cmd, False, f"busy with seq {self.active.get('seq')}", [], {})
+        pr = cmd.get("params") if isinstance(cmd.get("params"), dict) else None
+        self.active, self._fb = cmd, []
+        bad = self._admit(cmd, pr)
+        if bad:
+            return self._finish(False, bad, [], {})
+        sk = cmd["skill"]
+        if sk == "navigate_to":
+            tgt = pr["target"]
+            ap = self._approach(tgt)
+            self._start_route(pr["route"], ap, loaded=False)
+        elif sk == "pick":
+            self.body.begin_pick("tray"); self._job = {"kind": "pick", "t0": self.sim_t}
+        elif sk == "carry":
+            ap = self._approach(pr["dest"]); route = pr.get("route")
+            if not route:     # baseline only (admission refuses this in team mode)
+                from crossbot.robots.g1.carry_route import plan
+                p = self._pose()
+                route = plan(np.array(p[:2]), np.array(ap["xy"])).tolist()
+                self._fallback("F10", "carry: route", "params.route absent; executor planned its own route (--route-fallback baseline)")
+            self.dest = pr["dest"]
+            self._start_route(route, ap, loaded=True)
+        elif sk == "place":
+            self.body.begin_place(self.tables[pr["target"]]); self._job = {"kind": "place", "t0": self.sim_t}
+        return None
+
+    def step(self, sim_t: float, dt: float) -> Optional[dict]:
+        self.sim_t = sim_t
+        j = self._job
+        if self.active is None or j is None:
+            return None
+        if self.body.fallen():
+            self.state = "failed"
+            return self._finish(False, f"robot fell during {self.active['skill']}", [], {})
+        if j["kind"] == "route":
+            return self._route_step(j, sim_t, dt)
+        if j["kind"] == "pick":
+            out = self.body.pick_step(sim_t)
+            return None if out is None else self._pick_done(out)
+        if j["kind"] == "place":
+            out = self.body.place_step(sim_t)
+            return None if out is None else self._place_done(out)
+        return None
+
+    # ---------------- admission ----------------
+    def _admit(self, cmd, pr) -> Optional[str]:
+        sk = cmd.get("skill")
+        if cmd.get("robot") not in (None, ROBOT):
+            return f"command for robot {cmd.get('robot')!r}; this controller drives {ROBOT!r}"
+        if pr is None:
+            return "params must be a JSON object"
+        if sk not in SKILLS:
+            return f"skill {sk!r} not supported by the G1 café controller (supports {list(SKILLS)})"
+        if self.state == "failed":
+            return "controller state failed: no further commands accepted"
+        if sk in ("pick", "carry", "place") and pr.get("object", "tray") != "tray":
+            return f"object {pr.get('object')!r}: the G1 café controller handles the tray only"
+        p = self._pose()
+        if p is None:
+            return "measured pelvis pose unavailable"
+        if sk == "navigate_to":
+            tgt = pr.get("target")
+            if self.state != "idle":
+                return f"navigate_to refused in state {self.state}; only carry moves a loaded robot"
+            if tgt not in PICK_TARGETS and tgt not in self.tables:
+                return self._table_reason(tgt, "navigate_to target")
+            return self._route_checks(pr, tgt, p, required=True)
+        if sk == "pick":
+            if self.state != "idle":
+                return f"pick refused in state {self.state}"
+            d = math.hypot(p[0] - self.pickup["xy"][0], p[1] - self.pickup["xy"][1]); dy = abs(_wrap_deg(p[3] - self.pickup["yaw_deg"]))
+            if d > PICK_POSE_TOL_M or dy > PICK_POSE_TOL_YAW_DEG:
+                return f"pick needs the robot at the tray approach pose {self.pickup} (measured {p}, {d:.2f} m / {dy:.1f} deg): navigate_to(tray) first"
+            return None
+        if sk == "carry":
+            dest = pr.get("dest")
+            if self.state != "holding":
+                return f"carry refused in state {self.state}: tray not held"
+            if dest not in self.tables:
+                return self._table_reason(dest, "carry dest")
+            if pr.get("route") is None and self.route_fallback != "baseline":
+                return "carry needs params.route from the G1 Navigation agent (F10); executor route planning is a labelled baseline only"
+            return self._route_checks(pr, dest, p, required=False)
+        if sk == "place":
+            tgt = pr.get("target")
+            if self.state != "at_table" or tgt != self.dest:
+                return f"place {tgt!r} refused in state {self.state} (carried to {self.dest})"
+        return None
+
+    def _table_reason(self, t, what):
+        if t in self.tables_out:
+            return f"{what} {t!r} out of scope: {self.tables_out[t].get('reason')}"
+        return f"{what} {t!r} unknown (targets {list(PICK_TARGETS) + sorted(self.tables)})"
+
+    def _approach(self, tgt) -> dict:
+        if tgt in PICK_TARGETS:
+            return {"xy": list(self.pickup["xy"]), "yaw_deg": self.pickup["yaw_deg"]}
+        a = self.tables[tgt]["approach"]
+        return {"xy": a[:2], "yaw_deg": a[2]}
+
+    def _route_checks(self, pr, tgt, p, required) -> Optional[str]:
+        route = pr.get("route")
+        if route is None and not required:
+            return None
+        rb = route_bad(route)
+        if rb:
+            return rb
+        ap = self._approach(tgt)
+        given = pr.get("approach")
+        if given is not None:
+            if not (isinstance(given, list) and len(given) == 3 and not route_bad([given[:2]])):
+                return "params.approach must be [x, y, yaw_deg]"
+            if math.hypot(given[0] - ap["xy"][0], given[1] - ap["xy"][1]) > 0.01 or abs(_wrap_deg(given[2] - ap["yaw_deg"])) > 1.0:
+                return f"params.approach {given} does not match the authored approach for {tgt!r}: {ap}"
+        lim = pr.get("arrival") or {}
+        tol_m = float(lim.get("pos_tol_m", ARRIVE_TOL_M)); tol_y = float(lim.get("yaw_tol_deg", ARRIVE_TOL_YAW_DEG))
+        if not (0 < tol_m <= ARRIVE_TOL_M and 0 < tol_y <= ARRIVE_TOL_YAW_DEG):
+            return f"params.arrival must be positive and no wider than {ARRIVE_TOL_M} m / {ARRIVE_TOL_YAW_DEG} deg"
+        if math.hypot(route[0][0] - p[0], route[0][1] - p[1]) > ROUTE_START_TOL_M:
+            return f"params.route starts {math.hypot(route[0][0] - p[0], route[0][1] - p[1]):.2f} m from the measured pelvis {p[:2]}; recompute from ready.robot_pose_lab"
+        e = math.hypot(route[-1][0] - ap["xy"][0], route[-1][1] - ap["xy"][1])
+        if e > ROUTE_END_TOL_M:
+            return f"params.route ends {e:.2f} m from the {tgt} approach {ap['xy']} (tolerance {ROUTE_END_TOL_M} m). Robot not moved"
+        self.active["_arrival"] = {**ap, "pos_tol_m": tol_m, "yaw_tol_deg": tol_y}
+        return None
+
+    # ---------------- walking ----------------
+    def _start_route(self, route, ap, loaded):
+        from crossbot.robots.g1.carry_route import PurePursuit
+        p = self._pose()
+        pts = [np.array(p[:2], float)]
+        for w in route:
+            q = np.array([float(w[0]), float(w[1])])
+            if np.linalg.norm(q - pts[-1]) > 0.02:
+                pts.append(q)
+        P = np.array(pts); L = float(np.sum(np.linalg.norm(np.diff(P, axis=0), axis=1))) if len(P) > 1 else 0.0
+        self._job = {"kind": "route", "loaded": loaded, "stage": "route" if len(P) > 1 else "turn", "t0": self.sim_t,
+                     "pp": PurePursuit(P, v_max=0.15, wz_max=0.4, v_min=V_MIN) if len(P) > 1 else None,
+                     "route": np.round(P, 3).tolist(), "length_m": round(L, 2), "goal": ap,
+                     "gate": self.active.get("_arrival") or {**ap, "pos_tol_m": ARRIVE_TOL_M, "yaw_tol_deg": ARRIVE_TOL_YAW_DEG},
+                     "timeout_s": 60.0 + 3.0 * L / 0.15, "prog": (self.sim_t, list(p[:2])), "low_since": None, "tilt_note": None}
+
+    def _route_step(self, j, sim_t, dt):
+        p = self._pose(); yaw = math.radians(p[3]); posture = "carry" if j["loaded"] else "hold"
+        if j["loaded"]:
+            h = self.body.hand_contacts_N()
+            if all(float(h.get(s, 0.0)) < TRAY_LOST_N for s in ("left", "right")):
+                j["low_since"] = j["low_since"] if j["low_since"] is not None else sim_t
+                if sim_t - j["low_since"] > TRAY_LOST_S:
+                    self.body.drive(0.0, 0.0, 0.0, posture); self.state = "failed"
+                    return self._finish(False, f"tray lost during carry: both hand contacts < {TRAY_LOST_N} N since t={j['low_since']:.2f}", [], self._route_meas(j))
+            else:
+                j["low_since"] = None
+        if sim_t - j["t0"] > j["timeout_s"]:
+            return self._route_fail(j, f"route timeout after {j['timeout_s']:.0f} s in stage {j['stage']}")
+        gx, gy = j["goal"]["xy"]; gyaw = math.radians(j["goal"]["yaw_deg"])
+        if j["stage"] == "route":
+            if not j["pp"].done:
+                vx, wz = j["pp"].step(np.array(p[:2]), yaw)
+                self.body.drive(vx, 0.0, float(np.clip(wz, -0.4, 0.4)), posture)
+                t0, xy0 = j["prog"]
+                if math.hypot(p[0] - xy0[0], p[1] - xy0[1]) >= STALL_M:
+                    j["prog"] = (sim_t, list(p[:2]))
+                elif sim_t - t0 > STALL_S:
+                    return self._route_fail(j, f"route stalled: moved < {STALL_M} m in {STALL_S:.0f} s")
+                return None
+            j["stage"], j["t_stage"], j["route_s"] = ("align" if not j["loaded"] else "turn"), sim_t, round(sim_t - j["t0"], 2)
+        if j["stage"] == "align":          # unloaded only: short holonomic correction (<= ROUTE_END_TOL_M + walking error)
+            ex, ey = gx - p[0], gy - p[1]; c, s = math.cos(yaw), math.sin(yaw)
+            exr, eyr = c * ex + s * ey, -s * ex + c * ey; dist = math.hypot(ex, ey)
+            if dist > ROUTE_END_TOL_M + 0.12:
+                return self._route_fail(j, "route tracking ended too far from the approach for a local alignment")
+            vx = 0.0 if abs(exr) <= 0.02 else math.copysign(min(max(0.08, abs(exr)), 0.15), exr)
+            vy = 0.0 if abs(eyr) <= 0.02 else math.copysign(min(max(0.06, 1.2 * abs(eyr)), 0.10), eyr)
+            yerr = math.atan2(math.sin(gyaw - yaw), math.cos(gyaw - yaw))
+            self.body.drive(vx, vy, float(np.clip(1.2 * yerr, -0.4, 0.4)), posture)
+            if dist <= 0.05 and abs(yerr) <= math.radians(3.0) or sim_t - j["t_stage"] > 25.0:
+                j["stage"], j["t_stage"] = "still", sim_t
+            return None
+        if j["stage"] == "turn":           # loaded: turn in place to the table heading (no extra loaded walking)
+            yerr = math.atan2(math.sin(gyaw - yaw), math.cos(gyaw - yaw))
+            self.body.drive(0.0, 0.0, float(np.clip(1.2 * yerr, -0.4, 0.4)), posture)
+            if abs(yerr) <= math.radians(3.0) or sim_t - j["t_stage"] > 25.0:
+                j["stage"], j["t_stage"] = "still", sim_t
+            return None
+        if j["stage"] == "still":
+            self.body.drive(0.0, 0.0, 0.0, posture)
+            if sim_t - j["t_stage"] >= 1.0:
+                return self._arrive(j)
+        return None
+
+    def _route_fail(self, j, why):
+        self.body.drive(0.0, 0.0, 0.0, "carry" if j["loaded"] else "hold")   # stand and keep holding; never stop control
+        if j["loaded"]:
+            self.state = "failed"
+        return self._finish(False, why, [], self._route_meas(j))
+
+    def _route_meas(self, j):
+        return {"route": {k: v for k, v in j.items() if k not in ("pp", "prog", "low_since")}, "hand_contact_N": self.body.hand_contacts_N()}
+
+    def _arrive(self, j):
+        p = self._pose(); g = j["gate"]
+        pe = math.hypot(p[0] - g["xy"][0], p[1] - g["xy"][1]); ye = abs(_wrap_deg(p[3] - g["yaw_deg"]))
+        tol_m, tol_y = g["pos_tol_m"], g["yaw_tol_deg"]
+        tgt = self.active["params"].get("target") if self.active["skill"] == "navigate_to" else self.dest
+        if tgt in PICK_TARGETS:
+            tol_m, tol_y = min(tol_m, PICK_POSE_TOL_M), min(tol_y, PICK_POSE_TOL_YAW_DEG)
+        ok = pe <= tol_m and ye <= tol_y
+        meas = {**self._route_meas(j), "arrive_err_m": round(pe, 3), "arrive_err_yaw_deg": round(ye, 2),
+                "tolerance": {"pos_m": tol_m, "yaw_deg": tol_y}, "approach_pose": g}
+        facts = [{"s": ROBOT, "p": "near", "o": tgt, "source": "proprioception", "position": p[:2]}] if ok else []
+        if j["loaded"]:
+            h = self.body.hand_contacts_N(); held = all(float(h.get(s, 0.0)) > HELD_N for s in ("left", "right"))
+            ok = ok and held
+            if held:
+                facts.append({"s": "tray", "p": "held_by", "o": ROBOT, "source": "interaction"})
+            self.state = "at_table" if ok else "failed"
+            why = None if ok else ("tray not held at arrival" if not held else f"arrival {pe:.2f} m / {ye:.1f} deg outside {tol_m} m / {tol_y} deg")
+        else:
+            why = None if ok else f"arrival {pe:.2f} m / {ye:.1f} deg outside {tol_m} m / {tol_y} deg"
+        return self._finish(ok, why, facts, meas)
+
+    # ---------------- manipulation results (body-owned motion, gated here) ----------------
+    def _pick_done(self, out):
+        for f in out.get("fallbacks") or []:
+            self._fallback(f["id"], f["where"], f["why"])
+        h = self.body.hand_contacts_N(); held = all(float(h.get(s, 0.0)) > HELD_N for s in ("left", "right"))
+        ok = bool(out.get("ok")) and held
+        self.state = "holding" if ok else "failed"
+        why = None if ok else (out.get("reason") or f"tray not held by both hands (contact N {h})")
+        facts = [{"s": "tray", "p": "held_by", "o": ROBOT, "source": "interaction"}] if ok else []
+        return self._finish(ok, why, facts, {**(out.get("measured") or {}), "hand_contact_N": h})
+
+    def _place_done(self, out):
+        """on(tray, table) only with measured release evidence: both hands off (< 1 N), the table carrying the tray weight
+        (tray + cups) within 35 % and the tray at rest. Missing evidence is a failure, never assumed."""
+        for f in out.get("fallbacks") or []:
+            self._fallback(f["id"], f["where"], f["why"])
+        m = out.get("measured") or {}
+        mass = float(m.get("tray_mass", self.tray_mass)); w = mass * 9.81
+        if m.get("support_contact_N") is not None:              # PhysX contact report tray <-> table (preferred)
+            hn = m.get("hand_N") or {}
+            mag = {s_: float(np.linalg.norm(np.atleast_1d(np.asarray(hn.get(s_, 0.0), float)))) for s_ in ("left", "right")}
+            sc = {"source": "tray-table contact report", "support_N": round(float(m["support_contact_N"]), 2), "tray_weight_N": round(w, 2),
+                  "hands_off": all(v < HELD_N for v in mag.values()), "supported": abs(float(m["support_contact_N"]) - w) <= 0.35 * w,
+                  "hand_N": mag}
+        elif m.get("net_N") is not None and m.get("hand_N") is not None:
+            sc = {"source": "net tray contact minus hands", **support_check(m["hand_N"], m["net_N"], mass)}
+        else:
+            sc = {"source": "missing", "hands_off": False, "supported": False}
+        speed = m.get("tray_speed")
+        stable = speed is not None and float(speed) < 0.01
+        ok = bool(out.get("ok")) and bool(sc.get("hands_off")) and bool(sc.get("supported")) and stable
+        why = None if ok else (out.get("reason") or f"release not verified: support {sc}, tray speed {speed}")
+        facts = [{"s": "tray", "p": "on", "o": self.dest, "source": "interaction", "position": m.get("tray_lab")}] if ok else []
+        if ok:
+            self.deliveries += 1; self.state = "idle"; self.dest = None
+        else:
+            self.state = "failed"
+        return self._finish(ok, why, facts, {**m, "support": sc, "stable": stable})
+
+    # ---------------- results ----------------
+    def _pose(self):
+        try:
+            p = self.body.pose_lab()
+            return p if p is not None and len(p) == 4 and all(math.isfinite(float(v)) for v in p) else None
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _fallback(self, fid, where, why):
+        if not any(f["id"] == fid and f["where"] == where for f in self._fb):
+            self._fb.append({"id": fid, "where": where, "why": why})
+
+    def _res(self, cmd, ok, why, facts, meas):
+        return {"seq": str(cmd.get("seq")), "robot": ROBOT, "skill": cmd.get("skill"), "success": bool(ok),
+                "failure_reason": None if ok else str(why), "facts": facts, "measured": meas, "evidence": [],
+                "fallbacks": [], "sim_t0": round(self.sim_t, 3), "sim_t1": round(self.sim_t, 3)}
+
+    def _finish(self, ok, why, facts, meas):
+        c = self.active
+        if self.body.pose_fallback:
+            f = self.body.pose_fallback; self._fallback(f["id"], f["where"], f["why"])
+        meas = {**meas, "robot_pose_lab": self._pose(), "robot_pose_source": self.body.pose_source,
+                "controller_state": self.state, "deliveries": self.deliveries}
+        res = {"seq": str(c.get("seq")), "robot": ROBOT, "skill": c.get("skill"), "success": bool(ok),
+               "failure_reason": None if ok else str(why), "facts": facts, "measured": meas, "evidence": [],
+               "fallbacks": list(self._fb), "mode": {"route_fallback": self.route_fallback, "host": "cafe"},
+               "sim_t0": round(float((self._job or {}).get("t0", self.sim_t)), 3), "sim_t1": round(self.sim_t, 3)}
+        self.active, self._job, self._fb = None, None, []
+        return res
+
+
+def from_layout_file(body: G1Body, path: Optional[str] = None, tables=None, route_fallback: str = "off") -> G1CafeController:
+    import yaml
+    path = path or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "envs", "coffee_lab", "layout.yaml")
+    with open(path, encoding="utf-8") as f:
+        return G1CafeController(body, yaml.safe_load(f), tables=tables, route_fallback=route_fallback)
