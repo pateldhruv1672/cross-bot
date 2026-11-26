@@ -85,6 +85,11 @@ p.add_argument("--carry-height-servo", action="store_true",
                help="carry: servo the lower-body height command so the MEASURED pelvis height stays at its value when the carry "
                     "clearance trim was measured (standing). dev33: the GR00T Walk policy holds the pelvis ~10 mm lower than "
                     "Balance for the same 0.74 command, which is the carry-clearance loss (26 vs 35 mm). Bounded +-25 mm.")
+p.add_argument("--turn-rate", type=float, default=0.4,
+               help="scenario turn: max in-place yaw rate (rad/s) of the turn legs; 0.4 = previous fixed value")
+p.add_argument("--thumb-press-m", type=float, default=0.002,
+               help="flat-tray thumb lock: how far the FK thumb-tip target presses into the rim top (m); 0.002 = previous default. "
+                    "Deeper = firmer clamp (position target, force via the hand PD).")
 p.add_argument("--release-unload", choices=["planned", "servo", "servo_tilt"], default="planned",
                help="planned = dev24/dev25 unload to the planned pose 5 mm under the floor; servo = tray.UnloadServo: "
                     "lower the hands along the measured tray -z until measured contact <= 0.5 N for 0.2 s, then 3 mm more "
@@ -516,7 +521,7 @@ for _s, _sy in (("left", 1.0), ("right", -1.0)):
             _best = (_q, _inf)
     Q_INIT[_s] = _best[0]
     print("QINIT", _s, round(_best[1]["pos_err"] * 1000, 2), np.round(_best[0], 2).tolist(), flush=True)
-THUMB = TR.TrayCarry.thumb_lock(TRAY, "left") if args.tray == "flat" else None
+THUMB = TR.TrayCarry.thumb_lock(TRAY, "left", press_m=args.thumb_press_m) if args.tray == "flat" else None
 if args.tray == "flat" and THUMB is None:
     raise SystemExit("no FK thumb lock for this tray")
 swing_cmd = np.array(THUMB["swing"]) if THUMB else np.array(TR.TrayCarry.THUMB_SWING)
@@ -634,7 +639,7 @@ def scenario_cmd(e, tc, st_xy, st_yaw):
             err = math.atan2(math.sin(target - st_yaw), math.cos(target - st_yaw))
             if abs(err) < math.radians(4):
                 seq.update(i=seq["i"] + 1, xy0=st_xy.copy(), yaw0=target, t0=tc)
-            return (0.0, 0.0, float(np.clip(1.2 * err, -0.4, 0.4))), tc > 80
+            return (0.0, 0.0, float(np.clip(1.2 * err, -args.turn_rate, args.turn_rate))), tc > 80
         e["arrived"] = e["arrived"] or round(tc, 2)
         return (0.0, 0.0, 0.0), tc > e["arrived"] + 3.0
     if sc == "route":
@@ -1391,6 +1396,8 @@ def log(e, t, tr, R, lt, T_tray, cmd, out):
         # kinematic contact proxy: wrists in the tray frame (grasp z = -0.021 m); wrist roll/yaw tracking error
         Ti = np.linalg.inv(T_tray)
         rec["wrist_in_tray"] = {s_: np.round((Ti @ link_T(lt, e["L"][f"{s_}_wrist_yaw_link"]))[:3, 3], 4).tolist() for s_ in ("left", "right")}
+        _Wt = {s_: Ti @ link_T(lt, e["L"][f"{s_}_wrist_yaw_link"]) for s_ in ("left", "right")}
+        rec["wrist_in_tray_yaw_deg"] = {s_: round(math.degrees(math.atan2(_Wt[s_][1, 0], _Wt[s_][0, 0])), 2) for s_ in _Wt}
         try:
             _q = npy(e["art"].get_dof_positions())[0]
             rec["wrist_err_mrad"] = {s_: [round(1000 * float(_q[e["dof"][n]] - e["targets"][0, e["dof"][n]]), 1)
