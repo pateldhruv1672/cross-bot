@@ -10,7 +10,7 @@ Monitor = the station's perception worker: the planner calls inspect(<entity>) (
 D435i + ArUco fixtures + Cosmos-pointed SAM 3 cup + depth); the monitor records what changed in memory. Positions and the
 station calibration it reports feed the safety agent; in live runs nothing positional comes from the pack map."""
 from __future__ import annotations
-import json, math, time
+import json, math, re, time
 from typing import Any, Dict, List, Optional
 
 from ..core.agents import ExecutorAgent, MemoryAuditNode, SafetyNode
@@ -41,6 +41,13 @@ def station_view(ctx, model, state):
             "attrs": model.attrs(ids), "unknown": unknown, "arms": arms, "poses": poses}
 
 
+def expect_list(x) -> List[str]:
+    """Planner 'expect' as atoms: accepts a list of strings or one string with ';'-separated atoms."""
+    if isinstance(x, str):
+        x = x.split(";")
+    return [s.strip() for s in (x or []) if isinstance(s, str) and s.strip()]
+
+
 def catalog_effects(ctx, step):
     out = []
     spec = ctx.catalog.get(step.get("skill"))
@@ -59,26 +66,48 @@ class XarmPlanner(PlannerAgent):
         super().__init__(spec, ctx)
         self.model = model
 
+    def required_ids(self, state):
+        """Entities the goal, the task parameters or the world rules name (ground ids only)."""
+        t = state.get("task") or {}
+        pay = t.get("payload") or {}
+        out = set(v for v in dict(pay.get("params") or t.get("params") or {}).values() if isinstance(v, str))
+        for c in list(pay.get("success") or []) + list(pay.get("goal") or []):
+            out |= set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", str(c).split("(", 1)[-1]))
+        for _, ifs, thens in self.model.rules:
+            for _, _, x, y in list(ifs) + list(thens):
+                out |= {z for z in (x, y) if isinstance(z, str) and not z.startswith("?")}
+        known = self.ctx.memory_ids() | set(self.model.pri)
+        cand = [e for e in out if e in known and e != self.ctx.robot]
+        types = self.model.attrs(cand)
+        return sorted(e for e in cand if types.get(e, {}).get("_type") not in ("person", "robot", "place", "dock", "region"))
+
     def body_text(self, state) -> str:
         v = station_view(self.ctx, self.model, state)
-        arms, pts = v["arms"], v["points"]
+        arms, pts, attrs = v["arms"], v["points"], v["attrs"]
         if not arms:
             return (f"{self.ctx.robot} is a fixed two-arm station. Its arm calibration has not been reported yet and no object positions "
                     f"have been perceived: use inspect on the station ({self.model.mount}) before any pick, place or press.")
         rows = []
-        for arm, a in arms.items():
-            r = sorted(f"{e} ({distance(a, pts[e]):.2f} m)" for e in v["ids"] if e in pts and distance(a, pts[e]) <= a.reach)
-            rows.append(f"- arm '{arm}' (reach {a.reach:.2f} m) holds {v['holding'][arm] or 'nothing'}; reaches now: {', '.join(r) or 'nothing'}")
-        both = [e for e in v["ids"] if e in pts and all(distance(a, pts[e]) <= a.reach for a in arms.values()) and v["attrs"].get(e, {}).get("support")]
-        unseen = sorted(e for e in v["ids"] if e not in pts)
-        return (f"{self.ctx.robot} is a fixed station with {len(arms)} arms. Every pick, place and press is done by ONE named arm "
-                f"(give \"arm\"), only at entities that arm reaches (positions below are from perception). An arm holding something cannot "
-                f"press and cannot pick. There is no hand-to-hand pass in the air: to move an object from one arm to the other, one arm "
-                f"places it on a surface both arms reach and the other arm picks it there. Pressing a device only has the effect a world "
-                f"rule describes if the rule's other conditions hold at the moment of the press. inspect(<entity>) re-perceives it "
-                f"(use it when a position is missing or may be out of date).\n" + "\n".join(rows) +
-                f"\nSurfaces both arms reach: {', '.join(both) or 'none'}" + (f"\nNo perceived position yet: {', '.join(unseen)}" if unseen else "") +
+        for e in sorted(pts):
+            cells = [f"{arm} {distance(a, pts[e]):.2f} m " + ("REACHABLE" if distance(a, pts[e]) <= a.reach else "out of reach") for arm, a in arms.items()]
+            kind = attrs.get(e, {}).get("_type") or "?"
+            sup = "; can hold objects placed on it" if attrs.get(e, {}).get("support") is True else ""
+            rows.append(f"- {e} ({kind}{sup}): " + ", ".join(cells))
+        hold = ", ".join(f"arm '{arm}' holds {v['holding'][arm] or 'nothing'}" for arm in arms)
+        both = [e for e in pts if all(distance(a, pts[e]) <= a.reach for a in arms.values()) and attrs.get(e, {}).get("support") is True]
+        unseen = [e for e in self.required_ids(state) if e not in pts]
+        reach = ", ".join(f"{arm} {a.reach:.2f} m" for arm, a in arms.items())
+        return (f"{self.ctx.robot} is a fixed station with {len(arms)} arms (reach: {reach}). Every pick, place and press is done by ONE named "
+                f"arm (give \"arm\"), and only at entities that arm REACHES in the table below (distances from the arm base to the perceived "
+                f"position). An arm holding something cannot press and cannot pick. There is no hand-to-hand pass in the air: to move an object "
+                f"from one arm to the other, one arm places it on a support both arms reach and the other arm picks it there. Pressing a device only "
+                f"has the effect a world rule describes if the rule's other conditions hold at the moment of the press. inspect(<entity>) perceives "
+                f"an entity and records its position.\nGrippers: {hold}.\nPERCEIVED ENTITIES (distance per arm):\n" + "\n".join(rows) +
+                f"\nSupports both arms reach (for passing an object between arms): {', '.join(sorted(both)) or 'none'}" +
+                (f"\nNAMED BY THE GOAL OR THE WORLD RULES BUT NOT PERCEIVED YET (no position, so no arm can use them until you inspect them): "
+                 f"{', '.join(unseen)}" if unseen else "") +
                 (f"\nUNRESOLVED: memory says you hold {v['unknown']} but no arm is recorded for it." if v["unknown"] else ""))
+
 
     def prompt(self, state, check) -> str:
         from ....runtime import task_planner as TPL
@@ -90,6 +119,10 @@ class XarmPlanner(PlannerAgent):
             fb += " Memory check: the goal is NOT yet verified (missing: " + "; ".join(check.missing + check.stale) + ")."
         base = TPL.build_prompt(self.ctx.robot, t["kind"], k, t["env"], TPL.skills_text(self.ctx.catalog, skills), TPL.rules_text(self.ctx.pack),
                                 self.body_text(state), TPL.facts_text(self.ctx.mem()), hist, fb.strip())
+        base = base.replace("<2-4 sentences: why this order>", "<one sentence, at most 30 words>")
+        base += ("\nOnly the FIRST step of your plan runs; you are asked again with the new memory after it. Return exactly ONE step "
+                 "(the next one) in plan, and keep reasoning to one short sentence. Use only the distances and REACHABLE marks above; "
+                 "do not guess positions. Give \"expect\" inside the step as a JSON list of strings.")
         pick = self.ctx.catalog.get("pick")
         if self.model.live and "for_target" in (getattr(pick, "optional", ()) or ()):
             base += ("\nFor pick from a table or other flat support, include params.for_target: the observed support you intend "
@@ -172,7 +205,7 @@ class XarmSafety(SafetyNode):
             rule_eff = sorted([list(e) for e in self.model.activation(step["params"]["device"], current_facts(self.ctx.mem()))[1]])
         if v.get("ok"):
             pred = {"catalog_effects": catalog_effects(self.ctx, step), "rule_effects": [f"{p}({s}, {o})" for s, p, o in rule_eff],
-                    "planner_expect": step.get("expect")}
+                    "planner_expect": expect_list(step.get("expect"))}
             out["scratch"] = {"expect_rule_effects": rule_eff, "prediction": pred}
             self.ctx.journal("prediction", agent=self.name, task=(state.get("task") or {}).get("task_id"), step=step, **pred)
         out["verdict"] = {**v, "clearance": "live: executor's collision-checked plan (XS1)" if self.live else "symbolic: no swept-volume model (history only)"}
@@ -255,7 +288,7 @@ class XarmAudit(MemoryAuditNode):
             elif step["skill"] == "place" and arm in holding:
                 holding[arm] = None
         pred = sc.get("prediction") or {}
-        exp = [x for x in (pred.get("planner_expect") or []) if isinstance(x, str)]
+        exp = expect_list(pred.get("planner_expect"))
         held = []
         for atom in exp:
             try:

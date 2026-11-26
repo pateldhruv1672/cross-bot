@@ -8,18 +8,31 @@ Two sources, never mixed silently:
     result's `measured`), object positions only from perceived/measured facts (`position` on skill-result facts). Pack
     priors are NOT used for positions in live runs (the scene may not be the café layout). Unknown -> the safety agent vetoes."""
 from __future__ import annotations
-import math
+import json, math
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from ....core.world import parse_atom
 from .station import Arm
 
 
+def hashable(o):
+    """Fact objects can be measured records (dict) or lists; facts are compared as tuples, so make them hashable."""
+    if isinstance(o, list):
+        return tuple(hashable(x) for x in o)
+    if isinstance(o, dict):
+        return json.dumps(o, sort_keys=True, default=str)
+    try:
+        hash(o)
+        return o
+    except TypeError:
+        return str(o)
+
+
 def current_facts(g) -> Set[Tuple[str, str, Any]]:
     out = set()
     for f in getattr(g, "facts", {}).values():
         if getattr(f, "valid_to", None) is None:
-            o = f.obj if not isinstance(f.obj, list) else tuple(f.obj)
+            o = hashable(f.obj)
             out.add((f.subject, f.predicate, o))
     return out
 
@@ -123,6 +136,12 @@ class StationModel:
             if ce is not None and getattr(ce, "attrs", None):
                 a.update(ce.attrs)
             a["_type"] = getattr(ce, "type", None) or (self.pri[e].type if e in self.pri else None)
+            if "support" not in a:      # derived from the pack's declared vocabulary, never from a pose
+                pe = self.pri.get(e)
+                if a["_type"] in ("surface", "workstation"):
+                    a["support"], a["_support_from"] = True, "type " + a["_type"]
+                elif pe is not None and getattr(pe, "place_point", None) is not None:
+                    a["support"], a["_support_from"] = True, "declared place point (receptacle slot)"
             out[e] = a
         return out
 
