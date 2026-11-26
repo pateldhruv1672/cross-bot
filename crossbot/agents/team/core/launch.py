@@ -18,7 +18,7 @@ HARNESS = "operator"
 EXAMPLE = "crossbot.agents.team.core.example:build_team"
 
 
-def seed_layout_priors(pack, canvas, t=None):
+def seed_layout_priors(pack, canvas, t=None, join=False):
     """Live runs: shared memory starts from the environment MAP (pack priors: places, fixtures, objects with their layout
     poses), never from the symbolic world. People are not seeded (they are perceived). Every seeded object placement fact is
     returned so the report lists it as a prior (source=layout), not as a perceived fact."""
@@ -26,13 +26,15 @@ def seed_layout_priors(pack, canvas, t=None):
     pri = pack.load_priors()
     ents, facts = [], []
     for rid, r in pri.regions.items():
+        if join and rid in getattr(canvas.g, "regions", {}):
+            continue
         try:
             canvas.g.add_place(rid, getattr(r, "label", None) or rid, r.polygon, getattr(r, "z_range", None), source="layout")
         except Exception:
             canvas.g.add_entity(rid, "place", rid, [], {"registered_from": {"source": "layout"}}, t)
     people = {e.id for e in pri.entities if e.type == "person"}
     for e in pri.entities:
-        if e.id in people:
+        if e.id in people or (join and e.id in canvas.g.entities):
             continue
         canvas.g.add_entity(e.id, e.type, e.label or e.id.replace("_", " "), list(e.aliases or []),
                             {**dict(e.attrs or {}), "registered_from": {"source": "layout", "observer": "map", "t": t}}, t)
@@ -42,7 +44,7 @@ def seed_layout_priors(pack, canvas, t=None):
             except Exception:
                 pass
         ents.append(e.id)
-    for s, p, o in pri.facts:
+    for s, p, o in ([] if join else pri.facts):     # joining a run's namespace: never re-assert layout placements over measured state
         if s in people:
             continue
         canvas.g.assert_fact(s, p, o, t, observer="map", source="layout", evidence=["envs pack priors"])
@@ -131,7 +133,7 @@ def summarize(out: Path, robots: List[str], tasks, timeline) -> Dict[str, Any]:
 
 def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, timeout_s=1500, done_event=None,
         backend="symbolic", live_dir=None, live_routes=None, planner="qwen", approvals="auto", keep_ns=False, events=None, mode="team",
-        quiet_s=25.0, ns=None, scenario=None, done_offer=None, ready_wait_s=600.0, layout_priors="pack", preintake=True):
+        quiet_s=25.0, ns=None, scenario=None, done_offer=None, ready_wait_s=600.0, layout_priors="pack", preintake=True, done_task=None):
     from ....core.envpack import load_envpack
     from ....core.resume import load_resumes
     from ....core.world import SymbolicWorld
@@ -164,13 +166,23 @@ def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, ti
     procs, priors, preintake_log = {}, None, []
     if backend == "live":
         keep_ns = True                       # live runs keep their namespace: the backend proof reads it back
-    t0 = time.time(); timeline, cursor = [], 0
+    joined = None
+    if request_kind is None:                 # joining an existing run's namespace (e.g. G1 after the xArm run): start at its current seq
+        prior = log.poll_all(after_seq=0, limit=100000) or []
+        cursor_join = max([int(e.get("seq") or 0) for e in prior] or [0])
+        joined = {"seq": cursor_join, "events": len(prior),
+                  "terminal_tasks": sorted(x["task_id"] for x in log.tasks() if x.get("status") not in ("offered", "claimed", "accepted", "in_progress")),
+                  "open_tasks": [{"task_id": x["task_id"], "kind": x.get("kind"), "status": x.get("status")} for x in log.tasks()
+                                 if x.get("status") in ("offered", "claimed", "accepted", "in_progress")]}
+    t0 = time.time(); timeline, cursor = [], (joined or {}).get("seq", 0)
+    if joined:
+        timeline.append({"kind": "joined_namespace", **joined, "t": time.time()})
     try:
         scen = []
         if backend == "live":
             from ....memory.canvas import SharedCanvas
             cv = SharedCanvas(store, ns)
-            priors = seed_layout_priors(pack, cv) if layout_priors == "pack" else {"entities": 0, "facts": [], "skipped": f"--layout-priors {layout_priors}"}
+            priors = seed_layout_priors(pack, cv, join=bool(joined and joined["events"])) if layout_priors == "pack" else {"entities": 0, "facts": [], "skipped": f"--layout-priors {layout_priors}"}
             for sc in scenario or []:            # scenario inputs standing in for another robot (e.g. Go2's guest registration)
                 if sc.get("entity"):
                     cv.g.add_entity(sc["entity"], sc.get("type", "object"), sc.get("label") or sc["entity"].replace("_", " "), [],
@@ -211,7 +223,7 @@ def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, ti
         done, quiet_since, offer_since = None, None, None
         OPEN = ("offered", "claimed", "accepted", "in_progress")
         while time.time() - t0 < timeout_s and done is None:
-            if done_event is None and root:     # team mode default: the request's task tree has settled (no pack event needed)
+            if done_event is None and root and not done_task:     # team mode default: the request's task tree has settled (no pack event needed)
                 ts = log.tasks()
                 rt = next((x for x in ts if x["task_id"] == root), None)
                 if rt and rt.get("status") not in OPEN and not any(x.get("status") in OPEN for x in ts):
@@ -225,6 +237,11 @@ def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, ti
                     if backend == "live":       # no symbolic world edits in live runs
                         pending.remove(ev); timeline.append({"kind": "scenario_event_ignored_live", **ev, "t": time.time()}); continue
                     srv.handle("set_fact", *ev["set_fact"]); pending.remove(ev); timeline.append({"kind": "scenario_event", **ev, "t": time.time()})
+            if done_task and done is None:      # stop when a task of this kind (not already terminal at join) reaches a terminal state
+                old_terminal = set((joined or {}).get("terminal_tasks") or [])
+                hit = next((x for x in log.tasks() if x.get("kind") == done_task and x["task_id"] not in old_terminal and x.get("status") not in OPEN), None)
+                if hit:
+                    done = {"kind": "task_terminal:" + done_task, "task_id": hit["task_id"], "status": hit.get("status"), "t": time.time()}
             if done_offer and done is None:     # partial-team runs: stop once the team has offered the follow-on (e.g. deliver_tray)
                 hit = next((x for x in log.tasks() if x.get("kind") == done_offer), None)
                 if hit:
@@ -278,7 +295,8 @@ def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, ti
             from .readback import readback
             rb = {"all": readback(ns), **{r_: readback(ns, r_) for r_ in sorted(set(robots) | {"go2"})}}
             (out / "readback.json").write_text(json.dumps(rb, indent=1, default=str))
-        report = {"env_pack": pack_name, "namespace": ns, "backend": backend, "mode": mode, "fallbacks": summ["fallbacks"],
+        report = {"env_pack": pack_name, "namespace": ns, "backend": backend, "mode": mode, "fallbacks": summ["fallbacks"], "joined": joined,
+                  "done": done,
                   "neo4j": {"uri": nenv.get("NEO4J_URI"), "database": nenv.get("NEO4J_DATABASE", "neo4j"), "namespace": ns, "kept": keep_ns},
                   "live": None if backend != "live" else {"routes": dict(live_routes or {}), "live_dir": str(live_dir), "refused_by_bridge": refused,
                            "results": [{k_: x.get(k_) for k_ in ("robot", "skill", "params", "seq", "success", "failure_reason", "facts", "fallbacks",
@@ -322,6 +340,7 @@ def main(argv=None):
     ap.add_argument("--scenario", default="[]", help='JSON list [{"entity":"guest_1","type":"person","fact":["sitting_at","guest_1","table_a"]}]')
     ap.add_argument("--done-offer", default=None, help="stop once a task of this kind has been offered (partial-team runs)")
     ap.add_argument("--ready-wait", type=float, default=600.0)
+    ap.add_argument("--done-task", default=None, help="stop when a task of this kind reaches a terminal state (joined runs: one not terminal at join)")
     ap.add_argument("--no-preintake", action="store_true", help="live runs: skip the launcher's one pre-intake look per executor")
     ap.add_argument("--layout-priors", default="pack", choices=["pack", "none"], help="none for scenes that are not the pack layout (e.g. station scene 788)")
     a = ap.parse_args(argv)
@@ -329,7 +348,7 @@ def main(argv=None):
               teams=dict(x.split("=", 1) for x in a.teams), timeout_s=a.timeout, done_event=a.done_event, backend=a.backend,
               live_dir=a.live_dir, live_routes=dict(x.split("=", 1) for x in a.live_route), planner=a.planner, approvals=a.approvals,
               keep_ns=a.keep_ns, events=json.loads(a.events), mode=a.mode, ns=a.ns, scenario=json.loads(a.scenario),
-              done_offer=a.done_offer, ready_wait_s=a.ready_wait, layout_priors=a.layout_priors, preintake=not a.no_preintake)
+              done_offer=a.done_offer, ready_wait_s=a.ready_wait, layout_priors=a.layout_priors, preintake=not a.no_preintake, done_task=a.done_task)
     print(Path(a.out, "summary.json").read_text())
 
 

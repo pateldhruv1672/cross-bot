@@ -109,6 +109,17 @@ class CoreLiveWorldServer(LiveWorldServer):
                 return f"{ex} is bound to {rd['table']} in this run (ready.json table); {skill} to {dest} refused"
         return None
 
+    def ready_pose_facts(self, robot: str) -> list:
+        """The executor's own published pose (ready.json robot_pose_lab [x, y, yaw_deg]) as at_position(robot, pose). Source is
+        what the executor declares (ready.json pose_source), else 'executor_ready'; never the symbolic world."""
+        ex = self.routes.get(robot)
+        rd = self.ready(ex) if ex else None
+        pose = (rd or {}).get("robot_pose_lab")
+        if not pose:
+            return []
+        return [{"subject": robot, "predicate": "at_position", "obj": [round(float(v), 4) for v in pose], "source": rd.get("pose_source") or "executor_ready",
+                 "position": [float(pose[0]), float(pose[1]), 0.0], "position_std": 0.05, "provenance": f"live:{ex}:ready", "t": rd.get("t_wall")}]
+
     # ---------------- protocol ----------------
     def handle(self, op: str, *a):
         if not self.strict:
@@ -119,7 +130,9 @@ class CoreLiveWorldServer(LiveWorldServer):
             robot = a[0]
             with self.lock:
                 self.calls.append((robot, "observe", None, True))
-            return {"entities": [], "facts": [], "robot": robot, "backend": "live (no symbolic observation; facts only from skill results)"}
+            facts = self.ready_pose_facts(robot)
+            return {"entities": [], "facts": facts, "robot": robot,
+                    "backend": "live (no symbolic observation; facts only from skill results" + (" and the executor's ready.json pose)" if facts else ")")}
         if op != "execute":
             return super().handle(op, *a)                        # hello / safe_stop / calls bookkeeping
         robot, step = a[0], dict(a[1])
