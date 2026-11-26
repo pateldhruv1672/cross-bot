@@ -90,6 +90,8 @@ class PlannerAgent(Agent):
                  f"{self.ho.kinds_text(exclude=[t['kind']])}\n"
                  f"Offer a handover only when work outside your own goal must follow for someone (other robots will claim it); "
                  f"do it after your own goal holds, then return an empty plan.")
+        from . import decisions
+        extra += decisions.PROMPT_HELP
         recs = list(state.get("step_records") or [])[-3:]
         if recs:
             extra += ("\n\nOUTCOMES OF YOUR RECENT STEPS (action_failed = the robot reported failure; contradicted = a fresh observation "
@@ -356,6 +358,11 @@ class PlannerAgent(Agent):
                "class": c["class"], "expected": c["expected"], "missing": c["missing"], "affected": c["affected"], "observed": c["observed"],
                "evidence": c["evidence"], "step_t0": since, "t": time.time()}
         self.ctx.journal("step_outcome", **rec)
+        from . import decisions
+        rec["decision_id"] = pred.get("decision_id")
+        decisions.update(self.ctx, pred.get("decision_id"), status="executed",
+                         outcome={"class": c["class"], "evidence": c["evidence"], "observed": c["observed"], "missing": c["missing"],
+                                  "affected": c["affected"], "t": rec["t"]})
         if c["class"] != "verified" and getattr(self.ctx, "store", None) is not None:
             try:
                 self.ctx.store.put(("robot", self.ctx.robot, "prediction_outcomes"), f"{rec['task']}:{int(rec['t'] * 1000)}", rec)
@@ -410,12 +417,28 @@ class PlannerAgent(Agent):
         self.ctx.journal("plan", task=state["task"]["task_id"], call=calls, model=self.ctx.planner.model, latency_s=round(dt, 1),
                          reasoning=str(out.get("reasoning"))[:800], plan=plan, goal_holds=out.get("goal_holds"), verified=check.ok)
         upd = {"planner_calls": calls, "plan": plan, "reasoning": str(out.get("reasoning"))[:800], "feedback": ""}
+        if out.get("recall"):                       # the planner chose to read shared decision memory before deciding (read-only)
+            from . import decisions
+            n_rec = int((state.get("scratch") or {}).get("recalls_in_row") or 0) + 1
+            if n_rec > 3:
+                why = "you asked for decision memory 3 times in a row without choosing a step; decide a step from what you have"
+                return Command(goto=self.spec.name, update={**upd, "feedback": why, "fails_in_row": int(state.get("fails_in_row") or 0) + 1,
+                                                            "scratch": {"recalls_in_row": n_rec}, "route": [self.visit("recall refused: " + why)]})
+            r = decisions.recall(self.ctx, out.get("recall"))
+            return Command(goto=self.spec.name, update={**upd, "feedback": decisions.recall_text(r), "scratch": {"recalls_in_row": n_rec},
+                                                        "route": [self.visit(f"recall {json.dumps(out.get('recall'), default=str)[:120]} -> "
+                                                                             f"{[x['id'] for x in r['results']]}", latency_s=round(dt, 1))]})
+        upd["scratch"] = {"recalls_in_row": 0}
         if not plan:
             if check.ok:
                 return self.finish({**state, **upd}, check)
             return Command(goto=self.spec.name, update={**upd, "feedback": "You returned an empty plan but the goal is not verified in memory.",
                                                         "route": [self.visit("empty plan but goal not verified", latency_s=round(dt, 1))]})
         step = dict(plan[0])
+        from . import decisions
+        drec = decisions.record(self.ctx, state, step, str(out.get("reasoning") or ""), calls)
+        decisions.put(self.ctx, drec)
+        step["decision_id"] = drec["id"]
         if step.get("skill") == OFFER:
             return self.offer_step(state, step, upd, dt)
         agent = self.route_for(step.get("skill"))
@@ -529,7 +552,9 @@ class RobotTeam:
             step = dict(state.get("step") or {})
             t0 = time.time()
             gate = self._repeat_gate(state, step)
+            from . import decisions
             if gate:
+                decisions.update(self.ctx, step.get("decision_id"), status="returned_by_check", check_reasons=[gate])
                 self.ctx.journal("repeat_without_observation", step=step, reason=gate)
                 h = {"skill": step.get("skill"), "params": step.get("params"), "arm": step.get("arm"), "ok": False, "executed": False,
                      "why": "PREDICTION CHECK: " + gate}
@@ -546,7 +571,11 @@ class RobotTeam:
             visit = {"agent": self.CHECK, "role": "prediction", "t": time.time(),
                      "note": ("pass" if r["ok"] else "returned to planner: " + "; ".join(r["reasons"]))[:300]}
             if r["ok"]:
-                return {"prediction": {**(r.get("prediction") or {}), "compared": False, "t": t0}, "route": [visit]}
+                decisions.update(self.ctx, step.get("decision_id"),
+                                 predicted={"atoms": (r.get("prediction") or {}).get("predicted_atoms"), "at": t0, "kind": "expectation"})
+                return {"prediction": {**(r.get("prediction") or {}), "compared": False, "t": t0, "decision_id": step.get("decision_id")},
+                        "route": [visit]}
+            decisions.update(self.ctx, step.get("decision_id"), status="returned_by_check", check_reasons=list(r["reasons"]))
             h = {"skill": step.get("skill"), "params": step.get("params"), "arm": step.get("arm"), "ok": False, "executed": False,
                  "why": "PREDICTION CHECK: " + "; ".join(r["reasons"])}
             return {"prediction": {}, "history": [h], "route": [visit],

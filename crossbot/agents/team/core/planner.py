@@ -20,7 +20,10 @@ THINKING_SAMPLING = {"temperature": 1.0, "top_p": 0.95, "top_k": 20, "min_p": 0.
 def reply_schema(key: str) -> Dict[str, Any]:
     """JSON schema for the ANSWER (content after the thinking): a 'reasoning' string and the required `key`. No length fields."""
     val: Dict[str, Any] = {"type": "array", "items": {"type": "object"}} if key == "plan" else {}
-    return {"type": "object", "properties": {"reasoning": {"type": "string"}, key: val}, "required": ["reasoning", key],
+    props: Dict[str, Any] = {"reasoning": {"type": "string"}, key: val}
+    if key == "plan":
+        props["recall"] = {"type": "object"}             # optional read-only decision-memory lookup (core/decisions.py)
+    return {"type": "object", "properties": props, "required": ["reasoning", key],
             "additionalProperties": True}
 
 
