@@ -232,7 +232,7 @@ class Episode:
         """While the machine brews and the cup stands upright under the outlet, the fill rises linearly with brew progress
         to the target (one_cup -> usable full, configs/assets/d00864.json brew); otherwise the brew is lost (logged)."""
         from crossbot.datagen import machine as MCH
-        st = self.panel.state; g = self.sc.get("goal", {}).get("spout")
+        st = self.panel.state; g = (getattr(self, "sc_truth", None) or self.sc).get("goal", {}).get("spout")      # perceived mode: brew physics uses the TRUE outlet
         if not st.brewing or not g or pose is None:
             return
         dur = MCH.BREW_S[st.brewing]; t = self.k / PHYS_HZ - (st.t_busy_until - dur)
@@ -1546,7 +1546,7 @@ def run_expert(ep):
     if task == "cup_place" and v == "spout_to_handover":
         return run_from_spout(ep)
     if task == "cup_place" and v == "make_coffee":
-        return run_make_coffee(ep)
+        return run_make_coffee_perceived(ep) if PERCEIVED else run_make_coffee(ep)
     return run_pick_place(ep)
 
 
@@ -1605,25 +1605,29 @@ def _qmat(q):
                      [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
 
 
-def rig_frame(name, tries=40, ep=None):
-    """Fresh colour frame of rig `name`: rgb, aligned depth (mm, colour frame), K (3x3 colour), T_world_cam (colour optical)."""
-    rg = rigs[name]; r = prev = None; stable = False
-    # The RTX annotators return frames with a latency of a few renders and no renders happen while the arm moves with
-    # --no-record: render until two consecutive frames agree (scene static after the settle), never take the first one.
-    for k in range(tries):
-        if ep is not None:          # advance sim time like the recorder (sensors tick at 15 Hz of SIM time), arm held
+def rig_frames(names, ep=None, cycles=8):
+    """Fresh colour frames of the rigs `names`: rgb, aligned depth (mm, colour frame), K (3x3 colour), T_world_cam (colour
+    optical). The RTX sensors tick at 15 Hz of SIM time and the annotators return frames a few renders late, and with
+    --no-record nothing renders while the arm moves: advance sim time (arm held) and render `cycles` times before reading,
+    never take the first frame after a motion. Bounded: no open-ended render loop."""
+    for _ in range(cycles):
+        if ep is not None:
             ep.step(SUB)
-        RenderingManager.render(); r = rg.read()
-        if r is None or k < 6:
-            prev = r; continue
-        if prev is not None and float(np.mean(np.abs(r["rgb"].astype(np.int16) - prev["rgb"].astype(np.int16)))) < 0.5:
-            stable = True; break
-        prev = r
-    if r is None or not stable:
-        raise RuntimeError(f"rig {name}: no stable frame after {tries} renders")
-    Kc = RIG_K["color"]
-    return {"rgb": r["rgb"], "depth_mm": r.get("aligned_mm"), "K": np.array([[Kc["fx"], 0, Kc["cx"]], [0, Kc["fy"], Kc["cy"]], [0, 0, 1.0]]),
-            "T_world_cam": T_of(f"{rg.path}/color", True)}
+        RenderingManager.render()
+    out = {}; Kc = RIG_K["color"]
+    for n in names:
+        r = rigs[n].read(); k = 0
+        while r is None and k < 4:
+            RenderingManager.render(); r = rigs[n].read(); k += 1
+        if r is None:
+            raise RuntimeError(f"rig {n}: no frame")
+        out[n] = {"rgb": r["rgb"], "depth_mm": r.get("aligned_mm"), "K": np.array([[Kc["fx"], 0, Kc["cx"]], [0, Kc["fy"], Kc["cy"]], [0, 0, 1.0]]),
+                  "T_world_cam": T_of(f"{rigs[n].path}/color", True)}
+    return out
+
+
+def rig_frame(name, ep=None, cycles=8):
+    return rig_frames([name], ep, cycles)[name]
 
 
 def look_poses(side, prior, cam_off):
@@ -1644,7 +1648,7 @@ def look_poses(side, prior, cam_off):
     return out, np.r_[tgt, tz]
 
 
-def look_machine(ep, side, prior, save_dir=None):
+def look_machine(ep, side, prior, save_dir=None, objects=None):
     """Perceived-input mode: move `side`'s wrist camera above the machine-top ArUco tags (aim from a PRIOR machine pose:
     the station map / layout, never the simulator), read one colour frame and solve the tags on the machine-top plane.
     Returns the measured machine pose (x, y, facing_deg) or None, plus diagnostics."""
@@ -1655,7 +1659,8 @@ def look_machine(ep, side, prior, save_dir=None):
     cam_R = Rg.T @ Tc0[:3, :3]
     other = "right" if side == "left" else "left"; osph = pl.spheres(side=other, q=ep.q(other).tolist())
     gp = dict(geo); gp["machine"] = dict(geo["machine"], pos=[prior[0], prior[1]], facing=float(prior[2]))
-    obs = W.static_obstacles(gp) + W.fixture_obstacles(ep.sc) + [W.object_box(o) for o in ep.sc["objects"] if o.get("role") != "lid"]
+    objs = ep.sc["objects"] if objects is None else objects          # perceived mode passes its perceived cup
+    obs = W.static_obstacles(gp) + W.fixture_obstacles(ep.sc) + [W.object_box(o) for o in objs if o.get("role") != "lid"]
     goals, tgt = look_poses(side, prior, cam_off); r = None; used = None; tried = []
     ep.phase = "look_machine"
     for g in goals:
@@ -1688,6 +1693,27 @@ def look_machine(ep, side, prior, save_dir=None):
     m = fp["machine"]; return (m["xyz"][0], m["xyz"][1], m["yaw_deg"]), dict(diag, machine=m)
 
 
+def return_home(ep, side, objects):
+    """Perceived mode: after the wrist look, bring the arm back to the home TCP pose (where every scripted skill starts in
+    the oracle chain) with the PERCEIVED objects as obstacles. perc_v5: going straight from the look pose into the
+    to_spout approach swept the gripper through the cup."""
+    other = "right" if side == "left" else "left"; osph = pl.spheres(side=other, q=ep.q(other).tolist())
+    obs = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + [W.object_box(o) for o in objects]
+    hf = pl.fk(side=side, q=HOME.tolist()); best = None
+    for _ in range(5):
+        r_ = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": list(hf["pos"]), "quat": list(hf["quat"])}, obstacles=obs, other_spheres=osph)
+        if not r_.get("success"):
+            continue
+        qa = np.asarray(r_["traj"]["q"], float)[:, :7]; s_ = float(np.degrees(np.abs(qa - qa[0]).max(0)).sum())
+        if best is None or s_ < best[0]:
+            best = (s_, r_)
+        if s_ <= 450.0:
+            break
+    if best is None:
+        return False
+    ep.phase = "return_home"; ep.follow(side, best[1]["traj"], C.GRIPPER_OPEN); return True
+
+
 def run_look_machine(ep):
     """Diagnostic expert (CROSSBOT_EXPERT=look_machine): arm A's wrist look at the machine tags only; scores the measured
     machine pose and the implied cup_place against the scene definition (scoring only)."""
@@ -1707,6 +1733,210 @@ def run_look_machine(ep):
     out.mkdir(parents=True, exist_ok=True); (out / "look_result.json").write_text(json.dumps(res, indent=1, default=str))
     print("LOOK_MACHINE", json.dumps(res.get("score") or res.get("failure")), flush=True)
     return res
+
+
+def _plog(msg, ep=None, **kw):
+    try:
+        nfd = len(os.listdir("/proc/self/fd"))
+    except Exception:
+        nfd = -1
+    print("PERC", json.dumps(dict(msg=msg, k=(ep.k if ep is not None else None), fds=nfd, **kw), default=str), flush=True)
+
+
+PERCEIVED = os.environ.get("CROSSBOT_PERCEIVED") == "1"     # make_coffee goals from the robot's own cameras (truth: scoring only)
+_SEG = None
+
+
+def _seg():
+    global _SEG
+    if _SEG is None:
+        from crossbot.perception import station_obs as SO
+        _SEG = SO.sam3_client(int(os.environ.get("CROSSBOT_SAM3_PORT", "18741")))
+    return _SEG
+
+
+def _xy_mm(a, b):
+    return round(float(np.hypot(a[0] - b[0], a[1] - b[1])) * 1e3, 2)
+
+
+def perceive_fixtures(ep, frames):
+    """Handover coaster and tray from the bird-eye tags (plane solve). Returns {handover: xyz, tray: {xyz, yaw_deg}}."""
+    from crossbot.perception import fiducials as FID
+    out = {}
+    for n, fr in frames.items():
+        dets = [d for d in FID.plane_detect(fr["rgb"], fr["K"], fr["T_world_cam"], geo, ep.sc) if d["id"] in (2, 3)]
+        for p, v in FID.fixture_poses(dets, geo, ep.sc).items():
+            if p not in out:
+                out[p] = dict(v, sensor=n)
+    return out
+
+
+def perceive_cup(ep, frames, model, near=None, near_tol=0.06):
+    """Cup axis xy + base height from SAM 3 masks + depth over the given frames. model = the cup's catalogue entry
+    (top_d, h). Candidates must match the catalogue radius (+-6 mm) and, if `near` is given, lie within near_tol of it.
+    Multi-view: candidates within 15 mm are fused (inverse-variance)."""
+    from crossbot.perception import station_obs as SO
+    r_model = float(model["top_d"]) / 2; cands = []
+    for n, fr in frames.items():
+        f = SO.rgbd_frame(fr, "xarm_cell", n, ep.k / PHYS_HZ)
+        for c in SO.cup_candidates(_seg(), f):
+            if "xy" not in c or abs(c["radius"] - r_model) > 0.006 or "handle_not_visible" not in c["quality"]:
+                continue
+            if near is not None and np.hypot(c["xy"][0] - near[0], c["xy"][1] - near[1]) > near_tol:
+                continue
+            cands.append(c)
+    if not cands:
+        return None, {"n_candidates": 0}
+    best = max(cands, key=lambda c: c["score"])
+    grp = [c for c in cands if np.hypot(c["xy"][0] - best["xy"][0], c["xy"][1] - best["xy"][1]) < 0.015]
+    w = np.array([1.0 / max(c["sigma_xy_m"], 5e-4) ** 2 for c in grp]); xy = (np.array([c["xy"] for c in grp]) * w[:, None]).sum(0) / w.sum()
+    rim = float(np.average([c["rim_z"] for c in grp], weights=w))
+    return {"xy": xy.tolist(), "rim_z": rim, "z_base": rim - float(model["h"]), "views": [c["sensor"] for c in grp],
+            "scores": [round(c["score"], 3) for c in grp], "radius": [round(c["radius"], 4) for c in grp]}, {"n_candidates": len(cands)}
+
+
+def _cup_dict(o, cup):
+    o2 = json.loads(json.dumps(o, default=list)); o2["pos"] = [float(cup["xy"][0]), float(cup["xy"][1]), float(cup["z_base"])]
+    o2["yaw_deg"] = 0.0; o2["pose_source"] = "perceived"; return o2      # axisymmetric cup: yaw is not observable
+
+
+def run_make_coffee_perceived(ep):
+    """make_coffee --then-tray with PERCEIVED goals (CROSSBOT_PERCEIVED=1). The cuRobo skills are the unchanged scripted
+    experts; what changes is where their goals come from: machine pose (-> spout slot, buttons, machine collision boxes)
+    from arm A's wrist look at the machine-top tags, handover coaster and tray from the bird-eye tags, cup from SAM 3 +
+    depth before every stage it is moved in. Simulator truth only scores (truth_* fields) and gates the machine's brew
+    physics (the coffee lands in the cup only if the TRUE cup is under the TRUE outlet)."""
+    from crossbot.datagen import multitable as _MT
+    sc_t, goal_t = ep.sc, ep.sc["goal"]; a_arm = goal_t.get("arm") or "left"; b_arm = "right" if a_arm == "left" else "left"
+    o0 = sc_t["objects"][0]; model = o0["dims"]; top = float(geo["top"]); stages = []; t_stage = {}
+    geo_t = json.loads(json.dumps(geo, default=list)); perc = {"remaining_privileged": [
+        "distractor object boxes and the mat box (planner obstacles)", "catalogue models: cup dims, machine model, tray model",
+        "station calibration: arm bases, table height, camera mounts", "machine prior pose (aim of the wrist look only)",
+        "IN-SKILL physics reads not yet replaced: held-cup pose after grasp (carry offsets, held sphere model, tilt guard), placed-cup box during press/arm clear, grasp-rise and place-contact checks",
+        "obstacle boxes during the look stage (taken before the perceived scene exists)"]}
+    s_cfg = cfg["tasks"][ep.job.task]["success"]
+
+    def done(ok, failure=None):
+        geo.clear(); geo.update(geo_t); ep.sc = sc_t
+        return {"ok": ok, "failure": failure, "arm": a_arm, "stages": stages, "perceived": perc, "chain": goal_t.get("chain"), "then_tray": bool(a.then_tray),
+                "stage_wall_s": t_stage, "mode": "perceived"}
+
+    def tick(name, t0):
+        t_stage[name] = round(time.time() - t0, 1)
+
+    t0 = time.time(); ep.phase = "perceive"
+    _plog('frames0', ep); frames = rig_frames(list(rigs), ep=ep); _plog('frames0 done', ep)
+    fx = perceive_fixtures(ep, {"bird_eye": frames["bird_eye"]})
+    cup, cdiag = perceive_cup(ep, frames, model); _plog('cup0', ep, cup=cup)
+    truth_cup = T.body_pose(ep.obj_path)["pos"]
+    perc["fixtures"] = {k: {kk: vv for kk, vv in v.items() if kk != "sensor"} | {"sensor": v.get("sensor")} for k, v in fx.items()}
+    perc["cup_initial"] = dict(cup or {}, **cdiag, truth_xy_err_mm=_xy_mm(cup["xy"], truth_cup) if cup else None,
+                               truth_z_base_err_mm=round((cup["z_base"] - truth_cup[2]) * 1e3, 2) if cup else None)
+    if "handover" in fx:
+        perc["fixtures"]["handover"]["truth_xy_err_mm"] = _xy_mm(fx["handover"]["xyz"], goal_t["xy"])
+    if "tray" in fx:
+        perc["fixtures"]["tray"]["truth_xy_err_mm"] = _xy_mm(fx["tray"]["xyz"], sc_t["fixtures"]["tray"]["pos"])
+    m = geo["machine"]; pert = [float(v) for v in os.environ.get("CROSSBOT_LOOK_PRIOR_PERTURB", "0.03,-0.02,4").split(",")]
+    o_seen = [_cup_dict(o0, cup)] if cup else []
+    meas, ldiag = look_machine(ep, a_arm, (m["pos"][0] + pert[0], m["pos"][1] + pert[1], float(m["facing"]) + pert[2]), objects=o_seen)
+    ldiag["returned_home"] = return_home(ep, a_arm, o_seen)
+    perc["machine"] = {"look": ldiag, "prior_perturbation": pert}; _plog('look done', ep, meas=meas)
+    tick("perceive", t0)
+    if meas is None:
+        return done(False, "perceive: machine " + str(ldiag.get("failure")))
+    if not ldiag["returned_home"]:
+        return done(False, "perceive: no plan back to home after the look")
+    if cup is None:
+        return done(False, "perceive: cup not found")
+    if "handover" not in fx:
+        return done(False, "perceive: handover tag not found")
+    geo_p = _MT.table_geometry(meas[0], meas[1], meas[2])
+    for k, v in geo_t.items():
+        geo_p.setdefault(k, v)
+    cp_t, cp_p = geo_t["machine"]["features"]["cup_place"], geo_p["machine"]["features"]["cup_place"]
+    perc["machine"].update({"pose": [round(v, 5) for v in meas], "truth_xy_err_mm": _xy_mm(meas, geo_t["machine"]["pos"]),
+                            "truth_yaw_err_deg": round((meas[2] - geo_t["machine"]["facing"] + 180) % 360 - 180, 3),
+                            "cup_place_truth_err_mm": _xy_mm(cp_p, cp_t), "cup_place_z_err_mm": round((cp_p[2] - cp_t[2]) * 1e3, 2)})
+    # perceived scene: what the skills plan with (fixtures from tags, cup perceived; distractors/mat still from the scene)
+    sc_p = json.loads(json.dumps(sc_t, default=list)); sc_p["machine"] = geo_p["machine"]
+    sc_p["fixtures"]["handover_spot"]["pos"] = [float(fx["handover"]["xyz"][0]), float(fx["handover"]["xyz"][1]), top]
+    if "tray" in fx:
+        sc_p["fixtures"]["tray"]["pos"] = [float(fx["tray"]["xyz"][0]), float(fx["tray"]["xyz"][1]), top]; sc_p["fixtures"]["tray"]["yaw_deg"] = float(fx["tray"]["yaw_deg"])
+    o_p = _cup_dict(o0, cup); sc_p["objects"][0] = o_p
+    sc_p["goal"] = dict(goal_t, xy=sc_p["fixtures"]["handover_spot"]["pos"][:2], z_base=top, spout={"xy": cp_p[:2], "z_base": float(cp_p[2])},
+                        button={"name": "one_cup", "pos": geo_p["machine"]["features"]["buttons"]["one_cup"]})
+    perc["goals"] = {"spout": sc_p["goal"]["spout"], "handover": sc_p["goal"]["xy"], "tray": sc_p["fixtures"]["tray"]["pos"][:2] if "tray" in fx else None}
+    geo.clear(); geo.update(geo_p); ep.sc = sc_p; ep.sc_truth = sc_t
+    goal = sc_p["goal"]; spout = {"type": "place", "xy": goal["spout"]["xy"], "z_base": goal["spout"]["z_base"], "arm": a_arm}
+
+    _plog('to_spout start', ep); t0 = time.time(); ep.chain_stage = "to_spout"
+    r = run_to_spout(ep, o=o_p, goal=spout, side=a_arm); r["stage"] = "to_spout"
+    p_ = T.body_pose(ep.obj_path)
+    r["truth_under_outlet"] = bool(FILL.cup_under_spout(p_["pos"], success.tilt_deg(p_["quat"]), goal_t["spout"]["xy"], goal_t["spout"]["z_base"], xy_tol=0.022))
+    r["truth_cup_to_cup_place_mm"] = _xy_mm(p_["pos"], goal_t["spout"]["xy"]); r["own_check_ok"] = r["ok"]; r["ok"] = bool(r["ok"]) and r["truth_under_outlet"]
+    stages.append(r); tick("to_spout", t0)
+    if not r["ok"]:
+        return done(False, "to_spout: " + str(r.get("failure") or "cup not under the true outlet"))
+    # where the skill itself set the cup down: the D00864 in-slot spot is shifted 14 mm out from the body and 4 mm away from
+    # the wand relative to cup_place (spout_targets, profile=True); perc_v6 used cup_place and was 14 mm off
+    _spot = spout_targets(spout["xy"], spout["z_base"], np.zeros(3), np.zeros(3), _machine_dir(), True, _wand_xy())[0]
+    place_memory = {"xy": [float(_spot[0]), float(_spot[1])], "source": "own in-slot place target (spout_targets on the perceived machine)"}
+    _plog('press start', ep); t0 = time.time(); ep.chain_stage = "press"
+    r = run_press(ep, button="one_cup", expect={"brewing": "one_cup"}, side=a_arm); r["stage"] = "press_one_cup"; stages.append(r); tick("press", t0)
+    if not r["ok"]:
+        return done(False, "press_one_cup: " + str(r.get("failure")))
+    t0 = time.time(); ep.phase = "wait_brew"; ep.chain_stage = "fill"; n = 0
+    while ep.panel.state.brewing and n < int(40 * PHYS_HZ):
+        ep.step(SUB); n += SUB
+    if ep.fill_dynamic and not ep.panel.state.brewing and 0.0 < BREW_TARGET_FRACTION - (ep.fill_fraction or 0.0) <= 0.02 \
+            and not any(b_.get("event") == "cup_not_under_spout" for b_ in ep.brew_log):
+        ep.set_fill(BREW_TARGET_FRACTION); ep.step(SUB)
+    filled = (not ep.fill_dynamic) or (ep.fill_fraction or 0.0) >= BREW_TARGET_FRACTION - 1e-6
+    stages.append({"stage": "wait_brew", "ok": (not ep.panel.state.brewing) and filled, "waited_sim_s": round(n / PHYS_HZ, 2),
+                   "fill_fraction": ep.fill_fraction, "brew_log": ep.brew_log[-6:], "note": "brew gate uses the TRUE outlet and cup"}); tick("wait_brew", t0)
+    if not stages[-1]["ok"]:
+        return done(False, "wait_brew: cup not filled")
+    # cup at the outlet: re-perceive (wrist + bird-eye); under the brew head it is often hidden -> the arm's own release pose
+    t0 = time.time(); ep.phase = "perceive_cup_spout"
+    fr2 = rig_frames(list(rigs), ep=ep); cup2, d2 = perceive_cup(ep, fr2, model, near=place_memory["xy"], near_tol=0.04)
+    tc = T.body_pose(ep.obj_path)["pos"]
+    if cup2 is None:
+        cup2 = {"xy": place_memory["xy"], "z_base": float(goal["spout"]["z_base"]), "source": place_memory["source"]}
+    perc["cup_at_spout"] = dict(cup2, **d2, truth_xy_err_mm=_xy_mm(cup2["xy"], tc), truth_z_base_err_mm=round((cup2["z_base"] - tc[2]) * 1e3, 2))
+    tick("perceive_cup_spout", t0)
+    _plog('to_handover start', ep); t0 = time.time(); ep.chain_stage = "to_handover"
+    r = run_from_spout(ep, o=_cup_dict(o0, cup2), goal={"type": "place", "xy": goal["xy"], "z_base": goal["z_base"]}, side=a_arm)
+    r["stage"] = "to_handover"; r["own_check_ok"] = r["ok"]
+    chk = success.placed(ep.track[-12:], goal_t["xy"], goal_t["z_base"], s_cfg["pos_tol_m"], s_cfg["upright_tol_deg"], s_cfg["stable_s"], ep.grip_closed[-12:], REC_HZ)
+    r["truth_check"] = chk; r["ok"] = bool(r["ok"]) and bool(chk["ok"]); stages.append(r); tick("to_handover", t0)
+    if not r["ok"]:
+        return done(False, "to_handover: " + str(r.get("failure") or chk.get("reason")))
+    if a.then_tray and _fx("clear_arm_a"):
+        r = _clear_arm(ep, a_arm, o0); r["stage"] = "arm_a_clear"; stages.append(r)
+    if a.then_tray:
+        t0 = time.time(); ep.phase = "perceive_tray"
+        fr3 = rig_frames(list(rigs), ep=ep)
+        if "tray" not in fx:
+            fx3 = perceive_fixtures(ep, fr3)
+            if "tray" not in fx3:
+                return done(False, "perceive: tray tag not found")
+            fx["tray"] = fx3["tray"]; perc["fixtures"]["tray"] = dict(fx3["tray"], truth_xy_err_mm=_xy_mm(fx3["tray"]["xyz"], sc_t["fixtures"]["tray"]["pos"]), when="before to_tray")
+            sc_p["fixtures"]["tray"]["pos"] = [float(fx3["tray"]["xyz"][0]), float(fx3["tray"]["xyz"][1]), top]; sc_p["fixtures"]["tray"]["yaw_deg"] = float(fx3["tray"]["yaw_deg"])
+        cup3, d3 = perceive_cup(ep, fr3, model, near=goal["xy"], near_tol=0.05); tc = T.body_pose(ep.obj_path)["pos"]
+        if cup3 is None:
+            return done(False, "perceive: cup at the handover spot not found")
+        perc["cup_at_handover"] = dict(cup3, **d3, truth_xy_err_mm=_xy_mm(cup3["xy"], tc), truth_z_base_err_mm=round((cup3["z_base"] - tc[2]) * 1e3, 2))
+        tick("perceive_tray", t0)
+        t = sc_p["fixtures"]["tray"]; tt = sc_t["fixtures"]["tray"]
+        tray_goal = {"type": "place", "xy": [float(t["pos"][0]), float(t["pos"][1])], "z_base": top + randomize.TRAY_BASE_M, "arm": b_arm}
+        _plog('to_tray start', ep); t0 = time.time(); ep.chain_stage = "to_tray"
+        r = run_side_place(ep, _cup_dict(o0, cup3), tray_goal, b_arm, lidded=False); r["stage"] = "handover_to_tray"; r["own_check_ok"] = r["ok"]
+        chk = success.placed(ep.track[-12:], [float(tt["pos"][0]), float(tt["pos"][1])], float(tt["pos"][2]) + randomize.TRAY_BASE_M,
+                             s_cfg["pos_tol_m"], s_cfg["upright_tol_deg"], s_cfg["stable_s"], ep.grip_closed[-12:], REC_HZ)
+        r["truth_check"] = chk; r["ok"] = bool(r["ok"]) and bool(chk["ok"]); stages.append(r); tick("to_tray", t0)
+        if not r["ok"]:
+            return done(False, "handover_to_tray: " + str(r.get("failure") or chk.get("reason")))
+    return done(True)
 
 
 def _look(eye, target):
