@@ -81,6 +81,10 @@ p.add_argument("--release-squat", type=float, default=0.0,
 p.add_argument("--squat-lead-m", type=float, default=0.010,
                help="SquatMonitor command lead-ahead over the measured pelvis descent (m); dev25/dev26 default is 0.010; "
                     "lowering it makes the squat command track measured descent more closely (candidate fix for s16-style drift aborts)")
+p.add_argument("--carry-height-servo", action="store_true",
+               help="carry: servo the lower-body height command so the MEASURED pelvis height stays at its value when the carry "
+                    "clearance trim was measured (standing). dev33: the GR00T Walk policy holds the pelvis ~10 mm lower than "
+                    "Balance for the same 0.74 command, which is the carry-clearance loss (26 vs 35 mm). Bounded +-25 mm.")
 p.add_argument("--release-unload", choices=["planned", "servo", "servo_tilt"], default="planned",
                help="planned = dev24/dev25 unload to the planned pose 5 mm under the floor; servo = tray.UnloadServo: "
                     "lower the hands along the measured tray -z until measured contact <= 0.5 N for 0.2 s, then 3 mm more "
@@ -1277,6 +1281,13 @@ def control(e, t):
         up = W.UpperBodyCommand("carry") if ctrl.carry is not None else W.UpperBodyCommand("hold")
     if e["phase"] == "dead":
         return True
+    if args.carry_height_servo and e["phase"] == "carry" and cmd.height is None:
+        # integral servo on the measured pelvis height (sim root state = stand-in for the leg/IMU state estimate)
+        if e.get("h_ref_carry") is None:
+            e["h_ref_carry"] = float(tr[2])
+        e["h_int"] = float(np.clip(e.get("h_int", 0.0) + 2.0 * (e["h_ref_carry"] - float(tr[2])) * DT, -0.025, 0.025))
+        cmd = W.BaseCommand(cmd.vx, cmd.vy, cmd.wz, 0.74 + e["h_int"], cmd.torso_rpy)
+        e.setdefault("h_servo_log", []).append([round(t, 2), round(float(tr[2]), 4), round(e["h_int"] * 1000, 1)]) if S["ticks"] % 10 == 0 else None
     out = ctrl.step(cmd, st, up)
     tg = e["targets"]
     tg[0, e["body"]] = out.q_target
@@ -1334,6 +1345,7 @@ def start_carry(e, t, st, R, tr):
         shp = TR.CommandShaper(v_cap=(max(args.speed, 0.05), 0.15, 0.5))
         ctrl.start_carry(tc, shp)
     e["t_carry"] = t
+    e["h_ref_carry"] = float(npy(e["art"].get_root_transforms())[0][2]) if hasattr(e["art"], "get_root_transforms") else None
     e["phase"] = "carry"
     e["xy_start"] = tr[:2].copy()
     e["yaw_ref"] = yaw_of(R)
@@ -1684,7 +1696,7 @@ def place_metrics(e):
                 "grasp_check": e.get("grasp_check"), "grasp_refused": bool(e.get("refused_done") or e.get("phase") == "grasp_refused"),
                 "in_path_err_mm": (e.get("wp") or {}).get("in_path_err_mm"), "plan_branch_fallback": e.get("plan_branch_fallback"),
                 "grasp_branch": None if not e.get("wp") else {s_: round(float(e["wp"]["grasp"][s_][2]), 3) for s_ in ("left", "right")},
-                "retreat_stopped": e.get("retreat_stopped"), "lift_trim": e.get("lift_trim"), "final_phase": fin_ph}
+                "retreat_stopped": e.get("retreat_stopped"), "lift_trim": e.get("lift_trim"), "final_phase": fin_ph, "carry_height_servo": {"ref": e.get("h_ref_carry"), "int_mm_end": round(1000 * e.get("h_int", 0.0), 1)} if args.carry_height_servo else None}
     if e["phase"] not in ("placed_done", "p_stand", "p_retreat"):
         return {"done": False, "phase": e["phase"], **rel_info}
     T_tray = pose(e["tray_v"]); Td = e["dest"]["T_world_tray"]
