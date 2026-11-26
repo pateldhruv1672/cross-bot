@@ -36,7 +36,8 @@ def _key() -> str:
 class CosmosClient:
     """Minimal OpenAI-compatible chat client; vLLM's reasoning parser may put the whole answer in 'reasoning'."""
 
-    def __init__(self, url: str = COSMOS_URL, model: str = COSMOS_MODEL, timeout_s: float = 180.0, max_tokens: int = 2500):
+    def __init__(self, url: str = COSMOS_URL, model: str = COSMOS_MODEL, timeout_s: float = float(os.environ.get("CROSSBOT_PLANNER_TIMEOUT_S", 300)),
+                 max_tokens: int = int(os.environ.get("CROSSBOT_PLANNER_MAX_TOKENS", 6000))):
         self.url, self.model, self.timeout_s, self.max_tokens, self.key = url.rstrip("/"), model, timeout_s, max_tokens, _key()
         self.calls: List[Dict[str, Any]] = []
 
