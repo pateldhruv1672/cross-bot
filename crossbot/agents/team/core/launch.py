@@ -321,7 +321,7 @@ def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, ti
             from .readback import readback
             rb = {"all": readback(ns), **{r_: readback(ns, r_) for r_ in sorted(set(robots) | {"go2"})}}
             (out / "readback.json").write_text(json.dumps(rb, indent=1, default=str))
-        report = {"env_pack": pack_name, "trial_profile": pack.profile, "namespace": ns, "backend": backend, "mode": mode, "fallbacks": summ["fallbacks"], "joined": joined,
+        report = {"env_pack": pack_name, "trial_profile": pack.profile, "planner_provider": os.environ.get("CROSSBOT_PLANNER_PROVIDER", "local"), "namespace": ns, "backend": backend, "mode": mode, "fallbacks": summ["fallbacks"], "joined": joined,
                   "done": done,
                   "neo4j": {"uri": nenv.get("NEO4J_URI"), "database": nenv.get("NEO4J_DATABASE", "neo4j"), "namespace": ns, "kept": keep_ns},
                   "live": None if backend != "live" else {"routes": dict(live_routes or {}), "live_dir": str(live_dir), "refused_by_bridge": refused,
@@ -370,7 +370,11 @@ def main(argv=None):
     ap.add_argument("--no-preintake", action="store_true", help="live runs: skip the launcher's one pre-intake look per executor")
     ap.add_argument("--layout-priors", default="pack", choices=["pack", "none"], help="none for scenes that are not the pack layout (e.g. station scene 788)")
     ap.add_argument("--trial-profile", default=None, help="named pack profile (envs/<pack>/pack.yaml profiles), e.g. sim-fill-unverified")
+    ap.add_argument("--planner-provider", default=None, choices=["local", "openrouter"],
+                    help="sets CROSSBOT_PLANNER_PROVIDER for every robot process (openrouter: pinned model, key from the environment, fail closed)")
     a = ap.parse_args(argv)
+    if a.planner_provider:
+        os.environ["CROSSBOT_PLANNER_PROVIDER"] = a.planner_provider
     def _json_arg(v):                         # "@path" reads the JSON from a file (Windows PowerShell 5.1 strips quotes)
         return json.loads(open(v[1:], encoding="utf-8-sig").read() if isinstance(v, str) and v.startswith("@") else v)
     rep = run(a.env_pack, None if a.request in ("", "none") else a.request, _json_arg(a.params), a.out, robots=a.robots,
