@@ -34,13 +34,24 @@ class BodyAdapter:
         return "privileged_sim" if self.privileged else (f.get("source") or "interaction")
 
     def ingest(self, out: Dict[str, Any], facts=None, extra_evidence=()) -> int:
+        """Facts AND entities from a backend result. Entities are registered from the observation with provenance
+        (issue F5): source, observer and evidence go into the entity's attrs, so planners and safety use registered ids."""
         t = self.clock()
+        src = "privileged_sim" if self.privileged else (out.get("source") or "interaction")
         for e in out.get("entities", []) or []:
-            self.canvas.g.add_entity(**{k: e[k] for k in ("id", "type", "label", "aliases", "attrs") if k in e})
+            attrs = dict(e.get("attrs") or {})
+            old = self.canvas.g.entities.get(e.get("id"))
+            if old is not None and (old.attrs or {}).get("registered_from"):
+                attrs.setdefault("registered_from", old.attrs["registered_from"])
+            if old is None:
+                attrs.setdefault("registered_from", {"source": src, "observer": self.robot, "t": round(t, 3),
+                                                     "evidence": list(out.get("evidence") or [])[:3], "position": e.get("position") or e.get("pos")})
+            self.canvas.g.add_entity(**{**{k: e[k] for k in ("id", "type", "label", "aliases") if k in e}, "attrs": attrs})
         n = 0
         for f in (facts if facts is not None else out.get("facts", [])) or []:
+            ev = list(out.get("evidence") or []) + list(extra_evidence) + ([f"provenance:{f['provenance']}"] if f.get("provenance") else [])
             self.canvas.g.assert_fact(f["subject"], f["predicate"], f["obj"], float(f.get("t") or t), observer=f.get("observer") or self.robot,
-                                      source=self._src(f), evidence=list(out.get("evidence") or []) + list(extra_evidence))
+                                      source=self._src(f), evidence=ev)
             n += 1
         return n
 
@@ -51,8 +62,10 @@ class BodyAdapter:
         return {**{k: v for k, v in obs.items() if k not in ("facts", "entities")}, "n_facts": n,
                 "facts": obs.get("facts", [])[:50]}
 
-    def execute(self, catalog, skill: str, params: Dict[str, Any]) -> Dict[str, Any]:
+    def execute(self, catalog, skill: str, params: Dict[str, Any], arm: Optional[str] = None) -> Dict[str, Any]:
         step = step_for(catalog, skill, params)
+        if arm not in (None, "", "null", "none", "None"):
+            step["arm"] = str(arm)                   # fixed multi-arm bodies: the planner's arm choice is executed and checked
         t0 = self.clock()
         out = self.c.execute(step)
         facts = out.get("seen_facts") or out.get("facts") or []
@@ -60,7 +73,8 @@ class BodyAdapter:
         rec = {"op": "execute", "skill": skill, "params": params, "success": bool(out.get("success")),
                "failure_reason": out.get("failure_reason"), "backend": out.get("backend") or self.contract.get("backend"),
                "evidence": list(out.get("evidence") or []), "facts_written": n, "wall_s": round(self.clock() - t0, 3),
-               "sim_time_s": out.get("sim_time_s"), "rules_fired": out.get("rules_fired")}
+               "sim_time_s": out.get("sim_time_s"), "rules_fired": out.get("rules_fired"), "arm": out.get("arm"),
+               "fallbacks": list(out.get("fallbacks") or []), "facts_seen": list(facts)[:100], "measured": out.get("measured")}
         self.calls.append(rec)
         return rec
 

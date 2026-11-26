@@ -245,7 +245,19 @@ class SymbolicWorld:
         r, st, p = self.resumes[rid], self.R[rid], self.reach_point(x)
         if not r.hands():
             return False, f"{rid} has no hand/gripper"
+        arm = getattr(self, "_arm", None)
+        if not st["mobile"] and arm is not None:          # SELECTED arm (team mode, issue F3): only that arm's reach counts
+            sel = [(aid, b, a) for aid, b, a in st["arm_bases"] if aid == arm]
+            if not sel:
+                return False, f"{rid} has no arm {arm!r} (arms: {[aid for aid, _, _ in st['arm_bases']]})"
+            aid, b, a = sel[0]
+            d = _d3(b, p)
+            return (d - a.reach_m <= 0.03, f"{x} is {d:.2f} m from arm {aid}'s base, its reach is {a.reach_m:.2f} m")
+        if not st["mobile"] and getattr(self, "arm_policy", "nearest") == "selected" and len(st["arm_bases"]) > 1:
+            return False, (f"{rid} has {len(st['arm_bases'])} arms: the step must name the arm "
+                           f"({[aid for aid, _, _ in st['arm_bases']]}); the symbolic world does not pick one in team mode")
         if not st["mobile"]:
+            self._arm_fallback = "F3: no arm named; nearest arm reach used (baseline behaviour)"
             best = min((_d3(b, p) - a.reach_m, aid) for aid, b, a in st["arm_bases"])
             return (best[0] <= 0.03, f"{x} is {best[0] + [a.reach_m for aid, b, a in st['arm_bases'] if aid == best[1]][0]:.2f} m from the nearest arm base "
                     f"({best[1]}), reach {max(a.reach_m for _, _, a in st['arm_bases']):.2f} m")
@@ -462,7 +474,49 @@ class SymbolicWorld:
                 params[missing[0]] = tgt
         return spec_name, params
 
+    def _nearest_arm(self, rid: str, x: str) -> Optional[str]:
+        st = self.R.get(rid) or {}
+        if st.get("mobile", True) or not st.get("arm_bases") or x not in self.E:
+            return None
+        p = self.reach_point(x)
+        return min((_d3(b, p) - a.reach_m, aid) for aid, b, a in st["arm_bases"])[1]
+
     def execute(self, rid: str, step: Dict[str, Any]) -> Dict[str, Any]:
+        """Arm-aware wrapper (issue F3). step['arm'] (optional) names the arm of a fixed multi-arm robot: reach is checked
+        from THAT arm's base, the arm that picked an object is the one holding it, and a place by another arm is refused
+        (no passing in the air). arm_policy='nearest' (default, baseline runtime) keeps the old nearest-arm check for steps
+        without an arm and labels it; arm_policy='selected' (team mode) refuses such steps."""
+        arm = step.get("arm")
+        arm = None if arm in (None, "", "null", "none", "None") else str(arm)
+        st = self.R.get(rid) or {}
+        fixed_multi = bool(st) and not st.get("mobile", True) and len(st.get("arm_bases") or []) > 1
+        skill0, params0 = self.params_from_step(dict(step))
+        obj = params0.get("object") if isinstance(params0.get("object"), str) else None
+        holding = st.setdefault("held_arm", {}) if fixed_multi else {}
+        if fixed_multi and skill0 == "place" and obj in holding and arm is not None and holding[obj] != arm:
+            return {"success": False, "failure_reason": f"{obj} is held by arm {holding[obj]}; arm {arm} cannot place it (no passing in the air)",
+                    "facts": [], "entities": [], "evidence": [], "skill": skill0, "params": params0, "arm": arm}
+        self._arm, self._arm_fallback = (arm if fixed_multi else None), None
+        try:
+            out = self._execute(rid, step)
+        finally:
+            self._arm = None
+        if fixed_multi:
+            used = arm
+            if used is None and skill0 in ("pick", "place", "press"):
+                tgt = obj if skill0 == "pick" else (params0.get("target") or params0.get("device"))
+                used = holding.get(obj) if (skill0 == "place" and obj in holding) else self._nearest_arm(rid, tgt)
+            out["arm"] = used
+            if out.get("success") and skill0 == "pick" and obj:
+                holding[obj] = used
+            if out.get("success") and skill0 == "place" and obj:
+                holding.pop(obj, None)
+            if self._arm_fallback:
+                out.setdefault("fallbacks", []).append({"id": "F3", "where": "SymbolicWorld.reach", "why": self._arm_fallback})
+        self._arm_fallback = None
+        return out
+
+    def _execute(self, rid: str, step: Dict[str, Any]) -> Dict[str, Any]:
         skill, params = self.params_from_step(step)
         out = {"success": False, "failure_reason": None, "facts": [], "entities": [], "evidence": [], "skill": skill, "params": params}
         if rid not in self.R:
