@@ -76,7 +76,7 @@ class G1Planner(PlannerAgent):
         """Turn the safety rules that vetoed the last step(s) into the action that resolves them, so the next planner call
         chooses the remedy instead of retrying a vetoed action. The remedies restate what each rule allows (world rules),
         not a task recipe; the kind to ask for comes from the env pack (on_stale)."""
-        hist = state.get("history") or []
+        hist = (state.get("history") or [])[int((state.get("scratch") or {}).get("resumed_at_hist") or 0):]   # only since the last refresh
         tail = []
         for h in reversed(hist):
             if h.get("executed"):
@@ -95,9 +95,43 @@ class G1Planner(PlannerAgent):
              "S10": f"S10: your body cannot run that skill; for a fresh observation offer_handover kind {ask}.",
              "S11": "S11: you hold the tray; the only way to move is carry(object, dest=<table>).",
              "S12": "S12: walks must end at a map approach pose; use the object or table the veto names."}
+        bc = self._bounded_check(state.get("task") or {}) if (state.get("task") or {}).get("token") else None
+        if bc is not None and bc.ok:                        # the stale fact has been refreshed: those remedies no longer apply
+            fresh = "; ".join(f"{a}" for a in (getattr(bc, "fresh", None) or [])) or "the task's freshness-bounded facts"
+            for i in ("S6", "S10"):
+                if i in R:
+                    R[i] = (f"{i}: no longer applies, {fresh} is FRESH now; do not offer another handover or observe again, "
+                            f"continue with the step it blocked (carry / place).")
         text = "REMEDIES for the vetoes since your last executed step (" + str(len(tail)) + " vetoed): " + " ".join(R[i] for i in ids)
         self.ctx.journal("remedy", task=(state.get("task") or {}).get("task_id"), rules=ids, vetoed=len(tail))
         return text
+
+    # ---------------- redundant handover requests ----------------
+    def offer_step(self, state, step, upd, dt):
+        """Refuse an offer that cannot help: a refresh kind (the pack's on_stale for this task) while the task-bound facts
+        are fresh, or the same kind+params while an earlier offer of it is still open (f10_lab_1125c re-offered
+        locate_person 9 times after the answer arrived)."""
+        params = dict(step.get("params") or {})
+        kind = params.get("kind")
+        t = state.get("task") or {}
+        k = self.kind(state)
+        why = None
+        if kind and kind == getattr(k, "on_stale", None):
+            bc = self._bounded_check(t) if t.get("token") else None
+            if bc is not None and bc.ok:
+                why = (f"REJECTED: {kind} would refresh facts that are FRESH now; continue with the step they were needed for "
+                       f"(carry / place)")
+        if why is None and kind:
+            same = [x for x in self.ctx.log.tasks(statuses=["offered", "claimed", "accepted", "in_progress"])
+                    if (x.get("payload") or {}).get("kind") == kind and x.get("created_by") == self.ctx.robot
+                    and all(((x.get("payload") or {}).get("params") or {}).get(p) == v for p, v in params.items() if p != "kind")]
+            if same:
+                why = f"REJECTED: {kind} {json.dumps({p: v for p, v in params.items() if p != 'kind'})} is already requested ({same[0].get('task_id')}); wait for its facts"
+        if why:
+            self.ctx.journal("offer_refused", task=t.get("task_id"), kind=kind, reason=why)
+            h = {"skill": step.get("skill"), "params": step.get("params"), "ok": False, "executed": False, "why": why}
+            return Command(goto=self.spec.name, update={**upd, "history": [h], "route": [self.visit(why)]})
+        return super().offer_step(state, step, upd, dt)
 
     # ---------------- claim ----------------
     def decide_claim(self, state):
@@ -233,7 +267,12 @@ class G1Planner(PlannerAgent):
         res = self._bounded_check(t) if running else self.ho.check_preconditions(t)
         if running and (res is None or res.ok or res.missing):
             note = "task-bound facts fresh again; resuming" if (res is None or res.ok) else "fact changed (" + "; ".join(res.missing) + "); replanning"
-            return Command(goto=self.spec.name, update={"phase": sc.get("prev_phase") or "running", "scratch": {"refresh": None},
+            if res is None or res.ok:                      # an answered request is progress: restart the planning budget
+                p = getattr(self, "_prog", {}).get(t["task_id"])
+                if p is not None:
+                    p["t"] = time.time()
+            return Command(goto=self.spec.name, update={"phase": sc.get("prev_phase") or "running",
+                                                        "scratch": {"refresh": None, "resumed_at_hist": len(state.get("history") or [])},
                                                         "feedback": "" if (res is None or res.ok) else note, "route": [self.visit(note)]})
         if res.ok:
             return self.accept(state, t, res, "preconditions fresh again; accepted")
