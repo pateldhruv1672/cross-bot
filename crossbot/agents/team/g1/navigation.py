@@ -117,7 +117,13 @@ class G1Navigation(ExecutorAgent):
         target = params.get("dest") or params.get("target") or params.get("door")
         self.ctx.refresh()
         g = self.ctx.mem()
-        start = M.position(g, self.pri, self.ctx.robot)
+        own = getattr(self, "_own_pose", None)
+        if own:                                            # this robot's own last body report (executor pelvis pose, its G1-S3 fallback)
+            start = own["pos"][:2]
+            self.ctx.journal("start_pose", source=f"own body report after {own.get('skill')} (executor robot_pose_lab; executor fallback G1-S3)",
+                             pose=own["pos"], age_s=round(time.time() - own["t"], 1))
+        else:
+            start = M.position(g, self.pri, self.ctx.robot)
         if start is None and start_pose_file():            # strict live runs: no symbolic observation before the first result
             try:
                 rp = json.loads(open(start_pose_file(), encoding="utf-8").read()).get("robot_pose_lab")
@@ -196,6 +202,8 @@ class G1Navigation(ExecutorAgent):
             pose = meas.get("robot_pose_lab")
             if pose is not None and (pos is None or len(pos) < 3 or len(pose) > len(pos)):
                 pos = pose
+        if pos is not None and len(pos) >= 2:             # own measured pose for the next route start (memory skips physics-source poses)
+            self._own_pose = {"pos": [float(v) for v in pos], "t": time.time(), "skill": nav.get("skill"), "seq": rec.get("seq")}
         dist = round(M.dist2(pos, nav["dest_point"]), 2) if (pos and nav.get("dest_point")) else None
         use_dist = dist is not None and nav["dest_kind"] == "approach"
         dyaw = None
