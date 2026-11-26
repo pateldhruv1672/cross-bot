@@ -100,9 +100,17 @@ Door states in memory: {doors or 'unknown'}
 Open requests from other robots: {json.dumps(offers) if offers else 'none'}
 Rules of thumb: survey a region that was never surveyed; re-survey where customers sit when your knowledge is older than about 60 s or a door event suggests someone arrived or left; otherwise stay idle (surveys cost time and battery).
 Answer only JSON: {{"plan": [{{"skill": "survey", "params": {{"targets": ["<region>"]}}}}] or [], "why": "<one sentence>"}}"""
+        try:                                   # core predict step: candidate steps with predicted effects (if any apply with no task)
+            cand = self.candidates_text(state)
+            if cand:
+                prompt += "\n\n" + cand
+        except Exception as e:
+            self.ctx.journal("candidates_text_unavailable", reason=f"{type(e).__name__}: {e}")
         out, txt, dt = self.ctx.planner.ask_json(prompt, key="plan")
         plan = (out or {}).get("plan") or []
         step = plan[0] if plan and isinstance(plan[0], dict) else None
+        if out and not out.get("why"):
+            out["why"] = out.get("reasoning")         # core answer schema carries {reasoning, plan}
         self.ctx.journal("duty_decision", planner=getattr(self.ctx.planner, "model", "?"), latency_s=round(dt, 1), why=(out or {}).get("why"),
                          step=step, regions=regions, customers=len(cust))
         if not step or step.get("skill") != "survey":
@@ -234,6 +242,8 @@ def build_team(ctx) -> RobotTeam:
         def llm(prompt, _p=ctx.planner):
             from ..core import last_json
             txt, _ = _p.ask(prompt)
+            if "===== ANSWER =====" in txt:              # thinking-mode reply: parse the answer, never the reasoning
+                txt = txt.split("===== ANSWER =====", 1)[1]
             s, e = txt.find("{"), txt.rfind("}")
             try:
                 return json.loads(txt[s:e + 1]) if s >= 0 else None
