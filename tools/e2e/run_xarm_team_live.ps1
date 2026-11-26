@@ -7,7 +7,7 @@ param(
   [string]$DoneOffer = "deliver_tray",
   [ValidateSet("none","pack")][string]$LayoutPriors = "none",   # scene 788 is not the coffee_lab layout: no pack priors
   [string]$Params = "{}",
-  [int]$Timeout = 2400,
+  [int]$Timeout = 0,      # 0 = no run timeout (no budget; stop the run by hand). The executor no-result watchdog stays.
   [string]$PrimsWorktree = "C:\Users\Dhruv\robotics\wt\xarm-prims",
   [string]$MinPrims = "f7b4b1b",   # station primitives: measured tray/cup support (0cdb5c8, ac8e0af), scalar size facts   # station primitives with the shared-db rule (test:agent_teams:* only), F8 split, cmd.arm, aliases
   [string]$Venv = "C:\Users\Dhruv\robotics\venvs\agent-teams"

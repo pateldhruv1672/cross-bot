@@ -143,7 +143,7 @@ def summarize(out: Path, robots: List[str], tasks, timeline) -> Dict[str, Any]:
             "per_robot": per}
 
 
-def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, timeout_s=1500, done_event=None,
+def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, timeout_s="default", done_event=None,
         backend="symbolic", live_dir=None, live_routes=None, planner="qwen", approvals="auto", keep_ns=False, events=None, mode="team",
         quiet_s=25.0, ns=None, scenario=None, done_offer=None, ready_wait_s=600.0, layout_priors="pack", preintake=True, done_task=None):
     from ....core.envpack import load_envpack
@@ -155,6 +155,10 @@ def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, ti
     from ....skills.registry import load_registry
     from ....tasks import handover as H
     from ....runtime.logclient import HandoverLog
+    if timeout_s == "default":                # live team runs: no run timeout (Dhruv stops them); symbolic keeps 1500 s
+        timeout_s = None if backend == "live" else 1500
+    if timeout_s is not None and timeout_s <= 0:
+        timeout_s = None
     out = Path(out_dir); (out / "logs").mkdir(parents=True, exist_ok=True)
     pack, cat = load_envpack(pack_name), load_catalog()
     world = SymbolicWorld(pack, load_resumes(), cat, load_registry(pack.registry))
@@ -213,7 +217,7 @@ def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, ti
             if preintake:
                 preintake_log = preintake_observe(srv, cv, pack, dict(live_routes or {}))
                 timeline += [{"kind": "preintake", **x} for x in preintake_log]
-        procs = {r: spawn(r, pack_name, ns, srv.address, key, out, teams.get(r, EXAMPLE), timeout_s + 120, planner, approvals, mode, backend)
+        procs = {r: spawn(r, pack_name, ns, srv.address, key, out, teams.get(r, EXAMPLE), (timeout_s + 120) if timeout_s else 10 ** 9, planner, approvals, mode, backend)
                  for r in robots}
         online = set()
         while time.time() - t0 < 120 and len(online) < len(robots):
@@ -234,7 +238,7 @@ def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, ti
         pending = list(events or [])           # [{"at_s": 30, "set_fact": [s, p, o]}]: PRIVILEGED scenario events (a guest arrives)
         done, quiet_since, offer_since = None, None, None
         OPEN = ("offered", "claimed", "accepted", "in_progress")
-        while time.time() - t0 < timeout_s and done is None:
+        while (timeout_s is None or time.time() - t0 < timeout_s) and done is None:
             if done_event is None and root and not done_task:     # team mode default: the request's task tree has settled (no pack event needed)
                 ts = log.tasks()
                 rt = next((x for x in ts if x["task_id"] == root), None)
@@ -342,7 +346,7 @@ def main(argv=None):
     ap.add_argument("--env-pack", default="coffee_lab"); ap.add_argument("--request", default="serve_coffee")
     ap.add_argument("--params", default="{}"); ap.add_argument("--out", required=True)
     ap.add_argument("--teams", nargs="*", default=[], help="robot=module:factory")
-    ap.add_argument("--robots", nargs="*"); ap.add_argument("--timeout", type=float, default=1500)
+    ap.add_argument("--robots", nargs="*"); ap.add_argument("--timeout", type=float, default=None, help="run timeout s; default none for live, 1500 for symbolic; <=0 = none")
     ap.add_argument("--done-event", default=None, help="stop on this published event (baseline: delivered); team default: task tree settled")
     ap.add_argument("--mode", default="team", choices=["team", "baseline"]); ap.add_argument("--backend", default="symbolic", choices=["symbolic", "live"])
     ap.add_argument("--live-dir"); ap.add_argument("--live-route", nargs="*", default=[], help="robot=executor")
@@ -359,7 +363,7 @@ def main(argv=None):
     def _json_arg(v):                         # "@path" reads the JSON from a file (Windows PowerShell 5.1 strips quotes)
         return json.loads(open(v[1:], encoding="utf-8-sig").read() if isinstance(v, str) and v.startswith("@") else v)
     rep = run(a.env_pack, None if a.request in ("", "none") else a.request, _json_arg(a.params), a.out, robots=a.robots,
-              teams=dict(x.split("=", 1) for x in a.teams), timeout_s=a.timeout, done_event=a.done_event, backend=a.backend,
+              teams=dict(x.split("=", 1) for x in a.teams), timeout_s="default" if a.timeout is None else a.timeout, done_event=a.done_event, backend=a.backend,
               live_dir=a.live_dir, live_routes=dict(x.split("=", 1) for x in a.live_route), planner=a.planner, approvals=a.approvals,
               keep_ns=a.keep_ns, events=_json_arg(a.events), mode=a.mode, ns=a.ns, scenario=_json_arg(a.scenario),
               done_offer=a.done_offer, ready_wait_s=a.ready_wait, layout_priors=a.layout_priors, preintake=not a.no_preintake, done_task=a.done_task)
