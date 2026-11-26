@@ -383,7 +383,13 @@ class Agent:
                 else:
                     st["over"] = 0
                 return
-            # leader: local hold / resume without a model
+            # leader: local hold / resume without a model; a follower that has ended (rv_done) no longer constrains the leader
+            if [e for e in self.peer_events("rv_done")]:
+                if st["held"]:
+                    st["held"] = False; self.factor = self.agreed_factor * (1.0 - st["slow"])
+                    self.ex.set_speed(self.factor, "partner ended its task: walk on to my own pose")
+                    self.pub("rv_resume", {"why": "partner ended", "factor": self.factor})
+                return
             if (sep is not None and sep >= th["hold"]) or not fresh:
                 if not st["held"]:
                     st["held"] = True; self.factor = 0.0
