@@ -1,0 +1,32 @@
+"""G1 hard limits and world rules the Safety agent enforces. The planner model never overrides these.
+
+Every number has a source: the G1 resume (configs/robots/resumes/g1.yaml), the env pack, or a stated engineering margin.
+Limits that need live sensing (tilt, grip) are checked from executor telemetry; on a backend without that telemetry the
+check is reported as UNMEASURED, never as passed."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class G1Limits:
+    human_stop_distance_m: float           # resume.safety.human_stop_distance_m
+    max_base_speed_mps: float              # resume.safety.max_base_speed_mps
+    bimanual_payload_kg: float             # resume.manipulation.bimanual_payload_kg
+    tray_tilt_max_deg: float = 8.0         # cup spill proxy: full D00864 cup brims at ~15.8 deg (cross-bot/state/cupAsset/spillProxy); ~2x margin
+    tray_tilt_stop_deg: float = 12.0       # stop the carry above this (still below the 15.8 deg brim proxy)
+    min_hands_on_tray: int = 2             # tray attrs.min_grippers in the env pack (read at run time when present)
+    arrival_tolerance_m: float = 0.5       # navigation arrival check against the destination approach pose
+    route_door_margin_m: float = 1.2       # a door within this distance of the straight route is "on the route"
+    lease_margin_s: float = 20.0           # stop waiting this long before the claim lease ends
+
+    @classmethod
+    def from_resume(cls, resume) -> "G1Limits":
+        s, m = resume.safety, resume.manipulation
+        return cls(human_stop_distance_m=float(s.human_stop_distance_m), max_base_speed_mps=float(s.max_base_speed_mps),
+                   bimanual_payload_kg=float(m.bimanual_payload_kg))
+
+
+MOBILITY_SKILLS = ("navigate_to", "carry", "open_door")          # handled by the Navigation agent
+OBSERVATION_SKILLS = ("survey", "inspect")                        # allowed before accepting a task (no contact, no carrying)
+MANIPULATION_SKILLS = ("pick", "place", "press", "handover", "carry", "move_arm_to", "open_door")
