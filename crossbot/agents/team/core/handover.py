@@ -62,13 +62,13 @@ class HandoverTools:
 
     # ---------- transitions ----------
     def offer(self, kind: str, params: Dict[str, Any], cause: Optional[str] = None, evidence: Sequence[str] = (),
-              recipient: Optional[str] = None, vouched: Sequence[str] = ()) -> Dict[str, Any]:
+              recipient: Optional[str] = None, vouched: Sequence[str] = (), via: str = "planner") -> Dict[str, Any]:
         payload = H.make_payload(self.ctx.pack, kind, params, known=self.ctx.memory_ids() | set(vouched))
         tid = H.task_id_for(self.ctx.robot, kind, payload["params"], cause or self.ctx.ns)
         self.log.offer(tid, kind, self.ctx.robot, recipient=recipient, required_capabilities=payload["required_skills"],
                        refs=payload["refs"], evidence=list(evidence), causes=[cause] if cause else [], payload=payload,
                        event_id=f"{tid}:offer")
-        return self._j("offer", task=tid, kind=kind, params=payload["params"], cause=cause)
+        return self._j("offer", task=tid, kind=kind, params=payload["params"], cause=cause, via=via)
 
     def claim(self, task: Dict[str, Any]) -> Optional[str]:
         k = self.ctx.pack.handovers[(task.get("payload") or {})["kind"]]

@@ -58,7 +58,26 @@ class Agent:
 
 
 class ExecutorAgent(Agent):
-    """Runs state['step'] on the body. Fencing: refuses to dispatch if the claim token is no longer current."""
+    """Runs state['step'] on the body. Fencing: refuses to dispatch if the claim token is no longer current.
+    approach_first (OPT-IN, issue F4; off by default and in every team with a Navigation agent): a spatial skill
+    (pre reach/near(self, target)) on a target a mobile robot is not near in memory is preceded by navigate_to(target),
+    the baseline runtime's semantics (runtime/robot.prereqs). Every use is recorded as fallback F4.
+    The planner's arm choice (step['arm']) is passed to the body, which checks THAT arm (issue F3)."""
+    approach_first = False
+
+    def approach_target(self, step) -> Optional[str]:
+        if not self.approach_first or not getattr(self.ctx.resume, "mobile", False) or "navigate_to" not in self.ctx.caps:
+            return None
+        if step["skill"] in ("navigate_to", "carry", "survey", "explore_frontier"):
+            return None
+        params = dict(step.get("params") or {})
+        spec = self.ctx.catalog.get(step["skill"])
+        tgt = next((params.get(c.b) for c in spec.pre if c.pred in ("reach", "near") and c.a == "self" and c.b in params), None)
+        if not isinstance(tgt, str):
+            return None
+        near = self.ctx.mem().current(self.ctx.robot, "near")
+        return None if (near is not None and near.obj == tgt) else tgt
+
     def run(self, state):
         from .handover import HandoverTools
         step, task = state["step"], state.get("task") or {}
@@ -68,15 +87,30 @@ class ExecutorAgent(Agent):
             if lost:
                 return {"result": {"success": False, "failure_reason": "not executed: " + lost, "not_executed": True, "skill": step["skill"]},
                         "route": [self.visit("fenced: " + lost, skill=step["skill"])]}
-        rec = self.ctx.body.execute(self.ctx.catalog, step["skill"], dict(step.get("params") or {}))
+        pre = None
+        tgt = self.approach_target(step)
+        if tgt:
+            self.ctx.fallback("F4", f"{self.name}.approach_first", f"navigate_to({tgt}) inserted before {step['skill']} (not chosen by the planner)",
+                              task=task.get("task_id"))
+            pre = self.ctx.body.execute(self.ctx.catalog, "navigate_to", {"target": tgt})
+            self.ctx.refresh()
+        if pre is not None and not pre["success"]:
+            rec = {**pre, "skill": step["skill"], "failure_reason": f"approach navigate_to({tgt}) failed: {pre.get('failure_reason')}", "approach": pre}
+        else:
+            rec = self.ctx.body.execute(self.ctx.catalog, step["skill"], dict(step.get("params") or {}), arm=step.get("arm"))
+            for fb in rec.get("fallbacks") or []:
+                self.ctx.fallback(fb.get("id"), fb.get("where"), fb.get("why"), task=task.get("task_id"), skill=step["skill"])
+            if pre is not None:
+                rec["approach"] = {"target": tgt, "success": True, "evidence": pre.get("evidence")}
         n = sum(1 for h in state.get("history") or [] if h.get("executed")) + 1
         if task.get("token"):
             try:
                 ho.progress(task, task["token"], {"step": n, "skill": step["skill"], "params": step.get("params"), "ok": rec["success"],
-                                                  "agent": self.name}, n)
+                                                  "agent": self.name, "approach": tgt}, n)
             except Exception as e:                    # lease lost mid-step: audit will see the fencing failure next time
                 rec["progress_error"] = f"{type(e).__name__}: {str(e)[:200]}"
-        return {"result": rec, "route": [self.visit(("ok" if rec["success"] else "failed: " + str(rec.get("failure_reason"))), skill=step["skill"])]}
+        note = ("approach " + tgt + " + " if tgt else "") + ("ok" if rec["success"] else "failed: " + str(rec.get("failure_reason")))
+        return {"result": rec, "route": [self.visit(note, skill=step["skill"])]}
 
 
 class MonitorAgent(Agent):
@@ -186,8 +220,15 @@ class MemoryAuditNode(Agent):
             conflict = f"body reported success but memory lacks: {'; '.join(missing)}"
         elif ok and not physics and not res.get("not_executed"):
             conflict = f"body reported failure ({res.get('failure_reason')}) but the effects already hold in memory"
+        known = self.ctx.memory_ids()
+        unreg = sorted({str(f.get("obj")) for f in (res.get("facts_seen") or []) if isinstance(f.get("obj"), str) and f.get("obj") not in known
+                        and "_" in str(f.get("obj"))})
+        if unreg:
+            self.ctx.journal("unregistered_refs", agent=self.name, refs=unreg[:20],
+                             reason="facts name entities with no provenance-backed registration; planners/safety will not use them")
         key = f"{(state.get('task') or {}).get('task_id', 'duty')}:{len(state.get('history') or [])}:{int(time.time() * 1000)}"
-        rec = {"agent": self.name, "skill": step["skill"], "params": step.get("params"), "physics_ok": physics, "effects_ok": bool(ok),
+        rec = {"agent": self.name, "skill": step["skill"], "params": step.get("params"), "arm": res.get("arm"), "physics_ok": physics, "effects_ok": bool(ok),
+               "unregistered_refs": unreg[:20],
                "missing": missing, "evidence": list(ev or []), "backend": res.get("backend"), "conflict": conflict, "t": time.time()}
         if self.ctx.store is not None:
             self.ctx.store.put(("robot", self.ctx.robot, "audit"), key, rec)
