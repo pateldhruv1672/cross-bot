@@ -97,9 +97,16 @@ def main(argv=None):
         app.update()
     stage = ctx_usd.get_stage()
     stage.SetEditTarget(Usd.EditTarget(stage.GetSessionLayer()))     # all host/controller edits on the session layer
+    from .cafe_host_core import fix_stage_physics, stage_asset_report
+    asset_fixes = fix_stage_physics(stage)                            # nested articulation roots / asset physics scenes
+    asset_report = stage_asset_report(a.usd)
     host = HostCtx(app, stage, run, a.physics_hz, a)
     core = HostCore(run, [parse_bind(b) for b in a.bind],
                     scenario=load_factory(a.scenario)(host) if a.scenario else None)
+    core.journal("asset_fixes", **asset_fixes)
+    core.journal("stage_assets", missing=asset_report["missing"], machine_specific=asset_report["machine_specific"], remote=asset_report["remote"])
+    if asset_report["missing"]:                                       # a missing asset loads silently (e.g. no G1): refuse
+        raise SystemExit(f"stage references missing on this machine: {asset_report['missing'][:4]}")
     status = {"reason": None}
     rec = None
     try:

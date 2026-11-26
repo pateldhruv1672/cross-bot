@@ -275,6 +275,73 @@ class HostCore:
         return rep
 
 
+# ------------------------------------------------------------------ stage checks (pxr only; usable before and inside Kit)
+def stage_asset_report(usd: str, max_layers: int = 400) -> Dict[str, Any]:
+    """Every reference / payload / sublayer in the stage's LOCAL layers, followed recursively: local paths that do not exist on
+    this machine are 'missing' (the stage silently loads without them), absolute local paths are 'machine_specific', remote URLs
+    are resolved by Kit at run time and only listed."""
+    import os
+    from pxr import Sdf
+    seen, todo = set(), [os.path.abspath(os.path.expanduser(usd))]
+    missing, absolute, remote = [], [], set()
+    while todo and len(seen) < max_layers:
+        lp = todo.pop()
+        if lp in seen:
+            continue
+        seen.add(lp)
+        lay = Sdf.Layer.FindOrOpen(lp)
+        if lay is None:
+            missing.append({"layer": lp, "asset": lp, "from": None}); continue
+        base = os.path.dirname(lp)
+        found = [(None, s) for s in lay.subLayerPaths]
+
+        def visit(path):
+            spec = lay.GetObjectAtPath(path)
+            if isinstance(spec, Sdf.PrimSpec):
+                for lst in (spec.referenceList, spec.payloadList):
+                    for it in list(lst.prependedItems) + list(lst.explicitItems) + list(lst.appendedItems) + list(lst.addedItems):
+                        if it.assetPath:
+                            found.append((str(path), it.assetPath))
+        lay.Traverse(Sdf.Path.absoluteRootPath, visit)
+        for prim, a in found:
+            if "://" in a or a.startswith("omniverse:"):
+                remote.add(a); continue
+            full = a if (os.path.isabs(a) or a.startswith("/")) else os.path.normpath(os.path.join(base, a))
+            if os.path.isabs(a) or a.startswith("/"):
+                absolute.append({"layer": lp, "prim": prim, "asset": a})
+            if not os.path.exists(full):
+                missing.append({"layer": lp, "prim": prim, "asset": a})
+            elif full.lower().endswith((".usd", ".usda", ".usdc")):
+                todo.append(os.path.abspath(full))
+    return {"layers_checked": len(seen), "missing": missing, "machine_specific": absolute, "remote": sorted(remote)}
+
+
+def stage_physics_issues(stage) -> Dict[str, Any]:
+    """Nested articulation roots (PhysX refuses them: 'Nested articulation roots are not allowed') and physics scenes brought in
+    by assets (a second scene makes 'Physics scenes stepping is not the same'). Pure inspection."""
+    from pxr import UsdPhysics
+    roots = [p for p in stage.Traverse() if p.HasAPI(UsdPhysics.ArticulationRootAPI)]
+    rp = {str(p.GetPath()) for p in roots}
+    nested = [str(p.GetPath()) for p in roots if any(str(p.GetPath()).startswith(r + "/") for r in rp)]
+    scenes = [str(p.GetPath()) for p in stage.Traverse() if p.IsA(UsdPhysics.Scene) and p.IsActive()]
+    stray = [s for s in scenes if s.startswith(("/World/Props/", "/World/Robots/", "/World/People/", "/World/XArmStation/"))]
+    return {"nested_articulation_roots": nested, "physics_scenes": scenes, "asset_physics_scenes": stray}
+
+
+def fix_stage_physics(stage) -> Dict[str, Any]:
+    """Host asset fix (journalled as asset_fixes, listed in the run report): on the current edit target (the session layer)
+    remove ArticulationRootAPI from nested roots and deactivate physics scenes that came with assets. Same fix the station
+    collector applies to the D00154 espresso asset (tools/datagen/collect.py)."""
+    from pxr import UsdPhysics
+    iss = stage_physics_issues(stage)
+    for p in iss["nested_articulation_roots"]:
+        stage.GetPrimAtPath(p).RemoveAPI(UsdPhysics.ArticulationRootAPI)
+    for p in iss["asset_physics_scenes"]:
+        stage.GetPrimAtPath(p).SetActive(False)
+    return {"removed_nested_articulation_roots": iss["nested_articulation_roots"], "deactivated_asset_physics_scenes": iss["asset_physics_scenes"],
+            "active_physics_scenes": [s for s in iss["physics_scenes"] if s not in iss["asset_physics_scenes"]]}
+
+
 # ------------------------------------------------------------------ preflight (no Kit): the machine-checkable readiness list
 def preflight(usd: str, binds: List[str], scenario: Optional[str], run_spec: Dict[str, Any], check_services: bool = False) -> Dict[str, Any]:
     """Every item: {id, ok, detail, owner}. The Kit host refuses to start unless all required items pass."""
@@ -284,6 +351,21 @@ def preflight(usd: str, binds: List[str], scenario: Optional[str], run_spec: Dic
         items.append({"id": i, "ok": bool(ok), "detail": detail, "owner": owner})
 
     add("usd", Path(os.path.expanduser(usd or "")).exists(), f"coffee_lab stage {usd}", "core (built scene on the laptop)")
+    if Path(os.path.expanduser(usd or "")).exists():
+        try:                                       # every referenced asset must exist on THIS machine (a missing robot loads silently)
+            ar = stage_asset_report(usd)
+            add("stage_assets", not ar["missing"],
+                f"{ar['layers_checked']} local layers; missing {ar['missing'][:6]}; machine-specific absolute {[x['asset'] for x in ar['machine_specific']][:6]}; "
+                f"{len(ar['remote'])} remote (resolved by Kit at run time)", "core / coffee_env build")
+        except Exception as e:
+            add("stage_assets", False, f"cannot check references: {type(e).__name__}: {e} (pxr needed)", "core")
+        try:
+            from pxr import Usd
+            iss = stage_physics_issues(Usd.Stage.Open(os.path.expanduser(usd)))
+            add("stage_physics", True, f"host fixes at load (session layer, listed in asset_fixes): nested articulation roots {iss['nested_articulation_roots']}, "
+                f"asset physics scenes {iss['asset_physics_scenes']}; scenes {iss['physics_scenes']}", "core")
+        except Exception as e:
+            add("stage_physics", False, f"cannot inspect physics: {type(e).__name__}: {e}", "core")
     parsed = []
     for s in binds:
         try:
