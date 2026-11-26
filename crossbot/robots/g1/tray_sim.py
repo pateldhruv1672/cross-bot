@@ -1584,6 +1584,19 @@ def perceive_now(tag, with_cups):
 sub = omni.physx.get_physx_interface().subscribe_physics_step_events(on_step)
 
 # ---------------- live executor (e2e protocol) ----------------
+def _ffmpeg():
+    # ffmpeg on PATH (Spark), else the binary bundled with imageio-ffmpeg if installed (Windows laptop); None = frames only
+    import shutil
+    exe = shutil.which("ffmpeg")
+    if exe is None:
+        try:
+            import imageio_ffmpeg  # noqa: E402
+            exe = imageio_ffmpeg.get_ffmpeg_exe()
+        except Exception:  # noqa: BLE001
+            exe = None
+    return exe
+
+
 def fk_tray_in_torso(e, q):
     # held-tray pose in torso_link from the MEASURED arm joints (encoders) and the grasp-time wrist-in-tray transforms
     ctrl = e["ctrl"]; qb = np.asarray(q, float)[e["body"]][ctrl.upper_idx]
@@ -1865,7 +1878,8 @@ if EXE is not None:
         if len(ts_) > 5 and ts_[-1] > ts_[0]:
             fps_ = (len(ts_) - 1) / (ts_[-1] - ts_[0])
             outp = EXE.d / "video" / f"{n_}_1x.mp4"
-            os.system(f"ffmpeg -loglevel error -y -framerate {fps_:.4f} -i {c_['dir']}/%05d.jpg -c:v libx264 -pix_fmt yuv420p -crf 23 {outp}")
+            if _ffmpeg():
+                os.system(f'"{_ffmpeg()}" -loglevel error -y -framerate {fps_:.4f} -i "{c_["dir"]}/%05d.jpg" -c:v libx264 -pix_fmt yuv420p -crf 23 "{outp}"')
             _vi[n_] = {"file": str(outp), "frames": len(ts_), "fps": round(fps_, 3), "sim_t0": ts_[0], "sim_t1": ts_[-1], "speed": "1x simulation time"}
         json.dump(ts_, open(EXE.d / "video" / f"{n_}_timestamps.json", "w"))
     json.dump(_vi, open(EXE.d / "video" / "index.json", "w"), indent=1)
@@ -2027,6 +2041,7 @@ if writer is not None:
     summary["episode"] = {"dir": str(writer.dir), "frames": man["frames"]}
     json.dump(summary, open(os.path.join(out_dir, "summary.json"), "w"), indent=1)
 if VIDEO is not None and VIDEO["frames"] > 5:
-    os.system(f"ffmpeg -loglevel error -y -framerate 10 -i {vid_dir}/%05d.jpg -c:v libx264 -pix_fmt yuv420p -crf 23 {out_dir}/video.mp4")
+    if _ffmpeg():
+        os.system(f'"{_ffmpeg()}" -loglevel error -y -framerate 10 -i "{vid_dir}/%05d.jpg" -c:v libx264 -pix_fmt yuv420p -crf 23 "{out_dir}/video.mp4"')
 print("G1_TRAY_JSON " + json.dumps(summary), flush=True)
 app.close()
