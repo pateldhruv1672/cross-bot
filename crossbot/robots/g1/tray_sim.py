@@ -104,6 +104,8 @@ p.add_argument("--executor-dir", default="",
                     "steps and records until STOP. Needs --scenario place and one robot")
 p.add_argument("--executor-table", default="table_a", help="coffee-lab delivery table this executor scene stands in for")
 p.add_argument("--exe-cams", default="wide,hands,side", help="executor 1x recording cameras")
+p.add_argument("--route-fallback", choices=("off", "baseline"), default="off",
+               help="F10: off (team mode) = lab-layout carry requires params.route from the G1 Navigation agent; baseline = old behaviour, the executor plans its own route (A* on the authored map), reported as fallback F10 in every result")
 p.add_argument("--executor-layout", choices=("local", "lab"), default="local",
                help="local: pick and destination counters 0.5 m apart (scene placed in the lab frame by one transform). lab: scene frame = coffee_lab frame, robot + pick counter at the lab tray pickup pose, a destination counter at EVERY table's tray_place; carry follows a route (params.route from the caller, else A* on the authored lab map, labelled) then the final approach")
 p.add_argument("--release-unload", choices=["planned", "servo", "servo_tilt"], default="planned",
@@ -1704,9 +1706,25 @@ def exe_truth(e):
             "truth_cups_on_tray": int(sum(on)), "truth_cups_upright": int(sum(u_ < 20 for u_ in upright)), "truth_cups_total": len(cups)}
 
 
+def exe_skill_fallbacks(e, skill):
+    # simulator reads still inside the G1 skills (reported every time; not yet replaced by perception/odometry)
+    if skill == "pick":
+        EXE.note_fallback("G1-S4", "pick: approach + grasp targets", "tray pose from simulator state (no tray perception in the executor)")
+    if skill == "carry":
+        EXE.note_fallback("G1-S2", "carry start: lift trim", "tray clearance above the pick counter from simulator state")
+        EXE.note_fallback("G1-S1", "carry: final approach", "destination counter pose from the authored scene, tray-in-torso from simulator state")
+        EXE.note_fallback("G1-S3", "carry: robot position fact", "pelvis pose from simulator link state as odometry stand-in")
+        if args.executor_layout == "local":
+            EXE.note_fallback("F10", "carry (local layout)", "fixed straight place_d walk in the executor scene; params.route is not used")
+    if skill == "place":
+        EXE.note_fallback("G1-S1", "place: release pose", "destination counter top from the authored scene")
+        EXE.note_fallback("G1-S3", "place: tray position fact", "hand-FK estimate composed with the torso pose from simulator link state")
+
+
 def exe_pick_done(e, t):
     if not EXE.allow("pick"):
         return
+    exe_skill_fallbacks(e, "pick")
     hands, net = exe_contacts(e)
     hl = float(np.linalg.norm(hands.get("left", np.zeros(3)))); hr = float(np.linalg.norm(hands.get("right", np.zeros(3))))
     gc = e.get("grasp_check") or {}
@@ -1721,6 +1739,7 @@ def exe_pick_done(e, t):
 def exe_carry_done(e, t, tr, R):
     if not EXE.allow("carry"):
         return
+    exe_skill_fallbacks(e, "carry")
     hands, net = exe_contacts(e)
     hl = float(np.linalg.norm(hands.get("left", np.zeros(3)))); hr = float(np.linalg.norm(hands.get("right", np.zeros(3))))
     held = hl > 1.0 and hr > 1.0
@@ -1746,6 +1765,7 @@ def exe_place_done(e, t, tr, R):
         e["exe_place_t"] = t
     if t - e["exe_place_t"] < 1.0:        # one more second at rest before measuring
         return
+    exe_skill_fallbacks(e, "place")
     hands, net = exe_contacts(e)
     sc = TE.support_check(hands, net, TRAY.mass)
     dc = exe_dest_contact(e)
@@ -1788,6 +1808,7 @@ def exe_route_start(e, t, tr, R):
         P = np.vstack([tr[:2], P])
     else:
         src = "executor fallback: A* on the authored lab map envs/coffee_lab/maps (privileged, no room geometry in physics)"
+        EXE.note_fallback("F10", "carry: route", "params.route absent; executor planned its own route (--route-fallback baseline)")
         try:
             P = plan(tr[:2], goal)
         except Exception as ex:  # noqa: BLE001
@@ -1859,6 +1880,7 @@ if args.executor_dir:
                       scene_note=f"G1 tray scene: flat tray + {len(ENV[0]['cup_v'])} cups on a pick counter; carry = straight {args.place_d} m walk; "
                                  f"destination = counter of the same shape (top {ENV[0]['dest']['stand_top']:.3f} m) placed at {args.executor_table} tray_place in the lab frame")
     EXE.lab = TE.LabFrame(ENV[0]["dest"]["T_world_tray"], args.executor_table, identity=args.executor_layout == "lab")
+    EXE.layout, EXE.route_fallback = args.executor_layout, args.route_fallback
     if args.executor_layout == "lab":
         EXE.tables = sorted(ENV[0]["dests"])
     EXE.ready()

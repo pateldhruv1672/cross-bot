@@ -73,6 +73,9 @@ class Executor:
         self.table, self.robot, self.name, self.scene_note = table, robot, name, scene_note
         self.tables = [table]               # lab layout: every table with a destination counter
         self.dest_table = None              # table chosen by the accepted carry
+        self.route_fallback = "off"         # F10: "off" (team mode, params.route required) | "baseline" (executor A*)
+        self.layout = "local"
+        self._fb = []                       # fallbacks used by the active command: [{id, where, why}]
         self.active: Optional[dict] = None
         self.done_seqs = {p.stem for p in (self.d / "res").glob("*.json")}
         self.state = "idle_before_pick"          # idle_before_pick | holding | at_table | delivered | failed
@@ -134,6 +137,9 @@ class Executor:
             bad = f"{skill} target {tgt!r}: not a delivery point in this executor scene (has {self.tables})"
         elif skill == "place" and self.dest_table is not None and tgt != self.dest_table:
             bad = f"place target {tgt!r}: the robot carried the tray to {self.dest_table}"
+        elif skill == "carry" and self.layout == "lab" and not pr.get("route") and self.route_fallback != "baseline":
+            bad = ("carry needs params.route (lab-frame [x, y] waypoints from the G1 Navigation agent; F10). The executor's own "
+                   "route planner is a labelled baseline only (--route-fallback baseline)")
         elif skill == "carry" and pr.get("route") is not None and not (isinstance(pr.get("route"), list) and all(isinstance(w, (list, tuple)) and len(w) == 2 for w in pr["route"])):
             bad = "carry params.route must be a list of [x, y] lab-frame waypoints"
         elif skill == "pick" and self.state != "idle_before_pick":
@@ -150,6 +156,12 @@ class Executor:
             self.dest_table = tgt
         self.active = c
 
+    def note_fallback(self, fid: str, where: str, why: str):
+        """Record a fallback used by the active command; it is listed in the result (never silent)."""
+        if not any(f["id"] == fid and f["where"] == where for f in self._fb):
+            self._fb.append({"id": fid, "where": where, "why": why})
+            self._log({"ev": "fallback", "id": fid, "where": where, "why": why})
+
     def allow(self, skill: str) -> bool:
         return self.active is not None and self.active.get("skill") == skill
 
@@ -160,9 +172,11 @@ class Executor:
         seq = str(c.get("seq"))
         res = {"seq": seq, "success": bool(ok), "failure_reason": None if ok else str(reason), "facts": facts,
                "measured": {**measured, "scene_note": self.scene_note}, "evidence": evidence,
+               "fallbacks": list(self._fb), "mode": {"layout": self.layout, "route_fallback": self.route_fallback},
                "sim_t0": round(c["_t0"], 3), "sim_t1": round(self.sim_t, 3), "wall_s": round(time.time() - c["_w0"], 2)}
         self._atomic(self.d / "res" / f"{seq}.json", res)
         self.done_seqs.add(seq)
+        self._fb = []
         self._log({"ev": "res", "res": res})
         print("EXE_RES " + json.dumps(res), flush=True)
         self.active = None
