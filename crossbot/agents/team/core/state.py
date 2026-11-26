@@ -28,6 +28,7 @@ class TeamState(TypedDict, total=False):
     planner_calls: int
     fails_in_row: int
     outcome: Dict[str, Any]         # final {status, reason, evidence}
+    prediction: Dict[str, Any]      # prediction check of the step under execution (written only by the prediction_check node)
     # append-only channels (safe for parallel writers)
     history: Annotated[List[Dict[str, Any]], operator.add]       # steps: executed (with audit verdict) or rejected before execution
     route: Annotated[List[Dict[str, Any]], operator.add]         # every agent visit: {agent, role, t, note}
@@ -35,4 +36,5 @@ class TeamState(TypedDict, total=False):
     observations: Annotated[List[Dict[str, Any]], operator.add]  # monitor outputs
     audits: Annotated[List[Dict[str, Any]], operator.add]        # memory-audit records
     handovers: Annotated[List[Dict[str, Any]], operator.add]     # handover transitions this team made
+    predictions: Annotated[List[Dict[str, Any]], operator.add]   # per executed step: prediction vs re-observed memory
     scratch: Annotated[Dict[str, Any], merge_dict]               # team-specific free-form state (merged)

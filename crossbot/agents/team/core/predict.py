@@ -1,22 +1,19 @@
-"""Grounded candidates and predicted effects for the planner (the 'predict' step of Predict-then-Coordinate).
+"""Post-proposal prediction check (Dhruv 2026-11-26 01:28: observe -> the planner DECIDES -> check the chosen step -> execute ->
+re-observe and compare). It runs AFTER the planner has chosen one step and never ranks, enumerates or picks steps.
 
-Before each planner call, code (not the model) enumerates the robot's possible next steps: every catalog skill the robot has,
-with every type-compatible entity in shared memory, kept only when the preconditions that memory can decide hold now.
-For each candidate it predicts the effects: the skill's declared catalog effects, then the environment pack's DECLARED world
-rules chained to a fixpoint, and for rules the step contributes to but cannot complete, which conditions are still missing.
-Nothing task-specific: entities come from memory, skills/effects from configs/skills/catalog.yaml, rules from the env pack
-(including each rule's optional `note` on timing). Derived conditions (reach, free_hand, supports, ...) are physics the body
-and safety agents check; they are listed as 'checked at run time', never assumed true or false here.
-Predictions are hypotheses: the audit compares them with measured memory after the step."""
+check_step: for the ONE chosen step, (a) preconditions that shared memory can decide (memory contradicts one -> fail with the
+reason, the planner sees it next turn); (b) the predicted outcome = the skill's declared catalog effects plus the environment
+pack's DECLARED world rules chained to a fixpoint (trigger-aware), and for rules the step touches but cannot complete, what is
+still missing; (c) the planner's own `expect` atoms that the declared rules say will NOT happen -> fail with the reason.
+Derived physics (reach, free_hand, supports, ...) and relations this robot never records (near for a station) are left to the
+body and safety agents. compare: after execution and re-observation, which predicted atoms memory now holds / does not hold.
+Later this check can be replaced by a light WAM or a simulator lookahead with the same interface."""
 from __future__ import annotations
 
-import itertools
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 Atom = Tuple[str, str, Any]           # (predicate, subject, object or None)
 
-ENTITY_PARAM = ("entity", "object", "place", "door", "robot", "device", "slot")
-PLACE_TYPES = {"place", "region", "surface", "workstation", "table", "seat", "zone"}
 
 
 def parse(text: str) -> Tuple[bool, str, str, Optional[str]]:
@@ -49,30 +46,6 @@ def holds(atoms: Set[Atom], p: str, a: Optional[str], b: Any) -> bool:
             continue
         return True
     return False
-
-
-def domain(ptype: str, entities: Dict[str, Any], regions: Iterable[str], robot: str) -> List[str]:
-    out = []
-    for eid, e in entities.items():
-        t = (getattr(e, "type", None) or "object").lower()
-        attrs = getattr(e, "attrs", None) or {}
-        if attrs.get("merged_into"):
-            continue
-        if ptype == "object" and (t == "object" or "mass_kg" in attrs or t in ("cup", "mug", "tray")):
-            out.append(eid)
-        elif ptype == "device" and t == "device":
-            out.append(eid)
-        elif ptype == "robot" and t == "robot":
-            out.append(eid)
-        elif ptype == "door" and t == "door":
-            out.append(eid)
-        elif ptype == "place" and t in PLACE_TYPES:
-            out.append(eid)
-        elif ptype in ("entity", "slot") and t not in ("robot",) and eid != robot:
-            out.append(eid)
-    if ptype in ("place", "entity"):
-        out += [r for r in regions if r not in out]
-    return sorted(set(out))
 
 
 def chain_rules(atoms: Set[Atom], rules, new: Optional[Set[Atom]] = None) -> List[Tuple[str, Atom]]:
@@ -158,122 +131,92 @@ def fmt(at: Atom) -> str:
     return f"{at[0]}({at[1]}" + (f", {at[2]})" if at[2] is not None else ")")
 
 
-def candidates(robot: str, caps: Iterable[str], catalog, g, rules, max_combos_per_skill: Optional[int] = None) -> Dict[str, Any]:
+
+
+def _cond(c):
     from ....skills.catalog import Cond
-    atoms = current_atoms(g)
-    # predicates memory decides for this robot: present now, produced by the robot's own skills or by a declared rule. Others
-    # (e.g. near for a fixed station) are never recorded for it, so memory cannot contradict them.
-    known_preds = {a[0] for a in atoms}
-    for sk_ in caps:                       # what THIS robot's own skills record (a station never records near(self, x))
+    return c if isinstance(c, Cond) else Cond.parse(str(c))
+
+
+def _recorded_preds(robot_caps, catalog, rules, atoms) -> Set[str]:
+    out = {a[0] for a in atoms}
+    for sk in robot_caps or []:
         try:
-            known_preds |= {(c if isinstance(c, Cond) else Cond.parse(str(c))).pred for c in catalog.get(sk_).effects}
+            out |= {_cond(c).pred for c in catalog.get(sk).effects}
         except Exception:
             pass
     for r in rules or []:
-        known_preds |= {parse(x)[1] for x in (getattr(r, "then", None) or [])}
-    ents = dict(getattr(g, "entities", {}) or {})
-    regions = list((getattr(g, "regions", {}) or {}).keys())
-    out, pruned = [], []
-    for sk in caps:
-        try:
-            spec = catalog.get(sk)
-        except Exception:
-            continue
-        pnames = list((spec.params or {}).keys())
-        if any(str(spec.params[p]) not in ENTITY_PARAM for p in pnames):
-            out.append({"skill": sk, "params": None, "note": "takes non-entity arguments; not enumerated"}); continue
-        doms = [domain(str(spec.params[p]), ents, regions, robot) for p in pnames]
-        for combo in itertools.product(*doms) if pnames else [()]:
-            if len(set(combo)) < len(combo):
-                continue
-            params = dict(zip(pnames, combo))
-            unmet, runtime = [], []
-            for c in spec.pre:
-                c = c if isinstance(c, Cond) else Cond.parse(str(c))
-                p, a, b = c.bind(params, robot)
-                if c.derived or (not c.negated and p not in known_preds):
-                    # physics the body computes, or a relation memory never records (e.g. near): memory cannot contradict it
-                    runtime.append(("not " if c.negated else "") + f"{p}({a}" + (f", {b})" if b else ")")); continue
-                h = holds(atoms, p, a, b)
-                if h == c.negated:
-                    unmet.append(("not " if c.negated else "") + f"{p}({a}" + (f", {b})" if b else ")"))
-            if unmet:
-                pruned.append({"skill": sk, "params": params, "unmet": unmet}); continue
-            after = set(atoms)
-            eff = []
-            for c in spec.effects:
-                c = c if isinstance(c, Cond) else Cond.parse(str(c))
-                p, a, b = c.bind(params, robot)
-                at = (p, a, b)
-                if not c.negated:
-                    after.add(at); eff.append(at)
-            fired = chain_rules(after, rules, set(eff))
-            partial = []
-            for at in eff:
-                for r in rules or []:
-                    if any(at == x for _, x in fired):
-                        continue
-                    miss = missing_for(after, r, at)
-                    if miss:
-                        partial.append({"rule": getattr(r, "name", None), "needs": miss, "note": getattr(r, "note", None)})
-            out.append({"skill": sk, "params": params, "runtime_checks": runtime, "effects": [fmt(a) for a in eff],
-                        "rules_fired": [{"rule": n, "adds": fmt(a)} for n, a in fired], "rules_not_fired": partial})
-    return {"candidates": out, "pruned": pruned, "facts": len(atoms)}
+        out |= {parse(x)[1] for x in (getattr(r, "then", None) or [])}
+    return out
 
 
-def goal_support(goal_atoms: List[str], g, rules) -> List[str]:
-    """For each goal atom not yet in memory: the declared rules whose result produces it, with each condition's truth now."""
+def _expect_atoms(expect) -> List[str]:
+    if not expect:
+        return []
+    xs = expect if isinstance(expect, list) else str(expect).replace("\n", ";").split(";")
+    return [str(x).strip() for x in xs if str(x).strip() and "(" in str(x)]
+
+
+def check_step(robot: str, caps, step: Dict[str, Any], catalog, g, rules) -> Dict[str, Any]:
+    """Check ONE planner-chosen step against memory and the declared rules. Returns {ok, reasons, prediction}."""
+    sk, params = step.get("skill"), dict(step.get("params") or {})
+    try:
+        spec = catalog.get(sk)
+    except Exception:
+        return {"ok": True, "reasons": [], "prediction": None, "note": f"no catalog entry for {sk!r}: not checked"}
     atoms = current_atoms(g)
-    lines = []
-    for ga in goal_atoms:
-        neg, p, a, b = parse(ga)
-        if neg or holds(atoms, p, a, b):
-            continue
+    recorded = _recorded_preds(caps, catalog, rules, atoms)
+    reasons, runtime = [], []
+    for c in spec.pre:
+        c = _cond(c)
+        p, a, b = c.bind(params, robot)
+        txt = ("not " if c.negated else "") + f"{p}({a}" + (f", {b})" if b else ")")
+        if c.derived or (not c.negated and p not in recorded):
+            runtime.append(txt); continue
+        if holds(atoms, p, a, b) == c.negated:
+            reasons.append(f"memory contradicts the precondition {txt} of {sk}")
+    after, eff = set(atoms), []
+    for c in spec.effects:
+        c = _cond(c)
+        p, a, b = c.bind(params, robot)
+        if not c.negated:
+            after.add((p, a, b)); eff.append((p, a, b))
+    fired = chain_rules(after, rules, set(eff))
+    not_fired = []
+    for at in eff:
         for r in rules or []:
-            for (n2, p2, a2, b2) in [parse(x) for x in (getattr(r, "then", None) or [])]:
-                if p2 != p:
-                    continue
-                env = {}
-                if str(a2).startswith("?"):
-                    env[a2] = a
-                elif a2 != a:
-                    continue
-                if b2 is not None:
-                    if str(b2).startswith("?"):
-                        env[b2] = b
-                    elif str(b2) != str(b):
-                        continue
-                parts = []
-                for (n3, p3, a3, b3) in [parse(x) for x in (getattr(r, "if_", None) or [])]:
-                    a4, b4 = env.get(a3, a3), env.get(b3, b3) if b3 is not None else None
-                    ok = any(True for _ in match_all(atoms, [(n3, p3, a4, b4)], dict(env)))
-                    parts.append(("not " if n3 else "") + f"{p3}({a4}" + (f", {b4})" if b4 is not None else ")") + (" [true now]" if ok else " [not yet]"))
-                note = getattr(r, "note", None)
-                lines.append(f"{ga} comes from rule {getattr(r, 'name', '?')}: " + "; ".join(parts) + (f". {note}" if note else ""))
-    return lines
+            if any(at == x for _, x in fired):
+                continue
+            miss = missing_for(after, r, at)
+            if miss:
+                not_fired.append({"rule": getattr(r, "name", None), "needs": miss, "note": getattr(r, "note", None)})
+    producible = {e[0] for e in eff} | {parse(x)[1] for r in (rules or []) for x in (getattr(r, "then", None) or [])}
+    exp_check = []
+    for ea in _expect_atoms(step.get("expect")):
+        try:
+            neg, p, a, b = parse(ea)
+        except Exception:
+            exp_check.append({"expect": ea, "status": "unparsable"}); continue
+        if neg:
+            continue
+        ok = holds(after, p, a, b)
+        status = "predicted" if ok else ("contradicted" if p in producible else "not covered by declared effects/rules")
+        exp_check.append({"expect": ea, "status": status})
+        if status == "contradicted":
+            why = next((f"rule {nf['rule']} does not fire (still needs {', '.join(nf['needs'])})" + (f"; {nf['note']}" if nf.get("note") else "")
+                        for nf in not_fired), "the declared effects and rules do not produce it")
+            reasons.append(f"you expect {ea} after {sk}, but {why}")
+    pred = {"skill": sk, "params": params, "arm": step.get("arm"), "effects": [fmt(x) for x in eff],
+            "rules_fired": [{"rule": n, "adds": fmt(a)} for n, a in fired], "rules_not_fired": not_fired,
+            "predicted_atoms": [fmt(x) for x in eff] + [fmt(a) for _, a in fired], "runtime_checks": runtime, "expect_check": exp_check}
+    return {"ok": not reasons, "reasons": reasons, "prediction": pred}
 
 
-def text(robot, caps, catalog, g, rules, goal_atoms: List[str]) -> str:
-    c = candidates(robot, caps, catalog, g, rules)
-    L = ["CANDIDATE NEXT STEPS (computed by code from memory, the skill catalog and the declared world rules; the effects are",
-         "predictions to choose with, not facts; 'checked at run time' = physics the body and safety agents verify):"]
-    for x in c["candidates"]:
-        if x.get("params") is None:
-            L.append(f"- {x['skill']}: {x.get('note')}"); continue
-        args = ", ".join(f"{k}={v}" for k, v in x["params"].items())
-        s = f"- {x['skill']}({args}) -> predicts " + ("; ".join(x["effects"]) or "no declared effect")
-        if x["rules_fired"]:
-            s += "; then rule " + "; rule ".join(f"{f['rule']} adds {f['adds']}" for f in x["rules_fired"])
-        for pr in x["rules_not_fired"]:
-            s += f"; rule {pr['rule']} does NOT fire (still needs {', '.join(pr['needs'])})" + (f" [{pr['note']}]" if pr.get("note") else "")
-        if x["runtime_checks"]:
-            s += ". Checked at run time: " + ", ".join(x["runtime_checks"])
-        L.append(s)
-    if c["pruned"]:
-        L.append(f"({len(c['pruned'])} other skill/argument combinations are impossible now because memory contradicts a precondition, "
-                 "e.g. " + "; ".join(f"{p['skill']}({', '.join(f'{k}={v}' for k, v in p['params'].items())}) needs {p['unmet'][0]}" for p in c["pruned"][:4]) + ")")
-    gs = goal_support(goal_atoms, g, rules)
-    if gs:
-        L.append("WHAT THE GOAL STILL NEEDS (from the declared rules):")
-        L += ["- " + x for x in gs]
-    return "\n".join(L)
+def compare(prediction: Dict[str, Any], g) -> Dict[str, Any]:
+    """After execution + re-observation: which predicted atoms memory holds now."""
+    atoms = current_atoms(g)
+    held, missing = [], []
+    for s in (prediction or {}).get("predicted_atoms") or []:
+        neg, p, a, b = parse(s)
+        (held if holds(atoms, p, a, b) else missing).append(s)
+    return {"held": held, "not_observed": missing, "match": not missing}

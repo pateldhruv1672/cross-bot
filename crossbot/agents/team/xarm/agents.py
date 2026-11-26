@@ -120,10 +120,9 @@ class XarmPlanner(PlannerAgent):
         base = TPL.build_prompt(self.ctx.robot, t["kind"], k, t["env"], TPL.skills_text(self.ctx.catalog, skills), TPL.rules_text(self.ctx.pack),
                                 self.body_text(state), TPL.facts_text(self.ctx.mem()), hist, fb.strip())
         base = base.replace("<2-4 sentences: why this order>", "<why this is the next step>")
-        base += "\n\n" + self.candidates_text(state)
         base += ("\nOnly the FIRST step of your plan runs; you are asked again with the new memory after it. Return exactly ONE step "
                  "(the next one) in plan. Use only the distances and REACHABLE marks above; "
-                 "candidate effects are predictions, not observations or clearance. Do not guess positions. Give \"expect\" inside the step as a JSON list of strings.")
+                 "Do not guess positions. Give \"expect\" inside the step as a JSON list of strings.")
         pick = self.ctx.catalog.get("pick")
         if self.model.live and "for_target" in (getattr(pick, "optional", ()) or ()):
             base += ("\nFor pick from a table or other flat support, include params.for_target: the observed support you intend "
@@ -131,7 +130,7 @@ class XarmPlanner(PlannerAgent):
                      "must reach both the object and that support. If the destination pose is missing, inspect it first. "
                      "This selects a compatible grasp, not a place command. From the machine slot the argument is optional.")
         return base + (f"\n\nYOUR TEAM (agents inside this robot; you are its planner):\n{self.team_text()}\n"
-                       f"Each step goes to the safety agent first (hard checks it can veto), then to the agent that runs it; the memory audit then "
+                       f"The core checks only the step you choose against shared memory and declared rules, then safety can veto it before execution. The memory audit then "
                        f"checks that what you expected really happened. In every plan step also give \"expect\": the facts you predict will hold "
                        f"right after it, as pred(a, b) strings. Use the fewest steps. When your goal holds, return an empty plan; work for other "
                        f"robots is decided after your goal is verified.")
