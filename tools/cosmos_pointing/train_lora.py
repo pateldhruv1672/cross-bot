@@ -1,108 +1,85 @@
 """
-LoRA/QLoRA SFT of nvidia/Cosmos-Reason2-2B on a RoboPoint-format pointing subset (robopoint_subset.json from
-prepare_robopoint_subset.py), following NVIDIA's own TRL SFT recipe (nvidia-cosmos/cosmos-reason2
-examples/notebooks/trl_sft.py) adapted for a single 16 GB RTX 5080.
-
-Answer format matches RoboPoint exactly: a list of (x, y) tuples normalized to [0, 1], e.g.
-"[(0.461, 0.527), (0.498, 0.521)]". Config is a single YAML/JSON (train_config.json) so the run is reproducible
-and sweepable (LoRA rank/alpha, learning rate, steps) without editing this file.
+LoRA fine-tune of nvidia/Cosmos-Reason2-2B on the RoboPoint subset (robopoint_subset.json), RoboPoint recipe/format:
+single-turn image+instruction -> point list "[(x, y), ...]" in [0,1] (or a short answer for the text_vqa slice).
+Loss on assistant tokens only. Vision tower frozen; LoRA on the language model's attention and MLP projections.
+bf16 LoRA (not 4-bit): the 2B model (4.9 GB bf16) fits a 16 GB RTX 5080 with gradient checkpointing, and avoids
+quantization error. All settings come from a JSON config; the resolved config is saved next to the checkpoints.
 """
-import argparse, json, os
+import argparse, json, math, os, random, time
 from pathlib import Path
-
 import torch
-from datasets import Dataset
-from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
-from transformers import AutoModelForImageTextToText, AutoProcessor, BitsAndBytesConfig
-from trl import SFTConfig, SFTTrainer
-
-MODEL_ID = "nvidia/Cosmos-Reason2-2B"
+from PIL import Image
+from peft import LoraConfig, get_peft_model
+from transformers import AutoModelForImageTextToText, AutoProcessor, get_cosine_schedule_with_warmup
 
 
-def load_config(path):
-    return json.load(open(path, encoding="utf-8"))
-
-
-def build_example(item, images_root):
-    img_path = str(Path(images_root) / item["image"])
-    convo = item["conversations"]
-    human = next(c["value"] for c in convo if c["from"] == "human").replace("<image>\n", "").replace("<image>", "")
-    gpt = next(c["value"] for c in convo if c["from"] == "gpt")
-    messages = [
-        {"role": "user", "content": [{"type": "image", "image": img_path}, {"type": "text", "text": human}]},
-        {"role": "assistant", "content": [{"type": "text", "text": gpt}]},
-    ]
-    return {"messages": messages}
+def build(proc, row, images_root, max_pixels):
+    img = Image.open(Path(images_root) / row["image"]).convert("RGB")
+    s = math.sqrt(max_pixels / (img.width * img.height))
+    if s < 1: img = img.resize((int(img.width * s), int(img.height * s)))
+    q = next(c["value"] for c in row["conversations"] if c["from"] == "human").replace("<image>\n", "").replace("<image>", "")
+    ans = next(c["value"] for c in row["conversations"] if c["from"] == "gpt")
+    user = [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": q}]}]
+    full = user + [{"role": "assistant", "content": [{"type": "text", "text": ans}]}]
+    p_txt = proc.apply_chat_template(user, add_generation_prompt=True, tokenize=False)
+    f_txt = proc.apply_chat_template(full, tokenize=False)
+    enc = proc(text=[f_txt], images=[img], return_tensors="pt")
+    n_prompt = proc(text=[p_txt], images=[img], return_tensors="pt")["input_ids"].shape[1]
+    labels = enc["input_ids"].clone(); labels[:, :n_prompt] = -100
+    enc["labels"] = labels
+    return enc
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--subset-json", default="robopoint_subset.json")
-    ap.add_argument("--images-root", default="images")
-    ap.add_argument("--config", default="train_config.json")
-    ap.add_argument("--output-dir", default="runs/cosmos_pointing_lora")
-    args = ap.parse_args()
-
-    cfg = load_config(args.config)
-    subset = json.load(open(args.subset_json, encoding="utf-8"))
-
-    train_ds = Dataset.from_list([build_example(it, args.images_root) for it in subset["train"]])
-    val_ds = Dataset.from_list([build_example(it, args.images_root) for it in subset["val"]])
-
-    bnb_config = None
-    if cfg.get("quant", "qlora") == "qlora":
-        bnb_config = BitsAndBytesConfig(
-            load_in_4bit=True, bnb_4bit_quant_type="nf4",
-            bnb_4bit_compute_dtype=torch.bfloat16, bnb_4bit_use_double_quant=True,
-        )
-
-    processor = AutoProcessor.from_pretrained(MODEL_ID, trust_remote_code=True)
-    model = AutoModelForImageTextToText.from_pretrained(
-        MODEL_ID, quantization_config=bnb_config, torch_dtype=torch.bfloat16,
-        device_map="auto", trust_remote_code=True, attn_implementation="eager",
-    )
-    if bnb_config is not None:
-        model = prepare_model_for_kbit_training(model)
-
-    lora_cfg = LoraConfig(
-        r=cfg.get("lora_r", 16), lora_alpha=cfg.get("lora_alpha", 32),
-        lora_dropout=cfg.get("lora_dropout", 0.05), bias="none",
-        target_modules=cfg.get("target_modules", ["q_proj", "k_proj", "v_proj", "o_proj"]),
-        task_type="CAUSAL_LM",
-    )
-    model = get_peft_model(model, lora_cfg)
+    ap.add_argument("--config", required=True); a = ap.parse_args()
+    cfg = json.load(open(a.config, encoding="utf-8"))
+    out = Path(cfg["output_dir"]); out.mkdir(parents=True, exist_ok=True)
+    json.dump(cfg, open(out / "config_resolved.json", "w"), indent=2)
+    torch.manual_seed(cfg["seed"]); rng = random.Random(cfg["seed"])
+    proc = AutoProcessor.from_pretrained(cfg["model"])
+    model = AutoModelForImageTextToText.from_pretrained(cfg["model"], torch_dtype=torch.bfloat16, device_map="cuda")
+    model.config.use_cache = False
+    for p in model.parameters(): p.requires_grad_(False)
+    targets = r"model\.language_model\.layers\.\d+\.(self_attn\.(q|k|v|o)_proj|mlp\.(gate|up|down)_proj)"
+    model = get_peft_model(model, LoraConfig(r=cfg["lora_r"], lora_alpha=cfg["lora_alpha"], lora_dropout=cfg["lora_dropout"],
+                                             target_modules=targets, bias="none", task_type="CAUSAL_LM"))
     model.print_trainable_parameters()
+    model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+    model.enable_input_require_grads()
+    sub = json.load(open(cfg["subset"], encoding="utf-8")); train, val = sub["train"], sub["val"][: cfg.get("val_rows", 200)]
+    steps_per_epoch = len(train) // cfg["grad_accum"]
+    total = cfg.get("max_steps") or int(steps_per_epoch * cfg["epochs"])
+    opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=cfg["lr"], weight_decay=0.0, betas=(0.9, 0.95))
+    sch = get_cosine_schedule_with_warmup(opt, int(total * cfg["warmup_ratio"]), total)
+    log = open(out / "log.jsonl", "a", encoding="utf-8")
 
-    sft_config = SFTConfig(
-        output_dir=args.output_dir,
-        per_device_train_batch_size=cfg.get("batch_size", 1),
-        gradient_accumulation_steps=cfg.get("grad_accum", 8),
-        num_train_epochs=cfg.get("epochs", 2),
-        learning_rate=cfg.get("lr", 1e-4),
-        lr_scheduler_type="cosine",
-        warmup_ratio=0.03,
-        logging_steps=10,
-        eval_strategy="steps",
-        eval_steps=cfg.get("eval_steps", 100),
-        save_steps=cfg.get("save_steps", 200),
-        save_total_limit=3,
-        bf16=True,
-        gradient_checkpointing=True,
-        gradient_checkpointing_kwargs={"use_reentrant": False},
-        report_to=["none"],
-        remove_unused_columns=False,
-        dataset_kwargs={"skip_prepare_dataset": True},
-    )
+    def evaluate():
+        model.eval(); ls = []
+        with torch.no_grad():
+            for r in val:
+                b = build(proc, r, cfg["images_root"], cfg["max_pixels"]).to("cuda")
+                ls.append(model(**b).loss.item())
+        model.train(); return sum(ls) / len(ls)
 
-    trainer = SFTTrainer(
-        model=model, args=sft_config, train_dataset=train_ds, eval_dataset=val_ds,
-        processing_class=processor,
-    )
-    trainer.train()
-    trainer.save_model(args.output_dir)
-    processor.save_pretrained(args.output_dir)
-    with open(Path(args.output_dir) / "train_config_used.json", "w") as f:
-        json.dump(cfg, f, indent=2)
+    model.train(); order = []; step = 0; t0 = time.time(); acc = 0.0
+    ev = evaluate(); log.write(json.dumps({"step": 0, "val_loss": ev}) + "\n"); log.flush(); print("step 0 val", ev, flush=True)
+    while step < total:
+        if not order: order = list(range(len(train))); rng.shuffle(order)
+        for _ in range(cfg["grad_accum"]):
+            if not order: order = list(range(len(train))); rng.shuffle(order)
+            b = build(proc, train[order.pop()], cfg["images_root"], cfg["max_pixels"]).to("cuda")
+            loss = model(**b).loss / cfg["grad_accum"]; loss.backward(); acc += loss.item()
+        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0); opt.step(); sch.step(); opt.zero_grad(set_to_none=True); step += 1
+        if step % cfg["log_every"] == 0:
+            rec = {"step": step, "train_loss": acc / cfg["log_every"], "lr": sch.get_last_lr()[0], "s_per_step": (time.time() - t0) / step,
+                   "gpu_gb": torch.cuda.max_memory_allocated() / 1e9}
+            log.write(json.dumps(rec) + "\n"); log.flush(); print(rec, flush=True); acc = 0.0
+        if step % cfg["eval_every"] == 0 or step == total:
+            ev = evaluate(); log.write(json.dumps({"step": step, "val_loss": ev}) + "\n"); log.flush(); print("val", step, ev, flush=True)
+        if step % cfg["save_every"] == 0 or step == total:
+            model.save_pretrained(out / f"ckpt-{step:05d}")
+    model.save_pretrained(out / "final"); print("DONE", flush=True)
 
 
 if __name__ == "__main__":

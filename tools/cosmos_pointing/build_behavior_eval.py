@@ -1,219 +1,169 @@
 """
-BEHAVIOR-1K -> RoboPoint-style EVALUATION set builder (eval-only, no training data here).
+BEHAVIOR-1K (behavior-1k/2025-challenge-demos, MIT) -> pointing EVALUATION set. Evaluation only; never used for training.
 
-Samples across MANY TASKS (behavior-1k/2025-challenge-demos, MIT) to build held-out pointing eval items in
-RoboPoint's own answer format: a list of normalized (x, y) points in [0, 1].
+Seg decoding mirrors the dataset's own loader (OmniGibson v3.7.1 learning/utils/obs_utils.py, SegVideoLoader): each
+episode's head-camera seg video stores pixel ids as an equidistant YUV palette over that episode's
+`robot_r1::robot_r1:zed_link:Camera:0::unique_ins_ids`; a decoded rgb24 pixel maps to the nearest palette entry. Mesh
+ids are merged to object instances via the prim path (/World/scene_0/<instance>/...), as in instance_id_to_instance.
 
-Two label kinds, both derived purely from the per-frame segmentation mask + ins_id_mapping (no camera
-intrinsics/extrinsics needed):
-  (a) object reference: "point to <object name>" -> points sampled inside that object's instance mask.
-  (b) free-space / placement reference: for a 'place on'/'put' skill segment, use a frame BEFORE the object is
-      placed (never the end frame where it already rests there -> no leakage) and point to empty surface pixels
-      near the target surface's mask.
-
-Object names come from meta/episodes/.../episode_*.json 'ins_id_mapping' (pixel id -> USD prim path containing
-the object instance name, e.g. /World/scene_0/radio_89/base_link/visuals -> "radio_89"), matched against the
-annotation file's skill_annotation[*].object_id names.
-
-Output: one JSON manifest (behavior_eval_manifest.json) with exact episode/frame/file provenance, a fixed seed,
-and extracted PNG frames + mask overlays for eyeballing. Nothing here is used for training.
+Item kinds (ground truth = binary mask PNG, metric = fraction of predicted points inside the mask, as in RoboPoint):
+  object_ref: "Point to the <category>." Only categories with exactly ONE visible instance in the frame (unambiguous),
+              mask area between 0.05% and 30% of the image.
+  place_surface: at the START frame of a "place on"/"place in" skill (object still held, so its final resting place is
+              not visible -> no answer leakage): "Point to where the <object> should be placed on the <surface>."
+              Region = visible pixels of that surface instance. This is a lenient surface-reference proxy, not
+              RoboPoint's strict free-space label (no support-normal or occupancy reasoning).
+Sampling: all 50 task chunks, a fixed-seed sample of episodes per task, frames at non-navigation skill starts.
+Masks are eroded by 2 px before use and objects must cover >=0.3% of the image after erosion.
 """
-import argparse, json, os, random, re, hashlib
+import argparse, json, random, re, os
 from pathlib import Path
-
 import numpy as np
-
-try:
-    import cv2
-except ImportError:
-    cv2 = None
-from huggingface_hub import HfApi, hf_hub_download
+import av
+from PIL import Image
+from huggingface_hub import hf_hub_download
 
 REPO = "behavior-1k/2025-challenge-demos"
 SEED = 20261125
-
-NAME_RE = re.compile(r"/World/scene_0/([A-Za-z0-9_]+)/")
-
-
-def object_name_from_prim_path(path):
-    m = NAME_RE.search(path)
-    return m.group(1) if m else None
+CAM = "robot_r1::robot_r1:zed_link:Camera:0::unique_ins_ids"
 
 
-def load_episode(task_chunk, episode_idx, cache_token):
-    ann_path = f"annotations/{task_chunk}/episode_{episode_idx:08d}.json"
-    meta_path = f"meta/episodes/{task_chunk}/episode_{episode_idx:08d}.json"
-    ann_local = hf_hub_download(REPO, ann_path, repo_type="dataset", token=cache_token)
-    meta_local = hf_hub_download(REPO, meta_path, repo_type="dataset", token=cache_token)
-    ann = json.load(open(ann_local, encoding="utf-8"))
-    meta = json.load(open(meta_local, encoding="utf-8"))
-    ins_map = json.loads(meta["ins_id_mapping"])  # str(pixel_id) -> usd prim path
-    return ann, meta, ins_map, ann_path, meta_path
+def yuv_palette(n):
+    k = int(np.ceil(n ** (1 / 3)))
+    Y, U, V = np.linspace(16, 235, k), np.linspace(16, 240, k), np.linspace(16, 240, k)
+    pal = [[y, u, v] for y in Y for u in U for v in V][:n]
+    return np.array(pal, dtype=np.uint8).astype(np.float32)
 
 
-def extract_frame(task_chunk, episode_idx, video_key, frame_idx, cache_token, out_dir):
-    """Extract one frame from an mp4 modality video with ffmpeg (no full video decode into memory)."""
-    video_path = f"videos/{task_chunk}/{video_key}/episode_{episode_idx:08d}.mp4"
-    local_mp4 = hf_hub_download(REPO, video_path, repo_type="dataset", token=cache_token)
-    out_png = out_dir / f"{task_chunk}_{episode_idx:08d}_{video_key.replace('.', '_')}_{frame_idx:06d}.png"
-    if not out_png.exists():
-        import subprocess
-        # fps=30 per meta/info.json; seek by frame index / fps
-        ts = frame_idx / 30.0
-        cmd = ["ffmpeg", "-y", "-ss", f"{ts:.3f}", "-i", local_mp4, "-frames:v", "1", str(out_png)]
-        subprocess.run(cmd, check=True, capture_output=True)
-    return out_png
+def read_frames(path, wanted):
+    """Decode the requested frame indices (30 fps) from an mp4, sequentially from a seek point."""
+    wanted = sorted(set(wanted)); out = {}
+    with av.open(path) as c:
+        st = c.streams.video[0]
+        for fi in wanted:
+            ts = int(fi / 30.0 / st.time_base)
+            c.seek(max(ts - int(1 / st.time_base), 0), stream=st, backward=True)
+            for fr in c.decode(st):
+                idx = int(round(float(fr.pts * st.time_base) * 30))
+                if idx >= fi:
+                    out[fi] = fr.to_ndarray(format="rgb24"); break
+    return out
 
 
-def mask_from_seg(seg_png_path, instance_ids):
-    img = cv2.imread(str(seg_png_path), cv2.IMREAD_UNCHANGED)
-    if img is None:
-        return None
-    if img.ndim == 3:
-        # seg_instance_id is typically encoded in one channel after render->video roundtrip; use first channel
-        ids = img[..., 0].astype(np.int32)
-    else:
-        ids = img.astype(np.int32)
-    mask = np.isin(ids, list(instance_ids))
-    return mask
+def decode_seg(rgb, id_list, pal):
+    flat = rgb.reshape(-1, 3).astype(np.float32)
+    d = ((flat[:, None, :] - pal[None, :, :]) ** 2).sum(-1)
+    return np.asarray(id_list)[d.argmin(1)].reshape(rgb.shape[:2])
 
 
-def points_in_mask(mask, n=4, rng=None):
-    ys, xs = np.nonzero(mask)
-    if len(xs) == 0:
-        return []
-    rng = rng or random.Random(0)
-    idxs = rng.sample(range(len(xs)), min(n, len(xs)))
-    h, w = mask.shape
-    return [(round(float(xs[i]) / w, 3), round(float(ys[i]) / h, 3)) for i in idxs]
+def inst_name(path):
+    parts = path.split("/")
+    return parts[3] if len(parts) > 3 else path
 
 
-def free_space_points(mask_target, mask_all_objects, n=4, rng=None, dilate_px=40):
-    """Empty pixels near the target surface mask but not covered by any object mask."""
-    h, w = mask_target.shape
-    ys, xs = np.nonzero(mask_target)
-    if len(xs) == 0:
-        return []
-    y0, y1 = max(0, ys.min() - dilate_px), min(h, ys.max() + dilate_px)
-    x0, x1 = max(0, xs.min() - dilate_px), min(w, xs.max() + dilate_px)
-    region_free = ~mask_all_objects[y0:y1, x0:x1] & mask_target[y0:y1, x0:x1]
-    ys2, xs2 = np.nonzero(region_free)
-    if len(xs2) == 0:
-        return []
-    rng = rng or random.Random(0)
-    idxs = rng.sample(range(len(xs2)), min(n, len(xs2)))
-    return [(round(float(xs2[i] + x0) / w, 3), round(float(ys2[i] + y0) / h, 3)) for i in idxs]
+def flat(x):
+    if isinstance(x, (list, tuple)):
+        for y in x: yield from flat(y)
+    elif isinstance(x, str):
+        yield x
 
 
-def build_manifest(task_chunks, episodes_per_task, out_dir, token):
-    out_dir = Path(out_dir)
-    frames_dir = out_dir / "frames"
-    frames_dir.mkdir(parents=True, exist_ok=True)
-    rng = random.Random(SEED)
-    items = []
-    api = HfApi(token=token)
-    files = set(api.list_repo_files(REPO, repo_type="dataset"))
+def category(inst):
+    if "robot" in inst: return None
+    m = re.match(r"^(.*?)_[a-z]{6}_\d+$", inst)  # category_model_id
+    cat = m.group(1) if m else re.sub(r"_\d+$", "", inst)
+    return cat.replace("_", " ")
 
-    for task_chunk in task_chunks:
-        ep_files = sorted(f for f in files if f.startswith(f"annotations/{task_chunk}/"))
-        ep_idxs = []
-        for f in ep_files:
-            m = re.search(r"episode_(\d+)\.json", f)
-            if m:
-                ep_idxs.append(int(m.group(1)))
-        rng.shuffle(ep_idxs)
-        chosen = ep_idxs[:episodes_per_task]
-        for ep in chosen:
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--episodes-per-task", type=int, default=2)
+    ap.add_argument("--max-items-per-frame", type=int, default=2)
+    ap.add_argument("--out", default="behavior_eval")
+    ap.add_argument("--task-limit", type=int, default=0)
+    a = ap.parse_args()
+    rng = random.Random(SEED); out = Path(a.out); (out / "img").mkdir(parents=True, exist_ok=True); (out / "mask").mkdir(exist_ok=True)
+    from huggingface_hub import HfApi
+    files = HfApi().list_repo_files(REPO, repo_type="dataset")
+    anns = [f for f in files if f.startswith("annotations/")]
+    by_task = {}
+    for f in anns:
+        by_task.setdefault(f.split("/")[1], []).append(f)
+    part = out / "partial.json"
+    state = json.load(open(part, encoding="utf-8")) if part.exists() else {"done": [], "items": []}
+    items = state["items"]; done_eps = set(state["done"])
+    for task in sorted(by_task)[: a.task_limit or None]:
+        eps = sorted(by_task[task]); rng.shuffle(eps)
+        for af in eps[: a.episodes_per_task]:
+            ep = int(re.search(r"episode_(\d+)", af).group(1))
+            if f"{task}/{ep}" in done_eps: continue
             try:
-                ann, meta, ins_map, ann_path, meta_path = load_episode(task_chunk, ep, token)
+                ann = json.load(open(hf_hub_download(REPO, af, repo_type="dataset"), encoding="utf-8"))
+                meta = json.load(open(hf_hub_download(REPO, f"meta/episodes/{task}/episode_{ep:08d}.json", repo_type="dataset"), encoding="utf-8"))
+                rgbv = hf_hub_download(REPO, f"videos/{task}/observation.images.rgb.head/episode_{ep:08d}.mp4", repo_type="dataset")
+                segv = hf_hub_download(REPO, f"videos/{task}/observation.images.seg_instance_id.head/episode_{ep:08d}.mp4", repo_type="dataset")
             except Exception as e:
-                items.append({"error": str(e), "task_chunk": task_chunk, "episode": ep})
-                continue
-            # --- object reference items: pick a skill segment, use its START frame, point to its object(s) ---
-            for seg in ann.get("skill_annotation", [])[:3]:
-                obj_names = [n for grp in seg.get("object_id", []) for n in grp]
-                if not obj_names:
-                    continue
-                frame_start = seg["frame_duration"][0]
-                try:
-                    seg_png = extract_frame(task_chunk, ep, "observation.images.seg_instance_id.head",
-                                             frame_start, token, frames_dir)
-                except Exception as e:
-                    continue
-                target_name = obj_names[0]
-                inst_ids = [int(k) for k, v in ins_map.items() if object_name_from_prim_path(v) == target_name]
-                if not inst_ids:
-                    continue
-                mask = mask_from_seg(seg_png, inst_ids) if cv2 else None
-                if mask is None or mask.sum() < 20:
-                    continue
-                pts = points_in_mask(mask, n=4, rng=rng)
-                if not pts:
-                    continue
-                rgb_png = extract_frame(task_chunk, ep, "observation.images.rgb.head", frame_start, token, frames_dir)
-                items.append({
-                    "kind": "object_reference",
-                    "task_chunk": task_chunk, "episode": ep, "skill_idx": seg["skill_idx"],
-                    "object_name": target_name, "frame": frame_start,
-                    "image": str(rgb_png), "seg_image": str(seg_png),
-                    "points": pts, "provenance": {"ann_path": ann_path, "meta_path": meta_path},
-                })
-
-            # --- free-space / placement items: for 'place on'/'put' segments, label the frame BEFORE
-            #     placement (seg start), pointing to empty surface near the target, not the final rest frame ---
-            for seg in ann.get("skill_annotation", []):
-                if seg.get("skill_description") and "place" in seg["skill_description"][0]:
-                    names = [n for grp in seg.get("object_id", []) for n in grp]
-                    if len(names) < 2:
-                        continue
-                    surface_name = names[-1]  # e.g. ["radio_89", "coffee_table_koagbh_0"] -> surface
-                    moving_name = names[0]
-                    frame_before = seg["frame_duration"][0]  # BEFORE placement completes; object not yet resting
-                    try:
-                        seg_png = extract_frame(task_chunk, ep, "observation.images.seg_instance_id.head",
-                                                 frame_before, token, frames_dir)
-                    except Exception:
-                        continue
-                    surf_ids = [int(k) for k, v in ins_map.items() if object_name_from_prim_path(v) == surface_name]
-                    all_obj_ids = [int(k) for k, v in ins_map.items()
-                                   if object_name_from_prim_path(v) not in (None, "background", "unlabelled")]
-                    if not surf_ids or cv2 is None:
-                        continue
-                    mask_surf = mask_from_seg(seg_png, surf_ids)
-                    mask_all = mask_from_seg(seg_png, all_obj_ids)
-                    if mask_surf is None or mask_surf.sum() < 20:
-                        continue
-                    pts = free_space_points(mask_surf, mask_all, n=4, rng=rng)
-                    if not pts:
-                        continue
-                    rgb_png = extract_frame(task_chunk, ep, "observation.images.rgb.head", frame_before, token, frames_dir)
-                    items.append({
-                        "kind": "free_space",
-                        "task_chunk": task_chunk, "episode": ep, "skill_idx": seg["skill_idx"],
-                        "surface_name": surface_name, "moving_object": moving_name, "frame": frame_before,
-                        "image": str(rgb_png), "seg_image": str(seg_png),
-                        "points": pts, "provenance": {"ann_path": ann_path, "meta_path": meta_path},
-                    })
-
-    manifest = {
-        "seed": SEED, "repo": REPO, "license": "MIT", "purpose": "evaluation-only, not used for training",
-        "n_items": len(items), "items": items,
-    }
-    with open(out_dir / "behavior_eval_manifest.json", "w", encoding="utf-8") as f:
-        json.dump(manifest, f, indent=2)
-    return manifest
+                print("skip", task, ep, repr(e)[:150], flush=True); continue
+            idmap = {int(k): v for k, v in json.loads(meta["ins_id_mapping"]).items()}
+            id_list = meta[CAM]; pal = yuv_palette(len(id_list))
+            skills = [s for s in ann.get("skill_annotation", []) if "navigation" not in s.get("skill_type", [])]
+            frames = sorted({min(s["frame_duration"][0] + 5, s["frame_duration"][1] - 1) for s in skills})
+            if len(frames) > 3: frames = sorted(rng.sample(frames, 3))
+            place = {}
+            for s in skills:
+                desc = s["skill_description"][0]
+                ids = list(flat(s.get("object_id", [])))
+                if desc in ("place on", "place on next to") and len(ids) >= 2 and category(ids[-1]) not in (None, "floors"):
+                    f0 = min(s["frame_duration"][0] + 5, s["frame_duration"][1] - 1)
+                    place[f0] = (ids[0], ids[-1]); frames.append(f0)
+            frames = sorted(set(frames))
+            rgbs, segs = read_frames(rgbv, frames), read_frames(segv, frames)
+            for fi in frames:
+                if fi not in rgbs or fi not in segs: continue
+                ids = decode_seg(segs[fi], id_list, pal)
+                inst = np.full(ids.shape, "", dtype=object)
+                names = {i: inst_name(idmap.get(int(i), "")) for i in np.unique(ids)}
+                masks = {}
+                for i, n in names.items():
+                    if int(i) in (0, 1) or not n: continue
+                    masks.setdefault(n, np.zeros(ids.shape, bool)); masks[n] |= ids == i
+                area = ids.size
+                stem = f"{task}_{ep:08d}_{fi:05d}"
+                img_path = out / "img" / f"{stem}.png"
+                saved = False
+                def save_item(kind, q, m, extra):
+                    nonlocal saved
+                    if not saved: Image.fromarray(rgbs[fi]).save(img_path); saved = True
+                    mp = out / "mask" / f"{stem}_{len(items):05d}.png"
+                    Image.fromarray((m * 255).astype(np.uint8)).save(mp)
+                    items.append({"kind": kind, "question": q, "image": str(img_path), "mask": str(mp), "task": task, "episode": ep,
+                                  "frame": fi, "task_name": ann.get("task_name"), **extra})
+                cats = {}
+                from PIL import ImageFilter
+                for n in list(masks):  # erode 2 px: drop compression-edge pixels misassigned by nearest-palette decoding
+                    er = Image.fromarray((masks[n] * 255).astype(np.uint8)).filter(ImageFilter.MinFilter(5))
+                    masks[n] = np.array(er) > 0
+                for n, m in masks.items():
+                    c_ = category(n)
+                    if c_: cats.setdefault(c_, []).append(n)
+                cand = [(c_, ns[0]) for c_, ns in cats.items() if len(ns) == 1 and 0.003 < masks[ns[0]].sum() / area < 0.30
+                        and c_ not in ("floors", "walls", "ceilings", "background")]
+                task_objs = set(flat([s.get("object_id", []) for s in skills]))
+                cand.sort(key=lambda x: (x[1] not in task_objs, rng.random()))
+                for c_, n in cand[: a.max_items_per_frame]:
+                    save_item("object_ref", f"Point to the {c_}.", masks[n], {"instance": n})
+                if fi in place:
+                    obj, surf = place[fi]
+                    if surf in masks and masks[surf].sum() / area > 0.002 and category(obj) and category(surf):
+                        save_item("place_surface", f"Point to where the {category(obj)} should be placed on the {category(surf)}.",
+                                  masks[surf], {"object": obj, "surface": surf})
+            done_eps.add(f"{task}/{ep}")
+            json.dump({"done": sorted(done_eps), "items": items}, open(part, "w", encoding="utf-8"))
+            print(task, ep, "items", len(items), flush=True)
+    json.dump({"seed": SEED, "repo": REPO, "license": "MIT", "purpose": "evaluation only", "n": len(items), "items": items},
+              open(out / "manifest.json", "w", encoding="utf-8"), indent=1)
+    print("DONE", len(items))
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--tasks", type=int, default=20, help="number of distinct task-XXXX chunks to sample from")
-    ap.add_argument("--episodes-per-task", type=int, default=5)
-    ap.add_argument("--out", default="behavior_eval")
-    args = ap.parse_args()
-    rng = random.Random(SEED)
-    all_chunks = [f"task-{i:04d}" for i in range(50)]
-    rng.shuffle(all_chunks)
-    chosen_chunks = all_chunks[: args.tasks]
-    print("task chunks:", chosen_chunks)
-    m = build_manifest(chosen_chunks, args.episodes_per_task, args.out, token=None)
-    print("items:", m["n_items"])
+    main()
