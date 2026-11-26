@@ -62,7 +62,8 @@
  "laptop_order": [
   "act_s2",
   "act_s3",
-  "act_s4"
+  "act_s4",
+  "act_s1_t25_delta"
  ],
  "_laptop_doc": "2026-11-24 04:08 PT (Dhruv: train in parallel, one model per device): act_s2..s4 run sequentially on the RTX 5080 laptop with the same config/split; Spark GPU goes to LiLa-WAM after act_s1.",
  "laptop_train_fraction": 0.25,
@@ -75,5 +76,18 @@
    "act_s4"
   ],
   "doc": "act_s2..s4 on the laptop train on this 25% per-skill sample of split.json train episodes (Dhruv 04:10 PT); val unchanged; all other settings identical to act_s1. Normalization: LeRobot 0.7.0 reads meta/stats.json and does not recompute per run, so these runs use the same train-view stats as act_s1 (state/action from the 360 train episodes of all skills; image stats from the export)."
+ },
+ "act_s1_t25_delta": {
+  "_doc": "Dhruv 2026-11-24 11:09 PT: predict movement from the current position. ACT skill 1 on the 25% train sample (split_train25.json sha256 d2b230e22bfeb88948e47e8ec6955b14a2036de6a7f9167354d41e56534c8447, job act_s1 episodes) with the act_s2..s4 settings; ONLY the action target differs: delta_state (arm joints = action[t+k] - state[t], grippers absolute; convention of tools/wam/action_space.py). Delta action stats from the same 22 train episodes (std floor 1e-3), state stats unchanged.",
+  "machine": "laptop RTX 5080, after act_s4 (runner C:/Users/Dhruv/robotics/crossbot_train/delta/queue_act_delta.py, status_delta.json)",
+  "trainer": "tools/train/act_delta/train_act_delta.py (crossbot/northstar-harness)",
+  "delta_stats": "act_s1_t25_delta_prep/delta_stats_act_s1_t25.json sha256 12947f08c2e39ddfdc28a1f7351675df2b39832324de7d91c2a2c06572d072ab",
+  "steps": 30000,
+  "batch_size": 8,
+  "save_freq": 5000,
+  "num_workers": 4,
+  "seed": 0,
+  "copy_back": "act_s1_t25_delta/checkpoints/last (sha256-verified)",
+  "inference": "checkpoint sidecar crossbot_action_space.json; tools/eval/policy_server.py adds the chunk-start state back"
  }
 }
