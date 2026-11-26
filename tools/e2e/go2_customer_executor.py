@@ -34,8 +34,11 @@ ap.add_argument("--customer-seat", default="chair_c_s1", help="free chair the cu
 ap.add_argument("--customer-delay", type=float, default=3.0, help="sim s before the customer starts walking")
 ap.add_argument("--customer-speed", type=float, default=0.95, help="walking speed m/s")
 ap.add_argument("--go2-cam-pitch", type=float, default=0.0, help="Go2 head D435i pitch (rad, + = down); sensors-suite mount position")
-ap.add_argument("--auto-cmd", default=None, choices=["survey", "locate_person"], help="dry run: write cmd/0001.json once the customer sits")
-ap.add_argument("--exit-after-auto", type=float, default=-1.0, help="sim s after the auto result to stop (<0: keep running)")
+ap.add_argument("--auto-cmds", default="", help="dry run without a bridge: comma list skill@when, when = sim seconds or 'seated+S' "
+                "(e.g. survey@4,survey@seated+2,locate_person@seated+2); written to cmd/ as the bridge would")
+ap.add_argument("--exit-after-auto", type=float, default=-1.0, help="sim s after the last auto result to stop (<0: keep running)")
+ap.add_argument("--arrival-id", default="guest_1", help="entity id given to the next NEW person who arrives (the person the order is for)")
+ap.add_argument("--no-dock-return", action="store_true", help="stay at the last viewpoint instead of parking at the Go2 dock")
 ap.add_argument("--max-wall", type=float, default=0.0, help="wall-clock limit in s (0 = none)")
 ap.add_argument("--no-cosmos", action="store_true")
 ap.add_argument("--sam3-port", type=int, default=18742, help="SAM 3 server (a dedicated instance; the shared :18741 is the fallback)")
@@ -548,6 +551,7 @@ class JpegRec:
 
 rec = JpegRec(REC)
 LAST = {}
+LAST_RAW = {}
 
 
 def keyframes(tag):
@@ -738,13 +742,26 @@ class Perception:
                 out["error"] = f"SAM 3: {e}; reconnect: {self.err}"; return out
             dets = self.seg.segment(rgb, ["person"])
         out["sam3_s"] = round(time.time() - t, 2)
+        t = time.time()
+        pts, ctxt = cosmos_points(rgb)
+        out["cosmos_points"] = None if pts is None else [[round(a, 1), round(b, 1)] for a, b in pts]
+        out["cosmos_s"], out["cosmos_raw_tail"] = round(time.time() - t, 2), ctxt
         vis = rgb.copy()
+        for a_, b_ in (pts or []):
+            cv2.drawMarker(vis, (int(a_), int(b_)), (0, 255, 0), cv2.MARKER_CROSS, 22, 3)
         for k, d in enumerate(dets):
             r = {"k": k, "score": round(float(d.score), 3), "box": [round(float(v), 1) for v in d.box_xyxy]}
+            if pts is not None:
+                mk = cv2.dilate(d.mask.astype(np.uint8), np.ones((31, 31), np.uint8)) > 0
+                r["cosmos_agree"] = any(0 <= int(b_) < mk.shape[0] and 0 <= int(a_) < mk.shape[1] and mk[int(b_), int(a_)] for a_, b_ in pts)
+                r["accepted"] = bool(r["cosmos_agree"] and d.score >= 0.35)
+            else:
+                r["cosmos_agree"] = None; r["accepted"] = bool(d.score >= 0.5)
             m = d.mask & (dep > 0.2) & (dep < 8.0)
             r["mask_px"], r["depth_px"] = int(d.mask.sum()), int(m.sum())
-            if d.score < 0.35 or m.sum() < 150:
-                r["rejected"] = "low score" if d.score < 0.35 else "too few depth pixels"
+            if not r["accepted"] or m.sum() < 150:
+                r["rejected"] = ("not confirmed by a Cosmos point" if pts is not None and not r["cosmos_agree"] else "low score") if not r["accepted"] else "too few depth pixels"
+                r["accepted"] = False
                 out["dets"].append(r); continue
             zm = float(np.median(dep[m]))
             sel = m & (np.abs(dep - zm) < 0.35)
@@ -753,7 +770,7 @@ class Perception:
             pw = (T_wc[:3, :3] @ np.stack([X, Y, Z]) + T_wc[:3, 3:4]).T
             pw = pw[(pw[:, 2] > 0.02) & (pw[:, 2] < 2.2)]
             if len(pw) < 100:
-                r["rejected"] = "too few 3D points"; out["dets"].append(r); continue
+                r["rejected"] = "too few 3D points"; r["accepted"] = False; out["dets"].append(r); continue
             r.update({"xy": np.round(np.median(pw[:, :2], 0), 3).tolist(), "z_med": round(float(np.median(pw[:, 2])), 3),
                       "z_top": round(float(np.percentile(pw[:, 2], 97)), 3), "n_points": int(len(pw)), "range_m": round(zm, 3)})
             out["dets"].append(r)
@@ -773,13 +790,251 @@ REPORT["perception"] = {"sam3": f"connected :{perc.port}" if perc.seg else perc.
 log("perception", REPORT["perception"])
 
 
-def nearest_seat(xy):
-    best = min(SEATS.items(), key=lambda kv: float(np.linalg.norm(np.array(kv[1]["pos"][:2]) - xy)))
-    return best[0], best[1]["table"], float(np.linalg.norm(np.array(best[1]["pos"][:2]) - xy))
+# ------------------------------------------------------------------------------------------------ map knowledge (memory priors)
+# Only MAP knowledge is used by the robot: occupancy grid (Nav2 map), regions, seats and tables (coffee_lab_semantic.json).
+# Who sits where (semantic 'occupied_by', layout 'people') is never read: people come only from perception.
+import yaml  # noqa: E402
+MAPS = os.path.join(REPO, "envs", "coffee_lab", "maps")
+SEM = json.load(open(os.path.join(MAPS, "coffee_lab_semantic.json"), encoding="utf-8"))
+SEM_SEATS = [{"id": s["id"], "table": s.get("table"), "pos": np.array(s["pos"][:2], float)} for s in SEM["seats"]]
+SEM_TABLES = {t["id"]: t for t in SEM["delivery_tables"]}
+REGIONS = dict(SEM.get("regions", {}))
 
 
-def fuse(scans, want=None):
-    dets = [d for s in scans for d in s.get("dets", []) if "xy" in d]
+class OccMap:
+    def __init__(self, yaml_path, inflate_m=0.35):
+        y = yaml.safe_load(open(yaml_path, encoding="utf-8"))
+        img = cv2.imread(os.path.join(os.path.dirname(yaml_path), y["image"]), cv2.IMREAD_UNCHANGED)
+        self.res, self.ox, self.oy = float(y["resolution"]), float(y["origin"][0]), float(y["origin"][1])
+        self.H, self.W = img.shape[:2]
+        self.free = img > 250                              # trinary: 254 free, 0 occupied, 205 unknown
+        k = int(math.ceil(inflate_m / self.res))
+        disk = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1))
+        self.blocked_static = cv2.dilate((~self.free).astype(np.uint8), disk) > 0
+        self.blocked = self.blocked_static.copy()
+        self.inflate_m = inflate_m
+
+    def rc(self, x, y):
+        return int(self.H - 1 - math.floor((y - self.oy) / self.res)), int(math.floor((x - self.ox) / self.res))
+
+    def xy(self, r, c):
+        return np.array([self.ox + (c + 0.5) * self.res, self.oy + (self.H - 1 - r + 0.5) * self.res])
+
+    def ok(self, r, c):
+        return 0 <= r < self.H and 0 <= c < self.W and not self.blocked[r, c]
+
+    def set_people(self, xys, radius=0.30):
+        """Perceived people become obstacles (radius + robot inflation) for planning."""
+        self.blocked = self.blocked_static.copy()
+        k = int(math.ceil((radius + self.inflate_m) / self.res))
+        for x, y in xys:
+            r, c = self.rc(x, y)
+            cv2.circle(self.blocked.view(np.uint8), (c, r), k, 1, -1)
+
+    def nearest_ok(self, r, c, max_r=20):
+        if self.ok(r, c):
+            return r, c
+        for d in range(1, max_r):
+            for dr in range(-d, d + 1):
+                for dc in (-d, d) if abs(dr) != d else range(-d, d + 1):
+                    if self.ok(r + dr, c + dc):
+                        return r + dr, c + dc
+        return None
+
+    def line_ok(self, a, b):
+        n = int(max(abs(b[0] - a[0]), abs(b[1] - a[1]))) + 1
+        for i in range(n + 1):
+            r = int(round(a[0] + (b[0] - a[0]) * i / n)); c = int(round(a[1] + (b[1] - a[1]) * i / n))
+            if not self.ok(r, c):
+                return False
+        return True
+
+    def astar(self, start_xy, goal_xy):
+        """8-connected A* on the inflated grid, then line-of-sight shortcutting. Returns world waypoints or None."""
+        import heapq
+        s = self.nearest_ok(*self.rc(*start_xy)); g = self.nearest_ok(*self.rc(*goal_xy))
+        if s is None or g is None:
+            return None
+        h = lambda p: math.hypot(p[0] - g[0], p[1] - g[1])
+        openq = [(h(s), 0.0, s)]; came = {s: None}; cost = {s: 0.0}
+        steps = [(-1, 0, 1.0), (1, 0, 1.0), (0, -1, 1.0), (0, 1, 1.0), (-1, -1, 1.414), (-1, 1, 1.414), (1, -1, 1.414), (1, 1, 1.414)]
+        while openq:
+            _, gc, p = heapq.heappop(openq)
+            if p == g:
+                break
+            if gc > cost.get(p, 1e18):
+                continue
+            for dr, dc, w in steps:
+                q = (p[0] + dr, p[1] + dc)
+                if not self.ok(*q):
+                    continue
+                nc = gc + w
+                if nc < cost.get(q, 1e18):
+                    cost[q] = nc; came[q] = p; heapq.heappush(openq, (nc + h(q), nc, q))
+        if g not in came:
+            return None
+        cells = [g]
+        while came[cells[-1]] is not None:
+            cells.append(came[cells[-1]])
+        cells.reverse()
+        pts = [cells[0]]; i = 0
+        while i < len(cells) - 1:
+            j = len(cells) - 1
+            while j > i + 1 and not self.line_ok(cells[i], cells[j]):
+                j -= 1
+            pts.append(cells[j]); i = j
+        return [self.xy(*p) for p in pts[1:]], cost[g] * self.res
+
+
+OCC = OccMap(os.path.join(MAPS, "coffee_lab.yaml"))
+CAM_HFOV = 2 * math.degrees(math.atan(RIG.W / 2 / KC["fx"]))
+
+
+def plan_views(region_ids, start_xy, people_xy=(), max_views=5, rng=(0.9, 4.0)):
+    """Next-best-view coverage of the target regions from the map alone: targets = seats on the map inside the regions
+    (weight 3) + free cells sampled every 0.4 m (weight 1); candidates = reachable inflated-free cells within 1 m of the
+    regions, 12 headings; a target counts as seen inside the colour FOV (minus 4 deg) and range; greedy gain minus travel."""
+    boxes = [REGIONS[r] for r in region_ids if r in REGIONS]
+    inside = lambda p: any(b[0] <= p[0] <= b[2] and b[1] <= p[1] <= b[3] for b in boxes)
+    T_, W_ = [], []
+    for s in SEM_SEATS:
+        if inside(s["pos"]):
+            T_.append(s["pos"]); W_.append(3.0)
+    for b in boxes:
+        for x in np.arange(b[0] + 0.2, b[2], 0.4):
+            for y in np.arange(b[1] + 0.2, b[3], 0.4):
+                r, c = OCC.rc(x, y)
+                if 0 <= r < OCC.H and 0 <= c < OCC.W and OCC.free[r, c]:
+                    T_.append(np.array([x, y])); W_.append(1.0)
+    T_ = np.array(T_); W_ = np.array(W_)
+    OCC.set_people(people_xy)
+    cands = []
+    for b in boxes:
+        for x in np.arange(b[0] - 1.0, b[2] + 1.0, 0.3):
+            for y in np.arange(b[1] - 1.0, b[3] + 1.0, 0.3):
+                r, c = OCC.rc(x, y)
+                if OCC.ok(r, c) and OCC.ok(*OCC.rc(x + 0.05, y)) and OCC.ok(*OCC.rc(x - 0.05, y)):
+                    cands.append(OCC.xy(r, c))
+    if not cands or not len(T_):
+        return [], {"error": "no candidate viewpoints or no targets", "regions": region_ids}
+    C = np.array(cands)
+    d = np.linalg.norm(T_[None, :, :] - C[:, None, :], axis=2)
+    bear = np.arctan2(T_[None, :, 1] - C[:, None, 1], T_[None, :, 0] - C[:, None, 0])
+    yaws = np.radians(np.arange(0, 360, 30))
+    half = math.radians(CAM_HFOV / 2 - 4)
+    q = np.where((d > 1.2) & (d < 3.5), 1.0, 0.5)
+    vis = (np.abs((bear[:, None, :] - yaws[None, :, None] + np.pi) % (2 * np.pi) - np.pi) < half) & ((d > rng[0]) & (d < rng[1]))[:, None, :]
+    seen = np.zeros(len(T_), bool); cur = np.array(start_xy, float); views = []
+    total_seat = W_[W_ > 1].sum()
+    for _ in range(max_views):
+        gain = ((vis & ~seen[None, None, :]) * (W_[None, :] * q)[:, None, :]).sum(2)    # (N, K)
+        score = gain - 0.4 * np.linalg.norm(C - cur, axis=1)[:, None]
+        i, k = np.unravel_index(int(np.argmax(score)), score.shape)
+        if gain[i, k] < 2.0:
+            break
+        views.append({"xy": C[i].round(3).tolist(), "yaw_deg": float(math.degrees(yaws[k])), "gain": round(float(gain[i, k]), 1)})
+        seen |= vis[i, k]; cur = C[i]
+        if W_[(W_ > 1) & seen].sum() >= 0.95 * total_seat and seen.mean() > 0.8:
+            break
+    info = {"regions": region_ids, "targets": int(len(T_)), "seat_targets": int((W_ > 1).sum()), "candidates": int(len(C)),
+            "coverage_cells": round(float(seen[W_ == 1].mean()), 3) if (W_ == 1).any() else None,
+            "coverage_seats": round(float(seen[W_ > 1].mean()), 3) if (W_ > 1).any() else None, "hfov_deg": round(CAM_HFOV, 1)}
+    return views, info
+
+
+def table_of(xy):
+    """Table of the nearest seat on the map (or nearest table centre when no seat is within 1 m)."""
+    s = min(SEM_SEATS, key=lambda s: float(np.linalg.norm(s["pos"] - xy)))
+    ds = float(np.linalg.norm(s["pos"] - xy))
+    if ds < 1.0 and s["table"]:
+        return s["table"], s["id"], ds
+    t = min(SEM_TABLES.values(), key=lambda t: float(np.linalg.norm(np.array(t["centre"]) - xy)))
+    return t["id"], None, float(np.linalg.norm(np.array(t["centre"]) - xy))
+
+
+# ------------------------------------------------------------------------------------------------ person memory (the Go2's)
+class PersonMemory:
+    """The Go2's person tracks, persisted in the executor dir so they survive commands and restarts. Association by
+    position (seated people move little; gate 0.8 m); a person seen where nobody was before, in a region this memory has
+    already surveyed, is a NEW ARRIVAL. IDs: the run may name the expected arrival (--arrival-id, e.g. the person the
+    order is for); everybody else gets guest_<n> (smallest unused n)."""
+
+    def __init__(self, path, arrival_id):
+        self.path, self.arrival_id = path, arrival_id
+        d = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
+        self.tracks = d.get("tracks", {}); self.surveyed = set(d.get("surveyed_regions", []))
+
+    def save(self):
+        jdump(self.path, {"tracks": self.tracks, "surveyed_regions": sorted(self.surveyed), "arrival_id": self.arrival_id})
+
+    def _new_id(self, arrival):
+        if arrival and self.arrival_id and self.arrival_id not in self.tracks:
+            return self.arrival_id
+        n = 1
+        while f"guest_{n}" in self.tracks or f"guest_{n}" == self.arrival_id:
+            n += 1
+        return f"guest_{n}"
+
+    def update(self, persons, regions, t):
+        baseline = all(r in self.surveyed for r in regions)
+        out = []
+        for p in sorted(persons, key=lambda p: (p["xy"][0], p["xy"][1])):
+            best, bd = None, 0.8
+            for tid, tr in self.tracks.items():
+                dd = float(np.linalg.norm(np.array(tr["xy"]) - p["xy"]))
+                if dd < bd:
+                    best, bd = tid, dd
+            if best is None:
+                tid = self._new_id(arrival=baseline)
+                self.tracks[tid] = {"xy": p["xy"].round(3).tolist(), "first_seen_sim": round(t, 2), "n_obs": 0, "new_arrival": baseline}
+                p["id"], p["identity"] = tid, ("new arrival (not present in the earlier survey of this region)" if baseline
+                                               else "registered on the first survey of this region")
+                p["new"] = True
+            else:
+                tid = best; tr = self.tracks[tid]
+                tr["xy"] = (0.5 * np.array(tr["xy"]) + 0.5 * p["xy"]).round(3).tolist()
+                p["id"], p["identity"], p["new"] = tid, f"same person as before ({bd:.2f} m from the remembered position)", False
+            tr = self.tracks[tid]
+            tr.update({"last_seen_sim": round(t, 2), "n_obs": tr.get("n_obs", 0) + 1, "posture": p["posture"], "table": p["table"]})
+            if p.get("description"):
+                tr["description"] = p["description"]
+            out.append(p)
+        self.surveyed |= set(regions)
+        self.save()
+        return out
+
+
+MEMP = PersonMemory(os.path.join(EXEC, "person_memory.json"), args.arrival_id)
+
+
+def cosmos_points(rgb):
+    """Cosmos-Reason2 points at every person (0-1000 normalised) -> pixel points. ([], note) when unavailable."""
+    if args.no_cosmos:
+        return None, "disabled"
+    ok, buf = cv2.imencode(".png", cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
+    q = ('Point to every person (a human, not a robot) in the image. Answer only JSON: {"points": [[x, y], ...]} with x, y in '
+         '0-1000 normalised image coordinates. If there is no person answer {"points": []}.')
+    body = {"model": "cosmos-reason2-8b", "temperature": 0, "max_tokens": 160, "messages": [{"role": "user", "content": [
+        {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(buf.tobytes()).decode()}},
+        {"type": "text", "text": q}]}]}
+    req = urllib.request.Request("http://127.0.0.1:8001/v1/chat/completions", data=json.dumps(body).encode(),
+                                 headers={"Authorization": "Bearer " + perc.cosmos_key, "Content-Type": "application/json"})
+    try:
+        m = json.load(urllib.request.urlopen(req, timeout=45))["choices"][0]["message"]
+    except Exception as e:
+        return None, f"error: {str(e)[:120]}"
+    txt = " ".join(str(m.get(k) or "") for k in ("content", "reasoning_content", "reasoning"))
+    h, w = rgb.shape[:2]
+    pts = []
+    for xs, ys in re.findall(r"\[\s*([0-9.]+)\s*,\s*([0-9.]+)\s*\]", txt):
+        p = (float(xs) / 1000 * w, float(ys) / 1000 * h)
+        if all(abs(p[0] - a) + abs(p[1] - b) > 8 for a, b in pts):
+            pts.append(p)
+    return pts, txt[-160:]
+
+
+def fuse(scans):
+    dets = [d for s in scans for d in s.get("dets", []) if "xy" in d and d.get("accepted")]
     clusters = []
     for d in sorted(dets, key=lambda d: -d["n_points"]):
         xy = np.array(d["xy"])
@@ -790,34 +1045,20 @@ def fuse(scans, want=None):
             w = c["w"] + d["n_points"]
             c["xy"] = (c["xy"] * c["w"] + xy * d["n_points"]) / w; c["w"] = w
             c["views"].append(d); c["z_top"] = max(c["z_top"], d["z_top"])
-    known = {pid: person_xy(pp) for pid, pp in PEOPLE.items() if pid != customer.pid}
-    persons, used, extra = [], set(), 0
+    out = []
     for c in clusters:
-        seat, table, sd = nearest_seat(c["xy"])
-        sitting = c["z_top"] < 1.45
-        kid = min(known, key=lambda k: np.linalg.norm(known[k] - c["xy"])) if known else None
-        kd = float(np.linalg.norm(known[kid] - c["xy"])) if kid else 99.0
-        persons.append({"xy": c["xy"], "z_med": c["z_med"], "z_top": c["z_top"], "views": len(c["views"]), "best": max(c["views"], key=lambda v: v["n_points"]),
-                        "seat": seat, "table": table, "seat_dist_m": round(sd, 3), "posture": "sitting" if sitting else "standing",
-                        "known": kid if kd < 0.8 else None, "known_dist_m": round(kd, 3)})
-    new = sorted([p for p in persons if p["known"] is None], key=lambda p: (p["posture"] != "sitting", p["seat_dist_m"]))
-    for p in persons:
-        if p["known"]:
-            p["id"], p["identity"] = p["known"], f"matched prior map position of {p['known']} ({p['known_dist_m']} m)"
-    for i, p in enumerate(new):
-        if i == 0 and p["posture"] == "sitting":
-            p["id"], p["identity"] = customer.pid, "new seated person, not at any known person's prior position -> the arriving customer"
-        else:
-            extra += 1; p["id"], p["identity"] = f"person_{extra}", "unmatched detection"
-    return persons
+        table, seat, sd = table_of(c["xy"])
+        out.append({"xy": c["xy"], "z_med": c["z_med"], "z_top": c["z_top"], "views": len(c["views"]),
+                    "best": max(c["views"], key=lambda v: v["n_points"]), "seat": seat, "table": table, "seat_dist_m": round(sd, 3),
+                    "posture": "sitting" if c["z_top"] < 1.45 else "standing"})
+    return out
 
 
-# ------------------------------------------------------------------------------------------------ survey task
-ROUTE = [np.array([2.00, 1.95]), np.array([3.45, 2.10]), np.array([3.45, 4.20])]
-VIEW_YAWS = [90.0, -25.0, -165.0]       # table C ahead, table B to the right, table A behind-left
-
-
+# ------------------------------------------------------------------------------------------------ survey / locate_person
 class Survey:
+    """Generic: survey(targets=[region ids]) / locate_person(person). Viewpoints from the map (plan_views), paths from A*,
+    people from Cosmos + SAM 3 + depth, identity from the Go2's person memory. Nothing here is specific to one layout."""
+
     def __init__(self, cmd):
         self.cmd, self.seq, self.skill = cmd, str(cmd.get("seq")), cmd.get("skill")
         self.params = cmd.get("params") or {}
@@ -825,122 +1066,154 @@ class Survey:
         self.t0, self.w0 = S["sim_t"], time.time()
         p, yaw, _ = go2_pose()
         self.start = p.copy(); self.path_len = 0.0; self.last = p.copy()
-        k = int(np.argmin([np.linalg.norm(w - p[:2]) for w in ROUTE]))
-        if np.linalg.norm(ROUTE[-1] - p[:2]) < 0.4:
-            k = len(ROUTE) - 1
-        self.wps = [w.copy() for w in ROUTE[k:]]
-        self.stage, self.yaw_i, self.settle_t, self.scans, self.done = "nav", 0, None, [], False
-        self.yielded = False
-        self.turn_t0 = None
-        regs = lay.get("regions", {})
-        self.targets = [r for r in (self.params.get("targets") or ["seating_area"]) if r in regs] or ["seating_area"]
-        self.regions = {r: regs[r] for r in self.targets}
-        ev("task_start", seq=self.seq, skill=self.skill, params=self.params, start_xy=np.round(p[:2], 3).tolist())
+        tg = self.params.get("targets") or []
+        if isinstance(tg, str):
+            tg = [tg]
+        if self.want and not tg:                       # look first where memory last saw the person, else the seating area
+            tr = MEMP.tracks.get(self.want)
+            tg = [next((r for r, b in REGIONS.items() if tr and b[0] <= tr["xy"][0] <= b[2] and b[1] <= tr["xy"][1] <= b[3]), "seating_area")]
+        self.targets = [r for r in tg if r in REGIONS] or ["seating_area"]
+        self.regions = {r: REGIONS[r] for r in self.targets}
+        known = [tr["xy"] for tr in MEMP.tracks.values()]
+        t_ = time.time()
+        self.views, self.plan_info = plan_views(self.targets, p[:2], people_xy=known)
+        self.plan_info["plan_s"] = round(time.time() - t_, 2)
+        self.vi, self.stage, self.wps, self.scans, self.done = 0, "plan_path", [], [], False
+        self.turn_t0 = None; self.guard_t0 = None; self.legs = []
+        ev("task_start", seq=self.seq, skill=self.skill, params=self.params, start_xy=np.round(p[:2], 3).tolist(),
+           views=self.views, plan=self.plan_info)
+
+    def in_targets(self, xy):
+        return any(b[0] <= xy[0] <= b[2] and b[1] <= xy[1] <= b[3] for b in self.regions.values())
+
+    def depth_guard(self):
+        """Robot's own head depth camera: forward motion stops if anything is closer than 0.45 m in the central band."""
+        raw = LAST_RAW.get("go2")
+        if raw is None:
+            return False
+        z = raw["truth"]; h, w = z.shape
+        band = z[int(h * 0.35):int(h * 0.95), int(w * 0.35):int(w * 0.65)]
+        band = band[np.isfinite(band) & (band > 0.05)]
+        return bool(band.size and np.percentile(band, 3) < 0.45)
 
     def step(self, t):
         p, yaw, _ = go2_pose()
         self.path_len += float(np.linalg.norm(p[:2] - self.last[:2])); self.last = p.copy()
         if S["go2_dead"]:
             return self.finish(False, f"go2 fell: {S.get('go2_fall')}")
-        if t - self.t0 > 150.0:
-            return self.finish(False, "survey timed out (150 sim s)")
+        if t - self.t0 > 240.0:
+            return self.finish(False, "survey timed out (240 sim s)")
         vx = wz = 0.0
-        if self.stage == "nav":
+        if self.stage == "plan_path":
+            if self.vi >= len(self.views):
+                self.stage = "report"
+            else:
+                v = self.views[self.vi]
+                if np.linalg.norm(np.array(v["xy"]) - p[:2]) < 0.15:
+                    self.wps, plen = [], 0.0
+                else:
+                    r = OCC.astar(p[:2], v["xy"])
+                    if r is None:
+                        ev("view_unreachable", view=v); self.vi += 1; S["go2_cmd"] = (0.0, 0.0, 0.0); return
+                    self.wps, plen = [np.array(w) for w in r[0]], r[1]
+                self.legs.append({"view": self.vi, "waypoints": [np.round(w, 3).tolist() for w in self.wps], "astar_len_m": round(plen, 2)})
+                self.stage = "nav"
+        elif self.stage == "nav":
             if not self.wps:
                 self.stage = "turn"
             else:
                 w = self.wps[0]; d = w - p[:2]; dist = float(np.linalg.norm(d))
-                if dist < (0.12 if len(self.wps) == 1 else 0.2):
+                if dist < (0.12 if len(self.wps) == 1 else 0.22):
                     self.wps.pop(0)
                 else:
                     e = wrap(math.atan2(d[1], d[0]) - yaw)
                     if abs(e) > 0.6:
-                        wz = float(np.clip(1.6 * e, -1.0, 1.0))
+                        wz = math.copysign(max(0.4, min(1.0, 1.6 * abs(e))), e)
                     else:
                         vx = min(0.55, 0.9 * dist + 0.1) * max(0.0, math.cos(e)); wz = float(np.clip(2.0 * e, -1.0, 1.0))
-                    c = customer.xy - p[:2]
-                    if customer.phase in ("walking", "sitting_down") and np.linalg.norm(c) < 0.9 and np.dot(c, [math.cos(yaw), math.sin(yaw)]) > 0:
-                        vx = wz = 0.0
-                        if not self.yielded:
-                            self.yielded = True; ev("go2_yield_to_customer", dist=round(float(np.linalg.norm(c)), 2))
+                        if self.depth_guard():
+                            vx = 0.0
+                            if self.guard_t0 is None:
+                                self.guard_t0 = t; ev("depth_guard_stop")
+                            elif t - self.guard_t0 > 10.0:
+                                return self.finish(False, "path blocked in front of the robot for 10 s (head depth camera)")
+                        else:
+                            self.guard_t0 = None
         elif self.stage == "turn":
-            e = wrap(math.radians(VIEW_YAWS[self.yaw_i]) - yaw)
+            e = wrap(math.radians(self.views[self.vi]["yaw_deg"]) - yaw)
             if self.turn_t0 is None:
                 self.turn_t0 = t
-            if abs(e) < 0.08 or t - self.turn_t0 > 10.0:      # the policy ignores |wz| below ~0.3 rad/s: no fine creep
+            if abs(e) < 0.08 or t - self.turn_t0 > 10.0:
                 self.stage, self.settle_t, self.turn_t0 = "settle", t, None
-                if abs(e) >= 0.08:
-                    ev("turn_timeout", target_deg=VIEW_YAWS[self.yaw_i], yaw_err_deg=round(math.degrees(e), 1))
             else:
                 wz = math.copysign(max(0.4, min(0.9, 1.5 * abs(e))), e)
         elif self.stage == "settle":
             if t - self.settle_t > 1.2:
-                tag = f"cmd{self.seq}_view{self.yaw_i}_yaw{int(VIEW_YAWS[self.yaw_i])}"
+                tag = f"cmd{self.seq}_view{self.vi}"
                 keyframes(tag)
                 sc = perc.scan(tag)
                 sc["go2_pose"] = {"xy": np.round(p[:2], 3).tolist(), "yaw_deg": round(math.degrees(yaw), 1)}
+                sc["planned_view"] = self.views[self.vi]
                 self.scans.append(sc)
-                ev("scan", tag=tag, dets=[{k: v for k, v in d.items() if k not in ("_rgb", "crop")} for d in sc.get("dets", [])], error=sc.get("error"))
-                self.yaw_i += 1
-                self.stage = "turn" if self.yaw_i < len(VIEW_YAWS) else "report"
+                ev("scan", tag=tag, cosmos_points=sc.get("cosmos_points"), dets=[{k: v for k, v in d.items() if k not in ("_rgb", "crop")} for d in sc.get("dets", [])], error=sc.get("error"))
+                self.vi += 1; self.stage = "plan_path"
         if self.stage == "report":
             S["go2_cmd"] = (0.0, 0.0, 0.0)
             return self.report()
         S["go2_cmd"] = (vx, 0.0, wz)
 
-    def in_targets(self, xy):
-        return any(b[0] <= xy[0] <= b[2] and b[1] <= xy[1] <= b[3] for b in self.regions.values())
-
     def report(self):
         allp = fuse(self.scans)
-        outside = [{"xy": np.round(p["xy"], 3).tolist(), "z_top": p["z_top"], "sam3_score": p["best"]["score"], "range_m": p["best"]["range_m"]}
-                   for p in allp if not self.in_targets(p["xy"])]
-        persons = fuse([{"dets": [d for d in s.get("dets", []) if "xy" in d and self.in_targets(d["xy"])]} for s in self.scans])
+        outside = [{"xy": np.round(p["xy"], 3).tolist(), "z_top": p["z_top"], "sam3_score": p["best"]["score"]} for p in allp if not self.in_targets(p["xy"])]
+        persons = [p for p in allp if self.in_targets(p["xy"])]
         for pp in persons:
             b = pp["best"]
-            if "_rgb" in b:
-                x0, y0, x1, y1 = b["crop"]
-                pp["description"], pp["cosmos_latency"] = perc.describe(np.ascontiguousarray(b["_rgb"][y0:y1, x0:x1]))
-            else:
-                pp["description"], pp["cosmos_latency"] = None, "no crop"
-        truth = {pid: person_xy(pp) for pid, pp in PEOPLE.items() if pid != customer.pid}
-        truth[customer.pid] = customer.seat_xy if customer.phase == "seated" else customer.xy
-        truth_table = {pid: PROPS[pp["seat"]]["table"] for pid, pp in PEOPLE.items() if pp.get("seat") and pid != customer.pid}
-        truth_table[customer.pid] = customer.table if customer.phase == "seated" else None
+            x0, y0, x1, y1 = b["crop"]
+            pp["description"], pp["cosmos_latency"] = perc.describe(np.ascontiguousarray(b["_rgb"][y0:y1, x0:x1]))
+        persons = MEMP.update(persons, self.targets, S["sim_t"])
+        # simulator truth, for scoring only: nearest actor (layout people + the live customer) to each perceived person
+        actors = {pid: person_xy(pp) for pid, pp in PEOPLE.items() if pid != customer.pid}
+        actors[customer.pid] = customer.seat_xy if customer.phase == "seated" else customer.xy
+        actor_table = {pid: PROPS[pp["seat"]]["table"] for pid, pp in PEOPLE.items() if pp.get("seat") and pid != customer.pid}
+        actor_table[customer.pid] = customer.table if customer.phase == "seated" else None
         facts, mp = [], []
         for pp in persons:
             pos = [round(float(pp["xy"][0]), 3), round(float(pp["xy"][1]), 3), round(float(pp["z_med"]), 3)]
-            rec_ = {"id": pp["id"], "position": pos, "posture": pp["posture"], "nearest_seat": pp["seat"], "seat_dist_m": pp["seat_dist_m"],
-                    "table": pp["table"], "views": pp["views"], "z_top": pp["z_top"], "identity": pp["identity"],
-                    "description": pp["description"], "cosmos_latency": pp["cosmos_latency"],
-                    "sam3_score": pp["best"]["score"], "n_points": pp["best"]["n_points"], "range_m": pp["best"]["range_m"]}
-            if pp["id"] in truth:
-                rec_["truth_position_xy"] = np.round(truth[pp["id"]], 3).tolist()
-                rec_["truth_position_error_m"] = round(float(np.linalg.norm(truth[pp["id"]] - pp["xy"])), 3)
-                rec_["truth_table"] = truth_table.get(pp["id"])
-                rec_["truth_table_correct"] = truth_table.get(pp["id"]) == pp["table"]
+            ta = min(actors, key=lambda k: np.linalg.norm(actors[k] - pp["xy"]))
+            rec_ = {"id": pp["id"], "new_arrival": bool(pp.get("new") and MEMP.tracks[pp["id"]].get("new_arrival")), "identity": pp["identity"],
+                    "position": pos, "posture": pp["posture"], "table": pp["table"], "nearest_seat": pp["seat"], "seat_dist_m": pp["seat_dist_m"],
+                    "views": pp["views"], "z_top": pp["z_top"], "description": pp["description"], "cosmos_latency": pp["cosmos_latency"],
+                    "sam3_score": pp["best"]["score"], "cosmos_point_in_mask": pp["best"].get("cosmos_agree"), "n_points": pp["best"]["n_points"],
+                    "range_m": pp["best"]["range_m"],
+                    "truth_actor": ta, "truth_position_xy": np.round(actors[ta], 3).tolist(),
+                    "truth_position_error_m": round(float(np.linalg.norm(actors[ta] - pp["xy"])), 3), "truth_table": actor_table.get(ta),
+                    "truth_table_correct": actor_table.get(ta) == pp["table"]}
             mp.append(rec_)
             if pp["posture"] == "sitting" and pp["seat_dist_m"] < 1.0:
                 facts.append({"s": pp["id"], "p": "sitting_at", "o": pp["table"], "source": "perception", "position": pos,
-                              "description": pp["description"]})
-        want = self.want or customer.pid
-        hit = next((m for m in mp if m["id"] == want), None)
-        ok = (hit is not None) if self.skill == "locate_person" else bool(mp)
-        reason = None if ok else (f"{want} not found in the seating area" if self.skill == "locate_person" else "no person detected")
+                              "description": pp["description"], "new_arrival": rec_["new_arrival"]})
+        want = self.want
+        hit = next((m for m in mp if m["id"] == want), None) if want else None
+        ok = (hit is not None) if self.skill == "locate_person" else True
+        reason = None if ok else f"{want} not found in {self.targets}"
         p, yaw, _ = go2_pose()
-        measured = {"persons": mp, "target": want, "target_regions": self.regions,
-                    "detections_outside_target_regions": outside,
-                    "truth_position_error_m": hit.get("truth_position_error_m") if hit else None,
-                    "truth_table": truth_table.get(want), "measured_table": hit["table"] if hit else None,
-                    "truth_customer_phase": customer.phase,
+        measured = {"persons": mp, "target": want, "target_regions": self.regions, "new_arrivals": [m["id"] for m in mp if m["new_arrival"]],
+                    "detections_outside_target_regions": outside, "view_plan": {"views": self.views, **self.plan_info}, "legs": self.legs,
                     "go2": {"start_xy": np.round(self.start[:2], 3).tolist(), "end_xy": np.round(p[:2], 3).tolist(), "end_yaw_deg": round(math.degrees(yaw), 1),
                             "path_m": round(self.path_len, 2), "views": len(self.scans)},
-                    "navigation": "privileged: waypoint pure pursuit on the simulator base pose along a route authored on the lab map",
-                    "position_method": "SAM 3 'person' mask + D435i colour-aligned depth (observation model) -> 3D points -> world with the robot pose; median xy; views fused (0.6 m)",
-                    "table_method": "table of the nearest seat on the lab map to the measured position",
-                    "identity_method": "association with the prior map positions of known people (layout); new seated person = the customer",
-                    "description_model": "Cosmos-Reason2-8B (vLLM :8001)" if not args.no_cosmos else "disabled",
+                    "methods": {
+                        "viewpoints": "next-best-view coverage of the target regions on the occupancy map (seats + free cells), greedy gain minus travel",
+                        "navigation": "A* on the inflated Nav2 occupancy map (+ remembered people as obstacles), pure pursuit; forward stop from the head depth camera",
+                        "localisation": "simulator base pose (privileged odometry)",
+                        "detection": "Cosmos-Reason2 points at persons; SAM 3 'person' masks accepted where a Cosmos point falls inside",
+                        "position": "mask + D435i colour-aligned depth (observation model) -> 3D -> world; views fused (0.6 m)",
+                        "table": "table of the nearest seat on the map to the measured position",
+                        "identity": "Go2 person memory: association by remembered position (0.8 m gate); unseen-before person in an already surveyed region = new arrival",
+                        "truth": "simulator actors only in truth_* (scoring)"},
+                    "person_memory": MEMP.tracks,
                     "scans": [{**{k: v for k, v in s.items() if k != "dets"}, "dets": [{k: v for k, v in d.items() if k not in ("_rgb",)} for d in s.get("dets", [])]} for s in self.scans]}
+        if hit:
+            measured.update({"truth_position_error_m": hit["truth_position_error_m"], "measured_table": hit["table"], "truth_table": hit["truth_table"]})
         evid = sorted(os.path.join(EVD, f) for f in os.listdir(EVD) if f.startswith(f"cmd{self.seq}_") or f.startswith(f"key_cmd{self.seq}_"))
         return self.finish(ok, reason, facts, measured, evid)
 
@@ -951,7 +1224,7 @@ class Survey:
                "wall_s": round(time.time() - self.w0, 2), "executor": NAME}
         jdump(os.path.join(RES_DIR, f"{self.seq}.json"), res)
         keyframes(f"res{self.seq}")
-        ev("task_done", seq=self.seq, success=bool(ok), reason=reason, facts=facts or [])
+        ev("task_done", seq=self.seq, success=bool(ok), reason=reason, facts=facts or [], new_arrivals=(measured or {}).get("new_arrivals"))
         self.done = True
         return res
 
@@ -970,7 +1243,11 @@ def write_ready(busy):
 
 
 done = {os.path.splitext(f)[0] for f in os.listdir(RES_DIR) if f.endswith(".json")}
-task, auto_seq, auto_done_t = None, None, None
+task, auto_done_t, auto_i = None, None, 0
+AUTO = [tuple(x.strip().split("@", 1)) for x in args.auto_cmds.split(",") if x.strip()]
+_dk = next((d for d in SEM.get("docks", []) if d.get("robot") == "go2"), None)
+DOCK = (np.array(_dk["pose"][:2], float), float(_dk["pose"][2])) if _dk else (np.array([0.5, 1.7]), 90.0)
+park = None
 cap_period = 1.0 / args.cam_hz
 last_cap, last_ready, last_live = -1e9, 0.0, 0.0
 wall0, frames = time.time(), 0
@@ -1012,21 +1289,25 @@ try:
                         raw = rig.fetch()
                         if raw is None:
                             continue
-                        rgb = raw["rgb"]
+                        rgb = raw["rgb"]; LAST_RAW["go2"] = raw
                     LAST[name] = rgb; rec.frame(name, t, rgb)
                 except Exception as e:
                     if len(REPORT["errors"]) < 60:
                         REPORT["errors"].append(f"capture {name}: {type(e).__name__}: {e}")
             last_cap = t
-        # dry run: hand-written command once the customer is seated
-        if args.auto_cmd and auto_seq is None and customer.phase == "seated" and t > customer.t_sit1 + 1.0:
-            auto_seq = "0001"
-            cmd = {"seq": auto_seq, "robot": "go2", "skill": args.auto_cmd, "t_wall": time.time(),
-                   "params": {"targets": ["seating_area"]} if args.auto_cmd == "survey" else {"person": customer.pid},
-                   "note": "hand-written dry-run command (standalone executor test, no bridge)"}
-            if not os.path.exists(os.path.join(CMD_DIR, auto_seq + ".json")):
-                jdump(os.path.join(CMD_DIR, auto_seq + ".json"), cmd)
-            ev("auto_cmd_written", seq=auto_seq, skill=args.auto_cmd)
+        # dry run: commands written to cmd/ on a schedule, exactly as the bridge would (no bridge in this test)
+        if AUTO and auto_i < len(AUTO):
+            sk, when = AUTO[auto_i]
+            due = (customer.phase == "seated" and t >= customer.t_sit1 + float(when.split("+")[1] or 0)) if when.startswith("seated") else t >= float(when)
+            if due and task is None:
+                seq = "%04d" % (auto_i + 1)
+                cmd = {"seq": seq, "robot": "go2", "skill": sk, "t_wall": time.time(),
+                       "params": {"targets": ["seating_area"]} if sk == "survey" else {"person": args.arrival_id},
+                       "note": "dry-run command written by the executor's --auto-cmds (standalone test, no bridge)"}
+                if not os.path.exists(os.path.join(CMD_DIR, seq + ".json")):
+                    jdump(os.path.join(CMD_DIR, seq + ".json"), cmd)
+                ev("auto_cmd_written", seq=seq, skill=sk, when=when)
+                auto_i += 1
         # commands
         if task is None:
             for f in sorted(os.listdir(CMD_DIR)):
@@ -1040,7 +1321,12 @@ try:
                 cmd.setdefault("seq", stem)
                 done.add(stem)
                 if cmd.get("skill") in SKILLS:
-                    task = Survey(cmd)
+                    park = None
+                    try:
+                        task = Survey(cmd)
+                    except Exception:
+                        tb = traceback.format_exc(); REPORT["errors"].append({"task_init": tb[-2000:]}); log(tb)
+                        unsupported(cmd, "executor error: " + tb.strip().splitlines()[-1][:300]); task = None
                 else:
                     unsupported(cmd, f"skill {cmd.get('skill')!r} not offered by {NAME} (offers {SKILLS})")
                 break
@@ -1051,10 +1337,36 @@ try:
                 tb = traceback.format_exc(); REPORT["errors"].append({"task": tb[-2000:]}); log(tb)
                 if not task.done:
                     task.finish(False, "executor error: " + tb.strip().splitlines()[-1][:300])
-            if task.done:
-                if auto_seq is not None and str(task.seq) == auto_seq:
+            if task is not None and task.done:
+                if AUTO and auto_i >= len(AUTO) and str(task.seq) == "%04d" % len(AUTO):
                     auto_done_t = t
                 task = None
+                if not args.no_dock_return:
+                    pr, _, _ = go2_pose()
+                    OCC.set_people([tr["xy"] for tr in MEMP.tracks.values()])
+                    rr = OCC.astar(pr[:2], DOCK[0])
+                    park = {"wps": [np.array(w) for w in rr[0]] if rr else [], "yaw": DOCK[1]} if rr else None
+                    if park:
+                        ev("parking", to=np.round(DOCK[0], 2).tolist())
+        if task is None and park is not None:         # idle behaviour: drive back to the dock (A*), then stand
+            pr, yaw_, _ = go2_pose(); vx_ = wz_ = 0.0
+            if park["wps"]:
+                w = park["wps"][0]; d = w - pr[:2]; dist = float(np.linalg.norm(d))
+                if dist < (0.12 if len(park["wps"]) == 1 else 0.22):
+                    park["wps"].pop(0)
+                else:
+                    e = wrap(math.atan2(d[1], d[0]) - yaw_)
+                    if abs(e) > 0.6:
+                        wz_ = math.copysign(max(0.4, min(1.0, 1.6 * abs(e))), e)
+                    else:
+                        vx_ = min(0.5, 0.9 * dist + 0.1) * max(0.0, math.cos(e)); wz_ = float(np.clip(2.0 * e, -1.0, 1.0))
+            else:
+                e = wrap(math.radians(park["yaw"]) - yaw_)
+                if abs(e) < 0.1:
+                    park = None; ev("parked")
+                else:
+                    wz_ = math.copysign(max(0.4, min(0.9, 1.5 * abs(e))), e)
+            S["go2_cmd"] = (vx_, 0.0, wz_)
         if task is None and time.time() - last_ready > 1.0:
             write_ready(False); last_ready = time.time()
         if time.time() - last_live > 1.0:
