@@ -783,7 +783,24 @@ class Perception:
             r["crop"] = [max(0, x0 - 20), max(0, y0 - 20), min(RIG.W, x1 + 20), min(RIG.H, y1 + 20)]
             r["_rgb"] = rgb
         cv2.imwrite(os.path.join(EVD, f"{tag}_sam3_person.jpg"), cv2.cvtColor(vis, cv2.COLOR_RGB2BGR))
+        try:
+            excl = np.zeros(dep.shape, bool)
+            for d in dets:
+                excl |= cv2.dilate(d.mask.astype(np.uint8), np.ones((15, 15), np.uint8)) > 0
+            out["map_new_obstacle_cells"] = observe_obstacles(dep, T_wc, excl, tag)
+        except Exception as e:
+            out["map_error"] = f"{type(e).__name__}: {e}"
         return out
+
+    def observe_only(self, tag):
+        """Head RGB-D view used only to update the obstacle map (e.g. when the robot is stuck)."""
+        raw = rig.fetch()
+        if raw is None:
+            return 0
+        pr = rig.process(raw)
+        lt = npy(o.art.get_link_transforms())[0]
+        T_wc = T_from(lt[o.base_idx, :3], lt[o.base_idx, 3:7]) @ T_base_rig @ T_rig_color_opt
+        return observe_obstacles(pr["aligned_mm"].astype(np.float32) / 1000.0, T_wc, None, tag)
 
 
 perc = Perception()
@@ -891,6 +908,79 @@ OCC = OccMap(os.path.join(MAPS, "coffee_lab.yaml"))
 CAM_HFOV = 2 * math.degrees(math.atan(RIG.W / 2 / KC["fx"]))
 
 
+def _occluder_mask():
+    """Cells that block the head camera's view: occupied map cells except low furniture (table tops and chairs, over
+    which a seated person's torso is visible). Walls, cabinets, plants, sofas and appliances block."""
+    occ = ~OCC.free
+    low = np.zeros(occ.shape, np.uint8)
+    for t in SEM_TABLES.values():
+        cx, cy = t["centre"][:2]; sx, sy = (t.get("size") or [1.0, 1.0])[:2]; a = math.radians(t.get("yaw_deg", 0.0))
+        hx = (abs(sx * math.cos(a)) + abs(sy * math.sin(a))) / 2 + 0.15; hy = (abs(sx * math.sin(a)) + abs(sy * math.cos(a))) / 2 + 0.15
+        r0, c0 = OCC.rc(cx - hx, cy + hy); r1, c1 = OCC.rc(cx + hx, cy - hy)
+        low[max(r0, 0):r1 + 1, max(c0, 0):c1 + 1] = 1
+    for s in SEM_SEATS:
+        r, c = OCC.rc(*s["pos"]); cv2.circle(low, (c, r), int(0.4 / OCC.res), 1, -1)
+    return occ & (low == 0)
+
+
+OCCLUDE = _occluder_mask()
+
+
+def line_of_sight(C, T_, skip_end=0.35, n=48):
+    """(N, M) bool: straight ray from each viewpoint C to each target T_ crosses no occluding map cell (the last
+    skip_end metres before the target are ignored, the target itself may stand next to furniture)."""
+    t = np.linspace(0.0, 1.0, n)[None, None, :, None]
+    D = (T_[None, :, :] - C[:, None, :])                                  # N, M, 2
+    L = np.linalg.norm(D, axis=2)                                         # N, M
+    P = C[:, None, None, :] + D[:, :, None, :] * t                        # N, M, n, 2
+    rr = (OCC.H - 1 - np.floor((P[..., 1] - OCC.oy) / OCC.res)).astype(int)
+    cc = np.floor((P[..., 0] - OCC.ox) / OCC.res).astype(int)
+    inb = (rr >= 0) & (rr < OCC.H) & (cc >= 0) & (cc < OCC.W)
+    hit = np.zeros(rr.shape, bool)
+    hit[inb] = OCCLUDE[rr[inb], cc[inb]]
+    near_end = (L[:, :, None] * (1.0 - t[..., 0])) < skip_end
+    return ~(hit & ~near_end).any(axis=2)
+
+
+OBS_NAV = np.zeros((OCC.H, OCC.W), bool)      # obstacles the robot has SEEN with its head depth camera (map memory)
+OBS_OCC = np.zeros((OCC.H, OCC.W), bool)
+
+
+def observe_obstacles(dep, T_wc, exclude=None, tag=""):
+    """Map update from one head RGB-D view: points 0.08-0.6 m high become navigation obstacles, points above 0.5 m
+    become view occluders (people masks excluded). Unmapped objects (plants, bins) are learned this way."""
+    global OCCLUDE
+    h, w = dep.shape
+    ys, xs = np.mgrid[0:h:4, 0:w:4]
+    z = dep[ys, xs]
+    m = np.isfinite(z) & (z > 0.15) & (z < 3.5)
+    if exclude is not None:
+        m &= ~exclude[ys, xs]
+    Z = z[m]; X = (xs[m] - KC["cx"]) / KC["fx"] * Z; Y = (ys[m] - KC["cy"]) / KC["fy"] * Z
+    P = (T_wc[:3, :3] @ np.stack([X, Y, Z]) + T_wc[:3, 3:4]).T
+    def mark(Q, M):
+        if not len(Q):
+            return 0
+        rr = (OCC.H - 1 - np.floor((Q[:, 1] - OCC.oy) / OCC.res)).astype(int); cc = np.floor((Q[:, 0] - OCC.ox) / OCC.res).astype(int)
+        ok = (rr >= 0) & (rr < OCC.H) & (cc >= 0) & (cc < OCC.W)
+        cnt = np.zeros((OCC.H, OCC.W), np.int32); np.add.at(cnt, (rr[ok], cc[ok]), 1)
+        new = (cnt >= 3) & ~M & OCC.free                 # only cells the prior map calls free
+        M |= new
+        return int(new.sum())
+    n_nav = mark(P[(P[:, 2] > 0.08) & (P[:, 2] < 0.6)], OBS_NAV)
+    n_occ = mark(P[P[:, 2] > 0.5], OBS_OCC)
+    if n_nav:
+        k = int(math.ceil(OCC.inflate_m / OCC.res))
+        disk = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1))
+        OCC.blocked_static |= cv2.dilate(OBS_NAV.astype(np.uint8), disk) > 0
+        OCC.blocked |= OCC.blocked_static
+    if n_occ:
+        OCCLUDE = OCCLUDE | OBS_OCC
+    if n_nav or n_occ:
+        ev("map_update", tag=tag, new_obstacle_cells=n_nav, new_occluder_cells=n_occ, total_obstacle_cells=int(OBS_NAV.sum()))
+    return n_nav
+
+
 def plan_views(region_ids, start_xy, people_xy=(), max_views=5, rng=(0.9, 4.0)):
     """Next-best-view coverage of the target regions from the map alone: targets = seats on the map inside the regions
     (weight 3) + free cells sampled every 0.4 m (weight 1); candidates = reachable inflated-free cells within 1 m of the
@@ -925,6 +1015,8 @@ def plan_views(region_ids, start_xy, people_xy=(), max_views=5, rng=(0.9, 4.0)):
     half = math.radians(CAM_HFOV / 2 - 4)
     q = np.where((d > 1.2) & (d < 3.5), 1.0, 0.5)
     vis = (np.abs((bear[:, None, :] - yaws[None, :, None] + np.pi) % (2 * np.pi) - np.pi) < half) & ((d > rng[0]) & (d < rng[1]))[:, None, :]
+    los = line_of_sight(C, T_)
+    vis &= los[:, None, :]
     seen = np.zeros(len(T_), bool); cur = np.array(start_xy, float); views = []
     total_seat = W_[W_ > 1].sum()
     for _ in range(max_views):
@@ -939,7 +1031,8 @@ def plan_views(region_ids, start_xy, people_xy=(), max_views=5, rng=(0.9, 4.0)):
             break
     info = {"regions": region_ids, "targets": int(len(T_)), "seat_targets": int((W_ > 1).sum()), "candidates": int(len(C)),
             "coverage_cells": round(float(seen[W_ == 1].mean()), 3) if (W_ == 1).any() else None,
-            "coverage_seats": round(float(seen[W_ > 1].mean()), 3) if (W_ > 1).any() else None, "hfov_deg": round(CAM_HFOV, 1)}
+            "coverage_seats": round(float(seen[W_ > 1].mean()), 3) if (W_ > 1).any() else None, "hfov_deg": round(CAM_HFOV, 1),
+            "occlusion": "map line of sight (walls, cabinets, plants block; tables and chairs do not)", "los_pairs_clear": round(float(los.mean()), 3)}
     return views, info
 
 
@@ -1102,9 +1195,22 @@ class Survey:
         self.path_len += float(np.linalg.norm(p[:2] - self.last[:2])); self.last = p.copy()
         if S["go2_dead"]:
             return self.finish(False, f"go2 fell: {S.get('go2_fall')}")
-        if t - self.t0 > 240.0:
-            return self.finish(False, "survey timed out (240 sim s)")
+        budget = 45.0 + 75.0 * max(1, len(self.views))
+        if t - self.t0 > budget:
+            return self.finish(False, f"survey timed out ({budget:.0f} sim s)")
         vx = wz = 0.0
+        if self.stage in ("nav", "turn") and getattr(self, "view_t0", None) is not None and t - self.view_t0 > 70.0:
+            ev("view_skipped", view=self.vi, reason="not reached in 70 sim s", xy=np.round(p[:2], 3).tolist())
+            self.vi += 1; self.stage = "plan_path"; self.view_t0 = None
+        if self.stage == "nav" and t - getattr(self, "prog_t", -1e9) > 10.0:
+            self.prog_t = t
+            ev("nav_progress", view=self.vi, xy=np.round(p[:2], 3).tolist(), yaw_deg=round(math.degrees(yaw), 1),
+               waypoint=np.round(self.wps[0], 3).tolist() if self.wps else None, left=len(self.wps))
+        if self.stage == "backup":
+            if t - self.backup_t0 > 1.6:
+                self.stage = "plan_path"
+            else:
+                S["go2_cmd"] = (-0.3, 0.0, 0.0); return
         if self.stage == "plan_path":
             if self.vi >= len(self.views):
                 self.stage = "report"
@@ -1117,6 +1223,9 @@ class Survey:
                     if r is None:
                         ev("view_unreachable", view=v); self.vi += 1; S["go2_cmd"] = (0.0, 0.0, 0.0); return
                     self.wps, plen = [np.array(w) for w in r[0]], r[1]
+                if getattr(self, "view_t0", None) is None:
+                    self.view_t0 = t
+                self.best_d, self.best_t = 1e9, t
                 self.legs.append({"view": self.vi, "waypoints": [np.round(w, 3).tolist() for w in self.wps], "astar_len_m": round(plen, 2)})
                 self.stage = "nav"
         elif self.stage == "nav":
@@ -1124,8 +1233,22 @@ class Survey:
                 self.stage = "turn"
             else:
                 w = self.wps[0]; d = w - p[:2]; dist = float(np.linalg.norm(d))
+                if dist < self.best_d - 0.1:
+                    self.best_d, self.best_t = dist, t
+                elif t - self.best_t > 8.0:                    # no progress for 8 s: step back and plan again
+                    self.backups = getattr(self, "backups", 0) + 1
+                    ev("stuck", view=self.vi, xy=np.round(p[:2], 3).tolist(), waypoint=np.round(w, 3).tolist(), dist=round(dist, 2), backups=self.backups)
+                    try:
+                        perc.observe_only(f"cmd{self.seq}_stuck{self.backups}")
+                    except Exception as e:
+                        ev("map_error", reason=f"{type(e).__name__}: {e}")
+                    if self.backups > 3:
+                        ev("view_skipped", view=self.vi, reason="stuck"); self.vi += 1; self.backups = 0; self.view_t0 = None; self.stage = "plan_path"
+                    else:
+                        self.stage, self.backup_t0 = "backup", t
+                    S["go2_cmd"] = (0.0, 0.0, 0.0); return
                 if dist < (0.12 if len(self.wps) == 1 else 0.22):
-                    self.wps.pop(0)
+                    self.wps.pop(0); self.best_d, self.best_t = 1e9, t
                 else:
                     e = wrap(math.atan2(d[1], d[0]) - yaw)
                     if abs(e) > 0.6:
@@ -1136,8 +1259,17 @@ class Survey:
                             vx = 0.0
                             if self.guard_t0 is None:
                                 self.guard_t0 = t; ev("depth_guard_stop")
-                            elif t - self.guard_t0 > 10.0:
-                                return self.finish(False, "path blocked in front of the robot for 10 s (head depth camera)")
+                            elif t - self.guard_t0 > 3.0:          # something unmapped in front: learn it, step back, replan
+                                try:
+                                    perc.observe_only(f"cmd{self.seq}_guard")
+                                except Exception as e:
+                                    ev("map_error", reason=f"{type(e).__name__}: {e}")
+                                self.guard_t0 = None; self.backups = getattr(self, "backups", 0) + 1
+                                if self.backups > 3:
+                                    ev("view_skipped", view=self.vi, reason="blocked"); self.vi += 1; self.backups = 0; self.view_t0 = None; self.stage = "plan_path"
+                                else:
+                                    self.stage, self.backup_t0 = "backup", t
+                                S["go2_cmd"] = (0.0, 0.0, 0.0); return
                         else:
                             self.guard_t0 = None
         elif self.stage == "turn":
@@ -1157,7 +1289,7 @@ class Survey:
                 sc["planned_view"] = self.views[self.vi]
                 self.scans.append(sc)
                 ev("scan", tag=tag, cosmos_points=sc.get("cosmos_points"), dets=[{k: v for k, v in d.items() if k not in ("_rgb", "crop")} for d in sc.get("dets", [])], error=sc.get("error"))
-                self.vi += 1; self.stage = "plan_path"
+                self.vi += 1; self.stage = "plan_path"; self.view_t0 = None; self.backups = 0
         if self.stage == "report":
             S["go2_cmd"] = (0.0, 0.0, 0.0)
             return self.report()
