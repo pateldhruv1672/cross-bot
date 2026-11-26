@@ -1846,6 +1846,26 @@ def run_make_coffee_perceived(ep):
     def tick(name, t0):
         t_stage[name] = round(time.time() - t0, 1)
 
+    # shared graph memory (disposable Neo4j): every perception is written as an observation and the goals are read back
+    # from a fresh graph loaded from the database (CROSSBOT_MEMORY=0 disables; CROSSBOT_MEMORY_WRITER names the writer)
+    MEM = None
+    if os.environ.get("CROSSBOT_MEMORY", "1") != "0":
+        from crossbot.perception.station_memory import StationMemory
+        try:
+            MEM = StationMemory("aruco_%s_%d" % (str(sc_t.get("id", "scene")).replace("/", "_"), int(time.time())),
+                                robot=os.environ.get("CROSSBOT_MEMORY_WRITER", "xarm_cell"))
+            perc["memory"] = {"namespace": MEM.ns, "uri": MEM.uri, "writer": MEM.robot, "log": MEM.log}
+        except Exception as ex:
+            perc["memory"] = {"error": str(ex)[:200]}
+            return done(False, "memory: " + str(ex)[:120])
+
+    def remember(eid, label, xyz, yaw=None, sensor="", etype="object", ev=()):
+        MEM.observe(eid, label, xyz, yaw, sensor=sensor, entity_type=etype, evidence=list(ev))
+        r_ = MEM.recall(eid)
+        if r_ is None:
+            raise RuntimeError("memory read-back missing " + eid)
+        return r_
+
     t0 = time.time(); ep.phase = "perceive"
     _plog('frames0', ep); frames = rig_frames(list(rigs), ep=ep); _plog('frames0 done', ep)
     fx = perceive_fixtures(ep, {"bird_eye": frames["bird_eye"]})
@@ -1872,6 +1892,16 @@ def run_make_coffee_perceived(ep):
         return done(False, "perceive: cup not found")
     if "handover" not in fx:
         return done(False, "perceive: handover tag not found")
+    if MEM is not None:          # write what was perceived, then plan only with what memory returns
+        rm = remember("espresso_machine", "espresso machine", [meas[0], meas[1], top], meas[2], sensor=a_arm + "_wrist", ev=["aruco machine-top tags"])
+        meas = (rm["xyz"][0], rm["xyz"][1], rm["yaw_deg"])
+        rh = remember("handover_coaster", "handover coaster", fx["handover"]["xyz"], fx["handover"].get("yaw_deg"), sensor=str(fx["handover"].get("sensor")), ev=["aruco coaster tag"])
+        fx["handover"] = dict(fx["handover"], xyz=rh["xyz"])
+        if "tray" in fx:
+            rt = remember("serving_tray", "serving tray", fx["tray"]["xyz"], fx["tray"].get("yaw_deg"), sensor=str(fx["tray"].get("sensor")), ev=["aruco tray tag"])
+            fx["tray"] = dict(fx["tray"], xyz=rt["xyz"], yaw_deg=rt["yaw_deg"])
+        rc = remember("customer_cup", "paper coffee cup", [cup["xy"][0], cup["xy"][1], cup["z_base"]], sensor="+".join(cup.get("views", [])), etype="cup", ev=["cosmos+sam3+depth"])
+        cup = dict(cup, xy=rc["xyz"][:2], z_base=rc["xyz"][2])
     geo_p = _MT.table_geometry(meas[0], meas[1], meas[2])
     for k, v in geo_t.items():
         geo_p.setdefault(k, v)
@@ -1924,6 +1954,10 @@ def run_make_coffee_perceived(ep):
     tc = T.body_pose(ep.obj_path)["pos"]
     if cup2 is None:
         cup2 = {"xy": place_memory["xy"], "z_base": float(goal["spout"]["z_base"]), "source": place_memory["source"]}
+    if MEM is not None:
+        rc = remember("customer_cup", "paper coffee cup", [cup2["xy"][0], cup2["xy"][1], cup2["z_base"]], sensor="+".join(cup2.get("views", [])) or "arm_release",
+                      etype="cup", ev=[cup2.get("source", "cosmos+sam3+depth")])
+        cup2 = dict(cup2, xy=rc["xyz"][:2], z_base=rc["xyz"][2])
     perc["cup_at_spout"] = dict(cup2, **d2, truth_xy_err_mm=_xy_mm(cup2["xy"], tc), truth_z_base_err_mm=round((cup2["z_base"] - tc[2]) * 1e3, 2))
     tick("perceive_cup_spout", t0)
     _plog('to_handover start', ep); t0 = time.time(); ep.chain_stage = "to_handover"
@@ -1942,11 +1976,17 @@ def run_make_coffee_perceived(ep):
             fx3 = perceive_fixtures(ep, fr3)
             if "tray" not in fx3:
                 return done(False, "perceive: tray tag not found")
+            if MEM is not None:
+                rt = remember("serving_tray", "serving tray", fx3["tray"]["xyz"], fx3["tray"].get("yaw_deg"), sensor=str(fx3["tray"].get("sensor")), ev=["aruco tray tag"])
+                fx3["tray"] = dict(fx3["tray"], xyz=rt["xyz"], yaw_deg=rt["yaw_deg"])
             fx["tray"] = fx3["tray"]; perc["fixtures"]["tray"] = dict(fx3["tray"], truth_xy_err_mm=_xy_mm(fx3["tray"]["xyz"], sc_t["fixtures"]["tray"]["pos"]), when="before to_tray")
             sc_p["fixtures"]["tray"]["pos"] = [float(fx3["tray"]["xyz"][0]), float(fx3["tray"]["xyz"][1]), top]; sc_p["fixtures"]["tray"]["yaw_deg"] = float(fx3["tray"]["yaw_deg"])
         cup3, d3 = perceive_cup(ep, fr3, model, near=goal["xy"], near_tol=0.05); tc = T.body_pose(ep.obj_path)["pos"]
         if cup3 is None:
             return done(False, "perceive: cup at the handover spot not found")
+        if MEM is not None:
+            rc = remember("customer_cup", "paper coffee cup", [cup3["xy"][0], cup3["xy"][1], cup3["z_base"]], sensor="+".join(cup3.get("views", [])), etype="cup", ev=["cosmos+sam3+depth"])
+            cup3 = dict(cup3, xy=rc["xyz"][:2], z_base=rc["xyz"][2])
         perc["cup_at_handover"] = dict(cup3, **d3, truth_xy_err_mm=_xy_mm(cup3["xy"], tc), truth_z_base_err_mm=round((cup3["z_base"] - tc[2]) * 1e3, 2))
         tick("perceive_tray", t0)
         t = sc_p["fixtures"]["tray"]; tt = sc_t["fixtures"]["tray"]
