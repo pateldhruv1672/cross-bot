@@ -90,6 +90,11 @@ class PlannerAgent(Agent):
                  f"{self.ho.kinds_text(exclude=[t['kind']])}\n"
                  f"Offer a handover only when work outside your own goal must follow for someone (other robots will claim it); "
                  f"do it after your own goal holds, then return an empty plan.")
+        recs = list(state.get("step_records") or [])[-3:]
+        if recs:
+            extra += ("\n\nOUTCOMES OF YOUR RECENT STEPS (action_failed = the robot reported failure; contradicted = a fresh observation "
+                      "shows something else; unverified = nothing observed shows the effect, so look at the affected entity before "
+                      "repeating a step that changes the world):\n" + "\n".join("- " + self.outcome_line(r) for r in recs))
         return base + extra
 
     def decide_claim(self, state) -> (bool, str):
@@ -217,13 +222,14 @@ class PlannerAgent(Agent):
             if not outc:
                 return self.plan_step(state)
             rec = outc[0]
-            note = (" Your last step's predicted effects were " + ("all observed in memory." if rec["match"] else
-                    "NOT all observed (not in memory after the step: " + "; ".join(rec["not_observed"]) + ")."))
+            note = " Last step outcome: " + self.outcome_line(rec)
             done_pred = {**(state.get("prediction") or {}), "compared": True}
-            cmd = self.plan_step({**state, "prediction": done_pred, "feedback": ((state.get("feedback") or "") + note).strip()})
+            cmd = self.plan_step({**state, "prediction": done_pred, "step_records": list(state.get("step_records") or []) + outc,
+                                  "feedback": ((state.get("feedback") or "") + note).strip()})
             upd = dict(getattr(cmd, "update", None) or {})
             upd.setdefault("prediction", done_pred)
             upd["predictions"] = list(upd.get("predictions") or []) + outc
+            upd["step_records"] = list(upd.get("step_records") or []) + outc
             return Command(goto=cmd.goto, update=upd)
 
     def intake(self, state):
@@ -331,24 +337,39 @@ class PlannerAgent(Agent):
                                          "route": [self.visit("goal verified; completed")]})
 
     def outcome_check(self, state) -> List[Dict[str, Any]]:
-        """Step 5 (re-observe and compare): the last executed step's prediction vs memory after execution + audit. Mismatches are
-        written to memory (team Store, namespace ('robot', <id>, 'prediction_outcomes')) and given to the planner."""
+        """Step 5 (re-observe and compare) with the recovery classification (Dhruv 2026-11-26 03:41). The last executed step's
+        prediction is compared with memory after execution + audit and classified: action_failed (the executor said so),
+        contradicted (a fresh observation says otherwise), unverified (no fresh observation shows the effect: not observed or not
+        observable from the views used) or verified. One short record per step {skill, expected, observed, class, evidence} goes
+        to the journal, the team Store (non-verified) and the next prompt."""
         pred = state.get("prediction") or {}
         hist = state.get("history") or []
         last = hist[-1] if hist else {}
         if not pred or not last.get("executed") or pred.get("compared"):
             return []
         from . import predict
-        cmp_ = predict.compare(pred, self.ctx.mem())
+        res = state.get("result") or {}
+        ok = bool(res.get("success")) if "success" in res else bool(last.get("ok"))
+        since = float(pred.get("t") or 0.0)
+        c = predict.classify(pred, ok, res, self.ctx.mem(), since)
         rec = {"task": (state.get("task") or {}).get("task_id"), "skill": pred.get("skill"), "params": pred.get("params"), "arm": pred.get("arm"),
-               "executed_ok": last.get("ok"), "predicted": pred.get("predicted_atoms"), **cmp_, "t": time.time()}
-        self.ctx.journal("prediction_outcome", **rec)
-        if not cmp_["match"] and getattr(self.ctx, "store", None) is not None:
+               "class": c["class"], "expected": c["expected"], "missing": c["missing"], "affected": c["affected"], "observed": c["observed"],
+               "evidence": c["evidence"], "step_t0": since, "t": time.time()}
+        self.ctx.journal("step_outcome", **rec)
+        if c["class"] != "verified" and getattr(self.ctx, "store", None) is not None:
             try:
                 self.ctx.store.put(("robot", self.ctx.robot, "prediction_outcomes"), f"{rec['task']}:{int(rec['t'] * 1000)}", rec)
             except Exception as ex:
                 self.ctx.journal("prediction_outcome_store_error", error=str(ex)[:200])
         return [rec]
+
+    @staticmethod
+    def outcome_line(r: Dict[str, Any]) -> str:
+        step = f"{r.get('skill')}({json.dumps(r.get('params'), sort_keys=True)})"
+        line = f"{step}: {str(r.get('class')).upper()} - {r.get('evidence')}"
+        if r.get("class") in ("unverified", "contradicted") and r.get("affected"):
+            line += f". Before repeating {r.get('skill')}, observe {', '.join(r['affected'])}."
+        return line
 
     def plan_step(self, state):
         hist = state.get("history") or []
@@ -507,6 +528,14 @@ class RobotTeam:
         def node(state: TeamState):
             step = dict(state.get("step") or {})
             t0 = time.time()
+            gate = self._repeat_gate(state, step)
+            if gate:
+                self.ctx.journal("repeat_without_observation", step=step, reason=gate)
+                h = {"skill": step.get("skill"), "params": step.get("params"), "arm": step.get("arm"), "ok": False, "executed": False,
+                     "why": "PREDICTION CHECK: " + gate}
+                return {"prediction": {}, "history": [h], "fails_in_row": int(state.get("fails_in_row") or 0) + 1,
+                        "route": [{"agent": self.CHECK, "role": "prediction", "t": time.time(), "note": ("returned to planner: " + gate)[:300]}],
+                        "feedback": "The prediction check returned your step: " + gate}
             try:
                 r = predict.check_step(self.ctx.robot, self.ctx.caps, step, self.ctx.catalog, self.ctx.mem(), getattr(self.ctx.pack, "rules", []))
             except Exception as ex:
@@ -517,12 +546,33 @@ class RobotTeam:
             visit = {"agent": self.CHECK, "role": "prediction", "t": time.time(),
                      "note": ("pass" if r["ok"] else "returned to planner: " + "; ".join(r["reasons"]))[:300]}
             if r["ok"]:
-                return {"prediction": {**(r.get("prediction") or {}), "compared": False}, "route": [visit]}
+                return {"prediction": {**(r.get("prediction") or {}), "compared": False, "t": t0}, "route": [visit]}
             h = {"skill": step.get("skill"), "params": step.get("params"), "arm": step.get("arm"), "ok": False, "executed": False,
                  "why": "PREDICTION CHECK: " + "; ".join(r["reasons"])}
             return {"prediction": {}, "history": [h], "route": [visit],
                     "feedback": "The prediction check returned your step: " + "; ".join(r["reasons"])}
         return node
+
+    def _repeat_gate(self, state, step) -> Optional[str]:
+        """Recovery policy: a step that changes the world, identical (skill + params) to the last executed step, is returned while
+        nothing new has been observed about the entities it concerns since that step's outcome was recorded (for an unverified or
+        contradicted outcome: the entities whose effect is missing). Counts toward max_fails. Never picks the next step."""
+        from . import predict
+        recs = list(state.get("step_records") or [])
+        if not recs:
+            return None
+        last = recs[-1]
+        same = step.get("skill") == last.get("skill") and json.dumps(step.get("params"), sort_keys=True) == json.dumps(last.get("params"), sort_keys=True)
+        if not same or not predict.side_effecting(self.ctx.catalog, step.get("skill")):
+            return None
+        g = self.ctx.mem()
+        ents = list(last.get("affected") or []) if last.get("class") in ("unverified", "contradicted") else []
+        ents = ents or predict._entities_in(dict(step.get("params") or {}), set(getattr(g, "entities", {})))
+        if not ents or predict.fresh_facts(g, ents, float(last.get("t") or 0.0)):
+            return None
+        return (f"you would repeat {step.get('skill')}({json.dumps(step.get('params'), sort_keys=True)}) whose last outcome was "
+                f"{last.get('class')} ({last.get('evidence')}), and nothing new about {', '.join(ents)} has been observed since. "
+                f"Get a fresh observation of {', '.join(ents)} first, then decide.")
 
     def _after_check(self, state: TeamState):
         return self.safety.name if state.get("prediction") else self.planner.name     # {} = returned to the planner

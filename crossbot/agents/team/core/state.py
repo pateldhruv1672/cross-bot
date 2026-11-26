@@ -37,4 +37,5 @@ class TeamState(TypedDict, total=False):
     audits: Annotated[List[Dict[str, Any]], operator.add]        # memory-audit records
     handovers: Annotated[List[Dict[str, Any]], operator.add]     # handover transitions this team made
     predictions: Annotated[List[Dict[str, Any]], operator.add]   # per executed step: prediction vs re-observed memory
+    step_records: Annotated[List[Dict[str, Any]], operator.add]  # recovery records {skill, params, expected, observed, class, evidence, t}
     scratch: Annotated[Dict[str, Any], merge_dict]               # team-specific free-form state (merged)

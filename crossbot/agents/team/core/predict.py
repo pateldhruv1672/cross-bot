@@ -222,3 +222,88 @@ def compare(prediction: Dict[str, Any], g) -> Dict[str, Any]:
         neg, p, a, b = parse(s)
         (held if holds(atoms, p, a, b) else missing).append(s)
     return {"held": held, "not_observed": missing, "match": not missing}
+
+
+
+# ---------------- recovery policy (Dhruv 2026-11-26 03:41): classify an executed step's outcome, observe before repeating ----------------
+OBSERVATION_PREDS = {"inspected_by", "observed_at", "reported", "inspected"}
+
+
+def _entities_in(params: Dict[str, Any], known: Set[str]) -> List[str]:
+    out = []
+    for v in (params or {}).values():
+        for x in (v if isinstance(v, list) else [v]):
+            if isinstance(x, str) and x in known and x not in out:
+                out.append(x)
+    return out
+
+
+def side_effecting(catalog, skill: str) -> bool:
+    """A skill changes the world (beyond looking or moving itself) when a declared effect is not an observation or 'near'."""
+    try:
+        spec = catalog.get(skill)
+    except Exception:
+        return False
+    return any(_cond(c).pred not in OBSERVATION_PREDS | {"near"} for c in spec.effects if not _cond(c).negated)
+
+
+def fresh_facts(g, entities: Iterable[str], since: float) -> List[str]:
+    """Current facts about these entities (as subject or object) that entered memory after `since`, as text."""
+    ents = set(entities)
+    out = []
+    for f in list(g.facts.values()):
+        if f.valid_to is None and getattr(f, "scope", "world") == "world" and float(f.valid_from) > since \
+                and (f.subject in ents or (isinstance(f.obj, str) and f.obj in ents)):
+            out.append(f"{f.predicate}({f.subject}, {f.obj}) [{f.source}]")
+    return out
+
+
+def _gap(result: Dict[str, Any]) -> str:
+    """The executor's own measurement gap: measured fields reported as null and its short notes."""
+    m = (result or {}).get("measured") or {}
+    if not isinstance(m, dict):
+        return ""
+    nulls = [k for k, v in m.items() if v is None and not str(k).startswith("truth_")][:4]
+    notes = [f"{k}: {v}" for k, v in m.items() if isinstance(v, str) and len(v) <= 160 and not str(k).startswith("truth_")][:2]
+    return "; ".join(([("not measured: " + ", ".join(nulls))] if nulls else []) + notes)
+
+
+def classify(prediction: Dict[str, Any], executed_ok: bool, result: Dict[str, Any], g, since: float) -> Dict[str, Any]:
+    """action_failed: the executor reported failure. contradicted: a fresh observation (after the step started) says otherwise.
+    unverified: the step ran but no fresh observation shows the predicted effect (not observed / not observable from the views
+    used). verified: every predicted atom holds in memory."""
+    atoms = current_atoms(g)
+    expected = list((prediction or {}).get("predicted_atoms") or [])
+    missing, contradicted = [], []
+    for s in expected:
+        neg, p, a, b = parse(s)
+        if holds(atoms, p, a, b):
+            continue
+        missing.append(s)
+        clash = [f for f in list(g.facts.values()) if f.valid_to is None and f.predicate == p and f.subject == a
+                 and float(f.valid_from) > since and str(f.obj) != str(b)]
+        retracted = [f for f in list(g.facts.values()) if f.predicate == p and f.subject == a and str(f.obj) == str(b)
+                     and f.valid_to is not None and float(f.valid_to) > since]
+        if clash or retracted:
+            contradicted.append({"atom": s, "observed": [f"{f.predicate}({f.subject}, {f.obj}) [{f.source}]" for f in clash][:2]
+                                 + [f"{f.predicate}({f.subject}, {f.obj}) ended [{f.source}]" for f in retracted][:1]})
+    known = {e for e in getattr(g, "entities", {})}
+    affected = []
+    for s in missing:
+        _, p, a, b = parse(s)
+        affected += [x for x in (a, b) if isinstance(x, str) and x in known and x not in affected]
+    if not executed_ok:
+        cls = "action_failed"
+        ev = str((result or {}).get("failure_reason") or "executor reported failure")[:200]
+    elif contradicted:
+        cls = "contradicted"
+        ev = "; ".join(f"expected {c['atom']}, observed {', '.join(c['observed']) or 'it ended'}" for c in contradicted)[:240]
+    elif missing:
+        cls = "unverified"
+        gap = _gap(result)
+        ev = ("no fresh observation of " + ", ".join(affected or ["the affected entities"]) + " shows " + "; ".join(missing)
+              + (f" ({gap})" if gap else ""))[:260]
+    else:
+        cls, ev = "verified", "all predicted effects hold in memory"
+    return {"class": cls, "expected": expected, "missing": missing, "affected": affected,
+            "observed": fresh_facts(g, affected, since)[:6], "evidence": ev}
