@@ -981,7 +981,7 @@ def observe_obstacles(dep, T_wc, exclude=None, tag=""):
     return n_nav
 
 
-def plan_views(region_ids, start_xy, people_xy=(), max_views=5, rng=(0.9, 4.0)):
+def plan_views(region_ids, start_xy, people_xy=(), max_views=5, rng=(0.9, 4.0), min_clear=0.65):
     """Next-best-view coverage of the target regions from the map alone: targets = seats on the map inside the regions
     (weight 3) + free cells sampled every 0.4 m (weight 1); candidates = reachable inflated-free cells within 1 m of the
     regions, 12 headings; a target counts as seen inside the colour FOV (minus 4 deg) and range; greedy gain minus travel."""
@@ -999,12 +999,15 @@ def plan_views(region_ids, start_xy, people_xy=(), max_views=5, rng=(0.9, 4.0)):
                     T_.append(np.array([x, y])); W_.append(1.0)
     T_ = np.array(T_); W_ = np.array(W_)
     OCC.set_people(people_xy)
+    # room to turn and to leave: viewpoints at least min_clear from anything occupied (map + obstacles seen so far)
+    free_now = OCC.free & ~OBS_NAV
+    clear = cv2.distanceTransform(free_now.astype(np.uint8), cv2.DIST_L2, 5) * OCC.res
     cands = []
     for b in boxes:
         for x in np.arange(b[0] - 1.0, b[2] + 1.0, 0.3):
             for y in np.arange(b[1] - 1.0, b[3] + 1.0, 0.3):
                 r, c = OCC.rc(x, y)
-                if OCC.ok(r, c) and OCC.ok(*OCC.rc(x + 0.05, y)) and OCC.ok(*OCC.rc(x - 0.05, y)):
+                if OCC.ok(r, c) and OCC.ok(*OCC.rc(x + 0.05, y)) and OCC.ok(*OCC.rc(x - 0.05, y)) and clear[r, c] >= min_clear:
                     cands.append(OCC.xy(r, c))
     if not cands or not len(T_):
         return [], {"error": "no candidate viewpoints or no targets", "regions": region_ids}
