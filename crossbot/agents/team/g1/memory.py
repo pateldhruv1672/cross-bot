@@ -79,6 +79,12 @@ def approach(pri: Dict[str, Dict[str, Any]], eid: str) -> Optional[Tuple[float, 
     return (float(a[0]), float(a[1])) if a else None
 
 
+def approach_pose(pri: Dict[str, Dict[str, Any]], eid: str) -> Optional[Tuple[float, ...]]:
+    """The pack map's approach pose with its heading when it has one: (x, y, yaw_deg) (layout robot_pose), else (x, y)."""
+    a = (pri.get(eid) or {}).get("approach")
+    return tuple(float(v) for v in a[:3]) if a else None
+
+
 def priors(pack) -> Dict[str, Dict[str, Any]]:
     try:
         return {(e["id"] if isinstance(e, dict) else e.id): (e if isinstance(e, dict) else dict(e.__dict__)) for e in pack.load_priors().entities}

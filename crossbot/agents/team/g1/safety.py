@@ -13,7 +13,12 @@ G1 rules:
   S7 people       the destination approach point keeps the resume's human stop distance from every person in memory.
   S8 tray         no new motion while the last Tray verifier verdict demands a stop (tilt over the stop limit) or failed
                   with the tray in hand, except putting it down.
-  S9 no-op        no navigate_to a place memory already says the robot is near."""
+  S9 no-op        no navigate_to a place memory already says the robot is near, nor to a person sitting at the table the
+                  robot is already near (carry verified arrival there: place next, no second loaded walk).
+  S10 live body   only skills the live G1 executor runs (rules.live_skills); survey/inspect are not live on the G1, so a fresh
+                  customer observation is requested from the Go2 (locate_person handover) instead.
+  S11 loaded walk while holding the tray the only way to move is carry(object, dest) (the executor's loaded-walk skill),
+                  never navigate_to."""
 from __future__ import annotations
 
 from typing import Any, Dict, Optional
@@ -24,14 +29,14 @@ from crossbot.runtime import task_planner as TPL
 from crossbot.tasks import handover as H
 
 from . import memory as M
-from .rules import MOBILITY_SKILLS, OBSERVATION_SKILLS
+from .rules import MOBILITY_SKILLS, OBSERVATION_SKILLS, live_skills
 
 
 class G1Safety(SafetyNode):
     def __init__(self, spec, ctx, limits):
         self.limits, self.pri = limits, M.priors(ctx.pack)
         super().__init__(spec, ctx, rules=[self.s2_phase, self.s4_hands, self.s5_near, self.s6_fresh_target, self.s7_people,
-                                           self.s8_tray, self.s9_noop])
+                                           self.s8_tray, self.s9_noop, self.s10_live_body, self.s11_loaded_walk])
 
     def s2_phase(self, step, state, ctx) -> Optional[str]:
         if state.get("phase") == "refreshing" and step.get("skill") not in OBSERVATION_SKILLS + ("navigate_to",):
@@ -106,8 +111,28 @@ class G1Safety(SafetyNode):
             return f"S8 tray: last tray verdict {tray.get('verdict')} (stop={tray.get('stop')}); only putting the tray down is allowed"
         return None
 
+    def s10_live_body(self, step, state, ctx) -> Optional[str]:
+        live = live_skills()
+        if live is None or step.get("skill") in live:
+            return None
+        hint = (" For a fresh observation of a customer, request it from the robot that perceives people (handover kind locate_person) "
+                "and wait for its facts in shared memory." if step.get("skill") in OBSERVATION_SKILLS else "")
+        return f"S10 live body: the live G1 executor runs only {list(live)}; {step.get('skill')} is not supported on this body." + hint
+
+    def s11_loaded_walk(self, step, state, ctx) -> Optional[str]:
+        if step.get("skill") != "navigate_to":
+            return None
+        mine = sorted(f.subject for f in M.current(ctx.mem()) if f.predicate == "held_by" and f.obj == ctx.robot)
+        return (f"S11 loaded walk: holding {mine}; move with carry(object={mine[0]}, dest=<table>) instead of navigate_to"
+                if mine else None)
+
     def s9_noop(self, step, state, ctx) -> Optional[str]:
-        if step.get("skill") == "navigate_to" and M.value(ctx.mem(), ctx.robot, "near") == (step.get("params") or {}).get("target"):
+        g, p = ctx.mem(), step.get("params") or {}
+        near = M.value(g, ctx.robot, "near")
+        if step.get("skill") == "navigate_to" and near and M.value(g, p.get("target"), "sitting_at") == near:
+            return (f"S9 no-op: {p.get('target')} sits at {near} and memory already has near({ctx.robot}, {near}) (arrival verified); "
+                    f"do not walk again: place the tray on {near}")
+        if step.get("skill") == "navigate_to" and near == p.get("target"):
             here = sorted(f.subject for f in M.current(ctx.mem()) if f.predicate == "on" and f.obj == step["params"]["target"])
             return (f"S9 no-op: memory already has near({ctx.robot}, {step['params']['target']}); moving there again changes nothing"
                     + (f". Objects on it: {here}; to pick one, navigate_to that object itself" if here else ""))

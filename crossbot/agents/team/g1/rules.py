@@ -5,7 +5,9 @@ Limits that need live sensing (tilt, grip) are checked from executor telemetry; 
 check is reported as UNMEASURED, never as passed."""
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
+from typing import Optional, Tuple
 
 
 @dataclass(frozen=True)
@@ -17,6 +19,7 @@ class G1Limits:
     tray_tilt_stop_deg: float = 12.0       # stop the carry above this (still below the 15.8 deg brim proxy)
     min_hands_on_tray: int = 2             # tray attrs.min_grippers in the env pack (read at run time when present)
     arrival_tolerance_m: float = 0.5       # navigation arrival check against the destination approach pose
+    arrival_yaw_tolerance_deg: float = 15.0  # heading check at an approach pose that has a yaw (pack map)
     route_door_margin_m: float = 1.2       # a door within this distance of the straight route is "on the route"
     lease_margin_s: float = 20.0           # stop waiting this long before the claim lease ends
 
@@ -30,3 +33,12 @@ class G1Limits:
 MOBILITY_SKILLS = ("navigate_to", "carry", "open_door")          # handled by the Navigation agent
 OBSERVATION_SKILLS = ("survey", "inspect")                        # allowed before accepting a task (no contact, no carrying)
 MANIPULATION_SKILLS = ("pick", "place", "press", "handover", "carry", "move_arm_to", "open_door")
+
+
+def live_skills() -> Optional[Tuple[str, ...]]:
+    """Skills the G1 body can execute in this run. None = every catalog skill on this body (symbolic world, labelled history).
+    Set CROSSBOT_G1_LIVE_SKILLS (comma list) when the G1 is routed to a live Isaac executor; the list must match the
+    executor's ready.json "skills" (agreed contract: navigate_to, pick, carry, place). Observation skills are NOT live on the
+    G1: fresh customer observations come from the Go2 through shared memory / the locate_person handover."""
+    v = os.environ.get("CROSSBOT_G1_LIVE_SKILLS")
+    return tuple(s.strip() for s in v.split(",") if s.strip()) if v else None

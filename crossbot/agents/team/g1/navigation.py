@@ -116,7 +116,7 @@ class G1Navigation(ExecutorAgent):
         self.ctx.refresh()
         g = self.ctx.mem()
         start = M.position(g, self.pri, self.ctx.robot)
-        ap = M.approach(self.pri, target)
+        ap = M.approach_pose(self.pri, target)
         dest = ap or M.position(g, self.pri, target)
         e = self.ctx.canvas.g.entities.get(target)
         reg = self.ctx.canvas.g.regions.get(target)
@@ -158,7 +158,14 @@ class G1Navigation(ExecutorAgent):
                 pre.append({"skill": sk, "params": pr, "ok": r["success"], "why": r.get("failure_reason")})
                 w["visits"].append(self.visit(f"door {d['door']}: {sk} {'ok' if r['success'] else 'failed: ' + str(r.get('failure_reason'))}"))
         st = state["step"]
-        extra = {"route": nav["route"]} if nav.get("route") and st["skill"] in ("navigate_to", "carry") else {}
+        extra = {}
+        if nav.get("route") and st["skill"] in ("navigate_to", "carry"):
+            # agreed live payload (cross-bot/state/parallelRun/e2eLive/g1Commands): route = coffee_lab-frame [x, y] waypoints,
+            # approach = [x, y, yaw_deg] from the pack map when the target has one, arrival = tolerances the executor must meet
+            extra = {"route": nav["route"]}
+            if nav.get("dest_kind") == "approach" and nav.get("dest_point"):
+                extra["approach"] = [round(float(v), 3) for v in nav["dest_point"][:3]]
+            extra["arrival"] = {"pos_tol_m": self.limits.arrival_tolerance_m, "yaw_tol_deg": self.limits.arrival_yaw_tolerance_deg}
         if not extra and st["skill"] in ("navigate_to", "carry"):
             self.ctx.journal("fallback", id="F10", where=f"g1_navigation {st['skill']} {st.get('params')}",
                              why="no route passed (" + str(nav.get("route_error")) + "); the skill layer decides the path")
@@ -173,11 +180,23 @@ class G1Navigation(ExecutorAgent):
         facts = rec.get("facts") or []
         near = any(f.get("subject") == me and f.get("predicate") == "near" and f.get("obj") == target for f in facts)
         pos = next((f.get("obj") for f in facts if f.get("subject") == me and f.get("predicate") == "at_position"), None)
+        if pos is None:                                    # live executor: the near fact carries the measured pose; else measured.robot_pose_lab
+            pos = next((f.get("position") for f in facts if f.get("subject") == me and f.get("predicate") == "near" and f.get("position")), None)
+            meas = ((rec.get("physics") or {}).get("measured") or {})
+            pose = meas.get("robot_pose_lab")
+            if pose is not None and (pos is None or len(pos) < 3 or len(pose) > len(pos)):
+                pos = pose
         dist = round(M.dist2(pos, nav["dest_point"]), 2) if (pos and nav.get("dest_point")) else None
         use_dist = dist is not None and nav["dest_kind"] == "approach"
-        arrived = bool(rec["success"] and near and (not use_dist or dist <= self.limits.arrival_tolerance_m))
-        nav.update(arrived=arrived, arrival=f"near({me}, {target}) reported={near}; position {pos}" +
-                   (f", {dist} m from the approach pose (tolerance {self.limits.arrival_tolerance_m} m)" if use_dist else ""))
+        dyaw = None
+        ap = nav.get("dest_point")
+        if use_dist and ap is not None and len(ap) >= 3 and pos is not None and len(pos) >= 4:      # pose [x, y, z, yaw] from the executor
+            dyaw = round(abs((float(pos[3]) - float(ap[2]) + 180.0) % 360.0 - 180.0), 1)
+        yaw_ok = dyaw is None or dyaw <= self.limits.arrival_yaw_tolerance_deg
+        arrived = bool(rec["success"] and near and (not use_dist or dist <= self.limits.arrival_tolerance_m) and yaw_ok)
+        nav.update(arrived=arrived, arrival_yaw_err_deg=dyaw, arrival=f"near({me}, {target}) reported={near}; position {pos}" +
+                   (f", {dist} m from the approach pose (tolerance {self.limits.arrival_tolerance_m} m)" if use_dist else "") +
+                   (f", heading error {dyaw} deg (tolerance {self.limits.arrival_yaw_tolerance_deg} deg)" if dyaw is not None else ""))
         if rec["success"] and not arrived:                 # the body says done but the arrival check disagrees: not a success
             rec = {**rec, "success": False, "failure_reason": "arrival check failed: " + nav["arrival"]}
         self.ctx.store.put(("robot", me, "nav"), f"{int(time.time() * 1000)}", nav) if self.ctx.store is not None else None

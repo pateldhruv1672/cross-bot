@@ -23,7 +23,9 @@ from . import memory as M
 
 def refresh_options(ctx, stale: List[str]) -> List[Dict[str, Any]]:
     preds = sorted({s.split("(", 1)[0].strip() for s in stale})
-    own = [s for s in ("survey", "inspect") if s in ctx.caps]
+    from .rules import live_skills
+    live = live_skills()
+    own = [s for s in ("survey", "inspect") if s in ctx.caps and (live is None or s in live)]
     out = []
     for p in preds:
         kinds = [name for name, k in ctx.pack.handovers.items() if any(str(a).split("(", 1)[0].strip() == p for a in (k.success or []))]

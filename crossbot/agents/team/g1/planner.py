@@ -25,7 +25,7 @@ from crossbot.tasks import handover as H
 
 from . import memory as M
 from .memory_audit import refresh_options
-from .rules import OBSERVATION_SKILLS
+from .rules import OBSERVATION_SKILLS, live_skills
 
 TERMINAL = ("completed", "failed", "cancelled", "expired", "rejected")
 
@@ -43,7 +43,9 @@ class G1Planner(PlannerAgent):
         return (f"{self.ctx.robot}: {r.identity.name}; mobile {r.embodiment_class}, walks at up to {L.max_base_speed_mps} m/s; two dexterous "
                 f"hands, bimanual payload {r.manipulation.bimanual_payload_kg} kg; keeps {L.human_stop_distance_m} m from people; a tray needs both "
                 f"hands and must stay level (tilt limit {L.tray_tilt_max_deg} deg). To pick, place or inspect X you must first be near X itself "
-                f"(memory fact near({self.ctx.robot}, X)): navigate_to X, or carry the held object to X. Do not compute distances yourself.")
+                f"(memory fact near({self.ctx.robot}, X)): navigate_to X with empty hands, or carry the held tray to a table (carry ends at the "
+                f"table's approach pose and reports near; then place directly, never walk there again). Do not compute distances yourself."
+                + ("" if live_skills() is None else f" Skills your body runs in this run: {list(live_skills())}."))
 
     def prompt(self, state, check) -> str:
         base = super().prompt(state, check)
@@ -133,7 +135,13 @@ class G1Planner(PlannerAgent):
             got = self._poll(t, min(lease_end, time.time() + 15), req["task"])
             return Command(goto=self.spec.name, update={"route": [self.visit(f"waiting for {req['kind']} {req['task']}: {got}")]})
         opts = refresh_options(self.ctx, res.stale)
-        own = [s for s in OBSERVATION_SKILLS if s in self.ctx.caps] + ["navigate_to"]
+        live = live_skills()
+        own = [s for s in OBSERVATION_SKILLS if s in self.ctx.caps and (live is None or s in live)]
+        if live is None:
+            own = own + ["navigate_to"]                 # symbolic world (history): walking past reveals facts
+        observe_line = ('"observe" (run one of your observation/walking skills yourself; fields skill, params), ' if own else "")
+        body_note = ("" if own else "\nYour body CANNOT observe in this run (the live G1 executor has no camera skills): get the fresh fact "
+                     "from the robot that perceives customers through a handover request, or wait for its facts in shared memory.")
         hist = "\n".join(f"- {h.get('skill')} {json.dumps(h.get('params'))} -> {'OK' if h.get('ok') else 'FAILED ' + str(h.get('why'))[:160]}"
                          for h in (state.get("history") or [])[-8:]) or "nothing yet"
         prompt = f"""You are the PLANNER of the robot '{self.ctx.robot}' ({self.body_text()})
@@ -141,14 +149,14 @@ You CLAIMED task {t['task_id']} ({t['kind']}: {k.description}), params {json.dum
 Before you may ACCEPT it, every precondition must hold in shared memory AND be fresh. Now:
 STALE (too old to trust): {res.stale}
 Freshness bounds (s): {json.dumps(k.freshness_s or {})}. Time left on your claim before you must release it: {lease_end - time.time():.0f} s.
-Ways to get a fresh observation: {json.dumps(opts)}. Your observation/walking skills now: {own} (no manipulation before accepting).
+Ways to get a fresh observation: {json.dumps(opts)}. Your observation/walking skills now: {own} (no manipulation before accepting).{body_note}
 Handover kinds other robots can do: {self.ho.kinds_text(exclude=[t['kind']])}
 SHARED MEMORY (with age and observer):
 {chr(10).join(M.fact_rows(self.ctx.canvas.g, time.time()))}
 WHAT YOU DID SO FAR FOR THIS: {hist}
 Feedback: {state.get('feedback') or 'none'}
-Choose ONE: "observe" (run one of your observation/walking skills yourself; fields skill, params), "request" (offer a handover kind to the other robots; fields kind, params), "wait" (field seconds 5-30), or "release" (give the task back; field why).
-Answer ONLY JSON: {{"reasoning": "<2-3 sentences>", "action": "observe|request|wait|release", "skill": null, "params": {{}}, "kind": null, "seconds": null, "why": null}}"""
+Choose ONE: {observe_line}"request" (offer a handover kind to the other robots; fields kind, params), "wait" (field seconds 5-30), or "release" (give the task back; field why).
+Answer ONLY JSON: {{"reasoning": "<2-3 sentences>", "action": "{'observe|' if own else ''}request|wait|release", "skill": null, "params": {{}}, "kind": null, "seconds": null, "why": null}}"""
         sc["calls"] = int(sc.get("calls") or 0) + 1
         try:
             out, txt, dt = self.ctx.planner.ask_json(prompt, key="action")

@@ -46,7 +46,8 @@ def execute(ctx, state: Dict[str, Any], skill: str, params: Dict[str, Any], agen
            "wall_s": round(time.time() - t0, 3), "sim_time_s": out.get("sim_time_s") or phys.get("sim_time_s"),
            "facts": list(out.get("facts") or []), "telemetry": tel,
            "entities": [{k: e.get(k) for k in ("id", "type", "label")} for e in (out.get("entities") or [])],
-           "dispatched_extra": sorted((extra_args or {}).keys())}
+           "dispatched_extra": sorted((extra_args or {}).keys()), "dispatched_step": step if "step" in locals() else None,
+           "physics": ({k: phys.get(k) for k in ("seq", "executor", "measured", "sim_t0", "sim_t1", "wall_s", "mode", "bridge_wait_s")} if phys else None)}
     for f in (phys.get("fallbacks") or out.get("fallbacks") or []):                 # skill-layer fallbacks: never silent
         f = f if isinstance(f, dict) else {"id": str(f)}
         ctx.journal("fallback", id=f.get("id"), where=f"skill layer {skill}: " + str(f.get("where") or ""), why=str(f.get("why") or ""))
