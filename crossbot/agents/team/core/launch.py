@@ -150,8 +150,13 @@ def summarize(out: Path, robots: List[str], tasks, timeline) -> Dict[str, Any]:
 
 def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, timeout_s="default", done_event=None,
         backend="symbolic", live_dir=None, live_routes=None, planner="qwen", approvals="auto", keep_ns=False, events=None, mode="team",
-        quiet_s=25.0, ns=None, scenario=None, done_offer=None, ready_wait_s=600.0, layout_priors="pack", preintake=True, done_task=None):
+        quiet_s=25.0, ns=None, scenario=None, done_offer=None, ready_wait_s=600.0, layout_priors="pack", preintake=True, done_task=None,
+        trial_profile=None):
     from ....core.envpack import load_envpack
+    if trial_profile:                         # every robot process inherits it (their packs load the same profile)
+        os.environ["CROSSBOT_TRIAL_PROFILE"] = trial_profile
+    else:
+        os.environ.pop("CROSSBOT_TRIAL_PROFILE", None)
     from ....core.resume import load_resumes
     from ....core.world import SymbolicWorld
     from ....memory.events import EventLog
@@ -165,7 +170,7 @@ def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, ti
     if timeout_s is not None and timeout_s <= 0:
         timeout_s = None
     out = Path(out_dir); (out / "logs").mkdir(parents=True, exist_ok=True)
-    pack, cat = load_envpack(pack_name), load_catalog()
+    pack, cat = load_envpack(pack_name, trial_profile or ""), load_catalog()
     world = SymbolicWorld(pack, load_resumes(), cat, load_registry(pack.registry))
     world.arm_policy = "selected" if mode == "team" else "nearest"      # F3: team mode checks the planner's arm, never picks one
     robots = robots or list(world.R)
@@ -316,7 +321,7 @@ def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, ti
             from .readback import readback
             rb = {"all": readback(ns), **{r_: readback(ns, r_) for r_ in sorted(set(robots) | {"go2"})}}
             (out / "readback.json").write_text(json.dumps(rb, indent=1, default=str))
-        report = {"env_pack": pack_name, "namespace": ns, "backend": backend, "mode": mode, "fallbacks": summ["fallbacks"], "joined": joined,
+        report = {"env_pack": pack_name, "trial_profile": pack.profile, "namespace": ns, "backend": backend, "mode": mode, "fallbacks": summ["fallbacks"], "joined": joined,
                   "done": done,
                   "neo4j": {"uri": nenv.get("NEO4J_URI"), "database": nenv.get("NEO4J_DATABASE", "neo4j"), "namespace": ns, "kept": keep_ns},
                   "live": None if backend != "live" else {"routes": dict(live_routes or {}), "live_dir": str(live_dir), "refused_by_bridge": refused,
@@ -364,6 +369,7 @@ def main(argv=None):
     ap.add_argument("--done-task", default=None, help="stop when a task of this kind reaches a terminal state (joined runs: one not terminal at join)")
     ap.add_argument("--no-preintake", action="store_true", help="live runs: skip the launcher's one pre-intake look per executor")
     ap.add_argument("--layout-priors", default="pack", choices=["pack", "none"], help="none for scenes that are not the pack layout (e.g. station scene 788)")
+    ap.add_argument("--trial-profile", default=None, help="named pack profile (envs/<pack>/pack.yaml profiles), e.g. sim-fill-unverified")
     a = ap.parse_args(argv)
     def _json_arg(v):                         # "@path" reads the JSON from a file (Windows PowerShell 5.1 strips quotes)
         return json.loads(open(v[1:], encoding="utf-8-sig").read() if isinstance(v, str) and v.startswith("@") else v)
@@ -371,7 +377,8 @@ def main(argv=None):
               teams=dict(x.split("=", 1) for x in a.teams), timeout_s="default" if a.timeout is None else a.timeout, done_event=a.done_event, backend=a.backend,
               live_dir=a.live_dir, live_routes=dict(x.split("=", 1) for x in a.live_route), planner=a.planner, approvals=a.approvals,
               keep_ns=a.keep_ns, events=_json_arg(a.events), mode=a.mode, ns=a.ns, scenario=_json_arg(a.scenario),
-              done_offer=a.done_offer, ready_wait_s=a.ready_wait, layout_priors=a.layout_priors, preintake=not a.no_preintake, done_task=a.done_task)
+              done_offer=a.done_offer, ready_wait_s=a.ready_wait, layout_priors=a.layout_priors, preintake=not a.no_preintake, done_task=a.done_task,
+              trial_profile=a.trial_profile)
     print(Path(a.out, "summary.json").read_text())
 
 

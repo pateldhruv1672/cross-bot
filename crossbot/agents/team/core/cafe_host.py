@@ -62,7 +62,9 @@ def main(argv=None):
     ap.add_argument("--check-services", action="store_true")
     a = ap.parse_args(argv)
     run = Path(os.path.expanduser(a.run_dir)); run.mkdir(parents=True, exist_ok=True)
-    spec = json.loads(Path(a.run_spec).read_text(encoding="utf-8")) if a.run_spec else {}
+    spec = json.loads(Path(a.run_spec).read_text(encoding="utf-8-sig")) if a.run_spec else {}
+    if spec.get("trial_profile"):                 # controllers that load the env pack see the same profile as the teams
+        os.environ["CROSSBOT_TRIAL_PROFILE"] = spec["trial_profile"]
     pf = preflight(a.usd, a.bind, a.scenario, spec, check_services=a.check_services)
     jdump(run / "preflight.json", pf)
     for it in pf["items"]:

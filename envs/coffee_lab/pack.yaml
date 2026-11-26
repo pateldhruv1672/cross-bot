@@ -121,3 +121,16 @@ tasks:
       - {id: deliver, skill: place, params: {object: tray, target: $table}, after: [carry_tray]}
     success: ["contents($cup, coffee)", "on($cup, tray)", "on(tray, $table)"]
     examples: ["bring guest_1 a coffee", "serve a coffee to the guest at table B"]
+profiles:               # named trial profiles (crossbot/core/envpack.py apply_profile); select with the launcher's --trial-profile
+  sim-fill-unverified:
+    note: "Dhruv 2026-11-26: first visible integrated cafe simulation without camera-confirmed fill. Coordination trial only; not a sensor waiver, not a physical fact, no safety change. Fill stays unknown unless a sensor measures it; nothing writes contents(cup, coffee) without a measurement."
+    remove_rules: [brew]
+    rules:
+      - {name: brew_actuation, if: ["state(coffee_machine, activated)", "on(?m, coffee_machine)"], then: ["brewed_with(coffee_machine, ?m)"],
+         trigger: "state(coffee_machine, activated)",
+         note: "the station records brewed_with(coffee_machine, cup) only from its own measurements: the measured button actuation (travel and force) while the cup was measured standing in the machine. It says nothing about how full the cup is; in this trial the fill is not sensed and stays unknown, and pressing again does not make it known"}
+    handovers:
+      serve_coffee:
+        success: ["brewed_with(coffee_machine, $cup)", "on($cup, tray)"]
+      deliver_tray:
+        preconditions: ["on($cup, tray)", "brewed_with(coffee_machine, $cup)", "not held_by(tray, *)", "sitting_at($person, ?table)"]

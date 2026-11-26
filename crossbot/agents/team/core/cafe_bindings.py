@@ -19,16 +19,26 @@ def g1(host, body: str = "", layout: str = None, tables=None, route_fallback: st
 
 
 def _g1_preflight(body: str = "", **_):
-    """Without Kit: the body class must be named and importable, and the controller module must be on the path."""
+    """Without Kit: the body must be a factory taking the host (it builds the G1 into the shared stage), the controller module
+    must import, and the controller must declare entities() so the host can check it handles the same tray/cup prims."""
+    import importlib, inspect
     if not body:
         return "g1: no G1Body class named; owner g1Executor (G1-B1)"
     try:
-        import importlib
-        importlib.import_module("crossbot.robots.g1.cafe_controller")
-        load_factory(body)
+        mod = importlib.import_module("crossbot.robots.g1.cafe_controller")
+        f = load_factory(body)
     except Exception as e:
         return f"g1: {type(e).__name__}: {e}"
-    return None
+    probs = []
+    try:
+        inspect.signature(f).bind(object())
+    except TypeError:
+        probs.append(f"body {body} is not a host factory (signature {inspect.signature(f)}); it needs the scene its own script builds, "
+                     "not the shared cafe stage (G1-B1, owner g1Executor)")
+    ctl = getattr(mod, "G1CafeController", None)
+    if ctl is None or not callable(getattr(ctl, "entities", None)):
+        probs.append("G1CafeController has no entities() (same tray/cup identity cannot be checked; owner g1Executor)")
+    return "; ".join(probs) or None
 
 
 g1.preflight = _g1_preflight

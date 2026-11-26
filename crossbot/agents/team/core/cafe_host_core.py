@@ -19,6 +19,8 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 REQUIRED_ROBOTS = ("xarm7_bimanual", "g1", "go2")
+REQUIRED_PROFILE = "sim-fill-unverified"                         # fullCafeTrial/launchReadyContract/trialProfile
+APPROVED_PLANNER_BACKENDS = {"openrouter:qwen/qwen3.5-35b-a3b"}  # fullCafeTrial/openRouterApproval (one trial)
 CONTROLLER_METHODS = ("setup", "start", "step", "cameras", "stop")
 
 
@@ -300,8 +302,23 @@ def preflight(usd: str, binds: List[str], scenario: Optional[str], run_spec: Dic
         f"--backend live with routes for all three robots: {run_spec.get('routes')}", "core")
     add("layout_priors", run_spec.get("layout_priors") in ("pack", "none"),
         f"--layout-priors {run_spec.get('layout_priors')} (pack = static fixtures/map only, labelled 'layout'; no people)", "core / Dhruv decision")
-    add("planner_backend", bool(run_spec.get("planner_backend")), f"planner backend {run_spec.get('planner_backend')!r} (Qwen on the Spark is stopped)",
-        "coordinator / Dhruv decision")
+    approved = APPROVED_PLANNER_BACKENDS
+    add("planner_backend", run_spec.get("planner_backend") in approved,
+        f"planner backend {run_spec.get('planner_backend')!r}; approved for this one trial: {sorted(approved)} (no fallback, no automatic retries)",
+        "coordinator (approval recorded in fullCafeTrial/openRouterApproval)")
+    prof = run_spec.get("trial_profile")
+    try:
+        from ....core.envpack import load_envpack
+        pk = load_envpack(run_spec.get("env_pack") or "coffee_lab", prof or "")
+        ok_prof = prof == REQUIRED_PROFILE and pk.profile == prof
+        detail = f"trial profile {prof!r} (required {REQUIRED_PROFILE!r}); serve_coffee success {pk.handovers['serve_coffee'].success}"
+    except Exception as e:
+        ok_prof, detail = False, f"trial profile {prof!r}: {type(e).__name__}: {e}"
+    add("trial_profile", ok_prof, detail, "core")
+    ov = run_spec.get("overlays") or []
+    bad = [o for o in ov if not (isinstance(o, dict) and o.get("path") and o.get("branch") and len(str(o.get("commit") or "")) == 40)]
+    add("pinned_overlays", bool(ov) and not bad and len(str(run_spec.get("core_commit") or "")) == 40,
+        f"core {run_spec.get('core_commit')!r}; {len(ov)} overlay(s) pinned to full SHAs" + (f"; unpinned: {bad}" if bad else ""), "core")
     if check_services:
         env = Path(os.path.expanduser(run_spec.get("neo4j_env") or "~/.crossbot/neo4j.env"))
         add("neo4j_env", env.exists(), str(env), "core")

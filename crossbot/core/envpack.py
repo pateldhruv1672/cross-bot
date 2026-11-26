@@ -203,6 +203,8 @@ class EnvPack(_M):
     tasks: Dict[str, TaskTemplate]
     handovers: Dict[str, HandoverKind] = Field(default_factory=dict)   # decentralized task handover kinds
     duties: List[Duty] = Field(default_factory=list)                  # standing self-initiated robot work
+    profiles: Dict[str, Any] = Field(default_factory=dict)            # named trial profiles (overrides applied by the loader)
+    profile: Optional[str] = None                                     # the active profile, None = the pack as written
     root: Optional[str] = None
 
     # -- paths --
@@ -333,15 +335,42 @@ def _find_pack_file(name_or_path: str) -> Path:
     raise FileNotFoundError(f"no environment pack {name_or_path!r} (looked in envs/<pack>/pack.yaml and configs/envpacks/<pack>.yaml)")
 
 
+def apply_profile(raw: Dict[str, Any], profile: Optional[str]) -> Dict[str, Any]:
+    """A trial profile is DATA in the pack (profiles.<name>): it may replace or remove declared rules by name and override
+    fields of handover kinds (success, preconditions, ...). Nothing else changes (strict live mode, skills, safety). An unknown
+    profile fails closed."""
+    if not profile:
+        return raw
+    prof = (raw.get("profiles") or {}).get(profile)
+    if prof is None:
+        raise ValueError(f"environment pack {raw.get('name')!r} has no profile {profile!r} (profiles: {sorted(raw.get('profiles') or {})})")
+    out = dict(raw)
+    rules = [r for r in (raw.get("rules") or []) if r.get("name") not in set(prof.get("remove_rules") or [])]
+    for r in prof.get("rules") or []:
+        rules = [x for x in rules if x.get("name") != r.get("name")] + [r]
+    out["rules"] = rules
+    hk = {k: dict(v) for k, v in (raw.get("handovers") or {}).items()}
+    for kind, over in (prof.get("handovers") or {}).items():
+        if kind not in hk:
+            raise ValueError(f"profile {profile!r} overrides unknown handover kind {kind!r}")
+        hk[kind].update(over)
+    out["handovers"] = hk
+    out["profile"] = profile
+    return out
+
+
 @lru_cache(maxsize=16)
-def _load(path: str) -> EnvPack:
+def _load(path: str, profile: Optional[str] = None) -> EnvPack:
     raw = yaml.safe_load(open(path))
     raw["root"] = raw.get("root") and str((Path(path).parent / raw["root"]).resolve()) or str(Path(path).parent)
-    return EnvPack.model_validate(raw)
+    return EnvPack.model_validate(apply_profile(raw, profile))
 
 
-def load_envpack(name_or_path: str) -> EnvPack:
-    return _load(str(_find_pack_file(name_or_path)))
+def load_envpack(name_or_path: str, profile: Optional[str] = None) -> EnvPack:
+    """profile: explicit name, else CROSSBOT_TRIAL_PROFILE (set by the team launcher for every robot process), else none."""
+    import os
+    prof = profile if profile is not None else (os.environ.get("CROSSBOT_TRIAL_PROFILE") or None)
+    return _load(str(_find_pack_file(name_or_path)), prof)
 
 
 def list_envpacks() -> List[str]:

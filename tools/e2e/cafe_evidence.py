@@ -90,15 +90,34 @@ def main(argv=None):
     out["identity"] = {"host": ident, "object_ids_in_results": {k: sorted(v) for k, v in ids_by_robot.items()},
                        "ok": not ident.get("clashes") and bool(ident.get("entities"))}
 
-    # ---- verification from measured results
+    # ---- verification from measured results (trial profile aware)
     def results(executor):
         return [jload(p, {}) for p in sorted(glob.glob(str(run / executor / "res" / "*.json")))]
-    xs = [r for r in results("station") if r.get("success")]
-    fill = [r for r in xs if any("fill" in k or "contents" in k for k in (r.get("measured") or {}))]
+    profile = rep.get("trial_profile")
+    station = results("station")
+    presses = [r for r in station if r.get("skill") == "press" and r.get("success")]
+    measured_press = [r for r in presses if any(("travel" in k or "force" in k) and v is not None for k, v in (r.get("measured") or {}).items())]
+    brewed = [f for f in facts if str(f.get("fact", "")).startswith("brewed_with(")]
+    brewed_ok = [f for f in brewed if str(f.get("source") or "") not in ("", "scenario", "launcher", "unknown", "privileged_sim")]
+    cups = sorted({str(f["fact"]).split(",")[1].strip(" )") for f in brewed_ok if "," in str(f.get("fact"))})
+    contents = [f for f in facts if str(f.get("fact", "")).startswith("contents(")]
+    measured_fill = [r.get("measured", {}).get("fill_after_brew") or r.get("measured", {}).get("fill") for r in station
+                     if (r.get("measured") or {}).get("fill_after_brew") or (r.get("measured") or {}).get("fill") not in (None, "")]
+    injected = [f for f in contents if str(f.get("source") or "") in ("", "scenario", "launcher", "unknown", "privileged_sim", "simulator")
+                or "truth" in str(f.get("source") or "").lower()]
+    on_tray = [f for f in facts if any(str(f.get("fact", "")) == f"on({c}, tray)" for c in cups)]
     gp = [r for r in results("g1") if r.get("skill") == "place" and r.get("success")]
     stable = [r for r in gp if (r.get("measured") or {}).get("released") or (r.get("measured") or {}).get("tray_speed_mps") is not None]
-    out["verify"] = {"xarm_fill_measured": [r.get("seq") for r in fill], "g1_stable_place": [r.get("seq") for r in stable],
-                     "ok": bool(fill) and bool(stable)}
+    fill = ({"status": "observed", "values": measured_fill[:3], "facts": [f.get("fact") + " [" + str(f.get("source")) + "]" for f in contents][:3]}
+            if (measured_fill or contents) and not injected else {"status": "unknown", "why": "no sensor measured the fill in this run"})
+    if profile == "sim-fill-unverified":
+        ok_v = bool(measured_press) and bool(brewed_ok) and bool(on_tray) and bool(stable) and not injected
+    else:
+        ok_v = bool(stable) and any(f for f in contents if f not in injected) and bool(on_tray or cups)
+    out["verify"] = {"trial_profile": profile, "measured_press_seqs": [r.get("seq") for r in measured_press],
+                     "brewed_with": [f.get("fact") + " [" + str(f.get("source")) + "]" for f in brewed_ok], "cup_on_tray": [f.get("fact") for f in on_tray],
+                     "g1_stable_place": [r.get("seq") for r in stable], "fill": fill,
+                     "contents_without_measurement": [f.get("fact") + " [" + str(f.get("source")) + "]" for f in injected], "ok": ok_v}
 
     # ---- video
     vids = sorted(glob.glob(str(run / "rec" / "*_1x.mp4")))
@@ -120,9 +139,10 @@ def main(argv=None):
 
     # ---- not scripted
     req = rep.get("request") or {}
-    out["scripted"] = {"launcher_request": req, "scenario_fallback": bool(lf.get("scenario")),
+    recipe_fb = [x for x in fb if str(x.get("id")) in ("F1", "F2", "RECIPE")]
+    out["scripted"] = {"launcher_request": req, "scenario_fallback": bool(lf.get("scenario")), "mode": rep.get("mode"), "recipe_fallbacks": recipe_fb,
                        "host_commands": [e for e in jl(run / "host_journal.jsonl") if e.get("kind") == "host_command"],
-                       "ok": (not req or req.get("kind") in (None, "none")) and not lf.get("scenario")}
+                       "ok": (not req or req.get("kind") in (None, "none")) and not lf.get("scenario") and rep.get("mode") == "team" and not recipe_fb}
     out["ok"] = all(out[k]["ok"] for k in ("memory", "eventlog", "identity", "verify", "video", "scripted"))
     Path(a.out or (run / "evidence.json")).write_text(json.dumps(out, indent=1, default=str), encoding="utf-8")
     print(json.dumps({k: (v.get("ok") if isinstance(v, dict) else v) for k, v in out.items() if k not in ("run", "team")}, indent=1))
