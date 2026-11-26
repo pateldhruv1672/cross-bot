@@ -1,0 +1,183 @@
+"""Launch N robot team processes against one body backend and report (the entry point for team runs).
+
+    python -m crossbot.agents.team.core.launch --out runs/agent_teams/<name> [--request serve_coffee] [--params '{}']
+        [--teams xarm7_bimanual=crossbot.agents.team.xarm:build_team g1=... go2=...] [--backend symbolic|live --live-dir D --live-route g1=g1_exec]
+
+Backends: symbolic (crossbot.runtime.world_service.WorldServer over SymbolicWorld; privileged, labelled) or live
+(crossbot.runtime.physics_bridge.LiveWorldServer: listed robots' skills go to live Isaac executors). The launcher, like the
+protocol harness, only posts the EXTERNAL request (one operator offer) and watches; it never claims, allocates or orders.
+Robots without a --teams entry run the core example team. Report: report.json + summary.json in --out."""
+from __future__ import annotations
+import argparse, json, os, secrets, signal, subprocess, sys, time
+from collections import Counter, defaultdict
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+REPO = Path(__file__).resolve().parents[4]
+HARNESS = "operator"
+EXAMPLE = "crossbot.agents.team.core.example:build_team"
+
+
+def spawn(robot, pack, ns, addr, key, out, team, max_s, planner="qwen", approvals="auto"):
+    env = dict(os.environ, CROSSBOT_WORLD_KEY=key, PYTHONUNBUFFERED="1"); env.pop("PYTHONPATH", None)
+    fh = open(Path(out) / "logs" / f"{robot}.log", "a")
+    cmd = [sys.executable, "-m", "crossbot.agents.team.core.proc", "--robot", robot, "--pack", pack, "--ns", ns, "--world", f"{addr[0]}:{addr[1]}",
+           "--state-dir", str(Path(out) / "local"), "--team", team, "--max-s", str(max_s), "--planner", planner, "--approvals", approvals]
+    return subprocess.Popen(cmd, cwd=REPO, env=env, stdout=fh, stderr=subprocess.STDOUT)
+
+
+def read_jsonl(p: Path) -> List[Dict[str, Any]]:
+    return [json.loads(x) for x in p.read_text().splitlines() if x.strip()] if p.exists() else []
+
+
+def summarize(out: Path, robots: List[str], tasks, timeline) -> Dict[str, Any]:
+    per = {}
+    for r in robots:
+        j = read_jsonl(out / "local" / r / "team_journal.jsonl")
+        online = [x for x in j if x["kind"] == "online"]
+        team = online[-1]["team"] if online else []
+        visits = Counter(x["agent"] for x in j if x["kind"] == "route")
+        runs = [x for x in j if x["kind"] == "team_run"]
+        per[r] = {"agents_declared": [a["name"] for a in team], "n_agents": len(team),
+                  "agents_that_ran": sorted(visits), "visits_per_agent": dict(visits),
+                  "planner_calls": sum(int(x.get("planner_calls") or 0) for x in runs) + sum(1 for x in j if x["kind"] == "claim_decision"),
+                  "claim_decisions": [{k: x.get(k) for k in ("task", "claim", "reason")} for x in j if x["kind"] == "claim_decision"],
+                  "runs": [{k: x.get(k) for k in ("thread", "task_kind", "phase", "outcome", "wall_s", "planner_calls", "vetoes")} for x in runs],
+                  "steps": [h for x in runs for h in (x.get("history") or [])],
+                  "vetoes": sum(int(x.get("vetoes") or 0) for x in runs),
+                  "errors": [x.get("reason") for x in j if x["kind"] == "error"][:10],
+                  "route": [{k: x.get(k) for k in ("t", "agent", "note")} for x in j if x["kind"] == "route"]}
+    hand = [{"task": t["task_id"], "kind": (t.get("payload") or {}).get("kind"), "status": t.get("status"), "by": t.get("claimed_by"),
+             "created_by": t.get("created_by")} for t in tasks]
+    return {"n_agents_total": sum(p["n_agents"] for p in per.values()),
+            "n_agents_ran": sum(len(p["agents_that_ran"]) for p in per.values()),
+            "handovers": hand,
+            "handover_transitions": Counter(e.get("kind") for e in timeline),
+            "failures": {r: [s for s in p["steps"] if not s.get("ok")] for r, p in per.items()},
+            "per_robot": per}
+
+
+def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, timeout_s=1500, done_event="delivered",
+        backend="symbolic", live_dir=None, live_routes=None, planner="qwen", approvals="auto", keep_ns=False, events=None):
+    from ....core.envpack import load_envpack
+    from ....core.resume import load_resumes
+    from ....core.world import SymbolicWorld
+    from ....memory.events import EventLog
+    from ....memory.store_neo4j import Neo4jStore
+    from ....skills.catalog import load_catalog
+    from ....skills.registry import load_registry
+    from ....tasks import handover as H
+    from ....runtime.logclient import HandoverLog
+    out = Path(out_dir); (out / "logs").mkdir(parents=True, exist_ok=True)
+    pack, cat = load_envpack(pack_name), load_catalog()
+    world = SymbolicWorld(pack, load_resumes(), cat, load_registry(pack.registry))
+    robots = robots or list(world.R)
+    key = secrets.token_hex(16)
+    if backend == "live":
+        from ....runtime.physics_bridge import LiveWorldServer
+        LiveWorldServer.live_dir, LiveWorldServer.routes = Path(live_dir), dict(live_routes or {})
+        srv = LiveWorldServer(world, key.encode()).start()
+    else:
+        from ....runtime.world_service import WorldServer
+        srv = WorldServer(world, key.encode()).start()
+    ns = f"test:agent_teams:{int(time.time())}:{secrets.token_hex(4)}"
+    store = Neo4jStore.from_env()
+    log = HandoverLog(EventLog(store, ns))
+    teams = dict(teams or {})
+    procs = {}
+    t0 = time.time(); timeline, cursor = [], 0
+    try:
+        procs = {r: spawn(r, pack_name, ns, srv.address, key, out, teams.get(r, EXAMPLE), timeout_s + 120, planner, approvals) for r in robots}
+        online = set()
+        while time.time() - t0 < 120 and len(online) < len(robots):
+            for e in log.poll_all(after_seq=cursor):
+                cursor = max(cursor, int(e.get("seq") or 0)); timeline.append(e)
+                if e.get("kind") == "robot_online":
+                    online.add(e.get("producer"))
+            time.sleep(0.5)
+        root = None
+        if request_kind:
+            payload = H.make_payload(pack, request_kind, params)
+            t_req = time.time()
+            while time.time() - t_req < 120 and not all(log.log.entity_exists(r) for r in payload["refs"]):
+                time.sleep(1.0)
+            root = H.task_id_for(HARNESS, request_kind, payload["params"], ns)
+            log.offer(root, request_kind, HARNESS, recipient=None, required_capabilities=payload["required_skills"], refs=payload["refs"],
+                      evidence=[], causes=[], payload=payload, event_id=f"{root}:offer")
+        pending = list(events or [])           # [{"at_s": 30, "set_fact": [s, p, o]}]: PRIVILEGED scenario events (a guest arrives)
+        done = None
+        while time.time() - t0 < timeout_s and done is None:
+            for ev in list(pending):
+                if time.time() - t0 >= float(ev.get("at_s", 0)):
+                    srv.handle("set_fact", *ev["set_fact"]); pending.remove(ev); timeline.append({"kind": "scenario_event", **ev, "t": time.time()})
+            for e in log.poll_all(after_seq=cursor):
+                cursor = max(cursor, int(e.get("seq") or 0)); timeline.append(e)
+                if e.get("kind") == done_event:
+                    done = e
+            if all(p.poll() is not None for p in procs.values()):
+                break
+            time.sleep(0.5)
+        time.sleep(2.0)
+        for e in log.poll_all(after_seq=cursor, limit=2000):
+            timeline.append(e)
+        for p in procs.values():
+            if p.poll() is None:
+                p.send_signal(signal.SIGTERM)
+        for p in procs.values():
+            try:
+                p.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                p.kill()
+        tasks = log.tasks()
+        summ = summarize(out, robots, tasks, timeline)
+        k = pack.handovers.get(request_kind) if request_kind else None
+        envp = {**(params or {}), **(((done or {}).get("payload") or {}).get("params") or {})}
+        truth = {}
+        for kk in ([k] if k else []) + [pack.handovers[x] for x in pack.handovers if x != request_kind]:
+            for c in kk.success:
+                a = H.subst(c, {**(H.make_payload(pack, request_kind, params)["params"] if request_kind else {}), **envp})
+                if not H.unbound(a):
+                    truth[a] = srv.handle("truth", a)
+        report = {"env_pack": pack_name, "namespace": ns, "backend": backend, "request": {"task_id": root, "kind": request_kind, "params": params},
+                  "robots": robots, "teams": {r: teams.get(r, EXAMPLE) for r in robots}, "planner": planner, "wall_s": round(time.time() - t0, 1),
+                  "done_event": done, "execution_mode": "privileged_evaluation", "physics_or_hardware_success": backend == "live",
+                  "privileged_ground_truth": truth, "world_calls_by_robot": {r: sum(1 for c in srv.handle("calls") if c[0] == r and c[1] == "execute") for r in robots},
+                  "tasks": tasks, "timeline": timeline, "summary": summ}
+        (out / "report.json").write_text(json.dumps(report, indent=1, default=str))
+        short = {k_: report[k_] for k_ in ("namespace", "wall_s", "privileged_ground_truth", "world_calls_by_robot")}
+        short.update({"delivered": done is not None, "n_agents_total": summ["n_agents_total"], "n_agents_ran": summ["n_agents_ran"],
+                      "handovers": summ["handovers"], "transitions": dict(summ["handover_transitions"]),
+                      "per_robot": {r: {k_: p[k_] for k_ in ("n_agents", "agents_that_ran", "visits_per_agent", "planner_calls", "vetoes", "errors")}
+                                    for r, p in summ["per_robot"].items()}})
+        (out / "summary.json").write_text(json.dumps(short, indent=1, default=str))
+        return report
+    finally:
+        for c in procs.values():
+            if c.poll() is None:
+                c.kill()
+        srv.close()
+        if not keep_ns:
+            store.wipe_namespace(ns)
+        store.close()
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--env-pack", default="coffee_lab"); ap.add_argument("--request", default="serve_coffee")
+    ap.add_argument("--params", default="{}"); ap.add_argument("--out", required=True)
+    ap.add_argument("--teams", nargs="*", default=[], help="robot=module:factory")
+    ap.add_argument("--robots", nargs="*"); ap.add_argument("--timeout", type=float, default=1500)
+    ap.add_argument("--done-event", default="delivered"); ap.add_argument("--backend", default="symbolic", choices=["symbolic", "live"])
+    ap.add_argument("--live-dir"); ap.add_argument("--live-route", nargs="*", default=[], help="robot=executor")
+    ap.add_argument("--planner", default="qwen", choices=["qwen", "none"]); ap.add_argument("--approvals", default="auto", choices=["auto", "file"])
+    ap.add_argument("--events", default="[]"); ap.add_argument("--keep-ns", action="store_true")
+    a = ap.parse_args(argv)
+    rep = run(a.env_pack, None if a.request in ("", "none") else a.request, json.loads(a.params), a.out, robots=a.robots,
+              teams=dict(x.split("=", 1) for x in a.teams), timeout_s=a.timeout, done_event=a.done_event, backend=a.backend,
+              live_dir=a.live_dir, live_routes=dict(x.split("=", 1) for x in a.live_route), planner=a.planner, approvals=a.approvals,
+              keep_ns=a.keep_ns, events=json.loads(a.events))
+    print(Path(a.out, "summary.json").read_text())
+
+
+if __name__ == "__main__":
+    main()

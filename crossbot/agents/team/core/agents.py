@@ -1,0 +1,214 @@
+"""Agent base classes. Every agent is its own compiled LangGraph subgraph (AgentIO schema: inp = the team state it was
+given, out = the team-state update it returns); the parent RobotTeam graph wraps it in a node. Subclass and override
+run() (one-node agent) or graph() (multi-node agent with its own tools).
+
+    PlannerAgent      the robot's ONE reasoning planner (Qwen3.5-35B) and the team supervisor: Command(goto=...)
+    ExecutorAgent     runs one skill through the body (symbolic world or live Isaac executor); fenced by the claim
+    MonitorAgent      fan-out alongside execution: fresh observation into shared memory (override for Cosmos / SAM 3)
+    SafetyNode        HARD rule checks before anything moves; the LLM may explain a veto but can never override one
+    MemoryAuditNode   expected effects vs fresh memory after each step; provenance-tagged audit + conflict flags
+    VerifierAgent     optional post-step check for named skills (e.g. tray carried level and placed at the right table)
+"""
+from __future__ import annotations
+import json, time
+from typing import Any, Callable, Dict, List, Optional, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+
+from .spec import AgentSpec
+
+
+class AgentIO(TypedDict, total=False):
+    inp: Dict[str, Any]      # the team state handed to this agent
+    out: Dict[str, Any]      # the update it returns to the team state
+    work: Dict[str, Any]     # agent-internal scratch between its own nodes
+
+
+class Agent:
+    def __init__(self, spec: AgentSpec, ctx):
+        self.spec, self.ctx = spec, ctx
+
+    @property
+    def name(self) -> str:
+        return self.spec.name
+
+    # ---- override one of these ----
+    def run(self, state: Dict[str, Any]) -> Dict[str, Any]:
+        """One-node agent: read the team state, return a team-state update."""
+        return {}
+
+    def graph(self, g: StateGraph) -> str:
+        """Multi-node agents: add nodes over AgentIO and return the entry node name; the exit node must write io['out'].
+        Default: a single node calling run()."""
+        g.add_node("run", lambda io: {"out": self.run(io["inp"]) or {}})
+        g.add_edge("run", END)
+        return "run"
+
+    # ---- framework ----
+    def build(self):
+        g = StateGraph(AgentIO)
+        entry = self.graph(g)
+        g.add_edge(START, entry)
+        return g.compile(name=self.name)
+
+    def visit(self, note: str = "", **kw) -> Dict[str, Any]:
+        rec = {"agent": self.name, "role": self.spec.role, "t": round(time.time(), 3), "note": note[:300], **kw}
+        self.ctx.journal("route", **rec)
+        return rec
+
+
+class ExecutorAgent(Agent):
+    """Runs state['step'] on the body. Fencing: refuses to dispatch if the claim token is no longer current."""
+    def run(self, state):
+        from .handover import HandoverTools
+        step, task = state["step"], state.get("task") or {}
+        ho = HandoverTools(self.ctx)
+        if task.get("token"):
+            lost = ho.still_mine(task, task["token"])
+            if lost:
+                return {"result": {"success": False, "failure_reason": "not executed: " + lost, "not_executed": True, "skill": step["skill"]},
+                        "route": [self.visit("fenced: " + lost, skill=step["skill"])]}
+        rec = self.ctx.body.execute(self.ctx.catalog, step["skill"], dict(step.get("params") or {}))
+        n = sum(1 for h in state.get("history") or [] if h.get("executed")) + 1
+        if task.get("token"):
+            try:
+                ho.progress(task, task["token"], {"step": n, "skill": step["skill"], "params": step.get("params"), "ok": rec["success"],
+                                                  "agent": self.name}, n)
+            except Exception as e:                    # lease lost mid-step: audit will see the fencing failure next time
+                rec["progress_error"] = f"{type(e).__name__}: {str(e)[:200]}"
+        return {"result": rec, "route": [self.visit(("ok" if rec["success"] else "failed: " + str(rec.get("failure_reason"))), skill=step["skill"])]}
+
+
+class MonitorAgent(Agent):
+    """Fresh observation written to shared memory while the step runs (provenance from the backend)."""
+    def run(self, state):
+        obs = self.ctx.body.observe(full=False)
+        rec = {"agent": self.name, "t": round(time.time(), 3), "n_facts": obs.get("n_facts", 0),
+               "during": (state.get("step") or {}).get("skill")}
+        return {"observations": [rec], "route": [self.visit(f"observed {rec['n_facts']} facts")]}
+
+
+Rule = Callable[[Dict[str, Any], Dict[str, Any], Any], Optional[str]]   # (step, state, ctx) -> veto reason | None
+
+
+class SafetyNode(Agent):
+    """Hard checks before a step can move the robot. `rules` (veto) and `approval_rules` (needs a human/operator OK,
+    handled by the team graph with interrupt()). Base rules (always on): skill on this body, arguments are known memory
+    entities, claim still current, operator stop file, catalog preconditions that are direct memory facts (held_by ...).
+    Subclasses append embodiment rules (per-arm reach, people clearance, tilt/grip limits). An optional explain() may
+    use an LLM to word the veto for the planner; it cannot change the verdict."""
+    SPATIAL = ("reach", "near")
+
+    def __init__(self, spec, ctx, rules: Optional[List[Rule]] = None, approval_rules: Optional[List[Rule]] = None):
+        super().__init__(spec, ctx)
+        self.rules: List[Rule] = [self.rule_skill_and_args, self.rule_claim, self.rule_stop, self.rule_memory_preconditions] + list(rules or [])
+        self.approval_rules: List[Rule] = list(approval_rules or [])
+
+    # ---- base rules ----
+    @staticmethod
+    def rule_skill_and_args(step, state, ctx):
+        from ....runtime import task_planner as TPL
+        return TPL.validate_step(step, ctx.catalog, ctx.caps, ctx.memory_ids())
+
+    @staticmethod
+    def rule_claim(step, state, ctx):
+        from .handover import HandoverTools
+        task = state.get("task") or {}
+        return HandoverTools(ctx).still_mine(task, task["token"]) if task.get("token") else None
+
+    @staticmethod
+    def rule_stop(step, state, ctx):
+        p = ctx.state_dir / ctx.robot / "STOP"
+        return f"operator stop file present ({p})" if p.exists() else None
+
+    @classmethod
+    def rule_memory_preconditions(cls, step, state, ctx):
+        """Catalog preconditions that are plain memory facts (not derived geometry): e.g. place needs held_by(object, self)."""
+        spec = ctx.catalog.get(step["skill"])
+        g = ctx.mem()
+        for c in spec.pre:
+            if c.derived or c.pred in cls.SPATIAL:
+                continue
+            pred, a, b = c.bind(dict(step.get("params") or {}), ctx.robot)
+            for subj in (a if isinstance(a, list) else [a]):
+                f = g.current(subj, pred) if hasattr(g, "current") else None
+                holds = f is not None and (b in (None, "*") or f.obj == b)
+                if c.negated and holds:
+                    return f"precondition {c} fails: memory says {pred}({subj}, {f.obj})"
+                if not c.negated and not holds:
+                    return f"precondition {c} fails: memory has {pred}({subj}, {getattr(f, 'obj', None)})"
+        return None
+
+    def explain(self, step, vetoes: List[str]) -> str:
+        return "; ".join(vetoes)
+
+    def run(self, state):
+        step = state["step"]
+        vetoes = []
+        for r in self.rules:
+            try:
+                why = r(step, state, self.ctx)
+            except Exception as e:                          # a crashing rule is a veto (fail closed)
+                why = f"safety rule {getattr(r, '__name__', r)} crashed: {type(e).__name__}: {e}"
+            if why:
+                vetoes.append(why)
+        approval = None
+        if not vetoes:
+            for r in self.approval_rules:
+                why = r(step, state, self.ctx)
+                if why:
+                    approval = why; break
+        verdict = {"ok": not vetoes, "vetoes": vetoes, "approval": approval, "skill": step.get("skill")}
+        out = {"verdict": verdict, "route": [self.visit("veto: " + "; ".join(vetoes) if vetoes else ("needs approval: " + approval if approval else "ok"),
+                                                       skill=step.get("skill"))]}
+        if vetoes:
+            msg = self.explain(step, vetoes)
+            out["vetoes"] = [{"agent": self.name, "step": step, "reasons": vetoes, "t": time.time()}]
+            out["history"] = [{"skill": step.get("skill"), "params": step.get("params"), "arm": step.get("arm"), "ok": False,
+                               "why": "VETOED by safety before execution: " + msg, "executed": False}]
+            out["feedback"] = "Safety vetoed your last step: " + msg
+        return out
+
+
+class MemoryAuditNode(Agent):
+    """After a step: do the skill's catalog effects now hold in FRESH shared memory? Writes an audit record with provenance
+    to ('robot', <id>, 'audit') and flags conflicts (body said success but memory disagrees, or the reverse) to
+    ('world', 'conflicts') for every robot to see. Returns the history entry the planner reasons over."""
+    def run(self, state):
+        from ....tasks import handover as H
+        step, res = state["step"], state.get("result") or {}
+        self.ctx.refresh()
+        ok, ev, missing = H.effects_hold(self.ctx.mem(), self.ctx.catalog, step["skill"], dict(step.get("params") or {}), self.ctx.robot,
+                                         block_g=self.ctx.canvas.g)
+        physics = bool(res.get("success"))
+        conflict = None
+        if physics and not ok:
+            conflict = f"body reported success but memory lacks: {'; '.join(missing)}"
+        elif ok and not physics and not res.get("not_executed"):
+            conflict = f"body reported failure ({res.get('failure_reason')}) but the effects already hold in memory"
+        key = f"{(state.get('task') or {}).get('task_id', 'duty')}:{len(state.get('history') or [])}:{int(time.time() * 1000)}"
+        rec = {"agent": self.name, "skill": step["skill"], "params": step.get("params"), "physics_ok": physics, "effects_ok": bool(ok),
+               "missing": missing, "evidence": list(ev or []), "backend": res.get("backend"), "conflict": conflict, "t": time.time()}
+        if self.ctx.store is not None:
+            self.ctx.store.put(("robot", self.ctx.robot, "audit"), key, rec)
+            if conflict:
+                self.ctx.store.put(("world", "conflicts"), key, {**rec, "robot": self.ctx.robot})
+        why = "; ".join([x for x in [res.get("failure_reason")] if x] + list(missing))
+        entry = {"skill": step["skill"], "params": step.get("params"), "arm": step.get("arm"), "ok": physics and bool(ok),
+                 "why": why[:300] or None, "executed": not res.get("not_executed"), "agent": step.get("agent"), "evidence": list(ev or [])[:5],
+                 "backend": res.get("backend")}
+        fr = 0 if entry["ok"] else int(state.get("fails_in_row") or 0) + 1
+        return {"history": [entry], "audits": [rec], "fails_in_row": fr,
+                "feedback": ("Memory audit: " + conflict) if conflict else "",
+                "route": [self.visit(("conflict: " + conflict) if conflict else ("verified" if entry["ok"] else "step failed: " + why), skill=step["skill"])]}
+
+
+class VerifierAgent(Agent):
+    """Post-step check for the skills in spec.after. Override check(); a failed check becomes planner feedback."""
+    def check(self, state) -> Optional[str]:
+        return None
+
+    def run(self, state):
+        why = self.check(state)
+        return {"feedback": ("Verifier " + self.name + ": " + why) if why else state.get("feedback", ""),
+                "route": [self.visit("failed: " + why if why else "ok", skill=(state.get("step") or {}).get("skill"))]}

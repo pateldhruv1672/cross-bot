@@ -1,0 +1,358 @@
+"""RobotTeam: one robot = one LangGraph StateGraph(TeamState) whose agents are compiled subgraphs.
+
+    START -> planner --Command(goto)--> safety --(veto)--> planner
+                                          \--(ok; approval via interrupt())--> Send(worker that handles the skill)
+                                                                              + Send(every fanout monitor)   [parallel]
+             worker, monitors -> audit -> [verifier for that skill] -> planner -> ... -> END
+
+The planner (PlannerAgent) is the supervisor and the only node that routes with Command. Between robots there is no
+planner: a team only offers / claims / accepts / completes handover tasks (HandoverTools) and shares facts (Store)."""
+from __future__ import annotations
+import json, re, time
+from typing import Any, Dict, List, Optional
+
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, Send, interrupt
+
+from .agents import Agent, ExecutorAgent, MemoryAuditNode, MonitorAgent, SafetyNode, VerifierAgent
+from .handover import HandoverTools
+from .spec import AgentSpec
+from .state import TeamState
+
+NAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+OFFER = "offer_handover"
+
+
+class PlannerAgent(Agent):
+    """The robot's reasoning planner and team supervisor. Task mode: decide whether to claim an offered task, re-verify
+    its preconditions (accept), then closed-loop goal planning: ONE step per call from the goal, skills, world rules,
+    body, shared memory and the results so far; route the step to the agent that handles it; finish when the success
+    atoms hold in memory. Duty mode (no task): duty(); default none. Override prompt()/decide_claim()/duty() per robot."""
+    max_exec, max_calls, max_fails = 16, 22, 3
+
+    def __init__(self, spec, ctx, decide_claims: bool = True):
+        super().__init__(spec, ctx)
+        self.ho = HandoverTools(ctx)
+        self.decide_claims = decide_claims
+        self.team: "RobotTeam" = None          # set by RobotTeam
+
+    # ---------------- helpers ----------------
+    def kind(self, state):
+        return self.ctx.pack.handovers[state["task"]["kind"]]
+
+    def success(self, state):
+        from ....tasks import handover as H
+        self.ctx.refresh()
+        k = self.kind(state)
+        return H.check_atoms(self.ctx.mem(), k.success, state["task"]["env"], time.time(), k.freshness_s, block_g=self.ctx.canvas.g)
+
+    def team_text(self) -> str:
+        rows = [f"- {a.spec.name} ({a.spec.role}{', ' + a.spec.model if a.spec.model else ''}): {a.spec.description}" for a in self.team.agents]
+        return "\n".join(rows)
+
+    def prompt(self, state, check) -> str:
+        from ....runtime import task_planner as TPL
+        t, k = state["task"], self.kind(state)
+        g = self.ctx.mem()
+        known = self.ctx.memory_ids()
+        ents = sorted(e for e in known if not str(e).startswith(("chair_", "seat")))[:60]
+        emb = TPL.reach_table(self.ctx.robot, self.ctx.resume, self.ctx.pack, self.ctx.canvas.g, ents)
+        hist = [h for h in state.get("history") or []]
+        fb = state.get("feedback") or ""
+        if not check.ok and hist:
+            fb += " Memory check: the goal is NOT yet verified (missing: " + "; ".join(check.missing + check.stale) + ")."
+        base = TPL.build_prompt(self.ctx.robot, t["kind"], k, t["env"], TPL.skills_text(self.ctx.catalog, self.ctx.caps),
+                                TPL.rules_text(self.ctx.pack), emb, TPL.facts_text(g), hist, fb.strip())
+        extra = (f"\n\nYOUR TEAM (agents inside this robot; you are its planner):\n{self.team_text()}\n"
+                 f"Each step you choose goes to the team's safety agent first (it can veto it), then to the agent that runs that skill.\n\n"
+                 f"OTHER ROBOTS work only through handover tasks. Kinds you may offer (use the step "
+                 f'{{"skill": "{OFFER}", "params": {{"kind": "<kind>", "<param>": "<entity id>"}}}}):\n'
+                 f"{self.ho.kinds_text(exclude=[t['kind']])}\n"
+                 f"Offer a handover only when work outside your own goal must follow for someone (other robots will claim it); "
+                 f"do it after your own goal holds, then return an empty plan.")
+        return base + extra
+
+    def decide_claim(self, state) -> (bool, str):
+        if not self.decide_claims or self.ctx.planner is None:
+            return True, "eligible (claim decision by capability only)"
+        t = state["task"]; k = self.ctx.pack.handovers[t["kind"]]
+        others = [x for x in self.ctx.log.tasks(statuses=["claimed", "accepted", "in_progress"]) if x.get("claimed_by") == self.ctx.robot]
+        p = (f"You are the planner of robot '{self.ctx.robot}' ({getattr(self.ctx.resume, 'embodiment_class', '')}). Another party offered a task.\n"
+             f"TASK {t['kind']}: {k.description}\nParameters: {json.dumps(t['env'])}\nDone when: {'; '.join(k.success)}\n"
+             f"Needs skills: {list(k.required_skills)}. Your skills: {self.ctx.caps}. Hint, robot types usually suited: {list(k.prefer or [])}.\n"
+             f"Your current tasks: {[x['task_id'] for x in others] or 'none'}.\n"
+             f'Should YOU claim it now? Answer ONLY JSON: {{"claim": true|false, "why": "<one sentence>"}}')
+        out, txt, dt = self.ctx.planner.ask_json(p, key="claim")
+        self.ctx.journal("claim_decision", task=t["task_id"], claim=None if out is None else out.get("claim"), reason=(out or {}).get("why"),
+                         latency_s=round(dt, 1), raw=None if out else txt[-300:])
+        if out is None:
+            return True, "claim decision unparsable; defaulting to eligible"
+        return bool(out.get("claim")), str(out.get("why"))[:300]
+
+    def route_for(self, skill: str) -> Optional[str]:
+        return self.team.handler_for(skill)
+
+    # ---------------- duty (no task) ----------------
+    duty_every_s: Optional[float] = None       # the process runs a duty thread this often (None: never)
+
+    def duty_step(self, state) -> Optional[Dict[str, Any]]:
+        """Override: the ONE standing step to take now ({skill, params, why}) or None to stay idle."""
+        return None
+
+    def duty(self, state):
+        hist = state.get("history") or []
+        if hist:
+            return Command(goto=END, update={"phase": "idle", "outcome": {"status": "duty_done", "ok": bool(hist[-1].get("ok")), "step": hist[-1]},
+                                             "route": [self.visit("duty step done")]})
+        step = self.duty_step(state)
+        agent = self.route_for((step or {}).get("skill"))
+        if not step or agent is None:
+            return Command(goto=END, update={"phase": "idle", "outcome": {"status": "idle"}, "route": [self.visit("idle")]})
+        step = {**step, "agent": agent}
+        return Command(goto=self.team.safety.name, update={"step": step, "route": [self.visit(f"duty step {step['skill']} -> {agent}")]})
+
+    # ---------------- the supervisor node ----------------
+    def node(self, state: TeamState):
+        if state.get("mode") == "duty":
+            return self.duty(state)
+        phase = state.get("phase") or "intake"
+        if phase == "intake":
+            return self.intake(state)
+        if phase in ("accepted", "running"):
+            return self.plan_step(state)
+        return Command(goto=END, update={"route": [self.visit(f"end ({phase})")]})
+
+    def intake(self, state):
+        t = state["task"]
+        ok, why = self.decide_claim(state)
+        if not ok:
+            return Command(goto=END, update={"phase": "declined", "outcome": {"status": "declined", "reason": why},
+                                             "route": [self.visit("declined: " + why)]})
+        token = self.ho.claim(t)
+        if not token:
+            return Command(goto=END, update={"phase": "lost", "outcome": {"status": "claim_refused", "reason": "another robot holds it or it closed"},
+                                             "route": [self.visit("claim refused")]})
+        t = {**t, "token": token}
+        res = self.ho.check_preconditions(t)
+        if not res.ok:
+            why = "preconditions not verified in fresh memory: " + "; ".join(res.missing + res.stale)
+            offers = []
+            k = self.ctx.pack.handovers[t["kind"]]
+            for os_ in getattr(k, "on_stale", None) or []:          # pack-declared evidence requests (data, not code)
+                from ....tasks import handover as H
+                params = H.subst(dict(os_.params), {**t["env"], **(res.env or {})})
+                try:
+                    offers.append(self.ho.offer(os_.kind, params, cause=t["task_id"], vouched=(t["payload"].get("refs") or [])))
+                except Exception as e:
+                    self.ctx.journal("offer_error", task=t["task_id"], reason=f"{type(e).__name__}: {e}"[:300])
+            rel = self.ho.release(t, token, why)
+            return Command(goto=END, update={"task": t, "phase": "released", "outcome": {"status": "released", "reason": why},
+                                             "handovers": [rel] + offers, "route": [self.visit("released: " + why)]})
+        env = {**t["env"], **{k_: v for k_, v in (res.env or {}).items() if not str(k_).startswith("_")}}
+        acc = self.ho.accept(t, token, env)
+        t = {**t, "env": env, "status": "accepted"}
+        return Command(goto=self.spec.name, update={"task": t, "phase": "running", "handovers": [{"op": "claim", "task": t["task_id"]}, acc],
+                                                    "route": [self.visit("claimed + accepted: " + why)]})
+
+    def fail(self, state, why):
+        t = state["task"]
+        rec = self.ho.fail(t, t["token"], why)
+        return Command(goto=END, update={"phase": "failed", "outcome": {"status": "failed", "reason": why}, "handovers": [rec],
+                                         "route": [self.visit("failed: " + why)]})
+
+    def finish(self, state, check):
+        from ....tasks import handover as H
+        t, k = state["task"], self.kind(state)
+        ev = sorted({fid for c in check.checked for fid in c.get("fact_ids", [])[:1]})
+        recs = [self.ho.complete(t, t["token"], {"env": t["env"], "steps": len([h for h in state.get("history") or [] if h.get("executed")])}, ev)]
+        offered = {h.get("kind") for h in state.get("handovers") or [] if h.get("op") == "offer"}
+        for e in getattr(k, "emits", None) or []:                 # pack-declared follow-ons the planner did not offer itself
+            if e.offer and e.kind in offered:
+                continue
+            r = H.check_atoms(self.ctx.mem(), e.when, t["env"], time.time(), block_g=self.ctx.canvas.g)
+            if not r.ok:
+                continue
+            params = H.subst(e.params, r.env)
+            evs = sorted({fid for c in r.checked for fid in c["fact_ids"][:1]})
+            try:
+                if e.offer:
+                    rec = self.ho.offer(e.kind, params, cause=t["task_id"], evidence=evs, vouched=(t["payload"].get("refs") or []))
+                    rec["via"] = "pack_emits_fallback"
+                else:
+                    rec = self.ho.publish(e.kind, {"params": params}, refs=[v for v in params.values() if isinstance(v, str)], evidence=evs,
+                                          causes=[t["task_id"]], task_id=t["task_id"])
+                recs.append(rec)
+            except Exception as ex:
+                self.ctx.journal("emit_error", task=t["task_id"], kind=e.kind, reason=f"{type(ex).__name__}: {ex}"[:300])
+        return Command(goto=END, update={"phase": "completed", "outcome": {"status": "completed", "evidence": ev}, "handovers": recs,
+                                         "route": [self.visit("goal verified; completed")]})
+
+    def plan_step(self, state):
+        hist = state.get("history") or []
+        calls = int(state.get("planner_calls") or 0)
+        if sum(1 for h in hist if h.get("executed")) >= self.max_exec or calls >= self.max_calls:
+            return self.fail(state, f"limit reached ({len(hist)} steps, {calls} planner calls) without the goal")
+        if int(state.get("fails_in_row") or 0) >= self.max_fails:
+            last = hist[-1] if hist else {}
+            return self.fail(state, f"{self.max_fails} failed steps in a row; last {last.get('skill')}{last.get('params')}: {last.get('why')}")
+        check = self.success(state)
+        prompt = self.prompt(state, check)
+        try:
+            out, txt, dt = self.ctx.planner.ask_json(prompt, key="plan")
+        except Exception as e:
+            return self.fail(state, f"planner unreachable: {type(e).__name__}: {str(e)[:200]}")
+        calls += 1
+        pdir = self.ctx.state_dir / self.ctx.robot / "planner_calls"
+        pdir.mkdir(parents=True, exist_ok=True)
+        (pdir / f"{state['task']['task_id']}_{calls:02d}.txt").write_text(prompt + "\n\n===== REPLY =====\n" + txt, encoding="utf-8")
+        if out is None:
+            return Command(goto=self.spec.name, update={"planner_calls": calls, "feedback": "Your last answer had no parsable JSON with a 'plan' key. Answer with ONLY the JSON.",
+                                                        "route": [self.visit("unparsable reply", latency_s=round(dt, 1))]})
+        plan = [p for p in out.get("plan") or [] if isinstance(p, dict)]
+        self.ctx.journal("plan", task=state["task"]["task_id"], call=calls, model=self.ctx.planner.model, latency_s=round(dt, 1),
+                         reasoning=str(out.get("reasoning"))[:800], plan=plan, goal_holds=out.get("goal_holds"), verified=check.ok)
+        upd = {"planner_calls": calls, "plan": plan, "reasoning": str(out.get("reasoning"))[:800], "feedback": ""}
+        if not plan:
+            if check.ok:
+                return self.finish({**state, **upd}, check)
+            return Command(goto=self.spec.name, update={**upd, "feedback": "You returned an empty plan but the goal is not verified in memory.",
+                                                        "route": [self.visit("empty plan but goal not verified", latency_s=round(dt, 1))]})
+        step = dict(plan[0])
+        if step.get("skill") == OFFER:
+            return self.offer_step(state, step, upd, dt)
+        agent = self.route_for(step.get("skill"))
+        if agent is None:
+            h = {"skill": step.get("skill"), "params": step.get("params"), "ok": False, "executed": False,
+                 "why": f"REJECTED: no agent in this team runs skill {step.get('skill')!r}; your skills are {self.ctx.caps}"}
+            return Command(goto=self.spec.name, update={**upd, "history": [h], "route": [self.visit(h["why"])]})
+        step["agent"] = agent
+        return Command(goto=self.team.safety.name, update={**upd, "step": step,
+                       "route": [self.visit(f"step {step.get('skill')}{json.dumps(step.get('params'))} -> {agent}", latency_s=round(dt, 1))]})
+
+    def offer_step(self, state, step, upd, dt):
+        params = dict(step.get("params") or {})
+        kind = params.pop("kind", None)
+        t = state["task"]
+        if kind not in self.ctx.pack.handovers:
+            h = {"skill": OFFER, "params": step.get("params"), "ok": False, "executed": False, "why": f"REJECTED: unknown handover kind {kind!r}"}
+            return Command(goto=self.spec.name, update={**upd, "history": [h], "route": [self.visit(h["why"])]})
+        try:
+            rec = self.ho.offer(kind, params, cause=t["task_id"], vouched=(t["payload"].get("refs") or []))
+            rec["via"] = "planner"
+            h = {"skill": OFFER, "params": {"kind": kind, **params}, "ok": True, "executed": False, "why": None}
+            return Command(goto=self.spec.name, update={**upd, "history": [h], "handovers": [rec],
+                                                        "route": [self.visit(f"offered {kind} {json.dumps(params)}", latency_s=round(dt, 1))]})
+        except Exception as e:
+            h = {"skill": OFFER, "params": {"kind": kind, **params}, "ok": False, "executed": False, "why": f"offer refused: {type(e).__name__}: {str(e)[:200]}"}
+            return Command(goto=self.spec.name, update={**upd, "history": [h], "route": [self.visit(h["why"])]})
+
+
+class RobotTeam:
+    """Builder. agents: every non-planner agent (exactly one SafetyNode and one MemoryAuditNode; at least one executor or
+    worker; any number of monitors (fanout) and verifiers). Agent names must match [A-Za-z0-9_-]+ and be unique."""
+
+    def __init__(self, ctx, planner: PlannerAgent, agents: List[Agent], approval_policy=None):
+        self.ctx, self.planner, self.agents = ctx, planner, list(agents)
+        planner.team = self
+        names = [planner.name] + [a.name for a in self.agents]
+        bad = [n for n in names if not NAME_RE.match(n)]
+        if bad or len(set(names)) != len(names):
+            raise ValueError(f"agent names must be unique [A-Za-z0-9_-]+: {names}")
+        self.safety = self._one(SafetyNode, "safety")
+        self.audit = self._one(MemoryAuditNode, "audit")
+        self.workers = [a for a in self.agents if a.spec.role in ("executor", "worker")]
+        if not self.workers:
+            raise ValueError("a team needs at least one executor/worker agent")
+        self.monitors = [a for a in self.agents if a.spec.fanout]
+        self.verifiers = [a for a in self.agents if a.spec.role == "verifier"]
+
+    def _one(self, cls, role):
+        xs = [a for a in self.agents if isinstance(a, cls)]
+        if len(xs) != 1:
+            raise ValueError(f"a team needs exactly one {role} agent ({cls.__name__}); got {[a.name for a in xs]}")
+        return xs[0]
+
+    @property
+    def all_agents(self) -> List[Agent]:
+        return [self.planner] + self.agents
+
+    def describe(self) -> List[Dict[str, Any]]:
+        return [{"name": a.spec.name, "role": a.spec.role, "model": a.spec.model, "tools": a.spec.tools, "handles": a.spec.handles,
+                 "fanout": a.spec.fanout, "after": a.spec.after, "description": a.spec.description} for a in self.all_agents]
+
+    def handler_for(self, skill: Optional[str]) -> Optional[str]:
+        if skill not in self.ctx.caps:
+            return None
+        for a in self.workers:                       # a specific handler wins over a catch-all executor
+            if skill in a.spec.handles:
+                return a.name
+        for a in self.workers:
+            if "*" in a.spec.handles or not a.spec.handles:
+                return a.name
+        return None
+
+    # ---------------- graph ----------------
+    def _wrap(self, agent: Agent):
+        sub = agent.build()
+
+        def node(state: TeamState, _sub=sub):
+            out = _sub.invoke({"inp": dict(state)})
+            return out.get("out") or {}
+        return node
+
+    def _safety_node(self):
+        sub = self.safety.build()
+
+        def node(state: TeamState):
+            upd = sub.invoke({"inp": dict(state)}).get("out") or {}
+            v = upd.get("verdict") or {}
+            if v.get("ok") and v.get("approval"):
+                decision = interrupt({"robot": self.ctx.robot, "task": (state.get("task") or {}).get("task_id"), "step": state.get("step"),
+                                      "reason": v["approval"]})
+                approved = bool((decision or {}).get("approved"))
+                self.ctx.journal("approval", step=state.get("step"), reason=v["approval"], decision=decision)
+                v = {**v, "approved": approved, "approved_by": (decision or {}).get("by")}
+                upd["verdict"] = v
+                if not approved:
+                    v["ok"] = False
+                    upd["history"] = [{"skill": state["step"].get("skill"), "params": state["step"].get("params"), "ok": False, "executed": False,
+                                       "why": "NOT APPROVED: " + str((decision or {}).get("why") or v["approval"])}]
+                    upd["feedback"] = "The operator did not approve your last step: " + str((decision or {}).get("why") or v["approval"])
+            return upd
+        return node
+
+    def _after_safety(self, state: TeamState):
+        v = state.get("verdict") or {}
+        if not v.get("ok"):
+            return self.planner.name
+        target = (state.get("step") or {}).get("agent")
+        sends = [Send(target, dict(state))]
+        sends += [Send(m.name, dict(state)) for m in self.monitors if m.name != target]
+        return sends
+
+    def _after_audit(self, state: TeamState):
+        skill = (state.get("step") or {}).get("skill")
+        for v in self.verifiers:
+            if skill in v.spec.after:
+                return v.name
+        return self.planner.name
+
+    def build(self) -> StateGraph:
+        g = StateGraph(TeamState)
+        g.add_node(self.planner.name, self.planner.node, destinations=tuple([self.safety.name, self.planner.name, END]))
+        g.add_node(self.safety.name, self._safety_node())
+        for a in self.agents:
+            if a is self.safety:
+                continue
+            g.add_node(a.name, self._wrap(a))
+        g.add_edge(START, self.planner.name)
+        g.add_conditional_edges(self.safety.name, self._after_safety, [self.planner.name] + [w.name for w in self.workers] + [m.name for m in self.monitors])
+        for a in self.workers + [m for m in self.monitors if m not in self.workers]:
+            g.add_edge(a.name, self.audit.name)
+        g.add_conditional_edges(self.audit.name, self._after_audit, [self.planner.name] + [v.name for v in self.verifiers])
+        for v in self.verifiers:
+            g.add_edge(v.name, self.planner.name)
+        return g
+
+    def compile(self, checkpointer=None, store=None):
+        return self.build().compile(checkpointer=checkpointer, store=store, name=f"team_{self.ctx.robot}")
