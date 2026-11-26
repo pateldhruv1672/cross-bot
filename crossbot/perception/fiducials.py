@@ -69,7 +69,10 @@ def tag_in_parent(tag: Dict, geo: Dict, sc: Dict) -> np.ndarray:
     if tag["parent"] == "handover":
         return _T((tag["xy"][0], tag["xy"][1], LIFT_M))
     if tag["parent"] == "tray":
-        L, W, H = sc["fixtures"]["tray"]["size"]; e = texture_side(tag["size"]) / 2 + 0.012 + 0.006
+        t = sc["fixtures"]["tray"]
+        if t.get("tag_xy") is not None:          # declared sticker position in the tray frame (cafe flat tray, layout.yaml fiducial.xy)
+            return _T((float(t["tag_xy"][0]), float(t["tag_xy"][1]), float(t.get("floor", 0.008)) + LIFT_M))
+        L, W, H = t["size"]; e = texture_side(tag["size"]) / 2 + 0.012 + 0.006
         return _T((L / 2 - e, W / 2 - e, 0.008 + LIFT_M))
     raise ValueError(tag["parent"])
 

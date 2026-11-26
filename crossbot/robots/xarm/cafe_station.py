@@ -39,8 +39,10 @@ PROFILES = ("strict", "sim-fill-unverified")
 # are validated for in Isaac: proof runs 788b/788c and the 400-skill data all used the D00864 to-go cup and the flat
 # fixture tray (randomize tray 0.40 x 0.28, 8 mm floor, ArUco corner tag)
 VALIDATED_CUP = {"asset_id": "D00864", "why": "grasp candidates, held-cup sphere model, spout targets, Cosmos/SAM 3 cup query and fill model are built for the D00864 to-go cup"}
-VALIDATED_TRAY = {"kind": "flat_fixture_tray", "size": [0.40, 0.28], "floor_m": 0.008,
-                  "why": "place-on-tray height (8 mm floor), tray collision boxes and the ArUco corner tag pose assume the flat fixture tray"}
+VALIDATED_TRAY = {"kind": "flat tray (procedural box floor + 4 walls)", "floor_m": 0.008, "tag_id": 3,
+                  "why": "place-on-tray height assumes an 8 mm floor; walls and rim height come from the layout; the tray pose is read from ArUco id 3"}
+# fingers of a side grasp: lowest pad edge below the grasp point (xArm gripper pad half-height, conservative)
+PAD_BELOW_GRASP_M = 0.020
 PACK_IDS = {"mug_1": "customer_cup", "tray": "serving_tray", "coffee_machine": "espresso_machine", "handover_spot": "handover_coaster",
             "xarm_station": "station_table"}
 STATION_TO_PACK = {v: k for k, v in PACK_IDS.items()}
@@ -81,17 +83,39 @@ def object_model_gaps(lay):
     else:
         a = assets.get(tray["asset"], {})
         flat = a.get("source") == "procedural" and "flat" in str(a.get("builder", "") + a.get("desc", "")).lower()
+        fid_ = a.get("fiducial") or {}
         if not flat:
-            gaps.append({"id": "tray_model", "detail": f"cafe tray is asset '{tray['asset']}' ({a.get('desc', '')}, dims {a.get('dims')}); {VALIDATED_TRAY['why']}. "
-                         "The G1 side has a flat-tray option with the D00951 footprint (g1/cafe-controller tray.py FLAT_TRAY, 35 mm rim); one tray "
-                         "model must be chosen for both robots",
-                         "owner": "Dhruv decision with g1Executor; then coffee_env layout or xarmPrimitives"})
+            gaps.append({"id": "tray_model", "detail": f"cafe tray is asset '{tray['asset']}' ({a.get('desc', '')}, dims {a.get('dims')}); {VALIDATED_TRAY['why']}",
+                         "owner": "Dhruv decision with g1Executor; then coffee_env layout"})
+        elif abs(float(a.get("floor", -1)) - VALIDATED_TRAY["floor_m"]) > 1e-6 or not a.get("wall") or len(a.get("dims") or []) != 3:
+            gaps.append({"id": "tray_geometry", "detail": f"flat tray must declare dims [L, W, rim height], wall and an 8 mm floor (has dims {a.get('dims')}, floor {a.get('floor')}, wall {a.get('wall')})",
+                         "owner": "coffee_env layout"})
+        elif int(fid_.get("id", -1)) != VALIDATED_TRAY["tag_id"] or not fid_.get("xy"):
+            gaps.append({"id": "tray_tag", "detail": f"flat tray must carry ArUco id {VALIDATED_TRAY['tag_id']} with its xy in the tray frame (has {fid_})",
+                         "owner": "coffee_env layout"})
+        else:
+            cl_ = tray_clearance(a)
+            if not cl_["ok"]:
+                gaps.append({"id": "tray_clearance", "detail": f"cup placement clearance on the tray too small: {cl_}", "owner": "xarmPrimitives"})
     if mach is None or (assets.get(mach["asset"], {}).get("builder") != "coffee_station.build_magnifica"):
         gaps.append({"id": "machine_model", "detail": "coffee_machine must be the procedural articulated Magnifica (pressable buttons)", "owner": "coffee_env layout"})
     elif [round(float(v), 4) for v in mach["pos"]] != [-0.72, -0.036] or abs(float(mach.get("facing", 0.0))) > 1e-9:
         gaps.append({"id": "machine_pose", "detail": f"machine at {mach['pos']} facing {mach.get('facing')}: primitives are proven at (-0.72, -0.036) facing 0 "
                      "(geometry would follow, but reach is unproven elsewhere)", "owner": "xarmPrimitives"})
     return gaps
+
+
+def tray_clearance(tray_asset, cup_top_d=0.0751, grasp_z=0.062, min_gap_m=0.03):
+    """Kit-free clearance of a cup set down at the tray centre (where place targets the remembered tray pose):
+    horizontal gap from the cup rim to the inner walls, and height of the lowest finger-pad edge of the side grasp above the
+    rim top. The planner checks the real collision geometry (walls at their declared height) on every plan; this only
+    refuses trays where the cup cannot fit at all."""
+    L, W, H = [float(v) for v in tray_asset["dims"]]; wall = float(tray_asset["wall"]); floor = float(tray_asset.get("floor", 0.008))
+    gap = min(L / 2 - wall, W / 2 - wall) - cup_top_d / 2
+    pad_above_rim = (floor + grasp_z - PAD_BELOW_GRASP_M) - H
+    return {"ok": gap >= min_gap_m, "cup_rim_to_inner_wall_m": round(gap, 4), "inner_half_extents_m": [round(L / 2 - wall, 4), round(W / 2 - wall, 4)],
+            "rim_height_above_table_m": H, "lowest_pad_edge_above_rim_top_m": round(pad_above_rim, 4),
+            "note": "pads below the rim top are fine when the cup sits mid-tray (walls are >= gap away); the planner checks the walls"}
 
 
 def preflight(profile: str = "strict", layout: str = None, **_):
@@ -184,6 +208,7 @@ class CafeStation:
         self.planner = (planner_host, int(planner_port)); self.cosmos_url = cosmos_url
         self.CL = None; self.drv = None; self.ep = None; self.srv_state = {"ready": {}, "pending": [], "result": None, "stop": False}
         self.busy = None; self.state = "setup"; self.failure = None; self._entities = {}; self.sc = None; self.job = None; self._phys0 = 0
+        self.tray_clearance = None
 
     # ------------------------------------------------------------------ host contract
     def setup(self, stage, world, lab_frame):
@@ -245,14 +270,21 @@ class CafeStation:
                              "grasp": {"width": 0.081, "z": 0.05, "approach": "top", "axis_yaw_free": 1.0}, "asset": {}})
         tr = items["tray"]; hs = st.get("handover_spot") or {"pos": [0.0, 0.10], "radius": 0.06}
         sc["objects"] = objs; sc.pop("lid", None)
-        sc["fixtures"] = {"tray": {"pos": [float(tr["pos"][0]), float(tr["pos"][1]), top], "size": list(VALIDATED_TRAY["size"]) + [0.018],
-                                   "yaw_deg": float(tr.get("facing", 0.0))},
+        ta = lay["assets"][tr["asset"]]; tfid = ta.get("fiducial") or {}
+        sc["fixtures"] = {"tray": {"pos": [float(tr["pos"][0]), float(tr["pos"][1]), top], "size": [float(v) for v in ta["dims"]],
+                                   "yaw_deg": float(tr.get("facing", 0.0)), "floor": float(ta.get("floor", 0.008)), "wall": float(ta["wall"]),
+                                   "tag_xy": [float(v) for v in tfid["xy"]] if tfid.get("xy") else None, "source": "layout.yaml (cafe flat tray)"},
                           "handover_spot": {"pos": [float(hs["pos"][0]), float(hs["pos"][1]), top], "radius": float(hs.get("radius", 0.06))}}
         sc["goal"] = dict(sc["goal"], xy=[float(hs["pos"][0]), float(hs["pos"][1])], z_base=top)
         sc["open_cup"] = True; sc["cafe"] = {"station_offset_world_m": off.tolist(), "prims": {"cup": cup_body, "tray": tray_prim}, "profile": self.profile}
+        self.tray_clearance = tray_clearance(ta, cup_top_d=float(cup["dims"].get("top_d", 0.0751)), grasp_z=float((cup.get("grasp") or {}).get("z", 0.062)))
         if CL.FIDUCIALS:
             from crossbot.perception import fiducials as FID
-            sc["fiducials"] = FID.add_tags(stage, "/World/XArmStation/fiducials", geo, sc, ROOT / "assets" / "fiducials")
+            sc_tags = json.loads(json.dumps(sc, default=list))
+            if tfid.get("id") is not None:      # the cafe tray carries its own tag 3 (parented to the tray body): never add a second one
+                sc_tags["fixtures"].pop("tray", None)
+            sc["fiducials"] = FID.add_tags(stage, "/World/XArmStation/fiducials", geo, sc_tags, ROOT / "assets" / "fiducials")
+            sc["fiducials_note"] = "machine tags 0/1 and handover tag 2 added by the station; tray tag 3 is the cafe tray's own sticker (%s)" % (tfid or "none declared")
         self.sc = sc; self.job = job
         self._entities = {"mug_1": cup_prim, "tray": tray_prim, "coffee_machine": "/World/Props/coffee_machine",
                           "handover_spot": "/World/XArmStation/handover_spot", "xarm_station": "/World/XArmStation"}
@@ -312,6 +344,7 @@ class CafeStation:
                   "robot_pose_lab": (self.sc or {}).get("cafe", {}).get("station_offset_world_m"),
                   "pose_source": "declared station mount (envs/coffee_lab layout.yaml xarm_station.pos, yaw 0)",
                   "entity_aliases": dict(PACK_IDS, **(d.get("entity_aliases") or {})),
+                  "tray_model": ((self.sc or {}).get("fixtures") or {}).get("tray"), "tray_clearance": self.tray_clearance,
                   "fill_acceptance": "not required (profile sim-fill-unverified); fill reported only when measured" if self.profile != "strict" else "fill reported only when measured"})
         if self.failure:
             d["failure"] = self.failure

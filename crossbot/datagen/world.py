@@ -108,10 +108,10 @@ def fixture_obstacles(sc: Dict) -> List[Dict]:
         # height, which put every tray goal (on the floor, randomize.TRAY_BASE_M) 10 mm inside the obstacle: all lidded-cup
         # tray descends were unplannable. Floor keeps the name "tray" (whitelisted place support); rims are obstacles.
         t = fx["tray"]; Lt, Wt, Ht = t["size"]; yaw = math.radians(t["yaw_deg"]); q = yaw_quat(t["yaw_deg"])
-        c, s = math.cos(yaw), math.sin(yaw); base = TRAY_FLOOR_M
+        c, s = math.cos(yaw), math.sin(yaw); base = float(t.get("floor", TRAY_FLOOR_M)); rim = float(t.get("wall", TRAY_RIM_M))   # cafe flat tray: 14 mm walls
         out.append({"name": "tray", "dims": [Lt, Wt, base], "pos": [t["pos"][0], t["pos"][1], t["pos"][2] + base / 2], "quat": q})
-        for k, (cx, cy, sx, sy) in enumerate([(0, Wt / 2 - TRAY_RIM_M / 2, Lt, TRAY_RIM_M), (0, -Wt / 2 + TRAY_RIM_M / 2, Lt, TRAY_RIM_M),
-                                              (Lt / 2 - TRAY_RIM_M / 2, 0, TRAY_RIM_M, Wt), (-Lt / 2 + TRAY_RIM_M / 2, 0, TRAY_RIM_M, Wt)]):
+        for k, (cx, cy, sx, sy) in enumerate([(0, Wt / 2 - rim / 2, Lt, rim), (0, -Wt / 2 + rim / 2, Lt, rim),
+                                              (Lt / 2 - rim / 2, 0, rim, Wt), (-Lt / 2 + rim / 2, 0, rim, Wt)]):
             out.append({"name": f"tray_rim_{k}", "dims": [sx, sy, Ht], "pos": [t["pos"][0] + c * cx - s * cy, t["pos"][1] + s * cx + c * cy, t["pos"][2] + Ht / 2], "quat": q})
     return out
 

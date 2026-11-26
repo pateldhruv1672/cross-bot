@@ -2637,8 +2637,9 @@ def run_station_primitives(ep):
         if tr is not None:
             c, s_ = math.cos(math.radians(tr.get("yaw_deg") or 0.0)), math.sin(math.radians(tr.get("yaw_deg") or 0.0))
             dx, dy = xyz[0] - tr["xyz"][0], xyz[1] - tr["xyz"][1]
-            if abs(c * dx + s_ * dy) < 0.19 and abs(-s_ * dx + c * dy) < 0.13:
-                cands.append(("serving_tray", top + randomize.TRAY_BASE_M))
+            tsz = (sc_t.get("fixtures") or {}).get("tray") or {}; Lt_, Wt_ = (tsz.get("size") or [0.40, 0.28])[:2]; wl_ = float(tsz.get("wall", 0.012))
+            if abs(c * dx + s_ * dy) < Lt_ / 2 - wl_ and abs(-s_ * dx + c * dy) < Wt_ / 2 - wl_:
+                cands.append(("serving_tray", top + float(tsz.get("floor", randomize.TRAY_BASE_M))))
         ho = MEM.recall("handover_coaster")
         L, Wd = geo["table_size"]
         if abs(xyz[0]) <= L / 2 and abs(xyz[1]) <= Wd / 2:
