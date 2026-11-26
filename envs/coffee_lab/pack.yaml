@@ -33,7 +33,9 @@ priors:
 observation:
   range_m: {sitting_at: 6.0}
 rules:
-  - {name: brew, if: ["state(coffee_machine, activated)", "on(?m, coffee_machine)"], then: ["contents(?m, coffee)"]}
+  - {name: brew, if: ["state(coffee_machine, activated)", "on(?m, coffee_machine)"], then: ["contents(?m, coffee)"],
+     trigger: "state(coffee_machine, activated)",
+     note: "the press is the event: the machine brews into the cup that stands in it at the moment of the press, and the press returns after the brew time, so contents(cup, coffee) holds right after that press; a press with no cup in the machine fills nothing, and placing a cup after the press does not fill it"}
   - {name: delivered, if: ["on(tray, ?t)", "sitting_at(?p, ?t)"], then: ["delivered_to(tray, ?p)"]}
 concepts: [coffee cup, mug, serving tray, person, door, door handle, card reader, coffee machine, chair, table]
 registry: configs/skills/registries/coffee_lab.yaml

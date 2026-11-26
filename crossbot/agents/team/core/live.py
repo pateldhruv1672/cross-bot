@@ -1,0 +1,184 @@
+"""Core-owned live bridge contract (CoreLiveWorldServer). Extends crossbot/runtime/physics_bridge.LiveWorldServer (not edited).
+
+Contract (strict, the default for team runs; Dhruv 2026-11-25: never route an unsupported command to symbolic):
+  * execute(robot, step): the robot MUST have a live route (--live-route robot=executor). An unrouted robot, an executor
+    that is not ready (no ready.json, dead or failed state), a skill the executor does not list in ready.json "skills", or
+    parameters outside what the executor accepts are REFUSED with the reason. Nothing is ever executed on the symbolic world.
+  * accepted params: ready.json "accepts" {skill: {param: [allowed values]}} when the executor publishes it; otherwise the
+    executor-declared binding fields in ready.json ("table": a G1 executor bound to one table refuses carry/place elsewhere).
+  * the planner's arm is forwarded (cmd["arm"]).
+  * results are passed through RAW: facts keep their source and gain provenance live:<executor>:<seq>; measured (incl. truth_*
+    for scoring only), evidence, fallbacks and failure_reason are returned unchanged; NO symbolic bookkeeping effects.
+  * ids: executor ids in results are projected onto the env pack ids the agents and task atoms use (inverse of the executor's
+    ready.json entity_aliases); entities are registered from result facts with pack-declared types and the executor ids as aliases.
+  * observe(robot): no symbolic observation in live mode; robots learn from their own skill results (measured facts) only.
+  * the symbolic world object is kept only as the session / stop bookkeeping the WorldClient protocol needs.
+strict=False restores the parent's labelled behaviour (symbolic effects after physics success) as a baseline."""
+from __future__ import annotations
+import json, time
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+from ....runtime.physics_bridge import LiveWorldServer
+
+DEAD_STATES = ("failed", "dead", "stopped", "error")
+
+
+def convert_facts(res: Dict[str, Any], executor: str, project: Optional[Dict[str, str]] = None) -> list:
+    """Executor facts -> memory facts. `project` maps executor entity ids to the env pack ids the agents use (inverse of the
+    executor's ready.json entity_aliases); the executor's own id is kept on the fact as executor_id."""
+    project = project or {}
+    out = []
+    for f in res.get("facts") or []:
+        s, p, o = f.get("s", f.get("subject")), f.get("p", f.get("predicate")), f.get("o", f.get("obj"))
+        if s is None or p is None:
+            continue
+        s2 = project.get(s, s) if isinstance(s, str) else s
+        o2 = project.get(o, o) if isinstance(o, str) else o
+        out.append({"subject": s2, "predicate": p, "obj": o2, "source": f.get("source") or "unknown", "position": f.get("position"),
+                    "provenance": f"live:{executor}:{res.get('seq')}", "t": f.get("t"),
+                    **({"executor_ids": [x for x in (s, o) if isinstance(x, str) and project.get(x, x) != x]} if (s2 != s or o2 != o) else {})})
+    return out
+
+
+def entities_from_facts(facts: list, types: Dict[str, str], project: Dict[str, str], executor: str, seq) -> list:
+    """Every fact subject becomes a registered entity (EventLog refs need registered ids). Type comes from the pack's declared
+    vocabulary (no pose); aliases are the executor's ids for it; registered_from carries the measuring result's provenance."""
+    inv: Dict[str, list] = {}
+    for ex_id, pid in project.items():
+        inv.setdefault(pid, []).append(ex_id)
+    seen, out = set(), []
+    for f in facts:
+        e = f["subject"]
+        if not isinstance(e, str) or e in seen:
+            continue
+        seen.add(e)
+        out.append({"id": e, "type": types.get(e, "object"), "label": e.replace("_", " "), "aliases": sorted(inv.get(e, [])),
+                    "attrs": {"registered_from": {"source": f.get("source"), "provenance": f"live:{executor}:{seq}", "position": f.get("position")}}})
+    return out
+
+
+class CoreLiveWorldServer(LiveWorldServer):
+    strict: bool = True
+    _arm: Dict[str, Any] = {}
+    refused: list = []
+    pack_types: Dict[str, str] = {}          # env pack id -> declared type (set by the launcher from pack priors, no poses)
+
+    def projection(self, executor: str) -> Dict[str, str]:
+        """executor id -> env pack id, from the executor's published ready.json entity_aliases {pack/caller id: executor id}.
+        Only ids the pack declares are used as targets, so a generic caller alias (e.g. 'cup') never becomes a memory id."""
+        rd = self.ready(executor) or {}
+        out: Dict[str, str] = {}
+        for caller, ex_id in (rd.get("entity_aliases") or {}).items():
+            if caller in self.pack_types and ex_id not in out:
+                out[ex_id] = caller
+        return out
+
+    # ---------------- capability check ----------------
+    def ready(self, executor: str) -> Optional[Dict[str, Any]]:
+        p = Path(self.live_dir) / executor / "ready.json"
+        try:
+            return json.loads(p.read_text()) if p.exists() else None
+        except Exception:
+            return None
+
+    def check(self, robot: str, skill: Optional[str], params: Dict[str, Any]) -> Optional[str]:
+        if robot not in self.routes:
+            return f"{robot} has no live executor in this run; symbolic execution is disabled in live runs"
+        ex = self.routes[robot]
+        rd = self.ready(ex)
+        if rd is None:
+            return f"live executor {ex} is not ready (no readable ready.json in {Path(self.live_dir) / ex})"
+        st = str(rd.get("state") or "").lower()
+        if rd.get("go2_dead") or st in DEAD_STATES:
+            return f"live executor {ex} reports state {st or 'dead'}; restart it before sending commands"
+        skills = list(rd.get("skills") or [])
+        if skill not in skills:
+            return f"{skill} is not supported by live executor {ex} (supported: {skills})"
+        acc = (rd.get("accepts") or {}).get(skill)
+        if acc:
+            for k, allowed in acc.items():
+                v = params.get(k)
+                vals = v if isinstance(v, list) else [v]
+                bad = [x for x in vals if x not in allowed]
+                if bad:
+                    return f"{ex} accepts {skill} {k} in {allowed}, got {bad}"
+        elif rd.get("table") and skill in ("carry", "place"):
+            dest = params.get("dest") or params.get("target")
+            if dest != rd["table"]:
+                return f"{ex} is bound to {rd['table']} in this run (ready.json table); {skill} to {dest} refused"
+        return None
+
+    def ready_pose_facts(self, robot: str) -> list:
+        """The executor's own published pose (ready.json robot_pose_lab [x, y, yaw_deg]) as at_position(robot, pose). Source is
+        what the executor declares (ready.json pose_source), else 'executor_ready'; never the symbolic world."""
+        ex = self.routes.get(robot)
+        rd = self.ready(ex) if ex else None
+        pose = (rd or {}).get("robot_pose_lab")
+        if not pose:
+            return []
+        return [{"subject": robot, "predicate": "at_position", "obj": [round(float(v), 4) for v in pose], "source": rd.get("pose_source") or "executor_ready",
+                 "position": [float(pose[0]), float(pose[1]), 0.0], "position_std": 0.05, "provenance": f"live:{ex}:ready", "t": rd.get("t_wall")}]
+
+    # ---------------- protocol ----------------
+    def handle(self, op: str, *a):
+        if not self.strict:
+            if op == "execute" and len(a) > 1 and isinstance(a[1], dict):
+                self._arm[a[0]] = a[1].get("arm")
+            return super().handle(op, *a)
+        if op == "observe":
+            robot = a[0]
+            with self.lock:
+                self.calls.append((robot, "observe", None, True))
+            facts = self.ready_pose_facts(robot)
+            return {"entities": [], "facts": facts, "robot": robot,
+                    "backend": "live (no symbolic observation; facts only from skill results" + (" and the executor's ready.json pose)" if facts else ")")}
+        if op != "execute":
+            return super().handle(op, *a)                        # hello / safe_stop / calls bookkeeping
+        robot, step = a[0], dict(a[1])
+        session = a[2] if len(a) > 2 else None
+        with self.lock:
+            if robot in self.sessions and self.sessions[robot] != session:
+                return {"success": False, "failure_reason": "stale actuator session: command refused", "facts": [], "entities": [], "evidence": []}
+            skill, params = self.world.params_from_step(dict(step))
+        arm = step.get("arm")
+        self._arm[robot] = None if arm in (None, "", "null", "none", "None") else str(arm)
+        why = self.check(robot, skill, params)
+        if why:
+            rec = {"robot": robot, "skill": skill, "params": params, "reason": why, "t": time.time()}
+            self.refused.append(rec)
+            with self.lock:
+                self.calls.append((robot, "refused", skill, False))
+            return {"success": False, "failure_reason": "refused by live bridge: " + why, "facts": [], "entities": [], "evidence": [],
+                    "skill": skill, "params": params, "backend": "live (refused, not executed)", "not_executed": True}
+        ex = self.routes[robot]
+        res = self._physics(ex, robot, skill, params)
+        with self.lock:
+            self.calls.append((robot, "execute", skill, bool(res.get("success"))))
+        proj = self.projection(ex)
+        facts = convert_facts(res, ex, proj)
+        return {"success": bool(res.get("success")), "failure_reason": res.get("failure_reason"), "skill": skill, "params": params,
+                "facts": facts, "entities": entities_from_facts(facts, self.pack_types, proj, ex, res.get("seq")), "projection": proj, "evidence": list(res.get("evidence") or []) + [f"live:{ex}:{res.get('seq')}"],
+                "measured": res.get("measured"), "fallbacks": list(res.get("fallbacks") or []), "arm": res.get("arm", self._arm.get(robot)),
+                "sim_time_s": (res.get("sim_t1") or 0) - (res.get("sim_t0") or 0) if res.get("sim_t1") is not None else None,
+                "backend": "live:" + ex, "source": "live", "raw": res}
+
+    def _physics(self, executor: str, robot: str, skill: str, params: Dict[str, Any]) -> Dict[str, Any]:
+        arm = self._arm.pop(robot, None)
+        d = Path(self.live_dir) / executor
+        (d / "cmd").mkdir(parents=True, exist_ok=True); (d / "res").mkdir(exist_ok=True)
+        with self.lock:
+            LiveWorldServer._seq += 1; seq = "%04d" % LiveWorldServer._seq
+        cmd = {"seq": seq, "robot": robot, "skill": skill, "params": params, "arm": arm, "t_wall": time.time()}
+        tmp = d / "cmd" / (seq + ".tmp"); tmp.write_text(json.dumps(cmd)); tmp.replace(d / "cmd" / (seq + ".json"))
+        res_p, t0 = d / "res" / (seq + ".json"), time.time()
+        while not res_p.exists():
+            if time.time() - t0 > self.timeout_s:
+                res = {"seq": seq, "success": False, "failure_reason": f"live executor {executor} gave no result within {self.timeout_s:.0f} s"}
+                break
+            time.sleep(0.2)
+        else:
+            res = json.loads(res_p.read_text())
+        res["executor"], res["bridge_wait_s"], res["arm_sent"] = executor, round(time.time() - t0, 1), arm
+        self.results.append({"robot": robot, "skill": skill, "params": params, **res})
+        return res

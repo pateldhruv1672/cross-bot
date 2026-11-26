@@ -25,6 +25,8 @@ class TeamContext:
     state_dir: Path = Path("runs/agent_teams/local")
     execution_mode: str = "privileged_evaluation"
     approvals: str = "auto"         # "auto" (policy approves, journalled) | "file" (wait for state_dir/<robot>/approvals/<id>.json)
+    mode: str = "team"              # "team": no pack recipes/emits/duties, every decision by the robot's agents (fallback target 0)
+                                    # "baseline": old behaviours enabled and labelled (pack emits, pack duties, approach-first, nearest arm)
     clock: Callable[[], float] = time.time
     say: Callable[[str], None] = lambda s: None
     extra: Dict[str, Any] = field(default_factory=dict)   # team-specific handles (Cosmos client, SAM 3 URL, ...)
@@ -42,6 +44,15 @@ class TeamContext:
         with open(p, "a") as fh:
             fh.write(json.dumps(rec, default=str) + "\n")
         self.say(f"[{self.robot}] {event} " + json.dumps({k: v for k, v in kw.items() if k in ("agent", "task", "skill", "reason", "status", "kind", "op")}, default=str)[:300])
+
+    def fallback(self, fid: str, where: str, why: str, **kw):
+        """Record that a fallback (a decision NOT made by the robot's agents) was used. Never silent: journalled here and
+        collected into the run report's fallbacks section. Ids: cross-bot/state/parallelRun/agentTeams/fallbacks."""
+        self.journal("fallback", id=fid, where=where, why=why, mode=self.mode, **kw)
+
+    @property
+    def baseline(self) -> bool:
+        return self.mode == "baseline"
 
     def refresh(self):
         self.canvas.g.reload()

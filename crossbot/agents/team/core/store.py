@@ -5,6 +5,9 @@ Namespaces
                            filter {subject, predicate, obj, source, observer} and/or a text query; put writes ONE fact with
                            provenance: value = {subject, predicate, obj, source (required), evidence?, confidence?, t?};
                            put(value=None) retracts fact `key`. A fact without a source is refused (no silent provenance).
+  ("world", "entities")    entity REGISTRATION (issue F5): put(entity_id, {type, source (required), label?, position?, evidence?})
+                           adds the entity to the canvas with its provenance in attrs (registered_from) and a pose if a
+                           position is given; get/search read registered entities. Planners and safety only use registered ids.
   ("world", <name>, ...)   shared team items (conflict flags, customer registry, audit notes ...), any robot reads/writes.
   ("robot", <id>, ...)     a robot's private memory items (other robots CAN read them; by convention only <id> writes).
   ("handover",)            READ-ONLY view of the EventLog tasks: get(task_id) / search(filter={"status": ...}). Transitions
@@ -93,6 +96,31 @@ class Neo4jTeamStore(BaseStore):
                                   source=v["source"], evidence=list(v.get("evidence") or []) + [f"store_key:{op.key}"])
         self.writes += 1
 
+    # ---------------- entity registry (F5) ----------------
+    def _entity_item(self, eid: str) -> Optional[Item]:
+        e = self.canvas.g.entities.get(eid)
+        if e is None:
+            return None
+        pose = self.canvas.g.poses.get(eid) if hasattr(self.canvas.g, "poses") else None
+        v = {"id": e.id, "type": e.type, "label": e.label, "attrs": dict(e.attrs or {}),
+             "position": list(pose.position) if pose is not None and getattr(pose, "position", None) is not None else None,
+             "registered_from": (e.attrs or {}).get("registered_from")}
+        return Item(value=v, key=eid, namespace=("world", "entities"), created_at=_dt(e.created_t), updated_at=_dt(e.created_t))
+
+    def _register_entity(self, eid: str, v: Optional[Dict[str, Any]]):
+        if v is None:
+            raise PermissionError("entities are not deleted through the store; mark them with a world fact instead")
+        if not v.get("type") or not v.get("source"):
+            raise ValueError("entity registration refused: 'type' and provenance 'source' are required")
+        t = float(v.get("t") or time.time())
+        attrs = dict(v.get("attrs") or {})
+        attrs["registered_from"] = {"source": v["source"], "observer": v.get("observer") or self.robot, "t": t,
+                                    "evidence": list(v.get("evidence") or []), "position": v.get("position")}
+        self.canvas.g.add_entity(eid, v["type"], v.get("label") or eid.replace("_", " "), list(v.get("aliases") or []), attrs, t)
+        if v.get("position") is not None and hasattr(self.canvas.g, "set_layout_pose"):
+            self.canvas.g.set_layout_pose(eid, list(v["position"]), t, std=float(v.get("std_m") or 0.05))
+        self.writes += 1
+
     # ---------------- handover view ----------------
     def _ho_item(self, t: Dict[str, Any]) -> Item:
         return Item(value=t, key=t.get("task_id") or t.get("id"), namespace=("handover",), created_at=_dt(t.get("created_at")),
@@ -143,7 +171,9 @@ class Neo4jTeamStore(BaseStore):
         for op in ops:
             if isinstance(op, GetOp):
                 ns = tuple(op.namespace)
-                if ns == ("world",):
+                if ns == ("world", "entities"):
+                    out.append(self._entity_item(op.key))
+                elif ns == ("world",):
                     out.append(self._world_get(op.key))
                 elif ns == ("handover",):
                     t = self.log.get(op.key) if self.log is not None else None
@@ -152,7 +182,9 @@ class Neo4jTeamStore(BaseStore):
                     out.append(self._kv_get(ns, op.key))
             elif isinstance(op, PutOp):
                 ns = tuple(op.namespace)
-                if ns == ("world",):
+                if ns == ("world", "entities"):
+                    self._register_entity(op.key, op.value)
+                elif ns == ("world",):
                     self._world_put(op)
                 elif ns and ns[0] == "handover":
                     raise PermissionError("the ('handover',) namespace is read-only: use HandoverTools (offer/claim/accept/progress/complete/release)")
@@ -161,7 +193,12 @@ class Neo4jTeamStore(BaseStore):
                 out.append(None)
             elif isinstance(op, SearchOp):
                 pre = tuple(op.namespace_prefix)
-                if pre == ("world",):
+                if pre == ("world", "entities"):
+                    items = [self._entity_item(k) for k in sorted(self.canvas.g.entities)]
+                    items = [i for i in items if i is not None and _match(i.value, op.filter)]
+                    out.append([SearchItem(namespace=i.namespace, key=i.key, value=i.value, created_at=i.created_at,
+                                           updated_at=i.updated_at) for i in items][op.offset: op.offset + op.limit])
+                elif pre == ("world",):
                     out.append(self._world_search(op))
                 elif pre == ("handover",):
                     flt = dict(op.filter or {})

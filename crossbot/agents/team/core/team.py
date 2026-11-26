@@ -19,6 +19,7 @@ from .handover import HandoverTools
 from .spec import AgentSpec
 from .state import TeamState
 
+import os
 NAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 OFFER = "offer_handover"
 
@@ -28,7 +29,26 @@ class PlannerAgent(Agent):
     its preconditions (accept), then closed-loop goal planning: ONE step per call from the goal, skills, world rules,
     body, shared memory and the results so far; route the step to the agent that handles it; finish when the success
     atoms hold in memory. Duty mode (no task): duty(); default none. Override prompt()/decide_claim()/duty() per robot."""
-    max_exec, max_calls, max_fails = 16, 22, 3
+    # No planner budget (Dhruv 2026-11-26 00:39, experiment): no step or call limit; CROSSBOT_PLANNER_BUDGET=1 restores 16/22.
+    # max_fails (consecutive failed executor steps) stays as a safety stop, not a budget.
+    max_exec, max_calls = (16, 22) if os.environ.get("CROSSBOT_PLANNER_BUDGET") == "1" else (None, None)
+    max_fails = 3
+
+    def planner_meta(self, where: str, task_id=None) -> dict:
+        """After every planner call: report a free-text fallback in the run's fallbacks list and log CONTEXT_FULL when the
+        reply stopped because the context is full (there is no other token limit)."""
+        m = dict(getattr(self.ctx.planner, "last_meta", None) or {})
+        fb = m.get("fallback")
+        if fb:
+            self.ctx.fallback(fb["id"], f"{fb['where']} <- {where}", fb["why"], task=task_id)
+        if (m.get("repetition") or {}).get("flag"):
+            self.ctx.journal("planner_repetition", task=task_id, where=where, seed=m.get("seed"), **{k: m["repetition"].get(k) for k in ("max_repeats", "repeated_share", "top")})
+        self.ctx.journal("planner_call", task=task_id, where=where, **{k: m.get(k) for k in ("seed", "finish_reason", "prompt_tokens", "completion_tokens",
+                                                                                         "reasoning_tokens", "latency_s")})
+        if m.get("finish_reason") == "length":
+            self.ctx.journal("CONTEXT_FULL", task=task_id, where=where, prompt_tokens=m.get("prompt_tokens"),
+                             completion_tokens=m.get("completion_tokens"), latency_s=m.get("latency_s"))
+        return m
 
     def __init__(self, spec, ctx, decide_claims: bool = True):
         super().__init__(spec, ctx)
@@ -70,7 +90,20 @@ class PlannerAgent(Agent):
                  f"{self.ho.kinds_text(exclude=[t['kind']])}\n"
                  f"Offer a handover only when work outside your own goal must follow for someone (other robots will claim it); "
                  f"do it after your own goal holds, then return an empty plan.")
-        return base + extra
+        return base + "\n\n" + self.candidates_text(state) + extra
+
+    def candidates_text(self, state) -> str:
+        """Code-grounded candidate next steps with predicted effects from the declared rules (core.predict). Team prompts that
+        override prompt() include this too, so every robot's planner chooses among grounded, predicted options."""
+        from . import predict
+        from ....tasks import handover as H
+        t, k = state["task"], self.kind(state)
+        goal = [H.subst(a, t["env"]) for a in (getattr(k, "success", None) or [])]
+        try:
+            return predict.text(self.ctx.robot, self.ctx.caps, self.ctx.catalog, self.ctx.mem(), getattr(self.ctx.pack, "rules", []), goal)
+        except Exception as ex:                       # never silently: the planner sees it and the run lists it
+            self.ctx.fallback("PREDICT-ERROR", "PlannerAgent.candidates_text", f"{type(ex).__name__}: {str(ex)[:200]}", task=t.get("task_id"))
+            return f"CANDIDATE NEXT STEPS: not available ({type(ex).__name__}); plan from the skills, rules and memory above."
 
     def decide_claim(self, state) -> (bool, str):
         if not self.decide_claims or self.ctx.planner is None:
@@ -83,11 +116,41 @@ class PlannerAgent(Agent):
              f"Your current tasks: {[x['task_id'] for x in others] or 'none'}.\n"
              f'Should YOU claim it now? Answer ONLY JSON: {{"claim": true|false, "why": "<one sentence>"}}')
         out, txt, dt = self.ctx.planner.ask_json(p, key="claim")
+        self.planner_meta("claim", t["task_id"])
         self.ctx.journal("claim_decision", task=t["task_id"], claim=None if out is None else out.get("claim"), reason=(out or {}).get("why"),
                          latency_s=round(dt, 1), raw=None if out else txt[-300:])
         if out is None:
             return True, "claim decision unparsable; defaulting to eligible"
         return bool(out.get("claim")), str(out.get("why"))[:300]
+
+    def loop_guard(self, state):
+        """Issue F4 loop guard: repeated actions without progress are shown to the planner (and journalled) so it replans;
+        4 identical executions in a row end the task as failed. Returns (repeats, message) or None."""
+        ex = [h for h in state.get("history") or [] if h.get("executed")]
+        if not ex:
+            return None
+        sig = lambda h: (h.get("skill"), json.dumps(h.get("params"), sort_keys=True), str(h.get("arm")))
+        n = 1
+        while n < len(ex) and sig(ex[-1 - n]) == sig(ex[-1]):
+            n += 1
+        failed = {}
+        for h in ex:
+            if not h.get("ok"):
+                failed[sig(h)] = failed.get(sig(h), 0) + 1
+        rep = [f"{s[0]}({s[1]}) failed {c} times (last reason: {next((h.get('why') for h in reversed(ex) if sig(h) == s), '')})"
+               for s, c in failed.items() if c >= 2]
+        if n < 2 and not rep:
+            return None
+        msg = "LOOP GUARD: "
+        if n >= 2:
+            last = ex[-1]
+            msg += (f"you ran {last.get('skill')}({json.dumps(last.get('params'))}) {n} times in a row "
+                    f"({'it succeeded but did not move you closer to the goal' if last.get('ok') else 'it failed: ' + str(last.get('why'))}). ")
+        if rep:
+            msg += "Repeated failures: " + "; ".join(rep) + ". "
+        msg += "Do NOT repeat these; choose a different action that removes the reason they fail."
+        self.ctx.journal("loop_guard", task=(state.get("task") or {}).get("task_id"), repeats=n, reason=msg[:500])
+        return n, msg
 
     def route_for(self, skill: str) -> Optional[str]:
         return self.team.handler_for(skill)
@@ -96,8 +159,38 @@ class PlannerAgent(Agent):
     duty_every_s: Optional[float] = None       # the process runs a duty thread this often (None: never)
 
     def duty_step(self, state) -> Optional[Dict[str, Any]]:
-        """Override: the ONE standing step to take now ({skill, params, why}) or None to stay idle."""
-        return None
+        """The ONE standing step to take now ({skill, params, why}) or None to stay idle. Default (team mode, issue F2): the
+        robot's own planner decides from memory (fact ages: stale or missing observations, unseen arrivals, door events) and
+        open requests from other robots, and the reason is journalled. Override per robot."""
+        if self.ctx.planner is None:
+            return None
+        from ....runtime import task_planner as TPL
+        now = time.time()
+        facts = sorted((f for f in self.ctx.canvas.g.facts.values() if f.valid_to is None), key=lambda f: -f.valid_from)[:90]
+        frows = "\n".join(f"{f.predicate}({f.subject}, {f.obj})  age {now - f.valid_from:.0f} s, by {f.observer or '?'}" for f in facts)
+        open_t = [t for t in self.ctx.log.tasks(statuses=["offered", "claimed", "accepted", "in_progress"])]
+        trows = "\n".join(f"- {(t.get('payload') or {}).get('kind')} {json.dumps((t.get('payload') or {}).get('params'))}: {t.get('status')}"
+                          f" (by {t.get('claimed_by') or '-'}, offered by {t.get('created_by')})" for t in open_t[:20]) or "none"
+        last = (state.get("scratch") or {}).get("last_duty")
+        p = (f"You are the planner of robot '{self.ctx.robot}' ({getattr(self.ctx.resume, 'embodiment_class', '')}). You have no task right now.\n"
+             f"Decide whether to do ONE standing action now to keep the shared memory useful for the team (for example to refresh "
+             f"observations that are stale or missing, or to check something other robots will need), or to stay idle.\n\n"
+             f"YOUR SKILLS:\n{TPL.skills_text(self.ctx.catalog, self.ctx.caps)}\n\n"
+             f"PLACES (regions you can name): {sorted(self.ctx.canvas.g.regions)[:40]}\n\n"
+             f"SHARED MEMORY (current facts, newest first, with age):\n{frows}\n\nOPEN HANDOVER TASKS:\n{trows}\n\n"
+             f'Answer ONLY JSON: {{"skill": "<one of your skills or null>", "params": {{...}}, "why": "<one sentence citing the memory that makes it worth doing now>"}}')
+        out, txt, dt = self.ctx.planner.ask_json(p, key="skill")
+        self.planner_meta("duty")
+        step = None
+        if out and out.get("skill"):
+            step = {"skill": out.get("skill"), "params": dict(out.get("params") or {}), "why": str(out.get("why"))[:300]}
+            bad = TPL.validate_step(step, self.ctx.catalog, self.ctx.caps, self.ctx.memory_ids())
+            if bad:
+                self.ctx.journal("duty_decision", skill=step["skill"], params=step["params"], reason=step["why"], rejected=bad, latency_s=round(dt, 1))
+                return None
+        self.ctx.journal("duty_decision", skill=(step or {}).get("skill"), params=(step or {}).get("params"), reason=(out or {}).get("why"),
+                         latency_s=round(dt, 1), raw=None if out else txt[-300:])
+        return step
 
     def duty(self, state):
         hist = state.get("history") or []
@@ -160,13 +253,50 @@ class PlannerAgent(Agent):
         return Command(goto=END, update={"phase": "failed", "outcome": {"status": "failed", "reason": why}, "handovers": [rec],
                                          "route": [self.visit("failed: " + why)]})
 
+    def follow_ons(self, state, check) -> List[Dict[str, Any]]:
+        """Team mode (issue F1): after its goal holds, the planner itself decides whether work must follow for whoever
+        the task serves and offers it (handover kinds from the pack; no pack emits). Override per robot."""
+        if self.ctx.planner is None:
+            return []
+        from ....runtime import task_planner as TPL
+        t, k = state["task"], self.kind(state)
+        p = (f"You are the planner of robot '{self.ctx.robot}'. Your task {t['kind']} ({k.description}) with parameters {json.dumps(t['env'])} "
+             f"is now done: its goal ({'; '.join(k.success)}) holds in memory.\n\nCURRENT SHARED MEMORY (facts):\n{TPL.facts_text(self.ctx.mem())}\n\n"
+             f"HANDOVER KINDS other robots can take:\n{self.ho.kinds_text(exclude=[t['kind']])}\n\nYOUR SKILLS: {self.ctx.caps}\n\n"
+             f"Is the purpose behind your task fully achieved for the person or party it serves, or does more work have to happen that "
+             f"you cannot do with your own body? If more work is needed, offer it as handover task(s) with entity ids from memory.\n"
+             f'Answer ONLY JSON: {{"why": "<reasoning>", "offers": [{{"kind": "<kind>", "params": {{"<param>": "<entity id>"}}}}]}}')
+        out, txt, dt = self.ctx.planner.ask_json(p, key="offers")
+        self.planner_meta("follow_ons", t["task_id"])
+        self.ctx.journal("follow_on_decision", task=t["task_id"], reason=(out or {}).get("why"), offers=(out or {}).get("offers"),
+                         latency_s=round(dt, 1), raw=None if out else txt[-300:])
+        recs = []
+        for o in (out or {}).get("offers") or []:
+            if not isinstance(o, dict) or o.get("kind") not in self.ctx.pack.handovers or o.get("kind") == t["kind"]:
+                continue
+            try:
+                recs.append(self.ho.offer(o["kind"], dict(o.get("params") or {}), cause=t["task_id"], vouched=(t["payload"].get("refs") or []),
+                                          via="planner_follow_on"))
+            except Exception as e:
+                self.ctx.journal("offer_error", task=t["task_id"], kind=o.get("kind"), reason=f"{type(e).__name__}: {e}"[:300])
+        return recs
+
     def finish(self, state, check):
         from ....tasks import handover as H
         t, k = state["task"], self.kind(state)
         ev = sorted({fid for c in check.checked for fid in c.get("fact_ids", [])[:1]})
         recs = [self.ho.complete(t, t["token"], {"env": t["env"], "steps": len([h for h in state.get("history") or [] if h.get("executed")])}, ev)]
         offered = {h.get("kind") for h in state.get("handovers") or [] if h.get("op") == "offer"}
-        for e in getattr(k, "emits", None) or []:                 # pack-declared follow-ons the planner did not offer itself
+        if not self.ctx.baseline:
+            recs += self.follow_ons(state, check)
+            offered |= {r.get("kind") for r in recs if r.get("op") == "offer"}
+            for e in getattr(k, "emits", None) or []:            # diagnostic only: what the pack WOULD have offered
+                if e.offer and e.kind not in offered and H.check_atoms(self.ctx.mem(), e.when, t["env"], time.time(), block_g=self.ctx.canvas.g).ok:
+                    self.ctx.journal("follow_on_not_offered", task=t["task_id"], kind_not_offered=e.kind,
+                                     reason="pack emits would offer it; team mode leaves it to the planner (not offered)")
+            return Command(goto=END, update={"phase": "completed", "outcome": {"status": "completed", "evidence": ev}, "handovers": recs,
+                                             "route": [self.visit("goal verified; completed; follow-ons decided by planner")]})
+        for e in getattr(k, "emits", None) or []:                 # BASELINE flag: pack-declared follow-ons (labelled F1)
             if e.offer and e.kind in offered:
                 continue
             r = H.check_atoms(self.ctx.mem(), e.when, t["env"], time.time(), block_g=self.ctx.canvas.g)
@@ -175,6 +305,8 @@ class PlannerAgent(Agent):
             params = H.subst(e.params, r.env)
             evs = sorted({fid for c in r.checked for fid in c["fact_ids"][:1]})
             try:
+                self.ctx.fallback("F1", "PlannerAgent.finish (baseline flag)", f"pack emits {'offered' if e.offer else 'published'} {e.kind}",
+                                  task=t["task_id"])
                 if e.offer:
                     rec = self.ho.offer(e.kind, params, cause=t["task_id"], evidence=evs, vouched=(t["payload"].get("refs") or []),
                                         via="pack_emits_fallback")
@@ -190,21 +322,35 @@ class PlannerAgent(Agent):
     def plan_step(self, state):
         hist = state.get("history") or []
         calls = int(state.get("planner_calls") or 0)
-        if sum(1 for h in hist if h.get("executed")) >= self.max_exec or calls >= self.max_calls:
+        if (self.max_exec is not None and sum(1 for h in hist if h.get("executed")) >= self.max_exec) or \
+                (self.max_calls is not None and calls >= self.max_calls):
             return self.fail(state, f"limit reached ({len(hist)} steps, {calls} planner calls) without the goal")
         if int(state.get("fails_in_row") or 0) >= self.max_fails:
             last = hist[-1] if hist else {}
             return self.fail(state, f"{self.max_fails} failed steps in a row; last {last.get('skill')}{last.get('params')}: {last.get('why')}")
+        guard = self.loop_guard(state)
+        if guard and guard[0] >= 4:
+            return self.fail(state, "no progress (loop guard): " + guard[1])
         check = self.success(state)
+        if guard:
+            state = {**state, "feedback": ((state.get("feedback") or "") + " " + guard[1]).strip()}
         prompt = self.prompt(state, check)
         try:
             out, txt, dt = self.ctx.planner.ask_json(prompt, key="plan")
         except Exception as e:
             return self.fail(state, f"planner unreachable: {type(e).__name__}: {str(e)[:200]}")
         calls += 1
+        meta = self.planner_meta("plan_step", state["task"]["task_id"])
         pdir = self.ctx.state_dir / self.ctx.robot / "planner_calls"
         pdir.mkdir(parents=True, exist_ok=True)
-        (pdir / f"{state['task']['task_id']}_{calls:02d}.txt").write_text(prompt + "\n\n===== REPLY =====\n" + txt, encoding="utf-8")
+        head = {k: meta.get(k) for k in ("seed", "finish_reason", "prompt_tokens", "completion_tokens", "reasoning_tokens", "latency_s",
+                                         "first_token_s", "structured", "thinking", "sampling", "max_tokens", "timeout_s", "reasoning_chars",
+                                         "content_chars", "repetition", "fallback")}
+        (pdir / f"{state['task']['task_id']}_{calls:02d}.txt").write_text(prompt + "\n\n===== META =====\n" + json.dumps(head, default=str)
+                                                                         + "\n\n===== REPLY =====\n" + txt, encoding="utf-8")
+        if meta.get("finish_reason") == "length":
+            return Command(goto=self.spec.name, update={"planner_calls": calls, "feedback": "Your previous answer did not fit in the context. Answer more briefly.",
+                                                        "route": [self.visit("CONTEXT_FULL", latency_s=round(dt, 1))]})
         if out is None:
             return Command(goto=self.spec.name, update={"planner_calls": calls, "feedback": "Your last answer had no parsable JSON with a 'plan' key. Answer with ONLY the JSON.",
                                                         "route": [self.visit("unparsable reply", latency_s=round(dt, 1))]})

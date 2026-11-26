@@ -59,10 +59,11 @@ class Agent:
 
 class ExecutorAgent(Agent):
     """Runs state['step'] on the body. Fencing: refuses to dispatch if the claim token is no longer current.
-    approach_first (mobile bodies): a spatial skill (pre reach/near(self, target)) on a target the robot is not near in
-    memory is preceded by navigate_to(target): the same primitive semantics as the baseline runtime (runtime/robot.prereqs),
-    so pick(entity) on a mobile robot means approach + grasp. Teams with a navigation agent can set approach_first=False."""
-    approach_first = True
+    approach_first (OPT-IN, issue F4; off by default and in every team with a Navigation agent): a spatial skill
+    (pre reach/near(self, target)) on a target a mobile robot is not near in memory is preceded by navigate_to(target),
+    the baseline runtime's semantics (runtime/robot.prereqs). Every use is recorded as fallback F4.
+    The planner's arm choice (step['arm']) is passed to the body, which checks THAT arm (issue F3)."""
+    approach_first = False
 
     def approach_target(self, step) -> Optional[str]:
         if not self.approach_first or not getattr(self.ctx.resume, "mobile", False) or "navigate_to" not in self.ctx.caps:
@@ -89,12 +90,16 @@ class ExecutorAgent(Agent):
         pre = None
         tgt = self.approach_target(step)
         if tgt:
+            self.ctx.fallback("F4", f"{self.name}.approach_first", f"navigate_to({tgt}) inserted before {step['skill']} (not chosen by the planner)",
+                              task=task.get("task_id"))
             pre = self.ctx.body.execute(self.ctx.catalog, "navigate_to", {"target": tgt})
             self.ctx.refresh()
         if pre is not None and not pre["success"]:
             rec = {**pre, "skill": step["skill"], "failure_reason": f"approach navigate_to({tgt}) failed: {pre.get('failure_reason')}", "approach": pre}
         else:
-            rec = self.ctx.body.execute(self.ctx.catalog, step["skill"], dict(step.get("params") or {}))
+            rec = self.ctx.body.execute(self.ctx.catalog, step["skill"], dict(step.get("params") or {}), arm=step.get("arm"))
+            for fb in rec.get("fallbacks") or []:
+                self.ctx.fallback(fb.get("id"), fb.get("where"), fb.get("why"), task=task.get("task_id"), skill=step["skill"])
             if pre is not None:
                 rec["approach"] = {"target": tgt, "success": True, "evidence": pre.get("evidence")}
         n = sum(1 for h in state.get("history") or [] if h.get("executed")) + 1
@@ -215,8 +220,15 @@ class MemoryAuditNode(Agent):
             conflict = f"body reported success but memory lacks: {'; '.join(missing)}"
         elif ok and not physics and not res.get("not_executed"):
             conflict = f"body reported failure ({res.get('failure_reason')}) but the effects already hold in memory"
+        known = self.ctx.memory_ids()
+        unreg = sorted({str(f.get("obj")) for f in (res.get("facts_seen") or []) if isinstance(f.get("obj"), str) and f.get("obj") not in known
+                        and "_" in str(f.get("obj"))})
+        if unreg:
+            self.ctx.journal("unregistered_refs", agent=self.name, refs=unreg[:20],
+                             reason="facts name entities with no provenance-backed registration; planners/safety will not use them")
         key = f"{(state.get('task') or {}).get('task_id', 'duty')}:{len(state.get('history') or [])}:{int(time.time() * 1000)}"
-        rec = {"agent": self.name, "skill": step["skill"], "params": step.get("params"), "physics_ok": physics, "effects_ok": bool(ok),
+        rec = {"agent": self.name, "skill": step["skill"], "params": step.get("params"), "arm": res.get("arm"), "physics_ok": physics, "effects_ok": bool(ok),
+               "unregistered_refs": unreg[:20],
                "missing": missing, "evidence": list(ev or []), "backend": res.get("backend"), "conflict": conflict, "t": time.time()}
         if self.ctx.store is not None:
             self.ctx.store.put(("robot", self.ctx.robot, "audit"), key, rec)
