@@ -42,14 +42,16 @@ class CosmosClient:
         self.calls: List[Dict[str, Any]] = []
 
     def ask(self, prompt: str) -> Tuple[str, float]:
-        body = {"model": self.model, "temperature": 0, "max_tokens": self.max_tokens,
-                "messages": [{"role": "user", "content": prompt}]}
+        body = {"model": self.model, "temperature": 0, "messages": [{"role": "user", "content": prompt}]}
+        if self.max_tokens:                     # None = no max_tokens field (planner opt-out; vision callers keep the default)
+            body["max_tokens"] = self.max_tokens
         if os.environ.get("CROSSBOT_PLANNER_THINKING", "on").lower() == "off":   # answer directly (reasoning goes in the JSON)
             body["chat_template_kwargs"] = {"enable_thinking": False}
         req = urllib.request.Request(self.url + "/chat/completions", data=json.dumps(body).encode(),
                                      headers={"Authorization": "Bearer " + self.key, "Content-Type": "application/json"})
         t = time.time()
-        m = json.load(urllib.request.urlopen(req, timeout=self.timeout_s))["choices"][0]["message"]
+        resp = urllib.request.urlopen(req, timeout=self.timeout_s) if self.timeout_s else urllib.request.urlopen(req)   # None = no timeout
+        m = json.load(resp)["choices"][0]["message"]
         txt = "\n".join(str(m.get(k) or "") for k in ("reasoning_content", "reasoning", "content"))
         dt = time.time() - t
         self.calls.append({"s": round(dt, 2), "chars": len(txt)})
@@ -228,10 +230,12 @@ def validate_step(step: Dict[str, Any], catalog, caps: Sequence[str], known: set
     spec = catalog.get(sk)
     params = step.get("params") or {}
     want = set((spec.params or {}).keys())
-    if set(params) != want:
-        return f"{sk} takes parameters {sorted(want)}, got {sorted(params)}"
+    opt = dict(getattr(spec, "optional", None) or {})
+    if not want <= set(params) or not set(params) <= want | set(opt):
+        extra = f" (optional: {sorted(opt)})" if opt else ""
+        return f"{sk} takes parameters {sorted(want)}{extra}, got {sorted(params)}"
     for k, v in params.items():
-        kinds = str(spec.params.get(k))
+        kinds = str(spec.params.get(k) or opt.get(k))
         vals = v if isinstance(v, list) else [v]
         if kinds in ("entity", "object", "device", "robot", "entity_list"):
             bad = [x for x in vals if not isinstance(x, str) or x not in known]

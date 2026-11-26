@@ -92,6 +92,7 @@ skills:
     description: "grasp an object and lift it (two-handed when the object needs it)"
     aliases: [carry_tray]
     params: {object: object}
+    optional: {for_target: entity}   # where the object goes next (grasp choice); planner-supplied only, never injected
     requires: {min_arms: 1, end_effector_any: [dexterous_hand, parallel_gripper], payload_of: object}
     pre: ["not held_by(object, *)", "reach(self, object)", "free_hand(self)", "loose(object)"]
     effects: ["held_by(object, self)"]
