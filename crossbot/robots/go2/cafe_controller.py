@@ -1059,8 +1059,10 @@ class Go2CafeController:
 
     # ---------------- helpers used by tasks ----------------
     def drive(self, vx, vy, wz):
-        f = self.speed_factor
-        self.body.drive(float(vx) * f, float(vy) * f, float(wz) * f)
+        f = self.speed_factor                    # pace scales translation only; turning keeps the rates the policy can track
+        if f <= 0.0:                             # (scaled in-place turns stalled the Go2 at 0.27, run rv_1126_f)
+            self.body.drive(0.0, 0.0, 0.0); return
+        self.body.drive(float(vx) * f, float(vy) * f, float(wz))
 
     def depth_guard(self) -> bool:
         raw = self.body.last_raw

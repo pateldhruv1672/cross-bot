@@ -82,7 +82,13 @@ def jdump(path: Path, obj: Any) -> None:
     path = Path(path); path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(obj, indent=1, default=str), encoding="utf-8")
-    os.replace(tmp, path)
+    for k in range(20):                       # Windows: a reader holding the target open makes os.replace fail for a moment
+        try:
+            os.replace(tmp, path); return
+        except PermissionError:
+            if k == 19:
+                raise
+            time.sleep(0.01)
 
 
 class Slot:
@@ -134,7 +140,10 @@ class Slot:
         return doc
 
     def write_ready(self, sim_t: float, state: Optional[str] = None) -> None:
-        jdump(self.d / "ready.json", self.ready_doc(sim_t, state))
+        try:
+            jdump(self.d / "ready.json", self.ready_doc(sim_t, state))
+        except PermissionError as e:              # a status snapshot is not worth stopping the robots for: skip this one
+            self.journal("ready_write_skipped", robot=self.robot, error=str(e)[:200])
         self.last_ready = sim_t
 
     def next_cmd(self) -> Optional[Dict[str, Any]]:

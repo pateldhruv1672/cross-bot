@@ -83,12 +83,14 @@ class LegInertialOdometry:
     yaw: float = 0.0
     stance_band_m: float = 0.02
     accel_gain: float = 0.02
-    drift_frac: float = 0.05            # planar sigma per metre travelled (conservative until measured in this scene)
+    drift_frac: float = 0.10            # planar sigma per metre travelled; measured ~8 % in the café (rv_1126_f), kept conservative
     sigma_rate: float = 0.002           # planar sigma growth per sqrt(s) while standing
     yaw_rate_sigma: float = 0.003       # rad/s gyro bias random walk
     q_att: np.ndarray = field(default_factory=lambda: np.array([1.0, 0.0, 0.0, 0.0]))
     var_xy: float = 0.0
     var_yaw: float = 0.0
+    var0: float = 0.0
+    t_run: float = 0.0
     z: float = 0.0
     dist: float = 0.0
     n: int = 0
@@ -101,6 +103,7 @@ class LegInertialOdometry:
         self.x, self.y, self.yaw = float(x), float(y), float(yaw)
         self.q_att = np.array([math.cos(yaw / 2), 0.0, 0.0, math.sin(yaw / 2)])
         self.var_xy, self.var_yaw, self._t, self._feet, self.dist = sigma_xy ** 2, sigma_yaw ** 2, None, None, 0.0
+        self.var0, self.t_run = sigma_xy ** 2, 0.0
 
     def update(self, t: float, q: Dict[str, float], gyro: Sequence[float], accel: Sequence[float],
                foot_force: Optional[Dict[str, float]] = None, force_threshold: float = 15.0,
@@ -147,7 +150,10 @@ class LegInertialOdometry:
         ds = math.hypot(dx, dy); self.dist += ds
         if st:
             self.z = -float(np.mean([hz[k] for k in st]))
-        self.var_xy += (self.drift_frac * ds) ** 2 + self.sigma_rate ** 2 * dt
+        # drift grows linearly with distance (sigma = drift_frac * distance), not as a sum of per-step squares (which vanishes
+        # at 200 Hz: run rv_1126_f reported 0.05 m while the error was 0.34 m after 4 m)
+        self.var_xy = self.var0 + (self.drift_frac * self.dist) ** 2 + self.sigma_rate ** 2 * self.t_run
+        self.t_run += dt
         self.var_yaw += (self.yaw_rate_sigma ** 2) * dt
         self._t, self._feet, self.n = t, feet, self.n + 1
 

@@ -11,6 +11,9 @@ approaches:
   table_c: {g1: [5.25, 7.0, 180.0], go2: [5.9, 6.4, 135.0]}
 # Nominal walking speeds used by the planners (robot résumé limits for the active controllers, not datasheet maxima).
 speeds_mps: {g1: 0.15, go2: 0.55}
+# Slowest speed each controller tracks reliably (the Go2 surrogate's progress watchdog backs up below ~0.3 m/s: run
+# rv_1126_g; GR00T barely steps below 0.08 m/s). A robot never walks slower than this; spacing is then kept by holds.
+speeds_min_mps: {g1: 0.08, go2: 0.30}
 gap_rule:                 # along-route separation on the shared leg; every threshold widened by 2 x combined pose sigma
   gap_event_m: 1.5        # trailing robot posts a gap event after two fresh updates above this
   hold_m: 2.0             # leader holds locally (no planner) at or above this, or when peer telemetry is stale
@@ -18,4 +21,5 @@ gap_rule:                 # along-route separation on the shared leg; every thre
   stale_s: 3.0
   slowdown_default: 0.3   # what the leader's planner is asked to apply; the planner decides
   follow_start_m: 1.0     # follower departs once the leader is this far along the shared route
+  follow_min_m: 1.0       # follower holds locally when closer than this (+ widening) behind the leader
 telemetry_hz: 1.0

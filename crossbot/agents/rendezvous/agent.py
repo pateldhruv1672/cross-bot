@@ -79,7 +79,9 @@ class Executor:
         try:
             return json.loads((self.d / "ready.json").read_text(encoding="utf-8"))
         except Exception:
-            return {}
+            return getattr(self, "_last_ready", {})        # mid-replace on Windows: use the previous snapshot
+        finally:
+            pass
 
     def pose(self) -> Optional[dict]:
         """OWN pose estimate: controller's pose_estimate (sensor odometry) if present, else its reported pose (fallback)."""
@@ -166,6 +168,7 @@ class Agent:
         self.ex = Executor(Path(a.live), a.executor, a.robot)
         self.planner = Planner(a.robot, self.out)
         self.vmax = float(self.data["speeds_mps"][self.robot]); self.inflate = 0.35 if self.robot == "g1" else 0.30
+        self.vmin = float((self.data.get("speeds_min_mps") or {}).get(self.robot, 0.0))
         self.peer = None; self.seen = 0; self.events: List[dict] = []
         self.fallbacks: Dict[str, dict] = {}
         self.phase, self.leg_route, self.ref_route, self.goal_tab = "init", None, None, None
@@ -318,7 +321,8 @@ class Agent:
 
     def shared_leg(self, ag: dict):
         then = ag["destination"]; leader = ag["leader"] == self.robot
-        pace = float(ag["pace_mps"]); self.agreed_factor = min(1.0, pace / self.vmax) if pace > 0 else 1.0
+        pace = float(ag["pace_mps"])
+        self.agreed_factor = min(1.0, max(pace, self.vmin) / self.vmax) if pace > 0 else 1.0   # never below the tracked minimum
         self.factor = self.agreed_factor; self.ex.set_speed(self.factor, f"agreed pace {pace} m/s (proposal {ag['id']})")
         self.pub("rv_speed_change", {"factor": self.factor, "pace_mps": pace, "why": "agreed pace", "proposal_id": ag["id"]})
         gr = self.data["gap_rule"]
@@ -354,11 +358,28 @@ class Agent:
             s_peer = float(tel["payload"].get("s_ref_m") or 0.0) if tel else None
             sep = (s_me - s_peer) if (leader and s_peer is not None) else ((s_peer - s_me) if s_peer is not None else None)
             self.j("gap_check", sep=sep, fresh=fresh, th=th, s_me=round(s_me, 3), s_peer=s_peer)
+            if not leader and [e for e in self.peer_events("rv_arrived") if e["payload"].get("table") == then]:
+                if st["held"]:                           # leader stopped at its own table pose: walk on to my own pose
+                    st["held"] = False; self.factor = self.agreed_factor; self.ex.set_speed(self.factor, "leader arrived at its pose")
+                    self.pub("rv_resume", {"role": "follower", "why": "leader arrived", "factor": self.factor})
+                return
             if not leader:
+                # local spacing for the follower (no model): hold when too close behind the leader or its telemetry is stale
+                if sep is not None and fresh and sep < gr["follow_min_m"] + th["widen_m"] and not st["held"]:
+                    st["held"] = True; self.factor = 0.0; self.ex.set_speed(0.0, f"follower spacing: sep {sep:.2f} m")
+                    self.pub("rv_hold", {"sep_m": round(sep, 3), "role": "follower", "thresholds": th})
+                elif st["held"] and sep is not None and fresh and sep >= gr["follow_start_m"] + th["widen_m"] + 0.3:
+                    st["held"] = False; self.factor = self.agreed_factor; self.ex.set_speed(self.factor, f"follower resume: sep {sep:.2f} m")
+                    self.pub("rv_resume", {"sep_m": round(sep, 3), "role": "follower", "factor": self.factor})
+                elif not fresh and not st["held"]:
+                    st["held"] = True; self.factor = 0.0; self.ex.set_speed(0.0, "follower: leader telemetry stale")
+                    self.pub("rv_hold", {"sep_m": sep, "role": "follower", "fresh": False})
                 if sep is not None and fresh and sep > th["gap"]:
                     st["over"] += 1
-                    if st["over"] >= 2 and time.time() - st["gap_sent_at"] > 5.0:
-                        self.pub("rv_gap", {"sep_m": round(sep, 3), "thresholds": th, "telemetry_seq": tel["seq"]}); st["gap_sent_at"] = time.time()
+                    grew = sep - st.get("gap_sent_sep", -1e9) >= 0.3
+                    if st["over"] >= 2 and (grew or time.time() - st["gap_sent_at"] > 20.0):     # no repeat while unchanged
+                        self.pub("rv_gap", {"sep_m": round(sep, 3), "thresholds": th, "telemetry_seq": tel["seq"]})
+                        st["gap_sent_at"], st["gap_sent_sep"] = time.time(), sep
                 else:
                     st["over"] = 0
                 return
