@@ -342,6 +342,8 @@ class CafeStation:
                      ("CROSSBOT_MEMORY_WRITER", STATION_ROBOT), ("CROSSBOT_COSMOS_URL", self.cosmos_url)):
             os.environ.setdefault(k, v)
         os.environ["CROSSBOT_LIVE_DIR"] = str(Path(self.host.run_dir) / "station_internal")
+        if self.profile == "sim-fill-unverified":       # untested post-brew look-in motion is skipped; the result says fill unknown
+            os.environ["CROSSBOT_POST_BREW_LOOK"] = "0"
         argv = sys.argv
         sys.argv = [argv[0], "--port", str(self.planner[1]), "--planner-host", self.planner[0], "--then-tray", "--open-cup", "--no-record",
                     "--out", str(Path(self.host.run_dir) / "station_internal" / "collect_out")]

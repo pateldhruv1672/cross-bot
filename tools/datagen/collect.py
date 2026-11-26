@@ -3067,7 +3067,10 @@ def run_station_primitives(ep):
         if button in _MCH.BREW_S:
             facts.append({"s": "espresso_machine", "p": "brew_started", "o": button, "source": "sensed press"})
         mc = MEM.recall("customer_cup")
-        if mc is not None and in_slot_now(mc["xyz"], scene_from_memory()):
+        if os.environ.get("CROSSBOT_POST_BREW_LOOK", "1") == "0":      # profile sim-fill-unverified (cafe trial): no look-in motion
+            meas["fill_after_brew"] = {"fill": None, "interior_visible": False, "measured": False,
+                                       "why": "post-brew wrist look skipped by run profile (camera fill verification deferred); fill unknown"}
+        elif mc is not None and in_slot_now(mc["xyz"], scene_from_memory()):
             fm, fx_ = fill_in_slot(side_pref=side)
             meas["fill_after_brew"] = fm; facts += fx_          # contents(cup, coffee) only when the camera measured it
         else:
