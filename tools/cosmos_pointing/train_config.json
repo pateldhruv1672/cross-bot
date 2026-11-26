@@ -1,0 +1,21 @@
+{
+ "model": "models/Cosmos-Reason2-2B",
+ "subset": "robopoint_subset.json",
+ "images_root": "images",
+ "output_dir": "runs/lora_r32_robopoint25k",
+ "seed": 20261125,
+ "lora_r": 32,
+ "lora_alpha": 64,
+ "lora_dropout": 0.05,
+ "lr": 0.0001,
+ "warmup_ratio": 0.03,
+ "epochs": 1.8,
+ "max_steps": 0,
+ "grad_accum": 8,
+ "max_pixels": 307200,
+ "log_every": 25,
+ "eval_every": 500,
+ "save_every": 500,
+ "val_rows": 200,
+ "notes": "25,143 RoboPoint rows (9,325 object_ref, 12,818 region_ref, 3,000 text_vqa; 3% val). Smoke: 4.2 s/step at grad_accum 8, 7.4 GB peak -> ~6.4 h for 1.8 epochs."
+}
