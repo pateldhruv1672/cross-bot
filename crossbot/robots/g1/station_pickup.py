@@ -645,7 +645,18 @@ try:
         elif phase == "pre_pick":
             # rim grip: the validated walking posture keeps the hands low; standing at s1 (hands still short of the table edge)
             # the arms move in joint space to 3 cm above the pinch pre-grasp, then the pick walks in with the hands above the table
-            body.drive(0.0, 0.0, 0.0, "hold")
+            # station-keeping: the raise pushes the pelvis back (g1pick5_r2 truth: 4.6 cm south in 1.6 s at zero command), so hold
+            # the lidar-referenced stance with small heading-held steps; the 5 cm drift check still stops the run
+            err_sk = math.dist(p[:2], job["stance_ref"])
+            if err_sk > 0.015:
+                (vx_sk, vy_sk), _ = body_vel_to(p, job["stance_ref"], 0.10, kp=3.0)
+                wz_sk = float(np.clip(math.radians(1.5 * wrap(90.0 - p[3])), -0.2, 0.2))
+                body.drive(vx_sk, vy_sk, wz_sk, "hold")
+                if t - job.get("t_sk_log", -1e9) >= 0.5:
+                    job["t_sk_log"] = t; ev("station_keep", sim_t=t, err_m=round(err_sk, 4), cmd=[round(vx_sk, 3), round(vy_sk, 3), round(wz_sk, 3)])
+                RES["station_keep_max_err_m"] = max(RES.get("station_keep_max_err_m", 0.0), round(err_sk, 4))
+            else:
+                body.drive(0.0, 0.0, 0.0, "hold")
             ns_ = body.ns; ctrl_ = body.e["ctrl"]; Mm = ns_["M"]
             if "q_from" not in job:
                 job["q_from"] = {s_: ctrl_.upper_goal[ctrl_.arm_slices[s_]].copy() for s_ in ("left", "right")}
