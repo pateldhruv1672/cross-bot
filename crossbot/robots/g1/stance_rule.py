@@ -4,7 +4,7 @@ The earlier 5 cm pelvis test measured the wrong thing: with planted feet the GR0
 balance the arms (quasi-static, g1pick7_r2). This rule watches the feet instead, from the robot's own sensors only:
   - foot positions = estimated pelvis pose (leg-inertial odometry corrected by the standing MID-360 scan-to-scan fixes)
     composed with the leg kinematics (joint encoders);
-  - stop if either foot moves more than foot_max_m (2 cm) or a step is taken (a foot rises more than step_lift_m above
+  - stop if a foot moves more than foot_max_m (2 cm), measured as the change of the left-to-right foot vector, or a step is taken (a foot rises more than step_lift_m above
     its own tilt-corrected height at the reference, measured against the lower foot);
   - allow the pelvis to shift relative to the feet up to rel_max_m (12 cm);
   - stop if the lidar-referenced base (midpoint of the feet) moves more than base_max_m (5 cm).
@@ -55,7 +55,11 @@ class StanceDriftRule:
         if self.ref is None:
             raise RuntimeError("no reference")
         fw = self._world(pose_xy, yaw_rad, feet_b)
-        foot = {k: float(np.linalg.norm(fw[k] - self.ref["feet_w"][k])) for k in fw}
+        # foot motion (coordinator 10:5x, stationLowered/stanceDriftRule/footMotionDefinition): change of the left-to-right foot
+        # vector since the reference; common-mode pose or tilt error moves both feet alike and cancels, a sliding or stepping foot
+        # changes it. Motion of both feet together is covered by the base (feet midpoint) check below.
+        foot_abs = {k: float(np.linalg.norm(fw[k] - self.ref["feet_w"][k])) for k in fw}
+        foot = {"interfoot": float(np.linalg.norm((fw["left"] - fw["right"]) - (self.ref["feet_w"]["left"] - self.ref["feet_w"]["right"])))}
         mid = (fw["left"] + fw["right"]) / 2.0
         base = float(np.linalg.norm(mid - self.ref["mid_w"]))
         rel_b = -(np.asarray(feet_b["left"], float)[:2] + np.asarray(feet_b["right"], float)[:2]) / 2.0
@@ -63,9 +67,8 @@ class StanceDriftRule:
         lift = self._lift(feet_h)
         why = []
         if lift > self.step_lift: why.append(f"step: foot lifted {lift * 100:.1f} cm")
-        for k, v in foot.items():
-            if v > self.foot_max: why.append(f"{k} foot moved {v * 100:.1f} cm")
+        if foot["interfoot"] > self.foot_max: why.append(f"foot moved {foot['interfoot'] * 100:.1f} cm (left-to-right foot vector)")
         if base > self.base_max: why.append(f"base moved {base * 100:.1f} cm")
         if rel > self.rel_max: why.append(f"pelvis shifted {rel * 100:.1f} cm relative to the feet")
-        return {"foot_m": {k: round(v, 4) for k, v in foot.items()}, "base_m": round(base, 4), "pelvis_rel_feet_m": round(rel, 4),
+        return {"foot_m": {k: round(v, 4) for k, v in foot.items()}, "foot_abs_m": {k: round(v, 4) for k, v in foot_abs.items()}, "base_m": round(base, 4), "pelvis_rel_feet_m": round(rel, 4),
                 "lift_m": round(lift, 4), "ok": not why, "why": why}
