@@ -760,7 +760,7 @@ class _Nav:
         if self.stage == "anchor":                                # stand still for one static-structure re-anchoring attempt
             c._slow_phase = False
             if not c.anchor_busy() and t - self.anchor_t0 > 0.2:
-                m_ = getattr(c, "last_anchor_result", None) or {}
+                m_ = c.anchor_result()
                 self.anchor_tries = getattr(self, "anchor_tries", 0) + 1
                 if (not m_.get("ok") and self.anchor_tries < 4 and c.nearest_person(p)[0] >= c.disk_m + c.own_sigma()
                         and "SAM 3" not in str(m_.get("reason"))):
@@ -786,11 +786,18 @@ class _Nav:
             else:
                 r = c.planner.astar(p, self.goal, c.people_xy(), c.people_radius())
                 if r is None:
+                    if getattr(c.body, "lidar", None) is not None and getattr(self, "nopath_waits", 0) < 2:
+                        self.nopath_waits = getattr(self, "nopath_waits", 0) + 1     # wait in place, stationary fix, replan
+                        c.event("no_path_wait", xy=_r(p), sigma=round(c.own_sigma(), 3), wait=self.nopath_waits)
+                        c.anchor_request(f"no path (sigma {c.own_sigma():.2f} m): stationary fix"); c.last_anchor_t = t
+                        self.stage, self.after_anchor, self.anchor_t0 = "anchor", "plan", t
+                        return "run", (0.0, 0.0, 0.0)
                     return "fail", f"no path to {_r(self.goal, 2)} on prior + observed map"
                 self.wps = [np.array(w) for w in r[0]]
                 self.legs.append({"waypoints": [_r(w) for w in self.wps], "astar_len_m": round(r[1], 2)})
             self.best = (1e9, 9.0, t); self.stage = "nav"
-        if self.stage == "nav" and self.wps and not c.anchor_busy() and t - c.last_anchor_t > 12.0 and c.nearest_person(p)[0] >= c.disk_m + c.own_sigma():
+        last_fix = c.last_still_fix_t if getattr(c.body, "lidar", None) is not None else c.last_anchor_t
+        if self.stage == "nav" and self.wps and not c.anchor_busy() and t - last_fix > 12.0 and c.nearest_person(p)[0] >= c.disk_m + c.own_sigma():
             why = None
             if c.own_sigma() > c.anchor_sigma_trigger:
                 why = f"sigma {c.own_sigma():.2f} m > {c.anchor_sigma_trigger}"
@@ -1104,7 +1111,9 @@ class Go2CafeController:
         self.lidar_buf, self.lidar_fut, self.last_lidar_match_t, self._lidar_logged = [], None, -1e9, False
         self.lidar_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="go2-lidar-match")
         self.lidar_match_period, self.lidar_lag_m, self.lidar_min_range_m = 1.0, 0.03, 0.5
-        self.lidar_sigma_scale = 1.5          # go2_a18: sigma covered 83 % of samples, 94 % at 1.5 sigma
+        self.lidar_sigma_floor = {"lidar": 0.35, "lidar_still": 0.20}   # smallest floors with >= 90 % coverage per class
+        self._lidar_still_req, self.lidar_still_fut, self._lidar_still_req_t, self.last_still_fix_t = False, None, -1e9, -1e9
+        self.lidar_still_s, self._lidar_still_result = 2.0, None
         self.jump_gate_k, self.jump_confirm_s, self.jump_agree_m, self._jump_pending = 2.0, 4.0, 0.2, None
         self._pass_sigma = None; self.anchor_fut = None; self._anchor_pending = False; self._anchor_why = ""; self.last_anchor_t = -1e9; self._still_since = 0.0
         self.guard_stop_m = 0.6              # depth guard: stop when the nearest 3 % of the central view is closer than this
@@ -1281,11 +1290,16 @@ class Go2CafeController:
         if getattr(b, "lidar", None) is None:
             return
         o = b.odom
+        if getattr(self, "_lidar_matcher", None) is None:
+            from crossbot.sensors.static_map_match import StaticMapMatcher
+            # lidar: low wall/counter/table bases are visible (z from 0.08 m), residual up to one map cell (0.05 m)
+            self._lidar_matcher = StaticMapMatcher(REPO / "envs" / "coffee_lab" / "maps" / "coffee_lab.yaml", z_band=(0.08, 1.5),
+                                                   min_inliers=200, max_resid_m=0.055)
         got = b.lidar_world()
         if got is not None:
             pts, n_scans, rng = got
             far = rng > self.lidar_min_range_m                       # go2_a17: median range 0.40 m = returns from the robot's own body
-            self.lidar_buf.append((t, o.yaw, pts[far])); self.lidar_buf = [x for x in self.lidar_buf if t - x[0] <= 1.2]
+            self.lidar_buf.append((t, o.yaw, pts[far])); self.lidar_buf = [x for x in self.lidar_buf if t - x[0] <= self.lidar_still_s + 0.5]
             self.counts["lidar_scans"] = self.counts.get("lidar_scans", 0) + n_scans
             if not self._lidar_logged and len(pts):
                 self._lidar_logged = True
@@ -1299,17 +1313,31 @@ class Go2CafeController:
             except Exception as e:
                 self.event("lidar_match_error", error=f"{type(e).__name__}: {e}"[:200])
             self.lidar_fut = None
+        if self.lidar_still_fut is not None and self.lidar_still_fut.done():
+            try:
+                r = self.lidar_still_fut.result(); r["source"] = "lidar_still"
+                self._apply_walking_match(r, lag_m=0.0, tag="lidar_still")
+                self._lidar_still_result = dict(r.get("match") or {}, ok=bool(self._last_apply_ok), source="lidar_still", t=t)
+            except Exception as e:
+                self.event("lidar_match_error", error=f"{type(e).__name__}: {e}"[:200])
+            self.lidar_still_fut = None
+        if self._lidar_still_req and self.lidar_still_fut is None and t - self._still_since >= self.lidar_still_s + 0.3:
+            # STATIONARY fix: several full L1 revolutions taken while standing still, matched as one scan
+            sel = [x[2] for x in self.lidar_buf if x[0] >= self._still_since + 0.3]
+            if sel:
+                P_ = np.concatenate(sel, 0)
+                for q in self.people_xy():
+                    P_ = P_[np.linalg.norm(P_[:, :2] - np.asarray(q[:2], float)[None, :], axis=1) > 0.45]
+                if getattr(self, "_lidar_matcher", None) is not None:
+                    pose_xy = [o.x, o.y]; yaw0 = o.yaw; sig = self.own_sigma(); mt = self._lidar_matcher; ns = len(sel)
+                    self.lidar_still_fut = self.lidar_pool.submit(lambda: {"match": mt.match(P_, pose_xy, sig), "pose_yaw": yaw0, "n": int(len(P_)), "batches": ns})
+                    self._lidar_still_req = False; self.last_still_fix_t = t
         if self.lidar_fut is None and t - self.last_lidar_match_t >= self.lidar_match_period and self.lidar_buf:
             sel = [x[2] for x in self.lidar_buf if t - x[0] <= 1.0 and abs(_wrap(o.yaw - x[1])) <= math.radians(3.0)]
             if sel:
                 P_ = np.concatenate(sel, 0)
                 for q in self.people_xy():
                     P_ = P_[np.linalg.norm(P_[:, :2] - np.asarray(q[:2], float)[None, :], axis=1) > 0.45]
-                if getattr(self, "_lidar_matcher", None) is None:
-                    from crossbot.sensors.static_map_match import StaticMapMatcher
-                    # lidar: low wall/counter/table bases are visible (z from 0.08 m), residual up to one map cell (0.05 m)
-                    self._lidar_matcher = StaticMapMatcher(REPO / "envs" / "coffee_lab" / "maps" / "coffee_lab.yaml", z_band=(0.08, 1.5),
-                                                           min_inliers=200, max_resid_m=0.055)
                 pose_xy = [o.x, o.y]; yaw0 = o.yaw; sig = self.own_sigma(); mt = self._lidar_matcher
                 self.lidar_fut = self.lidar_pool.submit(lambda: {"match": mt.match(P_, pose_xy, sig), "pose_yaw": yaw0, "n": int(len(P_))})
                 self.last_lidar_match_t = t
@@ -1341,21 +1369,33 @@ class Go2CafeController:
                 self._jump_pending = None
         if ok:
             o.x += m["dx"]; o.y += m["dy"]
-            floor = self.lidar_sigma_scale if tag == "lidar" else 1.0
-            self._s0 = float(m["sigma_xy_m"]) * floor + (self.walk_match_lag_m if lag_m is None else lag_m)
+            s0 = float(m["sigma_xy_m"]) + (self.walk_match_lag_m if lag_m is None else lag_m)
+            if tag in self.lidar_sigma_floor:          # data-sized floors (offline on go2_a18 + go2_a19, record sensorCheckA8)
+                s0 = max(s0, self.lidar_sigma_floor[tag])
+            self._s0 = s0
             self._ver = self._unver = self._slow = self._slip = 0.0
             o.ext_var = self._s0 ** 2
             self.counts[kk] = self.counts.get(kk, 0) + 1
             self.last_anchor_t = self.sim_t
+        self._last_apply_ok = ok
         if ok or gate or self.counts[ka] % 5 == 0:
             self.event("walk_match", source=tag, accepted=ok, gate=gate, head_change_deg=round(math.degrees(dyaw), 2), **{k: v for k, v in m.items()})
 
     def anchor_request(self, why: str) -> None:
         if getattr(self.body, "odom", None) is not None and self.anchor_fut is None:
             self._anchor_why = why; self._anchor_pending = True
+        if getattr(self.body, "lidar", None) is not None:
+            self._lidar_still_req, self._lidar_still_req_t, self._lidar_still_result = True, self.sim_t, None
 
     def anchor_busy(self) -> bool:
-        return bool(self._anchor_pending or self.anchor_fut is not None)
+        return bool(self._anchor_pending or self.anchor_fut is not None or self._lidar_still_req or self.lidar_still_fut is not None)
+
+    def anchor_result(self) -> dict:
+        """Result used by the anchor stage: an accepted stationary lidar fix wins over the head-depth frame."""
+        ls = self._lidar_still_result
+        if ls and ls.get("ok"):
+            return ls
+        return getattr(self, "last_anchor_result", None) or {}
 
     def _anchor_tick(self, t: float) -> None:
         """Re-anchoring on static structure (crossbot.sensors.static_map_match) from one STATIONARY head depth frame with SAM 3
@@ -1396,7 +1436,7 @@ class Go2CafeController:
             self.obs.save(self.map_dir, "final")
         except Exception:
             pass
-        _jdump(self.exec_dir / "controller_report.json", {"counts": self.counts, "explored_map": self.obs.summary(), "events": self.events[-400:]})
+        _jdump(self.exec_dir / "controller_report.json", {"counts": self.counts, "explored_map": self.obs.summary(), "events": self.events[-2500:]})
         if getattr(self.body, "score_log", None):                   # SCORING ONLY (after-run odometry error), never read in the run
             _jdump(self.score_dir / "odometry_scoring.json", {"scoring_only": True, "samples": self.body.score_log})
         self.body.stop()
