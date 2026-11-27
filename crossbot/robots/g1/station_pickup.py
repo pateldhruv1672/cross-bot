@@ -554,6 +554,38 @@ try:
         D = Wp[:, :2] - np.array(pe[:2])
         return np.stack([c_ * D[:, 0] + s_ * D[:, 1], -s_ * D[:, 0] + c_ * D[:, 1]], 1), Mp
 
+    def stance_stop_disk(t, W_tray):
+        """Robot-sensed stop disk at the settled stance: MID-360 + head depth in the estimated frame; the target surface
+        (station in front of the tray's near edge, located from the tag when seen) and the robot itself (carry footprint,
+        0.25 m around each wrist) are excluded; 0.5 m + the nearest point's 2-sigma sensor noise."""
+        Wp, Mp = sensor_points_world()
+        if Wp is None:
+            return {"ok": False, "why": "no sensor points"}
+        k_ = (Wp[:, 2] > 0.05) & (Wp[:, 2] < 1.9); Wp, Mp = Wp[k_], Mp[k_]
+        if W_tray is not None:
+            c_ = W_tray[:2, 3]; ux = W_tray[:2, 0] / np.linalg.norm(W_tray[:2, 0]); rt = np.array([ux[1], -ux[0]])
+            al = (Wp[:, :2] - c_) @ ux; la = (Wp[:, :2] - c_) @ rt
+            lo, hi = ST_BOX[0] - S1[0], ST_BOX[1] - S1[0]        # station extent along the edge (incl. 6 cm margin), tray-relative (layout L1)
+            tgt = (al >= -TRAY_HALF_LEN - 0.05) & (la >= lo) & (la <= hi)
+        else:
+            tgt = in_box(Wp, (ST_BOX[0] - 0.05, ST_BOX[1] + 0.05, ST_BOX[2] - 0.05, ST_BOX[3] + 0.05))
+        e_ = body.e; qn = body.ns["npy"](e_["art"].get_dof_positions())[0]
+        qd = {nm: float(qn[i]) for nm, i in e_["dof"].items() if nm.endswith("_joint")}
+        T_wp = np.eye(4); rx = body.odom.root_xyzw(); T_wp[:3, :3] = body.ns["quat_xyzw_to_matrix"](rx[3:7]); T_wp[:3, 3] = rx[:3]
+        hands = np.zeros(len(Wp), bool)
+        for s_ in ("left", "right"):
+            hands |= np.linalg.norm(Wp - (T_wp @ body.ns["model"].transform("pelvis", f"{s_}_wrist_yaw_link", qd))[:3, 3], axis=1) < 0.25
+        pe = body.pose_lab(); yw = math.radians(pe[3]); c2, s2 = math.cos(yw), math.sin(yw)
+        D = Wp[:, :2] - np.array(pe[:2]); B = np.stack([c2 * D[:, 0] + s2 * D[:, 1], -s2 * D[:, 0] + c2 * D[:, 1]], 1)
+        own = CCm.inside(B, FOOT * 1.04)
+        keep = ~tgt & ~own & ~hands
+        r_ = SB.stop_disk(B, keep, lambda j: CCm.point_noise_2sigma(int(Mp[j, 0]), float(Mp[j, 1])))
+        if r_.get("away_body_xy"):
+            ab = np.array(r_["away_body_xy"]); r_["away_world_xy"] = [round(float(c2 * ab[0] - s2 * ab[1]), 3), round(float(s2 * ab[0] + c2 * ab[1]), 3)]
+        r_["excluded"] = {"target": int(tgt.sum()), "own": int(own.sum()), "hands": int(hands.sum())}
+        RES.setdefault("stance_stop_disk", []).append({"t": round(t, 2), **r_}); ev("stance_stop_disk", sim_t=t, **r_)
+        return r_
+
     def carry_gate(t, phase_):
         """Live footprint-edge clearance on each new MID-360 scan. None when there is no new scan."""
         if lid["n"] == gate_state["last_scan"]:
@@ -637,12 +669,19 @@ try:
             xc["lidar_lateral_minus_tag_m"] = round((p_[0] - S1[0]) - lat, 4)
         out["cross_checks"] = xc
         ok_, why_ = SB.decide(edge, lat, dyaw, edge_band=BAND_EDGE, lat_max=a.band_lat, yaw_max=a.band_yaw)
+        disk_ = stance_stop_disk(t, W_tag); out["stop_disk"] = disk_
+        if not disk_.get("ok"):
+            ok_ = False
+            why_ = why_ + [f"stop disk: nearest non-target point {disk_.get('distance_m')} m < 0.5 m + noise {disk_.get('noise_m')} m" if disk_.get("distance_m") is not None else "stop disk: " + str(disk_.get("why"))]
         out["ok"], out["why"] = ok_, why_
         if ok_ and W_tag is not None:
             job["tag_W"] = W_tag                    # grasp reference, measured with the feet planted and before the arms rise
         e_goal = a.aim_edge
         y_t = p_[1] + ((edge - e_goal) if edge is not None else 0.0)
-        out["target"] = [round(float(c_ref[0]) + a.aim_right, 4), round(y_t, 4)]
+        tgt_xy = np.array([float(c_ref[0]) + a.aim_right, y_t])
+        if not disk_.get("ok") and disk_.get("away_world_xy"):
+            tgt_xy = tgt_xy + np.array(disk_["away_world_xy"]) * (float(disk_.get("deficit_m") or 0.0) + 0.03)   # away from the nearest non-target point
+        out["target"] = [round(float(tgt_xy[0]), 4), round(float(tgt_xy[1]), 4)]
         RES.setdefault("stance_acceptance", []).append({"t": round(t, 2), **out})
         return out
 
