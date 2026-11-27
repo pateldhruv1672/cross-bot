@@ -226,7 +226,9 @@ try:
                              max_resid_m=0.055 if a.anchor_source == "lidar" else 0.035)
     (run / "anchors").mkdir(exist_ok=True)
     from crossbot.sensors.scan_to_scan import ScanRegistrar2D
-    REG = ScanRegistrar2D()                     # stationary MID-360 scan-to-scan fixes at the stance (coordinator 08:2x)
+    REG = ScanRegistrar2D()
+    RAISE_S = 15.0                                # attempt 7 (a): slow arm raise to the rim pre-grasp
+    SK_ON_M, SK_OFF_M, SK_VMIN, SK_VMAX = 0.03, 0.015, 0.055, 0.10   # attempt 7 (b): station-keeping hysteresis and speeds                     # stationary MID-360 scan-to-scan fixes at the stance (coordinator 08:2x)
     LIDAR = None
     if a.anchor_source == "lidar":
         from crossbot.sensors.isaac_rig import attach_lidar
@@ -647,16 +649,30 @@ try:
             # the arms move in joint space to 3 cm above the pinch pre-grasp, then the pick walks in with the hands above the table
             # station-keeping: the raise pushes the pelvis back (g1pick5_r2 truth: 4.6 cm south in 1.6 s at zero command), so hold
             # the lidar-referenced stance with small heading-held steps; the 5 cm drift check still stops the run
+            # station-keeping (attempt 7, coordinator 09:0x): engage only when the 1 s-mean drift estimate exceeds 3 cm, release
+            # below 1 cm; while engaged never command under GR00T's Walk threshold (wbc.py: |cmd| < 0.05 m/s runs Balance, which
+            # does not track velocity), so small errors stay in Balance. The 5 cm drift check is unchanged.
+            # the instantaneous lidar-corrected estimate drives it (offline: engaging/controlling on the 1 s mean lags and overshoots
+            # to 6 cm with the 0.055 m/s floor; on the instantaneous estimate 2.4-3.9 cm at the slow raise, 4.8-5.5 if the push stays)
+            m_sk = stance_mean(t)
             err_sk = math.dist(p[:2], job["stance_ref"])
-            if err_sk > 0.015:
-                (vx_sk, vy_sk), _ = body_vel_to(p, job["stance_ref"], 0.10, kp=3.0)
+            err_1s = math.dist(m_sk, job["stance_ref"]) if m_sk is not None else None
+            if not job.get("sk_on") and err_sk > SK_ON_M:
+                job["sk_on"] = True; ev("station_keep_on", sim_t=t, err_m=round(err_sk, 4))
+            elif job.get("sk_on") and err_sk < SK_OFF_M:
+                job["sk_on"] = False; ev("station_keep_off", sim_t=t, err_m=round(err_sk, 4))
+            if job.get("sk_on"):
+                (vx_sk, vy_sk), _ = body_vel_to(p, job["stance_ref"], 1.0, kp=1.0)
+                n_sk = math.hypot(vx_sk, vy_sk) or 1e-9
+                sp_sk = min(SK_VMAX, max(SK_VMIN, 3.0 * err_sk))
+                vx_sk, vy_sk = sp_sk * vx_sk / n_sk, sp_sk * vy_sk / n_sk
                 wz_sk = float(np.clip(math.radians(1.5 * wrap(90.0 - p[3])), -0.2, 0.2))
                 body.drive(vx_sk, vy_sk, wz_sk, "hold")
                 if t - job.get("t_sk_log", -1e9) >= 0.5:
                     job["t_sk_log"] = t; ev("station_keep", sim_t=t, err_m=round(err_sk, 4), cmd=[round(vx_sk, 3), round(vy_sk, 3), round(wz_sk, 3)])
-                RES["station_keep_max_err_m"] = max(RES.get("station_keep_max_err_m", 0.0), round(err_sk, 4))
             else:
                 body.drive(0.0, 0.0, 0.0, "hold")
+            RES["station_keep_max_err_m"] = max(RES.get("station_keep_max_err_m", 0.0), round(err_sk, 4))
             ns_ = body.ns; ctrl_ = body.e["ctrl"]; Mm = ns_["M"]
             if "q_from" not in job:
                 job["q_from"] = {s_: ctrl_.upper_goal[ctrl_.arm_slices[s_]].copy() for s_ in ("left", "right")}
@@ -679,10 +695,16 @@ try:
                         job["q_to"][s_] = best_[1]; errs_[s_] = round(1000 * best_[2], 1)
                     ev("raise_start", sim_t=t, ik_err_mm=errs_, q_to={k: np.round(v, 2).tolist() for k, v in job["q_to"].items()})
                 job["t_raise"] = t
-            a_ = min(1.0, (t - job["t_raise"]) / 6.0)
+            a_ = min(1.0, (t - job["t_raise"]) / RAISE_S)
+            if t - job.get("t_rp_log", -1e9) >= 0.5:         # pelvis displacement against raise fraction (rate-driven vs quasi-static)
+                job["t_rp_log"] = t
+                RES.setdefault("raise_profile", []).append({"t": round(t, 2), "frac": round(a_, 3), "disp_est_m": round(math.dist(p[:2], job["stance_ref"]), 4),
+                    "disp_1s_m": None if err_1s is None else round(err_1s, 4), "dy_body_m": round(-math.sin(math.radians(p[3])) * (p[0] - job["stance_ref"][0]) + math.cos(math.radians(p[3])) * (p[1] - job["stance_ref"][1]), 4),
+                    "sk_on": bool(job.get("sk_on")), "zupt": bool(getattr(body.odom, "zupt_active", False))})
+                ev("raise_progress", **RES["raise_profile"][-1])
             ctrl_.set_upper({n: float(v) for s_ in ("left", "right")
                              for n, v in zip(Mm.ARM_JOINTS[s_], (1 - a_) * job["q_from"][s_] + a_ * job["q_to"][s_])})
-            if t - job["t_raise"] >= 7.0:
+            if t - job["t_raise"] >= RAISE_S + 1.0:
                 body.e["ext_perc_wait"] = True          # tray_sim waits at its stop for the re-perception below
                 body.begin_pick("tray"); phase, t_ph = "pick", t
                 ev("pick_start", sim_t=t, est=p, sigma=sg)
