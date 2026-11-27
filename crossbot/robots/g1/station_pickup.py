@@ -232,6 +232,8 @@ try:
     (run / "anchors").mkdir(exist_ok=True)
     from crossbot.sensors.scan_to_scan import ScanRegistrar2D
     REG = ScanRegistrar2D()
+    from crossbot.robots.g1.stance_rule import StanceDriftRule
+    SRULE = StanceDriftRule()
     RAISE_S = 15.0                                # attempt 7 (a): slow arm raise to the rim pre-grasp
     SK_ON_M, SK_OFF_M, SK_VMIN, SK_VMAX = 0.03, 0.015, 0.055, 0.10   # attempt 7 (b): station-keeping hysteresis and speeds                     # stationary MID-360 scan-to-scan fixes at the stance (coordinator 08:2x)
     LIDAR = None
@@ -273,6 +275,27 @@ try:
         T_pl = body.ns["model"].transform("pelvis", "mid360_link", {n: float(qn[e_["dof"][n]]) for n in ("waist_yaw_joint", "waist_roll_joint", "waist_pitch_joint")})
         T_wl = T_wp @ T_pl
         return (T_wl[:3, :3] @ p_.T).T + T_wl[:3, 3]
+
+    def feet_now():
+        """Pelvis-frame soles from the joint encoders, and their heights in the gravity frame (estimated attitude)."""
+        from crossbot.robots.g1.odometry import foot_positions as _fp
+        e_ = body.e; qn = body.ns["npy"](e_["art"].get_dof_positions())[0]
+        qd = {n: float(qn[i]) for n, i in e_["dof"].items() if n.endswith("_joint")}
+        fb = _fp(body.ns["model"], qd); Rw = body.odom.R_wb()
+        return {k: np.asarray(v, float) for k, v in fb.items()}, {k: float((Rw @ np.asarray(v, float))[2]) for k, v in fb.items()}
+
+    def set_rule_ref(t, why):
+        fb, _ = feet_now(); p_ = body.pose_lab()
+        SRULE.set_reference(p_[:2], math.radians(p_[3]), fb)
+        ev("stance_rule_ref", sim_t=t, why=why, est=p_, feet_b={k: [round(float(x), 4) for x in v[:2]] for k, v in fb.items()})
+
+    def rule_check(t):
+        fb, fh = feet_now(); p_ = body.pose_lab()
+        c_ = SRULE.check(p_[:2], math.radians(p_[3]), fb, fh)
+        RES["stance_rule_max"] = {k: max(float(RES.get("stance_rule_max", {}).get(k, 0.0)), float(v)) for k, v in
+                                  (("foot_m", max(c_["foot_m"].values())), ("base_m", c_["base_m"]), ("pelvis_rel_feet_m", c_["pelvis_rel_feet_m"]), ("lift_m", c_["lift_m"]))}
+        job["rule_last"] = c_
+        return c_
 
     def s2s_fix(t, why, apply):
         """Register the latest MID-360 scan to the stance reference; apply=True shifts the estimate onto the reference frame
@@ -539,6 +562,27 @@ try:
                 if job["s2s_fail"] >= 4:
                     body.drive(0.0, 0.0, 0.0, "hold")
                     RES["stopped"] = f"stationary lidar fix rejected 4 times in a row during {phase}: " + str(RES["s2s"][-1].get("reason")); break
+        if phase in ("pre_pick", "pick") and SRULE.ref is not None and job.get("rule_active", True):
+            # stance rule (coordinator 09:2x, stationLowered/stanceDriftRule): feet from the lidar-corrected estimate x leg
+            # kinematics; stop on a foot moving > 2 cm, a step, the base moving > 5 cm, or the pelvis shifting > 12 cm vs the feet
+            pass_ = True
+            if phase == "pick":
+                ph_t = body.e.get("phase")
+                if ph_t == "stop" and job.get("grasp_ref_t") is None and job.get("t_stop") is not None and t - job["t_stop"] >= 1.0:
+                    set_rule_ref(t, "grasp_stop")
+                    job["grasp_ref_t"] = t
+                if ph_t in ("lift", "remove", "hold", "ext_hold") or job.get("grasp_ref_t") is None:
+                    pass_ = False                     # walk-in (steps expected) and the lift itself are outside the rule
+                    if ph_t in ("lift", "remove", "hold", "ext_hold"):
+                        job["rule_active"] = False; ev("stance_rule_end", sim_t=t, phase_tray=ph_t)
+            if pass_:
+                c_ = rule_check(t)
+                job["rule_bad_since"] = (job.get("rule_bad_since") or t) if not c_["ok"] else None
+                if not c_["ok"] and t - job["rule_bad_since"] >= 0.2:
+                    body.drive(0.0, 0.0, 0.0, "hold")
+                    ev("stance_rule_stop", sim_t=t, phase=phase, phase_tray=body.e.get("phase"), **c_)
+                    RES["stopped"] = "stance rule: " + "; ".join(c_["why"])
+                    break
         if phase == "bind":
             if t >= 3.0:
                 phase = "plan"
@@ -602,14 +646,6 @@ try:
                 body.drive(0.0, 0.0, 0.0, "hold"); phase, t_ph = "stance_settle", t
                 job["stance_ref"] = None            # taken once the robot has stood still for 2 s (g1pick2_r3 stopped while it stepped to rest)
                 ev("at_s1", sim_t=t, est=p, sigma=sg, dist=round(dist, 3))
-        elif phase in ("stance_settle", "pre_pick") and job.get("stance_ref") is not None and \
-                stance_mean(t) is not None and math.dist(stance_mean(t), job["stance_ref"]) > 0.05:
-            # drift = 1 s mean of the estimated pelvis vs its settled 1 s mean (the standing policy sways +-10 cm step to step:
-            # attempt-3 r1 truth 5.64-5.92 m within 2 s at zero command, so an instantaneous 5 cm test stops on sway)
-            body.drive(0.0, 0.0, 0.0, "hold")
-            ev("stance_drift", sim_t=t, phase=phase, estimated_drift_1s_mean_m=round(math.dist(stance_mean(t), job["stance_ref"]), 3))
-            RES["stopped"] = "pelvis drift (1 s mean) exceeded 5 cm before grasp"
-            break
         elif phase == "stance_settle":
             body.drive(0.0, 0.0, 0.0, "hold")
             if not job.get("s1_anchor") and t - t_ph >= 1.5:     # standing still: one direct (unblended) lidar fix, then measure drift
@@ -652,7 +688,7 @@ try:
                 if not rr_.get("ok"):
                     RES["stopped"] = "stationary lidar fix rejected at the stance: " + str(rr_.get("reason")); break
                 s2s_fix(t, "stance", apply=True); POSE_BUF.clear()
-                p = body.pose_lab(); job["stance_ref"] = p[:2]
+                p = body.pose_lab(); job["stance_ref"] = p[:2]; set_rule_ref(t, "stance")
                 ev("stance_ref", sim_t=t, est=p, lidar_fix=[rr_["dx"], rr_["dy"], rr_["dyaw_deg"]], sigma=sg)
             if job.get("stance_ref") is not None and t - job.get("t_perc_try", -1e9) >= 1.0:
                 job["t_perc_try"] = t; job["perc_tries"] = job.get("perc_tries", 0) + 1
@@ -718,7 +754,8 @@ try:
                 job["t_rp_log"] = t
                 RES.setdefault("raise_profile", []).append({"t": round(t, 2), "frac": round(a_, 3), "disp_est_m": round(math.dist(p[:2], job["stance_ref"]), 4),
                     "disp_1s_m": None if err_1s is None else round(err_1s, 4), "dy_body_m": round(-math.sin(math.radians(p[3])) * (p[0] - job["stance_ref"][0]) + math.cos(math.radians(p[3])) * (p[1] - job["stance_ref"][1]), 4),
-                    "sk_on": bool(job.get("sk_on")), "zupt": bool(getattr(body.odom, "zupt_active", False))})
+                    "sk_on": bool(job.get("sk_on")), "zupt": bool(getattr(body.odom, "zupt_active", False)),
+                    "rule": job.get("rule_last")})
                 ev("raise_progress", **RES["raise_profile"][-1])
             ctrl_.set_upper({n: float(v) for s_ in ("left", "right")
                              for n, v in zip(Mm.ARM_JOINTS[s_], (1 - a_) * job["q_from"][s_] + a_ * job["q_to"][s_])})
