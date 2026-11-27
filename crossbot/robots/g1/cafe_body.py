@@ -233,6 +233,12 @@ class CafeG1Body(TraySimBody):
             sp = next(d["pose"] for d in sem["docks"] if d["id"] == "g1_dock")
         self.odom = G1LegOdometry(self.ns["model"])
         self.odom.reset(float(sp[0]), float(sp[1]), math.radians(float(sp[2])), sigma_xy=0.05, sigma_yaw=math.radians(1.0))
+        cal = Path(__file__).resolve().parent / "calib" / "imu_pelvis_gyro_bias.json"
+        if cal.exists():                                 # stored IMU calibration (own sensor, learned standing still), not sim state
+            import json as _json
+            b_ = _json.loads(cal.read_text())["gyro_bias_rad_s"]
+            self.odom.gyro_bias[:2] = [float(b_[0]), float(b_[1])]
+            self.refs["imu_gyro_bias_prior"] = [float(v) for v in b_]
         self.refs["odometry_start"] = [float(v) for v in sp]
         self._imu_last = None
         self.e["state_est"] = lambda: (self.odom.root_xyzw(), self.odom.gyro)

@@ -1,0 +1,10 @@
+{
+ "gyro_bias_rad_s": [
+  -0.0018,
+  0.0647,
+  0.0
+ ],
+ "source": "zero-velocity-update estimate of the pelvis IMU (robot standing still, feet static): g1pick5_r2 [-0.0042,0.0648,0], g1pick6_r2 [0.0006,0.0646,0], g1pick7_r2 [-0.0019,0.0647,0]",
+ "why": "An uncompensated 0.065 rad/s pitch-rate offset times the 0.756 m sole lever gives 0.049 m/s forward in the leg odometry; g1pick8_r2 drifted 0.035-0.046 m/s north with the feet planted while the pelvis swayed (the zero-velocity update never engaged, so the bias was never learned in that run).",
+ "use": "seed for G1LegOdometry.gyro_bias (roll/pitch only); the zero-velocity update keeps refining it"
+}

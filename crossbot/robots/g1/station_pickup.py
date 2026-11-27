@@ -436,6 +436,7 @@ try:
         return ("c_final" if L.get("final_approach") else "c_move"), t
 
     POSE_BUF = []
+    LIFT_BUF = []                                  # (t, |left - right| sole height): no lift > 1.2 cm for 1 s = feet planted
 
     def stance_mean(t_end, win=1.0):
         """Mean estimated pelvis xy over (t_end - win, t_end]; None until the window is covered."""
@@ -664,8 +665,13 @@ try:
                 POSE_BUF.clear()
             m_now, m_prev = stance_mean(t), stance_mean(t - 1.0)
             steady = m_now is not None and m_prev is not None and math.dist(m_now, m_prev) < 0.02
-            if job.get("s1_anchor") and job.get("still_since") is None and getattr(body.odom, "still_s", 0.0) >= 1.0:
-                job["still_since"] = t; POSE_BUF.clear(); ev("feet_still", sim_t=t, est=p)
+            _, fh_ = feet_now(); LIFT_BUF.append((t, abs(fh_["left"] - fh_["right"])))
+            while LIFT_BUF and LIFT_BUF[0][0] < t - 1.5:
+                LIFT_BUF.pop(0)
+            planted = bool(LIFT_BUF) and LIFT_BUF[0][0] <= t - 1.0 and max(v_ for (tt, v_) in LIFT_BUF if tt >= t - 1.0) < 0.012
+            if job.get("s1_anchor") and job.get("still_since") is None and (getattr(body.odom, "still_s", 0.0) >= 1.0 or planted):
+                job["still_how"] = "zero-velocity" if getattr(body.odom, "still_s", 0.0) >= 1.0 else "no foot lift for 1 s"
+                job["still_since"] = t; POSE_BUF.clear(); ev("feet_still", sim_t=t, est=p, how=job["still_how"])
                 job["s2s_collect_until"] = t + 1.0; job["s2s_clouds"] = []
             if job.get("s2s_collect_until") is not None and REG.ref is None and not job.get("s2s_ref_tried") and t > job["s2s_collect_until"]:
                 job["s2s_ref_tried"] = True

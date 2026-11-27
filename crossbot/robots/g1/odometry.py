@@ -151,7 +151,7 @@ class G1LegOdometry:
             if self.zupt_active:
                 # roll/pitch-rate bias only: with the feet 0.7 m below the IMU these drive the -w x foot term; yaw is left to the gyro
                 self.gyro_bias[:2] = (1.0 - self.zupt_bias_gain) * self.gyro_bias[:2] + self.zupt_bias_gain * w[:2]
-            w = w - self.gyro_bias
+        w = w - self.gyro_bias                            # stored calibration and/or zero-velocity estimate, always applied
         dq = np.concatenate([[1.0], 0.5 * w * dt]); self.q_att = _quat_mul(self.q_att, dq); self.q_att /= np.linalg.norm(self.q_att)
         R = _quat_to_R(self.q_att)
         an = np.linalg.norm(a)
