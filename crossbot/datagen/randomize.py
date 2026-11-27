@@ -204,7 +204,11 @@ class SceneSampler:
             tray.update(json.loads(json.dumps(G1_FLAT_TRAY)))
         else:
             tray.update({"model": "fixture_v1", "label": "BASELINE: old static procedural fixture tray (0.40 x 0.28, 18 mm rims)"})
-        out["fixtures"]["tray"] = tray; placed.append((tn, 0.22))     # placement radius unchanged: layouts stay identical
+        tov = os.environ.get("CROSSBOT_TRAY_POSE")      # "x,y,yaw_deg" station frame: an exact tray pose for a named experiment
+        if tov:                                          # (e.g. the G1 pickup spot at the table edge); rng draws above unchanged
+            tx_, ty_, tyaw_ = (float(v) for v in tov.split(","))
+            tn = np.array([tx_, ty_]); tray.update(pos=[tx_, ty_, top], yaw_deg=tyaw_, pose_override=tov)
+        out["fixtures"]["tray"] = tray; placed.append((tn, 0.22 if not tov else 0.30))   # radius unchanged unless overridden
         # handover spot between the arms (serving workflow): coaster-sized marker, reachable by both arms
         hs = None                 # anywhere both arms reach comfortably (<= HANDOVER_REACH_M from each base, layout-adaptive)
         bases = [np.asarray(b, float) for b in self.geo["arm_bases"].values()]

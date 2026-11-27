@@ -20,7 +20,7 @@ for p in 8001 18741 7731; do ss -ltn | grep -q "127.0.0.1:$p " || { echo "local 
 OUT="$OUT_ROOT/$NAME"; mkdir -p "$OUT/live/station"
 FIX='{"grip_until_settled": true, "grip_hold_margin": 0.1, "approach_plans": 5, "approach_ok_sum_deg": 450, "retreat_retry": true, "clear_arm_a": true, "plan_retry": 3, "lift_slowdown": 3.0, "descend_fallback": true, "place_extra_dz": 0.004, "place_yaw_retry": true}'
 printf '%s' "{\"batch\": 0, \"tables\": [{\"layout\": \"L0\", \"task\": \"cup_place\", \"variant\": \"make_coffee\", \"index\": $SCENE, \"fill\": null, \"scale\": 1.0, \"fix\": $FIX, \"label\": \"scene $SCENE\", \"role\": \"real\"}]}" > "$OUT/plan.json"
-echo "HEAD $(git rev-parse HEAD) dirty=$(git status --porcelain | grep -vc '^?? .autopush-skip$') scene=$SCENE tray=$TRAY mode=primitives host=$(hostname) cache=$CACHE started=$(date -Iseconds)" > "$OUT/run_header.txt"
+echo "HEAD $(git rev-parse HEAD) dirty=$(git status --porcelain | grep -vc '^?? .autopush-skip$') scene=$SCENE tray=$TRAY mode=primitives host=$(hostname) cache=$CACHE setup=${CROSSBOT_SETUP:-setup.json} tray_pose=${CROSSBOT_TRAY_POSE:-sampled} port=$PORT started=$(date -Iseconds)" > "$OUT/run_header.txt"
 export CROSSBOT_XARM_TRAY=$TRAY      # g1_flat = G1 FLAT_TRAY (Dhruv 2026-11-26); fixture_v1 = labelled baseline
 export CROSSBOT_ASSET_CACHE="$CACHE"
 export PYTHONUNBUFFERED=1 CROSSBOT_TRAY_SUPPORT=flat_v2 CROSSBOT_FIDUCIALS=1 CROSSBOT_PERCEIVED=1
