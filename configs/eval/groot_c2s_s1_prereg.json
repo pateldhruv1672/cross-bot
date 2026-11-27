@@ -1,0 +1,129 @@
+{
+ "id": "groot_c2s_s1_v1",
+ "frozen_before_any_run": true,
+ "created": "2026-11-26T17:57:40-0800",
+ "question": "Does GR00T N1.7 (selective fine-tune, 22 demonstrations) complete the xArm cup-to-spout skill (S1) more often than ACT (delta targets, 22 demonstrations) and how close does either get to the cuRobo scripted expert, on unseen scenes?",
+ "task": {
+  "stage": "S1",
+  "skill": "pick_cup_and_place_under_outlet",
+  "instruction": "pick up the cup from the table and place it under the coffee outlet",
+  "protocol": "North Star harness condition C2, stage-isolated: the forced component runs S1 from the reset scene, the episode ends after S1 (--stop-after S1), no recovery attempt"
+ },
+ "scenes": {
+  "source": "docs/eval/northstar/heldout_manifest.json (development groups; disjoint from all training collection indices <= 788)",
+  "batches": [
+   [
+    60001,
+    60004,
+    60006,
+    60007,
+    60018
+   ],
+   [
+    60021,
+    60029,
+    60035,
+    60036,
+    60040
+   ],
+   [
+    60000,
+    60002,
+    60003,
+    60008,
+    60012
+   ]
+  ],
+  "groups": {
+   "dev_in_range": [
+    60001,
+    60004,
+    60006,
+    60007,
+    60018,
+    60021,
+    60029,
+    60035,
+    60036,
+    60040
+   ],
+   "dev_left_side": [
+    60000,
+    60002,
+    60003,
+    60008,
+    60012
+   ]
+  },
+  "note": "dev_left_side only concerns the later handover spot; S1 uses the same cup/machine sampler for both groups"
+ },
+ "seeds": {
+  "scene": "the scene index is the scene sampler seed (same scene geometry, cup pose, lighting and distractors for every policy)",
+  "groot": "torch seed 0 at server start, reseeded with 0 + start number at every skill start (diffusion sampling noise)",
+  "act": "deterministic inference",
+  "expert": "cuRobo planner, deterministic up to planner timing"
+ },
+ "episodes_per_policy": 15,
+ "policies": {
+  "groot": {
+   "component": "groot.s1",
+   "checkpoint": "/home/digital-twin-admin/Dhruv/groot/xarm_c2s_v1/run_20261126_0430_s3000/run_20261126_0430_s3000/checkpoint-3000",
+   "server": "tools/eval/groot_server.py, one process, all tables on port 18800, execution horizon 8, statistics guard on",
+   "training": "tools/groot/data/crossbot_manifest_v1.json (22 dominant-IK runs)"
+  },
+  "act": {
+   "component": "act.s1_delta",
+   "checkpoint": "/home/digital-twin-admin/Dhruv/train/cmp_v1/act_s1_t25_delta/checkpoints/last/pretrained_model",
+   "server": "tools/eval/policy_server.py (lerobot env), one process per table on ports 18792-18796, delta sidecar decoding",
+   "training": "25% sample, 22 skill-1 episodes"
+  },
+  "expert": {
+   "component": "expert.to_spout",
+   "privileged_inputs": "true cup pose from the simulator (stated on its card); reference, not a learned policy"
+  }
+ },
+ "order": [
+  "groot",
+  "act",
+  "expert"
+ ],
+ "fixed_conditions": {
+  "physics": "cpu",
+  "planner": "100.104.2.79:18736 (checked with ss/systemctl only)",
+  "tray_support": "flat_v2",
+  "layouts": "docs/assets/tray_support/flat_v1/mt_check/layouts.json",
+  "cup": "open cup",
+  "tables_per_launch": 5,
+  "hold_s": 2,
+  "isaac": "~/Dhruv/IsaacSim/_build/linux-aarch64/release, DISPLAY=:1, one Isaac process at a time",
+  "cap_ticks": 800,
+  "cap_scale": 1
+ },
+ "success": {
+  "primary": "S1 rule_ok from the harness StageCheck after the component returns: cup xy within 25 mm of the spout, tilt < 15 deg, cup speed < 4 mm/s over one 15 Hz frame, left gripper < 0.15 (open)",
+  "learned_end_rule": "a learned skill ends when the same condition has held for 8 ticks and the commanded action has been still (< 2 mrad/tick) for 15 ticks, or at the 800-tick cap",
+  "outcome": "success = rule_ok true at the end of S1; anything else is a failure, with its failure label (cap, condition lost, exception)"
+ },
+ "metrics": {
+  "primary": "successes out of 15 per policy",
+  "secondary": [
+   "final cup-to-spout xy distance (mm)",
+   "final tilt (deg)",
+   "sim time to the end of S1",
+   "cup knocked over / dropped (tilt > 45 deg or z < 0.85 m)",
+   "policy latency p50"
+  ]
+ },
+ "analysis": {
+  "intervals": "Wilson 95% interval per policy",
+  "paired": "exact McNemar (two-sided) on the 15 paired scenes: groot vs act, groot vs expert",
+  "no_tuning": "no parameter, threshold or checkpoint is changed after the first run; these scenes are never used for training or selection"
+ },
+ "reruns": "only after an infrastructure failure (Isaac crash, planner connection lost, policy server not listening); at most once per batch; the failed attempt is kept and reported. Policy failures are never rerun.",
+ "reporting": {
+  "videos": "1x speed (simulation time) mp4 per episode: bird_eye | left_wrist, labelled 1x",
+  "fallbacks": "every non-forced decision, recovery, server error, guard override or privileged input is listed in the results",
+  "results": "cross-bot state xarmCompletion/grootProposal/isaacComparison"
+ },
+ "launcher": "tools/eval/northstar/run_spark_compare_s1.sh <out_root> <groot|act|expert>"
+}
