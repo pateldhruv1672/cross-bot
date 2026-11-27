@@ -87,6 +87,8 @@ class G1LegOdometry:
     zupt_acc_tol: float = 0.3            # m/s^2 around g
     zupt_hold_s: float = 0.3
     zupt_bias_gain: float = 0.005
+    zupt_w_max: float = 0.08             # rad/s: no zero-velocity update while the body turns (g1pick5_r1: an in-place turn pivots on
+                                         # planted feet, the feet stay static in the body frame and the turn was learned as bias)
     gyro_bias: np.ndarray = field(default_factory=lambda: np.zeros(3))
     still_s: float = 0.0
     zupt_active: bool = False
@@ -142,11 +144,13 @@ class G1LegOdometry:
             return
         if self.zupt:
             fv = max(float(np.linalg.norm(feet[k] - self._feet[k])) / dt for k in feet)
-            still = fv < self.zupt_foot_v and abs(float(np.linalg.norm(a)) - 9.81) < self.zupt_acc_tol
+            still = (fv < self.zupt_foot_v and abs(float(np.linalg.norm(a)) - 9.81) < self.zupt_acc_tol
+                     and float(np.linalg.norm(w - self.gyro_bias)) < self.zupt_w_max)
             self.still_s = self.still_s + dt if still else 0.0
             self.zupt_active = self.still_s >= self.zupt_hold_s
             if self.zupt_active:
-                self.gyro_bias = (1.0 - self.zupt_bias_gain) * self.gyro_bias + self.zupt_bias_gain * w
+                # roll/pitch-rate bias only: with the feet 0.7 m below the IMU these drive the -w x foot term; yaw is left to the gyro
+                self.gyro_bias[:2] = (1.0 - self.zupt_bias_gain) * self.gyro_bias[:2] + self.zupt_bias_gain * w[:2]
             w = w - self.gyro_bias
         dq = np.concatenate([[1.0], 0.5 * w * dt]); self.q_att = _quat_mul(self.q_att, dq); self.q_att /= np.linalg.norm(self.q_att)
         R = _quat_to_R(self.q_att)
