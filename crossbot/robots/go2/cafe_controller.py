@@ -622,6 +622,14 @@ def people_job(perc, process, K, frame) -> Dict[str, Any]:
     except Exception as e:
         out["error"] = f"SAM 3: {e}"
         return out
+    import cv2
+    excl = np.zeros(dep.shape, bool)
+    for d in dets:
+        if _label(d) == "person" and float(d.score) >= 0.5:
+            excl |= cv2.dilate(np.asarray(d.mask, bool).astype(np.uint8), np.ones((15, 15), np.uint8)) > 0
+    if excl.any():                                   # people are planner obstacles with their own clearance, not map cells
+        dep_map = np.where(excl, np.nan, dep)
+        out["map_points"] = backproject(dep_map, K, frame["T_wc"], stride=6)
     for d in dets:
         if _label(d) != "person" or float(d.score) < 0.5:
             continue
@@ -757,9 +765,22 @@ class _Nav:
                     self.wps.pop(0); self.best = (1e9, 9.0, t)
                     return "run", (0.0, 0.0, 0.0)
                 e = _wrap(math.atan2(d[1], d[0]) - yaw)
+                dp, up = c.nearest_person(p)
+                inside = dp < c.disk_m + c.own_sigma()                 # inside someone's 0.5 m disk (+ sigma): pass slowly, no turning in place
+                if inside:
+                    c.counts["passing_ticks"] = c.counts.get("passing_ticks", 0) + 1
+                    if dp < getattr(self, "min_person_m", 9.0):
+                        self.min_person_m = dp
                 if abs(e) > 0.6:
+                    if inside:
+                        hv = np.array([math.cos(yaw), math.sin(yaw)])
+                        if float(hv @ up) < 0.0:                       # facing away from the person: arc out slowly
+                            return "run", (c.pass_speed, 0.0, float(np.clip(1.2 * e, -0.5, 0.5)))
+                        return "run", (-c.pass_speed, 0.0, 0.0)         # facing the person: back out of the disk first
                     return "run", (0.0, 0.0, math.copysign(max(0.4, min(1.0, 1.6 * abs(e))), e))
                 vx = min(0.55, 0.9 * dist + 0.1) * max(0.0, math.cos(e)); wz = float(np.clip(2.0 * e, -1.0, 1.0))
+                if inside:
+                    vx, wz = min(vx, c.pass_speed), float(np.clip(wz, -0.5, 0.5))
                 final = len(self.wps) == 1 and dist < 0.6          # last metres onto a mapped goal pose (dock by a wall)
                 if not final and c.depth_guard():
                     if self.guard_t0 is None:
@@ -972,6 +993,8 @@ class NavigateTask:
         gsrc = ("params.goal: waiting point chosen by the robot's team (core.clearance)" if isinstance((self.cmd.get("params") or {}).get("goal"), (list, tuple))
                 else "layout prior (dock pose / region centre / safe area from the occupancy map)")
         measured = {"target": self.target, "goal_xy": _r(self.goal), "end": _r(end), "legs": self.nav.legs,
+                    "min_person_edge_m_est": None if getattr(self.nav, "min_person_m", None) is None else round(self.nav.min_person_m, 3),
+                    "replans": getattr(self.nav, "replans", 0),
                     "goal_source": gsrc, "explored_map": c.obs.summary(), "inputs": c.inputs()}
         facts = []
         if ok and end is not None:      # arrival from the robot's OWN pose estimate (leg odometry when enabled), with its sigma
@@ -1003,9 +1026,12 @@ class Go2CafeController:
         self.last_people: List[list] = []
         self.nav_people: List[dict] = []; self.people_fut = None; self.last_people_t = -1e9
         self.guard_stop_m = 0.6              # depth guard: stop when the nearest 3 % of the central view is closer than this
+        self.disk_m, self.pass_clear_m = 0.5, 0.3   # clearance disk (stop/turn/wait) and passing clearance (Dhruv 2026-11-26 23:48)
+        self.pass_speed = 0.2                       # m/s cap while inside a person's 0.5 m disk
         self.counts = {"commands": 0, "map_frames": 0}
-        self.sigma_verified_frac = 0.06      # sigma per metre of depth-confirmed motion
-        self.sigma_unverified_frac = 0.25    # sigma per metre the depth check could not confirm (turning, slip, too few points)
+        self.sigma_verified_frac = 0.05      # sigma per metre of depth-confirmed motion
+        self.sigma_unverified_frac = 0.12    # per metre the depth check could not confirm (turning, too few points); go2_a9: 11 %/m
+        self.sigma_slip_frac = 0.5           # per metre counted by the legs during a detected slip (go2_a1/a4: estimate ran 1-1.4 m ahead)
         self.ents: Dict[str, str] = {}
         self._force_map = False
         self.speed_factor = 1.0                  # set_speed(f): 0 = hold in place (local), else scales commanded velocities
@@ -1124,7 +1150,7 @@ class Go2CafeController:
         try:
             if getattr(self, "_vo", None) is None:
                 from crossbot.sensors.depth_odometry import DepthTranslationOdometry
-                self._vo = DepthTranslationOdometry(); self._ver, self._unver, self._last_dist = 0.0, 0.0, o.dist
+                self._vo = DepthTranslationOdometry(); self._ver, self._unver, self._slip, self._last_dist = 0.0, 0.0, 0.0, o.dist
             delta = max(0.0, o.dist - self._last_dist); self._last_dist = o.dist
             pts = backproject(b.last_depth_m, b.K, b.T_wc(), stride=4)
             m = self._vo.update(pts, (o.x, o.y), o.yaw)
@@ -1134,13 +1160,18 @@ class Go2CafeController:
                 corr = math.hypot(m["dx"], m["dy"])
                 self.counts["depth_corrections"] = self.counts.get("depth_corrections", 0) + 1
                 if corr > 0.5 * delta + 0.05:
+                    self._slip += delta
                     self.counts["slip_events"] = self.counts.get("slip_events", 0) + 1
                     self.event("slip", t_sim=round(sim_t, 2), leg_m=round(delta, 3), corrected_m=round(corr, 3))
+            elif getattr(self, "_guard_blocked", False) and delta > 0:     # legs stepping while the depth guard sees contact range
+                self._slip += delta
+                self.counts["slip_unverified"] = self.counts.get("slip_unverified", 0) + 1
             else:
                 self._unver += delta
                 k = "depth_skipped_turning" if (m or {}).get("skipped") else ("depth_rejected" if m else "depth_no_points")
                 self.counts[k] = self.counts.get(k, 0) + 1
-            o.ext_var = 0.05 ** 2 + (self.sigma_verified_frac * self._ver) ** 2 + (self.sigma_unverified_frac * self._unver) ** 2
+            o.ext_var = (0.05 ** 2 + (self.sigma_verified_frac * self._ver) ** 2 + (self.sigma_unverified_frac * self._unver) ** 2
+                         + (self.sigma_slip_frac * self._slip) ** 2)
         except Exception as e:
             self.event("depth_odometry_error", error=f"{type(e).__name__}: {e}"[:200])
 
@@ -1175,8 +1206,10 @@ class Go2CafeController:
         n_all = band.size
         band = band[np.isfinite(band) & (band > 0.05)]
         if n_all and band.size < 0.15 * n_all:          # most of the view invalid: something inside the camera's minimum range
+            self._guard_blocked = True
             return True
-        return bool(band.size and np.percentile(band, 3) < self.guard_stop_m)
+        self._guard_blocked = bool(band.size and np.percentile(band, 3) < self.guard_stop_m)
+        return self._guard_blocked
 
     def capture(self):
         raw = self.body.fetch_latest()
@@ -1198,7 +1231,8 @@ class Go2CafeController:
                 self.event("map_error", error=f"{type(e).__name__}: {e}")
             self.map_fut = None
         busy_scan = isinstance(self.task, SurveyTask) and self.task.stage in ("scan_wait", "describe_wait")
-        if self.map_fut is None and not busy_scan and (self._force_map or t - self.last_map_t >= self.map_period):
+        walking = isinstance(self.task, NavigateTask) or (isinstance(self.task, SurveyTask) and not busy_scan)
+        if self.map_fut is None and not busy_scan and not walking and (self._force_map or t - self.last_map_t >= self.map_period):
             fr = self.capture()
             if fr is not None:
                 self.map_fut = self.submit(map_job, self.body.process, self.body.K, fr); self.last_map_t = t; self._force_map = False
@@ -1209,10 +1243,23 @@ class Go2CafeController:
         return list(self.last_people) + recent
 
     def people_radius(self) -> float:
-        """Planner radius around a person: robot centre >= clearance disk 0.5 m + person 0.25 m from the person's centre, minus the
-        map inflation. Pose sigma is not added here (go2_a6: with sigma the seated guests and the standing visitor closed the
-        entrance corridor and every plan failed); the safety agent widens stopping points by sigma instead."""
-        return max(0.2, 0.5 + 0.25 - self.prior.inflate_m)
+        """Planner radius around a person (two clearances, Dhruv 2026-11-26 23:48): paths may pass a person at the PASSING clearance
+        (0.3 m + own pose sigma from the person's edge, person radius 0.25 m) at reduced speed; stopping, turning in place, waiting
+        and safe areas keep the 0.5 m disk (+ sigma), enforced in _Nav and by the team's safety agent. Minus the map inflation."""
+        return max(0.1, self.pass_clear_m + 0.25 + self.own_sigma() - self.prior.inflate_m)
+
+    def own_sigma(self) -> float:
+        est = self.body.estimate() if hasattr(self.body, "estimate") else None
+        return float((est or {}).get("sigma_xy_m") or 0.0)
+
+    def nearest_person(self, xy):
+        """(distance from the robot centre to the nearest perceived person's edge, unit vector robot -> person) or (inf, None)."""
+        best = (float("inf"), None)
+        for q in self.people_xy():
+            v = np.asarray(q[:2], float) - np.asarray(xy[:2], float); d = float(np.linalg.norm(v)) - 0.25
+            if d < best[0]:
+                best = (d, v / max(1e-6, float(np.linalg.norm(v))))
+        return best
 
     def path_blocked(self, pts):
         """First point of the polyline (robot -> waypoints) inside a blocked cell (map, observed obstacles, people), or None."""

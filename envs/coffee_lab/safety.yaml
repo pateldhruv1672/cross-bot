@@ -6,3 +6,5 @@ sigma_k: 1.0                  # distances are widened by k x reported pose sigma
 sigma_limit_m: 0.6            # above this own-pose sigma a robot may only walk to a safe area and re-anchor there
 safe_area_min_clear_m: 1.0    # safe areas: open-floor zones found in the occupancy map with this much free radius
 safe_area_separation_m: 2.5
+safe_area_people_places_m: 1.2  # safe areas keep this far from seats and from the regions below (0.5 m disk + person + margin; Dhruv 23:48)
+safe_area_avoid_regions: [entrance]   # arriving customers stand and wait here

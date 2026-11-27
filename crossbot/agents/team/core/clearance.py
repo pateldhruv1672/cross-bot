@@ -47,6 +47,30 @@ class OccMap:
         self.free = img >= 250
         occ = img < 50
         self.dist = ndimage.distance_transform_edt(~occ) * self.res          # metres to the nearest occupied cell
+        # Places where people stand or sit, from the layout prior (seats, and regions the pack names, e.g. the entrance where
+        # arriving customers wait): safe areas keep `safe_area_people_places_m` from them so a robot's 0.5 m disk there stays clear of
+        # people (Dhruv 2026-11-26 23:48). Seat/region geometry only; never people positions.
+        self.people_places, self.people_boxes, self.people_m = [], [], 0.0
+        try:
+            sp = Path(yaml_path).parent.parent / "safety.yaml"
+            env = yaml.safe_load(sp.read_text()) if sp.exists() else {}
+            self.people_m = float(env.get("safe_area_people_places_m") or 0.0)
+            if self.people_m > 0:
+                import json as _json
+                sem = next(iter(sorted(Path(yaml_path).parent.glob("*_semantic.json"))), None)
+                if sem is not None:
+                    d = _json.loads(sem.read_text())
+                    seats = d.get("seats") or []
+                    for s_ in (seats.values() if isinstance(seats, dict) else seats):
+                        p_ = s_.get("pos") or s_.get("xy")
+                        if p_:
+                            self.people_places.append((float(p_[0]), float(p_[1])))
+                    for rid in env.get("safe_area_avoid_regions") or []:
+                        b = (d.get("regions") or {}).get(rid)
+                        if b:
+                            self.people_boxes.append([float(v) for v in b[:4]])
+        except Exception:
+            self.people_places, self.people_boxes, self.people_m = [], [], 0.0
 
     def cell(self, x, y):
         c = int((x - self.ox) / self.res); r = self.h - 1 - int((y - self.oy) / self.res)
@@ -64,6 +88,9 @@ class OccMap:
         for i in np.argsort(-vals):
             r, c = rcs[i]
             x, y = self.ox + (c + 0.5) * self.res, self.oy + (self.h - 1 - r + 0.5) * self.res
+            if self.people_m > 0 and (any(math.hypot(x - px, y - py) < self.people_m for px, py in self.people_places) or any(
+                    math.hypot(max(b[0] - x, 0.0, x - b[2]), max(b[1] - y, 0.0, y - b[3])) < self.people_m for b in self.people_boxes)):
+                continue
             if all(math.hypot(x - a["xy"][0], y - a["xy"][1]) >= sep for a in out):
                 out.append({"id": f"safe_area_{len(out) + 1}", "xy": [round(float(x), 2), round(float(y), 2)], "free_radius_m": round(float(vals[i]), 2)})
         return out
