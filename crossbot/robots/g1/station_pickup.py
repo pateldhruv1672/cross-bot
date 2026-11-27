@@ -175,7 +175,9 @@ try:
     from crossbot.robots.g1 import tray_skill as TSk                 # package modules (relative imports); same as tray_sim
     from crossbot.robots.g1 import tray_perception as TPmod
     from crossbot.perception.sam3_client import Sam3Client
-    SEG = Sam3Client(a.sam3_port, timeout_s=30)
+    _kf = Path.home() / ".config" / "crossbot" / "sam3_server.key"           # same convention as the Go2 and station perception
+    _key = __import__("os").environ.get("SAM3_SERVER_KEY") or (_kf.read_text().strip() if _kf.exists() else "")
+    SEG = Sam3Client(a.sam3_port, key=_key or None, timeout_s=30); del _key
     SKILL = TSk.G1TraySkill(ctrl=None, spec=body.ns["TRAY"])
     K_HEAD = np.array([[FX, 0.0, 320.0], [0.0, FX, 180.0], [0.0, 0.0, 1.0]])
     R_LO = np.array([[0, 0, -1], [-1, 0, 0], [0, 1, 0]], float) @ np.diag([1.0, -1.0, -1.0])    # d435_link <- optical (x right, y down, z fwd)
