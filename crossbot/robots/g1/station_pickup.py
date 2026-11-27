@@ -147,7 +147,7 @@ try:
         # the lunge ends in open floor, and at 4 s the setup places the standing robot at s1 facing the station (root pose rotated
         # about z and moved, joint state and tilt kept). Setup action only; every decision afterwards uses own sensors.
         RES["component_test"] = {"label": "component test: spawned at stance", "not_system_evidence": True,
-                                 "how": "dock start; at 4 s (after the policy's start-up lunge) the setup places the standing G1 at s1 facing +y "
+                                 "how": "dock start; once its own zero-velocity detector reports the feet still after the start-up lunge (latest 20 s) the setup places the standing G1 at s1 facing +y "
                                         "(root moved and rotated about z, joints and tilt unchanged); odometry restarts at that setup pose; then "
                                         "only encoders, IMU, lidar, head camera and touch", "scope": "settle, stance fix, perception, raise, grasp, lift, 0.17 m back-off"}
         ev("component_test", **RES["component_test"])
@@ -652,8 +652,10 @@ try:
                     RES["stopped"] = "stance rule: " + "; ".join(c_["why"])
                     break
         if phase == "bind":
-            if a.component_grasp and t >= 4.0 and not job.get("placed"):
-                job["placed"] = True
+            if a.component_grasp and t >= 3.0 and not job.get("placed") and (getattr(body.odom, "still_s", 0.0) >= 1.0 or t >= 20.0):
+                # placed once its own zero-velocity detector says the feet are still after the start-up lunge (g1pick12_r1: placed
+                # at 4.0 s while still moving, it stepped 0.37 m and froze in a staggered stance with one foot unloaded)
+                job["placed"] = True; job["placed_t"] = t
                 art_ = body.e["art"]; f32_, idx_ = body.ns["f32"], body.ns["IDX0"]; npy_ = body.ns["npy"]
                 tr_ = npy_(art_.get_root_transforms())[0]; vel_ = npy_(art_.get_root_velocities())
                 yaw_now = math.atan2(2 * (tr_[6] * tr_[5] + tr_[3] * tr_[4]), 1 - 2 * (tr_[4] ** 2 + tr_[5] ** 2))
@@ -675,7 +677,7 @@ try:
                 RES["component_test"]["placed"] = {"sim_t": round(t, 3), "s1": [round(S1[0], 3), round(S1[1], 3), 90.0],
                                                    "truth_before_scoring_only": [round(float(v), 4) for v in tr_[:3]] + [round(math.degrees(yaw_now), 2)]}
                 ev("component_placed", **RES["component_test"]["placed"])
-            if a.component_grasp and job.get("placed") and t >= 6.0:
+            if a.component_grasp and job.get("placed") and t >= job["placed_t"] + 2.0:
                 phase, t_ph = "stance_settle", t; job["stance_ref"] = None
                 ev("at_s1", sim_t=t, est=body.pose_lab(), sigma=sg, dist=0.0, how="component test placement")
             elif not a.component_grasp and t >= 3.0:
