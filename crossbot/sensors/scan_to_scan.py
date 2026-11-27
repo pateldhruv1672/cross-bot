@@ -16,7 +16,7 @@ from scipy.spatial import cKDTree
 
 class ScanRegistrar2D:
     def __init__(self, z_band=(0.3, 2.4), min_range_m=1.0, max_range_m=12.0, k_normal=8, gates=(0.20, 0.10, 0.06, 0.04),
-                 iters_per_gate=6, min_pairs=200, min_inlier_frac=0.15, max_rms_m=0.025, min_eig=0.15, voxel_m=0.02):
+                 iters_per_gate=6, min_pairs=200, min_inlier_frac=0.15, max_rms_m=0.025, min_eig=0.05, voxel_m=0.02):
         self.zb, self.rmin, self.rmax = z_band, float(min_range_m), float(max_range_m)
         self.k, self.gates, self.ipg = int(k_normal), tuple(gates), int(iters_per_gate)
         self.min_pairs, self.min_frac, self.max_rms, self.min_eig, self.vox = int(min_pairs), float(min_inlier_frac), float(max_rms_m), float(min_eig), float(voxel_m)
