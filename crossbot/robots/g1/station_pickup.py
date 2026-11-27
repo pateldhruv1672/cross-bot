@@ -34,6 +34,9 @@ ap.add_argument("--usd", required=True); ap.add_argument("--run-dir", required=T
 ap.add_argument("--raise-tray-x", type=float, default=None, help="option (c): tray x in torso_link for the stance pre-grasp raise "
                 "(default: the grasp-time TRAY_X 0.30). Offline: 0.26 cuts the arms' forward moment 0.50 -> 0.33 kg m, 0.22 -> 0.16, "
                 "0.18 -> 0.0; both-arm IK error 0.0 mm for 0.18-0.30")
+ap.add_argument("--component-grasp", action="store_true", help="component test (coordinator 10:2x): the setup spawns the G1 so its "
+                "start-up lunge ends at s1, then settle, stance fix, perception, raise, grasp, lift, 0.17 m back-off; no walk-in, no carry. "
+                "Labelled 'component test: spawned at stance', not system evidence")
 ap.add_argument("--no-station-keep", action="store_true", help="hold zero command during the raise (g1pick7_r2: Walk-policy "
                 "station-keeping stepped and raised the drift from 3.3 to 5.7 cm)")
 ap.add_argument("--tray-pose", default="0.25,-0.2905", help="tray centre in the station frame (x, y) [m]; yaw unchanged (long side along x)")
@@ -137,12 +140,27 @@ try:
     for _ in range(10):
         app.update()
 
+    SPAWN = None
+    if a.component_grasp:
+        # The setup cannot spawn the G1 at s1: the lower-body policy lunges 1.02 m forward and 0.33 m left in its first 3 s (16 of 16
+        # earlier station runs, truth), and the spot that far behind s1 is inside the work desk. So the G1 starts at the dock as usual,
+        # the lunge ends in open floor, and at 4 s the setup places the standing robot at s1 facing the station (root pose rotated
+        # about z and moved, joint state and tilt kept). Setup action only; every decision afterwards uses own sensors.
+        RES["component_test"] = {"label": "component test: spawned at stance", "not_system_evidence": True,
+                                 "how": "dock start; at 4 s (after the policy's start-up lunge) the setup places the standing G1 at s1 facing +y "
+                                        "(root moved and rotated about z, joints and tilt unchanged); odometry restarts at that setup pose; then "
+                                        "only encoders, IMU, lidar, head camera and touch", "scope": "settle, stance fix, perception, raise, grasp, lift, 0.17 m back-off"}
+        ev("component_test", **RES["component_test"])
+
     host = HostCtx(app, stage, run, 200, a)
-    body = CafeG1Body(host, odometry="leg", argv_extra=["--grip", a.grip, "--rim-up", "0.04", "--carry-clearance", "0.03"])
+    body = CafeG1Body(host, odometry="leg", start_pose=SPAWN, argv_extra=["--grip", a.grip, "--rim-up", "0.04", "--carry-clearance", "0.03"])
     body.setup(stage, host, host.lab_frame)
     if a.drift_frac is not None:
         body.odom.drift_frac = float(a.drift_frac)
-    RES["pose_source"] = body.pose_source; RES["fallbacks"].append(body.pose_fallback)
+    RES["pose_source"] = body.pose_source
+    RES["fallbacks"].append(body.pose_fallback)
+    if a.component_grasp:
+        RES["fallbacks"].append({"id": "L-SPAWN", "where": "component test setup", "why": "the setup places the standing G1 at s1 at 4 s and odometry restarts at that pose (setup prior)"})
     RES["fallbacks"].append({"id": "L1", "where": "station pickup planning", "why": "pack occupancy map and seat positions (layout prior) for routes and clearance"})
     RES["odometry"] = {"start": body.refs.get("odometry_start"), "drift_frac": body.odom.drift_frac, "yaw_rate_sigma": body.odom.yaw_rate_sigma,
                        "imu": {"path": body.imu.path, "lever_arm_m": np.asarray(body.imu.lever_arm_m).tolist(), "com_source": body.imu.com_source}}
@@ -581,7 +599,7 @@ try:
                     if pw_ is not None:
                         job.setdefault("s2s_clouds", []).append(pw_)
         p = body.pose_lab(); sg = body.pose_sigma()
-        if phase in ("stance_settle", "pre_pick", "pick") and job.get("rule_active", True) and t - HR["last"] >= 0.02 - 1e-9:
+        if t - HR["last"] >= 0.02 - 1e-9:                     # whole run (coordinator 10:2x)
             HR["last"] = t
             try:
                 hr_log(t)
@@ -634,7 +652,33 @@ try:
                     RES["stopped"] = "stance rule: " + "; ".join(c_["why"])
                     break
         if phase == "bind":
-            if t >= 3.0:
+            if a.component_grasp and t >= 4.0 and not job.get("placed"):
+                job["placed"] = True
+                art_ = body.e["art"]; f32_, idx_ = body.ns["f32"], body.ns["IDX0"]; npy_ = body.ns["npy"]
+                tr_ = npy_(art_.get_root_transforms())[0]; vel_ = npy_(art_.get_root_velocities())
+                yaw_now = math.atan2(2 * (tr_[6] * tr_[5] + tr_[3] * tr_[4]), 1 - 2 * (tr_[4] ** 2 + tr_[5] ** 2))
+                dz_ = math.pi / 2 - yaw_now; qz_ = np.array([0.0, 0.0, math.sin(dz_ / 2), math.cos(dz_ / 2)])      # xyzw
+                def _qmul(q1, q2):                           # xyzw
+                    x1, y1, z1, w1 = q1; x2, y2, z2, w2 = q2
+                    return np.array([w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2, w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+                                     w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2, w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2])
+                Rz_ = np.array([[math.cos(dz_), -math.sin(dz_), 0.0], [math.sin(dz_), math.cos(dz_), 0.0], [0.0, 0.0, 1.0]])
+                new_ = tr_.copy(); new_[0], new_[1] = S1[0], S1[1]; new_[3:7] = _qmul(qz_, tr_[3:7])
+                vel_[0, :3] = Rz_ @ vel_[0, :3]; vel_[0, 3:6] = Rz_ @ vel_[0, 3:6]
+                art_.set_root_transforms(f32_(new_[None]), idx_); art_.set_root_velocities(f32_(vel_), idx_)
+                od_ = body.odom; de_ = math.pi / 2 - od_.yaw
+                qa_ = od_.q_att; qe_ = np.array([math.cos(de_ / 2), 0.0, 0.0, math.sin(de_ / 2)])                  # wxyz
+                qn_ = np.array([qe_[0] * qa_[0] - qe_[3] * qa_[3], qe_[0] * qa_[1] - qe_[3] * qa_[2], qe_[0] * qa_[2] + qe_[3] * qa_[1],
+                                qe_[0] * qa_[3] + qe_[3] * qa_[0]])
+                od_.reset(S1[0], S1[1], math.pi / 2, sigma_xy=0.05, sigma_yaw=math.radians(1.0), q_att_wxyz=qn_ / np.linalg.norm(qn_))
+                POSE_BUF.clear(); LIFT_BUF.clear()
+                RES["component_test"]["placed"] = {"sim_t": round(t, 3), "s1": [round(S1[0], 3), round(S1[1], 3), 90.0],
+                                                   "truth_before_scoring_only": [round(float(v), 4) for v in tr_[:3]] + [round(math.degrees(yaw_now), 2)]}
+                ev("component_placed", **RES["component_test"]["placed"])
+            if a.component_grasp and job.get("placed") and t >= 6.0:
+                phase, t_ph = "stance_settle", t; job["stance_ref"] = None
+                ev("at_s1", sim_t=t, est=body.pose_lab(), sigma=sg, dist=0.0, how="component test placement")
+            elif not a.component_grasp and t >= 3.0:
                 phase = "plan"
         elif phase == "plan":
             if sg["xy_m"] > sig_lim:
@@ -876,6 +920,8 @@ try:
                         RES["stopped"] = "pickup not verified (tactile and head-camera co-motion required)"; phase, t_ph = "end_wait", t
                     else:
                         job["T_hold"] = T_exp; job["wd_to"] = [body.pose_lab()[0], CPLAN["withdraw"]["to"][1]]; phase, t_ph = "c_withdraw", t
+                        if a.component_grasp:                 # component test: straight back 0.17 m, heading held, then stop
+                            pb_ = body.pose_lab(); job["wd_to"] = [pb_[0], pb_[1] - 0.17]; job["bo0"] = pb_
                         ev("carry_start", sim_t=t, est=body.pose_lab(), sigma=sg)
         elif phase in ("c_withdraw", "c_move", "c_turn", "c_final"):
             gate = carry_gate(t, phase)
@@ -897,7 +943,10 @@ try:
                 body.drive(vx, vy, float(np.clip(math.radians(1.5 * wrap(yaw_ref - p[3])), -0.15, 0.15)), "carry")
                 if dist < 0.04:
                     body.drive(0.0, 0.0, 0.0, "carry"); ev("leg_done", sim_t=t, phase=phase, leg=job.get("leg"), est=p, sigma=sg)
-                    if phase == "c_final":
+                    if phase == "c_withdraw" and a.component_grasp:
+                        RES["component_backoff"] = {"moved_m": round(math.dist(p[:2], job["bo0"][:2]), 3), "sim_t": round(t, 2)}
+                        ev("component_backoff_done", sim_t=t, est=p, **RES["component_backoff"]); phase, t_ph = "end_wait", t
+                    elif phase == "c_final":
                         phase, t_ph = "c_place", t
                     else:
                         phase, t_ph = "c_pause", t
