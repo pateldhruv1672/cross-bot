@@ -288,6 +288,36 @@ try:
         Rt = np.array([[c_, s_, 0.0], [-s_, c_, 0.0], [0.0, 0.0, 1.0]]) @ Rw
         return {k: Rt @ np.asarray(v, float) for k, v in fb.items()}, {k: float((Rw @ np.asarray(v, float))[2]) for k, v in fb.items()}
 
+    HR = {"last": -1e9, "f": None}
+
+    def hr_log(t):
+        """50 Hz record around the stance, raise and grasp: what the walking policy sees (state_est attitude + gyro), the
+        odometry's raw/calibrated rates, both soles from the encoders (raw pelvis frame and tilt-corrected), the stance-rule
+        terms, the command. The simulator columns are for scoring after the run only and feed nothing."""
+        if HR["f"] is None:
+            HR["f"] = open(run / "hirate.jsonl", "w", buffering=1)
+        e_ = body.e; od_ = body.odom
+        st_ = e_.get("state_est"); tr_, wb_ = st_() if st_ is not None else (od_.root_xyzw(), od_.gyro)
+        qn = body.ns["npy"](e_["art"].get_dof_positions())[0]
+        from crossbot.robots.g1.odometry import foot_positions as _fp
+        fb_raw = _fp(body.ns["model"], {n: float(qn[i]) for n, i in e_["dof"].items() if n.endswith("_joint")})
+        fb_t, fh_ = feet_now()
+        row = {"t": round(t, 3), "phase": phase, "phase_tray": e_.get("phase"),
+               "policy_att_xyzw": [round(float(v), 5) for v in np.asarray(tr_, float)[3:7]], "policy_pos": [round(float(v), 4) for v in np.asarray(tr_, float)[:3]],
+               "policy_gyro": [round(float(v), 5) for v in np.asarray(wb_, float)], "gyro_bias": [round(float(v), 5) for v in getattr(od_, "gyro_bias", np.zeros(3))],
+               "zupt": bool(getattr(od_, "zupt_active", False)), "still_s": round(float(getattr(od_, "still_s", 0.0)), 3), "stance": list(od_.stance),
+               "soles_raw": {k: [round(float(x), 4) for x in v] for k, v in fb_raw.items()},
+               "soles_tilt": {k: [round(float(x), 4) for x in v] for k, v in fb_t.items()}, "sole_h": {k: round(v, 4) for k, v in fh_.items()},
+               "rule": SRULE.check(p[:2], math.radians(p[3]), fb_t, fh_) if SRULE.ref is not None else None,
+               "cmd": list(e_.get("ext_cmd") or (0.0, 0.0, 0.0))}
+        try:                                         # SCORING ONLY
+            rt_ = body.ns["npy"](e_["art"].get_root_transforms())[0]; lt_ = body.ns["npy"](e_["art"].get_link_transforms())[0]
+            row["truth_scoring_only"] = {"root": [round(float(v), 5) for v in rt_[:7]],
+                                         "feet": {s_: [round(float(v), 4) for v in lt_[e_["L"][f"{s_}_ankle_roll_link"], :3]] for s_ in ("left", "right")}}
+        except Exception:
+            pass
+        HR["f"].write(json.dumps(row) + "\n")
+
     def set_rule_ref(t, why):
         fb, _ = feet_now(); p_ = body.pose_lab()
         SRULE.set_reference(p_[:2], math.radians(p_[3]), fb)
@@ -551,6 +581,12 @@ try:
                     if pw_ is not None:
                         job.setdefault("s2s_clouds", []).append(pw_)
         p = body.pose_lab(); sg = body.pose_sigma()
+        if phase in ("stance_settle", "pre_pick", "pick") and job.get("rule_active", True) and t - HR["last"] >= 0.02 - 1e-9:
+            HR["last"] = t
+            try:
+                hr_log(t)
+            except Exception as ex_:
+                HR["err"] = HR.get("err") or repr(ex_); RES["hirate_error"] = HR["err"]
         if p is not None:
             POSE_BUF.append((t, p[0], p[1]))
             while POSE_BUF and POSE_BUF[0][0] < t - 7.0:
