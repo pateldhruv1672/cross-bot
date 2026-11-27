@@ -290,8 +290,13 @@ class SafetyNode(Agent):
                     and x.get("claimed_by") and x.get("status") not in ("failed", "released", "rejected", "expired"):
                 partner = x.get("claimed_by")
         if partner is None:
-            return (f"F1 partner gate: no robot has claimed your {gate.get('partner_kind')} request yet (an offer is not an acceptance); "
-                    f"wait at {meet} or request it")
+            ask = json.dumps({"kind": gate.get("partner_kind"), "leader": ctx.robot, "meet": meet, "then": dest})
+            offered = any(gate.get("partner_kind") in ((x.get("payload") or {}).get("kind"), x.get("task_kind"))
+                          and ((x.get("payload") or {}).get("params") or {}).get("leader") == ctx.robot
+                          and x.get("status") not in ("failed", "released", "rejected", "expired") for x in ctx.log.tasks())
+            return (f"F1 partner gate: no robot has claimed your {gate.get('partner_kind')} request yet (an offer is not an acceptance). "
+                    + ("It is offered: wait at " + meet + " (step wait) until a partner claims it and arrives."
+                       if offered else f"Ask for one with the step offer_handover, params {ask}, then wait at {meet}."))
         g = ctx.mem()
         near = any(f.subject == partner and f.predicate == "near" and f.obj == meet and getattr(f, "valid_to", None) is None
                    for f in (g.facts.values() if hasattr(g, "facts") else []))

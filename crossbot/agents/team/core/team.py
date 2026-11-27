@@ -90,8 +90,10 @@ class PlannerAgent(Agent):
                  f"OTHER ROBOTS work only through handover tasks. Kinds you may offer (use the step "
                  f'{{"skill": "{OFFER}", "params": {{"kind": "<kind>", "<param>": "<entity id>"}}}}):\n'
                  f"{self.ho.kinds_text(exclude=[t['kind']])}\n"
-                 f"Offer a handover only when work outside your own goal must follow for someone (other robots will claim it); "
-                 f"do it after your own goal holds, then return an empty plan.")
+                 f"Offer a handover when your task description asks you to involve another robot (do it when it says), or when work "
+                 f"outside your own goal must follow for someone (then do it after your own goal holds and return an empty plan).\n"
+                 f'To wait for another robot (e.g. until a partner has claimed your request and arrived), use the step '
+                 f'{{"skill": "wait", "params": {{"seconds": 5-30}}}}.')
         from . import decisions
         extra += decisions.PROMPT_HELP
         recs = list(state.get("step_records") or [])[-3:]
@@ -444,6 +446,15 @@ class PlannerAgent(Agent):
         step["decision_id"] = drec["id"]
         if step.get("skill") == OFFER:
             return self.offer_step(state, step, upd, dt)
+        if step.get("skill") == "wait":           # waiting for another robot is a decision, not a failure (bounded 5-30 s)
+            try:
+                secs = min(30.0, max(5.0, float((step.get("params") or {}).get("seconds") or 10)))
+            except Exception:
+                secs = 10.0
+            time.sleep(secs)
+            h = {"skill": "wait", "params": {"seconds": secs}, "ok": True, "executed": False, "why": f"waited {secs:.0f} s: {step.get('why') or ''}"[:200]}
+            return Command(goto=self.spec.name, update={**upd, "history": [h], "fails_in_row": 0,
+                                                        "route": [self.visit(f"wait {secs:.0f} s ({str(step.get('why') or '')[:120]})", latency_s=round(dt, 1))]})
         agent = self.route_for(step.get("skill"))
         if agent is None:
             h = {"skill": step.get("skill"), "params": step.get("params"), "ok": False, "executed": False,

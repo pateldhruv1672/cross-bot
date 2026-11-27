@@ -1425,8 +1425,10 @@ def _preflight(vlm: str = "cosmos", require_vlm: bool = True, odometry: str = "s
     kf = Path(os.path.expanduser("~/.config/crossbot/sam3_server.key"))
     if require_vlm and not (os.environ.get("SAM3_SERVER_KEY") or kf.exists()):
         probs.append("no SAM 3 key (SAM3_SERVER_KEY or ~/.config/crossbot/sam3_server.key)")
-    if vlm not in ("cosmos", "qwen"):
-        probs.append(f"vlm {vlm!r} not in cosmos|qwen")
+    if vlm not in ("cosmos", "qwen", "none"):
+        probs.append(f"vlm {vlm!r} not in cosmos|qwen|none")
+    if vlm == "none" and require_vlm:
+        probs.append("vlm none needs require_vlm false (SAM 3-only mode, fallback V0)")
     return "; ".join(probs) or None
 
 
