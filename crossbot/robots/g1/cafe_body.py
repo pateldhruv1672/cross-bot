@@ -157,13 +157,25 @@ class FramedBodyView:
 class CafeG1Body(TraySimBody):
     pose_source = "Isaac pelvis root state (odometry stand-in, fallback G1-S3)"
 
-    def __init__(self, host, argv_extra=None):
+    def __init__(self, host, argv_extra=None, odometry: str = "sim", start_pose=None, imu_seed: int = 21):
+        """odometry 'sim' (default, old behaviour): pelvis pose from Isaac (fallback G1-S3). 'leg': pose from the G1's own
+        sensors only, joint encoders + pelvis IMU (crossbot.robots.g1.odometry), started at a known map pose (default: the
+        g1_dock of the pack's semantic map, fallback L-DOCK); the lower-body policy then gets attitude from the IMU filter and
+        angular rate from the gyro. Simulator truth goes only to self.score_log (evaluation after the run)."""
+        if odometry not in ("sim", "leg"):
+            raise ValueError(f"odometry {odometry!r}")
         self.host = host
         self.argv_extra = list(argv_extra or [])
         self.ns = None; self.e = None; self._job = None
         self._bound = False; self._view = None
         self.refs = {}
         self.cams = []
+        self.odometry, self.start_pose, self.imu_seed = odometry, start_pose, int(imu_seed)
+        self.odom = None; self.imu = None; self.score_log = []; self._steps = 0; self._last_score_t = -1e9
+        if odometry == "leg":
+            self.pose_source = "G1 leg-inertial odometry (joint encoders + pelvis IMU), started at the mapped g1_dock pose"
+            self.pose_fallback = {"id": "L-DOCK", "where": "g1 leg-inertial odometry initialisation",
+                                  "why": "odometry starts at the mapped g1_dock pose (layout prior); afterwards only joint encoders + IMU"}
 
     # ---------------- construction in the host's stage ----------------
     def setup(self, stage, world, lab_frame) -> None:
@@ -205,7 +217,46 @@ class CafeG1Body(TraySimBody):
         self.e = self.ns["ENV"][0]
         self.e["ext"] = True; self.e["ext_cmd"] = None
         self._add_head_camera(stage)
+        if self.odometry == "leg":
+            self._setup_odometry(stage)
         self.host.on_physics(self._on_physics)
+
+    def _setup_odometry(self, stage):
+        from crossbot.robots.g1.odometry import G1LegOdometry
+        from crossbot.sensors.isaac_rig import attach_imu
+        from crossbot.sensors.specs import load_suite
+        self.imu = attach_imu(stage, robot_root=self.refs["robot"], sensor=load_suite("g1").sensors["imu_pelvis"], seed=self.imu_seed)
+        sp = self.start_pose
+        if sp is None:
+            import json
+            sem = json.loads((Path(__file__).resolve().parents[3] / "envs" / "coffee_lab" / "maps" / "coffee_lab_semantic.json").read_text())
+            sp = next(d["pose"] for d in sem["docks"] if d["id"] == "g1_dock")
+        self.odom = G1LegOdometry(self.ns["model"])
+        self.odom.reset(float(sp[0]), float(sp[1]), math.radians(float(sp[2])), sigma_xy=0.05, sigma_yaw=math.radians(1.0))
+        self.refs["odometry_start"] = [float(v) for v in sp]
+        self._imu_last = None
+        self.e["state_est"] = lambda: (self.odom.root_xyzw(), self.odom.gyro)
+
+    def _odom_step(self):
+        """Every physics step: joint encoders + pelvis IMU -> estimate. Truth is sampled at 2 Hz for scoring only."""
+        ns, e = self.ns, self.e
+        self._steps += 1
+        t_s = self._steps / float(REQUIRED_PHYSICS_HZ)
+        q = ns["npy"](e["art"].get_dof_positions())[0]
+        imu = self.imu.read(); self._imu_last = imu
+        qd = {n: float(q[i]) for n, i in e["dof"].items() if n.endswith("_joint")}
+        if self.odom._t is None:
+            self.odom.level_from_accel(imu["accel"])
+        self.odom.update(t_s, qd, imu["gyro"], imu["accel"])
+        if t_s - self._last_score_t >= 0.5:                      # SCORING ONLY: simulator pelvis next to the estimate
+            rt = ns["npy"](e["art"].get_root_transforms())[0]
+            Rr = ns["quat_xyzw_to_matrix"](rt[3:7])
+            lt = ns["npy"](e["art"].get_link_transforms())[0]
+            feet = {s_: [round(float(v), 4) for v in lt[e["L"][f"{s_}_ankle_roll_link"], :3]] for s_ in ("left", "right") if f"{s_}_ankle_roll_link" in e["L"]}
+            self.score_log.append({"t": round(t_s, 3), "truth": [round(float(rt[0]), 4), round(float(rt[1]), 4), round(float(rt[2]), 4),
+                                   round(math.degrees(math.atan2(Rr[1, 0], Rr[0, 0])), 2)], "truth_feet": feet, "est": self.odom.estimate(),
+                                   "phase": e.get("phase"), "cmd": list(e.get("ext_cmd") or (0.0, 0.0, 0.0))})
+            self._last_score_t = t_s
 
     def _build_env(self, ns) -> dict:
         """ENV entry from the café prims (called by tray_sim's construction in HOSTED mode)."""
@@ -253,6 +304,8 @@ class CafeG1Body(TraySimBody):
             if self.refs.get("tray_frame_offset_deg"):
                 self.e["tray_v"] = FramedBodyView(self.e["tray_v"], self.refs["tray_frame_offset_deg"])
             self.ns["view"] = view; self._view = view; self._bound = True
+        if self.odom is not None:
+            self._odom_step()
         self.ns["on_step"](dt)
         if self.ns["S"].get("err"):
             raise RuntimeError("G1 control error: " + self.ns["S"]["err"][-800:])
@@ -270,7 +323,24 @@ class CafeG1Body(TraySimBody):
     def pose_lab(self):
         if not self._bound:
             return None
+        if self.odom is not None:
+            if self.odom._t is None:
+                return None
+            o = self.odom
+            return [round(o.x, 4), round(o.y, 4), round(o.z, 4), round(math.degrees(o.yaw), 2)]
         return super().pose_lab()
+
+    def pose_sigma(self) -> Optional[dict]:
+        """Own-pose uncertainty (leg odometry only): {"xy_m", "yaw_deg"}; None in simulator-pose mode."""
+        if self.odom is None or self.odom._t is None:
+            return None
+        return {"xy_m": round(math.sqrt(self.odom.var_xy), 4), "yaw_deg": round(math.degrees(math.sqrt(self.odom.var_yaw)), 3)}
+
+    def fallen(self) -> bool:
+        if self.odom is not None and self.odom._t is not None:          # own sensors: leg-kinematic height and IMU tilt
+            if self.odom.height_kin < 0.40 or self.odom.R_wb()[2, 2] < 0.5:
+                return True
+        return super().fallen()
 
     def begin_pick(self, target: str) -> None:
         """Refresh the pre-grasp references from the café as it is now (xArm may have placed a cup), then hand over."""

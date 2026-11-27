@@ -842,14 +842,31 @@ def plan_grasp(e, T_tt, ctrl, staged=False):
 def control(e, t):
     art, ctrl = e["art"], e["ctrl"]
     q = npy(art.get_dof_positions())[0]; qd = npy(art.get_dof_velocities())[0]
-    tr = npy(art.get_root_transforms())[0]; vel = npy(art.get_root_velocities())[0]
-    R = quat_xyzw_to_matrix(tr[3:7])
-    st = W.RobotState(tr[3:7], R.T @ vel[3:6], q[e["body"]], qd[e["body"]], root_pos=tr[:3])
-    lt = npy(art.get_link_transforms())[0]
-    if not np.all(np.isfinite(lt)):
-        e["fell_at"] = e["fell_at"] or round(t, 2); e["phase"] = "dead"
-        return True
-    T_w_torso = link_T(lt, e["L"]["torso_link"])
+    est = e.get("state_est")
+    if est is not None:
+        # own sensors (café body odometry="leg"): pelvis pose from leg-inertial odometry (joint encoders + pelvis IMU), angular
+        # rate from the gyro; no simulator root or link state (replaces fallback G1-S3). Torso pose = estimate x leg/waist FK.
+        tr, w_b = est()
+        tr = np.asarray(tr, float)
+        R = quat_xyzw_to_matrix(tr[3:7])
+        st = W.RobotState(tr[3:7], np.asarray(w_b, float), q[e["body"]], qd[e["body"]], root_pos=tr[:3])
+        if not np.all(np.isfinite(q)) or not np.all(np.isfinite(tr)):
+            e["fell_at"] = e["fell_at"] or round(t, 2); e["phase"] = "dead"
+            return True
+        T_wp = np.eye(4); T_wp[:3, :3] = R; T_wp[:3, 3] = tr[:3]
+        T_w_torso = T_wp @ model.transform("pelvis", "torso_link", {n: float(q[e["dof"][n]]) for n in M.WAIST_JOINTS})
+        # simulator link poses remain ONLY in the evaluation trace (log: foot trace) and in the tray pick/place phases
+        # (wrist-in-tray checks, fallback G1-S4); walking, arrival, the policy observation and the fall check never read them
+        lt = npy(art.get_link_transforms())[0]
+    else:
+        tr = npy(art.get_root_transforms())[0]; vel = npy(art.get_root_velocities())[0]
+        R = quat_xyzw_to_matrix(tr[3:7])
+        st = W.RobotState(tr[3:7], R.T @ vel[3:6], q[e["body"]], qd[e["body"]], root_pos=tr[:3])
+        lt = npy(art.get_link_transforms())[0]
+        if not np.all(np.isfinite(lt)):
+            e["fell_at"] = e["fell_at"] or round(t, 2); e["phase"] = "dead"
+            return True
+        T_w_torso = link_T(lt, e["L"]["torso_link"])
     T_tray = pose(e["tray_v"])
     T_torso_tray_meas = np.linalg.inv(T_w_torso) @ T_tray
     cmd = W.BaseCommand()
@@ -1486,7 +1503,7 @@ def control(e, t):
                 _ft[_n.replace("left_", "").replace("_Link", "")] = np.round((np.linalg.inv(T_tray) @ link_T(lt, e["L"][_n]))[:3, 3], 3).tolist()
         print("TIPS", e["k"], e["phase"], _ft, flush=True)
         e["_last_ph"] = e["phase"]
-    if e["fell_at"] is None and (tr[2] < 0.4 or R[2, 2] < 0.5):
+    if e["fell_at"] is None and (tr[2] < 0.4 or R[2, 2] < 0.5):      # est mode: tr = odometry (leg-kinematic height, IMU tilt)
         e["fell_at"] = round(t, 2)
     return e["phase"] in ("end", "dead", "placed_done") or bool(e.get("refused_done")) or bool(e.get("invalid_done"))
 
