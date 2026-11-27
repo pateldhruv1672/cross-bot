@@ -46,18 +46,24 @@ def panel(t, speed):
     return im
 def cap(im, text):
     d = ImageDraw.Draw(im); d.rectangle([0, 0, 260, 30], fill=(255, 255, 255)); d.text((8, 4), text, font=fb, fill=(24, 24, 27)); return im
+MISSING = {"n": 0}
+def cam(z, key, label):     # a frame may hold no camera images (e.g. the first record before the render products exist)
+    if key in z.files:
+        return cap(Image.fromarray(z[key]), label)
+    MISSING["n"] += 1; im = Image.new("RGB", (W, H), (39, 39, 42))
+    ImageDraw.Draw(im).text((W // 2 - 120, H // 2 - 10), "no camera frame recorded", font=fb, fill=(212, 212, 216)); return cap(im, label)
 def encode(path, fps_in, speed_text, step):
     p = subprocess.Popen([ff, "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % (2 * W, 2 * H), "-r", str(fps_in), "-i", "-",
                           "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "23", path], stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
     for k in range(0, len(frames), step):
         z = np.load(frames[k]); t = rows[k]["t_sim"]
         g = Image.new("RGB", (2 * W, 2 * H))
-        g.paste(cap(Image.fromarray(z["bird_eye_rgb"]), "bird-eye camera"), (0, 0))
+        g.paste(cam(z, "bird_eye_rgb", "bird-eye camera"), (0, 0))
         g.paste(panel(t, speed_text), (W, 0))
-        g.paste(cap(Image.fromarray(z["left_wrist_rgb"]), "left arm wrist"), (0, H))
-        g.paste(cap(Image.fromarray(z["right_wrist_rgb"]), "right arm wrist"), (W, H))
+        g.paste(cam(z, "left_wrist_rgb", "left arm wrist"), (0, H))
+        g.paste(cam(z, "right_wrist_rgb", "right arm wrist"), (W, H))
         p.stdin.write(np.asarray(g, np.uint8).tobytes())
     p.stdin.close(); p.wait()
 encode(os.path.join(out, "primitives_%s_multicam_1x.mp4" % SCENE), 15, "1x speed (simulation time)", 1)
 encode(os.path.join(out, "primitives_%s_multicam_4x_speed.mp4" % SCENE), 15, "4x speed (sped up)", 4)
-print("done", len(frames), "frames", rows[-1]["t_sim"], "s sim")
+print("done", len(frames), "frames", rows[-1]["t_sim"], "s sim", "missing camera panels", MISSING["n"])
