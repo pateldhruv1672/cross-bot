@@ -644,6 +644,23 @@ def people_job(perc, process, K, frame) -> Dict[str, Any]:
     return out
 
 
+def anchor_job(perc, process, K, frame, matcher, sigma) -> Dict[str, Any]:
+    """Worker thread: one stationary head RGB-D frame -> SAM 3 person masks removed -> static-structure scan-to-map match."""
+    import cv2
+    pr = process(frame["raw"])
+    rgb = pr["rgb"]; dep = pr["aligned_mm"].astype(np.float32) / 1000.0
+    masked = 0
+    try:
+        for d in perc.segment(rgb, ["person"]):
+            if _label(d) == "person" and float(d.score) >= 0.35:
+                mk = cv2.dilate(np.asarray(d.mask, bool).astype(np.uint8), np.ones((21, 21), np.uint8)) > 0
+                dep[mk] = np.nan; masked += 1
+    except Exception as e:
+        return {"sim_t": frame["sim_t"], "match": {"ok": False, "reason": f"SAM 3 unavailable, no person masking: {e}"[:200]}}
+    pts = backproject(dep, K, frame["T_wc"], stride=3)
+    return {"sim_t": frame["sim_t"], "people_masked": masked, "match": matcher.match(pts, frame["pose"][:2], sigma)}
+
+
 def fuse(scans, prior: MapPrior):
     """Persons across views (0.6 m), tables across views (0.8 m). Person table = nearest OBSERVED table within 1.3 m, else
     the nearest mapped seat's table (layout prior, labelled)."""
@@ -723,9 +740,39 @@ class _Nav:
             return "fail", f"goal {_r(self.goal, 2)} not reached in {self.budget:.0f} sim s"
         p, yaw = pose[:2], pose[2]
         if self.stage == "backup":
+            c._slow_phase = True
             if t - self.backup_t0 > 1.6:
                 self.stage = "plan"
             return "run", (-0.3, 0.0, 0.0)
+        if self.stage == "anchor_turn":                           # look elsewhere (+90 deg in place) for more static structure
+            e_ = _wrap(self.anchor_yaw - yaw)
+            if abs(e_) < 0.1 or t - self.anchor_t0 > 8.0:
+                c.anchor_request(c._anchor_why + f" (view {self.anchor_tries + 1})"); self.stage, self.anchor_t0 = "anchor", t
+                return "run", (0.0, 0.0, 0.0)
+            return "run", (0.0, 0.0, math.copysign(max(0.4, min(0.9, 1.5 * abs(e_))), e_))
+        if self.stage == "anchor":                                # stand still for one static-structure re-anchoring attempt
+            c._slow_phase = False
+            if not c.anchor_busy() and t - self.anchor_t0 > 0.2:
+                m_ = getattr(c, "last_anchor_result", None) or {}
+                self.anchor_tries = getattr(self, "anchor_tries", 0) + 1
+                if (not m_.get("ok") and self.anchor_tries < 4 and c.nearest_person(p)[0] >= c.disk_m + c.own_sigma()
+                        and "SAM 3" not in str(m_.get("reason"))):
+                    self.stage, self.anchor_yaw, self.anchor_t0 = "anchor_turn", _wrap(yaw + math.pi / 2), t
+                    return "run", (0.0, 0.0, 0.0)
+                self.anchor_tries = 0
+                self.stage = self.after_anchor
+                if self.stage == "plan":
+                    return "run", (0.0, 0.0, 0.0)
+                if self.stage == "done":
+                    return "done", None
+            if t - self.anchor_t0 > 10.0:
+                self.stage = self.after_anchor
+                if self.stage == "plan":
+                    return "run", (0.0, 0.0, 0.0)
+                if self.stage == "done":
+                    return "done", None
+            else:
+                return "run", (0.0, 0.0, 0.0)
         if self.stage == "plan":
             if np.linalg.norm(self.goal - p) < 0.15:
                 self.wps = []
@@ -736,8 +783,25 @@ class _Nav:
                 self.wps = [np.array(w) for w in r[0]]
                 self.legs.append({"waypoints": [_r(w) for w in self.wps], "astar_len_m": round(r[1], 2)})
             self.best = (1e9, 9.0, t); self.stage = "nav"
+        if self.stage == "nav" and self.wps and not c.anchor_busy() and t - c.last_anchor_t > 12.0 and c.nearest_person(p)[0] >= c.disk_m + c.own_sigma():
+            why = None
+            if c.own_sigma() > c.anchor_sigma_trigger:
+                why = f"sigma {c.own_sigma():.2f} m > {c.anchor_sigma_trigger}"
+            elif c.own_sigma() > c.anchor_before_pass_sigma and c.person_disk_ahead([p] + list(self.wps), 1.2):
+                why = f"before passing a person (sigma {c.own_sigma():.2f} m)"
+            if why:
+                c.anchor_request(why); c.last_anchor_t = t
+                self.stage, self.after_anchor, self.anchor_t0 = "anchor", "plan", t
+                return "run", (0.0, 0.0, 0.0)
         if self.stage == "nav" and self.wps and t - getattr(self, "_chk_t", -1e9) >= 1.0:
             self._chk_t = t
+            inside_now = c.nearest_person(p)[0] < c.disk_m + c.own_sigma()
+            if inside_now and getattr(self, "pass_sigma", None) is None:
+                self.pass_sigma = c.own_sigma()                    # passing clearance decided at entry; committed for this pass
+                c.event("pass_start", xy=_r(p), sigma=round(self.pass_sigma, 3))
+            elif not inside_now and getattr(self, "pass_sigma", None) is not None:
+                c.event("pass_end", xy=_r(p), sigma=round(c.own_sigma(), 3)); self.pass_sigma = None
+            c._pass_sigma = getattr(self, "pass_sigma", None)
             hit = c.path_blocked([p] + list(self.wps))
             if hit is not None and t - getattr(self, "_replan_t", -1e9) >= 2.0:
                 self._replan_t = t; self.replans = getattr(self, "replans", 0) + 1
@@ -767,6 +831,7 @@ class _Nav:
                 e = _wrap(math.atan2(d[1], d[0]) - yaw)
                 dp, up = c.nearest_person(p)
                 inside = dp < c.disk_m + c.own_sigma()                 # inside someone's 0.5 m disk (+ sigma): pass slowly, no turning in place
+                c._slow_phase = bool(inside)
                 if inside:
                     c.counts["passing_ticks"] = c.counts.get("passing_ticks", 0) + 1
                     if dp < getattr(self, "min_person_m", 9.0):
@@ -801,6 +866,10 @@ class _Nav:
                 self.stage = "done"
             else:
                 return "run", (0.0, 0.0, math.copysign(max(0.4, min(0.9, 1.5 * abs(e))), e))
+        if not getattr(self, "anchored_end", False) and getattr(c.body, "odom", None) is not None and c.nearest_person(pose[:2])[0] >= c.disk_m:
+            self.anchored_end = True                                # every stop: one re-anchoring attempt on static structure
+            c.anchor_request("stopped at goal"); self.stage, self.after_anchor, self.anchor_t0 = "anchor", "done", t
+            return "run", (0.0, 0.0, 0.0)
         return "done", None
 
 
@@ -1025,12 +1094,17 @@ class Go2CafeController:
         self.map_fut, self.last_map_t, self.last_fetch_t, self.sim_t = None, -1e9, -1e9, 0.0
         self.last_people: List[list] = []
         self.nav_people: List[dict] = []; self.people_fut = None; self.last_people_t = -1e9
+        self._pass_sigma = None; self.anchor_fut = None; self._anchor_pending = False; self._anchor_why = ""; self.last_anchor_t = -1e9; self._still_since = 0.0
         self.guard_stop_m = 0.6              # depth guard: stop when the nearest 3 % of the central view is closer than this
         self.disk_m, self.pass_clear_m = 0.5, 0.3   # clearance disk (stop/turn/wait) and passing clearance (Dhruv 2026-11-26 23:48)
         self.pass_speed = 0.2                       # m/s cap while inside a person's 0.5 m disk
         self.counts = {"commands": 0, "map_frames": 0}
         self.sigma_verified_frac = 0.05      # sigma per metre of depth-confirmed motion
         self.sigma_unverified_frac = 0.12    # per metre the depth check could not confirm (turning, too few points); go2_a9: 11 %/m
+        self.sigma_slow_frac = 0.18          # (kept for the record; folded into sigma_per_m)
+        self.sigma_per_m = 0.18              # linear sigma growth per metre of leg motion since the last accepted anchor (go2_a13)
+        self.anchor_sigma_trigger = 0.3      # re-anchor on static structure when own sigma exceeds this (and at every stop)
+        self.anchor_before_pass_sigma = 0.1  # ... and before entering a person's disk when sigma exceeds this
         self.sigma_slip_frac = 0.5           # per metre counted by the legs during a detected slip (go2_a1/a4: estimate ran 1-1.4 m ahead)
         self.ents: Dict[str, str] = {}
         self._force_map = False
@@ -1134,6 +1208,7 @@ class Go2CafeController:
             self._localize(sim_t)
         self._map_tick(sim_t)
         self._people_tick(sim_t)
+        self._anchor_tick(sim_t)
         return self.task.step(sim_t)
 
     def _localize(self, sim_t: float) -> None:
@@ -1151,12 +1226,17 @@ class Go2CafeController:
             if getattr(self, "_vo", None) is None:
                 from crossbot.sensors.depth_odometry import DepthTranslationOdometry
                 self._vo = DepthTranslationOdometry(); self._ver, self._unver, self._slip, self._last_dist = 0.0, 0.0, 0.0, o.dist
+                self._slow, self._s0 = 0.0, 0.05
             delta = max(0.0, o.dist - self._last_dist); self._last_dist = o.dist
             pts = backproject(b.last_depth_m, b.K, b.T_wc(), stride=4)
             m = self._vo.update(pts, (o.x, o.y), o.yaw)
+            slow = bool(getattr(self, "_slow_phase", False))   # passing inside a person's disk, arcing out or backing up
+            if slow:
+                self._slow += delta
             if m is not None and m["ok"]:
                 o.x += m["dx"]; o.y += m["dy"]
-                self._ver += delta
+                if not slow:
+                    self._ver += delta
                 corr = math.hypot(m["dx"], m["dy"])
                 self.counts["depth_corrections"] = self.counts.get("depth_corrections", 0) + 1
                 if corr > 0.5 * delta + 0.05:
@@ -1167,13 +1247,55 @@ class Go2CafeController:
                 self._slip += delta
                 self.counts["slip_unverified"] = self.counts.get("slip_unverified", 0) + 1
             else:
-                self._unver += delta
+                if not slow:
+                    self._unver += delta
                 k = "depth_skipped_turning" if (m or {}).get("skipped") else ("depth_rejected" if m else "depth_no_points")
                 self.counts[k] = self.counts.get(k, 0) + 1
-            o.ext_var = (0.05 ** 2 + (self.sigma_verified_frac * self._ver) ** 2 + (self.sigma_unverified_frac * self._unver) ** 2
-                         + (self.sigma_slip_frac * self._slip) ** 2)
+            # linear in the leg distance since the last accepted anchor (go2_a13 vs truth after the run: error <= 0.08 m +
+            # 0.18 m per metre in 95 % of samples, depth-confirmed or not); slips add sigma_slip_frac per metre on top
+            moved = self._ver + self._unver + self._slow
+            o.ext_var = (self._s0 + self.sigma_per_m * moved + self.sigma_slip_frac * self._slip) ** 2
         except Exception as e:
             self.event("depth_odometry_error", error=f"{type(e).__name__}: {e}"[:200])
+
+    def anchor_request(self, why: str) -> None:
+        if getattr(self.body, "odom", None) is not None and self.anchor_fut is None:
+            self._anchor_why = why; self._anchor_pending = True
+
+    def anchor_busy(self) -> bool:
+        return bool(self._anchor_pending or self.anchor_fut is not None)
+
+    def _anchor_tick(self, t: float) -> None:
+        """Re-anchoring on static structure (crossbot.sensors.static_map_match) from one STATIONARY head depth frame with SAM 3
+        person masks removed; worker thread. Accepted matches shift the estimate and restart sigma from the match quality."""
+        b = self.body; o = getattr(b, "odom", None)
+        if o is None:
+            return
+        if self.anchor_fut is not None and self.anchor_fut.done():
+            try:
+                r = self.anchor_fut.result()
+                m = r.get("match") or {}
+                self.counts["anchor_attempts"] = self.counts.get("anchor_attempts", 0) + 1
+                if m.get("ok"):
+                    o.x += m["dx"]; o.y += m["dy"]
+                    self._s0 = float(m["sigma_xy_m"]); self._ver = self._unver = self._slow = self._slip = 0.0
+                    o.ext_var = self._s0 ** 2
+                    self.counts["anchor_accepted"] = self.counts.get("anchor_accepted", 0) + 1
+                self.last_anchor_result = m
+                self.event("anchor", why=self._anchor_why, sim_t_frame=r.get("sim_t"), people_masked=r.get("people_masked"), **{k: v for k, v in m.items()})
+            except Exception as e:
+                self.event("anchor_error", error=f"{type(e).__name__}: {e}"[:200])
+            self.anchor_fut = None; self.last_anchor_t = t
+        if self._anchor_pending and self.anchor_fut is None:
+            if t - self._still_since >= 0.6:
+                fr = self.capture()
+                if fr is not None:
+                    if getattr(self, "_matcher", None) is None:
+                        from crossbot.sensors.static_map_match import StaticMapMatcher
+                        self._matcher = StaticMapMatcher(REPO / "envs" / "coffee_lab" / "maps" / "coffee_lab.yaml")
+                    sig = float(o.estimate().get("sigma_xy_m") or 0.3) if hasattr(o, "estimate") else 0.3
+                    self.anchor_fut = self.submit(anchor_job, self.perc, self.body.process, self.body.K, fr, self._matcher, sig)
+                    self._anchor_pending = False
 
     def stop(self) -> None:
         self.drive(0, 0, 0)
@@ -1189,6 +1311,8 @@ class Go2CafeController:
 
     # ---------------- helpers used by tasks ----------------
     def drive(self, vx, vy, wz):
+        if abs(vx) + abs(vy) + abs(wz) > 1e-6:
+            self._still_since = self.sim_t
         f = self.speed_factor                    # pace scales translation only; turning keeps the rates the policy can track
         if f <= 0.0:                             # (scaled in-place turns stalled the Go2 at 0.27, run rv_1126_f)
             self.body.drive(0.0, 0.0, 0.0); return
@@ -1246,7 +1370,22 @@ class Go2CafeController:
         """Planner radius around a person (two clearances, Dhruv 2026-11-26 23:48): paths may pass a person at the PASSING clearance
         (0.3 m + own pose sigma from the person's edge, person radius 0.25 m) at reduced speed; stopping, turning in place, waiting
         and safe areas keep the 0.5 m disk (+ sigma), enforced in _Nav and by the team's safety agent. Minus the map inflation."""
-        return max(0.1, self.pass_clear_m + 0.25 + self.own_sigma() - self.prior.inflate_m)
+        sig = self._pass_sigma if getattr(self, "_pass_sigma", None) is not None else self.own_sigma()
+        return max(0.1, self.pass_clear_m + 0.25 + sig - self.prior.inflate_m)
+
+    def person_disk_ahead(self, pts, look_m: float) -> bool:
+        """True if the next look_m metres of the polyline enter a perceived person's 0.5 m disk (+ sigma)."""
+        r = self.disk_m + 0.25 + self.own_sigma(); walked = 0.0
+        for a_, b_ in zip(pts, pts[1:]):
+            a_, b_ = np.asarray(a_, float), np.asarray(b_, float); L = float(np.linalg.norm(b_ - a_))
+            for s_ in np.linspace(0.0, 1.0, max(2, int(L / 0.05))):
+                q = a_ + s_ * (b_ - a_)
+                if walked + s_ * L > look_m:
+                    return False
+                if any(np.linalg.norm(q - np.asarray(h[:2], float)) < r for h in self.people_xy()):
+                    return True
+            walked += L
+        return False
 
     def own_sigma(self) -> float:
         est = self.body.estimate() if hasattr(self.body, "estimate") else None
