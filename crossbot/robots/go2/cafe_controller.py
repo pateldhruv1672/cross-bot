@@ -1104,6 +1104,8 @@ class Go2CafeController:
         self.lidar_buf, self.lidar_fut, self.last_lidar_match_t, self._lidar_logged = [], None, -1e9, False
         self.lidar_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="go2-lidar-match")
         self.lidar_match_period, self.lidar_lag_m, self.lidar_min_range_m = 1.0, 0.03, 0.5
+        self.lidar_sigma_scale = 1.5          # go2_a18: sigma covered 83 % of samples, 94 % at 1.5 sigma
+        self.jump_gate_k, self.jump_confirm_s, self.jump_agree_m, self._jump_pending = 2.0, 4.0, 0.2, None
         self._pass_sigma = None; self.anchor_fut = None; self._anchor_pending = False; self._anchor_why = ""; self.last_anchor_t = -1e9; self._still_since = 0.0
         self.guard_stop_m = 0.6              # depth guard: stop when the nearest 3 % of the central view is closer than this
         self.disk_m, self.pass_clear_m = 0.5, 0.3   # clearance disk (stop/turn/wait) and passing clearance (Dhruv 2026-11-26 23:48)
@@ -1324,15 +1326,29 @@ class Go2CafeController:
         self.counts[ka] = self.counts.get(ka, 0) + 1
         dyaw = abs(_wrap(o.yaw - float(r.get("pose_yaw", o.yaw))))
         ok = bool(m.get("ok")) and math.degrees(dyaw) <= self.walk_match_max_dyaw_deg
+        gate = None
+        if ok:                                   # jump gate: a correction beyond 2 sigma needs a second, agreeing match
+            corr = np.array([m["dx"], m["dy"]], float); sig_now = self.own_sigma()
+            pend = self._jump_pending
+            if np.linalg.norm(corr) > self.jump_gate_k * sig_now:
+                if pend is not None and self.sim_t - pend["t"] <= self.jump_confirm_s and np.linalg.norm(corr - pend["corr"]) <= self.jump_agree_m:
+                    gate = f"confirmed by {pend['tag']} at t={pend['t']:.1f}"; self._jump_pending = None
+                    self.counts["jump_confirmed"] = self.counts.get("jump_confirmed", 0) + 1
+                else:
+                    self._jump_pending = {"t": self.sim_t, "corr": corr, "tag": tag}; ok = False; gate = "held: jump > 2 sigma, awaiting a second match"
+                    self.counts["jump_held"] = self.counts.get("jump_held", 0) + 1
+            else:
+                self._jump_pending = None
         if ok:
             o.x += m["dx"]; o.y += m["dy"]
-            self._s0 = float(m["sigma_xy_m"]) + (self.walk_match_lag_m if lag_m is None else lag_m)
+            floor = self.lidar_sigma_scale if tag == "lidar" else 1.0
+            self._s0 = float(m["sigma_xy_m"]) * floor + (self.walk_match_lag_m if lag_m is None else lag_m)
             self._ver = self._unver = self._slow = self._slip = 0.0
             o.ext_var = self._s0 ** 2
             self.counts[kk] = self.counts.get(kk, 0) + 1
             self.last_anchor_t = self.sim_t
-        if ok or self.counts[ka] % 5 == 0:
-            self.event("walk_match", source=tag, accepted=ok, head_change_deg=round(math.degrees(dyaw), 2), **{k: v for k, v in m.items()})
+        if ok or gate or self.counts[ka] % 5 == 0:
+            self.event("walk_match", source=tag, accepted=ok, gate=gate, head_change_deg=round(math.degrees(dyaw), 2), **{k: v for k, v in m.items()})
 
     def anchor_request(self, why: str) -> None:
         if getattr(self.body, "odom", None) is not None and self.anchor_fut is None:
