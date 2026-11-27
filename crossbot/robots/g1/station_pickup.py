@@ -282,7 +282,11 @@ try:
         e_ = body.e; qn = body.ns["npy"](e_["art"].get_dof_positions())[0]
         qd = {n: float(qn[i]) for n, i in e_["dof"].items() if n.endswith("_joint")}
         fb = _fp(body.ns["model"], qd); Rw = body.odom.R_wb()
-        return {k: np.asarray(v, float) for k, v in fb.items()}, {k: float((Rw @ np.asarray(v, float))[2]) for k, v in fb.items()}
+        # tilt-corrected: rotate the soles by the estimated roll/pitch (yaw is applied by the rule), so a pelvis that rocks over
+        # planted feet is not read as foot motion (g1pick9_r2: +-4 deg pitch rocking read as both feet moving 5.4 cm)
+        yw = math.atan2(Rw[1, 0], Rw[0, 0]); c_, s_ = math.cos(yw), math.sin(yw)
+        Rt = np.array([[c_, s_, 0.0], [-s_, c_, 0.0], [0.0, 0.0, 1.0]]) @ Rw
+        return {k: Rt @ np.asarray(v, float) for k, v in fb.items()}, {k: float((Rw @ np.asarray(v, float))[2]) for k, v in fb.items()}
 
     def set_rule_ref(t, why):
         fb, _ = feet_now(); p_ = body.pose_lab()
