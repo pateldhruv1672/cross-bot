@@ -565,9 +565,14 @@ try:
             break
         elif phase == "stance_settle":
             body.drive(0.0, 0.0, 0.0, "hold")
+            if not job.get("s1_anchor") and t - t_ph >= 1.5:     # standing still: one direct (unblended) lidar fix, then measure drift
+                job["s1_anchor"] = True
+                if not a.no_anchor:
+                    try_anchor(t, "s1")
+                POSE_BUF.clear()
             m_now, m_prev = stance_mean(t), stance_mean(t - 1.0)
             steady = m_now is not None and m_prev is not None and math.dist(m_now, m_prev) < 0.02
-            if job.get("stance_ref") is None and t - t_ph >= 2.0 and (steady or t - t_ph >= 10.0):
+            if job.get("stance_ref") is None and job.get("s1_anchor") and (steady or t - t_ph >= 12.0):
                 job["stance_ref"] = m_now; ev("stance_ref", sim_t=t, est=p, mean_1s=[round(v, 3) for v in m_now], steady=steady, sigma=sg)
             if job.get("stance_ref") is not None and t - job.get("t_perc_try", -1e9) >= 1.0:
                 job["t_perc_try"] = t; job["perc_tries"] = job.get("perc_tries", 0) + 1

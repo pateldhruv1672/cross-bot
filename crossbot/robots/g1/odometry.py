@@ -96,9 +96,13 @@ class G1LegOdometry:
         blend=True feeds the shift in at `blend_rate` (no pose jump for a route follower); until it is fed in, the remaining
         shift is added to sigma, so the reported uncertainty still covers the error."""
         if blend:
-            self.pend = self.pend + np.array([float(dx), float(dy)])
+            # dx, dy are the shift the CURRENT estimate needs (the matcher sees the estimate without the pending part), so the
+            # newest measurement replaces the pending shift on each corrected axis; adding it double-counted every correction
+            # still being fed in (g1pick3_r2: the estimate kept moving 0.44 m for 10 s after the G1 stopped)
+            self.pend = np.array([float(dx) if dx else float(self.pend[0]), float(dy) if dy else float(self.pend[1])])
         else:
             self.x += float(dx); self.y += float(dy)
+            self.pend = np.zeros(2)                    # the direct fix measured the estimate without the pending part
         if dyaw:
             c, s = math.cos(dyaw / 2), math.sin(dyaw / 2)
             self.q_att = _quat_mul(np.array([c, 0.0, 0.0, s]), self.q_att); self.q_att /= np.linalg.norm(self.q_att)
