@@ -151,12 +151,18 @@ class G1LegOdometry:
             if self.zupt_active:
                 # roll/pitch-rate bias only: with the feet 0.7 m below the IMU these drive the -w x foot term; yaw is left to the gyro
                 self.gyro_bias[:2] = (1.0 - self.zupt_bias_gain) * self.gyro_bias[:2] + self.zupt_bias_gain * w[:2]
+                # yaw-rate offset too (g1pick11_r1: a standing G1 read 0.022 rad/s and the heading drifted 1.5 deg/s); it is removed
+                # below as a rotation about world z, which leaves the gravity direction the walking policy reads unchanged
+                self.gyro_bias[2] = (1.0 - self.zupt_bias_gain) * self.gyro_bias[2] + self.zupt_bias_gain * w[2]
         # the calibrated rate feeds only the leg-velocity term; the attitude keeps the raw gyro as before, because the walking
         # policy reads this attitude (state_est) and a seeded bias in it changed its gait (g1pick9_r1: the G1 ran 2.5 m during the
         # 3 s start settle instead of ~1.1 m)
         w_att = w
         w = w - self.gyro_bias                            # stored calibration and/or zero-velocity estimate
         dq = np.concatenate([[1.0], 0.5 * w_att * dt]); self.q_att = _quat_mul(self.q_att, dq); self.q_att /= np.linalg.norm(self.q_att)
+        if self.gyro_bias[2] != 0.0:                       # heading only: rotate about world z by -bias_z dt
+            hz = -0.5 * float(self.gyro_bias[2]) * dt
+            self.q_att = _quat_mul(np.array([math.cos(hz), 0.0, 0.0, math.sin(hz)]), self.q_att); self.q_att /= np.linalg.norm(self.q_att)
         R = _quat_to_R(self.q_att)
         an = np.linalg.norm(a)
         if abs(an - 9.81) < 1.0:
