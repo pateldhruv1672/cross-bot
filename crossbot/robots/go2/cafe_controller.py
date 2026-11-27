@@ -461,6 +461,8 @@ class Perceiver:
         """-> (pixel points or None, attrs per point, note)."""
         if self._points is not None:
             return self._points(rgb)
+        if self.vlm == "none":              # SAM 3 + depth only (fallback V0 with require_vlm off): no VLM call, no timeout per view
+            return None, [], "VLM off (vlm=none)"
         h, w = rgb.shape[:2]
         try:
             if self.vlm == "qwen":

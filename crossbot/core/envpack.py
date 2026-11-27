@@ -175,6 +175,8 @@ class HandoverKind(_M):
     external: bool = False                                        # may be posted by a person/operator (a request)
     prefer: List[str] = Field(default_factory=list)              # role hint: preferred robots claim at once ...
     defer_s: float = 5.0                                          # ... others wait this long before claiming (each robot applies it itself)
+    # formation kinds: a walk to `destination` needs the robot that claimed `partner_kind` (leader = me) near `at` (safety rule F1)
+    departure_requires_partner: Optional[Dict[str, str]] = None
 
 
 class Duty(_M):

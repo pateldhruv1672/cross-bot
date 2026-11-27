@@ -136,7 +136,7 @@ class SafetyNode(Agent):
     def __init__(self, spec, ctx, rules: Optional[List[Rule]] = None, approval_rules: Optional[List[Rule]] = None):
         super().__init__(spec, ctx)
         self.rules: List[Rule] = [self.rule_skill_and_args, self.rule_claim, self.rule_stop, self.rule_memory_preconditions,
-                                  self.rule_localisation, self.rule_clearance] + list(rules or [])
+                                  self.rule_localisation, self.rule_clearance, self.rule_partner_gate] + list(rules or [])
         self._last_checks: Dict[str, Any] = {}
         self.approval_rules: List[Rule] = list(approval_rules or [])
 
@@ -264,6 +264,38 @@ class SafetyNode(Agent):
             z = CL.nearest_safe_area(ctx, xy, self._robots(), sig)
             viol = viol + ([f"nearest free safe area: {z['id']} at {z['xy']}"] if z else [])
         return "; ".join(viol) if viol else None
+
+    def rule_partner_gate(self, step, state, ctx):
+        """F1 formation gate (pack data: a handover kind's `departure_requires_partner`): a walk to the kind's destination is allowed
+        only when the robot that claimed the partner kind (e.g. accompany, leader = me) is near the meeting place in shared memory.
+        Run fs_1126_d: the planner believed an unclaimed accompany offer was accepted and left alone."""
+        if step.get("skill") not in self.WALK_SKILLS:
+            return None
+        t = state.get("task") or {}
+        k = ctx.pack.handovers.get(t.get("kind")) if t.get("kind") else None
+        gate = getattr(k, "departure_requires_partner", None) if k is not None else None
+        if not gate:
+            return None
+        from ....tasks import handover as H
+        env = {**dict(t.get("env") or {}), "self": ctx.robot}
+        dest = H.subst(str(gate.get("destination", "$then")), env)
+        tgt = (step.get("params") or {}).get("target") or (step.get("params") or {}).get("dest")
+        if tgt != dest:
+            return None
+        meet = H.subst(str(gate.get("at")), env)
+        partner = None
+        for x in ctx.log.tasks():
+            p = x.get("payload") or {}
+            if gate.get("partner_kind") in (p.get("kind"), x.get("task_kind")) and (p.get("params") or {}).get("leader") == ctx.robot \
+                    and x.get("claimed_by") and x.get("status") not in ("failed", "released", "rejected", "expired"):
+                partner = x.get("claimed_by")
+        if partner is None:
+            return (f"F1 partner gate: no robot has claimed your {gate.get('partner_kind')} request yet (an offer is not an acceptance); "
+                    f"wait at {meet} or request it")
+        g = ctx.mem()
+        near = any(f.subject == partner and f.predicate == "near" and f.obj == meet and getattr(f, "valid_to", None) is None
+                   for f in (g.facts.values() if hasattr(g, "facts") else []))
+        return None if near else f"F1 partner gate: {partner} claimed {gate.get('partner_kind')} but memory does not say it is near {meet} yet; wait"
 
     def explain(self, step, vetoes: List[str]) -> str:
         return "; ".join(vetoes)

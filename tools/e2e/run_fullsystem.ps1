@@ -34,7 +34,7 @@ New-Item -ItemType Directory -Force -Path "$Run\live","$Run\teams" | Out-Null
 $spec = @{experiment="full_system"; robots=@("g1","go2"); namespace=$Ns; memory_env=$MemoryEnv} | ConvertTo-Json
 # Go2Perception: on = SAM 3 + Cosmos person confirmation; sam3 = SAM 3 masks + depth only (fallback V0, e.g. while the Spark GPU is
 # busy and Cosmos times out); both need the SAM 3 tunnel
-$go2kw = @{odometry=$Go2Odometry; policy_obs=$Go2PolicyObs; require_vlm=($Go2Perception -eq "on")} | ConvertTo-Json -Compress
+$go2kw = @{odometry=$Go2Odometry; policy_obs=$Go2PolicyObs; require_vlm=($Go2Perception -eq "on"); vlm=$(if ($Go2Perception -eq "on") { "cosmos" } else { "none" })} | ConvertTo-Json -Compress
 [System.IO.File]::WriteAllText("$Run\go2_kwargs.json", $go2kw)
 [System.IO.File]::WriteAllText("$Run\run_spec.json", $spec)
 [System.IO.File]::WriteAllText("$Run\params.json", $Params, [Text.UTF8Encoding]::new($false))

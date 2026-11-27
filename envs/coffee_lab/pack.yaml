@@ -103,6 +103,7 @@ handovers:              # decentralized task handover kinds (crossbot.handover/v
     freshness_s: {sitting_at: 180}
     success: ["near($self, $then)"]
     lease_s: 1200
+    departure_requires_partner: {partner_kind: accompany, at: $table, destination: $then}   # checked by every safety agent (F1)
     on_stale:
       - {kind: locate_person, params: {person: $person}}
   accompany:
