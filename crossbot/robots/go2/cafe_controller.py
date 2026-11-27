@@ -53,7 +53,7 @@ LDOCK = {"id": "L-DOCK", "where": "go2 leg-inertial odometry initialisation",
          "why": "odometry starts at the mapped go2_dock pose (layout prior); afterwards only joint encoders + IMU"}
 GO2OBS = {"id": "GO2-OBS", "where": "go2 locomotion policy observation",
           "why": "base linear/angular velocity and gravity direction from the simulator root state (IMU/estimator stand-in)"}
-POSE_SOURCE_LEG = "leg-inertial odometry (joint encoders + IMU), started at the mapped dock pose"
+POSE_SOURCE_LEG = "leg-inertial odometry (joint encoders + IMU) corrected by depth odometry, started at the mapped dock pose"
 L1 = {"id": "L1", "where": "go2 cafe controller planning",
       "why": "layout prior (Nav2 map + semantic regions/seats/table ids) used for paths, view targets and names; not counted as explored"}
 UNKNOWN, FREE, OCCUPIED = 0, 1, 2
@@ -967,6 +967,7 @@ class Go2CafeController:
         self.map_fut, self.last_map_t, self.last_fetch_t, self.sim_t = None, -1e9, -1e9, 0.0
         self.last_people: List[list] = []
         self.counts = {"commands": 0, "map_frames": 0}
+        self.vo_drift_frac = 0.08            # planar sigma per metre with depth correction: go2_a5 measured 8 % early in the run (max 0.49 m over 10.7 m)
         self.ents: Dict[str, str] = {}
         self._force_map = False
         self.speed_factor = 1.0                  # set_speed(f): 0 = hold in place (local), else scales commanded velocities
@@ -1066,8 +1067,37 @@ class Go2CafeController:
             return self.result(False, f"go2 fell: {self.body.fall_reason()}", [], {}, [])
         if sim_t - self.last_fetch_t >= 0.1:
             self.body.fetch_latest(); self.last_fetch_t = sim_t
+            self._localize(sim_t)
         self._map_tick(sim_t)
         return self.task.step(sim_t)
+
+    def _localize(self, sim_t: float) -> None:
+        """Leg-odometry mode: every 0.5 s align the robot's own depth points with the previous frame (heading from the IMU) and
+        correct the translation the leg odometry counted wrongly (slip, blocked steps): crossbot.sensors.depth_odometry.
+        Every update is an event; counts in the controller report."""
+        b = self.body
+        if getattr(b, "odom", None) is None or getattr(b, "last_depth_m", None) is None or sim_t - getattr(self, "_loc_t", -1e9) < 0.5:
+            return
+        self._loc_t = sim_t
+        try:
+            if getattr(self, "_vo", None) is None:
+                from crossbot.sensors.depth_odometry import DepthTranslationOdometry
+                self._vo = DepthTranslationOdometry()
+                b.odom.drift_frac = self.vo_drift_frac          # measured drift with depth correction (run go2_a5)
+            pts = backproject(b.last_depth_m, b.K, b.T_wc(), stride=4)
+            m = self._vo.update(pts, (b.odom.x, b.odom.y), b.odom.yaw)
+            if m is None:
+                return
+            if m["ok"]:
+                b.odom.x += m["dx"]; b.odom.y += m["dy"]
+                self.counts["depth_corrections"] = self.counts.get("depth_corrections", 0) + 1
+            else:
+                k = "depth_skipped_turning" if m.get("skipped") else "depth_rejected"
+                self.counts[k] = self.counts.get(k, 0) + 1
+            if abs(m["dx"]) + abs(m["dy"]) > 0.02 or not m["ok"]:
+                self.event("depth_odometry", t_sim=round(sim_t, 2), **m)
+        except Exception as e:
+            self.event("depth_odometry_error", error=f"{type(e).__name__}: {e}"[:200])
 
     def stop(self) -> None:
         self.drive(0, 0, 0)
