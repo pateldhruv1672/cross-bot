@@ -39,6 +39,12 @@ ap.add_argument("--component-grasp", action="store_true", help="component test (
                 "Labelled 'component test: spawned at stance', not system evidence")
 ap.add_argument("--walkin-pick", action="store_true", help="walk-in pick test (coordinator 11:4x): no setup placement; the G1 walks "
                 "dock -> s0 -> s1 on its own sensors, picks the tray and stops after the 0.17 m back-off (no carry)")
+ap.add_argument("--accept-xy", type=float, default=0.05, help="stance acceptance: max |x - s1 x| after an absolute lidar fix and max "
+                "|edge distance - nominal| from head depth [m] (coordinator 12:0x, stanceDriftRule/stanceAcceptance)")
+ap.add_argument("--accept-yaw", type=float, default=3.0, help="stance acceptance: max heading error from +y [deg]")
+ap.add_argument("--accept-edge-min", type=float, default=0.419, help="stance acceptance: min pelvis-to-station-edge distance from head depth [m]; "
+                "offline hand geometry gives 5.6 cm slab clearance at 0.445 m, so 3 cm needs >= 0.419 m")
+ap.add_argument("--reapproach-max", type=int, default=2)
 ap.add_argument("--sway-rms-max", type=float, default=0.03, help="standing gate: RMS of the robot-sensed pelvis-vs-feet offset over the 5 s "
                 "window must stay under this [m] (coordinator 11:4x, stationLowered/stanceDriftRule/swayGate)")
 ap.add_argument("--raise-up-extra", type=float, default=0.0, help="raise the stance pre-grasp this much higher [m] (hands carried over the "
@@ -508,6 +514,41 @@ try:
     POSE_BUF = []
     LIFT_BUF = []                                  # (t, |left - right| sole height): no lift > 1.2 cm for 1 s = feet planted
     SWAY_BUF = []                     # (t, pelvis-vs-feet x, y) robot-sensed, heading frame, current stance window
+    EDGE_NOM = float(RES["setup"]["station_south_edge_y"]) - a.s1_y      # planned pelvis-to-edge distance (layout prior L1)
+
+    def stance_accept(t):
+        """Stance acceptance (coordinator 12:0x, stanceDriftRule/stanceAcceptance), own sensors only: one absolute lidar map fix,
+        then the heading, the lateral offset from s1, and the pelvis-to-station-edge distance measured in the head depth (points
+        and pelvis both in the estimated frame, so the estimate's absolute error cancels). Returns ok, reasons and a re-approach
+        target (s1 x; y moved so that the measured edge distance becomes the planned one)."""
+        fixed_ = try_anchor(t, "accept") if not a.no_anchor else False
+        p_ = body.pose_lab(); pts = head_points()
+        out = {"anchor_applied": bool(fixed_), "est": [round(v, 4) for v in p_], "edge_nominal_m": round(EDGE_NOM, 3),
+               "edge_min_m": a.accept_edge_min, "edge_m": None}
+        if pts is not None and len(pts):
+            h_ = math.radians(p_[3]); fw = np.array([math.cos(h_), math.sin(h_)]); lt = np.array([-math.sin(h_), math.cos(h_)])
+            rel_ = pts[:, :2] - np.array(p_[:2]); f_ = rel_ @ fw; l_ = rel_ @ lt; z_ = pts[:, 2]
+            m_ = (z_ > 0.70) & (z_ < 0.80) & (np.abs(l_) < 0.35) & (f_ > 0.20) & (f_ < 1.2)
+            out["edge_points"] = int(m_.sum())
+            if m_.sum() >= 30:
+                e_ = float(np.percentile(f_[m_], 5)); near = f_[m_][f_[m_] < e_ + 0.02]
+                out["edge_m"] = round(e_, 4); out["edge_noise_m"] = round(float(np.std(near)), 4)
+        dx_ = p_[0] - S1[0]; dyaw_ = wrap(p_[3] - 90.0)
+        out.update({"dx_m": round(dx_, 4), "dyaw_deg": round(dyaw_, 2)})
+        why = []
+        if out["edge_m"] is None:
+            why.append(f"station edge not measured in the head depth ({out.get('edge_points', 0)} points)")
+        else:
+            if out["edge_m"] < a.accept_edge_min: why.append(f"edge {out['edge_m']:.3f} m < {a.accept_edge_min} m (hands would come within 3 cm of the top)")
+            if abs(out["edge_m"] - EDGE_NOM) > a.accept_xy: why.append(f"edge distance off plan by {(out['edge_m'] - EDGE_NOM) * 100:.1f} cm")
+        if abs(dx_) > a.accept_xy: why.append(f"lateral offset {dx_ * 100:.1f} cm from s1")
+        if abs(dyaw_) > a.accept_yaw: why.append(f"heading off by {dyaw_:.1f} deg")
+        out["ok"] = not why; out["why"] = why
+        y_t = p_[1] + ((out["edge_m"] - EDGE_NOM) if out["edge_m"] is not None else 0.0)
+        out["target"] = [round(S1[0], 4), round(y_t, 4)]
+        RES.setdefault("stance_acceptance", []).append({"t": round(t, 2), **out})
+        return out
+
     def sway_stats(win_s=5.0):
         if not SWAY_BUF:
             return {}
@@ -759,7 +800,10 @@ try:
                 ev("shift_start", sim_t=t, est=body.pose_lab(), sigma=body.pose_sigma(), target=S1,
                    corridor_clearance_map_m=None)
         elif phase == "shift":                  # heading held, walk to s1 (straight, no turning near furniture)
-            (vx, vy), dist = body_vel_to(p, S1, 0.12)
+            tgt_s1 = job.get("s1_target") or S1
+            dist0 = math.hypot(tgt_s1[0] - p[0], tgt_s1[1] - p[1])
+            # last 0.3 m at <= 0.08 m/s (coordinator 12:0x: g1walkin_r1 arrived at 0.19 m/s and the policy stepped for 4 s)
+            (vx, vy), dist = body_vel_to(p, tgt_s1, 0.08 if (dist0 < 0.30 or job.get("reapproach")) else 0.12)
             wz = float(np.clip(math.radians(1.5 * wrap(90.0 - p[3])), -0.2, 0.2))
             body.drive(*walk_cmd(vx, vy, wz), "hold")
             if t - t_ph > 40 and dist >= 0.04:
@@ -770,7 +814,7 @@ try:
             if dist < 0.04:
                 body.drive(0.0, 0.0, 0.0, "hold"); phase, t_ph = "stance_settle", t
                 job["stance_ref"] = None            # taken once the robot has stood still for 2 s (g1pick2_r3 stopped while it stepped to rest)
-                ev("at_s1", sim_t=t, est=p, sigma=sg, dist=round(dist, 3))
+                ev("at_s1", sim_t=t, est=p, sigma=sg, dist=round(dist, 3), target=[round(v, 3) for v in tgt_s1], reapproach=job.get("reapproach", 0))
         elif phase == "stance_settle":
             body.drive(0.0, 0.0, 0.0, "hold")
             if not job.get("s1_anchor") and t - t_ph >= 1.5:     # standing still: one direct (unblended) lidar fix, then measure drift
@@ -851,6 +895,21 @@ try:
                     # standing gate (coordinator 11:3x, stanceDriftRule/standingGateLidar): odometry slope < 1 cm/s AND robot-sensed
                     # lidar displacement since the stance reference < 2 cm over the 5 s window; otherwise the window restarts
                     restart_window(f"standing gate: slope {rate:.4f} m/s, lidar displacement {lid_disp} m, sway RMS {sw_.get('rms_m')} m")
+                    continue
+                acc_ = stance_accept(t)
+                if not acc_["ok"]:
+                    job["reapproach"] = job.get("reapproach", 0) + 1
+                    if acc_.get("edge_m") is None or job["reapproach"] > a.reapproach_max:
+                        RES["stopped"] = ("stance not accepted: " + "; ".join(acc_["why"]) +
+                                          (f" (after {a.reapproach_max} re-approaches)" if acc_.get("edge_m") is not None else ""))
+                        ev("stance_rejected", sim_t=t, **acc_); break
+                    job["s1_target"] = acc_["target"]
+                    ev("stance_reapproach", sim_t=t, n=job["reapproach"], **acc_)
+                    for k_ in ("still_since", "still_h", "first_still", "s2s_collect_until"):
+                        job[k_] = None
+                    job["s1_anchor"] = False; job["s2s_ref_tried"] = False; job["s2s_clouds"] = []; job["stance_ref"] = None
+                    POSE_BUF.clear(); LIFT_BUF.clear(); SWAY_BUF.clear(); REG.ref = None
+                    phase, t_ph = "shift", t
                     continue
                 s2s_fix(t, "stance", apply=True); POSE_BUF.clear()
                 p = body.pose_lab(); job["stance_ref"] = p[:2]; set_rule_ref(t, "stance")
