@@ -491,7 +491,7 @@ try:
         p = body.pose_lab(); sg = body.pose_sigma()
         if p is not None:
             POSE_BUF.append((t, p[0], p[1]))
-            while POSE_BUF and POSE_BUF[0][0] < t - 3.0:
+            while POSE_BUF and POSE_BUF[0][0] < t - 7.0:
                 POSE_BUF.pop(0)
         if body.fallen():
             ev("fell_own_sensors", sim_t=t, pose=p, phase=phase); RES["fell"] = t; break
@@ -572,7 +572,18 @@ try:
                 POSE_BUF.clear()
             m_now, m_prev = stance_mean(t), stance_mean(t - 1.0)
             steady = m_now is not None and m_prev is not None and math.dist(m_now, m_prev) < 0.02
-            if job.get("stance_ref") is None and job.get("s1_anchor") and (steady or t - t_ph >= 12.0):
+            if job.get("stance_ref") is None and job.get("s1_anchor") and POSE_BUF and t - POSE_BUF[0][0] >= 5.0:
+                # standing-drift gate (coordinator 08:1x): estimate slope over 5 s of standing must stay under 1 cm/s
+                win = [(tt, x, y) for (tt, x, y) in POSE_BUF if tt >= t - 5.0]
+                T_ = np.array([w_[0] for w_ in win]); X_ = np.array([w_[1] for w_ in win]); Y_ = np.array([w_[2] for w_ in win])
+                vx_, vy_ = float(np.polyfit(T_ - T_[0], X_, 1)[0]), float(np.polyfit(T_ - T_[0], Y_, 1)[0])
+                rate = math.hypot(vx_, vy_)
+                RES["standing_drift"] = {"t": round(t, 2), "window_s": 5.0, "rate_m_s": round(rate, 4), "vx": round(vx_, 4), "vy": round(vy_, 4),
+                                         "zupt_active": bool(getattr(body.odom, "zupt_active", False)),
+                                         "gyro_bias": [round(float(v), 4) for v in getattr(body.odom, "gyro_bias", np.zeros(3))]}
+                ev("standing_drift_check", sim_t=t, **RES["standing_drift"])
+                if rate >= 0.01:
+                    RES["stopped"] = f"standing odometry drift {rate:.4f} m/s >= 0.01 m/s over 5 s (before the arm raise)"; break
                 job["stance_ref"] = m_now; ev("stance_ref", sim_t=t, est=p, mean_1s=[round(v, 3) for v in m_now], steady=steady, sigma=sg)
             if job.get("stance_ref") is not None and t - job.get("t_perc_try", -1e9) >= 1.0:
                 job["t_perc_try"] = t; job["perc_tries"] = job.get("perc_tries", 0) + 1
