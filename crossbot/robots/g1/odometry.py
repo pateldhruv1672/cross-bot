@@ -135,7 +135,7 @@ class G1LegOdometry:
     def update(self, t: float, q: Dict[str, float], gyro: Sequence[float], accel: Sequence[float]) -> None:
         feet = foot_positions(self.model, q)
         w = np.asarray(gyro, float); a = np.asarray(accel, float)
-        self.gyro = w
+        self.gyro = w; self.accel = a                      # last raw IMU sample (logged for offline attitude replay)
         if self._t is None:
             self._t, self._feet = t, feet
             return
