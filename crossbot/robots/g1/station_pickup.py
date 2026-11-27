@@ -51,6 +51,13 @@ ap.add_argument("--walk-hold-test", action="store_true", help="component test (D
                 "the dock for --dock-hold s, walk the cafe route to s0, turn in place to face the station, settle at s0 and end. "
                 "No raise, no perception at a stance, no manipulation. Not pickup or end-to-end evidence.")
 ap.add_argument("--dock-hold", type=float, default=3.0, help="seconds of zero command at the dock before the walk")
+ap.add_argument("--dock-pulses", type=int, default=0, help="DIAGNOSTIC (walk-hold test): after the dock hold, N short stops at the dock "
+                "instead of the route: --pulse-v m/s straight ahead for --pulse-s s, then zero for --pulse-rest s; each checked against the "
+                "inflated map first (refused -> stop)")
+ap.add_argument("--pulse-v", type=float, default=0.15); ap.add_argument("--pulse-s", type=float, default=3.0); ap.add_argument("--pulse-rest", type=float, default=8.0)
+ap.add_argument("--diag-policy-truth-attitude", action="store_true", help="DIAGNOSTIC ONLY, not deployable: the lower-body policy gets the "
+                "simulator's true pelvis attitude and body rates instead of the IMU filter (position, navigation and every gate keep the "
+                "robot's own estimate)")
 ap.add_argument("--s0-settle", type=float, default=12.0, help="walk-hold test: seconds of zero command at s0 after the turn")
 ap.add_argument("--walk-arms", default="cafe", choices=["cafe", "bench"], help="empty-handed arm posture: 'cafe' = tray_sim Q_INIT "
                 "(tucked), 'bench' = the GR00T default upper-body hold of bench_ab/bench_circle (all 14 arm joints 0 rad, both Revo2 "
@@ -212,12 +219,13 @@ try:
              "hands": ((tx_w + 0.75, ty_w - 0.75, 1.15), (tx_w, ty_w - 0.05, 0.84)), "hands_w": ((tx_w - 0.75, ty_w - 0.70, 1.10), (tx_w, ty_w - 0.05, 0.84))}
     if a.walk_hold_test:                       # hands-visible close views of the two stops (fixed, no robot tracking)
         fixed["dock_close"] = ((1.85 + 1.25, 11.25 - 1.55, 1.40), (1.85, 11.25, 0.78))
+        fixed["dock_feet"] = ((1.85 + 1.30, 11.25 - 0.70, 0.40), (1.85, 10.85, 0.05))
         s0_ = [float(v) for v in a.s0.split(",")]
         fixed["s0_close"] = ((s0_[0] - 1.40, s0_[1] - 0.95, 1.45), (s0_[0], s0_[1], 0.75))
     anns = {}
     for n, (eye, tgt) in fixed.items():
         pth = f"/World/G1PickupCams/{n}"; cam = UsdGeom.Camera.Define(stage, pth)
-        cam.GetFocalLengthAttr().Set(14.0 if n in ("wide", "station", "dock_close", "s0_close") else 18.0); cam.GetHorizontalApertureAttr().Set(20.955); cam.GetVerticalApertureAttr().Set(11.79)
+        cam.GetFocalLengthAttr().Set(14.0 if n in ("wide", "station", "dock_close", "s0_close", "dock_feet") else 18.0); cam.GetHorizontalApertureAttr().Set(20.955); cam.GetVerticalApertureAttr().Set(11.79)
         cam.GetClippingRangeAttr().Set(Gf.Vec2f(0.05, 100.0))
         set_camera_view(eye=list(eye), target=list(tgt), camera_prim_path=pth)
         rp = rep.create.render_product(pth, (W_, H_)); an = rep.AnnotatorRegistry.get_annotator("rgb"); an.attach([rp]); anns[n] = an
@@ -448,7 +456,9 @@ try:
                "cmd": list(e_.get("ext_cmd") or (0.0, 0.0, 0.0))}
         try:                                         # SCORING ONLY
             rt_ = body.ns["npy"](e_["art"].get_root_transforms())[0]; lt_ = body.ns["npy"](e_["art"].get_link_transforms())[0]
-            row["truth_scoring_only"] = {"root": [round(float(v), 5) for v in rt_[:7]],
+            vt_ = body.ns["npy"](e_["art"].get_root_velocities())[0]
+            Rt_ = body.ns["quat_xyzw_to_matrix"](rt_[3:7])
+            row["truth_scoring_only"] = {"root": [round(float(v), 5) for v in rt_[:7]], "gyro_b": [round(float(v), 5) for v in Rt_.T @ vt_[3:6]],
                                          "feet": {s_: [round(float(v), 4) for v in lt_[e_["L"][f"{s_}_ankle_roll_link"], :3]] for s_ in ("left", "right")}}
         except Exception:
             pass
@@ -872,6 +882,17 @@ try:
                     ev("stance_rule_stop", sim_t=t, phase=phase, phase_tray=body.e.get("phase"), **c_)
                     RES["stopped"] = "stance rule: " + "; ".join(c_["why"])
                     break
+        if a.diag_policy_truth_attitude and body.e.get("state_est") is not None and not job.get("diag_wrapped"):
+            job["diag_wrapped"] = t; _orig_est = body.e["state_est"]
+            def _truth_att_state(_orig=_orig_est):
+                tr_e, _w = _orig()                       # keep the estimate's position; attitude + rates from the simulator (DIAGNOSTIC)
+                rt_ = body.ns["npy"](body.e["art"].get_root_transforms())[0]; vt_ = body.ns["npy"](body.e["art"].get_root_velocities())[0]
+                Rt_ = body.ns["quat_xyzw_to_matrix"](rt_[3:7])
+                return np.concatenate([np.asarray(tr_e, float)[:3], rt_[3:7]]), Rt_.T @ vt_[3:6]
+            body.e["state_est"] = _truth_att_state
+            RES["diagnostic"] = {"label": "DIAGNOSTIC, not deployable, not system evidence", "policy_input": "true pelvis attitude + body rates (simulator)",
+                                 "unchanged": "navigation, odometry, clearance and every gate use the robot's own estimate"}
+            ev("diag_policy_truth_attitude", sim_t=t, **RES["diagnostic"])
         if body.e.get("ctrl") is not None and (a.walk_arms == "bench" or a.walk_hold_test):
             ctl_ = body.e["ctrl"]
             if a.walk_arms == "bench" and not job.get("bench_arms_set"):
@@ -934,7 +955,29 @@ try:
                 if a.walk_hold_test:
                     RES.setdefault("walk_hold", {})["dock"] = {"t_end": round(t, 2), "est": [round(v, 4) for v in p], "sigma": sg}
                     ev("dock_hold_done", sim_t=t, est=p, sigma=sg)
-                phase = "plan"
+                phase = "pulse_check" if (a.walk_hold_test and a.dock_pulses > 0) else "plan"
+        elif phase == "pulse_check":                    # DIAGNOSTIC short stop: straight segment must be free in the inflated map
+            body.drive(0.0, 0.0, 0.0, "hold")
+            k_ = job.get("pulse_n", 0)
+            if k_ >= a.dock_pulses:
+                RES["walk_hold_done"] = True; RES["stopped"] = None; ev("walk_hold_done", sim_t=t, est=p, sigma=sg, pulses=k_); break
+            infl = disk + sg["xy_m"] + a.track_margin; h_ = math.radians(p[3]); L_ = a.pulse_v * a.pulse_s
+            goal_ = np.array([p[0] + L_ * math.cos(h_), p[1] + L_ * math.sin(h_)])
+            try:
+                CR.plan(np.array(p[:2]), goal_, CR.load_map(infl))
+            except Exception as ex:
+                ev("no_path", sim_t=t, target=f"pulse {k_ + 1}", why=str(ex), inflation_m=round(infl, 3))
+                RES["stopped"] = f"pulse {k_ + 1} refused at {infl:.2f} m inflation: {ex}"; break
+            job["pulse_n"] = k_ + 1; phase, t_ph = "pulse_go", t
+            ev("pulse_start", sim_t=t, n=k_ + 1, est=p, sigma=sg, goal=[round(float(v), 3) for v in goal_], inflation_m=round(infl, 3))
+        elif phase == "pulse_go":
+            body.drive(a.pulse_v, 0.0, 0.0, "hold")
+            if t - t_ph >= a.pulse_s:
+                body.drive(0.0, 0.0, 0.0, "hold"); phase, t_ph = "pulse_rest", t; ev("pulse_stop_cmd", sim_t=t, n=job["pulse_n"], est=p, sigma=sg)
+        elif phase == "pulse_rest":
+            body.drive(0.0, 0.0, 0.0, "hold")
+            if t - t_ph >= a.pulse_rest:
+                ev("pulse_rest_done", sim_t=t, n=job["pulse_n"], est=p, sigma=sg); phase = "pulse_check"
         elif phase == "plan":
             if sg["xy_m"] > sig_lim:
                 ev("sigma_limit", sim_t=t, sigma=sg); RES["stopped"] = "sigma limit before the walk"; break
@@ -1361,7 +1404,7 @@ try:
     RES["grasp_plan"] = {"rim": body.ns.get("RIM") and {k: body.ns["RIM"][k] for k in ("pre", "pinch", "tips", "theta_deg", "x_off", "wrist_in_tray")},
                          "pre_lift_disp": body.e.get("pre_lift_disp"), "lift_trim": body.e.get("lift_trim")}
     rec.close()
-    RES["video"] = build_videos(str(run / "rec"), a.cam_hz, tile=(960, 540), order=("wide", "dock_close", "s0_close", "station", "hands", "hands_w", "g1_head"))
+    RES["video"] = build_videos(str(run / "rec"), a.cam_hz, tile=(960, 540), order=("wide", "dock_close", "dock_feet", "s0_close", "station", "hands", "hands_w", "g1_head"))
     ev("done")
 except Exception:
     RES["error"] = traceback.format_exc()[-4000:]; print(RES["error"], flush=True)
