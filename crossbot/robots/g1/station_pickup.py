@@ -560,9 +560,22 @@ try:
             elif t - t_ph > a.leg_timeout:
                 ev("walk_timeout", sim_t=t, est=p); RES["stopped"] = "walk timeout"; break
         elif phase == "face":                   # turn in place at s0 (full disk) to face the station (+y)
+            # in 45 deg segments with a 1.2 s stop and a direct lidar fix after each: during an uninterrupted in-place turn the
+            # walking matches are gated off and the leg odometry misses the drift of the turning steps (g1pick7_r1: a 166 deg
+            # turn moved the pelvis 0.4 m unseen and sigma reached the 0.6 m limit; a5r2/a6r2 turned less and passed)
             err = wrap(90.0 - p[3])
-            if abs(err) > 3.0 and t - t_ph < 20:
+            if job.get("face_hold_until") is not None:
+                body.drive(0.0, 0.0, 0.0, "hold")
+                if t >= job["face_hold_until"]:
+                    job["face_hold_until"] = None
+                    if not a.no_anchor:
+                        try_anchor(t, f"face_{job.get('face_seg', 0)}")
+                    job["face_seg_yaw0"] = body.pose_lab()[3]; job["face_seg"] = job.get("face_seg", 0) + 1
+            elif abs(err) > 3.0 and t - t_ph < 40:
+                job.setdefault("face_seg_yaw0", p[3])
                 body.drive(0.0, 0.0, float(np.clip(math.radians(1.5 * err), -0.4, 0.4)), "hold")
+                if abs(wrap(p[3] - job["face_seg_yaw0"])) >= 45.0 and abs(err) > 10.0:
+                    job["face_hold_until"] = t + 1.2
             else:
                 body.drive(0.0, 0.0, 0.0, "hold"); phase, t_ph = "anchor0", t
         elif phase == "anchor0":
