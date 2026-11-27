@@ -37,6 +37,8 @@ ap.add_argument("--raise-tray-x", type=float, default=None, help="option (c): tr
 ap.add_argument("--component-grasp", action="store_true", help="component test (coordinator 10:2x): the setup spawns the G1 so its "
                 "start-up lunge ends at s1, then settle, stance fix, perception, raise, grasp, lift, 0.17 m back-off; no walk-in, no carry. "
                 "Labelled 'component test: spawned at stance', not system evidence")
+ap.add_argument("--raise-up-extra", type=float, default=0.0, help="raise the stance pre-grasp this much higher [m] (hands carried over the "
+                "35 mm tray rim during the walk-in; offline sweep: 0.05 -> 3.3 cm clearance, 0.0 -> -1.7 cm)")
 ap.add_argument("--no-station-keep", action="store_true", help="hold zero command during the raise (g1pick7_r2: Walk-policy "
                 "station-keeping stepped and raised the drift from 3.3 to 5.7 cm)")
 ap.add_argument("--tray-pose", default="0.25,-0.2905", help="tray centre in the station frame (x, y) [m]; yaw unchanged (long side along x)")
@@ -838,7 +840,7 @@ try:
                     Tn = np.eye(4); Tn[:3, 3] = (a.raise_tray_x if a.raise_tray_x is not None else ns_["TRAY_X"], 0.0, ns_["TRAY_TORSO_Z"] - ns_["LIFT"])
                     errs_ = {}
                     for s_, sy in (("left", 1.0), ("right", -1.0)):
-                        Tw = Tn @ ns_["RIM"]["grasp"][s_]; Tw = Tw.copy(); Tw[2, 3] += ns_["args"].rim_up + 0.01
+                        Tw = Tn @ ns_["RIM"]["grasp"][s_]; Tw = Tw.copy(); Tw[2, 3] += ns_["args"].rim_up + 0.01 + float(a.raise_up_extra)
                         best_ = None
                         for q0 in (job["q_from"][s_], np.array([-1.05, 1.16 * sy, -1.12 * sy, 0.3, 0.5 * sy, -1.24, -0.67 * sy]),
                                    np.array([-1.1, 1.0 * sy, -1.1 * sy, 0.5, 0.6 * sy, -1.3, -0.6 * sy])):
