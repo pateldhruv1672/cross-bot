@@ -10,6 +10,9 @@ param(
   [Parameter(Mandatory=$true)][string]$Ns,
   [string]$Request = "meet_at_guest",
   [string]$Params = '{"person": "guest_3", "then": "table_c"}',
+  # The operator names the guest (identity is not perceivable); where the guest sits is the operator's statement, listed as
+  # scenario input. It goes stale after the kind's freshness bound, so the G1 must have it re-observed (Go2 camera agent).
+  [string]$Scenario = '[{"entity":"guest_3","type":"person","fact":["sitting_at","guest_3","table_b"]}]',
   [int]$Timeout = 2400,
   [string]$Usd = "C:\Users\Dhruv\robotics\crossbot-agents\envs\coffee_lab\usd\coffee_lab.usda",
   [string]$MemoryEnv = "C:\Users\Dhruv\.crossbot\neo4j.env",
@@ -22,14 +25,20 @@ $repo = (Resolve-Path "$PSScriptRoot\..\..").Path
 if (Test-Path $Run) { "run dir exists: $Run (use a fresh one)"; exit 3 }
 if (Get-CimInstance Win32_Process -Filter "Name = 'kit.exe'") { "kit.exe is already running: refusing a second Isaac process"; exit 3 }
 if (-not $env:OPENROUTER_API_KEY) { "OPENROUTER_API_KEY is not in this process environment"; exit 7 }
-if ($Go2Perception -eq "on" -and -not (Test-NetConnection 127.0.0.1 -Port 18741 -WarningAction SilentlyContinue).TcpTestSucceeded) {
+# listener check only: the SAM 3 servers serve one client, so never open a probe connection through the tunnel
+if ($Go2Perception -ne "off" -and -not (Get-NetTCPConnection -LocalPort 18741 -State Listen -ErrorAction SilentlyContinue)) {
   "SAM 3 tunnel 127.0.0.1:18741 is down (Go2 camera agent needs it)"; exit 8 }
+if ($Go2Perception -eq "on" -and -not (Get-NetTCPConnection -LocalPort 8001 -State Listen -ErrorAction SilentlyContinue)) {
+  "Cosmos VLM tunnel 127.0.0.1:8001 is down (Go2 person confirmation needs it): ssh -N -L 8001:127.0.0.1:8001 spark"; exit 8 }
 New-Item -ItemType Directory -Force -Path "$Run\live","$Run\teams" | Out-Null
 $spec = @{experiment="full_system"; robots=@("g1","go2"); namespace=$Ns; memory_env=$MemoryEnv} | ConvertTo-Json
+# Go2Perception: on = SAM 3 + Cosmos person confirmation; sam3 = SAM 3 masks + depth only (fallback V0, e.g. while the Spark GPU is
+# busy and Cosmos times out); both need the SAM 3 tunnel
 $go2kw = @{odometry=$Go2Odometry; policy_obs=$Go2PolicyObs; require_vlm=($Go2Perception -eq "on")} | ConvertTo-Json -Compress
 [System.IO.File]::WriteAllText("$Run\go2_kwargs.json", $go2kw)
 [System.IO.File]::WriteAllText("$Run\run_spec.json", $spec)
 [System.IO.File]::WriteAllText("$Run\params.json", $Params, [Text.UTF8Encoding]::new($false))
+[System.IO.File]::WriteAllText("$Run\scenario.json", $Scenario, [Text.UTF8Encoding]::new($false))
 $hostBinds = @("--bind","g1=g1=crossbot.agents.team.core.cafe_bindings:g1?body=crossbot.robots.g1.cafe_body:CafeG1Body",
   "--bind","go2=go2_customer=crossbot.robots.go2.cafe_controller:go2?@$Run\go2_kwargs.json")
 $hdr = [ordered]@{ request=$Request; params=$Params; namespace=$Ns; head=(git -C $repo rev-parse HEAD); dirty=(git -C $repo status --porcelain | Measure-Object).Count; started=(Get-Date -Format o); go2=$go2kw }
@@ -56,7 +65,7 @@ $env:CROSSBOT_G1_READY = "$Run\live\g1\ready.json"
 $env:OPENROUTER_API_KEY = $key
 $la = @("-m","crossbot.agents.team.core.launch","--backend","live","--live-dir","$Run\live","--live-route","g1=g1","go2=go2_customer",
   "--ns",$Ns,"--robots","g1","go2","--teams","g1=crossbot.agents.team.g1:build_team","go2=crossbot.agents.team.go2:build_team",
-  "--request",$Request,"--params","@$Run\params.json","--planner-provider","openrouter","--timeout","$Timeout","--out","$Run\teams")
+  "--request",$Request,"--params","@$Run\params.json","--scenario","@$Run\scenario.json","--planner-provider","openrouter","--timeout","$Timeout","--out","$Run\teams")
 $l = Start-Process -FilePath $Py -ArgumentList $la -WorkingDirectory $repo -PassThru -RedirectStandardOutput "$Run\teams_launcher.out.log" -RedirectStandardError "$Run\teams_launcher.err.log"
 "LAUNCHER_PID $($l.Id)"
 Remove-Item Env:OPENROUTER_API_KEY; $key = $null

@@ -1017,7 +1017,8 @@ class Go2CafeController:
         return {"executor": EXECUTOR, "robot": ROBOT, "skills": list(SKILLS),
                 "state": "failed" if dead else ("busy" if self.active else ("idle" if bound else "binding")),
                 "go2_dead": dead, "busy": self.active is not None,
-                "accepts": {"survey": {"targets": regions}, "navigate_to": {"target": regions + sorted(k for k, d in self.prior.docks.items() if d.get("robot") == ROBOT) + sorted(self.safe_areas())}},
+                "accepts": {"survey": {"targets": regions}, "navigate_to": {"target": regions + sorted(k for k, d in self.prior.docks.items() if d.get("robot") == ROBOT) + sorted(self.safe_areas())
+                                                                         + sorted(self.prior.tables)}},
                 "robot_pose_lab": [round(float(pose[0]), 3), round(float(pose[1]), 3), round(math.degrees(pose[2]), 1)] if pose is not None else None,
                 "pose_source": POSE_SOURCE if self.body_pose_is_sim() else POSE_SOURCE_LEG, "pose_estimate": self.body.estimate(),
                 "speed_factor": self.speed_factor, "frame": "coffee_lab", "entity_aliases": {},
@@ -1327,7 +1328,7 @@ class Go2IsaacBody:
             if self.odom is not None:
                 Rwb = self.odom.R_wb()
                 tilt = math.degrees(math.acos(max(-1.0, min(1.0, float(Rwb[2, 2])))))
-                fell = self.fall.check(t_s, float(self.odom.z), tilt)
+                fell = self.fall.check(t_s, float(getattr(self.odom, "height_kin", self.odom.z)), tilt)
             else:
                 tr = self._np(art.get_root_transforms())[0]
                 fell = self.fall.check(t_s, float(tr[2]), self.SF.tilt_deg_from_quat_xyzw(tr[3:7]))

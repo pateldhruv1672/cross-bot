@@ -111,10 +111,11 @@ def people(g, ctx) -> List[Tuple[str, List[float]]]:
 def check_point(ctx, xy, sigma_self: float, robots, what: str = "target") -> Tuple[List[str], Dict[str, Any]]:
     """Violations of the clearance disk at `xy` (furniture, people, other robots), with every number used."""
     env = envelope(ctx.pack); me = ctx.robot; r = radius(env, me); k = float(env.get("sigma_k", 1.0))
-    viol, info = [], {"xy": [round(xy[0], 3), round(xy[1], 3)], "radius_m": r, "sigma_self_m": round(sigma_self, 3)}
+    xy = [float(xy[0]), float(xy[1])]
+    viol, info = [], {"xy": [round(xy[0], 3), round(xy[1], 3)], "radius_m": float(r), "sigma_self_m": round(float(sigma_self), 3)}
     m = pack_map(ctx.pack)
     if m is not None:
-        c = m.clearance(xy[0], xy[1]); need = r + k * sigma_self
+        c = float(m.clearance(xy[0], xy[1])); need = r + k * sigma_self
         info["furniture_clearance_m"] = round(c, 3)
         if c < need:
             viol.append(f"C1 clearance: {what} {info['xy']} is {c:.2f} m from furniture (< {r:.2f} m radius + {k * sigma_self:.2f} m uncertainty)")
@@ -203,12 +204,12 @@ def waiting_point(ctx, target_xy, robots, sigma_self: float = 0.0, ring=(0.9, 2.
     for rr in np.arange(ring[0], ring[1] + 1e-6, step):
         for k in range(36):
             a = 2 * math.pi * k / 36
-            xy = [target_xy[0] + rr * math.cos(a), target_xy[1] + rr * math.sin(a)]
+            xy = [float(target_xy[0] + rr * math.cos(a)), float(target_xy[1] + rr * math.sin(a))]     # plain floats: state is msgpack-checkpointed
             if any(math.dist(xy, o) < 2 * r + sigma_self + 0.1 for o in others):
                 continue
             if check_point(ctx, xy, sigma_self, robots, "waiting point")[0]:
                 continue
-            best = {"xy": [round(xy[0], 3), round(xy[1], 3)], "yaw_deg": round(math.degrees(math.atan2(target_xy[1] - xy[1], target_xy[0] - xy[0])), 1),
+            best = {"xy": [round(xy[0], 3), round(xy[1], 3)], "yaw_deg": round(float(math.degrees(math.atan2(target_xy[1] - xy[1], target_xy[0] - xy[0]))), 1),
                     "dist_to_target_m": round(float(rr), 2)}
             return best
     return best

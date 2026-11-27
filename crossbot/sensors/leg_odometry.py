@@ -150,6 +150,9 @@ class LegInertialOdometry:
         ds = math.hypot(dx, dy); self.dist += ds
         if st:
             self.z = -float(np.mean([hz[k] for k in st]))
+        # height for the fall check: the leg reaching lowest touches the ground (independent of the stance guess, which
+        # flickers during in-place turns; run fs_1126_a: stance-mean z reached -0.18 m and declared a false fall)
+        self.height_kin = -float(min(hz.values()))
         # drift grows linearly with distance (sigma = drift_frac * distance), not as a sum of per-step squares (which vanishes
         # at 200 Hz: run rv_1126_f reported 0.05 m while the error was 0.34 m after 4 m)
         self.var_xy = self.var0 + (self.drift_frac * self.dist) ** 2 + self.sigma_rate ** 2 * self.t_run
