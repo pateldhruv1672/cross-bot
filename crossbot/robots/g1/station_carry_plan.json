@@ -1,6 +1,6 @@
 {
  "what": "G1 carry plan: lowered station (tray at station 0.25,-0.2905, pick stance pelvis 5.70,10.66 facing +y) -> table_c east end (tray centre 4.50,7.00)",
- "source": "map prior (envs/coffee_lab/maps/coffee_lab.yaml, 5 cm cells; fallback L1), carry_clearance.plan_graph, generated offline 2026-11-27",
+ "source": "map prior (envs/coffee_lab/maps/coffee_lab.yaml, 5 cm cells; fallback L1), carry_clearance.plan_graph spacing 0.10, generated offline 2026-11-27",
  "footprint_pelvis_m": [
   [
    -0.17,
@@ -36,8 +36,8 @@
   ]
  ],
  "swept_radius_m": 0.516,
- "need_m": 0.13,
- "need_note": "0.10 m furniture clearance (carrying rule, Dhruv 04:15) + 0.03 m map discretisation. Own pose sigma is NOT added at planning: no plan exists at 0.10 + sigma (0.20). The live MID-360/head-depth footprint gate (>= 0.10 m) is the binding check while carrying.",
+ "need_m": 0.15,
+ "need_note": "Live gate = 0.10 m + the scan's 2-sigma sensing noise (MID-360 spec 0.02 m range / 0.15 deg, head depth ~1 % x range^2; or the measured local scatter if larger), logged per scan. With MID-360 returns at <= 1 m that is ~0.14 m. Largest margin with any plan to table_c: 0.15 m (none at 0.16, so no 0.10 + noise + 0.03 map-cell plan exists). Replay of map points along this plan: slack over the noise-aware gate withdraw 0.12, leg0 0.016, leg2 0.13, leg4 0.032, final approach 0.043 m; turn spots clear the swept circle by 0.19 / 0.53 / 0.19 m. The live gate stops the carry rather than relaxing.",
  "withdraw": {
   "from": [
    5.7,
@@ -58,7 +58,7 @@
     10.18
    ],
    "to": [
-    5.05,
+    5.1,
     9.9
    ],
    "yaw_deg": 90.0,
@@ -68,70 +68,70 @@
   {
    "kind": "turn",
    "at": [
-    5.05,
+    5.1,
     9.9
    ],
-   "yaw_deg": -119.7,
+   "yaw_deg": -138.0,
+   "turn_clearance_m": 0.186
+  },
+  {
+   "kind": "move",
+   "from": [
+    5.1,
+    9.9
+   ],
+   "to": [
+    4.1,
+    9.0
+   ],
+   "yaw_deg": -138.0,
+   "swept_clearance_m": 0.25,
+   "final_approach": false
+  },
+  {
+   "kind": "turn",
+   "at": [
+    4.1,
+    9.0
+   ],
+   "yaw_deg": -46.7,
+   "turn_clearance_m": 0.534
+  },
+  {
+   "kind": "move",
+   "from": [
+    4.1,
+    9.0
+   ],
+   "to": [
+    5.7,
+    7.3
+   ],
+   "yaw_deg": -46.7,
+   "swept_clearance_m": 0.158,
+   "final_approach": false
+  },
+  {
+   "kind": "turn",
+   "at": [
+    5.7,
+    7.3
+   ],
+   "yaw_deg": 180.0,
    "turn_clearance_m": 0.191
   },
   {
    "kind": "move",
    "from": [
-    5.05,
-    9.9
-   ],
-   "to": [
-    4.45,
-    8.85
-   ],
-   "yaw_deg": -119.7,
-   "swept_clearance_m": 0.141,
-   "final_approach": false
-  },
-  {
-   "kind": "turn",
-   "at": [
-    4.45,
-    8.85
-   ],
-   "yaw_deg": -59.0,
-   "turn_clearance_m": 0.184
-  },
-  {
-   "kind": "move",
-   "from": [
-    4.45,
-    8.85
-   ],
-   "to": [
-    5.35,
-    7.35
-   ],
-   "yaw_deg": -59.0,
-   "swept_clearance_m": 0.141,
-   "final_approach": false
-  },
-  {
-   "kind": "turn",
-   "at": [
-    5.35,
-    7.35
-   ],
-   "yaw_deg": 180.0,
-   "turn_clearance_m": 0.134
-  },
-  {
-   "kind": "move",
-   "from": [
-    5.35,
-    7.35
+    5.7,
+    7.3
    ],
    "to": [
     4.8,
     7.0
    ],
    "yaw_deg": 180.0,
-   "swept_clearance_m": 0.141,
+   "swept_clearance_m": 0.158,
    "final_approach": true
   }
  ],

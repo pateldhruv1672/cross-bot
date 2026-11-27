@@ -141,19 +141,34 @@ def plan_legs(vertices: np.ndarray, yaw0: float, final_yaw: float, dist_fn, poly
     return {"ok": True, "legs": legs, "why": None}
 
 
+# sensing noise (1 sigma): Livox MID-360 spec (range 0.02 m, angle 0.15 deg); D435 depth ~2 % RMS at 2 m, quadratic in range
+MID360_RANGE_SIGMA_M, MID360_ANGLE_SIGMA_RAD = 0.02, math.radians(0.15)
+D435_SIGMA_PER_M2 = 0.01
+
+
+def point_noise_2sigma(source: int, range_m: float) -> float:
+    """2-sigma position noise of one return: source 0 = MID-360, 1 = head D435 depth."""
+    if source == 0:
+        return 2.0 * math.hypot(MID360_RANGE_SIGMA_M, range_m * MID360_ANGLE_SIGMA_RAD)
+    return 2.0 * D435_SIGMA_PER_M2 * range_m ** 2
+
+
 def sensed_clearance(pts_body: np.ndarray, poly: np.ndarray, self_tol: float = 0.02,
-                     exempt_body: Optional[Callable[[np.ndarray], np.ndarray]] = None) -> Dict:
+                     exempt_body: Optional[Callable[[np.ndarray], np.ndarray]] = None, meta: Optional[np.ndarray] = None) -> Dict:
     """Robot-centric footprint-edge clearance from sensor points in the pelvis frame (N x 2 or N x 3, already height-filtered).
-    Points inside the footprint grown by self_tol are the robot's own body, arms and tray and are dropped."""
+    Points inside the footprint grown by self_tol are the robot's own body, arms and tray and are dropped. meta (N x 2:
+    source, range) adds the scan's noise term: max(spec 2-sigma of the nearest return, 2 x the measured scatter of the
+    returns within 5 cm of it); the gate is FURNITURE_M + that term."""
     P = np.asarray(pts_body, float)[:, :2]
+    M = None if meta is None else np.asarray(meta, float)
     if len(P) == 0:
         return {"clearance_m": float("inf"), "n": 0, "dropped_self": 0}
     poly = np.asarray(poly, float)
     c = poly.mean(0); grown = c + (poly - c) * (1.0 + self_tol / max(1e-6, float(np.min(np.linalg.norm(poly - c, axis=1)))))
     own = inside(P, grown)
-    Q = P[~own]
+    Q = P[~own]; MQ = None if M is None else M[~own]
     if exempt_body is not None and len(Q):
-        Q = Q[~exempt_body(Q)]
+        keep = ~exempt_body(Q); Q = Q[keep]; MQ = None if MQ is None else MQ[keep]
     if len(Q) == 0:
         return {"clearance_m": float("inf"), "n": 0, "dropped_self": int(own.sum())}
     d = np.full(len(Q), np.inf)
@@ -161,7 +176,14 @@ def sensed_clearance(pts_body: np.ndarray, poly: np.ndarray, self_tol: float = 0
         ab = b - a; u = np.clip(((Q - a) @ ab) / (ab @ ab), 0, 1)
         d = np.minimum(d, np.linalg.norm(Q - (a + u[:, None] * ab), axis=1))
     i = int(np.argmin(d))
-    return {"clearance_m": float(d[i]), "nearest_body": np.round(Q[i], 3).tolist(), "n": int(len(Q)), "dropped_self": int(own.sum())}
+    out = {"clearance_m": float(d[i]), "nearest_body": np.round(Q[i], 3).tolist(), "n": int(len(Q)), "dropped_self": int(own.sum())}
+    if MQ is not None:
+        spec = point_noise_2sigma(int(MQ[i, 0]), float(MQ[i, 1]))
+        near = np.linalg.norm(Q - Q[i], axis=1) <= 0.05
+        meas = 2.0 * float(np.std(d[near])) if int(near.sum()) >= 5 else 0.0
+        out.update(noise_m=round(max(spec, meas), 4), noise_spec_2sigma_m=round(spec, 4), noise_measured_2sigma_m=round(meas, 4),
+                   nearest_source="mid360" if int(MQ[i, 0]) == 0 else "head_depth", nearest_range_m=round(float(MQ[i, 1]), 3))
+    return out
 
 
 def plan_graph(dist_main, dist_goal, poly, need: float, start, yaw_start: float, goal, yaw_goal: float, region,

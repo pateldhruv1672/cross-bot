@@ -311,71 +311,80 @@ try:
     ST_BOX = (st_xy[0] - 0.915 - 0.06, st_xy[0] + 0.915 + 0.06, st_xy[1] - 0.455 - 0.06, st_xy[1] + 0.455 + 0.06)   # pick surface
     TC_BOX = [v + dv for v, dv in zip(CPLAN["target"]["box_world"], (-0.06, 0.06, -0.06, 0.06))]                      # target surface
     RES["carry"] = {"plan": {k: CPLAN[k] for k in ("source", "need_m", "need_note", "withdraw", "legs", "target", "people")},
-                    "footprint_pelvis_m": FOOT.tolist(), "swept_radius_m": round(R_SW, 3), "rule": "furniture >= 0.10 m from the footprint edge, <= 0.15 m/s; turns only where the swept circle clears 0.10 m; target surface exempt in the final approach and placement",
+                    "footprint_pelvis_m": FOOT.tolist(), "swept_radius_m": round(R_SW, 3), "rule": "furniture >= 0.10 m + the scan noise term (2-sigma, logged per scan) from the footprint edge, <= 0.15 m/s; turns only where the swept circle clears 0.10 m; target surface exempt in the final approach and placement",
                     "sensed": [], "min_sensed": None}
     gate_state = {"last_scan": -1}
 
     def sensor_points_world():
-        """MID-360 (all ranges; own body removed later by the footprint) and head depth, in the world through the ESTIMATED pose."""
-        out = []
+        """MID-360 (all ranges; own body removed later by the footprint) and head depth, in the world through the ESTIMATED pose.
+        Returns (N x 3 world points, N x 2 [source 0 lidar / 1 head depth, range from that sensor])."""
+        out, meta = [], []
         sc_ = lid["scan"]
         if sc_ is not None:
             p_ = np.asarray(sc_.xyz, float); p_ = p_[np.isfinite(p_).all(1) & (np.linalg.norm(p_, axis=1) > 0.05)]
             e_ = body.e; qn = body.ns["npy"](e_["art"].get_dof_positions())[0]
             T_wp = np.eye(4); rx = body.odom.root_xyzw(); T_wp[:3, :3] = body.ns["quat_xyzw_to_matrix"](rx[3:7]); T_wp[:3, 3] = rx[:3]
             T_wl = T_wp @ body.ns["model"].transform("pelvis", "mid360_link", {n: float(qn[e_["dof"][n]]) for n in ("waist_yaw_joint", "waist_roll_joint", "waist_pitch_joint")})
-            out.append((T_wl[:3, :3] @ p_.T).T + T_wl[:3, 3])
+            out.append((T_wl[:3, :3] @ p_.T).T + T_wl[:3, 3]); meta.append(np.stack([np.zeros(len(p_)), np.linalg.norm(p_, axis=1)], 1))
         hp = head_points(step=6)
         if hp is not None:
-            out.append(hp)
-        return np.vstack(out) if out else None
+            T_hc = est_torso() @ body.ns["model"].transform("torso_link", "d435_link", {})
+            out.append(hp); meta.append(np.stack([np.ones(len(hp)), np.linalg.norm(hp - T_hc[:3, 3], axis=1)], 1))
+        return (np.vstack(out), np.vstack(meta)) if out else (None, None)
 
     def in_box(W, bx):
         return (W[:, 0] >= bx[0]) & (W[:, 0] <= bx[1]) & (W[:, 1] >= bx[2]) & (W[:, 1] <= bx[3])
 
     def body_frame_points(phase_):
-        Wp = sensor_points_world()
+        Wp, Mp = sensor_points_world()
         if Wp is None:
-            return None
-        Wp = Wp[(Wp[:, 2] > 0.05) & (Wp[:, 2] < 1.9)]                          # floor and ceiling out
+            return None, None
+        k_ = (Wp[:, 2] > 0.05) & (Wp[:, 2] < 1.9)                               # floor and ceiling out
         if phase_ == "c_withdraw":
-            Wp = Wp[~in_box(Wp, ST_BOX)]
+            k_ &= ~in_box(Wp, ST_BOX)
         elif phase_ in ("c_final", "c_place_wait"):
-            Wp = Wp[~in_box(Wp, TC_BOX)]
+            k_ &= ~in_box(Wp, TC_BOX)
+        Wp, Mp = Wp[k_], Mp[k_]
         pe = body.pose_lab(); yw = math.radians(pe[3]); c_, s_ = math.cos(yw), math.sin(yw)
         D = Wp[:, :2] - np.array(pe[:2])
-        return np.stack([c_ * D[:, 0] + s_ * D[:, 1], -s_ * D[:, 0] + c_ * D[:, 1]], 1)
+        return np.stack([c_ * D[:, 0] + s_ * D[:, 1], -s_ * D[:, 0] + c_ * D[:, 1]], 1), Mp
 
     def carry_gate(t, phase_):
         """Live footprint-edge clearance on each new MID-360 scan. None when there is no new scan."""
         if lid["n"] == gate_state["last_scan"]:
             return None
         gate_state["last_scan"] = lid["n"]
-        B = body_frame_points(phase_)
+        B, Mb = body_frame_points(phase_)
         if B is None:
             return {"ok": False, "why": "no sensor points"}
-        r_ = CCm.sensed_clearance(B, FOOT)
-        c_ = r_["clearance_m"]
+        r_ = CCm.sensed_clearance(B, FOOT, meta=Mb)
+        c_ = r_["clearance_m"]; need_ = CCm.FURNITURE_M + float(r_.get("noise_m", 0.0))
         row = {"t": round(t, 2), "phase": phase_, "clearance_m": None if not math.isfinite(c_) else round(c_, 3), "n": r_["n"],
-               "nearest_body": r_.get("nearest_body"), "est": body.pose_lab()}
+               "gate_m": round(need_, 4), "noise_m": r_.get("noise_m"), "noise_spec_2sigma_m": r_.get("noise_spec_2sigma_m"),
+               "noise_measured_2sigma_m": r_.get("noise_measured_2sigma_m"), "nearest_source": r_.get("nearest_source"),
+               "nearest_range_m": r_.get("nearest_range_m"), "nearest_body": r_.get("nearest_body"), "est": body.pose_lab()}
         RES["carry"]["sensed"].append(row)
         if math.isfinite(c_) and (RES["carry"]["min_sensed"] is None or c_ < RES["carry"]["min_sensed"]["clearance_m"]):
             RES["carry"]["min_sensed"] = row
-        ok = not math.isfinite(c_) or c_ >= CCm.FURNITURE_M
-        return {"ok": ok, "why": None if ok else f"footprint edge {c_:.3f} m from an obstacle (< {CCm.FURNITURE_M} m)", "clearance_m": row["clearance_m"],
-                "nearest_body": r_.get("nearest_body")}
+        ok = not math.isfinite(c_) or c_ >= need_
+        return {"ok": ok, "why": None if ok else f"footprint edge {c_:.3f} m from an obstacle (< {CCm.FURNITURE_M} + noise {r_.get('noise_m')} m)",
+                "clearance_m": row["clearance_m"], "gate_m": row["gate_m"], "nearest_body": r_.get("nearest_body")}
 
     def next_leg(t):
         job["leg"] = job.get("leg", -1) + 1
         L = CPLAN["legs"][job["leg"]]
         if L["kind"] == "turn":
-            B = body_frame_points("c_turn")
+            B, Mb = body_frame_points("c_turn")
             own = CCm.inside(B, FOOT * 1.04) if B is not None and len(B) else None
-            rmin = float(np.min(np.linalg.norm(B[~own], axis=1))) if own is not None and (~own).any() else float("inf")
-            tc_ = rmin - R_SW
-            ev("turn_gate", sim_t=t, leg=job["leg"], swept_circle_clearance_m=round(tc_, 3) if math.isfinite(tc_) else None, need_m=CCm.FURNITURE_M)
-            RES["carry"].setdefault("turns", []).append({"leg": job["leg"], "at": L["at"], "sensed_swept_clearance_m": round(tc_, 3) if math.isfinite(tc_) else None})
-            if B is None or tc_ < CCm.FURNITURE_M:
+            rmin, nz = float("inf"), 0.0
+            if own is not None and (~own).any():
+                rr_ = np.linalg.norm(B[~own], axis=1); j_ = int(np.argmin(rr_)); rmin = float(rr_[j_])
+                nz = CCm.point_noise_2sigma(int(Mb[~own][j_, 0]), float(Mb[~own][j_, 1]))
+            tc_ = rmin - R_SW; need_ = CCm.FURNITURE_M + nz
+            ev("turn_gate", sim_t=t, leg=job["leg"], swept_circle_clearance_m=round(tc_, 3) if math.isfinite(tc_) else None, need_m=round(need_, 4), noise_m=round(nz, 4))
+            RES["carry"].setdefault("turns", []).append({"leg": job["leg"], "at": L["at"], "sensed_swept_clearance_m": round(tc_, 3) if math.isfinite(tc_) else None,
+                                                          "gate_m": round(need_, 4), "noise_m": round(nz, 4)})
+            if B is None or tc_ < need_:
                 RES["stopped"] = f"turn refused at leg {job['leg']}: swept circle clears {tc_:.3f} m"; return "end_wait", t
             return "c_turn", t
         return ("c_final" if L.get("final_approach") else "c_move"), t
