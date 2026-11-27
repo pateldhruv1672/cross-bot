@@ -26,8 +26,10 @@ def mcnemar(a, b):
     return {"pairs": len(common), "a_only": x, "b_only": y, "p": round(p, 4)}
 
 
+POSTHOC = {"groot_h2": {"component": "groot.s1", "note": "POST-HOC variant (Dhruv 2026-11-26 23:07): GR00T with execution horizon 2; not part of the preregistered protocol"}}
 res = {"prereg": PRE["id"], "policies": {}}
-for pol in PRE["order"]:
+for pol in PRE["order"] + [p for p in POSTHOC if (OUT / p).exists()]:
+    spec = PRE["policies"].get(pol) or POSTHOC[pol]
     eps, fb = [], []
     for sj in sorted(glob.glob(str(OUT / pol / "b*" / "batch_*" / "summary.json"))):
         s = json.load(open(sj)); run = Path(sj).parents[1]
@@ -49,7 +51,7 @@ for pol in PRE["order"]:
     for e in eps:
         if e["exception"]:
             fb.append({"scene": e["scene"], "what": "exception", "detail": str(e["exception"])[:200]})
-        if e["component"] and e["component"] != PRE["policies"][pol]["component"]:
+        if e["component"] and e["component"] != spec["component"]:
             fb.append({"scene": e["scene"], "what": "component other than the preregistered one", "detail": e["component"]})
     for lg in glob.glob(str(OUT / pol / "server_*.log")):
         for l in open(lg, errors="replace"):
@@ -58,13 +60,17 @@ for pol in PRE["order"]:
     if pol == "expert":
         fb.append({"what": "privileged input", "detail": "cuRobo expert uses the true cup pose from the simulator (reference, by design)"})
     k = sum(e["ok"] for e in eps); n = len(eps)
-    res["policies"][pol] = {"component": PRE["policies"][pol]["component"], "successes": k, "episodes": n, "expected": PRE["episodes_per_policy"],
-                            "wilson95": wilson(k, n), "episodes_detail": eps, "fallbacks": fb}
+    res["policies"][pol] = {"posthoc": pol in POSTHOC, "note": spec.get("note"), "component": spec["component"], "successes": k, "episodes": n, "expected": PRE["episodes_per_policy"],
+                            "wilson95": [max(0.0, x) for x in wilson(k, n)] if n else None, "episodes_detail": eps, "fallbacks": fb}
 ok = {p: {e["scene"]: e["ok"] for e in v["episodes_detail"]} for p, v in res["policies"].items()}
 res["paired"] = {"groot_vs_act": mcnemar(ok.get("groot", {}), ok.get("act", {})), "groot_vs_expert": mcnemar(ok.get("groot", {}), ok.get("expert", {}))}
+if "groot_h2" in ok:
+    res["paired_posthoc"] = {"groot_h2_vs_groot": mcnemar(ok["groot_h2"], ok.get("groot", {})), "groot_h2_vs_act": mcnemar(ok["groot_h2"], ok.get("act", {})),
+                             "groot_h2_vs_expert": mcnemar(ok["groot_h2"], ok.get("expert", {}))}
 (OUT / "results.json").write_text(json.dumps(res, indent=1))
 lines = ["| policy | successes | 95% interval | fallbacks |", "|---|---|---|---|"]
 for p, v in res["policies"].items():
-    lines.append(f"| {p} | {v['successes']}/{v['episodes']} (expected {v['expected']}) | {v['wilson95']} | {len(v['fallbacks'])} |")
+    lines.append(f"| {p}{' (post-hoc)' if v['posthoc'] else ''} | {v['successes']}/{v['episodes']} (expected {v['expected']}) | {v['wilson95']} | {len(v['fallbacks'])} |")
+lines += [""] + [f"{k}: {v}" for k, v in res.get("paired_posthoc", {}).items()]
 lines += ["", f"GR00T vs ACT: {res['paired']['groot_vs_act']}", f"GR00T vs expert: {res['paired']['groot_vs_expert']}"]
 (OUT / "results.md").write_text("\n".join(lines) + "\n"); print("\n".join(lines))
