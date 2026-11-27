@@ -37,6 +37,10 @@ ap.add_argument("--raise-tray-x", type=float, default=None, help="option (c): tr
 ap.add_argument("--component-grasp", action="store_true", help="component test (coordinator 10:2x): the setup spawns the G1 so its "
                 "start-up lunge ends at s1, then settle, stance fix, perception, raise, grasp, lift, 0.17 m back-off; no walk-in, no carry. "
                 "Labelled 'component test: spawned at stance', not system evidence")
+ap.add_argument("--walkin-pick", action="store_true", help="walk-in pick test (coordinator 11:4x): no setup placement; the G1 walks "
+                "dock -> s0 -> s1 on its own sensors, picks the tray and stops after the 0.17 m back-off (no carry)")
+ap.add_argument("--sway-rms-max", type=float, default=0.03, help="standing gate: RMS of the robot-sensed pelvis-vs-feet offset over the 5 s "
+                "window must stay under this [m] (coordinator 11:4x, stationLowered/stanceDriftRule/swayGate)")
 ap.add_argument("--raise-up-extra", type=float, default=0.0, help="raise the stance pre-grasp this much higher [m] (hands carried over the "
                 "35 mm tray rim during the walk-in; offline sweep: 0.05 -> 3.3 cm clearance, 0.0 -> -1.7 cm)")
 ap.add_argument("--no-station-keep", action="store_true", help="hold zero command during the raise (g1pick7_r2: Walk-policy "
@@ -143,6 +147,12 @@ try:
         app.update()
 
     SPAWN = None
+    if a.walkin_pick and a.component_grasp:
+        raise SystemExit("--walkin-pick and --component-grasp are exclusive")
+    if a.walkin_pick:
+        RES["walkin_test"] = {"label": "walk-in pick test: walks dock -> s0 -> s1 itself, stops after the 0.17 m back-off (skill level, no carry)",
+                              "not_system_evidence": True}
+        ev("walkin_test", **RES["walkin_test"])
     if a.component_grasp:
         # The setup cannot spawn the G1 at s1: the lower-body policy lunges 1.02 m forward and 0.33 m left in its first 3 s (16 of 16
         # earlier station runs, truth), and the spot that far behind s1 is inside the work desk. So the G1 starts at the dock as usual,
@@ -359,6 +369,10 @@ try:
         pw_ = lidar_points(); p_ = body.pose_lab(); sg_ = body.pose_sigma()
         r_ = REG.register(pw_, p_[:2], p_[:2]) if pw_ is not None else {"ok": False, "reason": "no lidar scan"}
         rec_ = {"t": round(t, 2), "why": why, "est_before": p_, **r_}
+        if r_.get("ok") and apply and why in ("pre_pick", "pick") and math.hypot(r_["dx"], r_["dy"]) > 0.02:
+            # coordinator 11:4x (stanceDriftRule/lidarFixDuringRaise): the torso lidar pitches with the body; fixes > 2 cm during
+            # the raise and the hosted pick are rejected (g1pick15_r1: a 5.1 cm wrong-way fix); odometry carries on
+            rec_["rejected"] = f"fix {math.hypot(r_['dx'], r_['dy']) * 100:.1f} cm > 2 cm during {why}"; apply = False
         if r_.get("ok") and apply:
             body.odom.correct(r_["dx"], r_["dy"], math.radians(r_["dyaw_deg"]), float(sg_["xy_m"]))
             rec_["applied"] = True; rec_["est_after"] = body.pose_lab()
@@ -493,6 +507,17 @@ try:
 
     POSE_BUF = []
     LIFT_BUF = []                                  # (t, |left - right| sole height): no lift > 1.2 cm for 1 s = feet planted
+    SWAY_BUF = []                     # (t, pelvis-vs-feet x, y) robot-sensed, heading frame, current stance window
+    def sway_stats(win_s=5.0):
+        if not SWAY_BUF:
+            return {}
+        t_end = SWAY_BUF[-1][0]
+        w_ = np.array([(x_, y_) for (tt, x_, y_) in SWAY_BUF if tt >= t_end - win_s]); tt_ = np.array([tt for (tt, _, _) in SWAY_BUF if tt >= t_end - win_s])
+        dv = w_ - w_.mean(0); rms = float(np.sqrt((dv ** 2).sum(1).mean()))
+        rng = float(max(np.ptp(w_[:, 0]), np.ptp(w_[:, 1])))
+        zc = np.where(np.diff(np.sign(dv[:, 0])) != 0)[0]
+        per = float(2.0 * np.mean(np.diff(tt_[zc]))) if len(zc) > 2 else None
+        return {"rms_m": round(rms, 4), "range_m": round(rng, 4), "period_s": None if per is None else round(per, 2), "n": int(len(w_)), "window_s": round(float(tt_[-1] - tt_[0]), 2)}
 
     def stance_mean(t_end, win=1.0):
         """Mean estimated pelvis xy over (t_end - win, t_end]; None until the window is covered."""
@@ -755,7 +780,12 @@ try:
                 POSE_BUF.clear()
             m_now, m_prev = stance_mean(t), stance_mean(t - 1.0)
             steady = m_now is not None and m_prev is not None and math.dist(m_now, m_prev) < 0.02
-            _, fh_ = feet_now(); LIFT_BUF.append((t, abs(fh_["left"] - fh_["right"])))
+            fb_, fh_ = feet_now(); LIFT_BUF.append((t, abs(fh_["left"] - fh_["right"])))
+            rel_now = -(np.asarray(fb_["left"], float)[:2] + np.asarray(fb_["right"], float)[:2]) / 2.0
+            if job.get("still_since") is not None:
+                SWAY_BUF.append((t, float(rel_now[0]), float(rel_now[1])))
+                while SWAY_BUF and SWAY_BUF[0][0] < t - 5.5:
+                    SWAY_BUF.pop(0)
             while LIFT_BUF and LIFT_BUF[0][0] < t - 1.5:
                 LIFT_BUF.pop(0)
             planted = bool(LIFT_BUF) and LIFT_BUF[0][0] <= t - 1.0 and max(v_ for (tt, v_) in LIFT_BUF if tt >= t - 1.0) < 0.012
@@ -763,11 +793,13 @@ try:
                 # stance window restarts (coordinator 11:3x): the reference needs 5 s of planted feet AND the lidar check
                 job["restarts"] = job.get("restarts", 0) + 1
                 ev("stance_window_restart", sim_t=t, why=why_, n=job["restarts"])
-                job["still_since"] = None; job["still_h"] = None; POSE_BUF.clear(); LIFT_BUF.clear()
+                job["still_since"] = None; job["still_h"] = None; POSE_BUF.clear(); LIFT_BUF.clear(); SWAY_BUF.clear()
                 REG.ref = None; job["s2s_ref_tried"] = False; job["s2s_collect_until"] = None; job["s2s_clouds"] = []
             if job.get("s1_anchor") and job.get("still_since") is None and (getattr(body.odom, "still_s", 0.0) >= 1.0 or planted):
                 job["still_how"] = "zero-velocity" if getattr(body.odom, "still_s", 0.0) >= 1.0 else "no foot lift for 1 s"
-                job["still_since"] = t; job["still_h"] = dict(fh_); POSE_BUF.clear(); ev("feet_still", sim_t=t, est=p, how=job["still_how"])
+                job["still_since"] = t; job["still_h"] = dict(fh_); POSE_BUF.clear(); SWAY_BUF.clear(); ev("feet_still", sim_t=t, est=p, how=job["still_how"])
+                if job.get("first_still") is None:
+                    job["first_still"] = t
                 job["s2s_collect_until"] = t + 1.0; job["s2s_clouds"] = []
             elif job.get("still_since") is not None and job.get("stance_ref") is None and job.get("still_h"):
                 d_h = {k_: float(fh_[k_]) - float(job["still_h"][k_]) for k_ in ("left", "right")}
@@ -781,11 +813,16 @@ try:
                 ev("s2s_reference", sim_t=t, scans=len(job.get("s2s_clouds") or []), line_points=n_ref, ok=REG.ref is not None)
                 if REG.ref is None:
                     RES["stopped"] = f"lidar scan-to-scan reference rejected at the stance ({n_ref} line points)"; break
-            t_cap0 = job["placed_t"] if (a.component_grasp and job.get("placed_t") is not None) else t_ph
+            t_cap0 = job["first_still"] if job.get("first_still") is not None else (
+                job["placed_t"] if (a.component_grasp and job.get("placed_t") is not None) else t_ph)
             if job.get("s1_anchor") and job.get("stance_ref") is None and t - t_cap0 >= 30.0:
-                RES["stopped"] = ("component test: the G1 was still stepping 30 s after the placement" if a.component_grasp else
-                                  "the G1 did not stand still at the stance within 30 s") + f" ({job.get('restarts', 0)} window restarts)"
-                ev("stance_timeout", sim_t=t, restarts=job.get("restarts", 0)); break
+                sw_ = sway_stats()
+                RES["sway_at_timeout"] = sw_
+                RES["stopped"] = ((f"standing gate did not pass within 30 s of planted feet (sway RMS {sw_.get('rms_m')} m, range {sw_.get('range_m')} m, "
+                                   f"period {sw_.get('period_s')} s)") if job.get("first_still") is not None else
+                                  ("component test: the G1 was still stepping 30 s after the placement" if a.component_grasp else
+                                   "the G1 did not stand still at the stance within 30 s")) + f" ({job.get('restarts', 0)} window restarts)"
+                ev("stance_timeout", sim_t=t, restarts=job.get("restarts", 0), sway=sw_); break
             if job.get("stance_ref") is None and job.get("still_since") is not None and POSE_BUF and t - POSE_BUF[0][0] >= 5.0:
                 # standing-drift gate (coordinator 08:1x): estimate slope over 5 s of standing must stay under 1 cm/s
                 win = [(tt, x, y) for (tt, x, y) in POSE_BUF if tt >= t - 5.0]
@@ -802,16 +839,18 @@ try:
                                                       "lidar_displacement_since_ref_m": round(math.dist(lid_now, job["s2s_ref_est"]), 4),
                                                       "rms_m": rr_["rms_m"], "pairs": rr_["pairs"]}
                 lid_disp = (RES["standing_drift"].get("lidar") or {}).get("lidar_displacement_since_ref_m")
+                sw_ = sway_stats(); RES["standing_drift"]["sway"] = sw_
                 RES["standing_drift"]["gate"] = {"odometry_slope_ok": rate < 0.01, "lidar_displacement_ok": lid_disp is not None and lid_disp < 0.02,
-                                                 "lidar_limit_m": 0.02}
+                                                 "lidar_limit_m": 0.02, "sway_rms_ok": sw_.get("rms_m") is not None and sw_["rms_m"] < a.sway_rms_max,
+                                                 "sway_rms_limit_m": a.sway_rms_max}
                 ev("standing_drift_check", sim_t=t, **RES["standing_drift"])
                 RES.setdefault("standing_gates", []).append(dict(RES["standing_drift"]))
                 if not rr_.get("ok"):
                     RES["stopped"] = "stationary lidar fix rejected at the stance: " + str(rr_.get("reason")); break
-                if rate >= 0.01 or lid_disp is None or lid_disp >= 0.02:
+                if rate >= 0.01 or lid_disp is None or lid_disp >= 0.02 or sw_.get("rms_m") is None or sw_["rms_m"] >= a.sway_rms_max:
                     # standing gate (coordinator 11:3x, stanceDriftRule/standingGateLidar): odometry slope < 1 cm/s AND robot-sensed
                     # lidar displacement since the stance reference < 2 cm over the 5 s window; otherwise the window restarts
-                    restart_window(f"standing gate: slope {rate:.4f} m/s, lidar displacement {lid_disp} m")
+                    restart_window(f"standing gate: slope {rate:.4f} m/s, lidar displacement {lid_disp} m, sway RMS {sw_.get('rms_m')} m")
                     continue
                 s2s_fix(t, "stance", apply=True); POSE_BUF.clear()
                 p = body.pose_lab(); job["stance_ref"] = p[:2]; set_rule_ref(t, "stance")
@@ -947,7 +986,7 @@ try:
                         RES["stopped"] = "pickup not verified (tactile and head-camera co-motion required)"; phase, t_ph = "end_wait", t
                     else:
                         job["T_hold"] = T_exp; job["wd_to"] = [body.pose_lab()[0], CPLAN["withdraw"]["to"][1]]; phase, t_ph = "c_withdraw", t
-                        if a.component_grasp:                 # component test: straight back 0.17 m, heading held, then stop
+                        if a.component_grasp or a.walkin_pick:   # component / walk-in test: straight back 0.17 m, heading held, then stop
                             pb_ = body.pose_lab(); job["wd_to"] = [pb_[0], pb_[1] - 0.17]; job["bo0"] = pb_
                         ev("carry_start", sim_t=t, est=body.pose_lab(), sigma=sg)
         elif phase in ("c_withdraw", "c_move", "c_turn", "c_final"):
@@ -970,7 +1009,7 @@ try:
                 body.drive(vx, vy, float(np.clip(math.radians(1.5 * wrap(yaw_ref - p[3])), -0.15, 0.15)), "carry")
                 if dist < 0.04:
                     body.drive(0.0, 0.0, 0.0, "carry"); ev("leg_done", sim_t=t, phase=phase, leg=job.get("leg"), est=p, sigma=sg)
-                    if phase == "c_withdraw" and a.component_grasp:
+                    if phase == "c_withdraw" and (a.component_grasp or a.walkin_pick):
                         RES["component_backoff"] = {"moved_m": round(math.dist(p[:2], job["bo0"][:2]), 3), "sim_t": round(t, 2)}
                         ev("component_backoff_done", sim_t=t, est=p, **RES["component_backoff"]); phase, t_ph = "end_wait", t
                     elif phase == "c_final":
