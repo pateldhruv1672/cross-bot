@@ -1942,6 +1942,7 @@ def look_machine(ep, side, prior, save_dir=None, objects=None):
 
 
 LOOK_TABLE_H_M = float(os.environ.get("CROSSBOT_LOOK_TABLE_H_M", "0.40"))   # wrist colour camera height above the table for a fixture look
+LOOK_TABLE_REACH_M = 0.55                                                     # look aim at most this far from the arm base
 
 
 def birdeye_blind_spots(fr_be, step=0.05, margin_px=40):
@@ -1973,20 +1974,31 @@ def look_table(ep, side, aim_xy, objects, ids=(2, 3)):
     Tc0 = T_of(f"{rg.path}/color", True); cam_off = Rg.T @ (Tc0[:3, 3] - np.asarray(gbp, float)); cam_R = Rg.T @ Tc0[:3, :3]
     other = "right" if side == "left" else "left"; osph = pl.spheres(side=other, q=ep.q(other).tolist())
     obs = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + [W.object_box(o) for o in objects]
-    base = np.asarray(geo["arm_bases"][side], float); rad = math.atan2(aim_xy[1] - base[1], aim_xy[0] - base[0])
-    tried = []; used = None; r = None
+    base = np.asarray(geo["arm_bases"][side], float)
+    # camera at most LOOK_TABLE_REACH_M from the arm base (station_lowered g5: a look 0.66 m out ended in a folded pose whose
+    # free-space plan home stalled the arm, 15 deg tracking error); from 0.40 m up the view still spans ~+-0.27 m around the aim
+    v_ = np.asarray(aim_xy, float) - base; dist_ = float(np.linalg.norm(v_))
+    if dist_ > LOOK_TABLE_REACH_M:
+        aim_xy = base + v_ * (LOOK_TABLE_REACH_M / dist_)
+    rad = math.atan2(aim_xy[1] - base[1], aim_xy[0] - base[0])
+    tried = []; best = None
     for dy in (0, 30, -30, 60, -60, 90, -90, 180):
         yaw = rad + math.radians(dy); qd = W.down_quat(yaw); R = _qmat(qd); cam = R @ cam_off
         gb = np.array([aim_xy[0] - cam[0], aim_xy[1] - cam[1], top_of_table() + LOOK_TABLE_H_M - cam[2]])
         g = {"pos": (gb + R @ np.asarray(scene.TCP_IN_GRIPPER_BASE, float)).tolist(), "quat": [float(v) for v in qd], "tool_yaw_deg": round(math.degrees(yaw), 1)}
         r = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": g["pos"], "quat": g["quat"]}, obstacles=obs, other_spheres=osph)
-        tried.append({"tool_yaw_deg": g["tool_yaw_deg"], "ok": bool(r.get("success"))})
-        if r.get("success"):
-            used = g; break
+        travel = None
+        if r.get("success"):        # least joint travel: a wide RRT sweep can stall the simulated arm (flow_v5)
+            qa = np.asarray(r["traj"]["q"], float)[:, :7]; travel = float(np.degrees(np.abs(qa - qa[0]).max(0)).sum())
+            if best is None or travel < best[0]:
+                best = (travel, g, r)
+        tried.append({"tool_yaw_deg": g["tool_yaw_deg"], "ok": bool(r.get("success")), "joint_travel_sum_deg": None if travel is None else round(travel, 0)})
     diag = {"arm": side, "aim_xy": [round(float(v), 3) for v in aim_xy], "tried": tried}
-    if used is None:
+    if best is None:
         return {}, dict(diag, failure="no plannable look pose")
+    _, used, r = best
     ep.phase = "look_table"; ep.follow(side, r["traj"], C.GRIPPER_OPEN); ep.step(int(0.3 * PHYS_HZ))
+    ep.look_back_traj = {"q": np.asarray(r["traj"]["q"], float)[::-1].tolist(), "dt": r["traj"]["dt"]}     # the way back: same path, reversed
     fr = rig_frame(f"{side}_wrist", ep=ep)
     _, q2, gb2 = ep.ctl[side].tcp_pose(); R2 = _qmat(q2)
     T_fk = np.eye(4); T_fk[:3, :3] = R2 @ cam_R; T_fk[:3, 3] = np.asarray(gb2, float) + R2 @ cam_off
@@ -2871,14 +2883,20 @@ def run_station_primitives(ep):
             # the image border): look with a free arm's wrist camera over the table parts the bird-eye cannot see
             blind = birdeye_blind_spots(fr["bird_eye"]); looks = []
             mc_ = MEM.recall("customer_cup"); objs_ = [] if mc_ is None else [_cup_dict(ep.sc["objects"][0], {"xy": mc_["xyz"][:2], "z_base": mc_["xyz"][2]})]
+            objs_ += [x for x in ep.sc["objects"] if x.get("role") == "distractor"]          # same object set as the side place
             for side_ in sorted(("right", "left"), key=lambda s_: -sum(1 for p_ in blind if (p_[0] > 0) == (s_ == "right"))):
                 pts_ = [p_ for p_ in blind if (p_[0] > 0) == (side_ == "right")]
                 if not pts_ or (_CUPEST is not None and _CUPEST.held == side_):
                     continue
                 aim = np.mean(np.array(pts_), axis=0)
                 clear_other(side_)
+                ep.look_back_traj = None
                 fx2, ld = look_table(ep, side_, aim, objs_)
-                home = return_home(ep, side_, objs_); away[side_] = not home
+                if ep.look_back_traj is not None:      # retrace the collision-free look path (no new free-space plan)
+                    ep.phase = "look_table_back"; ep.follow(side_, ep.look_back_traj, C.GRIPPER_OPEN); home = True; ld["returned"] = "reversed look path"
+                else:
+                    home = return_home(ep, side_, objs_)
+                away[side_] = not home
                 looks.append(dict(ld, found=sorted(fx2), returned_home=home, blind_points=len(pts_)))
                 for k_, v_ in fx2.items():
                     fx.setdefault(k_, v_)
