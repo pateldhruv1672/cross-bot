@@ -529,6 +529,10 @@ def run_press(ep, button=None, expect=None, side=None):
 
 
 SPOUT_GRASP_FRAC = 0.75    # TCP at 75 % of cup height ...
+SIDE_PAD_HALF_M = 0.016    # finger pads reach about 16 mm above and below the TCP (pads 59-91 mm up the cup at TCP 75 mm)
+WALL_HOUSING_BELOW_TCP_M = 0.040   # gripper housing extends about 40 mm below the tool axis (see SIDE_TCP_MIN_M)
+WALL_PAD_M = 0.005         # planner obstacle inflation per side (crossbot/datagen/curobo_service.PAD)
+WALL_MARGIN_M = 0.020      # wanted margin between the padded wall top and the housing at the release (capped by the pads below the rim)
 SIDE_TCP_MIN_M = 0.066     # ... but >= 66 mm above the support: below that the gripper housing (+-40 mm about the tool axis,
                            # 10 cm behind the TCP) hits the table (cuRobo IK sweep, runs/probe_side.py); fingers (+-17 mm)
                            # still clear the brew head under the spout
@@ -555,7 +559,7 @@ def _cup_in_tool(ep, side):
     return [round(float(v) * 1000, 2) for v in R.T @ (np.asarray(_cup_pose(ep)["pos"], float) - t)]
 
 
-def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10, -20, 20), accept=None):
+def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10, -20, 20), accept=None, z_frac=None):
     """Side grasp with the tool axis along world yaw theta (+spread). `accept(r, g)` may veto a planned grasp before any
     motion (used to pre-check that the carry/slide after this grasp is plannable). Returns (candidate, None) or (None, err)."""
     if _SPLIT["mode"] == "place":           # F8: the grasp was made by pick; resume from it without moving
@@ -564,7 +568,7 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
             return st_["cand"], None
         return None, "held grasp was made for another approach"
     h = o["dims"].get("h", 0.09)
-    g = W.side_grasp_candidates(o, theta, spread_deg=spread, z_frac=max(SPOUT_GRASP_FRAC, SIDE_TCP_MIN_M / h))
+    g = W.side_grasp_candidates(o, theta, spread_deg=spread, z_frac=z_frac if z_frac is not None else max(SPOUT_GRASP_FRAC, SIDE_TCP_MIN_M / h))
     obs = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + [W.object_box(x) for x in ep.sc["objects"] if x["id"] != o["id"]]
     # The target itself is an obstacle too: cuRobo's plan_grasp checks the free-space move to the approach pose against
     # the whole world and only lets the grasp-contact links (fingers) touch during insertion/lift. Leaving the cup out
@@ -1546,6 +1550,36 @@ def run_side_place(ep, o, goal, side, lidded=False):
     # chain8/9: the straight descend to 3 mm above the 8 mm tray floor never plans (0/4; the held cup comes within 1.9 mm
     # of the padded TABLE under the tray, which is not a declared support), to 6 mm it plans 4/4 (4.9 mm clearance).
     PLACE_DZ = float(_fx("place_extra_dz", 0.0))
+    # Walled support (the tray, 35 mm walls): the gripper housing (about 40 mm below the tool axis, up to ~0.3 m behind the
+    # TCP) and the wrist pass over a wall at the release. From the PERCEIVED support pose and its declared dims: grasp the cup
+    # higher (up to the pad limit below the rim) and try the placing yaws in order of gripper-body clearance to the walls.
+    from crossbot.datagen import walled_place as WPL
+    wall_t = None if lidded else WPL.walled_support(ep.sc, goal["xy"])
+    h_ = float(o["dims"].get("h", 0.1)); zf_default = max(SPOUT_GRASP_FRAC, SIDE_TCP_MIN_M / h_); zf_wall = None; wall_info = {}
+    yaw_order = list(PLACE_YAW_OFFSETS)
+    if wall_t is not None:
+        wall_top_above_floor = float(wall_t["size"][2]) - float(wall_t.get("floor", 0.008))
+        need = wall_top_above_floor + WALL_HOUSING_BELOW_TCP_M + WALL_PAD_M + WALL_MARGIN_M - (0.003 + PLACE_DZ)
+        cap = h_ - SIDE_PAD_HALF_M - 0.002
+        zf_wall = max(zf_default, min(need, cap) / h_)
+        wall_info = {"support": "tray", "wall_top_above_floor_mm": round(wall_top_above_floor * 1000, 1), "grasp_tcp_above_base_mm": round(zf_wall * h_ * 1000, 1),
+                     "grasp_tcp_default_mm": round(zf_default * h_ * 1000, 1), "needed_mm": round(need * 1000, 1), "cap_mm": round(cap * 1000, 1),
+                     "source": "perceived tray pose + declared dims (scene fixture)"}
+
+    def wall_order(base_yaw):
+        if wall_t is None:
+            return list(PLACE_YAW_OFFSETS)
+        z_tcp = goal["z_base"] + 0.003 + PLACE_DZ + zf_wall * h_
+        try:      # whole arm (wrist included) against the walls; the arm base pose and home joints from the station setup
+            stp = randomize.load_setup(); a_ = stp["arms"][side]
+            rows = WPL.rank_place_yaws_arm(wall_t, [goal["xy"][0], goal["xy"][1], z_tcp], base_yaw, PLACE_YAW_OFFSETS, geo["arm_bases"][side],
+                                           float(a_["yaw_deg"]), float(geo["top"]) + float(a_.get("pedestal_height", 0.0)), np.radians(stp["home_joints_deg"]))
+            wall_info["yaw_rank_model"] = "whole arm (URDF IK + collision spheres)"
+        except Exception as e_:         # model unavailable: gripper body only (stated in the result)
+            rows = WPL.rank_place_yaws(wall_t, [goal["xy"][0], goal["xy"][1], z_tcp], base_yaw, PLACE_YAW_OFFSETS)
+            wall_info["yaw_rank_model"] = "gripper body only (whole-arm model failed: %s)" % str(e_)[:120]
+        wall_info["yaw_rank"] = [{k: r_.get(k) for k in ("dd", "theta_deg", "clear_m", "link", "wall")} for r_ in rows[:4]]
+        return [r_["dd"] for r_ in rows]
 
     def model_at(pos, quat):
         m = _held_model(o, pos, quat)
@@ -1562,7 +1596,7 @@ def run_side_place(ep, o, goal, side, lidded=False):
         stages ended in an unplannable tray descend)."""
         q0 = r["lift"]["q"][-1]; off0 = np.asarray(cand_["pos"], float) - np.asarray(o["pos"], float)
         cq = W.yaw_quat(o["yaw_deg"]); why_ = "no place yaw"
-        for dd in PLACE_YAW_OFFSETS:
+        for dd in wall_order(cand_["yaw"]):
             dy = math.radians(dd); pq = W.side_grasp_candidates(o, cand_["yaw"] + dy, spread_deg=(0,), z_frac=0.5)[0]["quat"]
             off_ = _rot_z(off0, dy); place_ = np.array([goal["xy"][0], goal["xy"][1], goal["z_base"] + 0.003 + PLACE_DZ]) + off_; pre_ = place_ + np.array([0, 0, 0.06])
             hm = model_at([o["pos"][0], o["pos"][1], o["pos"][2] + lift], cq)
@@ -1579,12 +1613,14 @@ def run_side_place(ep, o, goal, side, lidded=False):
             chosen["dd"] = dd; chosen["quat"] = pq; return True, None
         return False, why_
     ep.phase = "grasp_plan"
-    cand, err = _side_pick(ep, side, o, theta, lift, osph, approach=0.08, spread=SIDE_PICK_SPREAD, accept=accept)
+    cand, err = _side_pick(ep, side, o, theta, lift, osph, approach=0.08, spread=SIDE_PICK_SPREAD, accept=accept, z_frac=zf_wall)
     if cand is None:
-        return {"ok": False, "failure": str(err), "arm": side}
+        return {"ok": False, "failure": str(err), "arm": side, "walled_support": wall_info or None}
+    if wall_t is not None:
+        chosen["wall_info"] = dict(wall_info, chosen_dd=chosen.get("dd"))
     if _SPLIT["mode"] == "pick":            # F8: pick ends with the verified grasp and lift
         _SPLIT["state"]["chosen"] = dict(chosen)
-        return {"ok": True, "picked": True, "failure": None, "arm": side, "skill": "run_side_place"}
+        return {"ok": True, "picked": True, "failure": None, "arm": side, "skill": "run_side_place", "walled_support": chosen.get("wall_info")}
     if _SPLIT["mode"] == "place" and not chosen:
         chosen.update((_SPLIT["state"] or {}).get("chosen") or {})
     dyaw = math.radians(chosen.get("dd", 0)); gq = chosen.get("quat", cand["quat"]); dt = _tool_axis({"yaw": cand["yaw"] + dyaw})
@@ -1599,7 +1635,7 @@ def run_side_place(ep, o, goal, side, lidded=False):
         # state the carry at that yaw can be unplannable while other yaws plan (planner-only replay of chain10: -30/-60 deg
         # fail, +30/+60/+90 deg plan with the same obstacles, held model and upright limit). Try the remaining yaws.
         off0_ = tcp - np.asarray(_cup_pose(ep)["pos"]); first_dd = chosen.get("dd", 0)
-        for dd_ in PLACE_YAW_OFFSETS:
+        for dd_ in wall_order(cand["yaw"]):
             if dd_ == first_dd:
                 continue
             dy_ = math.radians(dd_); gq_ = W.side_grasp_candidates(o, cand["yaw"] + dy_, spread_deg=(0,), z_frac=0.5)[0]["quat"]
@@ -1627,8 +1663,21 @@ def run_side_place(ep, o, goal, side, lidded=False):
         r3 = carry_plan(side, ep.q(side).tolist(), {"pos": place.tolist(), "quat": gq}, obs, osph, box_d, _upright(ep, side), _other_held(ep, side))
         descend_fallback = True
     ep.descend_fallback = descend_fallback
+    shift = None
+    if not r3.get("success") and wall_t is not None:
+        # walled support: move the release along the approach direction (away from the arm) until the gripper body clears
+        # the walls, cup kept inside the inner walls; same held model, support and obstacles
+        theta_p = cand["yaw"] + dyaw; cup_r = float(max(o["dims"].get("top_d", 0.0), o["dims"].get("d", 0.0))) / 2
+        shift = WPL.release_shift(wall_t, place.tolist(), theta_p, cup_r)
+        if shift is not None:
+            place_s = place + np.array([shift["xy"][0] - place[0], shift["xy"][1] - place[1], 0.0])
+            r3 = carry_plan(side, ep.q(side).tolist(), {"pos": place_s.tolist(), "quat": gq}, obs, osph, box_d, _upright(ep, side), _other_held(ep, side))
+            if r3.get("success"):
+                place = place_s; goal = dict(goal, xy=[float(shift["xy"][0]) - float(off[0]), float(shift["xy"][1]) - float(off[1])])
+        wall_info["release_shift"] = shift
     if not r3.get("success"):
-        return {"ok": False, "failure": "plan descend: " + str(r3.get("status") or r3.get("error")), "arm": side, "descend_fallback_tried": descend_fallback}
+        return {"ok": False, "failure": "plan descend: " + str(r3.get("status") or r3.get("error")), "arm": side, "descend_fallback_tried": descend_fallback,
+                "walled_support": (chosen.get("wall_info") or wall_info) or None}
     held_follow(ep, side, r3["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
     ep.phase = "release"; ep.tilt_guard.active = False; ep.holding[side] = None; ep.grip(side, C.GRIPPER_OPEN, 0.6)
     tcp, _ = _tcp(ep, side)
@@ -1638,7 +1687,7 @@ def run_side_place(ep, o, goal, side, lidded=False):
     s = cfg["tasks"]["cup_place"]["success"]
     chk = success.placed(ep.track[-12:], goal["xy"], goal["z_base"], s["pos_tol_m"], s["upright_tol_deg"], s["stable_s"], ep.grip_closed[-12:], REC_HZ)
     return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side, "retreat_planned": bool(r4.get("success")), "descend_fallback": bool(getattr(ep, "descend_fallback", False)), "place_yaw_deg": chosen.get("dd", 0), "place_yaw_retry_from": chosen.get("yaw_retry_from"),
-            "grasp_z_above_base_mm": round((cand["pos"][2] - o["pos"][2]) * 1000, 1)}
+            "grasp_z_above_base_mm": round((cand["pos"][2] - o["pos"][2]) * 1000, 1), "walled_support": (chosen.get("wall_info") or wall_info) or None}
 
 
 def run_open_to_tray(ep):
