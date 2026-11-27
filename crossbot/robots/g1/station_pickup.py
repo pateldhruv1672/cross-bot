@@ -225,6 +225,8 @@ try:
                              z_band=(0.3, 2.4) if a.anchor_source == "lidar" else (0.15, 1.3),
                              max_resid_m=0.055 if a.anchor_source == "lidar" else 0.035)
     (run / "anchors").mkdir(exist_ok=True)
+    from crossbot.sensors.scan_to_scan import ScanRegistrar2D
+    REG = ScanRegistrar2D()                     # stationary MID-360 scan-to-scan fixes at the stance (coordinator 08:2x)
     LIDAR = None
     if a.anchor_source == "lidar":
         from crossbot.sensors.isaac_rig import attach_lidar
@@ -264,6 +266,18 @@ try:
         T_pl = body.ns["model"].transform("pelvis", "mid360_link", {n: float(qn[e_["dof"][n]]) for n in ("waist_yaw_joint", "waist_roll_joint", "waist_pitch_joint")})
         T_wl = T_wp @ T_pl
         return (T_wl[:3, :3] @ p_.T).T + T_wl[:3, 3]
+
+    def s2s_fix(t, why, apply):
+        """Register the latest MID-360 scan to the stance reference; apply=True shifts the estimate onto the reference frame
+        (the frame the tray was perceived in). Logged every call; sigma unchanged (absolute accuracy stays the map fix's)."""
+        pw_ = lidar_points(); p_ = body.pose_lab(); sg_ = body.pose_sigma()
+        r_ = REG.register(pw_, p_[:2], p_[:2]) if pw_ is not None else {"ok": False, "reason": "no lidar scan"}
+        rec_ = {"t": round(t, 2), "why": why, "est_before": p_, **r_}
+        if r_.get("ok") and apply:
+            body.odom.correct(r_["dx"], r_["dy"], math.radians(r_["dyaw_deg"]), float(sg_["xy_m"]))
+            rec_["applied"] = True; rec_["est_after"] = body.pose_lab()
+        RES.setdefault("s2s", []).append(rec_)
+        return r_
 
     def try_anchor(t, why, walking=False):
         pts = lidar_points() if LIDAR is not None else head_points()
@@ -488,6 +502,10 @@ try:
         if LIDAR is not None:
             for s_ in LIDAR.fetch():
                 lid["scan"] = s_; lid["n"] += 1
+                if job.get("s2s_collect_until") is not None and REG.ref is None and t <= job["s2s_collect_until"]:
+                    pw_ = lidar_points()
+                    if pw_ is not None:
+                        job.setdefault("s2s_clouds", []).append(pw_)
         p = body.pose_lab(); sg = body.pose_sigma()
         if p is not None:
             POSE_BUF.append((t, p[0], p[1]))
@@ -505,6 +523,15 @@ try:
             lid["last_match_t"] = t
             if try_anchor(t, "walking", walking=True):
                 p = body.pose_lab(); sg = body.pose_sigma()
+        if phase in ("pre_pick", "pick") and REG.ref is not None and t - job.get("t_s2s", -1e9) >= 0.5:
+            job["t_s2s"] = t
+            if s2s_fix(t, phase, apply=True).get("ok"):
+                job["s2s_fail"] = 0
+            else:
+                job["s2s_fail"] = job.get("s2s_fail", 0) + 1
+                if job["s2s_fail"] >= 4:
+                    body.drive(0.0, 0.0, 0.0, "hold")
+                    RES["stopped"] = f"stationary lidar fix rejected 4 times in a row during {phase}: " + str(RES["s2s"][-1].get("reason")); break
         if phase == "bind":
             if t >= 3.0:
                 phase = "plan"
@@ -574,6 +601,14 @@ try:
             steady = m_now is not None and m_prev is not None and math.dist(m_now, m_prev) < 0.02
             if job.get("s1_anchor") and job.get("still_since") is None and getattr(body.odom, "still_s", 0.0) >= 1.0:
                 job["still_since"] = t; POSE_BUF.clear(); ev("feet_still", sim_t=t, est=p)
+                job["s2s_collect_until"] = t + 1.0; job["s2s_clouds"] = []
+            if job.get("s2s_collect_until") is not None and REG.ref is None and not job.get("s2s_ref_tried") and t > job["s2s_collect_until"]:
+                job["s2s_ref_tried"] = True
+                n_ref = REG.set_reference(job.get("s2s_clouds") or [], p[:2]) if job.get("s2s_clouds") else 0
+                job["s2s_ref_est"] = p[:2]
+                ev("s2s_reference", sim_t=t, scans=len(job.get("s2s_clouds") or []), line_points=n_ref, ok=REG.ref is not None)
+                if REG.ref is None:
+                    RES["stopped"] = f"lidar scan-to-scan reference rejected at the stance ({n_ref} line points)"; break
             if job.get("s1_anchor") and job.get("still_since") is None and t - t_ph >= 22.0:
                 RES["stopped"] = "the G1 did not stop stepping at the stance within 20 s (feet never still for 1 s)"; break
             if job.get("stance_ref") is None and job.get("still_since") is not None and POSE_BUF and t - POSE_BUF[0][0] >= 5.0:
@@ -585,10 +620,20 @@ try:
                 RES["standing_drift"] = {"t": round(t, 2), "window_s": 5.0, "rate_m_s": round(rate, 4), "vx": round(vx_, 4), "vy": round(vy_, 4),
                                          "zupt_active": bool(getattr(body.odom, "zupt_active", False)),
                                          "gyro_bias": [round(float(v), 4) for v in getattr(body.odom, "gyro_bias", np.zeros(3))]}
+                rr_ = s2s_fix(t, "gate", apply=False) if REG.ref is not None else {"ok": False, "reason": "no reference"}
+                if rr_.get("ok"):
+                    lid_now = [p[0] + rr_["dx"], p[1] + rr_["dy"]]
+                    RES["standing_drift"]["lidar"] = {"odometry_bias_m": round(math.hypot(rr_["dx"], rr_["dy"]), 4),
+                                                      "lidar_displacement_since_ref_m": round(math.dist(lid_now, job["s2s_ref_est"]), 4),
+                                                      "rms_m": rr_["rms_m"], "pairs": rr_["pairs"]}
                 ev("standing_drift_check", sim_t=t, **RES["standing_drift"])
                 if rate >= 0.01:
                     RES["stopped"] = f"standing odometry drift {rate:.4f} m/s >= 0.01 m/s over 5 s (before the arm raise)"; break
-                job["stance_ref"] = m_now; ev("stance_ref", sim_t=t, est=p, mean_1s=[round(v, 3) for v in m_now], steady=steady, sigma=sg)
+                if not rr_.get("ok"):
+                    RES["stopped"] = "stationary lidar fix rejected at the stance: " + str(rr_.get("reason")); break
+                s2s_fix(t, "stance", apply=True); POSE_BUF.clear()
+                p = body.pose_lab(); job["stance_ref"] = p[:2]
+                ev("stance_ref", sim_t=t, est=p, lidar_fix=[rr_["dx"], rr_["dy"], rr_["dyaw_deg"]], sigma=sg)
             if job.get("stance_ref") is not None and t - job.get("t_perc_try", -1e9) >= 1.0:
                 job["t_perc_try"] = t; job["perc_tries"] = job.get("perc_tries", 0) + 1
                 tp0, W0 = perceive("stance_arms_low", t)
