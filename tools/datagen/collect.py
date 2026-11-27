@@ -1616,7 +1616,7 @@ def run_side_place(ep, o, goal, side, lidded=False):
     cand, err = _side_pick(ep, side, o, theta, lift, osph, approach=0.08, spread=SIDE_PICK_SPREAD, accept=accept, z_frac=zf_wall)
     if cand is None:
         return {"ok": False, "failure": str(err), "arm": side, "walled_support": wall_info or None}
-    if wall_t is not None:
+    if wall_t is not None and _SPLIT["mode"] != "place":     # in place mode `chosen` must stay empty until the pick state is restored below
         chosen["wall_info"] = dict(wall_info, chosen_dd=chosen.get("dd"))
     if _SPLIT["mode"] == "pick":            # F8: pick ends with the verified grasp and lift
         _SPLIT["state"]["chosen"] = dict(chosen)
