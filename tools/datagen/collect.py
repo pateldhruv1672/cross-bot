@@ -1092,7 +1092,15 @@ def _retreat(ep, side, tcp, dt, gq, osph):
         r_ = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - d_ * dt).tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
         if r_.get("success"):
             ep.follow(side, r_["traj"], C.GRIPPER_OPEN); return {"success": True, "tries": n_ + 1, "dist_m": d_}
-    return {"success": False, "tries": len(dists)}
+    # no back-off plan (intermittent; station_lowered f1: six tries failed after the handover release, the open fingers stayed
+    # around the cup, the arm could not be cleared and the other arm's lift ran into it): rise straight up with the open
+    # gripper until the fingers are above the rim, then the caller's clear/home motion starts from a free state
+    for dz in (0.08, 0.10, 0.06):
+        r_ = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (np.asarray(tcp, float) + np.array([0.0, 0.0, dz])).tolist(), "quat": gq}],
+                               obstacles=W.static_obstacles(geo), other_spheres=osph)
+        if r_.get("success"):
+            ep.follow(side, r_["traj"], C.GRIPPER_OPEN); return {"success": True, "tries": len(dists), "mode": "vertical_lift", "dist_m": dz}
+    return {"success": False, "tries": len(dists) + 3}
 
 
 def _clear_arm(ep, side, o):
@@ -1689,7 +1697,7 @@ def run_side_place(ep, o, goal, side, lidded=False):
     ep.phase = "settle"; ep.step(int(0.8 * PHYS_HZ))
     s = cfg["tasks"]["cup_place"]["success"]
     chk = success.placed(ep.track[-12:], goal["xy"], goal["z_base"], s["pos_tol_m"], s["upright_tol_deg"], s["stable_s"], ep.grip_closed[-12:], REC_HZ)
-    return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side, "retreat_planned": bool(r4.get("success")), "descend_fallback": bool(getattr(ep, "descend_fallback", False)), "place_yaw_deg": chosen.get("dd", 0), "place_yaw_retry_from": chosen.get("yaw_retry_from"),
+    return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side, "retreat_planned": bool(r4.get("success")), "retreat_mode": r4.get("mode", "back_off" if r4.get("success") else None), "descend_fallback": bool(getattr(ep, "descend_fallback", False)), "place_yaw_deg": chosen.get("dd", 0), "place_yaw_retry_from": chosen.get("yaw_retry_from"),
             "grasp_z_above_base_mm": round((cand["pos"][2] - o["pos"][2]) * 1000, 1), "walled_support": (chosen.get("wall_info") or wall_info) or None}
 
 
