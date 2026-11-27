@@ -31,6 +31,11 @@ REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO))
 ap = argparse.ArgumentParser()
 ap.add_argument("--usd", required=True); ap.add_argument("--run-dir", required=True)
+ap.add_argument("--raise-tray-x", type=float, default=None, help="option (c): tray x in torso_link for the stance pre-grasp raise "
+                "(default: the grasp-time TRAY_X 0.30). Offline: 0.26 cuts the arms' forward moment 0.50 -> 0.33 kg m, 0.22 -> 0.16, "
+                "0.18 -> 0.0; both-arm IK error 0.0 mm for 0.18-0.30")
+ap.add_argument("--no-station-keep", action="store_true", help="hold zero command during the raise (g1pick7_r2: Walk-policy "
+                "station-keeping stepped and raised the drift from 3.3 to 5.7 cm)")
 ap.add_argument("--tray-pose", default="0.25,-0.2905", help="tray centre in the station frame (x, y) [m]; yaw unchanged (long side along x)")
 ap.add_argument("--cup-on-tray", default="0.0,0.0", help="mug_1 position on the tray floor, tray frame (x toward the far wall, y along the long side) [m]")
 ap.add_argument("--s0", default="4.40,9.85", help="open spot where the G1 turns to face the station (full 0.5 m disk) [m]")
@@ -670,7 +675,7 @@ try:
             m_sk = stance_mean(t)
             err_sk = math.dist(p[:2], job["stance_ref"])
             err_1s = math.dist(m_sk, job["stance_ref"]) if m_sk is not None else None
-            if not job.get("sk_on") and err_sk > SK_ON_M:
+            if not job.get("sk_on") and err_sk > SK_ON_M and not a.no_station_keep:
                 job["sk_on"] = True; ev("station_keep_on", sim_t=t, err_m=round(err_sk, 4))
             elif job.get("sk_on") and err_sk < SK_OFF_M:
                 job["sk_on"] = False; ev("station_keep_off", sim_t=t, err_m=round(err_sk, 4))
@@ -691,7 +696,7 @@ try:
                 job["q_from"] = {s_: ctrl_.upper_goal[ctrl_.arm_slices[s_]].copy() for s_ in ("left", "right")}
                 job["q_to"] = dict(job["q_from"])
                 if ns_.get("RIM") is not None:
-                    Tn = np.eye(4); Tn[:3, 3] = (ns_["TRAY_X"], 0.0, ns_["TRAY_TORSO_Z"] - ns_["LIFT"])
+                    Tn = np.eye(4); Tn[:3, 3] = (a.raise_tray_x if a.raise_tray_x is not None else ns_["TRAY_X"], 0.0, ns_["TRAY_TORSO_Z"] - ns_["LIFT"])
                     errs_ = {}
                     for s_, sy in (("left", 1.0), ("right", -1.0)):
                         Tw = Tn @ ns_["RIM"]["grasp"][s_]; Tw = Tw.copy(); Tw[2, 3] += ns_["args"].rim_up + 0.01
