@@ -47,6 +47,14 @@ ap.add_argument("--aim-edge", type=float, default=0.53, help="re-approach and st
 ap.add_argument("--aim-right", type=float, default=0.0, help="stop aim: lateral offset to the robot's right of the tray centre [m] "
                 "(0: the band covers the measured 20-29 cm left settle and shifting right brings the stop closer to the work desk)")
 ap.add_argument("--reapproach-max", type=int, default=2)
+ap.add_argument("--walk-hold-test", action="store_true", help="component test (Dhruv 14:02): empty-handed walk and stops only. Stand at "
+                "the dock for --dock-hold s, walk the cafe route to s0, turn in place to face the station, settle at s0 and end. "
+                "No raise, no perception at a stance, no manipulation. Not pickup or end-to-end evidence.")
+ap.add_argument("--dock-hold", type=float, default=3.0, help="seconds of zero command at the dock before the walk")
+ap.add_argument("--s0-settle", type=float, default=12.0, help="walk-hold test: seconds of zero command at s0 after the turn")
+ap.add_argument("--walk-arms", default="cafe", choices=["cafe", "bench"], help="empty-handed arm posture: 'cafe' = tray_sim Q_INIT "
+                "(tucked), 'bench' = the GR00T default upper-body hold of bench_ab/bench_circle (all 14 arm joints 0 rad, both Revo2 "
+                "hands open, command 0). Applied only while empty-handed; refused together with a pick.")
 ap.add_argument("--sway-rms-max", type=float, default=0.03, help="standing gate: RMS of the robot-sensed pelvis-vs-feet offset over the 5 s "
                 "window must stay under this [m] (coordinator 11:4x, stationLowered/stanceDriftRule/swayGate)")
 ap.add_argument("--raise-up-extra", type=float, default=0.0, help="raise the stance pre-grasp this much higher [m] (hands carried over the "
@@ -115,6 +123,8 @@ try:
     from crossbot.robots.g1 import carry_route as CR
     from crossbot.robots.g1.cafe_body import CafeG1Body
 
+    if a.walk_arms == "bench" and not a.walk_hold_test:
+        raise SystemExit("--walk-arms bench is for the empty-handed walk-hold test only (no tray, no manipulation)")
     ctx = omni.usd.get_context(); ctx.open_stage(a.usd)
     t0 = time.time()
     for _ in range(5):
@@ -200,10 +210,14 @@ try:
     tx_w, ty_w = tray_w[0], tray_w[1]
     fixed = {"wide": ((2.3, 8.6, 2.5), (4.4, 10.6, 0.6)), "station": ((tx_w - 1.6, ty_w - 1.9, 1.7), (tx_w - 0.1, ty_w - 0.2, 0.85)),
              "hands": ((tx_w + 0.75, ty_w - 0.75, 1.15), (tx_w, ty_w - 0.05, 0.84)), "hands_w": ((tx_w - 0.75, ty_w - 0.70, 1.10), (tx_w, ty_w - 0.05, 0.84))}
+    if a.walk_hold_test:                       # hands-visible close views of the two stops (fixed, no robot tracking)
+        fixed["dock_close"] = ((1.85 + 1.25, 11.25 - 1.55, 1.40), (1.85, 11.25, 0.78))
+        s0_ = [float(v) for v in a.s0.split(",")]
+        fixed["s0_close"] = ((s0_[0] - 1.40, s0_[1] - 0.95, 1.45), (s0_[0], s0_[1], 0.75))
     anns = {}
     for n, (eye, tgt) in fixed.items():
         pth = f"/World/G1PickupCams/{n}"; cam = UsdGeom.Camera.Define(stage, pth)
-        cam.GetFocalLengthAttr().Set(14.0 if n in ("wide", "station") else 18.0); cam.GetHorizontalApertureAttr().Set(20.955); cam.GetVerticalApertureAttr().Set(11.79)
+        cam.GetFocalLengthAttr().Set(14.0 if n in ("wide", "station", "dock_close", "s0_close") else 18.0); cam.GetHorizontalApertureAttr().Set(20.955); cam.GetVerticalApertureAttr().Set(11.79)
         cam.GetClippingRangeAttr().Set(Gf.Vec2f(0.05, 100.0))
         set_camera_view(eye=list(eye), target=list(tgt), camera_prim_path=pth)
         rp = rep.create.render_product(pth, (W_, H_)); an = rep.AnnotatorRegistry.get_annotator("rgb"); an.attach([rp]); anns[n] = an
@@ -218,6 +232,7 @@ try:
         FX = float(hc.GetFocalLengthAttr().Get()) / float(hc.GetHorizontalApertureAttr().Get()) * 640.0
     rec = JpegRec(str(run / "rec"))
     # ---- own tray perception: head camera RGB + depth -> SAM 3 tray/cup masks -> plane/rectangle fit (tray_skill deploy path)
+    from crossbot.robots.g1 import model as M_
     from crossbot.robots.g1 import tray_skill as TSk                 # package modules (relative imports); same as tray_sim
     from crossbot.robots.g1 import tray_perception as TPmod
     from crossbot.perception.sam3_client import Sam3Client
@@ -857,6 +872,35 @@ try:
                     ev("stance_rule_stop", sim_t=t, phase=phase, phase_tray=body.e.get("phase"), **c_)
                     RES["stopped"] = "stance rule: " + "; ".join(c_["why"])
                     break
+        if body.e.get("ctrl") is not None and (a.walk_arms == "bench" or a.walk_hold_test):
+            ctl_ = body.e["ctrl"]
+            if a.walk_arms == "bench" and not job.get("bench_arms_set"):
+                # GR00T default upper-body hold of bench_ab/bench_circle: G1WholeBodyController('gr00t').reset() -> arms 0 rad, Revo2
+                # command 0 (open) on both hands; set as the rate-limited goal (2 rad/s), not a teleport
+                job["bench_arms_set"] = t
+                for s_ in ("left", "right"):
+                    ctl_.upper_goal[ctl_.arm_slices[s_]] = 0.0; ctl_.hands.command(s_, np.zeros(6))
+                ev("walk_arms_set", sim_t=t, posture="bench GR00T default hold (arms 0 rad, hands open)", label="setup action at the dock")
+            if t - job.get("t_armlog", -1e9) >= 1.0:
+                job["t_armlog"] = t
+                qn_ = body.ns["npy"](body.e["art"].get_dof_positions())[0]
+                qd_ = {nm: float(qn_[i]) for nm, i in body.e["dof"].items() if nm.endswith("_joint")}
+                cmd_ = {s_: [round(float(v), 4) for v in ctl_.upper_goal[ctl_.arm_slices[s_]]] for s_ in ("left", "right")}
+                meas_ = {s_: [round(qd_[n_], 4) for n_ in M_.ARM_JOINTS[s_]] for s_ in ("left", "right")}
+                ref_q = dict(qd_)
+                for s_ in ("left", "right"):
+                    for n_ in M_.ARM_JOINTS[s_]:
+                        ref_q[n_] = 0.0
+                wr_, wr_ref = {}, {}
+                for s_ in ("left", "right"):
+                    wr_[s_] = [round(float(v), 4) for v in body.ns["model"].transform("torso_link", f"{s_}_wrist_yaw_link", qd_)[:3, 3]]
+                    wr_ref[s_] = [round(float(v), 4) for v in body.ns["model"].transform("torso_link", f"{s_}_wrist_yaw_link", ref_q)[:3, 3]]
+                err_ = {s_: round(float(np.linalg.norm(np.subtract(wr_[s_], wr_ref[s_]))), 4) for s_ in ("left", "right")}
+                row_ = {"t": round(t, 2), "phase": phase, "cmd_arm_q": cmd_, "meas_arm_q": meas_, "hand_cmd": {s_: [round(float(v), 3) for v in ctl_.hands.cmd[s_]] for s_ in ("left", "right")},
+                        "wrist_torso_m": wr_, "wrist_torso_bench_ref_m": wr_ref, "wrist_err_vs_bench_m": err_}
+                RES.setdefault("arm_pose", []).append(row_)
+                if int(t) % 5 == 0:
+                    ev("arm_pose", **row_)
         if phase == "bind":
             if a.component_grasp and t >= 3.0 and not job.get("placed") and (getattr(body.odom, "still_s", 0.0) >= 1.0 or t >= 20.0):
                 # placed once its own zero-velocity detector says the feet are still after the start-up lunge (g1pick12_r1: placed
@@ -886,7 +930,10 @@ try:
             if a.component_grasp and job.get("placed") and t >= job["placed_t"] + 2.0:
                 phase, t_ph = "stance_settle", t; job["stance_ref"] = None
                 ev("at_s1", sim_t=t, est=body.pose_lab(), sigma=sg, dist=0.0, how="component test placement")
-            elif not a.component_grasp and t >= 3.0:
+            elif not a.component_grasp and t >= max(3.0, a.dock_hold):
+                if a.walk_hold_test:
+                    RES.setdefault("walk_hold", {})["dock"] = {"t_end": round(t, 2), "est": [round(v, 4) for v in p], "sigma": sg}
+                    ev("dock_hold_done", sim_t=t, est=p, sigma=sg)
                 phase = "plan"
         elif phase == "plan":
             if sg["xy_m"] > sig_lim:
@@ -932,9 +979,20 @@ try:
         elif phase == "anchor0":
             body.drive(0.0, 0.0, 0.0, "hold")
             if t - t_ph >= 1.2:
-                try_anchor(t, "s0"); phase, t_ph = "shift", t
-                ev("shift_start", sim_t=t, est=body.pose_lab(), sigma=body.pose_sigma(), target=S1,
-                   corridor_clearance_map_m=None)
+                try_anchor(t, "s0")
+                if a.walk_hold_test:
+                    phase, t_ph = "wh_settle", t; ev("s0_settle_start", sim_t=t, est=body.pose_lab(), sigma=body.pose_sigma())
+                else:
+                    phase, t_ph = "shift", t
+                    ev("shift_start", sim_t=t, est=body.pose_lab(), sigma=body.pose_sigma(), target=S1,
+                       corridor_clearance_map_m=None)
+        elif phase == "wh_settle":              # walk-hold test: zero command at s0, then end (no approach to the station)
+            body.drive(0.0, 0.0, 0.0, "hold")
+            if t - t_ph >= a.s0_settle:
+                RES.setdefault("walk_hold", {})["s0"] = {"t_start": round(t_ph, 2), "t_end": round(t, 2), "est_end": [round(v, 4) for v in body.pose_lab()],
+                                                         "sigma": body.pose_sigma()}
+                RES["stopped"] = None; RES["walk_hold_done"] = True
+                ev("walk_hold_done", sim_t=t, est=body.pose_lab(), sigma=body.pose_sigma()); break
         elif phase == "shift":                  # heading held, walk to s1 (straight, no turning near furniture)
             tgt_s1 = job.get("s1_target") or [S1[0] + a.aim_right, S1[1]]
             dist0 = math.hypot(tgt_s1[0] - p[0], tgt_s1[1] - p[1])
@@ -1303,7 +1361,7 @@ try:
     RES["grasp_plan"] = {"rim": body.ns.get("RIM") and {k: body.ns["RIM"][k] for k in ("pre", "pinch", "tips", "theta_deg", "x_off", "wrist_in_tray")},
                          "pre_lift_disp": body.e.get("pre_lift_disp"), "lift_trim": body.e.get("lift_trim")}
     rec.close()
-    RES["video"] = build_videos(str(run / "rec"), a.cam_hz, tile=(960, 540), order=("wide", "station", "hands", "hands_w", "g1_head"))
+    RES["video"] = build_videos(str(run / "rec"), a.cam_hz, tile=(960, 540), order=("wide", "dock_close", "s0_close", "station", "hands", "hands_w", "g1_head"))
     ev("done")
 except Exception:
     RES["error"] = traceback.format_exc()[-4000:]; print(RES["error"], flush=True)
