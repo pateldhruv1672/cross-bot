@@ -79,6 +79,17 @@ class G1LegOdometry:
     v_body: np.ndarray = field(default_factory=lambda: np.zeros(3))
     stance: tuple = ()
     height_kin: float = 0.75
+    # zero-velocity update: both feet static in the body frame and specific force ~g for zupt_hold_s -> the pelvis is not
+    # translating; hold the position and learn the gyro bias (g1pick3_r3: the G1 stood still to 0.1 mm for 9 s while the
+    # estimate moved 0.038 m/s north, which a static stance can only produce through the -w x foot term)
+    zupt: bool = True
+    zupt_foot_v: float = 0.01            # m/s, every foot in the body frame
+    zupt_acc_tol: float = 0.3            # m/s^2 around g
+    zupt_hold_s: float = 0.3
+    zupt_bias_gain: float = 0.005
+    gyro_bias: np.ndarray = field(default_factory=lambda: np.zeros(3))
+    still_s: float = 0.0
+    zupt_active: bool = False
     _t: Optional[float] = None
     _feet: Optional[Dict[str, np.ndarray]] = None
 
@@ -129,6 +140,14 @@ class G1LegOdometry:
         dt = t - self._t
         if dt <= 0:
             return
+        if self.zupt:
+            fv = max(float(np.linalg.norm(feet[k] - self._feet[k])) / dt for k in feet)
+            still = fv < self.zupt_foot_v and abs(float(np.linalg.norm(a)) - 9.81) < self.zupt_acc_tol
+            self.still_s = self.still_s + dt if still else 0.0
+            self.zupt_active = self.still_s >= self.zupt_hold_s
+            if self.zupt_active:
+                self.gyro_bias = (1.0 - self.zupt_bias_gain) * self.gyro_bias + self.zupt_bias_gain * w
+            w = w - self.gyro_bias
         dq = np.concatenate([[1.0], 0.5 * w * dt]); self.q_att = _quat_mul(self.q_att, dq); self.q_att /= np.linalg.norm(self.q_att)
         R = _quat_to_R(self.q_att)
         an = np.linalg.norm(a)
@@ -144,6 +163,8 @@ class G1LegOdometry:
         vs = [-(feet[k] - self._feet[k]) / dt - np.cross(w, feet[k]) for k in st]
         if vs:
             self.v_body = np.mean(vs, axis=0)
+        if self.zupt and self.zupt_active:
+            self.v_body = np.zeros(3)
         self.stance = st
         vw = R @ self.v_body
         pn = float(np.linalg.norm(self.pend))
