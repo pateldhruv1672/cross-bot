@@ -150,7 +150,7 @@ try:
         # about z and moved, joint state and tilt kept). Setup action only; every decision afterwards uses own sensors.
         RES["component_test"] = {"label": "component test: spawned at stance", "not_system_evidence": True,
                                  "how": "dock start; once its own zero-velocity detector reports the feet still after the start-up lunge (latest 20 s) the setup places the standing G1 at s1 facing +y "
-                                        "(root moved and rotated about z, joints and tilt unchanged); odometry restarts at that setup pose; then "
+                                        "(root moved and rotated about z and set at rest, joints and tilt unchanged); odometry restarts at that setup pose; then "
                                         "only encoders, IMU, lidar, head camera and touch", "scope": "settle, stance fix, perception, raise, grasp, lift, 0.17 m back-off"}
         ev("component_test", **RES["component_test"])
 
@@ -670,7 +670,7 @@ try:
                                      w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2, w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2])
                 Rz_ = np.array([[math.cos(dz_), -math.sin(dz_), 0.0], [math.sin(dz_), math.cos(dz_), 0.0], [0.0, 0.0, 1.0]])
                 new_ = tr_.copy(); new_[0], new_[1] = S1[0], S1[1]; new_[3:7] = _qmul(qz_, tr_[3:7])
-                vel_[0, :3] = Rz_ @ vel_[0, :3]; vel_[0, 3:6] = Rz_ @ vel_[0, 3:6]
+                vel_[0, :6] = 0.0                            # placed at rest (g1pick14_r1: carried root motion, then the G1 stepped)
                 art_.set_root_transforms(f32_(new_[None]), idx_); art_.set_root_velocities(f32_(vel_), idx_)
                 od_ = body.odom; de_ = math.pi / 2 - od_.yaw
                 qa_ = od_.q_att; qe_ = np.array([math.cos(de_ / 2), 0.0, 0.0, math.sin(de_ / 2)])                  # wxyz
