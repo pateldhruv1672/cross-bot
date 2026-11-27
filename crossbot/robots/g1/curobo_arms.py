@@ -316,6 +316,11 @@ class G1ArmsService:
         boxes = [b for b in world if not any(b["name"].startswith(p) for p in ph["drop"])]
         pad = clear_m + FIT_MARGIN_M
         q0 = np.asarray(q_start, float)
+        vox = [b for b in boxes if b["name"].startswith("voxel_")]; n_self = 0
+        if vox:                    # depth voxels on the robot's own arms/hands at the start joints are the robot, not obstacles
+            S0 = self.kin(q0[None])[0]["spheres"]
+            keep = [b for b in vox if float((box_sdf(S0[:, :3], b) - S0[:, 3]).min()) > 0.02]
+            n_self = len(vox) - len(keep); boxes = [b for b in boxes if not b["name"].startswith("voxel_")] + keep
         c0 = self.clearance(q0[None], boxes); esc_info = None
         if c0["min_m"] < clear_m:
             Qe, esc_info = self.escape(q0, boxes, c0["min_m"], clear_m) if allow_escape else (None, [])
@@ -349,7 +354,8 @@ class G1ArmsService:
         out = {"status": "ok" if cert["min_m"] >= clear_m else "blocked", "phase": phase, "dt": DT, "duration_s": round(T, 3), "q": Qt.round(5).tolist(),
                "clearance": cert, "max_joint_speed": round(vmax_seen, 3), "rate_limit": ARM_RATE_LIMIT, "plan_s": round(plan_s, 3),
                "latency_s": round(time.time() - t0, 3), "world": [b["name"] for b in boxes], "pad_m": pad,
-               "segments": [{"name": nm, "n_path": len(Qs)} for nm, Qs in segs], "start_clearance": c0}
+               "segments": [{"name": nm, "n_path": len(Qs)} for nm, Qs in segs], "start_clearance": c0,
+               "voxels": {"given": len(vox), "masked_as_self": n_self}}
         if ph["straight"] and "q" not in goal:
             Wk = self.kin(Qt[::max(1, len(Qt) // 50)]); dev = 0.0
             for f in TOOL_FRAMES:

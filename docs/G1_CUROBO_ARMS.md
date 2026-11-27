@@ -63,5 +63,11 @@ Plan latency (successful plans, GB10): median 0.26 s, p90 0.55 s, max 0.78 s; se
   stance or raising the arms before the final step in, not the raise.
 - Tray perception errors toward the robot (SAM 3 5.6-12 cm, tag 3 about 3 cm) put the modelled tray onto the hands and turn
   several cases into `blocked` (conservative: no colliding path is returned).
-- Not done yet: replay with real head-depth frames (the voxel layer and the plane fit are untested on data), the held tray in
+- Head-depth check (walk-in 3 r1 raise-start frame, recorded by the G1 owner): the plane fit found the station top with 23,623
+  inliers, its near edge 3.6 cm nearer the robot than the flush tray's edge (tag 3 itself is 3.1 cm off) and its height 3.9 cm
+  below the tray frame. The height offset comes from rebuilding the torso pose from the yaw-only pelvis estimate to bring the
+  world-frame tag pose back into torso_link; pass T_torso_tray straight from the tag solve (camera -> torso by FK) instead.
+  64 voxels remained (cups and mugs, and, offline without the robot spheres, the robot's own hands); the service now drops
+  voxels on the robot's own spheres at the start joints.
+- Not done yet: a cuRobo plan on a recorded depth world, the held tray in
   lift/place, joint-space goals (mapped to wrist poses), wiring into station_pickup.py (with the G1 owner).
