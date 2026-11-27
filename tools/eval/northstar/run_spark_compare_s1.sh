@@ -2,7 +2,7 @@
 # Preregistered S1 comparison on the DGX Spark's own Isaac Sim (unwatched): GR00T vs ACT vs cuRobo expert.
 # Protocol: docs/eval/northstar/PREREG_groot_c2s_s1.md, configs/eval/groot_c2s_s1_prereg.json (read here; do not edit after a run).
 # Usage: tools/eval/northstar/run_spark_compare_s1.sh <out_root> <groot|act|expert> [--check-only]
-#   --check-only: every gate below, no server, no Isaac (CPU only).
+#   --check-only: every gate below, no server, no Isaac (CPU only); slot-occupancy gates only warn in this mode.
 # Gates (each logged): no other Isaac process; no training process; scene assets present (real D00154 machine, no proxy);
 # no machine-specific absolute paths in the scene USD/USDA assets; planner 18736 listening, its user unit active and no
 # client connected (ss/systemctl only, never a raw connect); checkpoint present; GR00T statistics guard; MemAvailable
@@ -13,6 +13,7 @@ OUT=$(readlink -m "$1"); POL=$2; CHECK=${3:-}; mkdir -p "$OUT/$POL"; L="$OUT/$PO
 log(){ echo "$(date -Is) $*" | tee -a "$L"; }
 j(){ python3 -c "import json,sys; d=json.load(open('$PRE')); print(eval(sys.argv[1]))" "$1"; }
 fail(){ log "GATE FAIL: $*"; echo "GATE FAIL: $*" > "$OUT/$POL/gate.txt"; exit 3; }
+busy(){ if [ "$CHECK" = "--check-only" ]; then log "WARN (check-only, slot currently in use): $*"; else fail "$*"; fi; }   # slot occupancy: hard gate at launch
 PLANNER=18736; ISAAC=${ISAAC_SIM_PATH:-$HOME/Dhruv/IsaacSim/_build/linux-aarch64/release}
 case $POL in
   groot)  COMP=groot.s1; PORT0=18800; CK=$(j "d['policies']['groot']['checkpoint']");;
@@ -23,7 +24,7 @@ esac
 KEY=${POLICY_KEY:-$HOME/Dhruv/sim-eval/policy_server.key}
 log "start policy=$POL comp=$COMP repo=$(git -C $W rev-parse HEAD) dirty=$(git -C $W status --porcelain | wc -l) prereg_sha=$(sha256sum $PRE | cut -c1-16)"
 # ---- gates
-n=$(pgrep -fc 'release/kit/([k]it|[p]ython/bin/python3)' || true); [ "$n" = 0 ] || fail "another Isaac process is running ($n)"
+n=$(pgrep -fc 'release/kit/([k]it|[p]ython/bin/python3)' || true); [ "$n" = 0 ] || busy "another Isaac process is running ($n)"
 pgrep -f '[l]aunch_finetune|[l]erobot-train|[t]rain_lora' >/dev/null && fail "a training process is running"
 [ -x "$ISAAC/python.sh" ] || fail "Isaac Sim not found at $ISAAC"
 A=$W/envs/coffee_lab/assets
@@ -34,7 +35,7 @@ abs2=$(grep -rlaE 'C:/Users|C:\\\\Users' $A --include='*.usd' 2>/dev/null | head
 [ -z "$abs2" ] || fail "Windows paths inside binary USD: $abs2"
 ss -ltn | grep -q ":$PLANNER " || fail "planner :$PLANNER not listening"
 systemctl --user is-active -q cupdemo-mt-planner-$PLANNER || fail "planner unit cupdemo-mt-planner-$PLANNER not active"
-est=$(ss -tn state established "( sport = :$PLANNER )" | tail -n +2 | wc -l); [ "$est" = 0 ] || fail "planner :$PLANNER already has $est client(s)"
+est=$(ss -tn state established "( sport = :$PLANNER )" | tail -n +2 | wc -l); [ "$est" = 0 ] || busy "planner :$PLANNER already has $est client(s)"
 if [ -n "$CK" ]; then [ -e "$CK" ] || fail "checkpoint missing: $CK"; fi
 if [ "$POL" = act ]; then [ -f "$CK/crossbot_action_space.json" ] || fail "ACT delta sidecar missing in $CK"; fi
 if [ "$POL" = groot ]; then
