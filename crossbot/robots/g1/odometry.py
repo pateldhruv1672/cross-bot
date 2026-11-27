@@ -64,6 +64,8 @@ class G1LegOdometry:
     u: float = 0.0
     dist_anchor: float = 0.0
     wz_lp: float = 0.0                   # low-passed yaw rate (tau 0.5 s): the gait's yaw oscillation is not rotation
+    blend_rate: float = 0.20             # m/s at which a blended correction is fed into the estimate
+    pend: np.ndarray = field(default_factory=lambda: np.zeros(2))
     sigma_rate: float = 0.002            # planar sigma growth per sqrt(s)
     yaw_rate_sigma: float = 0.002        # rad/s, gyro bias random walk + integration error
     q_att: np.ndarray = field(default_factory=lambda: np.array([1.0, 0.0, 0.0, 0.0]))
@@ -88,9 +90,15 @@ class G1LegOdometry:
         self._t, self._feet, self.dist, self.t_run = None, None, 0.0, 0.0
         self.u, self.dist_anchor = 0.0, 0.0
 
-    def correct(self, dx: float, dy: float, dyaw: float, sigma_xy: float, sigma_yaw: Optional[float] = None) -> None:
-        """Absolute fix from the robot's own exteroception (scan-to-map): shift the estimate, restart the uncertainty."""
-        self.x += float(dx); self.y += float(dy)
+    def correct(self, dx: float, dy: float, dyaw: float, sigma_xy: float, sigma_yaw: Optional[float] = None,
+                blend: bool = False) -> None:
+        """Absolute fix from the robot's own exteroception (scan-to-map): shift the estimate, restart the uncertainty.
+        blend=True feeds the shift in at `blend_rate` (no pose jump for a route follower); until it is fed in, the remaining
+        shift is added to sigma, so the reported uncertainty still covers the error."""
+        if blend:
+            self.pend = self.pend + np.array([float(dx), float(dy)])
+        else:
+            self.x += float(dx); self.y += float(dy)
         if dyaw:
             c, s = math.cos(dyaw / 2), math.sin(dyaw / 2)
             self.q_att = _quat_mul(np.array([c, 0.0, 0.0, s]), self.q_att); self.q_att /= np.linalg.norm(self.q_att)
@@ -134,6 +142,10 @@ class G1LegOdometry:
             self.v_body = np.mean(vs, axis=0)
         self.stance = st
         vw = R @ self.v_body
+        pn = float(np.linalg.norm(self.pend))
+        if pn > 0.0:                                   # blended correction (not counted as walked distance)
+            st_ = min(pn, self.blend_rate * dt) / pn * self.pend
+            self.x += float(st_[0]); self.y += float(st_[1]); self.pend = self.pend - st_
         dx, dy = self.scale * vw[0] * dt, self.scale * vw[1] * dt
         self.x += dx; self.y += dy
         ds = math.hypot(dx, dy)
@@ -147,7 +159,8 @@ class G1LegOdometry:
         self.height_kin = -float(lo)
         self.t_run += dt
         self.var_yaw += (self.yaw_rate_sigma ** 2) * dt
-        self.var_xy = self.var0 + self.u ** 2 + self.dist_anchor ** 2 * self.var_yaw + self.sigma_rate ** 2 * self.t_run
+        self.var_xy = (math.sqrt(self.var0 + self.u ** 2 + self.dist_anchor ** 2 * self.var_yaw + self.sigma_rate ** 2 * self.t_run)
+                       + float(np.linalg.norm(self.pend))) ** 2
         self._t, self._feet, self.n = t, feet, self.n + 1
 
     def R_wb(self) -> np.ndarray:

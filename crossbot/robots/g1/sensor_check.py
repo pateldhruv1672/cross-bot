@@ -31,7 +31,8 @@ sys.path.insert(0, str(REPO))
 ap = argparse.ArgumentParser()
 ap.add_argument("--usd", required=True); ap.add_argument("--run-dir", required=True)
 ap.add_argument("--legs", default="safe_area_1,safe_area_3,safe_area_1")
-ap.add_argument("--v-max", type=float, default=0.3); ap.add_argument("--leg-timeout", type=float, default=240.0)
+ap.add_argument("--v-max", type=float, default=0.25)
+ap.add_argument("--track-margin", type=float, default=0.10, help="route planned on the map inflated by disk + own sigma + this [m]"); ap.add_argument("--leg-timeout", type=float, default=240.0)
 ap.add_argument("--max-sim", type=float, default=600.0); ap.add_argument("--cam-hz", type=float, default=10.0)
 ap.add_argument("--headless", action="store_true"); ap.add_argument("--drift-frac", type=float, default=None)
 ap.add_argument("--anchor-sigma", type=float, default=0.30, help="stop and re-anchor on static structure when own sigma exceeds this")
@@ -192,8 +193,8 @@ try:
         s_lag = 0.05 if walking else 0.0
         if r_.get("ok"):
             s_new = max(float(r_["sigma_xy_m"]), 0.10) + s_lag
-            body.odom.correct(r_["dx"], r_["dy"], math.radians(r_["dyaw_deg"]), s_new)
-            rec_["sigma_set"] = round(s_new, 3); rec_["applied"] = "xy"
+            body.odom.correct(r_["dx"], r_["dy"], math.radians(r_["dyaw_deg"]), s_new, blend=walking)
+            rec_["sigma_set"] = round(s_new, 3); rec_["applied"] = "xy" + ("_blended" if walking else "")
         elif str(r_.get("reason", "")).startswith("under-constrained") and r_.get("inliers", 0) >= MATCH.min_inliers \
                 and r_.get("inlier_frac", 0) >= MATCH.min_frac and r_.get("resid_m", 1) <= MATCH.max_resid \
                 and max(abs(r_.get("dx", 0)), abs(r_.get("dy", 0))) < r_.get("window_m", 0) - 1e-6 \
@@ -204,7 +205,7 @@ try:
             m_ = max(0.10, 1.5 * float(r_.get("resid_m", 0.0)) + 0.05) + s_lag
             s_new = math.sqrt(m_ ** 2 + sg_["xy_m"] ** 2 / 2.0)
             if s_new < sg_["xy_m"]:
-                body.odom.correct(r_["dx"] if ax == "x" else 0.0, r_["dy"] if ax == "y" else 0.0, 0.0, s_new)
+                body.odom.correct(r_["dx"] if ax == "x" else 0.0, r_["dy"] if ax == "y" else 0.0, 0.0, s_new, blend=walking)
                 rec_["sigma_set"] = round(s_new, 3); rec_["applied"] = ax
                 r_ = dict(r_, ok=True)
         if r_.get("ok"):
@@ -245,6 +246,25 @@ try:
         rem = np.asarray(pp_.path)[min(pp_.seg + 1, len(pp_.path) - 1):]
         return CR.PurePursuit(np.vstack([np.array(body.pose_lab()[:2]), rem]), v_max=a.v_max, v_min=0.08)
 
+    def corner_cap(pp_, p_):
+        """Speed cap: slow before a waypoint where the route turns (> 20 deg) and when off the planned segment (> 5 cm),
+        so the robot stays inside the corridor the route was planned in."""
+        P_ = np.asarray(pp_.path); i_ = pp_.seg
+        a_, b_ = P_[i_], P_[min(i_ + 1, len(P_) - 1)]
+        ab = b_ - a_; L_ = float(np.linalg.norm(ab))
+        cap = a.v_max
+        if L_ > 1e-6:
+            xt = abs(float(np.cross(ab / L_, np.asarray(p_[:2]) - a_)))
+            if xt > 0.05:
+                cap = min(cap, 0.10)
+        if i_ + 2 < len(P_):
+            c_ = P_[i_ + 2]; bc = c_ - b_
+            if np.linalg.norm(bc) > 1e-6 and L_ > 1e-6:
+                ang = math.degrees(math.acos(np.clip(ab @ bc / (L_ * np.linalg.norm(bc)), -1, 1)))
+                if ang > 20 and float(np.linalg.norm(b_ - np.asarray(p_[:2]))) < 0.6:
+                    cap = min(cap, 0.10)
+        return cap
+
     def seat_check(route, sigma):
         need = 0.3 + sigma + 0.25
         d = min(min(math.dist(p, s) for s in seats) for p in route)
@@ -282,14 +302,15 @@ try:
             tgt = legs[leg_i]; goal = SA[tgt]["approach"][:2]
             if sg["xy_m"] > sig_lim:
                 ev("sigma_limit", sim_t=t, sigma=sg); RES["stopped"] = f"own sigma {sg['xy_m']} > {sig_lim} before leg {leg_i}"; break
+            infl = disk + sg["xy_m"] + a.track_margin            # full margin (Dhruv 02:35): 0.5 m disk + own sigma + tracking
             try:
-                route = np.asarray(CR.plan(np.array(p[:2]), np.array(goal), MAP), float)
+                route = np.asarray(CR.plan(np.array(p[:2]), np.array(goal), CR.load_map(infl)), float)
             except Exception as ex:
-                ev("no_path", sim_t=t, target=tgt, why=str(ex)); RES["stopped"] = f"no path to {tgt}: {ex}"; break
+                ev("no_path", sim_t=t, target=tgt, why=str(ex), inflation_m=round(infl, 3)); RES["stopped"] = f"no path to {tgt} at {infl:.2f} m inflation: {ex}"; break
             dseat, need = seat_check(route, sg["xy_m"])
             leg = {"i": leg_i, "target": tgt, "goal": list(goal), "t0": round(t, 2), "start_est": p, "start_sigma": sg,
                    "route": np.round(route, 3).tolist(), "length_m": round(float(np.sum(np.linalg.norm(np.diff(route, axis=0), axis=1))), 2),
-                   "min_seat_dist_m": round(dseat, 3), "seat_need_m": round(need, 3)}
+                   "min_seat_dist_m": round(dseat, 3), "seat_need_m": round(need, 3), "inflation_m": round(infl, 3)}
             if dseat < need:
                 ev("seat_clearance_refused", **leg); RES["stopped"] = f"route passes a seat at {dseat:.2f} m < {need:.2f} m"; break
             pp = CR.PurePursuit(route, v_max=a.v_max, v_min=0.08)
@@ -300,8 +321,9 @@ try:
                     and abs(body.odom.wz_lp) <= a.match_max_wz and not a.no_anchor):
                 lid["last_match_t"] = t
                 if try_anchor(t, "walking", walking=True):
-                    p = body.pose_lab(); sg = body.pose_sigma(); pp = resume(pp)
+                    p = body.pose_lab(); sg = body.pose_sigma()      # blended: no jump, the follower keeps its route
             vx, wz = pp.step(np.array(p[:2]), math.radians(p[3]))
+            vx = min(vx, corner_cap(pp, p))
             body.drive(vx, 0.0, wz, "hold")
             if pp.done:
                 body.drive(0.0, 0.0, 0.0, "hold"); phase, t_ph = "stop", t
