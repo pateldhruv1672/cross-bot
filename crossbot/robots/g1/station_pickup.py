@@ -172,8 +172,8 @@ try:
         FX = float(hc.GetFocalLengthAttr().Get()) / float(hc.GetHorizontalApertureAttr().Get()) * 640.0
     rec = JpegRec(str(run / "rec"))
     # ---- own tray perception: head camera RGB + depth -> SAM 3 tray/cup masks -> plane/rectangle fit (tray_skill deploy path)
-    TSk = _load("cb_tray_skill", "crossbot/robots/g1/tray_skill.py")
-    TPmod = _load("cb_tray_perception", "crossbot/robots/g1/tray_perception.py")
+    from crossbot.robots.g1 import tray_skill as TSk                 # package modules (relative imports); same as tray_sim
+    from crossbot.robots.g1 import tray_perception as TPmod
     from crossbot.perception.sam3_client import Sam3Client
     SEG = Sam3Client(a.sam3_port, timeout_s=30)
     SKILL = TSk.G1TraySkill(ctrl=None, spec=body.ns["TRAY"])
@@ -305,7 +305,7 @@ try:
         return bool(r_.get("ok"))
 
     # ---- carrying: planned legs (map prior, offline) + live footprint-edge clearance from the MID-360 and head depth
-    CCm = _load("cb_carry_clearance", "crossbot/robots/g1/carry_clearance.py")
+    from crossbot.robots.g1 import carry_clearance as CCm
     CPLAN = json.loads((REPO / "crossbot" / "robots" / "g1" / "station_carry_plan.json").read_text())
     FOOT = np.asarray(CPLAN["footprint_pelvis_m"], float); R_SW = CCm.swept_radius(FOOT)
     ST_BOX = (st_xy[0] - 0.915 - 0.06, st_xy[0] + 0.915 + 0.06, st_xy[1] - 0.455 - 0.06, st_xy[1] + 0.455 + 0.06)   # pick surface
