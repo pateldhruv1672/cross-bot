@@ -155,7 +155,8 @@ class LegInertialOdometry:
         self.height_kin = -float(min(hz.values()))
         # drift grows linearly with distance (sigma = drift_frac * distance), not as a sum of per-step squares (which vanishes
         # at 200 Hz: run rv_1126_f reported 0.05 m while the error was 0.34 m after 4 m)
-        self.var_xy = self.var0 + (self.drift_frac * self.dist) ** 2 + self.sigma_rate ** 2 * self.t_run
+        ext = getattr(self, "ext_var", None)             # set by an exteroceptive checker (depth odometry) when present
+        self.var_xy = (ext if ext is not None else self.var0 + (self.drift_frac * self.dist) ** 2) + self.sigma_rate ** 2 * self.t_run
         self.t_run += dt
         self.var_yaw += (self.yaw_rate_sigma ** 2) * dt
         self._t, self._feet, self.n = t, feet, self.n + 1

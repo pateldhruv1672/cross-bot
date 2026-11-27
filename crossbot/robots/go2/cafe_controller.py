@@ -259,6 +259,8 @@ class Planner:
         self.p, self.o, self.hfov = prior, obs, hfov_deg
 
     def blocked(self, people_xy=(), radius=0.30):
+        # people keep the robot centre >= clearance (0.5 m) + person radius (0.25 m) + own pose sigma away: radius is passed by
+        # the caller as that total minus the map inflation (people_radius())
         import cv2
         b = self.p.blocked.copy()
         ob = self.o.obstacles()
@@ -270,8 +272,8 @@ class Planner:
             r, c = self.p.rc(x, y); cv2.circle(bu, (c, r), k, 1, -1)
         return b
 
-    def astar(self, start_xy, goal_xy, people_xy=()):
-        B = self.blocked(people_xy); p = self.p
+    def astar(self, start_xy, goal_xy, people_xy=(), people_radius=0.30):
+        B = self.blocked(people_xy, people_radius); p = self.p
         ok = lambda r, c: p.inb(r, c) and not B[r, c]
 
         def near(r, c, R=20):
@@ -609,6 +611,31 @@ def map_job(process, K, frame) -> Dict[str, Any]:
     return {"map_points": backproject(dep, K, frame["T_wc"], stride=6), "origin": frame["T_wc"][:3, 3], "sim_t": frame["sim_t"]}
 
 
+def people_job(perc, process, K, frame) -> Dict[str, Any]:
+    """Worker thread, during walks: SAM 3 'person' masks on the robot's own head RGB + aligned depth -> person floor positions.
+    Navigation treats them as obstacles with the clearance radius (no identities, nothing written to memory)."""
+    pr = process(frame["raw"])
+    rgb = pr["rgb"]; dep = pr["aligned_mm"].astype(np.float32) / 1000.0
+    out = {"sim_t": frame["sim_t"], "people": [], "map_points": backproject(dep, K, frame["T_wc"], stride=6), "origin": frame["T_wc"][:3, 3]}
+    try:
+        dets = perc.segment(rgb, ["person"])
+    except Exception as e:
+        out["error"] = f"SAM 3: {e}"
+        return out
+    for d in dets:
+        if _label(d) != "person" or float(d.score) < 0.5:
+            continue
+        m = np.asarray(d.mask, bool) & (dep > 0.2) & (dep < 8.0)
+        if m.sum() < 80:
+            continue
+        zm = float(np.median(dep[m])); sel = m & (np.abs(dep - zm) < 0.35)
+        pw = backproject(dep, K, frame["T_wc"], mask=sel)
+        pw = pw[(pw[:, 2] > 0.05) & (pw[:, 2] < 2.2)]
+        if len(pw) >= 50:
+            out["people"].append({"xy": [round(float(v), 3) for v in np.median(pw[:, :2], 0)], "range_m": round(zm, 2), "score": round(float(d.score), 2)})
+    return out
+
+
 def fuse(scans, prior: MapPrior):
     """Persons across views (0.6 m), tables across views (0.8 m). Person table = nearest OBSERVED table within 1.3 m, else
     the nearest mapped seat's table (layout prior, labelled)."""
@@ -695,12 +722,20 @@ class _Nav:
             if np.linalg.norm(self.goal - p) < 0.15:
                 self.wps = []
             else:
-                r = c.planner.astar(p, self.goal, c.people_xy())
+                r = c.planner.astar(p, self.goal, c.people_xy(), c.people_radius())
                 if r is None:
                     return "fail", f"no path to {_r(self.goal, 2)} on prior + observed map"
                 self.wps = [np.array(w) for w in r[0]]
                 self.legs.append({"waypoints": [_r(w) for w in self.wps], "astar_len_m": round(r[1], 2)})
             self.best = (1e9, 9.0, t); self.stage = "nav"
+        if self.stage == "nav" and self.wps and t - getattr(self, "_chk_t", -1e9) >= 1.0:
+            self._chk_t = t
+            hit = c.path_blocked([p] + list(self.wps))
+            if hit is not None and t - getattr(self, "_replan_t", -1e9) >= 2.0:
+                self._replan_t = t; self.replans = getattr(self, "replans", 0) + 1
+                c.event("replan_blocked_path", xy=_r(p), at=_r(hit), replans=self.replans)
+                self.stage = "plan"
+                return "run", (0.0, 0.0, 0.0)
         if self.stage == "nav":
             if not self.wps:
                 self.stage = "turn" if self.yaw is not None else "done"
@@ -966,8 +1001,11 @@ class Go2CafeController:
         self.task, self.active, self.events = None, None, []
         self.map_fut, self.last_map_t, self.last_fetch_t, self.sim_t = None, -1e9, -1e9, 0.0
         self.last_people: List[list] = []
+        self.nav_people: List[dict] = []; self.people_fut = None; self.last_people_t = -1e9
+        self.guard_stop_m = 0.6              # depth guard: stop when the nearest 3 % of the central view is closer than this
         self.counts = {"commands": 0, "map_frames": 0}
-        self.vo_drift_frac = 0.08            # planar sigma per metre with depth correction: go2_a5 measured 8 % early in the run (max 0.49 m over 10.7 m)
+        self.sigma_verified_frac = 0.06      # sigma per metre of depth-confirmed motion
+        self.sigma_unverified_frac = 0.25    # sigma per metre the depth check could not confirm (turning, slip, too few points)
         self.ents: Dict[str, str] = {}
         self._force_map = False
         self.speed_factor = 1.0                  # set_speed(f): 0 = hold in place (local), else scales commanded velocities
@@ -1069,33 +1107,40 @@ class Go2CafeController:
             self.body.fetch_latest(); self.last_fetch_t = sim_t
             self._localize(sim_t)
         self._map_tick(sim_t)
+        self._people_tick(sim_t)
         return self.task.step(sim_t)
 
     def _localize(self, sim_t: float) -> None:
-        """Leg-odometry mode: every 0.5 s align the robot's own depth points with the previous frame (heading from the IMU) and
-        correct the translation the leg odometry counted wrongly (slip, blocked steps): crossbot.sensors.depth_odometry.
-        Every update is an event; counts in the controller report."""
+        """Leg-odometry mode, every 0.5 s: align the robot's own depth points with the previous frame (heading from the IMU) and
+        correct the translation the leg odometry counted wrongly (crossbot.sensors.depth_odometry). Slip check: a correction larger
+        than half the leg displacement (+5 cm) is a slip event. Uncertainty: distance whose motion the depth check confirmed grows
+        sigma at sigma_verified_frac per metre, distance it could not check (turning, too few points, rejected) at
+        sigma_unverified_frac; calibrated against truth after runs only."""
         b = self.body
-        if getattr(b, "odom", None) is None or getattr(b, "last_depth_m", None) is None or sim_t - getattr(self, "_loc_t", -1e9) < 0.5:
+        o = getattr(b, "odom", None)
+        if o is None or getattr(b, "last_depth_m", None) is None or sim_t - getattr(self, "_loc_t", -1e9) < 0.5:
             return
         self._loc_t = sim_t
         try:
             if getattr(self, "_vo", None) is None:
                 from crossbot.sensors.depth_odometry import DepthTranslationOdometry
-                self._vo = DepthTranslationOdometry()
-                b.odom.drift_frac = self.vo_drift_frac          # measured drift with depth correction (run go2_a5)
+                self._vo = DepthTranslationOdometry(); self._ver, self._unver, self._last_dist = 0.0, 0.0, o.dist
+            delta = max(0.0, o.dist - self._last_dist); self._last_dist = o.dist
             pts = backproject(b.last_depth_m, b.K, b.T_wc(), stride=4)
-            m = self._vo.update(pts, (b.odom.x, b.odom.y), b.odom.yaw)
-            if m is None:
-                return
-            if m["ok"]:
-                b.odom.x += m["dx"]; b.odom.y += m["dy"]
+            m = self._vo.update(pts, (o.x, o.y), o.yaw)
+            if m is not None and m["ok"]:
+                o.x += m["dx"]; o.y += m["dy"]
+                self._ver += delta
+                corr = math.hypot(m["dx"], m["dy"])
                 self.counts["depth_corrections"] = self.counts.get("depth_corrections", 0) + 1
+                if corr > 0.5 * delta + 0.05:
+                    self.counts["slip_events"] = self.counts.get("slip_events", 0) + 1
+                    self.event("slip", t_sim=round(sim_t, 2), leg_m=round(delta, 3), corrected_m=round(corr, 3))
             else:
-                k = "depth_skipped_turning" if m.get("skipped") else "depth_rejected"
+                self._unver += delta
+                k = "depth_skipped_turning" if (m or {}).get("skipped") else ("depth_rejected" if m else "depth_no_points")
                 self.counts[k] = self.counts.get(k, 0) + 1
-            if abs(m["dx"]) + abs(m["dy"]) > 0.02 or not m["ok"]:
-                self.event("depth_odometry", t_sim=round(sim_t, 2), **m)
+            o.ext_var = 0.05 ** 2 + (self.sigma_verified_frac * self._ver) ** 2 + (self.sigma_unverified_frac * self._unver) ** 2
         except Exception as e:
             self.event("depth_odometry_error", error=f"{type(e).__name__}: {e}"[:200])
 
@@ -1127,8 +1172,11 @@ class Go2CafeController:
             z = raw["truth"]                                        # clean renderer depth (fallback GO2-DEPTH, sim odometry mode)
         h, w = z.shape
         band = z[int(h * 0.35):int(h * 0.95), int(w * 0.35):int(w * 0.65)]
+        n_all = band.size
         band = band[np.isfinite(band) & (band > 0.05)]
-        return bool(band.size and np.percentile(band, 3) < 0.45)
+        if n_all and band.size < 0.15 * n_all:          # most of the view invalid: something inside the camera's minimum range
+            return True
+        return bool(band.size and np.percentile(band, 3) < self.guard_stop_m)
 
     def capture(self):
         raw = self.body.fetch_latest()
@@ -1156,8 +1204,51 @@ class Go2CafeController:
                 self.map_fut = self.submit(map_job, self.body.process, self.body.K, fr); self.last_map_t = t; self._force_map = False
 
     def people_xy(self):
-        """People this controller perceived in its latest survey (obstacles for planning). Not identities."""
-        return list(self.last_people)
+        """People this controller perceived (latest survey + recent walk sightings): obstacles for planning. Not identities."""
+        recent = [p_["xy"] for p_ in self.nav_people if self.sim_t - p_["t"] <= 30.0]
+        return list(self.last_people) + recent
+
+    def people_radius(self) -> float:
+        """Planner radius around a person: robot centre >= clearance disk 0.5 m + person 0.25 m from the person's centre, minus the
+        map inflation. Pose sigma is not added here (go2_a6: with sigma the seated guests and the standing visitor closed the
+        entrance corridor and every plan failed); the safety agent widens stopping points by sigma instead."""
+        return max(0.2, 0.5 + 0.25 - self.prior.inflate_m)
+
+    def path_blocked(self, pts):
+        """First point of the polyline (robot -> waypoints) inside a blocked cell (map, observed obstacles, people), or None."""
+        B = self.planner.blocked(self.people_xy(), self.people_radius())
+        for a_, b_ in zip(pts, pts[1:]):
+            n = max(2, int(np.linalg.norm(np.asarray(b_) - np.asarray(a_)) / 0.05))
+            for s_ in np.linspace(0.0, 1.0, n)[1:]:
+                q = np.asarray(a_) + s_ * (np.asarray(b_) - np.asarray(a_))
+                if np.linalg.norm(q - np.asarray(pts[0])) < 0.35 or np.linalg.norm(q - np.asarray(pts[-1])) < 0.35:
+                    continue                                           # own cell / goal cell may touch an inflated obstacle
+                rc = self.prior.rc(float(q[0]), float(q[1]))
+                if self.prior.inb(*rc) and B[rc]:
+                    return q
+        return None
+
+    def _people_tick(self, t):
+        """During walks: SAM 3 person check on the head camera about once a second (worker thread); also feeds the observed map."""
+        if self.people_fut is not None and self.people_fut.done():
+            try:
+                r = self.people_fut.result()
+                self.obs.integrate(r["origin"], r["map_points"]); self.counts["map_frames"] += 1
+                for p_ in r.get("people", []):
+                    self.nav_people = [q for q in self.nav_people if np.linalg.norm(np.asarray(q["xy"]) - np.asarray(p_["xy"])) > 0.5]
+                    self.nav_people.append({"xy": p_["xy"], "t": r["sim_t"]})
+                if r.get("people"):
+                    self.event("people_seen", sim_t_frame=r["sim_t"], people=r["people"])
+                if r.get("error"):
+                    self.event("people_error", error=r["error"][:200])
+            except Exception as e:
+                self.event("people_error", error=f"{type(e).__name__}: {e}"[:200])
+            self.people_fut = None
+        walking = isinstance(self.task, NavigateTask) or (isinstance(self.task, SurveyTask) and self.task.stage not in ("scan_wait", "describe_wait"))
+        if walking and self.people_fut is None and self.map_fut is None and t - self.last_people_t >= 1.0:
+            fr = self.capture()
+            if fr is not None:
+                self.people_fut = self.submit(people_job, self.perc, self.body.process, self.body.K, fr); self.last_people_t = t
 
     def inputs(self) -> Dict[str, Any]:
         return {"observed": ["go2 head D435i RGB-D (SAM 3 masks, %s pointing, aligned depth)" % self.perc.vlm, "observed occupancy map (head depth)"],
