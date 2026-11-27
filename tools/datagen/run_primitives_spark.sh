@@ -35,7 +35,8 @@ echo "EXIT $? $(date -Iseconds)" > "$OUT/exit.txt"
 EP=$(find "$OUT/batch_000" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -1)
 if [ -n "$EP" ] && [ -d "$OUT/live/station/res" ]; then
   if [ -d "$OUT/team" ]; then WHO="goal-only xArm team via the core live bridge"; else WHO="DIAGNOSTIC: calls sent by a test driver (no planner)"; fi
-  "$ISAAC_PY" tools/e2e/make_primitives_video.py "$EP" "$OUT/live/station/res" "$OUT/video" "$SCENE" "$WHO" > "$OUT/video.log" 2>&1
+  VIDEO_PY="${VIDEO_PY:-$HOME/Dhruv/envs/video/bin/python}"; [ -x "$VIDEO_PY" ] || VIDEO_PY="$ISAAC_PY"   # needs numpy, pillow, imageio-ffmpeg
+  "$VIDEO_PY" tools/e2e/make_primitives_video.py "$EP" "$OUT/live/station/res" "$OUT/video" "$SCENE" "$WHO" > "$OUT/video.log" 2>&1
   echo "VIDEO $? $(date -Iseconds) $OUT/video" >> "$OUT/exit.txt"
 else
   echo "VIDEO skipped: no recorded episode or results" >> "$OUT/exit.txt"
