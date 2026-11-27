@@ -572,7 +572,11 @@ try:
                 POSE_BUF.clear()
             m_now, m_prev = stance_mean(t), stance_mean(t - 1.0)
             steady = m_now is not None and m_prev is not None and math.dist(m_now, m_prev) < 0.02
-            if job.get("stance_ref") is None and job.get("s1_anchor") and POSE_BUF and t - POSE_BUF[0][0] >= 5.0:
+            if job.get("s1_anchor") and job.get("still_since") is None and getattr(body.odom, "still_s", 0.0) >= 1.0:
+                job["still_since"] = t; POSE_BUF.clear(); ev("feet_still", sim_t=t, est=p)
+            if job.get("s1_anchor") and job.get("still_since") is None and t - t_ph >= 22.0:
+                RES["stopped"] = "the G1 did not stop stepping at the stance within 20 s (feet never still for 1 s)"; break
+            if job.get("stance_ref") is None and job.get("still_since") is not None and POSE_BUF and t - POSE_BUF[0][0] >= 5.0:
                 # standing-drift gate (coordinator 08:1x): estimate slope over 5 s of standing must stay under 1 cm/s
                 win = [(tt, x, y) for (tt, x, y) in POSE_BUF if tt >= t - 5.0]
                 T_ = np.array([w_[0] for w_ in win]); X_ = np.array([w_[1] for w_ in win]); Y_ = np.array([w_[2] for w_ in win])
