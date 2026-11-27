@@ -224,6 +224,14 @@ class CafeStation:
         self.CL = CL
         import scene, coffee_station as cs
         from crossbot.datagen import multitable as MT, randomize, config
+        # the café station may be a setup variant (layout xarm_station.setup, e.g. the lowered 0.784 m top); the controller,
+        # the planner and the stage must use the same one (CROSSBOT_SETUP), otherwise every target is off by the height change
+        want_top = float(json.loads((Path(__file__).resolve().parents[3] / st["setup"]).read_text(encoding="utf-8"))["table"]["top_height"])
+        have_top = float(scene.SETUP["table"]["top_height"]); have_geo = float(randomize.load_setup()["table"]["top_height"])
+        if abs(have_top - want_top) > 1e-6 or abs(have_geo - want_top) > 1e-6:
+            from crossbot.agents.team.core.cafe_host_core import BindingError
+            raise BindingError(f"xarm station: station top {have_top} m (scene) / {have_geo} m (datagen) differs from the layout's "
+                               f"{st['setup']} ({want_top} m): set CROSSBOT_SETUP to that file for the host and the planner")
         from d435i_rig import D435iRig
         mach = items["coffee_machine"]
         geo = MT.table_geometry(float(mach["pos"][0]), float(mach["pos"][1]), float(mach.get("facing", 0.0)))

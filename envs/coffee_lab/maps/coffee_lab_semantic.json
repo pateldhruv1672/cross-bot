@@ -653,7 +653,7 @@
    11.25
   ],
   "yaw_deg": 0.0,
-  "table_top_height": 0.9,
+  "table_top_height": 0.784,
   "table_size": [
    1.83,
    0.91
@@ -677,33 +677,33 @@
     [
      5.25,
      11.67,
-     0.95
+     0.834
     ],
     [
      5.25,
      11.67,
-     1.31
+     1.194
     ],
     [
      5.25,
      11.67,
-     1.67
+     1.554
     ],
     [
      5.32,
      11.449,
-     1.946
+     1.83
     ]
    ],
    "camera": [
     5.326,
     11.43,
-    1.879
+    1.763
    ],
    "look_at": [
     5.415,
     11.15,
-    0.9
+    0.784
    ],
    "estimates": "segment lengths and joint angles"
   }
@@ -714,7 +714,7 @@
   "pos": [
    4.73,
    11.214,
-   0.9
+   0.784
   ],
   "facing_deg": 0.0,
   "placement": "option A: west edge of the xArm table, south half, front facing +x towards the arms (user 23:55); moved 0.25 m north of the extreme corner so arm A (left) reaches buttons and spout (user 00:50)",
@@ -727,22 +727,22 @@
   "spout": [
    4.817,
    11.193,
-   1.077
+   0.961
   ],
   "cup_place": [
    4.817,
    11.193,
-   0.943
+   0.827
   ],
   "max_cup_height_m": 0.109,
-  "top_height": 1.267,
+  "top_height": 1.151,
   "buttons": [
    {
     "label": "power",
     "pos": [
      4.87,
      11.129,
-     1.224
+     1.108
     ],
     "link": "/World/Props/coffee_machine/asset/btn_power",
     "joint": "/World/Props/coffee_machine/asset/btn_power_joint"
@@ -752,7 +752,7 @@
     "pos": [
      4.87,
      11.154,
-     1.224
+     1.108
     ],
     "link": "/World/Props/coffee_machine/asset/btn_one_cup",
     "joint": "/World/Props/coffee_machine/asset/btn_one_cup_joint"
@@ -762,7 +762,7 @@
     "pos": [
      4.87,
      11.18,
-     1.224
+     1.108
     ],
     "link": "/World/Props/coffee_machine/asset/btn_two_cups",
     "joint": "/World/Props/coffee_machine/asset/btn_two_cups_joint"
@@ -772,7 +772,7 @@
     "pos": [
      4.87,
      11.205,
-     1.224
+     1.108
     ],
     "link": "/World/Props/coffee_machine/asset/btn_hot_water_steam",
     "joint": "/World/Props/coffee_machine/asset/btn_hot_water_steam_joint"
@@ -782,7 +782,7 @@
     "pos": [
      4.87,
      11.231,
-     1.224
+     1.108
     ],
     "link": "/World/Props/coffee_machine/asset/btn_rinse",
     "joint": "/World/Props/coffee_machine/asset/btn_rinse_joint"
@@ -792,7 +792,7 @@
     "pos": [
      4.87,
      11.257,
-     1.224
+     1.108
     ],
     "link": "/World/Props/coffee_machine/asset/btn_ground_coffee",
     "joint": "/World/Props/coffee_machine/asset/btn_ground_coffee_joint"
@@ -806,7 +806,7 @@
   "button_face_point": [
    4.864,
    11.214,
-   1.224
+   1.108
   ],
   "button_mechanics": {
    "type": "prismatic along the front-face normal (buttons on the vertical control strip); joint 0 = rest, negative = pushed in; press = horizontal push along -button_normal",
@@ -828,7 +828,7 @@
    "pos": [
     5.15,
     11.3,
-    0.9
+    0.784
    ]
   },
   {
@@ -836,7 +836,7 @@
    "pos": [
     5.13,
     11.01,
-    0.9
+    0.784
    ]
   },
   {
@@ -844,7 +844,7 @@
    "pos": [
     5.29,
     10.95,
-    0.9
+    0.784
    ]
   }
  ],
@@ -852,7 +852,7 @@
   "tray_pos": [
    5.8,
    11.1,
-   0.9
+   0.784
   ],
   "robot_pose": [
    5.8,

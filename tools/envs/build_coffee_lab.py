@@ -346,7 +346,16 @@ def build_flat_tray(stage, path, a, usd_dir, mass):
 def build_station_layer(lay, usd_dir):
     """Write xarm_station.usda from the repo's scene.py (Isaac pxr with PhysxSchema required)."""
     sys.path.insert(0, str(cl.ROOT))
+    # the station cell is built from the layout's station setup (café: envs/coffee_lab/setup_station_lowered.json); scene.py
+    # reads CROSSBOT_SETUP, so set it before the import and refuse a different one set by the caller
+    want = str((cl.ROOT / lay["xarm_station"]["setup"]).resolve())
+    have = os.environ.get("CROSSBOT_SETUP")
+    if have and str(Path(have).resolve()) != want:
+        raise SystemExit(f"CROSSBOT_SETUP={have} differs from the layout's station setup {want}")
+    os.environ["CROSSBOT_SETUP"] = want
     import scene   # noqa: E402  (repo root work cell)
+    if abs(float(scene.SETUP["table"]["top_height"]) - float(cl.station_setup(lay)["table"]["top_height"])) > 1e-9:
+        raise SystemExit("scene.py was imported with another setup than the layout's station setup")
     out = usd_dir / "xarm_station.usda"
     st = Usd.Stage.CreateNew(str(out)) if not out.exists() else Usd.Stage.Open(str(out))
     if out.exists():

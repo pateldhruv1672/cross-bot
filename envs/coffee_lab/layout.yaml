@@ -134,7 +134,9 @@ props:
 # Local frame = scene.py frame (origin on the floor under the table centre, +y towards the arms). Arms sit on the
 # north (+y) side, the operator/serving side faces south into the room.
 xarm_station:                  # moved to the north-east corner (user 2026-11-11 22:32: "shift the xarm-7 to other corner")
-  setup: setup.json            # the TARION bird-eye stand and the bird-eye D435i pose live in setup.json (bird_eye_stand)
+  setup: envs/coffee_lab/setup_station_lowered.json   # café station: top 0.784 m + open toe space on the south (G1) side, arms
+                               # at the same height above the top (Dhruv 2026-11-27 04:13); root setup.json (0.900) is the datagen station.
+                               # Isaac, the cuRobo planner and the café host must read the same file: CROSSBOT_SETUP=<this path>.
   pos: [5.45, 11.25]
   yaw: 0
   items:                       # station-local [x, y]; z = table top from setup.json (+x = operator's right, +y = back edge)
