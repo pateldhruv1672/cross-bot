@@ -1099,7 +1099,10 @@ def _clear_arm(ep, side, o):
     """chain1 (opt-in FIX["clear_arm_a"]): after its last stage, move the arm back to the home TCP pose so it is out of
     the other arm's way (collision-checked free-space plan; the cup at its CURRENT pose is an obstacle). Not fatal."""
     other = "right" if side == "left" else "left"; osph = pl.spheres(side=other, q=ep.q(other).tolist())
-    obs = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + [W.object_box(_obj_now(ep, o))]
+    # every other object on the table is an obstacle too (station_lowered p3: the clear motion home swept the left arm
+    # through a distractor cube, 25 deg tracking error); same object set as the side place (run_side_place)
+    obs = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + [W.object_box(_obj_now(ep, o))] + \
+        [W.object_box(x) for x in ep.sc["objects"] if x.get("role") == "distractor" and x is not o]
     hf = pl.fk(side=side, q=HOME.tolist()); best = None; n_ok = 0
     for _ in range(5):
         r_ = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": list(hf["pos"]), "quat": list(hf["quat"])}, obstacles=obs, other_spheres=osph)
@@ -1929,6 +1932,63 @@ def look_machine(ep, side, prior, save_dir=None, objects=None):
     m = fp["machine"]; return (m["xyz"][0], m["xyz"][1], m["yaw_deg"]), dict(diag, machine=m)
 
 
+
+LOOK_TABLE_H_M = float(os.environ.get("CROSSBOT_LOOK_TABLE_H_M", "0.40"))   # wrist colour camera height above the table for a fixture look
+
+
+def birdeye_blind_spots(fr_be, step=0.05, margin_px=40):
+    """Table points (station frame) the bird-eye colour camera does not see with margin: outside the image (minus
+    margin_px) or behind it. The table rectangle comes from the station geometry; the arm side (y > 0.25) is excluded."""
+    K = np.asarray(fr_be["K"], float); T = np.asarray(fr_be["T_world_cam"], float); h, w = fr_be["rgb"].shape[:2]
+    Ti = np.linalg.inv(T); tw, td = geo["table_size"]; off = np.asarray(ENV_OFFSET, float)
+    out = []
+    for x in np.arange(-tw / 2 + 0.06, tw / 2 - 0.06 + 1e-9, step):
+        for y in np.arange(-td / 2 + 0.06, min(td / 2 - 0.06, 0.25) + 1e-9, step):
+            pc = Ti @ np.r_[np.array([x, y, top_of_table()]) + off, 1.0]
+            if pc[2] <= 0.05:
+                out.append((float(x), float(y))); continue
+            u = K[0, 0] * pc[0] / pc[2] + K[0, 2]; v = K[1, 1] * pc[1] / pc[2] + K[1, 2]
+            if not (margin_px <= u <= w - margin_px and margin_px <= v <= h - margin_px):
+                out.append((float(x), float(y)))
+    return out
+
+
+def top_of_table():
+    return float(geo["top"])
+
+
+def look_table(ep, side, aim_xy, objects, ids=(2, 3)):
+    """Move `side`'s wrist colour camera LOOK_TABLE_H_M above a table point (camera axis down, several tool yaws) and solve
+    the fixture tags `ids` there (handover coaster 2, tray 3). Returns (fixture poses dict, diagnostics)."""
+    from crossbot.perception import fiducials as FID
+    rg = rigs[f"{side}_wrist"]; tcp, q, gbp = ep.ctl[side].tcp_pose(); Rg = _qmat(q)
+    Tc0 = T_of(f"{rg.path}/color", True); cam_off = Rg.T @ (Tc0[:3, 3] - np.asarray(gbp, float)); cam_R = Rg.T @ Tc0[:3, :3]
+    other = "right" if side == "left" else "left"; osph = pl.spheres(side=other, q=ep.q(other).tolist())
+    obs = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + [W.object_box(o) for o in objects]
+    base = np.asarray(geo["arm_bases"][side], float); rad = math.atan2(aim_xy[1] - base[1], aim_xy[0] - base[0])
+    tried = []; used = None; r = None
+    for dy in (0, 30, -30, 60, -60, 90, -90, 180):
+        yaw = rad + math.radians(dy); qd = W.down_quat(yaw); R = _qmat(qd); cam = R @ cam_off
+        gb = np.array([aim_xy[0] - cam[0], aim_xy[1] - cam[1], top_of_table() + LOOK_TABLE_H_M - cam[2]])
+        g = {"pos": (gb + R @ np.asarray(scene.TCP_IN_GRIPPER_BASE, float)).tolist(), "quat": [float(v) for v in qd], "tool_yaw_deg": round(math.degrees(yaw), 1)}
+        r = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": g["pos"], "quat": g["quat"]}, obstacles=obs, other_spheres=osph)
+        tried.append({"tool_yaw_deg": g["tool_yaw_deg"], "ok": bool(r.get("success"))})
+        if r.get("success"):
+            used = g; break
+    diag = {"arm": side, "aim_xy": [round(float(v), 3) for v in aim_xy], "tried": tried}
+    if used is None:
+        return {}, dict(diag, failure="no plannable look pose")
+    ep.phase = "look_table"; ep.follow(side, r["traj"], C.GRIPPER_OPEN); ep.step(int(0.3 * PHYS_HZ))
+    fr = rig_frame(f"{side}_wrist", ep=ep)
+    _, q2, gb2 = ep.ctl[side].tcp_pose(); R2 = _qmat(q2)
+    T_fk = np.eye(4); T_fk[:3, :3] = R2 @ cam_R; T_fk[:3, 3] = np.asarray(gb2, float) + R2 @ cam_off
+    if os.environ.get("CROSSBOT_WRIST_POSE", "link") == "link":       # camera pose from the gripper link (physics) + mount, as look_machine
+        fr["T_world_cam"] = T_fk
+    dets = [d for d in FID.plane_detect(fr["rgb"], fr["K"], fr["T_world_cam"], geo, ep.sc) if d["id"] in ids]
+    fp = FID.fixture_poses(dets, geo, ep.sc)
+    diag.update(look_pose=used, tags=[{"id": d["id"], "side_px": round(d["side_px"], 1), "reproj_px": round(d["reproj_px"], 3)} for d in dets])
+    return {k: dict(v, sensor=f"{side}_wrist") for k, v in fp.items()}, diag
+
 def _mat_wxyz(R):
     R = np.asarray(R, float); tr = np.trace(R)
     if tr > 0:
@@ -2078,14 +2138,24 @@ def perceive_cup(ep, frames, model, near=None, near_tol=0.06):
             cosmos[n] = {"point_px": None if pt is None else [round(pt[0], 1), round(pt[1], 1)], "raw": raw if pt is None else None}
         # scene 700: SAM 3 returns no mask for "paper coffee cup" on the plain white cup, but finds it as "cup"; the
         # catalogue-radius and no-handle checks below still reject mugs
+        # Radius gate: +-6 mm of the cup model, or +-10 mm when the caller says where the cup must be (`near`): the
+        # bird-eye cylinder fit of a cup seen almost from above reads its radius 4-8 mm small (station_lowered p2/p5
+        # replay: 29-32 mm for the 37.6 mm D00864 rim), which rejected a cup standing 2-8 mm from its release spot.
+        # The no-handle check rejects mugs; with `near` a view whose handle flag flickers is kept only if Cosmos points at it.
+        r_tol = 0.010 if near is not None else 0.006
         for c in SO.cup_candidates(_seg(), f, concepts=("paper coffee cup", "cup")):
-            if "xy" not in c or (r_model is not None and abs(c["radius"] - r_model) > 0.006) or "handle_not_visible" not in c["quality"]:
+            if "xy" not in c or (r_model is not None and abs(c["radius"] - r_model) > r_tol):
+                continue
+            no_handle = "handle_not_visible" in c["quality"]
+            if not no_handle and near is None:
                 continue
             if near is not None and np.hypot(c["xy"][0] - near[0], c["xy"][1] - near[1]) > near_tol:
                 continue
             if pt is not None:
                 x0, y0, x1, y1 = c["box"]
                 c["cosmos_point"] = bool(x0 - 20 <= pt[0] <= x1 + 20 and y0 - 20 <= pt[1] <= y1 + 20)
+            if not no_handle and not c.get("cosmos_point"):
+                continue
             view.append(c)
         # Cosmos disambiguates only when it agrees with a SAM 3 mask; a point on nothing (it sometimes points at an
         # image edge when no cup is visible) leaves SAM 3 filtering alone for that view
@@ -2788,6 +2858,25 @@ def run_station_primitives(ep):
                 return True, None, {"facts": fx_, "measured": {"fill": fm, "station_calibration": calibration()}, "evaluation_only": {"sim_fill_fraction": ep.fill_fraction}}
         fr = rig_frames(list(rigs), ep=ep); ev_ = {}
         fx = perceive_fixtures(ep, {"bird_eye": fr["bird_eye"]})
+        if tgt in ("station", "serving_tray") and "tray" not in fx:
+            # the tray tag is outside the bird-eye view (station_lowered p5: tray at the east end of the south edge, tag cut by
+            # the image border): look with a free arm's wrist camera over the table parts the bird-eye cannot see
+            blind = birdeye_blind_spots(fr["bird_eye"]); looks = []
+            mc_ = MEM.recall("customer_cup"); objs_ = [] if mc_ is None else [_cup_dict(ep.sc["objects"][0], {"xy": mc_["xyz"][:2], "z_base": mc_["xyz"][2]})]
+            for side_ in sorted(("right", "left"), key=lambda s_: -sum(1 for p_ in blind if (p_[0] > 0) == (s_ == "right"))):
+                pts_ = [p_ for p_ in blind if (p_[0] > 0) == (side_ == "right")]
+                if not pts_ or (_CUPEST is not None and _CUPEST.held == side_):
+                    continue
+                aim = np.mean(np.array(pts_), axis=0)
+                clear_other(side_)
+                fx2, ld = look_table(ep, side_, aim, objs_)
+                home = return_home(ep, side_, objs_); away[side_] = not home
+                looks.append(dict(ld, found=sorted(fx2), returned_home=home, blind_points=len(pts_)))
+                for k_, v_ in fx2.items():
+                    fx.setdefault(k_, v_)
+                if "tray" in fx:
+                    break
+            meas["tray_look"] = {"reason": "tray tag not seen by the bird-eye camera", "looks": looks}
         for key, eid, lab in (("handover", "handover_coaster", "handover coaster"), ("tray", "serving_tray", "serving tray")):
             if key in fx and tgt in ("station", eid):
                 rm = remember(eid, lab, fx[key]["xyz"], fx[key].get("yaw_deg"), sensor=str(fx[key].get("sensor")), ev=["aruco %s tag" % key])
@@ -2801,7 +2890,10 @@ def run_station_primitives(ep):
                                       "source": "bird-eye depth: tray floor %.1f mm above the table plane (declared floor %.1f mm), centre inside the table footprint" % (sup["floor_above_table_mm"], sup["expected_mm"])})
         if tgt in ("station", "customer_cup") and not (_CUPEST is not None and _CUPEST.held):
             near = mem["customer_cup"]["xyz"][:2] if mem["customer_cup"] else None
-            cup, cd = see_cup(fr, near=near, near_tol=0.08 if near else 0.5, support_z=None if mem["customer_cup"] else top)
+            # cup size from depth needs the support height under the cup: the table when nothing is remembered, or when the
+            # remembered cup stands on the table (not in the machine slot); a cup remembered elsewhere gives no size here
+            on_table = (not mem["customer_cup"]) or (abs(float(mem["customer_cup"]["xyz"][2]) - top) < 0.01 and not in_slot_now(mem["customer_cup"]["xyz"], mem))
+            cup, cd = see_cup(fr, near=near, near_tol=0.08 if near else 0.5, support_z=top if on_table else None)
             if cup is not None:
                 sens = "+".join(cup.get("views", [])) or "cameras"
                 rm = remember("customer_cup", "paper coffee cup", [cup["xy"][0], cup["xy"][1], cup["z_base"]], sensor=sens, etype="cup", ev=["cosmos+sam3+depth"])
@@ -3010,6 +3102,14 @@ def run_station_primitives(ep):
                 _fallback("F9", "place", "cup hidden under the brew head and no proprioceptive release estimate: position taken from the placement target")
         if cup is None:
             cup, cd = see_cup(fr)
+        if cup is None:          # one more look with fresh frames (0.3 s later): perception of a just-released cup can miss once
+            meas["reperceive_first_miss"] = {k: v for k, v in (cd or {}).items() if k != "cosmos"}
+            ep.step(int(0.3 * PHYS_HZ)); fr = rig_frames(list(rigs), ep=ep)
+            cup, cd = see_cup(fr, near=release, near_tol=0.05)
+            meas["reperceive_retry"] = cup is not None
+        if cup is None:
+            meas["reperceive_diag"] = {"n_candidates": (cd or {}).get("n_candidates"),
+                                       "cosmos": {k: v.get("point_px") for k, v in ((cd or {}).get("cosmos") or {}).items()}}
         rm = None
         if cup is not None:
             rm = remember(eid, "paper coffee cup", [cup["xy"][0], cup["xy"][1], cup["z_base"]], sensor="+".join(cup.get("views", [])) or "joint_encoders",

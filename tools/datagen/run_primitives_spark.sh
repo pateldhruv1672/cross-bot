@@ -25,7 +25,9 @@ export CROSSBOT_XARM_TRAY=$TRAY      # g1_flat = G1 FLAT_TRAY (Dhruv 2026-11-26)
 export CROSSBOT_ASSET_CACHE="$CACHE"
 export PYTHONUNBUFFERED=1 CROSSBOT_TRAY_SUPPORT=flat_v2 CROSSBOT_FIDUCIALS=1 CROSSBOT_PERCEIVED=1
 export CROSSBOT_PRIMITIVES=1 CROSSBOT_LIVE_DIR="$OUT/live/station"
-export CROSSBOT_MEMORY_NS="${CROSSBOT_MEMORY_NS:-xarm_prims_$NAME}"
+# memory namespace unique per run: a reused run name must not inherit the previous run's memory (station_lowered: a stale
+# customer_cup entry from an aborted run skipped the first-sight cup size measurement, fallback F11)
+export CROSSBOT_MEMORY_NS="${CROSSBOT_MEMORY_NS:-xarm_prims_${NAME}_$(date +%m%d%H%M%S)}"
 export CROSSBOT_COSMOS_URL="${CROSSBOT_COSMOS_URL:-http://127.0.0.1:8001}"
 export DISPLAY="${DISPLAY:-:1}"
 "$ISAAC_PY" tools/datagen/multitable.py --stage batch --tables 1 --table-plan "$OUT/plan.json" --layouts docs/assets/tray_support/flat_v1/mt_check/layouts.json \

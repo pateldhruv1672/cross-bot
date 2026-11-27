@@ -16,7 +16,7 @@ $plan = '{"batch": 0, "tables": [{"layout": "L0", "task": "cup_place", "variant"
 $env:CROSSBOT_XARM_TRAY=$Tray   # g1_flat = G1 FLAT_TRAY (Dhruv 2026-11-26); fixture_v1 = labelled baseline
 $env:PYTHONUNBUFFERED="1"; $env:CROSSBOT_TRAY_SUPPORT="flat_v2"; $env:CROSSBOT_FIDUCIALS="1"; $env:CROSSBOT_PERCEIVED="1"
 $env:CROSSBOT_PRIMITIVES="1"; $env:CROSSBOT_LIVE_DIR="$Out\live\station"
-if (-not $env:CROSSBOT_MEMORY_NS) { $env:CROSSBOT_MEMORY_NS = "xarm_prims_$Name" }
+if (-not $env:CROSSBOT_MEMORY_NS) { $env:CROSSBOT_MEMORY_NS = "xarm_prims_{0}_{1}" -f $Name,(Get-Date -Format MMddHHmmss) }   # unique per run (stale memory caused F11)
 if (-not $env:CROSSBOT_COSMOS_URL) { $env:CROSSBOT_COSMOS_URL = "http://100.104.2.79:8001" }
 & C:\isaac-sim\python.bat tools/datagen/multitable.py --stage batch --tables 1 --table-plan "$Out\plan.json" --layouts docs/assets/tray_support/flat_v1/mt_check/layouts.json --port $Port --planner-host 100.104.2.79 --physics cpu --then-tray --open-cup --max-ticks $MaxTicks --out $Out *> "$Out\isaac.log"
 "EXIT $LASTEXITCODE $(Get-Date -Format o)" | Out-File "$Out\exit.txt"
