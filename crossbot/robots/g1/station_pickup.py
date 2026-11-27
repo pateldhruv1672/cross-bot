@@ -540,15 +540,17 @@ try:
                 break
             if dist < 0.04:
                 body.drive(0.0, 0.0, 0.0, "hold"); phase, t_ph = "stance_settle", t
-                job["stance_ref"] = p[:2]
+                job["stance_ref"] = None            # taken once the robot has stood still for 2 s (g1pick2_r3 stopped while it stepped to rest)
                 ev("at_s1", sim_t=t, est=p, sigma=sg, dist=round(dist, 3))
-        elif phase in ("stance_settle", "pre_pick") and math.dist(p[:2], job["stance_ref"]) > 0.05:
+        elif phase in ("stance_settle", "pre_pick") and job.get("stance_ref") is not None and math.dist(p[:2], job["stance_ref"]) > 0.05:
             body.drive(0.0, 0.0, 0.0, "hold")
             ev("stance_drift", sim_t=t, phase=phase, estimated_drift_m=math.dist(p[:2], job["stance_ref"]))
             RES["stopped"] = "pelvis drift exceeded 5 cm before grasp"
             break
         elif phase == "stance_settle":
             body.drive(0.0, 0.0, 0.0, "hold")
+            if t - t_ph >= 2.0 and job.get("stance_ref") is None:
+                job["stance_ref"] = p[:2]; ev("stance_ref", sim_t=t, est=p, sigma=sg)
             if t - t_ph >= 2.0 and t - job.get("t_perc_try", -1e9) >= 1.0:
                 job["t_perc_try"] = t; job["perc_tries"] = job.get("perc_tries", 0) + 1
                 tp0, W0 = perceive("stance_arms_low", t)
