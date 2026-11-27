@@ -11,11 +11,15 @@ L1), A* on the map inflated by the 0.5 m clearance disk (crossbot.robots.g1.carr
 the route (checked before each leg with the sigma at that time; refused otherwise). Own sigma above the pack sigma limit
 stops the walk.
 
-Re-anchoring (own exteroception, no scene change): standing still, the G1 head depth camera (d435_link, 640x360) is back-projected
-through the ESTIMATED head pose (odometry pelvis x leg/waist FK) and matched to static structure of the layout map
-(crossbot.sensors.static_map_match, the Go2's matcher: walls/counters/fixed tables, seats removed); accepted matches correct the
-pose and restart sigma. Done on arrival at every safe area and whenever sigma exceeds --anchor-sigma during a leg (stop first);
-an under-constrained view gets up to two 90-degree look-around turns.
+Re-anchoring (own exteroception, no scene change): scan-to-map against static structure of the layout map
+(crossbot.sensors.static_map_match, the Go2's matcher: walls/counters/fixed tables, seats removed). Source (--anchor-source):
+  lidar (default): the MID-360 on torso_link/mid360_link (crossbot.sensors.isaac_rig.attach_lidar, suite g1 'mid360', range offset
+    past the head mesh, docs/SENSORS.md), scan points through the ESTIMATED lidar pose (odometry pelvis x waist FK); matched
+    continuously while walking every --match-every s (skipped while turning faster than --match-max-wz, scan/pose lag), at every
+    stop and whenever sigma exceeds --anchor-sigma; accepted matches correct the pose, sigma restarts at max(match sigma, 0.10) +
+    0.05 m while walking (scan duration and lag);
+  depth: the head D435 (g1_sb2: it looks down at the floor and never anchored).
+Accepted matches correct the pose and restart sigma; an under-constrained view at a stop gets up to two 90-degree turns.
 
     python.sh crossbot/robots/g1/sensor_check.py --usd <coffee_lab.usda> --run-dir <dir> [--legs sa1,sa3,sa1] [--headless]
 """
@@ -32,6 +36,9 @@ ap.add_argument("--max-sim", type=float, default=600.0); ap.add_argument("--cam-
 ap.add_argument("--headless", action="store_true"); ap.add_argument("--drift-frac", type=float, default=None)
 ap.add_argument("--anchor-sigma", type=float, default=0.30, help="stop and re-anchor on static structure when own sigma exceeds this")
 ap.add_argument("--no-anchor", action="store_true")
+ap.add_argument("--anchor-source", default="lidar", choices=["lidar", "depth"], help="MID-360 (360 deg, torso) or head D435 depth")
+ap.add_argument("--match-every", type=float, default=0.5, help="continuous matching period while walking [s] (lidar only; 0 = off)")
+ap.add_argument("--match-max-wz", type=float, default=0.25, help="skip walking matches while the low-passed yaw rate exceeds this [rad/s]")
 a = ap.parse_args()
 run = Path(a.run_dir); run.mkdir(parents=True, exist_ok=True)
 RES = {"what": "G1 sensor-only walking check (Step B), café, one robot, no teams", "argv": sys.argv, "events": [], "legs": [],
@@ -128,7 +135,19 @@ try:
         FX = float(hc.GetFocalLengthAttr().Get()) / float(hc.GetHorizontalApertureAttr().Get()) * 640.0
     rec = JpegRec(str(run / "rec"))
     from crossbot.sensors.static_map_match import StaticMapMatcher
-    MATCH = StaticMapMatcher(REPO / "envs" / "coffee_lab" / "maps" / "coffee_lab.yaml")
+    # lidar: map surfaces are 5 cm cells, so long-range wall returns sit 3-5 cm from edge-cell centres (g1_sb3: median 0.050 m
+    # on matches that halved the true error); clutter below 0.3 m (chair and table legs) is dropped
+    MATCH = StaticMapMatcher(REPO / "envs" / "coffee_lab" / "maps" / "coffee_lab.yaml",
+                             z_band=(0.3, 2.4) if a.anchor_source == "lidar" else (0.15, 1.3),
+                             max_resid_m=0.055 if a.anchor_source == "lidar" else 0.035)
+    (run / "anchors").mkdir(exist_ok=True)
+    LIDAR = None
+    if a.anchor_source == "lidar":
+        from crossbot.sensors.isaac_rig import attach_lidar
+        from crossbot.sensors.specs import load_suite
+        LIDAR = attach_lidar(stage, body.refs["robot"], load_suite("g1").sensors["mid360"])
+        RES["lidar"] = {"path": LIDAR.path, "mount_check": LIDAR.mount_check, "frame": LIDAR.frame_id}
+    lid = {"scan": None, "n": 0, "last_match_t": -1e9}
     R_LC = np.array([[0, 0, -1], [-1, 0, 0], [0, 1, 0]], float)        # head camera axes in d435_link (cafe_body._add_head_camera)
     RES["anchors"] = []
 
@@ -149,18 +168,58 @@ try:
         T_wl = T_wp @ T_pl
         return (T_wl[:3, :3] @ (R_LC @ pc.T)).T + T_wl[:3, 3]
 
-    def try_anchor(t, why):
-        pts = head_points()
+    def lidar_points():
+        """World points from the latest MID-360 scan through the ESTIMATED lidar pose (odometry pelvis x waist FK)."""
+        sc_ = lid["scan"]
+        if sc_ is None:
+            return None
+        p_ = np.asarray(sc_.xyz, float)
+        p_ = p_[np.isfinite(p_).all(1) & (np.linalg.norm(p_, axis=1) > 0.6)]        # own arms/hands inside 0.6 m
+        e_ = body.e; qn = body.ns["npy"](e_["art"].get_dof_positions())[0]
+        T_wp = np.eye(4); rx = body.odom.root_xyzw(); T_wp[:3, :3] = body.ns["quat_xyzw_to_matrix"](rx[3:7]); T_wp[:3, 3] = rx[:3]
+        T_pl = body.ns["model"].transform("pelvis", "mid360_link", {n: float(qn[e_["dof"][n]]) for n in ("waist_yaw_joint", "waist_roll_joint", "waist_pitch_joint")})
+        T_wl = T_wp @ T_pl
+        return (T_wl[:3, :3] @ p_.T).T + T_wl[:3, 3]
+
+    def try_anchor(t, why, walking=False):
+        pts = lidar_points() if LIDAR is not None else head_points()
         sg_ = body.pose_sigma(); p_ = body.pose_lab()
         if pts is None:
             r_ = {"ok": False, "reason": "no depth frame"}
         else:
             r_ = MATCH.match(pts, p_[:2], sg_["xy_m"])
         rec_ = {"t": round(t, 2), "why": why, "est_before": p_, "sigma_before": sg_, **r_}
+        s_lag = 0.05 if walking else 0.0
         if r_.get("ok"):
-            body.odom.correct(r_["dx"], r_["dy"], math.radians(r_["dyaw_deg"]), r_["sigma_xy_m"])
+            s_new = max(float(r_["sigma_xy_m"]), 0.10) + s_lag
+            body.odom.correct(r_["dx"], r_["dy"], math.radians(r_["dyaw_deg"]), s_new)
+            rec_["sigma_set"] = round(s_new, 3); rec_["applied"] = "xy"
+        elif str(r_.get("reason", "")).startswith("under-constrained") and r_.get("inliers", 0) >= MATCH.min_inliers \
+                and r_.get("inlier_frac", 0) >= MATCH.min_frac and r_.get("resid_m", 1) <= MATCH.max_resid \
+                and max(abs(r_.get("dx", 0)), abs(r_.get("dy", 0))) < r_.get("window_m", 0) - 1e-6 \
+                and max(r_.get("rise_x", 0), r_.get("rise_y", 0)) >= MATCH.min_curv:
+            # one axis constrained (e.g. only walls running along y in range): correct that axis only; the scalar sigma keeps the
+            # unconstrained axis's share: sigma^2 = match^2 + sigma_before^2 / 2
+            ax = "x" if r_["rise_x"] >= MATCH.min_curv else "y"
+            m_ = max(0.10, 1.5 * float(r_.get("resid_m", 0.0)) + 0.05) + s_lag
+            s_new = math.sqrt(m_ ** 2 + sg_["xy_m"] ** 2 / 2.0)
+            if s_new < sg_["xy_m"]:
+                body.odom.correct(r_["dx"] if ax == "x" else 0.0, r_["dy"] if ax == "y" else 0.0, 0.0, s_new)
+                rec_["sigma_set"] = round(s_new, 3); rec_["applied"] = ax
+                r_ = dict(r_, ok=True)
+        if r_.get("ok"):
             rec_["est_after"] = body.pose_lab(); rec_["sigma_after"] = body.pose_sigma()
-        RES["anchors"].append(rec_); ev("anchor", **{k: rec_.get(k) for k in ("t", "why", "ok", "reason", "dx", "dy", "dyaw_deg", "inliers", "resid_m", "sigma_xy_m")})
+        if pts is not None:                    # offline check data; the truth pose is added for scoring only (never used here)
+            try:
+                rt_ = body.ns["npy"](body.e["art"].get_root_transforms())[0]
+                np.savez_compressed(run / "anchors" / f"a_{len(RES['anchors']):03d}.npz", pts=np.asarray(pts, np.float32)[::4],
+                                    est=np.asarray(p_, float), truth_scoring_only=np.asarray(rt_[:7], float))
+            except Exception:
+                pass
+        rec_["source"] = a.anchor_source
+        RES["anchors"].append(rec_)
+        if not walking or r_.get("ok"):
+            ev("anchor", **{k: rec_.get(k) for k in ("t", "why", "ok", "reason", "dx", "dy", "dyaw_deg", "inliers", "resid_m", "sigma_xy_m")})
         return bool(r_.get("ok"))
 
     S = {"steps": 0, "err": None, "bound": False}
@@ -208,6 +267,9 @@ try:
                 if d is not None and getattr(d, "size", 0):
                     rec.frame(n, t, np.ascontiguousarray(np.asarray(d)[..., :3], dtype=np.uint8))
             last_cap = t
+        if LIDAR is not None:
+            for s_ in LIDAR.fetch():
+                lid["scan"] = s_; lid["n"] += 1
         p = body.pose_lab(); sg = body.pose_sigma()
         if body.fallen():
             ev("fell_own_sensors", sim_t=t, pose=p); RES["fell"] = t; break
@@ -234,6 +296,11 @@ try:
             ev("leg_start", **{k: leg[k] for k in ("i", "target", "length_m", "min_seat_dist_m", "seat_need_m")}, est=p, sigma=sg)
             phase, t_ph = "walk", t; leg["t_walk0"] = t
         elif phase == "walk":
+            if (LIDAR is not None and a.match_every > 0 and t - lid["last_match_t"] >= a.match_every
+                    and abs(body.odom.wz_lp) <= a.match_max_wz and not a.no_anchor):
+                lid["last_match_t"] = t
+                if try_anchor(t, "walking", walking=True):
+                    p = body.pose_lab(); sg = body.pose_sigma(); pp = resume(pp)
             vx, wz = pp.step(np.array(p[:2]), math.radians(p[3]))
             body.drive(vx, 0.0, wz, "hold")
             if pp.done:
@@ -255,7 +322,7 @@ try:
                     phase, t_ph = anc["next"], t
                     if anc["next"] == "walk":
                         pp = resume(pp)
-                elif anc["tries"] < 2:
+                elif anc["tries"] < (0 if LIDAR is not None else 2):     # the 360-deg lidar gains nothing from turning
                     anc["tries"] += 1; anc["yaw0"] = p[3]; phase, t_ph = "look", t
                 else:
                     anc["last_fail_sigma"] = sg["xy_m"]
