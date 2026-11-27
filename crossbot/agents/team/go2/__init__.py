@@ -193,13 +193,40 @@ class Go2Exploration(ExecutorAgent):
 class Go2CustomerMemory(VerifierAgent):
     """Runs the customer-memory LangGraph subgraph on what this survey perceived."""
 
+    def robot_trail(self, since: float) -> list:
+        """(robot, xy) of every pose another robot published (formation_telemetry, ready-pose facts) since `since`."""
+        out = []
+        try:
+            for e in self.ctx.log.poll_all(after_seq=0, limit=5000):
+                if e.get("kind") == "formation_telemetry" and e.get("producer") != self.ctx.robot and float(e.get("t") or e.get("ts") or since) >= since:
+                    xy = (e.get("payload") or {}).get("xy")
+                    if xy:
+                        out.append((e.get("producer"), [float(xy[0]), float(xy[1])]))
+        except Exception as ex:
+            self.ctx.journal("robot_trail_error", error=str(ex)[:200])
+        g = self.ctx.mem()
+        for f in (g.facts.values() if hasattr(g, "facts") else []):
+            e = self.ctx.canvas.g.entities.get(f.subject)
+            if f.predicate in ("at_position", "near") and e is not None and getattr(e, "type", "") == "robot" and f.subject != self.ctx.robot:
+                pos = f.obj if isinstance(f.obj, list) else getattr(f, "position", None)
+                if pos:
+                    out.append((f.subject, [float(pos[0]), float(pos[1])]))
+        return out
+
     def detections(self, state):
         res = state.get("result") or {}
         measured = res.get("measured") or {}
         if measured.get("persons") is not None:                      # live executor: perception only (no identities)
-            return [{"k": i, "xy": p["position"][:2], "table": p.get("table"), "seat": p.get("nearest_seat"),
-                     "posture": p.get("posture"), "appearance": p.get("appearance") or p.get("description")}
-                    for i, p in enumerate(measured["persons"])], measured.get("visible_seats_xy", []), "live"
+            trail = self.robot_trail(float(self.ctx.extra.get("step_t0") or 0) - 5.0)
+            dets = []
+            for i, p in enumerate(measured["persons"]):
+                near = [r for r, xy in trail if math.dist(p["position"][:2], xy) < 0.8]
+                if near:                       # another robot was there during this survey (its own published poses): not a person
+                    self.ctx.journal("person_excluded_robot", xy=[round(float(v), 3) for v in p["position"][:2]], robot=near[0])
+                    continue
+                dets.append({"k": i, "xy": p["position"][:2], "table": p.get("table"), "seat": p.get("nearest_seat"),
+                             "posture": p.get("posture"), "appearance": p.get("appearance") or p.get("description")})
+            return dets, measured.get("visible_seats_xy", []), "live"
         # symbolic world: persons are reported as sitting_at(<scenario id>, table) facts. The scenario id is NOT used as
         # identity: only the place is kept (table centre from the map priors), identity comes from the registry.
         pri = self.ctx.extra.get("priors") or {}

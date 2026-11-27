@@ -123,8 +123,25 @@ class FormationMonitor(Agent):
         if role is None or self.d is None:
             if self.d is not None and float((json.loads((self.d / "speed.json").read_text()) if (self.d / "speed.json").exists() else {"factor": 1}).get("factor", 1)) != 1.0:
                 self.set_speed(1.0, "not on a shared leg: own nominal pace")
-            return {"route": [self.visit(f"walk intent published ({how}); not on a shared leg")]}
+            n = self.broadcast_while_walking(state) if self.d is not None else 0
+            return {"route": [self.visit(f"walk intent published ({how}); not on a shared leg; {n} pose broadcasts")]}
         return self.formation(state, step, role, partner)
+
+    def broadcast_while_walking(self, state, max_s: float = 1800.0) -> int:
+        """Every walk: publish the robot's own pose ~1 Hz so other robots know where it is (e.g. the Go2 camera agent must not
+        register a walking humanoid as a seated guest: run fs_1126_f)."""
+        per = 1.0 / float(self.rz.get("telemetry_hz", 1.0)); t0, seen, n = time.time(), False, 0
+        while time.time() - t0 < max_s:
+            busy = bool(self.ready().get("busy")); seen = seen or busy
+            if (seen and not busy) or (not seen and time.time() - t0 > 20):
+                break
+            p = self.own_pose()
+            if p:
+                self.pub("formation_telemetry", {"xy": [round(p["xy"][0], 3), round(p["xy"][1], 3)], "sigma_xy_m": round(p["sigma"], 3),
+                                                 "role": "solo", "task": (state.get("task") or {}).get("task_id"), "pose_source": p["source"]})
+                n += 1
+            time.sleep(per)
+        return n
 
     def formation(self, state, step, role, partner):
         g = self.g
