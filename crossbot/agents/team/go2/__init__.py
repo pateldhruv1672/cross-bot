@@ -255,6 +255,34 @@ class Go2CustomerMemory(VerifierAgent):
         self.ctx.journal("customer_memory", mode=mode, decisions=out["decisions"], log=out.get("log"), n_customers=len(reg.customers))
         return None
 
+    def named_associations(self, reg, now) -> list:
+        """A person named by someone else (an operator, another robot) has a remembered seat in shared memory but no appearance the
+        camera can recognise. If exactly ONE person this robot sees now sits at that table, the named person is re-observed there:
+        sitting_at(name, table) with the camera position (identity by seat association, journaled with the customer id). Zero or
+        several candidates: unresolved (journaled), nothing written."""
+        out = []
+        g = self.ctx.mem()
+        ents = self.ctx.canvas.g.entities
+        last = {}
+        for f in (g.facts.values() if hasattr(g, "facts") else []):
+            e = ents.get(f.subject)
+            if f.predicate == "sitting_at" and e is not None and getattr(e, "type", "") == "person" and f.subject not in reg.customers:
+                if f.subject not in last or (getattr(f, "t", 0) or 0) > (getattr(last[f.subject], "t", 0) or 0):
+                    last[f.subject] = f
+        taken = {c.get("alias_of") for c in reg.customers.values() if c.get("alias_of")}
+        for name, f in last.items():
+            cands = [cid for cid, c in reg.customers.items() if c.get("status") == "present" and c.get("table") == f.obj
+                     and c.get("posture") == "sitting" and (c.get("alias_of") in (None, name)) and now - float(c.get("last_seen") or 0) < 120]
+            if len(cands) != 1:
+                self.ctx.journal("identity_unresolved", person=name, remembered_table=f.obj, candidates=cands)
+                continue
+            cid = cands[0]; c = reg.customers[cid]; c["alias_of"] = name
+            out.append({"subject": name, "predicate": "sitting_at", "obj": f.obj, "source": "perception", "observer": self.ctx.robot, "t": now,
+                        "sensor": f"go2 head D435i (SAM 3 + depth); identity: the one person seen at {f.obj} ({cid}) associated with {name}'s remembered seat",
+                        "provenance": f"go2_customer_memory:{cid}", "position": [float(c["xy"][0]), float(c["xy"][1]), 0.7], "position_std": 0.25})
+            self.ctx.journal("identity_association", person=name, customer=cid, table=f.obj, why="only person seen at the remembered table")
+        return out
+
     def publish(self, out, res):
         """Live mode: the identities this agent decided become shared-memory facts other robots read (G1 reads sitting_at):
         sitting_at / located_near(customer, table) with the camera-measured position, left(customer, table) on departures.
@@ -269,6 +297,7 @@ class Go2CustomerMemory(VerifierAgent):
                 f.update({"position": [float(c["xy"][0]), float(c["xy"][1]), 0.7], "position_std": 0.25})
             facts.append(f)
             ents.append({"id": cid, "type": "person", "label": (c.get("appearance") or cid)[:80]})
+        facts += self.named_associations(reg, now)
         if not facts:
             return 0
         try:
