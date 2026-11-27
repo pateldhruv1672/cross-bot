@@ -373,9 +373,18 @@ class CafeG1Body(TraySimBody):
         e["pick_top"] = float(Tt[2, 3])
         if e.get("scene_invalid"):                       # pre-pick changes (xArm placing the cup) are not pick failures
             e["pre_pick_scene_change"] = e.pop("scene_invalid")
+        perc = e.get("tray_world_perc")
+        if perc is not None:
+            # own perception: tray pose and cups from the head camera (station driver). Cup views above stay for scoring only.
+            e["tray_spawn_T"] = np.asarray(perc, float); e["pick_top"] = float(perc[2, 3])
+            pc = [c for c in (e.get("perc_cups") or []) if c.get("on_tray")]
+            items = [(spec.mass, (0.0, 0.0, spec.bottom / 2))] + [
+                (TR.MUG.mass, (float(c["centroid_tray"][0]), float(c["centroid_tray"][1]), spec.bottom + TR.MUG.com_height)) for c in pc]
         mass, com = TR.payload_from_items(items)
         ns["PAYLOAD"] = float(mass); ns["COM_BY_SOURCE"]["layout"] = com; ns["LAYOUT_COM"] = com
-        self.payload_note = {"cups_on_tray": [c["id"] for c in on], "cup_masses_sim": [c["mass_sim"] for c in on],
+        self.payload_note = {"source": "head camera (cups) + pack prior mass" if perc is not None else "simulator state",
+                             "cups_perceived_on_tray": None if perc is None else len(pc),
+                             "cups_on_tray_scoring_only": [c["id"] for c in on], "cup_masses_sim_scoring_only": [c["mass_sim"] for c in on],
                              "payload_kg": round(float(mass), 3), "com_m": np.round(np.asarray(com, float), 4).tolist()}
         super().begin_pick(target)
 
@@ -383,7 +392,10 @@ class CafeG1Body(TraySimBody):
         out = super().pick_step(sim_t)
         if out is not None and self.refs.get("tray_frame_offset_deg"):
             out.setdefault("measured", {})["tray_frame_offset_deg"] = self.refs["tray_frame_offset_deg"]
-        if out is not None:
+        if out is not None and self.e.get("tray_world_perc") is not None:
+            out.setdefault("priors", []).append({"id": "P-cup-mass", "where": "pick: payload model",
+                "why": f"cup count from the head camera, mass per cup from the pack prior ({self.ns['TR'].MUG.mass} kg); fill unknown"})
+        elif out is not None:
             out.setdefault("fallbacks", []).append({"id": "G1-S6", "where": "pick: payload model",
                 "why": "cups on the tray and their masses read from simulator state; fill unknown (sim-fill-unverified)"})
             out.setdefault("measured", {})["payload"] = getattr(self, "payload_note", None)

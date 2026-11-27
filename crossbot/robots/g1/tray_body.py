@@ -80,7 +80,8 @@ class TraySimBody:
         j, e = self._job, self.e
         if j is None or j["kind"] != "pick":
             return None
-        fb = [{"id": "G1-S4", "where": "pick: approach and grasp targets", "why": "tray pose from simulator state (no tray perception)"}]
+        perceived = e.get("tray_world_perc") is not None and e.get("grasp_source") in (None, "perceived_odometry")
+        fb = [] if perceived else [{"id": "G1-S4", "where": "pick: approach and grasp targets", "why": "tray pose from simulator state (no tray perception)"}]
         if j.get("refused"):
             self._job = None
             return {"ok": False, "reason": j["refused"], "measured": {}, "fallbacks": []}
@@ -93,7 +94,8 @@ class TraySimBody:
         if e.get("phase") != "ext_hold":
             return None
         self._job = None
-        fb.append({"id": "G1-S2", "where": "pick: lift trim", "why": "tray clearance above the counter from simulator state"})
+        if "privileged" in str((e.get("lift_trim") or {}).get("source", "privileged (no own-sensor trim)")):
+            fb.append({"id": "G1-S2", "where": "pick: lift trim", "why": "tray clearance above the counter from simulator state"})
         return {"ok": True, "reason": None, "fallbacks": fb,
                 "measured": {"grasp_check": e.get("grasp_check"), "lift_trim": e.get("lift_trim"), **self._truth()}}
 

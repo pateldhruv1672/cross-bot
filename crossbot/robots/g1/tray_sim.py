@@ -32,6 +32,11 @@ p.add_argument("--headless", action="store_true")
 p.add_argument("--out", default=None)
 p.add_argument("--usd", default=os.path.expanduser("~/Dhruv/assets/g1_revo2/g1_revo2_pelvis_root/g1_revo2_pelvis_root.usda"))
 p.add_argument("--preload", type=float, default=0.010)
+p.add_argument("--grip", choices=("bottom", "rim"), default="bottom",
+               help="bottom = validated grasp from below at both short ends + thumb lock (needs free space under the tray ends); "
+                    "rim = end-wall pinch from above (tray.TrayCarry.rim_pinch): fingers inside the short-end walls, thumbs outside, "
+                    "nothing under the tray, so it works on a plain table top (café station lowered 2026-11-27)")
+p.add_argument("--rim-up", type=float, default=0.06, help="rim grip: pre-grasp height above the pinch pose (vertical descent) [m]")
 p.add_argument("--hand-kp", type=float, default=3.0)
 p.add_argument("--hand-kd", type=float, default=0.05)
 p.add_argument("--hand-armature", type=float, default=1e-3)
@@ -589,6 +594,7 @@ IDX0 = np.array([0], dtype=np.int32)
 from crossbot.robots.g1.ik import ArmIK  # noqa: E402
 _T_nom = np.eye(4); _T_nom[:3, 3] = (TRAY_X, 0.0, TRAY_TORSO_Z - LIFT)
 _g_nom = TR.TrayCarry.nominal_grasp(TRAY)
+RIM = TR.TrayCarry.rim_pinch(TRAY) if args.grip == "rim" else None
 Q_INIT = {}
 for _s, _sy in (("left", 1.0), ("right", -1.0)):
     _ik = ArmIK(_s); _T = _T_nom @ _g_nom[_s]; _T = _T.copy(); _T[1, 3] += _sy * PRE_OUT; _T[2, 3] -= PRE_DOWN
@@ -608,6 +614,9 @@ grasp_cmd = (np.array([float(x) for x in args.grasp.split(",")]) if args.grasp
              else np.array(THUMB["lock"]) if THUMB else np.array(TR.TrayCarry.GRASP_CLOSURE))
 if args.tray_grip == "firm" and not args.grasp:
     grasp_cmd = grasp_cmd.copy(); grasp_cmd[2:] = np.maximum(grasp_cmd[2:], 0.12)
+if RIM is not None:
+    swing_cmd = np.array(RIM["pre"], float); grasp_cmd = np.array(RIM["pinch"], float)
+    print("RIM_PINCH", {k: RIM[k] for k in ("pre", "pinch", "tips", "theta_deg", "x_off", "wrist_in_tray")}, flush=True)
 print("THUMB", args.tray, "swing", swing_cmd.tolist(), "lock", grasp_cmd.tolist(),
       "fk_margin_mm", None if THUMB is None else round(THUMB["margin_m"] * 1000, 1), flush=True)
 def _init_env_views(e, view):
@@ -774,8 +783,10 @@ def on_step(dt):
 
 def plan_grasp(e, T_tt, ctrl, staged=False):
     """Solve the pre / grasp / lift wrist poses once (multi-seed DLS, chained seeds) for both arms."""
-    g = TR.TrayCarry.nominal_grasp(TRAY)
+    g = TR.TrayCarry.nominal_grasp(TRAY) if RIM is None else RIM["grasp"]
     press = np.array([0.0, 0.0, args.preload]); pre = np.array([0.0, PRE_OUT, -PRE_DOWN])
+    if RIM is not None:                 # rim pinch: no preload, pre-grasp straight above, dense vertical descent
+        press = np.zeros(3); pre = np.array([0.0, 0.0, args.rim_up]); staged = False
     if staged:
         pre = np.array([0.0, PRE_OUT, -args.staged_down])
     out = {"start": {}, "pre": {}, "grasp": {}, "lift": {}, "in_path": {}, "in_path_err_mm": {}}
@@ -834,8 +845,16 @@ def plan_grasp(e, T_tt, ctrl, staged=False):
         if staged:
             out["in_path"][s_] = path_best[0]; out["in_path_err_mm"][s_] = round(1000 * max(path_best[1]), 2)
             out["grasp"][s_] = path_best[0][-1]
+    if RIM is not None:
+        for s_, sy in (("left", 1.0), ("right", -1.0)):
+            ik = ctrl.ik[s_]; qc = out["pre"][s_].copy(); path = []; perr = []
+            for u_ in np.linspace(0.0, 1.0, 13)[1:]:
+                T = T_tt @ g[s_]; T = T.copy(); T[:3, 3] += T_tt[:3, :3] @ np.array([0.0, 0.0, args.rim_up * (1.0 - u_)])
+                qc, ic = ik.solve(T, q0=qc, iters=200); path.append(qc.copy()); perr.append(ic["pos_err"])
+            out["in_path"][s_] = path; out["in_path_err_mm"][s_] = round(1000 * max(perr), 2); out["grasp"][s_] = path[-1]
     print("PLAN", e["k"], {k: [round(x * 1000, 1) for x in v] for k, v in errs.items()}, "in_path_err_mm", out["in_path_err_mm"],
           "pre_offset_mm", out.get("pre_offset_mm"), flush=True)
+    out["endpoint_errors_m"] = errs
     return out
 
 
@@ -869,14 +888,22 @@ def control(e, t):
         T_w_torso = link_T(lt, e["L"]["torso_link"])
     T_tray = pose(e["tray_v"])
     T_torso_tray_meas = np.linalg.inv(T_w_torso) @ T_tray
+    # own perception (station driver: head D435 + SAM 3 + depth, tray_skill.perceive_tray): tray pose in the odometry world
+    # frame, carried to the current torso by the ESTIMATED pose. When set, approach and grasp use it and the simulator tray
+    # pose (T_torso_tray_meas) is kept for logs and scoring only.
+    PERC_CTL = e.get("tray_world_perc") is not None
+    T_torso_tray_ctl = (np.linalg.inv(T_w_torso) @ e["tray_world_perc"]) if PERC_CTL else T_torso_tray_meas
     cmd = W.BaseCommand()
     up = W.UpperBodyCommand("hold")
     ph = e["phase"]
     if ph == "settle":
         # scene-settling validity (always on): tray and cups vs their AUTHORED spawn poses during the initial settle,
         # before any task motion. Invalid = this seed fails (no reset / retry / exclusion); the robot never approaches.
-        ok_s, why_s = TR.spawn_validity(e["tray_spawn_T"], T_tray, [c_["spawn_in_tray"] for c_ in e["cups"]],
-                                        [pose(v_) for v_ in e["cup_v"]])
+        if PERC_CTL:                    # spawn validity compares simulator poses: not a decision input with own perception
+            ok_s, why_s = True, []
+        else:
+            ok_s, why_s = TR.spawn_validity(e["tray_spawn_T"], T_tray, [c_["spawn_in_tray"] for c_ in e["cups"]],
+                                            [pose(v_) for v_ in e["cup_v"]])
         if not ok_s and not e.get("scene_invalid"):
             e["scene_invalid"] = {"t": round(t, 2), "reasons": why_s}
             print("SCENE_INVALID", e["k"], e["scene_invalid"], flush=True)
@@ -912,11 +939,11 @@ def control(e, t):
     if ph == "approach":
         # walk straight up to the stand, rate-limited speed, stop when the tray centre reaches TRAY_X in torso_link
         # (first at the --view-x standoff when the whole-tray view is still pending)
-        dx = float(T_torso_tray_meas[0, 3]) - (args.view_x if view_pending else TRAY_X)
-        v_des = 0.0 if dx <= 0.0 else float(np.clip(max(0.08, 1.5 * dx), 0.0, APPROACH_V))  # GR00T barely steps below ~0.08 m/s
+        dx = float(T_torso_tray_ctl[0, 3]) - (args.view_x if view_pending else TRAY_X)
+        v_des = 0.0 if dx <= 0.0 else float(np.clip(max(0.08, 1.5 * dx), 0.0, 0.12 if PERC_CTL else APPROACH_V))  # final slow approach  # GR00T barely steps below ~0.08 m/s
         dv = float(np.clip(v_des - e["v_app"], -APPROACH_A * DT, APPROACH_A * DT))
         e["v_app"] += dv
-        yerr = float(T_torso_tray_meas[1, 3]); yaw_err = float(math.atan2(T_torso_tray_meas[1, 0], T_torso_tray_meas[0, 0]))
+        yerr = float(T_torso_tray_ctl[1, 3]); yaw_err = float(math.atan2(T_torso_tray_ctl[1, 0], T_torso_tray_ctl[0, 0]))
         cmd = W.BaseCommand(e["v_app"], float(np.clip(np.sign(yerr) * max(abs(1.5 * yerr), 0.06 if abs(yerr) > 0.01 else 0.0), -0.12, 0.12)), float(np.clip(1.5 * yaw_err, -0.3, 0.3)))
         if view_pending and ((dx <= 0.01 and abs(yerr) <= 0.015) or t - e["t_ph"] > T_APPROACH_MAX):
             e["phase"], e["t_ph"], e["v_app"] = "view_stop", t, 0.0
@@ -929,7 +956,7 @@ def control(e, t):
         closed = PERC is not None and args.perceive == "closed" and PERC["env"] is e
         if closed:
             e["need_perc"] = e["t_ph"] + 1.0          # perceive after standing still >= 1 s; plan only on a frame newer than that
-        if t - e["t_ph"] >= T_STOP:
+        if t - e["t_ph"] >= T_STOP and not (PERC_CTL and e.get("ext_perc_wait")):   # driver re-perceives at the stance
             if not closed:
                 ph = "plan"
             elif e.get("perc_fail"):
@@ -947,6 +974,8 @@ def control(e, t):
         if PERC is not None and args.perceive == "closed" and PERC["env"] is e:
             T_g, src = e["perc"]["T"].copy(), "perceived"
             e["need_perc"] = None
+        elif PERC_CTL:
+            T_g, src = T_torso_tray_ctl.copy(), "perceived_odometry"
         else:
             T_g, src = T_torso_tray_meas.copy(), "privileged"
         if e.get("offset") is not None:
@@ -969,6 +998,14 @@ def control(e, t):
             print("EVAL_GATE_PASSED", e["k"], [round(v * 1000, 1) for v in ge["pos_tray_m"]], round(ge["yaw_deg"], 2), flush=True)
         print("GRASP_AT", e["k"], src, np.round(T_g[:3, 3], 3).tolist(), "priv", np.round(T_torso_tray_meas[:3, 3], 3).tolist(), flush=True)
         e["wp"] = plan_grasp(e, T_g, ctrl, staged=args.insertion == "staged")
+        if RIM is not None:
+            errors = [v for err in e["wp"]["endpoint_errors_m"].values() for v in err]
+            errors += [v / 1000 for v in e["wp"]["in_path_err_mm"].values()]
+            if not errors or not np.isfinite(errors).all() or max(errors) > 0.003:
+                e["grasp_check"] = {"ok": False, "reasons": ["rim grasp IK out of tolerance"]}
+                e["refused_done"] = True
+                e["phase"] = "dead"
+                return True
         e["hand0"] = np.array(ctrl.hands.cmd["left"], float).copy()
         e["T_torso_tray_g"] = T_g
         e["grasp"] = TR.TrayCarry.nominal_grasp(TRAY)
@@ -978,6 +1015,11 @@ def control(e, t):
         tp = t - e["t_ph"]
         off, lift = np.zeros(3), 0.0      # hand offset in the tray frame (y applied outboard per side)
         up_pre = np.array([0.0, PRE_OUT, -PRE_DOWN]); press = np.array([0.0, 0.0, args.preload])
+        if RIM is not None:
+            up_pre = np.array([0.0, 0.0, args.rim_up]); press = np.zeros(3)
+            if ph == "pre":                  # fingers curl into the pre-shape (thumb open) while the arms go over the walls
+                h_ = e["hand0"] + (swing_cmd - e["hand0"]) * min(1.0, tp / T_PRE)
+                ctrl.hands.command("left", h_); ctrl.hands.command("right", h_)
         if ph == "pre":
             off = up_pre
             if tp >= T_PRE:
@@ -993,12 +1035,33 @@ def control(e, t):
             off = press
             h1 = swing_cmd; h2 = grasp_cmd
             up_h = h1 * min(1.0, tp / (0.5 * T_CLOSE)) if tp < 0.5 * T_CLOSE else h1 + (h2 - h1) * min(1.0, (tp - 0.5 * T_CLOSE) / (0.5 * T_CLOSE))
+            if RIM is not None:                  # pinch: thumbs flex against the outer faces, fingers squeeze the inner faces
+                up_h = h1 + (h2 - h1) * min(1.0, tp / T_CLOSE)
             ctrl.hands.command("left", up_h); ctrl.hands.command("right", up_h)
             if tp >= T_CLOSE:
+                e["wrist_z_close"] = wrist_fk_z(e)
                 e["phase"], e["t_ph"] = "lift", t
                 # pre-lift grasp check (always on): measured wrist-in-tray (sim link poses; tray pose privileged,
                 # evaluation-only) and hand contact vs the training-seed envelope. A refused grasp is never lifted.
-                if not args.no_grasp_check:
+                if RIM is not None:
+                    # Simulated hand tactile load: sum magnitudes, not the net force (opposing digits can cancel).
+                    forces = {}
+                    if e.get("cv") is not None:
+                        try:
+                            matrix = npy(e["cv"].get_contact_force_matrix(1.0 / 200))[0]
+                            split = int(e["cv_split"])
+                            if matrix.ndim == 2 and matrix.shape[1] == 3 and 0 < split < len(matrix) and np.isfinite(matrix).all():
+                                forces = {side: float(np.linalg.norm(rows, axis=1).sum())
+                                          for side, rows in (("left", matrix[:split]), ("right", matrix[split:]))}
+                        except Exception as ex:
+                            e["contact_err"] = str(ex)
+                    ok = len(forces) == 2 and min(forces.values()) >= 1.0
+                    e["grasp_check"] = {"t": round(t, 2), "ok": ok, "contact_N": forces,
+                                        "reasons": [] if ok else ["missing or insufficient bilateral hand tactile load"]}
+                    if not ok:
+                        e["phase"], e["t_ph"] = "grasp_refused", t
+                        ctrl.hands.command("left", e["hand0"]); ctrl.hands.command("right", e["hand0"])
+                if not args.no_grasp_check and RIM is None:
                     Ti_g = np.linalg.inv(T_tray)
                     wit_ = {s_: (Ti_g @ link_T(lt, e["L"][f"{s_}_wrist_yaw_link"]))[:3, 3] for s_ in ("left", "right")}
                     lc_g = e.get("last_contact") if e.get("cv") is not None and t - e.get("last_contact_t", -1e9) <= 0.1 else None
@@ -1094,6 +1157,100 @@ def control(e, t):
                 e["dest"] = e["dests"][e["ext_place"]]
                 e["phase"], e["t_carry"], e["ext_place"], e["ext_cmd"] = "carry", t, None, None
                 cmd = W.BaseCommand()
+    RP_PHASES = ("rp_lower", "rp_open", "rp_up", "rp_retract", "rp_refused")
+    if e.get("ext") and RIM is not None and (e["phase"] in RP_PHASES or (e["phase"] == "ext_hold" and e.get("ext_rim_place") is not None)):
+        # rim-grip place (café controller): lower the held tray straight down at 2 cm/s until the hands' tactile load shows the
+        # surface took the weight, open the pinch, lift the hands straight up, return the arms to the walking posture.
+        # Inputs are joint encoders, the hands' contact forces and the requested drop bound; no simulator tray pose.
+        cmd = W.BaseCommand()
+        q_arm = {s_: np.array([float(q[e["dof"][n]]) for n in M.ARM_JOINTS[s_]]) for s_ in ("left", "right")}
+        zt = T_w_torso[:3, :3].T @ np.array([0.0, 0.0, 1.0])
+        if e["phase"] == "ext_hold":
+            req = e.pop("ext_rim_place")
+            tc_ = ctrl.carry
+            Ts = [tc_.ik[s_].fk(q_arm[s_]) @ np.linalg.inv(tc_.T_tray_wrist[s_]) for s_ in ("left", "right")]
+            T_held = Ts[0].copy(); T_held[:3, 3] = 0.5 * (Ts[0][:3, 3] + Ts[1][:3, 3])
+            drop = float(req["drop_max_m"]); n_ = max(12, int(drop / 0.004))
+            path = {"left": [], "right": []}; perr = 0.0
+            for s_ in ("left", "right"):
+                qc = q_arm[s_].copy()
+                for u_ in np.linspace(0.0, 1.0, n_ + 1)[1:]:
+                    T_ = T_held.copy(); T_[:3, 3] -= zt * drop * u_
+                    qc, ic = ctrl.ik[s_].solve(T_ @ RIM["grasp"][s_], q0=qc, iters=200); path[s_].append(qc.copy()); perr = max(perr, ic["pos_err"])
+            ctrl.stop_carry()
+            for s_ in ("left", "right"):
+                ctrl.upper_goal[ctrl.arm_slices[s_]] = q_arm[s_]
+            e["rp"] = {"T_held": T_held, "drop_max_m": drop, "path": path, "q0": q_arm, "ik_err_mm": round(1000 * perr, 2),
+                       "q_walk": {k_: np.asarray(v_, float) for k_, v_ in req["q_walk"].items()}, "L0": None, "load": [], "below": 0}
+            e["phase"], e["t_ph"] = ("rp_lower", t) if perr < 0.004 else ("rp_refused", t)
+            if perr >= 0.004:
+                e["rp"]["why"] = f"place descent IK error {perr * 1000:.1f} mm"
+            print("RIM_PLACE_PLAN", e["k"], {"drop_mm": round(drop * 1000, 1), "ik_err_mm": e["rp"]["ik_err_mm"]}, flush=True)
+        rp = e["rp"]; ph = e["phase"]; tp = t - e["t_ph"]
+        lc_ = e.get("last_contact") if e.get("cv") is not None and t - e.get("last_contact_t", -1e9) <= 0.1 else None
+        load = None if lc_ is None else float(np.asarray(lc_["left"])[2] + np.asarray(lc_["right"])[2])   # hands lifting the tray (N, up +)
+        pay = None
+        if ph == "rp_lower":
+            T_down = rp["drop_max_m"] / 0.02
+            a_ = min(1.0, tp / T_down); n_ = len(rp["path"]["left"]); u_ = a_ * n_; i_ = int(min(u_, n_ - 1e-9))
+            pts = {s_: [rp["q0"][s_]] + rp["path"][s_] for s_ in ("left", "right")}
+            qs = {s_: pts[s_][i_] + (u_ - i_) * (pts[s_][min(i_ + 1, n_)] - pts[s_][i_]) for s_ in pts}
+            rp["q_cmd"] = qs
+            if e.get("pay_tc") is not None:
+                pay = (e["pay_tc"], rp["T_held"])
+            if load is not None:
+                rp["load"].append([round(t, 3), round(load, 2), round(a_, 3)])
+                if tp <= 0.3:
+                    rp["L0s"] = rp.get("L0s", []) + [load]
+                elif rp["L0"] is None:
+                    rp["L0"] = float(np.median(rp["L0s"])) if rp.get("L0s") else None
+                if rp["L0"] is not None and rp["L0"] > 1.0:
+                    rp["below"] = rp["below"] + 1 if load < 0.35 * rp["L0"] else 0
+            if rp["L0"] is not None and rp["L0"] <= 1.0 and tp > 0.3:
+                e["phase"], e["t_ph"] = "rp_refused", t; rp["why"] = f"no tray load on the hands before lowering ({rp['L0']:.2f} N)"
+            elif rp["below"] >= 20:                          # 0.1 s below 35 % of the carried load: the surface holds the tray
+                rp["touch"] = {"t": round(t, 2), "fraction": round(a_, 3), "descent_mm": round(1000 * a_ * rp["drop_max_m"], 1),
+                               "L0_N": round(rp["L0"], 2), "load_N": round(load, 2)}
+                rp["q_touch"] = qs; e["phase"], e["t_ph"] = "rp_open", t
+                print("RIM_PLACE_TOUCH", e["k"], rp["touch"], flush=True)
+            elif a_ >= 1.0:
+                e["phase"], e["t_ph"] = "rp_refused", t; rp["why"] = "no touchdown within the drop bound (tray still carried)"
+        elif ph == "rp_open":
+            qs = rp["q_touch"]
+            h_ = grasp_cmd + (swing_cmd - grasp_cmd) * min(1.0, tp / T_CLOSE)
+            ctrl.hands.command("left", h_); ctrl.hands.command("right", h_)
+            if tp >= T_CLOSE + 0.3:
+                path = {}
+                for s_ in ("left", "right"):
+                    T0 = ctrl.ik[s_].fk(rp["q_touch"][s_]); qc = rp["q_touch"][s_].copy(); path[s_] = []
+                    for u_ in np.linspace(0.0, 1.0, 13)[1:]:
+                        T_ = T0.copy(); T_[:3, 3] += zt * args.rim_up * u_
+                        qc, _ = ctrl.ik[s_].solve(T_, q0=qc, iters=200); path[s_].append(qc.copy())
+                rp["up_path"] = path; e["phase"], e["t_ph"] = "rp_up", t
+        elif ph == "rp_up":
+            a_ = min(1.0, tp / 2.0); n_ = len(rp["up_path"]["left"]); u_ = a_ * n_; i_ = int(min(u_, n_ - 1e-9))
+            pts = {s_: [rp["q_touch"][s_]] + rp["up_path"][s_] for s_ in ("left", "right")}
+            qs = {s_: pts[s_][i_] + (u_ - i_) * (pts[s_][min(i_ + 1, n_)] - pts[s_][i_]) for s_ in pts}
+            rp["q_up"] = qs
+            if a_ >= 1.0:
+                e["phase"], e["t_ph"] = "rp_retract", t
+        elif ph == "rp_retract":
+            a_ = min(1.0, tp / 4.0)
+            qs = {s_: (1 - a_) * rp["q_up"][s_] + a_ * rp["q_walk"][s_] for s_ in ("left", "right")}
+            h_ = swing_cmd + (e["hand0"] - swing_cmd) * a_
+            ctrl.hands.command("left", h_); ctrl.hands.command("right", h_)
+            if a_ >= 1.0:
+                # tray released and arms back in the walking posture: unloaded walking again (TraySimBody.drive "hold")
+                for s_ in ("left", "right"):
+                    ctrl.upper_goal[ctrl.arm_slices[s_]] = rp["q_walk"][s_]
+                rp["done_t"] = round(t, 2)
+                e["phase"], e["t_ph"], e["ext_cmd"] = "settle", t, None
+                print("RIM_PLACE_DONE", e["k"], {"t": rp["done_t"], "touch": rp.get("touch")}, flush=True)
+        else:                                               # rp_refused: hold where the arms are (tray not released)
+            qs = rp.get("q_hold") or rp.get("q_cmd") or rp["q0"]
+            rp["q_hold"] = qs
+        joints = {n: float(v) for s_ in ("left", "right") for n, v in zip(M.ARM_JOINTS[s_], qs[s_])}
+        up = W.UpperBodyCommand("joint", joints=joints, payload=pay)
     if e["phase"] == "exe_nav":
         cmd, up = exe_nav_step(e, t, tr, R)
     if e["phase"] == "exe_route":
@@ -1508,6 +1665,13 @@ def control(e, t):
     return e["phase"] in ("end", "dead", "placed_done") or bool(e.get("refused_done")) or bool(e.get("invalid_done"))
 
 
+def wrist_fk_z(e):
+    """Mean wrist height in torso_link from joint encoders (forward kinematics; no simulator link poses)."""
+    q_ = npy(e["art"].get_dof_positions())[0]
+    qd_ = {n: float(q_[i]) for n, i in e["dof"].items()}
+    return float(np.mean([model.transform("torso_link", f"{s_}_wrist_yaw_link", qd_)[2, 3] for s_ in ("left", "right")]))
+
+
 def start_carry(e, t, st, R, tr):
     if EXE is not None:
         exe_skill_fallbacks(e, "carry")
@@ -1523,10 +1687,15 @@ def start_carry(e, t, st, R, tr):
         tc = TR.TrayCarry(cfg)
         raise_m = 0.0
         if args.carry_clearance > 0:
-            meas = float(pose(e["tray_v"])[2, 3] - e["pick_top"])          # PRIVILEGED clearance (sim tray state)
+            if e.get("tray_world_perc") is not None and e.get("wrist_z_close") is not None:
+                meas = wrist_fk_z(e) - e["wrist_z_close"]                     # own sensors: wrist rise since the pinch closed
+                src_ = "joint encoders: wrist FK rise since the pinch closed (no-slip assumption; head-camera co-motion check verifies)"
+            else:
+                meas = float(pose(e["tray_v"])[2, 3] - e["pick_top"])          # PRIVILEGED clearance (sim tray state)
+                src_ = "privileged sim tray height"
             raise_m = TR.lift_trim(meas, args.carry_clearance, 0.03)
             e["lift_trim"] = {"measured_clearance_mm": round(1000 * meas, 1), "target_mm": round(1000 * args.carry_clearance, 1),
-                              "raise_mm": round(1000 * raise_m, 1), "source": "privileged sim tray height"}
+                              "raise_mm": round(1000 * raise_m, 1), "source": src_}
             print("LIFT_TRIM", e["k"], e["lift_trim"], flush=True)
         T_wt_ = link_T(npy(e["art"].get_link_transforms())[0], e["L"]["torso_link"])
         tc.set_grasp(T_cmd, q_arms, raise_m=raise_m, up=T_wt_[:3, :3].T @ np.array([0.0, 0.0, 1.0]))

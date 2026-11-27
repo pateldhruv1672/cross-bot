@@ -1,0 +1,750 @@
+"""G1 pick-carry-place at the lowered café station (2026-11-27), on the G1's own sensors. Kit script, one robot, no teams
+(skill-level check before the agentic integration).
+
+Setup (result.json["setup"]): café stage with the station lowered to 0.784 m (setup_station_lowered.json); before play the tray
+is put at --tray-pose (station frame, default the flush south-edge spot 0.25, -0.2905) and mug_1 (D00864) on it.
+
+Own sensors only for decisions:
+  pose      joint encoders + pelvis IMU leg odometry, re-anchored on static structure from the MID-360
+  walk      dock -> s0 (map inflated 0.5 m + sigma + 0.10), turn to face the station, heading-held shift to s1
+  perceive  standing at s1 with the arms low: head D435 RGB + depth -> SAM 3 tray / cup masks -> tray_skill.perceive_tray
+            (pose kept in the odometry world frame); after raising the arms the pick re-perceives at its stop with that prior
+  pick      tray_sim hosted, --grip rim (end-wall pinch from above): approach and grasp on the perceived pose carried by
+            odometry; lift refused without tactile load on both hands; lift trim from the wrist FK rise
+  verify    pickup counts only with tactile load AND the head camera seeing the tray rise with the hands
+  carry     straight withdrawal, then the legs in station_carry_plan.json (in-place turns only at turn spots); every MID-360
+            scan gates the footprint-edge clearance >= 0.10 m (robot + tray + hands; station / table_c exempt only in the
+            withdrawal / final approach), turns gated on the swept circle; <= 0.12 m/s
+  place     tray_sim rim place: lower at 2 cm/s until the hands' load drops below 35 %, open, lift hands, arms back; the
+            head camera then checks the tray on table_c; back off 0.30 m
+
+Priors listed in result.json: L1 (pack occupancy map, safe areas, table_c top height and box), cup mass from the pack.
+Simulator state: scoring only (pelvis, tray, cups at 2 Hz; truth error of each perception record); the tray contact-force
+matrix on the hand links is the simulated tactile sensor.
+
+    python.sh crossbot/robots/g1/station_pickup.py --usd <coffee_lab.usda> --run-dir <dir> [--headless]
+"""
+import argparse, json, math, sys, time, traceback
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(REPO))
+ap = argparse.ArgumentParser()
+ap.add_argument("--usd", required=True); ap.add_argument("--run-dir", required=True)
+ap.add_argument("--tray-pose", default="0.25,-0.2905", help="tray centre in the station frame (x, y) [m]; yaw unchanged (long side along x)")
+ap.add_argument("--cup-on-tray", default="0.0,0.0", help="mug_1 position on the tray floor, tray frame (x toward the far wall, y along the long side) [m]")
+ap.add_argument("--s0", default="4.40,9.85", help="open spot where the G1 turns to face the station (full 0.5 m disk) [m]")
+ap.add_argument("--s1-y", type=float, default=10.45, help="y where the straight final approach to the tray starts [m]")
+ap.add_argument("--grip", default="rim", choices=["rim", "bottom"])
+ap.add_argument("--v-max", type=float, default=0.25)
+ap.add_argument("--track-margin", type=float, default=0.10, help="route planned on the map inflated by disk + own sigma + this [m]"); ap.add_argument("--leg-timeout", type=float, default=240.0)
+ap.add_argument("--max-sim", type=float, default=600.0); ap.add_argument("--cam-hz", type=float, default=10.0)
+ap.add_argument("--sam3-port", type=int, default=18741, help="SAM 3 segmentation service on this machine")
+ap.add_argument("--headless", action="store_true"); ap.add_argument("--drift-frac", type=float, default=None)
+ap.add_argument("--anchor-sigma", type=float, default=0.30, help="stop and re-anchor on static structure when own sigma exceeds this")
+ap.add_argument("--no-anchor", action="store_true")
+ap.add_argument("--anchor-source", default="lidar", choices=["lidar", "depth"], help="MID-360 (360 deg, torso) or head D435 depth")
+ap.add_argument("--match-every", type=float, default=0.5, help="continuous matching period while walking [s] (lidar only; 0 = off)")
+ap.add_argument("--match-max-wz", type=float, default=0.25, help="skip walking matches while the low-passed yaw rate exceeds this [rad/s]")
+a = ap.parse_args()
+run = Path(a.run_dir); run.mkdir(parents=True, exist_ok=True)
+RES = {"what": "G1 pickup at the lowered café station on its own sensors (skill-level check, one robot, no teams)", "argv": sys.argv, "events": [],
+       "legs": [], "pose_source": None, "fallbacks": [], "truth": [],
+       "perception": [],
+       "simulator_reads": ["scoring only: pelvis, feet, tray and cup poses at 2 Hz; truth error of each perception record",
+                           "tray contact force matrix on the hand links (simulated tactile sensing, pre-lift grasp check)"]}
+
+
+def ev(kind, **kw):
+    kw.update(kind=kind, wall=round(time.time(), 2)); RES["events"].append(kw); print("EV", json.dumps(kw, default=str), flush=True)
+
+
+def dump():
+    (run / "result.json").write_text(json.dumps(RES, indent=1, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)), encoding="utf-8")
+
+
+from isaacsim import SimulationApp  # noqa: E402
+app = SimulationApp({"headless": bool(a.headless), "width": 1280, "height": 720})
+body = None
+try:
+    import numpy as np
+    import omni.physx, omni.timeline, omni.usd
+    import omni.replicator.core as rep
+    from pxr import Gf, UsdGeom
+    from isaacsim.core.utils.viewports import set_camera_view
+    from isaacsim.core.simulation_manager import SimulationManager
+    import importlib.util
+
+    def _load(name, rel):                        # module files only: the team package __init__ needs langgraph, not in Isaac python
+        spec = importlib.util.spec_from_file_location(name, str(REPO / rel)); mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod); return mod
+    CLR = _load("cb_clearance", "crossbot/agents/team/core/clearance.py")
+    _rec = _load("cb_cafe_record", "crossbot/agents/team/core/cafe_record.py")
+    JpegRec, build_videos = _rec.JpegRec, _rec.build_videos
+
+    class HostCtx:                               # same contract as crossbot.agents.team.core.cafe_host.HostCtx
+        def __init__(self, app, stage, run_dir, physics_hz, args):
+            self.app, self.stage, self.run_dir, self.physics_hz, self.args = app, stage, Path(run_dir), physics_hz, args
+            self.lab_frame = {"name": "coffee_lab", "origin": [0.0, 0.0, 0.0], "yaw_deg": 0.0, "units": "m"}
+            self._phys = []; self.sim_t = 0.0
+
+        def on_physics(self, cb):
+            self._phys.append(cb)
+    from crossbot.robots.g1 import carry_route as CR
+    from crossbot.robots.g1.cafe_body import CafeG1Body
+
+    ctx = omni.usd.get_context(); ctx.open_stage(a.usd)
+    t0 = time.time()
+    for _ in range(5):
+        app.update()
+    while True:
+        _, _, total = ctx.get_stage_loading_status()
+        if total == 0 and time.time() - t0 > 5:
+            break
+        if time.time() - t0 > 900:
+            raise SystemExit("stage load timeout")
+        app.update()
+    stage = ctx.get_stage()
+    ev("stage_loaded", s=round(time.time() - t0, 1))
+
+    # setup placement (before play): tray at the flush south-edge spot, the setup's cup on it
+    def _find(ident):
+        for p_ in stage.Traverse():
+            d_ = p_.GetCustomDataByKey("crossbot:id")
+            if d_ == ident:
+                return p_
+        return None
+    lay = json.loads((REPO / "envs" / "coffee_lab" / "maps" / "coffee_lab_semantic.json").read_text())
+    st_xy = lay["xarm_station"]["pos"]; top = float(lay["xarm_station"]["table_top_height"])
+    tx_, ty_ = (float(v) for v in a.tray_pose.split(",")); cx_, cy_ = (float(v) for v in a.cup_on_tray.split(","))
+    tray_p, cup_p = _find("tray"), _find("mug_1")
+    if tray_p is None or cup_p is None:
+        raise SystemExit("tray or mug_1 not tagged in the stage")
+    tray_w = (st_xy[0] + tx_, st_xy[1] + ty_, top)
+    tray_p.GetAttribute("xformOp:translate").Set(Gf.Vec3d(*tray_w))
+    # tray frame x = world +y (rotateZ 90), tray y = world -x; floor top = top + 8 mm
+    cup_w = (tray_w[0] - cy_, tray_w[1] + cx_, top + 0.008)
+    cup_p.GetAttribute("xformOp:translate").Set(Gf.Vec3d(*cup_w))
+    RES["setup"] = {"station_setup": "envs/coffee_lab/setup_station_lowered.json (top 0.784 m, open toe space)", "tray_station_xy": [tx_, ty_],
+                    "tray_world": tray_w, "cup": "mug_1 (D00864 open cup) placed by the setup on the tray, not by the xArm", "cup_tray_xy": [cx_, cy_],
+                    "cup_world": cup_w, "station_south_edge_y": st_xy[1] - 0.455}
+    ev("setup", **RES["setup"])
+    for _ in range(10):
+        app.update()
+
+    host = HostCtx(app, stage, run, 200, a)
+    body = CafeG1Body(host, odometry="leg", argv_extra=["--grip", a.grip, "--rim-up", "0.04", "--carry-clearance", "0.03"])
+    body.setup(stage, host, host.lab_frame)
+    if a.drift_frac is not None:
+        body.odom.drift_frac = float(a.drift_frac)
+    RES["pose_source"] = body.pose_source; RES["fallbacks"].append(body.pose_fallback)
+    RES["fallbacks"].append({"id": "L1", "where": "station pickup planning", "why": "pack occupancy map and seat positions (layout prior) for routes and clearance"})
+    RES["odometry"] = {"start": body.refs.get("odometry_start"), "drift_frac": body.odom.drift_frac, "yaw_rate_sigma": body.odom.yaw_rate_sigma,
+                       "imu": {"path": body.imu.path, "lever_arm_m": np.asarray(body.imu.lever_arm_m).tolist(), "com_source": body.imu.com_source}}
+    ev("body_setup", start=body.refs.get("odometry_start"))
+
+    env = CLR.envelope(type("P", (), {"path": staticmethod(lambda n: REPO / "envs" / "coffee_lab" / n)})())
+    disk = CLR.radius(env, "g1"); sig_lim = float(env.get("sigma_limit_m", 0.6))
+    SA = CLR.safe_area_targets()
+    sem = json.loads((REPO / "envs" / "coffee_lab" / "maps" / "coffee_lab_semantic.json").read_text())
+    seats = [s["pos"][:2] for s in sem["seats"]]
+    MAP = CR.load_map(disk)
+    RES["clearance"] = {"disk_m": disk, "passing_m": 0.3, "person_radius_m": 0.25, "sigma_limit_m": sig_lim, "map_inflation_m": disk,
+                        "safe_areas": {k: v["approach"] for k, v in SA.items()}}
+
+    # cameras: fixed views (no robot tracking) + the G1 head camera
+    W_, H_ = 960, 540
+    tx_w, ty_w = tray_w[0], tray_w[1]
+    fixed = {"wide": ((2.3, 8.6, 2.5), (4.4, 10.6, 0.6)), "station": ((tx_w - 1.6, ty_w - 1.9, 1.7), (tx_w - 0.1, ty_w - 0.2, 0.85)),
+             "hands": ((tx_w + 0.75, ty_w - 0.75, 1.15), (tx_w, ty_w - 0.05, 0.84)), "hands_w": ((tx_w - 0.75, ty_w - 0.70, 1.10), (tx_w, ty_w - 0.05, 0.84))}
+    anns = {}
+    for n, (eye, tgt) in fixed.items():
+        pth = f"/World/G1PickupCams/{n}"; cam = UsdGeom.Camera.Define(stage, pth)
+        cam.GetFocalLengthAttr().Set(14.0 if n in ("wide", "station") else 18.0); cam.GetHorizontalApertureAttr().Set(20.955); cam.GetVerticalApertureAttr().Set(11.79)
+        cam.GetClippingRangeAttr().Set(Gf.Vec2f(0.05, 100.0))
+        set_camera_view(eye=list(eye), target=list(tgt), camera_prim_path=pth)
+        rp = rep.create.render_product(pth, (W_, H_)); an = rep.AnnotatorRegistry.get_annotator("rgb"); an.attach([rp]); anns[n] = an
+    head_depth = None
+    for pth in body.cameras()[:1]:
+        rp = rep.create.render_product(pth, (640, 360)); an = rep.AnnotatorRegistry.get_annotator("rgb"); an.attach([rp]); anns["g1_head"] = an
+        head_depth = rep.AnnotatorRegistry.get_annotator("distance_to_image_plane"); head_depth.attach([rp])
+        hc = UsdGeom.Camera(stage.GetPrimAtPath(pth))
+        FX = float(hc.GetFocalLengthAttr().Get()) / float(hc.GetHorizontalApertureAttr().Get()) * 640.0
+    rec = JpegRec(str(run / "rec"))
+    # ---- own tray perception: head camera RGB + depth -> SAM 3 tray/cup masks -> plane/rectangle fit (tray_skill deploy path)
+    TSk = _load("cb_tray_skill", "crossbot/robots/g1/tray_skill.py")
+    TPmod = _load("cb_tray_perception", "crossbot/robots/g1/tray_perception.py")
+    from crossbot.perception.sam3_client import Sam3Client
+    SEG = Sam3Client(a.sam3_port, timeout_s=30)
+    SKILL = TSk.G1TraySkill(ctrl=None, spec=body.ns["TRAY"])
+    K_HEAD = np.array([[FX, 0.0, 320.0], [0.0, FX, 180.0], [0.0, 0.0, 1.0]])
+    R_LO = np.array([[0, 0, -1], [-1, 0, 0], [0, 1, 0]], float) @ np.diag([1.0, -1.0, -1.0])    # d435_link <- optical (x right, y down, z fwd)
+
+    def est_torso():
+        """World <- torso_link from the ESTIMATED pelvis pose (leg-inertial odometry) and waist encoders."""
+        e_ = body.e; qn = body.ns["npy"](e_["art"].get_dof_positions())[0]
+        T_wp = np.eye(4); rx = body.odom.root_xyzw(); T_wp[:3, :3] = body.ns["quat_xyzw_to_matrix"](rx[3:7]); T_wp[:3, 3] = rx[:3]
+        return T_wp @ body.ns["model"].transform("pelvis", "torso_link", {n: float(qn[e_["dof"][n]]) for n in ("waist_yaw_joint", "waist_roll_joint", "waist_pitch_joint")})
+
+    def perceive(tag, t, prior=None):
+        """One head frame -> (TrayPerception, world<-tray in the odometry frame) or (None, reason). Never reads simulator state
+        for the estimate; the truth error is appended to the record for scoring only."""
+        rgb_ = anns["g1_head"].get_data(); dd_ = head_depth.get_data() if head_depth is not None else None
+        r_ = {"tag": tag, "t": round(t, 2)}
+        if rgb_ is None or dd_ is None or not getattr(rgb_, "size", 0) or not getattr(dd_, "size", 0):
+            r_.update(ok=False, reason="no head frame"); RES["perception"].append(r_); return None, r_["reason"]
+        T_w_t = est_torso()
+        T_t_o = body.ns["model"].transform("torso_link", "d435_link", {}); T_t_o[:3, :3] = T_t_o[:3, :3] @ R_LO
+        dm = np.asarray(dd_, float)
+        mm = np.where(np.isfinite(dm) & (dm > 0.1) & (dm < 10.0), dm * 1000.0, 0.0).astype(np.uint16)
+        hf = TSk.HeadFrame.from_hal({"rgb": np.asarray(rgb_)[..., :3], "aligned_mm": mm}, K_HEAD, T_t_o, T_w_t[:3, :3], stamp_s=t)
+        t0_ = time.time()
+        try:
+            tp_ = SKILL.perceive_tray(hf, SEG, prior=prior, with_cups=True)
+            SKILL.check_grasp_observable(tp_)
+        except TSk.TraySkillError as ex:
+            r_.update(ok=False, reason=str(ex), latency_s=round(time.time() - t0_, 2)); RES["perception"].append(r_)
+            ev("perceive_failed", **r_); return None, str(ex)
+        W_ = T_w_t @ tp_.T_torso_tray
+        r_.update(ok=True, latency_s=round(time.time() - t0_, 2), score=round(tp_.score, 3), tray_world_est=np.round(W_[:3, 3], 4).tolist(),
+                  yaw_deg=round(math.degrees(math.atan2(W_[1, 0], W_[0, 0])), 2), tilt_deg=None if tp_.tilt_deg is None else round(tp_.tilt_deg, 2),
+                  partial=dict(tp_.estimate.partial), mask_border=tp_.mask_border, prior_consistency=tp_.prior_consistency,
+                  cups=tp_.cups, cups_on_tray=sum(1 for c in tp_.cups if c.get("on_tray")))
+        try:                                    # scoring only: odometry + perception error against the simulator tray pose
+            Tt_ = body.ns["pose"](body.e["tray_v"]); r_["truth_err_scoring_only"] = TPmod.pose_error(W_, Tt_)
+        except Exception as ex:
+            r_["truth_err_scoring_only"] = f"unavailable: {ex}"
+        RES["perception"].append(r_); ev("perceived", **{k: r_[k] for k in ("tag", "t", "score", "tray_world_est", "yaw_deg", "cups_on_tray", "truth_err_scoring_only")})
+        return tp_, W_
+    from crossbot.sensors.static_map_match import StaticMapMatcher
+    # lidar: map surfaces are 5 cm cells, so long-range wall returns sit 3-5 cm from edge-cell centres (g1_sb3: median 0.050 m
+    # on matches that halved the true error); clutter below 0.3 m (chair and table legs) is dropped
+    MATCH = StaticMapMatcher(REPO / "envs" / "coffee_lab" / "maps" / "coffee_lab.yaml",
+                             z_band=(0.3, 2.4) if a.anchor_source == "lidar" else (0.15, 1.3),
+                             max_resid_m=0.055 if a.anchor_source == "lidar" else 0.035)
+    (run / "anchors").mkdir(exist_ok=True)
+    LIDAR = None
+    if a.anchor_source == "lidar":
+        from crossbot.sensors.isaac_rig import attach_lidar
+        from crossbot.sensors.specs import load_suite
+        LIDAR = attach_lidar(stage, body.refs["robot"], load_suite("g1").sensors["mid360"])
+        RES["lidar"] = {"path": LIDAR.path, "mount_check": LIDAR.mount_check, "frame": LIDAR.frame_id}
+    lid = {"scan": None, "n": 0, "last_match_t": -1e9}
+    R_LC = np.array([[0, 0, -1], [-1, 0, 0], [0, 1, 0]], float)        # head camera axes in d435_link (cafe_body._add_head_camera)
+    RES["anchors"] = []
+
+    def head_points(step=4):
+        """World points from the head depth through the ESTIMATED head pose (odometry pelvis x waist FK x camera mount)."""
+        dd = head_depth.get_data() if head_depth is not None else None
+        if dd is None or not getattr(dd, "size", 0):
+            return None
+        dd = np.asarray(dd, float)[::step, ::step]
+        H_, W2 = dd.shape
+        v_, u_ = np.mgrid[0:H_, 0:W2]; u_ = u_ * step; v_ = v_ * step
+        ok = np.isfinite(dd) & (dd > 0.4) & (dd < 8.0)
+        z = dd[ok]; x = (u_[ok] - 320.0) / FX * z; y = -(v_[ok] - 180.0) / FX * z
+        pc = np.stack([x, y, -z], 1)
+        e_ = body.e; qn = body.ns["npy"](e_["art"].get_dof_positions())[0]
+        T_wp = np.eye(4); rx = body.odom.root_xyzw(); T_wp[:3, :3] = body.ns["quat_xyzw_to_matrix"](rx[3:7]); T_wp[:3, 3] = rx[:3]
+        T_pl = body.ns["model"].transform("pelvis", "d435_link", {n: float(qn[e_["dof"][n]]) for n in ("waist_yaw_joint", "waist_roll_joint", "waist_pitch_joint")})
+        T_wl = T_wp @ T_pl
+        return (T_wl[:3, :3] @ (R_LC @ pc.T)).T + T_wl[:3, 3]
+
+    def lidar_points():
+        """World points from the latest MID-360 scan through the ESTIMATED lidar pose (odometry pelvis x waist FK)."""
+        sc_ = lid["scan"]
+        if sc_ is None:
+            return None
+        p_ = np.asarray(sc_.xyz, float)
+        p_ = p_[np.isfinite(p_).all(1) & (np.linalg.norm(p_, axis=1) > 0.6)]        # own arms/hands inside 0.6 m
+        e_ = body.e; qn = body.ns["npy"](e_["art"].get_dof_positions())[0]
+        T_wp = np.eye(4); rx = body.odom.root_xyzw(); T_wp[:3, :3] = body.ns["quat_xyzw_to_matrix"](rx[3:7]); T_wp[:3, 3] = rx[:3]
+        T_pl = body.ns["model"].transform("pelvis", "mid360_link", {n: float(qn[e_["dof"][n]]) for n in ("waist_yaw_joint", "waist_roll_joint", "waist_pitch_joint")})
+        T_wl = T_wp @ T_pl
+        return (T_wl[:3, :3] @ p_.T).T + T_wl[:3, 3]
+
+    def try_anchor(t, why, walking=False):
+        pts = lidar_points() if LIDAR is not None else head_points()
+        sg_ = body.pose_sigma(); p_ = body.pose_lab()
+        if pts is None:
+            r_ = {"ok": False, "reason": "no depth frame"}
+        else:
+            r_ = MATCH.match(pts, p_[:2], sg_["xy_m"])
+        rec_ = {"t": round(t, 2), "why": why, "est_before": p_, "sigma_before": sg_, **r_}
+        s_lag = 0.05 if walking else 0.0
+        if r_.get("ok"):
+            s_new = max(float(r_["sigma_xy_m"]), 0.10) + s_lag
+            body.odom.correct(r_["dx"], r_["dy"], math.radians(r_["dyaw_deg"]), s_new, blend=walking)
+            rec_["sigma_set"] = round(s_new, 3); rec_["applied"] = "xy" + ("_blended" if walking else "")
+        elif str(r_.get("reason", "")).startswith("under-constrained") and r_.get("inliers", 0) >= MATCH.min_inliers \
+                and r_.get("inlier_frac", 0) >= MATCH.min_frac and r_.get("resid_m", 1) <= MATCH.max_resid \
+                and max(abs(r_.get("dx", 0)), abs(r_.get("dy", 0))) < r_.get("window_m", 0) - 1e-6 \
+                and max(r_.get("rise_x", 0), r_.get("rise_y", 0)) >= MATCH.min_curv:
+            # one axis constrained (e.g. only walls running along y in range): correct that axis only; the scalar sigma keeps the
+            # unconstrained axis's share: sigma^2 = match^2 + sigma_before^2 / 2
+            ax = "x" if r_["rise_x"] >= MATCH.min_curv else "y"
+            m_ = max(0.10, 1.5 * float(r_.get("resid_m", 0.0)) + 0.05) + s_lag
+            s_new = math.sqrt(m_ ** 2 + sg_["xy_m"] ** 2 / 2.0)
+            if s_new < sg_["xy_m"]:
+                body.odom.correct(r_["dx"] if ax == "x" else 0.0, r_["dy"] if ax == "y" else 0.0, 0.0, s_new, blend=walking)
+                rec_["sigma_set"] = round(s_new, 3); rec_["applied"] = ax
+                r_ = dict(r_, ok=True)
+        if r_.get("ok"):
+            rec_["est_after"] = body.pose_lab(); rec_["sigma_after"] = body.pose_sigma()
+        if pts is not None:                    # offline check data; the truth pose is added for scoring only (never used here)
+            try:
+                rt_ = body.ns["npy"](body.e["art"].get_root_transforms())[0]
+                np.savez_compressed(run / "anchors" / f"a_{len(RES['anchors']):03d}.npz", pts=np.asarray(pts, np.float32)[::4],
+                                    est=np.asarray(p_, float), truth_scoring_only=np.asarray(rt_[:7], float))
+            except Exception:
+                pass
+        rec_["source"] = a.anchor_source
+        RES["anchors"].append(rec_)
+        if not walking or r_.get("ok"):
+            ev("anchor", **{k: rec_.get(k) for k in ("t", "why", "ok", "reason", "dx", "dy", "dyaw_deg", "inliers", "resid_m", "sigma_xy_m")})
+        return bool(r_.get("ok"))
+
+    # ---- carrying: planned legs (map prior, offline) + live footprint-edge clearance from the MID-360 and head depth
+    CCm = _load("cb_carry_clearance", "crossbot/robots/g1/carry_clearance.py")
+    CPLAN = json.loads((REPO / "crossbot" / "robots" / "g1" / "station_carry_plan.json").read_text())
+    FOOT = np.asarray(CPLAN["footprint_pelvis_m"], float); R_SW = CCm.swept_radius(FOOT)
+    ST_BOX = (st_xy[0] - 0.915 - 0.06, st_xy[0] + 0.915 + 0.06, st_xy[1] - 0.455 - 0.06, st_xy[1] + 0.455 + 0.06)   # pick surface
+    TC_BOX = [v + dv for v, dv in zip(CPLAN["target"]["box_world"], (-0.06, 0.06, -0.06, 0.06))]                      # target surface
+    RES["carry"] = {"plan": {k: CPLAN[k] for k in ("source", "need_m", "need_note", "withdraw", "legs", "target", "people")},
+                    "footprint_pelvis_m": FOOT.tolist(), "swept_radius_m": round(R_SW, 3), "rule": "furniture >= 0.10 m from the footprint edge, <= 0.15 m/s; turns only where the swept circle clears 0.10 m; target surface exempt in the final approach and placement",
+                    "sensed": [], "min_sensed": None}
+    gate_state = {"last_scan": -1}
+
+    def sensor_points_world():
+        """MID-360 (all ranges; own body removed later by the footprint) and head depth, in the world through the ESTIMATED pose."""
+        out = []
+        sc_ = lid["scan"]
+        if sc_ is not None:
+            p_ = np.asarray(sc_.xyz, float); p_ = p_[np.isfinite(p_).all(1) & (np.linalg.norm(p_, axis=1) > 0.05)]
+            e_ = body.e; qn = body.ns["npy"](e_["art"].get_dof_positions())[0]
+            T_wp = np.eye(4); rx = body.odom.root_xyzw(); T_wp[:3, :3] = body.ns["quat_xyzw_to_matrix"](rx[3:7]); T_wp[:3, 3] = rx[:3]
+            T_wl = T_wp @ body.ns["model"].transform("pelvis", "mid360_link", {n: float(qn[e_["dof"][n]]) for n in ("waist_yaw_joint", "waist_roll_joint", "waist_pitch_joint")})
+            out.append((T_wl[:3, :3] @ p_.T).T + T_wl[:3, 3])
+        hp = head_points(step=6)
+        if hp is not None:
+            out.append(hp)
+        return np.vstack(out) if out else None
+
+    def in_box(W, bx):
+        return (W[:, 0] >= bx[0]) & (W[:, 0] <= bx[1]) & (W[:, 1] >= bx[2]) & (W[:, 1] <= bx[3])
+
+    def body_frame_points(phase_):
+        Wp = sensor_points_world()
+        if Wp is None:
+            return None
+        Wp = Wp[(Wp[:, 2] > 0.05) & (Wp[:, 2] < 1.9)]                          # floor and ceiling out
+        if phase_ == "c_withdraw":
+            Wp = Wp[~in_box(Wp, ST_BOX)]
+        elif phase_ in ("c_final", "c_place_wait"):
+            Wp = Wp[~in_box(Wp, TC_BOX)]
+        pe = body.pose_lab(); yw = math.radians(pe[3]); c_, s_ = math.cos(yw), math.sin(yw)
+        D = Wp[:, :2] - np.array(pe[:2])
+        return np.stack([c_ * D[:, 0] + s_ * D[:, 1], -s_ * D[:, 0] + c_ * D[:, 1]], 1)
+
+    def carry_gate(t, phase_):
+        """Live footprint-edge clearance on each new MID-360 scan. None when there is no new scan."""
+        if lid["n"] == gate_state["last_scan"]:
+            return None
+        gate_state["last_scan"] = lid["n"]
+        B = body_frame_points(phase_)
+        if B is None:
+            return {"ok": False, "why": "no sensor points"}
+        r_ = CCm.sensed_clearance(B, FOOT)
+        c_ = r_["clearance_m"]
+        row = {"t": round(t, 2), "phase": phase_, "clearance_m": None if not math.isfinite(c_) else round(c_, 3), "n": r_["n"],
+               "nearest_body": r_.get("nearest_body"), "est": body.pose_lab()}
+        RES["carry"]["sensed"].append(row)
+        if math.isfinite(c_) and (RES["carry"]["min_sensed"] is None or c_ < RES["carry"]["min_sensed"]["clearance_m"]):
+            RES["carry"]["min_sensed"] = row
+        ok = not math.isfinite(c_) or c_ >= CCm.FURNITURE_M
+        return {"ok": ok, "why": None if ok else f"footprint edge {c_:.3f} m from an obstacle (< {CCm.FURNITURE_M} m)", "clearance_m": row["clearance_m"],
+                "nearest_body": r_.get("nearest_body")}
+
+    def next_leg(t):
+        job["leg"] = job.get("leg", -1) + 1
+        L = CPLAN["legs"][job["leg"]]
+        if L["kind"] == "turn":
+            B = body_frame_points("c_turn")
+            own = CCm.inside(B, FOOT * 1.04) if B is not None and len(B) else None
+            rmin = float(np.min(np.linalg.norm(B[~own], axis=1))) if own is not None and (~own).any() else float("inf")
+            tc_ = rmin - R_SW
+            ev("turn_gate", sim_t=t, leg=job["leg"], swept_circle_clearance_m=round(tc_, 3) if math.isfinite(tc_) else None, need_m=CCm.FURNITURE_M)
+            RES["carry"].setdefault("turns", []).append({"leg": job["leg"], "at": L["at"], "sensed_swept_clearance_m": round(tc_, 3) if math.isfinite(tc_) else None})
+            if B is None or tc_ < CCm.FURNITURE_M:
+                RES["stopped"] = f"turn refused at leg {job['leg']}: swept circle clears {tc_:.3f} m"; return "end_wait", t
+            return "c_turn", t
+        return ("c_final" if L.get("final_approach") else "c_move"), t
+
+    S = {"steps": 0, "err": None, "bound": False}
+
+    def on_step(dt):
+        try:
+            S["steps"] += 1
+            host.sim_t = S["steps"] / 200.0
+            if S["bound"]:
+                for cb in host._phys:
+                    cb(dt)
+        except Exception:
+            S["err"] = traceback.format_exc()
+    sub = omni.physx.get_physx_interface().subscribe_physics_step_events(on_step)  # noqa: F841
+    omni.timeline.get_timeline_interface().play()
+
+    S0 = [float(v) for v in a.s0.split(",")]
+    S1 = [tx_w, a.s1_y]
+    phase, t_ph, last_cap, last_truth, pp, leg = "bind", 0.0, -1e9, -1e9, None, None
+    job = {}
+
+    def wrap(d):
+        return (d + 180.0) % 360.0 - 180.0
+
+    def body_vel_to(p_, goal, vmax, kp=0.8):
+        """Holonomic step toward goal with the heading held: world error -> body-frame (vx, vy)."""
+        dx_, dy_ = goal[0] - p_[0], goal[1] - p_[1]; yaw_ = math.radians(p_[3])
+        bx = math.cos(yaw_) * dx_ + math.sin(yaw_) * dy_; by = -math.sin(yaw_) * dx_ + math.cos(yaw_) * dy_
+        n_ = math.hypot(bx, by); sp = min(vmax, kp * n_)
+        return (sp * bx / n_, sp * by / n_) if n_ > 1e-6 else (0.0, 0.0), n_
+
+    def truth_sample(t):
+        ns_ = body.ns; e_ = body.e
+        try:
+            row = {"t": round(t, 2), "phase": e_.get("phase"), "driver_phase": phase}
+            rt_ = ns_["npy"](e_["art"].get_root_transforms())[0]; Rr_ = ns_["quat_xyzw_to_matrix"](rt_[3:7])
+            row["pelvis"] = [round(float(rt_[0]), 4), round(float(rt_[1]), 4), round(float(rt_[2]), 4), round(math.degrees(math.atan2(Rr_[1, 0], Rr_[0, 0])), 2)]
+            row["tray"] = np.round(ns_["pose"](e_["tray_v"]), 4).tolist() if e_.get("tray_v") is not None else None
+            if e_.get("cup_v"):
+                row["cups"] = [np.round(ns_["pose"](v_), 4).tolist() for v_ in e_["cup_v"]]
+            RES["truth"].append(row)
+        except Exception as ex:
+            RES.setdefault("truth_err", str(ex))
+
+    def corner_cap(pp_, p_):
+        """Speed cap: slow before a waypoint where the route turns (> 20 deg) and when off the planned segment (> 5 cm),
+        so the robot stays inside the corridor the route was planned in."""
+        P_ = np.asarray(pp_.path); i_ = pp_.seg
+        a_, b_ = P_[i_], P_[min(i_ + 1, len(P_) - 1)]
+        ab = b_ - a_; L_ = float(np.linalg.norm(ab))
+        cap = a.v_max
+        if L_ > 1e-6:
+            xt = abs(float(np.cross(ab / L_, np.asarray(p_[:2]) - a_)))
+            if xt > 0.05:
+                cap = min(cap, 0.10)
+        if i_ + 2 < len(P_):
+            c_ = P_[i_ + 2]; bc = c_ - b_
+            if np.linalg.norm(bc) > 1e-6 and L_ > 1e-6:
+                ang = math.degrees(math.acos(np.clip(ab @ bc / (L_ * np.linalg.norm(bc)), -1, 1)))
+                if ang > 20 and float(np.linalg.norm(b_ - np.asarray(p_[:2]))) < 0.6:
+                    cap = min(cap, 0.10)
+        return cap
+
+    def seat_check(route, sigma):
+        need = 0.3 + sigma + 0.25
+        d = min(min(math.dist(p, s) for s in seats) for p in route)
+        return d, need
+
+    while app.is_running():
+        app.update()
+        t = host.sim_t
+        if S["err"]:
+            ev("physics_error", trace=S["err"][-2500:]); RES["error"] = S["err"][-2500:]; break
+        if not S["bound"]:
+            v = SimulationManager.get_physics_sim_view()
+            if v is not None:
+                body.ns["_init_env_views"](body.e, v); body.ns["view"] = v; body._view = v; body._bound = True
+                S["bound"] = True; ev("bound", sim_t=t)
+            continue
+        if t - last_cap >= 1.0 / a.cam_hz - 1e-9:
+            for n, an in anns.items():
+                d = an.get_data()
+                if d is not None and getattr(d, "size", 0):
+                    rec.frame(n, t, np.ascontiguousarray(np.asarray(d)[..., :3], dtype=np.uint8))
+            last_cap = t
+        if t - last_truth >= 0.5:
+            truth_sample(t); last_truth = t
+        if LIDAR is not None:
+            for s_ in LIDAR.fetch():
+                lid["scan"] = s_; lid["n"] += 1
+        p = body.pose_lab(); sg = body.pose_sigma()
+        if body.fallen():
+            ev("fell_own_sensors", sim_t=t, pose=p, phase=phase); RES["fell"] = t; break
+        if not sg or not math.isfinite(sg["xy_m"]) or sg["xy_m"] > sig_lim:
+            ev("sigma_limit", sim_t=t, phase=phase, sigma=sg)
+            RES["stopped"] = "pose uncertainty unavailable or over limit"
+            break                       # timeline pauses below, including during hosted pick
+        walking_now = phase in ("walk", "shift", "c_withdraw", "c_move", "c_final", "c_backoff")
+        if (walking_now and LIDAR is not None and a.match_every > 0 and t - lid["last_match_t"] >= a.match_every
+                and abs(body.odom.wz_lp) <= a.match_max_wz and not a.no_anchor):
+            lid["last_match_t"] = t
+            if try_anchor(t, "walking", walking=True):
+                p = body.pose_lab(); sg = body.pose_sigma()
+        if phase == "bind":
+            if t >= 3.0:
+                phase = "plan"
+        elif phase == "plan":
+            if sg["xy_m"] > sig_lim:
+                ev("sigma_limit", sim_t=t, sigma=sg); RES["stopped"] = "sigma limit before the walk"; break
+            infl = disk + sg["xy_m"] + a.track_margin
+            try:
+                route = np.asarray(CR.plan(np.array(p[:2]), np.array(S0), CR.load_map(infl)), float)
+            except Exception as ex:
+                ev("no_path", sim_t=t, target="s0", why=str(ex), inflation_m=round(infl, 3)); RES["stopped"] = f"no path to s0 at {infl:.2f} m: {ex}"; break
+            dseat, need = seat_check(route, sg["xy_m"])
+            leg = {"target": "s0", "route": np.round(route, 3).tolist(), "inflation_m": round(infl, 3), "min_seat_dist_m": round(dseat, 3), "seat_need_m": round(need, 3)}
+            if dseat < need:
+                ev("seat_clearance_refused", **leg); RES["stopped"] = "seat clearance"; break
+            pp = CR.PurePursuit(route, v_max=a.v_max, v_min=0.08)
+            ev("walk_start", **leg, est=p, sigma=sg); phase, t_ph = "walk", t
+        elif phase == "walk":
+            vx, wz = pp.step(np.array(p[:2]), math.radians(p[3])); vx = min(vx, corner_cap(pp, p))
+            body.drive(vx, 0.0, wz, "hold")
+            if pp.done:
+                body.drive(0.0, 0.0, 0.0, "hold"); phase, t_ph = "face", t
+                ev("at_s0", sim_t=t, est=p, sigma=sg)
+            elif t - t_ph > a.leg_timeout:
+                ev("walk_timeout", sim_t=t, est=p); RES["stopped"] = "walk timeout"; break
+        elif phase == "face":                   # turn in place at s0 (full disk) to face the station (+y)
+            err = wrap(90.0 - p[3])
+            if abs(err) > 3.0 and t - t_ph < 20:
+                body.drive(0.0, 0.0, float(np.clip(math.radians(1.5 * err), -0.4, 0.4)), "hold")
+            else:
+                body.drive(0.0, 0.0, 0.0, "hold"); phase, t_ph = "anchor0", t
+        elif phase == "anchor0":
+            body.drive(0.0, 0.0, 0.0, "hold")
+            if t - t_ph >= 1.2:
+                try_anchor(t, "s0"); phase, t_ph = "shift", t
+                ev("shift_start", sim_t=t, est=body.pose_lab(), sigma=body.pose_sigma(), target=S1,
+                   corridor_clearance_map_m=None)
+        elif phase == "shift":                  # heading held, walk to s1 (straight, no turning near furniture)
+            (vx, vy), dist = body_vel_to(p, S1, 0.12)
+            wz = float(np.clip(math.radians(1.5 * wrap(90.0 - p[3])), -0.2, 0.2))
+            body.drive(vx, vy, wz, "hold")
+            if t - t_ph > 40 and dist >= 0.04:
+                body.drive(0.0, 0.0, 0.0, "hold")
+                ev("stance_not_reached", sim_t=t, est=p, distance_m=dist)
+                RES["stopped"] = "stance not reached"
+                break
+            if dist < 0.04:
+                body.drive(0.0, 0.0, 0.0, "hold"); phase, t_ph = "stance_settle", t
+                job["stance_ref"] = p[:2]
+                ev("at_s1", sim_t=t, est=p, sigma=sg, dist=round(dist, 3))
+        elif phase in ("stance_settle", "pre_pick") and math.dist(p[:2], job["stance_ref"]) > 0.05:
+            body.drive(0.0, 0.0, 0.0, "hold")
+            ev("stance_drift", sim_t=t, phase=phase, estimated_drift_m=math.dist(p[:2], job["stance_ref"]))
+            RES["stopped"] = "pelvis drift exceeded 5 cm before grasp"
+            break
+        elif phase == "stance_settle":
+            body.drive(0.0, 0.0, 0.0, "hold")
+            if t - t_ph >= 2.0 and t - job.get("t_perc_try", -1e9) >= 1.0:
+                job["t_perc_try"] = t; job["perc_tries"] = job.get("perc_tries", 0) + 1
+                tp0, W0 = perceive("stance_arms_low", t)
+                if tp0 is not None:
+                    body.e["tray_world_perc"] = W0; body.e["perc_cups"] = tp0.cups; job["perc0"] = tp0
+                    phase, t_ph = "pre_pick", t
+                elif job["perc_tries"] >= 3:
+                    RES["stopped"] = "tray not perceived at the stance (3 tries): " + str(W0); break
+        elif phase == "pre_pick":
+            # rim grip: the validated walking posture keeps the hands low; standing at s1 (hands still short of the table edge)
+            # the arms move in joint space to 3 cm above the pinch pre-grasp, then the pick walks in with the hands above the table
+            body.drive(0.0, 0.0, 0.0, "hold")
+            ns_ = body.ns; ctrl_ = body.e["ctrl"]; Mm = ns_["M"]
+            if "q_from" not in job:
+                job["q_from"] = {s_: ctrl_.upper_goal[ctrl_.arm_slices[s_]].copy() for s_ in ("left", "right")}
+                job["q_to"] = dict(job["q_from"])
+                if ns_.get("RIM") is not None:
+                    Tn = np.eye(4); Tn[:3, 3] = (ns_["TRAY_X"], 0.0, ns_["TRAY_TORSO_Z"] - ns_["LIFT"])
+                    errs_ = {}
+                    for s_, sy in (("left", 1.0), ("right", -1.0)):
+                        Tw = Tn @ ns_["RIM"]["grasp"][s_]; Tw = Tw.copy(); Tw[2, 3] += ns_["args"].rim_up + 0.01
+                        best_ = None
+                        for q0 in (job["q_from"][s_], np.array([-1.05, 1.16 * sy, -1.12 * sy, 0.3, 0.5 * sy, -1.24, -0.67 * sy]),
+                                   np.array([-1.1, 1.0 * sy, -1.1 * sy, 0.5, 0.6 * sy, -1.3, -0.6 * sy])):
+                            q_, i_ = ctrl_.ik[s_].solve(Tw, q0=np.asarray(q0, float), iters=400)
+                            if i_["pos_err"] < 0.003:
+                                d_ = float(np.linalg.norm(q_ - job["q_from"][s_]))
+                                if best_ is None or d_ < best_[0]:
+                                    best_ = (d_, q_, i_["pos_err"])
+                        if best_ is None:
+                            raise RuntimeError(f"rim pre-grasp raise: no IK for {s_}")
+                        job["q_to"][s_] = best_[1]; errs_[s_] = round(1000 * best_[2], 1)
+                    ev("raise_start", sim_t=t, ik_err_mm=errs_, q_to={k: np.round(v, 2).tolist() for k, v in job["q_to"].items()})
+                job["t_raise"] = t
+            a_ = min(1.0, (t - job["t_raise"]) / 6.0)
+            ctrl_.set_upper({n: float(v) for s_ in ("left", "right")
+                             for n, v in zip(Mm.ARM_JOINTS[s_], (1 - a_) * job["q_from"][s_] + a_ * job["q_to"][s_])})
+            if t - job["t_raise"] >= 7.0:
+                body.e["ext_perc_wait"] = True          # tray_sim waits at its stop for the re-perception below
+                body.begin_pick("tray"); phase, t_ph = "pick", t
+                ev("pick_start", sim_t=t, est=p, sigma=sg)
+        elif phase == "pick":
+            if body.e.get("phase") == "stop" and body.e.get("ext_perc_wait"):
+                job.setdefault("t_stop", t)
+                if t - job["t_stop"] >= 1.0 and t - job.get("t_refresh_try", -1e9) >= 1.0:
+                    job["t_refresh_try"] = t; job["refresh_tries"] = job.get("refresh_tries", 0) + 1
+                    prior_ = np.linalg.inv(est_torso()) @ body.e["tray_world_perc"]
+                    tpr, Wr = perceive("stance_arms_raised", t, prior=prior_)
+                    pc_ = (tpr.prior_consistency or {}) if tpr is not None else {}
+                    if tpr is not None and pc_.get("ok"):
+                        body.e["tray_world_perc"] = Wr; body.e["perc_cups"] = tpr.cups; job["perc_stance"] = tpr
+                        body.e["ext_perc_wait"] = False
+                    elif job["refresh_tries"] >= 3:
+                        # keep the arms-low perception carried by odometry (own sensors); recorded, not a simulator fallback
+                        ev("refresh_kept_odometry_transport", sim_t=t, reason=str(Wr) if tpr is None else pc_)
+                        job["perc_stance"] = None; body.e["ext_perc_wait"] = False
+            out = body.pick_step(t)
+            if out is not None:
+                job["pick"] = out
+                ev("pick_result", sim_t=t, ok=out.get("ok"), reason=out.get("reason"), fallbacks=[f["id"] for f in out.get("fallbacks", [])],
+                   grasp_check=(out.get("measured") or {}).get("grasp_check"))
+                for f in out.get("fallbacks", []):
+                    RES["fallbacks"].append(f)
+                if not out.get("ok"):
+                    RES["stopped"] = "pick failed: " + str(out.get("reason")); phase, t_ph = "end_wait", t
+                else:
+                    job["pick_pose"] = body.pose_lab(); phase, t_ph = "settle_hold", t
+            elif t - t_ph > 90:
+                ev("pick_timeout", sim_t=t, phase_tray_sim=body.e.get("phase")); RES["stopped"] = "pick timeout"; break
+        elif phase == "settle_hold":
+            body.drive(0.0, 0.0, 0.0, "carry")
+            if t - t_ph >= 1.5 and t - job.get("t_lift_try", -1e9) >= 1.0:
+                job["t_lift_try"] = t; job["lift_tries"] = job.get("lift_tries", 0) + 1
+                e_ = body.e; lt_ = e_.get("lift_trim") or {}
+                lift_cmd = float(body.ns["LIFT"]) + float(lt_.get("raise_mm", 0.0)) / 1000.0
+                T_exp = e_["T_torso_tray_g"].copy(); T_exp[:3, 3] += T_exp[:3, :3] @ np.array([0.0, 0.0, lift_cmd])
+                tpl, Wl = perceive("lifted", t, prior=T_exp)
+                gc = ((job.get("pick") or {}).get("measured") or {}).get("grasp_check") or {}
+                fk_rise = body.ns["wrist_fk_z"](e_) - e_["wrist_z_close"] if e_.get("wrist_z_close") is not None else float("nan")
+                chk = {"tactile_ok": gc.get("ok") is True, "tactile_N": gc.get("contact_N"), "lift_cmd_m": round(lift_cmd, 4),
+                       "fk_rise_m": round(fk_rise, 4)}
+                if tpl is not None:
+                    W0_ = body.e["tray_world_perc"]
+                    rise = float(Wl[2, 3] - W0_[2, 3])
+                    dxy = float(np.linalg.norm((np.linalg.inv(T_exp) @ tpl.T_torso_tray)[:2, 3]))
+                    chk.update(camera_rise_m=round(rise, 4), xy_vs_hands_m=round(dxy, 4), tilt_deg=tpl.tilt_deg,
+                               cups_before=sum(1 for c in (body.e.get("perc_cups") or []) if c.get("on_tray")),
+                               cups_after=sum(1 for c in tpl.cups if c.get("on_tray")))
+                    chk["co_motion_ok"] = bool(rise >= 0.6 * lift_cmd and rise <= lift_cmd + 0.02 and abs(rise - fk_rise) <= 0.015
+                                               and dxy <= 0.03 and tpl.tilt_deg is not None and tpl.tilt_deg <= 12.0)
+                else:
+                    chk.update(co_motion_ok=False, camera="tray not perceived after the lift: " + str(Wl))
+                chk["pickup_ok"] = bool(chk["tactile_ok"] and chk["co_motion_ok"])
+                if chk["pickup_ok"] or job["lift_tries"] >= 3:
+                    RES["pickup"] = chk; ev("pickup_check", sim_t=t, **chk)
+                    if not chk["pickup_ok"]:
+                        RES["stopped"] = "pickup not verified (tactile and head-camera co-motion required)"; phase, t_ph = "end_wait", t
+                    else:
+                        job["T_hold"] = T_exp; job["wd_to"] = [body.pose_lab()[0], CPLAN["withdraw"]["to"][1]]; phase, t_ph = "c_withdraw", t
+                        ev("carry_start", sim_t=t, est=body.pose_lab(), sigma=sg)
+        elif phase in ("c_withdraw", "c_move", "c_turn", "c_final"):
+            gate = carry_gate(t, phase)
+            if gate is not None and not gate["ok"]:
+                body.drive(0.0, 0.0, 0.0, "carry"); RES["stopped"] = "carry blocked: " + gate["why"]
+                ev("carry_blocked", sim_t=t, phase=phase, **gate); phase, t_ph = "end_wait", t
+            elif phase == "c_turn":
+                L = CPLAN["legs"][job["leg"]]
+                err = wrap(L["yaw_deg"] - p[3])
+                if abs(err) > 3.0 and t - t_ph < 30:
+                    body.drive(0.0, 0.0, float(np.clip(math.radians(1.5 * err), -0.25, 0.25)), "carry")
+                else:
+                    body.drive(0.0, 0.0, 0.0, "carry"); phase, t_ph = next_leg(t)
+            else:
+                tgt = job["wd_to"] if phase == "c_withdraw" else CPLAN["legs"][job["leg"]]["to"]
+                yaw_ref = 90.0 if phase == "c_withdraw" else CPLAN["legs"][job["leg"]]["yaw_deg"]
+                vmax = 0.06 if phase in ("c_withdraw", "c_final") else 0.12            # <= 0.15 m/s carrying
+                (vx, vy), dist = body_vel_to(p, tgt, vmax)
+                body.drive(vx, vy, float(np.clip(math.radians(1.5 * wrap(yaw_ref - p[3])), -0.15, 0.15)), "carry")
+                if dist < 0.04:
+                    body.drive(0.0, 0.0, 0.0, "carry"); ev("leg_done", sim_t=t, phase=phase, leg=job.get("leg"), est=p, sigma=sg)
+                    if phase == "c_final":
+                        phase, t_ph = "c_place", t
+                    else:
+                        phase, t_ph = "c_pause", t
+                elif t - t_ph > 90:
+                    body.drive(0.0, 0.0, 0.0, "carry"); RES["stopped"] = f"carry leg timeout ({phase}, leg {job.get('leg')})"
+                    ev("leg_timeout", sim_t=t, phase=phase, est=p, dist=round(dist, 3)); phase, t_ph = "end_wait", t
+        elif phase == "c_pause":                # stand still 1 s, re-anchor on static structure, then the next leg
+            body.drive(0.0, 0.0, 0.0, "carry")
+            if t - t_ph >= 1.0:
+                if not a.no_anchor:
+                    try_anchor(t, f"carry_leg_{job.get('leg')}")
+                phase, t_ph = next_leg(t)
+        elif phase == "c_place":
+            body.drive(0.0, 0.0, 0.0, "carry")
+            if t - t_ph >= 1.5:
+                T_w_t = est_torso(); T_tw = T_w_t @ job["T_hold"]
+                bx = CPLAN["target"]["box_world"]; cxy = T_tw[:2, 3]
+                inside_m = min(cxy[0] - bx[0], bx[1] - cxy[0], cxy[1] - bx[2], bx[3] - cxy[1]) - 0.1645
+                drop = float(T_tw[2, 3] - CPLAN["target"]["top_height_prior_m"]) + 0.02
+                RES["place_request"] = {"tray_centre_est": np.round(cxy, 3).tolist(), "tray_inside_table_m": round(float(inside_m), 3),
+                                        "drop_max_m": round(drop, 3), "table_top_prior_m": CPLAN["target"]["top_height_prior_m"]}
+                ev("place_request", sim_t=t, **RES["place_request"])
+                if inside_m < 0.03 or not (0.0 < drop < 0.15):
+                    RES["stopped"] = "place refused: tray not over table_c or implausible drop"; phase, t_ph = "end_wait", t
+                else:
+                    body.e["ext_rim_place"] = {"drop_max_m": drop, "q_walk": job["q_from"]}; phase, t_ph = "c_place_wait", t
+        elif phase == "c_place_wait":           # tray_sim runs the tactile-servoed place; no base command (it holds still)
+            gate = carry_gate(t, "c_final")
+            rp_ = body.e.get("rp") or {}
+            if body.e.get("phase") == "rp_refused":
+                RES["place"] = {"ok": False, "why": rp_.get("why"), "touch": rp_.get("touch")}; RES["stopped"] = "place refused: " + str(rp_.get("why"))
+                ev("place_refused", sim_t=t, **RES["place"]); phase, t_ph = "end_wait", t
+            elif rp_.get("done_t") is not None:
+                RES["place"] = {"released": True, "touch": rp_.get("touch"), "ik_err_mm": rp_.get("ik_err_mm"), "load_trace_n": len(rp_.get("load", []))}
+                phase, t_ph = "c_verify", t
+            elif t - t_ph > 60:
+                RES["stopped"] = "place timeout"; phase, t_ph = "end_wait", t
+        elif phase == "c_verify":               # arms back in the walking posture: the head camera checks the placed tray
+            body.drive(0.0, 0.0, 0.0, "hold")
+            if t - t_ph >= 1.5 and t - job.get("t_ver_try", -1e9) >= 1.0:
+                job["t_ver_try"] = t; job["ver_tries"] = job.get("ver_tries", 0) + 1
+                T_w_t = est_torso(); W_exp = T_w_t @ job["T_hold"]; W_exp[2, 3] -= RES["place"]["touch"]["descent_mm"] / 1000.0
+                prior_ = np.linalg.inv(T_w_t) @ W_exp
+                tpv, Wv = perceive("placed", t, prior=prior_)
+                if tpv is not None:
+                    bx = CPLAN["target"]["box_world"]; cxy = Wv[:2, 3]
+                    inside_m = min(cxy[0] - bx[0], bx[1] - cxy[0], cxy[1] - bx[2], bx[3] - cxy[1]) - 0.1645
+                    chk = {"tray_world_est": np.round(Wv[:3, 3], 3).tolist(), "height_above_top_prior_m": round(float(Wv[2, 3] - CPLAN["target"]["top_height_prior_m"]), 4),
+                           "inside_table_m": round(float(inside_m), 3), "tilt_deg": tpv.tilt_deg,
+                           "cups_on_tray": sum(1 for c in tpv.cups if c.get("on_tray"))}
+                    chk["ok"] = bool(abs(chk["height_above_top_prior_m"]) <= 0.02 and inside_m >= 0.0 and tpv.tilt_deg is not None and tpv.tilt_deg <= 5.0)
+                    RES["place"].update(verify=chk, ok=chk["ok"]); ev("place_verify", sim_t=t, **chk)
+                    phase, t_ph = "c_backoff", t; job["bo0"] = body.pose_lab()
+                elif job["ver_tries"] >= 3:
+                    RES["place"].update(ok=False, verify="placed tray not perceived: " + str(Wv)); phase, t_ph = "c_backoff", t; job["bo0"] = body.pose_lab()
+        elif phase == "c_backoff":              # not carrying: straight back 0.30 m, heading held, slow (table edge is the target)
+            d_ = math.dist(p[:2], job["bo0"][:2])
+            if d_ < 0.30 and t - t_ph < 30:
+                yaw_ = math.radians(p[3]); body.drive(-0.08, 0.0, float(np.clip(math.radians(1.5 * wrap(180.0 - p[3])), -0.15, 0.15)), "hold")
+            else:
+                body.drive(0.0, 0.0, 0.0, "hold"); ev("backoff_done", sim_t=t, est=p, moved_m=round(d_, 3)); phase, t_ph = "end_wait", t
+        elif phase == "end_wait":
+            try:
+                body.drive(0.0, 0.0, 0.0, "carry" if body.e.get("phase") == "ext_hold" else "hold")
+            except RuntimeError:
+                pass
+            if t - t_ph >= 3.0:
+                truth_sample(t); break
+        if t > a.max_sim:
+            ev("max_sim", sim_t=t); RES["stopped"] = "max sim time"; break
+    omni.timeline.get_timeline_interface().pause()
+    RES["score"] = body.score_log
+    RES["job"] = {k: v for k, v in job.items() if k not in ("pick", "q_from", "q_to")}; RES["pick"] = job.get("pick")
+    try:
+        RES["tray_sim_metrics"] = body.ns["metrics"](body.e)
+    except Exception as ex:
+        RES["tray_sim_metrics_err"] = str(ex)
+    RES["grasp_plan"] = {"rim": body.ns.get("RIM") and {k: body.ns["RIM"][k] for k in ("pre", "pinch", "tips", "theta_deg", "x_off", "wrist_in_tray")},
+                         "pre_lift_disp": body.e.get("pre_lift_disp"), "lift_trim": body.e.get("lift_trim")}
+    rec.close()
+    RES["video"] = build_videos(str(run / "rec"), a.cam_hz, tile=(960, 540), order=("wide", "station", "hands", "hands_w", "g1_head"))
+    ev("done")
+except Exception:
+    RES["error"] = traceback.format_exc()[-4000:]; print(RES["error"], flush=True)
+finally:
+    if body is not None and "score" not in RES:
+        RES["score"] = getattr(body, "score_log", None)
+    dump()
+    app.close()

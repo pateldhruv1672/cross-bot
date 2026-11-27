@@ -241,6 +241,56 @@ class TrayCarry:
         return best
 
 
+    @staticmethod
+    def rim_pinch(tray: TraySpec = TraySpec(), model=None, theta_deg: float = 65.0, x_off: float = -0.02,
+                  shape=(0.3, 0.8, 0.5, 0.5, 0.5, 0.5), press_m: float = 0.004, finger_squeeze: float = 0.03) -> dict:
+        """End-wall pinch from above (2026-11-27, lowered café station): no part of the hand goes under the tray, so it works
+        on a plain table top with the tray flush with (or fully on) the table, and releases on any table.
+
+        Each hand comes over its short end wall with the fingers pointing inward along the long axis (along the table edge),
+        tilted theta_deg below horizontal; the curled fingers (shape[2:]) hang inside the wall against its inner face, the
+        rotated thumb (shape[1]) hangs outside against the outer face, and the thumb flex (pinch) squeezes the wall between
+        them. Placement by FK on the URDF (no contact model): the outer of the index / middle tips sits 4 mm inside the inner
+        face, 22 mm above the floor underside, finger span centred at x_off in the tray frame (toward the robot). Every sampled
+        point of the hand stays >= 10 mm above the floor underside (the table top) and >= 8 mm above the rim where it crosses
+        the wall. Arm IK (offline, tray 0.30 m ahead of torso_link): reachable with >= 0.22 rad joint margin at 65 deg.
+        Returns {"grasp": {side: wrist T in the tray frame}, "pre": shape with the thumb open, "pinch": squeeze closure,
+        "tips": FK tip positions (left, tray frame), "theta_deg", "x_off"}."""
+        from crossbot.robots.revo2 import Revo2Hand
+        from .model import default_model
+        m = model or default_model()
+        hand = Revo2Hand("left", m)
+        yo = tray.length_y / 2; yi = yo - tray.wall
+
+        def pts(cmd):
+            q = hand.to_joint_targets(cmd)
+            return {n: m.transform("left_wrist_yaw_link", f"left_{n}", q)[:3, 3]
+                    for n in ("index_tip_Link", "middle_tip_Link", "ring_tip_Link", "pinky_tip_Link", "thumb_tip_Link")}
+        th = math.radians(theta_deg); s_, c_ = math.sin(th), math.cos(th)
+        R = np.column_stack([np.array([0.0, -c_, -s_]), np.array([0.0, -s_, c_]), np.cross([0.0, -c_, -s_], [0.0, -s_, c_])])
+        P = {k: R @ v for k, v in pts(tuple(shape)).items()}
+        p = np.array([x_off - float(np.mean([P[k][0] for k in ("index_tip_Link", "middle_tip_Link", "ring_tip_Link", "pinky_tip_Link")])),
+                      (yi - 0.004) - max(P["index_tip_Link"][1], P["middle_tip_Link"][1]), 0.022 - P["index_tip_Link"][2]])
+        pinch = None
+        for f in np.arange(float(shape[0]), 1.0001, 0.0125):
+            cmd = (round(float(f), 4), shape[1]) + tuple(min(1.0, v + finger_squeeze) for v in shape[2:])
+            if (R @ pts(cmd)["thumb_tip_Link"] + p)[1] <= yo - press_m:
+                pinch = cmd
+                break
+        if pinch is None:
+            pinch = (1.0, shape[1]) + tuple(min(1.0, v + finger_squeeze) for v in shape[2:])
+        S = np.diag([1.0, -1.0, 1.0])
+        out = {}
+        for side, sy in (("left", 1.0), ("right", -1.0)):
+            T = np.eye(4); T[:3, :3] = R if side == "left" else S @ R @ S
+            T[:3, 3] = p * np.array([1.0, sy, 1.0]); out[side] = T
+        pre = (0.0, shape[1]) + tuple(shape[2:])
+        tips = {"grasp": {k: (v + p).round(4).tolist() for k, v in P.items()},
+                "pre_thumb": (R @ pts(pre)["thumb_tip_Link"] + p).round(4).tolist(),
+                "pinch_thumb": (R @ pts(pinch)["thumb_tip_Link"] + p).round(4).tolist()}
+        return {"grasp": out, "pre": pre, "pinch": tuple(float(v) for v in pinch), "tips": tips, "theta_deg": theta_deg, "x_off": x_off,
+                "wrist_in_tray": p.round(4).tolist()}
+
     # ---------- targets ----------
     def tray_target(self, p_pelvis, R_pelvis, omega_b, waist_q: dict, dt: float = 0.02) -> np.ndarray:
         """Tray pose in torso_link for this tick, from the measured pelvis pose (IMU/base estimate) and waist joints."""
