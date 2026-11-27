@@ -337,8 +337,8 @@ try:
         HR["f"].write(json.dumps(row) + "\n")
 
     def set_rule_ref(t, why):
-        fb, _ = feet_now(); p_ = body.pose_lab()
-        SRULE.set_reference(p_[:2], math.radians(p_[3]), fb)
+        fb, fh_r = feet_now(); p_ = body.pose_lab()
+        SRULE.set_reference(p_[:2], math.radians(p_[3]), fb, fh_r)
         ev("stance_rule_ref", sim_t=t, why=why, est=p_, feet_b={k: [round(float(x), 4) for x in v[:2]] for k, v in fb.items()})
 
     def rule_check(t):

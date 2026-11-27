@@ -4,8 +4,8 @@ The earlier 5 cm pelvis test measured the wrong thing: with planted feet the GR0
 balance the arms (quasi-static, g1pick7_r2). This rule watches the feet instead, from the robot's own sensors only:
   - foot positions = estimated pelvis pose (leg-inertial odometry corrected by the standing MID-360 scan-to-scan fixes)
     composed with the leg kinematics (joint encoders);
-  - stop if either foot moves more than foot_max_m (2 cm) or a step is taken (a foot lifts more than step_lift_m above
-    the other in the gravity frame);
+  - stop if either foot moves more than foot_max_m (2 cm) or a step is taken (a foot rises more than step_lift_m above
+    its own tilt-corrected height at the reference, measured against the lower foot);
   - allow the pelvis to shift relative to the feet up to rel_max_m (12 cm);
   - stop if the lidar-referenced base (midpoint of the feet) moves more than base_max_m (5 cm).
 Truth is never an input."""
@@ -32,10 +32,24 @@ class StanceDriftRule:
         R = _rz(yaw_rad)
         return {k: np.asarray(pose_xy, float)[:2] + R @ np.asarray(v, float)[:2] for k, v in feet_b.items()}
 
-    def set_reference(self, pose_xy, yaw_rad, feet_b: Dict[str, Sequence[float]]):
+    def set_reference(self, pose_xy, yaw_rad, feet_b: Dict[str, Sequence[float]], feet_h: Optional[Dict[str, float]] = None):
         fw = self._world(pose_xy, yaw_rad, feet_b)
         self.ref = {"feet_w": fw, "mid_w": (fw["left"] + fw["right"]) / 2.0,
-                    "rel_b": -(np.asarray(feet_b["left"], float)[:2] + np.asarray(feet_b["right"], float)[:2]) / 2.0}
+                    "rel_b": -(np.asarray(feet_b["left"], float)[:2] + np.asarray(feet_b["right"], float)[:2]) / 2.0,
+                    "h": {k: float(v) for k, v in feet_h.items()} if feet_h else None}
+
+    def _lift(self, feet_h):
+        """Step (coordinator 10:3x, stationLowered/stanceDriftRule/stepDefinition): a foot rising more than step_lift above its
+        own tilt-corrected height at the reference. Heights are pelvis-relative, so each foot's rise is measured against the
+        lower foot's change (the supporting foot stays on the floor), which keeps a pelvis squat or rise out of it. A static
+        height difference between the feet (g1pick11_r2: left foot resting 2 cm higher) is not a step."""
+        if not feet_h:
+            return 0.0
+        if self.ref.get("h") is None:                     # no reference heights: the old absolute difference
+            return abs(float(feet_h["left"]) - float(feet_h["right"]))
+        d = {k: float(feet_h[k]) - self.ref["h"][k] for k in self.ref["h"]}
+        lo = min(d.values())
+        return max(v - lo for v in d.values())
 
     def check(self, pose_xy, yaw_rad, feet_b: Dict[str, Sequence[float]], feet_h: Optional[Dict[str, float]] = None) -> dict:
         if self.ref is None:
@@ -46,7 +60,7 @@ class StanceDriftRule:
         base = float(np.linalg.norm(mid - self.ref["mid_w"]))
         rel_b = -(np.asarray(feet_b["left"], float)[:2] + np.asarray(feet_b["right"], float)[:2]) / 2.0
         rel = float(np.linalg.norm(rel_b - self.ref["rel_b"]))
-        lift = abs(float(feet_h["left"]) - float(feet_h["right"])) if feet_h else 0.0
+        lift = self._lift(feet_h)
         why = []
         if lift > self.step_lift: why.append(f"step: foot lifted {lift * 100:.1f} cm")
         for k, v in foot.items():
