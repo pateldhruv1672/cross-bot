@@ -136,8 +136,14 @@ class G1LegOdometry:
         feet = foot_positions(self.model, q)
         w = np.asarray(gyro, float); a = np.asarray(accel, float)
         self.gyro = w; self.accel = a                      # last raw IMU sample (logged for offline attitude replay)
+        if getattr(self, "imu_log", None) is not None:     # optional full-rate raw IMU record (own sensor) for offline replay
+            self.imu_log.write("%.5f %.6f %.6f %.6f %.5f %.5f %.5f\n" % (t, w[0], w[1], w[2], a[0], a[1], a[2]))
+        if getattr(self, "policy_ahrs", None) is not None and self._t is not None:
+            self.policy_ahrs.update(w, a, t - self._t, yaw0=self.yaw)
         if self._t is None:
             self._t, self._feet = t, feet
+            if getattr(self, "policy_ahrs", None) is not None:
+                self.policy_ahrs.update(w, a, 0.0, yaw0=self.yaw)
             return
         dt = t - self._t
         if dt <= 0:

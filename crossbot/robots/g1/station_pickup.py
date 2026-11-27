@@ -55,6 +55,10 @@ ap.add_argument("--dock-pulses", type=int, default=0, help="DIAGNOSTIC (walk-hol
                 "instead of the route: --pulse-v m/s straight ahead for --pulse-s s, then zero for --pulse-rest s; each checked against the "
                 "inflated map first (refused -> stop)")
 ap.add_argument("--pulse-v", type=float, default=0.15); ap.add_argument("--pulse-s", type=float, default=3.0); ap.add_argument("--pulse-rest", type=float, default=8.0)
+ap.add_argument("--policy-attitude", default="odom", choices=["odom", "ahrs"], help="attitude fed to the lower-body policy: 'odom' = the "
+                "leg odometry's attitude (raw gyro + 0.25 s accelerometer pull), 'ahrs' = attitude_filter.MahonyAHRS (pelvis IMU only, "
+                "bias-corrected gyro, weak accelerometer pull, online bias) with the odometry's yaw. Navigation and gates are unchanged.")
+ap.add_argument("--imu-log", action="store_true", help="write the raw pelvis IMU at the physics rate to imu_full.txt (offline replay)")
 ap.add_argument("--diag-policy-truth-attitude", action="store_true", help="DIAGNOSTIC ONLY, not deployable: the lower-body policy gets the "
                 "simulator's true pelvis attitude and body rates instead of the IMU filter (position, navigation and every gate keep the "
                 "robot's own estimate)")
@@ -459,6 +463,7 @@ try:
             vt_ = body.ns["npy"](e_["art"].get_root_velocities())[0]
             Rt_ = body.ns["quat_xyzw_to_matrix"](rt_[3:7])
             row["truth_scoring_only"] = {"root": [round(float(v), 5) for v in rt_[:7]], "gyro_b": [round(float(v), 5) for v in Rt_.T @ vt_[3:6]],
+                                         "angvel_world": [round(float(v), 5) for v in vt_[3:6]],
                                          "feet": {s_: [round(float(v), 4) for v in lt_[e_["L"][f"{s_}_ankle_roll_link"], :3]] for s_ in ("left", "right")}}
         except Exception:
             pass
@@ -882,6 +887,36 @@ try:
                     ev("stance_rule_stop", sim_t=t, phase=phase, phase_tray=body.e.get("phase"), **c_)
                     RES["stopped"] = "stance rule: " + "; ".join(c_["why"])
                     break
+        if (a.policy_attitude == "ahrs" or a.imu_log) and body.e.get("state_est") is not None and not job.get("att_wrapped"):
+            job["att_wrapped"] = t; od_ = body.odom
+            if a.imu_log:
+                od_.imu_log = open(run / "imu_full.txt", "w", buffering=1 << 16)
+            if a.policy_attitude == "ahrs":
+                from crossbot.robots.g1.attitude_filter import MahonyAHRS
+                od_.policy_ahrs = MahonyAHRS(bias0=getattr(od_, "gyro_bias", np.zeros(3)).copy())
+                _orig_att = body.e["state_est"]
+                def _ahrs_state(_orig=_orig_att, _od=od_):
+                    tr_e, w_e = _orig()
+                    if _od.policy_ahrs.q is None:
+                        return tr_e, w_e
+                    return np.concatenate([np.asarray(tr_e, float)[:3], _od.policy_ahrs.xyzw_with_yaw(_od.yaw)]), _od.policy_ahrs.gyro_c.copy()
+                body.e["state_est"] = _ahrs_state
+                RES["policy_attitude"] = {"source": "attitude_filter.MahonyAHRS v2 (pelvis IMU only)", "kp": od_.policy_ahrs.kp, "ki": od_.policy_ahrs.ki,
+                                          "acc_tol": od_.policy_ahrs.acc_tol, "kp_start": od_.policy_ahrs.kp_start, "w_gate": od_.policy_ahrs.w_gate,
+                                          "bias0": [round(float(v), 4) for v in od_.policy_ahrs.bias], "yaw": "leg odometry"}
+                ev("policy_attitude_ahrs", sim_t=t, **RES["policy_attitude"])
+            try:                                         # where the gyro comes from (diagnostic record, nothing reads it)
+                im_ = body.imu; sp_ = im_.sensor
+                RES["imu_source"] = {"imu_prim": str(im_.path), "rigid_body": str(im_.lever_body), "frame_id": str(im_.frame_id),
+                                     "mount_parent_link": sp_.parent_link, "mount_xyz": list(sp_.xyz), "mount_rpy": list(sp_.rpy),
+                                     "lever_arm_m": [round(float(v), 4) for v in im_.lever_arm_m], "com_source": str(im_.com_source),
+                                     "gyro": "isaacsim.sensors.experimental.physics IMUSensor angular_velocity, sensor frame, rad/s, + suite noise model",
+                                     "noise": dict(sp_.noise or {}), "turn_on_gyro_bias_drawn": [round(float(v), 5) for v in getattr(im_.noise, "gyro_bias", np.zeros(3))] if im_.noise else None,
+                                     "root_angvel": "Articulation.get_root_velocities()[3:6], world frame, rad/s (hirate truth angvel_world; gyro_b = R^T of it)",
+                                     "articulation_root": str(body.refs.get("robot", ""))}
+                ev("imu_source", sim_t=t, **RES["imu_source"])
+            except Exception as ex_:
+                ev("imu_source", sim_t=t, error=str(ex_))
         if a.diag_policy_truth_attitude and body.e.get("state_est") is not None and not job.get("diag_wrapped"):
             job["diag_wrapped"] = t; _orig_est = body.e["state_est"]
             def _truth_att_state(_orig=_orig_est):
