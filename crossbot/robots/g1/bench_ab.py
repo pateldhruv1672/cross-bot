@@ -292,7 +292,7 @@ while S["ticks"] * 0.02 < t_end and S["err"] is None and (S["fell_at"] is None o
             img_ = np.ascontiguousarray(np.asarray(d_)[..., :3], dtype=np.uint8).copy()
             ph_ = "standing" if t_now < args.stand else ("walking A->B, cmd 0.15 m/s" if t_now < t_walk_end else f"STOP command (+{t_now - t_walk_end:.1f} s)")
             cv2.putText(img_, LABEL, (24, 48), cv2.FONT_HERSHEY_SIMPLEX, 1.1, (20, 20, 20), 3, cv2.LINE_AA)
-            cv2.putText(img_, f"t = {t_now:5.2f} s   {ph_}   1x", (24, 92), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (20, 20, 20), 2, cv2.LINE_AA)
+            cv2.putText(img_, f"t = {t_now:5.2f} s   {ph_}   1x   physics {args.physics_hz} Hz", (24, 92), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (20, 20, 20), 2, cv2.LINE_AA)
             recd.frame("side", t_now, img_)
         next_f += 1.0 / args.cam_hz
 sub = None
