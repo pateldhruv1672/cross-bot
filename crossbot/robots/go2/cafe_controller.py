@@ -1101,6 +1101,9 @@ class Go2CafeController:
         self.map_fut, self.last_map_t, self.last_fetch_t, self.sim_t = None, -1e9, -1e9, 0.0
         self.last_people: List[list] = []
         self.nav_people: List[dict] = []; self.people_fut = None; self.last_people_t = -1e9
+        self.lidar_buf, self.lidar_fut, self.last_lidar_match_t, self._lidar_logged = [], None, -1e9, False
+        self.lidar_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="go2-lidar-match")
+        self.lidar_match_period, self.lidar_lag_m, self.lidar_min_range_m = 1.0, 0.03, 0.5
         self._pass_sigma = None; self.anchor_fut = None; self._anchor_pending = False; self._anchor_why = ""; self.last_anchor_t = -1e9; self._still_since = 0.0
         self.guard_stop_m = 0.6              # depth guard: stop when the nearest 3 % of the central view is closer than this
         self.disk_m, self.pass_clear_m = 0.5, 0.3   # clearance disk (stop/turn/wait) and passing clearance (Dhruv 2026-11-26 23:48)
@@ -1218,6 +1221,7 @@ class Go2CafeController:
         self._map_tick(sim_t)
         self._people_tick(sim_t)
         self._anchor_tick(sim_t)
+        self._lidar_tick(sim_t)
         return self.task.step(sim_t)
 
     def _localize(self, sim_t: float) -> None:
@@ -1267,7 +1271,48 @@ class Go2CafeController:
         except Exception as e:
             self.event("depth_odometry_error", error=f"{type(e).__name__}: {e}"[:200])
 
-    def _apply_walking_match(self, r) -> None:
+    def _lidar_tick(self, t: float) -> None:
+        """L1 scan-to-map re-anchoring (continuous while walking): buffer scans as world points through the estimate at fetch
+        time; once a second match the last ~0.4 s of scans taken at nearly the current heading against static structure, after
+        dropping points near perceived people. Separate worker thread, so SAM 3 checks do not delay it."""
+        b = self.body
+        if getattr(b, "lidar", None) is None:
+            return
+        o = b.odom
+        got = b.lidar_world()
+        if got is not None:
+            pts, n_scans, rng = got
+            far = rng > self.lidar_min_range_m                       # go2_a17: median range 0.40 m = returns from the robot's own body
+            self.lidar_buf.append((t, o.yaw, pts[far])); self.lidar_buf = [x for x in self.lidar_buf if t - x[0] <= 1.2]
+            self.counts["lidar_scans"] = self.counts.get("lidar_scans", 0) + n_scans
+            if not self._lidar_logged and len(pts):
+                self._lidar_logged = True
+                self.event("lidar_first_scans", scans=n_scans, points=int(len(pts)), range_min=round(float(rng.min()), 3),
+                           range_med=round(float(np.median(rng)), 3), range_max=round(float(rng.max()), 3),
+                           z_world_p10_p90=[round(float(v), 2) for v in np.percentile(pts[:, 2], [10, 90])])
+        if self.lidar_fut is not None and self.lidar_fut.done():
+            try:
+                r = self.lidar_fut.result(); r["source"] = "lidar"
+                self._apply_walking_match(r, lag_m=self.lidar_lag_m, tag="lidar")
+            except Exception as e:
+                self.event("lidar_match_error", error=f"{type(e).__name__}: {e}"[:200])
+            self.lidar_fut = None
+        if self.lidar_fut is None and t - self.last_lidar_match_t >= self.lidar_match_period and self.lidar_buf:
+            sel = [x[2] for x in self.lidar_buf if t - x[0] <= 1.0 and abs(_wrap(o.yaw - x[1])) <= math.radians(3.0)]
+            if sel:
+                P_ = np.concatenate(sel, 0)
+                for q in self.people_xy():
+                    P_ = P_[np.linalg.norm(P_[:, :2] - np.asarray(q[:2], float)[None, :], axis=1) > 0.45]
+                if getattr(self, "_lidar_matcher", None) is None:
+                    from crossbot.sensors.static_map_match import StaticMapMatcher
+                    # lidar: low wall/counter/table bases are visible (z from 0.08 m), residual up to one map cell (0.05 m)
+                    self._lidar_matcher = StaticMapMatcher(REPO / "envs" / "coffee_lab" / "maps" / "coffee_lab.yaml", z_band=(0.08, 1.5),
+                                                           min_inliers=200, max_resid_m=0.055)
+                pose_xy = [o.x, o.y]; yaw0 = o.yaw; sig = self.own_sigma(); mt = self._lidar_matcher
+                self.lidar_fut = self.lidar_pool.submit(lambda: {"match": mt.match(P_, pose_xy, sig), "pose_yaw": yaw0, "n": int(len(P_))})
+                self.last_lidar_match_t = t
+
+    def _apply_walking_match(self, r, lag_m=None, tag="head_depth") -> None:
         """Fuse a static-structure match from a frame taken while walking. Rejected when the heading changed more than
         walk_match_max_dyaw_deg since the frame (camera latency would turn rotation into a position error); the restarted sigma
         adds walk_match_lag_m for the lag along the path."""
@@ -1275,18 +1320,19 @@ class Go2CafeController:
         o = getattr(self.body, "odom", None)
         if not m or o is None:
             return
-        self.counts["walk_match_attempts"] = self.counts.get("walk_match_attempts", 0) + 1
+        ka, kk = f"{tag}_match_attempts", f"{tag}_match_accepted"
+        self.counts[ka] = self.counts.get(ka, 0) + 1
         dyaw = abs(_wrap(o.yaw - float(r.get("pose_yaw", o.yaw))))
         ok = bool(m.get("ok")) and math.degrees(dyaw) <= self.walk_match_max_dyaw_deg
         if ok:
             o.x += m["dx"]; o.y += m["dy"]
-            self._s0 = float(m["sigma_xy_m"]) + self.walk_match_lag_m
+            self._s0 = float(m["sigma_xy_m"]) + (self.walk_match_lag_m if lag_m is None else lag_m)
             self._ver = self._unver = self._slow = self._slip = 0.0
             o.ext_var = self._s0 ** 2
-            self.counts["walk_match_accepted"] = self.counts.get("walk_match_accepted", 0) + 1
+            self.counts[kk] = self.counts.get(kk, 0) + 1
             self.last_anchor_t = self.sim_t
-        if ok or self.counts["walk_match_attempts"] % 5 == 0:
-            self.event("walk_match", accepted=ok, head_change_deg=round(math.degrees(dyaw), 2), **{k: v for k, v in m.items()})
+        if ok or self.counts[ka] % 5 == 0:
+            self.event("walk_match", source=tag, accepted=ok, head_change_deg=round(math.degrees(dyaw), 2), **{k: v for k, v in m.items()})
 
     def anchor_request(self, why: str) -> None:
         if getattr(self.body, "odom", None) is not None and self.anchor_fut is None:
@@ -1515,7 +1561,8 @@ class Go2CafeController:
 class Go2IsaacBody:
     """The coffee_lab Go2 (articulation already in the stage), its flat-ground velocity policy and the head D435i rig."""
 
-    def __init__(self, host, root=GO2_ROOT, cam_pitch=0.0, cam_hz=15.0, ctrl_hz=50, odometry: str = "sim", policy_obs: str = "sim"):
+    def __init__(self, host, root=GO2_ROOT, cam_pitch=0.0, cam_hz=15.0, ctrl_hz=50, odometry: str = "sim", policy_obs: str = "sim",
+                 lidar: bool = False):
         """odometry 'leg': pose from leg-inertial odometry (joint encoders + IMU, crossbot.sensors.leg_odometry), started at the
         mapped dock pose; 'sim' (default, old behaviour): simulator base pose, fallback F7. policy_obs 'imu': the locomotion
         policy gets angular rate from the IMU, gravity from the attitude filter and base velocity from the leg odometry; 'sim'
@@ -1525,7 +1572,9 @@ class Go2IsaacBody:
         if policy_obs == "imu" and odometry != "leg":
             raise ValueError("policy_obs 'imu' needs odometry 'leg' (base velocity estimate)")
         self.odometry, self.policy_obs = odometry, policy_obs
+        self.use_lidar = bool(lidar) and odometry == "leg"     # L1 scan-to-map re-anchoring (leg odometry only)
         self.odom, self.imu, self.score_log, self._last_score_t = None, None, [], -1e9
+        self.lidar, self.T_base_lidar = None, np.eye(4)
         self.host, self.root, self.cam_pitch, self.cam_hz = host, root, float(cam_pitch), cam_hz
         self.phys_hz = int(getattr(host, "physics_hz", 200) or 200)
         self.dec = max(1, round(self.phys_hz / ctrl_hz))
@@ -1569,6 +1618,25 @@ class Go2IsaacBody:
             from crossbot.sensors.leg_odometry import GO2 as GO2_LEGS, LegInertialOdometry
             self.imu = attach_imu(stage, robot_root=self.root, sensor=load_suite("go2").sensors["imu"], seed=11)
             self.odom = LegInertialOdometry(GO2_LEGS)
+            if self.use_lidar:                                       # Unitree L1 (360 deg) on the base: suite go2 sensor 'l1'
+                from crossbot.sensors.isaac_rig import attach_lidar
+                sen_l1 = load_suite("go2").sensors["l1"]
+                self.lidar = attach_lidar(stage, robot_root=self.root, sensor=sen_l1)
+                self.T_base_lidar = np.asarray(sen_l1.T_parent_sensor, float)
+
+    def lidar_world(self):
+        """L1 scans fetched since the last call, as world points through the ESTIMATED base pose at fetch time:
+        (points (N, 3), n_scans, ranges (N,)). Sensor-frame ranges are kept for the sanity log."""
+        if self.lidar is None or self.odom is None:
+            return None
+        scans = self.lidar.fetch()
+        if not scans:
+            return None
+        P_ = np.concatenate([s.xyz for s in scans], 0).astype(float)
+        rng = np.linalg.norm(P_, axis=1)
+        T = np.eye(4); T[:3, :3] = self.odom.R_wb(); T[:3, 3] = [self.odom.x, self.odom.y, self.odom.z]
+        Tw = T @ self.T_base_lidar
+        return (P_ @ Tw[:3, :3].T + Tw[:3, 3]), len(scans), rng
 
     def odom_reset(self, x, y, yaw_rad, sigma_xy=0.05):
         """Known start: the mapped dock pose (layout prior), never the simulator."""
@@ -1739,9 +1807,10 @@ class Go2IsaacBody:
 
 # ============================================================================================ host binding
 def go2(host, vlm: str = "cosmos", max_views: int = 5, cam_pitch: float = 0.0, cam_hz: float = 15.0,
-        sam3_ports=(18742, 18741), require_vlm: bool = True, executor: str = EXECUTOR, odometry: str = "sim", policy_obs: str = "sim"):
+        sam3_ports=(18742, 18741), require_vlm: bool = True, executor: str = EXECUTOR, odometry: str = "sim", policy_obs: str = "sim",
+        lidar: bool = False):
     """--bind go2=go2_customer=crossbot.robots.go2.cafe_controller:go2[?kwargs] (odometry=leg for robot-centric pose)"""
-    body = Go2IsaacBody(host, cam_pitch=cam_pitch, cam_hz=cam_hz, odometry=odometry, policy_obs=policy_obs)
+    body = Go2IsaacBody(host, cam_pitch=cam_pitch, cam_hz=cam_hz, odometry=odometry, policy_obs=policy_obs, lidar=lidar)
     return Go2CafeController(body, Path(host.run_dir) / executor, perceiver=Perceiver(vlm, sam3_ports, require_vlm), max_views=max_views)
 
 
