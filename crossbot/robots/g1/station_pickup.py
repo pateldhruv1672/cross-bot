@@ -39,11 +39,13 @@ ap.add_argument("--component-grasp", action="store_true", help="component test (
                 "Labelled 'component test: spawned at stance', not system evidence")
 ap.add_argument("--walkin-pick", action="store_true", help="walk-in pick test (coordinator 11:4x): no setup placement; the G1 walks "
                 "dock -> s0 -> s1 on its own sensors, picks the tray and stops after the 0.17 m back-off (no carry)")
-ap.add_argument("--accept-xy", type=float, default=0.05, help="stance acceptance: max |x - s1 x| after an absolute lidar fix and max "
-                "|edge distance - nominal| from head depth [m] (coordinator 12:0x, stanceDriftRule/stanceAcceptance)")
-ap.add_argument("--accept-yaw", type=float, default=3.0, help="stance acceptance: max heading error from +y [deg]")
-ap.add_argument("--accept-edge-min", type=float, default=0.419, help="stance acceptance: min pelvis-to-station-edge distance from head depth [m]; "
-                "offline hand geometry gives 5.6 cm slab clearance at 0.445 m, so 3 cm needs >= 0.419 m")
+ap.add_argument("--band-edge", default="0.50,0.65", help="stance band: pelvis-to-station-edge distance range [m] (offline hand geometry, "
+                "crossbot/robots/g1/stance_band.py; coordinator 12:2x option D)")
+ap.add_argument("--band-lat", type=float, default=0.30, help="stance band: max lateral offset of the pelvis from the tray centre [m]")
+ap.add_argument("--band-yaw", type=float, default=8.0, help="stance band: max heading error [deg]")
+ap.add_argument("--aim-edge", type=float, default=0.53, help="re-approach and stop aim: pelvis-to-edge distance [m]")
+ap.add_argument("--aim-right", type=float, default=0.0, help="stop aim: lateral offset to the robot's right of the tray centre [m] "
+                "(0: the band covers the measured 20-29 cm left settle and shifting right brings the stop closer to the work desk)")
 ap.add_argument("--reapproach-max", type=int, default=2)
 ap.add_argument("--sway-rms-max", type=float, default=0.03, help="standing gate: RMS of the robot-sensed pelvis-vs-feet offset over the 5 s "
                 "window must stay under this [m] (coordinator 11:4x, stationLowered/stanceDriftRule/swayGate)")
@@ -205,10 +207,13 @@ try:
         cam.GetClippingRangeAttr().Set(Gf.Vec2f(0.05, 100.0))
         set_camera_view(eye=list(eye), target=list(tgt), camera_prim_path=pth)
         rp = rep.create.render_product(pth, (W_, H_)); an = rep.AnnotatorRegistry.get_annotator("rgb"); an.attach([rp]); anns[n] = an
-    head_depth = None
+    head_depth = None; head_hi = None
     for pth in body.cameras()[:1]:
         rp = rep.create.render_product(pth, (640, 360)); an = rep.AnnotatorRegistry.get_annotator("rgb"); an.attach([rp]); anns["g1_head"] = an
         head_depth = rep.AnnotatorRegistry.get_annotator("distance_to_image_plane"); head_depth.attach([rp])
+        # the same head camera at 1280x720 (a D435 colour mode), used only for the tray's ArUco tag (16 px at 640x360 was
+        # detected in 2 of 7 recorded stance frames); not recorded, not given to SAM 3
+        rp_hi = rep.create.render_product(pth, (1280, 720)); head_hi = rep.AnnotatorRegistry.get_annotator("rgb"); head_hi.attach([rp_hi])
         hc = UsdGeom.Camera(stage.GetPrimAtPath(pth))
         FX = float(hc.GetFocalLengthAttr().Get()) / float(hc.GetHorizontalApertureAttr().Get()) * 640.0
     rec = JpegRec(str(run / "rec"))
@@ -259,6 +264,84 @@ try:
             r_["truth_err_scoring_only"] = f"unavailable: {ex}"
         RES["perception"].append(r_); ev("perceived", **{k: r_[k] for k in ("tag", "t", "score", "tray_world_est", "yaw_deg", "cups_on_tray", "truth_err_scoring_only")})
         return tp_, W_
+    from crossbot.perception import fiducials as FID
+    # tray model (layout prior L1): the tag sticker in the tray frame (tray root = centre of the base bottom, x = away from the
+    # near wall), read from the tray asset: rotation tag->tray and offset (0.0953, -0.1553, 0.0086) m
+    T_TRAY_TAG = np.array([[0.0, 1.0, 0.0, 0.0953], [-1.0, 0.0, 0.0, -0.1553], [0.0, 0.0, 1.0, 0.0086], [0.0, 0.0, 0.0, 1.0]])
+    TRAY_HALF_LEN = 0.1645                       # tray x half-length (near wall flush with the station edge)
+    TOP_Z = 0.784                                # station top (setup_station_lowered.json, layout prior L1)
+
+    def tag_measure(why, t):
+        """Tray pose from its ArUco tag 3 in the 1280x720 head stream (Dhruv 12:36: primary stance and grasp reference). Plane
+        solve on the tray floor plane (top + 8.6 mm), upright; world <- tray in the ESTIMATED frame. None + reason if not seen."""
+        rec_ = {"why": why, "t": round(t, 2)}
+        img = head_hi.get_data() if head_hi is not None else None
+        if img is None or not getattr(img, "size", 0):
+            rec_.update(ok=False, reason="no hi-res head frame"); RES.setdefault("tag", []).append(rec_); return None, rec_
+        T_t_o = body.ns["model"].transform("torso_link", "d435_link", {}); T_t_o[:3, :3] = T_t_o[:3, :3] @ R_LO
+        T_wc = est_torso() @ T_t_o
+        K_hi = np.array([[2.0 * FX, 0.0, 640.0], [0.0, 2.0 * FX, 360.0], [0.0, 0.0, 1.0]])
+        dets = [x for x in FID.detect(np.asarray(img)[..., :3], K_hi, T_wc) if x["id"] == 3]
+        if not dets:
+            rec_.update(ok=False, reason="tag 3 not detected"); RES.setdefault("tag", []).append(rec_); ev("tag_missing", **rec_); return None, rec_
+        dt_ = dets[0]; M = FID.plane_pose(dt_, K_hi, T_wc, TOP_Z + 0.0086)
+        if M is None:
+            rec_.update(ok=False, reason="plane solve failed"); RES.setdefault("tag", []).append(rec_); return None, rec_
+        W_ = M @ np.linalg.inv(T_TRAY_TAG); W_[2, 3] = TOP_Z
+        rec_.update(ok=True, side_px=round(dt_["side_px"], 1), reproj_px=round(dt_["reproj_px"], 3), range_m=round(dt_["range_m"], 3),
+                    tray_world_est=np.round(W_[:3, 3], 4).tolist(), yaw_deg=round(math.degrees(math.atan2(W_[1, 0], W_[0, 0])), 2))
+        try:                                    # scoring only
+            rec_["truth_err_scoring_only"] = TPmod.pose_error(W_, body.ns["pose"](body.e["tray_v"]))
+        except Exception as ex:
+            rec_["truth_err_scoring_only"] = f"unavailable: {ex}"
+        RES.setdefault("tag", []).append(rec_); ev("tag_measured", **rec_)
+        try:
+            import cv2 as _cv2
+            _cv2.imwrite(str(run / f"tag_{why}_{int(t * 100)}.png"), _cv2.cvtColor(np.ascontiguousarray(np.asarray(img)[..., :3]), _cv2.COLOR_RGB2BGR))
+        except Exception:
+            pass
+        return W_, rec_
+
+    def head_edge(t, n_):
+        """Pelvis-to-station-edge distance from the head depth: points 0.70-0.80 m high in a central strip |lateral| < 0.10 m
+        (between the hands), forward 0.20-1.2 m, and more than 0.25 m from either wrist (encoder FK; g1walkin2_r1 read its own
+        hands at 0.23 m as the edge). Saves the depth frame and an image with the selected points marked."""
+        dd = head_depth.get_data() if head_depth is not None else None
+        if dd is None or not getattr(dd, "size", 0):
+            return {"edge_m": None, "reason": "no depth frame"}
+        dd = np.asarray(dd, float); H_, W2 = dd.shape; v_, u_ = np.mgrid[0:H_, 0:W2]
+        ok = np.isfinite(dd) & (dd > 0.2) & (dd < 8.0)
+        z = dd[ok]; x = (u_[ok] - 320.0) / FX * z; y = -(v_[ok] - 180.0) / FX * z
+        e_ = body.e; qn = body.ns["npy"](e_["art"].get_dof_positions())[0]
+        qd = {nm: float(qn[i]) for nm, i in e_["dof"].items() if nm.endswith("_joint")}
+        T_wp = np.eye(4); rx = body.odom.root_xyzw(); T_wp[:3, :3] = body.ns["quat_xyzw_to_matrix"](rx[3:7]); T_wp[:3, 3] = rx[:3]
+        T_wl = T_wp @ body.ns["model"].transform("pelvis", "d435_link", qd)
+        P = (T_wl[:3, :3] @ (R_LC @ np.stack([x, y, -z], 1).T)).T + T_wl[:3, 3]
+        wr = [(T_wp @ body.ns["model"].transform("pelvis", f"{s_}_wrist_yaw_link", qd))[:3, 3] for s_ in ("left", "right")]
+        p_ = body.pose_lab(); h_ = math.radians(p_[3]); fw = np.array([math.cos(h_), math.sin(h_)]); lt = np.array([-math.sin(h_), math.cos(h_)])
+        rel_ = P[:, :2] - np.array(p_[:2]); f_ = rel_ @ fw; l_ = rel_ @ lt
+        far_hands = np.ones(len(P), bool)
+        for w_ in wr:
+            far_hands &= np.linalg.norm(P - w_, axis=1) > 0.25
+        m_ = (P[:, 2] > 0.70) & (P[:, 2] < 0.80) & (np.abs(l_) < 0.10) & (f_ > 0.20) & (f_ < 1.2) & far_hands
+        out = {"edge_points": int(m_.sum()), "hand_points_excluded": int(((P[:, 2] > 0.70) & (P[:, 2] < 0.80) & (f_ > 0.20) & ~far_hands).sum()),
+               "edge_m": None, "wrists_fwd_m": [round(float((w_[:2] - np.array(p_[:2])) @ fw), 3) for w_ in wr]}
+        if m_.sum() >= 30:
+            e5 = float(np.percentile(f_[m_], 5)); near = f_[m_][f_[m_] < e5 + 0.02]
+            out.update(edge_m=round(e5, 4), edge_noise_m=round(float(np.std(near)), 4))
+        try:
+            np.save(run / f"accept_{n_}_depth.npy", dd.astype(np.float16))
+            import cv2 as _cv2
+            vis = np.clip((dd - 0.3) / 2.0, 0, 1); vis = (255 * (1 - vis)).astype(np.uint8); vis = _cv2.cvtColor(vis, _cv2.COLOR_GRAY2BGR)
+            uu, vv = u_[ok], v_[ok]
+            vis[vv[m_], uu[m_]] = (0, 0, 255)                         # red: points used for the edge
+            if out["edge_m"] is not None:
+                sel = m_ & (f_ < out["edge_m"] + 0.01); vis[vv[sel], uu[sel]] = (0, 255, 255)   # yellow: the detected edge
+            _cv2.imwrite(str(run / f"accept_{n_}_edge.png"), vis); out["image"] = f"accept_{n_}_edge.png"
+        except Exception as ex:
+            out["image_error"] = str(ex)
+        return out
+
     from crossbot.sensors.static_map_match import StaticMapMatcher
     # lidar: map surfaces are 5 cm cells, so long-range wall returns sit 3-5 cm from edge-cell centres (g1_sb3: median 0.050 m
     # on matches that halved the true error); clutter below 0.3 m (chair and table legs) is dropped
@@ -514,38 +597,52 @@ try:
     POSE_BUF = []
     LIFT_BUF = []                                  # (t, |left - right| sole height): no lift > 1.2 cm for 1 s = feet planted
     SWAY_BUF = []                     # (t, pelvis-vs-feet x, y) robot-sensed, heading frame, current stance window
-    EDGE_NOM = float(RES["setup"]["station_south_edge_y"]) - a.s1_y      # planned pelvis-to-edge distance (layout prior L1)
+    from crossbot.robots.g1 import stance_band as SB
+    BAND_EDGE = tuple(float(v) for v in a.band_edge.split(","))
 
     def stance_accept(t):
-        """Stance acceptance (coordinator 12:0x, stanceDriftRule/stanceAcceptance), own sensors only: one absolute lidar map fix,
-        then the heading, the lateral offset from s1, and the pelvis-to-station-edge distance measured in the head depth (points
-        and pelvis both in the estimated frame, so the estimate's absolute error cancels). Returns ok, reasons and a re-approach
-        target (s1 x; y moved so that the measured edge distance becomes the planned one)."""
+        """Stance acceptance (coordinator 12:2x option D; Dhruv 12:36: tray tag 3 is the primary reference), own sensors only.
+        Tag: tray pose -> pelvis-to-near-edge distance (the tray's near wall is flush with the station edge), lateral offset
+        from the tray centre (+ = robot right) and heading error. Cross-checks, logged: absolute lidar fix, head-depth edge
+        and the SAM 3 tray pose. No tag -> the head-depth edge + lidar fix decide and fallback F-TAG is listed."""
+        n_ = len(RES.get("stance_acceptance", [])) + 1
         fixed_ = try_anchor(t, "accept") if not a.no_anchor else False
-        p_ = body.pose_lab(); pts = head_points()
-        out = {"anchor_applied": bool(fixed_), "est": [round(v, 4) for v in p_], "edge_nominal_m": round(EDGE_NOM, 3),
-               "edge_min_m": a.accept_edge_min, "edge_m": None}
-        if pts is not None and len(pts):
-            h_ = math.radians(p_[3]); fw = np.array([math.cos(h_), math.sin(h_)]); lt = np.array([-math.sin(h_), math.cos(h_)])
-            rel_ = pts[:, :2] - np.array(p_[:2]); f_ = rel_ @ fw; l_ = rel_ @ lt; z_ = pts[:, 2]
-            m_ = (z_ > 0.70) & (z_ < 0.80) & (np.abs(l_) < 0.35) & (f_ > 0.20) & (f_ < 1.2)
-            out["edge_points"] = int(m_.sum())
-            if m_.sum() >= 30:
-                e_ = float(np.percentile(f_[m_], 5)); near = f_[m_][f_[m_] < e_ + 0.02]
-                out["edge_m"] = round(e_, 4); out["edge_noise_m"] = round(float(np.std(near)), 4)
-        dx_ = p_[0] - S1[0]; dyaw_ = wrap(p_[3] - 90.0)
-        out.update({"dx_m": round(dx_, 4), "dyaw_deg": round(dyaw_, 2)})
-        why = []
-        if out["edge_m"] is None:
-            why.append(f"station edge not measured in the head depth ({out.get('edge_points', 0)} points)")
+        p_ = body.pose_lab()
+        W_tag, trec = tag_measure(f"accept{n_}", t)
+        he = head_edge(t, n_)
+        tp_x, W_sam = perceive(f"accept{n_}_xcheck", t)
+        out = {"n": n_, "anchor_applied": bool(fixed_), "est": [round(v, 4) for v in p_], "tag": trec, "head_depth": he, "band_edge_m": list(BAND_EDGE),
+               "band_lat_m": a.band_lat, "band_yaw_deg": a.band_yaw}
+        def rel_from(W):
+            c_ = W[:2, 3]; ux = W[:2, 0] / np.linalg.norm(W[:2, 0])                    # tray x axis (away from the near wall)
+            edge = float((c_ - np.array(p_[:2])) @ ux) - TRAY_HALF_LEN
+            right = np.array([ux[1], -ux[0]])                                          # robot right when facing along ux
+            lat = float((np.array(p_[:2]) - c_) @ right)
+            dyaw = wrap(p_[3] - math.degrees(math.atan2(ux[1], ux[0])))
+            return round(edge, 4), round(lat, 4), round(dyaw, 2), c_
+        if W_tag is not None:
+            edge, lat, dyaw, c_ref = rel_from(W_tag); out["reference"] = "tag3"
         else:
-            if out["edge_m"] < a.accept_edge_min: why.append(f"edge {out['edge_m']:.3f} m < {a.accept_edge_min} m (hands would come within 3 cm of the top)")
-            if abs(out["edge_m"] - EDGE_NOM) > a.accept_xy: why.append(f"edge distance off plan by {(out['edge_m'] - EDGE_NOM) * 100:.1f} cm")
-        if abs(dx_) > a.accept_xy: why.append(f"lateral offset {dx_ * 100:.1f} cm from s1")
-        if abs(dyaw_) > a.accept_yaw: why.append(f"heading off by {dyaw_:.1f} deg")
-        out["ok"] = not why; out["why"] = why
-        y_t = p_[1] + ((out["edge_m"] - EDGE_NOM) if out["edge_m"] is not None else 0.0)
-        out["target"] = [round(S1[0], 4), round(y_t, 4)]
+            edge = he.get("edge_m"); lat = round(p_[0] - S1[0], 4); dyaw = round(wrap(p_[3] - 90.0), 2); c_ref = np.array([S1[0], S1[1]])
+            out["reference"] = "head-depth edge + lidar fix (tag 3 not seen)"
+            fb_ = {"id": "F-TAG", "where": f"stance acceptance {n_}", "why": "tray tag 3 not detected; head-depth edge and the lidar-fixed pose used"}
+            if fb_ not in RES["fallbacks"]:
+                RES["fallbacks"].append(fb_)
+        out.update(edge_m=edge, lateral_m=lat, dyaw_deg=dyaw)
+        xc = {"depth_edge_minus_tag_m": None if (W_tag is None or he.get("edge_m") is None) else round(he["edge_m"] - edge, 4)}
+        if W_sam is not None and W_tag is not None:
+            xc["sam3_minus_tag_xy_m"] = round(float(np.linalg.norm(W_sam[:2, 3] - W_tag[:2, 3])), 4)
+            xc["sam3_minus_tag_yaw_deg"] = round(wrap(math.degrees(math.atan2(W_sam[1, 0], W_sam[0, 0]) - math.atan2(W_tag[1, 0], W_tag[0, 0]))), 2)
+        if W_tag is not None:
+            xc["lidar_lateral_minus_tag_m"] = round((p_[0] - S1[0]) - lat, 4)
+        out["cross_checks"] = xc
+        ok_, why_ = SB.decide(edge, lat, dyaw, edge_band=BAND_EDGE, lat_max=a.band_lat, yaw_max=a.band_yaw)
+        out["ok"], out["why"] = ok_, why_
+        if ok_ and W_tag is not None:
+            job["tag_W"] = W_tag                    # grasp reference, measured with the feet planted and before the arms rise
+        e_goal = a.aim_edge
+        y_t = p_[1] + ((edge - e_goal) if edge is not None else 0.0)
+        out["target"] = [round(float(c_ref[0]) + a.aim_right, 4), round(y_t, 4)]
         RES.setdefault("stance_acceptance", []).append({"t": round(t, 2), **out})
         return out
 
@@ -800,7 +897,7 @@ try:
                 ev("shift_start", sim_t=t, est=body.pose_lab(), sigma=body.pose_sigma(), target=S1,
                    corridor_clearance_map_m=None)
         elif phase == "shift":                  # heading held, walk to s1 (straight, no turning near furniture)
-            tgt_s1 = job.get("s1_target") or S1
+            tgt_s1 = job.get("s1_target") or [S1[0] + a.aim_right, S1[1]]
             dist0 = math.hypot(tgt_s1[0] - p[0], tgt_s1[1] - p[1])
             # last 0.3 m at <= 0.08 m/s (coordinator 12:0x: g1walkin_r1 arrived at 0.19 m/s and the policy stepped for 4 s)
             (vx, vy), dist = body_vel_to(p, tgt_s1, 0.08 if (dist0 < 0.30 or job.get("reapproach")) else 0.12)
@@ -918,7 +1015,17 @@ try:
                 job["t_perc_try"] = t; job["perc_tries"] = job.get("perc_tries", 0) + 1
                 tp0, W0 = perceive("stance_arms_low", t)
                 if tp0 is not None:
-                    body.e["tray_world_perc"] = W0; body.e["perc_cups"] = tp0.cups; job["perc0"] = tp0
+                    W_ref = W0
+                    if job.get("tag_W") is not None:     # Dhruv 12:36: tag 3 is the grasp reference; SAM 3 gives the cups and a cross-check
+                        W_ref = job["tag_W"]
+                        RES["grasp_reference"] = {"source": "tag3 (feet planted, arms low)", "sam3_minus_tag_xy_m": round(float(np.linalg.norm(W0[:2, 3] - W_ref[:2, 3])), 4)}
+                    else:
+                        RES["grasp_reference"] = {"source": "SAM 3 (tag 3 not seen at the stance)"}
+                        fb_ = {"id": "F-TAG", "where": "grasp reference", "why": "tray tag 3 not seen at the stance; SAM 3 tray pose used"}
+                        if fb_ not in RES["fallbacks"]:
+                            RES["fallbacks"].append(fb_)
+                    ev("grasp_reference", sim_t=t, **RES["grasp_reference"])
+                    body.e["tray_world_perc"] = W_ref; body.e["perc_cups"] = tp0.cups; job["perc0"] = tp0
                     phase, t_ph = "pre_pick", t
                 elif job["perc_tries"] >= 3:
                     RES["stopped"] = "tray not perceived at the stance (3 tries): " + str(W0); break
@@ -992,6 +1099,11 @@ try:
                 job.setdefault("t_stop", t)
                 if t - job["t_stop"] >= 1.0 and t - job.get("t_refresh_try", -1e9) >= 1.0:
                     job["t_refresh_try"] = t; job["refresh_tries"] = job.get("refresh_tries", 0) + 1
+                    W_t2, _ = tag_measure("arms_raised", t)
+                    if W_t2 is not None:                 # tag re-measured with the arms raised: re-plan the reach from it
+                        RES["grasp_reference_raised"] = {"source": "tag3 (arms raised)", "shift_vs_stance_m": round(float(np.linalg.norm(W_t2[:2, 3] - body.e["tray_world_perc"][:2, 3])), 4)}
+                        body.e["tray_world_perc"] = W_t2; job["perc_stance"] = None; body.e["ext_perc_wait"] = False
+                        continue
                     prior_ = np.linalg.inv(est_torso()) @ body.e["tray_world_perc"]
                     tpr, Wr = perceive("stance_arms_raised", t, prior=prior_)
                     pc_ = (tpr.prior_consistency or {}) if tpr is not None else {}
