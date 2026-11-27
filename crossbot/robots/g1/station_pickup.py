@@ -466,6 +466,15 @@ try:
     def wrap(d):
         return (d + 180.0) % 360.0 - 180.0
 
+    def walk_cmd(vx_, vy_, wz_, floor=0.055):
+        """wbc.py runs GR00T Balance for |(vx, vy, wz)| < 0.05 and Walk above; Balance is not trained to track a velocity, so a
+        small nonzero command is raised to the Walk floor along its direction instead (g1pick8_r1: the final approach fed
+        Balance 0.02-0.04 commands between Walk steps, and at s1 the robot kept stepping at zero command and wandered 0.6 m)."""
+        n_ = math.sqrt(vx_ * vx_ + vy_ * vy_ + wz_ * wz_)
+        if 1e-9 < n_ < 0.05:
+            k_ = floor / n_; return vx_ * k_, vy_ * k_, wz_ * k_
+        return vx_, vy_, wz_
+
     def body_vel_to(p_, goal, vmax, kp=0.8):
         """Holonomic step toward goal with the heading held: world error -> body-frame (vx, vy)."""
         dx_, dy_ = goal[0] - p_[0], goal[1] - p_[1]; yaw_ = math.radians(p_[3])
@@ -622,7 +631,7 @@ try:
                     job["face_seg_yaw0"] = body.pose_lab()[3]; job["face_seg"] = job.get("face_seg", 0) + 1
             elif abs(err) > 3.0 and t - t_ph < 40:
                 job.setdefault("face_seg_yaw0", p[3])
-                body.drive(0.0, 0.0, float(np.clip(math.radians(1.5 * err), -0.4, 0.4)), "hold")
+                body.drive(*walk_cmd(0.0, 0.0, float(np.clip(math.radians(1.5 * err), -0.4, 0.4))), "hold")
                 if abs(wrap(p[3] - job["face_seg_yaw0"])) >= 45.0 and abs(err) > 10.0:
                     job["face_hold_until"] = t + 1.2
             else:
@@ -636,7 +645,7 @@ try:
         elif phase == "shift":                  # heading held, walk to s1 (straight, no turning near furniture)
             (vx, vy), dist = body_vel_to(p, S1, 0.12)
             wz = float(np.clip(math.radians(1.5 * wrap(90.0 - p[3])), -0.2, 0.2))
-            body.drive(vx, vy, wz, "hold")
+            body.drive(*walk_cmd(vx, vy, wz), "hold")
             if t - t_ph > 40 and dist >= 0.04:
                 body.drive(0.0, 0.0, 0.0, "hold")
                 ev("stance_not_reached", sim_t=t, est=p, distance_m=dist)
