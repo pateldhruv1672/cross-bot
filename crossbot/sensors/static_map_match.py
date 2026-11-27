@@ -104,7 +104,7 @@ class StaticMapMatcher:
         elif resid > self.max_resid: reason = f"residual {resid:.3f} m"
         elif edge: reason = "optimum at the search window edge"
         elif cx < self.min_curv or cy < self.min_curv: reason = f"under-constrained (rise x {cx:.4f}, y {cy:.4f})"
-        sig = max(0.08, 1.5 * resid + 0.02 + self.step) if reason is None else None
+        sig = max(0.15, 1.5 * resid + 0.02 + self.step)   # go2_a15: true error 0.15 m right after accepted matches if reason is None else None
         return {"ok": reason is None, "reason": reason, "dx": round(float(off[0]), 3), "dy": round(float(off[1]), 3),
                 "dyaw_deg": round(math.degrees(dyaw), 2), "inliers": n_in, "inlier_frac": round(frac, 3), "resid_m": round(resid, 4),
                 "rise_x": round(cx, 4), "rise_y": round(cy, 4), "window_m": round(win, 2), "n": int(len(p)), "sigma_xy_m": sig}

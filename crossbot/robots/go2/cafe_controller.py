@@ -611,12 +611,13 @@ def map_job(process, K, frame) -> Dict[str, Any]:
     return {"map_points": backproject(dep, K, frame["T_wc"], stride=6), "origin": frame["T_wc"][:3, 3], "sim_t": frame["sim_t"]}
 
 
-def people_job(perc, process, K, frame) -> Dict[str, Any]:
+def people_job(perc, process, K, frame, matcher=None, sigma=0.3) -> Dict[str, Any]:
     """Worker thread, during walks: SAM 3 'person' masks on the robot's own head RGB + aligned depth -> person floor positions.
     Navigation treats them as obstacles with the clearance radius (no identities, nothing written to memory)."""
     pr = process(frame["raw"])
     rgb = pr["rgb"]; dep = pr["aligned_mm"].astype(np.float32) / 1000.0
-    out = {"sim_t": frame["sim_t"], "people": [], "map_points": backproject(dep, K, frame["T_wc"], stride=6), "origin": frame["T_wc"][:3, 3]}
+    out = {"sim_t": frame["sim_t"], "people": [], "map_points": backproject(dep, K, frame["T_wc"], stride=6), "origin": frame["T_wc"][:3, 3],
+           "pose_yaw": float(frame["pose"][2])}
     try:
         dets = perc.segment(rgb, ["person"])
     except Exception as e:
@@ -630,6 +631,12 @@ def people_job(perc, process, K, frame) -> Dict[str, Any]:
     if excl.any():                                   # people are planner obstacles with their own clearance, not map cells
         dep_map = np.where(excl, np.nan, dep)
         out["map_points"] = backproject(dep_map, K, frame["T_wc"], stride=6)
+    if matcher is not None:                          # continuous re-anchoring while walking: static structure, people masked
+        try:
+            dep_s = np.where(excl, np.nan, dep) if excl.any() else dep
+            out["match"] = matcher.match(backproject(dep_s, K, frame["T_wc"], stride=3), frame["pose"][:2], sigma)
+        except Exception as e:
+            out["match"] = {"ok": False, "reason": f"{type(e).__name__}: {e}"[:160]}
     for d in dets:
         if _label(d) != "person" or float(d.score) < 0.5:
             continue
@@ -1105,6 +1112,8 @@ class Go2CafeController:
         self.sigma_per_m = 0.18              # linear sigma growth per metre of leg motion since the last accepted anchor (go2_a13)
         self.anchor_sigma_trigger = 0.3      # re-anchor on static structure when own sigma exceeds this (and at every stop)
         self.anchor_before_pass_sigma = 0.1  # ... and before entering a person's disk when sigma exceeds this
+        self.walk_match_max_dyaw_deg = 4.0   # continuous matching while walking: reject frames taken during faster turns
+        self.walk_match_lag_m = 0.08         # sigma added to a walking match for the camera lag along the path
         self.sigma_slip_frac = 0.5           # per metre counted by the legs during a detected slip (go2_a1/a4: estimate ran 1-1.4 m ahead)
         self.ents: Dict[str, str] = {}
         self._force_map = False
@@ -1257,6 +1266,27 @@ class Go2CafeController:
             o.ext_var = (self._s0 + self.sigma_per_m * moved + self.sigma_slip_frac * self._slip) ** 2
         except Exception as e:
             self.event("depth_odometry_error", error=f"{type(e).__name__}: {e}"[:200])
+
+    def _apply_walking_match(self, r) -> None:
+        """Fuse a static-structure match from a frame taken while walking. Rejected when the heading changed more than
+        walk_match_max_dyaw_deg since the frame (camera latency would turn rotation into a position error); the restarted sigma
+        adds walk_match_lag_m for the lag along the path."""
+        m = (r or {}).get("match")
+        o = getattr(self.body, "odom", None)
+        if not m or o is None:
+            return
+        self.counts["walk_match_attempts"] = self.counts.get("walk_match_attempts", 0) + 1
+        dyaw = abs(_wrap(o.yaw - float(r.get("pose_yaw", o.yaw))))
+        ok = bool(m.get("ok")) and math.degrees(dyaw) <= self.walk_match_max_dyaw_deg
+        if ok:
+            o.x += m["dx"]; o.y += m["dy"]
+            self._s0 = float(m["sigma_xy_m"]) + self.walk_match_lag_m
+            self._ver = self._unver = self._slow = self._slip = 0.0
+            o.ext_var = self._s0 ** 2
+            self.counts["walk_match_accepted"] = self.counts.get("walk_match_accepted", 0) + 1
+            self.last_anchor_t = self.sim_t
+        if ok or self.counts["walk_match_attempts"] % 5 == 0:
+            self.event("walk_match", accepted=ok, head_change_deg=round(math.degrees(dyaw), 2), **{k: v for k, v in m.items()})
 
     def anchor_request(self, why: str) -> None:
         if getattr(self.body, "odom", None) is not None and self.anchor_fut is None:
@@ -1419,6 +1449,7 @@ class Go2CafeController:
         if self.people_fut is not None and self.people_fut.done():
             try:
                 r = self.people_fut.result()
+                self._apply_walking_match(r)
                 self.obs.integrate(r["origin"], r["map_points"]); self.counts["map_frames"] += 1
                 for p_ in r.get("people", []):
                     self.nav_people = [q for q in self.nav_people if np.linalg.norm(np.asarray(q["xy"]) - np.asarray(p_["xy"])) > 0.5]
@@ -1434,7 +1465,13 @@ class Go2CafeController:
         if walking and self.people_fut is None and self.map_fut is None and t - self.last_people_t >= 1.0:
             fr = self.capture()
             if fr is not None:
-                self.people_fut = self.submit(people_job, self.perc, self.body.process, self.body.K, fr); self.last_people_t = t
+                mt = None
+                if getattr(self.body, "odom", None) is not None:
+                    if getattr(self, "_matcher", None) is None:
+                        from crossbot.sensors.static_map_match import StaticMapMatcher
+                        self._matcher = StaticMapMatcher(REPO / "envs" / "coffee_lab" / "maps" / "coffee_lab.yaml")
+                    mt = self._matcher
+                self.people_fut = self.submit(people_job, self.perc, self.body.process, self.body.K, fr, mt, self.own_sigma()); self.last_people_t = t
 
     def inputs(self) -> Dict[str, Any]:
         return {"observed": ["go2 head D435i RGB-D (SAM 3 masks, %s pointing, aligned depth)" % self.perc.vlm, "observed occupancy map (head depth)"],
