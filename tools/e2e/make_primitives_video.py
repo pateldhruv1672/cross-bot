@@ -10,7 +10,13 @@ ff = imageio_ffmpeg.get_ffmpeg_exe()
 frames = sorted(glob.glob(os.path.join(ep, "frames", "*.npz")))
 rows = [json.loads(l) for l in open(os.path.join(ep, "steps.jsonl"), encoding="utf-8")]
 calls = [json.load(open(f, encoding="utf-8")) for f in sorted(glob.glob(os.path.join(resdir, "*.json")))]
-F = "C:/Windows/Fonts/segoeui.ttf"; FB = "C:/Windows/Fonts/segoeuib.ttf"
+def _font(*names):     # Windows (laptop) or Linux (Spark) fonts
+    for n in names:
+        if os.path.exists(n):
+            return n
+    raise FileNotFoundError("no font among %s" % (names,))
+F = _font("C:/Windows/Fonts/segoeui.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+FB = _font("C:/Windows/Fonts/segoeuib.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
 ft, fb, fs = ImageFont.truetype(FB, 24), ImageFont.truetype(FB, 17), ImageFont.truetype(F, 15)
 W, H = 848, 480
 def label(c):
