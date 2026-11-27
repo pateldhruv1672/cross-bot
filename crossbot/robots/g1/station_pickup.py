@@ -759,10 +759,21 @@ try:
             while LIFT_BUF and LIFT_BUF[0][0] < t - 1.5:
                 LIFT_BUF.pop(0)
             planted = bool(LIFT_BUF) and LIFT_BUF[0][0] <= t - 1.0 and max(v_ for (tt, v_) in LIFT_BUF if tt >= t - 1.0) < 0.012
+            def restart_window(why_):
+                # stance window restarts (coordinator 11:3x): the reference needs 5 s of planted feet AND the lidar check
+                job["restarts"] = job.get("restarts", 0) + 1
+                ev("stance_window_restart", sim_t=t, why=why_, n=job["restarts"])
+                job["still_since"] = None; job["still_h"] = None; POSE_BUF.clear(); LIFT_BUF.clear()
+                REG.ref = None; job["s2s_ref_tried"] = False; job["s2s_collect_until"] = None; job["s2s_clouds"] = []
             if job.get("s1_anchor") and job.get("still_since") is None and (getattr(body.odom, "still_s", 0.0) >= 1.0 or planted):
                 job["still_how"] = "zero-velocity" if getattr(body.odom, "still_s", 0.0) >= 1.0 else "no foot lift for 1 s"
-                job["still_since"] = t; POSE_BUF.clear(); ev("feet_still", sim_t=t, est=p, how=job["still_how"])
+                job["still_since"] = t; job["still_h"] = dict(fh_); POSE_BUF.clear(); ev("feet_still", sim_t=t, est=p, how=job["still_how"])
                 job["s2s_collect_until"] = t + 1.0; job["s2s_clouds"] = []
+            elif job.get("still_since") is not None and job.get("stance_ref") is None and job.get("still_h"):
+                d_h = {k_: float(fh_[k_]) - float(job["still_h"][k_]) for k_ in ("left", "right")}
+                rise_ = max(v_ - min(d_h.values()) for v_ in d_h.values())
+                if rise_ > 0.012:                         # a foot rose > 1.2 cm above its height at the window start: stepping again
+                    restart_window(f"foot rose {rise_ * 100:.1f} cm")
             if job.get("s2s_collect_until") is not None and REG.ref is None and not job.get("s2s_ref_tried") and t > job["s2s_collect_until"]:
                 job["s2s_ref_tried"] = True
                 n_ref = REG.set_reference(job.get("s2s_clouds") or [], p[:2]) if job.get("s2s_clouds") else 0
@@ -770,8 +781,11 @@ try:
                 ev("s2s_reference", sim_t=t, scans=len(job.get("s2s_clouds") or []), line_points=n_ref, ok=REG.ref is not None)
                 if REG.ref is None:
                     RES["stopped"] = f"lidar scan-to-scan reference rejected at the stance ({n_ref} line points)"; break
-            if job.get("s1_anchor") and job.get("still_since") is None and t - t_ph >= 22.0:
-                RES["stopped"] = "the G1 did not stop stepping at the stance within 20 s (feet never still for 1 s)"; break
+            t_cap0 = job["placed_t"] if (a.component_grasp and job.get("placed_t") is not None) else t_ph
+            if job.get("s1_anchor") and job.get("stance_ref") is None and t - t_cap0 >= 30.0:
+                RES["stopped"] = ("component test: the G1 was still stepping 30 s after the placement" if a.component_grasp else
+                                  "the G1 did not stand still at the stance within 30 s") + f" ({job.get('restarts', 0)} window restarts)"
+                ev("stance_timeout", sim_t=t, restarts=job.get("restarts", 0)); break
             if job.get("stance_ref") is None and job.get("still_since") is not None and POSE_BUF and t - POSE_BUF[0][0] >= 5.0:
                 # standing-drift gate (coordinator 08:1x): estimate slope over 5 s of standing must stay under 1 cm/s
                 win = [(tt, x, y) for (tt, x, y) in POSE_BUF if tt >= t - 5.0]
@@ -787,11 +801,18 @@ try:
                     RES["standing_drift"]["lidar"] = {"odometry_bias_m": round(math.hypot(rr_["dx"], rr_["dy"]), 4),
                                                       "lidar_displacement_since_ref_m": round(math.dist(lid_now, job["s2s_ref_est"]), 4),
                                                       "rms_m": rr_["rms_m"], "pairs": rr_["pairs"]}
+                lid_disp = (RES["standing_drift"].get("lidar") or {}).get("lidar_displacement_since_ref_m")
+                RES["standing_drift"]["gate"] = {"odometry_slope_ok": rate < 0.01, "lidar_displacement_ok": lid_disp is not None and lid_disp < 0.02,
+                                                 "lidar_limit_m": 0.02}
                 ev("standing_drift_check", sim_t=t, **RES["standing_drift"])
-                if rate >= 0.01:
-                    RES["stopped"] = f"standing odometry drift {rate:.4f} m/s >= 0.01 m/s over 5 s (before the arm raise)"; break
+                RES.setdefault("standing_gates", []).append(dict(RES["standing_drift"]))
                 if not rr_.get("ok"):
                     RES["stopped"] = "stationary lidar fix rejected at the stance: " + str(rr_.get("reason")); break
+                if rate >= 0.01 or lid_disp is None or lid_disp >= 0.02:
+                    # standing gate (coordinator 11:3x, stanceDriftRule/standingGateLidar): odometry slope < 1 cm/s AND robot-sensed
+                    # lidar displacement since the stance reference < 2 cm over the 5 s window; otherwise the window restarts
+                    restart_window(f"standing gate: slope {rate:.4f} m/s, lidar displacement {lid_disp} m")
+                    continue
                 s2s_fix(t, "stance", apply=True); POSE_BUF.clear()
                 p = body.pose_lab(); job["stance_ref"] = p[:2]; set_rule_ref(t, "stance")
                 ev("stance_ref", sim_t=t, est=p, lidar_fix=[rr_["dx"], rr_["dy"], rr_["dyaw_deg"]], sigma=sg)
