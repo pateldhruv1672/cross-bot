@@ -192,6 +192,9 @@ def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, ti
     if backend == "live":
         from .live import CoreLiveWorldServer       # forwards the planner's arm (B5)
         CoreLiveWorldServer.live_dir, CoreLiveWorldServer.routes = Path(live_dir), dict(live_routes or {})
+        # each team process may reach ITS OWN executor's interface (pose estimate, speed.json) for formation spacing
+        os.environ["CROSSBOT_LIVE_DIR"] = str(Path(live_dir).resolve())
+        os.environ["CROSSBOT_LIVE_ROUTES"] = ",".join(f"{r}={e}" for r, e in dict(live_routes or {}).items())
         CoreLiveWorldServer.pack_types = {e.id: e.type for e in pack.load_priors().entities}   # declared vocabulary only, no poses
         srv = CoreLiveWorldServer(world, key.encode()).start()
     else:

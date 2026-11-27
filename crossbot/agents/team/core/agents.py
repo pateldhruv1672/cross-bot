@@ -203,7 +203,20 @@ class SafetyNode(Agent):
         p = dict(step.get("params") or {})
         if p.get("approach"):
             return [float(p["approach"][0]), float(p["approach"][1])], "approach"
+        if p.get("goal"):
+            return [float(p["goal"][0]), float(p["goal"][1])], "goal"
         tgt = p.get("target") or p.get("dest") or p.get("door")
+        if self.ctx.extra.get("stops_at_waiting_points") and isinstance(tgt, str):
+            tb = None
+            try:
+                tb = next((e for e in self.ctx.pack.load_priors().entities if e.id == tgt and e.type == "table"), None)
+            except Exception:
+                pass
+            if tb is not None and tb.pos is not None:      # this body stops at a waiting point chosen now (core.clearance)
+                own, sig = self._own_pose()
+                wp = CL.waiting_point(self.ctx, list(tb.pos)[:2], self._robots(), sig)
+                self.ctx.extra.setdefault("planned_wp", {})[tgt] = wp
+                return (wp["xy"], f"waiting point at {tgt}") if wp else (None, None)
         if isinstance(tgt, str) and tgt.startswith("safe_area_"):
             m = CL.pack_map(self.ctx.pack)
             env = CL.envelope(self.ctx.pack)

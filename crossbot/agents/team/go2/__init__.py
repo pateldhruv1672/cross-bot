@@ -22,6 +22,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 from ..core import AgentSpec, ExecutorAgent, MemoryAuditNode, PlannerAgent, RobotTeam, SafetyNode, VerifierAgent
+from crossbot.agents.team.core.formation import FormationMonitor
 from .customer_memory import Registry, build_customer_memory_agent
 
 CUSTOMERS = ("world", "customers")
@@ -161,6 +162,25 @@ Answer only JSON: {{"plan": [{{"skill": "survey", "params": {{"targets": ["<regi
 class Go2Exploration(ExecutorAgent):
     def run(self, state):
         self.ctx.extra["step_t0"] = time.time()
+        step = dict(state.get("step") or {})
+        pr = dict(step.get("params") or {})
+        tb = (self.ctx.extra.get("priors") or {}).get(pr.get("target")) or {}
+        if step.get("skill") == "navigate_to" and tb.get("type") == "table" and not pr.get("goal"):
+            # a table is walked to at a WAITING POINT chosen now: clearance disk free of furniture, people, other robots'
+            # published poses / walk intents and the authored stopping poses at that table (core.clearance.waiting_point)
+            from crossbot.agents.team.core import clearance as CL
+            from crossbot.agents.team.core.agents import SafetyNode
+            wp = (self.ctx.extra.get("planned_wp") or {}).pop(pr.get("target"), None)      # the point safety checked
+            if wp is None:
+                own, sig = SafetyNode._own_pose(self)
+                wp = CL.waiting_point(self.ctx, list(tb.get("pos") or [])[:2], SafetyNode._robots(self), sig)
+            self.ctx.journal("waiting_point", target=pr.get("target"), point=wp)
+            if wp is None:
+                return {"history": [{"skill": "navigate_to", "params": pr, "ok": False, "executed": False,
+                                     "why": f"no waiting point near {pr.get('target')} keeps the 0.5 m clearance disks free"}],
+                        "feedback": f"No free waiting point near {pr.get('target')}: choose another target or wait."}
+            pr["goal"] = [wp["xy"][0], wp["xy"][1], wp["yaw_deg"]]
+            state = {**state, "step": {**step, "params": pr}}
         out = super().run(state)
         res = (out or {}).get("result") or {}
         if self.ctx.body.privileged:
@@ -303,6 +323,7 @@ def build_team(ctx) -> RobotTeam:
         ctx.extra["priors"] = {}
     reg = StoreRegistry(ctx)
     ctx.extra["registry"] = reg
+    ctx.extra["stops_at_waiting_points"] = True     # tables: walk to a waiting point chosen at decision time (core.clearance)
     llm = None
     if getattr(ctx, "planner", None) is not None:
         def llm(prompt, _p=ctx.planner):
@@ -326,5 +347,7 @@ def build_team(ctx) -> RobotTeam:
         SafetyNode(AgentSpec("go2_safety", "safety", "hard pre-execution checks: customer clearance, doorway, base rules"), ctx,
                    rules=[rule_not_onto_customer, rule_doorway_clear]),
         Go2Audit(AgentSpec("go2_audit", "audit", "effects vs fresh memory; registry consistency conflicts", tools=["store"]), ctx),
+        FormationMonitor(AgentSpec("go2_formation", "monitor", "during walks: publishes walk intent and own-pose telemetry; on a shared leg keeps "
+                                   "single-file spacing from the partner's published telemetry", tools=["EventLog", "own executor speed"], fanout=True), ctx),
     ]
     return RobotTeam(ctx, planner, agents)

@@ -931,9 +931,18 @@ class NavigateTask:
             c.drive(*out); return None
         c.drive(0, 0, 0)
         ok = st == "done"
-        measured = {"target": self.target, "goal_xy": _r(self.goal), "end": _r(c.body.pose()), "legs": self.nav.legs,
-                    "goal_source": "layout prior (dock pose / region centre)", "explored_map": c.obs.summary(), "inputs": c.inputs()}
-        return c.result(ok, None if ok else out, [], measured, [])
+        end = c.body.pose()
+        gsrc = ("params.goal: waiting point chosen by the robot's team (core.clearance)" if isinstance((self.cmd.get("params") or {}).get("goal"), (list, tuple))
+                else "layout prior (dock pose / region centre / safe area from the occupancy map)")
+        measured = {"target": self.target, "goal_xy": _r(self.goal), "end": _r(end), "legs": self.nav.legs,
+                    "goal_source": gsrc, "explored_map": c.obs.summary(), "inputs": c.inputs()}
+        facts = []
+        if ok and end is not None:      # arrival from the robot's OWN pose estimate (leg odometry when enabled), with its sigma
+            est = c.body.estimate() or {}
+            facts.append({"s": ROBOT, "p": "near", "o": self.target, "position": [round(float(end[0]), 3), round(float(end[1]), 3), 0.0],
+                          "position_std": float(est.get("sigma_xy_m") or 0.05), "source": "go2 own pose estimate at arrival",
+                          "observer": ROBOT})
+        return c.result(ok, None if ok else out, facts, measured, [])
 
 
 # ============================================================================================ the controller

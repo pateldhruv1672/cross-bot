@@ -124,6 +124,12 @@ def check_point(ctx, xy, sigma_self: float, robots, what: str = "target") -> Tup
         info.setdefault("robots", {})[rid] = {"d_m": round(d, 3), "need_m": round(need, 3)}
         if d < need:
             viol.append(f"C1 clearance: {what} is {d:.2f} m from {rid}'s published pose (< {need:.2f} m: both {r:.1f} m disks + uncertainty)")
+    if getattr(ctx, "log", None) is not None:
+        for rid, ixy in intents(ctx, me).items():
+            d = math.dist(xy[:2], ixy); need = r + radius(env, rid) + k * sigma_self
+            info.setdefault("intents", {})[rid] = {"d_m": round(d, 3), "need_m": round(need, 3)}
+            if d < need and what != "safe area":
+                viol.append(f"C1 clearance: {what} is {d:.2f} m from where {rid} is walking to (< {need:.2f} m)")
     pr = max(float(env.get("people_clearance_m", 0.5)), r)
     for pid, pxy in people(g, ctx):
         d = math.dist(xy[:2], pxy)
@@ -158,3 +164,51 @@ def safe_area_targets(map_yaml: Optional[str] = None, safety_yaml: Optional[str]
         return {}
     return {z["id"]: {"approach": [z["xy"][0], z["xy"][1], 0.0], "free_radius_m": z["free_radius_m"]}
             for z in m.safe_areas(float(env["safe_area_min_clear_m"]), float(env["safe_area_separation_m"]))}
+
+
+def table_stops(ctx) -> List[List[float]]:
+    """Every authored robot stopping pose in the map priors (approach poses): another robot may arrive there later."""
+    out = []
+    try:
+        for e in ctx.pack.load_priors().entities:
+            a = (e if isinstance(e, dict) else e.__dict__).get("approach") if not isinstance(e, dict) else e.get("approach")
+            if a:
+                out.append([float(a[0]), float(a[1])])
+    except Exception:
+        pass
+    return out
+
+
+def intents(ctx, me: str) -> Dict[str, List[float]]:
+    """Latest walk_intent each OTHER robot published (target stopping point of its current walk)."""
+    cache = ctx.extra.setdefault("_intents", {"seq": 0, "by": {}})
+    try:
+        for e in ctx.log.poll_all(after_seq=cache["seq"], limit=500):
+            cache["seq"] = max(cache["seq"], int(e.get("seq") or 0))
+            if e.get("kind") == "walk_intent" and e.get("producer") != me:
+                pl = (e.get("payload") or {})
+                if pl.get("xy"):
+                    cache["by"][e.get("producer")] = [float(pl["xy"][0]), float(pl["xy"][1])]
+    except Exception:
+        pass
+    return dict(cache["by"])
+
+
+def waiting_point(ctx, target_xy, robots, sigma_self: float = 0.0, ring=(0.9, 2.2), step=0.1) -> Optional[Dict[str, Any]]:
+    """A stopping point near target_xy (e.g. a table) that passes check_point and keeps both disks clear of every other
+    robot's published pose, published walk intent and the authored stopping poses there. Nearest to the target wins."""
+    env = envelope(ctx.pack); r = radius(env, ctx.robot)
+    others = list(intents(ctx, ctx.robot).values()) + [s for s in table_stops(ctx) if math.dist(s, target_xy[:2]) < ring[1] + 0.5]
+    best = None
+    for rr in np.arange(ring[0], ring[1] + 1e-6, step):
+        for k in range(36):
+            a = 2 * math.pi * k / 36
+            xy = [target_xy[0] + rr * math.cos(a), target_xy[1] + rr * math.sin(a)]
+            if any(math.dist(xy, o) < 2 * r + sigma_self + 0.1 for o in others):
+                continue
+            if check_point(ctx, xy, sigma_self, robots, "waiting point")[0]:
+                continue
+            best = {"xy": [round(xy[0], 3), round(xy[1], 3)], "yaw_deg": round(math.degrees(math.atan2(target_xy[1] - xy[1], target_xy[0] - xy[0])), 1),
+                    "dist_to_target_m": round(float(rr), 2)}
+            return best
+    return best

@@ -36,6 +36,7 @@ def convert_facts(res: Dict[str, Any], executor: str, project: Optional[Dict[str
         s2 = project.get(s, s) if isinstance(s, str) else s
         o2 = project.get(o, o) if isinstance(o, str) else o
         out.append({"subject": s2, "predicate": p, "obj": o2, "source": f.get("source") or "unknown", "position": f.get("position"),
+                    **({"position_std": f["position_std"]} if f.get("position_std") is not None else {}),
                     "provenance": f"live:{executor}:{res.get('seq')}", "t": f.get("t"),
                     **({"executor_ids": [x for x in (s, o) if isinstance(x, str) and project.get(x, x) != x]} if (s2 != s or o2 != o) else {})})
     return out

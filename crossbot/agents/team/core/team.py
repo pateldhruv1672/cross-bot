@@ -65,7 +65,8 @@ class PlannerAgent(Agent):
         from ....tasks import handover as H
         self.ctx.refresh()
         k = self.kind(state)
-        return H.check_atoms(self.ctx.mem(), k.success, state["task"]["env"], time.time(), k.freshness_s, block_g=self.ctx.canvas.g)
+        return H.check_atoms(self.ctx.mem(), k.success, {**state["task"]["env"], "self": self.ctx.robot}, time.time(), k.freshness_s,
+                             block_g=self.ctx.canvas.g)
 
     def team_text(self) -> str:
         rows = [f"- {a.spec.name} ({a.spec.role}{', ' + a.spec.model if a.spec.model else ''}): {a.spec.description}" for a in self.team.agents]

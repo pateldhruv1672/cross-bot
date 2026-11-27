@@ -91,6 +91,30 @@ handovers:              # decentralized task handover kinds (crossbot.handover/v
     required_skills: [navigate_to]
     success: ["arrived_at(*, $then)"]
     lease_s: 600
+  meet_at_guest:
+    description: "Go to the table where $person sits now (a FRESH location from shared memory; if it is missing or stale, ask the robots that perceive people), meet a partner robot there, then walk together to $then, single file: you lead, the partner follows. Ask a robot that walks (a quadruped is best: it carries the camera that keeps watching people) to join you with kind accompany (leader = you, meet = the guest's table, then = $then). Do not leave for $then before shared memory says the partner is near the guest's table. Every walk keeps the safety envelope (0.5 m clearance disks); if your own position becomes too uncertain, walk to a safe area first."
+    external: true
+    params:
+      person: {type: entity, default: guest_3}
+      then: {type: entity, default: table_c}
+    required_skills: [navigate_to]
+    prefer: [humanoid]
+    preconditions: ["sitting_at($person, ?table)"]
+    freshness_s: {sitting_at: 180}
+    success: ["near($self, $then)"]
+    lease_s: 1200
+    on_stale:
+      - {kind: locate_person, params: {person: $person}}
+  accompany:
+    description: "Join robot $leader at $meet: walk to your own waiting point there (your clearance disk free of the leader, people and furniture), then, once the leader sets off, follow it to $then single file at its pace, keeping your distance from its published position. Never overtake the leader."
+    params:
+      leader: {type: string}
+      meet: {type: entity}
+      then: {type: entity}
+    required_skills: [navigate_to]
+    prefer: [quadruped]
+    success: ["near($self, $then)"]
+    lease_s: 1200
   locate_person:
     description: "Find where a person is now and record it in shared memory (asked for when a recipient finds the location stale)."
     params:

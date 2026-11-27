@@ -19,6 +19,7 @@ from .planner import G1Planner
 from .rules import G1Limits, MOBILITY_SKILLS
 from .safety import G1Safety
 from .tray_verifier import G1TrayVerifier
+from crossbot.agents.team.core.formation import FormationMonitor
 
 QWEN = "qwen3.5-35b-a3b"
 
@@ -39,5 +40,8 @@ def build_team(ctx) -> RobotTeam:
                  ctx, limits),
         G1MemoryAudit(AgentSpec("g1_memory_audit", "audit", "expected vs observed, freshness of task facts, conflicts, refresh options",
                                 tools=["store"]), ctx),
+        FormationMonitor(AgentSpec("g1_formation", "monitor", "during walks: publishes walk intent and own-pose telemetry; on a shared leg keeps "
+                                   "single-file spacing from the partner's published telemetry (hold/resume locally, planner chooses slowdowns)",
+                                   tools=["EventLog", "own executor speed"], fanout=True), ctx),
     ]
     return RobotTeam(ctx, planner, agents)
