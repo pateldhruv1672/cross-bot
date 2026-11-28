@@ -50,7 +50,9 @@ handovers:              # decentralized task handover kinds (crossbot.handover/v
     external: true
     params:
       person: {type: entity, default: guest_1}
-      cup: {type: entity, default: mug_1}
+      # Dhruv 2026-11-28: the offer names only the person; the accepting station binds a fresh, empty cup it measured itself
+      # (core/order_admission.py bind_cup). The default is used only by baseline/scripted paths, never by team-mode offers.
+      cup: {type: entity, default: mug_1, bound_at: accept}
     required_skills: [press, pick, place]
     prefer: [fixed_manipulator]
     # Resource preconditions (agentic e2e A2, 2026-11-12): the recipe ends by placing the cup on the tray, so the tray must

@@ -64,10 +64,18 @@ def known_ids(pack) -> set:
     return {e.id for e in pri.entities} | set(pri.regions) | set(pack.deployment)
 
 
+def accept_bound(k) -> List[str]:
+    """Parameters of a handover kind that the ACCEPTING robot binds from its own measurements (HandoverParam.bound_at)."""
+    return [name for name, spec in (k.params or {}).items() if getattr(spec, "bound_at", "offer") == "accept"]
+
+
 def make_payload(pack, kind: str, params: Optional[Dict[str, Any]] = None, extra_refs: Iterable[str] = (),
-                 known: Optional[Iterable[str]] = None) -> Dict[str, Any]:
+                 known: Optional[Iterable[str]] = None, defer_accept_bound: bool = False) -> Dict[str, Any]:
+    """defer_accept_bound=True (team-mode offers): parameters bound at accept are not filled from their pack default; the
+    accepting robot binds them. A value the caller passes explicitly is kept and validated as usual."""
     k = kind_spec(pack, kind)
-    p = {name: spec.default for name, spec in k.params.items() if spec.default is not None}
+    later = set(accept_bound(k)) if defer_accept_bound else set()
+    p = {name: spec.default for name, spec in k.params.items() if spec.default is not None and name not in later}
     p.update(params or {})
     refs = sorted({v for name, v in p.items() if name in k.params and k.params[name].type == "entity" and isinstance(v, str)} | set(extra_refs))
     out = {"schema": SCHEMA, "pack": pack.name, "kind": kind, "params": p, "refs": refs,
@@ -97,7 +105,8 @@ def validate_payload(pack, payload: Dict[str, Any], extra_known: Iterable[str] =
     known = (set(known) if known is not None else known_ids(pack)) | set(extra_known)
     for name, spec in k.params.items():
         if name not in params:
-            errs.append(f"missing param {name}")
+            if getattr(spec, "bound_at", "offer") != "accept":     # accept-bound: the accepting robot binds it
+                errs.append(f"missing param {name}")
             continue
         v = params[name]
         if spec.type == "entity" and (not isinstance(v, str) or v not in known):

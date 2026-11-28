@@ -289,11 +289,6 @@ class Go2Planner(PlannerAgent):
         seen_txt = self.recent_sightings(cust, now)
         look_txt = self.last_look_text(now, pose, yaw_now)
         cost_txt = self.cost_text()
-        try:
-            from ..core.order_admission import cup_lines
-            cups_txt = cup_lines(g_, self.ctx.pack)
-        except Exception as e:
-            cups_txt = f"unknown ({type(e).__name__})"
         prompt = f"""You are the planner of the Go2 quadruped in a cafe. Nobody gives you a task right now. Choose ONE next step, or none.
 Your job: keep the shared customer memory true (who is in the cafe, where they sit, who arrived, who left) so the other robots can serve them, and decide when a seated customer should get a coffee (offer_handover asks the coffee station; it needs no walking).
 Your own position estimate: {pose_txt}
@@ -307,8 +302,6 @@ Customers in memory:
 {lines}
 Door states in memory: {doors or 'unknown'}
 Open requests from other robots: {json.dumps(offers) if offers else 'none'}
-Cups in shared memory (as the coffee station measured them):
-{cups_txt}
 People seen in the last 30 s of simulation time by any robot's own sensors that are NOT in customer memory (anonymous sightings, not identified):
 {seen_txt}
 Places navigate_to accepts:
@@ -320,7 +313,7 @@ Your steps:
 - advance {{"bearing_deg": degrees relative to your current heading (counter-clockwise +, 0 = straight ahead), "distance_m": up to 2.0}}: walks straight on live lidar/depth clearance (no map); like every walk it needs a known position uncertainty <= the limit; refused or stopped early when the clearance or that limit would be lost, and reports the distance walked.
 - survey {{"targets": ["<region>"], "look_here": true/false, "look_at": [x, y] or null}}: viewpoints chosen by code on the layout map and reached by map navigation (a map-referenced walk); look_here scans from where you stand first.
 - navigate_to {{"target": "<place>"}}: map navigation to a place (a map-referenced walk).
-- offer_handover {{"kind": "serve_coffee", "person": "<customer id>", "cup": "<cup id> or omitted (the station's default cup)"}}: asks the coffee station to make a coffee for one customer; the delivery follows. The system refuses it while served status or orders are UNKNOWN, for a served customer, with an active order, for a second order in one visit (one re-offer is allowed after a failure before the tray was picked), or with a cup that is not usable.
+- offer_handover {{"kind": "serve_coffee", "person": "<customer id>"}}: asks the coffee station to make a coffee for one customer; the station checks and chooses the cup itself when it accepts; the delivery follows. The system refuses it while served status or orders are UNKNOWN, for a served customer, with an active order, or for a second order in one visit (one re-offer is allowed after a failure before the tray was picked).
 Facts about the checks: your prediction check returns a step identical to one that just failed unless memory or your own pose changed since; safety checks run after your choice. Served status comes from shared memory (a robot recorded a sensor-verified delivery); arrival is context only.
 Answer only JSON: {{"plan": [<one step as {{"skill": "<name>", "params": {{...}}}}>] or [], "why": "<one sentence>"}}"""
         out, txt, dt = self.ctx.planner.ask_json(prompt, key="plan")
@@ -472,9 +465,9 @@ Answer only JSON: {{"plan": [<one step as {{"skill": "<name>", "params": {{...}}
             from ..core import HandoverTools
             visit = int(float(c.get("visit_started") or c.get("first_seen") or 0.0))
             n = len(orders.get("all", {}).get(person) or []) + 1          # a new order after a failed delivery gets its own task id
-            params = {"person": person}
-            if isinstance(p.get("cup"), str) and p["cup"].strip():
-                params["cup"] = p["cup"].strip()          # the planner's choice; order admission validates it (fresh, empty, station-measured)
+            params = {"person": person}               # Dhruv 2026-11-28: the order names the guest only; the station binds the cup at accept
+            if p.get("cup"):
+                self.ctx.journal("duty_offer_cup_ignored", person=person, cup=p.get("cup"), reason="the accepting station chooses and checks the cup")
             rec = HandoverTools(self.ctx).offer("serve_coffee", params, cause=f"go2_duty:{person}:visit{visit}:order{n}",
                                                 vouched=[person], via="planner_duty")
             self.ctx.journal("duty_offer", kind="serve_coffee", person=person, cup=params.get("cup"), why=why, rec=rec, served_read="ok, not served", order_n=n)

@@ -144,6 +144,9 @@ class HandoverParam(_M):
     type: Literal["entity", "string", "number", "list"] = "entity"
     default: Any = None
     description: str = ""
+    # "accept": the robot that accepts the task binds this parameter from its own measurements (e.g. the station picks the cup
+    # it measured); an offer need not name it and team-mode offers never fill the default. "offer" (default): the offerer names it.
+    bound_at: Literal["offer", "accept"] = "offer"
 
 
 class RecipeStep(_M):

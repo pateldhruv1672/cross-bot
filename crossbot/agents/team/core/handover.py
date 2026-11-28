@@ -144,13 +144,10 @@ class HandoverTools:
     # ---------- transitions ----------
     def offer(self, kind: str, params: Dict[str, Any], cause: Optional[str] = None, evidence: Sequence[str] = (),
               recipient: Optional[str] = None, vouched: Sequence[str] = (), via: str = "planner") -> Dict[str, Any]:
-        payload = H.make_payload(self.ctx.pack, kind, params, known=self.ctx.memory_ids() | set(vouched))
+        payload = H.make_payload(self.ctx.pack, kind, params, known=self.ctx.memory_ids() | set(vouched), defer_accept_bound=True)
         from . import order_admission as OA
-        if kind in OA.ORDER_KINDS:                    # validity of the order itself (one per guest per visit, fresh cup); never offers
-            ok, why = OA.admit_order(self.log, kind, payload["params"], cause)
-            if ok:
-                ok, why2 = OA.cup_ready(self.ctx.mem(), self.ctx.pack, kind, payload["params"].get("cup"))
-                why = why if ok else why2
+        if kind in OA.ORDER_KINDS:                    # validity of the order itself (one per guest per visit); never offers. The cup is
+            ok, why = OA.admit_order(self.log, kind, payload["params"], cause)   # checked by the accepting station (check_preconditions)
             if not ok:
                 self._j("offer_refused", kind=kind, params=payload["params"], cause=cause, reason=why, via=via)
                 raise ValueError(f"order refused: {why}")
@@ -166,19 +163,56 @@ class HandoverTools:
         self._j("claim", task=task["task_id"], ok=bool(token))
         return token
 
-    def check_preconditions(self, task: Dict[str, Any]):
-        """Fresh-memory re-verification of the kind's preconditions (what accept() requires)."""
+    def _order_cup(self, kind: str, params: Dict[str, Any]):
+        """(cup or None, why): a cup named in the task must pass cup_ready as measured by THIS station; with no cup named the
+        station binds one it measured (order_admission.bind_cup)."""
+        from . import order_admission as OA
+        named = params.get("cup")
+        if named:
+            ok, why = OA.cup_ready(self.ctx.mem(), self.ctx.pack, kind, named, station=self.ctx.robot)
+            return (named if ok else None), why
+        cup, why, checked = OA.bind_cup(self.ctx.mem(), self.ctx.pack, kind, self.ctx.robot)
+        self._j("order_cup_check", kind=kind, bound=cup, why=why[:300], checked=checked[:6])
+        return cup, why
+
+    def check_preconditions(self, task: Dict[str, Any], reobserve=None):
+        """Fresh-memory re-verification of the kind's preconditions (what accept() requires).
+        Parameters bound at accept (HandoverParam.bound_at, e.g. the cup of an order) are bound here from this robot's own
+        measurements and returned in res.env, so accept() records them and the task's plan and follow-ons use them. When the
+        order's cup check fails and `reobserve` is given (a callable(task) that re-measures through the team's own perception),
+        it is called ONCE, memory is refreshed and the check repeated; otherwise, or if it still fails, the order is refused."""
         p = task["payload"]; k = self.ctx.pack.handovers[p["kind"]]
         self.ctx.refresh()
-        res = H.check_atoms(self.ctx.mem(), list(k.preconditions or []), dict(p["params"]), time.time(), k.freshness_s, block_g=self.ctx.canvas.g)
+        params, bound, problems = dict(p["params"]), {}, []
         from . import order_admission as OA
         if p["kind"] in OA.ORDER_KINDS:              # admission validity at accept: rule 1 against the log, rule 2 seen by THIS station
-            ok, why = OA.admit_order(self.log, p["kind"], dict(p["params"]), exclude=task.get("task_id"))
-            ok2, why2 = OA.cup_ready(self.ctx.mem(), self.ctx.pack, p["kind"], dict(p["params"]).get("cup"), station=self.ctx.robot)
-            for good, reason in ((ok, why), (ok2, why2)):
-                if not good:
-                    res.ok = False
-                    res.missing.append("order admission: " + reason)
+            ok, why = OA.admit_order(self.log, p["kind"], params, exclude=task.get("task_id"))
+            if not ok:
+                problems.append(why)
+            cup, cwhy = self._order_cup(p["kind"], params)
+            if cup is None and reobserve is not None:
+                t0 = time.time()
+                try:
+                    rr = reobserve(task)
+                except Exception as e:
+                    rr = f"{type(e).__name__}: {str(e)[:200]}"
+                self.ctx.refresh()
+                cup, cwhy = self._order_cup(p["kind"], params)
+                self._j("order_cup_reobserved", task=task.get("task_id"), result=str(rr)[:200], wall_s=round(time.time() - t0, 2),
+                        bound=cup, why=cwhy[:300])
+            if cup is None:
+                problems.append(cwhy)
+            elif not params.get("cup"):
+                params["cup"] = bound["cup"] = cup
+        unbound = [n for n in H.accept_bound(k) if n not in params and not (p["kind"] in OA.ORDER_KINDS and n == "cup")]
+        for n in unbound:                              # an accept-bound parameter nothing here can bind: never guess it
+            problems.append(f"parameter {n} is bound at accept and no measurement bound it")
+        res = H.check_atoms(self.ctx.mem(), list(k.preconditions or []), params, time.time(), k.freshness_s, block_g=self.ctx.canvas.g)
+        if bound:
+            res.env = {**(res.env or {}), **bound}
+        for reason in problems:
+            res.ok = False
+            res.missing.append("order admission: " + reason)
         return res
 
     def accept(self, task, token, env) -> Dict[str, Any]:

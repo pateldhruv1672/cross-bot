@@ -10,7 +10,8 @@ Rules (coordinator review 2026-11-28 03:4x, from the e2ediag_3a late-guest repla
   2. A new order needs a fresh, empty cup observed by the station: no current brewed_with(*, cup), no current contents(cup, *)
      or fill_fraction(cup) > 0.05, the cup not standing on the order's delivery support (the 'on($cup, X)' constant in the order
      kind's success atoms, e.g. the tray), a current on(cup, place) fact and a current fill_fraction(cup) <= 0.05 both measured by
-     a robot (layout priors do not count); at accept the observer must be the accepting station itself.
+     the accepting station itself (layout priors do not count). Checked ONLY at accept (Dhruv 2026-11-28): the offer names the
+     guest, not a cup; the station binds a cup that passes (bind_cup) or refuses, after at most one re-observation.
 Visits are identified by the 'visit<N>' token of the order's offer cause (Go2 duty: go2_duty:<person>:visit<N>:order<k>); an
 order without a visit token is counted against every visit of that guest (conservative).
 Delivery outcomes come from the shared EventLog: the delivering team publishes delivery_outcome {delivery, order, person, table,
@@ -78,7 +79,7 @@ def orders_of(log, person: str) -> List[Dict[str, Any]]:
             continue
         tid = t.get("task_id") or t.get("id")
         cs = _causes(log, t)
-        out.append({"task_id": tid, "status": t.get("status"), "cup": p.get("cup"), "visit": next((visit_of(c) for c in cs if visit_of(c)), None),
+        out.append({"task_id": tid, "status": t.get("status"), "cup": order_cup(log, t), "visit": next((visit_of(c) for c in cs if visit_of(c)), None),
                     "causes": cs, "created_at": t.get("created_at"), "deliveries": by_cause.get(tid, [])})
     return out
 
@@ -226,6 +227,45 @@ def delivery_outcome(ctx, task: Dict[str, Any], status: str) -> Optional[Dict[st
     return {"delivery": tid, "order": order, "person": person, "table": table, "status": status, "robot": ctx.robot,
             "picked": bool(picks) or bool(held), "picked_objects": sorted({(c.get("params") or {}).get("object") for c in picks} | set(held)),
             "placement_receipt": rc, "placement_receipt_missing": None if rc else why}
+
+
+def candidate_cups(g) -> List[str]:
+    """Cups in shared memory: entities with a current fill reading or contents fact, or the object of a brew fact."""
+    cur = [f for f in g.facts.values() if f.valid_to is None]
+    return sorted({f.subject for f in cur if f.predicate in ("fill_fraction", "contents")} | {f.obj for f in cur if f.predicate == "brewed_with"})
+
+
+def bind_cup(g, pack, kind: str, station: str) -> Tuple[Optional[str], str, List[Dict[str, Any]]]:
+    """Accept-time cup binding (rule 2, measured by `station`): (cup, why, checked). Every candidate cup is checked with cup_ready;
+    the first usable one by id is bound (all usable ones are listed in why). None when no cup passes, with every refusal reason."""
+    checked = []
+    for c in candidate_cups(g):
+        ok, why = cup_ready(g, pack, kind, c, station=station)
+        checked.append({"cup": c, "ok": ok, "why": why})
+    good = [r for r in checked if r["ok"]]
+    if good:
+        extra = f" ({len(good)} usable: {[r['cup'] for r in good]}; bound the first by id)" if len(good) > 1 else ""
+        return good[0]["cup"], good[0]["why"] + extra, checked
+    if not checked:
+        return None, f"no cup measured by the station {station} in shared memory (no fill reading)", checked
+    return None, "no usable cup: " + "; ".join(r["why"] for r in checked), checked
+
+
+def order_cup(log, t: Dict[str, Any]) -> Optional[str]:
+    """The cup of an order: named in its payload (offer), else bound by the accepting station (the env of its accept event)."""
+    p = (t.get("payload") or {}).get("params") or {}
+    if p.get("cup"):
+        return p["cup"]
+    tid = t.get("task_id") or t.get("id")
+    try:
+        evs = [e for e in (log.history(tid) or []) if e.get("kind") == "accept"]
+    except Exception:
+        return None
+    for e in reversed(evs):
+        env = (e.get("payload") or {}).get("env") or {}
+        if env.get("cup"):
+            return env["cup"]
+    return None
 
 
 def cup_lines(g, pack, kind: str = "serve_coffee", limit: int = 6) -> str:
