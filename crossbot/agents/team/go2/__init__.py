@@ -276,7 +276,7 @@ class Go2Planner(PlannerAgent):
         pose_txt = ((f"x {pose[0]:.2f}, y {pose[1]:.2f}" + (f", heading {yaw_now:.0f} deg" if yaw_now is not None else "")
                      + (f", position uncertainty {sig_k:.2f} m" if sig_k is not None else ", position uncertainty UNKNOWN")
                      + f" (every walk, advance included, needs a known uncertainty <= {lim:.2f} m"
-                     + (": NOT MET, so no step walks now; look_around and standing scans do not walk" if sig_k is None or sig_k > lim else "")
+                     + (": NOT MET, so no step walks now; look_around, standing scans and offer_handover do not walk" if sig_k is None or sig_k > lim else "")
                      + ")") if pose else "unknown (no own pose in memory: no step walks)")
         g_ = self.ctx.mem()
         safe = sorted(eid for eid, e in (getattr(g_, "entities", {}) or {}).items() if (getattr(e, "attrs", None) or {}).get("safe_area"))
@@ -295,7 +295,7 @@ class Go2Planner(PlannerAgent):
         except Exception as e:
             cups_txt = f"unknown ({type(e).__name__})"
         prompt = f"""You are the planner of the Go2 quadruped in a cafe. Nobody gives you a task right now. Choose ONE next step, or none.
-Your job: keep the shared customer memory true (who is in the cafe, where they sit, who arrived, who left) so the other robots can serve them.
+Your job: keep the shared customer memory true (who is in the cafe, where they sit, who arrived, who left) so the other robots can serve them, and decide when a seated customer should get a coffee (offer_handover asks the coffee station; it needs no walking).
 Your own position estimate: {pose_txt}
 Your last look around (free space measured from your own lidar and depth; bearings are relative to your CURRENT heading, counter-clockwise positive):
 {look_txt}
@@ -611,9 +611,13 @@ class Go2CustomerMemory(VerifierAgent):
                 if d.get("decision") == "left":
                     self.ctx.store.put(("world",), f"go2:left:{d['id']}", {"subject": d["id"], "predicate": "left", "obj": c.get("table") or "cafe",
                                                                           "source": "perception" if mode == "live" else "privileged_sim"})
-                else:
+                elif c.get("table") and c.get("published_customer_at") != c.get("table"):
+                    # e2ediag_4 F4-6: written only when the remembered table CHANGES; a re-observation at the same table is
+                    # not new information (the same fact had been re-asserted after every look_around, ~30 copies)
                     self.ctx.store.put(("world",), f"go2:at:{d['id']}", {"subject": d["id"], "predicate": "customer_at", "obj": c.get("table"),
                                                                          "source": "perception" if mode == "live" else "privileged_sim"})
+                    c["published_customer_at"] = c.get("table")
+        reg.save()
         if mode == "live":
             self.publish(out, res)
         self.ctx.journal("customer_memory", mode=mode, decisions=out["decisions"], log=out.get("log"), n_customers=len(reg.customers))
