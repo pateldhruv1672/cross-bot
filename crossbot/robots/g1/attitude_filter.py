@@ -37,6 +37,8 @@ class MahonyAHRS:
         self.kp, self.ki, self.acc_tol, self.g = float(kp), float(ki), float(acc_tol), float(g)
         self.kp_start, self.t_start, self.w_gate = float(kp_start), float(t_start), w_gate
         self.t = 0.0
+        self.first = []                                  # first IMU samples (gyro, accel) for static-tick levelling
+        self.level_info = None
         self.q = None                                    # w, x, y, z
         self.bias = np.zeros(3) if bias0 is None else np.asarray(bias0, float).copy()
         self.gyro_c = np.zeros(3)
@@ -51,6 +53,8 @@ class MahonyAHRS:
 
     def update(self, gyro, accel, dt: float, yaw0: float = 0.0) -> None:
         w = np.asarray(gyro, float); a = np.asarray(accel, float)
+        if len(self.first) < 40:
+            self.first.append((w.copy(), a.copy()))
         if self.q is None:
             self.level(a, yaw0); self.gyro_c = w - self.bias
             return
@@ -68,6 +72,16 @@ class MahonyAHRS:
         self.gyro_c = w - self.bias
         wc = self.gyro_c + (self.kp_start if start else self.kp) * e
         self.q = _qmul(self.q, np.concatenate([[1.0], 0.5 * wc * dt])); self.q /= np.linalg.norm(self.q)
+
+    def level_from_static(self, yaw: float, w_max: float = 0.1, a_tol: float = 0.5, min_n: int = 3) -> dict:
+        """Re-level roll/pitch from the mean accelerometer of the static samples seen so far (|gyro| < w_max, |a| within a_tol
+        of g). Returns what was used; with fewer than min_n static samples nothing changes."""
+        st = [a for w, a in self.first if float(np.linalg.norm(w)) < w_max and abs(float(np.linalg.norm(a)) - self.g) < a_tol]
+        info = {"n_samples": len(self.first), "n_static": len(st), "levelled": False}
+        if len(st) >= min_n:
+            self.level(np.mean(st, axis=0), yaw); info["levelled"] = True
+        self.level_info = info
+        return info
 
     def roll_pitch(self):
         R = _R(self.q)

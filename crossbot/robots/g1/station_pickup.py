@@ -58,6 +58,26 @@ ap.add_argument("--pulse-v", type=float, default=0.15); ap.add_argument("--pulse
 ap.add_argument("--policy-attitude", default="odom", choices=["odom", "ahrs"], help="attitude fed to the lower-body policy: 'odom' = the "
                 "leg odometry's attitude (raw gyro + 0.25 s accelerometer pull), 'ahrs' = attitude_filter.MahonyAHRS (pelvis IMU only, "
                 "bias-corrected gyro, weak accelerometer pull, online bias) with the odometry's yaw. Navigation and gates are unchanged.")
+ap.add_argument("--start-level", action="store_true", help="create the policy attitude filter before the first physics tick; at the "
+                "policy's first step re-level roll/pitch from the accelerometer mean of the static IMU samples seen so far (|gyro| < 0.1 rad/s, "
+                "|a| within 0.5 m/s^2 of g, at least 3); fewer -> the filter's own high-gain start, listed as F-LEVEL")
+ap.add_argument("--still-bias", action="store_true", help="strict own stillness detector (1 s window): both feet in stance throughout, "
+                ">= 2 s since the last foot lift (a foot leaving stance) and the last nonzero command, mean |a| within 0.2 m/s^2 of g; per axis "
+                "|mean(gyro) - bias - kin| < 0.05 rad/s and std < 0.03 rad/s, where kin is the pelvis rate relative to the planted feet from the "
+                "encoders (rotation of the foot-to-foot line in the pelvis frame: yaw and roll). Passing axes set (first window) or blend (0.3) the "
+                "gyro offset in the odometry and the filter")
+ap.add_argument("--bind-first-step", action="store_true", help="DO NOT USE (cafe_start_r4/r5: binding inside a physics step makes PhysX report spurious body rates; the run dies at 0.04 s). Was: bind the controller (views, joint targets, policy) inside the first "
+                "physics-step callback in which Isaac provides the simulation view, instead of after the first app.update (which ran 5 physics "
+                "ticks on the USD-authored drives first). Order only; no gain is changed. The bind then writes no joint positions/velocities (r4: "
+                "state writes inside the step produced spurious body rates), only targets (= spawn pose) and gains. If binding there fails, the loop binds as before (logged)")
+ap.add_argument("--dock-fix-report-only", action="store_true", help="with --dock-fix: run the 2D map matcher and the height-layered "
+                "prior-map matcher on the dock-end scan and record both, but do not apply either to the estimate (layered map not yet verified)")
+ap.add_argument("--spawn-arms", action="store_true", help="setup action: bind the arms at the authored spawn pose (cafe stage: 0 rad = "
+                "bench hold) instead of teleporting them to the tray pre-grasp pose")
+ap.add_argument("--dock-after-still", action="store_true", help="the dock-hold timer starts when the stillness detector first fires "
+                "(else at 20 s, listed as F-STILL)")
+ap.add_argument("--dock-fix", action="store_true", help="after the dock hold: lidar fix, then the route clearance check to s0 from the "
+                "robot's own estimate (recorded; the walk-hold test then continues to the stops)")
 ap.add_argument("--imu-log", action="store_true", help="write the raw pelvis IMU at the physics rate to imu_full.txt (offline replay)")
 ap.add_argument("--diag-policy-truth-attitude", action="store_true", help="DIAGNOSTIC ONLY, not deployable: the lower-body policy gets the "
                 "simulator's true pelvis attitude and body rates instead of the IMU filter (position, navigation and every gate keep the "
@@ -94,6 +114,11 @@ RES = {"what": "G1 pickup at the lowered café station on its own sensors (skill
        "perception": [],
        "simulator_reads": ["scoring only: pelvis, feet, tray and cup poses at 2 Hz; truth error of each perception record",
                            "tray contact force matrix on the hand links (simulated tactile sensing, pre-lift grasp check)"]}
+
+
+def _rp_xyzw(q):
+    x, y, z, w = (float(v) for v in q)
+    return math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y)), math.asin(max(-1.0, min(1.0, 2 * (w * y - z * x))))
 
 
 def ev(kind, **kw):
@@ -194,12 +219,43 @@ try:
         ev("component_test", **RES["component_test"])
 
     host = HostCtx(app, stage, run, 200, a)
-    body = CafeG1Body(host, odometry="leg", start_pose=SPAWN, argv_extra=["--grip", a.grip, "--rim-up", "0.04", "--carry-clearance", "0.03"])
+    body = CafeG1Body(host, odometry="leg", start_pose=SPAWN, argv_extra=["--grip", a.grip, "--rim-up", "0.04", "--carry-clearance", "0.03"]
+                      + (["--init-arms", "spawn"] if a.spawn_arms else []) + (["--bind-state", "keep"] if a.bind_first_step else []))
+    if a.spawn_arms:
+        RES.setdefault("setup_actions", []).append("arms bound at the authored spawn pose (0 rad, bench hold): no teleport to the pre-grasp pose at bind")
     body.setup(stage, host, host.lab_frame)
     if a.drift_frac is not None:
         body.odom.drift_frac = float(a.drift_frac)
     RES["pose_source"] = body.pose_source
     RES["fallbacks"].append(body.pose_fallback)
+    if a.imu_log:
+        body.odom.imu_log = open(run / "imu_full.txt", "w", buffering=1 << 16)
+    if a.policy_attitude == "ahrs" and a.start_level:
+        # created before the first physics tick, so the policy never reads the odometry attitude (setup, before the sim runs)
+        from crossbot.robots.g1.attitude_filter import MahonyAHRS
+        _od0 = body.odom
+        _od0.policy_ahrs = MahonyAHRS(bias0=getattr(_od0, "gyro_bias", np.zeros(3)).copy())
+        _orig_att0 = body.e["state_est"]
+        START = {"first_call": None}
+        def _ahrs_state0(_orig=_orig_att0, _od=_od0):
+            tr_e, w_e = _orig(); ah = _od.policy_ahrs
+            if START["first_call"] is None:              # the policy's first step: level from the static samples seen so far
+                info = ah.level_from_static(_od.yaw) if ah.first else {"n_samples": 0, "n_static": 0, "levelled": False}
+                info["imu_started"] = ah.q is not None or bool(ah.first)
+                try:                                     # SCORING ONLY
+                    rt_ = body.ns["npy"](body.e["art"].get_root_transforms())[0]
+                    rr_t, pp_t = (math.degrees(v) for v in _rp_xyzw(rt_[3:7]))
+                    info["truth_roll_pitch_deg"] = [round(rr_t, 3), round(pp_t, 3)]
+                    if ah.q is not None:
+                        rr_, pp_ = (math.degrees(v) for v in ah.roll_pitch())
+                        info["filter_minus_truth_deg"] = [round(rr_ - rr_t, 3), round(pp_ - pp_t, 3)]
+                except Exception:
+                    pass
+                START["first_call"] = info
+            if ah.q is None:
+                return tr_e, w_e
+            return np.concatenate([np.asarray(tr_e, float)[:3], ah.xyzw_with_yaw(_od.yaw)]), ah.gyro_c.copy()
+        body.e["state_est"] = _ahrs_state0
     if a.component_grasp:
         RES["fallbacks"].append({"id": "L-SPAWN", "where": "component test setup", "why": "the setup places the standing G1 at s1 at 4 s and odometry restarts at that pose (setup prior)"})
     RES["fallbacks"].append({"id": "L1", "where": "station pickup planning", "why": "pack occupancy map and seat positions (layout prior) for routes and clearance"})
@@ -457,7 +513,7 @@ try:
                "soles_raw": {k: [round(float(x), 4) for x in v] for k, v in fb_raw.items()},
                "soles_tilt": {k: [round(float(x), 4) for x in v] for k, v in fb_t.items()}, "sole_h": {k: round(v, 4) for k, v in fh_.items()},
                "rule": SRULE.check(p[:2], math.radians(p[3]), fb_t, fh_) if SRULE.ref is not None else None,
-               "cmd": list(e_.get("ext_cmd") or (0.0, 0.0, 0.0))}
+               "cmd": list(e_.get("ext_cmd") or (0.0, 0.0, 0.0)), "lower_policy": getattr(getattr(e_.get("ctrl"), "lower", None), "last_policy", None)}
         try:                                         # SCORING ONLY
             rt_ = body.ns["npy"](e_["art"].get_root_transforms())[0]; lt_ = body.ns["npy"](e_["art"].get_link_transforms())[0]
             vt_ = body.ns["npy"](e_["art"].get_root_velocities())[0]
@@ -739,6 +795,16 @@ try:
         try:
             S["steps"] += 1
             host.sim_t = S["steps"] / 200.0
+            if a.bind_first_step and not S["bound"] and not S.get("bind_err"):
+                try:
+                    v_ = SimulationManager.get_physics_sim_view()
+                    if v_ is not None:
+                        body.ns["_init_env_views"](body.e, v_); body.ns["view"] = v_; body._view = v_; body._bound = True
+                        S["bound"] = True; S["bind_step"] = S["steps"]
+                    else:
+                        S["no_view_steps"] = S.get("no_view_steps", 0) + 1
+                except Exception:
+                    S["bind_err"] = traceback.format_exc()[-1500:]
             if S["bound"]:
                 for cb in host._phys:
                     cb(dt)
@@ -813,11 +879,40 @@ try:
         t = host.sim_t
         if S["err"]:
             ev("physics_error", trace=S["err"][-2500:]); RES["error"] = S["err"][-2500:]; break
-        if not S["bound"]:
-            v = SimulationManager.get_physics_sim_view()
-            if v is not None:
+        if not S["bound"] or not job.get("bound_logged"):
+            v = SimulationManager.get_physics_sim_view() if not S["bound"] else None
+            if not S["bound"] and v is not None:
                 body.ns["_init_env_views"](body.e, v); body.ns["view"] = v; body._view = v; body._bound = True
-                S["bound"] = True; ev("bound", sim_t=t)
+                S["bound"] = True; S["bind_step"] = S["steps"]
+            if S["bound"] and not job.get("bound_logged"):
+                job["bound_logged"] = True
+                RES["bind"] = {"physics_step": S.get("bind_step"), "where": "physics-step callback" if (a.bind_first_step and not S.get("bind_err")) else "loop after app.update",
+                               "steps_without_view": S.get("no_view_steps", 0), "bind_error": S.get("bind_err")}
+                if S.get("bind_err"):
+                    RES["fallbacks"].append({"id": "F-BIND", "where": "start", "why": "bind in the first physics-step callback failed; bound in the loop"})
+                ev("bound", sim_t=t, **RES["bind"])
+                try:                                     # physics settings record (laptop vs Spark comparison; logging only)
+                    ps_ = {}
+                    for k_, f_ in (("physics_dt", "get_physics_dt"), ("device", "get_physics_sim_device"), ("solver", "get_solver_type"),
+                                   ("broadphase", "get_broadphase_type"), ("gpu_dynamics", "is_gpu_dynamics_enabled"), ("fabric", "is_fabric_enabled")):
+                        try:
+                            ps_[k_] = str(getattr(SimulationManager, f_)())
+                        except Exception as ex2_:
+                            ps_[k_] = "n/a: " + type(ex2_).__name__
+                    try:
+                        art2_ = body.e["art"]
+                        ps_["g1_solver_iters_pos_vel"] = [int(v) for v in body.ns["npy"](art2_.get_solver_position_iteration_counts()).ravel()[:1]] + \
+                                                         [int(v) for v in body.ns["npy"](art2_.get_solver_velocity_iteration_counts()).ravel()[:1]]
+                    except Exception as ex2_:
+                        ps_["g1_solver_iters_pos_vel"] = "n/a: " + type(ex2_).__name__
+                    import carb as _carb
+                    st2_ = _carb.settings.get_settings()
+                    for k_ in ("/app/runLoops/main/rateLimitFrequency", "/app/runLoops/main/rateLimitEnabled", "/persistent/simulation/minFrameRate",
+                               "/physics/timeStepsPerSecond", "/app/player/useFixedTimeStepping", "/physics/numThreads", "/physics/cudaDevice"):
+                        ps_[k_.replace("/", "|")] = str(st2_.get(k_))
+                    RES["physics_settings"] = ps_; ev("physics_settings", **ps_)
+                except Exception as ex_:
+                    ev("physics_settings", error=str(ex_))
             continue
         if t - last_cap >= 1.0 / a.cam_hz - 1e-9:
             for n, an in anns.items():
@@ -889,9 +984,17 @@ try:
                     break
         if (a.policy_attitude == "ahrs" or a.imu_log) and body.e.get("state_est") is not None and not job.get("att_wrapped"):
             job["att_wrapped"] = t; od_ = body.odom
-            if a.imu_log:
+            if a.imu_log and getattr(od_, "imu_log", None) is None:
                 od_.imu_log = open(run / "imu_full.txt", "w", buffering=1 << 16)
-            if a.policy_attitude == "ahrs":
+            if a.policy_attitude == "ahrs" and a.start_level:
+                RES["policy_attitude"] = {"source": "attitude_filter.MahonyAHRS v2 (pelvis IMU only), created before the first tick",
+                                          "kp": od_.policy_ahrs.kp, "ki": od_.policy_ahrs.ki, "kp_start": od_.policy_ahrs.kp_start,
+                                          "w_gate": od_.policy_ahrs.w_gate, "yaw": "leg odometry", "start_level": START.get("first_call")}
+                if not (START.get("first_call") or {}).get("levelled"):
+                    RES["fallbacks"].append({"id": "F-LEVEL", "where": "policy attitude at start", "why": "fewer than 3 static IMU samples "
+                                             "before the policy's first step; the filter's high-gain start levels it instead"})
+                ev("policy_attitude_ahrs", sim_t=t, **RES["policy_attitude"])
+            elif a.policy_attitude == "ahrs":
                 from crossbot.robots.g1.attitude_filter import MahonyAHRS
                 od_.policy_ahrs = MahonyAHRS(bias0=getattr(od_, "gyro_bias", np.zeros(3)).copy())
                 _orig_att = body.e["state_est"]
@@ -957,6 +1060,48 @@ try:
                 RES.setdefault("arm_pose", []).append(row_)
                 if int(t) % 5 == 0:
                     ev("arm_pose", **row_)
+        if a.still_bias or a.dock_after_still:
+            od_ = body.odom
+            if getattr(od_, "accel", None) is not None and getattr(od_, "_feet", None) is not None and "left" in od_._feet and "right" in od_._feet:
+                cmd_now = body.e.get("ext_cmd") or (0.0, 0.0, 0.0)
+                if len(od_.stance) < 2:
+                    job["last_lift_t"] = t
+                if float(np.linalg.norm(cmd_now)) > 1e-6:
+                    job["last_cmd_t"] = t
+                fv_ = np.asarray(od_._feet["left"], float) - np.asarray(od_._feet["right"], float)
+                W_ = job.setdefault("STILL", [])
+                W_.append((t, float(np.linalg.norm(od_.accel)), math.atan2(fv_[1], fv_[0]), math.atan2(fv_[2], math.hypot(fv_[0], fv_[1])), len(od_.stance) == 2)
+                          + tuple(float(v) for v in od_.gyro))
+                job["STILL"] = W_ = [s_ for s_ in W_ if s_[0] >= t - 1.0]
+                quiet_ = min(t - job.get("last_lift_t", -1e9), t - job.get("last_cmd_t", -1e9), t)
+                if len(W_) >= 25 and W_[-1][0] - W_[0][0] >= 0.9 and quiet_ >= 2.0 and t - job.get("still_last", -1e9) >= 1.0:
+                    A_ = np.array(W_); dt_ = A_[-1, 0] - A_[0, 0]
+                    if np.all(A_[:, 4] > 0.5) and abs(float(A_[:, 1].mean()) - 9.81) < 0.2:
+                        kin_ = np.zeros(3)
+                        kin_[2] = -(np.unwrap(A_[:, 2])[-1] - np.unwrap(A_[:, 2])[0]) / dt_     # pelvis yaw vs the planted feet (encoders)
+                        kin_[0] = -(A_[-1, 3] - A_[0, 3]) / dt_                                  # pelvis roll vs the feet line
+                        G_ = A_[:, 5:8]; b_old = np.asarray(od_.gyro_bias, float).copy()
+                        mb_ = G_.mean(axis=0) - kin_
+                        elig_ = (np.abs(G_.mean(axis=0) - b_old - kin_) < 0.05) & (G_.std(axis=0) < 0.03)
+                        elig_[:2] = False                # yaw only; roll/pitch stay with the stored calibration + the odometry's zero-velocity update
+                        if elig_.any():
+                            job["still_last"] = t; first_ = job.get("still_t0") is None
+                            if first_:
+                                job["still_t0"] = t
+                            if a.still_bias:
+                                b_new = b_old.copy()
+                                b_new[elig_] = mb_[elig_] if not job.get("bias_set") else 0.7 * b_old[elig_] + 0.3 * mb_[elig_]
+                                job["bias_set"] = True
+                                od_.gyro_bias[:] = b_new
+                                if getattr(od_, "policy_ahrs", None) is not None:
+                                    od_.policy_ahrs.bias = np.asarray(b_new, float).copy()
+                                rec_ = {"t": round(t, 3), "first": first_, "axes": [int(v) for v in elig_], "window_mean_minus_kin": [round(float(v), 5) for v in mb_],
+                                        "kin": [round(float(v), 5) for v in kin_], "bias": [round(float(v), 5) for v in b_new], "quiet_s": round(float(quiet_), 2)}
+                                RES.setdefault("still_bias", []).append(rec_)
+                                if first_ or len(RES["still_bias"]) % 10 == 0:
+                                    ev("still_bias", **rec_)
+                            elif first_:
+                                ev("still_detected", sim_t=t)
         if phase == "bind":
             if a.component_grasp and t >= 3.0 and not job.get("placed") and (getattr(body.odom, "still_s", 0.0) >= 1.0 or t >= 20.0):
                 # placed once its own zero-velocity detector says the feet are still after the start-up lunge (g1pick12_r1: placed
@@ -986,11 +1131,55 @@ try:
             if a.component_grasp and job.get("placed") and t >= job["placed_t"] + 2.0:
                 phase, t_ph = "stance_settle", t; job["stance_ref"] = None
                 ev("at_s1", sim_t=t, est=body.pose_lab(), sigma=sg, dist=0.0, how="component test placement")
-            elif not a.component_grasp and t >= max(3.0, a.dock_hold):
+            elif not a.component_grasp and (t >= max(3.0, a.dock_hold) if not a.dock_after_still else
+                                            ((job.get("still_t0") is not None and t >= job["still_t0"] + a.dock_hold) or
+                                             (job.get("still_t0") is None and t >= 20.0 + a.dock_hold))):
+                if a.dock_after_still:
+                    RES["dock_timer"] = {"started_at": job.get("still_t0") if job.get("still_t0") is not None else 20.0,
+                                         "how": "stillness detector" if job.get("still_t0") is not None else "F-STILL: no still window by 20 s"}
+                    if job.get("still_t0") is None:
+                        RES["fallbacks"].append({"id": "F-STILL", "where": "dock hold", "why": "stillness detector did not fire by 20 s"})
                 if a.walk_hold_test:
                     RES.setdefault("walk_hold", {})["dock"] = {"t_end": round(t, 2), "est": [round(v, 4) for v in p], "sigma": sg}
                     ev("dock_hold_done", sim_t=t, est=p, sigma=sg)
-                phase = "pulse_check" if (a.walk_hold_test and a.dock_pulses > 0) else "plan"
+                phase = "dock_fix" if a.dock_fix else ("pulse_check" if (a.walk_hold_test and a.dock_pulses > 0) else "plan")
+        elif phase == "dock_fix":                       # lidar fix at the end of the dock hold, then the route clearance check to s0
+            body.drive(0.0, 0.0, 0.0, "hold")
+            def _truth_err(p__):                        # SCORING ONLY
+                try:
+                    rt_ = body.ns["npy"](body.e["art"].get_root_transforms())[0]
+                    yt_ = math.degrees(math.atan2(2 * (rt_[6] * rt_[5] + rt_[3] * rt_[4]), 1 - 2 * (rt_[4] ** 2 + rt_[5] ** 2)))
+                    return {"pos_err_m": round(math.hypot(p__[0] - float(rt_[0]), p__[1] - float(rt_[1])), 4),
+                            "yaw_err_deg": round(((p__[3] - yt_ + 180) % 360) - 180, 3), "truth": [round(float(rt_[0]), 4), round(float(rt_[1]), 4), round(yt_, 2)]}
+                except Exception as ex__:
+                    return {"error": str(ex__)}
+            df_ = {"est_before": [round(v, 4) for v in p], "sigma_before": sg, "truth_err_before_scoring_only": _truth_err(p)}
+            if a.dock_fix_report_only:
+                rep_ = {"applied": False}
+                try:
+                    pts_ = lidar_points() if LIDAR is not None else head_points()
+                    np.savez_compressed(run / "anchors" / "dock_end_report.npz", pts=pts_, est=np.array(p, float))
+                    rep_["matcher_2d"] = MATCH.match(pts_, np.array(p[:2]), sg["xy_m"])
+                    if job.get("LMATCH") is None:
+                        from crossbot.sensors.static_map_match import LayeredMapMatcher
+                        md_ = REPO / "envs" / "coffee_lab" / "maps"
+                        job["LMATCH"] = LayeredMapMatcher([(md_ / "coffee_lab_layer_low.yaml", (0.30, 1.10)), (md_ / "coffee_lab_layer_high.yaml", (1.10, 2.40))],
+                                                          md_ / "coffee_lab.yaml", max_resid_m=0.055, yaw_window_deg=10.0)
+                    rep_["matcher_layered"] = job["LMATCH"].match(pts_, np.array(p[:2]), sg["xy_m"])
+                except Exception as ex_:
+                    rep_["error"] = str(ex_)[:300]
+                df_["lidar_report_only"] = rep_; df_["lidar_fix_ok"] = False
+            else:
+                df_["lidar_fix_ok"] = bool(try_anchor(t, "dock_end"))
+            p = body.pose_lab(); sg = body.pose_sigma()
+            df_.update({"est_after": [round(v, 4) for v in p], "sigma_after": sg, "truth_err_after_scoring_only": _truth_err(p)})
+            infl = disk + sg["xy_m"] + a.track_margin
+            try:
+                CR.plan(np.array(p[:2]), np.array(S0), CR.load_map(infl)); df_["route_check"] = {"ok": True, "inflation_m": round(infl, 3)}
+            except Exception as ex:
+                df_["route_check"] = {"ok": False, "inflation_m": round(infl, 3), "why": str(ex)}
+            RES["dock_fix"] = df_; ev("dock_fix", sim_t=t, **df_)
+            phase = "pulse_check" if (a.walk_hold_test and a.dock_pulses > 0) else "plan"
         elif phase == "pulse_check":                    # DIAGNOSTIC short stop: straight segment must be free in the inflated map
             body.drive(0.0, 0.0, 0.0, "hold")
             k_ = job.get("pulse_n", 0)

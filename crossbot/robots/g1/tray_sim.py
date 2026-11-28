@@ -28,6 +28,12 @@ p.add_argument("--seed0", type=int, default=0)
 p.add_argument("--seed-list", default="", help="comma-separated seeds (overrides --seed0/--seeds)")
 p.add_argument("--variants", default="before,after")
 p.add_argument("--lower", default="gr00t", choices=["gr00t", "agile"])
+p.add_argument("--bind-state", default="write", choices=["write", "keep"],
+               help="at bind: 'write' = set joint positions/velocities to the start pose (legacy); 'keep' = leave the simulated joint state "
+                    "alone and only set position targets (= the start pose) and gains (needed when binding inside a physics-step callback)")
+p.add_argument("--init-arms", default="pregrasp", choices=["pregrasp", "spawn"],
+               help="arm joint state and targets at bind: 'pregrasp' = teleport to the tray pre-grasp pose Q_INIT (legacy); 'spawn' = keep "
+                    "the authored spawn pose (setup action; in the cafe stage arms 0 rad = the GR00T bench hold), so nothing jumps at bind")
 p.add_argument("--headless", action="store_true")
 p.add_argument("--out", default=None)
 p.add_argument("--usd", default=os.path.expanduser("~/Dhruv/assets/g1_revo2/g1_revo2_pelvis_root/g1_revo2_pelvis_root.usda"))
@@ -651,11 +657,17 @@ def _init_env_views(e, view):
     hand_names = [n for n in ctrl.hands.joint_targets() if n in e["dof"]]
     e["hand"] = np.array([e["dof"][n] for n in hand_names])
     q_body = q_def.copy()
-    for _s in ("left", "right"):
-        q_body[[M.BODY_INDEX[n] for n in M.ARM_JOINTS[_s]]] = Q_INIT[_s]
+    if args.init_arms == "spawn":
+        _q_now = npy(art.get_dof_positions())[0]
+        for _s in ("left", "right"):
+            q_body[[M.BODY_INDEX[n] for n in M.ARM_JOINTS[_s]]] = [_q_now[e["dof"][n]] for n in M.ARM_JOINTS[_s]]
+    else:
+        for _s in ("left", "right"):
+            q_body[[M.BODY_INDEX[n] for n in M.ARM_JOINTS[_s]]] = Q_INIT[_s]
     ctrl.set_upper({n: q_body[M.BODY_INDEX[n]] for n in M.ARM_JOINTS["left"] + M.ARM_JOINTS["right"]})
     q = npy(art.get_dof_positions()); q[0, e["body"]] = q_body
-    art.set_dof_positions(f32(q), IDX0); art.set_dof_velocities(f32(np.zeros_like(q)), IDX0)
+    if args.bind_state == "write":
+        art.set_dof_positions(f32(q), IDX0); art.set_dof_velocities(f32(np.zeros_like(q)), IDX0)
     e["targets"] = q.copy(); art.set_dof_position_targets(f32(q), IDX0)
     kp, kd = npy(art.get_dof_stiffnesses()), npy(art.get_dof_dampings())
     if args.tray_grip == "firm":

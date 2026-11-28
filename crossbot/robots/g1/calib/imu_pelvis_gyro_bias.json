@@ -1,10 +1,19 @@
 {
  "gyro_bias_rad_s": [
-  -0.0018,
-  0.0647,
+  0.0004,
+  0.0497,
   0.0
  ],
- "source": "zero-velocity-update estimate of the pelvis IMU (robot standing still, feet static): g1pick5_r2 [-0.0042,0.0648,0], g1pick6_r2 [0.0006,0.0646,0], g1pick7_r2 [-0.0019,0.0647,0]",
+ "source": "calibration update 2026-11-27: median of the robot's own still windows (both feet in stance, >= 2 s after the last foot lift and command, mean |a| within 0.2 m/s^2 of g, 1 s windows) in cafe_start_r2 (48 windows: x 0.0003, y 0.0502) and cafe_ahrs_v2 (45 windows: x 0.0006, y 0.0492); r3 (0.057) and the laptop wh2 (0.0532) were noisier (pelvis sway) and not used",
  "why": "An uncompensated 0.065 rad/s pitch-rate offset times the 0.756 m sole lever gives 0.049 m/s forward in the leg odometry; g1pick8_r2 drifted 0.035-0.046 m/s north with the feet planted while the pelvis swayed (the zero-velocity update never engaged, so the bias was never learned in that run).",
- "use": "seed for G1LegOdometry.gyro_bias (roll/pitch only); the zero-velocity update keeps refining it"
+ "use": "seed for G1LegOdometry.gyro_bias (roll/pitch only); the zero-velocity update keeps refining it",
+ "previous": {
+  "gyro_bias_rad_s": [
+   -0.0018,
+   0.0647,
+   0.0
+  ],
+  "source": "zero-velocity-update estimate of the pelvis IMU (robot standing still, feet static): g1pick5_r2 [-0.0042,0.0648,0], g1pick6_r2 [0.0006,0.0646,0], g1pick7_r2 [-0.0019,0.0647,0]"
+ },
+ "check": "lever-arm prediction of standing drift (|mean gyro - bias| x 0.756 m): v2 0.09 cm/s, r2 0.03, r3 0.32 (stored value: 1.23 / 1.17 / 1.27); laptop wh2 0.53 cm/s with this value (stored 0.74): the laptop's sway keeps it above 0.2"
 }

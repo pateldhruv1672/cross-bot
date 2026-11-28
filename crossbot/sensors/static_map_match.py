@@ -42,6 +42,7 @@ class StaticMapMatcher:
         for sx, sy in self.seats:
             movable |= (X - sx) ** 2 + (Y - sy) ** 2 <= self.seat_excl ** 2
         self.static = occ & ~movable
+        self._movable = movable
         # distance to the SURFACE of static structure (its boundary cells): depth only sees surfaces, and a field that is zero inside
         # thick obstacles would let points slide into walls and tables without cost
         free = img >= 250                     # only faces toward free floor are visible (not wall backs facing unknown space)
@@ -108,3 +109,84 @@ class StaticMapMatcher:
         return {"ok": reason is None, "reason": reason, "dx": round(float(off[0]), 3), "dy": round(float(off[1]), 3),
                 "dyaw_deg": round(math.degrees(dyaw), 2), "inliers": n_in, "inlier_frac": round(frac, 3), "resid_m": round(resid, 4),
                 "rise_x": round(cx, 4), "rise_y": round(cy, 4), "window_m": round(win, 2), "n": int(len(p)), "sigma_xy_m": sig}
+
+
+class LayeredMapMatcher(StaticMapMatcher):
+    """Static-map scan matcher over height-banded prior maps (one occupancy layer per z band, e.g. base furniture below
+    1.1 m and wall units above). Each scan point is scored against the layer of its own height band, so geometry that is
+    set back at one height (wall cabinets above deeper base cabinets) is no longer read as a point inside an obstacle.
+    Search, scoring and every acceptance threshold are those of StaticMapMatcher; yaw_window_deg is the search range only."""
+
+    def __init__(self, layers, base_map_yaml, **kw):
+        super().__init__(base_map_yaml, z_band=(min(b[0] for _, b in layers), max(b[1] for _, b in layers)), **kw)
+        import cv2
+        self.layers = []
+        for yml, band in layers:
+            mp = Path(yml); m = yaml.safe_load(mp.read_text())
+            img = cv2.imread(str(mp.parent / m["image"]), cv2.IMREAD_GRAYSCALE)
+            assert img.shape == (self.h, self.w) and abs(float(m["resolution"]) - self.res) < 1e-9, "layers must share the base grid"
+            occ = img < 50
+            static = occ & ~self._movable
+            free = img >= 250
+            edge = static & (cv2.dilate(free.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)
+            dt = np.minimum(cv2.distanceTransform((~edge).astype(np.uint8), cv2.DIST_L2, 5) * self.res, self.clip).astype(np.float32)
+            self.layers.append((tuple(band), dt))
+
+    def _dl(self, xy, li):
+        c = ((xy[..., 0] - self.ox) / self.res).astype(np.int32)
+        r = (self.h - 1 - ((xy[..., 1] - self.oy) / self.res)).astype(np.int32)
+        ok = (c >= 0) & (c < self.w) & (r >= 0) & (r < self.h)
+        v = np.full(xy.shape[:-1], self.clip, np.float32)
+        D = np.stack([dt for _, dt in self.layers])
+        L = np.broadcast_to(li, xy.shape[:-1])
+        v[ok] = D[L[ok], r[ok], c[ok]]
+        return v
+
+    def match(self, pts_world, base_xy, sigma_xy):
+        p = np.asarray(pts_world, float)
+        p = p[np.isfinite(p).all(1)]
+        li = np.full(len(p), -1, int)
+        for k, (band, _) in enumerate(self.layers):
+            li[(p[:, 2] > band[0]) & (p[:, 2] <= band[1])] = k
+        p, li = p[li >= 0], li[li >= 0]
+        if self.seats and len(p):
+            S = np.asarray(self.seats)
+            keep = np.min(np.linalg.norm(p[:, None, :2] - S[None, :, :], axis=2), axis=1) > self.seat_excl + 0.05
+            p, li = p[keep], li[keep]
+        if len(p) < self.min_inliers:
+            return {"ok": False, "reason": f"only {len(p)} static-candidate points"}
+        if len(p) > self.max_points:
+            sel = self.rng.choice(len(p), self.max_points, replace=False); p, li = p[sel], li[sel]
+        b = np.asarray(base_xy[:2], float); rel = p[:, :2] - b
+        win = min(0.9, max(0.15, 2.5 * float(sigma_xy) + 0.1))
+        g = np.arange(-win, win + 1e-9, self.step); gx, gy = np.meshgrid(g, g); offs = np.stack([gx.ravel(), gy.ravel()], 1)
+        best = None
+        for dyaw in np.radians(np.arange(-self.yaw_w, self.yaw_w + 1e-9, self.yaw_step)):
+            c, s = math.cos(dyaw), math.sin(dyaw)
+            rr = rel @ np.array([[c, s], [-s, c]])
+            sc = self._dl(b[None, None, :] + offs[:, None, :] + rr[None, :, :], li[None, :]).mean(axis=1)
+            i = int(np.argmin(sc))
+            if best is None or sc[i] < best[0]:
+                best = (float(sc[i]), offs[i].copy(), float(dyaw))
+        sc0, off, dyaw = best
+        c, s = math.cos(dyaw), math.sin(dyaw)
+        aligned = b + off + rel @ np.array([[c, s], [-s, c]])
+        d = self._dl(aligned, li)
+        inl = d < self.inlier_m; n_in, frac = int(inl.sum()), float(inl.mean())
+        resid = float(np.median(d[inl])) if n_in else 1.0
+        def rise(dv):
+            return float(np.mean(self._dl(aligned + dv, li)) - np.mean(d))
+        cx = min(rise(np.array([0.1, 0.0])), rise(np.array([-0.1, 0.0])))
+        cy = min(rise(np.array([0.0, 0.1])), rise(np.array([0.0, -0.1])))
+        edge = max(abs(off[0]), abs(off[1])) >= win - 1e-6
+        reason = None
+        if n_in < self.min_inliers: reason = f"{n_in} points on static structure (< {self.min_inliers})"
+        elif frac < self.min_frac: reason = f"inlier fraction {frac:.2f} (< {self.min_frac})"
+        elif resid > self.max_resid: reason = f"residual {resid:.3f} m"
+        elif edge: reason = "optimum at the search window edge"
+        elif cx < self.min_curv or cy < self.min_curv: reason = f"under-constrained (rise x {cx:.4f}, y {cy:.4f})"
+        sig = max(0.15, 1.5 * resid + 0.02 + self.step)
+        return {"ok": reason is None, "reason": reason, "dx": round(float(off[0]), 3), "dy": round(float(off[1]), 3),
+                "dyaw_deg": round(math.degrees(dyaw), 2), "inliers": n_in, "inlier_frac": round(frac, 3), "resid_m": round(resid, 4),
+                "rise_x": round(cx, 4), "rise_y": round(cy, 4), "window_m": round(win, 2), "n": int(len(p)), "sigma_xy_m": sig,
+                "layers": [list(bd) for bd, _ in self.layers], "per_layer_points": [int((li == k).sum()) for k in range(len(self.layers))]}
