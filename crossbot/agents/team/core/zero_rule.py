@@ -90,6 +90,38 @@ def body_odometry(body: str, body_kwargs: Optional[dict] = None) -> Optional[str
     return find(cls)
 
 
+# ---------------- executor-reported items (owners switch their own items off by porting code, without editing core) ----------------
+# Contract: an executor module may define, at module level and importable without Isaac (lazy-import Isaac inside methods),
+#     zero_rule_items(kwargs: dict) -> list[{"id": str, "name": str, "active": bool, "detail": str, "kind"?: "rule"|"sim_read"|"prior"}]
+# called with the run's binding kwargs: the G1 body module (g1_kwargs['body'] module) with g1_kwargs['body_kwargs'] plus 'body': '<module>:<Class>', the xArm
+# station module (crossbot.robots.xarm.cafe_station) with xarm_kwargs, the Go2 controller module with go2_kwargs.
+# "active": True = the rule / simulator read / fallback runs in this configuration. If the module has no zero_rule_items, the
+# core's last known list for that executor is reported instead (all active), so a missing report never passes the gate.
+def executor_items(module: str, kwargs: dict, owner: str, legacy: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    import importlib
+    try:
+        fn = getattr(importlib.import_module(module), "zero_rule_items", None)
+    except Exception as ex:
+        return [dict(i, detail=i["detail"] + f" [{module} did not import in preflight: {type(ex).__name__}]") for i in legacy]
+    if not callable(fn):
+        return [dict(i, detail=i["detail"] + f" [{module} has no zero_rule_items yet: core list]") for i in legacy]
+    try:
+        got = list(fn(dict(kwargs or {})) or [])
+    except Exception as ex:
+        return [{"id": f"{owner}-REPORT", "name": "executor_report_failed", "active": True, "owner": owner,
+                 "detail": f"{module}.zero_rule_items raised {type(ex).__name__}: {str(ex)[:160]}"}]
+    out = []
+    for it in got:
+        if not isinstance(it, dict) or not it.get("id") or not isinstance(it.get("active"), bool):
+            out.append({"id": f"{owner}-MALFORMED", "name": "executor_report_malformed", "active": True, "owner": owner,
+                        "detail": f"{module}.zero_rule_items returned {str(it)[:120]}"})
+            continue
+        out.append({"id": str(it["id"]), "name": str(it.get("name") or it["id"]), "active": it["active"],
+                    "detail": str(it.get("detail") or "")[:300] + f" [reported by {module}]", "owner": owner,
+                    **({"kind": it["kind"]} if it.get("kind") else {})})
+    return out
+
+
 # ---------------- report ----------------
 def _kwargs(run_dir: Optional[str], name: str) -> Optional[dict]:
     if not run_dir:
@@ -141,25 +173,26 @@ def report(predictor: str = "model", run_dir: Optional[str] = None) -> Dict[str,
     bk = dict(g1k.get("body_kwargs") or {})
     body = g1k.get("body") or ""
     odo = body_odometry(body, bk)
-    add("G1-S3", "g1_pose_from_simulator", odo != "leg",
-        f"G1 body {body or '(none in run kwargs)'} odometry={odo!r} (from body_kwargs, else the body class: 'leg' = own encoders + IMU; "
-        f"'sim' = pelvis root pose)", "g1Executor")
+    g1_legacy = [{"id": "G1-S3", "name": "g1_pose_from_simulator", "active": odo != "leg", "owner": "g1Executor",
+                  "detail": f"G1 body {body or '(none in run kwargs)'} odometry={odo!r} ('leg' = own encoders + IMU)"}]
     for fid, what in (("G1-S1", "destination counter pose from the authored scene and tray-in-torso from simulator state (place)"),
                       ("G1-S2", "tray clearance above the counter from simulator state (lift trim)"),
                       ("G1-S4", "tray pose from simulator state when tray perception has no estimate (pick)"),
                       ("G1-S5", "tray speed from simulator state (tray-at-rest check)"),
                       ("G1-S6", "cups on the tray and their masses from the simulator (payload model)")):
-        add(fid, "g1_simulator_read", True, what + "; executor-internal, no switch on the team side (listed in each result)", "g1Executor")
-    # Go2 executor switches
+        g1_legacy.append({"id": fid, "name": "g1_simulator_read", "active": True, "owner": "g1Executor", "detail": what})
+    # the G1 body module gets its body_kwargs plus "body": "<module>:<Class>" (one module holds several body classes)
+    items.extend(executor_items(body.split(":")[0] if ":" in body else "crossbot.robots.g1.cafe_body", dict(bk, body=body), "g1Executor", g1_legacy))
     gk = _kwargs(run_dir, "go2") or {}
-    go2_odo, go2_obs = gk.get("odometry", "sim"), gk.get("policy_obs", "sim")
-    add("F7", "go2_pose_from_simulator", go2_odo != "leg", f"Go2 odometry={go2_odo!r}", "go2Team")
-    add("GO2-OBS", "go2_policy_obs_from_simulator", go2_obs != "imu", f"Go2 policy_obs={go2_obs!r}", "go2Team")
-    if gk and not gk.get("lidar"):
-        add("GO2-LIDAR", "go2_without_lidar", True, "Go2 lidar=false: no live range guard and no L1 re-anchoring", "go2Team")
-    # xArm executor
-    add("F11", "xarm_simulator_read", True, "xArm primitives may still read simulator cup/machine state (ledger F11, partially addressed); "
-        "executor-internal, listed in each result", "xarmPrimitives")
+    go2_legacy = [{"id": "F7", "name": "go2_pose_from_simulator", "active": gk.get("odometry", "sim") != "leg", "owner": "go2Team",
+                   "detail": f"Go2 odometry={gk.get('odometry', 'sim')!r}"},
+                  {"id": "GO2-OBS", "name": "go2_policy_obs_from_simulator", "active": gk.get("policy_obs", "sim") != "imu", "owner": "go2Team",
+                   "detail": f"Go2 policy_obs={gk.get('policy_obs', 'sim')!r}"}]
+    items.extend(executor_items("crossbot.robots.go2.cafe_controller", gk, "go2Team", go2_legacy))
+    xk = _kwargs(run_dir, "xarm") or {}
+    xa_legacy = [{"id": "F11", "name": "xarm_simulator_read", "active": True, "owner": "xarmPrimitives",
+                  "detail": "xArm primitives may still read simulator cup/machine state (ledger F11, partially addressed)"}]
+    items.extend(executor_items("crossbot.robots.xarm.cafe_station", xk, "xarmPrimitives", xa_legacy))
     return {"ok": not any(i["active"] for i in items), "mode": mode, "predictor": predictor, "run_dir": run_dir, "items": items}
 
 

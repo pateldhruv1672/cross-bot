@@ -481,6 +481,9 @@ class ModelOutcomePredictor:
         fails = [{"skill": r.get("skill"), "params": r.get("params"), "class": r.get("class"), "evidence": r.get("evidence")}
                  for r in list(state.get("step_records") or [])[-4:] if r.get("class") != "verified"]
         fails += [{"skill": h.get("skill"), "params": h.get("params"), "why": h.get("why")} for h in list(state.get("history") or [])[-4:] if not h.get("ok")]
+        memo = getattr(ctx, "extra", {}).get("fail_memo") or {}
+        fails += [{"signature": k, "outcome": v.get("class"), "why": str(v.get("evidence"))[:240], "age_s": round(t0 - float(v.get("t") or t0))}
+                  for k, v in sorted(memo.items(), key=lambda kv: -float(kv[1].get("t") or 0))[:3]]
         feas = self._feasibility(ctx.body, step)
         wam = self._wam(robot, step, mem_txt)
         frame = _latest_frame(state, robot)

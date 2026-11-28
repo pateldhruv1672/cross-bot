@@ -104,12 +104,29 @@ class Go2Planner(PlannerAgent):
         except Exception as e:
             self.ctx.journal("duty_log_error", error=f"{type(e).__name__}: {e}")
         crows = "\n".join(f"- {cid}: {coffee.get(cid) or 'no serve_coffee task'}" for cid, c in cust.items() if c.get("status") == "present") or "none"
-        last = "\n".join(f"- {r}: {('%d s ago' % int(now - surveys[r])) if r in surveys else 'never'}" for r in regions)
+        outs = self.ctx.extra.get("duty_outcomes") or {}
+
+        def _last(r):
+            o_ = [v for v in outs.values() if v.get("skill") == "survey" and r in ((v.get("params") or {}).get("targets") or [])]
+            o_ = max(o_, key=lambda v: v["t"]) if o_ else None
+            if o_ is None:
+                return f"started {int(now - surveys[r])} s ago, no result yet" if r in surveys else "never"
+            return (f"{int(now - o_['t'])} s ago, SUCCEEDED" if o_["ok"] else
+                    f"{int(now - o_['t'])} s ago, FAILED (does not count as surveyed): {str(o_.get('why'))[:220]}")
+        last = "\n".join(f"- {r}: {_last(r)}" for r in regions)
+        pose = None
+        try:
+            from ..core.predict import robot_pose
+            pose = robot_pose(self.ctx.mem(), self.ctx.robot)
+        except Exception:
+            pass
+        pose_txt = (f"x {pose[0]:.2f}, y {pose[1]:.2f}, position uncertainty {pose[2]:.2f} m" if pose else "unknown")
         prompt = f"""You are the planner of the Go2 quadruped in a cafe. Nobody gives you a task right now. Decide whether to look around now, and where.
 Your job: keep the shared customer memory true (who is in the cafe, where they sit, who arrived, who left) so the other robots can serve them.
 Regions you can survey: {regions}
-When you last surveyed each region:
+Your last survey of each region and its outcome:
 {last}
+Your own position estimate: {pose_txt}
 Customers in memory:
 {lines}
 Door states in memory: {doors or 'unknown'}
@@ -117,7 +134,7 @@ Open requests from other robots: {json.dumps(offers) if offers else 'none'}
 Coffee orders (serve_coffee tasks in the shared task log) per present customer:
 {crows}
 A serve_coffee handover asks the coffee station to make a coffee for one customer; the delivery follows from there. You may offer it for a customer you remember.
-Rules of thumb: survey a region that was never surveyed; re-survey where customers sit when your knowledge is older than about 60 s or a door event suggests someone arrived or left; offer serve_coffee once for a customer who arrived and sat down and has no task yet; otherwise stay idle (surveys cost time and battery).
+Rules of thumb: a failed survey leaves that region unsurveyed, so look at why it failed before deciding (a repeat with nothing changed will be returned by your prediction check); survey a region that was never surveyed; re-survey where customers sit when your knowledge is older than about 60 s or a door event suggests someone arrived or left; offer serve_coffee once for a customer who arrived and sat down and has no task yet; otherwise stay idle (surveys cost time and battery).
 Answer only JSON: {{"plan": [{{"skill": "survey", "params": {{"targets": ["<region>"]}}}}] or [{{"skill": "offer_handover", "params": {{"kind": "serve_coffee", "person": "<customer id>"}}}}] or [], "why": "<one sentence>"}}"""
         out, txt, dt = self.ctx.planner.ask_json(prompt, key="plan")
         plan = (out or {}).get("plan") or []

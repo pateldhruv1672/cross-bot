@@ -975,6 +975,29 @@ class _Recover:
         return self._advance(t, f"unknown stage {self.stage}")
 
 
+def zero_rule_items(kwargs: dict) -> List[Dict[str, Any]]:
+    """Zero-rule items of the Go2 cafe controller for the given binding kwargs (contract: crossbot.agents.team.core.zero_rule).
+    Must stay importable without Isaac."""
+    k = dict(kwargs or {})
+    odo, obs, lidar = k.get("odometry", "sim"), k.get("policy_obs", "sim"), bool(k.get("lidar"))
+    vlm_req = bool(k.get("require_vlm"))
+    return [
+        {"id": "F7", "name": "go2_pose_from_simulator", "active": odo != "leg", "kind": "sim_read",
+         "detail": f"odometry={odo!r} ('leg' = joint encoders + IMU + L1/head-depth re-anchoring; 'sim' = simulator base pose)"},
+        {"id": "GO2-OBS", "name": "go2_policy_obs_from_simulator", "active": obs != "imu", "kind": "sim_read",
+         "detail": f"policy_obs={obs!r} ('imu' = IMU attitude and rates into the locomotion policy)"},
+        {"id": "GO2-LIDAR", "name": "go2_without_live_range_guard", "active": not lidar, "kind": "rule",
+         "detail": "lidar on: live range guard while walking and L1 re-anchoring" if lidar else "lidar off: no live range guard"},
+        {"id": "GO2-VLM", "name": "go2_people_without_vlm_confirmation", "active": not vlm_req, "kind": "rule",
+         "detail": "SAM 3 person masks must be confirmed by the VLM" if vlm_req else "require_vlm=false: unconfirmed SAM 3 masks register people"},
+        {"id": "L-DOCK", "name": "go2_odometry_start_pose", "active": False, "kind": "prior",
+         "detail": "odometry starts at the mapped go2_dock pose (labelled prior, then own sensors only); listed, not a rule"},
+        {"id": "L1", "name": "go2_layout_prior", "active": False, "kind": "prior",
+         "detail": "authored navigation map, region boxes and seat/table ids used for paths, view targets and names (labelled prior, "
+                   "not counted as explored); listed, not a rule"},
+    ]
+
+
 # ============================================================================================ tasks (non-blocking)
 class _Nav:
     """Pure pursuit along A* waypoints with the head-depth forward guard and stuck recovery (ported from the executor)."""
@@ -1061,6 +1084,10 @@ class _Nav:
                 c.anchor_request(c._anchor_why + f" (view {self.anchor_tries + 1})"); self.stage, self.anchor_t0 = "anchor", t
                 return "run", (0.0, 0.0, 0.0)
             return "run", (0.0, 0.0, math.copysign(max(0.4, min(0.9, 1.5 * abs(e_))), e_))
+        if self.stage == "people_wait":                           # stand still while perceived people clear the way
+            if t - self.pw_t < 2.0:
+                return "run", (0.0, 0.0, 0.0)
+            self.stage = "plan"
         if self.stage == "anchor":                                # stand still for one static-structure re-anchoring attempt
             c._slow_phase = False
             if not c.anchor_busy() and t - self.anchor_t0 > 0.2:
@@ -1089,6 +1116,18 @@ class _Nav:
                 self.wps = []
             else:
                 r = c.planner.astar(p, self.goal, c.people_xy(), c.people_radius())
+                if r is None and c.people_xy() and c.planner.astar(p, self.goal, (), c.people_radius()) is not None:
+                    # only perceived people block the way: stand still (stopping is safe) and let them move, re-plan every 2 s
+                    self.people_wait_t0 = getattr(self, "people_wait_t0", None) or t
+                    if t - self.people_wait_t0 <= c.people_wait_s:
+                        if t - getattr(self, "people_wait_ev_t", -1e9) > 5.0:
+                            self.people_wait_ev_t = t
+                            c.event("waiting_for_people", xy=_r(p), goal=_r(self.goal), people=[_r(q) for q in c.people_xy()][:6], waited_s=round(t - self.people_wait_t0, 1))
+                        self.stage, self.pw_t = "people_wait", t        # 2 s still, then re-plan
+                        return "run", (0.0, 0.0, 0.0)
+                    return "fail", f"path to {_r(self.goal, 2)} blocked by perceived people for {c.people_wait_s:.0f} s (waited in place)"
+                if r is not None:
+                    self.people_wait_t0 = None
                 if r is None:
                     if getattr(c.body, "lidar", None) is not None and getattr(self, "nopath_waits", 0) < 2:
                         self.nopath_waits = getattr(self, "nopath_waits", 0) + 1     # wait in place, stationary fix, replan
@@ -1230,8 +1269,11 @@ class SurveyTask:
             seats_left = self.region_seats - self.seats_done
             if self.vi >= self.max_views or (self.vi > 0 and all(v >= self.done_cov for v in cov.values()) and not seats_left):
                 return self.report(t)
-            v, info = c.planner.next_views(self.targets, pose[:2], c.people_xy(), k=1, seats_done=self.seats_done)
-            self.plan_log.append({"after_views": self.vi, "coverage_observed": cov, "seats_left": len(seats_left), **info, "chosen": v[0] if v else None})
+            v, info = c.planner.next_views(self.targets, pose[:2], c.people_xy(), k=6, seats_done=self.seats_done)
+            failed = [np.asarray(s_["xy"], float) for s_ in self.skipped if s_.get("xy") is not None]
+            v = [x for x in (v or []) if all(np.linalg.norm(np.asarray(x["xy"], float) - f) > 0.5 for f in failed)][:1]
+            self.plan_log.append({"after_views": self.vi, "coverage_observed": cov, "seats_left": len(seats_left), **info, "chosen": v[0] if v else None,
+                                  "excluded_failed_views": len(failed)})
             if not v:
                 return self.report(t)
             self.views.append(v[0]); self.nav = _Nav(c, v[0]["xy"], v[0]["yaw_deg"]); self.stage = "go"
@@ -1245,7 +1287,8 @@ class SurveyTask:
                 if getattr(self.nav, "fatal", False):              # stopped for safety: do not walk to further views
                     self.fatal_reason = out; c.event("survey_stopped", view=self.vi, reason=out)
                     return self.report(t, timeout=out)
-                self.skipped.append({"view": self.vi, "reason": out}); c.event("view_skipped", view=self.vi, reason=out)
+                self.skipped.append({"view": self.vi, "reason": out, "xy": list(self.views[-1]["xy"]) if self.views else None})
+                c.event("view_skipped", view=self.vi, reason=out)
                 self.vi += 1; self.stage = "plan"; return None
             self.stage, self.settle_t = "settle", t
         if self.stage == "settle":
@@ -1332,8 +1375,12 @@ class SurveyTask:
         # one view whose VLM confirmation failed (after one retry) no longer erases the survey: its SAM 3 detections stay
         # unconfirmed and unregistered, the view is listed below and as GO2-VIEW-UNCONFIRMED; the confirmed views count
         ok = (not fatal) and n_good >= 1 and n_good >= math.ceil(0.6 * max(1, n_plan))
+        sk = {}
+        for s_ in self.skipped:                                        # why views were skipped, for the host journal and the planner
+            k_ = re.sub(r"\[[^\]]*\]", "[..]", str(s_.get("reason")))[:90]; sk[k_] = sk.get(k_, 0) + 1
+        sk_txt = "; skipped views: " + ", ".join(f"{n} x {k_}" for k_, n in sk.items()) if sk else ""
         reason = None if ok else (fatal or (f"incomplete survey: {n_good}/{n_plan} planned views scanned without error"
-                                            + (f"; errors: {errs[:2]}" if errs else "") + (f"; {self.timeout}" if self.timeout else "")))
+                                            + (f"; errors: {errs[:2]}" if errs else "") + sk_txt + (f"; {self.timeout}" if self.timeout else "")))
         view_errors = [{"view": s.get("tag"), "error": str(s.get("error"))[:200]} for s in self.scans if s.get("error")]
         # what the scans could see (FOV + range + line of sight to mapped seats): input for departures in the team's memory agent
         vis_idx = set()
@@ -1450,7 +1497,8 @@ class Go2CafeController:
         # in-walk safety (go2team_1, 2026-11-27): sigma limit with stationary fixes, people-perception watchdog, live lidar range
         self.sigma_walk_limit = 0.6          # m: above this no translation; stop, stationary L1 fix, then fail and report
         self.sigma_fix_max = 2               # stationary fixes tried before the recovery starts
-        self.recover_speed, self.recover_retrace_m, self.recover_still_s = 0.15, 2.0, 4.0   # retrace recovery: m/s cap and how far back along its own trail
+        self.recover_speed, self.recover_retrace_m, self.recover_still_s = 0.15, 2.0, 4.0
+        self.people_wait_s = 25.0           # wait in place this long for perceived people to clear a path before a view is skipped   # retrace recovery: m/s cap and how far back along its own trail
         self.people_down_max_s = 6.0         # sim s of failing SAM 3 person checks tolerated while walking
         self._people_down_since, self._final_approach = None, False
         self.trail, self._recovery_motion = [], False   # own-estimate breadcrumbs; True while the recovery retraces them (slow, guarded)
@@ -1909,9 +1957,20 @@ class Go2CafeController:
                 self.map_fut = self.submit(map_job, self.body.process, self.body.K, fr); self.last_map_t = t; self._force_map = False
 
     def people_xy(self):
-        """People this controller perceived (latest survey + recent walk sightings): obstacles for planning. Not identities."""
-        recent = [p_["xy"] for p_ in self.nav_people if self.sim_t - p_["t"] <= 30.0]
-        return list(self.last_people) + recent
+        """People this controller perceived (latest survey + recent walk sightings): obstacles for planning. Not identities.
+        A walking person leaves one sighting per second; e2ediag_2b: a guest walking past turned those 30 s of sightings
+        into a wall around the Go2 and every view became 'no path'. A sighting older than 2 s is dropped when a NEWER sighting
+        lies within the distance a person could have walked since (1.2 m/s, at most 3 m): it is most likely the same person,
+        now elsewhere. Seated people keep their newest sighting."""
+        rec = sorted((p_ for p_ in self.nav_people if self.sim_t - p_["t"] <= 30.0), key=lambda p_: -p_["t"])
+        kept = []
+        for p_ in rec:
+            age = self.sim_t - p_["t"]
+            if age > 2.0 and any(np.linalg.norm(np.asarray(p_["xy"][:2], float) - np.asarray(q["xy"][:2], float)) <= min(3.0, 1.2 * (q["t"] - p_["t"]) + 0.3)
+                                 for q in kept):
+                continue
+            kept.append(p_)
+        return list(self.last_people) + [p_["xy"] for p_ in kept]
 
     def people_radius(self) -> float:
         """Planner radius around a person (two clearances, Dhruv 2026-11-26 23:48): paths may pass a person at the PASSING clearance

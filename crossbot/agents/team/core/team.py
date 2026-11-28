@@ -203,6 +203,8 @@ class PlannerAgent(Agent):
                        "evidence": str(res.get("failure_reason") or h.get("why") or "")[:200], "affected": [], "t": time.time(),
                        "pose": predict.robot_pose(self.ctx.mem(), self.ctx.robot)}
                 self.remember_failure(rec, ok)
+                self.ctx.extra.setdefault("duty_outcomes", {})[f"{h.get('skill')}:{json.dumps(h.get('params'), sort_keys=True)}"] = {
+                    "ok": ok, "why": rec["evidence"], "t": rec["t"], "skill": h.get("skill"), "params": h.get("params")}
                 cal = predict.calibration_record(self.ctx, pred.get("decision_id"), pred.get("p_success"), pred.get("predicted_atoms"), ok,
                                                  rec["class"], None, h.get("skill"), h.get("params"))
                 if cal:
