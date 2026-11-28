@@ -2194,6 +2194,11 @@ class Go2CafeController:
         self.guard_stop_m = 0.6              # depth guard: stop when the nearest 3 % of the central view is closer than this
         self.disk_m, self.pass_clear_m = 0.5, 0.3   # clearance disk (stop/turn/wait) and passing clearance (Dhruv 2026-11-26 23:48)
         self.pass_speed = 0.2                       # m/s cap while inside a person's 0.5 m disk
+        # seat/person passing envelope (F5b-3, Dhruv 14:36 option B): a live L1 return within disk_m + noise of the footprint
+        # edge that lies near a mapped seat (seat_risk_r) or a remembered person (person_risk_r), both widened by the own
+        # sigma (map-referenced) and the lidar noise, means: at most pass_speed, straight heading, no turns or sideways
+        # steps; if a straight pass cannot be kept (blocked, or the course closes on such a return ahead) the Go2 stops
+        self.seat_risk_r, self.person_risk_r = 0.45, 0.30
         self.turn_room_max_m = 1.2                  # straight walk (each way) to reach a place where an in-place turn is admitted
         # in-walk safety (go2team_1, 2026-11-27): sigma limit with stationary fixes, people-perception watchdog, live lidar range
         self.sigma_walk_limit = 0.6          # m: above this no translation; stop, stationary L1 fix, then fail and report
@@ -2632,6 +2637,57 @@ class Go2CafeController:
             return None
         return live_clearance(np.concatenate(recent, 0), float(vx), float(wz), final=bool(self._final_approach))
 
+    def seat_envelope(self) -> Optional[Dict[str, Any]]:
+        """Live returns inside the passing envelope that are near a mapped seat or a remembered person. Seats are risk context
+        only (a person may sit there), never proof; no simulator state. Robot-relative returns keep the lidar noise only;
+        the association with map-referenced seats and remembered people adds the own sigma (unknown sigma: every envelope
+        return counts, fail-closed). None without a lidar or a live scan."""
+        if getattr(self.body, "lidar", None) is None:
+            return None
+        recent = [p_ for (tt, p_) in self.lidar_live if self.sim_t - tt <= self.live_window_s]
+        if not recent:
+            return None
+        c = GO2_LIVE_CFG
+        P_ = np.asarray(np.concatenate(recent, 0), float)
+        P_ = P_[np.isfinite(P_).all(1)]
+        P_ = P_[(P_[:, 2] > c["z_lo"]) & (P_[:, 2] < c["z_hi"])]
+        F, B, W, pad = c["front"], c["back"], c["half_w"], c["body_pad"]
+        own = (P_[:, 0] > -B - pad) & (P_[:, 0] < F + pad) & (np.abs(P_[:, 1]) < W + pad) & (P_[:, 2] < 0.60)
+        P_ = P_[~own]
+        ex = np.maximum(np.maximum(P_[:, 0] - F, -B - P_[:, 0]), 0.0); ey = np.maximum(np.abs(P_[:, 1]) - W, 0.0)
+        edge = np.hypot(ex, ey)
+        env_m = self.disk_m + c["noise"]
+        inside = edge < env_m
+        out = {"active": False, "n_envelope": int(inside.sum()), "n_risk": 0, "envelope_m": round(env_m, 3), "anchors": [],
+               "ahead_m": None, "nearest_edge_m": None}
+        if not inside.any():
+            return out
+        Q, eQ = P_[inside], edge[inside]
+        sig = self.own_sigma_checked()
+        if sig is None:
+            risk = np.ones(len(Q), bool); out["anchors"] = ["own sigma unknown: every envelope return counts"]
+        else:
+            est = self.body.estimate() or {}
+            o = getattr(self.body, "odom", None)
+            px, py = float(est.get("x", 0.0)), float(est.get("y", 0.0))
+            yaw = float(o.yaw) if o is not None and hasattr(o, "yaw") else math.radians(float(est.get("yaw_deg", 0.0)))
+            cy_, sy_ = math.cos(yaw), math.sin(yaw)
+            anchors = [(s_.get("id"), np.asarray(s_["pos"][:2], float), self.seat_risk_r) for s_ in (getattr(getattr(self, "prior", None), "seats", None) or [])]
+            anchors += [(f"person@{q[0]:.2f},{q[1]:.2f}", np.asarray(q[:2], float), self.person_risk_r) for q in self.people_xy()]
+            risk = np.zeros(len(Q), bool)
+            for aid, axy, r in anchors:
+                d = axy - np.array([px, py]); ab = np.array([cy_ * d[0] + sy_ * d[1], -sy_ * d[0] + cy_ * d[1]])   # into the base frame
+                hit = np.hypot(Q[:, 0] - ab[0], Q[:, 1] - ab[1]) < r + sig + c["noise"]
+                if hit.any():
+                    risk |= hit; out["anchors"].append(aid)
+        if risk.any():
+            R_ = Q[risk]; eR = eQ[risk]
+            ahead = (np.abs(R_[:, 1]) < W + c["corridor_pad"]) & (R_[:, 0] >= F)
+            out.update(active=True, n_risk=int(risk.sum()), nearest_edge_m=round(float(eR.min()), 3),
+                       ahead_m=round(float((R_[ahead, 0] - F).min()), 3) if ahead.any() else None)
+            out["anchors"] = out["anchors"][:6]
+        return out
+
     def command_kind(self, vx, vy, wz) -> str:
         """'none' | 'straight' | 'heading_correction' | 'turn'. A command is a turn (needs turn_admission) whenever it rotates
         (any nonzero |wz|) and EITHER translates slower than walk_v_min OR its turning radius v/|wz| is below
@@ -2688,6 +2744,29 @@ class Go2CafeController:
                 self._live_ev_t = self.sim_t
                 self.event("live_range_stop", cmd=[round(vx, 2), round(vy, 2), round(wz, 2)], **{k: v for k, v in lc.items() if k != "stop"})
             return 0.0, 0.0, 0.0
+        se = self.seat_envelope() if abs(vx) + abs(vy) + abs(wz) > 0.0 else None
+        if se is not None and se["active"]:
+            # F5b-3 option B: straight at <= pass_speed or stop; never steer around inside the envelope
+            why = None
+            if kind == "turn" or abs(vy) > 1e-6:
+                why = "turn or sideways step inside the seat/person envelope"
+            elif vx > 0.02 and se["ahead_m"] is not None:
+                why = f"straight course closes on a seat/person return {se['ahead_m']:.2f} m ahead"
+            else:
+                vx = float(np.clip(vx, -self.pass_speed, self.pass_speed)); wz = 0.0
+                lc2 = self.live_check(vx, 0.0)
+                if lc2 is not None and lc2["stop"]:
+                    why = f"straight pass blocked: {lc2['reason']}"
+            self.counts["seat_envelope_ticks"] = self.counts.get("seat_envelope_ticks", 0) + 1
+            if why is not None:
+                self.counts["seat_envelope_stops"] = self.counts.get("seat_envelope_stops", 0) + 1
+            if self.sim_t - getattr(self, "_seat_ev_t", -1e9) > 1.0:
+                self._seat_ev_t = self.sim_t
+                self.event("seat_envelope", stop=why is not None, reason=why, cmd_kind=kind, cmd_out=[round(vx, 3), 0.0, 0.0] if why is None else [0.0, 0.0, 0.0],
+                           **{k: v for k, v in se.items() if k != "active"})
+            if why is not None:
+                return 0.0, 0.0, 0.0
+            return vx, 0.0, 0.0
         if lc is not None and lc["slow"] and vx > self.pass_speed:
             self.counts["live_range_slow_ticks"] = self.counts.get("live_range_slow_ticks", 0) + 1
             vx, wz = self.pass_speed, float(np.clip(wz, -0.5, 0.5))
