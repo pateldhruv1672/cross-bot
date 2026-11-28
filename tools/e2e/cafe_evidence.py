@@ -242,24 +242,34 @@ def main(argv=None):
                      "contents_without_measurement": [f.get("fact") + " [" + str(f.get("source")) + "]" for f in injected], "ok": ok_v}
 
     # ---- video
-    vids = sorted(glob.glob(str(run / "rec" / "*_1x.mp4")))
-    encoded = {}
-    if not vids and not a.no_encode:
-        encoded = encode_from_frames(run / "rec")
-        vids = sorted(glob.glob(str(run / "rec" / "*_1x.mp4")))
+    # Expected streams = every camera in the recorder index plus every rec/<cam>/ frame folder. Each missing stream is encoded
+    # from its frames (unless --no-encode); a stream that cannot be recovered, a frame folder without index entries, or a
+    # video whose duration differs from its recorded sim span is listed and makes video.ok false.
+    rec_dir = run / "rec"
+    idx = rec_index(rec_dir)
+    frame_dirs = sorted(p.name for p in rec_dir.iterdir() if p.is_dir() and any(p.glob("*.jpg"))) if rec_dir.is_dir() else []
+    encoded = {} if a.no_encode else encode_from_frames(rec_dir)
+    vids = sorted(glob.glob(str(rec_dir / "*_1x.mp4")))
     span = (host.get("video") or {})
-    idx = rec_index(run / "rec") if not span else {}
     dur = {os.path.basename(v): ffprobe_s(v) for v in vids}
+    all_t0 = min([s["sim_t0"] for s in idx.values()] or [0]); all_t1 = max([s["sim_t1"] for s in idx.values()] or [0])
 
     def expected(name):
         if span:
             return (span.get("sim_t1") or 0) - (span.get("sim_t0") or 0)
-        s = idx.get(name[:-len("_1x.mp4")]) or {}
-        return (s.get("sim_t1") or 0) - (s.get("sim_t0") or 0)
+        s = idx.get(name[:-len("_1x.mp4")])
+        return (s["sim_t1"] - s["sim_t0"]) if s else (all_t1 - all_t0)   # mosaic or other host video: whole recorded span
     exp = {k: round(expected(k), 2) for k in dur}
+    have = {k[:-len("_1x.mp4")] for k in dur}
+    missing = sorted(c for c in idx if idx[c]["frames"] >= 2 and c not in have)
+    no_index = sorted(c for c in frame_dirs if c not in idx)
+    invalid = sorted(k for k, d in dur.items() if d is None or abs(d - exp[k]) > max(2.0, 0.02 * exp[k]))
+    failed_enc = sorted(c for c, r in encoded.items() if r.get("rc") != 0)
     out["video"] = {"files": dur, "expected_sim_span_s": exp, "sim_span_source": "host_report" if span else "rec/index.jsonl",
-                    "encoded_after_host_exit": encoded,
-                    "ok": bool(vids) and all(d is not None and abs(d - exp[k]) <= max(2.0, 0.02 * exp[k]) for k, d in dur.items())}
+                    "index_streams": sorted(idx), "frame_dirs": frame_dirs, "encoded_after_host_exit": encoded,
+                    "missing_streams": missing, "frame_dirs_without_index": no_index, "invalid_videos": invalid,
+                    "failed_encodes": failed_enc, "index_present": (rec_dir / "index.jsonl").exists(),
+                    "ok": bool(vids) and (rec_dir / "index.jsonl").exists() and not (missing or no_index or invalid or failed_enc)}
 
     # ---- fallbacks
     fb = []
