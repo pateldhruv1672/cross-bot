@@ -755,12 +755,14 @@ def _posture_said(text) -> Optional[str]:
     return "standing" if st and not si else "sitting" if si and not st else None
 
 
-def fuse(scans, prior: MapPrior, pos_std: Optional[float] = None):
+def fuse(scans, prior: MapPrior, pos_std: Optional[float] = None, own_sigma: Optional[float] = None, sigma_limit: Optional[float] = None):
     """Persons across views (0.6 m), tables across views (0.8 m). Person table = nearest OBSERVED table within 1.3 m, else
     the nearest mapped seat's table (layout prior, labelled). pos_std: the person's position std (camera range + own pose
     sigma). A table is assigned only when it is unambiguous under that uncertainty: no other table's seat (layout prior) /
     centre (observed table id) lies within the nearest one's distance + 2 std (e2ediag_4 F4-4: a standing visitor 0.85 m
-    from table_a's seat and 1.60 m from table_b's, std 0.87 m, became sitting_at(table_a)). Posture from depth height only
+    from table_a's seat and 1.60 m from table_b's, std 0.87 m, became sitting_at(table_a)). With own sigma above the walk
+    limit (or unknown) only a table identified in the current frame (SAM 3 + depth) is used, never the layout-prior seat
+    table (coordinator F3a-4 / F4-4). Posture from depth height only
     when at least one view shows the person's top (a person cut off at the image top has no measured height: unknown)."""
     tabs = []
     for s in scans:
@@ -810,6 +812,10 @@ def fuse(scans, prior: MapPrior, pos_std: Optional[float] = None):
             if rivals:
                 table, tsrc = None, (f"ambiguous under pose uncertainty (2 std = {s2:.2f} m): the observed table's map id could be "
                                      f"{ot['mapped_id']} or {', '.join(rivals)}; no table assigned")
+        elif sigma_limit is not None and (own_sigma is None or own_sigma > sigma_limit):
+            table = None
+            tsrc = (f"no table observed in this frame and own sigma {'unknown' if own_sigma is None else f'{own_sigma:.2f} m'} > {sigma_limit:.2f} m: the layout-prior seat "
+                    f"table ({seat['table']}, nearest seat {sd:.2f} m) is not used")
         else:
             per_table = {}
             for s_ in prior.seats:
@@ -1718,7 +1724,8 @@ class SurveyTask:
     def report(self, t, timeout=None):
         c = self.c
         self.timeout = timeout
-        self.persons, self.tables = fuse(self.scans, c.prior, pos_std=0.25 + c.own_sigma())
+        self.persons, self.tables = fuse(self.scans, c.prior, pos_std=0.25 + c.own_sigma(), own_sigma=c.own_sigma_checked(),
+                                         sigma_limit=c.sigma_walk_limit)
         crops = []
         for p_ in self.persons:
             b = p_["_best"]; sc = next((s for s in self.scans if b in s.get("dets", [])), None)

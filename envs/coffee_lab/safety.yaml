@@ -3,7 +3,9 @@
 clearance_radius_m: {default: 0.5, g1: 0.5, go2: 0.5}
 people_clearance_m: 0.5       # robots also respect the resume's human stop distance where it is larger
 sigma_k: 1.0                  # distances are widened by k x reported pose sigma (own + partner's)
-sigma_limit_m: 0.6            # above this own-pose sigma a robot may only walk to a safe area and re-anchor there
+sigma_limit_m: 0.6            # above this own-pose sigma a robot does not walk at all (safe areas included): it stands still,
+                              # re-anchors from its own sensors and reports (coordinator F3a-4, 2026-11-28; matches the Go2 navigator)
+safe_area_walk_above_limit: false   # true would allow the old exception (walk to a safe area above the limit); needs Dhruv's approval
 safe_area_min_clear_m: 1.0    # safe areas: open-floor zones found in the occupancy map with this much free radius
 safe_area_separation_m: 2.5
 safe_area_people_places_m: 1.2  # safe areas keep this far from seats and from the regions below (0.5 m disk + person + margin; Dhruv 23:48)

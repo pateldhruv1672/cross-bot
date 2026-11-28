@@ -16,7 +16,8 @@ import numpy as np
 import yaml
 
 DEFAULTS = {"clearance_radius_m": {"default": 0.5}, "people_clearance_m": 0.5, "sigma_limit_m": 0.6,
-            "safe_area_min_clear_m": 1.0, "safe_area_separation_m": 2.5, "sigma_k": 1.0}
+            "safe_area_min_clear_m": 1.0, "safe_area_separation_m": 2.5, "sigma_k": 1.0,
+            "safe_area_walk_above_limit": False}   # coordinator F3a-4: no walk of any kind above sigma_limit_m
 
 
 def envelope(pack) -> Dict[str, Any]:

@@ -92,7 +92,7 @@ handovers:              # decentralized task handover kinds (crossbot.handover/v
     success: ["arrived_at(*, $then)"]
     lease_s: 600
   meet_at_guest:
-    description: "Go to the table where $person sits now (a FRESH location from shared memory; if it is missing or stale, ask the robots that perceive people), meet a partner robot there, then walk together to $then, single file: you lead, the partner follows. Ask a robot that walks (a quadruped is best: it carries the camera that keeps watching people) to join you with kind accompany (leader = you, meet = the guest's table, then = $then). Do not leave for $then before shared memory says the partner is near the guest's table. Every walk keeps the safety envelope (0.5 m clearance disks); if your own position becomes too uncertain, walk to a safe area first."
+    description: "Go to the table where $person sits now (a FRESH location from shared memory; if it is missing or stale, ask the robots that perceive people), meet a partner robot there, then walk together to $then, single file: you lead, the partner follows. Ask a robot that walks (a quadruped is best: it carries the camera that keeps watching people) to join you with kind accompany (leader = you, meet = the guest's table, then = $then). Do not leave for $then before shared memory says the partner is near the guest's table. Every walk keeps the safety envelope (0.5 m clearance disks); if your own position becomes too uncertain (sigma above the limit), do not walk at all: stand still, re-anchor from your own sensors and report."
     external: true
     params:
       person: {type: entity, default: guest_3}

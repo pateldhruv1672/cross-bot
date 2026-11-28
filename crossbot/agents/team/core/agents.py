@@ -237,7 +237,9 @@ class SafetyNode(Agent):
         return None, None
 
     def rule_localisation(self, step, state, ctx):
-        """C2: with own pose sigma above the pack limit the only walk allowed is to a safe area (re-anchor there, then restart)."""
+        """C2: with own pose sigma above the pack limit no walk is allowed, safe areas included (coordinator F3a-4, 2026-11-28: the
+        robot stands still, re-anchors from its own sensors and reports). The old safe-area exception only with the pack's
+        safe_area_walk_above_limit: true (needs Dhruv's approval)."""
         if step.get("skill") not in self.WALK_SKILLS:
             return None
         from . import clearance as CL
@@ -245,10 +247,15 @@ class SafetyNode(Agent):
         xy, sig = self._own_pose()
         tgt = (step.get("params") or {}).get("target") or ""
         self._last_checks["localisation"] = {"sigma_m": round(sig, 3), "limit_m": env["sigma_limit_m"]}
-        if xy is not None and sig > float(env["sigma_limit_m"]) and not str(tgt).startswith("safe_area_"):
-            z = CL.nearest_safe_area(ctx, xy, self._robots(), sig)
-            return (f"C2 localisation: own pose sigma {sig:.2f} m > {env['sigma_limit_m']} m; walk to a safe area first "
-                    f"({z['id'] if z else 'none found'} at {z['xy'] if z else '-'}) and re-anchor there")
+        if xy is not None and sig > float(env["sigma_limit_m"]):
+            if bool(env.get("safe_area_walk_above_limit")) and str(tgt).startswith("safe_area_"):
+                return None
+            if bool(env.get("safe_area_walk_above_limit")):
+                z = CL.nearest_safe_area(ctx, xy, self._robots(), sig)
+                return (f"C2 localisation: own pose sigma {sig:.2f} m > {env['sigma_limit_m']} m; walk to a safe area first "
+                        f"({z['id'] if z else 'none found'} at {z['xy'] if z else '-'}) and re-anchor there")
+            return (f"C2 localisation: own pose sigma {sig:.2f} m > {env['sigma_limit_m']} m: no walk of any kind (safe areas included); "
+                    f"stand still, re-anchor from your own sensors (look around) and report; steps that do not walk remain allowed")
         return None
 
     def rule_clearance(self, step, state, ctx):
