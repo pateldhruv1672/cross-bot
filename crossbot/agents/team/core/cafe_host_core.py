@@ -105,6 +105,7 @@ class Slot:
         self.n = {"cmds": 0, "ok": 0, "failed": 0}
         self.last_ready = -1e9
         self.speed_mtime = None
+        self.hook_errors: Dict[str, int] = {}
 
     def poll_speed(self, sim_t: float) -> None:
         """<executor>/speed.json {"factor": f, "by": robot, "why": ...} written by the robot's OWN agent; applied mid-command
@@ -177,6 +178,15 @@ class Slot:
         return out
 
     def tick(self, sim_t: float, dt: float) -> None:
+        ht = getattr(self.ctl, "host_tick", None)          # optional per-tick hook (e.g. G1 top-camera publication into self.d)
+        if callable(ht):
+            try:
+                ht(sim_t, dt, self.d)
+            except Exception as e:                             # contained: a controller's hook never stops the host or the robots
+                key = type(e).__name__
+                if key not in self.hook_errors:
+                    self.journal("host_tick_error", robot=self.robot, error=f"{key}: {e}"[:300])
+                self.hook_errors[key] = self.hook_errors.get(key, 0) + 1
         if self.busy is None:
             cmd = self.next_cmd()
             if cmd is None:
