@@ -95,7 +95,7 @@ def tables_from_masks(dets, depth, K, T_base_cam, base_h, other_pts: Optional[np
         for i in range(4):
             a_, b_ = corners[i], corners[(i + 1) % 4]; mid = (a_ + b_) / 2; tdir = (b_ - a_) / max(np.linalg.norm(b_ - a_), 1e-9)
             nrm = np.array([tdir[1], -tdir[0]]); nrm = nrm if np.dot(nrm, mid - cen) > 0 else -nrm
-            free = None; state = "unobserved"
+            free = None; state = "unobserved"; seen_frac = 0.0
             if other_pts is not None and len(other_pts):
                 Qa = other_pts[:, :2] - mid; obst = (other_pts[:, 2] > 0.10) & (other_pts[:, 2] < 1.80)
                 along, out_ = Qa @ tdir, Qa @ nrm
@@ -104,9 +104,15 @@ def tables_from_masks(dets, depth, K, T_base_cam, base_h, other_pts: Optional[np
                     free, state = round(float(out_[band & obst].min()), 3), "bounded"
                 elif band.sum() >= 30:                       # floor or other surfaces observed there, nothing standing in the band
                     state = "no_return_within_1m"
+                L_ = np.linalg.norm(b_ - a_)                 # observed share of the 1 m band (0.1 m cells with any return)
+                ia = np.floor((along[band] + L_ / 2) / 0.1).astype(int); io = np.floor(out_[band] / 0.1).astype(int)
+                n_cells = max(1, int(math.ceil(L_ / 0.1)) * 10)
+                seen_frac = round(len(set(zip(ia.tolist(), io.tolist()))) / n_cells, 3)
+            else:
+                seen_frac = 0.0
             edges.append({"mid_xy_base": [round(float(v), 3) for v in mid], "range_m": round(float(np.hypot(*mid)), 3),
                           "bearing_deg": round(math.degrees(math.atan2(mid[1], mid[0])), 1), "length_m": round(float(np.linalg.norm(b_ - a_)), 3),
-                          "outward_xy": [round(float(v), 3) for v in nrm], "free_to_m": free, "free_state": state})
+                          "outward_xy": [round(float(v), 3) for v in nrm], "free_to_m": free, "free_state": state, "seen_fraction": seen_frac})
         near = min(edges, key=lambda e: e["range_m"])
         ys, xs = np.nonzero(mask)
         clipped = bool(len(xs) and (xs.min() <= 1 or ys.min() <= 1 or xs.max() >= W - 2 or ys.max() >= H - 2))
@@ -333,3 +339,42 @@ def evaluate_step(step: Dict, obs: Optional[Dict], frame: Optional[Dict], foot: 
     return {**base, "status": "ok", "samples": int(len(S)), "seen": int(seen.sum()), "unseen": int((~seen).sum()),
             "seen_fraction": None if not len(S) else round(float(seen.mean()), 4), "unseen_regions": regions,
             "heights_m": list(COVER_Z), "margin_m": margin_m, "frame_t_wall": obs.get("t_wall")}
+
+
+PLACE_STANDOFF_M = 0.512          # delivery_stance.STANCE_D: pelvis to table edge (validated pickup stance; placement mirrors it)
+FIT_STD_M = 0.02                  # table-top fit term added to the pose uncertainty (model value, labelled)
+
+
+def team_tables(items: Sequence[Dict], pose_est: Optional[Dict], frame_id) -> List[Dict]:
+    """Table candidates in the team layer's requested form (g1TopCamera/contractChanges/D_producerFieldsRequested):
+    {id|null, frame, frame_id, centre, std_m, sides [{side, edge_mid, normal_deg, free, clear_m, seen_fraction}]}, base frame,
+    plus the same in the lab frame through the robot's OWN pose estimate (labelled). free: True = observed and nothing standing
+    within 1 m beyond the side, False = a return within 1 m (clear_m = its distance), None = not observed (clear_m None)."""
+    pe = pose_est or {}
+    has_pose = all(k in pe for k in ("x", "y", "yaw_deg"))
+    yaw = math.radians(pe.get("yaw_deg", 0.0)); c_, s_ = math.cos(yaw), math.sin(yaw)
+    lab = (lambda p: [round(pe["x"] + c_ * p[0] - s_ * p[1], 3), round(pe["y"] + s_ * p[0] + c_ * p[1], 3)]) if has_pose else (lambda p: None)
+    sig_xy = float(pe.get("sigma_xy_m") or 0.0); sig_yaw = math.radians(float(pe.get("sigma_yaw_deg") or 0.0))
+    out = []
+    for t in items:
+        if t.get("status") != "ok":
+            continue
+        cen = t["centre_xy_base"]; rng = float(np.hypot(*cen))
+        sides = []
+        for e in t["edges"]:
+            nb = math.degrees(math.atan2(e["outward_xy"][1], e["outward_xy"][0]))
+            toward = ((nb - math.degrees(math.atan2(-cen[1], -cen[0])) + 180) % 360) - 180
+            name = "near" if abs(toward) <= 45 else ("far" if abs(toward) >= 135 else ("left" if toward < 0 else "right"))   # as seen from the robot
+            st = e["free_state"]
+            free = True if st == "no_return_within_1m" else (False if st == "bounded" else None)
+            sides.append({"side": name, "edge_mid": e["mid_xy_base"], "edge_mid_lab": lab(e["mid_xy_base"]), "normal_deg": round(nb, 1),
+                          "normal_deg_lab": round((nb + pe.get("yaw_deg", 0.0) + 180) % 360 - 180, 1) if has_pose else None,
+                          "length_m": e["length_m"], "free": free, "clear_m": e["free_to_m"] if st == "bounded" else (1.0 if st == "no_return_within_1m" else None),
+                          "clear_m_is_lower_bound": st == "no_return_within_1m", "seen_fraction": e.get("seen_fraction"), "range_m": e["range_m"]})
+        mh = t.get("map_hint") or {}
+        out.append({"id": mh.get("id"), "id_source": "layout hint: nearest mapped table within 1 m (not used for geometry)" if mh else None,
+                    "frame": "base (x forward, y left, z up from the floor)", "frame_id": frame_id, "centre": cen, "centre_lab": lab(cen),
+                    "std_m": round(float(math.sqrt(sig_xy ** 2 + (rng * sig_yaw) ** 2 + FIT_STD_M ** 2)), 3),
+                    "std_note": "own pose sigma + range x yaw sigma + 2 cm fit (model)", "top_z_m": t["top_z_m"], "extent_m": t["extent_m"],
+                    "complete": t["complete"], "clipped_by_view": t["clipped_by_view"], "score": t["score"], "sides": sides})
+    return out

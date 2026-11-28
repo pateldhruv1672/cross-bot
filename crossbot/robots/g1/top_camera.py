@@ -140,7 +140,7 @@ def build_observation(frame: Dict, now_wall: Optional[float] = None, max_age_s: 
                           "lidar": "MID-360 RTX lidar (stock sensor)" if frame.get("lidar") else None,
                           "pose": pe.get("source") or "leg-inertial odometry + joint encoders (own sensors)",
                           "simulator_truth_used": False}}
-    obs["people"], obs["tables"] = _semantic(perception, "people"), _semantic(perception, "tables")
+    obs["people"], obs["tables"] = _semantic(perception, "people", pe), _semantic(perception, "tables", pe)
     if status != "ok":
         obs["sectors"] = None                           # no free-space claims from a frame that is stale, invalid or missing
         obs["people"] = {"status": "unknown", "why": "frame not ok: " + "; ".join(why)}
@@ -162,7 +162,7 @@ def build_observation(frame: Dict, now_wall: Optional[float] = None, max_age_s: 
     return obs
 
 
-def _semantic(perception: Optional[Dict], key: str) -> Dict:
+def _semantic(perception: Optional[Dict], key: str, pose_est: Optional[Dict] = None) -> Dict:
     """people / tables of THIS frame from the perception worker; explicit 'pending' / 'unavailable' otherwise (never an empty
     list standing in for unknown). A segmented frame with nobody in it is {'status': 'ok', 'items': []}."""
     if perception is None:
@@ -172,6 +172,14 @@ def _semantic(perception: Optional[Dict], key: str) -> Dict:
     sec = dict(perception.get(key) or {"status": "unknown", "why": "no " + key + " in the perception result"})
     sec.update({"segmenter": perception.get("segmenter"), "latency_s": perception.get("latency_s"), "frame_id": perception.get("frame_id"),
                 "source": "SAM 3 masks on this frame's RGB + this frame's depth (team perception path, crossbot.perception.sam3_client)"})
+    if key == "tables" and sec.get("status") == "ok":
+        from crossbot.robots.g1.top_perception import PLACE_STANDOFF_M, team_tables
+        sec["detail"] = sec.pop("items", [])
+        sec["items"] = team_tables(sec["detail"], pose_est, perception.get("frame_id"))
+        sec["place_standoff_m"] = PLACE_STANDOFF_M
+        sec["place_standoff_source"] = "delivery_stance.STANCE_D: pelvis to table edge, validated pickup stance mirrored for placement"
+    if key == "people" and sec.get("status") == "ok":
+        sec["range_note"] = "range_m/bearing_deg: median of the visible body surface (about one body radius nearer than the centre); nearest_point_m for clearance"
     return sec
 
 
