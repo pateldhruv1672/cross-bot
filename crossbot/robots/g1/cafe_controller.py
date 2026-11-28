@@ -805,6 +805,7 @@ class TopViewPublisher:
             if age > float(last.get("max_age_s") or 0.5) and last.get("status") == "ok":
                 obs.update(status="stale", why=[f"frame is {age:.2f} s old (> {last.get('max_age_s')} s); no newer frame captured"], sectors=None)
         else:
+            self.store_missed(fid, now)                     # frames captured since the last publish tick, oldest first
             obs = self.c.observation(now)
             if obs.get("status") == "ok":
                 files = self.store.put(fr)
@@ -817,6 +818,33 @@ class TopViewPublisher:
         self._atomic(self.d / "top_view.json", obs)
         self.top_last_write = now
         return obs
+
+    def store_missed(self, newest_fid, now_wall) -> int:
+        """Store (files + _obs.json) every ring frame captured after the last published one and before `newest_fid`: when two
+        frames arrive between publish ticks the older one would otherwise never be stored and could not be cited. Each is
+        evaluated at its own capture time (status at capture), exactly like the newest. Needs body.top_view_frame_ids()."""
+        ids_fn = getattr(self.c.body, "top_view_frame_ids", None)
+        if not callable(ids_fn):
+            return 0
+        last = self.top_last_id or ""                   # nothing published yet: every ring frame older than the newest
+        from crossbot.robots.g1.top_camera import build_observation
+        n = 0
+        for fid in ids_fn():
+            if fid is None or fid <= last or fid == newest_fid or self.store.published(fid):
+                continue
+            fr = self.c.body.top_view_frame(fid)
+            if fr is None:
+                continue
+            perc = self.c.body.top_perception(fid) if callable(getattr(self.c.body, "top_perception", None)) else None
+            obs = build_observation(fr, float(fr.get("t_wall") or now_wall), perception=perc)
+            if obs.get("status") != "ok":
+                self._log({"ev": "missed_frame_not_stored", "frame_id": fid, "status": obs.get("status"), "why": obs.get("why")})
+                continue
+            files = self.store.put(fr)
+            obs["rgb"] = dict(files["rgb"], t_sim=obs.get("t_sim"), t_wall=obs.get("t_wall")); obs["depth"] = files["depth"]
+            self.write_frame_obs(fid, obs, stage="capture (stored late: captured between publish ticks)")
+            n += 1
+        return n
 
     OBS_USE = ("planning context cited by frame_id (T13-1 option B): this frame's observation as published at capture; "
                "never satisfies the live 0.5 s check at dispatch or admission")

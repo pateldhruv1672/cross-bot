@@ -598,6 +598,10 @@ class CafeG1BodyR6(CafeG1Body):
         if getattr(self, "_top_perc", None) is not None:
             self._top_perc.submit(self._top)
 
+    def top_view_frame_ids(self):
+        """Ids of the frames still in the recent ring (oldest first), so the publisher can store every captured frame."""
+        return [f["frame_id"] for f in (getattr(self, "_top_ring", None) or [])]
+
     def top_view_frame(self, frame_id=None):
         """Latest top-camera frame (arrays + metadata), or the held frame with that id; None when absent or not enabled."""
         if not self.top_cam_on:
