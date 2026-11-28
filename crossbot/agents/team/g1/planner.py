@@ -205,7 +205,10 @@ class G1Planner(PlannerAgent):
         t = state.get("task") or {}
         k = self.kind(state)
         why = None
-        if kind and kind in on_stale_kinds(k):
+        nl = self.live_kind_refusal(kind, offering=True) if kind else None
+        if nl:
+            why = f"REJECTED: {nl}"
+        if why is None and kind and kind in on_stale_kinds(k):
             bc = self._bounded_check(t) if t.get("token") else None
             if bc is not None and bc.ok:
                 why = f"REJECTED: {kind} refreshes facts that are fresh now ({'; '.join(getattr(bc, 'fresh', None) or []) or 'task-bound facts'})"
@@ -273,10 +276,37 @@ class G1Planner(PlannerAgent):
         return super().finish(state, check)
 
     # ---------------- claim ----------------
+    def live_kind_refusal(self, kind: str, offering: bool = False):
+        """None, or why this G1 must not claim (offering=False) or offer (offering=True) a handover kind in this run: the kind
+        needs a top-camera step (look_around / advance / approach) that this run's G1 does not execute. Active only when the run
+        declares the G1's live skills (CROSSBOT_G1_LIVE_SKILLS; the cafe sets navigate_to, pick, carry, place, top camera off).
+        Claim: refused before any model call (S10 would veto every camera step of it). Offer: refused only when the kind also
+        prefers exactly this robot's body class (it asks for a body like this one, e.g. stand_at_guest_table); requests meant
+        for other body classes are unaffected. Kinds without camera steps (deliver_tray, locate_person, ...) and runs without a
+        live list, or with the camera steps live (top-camera harness and job), are unchanged."""
+        live = live_skills()
+        k = self.ctx.pack.handovers.get(kind)
+        if live is None or k is None:
+            return None
+        missing = [s for s in (k.required_skills or []) if s in TV.CAMERA_STEPS and s not in live]
+        if not missing:
+            return None
+        if not offering:
+            return f"{kind} needs the top-camera steps {missing}, which this G1 does not execute in this run (live skills {list(live)})"
+        cls = getattr(self.ctx.resume, "embodiment_class", None)
+        if cls and list(k.prefer or []) == [cls]:
+            return (f"{kind} asks for a {cls} body (this robot's class) and needs the top-camera steps {missing}, which this G1 does "
+                    f"not execute in this run (live skills {list(live)})")
+        return None
+
     def decide_claim(self, state):
         rec = self.ctx.log.get(state["task"]["task_id"]) or {}
         if rec.get("created_by") == self.ctx.robot:
             return False, "my own request for another robot"
+        why = self.live_kind_refusal(state["task"]["kind"])
+        if why:                                       # decided before any model call: no paid claim call for a task this body cannot run
+            self.ctx.journal("claim_refused_not_live", task=state["task"]["task_id"], kind=state["task"]["kind"], reason=why)
+            return False, why
         return super().decide_claim(state)
 
     def node(self, state):
