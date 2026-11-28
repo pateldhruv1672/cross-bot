@@ -61,10 +61,17 @@ class G1Planner(PlannerAgent):
         # the exact observation + frame this decision is made on: the prediction check (Cosmos) and Safety use THIS one, never
         # another image and never a newer view (coordinator 02:44); missing / stale / mismatched / rotated out -> step refused
         cf = TV.cite(cobs) if cobs is not None else None
+        # V9-1: the decision's PEOPLE come from the newest frame with usable people (capture <= perceived_max_age_s), cited
+        # beside the geometry frame; S19 compares live people against these
+        pobs, pwhy = TV.newest_people(view, self.limits)
         if cf:
             cf["kind"] = ckind
+            cf["people_obs"] = pobs
+            cf["people_frame_id"] = (pobs or {}).get("frame_id")
+            cf["people_age_s"] = TV.people_age_s(pobs)
+            cf["people_why_none"] = pwhy
         self.ctx.extra["g1_cited_frame"] = cf
-        self.ctx.journal("top_view_in_prompt", cited={k: v for k, v in (cf or {}).items() if k != "obs"} or None, cited_kind=ckind,
+        self.ctx.journal("top_view_in_prompt", cited={k: v for k, v in (cf or {}).items() if k not in ("obs", "people_obs")} or None, cited_kind=ckind,
                          not_usable=why_not, task=(state.get("task") or {}).get("task_id"), via=view.get("via"),
                          latest_age_s=TV.age_s(view.get("view")), perceived_age_s=TV.age_s(view.get("perceived")))
         return view, cf, ckind, why_not
@@ -93,7 +100,7 @@ class G1Planner(PlannerAgent):
                   'your chosen step against memory and the top-camera frame before safety; after execution you see where re-observed '
                   'memory differs from your prediction.')
         return (base + f"\n\nYOUR BODY IN WORDS: {self.body_text()}\n\nWHAT YOUR TOP CAMERA AND LIDAR MEASURE NOW:\n"
-                + TV.text(view, self.limits.cited_max_age_s, obs=(cf or {}).get("obs")) + f"\n\nSHARED MEMORY WITH AGE AND OBSERVER (same facts as above):\n{rows}\n\n"
+                + TV.text(view, self.limits.cited_max_age_s, obs=(cf or {}).get("obs"), people_obs=(cf or {}).get("people_obs")) + f"\n\nSHARED MEMORY WITH AGE AND OBSERVER (same facts as above):\n{rows}\n\n"
                 + fresh + "\n\n" + expect + cite_txt)
 
     # ---------------- terminal body refusals: no replanning can change them in this run ----------------

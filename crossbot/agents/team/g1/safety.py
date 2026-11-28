@@ -367,10 +367,11 @@ class G1Safety(SafetyNode):
         ctx.journal("dispatch_gate", step=step.get("skill"), cited_frame=c.get("frame_id"), cited_kind=c.get("kind"),
                     cited_age_s=TV.age_s(c.get("obs")), decision_latency_s=(round(time.time() - float(c["cited_at"]), 2) if c.get("cited_at") else None),
                     live_frame=(live or {}).get("frame_id"), live_age_s=TV.age_s(live), live_people_frame=(lpeople or {}).get("frame_id"),
-                    live_people_age_s=TV.age_s(lpeople), why_no_live=why)
+                    live_people_age_s=TV.people_age_s(lpeople), cited_people_frame=c.get("people_frame_id"),
+                    cited_people_age_s_at_decision=c.get("people_age_s"), why_no_live=why)
         if live is None:
             return f"S19 live frame: {why}; motion needs a live frame that passes the 0.5 s freshness check"
-        changes = TV.change_reasons(c.get("obs"), live, lpeople, step, self.limits)
+        changes = TV.change_reasons(c.get("obs"), live, lpeople, step, self.limits, cited_people=c.get("people_obs"))
         if changes:
             return "S19 changed since the cited frame: " + "; ".join(changes)
         return None

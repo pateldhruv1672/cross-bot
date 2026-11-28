@@ -100,14 +100,34 @@ class StubBody:
                 if self.fixture_people == "none":
                     pass                                       # no perception result at all (people stay pending)
                 else:
-                    ppl = ({"status": "ok", "items": []} if self.fixture_people == "ok"
-                           else {"status": "unavailable", "items": [], "why": "fixture: segmenter unavailable (labelled)"})
+                    ppl = self._fixture_people(fr)
                     self.fixture_perc[fr["frame_id"]] = {"status": "ok", "frame_id": fr["frame_id"], "segmenter": "fixture (no detector)", "latency_s": 0.0,
                                                          "people": ppl, "tables": {"status": "ok", "items": []}}
                 for k in list(self.fixture_perc)[:-self.ring_keep]:
                     self.fixture_perc.pop(k, None)
             elif self.perc is not None:
                 self.perc.submit(fr)
+
+    def _fixture_people(self, fr):
+        """LABELLED harness fixture people (not a measurement). Modes: ok (none seen) | unavailable | person (one person 2.0 m at
+        +60 deg on every frame) | new (that person appears from frame 9 on) | closer (2.0 m until frame 8, 1.5 m from frame 9) |
+        stale (people capture time 4 s before the frame)."""
+        m = self.fixture_people
+        idx = int(str(fr.get("frame_id", "top_0")).split("_")[-1] or 0)
+        person = lambda r: {"k": 0, "cluster": 0, "bearing_deg": 60.0, "range_m": r, "nearest_point_m": round(r - 0.15, 3), "std_m": 0.05,
+                            "score": 0.9, "fixture": True}
+        base = {"status": "ok", "fixture": "harness people fixture (labelled, not a measurement)", "capture_t_wall": fr.get("t_wall")}
+        if m == "unavailable":
+            return {"status": "unavailable", "items": [], "why": "fixture: segmenter unavailable (labelled)"}
+        if m == "person":
+            return {**base, "items": [person(2.0)]}
+        if m == "new":
+            return {**base, "items": [person(2.0)] if idx >= 9 else []}
+        if m == "closer":
+            return {**base, "items": [person(2.0 if idx < 9 else 1.5)]}
+        if m == "stale":
+            return {**base, "items": [], "capture_t_wall": float(fr.get("t_wall") or 0.0) - 4.0}
+        return {**base, "items": []}
 
     def _pose_est(self, t):
         return {"x": round(self.x, 4), "y": round(self.y, 4), "yaw_deg": round(math.degrees(self.yaw), 3), "sigma_xy_m": self.sig["xy_m"],

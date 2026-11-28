@@ -306,7 +306,8 @@ def stance(tv, tid: str, side: str) -> Dict[str, Any]:
             "normal_deg": round(nd, 1), "standoff_m": float(so), "table_std_m": t.get("std_m"), "source": tv.get("source")}
 
 
-def text(view: Dict[str, Any], max_age_s: float, now: Optional[float] = None, obs: Optional[Dict[str, Any]] = None) -> str:
+def text(view: Dict[str, Any], max_age_s: float, now: Optional[float] = None, obs: Optional[Dict[str, Any]] = None,
+         people_obs: Optional[Dict[str, Any]] = None) -> str:
     """The top view as facts for the planner prompt (obs: the cited observation; default the latest). Lists what was measured in
     published order; ranks nothing."""
     now = time.time() if now is None else now
@@ -339,10 +340,14 @@ def text(view: Dict[str, Any], max_age_s: float, now: Optional[float] = None, ob
                      f"{f['points'] if f['points'] is not None else '?'} points" + extra)
     else:
         L.append("free space per sector: " + ("not available (" + str(tv.get("why") or tv.get("status")) + ")" if tv.get("status") not in (None, "ok") else "not published"))
-    pp = people_of(tv)
+    ptv = people_obs if people_obs is not None else tv
+    pp = people_of(ptv)
     if pp.get("status") == "ok":
         items = pp.get("items") or []
-        L.append("people (same frame): " + ("; ".join(f"bearing {float(p.get('bearing_deg') or 0):+.0f}, range {p.get('range_m')} m, nearest point "
+        pa = people_age_s(ptv, now)
+        src = ("same frame" if ptv is tv or ptv.get("frame_id") == tv.get("frame_id") else
+               f"frame {ptv.get('frame_id')}, people captured {pa:.1f} s ago" if pa is not None else f"frame {ptv.get('frame_id')}")
+        L.append(f"people ({src}): " + ("; ".join(f"bearing {float(p.get('bearing_deg') or 0):+.0f}, range {p.get('range_m')} m, nearest point "
                                                        f"{p.get('nearest_point_m')} m, +- {p.get('std_m')}" for p in items) if items else "none seen"))
     else:
         L.append(f"people: {pp.get('status')} ({pp.get('why') or 'no reason given'}); unknown")
@@ -372,8 +377,22 @@ def text(view: Dict[str, Any], max_age_s: float, now: Optional[float] = None, ob
 CAMERA_STEPS = ("look_around", "advance", "approach")
 
 
+def people_age_s(tv, now: Optional[float] = None) -> Optional[float]:
+    """Age of a frame's PEOPLE measurement, on the people's own capture time (E7 capture_t_wall), else the frame's capture time."""
+    if not tv:
+        return None
+    t = people_of(tv).get("capture_t_wall")
+    if t is None:
+        t = tv.get("t_capture") if tv.get("t_capture") is not None else tv.get("t_wall")
+    try:
+        a = (time.time() if now is None else now) - float(t)
+    except Exception:
+        return None
+    return a if math.isfinite(a) else None
+
+
 def people_usable(tv, limits, now: Optional[float] = None) -> Optional[str]:
-    """Reason the frame's PEOPLE cannot be used live, or None. People are judged on their own capture time (E7: the executor
+    """Reason the frame's PEOPLE cannot be used, or None. People are judged on their own capture time (E7: the executor
     publishes a perceived frame older than 0.5 s with status 'stale' and its sectors withheld; the people stay, consumer-judged,
     <= perceived_max_age_s). Geometry of such a frame is never used."""
     if not tv:
@@ -381,29 +400,37 @@ def people_usable(tv, limits, now: Optional[float] = None) -> Optional[str]:
     pp = people_of(tv)
     if pp.get("status") != "ok":
         return f"people of frame {tv.get('frame_id')} are {pp.get('status')}" + (f": {pp.get('why')}" if pp.get("why") else "")
-    t = pp.get("capture_t_wall")
-    if t is None:
-        t = tv.get("t_capture") if tv.get("t_capture") is not None else tv.get("t_wall")      # people of this frame: its capture time
-    try:
-        a = (time.time() if now is None else now) - float(t)
-    except Exception:
+    a = people_age_s(tv, now)
+    if a is None:
         return f"people of frame {tv.get('frame_id')} carry no capture time"
     if a > float(limits.perceived_max_age_s):
         return f"people of frame {tv.get('frame_id')} are {a:.1f} s old (limit {limits.perceived_max_age_s} s)"
     return None
 
 
+def newest_people(view: Dict[str, Any], limits, now: Optional[float] = None):
+    """The frame whose people a decision (or the dispatch gate) uses: of the latest and the perceived frame, the one with usable
+    people (status ok, people capture <= perceived_max_age_s) captured most recently. Returns (frame, why_none). Only its people
+    are used; its geometry never is."""
+    cands, whys = [], []
+    for label, tv in (("latest", (view or {}).get("view")), ("perceived", (view or {}).get("perceived"))):
+        w = people_usable(tv, limits, now)
+        if w is None:
+            cands.append((people_age_s(tv, now), tv))
+        else:
+            whys.append(f"{label}: {w}")
+    if not cands:
+        return None, "; ".join(whys)
+    return min(cands, key=lambda c: c[0])[1], None
+
+
 def live_frames(view: Dict[str, Any], limits):
     """The LIVE frames at dispatch: newest geometry frame passing the producer's unchanged freshness check (latest_max_age_s,
-    producer bound kept), and the newest frame whose PEOPLE are ok and no older than perceived_max_age_s (people are 'pending' on
-    the latest frame while perception lags; the perceived frame is used for its people only). Returns (geometry, people_frame,
-    why_none)."""
-    lv, pv = (view or {}).get("view"), (view or {}).get("perceived")
+    producer bound kept), and the frame with the newest usable PEOPLE (newest_people; people only). Returns (geometry,
+    people_frame, why_none)."""
+    lv = (view or {}).get("view")
     wl = refusal(lv, limits.latest_max_age_s)
-    if wl is None and people_usable(lv, limits) is None:
-        pf = lv
-    else:
-        pf = pv if people_usable(pv, limits) is None else None
+    pf, _ = newest_people(view, limits)
     return (lv if wl is None else None), pf, (None if wl is None else f"latest frame: {wl}")
 
 
@@ -423,7 +450,7 @@ def _min_person(tv):
     return d, s, len(ds)
 
 
-def change_reasons(cited, live, live_people, step, limits) -> List[str]:
+def change_reasons(cited, live, live_people, step, limits, cited_people=None) -> List[str]:
     """What got WORSE between the cited frame and the live frames (only reasons to refuse; never a reason to allow)."""
     out = []
     if cited is None or live is None:
@@ -449,22 +476,24 @@ def change_reasons(cited, live, live_people, step, limits) -> List[str]:
             elif a_ is not None and b_ is not None and float(b_) < float(a_) - limits.change_range_tol_m:
                 out.append(f"sector {f['bearing_deg']:+.0f} deg: {name} {b_} m, was {a_} m")
     if step.get("skill") in CAMERA_STEPS:
-        # v7Review: a camera motion step never proceeds without a live people measurement (missing, pending, unavailable,
-        # unknown or older than perceived_max_age_s all refuse), whatever the cited frame carried
+        # v7Review + V9-1 (coordinator v9Review): a camera motion step needs (a) the decision's cited PEOPLE (newest usable people,
+        # capture <= perceived_max_age_s at decision time, cited beside the geometry frame) and (b) a live people measurement
+        # (status ok, capture <= perceived_max_age_s now); it refuses on a new person or a nearest person closer by more than
+        # change_range_tol_m. Ages are on people capture time. Only refuses.
         if live_people is None:
-            out.append("no live people measurement (latest frame people not ok and no perceived people within "
-                       f"{limits.perceived_max_age_s} s)")
-        elif people_of(cited).get("status") != "ok" and _min_person(live_people)[2] > 0:
-            dl = _min_person(live_people)[0]
-            out.append(f"{_min_person(live_people)[2]} person(s) in live frame {live_people.get('frame_id')} (nearest {dl:.2f} m) "
-                       "but the decision was made without a people measurement")
+            out.append("no live people measurement (no frame with people ok within "
+                       f"{limits.perceived_max_age_s} s of capture)")
+        elif cited_people is None:
+            out.append("the decision was made without a people measurement within "
+                       f"{limits.perceived_max_age_s} s of capture")
         else:
-            dc, sc_, nc = _min_person(cited)
-            dl, sl, nl = _min_person(live_people)
-            if people_of(cited).get("status") == "ok" and nl > nc:
-                out.append(f"{nl - nc} more person(s) in live frame {live_people.get('frame_id')} than in cited frame")
-            if dl is not None and (dc is None or dl < dc - max(sc_ or 0.0, sl or 0.0, limits.change_range_tol_m)):
-                out.append(f"nearest person now {dl:.2f} m (cited {dc if dc is None else round(dc, 2)} m)")
+            dc, _sc, nc = _min_person(cited_people)
+            dl, _sl, nl = _min_person(live_people)
+            if nl > nc:
+                out.append(f"{nl - nc} more person(s) in live frame {live_people.get('frame_id')} than in the decision's people frame "
+                           f"{cited_people.get('frame_id')}")
+            if dl is not None and (dc is None or dl < dc - limits.change_range_tol_m):
+                out.append(f"nearest person now {dl:.2f} m (decision {dc if dc is None else round(dc, 2)} m; tolerance {limits.change_range_tol_m} m)")
     if step.get("skill") == "approach":
         p = step.get("params") or {}
         tc, tl = table(cited, p.get("table")), table(live_people, p.get("table")) if live_people else None
