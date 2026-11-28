@@ -70,6 +70,28 @@ def _near_own_segments(P: np.ndarray, frame: Dict, margin: float = SELF_NEAR_SEG
     return near
 
 
+EDGE_BLEED_PX = 2                 # edge bleed (v14r1Followup/edgeBleedDecision + teamReview): own-body pixel of the same mask within this many px
+EDGE_BLEED_MAX_FRACTION = 0.10    # bleed points above this fraction of the mask's own-body points are NOT discounted
+# Accepted limit (ledger): a person whose ENTIRE visible mask lies within EDGE_BLEED_PX of the own silhouette and more than
+# CLUSTER_GAP_M behind it would be counted as edge bleed, not listed as a person. Clearance/coverage are unaffected (they use all
+# depth returns, not person masks). Measured basis: v14_r1, bleed 1-2 px past the right fingertips, 0.93-0.97 m deeper.
+
+
+def _edge_bleed(depth: np.ndarray, v: np.ndarray, u: np.ndarray, own: np.ndarray, gap: float = CLUSTER_GAP_M) -> Dict:
+    """For every mask point (v/u from np.nonzero(m), `own` its own-body flags): in_band = an own-body pixel of the SAME mask lies
+    within EDGE_BLEED_PX px; bleed = in_band and more than `gap` deeper than the nearest-depth own pixel in that window
+    (background seen at the own silhouette edge)."""
+    H, W = depth.shape
+    od = np.full((H, W), np.inf); od[v[own], u[own]] = depth[v[own], u[own]]
+    mn = np.full(len(v), np.inf); r = EDGE_BLEED_PX
+    for dv in range(-r, r + 1):
+        for du in range(-r, r + 1):
+            mn = np.minimum(mn, od[np.clip(v + dv, 0, H - 1), np.clip(u + du, 0, W - 1)])
+    in_band = np.isfinite(mn)
+    jump = np.where(in_band, depth[v, u] - mn, -np.inf)
+    return {"in_band": in_band, "bleed": in_band & (jump > gap), "jump": jump}
+
+
 def people_from_masks(dets, depth, K, T_base_cam, base_h, sigma_xy=0.0, self_frame: Optional[Dict] = None,
                       self_out: Optional[List[Dict]] = None, unresolved_out: Optional[List[Dict]] = None,
                       below_score_out: Optional[List[Dict]] = None) -> List[Dict]:
@@ -97,10 +119,11 @@ def people_from_masks(dets, depth, K, T_base_cam, base_h, sigma_xy=0.0, self_fra
         m = mask & np.isfinite(depth) & (depth > 0.2) & (depth < 8.0)
         valid = int(m.sum())
 
-        def unresolved(why, clusters=()):
+        def unresolved(why, clusters=(), edge_bleed=None):
             if unresolved_out is not None:
                 unresolved_out.append({"k": k, "score": round(float(d.score), 3), "box_xyxy": box, "mask_px": int(mask.sum()),
-                                       "valid_depth_px": valid, "cluster_points": [int(c) for c in clusters], "why": why})
+                                       "valid_depth_px": valid, "cluster_points": [int(c) for c in clusters], "why": why,
+                                       "edge_bleed": edge_bleed})
 
         if valid < PERSON_MIN_PX:
             unresolved(f"{valid} valid depth px in the mask (< {PERSON_MIN_PX}; depth limits 0.2-8.0 m): no position measurable")
@@ -137,9 +160,37 @@ def people_from_masks(dets, depth, K, T_base_cam, base_h, sigma_xy=0.0, self_fra
                                  "inside_own_body_fraction": round(n_own / len(P), 3), "person_clusters_published": len(published),
                                  "box_xyxy": box, "why": "own-body points removed from a mixed mask; its person cluster(s) are in items"})
             continue
-        # no person item from this detection: own body only under the strict P1c rule, otherwise unresolved
-        near = _near_own_segments(Pk, self_frame) if (self_frame is not None and len(Pk)) else np.zeros(len(Pk), bool)
-        far = int(len(Pk) - near.sum())
+        # no person item from this detection: own body only under the strict P1c rule, otherwise unresolved.
+        # Edge bleed: only for masks with >= PERSON_MIN_POINTS own points, only when EVERY non-own person-band mask point lies inside the
+        # EDGE_BLEED_PX band around the mask's own pixels, and only up to EDGE_BLEED_MAX_FRACTION of the own points. Bleed points
+        # are logged and not counted; every other leftover point still faces the unchanged SELF_NEAR_SEGMENT_M rule.
+        bleed_log = None; cnt = np.ones(len(Pk), bool)
+        if self_frame is not None and n_own >= PERSON_MIN_POINTS and len(Pk):
+            v_m, u_m = np.nonzero(m)
+            eb = _edge_bleed(depth, v_m, u_m, own)
+            non_own = ~own
+            out_band = int((keep & ~eb["in_band"]).sum())             # non-own PERSON-BAND points (what P1c counts) outside the band
+            out_band_other = int((non_own & ~band & ~eb["in_band"]).sum())  # outside the person band: never counted by P1c, logged only
+            bl = eb["bleed"][keep]; vb, ub = v_m[keep][bl], u_m[keep][bl]
+            bleed_log = {"edge_bleed_points": int(bl.sum()), "band_pixels": int((non_own & eb["in_band"]).sum()),
+                         "non_own_outside_band_pixels": out_band, "non_own_outside_band_not_person_band": out_band_other, "own_points": n_own,
+                         "px_band": EDGE_BLEED_PX, "depth_gap_m": CLUSTER_GAP_M, "max_fraction": EDGE_BLEED_MAX_FRACTION}
+            if bl.any():
+                bleed_log.update({"max_depth_jump_m": round(float(eb["jump"][keep][bl].max()), 3),
+                                  "px_extent": {"u": [int(ub.min()), int(ub.max())], "v": [int(vb.min()), int(vb.max())]}})
+            why_not = []
+            if out_band:
+                why_not.append(f"{out_band} non-own person-band mask points lie outside the {EDGE_BLEED_PX} px band")
+            if bl.sum() > EDGE_BLEED_MAX_FRACTION * n_own:
+                why_not.append(f"{int(bl.sum())} bleed points exceed {EDGE_BLEED_MAX_FRACTION:.0%} of {n_own} own points")
+            bleed_log["discounted"] = bool(bl.any()) and not why_not
+            if why_not:
+                bleed_log["why_not"] = why_not
+            if bleed_log["discounted"]:
+                cnt = ~bl
+        Pc = Pk[cnt]
+        near = _near_own_segments(Pc, self_frame) if (self_frame is not None and len(Pc)) else np.zeros(len(Pc), bool)
+        far = int(len(Pc) - near.sum())
         if self_frame is not None and n_own >= PERSON_MIN_POINTS and far == 0:
             if self_out is not None:
                 Ps = P[own]
@@ -149,17 +200,17 @@ def people_from_masks(dets, depth, K, T_base_cam, base_h, sigma_xy=0.0, self_fra
                                  "nearest_point_m": round(float(np.min(np.hypot(Ps[:, 0], Ps[:, 1]))), 3),
                                  "leftover_in_person_band": int(len(Pk)), "leftover_beyond_near_m": 0,
                                  "near_segment_m": SELF_NEAR_SEGMENT_M, "near_segment_threshold": "unmeasured",
-                                 "person_clusters_published": 0, "box_xyxy": box,
-                                 "why": f"{n_own} own-body points; all {len(Pk)} leftover person-band points within {SELF_NEAR_SEGMENT_M} m of an arm segment (unmeasured threshold)"})
+                                 "person_clusters_published": 0, "box_xyxy": box, "edge_bleed": bleed_log,
+                                 "why": f"{n_own} own-body points; all {len(Pc)} counted leftover person-band points within {SELF_NEAR_SEGMENT_M} m of an arm segment (unmeasured threshold)"})
             continue
         if n_own >= PERSON_MIN_POINTS:
-            why = (f"{n_own} own-body points, but {far} of {len(Pk)} leftover person-band points lie more than {SELF_NEAR_SEGMENT_M} m from "
+            why = (f"{n_own} own-body points, but {far} of {len(Pc)} counted leftover person-band points lie more than {SELF_NEAR_SEGMENT_M} m from "
                    f"every arm segment and no cluster reaches {PERSON_MIN_POINTS} points")
         elif not len(Pk):
             why = f"no mask points in the person height band {PERSON_Z} m after removing {n_own} own-body points"
         else:
             why = f"sparse: depth clusters {sizes} all below {PERSON_MIN_POINTS} points"
-        unresolved(why, sizes)
+        unresolved(why, sizes, bleed_log)
     return out
 
 
@@ -315,7 +366,7 @@ class PerceptionWorker:
                        "people": {"status": "ok", "items": people_from_masks(dets, fr["depth"], K, T, zb, sig, self_frame=fr, self_out=selfp,
                                                                                 unresolved_out=unres, below_score_out=lows),
                                   "self_detections": selfp, "unresolved": unres, "below_score": lows,
-                                  "declares": ["items", "self_detections", "unresolved", "below_score"], "self_rule": "own-body points (ego_motion.own_body_mask) removed per mask; every remaining depth cluster >= 50 points is a person (P1b); a detection with no person item is own body only if >= 50 own points and every leftover person-band point is within 0.10 m (unmeasured) of an arm segment, else unresolved (P1c)"},
+                                  "declares": ["items", "self_detections", "unresolved", "below_score"], "self_rule": "own-body points (ego_motion.own_body_mask) removed per mask; every remaining depth cluster >= 50 points is a person (P1b); a detection with no person item is own body only if >= 50 own points and every counted leftover person-band point is within 0.10 m (unmeasured) of an arm segment, else unresolved (P1c); edge bleed (all non-own person-band points within 2 px of own pixels, > 0.30 m deeper, <= 10% of own points) is logged and not counted"},
                        "tables": {"status": "ok", "items": tables_from_masks(dets, fr["depth"], K, T, zb, other, hint)},
                        "detections": [{"concept": _label(d), "score": round(float(d.score), 3)} for d in dets]}
             except Exception as ex:  # noqa: BLE001
