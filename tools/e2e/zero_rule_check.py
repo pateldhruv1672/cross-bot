@@ -26,7 +26,10 @@ def main():
         items.append({"id": "predictor", "active": True, "detail": "run asks for %r (rules baseline, RQ2 comparison only)" % predictor}); ok = False
     try:
         zr = importlib.import_module("crossbot.agents.team.core.zero_rule")
-        rep = zr.report(predictor)
+        try:
+            rep = zr.report(predictor, run_dir=str(Path(a.run_spec).resolve().parent))   # reads the run's g1/go2/xarm kwargs
+        except TypeError:
+            rep = zr.report(predictor)
         for it in rep.get("items", []):
             items.append(it); ok &= not it.get("active")
         ok &= bool(rep.get("ok"))

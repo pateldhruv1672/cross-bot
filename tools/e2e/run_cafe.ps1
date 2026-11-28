@@ -100,7 +100,7 @@ $scenario = "crossbot.robots.go2.cafe_scenario:customer_arrival"
 
 # the same environment for every process: lowered station setup, Cosmos over Tailscale, grounding choice, run profile
 $env:CROSSBOT_SETUP = $setup; $env:CROSSBOT_COSMOS_URL = $CosmosUrl; $env:CROSSBOT_GROUNDING = $Grounding
-$env:CROSSBOT_CAFE_CUSTOMER_SEAT = $GuestSeat; $env:CROSSBOT_PREDICTOR = $Predictor
+$env:CROSSBOT_CAFE_CUSTOMER_SEAT = $GuestSeat; $env:CROSSBOT_PREDICTOR = $Predictor; $env:CROSSBOT_RUN_DIR = $Run
 $env:CROSSBOT_GROUNDING_URL = $GroundingUrl; $env:CROSSBOT_TRIAL_PROFILE = "sim-fill-unverified"; $env:PYTHONUNBUFFERED = "1"
 
 # 0) SAM 3 tunnel: supervised (auto-reconnect, every drop logged to C:\Users\Dhruv\robotics\cafe\sam3_tunnel\events.jsonl)
