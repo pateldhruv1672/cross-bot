@@ -86,6 +86,10 @@ def sightings(g, since_wall: float) -> List[Dict[str, Any]]:
     return out
 
 
+# Customer-memory recency label in the duty prompt (information for the planner, not a rule: nothing is refused or offered by it)
+CUSTOMER_STALE_SIM_S = 120.0
+
+
 def sim_now(g) -> Optional[float]:
     """Newest simulation time any robot published into shared memory: ready-pose facts ('t_sim:<v>' evidence, refreshed every
     poll) and sightings (observed_position t_sim). None if nothing carries one."""
@@ -217,12 +221,28 @@ class Go2Planner(PlannerAgent):
             return ("active order: " + ", ".join(f"{o['kind']} {o['task_id']} ({o['status']})" for o in a) if a else "no active order") + \
                    (("; earlier orders (oldest first): " + ", ".join(f"{o['kind']} ({o['status']}{_age(o)})" for o in done[-3:])) if done else "")
 
+        t_sim_now = sim_now(self.ctx.mem())
+
+        def _seen_txt(c):
+            """When a robot's sensor last actually saw this customer: the frame's simulation time and the observer (written by
+            customer memory from survey frames only; never from re-registrations or reasserted facts, never simulator truth)."""
+            t_ = c.get("last_seen_sim")
+            if t_ is None:
+                return "last seen: UNKNOWN (no sensor frame time in memory)"
+            by = c.get("last_seen_by") or "unknown sensor"
+            if t_sim_now is None:
+                return f"last seen by {by} at simulation time {float(t_):.0f} s (current simulation time UNKNOWN, age unknown)"
+            age = max(0.0, float(t_sim_now) - float(t_))
+            return (f"last seen by {by} {age:.0f} sim s ago ("
+                    + (f"STALE: more than {CUSTOMER_STALE_SIM_S:.0f} sim s" if age > CUSTOMER_STALE_SIM_S else f"fresh: within {CUSTOMER_STALE_SIM_S:.0f} sim s")
+                    + ")")
+
         lines = "\n".join(f"- {cid}: {c.get('status')}, {c.get('posture') or '?'}, table {c.get('table')}, "
                           + (f"{_served_txt(cid)}; {_order_txt(cid)}; " if c.get("status") == "present" else "")
                           + "arrival (context only): "
                           + (f"arrived ({c['arrival_evidence']})" if c.get("arrival_evidence") else
                              "arrived after an earlier look" if c.get("new_arrival") else "already there at the first look")
-                          + (f", last seen {int(now - c['last_seen_wall'])} s ago" if c.get("last_seen_wall") else "")
+                          + ", " + _seen_txt(c)
                           for cid, c in cust.items()) or "none yet"
         coffee = {cid: (orders["by"].get(cid) or [{}])[0].get("status") for cid in present if orders["by"].get(cid)}   # active orders only
         outs = self.ctx.extra.get("duty_outcomes") or {}
@@ -554,7 +574,10 @@ class Go2CustomerMemory(VerifierAgent):
                     self.ctx.journal("person_excluded_robot", xy=[round(float(v), 3) for v in p["position"][:2]], robot=near[0])
                     continue
                 dets.append({"k": i, "xy": p["position"][:2], "table": p.get("table"), "seat": p.get("nearest_seat"),
-                             "posture": p.get("posture"), "appearance": p.get("appearance") or p.get("description")})
+                             "posture": p.get("posture"), "appearance": p.get("appearance") or p.get("description"),
+                             # when and by what the person was actually seen: the frame's simulation time (None if the
+                             # executor did not report one) and the observing sensor + survey command
+                             "t_sim": p.get("t_sim_seen"), "seen_by": f"{self.ctx.robot} head camera (survey cmd {res.get('seq')})"})
             return dets, measured.get("visible_seats_xy", []), "live"
         # symbolic world: persons are reported as sitting_at(<scenario id>, table) facts. The scenario id is NOT used as
         # identity: only the place is kept (table centre from the map priors), identity comes from the registry.

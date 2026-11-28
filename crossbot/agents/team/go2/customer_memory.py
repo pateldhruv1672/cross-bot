@@ -165,6 +165,10 @@ Answer only JSON: {{"same_as": "<customer id or null>", "confidence": <0-1>, "wh
                       "last_seen": s["t"], "n_obs": c.get("n_obs", 0) + 1, "misses": 0, "status": "present"})
             if m.get("appearance") and not c.get("appearance"):
                 c["appearance"] = m["appearance"]
+            # last_seen_sim moves only with a frame that actually saw them (its own simulation time); a match without a frame
+            # time, a re-registration or a reasserted fact never refreshes it
+            if m.get("t_sim") is not None and float(m["t_sim"]) >= float(c.get("last_seen_sim") or -1.0):
+                c["last_seen_sim"], c["last_seen_by"] = float(m["t_sim"]), m.get("seen_by")
             decisions.append({"k": m.get("k"), "id": m["id"], "decision": "known", "how": m["how"], "xy": c["xy"], "table": c["table"]})
         others_all = [list(c["xy"][:2]) for c in registry.present().values() if c.get("xy")] + [list(x["xy"][:2]) for x in s["unmatched"]]
         for d in s["unmatched"]:
@@ -184,6 +188,7 @@ Answer only JSON: {{"same_as": "<customer id or null>", "confidence": <0-1>, "wh
             registry.customers[cid] = {"xy": [round(v, 3) for v in d["xy"]], "table": d.get("table"), "seat": d.get("seat"),
                                        "posture": d.get("posture"), "appearance": d.get("appearance"), "first_seen": s["t"], "last_seen": s["t"],
                                        "n_obs": 1, "misses": 0, "status": "present", "new_arrival": arrived, "visit_started": s["t"],
+                                       "last_seen_sim": d.get("t_sim"), "last_seen_by": d.get("seen_by") if d.get("t_sim") is not None else None,
                                        **({"arrival_evidence": ev_arr} if ev_arr else {})}
             decisions.append({"k": d.get("k"), "id": cid, "decision": (f"new arrival ({ev_arr})" if ev_arr else "new arrival") if arrived else ("registered (place not seen before)" if baseline else "registered (first look at this region)"),
                               "how": "not matched by position or appearance to anyone remembered",

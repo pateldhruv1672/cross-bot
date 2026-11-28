@@ -790,6 +790,7 @@ def fuse(scans, prior: MapPrior, pos_std: Optional[float] = None, own_sigma: Opt
     for c in tabs:
         c["mapped_dist_m"] = round(prior.nearest_table(c["xy"])[1], 3)
     dets = [d for s in scans for d in s.get("dets", []) if d.get("accepted") and "xy" in d]
+    t_of = {id(d): s.get("sim_t") for s in scans for d in s.get("dets", [])}     # simulation time of the frame each detection came from
     cl = []
     for d in sorted(dets, key=lambda d: -d["n_points"]):
         xy = np.array(d["xy"])
@@ -840,7 +841,11 @@ def fuse(scans, prior: MapPrior, pos_std: Optional[float] = None, own_sigma: Opt
                         "appearance": best.get("appearance"), "table": table, "table_source": tsrc,
                         "nearest_seat": seat["id"] if sd < 1.0 else None, "seat_dist_m": round(sd, 3),
                         "sam3_score": best["score"], "vlm_confirmed": best.get("vlm_confirmed"), "n_points": best["n_points"],
-                        "range_m": best["range_m"], "_best": best})
+                        "range_m": best["range_m"],
+                        # frame times (simulation s) of the views that saw this person: when the camera actually saw them
+                        "t_sim_seen": max((float(t_of[id(v)]) for v in c["views"] if t_of.get(id(v)) is not None), default=None),
+                        "t_sim_first": min((float(t_of[id(v)]) for v in c["views"] if t_of.get(id(v)) is not None), default=None),
+                        "_best": best})
     tables = [{"id": t["mapped_id"], "position": _r([t["xy"][0], t["xy"][1], t["z_top"]]), "views": t["views"],
                "mapped_dist_m": t["mapped_dist_m"]} for t in tabs]
     return persons, tables
