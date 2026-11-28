@@ -94,19 +94,22 @@ def body_odometry(body: str, body_kwargs: Optional[dict] = None) -> Optional[str
 # Contract: an executor module may define, at module level and importable without Isaac (lazy-import Isaac inside methods),
 #     zero_rule_items(kwargs: dict) -> list[{"id": str, "name": str, "active": bool, "detail": str, "kind"?: "rule"|"sim_read"|"prior"}]
 # called with the run's binding kwargs: the G1 body module (g1_kwargs['body'] module) with g1_kwargs['body_kwargs'] plus 'body': '<module>:<Class>', the xArm
-# station module (crossbot.robots.xarm.cafe_station) with xarm_kwargs, the Go2 controller module with go2_kwargs.
+# primitives module (crossbot.robots.xarm.sim_reads; zero_rule_items or report) with xarm_kwargs, the Go2 controller module with go2_kwargs.
 # "active": True = the rule / simulator read / fallback runs in this configuration. If the module has no zero_rule_items, the
 # core's last known list for that executor is reported instead (all active), so a missing report never passes the gate.
-def executor_items(module: str, kwargs: dict, owner: str, legacy: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def executor_items(module: str, kwargs: dict, owner: str, legacy: List[Dict[str, Any]],
+                   fn_names=("zero_rule_items",)) -> List[Dict[str, Any]]:
     import importlib
     try:
-        fn = getattr(importlib.import_module(module), "zero_rule_items", None)
+        mod_ = importlib.import_module(module)
+        fn = next((getattr(mod_, n) for n in fn_names if callable(getattr(mod_, n, None))), None)
     except Exception as ex:
         return [dict(i, detail=i["detail"] + f" [{module} did not import in preflight: {type(ex).__name__}]") for i in legacy]
     if not callable(fn):
         return [dict(i, detail=i["detail"] + f" [{module} has no zero_rule_items yet: core list]") for i in legacy]
     try:
-        got = list(fn(dict(kwargs or {})) or [])
+        got = fn(dict(kwargs or {}))
+        got = [got] if isinstance(got, dict) else list(got or [])          # one item (dict) or a list
     except Exception as ex:
         return [{"id": f"{owner}-REPORT", "name": "executor_report_failed", "active": True, "owner": owner,
                  "detail": f"{module}.zero_rule_items raised {type(ex).__name__}: {str(ex)[:160]}"}]
@@ -116,9 +119,14 @@ def executor_items(module: str, kwargs: dict, owner: str, legacy: List[Dict[str,
             out.append({"id": f"{owner}-MALFORMED", "name": "executor_report_malformed", "active": True, "owner": owner,
                         "detail": f"{module}.zero_rule_items returned {str(it)[:120]}"})
             continue
+        extra = {k: v for k, v in it.items() if k not in ("id", "name", "active", "detail", "kind")}
         out.append({"id": str(it["id"]), "name": str(it.get("name") or it["id"]), "active": it["active"],
                     "detail": str(it.get("detail") or "")[:300] + f" [reported by {module}]", "owner": owner,
-                    **({"kind": it["kind"]} if it.get("kind") else {})})
+                    **({"kind": it["kind"]} if it.get("kind") else {}), **({"extra": extra} if extra else {})})
+        for g in (it.get("non_simulator_gaps") or []):      # listed as notes (not simulator reads, not rules): never active
+            gid, _, gtxt = str(g).partition(" ")
+            out.append({"id": gid, "name": "non_simulator_gap", "active": False, "kind": "note", "owner": owner,
+                        "detail": f"{gtxt or g} (listed in each result when it fires; not a simulator read) [reported by {module}]"})
     return out
 
 
@@ -192,7 +200,8 @@ def report(predictor: str = "model", run_dir: Optional[str] = None) -> Dict[str,
     xk = _kwargs(run_dir, "xarm") or {}
     xa_legacy = [{"id": "F11", "name": "xarm_simulator_read", "active": True, "owner": "xarmPrimitives",
                   "detail": "xArm primitives may still read simulator cup/machine state (ledger F11, partially addressed)"}]
-    items.extend(executor_items("crossbot.robots.xarm.cafe_station", xk, "xarmPrimitives", xa_legacy))
+    # xArm primitives report through crossbot.robots.xarm.sim_reads.report(xarm_kwargs) (601bdf2); zero_rule_items also accepted
+    items.extend(executor_items("crossbot.robots.xarm.sim_reads", xk, "xarmPrimitives", xa_legacy, ("zero_rule_items", "report")))
     return {"ok": not any(i["active"] for i in items), "mode": mode, "predictor": predictor, "run_dir": run_dir, "items": items}
 
 
