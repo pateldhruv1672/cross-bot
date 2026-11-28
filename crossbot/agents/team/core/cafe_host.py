@@ -193,7 +193,10 @@ def main(argv=None):
                 S["err"] = traceback.format_exc()
         sub = omni.physx.get_physx_interface().subscribe_physics_step_events(on_step)   # noqa: F841 (keep alive)
         omni.timeline.get_timeline_interface().play()
-        last_t, last_cap, period = 0.0, -1e9, 1.0 / a.cam_hz
+        # capture on a fixed sim-time grid (k / cam_hz): comparing with the last capture time drifted to 0.07-0.08 s spacing
+        # because app ticks advance 3 or 4 physics steps, dropping ~11% of frames (host_1, HB-4)
+        last_t, period = 0.0, 1.0 / a.cam_hz
+        next_cap = period
         last_truth = -1e9
         while app.is_running():
             app.update()
@@ -208,7 +211,7 @@ def main(argv=None):
             if t - last_truth >= 0.5:
                 truth_f.write(json.dumps({"sim_t": round(t, 3), "robots": {r: _world_xy(p_) for r, p_ in robot_prims.items()}}) + "\n")
                 truth_f.flush(); last_truth = t
-            if t - last_cap >= period - 1e-9 and t > 0:
+            if t >= next_cap - 1e-9 and t > 0:
                 for name, ann in anns.items():
                     try:
                         d = ann.get_data()
@@ -216,7 +219,7 @@ def main(argv=None):
                             rec.frame(name, t, np.ascontiguousarray(np.asarray(d)[..., :3], dtype=np.uint8))
                     except Exception as e:
                         core.journal("capture_error", camera=name, error=f"{type(e).__name__}: {e}")
-                last_cap = t
+                next_cap += period * (math.floor((t - next_cap) / period + 1e-9) + 1)
         status["reason"] = status["reason"] or "window closed"
     except BindingError as e:
         status["reason"] = f"binding error: {e}"; core.journal("binding_error", error=str(e))
