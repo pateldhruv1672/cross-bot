@@ -1643,12 +1643,21 @@ def control(e, t):
         e["h_int"] = float(np.clip(e.get("h_int", 0.0) + 2.0 * (e["h_ref_carry"] - float(tr[2])) * DT, -0.025, 0.025))
         cmd = W.BaseCommand(cmd.vx, cmd.vy, cmd.wz, 0.74 + e["h_int"], cmd.torso_rpy)
         e.setdefault("h_servo_log", []).append([round(t, 2), round(float(tr[2]), 4), round(e["h_int"] * 1000, 1)]) if S["ticks"] % 10 == 0 else None
+    gate_ = e.get("ext_motion_gate") if e.get("ext") else None
+    freeze_ = False
+    if gate_ is not None:      # cafe body hold hook: may zero the base command and freeze the upper body (legs stay on the policy)
+        cmd, freeze_ = gate_(e, t, cmd)
+    if freeze_ and "ext_frozen_targets" not in e:   # captured BEFORE this step writes targets: the first held step cannot open the hands
+        e["ext_frozen_targets"] = {i_: float(e["targets"][0, i_]) for nm_, i_ in e["dof"].items() if not any(s_ in nm_ for s_ in ("hip", "knee", "ankle"))}
     out = ctrl.step(cmd, st, up)
     tg = e["targets"]
     tg[0, e["body"]] = out.q_target
     for n, v in out.hand_targets.items():
         if n in e["dof"]:
             tg[0, e["dof"][n]] = v
+    if freeze_:                # arm, waist and hand targets stay at their values from before the first held step
+        for i_, v_ in e["ext_frozen_targets"].items():
+            tg[0, i_] = v_
     if S["ticks"] % 50 == 0:
         e["kp"][0, e["body"]] = out.kp; e["kd"][0, e["body"]] = out.kd
         art.set_dof_stiffnesses(f32(e["kp"]), IDX0); art.set_dof_dampings(f32(e["kd"]), IDX0)

@@ -28,7 +28,15 @@ ROUTE_END_TOL_M = 0.10                      # route must end within this of the 
 ROUTE_START_TOL_M = 0.50                    # route must start within this of the measured pelvis
 ARRIVE_TOL_M, ARRIVE_TOL_YAW_DEG = 0.50, 15.0
 PICK_POSE_TOL_M, PICK_POSE_TOL_YAW_DEG = 0.15, 10.0
-V_MIN, STALL_S, STALL_M = 0.08, 20.0, 0.05  # GR00T barely steps below ~0.08 m/s (f10_lab_1125 stall)
+V_MIN, STALL_S, STALL_M = 0.08, 20.0, 0.05
+# Loaded motion is not certified (2026-11-28, coordinator review of the clearance gate, Dhruv 01:26 "start the fixes"): with the
+# tray held, the head camera and the MID-360 cannot observe the volume that loaded walking, turning, placing or releasing would
+# sweep (offline screen: cross-bot/state/.../fullCafeTrial/e2eDiag4/readiness/g1/clearanceFollowup). Until a loaded-motion gate
+# certifies that volume, carry and place are refused at admission and a picked tray is held in place. A labelled limitation,
+# reported in ready.json and every result; never a silent fallback.
+LOADED_MOTION_CERTIFIED = False
+LOADED_MOTION_LIMITATION = {"id": "G1-L1", "where": "carry, place (admission)",
+                            "why": "loaded motion not certified: swept volume not observable with onboard sensors"}  # GR00T barely steps below ~0.08 m/s (f10_lab_1125 stall)
 TRAY_LOST_N, TRAY_LOST_S = 0.5, 1.0         # both hands below this force for this long = tray lost
 HELD_N = 1.0
 MAX_TABLE_STANDOFF_M, MAX_FACING_ERR_DEG = 1.0, 25.0
@@ -118,6 +126,10 @@ class G1CafeController:
         self._job = None
         self.sim_t = 0.0
         self.speed_factor = 1.0                   # set_speed(f) from the robot's own agent; 0 = hold locally
+        self.hold = None                          # latched after a successful pick while loaded motion is not certified
+
+    def limitations(self) -> list:
+        return [] if LOADED_MOTION_CERTIFIED else [dict(LOADED_MOTION_LIMITATION)]
 
     def set_speed(self, factor: float) -> None:
         self.speed_factor = max(0.0, min(1.0, float(factor)))
@@ -149,7 +161,10 @@ class G1CafeController:
                 "tables_out_of_scope": self.tables_out, "deliveries": self.deliveries,
                 "robot_pose_lab": self._pose(), "robot_pose_source": self.body.pose_source, "frame": "coffee_lab",
                 "approach_poses": {"tray": self.pickup, **{t: {"xy": r["approach"][:2], "yaw_deg": r["approach"][2]}
-                                                           for t, r in self.tables.items()}}}
+                                                           for t, r in self.tables.items()}},
+                "loaded_motion": {"certified": LOADED_MOTION_CERTIFIED, "refuses": [] if LOADED_MOTION_CERTIFIED else ["carry", "place"],
+                                  "reason": None if LOADED_MOTION_CERTIFIED else LOADED_MOTION_LIMITATION["why"]},
+                "limitations": self.limitations(), "hold": self.hold}
 
     def start(self, cmd: dict) -> Optional[dict]:
         if self.active is not None:
@@ -227,6 +242,8 @@ class G1CafeController:
             if d > PICK_POSE_TOL_M or dy > PICK_POSE_TOL_YAW_DEG:
                 return f"pick needs the robot at the tray approach pose {self.pickup} (measured {p}, {d:.2f} m / {dy:.1f} deg): navigate_to(tray) first"
             return None
+        if sk in ("carry", "place") and not LOADED_MOTION_CERTIFIED:
+            return f"{sk} refused: {LOADED_MOTION_LIMITATION['why']} (G1-L1); the tray stays held where it was picked"
         if sk == "carry":
             dest = pr.get("dest")
             if self.state != "holding":
@@ -394,6 +411,12 @@ class G1CafeController:
         self.state = "holding" if ok else "failed"
         why = None if ok else (out.get("reason") or f"tray not held by both hands (contact N {h})")
         facts = [{"s": "tray", "p": "held_by", "o": ROBOT, "source": "interaction"}] if ok else []
+        if ok and not LOADED_MOTION_CERTIFIED:      # hold in place: no base motion, no lowering, no release (G1-L1)
+            self.hold = {"latched": True, "since_sim_t": round(self.sim_t, 3), "why": LOADED_MOTION_LIMITATION["why"],
+                         "end_state": "holding the tray at the pickup pose, base command zero"}
+            latch = getattr(self.body, "latch_hold", None)
+            if callable(latch):
+                latch(self.hold["why"])
         return self._finish(ok, why, facts, {**(out.get("measured") or {}), "hand_contact_N": h})
 
     def _place_done(self, out):
@@ -449,7 +472,8 @@ class G1CafeController:
                 "controller_state": self.state, "deliveries": self.deliveries}
         res = {"seq": str(c.get("seq")), "robot": ROBOT, "skill": c.get("skill"), "success": bool(ok),
                "failure_reason": None if ok else str(why), "facts": facts, "measured": meas, "evidence": [],
-               "fallbacks": list(self._fb), "mode": {"route_fallback": self.route_fallback, "host": "cafe"},
+               "fallbacks": list(self._fb), "limitations": self.limitations(), "hold": self.hold,
+               "mode": {"route_fallback": self.route_fallback, "host": "cafe"},
                "sim_t0": round(float((self._job or {}).get("t0", self.sim_t)), 3), "sim_t1": round(self.sim_t, 3)}
         self.active, self._job, self._fb = None, None, []
         return res

@@ -67,8 +67,25 @@ class G1Planner(PlannerAgent):
         return (base + f"\n\nYOUR BODY IN WORDS: {self.body_text()}\n\nSHARED MEMORY WITH AGE AND OBSERVER (same facts as above):\n{rows}\n\n"
                 + fresh + "\n\n" + expect)
 
+    # ---------------- terminal body refusals: no replanning can change them in this run ----------------
+    # G1-L1 (crossbot/robots/g1/cafe_controller.py): loaded motion is not certified, so the body refuses carry and place at
+    # admission and keeps the picked tray held in place. Retrying, waiting or choosing another step cannot lift it; the task
+    # fails at once with the body's reason (the tray stays held; there is no release or lowering skill).
+    TERMINAL_REFUSALS = ("G1-L1",)
+
+    def terminal_refusal(self, state):
+        for h in reversed(state.get("history") or []):
+            why = str(h.get("why") or "")
+            if h.get("executed") and not h.get("ok") and any(m in why for m in self.TERMINAL_REFUSALS):
+                return why
+        return None
+
     # ---------------- loop guard (F4): repeated no-progress is shown to the model and journalled ----------------
     def plan_step(self, state):
+        term = self.terminal_refusal(state)
+        if term:
+            self.ctx.journal("terminal_refusal", task=(state.get("task") or {}).get("task_id"), reason=term[:300])
+            return self.fail(state, "terminal body refusal, not retried: " + term)
         hist = state.get("history") or []
         tail = hist[-3:]
         if len(tail) == 3 and not any(h.get("ok") for h in tail):

@@ -447,6 +447,7 @@ class CafeG1BodyR6(CafeG1Body):
 
     def setup(self, stage, world, lab_frame) -> None:
         super().setup(stage, world, lab_frame)
+        self.e["ext_motion_gate"] = self._hold_gate     # G1-L1: loaded motion not certified (see cafe_controller)
         import omni.kit.app
         self._app_sub = omni.kit.app.get_app().get_update_event_stream().create_subscription_to_pop(self._on_app_update, name="crossbot_g1_r6")
 
@@ -496,6 +497,40 @@ class CafeG1BodyR6(CafeG1Body):
 
     def _carrying(self) -> bool:
         return self._job is not None                  # bench hold is a setup action at the dock, before any pick/carry job
+
+    # ---------------- G1-L1 hold (loaded motion not certified) ----------------
+    PLACE_PHASES = ("carry", "p_settle", "p_squat", "p_lower", "p_out", "p_release", "p_unload", "p_retreat", "p_stand",
+                    "rp_lower", "rp_open", "rp_up", "rp_retract")
+
+    def latch_hold(self, why: str) -> None:
+        """Called by the controller after a successful pick: from now on the tray stays where it is."""
+        if getattr(self, "hold_latch", None) is None:
+            self.hold_latch = {"since_sim_t": round(float(getattr(self.host, "sim_t", 0.0)), 3), "why": why, "blocked": []}
+
+    def _hold_gate(self, e, t, cmd):
+        """Every physics step, before the whole-body controller (tray_sim hook). While the tray is held (phase ext_hold) any
+        base command is replaced by zero; any placement, lowering or release phase (the only paths that can open the hands
+        with a tray in them) is held with the upper-body targets frozen from before that step. Pick (approach, grasp, lift)
+        is untouched. Returns (BaseCommand, freeze_upper_body)."""
+        ph = e.get("phase")
+        place = ph in self.PLACE_PHASES
+        loaded = place or ph == "ext_hold"
+        if not loaded:
+            return cmd, False
+        moving = abs(float(cmd.vx)) > 1e-9 or abs(float(cmd.vy)) > 1e-9 or abs(float(cmd.wz)) > 1e-9
+        if moving or place:
+            self.latch_hold("loaded motion not certified: swept volume not observable with onboard sensors")
+            rec = self.hold_latch["blocked"]
+            if not rec or rec[-1]["phase"] != ph:
+                rec.append({"sim_t": round(float(t), 3), "phase": ph, "cmd": [round(float(cmd.vx), 3), round(float(cmd.vy), 3), round(float(cmd.wz), 3)]})
+            cmd = type(cmd)(0.0, 0.0, 0.0, getattr(cmd, "height", None), getattr(cmd, "torso_rpy", None))
+        return cmd, place
+
+    def place_step(self, sim_t: float):
+        if self._job is not None and self._job.get("kind") == "place" and getattr(self, "hold_latch", None) is not None:
+            self._job = None
+            return {"ok": False, "reason": "G1-L1 hold: " + self.hold_latch["why"], "measured": {"hold": self.hold_latch}, "fallbacks": []}
+        return super().place_step(sim_t)
 
     def stillness(self) -> dict:
         s = self._still
