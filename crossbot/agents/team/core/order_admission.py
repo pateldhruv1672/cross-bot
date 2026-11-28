@@ -226,3 +226,18 @@ def delivery_outcome(ctx, task: Dict[str, Any], status: str) -> Optional[Dict[st
     return {"delivery": tid, "order": order, "person": person, "table": table, "status": status, "robot": ctx.robot,
             "picked": bool(picks) or bool(held), "picked_objects": sorted({(c.get("params") or {}).get("object") for c in picks} | set(held)),
             "placement_receipt": rc, "placement_receipt_missing": None if rc else why}
+
+
+def cup_lines(g, pack, kind: str = "serve_coffee", limit: int = 6) -> str:
+    """Cups in shared memory and whether an order may use them (rule 2), for a planner prompt. Facts only: the planner chooses a
+    cup (or none); admission re-checks at offer and at accept. Cups are entities with a current fill reading or a brew fact."""
+    try:
+        cur = [f for f in g.facts.values() if f.valid_to is None]
+    except Exception:
+        return "unknown (memory unreadable)"
+    cups = sorted({f.subject for f in cur if f.predicate in ("fill_fraction", "contents")} | {f.obj for f in cur if f.predicate == "brewed_with"})
+    rows = []
+    for c in cups[:limit]:
+        ok, why = cup_ready(g, pack, kind, c)
+        rows.append(f"- {c}: " + ("usable for a new order (" + why.split(": ", 1)[-1] + ")" if ok else "not usable: " + why))
+    return "\n".join(rows) or "none measured"
