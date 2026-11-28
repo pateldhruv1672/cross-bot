@@ -57,34 +57,65 @@ def _depth_clusters(z: np.ndarray, gap: float = CLUSTER_GAP_M) -> List[np.ndarra
     return np.split(order, cuts)
 
 
-def people_from_masks(dets, depth, K, T_base_cam, base_h, sigma_xy=0.0, self_frame: Optional[Dict] = None,
-                      self_out: Optional[List[Dict]] = None) -> List[Dict]:
-    """People from SAM 3 'person' masks + this frame's depth (base frame).
+SELF_NEAR_SEGMENT_M = 0.10        # P1c: leftover non-own points must lie within this of an arm segment's surface. UNMEASURED threshold
+                                  # (coordinator decision composeFixesV5/v10Review/P1c), not calibrated on real arm returns.
 
-    P1b (composeFixesV5 v7Review): with self_frame (the captured frame, carrying its encoder-FK self segments) only the points
-    inside ego_motion.own_body_mask (the mask clearance and observation sectors use) are removed; the remaining points are judged
-    as a person. They are split into depth clusters (a gap > CLUSTER_GAP_M in camera depth) and EVERY cluster with at least
-    PERSON_MIN_POINTS points in the person height band is published as its own item, so a person partly behind the hand, or
-    behind the arm at a different depth, still appears. A detection that lost own-body points is also logged in self_out
-    (score, distance of the removed points, inside fraction, how many person clusters it still published)."""
+
+def _near_own_segments(P: np.ndarray, frame: Dict, margin: float = SELF_NEAR_SEGMENT_M) -> np.ndarray:
+    """True for points within `margin` of the surface of one of the frame's encoder-FK arm/hand segments (axis distance <= r + margin)."""
+    from crossbot.robots.g1.ego_motion import _seg_dist, SELF_R
+    near = np.zeros(len(P), bool)
+    for sg in frame.get("self_segments_base") or []:
+        near |= _seg_dist(P, sg[0], sg[1]) <= (float(sg[2]) if len(sg) > 2 else SELF_R) + margin
+    return near
+
+
+def people_from_masks(dets, depth, K, T_base_cam, base_h, sigma_xy=0.0, self_frame: Optional[Dict] = None,
+                      self_out: Optional[List[Dict]] = None, unresolved_out: Optional[List[Dict]] = None,
+                      below_score_out: Optional[List[Dict]] = None) -> List[Dict]:
+    """People from SAM 3 'person' masks + this frame's depth (base frame). Every person detection ends in exactly one place:
+
+    - items: each depth cluster (gap > CLUSTER_GAP_M in camera depth) of the mask's non-own points in the person height band with at
+      least PERSON_MIN_POINTS points (P1b: only own-body points are removed, ego_motion.own_body_mask);
+    - self_out (own body, P1c): no person item, at least PERSON_MIN_POINTS own-body points AND every leftover non-own point in the
+      person band within SELF_NEAR_SEGMENT_M (unmeasured) of an arm segment's surface;
+    - unresolved_out (P1c): anything else that yields no person item, e.g. no usable depth, a sparse mask, clusters below the point
+      minimum, or leftover points away from the arms: {k, score, box, valid_depth_px, cluster_points, why}. Consumers refuse motion
+      while it is non-empty (refuse-only);
+    - below_score_out: 'person' detections under PERSON_MIN_SCORE, logged (not people, not unresolved)."""
     out = []
     depth = np.asarray(depth, float)
     for k, d in enumerate(dets):
-        if _label(d) != "person" or float(d.score) < PERSON_MIN_SCORE:
+        if _label(d) != "person":
             continue
-        m = np.asarray(d.mask, bool) & np.isfinite(depth) & (depth > 0.2) & (depth < 8.0)
-        if m.sum() < PERSON_MIN_PX:
+        box = [round(float(v), 1) for v in d.box_xyxy]
+        if float(d.score) < PERSON_MIN_SCORE:
+            if below_score_out is not None:
+                below_score_out.append({"k": k, "score": round(float(d.score), 3), "box_xyxy": box, "min_score": PERSON_MIN_SCORE})
+            continue
+        mask = np.asarray(d.mask, bool)
+        m = mask & np.isfinite(depth) & (depth > 0.2) & (depth < 8.0)
+        valid = int(m.sum())
+
+        def unresolved(why, clusters=()):
+            if unresolved_out is not None:
+                unresolved_out.append({"k": k, "score": round(float(d.score), 3), "box_xyxy": box, "mask_px": int(mask.sum()),
+                                       "valid_depth_px": valid, "cluster_points": [int(c) for c in clusters], "why": why})
+
+        if valid < PERSON_MIN_PX:
+            unresolved(f"{valid} valid depth px in the mask (< {PERSON_MIN_PX}; depth limits 0.2-8.0 m): no position measurable")
             continue
         zc = depth[m]
         P = _lift(depth, K, T_base_cam, base_h, m)
-        n_total = len(P)
-        own = np.zeros(n_total, bool)
+        own = np.zeros(len(P), bool)
         if self_frame is not None:
             from crossbot.robots.g1.ego_motion import own_body_mask
             own = np.asarray(own_body_mask(P, self_frame), bool)
-        keep = ~own & (P[:, 2] > PERSON_Z[0]) & (P[:, 2] < PERSON_Z[1])
+        band = (P[:, 2] > PERSON_Z[0]) & (P[:, 2] < PERSON_Z[1])
+        keep = ~own & band
         Pk, zk = P[keep], zc[keep]
-        clusters = [ix for ix in _depth_clusters(zk)]
+        clusters = _depth_clusters(zk)
+        sizes = [len(ix) for ix in clusters]
         published = []
         for ci, ix in enumerate(clusters):
             Q = Pk[ix]
@@ -96,19 +127,39 @@ def people_from_masks(dets, depth, K, T_base_cam, base_h, sigma_xy=0.0, self_fra
                               "nearest_point_m": round(float(np.min(np.hypot(Q[:, 0], Q[:, 1]))), 3),
                               "std_m": round(float(math.hypot(spread, sigma_xy)), 3), "z_top_m": round(float(np.percentile(Q[:, 2], 97)), 3),
                               "n_points": int(len(Q)), "depth_m": [round(float(zk[ix].min()), 3), round(float(zk[ix].max()), 3)],
-                              "self_points_removed": int(own.sum()), "mask_points": int(n_total), "clusters_in_mask": len(clusters),
-                              "box_xyxy": [round(float(v), 1) for v in d.box_xyxy]})
+                              "self_points_removed": int(own.sum()), "mask_points": int(len(P)), "clusters_in_mask": len(clusters),
+                              "small_cluster_points": [int(n) for n in sizes if n < PERSON_MIN_POINTS], "box_xyxy": box})
         out.extend(published)
-        if int(own.sum()) >= PERSON_MIN_POINTS and self_out is not None:     # stray single points stay noted on the item only
-            Ps = P[own]; inside = float(own.mean())
-            self_out.append({"k": k, "score": round(float(d.score), 3), "self_points_removed": int(own.sum()), "mask_points": int(n_total),
-                             "inside_own_body_fraction": round(inside, 3),
-                             "range_m": round(float(np.hypot(*np.median(Ps[:, :2], 0))), 3),
-                             "nearest_point_m": round(float(np.min(np.hypot(Ps[:, 0], Ps[:, 1]))), 3),
-                             "remaining_points": int(n_total - own.sum()), "remaining_in_person_band": int(keep.sum()),
-                             "person_clusters_published": len(published), "box_xyxy": [round(float(v), 1) for v in d.box_xyxy],
-                             "why": f"{inside:.0%} of its depth points inside ego_motion.own_body_mask (robot arm/hand); those points removed, "
-                                    f"{len(published)} person cluster(s) kept from the rest"})
+        n_own = int(own.sum())
+        if published:
+            if n_own >= PERSON_MIN_POINTS and self_out is not None:      # mixed mask: logged; its person clusters are published above
+                self_out.append({"k": k, "score": round(float(d.score), 3), "self_points_removed": n_own, "mask_points": int(len(P)),
+                                 "inside_own_body_fraction": round(n_own / len(P), 3), "person_clusters_published": len(published),
+                                 "box_xyxy": box, "why": "own-body points removed from a mixed mask; its person cluster(s) are in items"})
+            continue
+        # no person item from this detection: own body only under the strict P1c rule, otherwise unresolved
+        near = _near_own_segments(Pk, self_frame) if (self_frame is not None and len(Pk)) else np.zeros(len(Pk), bool)
+        far = int(len(Pk) - near.sum())
+        if self_frame is not None and n_own >= PERSON_MIN_POINTS and far == 0:
+            if self_out is not None:
+                Ps = P[own]
+                self_out.append({"k": k, "score": round(float(d.score), 3), "self_points_removed": n_own, "mask_points": int(len(P)),
+                                 "inside_own_body_fraction": round(n_own / len(P), 3),
+                                 "range_m": round(float(np.hypot(*np.median(Ps[:, :2], 0))), 3),
+                                 "nearest_point_m": round(float(np.min(np.hypot(Ps[:, 0], Ps[:, 1]))), 3),
+                                 "leftover_in_person_band": int(len(Pk)), "leftover_beyond_near_m": 0,
+                                 "near_segment_m": SELF_NEAR_SEGMENT_M, "near_segment_threshold": "unmeasured",
+                                 "person_clusters_published": 0, "box_xyxy": box,
+                                 "why": f"{n_own} own-body points; all {len(Pk)} leftover person-band points within {SELF_NEAR_SEGMENT_M} m of an arm segment (unmeasured threshold)"})
+            continue
+        if n_own >= PERSON_MIN_POINTS:
+            why = (f"{n_own} own-body points, but {far} of {len(Pk)} leftover person-band points lie more than {SELF_NEAR_SEGMENT_M} m from "
+                   f"every arm segment and no cluster reaches {PERSON_MIN_POINTS} points")
+        elif not len(Pk):
+            why = f"no mask points in the person height band {PERSON_Z} m after removing {n_own} own-body points"
+        else:
+            why = f"sparse: depth clusters {sizes} all below {PERSON_MIN_POINTS} points"
+        unresolved(why, sizes)
     return out
 
 
@@ -237,7 +288,7 @@ class PerceptionWorker:
                 if self._seg is None:
                     raise RuntimeError(self._seg_error or "no segmenter")
                 dets = self._seg.segment(fr["rgb"], ["person", "table"])
-                selfp: List[Dict] = []
+                selfp: List[Dict] = []; unres: List[Dict] = []; lows: List[Dict] = []
                 T, K, zb = np.asarray(fr["T_base_cam"], float), np.asarray(fr["K"], float), float(fr.get("base_height_m") or 0.0)
                 sig = float((fr.get("pose_est") or {}).get("sigma_xy_m") or 0.0)
                 lid = fr.get("lidar") or {}
@@ -261,8 +312,10 @@ class PerceptionWorker:
                        "capture_t_wall": fr.get("t_wall"), "capture_t_sim": fr.get("t_sim"), "picked_wall": t0, "done_wall": done,
                        "processing_s": round(done - t0, 3),
                        "latency_s": round(done - float(fr.get("t_wall") or t0), 3),     # capture to result (E7); consumers judge freshness
-                       "people": {"status": "ok", "items": people_from_masks(dets, fr["depth"], K, T, zb, sig, self_frame=fr, self_out=selfp),
-                                  "self_detections": selfp, "self_rule": "own-body points (ego_motion.own_body_mask) removed per mask; every remaining depth cluster >= 50 points is a person (P1b)"},
+                       "people": {"status": "ok", "items": people_from_masks(dets, fr["depth"], K, T, zb, sig, self_frame=fr, self_out=selfp,
+                                                                                unresolved_out=unres, below_score_out=lows),
+                                  "self_detections": selfp, "unresolved": unres, "below_score": lows,
+                                  "declares": ["items", "self_detections", "unresolved", "below_score"], "self_rule": "own-body points (ego_motion.own_body_mask) removed per mask; every remaining depth cluster >= 50 points is a person (P1b); a detection with no person item is own body only if >= 50 own points and every leftover person-band point is within 0.10 m (unmeasured) of an arm segment, else unresolved (P1c)"},
                        "tables": {"status": "ok", "items": tables_from_masks(dets, fr["depth"], K, T, zb, other, hint)},
                        "detections": [{"concept": _label(d), "score": round(float(d.score), 3)} for d in dets]}
             except Exception as ex:  # noqa: BLE001
