@@ -31,6 +31,7 @@ param(
   [double]$XArmPersonWatchS = -1,   # xArm station person watch period (s); -1 = station default (2.0), 0 = off
   [string]$G1LiveSkills = "navigate_to,pick,carry,place",   # skills the G1 executor runs in the cafe (CROSSBOT_G1_LIVE_SKILLS)
   [string]$FollowCam = "g1,go2",
+  [double]$CamHz = 15, [string]$CamRes = "848x480",   # recorder only (host --cam-hz/--cam-res); videos stay 1x sim time. e2ediag_4 crashed in rtx.rtxsensor with 10 cameras at 15 Hz 848x480 (F4-1)
   [int]$Timeout = 0,
   [ValidateSet("table_b","table_a","table_c")][string]$GuestTable = "table_b",   # Dhruv 20:15: reachable table for delivery runs; table_c = clearance-refusal test
   [string]$GuestSeat = "",                                                       # override the chair (layout prop id)
@@ -139,7 +140,7 @@ $pfx = $LASTEXITCODE
 $ErrorActionPreference = "Stop"
 $env:PYTHONPATH = $repo; $env:PATH = $oldPath
 [ordered]@{ mode = $Mode; namespace = $Ns; head = $head; branch = $branch; dirty = $dirty; pushed = $pushed; services_exit = $svx; preflight_exit = $pfx; zero_rule_exit = $zrx
-  started = (Get-Date -Format o) } | ConvertTo-Json | Out-File -Encoding utf8 "$Run\run_header.json"
+  cam_hz = $CamHz; cam_res = $CamRes; started = (Get-Date -Format o) } | ConvertTo-Json | Out-File -Encoding utf8 "$Run\run_header.json"
 if ($svx -ne 0 -or $pfx -ne 0 -or $zrx -ne 0) { "PREFLIGHT_FAILED services=$svx host=$pfx zero_rule=$zrx; not launching"; exit 4 }
 "PREFLIGHT_OK ns=$Ns head=$head"
 if ($Mode -eq "preflight") { exit 0 }
@@ -147,7 +148,8 @@ if ($Mode -eq "preflight") { exit 0 }
 # 3) visible host; it never sees the OpenRouter key
 $key = $env:OPENROUTER_API_KEY; Remove-Item Env:OPENROUTER_API_KEY -ErrorAction SilentlyContinue
 $hostArgs = @("-m", "crossbot.agents.team.core.cafe_host", "--run-dir", "$Run\live", "--usd", $Usd) + $hostBinds + @(
-  "--scenario", $scenario, "--run-spec", "$Run\run_spec.json", "--follow-cam", $FollowCam, "--preflight-json", "$Run\live\preflight.json")
+  "--scenario", $scenario, "--run-spec", "$Run\run_spec.json", "--follow-cam", $FollowCam, "--preflight-json", "$Run\live\preflight.json",
+  "--cam-hz", "$CamHz", "--cam-res", $CamRes)
 $h = Start-Process -FilePath "C:\isaac-sim\python.bat" -ArgumentList $hostArgs -WorkingDirectory $repo -PassThru `
        -RedirectStandardOutput "$Run\host.out.log" -RedirectStandardError "$Run\host.err.log"
 "HOST_PID $($h.Id)"

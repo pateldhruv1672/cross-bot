@@ -123,6 +123,18 @@ class EventLogCounter:
             self.err = str(ex)[:160]; return None
 
 
+def gpu_sample():
+    """nvidia-smi memory/utilisation of GPU 0, or None when unavailable."""
+    try:
+        import subprocess
+        r = subprocess.run(["nvidia-smi", "--query-gpu=memory.used,memory.total,utilization.gpu,temperature.gpu",
+                            "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=10)
+        used, total, util, temp = [float(x) for x in r.stdout.strip().splitlines()[0].split(",")]
+        return {"mem_used_mb": used, "mem_total_mb": total, "util_pct": util, "temp_c": temp}
+    except Exception:
+        return None
+
+
 class SuccessFilter:
     """A successful result is progress unless it repeats the robot's previous success (same skill and params) more than
     REPEAT_OK times in a row. Params come from the matching command row (same robot and seq). The streak restarts only on a
@@ -191,6 +203,7 @@ def main():
     streak = {}                                # robot -> (failure_key, n)
     n_events, last_el_poll, t = elc.count(), 0.0, 0.0
     n_facts, sf = elc.facts(), SuccessFilter()
+    last_gpu = 0.0
     while alive() and not (live / "STOP").exists():
         time.sleep(5)
         rec = tail_json(live / "scoring" / "robots_truth.jsonl")
@@ -232,6 +245,11 @@ def main():
                 progress.append(("new_fact", None, "%d new distinct fact(s)" % (fc - n_facts)))
             if fc is not None:
                 n_facts = fc
+        # GPU memory every ~60 s wall (harness evidence for host crashes such as e2ediag_4 F4-1; never reaches robots)
+        if time.time() - last_gpu > 60:
+            last_gpu = time.time(); g = gpu_sample()
+            if g:
+                ev("gpu", sim_t=t, **g)
         # 3) motion
         for rid, xyz in robots.items():
             if not xyz:
