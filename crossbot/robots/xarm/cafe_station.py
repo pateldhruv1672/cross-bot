@@ -201,11 +201,15 @@ class CafeStation:
     robot = STATION_ROBOT
     skills = ("inspect", "look", "pick", "place", "press")
 
-    def __init__(self, host, profile="strict", planner_host="100.104.2.79", planner_port=18735, layout=None, cosmos_url="http://100.104.2.79:8001"):
+    def __init__(self, host, profile="strict", planner_host="100.104.2.79", planner_port=18735, layout=None, cosmos_url="http://100.104.2.79:8001",
+                 sim_reads_baseline=False):
         if profile not in PROFILES:
             raise ValueError(f"unknown profile {profile!r}")
         self.host, self.profile, self.layout_path = host, profile, layout
         self.planner = (planner_host, int(planner_port)); self.cosmos_url = cosmos_url
+        # strict by default: every simulator cup/machine read inside the primitives refuses (SimReadRefused); True only for
+        # the labelled baseline (reported active by crossbot.robots.xarm.sim_reads.report)
+        self.sim_reads_baseline = bool(sim_reads_baseline)
         self.CL = None; self.drv = None; self.ep = None; self.srv_state = {"ready": {}, "pending": [], "result": None, "stop": False}
         self.busy = None; self.state = "setup"; self.failure = None; self._entities = {}; self.sc = None; self.job = None; self._phys0 = 0
         self.tray_clearance = None
@@ -385,6 +389,12 @@ class CafeStation:
             os.environ.setdefault(k, v)
         os.environ["CROSSBOT_LIVE_DIR"] = str(Path(self.host.run_dir) / "station_internal")
         os.environ["CROSSBOT_RUN_PROFILE"] = self.profile
+        if self.sim_reads_baseline:
+            os.environ["CROSSBOT_SIM_READS_BASELINE"] = "1"
+        else:
+            os.environ.pop("CROSSBOT_SIM_READS_BASELINE", None)
+        for k_ in ("CROSSBOT_PLACE_GRASPS_BASELINE", "CROSSBOT_CUP_SIZE_CATALOGUE"):   # other baselines never on in the cafe
+            os.environ.pop(k_, None)
         if self.profile == "sim-fill-unverified":       # untested post-brew look-in motion is skipped; the result says fill unknown;
             os.environ["CROSSBOT_POST_BREW_LOOK"] = "0"  # press emits brewed_with(coffee_machine, mug_1) only from measured press + cup measured in the slot
         argv = sys.argv
