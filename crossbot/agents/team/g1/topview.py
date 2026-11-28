@@ -408,6 +408,32 @@ def people_usable(tv, limits, now: Optional[float] = None) -> Optional[str]:
     return None
 
 
+UNRESOLVED_DECLARE_KEYS = ("unresolved_rule", "unresolved_declared", "reports_unresolved")
+
+
+def people_unresolved(tv, label: str) -> Optional[str]:
+    """P1c (coordinator v10Review): a refusal reason when the frame's people carry person detections the producer could not
+    measure (people.unresolved non-empty: no valid depth, clusters below the point minimum, residue beside the own body), or when
+    a producer that declares the field omits it (fail-closed on the contract). None = nothing unresolved. Refuse-only."""
+    if not tv:
+        return None
+    pp = people_of(tv)
+    if pp.get("status") != "ok":
+        return None                                         # people_usable / S19 refuse non-ok people on their own
+    declared = any(pp.get(k) for k in UNRESOLVED_DECLARE_KEYS) or "unresolved" in str(pp.get("contract") or "")
+    un = pp.get("unresolved")
+    if un is None:
+        return (f"{label} people frame {tv.get('frame_id')}: the producer declares people.unresolved but the field is absent"
+                if declared else None)
+    if not isinstance(un, list):
+        return f"{label} people frame {tv.get('frame_id')}: people.unresolved is malformed ({type(un).__name__})"
+    if un:
+        whys = sorted({str((u or {}).get("why") or "unstated") for u in un if isinstance(u, dict)}) or ["unstated"]
+        return (f"{label} people frame {tv.get('frame_id')}: {len(un)} person detection(s) not measurable ("
+                + "; ".join(whys)[:200] + ")")
+    return None
+
+
 def newest_people(view: Dict[str, Any], limits, now: Optional[float] = None):
     """The frame whose people a decision (or the dispatch gate) uses: of the latest and the perceived frame, the one with usable
     people (status ok, people capture <= perceived_max_age_s) captured most recently. Returns (frame, why_none). Only its people
@@ -480,6 +506,10 @@ def change_reasons(cited, live, live_people, step, limits, cited_people=None) ->
         # capture <= perceived_max_age_s at decision time, cited beside the geometry frame) and (b) a live people measurement
         # (status ok, capture <= perceived_max_age_s now); it refuses on a new person or a nearest person closer by more than
         # change_range_tol_m. Ages are on people capture time. Only refuses.
+        for _lab, _pf in (("decision", cited_people), ("live", live_people)):
+            _w = people_unresolved(_pf, _lab)                 # P1c: unmeasurable person detections refuse
+            if _w:
+                out.append(_w)
         if live_people is None:
             out.append("no live people measurement (no frame with people ok within "
                        f"{limits.perceived_max_age_s} s of capture)")

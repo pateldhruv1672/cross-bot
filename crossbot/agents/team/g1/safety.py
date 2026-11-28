@@ -342,6 +342,10 @@ class G1Safety(SafetyNode):
             why = self._approach_on(lp, tid, side, "live", ctx)
             if why:
                 return "S17 approach: " + why
+        for _lab, _pf in (("decision", (ctx.extra.get("g1_cited_frame") or {}).get("people_obs")), ("live", lp)):
+            _w = TV.people_unresolved(_pf, _lab)               # P1c: unmeasurable person detections refuse
+            if _w:
+                return "S17 approach: " + _w
         stc = TV.stance(TV.cited_obs(ctx), tid, side)
         xy = stc["stance"][:2]
         g = ctx.mem()
