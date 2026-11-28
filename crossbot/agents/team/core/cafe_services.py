@@ -33,8 +33,19 @@ def _item(i: str, ok: bool, detail: str, owner: str) -> Dict[str, Any]:
     return {"id": i, "ok": bool(ok), "detail": detail, "owner": owner}
 
 
+def _auth_headers() -> Dict[str, str]:
+    """The Cosmos/vLLM key by the same precedence as crossbot.cosmos (env, ~/.crossbot/cosmos.env, vllm.env); never printed."""
+    try:
+        from crossbot.cosmos import CosmosReasoner
+        k = CosmosReasoner()._api_key
+    except Exception:
+        k = os.environ.get("CROSSBOT_COSMOS_API_KEY", "")
+    return {"Authorization": "Bearer " + k} if k else {}
+
+
 def _get_json(url: str, timeout: float = 10.0) -> Any:
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "application/json"}), timeout=timeout) as r:
+    hdr = {"Accept": "application/json", **_auth_headers()}
+    with urllib.request.urlopen(urllib.request.Request(url, headers=hdr), timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8"))
 
 
