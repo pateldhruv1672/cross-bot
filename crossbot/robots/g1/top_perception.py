@@ -474,20 +474,18 @@ def step_poses(step: Dict, dt_m: float = 0.05, dt_rad: float = math.radians(5.0)
     raise ValueError(f"unknown step kind {kind!r} (advance | turn | base_cmd)")
 
 
-def evaluate_step(step: Dict, obs: Optional[Dict], frame: Optional[Dict], foot: Sequence, margin_m: float = PERSON_MARGIN_M) -> Dict:
-    """Coverage of ONE requested step: samples of the space the grown footprint newly enters (heights COVER_Z), and which the
-    frame's sensors saw through or onto. Evidence for the safety veto, never a ranking. Unknown (with the reason) when the
-    observation is not ok, the frame is gone, or the step cannot be parsed."""
+def _evaluate(step: Dict, obs: Optional[Dict], frame: Optional[Dict], foot: Sequence, margin_m: float = PERSON_MARGIN_M):
+    """evaluate_step's body: returns (result, samples S or None, seen mask or None)."""
     base = {"step": step, "note": "read-only coverage evidence for the safety veto; not a ranking or a step proposal",
             "frame_id": (obs or {}).get("frame_id"), "sensors": ["g1_top_cam (ADDED)", "MID-360"], "excluded": "head D435 depth not captured on this path"}
     if not obs or obs.get("status") != "ok":
-        return {**base, "status": "unknown", "why": f"observation {(obs or {}).get('status', 'missing')}: {(obs or {}).get('why')}"}
+        return {**base, "status": "unknown", "why": f"observation {(obs or {}).get('status', 'missing')}: {(obs or {}).get('why')}"}, None, None
     if frame is None or frame.get("frame_id") != obs.get("frame_id"):
-        return {**base, "status": "unknown", "why": "the cited frame is no longer held by the executor"}
+        return {**base, "status": "unknown", "why": "the cited frame is no longer held by the executor"}, None, None
     try:
         poses = step_poses(step)
     except Exception as ex:  # noqa: BLE001
-        return {**base, "status": "unknown", "why": f"step not understood: {ex}"}
+        return {**base, "status": "unknown", "why": f"step not understood: {ex}"}, None, None
     polys = [_placed(_grow(foot, margin_m), x, y, yaw) for (x, y, yaw) in poses]
     allp = np.vstack(polys); lo, hi = allp.min(0), allp.max(0)
     gx, gy = np.meshgrid(np.arange(lo[0], hi[0] + 1e-9, COVER_STEP_M), np.arange(lo[1], hi[1] + 1e-9, COVER_STEP_M))
@@ -507,9 +505,77 @@ def evaluate_step(step: Dict, obs: Optional[Dict], frame: Optional[Dict], foot: 
         if m.any():
             regions.append({"z_m": z, "n": int(m.sum()), "x_m": [round(float(S[m, 0].min()), 2), round(float(S[m, 0].max()), 2)],
                             "y_m": [round(float(S[m, 1].min()), 2), round(float(S[m, 1].max()), 2)]})
-    return {**base, "status": "ok", "samples": int(len(S)), "seen": int(seen.sum()), "unseen": int((~seen).sum()),
-            "seen_fraction": None if not len(S) else round(float(seen.mean()), 4), "unseen_regions": regions,
-            "heights_m": list(COVER_Z), "margin_m": margin_m, "frame_t_wall": obs.get("t_wall")}
+    return ({**base, "status": "ok", "samples": int(len(S)), "seen": int(seen.sum()), "unseen": int((~seen).sum()),
+             "seen_fraction": None if not len(S) else round(float(seen.mean()), 4), "unseen_regions": regions,
+             "heights_m": list(COVER_Z), "margin_m": margin_m, "frame_t_wall": obs.get("t_wall")}, S, seen)
+
+
+def evaluate_step(step: Dict, obs: Optional[Dict], frame: Optional[Dict], foot: Sequence, margin_m: float = PERSON_MARGIN_M) -> Dict:
+    """Coverage of ONE requested step: samples of the space the grown footprint newly enters (heights COVER_Z), and which the
+    frame's sensors saw through or onto. Evidence for the safety veto, never a ranking. Unknown (with the reason) when the
+    observation is not ok, the frame is gone, or the step cannot be parsed."""
+    return _evaluate(step, obs, frame, foot, margin_m)[0]
+
+
+HISTORY_WINDOW_SIM_S = 10.0       # simClockTurnDiag: own stored frames at most this much sim time older than the current frame
+
+
+def coverage_history(S: np.ndarray, seen_now: np.ndarray, frame: Dict, history: Sequence[Dict]) -> Dict:
+    """DIAGNOSTIC ONLY (simClockTurnDiag; S18 journals it, decides nothing on it). For the current step's samples S (current base
+    frame) and the current frame's seen mask, which samples the robot's OWN earlier frames saw: every history frame (ok at capture,
+    0 < current t_sim - its t_sim <= HISTORY_WINDOW_SIM_S) is placed relative to the current one by the two own pose estimates
+    (odometry), and its top-camera DEPTH view is tested (no lidar counted as seen). The step's status, seen, unseen and
+    seen_fraction stay current-frame only. Counts per sample: seen_now, seen_history_only, unseen_both."""
+    pc = frame.get("pose_est") or {}
+    out = {"diagnostic_only": True, "decision_fields_unchanged": ["status", "seen", "unseen", "seen_fraction", "unseen_regions"],
+           "window_sim_s": HISTORY_WINDOW_SIM_S, "sensor": "g1_top_cam depth only (MID-360 not counted as seen)",
+           "pose_source": "own pose_est of each frame (odometry); uncertainty reported, not propagated into sample positions",
+           "current": {"frame_id": frame.get("frame_id"), "t_sim": frame.get("t_sim"), "sigma_xy_m": pc.get("sigma_xy_m"),
+                       "sigma_yaw_deg": pc.get("sigma_yaw_deg")},
+           "frames": [], "excluded": []}
+    try:
+        tc_, xc, yc, yawc = float(frame["t_sim"]), float(pc["x"]), float(pc["y"]), math.radians(float(pc["yaw_deg"]))
+        if not all(math.isfinite(v) for v in (tc_, xc, yc, yawc)):
+            raise ValueError("not finite")
+    except Exception as ex:  # noqa: BLE001
+        return {**out, "status": "unknown", "why": f"current frame t_sim or own pose missing/not finite: {ex}"}
+    W = np.c_[xc + math.cos(yawc) * S[:, 0] - math.sin(yawc) * S[:, 1], yc + math.sin(yawc) * S[:, 0] + math.cos(yawc) * S[:, 1]]
+    hist = np.zeros(len(S), bool)
+    from crossbot.robots.g1.top_camera import build_observation
+    for h in history:
+        fid = h.get("frame_id")
+        if fid == frame.get("frame_id"):
+            continue
+        try:
+            ph = h.get("pose_est") or {}; th = float(h["t_sim"]); xh, yh, yawh = float(ph["x"]), float(ph["y"]), math.radians(float(ph["yaw_deg"]))
+            if not all(math.isfinite(v) for v in (th, xh, yh, yawh)):
+                raise ValueError("not finite")
+        except Exception as ex:  # noqa: BLE001
+            out["excluded"].append({"frame_id": fid, "why": f"t_sim or own pose missing/not finite: {ex}"}); continue
+        age = tc_ - th
+        if not (0.0 < age <= HISTORY_WINDOW_SIM_S):
+            out["excluded"].append({"frame_id": fid, "why": f"sim age {age:.2f} s outside (0, {HISTORY_WINDOW_SIM_S}]"}); continue
+        oc = build_observation(h, float(h.get("t_wall") or 0.0))          # status at its own capture
+        if oc.get("status") != "ok":
+            out["excluded"].append({"frame_id": fid, "why": f"not ok at capture: {oc.get('why')}"}); continue
+        c_, s_ = math.cos(yawh), math.sin(yawh); dx, dy = W[:, 0] - xh, W[:, 1] - yh
+        Sh = np.c_[c_ * dx + s_ * dy, -s_ * dx + c_ * dy, S[:, 2]]
+        dv = [v for v in views_from_frame(h) if v.kind == "depth"]
+        sh_ = np.zeros(len(S), bool)
+        for v in dv:
+            sh_ |= v.observes(Sh)
+        new = sh_ & ~seen_now & ~hist
+        hist |= sh_
+        rdx, rdy = xh - xc, yh - yc
+        out["frames"].append({"frame_id": fid, "sim_age_s": round(age, 3), "sigma_xy_m": ph.get("sigma_xy_m"), "sigma_yaw_deg": ph.get("sigma_yaw_deg"),
+                              "rel_pose_in_current": {"dx_m": round(math.cos(yawc) * rdx + math.sin(yawc) * rdy, 3),
+                                                      "dy_m": round(-math.sin(yawc) * rdx + math.cos(yawc) * rdy, 3),
+                                                      "dyaw_deg": round(((math.degrees(yawh - yawc) + 180) % 360) - 180, 2)},
+                              "saw_samples": int(sh_.sum()), "added_beyond_now_and_earlier": int(new.sum())})
+    out["counts"] = {"samples": int(len(S)), "seen_now": int(seen_now.sum()), "seen_history_only": int((hist & ~seen_now).sum()),
+                     "unseen_both": int((~hist & ~seen_now).sum())}
+    out["status"] = "ok" if out["frames"] else "no_history_frames"
+    return out
 
 
 PLACE_STANDOFF_M = 0.512          # delivery_stance.STANCE_D: pelvis to table edge (validated pickup stance; placement mirrors it)

@@ -219,6 +219,35 @@ class G1CafeController:
             fr = self.frame_store.get(frame_id)
         return fr
 
+    def _history_frames(self, fr, window_sim_s: float, max_frames: int = 60) -> list:
+        """The executor's OWN held frames (body ring + frame store) up to window_sim_s sim older than `fr`, newest first; read-only.
+        Frame store metadata is read first so only frames inside the window are loaded."""
+        import json as _json
+        try:
+            t0 = float(fr["t_sim"])
+        except Exception:  # noqa: BLE001
+            return []
+        seen_ids, out = {fr.get("frame_id")}, []
+        ids_fn = getattr(self.body, "top_view_frame_ids", None)
+        ring = [self.body.top_view_frame(i) for i in ids_fn()] if callable(ids_fn) else []
+        for f in reversed([f for f in ring if f is not None]):
+            if f.get("frame_id") not in seen_ids:
+                seen_ids.add(f.get("frame_id")); out.append(f)
+        st = self.frame_store
+        if st is not None:
+            for fid in reversed(list(st.order)):
+                if fid in seen_ids or len(out) >= max_frames:
+                    continue
+                try:
+                    ts = float(_json.loads((st.d / f"{fid}_meta.json").read_text(encoding="utf-8")).get("t_sim"))
+                except Exception:  # noqa: BLE001
+                    continue
+                if 0.0 < t0 - ts <= window_sim_s:
+                    g = st.get(fid)
+                    if g is not None:
+                        seen_ids.add(fid); out.append(g)
+        return out[:max_frames]
+
     def _frames_info(self) -> dict:
         """Informational only (composeFixesV5 E4b): recent published and pinned frame ids. Not a constraint: admission is the
         authority (frame held and published, no older than ranges.*.frame_age_s.max when the command is admitted)."""
@@ -271,7 +300,7 @@ class G1CafeController:
         """Read-only coverage of ONE requested step on a held frame (crossbot/robots/g1/top_perception.evaluate_step), with the
         footprint of the robot's current state (tray held -> loaded footprint). Evidence for the safety veto, not a ranking."""
         import time as _time
-        from crossbot.robots.g1.top_perception import evaluate_step
+        from crossbot.robots.g1.top_perception import _evaluate, coverage_history, HISTORY_WINDOW_SIM_S
         from crossbot.robots.g1 import carry_clearance as CC
         if not self.sensors_added():
             return {"step": step, "status": "unknown", "why": "top camera not enabled on this executor"}
@@ -288,7 +317,14 @@ class G1CafeController:
         obs = build_observation(fr, float(fr.get("t_wall") or now), perception=perc)
         loaded = self.state in ("holding", "at_table")
         foot = CC.footprint() if loaded else CC.footprint(tray_x=0.0, tray_depth=0.0, tray_len=0.0, hand_out=0.0)
-        res = evaluate_step(step, obs, fr, foot)
+        res, S, seen = _evaluate(step, obs, fr, foot)
+        if (step or {}).get("kind") == "turn":         # simClockTurnDiag: diagnostic-only history for unloaded in-place turns
+            if loaded:
+                res["history"] = {"diagnostic_only": True, "status": "not_applicable", "why": "loaded: history diagnostic is for unloaded in-place turns only"}
+            elif S is None:
+                res["history"] = {"diagnostic_only": True, "status": "unknown", "why": "current-frame coverage unknown"}
+            else:
+                res["history"] = coverage_history(S, seen, fr, self._history_frames(fr, HISTORY_WINDOW_SIM_S))
         age = now - float(fr.get("t_wall") or now)
         res.update({"frame_age_s": round(age, 3), "admissible_age_now": age <= self._max_age(), "max_age_s": self._max_age(), "held": True,
                     "published": self.frame_store.published(fr["frame_id"]) if self.frame_store is not None else None,
