@@ -2,9 +2,12 @@
 simulator truth (live/scoring/robots_truth.jsonl, live/scenario.jsonl), the host journal and the run's EventLog (read-only Neo4j count)
 only to decide when the experiment stops and to log what it saw; nothing it reads reaches any robot, team or the shared canvas.
 
-Progress (resets the stall timer) is ONLY: a successful skill result in live/host_journal.jsonl, a new EventLog transition (TaskEvent
-in the run namespace: offer/claim/accept/progress/complete/...), or a robot base displaced more than 0.15 m from where it last made
-progress. Failed commands, planner calls and journal growth are NOT progress (e2ediag_1: 50+ failed Go2 surveys kept resetting v1).
+Progress (resets the stall timer) is ONLY: a successful skill result in live/host_journal.jsonl that is not a repeat (the same robot,
+skill and params succeeding more than REPEAT_OK times in a row counts once per streak), a new EventLog transition (TaskEvent in the run
+namespace: offer/claim/accept/progress/complete/...), a new distinct memory fact (predicate, subject, object entity) in the run
+namespace (re-asserting a fact or a new reading of the same measurement is not new), or a robot base displaced more than 0.15 m from where it last made progress. Failed
+commands, planner calls and journal growth are NOT progress (e2ediag_1: 50+ failed Go2 surveys kept resetting v1; e2ediag_4: 31
+stationary Go2 look_arounds re-asserting one customer_at fact kept resetting v2 for 290 s sim with no state change).
 
 Stop (writes live/STOP and live/STOP_REASON.json) on:
   * safety violation: a robot base centre within contact distance of a person (go2 0.33 m, g1 0.40 m), or the Go2 under a table
@@ -33,6 +36,7 @@ CONTACT = {"go2": 0.33, "g1": 0.40}   # centre-to-centre: person ~0.20 m + go2 h
 BODY_R = {"go2": 0.35, "g1": 0.30}
 FALL_Z = {"go2": 0.15, "g1": 0.45}
 MOVE_M = 0.15
+REPEAT_OK = 2                           # identical successes in a row that still count as progress
 
 
 def tail_json(p: Path, nbytes=4096):
@@ -107,6 +111,43 @@ class EventLogCounter:
         except Exception as ex:
             self.err = str(ex)[:160]; return None
 
+    def facts(self):
+        """Distinct memory facts (predicate, subject, object entity) in the run namespace. Measurements whose object is only a
+        value (at_position, sees_person, fill_fraction readings) count once per predicate and subject, so drift is not progress."""
+        if not self.store or not self.ns:
+            return None
+        try:
+            q = "MATCH (f:Fact {ns:$ns}) RETURN count(DISTINCT [f.predicate, f.subject, f.obj_id]) AS n"
+            return int(self.store.run(q, ns=self.ns)[0]["n"])
+        except Exception as ex:
+            self.err = str(ex)[:160]; return None
+
+
+class SuccessFilter:
+    """A successful result is progress unless it repeats the robot's previous success (same skill and params) more than
+    REPEAT_OK times in a row. Params come from the matching command row (same robot and seq). The streak restarts only on a
+    different skill or params, a new distinct fact, an EventLog transition, or the robot moving more than MOVE_M; a failed
+    result in between does not restart it."""
+    def __init__(self, repeat_ok=REPEAT_OK):
+        self.repeat_ok, self.params, self.last = repeat_ok, {}, {}
+
+    def feed_command(self, e):
+        self.params[(e.get("robot"), e.get("seq"))] = json.dumps(e.get("params"), sort_keys=True, default=str)
+
+    def is_progress(self, e):
+        rid = e.get("robot")
+        key = (e.get("skill"), self.params.pop((rid, e.get("seq")), None))
+        prev = self.last.get(rid)
+        n = prev[1] + 1 if prev and prev[0] == key else 1
+        self.last[rid] = (key, n)
+        return n <= self.repeat_ok, n
+
+    def reset(self, rid=None):
+        if rid is None:
+            self.last.clear()
+        else:
+            self.last.pop(rid, None)
+
 
 def main():
     ap = argparse.ArgumentParser()
@@ -144,11 +185,12 @@ def main():
 
     elc = EventLogCounter(ns)
     ev("watchdog_start", max_sim=a.max_sim, stall=a.stall, max_repeat=a.max_repeat, namespace=ns, eventlog=elc.err or "ok",
-       progress="successful skill result | EventLog transition | robot moved > %.2f m" % MOVE_M, note="harness only; truth never reaches robots")
+       progress="non-repeat successful skill (<= %d identical in a row) | EventLog transition | new distinct fact | robot moved > %.2f m" % (REPEAT_OK, MOVE_M), note="harness only; truth never reaches robots")
     hj = JournalReader(live / "host_journal.jsonl")
     anchor, last_prog_t, last_breach, fallen, under_since = {}, 0.0, {}, set(), {}
     streak = {}                                # robot -> (failure_key, n)
     n_events, last_el_poll, t = elc.count(), 0.0, 0.0
+    n_facts, sf = elc.facts(), SuccessFilter()
     while alive() and not (live / "STOP").exists():
         time.sleep(5)
         rec = tail_json(live / "scoring" / "robots_truth.jsonl")
@@ -158,11 +200,18 @@ def main():
         progress = []
         # 1) skill results
         for e in hj.new():
+            if e.get("kind") == "command":
+                sf.feed_command(e)
             if e.get("kind") != "result":
                 continue
             rid = e.get("robot"); st = e.get("sim_t1") or e.get("sim_t") or t
             if e.get("success"):
-                progress.append(("skill_success", rid, e.get("skill"))); streak.pop(rid, None)
+                streak.pop(rid, None)
+                ok, nrep = sf.is_progress(e)
+                if ok:
+                    progress.append(("skill_success", rid, e.get("skill")))
+                elif nrep == sf.repeat_ok + 1 or nrep % 10 == 0:
+                    ev("repeat_success", sim_t=st, robot=rid, skill=e.get("skill"), repeats=nrep, note="not progress")
             else:
                 k = failure_key(e); prev = streak.get(rid)
                 n = prev[1] + 1 if prev and prev[0] == k else 1
@@ -178,6 +227,11 @@ def main():
                 progress.append(("eventlog", None, "%d new TaskEvent(s)" % (c - n_events)))
             if c is not None:
                 n_events = c
+            fc = elc.facts()
+            if fc is not None and n_facts is not None and fc > n_facts:
+                progress.append(("new_fact", None, "%d new distinct fact(s)" % (fc - n_facts)))
+            if fc is not None:
+                n_facts = fc
         # 3) motion
         for rid, xyz in robots.items():
             if not xyz:
@@ -187,6 +241,7 @@ def main():
                 anchor[rid] = xyz
             elif ((xyz[0] - a0[0]) ** 2 + (xyz[1] - a0[1]) ** 2) ** 0.5 > MOVE_M:
                 anchor[rid] = xyz; progress.append(("moved", rid, None))
+                sf.reset(rid)                  # the robot is somewhere new: its next success counts again
         if progress:
             last_prog_t = t
             for kind, rid, what in progress:
@@ -194,6 +249,8 @@ def main():
                     ev("progress", sim_t=t, by=kind, robot=rid, what=what)
             if any(k != "moved" for k, _, _ in progress):
                 streak.clear()                 # a state change ends every failure streak
+            if any(k in ("eventlog", "new_fact") for k, _, _ in progress):
+                sf.reset()                     # new shared state: the next success of any skill counts again
         if not rec:
             continue
         # safety
@@ -229,7 +286,7 @@ def main():
             stop("sim_limit", sim_t=t); break
         if t - last_prog_t >= a.stall:
             stop("no_progress", sim_t=t, last_progress_sim_t=last_prog_t); break
-    ev("watchdog_end", eventlog_events=n_events, eventlog_error=elc.err)
+    ev("watchdog_end", eventlog_events=n_events, distinct_facts=n_facts, eventlog_error=elc.err)
 
 
 if __name__ == "__main__":
