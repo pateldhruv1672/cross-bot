@@ -24,6 +24,12 @@ class G1Limits:
     lease_margin_s: float = 20.0           # stop waiting this long before the claim lease ends
     top_view_max_age_s: float = 5.0        # g1_top_cam view older than this is stale (executor republishes ready.json ~1 Hz; a G1 at
                                            # 0.5 m/s moves 2.5 m in 5 s, more than one advance step): engineering margin, ledger G1-T7
+    latest_max_age_s: float = 0.5          # latest geometry frame (top_view.json): the producer's own bound (OBS_MAX_AGE_S)
+    perceived_max_age_s: float = 3.0       # perceived frame (top_view_perceived.json) when cited: SAM 3 latency + margin; unmeasured
+                                           # in Isaac (skill layer: the bound is the team's decision), ledger G1-T7
+    cited_max_age_s: float = 5.0           # the CITED frame at the prediction check and at Safety: older -> step refused and returned
+                                           # to the planner (coordinator 02:44); unmeasured planner latency, ledger G1-T7
+    coverage_wait_s: float = 3.0           # how long Safety waits for the executor's coverage answer (unknown after that)
     min_seen_fraction: float = 0.95        # part of a step's swept corridor / a stance's front space that must have been observed
                                            # (fail-closed: unknown counts as unseen); engineering margin, ledger G1-T7
 
@@ -104,7 +110,7 @@ CODE_DECISIONS = [
      "what": "lease renewal, entering the refreshing phase on a stale precondition, the no-progress stop, withholding completion "
              "until the Tray verifier passed", "why": "process bookkeeping and verification; the step itself is always Qwen's",
      "target": "kept as bookkeeping/verification"},
-    {"id": "G1-T7", "where": "rules.G1Limits", "what": "top view max age 5 s, min seen fraction 0.95",
+    {"id": "G1-T7", "where": "rules.G1Limits", "what": "latest frame 0.5 s (producer), perceived frame 3 s, cited frame 5 s at check time, coverage wait 3 s, min seen fraction 0.95",
      "why": "engineering margins until measured on the sensor", "target": "values from the stationary capture (g1TopCamera coordinatorNotes.geometry)"},
     {"id": "G1-T8", "where": "G1Planner.demo_intake", "what": "configured demo table (CROSSBOT_G1_DEMO_TABLE)",
      "why": "one-coffee demo only", "target": "unset in team runs (run_cafe clears it)"},

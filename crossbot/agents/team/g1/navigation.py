@@ -146,11 +146,11 @@ class G1Navigation(ExecutorAgent):
                 self.ctx.journal("start_pose_error", reason=f"{type(e).__name__}: {str(e)[:200]}")
         stance = None
         if skill == "approach" or (skill == "carry" and params.get("side")):
-            view = TV.read(self.ctx)
+            cobs = TV.cited_obs(self.ctx)                     # the frame the step was decided and checked on (never a newer view)
             tid, side = (params.get("table"), params.get("side")) if skill == "approach" else (params.get("dest"), params.get("side"))
-            stance = TV.stance(view.get("view"), tid, side)
-            stance["view_age_s"] = TV.age_s(view.get("view"))
-            stance["via"] = view.get("via")
+            stance = TV.stance(cobs, tid, side) if cobs is not None else {"error": "no cited top-camera observation"}
+            stance["view_age_s"] = TV.age_s(cobs)
+            stance["frame_id"] = (cobs or {}).get("frame_id")
             target = tid
             ap = stance.get("stance")
             if ap:

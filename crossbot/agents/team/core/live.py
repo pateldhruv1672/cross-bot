@@ -183,6 +183,14 @@ class CoreLiveWorldServer(LiveWorldServer):
             rd_ = (self.ready(ex_) if ex_ else None) or {}
             # executor-published measurements the team reads as given (g1TopCamera contract): never converted to symbolic state
             view = {k: rd_.get(k) for k in ("top_view", "loaded_motion", "pose_estimate", "t_wall") if rd_.get(k) is not None}
+            if ex_:
+                pp_ = Path(self.live_dir) / ex_ / "top_view_perceived.json"     # same-frame people + tables (skill layer 6630c49)
+                try:
+                    if pp_.exists():
+                        view["top_view_perceived"] = json.loads(pp_.read_text())
+                except Exception:
+                    pass                                                 # partially written / unreadable: absent, never guessed
+                view["exec_dir"] = str(Path(self.live_dir) / ex_)       # for the read-only coverage_req protocol (same machine)
             return {"entities": [], "facts": facts, "robot": robot, "executor_view": view or None,
                     "backend": "live (no symbolic observation; facts only from skill results" + (" and the executor's ready.json pose)" if facts else ")")}
         if op != "execute":

@@ -193,11 +193,12 @@ class G1Safety(SafetyNode):
         return None
 
     def s15_view(self, step, state, ctx) -> Optional[str]:
-        if step.get("skill") not in PERCEPTION_WALKS:
+        """Camera steps are judged on the CITED frame only (coordinator 02:44): missing, stale, mismatched, rotated out -> veto,
+        never a walk on a newer view."""
+        if step.get("skill") not in TV.CAMERA_STEPS:
             return None
-        v, tv = self._view(ctx)
-        why = TV.refusal(tv, self.limits.top_view_max_age_s)
-        return None if why is None else f"S15 view: {why} (via {v.get('via')}); {step.get('skill')} needs a fresh top-camera view"
+        why = TV.cited_refusal(ctx, step, self.limits)
+        return None if why is None else f"S15 cited view: {why}; {step.get('skill')} is judged only on the frame it was decided on"
 
     def _sigma_gate(self, ctx) -> Optional[str]:
         from crossbot.agents.team.core.predict import own_sigma_known
@@ -224,10 +225,12 @@ class G1Safety(SafetyNode):
             return "S16 advance: needs numeric bearing_deg and distance_m"
         if not (-180.0 <= b <= 180.0) or not (0.0 < d <= 2.0):
             return f"S16 advance: bearing must be in [-180, 180] deg and distance in (0, 2] m (got {b}, {d})"
-        _, tv = self._view(ctx)
+        tv = TV.cited_obs(ctx)
+        if tv is None:
+            return "S16 advance: no cited top-camera observation"
         sec = TV.sector_for(tv, b)
         if sec is None:
-            return f"S16 advance: no published free-space sector at bearing {b:+.0f} deg"
+            return f"S16 advance: no published free-space sector at bearing {b:+.0f} deg in cited frame {tv.get('frame_id')}"
         f = TV.sector_fields(sec)
         if f["floor_seen_to_m"] is None or float(f["floor_seen_to_m"]) < d:
             return (f"S16 advance: floor observed only to {f['floor_seen_to_m']} m in the sector at {float(f['bearing_deg']):+.0f} deg "
@@ -244,7 +247,18 @@ class G1Safety(SafetyNode):
         if f["seen_fraction"] is not None and float(f["seen_fraction"]) < self.limits.min_seen_fraction:
             return f"S16 advance: only {f['seen_fraction']} of that corridor has been seen (needs {self.limits.min_seen_fraction})"
         g = self._sigma_gate(ctx)
-        return f"S16 advance: {g}" if g else None
+        if g:
+            return f"S16 advance: {g}"
+        cov = TV.coverage(ctx, {"kind": "advance", "bearing_deg": b, "distance_m": d, "turn_first": True}, tv.get("frame_id"),
+                          self.limits.coverage_wait_s)
+        ctx.journal("coverage", step="advance", bearing_deg=b, distance_m=d, frame_id=tv.get("frame_id"),
+                    result={k: cov.get(k) for k in ("status", "why", "frame_id", "seen_fraction", "samples", "unseen", "footprint")})
+        if cov.get("status") != "ok" or cov.get("seen_fraction") is None:
+            return f"S16 advance: swept-volume coverage unknown ({cov.get('why') or cov.get('status')})"
+        if float(cov["seen_fraction"]) < self.limits.min_seen_fraction:
+            return (f"S16 advance: only {cov['seen_fraction']} of the swept volume was observed in frame {cov.get('frame_id')} "
+                    f"(needs {self.limits.min_seen_fraction}; {cov.get('unseen')} unseen samples)")
+        return None
 
     def s17_approach(self, step, state, ctx) -> Optional[str]:
         if step.get("skill") != "approach":
@@ -253,17 +267,23 @@ class G1Safety(SafetyNode):
         tid, side = p.get("table"), p.get("side")
         if not isinstance(tid, str) or not isinstance(side, str) or not tid or not side:
             return "S17 approach: needs table (entity id) and side (a side name from the view)"
-        _, tv = self._view(ctx)
+        tv = TV.cited_obs(ctx)
+        if tv is None:
+            return "S17 approach: no cited top-camera observation"
+        if TV.section(tv, "tables").get("status") != "ok":
+            ts = TV.section(tv, "tables")
+            return f"S17 approach: tables in cited frame {tv.get('frame_id')} are {ts.get('status')} ({ts.get('why')}); unknown"
+        pp = TV.people_of(tv)
+        if pp.get("status") != "ok":
+            return f"S17 approach: people in cited frame {tv.get('frame_id')} are {pp.get('status')} ({pp.get('why')}); clearance unknown"
         t = TV.table(tv, tid)
         if t is None:
-            if (tv or {}).get("tables") is None:
-                return "S17 approach: the top view publishes no table candidates yet (unknown); approach cannot be checked"
-            return f"S17 approach: {tid} is not among the tables in the current view ({[x.get('id') for x in (tv or {}).get('tables') or []]})"
+            return f"S17 approach: {tid} is not among the tables of cited frame {tv.get('frame_id')} ({[x.get('ref') for x in TV.tables_of(tv)]})"
         s = TV.side_of(t, side)
         if s is None:
             return f"S17 approach: side {side!r} of {tid} not in the view (sides: {[x.get('side') for x in t.get('sides') or []]})"
         if s.get("free") is not True:
-            return f"S17 approach: side {side} of {tid} is not free in the view (clear {s.get('clear_m')} m)"
+            return f"S17 approach: side {side} of {tid} is not free in the view (free {s.get('free')}, clear {s.get('clear_m')} m)"
         seen = s.get("seen_fraction")
         if seen is None or float(seen) < self.limits.min_seen_fraction:
             return f"S17 approach: only {seen} of the space in front of {tid} {side} has been seen (needs {self.limits.min_seen_fraction})"
@@ -271,9 +291,9 @@ class G1Safety(SafetyNode):
         if stc.get("error"):
             return "S17 approach: " + stc["error"]
         xy = stc["stance"][:2]
-        for q in (tv or {}).get("people") or []:
+        for q in pp.get("items") or []:
             try:
-                r_, b_ = float(q["range_m"]), math.radians(float(q["bearing_deg"]))
+                r_ = float(q.get("nearest_point_m", q.get("range_m"))); b_ = math.radians(float(q["bearing_deg"]))
             except Exception:
                 return "S17 approach: a person in the view has no range/bearing; clearance cannot be checked"
             lab = TV.to_lab(tv, [r_ * math.cos(b_), r_ * math.sin(b_)])

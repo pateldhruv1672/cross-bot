@@ -535,11 +535,12 @@ class ModelOutcomePredictor:
         wam = self._wam(robot, step, mem_txt)
         frame, frame_label, frame_why = None, None, None
         hook = (getattr(ctx, "extra", None) or {}).get("check_frame")       # team-supplied frame for THIS step (G1: the cited top-camera frame)
-        strict = False
+        strict, refuse = False, False
         if callable(hook):
             try:
                 tf = hook(state) or {}
                 strict = bool(tf.get("no_fallback"))
+                refuse = bool(tf.get("refuse"))
                 frame_why = tf.get("why")
                 if tf.get("path") and _Path(str(tf["path"])).exists():
                     frame, frame_label = str(tf["path"]), tf.get("label")
@@ -547,6 +548,14 @@ class ModelOutcomePredictor:
                 strict = True                               # a broken team hook never falls back to another image
                 frame_why = f"check_frame error {type(ex).__name__}: {str(ex)[:160]}"
                 ctx.journal("check_frame_error", error=frame_why) if hasattr(ctx, "journal") else None
+        if refuse:
+            # the team says its cited frame cannot support this step: return it to the planner with the reason; no model call
+            # (an image-less check would judge a camera step without the view it was decided on)
+            why_r = f"cited camera frame not usable: {frame_why}; step returned to the planner without a model call"
+            return {"ok": False, "p_success": None, "predicted_atoms": [], "failure_risk": None, "reasons": [why_r], "frame_refused": True,
+                    "prediction": {"skill": sk, "params": params, "arm": step.get("arm"), "predictor": self.name, "model": None, "frame": None,
+                                   "frame_why": frame_why, "frame_strict": True, "frame_refused": True, "feasibility": feas, "wam": wam,
+                                   "latency_s": round(_time.time() - t0, 2), "predicted_atoms": [], "p_success": None}}
         if frame is None and not strict:
             frame = _latest_frame(state, robot)
         prompt = (

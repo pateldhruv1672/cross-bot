@@ -32,28 +32,28 @@ from crossbot.agents.team.core.formation import FormationMonitor
 QWEN = "qwen3.5-35b-a3b"
 
 
+
+
 def build_team(ctx) -> RobotTeam:
     limits = G1Limits.from_resume(ctx.resume)
     ctx.journal("code_decisions", robot=ctx.robot, ledger=CODE_DECISIONS, mode=ctx.mode)
 
-    def check_frame(state, _ctx=ctx):
-        """Frame for the core prediction_check (core change proposal B): EXACTLY the top-camera frame the planner decided on
-        (cited when its prompt was built, ctx.extra['g1_cited_frame']), verified on disk by path and sha256. Missing, stale at
-        citation, mismatched (the step cites another frame_id) or rotated out: no frame, and never another image
-        (no_fallback). The label tells Cosmos which camera and frame it is."""
-        c = _ctx.extra.get("g1_cited_frame")
+    def check_frame(state, _ctx=ctx, _lim=limits):
+        """Frame for the core prediction_check (core change proposal B). For the G1 camera steps (look_around, advance, approach):
+        EXACTLY the frame the planner decided on (ctx.extra['g1_cited_frame'], cited when its prompt was built), verified on disk by
+        path and sha256 and at most cited_max_age_s old. Missing, stale, mismatched (the step cites another frame_id) or rotated out:
+        refuse -> the step returns to the planner with the reason, no image-less model call (coordinator 02:44). Other steps:
+        no team frame (core default)."""
         step = state.get("step") or {}
-        if c is None:
-            return {"path": None, "no_fallback": True, "why": "no top-camera frame was usable when the step was decided"}
-        if step.get("frame_id") is not None and str(step.get("frame_id")) != str(c.get("frame_id")):
-            return {"path": None, "no_fallback": True,
-                    "why": f"the step cites frame {step.get('frame_id')}, the decision was made on frame {c.get('frame_id')}"}
-        p, why = TV.cited_frame_file(c)
-        if p is None:
-            return {"path": None, "no_fallback": True, "why": why}
-        return {"path": p, "no_fallback": True, "why": None,
-                "label": f"The image is top-camera frame {c.get('frame_id')} ({TV.SENSOR}), the frame the planner decided on, "
-                         f"captured {time.time() - float(c.get('t_wall') or time.time()):.1f} s before this check."}
+        if step.get("skill") not in TV.CAMERA_STEPS:
+            return {}
+        why = TV.cited_refusal(_ctx, step, _lim)
+        if why:
+            return {"path": None, "no_fallback": True, "refuse": True, "why": why}
+        c = _ctx.extra["g1_cited_frame"]
+        return {"path": c["path"], "no_fallback": True, "why": None,
+                "label": f"The image is top-camera frame {c.get('frame_id')} ({c.get('kind')} frame of {TV.SENSOR}), the frame the planner "
+                         f"decided on, captured {time.time() - float(c.get('t_wall') or time.time()):.1f} s before this check."}
     ctx.extra["check_frame"] = check_frame
     planner = G1Planner(AgentSpec("g1_planner", "planner", "decides from the goal, the top-camera view, skills, world rules and shared memory; "
                                   "claims, refreshes stale facts, accepts, picks one step at a time (look_around, advance, approach, navigate_to, "

@@ -53,31 +53,46 @@ class G1Planner(PlannerAgent):
                 f"at a stance in front of that side of a table in the view, facing it; navigate_to ends at a map approach pose (tray pickup); "
                 f"carry is the loaded walk." + ("" if live_skills() is None else f" Skills your body runs in this run: {list(live_skills())}."))
 
+    # ---------------- the top-camera observation a decision is made on (planner and refresh prompts) ----------------
+    def cite_view(self, state):
+        view = TV.read(self.ctx)
+        cobs, ckind, why_not = TV.choose_cited(view, self.limits.perceived_max_age_s, self.limits.latest_max_age_s)
+        # the exact observation + frame this decision is made on: the prediction check (Cosmos) and Safety use THIS one, never
+        # another image and never a newer view (coordinator 02:44); missing / stale / mismatched / rotated out -> step refused
+        cf = TV.cite(cobs) if cobs is not None else None
+        if cf:
+            cf["kind"] = ckind
+        self.ctx.extra["g1_cited_frame"] = cf
+        self.ctx.journal("top_view_in_prompt", cited={k: v for k, v in (cf or {}).items() if k != "obs"} or None, cited_kind=ckind,
+                         not_usable=why_not, task=(state.get("task") or {}).get("task_id"), via=view.get("via"),
+                         latest_age_s=TV.age_s(view.get("view")), perceived_age_s=TV.age_s(view.get("perceived")))
+        return view, cf, ckind, why_not
+
+    def cite_text(self, cf, ckind, why_not) -> str:
+        if cf:
+            return (f'TOP-CAMERA FRAME FOR THIS DECISION: {cf["frame_id"]} ({ckind} frame' + (f"; {why_not}" if why_not else "")
+                    + f'). Add "frame_id": "{cf["frame_id"]}" to your step. The prediction check and Safety judge look_around, advance and '
+                    f'approach on exactly this frame; it must still exist and be at most {self.limits.cited_max_age_s:.0f} s old when they check.')
+        return ("TOP-CAMERA FRAME FOR THIS DECISION: none usable (" + str(why_not) + "); look_around, advance and approach are refused "
+                "without one.")
+
     def prompt(self, state, check) -> str:
         base = super().prompt(state, check)
         k = self.kind(state)
         rows = "\n".join(M.fact_rows(self.ctx.canvas.g, time.time()))
-        view = TV.read(self.ctx)
-        tvv = view.get("view")
-        why_not = TV.refusal(tvv, self.limits.top_view_max_age_s)
-        # the exact frame this decision is made on (Cosmos checks this one, never another image)
-        self.ctx.extra["g1_cited_frame"] = TV.cite(tvv) if why_not is None else None
-        self.ctx.journal("top_view_in_prompt", cited=self.ctx.extra["g1_cited_frame"], not_usable=why_not, task=(state.get("task") or {}).get("task_id"), via=view.get("via"),
-                         age_s=TV.age_s(view.get("view")), status=TV.status(view.get("view"), self.limits.top_view_max_age_s))
+        view, cf, ckind, why_not = self.cite_view(state)
         if demo_table():
             fresh = f"DESTINATION: this run delivers to the configured table {demo_table()} (a demo fixture, not a customer observation)."
         else:
             fresh = (f"FRESHNESS: this task trusts these facts only within (s): {json.dumps(k.freshness_s or {})}. The safety agent vetoes carrying "
                      f"or placing at a destination chosen by a fact older than that.")
-        cf = self.ctx.extra.get("g1_cited_frame")
-        cite_txt = (f'\n\nTOP-CAMERA FRAME FOR THIS DECISION: {cf["frame_id"]}. Add "frame_id": "{cf["frame_id"]}" to your step; the prediction '
-                    f'check looks at exactly this frame.' if cf else "\n\nTOP-CAMERA FRAME FOR THIS DECISION: none usable (" + str(why_not) + ").")
+        cite_txt = "\n\n" + self.cite_text(cf, ckind, why_not)
         expect = ('EXPECT: give each step an "expect" list of the memory atoms you predict it makes true, in the fact form above, '
                   'e.g. {"skill": "pick", "params": {...}, "expect": ["held_by(tray, ' + self.ctx.robot + ')"]}. The prediction check tests '
                   'your chosen step against memory and the top-camera frame before safety; after execution you see where re-observed '
                   'memory differs from your prediction.')
         return (base + f"\n\nYOUR BODY IN WORDS: {self.body_text()}\n\nWHAT YOUR TOP CAMERA AND LIDAR MEASURE NOW:\n"
-                + TV.text(view, self.limits.top_view_max_age_s) + f"\n\nSHARED MEMORY WITH AGE AND OBSERVER (same facts as above):\n{rows}\n\n"
+                + TV.text(view, self.limits.cited_max_age_s, obs=(cf or {}).get("obs")) + f"\n\nSHARED MEMORY WITH AGE AND OBSERVER (same facts as above):\n{rows}\n\n"
                 + fresh + "\n\n" + expect + cite_txt)
 
     # ---------------- terminal body refusals: no replanning can change them in this run ----------------
@@ -398,6 +413,9 @@ class G1Planner(PlannerAgent):
         body_note = ("" if own else "\nYour body runs no observation skill in this run.")
         hist = "\n".join(f"- {h.get('skill')} {json.dumps(h.get('params'))} -> {'OK' if h.get('ok') else 'FAILED ' + str(h.get('why'))[:160]}"
                          for h in (state.get("history") or [])[-8:]) or "nothing yet"
+        rview, rcf, rkind, rwhy = self.cite_view(state)
+        topcam = ("WHAT YOUR TOP CAMERA AND LIDAR MEASURE NOW:\n" + TV.text(rview, self.limits.cited_max_age_s, obs=(rcf or {}).get("obs"))
+                  + "\n" + self.cite_text(rcf, rkind, rwhy) + "\n")
         prompt = f"""You are the PLANNER of the robot '{self.ctx.robot}' ({self.body_text()})
 You CLAIMED task {t['task_id']} ({t['kind']}: {k.description}), params {json.dumps(t['env'])}, goal {'; '.join(k.success)}.
 {"You ACCEPTED it; a fact the destination depends on is now older than its freshness bound, and Safety vetoes carrying or placing on it. Now:" if running else "Accepting requires every precondition to hold in shared memory within its freshness bound. Now:"}
@@ -407,10 +425,10 @@ Freshness bounds (s): {json.dumps(k.freshness_s or {})}. Time left on your claim
 Handover kinds other robots can do: {self.ho.kinds_text(exclude=[t['kind']])}
 SHARED MEMORY (with age and observer):
 {chr(10).join(M.fact_rows(self.ctx.canvas.g, time.time()))}
-WHAT YOU DID SO FAR FOR THIS: {hist}
+{topcam}WHAT YOU DID SO FAR FOR THIS: {hist}
 Feedback: {state.get('feedback') or 'none'}
 Choose ONE: {observe_line}"request" (offer a handover kind to the other robots; fields kind, params), "wait" (field seconds 5-30), or "release" (give the task back; field why).
-Answer ONLY JSON: {{"reasoning": "<2-3 sentences>", "action": "{'observe|' if own else ''}request|wait|release", "skill": null, "params": {{}}, "kind": null, "seconds": null, "why": null}}"""
+Answer ONLY JSON: {{"reasoning": "<2-3 sentences>", "action": "{'observe|' if own else ''}request|wait|release", "skill": null, "params": {{}}, "frame_id": null, "kind": null, "seconds": null, "why": null}}"""
         sc["calls"] = int(sc.get("calls") or 0) + 1
         try:
             out, txt, dt = self.ctx.planner.ask_json(prompt, key="action")
@@ -427,6 +445,8 @@ Answer ONLY JSON: {{"reasoning": "<2-3 sentences>", "action": "{'observe|' if ow
         upd: Dict[str, Any] = {"planner_calls": calls, "scratch": {"refresh": sc}, "reasoning": str(out.get("reasoning"))[:800], "feedback": ""}
         if a == "observe":
             step = {"skill": out.get("skill"), "params": dict(out.get("params") or {}), "why": "refresh stale precondition"}
+            if out.get("frame_id") is not None:
+                step["frame_id"] = out.get("frame_id")
             agent = self.route_for(step["skill"])
             if agent is None:
                 return Command(goto=self.spec.name, update={**upd, "feedback": f"no agent runs skill {step['skill']!r}"})

@@ -54,10 +54,15 @@ def read(ctx) -> Dict[str, Any]:
         try:
             rd = json.loads(Path(start_pose_file()).read_text(encoding="utf-8"))
             ev = {k: rd.get(k) for k in ("top_view", "loaded_motion", "pose_estimate", "t_wall", "robot_pose_lab")}
+            pp = Path(start_pose_file()).with_name("top_view_perceived.json")
+            if pp.exists():
+                ev["top_view_perceived"] = json.loads(pp.read_text(encoding="utf-8"))
+            ev["exec_dir"] = str(Path(start_pose_file()).parent)
             via = "executor ready.json file (CROSSBOT_G1_READY)"
         except Exception as e:
             ctx.journal("top_view_file_error", error=f"{type(e).__name__}: {str(e)[:200]}")
-    out = {"view": (ev or {}).get("top_view"), "loaded_motion": (ev or {}).get("loaded_motion"),
+    out = {"view": (ev or {}).get("top_view"), "perceived": (ev or {}).get("top_view_perceived"),
+           "exec_dir": (ev or {}).get("exec_dir"), "loaded_motion": (ev or {}).get("loaded_motion"),
            "pose_estimate": (ev or {}).get("pose_estimate"), "via": via, "read_at": time.time()}
     ctx.extra["g1_view"] = out
     return out
@@ -83,12 +88,12 @@ def age_s(tv: Optional[Dict[str, Any]], now: Optional[float] = None) -> Optional
     return a if math.isfinite(a) else None
 
 
-def status(tv, max_age_s: float, now: Optional[float] = None) -> str:
+def status(tv, max_age_s: float, now: Optional[float] = None, producer_bound: bool = True) -> str:
     """'unknown' (no view or no time stamp), 'future' (stamp ahead of the clock), 'stale' (older than max_age_s, or older than the
     executor's own max_age_s), the executor's own non-ok status (stale|invalid|missing), or 'fresh'. Fail-closed."""
     if tv and tv.get("status") not in (None, "ok"):
         return str(tv.get("status"))
-    if tv and tv.get("max_age_s") is not None:
+    if producer_bound and tv and tv.get("max_age_s") is not None:
         try:
             max_age_s = min(float(max_age_s), float(tv["max_age_s"]))
         except Exception:
@@ -101,23 +106,40 @@ def status(tv, max_age_s: float, now: Optional[float] = None) -> str:
     return "stale" if a > max_age_s else "fresh"
 
 
-def refusal(tv, max_age_s: float, now: Optional[float] = None, frame_id=None) -> Optional[str]:
+def refusal(tv, max_age_s: float, now: Optional[float] = None, frame_id=None, producer_bound: bool = True,
+            require_people: bool = False) -> Optional[str]:
     """Same semantics as the producer's crossbot/robots/g1/top_camera.check_fresh (skill layer 7e89019, not yet on this
     branch): a reason for missing, non-ok (stale / invalid / missing), stale by age, wrong frame or no RGB file; None = usable."""
     if not tv:
         return "no top-camera observation published (missing)"
     if tv.get("status") not in (None, "ok"):
         return f"top-camera observation {tv.get('status')}" + (f" ({tv.get('why')})" if tv.get("why") else "")
-    st = status(tv, max_age_s, now)
+    st = status(tv, max_age_s, now, producer_bound)
     if st != "fresh":
         a = age_s(tv, now)
-        lim = min(float(max_age_s), float(tv["max_age_s"])) if tv.get("max_age_s") is not None else float(max_age_s)
+        lim = min(float(max_age_s), float(tv["max_age_s"])) if (producer_bound and tv.get("max_age_s") is not None) else float(max_age_s)
         return f"top-camera observation {st}" + (f" ({a:.2f} s old, limit {lim:.2f} s)" if a is not None else "")
     if frame_id is not None and str(tv.get("frame_id")) != str(frame_id):
         return f"top-camera observation is frame {tv.get('frame_id')}, not the cited frame {frame_id}"
     if not frame_path(tv):
         return "top-camera observation has no readable RGB file"
+    if require_people and people_of(tv).get("status") != "ok":
+        pp = people_of(tv)
+        return f"people for frame {tv.get('frame_id')} are {pp.get('status')}: {pp.get('why')}"
     return None
+
+
+def choose_cited(view: Dict[str, Any], perceived_max_age_s: float, latest_max_age_s: float, now: Optional[float] = None):
+    """Which observation a decision is made on (no choice of step): the newest PERCEIVED frame (geometry + people + tables of the
+    same frame_id) when usable, else the latest geometry frame (people/tables then unknown), else none. Returns (obs, kind, why)."""
+    pv, lv = (view or {}).get("perceived"), (view or {}).get("view")
+    wp = refusal(pv, perceived_max_age_s, now, producer_bound=False)
+    if wp is None:
+        return pv, "perceived", None
+    wl = refusal(lv, latest_max_age_s, now)
+    if wl is None:
+        return lv, "latest", f"perceived frame not usable ({wp})"
+    return None, None, f"perceived: {wp}; latest: {wl}"
 
 
 def cite(tv) -> Optional[Dict[str, Any]]:
@@ -127,7 +149,7 @@ def cite(tv) -> Optional[Dict[str, Any]]:
         return None
     rgb = (tv or {}).get("rgb") or {}
     return {"frame_id": rgb.get("frame_id", tv.get("frame_id")), "path": p, "sha256": rgb.get("sha256"), "t_wall": tv.get("t_wall"),
-            "status": tv.get("status"), "cited_at": time.time()}
+            "status": tv.get("status"), "cited_at": time.time(), "obs": tv}
 
 
 def cited_frame_file(c: Optional[Dict[str, Any]]) -> (Optional[str], Optional[str]):
@@ -193,9 +215,37 @@ def to_lab(tv, xy) -> Optional[List[float]]:
     return [float(pc[0]) + c * float(xy[0]) - s * float(xy[1]), float(pc[1]) + s * float(xy[0]) + c * float(xy[1])]
 
 
+def section(tv, key: str) -> Dict[str, Any]:
+    """people / tables section of one observation: {status, why, items, ...}. The producer publishes a section dict; an older
+    proposal published a bare list (treated as status ok). Absent -> status 'unknown' (never an empty list standing in for it)."""
+    v = (tv or {}).get(key)
+    if isinstance(v, dict):
+        return v
+    if isinstance(v, list):
+        return {"status": "ok", "items": v}
+    return {"status": "unknown", "why": f"no {key} in this observation"}
+
+
+def tables_of(tv) -> List[Dict[str, Any]]:
+    sec = section(tv, "tables")
+    out = []
+    for k, t in enumerate(sec.get("items") or [] if sec.get("status") == "ok" else []):
+        out.append({**t, "ref": t.get("id") or f"seen{k + 1}"})     # 'seen<k>': unidentified table k of THIS frame (no layout hint)
+    return out
+
+
+def people_of(tv) -> Dict[str, Any]:
+    return section(tv, "people")
+
+
+def standoff(tv) -> Optional[float]:
+    so = section(tv, "tables").get("place_standoff_m", (tv or {}).get("place_standoff_m"))
+    return None if so is None else float(so)
+
+
 def table(tv, tid: str) -> Optional[Dict[str, Any]]:
-    for t in (tv or {}).get("tables") or []:
-        if t.get("id") == tid:
+    for t in tables_of(tv):
+        if tid in (t.get("ref"), t.get("id")):
             return t
     return None
 
@@ -207,17 +257,26 @@ def side_of(t, side: str) -> Optional[Dict[str, Any]]:
     return None
 
 
-def lab_point(tv, t, xy) -> Optional[List[float]]:
+def _robot_frame(t) -> bool:
+    f = str((t or {}).get("frame") or "coffee_lab").lower()
+    return f.startswith("base") or f == "robot"
+
+
+def lab_point(tv, t, xy, lab_xy=None) -> Optional[List[float]]:
+    if lab_xy is not None:
+        return [float(lab_xy[0]), float(lab_xy[1])]
     if xy is None:
         return None
-    return to_lab(tv, xy) if str((t or {}).get("frame") or "coffee_lab") == "robot" else [float(xy[0]), float(xy[1])]
+    return to_lab(tv, xy) if _robot_frame(t) else [float(xy[0]), float(xy[1])]
 
 
 def lab_normal_deg(tv, t, side) -> Optional[float]:
+    if (side or {}).get("normal_deg_lab") is not None:
+        return wrap(float(side["normal_deg_lab"]))
     n = (side or {}).get("normal_deg")
     if n is None:
         return None
-    if str((t or {}).get("frame") or "coffee_lab") == "robot":
+    if _robot_frame(t):
         pc = capture_pose(tv)
         if not pc or len(pc) < 3:
             return None
@@ -235,8 +294,8 @@ def stance(tv, tid: str, side: str) -> Dict[str, Any]:
     s = side_of(t, side)
     if s is None:
         return {"error": f"side {side!r} of {tid} is not in the top view (sides seen: {[x.get('side') for x in t.get('sides') or []]})"}
-    mid, nd = lab_point(tv, t, s.get("edge_mid")), lab_normal_deg(tv, t, s)
-    so = (tv or {}).get("place_standoff_m")
+    mid, nd = lab_point(tv, t, s.get("edge_mid"), s.get("edge_mid_lab")), lab_normal_deg(tv, t, s)
+    so = standoff(tv)
     if mid is None or nd is None:
         return {"error": f"{tid} side {side}: edge midpoint or normal not measured (or no capture pose for a robot-frame table)"}
     if so is None:
@@ -247,10 +306,11 @@ def stance(tv, tid: str, side: str) -> Dict[str, Any]:
             "normal_deg": round(nd, 1), "standoff_m": float(so), "table_std_m": t.get("std_m"), "source": tv.get("source")}
 
 
-def text(view: Dict[str, Any], max_age_s: float, now: Optional[float] = None) -> str:
-    """The top view as facts for the planner prompt. Lists what was measured in published order; ranks nothing."""
+def text(view: Dict[str, Any], max_age_s: float, now: Optional[float] = None, obs: Optional[Dict[str, Any]] = None) -> str:
+    """The top view as facts for the planner prompt (obs: the cited observation; default the latest). Lists what was measured in
+    published order; ranks nothing."""
     now = time.time() if now is None else now
-    tv = (view or {}).get("view")
+    tv = obs if obs is not None else (view or {}).get("view")
     if not tv:
         return (f"{SENSOR}: no view published yet (via {view.get('via') if view else None}); free space, people and tables around "
                 f"you are unknown. Safety refuses advance and approach without a fresh view (older than {max_age_s:.0f} s counts as stale).")
@@ -279,23 +339,78 @@ def text(view: Dict[str, Any], max_age_s: float, now: Optional[float] = None) ->
                      f"{f['points'] if f['points'] is not None else '?'} points" + extra)
     else:
         L.append("free space per sector: " + ("not available (" + str(tv.get("why") or tv.get("status")) + ")" if tv.get("status") not in (None, "ok") else "not published"))
-    ppl = tv.get("people")
-    L.append("people: " + ("; ".join(f"bearing {float(p.get('bearing_deg', 0)):+.0f}, range {p.get('range_m')} m +- {p.get('std_m')}" for p in ppl)
-                           if ppl else ("none seen" if ppl is not None else "not published (unknown)")))
-    tabs = tv.get("tables")
-    if tabs:
-        L.append("tables seen (sides: free or blocked, clearance in front of that side, seen fraction of the space in front of it):")
-        for t in tabs:
-            c = lab_point(tv, t, t.get("centre"))
-            sides = "; ".join(f"{s.get('side')}: {'free' if s.get('free') else 'blocked'}, clear {s.get('clear_m')} m, seen {s.get('seen_fraction')}"
-                              for s in t.get("sides") or []) or "sides not measured"
-            L.append(f"  {t.get('id') or 'unidentified table'} centre {[round(v, 2) for v in c] if c else 'unknown'} (+- {t.get('std_m')} m): {sides}")
+    pp = people_of(tv)
+    if pp.get("status") == "ok":
+        items = pp.get("items") or []
+        L.append("people (same frame): " + ("; ".join(f"bearing {float(p.get('bearing_deg') or 0):+.0f}, range {p.get('range_m')} m, nearest point "
+                                                       f"{p.get('nearest_point_m')} m, +- {p.get('std_m')}" for p in items) if items else "none seen"))
     else:
-        L.append("tables seen: " + ("none" if tabs is not None else "not published (unknown)"))
-    if tv.get("place_standoff_m") is not None:
-        L.append(f"place standoff (body reach, from the executor): {tv.get('place_standoff_m')} m from a table edge")
+        L.append(f"people: {pp.get('status')} ({pp.get('why') or 'no reason given'}); unknown")
+    ts = section(tv, "tables")
+    if ts.get("status") == "ok":
+        tabs = tables_of(tv)
+        L.append("tables seen in this frame (ref: layout hint id or seen<k>; sides near/left/far/right as seen from you: free true/false/"
+                 "unknown, clearance in front, seen fraction):" if tabs else "tables seen in this frame: none")
+        for t in tabs:
+            c = lab_point(tv, t, t.get("centre"), t.get("centre_lab"))
+            sides = "; ".join(f"{s.get('side')}: free {s.get('free')}, clear {s.get('clear_m')} m"
+                              + (" or more" if s.get("clear_m_is_lower_bound") else "") + f", seen {s.get('seen_fraction')}"
+                              for s in t.get("sides") or []) or "sides not measured"
+            L.append(f"  {t['ref']} centre {[round(v, 2) for v in c] if c else 'unknown'} (+- {t.get('std_m')} m)"
+                     + (" [clipped by the view]" if t.get("clipped_by_view") else "") + f": {sides}")
+        if standoff(tv) is not None:
+            L.append(f"place standoff (body reach, from the executor): {standoff(tv)} m from a table edge")
+    else:
+        L.append(f"tables: {ts.get('status')} ({ts.get('why') or 'no reason given'}); unknown")
     lm = (view or {}).get("loaded_motion")
     L.append("loaded motion: " + (f"certified {bool(lm.get('certified'))} ({lm.get('reason')})" if isinstance(lm, dict) else "not published (treated as not certified)"))
     pe = (view or {}).get("pose_estimate") or (tv.get("pose_est") if tv else None)
     L.append("own pose sigma: " + (f"{pe.get('sigma_xy_m')} m" if isinstance(pe, dict) and pe.get("sigma_xy_m") is not None else "not published"))
     return "\n".join(L)
+
+
+CAMERA_STEPS = ("look_around", "advance", "approach")
+
+
+def cited_obs(ctx) -> Optional[Dict[str, Any]]:
+    return (ctx.extra.get("g1_cited_frame") or {}).get("obs")
+
+
+def coverage(ctx, step_spec: Dict[str, Any], frame_id, wait_s: float) -> Dict[str, Any]:
+    """Ask the executor's read-only coverage evidence for ONE step the planner already chose (coverage_req/<id>.json ->
+    coverage_res/<id>.json in the executor directory). Never ranks. Unknown when no executor directory is reachable or no answer
+    arrives within wait_s."""
+    d = (ctx.extra.get("g1_view") or {}).get("exec_dir")
+    if not d or not Path(d).is_dir():
+        return {"status": "unknown", "why": "no executor directory reachable from this process for a coverage request"}
+    rid = f"g1team_{int(time.time() * 1000)}_{os.getpid()}"
+    req = Path(d) / "coverage_req"
+    req.mkdir(exist_ok=True)
+    tmp = req / (rid + ".tmp")
+    tmp.write_text(json.dumps({"step": step_spec, "frame_id": frame_id}), encoding="utf-8")
+    tmp.replace(req / (rid + ".json"))
+    res = Path(d) / "coverage_res" / (rid + ".json")
+    t_end = time.time() + float(wait_s)
+    while time.time() < t_end:
+        if res.exists():
+            try:
+                return json.loads(res.read_text(encoding="utf-8"))
+            except Exception:
+                pass
+        time.sleep(0.05)
+    return {"status": "unknown", "why": f"no coverage answer within {wait_s} s (request {rid})"}
+
+
+def cited_refusal(ctx, step, limits) -> Optional[str]:
+    """Why the cited top-camera frame cannot support this camera step (None = usable). Shared by the prediction-check hook and
+    Safety S15: missing, stale (older than limits.cited_max_age_s), mismatched frame_id, rotated out or changed on disk."""
+    c = ctx.extra.get("g1_cited_frame")
+    if c is None:
+        return "no usable top-camera frame when the step was decided (missing or stale)"
+    if step.get("frame_id") is not None and str(step.get("frame_id")) != str(c.get("frame_id")):
+        return f"the step cites frame {step.get('frame_id')}, the decision was made on frame {c.get('frame_id')}"
+    a = age_s(c.get("obs"))
+    if a is None or a > float(limits.cited_max_age_s):
+        return f"cited frame {c.get('frame_id')} is stale ({'unknown age' if a is None else f'{a:.1f} s old'}, limit {limits.cited_max_age_s} s)"
+    p, why = cited_frame_file(c)
+    return why if p is None else None
