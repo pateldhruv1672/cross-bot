@@ -30,6 +30,11 @@ param(
   [string]$G1KwargsJson = "{}",
   [string]$FollowCam = "g1,go2",
   [int]$Timeout = 0,
+  [ValidateSet("table_b","table_a","table_c")][string]$GuestTable = "table_b",   # Dhruv 20:15: reachable table for delivery runs; table_c = clearance-refusal test
+  [string]$GuestSeat = "",                                                       # override the chair (layout prop id)
+  [ValidateSet("model","rules-baseline")][string]$Predictor = "model",          # outcome prediction; rules-baseline only for the RQ2 comparison
+  [int]$MaxRepeat = 5,
+  [switch]$AllowRules,                                                           # labelled diagnostic only: run even if the zero-rule gate fails                                                           # watchdog: identical failed results in a row before stopping
   [switch]$Watchdog,            # e2e diagnostic run: harness stops on safety contact, 15 min sim no progress or 45 min sim (tools/e2e/diag_watchdog.py)
   [double]$MaxSim = 2700, [double]$Stall = 900,
   [switch]$ConfirmedTrial
@@ -38,12 +43,18 @@ $ErrorActionPreference = "Stop"
 $Teams = @($Teams | ForEach-Object { $_ -split "," } | Where-Object { $_ })     # -File passes "a,b" as one string
 $repo = (Resolve-Path "$PSScriptRoot\..\..").Path
 $setup = Join-Path $repo "envs\coffee_lab\setup_station_lowered.json"
+# guest seat per table: a free chair whose west-side approach (cafe_scenario.customer_path) is clear of furniture
+$seatOf = @{ table_b = "chair_b_w1"; table_a = "chair_a_w1"; table_c = "chair_c_s1" }
+if (-not $GuestSeat) { $GuestSeat = $seatOf[$GuestTable] }
 if (Test-Path $Run) { "run dir exists: $Run (use a fresh one)"; exit 3 }
 if ($Mode -ne "preflight" -and (Get-CimInstance Win32_Process -Filter "Name = 'kit.exe'")) { "kit.exe is already running: refusing a second Isaac process"; exit 3 }
 if ($Mode -eq "full" -and -not $ConfirmedTrial) { "-Mode full is the integrated trial: pass -ConfirmedTrial only after the coordinator confirms it"; exit 9 }
 if ($Mode -eq "full" -and ($Teams.Count -ne 3 -or $Request -ne "none" -or $TeamScenario -ne "[]")) { "-Mode full runs all three teams with no request and no scenario"; exit 9 }
 if ($Mode -in @("team","full") -and -not $env:OPENROUTER_API_KEY) { "OPENROUTER_API_KEY is not in this process environment"; exit 7 }
 if (-not (Test-Path $setup)) { "missing $setup"; exit 5 }
+$launchHasPredictor = [bool](Select-String -Path "$repo\crossbot\agents\team\core\launch.py" -Pattern '"--predictor"' -Quiet)
+if ($Mode -in @("team","full") -and -not $launchHasPredictor -and $Predictor -ne "rules-baseline") {
+  "launch.py has no --predictor on this commit: a model-predictor run is not possible (use -Predictor rules-baseline only for the labelled RQ2 baseline)"; exit 8 }
 if (-not (Test-Path (Join-Path $repo "envs\coffee_lab\assets\simready\espresso_visual"))) {
   "repo assets missing: envs\coffee_lab\assets\simready\espresso_visual (gitignored; without it the station builds a box proxy machine)"; exit 5 }
 if (-not $Ns) {
@@ -71,6 +82,8 @@ $spec = [ordered]@{
   request = "none"; scenario = $null; events = $null; backend = "live"; routes = $routes; layout_priors = "pack"
   planner_backend = "openrouter:qwen/qwen3.5-35b-a3b"; trial_profile = "sim-fill-unverified"; env_pack = "coffee_lab"
   core_commit = $head; overlays = @(); single_branch = [ordered]@{ branch = $branch; commit = $head; clean = ($dirty -eq 0); pushed = $pushed }
+  guest = [ordered]@{ table = $GuestTable; seat = $GuestSeat; purpose = $(if ($GuestTable -eq "table_c") { "clearance-refusal test (table_c delivery stand-off is unreachable under the clearance rules)" } else { "delivery" }) }
+  predictor = $Predictor
   setup = $setup; mode = $Mode; grounding = $Grounding; teams = $Teams; team_request = $Request; team_scenario = $TeamScenario
   watchdog = $(if ($Watchdog) { [ordered]@{ max_sim_s = $MaxSim; stall_s = $Stall } } else { $null })
   label = $(if ($Mode -eq "team") { "component team check (" + ($Teams -join ",") + "), not the integrated trial" } elseif ($Mode -eq "full") { "integrated trial" } else { $Mode })
@@ -87,6 +100,7 @@ $scenario = "crossbot.robots.go2.cafe_scenario:customer_arrival"
 
 # the same environment for every process: lowered station setup, Cosmos over Tailscale, grounding choice, run profile
 $env:CROSSBOT_SETUP = $setup; $env:CROSSBOT_COSMOS_URL = $CosmosUrl; $env:CROSSBOT_GROUNDING = $Grounding
+$env:CROSSBOT_CAFE_CUSTOMER_SEAT = $GuestSeat; $env:CROSSBOT_PREDICTOR = $Predictor
 $env:CROSSBOT_GROUNDING_URL = $GroundingUrl; $env:CROSSBOT_TRIAL_PROFILE = "sim-fill-unverified"; $env:PYTHONUNBUFFERED = "1"
 
 # 0) SAM 3 tunnel: supervised (auto-reconnect, every drop logged to C:\Users\Dhruv\robotics\cafe\sam3_tunnel\events.jsonl)
@@ -103,6 +117,13 @@ if ($Mode -in @("team","full")) { $svcArgs += "--need-openrouter" }
 $ErrorActionPreference = "Continue"
 & $Py @svcArgs 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath "$Run\services.log"
 $svx = $LASTEXITCODE
+# 1b) zero-rule gate (Dhruv 20:15): no pack_emits / pack_duties / layout identity / rule predictor in team mode; -AllowRules = labelled diagnostic
+$zrx = 0
+if ($Mode -in @("team","full")) {
+  $zrArgs = @("tools\e2e\zero_rule_check.py", "--run-spec", "$Run\run_spec.json", "--out", "$Run\zero_rule.json")
+  if ($AllowRules) { $zrArgs += "--allow-rules" }
+  & $Py @zrArgs 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath "$Run\zero_rule.log"
+  $zrx = $LASTEXITCODE }
 # 2) Kit-free host preflight (pxr from omni.usd.libs in its own process only)
 $oldPath = $env:PATH
 $env:PYTHONPATH = "$repo;$UsdLib"; $env:PATH = "$UsdLib\bin;$oldPath"
@@ -111,9 +132,9 @@ $env:PYTHONPATH = "$repo;$UsdLib"; $env:PATH = "$UsdLib\bin;$oldPath"
 $pfx = $LASTEXITCODE
 $ErrorActionPreference = "Stop"
 $env:PYTHONPATH = $repo; $env:PATH = $oldPath
-[ordered]@{ mode = $Mode; namespace = $Ns; head = $head; branch = $branch; dirty = $dirty; pushed = $pushed; services_exit = $svx; preflight_exit = $pfx
+[ordered]@{ mode = $Mode; namespace = $Ns; head = $head; branch = $branch; dirty = $dirty; pushed = $pushed; services_exit = $svx; preflight_exit = $pfx; zero_rule_exit = $zrx
   started = (Get-Date -Format o) } | ConvertTo-Json | Out-File -Encoding utf8 "$Run\run_header.json"
-if ($svx -ne 0 -or $pfx -ne 0) { "PREFLIGHT_FAILED services=$svx host=$pfx; not launching"; exit 4 }
+if ($svx -ne 0 -or $pfx -ne 0 -or $zrx -ne 0) { "PREFLIGHT_FAILED services=$svx host=$pfx zero_rule=$zrx; not launching"; exit 4 }
 "PREFLIGHT_OK ns=$Ns head=$head"
 if ($Mode -eq "preflight") { exit 0 }
 
@@ -141,12 +162,13 @@ $la = @("-m", "crossbot.agents.team.core.launch", "--backend", "live", "--live-d
   "--ns", $Ns, "--keep-ns", "--robots") + $Teams + @("--teams") + @($Teams | ForEach-Object { "$_=$($teamSpec[$_])" }) + @(
   "--request", $Request, "--params", "@$Run\params.json", "--scenario", "@$Run\team_scenario.json", "--layout-priors", "pack", "--trial-profile", "sim-fill-unverified",
   "--planner-provider", "openrouter", "--timeout", "$Timeout", "--out", "$Run\teams")
+if ($launchHasPredictor) { $la += @("--predictor", $Predictor) }
 if ($DoneOffer) { $la += @("--done-offer", $DoneOffer) } elseif ($DoneTask) { $la += @("--done-task", $DoneTask) }
 $l = Start-Process -FilePath $Py -ArgumentList $la -WorkingDirectory $repo -PassThru `
        -RedirectStandardOutput "$Run\teams_launcher.out.log" -RedirectStandardError "$Run\teams_launcher.err.log"
 "LAUNCHER_PID $($l.Id)"
 if ($Watchdog) {
-  $w = Start-Process -FilePath $Py -ArgumentList @("tools\e2e\diag_watchdog.py", "--run", $Run, "--host-pid", "$($h.Id)", "--max-sim", "$MaxSim", "--stall", "$Stall") `
+  $w = Start-Process -FilePath $Py -ArgumentList @("tools\e2e\diag_watchdog.py", "--run", $Run, "--host-pid", "$($h.Id)", "--max-sim", "$MaxSim", "--stall", "$Stall", "--max-repeat", "$MaxRepeat") `
          -WorkingDirectory $repo -PassThru -WindowStyle Hidden -RedirectStandardError "$Run\watchdog.err.log"
   "WATCHDOG_PID $($w.Id)" }
 Remove-Item Env:OPENROUTER_API_KEY; $key = $null
