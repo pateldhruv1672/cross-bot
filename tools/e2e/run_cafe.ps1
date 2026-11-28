@@ -28,6 +28,7 @@ param(
   [string]$GroundingUrl = "http://127.0.0.1:8012",   # Spark 127.0.0.1:8012 via the supervised tunnel
   [string]$G1Body = "crossbot.robots.g1.cafe_body:CafeG1Body",
   [string]$G1KwargsJson = "{}",
+  [double]$XArmPersonWatchS = -1,   # xArm station person watch period (s); -1 = station default (2.0), 0 = off
   [string]$FollowCam = "g1,go2",
   [int]$Timeout = 0,
   [ValidateSet("table_b","table_a","table_c")][string]$GuestTable = "table_b",   # Dhruv 20:15: reachable table for delivery runs; table_c = clearance-refusal test
@@ -70,7 +71,9 @@ $pushed = [bool]((git -C $repo branch -r --contains $head 2>$null) | Where-Objec
 $ErrorActionPreference = "Stop"
 
 function Write-Json($path, $obj) { [System.IO.File]::WriteAllText($path, ($obj | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false)) }
-Write-Json "$Run\xarm_kwargs.json" ([ordered]@{ profile = "sim-fill-unverified"; planner_host = $PlannerHost; planner_port = $PlannerPort; cosmos_url = $CosmosUrl })
+$xkw = [ordered]@{ profile = "sim-fill-unverified"; planner_host = $PlannerHost; planner_port = $PlannerPort; cosmos_url = $CosmosUrl }
+if ($XArmPersonWatchS -ge 0) { $xkw.person_watch_s = $XArmPersonWatchS }
+Write-Json "$Run\xarm_kwargs.json" $xkw
 $g1kw = [ordered]@{ body = $G1Body }
 ($G1KwargsJson | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $g1kw[$_.Name] = $_.Value }
 Write-Json "$Run\g1_kwargs.json" $g1kw
