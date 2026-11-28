@@ -48,8 +48,8 @@ class G1Planner(PlannerAgent):
         return (f"{self.ctx.robot}: {r.identity.name}; mobile {r.embodiment_class}, walks at up to {L.max_base_speed_mps} m/s; two dexterous "
                 f"hands, bimanual payload {r.manipulation.bimanual_payload_kg} kg; human stop distance {L.human_stop_distance_m} m; a tray needs both "
                 f"hands; tray tilt limit {L.tray_tilt_max_deg} deg. Sensors: head D435, MID-360 lidar, and {TV.SENSOR}. pick, place and inspect "
-                f"of X need the memory fact near({self.ctx.robot}, X). look_around(angle_deg) turns in place by 1..90 deg (+ left) and refreshes the "
-                f"top view without walking; advance(bearing_deg, distance_m) turns to a bearing of the view (+ left) and walks 0.05..1.0 m "
+                f"of X need the memory fact near({self.ctx.robot}, X). look_around(angle_deg) turns in place by 1..90 deg (+ left; angle_deg is a "
+                f"required number, there is no 360 deg scan) and refreshes the top view without walking; advance(bearing_deg, distance_m) turns to a bearing of the view (+ left) and walks 0.05..1.0 m "
                 f"straight on live clearance; both run only unloaded and only on a frame the body itself checks; approach(table, side) ends "
                 f"at a stance in front of that side of a table in the view, facing it; navigate_to ends at a map approach pose (tray pickup); "
                 f"carry is the loaded walk." + ("" if live_skills() is None else f" Skills your body runs in this run: {list(live_skills())}."))
@@ -77,6 +77,15 @@ class G1Planner(PlannerAgent):
         return view, cf, ckind, why_not
 
     def cite_text(self, cf, ckind, why_not) -> str:
+        if cf and ckind == "stored":
+            # v14_r1: the stored frame is complete decision context; the producer's withheld/stale wording of the newest files was
+            # read by the planner as "my view is stale" and it chose a refresh turn instead of a step (facts only, no advice)
+            a = TV.age_s(cf.get("obs"))
+            return (f'TOP-CAMERA FRAME FOR THIS DECISION: {cf["frame_id"]} (stored by the body at capture'
+                    + (f", {a:.1f} s old" if a is not None else "") + '; free space, people and tables as measured at capture). '
+                    f'Add "frame_id": "{cf["frame_id"]}" to your step. The prediction check and Safety judge look_around, advance and '
+                    f'approach on exactly this frame; it is valid decision context while it is at most {self.limits.cited_max_age_s:.0f} s '
+                    f'old. Before moving, the body itself checks a live frame (at most 0.5 s old) and refuses if anything got worse.')
         if cf:
             return (f'TOP-CAMERA FRAME FOR THIS DECISION: {cf["frame_id"]} ({ckind} frame' + (f"; {why_not}" if why_not else "")
                     + f'). Add "frame_id": "{cf["frame_id"]}" to your step. The prediction check and Safety judge look_around, advance and '
