@@ -141,21 +141,46 @@ class Go2Planner(PlannerAgent):
             offers = [{"kind": o.get("kind"), "params": (o.get("payload") or {}).get("params")} for o in HandoverTools(self.ctx).open_offers()][:6]
         except Exception:
             offers = []
+        from ..core.served import served_status, active_orders
+        present = {cid: c for cid, c in cust.items() if c.get("status") == "present"}
+        sv = served_status(self.ctx, {cid: float(c.get("visit_started") or c.get("first_seen") or 0.0) for cid, c in present.items()}) \
+            if present else {"ok": True, "error": None, "by": {}}
+        orders = active_orders(self.ctx)
+        if not orders["ok"]:
+            self.ctx.journal("duty_log_error", error=orders["error"])
+        self._duty_served, self._duty_orders = sv, orders
+
+        def _served_txt(cid):
+            if not sv["ok"]:
+                return f"served: UNKNOWN (shared memory read failed: {sv['error']})"
+            r = (sv["by"].get(cid) or {})
+            if r.get("served"):
+                x = max((q for q in r["records"]), key=lambda q: q["t"])
+                return f"served: YES (delivery {x['delivery']} by {x['by']} {int(now - x['t'])} s ago, {x.get('verification') or 'verified'})"
+            return "served: NO (shared memory read OK: no verified delivery to them during this visit)"
+
+        def _order_txt(cid):
+            if not orders["ok"]:
+                return f"orders: UNKNOWN (task log read failed: {orders['error']})"
+            a = orders["by"].get(cid) or []
+            done = [o for o in (orders["all"].get(cid) or []) if o not in a]
+            def _age(o):
+                try:
+                    return f", {int(now - float(o['updated_at']))} s ago"
+                except Exception:
+                    return ""
+            done = sorted(done, key=lambda o: float(o.get("updated_at") or 0.0))
+            return ("active order: " + ", ".join(f"{o['kind']} {o['task_id']} ({o['status']})" for o in a) if a else "no active order") + \
+                   (("; earlier orders (oldest first): " + ", ".join(f"{o['kind']} ({o['status']}{_age(o)})" for o in done[-3:])) if done else "")
+
         lines = "\n".join(f"- {cid}: {c.get('status')}, {c.get('posture') or '?'}, table {c.get('table')}, "
+                          + (f"{_served_txt(cid)}; {_order_txt(cid)}; " if c.get("status") == "present" else "")
+                          + "arrival (context only): "
                           + (f"arrived ({c['arrival_evidence']})" if c.get("arrival_evidence") else
-                             "arrived after an earlier look" if c.get("new_arrival") else
-                             "already there at the first look (may have come before you started watching; memory has no record of them being served)")
+                             "arrived after an earlier look" if c.get("new_arrival") else "already there at the first look")
                           + (f", last seen {int(now - c['last_seen_wall'])} s ago" if c.get("last_seen_wall") else "")
                           for cid, c in cust.items()) or "none yet"
-        coffee = {}                                   # person -> status of any serve_coffee task in the shared EventLog
-        try:
-            for t in self.ctx.log.tasks():
-                p_ = t.get("payload") or {}
-                if p_.get("kind") == "serve_coffee":
-                    coffee[(p_.get("params") or {}).get("person")] = t.get("status")
-        except Exception as e:
-            self.ctx.journal("duty_log_error", error=f"{type(e).__name__}: {e}")
-        crows = "\n".join(f"- {cid}: {coffee.get(cid) or 'no serve_coffee task'}" for cid, c in cust.items() if c.get("status") == "present") or "none"
+        coffee = {cid: (orders["by"].get(cid) or [{}])[0].get("status") for cid in present if orders["by"].get(cid)}   # active orders only
         outs = self.ctx.extra.get("duty_outcomes") or {}
 
         def _last(r):
@@ -218,15 +243,13 @@ Customers in memory:
 {lines}
 Door states in memory: {doors or 'unknown'}
 Open requests from other robots: {json.dumps(offers) if offers else 'none'}
-Coffee orders (serve_coffee tasks in the shared task log) per present customer:
-{crows}
 People seen in the last 30 s by any robot's own sensors that are NOT in customer memory (anonymous sightings, not identified):
 {seen_txt}
 Places you can walk to (navigate_to):
 {place_lines}
 Walking changes where you see from; in a safe area you can stop, turn and re-localise against the walls with room around you.
-A serve_coffee handover asks the coffee station to make a coffee for one customer; the delivery follows from there. You may offer it for a customer you remember.
-Rules of thumb: a failed survey leaves that region unsurveyed, so look at why it failed before deciding (a repeat with nothing changed in memory or in your own position estimate will be returned by your prediction check, so standing still and asking again does not help); survey a region that was never surveyed; re-survey where customers sit when your knowledge is older than about 60 s or a door event suggests someone arrived or left; offer serve_coffee once for a customer who arrived and sat down and has no task yet; otherwise stay idle (surveys cost time and battery).
+A serve_coffee handover asks the coffee station to make a coffee for one customer; the delivery follows from there. Served status comes from shared memory: a customer is served only when a robot recorded a sensor-verified delivery to them; arrival is context, not a reason by itself.
+Rules of thumb: a failed survey leaves that region unsurveyed, so look at why it failed before deciding (a repeat with nothing changed in memory or in your own position estimate will be returned by your prediction check, so standing still and asking again does not help); survey a region that was never surveyed; re-survey where customers sit when your knowledge is older than about 60 s or a door event suggests someone arrived or left; a present, seated customer whose served status is NO and who has no active order may want a coffee, whether they arrived while you watched or were already there: you decide whether and for whom to offer serve_coffee (never while served status or orders are UNKNOWN); otherwise stay idle (surveys cost time and battery).
 A survey can start by scanning from where you stand: add "look_here": true and optionally "look_at": [x, y] (it then turns toward that point first, then continues with other viewpoints).
 Answer only JSON: {{"plan": [{{"skill": "survey", "params": {{"targets": ["<region>"], "look_here": false, "look_at": null}}}}] or [{{"skill": "navigate_to", "params": {{"target": "<place>"}}}}] or [{{"skill": "offer_handover", "params": {{"kind": "serve_coffee", "person": "<customer id>"}}}}] or [], "why": "<one sentence>"}}"""
         out, txt, dt = self.ctx.planner.ask_json(prompt, key="plan")
@@ -282,19 +305,30 @@ Answer only JSON: {{"plan": [{{"skill": "survey", "params": {{"targets": ["<regi
 
 
     def offer_from_duty(self, step, cust, coffee, why):
-        """The planner chose to offer serve_coffee for a customer. Offered only for a PRESENT customer in this robot's memory
-        with no serve_coffee task yet (refusals are journalled, never retried here); the EventLog carries it to capable robots."""
+        """The planner chose to offer serve_coffee for a customer. Offered only for a PRESENT, seated customer in this robot's memory
+        whose served status was READ from shared Neo4j memory as not served for this visit, and with no active order in the
+        EventLog (refusals are journalled, never retried here). Unknown served status or unreadable orders refuse the offer."""
         p = dict(step.get("params") or {})
         kind, person = p.pop("kind", None), p.get("person")
+        c = cust.get(person) or {}
+        sv, orders = getattr(self, "_duty_served", None) or {"ok": False, "error": "not read"}, getattr(self, "_duty_orders", None) or {"ok": False, "error": "not read"}
+        seated = c.get("posture") == "sitting" or bool(c.get("table"))
         bad = (f"kind {kind!r} is not serve_coffee" if kind != "serve_coffee" else
-               f"{person!r} is not a present customer in memory" if (cust.get(person) or {}).get("status") != "present" else
-               f"a serve_coffee task for {person} already exists ({coffee.get(person)})" if coffee.get(person) else None)
+               f"{person!r} is not a present customer in memory" if c.get("status") != "present" else
+               f"{person} is not seated (posture {c.get('posture')!r}, table {c.get('table')!r})" if not seated else
+               f"served status of {person} is unknown ({sv.get('error')}): an absent fact is only 'not served' after a successful read" if not sv.get("ok") else
+               f"{person} is already served this visit (shared memory)" if (sv["by"].get(person) or {}).get("served") else
+               f"task log unreadable ({orders.get('error')}): cannot rule out an active order" if not orders.get("ok") else
+               f"an active order for {person} exists ({orders['by'][person]})" if orders["by"].get(person) else None)
         if bad:
             self.ctx.journal("duty_offer_refused", step=step, reason=bad); return None
         try:
             from ..core import HandoverTools
-            rec = HandoverTools(self.ctx).offer("serve_coffee", {"person": person}, cause=f"go2_duty:{person}", vouched=[person], via="planner_duty")
-            self.ctx.journal("duty_offer", kind="serve_coffee", person=person, why=why, rec=rec)
+            visit = int(float(c.get("visit_started") or c.get("first_seen") or 0.0))
+            n = len(orders.get("all", {}).get(person) or []) + 1          # a new order after a failed delivery gets its own task id
+            rec = HandoverTools(self.ctx).offer("serve_coffee", {"person": person}, cause=f"go2_duty:{person}:visit{visit}:order{n}",
+                                                vouched=[person], via="planner_duty")
+            self.ctx.journal("duty_offer", kind="serve_coffee", person=person, why=why, rec=rec, served_read="ok, not served", order_n=n)
             return rec
         except Exception as e:
             self.ctx.journal("duty_offer_refused", step=step, reason=f"{type(e).__name__}: {str(e)[:300]}")

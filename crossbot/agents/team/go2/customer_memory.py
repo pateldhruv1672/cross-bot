@@ -159,6 +159,8 @@ Answer only JSON: {{"same_as": "<customer id or null>", "confidence": <0-1>, "wh
         decisions, log = [], list(s.get("log", []))
         for m in s["matched"]:
             c = registry.customers[m["id"]]
+            if c.get("status") == "left":                 # came back: a new visit (served memory counts per visit)
+                c["visit_started"] = s["t"]
             c.update({"xy": [round(v, 3) for v in m["xy"]], "table": m.get("table"), "seat": m.get("seat"), "posture": m.get("posture"),
                       "last_seen": s["t"], "n_obs": c.get("n_obs", 0) + 1, "misses": 0, "status": "present"})
             if m.get("appearance") and not c.get("appearance"):
@@ -181,7 +183,7 @@ Answer only JSON: {{"same_as": "<customer id or null>", "confidence": <0-1>, "wh
             cid = registry.new_id(arrival_id if arrived else None)
             registry.customers[cid] = {"xy": [round(v, 3) for v in d["xy"]], "table": d.get("table"), "seat": d.get("seat"),
                                        "posture": d.get("posture"), "appearance": d.get("appearance"), "first_seen": s["t"], "last_seen": s["t"],
-                                       "n_obs": 1, "misses": 0, "status": "present", "new_arrival": arrived,
+                                       "n_obs": 1, "misses": 0, "status": "present", "new_arrival": arrived, "visit_started": s["t"],
                                        **({"arrival_evidence": ev_arr} if ev_arr else {})}
             decisions.append({"k": d.get("k"), "id": cid, "decision": (f"new arrival ({ev_arr})" if ev_arr else "new arrival") if arrived else ("registered (place not seen before)" if baseline else "registered (first look at this region)"),
                               "how": "not matched by position or appearance to anyone remembered",

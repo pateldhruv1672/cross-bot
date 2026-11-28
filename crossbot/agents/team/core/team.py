@@ -334,6 +334,13 @@ class PlannerAgent(Agent):
         t, k = state["task"], self.kind(state)
         ev = sorted({fid for c in check.checked for fid in c.get("fact_ids", [])[:1]})
         recs = [self.ho.complete(t, t["token"], {"env": t["env"], "steps": len([h for h in state.get("history") or [] if h.get("executed")])}, ev)]
+        try:                         # served memory: only after a sensor-verified delivery to the person's table (core/served.py)
+            from .served import record_if_delivered
+            sv = record_if_delivered(self.ctx, state)
+            if sv:
+                recs.append({"op": "served", **sv})
+        except Exception as e_:
+            self.ctx.journal("served_record_error", task=t.get("task_id"), error=f"{type(e_).__name__}: {str(e_)[:200]}")
         offered = {h.get("kind") for h in state.get("handovers") or [] if h.get("op") == "offer"}
         if not self.ctx.baseline:
             recs += self.follow_ons(state, check)
