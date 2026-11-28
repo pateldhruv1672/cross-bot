@@ -418,7 +418,8 @@ class Perceiver:
         self.last_finish = None
 
     # ---- SAM 3
-    # e2ediag_1: Sam3Client (multiprocessing.connection) has no read timeout and the SAM 3 server serves ONE client at a time. With
+    # Sam3Client now connects per request with its own connect/read deadlines (the server serves ONE client at a time, so a held
+    # connection monopolised it). The thread deadlines below stay as a second guard. e2ediag_1 history: with
     # the server held by another connection the handshake blocked for minutes, the single perception worker stalled and every
     # survey view hit 'perception worker > 180 s'. Every SAM 3 call now runs under a deadline in its own thread; on expiry the
     # connection is closed and dropped, so the worker returns an error instead of hanging.
@@ -456,7 +457,8 @@ class Perceiver:
         errs = []
         for port in self.ports:
             try:
-                self.seg = self._deadline(lambda: Sam3Client(port, key=key, timeout_s=8.0), self.sam3_connect_s, f"SAM 3 connect :{port}")
+                self.seg = self._deadline(lambda: Sam3Client(port, key=key, timeout_s=8.0, connect_timeout_s=6.0, read_timeout_s=20.0),
+                                          self.sam3_connect_s, f"SAM 3 connect :{port}")
                 self.port, self.err = port, None
                 return True
             except Exception as e:
