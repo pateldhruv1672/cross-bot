@@ -14,6 +14,7 @@ are the skill layer's code, imported unchanged. Only the BODY is stubbed here (l
     service (127.0.0.1:18741) on each re-stamped frame (real masks on the real image), or 'unavailable' with the reason.
 """
 from __future__ import annotations
+import os
 import json, math, threading, time
 from pathlib import Path
 
@@ -41,6 +42,8 @@ class StubBody:
         self.cmd = (0.0, 0.0, 0.0); self.drives = []; self.n = 0; self.next_t = 0.0; self._top = None; self._ring = []
         self.ring_keep = 20                       # as cafe_body (_top_ring[-20:]); the E1 emulation raises it (labelled)
         self.perc, self.fixture_perc = None, {}
+        # LABELLED harness fixture: people result of the fixture frames: ok (none seen) | unavailable | none (no result, pending)
+        self.fixture_people = os.environ.get("CROSSBOT_HARNESS_FIXTURE_PEOPLE", "ok")
         if frames == "tc_r1":
             self._load_tc_r1()
             if use_sam3:
@@ -94,8 +97,13 @@ class StubBody:
             fr = self._fixture_frame(t) if self.kind == "fixture" else self._tc_frame(t)
             self._top = fr; self._ring = (self._ring + [fr])[-self.ring_keep:]
             if self.kind == "fixture":
-                self.fixture_perc[fr["frame_id"]] = {"status": "ok", "frame_id": fr["frame_id"], "segmenter": "fixture (no detector)", "latency_s": 0.0,
-                                                     "people": {"status": "ok", "items": []}, "tables": {"status": "ok", "items": []}}
+                if self.fixture_people == "none":
+                    pass                                       # no perception result at all (people stay pending)
+                else:
+                    ppl = ({"status": "ok", "items": []} if self.fixture_people == "ok"
+                           else {"status": "unavailable", "items": [], "why": "fixture: segmenter unavailable (labelled)"})
+                    self.fixture_perc[fr["frame_id"]] = {"status": "ok", "frame_id": fr["frame_id"], "segmenter": "fixture (no detector)", "latency_s": 0.0,
+                                                         "people": ppl, "tables": {"status": "ok", "items": []}}
                 for k in list(self.fixture_perc)[:-self.ring_keep]:
                     self.fixture_perc.pop(k, None)
             elif self.perc is not None:
