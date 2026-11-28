@@ -17,6 +17,9 @@ policies:
   go2/inspect: {kind: classical, backend: sam3_perception, embodiment: go2, config: {module: crossbot.perception.pipeline}, status: implemented}
   go2/look_around: {kind: classical, backend: in_place_turns+sam3+depth+lidar, embodiment: go2, config: {module: crossbot.robots.go2.cafe_controller}, status: implemented, notes: "offline harness only (2026-11-28); no walking"}
   go2/advance: {kind: classical, backend: live_lidar_depth_corridor, embodiment: go2, config: {module: crossbot.robots.go2.cafe_controller}, status: implemented, notes: "offline harness only (2026-11-28); 0.60 m walk gate applies, fail-closed"}
+  g1/look_around: {kind: classical, backend: waist_sweep_or_in_place_turn+g1_top_cam+mid360, embodiment: g1, config: {module: crossbot.robots.g1.cafe_controller}, status: implemented, notes: "team side only (2026-11-28, g1TopCamera); executor primitive pending in the G1 skill layer; g1_top_cam is an ADDED sensor"}
+  g1/advance: {kind: classical, backend: live_lidar_depth_corridor, embodiment: g1, config: {module: crossbot.robots.g1.cafe_controller}, status: implemented, notes: "team side only (2026-11-28); 0.60 m walk gate, fail-closed; executor primitive pending"}
+  g1/approach: {kind: classical, backend: perceived_table_stance+route_following, embodiment: g1, config: {module: crossbot.robots.g1.cafe_controller}, status: implemented, notes: "team side only (2026-11-28); stance from the perceived table edge; executor primitive pending"}
   g1/inspect: {kind: classical, backend: sam3_perception, embodiment: g1, status: implemented}
   xarm7_bimanual/inspect: {kind: classical, backend: sam3_perception, embodiment: xarm7_bimanual, status: implemented}
   common/report: {kind: scripted, backend: memory_report, config: {writes: shared canvas + operator channel}, status: implemented}

@@ -1,4 +1,10 @@
-"""Navigation agent (G1): moves the robot. Route to a station, table or person from the map and memory, doors on the way,
+"""Navigation agent (G1): moves the robot. Since the g1_top_cam change (g1TopCamera/teamLayer) it never chooses a stance at a
+table: approach(table, side) and carry(object, dest, side) end at the stance computed from the table the robot PERCEIVES
+(topview.stance: measured edge + executor place standoff; ledger G1-T3); the authored layout approach for tables is the
+labelled baseline CROSSBOT_G1_AUTHORED_APPROACH=1 (G1-T9). Every remaining code decision is journalled as a fallback
+(G1-T1 path, G1-T2 pickup stance, G1-T4 start pose, G1-T5 doors; rules.CODE_DECISIONS).
+
+Earlier description: Route to a station, table or person from the map and memory, doors on the way,
 then an arrival check. It runs the walk skills of the G1 skill layer (navigate_to, carry, open_door); WHERE to go is the
 Planner's decision, and every move has passed Safety first.
 
@@ -22,7 +28,8 @@ from langgraph.graph import END
 from crossbot.agents.team.core import ExecutorAgent
 
 from . import memory as M
-from .rules import start_pose_file
+from . import topview as TV
+from .rules import start_pose_file, authored_approach_baseline
 from . import skills as S
 
 
@@ -81,6 +88,11 @@ class G1Navigation(ExecutorAgent):
         self.limits, self.pri = limits, M.priors(ctx.pack)
         self._map = None
 
+    def _is_table(self, eid) -> bool:
+        e = self.ctx.canvas.g.entities.get(eid)
+        typ = getattr(e, "type", None) or ((self.pri.get(eid) or {}).get("type"))
+        return str(typ or "") == "table" or str(eid or "").startswith("table")
+
     def plan_route(self, start, dest):
         """A* waypoints [[x, y], ...] in the lab frame from start to dest; (None, reason) if no route."""
         from crossbot.robots.g1 import carry_route as CR
@@ -132,8 +144,28 @@ class G1Navigation(ExecutorAgent):
                     self.ctx.journal("start_pose", source="executor ready.json robot_pose_lab (measured; pelvis odometry stand-in)", pose=rp)
             except Exception as e:
                 self.ctx.journal("start_pose_error", reason=f"{type(e).__name__}: {str(e)[:200]}")
-        ap = M.approach_pose(self.pri, target)
-        dest = ap or M.position(g, self.pri, target)
+        stance = None
+        if skill == "approach" or (skill == "carry" and params.get("side")):
+            view = TV.read(self.ctx)
+            tid, side = (params.get("table"), params.get("side")) if skill == "approach" else (params.get("dest"), params.get("side"))
+            stance = TV.stance(view.get("view"), tid, side)
+            stance["view_age_s"] = TV.age_s(view.get("view"))
+            stance["via"] = view.get("via")
+            target = tid
+            ap = stance.get("stance")
+            if ap:
+                self.ctx.fallback("G1-T3", f"g1_navigation {skill}({tid}, {side})", "stance geometry from the perceived edge and the executor's "
+                                  f"place standoff: {ap}", stance=stance)
+        elif authored_approach_baseline() or not self._is_table(target):
+            ap = M.approach_pose(self.pri, target)
+            if ap and self._is_table(target):
+                self.ctx.fallback("G1-T9", f"g1_navigation {skill}({target})", "authored table approach pose (labelled baseline flag)")
+            elif ap:
+                self.ctx.fallback("G1-T2", f"g1_navigation {skill}({target})", "authored approach pose of a non-table target "
+                                  "(the executor's pick admission requires the tray pickup pose)")
+        else:
+            ap = None                                      # team mode: no authored pose for a table (Safety S12 refuses this step)
+        dest = ap or (None if stance is not None else M.position(g, self.pri, target))
         e = self.ctx.canvas.g.entities.get(target)
         reg = self.ctx.canvas.g.regions.get(target)
         if dest is None and reg is not None and getattr(reg, "polygon", None):   # a region: its map polygon's centroid
@@ -152,10 +184,17 @@ class G1Navigation(ExecutorAgent):
                 if p and seg_dist(p, start, dest) <= self.limits.route_door_margin_m:
                     doors.append({"door": eid, "state": M.value(g, eid, "door_state"), "dist_to_route_m": round(seg_dist(p, start, dest), 2)})
         wps, why = (self.plan_route(start, dest) if skill != "open_door" else (None, "open_door: no route"))
-        nav = {"t": time.time(), "skill": skill, "target": target, "start": start, "dest_point": dest,
+        if stance is not None and stance.get("error"):
+            why = "no stance: " + stance["error"]
+        if wps:
+            self.ctx.fallback("G1-T1", f"g1_navigation {skill}({target})", f"path geometry by A* on the authored occupancy grid ({len(wps)} waypoints)")
+        if start is not None and skill != "open_door":
+            self.ctx.fallback("G1-T4", f"g1_navigation {skill}({target})", "route start from the own last body report / ready.json pose "
+                              "(executor pelvis pose, its G1-S3)")
+        nav = {"t": time.time(), "skill": skill, "target": target, "start": start, "dest_point": dest, "stance": stance,
                "dest_kind": "approach" if ap else "position", "straight_m": round(M.dist2(start, dest), 2) if start and dest else None,
                "route": wps, "route_error": why, "route_m": round(sum(math.dist(a, b) for a, b in zip(wps, wps[1:])), 2) if wps else None,
-               "map": "env pack occupancy grid (authored; labelled evaluation input)",
+               "map": "env pack occupancy grid (authored; labelled evaluation input; ledger G1-T1)",
                "doors_on_route": doors, "speed_limit_mps": min(self.limits.max_base_speed_mps, float(self.ctx.resume.locomotion.nav_speed_mps))}
         note = (f"route {skill} -> {target}: {len(wps)} waypoints, {nav['route_m']} m (straight {nav['straight_m']} m), doors {[d['door'] for d in doors]}"
                 if wps else f"route {skill} -> {target}: NO route ({why})")
@@ -169,20 +208,29 @@ class G1Navigation(ExecutorAgent):
                 continue
             if "open_door" not in self.ctx.caps:
                 w["visits"].append(self.visit(f"door {d['door']} closed on the route; this body cannot open doors")); continue
+            self.ctx.fallback("G1-T5", f"g1_navigation move -> {nav['target']}", f"door {d['door']} closed on the route: opened by code first")
             for sk, pr in (("navigate_to", {"target": d["door"]}), ("open_door", {"door": d["door"]})):
                 r = S.execute(self.ctx, state, sk, pr, self.name)
                 pre.append({"skill": sk, "params": pr, "ok": r["success"], "why": r.get("failure_reason")})
                 w["visits"].append(self.visit(f"door {d['door']}: {sk} {'ok' if r['success'] else 'failed: ' + str(r.get('failure_reason'))}"))
         st = state["step"]
         extra = {}
-        if nav.get("route") and st["skill"] in ("navigate_to", "carry"):
+        if st["skill"] in ("approach", "carry") and nav.get("stance") is not None and not (nav["stance"] or {}).get("stance"):
+            w["rec"] = {"op": "execute", "skill": st["skill"], "params": dict(st.get("params") or {}), "success": False, "not_executed": True,
+                        "failure_reason": "not executed: " + str(nav.get("route_error")), "facts": [], "telemetry": {}, "evidence": [],
+                        "door_steps": pre, "route_passed": False}
+            return {"work": w}
+        if nav.get("route") and st["skill"] in ("navigate_to", "carry", "approach"):
             # agreed live payload (cross-bot/state/parallelRun/e2eLive/g1Commands): route = coffee_lab-frame [x, y] waypoints,
-            # approach = [x, y, yaw_deg] from the pack map when the target has one, arrival = tolerances the executor must meet
+            # approach = [x, y, yaw_deg] the walk must end at, arrival = tolerances the executor must meet
             extra = {"route": nav["route"]}
             if nav.get("dest_kind") == "approach" and nav.get("dest_point"):
                 extra["approach"] = [round(float(v), 3) for v in nav["dest_point"][:3]]
+            if nav.get("stance"):
+                extra["stance_source"] = "perceived: g1_top_cam table edge + executor place standoff (G1-T3)"
+                extra["stance"] = (nav["stance"] or {}).get("stance")
             extra["arrival"] = {"pos_tol_m": self.limits.arrival_tolerance_m, "yaw_tol_deg": self.limits.arrival_yaw_tolerance_deg}
-        if not extra and st["skill"] in ("navigate_to", "carry"):
+        if not extra and st["skill"] in ("navigate_to", "carry", "approach"):
             self.ctx.journal("fallback", id="F10", where=f"g1_navigation {st['skill']} {st.get('params')}",
                              why="no route passed (" + str(nav.get("route_error")) + "); the skill layer decides the path")
         w["rec"] = {**S.execute(self.ctx, state, st["skill"], dict(st.get("params") or {}), self.name, extra_args=extra), "door_steps": pre,

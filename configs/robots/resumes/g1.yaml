@@ -48,6 +48,9 @@ manipulation:
   status: estimate
 skills:
   - {name: navigate_to, policy: g1/navigate}
+  - {name: look_around, policy: g1/look_around}
+  - {name: advance, policy: g1/advance}
+  - {name: approach, policy: g1/approach}
   - {name: inspect, policy: g1/inspect}
   - {name: survey, policy: g1/survey}
   - {name: report, policy: common/report}

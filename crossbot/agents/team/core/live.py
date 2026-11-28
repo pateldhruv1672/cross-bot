@@ -179,7 +179,11 @@ class CoreLiveWorldServer(LiveWorldServer):
             with self.lock:
                 self.calls.append((robot, "observe", None, True))
             facts = self.ready_pose_facts(robot) + self.ready_person_facts(robot)
-            return {"entities": [], "facts": facts, "robot": robot,
+            ex_ = self.routes.get(robot)
+            rd_ = (self.ready(ex_) if ex_ else None) or {}
+            # executor-published measurements the team reads as given (g1TopCamera contract): never converted to symbolic state
+            view = {k: rd_.get(k) for k in ("top_view", "loaded_motion", "pose_estimate", "t_wall") if rd_.get(k) is not None}
+            return {"entities": [], "facts": facts, "robot": robot, "executor_view": view or None,
                     "backend": "live (no symbolic observation; facts only from skill results" + (" and the executor's ready.json pose)" if facts else ")")}
         if op != "execute":
             return super().handle(op, *a)                        # hello / safe_stop / calls bookkeeping

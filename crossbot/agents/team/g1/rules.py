@@ -22,6 +22,10 @@ class G1Limits:
     arrival_yaw_tolerance_deg: float = 15.0  # heading check at an approach pose that has a yaw (pack map)
     route_door_margin_m: float = 1.2       # a door within this distance of the straight route is "on the route"
     lease_margin_s: float = 20.0           # stop waiting this long before the claim lease ends
+    top_view_max_age_s: float = 5.0        # g1_top_cam view older than this is stale (executor republishes ready.json ~1 Hz; a G1 at
+                                           # 0.5 m/s moves 2.5 m in 5 s, more than one advance step): engineering margin, ledger G1-T7
+    min_seen_fraction: float = 0.95        # part of a step's swept corridor / a stance's front space that must have been observed
+                                           # (fail-closed: unknown counts as unseen); engineering margin, ledger G1-T7
 
     @classmethod
     def from_resume(cls, resume) -> "G1Limits":
@@ -30,8 +34,9 @@ class G1Limits:
                    bimanual_payload_kg=float(m.bimanual_payload_kg))
 
 
-MOBILITY_SKILLS = ("navigate_to", "carry", "open_door")          # handled by the Navigation agent
-OBSERVATION_SKILLS = ("survey", "inspect")                        # allowed before accepting a task (no contact, no carrying)
+MOBILITY_SKILLS = ("navigate_to", "carry", "open_door", "approach")   # handled by the Navigation agent (advance goes to the skill layer as is)
+OBSERVATION_SKILLS = ("survey", "inspect", "look_around")         # allowed before accepting a task (no contact, no carrying)
+PERCEPTION_WALKS = ("advance", "approach")                        # walks admitted on the live top view (fresh view, sigma + clearance gates)
 MANIPULATION_SKILLS = ("pick", "place", "press", "handover", "carry", "move_arm_to", "open_door")
 
 
@@ -68,3 +73,41 @@ def on_stale_kinds(kind_spec) -> list:
         if k:
             out.append(k)
     return out
+
+
+def authored_approach_baseline() -> bool:
+    """LABELLED BASELINE (CROSSBOT_G1_AUTHORED_APPROACH=1): walks to a table may end at the env pack's authored approach pose
+    (navigate_to / carry to the table), as before the top camera. Off in team mode: the delivery stance comes from the
+    planner's approach(table, side) against the table the robot perceives. Never deleted; every use is fallback G1-T9."""
+    return os.environ.get("CROSSBOT_G1_AUTHORED_APPROACH") == "1"
+
+
+# Decisions still made by CODE for the G1 (not by the planner), fallback-ledger style. Journalled once at team build
+# ("code_decisions") and, each time one is used, as a fallback with its id so the run result lists it. Target: zero.
+CODE_DECISIONS = [
+    {"id": "G1-T1", "where": "g1_navigation.plan_route (navigate_to, approach, carry)",
+     "what": "path geometry: A* on the env pack's authored occupancy grid between the planner's destination and the own pose",
+     "why": "no perceived local map yet; the planner picks where to go, code picks the path (like cuRobo inside an arm skill)",
+     "target": "path from a short-term local map built from g1_top_cam + MID-360 views"},
+    {"id": "G1-T2", "where": "g1_navigation navigate_to(tray)",
+     "what": "pickup stance = the executor's authored tray approach pose", "why": "the executor's pick admission requires that pose",
+     "target": "approach(pickup surface, side) on the perceived counter once the executor accepts a perceived pickup stance"},
+    {"id": "G1-T3", "where": "topview.stance (approach)",
+     "what": "stance = perceived edge midpoint + executor place_standoff_m along the perceived outward normal, facing the table",
+     "why": "geometry from the planner's (table, side) and the measured edge; no choice", "target": "kept (geometry), listed for completeness"},
+    {"id": "G1-T4", "where": "g1_navigation.route start",
+     "what": "route start = own last body report, else ready.json robot_pose_lab (executor pelvis pose, its G1-S3)",
+     "why": "no fused localisation published by the G1 yet", "target": "pose_estimate from MID-360 + top camera localisation"},
+    {"id": "G1-T5", "where": "g1_navigation.move", "what": "a door memory says is closed on the route is opened first (navigate_to + open_door)",
+     "why": "legacy door handling inside the walk", "target": "the planner chooses open_door from the view (not live on the G1; unused in the cafe)"},
+    {"id": "G1-T6", "where": "G1Planner (claim keep-alive, refresh mode, loop guard, completion withheld)",
+     "what": "lease renewal, entering the refreshing phase on a stale precondition, the no-progress stop, withholding completion "
+             "until the Tray verifier passed", "why": "process bookkeeping and verification; the step itself is always Qwen's",
+     "target": "kept as bookkeeping/verification"},
+    {"id": "G1-T7", "where": "rules.G1Limits", "what": "top view max age 5 s, min seen fraction 0.95",
+     "why": "engineering margins until measured on the sensor", "target": "values from the stationary capture (g1TopCamera coordinatorNotes.geometry)"},
+    {"id": "G1-T8", "where": "G1Planner.demo_intake", "what": "configured demo table (CROSSBOT_G1_DEMO_TABLE)",
+     "why": "one-coffee demo only", "target": "unset in team runs (run_cafe clears it)"},
+    {"id": "G1-T9", "where": "g1_navigation / safety S12", "what": "authored table approach pose (CROSSBOT_G1_AUTHORED_APPROACH=1)",
+     "why": "labelled baseline", "target": "never in team mode"},
+]

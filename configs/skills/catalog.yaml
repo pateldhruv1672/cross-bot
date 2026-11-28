@@ -74,6 +74,14 @@ skills:
     effects: []
     success: "walked distance and the live clearance measured on the way"
     nominal_s: 15
+  approach:
+    description: "walk to a stance in front of the chosen side of a table the robot perceives in its own camera view (stance from the measured table edge and the body's place reach, not an authored layout pose), facing the table; obeys the walk gate and live clearance like every walk; ends within the arrival tolerance"
+    params: {table: entity, side: string}
+    requires: {mobile: true, sensor_any: [rgbd_camera]}
+    pre: []
+    effects: ["near(self, table)"]
+    success: "robot at the perceived stance facing the table side; memory fact near(robot, table)"
+    nominal_s: 30
   inspect:
     description: "look at an entity from close range and record what it shows (status panels, labels, parts)"
     params: {target: entity}

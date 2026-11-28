@@ -20,10 +20,24 @@ G1 rules:
   S11 loaded walk while holding the tray the only way to move is carry(object, dest) (the executor's loaded-walk skill),
                   never navigate_to.
   S13 demo        one-coffee demo (CROSSBOT_G1_DEMO_TABLE): carry/place only to the configured table; replaces S6 there.
-  S12 approach    on the live body a walk must end at a map approach pose (the executor checks arrival against it): a
-                  target without one (a station, a person) is refused with the objects or table that do have one."""
+  S12 approach    on the live body a walk must end at a stance the executor can check: to a TABLE only approach(table, side)
+                  (stance from the perceived table; navigate_to / carry to a table only under the labelled baseline flag
+                  CROSSBOT_G1_AUTHORED_APPROACH=1); to anything else navigate_to needs a map approach pose (the tray pickup).
+  S14 G1-L1       carry and place are refused until the executor publishes loaded_motion.certified = true (fail-closed: not
+                  published counts as not certified); no look_around, advance or approach while holding the tray either.
+  S15 view        advance and approach need a fresh g1_top_cam view (published, stamped, not older than top_view_max_age_s).
+  S16 advance     numeric bearing in [-180, 180] and distance in (0, 2] m; in the published sector at that bearing the floor
+                  must be observed at least that far (floor_observed_to_m) and the nearest return must leave the pack's
+                  clearance radius after it (plus advance_m / seen_fraction when the producer publishes them); own pose
+                  sigma known and <= the pack's sigma limit (the 0.60 m walk gate, fail-closed).
+  S17 approach    the table and side must be in the fresh view, the side free and seen, the stance computable from measured
+                  geometry and the executor's place standoff, the stance >= the human stop distance from every person in the
+                  view and in memory; same sigma gate as S16.
+  S18 look_around headings 1..12, look_at [x, y] when given.
+Every rule only refuses (veto-only); none proposes a step."""
 from __future__ import annotations
 
+import math
 from typing import Any, Dict, Optional
 
 from crossbot.agents.team.core import SafetyNode
@@ -32,7 +46,8 @@ from crossbot.runtime import task_planner as TPL
 from crossbot.tasks import handover as H
 
 from . import memory as M
-from .rules import MOBILITY_SKILLS, OBSERVATION_SKILLS, live_skills, demo_table
+from . import topview as TV
+from .rules import MOBILITY_SKILLS, OBSERVATION_SKILLS, PERCEPTION_WALKS, live_skills, demo_table, authored_approach_baseline
 
 
 class G1Safety(SafetyNode):
@@ -40,10 +55,11 @@ class G1Safety(SafetyNode):
         self.limits, self.pri = limits, M.priors(ctx.pack)
         super().__init__(spec, ctx, rules=[self.s2_phase, self.s4_hands, self.s5_near, self.s6_fresh_target, self.s7_people,
                                            self.s8_tray, self.s9_noop, self.s10_live_body, self.s11_loaded_walk,
-                                           self.s12_approach])
+                                           self.s12_approach, self.s14_loaded_motion, self.s15_view, self.s16_advance,
+                                           self.s17_approach, self.s18_look_around])
 
     def s2_phase(self, step, state, ctx) -> Optional[str]:
-        if state.get("phase") == "refreshing" and step.get("skill") not in OBSERVATION_SKILLS + ("navigate_to",):
+        if state.get("phase") == "refreshing" and step.get("skill") not in OBSERVATION_SKILLS + ("navigate_to", "advance", "approach"):
             return "S2 phase: the task is claimed but not accepted (preconditions being refreshed); only observing and walking are allowed"
         return None
 
@@ -96,7 +112,7 @@ class G1Safety(SafetyNode):
         return None
 
     def s7_people(self, step, state, ctx) -> Optional[str]:
-        if step.get("skill") not in MOBILITY_SKILLS:
+        if step.get("skill") not in MOBILITY_SKILLS or step.get("skill") == "approach":    # approach: S17 checks the perceived stance
             return None
         p = step.get("params") or {}
         dest = p.get("dest") or p.get("target") or p.get("door")
@@ -134,19 +150,161 @@ class G1Safety(SafetyNode):
         return (f"S11 loaded walk: holding {mine}; move with carry(object={mine[0]}, dest=<table>) instead of navigate_to"
                 if mine else None)
 
+    def is_table(self, ctx, eid) -> bool:
+        e = ctx.canvas.g.entities.get(eid)
+        typ = getattr(e, "type", None) or ((self.pri.get(eid) or {}).get("type"))
+        return str(typ or "") == "table" or str(eid or "").startswith("table")
+
     def s12_approach(self, step, state, ctx) -> Optional[str]:
         if live_skills() is None or step.get("skill") not in ("navigate_to", "carry"):
             return None
         p = step.get("params") or {}
         tgt = p.get("dest") if step.get("skill") == "carry" else p.get("target")
+        if self.is_table(ctx, tgt) and not authored_approach_baseline():
+            if step.get("skill") == "carry" and p.get("side"):
+                return None                               # carry to a perceived stance (S14 still refuses it while G1-L1 holds)
+            return (f"S12 approach: walking to table {tgt} ends at a stance on a side of the table you perceive: approach(table={tgt}, side=<side>) "
+                    f"(the authored layout pose is a baseline only)")
         if M.approach_pose(self.pri, tgt):
             return None
         g = ctx.mem()
         on_it = sorted(f.subject for f in M.current(g) if f.predicate == "on" and f.obj == tgt and M.approach_pose(self.pri, f.subject))
         table = M.value(g, tgt, "sitting_at")
-        hint = (f"; objects on it with one: {on_it} (navigate_to the object itself)" if on_it else "") + \
-               (f"; {tgt} sits at {table}: go to {table}" if table else "")
-        return f"S12 approach: {tgt} has no map approach pose, which the live body needs to end a walk" + hint
+        hint = (f"; objects on it with one: {on_it}" if on_it else "") + (f"; {tgt} sits at {table}" if table else "")
+        return f"S12 approach: {tgt} has no map approach pose, which the live body needs to end a navigate_to" + hint
+
+    def _view(self, ctx):
+        v = TV.read(ctx)                                   # always the newest publication: the producer's freshness limit is 0.5 s
+        return v, v.get("view")
+
+    def _holding(self, ctx):
+        return sorted(f.subject for f in M.current(ctx.mem()) if f.predicate == "held_by" and f.obj == ctx.robot)
+
+    def s14_loaded_motion(self, step, state, ctx) -> Optional[str]:
+        sk = step.get("skill")
+        if sk in ("carry", "place"):
+            v, _ = self._view(ctx)
+            lm = v.get("loaded_motion")
+            if not (isinstance(lm, dict) and lm.get("certified") is True):
+                why = (lm or {}).get("reason") if isinstance(lm, dict) else "the executor published no loaded_motion status"
+                return f"S14 G1-L1: {sk} refused, loaded motion not certified ({why})"
+        if sk in ("look_around", "advance", "approach") and self._holding(ctx):
+            return f"S14 G1-L1: holding {self._holding(ctx)}; {sk} moves the loaded body, which is not certified"
+        return None
+
+    def s15_view(self, step, state, ctx) -> Optional[str]:
+        if step.get("skill") not in PERCEPTION_WALKS:
+            return None
+        v, tv = self._view(ctx)
+        why = TV.refusal(tv, self.limits.top_view_max_age_s)
+        return None if why is None else f"S15 view: {why} (via {v.get('via')}); {step.get('skill')} needs a fresh top-camera view"
+
+    def _sigma_gate(self, ctx) -> Optional[str]:
+        from crossbot.agents.team.core.predict import own_sigma_known
+        try:
+            from crossbot.agents.team.core.clearance import envelope
+            lim = float(envelope(ctx.pack)["sigma_limit_m"])
+        except Exception:
+            lim = 0.6
+        s = own_sigma_known(ctx.mem(), ctx.robot)
+        if s is None:
+            return ("own position sigma unknown (no own at_position from the live executor within 30 s with a finite published sigma); "
+                    "the walk gate is fail-closed")
+        if s > lim:
+            return f"own sigma {s:.2f} m > walk limit {lim:.2f} m"
+        return None
+
+    def s16_advance(self, step, state, ctx) -> Optional[str]:
+        if step.get("skill") != "advance":
+            return None
+        p = dict(step.get("params") or {})
+        try:
+            b, d = float(p.get("bearing_deg")), float(p.get("distance_m"))
+        except Exception:
+            return "S16 advance: needs numeric bearing_deg and distance_m"
+        if not (-180.0 <= b <= 180.0) or not (0.0 < d <= 2.0):
+            return f"S16 advance: bearing must be in [-180, 180] deg and distance in (0, 2] m (got {b}, {d})"
+        _, tv = self._view(ctx)
+        sec = TV.sector_for(tv, b)
+        if sec is None:
+            return f"S16 advance: no published free-space sector at bearing {b:+.0f} deg"
+        f = TV.sector_fields(sec)
+        if f["floor_seen_to_m"] is None or float(f["floor_seen_to_m"]) < d:
+            return (f"S16 advance: floor observed only to {f['floor_seen_to_m']} m in the sector at {float(f['bearing_deg']):+.0f} deg "
+                    f"(bound {f['bound']}), asked {d} m")
+        try:
+            from crossbot.agents.team.core.clearance import envelope
+            clr = float((envelope(ctx.pack).get("clearance_radius_m") or {}).get("default", 0.5))
+        except Exception:
+            clr = 0.5
+        if f["nearest_m"] is not None and d > float(f["nearest_m"]) - clr:
+            return (f"S16 advance: nearest return {f['nearest_m']} m ({f['bound']}) leaves less than the {clr} m clearance after {d} m")
+        if f["advance_m"] is not None and float(f["advance_m"]) < d:
+            return f"S16 advance: the executor admits {f['advance_m']} m in that sector, asked {d} m"
+        if f["seen_fraction"] is not None and float(f["seen_fraction"]) < self.limits.min_seen_fraction:
+            return f"S16 advance: only {f['seen_fraction']} of that corridor has been seen (needs {self.limits.min_seen_fraction})"
+        g = self._sigma_gate(ctx)
+        return f"S16 advance: {g}" if g else None
+
+    def s17_approach(self, step, state, ctx) -> Optional[str]:
+        if step.get("skill") != "approach":
+            return None
+        p = dict(step.get("params") or {})
+        tid, side = p.get("table"), p.get("side")
+        if not isinstance(tid, str) or not isinstance(side, str) or not tid or not side:
+            return "S17 approach: needs table (entity id) and side (a side name from the view)"
+        _, tv = self._view(ctx)
+        t = TV.table(tv, tid)
+        if t is None:
+            if (tv or {}).get("tables") is None:
+                return "S17 approach: the top view publishes no table candidates yet (unknown); approach cannot be checked"
+            return f"S17 approach: {tid} is not among the tables in the current view ({[x.get('id') for x in (tv or {}).get('tables') or []]})"
+        s = TV.side_of(t, side)
+        if s is None:
+            return f"S17 approach: side {side!r} of {tid} not in the view (sides: {[x.get('side') for x in t.get('sides') or []]})"
+        if s.get("free") is not True:
+            return f"S17 approach: side {side} of {tid} is not free in the view (clear {s.get('clear_m')} m)"
+        seen = s.get("seen_fraction")
+        if seen is None or float(seen) < self.limits.min_seen_fraction:
+            return f"S17 approach: only {seen} of the space in front of {tid} {side} has been seen (needs {self.limits.min_seen_fraction})"
+        stc = TV.stance(tv, tid, side)
+        if stc.get("error"):
+            return "S17 approach: " + stc["error"]
+        xy = stc["stance"][:2]
+        for q in (tv or {}).get("people") or []:
+            try:
+                r_, b_ = float(q["range_m"]), math.radians(float(q["bearing_deg"]))
+            except Exception:
+                return "S17 approach: a person in the view has no range/bearing; clearance cannot be checked"
+            lab = TV.to_lab(tv, [r_ * math.cos(b_), r_ * math.sin(b_)])
+            if lab is None:
+                return "S17 approach: the view has people but no capture pose; clearance to them cannot be checked"
+            dd = math.dist(lab, xy) - float(q.get("std_m") or 0.0)
+            if dd < self.limits.human_stop_distance_m:
+                return f"S17 approach: stance {xy} is {dd:.2f} m (minus std) from a person in view (< {self.limits.human_stop_distance_m} m)"
+        g = ctx.mem()
+        for f in M.current(g):
+            e = ctx.canvas.g.entities.get(f.subject)
+            if f.predicate == "at_position" and e is not None and getattr(e, "type", "") == "person" and isinstance(f.obj, list):
+                if M.dist2(xy, f.obj) < self.limits.human_stop_distance_m:
+                    return f"S17 approach: stance {xy} is {M.dist2(xy, f.obj):.2f} m from {f.subject} in memory (< {self.limits.human_stop_distance_m} m)"
+        sg = self._sigma_gate(ctx)
+        return f"S17 approach: {sg}" if sg else None
+
+    def s18_look_around(self, step, state, ctx) -> Optional[str]:
+        if step.get("skill") != "look_around":
+            return None
+        p = dict(step.get("params") or {})
+        la, h_ = p.get("look_at"), p.get("headings")
+        if la is not None and not (isinstance(la, (list, tuple)) and len(la) >= 2 and all(isinstance(v, (int, float)) for v in la[:2])):
+            return f"S18 look_around: look_at must be [x, y] (got {la!r})"
+        if h_ is not None:
+            try:
+                if not 1 <= int(float(h_)) <= 12:
+                    return f"S18 look_around: headings must be 1..12 (got {h_})"
+            except Exception:
+                return f"S18 look_around: headings must be a number (got {h_!r})"
+        return None
 
     def s9_noop(self, step, state, ctx) -> Optional[str]:
         g, p = ctx.mem(), step.get("params") or {}

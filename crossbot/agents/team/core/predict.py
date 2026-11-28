@@ -533,7 +533,22 @@ class ModelOutcomePredictor:
                   for k, v in sorted(memo.items(), key=lambda kv: -float(kv[1].get("t") or 0))[:3]]
         feas = self._feasibility(ctx.body, step)
         wam = self._wam(robot, step, mem_txt)
-        frame = _latest_frame(state, robot)
+        frame, frame_label, frame_why = None, None, None
+        hook = (getattr(ctx, "extra", None) or {}).get("check_frame")       # team-supplied frame for THIS step (G1: the cited top-camera frame)
+        strict = False
+        if callable(hook):
+            try:
+                tf = hook(state) or {}
+                strict = bool(tf.get("no_fallback"))
+                frame_why = tf.get("why")
+                if tf.get("path") and _Path(str(tf["path"])).exists():
+                    frame, frame_label = str(tf["path"]), tf.get("label")
+            except Exception as ex:
+                strict = True                               # a broken team hook never falls back to another image
+                frame_why = f"check_frame error {type(ex).__name__}: {str(ex)[:160]}"
+                ctx.journal("check_frame_error", error=frame_why) if hasattr(ctx, "journal") else None
+        if frame is None and not strict:
+            frame = _latest_frame(state, robot)
         prompt = (
             f"You are the outcome predictor of robot '{robot}' in a shared workspace. The robot's planner has ALREADY chosen the step "
             f"below. Do not suggest other steps. Predict what will happen if the robot executes it now.\n\n"
@@ -544,7 +559,8 @@ class ModelOutcomePredictor:
             + (f"WORLD MODEL ROLLOUT: {_json.dumps(wam, default=str)[:600]}\n" if wam is not None else "")
             + f"RECENT FAILED OR UNVERIFIED STEPS: {_json.dumps(fails, default=str)[:1200] if fails else 'none'}\n\n"
             f"SHARED MEMORY (facts, provenance, age; older facts may be stale):\n{mem_txt}\n\n"
-            + ("The image is the robot's own latest camera frame.\n" if frame else "No camera frame is available.\n")
+            + (((frame_label or "The image is the robot's own latest camera frame.") + "\n") if frame
+               else ("No camera frame is available" + (f" ({frame_why})" if frame_why else "") + ".\n"))
             + 'Answer ONLY JSON: {"p_success": <0..1, probability the step succeeds now>, "predicted_atoms": ["pred(subject, object)", ...] '
               '(facts that will hold afterwards, entity ids from memory), "failure_risk": "<main way it could fail>", "reasons": ["<short>", ...]}')
         content = ([_img_part(frame)] if frame else []) + [{"type": "text", "text": prompt}]
@@ -560,7 +576,7 @@ class ModelOutcomePredictor:
                 err = f"try {k_ + 1}: {type(ex).__name__}: {str(ex)[:140]}"
         lat = round(_time.time() - t0, 2)
         base = {"skill": sk, "params": params, "arm": step.get("arm"), "predictor": self.name, "model": self.model,
-                "frame": frame, "feasibility": feas, "wam": wam, "latency_s": lat, "inputs": {"facts_chars": len(mem_txt), "pose": pose}}
+                "frame": frame, "frame_label": frame_label, "frame_why": frame_why, "frame_strict": strict, "feasibility": feas, "wam": wam, "latency_s": lat, "inputs": {"facts_chars": len(mem_txt), "pose": pose}}
         if out is None:
             return {"ok": True, "p_success": None, "predicted_atoms": [], "failure_risk": None, "unavailable": True,
                     "reasons": [f"outcome predictor unavailable ({err}); step passed on to safety, listed as fallback PREDICT-UNAVAILABLE"],

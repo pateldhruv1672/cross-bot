@@ -28,6 +28,7 @@ from crossbot.tasks import handover as H
 from crossbot.core.world import parse_atom
 from . import memory as M
 from .memory_audit import refresh_options
+from . import topview as TV
 from .rules import OBSERVATION_SKILLS, live_skills, demo_table, on_stale_kinds
 
 TERMINAL = ("completed", "failed", "cancelled", "expired", "rejected")
@@ -42,30 +43,42 @@ class G1Planner(PlannerAgent):
 
     # ---------------- prompt for goal planning (running phase) ----------------
     def body_text(self) -> str:
+        """Facts about this body only (limits, sensors, what each walk ends at); no advice on which step to take."""
         r, L = self.ctx.resume, self.limits
         return (f"{self.ctx.robot}: {r.identity.name}; mobile {r.embodiment_class}, walks at up to {L.max_base_speed_mps} m/s; two dexterous "
-                f"hands, bimanual payload {r.manipulation.bimanual_payload_kg} kg; keeps {L.human_stop_distance_m} m from people; a tray needs both "
-                f"hands and must stay level (tilt limit {L.tray_tilt_max_deg} deg). To pick, place or inspect X you must first be near X itself "
-                f"(memory fact near({self.ctx.robot}, X)): navigate_to X with empty hands, or carry the held tray to a table (carry ends at the "
-                f"table's approach pose and reports near; then place directly, never walk there again). Do not compute distances yourself."
-                + ("" if live_skills() is None else f" Skills your body runs in this run: {list(live_skills())}."))
+                f"hands, bimanual payload {r.manipulation.bimanual_payload_kg} kg; human stop distance {L.human_stop_distance_m} m; a tray needs both "
+                f"hands; tray tilt limit {L.tray_tilt_max_deg} deg. Sensors: head D435, MID-360 lidar, and {TV.SENSOR}. pick, place and inspect "
+                f"of X need the memory fact near({self.ctx.robot}, X). look_around turns in place (waist sweep or in-place turn) and refreshes the "
+                f"top view without walking; advance walks straight along a bearing of the view on live clearance; approach(table, side) ends "
+                f"at a stance in front of that side of a table in the view, facing it; navigate_to ends at a map approach pose (tray pickup); "
+                f"carry is the loaded walk." + ("" if live_skills() is None else f" Skills your body runs in this run: {list(live_skills())}."))
 
     def prompt(self, state, check) -> str:
         base = super().prompt(state, check)
         k = self.kind(state)
         rows = "\n".join(M.fact_rows(self.ctx.canvas.g, time.time()))
+        view = TV.read(self.ctx)
+        tvv = view.get("view")
+        why_not = TV.refusal(tvv, self.limits.top_view_max_age_s)
+        # the exact frame this decision is made on (Cosmos checks this one, never another image)
+        self.ctx.extra["g1_cited_frame"] = TV.cite(tvv) if why_not is None else None
+        self.ctx.journal("top_view_in_prompt", cited=self.ctx.extra["g1_cited_frame"], not_usable=why_not, task=(state.get("task") or {}).get("task_id"), via=view.get("via"),
+                         age_s=TV.age_s(view.get("view")), status=TV.status(view.get("view"), self.limits.top_view_max_age_s))
         if demo_table():
-            fresh = (f"DESTINATION: this run delivers to the configured table {demo_table()} (a demo fixture, not a customer observation); "
-                     f"carry and place only there.")
+            fresh = f"DESTINATION: this run delivers to the configured table {demo_table()} (a demo fixture, not a customer observation)."
         else:
             fresh = (f"FRESHNESS: this task trusts these facts only within (s): {json.dumps(k.freshness_s or {})}. The safety agent vetoes carrying "
-                     f"or placing at a destination chosen by a fact that is no longer fresh; observe it again (or ask another robot) first.")
+                     f"or placing at a destination chosen by a fact older than that.")
+        cf = self.ctx.extra.get("g1_cited_frame")
+        cite_txt = (f'\n\nTOP-CAMERA FRAME FOR THIS DECISION: {cf["frame_id"]}. Add "frame_id": "{cf["frame_id"]}" to your step; the prediction '
+                    f'check looks at exactly this frame.' if cf else "\n\nTOP-CAMERA FRAME FOR THIS DECISION: none usable (" + str(why_not) + ").")
         expect = ('EXPECT: give each step an "expect" list of the memory atoms you predict it makes true, in the fact form above, '
                   'e.g. {"skill": "pick", "params": {...}, "expect": ["held_by(tray, ' + self.ctx.robot + ')"]}. The prediction check tests '
-                  'your chosen step against memory and the declared rules before safety; after execution you see where re-observed '
+                  'your chosen step against memory and the top-camera frame before safety; after execution you see where re-observed '
                   'memory differs from your prediction.')
-        return (base + f"\n\nYOUR BODY IN WORDS: {self.body_text()}\n\nSHARED MEMORY WITH AGE AND OBSERVER (same facts as above):\n{rows}\n\n"
-                + fresh + "\n\n" + expect)
+        return (base + f"\n\nYOUR BODY IN WORDS: {self.body_text()}\n\nWHAT YOUR TOP CAMERA AND LIDAR MEASURE NOW:\n"
+                + TV.text(view, self.limits.top_view_max_age_s) + f"\n\nSHARED MEMORY WITH AGE AND OBSERVER (same facts as above):\n{rows}\n\n"
+                + fresh + "\n\n" + expect + cite_txt)
 
     # ---------------- terminal body refusals: no replanning can change them in this run ----------------
     # G1-L1 (crossbot/robots/g1/cafe_controller.py): loaded motion is not certified, so the body refuses carry and place at
@@ -74,9 +87,12 @@ class G1Planner(PlannerAgent):
     TERMINAL_REFUSALS = ("G1-L1",)
 
     def terminal_refusal(self, state):
+        """2fa607e: an executed step the body refused with G1-L1 is terminal. Since the top-camera team layer, Safety S14 vetoes
+        the same loaded motion BEFORE the body (fail-closed on loaded_motion); that veto is terminal too, so the composition keeps
+        2fa607e's behaviour (task failed at once, no further model call) whichever of the two refuses first."""
         for h in reversed(state.get("history") or []):
             why = str(h.get("why") or "")
-            if h.get("executed") and not h.get("ok") and any(m in why for m in self.TERMINAL_REFUSALS):
+            if not h.get("ok") and any(m in why for m in self.TERMINAL_REFUSALS) and (h.get("executed") or "S14 G1-L1" in why):
                 return why
         return None
 
@@ -90,11 +106,10 @@ class G1Planner(PlannerAgent):
         tail = hist[-3:]
         if len(tail) == 3 and not any(h.get("ok") for h in tail):
             note = ("LOOP GUARD: your last 3 steps made no progress: " +
-                    "; ".join(f"{h.get('skill')}{json.dumps(h.get('params'))} -> {str(h.get('why'))[:120]}" for h in tail) +
-                    ". Do not repeat them; choose a different step from the memory and the reasons above.")
+                    "; ".join(f"{h.get('skill')}{json.dumps(h.get('params'))} -> {str(h.get('why'))[:120]}" for h in tail) + ".")
             self.ctx.journal("loop_guard", task=(state.get("task") or {}).get("task_id"), reason=note[:600])
             state = {**state, "feedback": ((state.get("feedback") or "") + " " + note).strip()}
-        rem = self.remedies(state)
+        rem = self.remedies(state) if self.ctx.baseline else ""     # team mode: veto reasons only (facts), no remedy text
         if rem:
             state = {**state, "feedback": ((state.get("feedback") or "") + " " + rem).strip()}
         return super().plan_step(state)
@@ -146,14 +161,13 @@ class G1Planner(PlannerAgent):
         if kind and kind in on_stale_kinds(k):
             bc = self._bounded_check(t) if t.get("token") else None
             if bc is not None and bc.ok:
-                why = (f"REJECTED: {kind} would refresh facts that are FRESH now; continue with the step they were needed for "
-                       f"(carry / place)")
+                why = f"REJECTED: {kind} refreshes facts that are fresh now ({'; '.join(getattr(bc, 'fresh', None) or []) or 'task-bound facts'})"
         if why is None and kind:
             same = [x for x in self.ctx.log.tasks(statuses=["offered", "claimed", "accepted", "in_progress"])
                     if (x.get("payload") or {}).get("kind") == kind and x.get("created_by") == self.ctx.robot
                     and all(((x.get("payload") or {}).get("params") or {}).get(p) == v for p, v in params.items() if p != "kind")]
             if same:
-                why = f"REJECTED: {kind} {json.dumps({p: v for p, v in params.items() if p != 'kind'})} is already requested ({same[0].get('task_id')}); wait for its facts"
+                why = f"REJECTED: {kind} {json.dumps({p: v for p, v in params.items() if p != 'kind'})} is already requested ({same[0].get('task_id')}, still open)"
         if why:
             self.ctx.journal("offer_refused", task=t.get("task_id"), kind=kind, reason=why)
             h = {"skill": step.get("skill"), "params": step.get("params"), "ok": False, "executed": False, "why": why}
@@ -375,22 +389,21 @@ class G1Planner(PlannerAgent):
         if req and (self.ctx.log.get(req["task"]) or {}).get("status") not in TERMINAL:     # a request is open: wait, no model call
             got = self._poll(t, min(lease_end, time.time() + 15), req["task"])
             return Command(goto=self.spec.name, update={"route": [self.visit(f"waiting for {req['kind']} {req['task']}: {got}")]})
-        opts = refresh_options(self.ctx, res.stale)
+        opts = refresh_options(self.ctx, res.stale) if self.ctx.baseline else None   # team mode: no code-listed options
         live = live_skills()
         own = [s for s in OBSERVATION_SKILLS if s in self.ctx.caps and (live is None or s in live)]
         if live is None:
             own = own + ["navigate_to"]                 # symbolic world (history): walking past reveals facts
         observe_line = ('"observe" (run one of your observation/walking skills yourself; fields skill, params), ' if own else "")
-        body_note = ("" if own else "\nYour body CANNOT observe in this run (the live G1 executor has no camera skills): get the fresh fact "
-                     "from the robot that perceives customers through a handover request, or wait for its facts in shared memory.")
+        body_note = ("" if own else "\nYour body runs no observation skill in this run.")
         hist = "\n".join(f"- {h.get('skill')} {json.dumps(h.get('params'))} -> {'OK' if h.get('ok') else 'FAILED ' + str(h.get('why'))[:160]}"
                          for h in (state.get("history") or [])[-8:]) or "nothing yet"
         prompt = f"""You are the PLANNER of the robot '{self.ctx.robot}' ({self.body_text()})
 You CLAIMED task {t['task_id']} ({t['kind']}: {k.description}), params {json.dumps(t['env'])}, goal {'; '.join(k.success)}.
-{"You ACCEPTED it and are carrying it out; a fact the destination depends on went stale, so carrying or placing must wait until it is fresh. Now:" if running else "Before you may ACCEPT it, every precondition must hold in shared memory AND be fresh. Now:"}
+{"You ACCEPTED it; a fact the destination depends on is now older than its freshness bound, and Safety vetoes carrying or placing on it. Now:" if running else "Accepting requires every precondition to hold in shared memory within its freshness bound. Now:"}
 STALE (too old to trust): {res.stale}
 Freshness bounds (s): {json.dumps(k.freshness_s or {})}. Time left on your claim before you must release it: {lease_end - time.time():.0f} s.
-Ways to get a fresh observation: {json.dumps(opts)}. Your observation/walking skills now: {own}{"" if running else " (no manipulation before accepting)"}.{body_note}
+{("Ways to get a fresh observation: " + json.dumps(opts) + ". ") if opts else ""}Your observation/walking skills now: {own}{"" if running else " (no manipulation before accepting)"}.{body_note}
 Handover kinds other robots can do: {self.ho.kinds_text(exclude=[t['kind']])}
 SHARED MEMORY (with age and observer):
 {chr(10).join(M.fact_rows(self.ctx.canvas.g, time.time()))}
