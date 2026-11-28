@@ -57,6 +57,13 @@ class StubBody:
                 name = "harness fake segmenter (labelled fixture)"
                 def segment(self_, rgb, concepts):
                     class D: pass
+                    # LABELLED harness settings: CROSSBOT_HARNESS_SEG_DELAY_S replays SAM 3 latency (v13_r1: perceived frames already
+                    # > 0.5 s old when published); fixture mode 'empty' returns no detection (people ok, none seen)
+                    _dl = float(os.environ.get("CROSSBOT_HARNESS_SEG_DELAY_S") or 0.0)
+                    if _dl > 0:
+                        time.sleep(_dl)
+                    if body.fixture_seg == "empty":
+                        return []
                     d = D(); p = body._seg_patch or {}
                     d.mask = p.get("mask", np.zeros((480, 640), bool)); d.score = 0.9; d.label = "person"
                     vv, uu = np.nonzero(d.mask)
