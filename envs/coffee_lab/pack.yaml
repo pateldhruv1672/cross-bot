@@ -173,6 +173,9 @@ profiles:               # named trial profiles (crossbot/core/envpack.py apply_p
   sim-fill-unverified:
     note: "Dhruv 2026-11-26: first visible integrated cafe simulation without camera-confirmed fill. Coordination trial only; not a sensor waiver, not a physical fact, no safety change. Fill stays unknown unless a sensor measures it; nothing writes contents(cup, coffee) without a measurement."
     remove_rules: [brew]
+    # G1 top-camera diagnostic kind (G1-only harness, run without a trial profile): never active in the cafe, so no robot
+    # (e.g. the Go2, whose look_around/advance match its required skills) can offer, list or claim it there.
+    remove_handovers: [stand_at_guest_table]
     rules:
       - {name: brew_actuation, if: ["state(coffee_machine, activated)", "on(?m, coffee_machine)"], then: ["brewed_with(coffee_machine, ?m)"],
          trigger: "state(coffee_machine, activated)",

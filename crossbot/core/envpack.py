@@ -341,9 +341,10 @@ def _find_pack_file(name_or_path: str) -> Path:
 
 
 def apply_profile(raw: Dict[str, Any], profile: Optional[str]) -> Dict[str, Any]:
-    """A trial profile is DATA in the pack (profiles.<name>): it may replace or remove declared rules by name and override
-    fields of handover kinds (success, preconditions, ...). Nothing else changes (strict live mode, skills, safety). An unknown
-    profile fails closed."""
+    """A trial profile is DATA in the pack (profiles.<name>): it may replace or remove declared rules by name, override
+    fields of handover kinds (success, preconditions, ...) and remove handover kinds that are not active in that trial
+    (remove_handovers: no robot can offer, list or claim them). Nothing else changes (strict live mode, skills, safety).
+    An unknown profile, or a removal of an unknown kind, fails closed."""
     if not profile:
         return raw
     prof = (raw.get("profiles") or {}).get(profile)
@@ -355,6 +356,12 @@ def apply_profile(raw: Dict[str, Any], profile: Optional[str]) -> Dict[str, Any]
         rules = [x for x in rules if x.get("name") != r.get("name")] + [r]
     out["rules"] = rules
     hk = {k: dict(v) for k, v in (raw.get("handovers") or {}).items()}
+    for kind in prof.get("remove_handovers") or []:
+        if kind not in hk:
+            raise ValueError(f"profile {profile!r} removes unknown handover kind {kind!r}")
+        if kind in (prof.get("handovers") or {}):
+            raise ValueError(f"profile {profile!r} both overrides and removes handover kind {kind!r}")
+        del hk[kind]
     for kind, over in (prof.get("handovers") or {}).items():
         if kind not in hk:
             raise ValueError(f"profile {profile!r} overrides unknown handover kind {kind!r}")
