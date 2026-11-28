@@ -159,8 +159,15 @@ class G1CafeController:
                 "accepts": {"navigate_to": {"target": list(PICK_TARGETS) + tabs + sorted(k for k, v in self.tables_out.items() if "approach" in v)},
                             "pick": {"object": ["tray"]},
                             "carry": {"object": ["tray"], "dest": tabs}, "place": {"object": ["tray"], "target": tabs},
-                            "look_around": {"angle_deg": "1..90 deg magnitude", "frame_id": "cited top-camera frame (required)"},
-                            "advance": {"bearing_deg": "-180..180", "distance_m": "0.05..1.0", "frame_id": "cited top-camera frame (required)"}},
+                            "look_around": {"frame_id": self._frame_ids_recent(), "cited_frame_id": self._frame_ids_held()},
+                            "advance": {"frame_id": self._frame_ids_recent(), "cited_frame_id": self._frame_ids_held()}},
+                "ranges": {"look_around": {"angle_deg": {"abs_min": 1.0, "abs_max": 90.0, "units": "deg", "sign": "counter-clockwise positive"},
+                                           "frame_age_s": {"max": self._max_age()}},
+                           "advance": {"bearing_deg": {"min": -180.0, "max": 180.0, "units": "deg"}, "distance_m": {"min": 0.05, "max": 1.0, "units": "m"},
+                                       "frame_age_s": {"max": self._max_age()}}},
+                "params_note": {"frame_id": "live frame the step is checked on: any held, published frame no older than frame_age_s.max at admission (all gates run on it)",
+                                "cited_frame_id": "frame the decision was made on: logged with whether it is still held, never gated on"},
+                "pose_estimate": self._pose_estimate(), "held_frames": self._held_info(),
                 "tables_out_of_scope": self.tables_out, "deliveries": self.deliveries,
                 "robot_pose_lab": self._pose(), "robot_pose_source": self.body.pose_source, "frame": "coffee_lab",
                 "approach_poses": {"tray": self.pickup, **{t: {"xy": r["approach"][:2], "yaw_deg": r["approach"][2]}
@@ -172,6 +179,48 @@ class G1CafeController:
 
     # ---------------- ADDED top camera: observation only (crossbot/robots/g1/top_camera.py) ----------------
     top_view_latest = None                        # set by the bridge after it writes the frame files
+    frame_store = None                            # top_camera.FrameStore set by the bridge: held frames (ring >= 180 s + pinned)
+
+    @staticmethod
+    def _max_age() -> float:
+        from crossbot.robots.g1.top_camera import OBS_MAX_AGE_S
+        return OBS_MAX_AGE_S
+
+    def _frame(self, frame_id=None):
+        """Latest frame, or a held frame by id: the body's in-memory ring first, then the bridge's frame store."""
+        fr = self.body.top_view_frame(frame_id) if callable(getattr(self.body, "top_view_frame", None)) else None
+        if fr is None and frame_id is not None and self.frame_store is not None:
+            fr = self.frame_store.get(frame_id)
+        return fr
+
+    def _frame_ids_recent(self) -> list:
+        return [] if self.frame_store is None else self.frame_store.recent(10)
+
+    def _frame_ids_held(self) -> list:
+        if self.frame_store is None:
+            return []
+        return sorted(set(self.frame_store.recent(10)) | set(self.frame_store.pins))
+
+    def _held_info(self):
+        return None if self.frame_store is None else self.frame_store.info()
+
+    def _pose_estimate(self) -> dict:
+        f = getattr(self.body, "pose_estimate", None)
+        pe = f() if callable(f) else None
+        if pe is None:
+            s = self.body.pose_sigma() if callable(getattr(self.body, "pose_sigma", None)) else None
+            if s is None:
+                return {"sigma_xy_m": None, "sigma_yaw_deg": None, "source": self.body.pose_source, "t": self.sim_t,
+                        "why": "no own-pose uncertainty on this body (simulator-pose mode)"}
+            pe = {"sigma_xy_m": s["xy_m"], "sigma_yaw_deg": s["yaw_deg"], "source": self.body.pose_source, "t": self.sim_t}
+        return pe
+
+    def _pin(self, fid, why):
+        if self.frame_store is None or not isinstance(fid, str) or not fid:
+            return None
+        if not self.frame_store.published(fid) and self._frame(fid) is None:
+            return False                                  # unknown id: nothing to hold
+        return self.frame_store.pin(fid, why)
 
     def sensors_added(self) -> list:
         f = getattr(self.body, "top_view_frame", None)
@@ -186,21 +235,38 @@ class G1CafeController:
         if not self.sensors_added():
             return None
         from crossbot.robots.g1.top_camera import build_observation
-        fr = self.body.top_view_frame(frame_id)
+        fr = self._frame(frame_id)
+        if frame_id is not None and fr is None:
+            return {"status": "missing", "why": f"frame {frame_id} is not held by the executor", "frame_id": frame_id, "sensor": "g1_top_cam", "added_sensor": True}
         perc = self.body.top_perception(fr["frame_id"]) if fr is not None and callable(getattr(self.body, "top_perception", None)) else None
         return build_observation(fr, now_wall, perception=perc)
 
     def coverage(self, step: dict, frame_id=None, now_wall=None) -> dict:
         """Read-only coverage of ONE requested step on a held frame (crossbot/robots/g1/top_perception.evaluate_step), with the
         footprint of the robot's current state (tray held -> loaded footprint). Evidence for the safety veto, not a ranking."""
+        import time as _time
         from crossbot.robots.g1.top_perception import evaluate_step
         from crossbot.robots.g1 import carry_clearance as CC
-        obs = self.observation(now_wall, frame_id)
-        if obs is None:
+        if not self.sensors_added():
             return {"step": step, "status": "unknown", "why": "top camera not enabled on this executor"}
+        now = _time.time() if now_wall is None else float(now_wall)
+        fr = self._frame(frame_id)
+        if fr is None:
+            return {"step": step, "status": "unknown", "frame_id": frame_id, "frame_age_s": None, "held": False,
+                    "why": f"frame {frame_id} is not held by the executor" if frame_id else "no top-camera frame captured yet"}
+        self._pin(fr["frame_id"], "coverage_req")
+        # E1/E3: coverage of ANY held frame, evaluated on that frame's own content (its age does not blank the evidence);
+        # the age is reported as frame_age_s and the unchanged 0.5 s bound is applied at admission, not here
+        from crossbot.robots.g1.top_camera import build_observation
+        perc = self.body.top_perception(fr["frame_id"]) if callable(getattr(self.body, "top_perception", None)) else None
+        obs = build_observation(fr, float(fr.get("t_wall") or now), perception=perc)
         loaded = self.state in ("holding", "at_table")
         foot = CC.footprint() if loaded else CC.footprint(tray_x=0.0, tray_depth=0.0, tray_len=0.0, hand_out=0.0)
-        res = evaluate_step(step, obs, self.body.top_view_frame(obs.get("frame_id")), foot)
+        res = evaluate_step(step, obs, fr, foot)
+        age = now - float(fr.get("t_wall") or now)
+        res.update({"frame_age_s": round(age, 3), "admissible_age_now": age <= self._max_age(), "max_age_s": self._max_age(), "held": True,
+                    "published": self.frame_store.published(fr["frame_id"]) if self.frame_store is not None else None,
+                    "age_note": "coverage computed on the frame's own content; the 0.5 s age bound is enforced at command admission"})
         res.update({"footprint": "loaded (tray held)" if loaded else "unloaded", "controller_state": self.state,
                     "loaded_motion_certified": LOADED_MOTION_CERTIFIED})
         return res
@@ -212,7 +278,8 @@ class G1CafeController:
         self.active, self._fb = cmd, []
         bad = self._admit(cmd, pr)
         if bad:
-            return self._finish(False, bad, [], {})
+            adm = (self.active or {}).get("_ego")
+            return self._finish(False, bad, [], {"ego": {"admission": adm.get("checks")}} if adm else {})
         sk = cmd["skill"]
         if sk == "navigate_to":
             tgt = pr["target"]
@@ -357,9 +424,13 @@ class G1CafeController:
         obs = self.observation(now_wall, frame_id)
         if obs is None:
             return None
-        for pub in (self.top_view_latest, getattr(self, "top_view_perceived", None)):
-            if pub and pub.get("frame_id") == obs.get("frame_id") and pub.get("rgb"):
-                obs["rgb"], obs["depth"] = pub["rgb"], pub.get("depth")
+        files = self.frame_store.files(obs.get("frame_id")) if self.frame_store is not None and obs.get("frame_id") else None
+        if files:                                       # any held, published frame (E1), not only the newest
+            obs["rgb"], obs["depth"] = dict(files["rgb"], t_sim=obs.get("t_sim"), t_wall=obs.get("t_wall")), files["depth"]
+        else:
+            for pub in (self.top_view_latest, getattr(self, "top_view_perceived", None)):
+                if pub and pub.get("frame_id") == obs.get("frame_id") and pub.get("rgb"):
+                    obs["rgb"], obs["depth"] = pub["rgb"], pub.get("depth")
         return obs
 
     def _ego_admit(self, sk, pr) -> Optional[str]:
@@ -368,10 +439,16 @@ class G1CafeController:
         if not self.sensors_added():
             return f"{sk} refused: needs the top-camera observation (top_camera=True); none on this executor"
         now = _time.time()
-        fid = pr.get("frame_id")
+        fid = pr.get("frame_id"); cfid = pr.get("cited_frame_id")
+        self._pin(fid, f"command {self.active.get('seq')} frame_id"); self._pin(cfid, f"command {self.active.get('seq')} cited_frame_id")
+        cfr = self._frame(cfid) if isinstance(cfid, str) else None
+        cited = {"cited_frame_id": cfid, "held": cfr is not None, "logged_only": True,
+                 "age_s": None if cfr is None else round(now - float(cfr.get("t_wall") or now), 3),
+                 "same_as_frame_id": cfid == fid if cfid else None,
+                 "note": None if cfid else "command carries no cited_frame_id (decision frame not logged)"}
         obs = self._cited_observation(fid, now) if fid else None
-        frame = self.body.top_view_frame(fid) if fid else None
-        res = EM.admit(sk, pr, obs, frame, self._pose_now(), now)
+        frame = self._frame(fid) if fid else None
+        res = EM.admit(sk, pr, obs, frame, self._pose_now(), now, cited=cited)
         self.active["_ego"] = res
         return None if res["ok"] else res["why"]
 
@@ -648,7 +725,10 @@ class DirBridge:
         for sub in ("cmd", "res"):
             (self.d / sub).mkdir(parents=True, exist_ok=True)
         self.done, self.last_ready, self.log = set(), 0.0, open(self.d / "controller_log.jsonl", "a", encoding="utf-8")
-        self.top_frames, self.top_last_id, self.top_keep = [], None, 150      # ring of frame files (30 s at 5 Hz)
+        self.top_last_id = None
+        from crossbot.robots.g1.top_camera import FrameStore
+        self.store = FrameStore(self.d / "top")         # held frames: ring >= 180 s + frames cited by pending decisions (E1/E3)
+        self.c.frame_store = self.store
         self.ready()
 
     def _atomic(self, path, obj):
@@ -693,24 +773,9 @@ class DirBridge:
         else:
             obs = self.c.observation(now)
             if obs.get("status") == "ok":
-                from crossbot.robots.g1.top_camera import sha256_bytes
-                import io as _io
-                import numpy as _np
-                from PIL import Image as _Image
-                d = self.d / "top"; d.mkdir(exist_ok=True)
-                buf = _io.BytesIO(); _Image.fromarray(fr["rgb"]).save(buf, format="PNG"); png = buf.getvalue()
-                (d / f"{fid}_rgb.png").write_bytes(png)
-                _np.save(d / f"{fid}_depth.npy", _np.asarray(fr["depth"], _np.float32))
-                obs["rgb"] = {"path": str(d / f"{fid}_rgb.png"), "frame_id": fid, "sha256": sha256_bytes(png), "t_sim": obs["t_sim"], "t_wall": obs["t_wall"]}
-                obs["depth"] = {"path": str(d / f"{fid}_depth.npy"), "frame_id": fid, "dtype": "float32", "units": "m"}
-                self.top_frames.append(fid)
-                while len(self.top_frames) > self.top_keep:
-                    old = self.top_frames.pop(0)
-                    for suf in ("_rgb.png", "_depth.npy"):
-                        try:
-                            (d / f"{old}{suf}").unlink()
-                        except FileNotFoundError:
-                            pass
+                files = self.store.put(fr)
+                obs["rgb"] = dict(files["rgb"], t_sim=obs["t_sim"], t_wall=obs["t_wall"]); obs["depth"] = files["depth"]
+            self.store.prune(now)
             if fid is not None:
                 self.top_last_id = fid
         self.c.top_view_latest = obs
@@ -724,22 +789,32 @@ class DirBridge:
         done = self.c.body.top_perception_completed() if callable(getattr(self.c.body, "top_perception_completed", None)) else []
         if not done or done[-1] == getattr(self, "perceived_last", None):
             return None
+        import time as _time
         fid = done[-1]
-        obs = self.c.observation(now_wall, fid)
-        if obs is None or obs.get("frame_id") != fid:
+        fr = self.c._frame(fid)
+        if fr is None:
             return None
-        rgb_p = self.d / "top" / f"{fid}_rgb.png"
-        if obs.get("status") == "ok" and rgb_p.exists():
-            from crossbot.robots.g1.top_camera import sha256_bytes
-            obs["rgb"] = {"path": str(rgb_p), "frame_id": fid, "sha256": sha256_bytes(rgb_p.read_bytes()), "t_sim": obs["t_sim"], "t_wall": obs["t_wall"]}
-            obs["depth"] = {"path": str(self.d / "top" / f"{fid}_depth.npy"), "frame_id": fid, "dtype": "float32", "units": "m"}
+        now = _time.time() if now_wall is None else float(now_wall)
+        from crossbot.robots.g1.top_camera import build_observation
+        obs = build_observation(fr, float(fr.get("t_wall") or now), perception=self.c.body.top_perception(fid))   # this frame's content
+        age = now - float(fr.get("t_wall") or now)
+        obs["age_s"] = round(age, 3)
+        if obs.get("status") == "ok" and age > float(obs.get("max_age_s") or 0.5):
+            # E7: the frame's people/tables stay published with capture time and latency; the consumer judges their freshness.
+            # Its geometry is not live: no free-space claims (sectors withheld), status stale.
+            obs.update(status="stale", why=[f"frame is {age:.2f} s old (> {obs.get('max_age_s')} s): geometry withheld; people/tables are this frame's, judge by capture_t_wall"],
+                       sectors=None)
+        files = self.store.files(fid)
+        if files:                                       # the frame's own files, whatever its age (consumers check t_wall)
+            obs["rgb"] = dict(files["rgb"], t_sim=obs.get("t_sim"), t_wall=obs.get("t_wall")); obs["depth"] = files["depth"]
         self.perceived_last = fid
         self.c.top_view_perceived = obs
         self._atomic(self.d / "top_view_perceived.json", obs)
         return obs
 
     def answer_coverage(self, now_wall=None):
-        """coverage_req/<id>.json {step, frame_id?} -> coverage_res/<id>.json (read-only; one step per request)."""
+        """coverage_req/<id>.json {step, frame_id?} -> coverage_res/<id>.json (read-only; one step per request). Answers for ANY
+        held frame (ring >= 180 s or pinned) with frame_age_s; requesting a frame pins it (E1/E3)."""
         req_d = self.d / "coverage_req"
         if not req_d.is_dir():
             return 0

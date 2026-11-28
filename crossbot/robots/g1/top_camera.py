@@ -34,6 +34,8 @@ SECTOR_DEG = 30.0
 FLOOR_Z_M = 0.08                 # returns below this height above the floor are floor
 TOP_Z_M = 1.80                   # returns above this are not obstacles to the G1 base / arms
 OBS_MAX_AGE_S = 0.5              # default freshness bound for motion decisions (consumers may be stricter)
+RING_MIN_S = 180.0               # held frame files: at least this much history (composeReal0530 E1/E3)
+PIN_TTL_S = 900.0                # a frame cited by a pending decision (coverage_req or command) stays held this long after its last citation
 
 
 def intrinsics(spec: Dict = TOP_CAM) -> np.ndarray:
@@ -157,7 +159,12 @@ def build_observation(frame: Dict, now_wall: Optional[float] = None, max_age_s: 
             pl = np.asarray(lid["xyz_base"], float).copy(); pl[:, 2] += zb; pts.append(pl)
     obs["lidar"] = None if not lid else {"frame_id": lid.get("frame_id"), "t_sim": lid.get("t_sim"), "age_vs_camera_s": None if lid_age is None else round(lid_age, 3),
                                          "used": lid_age is not None and 0.0 <= lid_age <= max_age_s, "points": 0 if lid.get("xyz_base") is None else int(len(lid["xyz_base"]))}
-    obs["sectors"] = sectors(pts)
+    P_all = np.vstack(pts) if pts else np.zeros((0, 3))
+    from crossbot.robots.g1.ego_motion import own_body_mask       # same own-body self-mask as the executor clearance (E6)
+    own = own_body_mask(P_all, frame) if len(P_all) else np.zeros(0, bool)
+    obs["self_mask"] = {"masked_points": int(own.sum()), "points_in": int(len(P_all)), "self_segments": len(frame.get("self_segments_base") or []),
+                        "method": "ego_motion.own_body_mask: unloaded torso footprint + 0.02 m and arm/hand segments from the robot's own encoders (FK); the held tray is not masked"}
+    obs["sectors"] = sectors([P_all[~own]])
     obs["sector_frame"] = "robot base (x forward, y left, z up from the floor), bearings in degrees, counter-clockwise from forward"
     return obs
 
@@ -171,6 +178,9 @@ def _semantic(perception: Optional[Dict], key: str, pose_est: Optional[Dict] = N
         return {"status": perception.get("status", "unknown"), "why": perception.get("why")}
     sec = dict(perception.get(key) or {"status": "unknown", "why": "no " + key + " in the perception result"})
     sec.update({"segmenter": perception.get("segmenter"), "latency_s": perception.get("latency_s"), "frame_id": perception.get("frame_id"),
+                "capture_t_wall": perception.get("capture_t_wall"), "capture_t_sim": perception.get("capture_t_sim"),
+                "done_wall": perception.get("done_wall"), "processing_s": perception.get("processing_s"),
+                "freshness": "judged by the consumer from capture_t_wall (team rule: people <= 3 s labelled unmeasured, geometry <= 0.5 s live)",
                 "source": "SAM 3 masks on this frame's RGB + this frame's depth (team perception path, crossbot.perception.sam3_client)"})
     if key == "tables" and sec.get("status") == "ok":
         from crossbot.robots.g1.top_perception import PLACE_STANDOFF_M, team_tables
@@ -205,3 +215,100 @@ def check_fresh(obs: Optional[Dict], now_wall: Optional[float] = None, max_age_s
 
 def sha256_bytes(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
+
+
+class FrameStore:
+    """Held top-camera frames on disk (composeReal0530 E1/E3): every published frame for at least RING_MIN_S, plus every frame a
+    pending decision cites (pinned for PIN_TTL_S after its last citation). Files per frame: <id>_rgb.png, <id>_depth.npy (float32
+    metres), <id>_lidar.npy (MID-360 points, base frame) and <id>_meta.json (K, T_base_cam, base height, pose_est, self segments,
+    timestamps). get() rebuilds the frame dict the coverage and admission code read, so a held frame is evaluated on exactly
+    what was captured. Nothing here decides anything."""
+
+    def __init__(self, root, ring_s: Optional[float] = None):
+        import os
+        from pathlib import Path
+        self.d = Path(root); self.d.mkdir(parents=True, exist_ok=True)
+        req = float(ring_s if ring_s is not None else os.environ.get("CROSSBOT_G1_TOP_RING_S", RING_MIN_S))
+        self.ring_s = max(RING_MIN_S, req)                     # never below the decided minimum
+        self.order, self.t_wall, self.pins, self.sha = [], {}, {}, {}
+
+    def put(self, frame: Dict) -> Dict:
+        import io
+        import json
+        from PIL import Image
+        fid = frame["frame_id"]
+        buf = io.BytesIO(); Image.fromarray(np.asarray(frame["rgb"], np.uint8)).save(buf, format="PNG"); png = buf.getvalue()
+        (self.d / f"{fid}_rgb.png").write_bytes(png)
+        np.save(self.d / f"{fid}_depth.npy", np.asarray(frame["depth"], np.float32))
+        lid = frame.get("lidar") or {}
+        if lid.get("xyz_base") is not None:
+            np.save(self.d / f"{fid}_lidar.npy", np.asarray(lid["xyz_base"], np.float32))
+        meta = {"frame_id": fid, "rgb_frame_id": frame.get("rgb_frame_id"), "t_sim": frame.get("t_sim"), "t_wall": frame.get("t_wall"),
+                "K": np.asarray(frame["K"], float).tolist(), "T_base_cam": np.asarray(frame["T_base_cam"], float).tolist(),
+                "base_height_m": frame.get("base_height_m"), "pose_est": frame.get("pose_est"), "self_segments_base": frame.get("self_segments_base"),
+                "lidar": None if not lid else {k: (np.asarray(v, float).tolist() if k == "T_base_lidar" else v) for k, v in lid.items() if k != "xyz_base"}}
+        tmp = self.d / f"{fid}_meta.tmp"; tmp.write_text(json.dumps(meta, default=float), encoding="utf-8"); tmp.replace(self.d / f"{fid}_meta.json")
+        self.order.append(fid); self.t_wall[fid] = float(frame.get("t_wall") or time.time()); self.sha[fid] = sha256_bytes(png)
+        return {"rgb": {"path": str(self.d / f"{fid}_rgb.png"), "frame_id": fid, "sha256": self.sha[fid]},
+                "depth": {"path": str(self.d / f"{fid}_depth.npy"), "frame_id": fid, "dtype": "float32", "units": "m"}}
+
+    def published(self, fid) -> bool:
+        return fid in self.t_wall and (self.d / f"{fid}_meta.json").exists()
+
+    def files(self, fid) -> Optional[Dict]:
+        if not self.published(fid):
+            return None
+        return {"rgb": {"path": str(self.d / f"{fid}_rgb.png"), "frame_id": fid, "sha256": self.sha.get(fid)},
+                "depth": {"path": str(self.d / f"{fid}_depth.npy"), "frame_id": fid, "dtype": "float32", "units": "m"}}
+
+    def get(self, fid) -> Optional[Dict]:
+        import json
+        from PIL import Image
+        if not self.published(fid):
+            return None
+        m = json.loads((self.d / f"{fid}_meta.json").read_text(encoding="utf-8"))
+        fr = dict(m)
+        fr["rgb"] = np.asarray(Image.open(self.d / f"{fid}_rgb.png").convert("RGB"), np.uint8)
+        fr["depth"] = np.load(self.d / f"{fid}_depth.npy")
+        fr["K"] = np.asarray(m["K"], float); fr["T_base_cam"] = np.asarray(m["T_base_cam"], float)
+        if m.get("lidar") is not None and (self.d / f"{fid}_lidar.npy").exists():
+            lid = dict(m["lidar"]); lid["xyz_base"] = np.load(self.d / f"{fid}_lidar.npy").astype(float)
+            if lid.get("T_base_lidar") is not None:
+                lid["T_base_lidar"] = np.asarray(lid["T_base_lidar"], float)
+            fr["lidar"] = lid
+        fr["held_from"] = "frame store (disk)"
+        return fr
+
+    def pin(self, fid, why: str, now_wall: Optional[float] = None) -> bool:
+        if not fid:
+            return False
+        now = time.time() if now_wall is None else float(now_wall)
+        self.pins[fid] = {"until_wall": now + PIN_TTL_S, "why": why, "last_cited_wall": now}
+        return self.published(fid)
+
+    def prune(self, now_wall: Optional[float] = None) -> int:
+        now = time.time() if now_wall is None else float(now_wall)
+        self.pins = {f: p for f, p in self.pins.items() if p["until_wall"] >= now}
+        gone = 0; keep = []
+        for fid in self.order:
+            if now - self.t_wall.get(fid, now) <= self.ring_s or fid in self.pins:
+                keep.append(fid); continue
+            for suf in ("_rgb.png", "_depth.npy", "_lidar.npy", "_meta.json"):
+                try:
+                    (self.d / f"{fid}{suf}").unlink()
+                except FileNotFoundError:
+                    pass
+            self.t_wall.pop(fid, None); self.sha.pop(fid, None); gone += 1
+        self.order = keep
+        return gone
+
+    def recent(self, n: int = 10) -> list:
+        return list(self.order[-n:])
+
+    def info(self, now_wall: Optional[float] = None) -> Dict:
+        now = time.time() if now_wall is None else float(now_wall)
+        return {"ring_s": self.ring_s, "count": len(self.order), "oldest": self.order[0] if self.order else None,
+                "newest": self.order[-1] if self.order else None,
+                "oldest_age_s": None if not self.order else round(now - self.t_wall[self.order[0]], 2),
+                "pinned": {f: {"why": p["why"], "held": f in self.t_wall, "expires_in_s": round(p["until_wall"] - now, 1)} for f, p in self.pins.items()},
+                "pin_ttl_s": PIN_TTL_S, "dir": str(self.d)}

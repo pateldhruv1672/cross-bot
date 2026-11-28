@@ -343,6 +343,15 @@ class CafeG1Body(TraySimBody):
             return None
         return {"xy_m": round(math.sqrt(self.odom.var_xy), 4), "yaw_deg": round(math.degrees(math.sqrt(self.odom.var_yaw)), 3)}
 
+    def pose_estimate(self) -> Optional[dict]:
+        """Own pose estimate summary for ready.json (composeReal0530 E5): {sigma_xy_m, sigma_yaw_deg, source, t}; None in
+        simulator-pose mode (then ready.json says why)."""
+        if self.odom is None or self.odom._t is None:
+            return None
+        e = self.odom.estimate()
+        return {"sigma_xy_m": e["sigma_xy_m"], "sigma_yaw_deg": e["sigma_yaw_deg"], "source": e["source"], "t": round(float(self.odom._t), 4),
+                "t_clock": "simulation time of the last odometry update"}
+
     def fallen(self) -> bool:
         if self.odom is not None and self.odom._t is not None:          # own sensors: leg-kinematic height and IMU tilt
             if self.odom.height_kin < 0.40 or self.odom.R_wb()[2, 2] < 0.5:

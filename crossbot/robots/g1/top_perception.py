@@ -131,16 +131,36 @@ class PerceptionWorker:
     """Segments the newest submitted frame in a background thread. make_segmenter() -> object with .segment(rgb, concepts);
     it is called lazily in the thread (never on the physics thread); failure makes every result 'unavailable' with the reason."""
 
-    def __init__(self, make_segmenter: Callable, keep: int = 20, map_tables: Optional[Dict] = None):
+    def __init__(self, make_segmenter: Callable, keep: int = 1000, map_tables: Optional[Dict] = None):
+        # keep 1000 results: >= 180 s of frames at 5 Hz, so a held frame keeps its perception result (composeReal0530 E1/E3)
         self.make_segmenter, self.keep, self.map_tables = make_segmenter, keep, map_tables
         self._lock = threading.Lock(); self._todo = None; self._results: Dict[str, Dict] = {}; self._order: List[str] = []
+        self._skipped: List[str] = []
         self._seg = None; self._seg_error = None; self._ev = threading.Event(); self._stop = False
         self.th = threading.Thread(target=self._run, daemon=True, name="g1_top_perception"); self.th.start()
 
     def submit(self, frame: Dict) -> None:
+        """Newest wins while the worker is busy, but never silently (E7): a frame replaced before the worker picked it up gets
+        an explicit 'skipped' result naming the frame that superseded it. Every frame the worker picks up is processed."""
         with self._lock:
-            self._todo = frame                                # newest wins: frames submitted while busy are skipped
+            old = self._todo
+            if old is not None and old.get("frame_id") not in self._results:
+                self._results[old["frame_id"]] = {"status": "skipped", "frame_id": old["frame_id"],
+                                                  "why": f"superseded by {frame.get('frame_id')} before the worker picked it up (worker busy)",
+                                                  "capture_t_wall": old.get("t_wall"), "capture_t_sim": old.get("t_sim"), "done_wall": None}
+                self._skipped.append(old["frame_id"]); self._trim()
+            self._todo = frame
         self._ev.set()
+
+    def _trim(self):
+        while len(self._order) > self.keep:
+            self._results.pop(self._order.pop(0), None)
+        while len(self._skipped) > self.keep:
+            self._results.pop(self._skipped.pop(0), None)
+
+    def skipped(self) -> List[str]:
+        with self._lock:
+            return list(self._skipped)
 
     def result(self, frame_id) -> Dict:
         with self._lock:
@@ -149,7 +169,7 @@ class PerceptionWorker:
             return r
         if self._seg_error is not None:
             return {"status": "unavailable", "why": self._seg_error}
-        return {"status": "pending", "why": "this frame has not been segmented (worker busy or skipped it)"}
+        return {"status": "pending", "why": "this frame has not been segmented yet (queued or in progress)"}
 
     def completed(self) -> List[str]:
         with self._lock:
@@ -190,8 +210,11 @@ class PerceptionWorker:
                 if self.map_tables and all(k in pe for k in ("x", "y", "yaw_deg")):     # layout ids as hints, via the OWN estimate
                     c_, s_ = math.cos(math.radians(pe["yaw_deg"])), math.sin(math.radians(pe["yaw_deg"]))
                     hint = {t: [c_ * (v[0] - pe["x"]) + s_ * (v[1] - pe["y"]), -s_ * (v[0] - pe["x"]) + c_ * (v[1] - pe["y"])] for t, v in self.map_tables.items()}
+                done = time.time()
                 res = {"status": "ok", "frame_id": fid, "segmenter": getattr(self._seg, "name", type(self._seg).__name__),
-                       "latency_s": round(time.time() - t0, 3), "done_wall": time.time(),
+                       "capture_t_wall": fr.get("t_wall"), "capture_t_sim": fr.get("t_sim"), "picked_wall": t0, "done_wall": done,
+                       "processing_s": round(done - t0, 3),
+                       "latency_s": round(done - float(fr.get("t_wall") or t0), 3),     # capture to result (E7); consumers judge freshness
                        "people": {"status": "ok", "items": people_from_masks(dets, fr["depth"], K, T, zb, sig)},
                        "tables": {"status": "ok", "items": tables_from_masks(dets, fr["depth"], K, T, zb, other, hint)},
                        "detections": [{"concept": _label(d), "score": round(float(d.score), 3)} for d in dets]}
@@ -199,11 +222,12 @@ class PerceptionWorker:
                 why = f"{type(ex).__name__}: {str(ex)[:200]}"
                 if self._seg is None:
                     self._seg_error = "segmenter unavailable: " + why
-                res = {"status": "unavailable", "frame_id": fid, "why": why, "latency_s": round(time.time() - t0, 3)}
+                done = time.time()
+                res = {"status": "unavailable", "frame_id": fid, "why": why, "capture_t_wall": fr.get("t_wall"), "capture_t_sim": fr.get("t_sim"),
+                       "picked_wall": t0, "done_wall": done, "processing_s": round(done - t0, 3), "latency_s": round(done - float(fr.get("t_wall") or t0), 3)}
             with self._lock:
                 self._results[fid] = res; self._order.append(fid)
-                while len(self._order) > self.keep:
-                    self._results.pop(self._order.pop(0), None)
+                self._trim()
 
 
 # ---------------------------------------------------------------- single-step coverage (read-only)

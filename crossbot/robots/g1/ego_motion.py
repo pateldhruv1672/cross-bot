@@ -64,6 +64,19 @@ def _seg_dist(P, a, b):
     t = np.clip(((P - a) @ d) / L2, 0.0, 1.0); return np.linalg.norm(P - (a + t[:, None] * d), axis=1)
 
 
+def own_body_mask(P: np.ndarray, frame: Dict) -> np.ndarray:
+    """True for points (base frame, z up from the floor) on the robot's own body: inside the unloaded torso footprint + 0.02 m,
+    or within the arm/hand segment radius of the frame's encoder-FK segments. One definition for clearance and observation
+    sectors (composeReal0530 E6)."""
+    P = np.asarray(P, float)
+    if not len(P):
+        return np.zeros(0, bool)
+    own = TP._inside_poly(P[:, :2], TP._grow(unloaded_footprint(), 0.02))
+    for sg in frame.get("self_segments_base") or []:
+        own |= _seg_dist(P, sg[0], sg[1]) < (float(sg[2]) if len(sg) > 2 else SELF_R)
+    return own
+
+
 def obstacle_points(frame: Dict) -> Dict:
     """Returns 0.10-1.80 m high from the frame's top depth and MID-360 (base frame, z up from the floor), with the robot's own
     torso footprint and arm segments removed. Reports how many returns were removed as own body."""
@@ -76,9 +89,7 @@ def obstacle_points(frame: Dict) -> Dict:
         L = np.asarray(lid["xyz_base"], float).copy(); L[:, 2] += zb; P = np.vstack([P, L]); src.append(np.ones(len(L), int))
     src = np.concatenate(src)
     k = (P[:, 2] > BAND_Z[0]) & (P[:, 2] < BAND_Z[1]); P, src = P[k], src[k]
-    own = TP._inside_poly(P[:, :2], TP._grow(unloaded_footprint(), 0.02))
-    for sg in frame.get("self_segments_base") or []:
-        own |= _seg_dist(P, sg[0], sg[1]) < (float(sg[2]) if len(sg) > 2 else SELF_R)
+    own = own_body_mask(P, frame)
     return {"points": P[~own], "source": src[~own], "own_removed": int(own.sum()), "self_segments": len(frame.get("self_segments_base") or [])}
 
 
@@ -144,13 +155,18 @@ def params_bad(skill: str, params: Dict) -> Optional[str]:
     except (KeyError, TypeError, ValueError) as ex:
         return f"{skill} params invalid: {ex}"
     if not params.get("frame_id"):
-        return f"{skill} needs params.frame_id: the top-camera frame the decision was made on"
+        return f"{skill} needs params.frame_id: the live top-camera frame (<= {TC.OBS_MAX_AGE_S} s) the step is checked on"
+    if params.get("cited_frame_id") is not None and not isinstance(params.get("cited_frame_id"), str):
+        return f"{skill} params.cited_frame_id must be a frame id string (the frame the decision was made on)"
     return None
 
 
-def admit(skill: str, params: Dict, obs: Optional[Dict], frame: Optional[Dict], pose_now: Optional[Dict], now_wall: float) -> Dict:
-    """All admission checks for one unloaded look_around / advance. Returns {ok, why, checks}; first failing check refuses."""
-    checks = {}
+def admit(skill: str, params: Dict, obs: Optional[Dict], frame: Optional[Dict], pose_now: Optional[Dict], now_wall: float,
+          cited: Optional[Dict] = None) -> Dict:
+    """All admission checks for one unloaded look_around / advance. Returns {ok, why, checks}; first failing check refuses.
+    Every gate runs on params.frame_id (the live frame, composeReal0530 E2); params.cited_frame_id (the frame the decision was
+    made on) is only logged in checks.cited with whether it is still held, never gated on."""
+    checks = {"cited": cited or {"cited_frame_id": params.get("cited_frame_id"), "logged_only": True}}
     bad = params_bad(skill, params)
     if bad:
         return {"ok": False, "why": bad, "checks": checks}
