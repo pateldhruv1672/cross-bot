@@ -53,6 +53,7 @@ from crossbot.tasks import handover as H
 
 from . import memory as M
 from . import topview as TV
+DISPATCH_FRESH_S = 0.25     # T13-2b: preferred live-frame age at dispatch (leaves 0.25 s of the executor's 0.5 s for the hand-off; harness hand-off ~0.12 s, unmeasured in Isaac)
 LIVE_WAIT_S = 2.0          # T13-2: S19 waits this long (wall) for a frame passing the unchanged 0.5 s check (coordinator v13r2Hold)
 from .rules import MOBILITY_SKILLS, OBSERVATION_SKILLS, PERCEPTION_WALKS, live_skills, demo_table, authored_approach_baseline
 
@@ -371,10 +372,15 @@ class G1Safety(SafetyNode):
         while True:
             view = TV.read(ctx); reads += 1
             live, lpeople, why = TV.live_frames(view, self.limits)
-            if (live is not None and lpeople is not None) or time.time() - t_wait0 >= wait_s:
+            # T13-2b: within the same window, prefer a just-arrived frame (age <= DISPATCH_FRESH_S) so it is still within the
+            # executor's unchanged 0.5 s admission check after the hand-off; at the end of the window decide on what passes
+            # the 0.5 s check exactly as before (never a new refusal, never a relaxed check)
+            la = TV.age_s(live) if live is not None else None
+            if (live is not None and lpeople is not None and la is not None and la <= DISPATCH_FRESH_S) or time.time() - t_wait0 >= wait_s:
                 break
-            time.sleep(0.1)
+            time.sleep(0.05)
         ctx.journal("live_wait", step=step.get("skill"), waited_s=round(time.time() - t_wait0, 2), reads=reads, limit_s=wait_s,
+                    live_age_s=(None if live is None else round(TV.age_s(live) or -1, 3)), prefer_age_s=DISPATCH_FRESH_S,
                     live_frame=(live or {}).get("frame_id"), live_people_frame=(lpeople or {}).get("frame_id"))
         ctx.extra["g1_live"] = {"geometry": live, "people": lpeople}
         c = ctx.extra.get("g1_cited_frame") or {}
