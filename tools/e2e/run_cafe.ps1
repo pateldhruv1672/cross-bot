@@ -120,7 +120,7 @@ $svx = $LASTEXITCODE
 # 1b) zero-rule gate (Dhruv 20:15): no pack_emits / pack_duties / layout identity / rule predictor in team mode; -AllowRules = labelled diagnostic
 $zrx = 0
 if ($Mode -in @("team","full")) {
-  $zrArgs = @("tools\e2e\zero_rule_check.py", "--run-spec", "$Run\run_spec.json", "--out", "$Run\zero_rule.json")
+  $zrArgs = @("$repo\tools\e2e\zero_rule_check.py", "--run-spec", "$Run\run_spec.json", "--out", "$Run\zero_rule.json")
   if ($AllowRules) { $zrArgs += "--allow-rules" }
   & $Py @zrArgs 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath "$Run\zero_rule.log"
   $zrx = $LASTEXITCODE }
@@ -168,7 +168,7 @@ $l = Start-Process -FilePath $Py -ArgumentList $la -WorkingDirectory $repo -Pass
        -RedirectStandardOutput "$Run\teams_launcher.out.log" -RedirectStandardError "$Run\teams_launcher.err.log"
 "LAUNCHER_PID $($l.Id)"
 if ($Watchdog) {
-  $w = Start-Process -FilePath $Py -ArgumentList @("tools\e2e\diag_watchdog.py", "--run", $Run, "--host-pid", "$($h.Id)", "--max-sim", "$MaxSim", "--stall", "$Stall", "--max-repeat", "$MaxRepeat") `
+  $w = Start-Process -FilePath $Py -ArgumentList @("$repo\tools\e2e\diag_watchdog.py", "--run", $Run, "--host-pid", "$($h.Id)", "--max-sim", "$MaxSim", "--stall", "$Stall", "--max-repeat", "$MaxRepeat") `
          -WorkingDirectory $repo -PassThru -WindowStyle Hidden -RedirectStandardError "$Run\watchdog.err.log"
   "WATCHDOG_PID $($w.Id)" }
 Remove-Item Env:OPENROUTER_API_KEY; $key = $null
