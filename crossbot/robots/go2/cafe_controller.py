@@ -652,7 +652,8 @@ def scan_job(perc: Perceiver, process, K, frame, tag, ev_dir, prior: MapPrior) -
             H_, W_ = rgb.shape[:2]
             r.update({"xy": _r(np.median(pw[:, :2], 0)), "z_med": round(float(np.median(pw[:, 2])), 3),
                       "z_top": round(float(np.percentile(pw[:, 2], 97)), 3), "n_points": int(len(pw)), "range_m": round(zm, 3),
-                      "crop": [max(0, x0 - 20), max(0, y0 - 20), min(W_, x1 + 20), min(H_, y1 + 20)]})
+                      "crop": [max(0, x0 - 20), max(0, y0 - 20), min(W_, x1 + 20), min(H_, y1 + 20)],
+                      "clipped_top": bool(y0 <= 2)})                 # mask reaches the image top: the person's height is not in view
             out["dets"].append(r)
             vis[mask] = (0.55 * vis[mask] + 0.45 * np.array([255, 80, 40])).astype(np.uint8)
             cv2.rectangle(vis, (x0, y0), (x1, y1), (255, 255, 0), 2)
@@ -747,9 +748,20 @@ def anchor_job(perc, process, K, frame, matcher, sigma) -> Dict[str, Any]:
     return {"sim_t": frame["sim_t"], "people_masked": masked, "match": matcher.match(pts, frame["pose"][:2], sigma)}
 
 
-def fuse(scans, prior: MapPrior):
+def _posture_said(text) -> Optional[str]:
+    """'standing' / 'sitting' when a VLM description states exactly one of them, else None."""
+    t_ = str(text or "").lower()
+    st, si = bool(re.search(r"\bstand(s|ing)?\b", t_)), bool(re.search(r"\b(sit|sits|sitting|seated)\b", t_))
+    return "standing" if st and not si else "sitting" if si and not st else None
+
+
+def fuse(scans, prior: MapPrior, pos_std: Optional[float] = None):
     """Persons across views (0.6 m), tables across views (0.8 m). Person table = nearest OBSERVED table within 1.3 m, else
-    the nearest mapped seat's table (layout prior, labelled)."""
+    the nearest mapped seat's table (layout prior, labelled). pos_std: the person's position std (camera range + own pose
+    sigma). A table is assigned only when it is unambiguous under that uncertainty: no other table's seat (layout prior) /
+    centre (observed table id) lies within the nearest one's distance + 2 std (e2ediag_4 F4-4: a standing visitor 0.85 m
+    from table_a's seat and 1.60 m from table_b's, std 0.87 m, became sitting_at(table_a)). Posture from depth height only
+    when at least one view shows the person's top (a person cut off at the image top has no measured height: unknown)."""
     tabs = []
     for s in scans:
         for t in s.get("tables", []):
@@ -789,15 +801,36 @@ def fuse(scans, prior: MapPrior):
     for c in cl:
         best = max(c["views"], key=lambda v: v["n_points"])
         seat, sd = prior.nearest_seat(c["xy"])
+        s2 = 2.0 * float(pos_std if pos_std is not None else 0.25)
         ot = min(tabs, key=lambda t: float(np.linalg.norm(t["xy"] - c["xy"]))) if tabs else None
         if ot is not None and np.linalg.norm(ot["xy"] - c["xy"]) < 1.3 and ot["mapped_id"]:
             table, tsrc = ot["mapped_id"], "observed table (SAM 3 + depth) %.2f m away, id from the map" % float(np.linalg.norm(ot["xy"] - c["xy"]))
+            dmap = {k: float(np.linalg.norm(v["centre"] - ot["xy"])) for k, v in prior.tables.items()}
+            rivals = sorted(k for k, v in dmap.items() if k != table and v <= dmap.get(table, 0.0) + s2)
+            if rivals:
+                table, tsrc = None, (f"ambiguous under pose uncertainty (2 std = {s2:.2f} m): the observed table's map id could be "
+                                     f"{ot['mapped_id']} or {', '.join(rivals)}; no table assigned")
         else:
+            per_table = {}
+            for s_ in prior.seats:
+                d_ = float(np.linalg.norm(s_["pos"] - c["xy"]))
+                per_table[s_["table"]] = min(per_table.get(s_["table"], 9e9), d_)
             table = seat["table"] if sd < 1.0 else None
             tsrc = "layout prior: table of the nearest mapped seat (%.2f m); no observed table near" % sd
+            rivals = sorted(k for k, v in per_table.items() if table is not None and k != table and v <= sd + s2)
+            if rivals:
+                tsrc = (f"ambiguous under pose uncertainty (2 std = {s2:.2f} m): nearest mapped seat {seat['id']} ({table}, {sd:.2f} m), "
+                        f"but a seat of {', '.join(rivals)} is within {sd + s2:.2f} m; no table assigned")
+                table = None
+        tops = [v["z_top"] for v in c["views"] if not v.get("clipped_top")]
+        if best.get("vlm_posture"):
+            posture, psrc = best.get("vlm_posture"), "VLM"
+        elif tops:
+            posture, psrc = ("sitting" if max(tops) < 1.45 else "standing"), "depth height (z_top < 1.45 m = sitting), views with the top in view"
+        else:
+            posture, psrc = "unknown", "person cut off at the top of every view: height not measured"
         persons.append({"position": _r([c["xy"][0], c["xy"][1], c["z_med"]]), "z_top": c["z_top"], "views": len(c["views"]),
-                        "posture": best.get("vlm_posture") or ("sitting" if c["z_top"] < 1.45 else "standing"),
-                        "posture_source": "VLM" if best.get("vlm_posture") else "depth height (z_top < 1.45 m = sitting)",
+                        "posture": posture, "posture_source": psrc,
                         "appearance": best.get("appearance"), "table": table, "table_source": tsrc,
                         "nearest_seat": seat["id"] if sd < 1.0 else None, "seat_dist_m": round(sd, 3),
                         "sam3_score": best["score"], "vlm_confirmed": best.get("vlm_confirmed"), "n_points": best["n_points"],
@@ -1320,6 +1353,34 @@ class _Nav:
             return "fail", f"people perception (SAM 3) unavailable for {down:.0f} s: person clearances cannot be kept; stopped in place and reporting"
         return None
 
+    def _turn_room(self, t, p, ta):
+        """The next waypoint needs an in-place turn, but a live lidar return is inside the turning disk (0.50 m + noise + own
+        sigma): turning here is not allowed (e2ediag_4: the Go2 at its wall dock could never turn, so every survey view timed
+        out). Step WITHOUT rotating (0.15 m/s, forward/back/sideways) directly away from the nearest live return until the turn
+        is admitted: at most turn_room_max_m per leg and 3 legs, each leg re-aimed away from the then-nearest return. The step
+        is stopped by any live return in its own path (body box + 0.15 m) and by every walking check in drive() (walk gate,
+        range guard, person clearances). No room: fail and report; never turn inside the disk."""
+        c = self.c
+        rm = getattr(self, "room", None)
+        if rm is None or rm.get("u") is None:
+            u = c.room_direction()
+            legs = (rm or {}).get("legs", 0)
+            if u is None or legs >= 3:
+                moved = (rm or {}).get("total", 0.0)
+                self.room = None
+                c.event("turn_room_fail", xy=_r(p), reason=ta.get("reason"), legs=legs, moved_m=round(moved, 2))
+                return "fail", (f"no room to turn in place: {ta.get('reason')}; stepped {moved:.2f} m away from the nearest returns "
+                                f"({legs} legs) without clearing the turning disk; stopped and reporting")
+            self.room = rm = {"t0": t, "p0": np.asarray(p, float).copy(), "u": u, "legs": legs + 1, "total": (rm or {}).get("total", 0.0)}
+            c.event("turn_room_step", xy=_r(p), reason=ta.get("reason"), dir_robot=_r(u, 2), leg=rm["legs"])
+        moved = float(np.linalg.norm(np.asarray(p, float) - rm["p0"]))
+        if moved >= c.turn_room_max_m or not c.room_move_clear(rm["u"]) or t - rm["t0"] > 10.0:
+            rm["total"] += moved; rm["u"] = None                       # next leg: re-aim away from the then-nearest return
+            return "run", (0.0, 0.0, 0.0)
+        self.best = (self.best[0], self.best[1], t)                     # making room is progress for the stuck detector
+        c._slow_phase = True
+        return "run", (0.15 * float(rm["u"][0]), 0.15 * float(rm["u"][1]), 0.0)
+
     def step(self, t, pose):
         """-> ('run', cmd) | ('done', None) | ('fail', reason)."""
         c = self.c
@@ -1416,6 +1477,7 @@ class _Nav:
                         return "run", (0.0, 0.0, 0.0)
                     return "fail", f"no path to {_r(self.goal, 2)} on prior + observed map"
                 self.wps = [np.array(w) for w in r[0]]
+                self.plan_B = c.planner.blocked(c.people_xy(), c.people_radius())      # what the path was planned around
                 self.legs.append({"waypoints": [_r(w) for w in self.wps], "astar_len_m": round(r[1], 2)})
             self.best = (1e9, 9.0, t); self.stage = "nav"
         last_fix = c.last_still_fix_t if getattr(c.body, "lidar", None) is not None else c.last_anchor_t
@@ -1438,7 +1500,7 @@ class _Nav:
             elif not inside_now and getattr(self, "pass_sigma", None) is not None:
                 c.event("pass_end", xy=_r(p), sigma=round(c.own_sigma(), 3)); self.pass_sigma = None
             c._pass_sigma = getattr(self, "pass_sigma", None)
-            hit = c.path_blocked([p] + list(self.wps))
+            hit = c.path_blocked([p] + list(self.wps), since=getattr(self, "plan_B", None))
             if hit is not None and t - getattr(self, "_replan_t", -1e9) >= 2.0:
                 self._replan_t = t; self.replans = getattr(self, "replans", 0) + 1
                 c.event("replan_blocked_path", xy=_r(p), at=_r(hit), replans=self.replans)
@@ -1478,6 +1540,10 @@ class _Nav:
                         if float(hv @ up) < 0.0:                       # facing away from the person: arc out slowly
                             return "run", (c.pass_speed, 0.0, float(np.clip(1.2 * e, -0.5, 0.5)))
                         return "run", (-c.pass_speed, 0.0, 0.0)         # facing the person: back out of the disk first
+                    ta = c.turn_admission()
+                    if not ta["ok"] and str(ta.get("reason") or "").startswith("live lidar return"):
+                        return self._turn_room(t, p, ta)                # no turning here: walk straight to where a turn is allowed
+                    self.room = None
                     return "run", (0.0, 0.0, math.copysign(max(0.4, min(1.0, 1.6 * abs(e))), e))
                 vx = min(0.55, 0.9 * dist + 0.1) * max(0.0, math.cos(e)); wz = float(np.clip(2.0 * e, -1.0, 1.0))
                 if inside:
@@ -1652,7 +1718,7 @@ class SurveyTask:
     def report(self, t, timeout=None):
         c = self.c
         self.timeout = timeout
-        self.persons, self.tables = fuse(self.scans, c.prior)
+        self.persons, self.tables = fuse(self.scans, c.prior, pos_std=0.25 + c.own_sigma())
         crops = []
         for p_ in self.persons:
             b = p_["_best"]; sc = next((s for s in self.scans if b in s.get("dets", [])), None)
@@ -1671,6 +1737,10 @@ class SurveyTask:
         c = self.c
         for p_ in self.persons:
             p_.setdefault("appearance_source", "VLM pointing attributes" if p_.get("appearance") else None)
+            said = _posture_said(p_.get("appearance"))
+            if said and p_.get("posture_source") != "VLM" and said != p_.get("posture"):
+                p_["posture_depth"] = p_.get("posture")             # the VLM looked at the person: its stated posture wins over height
+                p_["posture"], p_["posture_source"] = said, "VLM description (stated posture)"
         n_plan, n_scan = len(self.views), len(self.scans)
         errs = [s.get("error") for s in self.scans if s.get("error")]
         n_good = n_scan - len(errs)
@@ -2104,6 +2174,7 @@ class Go2CafeController:
         self.guard_stop_m = 0.6              # depth guard: stop when the nearest 3 % of the central view is closer than this
         self.disk_m, self.pass_clear_m = 0.5, 0.3   # clearance disk (stop/turn/wait) and passing clearance (Dhruv 2026-11-26 23:48)
         self.pass_speed = 0.2                       # m/s cap while inside a person's 0.5 m disk
+        self.turn_room_max_m = 1.2                  # straight walk (each way) to reach a place where an in-place turn is admitted
         # in-walk safety (go2team_1, 2026-11-27): sigma limit with stationary fixes, people-perception watchdog, live lidar range
         self.sigma_walk_limit = 0.6          # m: above this no translation; stop, stationary L1 fix, then fail and report
         self.sigma_fix_max = 2               # stationary fixes tried before the recovery starts
@@ -2555,6 +2626,14 @@ class Go2CafeController:
                     self._turn_ev_t = self.sim_t
                     self.event("turn_refused", where="command_boundary", cmd=[round(vx, 2), round(vy, 2), round(wz, 2)], **ta)
                 return 0.0, 0.0, 0.0
+        if abs(vy) > 1e-6 and getattr(self.body, "lidar", None) is not None:
+            v_ = math.hypot(vx, vy)                  # sideways motion: the range guard below models forward/back only, so the
+            if not self.room_move_clear((vx / v_, vy / v_)):   # body box swept along the actual direction must be clear too
+                self.counts["live_range_stops"] = self.counts.get("live_range_stops", 0) + 1
+                if self.sim_t - self._live_ev_t > 1.0:
+                    self._live_ev_t = self.sim_t
+                    self.event("live_range_stop", cmd=[round(vx, 2), round(vy, 2), round(wz, 2)], reason="live return in the sideways path")
+                return 0.0, 0.0, 0.0
         lc = self.live_check(vx, wz)
         if lc is not None and lc["stop"]:
             self.counts["live_range_stops"] = self.counts.get("live_range_stops", 0) + 1
@@ -2699,6 +2778,38 @@ class Go2CafeController:
             return f"own sigma {s:.2f} m > walk limit {self.sigma_walk_limit:.2f} m"
         return None
 
+    def _live_points(self):
+        c = GO2_LIVE_CFG
+        recent = [p_ for (tt, p_) in self.lidar_live if self.sim_t - tt <= self.live_window_s]
+        if not recent:
+            return None
+        P_ = np.concatenate(recent, 0)
+        P_ = P_[(P_[:, 2] > c["z_lo"]) & (P_[:, 2] < c["z_hi"])]
+        return P_[~_own_body_mask(P_, c)] if len(P_) else P_
+
+    def room_direction(self):
+        """Unit vector (robot frame) pointing away from the nearest live return within the turning band, or None."""
+        P_ = self._live_points()
+        if P_ is None or not len(P_):
+            return None
+        d = np.hypot(P_[:, 0], P_[:, 1]); k = int(np.argmin(d))
+        if d[k] < 1e-6:
+            return None
+        return -P_[k, :2] / d[k]
+
+    def room_move_clear(self, u, ahead_m: float = 0.15) -> bool:
+        """No live return in the body box swept ahead_m further along u (robot frame) + 0.05 m sideways."""
+        c = GO2_LIVE_CFG
+        P_ = self._live_points()
+        if P_ is None:
+            return False
+        if not len(P_):
+            return True
+        u = np.asarray(u, float); n_ = np.array([-u[1], u[0]])
+        along, across = P_[:, :2] @ u, np.abs(P_[:, :2] @ n_)
+        ext = abs(u[0]) * c["front"] + abs(u[1]) * c["half_w"]; wid = abs(u[1]) * c["front"] + abs(u[0]) * c["half_w"]
+        return not bool(np.any((along > 0) & (along < ext + ahead_m) & (across < wid + 0.05)))
+
     def turn_admission(self) -> Dict[str, Any]:
         """Clearance policy for every in-place rotation (recovery turn and sweep, look_around, advance's turn, navigator anchor
         turn), checked before the turn starts and on every control tick while it turns: the 0.50 m stopping/turning disk
@@ -2748,8 +2859,12 @@ class Go2CafeController:
                 best = (d, v / max(1e-6, float(np.linalg.norm(v))))
         return best
 
-    def path_blocked(self, pts):
-        """First point of the polyline (robot -> waypoints) inside a blocked cell (map, observed obstacles, people), or None."""
+    def path_blocked(self, pts, since=None):
+        """First point of the polyline (robot -> waypoints) inside a blocked cell (map, observed obstacles, people), or None.
+        since: the blocked mask the path was planned on. Only cells blocked NOW that were free THEN count (something new
+        in the way: a person stepped in, an obstacle was observed, disks grew with sigma). e2ediag_4 F4-2: checked against the
+        full mask, the polyline's 0.05 m samples hit cells that A* (start snapped to the nearest free cell, cell-line
+        smoothing) had accepted, so the same path was re-planned every 2 s and the robot never moved (31-34 replans, 0 m)."""
         B = self.planner.blocked(self.people_xy(), self.people_radius())
         for a_, b_ in zip(pts, pts[1:]):
             n = max(2, int(np.linalg.norm(np.asarray(b_) - np.asarray(a_)) / 0.05))
@@ -2758,7 +2873,7 @@ class Go2CafeController:
                 if np.linalg.norm(q - np.asarray(pts[0])) < 0.35 or np.linalg.norm(q - np.asarray(pts[-1])) < 0.35:
                     continue                                           # own cell / goal cell may touch an inflated obstacle
                 rc = self.prior.rc(float(q[0]), float(q[1]))
-                if self.prior.inb(*rc) and B[rc]:
+                if self.prior.inb(*rc) and B[rc] and (since is None or not since[rc]):
                     return q
         return None
 
