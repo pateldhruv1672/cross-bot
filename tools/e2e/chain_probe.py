@@ -61,12 +61,15 @@ def build_tasks(evs):
         if not tid:
             continue
         t = tasks.setdefault(str(tid), {"kind": None, "params": {}, "offeredBy": None, "claimedBy": None, "last": None, "seen": [],
-                                        "transitions": [], "offerT": None, "claimT": None, "completeT": None, "failReason": None})
+                                        "transitions": [], "offerT": None, "claimT": None, "completeT": None, "failReason": None,
+                                        "acceptCup": None})
         k, st = e.get("k"), e.get("stamp")
         if k == "offer":
             t["kind"] = pj.get("kind") or t["kind"]; t["offeredBy"] = e.get("p"); t["params"] = pj.get("params") or {}; t["offerT"] = st
         if k in CLAIMED:
             t["claimedBy"] = e.get("p"); t["claimT"] = t["claimT"] or st
+        if k == "accept" and (pj.get("env") or {}).get("cup"):
+            t["acceptCup"] = (pj.get("env") or {}).get("cup")    # cup bound by the accepting station (core 9137c33)
         if k == "complete":
             t["completeT"] = st
         if k in ("fail", "release", "reject") and e.get("reason"):
@@ -238,11 +241,15 @@ def main(argv=None):
     for tid, t in tasks.items():
         if t["kind"] != "serve_coffee":
             continue
-        cup = (t["params"] or {}).get("cup") or "mug_1"
+        # the order's cup: named in the offer payload, else bound by the accepting station (env of its accept event, as
+        # order_admission.order_cup); never assumed. An order with no cup yet gets no readings.
+        named = (t["params"] or {}).get("cup")
+        cup = named or t.get("acceptCup")
+        src_ = "offer" if named else ("accept" if cup else "unbound")
         lo, hi = t.get("offerT"), t.get("completeT") or 9e18
-        rd = [{"value": f.get("v") if f.get("v") is not None else f.get("o"), "by": f.get("ob"), "t": f.get("t")}
+        rd = [] if not cup else [{"value": f.get("v") if f.get("v") is not None else f.get("o"), "by": f.get("ob"), "t": f.get("t")}
               for f in fills if f.get("s") == cup and lo is not None and float(lo) - WINDOW_SLACK_S <= float(f.get("t") or 0) <= float(hi)]
-        fill.append({"order": tid, "cup": cup, "readings": rd[-5:], "note": "station reading only; fill stays unverified"})
+        fill.append({"order": tid, "cup": cup, "cupSource": src_, "readings": rd[-5:], "note": "station reading only; fill stays unverified"})
     counted, uncounted = served_split(served_rows, profile)
     journals = [("g1_team", e) for e in _jl(run / "teams" / "local" / "g1" / "team_journal.jsonl")]
     receipts, missing = collect_receipts(journals)
