@@ -1,0 +1,126 @@
+# Integrated cafe run: ONE visible Isaac host (xArm station at the lowered 0.784 m setup + G1 + Go2, customer arrival scenario) and,
+# in -Mode full, the three robots' LangGraph teams (Qwen3.5-35B via OpenRouter, pinned, no retries) coordinating only through the
+# shared Neo4j canvas + EventLog. No request, no scenario facts, no events: the arriving customer is the only trigger.
+#
+#   -Mode preflight  services (cafe_services.py) + Kit-free host preflight, nothing launched
+#   -Mode host       preflight, then the visible host only (no teams, no planner calls): bring-up check; stop with New-Item <Run>\live\STOP
+#   -Mode full       preflight, host and the three teams. Needs -ConfirmedTrial and OPENROUTER_API_KEY in THIS process environment
+#
+# The CALLER holds cross-bot/state/parallelRun/laptopIsaacClaim (read, write, re-read) for host/full and starts this script detached.
+# The station uses its own cuRobo planner for the lowered setup (Spark tools/curobo/start_cafe_planner.sh, default :18737); the shared
+# planners (18733/18735/18736, 0.900 m) are refused. SAM 3 and cuRobo are checked by listener only (single-client services).
+#   & .\tools\e2e\run_cafe.ps1 -Run C:\Users\Dhruv\robotics\cafe\c1 -Mode preflight
+param(
+  [Parameter(Mandatory=$true)][string]$Run,
+  [ValidateSet("preflight","host","full")][string]$Mode = "preflight",
+  [string]$Ns = "",
+  [string]$Usd = "C:\Users\Dhruv\robotics\crossbot-wt\integration-thesis\envs\coffee_lab\usd\coffee_lab.usda",
+  [string]$MemoryEnv = "C:\Users\Dhruv\.crossbot\neo4j.env",
+  [string]$Py = "C:\Users\Dhruv\robotics\venvs\agent-teams\Scripts\python.exe",
+  [string]$UsdLib = "C:\isaac-sim\extscache\omni.usd.libs-1.0.3+f9bf0dda.wx64.r.cp312",
+  [string]$PlannerHost = "100.104.2.79", [int]$PlannerPort = 18737,
+  [string]$CosmosUrl = "http://100.104.2.79:8001",
+  [ValidateSet("cosmos8b","cosmos2b-lora")][string]$Grounding = "cosmos8b",
+  [string]$GroundingUrl = "http://100.104.2.79:8012",
+  [string]$G1Body = "crossbot.robots.g1.cafe_body:CafeG1Body",
+  [string]$G1KwargsJson = "{}",
+  [string]$FollowCam = "g1,go2",
+  [int]$Timeout = 0,
+  [switch]$ConfirmedTrial
+)
+$ErrorActionPreference = "Stop"
+$repo = (Resolve-Path "$PSScriptRoot\..\..").Path
+$setup = Join-Path $repo "envs\coffee_lab\setup_station_lowered.json"
+if (Test-Path $Run) { "run dir exists: $Run (use a fresh one)"; exit 3 }
+if ($Mode -ne "preflight" -and (Get-CimInstance Win32_Process -Filter "Name = 'kit.exe'")) { "kit.exe is already running: refusing a second Isaac process"; exit 3 }
+if ($Mode -eq "full" -and -not $ConfirmedTrial) { "-Mode full is the integrated trial: pass -ConfirmedTrial only after the coordinator confirms it"; exit 9 }
+if ($Mode -eq "full" -and -not $env:OPENROUTER_API_KEY) { "OPENROUTER_API_KEY is not in this process environment"; exit 7 }
+if (-not (Test-Path $setup)) { "missing $setup"; exit 5 }
+if (-not (Test-Path (Join-Path $repo "envs\coffee_lab\assets\simready\espresso_visual"))) {
+  "repo assets missing: envs\coffee_lab\assets\simready\espresso_visual (gitignored; without it the station builds a box proxy machine)"; exit 5 }
+if (-not $Ns) {
+  $unix = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); $hex = -join ((1..8) | ForEach-Object { "{0:x}" -f (Get-Random -Max 16) })
+  $Ns = "test:agent_teams:cafe_${unix}_${hex}" }
+New-Item -ItemType Directory -Force -Path "$Run\live", "$Run\teams" | Out-Null
+
+# provenance: the exact clean commit of ONE integration branch, already on GitHub (no overlays)
+$ErrorActionPreference = "Continue"
+$head = (git -C $repo rev-parse HEAD).Trim(); $branch = (git -C $repo rev-parse --abbrev-ref HEAD).Trim()
+$dirty = (git -C $repo status --porcelain --untracked-files=no | Measure-Object).Count
+$pushed = [bool]((git -C $repo branch -r --contains $head 2>$null) | Where-Object { $_ -match "github/" })
+$ErrorActionPreference = "Stop"
+
+function Write-Json($path, $obj) { [System.IO.File]::WriteAllText($path, ($obj | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false)) }
+Write-Json "$Run\xarm_kwargs.json" ([ordered]@{ profile = "sim-fill-unverified"; planner_host = $PlannerHost; planner_port = $PlannerPort; cosmos_url = $CosmosUrl })
+$g1kw = [ordered]@{ body = $G1Body }
+($G1KwargsJson | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $g1kw[$_.Name] = $_.Value }
+Write-Json "$Run\g1_kwargs.json" $g1kw
+# Go2: robot-centric trio (core 2026-11-27 16:0x): leg odometry + IMU policy observation + L1 lidar re-anchoring; Cosmos + SAM 3 perception
+Write-Json "$Run\go2_kwargs.json" ([ordered]@{ odometry = "leg"; policy_obs = "imu"; lidar = $true; require_vlm = $true; vlm = "cosmos" })
+$routes = [ordered]@{ xarm7_bimanual = "station"; g1 = "g1"; go2 = "go2_customer" }
+$spec = [ordered]@{
+  experiment = "cafe_trial"; robots = @("xarm7_bimanual","g1","go2"); namespace = $Ns; memory_env = $MemoryEnv; neo4j_env = $MemoryEnv
+  request = "none"; scenario = $null; events = $null; backend = "live"; routes = $routes; layout_priors = "pack"
+  planner_backend = "openrouter:qwen/qwen3.5-35b-a3b"; trial_profile = "sim-fill-unverified"; env_pack = "coffee_lab"
+  core_commit = $head; overlays = @(); single_branch = [ordered]@{ branch = $branch; commit = $head; clean = ($dirty -eq 0); pushed = $pushed }
+  setup = $setup; mode = $Mode; grounding = $Grounding
+  services = [ordered]@{ ssh_host = "spark"; cosmos_url = $CosmosUrl; cosmos_model = "Cosmos-Reason2-8B"; sam3_ports = @(18742, 18741)
+    planner_host = $PlannerHost; planner_port = $PlannerPort; planner_unit = "crossbot-cafe-planner-$PlannerPort"
+    planner_setup = "setup_station_lowered.json"; grounding = $Grounding; grounding_url = $GroundingUrl }
+  services_report = "$Run\services.json"; started = (Get-Date -Format o) }
+Write-Json "$Run\run_spec.json" $spec
+$hostBinds = @(
+  "--bind", "xarm7_bimanual=station=crossbot.robots.xarm.cafe_station:station?@$Run\xarm_kwargs.json",
+  "--bind", "g1=g1=crossbot.agents.team.core.cafe_bindings:g1?@$Run\g1_kwargs.json",
+  "--bind", "go2=go2_customer=crossbot.robots.go2.cafe_controller:go2?@$Run\go2_kwargs.json")
+$scenario = "crossbot.robots.go2.cafe_scenario:customer_arrival"
+
+# the same environment for every process: lowered station setup, Cosmos over Tailscale, grounding choice, run profile
+$env:CROSSBOT_SETUP = $setup; $env:CROSSBOT_COSMOS_URL = $CosmosUrl; $env:CROSSBOT_GROUNDING = $Grounding
+$env:CROSSBOT_GROUNDING_URL = $GroundingUrl; $env:CROSSBOT_TRIAL_PROFILE = "sim-fill-unverified"; $env:PYTHONUNBUFFERED = "1"
+
+# 1) live services (team venv: Neo4j driver, ssh); listener-only for SAM 3 and cuRobo
+$env:PYTHONPATH = $repo
+$svcArgs = @("-m", "crossbot.agents.team.core.cafe_services", "--run-spec", "$Run\run_spec.json", "--out", "$Run\services.json")
+if ($Mode -eq "full") { $svcArgs += "--need-openrouter" }
+$ErrorActionPreference = "Continue"
+& $Py @svcArgs 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath "$Run\services.log"
+$svx = $LASTEXITCODE
+# 2) Kit-free host preflight (pxr from omni.usd.libs in its own process only)
+$oldPath = $env:PATH
+$env:PYTHONPATH = "$repo;$UsdLib"; $env:PATH = "$UsdLib\bin;$oldPath"
+& C:\isaac-sim\python.bat -m crossbot.agents.team.core.cafe_host --preflight-only --check-services --run-dir "$Run\live" --usd $Usd @hostBinds `
+  --scenario $scenario --run-spec "$Run\run_spec.json" 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath "$Run\preflight.log" | Select-String -Pattern "^(PASS|FAIL)"
+$pfx = $LASTEXITCODE
+$ErrorActionPreference = "Stop"
+$env:PYTHONPATH = $repo; $env:PATH = $oldPath
+[ordered]@{ mode = $Mode; namespace = $Ns; head = $head; branch = $branch; dirty = $dirty; pushed = $pushed; services_exit = $svx; preflight_exit = $pfx
+  started = (Get-Date -Format o) } | ConvertTo-Json | Out-File -Encoding utf8 "$Run\run_header.json"
+if ($svx -ne 0 -or $pfx -ne 0) { "PREFLIGHT_FAILED services=$svx host=$pfx; not launching"; exit 4 }
+"PREFLIGHT_OK ns=$Ns head=$head"
+if ($Mode -eq "preflight") { exit 0 }
+
+# 3) visible host; it never sees the OpenRouter key
+$key = $env:OPENROUTER_API_KEY; Remove-Item Env:OPENROUTER_API_KEY -ErrorAction SilentlyContinue
+$hostArgs = @("-m", "crossbot.agents.team.core.cafe_host", "--run-dir", "$Run\live", "--usd", $Usd) + $hostBinds + @(
+  "--scenario", $scenario, "--run-spec", "$Run\run_spec.json", "--follow-cam", $FollowCam, "--preflight-json", "$Run\live\preflight.json")
+$h = Start-Process -FilePath "C:\isaac-sim\python.bat" -ArgumentList $hostArgs -WorkingDirectory $repo -PassThru `
+       -RedirectStandardOutput "$Run\host.out.log" -RedirectStandardError "$Run\host.err.log"
+"HOST_PID $($h.Id)"
+if ($Mode -eq "host") { $key = $null; "host only (no teams); stop with: New-Item $Run\live\STOP"; exit 0 }
+
+# 4) three teams, strict live bridge, no request/scenario/events; the key only in this process environment
+$env:CROSSBOT_NEO4J_ENV = $MemoryEnv; $env:CROSSBOT_MEMORY_ENV = $MemoryEnv
+$env:CROSSBOT_PLANNER_PROVIDER = "openrouter"; $env:CROSSBOT_G1_READY = "$Run\live\g1\ready.json"
+$env:OPENROUTER_API_KEY = $key
+$la = @("-m", "crossbot.agents.team.core.launch", "--backend", "live", "--live-dir", "$Run\live",
+  "--live-route", "xarm7_bimanual=station", "g1=g1", "go2=go2_customer", "--ns", $Ns, "--keep-ns",
+  "--robots", "xarm7_bimanual", "g1", "go2",
+  "--teams", "xarm7_bimanual=crossbot.agents.team.xarm:build_team", "g1=crossbot.agents.team.g1:build_team", "go2=crossbot.agents.team.go2:build_team",
+  "--request", "none", "--done-task", "deliver_tray", "--layout-priors", "pack", "--trial-profile", "sim-fill-unverified",
+  "--planner-provider", "openrouter", "--timeout", "$Timeout", "--out", "$Run\teams")
+$l = Start-Process -FilePath $Py -ArgumentList $la -WorkingDirectory $repo -PassThru `
+       -RedirectStandardOutput "$Run\teams_launcher.out.log" -RedirectStandardError "$Run\teams_launcher.err.log"
+"LAUNCHER_PID $($l.Id)"
+Remove-Item Env:OPENROUTER_API_KEY; $key = $null
+"started; stop with: New-Item $Run\live\STOP; then: $Py tools\e2e\cafe_evidence.py --run $Run\live --team $Run\teams"

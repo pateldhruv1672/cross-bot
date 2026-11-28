@@ -467,12 +467,36 @@ def preflight(usd: str, binds: List[str], scenario: Optional[str], run_spec: Dic
     add("memory_namespace", ns_.startswith("test:agent_teams:") and bool(run_spec.get("memory_env")),
         f"namespace {ns_!r} (launcher --ns must equal it), memory env {run_spec.get('memory_env')!r}", "core / launching chat")
     ov = run_spec.get("overlays") or []
-    bad = [o for o in ov if not (isinstance(o, dict) and o.get("path") and o.get("branch") and len(str(o.get("commit") or "")) == 40)]
-    add("pinned_overlays", bool(ov) and not bad and len(str(run_spec.get("core_commit") or "")) == 40,
-        f"core {run_spec.get('core_commit')!r}; {len(ov)} overlay(s) pinned to full SHAs" + (f"; unpinned: {bad}" if bad else ""), "core")
+    sb = run_spec.get("single_branch") or {}
+    cc = str(run_spec.get("core_commit") or "")
+    if sb:                                   # everything on one integration branch: the exact pushed, clean commit, no overlays
+        ok_sb = (len(cc) == 40 and sb.get("commit") == cc and bool(sb.get("branch")) and sb.get("clean") is True
+                 and sb.get("pushed") is True and not ov)
+        add("pinned_overlays", ok_sb, f"single branch {sb.get('branch')!r} @ {cc!r}; clean={sb.get('clean')} pushed={sb.get('pushed')}; "
+            f"overlays {len(ov)} (must be 0)", "integration")
+    else:
+        bad = [o for o in ov if not (isinstance(o, dict) and o.get("path") and o.get("branch") and len(str(o.get("commit") or "")) == 40)]
+        add("pinned_overlays", bool(ov) and not bad and len(cc) == 40,
+            f"core {run_spec.get('core_commit')!r}; {len(ov)} overlay(s) pinned to full SHAs" + (f"; unpinned: {bad}" if bad else ""), "core")
     if check_services:
         env = Path(os.path.expanduser(run_spec.get("neo4j_env") or "~/.crossbot/neo4j.env"))
         add("neo4j_env", env.exists(), str(env), "core")
+        # live services: cafe_services.py (team venv, run by the launcher moments before) wrote the report; Kit's python does
+        # not need the Neo4j driver or ssh. A missing, stale or other-namespace report fails closed.
+        rp = run_spec.get("services_report")
+        try:
+            rep = json.loads(Path(os.path.expanduser(rp)).read_text(encoding="utf-8")) if rp else None
+        except Exception as e:
+            rep = None; add("services", False, f"services report {rp}: {type(e).__name__}: {e}", "integration (cafe_services.py)")
+        if rp and rep is not None:
+            age = time.time() - float(rep.get("t", 0))
+            fresh = age <= 900 and rep.get("namespace") == run_spec.get("namespace")
+            add("services_fresh", fresh, f"{rp}: age {age:.0f} s (max 900), namespace {rep.get('namespace')!r}", "integration (cafe_services.py)")
+            for it in rep.get("items") or []:
+                add(str(it.get("id")), bool(it.get("ok")), str(it.get("detail")), str(it.get("owner")))
+        elif not rp:
+            add("services", False, "run_spec has no services_report (launcher runs crossbot.agents.team.core.cafe_services first)",
+                "integration (tools/e2e/run_cafe.ps1)")
     if not cafe_trial:                       # e.g. the G1+Go2 rendezvous: the cafe-trial launcher/profile checks do not apply
         cafe_only = {"scenario", "goal_only_request", "no_seeded_destination", "strict_live", "layout_priors", "planner_backend",
                      "trial_profile", "pinned_overlays"}
