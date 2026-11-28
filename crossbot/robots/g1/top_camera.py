@@ -98,7 +98,7 @@ def sectors(points_base: Sequence[np.ndarray], max_range: float = 8.0, sector_de
     return out
 
 
-def build_observation(frame: Dict, now_wall: Optional[float] = None, max_age_s: float = OBS_MAX_AGE_S) -> Dict:
+def build_observation(frame: Dict, now_wall: Optional[float] = None, max_age_s: float = OBS_MAX_AGE_S, perception: Optional[Dict] = None) -> Dict:
     """frame (from the body): frame_id, t_sim, t_wall, rgb (HxWx3 uint8) and depth (HxW float32) captured on the SAME render
     step, K, T_base_cam (optical, from the robot's own joint encoders), pose_est {x, y, yaw_deg, sigma_xy_m, sigma_yaw_deg,
     t_sim, source}, lidar {xyz_base (N,3) in the base frame, t_sim, frame_id} or None, base_height_m (pelvis above the floor,
@@ -140,8 +140,11 @@ def build_observation(frame: Dict, now_wall: Optional[float] = None, max_age_s: 
                           "lidar": "MID-360 RTX lidar (stock sensor)" if frame.get("lidar") else None,
                           "pose": pe.get("source") or "leg-inertial odometry + joint encoders (own sensors)",
                           "simulator_truth_used": False}}
+    obs["people"], obs["tables"] = _semantic(perception, "people"), _semantic(perception, "tables")
     if status != "ok":
         obs["sectors"] = None                           # no free-space claims from a frame that is stale, invalid or missing
+        obs["people"] = {"status": "unknown", "why": "frame not ok: " + "; ".join(why)}
+        obs["tables"] = {"status": "unknown", "why": "frame not ok: " + "; ".join(why)}
         return obs
     T = np.asarray(frame["T_base_cam"], float); zb = float(frame.get("base_height_m") or 0.0)
     pc = depth_points(depth, K); pb = (T[:3, :3] @ pc.T).T + T[:3, 3]; pb[:, 2] += zb
@@ -159,7 +162,21 @@ def build_observation(frame: Dict, now_wall: Optional[float] = None, max_age_s: 
     return obs
 
 
-def check_fresh(obs: Optional[Dict], now_wall: Optional[float] = None, max_age_s: float = OBS_MAX_AGE_S, frame_id=None) -> Optional[str]:
+def _semantic(perception: Optional[Dict], key: str) -> Dict:
+    """people / tables of THIS frame from the perception worker; explicit 'pending' / 'unavailable' otherwise (never an empty
+    list standing in for unknown). A segmented frame with nobody in it is {'status': 'ok', 'items': []}."""
+    if perception is None:
+        return {"status": "unavailable", "why": "no perception worker on this executor"}
+    if perception.get("status") != "ok":
+        return {"status": perception.get("status", "unknown"), "why": perception.get("why")}
+    sec = dict(perception.get(key) or {"status": "unknown", "why": "no " + key + " in the perception result"})
+    sec.update({"segmenter": perception.get("segmenter"), "latency_s": perception.get("latency_s"), "frame_id": perception.get("frame_id"),
+                "source": "SAM 3 masks on this frame's RGB + this frame's depth (team perception path, crossbot.perception.sam3_client)"})
+    return sec
+
+
+def check_fresh(obs: Optional[Dict], now_wall: Optional[float] = None, max_age_s: float = OBS_MAX_AGE_S, frame_id=None,
+                require_people: bool = False) -> Optional[str]:
     """For consumers (safety, Cosmos check): None if the observation may support a motion decision now, else the reason to
     refuse. Missing, stale, invalid, or a different frame than the one the decision cites all refuse; there is no fallback."""
     now = time.time() if now_wall is None else float(now_wall)
@@ -173,6 +190,8 @@ def check_fresh(obs: Optional[Dict], now_wall: Optional[float] = None, max_age_s
         return f"decision cites frame {frame_id}, latest is {obs.get('frame_id')}"
     if not (obs.get("rgb") or {}).get("path"):
         return "no RGB frame file for this observation"
+    if require_people and (obs.get("people") or {}).get("status") != "ok":
+        return f"people for frame {obs.get('frame_id')} are {(obs.get('people') or {}).get('status')}: {(obs.get('people') or {}).get('why')}"
     return None
 
 

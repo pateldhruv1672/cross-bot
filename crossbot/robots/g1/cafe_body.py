@@ -534,6 +534,22 @@ class CafeG1BodyR6(CafeG1Body):
         self._top_lidar = attach_lidar(stage, self.refs["robot"], load_suite("g1").sensors["mid360"], name="rtx_lidar_obs")
         self.refs["top_cam"] = {"path": path, "added": True, "label": sp["label"], "lidar": self._top_lidar.path,
                                 "lidar_mount_check": self._top_lidar.mount_check}
+        # same-frame semantics through the team perception path (SAM 3 server), off the physics thread
+        from crossbot.robots.g1.top_perception import PerceptionWorker
+        import json as _json
+        try:
+            sem = _json.loads((Path(__file__).resolve().parents[3] / "envs" / "coffee_lab" / "maps" / "coffee_lab_semantic.json").read_text())
+            hint = {t_["id"]: t_["centre"][:2] for t_ in sem.get("delivery_tables", [])}
+        except Exception:  # noqa: BLE001
+            hint = None
+        self._map_tables_world = hint
+        self._top_perc = PerceptionWorker(self._make_segmenter, map_tables=hint)   # layout ids = labelled hints only
+
+    @staticmethod
+    def _make_segmenter():
+        from crossbot.perception.sam3_client import Sam3Client
+        return Sam3Client(port=int(os.environ.get("CROSSBOT_G1_SAM3_PORT", "18741")), timeout_s=5.0, connect_timeout_s=5.0,
+                          host=os.environ.get("CROSSBOT_G1_SAM3_HOST", "127.0.0.1"))
 
     def _capture_top(self, t: float) -> None:
         """One observation frame every 1/rate s: RGB and depth from the same render product (same render step), the newest
@@ -558,17 +574,33 @@ class CafeG1BodyR6(CafeG1Body):
             tl, xyz = self._top_lidar_last
             T_bl = T_bp @ m.transform("pelvis", "mid360_link", wq)
             xyz = xyz[np.isfinite(xyz).all(1) & (np.linalg.norm(xyz, axis=1) > 0.10)]
-            lid = {"frame_id": f"mid360@{tl:.3f}", "t_sim": round(tl, 4), "xyz_base": (T_bl[:3, :3] @ xyz.T).T + T_bl[:3, 3]}
+            lid = {"frame_id": f"mid360@{tl:.3f}", "t_sim": round(tl, 4), "xyz_base": (T_bl[:3, :3] @ xyz.T).T + T_bl[:3, 3], "T_base_lidar": T_bl}
         est = od.estimate(); fid = f"top_{self._top_n:06d}"
         self._top = {"frame_id": fid, "rgb_frame_id": fid, "t_sim": round(float(t), 4), "t_wall": time.time(),
                      "rgb": np.asarray(rgb)[..., :3].astype(np.uint8).copy(), "depth": np.squeeze(np.asarray(dep, np.float32)).copy(),
                      "K": TC.intrinsics(), "T_base_cam": T_bc, "base_height_m": float(od.z), "lidar": lid,
                      "pose_est": {"x": est["x"], "y": est["y"], "yaw_deg": est["yaw_deg"], "sigma_xy_m": est["sigma_xy_m"],
                                   "sigma_yaw_deg": est["sigma_yaw_deg"], "t_sim": round(float(od._t), 4), "source": est["source"]}}
+        self._top_ring = (getattr(self, "_top_ring", None) or []) + [self._top]
+        del self._top_ring[:-20]                                   # recent frames, so perception and coverage cite exact frames
+        if getattr(self, "_top_perc", None) is not None:
+            self._top_perc.submit(self._top)
 
-    def top_view_frame(self):
-        """Latest top-camera frame (arrays + metadata) or None. None also when the camera is not enabled."""
-        return self._top if self.top_cam_on else None
+    def top_view_frame(self, frame_id=None):
+        """Latest top-camera frame (arrays + metadata), or the held frame with that id; None when absent or not enabled."""
+        if not self.top_cam_on:
+            return None
+        if frame_id is None:
+            return self._top
+        return next((f for f in reversed(getattr(self, "_top_ring", None) or []) if f["frame_id"] == frame_id), None)
+
+    def top_perception(self, frame_id):
+        p = getattr(self, "_top_perc", None)
+        return None if p is None else p.result(frame_id)
+
+    def top_perception_completed(self) -> list:
+        p = getattr(self, "_top_perc", None)
+        return [] if p is None else p.completed()
 
     def _carrying(self) -> bool:
         return self._job is not None                  # bench hold is a setup action at the dock, before any pick/carry job

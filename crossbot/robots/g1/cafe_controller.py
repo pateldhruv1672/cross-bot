@@ -177,13 +177,30 @@ class G1CafeController:
         from crossbot.robots.g1.top_camera import TOP_CAM
         return [{"name": TOP_CAM["name"], "label": TOP_CAM["label"], "observation": "top_view.json"}]
 
-    def observation(self, now_wall=None):
-        """Latest top-camera observation built from the body's frame (no decision, no ranking), or None when the camera is
-        not enabled. Status 'missing' / 'stale' / 'invalid' carries no free-space claims."""
+    def observation(self, now_wall=None, frame_id=None):
+        """Top-camera observation of the latest (or the given held) frame with that frame's perception result; no decision,
+        no ranking. None when the camera is not enabled. 'missing' / 'stale' / 'invalid' carry no free-space claims."""
         if not self.sensors_added():
             return None
         from crossbot.robots.g1.top_camera import build_observation
-        return build_observation(self.body.top_view_frame(), now_wall)
+        fr = self.body.top_view_frame(frame_id)
+        perc = self.body.top_perception(fr["frame_id"]) if fr is not None and callable(getattr(self.body, "top_perception", None)) else None
+        return build_observation(fr, now_wall, perception=perc)
+
+    def coverage(self, step: dict, frame_id=None, now_wall=None) -> dict:
+        """Read-only coverage of ONE requested step on a held frame (crossbot/robots/g1/top_perception.evaluate_step), with the
+        footprint of the robot's current state (tray held -> loaded footprint). Evidence for the safety veto, not a ranking."""
+        from crossbot.robots.g1.top_perception import evaluate_step
+        from crossbot.robots.g1 import carry_clearance as CC
+        obs = self.observation(now_wall, frame_id)
+        if obs is None:
+            return {"step": step, "status": "unknown", "why": "top camera not enabled on this executor"}
+        loaded = self.state in ("holding", "at_table")
+        foot = CC.footprint() if loaded else CC.footprint(tray_x=0.0, tray_depth=0.0, tray_len=0.0, hand_out=0.0)
+        res = evaluate_step(step, obs, self.body.top_view_frame(obs.get("frame_id")), foot)
+        res.update({"footprint": "loaded (tray held)" if loaded else "unloaded", "controller_state": self.state,
+                    "loaded_motion_certified": LOADED_MOTION_CERTIFIED})
+        return res
 
     def start(self, cmd: dict) -> Optional[dict]:
         if self.active is not None:
@@ -587,13 +604,59 @@ class DirBridge:
         self.top_last_write = now
         return obs
 
+    def publish_perceived(self, now_wall=None):
+        """When the worker has finished a NEWER frame than the last perceived one, publish that frame's full observation (geometry +
+        people + tables of the same frame) to top_view_perceived.json, citing the frame files written when it was new."""
+        done = self.c.body.top_perception_completed() if callable(getattr(self.c.body, "top_perception_completed", None)) else []
+        if not done or done[-1] == getattr(self, "perceived_last", None):
+            return None
+        fid = done[-1]
+        obs = self.c.observation(now_wall, fid)
+        if obs is None or obs.get("frame_id") != fid:
+            return None
+        rgb_p = self.d / "top" / f"{fid}_rgb.png"
+        if obs.get("status") == "ok" and rgb_p.exists():
+            from crossbot.robots.g1.top_camera import sha256_bytes
+            obs["rgb"] = {"path": str(rgb_p), "frame_id": fid, "sha256": sha256_bytes(rgb_p.read_bytes()), "t_sim": obs["t_sim"], "t_wall": obs["t_wall"]}
+            obs["depth"] = {"path": str(self.d / "top" / f"{fid}_depth.npy"), "frame_id": fid, "dtype": "float32", "units": "m"}
+        self.perceived_last = fid
+        self._atomic(self.d / "top_view_perceived.json", obs)
+        return obs
+
+    def answer_coverage(self, now_wall=None):
+        """coverage_req/<id>.json {step, frame_id?} -> coverage_res/<id>.json (read-only; one step per request)."""
+        req_d = self.d / "coverage_req"
+        if not req_d.is_dir():
+            return 0
+        n = 0
+        (self.d / "coverage_res").mkdir(exist_ok=True)
+        for p in sorted(req_d.glob("*.json")):
+            out_p = self.d / "coverage_res" / p.name
+            if out_p.exists():
+                continue
+            try:
+                req = self.json.loads(p.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001  partially written: next tick
+                continue
+            res = self.c.coverage(dict(req.get("step") or {}), req.get("frame_id"), now_wall)
+            res["request"] = p.stem
+            self._atomic(out_p, res); n += 1
+        return n
+
     def tick(self, sim_t: float, dt: float):
         import time as _time
         self.c.sim_t = sim_t
         try:
             self.publish_top_view()
+            if self.c.sensors_added():
+                self.publish_perceived()
         except Exception as ex:  # noqa: BLE001  an observation failure never stops control; it is published as missing
             self._atomic(self.d / "top_view.json", {"status": "missing", "why": f"publish error {type(ex).__name__}: {ex}"})
+        try:
+            if self.c.sensors_added():
+                self.answer_coverage()
+        except Exception as ex:  # noqa: BLE001  a coverage failure is reported to the requester, never as an observation
+            self.log.write(self.json.dumps({"ev": "coverage_error", "error": f"{type(ex).__name__}: {ex}"}) + "\n"); self.log.flush()
         if self.c.active is None:
             for p in sorted((self.d / "cmd").glob("*.json")):
                 if p.stem in self.done:

@@ -1,0 +1,335 @@
+"""Top-camera perception and single-step coverage (pure Python, no Isaac): the ADDED g1_top_cam observation contract.
+
+* people_from_masks / tables_from_masks: SAM 3 masks (the team perception path: crossbot.perception.sam3_client, same 'person' /
+  'table' concepts and thresholds as the Go2 scan jobs) on the SAME frame's RGB, lifted with that frame's depth and the camera
+  pose from the robot's own encoders. Person = bearing, range, position in the robot base frame and a spread-based std.
+  Table = the observed top surface (centre, extent, height, near edge and its bearing, free space measured beyond each side,
+  whether the view clipped it); a layout id is attached only as a labelled hint, never as the geometry.
+* PerceptionWorker: runs the segmenter off the physics thread on the newest submitted frame; results are keyed by frame id.
+  Status is explicit: 'pending' (not yet segmented), 'unavailable' (segmenter missing or failed, with the reason) or 'ok'.
+  An empty list only ever means 'segmented and none found'.
+* evaluate_step: for ONE requested step (advance / turn / base command), the fraction of the space it would newly enter that the
+  frame's sensors observed (seen through or onto), with the unseen regions. Read-only evidence for the existing safety veto;
+  it never proposes, compares or ranks steps. 'unknown' (with the reason) when the observation cannot support it.
+"""
+import math
+import threading
+import time
+from dataclasses import dataclass, field
+from typing import Callable, Dict, List, Optional, Sequence
+
+import numpy as np
+
+PERSON_MIN_SCORE = 0.5            # Go2 people_job threshold (no VLM confirmation on this path; labelled)
+PERSON_MIN_PX = 80
+PERSON_Z = (0.05, 2.2)
+TABLE_MIN_PX = 200
+TABLE_TOP_Z = (0.55, 0.95)
+COVER_Z = (0.15, 0.45, 0.80, 1.15)
+COVER_STEP_M = 0.05
+PERSON_MARGIN_M = 0.30            # carry_clearance.PERSON_M (person clearance)
+RAY_TOL_M = 0.05
+LIDAR_BIN_DEG = (1.0, 2.0)
+
+
+def _label(d) -> str:
+    return str(getattr(d, "label", None) or getattr(d, "concept", None) or "")
+
+
+def _lift(depth, K, T_base_cam, base_h, mask):
+    v, u = np.nonzero(mask)
+    z = np.asarray(depth, float)[v, u]
+    pc = np.stack([(u + 0.5 - K[0, 2]) / K[0, 0] * z, (v + 0.5 - K[1, 2]) / K[1, 1] * z, z], 1)
+    P = (T_base_cam[:3, :3] @ pc.T).T + T_base_cam[:3, 3]; P[:, 2] += base_h
+    return P
+
+
+def people_from_masks(dets, depth, K, T_base_cam, base_h, sigma_xy=0.0) -> List[Dict]:
+    out = []
+    depth = np.asarray(depth, float)
+    for k, d in enumerate(dets):
+        if _label(d) != "person" or float(d.score) < PERSON_MIN_SCORE:
+            continue
+        m = np.asarray(d.mask, bool) & np.isfinite(depth) & (depth > 0.2) & (depth < 8.0)
+        if m.sum() < PERSON_MIN_PX:
+            continue
+        zm = float(np.median(depth[m])); sel = m & (np.abs(depth - zm) < 0.35)
+        P = _lift(depth, K, T_base_cam, base_h, sel)
+        P = P[(P[:, 2] > PERSON_Z[0]) & (P[:, 2] < PERSON_Z[1])]
+        if len(P) < 50:
+            continue
+        c = np.median(P[:, :2], 0); spread = float(np.median(np.linalg.norm(P[:, :2] - c, axis=1)))
+        out.append({"k": k, "score": round(float(d.score), 3), "xy_base": [round(float(c[0]), 3), round(float(c[1]), 3)],
+                    "range_m": round(float(np.hypot(*c)), 3), "bearing_deg": round(math.degrees(math.atan2(c[1], c[0])), 1),
+                    "nearest_point_m": round(float(np.min(np.hypot(P[:, 0], P[:, 1]))), 3),
+                    "std_m": round(float(math.hypot(spread, sigma_xy)), 3), "z_top_m": round(float(np.percentile(P[:, 2], 97)), 3),
+                    "n_points": int(len(P)), "box_xyxy": [round(float(v), 1) for v in d.box_xyxy]})
+    return out
+
+
+def tables_from_masks(dets, depth, K, T_base_cam, base_h, other_pts: Optional[np.ndarray] = None,
+                      map_tables: Optional[Dict] = None) -> List[Dict]:
+    """Observed table tops. Free space beyond each side = distance from the side to the nearest non-table return (0.10-1.80 m
+    high) within 1.0 m outward and the side's length (None when nothing was observed there: 'unobserved', not 'free')."""
+    out = []
+    depth = np.asarray(depth, float); H, W = depth.shape
+    for k, d in enumerate(dets):
+        if _label(d) != "table":
+            continue
+        mask = np.asarray(d.mask, bool)
+        m = mask & np.isfinite(depth) & (depth > 0.2) & (depth < 6.0)
+        if m.sum() < TABLE_MIN_PX:
+            continue
+        P = _lift(depth, K, T_base_cam, base_h, m)
+        top = P[(P[:, 2] > TABLE_TOP_Z[0]) & (P[:, 2] < TABLE_TOP_Z[1])]
+        if len(top) < 150:
+            out.append({"k": k, "score": round(float(d.score), 3), "status": "rejected", "why": "no table-top surface in depth"})
+            continue
+        zt = float(np.median(top[:, 2])); top = top[np.abs(top[:, 2] - zt) < 0.03]
+        xy = top[:, :2]; c = xy.mean(0)
+        ev, evec = np.linalg.eigh(np.cov((xy - c).T)); ax = evec[:, ::-1]            # major axis first
+        loc = (xy - c) @ ax; lo, hi = np.percentile(loc, 2, 0), np.percentile(loc, 98, 0)
+        cen = c + ax @ ((lo + hi) / 2); half = (hi - lo) / 2
+        corners = [cen + ax @ np.array([sx * half[0], sy * half[1]]) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        edges = []
+        for i in range(4):
+            a_, b_ = corners[i], corners[(i + 1) % 4]; mid = (a_ + b_) / 2; tdir = (b_ - a_) / max(np.linalg.norm(b_ - a_), 1e-9)
+            nrm = np.array([tdir[1], -tdir[0]]); nrm = nrm if np.dot(nrm, mid - cen) > 0 else -nrm
+            free = None; state = "unobserved"
+            if other_pts is not None and len(other_pts):
+                Qa = other_pts[:, :2] - mid; obst = (other_pts[:, 2] > 0.10) & (other_pts[:, 2] < 1.80)
+                along, out_ = Qa @ tdir, Qa @ nrm
+                band = (np.abs(along) <= np.linalg.norm(b_ - a_) / 2) & (out_ > 0.03) & (out_ < 1.0)
+                if (band & obst).any():
+                    free, state = round(float(out_[band & obst].min()), 3), "bounded"
+                elif band.sum() >= 30:                       # floor or other surfaces observed there, nothing standing in the band
+                    state = "no_return_within_1m"
+            edges.append({"mid_xy_base": [round(float(v), 3) for v in mid], "range_m": round(float(np.hypot(*mid)), 3),
+                          "bearing_deg": round(math.degrees(math.atan2(mid[1], mid[0])), 1), "length_m": round(float(np.linalg.norm(b_ - a_)), 3),
+                          "outward_xy": [round(float(v), 3) for v in nrm], "free_to_m": free, "free_state": state})
+        near = min(edges, key=lambda e: e["range_m"])
+        ys, xs = np.nonzero(mask)
+        clipped = bool(len(xs) and (xs.min() <= 1 or ys.min() <= 1 or xs.max() >= W - 2 or ys.max() >= H - 2))
+        rec = {"k": k, "score": round(float(d.score), 3), "status": "ok", "centre_xy_base": [round(float(v), 3) for v in cen],
+               "top_z_m": round(zt, 3), "extent_m": [round(float(2 * half[0]), 3), round(float(2 * half[1]), 3)],
+               "major_axis_base": [round(float(v), 3) for v in ax[:, 0]], "near_edge": near, "edges": edges, "n_points": int(len(top)),
+               "clipped_by_view": clipped, "complete": not clipped}
+        if map_tables:
+            tid, dist = min(((t, float(np.hypot(*(np.asarray(v, float) - cen)))) for t, v in map_tables.items()), key=lambda x: x[1])
+            rec["map_hint"] = {"id": tid if dist < 1.0 else None, "dist_m": round(dist, 3), "source": "layout prior (hint only, not geometry)"}
+        out.append(rec)
+    return out
+
+
+class PerceptionWorker:
+    """Segments the newest submitted frame in a background thread. make_segmenter() -> object with .segment(rgb, concepts);
+    it is called lazily in the thread (never on the physics thread); failure makes every result 'unavailable' with the reason."""
+
+    def __init__(self, make_segmenter: Callable, keep: int = 20, map_tables: Optional[Dict] = None):
+        self.make_segmenter, self.keep, self.map_tables = make_segmenter, keep, map_tables
+        self._lock = threading.Lock(); self._todo = None; self._results: Dict[str, Dict] = {}; self._order: List[str] = []
+        self._seg = None; self._seg_error = None; self._ev = threading.Event(); self._stop = False
+        self.th = threading.Thread(target=self._run, daemon=True, name="g1_top_perception"); self.th.start()
+
+    def submit(self, frame: Dict) -> None:
+        with self._lock:
+            self._todo = frame                                # newest wins: frames submitted while busy are skipped
+        self._ev.set()
+
+    def result(self, frame_id) -> Dict:
+        with self._lock:
+            r = self._results.get(frame_id)
+        if r is not None:
+            return r
+        if self._seg_error is not None:
+            return {"status": "unavailable", "why": self._seg_error}
+        return {"status": "pending", "why": "this frame has not been segmented (worker busy or skipped it)"}
+
+    def completed(self) -> List[str]:
+        with self._lock:
+            return list(self._order)
+
+    def stop(self):
+        self._stop = True; self._ev.set()
+
+    def _run(self):
+        while not self._stop:
+            self._ev.wait(1.0); self._ev.clear()
+            with self._lock:
+                fr, self._todo = self._todo, None
+            if fr is None:
+                continue
+            fid = fr["frame_id"]; t0 = time.time()
+            try:
+                if self._seg is None and self._seg_error is None:
+                    self._seg = self.make_segmenter()
+                if self._seg is None:
+                    raise RuntimeError(self._seg_error or "no segmenter")
+                dets = self._seg.segment(fr["rgb"], ["person", "table"])
+                T, K, zb = np.asarray(fr["T_base_cam"], float), np.asarray(fr["K"], float), float(fr.get("base_height_m") or 0.0)
+                sig = float((fr.get("pose_est") or {}).get("sigma_xy_m") or 0.0)
+                lid = fr.get("lidar") or {}
+                tmask = np.zeros(np.shape(fr["depth"]), bool)
+                for d in dets:
+                    if _label(d) == "table":
+                        tmask |= np.asarray(d.mask, bool)
+                dd = np.asarray(fr["depth"], float)
+                own = np.isfinite(dd) & (dd > 0.2) & (dd < 6.0) & ~tmask
+                own[::2, :] = False; own[:, ::2] = False                        # every 4th pixel is enough
+                other = _lift(dd, K, T, zb, own)
+                if lid.get("xyz_base") is not None:
+                    pl = np.asarray(lid["xyz_base"], float).copy(); pl[:, 2] += zb; other = np.vstack([other, pl])
+                hint = None
+                pe = fr.get("pose_est") or {}
+                if self.map_tables and all(k in pe for k in ("x", "y", "yaw_deg")):     # layout ids as hints, via the OWN estimate
+                    c_, s_ = math.cos(math.radians(pe["yaw_deg"])), math.sin(math.radians(pe["yaw_deg"]))
+                    hint = {t: [c_ * (v[0] - pe["x"]) + s_ * (v[1] - pe["y"]), -s_ * (v[0] - pe["x"]) + c_ * (v[1] - pe["y"])] for t, v in self.map_tables.items()}
+                res = {"status": "ok", "frame_id": fid, "segmenter": getattr(self._seg, "name", type(self._seg).__name__),
+                       "latency_s": round(time.time() - t0, 3), "done_wall": time.time(),
+                       "people": {"status": "ok", "items": people_from_masks(dets, fr["depth"], K, T, zb, sig)},
+                       "tables": {"status": "ok", "items": tables_from_masks(dets, fr["depth"], K, T, zb, other, hint)},
+                       "detections": [{"concept": _label(d), "score": round(float(d.score), 3)} for d in dets]}
+            except Exception as ex:  # noqa: BLE001
+                why = f"{type(ex).__name__}: {str(ex)[:200]}"
+                if self._seg is None:
+                    self._seg_error = "segmenter unavailable: " + why
+                res = {"status": "unavailable", "frame_id": fid, "why": why, "latency_s": round(time.time() - t0, 3)}
+            with self._lock:
+                self._results[fid] = res; self._order.append(fid)
+                while len(self._order) > self.keep:
+                    self._results.pop(self._order.pop(0), None)
+
+
+# ---------------------------------------------------------------- single-step coverage (read-only)
+def _inside_poly(xy, poly):
+    xy = np.atleast_2d(np.asarray(xy, float)); P = np.asarray(poly, float); x, y = xy[:, 0], xy[:, 1]; inside = np.zeros(len(xy), bool)
+    j = len(P) - 1
+    for i in range(len(P)):
+        xi, yi = P[i]; xj, yj = P[j]
+        inside ^= ((yi > y) != (yj > y)) & (x < (xj - xi) * (y - yi) / ((yj - yi) if yj != yi else 1e-12) + xi); j = i
+    return inside
+
+
+def _grow(poly, d):
+    poly = np.asarray(poly, float); c = poly.mean(0); n = poly - c; s = np.linalg.norm(n, axis=1, keepdims=True)
+    return c + n * (1.0 + d / np.maximum(np.min(s), 1e-6))
+
+
+def _placed(poly, x, y, yaw):
+    c, s = math.cos(yaw), math.sin(yaw); P = np.asarray(poly, float)
+    return np.stack([x + c * P[:, 0] - s * P[:, 1], y + s * P[:, 0] + c * P[:, 1]], 1)
+
+
+@dataclass
+class SensorView:
+    """One frame in the robot base frame. kind 'depth': origin, R (optical -> base), depth (H,W m), K. kind 'lidar': origin,
+    R (sensor -> base), points (N,3) in the base frame (z up from the floor)."""
+    kind: str
+    origin: np.ndarray
+    R: np.ndarray
+    points: Optional[np.ndarray] = None
+    depth: Optional[np.ndarray] = None
+    K: Optional[np.ndarray] = None
+    fov_el_deg: Sequence[float] = (-7.0, 52.0)
+    _bins: Optional[Dict] = field(default=None, repr=False)
+
+    def observes(self, S):
+        V = (S - self.origin) @ self.R; r = np.linalg.norm(V, axis=1)
+        if self.kind == "lidar":
+            if self._bins is None:
+                Pp = (self.points - self.origin) @ self.R; rr = np.linalg.norm(Pp, axis=1)
+                az = np.degrees(np.arctan2(Pp[:, 1], Pp[:, 0])); el = np.degrees(np.arcsin(np.clip(Pp[:, 2] / np.maximum(rr, 1e-9), -1, 1)))
+                d = {}
+                for a, e_, x in zip(np.floor((az + 180) / LIDAR_BIN_DEG[0]).astype(int), np.floor((el + 90) / LIDAR_BIN_DEG[1]).astype(int), rr):
+                    if x > d.get((a, e_), -1.0):
+                        d[(a, e_)] = float(x)
+                self._bins = d
+            az = np.degrees(np.arctan2(V[:, 1], V[:, 0])); el = np.degrees(np.arcsin(np.clip(V[:, 2] / np.maximum(r, 1e-9), -1, 1)))
+            inf = (el >= self.fov_el_deg[0]) & (el <= self.fov_el_deg[1]) & (r >= 0.1)
+            ka = np.floor((az + 180) / LIDAR_BIN_DEG[0]).astype(int); ke = np.floor((el + 90) / LIDAR_BIN_DEG[1]).astype(int)
+            out = np.zeros(len(S), bool)
+            for i in np.nonzero(inf)[0]:
+                rr = self._bins.get((int(ka[i]), int(ke[i])))
+                out[i] = rr is not None and rr >= r[i] - RAY_TOL_M
+            return out
+        z = V[:, 2]; H, W = self.depth.shape
+        u = self.K[0, 0] * V[:, 0] / np.maximum(z, 1e-9) + self.K[0, 2]; v = self.K[1, 1] * V[:, 1] / np.maximum(z, 1e-9) + self.K[1, 2]
+        ok = (z > 0.15) & (z < 12.0) & (u >= 0) & (u < W) & (v >= 0) & (v < H)
+        out = np.zeros(len(S), bool)
+        d = self.depth[v[ok].astype(int), u[ok].astype(int)]
+        out[np.nonzero(ok)[0]] = np.isfinite(d) & (d > 0) & (d >= z[ok] - RAY_TOL_M)
+        return out
+
+
+def views_from_frame(fr: Dict) -> List[SensorView]:
+    """SensorViews of one captured frame in the robot base frame (z up from the floor): the top camera and its MID-360 scan."""
+    zb = float(fr.get("base_height_m") or 0.0); T = np.asarray(fr["T_base_cam"], float)
+    o = T[:3, 3].copy(); o[2] += zb
+    out = [SensorView("depth", o, T[:3, :3], depth=np.asarray(fr["depth"], float), K=np.asarray(fr["K"], float))]
+    lid = fr.get("lidar") or {}
+    if lid.get("xyz_base") is not None and lid.get("T_base_lidar") is not None:
+        Tl = np.asarray(lid["T_base_lidar"], float); ol = Tl[:3, 3].copy(); ol[2] += zb
+        P = np.asarray(lid["xyz_base"], float).copy(); P[:, 2] += zb
+        out.append(SensorView("lidar", ol, Tl[:3, :3], points=P))
+    return out
+
+
+def step_poses(step: Dict, dt_m: float = 0.05, dt_rad: float = math.radians(5.0)) -> List:
+    """Base-frame poses (x, y, yaw) the step passes through, from the current pose (0, 0, 0)."""
+    kind = step.get("kind")
+    if kind == "advance":
+        b = math.radians(float(step.get("bearing_deg", 0.0))); dist = float(step["distance_m"])
+        yaw = b if step.get("turn_first", True) else 0.0
+        poses = [(0.0, 0.0, 0.0)] + ([(0.0, 0.0, a) for a in np.linspace(0, b, max(2, int(abs(b) / dt_rad) + 1))[1:]] if step.get("turn_first", True) else [])
+        n = max(2, int(dist / dt_m) + 1)
+        poses += [(s * math.cos(b), s * math.sin(b), yaw) for s in np.linspace(0, dist, n)[1:]]
+        return poses
+    if kind == "turn":
+        a = math.radians(float(step["angle_deg"]))
+        return [(0.0, 0.0, x) for x in np.linspace(0, a, max(2, int(abs(a) / dt_rad) + 1))]
+    if kind == "base_cmd":
+        vx, vy, wz, T = (float(step.get(k, 0.0)) for k in ("vx", "vy", "wz", "duration_s"))
+        x = y = yaw = 0.0; out = [(0.0, 0.0, 0.0)]
+        for _ in range(max(1, int(T / 0.1))):
+            x += (vx * math.cos(yaw) - vy * math.sin(yaw)) * 0.1; y += (vx * math.sin(yaw) + vy * math.cos(yaw)) * 0.1; yaw += wz * 0.1
+            out.append((x, y, yaw))
+        return out
+    raise ValueError(f"unknown step kind {kind!r} (advance | turn | base_cmd)")
+
+
+def evaluate_step(step: Dict, obs: Optional[Dict], frame: Optional[Dict], foot: Sequence, margin_m: float = PERSON_MARGIN_M) -> Dict:
+    """Coverage of ONE requested step: samples of the space the grown footprint newly enters (heights COVER_Z), and which the
+    frame's sensors saw through or onto. Evidence for the safety veto, never a ranking. Unknown (with the reason) when the
+    observation is not ok, the frame is gone, or the step cannot be parsed."""
+    base = {"step": step, "note": "read-only coverage evidence for the safety veto; not a ranking or a step proposal",
+            "frame_id": (obs or {}).get("frame_id"), "sensors": ["g1_top_cam (ADDED)", "MID-360"], "excluded": "head D435 depth not captured on this path"}
+    if not obs or obs.get("status") != "ok":
+        return {**base, "status": "unknown", "why": f"observation {(obs or {}).get('status', 'missing')}: {(obs or {}).get('why')}"}
+    if frame is None or frame.get("frame_id") != obs.get("frame_id"):
+        return {**base, "status": "unknown", "why": "the cited frame is no longer held by the executor"}
+    try:
+        poses = step_poses(step)
+    except Exception as ex:  # noqa: BLE001
+        return {**base, "status": "unknown", "why": f"step not understood: {ex}"}
+    polys = [_placed(_grow(foot, margin_m), x, y, yaw) for (x, y, yaw) in poses]
+    allp = np.vstack(polys); lo, hi = allp.min(0), allp.max(0)
+    gx, gy = np.meshgrid(np.arange(lo[0], hi[0] + 1e-9, COVER_STEP_M), np.arange(lo[1], hi[1] + 1e-9, COVER_STEP_M))
+    G = np.c_[gx.ravel(), gy.ravel()]
+    keep = np.zeros(len(G), bool)
+    for pl in polys[1:]:
+        keep |= _inside_poly(G, pl)
+    keep &= ~_inside_poly(G, polys[0])
+    G = G[keep]
+    S = np.vstack([np.c_[G, np.full(len(G), z)] for z in COVER_Z]) if len(G) else np.zeros((0, 3))
+    seen = np.zeros(len(S), bool)
+    for v in views_from_frame(frame):
+        seen |= v.observes(S)
+    regions = []
+    for z in COVER_Z:
+        m = (~seen) & np.isclose(S[:, 2], z)
+        if m.any():
+            regions.append({"z_m": z, "n": int(m.sum()), "x_m": [round(float(S[m, 0].min()), 2), round(float(S[m, 0].max()), 2)],
+                            "y_m": [round(float(S[m, 1].min()), 2), round(float(S[m, 1].max()), 2)]})
+    return {**base, "status": "ok", "samples": int(len(S)), "seen": int(seen.sum()), "unseen": int((~seen).sum()),
+            "seen_fraction": None if not len(S) else round(float(seen.mean()), 4), "unseen_regions": regions,
+            "heights_m": list(COVER_Z), "margin_m": margin_m, "frame_t_wall": obs.get("t_wall")}
