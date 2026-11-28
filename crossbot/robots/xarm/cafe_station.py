@@ -491,6 +491,39 @@ class CafeStation:
         drv.main = drv.greenlet.getcurrent()
 
 
+
+def zero_rule_items(kwargs: dict) -> list:
+    """Zero-rule items of the xArm station for the run's binding kwargs (contract: crossbot.agents.team.core.zero_rule; must stay
+    importable without Isaac). "active" = this rule / simulator read / fallback can run in this configuration. The station
+    (CafeStation.setup) clears CROSSBOT_PLACE_GRASPS_BASELINE and CROSSBOT_CUP_SIZE_CATALOGUE and sets CROSSBOT_SIM_READS_BASELINE
+    only from kwargs['sim_reads_baseline'], so the items below follow the kwargs alone."""
+    k = dict(kwargs or {})
+    base = bool(k.get("sim_reads_baseline", False))
+    profile = str(k.get("profile", "strict"))
+    return [
+        {"id": "F11", "name": "xarm_simulator_read", "active": base, "kind": "sim_read",
+         "detail": ("sim_reads_baseline=true: primitives may read the simulated cup/liquid (each read listed as F11)" if base else
+                    "strict: cup pose from RGB-D + Cosmos + SAM 3 or joint FK x in-hand offset; a simulated cup read raises SimReadRefused; "
+                    "place verified by re-perception; tilt limit assumes a full cup; table obstacles from bird-eye depth")},
+        {"id": "F8", "name": "xarm_pick_without_grasp", "active": False, "kind": "rule",
+         "detail": "pick grasps, lifts and verifies by finger encoders (+ effort, + camera when visible); reach-only pick only under CROSSBOT_PLACE_GRASPS_BASELINE, cleared in the cafe"},
+        {"id": "F9", "name": "xarm_hidden_cup_target_standin", "active": False, "kind": "rule",
+         "detail": "cup hidden under the brew head: proprioceptive release estimate only; no estimate = place not verified"},
+        {"id": "XP1", "name": "xarm_press_without_effort", "active": base, "kind": "rule",
+         "detail": "press contact needs a joint-effort reading" + (" (baseline: kinematic push-back alone accepted)" if base else "")},
+        {"id": "XS1", "name": "xarm_cup_size_prior", "active": base, "kind": "prior",
+         "detail": "catalogue cup size is only the obstacle model before the first depth measurement; pick refuses until the size is measured"
+                   + (" (baseline: catalogue size accepted for grasping)" if base else "")},
+        {"id": "XF1", "name": "xarm_brew_inferred_without_fill_check", "active": profile == "sim-fill-unverified", "kind": "rule",
+         "detail": "profile %s: brew evidenced by the sensed press + cup sensed in the slot + the machine's spec brew time; fill is not "
+                   "camera-verified (liquid is not simulated as particles). Profile 'strict' requires the post-brew look-in (untested motion)" % profile},
+        {"id": "XE1", "name": "xarm_simulator_truth_for_scoring", "active": False, "kind": "sim_read",
+         "detail": "simulator cup pose, panel state and fill are recorded only under evaluation_only for scoring; never read by a decision"},
+        {"id": "L-STATION", "name": "xarm_station_calibration", "active": False, "kind": "prior",
+         "detail": "declared calibration and models: arm bases, table height, camera mounts, machine model and its map pose (aims the first "
+                   "look; collision body until the machine is perceived), tray dimensions; listed, not a rule"},
+    ]
+
 def station(host, **kwargs):
     """Binding factory for the cafe host: --bind xarm7_bimanual=station=crossbot.robots.xarm.cafe_station:station?{...}"""
     return CafeStation(host, **kwargs)

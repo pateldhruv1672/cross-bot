@@ -3088,6 +3088,8 @@ def run_station_primitives(ep):
             return False, "already holding %s with the %s arm" % ((_SPLIT.get("state") or {}).get("eid"), _CUPEST.held), {}
         if eid != "customer_cup":
             return False, "no grasp model for %s at this station (cups only)" % eid, {}
+        if not BASE_READS and not SIZE_CAT and SIZE["source"] != "depth":   # strict: never grasp on the catalogue prior (XS1)
+            return False, "cup size not measured from depth yet (%s): inspect the station again" % SIZE["source"], {}
         src = mem.get(eid)
         if src is None:
             return False, "%s not in memory (look first)" % eid, {}
@@ -3318,7 +3320,10 @@ def run_station_primitives(ep):
         ev_ = {"sim_check": r_.get("check"), "sim_ok": bool(r_.get("ok")), "sim_failure": r_.get("failure"), "sim_travel_mm": (r_.get("press_diag") or {}).get("travel_at_hold_mm")}
         travel_ok = PRESS.get("travel_m") is not None and PRESS["travel_m"] >= PRESS_TRAVEL_MIN_M
         short_ok = PRESS.get("axial_short_m") is not None and PRESS["axial_short_m"] >= PRESS_SHORT_MIN_M
-        if PRESS.get("force_along_press_n") is None:
+        if PRESS.get("force_along_press_n") is None and not BASE_READS:      # strict: contact needs a joint-effort reading (XP1 off)
+            force_ok = False
+            meas["effort_required"] = "no joint-effort reading (%s): press not verified" % (PRESS.get("force_error") or (PRESS.get("hold") or {}).get("api"))
+        elif PRESS.get("force_along_press_n") is None:
             force_ok = short_ok
             _fallback("XP1", "press", "no joint-effort reading (%s; encoder-only sensing, not a simulator read): contact judged from the arm being pushed back (kinematics) only" % (PRESS.get("force_error") or (PRESS.get("hold") or {}).get("api")))
         else:

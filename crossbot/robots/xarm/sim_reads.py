@@ -12,8 +12,8 @@ Strict primitives (tools/datagen/collect.py run_station_primitives, CROSSBOT_SIM
     no target stand-in. The simulator's place check is recorded under evaluation_only.
   * press: fingertip travel from kinematics + push force from joint efforts; the machine's simulated panel is evaluation only.
   * other objects on the table: bird-eye depth columns at each station inspect (not the scene's distractor list).
-Not simulator reads, listed in each result when they fire: XS1 (cup size prior until a depth measurement succeeds),
-XP1 (press contact from encoders only when the articulation exposes no joint efforts).
+Strict also refuses to grasp on the catalogue cup size (XS1) and to accept a press without a joint-effort reading (XP1).
+The full item list is crossbot.robots.xarm.cafe_station.zero_rule_items (core's zero-rule gate calls it).
 Liquid: not simulated as particles; profile sim-fill-unverified reports fill only when the camera measures it.
 """
 from __future__ import annotations
@@ -25,14 +25,8 @@ KWARG = "sim_reads_baseline"
 
 
 def report(xarm_kwargs: Optional[Dict] = None) -> Dict:
-    kw = dict(xarm_kwargs or {})
-    base = bool(kw.get(KWARG, False))
-    return {"id": "F11", "name": "xarm_simulator_read", "active": base,
-            "switch": "xarm_kwargs.json %s (default false); env %s=1 inside the station" % (KWARG, FLAG_ENV),
-            "detail": ("labelled baseline: primitives may read the simulated cup/liquid (each read listed as F11 in the result)" if base else
-                       "strict: simulator cup/machine/liquid reads refuse (SimReadRefused); verification from RGB-D + Cosmos + SAM 3, "
-                       "finger encoders/efforts and joint FK x in-hand offset; simulator checks recorded as evaluation_only"),
-            "closed": ["F8 grasp verification (encoders/effort)", "F9 hidden-cup place (proprioceptive release estimate, no target stand-in)",
-                       "F11 cup pose / tilt / acceleration / place check / distractor obstacles"],
-            "non_simulator_gaps": ["XS1 cup size prior until measured", "XP1 press contact from encoders when no effort API"],
-            "profile_note": "sim-fill-unverified concerns liquid volume only (no particle liquid in the simulator)"}
+    """F11 item plus every other xArm zero-rule item (crossbot.robots.xarm.cafe_station.zero_rule_items is the source)."""
+    from crossbot.robots.xarm.cafe_station import zero_rule_items
+    items = zero_rule_items(dict(xarm_kwargs or {}))
+    f11 = next(i for i in items if i["id"] == "F11")
+    return dict(f11, switch="xarm_kwargs.json %s (default false); env %s=1 inside the station" % (KWARG, FLAG_ENV), items=items)
