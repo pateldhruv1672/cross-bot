@@ -112,7 +112,9 @@ class StubBody:
         c, s = math.cos(self.yaw), math.sin(self.yaw)
         self.x += (vx * c - vy * s) * dt; self.y += (vx * s + vy * c) * dt; self.yaw += wz * dt
         if t >= self.next_t:
-            self.next_t = t + 0.2; self.n += 1
+            # LABELLED harness setting: camera period (default 0.2 s = 5 Hz); CROSSBOT_HARNESS_FRAME_PERIOD_S=1.0 replays the ~1 frame
+            # per wall second measured at RTF 0.18 in v13_r1 (coordinator v13r2Hold release gate)
+            self.next_t = t + float(os.environ.get("CROSSBOT_HARNESS_FRAME_PERIOD_S") or 0.2); self.n += 1
             fr = self._fixture_frame(t) if self.kind == "fixture" else self._tc_frame(t)
             self._top = fr; self._ring = (self._ring + [fr])[-self.ring_keep:]
             if self.kind == "fixture" and self.perc is not None:

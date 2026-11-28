@@ -303,6 +303,8 @@ def main(argv=None):
     ap.add_argument("--executor", default="stub", choices=["stub", "real"], help="real = skill layer G1CafeController + DirBridge on a stub body")
     ap.add_argument("--frames", default="fixture", choices=["fixture", "tc_r1"])
     ap.add_argument("--host", default="bridge", choices=["bridge", "hostcore"], help="real executor driven by DirBridge or by the real cafe_host_core slot")
+    ap.add_argument("--prompt-when-stale", action="store_true", help="LABELLED replay of v13_r1: build each planner prompt only once the "
+                    "published top_view.json is stale (> 0.5 s), as at every prompt at RTF 0.18")
     ap.add_argument("--sam3", action="store_true", help="opt-in: real SAM 3 on the shared 127.0.0.1:18741 server. Off by default: a client\n"
                     "that exits mid-request crashed that single-client server (BrokenPipe, 2026-11-28 06:08)")
     ap.add_argument("--emulate-e4b", action="store_true", help="LABELLED emulation: executor refreshes ready.json on each published frame")
@@ -341,6 +343,22 @@ def main(argv=None):
     from PIL import Image
     ev = out / "evidence_head_cam.jpg"; Image.new("RGB", (320, 240), (40, 120, 40)).save(ev)   # an image the core fallback WOULD pick
     live = out / "live"
+    if a.prompt_when_stale:
+        # LABELLED harness setting (not team behaviour): each prompt is built while the published view is stale, reproducing the
+        # v13_r1 condition (perceived 0.55-1.38 s, latest 0.60-1.14 s at every prompt) deterministically
+        from crossbot.agents.team.g1 import planner as _GP
+        _orig_cv = _GP.G1Planner.cite_view
+        def _cite_when_stale(self, state, _o=_orig_cv, _f=live / "g1" / "top_view.json"):
+            t_end = time.time() + 3.0
+            while time.time() < t_end:
+                try:
+                    if json.loads(_f.read_text()).get("status") != "ok":
+                        break
+                except Exception:
+                    pass
+                time.sleep(0.05)
+            return _o(self, state)
+        _GP.G1Planner.cite_view = _cite_when_stale
     if a.executor == "real":
         exe = RealAdapter(live / "g1", a.frames, (0.0, 0.0, 0.0), use_sam3=a.sam3, emulate_e1=a.emulate_proposal, emulate_e4b=a.emulate_e4b, host=a.host)
     else:
@@ -478,7 +496,7 @@ def main(argv=None):
            "plans": plans, "executor_cmds": exe.cmds, "route": route, "vetoes": vetoes, "prediction_checks": preds, "check_frame_calls": frames,
            "fallbacks": fb, "approach_pose_reads": reads, "coverage_answers": exe.cov, "terminal_refusal": terminal,
            "check_fresh_agreement_on_final_files": agree, "dispatch_gates": gates, "decision_latency": decisions_lat,
-           "openrouter_http_calls": http_calls, "emulated_proposals": emulated + (["E4b frame ids not enumerated under ready.accepts (harness)"] if a.emulate_e4b else []), "executor": a.executor, "frames": a.frames if a.executor == "real" else None, "host": (a.host if a.executor == "real" else None),
+           "openrouter_http_calls": http_calls, "emulated_proposals": emulated + (["E4b frame ids not enumerated under ready.accepts (harness)"] if a.emulate_e4b else []), "executor": a.executor, "frames": a.frames if a.executor == "real" else None, "host": (a.host if a.executor == "real" else None), "prompt_when_stale": bool(a.prompt_when_stale), "frame_period_s": os.environ.get("CROSSBOT_HARNESS_FRAME_PERIOD_S"),
            "executor_results": [{k: r.get(k) for k in ("seq", "skill", "success", "failure_reason")} | {"ego": (r.get("measured") or {}).get("ego")} for r in (exec_results or [])],
            "executor_process": (exe.summary() if a.executor == "real" else None), "planner_log": getattr(ctx.planner, "log", None),
            "checks": {"no_fallback_image": all((p["frame"] is None) or (p["frame"].startswith(str(live / "g1" / "top"))) for p in preds),
