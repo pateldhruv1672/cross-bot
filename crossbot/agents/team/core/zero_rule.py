@@ -97,16 +97,23 @@ def body_odometry(body: str, body_kwargs: Optional[dict] = None) -> Optional[str
 # primitives module (crossbot.robots.xarm.sim_reads; zero_rule_items or report) with xarm_kwargs, the Go2 controller module with go2_kwargs.
 # "active": True = the rule / simulator read / fallback runs in this configuration. If the module has no zero_rule_items, the
 # core's last known list for that executor is reported instead (all active), so a missing report never passes the gate.
-def executor_items(module: str, kwargs: dict, owner: str, legacy: List[Dict[str, Any]],
+def executor_items(module, kwargs: dict, owner: str, legacy: List[Dict[str, Any]],
                    fn_names=("zero_rule_items",)) -> List[Dict[str, Any]]:
+    """module: one module name, or a list of (module, function names) tried in order (the first that provides one is used)."""
     import importlib
-    try:
-        mod_ = importlib.import_module(module)
-        fn = next((getattr(mod_, n) for n in fn_names if callable(getattr(mod_, n, None))), None)
-    except Exception as ex:
-        return [dict(i, detail=i["detail"] + f" [{module} did not import in preflight: {type(ex).__name__}]") for i in legacy]
-    if not callable(fn):
-        return [dict(i, detail=i["detail"] + f" [{module} has no zero_rule_items yet: core list]") for i in legacy]
+    cands = [(module, tuple(fn_names))] if isinstance(module, str) else [(m_, tuple(f_)) for m_, f_ in module]
+    fn, notes = None, []
+    for mname, fns in cands:
+        try:
+            mod_ = importlib.import_module(mname)
+        except Exception as ex:
+            notes.append(f"{mname} did not import in preflight: {type(ex).__name__}"); continue
+        fn = next((getattr(mod_, n) for n in fns if callable(getattr(mod_, n, None))), None)
+        if fn is not None:
+            module = mname; break
+        notes.append(f"{mname} has no {'/'.join(fns)}")
+    if fn is None:
+        return [dict(i, detail=i["detail"] + " [" + "; ".join(notes) + ": core list]") for i in legacy]
     try:
         got = fn(dict(kwargs or {}))
         got = [got] if isinstance(got, dict) else list(got or [])          # one item (dict) or a list
@@ -200,8 +207,10 @@ def report(predictor: str = "model", run_dir: Optional[str] = None) -> Dict[str,
     xk = _kwargs(run_dir, "xarm") or {}
     xa_legacy = [{"id": "F11", "name": "xarm_simulator_read", "active": True, "owner": "xarmPrimitives",
                   "detail": "xArm primitives may still read simulator cup/machine state (ledger F11, partially addressed)"}]
-    # xArm primitives report through crossbot.robots.xarm.sim_reads.report(xarm_kwargs) (601bdf2); zero_rule_items also accepted
-    items.extend(executor_items("crossbot.robots.xarm.sim_reads", xk, "xarmPrimitives", xa_legacy, ("zero_rule_items", "report")))
+    # xArm: crossbot.robots.xarm.cafe_station.zero_rule_items(xarm_kwargs) (f6e6826: F8/F9/F11, XF1, XS1/XP1); falls back to
+    # crossbot.robots.xarm.sim_reads.report (601bdf2), then to core's F11 entry (active)
+    items.extend(executor_items([("crossbot.robots.xarm.cafe_station", ("zero_rule_items",)), ("crossbot.robots.xarm.sim_reads", ("zero_rule_items", "report"))],
+                                xk, "xarmPrimitives", xa_legacy))
     return {"ok": not any(i["active"] for i in items), "mode": mode, "predictor": predictor, "run_dir": run_dir, "items": items}
 
 

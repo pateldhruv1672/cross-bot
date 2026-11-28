@@ -342,7 +342,29 @@ class Planner:
         infov = (np.abs((bear - pose[2] + np.pi) % (2 * np.pi) - np.pi) < math.radians(self.hfov / 2 - 4)) & (dist > rng[0]) & (dist < rng[1])
         return set(int(k) for k in np.nonzero(infov & self.los(C0, Ts)[0])[0])
 
-    def next_views(self, regions, start_xy, people_xy=(), k=1, rng=(1.0, 4.0), min_clear=0.65, seat_weight=3.0, seats_done=()):
+    def reachable(self, start_xy, B):
+        """Cells connected to the robot's start through unblocked cells (8-connectivity) on mask B, the same mask A* uses.
+        The start cell itself may sit inside an inflated obstacle or person disk: the nearest free cell within 1 m stands in,
+        as in astar(). None if there is no free cell near the start."""
+        import cv2
+        p = self.p
+        r0, c0 = p.rc(*start_xy)
+        free = (~B).astype(np.uint8)
+        s = None
+        for d in range(0, int(1.0 / p.res) + 1):
+            rs, cs = np.mgrid[r0 - d:r0 + d + 1, c0 - d:c0 + d + 1]
+            ok = (rs >= 0) & (cs >= 0) & (rs < p.H) & (cs < p.W)
+            rs, cs = rs[ok], cs[ok]
+            hit = free[rs, cs] > 0
+            if hit.any():
+                s = (int(rs[hit][0]), int(cs[hit][0])); break
+        if s is None:
+            return None
+        _, lab = cv2.connectedComponents(free, connectivity=8)
+        return lab == lab[s]
+
+    def next_views(self, regions, start_xy, people_xy=(), k=1, rng=(1.0, 4.0), min_clear=0.65, seat_weight=3.0, seats_done=(),
+                   people_radius=0.30):
         """Greedy next-best views: region cells NOT yet observed (exploration, weight 1) + mapped seats not yet looked at in
         this survey (people move, so every survey re-checks seats; layout prior, weight seat_weight). Returns (views, info)."""
         import cv2
@@ -361,7 +383,13 @@ class Planner:
         if not T_:
             return [], {"error": "no targets", "regions": regions}
         T_, W_ = np.array(T_, float), np.array(W_, float)
-        B = self.blocked(people_xy)
+        # e2ediag_2b: views were chosen on blocked(people) with the default 0.30 m radius and without checking that the robot can
+        # reach them, so A* then failed 'no path' on every view. Same mask as A* (people_radius), and only cells in the robot's
+        # connected component.
+        B = self.blocked(people_xy, people_radius)
+        R = self.reachable(start_xy, B)
+        if R is None:
+            return [], {"error": "no free cell within 1 m of the robot on the planning mask", "regions": list(regions)}
         clear = cv2.distanceTransform((p.free & ~o.obstacles()).astype(np.uint8), cv2.DIST_L2, 5) * p.res     # room to turn and leave
         cands = []
         for rid in regions:
@@ -369,10 +397,11 @@ class Planner:
             for x in np.arange(b[0] - 1.0, b[2] + 1.0, 0.3):
                 for y in np.arange(b[1] - 1.0, b[3] + 1.0, 0.3):
                     r, c = p.rc(x, y)
-                    if p.inb(r, c) and not B[r, c] and clear[r, c] >= min_clear:
+                    if p.inb(r, c) and not B[r, c] and R[r, c] and clear[r, c] >= min_clear:
                         cands.append(p.xy(r, c))
         if not cands:
-            return [], {"error": "no reachable viewpoint candidates", "regions": regions}
+            return [], {"error": "no reachable viewpoint candidates (none connected to the robot's position on the planning mask)",
+                        "regions": list(regions)}
         C = np.array(cands)
         d = np.linalg.norm(T_[None] - C[:, None], axis=2)
         bear = np.arctan2(T_[None, :, 1] - C[:, None, 1], T_[None, :, 0] - C[:, None, 0])
@@ -1271,7 +1300,8 @@ class SurveyTask:
             seats_left = self.region_seats - self.seats_done
             if self.vi >= self.max_views or (self.vi > 0 and all(v >= self.done_cov for v in cov.values()) and not seats_left):
                 return self.report(t)
-            v, info = c.planner.next_views(self.targets, pose[:2], c.people_xy(), k=6, seats_done=self.seats_done)
+            v, info = c.planner.next_views(self.targets, pose[:2], c.people_xy(), k=6, seats_done=self.seats_done,
+                                           people_radius=c.people_radius())
             failed = [np.asarray(s_["xy"], float) for s_ in self.skipped if s_.get("xy") is not None]
             v = [x for x in (v or []) if all(np.linalg.norm(np.asarray(x["xy"], float) - f) > 0.5 for f in failed)][:1]
             self.plan_log.append({"after_views": self.vi, "coverage_observed": cov, "seats_left": len(seats_left), **info, "chosen": v[0] if v else None,

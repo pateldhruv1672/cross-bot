@@ -121,6 +121,17 @@ class Go2Planner(PlannerAgent):
         except Exception:
             pass
         pose_txt = (f"x {pose[0]:.2f}, y {pose[1]:.2f}, position uncertainty {pose[2]:.2f} m" if pose else "unknown")
+        # places the robot may walk to from memory (e2ediag_2b duty catch-22: after one failed survey the repeat gate refused every
+        # survey while the planner could not move, so its pose and sigma never changed): safe areas (open floor, registered from the
+        # occupancy map), its own dock, and the regions. Listed as facts; the planner decides whether moving helps.
+        g_ = self.ctx.mem()
+        safe = sorted(eid for eid, e in (getattr(g_, "entities", {}) or {}).items() if (getattr(e, "attrs", None) or {}).get("safe_area"))
+        docks = sorted(eid for eid in (getattr(g_, "entities", {}) or {}) if eid == f"{self.ctx.robot}_dock")
+        walk_to = safe + docks + list(regions)
+        place_lines = "\n".join(
+            [f"- {eid}: open floor, {((getattr(g_.entities[eid], 'attrs', None) or {}).get('free_radius_m'))} m free radius" for eid in safe]
+            + [f"- {eid}: your dock" for eid in docks] + [f"- {r}: the region itself" for r in regions]) or "- none known"
+        self._duty_walk_to = set(walk_to)
         prompt = f"""You are the planner of the Go2 quadruped in a cafe. Nobody gives you a task right now. Decide whether to look around now, and where.
 Your job: keep the shared customer memory true (who is in the cafe, where they sit, who arrived, who left) so the other robots can serve them.
 Regions you can survey: {regions}
@@ -133,9 +144,12 @@ Door states in memory: {doors or 'unknown'}
 Open requests from other robots: {json.dumps(offers) if offers else 'none'}
 Coffee orders (serve_coffee tasks in the shared task log) per present customer:
 {crows}
+Places you can walk to (navigate_to):
+{place_lines}
+Walking changes where you see from; in a safe area you can stop, turn and re-localise against the walls with room around you.
 A serve_coffee handover asks the coffee station to make a coffee for one customer; the delivery follows from there. You may offer it for a customer you remember.
-Rules of thumb: a failed survey leaves that region unsurveyed, so look at why it failed before deciding (a repeat with nothing changed will be returned by your prediction check); survey a region that was never surveyed; re-survey where customers sit when your knowledge is older than about 60 s or a door event suggests someone arrived or left; offer serve_coffee once for a customer who arrived and sat down and has no task yet; otherwise stay idle (surveys cost time and battery).
-Answer only JSON: {{"plan": [{{"skill": "survey", "params": {{"targets": ["<region>"]}}}}] or [{{"skill": "offer_handover", "params": {{"kind": "serve_coffee", "person": "<customer id>"}}}}] or [], "why": "<one sentence>"}}"""
+Rules of thumb: a failed survey leaves that region unsurveyed, so look at why it failed before deciding (a repeat with nothing changed in memory or in your own position estimate will be returned by your prediction check, so standing still and asking again does not help); survey a region that was never surveyed; re-survey where customers sit when your knowledge is older than about 60 s or a door event suggests someone arrived or left; offer serve_coffee once for a customer who arrived and sat down and has no task yet; otherwise stay idle (surveys cost time and battery).
+Answer only JSON: {{"plan": [{{"skill": "survey", "params": {{"targets": ["<region>"]}}}}] or [{{"skill": "navigate_to", "params": {{"target": "<place>"}}}}] or [{{"skill": "offer_handover", "params": {{"kind": "serve_coffee", "person": "<customer id>"}}}}] or [], "why": "<one sentence>"}}"""
         out, txt, dt = self.ctx.planner.ask_json(prompt, key="plan")
         plan = (out or {}).get("plan") or []
         step = plan[0] if plan and isinstance(plan[0], dict) else None
@@ -146,6 +160,12 @@ Answer only JSON: {{"plan": [{{"skill": "survey", "params": {{"targets": ["<regi
         if step and step.get("skill") == "offer_handover":
             self.offer_from_duty(step, cust, coffee, (out or {}).get("why"))
             return None
+        if step and step.get("skill") == "navigate_to":
+            tgt = (step.get("params") or {}).get("target")
+            if tgt not in self._duty_walk_to:
+                self.ctx.journal("duty_step_refused", step=step, reason=f"{tgt!r} is not a place this robot can walk to ({sorted(self._duty_walk_to)})")
+                return None
+            return {"skill": "navigate_to", "params": {"target": tgt}, "why": (out or {}).get("why") or "planner decided to move"}
         if not step or step.get("skill") != "survey":
             return None
         tg = [t for t in ((step.get("params") or {}).get("targets") or []) if t in regions] or None
