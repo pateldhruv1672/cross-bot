@@ -307,3 +307,278 @@ def classify(prediction: Dict[str, Any], executed_ok: bool, result: Dict[str, An
         cls, ev = "verified", "all predicted effects hold in memory"
     return {"class": cls, "expected": expected, "missing": missing, "affected": affected,
             "observed": fresh_facts(g, affected, since)[:6], "evidence": ev}
+
+
+
+# ======================================================================================================================
+# Model-based outcome prediction (Dhruv 2026-11-27 20:18: "Predict, Then Coordinate" without rule-based checking).
+# Order stays: observe -> shared memory -> the planner chooses ONE step -> THIS check evaluates that step -> safety -> execute ->
+# re-observe and compare. The predictor never lists, ranks or proposes options. check_step above (declared-rule chaining) is
+# kept only as the RQ2 baseline (--predictor rules-baseline).
+# ======================================================================================================================
+import base64 as _b64
+import json as _json
+import math as _math
+import os as _os
+import re as _re
+import time as _time
+import urllib.request as _ur
+from pathlib import Path as _Path
+
+ATOM_RE = _re.compile(r"^\s*(not\s+)?[A-Za-z_][A-Za-z0-9_]*\(\s*[^(),]+(\s*,\s*[^(),]+)?\s*\)\s*$")
+
+
+def _vllm_key() -> str:
+    f = _Path(_os.path.expanduser("~/.config/crossbot/vllm.env"))
+    for line in (f.read_text().splitlines() if f.exists() else []):
+        k, _, v = line.partition("=")
+        if "KEY" in k.upper() and v.strip():
+            return v.strip().strip('"')
+    return _os.environ.get("CROSSBOT_VLLM_KEY", "")
+
+
+def _latest_frame(state: Dict[str, Any], robot: str) -> Optional[str]:
+    """The robot's own most recent camera image: evidence files of its latest executed results (newest first)."""
+    paths = []
+    res = state.get("result") or {}
+    paths += list(res.get("evidence") or [])
+    for h in reversed(list(state.get("history") or [])[-6:]):
+        paths += list(h.get("evidence") or [])
+    for p in paths:
+        p = str(p)
+        if p.lower().endswith((".jpg", ".jpeg", ".png")) and _Path(p).exists():
+            return p
+    return None
+
+
+def _img_part(path: str) -> Dict[str, Any]:
+    data = _Path(path).read_bytes()
+    try:
+        import cv2, numpy as _np
+        im = cv2.imdecode(_np.frombuffer(data, _np.uint8), cv2.IMREAD_COLOR)
+        if im is not None and im.shape[1] > 640:
+            s = 640.0 / im.shape[1]
+            im = cv2.resize(im, (640, int(im.shape[0] * s)))
+            ok, buf = cv2.imencode(".jpg", im, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
+            if ok:
+                data = buf.tobytes()
+    except Exception:
+        pass
+    return {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + _b64.b64encode(data).decode()}}
+
+
+def memory_text(g, robot: str, ents: List[str], now: float, limit: int = 60) -> str:
+    """Current facts with provenance and age, the step's entities and this robot first, newest first."""
+    rows = []
+    for f in list(g.facts.values()):
+        if f.valid_to is not None or getattr(f, "scope", "world") != "world":
+            continue
+        rel = (f.subject in ents or f.subject == robot or (isinstance(f.obj, str) and f.obj in ents))
+        rows.append((0 if rel else 1, -float(f.valid_from), f))
+    rows.sort(key=lambda r: (r[0], r[1]))
+    out = []
+    for _, _, f in rows[:limit]:
+        std = getattr(f, "position_std", None)
+        out.append(f"{f.predicate}({f.subject}, {f.obj})  age {now - float(f.valid_from):.0f} s, source {f.source}"
+                   + (f", by {f.observer}" if getattr(f, "observer", None) else "") + (f", std {float(std):.2f} m" if std else ""))
+    return "\n".join(out) or "(empty)"
+
+
+def robot_pose(g, robot: str):
+    """(x, y, sigma, t) from this robot's newest at_position / near fact with a position, else None (its own published estimate)."""
+    best = None
+    for f in list(g.facts.values()):
+        if f.subject != robot or f.valid_to is not None or f.predicate not in ("at_position", "near"):
+            continue
+        pos = getattr(f, "position", None) or (f.obj if isinstance(f.obj, (list, tuple)) else None)
+        if not pos:
+            continue
+        if best is None or float(f.valid_from) > best[3]:
+            best = (float(pos[0]), float(pos[1]), float(getattr(f, "position_std", None) or 0.0), float(f.valid_from))
+    return best
+
+
+class ModelOutcomePredictor:
+    """Predicts the outcome of ONE planner-chosen step with Cosmos-Reason2-8B: the robot's latest own camera frame (when one
+    exists), shared memory with provenance and age, the robot's pose and sigma, its capability card, the step, and recent step
+    failures; plus body feasibility hooks (body.feasibility(step) when the body offers one, e.g. cuRobo for the arms) and an
+    optional world-action-model hook (CROSSBOT_WAM_URL, off unless set). Returns
+    {ok, p_success, predicted_atoms, failure_risk, reasons, prediction}; never chooses or proposes another step."""
+    name = "model"
+
+    def __init__(self, url: Optional[str] = None, model: str = "cosmos-reason2-8b", timeout_s: float = 45.0, max_tokens: int = 700,
+                 min_p: Optional[float] = None, chat=None):
+        self.url = (url or _os.environ.get("CROSSBOT_COSMOS_URL", "http://127.0.0.1:8001")).rstrip("/")
+        self.model, self.timeout_s, self.max_tokens = model, float(timeout_s), int(max_tokens)
+        self.min_p = float(_os.environ.get("CROSSBOT_PREDICT_MIN_P", "0.3") if min_p is None else min_p)
+        self.wam_url = _os.environ.get("CROSSBOT_WAM_URL") or None
+        self._chat_fn = chat                     # injectable (offline tests)
+        self._key = None
+
+    # ---- transport
+    def _chat(self, content, max_tokens, timeout):
+        if self._chat_fn is not None:
+            return self._chat_fn(content, max_tokens, timeout)
+        if self._key is None:
+            self._key = _vllm_key()
+        body = {"model": self.model, "temperature": 0, "max_tokens": max_tokens, "messages": [{"role": "user", "content": content}]}
+        req = _ur.Request(self.url + "/v1/chat/completions", data=_json.dumps(body).encode(),
+                          headers={"Authorization": "Bearer " + self._key, "Content-Type": "application/json"})
+        ch = _json.load(_ur.urlopen(req, timeout=timeout))["choices"][0]
+        m = ch["message"]
+        txt = " ".join(str(m.get(k) or "") for k in ("content", "reasoning_content", "reasoning")).strip()
+        return (txt.split("</think>")[-1].strip() if "</think>" in txt else txt), ch.get("finish_reason")
+
+    @staticmethod
+    def _parse(txt: str) -> Optional[dict]:
+        s, e = txt.find("{"), txt.rfind("}")
+        if s < 0 or e <= s:
+            return None
+        try:
+            return _json.loads(txt[s:e + 1])
+        except Exception:
+            return None
+
+    # ---- hooks
+    def _feasibility(self, body, step) -> Dict[str, Any]:
+        fn = getattr(body, "feasibility", None)
+        if not callable(fn):
+            return {"hook": None, "note": "body offers no feasibility hook"}
+        try:
+            r = fn(dict(step)) or {}
+            return {"hook": getattr(fn, "__qualname__", "body.feasibility"), **r}
+        except Exception as ex:
+            return {"hook": "body.feasibility", "error": f"{type(ex).__name__}: {str(ex)[:160]}"}
+
+    def _wam(self, robot, step, mem_txt) -> Optional[Dict[str, Any]]:
+        if not self.wam_url:
+            return None
+        try:
+            req = _ur.Request(self.wam_url.rstrip("/") + "/score", data=_json.dumps({"robot": robot, "step": step, "memory": mem_txt[:6000]}).encode(),
+                              headers={"Content-Type": "application/json"})
+            return _json.load(_ur.urlopen(req, timeout=20))
+        except Exception as ex:
+            return {"error": f"{type(ex).__name__}: {str(ex)[:160]}"}
+
+    # ---- the check
+    def check(self, ctx, step: Dict[str, Any], state: Dict[str, Any]) -> Dict[str, Any]:
+        t0 = _time.time()
+        robot, g = ctx.robot, ctx.mem()
+        sk, params = step.get("skill"), dict(step.get("params") or {})
+        known = set(getattr(g, "entities", {})) | set(getattr(g, "regions", {}) or {})
+        ents = _entities_in(params, known)
+        mem_txt = memory_text(g, robot, ents, t0)
+        pose = robot_pose(g, robot)
+        try:
+            spec = ctx.catalog.get(sk)
+            card = {"skill": sk, "description": getattr(spec, "description", ""), "needs": [str(c) for c in spec.pre],
+                    "declared_effects": [str(c) for c in spec.effects]}
+        except Exception:
+            card = {"skill": sk, "note": "no catalog entry"}
+        resume = ctx.resume
+        cap = {"robot": robot, "embodiment": getattr(resume, "embodiment_class", None), "mobile": getattr(resume, "mobile", None),
+               "skills": list(ctx.caps or [])}
+        fails = [{"skill": r.get("skill"), "params": r.get("params"), "class": r.get("class"), "evidence": r.get("evidence")}
+                 for r in list(state.get("step_records") or [])[-4:] if r.get("class") != "verified"]
+        fails += [{"skill": h.get("skill"), "params": h.get("params"), "why": h.get("why")} for h in list(state.get("history") or [])[-4:] if not h.get("ok")]
+        feas = self._feasibility(ctx.body, step)
+        wam = self._wam(robot, step, mem_txt)
+        frame = _latest_frame(state, robot)
+        prompt = (
+            f"You are the outcome predictor of robot '{robot}' in a shared workspace. The robot's planner has ALREADY chosen the step "
+            f"below. Do not suggest other steps. Predict what will happen if the robot executes it now.\n\n"
+            f"STEP: {_json.dumps({'skill': sk, 'params': params, 'arm': step.get('arm'), 'expect': step.get('expect')}, default=str)}\n"
+            f"SKILL CARD: {_json.dumps(card, default=str)}\nROBOT: {_json.dumps(cap, default=str)}\n"
+            f"ROBOT POSE (its own estimate): {('x %.2f, y %.2f, sigma %.2f m, %.0f s old' % (pose[0], pose[1], pose[2], t0 - pose[3])) if pose else 'unknown'}\n"
+            f"BODY FEASIBILITY CHECK: {_json.dumps(feas, default=str)[:600]}\n"
+            + (f"WORLD MODEL ROLLOUT: {_json.dumps(wam, default=str)[:600]}\n" if wam is not None else "")
+            + f"RECENT FAILED OR UNVERIFIED STEPS: {_json.dumps(fails, default=str)[:1200] if fails else 'none'}\n\n"
+            f"SHARED MEMORY (facts, provenance, age; older facts may be stale):\n{mem_txt}\n\n"
+            + ("The image is the robot's own latest camera frame.\n" if frame else "No camera frame is available.\n")
+            + 'Answer ONLY JSON: {"p_success": <0..1, probability the step succeeds now>, "predicted_atoms": ["pred(subject, object)", ...] '
+              '(facts that will hold afterwards, entity ids from memory), "failure_risk": "<main way it could fail>", "reasons": ["<short>", ...]}')
+        content = ([_img_part(frame)] if frame else []) + [{"type": "text", "text": prompt}]
+        out, txt, fin, err = None, "", None, None
+        for k_, (mt, to) in enumerate(((self.max_tokens, self.timeout_s), (int(self.max_tokens * 0.6), self.timeout_s * 0.7))):
+            try:
+                txt, fin = self._chat(content, mt, to)
+                out = self._parse(txt)
+                if out is not None:
+                    break
+                err = f"try {k_ + 1}: unparsable answer" + (" (cut at max_tokens)" if fin == "length" else "")
+            except Exception as ex:
+                err = f"try {k_ + 1}: {type(ex).__name__}: {str(ex)[:140]}"
+        lat = round(_time.time() - t0, 2)
+        base = {"skill": sk, "params": params, "arm": step.get("arm"), "predictor": self.name, "model": self.model,
+                "frame": frame, "feasibility": feas, "wam": wam, "latency_s": lat, "inputs": {"facts_chars": len(mem_txt), "pose": pose}}
+        if out is None:
+            return {"ok": True, "p_success": None, "predicted_atoms": [], "failure_risk": None, "unavailable": True,
+                    "reasons": [f"outcome predictor unavailable ({err}); step passed on to safety, listed as fallback PREDICT-UNAVAILABLE"],
+                    "prediction": {**base, "predicted_atoms": [], "p_success": None, "raw": txt[-300:]}}
+        try:
+            p = float(out.get("p_success"))
+            p = min(1.0, max(0.0, p)) if _math.isfinite(p) else None
+        except Exception:
+            p = None
+        atoms = [str(a).strip() for a in (out.get("predicted_atoms") or []) if isinstance(a, str) and ATOM_RE.match(str(a))]
+        atoms = [a for a in atoms if not a.lower().startswith("not ")][:12]
+        reasons = [str(r)[:200] for r in (out.get("reasons") or []) if r][:5]
+        risk = str(out.get("failure_risk") or "")[:240] or None
+        infeasible = feas.get("feasible") is False
+        ok = (not infeasible) and (p is None or p >= self.min_p)
+        why = []
+        if infeasible:
+            why.append(f"body feasibility check says it cannot be done: {feas.get('reason') or feas}")
+        if p is not None and p < self.min_p:
+            why.append(f"predicted success {p:.2f} < {self.min_p:.2f}" + (f": {risk}" if risk else ""))
+        pred = {**base, "predicted_atoms": atoms, "p_success": p, "failure_risk": risk, "model_reasons": reasons, "finish_reason": fin}
+        return {"ok": ok, "p_success": p, "predicted_atoms": atoms, "failure_risk": risk, "reasons": why if not ok else reasons, "prediction": pred}
+
+
+class RulesBaselinePredictor:
+    """RQ2 baseline: declared catalog effects + environment-pack rules chained to a fixpoint (check_step above)."""
+    name = "rules-baseline"
+
+    def check(self, ctx, step, state):
+        r = check_step(ctx.robot, ctx.caps, step, ctx.catalog, ctx.mem(), getattr(ctx.pack, "rules", []))
+        pred = r.get("prediction") or {}
+        return {"ok": r["ok"], "p_success": None, "predicted_atoms": pred.get("predicted_atoms") or [], "failure_risk": None,
+                "reasons": r["reasons"], "prediction": {**pred, "predictor": self.name, "p_success": None}}
+
+
+def make_predictor(name: Optional[str] = None):
+    from .zero_rule import predictor_name
+    n = name or predictor_name()
+    return RulesBaselinePredictor() if n == "rules-baseline" else ModelOutcomePredictor()
+
+
+# ---------------- calibration (Brier score and ECE over logged predictions) ----------------
+def calibration_record(ctx, decision_id, p_success, predicted_atoms, outcome_ok, cls, held_frac, skill, params) -> Optional[dict]:
+    if p_success is None:
+        return None
+    rec = {"t": round(_time.time(), 3), "robot": ctx.robot, "decision_id": decision_id, "skill": skill, "params": params,
+           "p_success": float(p_success), "y": 1 if outcome_ok else 0, "class": cls, "predicted_atoms": list(predicted_atoms or []),
+           "atoms_held_frac": held_frac}
+    p = _Path(ctx.state_dir) / ctx.robot / "predictions.jsonl"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with open(p, "a", encoding="utf-8") as fh:
+        fh.write(_json.dumps(rec, default=str) + "\n")
+    return rec
+
+
+def calibration(records: List[dict], bins: int = 10) -> Dict[str, Any]:
+    """Brier score and expected calibration error (equal-width bins) of p_success against executed outcome y."""
+    rs = [r for r in records if r.get("p_success") is not None and r.get("y") in (0, 1)]
+    if not rs:
+        return {"n": 0, "brier": None, "ece": None, "bins": []}
+    brier = sum((r["p_success"] - r["y"]) ** 2 for r in rs) / len(rs)
+    out, ece = [], 0.0
+    for b in range(bins):
+        lo, hi = b / bins, (b + 1) / bins
+        sel = [r for r in rs if (lo <= r["p_success"] < hi) or (b == bins - 1 and r["p_success"] == 1.0)]
+        if not sel:
+            continue
+        conf = sum(r["p_success"] for r in sel) / len(sel); acc = sum(r["y"] for r in sel) / len(sel)
+        ece += len(sel) / len(rs) * abs(conf - acc)
+        out.append({"lo": lo, "hi": hi, "n": len(sel), "mean_p": round(conf, 3), "success_rate": round(acc, 3)})
+    return {"n": len(rs), "brier": round(brier, 4), "ece": round(ece, 4), "bins": out}

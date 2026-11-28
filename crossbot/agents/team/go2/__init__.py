@@ -72,7 +72,8 @@ class Go2Planner(PlannerAgent):
     duty_every_s = 30.0
 
     def duty_step(self, state) -> Optional[Dict[str, Any]]:
-        if os.environ.get("CROSSBOT_GO2_PACK_DUTY") == "1":                          # baseline only
+        from ..core.zero_rule import pack_duties_enabled
+        if pack_duties_enabled(self.ctx.mode):                                         # baseline only (F2), reported by zero_rule
             for d in self.ctx.pack.duties:
                 if d.skill == "survey":
                     fallback(self.ctx, "F2", "go2_planner.duty_step", "CROSSBOT_GO2_PACK_DUTY=1: pack standing survey duty (baseline)")
@@ -324,7 +325,10 @@ class Go2CustomerMemory(VerifierAgent):
                 f.update({"position": [float(c["xy"][0]), float(c["xy"][1]), 0.7], "position_std": 0.25})
             facts.append(f)
             ents.append({"id": cid, "type": "person", "label": (c.get("appearance") or cid)[:80]})
-        facts += self.named_associations(reg, now)
+        from ..core.zero_rule import seat_association_enabled
+        if seat_association_enabled(self.ctx.mode):          # F6 baseline only: identity by elimination from a remembered seat
+            fallback(self.ctx, "F6", "go2_customer_memory.named_associations", "seat association enabled (baseline or CROSSBOT_GO2_SEAT_ASSOC=1)")
+            facts += self.named_associations(reg, now)
         if not facts:
             return 0
         try:

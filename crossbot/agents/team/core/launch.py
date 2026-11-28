@@ -386,6 +386,8 @@ def main(argv=None):
     ap.add_argument("--robots", nargs="*"); ap.add_argument("--timeout", type=float, default=None, help="run timeout s; default none for live, 1500 for symbolic; <=0 = none")
     ap.add_argument("--done-event", default=None, help="stop on this published event (baseline: delivered); team default: task tree settled")
     ap.add_argument("--mode", default="team", choices=["team", "baseline"]); ap.add_argument("--backend", default="symbolic", choices=["symbolic", "live"])
+    ap.add_argument("--predictor", default="model", choices=["model", "rules-baseline"],
+                    help="outcome predictor of every robot's check node: model (Cosmos, default) | rules-baseline (labelled RQ2 baseline only)")
     ap.add_argument("--live-dir"); ap.add_argument("--live-route", nargs="*", default=[], help="robot=executor")
     ap.add_argument("--planner", default="qwen", choices=["qwen", "none"]); ap.add_argument("--approvals", default="auto", choices=["auto", "file"])
     ap.add_argument("--events", default="[]"); ap.add_argument("--keep-ns", action="store_true")
@@ -400,6 +402,14 @@ def main(argv=None):
     ap.add_argument("--planner-provider", default=None, choices=["local", "openrouter"],
                     help="sets CROSSBOT_PLANNER_PROVIDER for every robot process (openrouter: pinned model, key from the environment, fail closed)")
     a = ap.parse_args(argv)
+    os.environ["CROSSBOT_PREDICTOR"] = a.predictor          # inherited by every robot process (proc.py -> TeamContext.predictor)
+    os.environ["CROSSBOT_TEAM_MODE"] = a.mode
+    try:                                                     # what this run enables (zero-rule report), next to the summary
+        from .zero_rule import report as _zr
+        Path(a.out).mkdir(parents=True, exist_ok=True)
+        Path(a.out, "zero_rule_launch.json").write_text(json.dumps(_zr(a.predictor), indent=1), encoding="utf-8")
+    except Exception as ex:
+        print(f"zero_rule report failed: {type(ex).__name__}: {ex}", flush=True)
     if a.planner_provider:
         os.environ["CROSSBOT_PLANNER_PROVIDER"] = a.planner_provider
     def _json_arg(v):                         # "@path" reads the JSON from a file (Windows PowerShell 5.1 strips quotes)

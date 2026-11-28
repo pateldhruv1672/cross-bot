@@ -418,6 +418,35 @@ class Perceiver:
         self.last_finish = None
 
     # ---- SAM 3
+    # e2ediag_1: Sam3Client (multiprocessing.connection) has no read timeout and the SAM 3 server serves ONE client at a time. With
+    # the server held by another connection the handshake blocked for minutes, the single perception worker stalled and every
+    # survey view hit 'perception worker > 180 s'. Every SAM 3 call now runs under a deadline in its own thread; on expiry the
+    # connection is closed and dropped, so the worker returns an error instead of hanging.
+    sam3_connect_s, sam3_call_s = 15.0, 25.0
+
+    def _deadline(self, fn, secs, what):
+        box = {}
+
+        def run():
+            try:
+                box["v"] = fn()
+            except BaseException as e:
+                box["e"] = e
+        th = threading.Thread(target=run, daemon=True, name="go2-sam3-call")
+        th.start(); th.join(secs)
+        if th.is_alive():
+            conn = getattr(self.seg, "conn", None)
+            try:
+                if conn is not None:
+                    conn.close()
+            except Exception:
+                pass
+            self.seg = None
+            raise TimeoutError(f"{what}: no answer in {secs:.0f} s (the SAM 3 server serves one client at a time; another client may hold it)")
+        if "e" in box:
+            raise box["e"]
+        return box["v"]
+
     def connect(self) -> bool:
         if self._segment is not None:
             self.port = "injected"; return True
@@ -427,7 +456,8 @@ class Perceiver:
         errs = []
         for port in self.ports:
             try:
-                self.seg, self.port, self.err = Sam3Client(port, key=key, timeout_s=8.0), port, None
+                self.seg = self._deadline(lambda: Sam3Client(port, key=key, timeout_s=8.0), self.sam3_connect_s, f"SAM 3 connect :{port}")
+                self.port, self.err = port, None
                 return True
             except Exception as e:
                 errs.append(f":{port} {type(e).__name__}: {e}")
@@ -440,12 +470,14 @@ class Perceiver:
         if self.seg is None and not self.connect():
             raise RuntimeError(self.err)
         try:
-            return self.seg.segment(rgb, concepts)
+            seg = self.seg
+            return self._deadline(lambda: seg.segment(rgb, concepts), self.sam3_call_s, f"SAM 3 segment :{self.port}")
         except Exception:
             self.seg = None
             if not self.connect():
                 raise RuntimeError(self.err)
-            return self.seg.segment(rgb, concepts)
+            seg = self.seg
+            return self._deadline(lambda: seg.segment(rgb, concepts), self.sam3_call_s, f"SAM 3 segment :{self.port}")
 
     # ---- VLM
     def _chat(self, url, model, content, max_tokens, timeout, thinking_off=False, extra=None):
@@ -797,6 +829,152 @@ def live_clearance(pts, vx: float, wz: float, final: bool = False, cfg: Optional
     return out
 
 
+def wide_match(mt, P, base_xy, win: float, step: float = 0.06, yaw_deg: float = 6.0, yaw_step: float = 2.0, n_max: int = 900) -> Dict[str, Any]:
+    """Recovery scan match over a WIDE window (up to 2 m, the walking matcher stops at 0.9 m): coarse grid of the matcher's own
+    distance field over +-win and +-yaw_deg, then the matcher's normal acceptance tests around the best offset. Refused when a
+    second, distinct optimum (> 0.5 m away) scores almost as well (ambiguity ratio >= 0.8)."""
+    p = np.asarray(P, float)
+    p = p[np.isfinite(p).all(1) & (p[:, 2] > mt.zb[0]) & (p[:, 2] < mt.zb[1])]
+    if mt.seats and len(p):
+        S_ = np.asarray(mt.seats)
+        p = p[np.min(np.linalg.norm(p[:, None, :2] - S_[None, :, :], axis=2), axis=1) > mt.seat_excl + 0.05]
+    if len(p) < mt.min_inliers:
+        return {"ok": False, "reason": f"only {len(p)} static-candidate points", "window_m": round(win, 2)}
+    if len(p) > n_max:
+        p = p[np.random.default_rng(1).choice(len(p), n_max, replace=False)]
+    b = np.asarray(base_xy[:2], float); rel = p[:, :2] - b
+    g = np.arange(-win, win + 1e-9, step); gx, gy = np.meshgrid(g, g); offs = np.stack([gx.ravel(), gy.ravel()], 1)
+    smin = np.full(len(offs), np.inf)
+    for dyaw in np.radians(np.arange(-yaw_deg, yaw_deg + 1e-9, yaw_step)):
+        c_, s_ = math.cos(dyaw), math.sin(dyaw)
+        rr = rel @ np.array([[c_, s_], [-s_, c_]])
+        for k in range(0, len(offs), 1500):
+            o_ = offs[k:k + 1500]
+            sc = mt._d(b[None, None, :] + o_[:, None, :] + rr[None, :, :]).mean(axis=1)
+            smin[k:k + 1500] = np.minimum(smin[k:k + 1500], sc)
+    i = int(np.argmin(smin)); off = offs[i]; best = float(smin[i])
+    far = np.linalg.norm(offs - off[None, :], axis=1) > 0.5
+    second = float(smin[far].min()) if far.any() else float("inf")
+    ratio = best / second if second > 0 else 1.0
+    Pq = np.asarray(P, float).copy(); Pq[:, :2] += off              # points as they would be with the coarse correction applied
+    ref = mt.match(Pq, (b + off).tolist(), 0.12)
+    ok = bool(ref.get("ok")) and ratio < 0.8
+    reason = None if ok else (ref.get("reason") or f"ambiguous: second optimum scores {ratio:.2f} of the best")
+    return {"ok": ok, "reason": reason, "dx": round(float(off[0] + (ref.get("dx") or 0.0)), 3), "dy": round(float(off[1] + (ref.get("dy") or 0.0)), 3),
+            "sigma_xy_m": ref.get("sigma_xy_m"), "ambiguity": round(ratio, 3), "coarse_score": round(best, 4), "window_m": round(win, 2),
+            "refine": {k: ref.get(k) for k in ("ok", "reason", "inliers", "inlier_frac", "resid_m")}, "n": int(len(p))}
+
+
+class _Recover:
+    """Sensor-only recovery when the robot's own sigma stays above the walk limit after the stationary fixes (e2ediag_1: the Go2
+    sat at sigma 0.67-0.81 m and the team retried surveys 50 times). Sequence, each step only from its own sensors:
+      1. stand still recover_still_s, several full L1 revolutions -> wide-window match (wide_match);
+      2. turn about 90 deg in place (only if the live lidar shows the swept circle clear and no perceived person in the 0.5 m disk)
+         and match again (more structure in the head camera's and lidar's dense sector);
+      3. retrace its own breadcrumb trail (odometry-relative, no global pose) back to where its sigma was <= 0.45 m, at most
+         recover_retrace_m at <= recover_speed with the live range guard, then match again;
+      4. otherwise fail: the caller stops in place and reports."""
+    PLAN = ("still", "turn", "still", "retrace", "still")
+
+    def __init__(self, ctl, why: str):
+        self.c, self.why = ctl, why
+        self.k, self.stage, self.t_stage, self.fut = 0, self.PLAN[0], None, None
+        self.log: List[dict] = []
+        self.path, self.turn_to, self.blocked_t = None, None, None
+
+    def _advance(self, t, note=None):
+        if note:
+            self.log.append({"t": round(t, 2), "stage": self.stage, "note": note})
+        self.k += 1; self.t_stage = t; self.c._recovery_motion = False
+        if self.k >= len(self.PLAN):
+            return "fail", f"recovery failed after {len(self.log)} attempts: " + "; ".join(str(x.get("note") or x.get("result")) for x in self.log[-3:])
+        self.stage = self.PLAN[self.k]
+        return "run", (0.0, 0.0, 0.0)
+
+    def step(self, t, pose):
+        c = self.c
+        if self.t_stage is None:
+            self.t_stage = t
+        p, yaw = pose[:2], pose[2]
+        if self.stage == "still":
+            c._recovery_motion = False
+            if t - self.t_stage < c.recover_still_s:
+                return "run", (0.0, 0.0, 0.0)
+            sel = [x[2] for x in c.lidar_buf if x[0] >= self.t_stage + 0.3]
+            mt = getattr(c, "_lidar_matcher", None)
+            P_ = np.concatenate(sel, 0) if sel else None
+            if P_ is None or mt is None or len(P_) < 200:
+                return self._advance(t, "too few lidar points while still")
+            for q in c.people_xy():
+                P_ = P_[np.linalg.norm(P_[:, :2] - np.asarray(q[:2], float)[None, :], axis=1) > 0.45]
+            o = c.body.odom; base = [o.x, o.y]; win = float(min(2.0, max(0.9, 2.0 * c.own_sigma())))
+            self.fut = c.lidar_pool.submit(wide_match, mt, P_, base, win); self.stage_match_t = time.time()
+            self.stage = "match"
+            return "run", (0.0, 0.0, 0.0)
+        if self.stage == "match":
+            if not self.fut.done():
+                if time.time() - self.stage_match_t > 30.0:
+                    self.stage = self.PLAN[self.k]; return self._advance(t, "wide match took > 30 s")
+                return "run", (0.0, 0.0, 0.0)
+            try:
+                m = self.fut.result()
+            except Exception as e:
+                m = {"ok": False, "reason": f"{type(e).__name__}: {e}"[:160]}
+            self.log.append({"t": round(t, 2), "stage": "match", "result": m.get("reason") or "accepted", **{k: m.get(k) for k in ("dx", "dy", "ambiguity", "window_m", "sigma_xy_m")}})
+            c.event("recovery_match", **{k: v for k, v in m.items() if k != "refine"}, refine=m.get("refine"))
+            if m.get("ok"):
+                o = c.body.odom
+                o.x += m["dx"]; o.y += m["dy"]
+                c._s0 = max(float(m.get("sigma_xy_m") or 0.2), c.lidar_sigma_floor.get("lidar_still", 0.2))
+                c._ver = c._unver = c._slow = c._slip = 0.0; o.ext_var = c._s0 ** 2
+                c.last_still_fix_t = c.last_anchor_t = t
+                c.counts["recovery_fixes"] = c.counts.get("recovery_fixes", 0) + 1
+                return "done", m
+            self.stage = self.PLAN[self.k]
+            return self._advance(t)
+        if self.stage == "turn":
+            if self.turn_to is None:
+                lc = c.live_check(0.0, 0.6)
+                if (lc is not None and lc.get("stop")) or c.nearest_person(p)[0] < c.disk_m or getattr(c.body, "lidar", None) is None:
+                    return self._advance(t, "turn skipped: swept circle or a person's 0.5 m disk not clear (or no live lidar)")
+                self.turn_to = _wrap(yaw + math.pi / 2)
+            e = _wrap(self.turn_to - yaw)
+            if abs(e) < 0.1 or t - self.t_stage > 8.0:
+                self.turn_to = None
+                return self._advance(t, f"turned (residual {math.degrees(e):.0f} deg)")
+            return "run", (0.0, 0.0, math.copysign(max(0.4, min(0.8, 1.5 * abs(e))), e))
+        if self.stage == "retrace":
+            if self.path is None:
+                if c.people_down_for(t) is not None or getattr(c.body, "lidar", None) is None:
+                    return self._advance(t, "retrace skipped: people perception or live lidar unavailable")
+                pts, d, last = [], 0.0, (float(p[0]), float(p[1]))
+                for (x, y, s, _) in reversed(c.trail[:-1]):
+                    d += math.hypot(x - last[0], y - last[1]); last = (x, y); pts.append(np.array([x, y]))
+                    if s <= 0.45 or d >= c.recover_retrace_m:
+                        break
+                if d < 0.3:
+                    return self._advance(t, f"retrace skipped: own trail only {d:.2f} m")
+                self.path = pts; self.log.append({"t": round(t, 2), "stage": "retrace", "note": f"retracing {d:.2f} m of its own trail"})
+                c.event("recovery_retrace", length_m=round(d, 2), waypoints=len(pts))
+            if not self.path or t - self.t_stage > 60.0:
+                return self._advance(t, "retrace done" if not self.path else "retrace budget 60 sim s used")
+            w = self.path[0]; dv = w - p; dist = float(np.linalg.norm(dv))
+            if dist < 0.12:
+                self.path.pop(0); return "run", (0.0, 0.0, 0.0)
+            e = _wrap(math.atan2(dv[1], dv[0]) - yaw)
+            c._recovery_motion = True
+            cmd = (0.0, 0.0, math.copysign(max(0.35, min(0.7, 1.2 * abs(e))), e)) if abs(e) > 0.5 else (c.recover_speed, 0.0, float(np.clip(1.5 * e, -0.5, 0.5)))
+            lc = c.live_check(cmd[0], cmd[2])
+            if lc is not None and lc.get("stop"):
+                self.blocked_t = self.blocked_t or t
+                if t - self.blocked_t > 6.0:
+                    self.path = []; return self._advance(t, "retrace blocked by a live lidar return for 6 s")
+                return "run", (0.0, 0.0, 0.0)
+            self.blocked_t = None
+            return "run", cmd
+        return self._advance(t, f"unknown stage {self.stage}")
+
+
 # ============================================================================================ tasks (non-blocking)
 class _Nav:
     """Pure pursuit along A* waypoints with the head-depth forward guard and stuck recovery (ported from the executor)."""
@@ -814,12 +992,18 @@ class _Nav:
            rule of clearanceDecision / lidarFirst);
         2) people perception (SAM 3) failing for longer than people_down_max_s: person disks cannot be kept, stop and report."""
         c = self.c
-        if self.stage in ("anchor", "anchor_turn"):
+        if self.stage in ("anchor", "anchor_turn", "recover"):
             return None
         if getattr(c.body, "odom", None) is not None:
             s = c.own_sigma()
             if s > c.sigma_walk_limit:
                 n = getattr(self, "sigma_fixes", 0)
+                if n >= c.sigma_fix_max and not getattr(self, "recovered_once", False):
+                    self.recovered_once = True                # sensor-only recovery before giving up (e2ediag_1 deadlock)
+                    self.rec = _Recover(c, f"sigma {s:.2f} m > walk limit after {n} stationary fixes")
+                    self.stage = "recover"
+                    c.event("recovery_start", xy=_r(p), sigma=round(s, 3), fixes=n)
+                    return "run", (0.0, 0.0, 0.0)
                 if n >= c.sigma_fix_max:
                     self.fatal = True
                     c.counts["sigma_limit_stops"] = c.counts.get("sigma_limit_stops", 0) + 1
@@ -848,6 +1032,21 @@ class _Nav:
         if t - self.t0 > self.budget:
             return "fail", f"goal {_r(self.goal, 2)} not reached in {self.budget:.0f} sim s"
         p, yaw = pose[:2], pose[2]
+        if self.stage == "recover":
+            st_, out_ = self.rec.step(t, pose)
+            if st_ == "run":
+                return st_, out_
+            c._recovery_motion = False
+            self.rec_log = list(self.rec.log)
+            if st_ == "done":
+                c.event("recovery_done", xy=_r(p), sigma=round(c.own_sigma(), 3), log=self.rec_log[-4:])
+                self.sigma_fixes = 0; self.stage = "plan"
+                return "run", (0.0, 0.0, 0.0)
+            self.fatal = True
+            c.counts["sigma_limit_stops"] = c.counts.get("sigma_limit_stops", 0) + 1
+            c.event("sigma_limit_stop", xy=_r(p), sigma=round(c.own_sigma(), 3), recovery=self.rec_log[-4:])
+            return "fail", (f"localisation cannot establish a safe route: own sigma {c.own_sigma():.2f} m > walk limit {c.sigma_walk_limit:.2f} m "
+                            f"after stationary fixes and the sensor-only recovery ({out_}); stopped in place, waiting and reporting")
         gate = self._safety_gate(t, p)
         if gate is not None:
             return gate
@@ -1065,6 +1264,7 @@ class SurveyTask:
             if not self.fut.done():
                 if time.time() - self.fut_t > c.worker_timeout_s:
                     self.skipped.append({"view": self.vi, "reason": f"perception worker > {c.worker_timeout_s:.0f} s"}); self.vi += 1
+                    c.reset_perception_pool(f"scan worker > {c.worker_timeout_s:.0f} s at view {self.vi - 1}")
                     self.stage = "plan"
                 return None
             try:
@@ -1205,7 +1405,7 @@ class NavigateTask:
                 else "layout prior (dock pose / region centre / safe area from the occupancy map)")
         measured = {"target": self.target, "goal_xy": _r(self.goal), "end": _r(end), "legs": self.nav.legs,
                     "min_person_edge_m_est": None if getattr(self.nav, "min_person_m", None) is None else round(self.nav.min_person_m, 3),
-                    "replans": getattr(self.nav, "replans", 0),
+                    "replans": getattr(self.nav, "replans", 0), "recovery": getattr(self.nav, "rec_log", None),
                     "goal_source": gsrc, "explored_map": c.obs.summary(), "inputs": c.inputs()}
         facts = []
         if ok and end is not None:      # arrival from the robot's OWN pose estimate (leg odometry when enabled), with its sigma
@@ -1249,9 +1449,11 @@ class Go2CafeController:
         self.pass_speed = 0.2                       # m/s cap while inside a person's 0.5 m disk
         # in-walk safety (go2team_1, 2026-11-27): sigma limit with stationary fixes, people-perception watchdog, live lidar range
         self.sigma_walk_limit = 0.6          # m: above this no translation; stop, stationary L1 fix, then fail and report
-        self.sigma_fix_max = 2               # stationary fixes tried before the walk is refused
+        self.sigma_fix_max = 2               # stationary fixes tried before the recovery starts
+        self.recover_speed, self.recover_retrace_m, self.recover_still_s = 0.15, 2.0, 4.0   # retrace recovery: m/s cap and how far back along its own trail
         self.people_down_max_s = 6.0         # sim s of failing SAM 3 person checks tolerated while walking
         self._people_down_since, self._final_approach = None, False
+        self.trail, self._recovery_motion = [], False   # own-estimate breadcrumbs; True while the recovery retraces them (slow, guarded)
         self.lidar_live, self.live_window_s, self._live_ev_t = [], 0.35, -1e9
         self.counts = {"commands": 0, "map_frames": 0}
         self.sigma_verified_frac = 0.05      # sigma per metre of depth-confirmed motion
@@ -1363,6 +1565,7 @@ class Go2CafeController:
         if sim_t - self.last_fetch_t >= 0.1:
             self.body.fetch_latest(); self.last_fetch_t = sim_t
             self._localize(sim_t)
+        self._trail_tick()
         self._map_tick(sim_t)
         self._people_tick(sim_t)
         self._anchor_tick(sim_t)
@@ -1433,7 +1636,7 @@ class Go2CafeController:
         if got is not None:
             pts, n_scans, rng = got
             far = rng > self.lidar_min_range_m                       # go2_a17: median range 0.40 m = returns from the robot's own body
-            self.lidar_buf.append((t, o.yaw, pts[far])); self.lidar_buf = [x for x in self.lidar_buf if t - x[0] <= self.lidar_still_s + 0.5]
+            self.lidar_buf.append((t, o.yaw, pts[far])); self.lidar_buf = [x for x in self.lidar_buf if t - x[0] <= max(self.lidar_still_s, self.recover_still_s) + 0.5]
             loc = getattr(b, "lidar_local", None)                    # gravity-levelled base frame, all ranges (own body removed by box)
             if loc is not None:
                 self.lidar_live.append((t, loc)); self.lidar_live = [x for x in self.lidar_live if t - x[0] <= 1.5]
@@ -1579,6 +1782,34 @@ class Go2CafeController:
         self.body.stop()
 
     # ---------------- helpers used by tasks ----------------
+    def reset_perception_pool(self, why: str) -> None:
+        """A worker call that outlived its deadline keeps its thread; start a fresh single-worker pool so later jobs do not queue
+        behind it, and drop the SAM 3 connection (the next call reconnects)."""
+        old = self.pool
+        self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="go2-perception")
+        try:
+            old.shutdown(wait=False, cancel_futures=True)
+        except Exception:
+            pass
+        self.map_fut = self.people_fut = self.anchor_fut = None
+        self._anchor_pending = False
+        try:
+            self.perc.seg = None
+        except Exception:
+            pass
+        self.counts["perception_pool_resets"] = self.counts.get("perception_pool_resets", 0) + 1
+        self.event("perception_pool_reset", why=why)
+
+    def _trail_tick(self) -> None:
+        """Breadcrumbs of the robot's own estimate (every 0.2 m) with the sigma it had there: the retrace recovery walks back
+        along them (relative motion from its own odometry, no global pose needed)."""
+        est = self.body.estimate() if hasattr(self.body, "estimate") else None
+        if not est or est.get("x") is None:
+            return
+        xy = (float(est["x"]), float(est["y"]))
+        if not self.trail or math.hypot(xy[0] - self.trail[-1][0], xy[1] - self.trail[-1][1]) >= 0.2:
+            self.trail.append((xy[0], xy[1], float(est.get("sigma_xy_m") or 0.0), self.sim_t)); self.trail = self.trail[-80:]
+
     def people_down(self, t):
         if self._people_down_since is None:
             self._people_down_since = t
@@ -1605,10 +1836,15 @@ class Go2CafeController:
         """Last line before the legs, for every task command: no translation above the sigma limit, and the live lidar range."""
         if self.task is None or abs(vx) + abs(vy) + abs(wz) < 1e-6:
             return vx, vy, wz
+        lc = None
         if getattr(self.body, "odom", None) is not None and self.own_sigma() > self.sigma_walk_limit and abs(vx) + abs(vy) > 1e-6:
-            self.counts["sigma_hold_ticks"] = self.counts.get("sigma_hold_ticks", 0) + 1
-            vx = vy = 0.0
-        lc = self.live_check(vx, wz)
+            lc = self.live_check(vx, wz) if self._recovery_motion else None
+            if lc is None:                                   # no translation above the limit (except the guarded retrace)
+                self.counts["sigma_hold_ticks"] = self.counts.get("sigma_hold_ticks", 0) + 1
+                vx = vy = 0.0
+            else:
+                vx, vy = float(np.clip(vx, -self.recover_speed, self.recover_speed)), 0.0
+        lc = lc if lc is not None else self.live_check(vx, wz)
         if lc is not None and lc["stop"]:
             self.counts["live_range_stops"] = self.counts.get("live_range_stops", 0) + 1
             if self.sim_t - self._live_ev_t > 1.0:

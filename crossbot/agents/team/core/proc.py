@@ -163,12 +163,19 @@ def main(argv=None):
     ap.add_argument("--planner", default="qwen", choices=["qwen", "none"])
     ap.add_argument("--backend", default="symbolic", choices=["symbolic", "live"])
     ap.add_argument("--mode", default="team", choices=["team", "baseline"], help="team: agents decide everything; baseline: labelled pack fallbacks on")
+    ap.add_argument("--predictor", default=None, choices=["model", "rules-baseline"],
+                    help="outcome predictor of the check node (default: CROSSBOT_PREDICTOR, else model); rules-baseline = RQ2 baseline only")
     ap.add_argument("--tick-s", type=float, default=1.0); ap.add_argument("--max-s", type=float, default=1800)
     a = ap.parse_args(argv)
+    os.environ["CROSSBOT_TEAM_MODE"] = a.mode                       # zero_rule switches read the same values as the team code
+    if a.predictor:
+        os.environ["CROSSBOT_PREDICTOR"] = a.predictor
     from ....agent.graph import open_checkpointer
     host, port = a.world.rsplit(":", 1)
     ctx = build_context(a.robot, a.pack, a.ns, (host, int(port)), os.environ["CROSSBOT_WORLD_KEY"], a.state_dir, a.execution_mode,
                         a.approvals, a.planner, say=lambda s: print(s, flush=True), mode=a.mode, backend=a.backend)
+    from .zero_rule import predictor_name
+    ctx.predictor = predictor_name()
     team = load_factory(a.team)(ctx)
     proc = TeamProcess(ctx, team, open_checkpointer(Path(a.state_dir) / a.robot / "team_checkpoints.sqlite"))
     stop = {"v": False}

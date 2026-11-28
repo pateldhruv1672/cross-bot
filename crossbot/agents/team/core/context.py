@@ -27,6 +27,7 @@ class TeamContext:
     approvals: str = "auto"         # "auto" (policy approves, journalled) | "file" (wait for state_dir/<robot>/approvals/<id>.json)
     mode: str = "team"              # "team": no pack recipes/emits/duties, every decision by the robot's agents (fallback target 0)
                                     # "baseline": old behaviours enabled and labelled (pack emits, pack duties, approach-first, nearest arm)
+    predictor: str = "model"        # outcome prediction in the check node: "model" (Cosmos) | "rules-baseline" (RQ2 baseline only)
     clock: Callable[[], float] = time.time
     say: Callable[[str], None] = lambda s: None
     extra: Dict[str, Any] = field(default_factory=dict)   # team-specific handles (Cosmos client, SAM 3 URL, ...)
