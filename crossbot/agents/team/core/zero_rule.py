@@ -44,6 +44,52 @@ def seat_association_enabled(mode: Optional[str] = None) -> bool:
     return (mode or team_mode()) == "baseline" or os.environ.get("CROSSBOT_GO2_SEAT_ASSOC") == "1"
 
 
+def body_odometry(body: str, body_kwargs: Optional[dict] = None) -> Optional[str]:
+    """Odometry mode the G1 body will run with, read from the code without importing it (Isaac modules do not import in
+    preflight): body_kwargs['odometry'] if given; else the body class's own __init__ default for 'odometry', or the value
+    it passes to super().__init__(odometry=...) (CafeG1BodyR6 always passes 'leg'), following base classes in the same file.
+    None when the class cannot be found."""
+    if (body_kwargs or {}).get("odometry"):
+        return str(body_kwargs["odometry"])
+    if not body or ":" not in body:
+        return None
+    import ast
+    mod, cls = body.split(":", 1)
+    path = Path(__file__).resolve().parents[4] / (mod.replace(".", "/") + ".py")
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    classes = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)}
+
+    def lit(v):
+        return v.value if isinstance(v, ast.Constant) and isinstance(v.value, str) else None
+
+    def find(name, depth=0):
+        c = classes.get(name)
+        if c is None or depth > 6:
+            return None
+        init = next((f for f in c.body if isinstance(f, ast.FunctionDef) and f.name == "__init__"), None)
+        if init is not None:
+            for call in ast.walk(init):                      # super().__init__(..., odometry="leg")
+                if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == "__init__":
+                    for kw in call.keywords:
+                        if kw.arg == "odometry" and lit(kw.value):
+                            return lit(kw.value)
+            args = init.args.args + init.args.kwonlyargs
+            defaults = [None] * (len(init.args.args) - len(init.args.defaults)) + list(init.args.defaults) + list(init.args.kw_defaults)
+            for a, d in zip(args, defaults):
+                if a.arg == "odometry" and d is not None and lit(d):
+                    return lit(d)
+        for b in c.bases:
+            nm = b.id if isinstance(b, ast.Name) else getattr(b, "attr", None)
+            r = find(nm, depth + 1) if nm else None
+            if r:
+                return r
+        return None
+    return find(cls)
+
+
 # ---------------- report ----------------
 def _kwargs(run_dir: Optional[str], name: str) -> Optional[dict]:
     if not run_dir:
@@ -93,9 +139,11 @@ def report(predictor: str = "model", run_dir: Optional[str] = None) -> Dict[str,
     add("F10", "executor_invented_routes", rf != "off", f"G1 route_fallback={rf!r}; team G1 Navigation always passes params.route",
         "g1Executor + g1Team")
     bk = dict(g1k.get("body_kwargs") or {})
-    odo = bk.get("odometry", "sim")
-    add("G1-S3", "g1_pose_from_simulator", odo != "leg", f"G1 body odometry={odo!r} ('leg' = own encoders + IMU; 'sim' = pelvis root pose)",
-        "g1Executor")
+    body = g1k.get("body") or ""
+    odo = body_odometry(body, bk)
+    add("G1-S3", "g1_pose_from_simulator", odo != "leg",
+        f"G1 body {body or '(none in run kwargs)'} odometry={odo!r} (from body_kwargs, else the body class: 'leg' = own encoders + IMU; "
+        f"'sim' = pelvis root pose)", "g1Executor")
     for fid, what in (("G1-S1", "destination counter pose from the authored scene and tray-in-torso from simulator state (place)"),
                       ("G1-S2", "tray clearance above the counter from simulator state (lift trim)"),
                       ("G1-S4", "tray pose from simulator state when tray perception has no estimate (pick)"),
