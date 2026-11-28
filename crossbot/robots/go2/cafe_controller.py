@@ -1283,6 +1283,9 @@ class SurveyTask:
         self.region_seats = {i for i, s_ in enumerate(ctl.prior.seats)
                              if any(b[0] <= s_["pos"][0] <= b[2] and b[1] <= s_["pos"][1] <= b[3] for b in (ctl.prior.regions[r] for r in self.targets))}
         self.path_m, self.last_xy = 0.0, None
+        la = pr.get("look_at")                          # survey(look_here=true, look_at=[x, y]): first scan from where it stands
+        self.look_at = [float(la[0]), float(la[1])] if isinstance(la, (list, tuple)) and len(la) >= 2 else None
+        self.look_here = bool(pr.get("look_here")) or self.look_at is not None
 
     def step(self, t):
         c = self.c
@@ -1300,6 +1303,15 @@ class SurveyTask:
             seats_left = self.region_seats - self.seats_done
             if self.vi >= self.max_views or (self.vi > 0 and all(v >= self.done_cov for v in cov.values()) and not seats_left):
                 return self.report(t)
+            if self.look_here and self.vi == 0:          # view 0: here, facing look_at (or the current heading); no walking
+                yaw_ = (math.degrees(math.atan2(self.look_at[1] - pose[1], self.look_at[0] - pose[0])) if self.look_at
+                        else math.degrees(pose[2]))
+                v0 = {"xy": _r(pose[:2]), "yaw_deg": float(yaw_), "gain": 0.0, "here": True}
+                self.plan_log.append({"after_views": 0, "chosen": v0, "objective": "look from the current position (look_here)",
+                                      "look_at": self.look_at})
+                self.views.append(v0); self.nav = _Nav(c, v0["xy"], v0["yaw_deg"]); self.stage = "go"
+                c.event("view_planned", view=0, **v0)
+                return None
             v, info = c.planner.next_views(self.targets, pose[:2], c.people_xy(), k=6, seats_done=self.seats_done,
                                            people_radius=c.people_radius())
             failed = [np.asarray(s_["xy"], float) for s_ in self.skipped if s_.get("xy") is not None]
@@ -1530,7 +1542,8 @@ class Go2CafeController:
         self.sigma_walk_limit = 0.6          # m: above this no translation; stop, stationary L1 fix, then fail and report
         self.sigma_fix_max = 2               # stationary fixes tried before the recovery starts
         self.recover_speed, self.recover_retrace_m, self.recover_still_s = 0.15, 2.0, 4.0
-        self.people_wait_s = 25.0           # wait in place this long for perceived people to clear a path before a view is skipped   # retrace recovery: m/s cap and how far back along its own trail
+        self.people_wait_s = 25.0
+        self.idle_watch_s = 2.0             # person check period while idle (no task)           # wait in place this long for perceived people to clear a path before a view is skipped   # retrace recovery: m/s cap and how far back along its own trail
         self.people_down_max_s = 6.0         # sim s of failing SAM 3 person checks tolerated while walking
         self._people_down_since, self._final_approach = None, False
         self.trail, self._recovery_motion = [], False   # own-estimate breadcrumbs; True while the recovery retraces them (slow, guarded)
@@ -1603,6 +1616,7 @@ class Go2CafeController:
                 "pose_source": POSE_SOURCE if self.body_pose_is_sim() else POSE_SOURCE_LEG, "pose_estimate": self.body.estimate(),
                 "speed_factor": self.speed_factor, "frame": "coffee_lab", "entity_aliases": {},
                 "explored": {r: self.obs.coverage(r) for r in regions}, "identity_owner": "go2_team",
+                "person_observations": self.person_observations() if bound else [],
                 "fallbacks_standing": ([F7] if self.body_pose_is_sim() else [LDOCK]) + [L1] + ([GO2OBS] if getattr(self.body, "policy_obs", "sim") == "sim" else []), **({"bind_error": self.body.err} if not bound and getattr(self.body, "err", None) else {})}
 
     def start(self, cmd: dict) -> Optional[dict]:
@@ -2004,6 +2018,22 @@ class Go2CafeController:
             kept.append(p_)
         return list(self.last_people) + [p_["xy"] for p_ in kept]
 
+    def person_observations(self, max_age_s: float = 15.0) -> List[Dict[str, Any]]:
+        """Anonymous person sightings of the last max_age_s from this robot's own head camera (SAM 3 person mask + aligned
+        depth; not VLM-confirmed, no identity), newest per person (walking trails collapsed as in people_xy). Published in
+        ready.json; the team runtime turns them into sees_person facts (E4 contract: any robot may publish these)."""
+        rec = sorted((p_ for p_ in self.nav_people if self.sim_t - p_["t"] <= max_age_s), key=lambda p_: -p_["t"])
+        kept = []
+        for p_ in rec:
+            if any(np.linalg.norm(np.asarray(p_["xy"][:2], float) - np.asarray(q["xy"][:2], float)) <= min(3.0, 1.2 * (q["t"] - p_["t"]) + 0.3)
+                   for q in kept):
+                continue
+            kept.append(p_)
+        sig = self.own_sigma()
+        return [{"xy": [round(float(p_["xy"][0]), 2), round(float(p_["xy"][1]), 2)], "std_m": round(0.25 + sig, 2),
+                 "age_s": round(self.sim_t - p_["t"], 1), "first_seen_age_s": round(self.sim_t - p_.get("t0", p_["t"]), 1),
+                 "sensor": "go2 head D435i: SAM 3 person mask + aligned depth", "confirmed": False} for p_ in kept]
+
     def people_radius(self) -> float:
         """Planner radius around a person (two clearances, Dhruv 2026-11-26 23:48): paths may pass a person at the PASSING clearance
         (0.3 m + own pose sigma from the person's edge, person radius 0.25 m) at reduced speed; stopping, turning in place, waiting
@@ -2060,8 +2090,10 @@ class Go2CafeController:
                 self._apply_walking_match(r)
                 self.obs.integrate(r["origin"], r["map_points"]); self.counts["map_frames"] += 1
                 for p_ in r.get("people", []):
+                    near_ = [q for q in self.nav_people if np.linalg.norm(np.asarray(q["xy"]) - np.asarray(p_["xy"])) <= 0.5]
+                    t0_ = min([q.get("t0", q["t"]) for q in near_ if r["sim_t"] - q["t"] <= 6.0] or [r["sim_t"]])
                     self.nav_people = [q for q in self.nav_people if np.linalg.norm(np.asarray(q["xy"]) - np.asarray(p_["xy"])) > 0.5]
-                    self.nav_people.append({"xy": p_["xy"], "t": r["sim_t"]})
+                    self.nav_people.append({"xy": p_["xy"], "t": r["sim_t"], "t0": t0_})
                 if r.get("people"):
                     self.event("people_seen", sim_t_frame=r["sim_t"], people=r["people"])
                 if r.get("error"):
@@ -2072,7 +2104,12 @@ class Go2CafeController:
                 self.event("people_error", error=f"{type(e).__name__}: {e}"[:200]); self.people_down(t)
             self.people_fut = None
         walking = isinstance(self.task, NavigateTask) or (isinstance(self.task, SurveyTask) and self.task.stage not in ("scan_wait", "describe_wait"))
-        if walking and self.people_fut is None and self.map_fut is None and t - self.last_people_t >= 1.0:
+        # idle watch (e2ediag_2b: a seated guest was in the Go2's own head camera from sim 62 s to 958 s while it stood idle, and
+        # nothing recorded her): with no task the same person check runs every 2 s, so the robot keeps observing and publishes
+        # anonymous sightings (person_observations in ready.json) for every team's memory.
+        idle = self.task is None and self.active is None
+        period = 1.0 if walking else (self.idle_watch_s if idle else None)
+        if period is not None and self.people_fut is None and self.map_fut is None and t - self.last_people_t >= period:
             fr = self.capture()
             if fr is not None:
                 mt = None

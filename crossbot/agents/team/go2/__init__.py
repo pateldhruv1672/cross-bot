@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import time
 from typing import Any, Dict, List, Optional
 
@@ -132,6 +133,7 @@ class Go2Planner(PlannerAgent):
             [f"- {eid}: open floor, {((getattr(g_.entities[eid], 'attrs', None) or {}).get('free_radius_m'))} m free radius" for eid in safe]
             + [f"- {eid}: your dock" for eid in docks] + [f"- {r}: the region itself" for r in regions]) or "- none known"
         self._duty_walk_to = set(walk_to)
+        seen_txt = self.recent_sightings(cust, now)
         prompt = f"""You are the planner of the Go2 quadruped in a cafe. Nobody gives you a task right now. Decide whether to look around now, and where.
 Your job: keep the shared customer memory true (who is in the cafe, where they sit, who arrived, who left) so the other robots can serve them.
 Regions you can survey: {regions}
@@ -144,12 +146,15 @@ Door states in memory: {doors or 'unknown'}
 Open requests from other robots: {json.dumps(offers) if offers else 'none'}
 Coffee orders (serve_coffee tasks in the shared task log) per present customer:
 {crows}
+People seen in the last 30 s by any robot's own sensors that are NOT in customer memory (anonymous sightings, not identified):
+{seen_txt}
 Places you can walk to (navigate_to):
 {place_lines}
 Walking changes where you see from; in a safe area you can stop, turn and re-localise against the walls with room around you.
 A serve_coffee handover asks the coffee station to make a coffee for one customer; the delivery follows from there. You may offer it for a customer you remember.
 Rules of thumb: a failed survey leaves that region unsurveyed, so look at why it failed before deciding (a repeat with nothing changed in memory or in your own position estimate will be returned by your prediction check, so standing still and asking again does not help); survey a region that was never surveyed; re-survey where customers sit when your knowledge is older than about 60 s or a door event suggests someone arrived or left; offer serve_coffee once for a customer who arrived and sat down and has no task yet; otherwise stay idle (surveys cost time and battery).
-Answer only JSON: {{"plan": [{{"skill": "survey", "params": {{"targets": ["<region>"]}}}}] or [{{"skill": "navigate_to", "params": {{"target": "<place>"}}}}] or [{{"skill": "offer_handover", "params": {{"kind": "serve_coffee", "person": "<customer id>"}}}}] or [], "why": "<one sentence>"}}"""
+A survey can start by scanning from where you stand: add "look_here": true and optionally "look_at": [x, y] (it then turns toward that point first, then continues with other viewpoints).
+Answer only JSON: {{"plan": [{{"skill": "survey", "params": {{"targets": ["<region>"], "look_here": false, "look_at": null}}}}] or [{{"skill": "navigate_to", "params": {{"target": "<place>"}}}}] or [{{"skill": "offer_handover", "params": {{"kind": "serve_coffee", "person": "<customer id>"}}}}] or [], "why": "<one sentence>"}}"""
         out, txt, dt = self.ctx.planner.ask_json(prompt, key="plan")
         plan = (out or {}).get("plan") or []
         step = plan[0] if plan and isinstance(plan[0], dict) else None
@@ -168,12 +173,47 @@ Answer only JSON: {{"plan": [{{"skill": "survey", "params": {{"targets": ["<regi
             return {"skill": "navigate_to", "params": {"target": tgt}, "why": (out or {}).get("why") or "planner decided to move"}
         if not step or step.get("skill") != "survey":
             return None
-        tg = [t for t in ((step.get("params") or {}).get("targets") or []) if t in regions] or None
+        sp = step.get("params") or {}
+        tg = [t for t in (sp.get("targets") or []) if t in regions] or None
         if not tg:
             return None
         for r in tg:
             surveys[r] = now
-        return {"skill": "survey", "params": {"targets": tg}, "why": (out or {}).get("why") or "planner decided to survey"}
+        params = {"targets": tg}
+        la = sp.get("look_at")
+        if isinstance(la, (list, tuple)) and len(la) >= 2 and all(isinstance(v, (int, float)) for v in la[:2]):
+            params.update(look_here=True, look_at=[round(float(la[0]), 2), round(float(la[1]), 2)])
+        elif sp.get("look_here") is True:
+            params["look_here"] = True
+        return {"skill": "survey", "params": params, "why": (out or {}).get("why") or "planner decided to survey"}
+
+    def recent_sightings(self, cust, now, max_age_s: float = 30.0) -> str:
+        """Anonymous person sightings (sees_person facts, E4 contract) from ANY robot in the last max_age_s, newest per place,
+        that are more than 0.8 m from every present customer in this robot's memory. Facts only; the planner decides."""
+        latest = {}
+        for f in list(self.ctx.mem().facts.values()):
+            if f.predicate != "sees_person" or float(f.valid_from) < now - max_age_s:
+                continue
+            k = (f.subject, f.obj)
+            if k not in latest or float(f.valid_from) > float(latest[k].valid_from):
+                latest[k] = f
+        rows = []
+        for (obs, obj), f in sorted(latest.items(), key=lambda kv: -float(kv[1].valid_from)):
+            ev = next((e for e in (f.evidence or []) if str(e).startswith("observed_position:")), "")
+            m = re.match(r"observed_position:([-\d.]+),([-\d.]+) std=([\d.]+|None)", ev)
+            if m:
+                xy, std = (float(m.group(1)), float(m.group(2))), m.group(3)
+            else:
+                mm = re.match(r"person@([-\d.]+)_([-\d.]+)", str(obj))
+                if not mm:
+                    continue
+                xy, std = (float(mm.group(1)), float(mm.group(2))), "0.5"
+            if any(c.get("status") == "present" and c.get("xy") and math.dist(xy, c["xy"][:2]) <= 0.8 for c in cust.values()):
+                continue
+            fs = re.search(r"first_seen_age_s=([\d.]+)", ev)
+            rows.append(f"- at ({xy[0]:.2f}, {xy[1]:.2f}) +- {std} m, seen by {obs} {int(now - float(f.valid_from))} s ago"
+                        + (f", continuously for about {float(fs.group(1)):.0f} s" if fs else "") + ", identity unknown (not VLM-confirmed)")
+        return "\n".join(rows[:6]) or "none"
 
 
     def offer_from_duty(self, step, cust, coffee, why):

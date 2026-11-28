@@ -122,6 +122,27 @@ class CoreLiveWorldServer(LiveWorldServer):
                  "position": [float(pose[0]), float(pose[1]), 0.0],
                  "position_std": float(((rd.get("pose_estimate") or {}).get("sigma_xy_m")) or 0.05), "provenance": f"live:{ex}:ready", "t": rd.get("t_wall")}]
 
+    def ready_person_facts(self, robot: str, max_age_s: float = 15.0) -> list:
+        """E4 contract (2026-11-27): any executor may publish anonymous person sightings from its OWN sensors in ready.json
+        "person_observations": [{"xy": [x, y], "std_m", "age_s", "sensor", "confirmed", "first_seen_age_s"?}]. Each becomes
+        sees_person(<robot>, person@<x>_<y> on a 0.5 m grid) with the position, its std, source perception and provenance
+        live:<executor>:ready. No identity: who the person is stays with the team that owns identity (go2_customer_memory)."""
+        ex = self.routes.get(robot)
+        rd = self.ready(ex) if ex else None
+        out = []
+        for o in (rd or {}).get("person_observations") or []:
+            try:
+                x, y = float(o["xy"][0]), float(o["xy"][1])
+                if float(o.get("age_s") or 0.0) > max_age_s:
+                    continue
+            except Exception:
+                continue
+            out.append({"subject": robot, "predicate": "sees_person", "obj": f"person@{round(x * 2) / 2:.1f}_{round(y * 2) / 2:.1f}",
+                        "source": "perception", "position": [x, y, 0.9], "position_std": float(o.get("std_m") or 0.4),
+                        "provenance": f"live:{ex}:ready", "sensor": str(o.get("sensor") or "")[:120],
+                        "confirmed": bool(o.get("confirmed")), "first_seen_age_s": o.get("first_seen_age_s"), "t": rd.get("t_wall")})
+        return out
+
     # ---------------- protocol ----------------
     def handle(self, op: str, *a):
         if not self.strict:
@@ -132,7 +153,7 @@ class CoreLiveWorldServer(LiveWorldServer):
             robot = a[0]
             with self.lock:
                 self.calls.append((robot, "observe", None, True))
-            facts = self.ready_pose_facts(robot)
+            facts = self.ready_pose_facts(robot) + self.ready_person_facts(robot)
             return {"entities": [], "facts": facts, "robot": robot,
                     "backend": "live (no symbolic observation; facts only from skill results" + (" and the executor's ready.json pose)" if facts else ")")}
         if op != "execute":

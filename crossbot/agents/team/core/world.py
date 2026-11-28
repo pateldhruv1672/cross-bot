@@ -50,13 +50,20 @@ class BodyAdapter:
         n = 0
         for f in (facts if facts is not None else out.get("facts", [])) or []:
             ev = list(out.get("evidence") or []) + list(extra_evidence) + ([f"provenance:{f['provenance']}"] if f.get("provenance") else [])
+            if f["predicate"] in self.OBJECT_POSITION_PREDICATES and f.get("position") is not None:
+                ev.append("observed_position:%s std=%s sensor=%s confirmed=%s first_seen_age_s=%s" % (
+                    ",".join("%.2f" % float(v) for v in f["position"][:2]), f.get("position_std"), str(f.get("sensor") or "")[:80],
+                    bool(f.get("confirmed")), f.get("first_seen_age_s")))
             self.canvas.g.assert_fact(f["subject"], f["predicate"], f["obj"], float(f.get("t") or t), observer=f.get("observer") or self.robot,
                                       source=self._src(f), evidence=ev)
+            if f["predicate"] in self.OBJECT_POSITION_PREDICATES:
+                n += 1; continue                         # the position is the SEEN person's, not the subject robot's pose
             if f.get("position") is not None and not self.privileged:
                 self.store_position(f, float(f.get("t") or t), ev)
             n += 1
         return n
 
+    OBJECT_POSITION_PREDICATES = {"sees_person"}      # fact position belongs to what was seen, never stored as the subject's pose
     NON_SENSOR_SOURCES = {"privileged_sim", "physics", "scenario", "layout", "interaction", "unknown", "launcher", "prior", "symbolic"}
 
     def store_position(self, f: Dict[str, Any], t: float, evidence) -> None:

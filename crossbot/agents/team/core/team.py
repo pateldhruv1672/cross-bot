@@ -669,7 +669,8 @@ class RobotTeam:
         ents = list(last.get("affected") or []) or predict._entities_in(dict(step.get("params") or {}), known)
         since = float(last.get("t") or 0.0)
         fresh = [x for x in predict.fresh_facts(g, ents, since)]
-        fresh += [x for x in predict.fresh_facts(g, [self.ctx.robot], since) if not x.startswith(("at_position(", "near("))]
+        # own pose refreshes and its own continuous person sightings (sees_person, refreshed every poll) are not news about the step
+        fresh += [x for x in predict.fresh_facts(g, [self.ctx.robot], since) if not x.startswith(("at_position(", "near(", "sees_person("))]
         if fresh:
             return None
         ev = str(last.get("evidence") or "")
