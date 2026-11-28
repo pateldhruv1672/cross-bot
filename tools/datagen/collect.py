@@ -2533,6 +2533,9 @@ PRIMITIVES = os.environ.get("CROSSBOT_PRIMITIVES") == "1"
 ENTITY_ALIASES = {"mug_1": "customer_cup", "cup": "customer_cup", "coffee_machine": "espresso_machine",
                   "handover_spot": "handover_coaster", "tray": "serving_tray", "xarm_station": "station_table"}
 CUP_SUPPORT_TOL_M = 0.004   # measured surface around the cup base within this of a candidate support height (table 0, tray floor 8 mm apart)
+SURFACE_SECTORS = 8            # annulus around a standing object split into angular sectors (one-plane test)
+SURFACE_MIN_SECTORS = 6        # at least this many sectors with >= 20 depth points, else no support fact
+SURFACE_PLANE_SPREAD_MM = 4.0  # sector medians within this count as one plane (recorded: <= 2.4 single, >= 9 two surfaces)
 TRAY_SUPPORT_TOL_M = 0.006   # measured tray floor within this of (table plane + declared floor thickness) counts as resting on the table
 ARM_REACH_M = float(os.environ.get("CROSSBOT_ARM_REACH_M", "0.75"))
 SLOT_MATCH_M = 0.04          # an entity within this of the machine's slot spot counts as standing in the machine
@@ -2640,7 +2643,7 @@ def _tray_support(frames, xyz, yaw_deg, top, table_size, cup_xy=None):
 def _surface_around(frames, xy, r_in, r_out, zlo, zhi):
     """Depth points on the surface around a standing object (annulus r_in..r_out about its axis, height band zlo..zhi),
     from cameras looking down. Returns {median_z, iqr_mm, n, views} or None."""
-    zs = []; used = []
+    zs = []; used = []; angs = []
     for n, fr in frames.items():
         T_ = np.asarray(fr["T_world_cam"], float)
         if fr.get("depth_mm") is None or T_[2, 2] > -0.5:
@@ -2650,11 +2653,18 @@ def _surface_around(frames, xy, r_in, r_out, zlo, zhi):
         Pw = T_[:3, :3] @ np.stack([x, y, z]) + T_[:3, 3:4]
         rr = np.hypot(Pw[0] - xy[0], Pw[1] - xy[1]); m = (rr > r_in) & (rr < r_out) & (Pw[2] > zlo) & (Pw[2] < zhi)
         if int(m.sum()) > 150:
-            zs.append(Pw[2][m]); used.append(n)
+            zs.append(Pw[2][m]); used.append(n); angs.append(np.arctan2(Pw[1][m] - xy[1], Pw[0][m] - xy[0]))
     if not zs:
         return None
     a = np.concatenate(zs); q1, q3 = np.percentile(a, [25, 75])
-    return {"median_z": float(np.median(a)), "iqr_mm": round(float(q3 - q1) * 1e3, 2), "n": int(a.size), "views": used}
+    # One-plane test (e2ediag_4/5/5b): the D435i noise alone gives an IQR of 4.2-4.5 mm on the flat table, coaster and tray floor
+    # at the bird-eye range, so an IQR limit of 4 mm refused every cafe cup. Medians of 8 angular sectors average the noise out:
+    # recorded frames give a spread <= 2.4 mm on single surfaces and 9-24 mm where the annulus spans the tray wall or floor edge.
+    ang = np.concatenate(angs); sec = ((ang + math.pi) / (2 * math.pi) * SURFACE_SECTORS).astype(int) % SURFACE_SECTORS
+    meds = [float(np.median(a[sec == s])) for s in range(SURFACE_SECTORS) if int((sec == s).sum()) >= 20]
+    spread = round((max(meds) - min(meds)) * 1e3, 2) if len(meds) >= SURFACE_MIN_SECTORS else None
+    return {"median_z": float(np.median(a)), "iqr_mm": round(float(q3 - q1) * 1e3, 2), "n": int(a.size), "views": used,
+            "sector_median_spread_mm": spread, "sectors": len(meds)}
 
 
 def run_station_primitives(ep):
@@ -2841,8 +2851,10 @@ def run_station_primitives(ep):
         ev = {"surface": srf, "cup_base_z": round(float(xyz[2]), 4)}
         if srf is None:
             ev["why"] = "no downward view of the surface around the cup"; return None, ev
-        if srf["iqr_mm"] > 4.0:
-            ev["why"] = "surface around the cup is not one plane (IQR %.1f mm)" % srf["iqr_mm"]; return None, ev
+        if srf.get("sector_median_spread_mm") is None:
+            ev["why"] = "surface around the cup seen in only %d of %d sectors" % (srf.get("sectors", 0), SURFACE_SECTORS); return None, ev
+        if srf["sector_median_spread_mm"] > SURFACE_PLANE_SPREAD_MM:
+            ev["why"] = "surface around the cup is not one plane (sector medians %.1f mm apart)" % srf["sector_median_spread_mm"]; return None, ev
         cands = []
         tr = MEM.recall("serving_tray")
         if tr is not None:
