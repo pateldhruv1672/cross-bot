@@ -420,7 +420,9 @@ def people_unresolved(tv, label: str) -> Optional[str]:
     pp = people_of(tv)
     if pp.get("status") != "ok":
         return None                                         # people_usable / S19 refuse non-ok people on their own
-    declared = any(pp.get(k) for k in UNRESOLVED_DECLARE_KEYS) or "unresolved" in str(pp.get("contract") or "")
+    dec = pp.get("declares")
+    declared = (any(pp.get(k) for k in UNRESOLVED_DECLARE_KEYS) or "unresolved" in str(pp.get("contract") or "")
+                or (isinstance(dec, (list, tuple)) and "unresolved" in dec))       # P1c producer: people.declares lists its fields
     un = pp.get("unresolved")
     if un is None:
         return (f"{label} people frame {tv.get('frame_id')}: the producer declares people.unresolved but the field is absent"
