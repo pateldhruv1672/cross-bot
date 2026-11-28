@@ -202,7 +202,7 @@ class CafeStation:
     skills = ("inspect", "look", "pick", "place", "press")
 
     def __init__(self, host, profile="strict", planner_host="100.104.2.79", planner_port=18735, layout=None, cosmos_url="http://100.104.2.79:8001",
-                 sim_reads_baseline=False):
+                 sim_reads_baseline=False, person_watch_s=2.0):
         if profile not in PROFILES:
             raise ValueError(f"unknown profile {profile!r}")
         self.host, self.profile, self.layout_path = host, profile, layout
@@ -210,6 +210,8 @@ class CafeStation:
         # strict by default: every simulator cup/machine read inside the primitives refuses (SimReadRefused); True only for
         # the labelled baseline (reported active by crossbot.robots.xarm.sim_reads.report)
         self.sim_reads_baseline = bool(sim_reads_baseline)
+        # E4: anonymous person sightings from the bird-eye camera while idle (0 disables); see crossbot.robots.xarm.person_watch
+        self.person_watch_s = float(person_watch_s or 0.0); self.person_watch = None
         self.CL = None; self.drv = None; self.ep = None; self.srv_state = {"ready": {}, "pending": [], "result": None, "stop": False}
         self.busy = None; self.state = "setup"; self.failure = None; self._entities = {}; self.sc = None; self.job = None; self._phys0 = 0
         self.tray_clearance = None
@@ -358,6 +360,10 @@ class CafeStation:
                   "entity_aliases": dict(PACK_IDS, **(d.get("entity_aliases") or {})),
                   "tray_model": ((self.sc or {}).get("fixtures") or {}).get("tray"), "tray_clearance": self.tray_clearance,
                   "fill_acceptance": "not required (profile sim-fill-unverified); fill reported only when measured" if self.profile != "strict" else "fill reported only when measured"})
+        if self.person_watch is not None:
+            t_ = (self.ep.k / self.CL.PHYS_HZ) if self.ep is not None else 0.0
+            d["person_observations"] = self.person_watch.observations(t_)
+            d["person_watch"] = self.person_watch.status()
         if self.failure:
             d["failure"] = self.failure
         return d
@@ -409,6 +415,10 @@ class CafeStation:
 
     def _install_runtime(self):
         CL = self.CL; drv = _Driver(); self.drv = drv; st = self.srv_state; ctl = self
+        if self.person_watch_s > 0 and self.person_watch is None:
+            from crossbot.robots.xarm.person_watch import PersonWatch
+            off = ((self.sc or {}).get("cafe") or {}).get("station_offset_world_m") or [0.0, 0.0, 0.0]
+            self.person_watch = PersonWatch(period_s=self.person_watch_s, offset_xy=off[:2])
 
         def cafe_step(ep, n=1):
             left = int(n)
@@ -464,6 +474,14 @@ class CafeStation:
                         cmd["_t0"] = time.time(); cmd["_k0"] = ep.k
                         return cmd
                     ep.step(CL.SUB)
+                    pw = ctl.person_watch
+                    if pw is not None:                # idle only: a bird-eye frame for the person check, SAM 3 runs in a worker thread
+                        pw.poll(); t_ = ep.k / CL.PHYS_HZ
+                        if pw.due(t_):
+                            try:
+                                pw.submit(t_, CL.rig_frames(["bird_eye"], ep=ep, cycles=2)["bird_eye"])
+                            except Exception as ex_:
+                                pw.last_t = t_; pw.note_error(ex_)
 
             def result(self, cmd, ok, why=None, **kw):
                 res = dict(seq=cmd.get("seq"), robot=cmd.get("robot"), skill=cmd.get("skill"), params=cmd.get("params"), success=bool(ok),
@@ -516,7 +534,9 @@ def zero_rule_items(kwargs: dict) -> list:
                    + (" (baseline: catalogue size accepted for grasping)" if base else "")},
         {"id": "XF1", "name": "xarm_brew_inferred_without_fill_check", "active": profile == "sim-fill-unverified", "kind": "rule",
          "detail": "profile %s: brew evidenced by the sensed press + cup sensed in the slot + the machine's spec brew time; fill is not "
-                   "camera-verified (liquid is not simulated as particles). Profile 'strict' requires the post-brew look-in (untested motion)" % profile},
+                   "camera-verified (liquid is not simulated as particles). Profile 'strict' cannot evidence a brew in the cafe: no liquid is "
+                   "written into the cafe cup, so the post-brew look-in (never run in Isaac) would measure an empty cup (no contents fact) "
+                   "and strict emits no brewed_with" % profile},
         {"id": "XE1", "name": "xarm_simulator_truth_for_scoring", "active": False, "kind": "sim_read",
          "detail": "simulator cup pose, panel state and fill are recorded only under evaluation_only for scoring; never read by a decision"},
         {"id": "L-STATION", "name": "xarm_station_calibration", "active": False, "kind": "prior",

@@ -3022,7 +3022,17 @@ def run_station_primitives(ep):
                     meas.setdefault("obstacle_mask_errors", []).append("%s spheres: %s" % (s_, str(ex_)[:80]))
             objs_, oi_ = depth_obstacles(fr["bird_eye"], ko, sph, top, geo["table_size"], tool_points=[_tcp(ep, s_)[0] for s_ in ("left", "right")] +
                                          [np.asarray(v_["T_world_cam"], float)[:3, 3] for k_, v_ in fr.items() if k_.endswith("_wrist") and isinstance(v_, dict) and v_.get("T_world_cam") is not None])
-            PERC_OBS["objects"] = objs_; PERC_OBS["info"] = oi_; meas["obstacles"] = oi_
+            PERC_OBS["objects"] = objs_; PERC_OBS["info"] = oi_
+            meas["obstacles"] = dict(oi_, columns_xyh=[[round(o_["pos"][0], 3), round(o_["pos"][1], 3), round(o_["dims"]["z"], 3)] for o_ in objs_][:160])
+            ld_ = os.environ.get("CROSSBOT_LIVE_DIR")
+            if ld_:                       # the frame the obstacles came from, for offline checks (one per station inspect)
+                try:
+                    os.makedirs(os.path.join(ld_, "obstacles"), exist_ok=True); be_ = fr["bird_eye"]
+                    np.savez_compressed(os.path.join(ld_, "obstacles", "inspect_k%d.npz" % int(ep.k)), rgb=np.asarray(be_["rgb"])[..., :3],
+                                        depth_mm=np.asarray(be_["depth_mm"]), K=np.asarray(be_["K"]), T_world_cam=np.asarray(be_["T_world_cam"]),
+                                        columns_xyh=np.asarray(meas["obstacles"]["columns_xyh"], float).reshape(-1, 3), keep_out=json.dumps(ko, default=float))
+                except Exception as ex_:
+                    meas["obstacles"]["frame_save_error"] = str(ex_)[:120]
             scene_from_memory()
         meas["station_calibration"] = calibration()
         if not facts:
