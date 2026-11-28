@@ -86,6 +86,13 @@ $scenario = "crossbot.robots.go2.cafe_scenario:customer_arrival"
 $env:CROSSBOT_SETUP = $setup; $env:CROSSBOT_COSMOS_URL = $CosmosUrl; $env:CROSSBOT_GROUNDING = $Grounding
 $env:CROSSBOT_GROUNDING_URL = $GroundingUrl; $env:CROSSBOT_TRIAL_PROFILE = "sim-fill-unverified"; $env:PYTHONUNBUFFERED = "1"
 
+# 0) SAM 3 tunnel: supervised (auto-reconnect, every drop logged to C:\Users\Dhruv\robotics\cafe\sam3_tunnel\events.jsonl)
+if (-not (Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object { $_.CommandLine -match "sam3_tunnel\.ps1" })) {
+  Start-Process powershell -WindowStyle Hidden -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "$repo\tools\e2e\sam3_tunnel.ps1" | Out-Null
+  for ($i = 0; $i -lt 30 -and -not ((Get-NetTCPConnection -LocalPort 18741 -State Listen -ErrorAction SilentlyContinue) -and
+       (Get-NetTCPConnection -LocalPort 18742 -State Listen -ErrorAction SilentlyContinue)); $i++) { Start-Sleep 1 }
+  "SAM3_TUNNEL supervisor started"
+}
 # 1) live services (team venv: Neo4j driver, ssh); listener-only for SAM 3 and cuRobo
 $env:PYTHONPATH = $repo
 $svcArgs = @("-m", "crossbot.agents.team.core.cafe_services", "--run-spec", "$Run\run_spec.json", "--out", "$Run\services.json")
@@ -114,6 +121,9 @@ $hostArgs = @("-m", "crossbot.agents.team.core.cafe_host", "--run-dir", "$Run\li
 $h = Start-Process -FilePath "C:\isaac-sim\python.bat" -ArgumentList $hostArgs -WorkingDirectory $repo -PassThru `
        -RedirectStandardOutput "$Run\host.out.log" -RedirectStandardError "$Run\host.err.log"
 "HOST_PID $($h.Id)"
+# in-run tunnel monitor: drops/restores with sim time as run events (live\tunnel_events.jsonl) until the host exits
+Start-Process powershell -WindowStyle Hidden -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "$repo\tools\e2e\tunnel_monitor.ps1",
+  "-Run", $Run, "-HostPid", "$($h.Id)" | Out-Null
 if ($Mode -eq "host") { $key = $null; "host only (no teams); stop with: New-Item $Run\live\STOP"; exit 0 }
 
 # 4) three teams, strict live bridge, no request/scenario/events; the key only in this process environment
