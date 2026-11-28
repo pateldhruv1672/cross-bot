@@ -15,6 +15,8 @@ policies:
   go2/survey: {kind: classical, backend: nav2_waypoints+sam3, embodiment: go2, config: {perception: crossbot.perception.pipeline}, status: implemented, notes: "waypoint following verified separately; survey loop not run"}
   g1/survey: {kind: classical, backend: nav2_waypoints+sam3, embodiment: g1, status: implemented}
   go2/inspect: {kind: classical, backend: sam3_perception, embodiment: go2, config: {module: crossbot.perception.pipeline}, status: implemented}
+  go2/look_around: {kind: classical, backend: in_place_turns+sam3+depth+lidar, embodiment: go2, config: {module: crossbot.robots.go2.cafe_controller}, status: implemented, notes: "offline harness only (2026-11-28); no walking"}
+  go2/advance: {kind: classical, backend: live_lidar_depth_corridor, embodiment: go2, config: {module: crossbot.robots.go2.cafe_controller}, status: implemented, notes: "offline harness only (2026-11-28); 0.60 m walk gate applies, fail-closed"}
   g1/inspect: {kind: classical, backend: sam3_perception, embodiment: g1, status: implemented}
   xarm7_bimanual/inspect: {kind: classical, backend: sam3_perception, embodiment: xarm7_bimanual, status: implemented}
   common/report: {kind: scripted, backend: memory_report, config: {writes: shared canvas + operator channel}, status: implemented}

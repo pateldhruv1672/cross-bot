@@ -223,9 +223,17 @@ class Go2Planner(PlannerAgent):
             lim = float(envelope(self.ctx.pack)["sigma_limit_m"])
         except Exception:
             lim = 0.6
-        pose_txt = (f"x {pose[0]:.2f}, y {pose[1]:.2f}" + (f", heading {yaw_now:.0f} deg" if yaw_now is not None else "")
-                    + f", position uncertainty {pose[2]:.2f} m (map-referenced walks need <= {lim:.2f} m"
-                    + (": ABOVE, so navigate_to and survey viewpoints do not walk now" if pose[2] > lim else "") + ")") if pose else "unknown"
+        from ..core.predict import own_sigma_known
+        try:
+            self.ctx.body.observe(full=False)       # fresh own pose + sigma from the executor before the decision
+        except Exception:
+            pass
+        sig_k = own_sigma_known(self.ctx.mem(), self.ctx.robot)
+        pose_txt = ((f"x {pose[0]:.2f}, y {pose[1]:.2f}" + (f", heading {yaw_now:.0f} deg" if yaw_now is not None else "")
+                     + (f", position uncertainty {sig_k:.2f} m" if sig_k is not None else ", position uncertainty UNKNOWN")
+                     + f" (every walk, advance included, needs a known uncertainty <= {lim:.2f} m"
+                     + (": NOT MET, so no step walks now; look_around and standing scans do not walk" if sig_k is None or sig_k > lim else "")
+                     + ")") if pose else "unknown (no own pose in memory: no step walks)")
         g_ = self.ctx.mem()
         safe = sorted(eid for eid, e in (getattr(g_, "entities", {}) or {}).items() if (getattr(e, "attrs", None) or {}).get("safe_area"))
         docks = sorted(eid for eid in (getattr(g_, "entities", {}) or {}) if eid == f"{self.ctx.robot}_dock")
@@ -258,7 +266,7 @@ Typical cost of each step from your own history:
 {cost_txt}
 Your steps:
 - look_around {{"look_at": [x, y] or omitted, "headings": n or omitted}}: stays in place and turns through 360 deg; people and tables at each heading and free space per 30 deg sector. Never walks.
-- advance {{"bearing_deg": degrees relative to your current heading (counter-clockwise +, 0 = straight ahead), "distance_m": up to 2.0}}: walks straight on live lidar/depth clearance only (no map, no position estimate); refused or stopped early when the clearance would be lost, and reports the distance walked.
+- advance {{"bearing_deg": degrees relative to your current heading (counter-clockwise +, 0 = straight ahead), "distance_m": up to 2.0}}: walks straight on live lidar/depth clearance (no map); like every walk it needs a known position uncertainty <= the limit; refused or stopped early when the clearance or that limit would be lost, and reports the distance walked.
 - survey {{"targets": ["<region>"], "look_here": true/false, "look_at": [x, y] or null}}: viewpoints chosen by code on the layout map and reached by map navigation (a map-referenced walk); look_here scans from where you stand first.
 - navigate_to {{"target": "<place>"}}: map navigation to a place (a map-referenced walk).
 - offer_handover {{"kind": "serve_coffee", "person": "<customer id>"}}: asks the coffee station to make a coffee for one customer; the delivery follows. The system refuses it while served status or orders are UNKNOWN, for a served customer, or with an active order.
@@ -625,6 +633,31 @@ def rule_doorway_clear(step, state, ctx):
     return None
 
 
+def rule_advance_walk_gate(step, state, ctx):
+    """Dhruv's standing 0.60 m walk gate for advance too (fail-closed, graph route): refused when this robot's newest own
+    at_position fact has no finite sigma, is stale, or its sigma is above the pack's sigma_limit_m. The executor applies the
+    same gate at admission and in motion."""
+    if step.get("skill") != "advance":
+        return None
+    from ..core.predict import own_sigma_known
+    try:
+        from ..core.clearance import envelope
+        lim = float(envelope(ctx.pack)["sigma_limit_m"])
+    except Exception:
+        lim = 0.6
+    try:                                   # fresh own pose (the executor's ready.json, rewritten every second) before deciding
+        ctx.body.observe(full=False)
+    except Exception as e:
+        ctx.journal("walk_gate_observe_error", error=f"{type(e).__name__}: {e}"[:200]) if hasattr(ctx, "journal") else None
+    s = own_sigma_known(ctx.mem(), ctx.robot)
+    if s is None:
+        return ("advance refused: own position sigma unknown (no own at_position published by the live executor within the last "
+                "30 s, not in the future, with a finite sigma); walk gate is fail-closed")
+    if s > lim:
+        return f"advance refused: own sigma {s:.2f} m > walk limit {lim:.2f} m (stand still: look_around or stationary re-localisation)"
+    return None
+
+
 def rule_sensor_step_args(step, state, ctx):
     """look_around / advance arguments (the executor re-checks; the live clearance itself is measured on the body: an in-place
     turn needs the 0.5 m disk clear on the live lidar, advance its swept corridor)."""
@@ -694,7 +727,7 @@ def build_team(ctx) -> RobotTeam:
         Go2CustomerMemory(AgentSpec("go2_customer_memory", "verifier", "who is who: position + appearance association, arrivals, departures; persistent registry",
                                     tools=["store", "customer_memory_graph"], model="qwen3.5-35b-a3b + sam3", after=["survey", "locate_person", "look_around"]), ctx),
         SafetyNode(AgentSpec("go2_safety", "safety", "hard pre-execution checks: customer clearance, doorway, base rules"), ctx,
-                   rules=[rule_not_onto_customer, rule_doorway_clear, rule_sensor_step_args]),
+                   rules=[rule_not_onto_customer, rule_doorway_clear, rule_sensor_step_args, rule_advance_walk_gate]),
         Go2Audit(AgentSpec("go2_audit", "audit", "effects vs fresh memory; registry consistency conflicts", tools=["store"]), ctx),
         FormationMonitor(AgentSpec("go2_formation", "monitor", "during walks: publishes walk intent and own-pose telemetry; on a shared leg keeps "
                                    "single-file spacing from the partner's published telemetry", tools=["EventLog", "own executor speed"], fanout=True), ctx),

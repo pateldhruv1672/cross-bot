@@ -24,6 +24,14 @@ from ....runtime.physics_bridge import LiveWorldServer
 DEAD_STATES = ("failed", "dead", "stopped", "error")
 
 
+def _finite(v) -> bool:
+    try:
+        import math as _m
+        return v is not None and _m.isfinite(float(v)) and float(v) >= 0.0
+    except Exception:
+        return False
+
+
 def convert_facts(res: Dict[str, Any], executor: str, project: Optional[Dict[str, str]] = None) -> list:
     """Executor facts -> memory facts. `project` maps executor entity ids to the env pack ids the agents use (inverse of the
     executor's ready.json entity_aliases); the executor's own id is kept on the fact as executor_id."""
@@ -120,7 +128,12 @@ class CoreLiveWorldServer(LiveWorldServer):
             return []
         return [{"subject": robot, "predicate": "at_position", "obj": [round(float(v), 4) for v in pose], "source": rd.get("pose_source") or "executor_ready",
                  "position": [float(pose[0]), float(pose[1]), 0.0],
-                 "position_std": float(((rd.get("pose_estimate") or {}).get("sigma_xy_m")) or 0.05), "provenance": f"live:{ex}:ready", "t": rd.get("t_wall")}]
+                 "position_std": float(((rd.get("pose_estimate") or {}).get("sigma_xy_m")) or 0.05), "provenance": f"live:{ex}:ready", "t": rd.get("t_wall"),
+                 # the 0.05 m default stays for existing readers (G1 publishes no pose_estimate); position_std_known tells
+                 # fail-closed readers (Go2 walk gate) whether the executor actually published a finite sigma
+                 # known only with a finite published sigma AND a finite publication time (no t_wall: the ingest would stamp
+                 # receipt time and an old pose would look fresh)
+                 "position_std_known": _finite((rd.get("pose_estimate") or {}).get("sigma_xy_m")) and _finite(rd.get("t_wall"))}]
 
     def ready_person_facts(self, robot: str, max_age_s: float = 120.0) -> list:
         """E4 contract (2026-11-27): any executor may publish anonymous person sightings from its OWN sensors in ready.json

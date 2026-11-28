@@ -67,7 +67,7 @@ skills:
     success: "views scanned; people and tables with positions; free space per sector in the robot frame"
     nominal_s: 40
   advance:
-    description: "walk straight along a bearing in the robot's own frame (degrees, counter-clockwise from straight ahead) for up to 2 m, admitted and re-checked on live lidar and depth only (no map, no global pose); stops early and reports the distance walked when the live clearance would be lost"
+    description: "walk straight along a bearing in the robot's own frame (degrees, counter-clockwise from straight ahead) for up to 2 m, admitted and re-checked on live lidar and depth (no map); obeys the walk gate (known own pose sigma at or below the limit) like every walk; stops early and reports the distance walked when the live clearance or the gate would be lost"
     params: {bearing_deg: string, distance_m: string}
     requires: {mobile: true, sensor_any: [lidar]}
     pre: []

@@ -384,8 +384,31 @@ def memory_text(g, robot: str, ents: List[str], now: float, limit: int = 60) -> 
     return "\n".join(out) or "(empty)"
 
 
+def fact_sigma(f) -> Optional[float]:
+    """The publisher's sigma of a pose fact: its position_std attribute, else the 'position_std:<m>' evidence that the team body
+    writes (world.BodyAdapter.ingest); None when neither exists or the value is not finite."""
+    s = getattr(f, "position_std", None)
+    if s is None:
+        for e in (getattr(f, "evidence", None) or []):
+            if str(e).startswith("position_std:"):
+                v = str(e).split(":", 1)[1]
+                if v.strip() == "unknown":          # the executor published no sigma (live.ready_pose_facts)
+                    return None
+                try:
+                    s = float(v)
+                except Exception:
+                    return None
+    try:
+        s = None if s is None else float(s)
+    except Exception:
+        return None
+    return s if s is not None and _math.isfinite(s) and s >= 0.0 else None
+
+
 def robot_pose(g, robot: str):
-    """(x, y, sigma, t) from this robot's newest at_position / near fact with a position, else None (its own published estimate)."""
+    """(x, y, sigma, t) from this robot's newest at_position / near fact with a position, else None (its own published estimate).
+    NOT fail-closed: sigma is 0.0 when the fact object carries no position_std attribute, which memory facts never do (generic
+    reader, unchanged for G1/xArm compatibility); own_sigma_known() is the fail-closed reader the Go2 walk gate uses."""
     best = None
     for f in list(g.facts.values()):
         if f.subject != robot or f.valid_to is not None or f.predicate not in ("at_position", "near"):
@@ -396,6 +419,30 @@ def robot_pose(g, robot: str):
         if best is None or float(f.valid_from) > best[3]:
             best = (float(pos[0]), float(pos[1]), float(getattr(f, "position_std", None) or 0.0), float(f.valid_from))
     return best
+
+
+def own_sigma_known(g, robot: str, max_age_s: float = 30.0, now: Optional[float] = None, max_future_s: float = 2.0) -> Optional[float]:
+    """Sigma of this robot's newest own at_position fact, fail-closed: None when there is no such fact; it was not published by a
+    live executor (evidence 'provenance:live:...'; privileged / scenario / launcher sources refused); its publication time is
+    older than max_age_s or more than max_future_s in the future (clock skew or a bad stamp is not freshness); or it carries no
+    finite sigma ('position_std:unknown' when the executor published none or no publication time)."""
+    best = None
+    for f in list(g.facts.values()):
+        if f.subject == robot and f.predicate == "at_position" and f.valid_to is None and (best is None or float(f.valid_from) > float(best.valid_from)):
+            best = f
+    if best is None:
+        return None
+    if str(getattr(best, "source", "")) in ("privileged_sim", "scenario") or str(getattr(best, "observer", robot)) not in (robot, ""):
+        return None
+    if not any(str(e).startswith("provenance:live:") for e in (getattr(best, "evidence", None) or [])):
+        return None
+    try:
+        age = (_time.time() if now is None else now) - float(best.valid_from)
+    except Exception:
+        return None
+    if not _math.isfinite(age) or age > max_age_s or age < -max_future_s:
+        return None
+    return fact_sigma(best)
 
 
 class ModelOutcomePredictor:

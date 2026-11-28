@@ -30,6 +30,8 @@ skills:
   - {name: navigate_to, policy: go2/navigate}
   - {name: explore_frontier, policy: go2/explore}
   - {name: survey, policy: go2/survey}
+  - {name: look_around, policy: go2/look_around}
+  - {name: advance, policy: go2/advance}
   - {name: inspect, policy: go2/inspect}
   - {name: report, policy: common/report}
   - {name: request_help, policy: common/request_help}
