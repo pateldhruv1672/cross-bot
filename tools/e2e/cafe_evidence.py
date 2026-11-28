@@ -29,12 +29,27 @@ def jload(p, default=None):
 
 
 def ffprobe_s(path):
-    from crossbot.agents.team.core.cafe_record import ffmpeg_exe
-    exe = ffmpeg_exe()
-    probe = exe.replace("ffmpeg", "ffprobe") if "ffmpeg" in os.path.basename(exe) else "ffprobe"
+    """Video duration in seconds. Uses the ffmpeg binary that recorded the run (imageio-ffmpeg ships no ffprobe), so it
+    parses the 'Duration:' line of `ffmpeg -i`. The repo root is put on sys.path because this script runs from tools/e2e."""
+    import sys
+    root = str(Path(__file__).resolve().parents[2])
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    exe = os.environ.get("CROSSBOT_FFMPEG") or ""
+    if not exe:
+        try:
+            from crossbot.agents.team.core.cafe_record import ffmpeg_exe
+            exe = ffmpeg_exe()
+        except Exception:
+            exe = "ffmpeg"
+    if os.path.basename(exe).lower() in ("ffmpeg", "ffmpeg.exe"):
+        # the team venv has no imageio-ffmpeg; the recorder used Isaac's copy
+        found = sorted(glob.glob(r"C:\Isaac-Sim\kit\python\Lib\site-packages\imageio_ffmpeg\binaries\ffmpeg*.exe"))
+        exe = found[-1] if found else exe
     try:
-        r = subprocess.run([probe, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path], capture_output=True, text=True, timeout=60)
-        return float(r.stdout.strip())
+        r = subprocess.run([exe, "-hide_banner", "-i", path], capture_output=True, text=True, timeout=60)
+        m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", r.stderr or "")
+        return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else None
     except Exception:
         return None
 
