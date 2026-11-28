@@ -44,15 +44,29 @@ def _lift(depth, K, T_base_cam, base_h, mask):
     return P
 
 
-SELF_FRACTION = 0.5               # a person detection whose depth points lie at least this much inside the own-body mask is the robot itself
+SELF_FRACTION = 0.5               # logging only: a detection this much on the own body is reported as a self hit
+CLUSTER_GAP_M = 0.30              # a gap this large in sorted camera depth splits a mask's points into separate clusters
+PERSON_MIN_POINTS = 50
+
+
+def _depth_clusters(z: np.ndarray, gap: float = CLUSTER_GAP_M) -> List[np.ndarray]:
+    """Index arrays of the depth clusters of z (1-D gap split). Never discards a cluster: callers decide what to publish."""
+    if len(z) == 0:
+        return []
+    order = np.argsort(z); cuts = np.nonzero(np.diff(z[order]) > gap)[0] + 1
+    return np.split(order, cuts)
 
 
 def people_from_masks(dets, depth, K, T_base_cam, base_h, sigma_xy=0.0, self_frame: Optional[Dict] = None,
                       self_out: Optional[List[Dict]] = None) -> List[Dict]:
-    """People from SAM 3 'person' masks + this frame's depth (base frame). With self_frame (the captured frame, carrying its
-    encoder-FK self segments), a detection whose depth points fall inside ego_motion.own_body_mask (the same mask clearance and
-    observation sectors use) for at least SELF_FRACTION of its points is the robot's own arm/hand: it is not a person and goes
-    to self_out with its score, distance and inside fraction. Detections outside the mask are never dropped (P1_selfPeople)."""
+    """People from SAM 3 'person' masks + this frame's depth (base frame).
+
+    P1b (composeFixesV5 v7Review): with self_frame (the captured frame, carrying its encoder-FK self segments) only the points
+    inside ego_motion.own_body_mask (the mask clearance and observation sectors use) are removed; the remaining points are judged
+    as a person. They are split into depth clusters (a gap > CLUSTER_GAP_M in camera depth) and EVERY cluster with at least
+    PERSON_MIN_POINTS points in the person height band is published as its own item, so a person partly behind the hand, or
+    behind the arm at a different depth, still appears. A detection that lost own-body points is also logged in self_out
+    (score, distance of the removed points, inside fraction, how many person clusters it still published)."""
     out = []
     depth = np.asarray(depth, float)
     for k, d in enumerate(dets):
@@ -61,28 +75,40 @@ def people_from_masks(dets, depth, K, T_base_cam, base_h, sigma_xy=0.0, self_fra
         m = np.asarray(d.mask, bool) & np.isfinite(depth) & (depth > 0.2) & (depth < 8.0)
         if m.sum() < PERSON_MIN_PX:
             continue
-        zm = float(np.median(depth[m])); sel = m & (np.abs(depth - zm) < 0.35)
-        P = _lift(depth, K, T_base_cam, base_h, sel)
-        P = P[(P[:, 2] > PERSON_Z[0]) & (P[:, 2] < PERSON_Z[1])]
-        if len(P) < 50:
-            continue
-        c = np.median(P[:, :2], 0); spread = float(np.median(np.linalg.norm(P[:, :2] - c, axis=1)))
+        zc = depth[m]
+        P = _lift(depth, K, T_base_cam, base_h, m)
+        n_total = len(P)
+        own = np.zeros(n_total, bool)
         if self_frame is not None:
             from crossbot.robots.g1.ego_motion import own_body_mask
-            inside = float(np.mean(own_body_mask(P, self_frame)))
-            if inside >= SELF_FRACTION:
-                rec = {"k": k, "score": round(float(d.score), 3), "range_m": round(float(np.hypot(*c)), 3),
-                       "nearest_point_m": round(float(np.min(np.hypot(P[:, 0], P[:, 1]))), 3), "bearing_deg": round(math.degrees(math.atan2(c[1], c[0])), 1),
-                       "inside_own_body_fraction": round(inside, 3), "n_points": int(len(P)), "box_xyxy": [round(float(v), 1) for v in d.box_xyxy],
-                       "why": f"{inside:.0%} of its depth points inside ego_motion.own_body_mask (robot arm/hand), not a person"}
-                if self_out is not None:
-                    self_out.append(rec)
+            own = np.asarray(own_body_mask(P, self_frame), bool)
+        keep = ~own & (P[:, 2] > PERSON_Z[0]) & (P[:, 2] < PERSON_Z[1])
+        Pk, zk = P[keep], zc[keep]
+        clusters = [ix for ix in _depth_clusters(zk)]
+        published = []
+        for ci, ix in enumerate(clusters):
+            Q = Pk[ix]
+            if len(Q) < PERSON_MIN_POINTS:
                 continue
-        out.append({"k": k, "score": round(float(d.score), 3), "xy_base": [round(float(c[0]), 3), round(float(c[1]), 3)],
-                    "range_m": round(float(np.hypot(*c)), 3), "bearing_deg": round(math.degrees(math.atan2(c[1], c[0])), 1),
-                    "nearest_point_m": round(float(np.min(np.hypot(P[:, 0], P[:, 1]))), 3),
-                    "std_m": round(float(math.hypot(spread, sigma_xy)), 3), "z_top_m": round(float(np.percentile(P[:, 2], 97)), 3),
-                    "n_points": int(len(P)), "box_xyxy": [round(float(v), 1) for v in d.box_xyxy]})
+            c = np.median(Q[:, :2], 0); spread = float(np.median(np.linalg.norm(Q[:, :2] - c, axis=1)))
+            published.append({"k": k, "cluster": ci, "score": round(float(d.score), 3), "xy_base": [round(float(c[0]), 3), round(float(c[1]), 3)],
+                              "range_m": round(float(np.hypot(*c)), 3), "bearing_deg": round(math.degrees(math.atan2(c[1], c[0])), 1),
+                              "nearest_point_m": round(float(np.min(np.hypot(Q[:, 0], Q[:, 1]))), 3),
+                              "std_m": round(float(math.hypot(spread, sigma_xy)), 3), "z_top_m": round(float(np.percentile(Q[:, 2], 97)), 3),
+                              "n_points": int(len(Q)), "depth_m": [round(float(zk[ix].min()), 3), round(float(zk[ix].max()), 3)],
+                              "self_points_removed": int(own.sum()), "mask_points": int(n_total), "clusters_in_mask": len(clusters),
+                              "box_xyxy": [round(float(v), 1) for v in d.box_xyxy]})
+        out.extend(published)
+        if int(own.sum()) >= PERSON_MIN_POINTS and self_out is not None:     # stray single points stay noted on the item only
+            Ps = P[own]; inside = float(own.mean())
+            self_out.append({"k": k, "score": round(float(d.score), 3), "self_points_removed": int(own.sum()), "mask_points": int(n_total),
+                             "inside_own_body_fraction": round(inside, 3),
+                             "range_m": round(float(np.hypot(*np.median(Ps[:, :2], 0))), 3),
+                             "nearest_point_m": round(float(np.min(np.hypot(Ps[:, 0], Ps[:, 1]))), 3),
+                             "remaining_points": int(n_total - own.sum()), "remaining_in_person_band": int(keep.sum()),
+                             "person_clusters_published": len(published), "box_xyxy": [round(float(v), 1) for v in d.box_xyxy],
+                             "why": f"{inside:.0%} of its depth points inside ego_motion.own_body_mask (robot arm/hand); those points removed, "
+                                    f"{len(published)} person cluster(s) kept from the rest"})
     return out
 
 
@@ -236,7 +262,7 @@ class PerceptionWorker:
                        "processing_s": round(done - t0, 3),
                        "latency_s": round(done - float(fr.get("t_wall") or t0), 3),     # capture to result (E7); consumers judge freshness
                        "people": {"status": "ok", "items": people_from_masks(dets, fr["depth"], K, T, zb, sig, self_frame=fr, self_out=selfp),
-                                  "self_detections": selfp, "self_rule": f"person masks with >= {SELF_FRACTION:.0%} of depth points inside ego_motion.own_body_mask"},
+                                  "self_detections": selfp, "self_rule": "own-body points (ego_motion.own_body_mask) removed per mask; every remaining depth cluster >= 50 points is a person (P1b)"},
                        "tables": {"status": "ok", "items": tables_from_masks(dets, fr["depth"], K, T, zb, other, hint)},
                        "detections": [{"concept": _label(d), "score": round(float(d.score), 3)} for d in dets]}
             except Exception as ex:  # noqa: BLE001
