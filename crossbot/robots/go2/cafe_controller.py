@@ -1083,7 +1083,7 @@ class _Recover:
     """Sensor-only recovery when the robot's own sigma stays above the walk limit after the stationary fixes (e2ediag_1: the Go2
     sat at sigma 0.67-0.81 m and the team retried surveys 50 times). Sequence, each step only from its own sensors:
       1. stand still recover_still_s, several full L1 revolutions -> wide-window match (wide_match);
-      2. turn about 90 deg in place (only when turn_admission holds: 0.50 m disk + noise + own sigma clear of live returns and
+      2. turn about 90 deg in place (only when turn_admission holds: 0.50 m disk + noise clear of live returns, + own sigma for remembered people, and
          perceived people, re-checked every tick) and match again;
       3. retrace its own breadcrumb trail (odometry-relative, no global pose) back to where its sigma was <= 0.45 m, at most
          recover_retrace_m at <= recover_speed with the live range guard, then match again;
@@ -1360,8 +1360,8 @@ class _Nav:
         return None
 
     def _turn_room(self, t, p, ta):
-        """The next waypoint needs an in-place turn, but a live lidar return is inside the turning disk (0.50 m + noise + own
-        sigma): turning here is not allowed (e2ediag_4: the Go2 at its wall dock could never turn, so every survey view timed
+        """The next waypoint needs an in-place turn, but a live lidar return is inside the turning disk (0.50 m + noise; robot-relative,
+        no map sigma): turning here is not allowed (e2ediag_4: the Go2 at its wall dock could never turn, so every survey view timed
         out). Step WITHOUT rotating (0.15 m/s, forward/back/sideways) directly away from the nearest live return until the turn
         is admitted: at most turn_room_max_m per leg and 3 legs, each leg re-aimed away from the then-nearest return. The step
         is stopped by any live return in its own path (body box + 0.15 m) and by every walking check in drive() (walk gate,
@@ -1853,7 +1853,7 @@ class NavigateTask:
 # ============================================================================================ the controller
 class LookAroundTask(SurveyTask):
     """look_around(look_at=[x, y]?, headings=N?): NO walking. Turns in place through headings covering 360 deg with the head
-    D435i (each turn admitted by turn_admission before it starts and on every tick: 0.50 m disk + noise + own sigma; when the
+    D435i (each turn admitted by turn_admission before it starts and on every tick: 0.50 m disk + noise for live returns, + own sigma for remembered people; when the
     first needed turn is refused it still scans once at the current heading, without rotation), scans
     people and tables at every heading with the survey pipeline (SAM 3 + VLM confirmation + depth), and measures free space
     per 30 deg sector from the live L1 lidar + head depth taken at each heading. Reported in the robot frame at the end."""
@@ -2819,11 +2819,19 @@ class Go2CafeController:
 
     def turn_admission(self) -> Dict[str, Any]:
         """Clearance policy for every in-place rotation (recovery turn and sweep, look_around, advance's turn, navigator anchor
-        turn), checked before the turn starts and on every control tick while it turns: the 0.50 m stopping/turning disk
-        (at least the swept body radius + pad) plus lidar range noise plus the robot's own full sigma must hold no live L1
-        return, and no perceived person (radius 0.25 m + 0.25 m position std) may be inside that disk. No rotation when the
-        live evidence is insufficient: no lidar, no scan within live_window_s, fewer than turn_min_returns returns, own sigma
-        unknown / not finite (incl. no odometry), or people perception failing. A stationary scan needs no admission."""
+        turn), checked before the turn starts and on every control tick while it turns. Two disks (Dhruv's decision
+        2026-11-28, relayed by the coordinator):
+          * live L1 returns: the robot's own lidar in its gravity-levelled base frame, scans no older than live_window_s,
+            finite, height band, own body removed. These ranges are measured from the robot itself and do not depend on its
+            map pose, so their disk is the 0.50 m stopping/turning disk (at least the swept body radius + pad) plus lidar range
+            noise, WITHOUT the global map-pose sigma;
+          * remembered people (people_xy: map-frame positions from earlier camera frames, radius 0.25 m + 0.25 m position
+            std) keep that disk plus the robot's own full sigma, as before.
+        Map obstacles are not part of turn admission (before and after this change); wherever they are used (planner
+        inflation, people radius, navigation) they keep their sigma. No rotation when the live evidence is insufficient: no
+        lidar, no scan within live_window_s, fewer than turn_min_returns finite returns, own sigma unknown / not finite (incl.
+        no odometry; the person disk needs it), or people perception failing. The 0.60 m walk gate is separate and unchanged
+        (rotation in place is not a walk). A stationary scan needs no admission."""
         c = GO2_LIVE_CFG
         out = {"ok": False, "reason": None}
         if getattr(self.body, "lidar", None) is None:
@@ -2835,17 +2843,22 @@ class Go2CafeController:
         if not recent:
             out["reason"] = f"no live lidar scan in the last {self.live_window_s:.2f} s"; return out
         P_ = np.concatenate(recent, 0)
+        P_ = P_[np.all(np.isfinite(P_), axis=1)] if len(P_) else P_        # a non-finite return is not a measurement
         P_ = P_[(P_[:, 2] > c["z_lo"]) & (P_[:, 2] < c["z_hi"])]
         P_ = P_[~_own_body_mask(P_, c)] if len(P_) else P_
         out["n_returns"] = int(len(P_))
         if len(P_) < self.turn_min_returns:
             out["reason"] = f"too few live lidar returns ({len(P_)} < {self.turn_min_returns})"; return out
-        disk = max(self.disk_m, math.hypot(max(c["front"], c["back"]), c["half_w"]) + c["turn_pad"]) + c["noise"] + s
+        base = max(self.disk_m, math.hypot(max(c["front"], c["back"]), c["half_w"]) + c["turn_pad"]) + c["noise"]
+        disk_live = base                      # robot-relative live returns: no global map-pose sigma
+        disk = base + s                       # remembered (map-frame) people: own sigma kept
         d = np.sort(np.hypot(P_[:, 0], P_[:, 1])); k = int(c["min_pts"])
         near = float(d[min(k, len(d)) - 1])
-        out.update(disk_m=round(disk, 3), sigma_m=round(s, 3), nearest_return_m=round(near, 3))
-        if near < disk:
-            out["reason"] = f"live lidar return {near:.2f} m from the centre inside the {disk:.2f} m turning disk (0.50 + noise + sigma {s:.2f})"; return out
+        out.update(disk_m=round(disk, 3), disk_live_m=round(disk_live, 3), sigma_m=round(s, 3), nearest_return_m=round(near, 3),
+                   live_frame="robot base (L1, gravity-levelled)", live_sigma_applied=False)
+        if near < disk_live:
+            out["reason"] = (f"live lidar return {near:.2f} m from the centre inside the {disk_live:.2f} m turning disk "
+                             f"(0.50 + noise; robot-relative, no map sigma)"); return out
         down = self.people_down_for(self.sim_t)
         if down is not None:
             out["reason"] = f"people perception failing for {down:.1f} s: person disks cannot be kept"; return out
@@ -2853,7 +2866,7 @@ class Go2CafeController:
         dp = min([float(np.linalg.norm(np.asarray(q[:2], float) - p)) - 0.25 - 0.25 for q in self.people_xy()] or [float("inf")])
         out["nearest_person_edge_m"] = None if not math.isfinite(dp) else round(dp, 3)
         if dp < disk:
-            out["reason"] = f"perceived person {dp:.2f} m (edge, incl. 0.25 m std) inside the {disk:.2f} m turning disk"; return out
+            out["reason"] = f"perceived person {dp:.2f} m (edge, incl. 0.25 m std) inside the {disk:.2f} m turning disk (0.50 + noise + own sigma {s:.2f})"; return out
         out["ok"] = True
         return out
 
