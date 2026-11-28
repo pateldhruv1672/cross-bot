@@ -2,6 +2,10 @@
 
     python tools/e2e/cafe_evidence.py --run <host run dir> --team <launcher --out dir> [--out evidence.json]
 
+If the host crashed (no host_report.json) or the launcher was stopped (no report/readback), memory and the EventLog are read
+straight from Neo4j in the run namespace, the 1x videos are encoded from the recorded frames, and host_exit records the crash
+(exit code and top frame from host.err.log); host_exit.ok is false in that case.
+
 Checks, each with pass/fail and the records it is based on:
   memory      one Neo4j namespace; Go2-observed facts (observer go2) that the G1 or xArm planner actually consumed (the fact text
               appears in that robot's saved planner prompts after the fact was written) = cross-robot memory consumption
@@ -30,11 +34,26 @@ def jload(p, default=None):
 
 def ffprobe_s(path):
     """Video duration in seconds. Uses the ffmpeg binary that recorded the run (imageio-ffmpeg ships no ffprobe), so it
-    parses the 'Duration:' line of `ffmpeg -i`. The repo root is put on sys.path because this script runs from tools/e2e."""
+    parses the 'Duration:' line of `ffmpeg -i`."""
+    exe = ffmpeg_path()
+    try:
+        r = subprocess.run([exe, "-hide_banner", "-i", path], capture_output=True, text=True, timeout=60)
+        m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", r.stderr or "")
+        return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else None
+    except Exception:
+        return None
+
+
+def _repo_on_path():
+    """The repo root and tools/e2e on sys.path, because this script runs from tools/e2e."""
     import sys
-    root = str(Path(__file__).resolve().parents[2])
-    if root not in sys.path:
-        sys.path.insert(0, root)
+    for p in (str(Path(__file__).resolve().parents[2]), str(Path(__file__).resolve().parent)):
+        if p not in sys.path:
+            sys.path.insert(0, p)
+
+
+def ffmpeg_path():
+    _repo_on_path()
     exe = os.environ.get("CROSSBOT_FFMPEG") or ""
     if not exe:
         try:
@@ -46,25 +65,109 @@ def ffprobe_s(path):
         # the team venv has no imageio-ffmpeg; the recorder used Isaac's copy
         found = sorted(glob.glob(r"C:\Isaac-Sim\kit\python\Lib\site-packages\imageio_ffmpeg\binaries\ffmpeg*.exe"))
         exe = found[-1] if found else exe
-    try:
-        r = subprocess.run([exe, "-hide_banner", "-i", path], capture_output=True, text=True, timeout=60)
-        m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", r.stderr or "")
-        return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else None
-    except Exception:
-        return None
+    return exe
+
+
+def crash_info(root):
+    """When the host wrote no host_report.json: did Kit's crash reporter fire, with which exit code and top frame (host.err.log)."""
+    p = Path(root) / "host.err.log"
+    if not p.exists():
+        return {"crashed": None, "why": "no host.err.log"}
+    crashed, code, frame = False, None, None
+    with open(p, encoding="utf-8", errors="replace") as f:
+        for ln in f:
+            if "crashreporter" in ln and "[crash]" in ln:
+                crashed = True
+            m = re.search(r"terminating this process with exit code (-?\d+)", ln)
+            if m:
+                code = int(m.group(1))
+            m = re.search(r"\[Fatal\].*?\b000: (\S+)", ln)
+            if m and frame is None:
+                frame = m.group(1)
+    return {"crashed": crashed, "exit_code": code, "top_frame": frame}
+
+
+def rec_index(rec):
+    """Per camera: frame count and recorded sim span from rec/index.jsonl."""
+    p = Path(rec) / "index.jsonl"
+    n, t0, t1 = {}, {}, {}
+    if p.exists():
+        with open(p, encoding="utf-8", errors="replace") as f:
+            for ln in f:
+                try:
+                    r = json.loads(ln)
+                except Exception:
+                    continue
+                c, t = r.get("cam"), r.get("sim_t")
+                if c is None or t is None:
+                    continue
+                n[c] = n.get(c, 0) + 1; t0.setdefault(c, t); t1[c] = t
+    return {c: {"frames": n[c], "sim_t0": t0[c], "sim_t1": t1[c]} for c in n}
+
+
+def encode_from_frames(rec):
+    """1x sim-time mp4 per camera from rec/<cam>/%06d.jpg when the host did not encode (it crashed or was stopped hard).
+    Frame rate = frames over that camera's recorded sim span, so video duration equals sim time."""
+    exe, made = ffmpeg_path(), {}
+    for cam, s in rec_index(rec).items():
+        dst = Path(rec) / ("%s_1x.mp4" % cam)
+        if dst.exists() or s["frames"] < 2 or not (Path(rec) / cam).is_dir():
+            continue
+        fps = (s["frames"] - 1) / max(1e-6, s["sim_t1"] - s["sim_t0"])
+        r = subprocess.run([exe, "-y", "-loglevel", "error", "-framerate", "%.4f" % fps, "-i", str(Path(rec) / cam / "%06d.jpg"),
+                            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "26", "-preset", "veryfast",
+                            "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", str(dst)], capture_output=True, text=True)
+        made[cam] = {"fps": round(fps, 4), "rc": r.returncode, "err": (r.stderr or "")[-200:]}
+    return made
+
+
+def neo4j_direct(ns):
+    """Facts and tasks read straight from Neo4j (read-only) when the launcher wrote no report/readback (host crash, killed
+    launcher). Tasks reuse chain_probe's EventLog reconstruction."""
+    _repo_on_path()
+    from crossbot.memory.store_neo4j import Neo4jStore
+    from chain_probe import neo4j_part, build_tasks
+    s = Neo4jStore.from_env()
+    rows = s.run("MATCH (f:Fact {ns:$ns}) RETURN f.predicate AS p, f.subject AS s, f.obj_id AS oid, f.obj_json AS oj, f.value AS v, "
+                 "f.observer AS observer, f.source AS source, f.valid_from AS valid_from", ns=ns)
+    facts = []
+    for r in rows:
+        o = r.get("oid")
+        if o is None:
+            o = str(r.get("oj")).strip('"') if r.get("oj") is not None else r.get("v")
+        facts.append({"fact": "%s(%s, %s)" % (r.get("p"), r.get("s"), o), "observer": r.get("observer"), "source": r.get("source"),
+                      "valid_from": r.get("valid_from")})
+    tasks = build_tasks(neo4j_part(ns)[4])
+    tl = [{"task": tid, "kind": t.get("kind"), "status": "completed" if t.get("last") == "complete" else t.get("last"),
+           "created_by": t.get("offeredBy"), "claimed_by": t.get("claimedBy")} for tid, t in tasks.items()]
+    chain = {tid: t.get("transitions") or [] for tid, t in tasks.items()}
+    return {"facts": facts, "tasks": tl, "chain": chain}
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(); ap.add_argument("--run", required=True); ap.add_argument("--team", required=True); ap.add_argument("--out")
+    ap.add_argument("--no-encode", action="store_true", help="do not encode missing 1x videos from the recorded frames")
     a = ap.parse_args(argv)
     run, team = Path(a.run), Path(a.team)
     host = jload(run / "host_report.json", {}) or {}
     rep = jload(team / "report.json", {}) or {}
     rb = jload(team / "readback.json", {}) or {}
     out = {"run": str(run), "team": str(team)}
+    root = run.parent if (run.parent / "run_spec.json").exists() else run
+    spec = jload(root / "run_spec.json", {}) or {}
+    ns = rep.get("namespace") or spec.get("namespace")
+    out["host_exit"] = {"host_report": bool(host), "launcher_report": bool(rep), "readback": bool(rb), "ok": bool(host)}
+    if not host:
+        out["host_exit"].update(crash_info(root))
+    direct = {}
+    if (not rb or not rep) and ns:
+        try:
+            direct = neo4j_direct(ns)
+        except Exception as ex:
+            out["host_exit"]["neo4j_error"] = str(ex)[:200]
 
     # ---- memory: one namespace; Go2 facts consumed by other robots' planners
-    facts = (rb.get("all") or {}).get("facts") or []
+    facts = (rb.get("all") or {}).get("facts") or direct.get("facts") or []
     go2_facts = [f for f in facts if f.get("observer") == "go2"]
     prompts = {}
     for robot in ("g1", "xarm7_bimanual"):
@@ -77,8 +180,9 @@ def main(argv=None):
             hits = [t for t, body in ps if txt and txt in body and t >= float(f.get("valid_from") or 0)]
             if hits:
                 consumed.append({"fact": txt, "source": f.get("source"), "by": robot, "first_prompt_t": min(hits)})
-    out["memory"] = {"namespace": rep.get("namespace"), "readback_namespace": (rb.get("all") or {}).get("namespace"),
-                     "same_namespace": bool(rep.get("namespace")) and rep.get("namespace") == (rb.get("all") or {}).get("namespace"),
+    rb_ns = (rb.get("all") or {}).get("namespace") or (ns if direct.get("facts") is not None else None)
+    out["memory"] = {"namespace": ns, "readback_namespace": rb_ns, "source": "readback" if rb else ("neo4j_direct" if direct else "none"),
+                     "same_namespace": bool(ns) and ns == rb_ns,
                      "go2_facts": len(go2_facts), "consumed_by_other_robots": consumed, "ok": bool(consumed)}
 
     # ---- eventlog chain
@@ -90,8 +194,11 @@ def main(argv=None):
             chain.setdefault(tid, []).append({"op": k, "robot": e.get("agent") or e.get("producer") or e.get("robot"), "seq": e.get("seq"), "t": e.get("t") or e.get("ts")})
     tasks = [{"task": t.get("id") or t.get("task_id"), "kind": t.get("task_kind"), "status": t.get("status"), "created_by": t.get("created_by"),
               "claimed_by": t.get("claimed_by")} for t in rep.get("tasks") or []]
+    el_source = "launcher_report"
+    if not rep and direct:
+        tasks, chain, el_source = direct.get("tasks") or [], direct.get("chain") or {}, "neo4j_direct"
     kinds_done = {t["kind"] for t in tasks if t["status"] == "completed"}
-    out["eventlog"] = {"tasks": tasks, "chain": chain, "ok": {"serve_coffee", "deliver_tray"} <= kinds_done}
+    out["eventlog"] = {"source": el_source, "tasks": tasks, "chain": chain, "ok": {"serve_coffee", "deliver_tray"} <= kinds_done}
 
     # ---- identity
     ident = jload(run / "identity.json", {}) or {}
@@ -108,7 +215,7 @@ def main(argv=None):
     # ---- verification from measured results (trial profile aware)
     def results(executor):
         return [jload(p, {}) for p in sorted(glob.glob(str(run / executor / "res" / "*.json")))]
-    profile = rep.get("trial_profile")
+    profile = rep.get("trial_profile") or spec.get("trial_profile")
     station = results("station")
     presses = [r for r in station if r.get("skill") == "press" and r.get("success")]
     measured_press = [r for r in presses if any(("travel" in k or "force" in k) and v is not None for k, v in (r.get("measured") or {}).items())]
@@ -136,11 +243,23 @@ def main(argv=None):
 
     # ---- video
     vids = sorted(glob.glob(str(run / "rec" / "*_1x.mp4")))
+    encoded = {}
+    if not vids and not a.no_encode:
+        encoded = encode_from_frames(run / "rec")
+        vids = sorted(glob.glob(str(run / "rec" / "*_1x.mp4")))
     span = (host.get("video") or {})
+    idx = rec_index(run / "rec") if not span else {}
     dur = {os.path.basename(v): ffprobe_s(v) for v in vids}
-    expect = (span.get("sim_t1") or 0) - (span.get("sim_t0") or 0)
-    out["video"] = {"files": dur, "sim_span_s": round(expect, 2),
-                    "ok": bool(vids) and all(d is not None and abs(d - expect) <= max(2.0, 0.02 * expect) for d in dur.values())}
+
+    def expected(name):
+        if span:
+            return (span.get("sim_t1") or 0) - (span.get("sim_t0") or 0)
+        s = idx.get(name[:-len("_1x.mp4")]) or {}
+        return (s.get("sim_t1") or 0) - (s.get("sim_t0") or 0)
+    exp = {k: round(expected(k), 2) for k in dur}
+    out["video"] = {"files": dur, "expected_sim_span_s": exp, "sim_span_source": "host_report" if span else "rec/index.jsonl",
+                    "encoded_after_host_exit": encoded,
+                    "ok": bool(vids) and all(d is not None and abs(d - exp[k]) <= max(2.0, 0.02 * exp[k]) for k, d in dur.items())}
 
     # ---- fallbacks
     fb = []
@@ -158,7 +277,7 @@ def main(argv=None):
     out["scripted"] = {"launcher_request": req, "scenario_fallback": bool(lf.get("scenario")), "mode": rep.get("mode"), "recipe_fallbacks": recipe_fb,
                        "host_commands": [e for e in jl(run / "host_journal.jsonl") if e.get("kind") == "host_command"],
                        "ok": (not req or req.get("kind") in (None, "none")) and not lf.get("scenario") and rep.get("mode") == "team" and not recipe_fb}
-    out["ok"] = all(out[k]["ok"] for k in ("memory", "eventlog", "identity", "verify", "video", "scripted"))
+    out["ok"] = all(out[k]["ok"] for k in ("host_exit", "memory", "eventlog", "identity", "verify", "video", "scripted"))
     Path(a.out or (run / "evidence.json")).write_text(json.dumps(out, indent=1, default=str), encoding="utf-8")
     print(json.dumps({k: (v.get("ok") if isinstance(v, dict) else v) for k, v in out.items() if k not in ("run", "team")}, indent=1))
     return 0
