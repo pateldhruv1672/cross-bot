@@ -279,13 +279,17 @@ class G1Skills(ExecutorAgent):
         st = state["step"]
         params = dict(st.get("params") or {})
         if st["skill"] in self.EGO_COMMANDS:
-            # map the planner's chosen step to the executor command: its own numbers, plus frame_id = the frame the decision was
-            # made on (cited when the prompt was built). No choice, no substitution; a missing number stays missing (the executor
-            # refuses it).
+            # map the planner's chosen step to the executor command (coordinator 03:30 / 05:30, E2): its own numbers, plus
+            # frame_id = the LIVE frame Safety S19 verified (<= 0.5 s, nothing worse than the cited frame) and cited_frame_id = the
+            # frame the decision was made on. Every executor gate runs on frame_id. No choice, no substitution; a missing number or
+            # a missing live frame stays missing (the executor refuses it).
             cf = self.ctx.extra.get("g1_cited_frame") or {}
+            live = (self.ctx.extra.get("g1_live") or {}).get("geometry") or {}
             params = {k: params[k] for k in self.EGO_COMMANDS[st["skill"]] if k in params}
-            params["frame_id"] = cf.get("frame_id")
-            self.ctx.journal("ego_command", skill=st["skill"], params=params, cited_kind=cf.get("kind"),
-                             cited_age_s=TV.age_s(cf.get("obs")), planner_params=st.get("params"))
+            params["frame_id"] = live.get("frame_id")
+            params["cited_frame_id"] = cf.get("frame_id")
+            self.ctx.journal("ego_command", skill=st["skill"], params=params, cited_kind=cf.get("kind"), cited_age_s=TV.age_s(cf.get("obs")),
+                             live_age_s=TV.age_s(live or None), planner_params=st.get("params"))
+
         rec = S.execute(self.ctx, state, st["skill"], params, self.name)
         return {"result": rec, "route": [self.visit(("ok" if rec["success"] else "failed: " + str(rec.get("failure_reason"))), skill=st["skill"])]}

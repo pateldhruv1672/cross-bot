@@ -259,11 +259,11 @@ class G1Safety(SafetyNode):
                           self.limits.coverage_wait_s)
         ctx.journal("coverage", step="advance", frame=label, bearing_deg=b, distance_m=d, frame_id=tv.get("frame_id"),
                     result={k: cov.get(k) for k in ("status", "why", "frame_id", "seen_fraction", "samples", "unseen", "footprint")})
-        if cov.get("status") != "ok" or cov.get("seen_fraction") is None:
+        if cov.get("status") != "ok" or cov.get("unseen") is None:
             return f"{label} frame {tv.get('frame_id')}: swept-volume coverage unknown ({cov.get('why') or cov.get('status')})"
-        if float(cov["seen_fraction"]) < self.limits.min_seen_fraction:
-            return (f"{label} frame {tv.get('frame_id')}: only {cov['seen_fraction']} of the swept volume observed "
-                    f"(needs {self.limits.min_seen_fraction}; {cov.get('unseen')} unseen samples)")
+        if int(cov["unseen"]) > 0:                    # E8 (coordinator 05:30): zero unseen, the executor's own rule
+            return (f"{label} frame {tv.get('frame_id')}: {cov['unseen']} of {cov.get('samples')} samples of the swept volume unseen "
+                    f"(seen {cov.get('seen_fraction')}; rule: none unseen)")
         return None
 
     def s16_advance(self, step, state, ctx) -> Optional[str]:
@@ -395,11 +395,11 @@ class G1Safety(SafetyNode):
             cov = TV.coverage(ctx, {"kind": "turn", "angle_deg": a}, tv.get("frame_id"), self.limits.coverage_wait_s)
             ctx.journal("coverage", step="look_around", frame=label, angle_deg=a, frame_id=tv.get("frame_id"),
                         result={k: cov.get(k) for k in ("status", "why", "frame_id", "seen_fraction", "samples", "unseen", "footprint")})
-            if cov.get("status") != "ok" or cov.get("seen_fraction") is None:
+            if cov.get("status") != "ok" or cov.get("unseen") is None:
                 return f"S18 look_around: turn coverage unknown on {label} frame {tv.get('frame_id')} ({cov.get('why') or cov.get('status')})"
-            if float(cov["seen_fraction"]) < self.limits.min_seen_fraction:
-                return (f"S18 look_around: only {cov['seen_fraction']} of the turn's swept space observed in {label} frame "
-                        f"{tv.get('frame_id')} (needs {self.limits.min_seen_fraction}; {cov.get('unseen')} unseen samples)")
+            if int(cov["unseen"]) > 0:                # E8: zero unseen, the executor's own rule
+                return (f"S18 look_around: {cov['unseen']} of {cov.get('samples')} samples of the turn's swept space unseen in {label} "
+                        f"frame {tv.get('frame_id')} (seen {cov.get('seen_fraction')}; rule: none unseen)")
         return None
 
 

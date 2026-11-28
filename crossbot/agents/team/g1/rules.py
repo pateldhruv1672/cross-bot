@@ -34,8 +34,9 @@ class G1Limits:
     change_pose_tol_m: float = 0.05        # S19: robot moved since the cited frame (G1-T7)
     change_yaw_tol_deg: float = 2.0        # S19: robot turned since the cited frame (G1-T7)
     coverage_wait_s: float = 3.0           # how long Safety waits for the executor's coverage answer (unknown after that)
-    min_seen_fraction: float = 0.95        # part of a step's swept corridor / a stance's front space that must have been observed
-                                           # (fail-closed: unknown counts as unseen); engineering margin, ledger G1-T7
+    min_seen_fraction: float = 1.0         # E8 (coordinator 05:30): everything a step enters must have been observed (the executor's
+                                           # zero-unseen rule); applies to published sector/side seen fractions; coverage_req answers are
+                                           # checked as unseen == 0. Unknown counts as unseen (fail-closed). The 0.95 margin is removed.
 
     @classmethod
     def from_resume(cls, resume) -> "G1Limits":
@@ -114,7 +115,7 @@ CODE_DECISIONS = [
      "what": "lease renewal, entering the refreshing phase on a stale precondition, the no-progress stop, withholding completion "
              "until the Tray verifier passed", "why": "process bookkeeping and verification; the step itself is always Qwen's",
      "target": "kept as bookkeeping/verification"},
-    {"id": "G1-T7", "where": "rules.G1Limits", "what": "latest frame 0.5 s (producer), perceived frame 3 s, cited frame 180 s (decision context), change tolerances 0.05 m / 2 deg, coverage wait 3 s, min seen fraction 0.95",
+    {"id": "G1-T7", "where": "rules.G1Limits", "what": "latest frame 0.5 s (producer), perceived frame 3 s, cited frame 180 s (decision context), change tolerances 0.05 m / 2 deg, coverage wait 3 s, zero unseen (min seen fraction 1.0, E8)",
      "why": "engineering margins until measured on the sensor", "target": "values from the stationary capture (g1TopCamera coordinatorNotes.geometry)"},
     {"id": "G1-T8", "where": "G1Planner.demo_intake", "what": "configured demo table (CROSSBOT_G1_DEMO_TABLE)",
      "why": "one-coffee demo only", "target": "unset in team runs (run_cafe clears it)"},

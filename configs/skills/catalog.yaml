@@ -60,7 +60,7 @@ skills:
   look_around:
     description: "stay in place and turn through headings covering 360 deg with the head camera; at each heading detect people and tables (camera + depth) and measure free space per 30 deg sector from live lidar and depth (no walking)"
     params: {}
-    optional: {look_at: string, headings: string, angle_deg: string, frame_id: string}
+    optional: {look_at: string, headings: string, angle_deg: string, frame_id: string, cited_frame_id: string}
     requires: {sensor_any: [rgbd_camera]}
     pre: []
     effects: []
@@ -69,7 +69,7 @@ skills:
   advance:
     description: "walk straight along a bearing in the robot's own frame (degrees, counter-clockwise from straight ahead) for up to 2 m, admitted and re-checked on live lidar and depth (no map); obeys the walk gate (known own pose sigma at or below the limit) like every walk; stops early and reports the distance walked when the live clearance or the gate would be lost"
     params: {bearing_deg: string, distance_m: string}
-    optional: {frame_id: string}
+    optional: {frame_id: string, cited_frame_id: string}
     requires: {mobile: true, sensor_any: [lidar]}
     pre: []
     effects: []

@@ -118,8 +118,8 @@ class StubExecutor(threading.Thread):
                 if out.exists():
                     continue
                 req = json.loads(p.read_text())
-                res = {"status": "ok", "why": None, "frame_id": req.get("frame_id") or self.last_view["frame_id"], "samples": 400, "seen": 392, "unseen": 8,
-                       "seen_fraction": 0.98, "unseen_regions": [], "footprint": "loaded (tray held)" if self.holding else "unloaded",
+                res = {"status": "ok", "why": None, "frame_id": req.get("frame_id") or self.last_view["frame_id"], "samples": 400, "seen": 400, "unseen": 0,
+                       "seen_fraction": 1.0, "unseen_regions": [], "footprint": "loaded (tray held)" if self.holding else "unloaded",
                        "loaded_motion_certified": False, "note": "stub answer (synthetic)", "request": p.stem, "step": req.get("step")}
                 self.cov.append(res)
                 tmp = self.d / "coverage_res" / (p.stem + ".tmp"); tmp.write_text(json.dumps(res)); tmp.replace(out)
@@ -391,24 +391,8 @@ def main(argv=None):
     emulated = []
     if a.emulate_proposal and a.executor == "real":
         # E1 (proposal) is emulated inside the executor process (harness_realexec --emulate-e1).
-        # E2 (proposal): the command binds TWO frames: frame_id = the LIVE frame Safety S19 checked (<= 0.5 s, nothing worse than
-        # the cited frame), cited_frame_id = the frame the decision was made on (the executor keeps all its own gates on frame_id).
-        import crossbot.agents.team.g1.navigation as NAVm
-        _run = NAVm.G1Skills.run
-        def run_e2(self, state, _r=_run):
-            st = state["step"]
-            if st["skill"] in self.EGO_COMMANDS:
-                live = (self.ctx.extra.get("g1_live") or {}).get("geometry") or {}
-                cf = self.ctx.extra.get("g1_cited_frame") or {}
-                p = {k: (st.get("params") or {})[k] for k in self.EGO_COMMANDS[st["skill"]] if k in (st.get("params") or {})}
-                p.update({"frame_id": live.get("frame_id"), "cited_frame_id": cf.get("frame_id")})
-                self.ctx.journal("ego_command", skill=st["skill"], params=p, emulated="E2 live-frame binding")
-                rec = S_execute(self.ctx, state, st["skill"], p, self.name)
-                return {"result": rec, "route": [self.visit(("ok" if rec["success"] else "failed: " + str(rec.get("failure_reason"))), skill=st["skill"])]}
-            return _r(self, state)
-        S_execute = NAVm.S.execute
-        NAVm.G1Skills.run = run_e2
-        emulated = ["E1 coverage answered on held frames (age reported)", "E2 executor frame_id = S19 live frame, cited_frame_id = decision frame"]
+        # E2 is native since composeFixes (G1Skills binds frame_id = S19 live frame, cited_frame_id = decision frame).
+        emulated = ["E1 coverage answered on held frames (age reported)", "E3 admission on a held published frame (both inside the executor process)"]
     tp = P.TeamProcess(ctx, team, MemorySaver()); tp.start()
     store = Neo4jStore.from_env(); canvas = SharedCanvas(store, ns); log = HandoverLog(EventLog(store, ns))
     pri = M.priors(pack); fixtures = []
