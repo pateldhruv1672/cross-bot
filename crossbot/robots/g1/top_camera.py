@@ -34,6 +34,35 @@ SECTOR_DEG = 30.0
 FLOOR_Z_M = 0.08                 # returns below this height above the floor are floor
 TOP_Z_M = 1.80                   # returns above this are not obstacles to the G1 base / arms
 OBS_MAX_AGE_S = 0.5              # default freshness bound for motion decisions (consumers may be stricter)
+WATCHDOG_NO_FRAME_WALL_S = 5.0   # sim-clock mode only: stop motion when no new frame arrives for this long in WALL time
+FRESHNESS_CLOCK_DEFAULT = "wall" # CROSSBOT_G1_FRESHNESS_CLOCK=sim (Dhruv approved, composeFixesV5/simClockTurnDiag): executor
+                                 # admission and in-motion checks in sim time + the wall watchdog; the job spec sets it
+FUTURE_TOL_S = 0.05              # a timestamp more than this ahead of the reference clock is refused as "in the future"
+
+
+def sim_age(sim_now, t_sim) -> tuple:
+    """(age_s, reason): sim_now - t_sim, or (None, reason) when either is missing, not a number, not finite, or t_sim lies more
+    than FUTURE_TOL_S ahead of sim_now. Callers refuse on a reason (fail closed)."""
+    try:
+        a, b = float(sim_now), float(t_sim)
+    except (TypeError, ValueError):
+        return None, f"sim timestamp missing or not a number (sim_now={sim_now!r}, t_sim={t_sim!r})"
+    if not (math.isfinite(a) and math.isfinite(b)):
+        return None, f"sim timestamp not finite (sim_now={a}, t_sim={b})"
+    if a - b < -FUTURE_TOL_S:
+        return None, f"frame sim timestamp is {b - a:.3f} s in the future"
+    return a - b, None
+
+
+def freshness_clock() -> str:
+    """Clock of the executor's own admission and in-motion freshness checks: 'wall' (default, today's rule) or 'sim'
+    (CROSSBOT_G1_FRESHNESS_CLOCK=sim: the same OBS_MAX_AGE_S measured as controller sim_t minus frame t_sim, plus a wall
+    watchdog). 'sim' was approved by Dhruv (composeFixesV5/simClockTurnDiag); the default stays 'wall'. Nothing else reads this flag."""
+    import os
+    v = (os.environ.get("CROSSBOT_G1_FRESHNESS_CLOCK") or FRESHNESS_CLOCK_DEFAULT).strip().lower()
+    if v not in ("wall", "sim"):
+        raise ValueError(f"CROSSBOT_G1_FRESHNESS_CLOCK must be wall or sim, not {v!r}")
+    return v
 RING_MIN_S = 180.0               # held frame files: at least this much history (composeReal0530 E1/E3)
 PIN_TTL_S = 900.0                # a frame cited by a pending decision (coverage_req or command) stays held this long after its last citation
 
@@ -100,7 +129,8 @@ def sectors(points_base: Sequence[np.ndarray], max_range: float = 8.0, sector_de
     return out
 
 
-def build_observation(frame: Dict, now_wall: Optional[float] = None, max_age_s: float = OBS_MAX_AGE_S, perception: Optional[Dict] = None) -> Dict:
+def build_observation(frame: Dict, now_wall: Optional[float] = None, max_age_s: float = OBS_MAX_AGE_S, perception: Optional[Dict] = None,
+                      sim_now: Optional[float] = None) -> Dict:
     """frame (from the body): frame_id, t_sim, t_wall, rgb (HxWx3 uint8) and depth (HxW float32) captured on the SAME render
     step, K, T_base_cam (optical, from the robot's own joint encoders), pose_est {x, y, yaw_deg, sigma_xy_m, sigma_yaw_deg,
     t_sim, source}, lidar {xyz_base (N,3) in the base frame, t_sim, frame_id} or None, base_height_m (pelvis above the floor,
@@ -117,18 +147,25 @@ def build_observation(frame: Dict, now_wall: Optional[float] = None, max_age_s: 
     if frame.get("rgb_frame_id") is not None and frame.get("rgb_frame_id") != frame.get("frame_id"):
         why.append("RGB and depth come from different frames")
     age = now - float(frame.get("t_wall") or 0.0)
-    if age > max_age_s:
-        why.append(f"frame is {age:.2f} s old (> {max_age_s} s)")
-    if frame.get("t_wall") and age < -0.05:
+    age_wall = age
+    sim_bad = None
+    if sim_now is not None:                             # sim-clock mode (executor checks only): same bound, sim seconds; fail closed
+        age, sim_bad = sim_age(sim_now, frame.get("t_sim"))
+        if sim_bad:
+            why.append(sim_bad); age = float("inf")
+    if age > max_age_s and not sim_bad:
+        why.append(f"frame is {age:.2f} s old (> {max_age_s} s)" + (" in sim time" if sim_now is not None else ""))
+    if sim_now is None and frame.get("t_wall") and age < -0.05:
         why.append("frame timestamp is in the future")
     pe = frame.get("pose_est") or {}
     if not pe or not all(np.isfinite([pe.get("x", np.nan), pe.get("y", np.nan), pe.get("yaw_deg", np.nan)])):
         why.append("own pose estimate missing or not finite")
     status = "ok" if not why else ("stale" if any("old" in w for w in why) and len(why) == 1 else "invalid")
+    clock_fields = {} if sim_now is None else {"age_clock": "sim", "age_wall_s": round(age_wall, 3)}
     K = np.asarray(frame.get("K", intrinsics()), float)
     obs = {"status": status, "why": why or None, "sensor": TOP_CAM["name"], "added_sensor": True, "label": TOP_CAM["label"],
-           "frame_id": frame.get("frame_id"), "t_sim": frame.get("t_sim"), "t_wall": frame.get("t_wall"), "age_s": round(age, 3),
-           "max_age_s": max_age_s,
+           "frame_id": frame.get("frame_id"), "t_sim": frame.get("t_sim"), "t_wall": frame.get("t_wall"), "age_s": round(age, 3) if math.isfinite(age) else None,
+           "max_age_s": max_age_s, **clock_fields,
            "intrinsics": {"K": np.round(K, 4).tolist(), "width": int(np.shape(depth)[1]) if depth is not None else None,
                           "height": int(np.shape(depth)[0]) if depth is not None else None, "hfov_deg": TOP_CAM["hfov_deg"],
                           "vfov_deg": round(vfov_deg(), 2), "model": "pinhole, no distortion (simulated)"},
@@ -194,7 +231,7 @@ def _semantic(perception: Optional[Dict], key: str, pose_est: Optional[Dict] = N
 
 
 def check_fresh(obs: Optional[Dict], now_wall: Optional[float] = None, max_age_s: float = OBS_MAX_AGE_S, frame_id=None,
-                require_people: bool = False) -> Optional[str]:
+                require_people: bool = False, sim_now: Optional[float] = None) -> Optional[str]:
     """For consumers (safety, Cosmos check): None if the observation may support a motion decision now, else the reason to
     refuse. Missing, stale, invalid, or a different frame than the one the decision cites all refuse; there is no fallback."""
     now = time.time() if now_wall is None else float(now_wall)
@@ -202,7 +239,13 @@ def check_fresh(obs: Optional[Dict], now_wall: Optional[float] = None, max_age_s
         return "no top-camera observation"
     if obs.get("status") != "ok":
         return f"top-camera observation {obs.get('status')}: {obs.get('why')}"
-    if obs.get("t_wall") is None or now - float(obs["t_wall"]) > max_age_s:
+    if sim_now is not None:                             # sim-clock mode (executor admission only); fail closed
+        age, bad = sim_age(sim_now, obs.get("t_sim"))
+        if bad:
+            return f"top-camera observation refused: {bad}"
+        if age > max_age_s:
+            return f"top-camera observation older than {max_age_s} s (sim time)"
+    elif obs.get("t_wall") is None or now - float(obs["t_wall"]) > max_age_s:
         return f"top-camera observation older than {max_age_s} s"
     if frame_id is not None and obs.get("frame_id") != frame_id:
         return f"decision cites frame {frame_id}, latest is {obs.get('frame_id')}"

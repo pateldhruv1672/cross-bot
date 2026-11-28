@@ -255,7 +255,7 @@ class G1CafeController:
         from crossbot.robots.g1.top_camera import TOP_CAM
         return [{"name": TOP_CAM["name"], "label": TOP_CAM["label"], "observation": "top_view.json"}]
 
-    def observation(self, now_wall=None, frame_id=None):
+    def observation(self, now_wall=None, frame_id=None, sim_now=None):
         """Top-camera observation of the latest (or the given held) frame with that frame's perception result; no decision,
         no ranking. None when the camera is not enabled. 'missing' / 'stale' / 'invalid' carry no free-space claims."""
         if not self.sensors_added():
@@ -265,7 +265,7 @@ class G1CafeController:
         if frame_id is not None and fr is None:
             return {"status": "missing", "why": f"frame {frame_id} is not held by the executor", "frame_id": frame_id, "sensor": "g1_top_cam", "added_sensor": True}
         perc = self.body.top_perception(fr["frame_id"]) if fr is not None and callable(getattr(self.body, "top_perception", None)) else None
-        return build_observation(fr, now_wall, perception=perc)
+        return build_observation(fr, now_wall, perception=perc, sim_now=sim_now)
 
     def coverage(self, step: dict, frame_id=None, now_wall=None) -> dict:
         """Read-only coverage of ONE requested step on a held frame (crossbot/robots/g1/top_perception.evaluate_step), with the
@@ -445,9 +445,19 @@ class G1CafeController:
             return None
         return {"x": p[0], "y": p[1], "yaw_deg": p[3], "sigma_xy_m": s["xy_m"], "sigma_yaw_deg": s["yaw_deg"]}
 
-    def _cited_observation(self, frame_id, now_wall):
+    def _fresh_sim_now(self, sim_t=None):
+        """sim time for the executor's freshness checks when CROSSBOT_G1_FRESHNESS_CLOCK=sim, else None (wall clock, default)."""
+        from crossbot.robots.g1.top_camera import freshness_clock
+        if freshness_clock() != "sim":
+            return None
+        try:
+            return float(self.sim_t if sim_t is None else sim_t)
+        except (TypeError, ValueError):
+            return float("nan")                      # unusable clock: every sim-clock check refuses (fail closed)
+
+    def _cited_observation(self, frame_id, now_wall, sim_now=None):
         """The cited frame's observation, carrying the RGB/depth files the bridge published for it (None if unpublished)."""
-        obs = self.observation(now_wall, frame_id)
+        obs = self.observation(now_wall, frame_id, sim_now=sim_now)
         if obs is None:
             return None
         files = self.frame_store.files(obs.get("frame_id")) if self.frame_store is not None and obs.get("frame_id") else None
@@ -472,9 +482,10 @@ class G1CafeController:
                  "age_s": None if cfr is None else round(now - float(cfr.get("t_wall") or now), 3),
                  "same_as_frame_id": cfid == fid if cfid else None,
                  "note": None if cfid else "command carries no cited_frame_id (decision frame not logged)"}
-        obs = self._cited_observation(fid, now) if fid else None
+        sim_now = self._fresh_sim_now()
+        obs = self._cited_observation(fid, now, sim_now) if fid else None
         frame = self._frame(fid) if fid else None
-        res = EM.admit(sk, pr, obs, frame, self._pose_now(), now, cited=cited)
+        res = EM.admit(sk, pr, obs, frame, self._pose_now(), now, cited=cited, sim_now=sim_now)
         self.active["_ego"] = res
         return None if res["ok"] else res["why"]
 
@@ -493,7 +504,8 @@ class G1CafeController:
         p = self._pose()
         return {"ego": {"skill": j["skill"], "phase": j["phase"], "turned_deg": round(_wrap_deg(p[3] - j["yaw0"]), 2),
                         "moved_m": round(math.hypot(p[0] - j["start_xy"][0], p[1] - j["start_xy"][1]), 3), "admission": j["admission"],
-                        "stop": j.get("stop"), "frames_checked": j.get("frames_checked", 0)},
+                        "stop": j.get("stop"), "stop_ages": j.get("stop_ages"), "frames_checked": j.get("frames_checked", 0),
+                        "freshness_clock": j.get("clock", "wall")},
                 "speed_factor": self.speed_factor}
 
     def _ego_step(self, j, sim_t, dt):
@@ -501,6 +513,7 @@ class G1CafeController:
         from crossbot.robots.g1 import ego_motion as EM
         if j["t0"] is None:
             j["t0"] = j["t_phase"] = sim_t; j["prog"] = (sim_t, list(self._pose()[:2])); j["last_ok_wall"] = _time.time()
+            j["last_ok_sim"] = sim_t; j["clock"] = "sim" if self._fresh_sim_now(sim_t) is not None else "wall"
         if self.speed_factor <= 0.0:                # local hold: stand still, pause clocks
             self.body.drive(0.0, 0.0, 0.0, "hold"); j["t0"] += dt; j["t_phase"] += dt; return None
         if sim_t - j["t0"] > j["timeout_s"]:
@@ -512,15 +525,20 @@ class G1CafeController:
             j["dist_left_m"] = max(0.0, j["dist_goal_m"] - math.hypot(p[0] - j["xy0"][0], p[1] - j["xy0"][1]))
         if j["phase"] in ("turn", "walk"):
             now = _time.time(); fr = self.body.top_view_frame()
+            sim_now = self._fresh_sim_now(sim_t)
             if fr is not None and fr.get("frame_id") != j.get("obs_fid"):        # build the observation once per new frame
-                j["obs"], j["obs_fid"] = self.observation(now, fr["frame_id"]), fr.get("frame_id")
+                j["obs"], j["obs_fid"] = self.observation(now, fr["frame_id"], sim_now=sim_now), fr.get("frame_id")
             obs = j.get("obs")
             sig = (self._pose_now() or {}).get("sigma_xy_m", 0.0)
             if fr is not None and fr.get("frame_id") != j.get("last_frame"):
                 j["frames_checked"] = j.get("frames_checked", 0) + 1
-            why = EM.watch(j, obs, fr, now, sig)
+            why = EM.watch(j, obs, fr, now, sig, sim_now=sim_now)
             if why:
                 self.body.drive(0.0, 0.0, 0.0, "hold"); j["stop"] = why
+                o_ = obs or {}                           # newest observation at the stop, both clocks (v14Release record)
+                j["stop_ages"] = {"frame_id": o_.get("frame_id"), "status": o_.get("status"),
+                                  "wall_age_s": None if o_.get("t_wall") is None else round(now - float(o_["t_wall"]), 3),
+                                  "sim_age_s": None if o_.get("t_sim") is None else round(float(sim_t) - float(o_["t_sim"]), 3)}
                 return self._finish(False, f"{j['skill']} {why}", [], self._ego_meas(j))
         f = self.speed_factor
         if j["phase"] == "turn":

@@ -162,7 +162,7 @@ def params_bad(skill: str, params: Dict) -> Optional[str]:
 
 
 def admit(skill: str, params: Dict, obs: Optional[Dict], frame: Optional[Dict], pose_now: Optional[Dict], now_wall: float,
-          cited: Optional[Dict] = None) -> Dict:
+          cited: Optional[Dict] = None, sim_now: Optional[float] = None) -> Dict:
     """All admission checks for one unloaded look_around / advance. Returns {ok, why, checks}; first failing check refuses.
     Every gate runs on params.frame_id (the live frame, composeReal0530 E2); params.cited_frame_id (the frame the decision was
     made on) is only logged in checks.cited with whether it is still held, never gated on."""
@@ -171,8 +171,11 @@ def admit(skill: str, params: Dict, obs: Optional[Dict], frame: Optional[Dict], 
     if bad:
         return {"ok": False, "why": bad, "checks": checks}
     fid = params["frame_id"]
-    why = TC.check_fresh(obs, now_wall, TC.OBS_MAX_AGE_S, frame_id=fid)
+    why = TC.check_fresh(obs, now_wall, TC.OBS_MAX_AGE_S, frame_id=fid, sim_now=sim_now)
     checks["frame"] = {"frame_id": fid, "latest": (obs or {}).get("frame_id"), "age_s": (obs or {}).get("age_s"), "ok": why is None, "why": why}
+    checks["frame"]["clock"] = "sim" if sim_now is not None else "wall"          # journaled at admission in both modes
+    if sim_now is not None:
+        checks["frame"]["age_wall_s"] = (obs or {}).get("age_wall_s")
     if why:
         return {"ok": False, "why": f"{skill} refused: {why}", "checks": checks}
     if frame is None or frame.get("frame_id") != fid:
@@ -205,16 +208,40 @@ def admit(skill: str, params: Dict, obs: Optional[Dict], frame: Optional[Dict], 
     return {"ok": True, "why": None, "checks": checks, "step": step}
 
 
-def watch(job: Dict, obs: Optional[Dict], frame: Optional[Dict], now_wall: float, sigma_xy: float) -> Optional[str]:
+def watch(job: Dict, obs: Optional[Dict], frame: Optional[Dict], now_wall: float, sigma_xy: float,
+          sim_now: Optional[float] = None) -> Optional[str]:
     """During motion, on each NEW frame: stop when observations go stale or a return enters what is left of the step
-    (stop disk while turning, straight margin along the remaining distance). Returns the stop reason or None."""
-    if obs is None or obs.get("status") != "ok":
-        if now_wall - float(job.get("last_ok_wall", now_wall)) > TC.OBS_MAX_AGE_S:
-            return f"top-camera observation not ok for > {TC.OBS_MAX_AGE_S} s during motion: {(obs or {}).get('status')}"
-        return None
-    if now_wall - float(obs.get("t_wall") or 0.0) > TC.OBS_MAX_AGE_S:
-        return f"top-camera observation older than {TC.OBS_MAX_AGE_S} s during motion"
-    job["last_ok_wall"] = float(obs["t_wall"])
+    (stop disk while turning, straight margin along the remaining distance). Returns the stop reason or None.
+    sim_now None (default): freshness in wall time (today's rule). sim_now given (CROSSBOT_G1_FRESHNESS_CLOCK=sim): the same
+    OBS_MAX_AGE_S in sim time, plus a wall watchdog: no new frame for > WATCHDOG_NO_FRAME_WALL_S wall stops the motion."""
+    if sim_now is None:
+        if obs is None or obs.get("status") != "ok":
+            if now_wall - float(job.get("last_ok_wall", now_wall)) > TC.OBS_MAX_AGE_S:
+                return f"top-camera observation not ok for > {TC.OBS_MAX_AGE_S} s during motion: {(obs or {}).get('status')}"
+            return None
+        if now_wall - float(obs.get("t_wall") or 0.0) > TC.OBS_MAX_AGE_S:
+            return f"top-camera observation older than {TC.OBS_MAX_AGE_S} s during motion"
+        job["last_ok_wall"] = float(obs["t_wall"])
+    else:
+        fid = (frame or {}).get("frame_id")
+        if fid is not None and fid != job.get("wd_fid"):
+            job["wd_fid"], job["wd_wall"] = fid, now_wall
+        if now_wall - float(job.setdefault("wd_wall", now_wall)) > TC.WATCHDOG_NO_FRAME_WALL_S:
+            return f"no new top-camera frame for > {TC.WATCHDOG_NO_FRAME_WALL_S} s wall during motion (watchdog)"
+        _, bad_now = TC.sim_age(sim_now, sim_now)
+        if bad_now:                                    # controller sim clock itself unusable: stop (fail closed)
+            return f"sim clock unusable during motion: {bad_now}"
+        if obs is None or obs.get("status") != "ok":
+            since, bad = TC.sim_age(sim_now, job.get("last_ok_sim", sim_now))
+            if bad or since > TC.OBS_MAX_AGE_S:
+                return f"top-camera observation not ok for > {TC.OBS_MAX_AGE_S} s (sim time) during motion: {(obs or {}).get('status')}" + (f" ({bad})" if bad else "")
+            return None
+        age, bad = TC.sim_age(sim_now, obs.get("t_sim"))
+        if bad:
+            return f"top-camera observation refused during motion: {bad}"
+        if age > TC.OBS_MAX_AGE_S:
+            return f"top-camera observation older than {TC.OBS_MAX_AGE_S} s (sim time) during motion"
+        job["last_ok_sim"] = float(obs["t_sim"])
     if frame is None or frame.get("frame_id") == job.get("last_frame"):
         return None
     job["last_frame"] = frame.get("frame_id")
