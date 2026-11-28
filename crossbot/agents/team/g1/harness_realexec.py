@@ -44,6 +44,25 @@ class StubBody:
         self.perc, self.fixture_perc = None, {}
         # LABELLED harness fixture: people result of the fixture frames: ok (none seen) | unavailable | none (no result, pending)
         self.fixture_people = os.environ.get("CROSSBOT_HARNESS_FIXTURE_PEOPLE", "ok")
+        # LABELLED harness fixture (v10Review): fixture frames go through the producer's REAL PerceptionWorker with a FAKE segmenter
+        # that returns one 'person' mask over a depth patch drawn into the fixture depth: sparse (two depth clusters of 45 points
+        # each, below PERSON_MIN_POINTS) | nodepth (mask over pixels without valid depth) | arm (mask over the robot's own hand,
+        # depth from its encoder-FK segment). Not a measurement.
+        self.fixture_seg = os.environ.get("CROSSBOT_HARNESS_FIXTURE_SEG") or None
+        self._seg_patch = None
+        if frames == "fixture" and self.fixture_seg:
+            from crossbot.robots.g1.top_perception import PerceptionWorker
+            body = self
+            class _FakeSeg:
+                name = "harness fake segmenter (labelled fixture)"
+                def segment(self_, rgb, concepts):
+                    class D: pass
+                    d = D(); p = body._seg_patch or {}
+                    d.mask = p.get("mask", np.zeros((480, 640), bool)); d.score = 0.9; d.label = "person"
+                    vv, uu = np.nonzero(d.mask)
+                    d.box_xyxy = [float(uu.min()), float(vv.min()), float(uu.max()), float(vv.max())] if len(uu) else [0.0, 0.0, 0.0, 0.0]
+                    return [d]
+            self.perc = PerceptionWorker(lambda: _FakeSeg())
         if frames == "tc_r1":
             self._load_tc_r1()
             if use_sam3:
@@ -76,14 +95,14 @@ class StubBody:
         return next((f for f in reversed(self._ring) if f["frame_id"] == frame_id), None)
 
     def top_perception(self, frame_id):
-        if self.kind == "fixture":
+        if self.kind == "fixture" and self.perc is None:
             return self.fixture_perc.get(frame_id, {"status": "pending", "why": "fixture frame not perceived"})
         if self.perc is None:
             return {"status": "unavailable", "why": "harness: SAM 3 not used"}
         return self.perc.result(frame_id)
 
     def top_perception_completed(self):
-        if self.kind == "fixture":
+        if self.kind == "fixture" and self.perc is None:
             return list(self.fixture_perc)
         return [] if self.perc is None else self.perc.completed()
 
@@ -96,7 +115,9 @@ class StubBody:
             self.next_t = t + 0.2; self.n += 1
             fr = self._fixture_frame(t) if self.kind == "fixture" else self._tc_frame(t)
             self._top = fr; self._ring = (self._ring + [fr])[-self.ring_keep:]
-            if self.kind == "fixture":
+            if self.kind == "fixture" and self.perc is not None:
+                self.perc.submit(fr)
+            elif self.kind == "fixture":
                 if self.fixture_people == "none":
                     pass                                       # no perception result at all (people stay pending)
                 else:
@@ -163,7 +184,55 @@ class StubBody:
                 "T_base_cam": T_bc, "base_height_m": self.zb,
                 "lidar": {"frame_id": f"fixture@{t:.3f}", "t_sim": round(t, 4), "xyz_base": P_b, "T_base_lidar": T_bl,
                           "fov_el_deg": (-90.0, 90.0)},                                  # FULL-SPHERE fixture, not the MID-360
-                "self_segments_base": self._segs(np.eye(4)), "pose_est": self._pose_est(t)}
+                "self_segments_base": self._segs(np.eye(4)), "pose_est": self._pose_est(t)} if not self.fixture_seg else \
+            self._with_seg_patch({"frame_id": fid, "rgb_frame_id": fid, "t_sim": round(t, 4), "t_wall": time.time(),
+                "rgb": np.full((480, 640, 3), 128, np.uint8), "depth": np.zeros((480, 640), np.float32), "K": TC.intrinsics(),
+                "T_base_cam": T_bc, "base_height_m": self.zb,
+                "lidar": {"frame_id": f"fixture@{t:.3f}", "t_sim": round(t, 4), "xyz_base": P_b, "T_base_lidar": T_bl, "fov_el_deg": (-90.0, 90.0)},
+                "self_segments_base": self._segs(np.eye(4)), "pose_est": self._pose_est(t)})
+
+    def _with_seg_patch(self, fr):
+        """Draw the labelled fixture person patch into the frame's depth (computed once: camera-relative, robot-pose independent)."""
+        K, T, zb = np.asarray(fr["K"], float), np.asarray(fr["T_base_cam"], float), float(fr["base_height_m"])
+        if self._seg_patch is None:
+            H, W = fr["depth"].shape
+            def z_at(v, u, d):                                     # floor-up base z of pixel (u, v) at camera depth d
+                pc = np.array([(u + 0.5 - K[0, 2]) / K[0, 0] * d, (v + 0.5 - K[1, 2]) / K[1, 1] * d, d])
+                return float((T[:3, :3] @ pc + T[:3, 3])[2] + zb)
+            mask = np.zeros((H, W), bool); dep = np.zeros((H, W), np.float32); info = {"mode": self.fixture_seg}
+            u0 = W // 2 - 5
+            if self.fixture_seg == "sparse":
+                v0 = min(range(0, H - 9, 3), key=lambda v: abs(z_at(v + 4, u0, 2.5) - 1.0) + abs(z_at(v + 4, u0 + 7, 3.2) - 1.0))
+                mask[v0:v0 + 9, u0:u0 + 10] = True
+                dep[v0:v0 + 9, u0:u0 + 5] = 2.5; dep[v0:v0 + 9, u0 + 5:u0 + 10] = 3.2
+                info.update(v0=v0, u0=u0, px=int(mask.sum()), cluster_px=[45, 45], depths=[2.5, 3.2], z=[round(z_at(v0 + 4, u0, 2.5), 2), round(z_at(v0 + 4, u0 + 7, 3.2), 2)])
+            elif self.fixture_seg == "nodepth":
+                v0 = H // 2 - 15
+                mask[v0:v0 + 30, W // 2 - 15:W // 2 + 15] = True             # depth stays 0 there: no valid depth under the mask
+                info.update(v0=v0, px=int(mask.sum()), depth="0 (invalid)")
+            elif self.fixture_seg == "arm":
+                Ti = np.linalg.inv(T); best = None
+                for sg in fr.get("self_segments_base") or []:
+                    p0, p1 = np.asarray(sg[0], float), np.asarray(sg[1], float)
+                    for a in np.linspace(0, 1, 21):
+                        p = p0 + a * (p1 - p0); q = p.copy(); q[2] -= zb
+                        pc = Ti[:3, :3] @ q + Ti[:3, 3]
+                        if pc[2] <= 0.25:
+                            continue
+                        u, v = K[0, 0] * pc[0] / pc[2] + K[0, 2], K[1, 1] * pc[1] / pc[2] + K[1, 2]
+                        if 6 <= u < W - 6 and 6 <= v < H - 6 and (best is None or pc[2] < best[2]):
+                            best = (int(u), int(v), float(pc[2]))
+                if best:
+                    u, v, d = best
+                    mask[v - 5:v + 5, u - 5:u + 5] = True; dep[v - 5:v + 5, u - 5:u + 5] = d
+                    info.update(u=u, v=v, depth=round(d, 3), px=int(mask.sum()))
+                else:
+                    info.update(error="no own-body segment point projects into the top camera image")
+            self._seg_patch = {"mask": mask, "depth": dep, "info": info}
+            print("[harness] fixture person patch", json.dumps(info), flush=True)
+        p = self._seg_patch
+        fr["depth"] = np.where(p["mask"] & (p["depth"] > 0), p["depth"], fr["depth"]).astype(np.float32)
+        return fr
 
     def _load_tc_r1(self):
         from PIL import Image
