@@ -70,7 +70,8 @@ def _ts(v) -> Optional[float]:
 
 def order_of(ctx, task: Dict[str, Any], person: str, cup: str) -> Tuple[Optional[Dict[str, Any]], str]:
     """(order, why): the completed serve_coffee task among this delivery's causes (its own record or its offer event in the
-    task log) that names the SAME person and explicitly the SAME cup, was claimed by a robot, and has a valid creation time."""
+    task log) that names the SAME person and has the SAME cup (named at offer or bound by the accepting station, the env of its
+    accept event), was claimed by a robot, and has a valid creation time."""
     causes = list(task.get("causes") or [])
     if not causes:
         try:
@@ -96,8 +97,10 @@ def order_of(ctx, task: Dict[str, Any], person: str, cup: str) -> Tuple[Optional
             continue
         if p.get("person") != person:
             why = f"order {c} is for {p.get('person')!r}, not {person!r}"; continue
-        if not p.get("cup") or p.get("cup") != cup:
-            why = f"order {c} names cup {p.get('cup')!r}, the delivery names {cup!r}"; continue
+        from .order_admission import order_cup
+        oc = order_cup(ctx.log, {**o, "task_id": c})         # named at offer, or bound by the station at accept
+        if not oc or oc != cup:
+            why = f"order {c} has cup {oc!r} (named or bound at accept), the delivery names {cup!r}"; continue
         if str(o.get("status") or "") != "completed":
             why = f"order {c} is {o.get('status')!r}, not completed"; continue
         if not o.get("claimed_by"):

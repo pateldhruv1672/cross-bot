@@ -263,6 +263,11 @@ class PlannerAgent(Agent):
             upd["step_records"] = list(upd.get("step_records") or []) + outc
             return Command(goto=cmd.goto, update=upd)
 
+    def reobserve_for_accept(self, task):
+        """Optional callable(task) for check_preconditions: re-measure through this team's own perception once when an
+        accept-time check (e.g. the order's cup) fails. None (default): no re-observation; teams override (xArm: inspect)."""
+        return None
+
     def intake(self, state):
         t = state["task"]
         ok, why = self.decide_claim(state)
@@ -274,7 +279,7 @@ class PlannerAgent(Agent):
             return Command(goto=END, update={"phase": "lost", "outcome": {"status": "claim_refused", "reason": "another robot holds it or it closed"},
                                              "route": [self.visit("claim refused")]})
         t = {**t, "token": token}
-        res = self.ho.check_preconditions(t)
+        res = self.ho.check_preconditions(t, reobserve=self.reobserve_for_accept(t))
         if not res.ok:
             why = "preconditions not verified in fresh memory: " + "; ".join(res.missing + res.stale)
             offers = []
