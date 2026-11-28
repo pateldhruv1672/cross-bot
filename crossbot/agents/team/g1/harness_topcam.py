@@ -455,7 +455,8 @@ def main(argv=None):
         agree.append({"file": name, "producer_check_fresh": check_fresh(ob, max_age_s=3600), "team_refusal": TVm.refusal(ob, 3600, producer_bound=False)})
     terminal = [x for x in j if x.get("kind") == "terminal_refusal"]
     gates = [{k: x.get(k) for k in ("step", "cited_frame", "cited_kind", "cited_age_s", "decision_latency_s", "live_frame", "live_age_s",
-                                    "live_people_frame", "live_people_age_s", "why_no_live")} for x in j if x.get("kind") == "dispatch_gate"]
+                                    "live_people_frame", "live_people_age_s", "cited_people_frame", "cited_people_age_s_at_decision", "why_no_live")}
+             for x in j if x.get("kind") == "dispatch_gate"]
     decisions_lat = [{"kind": x.get("kind"), "latency_s": x.get("latency_s"), "cost": x.get("cost"),
                       "choice": (x.get("action") or [s.get("skill") for s in (x.get("plan") or [])])} for x in j if x.get("kind") in ("plan", "refresh_decision")]
     stances = [c["params"].get("stance") for c in exe.cmds if c["skill"] == "approach"]

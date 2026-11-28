@@ -102,6 +102,7 @@ class StubBody:
                 else:
                     ppl = self._fixture_people(fr)
                     self.fixture_perc[fr["frame_id"]] = {"status": "ok", "frame_id": fr["frame_id"], "segmenter": "fixture (no detector)", "latency_s": 0.0,
+                                                         "capture_t_wall": ppl.get("capture_t_wall", fr.get("t_wall")),
                                                          "people": ppl, "tables": {"status": "ok", "items": []}}
                 for k in list(self.fixture_perc)[:-self.ring_keep]:
                     self.fixture_perc.pop(k, None)
