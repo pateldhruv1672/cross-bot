@@ -62,7 +62,8 @@ def read(ctx) -> Dict[str, Any]:
         except Exception as e:
             ctx.journal("top_view_file_error", error=f"{type(e).__name__}: {str(e)[:200]}")
     xd = (ev or {}).get("exec_dir") or (str(Path(start_pose_file()).parent) if start_pose_file() else None)
-    out = {"view": (ev or {}).get("top_view"), "perceived": (ev or {}).get("top_view_perceived"), "stored": stored_obs(xd),
+    s_geo, s_ppl = stored_scan(xd)
+    out = {"view": (ev or {}).get("top_view"), "perceived": (ev or {}).get("top_view_perceived"), "stored": s_geo, "stored_people": s_ppl,
            "exec_dir": xd, "loaded_motion": (ev or {}).get("loaded_motion"),
            "pose_estimate": (ev or {}).get("pose_estimate"), "via": via, "read_at": time.time()}
     ctx.extra["g1_view"] = out
@@ -72,27 +73,40 @@ def read(ctx) -> Dict[str, Any]:
 STORE_SCAN = 12          # newest stored observations examined per read (frame ids are monotonic)
 
 
-def stored_obs(exec_dir) -> Optional[Dict[str, Any]]:
-    """T13-1 (option B, coordinator v13r2Hold): the newest observation the executor stored at capture next to the frame's raw files
-    (<exec_dir>/top/<frame_id>_obs.json, geometry intact, status as at capture), with status ok. Planning context only: the live
-    dispatch check (S19) never uses it. None when the executor stores none (older executors) or none is ok. Never raises."""
+def stored_scan(exec_dir):
+    """T13-1 (option B, coordinator v13r2Hold): the executor stores each frame's observation as published at capture next to the
+    frame's raw files (<exec_dir>/top/<frame_id>_obs.json: geometry intact, status at capture; completed with that frame's people
+    and tables once SAM 3 finished it). Returns (newest stored observation with status ok and geometry, newest stored observation
+    whose people are ok). Planning context only: the live dispatch check (S19) never uses them. (None, None) when the executor
+    stores none (older executors). Never raises."""
+    geo = ppl = None
     try:
         if not exec_dir:
-            return None
+            return None, None
         top = Path(exec_dir) / "top"
         if not top.is_dir():
-            return None
+            return None, None
         for p in sorted(top.glob("*_obs.json"), reverse=True)[:STORE_SCAN]:
             try:
                 o = json.loads(p.read_text(encoding="utf-8"))
             except Exception:
                 continue                                    # being written; take the next older one
-            if isinstance(o, dict) and o.get("status") in (None, "ok") and o.get("sectors") is not None:
-                o["_source"] = "store:" + p.name
-                return o
+            if not isinstance(o, dict):
+                continue
+            o["_source"] = "store:" + p.name
+            if geo is None and o.get("status") in (None, "ok") and o.get("sectors") is not None:
+                geo = o
+            if ppl is None and (o.get("people") or {}).get("status") == "ok":
+                ppl = o
+            if geo is not None and ppl is not None:
+                break
     except Exception:
-        return None
-    return None
+        return geo, ppl
+    return geo, ppl
+
+
+def stored_obs(exec_dir) -> Optional[Dict[str, Any]]:
+    return stored_scan(exec_dir)[0]
 
 
 def cached(ctx, max_age_s: float = 2.0) -> Dict[str, Any]:
@@ -473,7 +487,10 @@ def newest_people(view: Dict[str, Any], limits, now: Optional[float] = None):
     people (status ok, people capture <= perceived_max_age_s) captured most recently. Returns (frame, why_none). Only its people
     are used; its geometry never is."""
     cands, whys = [], []
-    for label, tv in (("latest", (view or {}).get("view")), ("perceived", (view or {}).get("perceived"))):
+    for label, tv in (("latest", (view or {}).get("view")), ("perceived", (view or {}).get("perceived")),
+                      ("stored", (view or {}).get("stored_people"))):           # T13-1: people of a stored frame SAM 3 finished
+        if tv is None and label == "stored":
+            continue
         w = people_usable(tv, limits, now)
         if w is None:
             cands.append((people_age_s(tv, now), tv))
