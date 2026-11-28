@@ -133,7 +133,10 @@ class CoreLiveWorldServer(LiveWorldServer):
                  # fail-closed readers (Go2 walk gate) whether the executor actually published a finite sigma
                  # known only with a finite published sigma AND a finite publication time (no t_wall: the ingest would stamp
                  # receipt time and an old pose would look fresh)
-                 "position_std_known": _finite((rd.get("pose_estimate") or {}).get("sigma_xy_m")) and _finite(rd.get("t_wall"))}]
+                 "position_std_known": _finite((rd.get("pose_estimate") or {}).get("sigma_xy_m")) and _finite(rd.get("t_wall")),
+                 # the executor's simulation time at this publication: lets readers measure ages in simulation time (a slow
+                 # simulation stretches wall time; core/order_admission and Go2 sighting windows)
+                 "t_sim": rd.get("sim_t") if _finite(rd.get("sim_t")) else None}]
 
     def ready_person_facts(self, robot: str, max_age_s: float = 120.0) -> list:
         """E4 contract (2026-11-27): any executor may publish anonymous person sightings from its OWN sensors in ready.json

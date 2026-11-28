@@ -86,34 +86,76 @@ def sightings(g, since_wall: float) -> List[Dict[str, Any]]:
     return out
 
 
-def arrival_evidence_from(get_mem, window_s: float = 600.0):
-    """Arrival evidence for customer memory: did a robot's own camera see a person WALK up to this place? A trail is two or more
-    sightings by one observer at most 8 s apart that moved 0.3 m or more at walking speed (<= 1.6 m/s). It counts for the place
-    nearest to the trail's last point among all present and newly seen people (within 3 m), and only if that observer did not
-    see someone standing still at this place before the trail began. Returns a short description, or None."""
+def sim_now(g) -> Optional[float]:
+    """Newest simulation time any robot published into shared memory: ready-pose facts ('t_sim:<v>' evidence, refreshed every
+    poll) and sightings (observed_position t_sim). None if nothing carries one."""
+    best = None
+    for f in list(getattr(g, "facts", {}).values()):
+        for e in (f.evidence or []):
+            s = str(e)
+            m = re.match(r"t_sim:([\d.]+)$", s) or (re.search(r"\bt_sim=([\d.]+)", s) if s.startswith("observed_position:") else None)
+            if m:
+                try:
+                    v = float(m.group(1))
+                except Exception:
+                    continue
+                best = v if best is None or v > best else best
+    return best
+
+
+def arrival_evidence_from(get_mem, window_s: float = 600.0, min_walk_m: float = 1.0):
+    """Arrival evidence for customer memory: did a robot's own camera see a person WALK up to this place?
+    Sightings are grouped per observer into person tracks: each sighting continues the nearest earlier track it could have
+    walked from (0 < dt <= 8 s, distance <= 1.6 m/s * dt + 0.3 m); sightings of one frame never link to each other, so two
+    people seen together are not one person jumping between them (e2ediag_3a replay). A track is a walk when its steps of
+    0.3 m or more span at least min_walk_m from first to last (jitter of someone seated or standing is not a walk). The walk
+    counts for the place nearest to its last point among all present and newly seen people (within 3 m), and only if that
+    observer saw nobody at this place before the walk began. The window is SIMULATION time (window_s before the current
+    simulation time published with ready poses, else the newest sighting's frame time): a slow simulation stretches wall time (e2ediag_3a ran at about 0.17x, so a 600 s wall window
+    dropped every sighting of the first 100 sim s). Returns a short description, or None."""
     def ev(xy, others):
-        S = [s for s in sightings(get_mem(), time.time() - window_s) if s["t_sim"] is not None]
+        g_ = get_mem()
+        S = [s for s in sightings(g_, 0.0) if s["t_sim"] is not None]
+        if not S:
+            return None
+        t_now = sim_now(g_) or max(s["t_sim"] for s in S)        # current simulation time (ready poses), else the newest sighting
+        S = [s for s in S if s["t_sim"] >= t_now - window_s]
         by = {}
         for s in sorted(S, key=lambda s: s["t_sim"]):
             by.setdefault(s["observer"], []).append(s)
         for obs, L in by.items():
-            moving = []
-            for a, b in zip(L, L[1:]):
-                dt, d = b["t_sim"] - a["t_sim"], math.dist(a["xy"], b["xy"])
-                if 0 < dt <= 8.0 and 0.3 <= d <= 1.6 * dt + 0.3:
-                    moving += [a, b]
-            if not moving:
-                continue
-            end, start = max(moving, key=lambda s: s["t_sim"]), min(moving, key=lambda s: s["t_sim"])
-            cands = [list(xy)] + [list(o) for o in others]
-            near = min(range(len(cands)), key=lambda i: math.dist(end["xy"], cands[i]))
-            if near != 0 or math.dist(end["xy"], xy) > 3.0:
-                continue
-            if any(math.dist(s["xy"], xy) <= 0.8 and s["t_sim"] < start["t_sim"] and s not in moving for s in L):
-                continue
-            n = len({id(s) for s in moving})
-            return (f"seen walking by {obs}'s own camera: {n} sightings over {end['t_sim'] - start['t_sim']:.0f} sim s, last at "
-                    f"({end['xy'][0]:.2f}, {end['xy'][1]:.2f}), {math.dist(end['xy'], xy):.1f} m from this place")
+            tracks = []
+            for s in L:
+                best, bd = None, None
+                for tr in tracks:
+                    a = tr[-1]
+                    dt = s["t_sim"] - a["t_sim"]
+                    if dt <= 0 or dt > 8.0:
+                        continue
+                    d = math.dist(a["xy"], s["xy"])
+                    if d <= 1.6 * dt + 0.3 and (bd is None or d < bd):
+                        best, bd = tr, d
+                if best is not None:
+                    best.append(s)
+                else:
+                    tracks.append([s])
+            for tr in sorted(tracks, key=lambda tr: -tr[-1]["t_sim"]):
+                steps = [(a, b) for a, b in zip(tr, tr[1:]) if math.dist(a["xy"], b["xy"]) >= 0.3]
+                if not steps:
+                    continue
+                start, end = steps[0][0], steps[-1][1]
+                if math.dist(start["xy"], end["xy"]) < min_walk_m:
+                    continue
+                cands = [list(xy)] + [list(o) for o in others]
+                near = min(range(len(cands)), key=lambda i: math.dist(end["xy"], cands[i]))
+                if near != 0 or math.dist(end["xy"], xy) > 3.0:
+                    continue
+                if any(math.dist(s["xy"], xy) <= 0.8 and s["t_sim"] < start["t_sim"] for s in L):
+                    continue
+                n = tr.index(end) - tr.index(start) + 1
+                return (f"seen walking by {obs}'s own camera: {n} sightings over {end['t_sim'] - start['t_sim']:.0f} sim s, "
+                        f"{math.dist(start['xy'], end['xy']):.1f} m walked, last at ({end['xy'][0]:.2f}, {end['xy'][1]:.2f}), "
+                        f"{math.dist(end['xy'], xy):.1f} m from this place")
         return None
     return ev
 
@@ -376,7 +418,15 @@ Answer only JSON: {{"plan": [<one step as {{"skill": "<name>", "params": {{...}}
         """Anonymous person sightings (sees_person, E4 contract) from ANY robot in the last max_age_s, newest per person (a walking
         person's older cells within walking reach of a newer sighting are dropped), more than 0.8 m from every present customer
         in this robot's memory. Facts only; the planner decides."""
-        S = sorted(sightings(self.ctx.mem(), now - max_age_s), key=lambda s: -s["t"])
+        # window in SIMULATION time (the newest sighting's frame time minus max_age_s): at the e2ediag_3a real-time factor
+        # (~0.17x) a 30 s wall window held about 5 sim s of sightings; sightings without a frame time keep the wall window
+        g_ = self.ctx.mem()
+        S_all = sightings(g_, 0.0)
+        t_sim_now = sim_now(g_)                                      # current simulation time from ready poses (refreshed every poll)
+        if t_sim_now is None:
+            t_sim_now = max((s["t_sim"] for s in S_all if s["t_sim"] is not None), default=None)
+        S = sorted([s for s in S_all if (s["t_sim"] >= t_sim_now - max_age_s if (s["t_sim"] is not None and t_sim_now is not None)
+                                         else s["t"] >= now - max_age_s)], key=lambda s: -s["t"])
         kept = []
         for s in S:
             if any(math.dist(s["xy"], k["xy"]) <= min(3.0, 1.2 * max(0.0, k["t"] - s["t"]) + 0.3) for k in kept):
@@ -386,7 +436,8 @@ Answer only JSON: {{"plan": [<one step as {{"skill": "<name>", "params": {{...}}
         for s in kept:
             if any(c.get("status") == "present" and c.get("xy") and math.dist(s["xy"], c["xy"][:2]) <= 0.8 for c in cust.values()):
                 continue
-            rows.append(f"- at ({s['xy'][0]:.2f}, {s['xy'][1]:.2f}) +- {s['std']} m, seen by {s['observer']} {int(now - s['t'])} s ago"
+            ago = f"{t_sim_now - s['t_sim']:.0f} sim s ago" if (s["t_sim"] is not None and t_sim_now is not None) else f"{int(now - s['t'])} s ago"
+            rows.append(f"- at ({s['xy'][0]:.2f}, {s['xy'][1]:.2f}) +- {s['std']} m, seen by {s['observer']} {ago}"
                         + (f", in view for about {float(s['first_seen_age_s']):.0f} s" if s.get("first_seen_age_s") else "")
                         + ", identity unknown (not VLM-confirmed)")
         return "\n".join(rows[:6]) or "none"

@@ -145,6 +145,15 @@ class HandoverTools:
     def offer(self, kind: str, params: Dict[str, Any], cause: Optional[str] = None, evidence: Sequence[str] = (),
               recipient: Optional[str] = None, vouched: Sequence[str] = (), via: str = "planner") -> Dict[str, Any]:
         payload = H.make_payload(self.ctx.pack, kind, params, known=self.ctx.memory_ids() | set(vouched))
+        from . import order_admission as OA
+        if kind in OA.ORDER_KINDS:                    # validity of the order itself (one per guest per visit, fresh cup); never offers
+            ok, why = OA.admit_order(self.log, kind, payload["params"], cause)
+            if ok:
+                ok, why2 = OA.cup_ready(self.ctx.mem(), self.ctx.pack, kind, payload["params"].get("cup"))
+                why = why if ok else why2
+            if not ok:
+                self._j("offer_refused", kind=kind, params=payload["params"], cause=cause, reason=why, via=via)
+                raise ValueError(f"order refused: {why}")
         tid = H.task_id_for(self.ctx.robot, kind, payload["params"], cause or self.ctx.ns)
         self.log.offer(tid, kind, self.ctx.robot, recipient=recipient, required_capabilities=payload["required_skills"],
                        refs=payload["refs"], evidence=list(evidence), causes=[cause] if cause else [], payload=payload,
@@ -161,7 +170,16 @@ class HandoverTools:
         """Fresh-memory re-verification of the kind's preconditions (what accept() requires)."""
         p = task["payload"]; k = self.ctx.pack.handovers[p["kind"]]
         self.ctx.refresh()
-        return H.check_atoms(self.ctx.mem(), list(k.preconditions or []), dict(p["params"]), time.time(), k.freshness_s, block_g=self.ctx.canvas.g)
+        res = H.check_atoms(self.ctx.mem(), list(k.preconditions or []), dict(p["params"]), time.time(), k.freshness_s, block_g=self.ctx.canvas.g)
+        from . import order_admission as OA
+        if p["kind"] in OA.ORDER_KINDS:              # admission validity at accept: rule 1 against the log, rule 2 seen by THIS station
+            ok, why = OA.admit_order(self.log, p["kind"], dict(p["params"]), exclude=task.get("task_id"))
+            ok2, why2 = OA.cup_ready(self.ctx.mem(), self.ctx.pack, p["kind"], dict(p["params"]).get("cup"), station=self.ctx.robot)
+            for good, reason in ((ok, why), (ok2, why2)):
+                if not good:
+                    res.ok = False
+                    res.missing.append("order admission: " + reason)
+        return res
 
     def accept(self, task, token, env) -> Dict[str, Any]:
         k = self.ctx.pack.handovers[task["payload"]["kind"]]

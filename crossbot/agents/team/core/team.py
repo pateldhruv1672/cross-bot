@@ -298,8 +298,22 @@ class PlannerAgent(Agent):
     def fail(self, state, why):
         t = state["task"]
         rec = self.ho.fail(t, t["token"], why)
-        return Command(goto=END, update={"phase": "failed", "outcome": {"status": "failed", "reason": why}, "handovers": [rec],
+        recs = [rec] + self.publish_delivery_outcome(t, "failed")
+        return Command(goto=END, update={"phase": "failed", "outcome": {"status": "failed", "reason": why}, "handovers": recs,
                                          "route": [self.visit("failed: " + why)]})
+
+    def publish_delivery_outcome(self, t, status) -> List[Dict[str, Any]]:
+        """Shared record of how a delivery to a person ended (order admission reads it; core/order_admission.py). Not a served fact."""
+        try:
+            from .order_admission import delivery_outcome, DELIVERY_OUTCOME
+            p = delivery_outcome(self.ctx, t, status)
+            if not p:
+                return []
+            return [self.ho.publish(DELIVERY_OUTCOME, p, refs=[x for x in (p.get("person"), p.get("table")) if x],
+                                    causes=[p["order"]] if p.get("order") else [], task_id=t.get("task_id"))]
+        except Exception as e:
+            self.ctx.journal("delivery_outcome_error", task=t.get("task_id"), error=f"{type(e).__name__}: {str(e)[:200]}")
+            return []
 
     def follow_ons(self, state, check) -> List[Dict[str, Any]]:
         """Team mode (issue F1): after its goal holds, the planner itself decides whether work must follow for whoever
@@ -341,6 +355,7 @@ class PlannerAgent(Agent):
                 recs.append({"op": "served", **sv})
         except Exception as e_:
             self.ctx.journal("served_record_error", task=t.get("task_id"), error=f"{type(e_).__name__}: {str(e_)[:200]}")
+        recs += self.publish_delivery_outcome(t, "completed")
         offered = {h.get("kind") for h in state.get("handovers") or [] if h.get("op") == "offer"}
         if not self.ctx.baseline:
             recs += self.follow_ons(state, check)

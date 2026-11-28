@@ -54,6 +54,8 @@ class BodyAdapter:
                 # the publisher's own sigma as evidence (memory facts carry no std field); 'unknown' when the executor published
                 # none (live.ready_pose_facts position_std_known False), so fail-closed readers do not take the 0.05 m default
                 ev.append("position_std:unknown" if f.get("position_std_known") is False else "position_std:%.4f" % float(f["position_std"]))
+            if f.get("t_sim") is not None and f["predicate"] not in self.OBJECT_POSITION_PREDICATES:
+                ev.append("t_sim:%s" % f.get("t_sim"))      # publication simulation time (ready pose); sightings carry it in observed_position
             if f["predicate"] in self.OBJECT_POSITION_PREDICATES and f.get("position") is not None:
                 ev.append("observed_position:%s std=%s t_sim=%s sensor=%s confirmed=%s first_seen_age_s=%s" % (
                     ",".join("%.2f" % float(v) for v in f["position"][:2]), f.get("position_std"), f.get("t_sim"),
