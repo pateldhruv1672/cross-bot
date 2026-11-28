@@ -25,6 +25,7 @@ class StubExecutor(threading.Thread):
         super().__init__(daemon=True)
         self.d, self.pose, self.ev, self.people_mode, self.holding = d, list(pose), evidence_img, people, holding
         self.mode, self.n, self.stop_ev, self.done, self.cmds, self.frames, self.cov = "ok", 0, threading.Event(), set(), [], [], []
+        self.person_close, self.obstacle = False, False
         for sub in ("cmd", "res", "top", "coverage_req", "coverage_res"):
             (d / sub).mkdir(parents=True, exist_ok=True)
         self.last_view, self.perceived = None, None
@@ -54,6 +55,8 @@ class StubExecutor(threading.Thread):
         secs = [{"bearing_deg": b, "nearest_return_m": (1.0 if b == 0 else 2.2), "floor_observed_to_m": (2.6 if abs(b) <= 30 else (0.9 if abs(b) <= 60 else None)),
                  "bounded_by": ("depth: table edge" if b == 0 else "MID-360 return"), "points": 400} for b in range(-180, 180, 30)]
         secs = [dict(s, nearest_return_m=3.4) if s["bearing_deg"] in (-30, 30) else s for s in secs]
+        if self.obstacle:                                    # something appeared 0.6 m ahead
+            secs = [dict(s, nearest_return_m=0.6, floor_observed_to_m=0.55, bounded_by="depth: new object") if s["bearing_deg"] == 0 else s for s in secs]
         self.last_view = {"status": "ok", "why": None, "frame_id": fid, "t_sim": round(self.n * 0.2, 2), "t_wall": t, "age_s": 0.0, "max_age_s": 0.5,
                           "pose_est": self._pose_est(), "provenance": {"camera": "harness stub", "simulator_truth_used": False},
                           "rgb": {"path": str(p), "frame_id": fid, "sha256": hashlib.sha256(p.read_bytes()).hexdigest(), "t_sim": round(self.n * 0.2, 2), "t_wall": t},
@@ -64,7 +67,9 @@ class StubExecutor(threading.Thread):
             pv = json.loads(json.dumps(self.last_view))
             if self.people_mode == "ok":
                 pv["people"] = {"status": "ok", "frame_id": fid, "segmenter": "stub", "latency_s": 0.4,
-                                "items": [{"score": 0.9, "xy_base": [0.78, 2.9], "range_m": 3.0, "bearing_deg": 75.0, "nearest_point_m": 2.8, "std_m": 0.12}]}
+                                "items": [({"score": 0.9, "xy_base": [0.26, 0.97], "range_m": 1.0, "bearing_deg": 75.0, "nearest_point_m": 0.9, "std_m": 0.12}
+                                          if self.person_close else
+                                          {"score": 0.9, "xy_base": [0.78, 2.9], "range_m": 3.0, "bearing_deg": 75.0, "nearest_point_m": 2.8, "std_m": 0.12})]}
             else:
                 pv["people"] = {"status": self.people_mode, "why": f"stub: people {self.people_mode}"}
             near_base, far_base = [0.9, 0.0], [1.7, 0.0]
@@ -151,7 +156,10 @@ ADV = {"skill": "advance", "params": {"bearing_deg": 0, "distance_m": 0.3}, "_ci
 SCRIPTS = {
     "ok": [{"skill": "look_around", "params": {}, "_cite": "right"}, dict(ADV)],
     "missing": [dict(ADV, _cite=None), {"skill": "look_around", "params": {}}],
-    "stale": [dict(ADV, _sleep=6.5)],
+    "stale": [dict(ADV, _sleep=6.5)],                  # run with --cited-max-age 5 (labelled) to exercise the age rule
+    "changed_person": [{"skill": "approach", "params": {"table": "table_c", "side": "near"}, "_cite": "right", "_change": "person_closer"}],
+    "changed_sector": [dict(ADV, _change="obstacle")],
+    "live_stale": [dict(ADV, _change="live_stale")],
     "mismatch": [dict(ADV, _cite="wrong")],
     "rotated": [dict(ADV, _rotate_out=True)],
     "people_pending": [{"skill": "approach", "params": {"table": "table_c", "side": "near"}, "_cite": "right"}],
@@ -191,6 +199,15 @@ class ScriptedPlanner:
             self.ctx.canvas.g.assert_fact("tray", "held_by", self.ctx.robot, time.time(), observer="operator", source="operator_fixture",
                                           evidence=["harness_topcam g1l1 setup"])
             self.exe.holding = True; self.exe.publish()
+        ch = st.pop("_change", None)
+        if ch == "person_closer":
+            self.exe.person_close = True
+        elif ch == "obstacle":
+            self.exe.obstacle = True
+        elif ch == "live_stale":
+            self.exe.mode = "stale"
+        if ch:
+            time.sleep(1.2)                                   # let the stub publish newer frames (perceived every 3rd frame)
         nap = st.pop("_sleep", 0)
         if nap:
             time.sleep(nap)                                   # a slow decision: the cited frame ages past cited_max_age_s
@@ -255,6 +272,23 @@ def main(argv=None):
     ns = f"test:agent_teams:g1topcam:{a.scenario}:{int(time.time())}:{secrets.token_hex(3)}"
     ctx = P.build_context("g1", a.pack, ns, tuple(srv.address), key, out / "local", backend="live",
                           planner=("qwen" if a.scenario == "qwen" else "none"), mode="team")
+    http_calls = []
+    if a.scenario == "qwen":
+        import urllib.request as _ur
+        _orig_urlopen = _ur.urlopen
+        def capped_urlopen(req, *x, **k):                  # HARD cap at the HTTP layer: every OpenRouter request counts
+            url = req.full_url if hasattr(req, "full_url") else str(req)
+            if "openrouter.ai" in url:
+                if len(http_calls) >= a.qwen_plans:
+                    http_calls.append({"url": url.split("?")[0], "refused": True, "t": time.time()})
+                    raise RuntimeError(f"harness HTTP cap: {a.qwen_plans} OpenRouter requests already sent")
+                rec = {"url": url.split("?")[0], "t_start": time.time()}
+                http_calls.append(rec)
+                resp = _orig_urlopen(req, *x, **k)
+                rec["t_headers_s"] = round(time.time() - rec["t_start"], 2)
+                return resp
+            return _orig_urlopen(req, *x, **k)
+        _ur.urlopen = capped_urlopen
     if a.scenario == "qwen":
         q = ctx.planner; n = {"plans": 0}; inner = q.ask_json
         def limited(prompt, key="plan", seed=None, _i=inner):
@@ -262,8 +296,9 @@ def main(argv=None):
             if key == "claim":                               # labelled: claim answered by the harness, no paid call
                 o = {"claim": True, "why": "harness (claim not sent to the model)"}
                 return o, json.dumps(o), 0.0
-            n["plans"] += 1                                  # HARD cap on every paid call (plan, refresh action, skill, offers)
+            n["plans"] += 1                                  # second cap (model-call level); the HTTP-layer cap above is binding
             if n["plans"] > a.qwen_plans:
+                http_calls.append({"url": "model-level cap", "refused": True, "t": time.time()})
                 raise RuntimeError(f"harness stop after {a.qwen_plans} real Qwen calls")
             (out / "prompts" / f"{n['plans']:02d}_{key}.txt").write_text(prompt)
             return _i(prompt, key=key, seed=seed) if seed is not None else _i(prompt, key=key)
@@ -300,10 +335,21 @@ def main(argv=None):
     log.offer(root, "deliver_tray", "operator", recipient=None, required_capabilities=payload["required_skills"], refs=payload["refs"],
               evidence=[], causes=[], payload=payload, event_id=f"{root}:offer")
     t0 = time.time()
-    try:
-        tick = tp.tick()
-    finally:
-        exe.stop_ev.set()
+    box = {}
+    def _run():
+        try:
+            box["tick"] = tp.tick()
+        except Exception as ex:                         # noqa: BLE001
+            box["tick"] = {"status": "error", "error": f"{type(ex).__name__}: {str(ex)[:300]}"}
+    th = threading.Thread(target=_run, daemon=True); th.start()
+    while th.is_alive():
+        th.join(2.0)
+        if a.scenario == "qwen" and any(c.get("refused") for c in http_calls):
+            time.sleep(20)                              # let the graph record the refusal, then stop (no further paid call is possible)
+            box.setdefault("tick", {"status": "stopped", "why": f"HTTP cap of {a.qwen_plans} OpenRouter requests reached"})
+            break
+    tick = box.get("tick")
+    exe.stop_ev.set()
     j = [json.loads(l) for l in (out / "local" / "g1" / "team_journal.jsonl").read_text().splitlines() if l.strip()]
     route = [{"agent": x.get("agent"), "note": str(x.get("note"))[:240]} for x in j if x.get("kind") == "route"]
     fb = [{"id": x.get("id"), "where": x.get("where")} for x in j if x.get("kind") == "fallback"]
@@ -322,13 +368,18 @@ def main(argv=None):
         ob = json.loads(pth.read_text()) if pth.exists() else None
         agree.append({"file": name, "producer_check_fresh": check_fresh(ob, max_age_s=3600), "team_refusal": TVm.refusal(ob, 3600, producer_bound=False)})
     terminal = [x for x in j if x.get("kind") == "terminal_refusal"]
+    gates = [{k: x.get(k) for k in ("step", "cited_frame", "cited_kind", "cited_age_s", "decision_latency_s", "live_frame", "live_age_s",
+                                    "live_people_frame", "live_people_age_s", "why_no_live")} for x in j if x.get("kind") == "dispatch_gate"]
+    decisions_lat = [{"kind": x.get("kind"), "latency_s": x.get("latency_s"), "cost": x.get("cost"),
+                      "choice": (x.get("action") or [s.get("skill") for s in (x.get("plan") or [])])} for x in j if x.get("kind") in ("plan", "refresh_decision")]
     stances = [c["params"].get("stance") for c in exe.cmds if c["skill"] == "approach"]
     plan_calls = len([x for x in j if x.get("kind") == "plan"])
     rep = {"harness": "offline; stub executor (producer 1a27640 contract: latest + perceived + coverage; synthetic values) + " + ("REAL Qwen" if a.scenario == "qwen" else "scripted planner choices"),
            "scenario": a.scenario, "cited_max_age_s": lim.cited_max_age_s, "ns": ns, "task": root, "tick": tick, "wall_s": round(time.time() - t0, 1), "fixtures": fixtures,
            "plans": plans, "executor_cmds": exe.cmds, "route": route, "vetoes": vetoes, "prediction_checks": preds, "check_frame_calls": frames,
            "fallbacks": fb, "approach_pose_reads": reads, "coverage_answers": exe.cov, "terminal_refusal": terminal,
-           "check_fresh_agreement_on_final_files": agree, "planner_log": getattr(ctx.planner, "log", None),
+           "check_fresh_agreement_on_final_files": agree, "dispatch_gates": gates, "decision_latency": decisions_lat,
+           "openrouter_http_calls": http_calls, "planner_log": getattr(ctx.planner, "log", None),
            "checks": {"no_fallback_image": all((p["frame"] is None) or (p["frame"].startswith(str(live / "g1" / "top"))) for p in preds),
                       "cosmos_frames": [p["frame"] for p in preds], "no_authored_pose": (not reads) and not any(f["id"] in ("G1-T2", "G1-T9") for f in fb),
                       "astar_path_used (G1-T1, labelled)": any(f["id"] == "G1-T1" for f in fb),

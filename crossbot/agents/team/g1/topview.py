@@ -372,6 +372,84 @@ def text(view: Dict[str, Any], max_age_s: float, now: Optional[float] = None, ob
 CAMERA_STEPS = ("look_around", "advance", "approach")
 
 
+def live_frames(view: Dict[str, Any], limits):
+    """The LIVE frames at dispatch: newest geometry frame passing the producer's unchanged freshness check (latest_max_age_s,
+    producer bound kept), and the newest frame with its own people + tables within perceived_max_age_s (people are 'pending' on
+    the latest frame while perception lags). Returns (geometry, people_frame, why_none)."""
+    lv, pv = (view or {}).get("view"), (view or {}).get("perceived")
+    wl = refusal(lv, limits.latest_max_age_s)
+    wp = refusal(pv, limits.perceived_max_age_s, producer_bound=False)
+    pf = lv if (wl is None and people_of(lv).get("status") == "ok") else (pv if wp is None else None)
+    return (lv if wl is None else None), pf, (None if wl is None else f"latest frame: {wl}")
+
+
+def _min_person(tv):
+    pp = people_of(tv)
+    if pp.get("status") != "ok":
+        return None, None, 0
+    ds = []
+    for q in pp.get("items") or []:
+        try:
+            ds.append((float(q.get("nearest_point_m", q.get("range_m"))), float(q.get("std_m") or 0.0)))
+        except Exception:
+            ds.append((0.0, 0.0))                       # unmeasured person counts as touching (fail-closed)
+    if not ds:
+        return None, None, 0
+    d, s = min(ds)
+    return d, s, len(ds)
+
+
+def change_reasons(cited, live, live_people, step, limits) -> List[str]:
+    """What got WORSE between the cited frame and the live frames (only reasons to refuse; never a reason to allow)."""
+    out = []
+    if cited is None or live is None:
+        return ["cited or live frame missing"]
+    pc, pl = capture_pose(cited), capture_pose(live)
+    if pc and pl:
+        if math.dist(pc[:2], pl[:2]) > limits.change_pose_tol_m or abs(wrap(pl[2] - pc[2])) > limits.change_yaw_tol_deg:
+            out.append(f"robot pose changed since cited frame {cited.get('frame_id')} ({math.dist(pc[:2], pl[:2]):.2f} m, "
+                       f"{abs(wrap(pl[2] - pc[2])):.1f} deg)")
+    else:
+        out.append("capture pose missing on the cited or live frame")
+    cs = {round(float(s["bearing_deg"])): sector_fields(s) for s in cited.get("sectors") or []}
+    for s in live.get("sectors") or []:
+        f = sector_fields(s); c = cs.get(round(float(f["bearing_deg"])))
+        if c is None:
+            continue
+        for key, name in (("nearest_m", "nearest return"), ("floor_seen_to_m", "floor observed to")):
+            a_, b_ = c[key], f[key]
+            if a_ is not None and b_ is None and key == "floor_seen_to_m":
+                out.append(f"sector {f['bearing_deg']:+.0f} deg: {name} now unknown (was {a_} m)")
+            elif a_ is None and b_ is not None and key == "nearest_m":
+                out.append(f"sector {f['bearing_deg']:+.0f} deg: new return at {b_} m")
+            elif a_ is not None and b_ is not None and float(b_) < float(a_) - limits.change_range_tol_m:
+                out.append(f"sector {f['bearing_deg']:+.0f} deg: {name} {b_} m, was {a_} m")
+    if step.get("skill") == "approach" or people_of(cited).get("status") == "ok":
+        if live_people is None:
+            out.append("no live people measurement (latest frame people pending and no perceived frame within "
+                       f"{limits.perceived_max_age_s} s)")
+        else:
+            dc, sc_, nc = _min_person(cited)
+            dl, sl, nl = _min_person(live_people)
+            if people_of(cited).get("status") == "ok" and nl > nc:
+                out.append(f"{nl - nc} more person(s) in live frame {live_people.get('frame_id')} than in cited frame")
+            if dl is not None and (dc is None or dl < dc - max(sc_ or 0.0, sl or 0.0, limits.change_range_tol_m)):
+                out.append(f"nearest person now {dl:.2f} m (cited {dc if dc is None else round(dc, 2)} m)")
+    if step.get("skill") == "approach":
+        p = step.get("params") or {}
+        tc, tl = table(cited, p.get("table")), table(live_people, p.get("table")) if live_people else None
+        sc, sl_ = side_of(tc, p.get("side")), side_of(tl, p.get("side"))
+        if sl_ is None:
+            out.append(f"{p.get('table')} {p.get('side')} not in the live frame")
+        else:
+            mc = lab_point(cited, tc, (sc or {}).get("edge_mid"), (sc or {}).get("edge_mid_lab"))
+            ml = lab_point(live_people, tl, sl_.get("edge_mid"), sl_.get("edge_mid_lab"))
+            tol = max(float((tc or {}).get("std_m") or 0.0), float((tl or {}).get("std_m") or 0.0), limits.change_range_tol_m)
+            if mc is None or ml is None or math.dist(mc, ml) > tol:
+                out.append(f"{p.get('table')} {p.get('side')} edge moved ({'unknown' if mc is None or ml is None else round(math.dist(mc, ml), 3)} m > {tol} m)")
+    return out
+
+
 def cited_obs(ctx) -> Optional[Dict[str, Any]]:
     return (ctx.extra.get("g1_cited_frame") or {}).get("obs")
 

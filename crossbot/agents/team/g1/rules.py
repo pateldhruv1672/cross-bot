@@ -27,8 +27,12 @@ class G1Limits:
     latest_max_age_s: float = 0.5          # latest geometry frame (top_view.json): the producer's own bound (OBS_MAX_AGE_S)
     perceived_max_age_s: float = 3.0       # perceived frame (top_view_perceived.json) when cited: SAM 3 latency + margin; unmeasured
                                            # in Isaac (skill layer: the bound is the team's decision), ledger G1-T7
-    cited_max_age_s: float = 5.0           # the CITED frame at the prediction check and at Safety: older -> step refused and returned
-                                           # to the planner (coordinator 02:44); unmeasured planner latency, ledger G1-T7
+    cited_max_age_s: float = 180.0         # the CITED frame as decision context (Qwen + Cosmos): older -> step refused and returned.
+                                           # Sized to measured planner latency (OpenRouter Qwen 39-152 s per call, 2026-11-28; coordinator
+                                           # 03:30); labelled. Motion additionally needs a LIVE 0.5 s frame and no change (Safety S19)
+    change_range_tol_m: float = 0.05       # S19: a sector range / person distance must not shrink by more than this (noise margin, G1-T7)
+    change_pose_tol_m: float = 0.05        # S19: robot moved since the cited frame (G1-T7)
+    change_yaw_tol_deg: float = 2.0        # S19: robot turned since the cited frame (G1-T7)
     coverage_wait_s: float = 3.0           # how long Safety waits for the executor's coverage answer (unknown after that)
     min_seen_fraction: float = 0.95        # part of a step's swept corridor / a stance's front space that must have been observed
                                            # (fail-closed: unknown counts as unseen); engineering margin, ledger G1-T7
@@ -110,7 +114,7 @@ CODE_DECISIONS = [
      "what": "lease renewal, entering the refreshing phase on a stale precondition, the no-progress stop, withholding completion "
              "until the Tray verifier passed", "why": "process bookkeeping and verification; the step itself is always Qwen's",
      "target": "kept as bookkeeping/verification"},
-    {"id": "G1-T7", "where": "rules.G1Limits", "what": "latest frame 0.5 s (producer), perceived frame 3 s, cited frame 5 s at check time, coverage wait 3 s, min seen fraction 0.95",
+    {"id": "G1-T7", "where": "rules.G1Limits", "what": "latest frame 0.5 s (producer), perceived frame 3 s, cited frame 180 s (decision context), change tolerances 0.05 m / 2 deg, coverage wait 3 s, min seen fraction 0.95",
      "why": "engineering margins until measured on the sensor", "target": "values from the stationary capture (g1TopCamera coordinatorNotes.geometry)"},
     {"id": "G1-T8", "where": "G1Planner.demo_intake", "what": "configured demo table (CROSSBOT_G1_DEMO_TABLE)",
      "why": "one-coffee demo only", "target": "unset in team runs (run_cafe clears it)"},

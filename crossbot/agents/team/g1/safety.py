@@ -25,7 +25,12 @@ G1 rules:
                   CROSSBOT_G1_AUTHORED_APPROACH=1); to anything else navigate_to needs a map approach pose (the tray pickup).
   S14 G1-L1       carry and place are refused until the executor publishes loaded_motion.certified = true (fail-closed: not
                   published counts as not certified); no look_around, advance or approach while holding the tray either.
-  S15 view        advance and approach need a fresh g1_top_cam view (published, stamped, not older than top_view_max_age_s).
+  S15 cited view  look_around, advance and approach are judged on the CITED frame (the one the decision was made on): it must
+                  exist, match the step's frame_id, still be on disk with its sha256 and be at most cited_max_age_s old
+                  (180 s, sized to measured planner latency; labelled).
+  S19 live gate   motion also needs a LIVE frame passing the producer's unchanged 0.5 s check, and nothing worse than in the
+                  cited frame (person appeared or closer, a sector's nearest return or observed floor shorter, robot moved,
+                  chosen table edge moved). The live frame only vetoes; S16 and S17 hold on both frames.
   S16 advance     numeric bearing in [-180, 180] and distance in (0, 2] m; in the published sector at that bearing the floor
                   must be observed at least that far (floor_observed_to_m) and the nearest return must leave the pack's
                   clearance radius after it (plus advance_m / seen_fraction when the producer publishes them); own pose
@@ -38,6 +43,7 @@ Every rule only refuses (veto-only); none proposes a step."""
 from __future__ import annotations
 
 import math
+import time
 from typing import Any, Dict, Optional
 
 from crossbot.agents.team.core import SafetyNode
@@ -55,8 +61,8 @@ class G1Safety(SafetyNode):
         self.limits, self.pri = limits, M.priors(ctx.pack)
         super().__init__(spec, ctx, rules=[self.s2_phase, self.s4_hands, self.s5_near, self.s6_fresh_target, self.s7_people,
                                            self.s8_tray, self.s9_noop, self.s10_live_body, self.s11_loaded_walk,
-                                           self.s12_approach, self.s14_loaded_motion, self.s15_view, self.s16_advance,
-                                           self.s17_approach, self.s18_look_around])
+                                           self.s12_approach, self.s14_loaded_motion, self.s15_view, self.s19_live_change,
+                                           self.s16_advance, self.s17_approach, self.s18_look_around])
 
     def s2_phase(self, step, state, ctx) -> Optional[str]:
         if state.get("phase") == "refreshing" and step.get("skill") not in OBSERVATION_SKILLS + ("navigate_to", "advance", "approach"):
@@ -215,6 +221,43 @@ class G1Safety(SafetyNode):
             return f"own sigma {s:.2f} m > walk limit {lim:.2f} m"
         return None
 
+    # ---------------- advance / approach: judged on the CITED frame AND on a LIVE frame (coordinator 03:30) ----------------
+    def _clearance_m(self, ctx) -> float:
+        try:
+            from crossbot.agents.team.core.clearance import envelope
+            return float((envelope(ctx.pack).get("clearance_radius_m") or {}).get("default", 0.5))
+        except Exception:
+            return 0.5
+
+    def _advance_on(self, tv, b, d, label, ctx) -> Optional[str]:
+        """Sector clearance + coverage of the chosen advance on ONE frame (cited or live). Veto reason or None."""
+        if tv is None:
+            return f"no {label} top-camera observation"
+        sec = TV.sector_for(tv, b)
+        if sec is None:
+            return f"no free-space sector at bearing {b:+.0f} deg in {label} frame {tv.get('frame_id')}"
+        f = TV.sector_fields(sec)
+        if f["floor_seen_to_m"] is None or float(f["floor_seen_to_m"]) < d:
+            return (f"{label} frame {tv.get('frame_id')}: floor observed only to {f['floor_seen_to_m']} m at {float(f['bearing_deg']):+.0f} deg "
+                    f"(bound {f['bound']}), asked {d} m")
+        clr = self._clearance_m(ctx)
+        if f["nearest_m"] is not None and d > float(f["nearest_m"]) - clr:
+            return f"{label} frame {tv.get('frame_id')}: nearest return {f['nearest_m']} m ({f['bound']}) leaves less than the {clr} m clearance after {d} m"
+        if f["advance_m"] is not None and float(f["advance_m"]) < d:
+            return f"{label} frame {tv.get('frame_id')}: the executor admits {f['advance_m']} m in that sector, asked {d} m"
+        if f["seen_fraction"] is not None and float(f["seen_fraction"]) < self.limits.min_seen_fraction:
+            return f"{label} frame {tv.get('frame_id')}: only {f['seen_fraction']} of that corridor seen (needs {self.limits.min_seen_fraction})"
+        cov = TV.coverage(ctx, {"kind": "advance", "bearing_deg": b, "distance_m": d, "turn_first": True}, tv.get("frame_id"),
+                          self.limits.coverage_wait_s)
+        ctx.journal("coverage", step="advance", frame=label, bearing_deg=b, distance_m=d, frame_id=tv.get("frame_id"),
+                    result={k: cov.get(k) for k in ("status", "why", "frame_id", "seen_fraction", "samples", "unseen", "footprint")})
+        if cov.get("status") != "ok" or cov.get("seen_fraction") is None:
+            return f"{label} frame {tv.get('frame_id')}: swept-volume coverage unknown ({cov.get('why') or cov.get('status')})"
+        if float(cov["seen_fraction"]) < self.limits.min_seen_fraction:
+            return (f"{label} frame {tv.get('frame_id')}: only {cov['seen_fraction']} of the swept volume observed "
+                    f"(needs {self.limits.min_seen_fraction}; {cov.get('unseen')} unseen samples)")
+        return None
+
     def s16_advance(self, step, state, ctx) -> Optional[str]:
         if step.get("skill") != "advance":
             return None
@@ -225,39 +268,55 @@ class G1Safety(SafetyNode):
             return "S16 advance: needs numeric bearing_deg and distance_m"
         if not (-180.0 <= b <= 180.0) or not (0.0 < d <= 2.0):
             return f"S16 advance: bearing must be in [-180, 180] deg and distance in (0, 2] m (got {b}, {d})"
-        tv = TV.cited_obs(ctx)
-        if tv is None:
-            return "S16 advance: no cited top-camera observation"
-        sec = TV.sector_for(tv, b)
-        if sec is None:
-            return f"S16 advance: no published free-space sector at bearing {b:+.0f} deg in cited frame {tv.get('frame_id')}"
-        f = TV.sector_fields(sec)
-        if f["floor_seen_to_m"] is None or float(f["floor_seen_to_m"]) < d:
-            return (f"S16 advance: floor observed only to {f['floor_seen_to_m']} m in the sector at {float(f['bearing_deg']):+.0f} deg "
-                    f"(bound {f['bound']}), asked {d} m")
-        try:
-            from crossbot.agents.team.core.clearance import envelope
-            clr = float((envelope(ctx.pack).get("clearance_radius_m") or {}).get("default", 0.5))
-        except Exception:
-            clr = 0.5
-        if f["nearest_m"] is not None and d > float(f["nearest_m"]) - clr:
-            return (f"S16 advance: nearest return {f['nearest_m']} m ({f['bound']}) leaves less than the {clr} m clearance after {d} m")
-        if f["advance_m"] is not None and float(f["advance_m"]) < d:
-            return f"S16 advance: the executor admits {f['advance_m']} m in that sector, asked {d} m"
-        if f["seen_fraction"] is not None and float(f["seen_fraction"]) < self.limits.min_seen_fraction:
-            return f"S16 advance: only {f['seen_fraction']} of that corridor has been seen (needs {self.limits.min_seen_fraction})"
         g = self._sigma_gate(ctx)
         if g:
             return f"S16 advance: {g}"
-        cov = TV.coverage(ctx, {"kind": "advance", "bearing_deg": b, "distance_m": d, "turn_first": True}, tv.get("frame_id"),
-                          self.limits.coverage_wait_s)
-        ctx.journal("coverage", step="advance", bearing_deg=b, distance_m=d, frame_id=tv.get("frame_id"),
-                    result={k: cov.get(k) for k in ("status", "why", "frame_id", "seen_fraction", "samples", "unseen", "footprint")})
-        if cov.get("status") != "ok" or cov.get("seen_fraction") is None:
-            return f"S16 advance: swept-volume coverage unknown ({cov.get('why') or cov.get('status')})"
-        if float(cov["seen_fraction"]) < self.limits.min_seen_fraction:
-            return (f"S16 advance: only {cov['seen_fraction']} of the swept volume was observed in frame {cov.get('frame_id')} "
-                    f"(needs {self.limits.min_seen_fraction}; {cov.get('unseen')} unseen samples)")
+        why = self._advance_on(TV.cited_obs(ctx), b, d, "cited", ctx)
+        if why:
+            return "S16 advance: " + why
+        live = (ctx.extra.get("g1_live") or {}).get("geometry")
+        if live is None:
+            return None            # S19 already vetoes a step without a live frame; nothing more to check here
+        why = self._advance_on(live, b, d, "live", ctx)
+        return ("S16 advance: " + why) if why else None
+
+    def _approach_on(self, tv, tid, side, label, ctx) -> Optional[str]:
+        """Table side + people clearance of the chosen approach on ONE frame (its own people and tables). Veto reason or None."""
+        if tv is None:
+            return f"no {label} observation with people and tables"
+        fid = tv.get("frame_id")
+        ts = TV.section(tv, "tables")
+        if ts.get("status") != "ok":
+            return f"tables in {label} frame {fid} are {ts.get('status')} ({ts.get('why')}); unknown"
+        pp = TV.people_of(tv)
+        if pp.get("status") != "ok":
+            return f"people in {label} frame {fid} are {pp.get('status')} ({pp.get('why')}); clearance unknown"
+        t = TV.table(tv, tid)
+        if t is None:
+            return f"{tid} is not among the tables of {label} frame {fid} ({[x.get('ref') for x in TV.tables_of(tv)]})"
+        s = TV.side_of(t, side)
+        if s is None:
+            return f"side {side!r} of {tid} not in {label} frame {fid} (sides: {[x.get('side') for x in t.get('sides') or []]})"
+        if s.get("free") is not True:
+            return f"side {side} of {tid} is not free in {label} frame {fid} (free {s.get('free')}, clear {s.get('clear_m')} m)"
+        seen = s.get("seen_fraction")
+        if seen is None or float(seen) < self.limits.min_seen_fraction:
+            return f"only {seen} of the space in front of {tid} {side} seen in {label} frame {fid} (needs {self.limits.min_seen_fraction})"
+        stc = TV.stance(tv, tid, side)
+        if stc.get("error"):
+            return f"{label} frame {fid}: " + stc["error"]
+        xy = stc["stance"][:2]
+        for q in pp.get("items") or []:
+            try:
+                r_ = float(q.get("nearest_point_m", q.get("range_m"))); b_ = math.radians(float(q["bearing_deg"]))
+            except Exception:
+                return f"a person in {label} frame {fid} has no range/bearing; clearance cannot be checked"
+            lab = TV.to_lab(tv, [r_ * math.cos(b_), r_ * math.sin(b_)])
+            if lab is None:
+                return f"{label} frame {fid} has people but no capture pose; clearance to them cannot be checked"
+            dd = math.dist(lab, xy) - float(q.get("std_m") or 0.0)
+            if dd < self.limits.human_stop_distance_m:
+                return f"stance {xy} is {dd:.2f} m (minus std) from a person in {label} frame {fid} (< {self.limits.human_stop_distance_m} m)"
         return None
 
     def s17_approach(self, step, state, ctx) -> Optional[str]:
@@ -267,41 +326,16 @@ class G1Safety(SafetyNode):
         tid, side = p.get("table"), p.get("side")
         if not isinstance(tid, str) or not isinstance(side, str) or not tid or not side:
             return "S17 approach: needs table (entity id) and side (a side name from the view)"
-        tv = TV.cited_obs(ctx)
-        if tv is None:
-            return "S17 approach: no cited top-camera observation"
-        if TV.section(tv, "tables").get("status") != "ok":
-            ts = TV.section(tv, "tables")
-            return f"S17 approach: tables in cited frame {tv.get('frame_id')} are {ts.get('status')} ({ts.get('why')}); unknown"
-        pp = TV.people_of(tv)
-        if pp.get("status") != "ok":
-            return f"S17 approach: people in cited frame {tv.get('frame_id')} are {pp.get('status')} ({pp.get('why')}); clearance unknown"
-        t = TV.table(tv, tid)
-        if t is None:
-            return f"S17 approach: {tid} is not among the tables of cited frame {tv.get('frame_id')} ({[x.get('ref') for x in TV.tables_of(tv)]})"
-        s = TV.side_of(t, side)
-        if s is None:
-            return f"S17 approach: side {side!r} of {tid} not in the view (sides: {[x.get('side') for x in t.get('sides') or []]})"
-        if s.get("free") is not True:
-            return f"S17 approach: side {side} of {tid} is not free in the view (free {s.get('free')}, clear {s.get('clear_m')} m)"
-        seen = s.get("seen_fraction")
-        if seen is None or float(seen) < self.limits.min_seen_fraction:
-            return f"S17 approach: only {seen} of the space in front of {tid} {side} has been seen (needs {self.limits.min_seen_fraction})"
-        stc = TV.stance(tv, tid, side)
-        if stc.get("error"):
-            return "S17 approach: " + stc["error"]
+        why = self._approach_on(TV.cited_obs(ctx), tid, side, "cited", ctx)
+        if why:
+            return "S17 approach: " + why
+        lp = (ctx.extra.get("g1_live") or {}).get("people")
+        if lp is not None:
+            why = self._approach_on(lp, tid, side, "live", ctx)
+            if why:
+                return "S17 approach: " + why
+        stc = TV.stance(TV.cited_obs(ctx), tid, side)
         xy = stc["stance"][:2]
-        for q in pp.get("items") or []:
-            try:
-                r_ = float(q.get("nearest_point_m", q.get("range_m"))); b_ = math.radians(float(q["bearing_deg"]))
-            except Exception:
-                return "S17 approach: a person in the view has no range/bearing; clearance cannot be checked"
-            lab = TV.to_lab(tv, [r_ * math.cos(b_), r_ * math.sin(b_)])
-            if lab is None:
-                return "S17 approach: the view has people but no capture pose; clearance to them cannot be checked"
-            dd = math.dist(lab, xy) - float(q.get("std_m") or 0.0)
-            if dd < self.limits.human_stop_distance_m:
-                return f"S17 approach: stance {xy} is {dd:.2f} m (minus std) from a person in view (< {self.limits.human_stop_distance_m} m)"
         g = ctx.mem()
         for f in M.current(g):
             e = ctx.canvas.g.entities.get(f.subject)
@@ -310,6 +344,28 @@ class G1Safety(SafetyNode):
                     return f"S17 approach: stance {xy} is {M.dist2(xy, f.obj):.2f} m from {f.subject} in memory (< {self.limits.human_stop_distance_m} m)"
         sg = self._sigma_gate(ctx)
         return f"S17 approach: {sg}" if sg else None
+
+    def s19_live_change(self, step, state, ctx) -> Optional[str]:
+        """Motion is authorized only if, NOW, a LIVE frame passes the producer's unchanged 0.5 s freshness check and nothing got
+        worse since the cited frame: a person appeared or got closer, a sector's nearest return or observed floor got shorter,
+        the robot moved, or the chosen table edge moved. The live frame can only veto (coordinator 03:30)."""
+        if step.get("skill") not in TV.CAMERA_STEPS:
+            ctx.extra.pop("g1_live", None)
+            return None
+        view = TV.read(ctx)
+        live, lpeople, why = TV.live_frames(view, self.limits)
+        ctx.extra["g1_live"] = {"geometry": live, "people": lpeople}
+        c = ctx.extra.get("g1_cited_frame") or {}
+        ctx.journal("dispatch_gate", step=step.get("skill"), cited_frame=c.get("frame_id"), cited_kind=c.get("kind"),
+                    cited_age_s=TV.age_s(c.get("obs")), decision_latency_s=(round(time.time() - float(c["cited_at"]), 2) if c.get("cited_at") else None),
+                    live_frame=(live or {}).get("frame_id"), live_age_s=TV.age_s(live), live_people_frame=(lpeople or {}).get("frame_id"),
+                    live_people_age_s=TV.age_s(lpeople), why_no_live=why)
+        if live is None:
+            return f"S19 live frame: {why}; motion needs a live frame that passes the 0.5 s freshness check"
+        changes = TV.change_reasons(c.get("obs"), live, lpeople, step, self.limits)
+        if changes:
+            return "S19 changed since the cited frame: " + "; ".join(changes)
+        return None
 
     def s18_look_around(self, step, state, ctx) -> Optional[str]:
         if step.get("skill") != "look_around":
