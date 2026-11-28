@@ -30,6 +30,8 @@ param(
   [string]$G1KwargsJson = "{}",
   [string]$FollowCam = "g1,go2",
   [int]$Timeout = 0,
+  [switch]$Watchdog,            # e2e diagnostic run: harness stops on safety contact, 15 min sim no progress or 45 min sim (tools/e2e/diag_watchdog.py)
+  [double]$MaxSim = 2700, [double]$Stall = 900,
   [switch]$ConfirmedTrial
 )
 $ErrorActionPreference = "Stop"
@@ -70,6 +72,7 @@ $spec = [ordered]@{
   planner_backend = "openrouter:qwen/qwen3.5-35b-a3b"; trial_profile = "sim-fill-unverified"; env_pack = "coffee_lab"
   core_commit = $head; overlays = @(); single_branch = [ordered]@{ branch = $branch; commit = $head; clean = ($dirty -eq 0); pushed = $pushed }
   setup = $setup; mode = $Mode; grounding = $Grounding; teams = $Teams; team_request = $Request; team_scenario = $TeamScenario
+  watchdog = $(if ($Watchdog) { [ordered]@{ max_sim_s = $MaxSim; stall_s = $Stall } } else { $null })
   label = $(if ($Mode -eq "team") { "component team check (" + ($Teams -join ",") + "), not the integrated trial" } elseif ($Mode -eq "full") { "integrated trial" } else { $Mode })
   services = [ordered]@{ ssh_host = "spark"; cosmos_url = $CosmosUrl; cosmos_model = "Cosmos-Reason2-8B"; sam3_ports = @(18742, 18741)
     planner_host = $PlannerHost; planner_port = $PlannerPort; planner_unit = "crossbot-cafe-planner-$PlannerPort"
@@ -142,5 +145,9 @@ if ($DoneOffer) { $la += @("--done-offer", $DoneOffer) } elseif ($DoneTask) { $l
 $l = Start-Process -FilePath $Py -ArgumentList $la -WorkingDirectory $repo -PassThru `
        -RedirectStandardOutput "$Run\teams_launcher.out.log" -RedirectStandardError "$Run\teams_launcher.err.log"
 "LAUNCHER_PID $($l.Id)"
+if ($Watchdog) {
+  $w = Start-Process -FilePath $Py -ArgumentList @("tools\e2e\diag_watchdog.py", "--run", $Run, "--host-pid", "$($h.Id)", "--max-sim", "$MaxSim", "--stall", "$Stall") `
+         -WorkingDirectory $repo -PassThru -WindowStyle Hidden -RedirectStandardError "$Run\watchdog.err.log"
+  "WATCHDOG_PID $($w.Id)" }
 Remove-Item Env:OPENROUTER_API_KEY; $key = $null
 "started; stop with: New-Item $Run\live\STOP; then: $Py tools\e2e\cafe_evidence.py --run $Run\live --team $Run\teams"
