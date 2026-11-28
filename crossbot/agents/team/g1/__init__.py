@@ -16,6 +16,7 @@ Launch (team process): python -m crossbot.agents.team.core.proc --robot g1 --tea
 Symbolic scenarios: python -m crossbot.agents.team.g1.run_symbolic --scenario fresh|stale_moved --out <dir>"""
 from __future__ import annotations
 
+import os
 import time
 
 from crossbot.agents.team.core import AgentSpec, RobotTeam
@@ -37,6 +38,24 @@ QWEN = "qwen3.5-35b-a3b"
 def build_team(ctx) -> RobotTeam:
     limits = G1Limits.from_resume(ctx.resume)
     ctx.journal("code_decisions", robot=ctx.robot, ledger=CODE_DECISIONS, mode=ctx.mode)
+    cap = os.environ.get("CROSSBOT_G1_MAX_MODEL_CALLS")
+    if cap and getattr(ctx, "planner", None) is not None and not getattr(ctx.planner, "_g1_capped", False):
+        # HARD cap on every model call of this team (claim, plan, refresh action, skill, offers): the N+1-th raises before any
+        # request is sent. For paid runs (coordinator: "hard cap on paid calls"). Each call is journalled with its latency.
+        _inner, _n = ctx.planner.ask_json, {"calls": 0, "cap": int(cap)}
+
+        def _capped(prompt, key="plan", seed=None, _i=_inner, _c=ctx):
+            if _n["calls"] >= _n["cap"]:
+                _c.journal("model_call_cap", key=key, cap=_n["cap"], refused=True)
+                raise RuntimeError(f"model call cap reached ({_n['cap']} calls, CROSSBOT_G1_MAX_MODEL_CALLS)")
+            _n["calls"] += 1
+            t0 = time.time()
+            try:
+                return _i(prompt, key=key, seed=seed) if seed is not None else _i(prompt, key=key)
+            finally:
+                _c.journal("model_call", key=key, n=_n["calls"], cap=_n["cap"], latency_s=round(time.time() - t0, 2))
+        ctx.planner.ask_json = _capped
+        ctx.planner._g1_capped = True
 
     def check_frame(state, _ctx=ctx, _lim=limits):
         """Frame for the core prediction_check (core change proposal B). For the G1 camera steps (look_around, advance, approach):

@@ -107,6 +107,8 @@ class CoreLiveWorldServer(LiveWorldServer):
         acc = (rd.get("accepts") or {}).get(skill)
         if acc:
             for k, allowed in acc.items():
+                if not isinstance(allowed, (list, tuple, set)):
+                    continue                     # descriptive range text (G1 look_around/advance accepts): the executor checks it
                 v = params.get(k)
                 vals = v if isinstance(v, list) else [v]
                 bad = [x for x in vals if x not in allowed]
@@ -184,6 +186,12 @@ class CoreLiveWorldServer(LiveWorldServer):
             # executor-published measurements the team reads as given (g1TopCamera contract): never converted to symbolic state
             view = {k: rd_.get(k) for k in ("top_view", "loaded_motion", "pose_estimate", "t_wall") if rd_.get(k) is not None}
             if ex_:
+                lt_ = Path(self.live_dir) / ex_ / "top_view.json"     # the bridge writes it on every new frame; ready.json's copy lags up to 2 s
+                try:
+                    if lt_.exists():
+                        view["top_view"] = json.loads(lt_.read_text())
+                except Exception:
+                    pass                                                 # partially written: keep ready.json's copy (older, judged by its own age)
                 pp_ = Path(self.live_dir) / ex_ / "top_view_perceived.json"     # same-frame people + tables (skill layer 6630c49)
                 try:
                     if pp_.exists():

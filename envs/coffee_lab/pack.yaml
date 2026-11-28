@@ -118,6 +118,19 @@ handovers:              # decentralized task handover kinds (crossbot.handover/v
     prefer: [quadruped]
     success: ["near($self, $then)"]
     lease_s: 1200
+  stand_at_guest_table:
+    description: "Go and stand, unloaded, at a free side of $table where $person sits, as YOUR OWN top camera and lidar perceive that table now (a perceived free side, not a layout pose). Every step that moves you is checked by your body on the camera frame you decided on; a refused step tells you why."
+    params:
+      person: {type: entity}
+      table: {type: entity}
+    required_skills: [look_around, advance]
+    prefer: [humanoid]
+    preconditions: ["sitting_at($person, $table)"]
+    freshness_s: {sitting_at: 900}
+    success: ["near($self, $table)"]
+    lease_s: 900
+    # G1 top-camera team layer (2026-11-28, local): diagnostic kind for the held G1-only Spark job. No executor fact writes
+    # near(g1, table) after look_around/advance yet, so success cannot be verified by memory in that run (listed as an open item).
   locate_person:
     description: "Find where a person is now and record it in shared memory (asked for when a recipient finds the location stale)."
     params:

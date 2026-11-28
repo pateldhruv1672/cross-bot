@@ -272,7 +272,20 @@ class G1Navigation(ExecutorAgent):
 
 class G1Skills(ExecutorAgent):
     """The G1 skill-layer worker for every non-walking skill (pick, place, survey, inspect, ...). No decisions."""
+    # the executor's ego commands (G1 skill layer 005d362, g1TopCamera/skillLayer/unloadedPrimitives): exact parameter sets
+    EGO_COMMANDS = {"look_around": ("angle_deg",), "advance": ("bearing_deg", "distance_m")}
+
     def run(self, state):
         st = state["step"]
-        rec = S.execute(self.ctx, state, st["skill"], dict(st.get("params") or {}), self.name)
+        params = dict(st.get("params") or {})
+        if st["skill"] in self.EGO_COMMANDS:
+            # map the planner's chosen step to the executor command: its own numbers, plus frame_id = the frame the decision was
+            # made on (cited when the prompt was built). No choice, no substitution; a missing number stays missing (the executor
+            # refuses it).
+            cf = self.ctx.extra.get("g1_cited_frame") or {}
+            params = {k: params[k] for k in self.EGO_COMMANDS[st["skill"]] if k in params}
+            params["frame_id"] = cf.get("frame_id")
+            self.ctx.journal("ego_command", skill=st["skill"], params=params, cited_kind=cf.get("kind"),
+                             cited_age_s=TV.age_s(cf.get("obs")), planner_params=st.get("params"))
+        rec = S.execute(self.ctx, state, st["skill"], params, self.name)
         return {"result": rec, "route": [self.visit(("ok" if rec["success"] else "failed: " + str(rec.get("failure_reason"))), skill=st["skill"])]}

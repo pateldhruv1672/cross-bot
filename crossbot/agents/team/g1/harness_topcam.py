@@ -154,8 +154,8 @@ class StubExecutor(threading.Thread):
 
 ADV = {"skill": "advance", "params": {"bearing_deg": 0, "distance_m": 0.3}, "_cite": "right"}
 SCRIPTS = {
-    "ok": [{"skill": "look_around", "params": {}, "_cite": "right"}, dict(ADV)],
-    "missing": [dict(ADV, _cite=None), {"skill": "look_around", "params": {}}],
+    "ok": [{"skill": "look_around", "params": {"angle_deg": 30}, "_cite": "right"}, dict(ADV)],
+    "missing": [dict(ADV, _cite=None), {"skill": "look_around", "params": {"angle_deg": 30}}],
     "stale": [dict(ADV, _sleep=6.5)],                  # run with --cited-max-age 5 (labelled) to exercise the age rule
     "changed_person": [{"skill": "approach", "params": {"table": "table_c", "side": "near"}, "_cite": "right", "_change": "person_closer"}],
     "changed_sector": [dict(ADV, _change="obstacle")],
@@ -165,10 +165,75 @@ SCRIPTS = {
     "people_pending": [{"skill": "approach", "params": {"table": "table_c", "side": "near"}, "_cite": "right"}],
     "people_unavailable": [{"skill": "approach", "params": {"table": "table_c", "side": "near"}, "_cite": "right"}],
     "approach": [{"skill": "approach", "params": {"table": "table_c", "side": "near"}, "_cite": "right"}],
+    "real_ok": [{"skill": "look_around", "params": {"angle_deg": 30}, "_cite": "right"}, dict(ADV)],
     "g1l1": [{"skill": "carry", "params": {"object": "tray", "dest": "table_c", "side": "near"}, "_assert_holding": True}, dict(ADV)],
 }
 SETUP = {"missing": {"mode": "missing"}, "people_pending": {"people": "pending"}, "people_unavailable": {"people": "unavailable"},
          "g1l1": {"holding": False, "carry": True, "predictor": "rules-baseline"}}
+
+
+class _StopFile:
+    def __init__(self, d):
+        self.d = Path(d)
+
+    def set(self):
+        (self.d / "STOP").write_text("harness end")
+
+
+class RealAdapter:
+    """The skill layer's real G1CafeController + DirBridge (harness_realexec, in its own process) behind the StubExecutor
+    interface used here."""
+
+    def __init__(self, d: Path, frames: str, pose, use_sam3: bool, emulate_e1: bool = False):
+        import subprocess, sys
+        self.d = Path(d); self.d.mkdir(parents=True, exist_ok=True)
+        args = [sys.executable, "-m", "crossbot.agents.team.g1.harness_realexec", "--run-dir", str(self.d), "--frames", frames]
+        args += ([] if use_sam3 else ["--no-sam3"]) + (["--emulate-e1"] if emulate_e1 else [])
+        self.proc = subprocess.Popen(args, stdout=open(self.d / "harness_exec.log", "w"), stderr=subprocess.STDOUT)
+        t_end = time.time() + 60
+        while not (self.d / "ready.json").exists() and time.time() < t_end:
+            time.sleep(0.2)
+        self.stop_ev, self.mode, self.holding, self.person_close, self.obstacle = _StopFile(self.d), "ok", False, False, False
+
+    def start(self):
+        pass
+
+    def publish(self):
+        pass                                                     # the real bridge publishes; harness modes do not apply
+
+    @property
+    def cmds(self):
+        out = []
+        p = self.d / "controller_log.jsonl"
+        for l in (p.read_text().splitlines() if p.exists() else []):
+            try:
+                e = json.loads(l)
+            except Exception:
+                continue
+            if e.get("ev") == "cmd":
+                out.append(e["cmd"])
+        return out
+
+    @property
+    def cov(self):
+        return [json.loads(p.read_text()) for p in sorted((self.d / "coverage_res").glob("*.json"))] if (self.d / "coverage_res").is_dir() else []
+
+    def results(self):
+        out = []
+        for p in sorted((self.d / "res").glob("*.json")):
+            try:
+                out.append(json.loads(p.read_text()))
+            except Exception:
+                pass
+        return out
+
+    def summary(self):
+        try:
+            self.proc.wait(10)
+        except Exception:
+            pass
+        p = self.d / "harness_exec.json"
+        return json.loads(p.read_text()) if p.exists() else None
 
 
 class ScriptedPlanner:
@@ -225,6 +290,11 @@ class ScriptedPlanner:
 def main(argv=None):
     ap = argparse.ArgumentParser(); ap.add_argument("--out", required=True); ap.add_argument("--scenario", default="ok", choices=sorted(SCRIPTS) + ["qwen"])
     ap.add_argument("--pack", default="coffee_lab"); ap.add_argument("--qwen-plans", type=int, default=2)
+    ap.add_argument("--executor", default="stub", choices=["stub", "real"], help="real = skill layer G1CafeController + DirBridge on a stub body")
+    ap.add_argument("--frames", default="fixture", choices=["fixture", "tc_r1"])
+    ap.add_argument("--no-sam3", action="store_true")
+    ap.add_argument("--emulate-proposal", action="store_true", help="LABELLED emulation of contractChanges E1+E2 (not the skill layer's code)")
+    ap.add_argument("--task", default="deliver_tray", choices=["deliver_tray", "stand_at_guest_table"])
     ap.add_argument("--cited-max-age", type=float, default=None, help="override G1Limits.cited_max_age_s (labelled proposal setting)")
     a = ap.parse_args(argv)
     out = Path(a.out).resolve(); out.mkdir(parents=True, exist_ok=True)
@@ -258,9 +328,12 @@ def main(argv=None):
     from PIL import Image
     ev = out / "evidence_head_cam.jpg"; Image.new("RGB", (320, 240), (40, 120, 40)).save(ev)   # an image the core fallback WOULD pick
     live = out / "live"
-    exe = StubExecutor(live / "g1", [5.25, 7.0, 0.79, 180.0], str(ev), people=su.get("people", "ok"), holding=bool(su.get("holding")))
-    if su.get("mode"):
-        exe.mode = su["mode"]; exe.publish()
+    if a.executor == "real":
+        exe = RealAdapter(live / "g1", a.frames, (0.0, 0.0, 0.0), use_sam3=not a.no_sam3, emulate_e1=a.emulate_proposal)
+    else:
+        exe = StubExecutor(live / "g1", [5.25, 7.0, 0.79, 180.0], str(ev), people=su.get("people", "ok"), holding=bool(su.get("holding")))
+        if su.get("mode"):
+            exe.mode = su["mode"]; exe.publish()
     exe.start()
     pack, cat = load_envpack(a.pack), load_catalog()
     world = SymbolicWorld(pack, load_resumes(), cat, load_registry(pack.registry))
@@ -315,6 +388,27 @@ def main(argv=None):
         r = _h(state); frames.append({"step": (state.get("step") or {}).get("skill"), "step_frame_id": (state.get("step") or {}).get("frame_id"),
                                       "cited": ctx.extra.get("g1_cited_frame"), "returned": r}); return r
     ctx.extra["check_frame"] = hook_probe
+    emulated = []
+    if a.emulate_proposal and a.executor == "real":
+        # E1 (proposal) is emulated inside the executor process (harness_realexec --emulate-e1).
+        # E2 (proposal): the command binds TWO frames: frame_id = the LIVE frame Safety S19 checked (<= 0.5 s, nothing worse than
+        # the cited frame), cited_frame_id = the frame the decision was made on (the executor keeps all its own gates on frame_id).
+        import crossbot.agents.team.g1.navigation as NAVm
+        _run = NAVm.G1Skills.run
+        def run_e2(self, state, _r=_run):
+            st = state["step"]
+            if st["skill"] in self.EGO_COMMANDS:
+                live = (self.ctx.extra.get("g1_live") or {}).get("geometry") or {}
+                cf = self.ctx.extra.get("g1_cited_frame") or {}
+                p = {k: (st.get("params") or {})[k] for k in self.EGO_COMMANDS[st["skill"]] if k in (st.get("params") or {})}
+                p.update({"frame_id": live.get("frame_id"), "cited_frame_id": cf.get("frame_id")})
+                self.ctx.journal("ego_command", skill=st["skill"], params=p, emulated="E2 live-frame binding")
+                rec = S_execute(self.ctx, state, st["skill"], p, self.name)
+                return {"result": rec, "route": [self.visit(("ok" if rec["success"] else "failed: " + str(rec.get("failure_reason"))), skill=st["skill"])]}
+            return _r(self, state)
+        S_execute = NAVm.S.execute
+        NAVm.G1Skills.run = run_e2
+        emulated = ["E1 coverage answered on held frames (age reported)", "E2 executor frame_id = S19 live frame, cited_frame_id = decision frame"]
     tp = P.TeamProcess(ctx, team, MemorySaver()); tp.start()
     store = Neo4jStore.from_env(); canvas = SharedCanvas(store, ns); log = HandoverLog(EventLog(store, ns))
     pri = M.priors(pack); fixtures = []
@@ -323,16 +417,22 @@ def main(argv=None):
             p = pri[eid]; canvas.g.add_entity(eid, p.get("type") or "object", p.get("label") or eid, [], {**(p.get("attrs") or {}), "source": "operator_fixture"})
             fixtures.append(f"registered {eid}")
     now = time.time()
-    fx = [("mug_1", "on", "tray"), ("mug_1", "contents", "coffee"), ("guest_1", "sitting_at", "table_c")]
+    fx = ([("guest_1", "sitting_at", "table_b")] if a.task == "stand_at_guest_table" else
+          [("mug_1", "on", "tray"), ("mug_1", "contents", "coffee"), ("guest_1", "sitting_at", "table_c")])
     if su.get("holding"):
         fx.append(("tray", "held_by", "g1"))
     if "table_c" not in canvas.g.entities and "table_c" in pri:
         p = pri["table_c"]; canvas.g.add_entity("table_c", p.get("type") or "table", p.get("label") or "table_c", [], {**(p.get("attrs") or {}), "source": "operator_fixture"})
     for s_, p_, o_ in fx:
         canvas.g.assert_fact(s_, p_, o_, now, observer="operator", source="operator_fixture", evidence=["harness_topcam setup"]); fixtures.append(f"{p_}({s_}, {o_})")
-    payload = H.make_payload(pack, "deliver_tray", {"cup": "mug_1", "person": "guest_1"}, known=set(canvas.g.entities) | set(canvas.g.regions))
-    root = H.task_id_for("operator", "deliver_tray", payload["params"], ns)
-    log.offer(root, "deliver_tray", "operator", recipient=None, required_capabilities=payload["required_skills"], refs=payload["refs"],
+    if a.task == "stand_at_guest_table":
+        if "table_b" not in canvas.g.entities and "table_b" in pri:
+            p = pri["table_b"]; canvas.g.add_entity("table_b", p.get("type") or "table", p.get("label") or "table_b", [], {**(p.get("attrs") or {}), "source": "operator_fixture"})
+        payload = H.make_payload(pack, a.task, {"person": "guest_1", "table": "table_b"}, known=set(canvas.g.entities) | set(canvas.g.regions))
+    else:
+        payload = H.make_payload(pack, "deliver_tray", {"cup": "mug_1", "person": "guest_1"}, known=set(canvas.g.entities) | set(canvas.g.regions))
+    root = H.task_id_for("operator", a.task, payload["params"], ns)
+    log.offer(root, a.task, "operator", recipient=None, required_capabilities=payload["required_skills"], refs=payload["refs"],
               evidence=[], causes=[], payload=payload, event_id=f"{root}:offer")
     t0 = time.time()
     box = {}
@@ -374,12 +474,15 @@ def main(argv=None):
                       "choice": (x.get("action") or [s.get("skill") for s in (x.get("plan") or [])])} for x in j if x.get("kind") in ("plan", "refresh_decision")]
     stances = [c["params"].get("stance") for c in exe.cmds if c["skill"] == "approach"]
     plan_calls = len([x for x in j if x.get("kind") == "plan"])
+    exec_results = exe.results() if hasattr(exe, "results") else None
     rep = {"harness": "offline; stub executor (producer 1a27640 contract: latest + perceived + coverage; synthetic values) + " + ("REAL Qwen" if a.scenario == "qwen" else "scripted planner choices"),
            "scenario": a.scenario, "cited_max_age_s": lim.cited_max_age_s, "ns": ns, "task": root, "tick": tick, "wall_s": round(time.time() - t0, 1), "fixtures": fixtures,
            "plans": plans, "executor_cmds": exe.cmds, "route": route, "vetoes": vetoes, "prediction_checks": preds, "check_frame_calls": frames,
            "fallbacks": fb, "approach_pose_reads": reads, "coverage_answers": exe.cov, "terminal_refusal": terminal,
            "check_fresh_agreement_on_final_files": agree, "dispatch_gates": gates, "decision_latency": decisions_lat,
-           "openrouter_http_calls": http_calls, "planner_log": getattr(ctx.planner, "log", None),
+           "openrouter_http_calls": http_calls, "emulated_proposals": emulated, "executor": a.executor, "frames": a.frames if a.executor == "real" else None,
+           "executor_results": [{k: r.get(k) for k in ("seq", "skill", "success", "failure_reason")} | {"ego": (r.get("measured") or {}).get("ego")} for r in (exec_results or [])],
+           "executor_process": (exe.summary() if a.executor == "real" else None), "planner_log": getattr(ctx.planner, "log", None),
            "checks": {"no_fallback_image": all((p["frame"] is None) or (p["frame"].startswith(str(live / "g1" / "top"))) for p in preds),
                       "cosmos_frames": [p["frame"] for p in preds], "no_authored_pose": (not reads) and not any(f["id"] in ("G1-T2", "G1-T9") for f in fb),
                       "astar_path_used (G1-T1, labelled)": any(f["id"] == "G1-T1" for f in fb),

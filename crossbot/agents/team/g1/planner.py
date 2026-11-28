@@ -48,8 +48,9 @@ class G1Planner(PlannerAgent):
         return (f"{self.ctx.robot}: {r.identity.name}; mobile {r.embodiment_class}, walks at up to {L.max_base_speed_mps} m/s; two dexterous "
                 f"hands, bimanual payload {r.manipulation.bimanual_payload_kg} kg; human stop distance {L.human_stop_distance_m} m; a tray needs both "
                 f"hands; tray tilt limit {L.tray_tilt_max_deg} deg. Sensors: head D435, MID-360 lidar, and {TV.SENSOR}. pick, place and inspect "
-                f"of X need the memory fact near({self.ctx.robot}, X). look_around turns in place (waist sweep or in-place turn) and refreshes the "
-                f"top view without walking; advance walks straight along a bearing of the view on live clearance; approach(table, side) ends "
+                f"of X need the memory fact near({self.ctx.robot}, X). look_around(angle_deg) turns in place by 1..90 deg (+ left) and refreshes the "
+                f"top view without walking; advance(bearing_deg, distance_m) turns to a bearing of the view (+ left) and walks 0.05..1.0 m "
+                f"straight on live clearance; both run only unloaded and only on a frame the body itself checks; approach(table, side) ends "
                 f"at a stance in front of that side of a table in the view, facing it; navigate_to ends at a map approach pose (tray pickup); "
                 f"carry is the loaded walk." + ("" if live_skills() is None else f" Skills your body runs in this run: {list(live_skills())}."))
 

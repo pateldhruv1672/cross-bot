@@ -207,18 +207,26 @@ class G1Safety(SafetyNode):
         return None if why is None else f"S15 cited view: {why}; {step.get('skill')} is judged only on the frame it was decided on"
 
     def _sigma_gate(self, ctx) -> Optional[str]:
+        """Own position sigma <= the pack's walk limit (the 0.60 m gate, fail-closed). Source: the at_position fact with a
+        published finite sigma (core own_sigma_known); else the pose_est sigma of the LIVE top-camera frame (the executor's own
+        estimate, published with every observation since 7e89019; G1 ready.json carries no pose_estimate). Unknown refuses."""
         from crossbot.agents.team.core.predict import own_sigma_known
         try:
             from crossbot.agents.team.core.clearance import envelope
             lim = float(envelope(ctx.pack)["sigma_limit_m"])
         except Exception:
             lim = 0.6
-        s = own_sigma_known(ctx.mem(), ctx.robot)
+        s, src = own_sigma_known(ctx.mem(), ctx.robot), "memory at_position"
         if s is None:
-            return ("own position sigma unknown (no own at_position from the live executor within 30 s with a finite published sigma); "
+            live = (ctx.extra.get("g1_live") or {}).get("geometry") or {}
+            v = (live.get("pose_est") or {}).get("sigma_xy_m")
+            if v is not None and math.isfinite(float(v)):
+                s, src = float(v), f"live top-camera frame {live.get('frame_id')} pose_est"
+        if s is None:
+            return ("own position sigma unknown (no own at_position with a finite published sigma and no live top-camera pose_est); "
                     "the walk gate is fail-closed")
         if s > lim:
-            return f"own sigma {s:.2f} m > walk limit {lim:.2f} m"
+            return f"own sigma {s:.2f} m ({src}) > walk limit {lim:.2f} m"
         return None
 
     # ---------------- advance / approach: judged on the CITED frame AND on a LIVE frame (coordinator 03:30) ----------------
@@ -266,8 +274,8 @@ class G1Safety(SafetyNode):
             b, d = float(p.get("bearing_deg")), float(p.get("distance_m"))
         except Exception:
             return "S16 advance: needs numeric bearing_deg and distance_m"
-        if not (-180.0 <= b <= 180.0) or not (0.0 < d <= 2.0):
-            return f"S16 advance: bearing must be in [-180, 180] deg and distance in (0, 2] m (got {b}, {d})"
+        if not (-180.0 <= b <= 180.0) or not (0.05 <= d <= 1.0):
+            return f"S16 advance: bearing must be in [-180, 180] deg and distance in [0.05, 1.0] m (the executor's range; got {b}, {d})"
         g = self._sigma_gate(ctx)
         if g:
             return f"S16 advance: {g}"
@@ -368,19 +376,32 @@ class G1Safety(SafetyNode):
         return None
 
     def s18_look_around(self, step, state, ctx) -> Optional[str]:
+        """look_around on the G1 is the executor's in-place turn (005d362): angle_deg 1..90 in magnitude (+ left). The turn's
+        swept space must be covered on the cited AND the live frame (coverage_req kind turn; veto on unknown or low)."""
         if step.get("skill") != "look_around":
             return None
         p = dict(step.get("params") or {})
-        la, h_ = p.get("look_at"), p.get("headings")
-        if la is not None and not (isinstance(la, (list, tuple)) and len(la) >= 2 and all(isinstance(v, (int, float)) for v in la[:2])):
-            return f"S18 look_around: look_at must be [x, y] (got {la!r})"
-        if h_ is not None:
-            try:
-                if not 1 <= int(float(h_)) <= 12:
-                    return f"S18 look_around: headings must be 1..12 (got {h_})"
-            except Exception:
-                return f"S18 look_around: headings must be a number (got {h_!r})"
+        try:
+            a = float(p.get("angle_deg"))
+        except Exception:
+            return f"S18 look_around: needs numeric angle_deg (1..90 deg in magnitude, + left); got {p.get('angle_deg')!r}"
+        if not (1.0 <= abs(a) <= 90.0):
+            return f"S18 look_around: angle_deg must be 1..90 deg in magnitude (got {a})"
+        for label, tv in (("cited", TV.cited_obs(ctx)), ("live", (ctx.extra.get("g1_live") or {}).get("geometry"))):
+            if tv is None:
+                if label == "cited":
+                    return "S18 look_around: no cited top-camera observation"
+                continue                      # S19 already vetoes a missing live frame
+            cov = TV.coverage(ctx, {"kind": "turn", "angle_deg": a}, tv.get("frame_id"), self.limits.coverage_wait_s)
+            ctx.journal("coverage", step="look_around", frame=label, angle_deg=a, frame_id=tv.get("frame_id"),
+                        result={k: cov.get(k) for k in ("status", "why", "frame_id", "seen_fraction", "samples", "unseen", "footprint")})
+            if cov.get("status") != "ok" or cov.get("seen_fraction") is None:
+                return f"S18 look_around: turn coverage unknown on {label} frame {tv.get('frame_id')} ({cov.get('why') or cov.get('status')})"
+            if float(cov["seen_fraction"]) < self.limits.min_seen_fraction:
+                return (f"S18 look_around: only {cov['seen_fraction']} of the turn's swept space observed in {label} frame "
+                        f"{tv.get('frame_id')} (needs {self.limits.min_seen_fraction}; {cov.get('unseen')} unseen samples)")
         return None
+
 
     def s9_noop(self, step, state, ctx) -> Optional[str]:
         g, p = ctx.mem(), step.get("params") or {}
