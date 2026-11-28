@@ -15,7 +15,7 @@ param(
   [Parameter(Mandatory=$true)][string]$Run,
   [ValidateSet("preflight","host","team","full")][string]$Mode = "preflight",
   [string[]]$Teams = @("xarm7_bimanual","g1","go2"),
-  [string]$Request = "none", [string]$Params = "{}", [string]$Scenario = "[]",
+  [string]$Request = "none", [string]$Params = "{}", [string]$TeamScenario = "[]",   # not $Scenario: PowerShell names are case-insensitive and $scenario is the host factory
   [string]$DoneOffer = "", [string]$DoneTask = "deliver_tray",
   [string]$Ns = "",
   [string]$Usd = "C:\Users\Dhruv\robotics\crossbot-wt\integration-thesis\envs\coffee_lab\usd\coffee_lab.usda",
@@ -39,7 +39,7 @@ $setup = Join-Path $repo "envs\coffee_lab\setup_station_lowered.json"
 if (Test-Path $Run) { "run dir exists: $Run (use a fresh one)"; exit 3 }
 if ($Mode -ne "preflight" -and (Get-CimInstance Win32_Process -Filter "Name = 'kit.exe'")) { "kit.exe is already running: refusing a second Isaac process"; exit 3 }
 if ($Mode -eq "full" -and -not $ConfirmedTrial) { "-Mode full is the integrated trial: pass -ConfirmedTrial only after the coordinator confirms it"; exit 9 }
-if ($Mode -eq "full" -and ($Teams.Count -ne 3 -or $Request -ne "none" -or $Scenario -ne "[]")) { "-Mode full runs all three teams with no request and no scenario"; exit 9 }
+if ($Mode -eq "full" -and ($Teams.Count -ne 3 -or $Request -ne "none" -or $TeamScenario -ne "[]")) { "-Mode full runs all three teams with no request and no scenario"; exit 9 }
 if ($Mode -in @("team","full") -and -not $env:OPENROUTER_API_KEY) { "OPENROUTER_API_KEY is not in this process environment"; exit 7 }
 if (-not (Test-Path $setup)) { "missing $setup"; exit 5 }
 if (-not (Test-Path (Join-Path $repo "envs\coffee_lab\assets\simready\espresso_visual"))) {
@@ -69,7 +69,7 @@ $spec = [ordered]@{
   request = "none"; scenario = $null; events = $null; backend = "live"; routes = $routes; layout_priors = "pack"
   planner_backend = "openrouter:qwen/qwen3.5-35b-a3b"; trial_profile = "sim-fill-unverified"; env_pack = "coffee_lab"
   core_commit = $head; overlays = @(); single_branch = [ordered]@{ branch = $branch; commit = $head; clean = ($dirty -eq 0); pushed = $pushed }
-  setup = $setup; mode = $Mode; grounding = $Grounding; teams = $Teams; team_request = $Request; team_scenario = $Scenario
+  setup = $setup; mode = $Mode; grounding = $Grounding; teams = $Teams; team_request = $Request; team_scenario = $TeamScenario
   label = $(if ($Mode -eq "team") { "component team check (" + ($Teams -join ",") + "), not the integrated trial" } elseif ($Mode -eq "full") { "integrated trial" } else { $Mode })
   services = [ordered]@{ ssh_host = "spark"; cosmos_url = $CosmosUrl; cosmos_model = "Cosmos-Reason2-8B"; sam3_ports = @(18742, 18741)
     planner_host = $PlannerHost; planner_port = $PlannerPort; planner_unit = "crossbot-cafe-planner-$PlannerPort"
@@ -123,10 +123,10 @@ $env:OPENROUTER_API_KEY = $key
 $teamSpec = @{ xarm7_bimanual = "crossbot.agents.team.xarm:build_team"; g1 = "crossbot.agents.team.g1:build_team"; go2 = "crossbot.agents.team.go2:build_team" }
 $routeOf = @{ xarm7_bimanual = "station"; g1 = "g1"; go2 = "go2_customer" }
 [System.IO.File]::WriteAllText("$Run\params.json", $Params, [Text.UTF8Encoding]::new($false))
-[System.IO.File]::WriteAllText("$Run\scenario.json", $Scenario, [Text.UTF8Encoding]::new($false))
+[System.IO.File]::WriteAllText("$Run\team_scenario.json", $TeamScenario, [Text.UTF8Encoding]::new($false))
 $la = @("-m", "crossbot.agents.team.core.launch", "--backend", "live", "--live-dir", "$Run\live", "--live-route") + @($Teams | ForEach-Object { "$_=$($routeOf[$_])" }) + @(
   "--ns", $Ns, "--keep-ns", "--robots") + $Teams + @("--teams") + @($Teams | ForEach-Object { "$_=$($teamSpec[$_])" }) + @(
-  "--request", $Request, "--params", "@$Run\params.json", "--scenario", "@$Run\scenario.json", "--layout-priors", "pack", "--trial-profile", "sim-fill-unverified",
+  "--request", $Request, "--params", "@$Run\params.json", "--scenario", "@$Run\team_scenario.json", "--layout-priors", "pack", "--trial-profile", "sim-fill-unverified",
   "--planner-provider", "openrouter", "--timeout", "$Timeout", "--out", "$Run\teams")
 if ($DoneOffer) { $la += @("--done-offer", $DoneOffer) } elseif ($DoneTask) { $la += @("--done-task", $DoneTask) }
 $l = Start-Process -FilePath $Py -ArgumentList $la -WorkingDirectory $repo -PassThru `
