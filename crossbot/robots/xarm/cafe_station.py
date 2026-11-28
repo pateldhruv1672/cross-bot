@@ -285,9 +285,26 @@ class CafeStation:
         tr = items["tray"]; hs = st.get("handover_spot") or {"pos": [0.0, 0.10], "radius": 0.06}
         sc["objects"] = objs; sc.pop("lid", None)
         ta = lay["assets"][tr["asset"]]; tfid = ta.get("fiducial") or {}
-        sc["fixtures"] = {"tray": {"pos": [float(tr["pos"][0]), float(tr["pos"][1]), top], "size": [float(v) for v in ta["dims"]],
+        # Tray frame (e2ediag_1..3a: the tray centre was perceived 0.26 m off, at (0.41, 0.10) instead of (0.35, -0.15)): the layout
+        # declares the flat tray in its BUILD frame (x = depth 0.329, y = long side 0.448; the builder turns it by front_yaw), while
+        # the station's tray frame has +x along `facing` = the long side (crossbot.datagen.randomize.G1_FLAT_TRAY: size
+        # [0.448, 0.329], tag_xy [0.1553, 0.0953], the tray validated in the lowered-station runs). Rotate dims and the sticker
+        # position by -front_yaw; the sticker's own yaw must then be 0 in the tray frame (tag_in_parent assumes it).
+        fy_ = float(ta.get("front_yaw", 0.0)); c_, s_ = math.cos(math.radians(-fy_)), math.sin(math.radians(-fy_))
+        dims_ = [float(v) for v in ta["dims"]]
+        if int(round(fy_ / 90.0)) % 2:
+            dims_ = [dims_[1], dims_[0], dims_[2]]
+        txy_ = None
+        if tfid.get("xy"):
+            a_, b_ = float(tfid["xy"][0]), float(tfid["xy"][1]); txy_ = [round(c_ * a_ - s_ * b_, 6), round(s_ * a_ + c_ * b_, 6)]
+            rel_ = (float(tfid.get("yaw", 0.0)) - fy_ + 180.0) % 360.0 - 180.0
+            if abs(rel_) > 1e-6:
+                from crossbot.agents.team.core.cafe_host_core import BindingError
+                raise BindingError(f"cafe tray sticker yaw {tfid.get('yaw')} deg is {rel_:.1f} deg off the tray's long axis (front_yaw {fy_}): "
+                                   "tag_in_parent assumes 0; declare it or extend crossbot.perception.fiducials.tag_in_parent")
+        sc["fixtures"] = {"tray": {"pos": [float(tr["pos"][0]), float(tr["pos"][1]), top], "size": dims_,
                                    "yaw_deg": float(tr.get("facing", 0.0)), "floor": float(ta.get("floor", 0.008)), "wall": float(ta["wall"]),
-                                   "tag_xy": [float(v) for v in tfid["xy"]] if tfid.get("xy") else None, "source": "layout.yaml (cafe flat tray)"},
+                                   "tag_xy": txy_, "source": "layout.yaml (cafe flat tray), build frame turned by -front_yaw %.0f deg" % fy_},
                           "handover_spot": {"pos": [float(hs["pos"][0]), float(hs["pos"][1]), top], "radius": float(hs.get("radius", 0.06))}}
         sc["goal"] = dict(sc["goal"], xy=[float(hs["pos"][0]), float(hs["pos"][1])], z_base=top)
         sc["open_cup"] = True; sc["cafe"] = {"station_offset_world_m": off.tolist(), "prims": {"cup": cup_body, "tray": tray_prim}, "profile": self.profile}
