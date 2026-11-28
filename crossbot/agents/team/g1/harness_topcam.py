@@ -349,6 +349,15 @@ def main(argv=None):
         from crossbot.agents.team.g1 import planner as _GP
         _orig_cv = _GP.G1Planner.cite_view
         def _cite_when_stale(self, state, _o=_orig_cv, _f=live / "g1" / "top_view.json"):
+            # first wait (<= 10 s) until SAM 3 has finished some frame, as when a task arrives after start-up in Isaac
+            t_ppl = time.time() + 10.0
+            while time.time() < t_ppl:
+                try:
+                    if any((json.loads(p.read_text()).get("people") or {}).get("status") == "ok" for p in (_f.parent / "top").glob("*_obs.json")):
+                        break
+                except Exception:
+                    pass
+                time.sleep(0.1)
             t_end = time.time() + 3.0
             while time.time() < t_end:
                 try:
