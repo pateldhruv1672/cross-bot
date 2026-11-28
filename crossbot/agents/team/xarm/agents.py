@@ -66,6 +66,30 @@ class XarmPlanner(PlannerAgent):
         super().__init__(spec, ctx)
         self.model = model
 
+    team_monitor = None    # set by build_team: this team's XarmMonitor (accept-time re-observation)
+
+    def reobserve_for_accept(self, task):
+        """Accept-time cup check (core order admission, cup checked by the station): returns a callable(task) that runs ONE
+        inspect of the station through this team's own monitor (executes on the body with the claim's fencing token and
+        journals monitor_changes). Core calls it at most once, after the claim, only when no measured cup passes. None when
+        the robot cannot inspect or no monitor is wired. The operator stop file is honoured. Calibration and poses reported
+        by this look are not copied into the planner's scratch (no audit runs here); the planner re-inspects as usual."""
+        if "inspect" not in self.ctx.caps or self.team_monitor is None:
+            return None
+        def _reobserve(t):
+            from ..core.agents import SafetyNode
+            step = {"skill": "inspect", "params": {"target": self.model.mount}, "arm": None, "agent": self.team_monitor.name,
+                    "why": "accept-time cup check (no measured cup passed)"}
+            st = {"task": t, "step": step, "history": []}
+            stop = SafetyNode.rule_stop(step, st, self.ctx)
+            if stop:
+                return f"inspect({self.model.mount}) not run: {stop}"
+            self.ctx.journal("accept_reobserve", agent=self.name, task=(t or {}).get("task_id"), step=step)
+            out = self.team_monitor.run(st)
+            r = out.get("result") or {}
+            return f"inspect({self.model.mount}): " + ("ok" if r.get("success") else str(r.get("failure_reason")))
+        return _reobserve
+
     def required_ids(self, state):
         """Entities the goal, the task parameters or the world rules name (ground ids only)."""
         t = state.get("task") or {}
