@@ -108,7 +108,8 @@ class CoreLiveWorldServer(LiveWorldServer):
         if acc:
             for k, allowed in acc.items():
                 if not isinstance(allowed, (list, tuple, set)):
-                    continue                     # descriptive range text (G1 look_around/advance accepts): the executor checks it
+                    # shared review E4: a malformed (non-list) accepts constraint fails closed; numeric limits live under ready.ranges
+                    return f"{ex} publishes a malformed accepts constraint for {skill} {k} ({type(allowed).__name__}); command not sent"
                 v = params.get(k)
                 vals = v if isinstance(v, list) else [v]
                 bad = [x for x in vals if x not in allowed]

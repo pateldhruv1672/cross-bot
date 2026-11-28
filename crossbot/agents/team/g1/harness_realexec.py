@@ -186,6 +186,7 @@ class RealExec(threading.Thread):
         self.body.step(0.0, 0.0)
         self.bridge = DirBridge(str(self.run_dir), self.ctl)
         self.stop_ev, self.t, self.errors = threading.Event(), 0.0, []
+        self.ready_on_frame, self._last_pub = False, None     # LABELLED emulation of contractChanges E4b (not the skill layer's code)
 
     def run(self):
         dt = 0.02
@@ -194,6 +195,7 @@ class RealExec(threading.Thread):
             try:
                 self.body.step(self.t, dt)
                 self.bridge.tick(self.t, dt)
+                pass
             except Exception as ex:      # noqa: BLE001
                 self.errors.append(f"{type(ex).__name__}: {str(ex)[:300]}")
             self.t += dt
@@ -265,15 +267,34 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--run-dir", required=True); ap.add_argument("--frames", default="fixture", choices=["fixture", "tc_r1"])
     ap.add_argument("--no-sam3", action="store_true"); ap.add_argument("--emulate-e1", action="store_true")
+    # NOTE: the shared SAM 3 server is single-client and exits on a broken pipe; harness_topcam passes --no-sam3 unless --sam3
+    ap.add_argument("--emulate-e4b", action="store_true", help="LABELLED: refresh ready.json on each published frame")
     a = ap.parse_args(argv)
     rx = RealExec(Path(a.run_dir), a.frames, use_sam3=not a.no_sam3)
     if a.emulate_e1:
         rx.body.ring_keep = 1000; emulate_e1(rx.ctl); emulate_e3(rx.ctl, a.run_dir)
+    if a.emulate_e4b:
+        # LABELLED emulation of contractChanges E4b (NOT the skill layer's code): moving frame-id enumerations are not published
+        # under ready.accepts (the bridge-side check would race the 5 Hz frames and the pins); the executor's own admission
+        # still validates frame_id (held, published, <= 0.5 s) and logs cited_frame_id
+        _ready = rx.ctl.ready
+        def ready_e4b(_r=_ready):
+            d = _r()
+            for sk in ("look_around", "advance"):
+                acc = (d.get("accepts") or {}).get(sk)
+                if isinstance(acc, dict):
+                    d["accepts"][sk] = {k: v for k, v in acc.items() if k not in ("frame_id", "cited_frame_id")}
+            d["emulated"] = "E4b: frame ids not enumerated under accepts (harness)"
+            return d
+        rx.ctl.ready = ready_e4b
+        rx.bridge.ready()
     stop = Path(a.run_dir) / "STOP"
     rx.start()
     while not stop.exists():
         time.sleep(0.2)
     rx.stop_ev.set(); rx.join(5)
+    if getattr(rx.body, "perc", None) is not None:
+        rx.body.perc.stop(); rx.body.perc.th.join(15)      # let an in-flight SAM 3 request finish before the process exits
     (Path(a.run_dir) / "harness_exec.json").write_text(json.dumps({"frames": a.frames, "drives": len(rx.body.drives), "drive_samples": rx.body.drives[:5],
         "errors": rx.errors[:20], "emulated": (["E1 coverage on held frames", "E3 admission on a held published frame"] if a.emulate_e1 else []), "lidar": getattr(rx.body, "tc_lidar_points", None), "sim_t": round(rx.t, 2)}, default=str))
 

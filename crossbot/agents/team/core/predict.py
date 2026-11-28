@@ -548,6 +548,9 @@ class ModelOutcomePredictor:
                 strict = True                               # a broken team hook never falls back to another image
                 frame_why = f"check_frame error {type(ex).__name__}: {str(ex)[:160]}"
                 ctx.journal("check_frame_error", error=frame_why) if hasattr(ctx, "journal") else None
+        if strict and frame is None:
+            refuse = True        # shared review B: a strict (camera-dependent) step never reaches a text-only model call
+            frame_why = frame_why or "the team's strict frame hook yielded no readable frame"
         if refuse:
             # the team says its cited frame cannot support this step: return it to the planner with the reason; no model call
             # (an image-less check would judge a camera step without the view it was decided on)
@@ -586,6 +589,11 @@ class ModelOutcomePredictor:
         lat = round(_time.time() - t0, 2)
         base = {"skill": sk, "params": params, "arm": step.get("arm"), "predictor": self.name, "model": self.model,
                 "frame": frame, "frame_label": frame_label, "frame_why": frame_why, "frame_strict": strict, "feasibility": feas, "wam": wam, "latency_s": lat, "inputs": {"facts_chars": len(mem_txt), "pose": pose}}
+        if out is None and strict:
+            # shared review B: a strict camera-dependent step does not pass on an unavailable predictor (no fallback)
+            return {"ok": False, "p_success": None, "predicted_atoms": [], "failure_risk": None, "frame_refused": False,
+                    "reasons": [f"outcome predictor unavailable ({err}) for a strict camera-dependent step; returned to the planner (no fallback)"],
+                    "prediction": {**base, "predicted_atoms": [], "p_success": None, "raw": txt[-300:], "strict_unavailable": True}}
         if out is None:
             return {"ok": True, "p_success": None, "predicted_atoms": [], "failure_risk": None, "unavailable": True,
                     "reasons": [f"outcome predictor unavailable ({err}); step passed on to safety, listed as fallback PREDICT-UNAVAILABLE"],

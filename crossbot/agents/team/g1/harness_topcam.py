@@ -184,11 +184,11 @@ class RealAdapter:
     """The skill layer's real G1CafeController + DirBridge (harness_realexec, in its own process) behind the StubExecutor
     interface used here."""
 
-    def __init__(self, d: Path, frames: str, pose, use_sam3: bool, emulate_e1: bool = False):
+    def __init__(self, d: Path, frames: str, pose, use_sam3: bool, emulate_e1: bool = False, emulate_e4b: bool = False):
         import subprocess, sys
         self.d = Path(d); self.d.mkdir(parents=True, exist_ok=True)
         args = [sys.executable, "-m", "crossbot.agents.team.g1.harness_realexec", "--run-dir", str(self.d), "--frames", frames]
-        args += ([] if use_sam3 else ["--no-sam3"]) + (["--emulate-e1"] if emulate_e1 else [])
+        args += ([] if use_sam3 else ["--no-sam3"]) + (["--emulate-e1"] if emulate_e1 else []) + (["--emulate-e4b"] if emulate_e4b else [])
         self.proc = subprocess.Popen(args, stdout=open(self.d / "harness_exec.log", "w"), stderr=subprocess.STDOUT)
         t_end = time.time() + 60
         while not (self.d / "ready.json").exists() and time.time() < t_end:
@@ -292,7 +292,9 @@ def main(argv=None):
     ap.add_argument("--pack", default="coffee_lab"); ap.add_argument("--qwen-plans", type=int, default=2)
     ap.add_argument("--executor", default="stub", choices=["stub", "real"], help="real = skill layer G1CafeController + DirBridge on a stub body")
     ap.add_argument("--frames", default="fixture", choices=["fixture", "tc_r1"])
-    ap.add_argument("--no-sam3", action="store_true")
+    ap.add_argument("--sam3", action="store_true", help="opt-in: real SAM 3 on the shared 127.0.0.1:18741 server. Off by default: a client\n"
+                    "that exits mid-request crashed that single-client server (BrokenPipe, 2026-11-28 06:08)")
+    ap.add_argument("--emulate-e4b", action="store_true", help="LABELLED emulation: executor refreshes ready.json on each published frame")
     ap.add_argument("--emulate-proposal", action="store_true", help="LABELLED emulation of contractChanges E1+E2 (not the skill layer's code)")
     ap.add_argument("--task", default="deliver_tray", choices=["deliver_tray", "stand_at_guest_table"])
     ap.add_argument("--cited-max-age", type=float, default=None, help="override G1Limits.cited_max_age_s (labelled proposal setting)")
@@ -329,7 +331,7 @@ def main(argv=None):
     ev = out / "evidence_head_cam.jpg"; Image.new("RGB", (320, 240), (40, 120, 40)).save(ev)   # an image the core fallback WOULD pick
     live = out / "live"
     if a.executor == "real":
-        exe = RealAdapter(live / "g1", a.frames, (0.0, 0.0, 0.0), use_sam3=not a.no_sam3, emulate_e1=a.emulate_proposal)
+        exe = RealAdapter(live / "g1", a.frames, (0.0, 0.0, 0.0), use_sam3=a.sam3, emulate_e1=a.emulate_proposal, emulate_e4b=a.emulate_e4b)
     else:
         exe = StubExecutor(live / "g1", [5.25, 7.0, 0.79, 180.0], str(ev), people=su.get("people", "ok"), holding=bool(su.get("holding")))
         if su.get("mode"):
@@ -464,7 +466,7 @@ def main(argv=None):
            "plans": plans, "executor_cmds": exe.cmds, "route": route, "vetoes": vetoes, "prediction_checks": preds, "check_frame_calls": frames,
            "fallbacks": fb, "approach_pose_reads": reads, "coverage_answers": exe.cov, "terminal_refusal": terminal,
            "check_fresh_agreement_on_final_files": agree, "dispatch_gates": gates, "decision_latency": decisions_lat,
-           "openrouter_http_calls": http_calls, "emulated_proposals": emulated, "executor": a.executor, "frames": a.frames if a.executor == "real" else None,
+           "openrouter_http_calls": http_calls, "emulated_proposals": emulated + (["E4b frame ids not enumerated under ready.accepts (harness)"] if a.emulate_e4b else []), "executor": a.executor, "frames": a.frames if a.executor == "real" else None,
            "executor_results": [{k: r.get(k) for k in ("seq", "skill", "success", "failure_reason")} | {"ego": (r.get("measured") or {}).get("ego")} for r in (exec_results or [])],
            "executor_process": (exe.summary() if a.executor == "real" else None), "planner_log": getattr(ctx.planner, "log", None),
            "checks": {"no_fallback_image": all((p["frame"] is None) or (p["frame"].startswith(str(live / "g1" / "top"))) for p in preds),
