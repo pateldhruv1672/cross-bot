@@ -905,13 +905,18 @@ class _Recover:
       3. retrace its own breadcrumb trail (odometry-relative, no global pose) back to where its sigma was <= 0.45 m, at most
          recover_retrace_m at <= recover_speed with the live range guard, then match again;
       4. otherwise fail: the caller stops in place and reports."""
-    PLAN = ("still", "turn", "still", "retrace", "still")
+    PLAN = ("still", "turn", "still", "sweep", "retrace", "still")
+    # sweep (e2ediag_3a): the L1 wide matches near the entrance were rejected at inlier fraction 0.24-0.39 although the last one
+    # agreed with the true error (diagnosis record fullCafeTrial/e2eDiag3/liveFindings2352); the head camera sees walls and
+    # counters only in some directions, so it scans up to 4 headings 90 deg apart, standing still at each, and matches the
+    # static structure in the head depth with the walking matcher and its unchanged acceptance thresholds.
 
     def __init__(self, ctl, why: str):
         self.c, self.why = ctl, why
         self.k, self.stage, self.t_stage, self.fut = 0, self.PLAN[0], None, None
         self.log: List[dict] = []
         self.path, self.turn_to, self.blocked_t = None, None, None
+        self.sw = None
 
     def _advance(self, t, note=None):
         if note:
@@ -963,6 +968,8 @@ class _Recover:
                 return "done", m
             self.stage = self.PLAN[self.k]
             return self._advance(t)
+        if self.stage == "sweep":
+            return self._sweep(t, p, yaw)
         if self.stage == "turn":
             if self.turn_to is None:
                 lc = c.live_check(0.0, 0.6)
@@ -1004,6 +1011,82 @@ class _Recover:
             self.blocked_t = None
             return "run", cmd
         return self._advance(t, f"unknown stage {self.stage}")
+
+    def _sweep(self, t, p, yaw):
+        c = self.c
+        c._recovery_motion = False
+        if self.sw is None:
+            if getattr(c.body, "odom", None) is None or not callable(getattr(c, "capture", None)):
+                return self._advance(t, "sweep skipped: no odometry or head camera")
+            if getattr(c, "_matcher", None) is None:
+                from crossbot.sensors.static_map_match import StaticMapMatcher
+                c._matcher = StaticMapMatcher(REPO / "envs" / "coffee_lab" / "maps" / "coffee_lab.yaml")
+            self.sw = {"n": 0, "turn_to": None, "fut": None, "settle_t": t, "res": []}
+        sw = self.sw
+        if sw["turn_to"] is not None:                    # turning to the next heading (clearance checked before starting)
+            e = _wrap(sw["turn_to"] - yaw)
+            if abs(e) < 0.1 or t - sw["turn_t"] > 8.0:
+                sw["turn_to"], sw["settle_t"] = None, t
+                return "run", (0.0, 0.0, 0.0)
+            c._recovery_motion = True
+            return "run", (0.0, 0.0, math.copysign(max(0.4, min(0.8, 1.5 * abs(e))), e))
+        if sw["fut"] is None:
+            if t - sw["settle_t"] < 0.6:                 # stand still before the frame (no motion blur, no latency error)
+                return "run", (0.0, 0.0, 0.0)
+            fr = c.capture()
+            if fr is None:
+                return "run", (0.0, 0.0, 0.0)
+            sw["fut"] = c.lidar_pool.submit(still_depth_match, c.body.process, c.body.K, fr, c._matcher, max(0.3, c.own_sigma()), list(c.people_xy()))
+            sw["fut_t"] = time.time()
+            return "run", (0.0, 0.0, 0.0)
+        if not sw["fut"].done():
+            if time.time() - sw["fut_t"] > 30.0:
+                sw["fut"] = None; sw["res"].append("match took > 30 s")
+                return self._next_heading(t, p, yaw)
+            return "run", (0.0, 0.0, 0.0)
+        try:
+            m = sw["fut"].result()
+        except Exception as e:
+            m = {"ok": False, "reason": f"{type(e).__name__}: {e}"[:160]}
+        sw["fut"] = None
+        self.log.append({"t": round(t, 2), "stage": "sweep", "heading_deg": m.get("heading_deg"), "result": m.get("reason") or "accepted",
+                         **{k: m.get(k) for k in ("dx", "dy", "inlier_frac", "sigma_xy_m")}})
+        c.event("recovery_sweep_match", **{k: v for k, v in m.items() if k != "refine"})
+        if m.get("ok"):
+            o = c.body.odom
+            o.x += m["dx"]; o.y += m["dy"]
+            c._s0 = max(float(m.get("sigma_xy_m") or 0.15), c.lidar_sigma_floor.get("head_depth", 0.15))
+            c._ver = c._unver = c._slow = c._slip = 0.0; o.ext_var = c._s0 ** 2
+            c.last_still_fix_t = c.last_anchor_t = t
+            c.counts["recovery_fixes"] = c.counts.get("recovery_fixes", 0) + 1
+            c.counts["recovery_sweep_fixes"] = c.counts.get("recovery_sweep_fixes", 0) + 1
+            return "done", m
+        sw["res"].append(str(m.get("reason"))[:60])
+        return self._next_heading(t, p, yaw)
+
+    def _next_heading(self, t, p, yaw):
+        sw, c = self.sw, self.c
+        sw["n"] += 1
+        if sw["n"] >= 4:
+            return self._advance(t, f"sweep: no head-depth match at {sw['n']} headings ({'; '.join(sw['res'][-4:])})")
+        lc = c.live_check(0.0, 0.6)
+        if (lc is not None and lc.get("stop")) or c.nearest_person(p)[0] < c.disk_m or getattr(c.body, "lidar", None) is None:
+            return self._advance(t, f"sweep stopped after {sw['n']} headings: swept circle or a person's 0.5 m disk not clear (or no live lidar)")
+        sw["turn_to"], sw["turn_t"] = _wrap(yaw + math.pi / 2), t
+        return "run", (0.0, 0.0, 0.0)
+
+
+def still_depth_match(process, K, frame, matcher, sigma, people_xy=()) -> Dict[str, Any]:
+    """Worker thread: one head RGB-D frame taken standing still -> static-structure match (walls, counters) with the walking
+    matcher; points within 0.6 m of a perceived person are dropped. Returns the matcher's result plus the heading."""
+    pr = process(frame["raw"])
+    dep = pr["aligned_mm"].astype(np.float32) / 1000.0
+    pts = backproject(dep, K, frame["T_wc"], stride=3)
+    for q in people_xy or []:
+        pts = pts[np.linalg.norm(pts[:, :2] - np.asarray(q[:2], float)[None, :], axis=1) > 0.6]
+    m = dict(matcher.match(pts, frame["pose"][:2], sigma) or {})
+    m["heading_deg"] = round(math.degrees(float(frame["pose"][2])), 1)
+    return m
 
 
 def zero_rule_items(kwargs: dict) -> List[Dict[str, Any]]:
@@ -2018,21 +2101,17 @@ class Go2CafeController:
             kept.append(p_)
         return list(self.last_people) + [p_["xy"] for p_ in kept]
 
-    def person_observations(self, max_age_s: float = 15.0) -> List[Dict[str, Any]]:
+    def person_observations(self, max_age_s: float = 120.0, max_n: int = 60) -> List[Dict[str, Any]]:
         """Anonymous person sightings of the last max_age_s from this robot's own head camera (SAM 3 person mask + aligned
-        depth; not VLM-confirmed, no identity), newest per person (walking trails collapsed as in people_xy). Published in
-        ready.json; the team runtime turns them into sees_person facts (E4 contract: any robot may publish these)."""
-        rec = sorted((p_ for p_ in self.nav_people if self.sim_t - p_["t"] <= max_age_s), key=lambda p_: -p_["t"])
-        kept = []
-        for p_ in rec:
-            if any(np.linalg.norm(np.asarray(p_["xy"][:2], float) - np.asarray(q["xy"][:2], float)) <= min(3.0, 1.2 * (q["t"] - p_["t"]) + 0.3)
-                   for q in kept):
-                continue
-            kept.append(p_)
+        depth; not VLM-confirmed, no identity), one per 0.5 m cell (newest), newest first, with the simulation time of the frame.
+        A walking person leaves a trail of cells, a seated one a single cell seen for longer (first_seen_age_s). Published in
+        ready.json; the team runtime stores each sighting once as a sees_person fact (E4 contract: any robot may publish)."""
+        rec = sorted((p_ for p_ in self.nav_people if self.sim_t - p_["t"] <= max_age_s), key=lambda p_: -p_["t"])[:max_n]
         sig = self.own_sigma()
         return [{"xy": [round(float(p_["xy"][0]), 2), round(float(p_["xy"][1]), 2)], "std_m": round(0.25 + sig, 2),
-                 "age_s": round(self.sim_t - p_["t"], 1), "first_seen_age_s": round(self.sim_t - p_.get("t0", p_["t"]), 1),
-                 "sensor": "go2 head D435i: SAM 3 person mask + aligned depth", "confirmed": False} for p_ in kept]
+                 "t_sim": round(float(p_["t"]), 2), "age_s": round(self.sim_t - p_["t"], 1),
+                 "first_seen_age_s": round(self.sim_t - p_.get("t0", p_["t"]), 1),
+                 "sensor": "go2 head D435i: SAM 3 person mask + aligned depth", "confirmed": False} for p_ in rec]
 
     def people_radius(self) -> float:
         """Planner radius around a person (two clearances, Dhruv 2026-11-26 23:48): paths may pass a person at the PASSING clearance

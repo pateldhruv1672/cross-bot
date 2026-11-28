@@ -69,6 +69,55 @@ class StoreRegistry(Registry):
 
 
 # ------------------------------------------------------------------ planner
+def sightings(g, since_wall: float) -> List[Dict[str, Any]]:
+    """Anonymous person sightings in shared memory (sees_person facts from ANY robot, E4 contract) asserted after since_wall:
+    [{"observer", "xy", "std", "t_sim", "t"}]. Position and frame time come from the fact's observed_position evidence."""
+    out = []
+    for f in list(getattr(g, "facts", {}).values()):
+        if f.predicate != "sees_person" or float(f.valid_from) < since_wall:
+            continue
+        ev = next((e for e in (f.evidence or []) if str(e).startswith("observed_position:")), "")
+        m = re.match(r"observed_position:([-\d.]+),([-\d.]+) std=([\d.]+|None)(?: t_sim=([\d.]+|None))?", ev)
+        if not m:
+            continue
+        out.append({"observer": f.subject, "xy": (float(m.group(1)), float(m.group(2))), "std": m.group(3),
+                    "t_sim": float(m.group(4)) if m.group(4) not in (None, "None") else None, "t": float(f.valid_from),
+                    "first_seen_age_s": (re.search(r"first_seen_age_s=([\d.]+)", ev) or [None, None])[1]})
+    return out
+
+
+def arrival_evidence_from(get_mem, window_s: float = 600.0):
+    """Arrival evidence for customer memory: did a robot's own camera see a person WALK up to this place? A trail is two or more
+    sightings by one observer at most 8 s apart that moved 0.3 m or more at walking speed (<= 1.6 m/s). It counts for the place
+    nearest to the trail's last point among all present and newly seen people (within 3 m), and only if that observer did not
+    see someone standing still at this place before the trail began. Returns a short description, or None."""
+    def ev(xy, others):
+        S = [s for s in sightings(get_mem(), time.time() - window_s) if s["t_sim"] is not None]
+        by = {}
+        for s in sorted(S, key=lambda s: s["t_sim"]):
+            by.setdefault(s["observer"], []).append(s)
+        for obs, L in by.items():
+            moving = []
+            for a, b in zip(L, L[1:]):
+                dt, d = b["t_sim"] - a["t_sim"], math.dist(a["xy"], b["xy"])
+                if 0 < dt <= 8.0 and 0.3 <= d <= 1.6 * dt + 0.3:
+                    moving += [a, b]
+            if not moving:
+                continue
+            end, start = max(moving, key=lambda s: s["t_sim"]), min(moving, key=lambda s: s["t_sim"])
+            cands = [list(xy)] + [list(o) for o in others]
+            near = min(range(len(cands)), key=lambda i: math.dist(end["xy"], cands[i]))
+            if near != 0 or math.dist(end["xy"], xy) > 3.0:
+                continue
+            if any(math.dist(s["xy"], xy) <= 0.8 and s["t_sim"] < start["t_sim"] and s not in moving for s in L):
+                continue
+            n = len({id(s) for s in moving})
+            return (f"seen walking by {obs}'s own camera: {n} sightings over {end['t_sim'] - start['t_sim']:.0f} sim s, last at "
+                    f"({end['xy'][0]:.2f}, {end['xy'][1]:.2f}), {math.dist(end['xy'], xy):.1f} m from this place")
+        return None
+    return ev
+
+
 class Go2Planner(PlannerAgent):
     duty_every_s = 30.0
 
@@ -93,7 +142,9 @@ class Go2Planner(PlannerAgent):
         except Exception:
             offers = []
         lines = "\n".join(f"- {cid}: {c.get('status')}, {c.get('posture') or '?'}, table {c.get('table')}, "
-                          f"{'arrived after an earlier look' if c.get('new_arrival') else 'already there at the first look'}"
+                          + (f"arrived ({c['arrival_evidence']})" if c.get("arrival_evidence") else
+                             "arrived after an earlier look" if c.get("new_arrival") else
+                             "already there at the first look (may have come before you started watching; memory has no record of them being served)")
                           + (f", last seen {int(now - c['last_seen_wall'])} s ago" if c.get("last_seen_wall") else "")
                           for cid, c in cust.items()) or "none yet"
         coffee = {}                                   # person -> status of any serve_coffee task in the shared EventLog
@@ -112,9 +163,22 @@ class Go2Planner(PlannerAgent):
             o_ = max(o_, key=lambda v: v["t"]) if o_ else None
             if o_ is None:
                 return f"started {int(now - surveys[r])} s ago, no result yet" if r in surveys else "never"
+            if o_.get("returned"):
+                le = o_.get("last_executed") or {}
+                return (f"{int(now - o_['t'])} s ago, RETURNED by your own check before it ran (does not count as surveyed): {str(o_.get('why'))[:160]}"
+                        + (f"; when it last ran: {'succeeded' if le.get('ok') else 'failed'}: {str(le.get('why'))[:160]}" if le else ""))
             return (f"{int(now - o_['t'])} s ago, SUCCEEDED" if o_["ok"] else
                     f"{int(now - o_['t'])} s ago, FAILED (does not count as surveyed): {str(o_.get('why'))[:220]}")
         last = "\n".join(f"- {r}: {_last(r)}" for r in regions)
+
+        def _fmt(v):
+            st_ = ("RETURNED by your own check before it ran" + (f" ({v['returns']} times)" if int(v.get("returns") or 0) > 1 else "")
+                   if v.get("returned") else "SUCCEEDED" if v.get("ok") else "FAILED")
+            le = v.get("last_executed") or {}
+            return (f"- {int(now - v['t'])} s ago: {v.get('skill')}({json.dumps(v.get('params'))}) {st_}: {str(v.get('why'))[:220]}"
+                    + (f" | when it last ran ({int(now - float(le.get('t') or now))} s ago): {'succeeded' if le.get('ok') else 'failed'}: {str(le.get('why'))[:160]}"
+                       if le else ""))
+        recent = "\n".join(_fmt(v) for v in sorted(outs.values(), key=lambda v: -float(v.get("t") or 0))[:5]) or "none"
         pose = None
         try:
             from ..core.predict import robot_pose
@@ -122,6 +186,14 @@ class Go2Planner(PlannerAgent):
         except Exception:
             pass
         pose_txt = (f"x {pose[0]:.2f}, y {pose[1]:.2f}, position uncertainty {pose[2]:.2f} m" if pose else "unknown")
+        try:
+            from ..core.clearance import envelope
+            lim = float(envelope(self.ctx.pack)["sigma_limit_m"])
+        except Exception:
+            lim = 0.6
+        if pose and pose[2] > lim:     # what the executor does (go2 cafe controller _Nav): every walk, to any place, stops first
+            pose_txt += (f". That is above the {lim:.2f} m your walks need: any walk (to any place, also a safe area) first stands "
+                         f"still and tries to re-localise from your own lidar and head camera, and fails the walk if that does not work")
         # places the robot may walk to from memory (e2ediag_2b duty catch-22: after one failed survey the repeat gate refused every
         # survey while the planner could not move, so its pose and sigma never changed): safe areas (open floor, registered from the
         # occupancy map), its own dock, and the regions. Listed as facts; the planner decides whether moving helps.
@@ -140,6 +212,8 @@ Regions you can survey: {regions}
 Your last survey of each region and its outcome:
 {last}
 Your own position estimate: {pose_txt}
+Your recent steps and their outcomes (newest first):
+{recent}
 Customers in memory:
 {lines}
 Door states in memory: {doors or 'unknown'}
@@ -188,31 +262,22 @@ Answer only JSON: {{"plan": [{{"skill": "survey", "params": {{"targets": ["<regi
         return {"skill": "survey", "params": params, "why": (out or {}).get("why") or "planner decided to survey"}
 
     def recent_sightings(self, cust, now, max_age_s: float = 30.0) -> str:
-        """Anonymous person sightings (sees_person facts, E4 contract) from ANY robot in the last max_age_s, newest per place,
-        that are more than 0.8 m from every present customer in this robot's memory. Facts only; the planner decides."""
-        latest = {}
-        for f in list(self.ctx.mem().facts.values()):
-            if f.predicate != "sees_person" or float(f.valid_from) < now - max_age_s:
+        """Anonymous person sightings (sees_person, E4 contract) from ANY robot in the last max_age_s, newest per person (a walking
+        person's older cells within walking reach of a newer sighting are dropped), more than 0.8 m from every present customer
+        in this robot's memory. Facts only; the planner decides."""
+        S = sorted(sightings(self.ctx.mem(), now - max_age_s), key=lambda s: -s["t"])
+        kept = []
+        for s in S:
+            if any(math.dist(s["xy"], k["xy"]) <= min(3.0, 1.2 * max(0.0, k["t"] - s["t"]) + 0.3) for k in kept):
                 continue
-            k = (f.subject, f.obj)
-            if k not in latest or float(f.valid_from) > float(latest[k].valid_from):
-                latest[k] = f
+            kept.append(s)
         rows = []
-        for (obs, obj), f in sorted(latest.items(), key=lambda kv: -float(kv[1].valid_from)):
-            ev = next((e for e in (f.evidence or []) if str(e).startswith("observed_position:")), "")
-            m = re.match(r"observed_position:([-\d.]+),([-\d.]+) std=([\d.]+|None)", ev)
-            if m:
-                xy, std = (float(m.group(1)), float(m.group(2))), m.group(3)
-            else:
-                mm = re.match(r"person@([-\d.]+)_([-\d.]+)", str(obj))
-                if not mm:
-                    continue
-                xy, std = (float(mm.group(1)), float(mm.group(2))), "0.5"
-            if any(c.get("status") == "present" and c.get("xy") and math.dist(xy, c["xy"][:2]) <= 0.8 for c in cust.values()):
+        for s in kept:
+            if any(c.get("status") == "present" and c.get("xy") and math.dist(s["xy"], c["xy"][:2]) <= 0.8 for c in cust.values()):
                 continue
-            fs = re.search(r"first_seen_age_s=([\d.]+)", ev)
-            rows.append(f"- at ({xy[0]:.2f}, {xy[1]:.2f}) +- {std} m, seen by {obs} {int(now - float(f.valid_from))} s ago"
-                        + (f", continuously for about {float(fs.group(1)):.0f} s" if fs else "") + ", identity unknown (not VLM-confirmed)")
+            rows.append(f"- at ({s['xy'][0]:.2f}, {s['xy'][1]:.2f}) +- {s['std']} m, seen by {s['observer']} {int(now - s['t'])} s ago"
+                        + (f", in view for about {float(s['first_seen_age_s']):.0f} s" if s.get("first_seen_age_s") else "")
+                        + ", identity unknown (not VLM-confirmed)")
         return "\n".join(rows[:6]) or "none"
 
 
@@ -473,7 +538,7 @@ def build_team(ctx) -> RobotTeam:
                 return json.loads(txt[s:e + 1]) if s >= 0 else None
             except Exception:
                 return None
-    ctx.extra["cm_agent"] = build_customer_memory_agent(reg, llm=llm, arrival_id=None)
+    ctx.extra["cm_agent"] = build_customer_memory_agent(reg, llm=llm, arrival_id=None, arrival_evidence=arrival_evidence_from(ctx.mem))
     planner = Go2Planner(AgentSpec("go2_planner", "planner", "goal-level planner; decides when and where to survey from memory",
                                    tools=["survey", "locate_person", "offer_handover", "claim", "accept", "complete"], model="qwen3.5-35b-a3b"), ctx)
     agents = [

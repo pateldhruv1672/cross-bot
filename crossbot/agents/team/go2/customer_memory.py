@@ -85,7 +85,8 @@ def qwen_json(url: str, key: str, model: str, prompt: str, timeout: float = 60.0
 
 
 def build_customer_memory_agent(registry: Registry, *, llm: Optional[Callable[[str], Optional[Dict[str, Any]]]] = None,
-                                gate_m: float = 0.8, arrival_id: Optional[str] = None, misses_to_leave: int = 2):
+                                gate_m: float = 0.8, arrival_id: Optional[str] = None, misses_to_leave: int = 2,
+                                arrival_evidence: Optional[Callable[[List[float], List[List[float]]], Optional[str]]] = None):
     """Compiled LangGraph graph. `llm(prompt) -> dict|None` answers the re-identification question (Qwen)."""
 
     def associate(s: CMState) -> CMState:
@@ -163,15 +164,26 @@ Answer only JSON: {{"same_as": "<customer id or null>", "confidence": <0-1>, "wh
             if m.get("appearance") and not c.get("appearance"):
                 c["appearance"] = m["appearance"]
             decisions.append({"k": m.get("k"), "id": m["id"], "decision": "known", "how": m["how"], "xy": c["xy"], "table": c["table"]})
+        others_all = [list(c["xy"][:2]) for c in registry.present().values() if c.get("xy")] + [list(x["xy"][:2]) for x in s["unmatched"]]
         for d in s["unmatched"]:
-            # a NEW ARRIVAL only where an earlier survey actually saw that place (and nobody remembered was there);
-            # a person at a place never seen before is just registered: we cannot know when they came
+            # a NEW ARRIVAL only where an earlier survey actually saw that place (and nobody remembered was there), or where the
+            # robots' own anonymous sightings show a person walking up to this place (E4; e2ediag_3a: the guest walked in while
+            # the Go2 was on its way to its first survey, so the first-look rule alone called her 'already there').
+            # Otherwise a person at a place never seen before is just registered: we cannot know when they came.
             arrived = baseline and registry.seen_before(d["xy"])
+            ev_arr = None
+            if not arrived and arrival_evidence is not None:
+                try:
+                    ev_arr = arrival_evidence(list(d["xy"][:2]), [o for o in others_all if math.dist(o, d["xy"][:2]) > 0.3])
+                except Exception as ex:
+                    log.append(f"arrival evidence unavailable: {type(ex).__name__}: {str(ex)[:120]}")
+                arrived = bool(ev_arr)
             cid = registry.new_id(arrival_id if arrived else None)
             registry.customers[cid] = {"xy": [round(v, 3) for v in d["xy"]], "table": d.get("table"), "seat": d.get("seat"),
                                        "posture": d.get("posture"), "appearance": d.get("appearance"), "first_seen": s["t"], "last_seen": s["t"],
-                                       "n_obs": 1, "misses": 0, "status": "present", "new_arrival": arrived}
-            decisions.append({"k": d.get("k"), "id": cid, "decision": "new arrival" if arrived else ("registered (place not seen before)" if baseline else "registered (first look at this region)"),
+                                       "n_obs": 1, "misses": 0, "status": "present", "new_arrival": arrived,
+                                       **({"arrival_evidence": ev_arr} if ev_arr else {})}
+            decisions.append({"k": d.get("k"), "id": cid, "decision": (f"new arrival ({ev_arr})" if ev_arr else "new arrival") if arrived else ("registered (place not seen before)" if baseline else "registered (first look at this region)"),
                               "how": "not matched by position or appearance to anyone remembered",
                               "xy": registry.customers[cid]["xy"], "table": d.get("table")})
             log.append(f"register: {cid} ({'new arrival' if arrived else 'first sighting of that place'})")

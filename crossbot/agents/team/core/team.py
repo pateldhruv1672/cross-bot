@@ -209,6 +209,14 @@ class PlannerAgent(Agent):
                                                  rec["class"], None, h.get("skill"), h.get("params"))
                 if cal:
                     self.ctx.journal("prediction_calibration", **cal)
+            else:                                      # returned before execution (prediction check / safety): the duty planner
+                # sees it on its next decision (e2ediag_3a: navigate_to was returned 9 times and the planner never saw why)
+                outs_ = self.ctx.extra.setdefault("duty_outcomes", {})
+                k_ = f"{h.get('skill')}:{json.dumps(h.get('params'), sort_keys=True)}"
+                prev_ = outs_.get(k_) or {}
+                outs_[k_] = {"ok": False, "returned": True, "why": str(h.get("why") or "")[:240], "t": time.time(), "skill": h.get("skill"),
+                             "params": h.get("params"), "returns": int(prev_.get("returns") or 0) + 1,
+                             "last_executed": prev_.get("last_executed") or ({k: prev_.get(k) for k in ("ok", "why", "t")} if prev_ and not prev_.get("returned") else None)}
             return Command(goto=END, update={"phase": "idle", "outcome": {"status": "duty_done", "ok": bool(h.get("ok")), "step": h},
                                              "route": [self.visit("duty step done")]})
         step = self.duty_step(state)
