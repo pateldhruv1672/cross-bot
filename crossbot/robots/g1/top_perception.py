@@ -242,22 +242,17 @@ class SensorView:
     def observes(self, S):
         V = (S - self.origin) @ self.R; r = np.linalg.norm(V, axis=1)
         if self.kind == "lidar":
-            if self._bins is None:
+            NA, NE = int(round(360 / LIDAR_BIN_DEG[0])), int(round(180 / LIDAR_BIN_DEG[1]))
+            if self._bins is None:                       # farthest return per (azimuth, elevation) bin, vectorised
                 Pp = (self.points - self.origin) @ self.R; rr = np.linalg.norm(Pp, axis=1)
                 az = np.degrees(np.arctan2(Pp[:, 1], Pp[:, 0])); el = np.degrees(np.arcsin(np.clip(Pp[:, 2] / np.maximum(rr, 1e-9), -1, 1)))
-                d = {}
-                for a, e_, x in zip(np.floor((az + 180) / LIDAR_BIN_DEG[0]).astype(int), np.floor((el + 90) / LIDAR_BIN_DEG[1]).astype(int), rr):
-                    if x > d.get((a, e_), -1.0):
-                        d[(a, e_)] = float(x)
-                self._bins = d
+                ka = np.clip(np.floor((az + 180) / LIDAR_BIN_DEG[0]).astype(int), 0, NA - 1); ke = np.clip(np.floor((el + 90) / LIDAR_BIN_DEG[1]).astype(int), 0, NE - 1)
+                g = np.full(NA * NE, -1.0); np.maximum.at(g, ka * NE + ke, rr); self._bins = g
             az = np.degrees(np.arctan2(V[:, 1], V[:, 0])); el = np.degrees(np.arcsin(np.clip(V[:, 2] / np.maximum(r, 1e-9), -1, 1)))
             inf = (el >= self.fov_el_deg[0]) & (el <= self.fov_el_deg[1]) & (r >= 0.1)
-            ka = np.floor((az + 180) / LIDAR_BIN_DEG[0]).astype(int); ke = np.floor((el + 90) / LIDAR_BIN_DEG[1]).astype(int)
-            out = np.zeros(len(S), bool)
-            for i in np.nonzero(inf)[0]:
-                rr = self._bins.get((int(ka[i]), int(ke[i])))
-                out[i] = rr is not None and rr >= r[i] - RAY_TOL_M
-            return out
+            ka = np.clip(np.floor((az + 180) / LIDAR_BIN_DEG[0]).astype(int), 0, NA - 1); ke = np.clip(np.floor((el + 90) / LIDAR_BIN_DEG[1]).astype(int), 0, NE - 1)
+            rb = self._bins[ka * NE + ke]
+            return inf & (rb >= 0) & (rb >= r - RAY_TOL_M)
         z = V[:, 2]; H, W = self.depth.shape
         u = self.K[0, 0] * V[:, 0] / np.maximum(z, 1e-9) + self.K[0, 2]; v = self.K[1, 1] * V[:, 1] / np.maximum(z, 1e-9) + self.K[1, 2]
         ok = (z > 0.15) & (z < 12.0) & (u >= 0) & (u < W) & (v >= 0) & (v < H)
@@ -276,7 +271,7 @@ def views_from_frame(fr: Dict) -> List[SensorView]:
     if lid.get("xyz_base") is not None and lid.get("T_base_lidar") is not None:
         Tl = np.asarray(lid["T_base_lidar"], float); ol = Tl[:3, 3].copy(); ol[2] += zb
         P = np.asarray(lid["xyz_base"], float).copy(); P[:, 2] += zb
-        out.append(SensorView("lidar", ol, Tl[:3, :3], points=P))
+        out.append(SensorView("lidar", ol, Tl[:3, :3], points=P, fov_el_deg=tuple(lid.get("fov_el_deg") or (-7.0, 52.0))))   # MID-360 default
     return out
 
 
@@ -285,8 +280,9 @@ def step_poses(step: Dict, dt_m: float = 0.05, dt_rad: float = math.radians(5.0)
     kind = step.get("kind")
     if kind == "advance":
         b = math.radians(float(step.get("bearing_deg", 0.0))); dist = float(step["distance_m"])
-        yaw = b if step.get("turn_first", True) else 0.0
-        poses = [(0.0, 0.0, 0.0)] + ([(0.0, 0.0, a) for a in np.linspace(0, b, max(2, int(abs(b) / dt_rad) + 1))[1:]] if step.get("turn_first", True) else [])
+        turn = step.get("turn_first", True) and abs(b) >= math.radians(1.0)
+        yaw = b if turn else 0.0
+        poses = [(0.0, 0.0, 0.0)] + ([(0.0, 0.0, a) for a in np.linspace(0, b, max(2, int(abs(b) / dt_rad) + 1))[1:]] if turn else [])
         n = max(2, int(dist / dt_m) + 1)
         poses += [(s * math.cos(b), s * math.sin(b), yaw) for s in np.linspace(0, dist, n)[1:]]
         return poses

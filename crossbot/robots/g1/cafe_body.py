@@ -575,10 +575,13 @@ class CafeG1BodyR6(CafeG1Body):
             T_bl = T_bp @ m.transform("pelvis", "mid360_link", wq)
             xyz = xyz[np.isfinite(xyz).all(1) & (np.linalg.norm(xyz, axis=1) > 0.10)]
             lid = {"frame_id": f"mid360@{tl:.3f}", "t_sim": round(tl, 4), "xyz_base": (T_bl[:3, :3] @ xyz.T).T + T_bl[:3, 3], "T_base_lidar": T_bl}
+        from crossbot.robots.g1.ego_motion import self_segments
+        qall = {n: float(qn[i]) for n, i in e_["dof"].items()}
+        segs = self_segments(m, qall, T_bp, float(od.z))
         est = od.estimate(); fid = f"top_{self._top_n:06d}"
         self._top = {"frame_id": fid, "rgb_frame_id": fid, "t_sim": round(float(t), 4), "t_wall": time.time(),
                      "rgb": np.asarray(rgb)[..., :3].astype(np.uint8).copy(), "depth": np.squeeze(np.asarray(dep, np.float32)).copy(),
-                     "K": TC.intrinsics(), "T_base_cam": T_bc, "base_height_m": float(od.z), "lidar": lid,
+                     "K": TC.intrinsics(), "T_base_cam": T_bc, "base_height_m": float(od.z), "lidar": lid, "self_segments_base": segs,
                      "pose_est": {"x": est["x"], "y": est["y"], "yaw_deg": est["yaw_deg"], "sigma_xy_m": est["sigma_xy_m"],
                                   "sigma_yaw_deg": est["sigma_yaw_deg"], "t_sim": round(float(od._t), 4), "source": est["source"]}}
         self._top_ring = (getattr(self, "_top_ring", None) or []) + [self._top]

@@ -22,7 +22,8 @@ import numpy as np
 from crossbot.robots.g1.tray_executor import route_bad, support_check
 
 ROBOT = "g1"
-SKILLS = ("navigate_to", "pick", "carry", "place")
+SKILLS = ("navigate_to", "pick", "carry", "place", "look_around", "advance")
+EGO_SKILLS = ("look_around", "advance")      # unloaded, ego-relative, frame-bound (crossbot/robots/g1/ego_motion.py)
 PICK_TARGETS = ("tray", "xarm_station", "pick_counter", "tray_pickup")
 ROUTE_END_TOL_M = 0.10                      # route must end within this of the authored approach pose
 ROUTE_START_TOL_M = 0.50                    # route must start within this of the measured pelvis
@@ -157,7 +158,9 @@ class G1CafeController:
         return {"executor": ROBOT, "robot": ROBOT, "skills": list(SKILLS), "state": self.state, "busy": self.active is not None,
                 "accepts": {"navigate_to": {"target": list(PICK_TARGETS) + tabs + sorted(k for k, v in self.tables_out.items() if "approach" in v)},
                             "pick": {"object": ["tray"]},
-                            "carry": {"object": ["tray"], "dest": tabs}, "place": {"object": ["tray"], "target": tabs}},
+                            "carry": {"object": ["tray"], "dest": tabs}, "place": {"object": ["tray"], "target": tabs},
+                            "look_around": {"angle_deg": "1..90 deg magnitude", "frame_id": "cited top-camera frame (required)"},
+                            "advance": {"bearing_deg": "-180..180", "distance_m": "0.05..1.0", "frame_id": "cited top-camera frame (required)"}},
                 "tables_out_of_scope": self.tables_out, "deliveries": self.deliveries,
                 "robot_pose_lab": self._pose(), "robot_pose_source": self.body.pose_source, "frame": "coffee_lab",
                 "approach_poses": {"tray": self.pickup, **{t: {"xy": r["approach"][:2], "yaw_deg": r["approach"][2]}
@@ -228,6 +231,8 @@ class G1CafeController:
             self._start_route(route, ap, loaded=True)
         elif sk == "place":
             self.body.begin_place(self.tables[pr["target"]]); self._job = {"kind": "place", "t0": self.sim_t}
+        elif sk in EGO_SKILLS:
+            self._start_ego(sk, pr)
         return None
 
     def step(self, sim_t: float, dt: float) -> Optional[dict]:
@@ -246,6 +251,8 @@ class G1CafeController:
         if j["kind"] == "place":
             out = self.body.place_step(sim_t)
             return None if out is None else self._place_done(out)
+        if j["kind"] == "ego":
+            return self._ego_step(j, sim_t, dt)
         return None
 
     # ---------------- admission ----------------
@@ -278,6 +285,12 @@ class G1CafeController:
             if d > PICK_POSE_TOL_M or dy > PICK_POSE_TOL_YAW_DEG:
                 return f"pick needs the robot at the tray approach pose {self.pickup} (measured {p}, {d:.2f} m / {dy:.1f} deg): navigate_to(tray) first"
             return None
+        if sk in EGO_SKILLS:
+            if self.state in ("holding", "at_table") and not LOADED_MOTION_CERTIFIED:
+                return f"{sk} refused: {LOADED_MOTION_LIMITATION['why']} (G1-L1); the tray stays held where it was picked"
+            if self.state != "idle":
+                return f"{sk} refused in state {self.state}"
+            return self._ego_admit(sk, pr)
         if sk in ("carry", "place") and not LOADED_MOTION_CERTIFIED:
             return f"{sk} refused: {LOADED_MOTION_LIMITATION['why']} (G1-L1); the tray stays held where it was picked"
         if sk == "carry":
@@ -330,6 +343,107 @@ class G1CafeController:
         if e > ROUTE_END_TOL_M:
             return f"params.route ends {e:.2f} m from the {tgt} approach {ap['xy']} (tolerance {ROUTE_END_TOL_M} m). Robot not moved"
         self.active["_arrival"] = {**ap, "pos_tol_m": tol_m, "yaw_tol_deg": tol_y}
+        return None
+
+    # ---------------- unloaded look_around / advance (frame-bound, veto-only gates) ----------------
+    def _pose_now(self) -> Optional[dict]:
+        p = self.body.pose_lab(); s = self.body.pose_sigma() if callable(getattr(self.body, "pose_sigma", None)) else None
+        if p is None or s is None:
+            return None
+        return {"x": p[0], "y": p[1], "yaw_deg": p[3], "sigma_xy_m": s["xy_m"], "sigma_yaw_deg": s["yaw_deg"]}
+
+    def _cited_observation(self, frame_id, now_wall):
+        """The cited frame's observation, carrying the RGB/depth files the bridge published for it (None if unpublished)."""
+        obs = self.observation(now_wall, frame_id)
+        if obs is None:
+            return None
+        for pub in (self.top_view_latest, getattr(self, "top_view_perceived", None)):
+            if pub and pub.get("frame_id") == obs.get("frame_id") and pub.get("rgb"):
+                obs["rgb"], obs["depth"] = pub["rgb"], pub.get("depth")
+        return obs
+
+    def _ego_admit(self, sk, pr) -> Optional[str]:
+        import time as _time
+        from crossbot.robots.g1 import ego_motion as EM
+        if not self.sensors_added():
+            return f"{sk} refused: needs the top-camera observation (top_camera=True); none on this executor"
+        now = _time.time()
+        fid = pr.get("frame_id")
+        obs = self._cited_observation(fid, now) if fid else None
+        frame = self.body.top_view_frame(fid) if fid else None
+        res = EM.admit(sk, pr, obs, frame, self._pose_now(), now)
+        self.active["_ego"] = res
+        return None if res["ok"] else res["why"]
+
+    def _start_ego(self, sk, pr):
+        from crossbot.robots.g1 import ego_motion as EM
+        p = self._pose(); adm = self.active.get("_ego") or {}
+        step = adm.get("step") or EM.step_of(sk, pr)
+        turn = float(step.get("angle_deg", step.get("bearing_deg", 0.0)))
+        dist = float(step.get("distance_m", 0.0))
+        self._job = {"kind": "ego", "skill": sk, "phase": "turn" if abs(turn) >= 1.0 else ("walk" if dist > 0 else "still"),
+                     "yaw0": p[3], "xy0": list(p[:2]), "start_xy": list(p[:2]), "yaw_goal": _wrap_deg(p[3] + turn), "turn_left_deg": turn,
+                     "dist_goal_m": dist, "dist_left_m": dist, "t0": None, "t_phase": None, "prog": None, "last_frame": pr.get("frame_id"),
+                     "admission": adm.get("checks"), "timeout_s": 10.0 + abs(turn) / math.degrees(EM.WZ_TURN) * 2.0 + dist / EM.V_ADVANCE * 2.0}
+
+    def _ego_meas(self, j):
+        p = self._pose()
+        return {"ego": {"skill": j["skill"], "phase": j["phase"], "turned_deg": round(_wrap_deg(p[3] - j["yaw0"]), 2),
+                        "moved_m": round(math.hypot(p[0] - j["start_xy"][0], p[1] - j["start_xy"][1]), 3), "admission": j["admission"],
+                        "stop": j.get("stop"), "frames_checked": j.get("frames_checked", 0)},
+                "speed_factor": self.speed_factor}
+
+    def _ego_step(self, j, sim_t, dt):
+        import time as _time
+        from crossbot.robots.g1 import ego_motion as EM
+        if j["t0"] is None:
+            j["t0"] = j["t_phase"] = sim_t; j["prog"] = (sim_t, list(self._pose()[:2])); j["last_ok_wall"] = _time.time()
+        if self.speed_factor <= 0.0:                # local hold: stand still, pause clocks
+            self.body.drive(0.0, 0.0, 0.0, "hold"); j["t0"] += dt; j["t_phase"] += dt; return None
+        if sim_t - j["t0"] > j["timeout_s"]:
+            self.body.drive(0.0, 0.0, 0.0, "hold")
+            return self._finish(False, f"{j['skill']} timeout after {j['timeout_s']:.0f} s in phase {j['phase']}", [], self._ego_meas(j))
+        p = self._pose()
+        j["turn_left_deg"] = _wrap_deg(j["yaw_goal"] - p[3])
+        if j["phase"] == "walk":
+            j["dist_left_m"] = max(0.0, j["dist_goal_m"] - math.hypot(p[0] - j["xy0"][0], p[1] - j["xy0"][1]))
+        if j["phase"] in ("turn", "walk"):
+            now = _time.time(); fr = self.body.top_view_frame()
+            if fr is not None and fr.get("frame_id") != j.get("obs_fid"):        # build the observation once per new frame
+                j["obs"], j["obs_fid"] = self.observation(now, fr["frame_id"]), fr.get("frame_id")
+            obs = j.get("obs")
+            sig = (self._pose_now() or {}).get("sigma_xy_m", 0.0)
+            if fr is not None and fr.get("frame_id") != j.get("last_frame"):
+                j["frames_checked"] = j.get("frames_checked", 0) + 1
+            why = EM.watch(j, obs, fr, now, sig)
+            if why:
+                self.body.drive(0.0, 0.0, 0.0, "hold"); j["stop"] = why
+                return self._finish(False, f"{j['skill']} {why}", [], self._ego_meas(j))
+        f = self.speed_factor
+        if j["phase"] == "turn":
+            e = j["turn_left_deg"]
+            if abs(e) <= 3.0:
+                j["phase"], j["t_phase"] = ("walk" if j["dist_goal_m"] > 0 else "still"), sim_t
+                j["xy0"] = list(p[:2]); j["prog"] = (sim_t, list(p[:2]))
+                self.body.drive(0.0, 0.0, 0.0, "hold"); return None
+            self.body.drive(0.0, 0.0, float(np.clip(math.radians(e) * 1.2, -EM.WZ_TURN, EM.WZ_TURN)) * f, "hold"); return None
+        if j["phase"] == "walk":
+            if j["dist_left_m"] <= 0.02:
+                j["phase"], j["t_phase"] = "still", sim_t; self.body.drive(0.0, 0.0, 0.0, "hold"); return None
+            yerr = math.radians(_wrap_deg(j["yaw_goal"] - p[3]))
+            self.body.drive(max(V_MIN, min(EM.V_ADVANCE, j["dist_left_m"])) * f, 0.0, float(np.clip(1.2 * yerr, -0.2, 0.2)), "hold")
+            t0, xy0 = j["prog"]
+            if math.hypot(p[0] - xy0[0], p[1] - xy0[1]) >= STALL_M:
+                j["prog"] = (sim_t, list(p[:2]))
+            elif sim_t - t0 > STALL_S:
+                self.body.drive(0.0, 0.0, 0.0, "hold")
+                return self._finish(False, f"advance stalled: moved < {STALL_M} m in {STALL_S:.0f} s", [], self._ego_meas(j))
+            return None
+        self.body.drive(0.0, 0.0, 0.0, "hold")
+        if sim_t - j["t_phase"] >= 1.0:
+            m = self._ego_meas(j)
+            return self._finish(True, None, [{"s": ROBOT, "p": "moved", "o": j["skill"], "source": "proprioception",
+                                              "turned_deg": m["ego"]["turned_deg"], "moved_m": m["ego"]["moved_m"]}], m)
         return None
 
     # ---------------- walking ----------------
@@ -620,6 +734,7 @@ class DirBridge:
             obs["rgb"] = {"path": str(rgb_p), "frame_id": fid, "sha256": sha256_bytes(rgb_p.read_bytes()), "t_sim": obs["t_sim"], "t_wall": obs["t_wall"]}
             obs["depth"] = {"path": str(self.d / "top" / f"{fid}_depth.npy"), "frame_id": fid, "dtype": "float32", "units": "m"}
         self.perceived_last = fid
+        self.c.top_view_perceived = obs
         self._atomic(self.d / "top_view_perceived.json", obs)
         return obs
 
