@@ -177,6 +177,32 @@ class G1CafeController:
                 "limitations": self.limitations(), "hold": self.hold,
                 "sensors_added": self.sensors_added(), "top_view": self.top_view_latest}
 
+    _host_pub = None                              # TopViewPublisher when driven by the cafe host (host_tick)
+
+    def host_tick(self, sim_t: float, dt: float, exec_dir) -> None:
+        """Called by the cafe host's executor slot on EVERY host tick (cafe_host_core, optional hook): publishes the ADDED top
+        camera into exec_dir exactly as DirBridge does (shared TopViewPublisher). Never raises; never blocks (SAM 3 stays
+        asynchronous). No-op without the top camera."""
+        try:
+            if not self.sensors_added():
+                return
+            from pathlib import Path as _Path
+            if self._host_pub is None or self._host_pub.d != _Path(exec_dir):
+                self._host_pub = TopViewPublisher(self, exec_dir)
+            self.sim_t = sim_t
+            self._host_pub.tick(sim_t, dt)
+        except Exception as ex:  # noqa: BLE001  e.g. the publisher could not be built: publish 'unavailable', keep control running
+            try:
+                from pathlib import Path as _Path
+                import json as _json, time as _time
+                obs = {"status": "unavailable", "why": [f"host_tick error {type(ex).__name__}: {ex}"], "sensor": "g1_top_cam", "added_sensor": True,
+                       "t_wall": _time.time(), "sectors": None, "people": {"status": "unavailable"}, "tables": {"status": "unavailable"}}
+                self.top_view_latest = obs
+                p = _Path(exec_dir) / "top_view.json"; tmp = p.with_suffix(".tmp")
+                tmp.write_text(_json.dumps(obs, default=str), encoding="utf-8"); tmp.replace(p)
+            except Exception:  # noqa: BLE001
+                pass
+
     # ---------------- ADDED top camera: observation only (crossbot/robots/g1/top_camera.py) ----------------
     top_view_latest = None                        # set by the bridge after it writes the frame files
     frame_store = None                            # top_camera.FrameStore set by the bridge: held frames (ring >= 180 s + pinned)
@@ -713,41 +739,49 @@ def from_layout_file(body: G1Body, path: Optional[str] = None, tables=None, rout
         return G1CafeController(body, yaml.safe_load(f), tables=tables, route_fallback=route_fallback)
 
 
-class DirBridge:
-    """File protocol (cross-bot/state/parallelRun/e2eLive/protocol) around one controller: <run>/cmd/<seq>.json in,
-    <run>/res/<seq>.json out (atomic), ready.json while idle, STOP ends. Lets the controller run in the existing one-robot
-    Isaac process today and under the café host later (the host polls the same directories)."""
+class TopViewPublisher:
+    """The ADDED top camera's publication for one controller, shared by every driver of the controller (composeFixesV5
+    v12Run1): DirBridge (one-robot runs, offline harnesses) and the cafe host's executor slot (cafe_host_core calls
+    G1CafeController.host_tick). Writes into the executor directory: top/<frame_id>_* (FrameStore: ring >= 180 s + pinned
+    frames), top_view.json (newest frame, freshness re-evaluated at most every 0.5 s, unchanged 0.5 s bound),
+    top_view_perceived.json (newest frame the SAM 3 worker finished: geometry + people incl. declares/unresolved + tables
+    of that frame) and coverage_res/ answers. Never blocks: SAM 3 runs in the body's asynchronous PerceptionWorker; a tick
+    writes files only for a NEW frame (bounded by the camera rate) and small JSON documents. Any exception is contained:
+    it is logged and top_view.json is published as status 'unavailable', so consumers refuse."""
 
-    def __init__(self, run_dir: str, controller: G1CafeController):
+    def __init__(self, controller, exec_dir):
         import json as _json
         from pathlib import Path as _Path
-        self.json, self.d, self.c = _json, _Path(run_dir), controller
-        for sub in ("cmd", "res"):
-            (self.d / sub).mkdir(parents=True, exist_ok=True)
-        self.done, self.last_ready, self.log = set(), 0.0, open(self.d / "controller_log.jsonl", "a", encoding="utf-8")
-        self.top_last_id = None
         from crossbot.robots.g1.top_camera import FrameStore
-        self.store = FrameStore(self.d / "top")         # held frames: ring >= 180 s + frames cited by pending decisions (E1/E3)
+        self.json, self.d, self.c = _json, _Path(exec_dir), controller
+        self.d.mkdir(parents=True, exist_ok=True)
+        self.top_last_id = None
+        self.store = FrameStore(self.d / "top")
         self.c.frame_store = self.store
-        self.ready()
+        self.errors = 0
 
     def _atomic(self, path, obj):
         tmp = path.with_suffix(".tmp")
         tmp.write_text(self.json.dumps(obj, default=str, indent=1), encoding="utf-8"); tmp.replace(path)
 
-    def ready(self):
+    def _log(self, rec):
+        try:
+            with open(self.d / "top_view_log.jsonl", "a", encoding="utf-8") as f:
+                f.write(self.json.dumps(rec, default=str) + "\n")
+        except Exception:  # noqa: BLE001  logging never stops control
+            pass
+
+    def unavailable(self, why: str):
+        """Publish an explicit unavailable view (never a stale or empty 'ok')."""
         import time as _time
-        self._atomic(self.d / "ready.json", {**self.c.ready(), "t_wall": _time.time(), "sim_t": round(self.c.sim_t, 3)})
-        self.last_ready = _time.time()
-
-    def stopped(self) -> bool:
-        return (self.d / "STOP").exists()
-
-    def _write(self, res):
-        self._atomic(self.d / "res" / f"{res['seq']}.json", res)
-        self.done.add(res["seq"]); self.log.write(self.json.dumps({"ev": "res", "res": res}, default=str) + "\n"); self.log.flush()
-        print("EXE_RES " + self.json.dumps(res, default=str), flush=True)
-        self.ready()
+        obs = {"status": "unavailable", "why": [why], "sensor": "g1_top_cam", "added_sensor": True, "t_wall": _time.time(),
+               "sectors": None, "people": {"status": "unavailable", "why": why}, "tables": {"status": "unavailable", "why": why}}
+        self.c.top_view_latest = obs
+        try:
+            self._atomic(self.d / "top_view.json", obs)
+        except Exception as ex:  # noqa: BLE001
+            self._log({"ev": "unavailable_write_error", "error": f"{type(ex).__name__}: {ex}"})
+        return obs
 
     def publish_top_view(self, now_wall=None):
         """Publish each NEW top-camera frame once: top/<frame_id>_rgb.png, top/<frame_id>_depth.npy (float32 metres) and
@@ -833,20 +867,72 @@ class DirBridge:
             self._atomic(out_p, res); n += 1
         return n
 
+    def tick(self, sim_t: float, dt: float, now_wall=None):
+        """One publication tick; never raises."""
+        if not self.c.sensors_added():
+            return None
+        out = None
+        try:
+            out = self.publish_top_view(now_wall)
+            self.publish_perceived(now_wall)
+        except Exception as ex:  # noqa: BLE001  an observation failure never stops control; consumers see 'unavailable'
+            self.errors += 1
+            self._log({"ev": "publish_error", "sim_t": sim_t, "error": f"{type(ex).__name__}: {ex}"})
+            out = self.unavailable(f"top-view publish error {type(ex).__name__}: {ex}")
+        try:
+            self.answer_coverage(now_wall)
+        except Exception as ex:  # noqa: BLE001  a coverage failure is reported to the requester, never as an observation
+            self._log({"ev": "coverage_error", "error": f"{type(ex).__name__}: {ex}"})
+        return out
+
+
+class DirBridge:
+    """File protocol (cross-bot/state/parallelRun/e2eLive/protocol) around one controller: <run>/cmd/<seq>.json in,
+    <run>/res/<seq>.json out (atomic), ready.json while idle, STOP ends. Lets the controller run in the existing one-robot
+    Isaac process today and under the café host later (the host polls the same directories)."""
+
+    def __init__(self, run_dir: str, controller: G1CafeController):
+        import json as _json
+        from pathlib import Path as _Path
+        self.json, self.d, self.c = _json, _Path(run_dir), controller
+        for sub in ("cmd", "res"):
+            (self.d / sub).mkdir(parents=True, exist_ok=True)
+        self.done, self.last_ready, self.log = set(), 0.0, open(self.d / "controller_log.jsonl", "a", encoding="utf-8")
+        self.pub = TopViewPublisher(controller, self.d)  # shared with the cafe host's executor slot (host_tick)
+        self.store = self.pub.store
+        self.ready()
+
+    def _atomic(self, path, obj):
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(self.json.dumps(obj, default=str, indent=1), encoding="utf-8"); tmp.replace(path)
+
+    def ready(self):
+        import time as _time
+        self._atomic(self.d / "ready.json", {**self.c.ready(), "t_wall": _time.time(), "sim_t": round(self.c.sim_t, 3)})
+        self.last_ready = _time.time()
+
+    def stopped(self) -> bool:
+        return (self.d / "STOP").exists()
+
+    def _write(self, res):
+        self._atomic(self.d / "res" / f"{res['seq']}.json", res)
+        self.done.add(res["seq"]); self.log.write(self.json.dumps({"ev": "res", "res": res}, default=str) + "\n"); self.log.flush()
+        print("EXE_RES " + self.json.dumps(res, default=str), flush=True)
+        self.ready()
+
+    def publish_top_view(self, now_wall=None):
+        return self.pub.publish_top_view(now_wall)
+
+    def publish_perceived(self, now_wall=None):
+        return self.pub.publish_perceived(now_wall)
+
+    def answer_coverage(self, now_wall=None):
+        return self.pub.answer_coverage(now_wall)
+
     def tick(self, sim_t: float, dt: float):
         import time as _time
         self.c.sim_t = sim_t
-        try:
-            self.publish_top_view()
-            if self.c.sensors_added():
-                self.publish_perceived()
-        except Exception as ex:  # noqa: BLE001  an observation failure never stops control; it is published as missing
-            self._atomic(self.d / "top_view.json", {"status": "missing", "why": f"publish error {type(ex).__name__}: {ex}"})
-        try:
-            if self.c.sensors_added():
-                self.answer_coverage()
-        except Exception as ex:  # noqa: BLE001  a coverage failure is reported to the requester, never as an observation
-            self.log.write(self.json.dumps({"ev": "coverage_error", "error": f"{type(ex).__name__}: {ex}"}) + "\n"); self.log.flush()
+        self.pub.tick(sim_t, dt)                        # contained: errors publish an 'unavailable' view (TopViewPublisher)
         if self.c.active is None:
             for p in sorted((self.d / "cmd").glob("*.json")):
                 if p.stem in self.done:
