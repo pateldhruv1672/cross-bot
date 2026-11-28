@@ -44,7 +44,15 @@ def _lift(depth, K, T_base_cam, base_h, mask):
     return P
 
 
-def people_from_masks(dets, depth, K, T_base_cam, base_h, sigma_xy=0.0) -> List[Dict]:
+SELF_FRACTION = 0.5               # a person detection whose depth points lie at least this much inside the own-body mask is the robot itself
+
+
+def people_from_masks(dets, depth, K, T_base_cam, base_h, sigma_xy=0.0, self_frame: Optional[Dict] = None,
+                      self_out: Optional[List[Dict]] = None) -> List[Dict]:
+    """People from SAM 3 'person' masks + this frame's depth (base frame). With self_frame (the captured frame, carrying its
+    encoder-FK self segments), a detection whose depth points fall inside ego_motion.own_body_mask (the same mask clearance and
+    observation sectors use) for at least SELF_FRACTION of its points is the robot's own arm/hand: it is not a person and goes
+    to self_out with its score, distance and inside fraction. Detections outside the mask are never dropped (P1_selfPeople)."""
     out = []
     depth = np.asarray(depth, float)
     for k, d in enumerate(dets):
@@ -59,6 +67,17 @@ def people_from_masks(dets, depth, K, T_base_cam, base_h, sigma_xy=0.0) -> List[
         if len(P) < 50:
             continue
         c = np.median(P[:, :2], 0); spread = float(np.median(np.linalg.norm(P[:, :2] - c, axis=1)))
+        if self_frame is not None:
+            from crossbot.robots.g1.ego_motion import own_body_mask
+            inside = float(np.mean(own_body_mask(P, self_frame)))
+            if inside >= SELF_FRACTION:
+                rec = {"k": k, "score": round(float(d.score), 3), "range_m": round(float(np.hypot(*c)), 3),
+                       "nearest_point_m": round(float(np.min(np.hypot(P[:, 0], P[:, 1]))), 3), "bearing_deg": round(math.degrees(math.atan2(c[1], c[0])), 1),
+                       "inside_own_body_fraction": round(inside, 3), "n_points": int(len(P)), "box_xyxy": [round(float(v), 1) for v in d.box_xyxy],
+                       "why": f"{inside:.0%} of its depth points inside ego_motion.own_body_mask (robot arm/hand), not a person"}
+                if self_out is not None:
+                    self_out.append(rec)
+                continue
         out.append({"k": k, "score": round(float(d.score), 3), "xy_base": [round(float(c[0]), 3), round(float(c[1]), 3)],
                     "range_m": round(float(np.hypot(*c)), 3), "bearing_deg": round(math.degrees(math.atan2(c[1], c[0])), 1),
                     "nearest_point_m": round(float(np.min(np.hypot(P[:, 0], P[:, 1]))), 3),
@@ -192,6 +211,7 @@ class PerceptionWorker:
                 if self._seg is None:
                     raise RuntimeError(self._seg_error or "no segmenter")
                 dets = self._seg.segment(fr["rgb"], ["person", "table"])
+                selfp: List[Dict] = []
                 T, K, zb = np.asarray(fr["T_base_cam"], float), np.asarray(fr["K"], float), float(fr.get("base_height_m") or 0.0)
                 sig = float((fr.get("pose_est") or {}).get("sigma_xy_m") or 0.0)
                 lid = fr.get("lidar") or {}
@@ -215,7 +235,8 @@ class PerceptionWorker:
                        "capture_t_wall": fr.get("t_wall"), "capture_t_sim": fr.get("t_sim"), "picked_wall": t0, "done_wall": done,
                        "processing_s": round(done - t0, 3),
                        "latency_s": round(done - float(fr.get("t_wall") or t0), 3),     # capture to result (E7); consumers judge freshness
-                       "people": {"status": "ok", "items": people_from_masks(dets, fr["depth"], K, T, zb, sig)},
+                       "people": {"status": "ok", "items": people_from_masks(dets, fr["depth"], K, T, zb, sig, self_frame=fr, self_out=selfp),
+                                  "self_detections": selfp, "self_rule": f"person masks with >= {SELF_FRACTION:.0%} of depth points inside ego_motion.own_body_mask"},
                        "tables": {"status": "ok", "items": tables_from_masks(dets, fr["depth"], K, T, zb, other, hint)},
                        "detections": [{"concept": _label(d), "score": round(float(d.score), 3)} for d in dets]}
             except Exception as ex:  # noqa: BLE001
