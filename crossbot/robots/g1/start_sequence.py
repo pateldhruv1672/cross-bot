@@ -94,3 +94,23 @@ class StillYawBias:
                         "kin": [round(float(v), 5) for v in kin], "bias": [round(float(v), 5) for v in b_new]})
         self.records.append(rec)
         return rec
+
+
+def move_g1_start(stage, pose) -> dict:
+    """Setup action before play: put the café G1 (holder tagged crossbot:id g1) at a start/safe area pose [x, y, yaw_deg] by
+    re-posing its holder about the robot's current position (robot start pose, not furniture). Returns old/new pose."""
+    import math as _m
+    from pxr import Gf, UsdGeom
+    rob = [p for p in stage.Traverse() if p.GetCustomDataByKey("crossbot:id") == "g1"]
+    if len(rob) != 1:
+        raise RuntimeError(f"move_g1_start: expected one prim tagged crossbot:id g1, found {len(rob)}")
+    hold = rob[0]; xc = UsdGeom.XformCache()
+    rp = stage.GetPrimAtPath(str(hold.GetPath()) + "/robot")
+    Mh = xc.GetLocalToWorldTransform(hold); Mr = xc.GetLocalToWorldTransform(rp)
+    pr = Mr.ExtractTranslation(); y0 = _m.degrees(_m.atan2(Mr[0][1], Mr[0][0]))
+    T1 = Gf.Matrix4d().SetTranslate(Gf.Vec3d(-pr[0], -pr[1], 0.0))
+    Rz = Gf.Matrix4d().SetRotate(Gf.Rotation(Gf.Vec3d(0, 0, 1), float(pose[2]) - y0))
+    T2 = Gf.Matrix4d().SetTranslate(Gf.Vec3d(float(pose[0]), float(pose[1]), 0.0))
+    par = xc.GetParentToWorldTransform(hold)
+    xf = UsdGeom.Xformable(hold); xf.ClearXformOpOrder(); xf.AddTransformOp().Set(Mh * T1 * Rz * T2 * par.GetInverse())
+    return {"old": [round(pr[0], 3), round(pr[1], 3), round(y0, 2)], "new": [float(v) for v in pose], "holder": str(hold.GetPath())}

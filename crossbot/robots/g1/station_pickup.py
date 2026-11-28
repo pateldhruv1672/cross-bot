@@ -47,6 +47,13 @@ ap.add_argument("--aim-edge", type=float, default=0.53, help="re-approach and st
 ap.add_argument("--aim-right", type=float, default=0.0, help="stop aim: lateral offset to the robot's right of the tray centre [m] "
                 "(0: the band covers the measured 20-29 cm left settle and shifting right brings the stop closer to the work desk)")
 ap.add_argument("--reapproach-max", type=int, default=2)
+ap.add_argument("--arm-planner", default="curobo", choices=["curobo", "dls-baseline"], help="arm moves: 'curobo' = crossbot/robots/g1/"
+                "curobo_arms.py service (both arms against a world from the G1's own tag-3 tray pose and head depth; a blocked plan stops the "
+                "run with its reason, never a DLS fallback); 'dls-baseline' = the earlier damped-least-squares IK raise (labelled baseline)")
+ap.add_argument("--curobo-port", type=int, default=18745)
+ap.add_argument("--deliver", default="", help="full pipeline (Dhruv 20:15 mandate): after the verified pickup, carry to the stance computed from "
+                "the PERCEIVED table TABLE:SEAT (e.g. table_b:chair_b_e1), place with tactile touchdown, verify with tag 3, back off 0.30 m")
+ap.add_argument("--hand-level-pid", default="", help="kp,ki,kd[,kff] for tray_sim's IMU + encoder-FK hand-levelling PID during the carry (logged)")
 ap.add_argument("--walk-hold-test", action="store_true", help="component test (Dhruv 14:02): empty-handed walk and stops only. Stand at "
                 "the dock for --dock-hold s, walk the cafe route to s0, turn in place to face the station, settle at s0 and end. "
                 "No raise, no perception at a stance, no manipulation. Not pickup or end-to-end evidence.")
@@ -72,6 +79,23 @@ ap.add_argument("--bind-first-step", action="store_true", help="DO NOT USE (cafe
                 "state writes inside the step produced spurious body rates), only targets (= spawn pose) and gains. If binding there fails, the loop binds as before (logged)")
 ap.add_argument("--dock-fix-report-only", action="store_true", help="with --dock-fix: run the 2D map matcher and the height-layered "
                 "prior-map matcher on the dock-end scan and record both, but do not apply either to the estimate (layered map not yet verified)")
+ap.add_argument("--delivery-test", default="", help="delivery-stance test (HB-1), empty-handed: comma list of table:seat (e.g. "
+                "table_c:chair_c_s1,table_a:chair_a_w1). After the dock hold: stance computed from the robot's own scan "
+                "(crossbot.robots.g1.delivery_stance), route to the pre-stance, face, re-perceive, straight slow approach, settle, live clearance "
+                "checks, back off, next table. The seat is the ordered guest's seat (from the order / shared memory)")
+ap.add_argument("--occupied-seats", default="", help="comma list of seats known occupied (shared memory); points near them count as people")
+ap.add_argument("--dock-pose", default="", help="setup action: x,y,yaw_deg start/safe area for the G1 (moves the robot holder before play "
+                "and starts the odometry there); empty = the mapped g1_dock")
+ap.add_argument("--dl-max-leg", type=float, default=1.2, help="delivery test: longest straight leg between stops (each stop free at the "
+                "stop-disk inflation; a stillness-gated lidar fix at every stop)")
+ap.add_argument("--dl-max-leg-hard", type=float, default=2.5, help="delivery test: a straight leg may exceed --dl-max-leg only where no stop "
+                "point is free at the stop-disk inflation (heavily penalised), and only if the predicted sigma at its end stays under the limit")
+ap.add_argument("--dl-sigma-growth", type=float, default=0.20, help="delivery test: predicted sigma growth per metre of leg (dl_r2: 0.6 m after "
+                "2.65 m from 0.15), used only to decide whether a fix is needed before the next leg")
+ap.add_argument("--dl-carry-virtual", action="store_true", help="delivery test: legs and turns under the carryingTray rules computed with the "
+                "VIRTUAL tray footprint (robot empty-handed; label 'virtual tray footprint, not a carry'): footprint-edge clearance >= 0.10 m + live noise "
+                "on legs (live gate waits/stops), turns only where the swept circle clears 0.10 m + noise (live), target exempt on the final approach")
+ap.add_argument("--dl-settle", type=float, default=8.0, help="seconds of zero command at each delivery stance")
 ap.add_argument("--spawn-arms", action="store_true", help="setup action: bind the arms at the authored spawn pose (cafe stage: 0 rad = "
                 "bench hold) instead of teleporting them to the tray pre-grasp pose")
 ap.add_argument("--dock-after-still", action="store_true", help="the dock-hold timer starts when the stillness detector first fires "
@@ -121,8 +145,8 @@ def _rp_xyzw(q):
     return math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y)), math.asin(max(-1.0, min(1.0, 2 * (w * y - z * x))))
 
 
-def ev(kind, **kw):
-    kw.update(kind=kind, wall=round(time.time(), 2)); RES["events"].append(kw); print("EV", json.dumps(kw, default=str), flush=True)
+def ev(kind_, /, **kw):
+    kw.update(kind=kind_, wall=round(time.time(), 2)); RES["events"].append(kw); print("EV", json.dumps(kw, default=str), flush=True)
 
 
 def dump():
@@ -201,6 +225,13 @@ try:
         app.update()
 
     SPAWN = None
+    if a.dock_pose:
+        from crossbot.robots.g1.start_sequence import move_g1_start
+        _dp = [float(v) for v in a.dock_pose.split(",")]
+        RES["dock_move"] = move_g1_start(stage, _dp)
+        SPAWN = list(_dp)
+        RES.setdefault("setup_actions", []).append(f"G1 start/safe area moved from {RES['dock_move']['old']} to {_dp} (robot start pose, not furniture)")
+        ev("dock_moved", **RES["dock_move"])
     if a.walkin_pick and a.component_grasp:
         raise SystemExit("--walkin-pick and --component-grasp are exclusive")
     if a.walkin_pick:
@@ -220,10 +251,21 @@ try:
 
     host = HostCtx(app, stage, run, 200, a)
     body = CafeG1Body(host, odometry="leg", start_pose=SPAWN, argv_extra=["--grip", a.grip, "--rim-up", "0.04", "--carry-clearance", "0.03"]
-                      + (["--init-arms", "spawn"] if a.spawn_arms else []) + (["--bind-state", "keep"] if a.bind_first_step else []))
+                      + (["--init-arms", "spawn"] if a.spawn_arms else []) + (["--hand-level-pid", a.hand_level_pid] if a.hand_level_pid else []) + (["--bind-state", "keep"] if a.bind_first_step else []))
     if a.spawn_arms:
         RES.setdefault("setup_actions", []).append("arms bound at the authored spawn pose (0 rad, bench hold): no teleport to the pre-grasp pose at bind")
     body.setup(stage, host, host.lab_frame)
+    ARMS = None
+    RES["arm_planner"] = {"mode": a.arm_planner, "plans": []}
+    if a.arm_planner == "curobo":                  # no DLS fallback: without the planner the run stops here
+        from crossbot.robots.g1.curobo_arms import G1ArmsClient, world_from_sensors as CU_world, JOINTS as CU_JOINTS
+        try:
+            ARMS = G1ArmsClient(port=a.curobo_port); RES["arm_planner"]["ping"] = ARMS.ping()
+        except Exception as ex_:
+            RES["stopped"] = f"arm planner unavailable (cuRobo service on port {a.curobo_port}): {ex_}"; print("CUROBO_UNAVAILABLE", ex_, flush=True)
+            (run / "result.json").write_text(json.dumps(RES, default=str)); raise SystemExit(RES["stopped"])
+    else:
+        RES["arm_planner"]["label"] = "BASELINE: damped-least-squares IK raise without an obstacle model"
     if a.drift_frac is not None:
         body.odom.drift_frac = float(a.drift_frac)
     RES["pose_source"] = body.pose_source
@@ -601,6 +643,14 @@ try:
     FOOT = np.asarray(CPLAN["footprint_pelvis_m"], float); R_SW = CCm.swept_radius(FOOT)
     ST_BOX = (st_xy[0] - 0.915 - 0.06, st_xy[0] + 0.915 + 0.06, st_xy[1] - 0.455 - 0.06, st_xy[1] + 0.455 + 0.06)   # pick surface
     TC_BOX = [v + dv for v, dv in zip(CPLAN["target"]["box_world"], (-0.06, 0.06, -0.06, 0.06))]                      # target surface
+    TGT = {"box": TC_BOX, "source": "station_carry_plan.json (table_c, authored)"}   # replaced by the PERCEIVED table once a delivery computes it
+
+    def rect_inside_m(xy, rect):
+        """Signed distance inside a table rectangle {centre, size, yaw_deg} (positive inside) for (N,2) or (2,) points."""
+        xy_ = np.atleast_2d(np.asarray(xy, float)); c_ = np.asarray(rect["centre"], float); yw_ = math.radians(float(rect["yaw_deg"]))
+        dd_ = xy_ - c_; u_ = dd_ @ np.array([math.cos(yw_), math.sin(yw_)]); v_ = dd_ @ np.array([-math.sin(yw_), math.cos(yw_)])
+        out_ = np.minimum(float(rect["size"][0]) / 2 - np.abs(u_), float(rect["size"][1]) / 2 - np.abs(v_))
+        return out_ if np.ndim(xy) > 1 else float(out_[0])
     RES["carry"] = {"plan": {k: CPLAN[k] for k in ("source", "need_m", "need_note", "withdraw", "legs", "target", "people")},
                     "footprint_pelvis_m": FOOT.tolist(), "swept_radius_m": round(R_SW, 3), "rule": "furniture >= 0.10 m + the scan noise term (2-sigma, logged per scan) from the footprint edge, <= 0.15 m/s; turns only where the swept circle clears 0.10 m; target surface exempt in the final approach and placement",
                     "sensed": [], "min_sensed": None}
@@ -634,7 +684,7 @@ try:
         if phase_ == "c_withdraw":
             k_ &= ~in_box(Wp, ST_BOX)
         elif phase_ in ("c_final", "c_place_wait"):
-            k_ &= ~in_box(Wp, TC_BOX)
+            k_ &= ~in_box(Wp, TGT["box"])
         Wp, Mp = Wp[k_], Mp[k_]
         pe = body.pose_lab(); yw = math.radians(pe[3]); c_, s_ = math.cos(yw), math.sin(yw)
         D = Wp[:, :2] - np.array(pe[:2])
@@ -669,8 +719,59 @@ try:
         if r_.get("away_body_xy"):
             ab = np.array(r_["away_body_xy"]); r_["away_world_xy"] = [round(float(c2 * ab[0] - s2 * ab[1]), 3), round(float(s2 * ab[0] + c2 * ab[1]), 3)]
         r_["excluded"] = {"target": int(tgt.sum()), "own": int(own.sum()), "hands": int(hands.sum())}
-        RES.setdefault("stance_stop_disk", []).append({"t": round(t, 2), **r_}); ev("stance_stop_disk", sim_t=t, **r_)
+        RES.setdefault("stance_stop_disk", []).append({"t": round(t, 2), **r_}); ev("stance_stop_disk", **{**(r_), "sim_t": (t)})
         return r_
+
+    def live_stop_disk(t, why, sigma_xy, radius=None):
+        """Delivery test stops (coordinator 17:3x): Dhruv's stop/turn rule checked LIVE at the robot's own estimated pose: nearest
+        sensed point (MID-360 + head depth; the robot's own footprint and hands excluded) >= 0.5 m + sigma + that point's 2-sigma
+        sensor noise. MID-360 points inside 0.6 m of the sensor are not used by lidar_points, but sensor_points_world keeps them."""
+        Wp, Mp = sensor_points_world()
+        if Wp is None:
+            return {"ok": False, "why": "no sensor points"}
+        k_ = (Wp[:, 2] > 0.05) & (Wp[:, 2] < 1.9); Wp, Mp = Wp[k_], Mp[k_]
+        e_ = body.e; qn = body.ns["npy"](e_["art"].get_dof_positions())[0]
+        qd = {nm: float(qn[i]) for nm, i in e_["dof"].items() if nm.endswith("_joint")}
+        T_wp = np.eye(4); rx = body.odom.root_xyzw(); T_wp[:3, :3] = body.ns["quat_xyzw_to_matrix"](rx[3:7]); T_wp[:3, 3] = rx[:3]
+        hands = np.zeros(len(Wp), bool)
+        for s_ in ("left", "right"):
+            hands |= np.linalg.norm(Wp - (T_wp @ body.ns["model"].transform("pelvis", f"{s_}_wrist_yaw_link", qd))[:3, 3], axis=1) < 0.25
+        pe = body.pose_lab(); yw = math.radians(pe[3]); c2, s2 = math.cos(yw), math.sin(yw)
+        D = Wp[:, :2] - np.array(pe[:2]); B = np.stack([c2 * D[:, 0] + s2 * D[:, 1], -s2 * D[:, 0] + c2 * D[:, 1]], 1)
+        own = CCm.inside(B, FOOT * 1.04)
+        r_ = SB.stop_disk(B, ~own & ~hands, lambda j: CCm.point_noise_2sigma(int(Mp[j, 0]), float(Mp[j, 1])), radius=(0.5 + float(sigma_xy)) if radius is None else float(radius))
+        if r_.get("nearest_body_xy"):
+            nb = np.array(r_["nearest_body_xy"]); r_["nearest_world_xy"] = [round(float(pe[0] + c2 * nb[0] - s2 * nb[1]), 3), round(float(pe[1] + s2 * nb[0] + c2 * nb[1]), 3)]
+        r_["sigma_m"] = round(float(sigma_xy), 3); r_["why"] = why
+        RES.setdefault("live_stop_disk", []).append({"t": round(t, 2), **r_}); ev("live_stop_disk", **{**(r_), "sim_t": (t)})
+        return r_
+
+    def dl_agree_fix(t, tag):
+        """Delivery test lidar fix (coordinator 17:1x): 2D and layered matchers on the same scan, applied only if they agree within
+        5 cm and 1 deg (the mean correction, sigma = the larger matcher sigma, >= 0.10); otherwise the odometry estimate stays."""
+        sg0_, p0_ = body.pose_sigma(), body.pose_lab()
+        pts_ = lidar_points() if LIDAR is not None else head_points()
+        fx_ = {"sim_t": round(t, 2), "tag": tag, "est_before": [round(v, 4) for v in p0_], "sigma_before": sg0_}
+        if pts_ is None or job.get("LMATCH") is None:
+            fx_.update({"accepted": False, "why": "no scan" if pts_ is None else "no layered matcher"})
+        else:
+            m2_ = MATCH.match(pts_, np.array(p0_[:2]), sg0_["xy_m"]); ml_ = job["LMATCH"].match(pts_, np.array(p0_[:2]), sg0_["xy_m"])
+            kk_ = ("ok", "reason", "dx", "dy", "dyaw_deg", "sigma_xy_m", "rise_x", "rise_y", "inlier_frac")
+            fx_["matcher_2d"] = {k_: m2_.get(k_) for k_ in kk_}; fx_["matcher_layered"] = {k_: ml_.get(k_) for k_ in kk_}
+            if m2_.get("ok") and ml_.get("ok"):
+                dxy_ = math.hypot(m2_["dx"] - ml_["dx"], m2_["dy"] - ml_["dy"]); dyw_ = abs(m2_["dyaw_deg"] - ml_["dyaw_deg"])
+                fx_["disagreement"] = {"xy_m": round(dxy_, 4), "yaw_deg": round(dyw_, 3)}
+                if dxy_ <= 0.05 and dyw_ <= 1.0:
+                    cx_, cy_, cyaw_ = (m2_["dx"] + ml_["dx"]) / 2, (m2_["dy"] + ml_["dy"]) / 2, (m2_["dyaw_deg"] + ml_["dyaw_deg"]) / 2
+                    s_new_ = max(float(m2_["sigma_xy_m"]), float(ml_["sigma_xy_m"]), 0.10)
+                    body.odom.correct(cx_, cy_, math.radians(cyaw_), s_new_, blend=False)
+                    fx_.update({"accepted": True, "applied": [round(cx_, 4), round(cy_, 4), round(cyaw_, 3)], "sigma_set": round(s_new_, 3)})
+                else:
+                    fx_.update({"accepted": False, "why": f"matchers disagree ({dxy_ * 100:.1f} cm, {dyw_:.2f} deg)"})
+            else:
+                fx_.update({"accepted": False, "why": "2D " + ("ok" if m2_.get("ok") else str(m2_.get("reason"))) + "; layered " + ("ok" if ml_.get("ok") else str(ml_.get("reason")))})
+        fx_["est_after"] = [round(v, 4) for v in body.pose_lab()]; fx_["sigma_after"] = body.pose_sigma()
+        return fx_
 
     def carry_gate(t, phase_):
         """Live footprint-edge clearance on each new MID-360 scan. None when there is no new scan."""
@@ -890,7 +991,7 @@ try:
                                "steps_without_view": S.get("no_view_steps", 0), "bind_error": S.get("bind_err")}
                 if S.get("bind_err"):
                     RES["fallbacks"].append({"id": "F-BIND", "where": "start", "why": "bind in the first physics-step callback failed; bound in the loop"})
-                ev("bound", sim_t=t, **RES["bind"])
+                ev("bound", **{**(RES["bind"]), "sim_t": (t)})
                 try:                                     # physics settings record (laptop vs Spark comparison; logging only)
                     ps_ = {}
                     for k_, f_ in (("physics_dt", "get_physics_dt"), ("device", "get_physics_sim_device"), ("solver", "get_solver_type"),
@@ -979,7 +1080,7 @@ try:
                 job["rule_bad_since"] = (job.get("rule_bad_since") or t) if not c_["ok"] else None
                 if not c_["ok"] and t - job["rule_bad_since"] >= 0.2:
                     body.drive(0.0, 0.0, 0.0, "hold")
-                    ev("stance_rule_stop", sim_t=t, phase=phase, phase_tray=body.e.get("phase"), **c_)
+                    ev("stance_rule_stop", **{**(c_), "sim_t": (t), "phase": (phase), "phase_tray": (body.e.get("phase"))})
                     RES["stopped"] = "stance rule: " + "; ".join(c_["why"])
                     break
         if (a.policy_attitude == "ahrs" or a.imu_log) and body.e.get("state_est") is not None and not job.get("att_wrapped"):
@@ -993,7 +1094,7 @@ try:
                 if not (START.get("first_call") or {}).get("levelled"):
                     RES["fallbacks"].append({"id": "F-LEVEL", "where": "policy attitude at start", "why": "fewer than 3 static IMU samples "
                                              "before the policy's first step; the filter's high-gain start levels it instead"})
-                ev("policy_attitude_ahrs", sim_t=t, **RES["policy_attitude"])
+                ev("policy_attitude_ahrs", **{**(RES["policy_attitude"]), "sim_t": (t)})
             elif a.policy_attitude == "ahrs":
                 from crossbot.robots.g1.attitude_filter import MahonyAHRS
                 od_.policy_ahrs = MahonyAHRS(bias0=getattr(od_, "gyro_bias", np.zeros(3)).copy())
@@ -1007,7 +1108,7 @@ try:
                 RES["policy_attitude"] = {"source": "attitude_filter.MahonyAHRS v2 (pelvis IMU only)", "kp": od_.policy_ahrs.kp, "ki": od_.policy_ahrs.ki,
                                           "acc_tol": od_.policy_ahrs.acc_tol, "kp_start": od_.policy_ahrs.kp_start, "w_gate": od_.policy_ahrs.w_gate,
                                           "bias0": [round(float(v), 4) for v in od_.policy_ahrs.bias], "yaw": "leg odometry"}
-                ev("policy_attitude_ahrs", sim_t=t, **RES["policy_attitude"])
+                ev("policy_attitude_ahrs", **{**(RES["policy_attitude"]), "sim_t": (t)})
             try:                                         # where the gyro comes from (diagnostic record, nothing reads it)
                 im_ = body.imu; sp_ = im_.sensor
                 RES["imu_source"] = {"imu_prim": str(im_.path), "rigid_body": str(im_.lever_body), "frame_id": str(im_.frame_id),
@@ -1017,7 +1118,7 @@ try:
                                      "noise": dict(sp_.noise or {}), "turn_on_gyro_bias_drawn": [round(float(v), 5) for v in getattr(im_.noise, "gyro_bias", np.zeros(3))] if im_.noise else None,
                                      "root_angvel": "Articulation.get_root_velocities()[3:6], world frame, rad/s (hirate truth angvel_world; gyro_b = R^T of it)",
                                      "articulation_root": str(body.refs.get("robot", ""))}
-                ev("imu_source", sim_t=t, **RES["imu_source"])
+                ev("imu_source", **{**(RES["imu_source"]), "sim_t": (t)})
             except Exception as ex_:
                 ev("imu_source", sim_t=t, error=str(ex_))
         if a.diag_policy_truth_attitude and body.e.get("state_est") is not None and not job.get("diag_wrapped"):
@@ -1030,7 +1131,7 @@ try:
             body.e["state_est"] = _truth_att_state
             RES["diagnostic"] = {"label": "DIAGNOSTIC, not deployable, not system evidence", "policy_input": "true pelvis attitude + body rates (simulator)",
                                  "unchanged": "navigation, odometry, clearance and every gate use the robot's own estimate"}
-            ev("diag_policy_truth_attitude", sim_t=t, **RES["diagnostic"])
+            ev("diag_policy_truth_attitude", **{**(RES["diagnostic"]), "sim_t": (t)})
         if body.e.get("ctrl") is not None and (a.walk_arms == "bench" or a.walk_hold_test):
             ctl_ = body.e["ctrl"]
             if a.walk_arms == "bench" and not job.get("bench_arms_set"):
@@ -1102,6 +1203,8 @@ try:
                                     ev("still_bias", **rec_)
                             elif first_:
                                 ev("still_detected", sim_t=t)
+        CARRYING_ = bool(a.dl_carry_virtual or job.get("carry_real"))      # carryingTray rules: real carry (after a verified pickup) or virtual footprint
+        DM_ = "carry" if job.get("carry_real") else "hold"
         if phase == "bind":
             if a.component_grasp and t >= 3.0 and not job.get("placed") and (getattr(body.odom, "still_s", 0.0) >= 1.0 or t >= 20.0):
                 # placed once its own zero-velocity detector says the feet are still after the start-up lunge (g1pick12_r1: placed
@@ -1178,8 +1281,8 @@ try:
                 CR.plan(np.array(p[:2]), np.array(S0), CR.load_map(infl)); df_["route_check"] = {"ok": True, "inflation_m": round(infl, 3)}
             except Exception as ex:
                 df_["route_check"] = {"ok": False, "inflation_m": round(infl, 3), "why": str(ex)}
-            RES["dock_fix"] = df_; ev("dock_fix", sim_t=t, **df_)
-            phase = "pulse_check" if (a.walk_hold_test and a.dock_pulses > 0) else "plan"
+            RES["dock_fix"] = df_; ev("dock_fix", **{**(df_), "sim_t": (t)})
+            phase = "dl_next" if a.delivery_test else ("pulse_check" if (a.walk_hold_test and a.dock_pulses > 0) else "plan")
         elif phase == "pulse_check":                    # DIAGNOSTIC short stop: straight segment must be free in the inflated map
             body.drive(0.0, 0.0, 0.0, "hold")
             k_ = job.get("pulse_n", 0)
@@ -1202,6 +1305,430 @@ try:
             body.drive(0.0, 0.0, 0.0, "hold")
             if t - t_ph >= a.pulse_rest:
                 ev("pulse_rest_done", sim_t=t, n=job["pulse_n"], est=p, sigma=sg); phase = "pulse_check"
+        elif phase == "dl_next":                        # delivery-stance test (HB-1): next table
+            body.drive(0.0, 0.0, 0.0, DM_)
+            if job.get("DL") is None:
+                from crossbot.robots.g1 import delivery_stance as DLS
+                _sem = json.loads((REPO / "envs" / "coffee_lab" / "maps" / "coffee_lab_semantic.json").read_text())
+                job["DL"] = {"mod": DLS, "tables": {t_["id"]: t_ for t_ in _sem["delivery_tables"]}, "seats": {s_["id"]: s_["pos"] for s_ in _sem["seats"]},
+                             "todo": [tuple(x_.split(":")) for x_ in a.delivery_test.split(",") if x_.strip()], "occ": [s_ for s_ in a.occupied_seats.split(",") if s_]}
+                RES["delivery"] = []
+            DL_ = job["DL"]
+            if job.get("carry_real"):                   # real carry: dl_next is only reached when the delivery did not complete
+                RES["stopped"] = "delivery not completed: " + str((job.get("dl") or {}).get("result")); ev("delivery_failed", sim_t=t, result=(job.get("dl") or {}).get("result")); break
+            if not DL_["todo"]:
+                RES["stopped"] = None; RES["delivery_done"] = True; ev("delivery_test_done", sim_t=t); break
+            tid_, seat_ = DL_["todo"].pop(0)
+            job["dl"] = {"table": tid_, "seat": seat_, "t0": t, "replans": 0}
+            phase, t_ph = "dl_compute", t
+        elif phase in ("dl_compute", "dl_perceive") and t - t_ph < 1.5:
+            body.drive(0.0, 0.0, 0.0, DM_)            # stand still before the scan
+        elif phase in ("dl_compute", "dl_perceive"):    # scan -> stance (robot sensors; map prior only where the scan does not see)
+            body.drive(0.0, 0.0, 0.0, DM_)
+            DL_ = job["DL"]; dl_ = job["dl"]; DLS = DL_["mod"]; tb_ = DL_["tables"][dl_["table"]]
+            dlpts_ = lidar_points() if LIDAR is not None else head_points()
+            occ_ = sorted(set(DL_["occ"] + [dl_["seat"]]))
+            S_ = np.array([DL_["seats"][s_] for s_ in occ_ if s_ in DL_["seats"]]) if occ_ else np.zeros((0, 2))
+            def _unm(xy, _S=S_):
+                xy = np.asarray(xy)
+                if len(_S) == 0 or len(xy) == 0:
+                    return np.zeros(len(xy), bool)
+                return np.min(np.linalg.norm(xy[:, None, :] - _S[None], axis=2), axis=1) < 0.35
+            infl_ = disk + sg["xy_m"]; DLMAP_ = CR.load_map(infl_)   # Dhruv: 0.5 m + sigma; our 0.10 m margin dropped from planning (17:3x)
+            def _free(q, _M=DLMAP_):
+                r_, c_ = CR._cell(_M, q)
+                return 0 <= r_ < _M["free"].shape[0] and 0 <= c_ < _M["free"].shape[1] and bool(_M["free"][r_, c_])
+            if CARRYING_:                      # carrying: the pre-stance is a turn point (swept circle clears 0.10 m + noise)
+                _M0c, _dtc = DLS._dt_map()
+                def _free(q, _M0=_M0c, _dt=_dtc):
+                    return DLS._clr(_M0, _dt, q) >= R_SW + 0.14 + 0.05      # + one map cell so the live swept-circle check can pass
+            res_ = DLS.compute_stance(dlpts_ if dlpts_ is not None else np.zeros((0, 3)), {"centre": tb_["centre"], "size": tb_["size"], "yaw_deg": tb_["yaw_deg"]},
+                                     float(tb_["top_height"]), DL_["seats"].get(dl_["seat"]), _unm, _free,
+                                     prior_xy=DLS.prior_points(tb_["centre"]), centre_only=bool(job.get("carry_real")),
+                                     near_stance=dl_.get("target") if phase == "dl_perceive" else None, people_xy=S_)
+            dlrec_ = {"sim_t": round(t, 2), "phase": phase, "table": dl_["table"], "seat": dl_["seat"], "occupied_seats": occ_, "est": [round(v, 4) for v in p], "sigma": sg,
+                    "inflation_m": round(infl_, 3), "ok": res_["ok"], "table_perceived": res_["table"], "n_points": res_.get("n_points")}
+            if res_["ok"]:
+                dlrec_.update({"stance": res_["stance"], "pre": res_["pre"], "checks": {k_: res_["chosen"].get(k_) for k_ in ("edge", "edge_to_seat_m", "place_to_seat_m", "furniture_footprint_m",
+                             "furniture_pelvis_m", "unmapped_footprint_m", "approach_furniture_m", "approach_unmapped_m")}, "n_tried": res_["n_tried"],
+                             "rejected_sample": [{k_: r_.get(k_) for k_ in ("edge", "stance", "fails")} for r_ in (res_.get("rejected") or [])[-4:]]})
+            else:
+                dlrec_.update({"reason": res_["reason"], "closest": [{k_: r_.get(k_) for k_ in ("edge", "stance", "fails")} for r_ in res_.get("closest", [])]})
+            ev("delivery_stance", **dlrec_)
+            dl_.setdefault("computed", []).append(dlrec_)
+            if res_.get("table") and res_["table"].get("centre") is not None:   # target-surface exemption follows the PERCEIVED table
+                _cr = DLS._rect_corners(res_["table"]["centre"], res_["table"]["size"], math.radians(res_["table"]["yaw_deg"]))
+                TGT["box"] = [float(_cr[:, 0].min()) - 0.06, float(_cr[:, 0].max()) + 0.06, float(_cr[:, 1].min()) - 0.06, float(_cr[:, 1].max()) + 0.06]
+                TGT["source"] = f"perceived {dl_['table']} ({res_['table'].get('source')}, {phase})"
+            if res_["table"].get("source", "").startswith("prior"):
+                RES["fallbacks"].append({"id": "L-TABLE-PRIOR", "where": f"delivery stance {dl_['table']} ({phase})", "why": res_["table"]["source"]})
+            if not res_["ok"]:
+                dl_["result"] = "no safe stance"; RES["delivery"].append(dl_); phase, t_ph = "dl_next", t; continue
+            if phase == "dl_compute" and CARRYING_:
+                dl_["target"] = res_["stance"]; dl_["pre"] = res_["pre"]; dl_["mode"] = "carrying the tray" if job.get("carry_real") else "virtual tray footprint, not a carry"
+                crr_ = DLS.carry_route(np.array(p[:2]), p[3], np.array(res_["pre"]), sg["xy_m"], FOOT, R_SW, exclude_start_box=ST_BOX, need=0.18)
+                if not crr_["ok"]:                      # only if no route keeps 4 cm over the live gate: the tight route (live gate still governs)
+                    crr_ = DLS.carry_route(np.array(p[:2]), p[3], np.array(res_["pre"]), sg["xy_m"], FOOT, R_SW, exclude_start_box=ST_BOX)
+                    crr_["tight"] = True
+                if not crr_["ok"]:
+                    ev("no_route_under_carry_rule", **{**({k_: crr_.get(k_) for k_ in ("why", "need_m", "turn_need_m", "sigma_m")}), "sim_t": (t), "table": (dl_["table"])})
+                    dl_["result"] = "no route under the carry rule"; dl_["no_route"] = crr_; RES["delivery"].append(dl_); phase, t_ph = "dl_next", t; continue
+                legs_ = DLS.split_legs_gap(crr_["legs"], FOOT, a.dl_max_leg)
+                dl_.setdefault("routes", []).append({"sim_t": round(t, 2), **{k_: crr_.get(k_) for k_ in ("route", "legs", "min_leg_clearance_m", "need_m", "turn_need_m")}, "split": legs_})
+                job["legs"] = [L_["to"] for L_ in legs_]; job["leg_meta"] = legs_; job["leg_i"] = 0
+                ev("walk_start", target=f"{dl_['table']} pre-stance (" + ("carrying the tray" if job.get("carry_real") else "virtual tray footprint, not a carry") + ")", route=crr_["route"], legs=len(legs_),
+                   min_leg_clearance_map_m=crr_["min_leg_clearance_m"], need_m=crr_["need_m"], turn_need_m=crr_["turn_need_m"], est=p, sigma=sg)
+                phase, t_ph = "dl_leg_turn", t; job["face_seg_yaw0"] = None; job["face_hold_until"] = None; job["turn_chk"] = None
+            elif phase == "dl_compute":
+                dl_["target"] = res_["stance"]; dl_["pre"] = res_["pre"]
+                rr_ = DLS.rule_route(np.array(p[:2]), np.array(res_["pre"]), sg["xy_m"], margin=0.0, max_leg=a.dl_max_leg_hard, max_leg_soft=a.dl_max_leg)
+                if not rr_["ok"]:
+                    ev("no_route_under_rule", **{**({k_: rr_.get(k_) for k_ in ("why", "tightest", "inflation_pass_m", "inflation_stop_m", "sigma_m")}), "sim_t": (t), "table": (dl_["table"])})
+                    dl_["result"] = "no route under the rule"; dl_["no_route"] = rr_; RES["delivery"].append(dl_); phase, t_ph = "dl_next", t; continue
+                dl_.setdefault("routes", []).append({"sim_t": round(t, 2), "from": [round(v, 3) for v in p[:2]], **rr_})
+                job["legs"] = rr_["route"][1:]; job["leg_i"] = 0
+                lv0_ = live_stop_disk(t, f"{dl_['table']} start", sg["xy_m"])
+                if not lv0_.get("ok"):
+                    ev("no_safe_stop", sim_t=t, table=dl_["table"], where="start", live=lv0_)
+                    dl_["result"] = "no safe stop (live stop disk at the start)"; RES["delivery"].append(dl_); RES["stopped"] = "no safe stop at the start"; break
+                ev("walk_start", target=f"{dl_['table']} pre-stance", route=rr_["route"], legs=rr_["legs"], turn_points=rr_["turn_points"],
+                   inflation_pass_m=rr_["inflation_pass_m"], inflation_stop_m=rr_["inflation_stop_m"], tightest=rr_["tightest"], est=p, sigma=sg)
+                phase, t_ph = "dl_leg_turn", t; job["face_seg_yaw0"] = None; job["face_hold_until"] = None
+            else:                                       # re-perceived at the pre-stance: final target from this scan
+                moved_ = math.dist(res_["stance"][:2], dl_["target"][:2])
+                ev("reperception", sim_t=t, table=dl_["table"], n_top_points=res_["table"].get("n_top_points"), table_source=res_["table"].get("source"),
+                   stance_initial=dl_["target"], stance_new=res_["stance"], stance_correction_m=round(moved_, 3),
+                   heading_correction_deg=round(wrap(res_["stance"][2] - dl_["target"][2]), 2))
+                dl_["target_initial"] = dl_["target"]; dl_["target"] = res_["stance"]; dl_["target_shift_m"] = round(moved_, 3)
+                if math.dist(res_["pre"], p[:2]) > 0.20 and dl_["replans"] < 1:
+                    dl_["replans"] += 1; dl_["pre"] = res_["pre"]; phase, t_ph = "dl_compute", t; continue
+                phase, t_ph = "dl_approach", t
+                ev("approach_start", sim_t=t, table=dl_["table"], target=dl_["target"], est=p, sigma=sg)
+        elif phase == "dl_leg_turn":                    # in-place turn at a stop-disk-free point to face the next straight leg
+            if job.get("leg_turn_for") != (job.get("dl", {}).get("table"), job["leg_i"], len(job["legs"])):
+                job["leg_turn_for"] = (job.get("dl", {}).get("table"), job["leg_i"], len(job["legs"])); job["leg_turn_yaw0"] = p[3]
+            nx_ = job["legs"][job["leg_i"]]; hd_ = math.degrees(math.atan2(nx_[1] - p[1], nx_[0] - p[0])); err = wrap(hd_ - p[3])
+            if CARRYING_:
+                hd_ = float(job["leg_meta"][job["leg_i"]]["heading"]); err = wrap(hd_ - p[3])
+                tc_ = job.get("turn_chk")
+                if abs(err) > 3.0 and (tc_ is None or not tc_.get("ok")):   # live swept-circle check before turning (carryingTray)
+                    body.drive(0.0, 0.0, 0.0, DM_)
+                    if tc_ is None or t >= tc_["next"]:
+                        lvt_ = live_stop_disk(t, f"{job['dl']['table']} turn {job['leg_i'] + 1} (swept circle)", 0.0, radius=R_SW + 0.10)
+                        n_ = (tc_ or {}).get("n", 0) + 1
+                        job["turn_chk"] = {"ok": bool(lvt_.get("ok")), "n": n_, "next": t + 2.0, "live": {k_: lvt_.get(k_) for k_ in ("distance_m", "need_m", "noise_m", "nearest_world_xy")}}
+                        if not lvt_.get("ok") and n_ >= 3:
+                            ev("no_turn_space", sim_t=t, table=job["dl"]["table"], leg=job["leg_i"] + 1, live=job["turn_chk"]["live"], est=p, sigma=sg)
+                            job["dl"]["result"] = "no turn space (live swept circle)"; RES["delivery"].append(job["dl"]); RES["stopped"] = "no turn space while carrying" + ("" if job.get("carry_real") else " (virtual tray)"); break
+                    continue
+            if job.get("face_hold_until") is not None:
+                body.drive(0.0, 0.0, 0.0, DM_)
+                if t >= job["face_hold_until"]:
+                    job["face_hold_until"] = None; job["face_seg_yaw0"] = body.pose_lab()[3]
+            elif abs(err) > 3.0 and t - t_ph < 40:
+                if job.get("face_seg_yaw0") is None:
+                    job["face_seg_yaw0"] = p[3]
+                body.drive(*walk_cmd(0.0, 0.0, float(np.clip(math.radians(1.5 * err), -0.4, 0.4))), DM_)
+                if abs(wrap(p[3] - job["face_seg_yaw0"])) >= 45.0 and abs(err) > 10.0:
+                    job["face_hold_until"] = t + 1.2
+            else:
+                body.drive(0.0, 0.0, 0.0, DM_); job["leg_heading"] = hd_; job["turn_chk"] = None; job["blocked_since"] = None; job["vy_c"] = 0.0
+                turned_ = abs(wrap(p[3] - job.get("leg_turn_yaw0", p[3])))
+                gp_ = CARRYING_ and bool(job["leg_meta"][job["leg_i"]].get("gap_pass"))
+                phase, t_ph = ("dl_postturn" if turned_ > 30.0 else ("dl_gap_lineup" if gp_ else "dl_leg_go")), t; job["pt_state"] = None; job["gl_state"] = None
+                ev("leg_start", sim_t=t, table=job["dl"]["table"], leg=job["leg_i"] + 1, to=nx_, heading=round(hd_, 1), est=p, sigma=sg)
+        elif phase == "dl_postturn":                    # turning adds sigma (0.12 m/rad): stand still, fix, then check the leg's sigma budget
+            body.drive(0.0, 0.0, 0.0, DM_)
+            if job.get("pt_state") is None:
+                job["pt_state"] = {"t0": t, "tries": 0, "next": None}
+            ps_ = job["pt_state"]
+            if ps_["next"] is None:
+                if not (getattr(body.odom, "still_s", 0.0) >= 1.0 or t - ps_["t0"] >= 10.0) or t - ps_["t0"] < 1.2:
+                    continue
+                ps_["next"] = t
+            if t < ps_["next"]:
+                continue
+            fx_ = dl_agree_fix(t, f"{job['dl']['table']}_postturn{job['leg_i'] + 1}"); ps_["tries"] += 1
+            p = body.pose_lab(); sg = body.pose_sigma()
+            nx_ = job["legs"][job["leg_i"]]; L_ = math.dist(p[:2], nx_); pred_ = sg["xy_m"] + a.dl_sigma_growth * L_
+            fx_.update({"predicted_sigma_next_leg": round(pred_, 3), "next_leg_m": round(L_, 3)})
+            ev("stop_fix", **{**(fx_), "table": (job["dl"]["table"]), "node": (f"post-turn {job['leg_i'] + 1}")})
+            job["dl"].setdefault("nodes", []).append({"node": f"post-turn {job['leg_i'] + 1}", "fixes": [fx_]})
+            if pred_ > sig_lim * 0.95 and not fx_["accepted"]:
+                if ps_["tries"] < 2:
+                    ps_["next"] = t + 2.0; continue
+                ev("no_localization", sim_t=t, table=job["dl"]["table"], why="sigma would exceed the limit on the next leg (after a turn)", sigma=sg,
+                   predicted_sigma_next=round(pred_, 3), next_leg_m=round(L_, 3), sigma_limit=sig_lim)
+                job["dl"]["result"] = "no localization"; RES["delivery"].append(job["dl"]); RES["stopped"] = f"no localization after a turn ({job['dl']['table']})"; break
+            gp_ = CARRYING_ and bool(job["leg_meta"][job["leg_i"]].get("gap_pass"))
+            phase, t_ph = ("dl_gap_lineup" if gp_ else "dl_leg_go"), t; job["gl_state"] = None
+        elif phase == "dl_gap_lineup":                  # carryingTray (coordinator 18:0x): select the gap with global sigma, line up on its
+            lm_ = job["leg_meta"][job["leg_i"]]; gi_ = lm_.get("gap") or {}   # axis from live edges, then pass straight through without stopping
+            if job.get("gl_state") is None:
+                job["gl_state"] = {"t0": t, "tries": 0, "next": t + 1.0, "side": None, "recs": []}
+            gs_ = job["gl_state"]
+            if gs_["side"] is not None:                 # sidestep onto the gap axis, heading held
+                (vx, vy), dist = body_vel_to(p, gs_["side"], 0.05)
+                body.drive(*walk_cmd(vx, vy, float(np.clip(math.radians(1.5 * wrap(job["leg_heading"] - p[3])), -0.2, 0.2))), DM_)
+                if dist < 0.01 or t - gs_["side_t0"] > 15.0:
+                    body.drive(0.0, 0.0, 0.0, DM_); gs_["side"] = None; gs_["next"] = t + 1.2
+                continue
+            body.drive(0.0, 0.0, 0.0, DM_)
+            if t < gs_["next"]:
+                continue
+            Bg_, _ = body_frame_points("c_leg")
+            lft_, rgt_, off_ = DLS.gap_edges_live(Bg_, FOOT)
+            alt_ = gi_.get("alt_gap_distance_m"); sig_ok_ = alt_ is None or sg["xy_m"] < alt_ / 2.0
+            rec_ = {"sim_t": round(t, 2), "sigma": round(sg["xy_m"], 3), "alt_gap_distance_m": alt_, "sigma_ok": bool(sig_ok_),
+                    "edge_left_m": None if lft_ is None else round(lft_, 3), "edge_right_m": None if rgt_ is None else round(rgt_, 3), "offset_m": None if off_ is None else round(off_, 3)}
+            gs_["recs"].append(rec_); gs_["tries"] += 1
+            if not sig_ok_ or off_ is None:
+                if gs_["tries"] < 4:
+                    gs_["next"] = t + 2.0; continue
+                ev("gap_not_resolved", sim_t=t, table=job["dl"]["table"], leg=job["leg_i"] + 1, recs=gs_["recs"], est=p, sigma=sg)
+                job["dl"]["result"] = "gap not resolved (sigma vs alternative gap, or edges not seen live)"; RES["delivery"].append(job["dl"]); RES["stopped"] = "gap not resolved"; break
+            if abs(off_) > 0.02 and gs_["tries"] < 4:
+                hd_r = math.radians(job["leg_heading"]); nrm_ = np.array([-math.sin(hd_r), math.cos(hd_r)])
+                gs_["side"] = (np.array(p[:2]) + nrm_ * off_).tolist(); gs_["side_t0"] = t
+                continue
+            ev("gap_lineup", sim_t=t, table=job["dl"]["table"], leg=job["leg_i"] + 1, gap=gi_, recs=gs_["recs"], est=p, sigma=sg)
+            job["dl"].setdefault("gaps", []).append({"leg": job["leg_i"] + 1, "gap": gi_, "lineup": gs_["recs"], "t_enter": round(t, 2)})
+            phase, t_ph = "dl_leg_go", t; job["blocked_since"] = None; job["vy_c"] = 0.0
+        elif phase == "dl_leg_go":                      # straight leg, heading held, <= 0.2 m/s (0.08 m/s for the last 0.3 m)
+            nx_ = job["legs"][job["leg_i"]]; dist0 = math.hypot(nx_[0] - p[0], nx_[1] - p[1])
+            (vx, vy), dist = body_vel_to(p, nx_, 0.08 if dist0 < 0.30 else min(a.v_max, 0.15 if CARRYING_ else 0.20))
+            wz = float(np.clip(math.radians(1.5 * wrap(job["leg_heading"] - p[3])), -0.2, 0.2))
+            if CARRYING_:
+                lm_ = job["leg_meta"][job["leg_i"]]; phn_ = "c_withdraw" if str(lm_.get("mode", "")).startswith("withdraw") else "c_leg"
+                g_ = carry_gate(t, phn_)
+                if g_ is not None:
+                    if not lm_["mode"].startswith("withdraw"):
+                        Bc_, _ = body_frame_points(phn_)
+                        job["vy_c"], lc_, rc_ = DLS.lateral_correction(Bc_, FOOT)
+                    if not g_.get("ok"):
+                        job["blocked_since"] = job.get("blocked_since") or t
+                        ev("carry_gate_wait", sim_t=t, table=job["dl"]["table"], leg=job["leg_i"] + 1, gate=g_, est=p)
+                    else:
+                        job["blocked_since"] = None
+                if job.get("blocked_since") is not None:
+                    vx, vy, wz = 0.0, 0.0, 0.0
+                    if t - job["blocked_since"] > 10.0:
+                        body.drive(0.0, 0.0, 0.0, DM_)
+                        ev("carry_gate_blocked", sim_t=t, table=job["dl"]["table"], leg=job["leg_i"] + 1, est=p, sigma=sg)
+                        job["dl"]["result"] = "carry gate blocked (waited 10 s)"; RES["delivery"].append(job["dl"]); RES["stopped"] = "carry gate blocked (" + ("carrying the tray" if job.get("carry_real") else "virtual tray footprint") + ")"; break
+                else:
+                    vy = vy + job.get("vy_c", 0.0)
+            body.drive(*walk_cmd(vx, vy, wz), DM_)
+            if dist < 0.05:
+                body.drive(0.0, 0.0, 0.0, DM_); phase, t_ph = "dl_node", t; job["node_state"] = None
+                ev("leg_end", sim_t=t, table=job["dl"]["table"], leg=job["leg_i"] + 1, est=p, sigma=sg)
+            elif t - t_ph > 90:
+                ev("walk_timeout", sim_t=t, est=p); job["dl"]["result"] = "leg timeout"; RES["delivery"].append(job["dl"]); RES["stopped"] = "leg timeout"; break
+        elif phase == "dl_node":                        # stopped at a stop point: stillness, agreement fix, sigma check, re-plan under the rule
+            body.drive(0.0, 0.0, 0.0, DM_)
+            dl_ = job["dl"]; DLS = job["DL"]["mod"]
+            if job.get("node_state") is None:
+                job["node_state"] = {"t0": t, "tries": 0, "next_try": None, "recs": []}
+            nd_ = job["node_state"]
+            still_ = getattr(body.odom, "still_s", 0.0) >= 1.0
+            if nd_["next_try"] is None:
+                if not (still_ or t - nd_["t0"] >= 10.0) or t - nd_["t0"] < 1.2:
+                    continue
+                nd_["next_try"] = t
+            if t < nd_["next_try"]:
+                continue
+            fx_ = dl_agree_fix(t, f"{dl_['table']}_node{job['leg_i'] + 1}")
+            fx_.update({"try": nd_["tries"] + 1, "still": bool(still_), "still_wait_s": round(nd_["next_try"] - nd_["t0"], 2)})
+            p = body.pose_lab(); sg = body.pose_sigma()
+            nd_["tries"] += 1; nd_["recs"].append(fx_)
+            # does the next leg fit under the sigma limit?
+            at_pre_ = job["leg_i"] + 1 >= len(job["legs"])
+            nxt_len_ = 0.0 if at_pre_ else math.dist(job["legs"][job["leg_i"]], job["legs"][job["leg_i"] + 1])
+            pred_ = sg["xy_m"] + a.dl_sigma_growth * nxt_len_
+            fx_["predicted_sigma_next_leg"] = round(pred_, 3); fx_["next_leg_m"] = round(nxt_len_, 3)
+            ev("stop_fix", **{**(fx_), "table": (dl_["table"]), "node": (job["leg_i"] + 1)})
+            rr_pre_ = None
+            if not at_pre_ and not CARRYING_:                             # re-plan now: a route that fails only because of the current sigma also calls for another fix
+                rr_pre_ = DLS.rule_route(np.array(p[:2]), np.array(dl_["pre"]), sg["xy_m"], margin=0.0, max_leg=a.dl_max_leg_hard, max_leg_soft=a.dl_max_leg)
+                fx_["replan_ok"] = bool(rr_pre_["ok"])
+            need_fix_ = pred_ > sig_lim * 0.95 or (rr_pre_ is not None and not rr_pre_["ok"])
+            if need_fix_ and not fx_["accepted"]:
+                if nd_["tries"] < 2:
+                    nd_["next_try"] = t + 2.0; continue
+                why_ = "sigma would exceed the limit on the next leg" if pred_ > sig_lim * 0.95 else "no route under the rule at the current sigma"
+                ev("no_localization", sim_t=t, table=dl_["table"], why=why_, sigma=sg, predicted_sigma_next=round(pred_, 3), next_leg_m=round(nxt_len_, 3),
+                   sigma_limit=sig_lim, tightest=(rr_pre_ or {}).get("tightest"), fixes=nd_["recs"])
+                dl_.setdefault("nodes", []).append({"node": job["leg_i"] + 1, "fixes": nd_["recs"], "predicted_sigma_next": round(pred_, 3)})
+                dl_["result"] = "no localization"; dl_["no_localization"] = why_; RES["delivery"].append(dl_); job["node_state"] = None
+                RES["stopped"] = f"no localization at a stop ({dl_['table']})"; break
+            if CARRYING_:                     # carrying: no stop disk; the plan's legs continue (turn checks happen live before turning)
+                dl_.setdefault("nodes", []).append({"node": job["leg_i"] + 1, "fixes": nd_["recs"], "predicted_sigma_next": round(pred_, 3)})
+                job["node_state"] = None; job["leg_i"] += 1
+                if job["leg_i"] >= len(job["legs"]):
+                    phase, t_ph = "dl_face", t; job["face_seg_yaw0"] = None; job["face_hold_until"] = None; job["turn_chk"] = None
+                    ev("at_pre_stance", sim_t=t, table=dl_["table"], est=p, sigma=sg)
+                else:
+                    phase, t_ph = "dl_leg_turn", t; job["face_seg_yaw0"] = None; job["face_hold_until"] = None; job["turn_chk"] = None
+                continue
+            lv_ = live_stop_disk(t, f"{dl_['table']}_node{job['leg_i'] + 1}", sg["xy_m"])
+            fx_["live_stop_disk"] = {k_: lv_.get(k_) for k_ in ("ok", "distance_m", "need_m", "noise_m", "deficit_m", "nearest_world_xy")}
+            if not lv_.get("ok"):                       # never turn here: straight (no turn) to a point that passes, else wait and report
+                adj_ = DLS.straight_to_stop_free(p[:2], p[3], sg["xy_m"], float(lv_.get("deficit_m") or 0.0) + float(lv_.get("noise_m") or 0.0))
+                if adj_ is not None and job.get("adjusts", 0) < 2:
+                    job["adjusts"] = job.get("adjusts", 0) + 1; job["node_state"] = None
+                    job["legs"] = [adj_["xy"]] + job["legs"][job["leg_i"]:]; job["leg_i"] = 0; job["leg_heading"] = p[3]
+                    ev("straight_adjust", sim_t=t, table=dl_["table"], why="live stop disk failed", to=adj_["xy"], d_m=adj_["d_m"], est=p, sigma=sg, live=fx_["live_stop_disk"])
+                    phase, t_ph = "dl_leg_go", t; continue
+                ev("no_safe_stop", sim_t=t, table=dl_["table"], where=f"node {job['leg_i'] + 1}", live=fx_["live_stop_disk"], est=p, sigma=sg)
+                dl_.setdefault("nodes", []).append({"node": job["leg_i"] + 1, "fixes": nd_["recs"]})
+                dl_["result"] = "no safe stop (live stop disk)"; RES["delivery"].append(dl_); job["node_state"] = None
+                RES["stopped"] = f"no safe stop ({dl_['table']}): waiting and reporting, no turn"; break
+            dl_.setdefault("nodes", []).append({"node": job["leg_i"] + 1, "fixes": nd_["recs"], "predicted_sigma_next": round(pred_, 3)})
+            job["node_state"] = None
+            job["leg_i"] += 1
+            if job["leg_i"] >= len(job["legs"]):        # at the pre-stance
+                phase, t_ph = "dl_face", t; job["face_seg_yaw0"] = None; job["face_hold_until"] = None
+                ev("at_pre_stance", sim_t=t, table=dl_["table"], est=p, sigma=sg)
+            elif rr_pre_ is not None and not rr_pre_["ok"] and str(rr_pre_.get("why", "")).startswith("start not free") \
+                    and job.get("adjusts", 0) < 2 and DLS.straight_to_stop_free(p[:2], p[3], sg["xy_m"], 0.0) is not None:
+                # the fix moved the estimate off the stop-free point: straight (no turn) to the nearest stop-free point, then stop again
+                adj_ = DLS.straight_to_stop_free(p[:2], p[3], sg["xy_m"], 0.0)
+                job["adjusts"] = job.get("adjusts", 0) + 1
+                job["legs"] = [adj_["xy"]] + job["legs"][job["leg_i"]:]; job["leg_i"] = 0; job["leg_heading"] = p[3]
+                ev("straight_adjust", sim_t=t, table=dl_["table"], to=adj_["xy"], d_m=adj_["d_m"], est=p, sigma=sg)
+                phase, t_ph = "dl_leg_go", t
+            else:
+                job["adjusts"] = 0
+                rr_ = rr_pre_
+                if not rr_["ok"]:
+                    ev("no_route_under_rule", **{**({k_: rr_.get(k_) for k_ in ("why", "tightest", "inflation_pass_m", "inflation_stop_m", "sigma_m")}), "sim_t": (t), "table": (dl_["table"])})
+                    dl_["result"] = "no route under the rule"; dl_["no_route"] = rr_; RES["delivery"].append(dl_); phase, t_ph = "dl_next", t
+                else:
+                    dl_["routes"].append({"sim_t": round(t, 2), "from": [round(v, 3) for v in p[:2]], **rr_})
+                    job["legs"] = rr_["route"][1:]; job["leg_i"] = 0
+                    phase, t_ph = "dl_leg_turn", t; job["face_seg_yaw0"] = None; job["face_hold_until"] = None
+        elif phase == "dl_face":                        # turn in place at the pre-stance (0.5 m + sigma free) to face the table
+            hd_ = job["dl"]["target"][2]; err = wrap(hd_ - p[3])
+            tc_ = job.get("turn_chk")
+            if CARRYING_ and abs(err) > 3.0 and (tc_ is None or not tc_.get("ok")):
+                body.drive(0.0, 0.0, 0.0, DM_)
+                if tc_ is None or t >= tc_["next"]:
+                    lvt_ = live_stop_disk(t, f"{job['dl']['table']} face (swept circle)", 0.0, radius=R_SW + 0.10)
+                    n_ = (tc_ or {}).get("n", 0) + 1
+                    job["turn_chk"] = {"ok": bool(lvt_.get("ok")), "n": n_, "next": t + 2.0, "live": {k_: lvt_.get(k_) for k_ in ("distance_m", "need_m", "noise_m", "nearest_world_xy")}}
+                    if not lvt_.get("ok") and n_ >= 3:
+                        ev("no_turn_space", sim_t=t, table=job["dl"]["table"], leg="face", live=job["turn_chk"]["live"], est=p, sigma=sg)
+                        job["dl"]["result"] = "no turn space at the pre-stance (live swept circle)"; RES["delivery"].append(job["dl"]); RES["stopped"] = "no turn space at the pre-stance"; break
+                continue
+            if job.get("face_hold_until") is not None:
+                body.drive(0.0, 0.0, 0.0, DM_)
+                if t >= job["face_hold_until"]:
+                    job["face_hold_until"] = None; job["face_seg_yaw0"] = body.pose_lab()[3]
+            elif abs(err) > 3.0 and t - t_ph < 40:
+                if job.get("face_seg_yaw0") is None:
+                    job["face_seg_yaw0"] = p[3]
+                body.drive(*walk_cmd(0.0, 0.0, float(np.clip(math.radians(1.5 * err), -0.4, 0.4))), DM_)
+                if abs(wrap(p[3] - job["face_seg_yaw0"])) >= 45.0 and abs(err) > 10.0:
+                    job["face_hold_until"] = t + 1.2
+            else:
+                body.drive(0.0, 0.0, 0.0, DM_); phase, t_ph = "dl_perceive", t
+        elif phase == "dl_approach":                    # straight, heading held, slow: the target table is exempt only here
+            tg_ = job["dl"]["target"]; dist0 = math.hypot(tg_[0] - p[0], tg_[1] - p[1])
+            (vx, vy), dist = body_vel_to(p, tg_, 0.06 if dist0 < 0.30 else 0.10)
+            wz = float(np.clip(math.radians(1.5 * wrap(tg_[2] - p[3])), -0.2, 0.2))
+            if CARRYING_:                     # final slow approach: target table exempt (TC_BOX), all other furniture gated
+                g_ = carry_gate(t, "c_final")
+                if g_ is not None and not g_.get("ok"):
+                    job["blocked_since"] = job.get("blocked_since") or t; ev("carry_gate_wait", sim_t=t, table=job["dl"]["table"], leg="final", gate=g_, est=p)
+                elif g_ is not None:
+                    job["blocked_since"] = None
+                if job.get("blocked_since") is not None:
+                    vx, vy, wz = 0.0, 0.0, 0.0
+                    if t - job["blocked_since"] > 10.0:
+                        job["dl"]["result"] = "carry gate blocked on the final approach"; RES["delivery"].append(job["dl"]); RES["stopped"] = "carry gate blocked (final approach)"; break
+            body.drive(*walk_cmd(vx, vy, wz), DM_)
+            if dist < 0.04 or t - t_ph > 40:
+                body.drive(0.0, 0.0, 0.0, DM_); phase, t_ph = "dl_settle", t
+                job["dl"]["arrive"] = {"sim_t": round(t, 2), "est": [round(v, 4) for v in p], "dist_m": round(dist, 3), "timeout": dist >= 0.04}
+                ev("at_delivery_stance", sim_t=t, table=job["dl"]["table"], est=p, sigma=sg, dist=round(dist, 3))
+        elif phase == "dl_settle":
+            body.drive(0.0, 0.0, 0.0, DM_)
+            if t - t_ph >= a.dl_settle:
+                DL_ = job["DL"]; dl_ = job["dl"]; DLS = DL_["mod"]; tb_ = DL_["tables"][dl_["table"]]
+                dlpts_ = lidar_points() if LIDAR is not None else head_points()
+                if dlpts_ is None:
+                    dlpts_ = np.zeros((0, 3))
+                tab_ = DLS.perceive_table(dlpts_, {"centre": tb_["centre"], "size": tb_["size"], "yaw_deg": tb_["yaw_deg"]}, float(tb_["top_height"]))
+                tpoly_ = DLS._rect_corners(tab_["centre"], tab_["size"], math.radians(tab_["yaw_deg"]))
+                bd_ = dlpts_[(dlpts_[:, 2] > 0.10) & (dlpts_[:, 2] < 1.80)]
+                occ_ = sorted(set(DL_["occ"] + [dl_["seat"]])); S_ = np.array([DL_["seats"][s_] for s_ in occ_ if s_ in DL_["seats"]])
+                um_ = np.min(np.linalg.norm(bd_[:, None, :2] - S_[None], axis=2), axis=1) < 0.35 if len(S_) else np.zeros(len(bd_), bool)
+                live_ = DLS.check({"stance": [p[0], p[1], p[3]], "normal": [0, 0]}, tpoly_, bd_[~um_, :2], bd_[um_, :2])
+                dl_["settled"] = {"sim_t": round(t, 2), "est": [round(v, 4) for v in p], "sigma": sg, "est_err_to_target_m": round(math.dist(p[:2], dl_["target"][:2]), 4),
+                                  "est_heading_err_deg": round(wrap(p[3] - dl_["target"][2]), 2), "live_clearance_robot_sensed": live_}
+                ev("delivery_settled", **{**(dl_["settled"]), "table": (dl_["table"])})
+                if a.dock_fix_report_only:
+                    try:
+                        dl_["lidar_report"] = {"matcher_2d": MATCH.match(dlpts_, np.array(p[:2]), sg["xy_m"])}
+                        if job.get("LMATCH") is not None:
+                            dl_["lidar_report"]["matcher_layered"] = job["LMATCH"].match(dlpts_, np.array(p[:2]), sg["xy_m"])
+                    except Exception as ex_:
+                        dl_["lidar_report"] = {"error": str(ex_)[:200]}
+                if CARRYING_:
+                    sn_ = [r_ for r_ in RES["carry"]["sensed"] if r_.get("clearance_m") is not None and r_["t"] >= dl_["t0"]]
+                    dl_["carry_min_sensed"] = min(sn_, key=lambda r_: r_["clearance_m"]) if sn_ else None
+                if job.get("carry_real"):                   # place on the table perceived NOW (lidar + head depth at the stance)
+                    hp_ = head_points(); allp_ = dlpts_ if hp_ is None else np.vstack([dlpts_, hp_])
+                    tab2_ = DLS.perceive_table(allp_, {"centre": tb_["centre"], "size": tb_["size"], "yaw_deg": tb_["yaw_deg"]}, float(tb_["top_height"]))
+                    cr_ = DLS._rect_corners(tab2_["centre"], tab2_["size"], math.radians(tab2_["yaw_deg"]))
+                    ins_ = (rect_inside_m(allp_[:, :2], tab2_) > 0.03) & (np.abs(allp_[:, 2] - float(tb_["top_height"])) < 0.04) if len(allp_) else np.zeros(0, bool)
+                    zt_ = allp_[ins_, 2] if len(allp_) else np.zeros(0)
+                    if len(zt_) >= 20:
+                        top_ = {"top_height_m": round(float(np.median(zt_)), 4), "n": int(len(zt_)), "source": "measured: median height of lidar + head-depth points on the perceived top"}
+                    else:
+                        top_ = {"top_height_m": float(tb_["top_height"]), "n": int(len(zt_)), "source": "map prior (too few top points)"}
+                        RES["fallbacks"].append({"id": "L-TABLE-TOP-PRIOR", "where": f"place {dl_['table']}", "why": f"{len(zt_)} top points"})
+                    if str(tab2_.get("source", "")).startswith("prior"):
+                        RES["fallbacks"].append({"id": "L-TABLE-PRIOR", "where": f"place {dl_['table']} (at the stance)", "why": tab2_["source"]})
+                    job["place_table"] = {"rect": tab2_, "top": top_}; dl_["place_table"] = job["place_table"]
+                    TGT["box"] = [float(cr_[:, 0].min()) - 0.06, float(cr_[:, 0].max()) + 0.06, float(cr_[:, 1].min()) - 0.06, float(cr_[:, 1].max()) + 0.06]
+                    TGT["source"] = f"perceived {dl_['table']} at the stance ({tab2_.get('source')})"
+                    ev("place_table_perceived", sim_t=t, table=dl_["table"], rect={k_: tab2_.get(k_) for k_ in ("centre", "size", "yaw_deg", "n_top_points", "source")}, top=top_)
+                    dl_["result"] = "stance reached carrying the tray"; RES["delivery"].append(dl_); phase, t_ph = "dl_place_approach", t
+                    job["pa0"] = list(p)
+                elif CARRYING_:
+                    dl_["result"] = "stance reached (virtual tray footprint, not a carry)"; RES["delivery"].append(dl_); phase, t_ph = "dl_next", t
+                else:
+                    phase, t_ph = "dl_backoff", t
+        elif phase == "dl_place_approach":              # final slow approach (target table exempt): advance, heading held, until the held tray
+            T_tw_ = est_torso() @ job["T_hold"]           # (torso estimate x grasp transform) is over the perceived top by 0.25 m (tray inside by 8.5 cm)
+            in_ = rect_inside_m(T_tw_[:2, 3], job["place_table"]["rect"]) - 0.1645; adv_ = math.dist(p[:2], job["pa0"][:2])
+            g_ = carry_gate(t, "c_final"); hd_ = job["dl"]["target"][2]
+            if g_ is not None and not g_.get("ok"):
+                job["blocked_since"] = job.get("blocked_since") or t; ev("carry_gate_wait", sim_t=t, table=job["dl"]["table"], leg="place approach", gate=g_, est=p)
+            elif g_ is not None:
+                job["blocked_since"] = None
+            if job.get("blocked_since") is not None and t - job["blocked_since"] > 10.0:
+                body.drive(0.0, 0.0, 0.0, "carry"); RES["stopped"] = "carry gate blocked (place approach)"; phase, t_ph = "end_wait", t; continue
+            if in_ >= 0.085 or adv_ > 0.55 or t - t_ph > 30:
+                body.drive(0.0, 0.0, 0.0, "carry")
+                RES["place_approach"] = {"advanced_m": round(adv_, 3), "tray_inside_m": round(float(in_), 3), "sim_t": round(t, 2), "est": [round(v, 4) for v in p]}
+                ev("place_approach_done", **RES["place_approach"])
+                if in_ < 0.03:
+                    RES["stopped"] = "place approach: tray not over the perceived table"; phase, t_ph = "end_wait", t
+                else:
+                    phase, t_ph = "c_place", t
+            elif job.get("blocked_since") is not None:
+                body.drive(0.0, 0.0, 0.0, "carry")
+            else:
+                body.drive(*walk_cmd(0.05, 0.0, float(np.clip(math.radians(1.5 * wrap(hd_ - p[3])), -0.15, 0.15))), "carry")
+        elif phase == "dl_backoff":                     # straight back to the pre-stance, heading held
+            pre_ = job["dl"]["pre"]; hd_ = job["dl"]["target"][2]
+            (vx, vy), dist = body_vel_to(p, pre_, 0.10)
+            body.drive(*walk_cmd(vx, vy, float(np.clip(math.radians(1.5 * wrap(hd_ - p[3])), -0.2, 0.2))), DM_)
+            if dist < 0.05 or t - t_ph > 30:
+                body.drive(0.0, 0.0, 0.0, DM_); RES["delivery"].append(job["dl"]); job["dl"]["result"] = job["dl"].get("result", "stance reached")
+                phase, t_ph = "dl_next", t
         elif phase == "plan":
             if sg["xy_m"] > sig_lim:
                 ev("sigma_limit", sim_t=t, sigma=sg); RES["stopped"] = "sigma limit before the walk"; break
@@ -1215,7 +1742,7 @@ try:
             if dseat < need:
                 ev("seat_clearance_refused", **leg); RES["stopped"] = "seat clearance"; break
             pp = CR.PurePursuit(route, v_max=a.v_max, v_min=0.08)
-            ev("walk_start", **leg, est=p, sigma=sg); phase, t_ph = "walk", t
+            ev("walk_start", **{**(leg), "est": (p), "sigma": (sg)}); phase, t_ph = "walk", t
         elif phase == "walk":
             vx, wz = pp.step(np.array(p[:2]), math.radians(p[3])); vx = min(vx, corner_cap(pp, p))
             body.drive(vx, 0.0, wz, "hold")
@@ -1348,7 +1875,7 @@ try:
                 RES["standing_drift"]["gate"] = {"odometry_slope_ok": rate < 0.01, "lidar_displacement_ok": lid_disp is not None and lid_disp < 0.02,
                                                  "lidar_limit_m": 0.02, "sway_rms_ok": sw_.get("rms_m") is not None and sw_["rms_m"] < a.sway_rms_max,
                                                  "sway_rms_limit_m": a.sway_rms_max}
-                ev("standing_drift_check", sim_t=t, **RES["standing_drift"])
+                ev("standing_drift_check", **{**(RES["standing_drift"]), "sim_t": (t)})
                 RES.setdefault("standing_gates", []).append(dict(RES["standing_drift"]))
                 if not rr_.get("ok"):
                     RES["stopped"] = "stationary lidar fix rejected at the stance: " + str(rr_.get("reason")); break
@@ -1363,9 +1890,9 @@ try:
                     if acc_.get("edge_m") is None or job["reapproach"] > a.reapproach_max:
                         RES["stopped"] = ("stance not accepted: " + "; ".join(acc_["why"]) +
                                           (f" (after {a.reapproach_max} re-approaches)" if acc_.get("edge_m") is not None else ""))
-                        ev("stance_rejected", sim_t=t, **acc_); break
+                        ev("stance_rejected", **{**(acc_), "sim_t": (t)}); break
                     job["s1_target"] = acc_["target"]
-                    ev("stance_reapproach", sim_t=t, n=job["reapproach"], **acc_)
+                    ev("stance_reapproach", **{**(acc_), "sim_t": (t), "n": (job["reapproach"])})
                     for k_ in ("still_since", "still_h", "first_still", "s2s_collect_until"):
                         job[k_] = None
                     job["s1_anchor"] = False; job["s2s_ref_tried"] = False; job["s2s_clouds"] = []; job["stance_ref"] = None
@@ -1388,7 +1915,7 @@ try:
                         fb_ = {"id": "F-TAG", "where": "grasp reference", "why": "tray tag 3 not seen at the stance; SAM 3 tray pose used"}
                         if fb_ not in RES["fallbacks"]:
                             RES["fallbacks"].append(fb_)
-                    ev("grasp_reference", sim_t=t, **RES["grasp_reference"])
+                    ev("grasp_reference", **{**(RES["grasp_reference"]), "sim_t": (t)})
                     body.e["tray_world_perc"] = W_ref; body.e["perc_cups"] = tp0.cups; job["perc0"] = tp0
                     phase, t_ph = "pre_pick", t
                 elif job["perc_tries"] >= 3:
@@ -1442,9 +1969,35 @@ try:
                         if best_ is None:
                             raise RuntimeError(f"rim pre-grasp raise: no IK for {s_}")
                         job["q_to"][s_] = best_[1]; errs_[s_] = round(1000 * best_[2], 1)
-                    ev("raise_start", sim_t=t, ik_err_mm=errs_, q_to={k: np.round(v, 2).tolist() for k, v in job["q_to"].items()})
+                    ev("raise_start", sim_t=t, ik_err_mm=errs_, q_to={k: np.round(v, 2).tolist() for k, v in job["q_to"].items()}, planner=a.arm_planner)
+                    if ARMS is not None:              # cuRobo: same wrist goals, collision-free against the G1's own sensed world
+                        T_wt_ = est_torso(); T_tt_ = np.linalg.inv(T_wt_) @ body.e["tray_world_perc"]
+                        hw_ = head_points(step=2)
+                        hp_t_ = None if hw_ is None else (np.linalg.inv(T_wt_) @ np.c_[hw_, np.ones(len(hw_))].T).T[:, :3]
+                        if hp_t_ is not None:
+                            hp_t_ = hp_t_[np.linalg.norm(hp_t_, axis=1) < 1.6]
+                        world_, winfo_ = CU_world(T_tt_, depth_points_torso=hp_t_)
+                        goal_ = {}
+                        for s_ in ("left", "right"):
+                            Tw_ = ctrl_.ik[s_].fk(job["q_to"][s_])
+                            goal_[f"{s_}_wrist_yaw_link"] = {"pos": Tw_[:3, 3].tolist(), "quat_wxyz": __import__("crossbot.robots.g1.curobo_arms", fromlist=["R_quat_wxyz"]).R_quat_wxyz(Tw_[:3, :3])}
+                        qs_ = {n_: float(v_) for s_ in ("left", "right") for n_, v_ in zip(Mm.ARM_JOINTS[s_], job["q_from"][s_])}
+                        if world_ is None:
+                            pl_ = {"status": "blocked", "why": "no sensed world: " + str(winfo_.get("why"))}
+                        else:
+                            try:
+                                pl_ = ARMS.plan("pre_grasp", qs_, goal_, world_)
+                            except Exception as ex_:
+                                pl_ = {"status": "blocked", "why": f"planner error: {ex_}"}
+                        rec_ = {"sim_t": round(t, 2), "phase": "pre_grasp", "status": pl_.get("status"), "why": pl_.get("why"), "world_info": winfo_,
+                                "n_head_points": 0 if hp_t_ is None else int(len(hp_t_)), **{k_: pl_.get(k_) for k_ in ("duration_s", "clearance", "plan_s", "latency_s", "segments", "start_clearance", "voxels", "escape")}}
+                        RES["arm_planner"]["plans"].append(rec_); ev("arm_plan", **{k_: v_ for k_, v_ in rec_.items() if k_ != "world_info"})
+                        if pl_.get("status") != "ok":
+                            RES["stopped"] = "arm plan blocked (pre-grasp raise): " + str(pl_.get("why")); phase, t_ph = "end_wait", t; continue
+                        job["cu_traj"] = np.asarray(pl_["q"], float); job["cu_names"] = list(CU_JOINTS)
                 job["t_raise"] = t
-            a_ = min(1.0, (t - job["t_raise"]) / RAISE_S)
+            raise_s_ = RAISE_S if job.get("cu_traj") is None else max(0.02, 0.02 * (len(job["cu_traj"]) - 1))
+            a_ = min(1.0, (t - job["t_raise"]) / raise_s_)
             if t - job.get("t_rp_log", -1e9) >= 0.5:         # pelvis displacement against raise fraction (rate-driven vs quasi-static)
                 job["t_rp_log"] = t
                 RES.setdefault("raise_profile", []).append({"t": round(t, 2), "frac": round(a_, 3), "disp_est_m": round(math.dist(p[:2], job["stance_ref"]), 4),
@@ -1452,9 +2005,13 @@ try:
                     "sk_on": bool(job.get("sk_on")), "zupt": bool(getattr(body.odom, "zupt_active", False)),
                     "rule": job.get("rule_last")})
                 ev("raise_progress", **RES["raise_profile"][-1])
-            ctrl_.set_upper({n: float(v) for s_ in ("left", "right")
-                             for n, v in zip(Mm.ARM_JOINTS[s_], (1 - a_) * job["q_from"][s_] + a_ * job["q_to"][s_])})
-            if t - job["t_raise"] >= RAISE_S + 1.0:
+            if job.get("cu_traj") is not None:          # cuRobo trajectory rows at 50 Hz ('joint' upper-body targets)
+                k_ = min(int((t - job["t_raise"]) / 0.02), len(job["cu_traj"]) - 1)
+                ctrl_.set_upper({n_: float(v_) for n_, v_ in zip(job["cu_names"], job["cu_traj"][k_])})
+            else:
+                ctrl_.set_upper({n: float(v) for s_ in ("left", "right")
+                                 for n, v in zip(Mm.ARM_JOINTS[s_], (1 - a_) * job["q_from"][s_] + a_ * job["q_to"][s_])})
+            if t - job["t_raise"] >= raise_s_ + 1.0:
                 body.e["ext_perc_wait"] = True          # tray_sim waits at its stop for the re-perception below
                 body.begin_pick("tray"); phase, t_ph = "pick", t
                 ev("pick_start", sim_t=t, est=p, sigma=sg)
@@ -1516,9 +2073,21 @@ try:
                     chk.update(co_motion_ok=False, camera="tray not perceived after the lift: " + str(Wl))
                 chk["pickup_ok"] = bool(chk["tactile_ok"] and chk["co_motion_ok"])
                 if chk["pickup_ok"] or job["lift_tries"] >= 3:
-                    RES["pickup"] = chk; ev("pickup_check", sim_t=t, **chk)
+                    RES["pickup"] = chk; ev("pickup_check", **{**(chk), "sim_t": (t)})
                     if not chk["pickup_ok"]:
                         RES["stopped"] = "pickup not verified (tactile and head-camera co-motion required)"; phase, t_ph = "end_wait", t
+                    elif a.deliver and not (a.component_grasp or a.walkin_pick):
+                        # Dhruv 20:15: the carry goes to the stance computed from the PERCEIVED table (no authored destination pose):
+                        # the delivery phases plan the carry route (heading-held withdraw first) under the carryingTray rules
+                        from crossbot.robots.g1 import delivery_stance as DLS
+                        _sem = json.loads((REPO / "envs" / "coffee_lab" / "maps" / "coffee_lab_semantic.json").read_text())
+                        tid_, seat_ = a.deliver.split(":")
+                        job["DL"] = {"mod": DLS, "tables": {t_["id"]: t_ for t_ in _sem["delivery_tables"]}, "seats": {s_["id"]: s_["pos"] for s_ in _sem["seats"]},
+                                     "todo": [], "occ": [s_ for s_ in a.occupied_seats.split(",") if s_]}
+                        RES["delivery"] = []; job["T_hold"] = T_exp; job["carry_real"] = True
+                        job["dl"] = {"table": tid_, "seat": seat_, "t0": t, "replans": 0, "mode": "carrying the tray"}
+                        phase, t_ph = "dl_compute", t
+                        ev("carry_start", sim_t=t, est=body.pose_lab(), sigma=sg, to=f"{tid_} (perceived) for {seat_}")
                     else:
                         job["T_hold"] = T_exp; job["wd_to"] = [body.pose_lab()[0], CPLAN["withdraw"]["to"][1]]; phase, t_ph = "c_withdraw", t
                         if a.component_grasp or a.walkin_pick:   # component / walk-in test: straight back 0.17 m, heading held, then stop
@@ -1528,7 +2097,7 @@ try:
             gate = carry_gate(t, phase)
             if gate is not None and not gate["ok"]:
                 body.drive(0.0, 0.0, 0.0, "carry"); RES["stopped"] = "carry blocked: " + gate["why"]
-                ev("carry_blocked", sim_t=t, phase=phase, **gate); phase, t_ph = "end_wait", t
+                ev("carry_blocked", **{**(gate), "sim_t": (t), "phase": (phase)}); phase, t_ph = "end_wait", t
             elif phase == "c_turn":
                 L = CPLAN["legs"][job["leg"]]
                 err = wrap(L["yaw_deg"] - p[3])
@@ -1546,7 +2115,7 @@ try:
                     body.drive(0.0, 0.0, 0.0, "carry"); ev("leg_done", sim_t=t, phase=phase, leg=job.get("leg"), est=p, sigma=sg)
                     if phase == "c_withdraw" and (a.component_grasp or a.walkin_pick):
                         RES["component_backoff"] = {"moved_m": round(math.dist(p[:2], job["bo0"][:2]), 3), "sim_t": round(t, 2)}
-                        ev("component_backoff_done", sim_t=t, est=p, **RES["component_backoff"]); phase, t_ph = "end_wait", t
+                        ev("component_backoff_done", **{**(RES["component_backoff"]), "est": (p)}); phase, t_ph = "end_wait", t
                     elif phase == "c_final":
                         phase, t_ph = "c_place", t
                     else:
@@ -1563,15 +2132,20 @@ try:
         elif phase == "c_place":
             body.drive(0.0, 0.0, 0.0, "carry")
             if t - t_ph >= 1.5:
-                T_w_t = est_torso(); T_tw = T_w_t @ job["T_hold"]
-                bx = CPLAN["target"]["box_world"]; cxy = T_tw[:2, 3]
-                inside_m = min(cxy[0] - bx[0], bx[1] - cxy[0], cxy[1] - bx[2], bx[3] - cxy[1]) - 0.1645
-                drop = float(T_tw[2, 3] - CPLAN["target"]["top_height_prior_m"]) + 0.02
+                T_w_t = est_torso(); T_tw = T_w_t @ job["T_hold"]; cxy = T_tw[:2, 3]
+                if job.get("place_table") is not None:      # perceived table (lidar + head depth at the stance), measured top height
+                    pt_ = job["place_table"]; inside_m = rect_inside_m(cxy, pt_["rect"]) - 0.1645; top_h_ = float(pt_["top"]["top_height_m"])
+                    tsrc_ = {"table": pt_["rect"].get("source"), "top": pt_["top"]["source"]}
+                else:                                         # baseline path: authored table_c plan
+                    bx = CPLAN["target"]["box_world"]
+                    inside_m = min(cxy[0] - bx[0], bx[1] - cxy[0], cxy[1] - bx[2], bx[3] - cxy[1]) - 0.1645; top_h_ = float(CPLAN["target"]["top_height_prior_m"])
+                    tsrc_ = {"table": "station_carry_plan.json (authored, baseline)", "top": "authored"}
+                drop = float(T_tw[2, 3] - top_h_) + 0.02
                 RES["place_request"] = {"tray_centre_est": np.round(cxy, 3).tolist(), "tray_inside_table_m": round(float(inside_m), 3),
-                                        "drop_max_m": round(drop, 3), "table_top_prior_m": CPLAN["target"]["top_height_prior_m"]}
-                ev("place_request", sim_t=t, **RES["place_request"])
+                                        "drop_max_m": round(drop, 3), "table_top_m": round(top_h_, 4), "sources": tsrc_}
+                ev("place_request", **{**(RES["place_request"]), "sim_t": (t)})
                 if inside_m < 0.03 or not (0.0 < drop < 0.15):
-                    RES["stopped"] = "place refused: tray not over table_c or implausible drop"; phase, t_ph = "end_wait", t
+                    RES["stopped"] = "place refused: tray not over the table or implausible drop"; phase, t_ph = "end_wait", t
                 else:
                     body.e["ext_rim_place"] = {"drop_max_m": drop, "q_walk": job["q_from"]}; phase, t_ph = "c_place_wait", t
         elif phase == "c_place_wait":           # tray_sim runs the tactile-servoed place; no base command (it holds still)
@@ -1579,7 +2153,7 @@ try:
             rp_ = body.e.get("rp") or {}
             if body.e.get("phase") == "rp_refused":
                 RES["place"] = {"ok": False, "why": rp_.get("why"), "touch": rp_.get("touch")}; RES["stopped"] = "place refused: " + str(rp_.get("why"))
-                ev("place_refused", sim_t=t, **RES["place"]); phase, t_ph = "end_wait", t
+                ev("place_refused", **{**(RES["place"]), "sim_t": (t)}); phase, t_ph = "end_wait", t
             elif rp_.get("done_t") is not None:
                 RES["place"] = {"released": True, "touch": rp_.get("touch"), "ik_err_mm": rp_.get("ik_err_mm"), "load_trace_n": len(rp_.get("load", []))}
                 phase, t_ph = "c_verify", t
@@ -1593,22 +2167,33 @@ try:
                 prior_ = np.linalg.inv(T_w_t) @ W_exp
                 tpv, Wv = perceive("placed", t, prior=prior_)
                 if tpv is not None:
-                    bx = CPLAN["target"]["box_world"]; cxy = Wv[:2, 3]
-                    inside_m = min(cxy[0] - bx[0], bx[1] - cxy[0], cxy[1] - bx[2], bx[3] - cxy[1]) - 0.1645
-                    chk = {"tray_world_est": np.round(Wv[:3, 3], 3).tolist(), "height_above_top_prior_m": round(float(Wv[2, 3] - CPLAN["target"]["top_height_prior_m"]), 4),
+                    cxy = Wv[:2, 3]
+                    if job.get("place_table") is not None:
+                        inside_m = rect_inside_m(cxy, job["place_table"]["rect"]) - 0.1645; top_v_ = float(job["place_table"]["top"]["top_height_m"])
+                    else:
+                        bx = CPLAN["target"]["box_world"]; top_v_ = float(CPLAN["target"]["top_height_prior_m"])
+                        inside_m = min(cxy[0] - bx[0], bx[1] - cxy[0], cxy[1] - bx[2], bx[3] - cxy[1]) - 0.1645
+                    chk = {"tray_world_est": np.round(Wv[:3, 3], 3).tolist(), "height_above_top_prior_m": round(float(Wv[2, 3] - top_v_), 4),
                            "inside_table_m": round(float(inside_m), 3), "tilt_deg": tpv.tilt_deg,
                            "cups_on_tray": sum(1 for c in tpv.cups if c.get("on_tray"))}
                     chk["ok"] = bool(abs(chk["height_above_top_prior_m"]) <= 0.02 and inside_m >= 0.0 and tpv.tilt_deg is not None and tpv.tilt_deg <= 5.0)
-                    RES["place"].update(verify=chk, ok=chk["ok"]); ev("place_verify", sim_t=t, **chk)
+                    RES["place"].update(verify=chk, ok=chk["ok"]); ev("place_verify", **{**(chk), "sim_t": (t)})
                     phase, t_ph = "c_backoff", t; job["bo0"] = body.pose_lab()
                 elif job["ver_tries"] >= 3:
                     RES["place"].update(ok=False, verify="placed tray not perceived: " + str(Wv)); phase, t_ph = "c_backoff", t; job["bo0"] = body.pose_lab()
         elif phase == "c_backoff":              # not carrying: straight back 0.30 m, heading held, slow (table edge is the target)
             d_ = math.dist(p[:2], job["bo0"][:2])
             if d_ < 0.30 and t - t_ph < 30:
-                yaw_ = math.radians(p[3]); body.drive(-0.08, 0.0, float(np.clip(math.radians(1.5 * wrap(180.0 - p[3])), -0.15, 0.15)), "hold")
+                yb_ = float(job["dl"]["target"][2]) if job.get("dl") and job["dl"].get("target") is not None else 180.0   # heading held (stance heading)
+                body.drive(-0.08, 0.0, float(np.clip(math.radians(1.5 * wrap(yb_ - p[3])), -0.15, 0.15)), "hold")
             else:
                 body.drive(0.0, 0.0, 0.0, "hold"); ev("backoff_done", sim_t=t, est=p, moved_m=round(d_, 3)); phase, t_ph = "end_wait", t
+                RES["backoff"] = {"moved_m": round(d_, 3), "sim_t": round(t, 2)}
+                if job.get("carry_real"):
+                    RES["pipeline"] = {"pickup_ok": bool((RES.get("pickup") or {}).get("pickup_ok")), "place_ok": bool((RES.get("place") or {}).get("ok")),
+                                       "backoff_m": round(d_, 3), "table": job["dl"]["table"], "arm_planner": a.arm_planner,
+                                       "ok": bool((RES.get("pickup") or {}).get("pickup_ok")) and bool((RES.get("place") or {}).get("ok")) and d_ >= 0.28}
+                    ev("pipeline_done", **{**(RES["pipeline"]), "sim_t": (t)})
         elif phase == "end_wait":
             try:
                 body.drive(0.0, 0.0, 0.0, "carry" if body.e.get("phase") == "ext_hold" else "hold")
