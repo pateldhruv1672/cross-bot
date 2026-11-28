@@ -263,7 +263,7 @@ def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, ti
             log.offer(root, request_kind, HARNESS, recipient=None, required_capabilities=payload["required_skills"], refs=payload["refs"],
                       evidence=[], causes=[], payload=payload, event_id=f"{root}:offer")
         pending = list(events or [])           # [{"at_s": 30, "set_fact": [s, p, o]}]: PRIVILEGED scenario events (a guest arrives)
-        done, quiet_since, offer_since = None, None, None
+        done, quiet_since, offer_since, host_check_t = None, None, None, 0.0
         OPEN = ("offered", "claimed", "accepted", "in_progress")
         while (timeout_s is None or time.time() - t0 < timeout_s) and done is None:
             if done_event is None and root and not done_task:     # team mode default: the request's task tree has settled (no pack event needed)
@@ -291,6 +291,16 @@ def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, ti
                     offer_since = offer_since or time.time()
                     if time.time() - offer_since >= quiet_s:
                         done = {"kind": "offered:" + done_offer, "task_id": hit.get("task_id"), "status": hit.get("status"), "t": time.time()}
+            if backend == "live" and live_routes and done is None and time.time() - host_check_t >= 2.0:
+                host_check_t = time.time()      # the host was stopped (STOP file / window closed): end the run, no more planner calls
+                st_ = {}
+                for ex_ in dict(live_routes).values():
+                    try:
+                        st_[ex_] = json.loads((Path(live_dir) / ex_ / "ready.json").read_text(encoding="utf-8")).get("state")
+                    except Exception:
+                        st_[ex_] = None
+                if st_ and all(v == "stopped" for v in st_.values()):
+                    done = {"kind": "host_stopped", "executors": st_, "t": time.time()}
             for e in log.poll_all(after_seq=cursor):
                 cursor = max(cursor, int(e.get("seq") or 0)); timeline.append(e)
                 if done_event and e.get("kind") == done_event:
