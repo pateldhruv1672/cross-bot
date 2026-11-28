@@ -159,8 +159,8 @@ class G1CafeController:
                 "accepts": {"navigate_to": {"target": list(PICK_TARGETS) + tabs + sorted(k for k, v in self.tables_out.items() if "approach" in v)},
                             "pick": {"object": ["tray"]},
                             "carry": {"object": ["tray"], "dest": tabs}, "place": {"object": ["tray"], "target": tabs},
-                            "look_around": {"frame_id": self._frame_ids_recent(), "cited_frame_id": self._frame_ids_held()},
-                            "advance": {"frame_id": self._frame_ids_recent(), "cited_frame_id": self._frame_ids_held()}},
+                            "look_around": {}, "advance": {}},     # no enumerated constraints: frame ids move (E4b); see frames
+                "frames": self._frames_info(),
                 "ranges": {"look_around": {"angle_deg": {"abs_min": 1.0, "abs_max": 90.0, "units": "deg", "sign": "counter-clockwise positive"},
                                            "frame_age_s": {"max": self._max_age()}},
                            "advance": {"bearing_deg": {"min": -180.0, "max": 180.0, "units": "deg"}, "distance_m": {"min": 0.05, "max": 1.0, "units": "m"},
@@ -193,13 +193,13 @@ class G1CafeController:
             fr = self.frame_store.get(frame_id)
         return fr
 
-    def _frame_ids_recent(self) -> list:
-        return [] if self.frame_store is None else self.frame_store.recent(10)
-
-    def _frame_ids_held(self) -> list:
+    def _frames_info(self) -> dict:
+        """Informational only (composeFixesV5 E4b): recent published and pinned frame ids. Not a constraint: admission is the
+        authority (frame held and published, no older than ranges.*.frame_age_s.max when the command is admitted)."""
         if self.frame_store is None:
-            return []
-        return sorted(set(self.frame_store.recent(10)) | set(self.frame_store.pins))
+            return {"recent_published": [], "pinned": [], "informational": True, "why": "no frame store (top camera off or no bridge)"}
+        return {"recent_published": self.frame_store.recent(10), "pinned": sorted(self.frame_store.pins), "informational": True,
+                "authority": "executor admission: held + published + age <= 0.5 s at admission (unchanged)"}
 
     def _held_info(self):
         return None if self.frame_store is None else self.frame_store.info()
