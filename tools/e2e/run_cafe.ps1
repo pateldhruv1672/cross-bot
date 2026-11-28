@@ -29,6 +29,7 @@ param(
   [string]$G1Body = "crossbot.robots.g1.cafe_body:CafeG1Body",
   [string]$G1KwargsJson = "{}",
   [double]$XArmPersonWatchS = -1,   # xArm station person watch period (s); -1 = station default (2.0), 0 = off
+  [string]$G1LiveSkills = "navigate_to,pick,carry,place",   # skills the G1 executor runs in the cafe (CROSSBOT_G1_LIVE_SKILLS)
   [string]$FollowCam = "g1,go2",
   [int]$Timeout = 0,
   [ValidateSet("table_b","table_a","table_c")][string]$GuestTable = "table_b",   # Dhruv 20:15: reachable table for delivery runs; table_c = clearance-refusal test
@@ -105,6 +106,8 @@ $scenario = "crossbot.robots.go2.cafe_scenario:customer_arrival"
 $env:CROSSBOT_SETUP = $setup; $env:CROSSBOT_COSMOS_URL = $CosmosUrl; $env:CROSSBOT_GROUNDING = $Grounding
 $env:CROSSBOT_CAFE_CUSTOMER_SEAT = $GuestSeat; $env:CROSSBOT_PREDICTOR = $Predictor; $env:CROSSBOT_RUN_DIR = $Run
 $env:CROSSBOT_GROUNDING_URL = $GroundingUrl; $env:CROSSBOT_TRIAL_PROFILE = "sim-fill-unverified"; $env:PYTHONUNBUFFERED = "1"
+$env:CROSSBOT_G1_LIVE_SKILLS = $G1LiveSkills    # without it the G1 team may plan skills the cafe executor refuses
+Remove-Item Env:CROSSBOT_G1_DEMO_TABLE -ErrorAction SilentlyContinue   # cafe runs have no demo table
 
 # 0) SAM 3 tunnel: supervised (auto-reconnect, every drop logged to C:\Users\Dhruv\robotics\cafe\sam3_tunnel\events.jsonl)
 if (-not (Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object { $_.CommandLine -match "sam3_tunnel\.ps1" })) {
