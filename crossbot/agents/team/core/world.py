@@ -115,7 +115,8 @@ class BodyAdapter:
                "failure_reason": out.get("failure_reason"), "backend": out.get("backend") or self.contract.get("backend"),
                "evidence": list(out.get("evidence") or []), "facts_written": n, "wall_s": round(self.clock() - t0, 3),
                "sim_time_s": out.get("sim_time_s"), "rules_fired": out.get("rules_fired"), "arm": out.get("arm"),
-               "fallbacks": list(out.get("fallbacks") or []), "facts_seen": list(facts)[:100], "measured": out.get("measured")}
+               "fallbacks": list(out.get("fallbacks") or []), "facts_seen": list(facts)[:100], "measured": out.get("measured"),
+               "t_start": round(t0, 3), "t_end": round(self.clock(), 3)}       # wall times: ties a measured release to its task
         self.calls.append(rec)
         return rec
 

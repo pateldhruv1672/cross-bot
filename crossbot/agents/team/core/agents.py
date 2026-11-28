@@ -93,11 +93,15 @@ class ExecutorAgent(Agent):
             self.ctx.fallback("F4", f"{self.name}.approach_first", f"navigate_to({tgt}) inserted before {step['skill']} (not chosen by the planner)",
                               task=task.get("task_id"))
             pre = self.ctx.body.execute(self.ctx.catalog, "navigate_to", {"target": tgt})
+            if isinstance(pre, dict):
+                pre["task_id"] = task.get("task_id")
             self.ctx.refresh()
         if pre is not None and not pre["success"]:
             rec = {**pre, "skill": step["skill"], "failure_reason": f"approach navigate_to({tgt}) failed: {pre.get('failure_reason')}", "approach": pre}
         else:
             rec = self.ctx.body.execute(self.ctx.catalog, step["skill"], dict(step.get("params") or {}), arm=step.get("arm"))
+            if isinstance(rec, dict):           # explicit task attribution of the body call record (core/served.py placement receipts)
+                rec["task_id"] = task.get("task_id")
             for fb in rec.get("fallbacks") or []:
                 self.ctx.fallback(fb.get("id"), fb.get("where"), fb.get("why"), task=task.get("task_id"), skill=step["skill"])
             if pre is not None:

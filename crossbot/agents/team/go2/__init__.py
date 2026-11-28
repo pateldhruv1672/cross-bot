@@ -155,9 +155,11 @@ class Go2Planner(PlannerAgent):
                 return f"served: UNKNOWN (shared memory read failed: {sv['error']})"
             r = (sv["by"].get(cid) or {})
             if r.get("served"):
-                x = max((q for q in r["records"]), key=lambda q: q["t"])
-                return f"served: YES (delivery {x['delivery']} by {x['by']} {int(now - x['t'])} s ago, {x.get('verification') or 'verified'})"
-            return "served: NO (shared memory read OK: no verified delivery to them during this visit)"
+                x = max((q for q in r["records"] if q.get("counted")), key=lambda q: q["t"])
+                return f"served: YES (delivery {x['delivery']} by {x['by']} {int(now - x['t'])} s ago, {x.get('verification') or 'verified'}; fill {x.get('fill')})"
+            unc = [q for q in r.get("records") or [] if not q.get("counted")]
+            return ("served: NO (shared memory read OK: no delivery with a verified coffee fill to them during this visit"
+                    + (f"; {len(unc)} served record(s) without a verified fill are not counted" if unc else "") + ")")
 
         def _order_txt(cid):
             if not orders["ok"]:
