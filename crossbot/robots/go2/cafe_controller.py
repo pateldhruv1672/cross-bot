@@ -2197,7 +2197,8 @@ class Go2CafeController:
         # seat/person passing envelope (F5b-3, Dhruv 14:36 option B): a live L1 return within disk_m + noise of the footprint
         # edge that lies near a mapped seat (seat_risk_r) or a remembered person (person_risk_r), both widened by the own
         # sigma (map-referenced) and the lidar noise, means: at most pass_speed, straight heading, no turns or sideways
-        # steps; if a straight pass cannot be kept (blocked, or the course closes on such a return ahead) the Go2 stops
+        # steps; if a straight pass cannot be kept (blocked, or the course closes on such a return ahead) the Go2 stops.
+        # In-place turns that turn_admission admits are allowed inside the envelope (Dhruv 2026-11-28 15:35, option a)
         self.seat_risk_r, self.person_risk_r = 0.45, 0.30
         self.turn_room_max_m = 1.2                  # straight walk (each way) to reach a place where an in-place turn is admitted
         # in-walk safety (go2team_1, 2026-11-27): sigma limit with stationary fixes, people-perception watchdog, live lidar range
@@ -2748,8 +2749,19 @@ class Go2CafeController:
         if se is not None and se["active"]:
             # F5b-3 option B: straight at <= pass_speed or stop; never steer around inside the envelope
             why = None
+            in_place = kind == "turn" and abs(vx) < 1e-6 and abs(vy) < 1e-6
+            if in_place:
+                # Dhruv 15:35 (option a): an in-place turn is allowed inside the envelope once turn_admission above has passed it
+                # (no live return inside the 0.50 m + noise turning disk) and the live clearance found no swept contact;
+                # turning while translating (arcs, heading corrections) and sideways steps stay refused
+                self.counts["seat_envelope_turns"] = self.counts.get("seat_envelope_turns", 0) + 1
+                if self.sim_t - getattr(self, "_seat_ev_t", -1e9) > 1.0:
+                    self._seat_ev_t = self.sim_t
+                    self.event("seat_envelope", stop=False, reason="in-place turn admitted by the turning check", cmd_kind=kind,
+                               cmd_out=[0.0, 0.0, round(wz, 3)], **{k: v for k, v in se.items() if k != "active"})
+                return 0.0, 0.0, wz
             if kind == "turn" or abs(vy) > 1e-6:
-                why = "turn or sideways step inside the seat/person envelope"
+                why = "turn while translating or sideways step inside the seat/person envelope"
             elif vx > 0.02 and se["ahead_m"] is not None:
                 why = f"straight course closes on a seat/person return {se['ahead_m']:.2f} m ahead"
             else:
