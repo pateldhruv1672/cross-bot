@@ -413,9 +413,13 @@ class G1Safety(SafetyNode):
                 if label == "cited":
                     return "S18 look_around: no cited top-camera observation"
                 continue                      # S19 already vetoes a missing live frame
+            t_req = time.time()
             cov = TV.coverage(ctx, {"kind": "turn", "angle_deg": a}, tv.get("frame_id"), self.limits.coverage_wait_s)
+            # simClockTurnDiag: the executor's diagnostic-only coverage history (own frames <= 10 s sim, odometry) is journaled next to
+            # the decision and never read by it; the decision below stays on the current frame's status/unseen (zero unseen).
             ctx.journal("coverage", step="look_around", frame=label, angle_deg=a, frame_id=tv.get("frame_id"),
-                        result={k: cov.get(k) for k in ("status", "why", "frame_id", "seen_fraction", "samples", "unseen", "footprint")})
+                        result={k: cov.get(k) for k in ("status", "why", "frame_id", "seen_fraction", "samples", "unseen", "footprint")},
+                        history=cov.get("history"), answer_s=round(time.time() - t_req, 3), wait_limit_s=self.limits.coverage_wait_s)
             if cov.get("status") != "ok" or cov.get("unseen") is None:
                 return f"S18 look_around: turn coverage unknown on {label} frame {tv.get('frame_id')} ({cov.get('why') or cov.get('status')})"
             if int(cov["unseen"]) > 0:                # E8: zero unseen, the executor's own rule
