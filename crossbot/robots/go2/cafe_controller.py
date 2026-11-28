@@ -1973,6 +1973,11 @@ class LookAroundTask(SurveyTask):
         sig = c.own_sigma()
         res = SurveyTask.finish(self, t)
         m = res.get("measured") or {}
+        if sig > c.anchor_sigma_trigger and getattr(c.body, "lidar", None) is not None:
+            # F5b-2: standing still after the look, re-anchor on static structure (stationary L1 revolutions, wide heading
+            # search); serviced by _lidar_tick while idle too
+            c.anchor_request(f"look_around end: sigma {sig:.2f} m > {c.anchor_sigma_trigger}")
+            m["reanchor_requested"] = True
         for p_ in m.get("persons") or []:
             p_["position_std"] = round(0.25 + sig, 3)      # camera range + the robot's own pose sigma
         for f in res.get("facts") or []:
@@ -2182,6 +2187,9 @@ class Go2CafeController:
         self._lidar_still_req, self.lidar_still_fut, self._lidar_still_req_t, self.last_still_fix_t = False, None, -1e9, -1e9
         self.lidar_still_s, self._lidar_still_result = 2.0, None
         self.jump_gate_k, self.jump_confirm_s, self.jump_agree_m, self._jump_pending = 2.0, 4.0, 0.2, None
+        # heading (F5b-2): matches correct yaw too; the stationary L1 fix searches +-3 sigma_yaw (3..20 deg); beyond +-3 deg a
+        # correction needs a second agreeing match (yaw_agree_deg); sigma_yaw restarts at the 1 deg search step
+        self.yaw_small_deg, self.yaw_agree_deg, self.yaw_match_sigma_deg, self.still_yaw_win_max = 3.05, 2.0, 1.0, 20.0
         self._pass_sigma = None; self.anchor_fut = None; self._anchor_pending = False; self._anchor_why = ""; self.last_anchor_t = -1e9; self._still_since = 0.0
         self.guard_stop_m = 0.6              # depth guard: stop when the nearest 3 % of the central view is closer than this
         self.disk_m, self.pass_clear_m = 0.5, 0.3   # clearance disk (stop/turn/wait) and passing clearance (Dhruv 2026-11-26 23:48)
@@ -2354,6 +2362,12 @@ class Go2CafeController:
                 self._vo = DepthTranslationOdometry(); self._ver, self._unver, self._slip, self._last_dist = 0.0, 0.0, 0.0, o.dist
                 self._slow, self._s0 = 0.0, 0.05
             delta = max(0.0, o.dist - self._last_dist); self._last_dist = o.dist
+            sv = getattr(b, "still_verified", None)
+            if callable(sv) and sv():
+                # F5b-2: encoders, command and IMU verify the body is standing still; the leg distance counted meanwhile is
+                # stance jitter (e2ediag_5b: 1 mm/s while the true position moved < 1 mm), so it does not grow sigma
+                self.counts["still_leg_m"] = round(self.counts.get("still_leg_m", 0.0) + delta, 4)
+                delta = 0.0
             pts = backproject(b.last_depth_m, b.K, b.T_wc(), stride=4)
             m = self._vo.update(pts, (o.x, o.y), o.yaw)
             slow = bool(getattr(self, "_slow_phase", False))   # passing inside a person's disk, arcing out or backing up
@@ -2434,8 +2448,16 @@ class Go2CafeController:
                 for q in self.people_xy():
                     P_ = P_[np.linalg.norm(P_[:, :2] - np.asarray(q[:2], float)[None, :], axis=1) > 0.45]
                 if getattr(self, "_lidar_matcher", None) is not None:
-                    pose_xy = [o.x, o.y]; yaw0 = o.yaw; sig = self.own_sigma(); mt = self._lidar_matcher; ns = len(sel)
-                    self.lidar_still_fut = self.lidar_pool.submit(lambda: {"match": mt.match(P_, pose_xy, sig), "pose_yaw": yaw0, "n": int(len(P_)), "batches": ns})
+                    pose_xy = [o.x, o.y]; yaw0 = o.yaw; sig = self.own_sigma(); ns = len(sel)
+                    if getattr(self, "_lidar_still_matcher", None) is None:      # same thresholds, its own yaw search window
+                        from crossbot.sensors.static_map_match import StaticMapMatcher
+                        self._lidar_still_matcher = StaticMapMatcher(REPO / "envs" / "coffee_lab" / "maps" / "coffee_lab.yaml", z_band=(0.08, 1.5),
+                                                                     min_inliers=200, max_resid_m=0.055)
+                    mt = self._lidar_still_matcher
+                    sy = float((self.body.estimate() or {}).get("sigma_yaw_deg") or 3.0)
+                    mt.yaw_w = float(min(self.still_yaw_win_max, max(3.0, 3.0 * sy)))
+                    yw = mt.yaw_w
+                    self.lidar_still_fut = self.lidar_pool.submit(lambda: {"match": mt.match(P_, pose_xy, sig), "pose_yaw": yaw0, "n": int(len(P_)), "batches": ns, "yaw_window_deg": yw})
                     self._lidar_still_req = False; self.last_still_fix_t = t
         if self.lidar_fut is None and t - self.last_lidar_match_t >= self.lidar_match_period and self.lidar_buf:
             sel = [x[2] for x in self.lidar_buf if t - x[0] <= 1.0 and abs(_wrap(o.yaw - x[1])) <= math.radians(3.0)]
@@ -2462,18 +2484,31 @@ class Go2CafeController:
         gate = None
         if ok:                                   # jump gate: a correction beyond 2 sigma needs a second, agreeing match
             corr = np.array([m["dx"], m["dy"]], float); sig_now = self.own_sigma()
+            dyaw_m = float(m.get("dyaw_deg") or 0.0)
             pend = self._jump_pending
-            if np.linalg.norm(corr) > self.jump_gate_k * sig_now:
-                if pend is not None and self.sim_t - pend["t"] <= self.jump_confirm_s and np.linalg.norm(corr - pend["corr"]) <= self.jump_agree_m:
+            # F5b-2: a heading correction beyond the normal +-3 deg search (only the stationary wide search can find one) is a
+            # jump too: it needs a second match agreeing within jump_agree_m and yaw_agree_deg
+            if np.linalg.norm(corr) > self.jump_gate_k * sig_now or abs(dyaw_m) > self.yaw_small_deg:
+                if (pend is not None and self.sim_t - pend["t"] <= self.jump_confirm_s and np.linalg.norm(corr - pend["corr"]) <= self.jump_agree_m
+                        and abs(dyaw_m - float(pend.get("dyaw_deg", 0.0))) <= self.yaw_agree_deg):
                     gate = f"confirmed by {pend['tag']} at t={pend['t']:.1f}"; self._jump_pending = None
                     self.counts["jump_confirmed"] = self.counts.get("jump_confirmed", 0) + 1
                 else:
-                    self._jump_pending = {"t": self.sim_t, "corr": corr, "tag": tag}; ok = False; gate = "held: jump > 2 sigma, awaiting a second match"
+                    self._jump_pending = {"t": self.sim_t, "corr": corr, "tag": tag, "dyaw_deg": dyaw_m}; ok = False
+                    gate = "held: jump > 2 sigma or heading > %.0f deg, awaiting a second match" % self.yaw_small_deg
                     self.counts["jump_held"] = self.counts.get("jump_held", 0) + 1
             else:
                 self._jump_pending = None
         if ok:
             o.x += m["dx"]; o.y += m["dy"]
+            dy_ = math.radians(float(m.get("dyaw_deg") or 0.0))
+            if abs(dy_) > 1e-4 and hasattr(self.body, "rotate_yaw"):
+                # F5b-2: the matcher found the heading error too (rotation about the robot); apply it, restart the yaw sigma
+                # at the search step, and drop buffered scans projected with the old heading
+                self.body.rotate_yaw(dy_, sigma_yaw_rad=math.radians(self.yaw_match_sigma_deg))
+                self.counts["yaw_corrections"] = self.counts.get("yaw_corrections", 0) + 1
+                if abs(math.degrees(dy_)) > 0.5:
+                    self.lidar_buf = [x for x in self.lidar_buf if x[0] >= self.sim_t]
             s0 = float(m["sigma_xy_m"]) + (self.walk_match_lag_m if lag_m is None else lag_m)
             if tag in self.lidar_sigma_floor:          # data-sized floors (offline on go2_a18 + go2_a19, record sensorCheckA8)
                 s0 = max(s0, self.lidar_sigma_floor[tag])
@@ -2980,6 +3015,55 @@ class Go2CafeController:
 
 
 # ============================================================================================ Kit body (Isaac only)
+class StillYawBias:
+    """Yaw gyro bias and stillness from the Go2's OWN sensors (e2ediag_5b F5b-2: the integrated heading drifted 0.064 deg/s
+    while the robot stood still, 57 deg in 740 s, and the leg distance crept 1 mm/s from stance jitter). A 1 s window passes
+    when the command has been zero for >= 2 s, every leg joint speed stays below qd_max (encoders: nothing moves), the mean
+    |accel| is within 0.3 m/s^2 of g and the yaw-rate spread is small; then the body cannot be turning, so the mean yaw rate
+    is the bias (first window sets it, later ones blend 0.3). Only the yaw bias is estimated; it is subtracted from the gyro
+    fed to the odometry (the locomotion policy keeps the raw reading). verified(t): a window passed within the last 1.5 s
+    and no command since. Pure stillness logic, no simulator state."""
+
+    def __init__(self, window_s: float = 1.0, quiet_s: float = 2.0, qd_max: float = 0.15, wz_std_max: float = 0.02,
+                 jump_max: float = 0.05, bias_max: float = 0.02):
+        # bias_max: a yaw rate above 0.02 rad/s (1.1 deg/s) with quiet encoders is a slide or a push, never a gyro bias
+        self.window_s, self.quiet_s, self.qd_max, self.wz_std_max, self.jump_max, self.bias_max = window_s, quiet_s, qd_max, wz_std_max, jump_max, bias_max
+        self.W: List[tuple] = []
+        self.bias_z, self.bias_set, self.n_windows = 0.0, False, 0
+        self.last_cmd_t, self.last_pass_t, self.records = -1e9, -1e9, []
+
+    def update(self, t: float, cmd, qd, gyro, accel) -> Optional[dict]:
+        if cmd is not None and float(np.abs(np.asarray(cmd, float)).sum()) > 1e-6:
+            self.last_cmd_t, self.W = t, []
+            return None
+        qd_ = float(np.max(np.abs(np.asarray(qd, float)))) if len(qd) else 0.0
+        if qd_ > self.qd_max or not np.all(np.isfinite(gyro)) or not np.all(np.isfinite(accel)):
+            self.W = []
+            return None
+        self.W.append((t, float(gyro[2]), float(np.linalg.norm(accel))))
+        if t - self.last_cmd_t < self.quiet_s or self.W[-1][0] - self.W[0][0] < self.window_s:
+            return None
+        A = np.array(self.W); self.W = []
+        wz, an = A[:, 1], A[:, 2]
+        if abs(float(an.mean()) - 9.81) > 0.3 or float(wz.std()) > self.wz_std_max:
+            return None
+        mz = float(wz.mean())
+        if abs(mz) > self.bias_max:
+            return None
+        if self.bias_set and abs(mz - self.bias_z) > self.jump_max:      # a real turn or a disturbance, not a bias change
+            return None
+        self.bias_z = mz if not self.bias_set else 0.7 * self.bias_z + 0.3 * mz
+        self.bias_set, self.last_pass_t = True, t
+        self.n_windows += 1
+        rec = {"t": round(t, 3), "mean_wz": round(mz, 6), "bias_z": round(self.bias_z, 6), "n": int(len(A))}
+        if self.n_windows <= 3 or self.n_windows % 50 == 0:
+            self.records.append(rec)
+        return rec
+
+    def verified(self, t: float) -> bool:
+        return self.bias_set and t - self.last_pass_t <= 1.5 and self.last_pass_t > self.last_cmd_t
+
+
 class Go2IsaacBody:
     """The coffee_lab Go2 (articulation already in the stage), its flat-ground velocity policy and the head D435i rig."""
 
@@ -3003,6 +3087,7 @@ class Go2IsaacBody:
         self.o, self.steps, self.cmd, self.dead, self.fall_why = None, 0, (0.0, 0.0, 0.0), False, None
         self.last_raw, self.rig, self.stage = None, None, None
         self.err = None
+        self.still = StillYawBias()          # e2ediag_5b F5b-2: yaw gyro bias from verified stillness (odometry input only)
         host.on_physics(self._on_physics)
 
     def setup(self, stage, world, lab_frame):
@@ -3065,6 +3150,22 @@ class Go2IsaacBody:
         Pb = P_ @ self.T_base_lidar[:3, :3].T + self.T_base_lidar[:3, 3]
         self.lidar_local = Pb @ Rl.T + np.array([0.0, 0.0, float(self.odom.z)])
         return (P_ @ Tw[:3, :3].T + Tw[:3, 3]), len(scans), rng
+
+    def rotate_yaw(self, dyaw_rad: float, sigma_yaw_rad: Optional[float] = None) -> None:
+        """Turn the attitude estimate about the world z axis by dyaw (an accepted static-structure match measured the heading
+        error); roll and pitch stay with the accelerometer correction. Optionally restart the yaw variance."""
+        o = self.odom
+        if o is None or not math.isfinite(float(dyaw_rad)):
+            return
+        from crossbot.sensors.leg_odometry import _quat_mul
+        h = 0.5 * float(dyaw_rad)
+        o.q_att = _quat_mul(np.array([math.cos(h), 0.0, 0.0, math.sin(h)]), o.q_att); o.q_att /= np.linalg.norm(o.q_att)
+        R = o.R_wb(); o.yaw = math.atan2(R[1, 0], R[0, 0])
+        if sigma_yaw_rad is not None:
+            o.var_yaw = float(sigma_yaw_rad) ** 2
+
+    def still_verified(self) -> bool:
+        return self.still.verified(self.steps / self.phys_hz)
 
     def odom_reset(self, x, y, yaw_rad, sigma_xy=0.05):
         """Known start: the mapped dock pose (layout prior), never the simulator."""
@@ -3151,7 +3252,9 @@ class Go2IsaacBody:
         if self.odom is not None:
             imu = self.imu.read()
             load = {leg: abs(float(o.tau[0, i])) for n, i in zip(self.pol.joint_names, o.idx) for leg in (n.split("_")[0],) if n.endswith("calf_joint")}
-            self.odom.update(t_s, {n: float(qq[i]) for n, i in zip(self.pol.joint_names, o.idx)}, imu["gyro"], imu["accel"],
+            self.still.update(t_s, self.cmd, qd[o.idx], imu["gyro"], imu["accel"])
+            g_od = np.array(imu["gyro"], float); g_od[2] -= self.still.bias_z      # odometry only; the policy keeps the raw gyro
+            self.odom.update(t_s, {n: float(qq[i]) for n, i in zip(self.pol.joint_names, o.idx)}, g_od, imu["accel"],
                              leg_load=load)                     # stance from the robot's own knee-motor torque command
         if t_s - self._last_score_t >= 0.5:                           # SCORING ONLY: simulator pose next to the estimate
             tr_ = self._np(art.get_root_transforms())[0]
