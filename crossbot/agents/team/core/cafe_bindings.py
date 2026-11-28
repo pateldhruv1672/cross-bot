@@ -7,18 +7,18 @@ from __future__ import annotations
 from .cafe_host_core import BindingError, load_factory
 
 
-def g1(host, body: str = "", layout: str = None, tables=None, route_fallback: str = "off"):
+def g1(host, body: str = "", layout: str = None, tables=None, route_fallback: str = "off", body_kwargs: dict = None):
     if not body:
         raise BindingError("g1: no G1Body class given (?{\"body\": \"module:Class\"}); owner g1Executor (G1-B1), no stand-in allowed")
     try:
         from crossbot.robots.g1.cafe_controller import from_layout_file
     except Exception as e:
         raise BindingError(f"g1: crossbot.robots.g1.cafe_controller not importable (overlay g1/cafe-controller 338a831): {e}") from e
-    body_obj = load_factory(body)(host)
+    body_obj = load_factory(body)(host, **(body_kwargs or {}))
     return from_layout_file(body_obj, layout, tables=tables, route_fallback=route_fallback)
 
 
-def _g1_preflight(body: str = "", usd: str = None, **_):
+def _g1_preflight(body: str = "", usd: str = None, body_kwargs: dict = None, **_):
     """Without Kit: the body must be a factory taking the host (it builds the G1 into the shared stage), the controller module
     must import, the controller or the body must declare entities() so the host can check the same tray/cup prims, and the
     body module's preflight_stage(usd) (pxr only) must accept the built cafe stage."""
@@ -32,7 +32,7 @@ def _g1_preflight(body: str = "", usd: str = None, **_):
         return f"g1: {type(e).__name__}: {e}"
     probs = []
     try:
-        inspect.signature(f).bind(object())
+        inspect.signature(f).bind(object(), **(body_kwargs or {}))
     except TypeError:
         probs.append(f"body {body} is not a host factory (signature {inspect.signature(f)}); it needs the scene its own script builds, "
                      "not the shared cafe stage (G1-B1, owner g1Executor)")

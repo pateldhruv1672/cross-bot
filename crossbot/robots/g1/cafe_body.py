@@ -412,6 +412,107 @@ class CafeG1Body(TraySimBody):
             super().stop()
 
 
+class CafeG1BodyR6(CafeG1Body):
+    """The G1 path validated on the Spark in cafe_start_r6 (commit 3d62f36, station_pickup.py flags
+    --policy-attitude ahrs --spawn-arms --still-bias [--walk-arms bench]), as a host factory for the café host.
+    CafeG1Body (Isaac root pose, binding inside the physics-step callback) stays as the labelled baseline.
+
+    Differences from CafeG1Body:
+    - pose from the G1's own sensors only: leg-inertial odometry (joint encoders + pelvis IMU) started at the mapped g1_dock;
+      the lower-body policy reads attitude from attitude_filter.MahonyAHRS v2 (IMU only), yaw from the odometry;
+    - setup action: arms and joint targets bound at the authored spawn pose (café: 0 rad = GR00T bench hold), no teleport;
+    - the articulation is bound from the app-update event stream, never inside the PhysX step callback (cafe_start_r4/r5:
+      binding inside the step made PhysX report spurious body rates and the run died at 0.04 s); control still runs per physics step;
+    - strict stillness detector, yaw gyro bias only (crossbot.robots.g1.start_sequence.StillYawBias), once per app update;
+    - optional bench arm hold (arms 0 rad, hands open) while walking empty-handed.
+    Not yet run inside the café host in Isaac: validated pieces are the station_pickup.py runs (r6); this wrapper only moves them.
+    Rim-pinch pickup uses the same hosted tray_sim machinery as station_pickup (--grip rim); the cuRobo arm planner is not wired."""
+
+    def __init__(self, host, policy_attitude: str = "ahrs", spawn_arms: bool = True, still_bias: bool = True,
+                 walk_arms: str = "bench", grip: str = "rim", imu_log: str = None, start_pose=None, imu_seed: int = 21):
+        if policy_attitude not in ("ahrs", "odom"):
+            raise ValueError(f"policy_attitude {policy_attitude!r}")
+        if walk_arms not in ("bench", "tucked", None, ""):
+            raise ValueError(f"walk_arms {walk_arms!r}")
+        argv = ["--grip", grip, "--rim-up", "0.04", "--carry-clearance", "0.03"] + (["--init-arms", "spawn"] if spawn_arms else [])
+        super().__init__(host, argv_extra=argv, odometry="leg", start_pose=start_pose, imu_seed=imu_seed)
+        self.r6 = {"policy_attitude": policy_attitude, "spawn_arms": bool(spawn_arms), "still_bias": bool(still_bias),
+                   "walk_arms": walk_arms or "tucked", "grip": grip, "imu_log": imu_log}
+        self.start_log = []
+        self._app_sub = None
+        self._att_wrapped = False; self._bench_set = False
+        from crossbot.robots.g1.start_sequence import StillYawBias
+        self._still = StillYawBias() if still_bias else None
+        self.setup_actions = (["arms bound at the authored spawn pose (0 rad, bench hold): no teleport at bind"] if spawn_arms else [])
+
+    def setup(self, stage, world, lab_frame) -> None:
+        super().setup(stage, world, lab_frame)
+        import omni.kit.app
+        self._app_sub = omni.kit.app.get_app().get_update_event_stream().create_subscription_to_pop(self._on_app_update, name="crossbot_g1_r6")
+
+    def _log(self, kind, **kw):
+        self.start_log.append({"kind": kind, "sim_t": round(float(getattr(self.host, "sim_t", 0.0)), 3), **kw})
+
+    def _on_physics(self, dt):
+        if not self._bound:
+            return                                   # bound from the app-update stream, outside the PhysX step (r4/r5)
+        super()._on_physics(dt)
+
+    def _on_app_update(self, _ev=None):
+        try:
+            t = float(getattr(self.host, "sim_t", 0.0))
+            if not self._bound:
+                from isaacsim.core.simulation_manager import SimulationManager
+                view = SimulationManager.get_physics_sim_view()
+                if view is None:
+                    return
+                self.ns["_init_env_views"](self.e, view)
+                if self.refs.get("tray_frame_offset_deg"):
+                    self.e["tray_v"] = FramedBodyView(self.e["tray_v"], self.refs["tray_frame_offset_deg"])
+                self.ns["view"] = view; self._view = view; self._bound = True
+                self._log("bound", where="app-update event stream (outside the PhysX step)", physics_step=self._steps)
+                return
+            od = self.odom
+            if od is None or self.e.get("state_est") is None:
+                return
+            if not self._att_wrapped:
+                self._att_wrapped = True
+                if self.r6["imu_log"] and getattr(od, "imu_log", None) is None:
+                    od.imu_log = open(self.r6["imu_log"], "w", buffering=1 << 16)
+                if self.r6["policy_attitude"] == "ahrs":
+                    from crossbot.robots.g1.start_sequence import wrap_policy_attitude_ahrs
+                    self._log("policy_attitude_ahrs", **wrap_policy_attitude_ahrs(self.e, od))
+            if self.r6["walk_arms"] == "bench" and not self._bench_set and self.e.get("ctrl") is not None and not self._carrying():
+                self._bench_set = True
+                from crossbot.robots.g1.start_sequence import set_bench_arms
+                set_bench_arms(self.e["ctrl"])
+                self._log("walk_arms_set", posture="bench GR00T default hold (arms 0 rad, hands open)", label="setup action at the dock")
+            if self._still is not None:
+                rec = self._still.update(t, od, self.e.get("ext_cmd"))
+                if rec and (rec["first"] or len(self._still.records) % 10 == 0):
+                    self._log("still_bias", **rec)
+        except Exception as ex:
+            self._log("r6_app_update_error", error=f"{type(ex).__name__}: {ex}")
+
+    def _carrying(self) -> bool:
+        return self._job is not None                  # bench hold is a setup action at the dock, before any pick/carry job
+
+    def stillness(self) -> dict:
+        s = self._still
+        return {"detector": "strict, yaw gyro bias only", "first_still_t": None if s is None else s.still_t0,
+                "n_windows": 0 if s is None else len(s.records), "bias": None if self.odom is None else [round(float(v), 5) for v in self.odom.gyro_bias]}
+
+    def stop(self) -> None:
+        try:
+            if self._app_sub is not None:
+                self._app_sub.unsubscribe(); self._app_sub = None
+            od = self.odom
+            if od is not None and getattr(od, "imu_log", None) is not None:
+                od.imu_log.close(); od.imu_log = None
+        finally:
+            super().stop()
+
+
 def preflight_stage(usd_path: str) -> Optional[str]:
     """Kit-free check on the built café USD (pxr only): one G1 holder, one tray prim, desks, and the tray geometry gate.
     Returns None when the G1 can bind, else the exact reason."""
