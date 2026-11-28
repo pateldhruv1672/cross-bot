@@ -149,7 +149,7 @@ def run_checks(spec: Dict[str, Any], need_openrouter: bool = False) -> Dict[str,
                       sv.get("planner_unit", "crossbot-cafe-planner-18737"), sv.get("planner_setup", "setup_station_lowered.json"), remote),
     ]
     if sv.get("grounding") == "cosmos2b-lora":
-        items.append(check_models("svc_grounding_2b", sv.get("grounding_url", "http://100.104.2.79:8012"), sv.get("grounding_model", "lora"),
+        items.append(check_models("svc_grounding_2b", sv.get("grounding_url", "http://100.104.2.79:8012"), sv.get("grounding_model", "robopoint"),
                                   "integration (crossbot-cosmos2b-lora, extra service, only without a Spark training claim)"))
     if need_openrouter:
         items.append(_item("svc_openrouter_key", bool(os.environ.get("OPENROUTER_API_KEY")),

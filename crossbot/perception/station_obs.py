@@ -70,6 +70,9 @@ def cosmos_point(rgb: np.ndarray, query: str, timeout_s: float = 60.0):
     """Ask Cosmos-Reason2 (the shared vLLM server) to point at the object `query` describes in one image. Returns
     ((x_px, y_px) or None, raw answer text). The model answers point_2d in 0-1000 normalised image coordinates (checked on
     848x480 frames: y up to 650), converted here to pixels. None = no parsable point (unreachable, refused, no object)."""
+    from crossbot.perception import grounding_2b
+    if grounding_2b.enabled():                    # run flag: object grounding through the 2B RoboPoint LoRA (still one vote next to SAM 3)
+        return grounding_2b.point(rgb, query)
     import base64, io, json, re, urllib.request
     from PIL import Image
     h, w = rgb.shape[:2]; buf = io.BytesIO(); Image.fromarray(np.asarray(rgb, np.uint8)).save(buf, "PNG")

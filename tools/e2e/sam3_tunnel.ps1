@@ -5,7 +5,7 @@
 param(
   [string]$Dir = "C:\Users\Dhruv\robotics\cafe\sam3_tunnel",
   [string]$HostAlias = "spark",
-  [int[]]$Ports = @(18741, 18742)
+  [int[]]$Ports = @(18741, 18742, 8012)   # SAM 3 x2 + 2B grounding (crossbot-cosmos2b-lora); a forward to a stopped server is harmless
 )
 $ErrorActionPreference = "Continue"
 New-Item -ItemType Directory -Force $Dir | Out-Null

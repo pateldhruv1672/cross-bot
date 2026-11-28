@@ -25,7 +25,7 @@ param(
   [string]$PlannerHost = "100.104.2.79", [int]$PlannerPort = 18737,
   [string]$CosmosUrl = "http://100.104.2.79:8001",
   [ValidateSet("cosmos8b","cosmos2b-lora")][string]$Grounding = "cosmos8b",
-  [string]$GroundingUrl = "http://100.104.2.79:8012",
+  [string]$GroundingUrl = "http://127.0.0.1:8012",   # Spark 127.0.0.1:8012 via the supervised tunnel
   [string]$G1Body = "crossbot.robots.g1.cafe_body:CafeG1Body",
   [string]$G1KwargsJson = "{}",
   [string]$FollowCam = "g1,go2",

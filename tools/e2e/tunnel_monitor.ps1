@@ -1,6 +1,6 @@
 # In-run monitor of the SAM 3 tunnel listeners. Started by run_cafe.ps1 next to the host; polls every 2 s until the host exits and
 # logs each drop / restore with wall time and the host's sim time as run events (<Run>\live\tunnel_events.jsonl), then a summary.
-param([Parameter(Mandatory=$true)][string]$Run, [Parameter(Mandatory=$true)][int]$HostPid, [int[]]$Ports = @(18741, 18742),
+param([Parameter(Mandatory=$true)][string]$Run, [Parameter(Mandatory=$true)][int]$HostPid, [int[]]$Ports = @(18741, 18742, 8012),
       [string]$SupervisorDir = "C:\Users\Dhruv\robotics\cafe\sam3_tunnel")
 $ErrorActionPreference = "Continue"
 $out = "$Run\live\tunnel_events.jsonl"
