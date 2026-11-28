@@ -53,6 +53,7 @@ from crossbot.tasks import handover as H
 
 from . import memory as M
 from . import topview as TV
+LIVE_WAIT_S = 2.0          # T13-2: S19 waits this long (wall) for a frame passing the unchanged 0.5 s check (coordinator v13r2Hold)
 from .rules import MOBILITY_SKILLS, OBSERVATION_SKILLS, PERCEPTION_WALKS, live_skills, demo_table, authored_approach_baseline
 
 
@@ -364,8 +365,17 @@ class G1Safety(SafetyNode):
         if step.get("skill") not in TV.CAMERA_STEPS:
             ctx.extra.pop("g1_live", None)
             return None
-        view = TV.read(ctx)
-        live, lpeople, why = TV.live_frames(view, self.limits)
+        # T13-2 (coordinator v13r2Hold): wait up to live_wait_s wall for a frame that passes the UNCHANGED 0.5 s check (and live
+        # people), re-reading the executor view; then decide exactly as before. Waiting never relaxes a check.
+        t_wait0 = time.time(); wait_s = float(getattr(self.limits, "live_wait_s", LIVE_WAIT_S)); reads = 0
+        while True:
+            view = TV.read(ctx); reads += 1
+            live, lpeople, why = TV.live_frames(view, self.limits)
+            if (live is not None and lpeople is not None) or time.time() - t_wait0 >= wait_s:
+                break
+            time.sleep(0.1)
+        ctx.journal("live_wait", step=step.get("skill"), waited_s=round(time.time() - t_wait0, 2), reads=reads, limit_s=wait_s,
+                    live_frame=(live or {}).get("frame_id"), live_people_frame=(lpeople or {}).get("frame_id"))
         ctx.extra["g1_live"] = {"geometry": live, "people": lpeople}
         c = ctx.extra.get("g1_cited_frame") or {}
         ctx.journal("dispatch_gate", step=step.get("skill"), cited_frame=c.get("frame_id"), cited_kind=c.get("kind"),

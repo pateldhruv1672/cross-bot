@@ -84,8 +84,23 @@ class G1Planner(PlannerAgent):
         return ("TOP-CAMERA FRAME FOR THIS DECISION: none usable (" + str(why_not) + "); look_around, advance and approach are refused "
                 "without one.")
 
+    def live_menu(self, text: str) -> str:
+        """T13-3 (coordinator v13r2Hold): the plan_step skill menu lists only the skills the live body runs (CROSSBOT_G1_LIVE_SKILLS).
+        It is the tool list, not a choice: Safety S10 still vetoes any other skill. Unchanged when no live list is set."""
+        live = live_skills()
+        if live is None:
+            return text
+        from crossbot.runtime import task_planner as TPL
+        menu = [s for s in self.ctx.caps if s in live]
+        full = TPL.skills_text(self.ctx.catalog, self.ctx.caps)
+        if full and full in text:
+            self.ctx.journal("skill_menu", listed=menu, not_listed=[s for s in self.ctx.caps if s not in live])
+            return text.replace(full, TPL.skills_text(self.ctx.catalog, menu), 1)
+        self.ctx.journal("skill_menu", listed=None, why="skills text not found in the core prompt; menu unfiltered (S10 still vetoes)")
+        return text
+
     def prompt(self, state, check) -> str:
-        base = super().prompt(state, check)
+        base = self.live_menu(super().prompt(state, check))
         k = self.kind(state)
         rows = "\n".join(M.fact_rows(self.ctx.canvas.g, time.time()))
         view, cf, ckind, why_not = self.cite_view(state)

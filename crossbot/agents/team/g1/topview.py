@@ -61,11 +61,38 @@ def read(ctx) -> Dict[str, Any]:
             via = "executor ready.json file (CROSSBOT_G1_READY)"
         except Exception as e:
             ctx.journal("top_view_file_error", error=f"{type(e).__name__}: {str(e)[:200]}")
-    out = {"view": (ev or {}).get("top_view"), "perceived": (ev or {}).get("top_view_perceived"),
-           "exec_dir": (ev or {}).get("exec_dir"), "loaded_motion": (ev or {}).get("loaded_motion"),
+    xd = (ev or {}).get("exec_dir") or (str(Path(start_pose_file()).parent) if start_pose_file() else None)
+    out = {"view": (ev or {}).get("top_view"), "perceived": (ev or {}).get("top_view_perceived"), "stored": stored_obs(xd),
+           "exec_dir": xd, "loaded_motion": (ev or {}).get("loaded_motion"),
            "pose_estimate": (ev or {}).get("pose_estimate"), "via": via, "read_at": time.time()}
     ctx.extra["g1_view"] = out
     return out
+
+
+STORE_SCAN = 12          # newest stored observations examined per read (frame ids are monotonic)
+
+
+def stored_obs(exec_dir) -> Optional[Dict[str, Any]]:
+    """T13-1 (option B, coordinator v13r2Hold): the newest observation the executor stored at capture next to the frame's raw files
+    (<exec_dir>/top/<frame_id>_obs.json, geometry intact, status as at capture), with status ok. Planning context only: the live
+    dispatch check (S19) never uses it. None when the executor stores none (older executors) or none is ok. Never raises."""
+    try:
+        if not exec_dir:
+            return None
+        top = Path(exec_dir) / "top"
+        if not top.is_dir():
+            return None
+        for p in sorted(top.glob("*_obs.json"), reverse=True)[:STORE_SCAN]:
+            try:
+                o = json.loads(p.read_text(encoding="utf-8"))
+            except Exception:
+                continue                                    # being written; take the next older one
+            if isinstance(o, dict) and o.get("status") in (None, "ok") and o.get("sectors") is not None:
+                o["_source"] = "store:" + p.name
+                return o
+    except Exception:
+        return None
+    return None
 
 
 def cached(ctx, max_age_s: float = 2.0) -> Dict[str, Any]:
@@ -132,14 +159,19 @@ def refusal(tv, max_age_s: float, now: Optional[float] = None, frame_id=None, pr
 def choose_cited(view: Dict[str, Any], perceived_max_age_s: float, latest_max_age_s: float, now: Optional[float] = None):
     """Which observation a decision is made on (no choice of step): the newest PERCEIVED frame (geometry + people + tables of the
     same frame_id) when usable, else the latest geometry frame (people/tables then unknown), else none. Returns (obs, kind, why)."""
-    pv, lv = (view or {}).get("perceived"), (view or {}).get("view")
+    pv, lv, sv = (view or {}).get("perceived"), (view or {}).get("view"), (view or {}).get("stored")
     wp = refusal(pv, perceived_max_age_s, now, producer_bound=False)
     if wp is None:
         return pv, "perceived", None
+    # T13-1: the newest observation stored at capture (geometry as published, status at capture), same age bound as a perceived
+    # frame; its people are not used (the decision's people come from newest_people)
+    ws = refusal(sv, perceived_max_age_s, now, producer_bound=False) if sv else "no stored observation (executor stores none yet)"
+    if ws is None:
+        return sv, "stored", f"perceived frame not usable ({wp})"
     wl = refusal(lv, latest_max_age_s, now)
     if wl is None:
-        return lv, "latest", f"perceived frame not usable ({wp})"
-    return None, None, f"perceived: {wp}; latest: {wl}"
+        return lv, "latest", f"perceived frame not usable ({wp}); stored: {ws}"
+    return None, None, f"perceived: {wp}; stored: {ws}; latest: {wl}"
 
 
 def cite(tv) -> Optional[Dict[str, Any]]:
