@@ -4,6 +4,7 @@
 #
 #   -Mode preflight  services (cafe_services.py) + Kit-free host preflight, nothing launched
 #   -Mode host       preflight, then the visible host only (no teams, no planner calls): bring-up check; stop with New-Item <Run>\live\STOP
+#   -Mode team       preflight, host and a SUBSET of teams (-Teams go2 | xarm7_bimanual | g1): component team checks, not the trial
 #   -Mode full       preflight, host and the three teams. Needs -ConfirmedTrial and OPENROUTER_API_KEY in THIS process environment
 #
 # The CALLER holds cross-bot/state/parallelRun/laptopIsaacClaim (read, write, re-read) for host/full and starts this script detached.
@@ -12,7 +13,10 @@
 #   & .\tools\e2e\run_cafe.ps1 -Run C:\Users\Dhruv\robotics\cafe\c1 -Mode preflight
 param(
   [Parameter(Mandatory=$true)][string]$Run,
-  [ValidateSet("preflight","host","full")][string]$Mode = "preflight",
+  [ValidateSet("preflight","host","team","full")][string]$Mode = "preflight",
+  [string[]]$Teams = @("xarm7_bimanual","g1","go2"),
+  [string]$Request = "none", [string]$Params = "{}", [string]$Scenario = "[]",
+  [string]$DoneOffer = "", [string]$DoneTask = "deliver_tray",
   [string]$Ns = "",
   [string]$Usd = "C:\Users\Dhruv\robotics\crossbot-wt\integration-thesis\envs\coffee_lab\usd\coffee_lab.usda",
   [string]$MemoryEnv = "C:\Users\Dhruv\.crossbot\neo4j.env",
@@ -29,12 +33,14 @@ param(
   [switch]$ConfirmedTrial
 )
 $ErrorActionPreference = "Stop"
+$Teams = @($Teams | ForEach-Object { $_ -split "," } | Where-Object { $_ })     # -File passes "a,b" as one string
 $repo = (Resolve-Path "$PSScriptRoot\..\..").Path
 $setup = Join-Path $repo "envs\coffee_lab\setup_station_lowered.json"
 if (Test-Path $Run) { "run dir exists: $Run (use a fresh one)"; exit 3 }
 if ($Mode -ne "preflight" -and (Get-CimInstance Win32_Process -Filter "Name = 'kit.exe'")) { "kit.exe is already running: refusing a second Isaac process"; exit 3 }
 if ($Mode -eq "full" -and -not $ConfirmedTrial) { "-Mode full is the integrated trial: pass -ConfirmedTrial only after the coordinator confirms it"; exit 9 }
-if ($Mode -eq "full" -and -not $env:OPENROUTER_API_KEY) { "OPENROUTER_API_KEY is not in this process environment"; exit 7 }
+if ($Mode -eq "full" -and ($Teams.Count -ne 3 -or $Request -ne "none" -or $Scenario -ne "[]")) { "-Mode full runs all three teams with no request and no scenario"; exit 9 }
+if ($Mode -in @("team","full") -and -not $env:OPENROUTER_API_KEY) { "OPENROUTER_API_KEY is not in this process environment"; exit 7 }
 if (-not (Test-Path $setup)) { "missing $setup"; exit 5 }
 if (-not (Test-Path (Join-Path $repo "envs\coffee_lab\assets\simready\espresso_visual"))) {
   "repo assets missing: envs\coffee_lab\assets\simready\espresso_visual (gitignored; without it the station builds a box proxy machine)"; exit 5 }
@@ -63,7 +69,8 @@ $spec = [ordered]@{
   request = "none"; scenario = $null; events = $null; backend = "live"; routes = $routes; layout_priors = "pack"
   planner_backend = "openrouter:qwen/qwen3.5-35b-a3b"; trial_profile = "sim-fill-unverified"; env_pack = "coffee_lab"
   core_commit = $head; overlays = @(); single_branch = [ordered]@{ branch = $branch; commit = $head; clean = ($dirty -eq 0); pushed = $pushed }
-  setup = $setup; mode = $Mode; grounding = $Grounding
+  setup = $setup; mode = $Mode; grounding = $Grounding; teams = $Teams; team_request = $Request; team_scenario = $Scenario
+  label = $(if ($Mode -eq "team") { "component team check (" + ($Teams -join ",") + "), not the integrated trial" } elseif ($Mode -eq "full") { "integrated trial" } else { $Mode })
   services = [ordered]@{ ssh_host = "spark"; cosmos_url = $CosmosUrl; cosmos_model = "Cosmos-Reason2-8B"; sam3_ports = @(18742, 18741)
     planner_host = $PlannerHost; planner_port = $PlannerPort; planner_unit = "crossbot-cafe-planner-$PlannerPort"
     planner_setup = "setup_station_lowered.json"; grounding = $Grounding; grounding_url = $GroundingUrl }
@@ -82,7 +89,7 @@ $env:CROSSBOT_GROUNDING_URL = $GroundingUrl; $env:CROSSBOT_TRIAL_PROFILE = "sim-
 # 1) live services (team venv: Neo4j driver, ssh); listener-only for SAM 3 and cuRobo
 $env:PYTHONPATH = $repo
 $svcArgs = @("-m", "crossbot.agents.team.core.cafe_services", "--run-spec", "$Run\run_spec.json", "--out", "$Run\services.json")
-if ($Mode -eq "full") { $svcArgs += "--need-openrouter" }
+if ($Mode -in @("team","full")) { $svcArgs += "--need-openrouter" }
 $ErrorActionPreference = "Continue"
 & $Py @svcArgs 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath "$Run\services.log"
 $svx = $LASTEXITCODE
@@ -113,12 +120,15 @@ if ($Mode -eq "host") { $key = $null; "host only (no teams); stop with: New-Item
 $env:CROSSBOT_NEO4J_ENV = $MemoryEnv; $env:CROSSBOT_MEMORY_ENV = $MemoryEnv
 $env:CROSSBOT_PLANNER_PROVIDER = "openrouter"; $env:CROSSBOT_G1_READY = "$Run\live\g1\ready.json"
 $env:OPENROUTER_API_KEY = $key
-$la = @("-m", "crossbot.agents.team.core.launch", "--backend", "live", "--live-dir", "$Run\live",
-  "--live-route", "xarm7_bimanual=station", "g1=g1", "go2=go2_customer", "--ns", $Ns, "--keep-ns",
-  "--robots", "xarm7_bimanual", "g1", "go2",
-  "--teams", "xarm7_bimanual=crossbot.agents.team.xarm:build_team", "g1=crossbot.agents.team.g1:build_team", "go2=crossbot.agents.team.go2:build_team",
-  "--request", "none", "--done-task", "deliver_tray", "--layout-priors", "pack", "--trial-profile", "sim-fill-unverified",
+$teamSpec = @{ xarm7_bimanual = "crossbot.agents.team.xarm:build_team"; g1 = "crossbot.agents.team.g1:build_team"; go2 = "crossbot.agents.team.go2:build_team" }
+$routeOf = @{ xarm7_bimanual = "station"; g1 = "g1"; go2 = "go2_customer" }
+[System.IO.File]::WriteAllText("$Run\params.json", $Params, [Text.UTF8Encoding]::new($false))
+[System.IO.File]::WriteAllText("$Run\scenario.json", $Scenario, [Text.UTF8Encoding]::new($false))
+$la = @("-m", "crossbot.agents.team.core.launch", "--backend", "live", "--live-dir", "$Run\live", "--live-route") + @($Teams | ForEach-Object { "$_=$($routeOf[$_])" }) + @(
+  "--ns", $Ns, "--keep-ns", "--robots") + $Teams + @("--teams") + @($Teams | ForEach-Object { "$_=$($teamSpec[$_])" }) + @(
+  "--request", $Request, "--params", "@$Run\params.json", "--scenario", "@$Run\scenario.json", "--layout-priors", "pack", "--trial-profile", "sim-fill-unverified",
   "--planner-provider", "openrouter", "--timeout", "$Timeout", "--out", "$Run\teams")
+if ($DoneOffer) { $la += @("--done-offer", $DoneOffer) } elseif ($DoneTask) { $la += @("--done-task", $DoneTask) }
 $l = Start-Process -FilePath $Py -ArgumentList $la -WorkingDirectory $repo -PassThru `
        -RedirectStandardOutput "$Run\teams_launcher.out.log" -RedirectStandardError "$Run\teams_launcher.err.log"
 "LAUNCHER_PID $($l.Id)"
