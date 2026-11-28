@@ -273,7 +273,7 @@ class StubBody:
 class RealExec(threading.Thread):
     """The skill layer's G1CafeController + DirBridge on a stub body, stepped at 50 Hz wall time in this process."""
 
-    def __init__(self, run_dir: Path, frames: str, pose=(0.0, 0.0, 0.0), use_sam3=True):
+    def __init__(self, run_dir: Path, frames: str, pose=(0.0, 0.0, 0.0), use_sam3=True, host: str = "bridge"):
         super().__init__(daemon=True)
         import yaml
         from crossbot.robots.g1.cafe_controller import G1CafeController, DirBridge
@@ -282,7 +282,21 @@ class RealExec(threading.Thread):
         self.ctl = G1CafeController(self.body, layout)
         self.run_dir = Path(run_dir); self.run_dir.mkdir(parents=True, exist_ok=True)
         self.body.step(0.0, 0.0)
-        self.bridge = DirBridge(str(self.run_dir), self.ctl)
+        self.host, self.bridge, self.core = host, None, None
+        if host == "hostcore":
+            # the REAL cafe host core (cafe_host_core.HostCore): one G1 slot built through a factory binding; the slot dir is
+            # <run_dir.parent>/<run_dir.name> = run_dir, so the team's file protocol and the published top view land where they do
+            # under cafe_host. Top-view publication then comes only from the controller's host_tick hook (no DirBridge).
+            import sys as _sys, types as _types
+            from crossbot.agents.team.core.cafe_host_core import HostCore
+            mod = _types.ModuleType("crossbot_harness_hostbind"); mod.make = lambda host_ctx, _c=self.ctl, **kw: _c
+            _sys.modules["crossbot_harness_hostbind"] = mod
+            self.core = HostCore(self.run_dir.parent, [{"robot": "g1", "executor": self.run_dir.name, "factory": "crossbot_harness_hostbind:make",
+                                                        "kwargs": {}}], required=("g1",))
+            self.core.build(None)
+            self.core.slots[0].write_ready(0.0)
+        else:
+            self.bridge = DirBridge(str(self.run_dir), self.ctl)
         self.stop_ev, self.t, self.errors = threading.Event(), 0.0, []
         self.ready_on_frame, self._last_pub = False, None     # LABELLED emulation of contractChanges E4b (not the skill layer's code)
 
@@ -292,7 +306,10 @@ class RealExec(threading.Thread):
             t0 = time.time()
             try:
                 self.body.step(self.t, dt)
-                self.bridge.tick(self.t, dt)
+                if self.core is not None:
+                    self.core.tick(self.t, dt)
+                else:
+                    self.bridge.tick(self.t, dt)
                 pass
             except Exception as ex:      # noqa: BLE001
                 self.errors.append(f"{type(ex).__name__}: {str(ex)[:300]}")
@@ -367,8 +384,12 @@ def main(argv=None):
     ap.add_argument("--no-sam3", action="store_true"); ap.add_argument("--emulate-e1", action="store_true")
     # NOTE: the shared SAM 3 server is single-client and exits on a broken pipe; harness_topcam passes --no-sam3 unless --sam3
     ap.add_argument("--emulate-e4b", action="store_true", help="LABELLED: refresh ready.json on each published frame")
+    ap.add_argument("--host", default="bridge", choices=["bridge", "hostcore"],
+                    help="hostcore = drive the controller through the real cafe_host_core.HostCore slot (host_tick publication), not DirBridge")
     a = ap.parse_args(argv)
-    rx = RealExec(Path(a.run_dir), a.frames, use_sam3=not a.no_sam3)
+    if a.host == "hostcore" and (a.emulate_e1 or a.emulate_e4b):
+        ap.error("--host hostcore runs the skill layer's code only; emulations need the DirBridge path")
+    rx = RealExec(Path(a.run_dir), a.frames, use_sam3=not a.no_sam3, host=a.host)
     if a.emulate_e1:
         rx.body.ring_keep = 1000; emulate_e1(rx.ctl); emulate_e3(rx.ctl, a.run_dir)
     if a.emulate_e4b:
@@ -394,7 +415,8 @@ def main(argv=None):
     if getattr(rx.body, "perc", None) is not None:
         rx.body.perc.stop(); rx.body.perc.th.join(15)      # let an in-flight SAM 3 request finish before the process exits
     (Path(a.run_dir) / "harness_exec.json").write_text(json.dumps({"frames": a.frames, "drives": len(rx.body.drives), "drive_samples": rx.body.drives[:5],
-        "errors": rx.errors[:20], "emulated": (["E1 coverage on held frames", "E3 admission on a held published frame"] if a.emulate_e1 else []), "lidar": getattr(rx.body, "tc_lidar_points", None), "sim_t": round(rx.t, 2)}, default=str))
+        "errors": rx.errors[:20], "emulated": (["E1 coverage on held frames", "E3 admission on a held published frame"] if a.emulate_e1 else []), "lidar": getattr(rx.body, "tc_lidar_points", None), "sim_t": round(rx.t, 2), "host": a.host,
+        "host_hook_errors": (dict(rx.core.slots[0].hook_errors) if rx.core is not None else None)}, default=str))
 
 
 if __name__ == "__main__":
