@@ -82,14 +82,20 @@ def _ssh(host: str, cmd: str, timeout: float = 30.0) -> subprocess.CompletedProc
                           capture_output=True, text=True, timeout=timeout)
 
 
-def _remote_listeners(ssh_host: str) -> Optional[List[str]]:
-    try:
-        r = _ssh(ssh_host, "ss -ltn")
-    except Exception:
-        return None
-    if r.returncode != 0:
-        return None
-    return [ln.split()[3] for ln in r.stdout.splitlines()[1:] if len(ln.split()) > 3]
+def _remote_listeners(ssh_host: str, attempts: int = 2, backoff_s: float = 3.0) -> Optional[List[str]]:
+    """Spark listeners via `ss -ltn` over ssh. One bounded retry after `backoff_s` (E7: a single transient ssh failure
+    once refused a whole preflight); it only lists sockets, so repeating it cannot affect a single-client service."""
+    import time
+    for k in range(max(1, attempts)):
+        if k:
+            time.sleep(backoff_s)
+        try:
+            r = _ssh(ssh_host, "ss -ltn")
+        except Exception:
+            continue
+        if r.returncode == 0:
+            return [ln.split()[3] for ln in r.stdout.splitlines()[1:] if len(ln.split()) > 3]
+    return None
 
 
 def check_sam3(local_ports, remote: Optional[List[str]], owner: str) -> Dict[str, Any]:
