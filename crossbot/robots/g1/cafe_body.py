@@ -20,6 +20,7 @@ What it does
 from __future__ import annotations
 
 import math
+import time
 import os
 from pathlib import Path
 from typing import Optional
@@ -429,7 +430,8 @@ class CafeG1BodyR6(CafeG1Body):
     Rim-pinch pickup uses the same hosted tray_sim machinery as station_pickup (--grip rim); the cuRobo arm planner is not wired."""
 
     def __init__(self, host, policy_attitude: str = "ahrs", spawn_arms: bool = True, still_bias: bool = True,
-                 walk_arms: str = "bench", grip: str = "rim", imu_log: str = None, start_pose=None, imu_seed: int = 21):
+                 walk_arms: str = "bench", grip: str = "rim", imu_log: str = None, start_pose=None, imu_seed: int = 21,
+                 top_camera: bool = False):
         if policy_attitude not in ("ahrs", "odom"):
             raise ValueError(f"policy_attitude {policy_attitude!r}")
         if walk_arms not in ("bench", "tucked", None, ""):
@@ -444,10 +446,19 @@ class CafeG1BodyR6(CafeG1Body):
         from crossbot.robots.g1.start_sequence import StillYawBias
         self._still = StillYawBias() if still_bias else None
         self.setup_actions = (["arms bound at the authored spawn pose (0 rad, bench hold): no teleport at bind"] if spawn_arms else [])
+        # ADDED sensor (Dhruv 2026-11-28 02:22, cross-bot/state/parallelRun/g1TopCamera): RGB-D on top of the head + the stock
+        # MID-360 published as timestamped observations (crossbot/robots/g1/top_camera.py). Off unless the run asks for it.
+        self.top_cam_on = bool(top_camera)
+        self._top, self._top_n, self._top_next_t, self._top_lidar_last = None, 0, 0.0, None
+        self._top_rgb = self._top_depth = self._top_lidar = None
+        if self.top_cam_on:
+            self.setup_actions.append("ADDED sensor g1_top_cam (RGB-D on top of the head, simulation only) + MID-360 observations")
 
     def setup(self, stage, world, lab_frame) -> None:
         super().setup(stage, world, lab_frame)
         self.e["ext_motion_gate"] = self._hold_gate     # G1-L1: loaded motion not certified (see cafe_controller)
+        if self.top_cam_on:
+            self._add_top_camera(stage)
         import omni.kit.app
         self._app_sub = omni.kit.app.get_app().get_update_event_stream().create_subscription_to_pop(self._on_app_update, name="crossbot_g1_r6")
 
@@ -492,8 +503,72 @@ class CafeG1BodyR6(CafeG1Body):
                 rec = self._still.update(t, od, self.e.get("ext_cmd"))
                 if rec and (rec["first"] or len(self._still.records) % 10 == 0):
                     self._log("still_bias", **rec)
+            if self.top_cam_on and od._t is not None:
+                self._capture_top(t)
         except Exception as ex:
             self._log("r6_app_update_error", error=f"{type(ex).__name__}: {ex}")
+
+    # ---------------- ADDED top camera + MID-360 observations (no decisions here) ----------------
+    def _add_top_camera(self, stage) -> None:
+        from pxr import Gf, UsdGeom
+        from crossbot.robots.g1 import top_camera as TC
+        sp = TC.TOP_CAM
+        link = next((p for p in stage.Traverse() if str(p.GetPath()).startswith(self.refs["robot"]) and p.GetName() == sp["parent_link"]), None)
+        if link is None:
+            raise CafeBodyRefused(f"no {sp['parent_link']} under the G1 for the added top camera")
+        path = str(link.GetPath()) + "/" + sp["name"]
+        cam = UsdGeom.Camera.Define(stage, path)
+        T = TC.T_parent_usdcam(sp)
+        xf = UsdGeom.Xformable(cam.GetPrim()); xf.ClearXformOpOrder()
+        xf.AddTransformOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Matrix4d(*T.T.flatten().tolist()))
+        ap = 20.955
+        cam.GetHorizontalApertureAttr().Set(ap); cam.GetVerticalApertureAttr().Set(ap * sp["height"] / sp["width"])
+        cam.GetFocalLengthAttr().Set(ap / (2.0 * math.tan(math.radians(sp["hfov_deg"]) / 2.0)))
+        cam.GetClippingRangeAttr().Set(Gf.Vec2f(*[float(v) for v in sp["clip_m"]]))
+        import omni.replicator.core as rep
+        rp = rep.create.render_product(path, (sp["width"], sp["height"]))
+        self._top_rgb = rep.AnnotatorRegistry.get_annotator("rgb"); self._top_rgb.attach([rp])
+        self._top_depth = rep.AnnotatorRegistry.get_annotator("distance_to_image_plane"); self._top_depth.attach([rp])
+        from crossbot.sensors.isaac_rig import attach_lidar
+        from crossbot.sensors.specs import load_suite
+        self._top_lidar = attach_lidar(stage, self.refs["robot"], load_suite("g1").sensors["mid360"], name="rtx_lidar_obs")
+        self.refs["top_cam"] = {"path": path, "added": True, "label": sp["label"], "lidar": self._top_lidar.path,
+                                "lidar_mount_check": self._top_lidar.mount_check}
+
+    def _capture_top(self, t: float) -> None:
+        """One observation frame every 1/rate s: RGB and depth from the same render product (same render step), the newest
+        MID-360 scan, and the robot's OWN pose estimate and joint encoders for the camera pose. Never simulator truth."""
+        from crossbot.robots.g1 import top_camera as TC
+        for sc in self._top_lidar.fetch() if self._top_lidar is not None else []:
+            self._top_lidar_last = (float(t), np.asarray(sc.xyz, float))
+        if t < self._top_next_t:
+            return
+        rgb, dep = self._top_rgb.get_data(), self._top_depth.get_data()
+        if rgb is None or dep is None or not getattr(rgb, "size", 0) or not getattr(dep, "size", 0):
+            return
+        self._top_next_t = t + 1.0 / float(TC.TOP_CAM["rate_hz"]); self._top_n += 1
+        e_, od, m = self.e, self.odom, self.ns["model"]
+        qn = self.ns["npy"](e_["art"].get_dof_positions())[0]
+        wq = {n: float(qn[e_["dof"][n]]) for n in ("waist_yaw_joint", "waist_roll_joint", "waist_pitch_joint") if n in e_["dof"]}
+        c, s = math.cos(od.yaw), math.sin(od.yaw)
+        T_bp = np.eye(4); T_bp[:3, :3] = np.array([[c, s, 0.0], [-s, c, 0.0], [0.0, 0.0, 1.0]]) @ od.R_wb()   # base = yaw-only frame
+        T_bc = T_bp @ m.transform("pelvis", TC.TOP_CAM["parent_link"], wq) @ TC.T_parent_optical()
+        lid = None
+        if self._top_lidar_last is not None:
+            tl, xyz = self._top_lidar_last
+            T_bl = T_bp @ m.transform("pelvis", "mid360_link", wq)
+            xyz = xyz[np.isfinite(xyz).all(1) & (np.linalg.norm(xyz, axis=1) > 0.10)]
+            lid = {"frame_id": f"mid360@{tl:.3f}", "t_sim": round(tl, 4), "xyz_base": (T_bl[:3, :3] @ xyz.T).T + T_bl[:3, 3]}
+        est = od.estimate(); fid = f"top_{self._top_n:06d}"
+        self._top = {"frame_id": fid, "rgb_frame_id": fid, "t_sim": round(float(t), 4), "t_wall": time.time(),
+                     "rgb": np.asarray(rgb)[..., :3].astype(np.uint8).copy(), "depth": np.squeeze(np.asarray(dep, np.float32)).copy(),
+                     "K": TC.intrinsics(), "T_base_cam": T_bc, "base_height_m": float(od.z), "lidar": lid,
+                     "pose_est": {"x": est["x"], "y": est["y"], "yaw_deg": est["yaw_deg"], "sigma_xy_m": est["sigma_xy_m"],
+                                  "sigma_yaw_deg": est["sigma_yaw_deg"], "t_sim": round(float(od._t), 4), "source": est["source"]}}
+
+    def top_view_frame(self):
+        """Latest top-camera frame (arrays + metadata) or None. None also when the camera is not enabled."""
+        return self._top if self.top_cam_on else None
 
     def _carrying(self) -> bool:
         return self._job is not None                  # bench hold is a setup action at the dock, before any pick/carry job

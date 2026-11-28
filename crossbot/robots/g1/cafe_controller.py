@@ -164,7 +164,26 @@ class G1CafeController:
                                                            for t, r in self.tables.items()}},
                 "loaded_motion": {"certified": LOADED_MOTION_CERTIFIED, "refuses": [] if LOADED_MOTION_CERTIFIED else ["carry", "place"],
                                   "reason": None if LOADED_MOTION_CERTIFIED else LOADED_MOTION_LIMITATION["why"]},
-                "limitations": self.limitations(), "hold": self.hold}
+                "limitations": self.limitations(), "hold": self.hold,
+                "sensors_added": self.sensors_added(), "top_view": self.top_view_latest}
+
+    # ---------------- ADDED top camera: observation only (crossbot/robots/g1/top_camera.py) ----------------
+    top_view_latest = None                        # set by the bridge after it writes the frame files
+
+    def sensors_added(self) -> list:
+        f = getattr(self.body, "top_view_frame", None)
+        if not callable(f) or not getattr(self.body, "top_cam_on", False):
+            return []
+        from crossbot.robots.g1.top_camera import TOP_CAM
+        return [{"name": TOP_CAM["name"], "label": TOP_CAM["label"], "observation": "top_view.json"}]
+
+    def observation(self, now_wall=None):
+        """Latest top-camera observation built from the body's frame (no decision, no ranking), or None when the camera is
+        not enabled. Status 'missing' / 'stale' / 'invalid' carries no free-space claims."""
+        if not self.sensors_added():
+            return None
+        from crossbot.robots.g1.top_camera import build_observation
+        return build_observation(self.body.top_view_frame(), now_wall)
 
     def start(self, cmd: dict) -> Optional[dict]:
         if self.active is not None:
@@ -498,6 +517,7 @@ class DirBridge:
         for sub in ("cmd", "res"):
             (self.d / sub).mkdir(parents=True, exist_ok=True)
         self.done, self.last_ready, self.log = set(), 0.0, open(self.d / "controller_log.jsonl", "a", encoding="utf-8")
+        self.top_frames, self.top_last_id, self.top_keep = [], None, 150      # ring of frame files (30 s at 5 Hz)
         self.ready()
 
     def _atomic(self, path, obj):
@@ -518,9 +538,62 @@ class DirBridge:
         print("EXE_RES " + self.json.dumps(res, default=str), flush=True)
         self.ready()
 
+    def publish_top_view(self, now_wall=None):
+        """Publish each NEW top-camera frame once: top/<frame_id>_rgb.png, top/<frame_id>_depth.npy (float32 metres) and
+        top_view.json (atomic). Between frames only the freshness is re-evaluated (at most every 0.5 s): once the latest frame is
+        older than its bound the observation is republished as 'stale' with no free-space claims, never replaced by an older
+        image. Returns the observation or None (camera not enabled)."""
+        import time as _time
+        if not self.c.sensors_added():
+            return None
+        now = _time.time() if now_wall is None else float(now_wall)
+        fr = self.c.body.top_view_frame()
+        fid = (fr or {}).get("frame_id")
+        if fid is None and self.c.top_view_latest and now - getattr(self, "top_last_write", 0.0) < 0.5:
+            return self.c.top_view_latest
+        if fid is not None and fid == self.top_last_id:
+            last = self.c.top_view_latest or {}
+            if now - getattr(self, "top_last_write", 0.0) < 0.5:
+                return last
+            age = now - float(last.get("t_wall") or 0.0)
+            obs = dict(last, age_s=round(age, 3))
+            if age > float(last.get("max_age_s") or 0.5) and last.get("status") == "ok":
+                obs.update(status="stale", why=[f"frame is {age:.2f} s old (> {last.get('max_age_s')} s); no newer frame captured"], sectors=None)
+        else:
+            obs = self.c.observation(now)
+            if obs.get("status") == "ok":
+                from crossbot.robots.g1.top_camera import sha256_bytes
+                import io as _io
+                import numpy as _np
+                from PIL import Image as _Image
+                d = self.d / "top"; d.mkdir(exist_ok=True)
+                buf = _io.BytesIO(); _Image.fromarray(fr["rgb"]).save(buf, format="PNG"); png = buf.getvalue()
+                (d / f"{fid}_rgb.png").write_bytes(png)
+                _np.save(d / f"{fid}_depth.npy", _np.asarray(fr["depth"], _np.float32))
+                obs["rgb"] = {"path": str(d / f"{fid}_rgb.png"), "frame_id": fid, "sha256": sha256_bytes(png), "t_sim": obs["t_sim"], "t_wall": obs["t_wall"]}
+                obs["depth"] = {"path": str(d / f"{fid}_depth.npy"), "frame_id": fid, "dtype": "float32", "units": "m"}
+                self.top_frames.append(fid)
+                while len(self.top_frames) > self.top_keep:
+                    old = self.top_frames.pop(0)
+                    for suf in ("_rgb.png", "_depth.npy"):
+                        try:
+                            (d / f"{old}{suf}").unlink()
+                        except FileNotFoundError:
+                            pass
+            if fid is not None:
+                self.top_last_id = fid
+        self.c.top_view_latest = obs
+        self._atomic(self.d / "top_view.json", obs)
+        self.top_last_write = now
+        return obs
+
     def tick(self, sim_t: float, dt: float):
         import time as _time
         self.c.sim_t = sim_t
+        try:
+            self.publish_top_view()
+        except Exception as ex:  # noqa: BLE001  an observation failure never stops control; it is published as missing
+            self._atomic(self.d / "top_view.json", {"status": "missing", "why": f"publish error {type(ex).__name__}: {ex}"})
         if self.c.active is None:
             for p in sorted((self.d / "cmd").glob("*.json")):
                 if p.stem in self.done:
