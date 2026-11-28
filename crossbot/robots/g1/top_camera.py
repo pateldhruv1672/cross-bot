@@ -293,7 +293,7 @@ class FrameStore:
         for fid in self.order:
             if now - self.t_wall.get(fid, now) <= self.ring_s or fid in self.pins:
                 keep.append(fid); continue
-            for suf in ("_rgb.png", "_depth.npy", "_lidar.npy", "_meta.json"):
+            for suf in ("_rgb.png", "_depth.npy", "_lidar.npy", "_meta.json", "_obs.json"):
                 try:
                     (self.d / f"{fid}{suf}").unlink()
                 except FileNotFoundError:

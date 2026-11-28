@@ -809,6 +809,7 @@ class TopViewPublisher:
             if obs.get("status") == "ok":
                 files = self.store.put(fr)
                 obs["rgb"] = dict(files["rgb"], t_sim=obs["t_sim"], t_wall=obs["t_wall"]); obs["depth"] = files["depth"]
+                self.write_frame_obs(fid, obs, stage="capture")
             self.store.prune(now)
             if fid is not None:
                 self.top_last_id = fid
@@ -816,6 +817,45 @@ class TopViewPublisher:
         self._atomic(self.d / "top_view.json", obs)
         self.top_last_write = now
         return obs
+
+    OBS_USE = ("planning context cited by frame_id (T13-1 option B): this frame's observation as published at capture; "
+               "never satisfies the live 0.5 s check at dispatch or admission")
+
+    def write_frame_obs(self, fid, obs, stage: str):
+        """top/<frame_id>_obs.json: the frame's observation AS PUBLISHED AT CAPTURE (status and geometry evaluated at the frame's
+        own capture time, never re-aged), the same contract as top_view.json / top_view_perceived.json (people incl. declares /
+        unresolved and tables once the SAM 3 worker finished THIS frame). Kept and pruned together with the frame's other files."""
+        import time as _time
+        doc = dict(obs)
+        doc.update({"frame_obs": {"stage": stage, "written_wall": _time.time(), "use": self.OBS_USE,
+                                  "status_at_capture": obs.get("status"), "evaluated_at_t_wall": obs.get("t_wall")}})
+        self._atomic(self.store.d / f"{fid}_obs.json", doc)
+
+    def complete_frame_obs(self, now_wall=None, max_per_tick: int = 3) -> int:
+        """Every frame the worker finished (not just the newest): rewrite its _obs.json with people/tables of that frame, its
+        geometry evaluated at capture time. Bounded per tick; a frame no longer held is skipped."""
+        done = self.c.body.top_perception_completed() if callable(getattr(self.c.body, "top_perception_completed", None)) else []
+        merged = self.__dict__.setdefault("obs_merged", set())
+        n = 0
+        from crossbot.robots.g1.top_camera import build_observation
+        for fid in done:
+            if fid in merged or n >= max_per_tick:
+                continue
+            if not self.store.published(fid):
+                if fid in self.store.t_wall or (self.store.order and fid < self.store.order[-1]):
+                    merged.add(fid)                     # pruned, or never stored (not ok at capture): nothing to complete
+                continue
+            fr = self.c._frame(fid)
+            if fr is None:
+                merged.add(fid); continue
+            t_cap = float(fr.get("t_wall") or 0.0)
+            obs = build_observation(fr, t_cap, perception=self.c.body.top_perception(fid))
+            files = self.store.files(fid)
+            if files:
+                obs["rgb"] = dict(files["rgb"], t_sim=obs.get("t_sim"), t_wall=obs.get("t_wall")); obs["depth"] = files["depth"]
+            self.write_frame_obs(fid, obs, stage="capture+perception")
+            merged.add(fid); n += 1
+        return n
 
     def publish_perceived(self, now_wall=None):
         """When the worker has finished a NEWER frame than the last perceived one, publish that frame's full observation (geometry +
@@ -875,6 +915,7 @@ class TopViewPublisher:
         try:
             out = self.publish_top_view(now_wall)
             self.publish_perceived(now_wall)
+            self.complete_frame_obs(now_wall)
         except Exception as ex:  # noqa: BLE001  an observation failure never stops control; consumers see 'unavailable'
             self.errors += 1
             self._log({"ev": "publish_error", "sim_t": sim_t, "error": f"{type(ex).__name__}: {ex}"})
