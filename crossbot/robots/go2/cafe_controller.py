@@ -44,7 +44,7 @@ import numpy as np
 
 REPO = Path(__file__).resolve().parents[3]
 ROBOT, EXECUTOR = "go2", "go2_customer"
-SKILLS = ("survey", "navigate_to")
+SKILLS = ("survey", "navigate_to", "look_around", "advance")
 GO2_ROOT = "/World/Robots/go2/robot"
 POSE_SOURCE = "physics: simulator base pose (F7 localisation fallback; no odometry stack)"   # 'physics' => never a perceived pose
 F7 = {"id": "F7", "where": "go2 cafe controller localisation",
@@ -896,6 +896,144 @@ def wide_match(mt, P, base_xy, win: float, step: float = 0.06, yaw_deg: float = 
             "refine": {k: ref.get(k) for k in ("ok", "reason", "inliers", "inlier_frac", "resid_m")}, "n": int(len(p))}
 
 
+
+SENSOR_ENVELOPE = {"disk_m": 0.5, "pass_m": 0.3, "people_m": 0.5, "person_r": 0.25, "step_m": 0.05, "max_advance_m": 2.0,
+                   "max_range_m": 4.0, "sector_deg": 30.0}       # pack safety.yaml values (clearance disk, passing, people)
+
+
+def _own_body_mask(P_, c):
+    F, B, W, pad = c["front"], c["back"], c["half_w"], c["body_pad"]
+    return (P_[:, 0] > -B - pad) & (P_[:, 0] < F + pad) & (np.abs(P_[:, 1]) < W + pad) & (P_[:, 2] < 0.60)
+
+
+def corridor_admission(pts, bearing_deg: float, distance_m: float, people=(), cfg: Optional[dict] = None,
+                       env: Optional[dict] = None) -> Dict[str, Any]:
+    """advance admission from LIVE range data only, in the robot's own gravity-levelled base frame (x forward, y left, z up;
+    no map, no global pose). pts: (N, 3) returns (L1 lidar and/or head depth); people: [(x, y, std)] perceived people in the
+    same frame. The robot would turn to bearing_deg and walk straight. Returns the largest admitted distance s <= distance_m
+    such that, for every s' <= s:
+      * passing: no return within pass_m + noise of the footprint edge in the space the body newly sweeps on the way to s'
+        (x in (front, s' + front + pass_m + noise], |y| < half_w + pass_m + noise);
+      * stop/turn disk: no return within max(disk_m, body radius + turn_pad) + noise of the robot centre at s';
+      * people: no perceived person (radius person_r, + its std) within people_m of the swept footprint or of the footprint at s'.
+    Every return in the height band counts (lidar cannot tell people from furniture). {admitted_m, requested_m, limit, ...}."""
+    c = dict(GO2_LIVE_CFG, **(cfg or {}))
+    e = dict(SENSOR_ENVELOPE, **(env or {}))
+    req = float(min(max(0.0, float(distance_m)), e["max_advance_m"]))
+    b = math.radians(float(bearing_deg))
+    F, B, W, u = c["front"], c["back"], c["half_w"], c["noise"]
+    R_body = math.hypot(max(F, B), W)
+    disk = max(e["disk_m"], R_body + c["turn_pad"]) + u
+    P_ = np.zeros((0, 3)) if pts is None or len(pts) == 0 else np.asarray(pts, float).reshape(-1, 3)
+    P_ = P_[(P_[:, 2] > c["z_lo"]) & (P_[:, 2] < c["z_hi"])]
+    P_ = P_[~_own_body_mask(P_, c)] if len(P_) else P_
+    cb, sb = math.cos(b), math.sin(b)
+    X = P_[:, 0] * cb + P_[:, 1] * sb if len(P_) else np.zeros(0)
+    Y = -P_[:, 0] * sb + P_[:, 1] * cb if len(P_) else np.zeros(0)
+    k = int(c["min_pts"])
+    lat = W + e["pass_m"] + u
+    side = np.abs(Y) < lat
+    ppl = []
+    for q in people or []:
+        qx, qy = float(q[0]) * cb + float(q[1]) * sb, -float(q[0]) * sb + float(q[1]) * cb
+        ppl.append((qx, qy, float(q[2]) if len(q) > 2 else 0.25))
+    out = {"requested_m": round(req, 3), "bearing_deg": round(float(bearing_deg), 1), "n_points": int(len(P_)), "people": len(ppl),
+           "disk_m": round(disk, 3), "passing_m": round(e["pass_m"] + u, 3), "people_m": e["people_m"]}
+    admitted, limit = 0.0, None
+    s = 0.0
+    while s <= req + 1e-9:
+        # newly swept space only: returns already beside the body where it stands (x in [-back, front]) keep their lateral
+        # distance on a straight walk, so they never block leaving (e2ediag_3a: the Go2 stood 0.27 m from a chair edge);
+        # they still count for the stop disk below
+        sweep = side & (X > F) & (X < s + F + e["pass_m"] + u)
+        n_sweep = int(sweep.sum())
+        d_disk = np.hypot(X - s, Y) if len(X) else np.zeros(0)
+        n_disk = int((d_disk < disk).sum())
+        why = None
+        if n_sweep >= k:
+            why = f"return {float(np.sort(np.abs(Y[sweep]) - W)[min(k, n_sweep) - 1]):.2f} m beside / {float(np.sort(X[sweep] - s - F)[min(k, n_sweep) - 1]):.2f} m ahead of the swept footprint (passing {e['pass_m'] + u:.2f} m)"
+        elif n_disk >= k:
+            why = f"return {float(np.sort(d_disk)[min(k, n_disk) - 1]):.2f} m from the centre at {s:.2f} m (disk {disk:.2f} m)"
+        else:
+            for (qx, qy, qs) in ppl:
+                r = e["people_m"] + e["person_r"] + qs
+                in_sweep = abs(qy) < W + r and -B - r < qx < s + F + r
+                if in_sweep:
+                    why = f"perceived person at ({qx:.2f}, {qy:.2f}) m within {e['people_m']:.2f} m (+ {qs:.2f} m std) of the swept footprint"
+                    break
+        if why:
+            limit = why
+            break
+        admitted = s
+        s = round(s + e["step_m"], 4)
+    if limit is None and admitted < req - 1e-9:
+        limit = "requested distance"
+    ahead = X[side & (X > F)] - F if len(X) else np.zeros(0)
+    besides = np.abs(Y[(X > -B) & (X < admitted + F)]) - W if len(X) else np.zeros(0)
+    out.update(admitted_m=round(admitted, 3), limit=limit or "none (requested distance admitted)",
+               nearest_ahead_m=round(float(np.sort(ahead)[min(k, len(ahead)) - 1]), 3) if len(ahead) >= k else None,
+               nearest_beside_m=round(float(np.sort(besides[besides > -W])[min(k, int((besides > -W).sum())) - 1]), 3) if int((besides > -W).sum()) >= k else None)
+    return out
+
+
+def free_space_sectors(pts, people=(), pose_world=None, prior=None, cfg: Optional[dict] = None, env: Optional[dict] = None) -> List[Dict[str, Any]]:
+    """Per sector (sector_deg wide, robot frame, 0 = straight ahead, counter-clockwise positive) from LIVE range points in the
+    base frame: nearest_m (k-th nearest return in the sector, from the robot centre, up to max_range_m), advance_m (what
+    corridor_admission would admit along the sector centre, <= max_advance_m) and what bounds it: person (a perceived person
+    within 0.5 m of the nearest return), and with the robot's own pose estimate and the layout prior only as a LABEL:
+    wall (mapped static structure), furniture (within 0.7 m of a mapped table or seat), unmapped obstacle, or unknown (no
+    return within max_range_m). Labels never change the distances."""
+    c = dict(GO2_LIVE_CFG, **(cfg or {}))
+    e = dict(SENSOR_ENVELOPE, **(env or {}))
+    P_ = np.zeros((0, 3)) if pts is None or len(pts) == 0 else np.asarray(pts, float).reshape(-1, 3)
+    P_ = P_[(P_[:, 2] > c["z_lo"]) & (P_[:, 2] < c["z_hi"])]
+    P_ = P_[~_own_body_mask(P_, c)] if len(P_) else P_
+    ang = np.degrees(np.arctan2(P_[:, 1], P_[:, 0])) if len(P_) else np.zeros(0)
+    rng_ = np.hypot(P_[:, 0], P_[:, 1]) if len(P_) else np.zeros(0)
+    k = int(c["min_pts"]); n = int(round(360.0 / e["sector_deg"]))
+    out = []
+    for i in range(n):
+        ctr = _wrap(math.radians(i * e["sector_deg"]))
+        dlt = (ang - math.degrees(ctr) + 180.0) % 360.0 - 180.0
+        sel = (np.abs(dlt) <= e["sector_deg"] / 2.0) & (rng_ <= e["max_range_m"])
+        row = {"bearing_deg": round(math.degrees(ctr), 1), "nearest_m": None, "bound": "unknown (no return within %.1f m)" % e["max_range_m"]}
+        if int(sel.sum()) >= k:
+            order = np.argsort(rng_[sel]); j = order[min(k, len(order)) - 1]
+            q = P_[sel][j]; row["nearest_m"] = round(float(rng_[sel][j]), 2)
+            near_p = [p for p in (people or []) if math.hypot(float(p[0]) - q[0], float(p[1]) - q[1]) < 0.5]
+            if near_p:
+                row["bound"] = "person (perceived)"
+            elif pose_world is not None and prior is not None:
+                cy, sy = math.cos(pose_world[2]), math.sin(pose_world[2])
+                wx, wy = pose_world[0] + cy * q[0] - sy * q[1], pose_world[1] + sy * q[0] + cy * q[1]
+                try:
+                    _, dt_ = prior.nearest_table((wx, wy))
+                except Exception:
+                    dt_ = 9.0
+                try:
+                    _, ds_ = prior.nearest_seat((wx, wy))
+                except Exception:
+                    ds_ = 9.0
+                r_, c_ = prior.rc(wx, wy)
+                win = prior.free[max(0, r_ - 2):r_ + 3, max(0, c_ - 2):c_ + 3] if prior.inb(r_, c_) else None
+                mapped = win is not None and win.size > 0 and not bool(win.all())
+                row["bound"] = ("furniture (layout-prior label)" if min(dt_, ds_) < 0.7 else
+                                "wall / fixed structure (layout-prior label)" if mapped else "unmapped obstacle")
+            else:
+                row["bound"] = "obstacle"
+        row["advance_m"] = corridor_admission(P_, row["bearing_deg"], e["max_advance_m"], people, cfg, env)["admitted_m"]
+        out.append(row)
+    return out
+
+
+def to_base(P_world, pose):
+    """World points -> the robot's gravity-levelled base frame through its own pose estimate (x, y, yaw)."""
+    P_ = np.asarray(P_world, float).reshape(-1, 3)
+    cy, sy = math.cos(pose[2]), math.sin(pose[2])
+    dx, dy = P_[:, 0] - pose[0], P_[:, 1] - pose[1]
+    return np.stack([cy * dx + sy * dy, -sy * dx + cy * dy, P_[:, 2]], 1)
+
+
 class _Recover:
     """Sensor-only recovery when the robot's own sigma stays above the walk limit after the stationary fixes (e2ediag_1: the Go2
     sat at sigma 0.67-0.81 m and the team retried surveys 50 times). Sequence, each step only from its own sensors:
@@ -905,7 +1043,9 @@ class _Recover:
       3. retrace its own breadcrumb trail (odometry-relative, no global pose) back to where its sigma was <= 0.45 m, at most
          recover_retrace_m at <= recover_speed with the live range guard, then match again;
       4. otherwise fail: the caller stops in place and reports."""
-    PLAN = ("still", "turn", "still", "sweep", "retrace", "still")
+    PLAN = ("still", "turn", "still", "sweep", "still")
+    # (retrace removed 2026-11-28: it walked up to recover_retrace_m above the sigma gate; e2ediag_3a seq 0004/0005 walked
+    # 1.7-1.9 m that way. Dhruv 00:00: above the gate only stationary recovery with clearance-checked turns.)
     # sweep (e2ediag_3a): the L1 wide matches near the entrance were rejected at inlier fraction 0.24-0.39 although the last one
     # agreed with the true error (diagnosis record fullCafeTrial/e2eDiag3/liveFindings2352); the head camera sees walls and
     # counters only in some directions, so it scans up to 4 headings 90 deg apart, standing still at each, and matches the
@@ -1375,6 +1515,7 @@ class SurveyTask:
         pose = c.body.pose()
         if self.t0 is None:
             self.t0 = t; self.start = pose
+            self.dist0 = float(getattr(getattr(c.body, "odom", None), "dist", 0.0) or 0.0)
         if self.last_xy is not None:
             self.path_m += float(np.linalg.norm(pose[:2] - self.last_xy))
         self.last_xy = pose[:2].copy()
@@ -1386,13 +1527,24 @@ class SurveyTask:
             seats_left = self.region_seats - self.seats_done
             if self.vi >= self.max_views or (self.vi > 0 and all(v >= self.done_cov for v in cov.values()) and not seats_left):
                 return self.report(t)
+            above_gate = getattr(c.body, "odom", None) is not None and c.own_sigma() > c.sigma_walk_limit
+            if above_gate and self.vi > 0:               # R5 (e2ediag_3a): no walking viewpoints above the 0.60 m sigma gate
+                return self.report(t, timeout=f"own sigma {c.own_sigma():.2f} m > walk limit {c.sigma_walk_limit:.2f} m: standing view only, no walking views")
+            if above_gate and not self.look_here:
+                self.look_here = True
+                self.standing_only = f"own sigma {c.own_sigma():.2f} m > walk limit {c.sigma_walk_limit:.2f} m at the start: one standing view"
+                c.event("survey_standing_only", sigma=round(c.own_sigma(), 3))
             if self.look_here and self.vi == 0:          # view 0: here, facing look_at (or the current heading); no walking
                 yaw_ = (math.degrees(math.atan2(self.look_at[1] - pose[1], self.look_at[0] - pose[0])) if self.look_at
                         else math.degrees(pose[2]))
                 v0 = {"xy": _r(pose[:2]), "yaw_deg": float(yaw_), "gain": 0.0, "here": True}
                 self.plan_log.append({"after_views": 0, "chosen": v0, "objective": "look from the current position (look_here)",
                                       "look_at": self.look_at})
-                self.views.append(v0); self.nav = _Nav(c, v0["xy"], v0["yaw_deg"]); self.stage = "go"
+                if above_gate:                           # standing view at the current heading: no navigator (no gate holds, no turns)
+                    v0["yaw_deg"] = float(math.degrees(pose[2]))
+                    self.views.append(v0); self.stage, self.settle_t = "settle", t
+                else:
+                    self.views.append(v0); self.nav = _Nav(c, v0["xy"], v0["yaw_deg"]); self.stage = "go"
                 c.event("view_planned", view=0, **v0)
                 return None
             v, info = c.planner.next_views(self.targets, pose[:2], c.people_xy(), k=6, seats_done=self.seats_done,
@@ -1528,12 +1680,18 @@ class SurveyTask:
         for r in self.targets:
             facts.append({"s": r, "p": "explored_fraction", "o": cov[r], "source": "perception", "sensor": "go2 head D435i depth (observed map)",
                           "observer": ROBOT})
+            if ok:                                     # R8: the catalog effect inspected_by(targets, self), only for a successful survey
+                facts.append({"s": r, "p": "inspected_by", "o": ROBOT, "source": "perception", "observer": ROBOT,
+                              "sensor": f"go2 head D435i: {n_good} views scanned (SAM 3 + VLM + depth)"})
         measured = {"identity_owner": "go2_team", "persons": persons, "tables_observed": self.tables, "visible_seats_xy": visible,
                     "target_regions": list(self.targets), "planned_views": n_plan, "scanned_views": n_scan, "skipped": self.skipped,
                     "view_errors": view_errors, "stopped_for_safety": fatal,
                     "explored_map": {**c.obs.summary(self.targets), "coverage_before": self.cov0, "files": maps},
                     "view_plans": self.plan_log,
-                    "go2": {"start": _r(self.start), "end": _r(pose), "path_m": round(self.path_m, 2)},
+                    "go2": {"start": _r(self.start), "end": _r(pose), "path_m": round(self.path_m, 2),
+                            "path_m_note": "sum of per-tick changes of the pose ESTIMATE (includes depth/lidar corrections and jitter); not used by sigma",
+                            "leg_odometry_m": round(float(getattr(getattr(c.body, "odom", None), "dist", 0.0) or 0.0) - getattr(self, "dist0", 0.0), 2)},
+                    "standing_only": getattr(self, "standing_only", None),
                     "scans": [{k: v for k, v in s.items() if k not in ("rgb", "map_points", "origin")} for s in self.scans],
                     "inputs": c.inputs()}
         ev = [e for s in self.scans for e in s.get("evidence", [])] + list(maps.values())
@@ -1591,6 +1749,283 @@ class NavigateTask:
 
 
 # ============================================================================================ the controller
+class LookAroundTask(SurveyTask):
+    """look_around(look_at=[x, y]?, headings=N?): NO walking. Turns in place through headings covering 360 deg with the head
+    D435i (each turn only when the live lidar shows the swept circle clear and no perceived person in the 0.5 m disk), scans
+    people and tables at every heading with the survey pipeline (SAM 3 + VLM confirmation + depth), and measures free space
+    per 30 deg sector from the live L1 lidar + head depth taken at each heading. Reported in the robot frame at the end."""
+
+    def __init__(self, ctl, cmd, max_views):
+        pr = dict(cmd.get("params") or {})
+        super().__init__(ctl, {**cmd, "params": {"targets": [], "max_views": 12}}, 12)
+        n = pr.get("headings")
+        try:
+            n = int(float(n)) if n is not None else 0
+        except Exception:
+            n = 0
+        fov = max(30.0, float(ctl.hfov) - 15.0)              # overlap between neighbouring views
+        self.n_heads = int(min(12, max(1, n))) if n else int(math.ceil(360.0 / fov))
+        la = pr.get("look_at")
+        self.look_at = [float(la[0]), float(la[1])] if isinstance(la, (list, tuple)) and len(la) >= 2 else None
+        self.look_here = False
+        self.heads, self.range_sets, self.turn_refused = None, [], None
+        self.stage = "next"
+
+    def step(self, t):
+        c = self.c
+        pose = c.body.pose()
+        if self.t0 is None:
+            self.t0, self.start = t, pose
+            self.dist0 = float(getattr(getattr(c.body, "odom", None), "dist", 0.0) or 0.0)
+            y0 = (math.atan2(self.look_at[1] - pose[1], self.look_at[0] - pose[0]) if self.look_at else float(pose[2]))
+            self.heads = [_wrap(y0 + 2.0 * math.pi * i / self.n_heads) for i in range(self.n_heads)]
+        if self.stage in ("scan_wait", "describe_wait"):
+            st = SurveyTask.step(self, t)
+            if self.stage == "plan":                     # SurveyTask finished a scan and moved on: next heading
+                self.stage = "next"
+            return st
+        if t - self.t0 > 60.0 + 40.0 * self.n_heads:
+            return self.report(t, timeout=f"look_around budget {60.0 + 40.0 * self.n_heads:.0f} sim s used")
+        if self.stage == "next":
+            if self.vi >= len(self.heads):
+                return self.report(t)
+            self.target_yaw, self.turn_t0, self.stage = self.heads[self.vi], t, "turn"
+        if self.stage == "turn":
+            e = _wrap(self.target_yaw - float(pose[2]))
+            if abs(e) < 0.08 or (t - self.turn_t0 > 10.0 and abs(e) < 0.35):
+                self.stage, self.settle_t = "settle", t
+                c.drive(0, 0, 0); return None
+            if t - self.turn_t0 > 10.0:
+                self.turn_refused = f"turn to heading {self.vi} not completed in 10 sim s (residual {math.degrees(e):.0f} deg)"
+                return self.report(t, timeout=self.turn_refused)
+            if not getattr(self, "_turn_ok", False):
+                lc = c.live_check(0.0, math.copysign(0.6, e))
+                d_p = c.nearest_person(pose[:2])[0]
+                if (lc is not None and lc.get("stop")) or d_p < c.disk_m or getattr(c.body, "lidar", None) is None:
+                    self.turn_refused = ("in-place turn refused: " + (lc or {}).get("reason", "") if lc and lc.get("stop") else
+                                         f"in-place turn refused: perceived person {d_p:.2f} m from the body (< {c.disk_m} m disk)"
+                                         if d_p < c.disk_m else "in-place turn refused: no live lidar")
+                    c.event("look_around_turn_refused", heading=self.vi, reason=self.turn_refused)
+                    return self.report(t, timeout=self.turn_refused)
+                self._turn_ok = True
+            c._recovery_motion = True                     # in-place rotation only (no translation)
+            c.drive(0.0, 0.0, math.copysign(max(0.4, min(0.8, 1.5 * abs(e))), e))
+            return None
+        if self.stage == "settle":
+            c.drive(0, 0, 0); c._recovery_motion = False; self._turn_ok = False
+            if t - self.settle_t > 1.0:
+                fr = c.capture()
+                if fr is None:
+                    if t - self.settle_t > 5.0:
+                        self.skipped.append({"view": self.vi, "reason": "no camera frame"}); self.vi += 1; self.stage = "next"
+                    return None
+                live = [p_ for (tt, p_) in c.lidar_live if c.sim_t - tt <= 0.5]
+                o = getattr(c.body, "odom", None)
+                self.range_sets.append({"yaw": float(o.yaw) if o is not None else float(pose[2]), "pose": [float(v) for v in pose[:3]],
+                                        "lidar": np.concatenate(live, 0) if live else np.zeros((0, 3))})
+                self.views.append({"xy": _r(pose[:2]), "yaw_deg": round(math.degrees(self.target_yaw), 1), "gain": 0.0, "here": True})
+                self.fut = c.submit(scan_job, c.perc, c.body.process, c.body.K, fr, f"cmd{self.seq}_look{self.vi}", c.ev_dir, c.prior)
+                self.fut_t = time.time(); self.stage = "scan_wait"
+            return None
+        return None
+
+    def report(self, t, timeout=None):
+        c = self.c
+        c._recovery_motion = False
+        pose = c.body.pose()
+        o = getattr(c.body, "odom", None)
+        yaw_end = float(o.yaw) if o is not None else float(pose[2])
+        P = []
+        for rs in self.range_sets:                         # lidar at each heading, rotated into the end base frame (in-place turns)
+            L = rs["lidar"]
+            if len(L):
+                a = rs["yaw"] - yaw_end; ca, sa = math.cos(a), math.sin(a)
+                P.append(np.stack([ca * L[:, 0] - sa * L[:, 1], sa * L[:, 0] + ca * L[:, 1], L[:, 2]], 1))
+        for sc in self.scans:                              # head depth (world through the own estimate) -> end base frame
+            if sc.get("map_points") is not None and len(sc["map_points"]):
+                P.append(to_base(sc["map_points"], [pose[0], pose[1], yaw_end]))
+        P = np.concatenate(P, 0) if P else np.zeros((0, 3))
+        ppl = [(*to_base([[q[0], q[1], 0.0]], [pose[0], pose[1], yaw_end])[0][:2], 0.25) for q in c.people_xy()]
+        self.free_space = free_space_sectors(P, ppl, [float(pose[0]), float(pose[1]), yaw_end], c.prior)
+        self.free_n = {"lidar_points": int(sum(len(rs["lidar"]) for rs in self.range_sets)), "depth_frames": len(self.scans)}
+        vis_idx = set()
+        for sc in self.scans:
+            if sc.get("pose") is not None and not sc.get("error"):
+                vis_idx |= c.planner.seats_seen_from(sc["pose"])
+        regs = sorted({c.prior.region_of(c.prior.seats[k]["pos"]) for k in vis_idx} - {None})
+        self.targets = regs or [r for r in [c.prior.region_of(pose[:2])] if r]
+        self.cov0 = {r: self.cov0.get(r, c.obs.coverage(r)) for r in self.targets}
+        return SurveyTask.report(self, t, timeout=timeout)
+
+    def finish(self, t):
+        c = self.c
+        sig = c.own_sigma()
+        res = SurveyTask.finish(self, t)
+        m = res.get("measured") or {}
+        for p_ in m.get("persons") or []:
+            p_["position_std"] = round(0.25 + sig, 3)      # camera range + the robot's own pose sigma
+        for f in res.get("facts") or []:
+            if f.get("p") == "observed_at":
+                f["position_std"] = round(0.15 + sig, 3)
+        yaw_end = float(getattr(getattr(c.body, "odom", None), "yaw", 0.0) or c.body.pose()[2])
+        m["free_space"] = {"frame": "robot base frame at the end of the look (0 deg = straight ahead, counter-clockwise +)",
+                           "world_heading_deg": round(math.degrees(yaw_end), 1), "sim_t": round(c.sim_t, 2), "sectors": self.free_space,
+                           "sources": "live L1 lidar at each heading + head D435i depth; labels from the layout prior via the own pose estimate",
+                           **self.free_n}
+        m["views"] = [{"heading_world_deg": v.get("yaw_deg"), "persons": [
+            {"xy": d.get("xy"), "range_m": d.get("range_m")} for d in (sc.get("dets") or []) if d.get("accepted")],
+            "tables": [tb.get("mapped_id") for tb in (sc.get("tables") or []) if tb.get("xy")], "error": sc.get("error")}
+            for v, sc in zip(self.views, self.scans)]
+        m["walked"] = "none (in-place turns only)"
+        m["turn_refused"] = self.turn_refused
+        m["own_sigma_m"] = round(sig, 3)
+        m["go2"]["leg_odometry_m"] = round(float(getattr(getattr(c.body, "odom", None), "dist", 0.0) or 0.0) - self.dist0, 2)
+        c.event("look_around_free_space", sectors=[[s_["bearing_deg"], s_["nearest_m"], s_["advance_m"], s_["bound"][:12]] for s_ in self.free_space])
+        return res
+
+
+class AdvanceTask:
+    """advance(bearing_deg, distance_m <= 2): sensor-relative walk. Turns in place to the bearing (robot frame), then walks
+    straight by waypoint following on its own odometry displacement, admitted and re-checked every 0.2 s on LIVE range data
+    (L1 lidar + head depth, corridor_admission: pack passing, disk and people clearances unchanged), at <= pass_speed. No map,
+    no global pose; the 0.60 m sigma gate of map-referenced walks does not apply (the goal is defined in the sensor frame), the
+    measured clearance does. Stops early and reports the distance actually walked when the clearance would be lost."""
+
+    def __init__(self, ctl, cmd):
+        self.c, self.cmd = ctl, cmd
+        pr = cmd.get("params") or {}
+        self.bearing = float(pr.get("bearing_deg"))
+        self.req = float(min(SENSOR_ENVELOPE["max_advance_m"], max(0.0, float(pr.get("distance_m")))))
+        self.stage, self.t0, self.log = "admit", None, []
+        self.walked, self.stop_reason, self.adm0 = 0.0, None, None
+
+    def live_points(self):
+        c = self.c
+        live = [p_ for (tt, p_) in c.lidar_live if c.sim_t - tt <= c.live_window_s]
+        P = [np.concatenate(live, 0)] if live else []
+        dep = getattr(c.body, "last_depth_m", None)
+        if dep is not None and c.sim_t - getattr(c, "_adv_dep_t", -1e9) > 0.0:
+            try:
+                Pw = backproject(dep, c.body.K, c.body.T_wc(), stride=8)
+                Pw = Pw[np.isfinite(Pw).all(1)]
+                pose = c.body.pose()
+                P.append(to_base(Pw, [pose[0], pose[1], pose[2]]))
+            except Exception:
+                pass
+        return np.concatenate(P, 0) if P else np.zeros((0, 3)), len(live)
+
+    def people(self):
+        c = self.c
+        pose = c.body.pose()
+        return [(*to_base([[q[0], q[1], 0.0]], [pose[0], pose[1], pose[2]])[0][:2], 0.25) for q in c.people_xy()]
+
+    def fail(self, why, extra=None):
+        c = self.c; c._sensor_relative_motion = False; c._recovery_motion = False
+        return c.result(False, why, [], self.measured(extra), [])
+
+    def measured(self, extra=None):
+        return {"mode": "sensor-relative advance (live L1 lidar + head depth; no map, no global pose)", "bearing_deg": self.bearing,
+                "requested_m": self.req, "admission": self.adm0, "walked_m": round(self.walked, 3), "stop_reason": self.stop_reason,
+                "clearance_log": self.log[-40:], "own_sigma_m": round(self.c.own_sigma(), 3), **(extra or {})}
+
+    def step(self, t):
+        c = self.c
+        o = getattr(c.body, "odom", None)
+        if self.t0 is None:
+            self.t0 = t
+        if o is None:
+            return self.fail("advance needs the robot's own odometry (sensor-relative motion)")
+        if getattr(c.body, "lidar", None) is None:
+            return self.fail("advance needs the live L1 lidar (clearance is measured, not mapped)")
+        down = c.people_down_for(t)
+        if down is not None and down > c.people_down_max_s:
+            return self.fail(f"people perception (SAM 3) unavailable for {down:.0f} s: person clearances cannot be kept")
+        if t - self.t0 > 30.0 + self.req / 0.1:
+            self.stop_reason = "time budget used"; return self.finish()
+        if self.stage == "admit":
+            P, nl = self.live_points()
+            if nl == 0:
+                if t - self.t0 < 2.0:
+                    return None                      # wait for the first live scans
+                return self.fail("no live lidar scan in the last 2 s")
+            adm = corridor_admission(P, self.bearing, self.req, self.people())
+            self.adm0 = adm
+            self.log.append({"t": round(t, 2), "stage": "admit", **{k: adm[k] for k in ("admitted_m", "limit", "nearest_ahead_m", "nearest_beside_m", "n_points", "people")}})
+            c.event("advance_admission", **adm)
+            if adm["admitted_m"] < 0.10:
+                self.stop_reason = f"refused: live clearance admits {adm['admitted_m']:.2f} m along {self.bearing:.0f} deg ({adm['limit']})"
+                return self.fail(self.stop_reason)
+            yaw = float(o.yaw)
+            self.heading = _wrap(yaw + math.radians(self.bearing))
+            if abs(math.radians(self.bearing)) > math.radians(5.0):
+                lc = c.live_check(0.0, math.copysign(0.6, self.bearing))
+                d_p = c.nearest_person(c.body.pose()[:2])[0]
+                if (lc is not None and lc.get("stop")) or d_p < c.disk_m:
+                    self.stop_reason = "refused: in-place turn not clear (" + ((lc or {}).get("reason") or f"person {d_p:.2f} m") + ")"
+                    return self.fail(self.stop_reason)
+                self.stage, self.turn_t0 = "turn", t
+            else:
+                self.stage = "start"
+        if self.stage == "turn":
+            e = _wrap(self.heading - float(o.yaw))
+            if abs(e) < 0.05 or t - self.turn_t0 > 10.0:
+                c.drive(0, 0, 0); c._recovery_motion = False
+                self.stage, self.settle_t = "settle", t; return None
+            c._recovery_motion = True
+            c.drive(0.0, 0.0, math.copysign(max(0.35, min(0.8, 1.5 * abs(e))), e)); return None
+        if self.stage == "settle":
+            c.drive(0, 0, 0)
+            if t - self.settle_t < 0.5:
+                return None
+            self.stage = "start"
+        if self.stage == "start":
+            P, _ = self.live_points()
+            adm = corridor_admission(P, math.degrees(_wrap(self.heading - float(o.yaw))), self.req, self.people())
+            self.goal = adm["admitted_m"]
+            self.log.append({"t": round(t, 2), "stage": "start", **{k: adm[k] for k in ("admitted_m", "limit", "nearest_ahead_m", "nearest_beside_m")}})
+            if self.goal < 0.10:
+                self.stop_reason = f"refused after the turn: live clearance admits {self.goal:.2f} m ({adm['limit']})"
+                return self.fail(self.stop_reason)
+            self.x0, self.y0, self.chk_t, self.prog_t, self.prog_w = float(o.x), float(o.y), -1e9, t, 0.0
+            self.stage = "walk"
+        if self.stage == "walk":
+            hx, hy = math.cos(self.heading), math.sin(self.heading)
+            self.walked = max(0.0, (float(o.x) - self.x0) * hx + (float(o.y) - self.y0) * hy)
+            rem = self.goal - self.walked
+            if rem <= 0.03:
+                self.stop_reason = self.stop_reason or ("reached the admitted distance" if self.goal < self.req - 0.03 else "reached the requested distance")
+                return self.finish()
+            if t - self.chk_t >= 0.2:                       # continuous admission on the live data
+                self.chk_t = t
+                P, nl = self.live_points()
+                adm = corridor_admission(P, math.degrees(_wrap(self.heading - float(o.yaw))), rem, self.people())
+                if len(self.log) < 400:
+                    self.log.append({"t": round(t, 2), "walked_m": round(self.walked, 3), "admitted_m": adm["admitted_m"], "limit": adm["limit"][:80],
+                                     "nearest_ahead_m": adm["nearest_ahead_m"], "nearest_beside_m": adm["nearest_beside_m"]})
+                if nl == 0 or adm["admitted_m"] < 0.03:
+                    self.stop_reason = ("stopped early: no live lidar scan" if nl == 0 else
+                                        f"stopped early: live clearance lost ahead ({adm['limit']})")
+                    return self.finish()
+                self.goal = min(self.goal, self.walked + adm["admitted_m"])
+            if self.walked - self.prog_w > 0.02:
+                self.prog_w, self.prog_t = self.walked, t
+            elif t - self.prog_t > 6.0:
+                self.stop_reason = "stopped early: no progress for 6 sim s (live range guard holding)"
+                return self.finish()
+            e = _wrap(self.heading - float(o.yaw))
+            c._sensor_relative_motion = True
+            c.drive(min(c.pass_speed, 0.2, 0.25 + rem), 0.0, float(np.clip(1.5 * e, -0.3, 0.3)))
+            return None
+        return None
+
+    def finish(self):
+        c = self.c
+        c.drive(0, 0, 0); c._sensor_relative_motion = False; c._recovery_motion = False
+        ok = self.walked >= 0.05
+        c.event("advance_done", walked_m=round(self.walked, 3), requested_m=self.req, reason=self.stop_reason)
+        return c.result(ok, None if ok else f"advance walked {self.walked:.2f} m: {self.stop_reason}", [], self.measured(), [])
+
+
 class Go2CafeController:
     robot, skills = ROBOT, SKILLS
 
@@ -1629,7 +2064,8 @@ class Go2CafeController:
         self.idle_watch_s = 2.0             # person check period while idle (no task)           # wait in place this long for perceived people to clear a path before a view is skipped   # retrace recovery: m/s cap and how far back along its own trail
         self.people_down_max_s = 6.0         # sim s of failing SAM 3 person checks tolerated while walking
         self._people_down_since, self._final_approach = None, False
-        self.trail, self._recovery_motion = [], False   # own-estimate breadcrumbs; True while the recovery retraces them (slow, guarded)
+        self.trail, self._recovery_motion = [], False
+        self._sensor_relative_motion = False   # True while advance walks (sensor-frame goal, live clearance; no global-sigma hold)   # own-estimate breadcrumbs; True while the recovery retraces them (slow, guarded)
         self.lidar_live, self.live_window_s, self._live_ev_t = [], 0.35, -1e9
         self.counts = {"commands": 0, "map_frames": 0}
         self.sigma_verified_frac = 0.05      # sigma per metre of depth-confirmed motion
@@ -1717,6 +2153,19 @@ class Go2CafeController:
                 if bad:
                     return self.result(False, f"unknown regions {bad} (known {sorted(self.prior.regions)})", [], {}, [])
                 self.task = SurveyTask(self, cmd, self.max_views)
+            elif sk == "look_around":
+                la = pr.get("look_at")
+                if la is not None and not (isinstance(la, (list, tuple)) and len(la) >= 2 and all(isinstance(v, (int, float)) for v in la[:2])):
+                    return self.result(False, f"look_around look_at must be [x, y] in metres, got {la!r}", [], {}, [])
+                self.task = LookAroundTask(self, cmd, self.max_views)
+            elif sk == "advance":
+                try:
+                    b_, d_ = float(pr.get("bearing_deg")), float(pr.get("distance_m"))
+                except Exception:
+                    return self.result(False, f"advance needs numeric bearing_deg and distance_m, got {pr!r}", [], {}, [])
+                if not (math.isfinite(b_) and math.isfinite(d_)) or d_ <= 0.0:
+                    return self.result(False, f"advance needs a finite bearing and a positive distance, got {pr!r}", [], {}, [])
+                self.task = AdvanceTask(self, cmd)
             elif sk == "navigate_to":
                 tgt = pr.get("target")
                 if tgt in self.prior.tables and not (isinstance(pr.get("goal"), (list, tuple)) and len(pr["goal"]) == 3):
@@ -1735,6 +2184,13 @@ class Go2CafeController:
     def step(self, sim_t: float, dt: float) -> Optional[dict]:
         self.sim_t = sim_t
         if self.task is None:
+            # idle: keep perceiving (0eccc79's idle person watch never ran because this returned before _people_tick)
+            if self.idle_watch_s and self.body.ensure_bound() and not self.body.fallen():
+                if sim_t - self.last_fetch_t >= 0.1:
+                    self.body.fetch_latest(); self.last_fetch_t = sim_t
+                    self._localize(sim_t)
+                self._people_tick(sim_t)
+                self._lidar_tick(sim_t)
             return None
         if self.body.fallen():
             self.drive(0, 0, 0)
@@ -2015,8 +2471,10 @@ class Go2CafeController:
             return vx, vy, wz
         lc = None
         if getattr(self.body, "odom", None) is not None and self.own_sigma() > self.sigma_walk_limit and abs(vx) + abs(vy) > 1e-6:
-            lc = self.live_check(vx, wz) if self._recovery_motion else None
-            if lc is None:                                   # no translation above the limit (except the guarded retrace)
+            # map-referenced walks: no translation above the limit. advance (sensor-frame goal) keeps walking on its measured
+            # live clearance at the slow cap; it is refused without a live lidar reading.
+            lc = self.live_check(vx, wz) if (self._recovery_motion or self._sensor_relative_motion) else None
+            if lc is None:
                 self.counts["sigma_hold_ticks"] = self.counts.get("sigma_hold_ticks", 0) + 1
                 vx = vy = 0.0
             else:
@@ -2079,7 +2537,7 @@ class Go2CafeController:
                 self.event("map_error", error=f"{type(e).__name__}: {e}")
             self.map_fut = None
         busy_scan = isinstance(self.task, SurveyTask) and self.task.stage in ("scan_wait", "describe_wait")
-        walking = isinstance(self.task, NavigateTask) or (isinstance(self.task, SurveyTask) and not busy_scan)
+        walking = isinstance(self.task, (NavigateTask, AdvanceTask)) or (isinstance(self.task, SurveyTask) and not busy_scan)
         if self.map_fut is None and not busy_scan and not walking and (self._force_map or t - self.last_map_t >= self.map_period):
             fr = self.capture()
             if fr is not None:
@@ -2182,7 +2640,7 @@ class Go2CafeController:
             except Exception as e:
                 self.event("people_error", error=f"{type(e).__name__}: {e}"[:200]); self.people_down(t)
             self.people_fut = None
-        walking = isinstance(self.task, NavigateTask) or (isinstance(self.task, SurveyTask) and self.task.stage not in ("scan_wait", "describe_wait"))
+        walking = isinstance(self.task, (NavigateTask, AdvanceTask)) or (isinstance(self.task, SurveyTask) and self.task.stage not in ("scan_wait", "describe_wait"))
         # idle watch (e2ediag_2b: a seated guest was in the Go2's own head camera from sim 62 s to 958 s while it stood idle, and
         # nothing recorded her): with no task the same person check runs every 2 s, so the robot keeps observing and publishes
         # anonymous sightings (person_observations in ready.json) for every team's memory.
@@ -2202,7 +2660,8 @@ class Go2CafeController:
     def inputs(self) -> Dict[str, Any]:
         return {"observed": ["go2 head D435i RGB-D (SAM 3 masks, %s pointing, aligned depth)" % self.perc.vlm, "observed occupancy map (head depth)"],
                 "layout_prior": [self.prior.source + ": navigation map, region boxes, seat/table ids, docks"],
-                "simulator": [POSE_SOURCE], "not_used": ["layout people", "seat occupied_by", "scenario ids", "customer registry (team-owned)"]}
+                "pose": [POSE_SOURCE if self.body_pose_is_sim() else POSE_SOURCE_LEG],
+                "simulator": [POSE_SOURCE] if self.body_pose_is_sim() else [], "not_used": ["layout people", "seat occupied_by", "scenario ids", "customer registry (team-owned)"]}
 
     def score(self, seq, persons, tables):
         """Scoring only (never in the result): nearest simulator person prim to each perceived person."""

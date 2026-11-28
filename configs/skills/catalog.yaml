@@ -51,11 +51,29 @@ skills:
   survey:
     description: "visit each listed area/entity and look at everything there (status indicators, people, objects)"
     params: {targets: entity_list}
+    optional: {look_here: string, look_at: string}
     requires: {mobile: true, sensor_any: [rgb_camera, rgbd_camera]}
     pre: []
     effects: ["inspected_by(targets, self)"]
     success: "every target inspected; observations ingested into shared memory"
     nominal_s: 60
+  look_around:
+    description: "stay in place and turn through headings covering 360 deg with the head camera; at each heading detect people and tables (camera + depth) and measure free space per 30 deg sector from live lidar and depth (no walking)"
+    params: {}
+    optional: {look_at: string, headings: string}
+    requires: {sensor_any: [rgbd_camera]}
+    pre: []
+    effects: []
+    success: "views scanned; people and tables with positions; free space per sector in the robot frame"
+    nominal_s: 40
+  advance:
+    description: "walk straight along a bearing in the robot's own frame (degrees, counter-clockwise from straight ahead) for up to 2 m, admitted and re-checked on live lidar and depth only (no map, no global pose); stops early and reports the distance walked when the live clearance would be lost"
+    params: {bearing_deg: string, distance_m: string}
+    requires: {mobile: true, sensor_any: [lidar]}
+    pre: []
+    effects: []
+    success: "walked distance and the live clearance measured on the way"
+    nominal_s: 15
   inspect:
     description: "look at an entity from close range and record what it shows (status panels, labels, parts)"
     params: {target: entity}

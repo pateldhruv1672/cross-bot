@@ -210,18 +210,22 @@ class Go2Planner(PlannerAgent):
             pose = robot_pose(self.ctx.mem(), self.ctx.robot)
         except Exception:
             pass
-        pose_txt = (f"x {pose[0]:.2f}, y {pose[1]:.2f}, position uncertainty {pose[2]:.2f} m" if pose else "unknown")
+        yaw_now = None
+        try:
+            fs_ = [f for f in self.ctx.mem().facts.values() if f.subject == self.ctx.robot and f.predicate == "at_position"
+                   and f.valid_to is None and isinstance(f.obj, list) and len(f.obj) >= 3]
+            if fs_:
+                yaw_now = float(max(fs_, key=lambda f: float(f.valid_from)).obj[2])
+        except Exception:
+            pass
         try:
             from ..core.clearance import envelope
             lim = float(envelope(self.ctx.pack)["sigma_limit_m"])
         except Exception:
             lim = 0.6
-        if pose and pose[2] > lim:     # what the executor does (go2 cafe controller _Nav): every walk, to any place, stops first
-            pose_txt += (f". That is above the {lim:.2f} m your walks need: any walk (to any place, also a safe area) first stands "
-                         f"still and tries to re-localise from your own lidar and head camera, and fails the walk if that does not work")
-        # places the robot may walk to from memory (e2ediag_2b duty catch-22: after one failed survey the repeat gate refused every
-        # survey while the planner could not move, so its pose and sigma never changed): safe areas (open floor, registered from the
-        # occupancy map), its own dock, and the regions. Listed as facts; the planner decides whether moving helps.
+        pose_txt = (f"x {pose[0]:.2f}, y {pose[1]:.2f}" + (f", heading {yaw_now:.0f} deg" if yaw_now is not None else "")
+                    + f", position uncertainty {pose[2]:.2f} m (map-referenced walks need <= {lim:.2f} m"
+                    + (": ABOVE, so navigate_to and survey viewpoints do not walk now" if pose[2] > lim else "") + ")") if pose else "unknown"
         g_ = self.ctx.mem()
         safe = sorted(eid for eid, e in (getattr(g_, "entities", {}) or {}).items() if (getattr(e, "attrs", None) or {}).get("safe_area"))
         docks = sorted(eid for eid in (getattr(g_, "entities", {}) or {}) if eid == f"{self.ctx.robot}_dock")
@@ -231,12 +235,15 @@ class Go2Planner(PlannerAgent):
             + [f"- {eid}: your dock" for eid in docks] + [f"- {r}: the region itself" for r in regions]) or "- none known"
         self._duty_walk_to = set(walk_to)
         seen_txt = self.recent_sightings(cust, now)
-        prompt = f"""You are the planner of the Go2 quadruped in a cafe. Nobody gives you a task right now. Decide whether to look around now, and where.
+        look_txt = self.last_look_text(now, pose, yaw_now)
+        cost_txt = self.cost_text()
+        prompt = f"""You are the planner of the Go2 quadruped in a cafe. Nobody gives you a task right now. Choose ONE next step, or none.
 Your job: keep the shared customer memory true (who is in the cafe, where they sit, who arrived, who left) so the other robots can serve them.
-Regions you can survey: {regions}
+Your own position estimate: {pose_txt}
+Your last look around (free space measured from your own lidar and depth; bearings are relative to your CURRENT heading, counter-clockwise positive):
+{look_txt}
 Your last survey of each region and its outcome:
 {last}
-Your own position estimate: {pose_txt}
 Your recent steps and their outcomes (newest first):
 {recent}
 Customers in memory:
@@ -245,13 +252,18 @@ Door states in memory: {doors or 'unknown'}
 Open requests from other robots: {json.dumps(offers) if offers else 'none'}
 People seen in the last 30 s by any robot's own sensors that are NOT in customer memory (anonymous sightings, not identified):
 {seen_txt}
-Places you can walk to (navigate_to):
+Places navigate_to accepts:
 {place_lines}
-Walking changes where you see from; in a safe area you can stop, turn and re-localise against the walls with room around you.
-A serve_coffee handover asks the coffee station to make a coffee for one customer; the delivery follows from there. Served status comes from shared memory: a customer is served only when a robot recorded a sensor-verified delivery to them; arrival is context, not a reason by itself.
-Rules of thumb: a failed survey leaves that region unsurveyed, so look at why it failed before deciding (a repeat with nothing changed in memory or in your own position estimate will be returned by your prediction check, so standing still and asking again does not help); survey a region that was never surveyed; re-survey where customers sit when your knowledge is older than about 60 s or a door event suggests someone arrived or left; a present, seated customer whose served status is NO and who has no active order may want a coffee, whether they arrived while you watched or were already there: you decide whether and for whom to offer serve_coffee (never while served status or orders are UNKNOWN); otherwise stay idle (surveys cost time and battery).
-A survey can start by scanning from where you stand: add "look_here": true and optionally "look_at": [x, y] (it then turns toward that point first, then continues with other viewpoints).
-Answer only JSON: {{"plan": [{{"skill": "survey", "params": {{"targets": ["<region>"], "look_here": false, "look_at": null}}}}] or [{{"skill": "navigate_to", "params": {{"target": "<place>"}}}}] or [{{"skill": "offer_handover", "params": {{"kind": "serve_coffee", "person": "<customer id>"}}}}] or [], "why": "<one sentence>"}}"""
+Typical cost of each step from your own history:
+{cost_txt}
+Your steps:
+- look_around {{"look_at": [x, y] or omitted, "headings": n or omitted}}: stays in place and turns through 360 deg; people and tables at each heading and free space per 30 deg sector. Never walks.
+- advance {{"bearing_deg": degrees relative to your current heading (counter-clockwise +, 0 = straight ahead), "distance_m": up to 2.0}}: walks straight on live lidar/depth clearance only (no map, no position estimate); refused or stopped early when the clearance would be lost, and reports the distance walked.
+- survey {{"targets": ["<region>"], "look_here": true/false, "look_at": [x, y] or null}}: viewpoints chosen by code on the layout map and reached by map navigation (a map-referenced walk); look_here scans from where you stand first.
+- navigate_to {{"target": "<place>"}}: map navigation to a place (a map-referenced walk).
+- offer_handover {{"kind": "serve_coffee", "person": "<customer id>"}}: asks the coffee station to make a coffee for one customer; the delivery follows. The system refuses it while served status or orders are UNKNOWN, for a served customer, or with an active order.
+Facts about the checks: your prediction check returns a step identical to one that just failed unless memory or your own pose changed since; safety checks run after your choice. Served status comes from shared memory (a robot recorded a sensor-verified delivery); arrival is context only.
+Answer only JSON: {{"plan": [<one step as {{"skill": "<name>", "params": {{...}}}}>] or [], "why": "<one sentence>"}}"""
         out, txt, dt = self.ctx.planner.ask_json(prompt, key="plan")
         plan = (out or {}).get("plan") or []
         step = plan[0] if plan and isinstance(plan[0], dict) else None
@@ -268,6 +280,30 @@ Answer only JSON: {{"plan": [{{"skill": "survey", "params": {{"targets": ["<regi
                 self.ctx.journal("duty_step_refused", step=step, reason=f"{tgt!r} is not a place this robot can walk to ({sorted(self._duty_walk_to)})")
                 return None
             return {"skill": "navigate_to", "params": {"target": tgt}, "why": (out or {}).get("why") or "planner decided to move"}
+        if step and step.get("skill") == "look_around":
+            sp = step.get("params") or {}
+            params = {}
+            la = sp.get("look_at")
+            if isinstance(la, (list, tuple)) and len(la) >= 2 and all(isinstance(v, (int, float)) for v in la[:2]):
+                params["look_at"] = [round(float(la[0]), 2), round(float(la[1]), 2)]
+            try:
+                h_ = int(float(sp.get("headings"))) if sp.get("headings") is not None else None
+            except Exception:
+                h_ = None
+            if h_ is not None and 1 <= h_ <= 12:
+                params["headings"] = h_
+            return {"skill": "look_around", "params": params, "why": (out or {}).get("why") or "planner decided to look around"}
+        if step and step.get("skill") == "advance":
+            sp = step.get("params") or {}
+            try:
+                b_, d_ = float(sp.get("bearing_deg")), float(sp.get("distance_m"))
+            except Exception:
+                self.ctx.journal("duty_step_refused", step=step, reason="advance needs numeric bearing_deg and distance_m"); return None
+            if not (math.isfinite(b_) and math.isfinite(d_)) or not (0.0 < d_ <= 2.0) or not (-180.0 <= b_ <= 180.0):
+                self.ctx.journal("duty_step_refused", step=step, reason=f"advance bearing must be in [-180, 180] deg and distance in (0, 2] m, got {b_}, {d_}")
+                return None
+            return {"skill": "advance", "params": {"bearing_deg": round(b_, 1), "distance_m": round(d_, 2)},
+                    "why": (out or {}).get("why") or "planner decided to advance"}
         if not step or step.get("skill") != "survey":
             return None
         sp = step.get("params") or {}
@@ -283,6 +319,48 @@ Answer only JSON: {{"plan": [{{"skill": "survey", "params": {{"targets": ["<regi
         elif sp.get("look_here") is True:
             params["look_here"] = True
         return {"skill": "survey", "params": params, "why": (out or {}).get("why") or "planner decided to survey"}
+
+    def last_look_text(self, now, pose, yaw_now) -> str:
+        """The last look_around result (Go2Exploration keeps it in ctx.extra['last_look']) as facts relative to the current
+        heading: per 30 deg sector the nearest return, the distance advance would admit there, what bounds it; what each view saw."""
+        lk = self.ctx.extra.get("last_look")
+        if not lk:
+            return "none yet"
+        h_end = float(lk.get("world_heading_deg") or 0.0)
+        rot = (h_end - yaw_now) if yaw_now is not None else 0.0
+        moved = ""
+        if pose and lk.get("pose"):
+            d_ = math.dist(pose[:2], lk["pose"][:2])
+            if d_ > 0.2:
+                moved = f" You have moved about {d_:.1f} m since (estimate), so these readings are from where you were."
+        rows = []
+        for s_ in lk.get("sectors") or []:
+            b_ = ((float(s_["bearing_deg"]) + rot + 180.0) % 360.0) - 180.0
+            rows.append(f"  {b_:+5.0f} deg: nearest {s_.get('nearest_m') if s_.get('nearest_m') is not None else 'none within 4 m'}"
+                        f"{' m' if s_.get('nearest_m') is not None else ''}, advance admits {s_.get('advance_m')} m, bound: {s_.get('bound')}")
+        views = []
+        for v in lk.get("views") or []:
+            hb = ((float(v.get("heading_world_deg") or 0.0) - (yaw_now or 0.0) + 180.0) % 360.0) - 180.0
+            ppl = v.get("persons") or []
+            views.append(f"  view at {hb:+.0f} deg: {len(ppl)} person(s)" + (f" at {[p_.get('xy') for p_ in ppl]}" if ppl else "")
+                         + (f", tables {v.get('tables')}" if v.get("tables") else "") + (f", error: {str(v.get('error'))[:60]}" if v.get("error") else ""))
+        return (f"{int(now - float(lk.get('t') or now))} s ago.{moved}\n" + "\n".join(rows) + ("\n" + "\n".join(views) if views else ""))
+
+    def cost_text(self) -> str:
+        """Median simulated seconds per step kind from this robot's own executed steps (ctx.extra['step_costs']); the catalog's
+        nominal seconds where there is no history yet."""
+        costs = self.ctx.extra.get("step_costs") or {}
+        rows = []
+        for sk in ("look_around", "advance", "survey", "navigate_to"):
+            xs = [float(c_["sim_s"]) for c_ in costs.get(sk) or [] if c_.get("sim_s") is not None]
+            if xs:
+                xs.sort(); rows.append(f"- {sk}: median {xs[len(xs) // 2]:.0f} sim s over {len(xs)} run(s)")
+            else:
+                try:
+                    rows.append(f"- {sk}: no history yet (catalog nominal {self.ctx.catalog.get(sk).nominal_s:.0f} s)")
+                except Exception:
+                    rows.append(f"- {sk}: no history yet")
+        return "\n".join(rows)
 
     def recent_sightings(self, cust, now, max_age_s: float = 30.0) -> str:
         """Anonymous person sightings (sees_person, E4 contract) from ANY robot in the last max_age_s, newest per person (a walking
@@ -360,6 +438,16 @@ class Go2Exploration(ExecutorAgent):
             state = {**state, "step": {**step, "params": pr}}
         out = super().run(state)
         res = (out or {}).get("result") or {}
+        m_ = res.get("measured") if isinstance(res.get("measured"), dict) else {}
+        if m_.get("free_space"):                    # look_around: free space + what was seen, for the planner's next decision
+            fs_ = m_["free_space"]
+            self.ctx.extra["last_look"] = {"t": time.time(), "sim_t": fs_.get("sim_t"), "world_heading_deg": fs_.get("world_heading_deg"),
+                                           "sectors": fs_.get("sectors"), "views": m_.get("views"),
+                                           "pose": (m_.get("go2") or {}).get("end")}
+        if step.get("skill"):                       # this robot's own cost history per step kind (simulated seconds)
+            self.ctx.extra.setdefault("step_costs", {}).setdefault(step["skill"], []).append(
+                {"sim_s": res.get("sim_time_s"), "wall_s": round(time.time() - self.ctx.extra["step_t0"], 1), "ok": bool(res.get("success"))})
+            self.ctx.extra["step_costs"][step["skill"]] = self.ctx.extra["step_costs"][step["skill"]][-20:]
         if self.ctx.body.privileged:
             fallback(self.ctx, "F7", "go2_exploration", "symbolic world: robot pose and visibility from the world service (privileged_sim); live executor uses map views + A*, simulator base pose (labelled)")
         self.ctx.extra["last_survey_t"] = time.time()
@@ -437,7 +525,8 @@ class Go2CustomerMemory(VerifierAgent):
             return reason
         reg = self.ctx.extra["registry"]
         dets, vis, mode = self.detections(state)
-        regions = list(((state.get("step") or {}).get("params") or {}).get("targets") or ["seating_area"])
+        regions = list(((state.get("step") or {}).get("params") or {}).get("targets") or
+                       ((state.get("result") or {}).get("measured") or {}).get("target_regions") or ["seating_area"])
         out = self.ctx.extra["cm_agent"].invoke({"detections": dets, "visible": vis, "regions": regions, "t": round(time.time(), 2)})
         now = time.time()
         for d in out["decisions"]:
@@ -536,6 +625,30 @@ def rule_doorway_clear(step, state, ctx):
     return None
 
 
+def rule_sensor_step_args(step, state, ctx):
+    """look_around / advance arguments (the executor re-checks; the live clearance itself is measured on the body: an in-place
+    turn needs the 0.5 m disk clear on the live lidar, advance its swept corridor)."""
+    sk, p = step.get("skill"), dict(step.get("params") or {})
+    if sk == "advance":
+        try:
+            b_, d_ = float(p.get("bearing_deg")), float(p.get("distance_m"))
+        except Exception:
+            return "advance needs numeric bearing_deg and distance_m"
+        if not (-180.0 <= b_ <= 180.0) or not (0.0 < d_ <= 2.0):
+            return f"advance bearing must be in [-180, 180] deg and distance in (0, 2] m (got {b_}, {d_})"
+    if sk == "look_around":
+        la, h_ = p.get("look_at"), p.get("headings")
+        if la is not None and not (isinstance(la, (list, tuple)) and len(la) >= 2 and all(isinstance(v, (int, float)) for v in la[:2])):
+            return f"look_around look_at must be [x, y] (got {la!r})"
+        if h_ is not None:
+            try:
+                if not 1 <= int(float(h_)) <= 12:
+                    return f"look_around headings must be 1..12 (got {h_})"
+            except Exception:
+                return f"look_around headings must be a number (got {h_!r})"
+    return None
+
+
 class Go2Audit(MemoryAuditNode):
     def run(self, state):
         out = super().run(state)
@@ -573,15 +686,15 @@ def build_team(ctx) -> RobotTeam:
             except Exception:
                 return None
     ctx.extra["cm_agent"] = build_customer_memory_agent(reg, llm=llm, arrival_id=None, arrival_evidence=arrival_evidence_from(ctx.mem))
-    planner = Go2Planner(AgentSpec("go2_planner", "planner", "goal-level planner; decides when and where to survey from memory",
-                                   tools=["survey", "locate_person", "offer_handover", "claim", "accept", "complete"], model="qwen3.5-35b-a3b"), ctx)
+    planner = Go2Planner(AgentSpec("go2_planner", "planner", "goal-level planner; chooses one step (look around, advance on live clearance, survey, navigate, offer) from memory",
+                                   tools=["look_around", "advance", "survey", "navigate_to", "offer_handover", "claim", "accept", "complete"], model="qwen3.5-35b-a3b"), ctx)
     agents = [
-        Go2Exploration(AgentSpec("go2_exploration", "worker", "map-based next-best-view surveys, A* navigation, person search",
+        Go2Exploration(AgentSpec("go2_exploration", "worker", "runs the chosen step on the body: look_around, advance (live clearance), survey, navigate_to",
                                  tools=["body.execute"], handles=["*"]), ctx),
         Go2CustomerMemory(AgentSpec("go2_customer_memory", "verifier", "who is who: position + appearance association, arrivals, departures; persistent registry",
-                                    tools=["store", "customer_memory_graph"], model="qwen3.5-35b-a3b + sam3", after=["survey", "locate_person"]), ctx),
+                                    tools=["store", "customer_memory_graph"], model="qwen3.5-35b-a3b + sam3", after=["survey", "locate_person", "look_around"]), ctx),
         SafetyNode(AgentSpec("go2_safety", "safety", "hard pre-execution checks: customer clearance, doorway, base rules"), ctx,
-                   rules=[rule_not_onto_customer, rule_doorway_clear]),
+                   rules=[rule_not_onto_customer, rule_doorway_clear, rule_sensor_step_args]),
         Go2Audit(AgentSpec("go2_audit", "audit", "effects vs fresh memory; registry consistency conflicts", tools=["store"]), ctx),
         FormationMonitor(AgentSpec("go2_formation", "monitor", "during walks: publishes walk intent and own-pose telemetry; on a shared leg keeps "
                                    "single-file spacing from the partner's published telemetry", tools=["EventLog", "own executor speed"], fanout=True), ctx),
