@@ -28,6 +28,35 @@ def holding_of(state, arms) -> Dict[str, Optional[str]]:
 
 
 CAL_NS, CAL_KEY = "station_calibration", "last"
+CAL_MAX_AGE_S = 12 * 3600      # a remembered declaration older than this is not reused (env CROSSBOT_XARM_CAL_MAX_AGE_S)
+
+
+def calibration_binding(ctx):
+    """What a remembered calibration must match to be reused: the run (memory namespace and CROSSBOT_RUN_DIR) and the scene
+    (environment pack name and profile). A store that survives into another run or station setup is never reused."""
+    import os
+    pack = getattr(ctx, "pack", None)
+    return {"namespace": str(getattr(getattr(ctx, "canvas", None), "ns", "") or ""), "run_dir": os.environ.get("CROSSBOT_RUN_DIR") or "",
+            "pack": str(getattr(pack, "name", "") or ""), "profile": str(getattr(pack, "profile", "") or ""), "robot": ctx.robot}
+
+
+def _usable(ctx, rec):
+    """None when the remembered record may be reused, else the reason it may not."""
+    import os
+    if not isinstance(rec, dict) or not rec.get("calibration"):
+        return "no record"
+    want, got = calibration_binding(ctx), rec.get("binding") or {}
+    diff = sorted(k for k in want if got.get(k) != want[k])
+    if diff:
+        return "bound to another run or scene (" + ", ".join(diff) + ")"
+    try:
+        max_age = float(os.environ.get("CROSSBOT_XARM_CAL_MAX_AGE_S") or CAL_MAX_AGE_S)
+    except ValueError:
+        max_age = CAL_MAX_AGE_S
+    age = time.time() - float(rec.get("t") or 0)
+    if age > max_age:
+        return f"older than {max_age:.0f} s ({age:.0f} s)"
+    return None
 
 
 def remember_calibration(ctx, cal, agent, task=None):
@@ -37,12 +66,12 @@ def remember_calibration(ctx, cal, agent, task=None):
     if not cal:
         return
     rec = {"calibration": cal, "source": "executor declaration in an inspect result (interface fact, not a memory fact)",
-           "agent": agent, "task": task, "t": time.time()}
+           "agent": agent, "task": task, "t": time.time(), "binding": calibration_binding(ctx)}
     extra = getattr(ctx, "extra", None)
     prev = (extra or {}).get("xarm_station_calibration") if isinstance(extra, dict) else None
     if isinstance(extra, dict):
         extra["xarm_station_calibration"] = rec
-    if prev and prev.get("calibration") == cal:
+    if prev and prev.get("calibration") == cal and prev.get("binding") == rec["binding"] and time.time() - float(prev.get("t") or 0) < 600:
         return
     if ctx.store is not None:
         try:
@@ -54,14 +83,24 @@ def remember_calibration(ctx, cal, agent, task=None):
 
 def last_calibration(ctx):
     """The last declared station calibration from any earlier inspect of this team (in-process cache, else the robot's store
-    item); None when the executor has not declared one yet. Returns the record (calibration + source + t)."""
+    item); None when none was declared in THIS run and scene, or it is older than the max age. Returns the record
+    (calibration + source + t + binding). A rejected record is journalled once and never used."""
     extra = getattr(ctx, "extra", None)
     rec = extra.get("xarm_station_calibration") if isinstance(extra, dict) else None
+    if rec is not None and _usable(ctx, rec):
+        rec = None
     if rec is None and ctx.store is not None:
         try:
             it = ctx.store.get(("robot", ctx.robot, CAL_NS), CAL_KEY)
             rec = getattr(it, "value", None) if it is not None else None
         except Exception:
+            rec = None
+        why = _usable(ctx, rec) if rec else None
+        if rec and why:
+            key = ("xarm_cal_rejected", why)
+            if isinstance(extra, dict) and not extra.get(key):
+                extra[key] = True
+                ctx.journal("station_calibration_not_reused", why=why, stored_binding=rec.get("binding"), binding=calibration_binding(ctx))
             rec = None
         if rec and isinstance(extra, dict):
             extra["xarm_station_calibration"] = rec
