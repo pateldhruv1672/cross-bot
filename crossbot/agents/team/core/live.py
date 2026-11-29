@@ -47,6 +47,7 @@ def convert_facts(res: Dict[str, Any], executor: str, project: Optional[Dict[str
         out.append({"subject": s2, "predicate": p, "obj": o2, "source": f.get("source") or "unknown", "position": f.get("position"),
                     **({"position_std": f["position_std"]} if f.get("position_std") is not None else {}),
                     "provenance": f"live:{executor}:{res.get('seq')}", "t": f.get("t"),
+                    **{k: f[k] for k in ("assumed", "measured", "support_measured") if type(f.get(k)) is bool},
                     **({"executor_ids": [x for x in (s, o) if isinstance(x, str) and project.get(x, x) != x]} if (s2 != s or o2 != o) else {})})
     return out
 
@@ -384,7 +385,8 @@ class CoreLiveWorldServer(LiveWorldServer):
                 "facts": facts, "entities": entities_from_facts(facts, self.pack_types, proj, ex, res.get("seq")), "projection": proj, "evidence": list(res.get("evidence") or []) + [f"live:{ex}:{res.get('seq')}"],
                 "measured": res.get("measured"), "fallbacks": list(res.get("fallbacks") or []), "arm": res.get("arm", self._arm.get(robot)),
                 "sim_time_s": (res.get("sim_t1") or 0) - (res.get("sim_t0") or 0) if res.get("sim_t1") is not None else None,
-                "backend": "live:" + ex, "source": "live", "raw": res}
+                "backend": "live:" + ex, "source": "live", "raw": res,
+                "seq": res.get("seq"), "executor": ex, "t_wall": res.get("t_wall")}
 
     def _physics(self, executor: str, robot: str, skill: str, params: Dict[str, Any]) -> Dict[str, Any]:
         arm = self._arm.pop(robot, None)

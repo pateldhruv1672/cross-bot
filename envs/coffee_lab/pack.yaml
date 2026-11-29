@@ -185,3 +185,28 @@ profiles:               # named trial profiles (crossbot/core/envpack.py apply_p
         success: ["brewed_with(coffee_machine, $cup)", "on($cup, tray)"]
       deliver_tray:
         preconditions: ["on($cup, tray)", "brewed_with(coffee_machine, $cup)", "not held_by(tray, *)", "sitting_at($person, ?table)"]
+
+  verified-press-assumed-fill:
+    note: "Dhruv 2026-11-29 brewPolicy (parallelRun/autonomousCafeAcceptance/brewPolicy, mode verified_press_assumed_fill): the press is verified from the station's own sensing (button travel + effort) with the cup measured in the slot; after the machine's full declared cycle the station writes assumed_contents(cup, coffee) with assumed=true, measured=false. The fill is a disclosed assumption, never a measurement; no liquid-level check, no repeat press. Placement and release stay sensor-verified."
+    remove_rules: [brew]
+    remove_handovers: [stand_at_guest_table]
+    rules:
+      - {name: brew_actuation, if: ["state(coffee_machine, activated)", "on(?m, coffee_machine)"], then: ["brewed_with(coffee_machine, ?m)"],
+         trigger: "state(coffee_machine, activated)",
+         note: "brewed_with only from the station's own measurements (verified press while the cup was measured in the slot); the fill is assumed separately by the station (assumed_contents), never by this rule"}
+    handovers:
+      serve_coffee:
+        description: "Brew with a sensor-verified press and full machine cycle; assume fill, then place and release on the designated support. The station table is the default; tray delivery requires an explicit handoff."
+        preconditions: ["not held_by($cup, *)"]
+        params:
+          person: {type: entity, default: guest_1}
+          cup: {type: entity, default: mug_1, bound_at: accept}
+          # where the finished cup stands: the station's table (a free perceived spot) unless the order is an explicit G1 handoff,
+          # which names support: tray
+          support: {type: entity, default: xarm_station, description: "xarm_station (table) by default; tray only for an explicit G1 handoff"}
+        success: ["brewed_with(coffee_machine, $cup)", "assumed_contents($cup, coffee)", "on($cup, $support)", "not held_by($cup, *)"]
+        emits:
+          - {kind: cup_ready, offer: false, when: ["assumed_contents($cup, coffee)", "on($cup, $support)"], params: {cup: $cup, support: $support}}
+          - {kind: deliver_tray, when: ["on($cup, tray)", "assumed_contents($cup, coffee)"], params: {cup: $cup, person: $person}}
+      deliver_tray:
+        preconditions: ["on($cup, tray)", "brewed_with(coffee_machine, $cup)", "assumed_contents($cup, coffee)", "not held_by(tray, *)", "sitting_at($person, ?table)"]

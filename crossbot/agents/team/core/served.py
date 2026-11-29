@@ -228,6 +228,8 @@ def record_if_delivered(ctx, state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return None
     cup = env.get("cup") or params.get("cup")
     prof = trial_profile(ctx)
+    if prof == "verified-press-assumed-fill":
+        return refuse("fill is assumed, not measured; order-attributed brew and placement are reported separately")
     if prof in FILL_UNVERIFIED_PROFILES:
         return refuse(f"trial profile {prof}: coffee fill is not verified in this run, so served is never written (placement receipt only)")
     if now is None:

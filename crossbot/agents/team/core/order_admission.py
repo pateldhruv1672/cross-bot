@@ -163,7 +163,7 @@ def cup_ready(g, pack, kind: str, cup: Optional[str], station: Optional[str] = N
     brewed = [f for f in cur if f.predicate == "brewed_with" and f.obj == cup]
     if brewed:
         return False, f"cup {cup} is already brewed ({brewed[0].subject}, {brewed[0].observer}): a new order needs a fresh, empty cup"
-    full = [f for f in cur if f.subject == cup and (f.predicate == "contents" or
+    full = [f for f in cur if f.subject == cup and (f.predicate in ("contents", "assumed_contents") or
                                                     (f.predicate == "fill_fraction" and _num(f.obj) is not None and _num(f.obj) > 0.05))]
     if full:
         return False, f"cup {cup} is not empty ({full[0].predicate}={full[0].obj})"
@@ -232,7 +232,7 @@ def delivery_outcome(ctx, task: Dict[str, Any], status: str) -> Optional[Dict[st
 def candidate_cups(g) -> List[str]:
     """Cups in shared memory: entities with a current fill reading or contents fact, or the object of a brew fact."""
     cur = [f for f in g.facts.values() if f.valid_to is None]
-    return sorted({f.subject for f in cur if f.predicate in ("fill_fraction", "contents")} | {f.obj for f in cur if f.predicate == "brewed_with"})
+    return sorted({f.subject for f in cur if f.predicate in ("fill_fraction", "contents", "assumed_contents")} | {f.obj for f in cur if f.predicate == "brewed_with"})
 
 
 def bind_cup(g, pack, kind: str, station: str) -> Tuple[Optional[str], str, List[Dict[str, Any]]]:
@@ -275,7 +275,7 @@ def cup_lines(g, pack, kind: str = "serve_coffee", limit: int = 6) -> str:
         cur = [f for f in g.facts.values() if f.valid_to is None]
     except Exception:
         return "unknown (memory unreadable)"
-    cups = sorted({f.subject for f in cur if f.predicate in ("fill_fraction", "contents")} | {f.obj for f in cur if f.predicate == "brewed_with"})
+    cups = sorted({f.subject for f in cur if f.predicate in ("fill_fraction", "contents", "assumed_contents")} | {f.obj for f in cur if f.predicate == "brewed_with"})
     rows = []
     for c in cups[:limit]:
         ok, why = cup_ready(g, pack, kind, c)

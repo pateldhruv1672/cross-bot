@@ -207,7 +207,14 @@ class HandoverTools:
         unbound = [n for n in H.accept_bound(k) if n not in params and not (p["kind"] in OA.ORDER_KINDS and n == "cup")]
         for n in unbound:                              # an accept-bound parameter nothing here can bind: never guess it
             problems.append(f"parameter {n} is bound at accept and no measurement bound it")
-        res = H.check_atoms(self.ctx.mem(), list(k.preconditions or []), params, time.time(), k.freshness_s, block_g=self.ctx.canvas.g)
+        atoms = list(k.preconditions or [])
+        if p["kind"] == "serve_coffee" and getattr(self.ctx.pack, "profile", None) == "verified-press-assumed-fill":
+            support = params.get("support", "xarm_station")
+            if support == "tray":
+                atoms += ["on(tray, xarm_station)", "not held_by(tray, *)"]
+            elif support != "xarm_station":
+                problems.append(f"unsupported brew support {support!r}; use xarm_station or explicit tray handoff")
+        res = H.check_atoms(self.ctx.mem(), atoms, params, time.time(), k.freshness_s, block_g=self.ctx.canvas.g)
         if bound:
             res.env = {**(res.env or {}), **bound}
         for reason in problems:

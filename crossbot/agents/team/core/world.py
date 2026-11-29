@@ -61,7 +61,9 @@ class BodyAdapter:
                     ",".join("%.2f" % float(v) for v in f["position"][:2]), f.get("position_std"), f.get("t_sim"),
                     str(f.get("sensor") or "")[:80], bool(f.get("confirmed")), f.get("first_seen_age_s")))
             self.canvas.g.assert_fact(f["subject"], f["predicate"], f["obj"], float(f.get("t") or t), observer=f.get("observer") or self.robot,
-                                      source=self._src(f), evidence=ev)
+                                      source=self._src(f), evidence=ev,
+                                       capability_context={k: f[k] for k in ("assumed", "measured", "support_measured")
+                                                           if not self.privileged and type(f.get(k)) is bool})
             if f["predicate"] in self.OBJECT_POSITION_PREDICATES:
                 n += 1; continue                         # the position is the SEEN person's, not the subject robot's pose
             if f.get("position") is not None and not self.privileged:
@@ -151,6 +153,8 @@ class BodyAdapter:
                "sim_time_s": out.get("sim_time_s"), "rules_fired": out.get("rules_fired"), "arm": out.get("arm"),
                "fallbacks": list(out.get("fallbacks") or []), "facts_seen": list(facts)[:100], "measured": out.get("measured"),
                "t_start": round(t0, 3), "t_end": round(self.clock(), 3)}       # wall times: ties a measured release to its task
+        if out.get("seq") is not None and str(rec["backend"]).startswith("live:"):
+            rec.update(seq=str(out["seq"]), executor=out.get("executor"), t_wall=out.get("t_wall"))
         self.calls.append(rec)
         return rec
 

@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 REQUIRED_ROBOTS = ("xarm7_bimanual", "g1", "go2")
+ACCEPTED_PROFILES = ("sim-fill-unverified", "verified-press-assumed-fill")
 REQUIRED_PROFILE = "sim-fill-unverified"                         # fullCafeTrial/launchReadyContract/trialProfile
 APPROVED_PLANNER_BACKENDS = {"openrouter:qwen/qwen3.5-35b-a3b"}  # fullCafeTrial/openRouterApproval (one trial)
 CONTROLLER_METHODS = ("setup", "start", "step", "cameras", "stop")
@@ -168,6 +169,7 @@ class Slot:
         out.update({"seq": cmd.get("seq"), "robot": self.robot, "skill": cmd.get("skill"), "params": cmd.get("params"),
                     "arm": out.get("arm", cmd.get("arm")), "sim_t0": b.get("sim_t0"), "sim_t1": round(sim_t, 4),
                     "wall_s": round(time.time() - b.get("wall0", time.time()), 2)})
+        out.setdefault("t_wall", time.time())
         out["fallbacks"] = list(out.get("fallbacks") or [])
         out.setdefault("facts", []); out.setdefault("evidence", []); out.setdefault("measured", {})
         jdump(self.d / "res" / f"{cmd.get('seq')}.json", out)
@@ -470,8 +472,8 @@ def preflight(usd: str, binds: List[str], scenario: Optional[str], run_spec: Dic
     try:
         from ....core.envpack import load_envpack
         pk = load_envpack(run_spec.get("env_pack") or "coffee_lab", prof or "")
-        ok_prof = prof == REQUIRED_PROFILE and pk.profile == prof
-        detail = f"trial profile {prof!r} (required {REQUIRED_PROFILE!r}); serve_coffee success {pk.handovers['serve_coffee'].success}"
+        ok_prof = prof in ACCEPTED_PROFILES and pk.profile == prof
+        detail = f"trial profile {prof!r} (accepted: {ACCEPTED_PROFILES!r}); serve_coffee success {pk.handovers['serve_coffee'].success}"
     except Exception as e:
         ok_prof, detail = False, f"trial profile {prof!r}: {type(e).__name__}: {e}"
     add("trial_profile", ok_prof, detail, "core")

@@ -390,6 +390,8 @@ class Neo4jStore:
                 "obj_id": f.obj if obj_is_entity else None, "value": v, "valid_from": float(f.valid_from),
                 "valid_to": None if f.valid_to is None else float(f.valid_to), "observer": f.observer, "confidence": float(f.confidence),
                 "source": f.source, "scope": f.scope, "body": f.body, "cap_json": json.dumps(f.capability_context, default=str),
+                **{k: f.capability_context[k] for k in ("assumed", "measured", "support_measured")
+                   if type(f.capability_context.get(k)) is bool},
                 "evidence": [str(x) for x in f.evidence], "superseded_by": f.superseded_by, "text": text, "text_sha": _sha(text), "seq": seq}
 
     @staticmethod
