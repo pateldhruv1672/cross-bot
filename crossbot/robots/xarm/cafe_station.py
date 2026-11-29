@@ -219,7 +219,7 @@ class CafeStation:
         self.person_watch_s = float(person_watch_s or 0.0); self.person_watch = None
         self.CL = None; self.drv = None; self.ep = None; self.srv_state = {"ready": {}, "pending": [], "result": None, "stop": False}
         self.busy = None; self.state = "setup"; self.failure = None; self._entities = {}; self.sc = None; self.job = None; self._phys0 = 0
-        self.tray_clearance = None
+        self.tray_clearance = None; self.cup_start_override = None
 
     # ------------------------------------------------------------------ host contract
     def setup(self, stage, world, lab_frame):
@@ -297,6 +297,21 @@ class CafeStation:
             raise RuntimeError(f"xarm station: scene structure from the sampler failed: {sc['error']}")
         top = float(geo["top"]); cup = next(o for o in sc["objects"] if o.get("role") == "target")
         ci = items["mug_1"]          # layout pose (evaluation truth only; the skills perceive the cup)
+        ov_ = os.environ.get("CROSSBOT_XARM_CUP_START_XY")
+        if ov_:
+            # LABELLED DIAGNOSTIC (e2eDiag8 why788Worked): start the cup at another station-frame spot (e.g. the scene-788 spot
+            # -0.329,-0.113, 0.514 m from the left arm base) to separate the cup position from the code as the cause of a pick
+            # failure. Scene change only (the cup prim's start translate); the skills still perceive the cup. Never thesis evidence.
+            from pxr import Gf, UsdGeom
+            xy_ = [float(v) for v in ov_.split(",")[:2]]
+            xf_ = UsdGeom.Xformable(stage.GetPrimAtPath(cup_prim)); tr_op = next((o_ for o_ in xf_.GetOrderedXformOps() if o_.GetOpType() == UsdGeom.XformOp.TypeTranslate), None)
+            if tr_op is None:
+                raise RuntimeError("CROSSBOT_XARM_CUP_START_XY: %s has no translate op" % cup_prim)
+            old_ = tr_op.Get(); z_ = float(old_[2]) if old_ is not None else float(top) + float(off[2])
+            tr_op.Set(Gf.Vec3d(xy_[0] + float(off[0]), xy_[1] + float(off[1]), z_))
+            self.cup_start_override = {"station_xy": xy_, "layout_xy": [float(ci["pos"][0]), float(ci["pos"][1])],
+                                       "label": "DIAGNOSTIC: cup start pose overridden by CROSSBOT_XARM_CUP_START_XY (scene change; not thesis evidence)"}
+            ci = dict(ci, pos=xy_)
         cup = dict(cup, id="mug_1", pos=[float(ci["pos"][0]), float(ci["pos"][1]), top], yaw_deg=float(ci.get("facing", 0.0)))
         cup["asset"] = dict(cup.get("asset") or {}, fill=None, fillFraction=None, note="cafe prim; simulator fill not driven (profile: fill measured by cameras only)")
         objs = [cup]
@@ -400,6 +415,7 @@ class CafeStation:
                   "pose_source": "declared station mount (envs/coffee_lab layout.yaml xarm_station.pos, yaw 0)",
                   "entity_aliases": dict(PACK_IDS, **(d.get("entity_aliases") or {})),
                   "tray_model": ((self.sc or {}).get("fixtures") or {}).get("tray"), "tray_clearance": self.tray_clearance,
+                  "diagnostic_cup_start": self.cup_start_override,
                   "fill_acceptance": {"strict": "fill reported only when measured",
                                       "sim-fill-unverified": "not required (profile sim-fill-unverified); fill reported only when measured",
                                       "verified-press-assumed-fill": "ASSUMED after a verified press with the cup measured in the slot and the full machine cycle "
