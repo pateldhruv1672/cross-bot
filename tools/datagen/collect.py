@@ -661,6 +661,11 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
             return None, pre.get("why") or "cup not where it was perceived before the insert"
     ep.phase = "insert"; ep.follow(side, r["grasp"], C.GRIPPER_OPEN)
     gd["finger_after_insert_rad"] = _finger(ep, side); gd["cup_in_tool_before_close_mm"] = _cup_in_tool(ep, side)
+    if _CUPEST is not None or pre is not None:
+        ctr = _centre_check(ep, side, gc, pre, o, obs_grasp, osph)
+        gd["centring"] = ctr
+        if not ctr.get("ok"):
+            return None, ctr["why"]
     ep.phase = "close"; ep.grip(side, C.GRIPPER_CLOSED, _fx("close_s", 1.0), squeeze=_fx("grip_squeeze", 0.06))
     gd["finger_after_ramp_rad"] = _finger(ep, side)
     if _fx("grip_until_settled"):
@@ -689,6 +694,45 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
 PRE_INSERT_SHIFT_M = 0.012       # cup seen this far from where it was perceived before the insert: moved
 PRE_INSERT_RIM_DROP_M = 0.015    # top this much lower than an upright cup of the measured height: tipped
 UPRIGHT_RIM_TOL_M = 0.015        # held cup: seen rim height above the tool axis vs expected from the grasp height
+def _centre_check(ep, side, gc, pre, o, obs, osph):
+    """Before the close (primitive mode): is the cup centred between the pads? Cup centre from the pre-insert sighting (wrist +
+    bird-eye; else the perceived cup the grasp was planned on, stated), pad centre = the TCP from joint FK. Offset split along
+    the approach axis and across it (the pads close across it). e2ediag_8 788-spot control: pads closed on the empty 16 g cup
+    off-centre and squeezed it out. Beyond FIX['grasp_centre_tol_m'] (default 4 mm) along the axis: one short collision-checked
+    tool move along the axis (at most FIX['grasp_centre_max_move_m'], default 15 mm), then re-check once; still off, or off
+    across the axis (an axis move cannot fix that): refused with the measured offset. Robot-side estimates only."""
+    tol = float(_fx("grasp_centre_tol_m", 0.004)); max_mv = float(_fx("grasp_centre_max_move_m", 0.015))
+    if pre and pre.get("seen_xy"):
+        cxy = np.asarray(pre["seen_xy"][:2], float); src = "pre-insert sighting (%s)" % "+".join(pre.get("views") or ["wrist", "bird_eye"])
+    else:
+        cxy = np.asarray(o["pos"][:2], float); src = "perceived cup the grasp was planned on (no pre-insert sighting)"
+    ax = _tool_axis(gc)[:2]; lat = np.array([-ax[1], ax[0]])
+
+    def meas():
+        t_, _ = _tcp(ep, side); d_ = cxy - np.asarray(t_[:2], float)
+        return float(d_ @ ax), float(d_ @ lat), t_
+    a0, l0, t0 = meas()
+    out = {"cup_source": src, "tol_mm": round(tol * 1e3, 1), "along_axis_mm": round(a0 * 1e3, 1), "across_axis_mm": round(l0 * 1e3, 1),
+           "pad_centre": "TCP from joint FK", "note": "positive along = cup further in than the pad centre"}
+    if abs(l0) > tol:
+        out.update(ok=False, why="cup %.1f mm off the pad centre across the approach axis (limit %.1f mm): not grasped" % (l0 * 1e3, tol * 1e3)); return out
+    if abs(a0) <= tol:
+        out["ok"] = True; return out
+    if abs(a0) > max_mv:
+        out.update(ok=False, why="cup %.1f mm off the pad centre along the approach axis, more than the %.0f mm re-centre move: not grasped" % (a0 * 1e3, max_mv * 1e3)); return out
+    goal = np.asarray(t0, float).copy(); goal[:2] = goal[:2] + a0 * ax
+    rs = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": goal.tolist(), "quat": list(gc["quat"])}, obstacles=obs, other_spheres=osph)
+    if not rs.get("success"):
+        out.update(ok=False, recentre={"ok": False, "status": str(rs.get("status") or rs.get("error"))[:120]},
+                   why="cup %.1f mm off the pad centre along the approach axis; re-centre move not plannable: not grasped" % (a0 * 1e3)); return out
+    ep.phase = "recentre"; ep.follow(side, rs["traj"], C.GRIPPER_OPEN)
+    a1, l1, _ = meas()
+    out["recentre"] = {"ok": True, "move_mm": round(a0 * 1e3, 1), "along_axis_after_mm": round(a1 * 1e3, 1), "across_axis_after_mm": round(l1 * 1e3, 1)}
+    if abs(a1) > tol or abs(l1) > tol:
+        out.update(ok=False, why="cup still %.1f mm along / %.1f mm across off the pad centre after one re-centre move (limit %.1f mm): not grasped" % (a1 * 1e3, l1 * 1e3, tol * 1e3)); return out
+    out["ok"] = True; return out
+
+
 STAGE_DZ_M = 0.12          # staging pose this far above the approach pose (tool housing clears the cup rim by > 5 cm)
 
 
@@ -918,7 +962,7 @@ class GraspTrace:
     proxy), and the finger link positions at each phase start, every 10th dense sample and the first step at which the cup
     moved (> 1.5 mm horizontally or > 2 deg tilt), in the tool frame and against the cup radius at that height. Installed by the
     cafe controller (Episode.trace_cb, called from its physics step); every error is recorded, never raised."""
-    PHASES = ("stage", "approach", "insert", "close", "lift")
+    PHASES = ("stage", "approach", "insert", "recentre", "close", "lift")
 
     def __init__(self, truth_fn, cup_radius_at, cup_h=None):
         self.truth_fn = truth_fn; self.cup_radius_at = cup_radius_at; self.cup_h = cup_h; self.finger_prims = {}; self.reset(None)

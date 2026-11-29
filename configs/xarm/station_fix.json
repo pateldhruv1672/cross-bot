@@ -1,5 +1,5 @@
 {
- "_note": "Execution knobs of the xArm station primitives, one source for every runtime that drives them. These are the values every validated station run used (tools/datagen/run_primitives_spark.sh and run_primitives_laptop.ps1 FIX, the scene-788 serving chain docs/assets/tray_support/flat_v1/mt_check/plan_one_chain.json, the pi0.5/ACT cuRobo expert baselines in docs/thesis/report_metrics). The cafe controller ran with an empty set until e2ediag_7 (cafe_station.py CL.FIX = {}), which left the far-IK-branch approach (joint 1 swing to 165 deg into the machine, F7-2) and the unretried status-None plan refusals in place. Meaning of each key: tools/datagen/collect.py _fx(...) and tools/datagen/multitable.py _retry_call.",
+ "_note": "Execution knobs of the xArm station primitives, one source for every runtime that drives them. These are the values every validated station run used (tools/datagen/run_primitives_spark.sh and run_primitives_laptop.ps1 FIX, the scene-788 serving chain docs/assets/tray_support/flat_v1/mt_check/plan_one_chain.json, the pi0.5/ACT cuRobo expert baselines in docs/thesis/report_metrics). The cafe controller ran with an empty set until e2ediag_7 (cafe_station.py CL.FIX = {}), which left the far-IK-branch approach (joint 1 swing to 165 deg into the machine, F7-2) and the unretried status-None plan refusals in place. Meaning of each key: tools/datagen/collect.py _fx(...) and tools/datagen/multitable.py _retry_call. grasp_centre_tol_m / grasp_centre_max_move_m: pre-close centring check of the cup between the pads (collect.py _centre_check).",
  "fix": {
   "grip_until_settled": true,
   "grip_hold_margin": 0.1,
@@ -12,6 +12,8 @@
   "descend_fallback": true,
   "place_extra_dz": 0.004,
   "place_yaw_retry": true,
-  "grip_baseline_at_start": true
+  "grip_baseline_at_start": true,
+  "grasp_centre_tol_m": 0.004,
+  "grasp_centre_max_move_m": 0.015
  }
 }
