@@ -3,7 +3,7 @@
 <rec>/<cam>/<idx>.jpg + index.jsonl, then every camera is resampled onto one sim-time grid and encoded at that rate, so one
 second of video is one second of simulation ("_1x" in every file name, the time stamp burned into every frame)."""
 from __future__ import annotations
-import json, os, queue, shutil, subprocess, threading, time
+import json, os, queue, shutil, subprocess, sys, threading, time
 
 
 def ffmpeg_exe() -> str:
@@ -67,7 +67,7 @@ def build_videos(rec_dir: str, fps: float, tile=(640, 360), order=()) -> dict:
         return {"frames": 0}
     t0 = min(per[c][0]["sim_t"] for c in cams); t1 = max(per[c][-1]["sim_t"] for c in cams)
     W, H = tile
-    k = 1 if len(cams) == 1 else 2 if len(cams) <= 4 else 3
+    k = 1 if len(cams) == 1 else 2 if len(cams) <= 4 else 3 if len(cams) <= 9 else 4   # e2ediag_8: 10 cameras, a 3x3 grid dropped one
     ff = ffmpeg_exe()
 
     def writer(path, w, h):
@@ -102,3 +102,67 @@ def build_videos(rec_dir: str, fps: float, tile=(640, 360), order=()) -> dict:
     return {"sim_t0": round(t0, 3), "sim_t1": round(t1, 3), "fps": fps, "speed": "1x simulation time", "frames": n,
             "videos": {**{c: os.path.join(rec_dir, f"{c}_1x.mp4") for c in cams}, "mosaic": os.path.join(rec_dir, "mosaic_1x.mp4")},
             "frames_per_cam": {c: len(per[c]) for c in cams}}
+
+
+MANIFEST = "videos.json"
+
+
+def _write_manifest(rec_dir: str, d: dict) -> None:
+    tmp = os.path.join(rec_dir, MANIFEST + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f, indent=1, default=str)
+    os.replace(tmp, os.path.join(rec_dir, MANIFEST))
+
+
+def start_encode_outside(rec_dir: str, fps: float, order=(), tile=(640, 360), python: str = None) -> dict:
+    """Encode the recorded JPEGs in a separate, detached process so the simulator can close at once (e2ediag_8 F8-7: the encode ran
+    inside Kit after the stop and was cut off at 1305 of 2700 s). The child writes <rec>/videos.json: status 'encoding', then 'done'
+    (the build_videos result) or 'error'. Returns the spawn receipt; raises if the interpreter cannot be started."""
+    py = python or os.environ.get("CROSSBOT_VIDEO_PYTHON") or sys.executable
+    root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
+    cmd = [py, "-m", "crossbot.agents.team.core.cafe_record", "--rec", rec_dir, "--fps", str(fps), "--tile", f"{tile[0]}x{tile[1]}"]
+    for c in order:
+        cmd += ["--order", c]
+    # Kit adds extension folders to sys.path at run time, not to the environment: hand the child the folders the recorder's own
+    # modules came from so the same interpreter finds OpenCV / numpy outside Kit
+    extra = []
+    for m in ("cv2", "numpy", "imageio_ffmpeg"):
+        mod = sys.modules.get(m)
+        if mod is None:
+            try:
+                mod = __import__(m)
+            except Exception:
+                continue
+        d = os.path.dirname(os.path.dirname(os.path.abspath(getattr(mod, "__file__", "") or "")))
+        if d and d not in extra:
+            extra.append(d)
+    env = dict(os.environ); env["PYTHONPATH"] = os.pathsep.join([root] + extra + ([env["PYTHONPATH"]] if env.get("PYTHONPATH") else []))
+    log = open(os.path.join(rec_dir, "encode.log"), "ab")
+    kw = {"creationflags": 0x00000008 | 0x00000200} if os.name == "nt" else {"start_new_session": True}   # DETACHED | NEW_PROCESS_GROUP
+    p = subprocess.Popen(cmd, cwd=root, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, close_fds=True, **kw)
+    log.close()
+    return {"status": "encoding_outside_simulator", "pid": p.pid, "python": py, "module_paths": extra, "manifest": os.path.join(rec_dir, MANIFEST),
+            "log": os.path.join(rec_dir, "encode.log"), "t_wall": round(time.time(), 3)}
+
+
+def main(argv=None) -> int:
+    import argparse
+    ap = argparse.ArgumentParser(description="encode a cafe recording (rec dir with index.jsonl) to 1x sim-time MP4s")
+    ap.add_argument("--rec", required=True); ap.add_argument("--fps", type=float, required=True)
+    ap.add_argument("--tile", default="640x360"); ap.add_argument("--order", action="append", default=[])
+    a = ap.parse_args(argv)
+    W, H = (int(v) for v in a.tile.split("x"))
+    t0 = time.time()
+    _write_manifest(a.rec, {"status": "encoding", "pid": os.getpid(), "t_start": round(t0, 3)})
+    try:
+        res = build_videos(a.rec, a.fps, tile=(W, H), order=tuple(a.order))
+    except Exception as e:
+        _write_manifest(a.rec, {"status": "error", "error": f"{type(e).__name__}: {e}", "t_start": round(t0, 3), "t_end": round(time.time(), 3)})
+        return 1
+    _write_manifest(a.rec, {"status": "done" if res.get("frames") else "error", **res, "t_start": round(t0, 3), "t_end": round(time.time(), 3),
+                            "encoded": "outside the simulator"})
+    return 0 if res.get("frames") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

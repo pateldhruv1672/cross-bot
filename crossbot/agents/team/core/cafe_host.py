@@ -94,7 +94,7 @@ def main(argv=None):
     import omni.physx, omni.timeline, omni.usd
     import omni.replicator.core as rep
     from pxr import Gf, Usd, UsdGeom
-    from .cafe_record import JpegRec, build_videos
+    from .cafe_record import JpegRec
 
     ctx_usd = omni.usd.get_context(); ctx_usd.open_stage(os.path.expanduser(a.usd))
     t0 = time.time()
@@ -226,13 +226,73 @@ def main(argv=None):
     except Exception:
         status["reason"] = "host exception"; core.journal("host_exception", error=traceback.format_exc()[-3000:])
     finally:
-        rep_ = core.stop(status["reason"])
-        if rec is not None:
-            rec.close()
-            rep_["video"] = build_videos(str(run / "rec"), a.cam_hz, order=tuple(FIXED_CAMS))
-            jdump(run / "host_report.json", rep_)
-        app.close()
+        finish_run(run, core, rec, app, status["reason"], a.cam_hz)
     return 0
+
+
+class ShutdownLog:
+    """<run>/shutdown.jsonl: one line per shutdown phase, flushed and synced at once, so a stop that never completes shows the last
+    phase reached (e2ediag_8 F8-7: the report had no video section and nothing said where the shutdown was)."""
+
+    def __init__(self, run: Path):
+        self.f = open(Path(run) / "shutdown.jsonl", "a", encoding="utf-8")
+
+    def __call__(self, phase: str, **kw):
+        try:
+            self.f.write(json.dumps({"phase": phase, "t_wall": round(time.time(), 3), **kw}, default=str) + "\n"); self.f.flush()
+            os.fsync(self.f.fileno())
+        except Exception:
+            pass
+
+
+def finish_run(run: Path, core, rec, app, reason, cam_hz: float, order=tuple(FIXED_CAMS)) -> dict:
+    """Stop the controllers and write the report, flush the recorder, start the video encode in a separate process
+    (CROSSBOT_CAFE_VIDEO_INLINE=1: encode here, the old behaviour), rewrite the report with the video receipt, close the app.
+    Every phase is receipted in shutdown.jsonl and a failure in one never skips the later ones (app.close always runs)."""
+    from .cafe_record import build_videos, start_encode_outside
+    sh = ShutdownLog(run)
+    sh("stop_begin", reason=reason, sim_t=getattr(core, "sim_t", None))
+    rep_ = {}
+    try:
+        rep_ = core.stop(reason) or {}
+        sh("controllers_stopped_report_written", sim_t=rep_.get("sim_t"))
+    except Exception as e:
+        rep_ = {"reason": reason, "stop_error": f"{type(e).__name__}: {e}"}
+        sh("controllers_stop_error", error=traceback.format_exc()[-1500:])
+    if rec is not None:
+        try:
+            sh("recorder_flush_begin", queued=rec.q.qsize(), frames_per_cam=dict(rec.counts))
+            rec.close()
+            alive = rec.th.is_alive()
+            sh("recorder_flushed" if not alive else "recorder_flush_timeout", writer_alive=alive, queued=rec.q.qsize())
+        except Exception as e:
+            sh("recorder_flush_error", error=f"{type(e).__name__}: {e}")
+        rec_dir = str(Path(run) / "rec")
+        try:
+            if os.environ.get("CROSSBOT_CAFE_VIDEO_INLINE") == "1":
+                sh("encode_inline_begin")
+                rep_["video"] = build_videos(rec_dir, cam_hz, order=tuple(order))
+                sh("encode_inline_done", frames=rep_["video"].get("frames"), sim_t1=rep_["video"].get("sim_t1"))
+            else:
+                rep_["video"] = start_encode_outside(rec_dir, cam_hz, order=tuple(order))
+                sh("encode_spawned", pid=rep_["video"]["pid"], python=rep_["video"]["python"], manifest=rep_["video"]["manifest"])
+        except Exception as e:
+            rep_["video"] = {"status": "error", "error": f"{type(e).__name__}: {e}"}
+            sh("encode_error", error=traceback.format_exc()[-1500:])
+        try:
+            jdump(Path(run) / "host_report.json", rep_)
+            sh("report_rewritten_with_video")
+        except Exception as e:
+            sh("report_write_error", error=f"{type(e).__name__}: {e}")
+    sh("app_close_begin")
+    try:
+        app.close()
+        sh("app_close_returned")
+    except BaseException as e:                     # receipt, then let SystemExit / KeyboardInterrupt continue
+        sh("app_close_error", error=f"{type(e).__name__}: {e}")
+        if not isinstance(e, Exception):
+            raise
+    return rep_
 
 
 if __name__ == "__main__":
