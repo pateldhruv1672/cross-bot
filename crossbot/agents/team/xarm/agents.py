@@ -205,6 +205,7 @@ class XarmPlanner(PlannerAgent):
             rows.append(f"- {e} ({kind}{sup}): " + ", ".join(cells))
         hold = ", ".join(f"arm '{arm}' holds {v['holding'][arm] or 'nothing'}" for arm in arms)
         both = [e for e in pts if all(distance(a, pts[e]) <= a.reach for a in arms.values()) and attrs.get(e, {}).get("support") is True]
+        table = f"\nThe station table itself ({self.model.mount}) is a support every arm reaches: name it as the target or for_target to put an object back on the table (the station picks a free spot)." if self.model.live and self.model.mount else ""
         unseen = [e for e in self.required_ids(state) if e not in pts]
         reach = ", ".join(f"{arm} {a.reach:.2f} m" for arm, a in arms.items())
         return (f"{self.ctx.robot} is a fixed station with {len(arms)} arms (reach: {reach}). Every pick, place and press is done by ONE named "
@@ -216,8 +217,18 @@ class XarmPlanner(PlannerAgent):
                 f"\nSupports both arms reach (for passing an object between arms): {', '.join(sorted(both)) or 'none'}" +
                 (f"\nNAMED BY THE GOAL OR THE WORLD RULES BUT NOT PERCEIVED YET (no position, so no arm can use them until you inspect them): "
                  f"{', '.join(unseen)}" if unseen else "") +
-                (f"\nUNRESOLVED: memory says you hold {v['unknown']} but no arm is recorded for it." if v["unknown"] else ""))
+                (f"\nUNRESOLVED: memory says you hold {v['unknown']} but no arm is recorded for it." if v["unknown"] else "") + table)
 
+
+    def expect_predicates(self):
+        """Predicates any team member can observe: current memory facts, catalog effects and world-rule atoms."""
+        preds = {p for _, p, _ in current_facts(self.ctx.mem())}
+        for name in PERCEIVE + PRIMS:
+            spec = self.ctx.catalog.get(name)
+            preds |= {getattr(c, "predicate", None) or getattr(c, "pred", None) for c in (getattr(spec, "effects", None) or []) if not getattr(c, "derived", False)}
+        for _, ifs, thens in self.model.rules:
+            preds |= {p for _, p, _, _ in list(ifs) + list(thens)}
+        return sorted(p for p in preds if isinstance(p, str) and p)
 
     def prompt(self, state, check) -> str:
         from ....runtime import task_planner as TPL
@@ -234,10 +245,12 @@ class XarmPlanner(PlannerAgent):
                  "(the next one) in plan. Use only the distances and REACHABLE marks above; "
                  "Do not guess positions. Give \"expect\" inside the step as a JSON list of strings. \"expect\" names only memory facts "
                  "(pred(a, b)) that perception or the world rules publish; the station calibration is declared in skill results, not a "
-                 "memory fact, so do not expect it.")
+                 "memory fact, so do not expect it. Use only these predicates in \"expect\" (the ones memory, the skill effects and the world "
+                 "rules use): " + ", ".join(self.expect_predicates()) + ". A predicate outside this list is never published, so the step "
+                 "would count as unverified and could not be repeated.")
         pick = self.ctx.catalog.get("pick")
         if self.model.live and "for_target" in (getattr(pick, "optional", ()) or ()):
-            base += ("\nFor pick from a table or other flat support, include params.for_target: the observed support you intend "
+            base += ("\nA pick from a table or other flat support MUST include params.for_target (the station refuses it otherwise): the support you intend "
                      "to place the object on next. Choose it from the goal, world rules and measured reach; the same arm "
                      "must reach both the object and that support. If the destination pose is missing, inspect it first. "
                      "This selects a compatible grasp, not a place command. From the machine slot the argument is optional.")
@@ -275,7 +288,20 @@ class XarmSafety(SafetyNode):
             return ["station arm calibration not declared by the executor yet; inspect the station first"]
         if v["unknown"]:
             return [f"gripper state unknown: memory says {self.ctx.robot} holds {v['unknown']} but no arm is recorded; reconcile first"]
-        facts, attrs = v["facts"], v["attrs"]
+        facts = v["facts"]
+        # every entity the team knows (shared memory + pack), so an id without a perceived position is reported as such
+        known = sorted(e for e in (self.ctx.memory_ids() | set(self.model.pri)) if e != self.ctx.robot)
+        attrs = {**self.model.attrs(known), **v["attrs"]}
+        table = {self.model.mount} if self.live and self.model.mount in attrs else set()
+        sk, params = step.get("skill"), dict(step.get("params") or {})
+        if self.live and sk == "pick" and not params.get("for_target"):
+            obj = params.get("object")
+            sup = next((o for s, p, o in facts if s == obj and p in ("on", "inside")), None)
+            pe = self.model.pri.get(sup) if sup else None
+            slot = attrs.get(sup, {}).get("_type") == "device" or (pe is not None and getattr(pe, "place_point", None) is not None)
+            if not slot:
+                return [f"pick from a table surface needs params.for_target: the support you will place {obj} on next "
+                        f"(the station chooses the grasp so that place is plannable); only a pick from a machine slot may omit it"]
 
         def placement_ok(obj, target):
             a = attrs.get(target, {})
@@ -286,7 +312,8 @@ class XarmSafety(SafetyNode):
             return True
         return evaluate(step, arms=v["arms"], points=v["points"], occupied=v["holding"], facts=facts, attrs=attrs,
                         lease_ok=True, stopped=False, clearance=lambda s: self._clearance(s, state),
-                        press_requirements=lambda d: not self.model.activation(d, facts)[0], placement_ok=placement_ok)
+                        press_requirements=lambda d: not self.model.activation(d, facts)[0], placement_ok=placement_ok,
+                        table_supports=frozenset(table))
 
     def station_rule(self, step, state, ctx):
         sk = step.get("skill")
