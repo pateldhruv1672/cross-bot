@@ -277,26 +277,36 @@ class G1Planner(PlannerAgent):
 
     # ---------------- claim ----------------
     def live_kind_refusal(self, kind: str, offering: bool = False):
-        """None, or why this G1 must not claim (offering=False) or offer (offering=True) a handover kind in this run: the kind
-        needs a top-camera step (look_around / advance / approach) that this run's G1 does not execute. Active only when the run
-        declares the G1's live skills (CROSSBOT_G1_LIVE_SKILLS; the cafe sets navigate_to, pick, carry, place, top camera off).
-        Claim: refused before any model call (S10 would veto every camera step of it). Offer: refused only when the kind also
-        prefers exactly this robot's body class (it asks for a body like this one, e.g. stand_at_guest_table); requests meant
-        for other body classes are unaffected. Kinds without camera steps (deliver_tray, locate_person, ...) and runs without a
-        live list, or with the camera steps live (top-camera harness and job), are unchanged."""
+        """None, or why this G1 must not claim (offering=False) or offer (offering=True) a handover kind in this run. Active only
+        when the run declares the G1's live skills (CROSSBOT_G1_LIVE_SKILLS; the cafe sets navigate_to, pick, carry, place, top
+        camera off). Decided in code before any model call; the claim prompt's resume skill list is not what this body runs.
+        Claim is refused when the kind needs
+          (a) a top-camera step (look_around / advance / approach) that is not live, or
+          (b) any skill that is not live, and the kind names suited body classes that do not include this robot's class
+              (e2ediag_6 F6-4: the G1 claimed serve_coffee, press/pick/place for a fixed manipulator, about 35 times and held
+              the orders away from the xArm while order admission released each claim).
+        Offer is refused only for (a) when the kind prefers exactly this robot's class (stand_at_guest_table). Kinds for this
+        class (deliver_tray, meet_at_guest), kinds with every skill live, runs without a live list and top-camera runs with
+        those steps live are unchanged."""
         live = live_skills()
         k = self.ctx.pack.handovers.get(kind)
         if live is None or k is None:
             return None
-        missing = [s for s in (k.required_skills or []) if s in TV.CAMERA_STEPS and s not in live]
-        if not missing:
-            return None
-        if not offering:
-            return f"{kind} needs the top-camera steps {missing}, which this G1 does not execute in this run (live skills {list(live)})"
+        need = list(k.required_skills or [])
+        cam = [s for s in need if s in TV.CAMERA_STEPS and s not in live]
         cls = getattr(self.ctx.resume, "embodiment_class", None)
-        if cls and list(k.prefer or []) == [cls]:
-            return (f"{kind} asks for a {cls} body (this robot's class) and needs the top-camera steps {missing}, which this G1 does "
-                    f"not execute in this run (live skills {list(live)})")
+        prefer = list(k.prefer or [])
+        if offering:
+            if cam and cls and prefer == [cls]:
+                return (f"{kind} asks for a {cls} body (this robot's class) and needs the top-camera steps {cam}, which this G1 does "
+                        f"not execute in this run (live skills {list(live)})")
+            return None
+        if cam:
+            return f"{kind} needs the top-camera steps {cam}, which this G1 does not execute in this run (live skills {list(live)})"
+        other = [s for s in need if s not in live]
+        if other and prefer and cls not in prefer:
+            return (f"{kind} is for {prefer} bodies and needs {other}, which this G1 ({cls}) does not execute in this run "
+                    f"(live skills {list(live)})")
         return None
 
     def decide_claim(self, state):
