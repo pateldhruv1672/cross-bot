@@ -502,6 +502,23 @@ class ModelOutcomePredictor:
 
     @staticmethod
     def _parse(txt: str) -> Optional[dict]:
+        """The answer object: the LAST complete JSON object that carries p_success (e2ediag_8 F8-6: answers whose tail was a
+        complete JSON object were 'unparsable' because reasoning text before it contained a brace, and first-{ to last-} spanned
+        both). Falls back to the old first-{ / last-} slice."""
+        txt = txt or ""
+        dec = _json.JSONDecoder()
+        best = None
+        i = txt.find("{")
+        while i >= 0:
+            try:
+                obj, end = dec.raw_decode(txt, i)
+            except ValueError:
+                i = txt.find("{", i + 1); continue
+            if isinstance(obj, dict) and "p_success" in obj:
+                best = obj
+            i = txt.find("{", end)
+        if best is not None:
+            return best
         s, e = txt.find("{"), txt.rfind("}")
         if s < 0 or e <= s:
             return None
@@ -676,9 +693,13 @@ class ModelOutcomePredictor:
               '(facts that will hold afterwards, entity ids from memory), "failure_risk": "<main way it could fail>", "reasons": ["<short>", ...]}')
         content = ([_img_part(frame)] if frame else []) + [{"type": "text", "text": prompt}]
         out, txt, fin, err = None, "", None, None
+        heads = []
         for k_, (mt, to) in enumerate(((self.max_tokens, self.timeout_s), (int(self.max_tokens * 0.6), self.timeout_s * 0.7))):
+            if k_ == 1 and fin == "length":
+                mt = self.max_tokens                         # the first answer was cut at the budget: a smaller retry budget cannot fit it
             try:
                 txt, fin = self._chat(content, mt, to)
+                heads.append((txt or "")[:400])
                 out = self._parse(txt)
                 if out is not None:
                     break
@@ -696,7 +717,7 @@ class ModelOutcomePredictor:
         if out is None:
             return {"ok": True, "p_success": None, "predicted_atoms": [], "failure_risk": None, "unavailable": True,
                     "reasons": [f"outcome predictor unavailable ({err}); step passed on to safety, listed as fallback PREDICT-UNAVAILABLE"],
-                    "prediction": {**base, "predicted_atoms": [], "p_success": None, "raw": txt[-300:]}}
+                    "prediction": {**base, "predicted_atoms": [], "p_success": None, "raw": txt[-300:], "raw_heads": heads}}
         try:
             p = float(out.get("p_success"))
             p = min(1.0, max(0.0, p)) if _math.isfinite(p) else None
