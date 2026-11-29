@@ -588,16 +588,17 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
     # chain1 (opt-in knob FIX["approach_plans"], default 1 = previous behaviour): cuRobo sometimes returns an approach on a far
     # IK branch (base/elbow swing of 150-300 deg) that sweeps the arm through the cup or cannot be tracked. Plan the same
     # grasp several times and keep the plan with the least joint travel; collision checks and gates are the planner's own.
-    n_try = max(1, int(_fx("approach_plans", 1))); ok_sum = float(_fx("approach_ok_sum_deg", 450.0)); tries = []
+    n_try = max(1, int(_fx("approach_plans", 1))); ok_sum = float(_fx("approach_ok_sum_deg", 450.0)); tries = []; fails = {}
     for k, gk in enumerate(g):
         best = None
         for t_ in range(n_try):
             r = pl.plan_grasp(side=side, q_start=ep.q(side).tolist(), grasps=[gk], obstacles=obs_grasp, other_spheres=osph, approach=approach, lift=lift, lift_axis="x", lift_sign=1.0)   # tool +x is up
             if not r.get("success"):
-                why = "plan side grasp: " + str(r.get("status") or r.get("error")); continue
+                why = "plan side grasp: " + str(r.get("status") or r.get("error")); fails[why[:80]] = fails.get(why[:80], 0) + 1; continue
             if accept is not None:
                 ok, why = accept(r, gk)
                 if not ok:
+                    fails[str(why)[:80]] = fails.get(str(why)[:80], 0) + 1
                     continue
             qa = np.asarray(r["approach"]["q"], float)[:, :7]; exc = np.degrees(np.abs(qa - qa[0]).max(0)); s_ = float(exc.sum())
             tries.append({"cand": k, "sum_deg": round(s_, 0), "max_deg": round(float(exc.max()), 0)})
@@ -609,11 +610,21 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
             r = best[1]; r["goal_index"] = k; break
         r = {"success": False}
     ep.approach_tries = tries
+    gd = {"fix": dict(FIX), "approach_plans": list(tries), "plan_failures": dict(fails), "theta_deg": round(math.degrees(theta), 2),
+          "spread_deg": list(spread), "approach_m": approach, "lift_m": lift, "n_candidates": len(g),
+          "cup_in_tool_source": "robot estimate (perceived cup before the grasp; in-hand estimate after)"}
+    ep.grasp_diag = gd
     if not r or not r.get("success"):
+        gd["failure"] = str(why)[:200]
         return None, why
+    k_ = int(r.get("goal_index", 0)); gc = g[k_]
+    gd["candidate"] = {"index": k_, "yaw_deg": round(math.degrees(gc["yaw"]), 2), "yaw_from_theta_deg": round(math.degrees(gc["yaw"] - theta), 2),
+                       "tcp": [round(float(v), 4) for v in gc["pos"]], "tcp_above_cup_base_mm": round((float(gc["pos"][2]) - float(o["pos"][2])) * 1e3, 1)}
+    gd["finger_before_approach_rad"] = _finger(ep, side)
     ep.phase = "approach"; ep.follow(side, r["approach"], C.GRIPPER_OPEN)
+    gd["finger_after_approach_rad"] = _finger(ep, side); gd["cup_in_tool_after_approach_mm"] = _cup_in_tool(ep, side)
     ep.phase = "insert"; ep.follow(side, r["grasp"], C.GRIPPER_OPEN)
-    gd = {"fix": dict(FIX), "approach_plans": list(getattr(ep, "approach_tries", [])), "cup_in_tool_before_close_mm": _cup_in_tool(ep, side)}
+    gd["finger_after_insert_rad"] = _finger(ep, side); gd["cup_in_tool_before_close_mm"] = _cup_in_tool(ep, side)
     ep.phase = "close"; ep.grip(side, C.GRIPPER_CLOSED, _fx("close_s", 1.0), squeeze=_fx("grip_squeeze", 0.06))
     gd["finger_after_ramp_rad"] = _finger(ep, side)
     if _fx("grip_until_settled"):
@@ -624,10 +635,10 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
     lift_traj = r["lift"] if not _fx("lift_slowdown") else dict(r["lift"], dt=r["lift"]["dt"] * float(_fx("lift_slowdown")))
     ep.phase = "lift"; ep.follow(side, lift_traj, C.GRIPPER_CLOSED); ep.step(30)
     gd["finger_after_lift_rad"] = _finger(ep, side); gd["cup_in_tool_after_lift_mm"] = _cup_in_tool(ep, side); gd["cup_tilt_after_lift_deg"] = _cup_tilt(ep)
-    ep.grasp_diag = gd
     if _CUPEST is not None:      # primitive mode: held check from the fingers (stopped short of closed = contact), not the simulated cup
         gd["held_check"] = {"source": "finger joint angle after lift", "finger_after_lift_rad": gd["finger_after_lift_rad"], "closed_target_rad": float(C.GRIPPER_CLOSED)}
         if gd["finger_after_lift_rad"] >= float(C.GRIPPER_CLOSED) - 0.05:
+            _CUPEST.clear(side, "slip: fingers closed to %.3f rad after the lift" % gd["finger_after_lift_rad"])
             return None, "grasp slipped (fingers closed to %.3f rad after the lift: no contact)" % gd["finger_after_lift_rad"]
     else:
         rise = T.body_pose(ep.obj_path)["pos"][2] - o["pos"][2]
@@ -819,6 +830,75 @@ def _fallback(fid, where, why):
         _LEDGER[k] = {"id": fid, "where": where, "why": why, "count": 1}
 
 
+GRASP_TRACE = os.environ.get("CROSSBOT_GRASP_TRACE") == "1"   # diagnostic runs only: scoring-only grasp trace (GraspTrace)
+
+
+class GraspTrace:
+    """Scoring-only trace of one pick (CROSSBOT_GRASP_TRACE=1; diagnostic runs). Every physics step of the insert and close
+    (every SUB steps in the approach and lift) it records the SIMULATED cup pose (truth: evaluation only, never read by a
+    decision), the TCP, the finger drive and the finger link positions, and the first step at which the cup moved (> 1.5 mm
+    horizontally or > 2 deg tilt) with where the cup and each finger link were then, in the tool frame. Installed by the
+    cafe controller (Episode.trace_cb, called from its physics step); every error is recorded, never raised."""
+    PHASES = ("approach", "insert", "close", "lift")
+
+    def __init__(self, truth_fn, cup_radius_at):
+        self.truth_fn = truth_fn; self.cup_radius_at = cup_radius_at; self.finger_prims = {}; self.reset(None)
+
+    def reset(self, label):
+        self.label = label; self.samples = []; self.base = None; self.first_move = None; self.errors = []; self.active = label is not None
+
+    def _fingers(self, ep, side):
+        if side not in self.finger_prims:
+            from pxr import Usd
+            names = [n for n in ep.ctl[side].a.link_names if "finger" in n or "knuckle" in n]
+            root = stage.GetPrimAtPath(arms[side]); found = {}
+            for p_ in Usd.PrimRange(root):
+                if p_.GetName() in names and p_.GetName() not in found:
+                    found[p_.GetName()] = XformPrim(str(p_.GetPath()))
+            self.finger_prims[side] = found
+        out = {}
+        for nm, xp in self.finger_prims[side].items():
+            p_, _ = xp.get_world_poses(); out[nm] = np.asarray(p_.numpy() if hasattr(p_, "numpy") else p_, float).ravel()[:3] - np.asarray(ENV_OFFSET, float)
+        return out
+
+    def __call__(self, ep):
+        if not self.active or ep.phase not in self.PHASES or len(self.errors) > 5:
+            return
+        dense = ep.phase in ("insert", "close")
+        if not dense and ep.k % SUB:
+            return
+        side = getattr(ep, "acting", None)
+        try:
+            tp_ = self.truth_fn(); cp = np.asarray(tp_["pos"], float); tilt = float(success.tilt_deg(tp_["quat"]))
+            t_, q_ = _tcp(ep, side); R = np.asarray(_qmat(q_), float)
+            if self.base is None:
+                self.base = {"k": int(ep.k), "phase": ep.phase, "cup": cp.round(4).tolist(), "tilt_deg": round(tilt, 2)}
+            b_ = np.asarray(self.base["cup"], float); moved = float(np.linalg.norm(cp[:2] - b_[:2])) * 1e3
+            rec = {"k": int(ep.k), "phase": ep.phase, "finger_rad": _finger(ep, side), "tcp": [round(float(v), 4) for v in t_],
+                   "cup_truth": [round(float(v), 4) for v in cp], "cup_tilt_deg": round(tilt, 2), "cup_moved_mm": round(moved, 2),
+                   "cup_in_tool_truth_mm": [round(float(v) * 1e3, 1) for v in R.T @ (cp - t_)]}
+            if self.first_move is None and (moved > 1.5 or abs(tilt - self.base["tilt_deg"]) > 2.0):
+                fz = {}
+                for nm, pf in self._fingers(ep, side).items():
+                    h_ = float(pf[2] - cp[2]); r_ = self.cup_radius_at(h_)
+                    fz[nm] = {"in_tool_mm": [round(float(v) * 1e3, 1) for v in R.T @ (pf - t_)], "height_above_cup_base_mm": round(h_ * 1e3, 1),
+                              "axis_dist_mm": round(float(np.linalg.norm(pf[:2] - cp[:2])) * 1e3, 1),
+                              "cup_radius_there_mm": None if r_ is None else round(r_ * 1e3, 1)}
+                rec["finger_links"] = fz; self.first_move = rec
+            self.samples.append(rec)
+        except Exception as ex_:
+            self.errors.append("%s: %s" % (type(ex_).__name__, str(ex_)[:160]))
+
+    def summary(self):
+        last = self.samples[-1] if self.samples else None
+        by_phase = {}
+        for s_ in self.samples:
+            by_phase.setdefault(s_["phase"], s_)
+        return {"label": self.label, "n_samples": len(self.samples), "base": self.base, "first_move": self.first_move,
+                "phase_start": by_phase, "last": last, "errors": self.errors,
+                "note": "simulated cup pose = scoring-only truth; finger/TCP from the robot state"}
+
+
 class CupEstimate:
     """Cup pose from the robot's own data. FK frame is checked against the controller's TCP once per grasp; if the two
     disagree (> 5 mm / > 2 deg) the controller TCP (simulated gripper link pose) is used and reported as F11."""
@@ -847,16 +927,34 @@ class CupEstimate:
         return p, q
 
     def on_close(self, ep, side, finger_rad=None, closed_target=None):
+        """Fingers closed. The cup counts as held ONLY when the finger drive stopped short of closed (contact); a close on
+        nothing (e2ediag_8: finger 0.850 rad, cup pushed away during the insert) never sets held and clears a held state."""
         if not self.expect or self.pos is None:
             return
-        p, q = self._fk(ep, side); self.held = side; self.q0 = q
+        p, q = self._fk(ep, side)
+        contact = None if finger_rad is None or closed_target is None else bool(finger_rad < closed_target - 0.05)
+        ev = {"event": "grasp", "arm": side, "tcp_fk": [round(float(v), 4) for v in p], "cup_seen_at_grasp": [round(float(v), 4) for v in self.pos],
+              "cup_source_at_grasp": self.source, "finger_rad": None if finger_rad is None else round(float(finger_rad), 4),
+              "fingers_stopped_by_contact": contact}
+        if not contact:
+            self.events.append(dict(ev, held=False))
+            self.clear(side, "fingers closed without contact (finger %s rad)" % ev["finger_rad"])
+            return
+        self.held = side; self.q0 = q
         self.off = _qwxyz_rot(_qwxyz_inv(q), self.pos - p)        # cup centre in the tool frame, from the PERCEIVED cup at grasp
         tp_, tq_ = _tcp(ep, side); self.q0_tcp = list(tq_); self.off_tcp = _qwxyz_rot(_qwxyz_inv(list(tq_)), self.pos - np.asarray(tp_, float))
-        contact = None if finger_rad is None or closed_target is None else bool(finger_rad < closed_target - 0.05)
-        self.events.append({"event": "grasp", "arm": side, "tcp_fk": [round(float(v), 4) for v in p], "cup_seen_at_grasp": [round(float(v), 4) for v in self.pos],
-                            "cup_source_at_grasp": self.source, "finger_rad": None if finger_rad is None else round(float(finger_rad), 4),
-                            "fingers_stopped_by_contact": contact})
+        self.events.append(dict(ev, held=True))
         self.source = "proprioception (joint FK x in-hand offset at grasp)"; self.std = max(self.std, 0.004)
+
+    def clear(self, side, why):
+        """Not holding (slip, failed or unverified grasp): drop the held state and the in-hand estimate. The cup's pose is
+        unknown until it is perceived again (the last estimate stays only as a wide prior)."""
+        was = self.held
+        if was is not None and was != side:
+            return
+        self.held = None; self.off = None; self.off_tcp = None; self.std = max(self.std, 0.05)
+        self.source = "unknown after a failed grasp (last estimate, not perceived since)"
+        self.events.append({"event": "grasp_cleared", "arm": side, "was_held": was, "why": str(why)[:200]})
 
     def pose(self, ep):
         if self.held is not None:
@@ -2732,6 +2830,16 @@ def run_station_primitives(ep):
         return g_
     ep.grip = _grip_hook(_orig_grip); ep.grip_settle = _grip_hook(_orig_settle)
 
+    def _cup_r_at(h_):          # declared cup profile (configs/assets/d00864.json cone + sleeve); scoring geometry only
+        try:
+            cu = ACFG["cup"]; r_ = float(cu["cone_k"]) * float(h_) + float(cu["cone_b"])
+            lo_, hi_ = cu.get("sleeve_z_m") or (0.0, 0.0)
+            return r_ + (float(cu.get("sleeve_thickness_m", 0.0)) if lo_ <= h_ <= hi_ else 0.0) if 0.0 <= h_ <= float(cu["h"]) else None
+        except Exception:
+            return None
+    TRACE = GraspTrace(lambda: _orig_bp(ep.obj_path), _cup_r_at) if GRASP_TRACE else None
+    ep.trace_cb = TRACE
+
     def done(ok, failure=None):
         global _CUPEST, _LEDGER
         geo.clear(); geo.update(geo_t); ep.sc = sc_t; T.body_pose = _orig_bp; ep.grip = _orig_grip; ep.grip_settle = _orig_settle; _HOOKS.clear()
@@ -2959,6 +3067,11 @@ def run_station_primitives(ep):
             return True, None, {"facts": facts, "measured": dict(meas, station_calibration=calibration()), "evaluation_only": ev_}
         if tgt == "customer_cup":
             mc = MEM.recall("customer_cup")
+            if _CUPEST is not None and _CUPEST.held:      # in-hand pose only while the fingers are on something
+                c_h = ep.ctl[_CUPEST.held]; f_h = float(c_h.q()[c_h.grip_idx[0]])
+                if f_h >= float(C.GRIPPER_CLOSED) - 0.05:
+                    meas["in_hand_refused"] = {"arm": _CUPEST.held, "finger_rad": round(f_h, 4), "why": "gripper closed on nothing: not holding the cup"}
+                    _CUPEST.clear(_CUPEST.held, "inspect: gripper closed on nothing (finger %.3f rad)" % f_h)
             if _CUPEST is not None and _CUPEST.held:
                 fr = rig_frames(list(rigs), ep=ep); pz = _cup_pose(ep)["pos"]; h_ = float(SIZE["model"]["h"])
                 fm = measure_fill({"bird_eye": fr["bird_eye"]}, pz[:2], pz[2] + h_, pz[2])
@@ -3165,7 +3278,9 @@ def run_station_primitives(ep):
             return False, "no single arm reaches %s%s (per-arm distances %s m, limit %.2f m)" % (eid, (" and " + ft) if ft else "", dist, ARM_REACH_M), {"measured": meas}
         if slot and dst is not None and dst["kind"] == "machine_slot":
             return False, "%s is already in the machine slot" % eid, {"measured": meas}
-        clear_other(side); o_p = ep.sc["objects"][0]
+        clear_other(side); o_p = ep.sc["objects"][0]; ep.grasp_diag = None
+        if TRACE is not None:
+            TRACE.reset("pick %s for %s (%s arm)" % (eid, ft, side))
         goal = {"type": "place", "xy": (dst or {"xy": src["xyz"][:2]})["xy"], "z_base": (dst or {"z_base": top})["z_base"], "arm": side}
         if slot:
             fn, lift = run_from_spout, SPOUT_LIFT_M
@@ -3177,16 +3292,34 @@ def run_station_primitives(ep):
         _SPLIT.update(mode="pick", state=None)
         if _CUPEST is not None:
             _CUPEST.expect = True
+        ev_t = {}
         try:
             r_ = fn(ep, o_p, goal, side) if fn is run_side_place else fn(ep, o=o_p, goal=goal, side=side)
+        except Exception as ex_:
+            if _CUPEST is not None:
+                _CUPEST.clear(side, "pick raised %s" % type(ex_).__name__)
+            raise
         finally:
             _SPLIT["mode"] = None; _HOOKS.pop("after_slide_out", None)
             if _CUPEST is not None:
                 _CUPEST.expect = False
+            if TRACE is not None and TRACE.label:
+                ev_t["grasp_trace"] = TRACE.summary(); ld_ = os.environ.get("CROSSBOT_LIVE_DIR")
+                if ld_:
+                    try:
+                        os.makedirs(os.path.join(ld_, "grasp_trace"), exist_ok=True)
+                        with open(os.path.join(ld_, "grasp_trace", "pick_k%d.json" % int(ep.k)), "w", encoding="utf-8") as f_:
+                            json.dump(dict(TRACE.summary(), samples=TRACE.samples), f_)
+                    except Exception as ex2_:
+                        ev_t["grasp_trace_write_error"] = str(ex2_)[:120]
+                TRACE.reset(None)
         away[side] = True; r_["stage"] = "pick:%s" % eid; stages.append(r_); meas["skill"] = fn.__name__
+        meas["grasp_diag"] = getattr(ep, "grasp_diag", None)
         if not r_.get("picked"):
             _SPLIT["state"] = None
-            return False, "grasp: %s" % (r_.get("failure") or "skill ended without a grasp"), {"measured": dict(meas, skill_failure=r_.get("failure"))}
+            if _CUPEST is not None:
+                _CUPEST.clear(side, "pick failed: %s" % (r_.get("failure") or "no grasp"))
+            return False, "grasp: %s" % (r_.get("failure") or "skill ended without a grasp"), {"measured": dict(meas, skill_failure=r_.get("failure")), "evaluation_only": ev_t}
         st = _SPLIT["state"] or {}; st.update(eid=eid, for_target=ft, skill=fn.__name__, kind=meas["source_kind"], arm=side); _SPLIT["state"] = st
         if not slot:
             TABLE["home"] = [float(src["xyz"][0]), float(src["xyz"][1])]
@@ -3197,7 +3330,11 @@ def run_station_primitives(ep):
         if slot and isinstance(chk.get("fill"), dict) and chk["fill"].get("fill") is not None:
             meas["fill"] = chk["fill"]
         tp = _orig_bp(ep.obj_path)["pos"]
-        ev_ = {"truth_cup_z_rise_mm": round((float(tp[2]) - float(src["xyz"][2])) * 1e3, 1), "sim_fill_fraction": ep.fill_fraction}
+        ev_ = dict(ev_t, truth_cup_z_rise_mm=round((float(tp[2]) - float(src["xyz"][2])) * 1e3, 1), sim_fill_fraction=ep.fill_fraction)
+        if not ok:                     # unverified grasp: never held (receipt held:null, no held_by fact)
+            _SPLIT["state"] = None
+            if _CUPEST is not None:
+                _CUPEST.clear(side, "grasp not verified")
         facts = [{"s": eid, "p": "held_by", "o": "xarm7_bimanual", "arm": side, "source": "finger contact + camera in hand" if chk.get("seen_in_hand") else "finger contact"}] if ok else []
         if ok and meas.get("fill"):
             facts += fill_facts(eid, meas["fill"]["fill"])

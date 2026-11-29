@@ -470,8 +470,11 @@ class CafeStation:
                 for s, (q, g) in ep.tgt.items():
                     ep.ctl[s].apply(q, g)
                 el = drv.wait("physics") or 1
+                tcb = getattr(ep, "trace_cb", None)          # scoring-only grasp trace (CROSSBOT_GRASP_TRACE=1 diagnostic runs)
                 for _ in range(el):
                     ep.k += 1
+                    if tcb is not None:
+                        tcb(ep)
                     if ep.tilt_guard.active and ep.obj_path and ep.k % 2 == 0:
                         ep.accel.update(ep.k / CL.PHYS_HZ, CL._tilt_pose(ep)["pos"], ep.phase)
                     if ep.k % CL.SUB == 0:
