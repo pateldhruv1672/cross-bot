@@ -18,8 +18,23 @@ from lifecycle_msgs.msg import Transition
 
 from .profiles import REPO, profile
 
-NAV2_NODES = ["controller_server", "smoother_server", "planner_server", "behavior_server", "velocity_smoother",
-              "bt_navigator", "waypoint_follower"]
+from .params import NAV2_NODES, scan_guard as scan_guard_params  # noqa: E402  (single definition, importable without ROS)
+
+
+def scan_guard_process(sim_time: bool, prefix: str = "", namespace: str = "", event_log: str = ""):
+    """crossbot.nav_stack.scan_guard: stop (collision_monitor heartbeat) + cancel goals while /scan or SLAM input is stale."""
+    from launch.actions import ExecuteProcess
+    prm = dict(scan_guard_params(prefix), use_sim_time=sim_time, event_log=event_log)
+    cmd = ["/usr/bin/python3", "-m", "crossbot.nav_stack.scan_guard", "--ros-args", "-r", "__node:=scan_guard"]
+    if namespace:
+        cmd += ["-r", f"__ns:=/{namespace}"]
+    for k, v in prm.items():
+        if v == "":
+            continue                      # rcl rejects an empty override ("-p event_log:=")
+        cmd += ["-p", f"{k}:={str(v).lower() if isinstance(v, bool) else v}"]
+    pp = str(REPO) + (os.pathsep + os.environ["PYTHONPATH"] if os.environ.get("PYTHONPATH") else "")
+    return ExecuteProcess(cmd=cmd, name=f"scan_guard{'_' + namespace if namespace else ''}", output="log",
+                          additional_env={"PYTHONPATH": pp})
 
 
 def _bool(s: str) -> bool:
@@ -52,9 +67,12 @@ def _setup(context, robot: str):
     acts.append(Node(package="robot_localization", executable="ekf_node", name="ekf_filter_node", output="log",
                      parameters=[str(cfg / "ekf.yaml"), {"use_sim_time": sim_time}],
                      remappings=[("odom", topics["odom"]), ("imu", topics["imu"])]))
-    acts.append(Node(package="pointcloud_to_laserscan", executable="pointcloud_to_laserscan_node", name="pointcloud_to_laserscan",
-                     output="log", parameters=[str(cfg / "scan.yaml"), {"use_sim_time": sim_time}],
-                     remappings=[("cloud_in", topics["cloud"]), ("scan", "/scan")]))
+    if g("scan_source") == "cloud":
+        acts.append(Node(package="pointcloud_to_laserscan", executable="pointcloud_to_laserscan_node", name="pointcloud_to_laserscan",
+                         output="log", parameters=[str(cfg / "scan.yaml"), {"use_sim_time": sim_time}],
+                         remappings=[("cloud_in", topics["cloud"]), ("scan", "/scan")]))
+    elif g("scan_source") != "external":
+        raise RuntimeError("scan_source must be cloud | external")
     mode = g("slam_mode")
     if mode not in ("mapping", "localization", "none"):
         raise RuntimeError(f"slam_mode must be mapping, localization or none, got {mode!r}")
@@ -80,18 +98,27 @@ def _setup(context, robot: str):
     if _bool(g("nav")):
         nav = str(cfg / "nav2.yaml")
         common = {"use_sim_time": sim_time}
+        if g("nav2_overlay"):                       # e.g. configs/nav2/go2/nav2_sim_surrogate.yaml (SIM-ONLY), applied after nav2.yaml
+            nav = [nav, str((REPO / g("nav2_overlay")) if not os.path.isabs(g("nav2_overlay")) else g("nav2_overlay"))]
+        else:
+            nav = [nav]
         to_nav = [("cmd_vel", "cmd_vel_nav")]
         acts += [
-            Node(package="nav2_controller", executable="controller_server", output="log", parameters=[nav, common], remappings=to_nav),
-            Node(package="nav2_smoother", executable="smoother_server", name="smoother_server", output="log", parameters=[nav, common]),
-            Node(package="nav2_planner", executable="planner_server", name="planner_server", output="log", parameters=[nav, common]),
-            Node(package="nav2_behaviors", executable="behavior_server", name="behavior_server", output="log", parameters=[nav, common],
+            Node(package="nav2_controller", executable="controller_server", output="log", parameters=[*nav, common], remappings=to_nav),
+            Node(package="nav2_smoother", executable="smoother_server", name="smoother_server", output="log", parameters=[*nav, common]),
+            Node(package="nav2_planner", executable="planner_server", name="planner_server", output="log", parameters=[*nav, common]),
+            Node(package="nav2_behaviors", executable="behavior_server", name="behavior_server", output="log", parameters=[*nav, common],
                  remappings=to_nav),
-            Node(package="nav2_bt_navigator", executable="bt_navigator", name="bt_navigator", output="log", parameters=[nav, common]),
+            Node(package="nav2_bt_navigator", executable="bt_navigator", name="bt_navigator", output="log", parameters=[*nav, common]),
             Node(package="nav2_waypoint_follower", executable="waypoint_follower", name="waypoint_follower", output="log",
-                 parameters=[nav, common]),
+                 parameters=[*nav, common]),
             Node(package="nav2_velocity_smoother", executable="velocity_smoother", name="velocity_smoother", output="log",
-                 parameters=[nav, common], remappings=[("cmd_vel", "cmd_vel_nav"), ("cmd_vel_smoothed", topics["cmd_vel"])]),
+                 parameters=[*nav, common], remappings=[("cmd_vel", "cmd_vel_nav")]),
+            # last stage before the robot: zero velocity while /scan is stale (params.SCAN_STALE_STOP_S)
+            Node(package="nav2_collision_monitor", executable="collision_monitor", name="collision_monitor", output="log",
+                 parameters=[*nav, common], remappings=[("cmd_vel", topics["cmd_vel"])]),
+            # heartbeat source of collision_monitor + goal cancellation while /scan or slam_toolbox's input is stale
+            scan_guard_process(sim_time, event_log=g("guard_event_log")),
             # started after the servers have been discovered: under DDS load (20k-point clouds, RViz) an early
             # change_state call to a just-started server once lost its response and aborted the whole bring-up
             TimerAction(period=float(g("lifecycle_delay")), actions=[
@@ -111,6 +138,7 @@ def _world_process(robot, g, topics, lidar_frame):
            "-p", f"robot:={robot}", "-p", f"seed:={g('seed')}",
            "-p", f"start_x:={g('start_x')}", "-p", f"start_y:={g('start_y')}", "-p", f"start_yaw:={g('start_yaw')}",
            "-p", f"real_time_factor:={g('real_time_factor')}",
+           "-p", f"cloud_dropout:={g('cloud_dropout') or 'none'}",
            "-p", f"cloud_topic:={topics['cloud']}", "-p", f"imu_topic:={topics['imu']}",
            "-p", f"odom_topic:={topics['odom']}", "-p", f"cmd_vel_topic:={topics['cmd_vel']}", "-p", f"lidar_frame:={lidar_frame}"]
     env = dict(os.environ)
@@ -140,6 +168,10 @@ def generate(robot: str) -> LaunchDescription:
         ("start_y", "1.0", "Test world start y [m]."),
         ("start_yaw", "0.0", "Test world start yaw [rad]."),
         ("real_time_factor", "1.0", "Test world speed relative to wall time."),
+        ("cloud_dropout", "", "Test world only: 't0,duration' sim seconds without lidar clouds (fail-safe test)."),
+        ("scan_source", "cloud", "cloud: run pointcloud_to_laserscan here on cloud_topic; external: /scan comes from the robot/simulator side."),
+        ("nav2_overlay", "", "Extra Nav2 params file applied after nav2.yaml (SIM-ONLY surrogate overlay; empty = shared config only)."),
+        ("guard_event_log", "", "scan_guard: append its stale/recovered/cancel events (JSON lines) to this file."),
         ("lifecycle_delay", "5.0", "Seconds before the Nav2 lifecycle manager starts bringing the servers up."),
     ]
     ld = [DeclareLaunchArgument(n, default_value=d, description=h) for n, d, h in args]

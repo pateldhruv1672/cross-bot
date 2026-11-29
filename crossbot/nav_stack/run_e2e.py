@@ -77,6 +77,9 @@ def main(argv=None):
     ap.add_argument("--timeout", type=float, default=420.0)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--rviz", action="store_true", help="show each run in RViz (needs DISPLAY)")
+    ap.add_argument("--map-start", default="", help="x,y,yaw lab pose where mapping starts (default 1,1,0)")
+    ap.add_argument("--mapping-only", action="store_true", help="skip the localization phase")
+    ap.add_argument("--cloud-dropout", default="", help="t0,duration: test-world lidar dropout in sim seconds (stop-on-stale-scan test)")
     a = ap.parse_args(argv)
     busy = subprocess.run(["pgrep", "-f", "crossbot.nav_stack.world_node"], capture_output=True, text=True).stdout.split()
     if busy:
@@ -84,17 +87,22 @@ def main(argv=None):
     outdir = Path(a.out) if a.out else REPO / "runs" / "nav2" / time.strftime("%Y%m%d_%H%M%S")
     outdir.mkdir(parents=True, exist_ok=True)
     summary = {}
-    extra = ["rviz:=true"] if a.rviz else []
+    extra = (["rviz:=true"] if a.rviz else []) + ([f"cloud_dropout:={a.cloud_dropout}"] if a.cloud_dropout else [])
+    map_start = tuple(float(v) for v in a.map_start.split(",")) if a.map_start else MAP_START
     for r in a.robots:
         prefix = outdir / f"{r}_map"
-        m = phase(r, "mapping", [f"seed:={a.seed}", f"start_x:={MAP_START[0]}", f"start_y:={MAP_START[1]}", f"start_yaw:={MAP_START[2]}",
+        m = phase(r, "mapping", [f"seed:={a.seed}", f"start_x:={map_start[0]}", f"start_y:={map_start[1]}", f"start_yaw:={map_start[2]}",
                                  "slam_mode:=mapping"] + extra,
-                  ["--map-origin", fmt([MAP_START]), "--waypoints", fmt(TOUR), "--save-map", str(prefix)], outdir, a.timeout)
-        ms = world_to_map(LOC_START, MAP_START)
+                  ["--map-origin", fmt([map_start]), "--waypoints", fmt(TOUR), "--save-map", str(prefix)], outdir, a.timeout)
+        if a.mapping_only:
+            summary[r] = {"mapping": m}
+            (outdir / "summary.json").write_text(json.dumps(summary, indent=1))
+            continue
+        ms = world_to_map(LOC_START, map_start)
         l = phase(r, "localization", [f"seed:={a.seed + 1}", f"start_x:={LOC_START[0]}", f"start_y:={LOC_START[1]}",
                                       f"start_yaw:={LOC_START[2]}", "slam_mode:=localization", f"map:={prefix}",
                                       "map_start_pose:=" + ",".join(f"{v:.4f}" for v in ms)] + extra,
-                  ["--map-origin", fmt([MAP_START]), "--waypoints", fmt(MISSION)], outdir, a.timeout)
+                  ["--map-origin", fmt([map_start]), "--waypoints", fmt(MISSION)], outdir, a.timeout)
         summary[r] = {"mapping": m, "localization": l}
         (outdir / "summary.json").write_text(json.dumps(summary, indent=1))
     print(json.dumps({r: {k: {kk: v.get(kk) for kk in ("success", "path_length_m", "sim_time_s", "final_position_error_m",

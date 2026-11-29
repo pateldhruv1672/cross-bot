@@ -1,0 +1,86 @@
+diff --git a/map_merge/include/combine_grids/merging_pipeline.h b/map_merge/include/combine_grids/merging_pipeline.h
+index a92209c..b7d863f 100644
+--- a/map_merge/include/combine_grids/merging_pipeline.h
++++ b/map_merge/include/combine_grids/merging_pipeline.h
+@@ -112,6 +112,7 @@ bool MergingPipeline::setTransforms(InputIt transforms_begin,
+                 "data");
+ 
+   decltype(transforms_) transforms_buf;
++  double shared_resolution = 0.0;
+   for (InputIt it = transforms_begin; it != transforms_end; ++it) {
+     const geometry_msgs::msg::Quaternion& q = it->rotation;
+     if ((q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w) <
+@@ -132,7 +133,39 @@ bool MergingPipeline::setTransforms(InputIt transforms_begin,
+     transform.at<double>(0, 2) = tx;
+     transform.at<double>(1, 2) = ty;
+ 
+-    transforms_buf.emplace_back(std::move(transform));
++    // Cross-Bot: input is world<-local_map in metres; GridWarper inverts it.
++    const size_t i = transforms_buf.size();
++    if (i >= grids_.size() || !grids_[i]) {
++      transforms_buf.emplace_back();
++      continue;
++    }
++    const auto& info = grids_[i]->info;
++    if (!(info.resolution > 0.0)) return false;
++    if (shared_resolution == 0.0) shared_resolution = info.resolution;
++    if (std::abs(info.resolution - shared_resolution) > 1e-6) {
++      transforms_.assign(images_.size(), cv::Mat());
++      return false; // unequal-resolution maps must be resampled explicitly
++    }
++    const auto& o = info.origin;
++    const auto& oq = o.orientation;
++    const double onorm = oq.x*oq.x + oq.y*oq.y + oq.z*oq.z + oq.w*oq.w;
++    if (onorm < 1e-12) { transforms_.assign(images_.size(), cv::Mat()); return false; }
++    const double os = 2.0 / onorm;
++    const double oa = 1.0 - (oq.y*oq.y + oq.z*oq.z)*os;
++    const double ob = (oq.x*oq.y + oq.z*oq.w)*os;
++    cv::Mat origin = cv::Mat::eye(3, 3, CV_64F);
++    origin.at<double>(0,0) = origin.at<double>(1,1) = oa;
++    origin.at<double>(1,0) = ob;
++    origin.at<double>(0,1) = -ob;
++    origin.at<double>(0,2) = o.position.x;
++    origin.at<double>(1,2) = o.position.y;
++    cv::Mat forward = transform * origin;
++    forward.at<double>(0,2) /= info.resolution;
++    forward.at<double>(1,2) /= info.resolution;
++    // OpenCV pixel centres versus OccupancyGrid cell corners.
++    forward.at<double>(0,2) += 0.5 * (forward.at<double>(0,0) + forward.at<double>(0,1)) - 0.5;
++    forward.at<double>(1,2) += 0.5 * (forward.at<double>(1,0) + forward.at<double>(1,1)) - 0.5;
++    transforms_buf.emplace_back(forward.inv());
+   }
+ 
+   if (transforms_buf.size() != images_.size()) {
+diff --git a/map_merge/src/combine_grids/grid_compositor.cpp b/map_merge/src/combine_grids/grid_compositor.cpp
+index 768b5ad..90faafc 100644
+--- a/map_merge/src/combine_grids/grid_compositor.cpp
++++ b/map_merge/src/combine_grids/grid_compositor.cpp
+@@ -63,6 +63,9 @@ nav_msgs::msg::OccupancyGrid::SharedPtr GridCompositor::compose(
+   }
+   cv::Rect dst_roi = cv::detail::resultRoi(corners, sizes);
+ 
++  // Common-world pixel origin, converted to metres by pipeline.
++  result_grid->info.origin.position.x = dst_roi.x;
++  result_grid->info.origin.position.y = dst_roi.y;
+   result_grid->info.width = static_cast<uint>(dst_roi.width);
+   result_grid->info.height = static_cast<uint>(dst_roi.height);
+   result_grid->data.resize(static_cast<size_t>(dst_roi.area()), -1);
+diff --git a/map_merge/src/combine_grids/merging_pipeline.cpp b/map_merge/src/combine_grids/merging_pipeline.cpp
+index 59a769c..9c16c4a 100644
+--- a/map_merge/src/combine_grids/merging_pipeline.cpp
++++ b/map_merge/src/combine_grids/merging_pipeline.cpp
+@@ -234,11 +234,9 @@ nav_msgs::msg::OccupancyGrid::SharedPtr MergingPipeline::composeGrids(rclcpp::Lo
+     result->info.resolution = any_resolution;
+   }
+ 
+-  // set grid origin to its centre
+-  result->info.origin.position.x =
+-      -(result->info.width / 2.0) * double(result->info.resolution);
+-  result->info.origin.position.y =
+-      -(result->info.height / 2.0) * double(result->info.resolution);
++  // Keep compositor ROI in world coordinates, not centred at zero.
++  result->info.origin.position.x *= double(result->info.resolution);
++  result->info.origin.position.y *= double(result->info.resolution);
+   result->info.origin.orientation.w = 1.0;
+ 
+   return result;

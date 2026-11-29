@@ -57,6 +57,9 @@ class WorldNode(Node):
         y0 = float(self.declare_parameter("start_y", 1.0).value)
         yaw0 = float(self.declare_parameter("start_yaw", 0.0).value)
         rtf = float(self.declare_parameter("real_time_factor", 1.0).value)
+        # fail-safe test: no lidar clouds for `duration` sim seconds from `t0` ("none" = never)
+        drop = str(self.declare_parameter("cloud_dropout", "none").value)
+        self.dropout = tuple(float(v) for v in drop.split(",")) if drop not in ("", "none") else None
 
         self.boxes = default_lab()
         self.box_arr = np.array([b.as_row() for b in self.boxes])
@@ -134,7 +137,8 @@ class WorldNode(Node):
         if self.k % 25 == 0:
             self.pub_col.publish(Int32(data=self.collisions))
 
-        if self.k % self.lidar_every == 0:
+        dropped = self.dropout is not None and self.dropout[0] <= self.t_ns * 1e-9 < self.dropout[0] + self.dropout[1]
+        if self.k % self.lidar_every == 0 and not dropped:
             pts = self.sensors.lidar_points(self.plant, self.box_arr)
             data = np.zeros((len(pts), 4), np.float32)
             data[:, :3] = pts
