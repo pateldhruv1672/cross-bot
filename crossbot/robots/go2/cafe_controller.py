@@ -930,7 +930,34 @@ GO2_LIVE_CFG = {"front": 0.38, "back": 0.38, "half_w": 0.20, "z_lo": 0.06, "z_hi
                 "foot_out": 0.12, "foot_z": 0.20}   # own swinging feet: up to 0.32 m beside the centre line, below 0.20 m   # turn_pad 0.03 (was 0.05): lighter Go2 rules, Dhruv 2026-11-28 15:58
 
 
-def live_clearance(pts, vx: float, wz: float, final: bool = False, cfg: Optional[dict] = None) -> Dict[str, Any]:
+def _box_dist(P_, F: float, B: float, W: float):
+    """Distance of points (robot frame) to the footprint rectangle [-B, F] x [-W, W] (0 inside)."""
+    ex = np.maximum(np.maximum(P_[:, 0] - F, -B - P_[:, 0]), 0.0)
+    ey = np.maximum(np.abs(P_[:, 1]) - W, 0.0)
+    return np.hypot(ex, ey)
+
+
+def _opening(P_, vx: float, vy: float, wz: float, F: float, B: float, W: float, path_m: float = 0.25, eps: float = 0.005):
+    """True for returns the commanded twist moves away from: their distance to the footprint never decreases over the next
+    path_m of travel (checked every quarter; the rotation scales with the path) and has grown by more than eps at the end."""
+    v = math.hypot(vx, vy)
+    if v < 1e-6:
+        return np.zeros(len(P_), bool)
+    d0 = _box_dist(P_, F, B, W)
+    ok = np.ones(len(P_), bool)
+    for s in (0.25 * path_m, 0.5 * path_m, 0.75 * path_m, path_m):
+        dx, dy, th = vx / v * s, vy / v * s, wz / v * s
+        c_, s_ = math.cos(-th), math.sin(-th)
+        Q = P_[:, :2] - np.array([dx, dy])
+        Q = np.stack([c_ * Q[:, 0] - s_ * Q[:, 1], s_ * Q[:, 0] + c_ * Q[:, 1]], 1)
+        d = _box_dist(Q, F, B, W)
+        ok &= d >= d0 - 1e-9
+        if s == path_m:
+            ok &= d > d0 + eps
+    return ok
+
+
+def live_clearance(pts, vx: float, wz: float, final: bool = False, cfg: Optional[dict] = None, vy: float = 0.0) -> Dict[str, Any]:
     """Pose-independent clearance from this robot's own L1 lidar. pts: (N, 3) points of the last ~0.35 s in the gravity-levelled
     base frame (x forward, y left, z above the floor). Every return in the height band is treated as a possible person (lidar
     cannot tell people from furniture), so the PASSING clearance (0.3 m, Dhruv 2026-11-26 23:48) applies along the direction of
@@ -959,6 +986,16 @@ def live_clearance(pts, vx: float, wz: float, final: bool = False, cfg: Optional
     bh = kth(-B - P_[cor & (P_[:, 0] <= -B), 0])
     beside = (P_[:, 0] > -B) & (P_[:, 0] < F)
     sd = kth(np.abs(P_[beside, 1]) - W)
+    # e2ediag_8 F8-4: the side stop (stop_side, unchanged) counts only returns the commanded motion does not move away from.
+    # Before, any return within 0.05 m beside the footprint froze every forward/back motion, including the one that opens the
+    # gap, so a Go2 that drifted to 0.046 m from a chair during an in-place turn could never leave (748 s to the end).
+    sd_close = sd
+    if sd is not None and sd < c["stop_side"] and abs(vx) > 0.02 and os.environ.get("CROSSBOT_GO2_SIDE_OPENING", "1") != "0":
+        nb = beside & (np.abs(P_[:, 1]) - W < c["stop_side"])
+        op = np.zeros(len(P_), bool)
+        op[nb] = _opening(P_[nb], float(vx), float(vy), float(wz), F, B, W)
+        sd_close = kth(np.abs(P_[beside & ~op, 1]) - W)
+        out["side_opening_n"] = int(op.sum())
     R = math.hypot(max(F, B), W)
     tr = kth(np.hypot(P_[:, 0], P_[:, 1]) - R)
     out.update(ahead_m=None if ah is None else round(ah, 3), behind_m=None if bh is None else round(bh, 3),
@@ -968,8 +1005,8 @@ def live_clearance(pts, vx: float, wz: float, final: bool = False, cfg: Optional
         out.update(stop=True, reason=f"live lidar: return {ah:.2f} m ahead of the footprint (< {stop_a:.2f} m)")
     elif vx < -0.02 and bh is not None and bh < c["stop_back"] + c["noise"]:
         out.update(stop=True, reason=f"live lidar: return {bh:.2f} m behind the footprint while reversing")
-    elif abs(vx) > 0.02 and sd is not None and sd < c["stop_side"]:
-        out.update(stop=True, reason=f"live lidar: return {sd:.2f} m beside the footprint")
+    elif abs(vx) > 0.02 and sd_close is not None and sd_close < c["stop_side"]:
+        out.update(stop=True, reason=f"live lidar: return {sd_close:.2f} m beside the footprint")
     elif abs(vx) <= 0.02 and abs(wz) > 0.05 and tr is not None and tr < c["turn_pad"]:
         out.update(stop=True, reason=f"live lidar: in-place turn would sweep within {tr:.2f} m of a return")
     if not out["stop"] and abs(vx) > 0.02 and ((ah is not None and ah < c["slow_ahead"]) or (sd is not None and sd < c["slow_side"] + c["noise"])):
@@ -1463,8 +1500,17 @@ class _Nav:
                 c.event("turn_room_fail", xy=_r(p), reason=ta.get("reason"), legs=legs, moved_m=round(moved, 2))
                 return "fail", (f"no room to turn in place: {ta.get('reason')}; stepped {moved:.2f} m away from the nearest returns "
                                 f"({legs} legs) without clearing the turning disk; stopped and reporting")
+            mode = "away"
+            # e2ediag_8 F8-4: inside the seat/person envelope sideways steps are refused (F5b-3 option B), so a diagonal 'away'
+            # step never moved. Use its straight forward/back part when that part is clear and opens the gap to the nearest return.
+            se = c.seat_envelope()
+            if se is not None and se.get("active") and abs(float(u[0])) >= 0.3:
+                us = np.array([math.copysign(1.0, float(u[0])), 0.0])
+                lc_s = c.live_check(0.15 * us[0], 0.0)
+                if c.room_move_clear(us) and not (lc_s and lc_s.get("stop")):
+                    u, mode = us, "straight (seat envelope: no sideways steps)"
             self.room = rm = {"t0": t, "p0": np.asarray(p, float).copy(), "u": u, "legs": legs + 1, "total": (rm or {}).get("total", 0.0)}
-            c.event("turn_room_step", xy=_r(p), reason=ta.get("reason"), dir_robot=_r(u, 2), leg=rm["legs"])
+            c.event("turn_room_step", xy=_r(p), reason=ta.get("reason"), dir_robot=_r(u, 2), leg=rm["legs"], mode=mode)
         moved = float(np.linalg.norm(np.asarray(p, float) - rm["p0"]))
         if moved >= c.turn_room_max_m or not c.room_move_clear(rm["u"]) or t - rm["t0"] > 10.0:
             rm["total"] += moved; rm["u"] = None                       # next leg: re-aim away from the then-nearest return
@@ -2830,7 +2876,7 @@ class Go2CafeController:
     def people_down_for(self, t):
         return None if self._people_down_since is None else t - self._people_down_since
 
-    def live_check(self, vx, wz):
+    def live_check(self, vx, wz, vy=0.0):
         """Live lidar clearance (live_clearance) from the last live_window_s of own L1 scans; None without a lidar.
         A lidar that has delivered nothing for 1 s while moving counts as blocked."""
         if getattr(self.body, "lidar", None) is None:
@@ -2840,7 +2886,7 @@ class Go2CafeController:
             if self.lidar_live and self.sim_t - self.lidar_live[-1][0] > 1.0 and abs(vx) + abs(wz) > 0.02:
                 return {"stop": True, "slow": False, "reason": "live lidar: no scan for > 1 s", "n": 0}
             return None
-        return live_clearance(np.concatenate(recent, 0), float(vx), float(wz), final=bool(self._final_approach))
+        return live_clearance(np.concatenate(recent, 0), float(vx), float(wz), final=bool(self._final_approach), vy=float(vy))
 
     def seat_envelope(self) -> Optional[Dict[str, Any]]:
         """Live returns inside the passing envelope that are near a mapped seat or a remembered person. Seats are risk context
@@ -2958,7 +3004,7 @@ class Go2CafeController:
                     self._live_ev_t = self.sim_t
                     self.event("live_range_stop", cmd=[round(vx, 2), round(vy, 2), round(wz, 2)], reason="live return in the sideways path")
                 return 0.0, 0.0, 0.0
-        lc = self.live_check(vx, wz)
+        lc = self.live_check(vx, wz, vy)
         if lc is not None and lc["stop"]:
             self.counts["live_range_stops"] = self.counts.get("live_range_stops", 0) + 1
             if self.sim_t - self._live_ev_t > 1.0:
