@@ -281,8 +281,52 @@ class PlannerAgent(Agent):
         accept-time check (e.g. the order's cup) fails. None (default): no re-observation; teams override (xArm: inspect)."""
         return None
 
+    def _entity_state(self, ents):
+        """Current world facts about these entities as a comparable set (predicate, subject, object, value); timestamps and
+        confidence are left out, so a re-observation that only refreshes the same facts is not a change."""
+        g = self.ctx.mem()
+        out = set()
+        for f in list(getattr(g, "facts", {}).values()):
+            if f.valid_to is None and getattr(f, "scope", "world") == "world" and (f.subject in ents or (isinstance(f.obj, str) and f.obj in ents)):
+                ob = f.obj if isinstance(f.obj, (str, int, bool)) or f.obj is None else (round(f.obj, 2) if isinstance(f.obj, float) else json.dumps(f.obj, sort_keys=True, default=str))
+                out.add((f.predicate, f.subject, str(ob)))
+        return out
+
+    def _release_backoff(self, t):
+        """e2ediag_8 F8-3: a task released because its preconditions were not verified (e.g. 'mug_1 not empty, fill 0.831') was
+        re-claimed and re-observed every ~3.4 s (283 times; the repeat guard and max_fails live inside one claim). It is not
+        re-claimed while every current fact about the entities its release named is unchanged; any change (a new fact, a
+        closed one, another value) lets it be claimed again. CROSSBOT_RELEASE_BACKOFF=0 restores immediate re-claims."""
+        if os.environ.get("CROSSBOT_RELEASE_BACKOFF", "1") == "0":
+            return None
+        memo = (self.ctx.extra.get("release_memo") or {}).get(t.get("task_id"))
+        if not memo:
+            return None
+        if self._entity_state(memo["ents"]) != memo["state"]:
+            self.ctx.extra["release_memo"].pop(t.get("task_id"), None)
+            return None
+        n = memo["skipped"] = int(memo.get("skipped", 0)) + 1
+        if n == 1 or n % 50 == 0:
+            self.ctx.journal("release_backoff", task=t.get("task_id"), skipped=n, released_at=memo["t"], ents=sorted(memo["ents"]),
+                             reason=memo["why"][:200])
+        return (f"released at {memo['t']:.0f} ({memo['why'][:160]}); nothing about {', '.join(sorted(memo['ents'])) or 'its entities'} "
+                f"has changed since, so it is not claimed again yet")
+
+    def _remember_release(self, t, why, texts):
+        g = self.ctx.mem()
+        known = set(getattr(g, "entities", {})) | set(getattr(g, "regions", {}) or {})
+        ents = {w for txt in texts for w in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", str(txt)) if w in known and w != self.ctx.robot}
+        if not ents:
+            return
+        self.ctx.extra.setdefault("release_memo", {})[t.get("task_id")] = {"t": time.time(), "why": why, "ents": ents,
+                                                                           "state": self._entity_state(ents), "skipped": 0}
+
     def intake(self, state):
         t = state["task"]
+        held = self._release_backoff(t)
+        if held:
+            return Command(goto=END, update={"phase": "declined", "outcome": {"status": "declined", "reason": held},
+                                             "route": [self.visit("declined: " + held)]})
         ok, why = self.decide_claim(state)
         if not ok:
             return Command(goto=END, update={"phase": "declined", "outcome": {"status": "declined", "reason": why},
@@ -305,6 +349,7 @@ class PlannerAgent(Agent):
                 except Exception as e:
                     self.ctx.journal("offer_error", task=t["task_id"], reason=f"{type(e).__name__}: {e}"[:300])
             rel = self.ho.release(t, token, why)
+            self._remember_release(t, why, list(res.missing) + list(res.stale))
             return Command(goto=END, update={"task": t, "phase": "released", "outcome": {"status": "released", "reason": why},
                                              "handovers": [rel] + offers, "route": [self.visit("released: " + why)]})
         env = {**t["env"], **{k_: v for k_, v in (res.env or {}).items() if not str(k_).startswith("_")}}
