@@ -20,6 +20,28 @@ from .station import evaluate, distance
 
 PRIMS = ("pick", "place", "press")
 PERCEIVE = ("inspect",)
+ASSUMED_FILL_PROFILE = "verified-press-assumed-fill"
+
+
+def uses_assumed_fill(ctx):
+    return getattr(ctx.pack, "profile", None) == ASSUMED_FILL_PROFILE
+
+
+def brew_prompt(env, mount):
+    cup = env.get("cup") or "<cup in slot>"
+    support = env.get("support") or mount
+    return (
+        "\nVERIFIED PRESS / ASSUMED FILL: A press is verified by station sensor evidence, not by the command. "
+        "The station waits for the full machine cycle, then records an assumption, not a liquid measurement. "
+        f"For the coffee-machine press on {cup}, expect state(coffee_machine, activated), "
+        f"brewed_with(coffee_machine, {cup}), and assumed_contents({cup}, coffee). Use the actual cup id, not a placeholder. "
+        f"Once brewed_with and assumed_contents hold and the cup is still in the spout, choose pick with "
+        f"params.for_target={support}, then place on that support as a separate step. "
+        "The station table is the default; use the tray when it is the designated G1 handoff support. "
+        "Observe geometry if still needed for safe motion, but never inspect or look to check liquid fill, require a fill "
+        "threshold after brewing, or interpret assumed_contents as a measurement. Never press again to check or recover "
+        "fill for a cup already brewed, even if assumed_contents is missing. Verify placement and gripper release separately."
+    )
 
 
 def holding_of(state, arms) -> Dict[str, Optional[str]]:
@@ -282,6 +304,8 @@ class XarmPlanner(PlannerAgent):
             preds |= {getattr(c, "predicate", None) or getattr(c, "pred", None) for c in (getattr(spec, "effects", None) or []) if not getattr(c, "derived", False)}
         for _, ifs, thens in self.model.rules:
             preds |= {p for _, p, _, _ in list(ifs) + list(thens)}
+        if self.model.live and uses_assumed_fill(self.ctx):
+            preds.update(("brewed_with", "assumed_contents"))
         return sorted(p for p in preds if isinstance(p, str) and p)
 
     def prompt(self, state, check) -> str:
@@ -307,7 +331,10 @@ class XarmPlanner(PlannerAgent):
             base += ("\nA pick from a table or other flat support MUST include params.for_target (the station refuses it otherwise): the support you intend "
                      "to place the object on next. Choose it from the goal, world rules and measured reach; the same arm "
                      "must reach both the object and that support. If the destination pose is missing, inspect it first. "
-                     "This selects a compatible grasp, not a place command. From the machine slot the argument is optional.")
+                     "This selects a compatible grasp, not a place command. From the machine slot the argument is optional "
+                     "unless the active brew policy requires a destination for the brewed cup.")
+        if self.model.live and t["kind"] == "serve_coffee" and uses_assumed_fill(self.ctx):
+            base += brew_prompt(t["env"], self.model.mount)
         return base + (f"\n\nYOUR TEAM (agents inside this robot; you are its planner):\n{self.team_text()}\n"
                        f"The core checks only the step you choose against shared memory and declared rules, then safety can veto it before execution. The memory audit then "
                        f"checks that what you expected really happened. In every plan step also give \"expect\": the facts you predict will hold "
@@ -348,6 +375,15 @@ class XarmSafety(SafetyNode):
         attrs = {**self.model.attrs(known), **v["attrs"]}
         table = {self.model.mount} if self.live and self.model.mount in attrs else set()
         sk, params = step.get("skill"), dict(step.get("params") or {})
+        if self.live and uses_assumed_fill(self.ctx):
+            device = params.get("device") if sk == "press" else "coffee_machine"
+            brewed_in_slot = sorted(cup for cup, p, where in facts if p == "on" and where == device
+                                    and isinstance(cup, str) and (device, "brewed_with", cup) in facts)
+            if sk == "press" and brewed_in_slot:
+                return [f"refusing repeat press: {device} already brewed the cup in its slot ({', '.join(brewed_in_slot)}); "
+                        "fill is assumed, not measured, and must not be checked by pressing again"]
+            if sk == "pick" and params.get("object") in brewed_in_slot and not params.get("for_target"):
+                return ["pick of a brewed cup from the spout needs params.for_target: name the designated support"]
         if self.live and sk == "pick" and not params.get("for_target"):
             obj = params.get("object")
             sup = next((o for s, p, o in facts if s == obj and p in ("on", "inside")), None)
