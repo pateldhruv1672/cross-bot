@@ -626,6 +626,7 @@ class ModelOutcomePredictor:
         resume = ctx.resume
         cap = {"robot": robot, "embodiment": getattr(resume, "embodiment_class", None), "mobile": getattr(resume, "mobile", None),
                "skills": list(ctx.caps or []), **body_card(resume)}
+        observe_only = not side_effecting(ctx.catalog, sk)
         fails = self._related_failures(ctx, step, state, ents, t0)
         feas = self._feasibility(ctx.body, step)
         wam = self._wam(robot, step, mem_txt)
@@ -734,14 +735,22 @@ class ModelOutcomePredictor:
                         risk = str(out.get("failure_risk") or "")[:240] or None
                 echo["recheck_p_success"] = p
         infeasible = feas.get("feasible") is False
-        ok = (not infeasible) and (p is None or p >= self.min_p)
+        # e2ediag_8 root cause: the model refused inspect(coffee_machine) at p=0.00 ('no manipulator', 'out of range'), the only
+        # step that could locate the machine. A perception-only step (its declared effects are observations) changes nothing in the
+        # world, so a low predicted success is recorded but does not return it; the body feasibility check still applies.
+        # CROSSBOT_PREDICT_GATE_OBSERVE=1 restores the gate on every step (baseline).
+        gate_p = (not observe_only) or _os.environ.get("CROSSBOT_PREDICT_GATE_OBSERVE") == "1"
+        ok = (not infeasible) and (p is None or p >= self.min_p or not gate_p)
         why = []
         if infeasible:
             why.append(f"body feasibility check says it cannot be done: {feas.get('reason') or feas}")
-        if p is not None and p < self.min_p:
+        if p is not None and p < self.min_p and gate_p:
             why.append(f"predicted success {p:.2f} < {self.min_p:.2f}" + (f": {risk}" if risk else ""))
+        if p is not None and p < self.min_p and not gate_p and ok:
+            reasons = [f"perception-only step: predicted success {p:.2f} recorded, not gated"] + reasons[:4]
         pred = {**base, "predicted_atoms": atoms, "p_success": p, "failure_risk": risk, "model_reasons": reasons, "finish_reason": fin,
-                "past_outcomes_shown": fails, **({"echo_recheck": echo} if echo else {})}
+                "past_outcomes_shown": fails, "observe_only": observe_only, "p_gated": gate_p,
+                **({"echo_recheck": echo} if echo else {})}
         return {"ok": ok, "p_success": p, "predicted_atoms": atoms, "failure_risk": risk, "reasons": why if not ok else reasons, "prediction": pred}
 
 
