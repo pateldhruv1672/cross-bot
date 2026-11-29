@@ -11,6 +11,7 @@
   "lift_slowdown": 3.0,
   "descend_fallback": true,
   "place_extra_dz": 0.004,
-  "place_yaw_retry": true
+  "place_yaw_retry": true,
+  "grip_baseline_at_start": true
  }
 }
