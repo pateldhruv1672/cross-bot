@@ -24,6 +24,11 @@ this module only supplies what the cafe host does not own yet.
   The skills still report fill only when measured and contents(cup, coffee) only from a measured fill; a press is never
   repeated because fill is unknown (the controller never issues commands). Simulator fill is evaluation-only. Outside the
   profile ("strict", default) the same code runs and reports the same facts.
+* Profile "verified-press-assumed-fill" (Dhruv 2026-11-29, cross-bot/state/parallelRun/autonomousCafeAcceptance/brewPolicy;
+  decisions in crossbot/robots/xarm/serve_policy.py): a press verified from robot-side sensing, with the cup measured standing in
+  the slot, and the machine's full cycle -> brewed_with + assumed_contents(cup, coffee) (assumed=true, measured=false). No
+  liquid-level check, no repeat press (a brewed cup is refused), camera fill readings of a brewed cup are not published.
+  Place target station_table (xarm_station) = a free perceived table spot; grasp/release/support verification unchanged.
 
 Refusals (no stand-ins): preflight() and setup() refuse when the cafe cup or tray is not an object model the primitives
 are validated for, or when the station is not where the layout says. Each refusal names the gap and its owner.
@@ -34,7 +39,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 STATION_ROBOT = "xarm7_bimanual"
-PROFILES = ("strict", "sim-fill-unverified")
+PROFILES = ("strict", "sim-fill-unverified", "verified-press-assumed-fill")   # the last: Dhruv 2026-11-29 brewPolicy (serve_policy.py)
 # object models the primitives (grasp candidates, held-cup collision spheres, spout targets, perception query, fill model)
 # are validated for in Isaac: proof runs 788b/788c and the 400-skill data all used the D00864 to-go cup and the flat
 # fixture tray (randomize tray 0.40 x 0.28, 8 mm floor, ArUco corner tag)
@@ -395,7 +400,10 @@ class CafeStation:
                   "pose_source": "declared station mount (envs/coffee_lab layout.yaml xarm_station.pos, yaw 0)",
                   "entity_aliases": dict(PACK_IDS, **(d.get("entity_aliases") or {})),
                   "tray_model": ((self.sc or {}).get("fixtures") or {}).get("tray"), "tray_clearance": self.tray_clearance,
-                  "fill_acceptance": "not required (profile sim-fill-unverified); fill reported only when measured" if self.profile != "strict" else "fill reported only when measured"})
+                  "fill_acceptance": {"strict": "fill reported only when measured",
+                                      "sim-fill-unverified": "not required (profile sim-fill-unverified); fill reported only when measured",
+                                      "verified-press-assumed-fill": "ASSUMED after a verified press with the cup measured in the slot and the full machine cycle "
+                                                                     "(assumed_contents, never measured; no liquid-level check; a brewed cup is never pressed again)"}[self.profile]})
         if self.person_watch is not None:
             t_ = (self.ep.k / self.CL.PHYS_HZ) if self.ep is not None else 0.0
             d["person_observations"] = self.person_watch.observations(t_)
@@ -437,7 +445,7 @@ class CafeStation:
             os.environ.pop("CROSSBOT_SIM_READS_BASELINE", None)
         for k_ in ("CROSSBOT_PLACE_GRASPS_BASELINE", "CROSSBOT_CUP_SIZE_CATALOGUE"):   # other baselines never on in the cafe
             os.environ.pop(k_, None)
-        if self.profile == "sim-fill-unverified":       # untested post-brew look-in motion is skipped; the result says fill unknown;
+        if self.profile in ("sim-fill-unverified", "verified-press-assumed-fill"):   # no post-brew look-in motion; fill unknown / ASSUMED;
             os.environ["CROSSBOT_POST_BREW_LOOK"] = "0"  # press emits brewed_with(coffee_machine, mug_1) only from measured press + cup measured in the slot
         argv = sys.argv
         sys.argv = [argv[0], "--port", str(self.planner[1]), "--planner-host", self.planner[0], "--then-tray", "--open-cup", "--no-record",
@@ -625,6 +633,11 @@ def zero_rule_items(kwargs: dict) -> list:
                    "camera-verified (liquid is not simulated as particles). Profile 'strict' cannot evidence a brew in the cafe: no liquid is "
                    "written into the cafe cup, so the post-brew look-in (never run in Isaac) would measure an empty cup (no contents fact) "
                    "and strict emits no brewed_with" % profile},
+        {"id": "XA1", "name": "xarm_fill_assumed_after_verified_press", "active": profile == "verified-press-assumed-fill", "kind": "assumption",
+         "detail": "profile verified-press-assumed-fill (Dhruv 2026-11-29 brewPolicy): after a press verified from fingertip travel (kinematics) "
+                   "and push force (joint efforts) with the cup measured standing in the slot, and the machine's specified cycle, the station "
+                   "writes assumed_contents(cup, coffee) with assumed=true, measured=false. No liquid-level check; camera fill readings of a "
+                   "brewed cup are kept in the result's measurements, not published as facts; a brewed cup is never pressed again"},
         {"id": "XE1", "name": "xarm_simulator_truth_for_scoring", "active": False, "kind": "sim_read",
          "detail": "simulator cup pose, panel state and fill are recorded only under evaluation_only for scoring; never read by a decision"},
         {"id": "L-STATION", "name": "xarm_station_calibration", "active": False, "kind": "prior",

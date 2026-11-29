@@ -42,6 +42,7 @@ from crossbot.datagen.planner_client import Planner
 from crossbot.hal.episode import EpisodeWriter
 from crossbot.hal.contract import gripper_norm_from_sim
 import coffee_station as cs
+from crossbot.robots.xarm import serve_policy as SP
 from isaacsim.core.simulation_manager import SimulationManager
 from isaacsim.core.rendering_manager import RenderingManager
 from isaacsim.core.experimental.prims import Articulation, XformPrim
@@ -2556,10 +2557,10 @@ SKILLS_SPEC = {
              "effect": "perceive and write to memory; cups: position, size from depth, fill level from depth when visible from above"},
     "pick": {"params": {"entity": "entity id (cups only)", "for_target": "entity id the object will be placed on next; required when picking from a table surface, optional from the machine slot", "arm": "optional"},
              "effect": "approach, grasp, lift (and slide out of the machine slot); verified by finger contact (drive stopped short of closed + grip effort), camera re-perception in hand (rise with the lift, centred between the pads)"},
-    "place": {"params": {"entity": "the held entity", "target": "espresso_machine | handover_coaster | serving_tray | any remembered surface entity", "arm": "ignored: the holding arm places"},
-              "effect": "carry, set down, release, retreat; refuses if the entity is not held (place never grasps)"},
+    "place": {"params": {"entity": "the held entity", "target": "espresso_machine | station_table (xarm_station: a free table spot the station picks from its bird-eye obstacles and remembered fixtures) | handover_coaster | serving_tray | any remembered surface entity", "arm": "ignored: the holding arm places"},
+              "effect": "carry, set down, release, retreat; refuses if the entity is not held (place never grasps); verified by re-perception and the measured support"},
     "press": {"params": {"entity": "espresso_machine", "button": "one_cup (default) | two_cups | other machine buttons", "arm": "optional"},
-              "effect": "press the button; success from the robot's own sensing (fingertip travel past the cap from kinematics + push force from joint efforts); then wait the machine's specified brew time"}}
+              "effect": "press the button; success from the robot's own sensing (fingertip travel past the cap from kinematics + push force from joint efforts); then wait the machine's specified brew time. A cup already brewed is never pressed again. Profile verified-press-assumed-fill: after a verified press with the cup measured in the slot and the full cycle, the fill is ASSUMED (assumed_contents, not measured; no liquid-level check)"}}
 
 
 CATALOG_INSPECT = {"params": {"target": "xarm_station | station | espresso_machine | an entity id"}, "effect": "same as look; adds inspected_by(target, xarm7_bimanual) and measured.station_calibration"}
@@ -2685,6 +2686,9 @@ def run_station_primitives(ep):
     geo_t = json.loads(json.dumps(geo, default=list)); s_cfg = cfg["tasks"][ep.job.task]["success"]
     ns = os.environ.get("CROSSBOT_MEMORY_NS") or "xarm_prims_%s_%d" % (str(sc_t.get("id", "scene")).replace("/", "_"), int(time.time()))
     MEM = StationMemory(ns, robot=os.environ.get("CROSSBOT_MEMORY_WRITER", "xarm_cell"))
+    RUN_PROFILE = os.environ.get("CROSSBOT_RUN_PROFILE", "strict")
+    BREWS = SP.BrewLedger()             # cups brewed in this run (verified press, cup measured in the slot): never pressed again
+    TABLE = {"home": None, "spot": None}   # the cup's own earlier table spot (preferred place spot) and the last chosen spot
     srv = PrimitiveServer(os.environ["CROSSBOT_LIVE_DIR"], ns)
     stages = []; away = {"left": False, "right": False}; slot_spot = {}
     global _CUPEST
@@ -2839,6 +2843,8 @@ def run_station_primitives(ep):
         return out
 
     def fill_facts(eid, f):
+        if BREWS.withhold_fill(RUN_PROFILE, eid):     # assumed-fill profile: a camera reading of a brewed cup is not published (kept in measured)
+            return []
         out = [{"s": eid, "p": "fill_fraction", "o": f, "source": "depth camera into the cup"}]
         if f is not None and f >= 0.5:
             out.append({"s": eid, "p": "contents", "o": "coffee", "fill_fraction": f, "source": "depth camera into the cup"})
@@ -3066,10 +3072,31 @@ def run_station_primitives(ep):
                 return None, "espresso_machine not in memory (look at it first)"
             cp = geo["machine"]["features"]["cup_place"]
             return {"kind": "machine_slot", "xy": [float(cp[0]), float(cp[1])], "z_base": float(cp[2])}, None
+        if tid == "station_table":
+            return table_spot(mem)
         rt = MEM.recall(tid)
         if rt is None:
             return None, "%s not in memory (look first)" % tid
         return {"kind": "surface", "xy": [float(rt["xyz"][0]), float(rt["xyz"][1])], "z_base": top + (randomize.TRAY_BASE_M if tid == "serving_tray" else 0.0)}, None
+
+    def table_spot(mem):
+        """Place target station_table: a free spot on the table (serve_policy.free_table_spot) clear of the perceived bird-eye
+        obstacles, the machine parts, the tray floor and rims and the handover coaster, reachable by the holding arm (or, before
+        the pick, by an arm that also reaches the cup). Preferred: the spot chosen before, else the cup's own earlier table spot."""
+        held_arm = (_SPLIT.get("state") or {}).get("arm") if (_CUPEST is not None and _CUPEST.held is not None) else None
+        bases = {s: b for s, b in geo["arm_bases"].items() if held_arm is None or s == held_arm}
+        cup_m = MEM.recall("customer_cup")
+        must = [] if held_arm is not None or cup_m is None else [cup_m["xyz"][:2]]
+        boxes = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + [W.object_box(o_) for o_ in (ep.sc.get("objects") or [])[1:]]
+        ho = MEM.recall("handover_coaster")
+        discs = [(ho["xyz"][0], ho["xyz"][1], 0.07)] if ho is not None else []
+        dims = SIZE["model"]; cr = float(max(dims.get("top_d", 0.0), dims.get("d", 0.0), dims.get("bottom_d", 0.0))) / 2
+        spot, diag = SP.free_table_spot(table_size=geo["table_size"], top=top, arm_bases=bases, reach_m=ARM_REACH_M, boxes=boxes, cup_r=cr,
+                                        cup_h=float(dims.get("h", 0.1)), must_reach=must, avoid_discs=discs, prefer_xy=TABLE["spot"] or TABLE["home"])
+        if spot is None:
+            return None, "station_table: %s" % diag.get("why")
+        TABLE["spot"] = spot
+        return {"kind": "surface", "xy": spot, "z_base": top, "spot": diag}, None
 
     def in_slot_now(xyz, mem):
         return bool(mem["espresso_machine"]) and float(np.linalg.norm(np.subtract(xyz[:2], slot_xy()))) < SLOT_MATCH_M
@@ -3161,6 +3188,10 @@ def run_station_primitives(ep):
             _SPLIT["state"] = None
             return False, "grasp: %s" % (r_.get("failure") or "skill ended without a grasp"), {"measured": dict(meas, skill_failure=r_.get("failure"))}
         st = _SPLIT["state"] or {}; st.update(eid=eid, for_target=ft, skill=fn.__name__, kind=meas["source_kind"], arm=side); _SPLIT["state"] = st
+        if not slot:
+            TABLE["home"] = [float(src["xyz"][0]), float(src["xyz"][1])]
+        if dst is not None and dst.get("spot"):
+            meas["table_spot"] = dst["spot"]
         ok, chk = verify_grasp(side, eid, src["xyz"][2], lift, slot)
         meas["grasp_check"] = chk
         if slot and isinstance(chk.get("fill"), dict) and chk["fill"].get("fill") is not None:
@@ -3183,6 +3214,8 @@ def run_station_primitives(ep):
         st = _SPLIT.get("state") or {}
         held = _CUPEST is not None and _CUPEST.held is not None and st.get("eid") == eid
         meas = {"target_xy": [round(v, 4) for v in dst["xy"]], "target_kind": dst["kind"]}
+        if dst.get("spot"):
+            meas["table_spot"] = dst["spot"]
         if BASE_PLACE or _CUPEST is None:
             return place_combined(eid, tid, dst, mem, meas, prm)
         if not held:
@@ -3336,6 +3369,10 @@ def run_station_primitives(ep):
                 return False, "the %s arm holds the cup and the other arm cannot reach %s" % (side, button), {}
         if side is None:
             return False, "no arm reaches button %s (%s m)" % (button, dist), {"measured": {"arm_dist_m": dist}}
+        mc0 = MEM.recall("customer_cup")
+        refusal = BREWS.press_refusal("customer_cup" if mc0 is not None and in_slot_now(mc0["xyz"], mem) else None)
+        if refusal:                    # never a second cycle into a brewed cup (fill not being visible is not a reason to press)
+            return False, refusal, {"measured": {"press_refused": "cup already brewed", "brew": BREWS.brewed.get("customer_cup")}}
         clear_other(side); PRESS.clear()
         _HOOKS["press_pre"] = press_pre; _HOOKS["press_hold"] = press_hold
         try:
@@ -3348,19 +3385,17 @@ def run_station_primitives(ep):
                 "effort_api": (PRESS.get("hold") or {}).get("api"), "travel_min_mm": PRESS_TRAVEL_MIN_M * 1e3, "force_min_n": PRESS_FORCE_MIN_N,
                 "motion_ok": bool(r_.get("failure") is None or r_.get("ok")) and "travel_m" in PRESS}
         ev_ = {"sim_check": r_.get("check"), "sim_ok": bool(r_.get("ok")), "sim_failure": r_.get("failure"), "sim_travel_mm": (r_.get("press_diag") or {}).get("travel_at_hold_mm")}
-        travel_ok = PRESS.get("travel_m") is not None and PRESS["travel_m"] >= PRESS_TRAVEL_MIN_M
-        short_ok = PRESS.get("axial_short_m") is not None and PRESS["axial_short_m"] >= PRESS_SHORT_MIN_M
-        if PRESS.get("force_along_press_n") is None and not BASE_READS:      # strict: contact needs a joint-effort reading (XP1 off)
-            force_ok = False
-            meas["effort_required"] = "no joint-effort reading (%s): press not verified" % (PRESS.get("force_error") or (PRESS.get("hold") or {}).get("api"))
-        elif PRESS.get("force_along_press_n") is None:
-            force_ok = short_ok
-            _fallback("XP1", "press", "no joint-effort reading (%s; encoder-only sensing, not a simulator read): contact judged from the arm being pushed back (kinematics) only" % (PRESS.get("force_error") or (PRESS.get("hold") or {}).get("api")))
-        else:
-            force_ok = PRESS["force_along_press_n"] >= PRESS_FORCE_MIN_N or short_ok
+        vd = SP.press_verdict(PRESS.get("travel_m"), PRESS.get("axial_short_m"), PRESS.get("force_along_press_n"), travel_min_m=PRESS_TRAVEL_MIN_M,
+                              short_min_m=PRESS_SHORT_MIN_M, force_min_n=PRESS_FORCE_MIN_N, base_reads=BASE_READS)
+        api_ = PRESS.get("force_error") or (PRESS.get("hold") or {}).get("api")
+        if vd["effort_required"]:      # strict: contact needs a joint-effort reading (XP1 off)
+            meas["effort_required"] = "no joint-effort reading (%s): press not verified" % api_
+        if vd["fallback"]:
+            _fallback("XP1", "press", "no joint-effort reading (%s; encoder-only sensing, not a simulator read): contact judged from the arm being pushed back (kinematics) only" % api_)
         meas["sensed_axial_short_mm"] = None if PRESS.get("axial_short_m") is None else round(PRESS["axial_short_m"] * 1e3, 2)
         meas["contact_rule"] = "push force >= %.1f N (joint efforts) or arm pushed back >= %.1f mm" % (PRESS_FORCE_MIN_N, PRESS_SHORT_MIN_M * 1e3)
-        pressed = travel_ok and force_ok and "travel_m" in PRESS
+        meas["press_verdict"] = {k: vd[k] for k in ("pressed", "travel_ok", "force_ok", "short_ok")}
+        pressed = vd["pressed"]
         if not pressed:
             return False, "press not sensed: travel %s mm (min %.1f), force %s N (min %.1f)%s" % (meas["sensed_travel_mm"], PRESS_TRAVEL_MIN_M * 1e3, PRESS.get("force_along_press_n"), PRESS_FORCE_MIN_N,
                                                                                          ("; " + str(r_.get("failure"))) if r_.get("failure") else ""), {"measured": meas, "evaluation_only": ev_}
@@ -3374,8 +3409,8 @@ def run_station_primitives(ep):
         if button in _MCH.BREW_S:
             facts.append({"s": "espresso_machine", "p": "brew_started", "o": button, "source": "sensed press"})
         mc = MEM.recall("customer_cup")
-        if os.environ.get("CROSSBOT_RUN_PROFILE") == "sim-fill-unverified":
-            # coordination trial profile: the brew is evidenced by the MEASURED press plus the cup MEASURED standing in the
+        if RUN_PROFILE in SP.BREW_FACT_PROFILES:
+            # coordination trial profiles (sim-fill-unverified, verified-press-assumed-fill): the brew is evidenced by the MEASURED press plus the cup MEASURED standing in the
             # machine slot (memory pose from perception / proprioceptive release estimate), never by simulator state
             wlast = next((x for x in reversed(MEM.log) if x.get("op") == "write" and x.get("entity") == "customer_cup"), None) or {}
             if mc is not None and in_slot_now(mc["xyz"], scene_from_memory()):
@@ -3391,9 +3426,19 @@ def run_station_primitives(ep):
                 meas["brewed_with"] = {"emitted": False, "why": "the cup was not measured standing in the machine slot at the press "
                                        + ("(cup not in memory)" if mc is None else "(memory cup %s is %.0f mm from the slot spot)" % (
                                            [round(float(v), 3) for v in mc["xyz"]], float(np.linalg.norm(np.subtract(mc["xyz"][:2], slot_xy()))) * 1e3))}
-        if os.environ.get("CROSSBOT_POST_BREW_LOOK", "1") == "0":      # profile sim-fill-unverified (cafe trial): no look-in motion
+        if mc is not None and in_slot_now(mc["xyz"], scene_from_memory()):     # every profile: a brewed cup is never pressed again
+            BREWS.record("customer_cup", button=button, sim_t=round(ep.k / PHYS_HZ, 2), travel_mm=meas.get("sensed_travel_mm"),
+                         force_n=PRESS.get("force_along_press_n"))
+        fx_a, rec_a = SP.assumed_fill_fact(RUN_PROFILE, cup="customer_cup", brewed_with_emitted=bool((meas.get("brewed_with") or {}).get("emitted")),
+                                           button=button, cycle_s=_MCH.BREW_S.get(button), waited_s=n / PHYS_HZ,
+                                           press_evidence="fingertip travel %s mm, push force %s N" % (meas.get("sensed_travel_mm"), PRESS.get("force_along_press_n")))
+        meas["fill_assumption"] = rec_a
+        if fx_a is not None:
+            facts.append(fx_a)
+        if os.environ.get("CROSSBOT_POST_BREW_LOOK", "1") == "0":      # cafe trial profiles: no look-in motion
             meas["fill_after_brew"] = {"fill": None, "interior_visible": False, "measured": False,
-                                       "why": "post-brew wrist look skipped by run profile (camera fill verification deferred); fill unknown"}
+                                       "why": ("fill ASSUMED after the verified press and full machine cycle (see fill_assumption); no liquid-level check"
+                                               if fx_a is not None else "post-brew wrist look skipped by run profile (camera fill verification deferred); fill unknown")}
         elif mc is not None and in_slot_now(mc["xyz"], scene_from_memory()):
             fm, fx_ = fill_in_slot(side_pref=side)
             meas["fill_after_brew"] = fm; facts += fx_          # contents(cup, coffee) only when the camera measured it
