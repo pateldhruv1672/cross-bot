@@ -59,14 +59,14 @@ def _usable(ctx, rec):
     return None
 
 
-def remember_calibration(ctx, cal, agent, task=None):
+def remember_calibration(ctx, cal, agent, task=None, source=None, t=None):
     """Keep the executor's last declared station calibration team-wide (e2ediag_6 F6-1). It used to live only in the
     task thread's scratch, so every new order started without it and safety vetoed the first pick. Stored as the robot's
     own memory item ("robot", <id>, "station_calibration") with its source; also cached in-process."""
     if not cal:
         return
-    rec = {"calibration": cal, "source": "executor declaration in an inspect result (interface fact, not a memory fact)",
-           "agent": agent, "task": task, "t": time.time(), "binding": calibration_binding(ctx)}
+    rec = {"calibration": cal, "source": source or "executor declaration in an inspect result (interface fact, not a memory fact)",
+           "agent": agent, "task": task, "t": float(t) if t else time.time(), "binding": calibration_binding(ctx)}
     extra = getattr(ctx, "extra", None)
     prev = (extra or {}).get("xarm_station_calibration") if isinstance(extra, dict) else None
     if isinstance(extra, dict):
@@ -81,6 +81,56 @@ def remember_calibration(ctx, cal, agent, task=None):
     ctx.journal("station_calibration_remembered", agent=agent, task=task, calibration=cal, source=rec["source"])
 
 
+def preintake_calibration(ctx):
+    """Calibration from the launcher's PREINTAKE station inspect (e2ediag_8 root cause a). That look runs before any task, so
+    its receipt never passed through this team's monitor or audit. The launcher writes it to local/<robot>/preintake_receipt.json
+    and proc puts the path in ctx.extra['preintake_receipt']. Read once per path; used only when it is this robot's own
+    successful inspect inside this run's state dir and declares a calibration. Stored through remember_calibration with its
+    own source label (and so with this run's binding and the max-age check)."""
+    import os
+    extra = getattr(ctx, "extra", None)
+    path = extra.get("preintake_receipt") if isinstance(extra, dict) else None
+    if not path or extra.get("xarm_preintake_checked") == str(path):
+        return None
+    extra["xarm_preintake_checked"] = str(path)
+
+    def skip(why):
+        ctx.journal("station_calibration_preintake_not_used", path=str(path), why=why)
+        return None
+    try:
+        p = os.path.realpath(str(path))
+        sd = os.path.realpath(str(getattr(ctx, "state_dir", "") or ""))
+        if sd and os.path.commonpath([p, sd]) != sd:
+            return skip("receipt is outside this run's state dir")
+        with open(p, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except Exception as e:
+        return skip(f"unreadable: {type(e).__name__}: {str(e)[:160]}")
+    rc = doc.get("receipt") if isinstance(doc, dict) else None
+    if not isinstance(rc, dict):
+        return skip("no receipt object")
+    if doc.get("robot") != ctx.robot:
+        return skip(f"receipt is for {doc.get('robot')!r}, not {ctx.robot}")
+    if (doc.get("skill") or rc.get("skill")) not in PERCEIVE + ("look",):
+        return skip(f"receipt skill {doc.get('skill') or rc.get('skill')!r} is not a station inspect")
+    if rc.get("success") is not True:
+        return skip("the PREINTAKE inspect did not succeed")
+    meas = rc.get("measured") or rc.get("measurements") or {}
+    cal = meas.get("station_calibration") or ({"arm_bases": meas["arm_bases"], "reach_m": meas.get("reach_m")} if meas.get("arm_bases") else None)
+    if not cal:
+        return skip("the receipt declares no station calibration")
+    t = doc.get("t") or rc.get("t")
+    try:
+        t = float(t) if t else os.path.getmtime(p)
+    except (TypeError, ValueError, OSError):
+        t = None
+    remember_calibration(ctx, cal, "launcher PREINTAKE", None,
+                         source=f"executor declaration in the launcher's PREINTAKE inspect({doc.get('target') or rc.get('target') or 'station'}) "
+                                f"receipt ({os.path.basename(p)}; {doc.get('source') or 'launcher'}), before any task; interface fact, not a memory fact",
+                         t=t)
+    return extra.get("xarm_station_calibration")
+
+
 def last_calibration(ctx):
     """The last declared station calibration from any earlier inspect of this team (in-process cache, else the robot's store
     item); None when none was declared in THIS run and scene, or it is older than the max age. Returns the record
@@ -89,6 +139,10 @@ def last_calibration(ctx):
     rec = extra.get("xarm_station_calibration") if isinstance(extra, dict) else None
     if rec is not None and _usable(ctx, rec):
         rec = None
+    if rec is None:
+        pre = preintake_calibration(ctx)
+        if pre is not None and not _usable(ctx, pre):
+            rec = pre
     if rec is None and ctx.store is not None:
         try:
             it = ctx.store.get(("robot", ctx.robot, CAL_NS), CAL_KEY)
