@@ -24,6 +24,35 @@ from typing import Any, Callable, Dict, List, Optional, TypedDict
 from langgraph.graph import END, START, StateGraph
 
 
+
+def sync_customer_at(g, cid: str, c: Dict[str, Any], table: Optional[str], observer: str, put: Optional[Callable] = None,
+                     source: str = "perception", journal: Optional[Callable] = None) -> Optional[str]:
+    """customer_at(customer, table): the ONE table this robot remembers for the customer. The predicate is not functional in
+    shared memory, so a new table never closed the old one: e2ediag_8 F8-6 customer_3 kept customer_at(table_a) after the live
+    camera seated them at table_b (sitting_at moved, customer_at was only rewritten at survey ends). This closes this observer's
+    open customer_at facts of the customer on another table, then writes the new one through `put` (None table: a departure,
+    close only). Returns what it did, or None when the remembered table is already the current fact."""
+    now = time.time()
+    try:
+        opened = [f for f in list(g.facts.values()) if f.subject == cid and f.predicate == "customer_at" and f.valid_to is None
+                  and str(f.observer or "") == str(observer)]
+    except Exception:
+        opened = []
+    if table and c.get("published_customer_at") == table and any(f.obj == table for f in opened):
+        return None
+    closed = [f.obj for f in opened if f.obj != table]
+    for f in opened:
+        if f.obj != table:
+            g.retract(f.id, now)
+    wrote = False
+    if table and not any(f.obj == table for f in opened) and put is not None:
+        put({"subject": cid, "predicate": "customer_at", "obj": table, "source": source, "observer": observer, "t": now})
+        wrote = True
+    c["published_customer_at"] = table
+    if journal is not None and (closed or wrote):
+        journal("customer_at_sync", customer=cid, table=table, closed=closed, wrote=wrote)
+    return f"closed {closed}, wrote {table if wrote else None}"
+
 class CMState(TypedDict, total=False):
     detections: List[Dict[str, Any]]        # {xy, table, seat, posture, appearance, crop_path?, score}
     visible: List[List[float]]              # map points (x, y) this survey could see (for departures)

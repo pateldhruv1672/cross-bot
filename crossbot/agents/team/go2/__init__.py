@@ -25,7 +25,7 @@ from typing import Any, Dict, List, Optional
 
 from ..core import AgentSpec, ExecutorAgent, MemoryAuditNode, PlannerAgent, RobotTeam, SafetyNode, VerifierAgent
 from crossbot.agents.team.core.formation import FormationMonitor
-from .customer_memory import Registry, build_customer_memory_agent
+from .customer_memory import Registry, build_customer_memory_agent, sync_customer_at
 
 CUSTOMERS = ("world", "customers")
 FALLBACKS: List[Dict[str, str]] = []      # every fallback used in this process: {id, where, why} (also journalled)
@@ -686,15 +686,24 @@ class Go2CustomerMemory(VerifierAgent):
         if self.ctx.store is not None:          # identities the Go2 decided, as shared facts (source perception/inference)
             for d in [d for d in out["decisions"] if d.get("id")]:
                 c = reg.customers.get(d["id"]) or {}
+                src_ = "perception" if mode == "live" else "privileged_sim"
+                g_ = getattr(getattr(self.ctx, "canvas", None), "g", None)
                 if d.get("decision") == "left":
                     self.ctx.store.put(("world",), f"go2:left:{d['id']}", {"subject": d["id"], "predicate": "left", "obj": c.get("table") or "cafe",
-                                                                          "source": "perception" if mode == "live" else "privileged_sim"})
+                                                                          "source": src_})
+                    if g_ is not None and os.environ.get("CROSSBOT_GO2_CUSTOMER_AT_SYNC", "1") != "0":
+                        sync_customer_at(g_, d["id"], c, None, self.ctx.robot, journal=self.ctx.journal)     # a departure closes it
                 elif c.get("table") and c.get("published_customer_at") != c.get("table"):
                     # e2ediag_4 F4-6: written only when the remembered table CHANGES; a re-observation at the same table is
                     # not new information (the same fact had been re-asserted after every look_around, ~30 copies)
-                    self.ctx.store.put(("world",), f"go2:at:{d['id']}", {"subject": d["id"], "predicate": "customer_at", "obj": c.get("table"),
-                                                                         "source": "perception" if mode == "live" else "privileged_sim"})
-                    c["published_customer_at"] = c.get("table")
+                    if g_ is not None and os.environ.get("CROSSBOT_GO2_CUSTOMER_AT_SYNC", "1") != "0":
+                        # F8-6: the previous table's customer_at is closed, not left current beside the new one
+                        sync_customer_at(g_, d["id"], c, c.get("table"), self.ctx.robot, source=src_, journal=self.ctx.journal,
+                                         put=lambda v, k=f"go2:at:{d['id']}": self.ctx.store.put(("world",), k, v))
+                    else:
+                        self.ctx.store.put(("world",), f"go2:at:{d['id']}", {"subject": d["id"], "predicate": "customer_at", "obj": c.get("table"),
+                                                                             "source": src_})
+                        c["published_customer_at"] = c.get("table")
         reg.save()
         if mode == "live":
             self.publish(out, res)

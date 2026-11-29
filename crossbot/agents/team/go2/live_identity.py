@@ -18,6 +18,7 @@ survey-time customer-memory agent reconciles it). Registry writes are serialised
 from __future__ import annotations
 
 import math
+import os
 import threading
 import time
 from typing import Any, Dict, List, Optional
@@ -218,6 +219,15 @@ class LiveIdentity(threading.Thread):
                 pass
         first = prev is None
         st["pub"], st["pub_xy"], st["cust_fact"] = pub, xy, fact.id
+        if pred == "sitting_at" and getattr(self.ctx, "store", None) is not None and os.environ.get("CROSSBOT_GO2_CUSTOMER_AT_SYNC", "1") != "0":
+            # F8-6: a live seat change moves customer_at with sitting_at (it was only rewritten at survey ends)
+            from .customer_memory import sync_customer_at
+            try:
+                sync_customer_at(g, cid, self.reg.customers[cid], obj, self.ctx.robot, journal=self.ctx.journal,
+                                 put=lambda v, k=f"go2:at:{cid}": self.ctx.store.put(("world",), k, v))
+                self.reg.save()
+            except Exception as e:
+                self.ctx.journal("customer_at_sync_error", customer=cid, error=f"{type(e).__name__}: {e}")
         self.stats["published"] += 1
         if first:
             self.latency.append({"track": tid, "customer": cid, "predicate": pred, "obj": obj, "frame_sim_t_first": tr.get("t_sim_first"),
