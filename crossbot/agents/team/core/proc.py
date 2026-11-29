@@ -4,7 +4,7 @@ Loop: refresh shared memory -> resume my unfinished team thread (SQLite checkpoi
 body can do and hand the oldest to my team (the planner decides whether to claim) -> else my team's duty -> sleep.
 Robot-local, never shared: state_dir/<robot>/{proc_state.json, team_checkpoints.sqlite, team_journal.jsonl, planner_calls/}."""
 from __future__ import annotations
-import argparse, importlib, json, os, signal, time, traceback
+import argparse, importlib, json, os, signal, threading, time, traceback
 from pathlib import Path
 from typing import Any, Dict
 
@@ -52,6 +52,54 @@ def build_context(robot, pack_name, ns, world_addr, key, state_dir, execution_mo
     ctx.store = Neo4jTeamStore(canvas, log, robot)
     ctx.planner = QwenPlanner() if planner == "qwen" else None
     return ctx
+
+
+class SightingPump(threading.Thread):
+    """perceptionGaps 3 (e2ediag_6: sightings reached shared memory only when this team called observe, median 64 wall s apart):
+    every every_s, ask the body backend for this robot's anonymous person sightings only (op 'sightings', E4 contract) and write
+    them as sees_person facts. Its own backend connection and its own memory graph over the same Neo4j namespace, so the team's
+    graph is never touched from this thread; the team reads the facts on its next refresh. Identity stays with the team.
+    A backend without the op (symbolic world) ends the pump after one journal line."""
+
+    def __init__(self, ctx, world_addr, key: str, ns: str, every_s: float = 2.0):
+        super().__init__(daemon=True, name=f"sightings-{ctx.robot}")
+        self.ctx, self.addr, self.key, self.ns, self.every_s = ctx, tuple(world_addr), key, ns, float(every_s)
+        self.stop_ev = threading.Event()
+        self.stats = {"polls": 0, "facts": 0, "errors": 0, "last_error": None, "started": time.time()}
+
+    def run(self):
+        try:
+            from ....memory.canvas import SharedCanvas
+            from ....memory.store_neo4j import Neo4jStore
+            from ....runtime.world_service import WorldClient
+            from .world import BodyAdapter
+            client = WorldClient(self.addr, self.key.encode(), self.ctx.robot)
+            client.contract = dict(getattr(self.ctx.body, "contract", {}) or {})       # same provenance as the team's own body
+            body = self.body = BodyAdapter(client, self.ctx.robot, SharedCanvas(Neo4jStore.from_env(), self.ns))
+        except Exception as e:
+            self.ctx.journal("sighting_pump_error", reason=f"setup: {type(e).__name__}: {e}"[:300]); return
+        self.ctx.journal("sighting_pump_started", every_s=self.every_s)
+        while not self.stop_ev.wait(self.every_s):
+            try:
+                out = client._call("sightings", self.ctx.robot)
+            except Exception as e:
+                msg = f"{type(e).__name__}: {e}"
+                if "unknown op" in msg:                   # backend without the op: the team's observe path still ingests sightings
+                    self.ctx.journal("sighting_pump_unsupported", reason=msg[:200]); return
+                self.stats["errors"] += 1; self.stats["last_error"] = msg[:200]
+                if self.stats["errors"] in (1, 10, 100):
+                    self.ctx.journal("sighting_pump_error", reason=msg[:300], errors=self.stats["errors"])
+                continue
+            facts = (out or {}).get("facts") or []
+            self.stats["polls"] += 1
+            if facts:
+                n, err = body.ingest_sightings({"source": "perception", "evidence": []}, facts)   # acknowledges what it wrote
+                self.stats["facts"] += n
+                if err is not None:                       # not written: not acknowledged; handed out again after the lease
+                    self.stats["errors"] += 1; self.stats["write_errors"] = self.stats.get("write_errors", 0) + 1
+                    self.stats["last_error"] = f"ingest: {type(err).__name__}: {err}"[:200]
+            if self.stats["polls"] % 300 == 0:
+                self.ctx.journal("sighting_pump_stats", **self.stats)
 
 
 class LocalState:
@@ -181,6 +229,11 @@ def main(argv=None):
     stop = {"v": False}
     signal.signal(signal.SIGTERM, lambda *_: stop.update(v=True))
     proc.start()
+    pump = None
+    every_ = float(os.environ.get("CROSSBOT_SIGHTINGS_EVERY_S", "2.0"))
+    if a.backend == "live" and every_ > 0:
+        pump = SightingPump(ctx, (host, int(port)), os.environ["CROSSBOT_WORLD_KEY"], a.ns, every_)
+        pump.start()
     t0 = time.time()
     while not stop["v"] and time.time() - t0 < a.max_s:
         try:
@@ -188,6 +241,9 @@ def main(argv=None):
                 time.sleep(a.tick_s)
         except Exception as e:
             ctx.journal("error", reason=f"{type(e).__name__}: {e}", tb=traceback.format_exc()[-2000:]); time.sleep(a.tick_s)
+    if pump is not None:
+        pump.stop_ev.set()
+        ctx.journal("sighting_pump_stats", **pump.stats)
     ctx.journal("offline")
 
 

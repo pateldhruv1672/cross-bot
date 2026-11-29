@@ -100,10 +100,42 @@ class BodyAdapter:
 
     def observe(self, full: bool = False) -> Dict[str, Any]:
         obs = self.c.observe_full() if full else self.c.observe()
-        n = self.ingest(obs, obs.get("facts", []))
+        allf = obs.get("facts", []) or []
+        sight = [f for f in allf if isinstance(f, dict) and f.get("_key")]
+        n = self.ingest(obs, [f for f in allf if not (isinstance(f, dict) and f.get("_key"))])
+        n_s, err = self.ingest_sightings(obs, sight)
+        n += n_s
+        if err is not None:
+            raise err
         self.calls.append({"op": "observe", "full": full, "facts": n, "t": self.clock()})
         return {**{k: v for k, v in obs.items() if k not in ("facts", "entities")}, "n_facts": n,
                 "facts": obs.get("facts", [])[:50]}
+
+    def ingest_sightings(self, out, facts):
+        """Person sightings one by one; acknowledges exactly the ones written (perceptionGaps review). Returns (n written, first
+        error or None); an unwritten sighting is handed out again after the backend's lease."""
+        done, err, n = [], None, 0
+        for f in facts or []:
+            try:
+                n += self.ingest(out, [f])
+                done.append(f)
+            except Exception as ex:
+                err = err or ex
+        self.ack_sightings(done)
+        return n, err
+
+    def ack_sightings(self, facts) -> int:
+        """After a successful memory write: tell the live backend which person sightings are stored (perceptionGaps review). A
+        failed write raises before this, so the same sightings are returned and written again on the next read (idempotent)."""
+        keys = [f["_key"] for f in (facts or []) if isinstance(f, dict) and f.get("_key")]
+        call = getattr(self.c, "_call", None)
+        if not keys or not callable(call):
+            return 0
+        try:
+            return int((call("sightings_ack", self.robot, keys) or {}).get("acked") or 0)
+        except Exception as ex:                       # not acknowledged: re-sent on the next read and re-written idempotently
+            self.calls.append({"op": "sightings_ack_failed", "error": str(ex)[:200], "n": len(keys), "t": self.clock()})
+            return 0
 
     def execute(self, catalog, skill: str, params: Dict[str, Any], arm: Optional[str] = None) -> Dict[str, Any]:
         step = step_for(catalog, skill, params)

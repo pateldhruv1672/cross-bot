@@ -15,6 +15,7 @@ Contract (strict, the default for team runs; Dhruv 2026-11-25: never route an un
   * the symbolic world object is kept only as the session / stop bookkeeping the WorldClient protocol needs.
 strict=False restores the parent's labelled behaviour (symbolic effects after physics success) as a baseline."""
 from __future__ import annotations
+import threading
 import json, time
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -69,6 +70,9 @@ def entities_from_facts(facts: list, types: Dict[str, str], project: Dict[str, s
 
 class CoreLiveWorldServer(LiveWorldServer):
     strict: bool = True
+    sightings_lease_s: float = 10.0          # a handed-out, unacknowledged sighting is not handed out again for this long
+    sightings_pending_ttl_s: float = 900.0   # an unacknowledged sighting leaves the pending buffer after this (logged expiry)
+    sightings_pending_max: int = 2000        # buffer bound; beyond it the oldest unacknowledged sighting expires (logged)
     _arm: Dict[str, Any] = {}
     refused: list = []
     pack_types: Dict[str, str] = {}          # env pack id -> declared type (set by the launcher from pack priors, no poses)
@@ -141,16 +145,79 @@ class CoreLiveWorldServer(LiveWorldServer):
                  # simulation stretches wall time; core/order_admission and Go2 sighting windows)
                  "t_sim": rd.get("sim_t") if _finite(rd.get("sim_t")) else None}]
 
-    def ready_person_facts(self, robot: str, max_age_s: float = 120.0) -> list:
+    def ready_person_facts(self, robot: str, max_age_s: float = 120.0, mark: bool = False) -> list:
         """E4 contract (2026-11-27): any executor may publish anonymous person sightings from its OWN sensors in ready.json
         "person_observations": [{"xy": [x, y], "std_m", "age_s", "t_sim"?, "sensor", "confirmed", "first_seen_age_s"?}]. Each
-        sighting becomes ONE sees_person(<robot>, person@<x>_<y> on a 0.5 m grid) fact (re-published sightings are skipped by
-        (robot, cell, t_sim)), with the position, its std, the frame's simulation time, source perception and provenance
-        live:<executor>:ready. No identity: who the person is stays with the team that owns identity (go2_customer_memory)."""
+        sighting becomes ONE sees_person(<robot>, person@<x>_<y> on a 0.5 m grid) fact with the position, its std, the frame's
+        simulation time, source perception and provenance live:<executor>:ready. No identity: who the person is stays with the
+        team that owns identity (go2_customer_memory).
+
+        Delivery (perceptionGaps reviews): a sighting is identified by (robot, cell, frame t_sim); two frames in one cell are two
+        sightings. Its payload is copied into a bounded PENDING buffer the first time a reader sees it and stays there, whatever
+        later snapshots of ready.json say, until the reader acknowledges its memory write (op 'sightings_ack'). A handed-out
+        payload is leased for sightings_lease_s (no second reader writes it meanwhile) and handed out again from the buffer when
+        the lease ends unacknowledged. It leaves the buffer unacknowledged only by an explicit, logged expiry: older than
+        sightings_pending_ttl_s, or the oldest entry when the buffer exceeds sightings_pending_max (calls: 'sighting_expired').
+        What can be lost BEFORE the first read: the executor publishes per 0.5 m cell only its newest sighting (nav_people, last
+        120 s, at most 60), refreshed in ready.json about once per simulated second; a frame replaced in that list before any
+        reader read ready.json (two frames of one person in one cell between two reads, at most one read every
+        CROSSBOT_SIGHTINGS_EVERY_S wall seconds per team) is never offered. Sightings without a frame time cannot be acknowledged
+        and are offered on every read. mark=True keeps the old mark-on-read behaviour for callers that cannot acknowledge."""
         ex = self.routes.get(robot)
         rd = self.ready(ex) if ex else None
+        lk = self.__dict__.setdefault("_sightings_lock", threading.Lock())   # the observe path and the sighting pump share the buffer
+        with lk:
+            return self._person_facts_locked(robot, ex, rd, max_age_s, mark)
+
+    def _sightings_now(self) -> float:
+        fn = self.__dict__.get("now_fn")                 # injectable clock (offline replays)
+        return float(fn()) if callable(fn) else time.time()
+
+    def _expire_pending(self, now_: float) -> None:
+        pend = self.__dict__.setdefault("_sightings_pending", {})
+        drop = [(k, "ttl") for k, v in pend.items() if now_ - v["first_t"] > self.sightings_pending_ttl_s]
+        over = len(pend) - len(drop) - int(self.sightings_pending_max)
+        if over > 0:
+            keep = sorted((v["first_t"], k) for k, v in pend.items() if k not in {d[0] for d in drop})
+            drop += [(k, "buffer_full") for _, k in keep[:over]]
+        gone = self.__dict__.setdefault("_sightings_gone", {})
+        for k, why in drop:
+            v = pend.pop(k, None)
+            if v is None:
+                continue
+            gone[k] = now_                                 # logged as lost once; later snapshots do not re-add it
+            for k_ in [k_ for k_, t_ in gone.items() if now_ - t_ > 2.0 * self.sightings_pending_ttl_s]:
+                gone.pop(k_, None)
+            exp = self.__dict__.setdefault("_sightings_expired", [])
+            exp.append({"key": list(k), "why": why, "handouts": v["handouts"], "first_t": v["first_t"], "t": now_})
+            del exp[:-500]
+            with self.lock:
+                self.calls.append((k[0], "sighting_expired", f"{k[1]} t_sim={k[2]} ({why}, handed out {v['handouts']}x)", False))
+
+    def ack_sightings(self, keys) -> int:
+        """Mark sightings as stored (the caller wrote them to memory). Keys: [robot, cell, t_sim] lists from the facts' "_key"."""
         seen = self.__dict__.setdefault("_sightings_done", set())
-        out = []
+        pend = self.__dict__.setdefault("_sightings_pending", {})
+        lk = self.__dict__.setdefault("_sightings_lock", threading.Lock())
+        n = 0
+        with lk:
+            for k in keys or []:
+                try:
+                    kk = (str(k[0]), str(k[1]), k[2])
+                except Exception:
+                    continue
+                if kk[2] is None:
+                    continue
+                if kk not in seen:
+                    seen.add(kk); n += 1
+                pend.pop(kk, None)
+        return n
+
+    def _person_facts_locked(self, robot, ex, rd, max_age_s, mark=False):
+        seen = self.__dict__.setdefault("_sightings_done", set())
+        pend = self.__dict__.setdefault("_sightings_pending", {})
+        now_ = self._sightings_now()
+        out, volatile = [], []
         for o in (rd or {}).get("person_observations") or []:
             try:
                 x, y = float(o["xy"][0]), float(o["xy"][1])
@@ -161,18 +228,40 @@ class CoreLiveWorldServer(LiveWorldServer):
                 continue
             cell = f"person@{round(x * 2) / 2:.1f}_{round(y * 2) / 2:.1f}"
             key = (robot, cell, o.get("t_sim"))
-            if o.get("t_sim") is not None and key in seen:
+            payload = {"_key": [robot, cell, o.get("t_sim")], "subject": robot, "predicate": "sees_person", "obj": cell,
+                       "source": "perception", "position": [x, y, 0.9], "position_std": float(o.get("std_m") or 0.4),
+                       "provenance": f"live:{ex}:ready", "sensor": str(o.get("sensor") or "")[:120], "t_sim": o.get("t_sim"),
+                       "confirmed": bool(o.get("confirmed")), "first_seen_age_s": o.get("first_seen_age_s"),
+                       "t": (float(rd["t_wall"]) - age) if rd.get("t_wall") else None}
+            if o.get("t_sim") is None:                   # no frame identity: cannot be acknowledged, offered every read
+                volatile.append(payload); continue
+            if key in seen or key in (self.__dict__.get("_sightings_gone") or {}):
                 continue
-            seen.add(key)
-            out.append({"subject": robot, "predicate": "sees_person", "obj": cell,
-                        "source": "perception", "position": [x, y, 0.9], "position_std": float(o.get("std_m") or 0.4),
-                        "provenance": f"live:{ex}:ready", "sensor": str(o.get("sensor") or "")[:120], "t_sim": o.get("t_sim"),
-                        "confirmed": bool(o.get("confirmed")), "first_seen_age_s": o.get("first_seen_age_s"),
-                        "t": (float(rd["t_wall"]) - age) if rd.get("t_wall") else None})
-        return out
+            if mark:
+                seen.add(key); out.append(payload); continue
+            if key not in pend:                          # first sight of this frame: its payload is kept until ACK or expiry
+                pend[key] = {"fact": payload, "lease_until": 0.0, "first_t": now_, "handouts": 0}
+        if not mark:
+            self._expire_pending(now_)
+            for key in sorted((k for k in pend if k[0] == robot), key=lambda k: pend[k]["first_t"]):
+                v = pend[key]
+                if v["lease_until"] > now_:              # handed to a reader that has not acknowledged yet: not twice at once
+                    continue
+                v["lease_until"] = now_ + self.sightings_lease_s
+                v["handouts"] += 1
+                out.append(dict(v["fact"]))
+        return out + volatile
 
     # ---------------- protocol ----------------
     def handle(self, op: str, *a):
+        if op == "sightings":         # perceptionGaps 3: anonymous person sightings only (E4), polled by the team's sighting pump
+            robot = a[0]
+            return {"facts": self.ready_person_facts(robot), "backend": "live (executor ready.json person_observations)"}
+        if op == "sightings_ack":     # the caller stored these sightings in memory; only now do they leave the pending buffer
+            return {"acked": self.ack_sightings(a[1] if len(a) > 1 else [])}
+        if op == "sightings_stats":
+            return {"pending": len(self.__dict__.get("_sightings_pending") or {}), "acked": len(self.__dict__.get("_sightings_done") or ()),
+                    "expired": list(self.__dict__.get("_sightings_expired") or [])[-50:]}
         if not self.strict:
             if op == "execute" and len(a) > 1 and isinstance(a[1], dict):
                 self._arm[a[0]] = a[1].get("arm")

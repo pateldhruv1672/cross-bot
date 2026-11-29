@@ -425,6 +425,10 @@ class Planner:
 
 
 # ============================================================================================ perception (worker thread)
+class Sam3Busy(RuntimeError):
+    """The SAM 3 lock is held by another call of this process (a non-blocking person check was skipped, not failed)."""
+
+
 class Perceiver:
     """SAM 3 masks + VLM pointing/description. Runs ONLY on the controller's worker thread (SAM 3 serves one client)."""
 
@@ -445,6 +449,10 @@ class Perceiver:
         # server (no queue), i.e. a runaway answer under max_tokens 2000. Bounded attempts; the retry adds a repetition penalty.
         self.cosmos_attempts = ((256, 40.0, None), (160, 30.0, {"repetition_penalty": 1.1}))
         self.last_finish = None
+        # one SAM 3 call at a time from this process (the server serves one client): the scan worker waits for the lock; the
+        # scan-time person check (its own worker, perceptionGaps 2) only tries it and skips the check when a scan holds it
+        self.sam3_lock = threading.Lock()
+        self.sam3_lock_wait_s = 2 * (self.sam3_connect_s + self.sam3_call_s) + 5.0    # longest one locked call can last (with retry)
 
     # ---- SAM 3
     # Sam3Client now connects per request with its own connect/read deadlines (the server serves ONE client at a time, so a held
@@ -495,7 +503,29 @@ class Perceiver:
         self.err = "SAM 3 unavailable: " + "; ".join(errs)
         return False
 
-    def segment(self, rgb, concepts):
+    def segment(self, rgb, concepts, blocking: bool = True):
+        lk = self.sam3_lock                      # the lock this call took: a pool reset may swap in a fresh one meanwhile
+        ok = lk.acquire(timeout=self.sam3_lock_wait_s) if blocking else lk.acquire(blocking=False)
+        if not ok:
+            if not blocking:
+                raise Sam3Busy("SAM 3 is in use by a scan of this robot; person check skipped")
+            raise TimeoutError(f"SAM 3 lock not free in {self.sam3_lock_wait_s:.1f} s (another call of this robot holds it)")
+        self.lock_owner = {"thread": threading.get_ident(), "t": time.time(), "lock": id(lk)}
+        try:
+            return self._segment_locked(rgb, concepts, retry=blocking)
+        finally:
+            if (getattr(self, "lock_owner", None) or {}).get("lock") == id(lk):
+                self.lock_owner = None
+            lk.release()
+
+    def reset_sam3_lock(self) -> bool:
+        """Perception pool reset: a stalled worker may still hold the lock; give the replacement pool a fresh lock (the old call
+        releases its own lock when its deadline ends). Returns whether the old lock was held."""
+        held = self.sam3_lock.locked()
+        self.sam3_lock = threading.Lock()
+        return held
+
+    def _segment_locked(self, rgb, concepts, retry: bool = True):
         if self._segment is not None:
             return self._segment(rgb, concepts)
         if self.seg is None and not self.connect():
@@ -505,6 +535,8 @@ class Perceiver:
             return self._deadline(lambda: seg.segment(rgb, concepts), self.sam3_call_s, f"SAM 3 segment :{self.port}")
         except Exception:
             self.seg = None
+            if not retry:                              # non-blocking person check: one attempt, the lock is not held for a retry
+                raise
             if not self.connect():
                 raise RuntimeError(self.err)
             seg = self.seg
@@ -691,7 +723,7 @@ def map_job(process, K, frame) -> Dict[str, Any]:
     return {"map_points": backproject(dep, K, frame["T_wc"], stride=6), "origin": frame["T_wc"][:3, 3], "sim_t": frame["sim_t"]}
 
 
-def people_job(perc, process, K, frame, matcher=None, sigma=0.3) -> Dict[str, Any]:
+def people_job(perc, process, K, frame, matcher=None, sigma=0.3, blocking=True) -> Dict[str, Any]:
     """Worker thread, during walks: SAM 3 'person' masks on the robot's own head RGB + aligned depth -> person floor positions.
     Navigation treats them as obstacles with the clearance radius (no identities, nothing written to memory)."""
     pr = process(frame["raw"])
@@ -699,7 +731,10 @@ def people_job(perc, process, K, frame, matcher=None, sigma=0.3) -> Dict[str, An
     out = {"sim_t": frame["sim_t"], "people": [], "map_points": backproject(dep, K, frame["T_wc"], stride=6), "origin": frame["T_wc"][:3, 3],
            "pose_yaw": float(frame["pose"][2])}
     try:
-        dets = perc.segment(rgb, ["person"])
+        dets = perc.segment(rgb, ["person"]) if blocking else perc.segment(rgb, ["person"], blocking=False)
+    except Sam3Busy as e:
+        out["skipped"] = str(e)
+        return out
     except Exception as e:
         out["error"] = f"SAM 3: {e}"
         return out
@@ -728,6 +763,15 @@ def people_job(perc, process, K, frame, matcher=None, sigma=0.3) -> Dict[str, An
         pw = pw[(pw[:, 2] > 0.05) & (pw[:, 2] < 2.2)]
         if len(pw) >= 50:
             out["people"].append({"xy": [round(float(v), 3) for v in np.median(pw[:, :2], 0)], "range_m": round(zm, 2), "score": round(float(d.score), 2)})
+    return out
+
+
+def _scan_watch_job(perc, process, K, frame) -> Dict[str, Any]:
+    """people_job during a scan's scan_wait / describe_wait (perceptionGaps 2): non-blocking SAM 3, no map match."""
+    t0 = time.time()
+    perc.watch_thread = threading.get_ident()      # lets an abandonment tell whether this worker still holds the SAM 3 lock
+    out = people_job(perc, process, K, frame, None, 0.3, blocking=False)
+    out["scan_watch"] = True; out["worker_s"] = round(time.time() - t0, 3)
     return out
 
 
@@ -1713,6 +1757,9 @@ class SurveyTask:
                 self.seats_done |= c.planner.seats_seen_from(sc["pose"])
             sc["planned_view"] = self.views[self.vi] if self.vi < len(self.views) else None
             self.scans.append(sc)
+            if not sc.get("error"):                       # perceptionGaps 1: this view's persons (SAM 3 + VLM + depth) as sightings now
+                c._note_people([d["xy"] for d in sc.get("dets", []) if d.get("accepted") and d.get("xy")], float(sc.get("sim_t") or t), source="scan",
+                             confirmed=True)
             c.event("scan", tag=sc.get("tag"), persons=sum(1 for d in sc.get("dets", []) if d.get("accepted")),
                     tables=sum(1 for d in sc.get("tables", []) if "xy" in d), error=sc.get("error"))
             err_ = str(sc.get("error") or "")
@@ -2192,6 +2239,11 @@ class Go2CafeController:
         self.planner = Planner(self.prior, self.obs, self.hfov)
         self.max_views, self.map_period, self.worker_timeout_s = max_views, map_period_s, worker_timeout_s
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="go2-perception")
+        self.watch_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="go2-scan-watch")      # perceptionGaps 2
+        self.scan_watch_s = float(os.environ.get("CROSSBOT_GO2_SCAN_WATCH_S", "2.0"))                   # 0 disables
+        self.ready_now = False
+        self.watch_fut, self.watch_fut_t, self.last_watch_t = None, 0.0, -1e9   # scan-time watch: own future + bookkeeping
+        self.scan_watch_stall_s = 60.0                   # a watch check never lasts longer than its SAM 3 deadlines (15 + 25 s)
         self.task, self.active, self.events = None, None, []
         self.map_fut, self.last_map_t, self.last_fetch_t, self.sim_t = None, -1e9, -1e9, 0.0
         self.last_people: List[list] = []
@@ -2609,6 +2661,10 @@ class Go2CafeController:
         self.drive(0, 0, 0)
         self.pool.shutdown(wait=False, cancel_futures=True)
         try:
+            self.watch_pool.shutdown(wait=False, cancel_futures=True)
+        except Exception:
+            pass
+        try:
             self.obs.save(self.map_dir, "final")
         except Exception:
             pass
@@ -2629,6 +2685,11 @@ class Go2CafeController:
             pass
         self.map_fut = self.people_fut = self.anchor_fut = None
         self._anchor_pending = False
+        try:                                   # a stalled worker may hold the SAM 3 lock: the replacement pool gets a fresh one
+            if self.perc.reset_sam3_lock():
+                self.event("sam3_lock_reset", why=str(why)[:160])
+        except Exception:
+            pass
         try:
             self.perc.seg = None
         except Exception:
@@ -2937,7 +2998,8 @@ class Go2CafeController:
         return [{"xy": [round(float(p_["xy"][0]), 2), round(float(p_["xy"][1]), 2)], "std_m": round(0.25 + sig, 2),
                  "t_sim": round(float(p_["t"]), 2), "age_s": round(self.sim_t - p_["t"], 1),
                  "first_seen_age_s": round(self.sim_t - p_.get("t0", p_["t"]), 1),
-                 "sensor": "go2 head D435i: SAM 3 person mask + aligned depth", "confirmed": False} for p_ in rec]
+                 "sensor": ("go2 head D435i: survey view, SAM 3 person mask + VLM point + aligned depth" if p_.get("confirmed")
+                            else "go2 head D435i: SAM 3 person mask + aligned depth"), "confirmed": bool(p_.get("confirmed"))} for p_ in rec]
 
     def people_radius(self) -> float:
         """Planner radius around a person (two clearances, Dhruv 2026-11-26 23:48): paths may pass a person at the PASSING clearance
@@ -3099,23 +3161,16 @@ class Go2CafeController:
         return None
 
     def _people_tick(self, t):
-        """During walks: SAM 3 person check on the head camera about once a second (worker thread); also feeds the observed map."""
+        """During walks: SAM 3 person check on the head camera about once a second (worker thread); also feeds the observed map.
+        The scan-time watch (perceptionGaps 2) has its own future and bookkeeping (_watch_tick): it never occupies people_fut,
+        so it cannot delay or replace a walking check, and it never touches the people-perception watchdog."""
+        self._watch_tick(t)
         if self.people_fut is not None and self.people_fut.done():
             try:
                 r = self.people_fut.result()
                 self._apply_walking_match(r)
                 self.obs.integrate(r["origin"], r["map_points"]); self.counts["map_frames"] += 1
-                trail_ = getattr(self, "approach_trail", None)
-                if trail_ is None:
-                    trail_ = self.approach_trail = []
-                for p_ in r.get("people", []):       # raw trail for approach_handback: nav_people keeps one entry per 0.5 m (F6-6 landing note 1)
-                    trail_.append({"xy": [float(p_["xy"][0]), float(p_["xy"][1])], "t": float(r["sim_t"])})
-                self.approach_trail = [q for q in trail_ if float(r["sim_t"]) - q["t"] <= 12.0][-200:]
-                for p_ in r.get("people", []):
-                    near_ = [q for q in self.nav_people if np.linalg.norm(np.asarray(q["xy"]) - np.asarray(p_["xy"])) <= 0.5]
-                    t0_ = min([q.get("t0", q["t"]) for q in near_ if r["sim_t"] - q["t"] <= 6.0] or [r["sim_t"]])
-                    self.nav_people = [q for q in self.nav_people if np.linalg.norm(np.asarray(q["xy"]) - np.asarray(p_["xy"])) > 0.5]
-                    self.nav_people.append({"xy": p_["xy"], "t": r["sim_t"], "t0": t0_})
+                self._note_people([p_["xy"] for p_ in r.get("people", [])], float(r["sim_t"]))
                 if r.get("people"):
                     self.event("people_seen", sim_t_frame=r["sim_t"], people=r["people"])
                 if r.get("error"):
@@ -3125,7 +3180,81 @@ class Go2CafeController:
             except Exception as e:
                 self.event("people_error", error=f"{type(e).__name__}: {e}"[:200]); self.people_down(t)
             self.people_fut = None
-        walking = isinstance(self.task, (NavigateTask, AdvanceTask)) or (isinstance(self.task, SurveyTask) and self.task.stage not in ("scan_wait", "describe_wait"))
+        self._people_submit(t)
+
+    def _watch_tick(self, t) -> None:
+        """Scan-time person check: result handling, stall abandonment, submission. Counted only; never people_up/people_down."""
+        wf = getattr(self, "watch_fut", None)
+        if wf is not None and not wf.done() and time.time() - float(getattr(self, "watch_fut_t", time.time())) > self.scan_watch_stall_s:
+            # outlived every SAM 3 deadline of a non-blocking check (connect 15 s + call 25 s): abandon it with its worker. If that
+            # worker still holds the SAM 3 lock, the next caller gets a fresh lock (its own call releases only the old one)
+            self.counts["scan_watch_abandoned"] = self.counts.get("scan_watch_abandoned", 0) + 1
+            held = False
+            try:
+                own = getattr(self.perc, "lock_owner", None) or {}
+                if self.perc.sam3_lock.locked() and own.get("thread") is not None and own.get("thread") == getattr(self.perc, "watch_thread", None):
+                    held = self.perc.reset_sam3_lock()
+            except Exception:
+                pass
+            self.event("scan_watch_abandoned", after_s=round(time.time() - float(self.watch_fut_t), 1), sam3_lock_reset=bool(held))
+            self.watch_fut = None
+            old_w = self.watch_pool
+            self.watch_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="go2-scan-watch")
+            try:
+                old_w.shutdown(wait=False, cancel_futures=True)
+            except Exception:
+                pass
+            wf = None
+        if wf is not None and wf.done():
+            try:
+                r = wf.result()
+                if r.get("skipped"):                       # SAM 3 busy with a scan: skipped (nothing measured), not a failure
+                    self.counts["scan_watch_skipped"] = self.counts.get("scan_watch_skipped", 0) + 1
+                elif r.get("error"):
+                    self.counts["scan_watch_errors"] = self.counts.get("scan_watch_errors", 0) + 1
+                    self.event("scan_watch_error", error=str(r["error"])[:200])
+                else:
+                    self.obs.integrate(r["origin"], r["map_points"]); self.counts["map_frames"] += 1
+                    self._note_people([p_["xy"] for p_ in r.get("people", [])], float(r["sim_t"]))
+                    self.counts["scan_watch_checks"] = self.counts.get("scan_watch_checks", 0) + 1
+                    if r.get("people"):
+                        self.event("people_seen", sim_t_frame=r["sim_t"], people=r["people"], during="scan")
+            except Exception as e:                         # a raised watch worker: counted only, watchdog untouched
+                self.counts["scan_watch_errors"] = self.counts.get("scan_watch_errors", 0) + 1
+                self.event("scan_watch_error", error=f"{type(e).__name__}: {e}"[:200])
+            self.watch_fut = None
+        busy_scan = isinstance(self.task, SurveyTask) and self.task.stage in ("scan_wait", "describe_wait")
+        if (busy_scan and self.scan_watch_s and getattr(self, "watch_fut", None) is None
+                and t - float(getattr(self, "last_watch_t", -1e9)) >= self.scan_watch_s):
+            fr = self.capture()
+            if fr is not None:
+                self.watch_fut = self.watch_pool.submit(_scan_watch_job, self.perc, self.body.process, self.body.K, fr)
+                self.watch_fut_t, self.last_watch_t = time.time(), t
+
+    def _note_people(self, xys, sim_t: float, source: str = "people_check", confirmed: bool = False) -> None:
+        """Person floor positions from this robot's own head camera at frame time sim_t: navigation obstacles (nav_people keeps
+        the newest sighting per 0.5 m; published as person_observations) and the raw approach trail (every detection, 12 s)."""
+        trail_ = getattr(self, "approach_trail", None)
+        if trail_ is None:
+            trail_ = self.approach_trail = []
+        for xy in xys:                                  # raw trail for approach_handback (F6-6 landing note 1)
+            trail_.append({"xy": [float(xy[0]), float(xy[1])], "t": float(sim_t)})
+        self.approach_trail = [q for q in trail_ if float(sim_t) - q["t"] <= 12.0][-200:]
+        for xy in xys:
+            xy = [float(xy[0]), float(xy[1])]
+            near_ = [q for q in self.nav_people if np.linalg.norm(np.asarray(q["xy"]) - np.asarray(xy)) <= 0.5]
+            if any(q["t"] > sim_t for q in near_):     # a newer sighting of this spot already exists (a scan frame is older than a check)
+                continue
+            t0_ = min([q.get("t0", q["t"]) for q in near_ if sim_t - q["t"] <= 6.0] or [sim_t])
+            self.nav_people = [q for q in self.nav_people if np.linalg.norm(np.asarray(q["xy"]) - np.asarray(xy)) > 0.5]
+            self.nav_people.append({"xy": xy, "t": sim_t, "t0": t0_, **({"confirmed": True} if confirmed else {})})
+        if xys and source == "scan":
+            self.counts["scan_people_noted"] = self.counts.get("scan_people_noted", 0) + len(xys)
+            self.ready_now = True                       # publish this view's sightings with the next host tick (perceptionGaps 3)
+
+    def _people_submit(self, t) -> None:
+        busy_scan = isinstance(self.task, SurveyTask) and self.task.stage in ("scan_wait", "describe_wait")
+        walking = isinstance(self.task, (NavigateTask, AdvanceTask)) or (isinstance(self.task, SurveyTask) and not busy_scan)
         # idle watch (e2ediag_2b: a seated guest was in the Go2's own head camera from sim 62 s to 958 s while it stood idle, and
         # nothing recorded her): with no task the same person check runs every 2 s, so the robot keeps observing and publishes
         # anonymous sightings (person_observations in ready.json) for every team's memory.

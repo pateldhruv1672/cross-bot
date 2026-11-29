@@ -141,6 +141,8 @@ class Slot:
         return doc
 
     def write_ready(self, sim_t: float, state: Optional[str] = None) -> None:
+        if getattr(self.ctl, "ready_now", False):
+            self.ctl.ready_now = False
         try:
             jdump(self.d / "ready.json", self.ready_doc(sim_t, state))
         except PermissionError as e:              # a status snapshot is not worth stopping the robots for: skip this one
@@ -287,8 +289,8 @@ class HostCore:
         for s in self.slots:
             s.poll_speed(sim_t)
             s.tick(sim_t, dt)
-            if sim_t - s.last_ready >= self.ready_every_s:          # also while busy: the robot's own pose estimate stays fresh
-                s.write_ready(sim_t)
+            if sim_t - s.last_ready >= self.ready_every_s or getattr(s.ctl, "ready_now", False):   # also while busy; ready_now: a scan
+                s.write_ready(sim_t)                                    # just noted person sightings (perceptionGaps 3), publish them now
         stop = [p for p in [self.run_dir / "STOP"] + [s.d / "STOP" for s in self.slots] if p.exists()]
         if stop:
             self.stopped = str(stop[0]); return False
