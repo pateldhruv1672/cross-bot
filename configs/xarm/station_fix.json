@@ -12,7 +12,7 @@
   "descend_fallback": true,
   "place_extra_dz": 0.004,
   "place_yaw_retry": true,
-  "grip_baseline_at_start": true,
+  "grip_baseline_at_start": false,
   "grasp_centre_tol_m": 0.004,
   "grasp_centre_max_move_m": 0.015
  }
