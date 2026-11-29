@@ -978,7 +978,7 @@ def live_clearance(pts, vx: float, wz: float, final: bool = False, cfg: Optional
 
 
 def wide_match(mt, P, base_xy, win: float, step: float = 0.06, yaw_deg: float = 6.0, yaw_step: float = 2.0, n_max: int = 900) -> Dict[str, Any]:
-    """Recovery scan match over a WIDE window (up to 2 m, the walking matcher stops at 0.9 m): coarse grid of the matcher's own
+    """Recovery scan match over a WIDE window (3 sigma, up to 3.5 m; the walking matcher stops at 0.9 m): coarse grid of the matcher's own
     distance field over +-win and +-yaw_deg, then the matcher's normal acceptance tests around the best offset. Refused when a
     second, distinct optimum (> 0.5 m away) scores almost as well (ambiguity ratio >= 0.8)."""
     p = np.asarray(P, float)
@@ -1214,7 +1214,7 @@ class _Recover:
                 return self._advance(t, "too few lidar points while still")
             for q in c.people_xy():
                 P_ = P_[np.linalg.norm(P_[:, :2] - np.asarray(q[:2], float)[None, :], axis=1) > 0.45]
-            o = c.body.odom; base = [o.x, o.y]; win = float(min(2.0, max(0.9, 2.0 * c.own_sigma())))
+            o = c.body.odom; base = [o.x, o.y]; win = float(min(c.recover_win_max_m, max(0.9, c.recover_win_k * c.own_sigma())))
             self.fut = c.lidar_pool.submit(wide_match, mt, P_, base, win); self.stage_match_t = time.time()
             self.stage = "match"
             return "run", (0.0, 0.0, 0.0)
@@ -2297,6 +2297,20 @@ class Go2CafeController:
         self._lidar_still_req, self.lidar_still_fut, self._lidar_still_req_t, self.last_still_fix_t = False, None, -1e9, -1e9
         self.lidar_still_s, self._lidar_still_result = 2.0, None
         self.jump_gate_k, self.jump_confirm_s, self.jump_agree_m, self._jump_pending = 2.0, 4.0, 0.2, None
+        # F7-7 (e2ediag_7): a jump is confirmed only by an INDEPENDENT match: the other sensor family (lidar vs head camera) or
+        # the same family from another viewpoint (moved >= jump_indep_m or turned >= jump_indep_deg); the same camera from the
+        # same spot repeats the same ambiguity (933.5 s: head_depth confirmed by head_depth 2 s earlier, -0.84/+0.75 m, wrong)
+        self.jump_indep_m, self.jump_indep_deg = 0.30, 20.0
+        # F7-7: a correction larger than unconfirmed_jump_m that no independent match confirmed restarts sigma at no less than
+        # unconfirmed_sigma_frac of its size (either the prior or the match is wrong by about that much), not at the match's 0.15 m
+        self.unconfirmed_jump_m, self.unconfirmed_sigma_frac = 0.30, 0.5
+        # F7-7: a frame-to-frame depth correction may remove at most the leg distance plus vo_extra_m (a slip makes the legs
+        # count MORE than the body moved); a larger one, or any while encoders/command/IMU verify standing still, is moving
+        # scene content (e2ediag_7: 91 of 111 'slips' exceeded the leg distance + 5 cm, 67 with the legs still; 14.6 m applied)
+        self.vo_extra_m = 0.05
+        # F7-7: recovery wide-match window = recover_win_k * sigma (0.9 m .. recover_win_max_m); at 2.0 m the right offset
+        # (+1.14, -2.40 m) sat on the window edge three times
+        self.recover_win_k, self.recover_win_max_m = 3.0, 3.5
         # heading (F5b-2): matches correct yaw too; the stationary L1 fix searches +-3 sigma_yaw (3..20 deg); beyond +-3 deg a
         # correction needs a second agreeing match (yaw_agree_deg); sigma_yaw restarts at the 1 deg search step
         self.yaw_small_deg, self.yaw_agree_deg, self.yaw_match_sigma_deg, self.still_yaw_win_max = 3.05, 2.0, 1.0, 20.0
@@ -2496,7 +2510,8 @@ class Go2CafeController:
                 self._slow, self._s0 = 0.0, 0.05
             delta = max(0.0, o.dist - self._last_dist); self._last_dist = o.dist
             sv = getattr(b, "still_verified", None)
-            if callable(sv) and sv():
+            still_now = bool(callable(sv) and sv())
+            if still_now:
                 # F5b-2: encoders, command and IMU verify the body is standing still; the leg distance counted meanwhile is
                 # stance jitter (e2ediag_5b: 1 mm/s while the true position moved < 1 mm), so it does not grow sigma
                 self.counts["still_leg_m"] = round(self.counts.get("still_leg_m", 0.0) + delta, 4)
@@ -2506,7 +2521,22 @@ class Go2CafeController:
             slow = bool(getattr(self, "_slow_phase", False))   # passing inside a person's disk, arcing out or backing up
             if slow:
                 self._slow += delta
+            implausible = None
             if m is not None and m["ok"]:
+                corr_ = math.hypot(m["dx"], m["dy"])
+                if corr_ > delta + self.vo_extra_m:
+                    # F7-7: the body cannot have moved further than the legs counted (+ vo_extra_m); with the legs still it moved
+                    # not at all. Such a correction is people / moving content in the frame: not applied, the step stays unverified
+                    implausible = corr_
+            if implausible is not None:
+                if not slow:
+                    self._unver += delta
+                self.counts["depth_implausible"] = self.counts.get("depth_implausible", 0) + 1
+                self.counts["depth_implausible_m"] = round(self.counts.get("depth_implausible_m", 0.0) + implausible, 3)
+                if self.counts["depth_implausible"] <= 20 or self.counts["depth_implausible"] % 20 == 0:
+                    self.event("depth_implausible", t_sim=round(sim_t, 2), leg_m=round(delta, 3), correction_m=round(implausible, 3),
+                               still=still_now, n=self.counts["depth_implausible"])
+            elif m is not None and m["ok"]:
                 o.x += m["dx"]; o.y += m["dy"]
                 if not slow:
                     self._ver += delta
@@ -2622,13 +2652,21 @@ class Go2CafeController:
             # F5b-2: a heading correction beyond the normal +-3 deg search (only the stationary wide search can find one) is a
             # jump too: it needs a second match agreeing within jump_agree_m and yaw_agree_deg
             if np.linalg.norm(corr) > self.jump_gate_k * sig_now or abs(dyaw_m) > self.yaw_small_deg:
-                if (pend is not None and self.sim_t - pend["t"] <= self.jump_confirm_s and np.linalg.norm(corr - pend["corr"]) <= self.jump_agree_m
+                indep = pend is not None and self._independent(pend, tag, o)
+                if (pend is not None and indep and self.sim_t - pend["t"] <= self.jump_confirm_s and np.linalg.norm(corr - pend["corr"]) <= self.jump_agree_m
                         and abs(dyaw_m - float(pend.get("dyaw_deg", 0.0))) <= self.yaw_agree_deg):
                     gate = f"confirmed by {pend['tag']} at t={pend['t']:.1f}"; self._jump_pending = None
                     self.counts["jump_confirmed"] = self.counts.get("jump_confirmed", 0) + 1
                 else:
-                    self._jump_pending = {"t": self.sim_t, "corr": corr, "tag": tag, "dyaw_deg": dyaw_m}; ok = False
-                    gate = "held: jump > 2 sigma or heading > %.0f deg, awaiting a second match" % self.yaw_small_deg
+                    if pend is not None and not indep and np.linalg.norm(corr - pend["corr"]) <= self.jump_agree_m:
+                        self.counts["jump_not_independent"] = self.counts.get("jump_not_independent", 0) + 1
+                        gate = (f"held: agrees with {pend['tag']} at t={pend['t']:.1f} but not independently (same sensor family, "
+                                f"viewpoint moved < {self.jump_indep_m} m and turned < {self.jump_indep_deg:.0f} deg)")
+                        self._jump_pending = dict(pend, t=self.sim_t)            # keep the first viewpoint; refresh its age
+                    else:
+                        self._jump_pending = {"t": self.sim_t, "corr": corr, "tag": tag, "dyaw_deg": dyaw_m, "xy": (o.x, o.y), "yaw": o.yaw}
+                        gate = "held: jump > 2 sigma or heading > %.0f deg, awaiting a second match" % self.yaw_small_deg
+                    ok = False
                     self.counts["jump_held"] = self.counts.get("jump_held", 0) + 1
             else:
                 self._jump_pending = None
@@ -2645,6 +2683,10 @@ class Go2CafeController:
             s0 = float(m["sigma_xy_m"]) + (self.walk_match_lag_m if lag_m is None else lag_m)
             if tag in self.lidar_sigma_floor:          # data-sized floors (offline on go2_a18 + go2_a19, record sensorCheckA8)
                 s0 = max(s0, self.lidar_sigma_floor[tag])
+            jump = float(math.hypot(m["dx"], m["dy"]))
+            if jump > self.unconfirmed_jump_m and not (gate or "").startswith("confirmed"):
+                s0 = max(s0, self.unconfirmed_sigma_frac * jump)   # F7-7: an unconfirmed large correction is not a 0.15 m fix
+                self.counts["unconfirmed_jump_sigma"] = self.counts.get("unconfirmed_jump_sigma", 0) + 1
             self._s0 = s0
             self._ver = self._unver = self._slow = self._slip = 0.0
             o.ext_var = self._s0 ** 2
@@ -2652,7 +2694,23 @@ class Go2CafeController:
             self.last_anchor_t = self.sim_t
         self._last_apply_ok = ok
         if ok or gate or self.counts[ka] % 5 == 0:
-            self.event("walk_match", source=tag, accepted=ok, gate=gate, head_change_deg=round(math.degrees(dyaw), 2), **{k: v for k, v in m.items()})
+            self.event("walk_match", source=tag, accepted=ok, gate=gate, head_change_deg=round(math.degrees(dyaw), 2),
+                       sigma_after=round(float(self._s0), 3) if ok else None, **{k: v for k, v in m.items()})
+
+    @staticmethod
+    def _family(tag: str) -> str:
+        return "lidar" if str(tag).startswith("lidar") else "camera"      # head_depth and the stationary anchor share the head camera
+
+    def _independent(self, pend, tag, o) -> bool:
+        """F7-7: a second match confirms a held jump only if it does not share the first one's ambiguity: the other sensor family,
+        or the same family from a viewpoint moved >= jump_indep_m or turned >= jump_indep_deg (own estimate, robot-relative)."""
+        if self._family(pend.get("tag")) != self._family(tag):
+            return True
+        if pend.get("xy") is None:
+            return False
+        moved = math.hypot(o.x - pend["xy"][0], o.y - pend["xy"][1])
+        turned = abs(math.degrees(_wrap(o.yaw - float(pend.get("yaw", o.yaw)))))
+        return moved >= self.jump_indep_m or turned >= self.jump_indep_deg
 
     def anchor_request(self, why: str) -> None:
         if getattr(self.body, "odom", None) is not None and self.anchor_fut is None:
@@ -2682,10 +2740,13 @@ class Go2CafeController:
                 m = r.get("match") or {}
                 self.counts["anchor_attempts"] = self.counts.get("anchor_attempts", 0) + 1
                 if m.get("ok"):
-                    o.x += m["dx"]; o.y += m["dy"]
-                    self._s0 = float(m["sigma_xy_m"]); self._ver = self._unver = self._slow = self._slip = 0.0
-                    o.ext_var = self._s0 ** 2
-                    self.counts["anchor_accepted"] = self.counts.get("anchor_accepted", 0) + 1
+                    # F7-7: the stationary head-camera anchor goes through the same jump gate and sigma rule as walking matches
+                    # (e2ediag_7 637.3 s: +0.66 m accepted, sigma restarted at 0.15 m); its heading output is not applied, as before
+                    self._apply_walking_match({"match": dict(m, dyaw_deg=0.0), "pose_yaw": o.yaw}, lag_m=0.0, tag="anchor")
+                    if self._last_apply_ok:
+                        self.counts["anchor_accepted"] = self.counts.get("anchor_accepted", 0) + 1
+                    else:
+                        m = dict(m, ok=False, reason="held by the jump gate (awaiting an independent match)")
                 self.last_anchor_result = m
                 self.event("anchor", why=self._anchor_why, sim_t_frame=r.get("sim_t"), people_masked=r.get("people_masked"), **{k: v for k, v in m.items()})
             except Exception as e:
