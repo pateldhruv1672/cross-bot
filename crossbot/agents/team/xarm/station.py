@@ -21,8 +21,13 @@ def distance(arm, point):
 
 
 def evaluate(step, *, arms, points, occupied, facts, attrs, lease_ok, stopped,
-             clearance, press_requirements, placement_ok):
+             clearance, press_requirements, placement_ok, table_supports=frozenset()):
     """Return vetoes (empty means pass). Unknown clearance or gripper state never grants motion.
+
+    attrs holds every entity the team knows (shared memory + environment pack); points only those with a position
+    perceived in this task. An unknown id and a known id without a perceived position are reported separately, so the
+    planner knows whether to inspect. table_supports: the station's own table (the arms are mounted on it, per the
+    declared calibration); the executor chooses a free, plannable spot on it, so it has no single point to reach.
 
     For symbolic use, clearance must explicitly describe that world's simplified model.
     Live callers must supply a real preflight verdict, not reuse the symbolic allowance.
@@ -42,11 +47,19 @@ def evaluate(step, *, arms, points, occupied, facts, attrs, lease_ok, stopped,
         return [] if arm_id is None else ["station look takes no arm"]
     if not isinstance(arm_id, str) or arm_id not in arms or arm_id not in occupied:
         return ["select a named arm with known gripper state"]
-    if any(not isinstance(v, str) or v not in attrs for v in params.values()):
-        return ["all arguments must name known entities"]
+    unknown = [str(v) for v in params.values() if not isinstance(v, str) or v not in attrs]
+    if unknown:
+        return ["all arguments must name known entities (not in shared memory or the environment pack: " + ", ".join(unknown) + ")"]
+
+    def reach_error(entity, label):
+        if entity in table_supports:
+            return None
+        if points.get(entity) is None:
+            return f"no position perceived for {entity} in this task yet ({label}): inspect {entity} first"
+        d = distance(arms[arm_id], points[entity])
+        return None if d <= arms[arm_id].reach else f"{arm_id} cannot reach {label} {entity} ({d:.3f} m > {arms[arm_id].reach:.3f} m)"
     target = params.get("target") or params.get("device") or params["object"]
-    d = distance(arms[arm_id], points.get(target))
-    errors = [] if d <= arms[arm_id].reach else [f"{arm_id} cannot reach {target} ({d:.3f} m > {arms[arm_id].reach:.3f} m or pose unavailable)"]
+    errors = [e for e in [reach_error(target, skill + " target")] if e]
     obj = params.get("object")
     where = [(p, o) for s, p, o in facts if s == obj and p in {"on", "inside", "held_by"}]
     if skill == "pick":
@@ -54,9 +67,9 @@ def evaluate(step, *, arms, points, occupied, facts, attrs, lease_ok, stopped,
         if destination == obj:
             errors.append("pick destination cannot be the object itself")
         elif destination is not None:
-            carry_distance = distance(arms[arm_id], points.get(destination))
-            if carry_distance > arms[arm_id].reach:
-                errors.append(f"{arm_id} cannot reach planned pick destination {destination} ({carry_distance:.3f} m > {arms[arm_id].reach:.3f} m or pose unavailable)")
+            e = reach_error(destination, "planned pick destination")
+            if e:
+                errors.append(e)
         if occupied[arm_id] is not None or any(p == "held_by" for p, _ in where) or obj in occupied.values():
             errors.append("object already held or selected gripper not empty")
         if len(where) != 1 or where[0][0] != "on":
