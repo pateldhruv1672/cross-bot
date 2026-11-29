@@ -271,11 +271,17 @@ class Episode:
             if err < SETTLE_TOL_DEG or (prev is not None and prev - err < 0.002):
                 break
             prev = err; self.step(SUB); k += SUB
-        self.last_settle = {"side": side, "steps": k, "max_joint_err_deg": round(err, 3)}
+        e_deg = np.degrees(self.tgt[side][0] - self.q(side)); j = int(np.argmax(np.abs(e_deg)))
+        self.last_settle = {"side": side, "steps": k, "max_joint_err_deg": round(err, 3), "worst_joint": j + 1,
+                            "joint_err_deg": [round(float(v), 2) for v in e_deg],
+                            "target_deg": [round(float(v), 1) for v in np.degrees(self.tgt[side][0])], "phase": self.phase}
         if err > TRACK_FAIL_DEG:
             # flow_v5: an RRT approach swept joint 3 by ~200 deg; the simulated arm stalled at 2.6 rad (blocked) while the
             # expert kept executing the next segments from the wrong place. Stop the attempt instead.
-            raise TrackingError(f"{side} arm did not reach the end of the planned trajectory: max joint error {err:.1f} deg (phase {self.phase})")
+            # The worst joint, its signed error (target - actual) and the target posture tell gravity sag from a blocked arm.
+            raise TrackingError(f"{side} arm did not reach the end of the planned trajectory: max joint error {err:.1f} deg (phase {self.phase}; "
+                                f"joint {j + 1} error {e_deg[j]:+.1f} deg at target {np.degrees(self.tgt[side][0][j]):.1f} deg; "
+                                f"all errors {[round(float(v), 1) for v in e_deg]})")
 
     def grip(self, side, to, secs, squeeze=0.06, rate=0.9):
         """Ramp the gripper drive. Closing is force-limited like the real gripper: the target never runs more than
