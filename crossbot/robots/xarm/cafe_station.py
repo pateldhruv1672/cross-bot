@@ -257,7 +257,26 @@ class CafeStation:
         rig_nominal = {n: (pos, q) for n, (pp, pos, q) in cps.items()}
         S = randomize.SceneSampler(CL.cfg, geo)
         # install the context into collect's globals (as multitable.install)
-        CL.FIX = {}; CL.geo, CL.S, CL.T, CL.arms, CL.rigs, CL.rig_nominal = geo, S, T, arms, rigs, rig_nominal
+        # Execution knobs: the set every validated station run used (configs/xarm/station_fix.json). Until e2ediag_7 this was {},
+        # so the cafe ran without approach_plans (far IK branch: joint 1 to 165 deg into the machine, F7-2) and plan_retry.
+        # CROSSBOT_XARM_FIX (JSON) replaces it for a labelled diagnostic; "{}" reproduces e2ediag_7.
+        self.fix = station_fix()
+        CL.FIX = dict(self.fix); CL.geo, CL.S, CL.T, CL.arms, CL.rigs, CL.rig_nominal = geo, S, T, arms, rigs, rig_nominal
+        _plain_call = CL.pl.__dict__.get("_plain_call") or CL.pl.call; CL.pl._plain_call = _plain_call; ctl_ = self   # wrap once
+
+        def _retry_call(op, **kw):
+            """FIX plan_retry (as tools/datagen/multitable.py _retry_call): a plan_* request that failed WITHOUT a reason
+            (status None: cuRobo found no trajectory this time) is sent again unchanged, up to N times. Refusals with a
+            status text are never retried; every returned plan passed the planner's own checks. Counted per command."""
+            r_ = _plain_call(op, **kw); k_ = 0
+            n_ = int((CL.FIX or {}).get("plan_retry", 0) or 0) if op in ("plan_waypoints", "plan_pose", "plan_grasp") else 0
+            while k_ < n_ and isinstance(r_, dict) and not r_.get("success") and str(r_.get("status") or r_.get("error") or "none").lower() == "none":
+                r_ = _plain_call(op, **kw); k_ += 1
+            if k_ and isinstance(r_, dict):
+                r_["plan_retries"] = k_; ctl_.plan_retries.append({"op": op, "retries": k_, "ok": bool(r_.get("success"))})
+            return r_
+        self.plan_retries = []
+        CL.pl.call = _retry_call
         CL.ENV_OFFSET = off
         C = CL.C
         from isaacsim.core.experimental.prims import Articulation, XformPrim
@@ -464,7 +483,42 @@ class CafeStation:
                 i = min(int(t / dt), len(q) - 1); f = t / dt - i; nxt = q[min(i + 1, len(q) - 1)]
                 ep.tgt[side] = (q[i] + (nxt - q[i]) * f, grip); cafe_step(ep, 1)
             ep.tgt[side] = (q[-1], grip)
-            ep.settle(side, settle_s)
+            try:
+                ep.settle(side, settle_s)
+            except CL.TrackingError as e:
+                rec = back_out(ep, side, q, grip)
+                ep.recovery = rec
+                raise CL.TrackingError(f"{e}; recovery: {rec['summary']}") from None
+
+        def back_out(ep, side, q_cmd, grip):
+            """After a TrackingError the arm stood still against the unreached target and the drive kept pushing (e2ediag_7: the
+            left arm stayed against the machine after the 565 s pick; every later look, return_home and approach planned from that
+            state failed: 11x 'no plannable look pose', 4x 'Planning to approach pose failed'). Stop pushing (hold the measured
+            joints), then retrace the commanded path backwards from the waypoint nearest the measured joints to the path's start,
+            the state the arm came from, at BACKOUT_DEG_S. If the arm does not get back within TRACK_FAIL_DEG it is held where it is."""
+            import numpy as np
+            qa = np.asarray(ep.q(side), float); n = qa.shape[0]
+            ep.tgt[side] = (qa.copy(), grip); cafe_step(ep, max(1, int(0.2 * CL.PHYS_HZ)))
+            qa = np.asarray(ep.q(side), float); qc = np.asarray(q_cmd, float)[:, :n]
+            j = int(np.argmin(np.abs(qc - qa[None, :]).max(1)))
+            path = [qa] + [qc[i] for i in range(j, -1, -1)]
+            step_max = math.radians(BACKOUT_DEG_S) / CL.PHYS_HZ
+            for a_, b_ in zip(path[:-1], path[1:]):
+                m_ = max(1, int(math.ceil(float(np.abs(b_ - a_).max()) / step_max)))
+                for i_ in range(1, m_ + 1):
+                    ep.tgt[side] = (a_ + (b_ - a_) * i_ / m_, grip); cafe_step(ep, 1)
+            prev = None; err = 0.0
+            for _ in range(int(1.0 * CL.PHYS_HZ / CL.SUB)):
+                err = float(np.max(np.abs(np.degrees(qc[0] - np.asarray(ep.q(side), float)))))
+                if err < CL.SETTLE_TOL_DEG or (prev is not None and prev - err < 0.002):
+                    break
+                prev = err; cafe_step(ep, CL.SUB)
+            ok = err <= CL.TRACK_FAIL_DEG
+            if not ok:
+                ep.tgt[side] = (np.asarray(ep.q(side), float), grip)
+            return {"ok": ok, "residual_deg": round(err, 2), "from_waypoint": j, "waypoints": int(len(qc)), "phase": ep.phase,
+                    "summary": ("backed out along the commanded path to its start (residual %.1f deg)" % err) if ok else
+                               ("could not back out (%.1f deg from the path start); arm held where it stopped" % err)}
 
         CL.Episode.step = cafe_step; CL.Episode.follow = cafe_follow
 
@@ -482,7 +536,7 @@ class CafeStation:
             def next(self, ep, timeout_sim_s=1e12):
                 self._write("ready.json", {"executor": "xarm7_bimanual_station", "mode": "primitives", "primitives": list(self.PRIMS),
                                            "skills": dict(CL.SKILLS_SPEC, inspect=CL.CATALOG_INSPECT), "entity_aliases": CL.ENTITY_ALIASES,
-                                           "memory_namespace": self.ns, "sim_t": ep.k / CL.PHYS_HZ})
+                                           "memory_namespace": self.ns, "sim_t": ep.k / CL.PHYS_HZ, "execution_knobs": dict(ctl.fix)})
                 while True:
                     if st["stop"]:
                         return None
@@ -501,6 +555,8 @@ class CafeStation:
                                 pw.last_t = t_; pw.note_error(ex_)
 
             def result(self, cmd, ok, why=None, **kw):
+                if ctl.plan_retries:             # FIX plan_retry: which planner requests were resent during this command
+                    kw = dict(kw, plan_retries=list(ctl.plan_retries)); ctl.plan_retries.clear()
                 res = dict(seq=cmd.get("seq"), robot=cmd.get("robot"), skill=cmd.get("skill"), params=cmd.get("params"), success=bool(ok),
                            failure_reason=why, t_wall=time.time(), profile=ctl.profile, **kw)
                 res = json.loads(json.dumps(res, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)))
@@ -525,6 +581,21 @@ class CafeStation:
         drv.g = drv.greenlet.greenlet(run)
         drv.main = drv.greenlet.getcurrent()
 
+
+
+BACKOUT_DEG_S = 30.0          # joint speed of the back-out after a TrackingError (slow: the arm may still touch what stopped it)
+STATION_FIX_FILE = Path(__file__).resolve().parents[3] / "configs" / "xarm" / "station_fix.json"
+
+
+def station_fix() -> dict:
+    """The station's execution knobs (configs/xarm/station_fix.json `fix`); CROSSBOT_XARM_FIX (JSON object) replaces them."""
+    raw = os.environ.get("CROSSBOT_XARM_FIX")
+    if raw is not None:
+        v = json.loads(raw)
+        if not isinstance(v, dict):
+            raise ValueError("CROSSBOT_XARM_FIX must be a JSON object")
+        return v
+    return dict(json.loads(STATION_FIX_FILE.read_text(encoding="utf-8"))["fix"])
 
 
 def zero_rule_items(kwargs: dict) -> list:

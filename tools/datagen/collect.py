@@ -1743,6 +1743,8 @@ def run_side_place(ep, o, goal, side, lidded=False):
         # and obstacles succeeds (planner-only replay). Use that plan (same gates, same upright limit) instead.
         r3 = carry_plan(side, ep.q(side).tolist(), {"pos": place.tolist(), "quat": gq}, obs, osph, box_d, _upright(ep, side), _other_held(ep, side))
         descend_fallback = True
+        _fallback("XARM-DESCEND-ALT", "place.descend", "straight descend unplannable; used a collision-checked free-space plan to the same "
+                  "place pose (same held model, support, obstacles and upright limit), FIX descend_fallback")
     ep.descend_fallback = descend_fallback
     shift = None
     if not r3.get("success") and wall_t is not None:
