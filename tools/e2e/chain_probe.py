@@ -13,7 +13,9 @@
   delivery     per completed, G1-claimed deliver_tray task: the matching receipt or why none matches
   lastCmd      last executed host command and its result per robot (live/host_journal.jsonl)
   brew         per serve_coffee order under profile verified-press-assumed-fill, three separate lines, each bound to the order through
-               its task-attributed brew receipt (xArm team journal, kind brew_receipt) and cross-checked against the station result
+               its task-attributed brew receipt (xArm team journal, kind brew_receipt) whose status is completed and whose
+               claim_seq / accept_seq / terminal_seq are one uninterrupted xArm attempt in the EventLog (window = that attempt's
+               accept..complete; cup and support from its accept), and cross-checked against the station result
                files: press verified (sensed travel/force, cup measured in the slot, full machine cycle; one press backs one order),
                fill ASSUMED not measured (explicit assumed=true AND measured=false; a missing flag fails), placement verified (the
                station's successful place of the accepted cup onto the order's designated support, observed on() and measured
@@ -258,21 +260,72 @@ def designated_support(task):
 SUPPORT_IDS = {"station_table": "xarm_station", "serving_tray": "tray"}   # station-internal cup_support ids -> pack ids
 
 
-def check_order(tid, t, receipts, results, used_press, assumed_mem, used_place=None):
+XARM = "xarm7_bimanual"
+BREAKS = ("claim", "accept", "release", "fail", "reject", "expire", "cancel", "complete")
+
+
+def order_events(evs):
+    """task id -> its EventLog events [{seq, k, p, stamp, env}] in seq order (the probe's own EventLog read)."""
+    out = {}
+    for e in evs or []:
+        pj, rj = _j(e.get("pj")), _j(e.get("rj"))
+        tid = e.get("tid") or pj.get("task_id") or rj.get("task") or pj.get("task")
+        if not tid:
+            continue
+        try:
+            sq = int(e.get("seq"))
+        except Exception:
+            continue
+        out.setdefault(str(tid), []).append({"seq": sq, "k": e.get("k"), "p": e.get("p"), "stamp": e.get("stamp"), "env": pj.get("env") or {}})
+    for v in out.values():
+        v.sort(key=lambda x: x["seq"])
+    return out
+
+
+def attempt_binding(rc, events):
+    """(ok, why, attempt): the receipt must name one completed EventLog attempt of the xArm: claim_seq < accept_seq < terminal_seq
+    are this task's claim, accept and complete events by the xArm, with no other claim / accept / release / fail / expiry of the task
+    in between (a stale or re-claimed attempt never counts). The order window is that attempt's accept..complete stamps."""
+    if rc.get("status") != "completed":
+        return False, f"receipt status {rc.get('status')!r} is not completed", None
+    try:
+        cs, as_, ts = int(rc.get("claim_seq")), int(rc.get("accept_seq")), int(rc.get("terminal_seq"))
+    except Exception:
+        return False, "receipt lacks claim_seq / accept_seq / terminal_seq", None
+    if not events:
+        return False, "no EventLog events for this order", None
+    by = {e["seq"]: e for e in events}
+    c, a, z = by.get(cs), by.get(as_), by.get(ts)
+    if not (c and c["k"] == "claim" and c["p"] == XARM): return False, f"claim_seq {cs} is not an xArm claim of this order", None
+    if not (a and a["k"] == "accept" and a["p"] == XARM): return False, f"accept_seq {as_} is not an xArm accept of this order", None
+    if not (z and z["k"] == "complete" and z["p"] == XARM): return False, f"terminal_seq {ts} is not an xArm complete of this order", None
+    if not cs < as_ < ts: return False, f"claim/accept/terminal seqs out of order ({cs}, {as_}, {ts})", None
+    between = [e for e in events if cs < e["seq"] < ts and e["seq"] != as_ and e["k"] in BREAKS]
+    if between: return False, "attempt interrupted by " + ", ".join(f"{e['k']}:{e['p']}@{e['seq']}" for e in between[:4]) + " (stale attempt)", None
+    return True, "ok", {"lo": a.get("stamp"), "hi": z.get("stamp"), "cup": a["env"].get("cup"), "support": a["env"].get("support")}
+
+
+def check_order(tid, t, receipts, results, used_press, assumed_mem, used_place=None, events=None):
     """Three separate verdicts for one serve_coffee order; each is (ok, text). The receipt only binds the order (task id, accepted
     cup, station result seqs); the evidence itself comes from those raw station results (field names confirmed by the station,
     brewPolicy/xarmStation/receiptSchemaReview). Times are the results' t_wall inside the order window; one press and one place
     back one order each."""
-    cup = (t.get("params") or {}).get("cup") or t.get("acceptCup")
-    lo, hi = (t.get("claimT") or t.get("offerT")), t.get("_endT")
     used_place = {} if used_place is None else used_place
     mine = [r for r in receipts if str(r.get("task")) == str(tid)]
-    if not cup:
-        return {"cup": None, "press": (False, "no accepted cup bound to the order"), "fill": (False, "no accepted cup"), "placement": (False, "no accepted cup")}
     if not mine:
         why = "brew_receipt_missing (no task-attributed brew receipt for this order)"
-        return {"cup": cup, "press": (False, why), "fill": (False, why), "placement": (False, why)}
-    rc = mine[-1]
+        return {"cup": (t.get("params") or {}).get("cup") or t.get("acceptCup"), "press": (False, why), "fill": (False, why), "placement": (False, why)}
+    # the receipt of the completed attempt (if several, the one whose EventLog binding holds)
+    bound = [(r, attempt_binding(r, events)) for r in mine]
+    good = [(r, b) for r, b in bound if b[0]]
+    rc, (b_ok, b_why, att) = (good[-1] if good else bound[-1])
+    if not b_ok:
+        why = "receipt not bound to a completed EventLog attempt: " + b_why
+        return {"cup": rc.get("cup"), "press": (False, why), "fill": (False, why), "placement": (False, why)}
+    cup = att.get("cup")
+    lo, hi = att.get("lo"), att.get("hi")
+    if not cup:
+        return {"cup": None, "press": (False, "the bound accept event names no cup"), "fill": (False, "no accepted cup"), "placement": (False, "no accepted cup")}
     bad_cup = rc.get("cup") != cup
     # press: raw station result
     pr = rc.get("press") if isinstance(rc.get("press"), dict) else {}
@@ -320,12 +373,14 @@ def check_order(tid, t, receipts, results, used_press, assumed_mem, used_place=N
             else "no valid assumption: " + "; ".join(fw))
     # placement: raw station place of the accepted cup onto the designated support, measured support, cup released
     pl = rc.get("placement") if isinstance(rc.get("placement"), dict) else {}
-    target = designated_support(t)
+    target = att.get("support") or designated_support(t)
+    if rc.get("support") not in (None, target): pw_pre = [f"receipt support {rc.get('support')!r} != order support {target!r}"]
+    else: pw_pre = []
     pseq = str(pl.get("seq")) if pl.get("seq") is not None else None
     pres = results.get(pseq) if pseq else None
     pm = (pres or {}).get("measured") or {}
     pfacts = [f for f in ((pres or {}).get("facts") or []) if isinstance(f, dict)]
-    pw = []
+    pw = list(pw_pre)
     if bad_cup: pw.append(f"receipt cup {rc.get('cup')!r} != accepted cup {cup!r}")
     if not pseq: pw.append("receipt has no place seq")
     elif pres is None: pw.append(f"place seq {pseq} has no station result")
@@ -353,17 +408,6 @@ def check_order(tid, t, receipts, results, used_press, assumed_mem, used_place=N
     return {"cup": cup, "press": press, "fill": fill, "placement": placement}
 
 
-def order_end_times(evs):
-    """task id -> stamp of its last finishing EventLog event (complete / fail / release / reject / cancel)."""
-    end = {}
-    for e in evs or []:
-        pj, rj = _j(e.get("pj")), _j(e.get("rj"))
-        tid = e.get("tid") or pj.get("task_id") or rj.get("task") or pj.get("task")
-        if tid and e.get("k") in ("complete", "fail", "release", "reject", "cancel"):
-            end[str(tid)] = e.get("stamp")
-    return end
-
-
 def brew_report(profile, run, tasks, assumed_mem, evs=None):
     """Per serve_coffee order: press / fill / placement, each verified only through this order's receipt (profile
     verified-press-assumed-fill only; G1 delivery is reported separately by stage g)."""
@@ -371,13 +415,13 @@ def brew_report(profile, run, tasks, assumed_mem, evs=None):
         return None
     receipts = [e for e in _jl(run / "teams" / "local" / "xarm7_bimanual" / "team_journal.jsonl") if e.get("kind") == BREW_RECEIPT_KIND]
     results = _station_results(run)
-    ends = order_end_times(evs)
+    evmap = order_events(evs)
     used, used_pl = {}, {}
     rows = []
     for tid, t in sorted(tasks.items(), key=lambda kv: kv[1].get("claimT") or kv[1].get("offerT") or 0):
         if t.get("kind") != "serve_coffee":
             continue
-        c = check_order(tid, {**t, "_endT": ends.get(tid)}, receipts, results, used, assumed_mem, used_pl)
+        c = check_order(tid, t, receipts, results, used, assumed_mem, used_pl, evmap.get(tid))
         rows.append({"order": tid, "cup": c["cup"], "press": c["press"][1], "fill": c["fill"][1], "placement": c["placement"][1],
                      "ok": bool(c["press"][0] and c["fill"][0] and c["placement"][0])})
     return {"policy": "verified press, fill ASSUMED (never measured), placement verified separately; per order via its task-attributed brew receipt",
