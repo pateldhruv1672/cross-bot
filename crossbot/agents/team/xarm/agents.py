@@ -250,6 +250,16 @@ class XarmPlanner(PlannerAgent):
             return f"inspect({self.model.mount}): " + ("ok" if r.get("success") else str(r.get("failure_reason")))
         return _reobserve
 
+    def publish_delivery_outcome(self, task, status):
+        # Core calls this after the terminal transition, before planner follow-ons.
+        from .brew_receipt import PROFILE, write_receipt
+        if getattr(self.ctx.pack, "profile", None) == PROFILE and task.get("kind") == "serve_coffee":
+            try:
+                write_receipt(self.ctx, task, status)
+            except Exception as ex:
+                self.ctx.journal("brew_receipt_error", task=task.get("task_id"), error=f"{type(ex).__name__}: {str(ex)[:200]}")
+        return super().publish_delivery_outcome(task, status)
+
     def required_ids(self, state):
         """Entities the goal, the task parameters or the world rules name (ground ids only)."""
         t = state.get("task") or {}
@@ -449,6 +459,11 @@ class XarmExecutor(ExecutorAgent):
     def run(self, state):
         out = super().run(state)
         res = out.get("result") or {}
+        from .brew_receipt import PROFILE, claim_key
+        task = state.get("task") or {}
+        if getattr(self.ctx.pack, "profile", None) == PROFILE and task.get("kind") == "serve_coffee" and res.get("task_id") == task.get("task_id"):
+            # Core returns the very record it appended; bind it before any subsequent graph node runs.
+            res["brew_claim"] = claim_key(task.get("token"))
         self.ctx.journal("executor_call", agent=self.name, task=(state.get("task") or {}).get("task_id"), step=state.get("step"),
                          success=res.get("success"), failure_reason=res.get("failure_reason"), backend=res.get("backend"), arm=res.get("arm"))
         return out
