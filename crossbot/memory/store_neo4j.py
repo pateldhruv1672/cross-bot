@@ -24,7 +24,7 @@ from __future__ import annotations
 import hashlib, json, math, os, time
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 import numpy as np
-from .graph import Entity, Fact, decide_assert, FUNCTIONAL, EXCLUSIVE_GROUPS, RELATIONAL
+from .graph import Entity, Fact, decide_assert, cross_close_predicates, FUNCTIONAL, EXCLUSIVE_GROUPS, RELATIONAL
 from . import spatial as S
 
 TYPE_LABELS = {"object": "Object", "fixture": "Fixture", "door": "Door", "person": "Person", "place": "Place", "robot": "Robot",
@@ -409,7 +409,7 @@ class Neo4jStore:
         """One transaction: lock subject, read its open facts, apply decide_assert, write. Returns the decision."""
         obj_is_entity = isinstance(f.obj, str) and f.obj in graph.entities
         functional = f.predicate in FUNCTIONAL
-        group = sorted(next((g for g in EXCLUSIVE_GROUPS if f.predicate in g), {f.predicate}))
+        group = sorted(set(next((g for g in EXCLUSIVE_GROUPS if f.predicate in g), {f.predicate})) | set(cross_close_predicates(f.predicate, f.obj)))
 
         def tx_fn(tx):
             tx.run("MERGE (s:Entity {ns:$ns, id:$sid}) ON CREATE SET s.implicit = true, s.type = 'unknown', s.label = $sid, s.seq = $seq "

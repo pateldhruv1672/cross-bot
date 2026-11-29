@@ -21,7 +21,29 @@ import numpy as np
 from . import spatial as S
 
 FUNCTIONAL = {"near", "located_in", "on", "inside", "at_position", "sitting_at", "door_state", "locked", "state", "fullness",
-              "held_by", "contents", "status", "is_opened", "occupied_by", "presence", "usually_at"}
+              "held_by", "contents", "status", "is_opened", "occupied_by", "presence", "usually_at", "fill_fraction"}
+# A measured fill reading is one current value per cup: the newest reading supersedes the older one (e2ediag_8 F8-3: 0.001 and
+# 0.831 were both current, so the cup stayed 'not empty' after an empty reading).
+EMPTY_FILL = 0.05
+
+
+def _empty_fill(v: Any) -> bool:
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return False
+    return x == x and x <= EMPTY_FILL
+
+
+# Cross-predicate closure: asserting (predicate, value) with closes(value) true also closes the subject's current facts of the
+# listed predicates (same scope/body, same trust rule). A measured empty cup has no contents, so an empty fill reading closes
+# contents(cup, *). brewed_with and assumed_contents are records of an action / an assumption and are never closed by it.
+CROSS_CLOSE = {"fill_fraction": (("contents",), _empty_fill)}
+
+
+def cross_close_predicates(predicate: str, obj: Any) -> Tuple[str, ...]:
+    rule = CROSS_CLOSE.get(predicate)
+    return tuple(rule[0]) if rule and rule[1](obj) else ()
 # Location predicates are mutually exclusive: asserting any closes the current fact of the others for that subject.
 EXCLUSIVE_GROUPS = [{"located_in", "on", "inside", "held_by", "sitting_at"}]
 LOCATION = ("inside", "on", "held_by", "sitting_at", "located_in")
@@ -109,7 +131,7 @@ def decide_assert(open_facts: List[Fact], predicate: str, obj: Any, t: float, sc
         return "create", None, [], None
     group = next((grp for grp in EXCLUSIVE_GROUPS if predicate in grp), {predicate})
     src = source or "unknown"
-    closes, later = [], None
+    closes, later, ext = [], None, None
     for old in open_facts:
         if old.predicate not in group or old.scope != scope or old.body != body:
             continue
@@ -122,9 +144,16 @@ def decide_assert(open_facts: List[Fact], predicate: str, obj: Any, t: float, sc
         if old.valid_to is not None and not (old.valid_from <= t < old.valid_to):
             continue                                            # history that ended before t: untouched
         if old.obj == obj and old.predicate == predicate and (old.source or "unknown") == src:
-            return "extend", old, closes, None                  # same value, same provenance: keep the original start
+            ext = old                                           # same value, same provenance: keep the original start
+            break
         if may_supersede(src, old.source):
             closes.append(old)                                  # open: superseded at t; closed but spanning t: truncated at t
+    cross = cross_close_predicates(predicate, obj)
+    if cross:                                                   # facts current at t only (a later one is not touched)
+        closes += [old for old in open_facts if old.predicate in cross and old.scope == scope and old.body == body
+                   and old.current_at(t) and may_supersede(src, old.source) and old not in closes]
+    if ext is not None:
+        return "extend", ext, closes, None
     return "create", None, closes, later
 
 
@@ -245,6 +274,10 @@ class MemoryGraph:
 
     def _rewrite(self, f: Fact, action: str, old: Optional[Fact], closes: List[Fact], later: Optional[Fact]) -> Optional[Fact]:
         """write_mode='rewrite' (S2 baseline): overwrite the current fact of the group in place."""
+        group = next((grp for grp in EXCLUSIVE_GROUPS if f.predicate in grp), {f.predicate})
+        for c in [c for c in closes if c.predicate not in group]:      # cross-predicate closure (e.g. contents on an empty reading)
+            self._forget(c)
+        closes = [c for c in closes if c.predicate in group]
         if later is not None:            # an older value arriving after a newer one: a rewrite memory keeps the newer entry
             return later
         if action == "extend":           # same value: only the latest provenance is kept

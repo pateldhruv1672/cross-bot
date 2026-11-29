@@ -142,7 +142,12 @@ def fill_verification(ctx, cup: str, station: str, t_from: float, t_to: float) -
         return None, "contents fact has no live executor provenance"
     if str(getattr(newest, "observer", "")) != str(station):
         return None, f"contents fact observed by {getattr(newest, 'observer', None)!r}, not the order's station {station!r}"
-    ff = [f for f in facts if f.predicate == "fill_fraction" and f.subject == cup and (_ts(getattr(f, "valid_from", None)) or 0.0) >= t - 1e-6]
+    # fill_fraction is single-valued: a re-read of an unchanged value extends the older fact (start kept, last_confirmed
+    # advanced), so a reading counts as later when it started or was last confirmed at or after the contents fact
+    def _last(f):
+        lc = _ts((getattr(f, "capability_context", None) or {}).get("last_confirmed"))
+        return max(_ts(getattr(f, "valid_from", None)) or 0.0, lc or 0.0)
+    ff = [f for f in facts if f.predicate == "fill_fraction" and f.subject == cup and _last(f) >= t - 1e-6]
     for f in ff:
         try:
             val = float(f.obj)
