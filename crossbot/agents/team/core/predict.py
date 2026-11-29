@@ -510,8 +510,9 @@ class ModelOutcomePredictor:
 
     # ---- past outcomes shown to the model (e2ediag_6 F6-3)
     @staticmethod
-    def _sig(skill, params) -> str:
-        return f"{skill}:{_json.dumps(params or {}, sort_keys=True, default=str)}"
+    def _sig(skill, params, arm=None) -> str:
+        p = _json.dumps(params or {}, sort_keys=True, default=str)
+        return f"{skill}@{arm}:{p}" if arm else f"{skill}:{p}"      # the arm, as the repeat gate's signature (F7-4)
 
     def _related_failures(self, ctx, step, state, ents, t0) -> List[Dict[str, Any]]:
         """Executed failures that bear on THIS step: the same step (skill + params), or a step on one of its entities, no older
@@ -519,10 +520,10 @@ class ModelOutcomePredictor:
         succeeds) plus planner refusals were shown under 'recent failed steps'; after one TrackingError on inspect(coffee_machine)
         the model answered 0.00 with that error for 76 of 86 later steps (other skills, other arm). Planner refusals (vetoes) are
         not outcomes and are not shown; the planner sees them itself."""
-        sig = self._sig(step.get("skill"), step.get("params"))
+        sig = self._sig(step.get("skill"), step.get("params"), step.get("arm"))
         mine = set(ents or [])
         out, seen = [], set()
-        rows = [(float(r.get("t") or t0), self._sig(r.get("skill"), r.get("params")), r.get("class"), r.get("evidence"), r.get("params"))
+        rows = [(float(r.get("t") or t0), self._sig(r.get("skill"), r.get("params"), r.get("arm")), r.get("class"), r.get("evidence"), r.get("params"))
                 for r in list(state.get("step_records") or []) if r.get("class") not in ("verified", "handed_back")]
         # executed failures recorded only in the team history (executor-side failure without a step record); refusals
         # (executed False) stay out
@@ -530,7 +531,7 @@ class ModelOutcomePredictor:
             if h.get("executed") and not h.get("ok") and not h.get("handed_back"):
                 res_ = h.get("result") if isinstance(h.get("result"), dict) else {}
                 ev = h.get("why") or res_.get("failure_reason")
-                rows.append((float(h.get("t") or t0), self._sig(h.get("skill"), h.get("params")), "action_failed", ev, h.get("params")))
+                rows.append((float(h.get("t") or t0), self._sig(h.get("skill"), h.get("params"), h.get("arm")), "action_failed", ev, h.get("params")))
         for k, v in ((getattr(ctx, "extra", None) or {}).get("fail_memo") or {}).items():
             rows.append((float(v.get("t") or t0), k, v.get("class"), v.get("evidence"), None))
         for t_, s_, cls, ev, prm in sorted(rows, key=lambda x: -x[0]):

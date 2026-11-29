@@ -24,6 +24,13 @@ NAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 OFFER = "offer_handover"
 
 
+
+def step_sig(skill, params, arm=None) -> str:
+    """Step signature for failure memory and the repeat gate: skill + params, plus the arm when the step names one (multi-arm
+    robots; e2ediag_7 F7-4). Without an arm it is the previous skill:params form."""
+    p = json.dumps(params, sort_keys=True)
+    return f"{skill}@{arm}:{p}" if arm else f"{skill}:{p}"
+
 class PlannerAgent(Agent):
     """The robot's reasoning planner and team supervisor. Task mode: decide whether to claim an offered task, re-verify
     its preconditions (accept), then closed-loop goal planning: ONE step per call from the goal, skills, world rules,
@@ -449,13 +456,15 @@ class PlannerAgent(Agent):
         return [rec]
 
     def remember_failure(self, rec: Dict[str, Any], ok: bool) -> None:
-        """Per-robot memory of the last failed / unverified outcome per step signature, read by the repeat gate (task and duty)."""
-        sig = f"{rec.get('skill')}:{json.dumps(rec.get('params'), sort_keys=True)}"
+        """Per-robot memory of the last failed / unverified outcome per step signature (skill, arm, params), read by the repeat gate.
+        The task it failed in is kept: a task step's failure gates repeats within that task only; a duty step's (no task) gates
+        every later identical step of the robot (e2ediag_7 F7-4)."""
+        sig = step_sig(rec.get("skill"), rec.get("params"), rec.get("arm"))
         memo = self.ctx.extra.setdefault("fail_memo", {})
         if ok and rec.get("class") in (None, "verified"):
             memo.pop(sig, None); return
         memo[sig] = {"t": float(rec.get("t") or time.time()), "class": rec.get("class") or "action_failed", "evidence": rec.get("evidence"),
-                     "affected": list(rec.get("affected") or []), "pose": rec.get("pose")}
+                     "affected": list(rec.get("affected") or []), "pose": rec.get("pose"), "task": rec.get("task"), "arm": rec.get("arm")}
 
     @staticmethod
     def outcome_line(r: Dict[str, Any]) -> str:
@@ -700,16 +709,22 @@ class RobotTeam:
         (moved >= 0.3 m or sigma changed >= 0.1 m). Failures of duty steps are remembered per robot (ctx.extra['fail_memo']).
         Counts toward max_fails. Never picks the next step."""
         from . import predict
-        sig = f"{step.get('skill')}:{json.dumps(step.get('params'), sort_keys=True)}"
+        # e2ediag_7 F7-4: the signature includes the arm (a multi-arm station retrying with its other arm is a different step), and a
+        # remembered failure from ANOTHER task does not gate this task's steps (fail_memo spanned orders: one TrackingError on the
+        # left arm returned the right-arm retry and every later order's first look, 27 returns, 10 orders stalled)
+        sig = step_sig(step.get("skill"), step.get("params"), step.get("arm"))
+        cur_task = (state.get("task") or {}).get("task_id")
         last = None
         recs = list(state.get("step_records") or [])
         if recs:
             r0 = recs[-1]
-            if f"{r0.get('skill')}:{json.dumps(r0.get('params'), sort_keys=True)}" == sig and r0.get("class") not in ("verified", "handed_back"):
+            if step_sig(r0.get("skill"), r0.get("params"), r0.get("arm")) == sig and r0.get("class") not in ("verified", "handed_back"):
                 last = {"t": float(r0.get("t") or 0.0), "class": r0.get("class"), "evidence": r0.get("evidence"),
                         "affected": list(r0.get("affected") or []) if r0.get("class") in ("unverified", "contradicted") else [],
                         "pose": r0.get("pose")}
         memo = (self.ctx.extra.get("fail_memo") or {}).get(sig)
+        if memo and memo.get("task") and memo.get("task") != cur_task:
+            memo = None                          # failed in another task: its own task's guard handled it
         if memo and (last is None or float(memo.get("t") or 0) > last["t"]):
             last = dict(memo)
         if last is None:
@@ -732,7 +747,8 @@ class RobotTeam:
             if moved >= 0.3 or abs(now_pose[2] - then_pose[2]) >= 0.1:
                 return None
         what = ", ".join(ents) if ents else "the place it concerns"
-        return (f"you would repeat {step.get('skill')}({json.dumps(step.get('params'), sort_keys=True)}) whose last outcome was "
+        arm_txt = f" with the {step.get('arm')} arm" if step.get("arm") else ""
+        return (f"you would repeat {step.get('skill')}({json.dumps(step.get('params'), sort_keys=True)}){arm_txt} whose last outcome was "
                 f"{last.get('class')} ({str(last.get('evidence'))[:200]}), and since then nothing new about {what} or this robot has been "
                 f"observed and its own position estimate has not changed (pose/sigma). Change what made it fail first (for example "
                 f"re-localise or observe {what}), then decide.")
