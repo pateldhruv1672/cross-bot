@@ -101,7 +101,7 @@ def preintake_observe(srv, canvas, pack, routes):
             contract = {"backend": "live_bridge", "privileged": False}
         body = BodyAdapter(_C(), robot, canvas)
         n = body.ingest(res, res.get("facts") or []) if res.get("success") else 0
-        out.append({"robot": robot, "executor": ex, "skill": skill, "target": target or robot, "success": bool(res.get("success")),
+        out.append({"_receipt": res, "robot": robot, "executor": ex, "skill": skill, "target": target or robot, "success": bool(res.get("success")),
                     "failure_reason": res.get("failure_reason"), "facts": n, "entities": [e["id"] for e in res.get("entities") or []],
                     "projection": res.get("projection"), "positions": sum(1 for c in body.calls if c.get("op") == "position"),
                     "position_failures": [c for c in body.calls if c.get("op") == "position_failed"],
@@ -243,6 +243,21 @@ def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, ti
                                  "t": time.time(), "waited_s": round(time.time() - t_ready, 1)})
             if preintake:
                 preintake_log = preintake_observe(srv, cv, pack, dict(live_routes or {}))
+                # e2ediag_8 root cause (a): the pre-intake inspect measured the xArm station (incl. its declared calibration), but
+                # only its facts reached memory; the team never saw the receipt and safety vetoed the first pick ('station arm
+                # calibration not declared'). Each robot gets its own receipt in its state dir (local/<robot>/preintake_receipt.json,
+                # path in ctx.extra['preintake_receipt']); the robot's team decides what to use from it. Labelled PREINTAKE as before.
+                for x in preintake_log:
+                    rc = x.pop("_receipt", None)
+                    if rc is not None and x.get("success"):
+                        try:
+                            pd = Path(out) / "local" / x["robot"]; pd.mkdir(parents=True, exist_ok=True)
+                            (pd / "preintake_receipt.json").write_text(json.dumps({"robot": x["robot"], "executor": x.get("executor"),
+                                "skill": x.get("skill"), "target": x.get("target"), "t": x.get("t"), "source": "launch.preintake_observe (PREINTAKE)",
+                                "receipt": rc}, default=str))
+                            x["receipt_file"] = str(pd / "preintake_receipt.json")
+                        except Exception as ex_w:
+                            x["receipt_write_error"] = f"{type(ex_w).__name__}: {str(ex_w)[:160]}"
                 timeline += [{"kind": "preintake", **x} for x in preintake_log]
         procs = {r: spawn(r, pack_name, ns, srv.address, key, out, teams.get(r, EXAMPLE), (timeout_s + 120) if timeout_s else 10 ** 9, planner, approvals, mode, backend)
                  for r in robots}

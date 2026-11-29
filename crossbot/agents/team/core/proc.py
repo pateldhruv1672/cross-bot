@@ -50,6 +50,9 @@ def build_context(robot, pack_name, ns, world_addr, key, state_dir, execution_mo
     ctx = TeamContext(robot=robot, pack=pack, catalog=catalog, registry=registry, resume=resume, caps=caps, canvas=canvas, log=log,
                       body=body, state_dir=Path(state_dir), execution_mode=execution_mode, approvals=approvals, say=say, mode=mode)
     ctx.store = Neo4jTeamStore(canvas, log, robot)
+    pre_ = Path(state_dir) / robot / "preintake_receipt.json"       # launcher's PREINTAKE look of this robot's own station (if any)
+    if pre_.exists():
+        ctx.extra["preintake_receipt"] = str(pre_)
     ctx.planner = QwenPlanner() if planner == "qwen" else None
     return ctx
 
