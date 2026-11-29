@@ -577,6 +577,8 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
         return None, "held grasp was made for another approach"
     h = o["dims"].get("h", 0.09)
     g = W.side_grasp_candidates(o, theta, spread_deg=spread, z_frac=z_frac if z_frac is not None else max(SPOUT_GRASP_FRAC, SIDE_TCP_MIN_M / h))
+    if _CUPEST is not None:            # F8-8: station-frame targets -> this arm's FK frame (measured camera-arm calibration)
+        g = [_cal_cand(side, c_) for c_ in g]
     obs = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + [W.object_box(x) for x in ep.sc["objects"] if x["id"] != o["id"]]
     # The target itself is an obstacle too: cuRobo's plan_grasp checks the free-space move to the approach pose against
     # the whole world and only lets the grasp-contact links (fingers) touch during insertion/lift. Leaving the cup out
@@ -643,30 +645,69 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
     gd = {"fix": dict(FIX), "approach_plans": list(tries), "plan_failures": dict(fails), "theta_deg": round(math.degrees(theta), 2),
           "spread_deg": list(spread), "approach_m": approach, "lift_m": lift, "n_candidates": len(g),
           "cup_in_tool_source": "robot estimate (perceived cup before the grasp; in-hand estimate after)",
-          "staging": gd_stage or None, "approach_limit_deg": ok_sum}
+          "staging": gd_stage or None, "approach_limit_deg": ok_sum, "calibration": _cal_summary(side)}
     ep.grasp_diag = gd
     if not r or not r.get("success"):
         gd["failure"] = str(why)[:200]
         return None, why
     k_ = int(r.get("goal_index", 0)); gc = g[k_]
     gd["candidate"] = {"index": k_, "yaw_deg": round(math.degrees(gc["yaw"]), 2), "yaw_from_theta_deg": round(math.degrees(gc["yaw"] - theta), 2),
-                       "tcp": [round(float(v), 4) for v in gc["pos"]], "tcp_above_cup_base_mm": round((float(gc["pos"][2]) - float(o["pos"][2])) * 1e3, 1)}
+                       "tcp": [round(float(v), 4) for v in gc["pos"]], "tcp_above_cup_base_mm": round((float(gc["pos"][2]) - float(o["pos"][2])) * 1e3, 1),
+                       "tcp_station": None if "pos_station" not in gc else [round(float(v), 4) for v in gc["pos_station"]]}
     gd["finger_before_approach_rad"] = _finger(ep, side)
-    ep.phase = "approach"; ep.follow(side, r["approach"], C.GRIPPER_OPEN)
-    gd["finger_after_approach_rad"] = _finger(ep, side); gd["cup_in_tool_after_approach_mm"] = _cup_in_tool(ep, side)
-    pre = _hook("before_insert", ep, side, o)          # primitive mode: re-perceive the cup before the fingers go round it
-    if pre is not None:
-        gd["before_insert_check"] = pre
-        if not pre.get("ok", True):
-            return None, pre.get("why") or "cup not where it was perceived before the insert"
-    ep.phase = "insert"; ep.follow(side, r["grasp"], C.GRIPPER_OPEN)
-    gd["finger_after_insert_rad"] = _finger(ep, side); gd["cup_in_tool_before_close_mm"] = _cup_in_tool(ep, side)
-    if _CUPEST is not None or pre is not None:
+    pre = None; tries_c = []; n_re = int(_fx("grasp_recentre_tries", 2))
+    for att_ in range(n_re + 1):
+        ep.phase = "approach"; ep.follow(side, r["approach"], C.GRIPPER_OPEN)
+        gd["finger_after_approach_rad"] = _finger(ep, side); gd["cup_in_tool_after_approach_mm"] = _cup_in_tool(ep, side)
+        pre = _hook("before_insert", ep, side, o)          # primitive mode: re-perceive the cup before the fingers go round it
+        if pre is not None:
+            gd["before_insert_check"] = pre
+            if not pre.get("ok", True):
+                return None, pre.get("why") or "cup not where it was perceived before the insert"
+        ins = _straight_insert(ep, side, r, gc, obs_grasp, osph) if _CUPEST is not None else {"ok": True, "traj": r["grasp"], "source": "planner grasp segment (lab mode)"}
+        gd["insert"] = {k__: v__ for k__, v__ in ins.items() if k__ not in ("traj", "lift")}
+        if not ins.get("ok"):
+            return None, ins["why"]
+        ep.phase = "insert"
+        if _CUPEST is not None:
+            mon = _follow_line(ep, side, ins["traj"], C.GRIPPER_OPEN, ins["line"], float(_fx("insert_track_tol_m", 0.010)))
+            gd["insert"]["executed"] = {k__: v__ for k__, v__ in mon.items() if k__ != "done_q"}
+            if not mon["ok"]:
+                _back_out(ep, side, mon["done_q"], ins["traj"]["dt"])
+                return None, mon["why"]
+        else:
+            ep.follow(side, ins["traj"], C.GRIPPER_OPEN)
+        if ins.get("lift") is not None:
+            r = dict(r, lift=ins["lift"])
+        gd["finger_after_insert_rad"] = _finger(ep, side); gd["cup_in_tool_before_close_mm"] = _cup_in_tool(ep, side)
+        if not (_CUPEST is not None or pre is not None):
+            break
         ctr = _centre_check(ep, side, gc, pre, o, obs_grasp, osph)
-        gd["centring"] = ctr
-        if not ctr.get("ok"):
-            return None, ctr["why"]
-    ep.phase = "close"; ep.grip(side, C.GRIPPER_CLOSED, _fx("close_s", 1.0), squeeze=_fx("grip_squeeze", 0.06))
+        tries_c.append(ctr); gd["centring"] = ctr; gd["centring_attempts"] = list(tries_c)
+        if ctr.get("ok"):
+            break
+        # off-centre (e2ediag_8 no-baseline diagnostic: 7.7 mm along, re-centre move not plannable): back out along the insert to
+        # the approach pose (fingers clear of the cup), shift the grasp target by the measured offset and approach again
+        _back_out(ep, side, ins["traj"]["q"], ins["traj"]["dt"])
+        if att_ >= n_re or ctr.get("along_axis_mm") is None:
+            return None, ctr["why"] + " (after %d re-approach%s)" % (att_, "" if att_ == 1 else "es")
+        ax_ = _tool_axis(gc)[:2]; la_ = np.array([-ax_[1], ax_[0]])
+        sh_ = (float(ctr["along_axis_mm"]) * ax_ + float(ctr["across_axis_mm"]) * la_) / 1e3          # station frame
+        shf_ = _xcal().rotate_vec(_cal(side), np.r_[sh_, 0.0], inv=True)                                  # -> FK frame
+        gc = dict(gc, pos=[float(gc["pos"][0]) + shf_[0], float(gc["pos"][1]) + shf_[1], float(gc["pos"][2])])
+        if "pos_station" in gc:
+            gc["pos_station"] = [float(gc["pos_station"][0]) + sh_[0], float(gc["pos_station"][1]) + sh_[1], float(gc["pos_station"][2])]
+        r2 = pl.plan_grasp(side=side, q_start=ep.q(side).tolist(), grasps=[gc], obstacles=obs_grasp, other_spheres=osph, approach=approach, lift=lift, lift_axis="x", lift_sign=1.0)
+        if not r2.get("success"):
+            return None, ctr["why"] + "; re-approach to the corrected target not plannable: %s" % str(r2.get("status") or r2.get("error"))[:80]
+        qa2 = np.asarray(r2["approach"]["q"], float)[:, :7]; s2 = float(np.degrees(np.abs(qa2 - qa2[0]).max(0)).sum())
+        tries_c[-1] = dict(ctr, reapproach={"shift_mm": [round(float(v) * 1e3, 1) for v in sh_], "approach_travel_deg": round(s2, 0)})
+        if s2 > ok_sum:
+            return None, ctr["why"] + "; re-approach would swing %.0f deg (limit %.0f)" % (s2, ok_sum)
+        r = dict(r2, goal_index=r.get("goal_index", 0)); g[int(r["goal_index"])] = gc
+    # gentler close (FIX grip_close_rate, rad/s; default 0.9 = ep.grip default): the empty 16 g cup was squeezed out of an
+    # off-centre close (788-spot control); a slower ramp lets the force-limited close (squeeze) stop at the first contact
+    ep.phase = "close"; ep.grip(side, C.GRIPPER_CLOSED, _fx("close_s", 1.0) * 0.9 / float(_fx("grip_close_rate", 0.9)), squeeze=_fx("grip_squeeze", 0.06), rate=float(_fx("grip_close_rate", 0.9)))
     gd["finger_after_ramp_rad"] = _finger(ep, side)
     if _fx("grip_until_settled"):
         gd["settle"] = ep.grip_settle(side, C.GRIPPER_CLOSED, squeeze=_fx("grip_squeeze", 0.06), hold_margin=_fx("grip_hold_margin", 0.10))
@@ -687,13 +728,257 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
         if rise < 0.6 * lift:
             return None, f"grasp slipped (object rose {rise*1000:.0f} mm of {lift*1000:.0f})"
     if _SPLIT["mode"] == "pick":
-        _SPLIT["state"] = {"side": side, "theta": float(theta), "spread": tuple(spread), "cand": g[r["goal_index"]], "grasp_diag": gd}
-    return g[r["goal_index"]], None
+        _SPLIT["state"] = {"side": side, "theta": float(theta), "spread": tuple(spread), "cand": _cal_station(g[r["goal_index"]]), "grasp_diag": gd}
+    return _cal_station(g[r["goal_index"]]), None
 
 
 PRE_INSERT_SHIFT_M = 0.012       # cup seen this far from where it was perceived before the insert: moved
 PRE_INSERT_RIM_DROP_M = 0.015    # top this much lower than an upright cup of the measured height: tipped
 UPRIGHT_RIM_TOL_M = 0.015        # held cup: seen rim height above the tool axis vs expected from the grasp height
+# ------------------------------------------------------------------ F8-8 camera-arm calibration (bird-eye + wrist cameras)
+CALIB = {}          # side -> crossbot.robots.xarm.calibration.solve_arm result (+ "applied", "refuse")
+CALIB_INFO = {}     # station-level summary (bird-eye tags, when, views, errors)
+WRIST_MOUNT = {}    # side -> (camera optical origin in the gripper base, camera rotation in the gripper base): declared mount, read once at rest
+CALIB_TAGS = (0, 1, 2, 3)    # 3 = tray corner tag: usable because the bird-eye and wrist views are seconds apart at station start (nothing moves it)
+CALIB_LOOK_H_M = 0.30        # wrist colour camera this far above the tag for a calibration view
+CALIB_REACH_M = 0.62         # tags farther than this (horizontal) from the arm base are not viewed by that arm
+CALIB_VIEWS = 3              # views per arm
+
+
+def _xcal():
+    from crossbot.robots.xarm import calibration as XCAL
+    return XCAL
+
+
+def _cal(side):
+    c_ = CALIB.get(side)
+    return c_ if (c_ and c_.get("ok") and c_.get("applied")) else None
+
+
+def _cal_point(side, p_):
+    return _xcal().apply(_cal(side), p_)
+
+
+def _cal_inv(side, p_):
+    return _xcal().inverse(_cal(side), p_)
+
+
+def _cal_T(side, T_):
+    return _xcal().apply_T(_cal(side), T_)
+
+
+def _cal_cand(side, c_):
+    """Grasp candidate (station frame) -> the FK-frame goal the planner needs; the station values are kept."""
+    cal = _cal(side)
+    if not cal:
+        return c_
+    X = _xcal()
+    return dict(c_, pos=X.inverse(cal, c_["pos"]).tolist(), quat=X.quat_yaw(c_["quat"], -cal["yaw_deg"]), yaw=float(c_["yaw"]) - math.radians(cal["yaw_deg"]),
+                pos_station=list(c_["pos"]), quat_station=list(c_["quat"]), yaw_station=float(c_["yaw"]))
+
+
+def _cal_station(c_):
+    """Back to the station-frame candidate (what callers use for the carry/place geometry)."""
+    if not c_ or "pos_station" not in c_:
+        return c_
+    return dict(c_, pos=list(c_["pos_station"]), quat=list(c_["quat_station"]), yaw=float(c_["yaw_station"]))
+
+
+def _cal_summary(side):
+    c_ = CALIB.get(side)
+    if not c_:
+        return {"source": "declared interface fact (no camera calibration measured)", "applied": False}
+    keys = ("ok", "applied", "refuse", "yaw_deg", "t_m", "residual_rms_m", "residual_max_m", "n_points", "n_views", "raw_offset_mean_mm", "why")
+    return dict({k: c_.get(k) for k in keys if k in c_}, source="measured at station start: bird-eye tags vs wrist camera (joint FK x declared mount)")
+
+
+def _cal_refuse(side):
+    c_ = CALIB.get(side)
+    if c_ and c_.get("refuse"):
+        return "camera-arm calibration residual %.1f mm for the %s arm exceeds calib_max_residual_m %.1f mm: not picking" % (
+            float(c_["residual_rms_m"]) * 1e3, side, float(_fx("calib_max_residual_m", 0.006)) * 1e3)
+    return None
+
+
+def _wrist_T(ep, side, calibrated=True):
+    """Wrist colour-camera pose from the gripper link (joint state) x the declared mount; calibrated -> in the bird-eye frame."""
+    off_, Rm_ = WRIST_MOUNT[side]; _, q2, gb2 = ep.ctl[side].tcp_pose(); R2 = _qmat(q2)
+    T_ = np.eye(4); T_[:3, :3] = R2 @ Rm_; T_[:3, 3] = np.asarray(gb2, float) + R2 @ off_
+    return _cal_T(side, T_) if calibrated else T_
+
+
+def _capture_wrist_mounts(ep):
+    for s_ in sorted(ep.ctl):
+        if s_ in WRIST_MOUNT or f"{s_}_wrist" not in rigs:
+            continue
+        _, q_, gbp_ = ep.ctl[s_].tcp_pose(); Rg_ = _qmat(q_); Tc0_ = T_of(f"{rigs[f'{s_}_wrist'].path}/color", True)
+        WRIST_MOUNT[s_] = (Rg_.T @ (Tc0_[:3, 3] - np.asarray(gbp_, float)), Rg_.T @ Tc0_[:3, :3])
+
+
+def calibrate_station(ep, obstacles, save_dir=None, objects=()):
+    """F8-8: the bird-eye camera solves the fixed tags (2 beside the coaster, 0/1 on the machine top); each arm moves its wrist
+    camera to up to CALIB_VIEWS collision-checked poses above the tags it can reach and solves them through its joint FK; a 2D
+    rigid fit about the arm base gives that arm's correction and residual (crossbot.robots.xarm.calibration.solve_arm).
+    Existing tags only. The simulator's camera pose is recorded for scoring only (evaluation_only)."""
+    from crossbot.perception import fiducials as FID
+    X = _xcal(); _capture_wrist_mounts(ep)
+    info = {"at_k": int(ep.k), "tags": list(CALIB_TAGS), "source": "bird-eye tags (declared bird-eye mount) vs each wrist camera (joint FK x declared camera mount)"}
+    fr_be = rig_frame("bird_eye", ep=ep)
+    be = {d_["id"]: d_ for d_ in FID.plane_detect(fr_be["rgb"], fr_be["K"], fr_be["T_world_cam"], geo, ep.sc) if d_["id"] in CALIB_TAGS}
+    info["bird_eye"] = {str(i_): {"xyz": [round(float(v), 4) for v in d_["T_world_tag"][:3, 3]], "yaw_deg": round(math.degrees(math.atan2(d_["T_world_tag"][1, 0], d_["T_world_tag"][0, 0])), 2),
+                                  "reproj_px": round(d_["reproj_px"], 3), "side_px": round(d_["side_px"], 1)} for i_, d_ in be.items()}
+    sizes = {t_["id"]: t_["size"] for t_ in FID.TAGS}; evalo = {}
+    if not be:
+        info["why"] = "bird-eye camera saw none of tags %s" % (list(CALIB_TAGS),); CALIB_INFO.update(info, done=True); return info
+    for side in sorted(ep.ctl):
+        base = np.asarray(geo["arm_bases"][side], float)[:2]; other = "right" if side == "left" else "left"
+        osph = pl.spheres(side=other, q=ep.q(other).tolist()); off_, _ = WRIST_MOUNT[side]
+        tg_ = sorted([(i_, d_) for i_, d_ in be.items() if float(np.linalg.norm(d_["T_world_tag"][:2, 3] - base)) <= CALIB_REACH_M],
+                     key=lambda it: float(np.linalg.norm(it[1]["T_world_tag"][:2, 3] - base)))
+        views, tried = [], []
+        for i_, d_ in tg_:
+            tgt = np.asarray(d_["T_world_tag"][:3, 3], float); rad = math.atan2(tgt[1] - base[1], tgt[0] - base[0]); n_here = 0
+            for dy in (0, 40, -40, 80, -80):
+                if len(views) >= CALIB_VIEWS or n_here >= 2:
+                    break
+                yaw = rad + math.radians(dy); qd = W.down_quat(yaw); R_ = _qmat(qd); cam = R_ @ off_
+                h_ = LOOK_H_M if i_ in (0, 1) else CALIB_LOOK_H_M          # machine-top tags: the validated look_machine height
+                gb = np.array([tgt[0] - cam[0], tgt[1] - cam[1], tgt[2] + h_ - cam[2]]); tcp_g = gb + R_ @ np.asarray(scene.TCP_IN_GRIPPER_BASE, float)
+                r_ = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": tcp_g.tolist(), "quat": [float(v) for v in qd]}, obstacles=obstacles, other_spheres=osph)
+                if not r_.get("success"):
+                    tried.append({"tag": i_, "dyaw": dy, "ok": False}); continue
+                qa_ = np.asarray(r_["traj"]["q"], float)[:, :7]; tv_ = float(np.degrees(np.abs(qa_ - qa_[0]).max(0)).sum())
+                if tv_ > float(_fx("approach_ok_sum_deg", 450.0)):
+                    tried.append({"tag": i_, "dyaw": dy, "ok": False, "travel_deg": round(tv_, 0)}); continue
+                ep.phase = "calibrate"; ep.follow(side, r_["traj"], C.GRIPPER_OPEN); ep.step(int(0.3 * PHYS_HZ))
+                fr_ = rig_frame(f"{side}_wrist", ep=ep); T_fk = _wrist_T(ep, side, calibrated=False)
+                dets = [x_ for x_ in FID.plane_detect(fr_["rgb"], fr_["K"], T_fk, geo, ep.sc) if x_["id"] in CALIB_TAGS]
+                nm = "%s_tag%d_dyaw%d" % (side, i_, dy); views.append({"name": nm, "T_fk_cam": T_fk, "dets": dets}); n_here += 1
+                tried.append({"tag": i_, "dyaw": dy, "ok": True, "travel_deg": round(tv_, 0), "seen": [x_["id"] for x_ in dets]})
+                Tu_ = fr_.get("T_world_cam_usd", fr_["T_world_cam"]); evalo[nm] = {"sim_camera_vs_fk_mm": round(float(np.linalg.norm(np.asarray(Tu_)[:3, 3] - T_fk[:3, 3])) * 1e3, 2)}
+                if save_dir:
+                    try:
+                        os.makedirs(save_dir, exist_ok=True)
+                        np.savez_compressed(os.path.join(save_dir, nm + ".npz"), rgb=np.asarray(fr_["rgb"])[..., :3], K=np.asarray(fr_["K"]), T_fk_cam=T_fk, T_world_cam_sim=np.asarray(Tu_))
+                    except Exception as ex_:
+                        evalo[nm]["save_error"] = str(ex_)[:100]
+        if views:
+            try:
+                return_home(ep, side, list(objects))
+            except Exception as ex_:
+                tried.append({"return_home_error": str(ex_)[:100]})
+        res = X.solve_arm({i_: d_["T_world_tag"] for i_, d_ in be.items()}, views, sizes, base) if views else {"ok": False, "why": "no plannable calibration view"}
+        if res.get("ok"):
+            lim = float(_fx("calib_max_residual_m", 0.006))
+            res.update(applied=True, refuse=bool(res["residual_rms_m"] > lim), limit_m=lim)
+        res["tried"] = tried; CALIB[side] = res
+    if save_dir:
+        try:
+            os.makedirs(save_dir, exist_ok=True)
+            np.savez_compressed(os.path.join(save_dir, "bird_eye.npz"), rgb=np.asarray(fr_be["rgb"])[..., :3], K=np.asarray(fr_be["K"]), T_world_cam=np.asarray(fr_be["T_world_cam"]))
+        except Exception:
+            pass
+    info["arms"] = {s_: _cal_summary(s_) for s_ in CALIB}; info["evaluation_only"] = evalo
+    CALIB_INFO.update(info, done=True)
+    return info
+
+
+def _straight_insert(ep, side, r, gc, obs, osph):
+    """The insert as a straight Cartesian move along the approach axis with the tool orientation held (primitive mode).
+    confirm-after run 1 (auto-arm pick after staging): the executed insert left the straight line by 84 mm (143 mm sideways,
+    10 mm up) and the right finger hit the cup; a trailing (lagging) arm cuts inside a straight command, it cannot swing out
+    of it, so the COMMANDED insert was curved, and the planner had the finger links' collisions off for the insert, so the
+    cup did not stop it. Uses the planner's grasp segment only when its FK path is measured straight (FIX insert_path_tol_m /
+    insert_path_tol_deg), else plans a straight waypoint segment from the arm's actual pose; neither straight -> refused."""
+    tol_m = float(_fx("insert_path_tol_m", 0.005)); tol_deg = float(_fx("insert_path_tol_deg", 3.0))
+    t0_, _ = _tcp(ep, side); a_ = np.asarray(t0_, float); b_ = np.asarray(gc["pos"], float)
+    out = {"tol_mm": round(tol_m * 1e3, 1), "tol_deg": tol_deg, "line": [a_.round(4).tolist(), b_.round(4).tolist()]}
+
+    def straight(sh_):
+        return bool(sh_) and "error" not in sh_ and sh_["max_off_line_mm"] <= tol_m * 1e3 and sh_["max_tool_axis_yaw_change_deg"] <= tol_deg
+    sh0 = _segment_shape(side, r.get("grasp")); out["planner_segment"] = sh0
+    if straight(sh0):
+        out.update(ok=True, traj=r["grasp"], source="planner grasp segment (FK path measured straight)"); return out
+    rw = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": b_.tolist(), "quat": list(gc["quat"])}], obstacles=obs,
+                           other_spheres=osph, disable_contact=True, path_tol=(tol_m, math.radians(tol_deg)), final_tol=(0.003, math.radians(2.0)))
+    if not rw.get("success"):
+        out.update(ok=False, why="insert not straight (planner segment %s mm off the line) and no straight insert plannable: %s" % (
+            (sh0 or {}).get("max_off_line_mm"), str(rw.get("status") or rw.get("error"))[:80])); return out
+    sh1 = _segment_shape(side, rw["traj"]); out["straight_segment"] = sh1
+    if not straight(sh1):
+        out.update(ok=False, why="straight insert plan measured %s mm / %s deg off the line (limit %.0f mm / %.0f deg)" % (
+            (sh1 or {}).get("max_off_line_mm"), (sh1 or {}).get("max_tool_axis_yaw_change_deg"), tol_m * 1e3, tol_deg)); return out
+    out.update(ok=True, traj=rw["traj"], source="straight waypoint segment from the actual pose (fingers may touch, rest collision-checked)")
+    qe_new = np.asarray(rw["traj"]["q"], float)[-1][:7]; qe_old = np.asarray(r["grasp"]["q"], float)[-1][:7]
+    if float(np.degrees(np.abs(qe_new - qe_old)).max()) > 2.0:      # the planner's lift starts at ITS grasp end: replan it from ours
+        lz = _lift_dz(r, side)
+        up = [float(b_[0]), float(b_[1]), float(b_[2]) + lz]
+        rl = pl.plan_waypoints(side=side, q_start=qe_new.tolist() + list(np.asarray(rw["traj"]["q"], float)[-1][7:]), waypoints=[{"pos": up, "quat": list(gc["quat"])}],
+                               obstacles=obs, other_spheres=osph, disable_contact=True)
+        if not rl.get("success"):
+            out.update(ok=False, why="straight insert ends in another arm configuration and its lift is not plannable: %s" % str(rl.get("status") or rl.get("error"))[:80]); return out
+        out["lift"] = rl["traj"]; out["lift_source"] = "replanned straight lift %.0f mm from the straight insert's end" % (lz * 1e3)
+    return out
+
+
+def _lift_dz(r, side):
+    """Height of the planner's lift segment (planner FK of its first and last state)."""
+    try:
+        qs = r["lift"]["q"]; a_ = pl.call("fk", side=side, q=list(qs[0])); b_ = pl.call("fk", side=side, q=list(qs[-1]))
+        return max(0.02, float(b_["pos"][2]) - float(a_["pos"][2]))
+    except Exception:
+        return 0.10
+
+
+def _follow_line(ep, side, traj, grip, line, tol):
+    """ep.follow for the insert, stopping as soon as the TCP (joint FK) leaves the straight insert line by more than `tol`
+    (before any contact: the fingers are open). Returns {ok, max_off_line_mm, done_q (states executed), why}."""
+    ep.acting = side
+    a_, b_ = np.asarray(line[0], float), np.asarray(line[1], float); L = float(np.linalg.norm(b_ - a_)); u_ = (b_ - a_) / max(L, 1e-9)
+    q = np.array(traj["q"]); n = max(1, int(round(traj["dt"] * PHYS_HZ))); worst = 0.0
+    for k in range(len(q)):
+        nxt = q[min(k + 1, len(q) - 1)]
+        for i in range(n):
+            ep.tgt[side] = (q[k] + (nxt - q[k]) * (i + 1) / n, grip); ep.step()
+        t_, _ = _tcp(ep, side); d_ = np.asarray(t_, float) - a_; off = float(np.linalg.norm(d_ - (d_ @ u_) * u_)); worst = max(worst, off)
+        if off > tol:
+            return {"ok": False, "max_off_line_mm": round(worst * 1e3, 1), "stopped_at": k, "n": len(q), "done_q": q[:k + 1].tolist(),
+                    "why": "insert left its straight line by %.1f mm (limit %.1f mm) at %d/%d: stopped before contact, backed out" % (off * 1e3, tol * 1e3, k, len(q))}
+    ep.settle(side, SETTLE_MAX_S)
+    return {"ok": True, "max_off_line_mm": round(worst * 1e3, 1), "done_q": q.tolist()}
+
+
+def _back_out(ep, side, q_done, dt):
+    """Reverse the executed part of a segment with the gripper open (the path just driven, so it is collision-free)."""
+    qd = list(q_done)
+    if len(qd) >= 2:
+        ep.phase = "back_out"; ep.follow(side, {"q": qd[::-1], "dt": dt}, C.GRIPPER_OPEN)
+
+
+def _segment_shape(side, traj, n_pts=15):
+    """Planned TCP path of a trajectory segment (planner FK on up to n_pts joint states): length, largest distance from the
+    straight start-end line, height change and tool-yaw change. The insert should be a straight move along the tool axis;
+    confirm-after run 1 executed one that swung 143 mm sideways. Diagnostic only."""
+    try:
+        qs = np.asarray((traj or {}).get("q") or [], float)
+        if len(qs) < 2:
+            return None
+        idx = sorted(set(np.linspace(0, len(qs) - 1, min(n_pts, len(qs))).round().astype(int).tolist()))
+        P, Y = [], []
+        for i in idx:
+            f_ = pl.call("fk", side=side, q=qs[i].tolist())
+            P.append(np.asarray(f_["pos"], float)); R_ = _qmat(f_["quat"]); Y.append(math.atan2(R_[1, 2], R_[0, 2]))
+        P = np.asarray(P); a_, b_ = P[0], P[-1]; L = float(np.linalg.norm(b_ - a_)); u_ = (b_ - a_) / max(L, 1e-9)
+        dev = [float(np.linalg.norm((p_ - a_) - ((p_ - a_) @ u_) * u_)) for p_ in P]
+        dy = [math.degrees((y_ - Y[0] + math.pi) % (2 * math.pi) - math.pi) for y_ in Y]
+        qa_ = qs[:, :7]
+        return {"n_fk": len(idx), "chord_mm": round(L * 1e3, 1), "max_off_line_mm": round(max(dev) * 1e3, 1),
+                "dz_mm": round(float(P[-1][2] - P[0][2]) * 1e3, 1), "max_tool_axis_yaw_change_deg": round(max(abs(v) for v in dy), 1),
+                "joint_travel_sum_deg": round(float(np.degrees(np.abs(qa_ - qa_[0]).max(0)).sum()), 0), "n_points": int(len(qs))}
+    except Exception as ex_:
+        return {"error": "%s: %s" % (type(ex_).__name__, str(ex_)[:120])}
+
+
 def _centre_check(ep, side, gc, pre, o, obs, osph):
     """Before the close (primitive mode): is the cup centred between the pads? Cup centre from the pre-insert sighting (wrist +
     bird-eye; else the perceived cup the grasp was planned on, stated), pad centre = the TCP from joint FK. Offset split along
@@ -706,21 +991,21 @@ def _centre_check(ep, side, gc, pre, o, obs, osph):
         cxy = np.asarray(pre["seen_xy"][:2], float); src = "pre-insert sighting (%s)" % "+".join(pre.get("views") or ["wrist", "bird_eye"])
     else:
         cxy = np.asarray(o["pos"][:2], float); src = "perceived cup the grasp was planned on (no pre-insert sighting)"
-    ax = _tool_axis(gc)[:2]; lat = np.array([-ax[1], ax[0]])
+    gcs = _cal_station(gc); ax = _tool_axis(gcs)[:2]; lat = np.array([-ax[1], ax[0]])
 
     def meas():
-        t_, _ = _tcp(ep, side); d_ = cxy - np.asarray(t_[:2], float)
+        t_, _ = _tcp(ep, side); t_ = _cal_point(side, t_); d_ = cxy - np.asarray(t_[:2], float)     # F8-8: TCP in the bird-eye frame
         return float(d_ @ ax), float(d_ @ lat), t_
     a0, l0, t0 = meas()
     out = {"cup_source": src, "tol_mm": round(tol * 1e3, 1), "along_axis_mm": round(a0 * 1e3, 1), "across_axis_mm": round(l0 * 1e3, 1),
-           "pad_centre": "TCP from joint FK", "note": "positive along = cup further in than the pad centre"}
+           "pad_centre": "TCP from joint FK" + (" + measured camera-arm calibration" if _cal(side) else " (no calibration applied)"), "note": "positive along = cup further in than the pad centre"}
     if abs(l0) > tol:
         out.update(ok=False, why="cup %.1f mm off the pad centre across the approach axis (limit %.1f mm): not grasped" % (l0 * 1e3, tol * 1e3)); return out
     if abs(a0) <= tol:
         out["ok"] = True; return out
     if abs(a0) > max_mv:
         out.update(ok=False, why="cup %.1f mm off the pad centre along the approach axis, more than the %.0f mm re-centre move: not grasped" % (a0 * 1e3, max_mv * 1e3)); return out
-    goal = np.asarray(t0, float).copy(); goal[:2] = goal[:2] + a0 * ax
+    goal = np.asarray(t0, float).copy(); goal[:2] = goal[:2] + a0 * ax; goal = _cal_inv(side, goal)     # station -> FK frame
     rs = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": goal.tolist(), "quat": list(gc["quat"])}, obstacles=obs, other_spheres=osph)
     if not rs.get("success"):
         out.update(ok=False, recentre={"ok": False, "status": str(rs.get("status") or rs.get("error"))[:120]},
@@ -739,12 +1024,26 @@ STAGE_DZ_M = 0.12          # staging pose this far above the approach pose (tool
 def _stage_above(ep, side, gk, approach, obs, osph):
     """Collision-checked move to a staging pose above the grasp's approach pose (same tool orientation), slowed down by
     FIX['stage_slowdown'] (default 2) so a large reconfiguration is tracked away from the cup. Returns a diagnostic dict."""
-    ax = _tool_axis(gk); ap = np.asarray(gk["pos"], float) - approach * ax; st = ap + np.array([0.0, 0.0, STAGE_DZ_M])
-    out = {"pose": [round(float(v), 4) for v in st], "dz_m": STAGE_DZ_M}
-    rs = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": st.tolist(), "quat": list(gk["quat"])}, obstacles=obs, other_spheres=osph)
-    if not rs.get("success"):
-        out.update(ok=False, why="staging pose not plannable: %s" % str(rs.get("status") or rs.get("error"))[:120]); return out
-    q_ = np.asarray(rs["traj"]["q"], float)[:, :7]; out["travel_deg"] = round(float(np.degrees(np.abs(q_ - q_[0]).max(0)).sum()), 0)
+    # confirm-after run 1: the single staging pose 0.12 m above the approach pose was not plannable from the left arm's start
+    # configuration (planner status none after plan_retry), so the pick was refused. Try a small set of staging poses (higher,
+    # lower, backed off along the approach axis), all collision-checked from the current configuration; keep the least travel.
+    ax = _tool_axis(gk); ap = np.asarray(gk["pos"], float) - approach * ax
+    cands = [(STAGE_DZ_M, 0.0), (0.08, 0.0), (0.16, 0.0), (STAGE_DZ_M, 0.06), (0.08, 0.06), (0.20, 0.0)]
+    best_ = None; tried_ = []
+    for dz_, back_ in cands:
+        st_ = ap - back_ * ax + np.array([0.0, 0.0, dz_])
+        rs_ = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": st_.tolist(), "quat": list(gk["quat"])}, obstacles=obs, other_spheres=osph)
+        if not rs_.get("success"):
+            tried_.append({"dz_m": dz_, "back_m": back_, "ok": False, "status": str(rs_.get("status") or rs_.get("error"))[:60]}); continue
+        qq_ = np.asarray(rs_["traj"]["q"], float)[:, :7]; tv_ = float(np.degrees(np.abs(qq_ - qq_[0]).max(0)).sum())
+        tried_.append({"dz_m": dz_, "back_m": back_, "ok": True, "travel_deg": round(tv_, 0)})
+        if best_ is None or tv_ < best_[0]:
+            best_ = (tv_, st_, rs_, dz_, back_)
+    out = {"tried": tried_}
+    if best_ is None:
+        out.update(ok=False, why="no staging pose plannable (%d tried)" % len(cands)); return out
+    _, st, rs, dz_, back_ = best_
+    out.update(pose=[round(float(v), 4) for v in st], dz_m=dz_, back_m=back_, travel_deg=round(best_[0], 0))
     sl = float(_fx("stage_slowdown", 2.0)); tr_ = dict(rs["traj"], dt=rs["traj"]["dt"] * sl) if sl and sl != 1.0 else rs["traj"]
     ep.phase = "stage"; ep.follow(side, tr_, C.GRIPPER_OPEN); out.update(ok=True, slowdown=sl); return out
 
@@ -962,7 +1261,7 @@ class GraspTrace:
     proxy), and the finger link positions at each phase start, every 10th dense sample and the first step at which the cup
     moved (> 1.5 mm horizontally or > 2 deg tilt), in the tool frame and against the cup radius at that height. Installed by the
     cafe controller (Episode.trace_cb, called from its physics step); every error is recorded, never raised."""
-    PHASES = ("stage", "approach", "insert", "recentre", "close", "lift")
+    PHASES = ("stage", "approach", "insert", "recentre", "back_out", "close", "lift")
 
     def __init__(self, truth_fn, cup_radius_at, cup_h=None):
         self.truth_fn = truth_fn; self.cup_radius_at = cup_radius_at; self.cup_h = cup_h; self.finger_prims = {}; self.reset(None)
@@ -1052,6 +1351,12 @@ class GraspTrace:
                    "effort_api": eff.get("api"),
                    "cup_truth": [round(float(v), 4) for v in cp], "cup_tilt_deg": round(tilt, 2), "cup_moved_mm": round(moved, 2),
                    "cup_in_tool_truth_mm": [round(float(v) * 1e3, 1) for v in R.T @ (cp - t_)]}
+            try:     # commanded vs measured arm joints: separates a curved plan from tracking error (confirm-after run 1 insert)
+                rec["arm_q_deg"] = [round(float(v), 2) for v in np.degrees(np.asarray(ep.q(side), float)[:7])]
+                tg_ = getattr(ep, "tgt", {}).get(side)
+                rec["arm_cmd_deg"] = None if tg_ is None else [round(float(v), 2) for v in np.degrees(np.asarray(tg_[0], float).reshape(-1)[:7])]
+            except Exception:
+                pass
             new_phase = not self.samples or self.samples[-1]["phase"] != ep.phase
             first = self.first_move is None and (moved > 1.5 or abs(tilt - self.base["tilt_deg"]) > 2.0)
             if first or new_phase or (dense and len(self.samples) % 10 == 0):
@@ -2219,6 +2524,10 @@ def rig_frames(names, ep=None, cycles=8):
             raise RuntimeError(f"rig {n}: no frame")
         out[n] = {"rgb": r["rgb"], "depth_mm": r.get("aligned_mm"), "K": np.array([[Kc["fx"], 0, Kc["cx"]], [0, Kc["fy"], Kc["cy"]], [0, 0, 1.0]]),
                   "T_world_cam": T_of(f"{rigs[n].path}/color", True)}
+        if ep is not None and n.endswith("_wrist") and _fx("wrist_pose_from_fk") and n[:-len("_wrist")] in WRIST_MOUNT:
+            # F8-8: the wrist camera pose is robot state (joint FK x declared mount, plus the measured calibration), not the
+            # simulator's camera prim; the prim pose is kept for scoring only
+            out[n]["T_world_cam_usd"] = out[n]["T_world_cam"]; out[n]["T_world_cam"] = _wrist_T(ep, n[:-len("_wrist")], calibrated=True)
     return out
 
 
@@ -2270,7 +2579,7 @@ def look_machine(ep, side, prior, save_dir=None, objects=None):
     ep.follow(side, r["traj"], C.GRIPPER_OPEN); ep.step(int(0.3 * PHYS_HZ))
     fr = rig_frame(f"{side}_wrist", ep=ep if os.environ.get("CROSSBOT_FRAME_STEP", "1") == "1" else None)
     _, q2, gb2 = ep.ctl[side].tcp_pose(); R2 = _qmat(q2)
-    T_fk = np.eye(4); T_fk[:3, :3] = R2 @ cam_R; T_fk[:3, 3] = np.asarray(gb2, float) + R2 @ cam_off      # gripper link pose (physics) x mount
+    T_fk = np.eye(4); T_fk[:3, :3] = R2 @ cam_R; T_fk[:3, 3] = np.asarray(gb2, float) + R2 @ cam_off; T_fk = _cal_T(side, T_fk)      # gripper link pose (physics) x mount
     d_fk = T_fk[:3, 3] - fr["T_world_cam"][:3, 3]
     ang = math.degrees(math.acos(max(-1.0, min(1.0, (np.trace(T_fk[:3, :3].T @ fr["T_world_cam"][:3, :3]) - 1) / 2))))
     diag_cam = {"usd_vs_link_pos_mm": round(float(np.linalg.norm(d_fk)) * 1e3, 2), "usd_vs_link_rot_deg": round(ang, 3)}
@@ -2350,7 +2659,7 @@ def look_table(ep, side, aim_xy, objects, ids=(2, 3)):
     ep.look_back_traj = {"q": np.asarray(r["traj"]["q"], float)[::-1].tolist(), "dt": r["traj"]["dt"]}     # the way back: same path, reversed
     fr = rig_frame(f"{side}_wrist", ep=ep)
     _, q2, gb2 = ep.ctl[side].tcp_pose(); R2 = _qmat(q2)
-    T_fk = np.eye(4); T_fk[:3, :3] = R2 @ cam_R; T_fk[:3, 3] = np.asarray(gb2, float) + R2 @ cam_off
+    T_fk = np.eye(4); T_fk[:3, :3] = R2 @ cam_R; T_fk[:3, 3] = np.asarray(gb2, float) + R2 @ cam_off; T_fk = _cal_T(side, T_fk)
     if os.environ.get("CROSSBOT_WRIST_POSE", "link") == "link":       # camera pose from the gripper link (physics) + mount, as look_machine
         fr["T_world_cam"] = T_fk
     dets = [d for d in FID.plane_detect(fr["rgb"], fr["K"], fr["T_world_cam"], geo, ep.sc) if d["id"] in ids]
@@ -2404,7 +2713,7 @@ def look_into_cup(ep, side, cup_xy, rim_z, front_xy, objects):
     ep.follow(side, r["traj"], C.GRIPPER_OPEN); ep.step(int(0.3 * PHYS_HZ))
     fr = rig_frame(f"{side}_wrist", ep=ep)
     _, q2, gb2 = ep.ctl[side].tcp_pose(); R2 = _qmat(q2)
-    T_fk = np.eye(4); T_fk[:3, :3] = R2 @ cam_R; T_fk[:3, 3] = np.asarray(gb2, float) + R2 @ cam_off
+    T_fk = np.eye(4); T_fk[:3, :3] = R2 @ cam_R; T_fk[:3, 3] = np.asarray(gb2, float) + R2 @ cam_off; T_fk = _cal_T(side, T_fk)
     fr["T_world_cam_usd"] = fr["T_world_cam"]; fr["T_world_cam"] = T_fk                # camera pose from the gripper link (robot state)
     return fr, dict(diag, view=used, camera_from="gripper link pose (joint state) x camera mount")
 
@@ -3142,9 +3451,15 @@ def run_station_primitives(ep):
         return out
 
     def calibration():
-        return {"frame": "station (table) frame: x/y on the table plane, z up, metres; all fact positions use it",
-                "arm_bases": {s: [round(float(v), 4) for v in (list(b) + [top])[:3]] for s, b in geo["arm_bases"].items()},
-                "reach_m": {s: ARM_REACH_M for s in geo["arm_bases"]}, "table_top_z": top, "source": "declared interface fact (station calibration)"}
+        d_ = {"frame": "station (table) frame: x/y on the table plane, z up, metres; all fact positions use it",
+              "arm_bases": {s: [round(float(v), 4) for v in (list(b) + [top])[:3]] for s, b in geo["arm_bases"].items()},
+              "reach_m": {s: ARM_REACH_M for s in geo["arm_bases"]}, "table_top_z": top, "source": "declared interface fact (station calibration)"}
+        if CALIB_INFO.get("done"):     # F8-8: measured camera-arm calibration replaces the declared source for the arms
+            d_["source"] = "measured at station start (bird-eye tags vs wrist cameras); arm bases and table height declared"
+            d_["measured"] = {"arms": {s_: _cal_summary(s_) for s_ in CALIB}, "bird_eye_tags": CALIB_INFO.get("bird_eye"), "why": CALIB_INFO.get("why"),
+                              "residual_limit_m": float(_fx("calib_max_residual_m", 0.006))}
+            d_["evaluation_only"] = CALIB_INFO.get("evaluation_only")
+        return d_
 
     def cup_support(frames, xyz):
         """Measured support of the cup: the surface height around its base (depth) and the footprints of the remembered
@@ -3365,6 +3680,14 @@ def run_station_primitives(ep):
                 except Exception as ex_:
                     meas["obstacles"]["frame_save_error"] = str(ex_)[:120]
             scene_from_memory()
+            if _fx("calibrate_at_start") and not CALIB_INFO.get("done"):
+                try:
+                    obs_c = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + list(PERC_OBS.get("objects") or [])
+                    ld_c = os.environ.get("CROSSBOT_LIVE_DIR")
+                    calibrate_station(ep, obs_c, save_dir=os.path.join(ld_c, "calibration") if ld_c else None,
+                                      objects=[ep.sc["objects"][0]] if MEM.recall("customer_cup") is not None else [])
+                except Exception as ex_:
+                    CALIB_INFO.update(done=True, why="calibration failed: %s: %s" % (type(ex_).__name__, str(ex_)[:160]))
         meas["station_calibration"] = calibration()
         if not facts:
             return False, "nothing perceived for target %s" % tgt, {"measured": meas}
@@ -3456,6 +3779,19 @@ def run_station_primitives(ep):
         except Exception as ex_:
             return {"ok": True, "seen": False, "note": "not checked: %s: %s" % (type(ex_).__name__, str(ex_)[:120])}
         rec = {"seen": cup_ is not None, "prior": None if prior is None else [round(v, 4) for v in prior]}
+        if _fx("cup_cross_check") and cup_ is not None:
+            # F8-8 (3): the same cup from each camera alone (bird-eye: declared mount; wrist: joint FK x mount + calibration)
+            try:
+                xc_ = {}
+                for nm_ in ("bird_eye", "%s_wrist" % side_):
+                    c1_, _ = see_cup({nm_: fr_[nm_]}, near=cup_["xy"][:2], near_tol=0.05)
+                    xc_[nm_] = None if c1_ is None else [round(float(v), 4) for v in c1_["xy"][:2]]
+                if all(v is not None for v in xc_.values()):
+                    a1_, b1_ = list(xc_.values())
+                    xc_["diff_mm"] = round(float(np.hypot(a1_[0] - b1_[0], a1_[1] - b1_[1])) * 1e3, 1)
+                rec["cross_check"] = xc_
+            except Exception as ex_:
+                rec["cross_check"] = {"error": "%s: %s" % (type(ex_).__name__, str(ex_)[:120])}
         if cup_ is None or prior is None:
             rec.update(ok=True, note="cup not seen at the approach pose: not checked"); return rec
         shift = float(np.linalg.norm(np.subtract(cup_["xy"][:2], prior[:2]))); drop = prior[2] + float(SIZE["model"]["h"]) - float(cup_["rim_z"])
@@ -3501,6 +3837,15 @@ def run_station_primitives(ep):
             return False, "no single arm reaches %s%s (per-arm distances %s m, limit %.2f m)" % (eid, (" and " + ft) if ft else "", dist, ARM_REACH_M), {"measured": meas}
         if slot and dst is not None and dst["kind"] == "machine_slot":
             return False, "%s is already in the machine slot" % eid, {"measured": meas}
+        if _fx("calibrate_at_start") and not CALIB_INFO.get("done"):       # F8-8: no station inspect yet -> calibrate first
+            try:
+                obs_c = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + list(PERC_OBS.get("objects") or []) + [W.object_box(ep.sc["objects"][0], pad=0.03)]
+                ld_c = os.environ.get("CROSSBOT_LIVE_DIR")
+                calibrate_station(ep, obs_c, save_dir=os.path.join(ld_c, "calibration") if ld_c else None, objects=[ep.sc["objects"][0]])
+            except Exception as ex_:
+                CALIB_INFO.update(done=True, why="calibration failed: %s: %s" % (type(ex_).__name__, str(ex_)[:160]))
+        if _cal_refuse(side):
+            return False, _cal_refuse(side), {"measured": dict(meas, station_calibration=calibration())}
         clear_other(side); o_p = ep.sc["objects"][0]; ep.grasp_diag = None
         if TRACE is not None:
             TRACE.reset("pick %s for %s (%s arm)" % (eid, ft, side))
@@ -3818,6 +4163,10 @@ def run_station_primitives(ep):
             if _CUPEST is not None:
                 _CUPEST.events.append({"event": "reobserve_after_slide_out", "error": str(ex_)[:200]})
 
+    try:                       # F8-8: declared wrist-camera mounts (read once at rest) so wrist frames carry the FK camera pose
+        _capture_wrist_mounts(ep)
+    except Exception as ex_:
+        perc["wrist_mount_error"] = "%s: %s" % (type(ex_).__name__, str(ex_)[:120])
     GRIP_BASELINE.clear()
     if _fx("grip_baseline_at_start") or os.environ.get("CROSSBOT_GRIP_BASELINE") == "1":
         # measured free close (fingers on nothing, arm at its start pose) per arm: the effort reference for _grip_contact
@@ -3867,6 +4216,9 @@ def run_station_primitives(ep):
             ok, why, extra = H[sk](prm)
         except Exception as ex:
             ok, why, extra = False, "%s: %s" % (type(ex).__name__, str(ex)[:300]), {"traceback": traceback.format_exc()[-1500:]}
+            if sk == "pick" and getattr(ep, "grasp_diag", None) is not None:
+                # confirm-after run 1: a TrackingError in the insert dropped grasp_diag (approach plans, staging, checks) from the receipt
+                extra["measured"] = {"grasp_diag": ep.grasp_diag, "grasp_diag_note": "pick ended in an exception; grasp_diag as far as it got"}
         fbs = list(_LEDGER.values()); _LEDGER = None
         for f_ in fbs:
             k_ = (f_["id"], f_["where"]); all_fb[k_] = dict(all_fb.get(k_, dict(f_, count=0)), count=all_fb.get(k_, {"count": 0})["count"] + f_["count"])
