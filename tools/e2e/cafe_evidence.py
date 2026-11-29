@@ -15,12 +15,18 @@ Checks, each with pass/fail and the records it is based on:
               verified-press-assumed-fill the xArm part is chain_probe.brew_report: per order, three separate lines (press verified,
               fill ASSUMED not measured, placement verified), each bound to the order through its task-attributed brew receipt and
               the station result files; G1 delivery evidence stays separate (g1_stable_place, cup_on_tray)
-  video       *_1x.mp4 per camera + mosaic; duration ~ recorded sim span
+  video       *_1x.mp4 per camera + mosaic; duration ~ recorded sim span. Since the cafe host encodes after the stop in a detached
+              process (core cc7b1da), host_report.video is only the spawn receipt {status: encoding_outside_simulator, pid, manifest};
+              the final status, span and paths are read from rec/videos.json (encoding / done / error). While it says encoding the
+              videos are reported pending and nothing is encoded here (same file names); on error or a missing manifest the missing
+              streams are encoded from the frames as before. A spawn receipt without a manifest counts as pending for 2 h after
+              the host report, then as failed (encode from frames). A legacy inline host_report.video (CROSSBOT_CAFE_VIDEO_INLINE=1 or
+              older runs) is still read directly.
   fallbacks   every fallback id from results, launcher report and host journal
   scripted    the host issued no command (all cmd files came from the bridge) and the launcher had no --request/--scenario/--events
 """
 from __future__ import annotations
-import argparse, glob, json, os, re, subprocess
+import argparse, glob, json, os, re, subprocess, time
 from pathlib import Path
 
 
@@ -267,9 +273,22 @@ def main(argv=None):
     rec_dir = run / "rec"
     idx = rec_index(rec_dir)
     frame_dirs = sorted(p.name for p in rec_dir.iterdir() if p.is_dir() and any(p.glob("*.jpg"))) if rec_dir.is_dir() else []
-    encoded = {} if a.no_encode else encode_from_frames(rec_dir)
+    hv = host.get("video") or {}
+    detached = hv.get("status") == "encoding_outside_simulator"
+    manifest = jload(rec_dir / "videos.json", None) if rec_dir.is_dir() else None
+    vstatus = (manifest or {}).get("status") if manifest else ("spawned, no manifest yet" if detached else ("inline" if hv.get("sim_t1") is not None else "none"))
+    stale_spawn = detached and not manifest and (time.time() - (run / "host_report.json").stat().st_mtime) > 7200
+    pending = vstatus == "encoding" or (detached and not manifest and not stale_spawn)   # a fresh spawn may not have written it yet
+    encoded = {} if (a.no_encode or pending) else encode_from_frames(rec_dir)
     vids = sorted(glob.glob(str(rec_dir / "*_1x.mp4")))
-    span = (host.get("video") or {})
+    if vstatus == "done":
+        span = manifest                                   # detached encode finished: its sim span
+    elif not detached and hv.get("sim_t1") is not None:
+        span = hv                                         # legacy inline encode
+    else:
+        span = {}
+    listed = (span.get("videos") or {}) if isinstance(span.get("videos"), dict) else {}
+    listed_missing = sorted(k for k, p in listed.items() if not Path(str(p)).exists() and not (rec_dir / Path(str(p)).name).exists())
     dur = {os.path.basename(v): ffprobe_s(v) for v in vids}
     all_t0 = min([s["sim_t0"] for s in idx.values()] or [0]); all_t1 = max([s["sim_t1"] for s in idx.values()] or [0])
 
@@ -284,11 +303,14 @@ def main(argv=None):
     no_index = sorted(c for c in frame_dirs if c not in idx)
     invalid = sorted(k for k, d in dur.items() if d is None or abs(d - exp[k]) > max(2.0, 0.02 * exp[k]))
     failed_enc = sorted(c for c, r in encoded.items() if r.get("rc") != 0)
-    out["video"] = {"files": dur, "expected_sim_span_s": exp, "sim_span_source": "host_report" if span else "rec/index.jsonl",
+    out["video"] = {"status": vstatus, "manifest": bool(manifest), "pending": pending, "listed_missing": listed_missing,
+                    "files": dur, "expected_sim_span_s": exp,
+                    "sim_span_source": ("rec/videos.json" if span is manifest and manifest else "host_report (inline)" if span else "rec/index.jsonl"),
                     "index_streams": sorted(idx), "frame_dirs": frame_dirs, "encoded_after_host_exit": encoded,
                     "missing_streams": missing, "frame_dirs_without_index": no_index, "invalid_videos": invalid,
                     "failed_encodes": failed_enc, "index_present": (rec_dir / "index.jsonl").exists(),
-                    "ok": bool(vids) and (rec_dir / "index.jsonl").exists() and not (missing or no_index or invalid or failed_enc)}
+                    "ok": (not pending) and bool(vids) and (rec_dir / "index.jsonl").exists()
+                          and not (missing or no_index or invalid or failed_enc or listed_missing)}
 
     # ---- fallbacks
     fb = []
