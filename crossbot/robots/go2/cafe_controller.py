@@ -854,7 +854,8 @@ def fuse(scans, prior: MapPrior, pos_std: Optional[float] = None, own_sigma: Opt
 # ============================================================================================ live range guard
 GO2_LIVE_CFG = {"front": 0.38, "back": 0.38, "half_w": 0.20, "z_lo": 0.06, "z_hi": 1.10, "body_pad": 0.04, "noise": 0.03,
                 "stop_ahead": 0.30, "stop_ahead_final": 0.10, "slow_ahead": 0.55, "corridor_pad": 0.05, "stop_side": 0.05,
-                "slow_side": 0.30, "stop_back": 0.15, "turn_pad": 0.03, "min_pts": 6}   # turn_pad 0.03 (was 0.05): lighter Go2 rules, Dhruv 2026-11-28 15:58
+                "slow_side": 0.30, "stop_back": 0.15, "turn_pad": 0.03, "min_pts": 6,
+                "foot_out": 0.12, "foot_z": 0.20}   # own swinging feet: up to 0.32 m beside the centre line, below 0.20 m   # turn_pad 0.03 (was 0.05): lighter Go2 rules, Dhruv 2026-11-28 15:58
 
 
 def live_clearance(pts, vx: float, wz: float, final: bool = False, cfg: Optional[dict] = None) -> Dict[str, Any]:
@@ -871,8 +872,8 @@ def live_clearance(pts, vx: float, wz: float, final: bool = False, cfg: Optional
     P_ = np.asarray(pts, float)
     P_ = P_[(P_[:, 2] > c["z_lo"]) & (P_[:, 2] < c["z_hi"])]
     F, B, W, pad = c["front"], c["back"], c["half_w"], c["body_pad"]
-    own = (P_[:, 0] > -B - pad) & (P_[:, 0] < F + pad) & (np.abs(P_[:, 1]) < W + pad) & (P_[:, 2] < 0.60)
-    P_ = P_[~own]                                            # returns from the robot's own legs/body
+    own = _own_body_mask(P_, c)
+    P_ = P_[~own]                                            # returns from the robot's own legs/body (incl. the swinging-feet band)
     out["n"] = int(len(P_))
     if not len(P_):
         return out
@@ -947,7 +948,12 @@ SENSOR_ENVELOPE = {"disk_m": 0.5, "pass_m": 0.3, "people_m": 0.5, "person_r": 0.
 
 def _own_body_mask(P_, c):
     F, B, W, pad = c["front"], c["back"], c["half_w"], c["body_pad"]
-    return (P_[:, 0] > -B - pad) & (P_[:, 0] < F + pad) & (np.abs(P_[:, 1]) < W + pad) & (P_[:, 2] < 0.60)
+    body = (P_[:, 0] > -B - pad) & (P_[:, 0] < F + pad) & (np.abs(P_[:, 1]) < W + pad) & (P_[:, 2] < 0.60)
+    # r4: an in-place turn was admitted (nearest return > 0.46 m) and 0.35 s later a return 0.31 m from the centre stopped it; distances
+    # from the centre do not change when turning in place, so that return was most likely the robot's own swinging feet. Feet band:
+    # below foot_z, up to foot_out beyond the body side.
+    feet = (P_[:, 0] > -B - pad) & (P_[:, 0] < F + pad) & (np.abs(P_[:, 1]) < W + c.get("foot_out", 0.12)) & (P_[:, 2] < c.get("foot_z", 0.20))
+    return body | feet
 
 
 def corridor_admission(pts, bearing_deg: float, distance_m: float, people=(), cfg: Optional[dict] = None,
@@ -2669,7 +2675,7 @@ class Go2CafeController:
         P_ = P_[np.isfinite(P_).all(1)]
         P_ = P_[(P_[:, 2] > c["z_lo"]) & (P_[:, 2] < c["z_hi"])]
         F, B, W, pad = c["front"], c["back"], c["half_w"], c["body_pad"]
-        own = (P_[:, 0] > -B - pad) & (P_[:, 0] < F + pad) & (np.abs(P_[:, 1]) < W + pad) & (P_[:, 2] < 0.60)
+        own = _own_body_mask(P_, c)
         P_ = P_[~own]
         ex = np.maximum(np.maximum(P_[:, 0] - F, -B - P_[:, 0]), 0.0); ey = np.maximum(np.abs(P_[:, 1]) - W, 0.0)
         edge = np.hypot(ex, ey)
@@ -2746,6 +2752,14 @@ class Go2CafeController:
                 self.counts["slow_walk_ticks"] = self.counts.get("slow_walk_ticks", 0) + 1
                 vx, vy = vx * sw_ / v_, vy * sw_ / v_
         kind = self.command_kind(vx, vy, wz)        # classified AFTER the walk gate: a gated mixed command is a turn, no loophole
+        v_cmd = math.hypot(vx, vy)
+        if kind == "turn" and v_cmd >= self.walk_v_min and abs(vy) < 1e-6:
+            # lighter Go2 rules (Dhruv 15:58), r4 finding: walking arcs tighter than heading_corr_radius_m were refused as turns
+            # (1502 ticks beside a standing visitor). A walking arc is widened to the heading-correction radius instead of being
+            # refused; it then keeps every walking check (live clearance, envelope, passing). In-place turns still need admission.
+            wz = math.copysign(v_cmd / self.heading_corr_radius_m, wz)
+            kind = self.command_kind(vx, vy, wz)
+            self.counts["arc_widened_ticks"] = self.counts.get("arc_widened_ticks", 0) + 1
         if kind == "turn":
             ta = self.turn_admission()
             if not ta["ok"]:
