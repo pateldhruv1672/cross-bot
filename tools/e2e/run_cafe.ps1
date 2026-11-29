@@ -36,6 +36,7 @@ param(
   [ValidateSet("table_b","table_a","table_c")][string]$GuestTable = "table_b",   # Dhruv 20:15: reachable table for delivery runs; table_c = clearance-refusal test
   [string]$GuestSeat = "",                                                       # override the chair (layout prop id)
   [ValidateSet("model","rules-baseline")][string]$Predictor = "model",          # outcome prediction; rules-baseline only for the RQ2 comparison
+  [ValidateSet("sim-fill-unverified","verified-press-assumed-fill")][string]$TrialProfile = "sim-fill-unverified",   # verified-press-assumed-fill: Dhruv 2026-11-29 brewPolicy (press verified, fill ASSUMED, never measured)
   [int]$MaxRepeat = 5,
   [switch]$AllowRules,                                                           # labelled diagnostic only: run even if the zero-rule gate fails                                                           # watchdog: identical failed results in a row before stopping
   [switch]$Watchdog,            # e2e diagnostic run: harness stops on safety contact, 15 min sim no progress or 45 min sim (tools/e2e/diag_watchdog.py)
@@ -73,7 +74,7 @@ $pushed = [bool]((git -C $repo branch -r --contains $head 2>$null) | Where-Objec
 $ErrorActionPreference = "Stop"
 
 function Write-Json($path, $obj) { [System.IO.File]::WriteAllText($path, ($obj | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false)) }
-$xkw = [ordered]@{ profile = "sim-fill-unverified"; planner_host = $PlannerHost; planner_port = $PlannerPort; cosmos_url = $CosmosUrl }
+$xkw = [ordered]@{ profile = $TrialProfile; planner_host = $PlannerHost; planner_port = $PlannerPort; cosmos_url = $CosmosUrl }
 if ($XArmPersonWatchS -ge 0) { $xkw.person_watch_s = $XArmPersonWatchS }
 Write-Json "$Run\xarm_kwargs.json" $xkw
 $g1kw = [ordered]@{ body = $G1Body }
@@ -85,7 +86,7 @@ $routes = [ordered]@{ xarm7_bimanual = "station"; g1 = "g1"; go2 = "go2_customer
 $spec = [ordered]@{
   experiment = "cafe_trial"; robots = @("xarm7_bimanual","g1","go2"); namespace = $Ns; memory_env = $MemoryEnv; neo4j_env = $MemoryEnv
   request = "none"; scenario = $null; events = $null; backend = "live"; routes = $routes; layout_priors = "pack"
-  planner_backend = "openrouter:qwen/qwen3.5-35b-a3b"; trial_profile = "sim-fill-unverified"; env_pack = "coffee_lab"
+  planner_backend = "openrouter:qwen/qwen3.5-35b-a3b"; trial_profile = $TrialProfile; env_pack = "coffee_lab"
   core_commit = $head; overlays = @(); single_branch = [ordered]@{ branch = $branch; commit = $head; clean = ($dirty -eq 0); pushed = $pushed }
   guest = [ordered]@{ table = $GuestTable; seat = $GuestSeat; purpose = $(if ($GuestTable -eq "table_c") { "clearance-refusal test (table_c delivery stand-off is unreachable under the clearance rules)" } else { "delivery" }) }
   predictor = $Predictor
@@ -106,7 +107,7 @@ $scenario = "crossbot.robots.go2.cafe_scenario:customer_arrival"
 # the same environment for every process: lowered station setup, Cosmos over Tailscale, grounding choice, run profile
 $env:CROSSBOT_SETUP = $setup; $env:CROSSBOT_COSMOS_URL = $CosmosUrl; $env:CROSSBOT_GROUNDING = $Grounding
 $env:CROSSBOT_CAFE_CUSTOMER_SEAT = $GuestSeat; $env:CROSSBOT_PREDICTOR = $Predictor; $env:CROSSBOT_RUN_DIR = $Run
-$env:CROSSBOT_GROUNDING_URL = $GroundingUrl; $env:CROSSBOT_TRIAL_PROFILE = "sim-fill-unverified"; $env:PYTHONUNBUFFERED = "1"
+$env:CROSSBOT_GROUNDING_URL = $GroundingUrl; $env:CROSSBOT_TRIAL_PROFILE = $TrialProfile; $env:PYTHONUNBUFFERED = "1"
 $env:CROSSBOT_G1_LIVE_SKILLS = $G1LiveSkills    # without it the G1 team may plan skills the cafe executor refuses
 Remove-Item Env:CROSSBOT_G1_DEMO_TABLE -ErrorAction SilentlyContinue   # cafe runs have no demo table
 
@@ -168,7 +169,7 @@ $routeOf = @{ xarm7_bimanual = "station"; g1 = "g1"; go2 = "go2_customer" }
 [System.IO.File]::WriteAllText("$Run\team_scenario.json", $TeamScenario, [Text.UTF8Encoding]::new($false))
 $la = @("-m", "crossbot.agents.team.core.launch", "--backend", "live", "--live-dir", "$Run\live", "--live-route") + @($Teams | ForEach-Object { "$_=$($routeOf[$_])" }) + @(
   "--ns", $Ns, "--keep-ns", "--robots") + $Teams + @("--teams") + @($Teams | ForEach-Object { "$_=$($teamSpec[$_])" }) + @(
-  "--request", $Request, "--params", "@$Run\params.json", "--scenario", "@$Run\team_scenario.json", "--layout-priors", "pack", "--trial-profile", "sim-fill-unverified",
+  "--request", $Request, "--params", "@$Run\params.json", "--scenario", "@$Run\team_scenario.json", "--layout-priors", "pack", "--trial-profile", $TrialProfile,
   "--planner-provider", "openrouter", "--timeout", "$Timeout", "--out", "$Run\teams")
 if ($launchHasPredictor) { $la += @("--predictor", $Predictor) }
 if ($DoneOffer) { $la += @("--done-offer", $DoneOffer) } elseif ($DoneTask) { $la += @("--done-task", $DoneTask) }

@@ -12,6 +12,12 @@
                served_recorded records (crossbot/agents/team/core/served.py), or placement_receipt_missing with the writer's reason
   delivery     per completed, G1-claimed deliver_tray task: the matching receipt or why none matches
   lastCmd      last executed host command and its result per robot (live/host_journal.jsonl)
+  brew         per serve_coffee order under profile verified-press-assumed-fill, three separate lines, each bound to the order through
+               its task-attributed brew receipt (xArm team journal, kind brew_receipt) and cross-checked against the station result
+               files: press verified (sensed travel/force, cup measured in the slot, full machine cycle; one press backs one order),
+               fill ASSUMED not measured (explicit assumed=true AND measured=false; a missing flag fails), placement verified (the
+               station's successful place of the accepted cup onto the order's designated support, observed on() and measured
+               release, after the press, inside the order window; a bare on() fact never counts). G1 delivery stays in stage g.
   stages       a..g. Stage g under profile sim-fill-unverified is "tray delivered, fill unverified" ONLY with a matching receipt
                (same task id, tray of the task, table of the task and of the guest's seat, t_end inside the task's claim..complete
                window, nonempty measured-release verification); otherwise "not delivered" with placement_receipt_missing or the
@@ -29,6 +35,8 @@ TRANSITIONS_SKIP = ("formation_telemetry", "robot_online", "robot_offline")
 CLAIMED = ("claim", "ack", "accept")
 SERVED_REQUIRED = ("verification", "fill_verified", "order", "cup", "tray", "delivered_t")
 FILL_UNVERIFIED_PROFILES = ("sim-fill-unverified",)
+ASSUMED_FILL_PROFILES = ("verified-press-assumed-fill",)   # Dhruv 2026-11-29 brewPolicy: verified press, fill ASSUMED (never measured)
+NOT_MEASURED_PROFILES = FILL_UNVERIFIED_PROFILES + ASSUMED_FILL_PROFILES
 FALSY = ("", "false", "0", "no", "none", "null")
 RECEIPT_RECORDS = ("served_not_recorded", "served_recorded")
 WINDOW_SLACK_S = 5.0
@@ -92,6 +100,8 @@ def served_split(rows, profile=None):
         missing = [k for k in SERVED_REQUIRED if str(ev.get(k) or "").strip().lower() in FALSY]
         if profile in FILL_UNVERIFIED_PROFILES:
             missing.append(f"diagnostic profile {profile}: never counted")
+        elif profile in ASSUMED_FILL_PROFILES:
+            missing.append(f"profile {profile}: fill ASSUMED, not measured; never counted as measured")
         rec = {"customer": r.get("s"), "delivery": r.get("o"), "by": r.get("ob"), "t": r.get("t"), "evidence": ev}
         (uncounted if missing else counted).append({**rec, **({"missing": missing} if missing else {})})
     return counted, uncounted
@@ -179,6 +189,8 @@ def stage_g(tasks, registered, receipts, missing=None, profile=None, counted=Non
             status = "not delivered"
         elif profile in FILL_UNVERIFIED_PROFILES:
             status = "tray delivered, fill unverified"
+        elif profile in ASSUMED_FILL_PROFILES:
+            status = "tray delivered, fill ASSUMED (not measured)"
         elif tid in served_tasks:
             status = "delivered, fill measured (served fact counted)"
         else:
@@ -197,12 +209,179 @@ def neo4j_part(ns):
                    "f.valid_from AS t, f.evidence AS evidence", ns=ns)
     fills = s.run("MATCH (f:Fact {ns:$ns}) WHERE f.predicate = 'fill_fraction' RETURN f.subject AS s, f.value AS v, f.obj_json AS o, "
                   "f.observer AS ob, f.valid_from AS t, f.valid_to AS t1 ORDER BY f.valid_from", ns=ns)
+    assumed = s.run("MATCH (f:Fact {ns:$ns}) WHERE f.predicate = 'assumed_contents' AND f.valid_to IS NULL RETURN f.subject AS s, "
+                    "f.obj_id AS o, f.observer AS ob, f.valid_from AS t, f.assumed AS assumed, f.measured AS measured", ns=ns)
     on_tray = s.run("MATCH (f:Fact {ns:$ns}) WHERE f.predicate = 'on' AND f.obj_id = 'tray' AND f.valid_to IS NULL "
                     "RETURN f.subject AS s, f.observer AS ob, f.valid_from AS t", ns=ns)
     evs = s.run("MATCH (e:TaskEvent {ns:$ns}) WHERE NOT e.kind IN $skip RETURN e.seq AS seq, e.kind AS k, e.producer AS p, "
                 "e.payload_json AS pj, e.result_json AS rj, e.id AS id, e.task_id AS tid, e.stamp AS stamp, e.reason AS reason ORDER BY e.seq",
                 ns=ns, skip=list(TRANSITIONS_SKIP))
-    return reg, served, fills, on_tray, evs
+    return reg, served, fills, on_tray, evs, assumed
+
+
+# ---- verified-press-assumed-fill evidence (coordinator review 2026-11-29 of 1511142)
+# The order's brew receipt is one terminal record the xArm team journals per serve_coffee order (writer agreed with the station,
+# brewPolicy/xarmStation/receiptSchemaReview), built like core's G1 placement_receipt (served.py) from body calls explicitly
+# attributed to that task id: {task, cup, press: {seq}, assumed_fill: {s, p, o, assumed, measured}, placement: {seq, object, target}}.
+# It only binds the order; press, fill and placement evidence are read from the raw station results. Absent means not verified.
+BREW_RECEIPT_KIND = "brew_receipt"
+PRESS_KEYS = ("pressed", "travel_ok", "force_ok")
+
+
+def _station_results(run):
+    d = run / "live" / "station" / "res"
+    out = {}
+    for p in sorted(d.glob("*.json")) if d.is_dir() else []:
+        try:
+            r = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if r.get("seq") is not None:
+            out[str(r["seq"])] = r
+    return out
+
+
+def _in_window(t, lo, hi):
+    try:
+        return lo is not None and hi is not None and float(lo) - WINDOW_SLACK_S <= float(t) <= float(hi) + WINDOW_SLACK_S
+    except Exception:
+        return False
+
+
+def designated_support(task):
+    """The order's designated support: params.support when the order names one (tray only for an explicit G1 handoff), else the
+    station table xarm_station (core contract for profile verified-press-assumed-fill)."""
+    p = task.get("params") or {}
+    return p.get("support") or "xarm_station"
+
+
+SUPPORT_IDS = {"station_table": "xarm_station", "serving_tray": "tray"}   # station-internal cup_support ids -> pack ids
+
+
+def check_order(tid, t, receipts, results, used_press, assumed_mem, used_place=None):
+    """Three separate verdicts for one serve_coffee order; each is (ok, text). The receipt only binds the order (task id, accepted
+    cup, station result seqs); the evidence itself comes from those raw station results (field names confirmed by the station,
+    brewPolicy/xarmStation/receiptSchemaReview). Times are the results' t_wall inside the order window; one press and one place
+    back one order each."""
+    cup = (t.get("params") or {}).get("cup") or t.get("acceptCup")
+    lo, hi = (t.get("claimT") or t.get("offerT")), t.get("_endT")
+    used_place = {} if used_place is None else used_place
+    mine = [r for r in receipts if str(r.get("task")) == str(tid)]
+    if not cup:
+        return {"cup": None, "press": (False, "no accepted cup bound to the order"), "fill": (False, "no accepted cup"), "placement": (False, "no accepted cup")}
+    if not mine:
+        why = "brew_receipt_missing (no task-attributed brew receipt for this order)"
+        return {"cup": cup, "press": (False, why), "fill": (False, why), "placement": (False, why)}
+    rc = mine[-1]
+    bad_cup = rc.get("cup") != cup
+    # press: raw station result
+    pr = rc.get("press") if isinstance(rc.get("press"), dict) else {}
+    seq = str(pr.get("seq")) if pr.get("seq") is not None else None
+    res = results.get(seq) if seq else None
+    m = (res or {}).get("measured") or {}
+    vd = m.get("press_verdict") or {}
+    fa = m.get("fill_assumption") or {}
+    rfacts = [f for f in ((res or {}).get("facts") or []) if isinstance(f, dict)]
+    why = []
+    if bad_cup: why.append(f"receipt cup {rc.get('cup')!r} != accepted cup {cup!r}")
+    if not seq: why.append("receipt has no press seq")
+    elif res is None: why.append(f"press seq {seq} has no station result")
+    else:
+        if res.get("skill") != "press" or res.get("success") is not True: why.append(f"station result {seq} is not a successful press")
+        if res.get("profile") != ASSUMED_FILL_PROFILES[0]: why.append(f"press {seq} ran under profile {res.get('profile')!r}")
+        if not all(vd.get(k) is True for k in PRESS_KEYS): why.append(f"press {seq} verdict not all of {PRESS_KEYS} (force_ok = contact verdict)")
+        if (m.get("brewed_with") or {}).get("emitted") is not True: why.append(f"press {seq}: brewed_with not emitted (cup not measured in the slot)")
+        if not any(f.get("p") == "brewed_with" and f.get("o") == cup for f in rfacts): why.append(f"press {seq}: no brewed_with(*, {cup}) fact in the result")
+        try:
+            if not (fa.get("assumed") is True and float(fa.get("waited_s")) + 1e-6 >= float(fa.get("cycle_s"))): why.append(f"press {seq}: full machine cycle not completed")
+        except Exception:
+            why.append(f"press {seq}: machine cycle wait not recorded")
+    t_press = (res or {}).get("t_wall")
+    if not _in_window(t_press, lo, hi): why.append(f"press result time {t_press!r} outside the order window {lo}..{hi}")
+    if seq and seq in used_press and used_press[seq] != tid: why.append(f"press {seq} already backs order {used_press[seq]}")
+    press_ok = not why
+    if press_ok: used_press[seq] = tid
+    press = (press_ok, (f"verified: press {seq} (sensed travel, contact verdict, cup measured in the slot, full cycle) for {cup}" if press_ok
+                        else "not verified: " + "; ".join(why)))
+    # fill: explicit flags on the receipt, in the same press result and in shared memory (typed properties only); missing = not false
+    af = rc.get("assumed_fill") if isinstance(rc.get("assumed_fill"), dict) else {}
+    fw = []
+    if not press_ok: fw.append("no verified press for this order")
+    if af.get("s") != cup or af.get("p") != "assumed_contents" or af.get("o") != "coffee": fw.append("receipt assumed_fill is not assumed_contents(" + str(cup) + ", coffee)")
+    if af.get("assumed") is not True: fw.append("receipt assumed flag not explicitly true")
+    if af.get("measured") is not False: fw.append("receipt measured flag not explicitly false")
+    if res is not None and not any(f.get("p") == "assumed_contents" and f.get("s") == cup and f.get("o") == "coffee"
+                                   and f.get("assumed") is True and f.get("measured") is False for f in rfacts):
+        fw.append(f"press result {seq} carries no assumed_contents({cup}, coffee) with assumed=true, measured=false")
+    mem = [x for x in assumed_mem if x.get("s") == cup]
+    if not any(x.get("assumed") is True and x.get("measured") is False for x in mem):
+        fw.append("memory round trip: no assumed_contents(" + str(cup) + ") Fact with typed assumed=true, measured=false")
+    fill = (not fw, "ASSUMED, not measured (assumed_contents, assumed=true, measured=false in receipt, station result and memory)" if not fw
+            else "no valid assumption: " + "; ".join(fw))
+    # placement: raw station place of the accepted cup onto the designated support, measured support, cup released
+    pl = rc.get("placement") if isinstance(rc.get("placement"), dict) else {}
+    target = designated_support(t)
+    pseq = str(pl.get("seq")) if pl.get("seq") is not None else None
+    pres = results.get(pseq) if pseq else None
+    pm = (pres or {}).get("measured") or {}
+    pfacts = [f for f in ((pres or {}).get("facts") or []) if isinstance(f, dict)]
+    pw = []
+    if bad_cup: pw.append(f"receipt cup {rc.get('cup')!r} != accepted cup {cup!r}")
+    if not pseq: pw.append("receipt has no place seq")
+    elif pres is None: pw.append(f"place seq {pseq} has no station result")
+    else:
+        if pres.get("skill") != "place" or pres.get("success") is not True: pw.append(f"station result {pseq} is not a successful place")
+        if (pres.get("params") or {}).get("object") != cup: pw.append(f"place {pseq} object {(pres.get('params') or {}).get('object')!r} != {cup!r}")
+        onf = [f for f in pfacts if f.get("p") == "on" and f.get("s") == cup and f.get("o") == target and f.get("support_measured") is True]
+        if not onf: pw.append(f"place {pseq} result has no on({cup}, {target}) fact with support_measured=true")
+        elif not str(onf[0].get("source") or "").strip(): pw.append(f"place {pseq}: on() fact has no verification source")
+        if pm.get("still_held_by") or pres.get("held") is not None: pw.append(f"place {pseq}: cup still held ({pm.get('still_held_by') or pres.get('held')})")
+        cs = (pm.get("cup_support") or {}).get("support") if isinstance(pm.get("cup_support"), dict) else None
+        if cs is not None and SUPPORT_IDS.get(cs, cs) != target: pw.append(f"place {pseq}: measured support {cs!r} is not {target!r}")
+    if pl.get("seq") is not None and pl.get("object") not in (None, cup): pw.append(f"receipt placement object {pl.get('object')!r} != {cup!r}")
+    if pl.get("seq") is not None and pl.get("target") not in (None, target): pw.append(f"receipt placement target {pl.get('target')!r} != designated support {target!r}")
+    t_place = (pres or {}).get("t_wall")
+    if not _in_window(t_place, lo, hi): pw.append(f"place result time {t_place!r} outside the order window")
+    try:
+        if not float(t_place) > float(t_press): pw.append("place does not follow the press")
+    except Exception:
+        pw.append("place/press order unknown")
+    if pseq and pseq in used_place and used_place[pseq] != tid: pw.append(f"place {pseq} already backs order {used_place[pseq]}")
+    if not pw: used_place[pseq] = tid
+    vtxt = next((str(f.get("source")) for f in pfacts if f.get("p") == "on" and f.get("s") == cup and f.get("o") == target), "")
+    placement = (not pw, (f"verified: place {pseq} of {cup} onto {target} ({vtxt[:160]})" if not pw else "not verified: " + "; ".join(pw)))
+    return {"cup": cup, "press": press, "fill": fill, "placement": placement}
+
+
+def order_end_times(evs):
+    """task id -> stamp of its last finishing EventLog event (complete / fail / release / reject / cancel)."""
+    end = {}
+    for e in evs or []:
+        pj, rj = _j(e.get("pj")), _j(e.get("rj"))
+        tid = e.get("tid") or pj.get("task_id") or rj.get("task") or pj.get("task")
+        if tid and e.get("k") in ("complete", "fail", "release", "reject", "cancel"):
+            end[str(tid)] = e.get("stamp")
+    return end
+
+
+def brew_report(profile, run, tasks, assumed_mem, evs=None):
+    """Per serve_coffee order: press / fill / placement, each verified only through this order's receipt (profile
+    verified-press-assumed-fill only; G1 delivery is reported separately by stage g)."""
+    if profile not in ASSUMED_FILL_PROFILES:
+        return None
+    receipts = [e for e in _jl(run / "teams" / "local" / "xarm7_bimanual" / "team_journal.jsonl") if e.get("kind") == BREW_RECEIPT_KIND]
+    results = _station_results(run)
+    ends = order_end_times(evs)
+    used, used_pl = {}, {}
+    rows = []
+    for tid, t in sorted(tasks.items(), key=lambda kv: kv[1].get("claimT") or kv[1].get("offerT") or 0):
+        if t.get("kind") != "serve_coffee":
+            continue
+        c = check_order(tid, {**t, "_endT": ends.get(tid)}, receipts, results, used, assumed_mem, used_pl)
+        rows.append({"order": tid, "cup": c["cup"], "press": c["press"][1], "fill": c["fill"][1], "placement": c["placement"][1],
+                     "ok": bool(c["press"][0] and c["fill"][0] and c["placement"][0])})
+    return {"policy": "verified press, fill ASSUMED (never measured), placement verified separately; per order via its task-attributed brew receipt",
+            "receiptSchema": "station fields confirmed; writer (xArm team) and typed memory flags (core) pending", "receipts": len(receipts), "orders": rows}
 
 
 def host_part(run):
@@ -222,10 +401,11 @@ def main(argv=None):
     profile = a.profile or spec.get("trial_profile")
     out = {"ns": ns, "profile": profile,
            "fillPolicy": ("unverified (diagnostic profile): coffee is never reported as served" if profile in FILL_UNVERIFIED_PROFILES
+                          else "ASSUMED, not measured (verified press + machine cycle); never reported as a measured fill" if profile in ASSUMED_FILL_PROFILES
                           else "served counted only from core's served fact with measured fill and placement")}
-    reg, served_rows, fills, on_tray, evs = [], [], [], [], []
+    reg, served_rows, fills, on_tray, evs, assumed = [], [], [], [], [], []
     try:
-        reg, served_rows, fills, on_tray, evs = neo4j_part(ns)
+        reg, served_rows, fills, on_tray, evs, assumed = neo4j_part(ns)
     except Exception as ex:
         out["neo4jError"] = str(ex)[:200]
     tasks = build_tasks(evs)
@@ -249,14 +429,17 @@ def main(argv=None):
         lo, hi = t.get("offerT"), t.get("completeT") or 9e18
         rd = [] if not cup else [{"value": f.get("v") if f.get("v") is not None else f.get("o"), "by": f.get("ob"), "t": f.get("t")}
               for f in fills if f.get("s") == cup and lo is not None and float(lo) - WINDOW_SLACK_S <= float(f.get("t") or 0) <= float(hi)]
-        fill.append({"order": tid, "cup": cup, "cupSource": src_, "readings": rd[-5:], "note": "station reading only; fill stays unverified"})
+        fill.append({"order": tid, "cup": cup, "cupSource": src_, "readings": rd[-5:],
+                     "note": ("station camera reading only; under this profile fill is ASSUMED, not measured" if profile in ASSUMED_FILL_PROFILES
+                              else "station reading only; fill stays unverified")})
     counted, uncounted = served_split(served_rows, profile)
     journals = [("g1_team", e) for e in _jl(run / "teams" / "local" / "g1" / "team_journal.jsonl")]
     receipts, missing = collect_receipts(journals)
     delivery = stage_g(tasks, reg, receipts, missing, profile, counted)
     out.update({"registered": reg, "tasks": tasks, "taskCounts": by, "eventTransitions": len(evs), "offersPerPerson": offers,
                 "fill": fill, "cupOnTray": on_tray, "served": {"counted": counted, "uncounted": uncounted},
-                "receipts": len(receipts), "receiptMissing": missing, "delivery": delivery, "lastCmd": host_part(run)})
+                "receipts": len(receipts), "receiptMissing": missing, "delivery": delivery, "lastCmd": host_part(run),
+                "brew": brew_report(profile, run, tasks, assumed, evs)})
 
     def any_task(kind, states=None, robot=None):
         return any(t["kind"] == kind and (states is None or any(x in states for x in t["seen"])) and (robot is None or t.get("claimedBy") == robot)

@@ -11,7 +11,10 @@ Checks, each with pass/fail and the records it is based on:
               appears in that robot's saved planner prompts after the fact was written) = cross-robot memory consumption
   eventlog    offer -> claim -> accept -> complete per task, which robot did each, from the launcher report
   identity    host identity.json without clashes; tray / cup ids identical in every robot's results
-  verify      xArm result with measured fill and release on the tray; G1 place with measured stable release
+  verify      xArm result with measured fill and release on the tray; G1 place with measured stable release. Under profile
+              verified-press-assumed-fill the xArm part is chain_probe.brew_report: per order, three separate lines (press verified,
+              fill ASSUMED not measured, placement verified), each bound to the order through its task-attributed brew receipt and
+              the station result files; G1 delivery evidence stays separate (g1_stable_place, cup_on_tray)
   video       *_1x.mp4 per camera + mosaic; duration ~ recorded sim span
   fallbacks   every fallback id from results, launcher report and host journal
   scripted    the host issued no command (all cmd files came from the bridge) and the launcher had no --request/--scenario/--events
@@ -232,7 +235,21 @@ def main(argv=None):
     stable = [r for r in gp if (r.get("measured") or {}).get("released") or (r.get("measured") or {}).get("tray_speed_mps") is not None]
     fill = ({"status": "observed", "values": measured_fill[:3], "facts": [f.get("fact") + " [" + str(f.get("source")) + "]" for f in contents][:3]}
             if (measured_fill or contents) and not injected else {"status": "unknown", "why": "no sensor measured the fill in this run"})
-    if profile == "sim-fill-unverified":
+    brew = None
+    if profile == "verified-press-assumed-fill":    # Dhruv 2026-11-29 brewPolicy: fill is ASSUMED, never measured
+        import sys as _sys
+        _sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import chain_probe as CP
+        try:
+            _reg, _sv, _fl, _ot, evs_, assumed_ = CP.neo4j_part(ns)
+            brew = CP.brew_report(profile, root, CP.build_tasks(evs_), assumed_, evs_)
+        except Exception as ex:
+            brew = {"error": f"{type(ex).__name__}: {ex}"[:240], "orders": []}
+        good = [r for r in (brew or {}).get("orders") or [] if r.get("ok")]
+        fill = {"status": "ASSUMED, not measured" if good else "no order with a verified press, valid assumption and verified placement",
+                "orders": [r.get("order") for r in good]}
+        ok_v = bool(good) and not injected
+    elif profile == "sim-fill-unverified":
         ok_v = bool(measured_press) and bool(brewed_ok) and bool(on_tray) and bool(stable) and not injected
     else:
         ok_v = bool(stable) and any(f for f in contents if f not in injected) and bool(on_tray or cups)
@@ -240,6 +257,8 @@ def main(argv=None):
                      "brewed_with": [f.get("fact") + " [" + str(f.get("source")) + "]" for f in brewed_ok], "cup_on_tray": [f.get("fact") for f in on_tray],
                      "g1_stable_place": [r.get("seq") for r in stable], "fill": fill,
                      "contents_without_measurement": [f.get("fact") + " [" + str(f.get("source")) + "]" for f in injected], "ok": ok_v}
+    if brew is not None:
+        out["verify"]["brew"] = brew      # per order: press / fill / placement lines; G1 delivery is the separate g1_stable_place
 
     # ---- video
     # Expected streams = every camera in the recorder index plus every rec/<cam>/ frame folder. Each missing stream is encoded
