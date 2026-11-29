@@ -307,6 +307,7 @@ class Go2Planner(PlannerAgent):
             + [f"- {eid}: your dock" for eid in docks] + [f"- {r}: the region itself" for r in regions]) or "- none known"
         self._duty_walk_to = set(walk_to)
         seen_txt = self.recent_sightings(cust, now)
+        approach_txt = self.approach_facts(pose)
         look_txt = self.last_look_text(now, pose, yaw_now)
         cost_txt = self.cost_text()
         prompt = f"""You are the planner of the Go2 quadruped in a cafe. Nobody gives you a task right now. Choose ONE next step, or none.
@@ -324,6 +325,8 @@ Door states in memory: {doors or 'unknown'}
 Open requests from other robots: {json.dumps(offers) if offers else 'none'}
 People seen in the last 30 s of simulation time by any robot's own sensors that are NOT in customer memory (anonymous sightings, not identified):
 {seen_txt}
+People walking toward where you stand (tracks of those sightings over the last 10 sim s, measured from your own position estimate):
+{approach_txt}
 Places navigate_to accepts:
 {place_lines}
 Typical cost of each step from your own history:
@@ -334,6 +337,7 @@ Your steps:
 - survey {{"targets": ["<region>"], "look_here": true/false, "look_at": [x, y] or null}}: viewpoints chosen by code on the layout map and reached by map navigation (a map-referenced walk); look_here scans from where you stand first.
 - navigate_to {{"target": "<place>"}}: map navigation to a place (a map-referenced walk).
 - offer_handover {{"kind": "serve_coffee", "person": "<customer id>"}}: asks the coffee station to make a coffee for one customer; the station checks and chooses the cup itself when it accepts; the delivery follows. The system refuses it while served status or orders are UNKNOWN, for a served customer, with an active order, or for a second order in one visit (one re-offer is allowed after a failure before the tray was picked).
+Where you stand: if someone is walking toward the spot you are standing on, you may step out of their way (navigate_to one of your safe areas listed above) or stay where you are; that choice is yours, and the safety checks apply to it like to any step.
 Facts about the checks: your prediction check returns a step identical to one that just failed unless memory or your own pose changed since; safety checks run after your choice. Served status comes from shared memory (a robot recorded a sensor-verified delivery); arrival is context only.
 Answer only JSON: {{"plan": [<one step as {{"skill": "<name>", "params": {{...}}}}>] or [], "why": "<one sentence>"}}"""
         out, txt, dt = self.ctx.planner.ask_json(prompt, key="plan")
@@ -433,6 +437,22 @@ Answer only JSON: {{"plan": [<one step as {{"skill": "<name>", "params": {{...}}
                 except Exception:
                     rows.append(f"- {sk}: no history yet")
         return "\n".join(rows)
+
+    def approach_facts(self, pose) -> str:
+        """e2ediag_6 F6-6: people walking toward this robot's standing spot, from sees_person sightings (any robot's own sensors,
+        E4 contract) and this robot's own position estimate. Facts for the planner only; nothing is refused, offered or moved."""
+        if not pose:
+            return "unknown (no own position estimate)"
+        from ..core.approach import approaching, approach_text
+        g_ = self.ctx.mem()
+        S = [s for s in sightings(g_, 0.0) if s["t_sim"] is not None]
+        t_now = sim_now(g_) or max((s["t_sim"] for s in S), default=None)
+        if t_now is None:
+            return "none (no sighting with a frame time)"
+        rows = approaching([{"xy": s["xy"], "t": s["t_sim"]} for s in S], pose[:2], t_now)
+        if rows:
+            self.ctx.journal("approach_facts", rows=rows[:4], pose=[round(float(v), 2) for v in pose[:2]], t_sim=t_now)
+        return approach_text(rows)
 
     def recent_sightings(self, cust, now, max_age_s: float = 30.0) -> str:
         """Anonymous person sightings (sees_person, E4 contract) from ANY robot in the last max_age_s, newest per person (a walking

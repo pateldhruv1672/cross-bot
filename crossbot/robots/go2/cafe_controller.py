@@ -1634,6 +1634,9 @@ class SurveyTask:
         if t - self.t0 > budget and self.stage not in ("scan_wait", "describe_wait"):
             return self.report(t, timeout=f"survey budget {budget:.0f} sim s used")
         if self.stage == "plan":
+            hb = c.approach_handback(self)
+            if hb:                                       # between views only: hand the turn back to the planner (F6-6)
+                return self.report(t, timeout=hb)
             cov = {r: c.obs.coverage(r) for r in self.targets}
             seats_left = self.region_seats - self.seats_done
             if self.vi >= self.max_views or (self.vi > 0 and all(v >= self.done_cov for v in cov.values()) and not seats_left):
@@ -1808,6 +1811,7 @@ class SurveyTask:
                             "path_m_note": "sum of per-tick changes of the pose ESTIMATE (includes depth/lidar corrections and jitter); not used by sigma",
                             "leg_odometry_m": round(float(getattr(getattr(c.body, "odom", None), "dist", 0.0) or 0.0) - getattr(self, "dist0", 0.0), 2)},
                     "standing_only": getattr(self, "standing_only", None),
+                    "handed_back": getattr(self, "handed_back", None),
                     "scans": [{k: v for k, v in s.items() if k not in ("rgb", "map_points", "origin")} for s in self.scans],
                     "inputs": c.inputs()}
         ev = [e for s in self.scans for e in s.get("evidence", [])] + list(maps.values())
@@ -1906,6 +1910,9 @@ class LookAroundTask(SurveyTask):
         if self.stage == "next":
             if self.vi >= len(self.heads):
                 return self.report(t)
+            hb = c.approach_handback(self)
+            if hb:                                       # between headings only: hand the turn back to the planner (F6-6)
+                return self.report(t, timeout=hb)
             self.target_yaw, self.turn_t0, self.stage = self.heads[self.vi], t, "turn"
         if self.stage == "turn":
             e = _wrap(self.target_yaw - float(pose[2]))
@@ -2209,6 +2216,7 @@ class Go2CafeController:
         # steps; if a straight pass cannot be kept (blocked, or the course closes on such a return ahead) the Go2 stops.
         # In-place turns that turn_admission admits are allowed inside the envelope (Dhruv 2026-11-28 15:35, option a)
         self.seat_risk_r, self.person_risk_r = 0.45, 0.30
+        self.approach_dist_m, self.approach_closing_mps = 2.5, 0.3   # F6-6 hand-back: person within 2.5 m, closing >= 0.3 m/s
         self.envelope_wz_max = 0.3                   # rad/s heading corrections allowed inside the envelope (lighter rules, Dhruv 15:58)
         self.turn_room_max_m = 1.2                  # straight walk (each way) to reach a place where an in-place turn is admitted
         # in-walk safety (go2team_1, 2026-11-27): sigma limit with stationary fixes, people-perception watchdog, live lidar range
@@ -2879,6 +2887,26 @@ class Go2CafeController:
             fr = self.capture()
             if fr is not None:
                 self.map_fut = self.submit(map_job, self.body.process, self.body.K, fr); self.last_map_t = t; self._force_map = False
+
+    def approach_handback(self, task) -> Optional[str]:
+        """e2ediag_6 F6-6 (coordinator 2026-11-29: keep go2_dock, add a yield option, no rule-based trigger): between the views of a
+        survey or look_around, if this robot's own head-camera sightings show a person walking toward where it stands, the
+        task ends early and the turn goes back to the planner, which sees the approaching person and chooses (step to a safe
+        area, keep looking, or anything else). This never moves the robot and never decides to yield. Once per task."""
+        if getattr(task, "handed_back", None) or not getattr(self, "approach_handback_on", True):
+            return None
+        from crossbot.agents.team.core.approach import approaching
+        pose = self.body.pose()
+        rows = approaching([{"xy": p_["xy"], "t": p_["t"]} for p_ in self.nav_people], pose[:2], self.sim_t,
+                           max_dist_m=self.approach_dist_m, min_closing_mps=self.approach_closing_mps)
+        if not rows:
+            return None
+        r = rows[0]
+        task.handed_back = (f"handed back to the planner: a person is walking toward where you stand ({r['dist_m']:.1f} m away, "
+                            f"closing {r['closing_mps']:.1f} m/s, {r['n']} own-camera sightings); views so far are kept")
+        self.counts["approach_handbacks"] = self.counts.get("approach_handbacks", 0) + 1
+        self.event("approach_handback", task=type(task).__name__, views_done=int(getattr(task, "vi", 0)), **r)
+        return task.handed_back
 
     def people_xy(self):
         """People this controller perceived (latest survey + recent walk sightings): obstacles for planning. Not identities.
