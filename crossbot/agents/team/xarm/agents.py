@@ -27,10 +27,55 @@ def holding_of(state, arms) -> Dict[str, Optional[str]]:
     return {a: h.get(a) for a in arms}
 
 
+CAL_NS, CAL_KEY = "station_calibration", "last"
+
+
+def remember_calibration(ctx, cal, agent, task=None):
+    """Keep the executor's last declared station calibration team-wide (e2ediag_6 F6-1). It used to live only in the
+    task thread's scratch, so every new order started without it and safety vetoed the first pick. Stored as the robot's
+    own memory item ("robot", <id>, "station_calibration") with its source; also cached in-process."""
+    if not cal:
+        return
+    rec = {"calibration": cal, "source": "executor declaration in an inspect result (interface fact, not a memory fact)",
+           "agent": agent, "task": task, "t": time.time()}
+    extra = getattr(ctx, "extra", None)
+    prev = (extra or {}).get("xarm_station_calibration") if isinstance(extra, dict) else None
+    if isinstance(extra, dict):
+        extra["xarm_station_calibration"] = rec
+    if prev and prev.get("calibration") == cal:
+        return
+    if ctx.store is not None:
+        try:
+            ctx.store.put(("robot", ctx.robot, CAL_NS), CAL_KEY, rec)
+        except Exception as e:
+            ctx.journal("station_calibration_store_failed", agent=agent, error=str(e)[:200])
+    ctx.journal("station_calibration_remembered", agent=agent, task=task, calibration=cal, source=rec["source"])
+
+
+def last_calibration(ctx):
+    """The last declared station calibration from any earlier inspect of this team (in-process cache, else the robot's store
+    item); None when the executor has not declared one yet. Returns the record (calibration + source + t)."""
+    extra = getattr(ctx, "extra", None)
+    rec = extra.get("xarm_station_calibration") if isinstance(extra, dict) else None
+    if rec is None and ctx.store is not None:
+        try:
+            it = ctx.store.get(("robot", ctx.robot, CAL_NS), CAL_KEY)
+            rec = getattr(it, "value", None) if it is not None else None
+        except Exception:
+            rec = None
+        if rec and isinstance(extra, dict):
+            extra["xarm_station_calibration"] = rec
+    return rec if isinstance(rec, dict) and rec.get("calibration") else None
+
+
 def station_view(ctx, model, state):
     sc = state.get("scratch") or {}
     poses = dict(sc.get("poses") or {})
-    arms = model.arms(sc.get("calibration"))
+    cal, cal_from = sc.get("calibration"), "this task"
+    if not cal:
+        rec = last_calibration(ctx)
+        cal, cal_from = (rec or {}).get("calibration"), ("earlier inspect (team memory)" if rec else None)
+    arms = model.arms(cal)
     g = ctx.mem()
     facts = current_facts(g)
     holding = holding_of(state, arms)
@@ -38,7 +83,7 @@ def station_view(ctx, model, state):
     held_mem = sorted(s for s, p, o in facts if p == "held_by" and o == ctx.robot)
     unknown = [o for o in held_mem if o not in holding.values()]
     return {"facts": facts, "holding": holding, "ids": ids, "points": model.points(facts, holding, ids, arms, poses),
-            "attrs": model.attrs(ids), "unknown": unknown, "arms": arms, "poses": poses}
+            "attrs": model.attrs(ids), "unknown": unknown, "arms": arms, "poses": poses, "calibration_from": cal_from}
 
 
 def expect_list(x) -> List[str]:
@@ -73,7 +118,7 @@ class XarmPlanner(PlannerAgent):
         inspect of the station through this team's own monitor (executes on the body with the claim's fencing token and
         journals monitor_changes). Core calls it at most once, after the claim, only when no measured cup passes. None when
         the robot cannot inspect or no monitor is wired. The operator stop file is honoured. Calibration and poses reported
-        by this look are not copied into the planner's scratch (no audit runs here); the planner re-inspects as usual."""
+        by this look are not copied into the planner's scratch (no audit runs here); the monitor keeps the calibration team-wide."""
         if "inspect" not in self.ctx.caps or self.team_monitor is None:
             return None
         def _reobserve(t):
@@ -110,7 +155,9 @@ class XarmPlanner(PlannerAgent):
         arms, pts, attrs = v["arms"], v["points"], v["attrs"]
         if not arms:
             return (f"{self.ctx.robot} is a fixed two-arm station. Its arm calibration has not been reported yet and no object positions "
-                    f"have been perceived: use inspect on the station ({self.model.mount}) before any pick, place or press.")
+                    f"have been perceived: use inspect on the station ({self.model.mount}) before any pick, place or press. The executor "
+                    f"declares the calibration in the inspect result; it is not a memory fact, so never put it in \"expect\" "
+                    f"(no state(..., calibrated) atom exists).")
         rows = []
         for e in sorted(pts):
             cells = [f"{arm} {distance(a, pts[e]):.2f} m " + ("REACHABLE" if distance(a, pts[e]) <= a.reach else "out of reach") for arm, a in arms.items()]
@@ -146,7 +193,9 @@ class XarmPlanner(PlannerAgent):
         base = base.replace("<2-4 sentences: why this order>", "<why this is the next step>")
         base += ("\nOnly the FIRST step of your plan runs; you are asked again with the new memory after it. Return exactly ONE step "
                  "(the next one) in plan. Use only the distances and REACHABLE marks above; "
-                 "Do not guess positions. Give \"expect\" inside the step as a JSON list of strings.")
+                 "Do not guess positions. Give \"expect\" inside the step as a JSON list of strings. \"expect\" names only memory facts "
+                 "(pred(a, b)) that perception or the world rules publish; the station calibration is declared in skill results, not a "
+                 "memory fact, so do not expect it.")
         pick = self.ctx.catalog.get("pick")
         if self.model.live and "for_target" in (getattr(pick, "optional", ()) or ()):
             base += ("\nFor pick from a table or other flat support, include params.for_target: the observed support you intend "
@@ -262,6 +311,10 @@ class XarmMonitor(ExecutorAgent):
         after = current_facts(self.ctx.mem())
         added, removed = sorted(map(list, after - before)), sorted(map(list, before - after))
         res = out.get("result") or {}
+        meas = res.get("measured") or {}
+        remember_calibration(self.ctx, meas.get("station_calibration") or ({"arm_bases": meas["arm_bases"], "reach_m": meas.get("reach_m")}
+                                                                          if meas.get("arm_bases") else None),
+                             self.name, (state.get("task") or {}).get("task_id"))
         self.ctx.journal("monitor_changes", agent=self.name, task=(state.get("task") or {}).get("task_id"), step=state.get("step"),
                          success=res.get("success"), added=added[:30], removed=removed[:30], failure_reason=res.get("failure_reason"))
         out["observations"] = [{"agent": self.name, "t": round(time.time(), 3), "added": added[:30], "removed": removed[:30]}]
@@ -329,6 +382,7 @@ class XarmAudit(MemoryAuditNode):
         if cal:
             upd["calibration"] = cal
             self.ctx.journal("station_calibration", agent=self.name, calibration=cal, source="executor declaration (interface fact)")
+            remember_calibration(self.ctx, cal, self.name, (state.get("task") or {}).get("task_id"))
         out["scratch"] = upd
         self.ctx.journal("audit", agent=self.name, task=(state.get("task") or {}).get("task_id"), step=step, ok=entry.get("ok"),
                          why=entry.get("why"), holding=holding, n_poses=len(poses))
