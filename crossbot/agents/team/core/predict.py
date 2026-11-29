@@ -247,6 +247,29 @@ def side_effecting(catalog, skill: str) -> bool:
     return any(_cond(c).pred not in OBSERVATION_PREDS | {"near"} for c in spec.effects if not _cond(c).negated)
 
 
+def body_card(resume) -> Dict[str, Any]:
+    """The robot's body from its resume, for the predictor prompt (e2ediag_8: the model said the bimanual station had no
+    manipulator). Only what the resume declares: description, arms (reach, end effector, mount), mobility, cameras."""
+    if resume is None:
+        return {}
+    out: Dict[str, Any] = {}
+    try:
+        desc = getattr(getattr(resume, "identity", None), "description", None)
+        if desc:
+            out["description"] = str(desc)[:300]
+        man = getattr(resume, "manipulation", None)
+        arms = list(getattr(man, "arms", None) or [])
+        out["arms"] = [{"id": a.id, "dof": a.dof, "reach_m": a.reach_m, "end_effector": getattr(a.end_effector, "type", None),
+                        "mount_xyz": list(a.mount_xyz)} for a in arms]
+        out["has_manipulator"] = bool(arms)
+        out["moves_its_base"] = getattr(resume, "locomotion", None) is not None
+        out["cameras"] = [{"id": s.id, "model": s.model, "range_m": s.perception_range_m} for s in (getattr(resume, "sensors", None) or [])
+                          if "camera" in str(getattr(s, "kind", "")).lower() or "rgbd" in str(getattr(s, "kind", "")).lower()][:4]
+    except Exception as ex:
+        out["body_card_error"] = f"{type(ex).__name__}: {str(ex)[:100]}"
+    return out
+
+
 def fresh_facts(g, entities: Iterable[str], since: float) -> List[str]:
     """Current facts about these entities (as subject or object) that entered memory after `since`, as text."""
     ents = set(entities)
@@ -602,7 +625,7 @@ class ModelOutcomePredictor:
             card = {"skill": sk, "note": "no catalog entry"}
         resume = ctx.resume
         cap = {"robot": robot, "embodiment": getattr(resume, "embodiment_class", None), "mobile": getattr(resume, "mobile", None),
-               "skills": list(ctx.caps or [])}
+               "skills": list(ctx.caps or []), **body_card(resume)}
         fails = self._related_failures(ctx, step, state, ents, t0)
         feas = self._feasibility(ctx.body, step)
         wam = self._wam(robot, step, mem_txt)
