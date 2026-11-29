@@ -194,7 +194,13 @@ class PlannerAgent(Agent):
         hist = state.get("history") or []
         if hist:
             h = hist[-1]
-            if h.get("executed"):                      # duty outcome: failure memory (repeat gate) + calibration of the prediction
+            if h.get("executed") and h.get("handed_back"):   # ended early so the planner can decide (F6-6): no failure memory,
+                outs_ = self.ctx.extra.setdefault("duty_outcomes", {})       # no calibration; the planner sees it as HANDED BACK
+                k_ = f"{h.get('skill')}:{json.dumps(h.get('params'), sort_keys=True)}"
+                outs_[k_] = {"ok": False, "handed_back": True, "why": str(h.get("handed_back"))[:240], "t": time.time(),
+                             "skill": h.get("skill"), "params": h.get("params")}
+                self.ctx.journal("duty_handed_back", skill=h.get("skill"), params=h.get("params"), why=h.get("handed_back"))
+            elif h.get("executed"):                      # duty outcome: failure memory (repeat gate) + calibration of the prediction
                 from . import predict
                 res = state.get("result") or {}
                 ok = bool(res.get("success")) if "success" in res else bool(h.get("ok"))
@@ -409,6 +415,15 @@ class PlannerAgent(Agent):
         res = state.get("result") or {}
         ok = bool(res.get("success")) if "success" in res else bool(last.get("ok"))
         since = float(pred.get("t") or 0.0)
+        if last.get("handed_back"):       # ended early so the planner can decide (F6-6): not an outcome of the prediction, not a failure
+            rec = {"task": (state.get("task") or {}).get("task_id"), "skill": pred.get("skill"), "params": pred.get("params"), "arm": pred.get("arm"),
+                   "class": "handed_back", "expected": [], "missing": [], "affected": [], "observed": [], "evidence": str(last["handed_back"])[:240],
+                   "step_t0": since, "t": time.time(), "pose": predict.robot_pose(self.ctx.mem(), self.ctx.robot),
+                   "p_success": pred.get("p_success"), "predictor": pred.get("predictor")}
+            self.ctx.journal("step_outcome", **rec)
+            from . import decisions
+            decisions.update(self.ctx, pred.get("decision_id"), status="handed_back", outcome={"class": "handed_back", "evidence": rec["evidence"], "t": rec["t"]})
+            return [rec]
         c = predict.classify(pred, ok, res, self.ctx.mem(), since)
         rec = {"task": (state.get("task") or {}).get("task_id"), "skill": pred.get("skill"), "params": pred.get("params"), "arm": pred.get("arm"),
                "class": c["class"], "expected": c["expected"], "missing": c["missing"], "affected": c["affected"], "observed": c["observed"],
@@ -690,7 +705,7 @@ class RobotTeam:
         recs = list(state.get("step_records") or [])
         if recs:
             r0 = recs[-1]
-            if f"{r0.get('skill')}:{json.dumps(r0.get('params'), sort_keys=True)}" == sig and r0.get("class") != "verified":
+            if f"{r0.get('skill')}:{json.dumps(r0.get('params'), sort_keys=True)}" == sig and r0.get("class") not in ("verified", "handed_back"):
                 last = {"t": float(r0.get("t") or 0.0), "class": r0.get("class"), "evidence": r0.get("evidence"),
                         "affected": list(r0.get("affected") or []) if r0.get("class") in ("unverified", "contradicted") else [],
                         "pose": r0.get("pose")}

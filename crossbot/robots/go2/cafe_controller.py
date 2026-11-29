@@ -2216,7 +2216,7 @@ class Go2CafeController:
         # steps; if a straight pass cannot be kept (blocked, or the course closes on such a return ahead) the Go2 stops.
         # In-place turns that turn_admission admits are allowed inside the envelope (Dhruv 2026-11-28 15:35, option a)
         self.seat_risk_r, self.person_risk_r = 0.45, 0.30
-        self.approach_dist_m, self.approach_closing_mps = 2.5, 0.3   # F6-6 hand-back: person within 2.5 m, closing >= 0.3 m/s
+        self.approach_dist_m, self.approach_closing_mps = 2.5, 0.2   # F6-6 hand-back: person within 2.5 m, closing >= 0.2 m/s
         self.envelope_wz_max = 0.3                   # rad/s heading corrections allowed inside the envelope (lighter rules, Dhruv 15:58)
         self.turn_room_max_m = 1.2                  # straight walk (each way) to reach a place where an in-place turn is admitted
         # in-walk safety (go2team_1, 2026-11-27): sigma limit with stationary fixes, people-perception watchdog, live lidar range
@@ -2897,12 +2897,15 @@ class Go2CafeController:
             return None
         from crossbot.agents.team.core.approach import approaching
         pose = self.body.pose()
-        rows = approaching([{"xy": p_["xy"], "t": p_["t"]} for p_ in self.nav_people], pose[:2], self.sim_t,
+        # the raw sighting trail (every head-camera person detection of the last 12 s): nav_people keeps only the newest sighting
+        # within 0.5 m, so a slow walker would leave a single point and never count as approaching (coordinator landing note)
+        trail = getattr(self, "approach_trail", None) or [{"xy": p_["xy"], "t": p_["t"]} for p_ in self.nav_people]
+        rows = approaching(trail, pose[:2], self.sim_t,
                            max_dist_m=self.approach_dist_m, min_closing_mps=self.approach_closing_mps)
         if not rows:
             return None
         r = rows[0]
-        task.handed_back = (f"handed back to the planner: a person is walking toward where you stand ({r['dist_m']:.1f} m away, "
+        task.handed_back = (f"handed back to the planner (not a failure): a person is walking toward where you stand ({r['dist_m']:.1f} m away, "
                             f"closing {r['closing_mps']:.1f} m/s, {r['n']} own-camera sightings); views so far are kept")
         self.counts["approach_handbacks"] = self.counts.get("approach_handbacks", 0) + 1
         self.event("approach_handback", task=type(task).__name__, views_done=int(getattr(task, "vi", 0)), **r)
@@ -3102,6 +3105,12 @@ class Go2CafeController:
                 r = self.people_fut.result()
                 self._apply_walking_match(r)
                 self.obs.integrate(r["origin"], r["map_points"]); self.counts["map_frames"] += 1
+                trail_ = getattr(self, "approach_trail", None)
+                if trail_ is None:
+                    trail_ = self.approach_trail = []
+                for p_ in r.get("people", []):       # raw trail for approach_handback: nav_people keeps one entry per 0.5 m (F6-6 landing note 1)
+                    trail_.append({"xy": [float(p_["xy"][0]), float(p_["xy"][1])], "t": float(r["sim_t"])})
+                self.approach_trail = [q for q in trail_ if float(r["sim_t"]) - q["t"] <= 12.0][-200:]
                 for p_ in r.get("people", []):
                     near_ = [q for q in self.nav_people if np.linalg.norm(np.asarray(q["xy"]) - np.asarray(p_["xy"])) <= 0.5]
                     t0_ = min([q.get("t0", q["t"]) for q in near_ if r["sim_t"] - q["t"] <= 6.0] or [r["sim_t"]])

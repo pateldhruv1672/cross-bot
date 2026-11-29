@@ -382,7 +382,11 @@ class MemoryAuditNode(Agent):
         entry = {"skill": step["skill"], "params": step.get("params"), "arm": step.get("arm"), "ok": physics and bool(ok),
                  "why": why[:300] or None, "executed": not res.get("not_executed"), "agent": step.get("agent"), "evidence": list(ev or [])[:5],
                  "backend": res.get("backend")}
-        fr = 0 if entry["ok"] else int(state.get("fails_in_row") or 0) + 1
+        hb = (res.get("measured") or {}).get("handed_back") if isinstance(res.get("measured"), dict) else None
+        if hb:          # the executor ended the step early so the planner can decide (Go2 F6-6): not a failure, not a fails-in-row count
+            entry["handed_back"] = str(hb)[:300]
+            entry["why"] = str(hb)[:300]
+        fr = 0 if entry["ok"] else int(state.get("fails_in_row") or 0) + (0 if hb else 1)
         return {"history": [entry], "audits": [rec], "fails_in_row": fr,
                 "feedback": ("Memory audit: " + conflict) if conflict else "",
                 "route": [self.visit(("conflict: " + conflict) if conflict else ("verified" if entry["ok"] else "step failed: " + why), skill=step["skill"])]}

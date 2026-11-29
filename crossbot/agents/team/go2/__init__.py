@@ -252,6 +252,8 @@ class Go2Planner(PlannerAgent):
             o_ = max(o_, key=lambda v: v["t"]) if o_ else None
             if o_ is None:
                 return f"started {int(now - surveys[r])} s ago, no result yet" if r in surveys else "never"
+            if o_.get("handed_back"):
+                return f"{int(now - o_['t'])} s ago, ENDED EARLY and handed back to you (not a failure; does not count as surveyed): {str(o_.get('why'))[:200]}"
             if o_.get("returned"):
                 le = o_.get("last_executed") or {}
                 return (f"{int(now - o_['t'])} s ago, RETURNED by your own check before it ran (does not count as surveyed): {str(o_.get('why'))[:160]}"
@@ -262,7 +264,8 @@ class Go2Planner(PlannerAgent):
 
         def _fmt(v):
             st_ = ("RETURNED by your own check before it ran" + (f" ({v['returns']} times)" if int(v.get("returns") or 0) > 1 else "")
-                   if v.get("returned") else "SUCCEEDED" if v.get("ok") else "FAILED")
+                   if v.get("returned") else "ENDED EARLY, handed back to you (not a failure)" if v.get("handed_back")
+                   else "SUCCEEDED" if v.get("ok") else "FAILED")
             le = v.get("last_executed") or {}
             return (f"- {int(now - v['t'])} s ago: {v.get('skill')}({json.dumps(v.get('params'))}) {st_}: {str(v.get('why'))[:220]}"
                     + (f" | when it last ran ({int(now - float(le.get('t') or now))} s ago): {'succeeded' if le.get('ok') else 'failed'}: {str(le.get('why'))[:160]}"

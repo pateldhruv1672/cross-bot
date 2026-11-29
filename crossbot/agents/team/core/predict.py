@@ -523,11 +523,11 @@ class ModelOutcomePredictor:
         mine = set(ents or [])
         out, seen = [], set()
         rows = [(float(r.get("t") or t0), self._sig(r.get("skill"), r.get("params")), r.get("class"), r.get("evidence"), r.get("params"))
-                for r in list(state.get("step_records") or []) if r.get("class") != "verified"]
+                for r in list(state.get("step_records") or []) if r.get("class") not in ("verified", "handed_back")]
         # executed failures recorded only in the team history (executor-side failure without a step record); refusals
         # (executed False) stay out
         for h in list(state.get("history") or [])[-4:]:
-            if h.get("executed") and not h.get("ok"):
+            if h.get("executed") and not h.get("ok") and not h.get("handed_back"):
                 res_ = h.get("result") if isinstance(h.get("result"), dict) else {}
                 ev = h.get("why") or res_.get("failure_reason")
                 rows.append((float(h.get("t") or t0), self._sig(h.get("skill"), h.get("params")), "action_failed", ev, h.get("params")))
