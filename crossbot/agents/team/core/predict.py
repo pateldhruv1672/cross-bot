@@ -459,6 +459,7 @@ class ModelOutcomePredictor:
         self.model, self.timeout_s, self.max_tokens = model, float(timeout_s), int(max_tokens)
         self.min_p = float(_os.environ.get("CROSSBOT_PREDICT_MIN_P", "0.3") if min_p is None else min_p)
         self.wam_url = _os.environ.get("CROSSBOT_WAM_URL") or None
+        self.fail_window_s = float(_os.environ.get("CROSSBOT_PREDICT_FAIL_WINDOW_S", "600"))
         self._chat_fn = chat                     # injectable (offline tests)
         self._key = None
 
@@ -507,6 +508,53 @@ class ModelOutcomePredictor:
         except Exception as ex:
             return {"error": f"{type(ex).__name__}: {str(ex)[:160]}"}
 
+    # ---- past outcomes shown to the model (e2ediag_6 F6-3)
+    @staticmethod
+    def _sig(skill, params) -> str:
+        return f"{skill}:{_json.dumps(params or {}, sort_keys=True, default=str)}"
+
+    def _related_failures(self, ctx, step, state, ents, t0) -> List[Dict[str, Any]]:
+        """Executed failures that bear on THIS step: the same step (skill + params), or a step on one of its entities, no older
+        than fail_window_s. e2ediag_6 F6-3: every failure ever remembered (fail_memo keeps one per signature until that exact step
+        succeeds) plus planner refusals were shown under 'recent failed steps'; after one TrackingError on inspect(coffee_machine)
+        the model answered 0.00 with that error for 76 of 86 later steps (other skills, other arm). Planner refusals (vetoes) are
+        not outcomes and are not shown; the planner sees them itself."""
+        sig = self._sig(step.get("skill"), step.get("params"))
+        mine = set(ents or [])
+        out, seen = [], set()
+        rows = [(float(r.get("t") or t0), self._sig(r.get("skill"), r.get("params")), r.get("class"), r.get("evidence"), r.get("params"))
+                for r in list(state.get("step_records") or []) if r.get("class") != "verified"]
+        for k, v in ((getattr(ctx, "extra", None) or {}).get("fail_memo") or {}).items():
+            rows.append((float(v.get("t") or t0), k, v.get("class"), v.get("evidence"), None))
+        for t_, s_, cls, ev, prm in sorted(rows, key=lambda x: -x[0]):
+            age = t0 - t_
+            if s_ in seen or age > self.fail_window_s:
+                continue
+            same = s_ == sig
+            shared = bool(mine) and any(e in s_ for e in mine)
+            if not (same or shared):
+                continue
+            seen.add(s_)
+            out.append({"step": s_, "same_step": same, "outcome": cls, "evidence": str(ev)[:240], "age_s": round(age)})
+            if len(out) >= 3:
+                break
+        return out
+
+    @staticmethod
+    def _echoes(risk: Optional[str], fails: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        """The model's failure_risk restates a shown failure of a DIFFERENT step (word overlap >= 0.6 of that failure's evidence)."""
+        if not risk:
+            return None
+        words = lambda s: set(_re.findall(r"[a-z]{3,}", str(s).lower()))
+        rw = words(risk)
+        for f in fails:
+            if f.get("same_step"):
+                continue
+            fw = words(f.get("evidence"))
+            if len(fw) >= 3 and len(rw & fw) / len(fw) >= 0.6:
+                return f
+        return None
+
     # ---- the check
     def check(self, ctx, step: Dict[str, Any], state: Dict[str, Any]) -> Dict[str, Any]:
         t0 = _time.time()
@@ -525,12 +573,7 @@ class ModelOutcomePredictor:
         resume = ctx.resume
         cap = {"robot": robot, "embodiment": getattr(resume, "embodiment_class", None), "mobile": getattr(resume, "mobile", None),
                "skills": list(ctx.caps or [])}
-        fails = [{"skill": r.get("skill"), "params": r.get("params"), "class": r.get("class"), "evidence": r.get("evidence")}
-                 for r in list(state.get("step_records") or [])[-4:] if r.get("class") != "verified"]
-        fails += [{"skill": h.get("skill"), "params": h.get("params"), "why": h.get("why")} for h in list(state.get("history") or [])[-4:] if not h.get("ok")]
-        memo = getattr(ctx, "extra", {}).get("fail_memo") or {}
-        fails += [{"signature": k, "outcome": v.get("class"), "why": str(v.get("evidence"))[:240], "age_s": round(t0 - float(v.get("t") or t0))}
-                  for k, v in sorted(memo.items(), key=lambda kv: -float(kv[1].get("t") or 0))[:3]]
+        fails = self._related_failures(ctx, step, state, ents, t0)
         feas = self._feasibility(ctx.body, step)
         wam = self._wam(robot, step, mem_txt)
         frame, frame_label, frame_why = None, None, None
@@ -569,8 +612,10 @@ class ModelOutcomePredictor:
             f"ROBOT POSE (its own estimate): {('x %.2f, y %.2f, sigma %.2f m, %.0f s old' % (pose[0], pose[1], pose[2], t0 - pose[3])) if pose else 'unknown'}\n"
             f"BODY FEASIBILITY CHECK: {_json.dumps(feas, default=str)[:600]}\n"
             + (f"WORLD MODEL ROLLOUT: {_json.dumps(wam, default=str)[:600]}\n" if wam is not None else "")
-            + f"RECENT FAILED OR UNVERIFIED STEPS: {_json.dumps(fails, default=str)[:1200] if fails else 'none'}\n\n"
-            f"SHARED MEMORY (facts, provenance, age; older facts may be stale):\n{mem_txt}\n\n"
+            + (f"PAST OUTCOMES OF RELATED STEPS (already happened; same_step true = this exact step failed before; otherwise a different "
+               f"step on a shared entity. Judge the STEP above: a past failure counts only if its cause still applies to this step now): "
+               f"{_json.dumps(fails, default=str)[:1200]}\n\n" if fails else "PAST OUTCOMES OF RELATED STEPS: none\n\n")
+            + f"SHARED MEMORY (facts, provenance, age; older facts may be stale):\n{mem_txt}\n\n"
             + (((frame_label or "The image is the robot's own latest camera frame.") + "\n") if frame
                else ("No camera frame is available" + (f" ({frame_why})" if frame_why else "") + ".\n"))
             + 'Answer ONLY JSON: {"p_success": <0..1, probability the step succeeds now>, "predicted_atoms": ["pred(subject, object)", ...] '
@@ -607,6 +652,34 @@ class ModelOutcomePredictor:
         atoms = [a for a in atoms if not a.lower().startswith("not ")][:12]
         reasons = [str(r)[:200] for r in (out.get("reasons") or []) if r][:5]
         risk = str(out.get("failure_risk") or "")[:240] or None
+        echo = None
+        if p is not None and p < self.min_p and fails:
+            hit = self._echoes(risk, fails)
+            if hit is not None:
+                # F6-3: the answer restates another step's past failure. Ask once more for THIS step without the past outcomes;
+                # the second answer decides (no pass-through), and both answers are kept in the prediction record
+                echo = {"first_p_success": p, "first_failure_risk": risk, "echoed": hit.get("step")}
+                prompt2 = _re.sub(r"PAST OUTCOMES OF RELATED STEPS.*?\n\n", "PAST OUTCOMES OF RELATED STEPS: withheld for this re-check\n\n",
+                                  prompt, count=1, flags=_re.S)
+                content2 = ([_img_part(frame)] if frame else []) + [{"type": "text", "text": prompt2}]
+                try:
+                    txt2, fin2 = self._chat(content2, self.max_tokens, self.timeout_s)
+                    out2 = self._parse(txt2)
+                except Exception as ex:
+                    out2, fin2 = None, None
+                    echo["recheck_error"] = f"{type(ex).__name__}: {str(ex)[:140]}"
+                if out2 is not None:
+                    try:
+                        p2 = float(out2.get("p_success")); p2 = min(1.0, max(0.0, p2)) if _math.isfinite(p2) else None
+                    except Exception:
+                        p2 = None
+                    if p2 is not None:
+                        out, p, fin = out2, p2, fin2
+                        atoms = [str(a).strip() for a in (out.get("predicted_atoms") or []) if isinstance(a, str) and ATOM_RE.match(str(a))]
+                        atoms = [a for a in atoms if not a.lower().startswith("not ")][:12]
+                        reasons = [str(r)[:200] for r in (out.get("reasons") or []) if r][:5]
+                        risk = str(out.get("failure_risk") or "")[:240] or None
+                echo["recheck_p_success"] = p
         infeasible = feas.get("feasible") is False
         ok = (not infeasible) and (p is None or p >= self.min_p)
         why = []
@@ -614,7 +687,8 @@ class ModelOutcomePredictor:
             why.append(f"body feasibility check says it cannot be done: {feas.get('reason') or feas}")
         if p is not None and p < self.min_p:
             why.append(f"predicted success {p:.2f} < {self.min_p:.2f}" + (f": {risk}" if risk else ""))
-        pred = {**base, "predicted_atoms": atoms, "p_success": p, "failure_risk": risk, "model_reasons": reasons, "finish_reason": fin}
+        pred = {**base, "predicted_atoms": atoms, "p_success": p, "failure_risk": risk, "model_reasons": reasons, "finish_reason": fin,
+                "past_outcomes_shown": fails, **({"echo_recheck": echo} if echo else {})}
         return {"ok": ok, "p_success": p, "predicted_atoms": atoms, "failure_risk": risk, "reasons": why if not ok else reasons, "prediction": pred}
 
 
