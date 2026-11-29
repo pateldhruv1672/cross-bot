@@ -854,7 +854,7 @@ def fuse(scans, prior: MapPrior, pos_std: Optional[float] = None, own_sigma: Opt
 # ============================================================================================ live range guard
 GO2_LIVE_CFG = {"front": 0.38, "back": 0.38, "half_w": 0.20, "z_lo": 0.06, "z_hi": 1.10, "body_pad": 0.04, "noise": 0.03,
                 "stop_ahead": 0.30, "stop_ahead_final": 0.10, "slow_ahead": 0.55, "corridor_pad": 0.05, "stop_side": 0.05,
-                "slow_side": 0.30, "stop_back": 0.15, "turn_pad": 0.05, "min_pts": 6}
+                "slow_side": 0.30, "stop_back": 0.15, "turn_pad": 0.03, "min_pts": 6}   # turn_pad 0.03 (was 0.05): lighter Go2 rules, Dhruv 2026-11-28 15:58
 
 
 def live_clearance(pts, vx: float, wz: float, final: bool = False, cfg: Optional[dict] = None) -> Dict[str, Any]:
@@ -961,17 +961,20 @@ def corridor_admission(pts, bearing_deg: float, distance_m: float, people=(), cf
       * stop/turn disk: no return within max(disk_m, body radius + turn_pad) + noise of the robot centre at s';
       * people: no perceived person (radius person_r, + its std) within people_m of the swept footprint or of the footprint at s'.
     Every return in the height band counts (lidar cannot tell people from furniture). All three margins are widened by
-    sigma_k x sigma_m (pack safety.yaml: distances widened by k x own pose sigma), exactly as the map-referenced rules.
+    sigma_k x sigma_m only for perceived people (capped at 0.3 m); live returns use the lidar noise (lighter Go2 rules, Dhruv 15:58).
     {admitted_m, requested_m, limit, ...}."""
     c = dict(GO2_LIVE_CFG, **(cfg or {}))
     e = dict(SENSOR_ENVELOPE, **(env or {}))
     req = float(min(max(0.0, float(distance_m)), e["max_advance_m"]))
     b = math.radians(float(bearing_deg))
-    sk = float(e.get("sigma_k", 1.0)) * max(0.0, float(sigma_m or 0.0))
+    # lighter Go2 rules (Dhruv 2026-11-28 15:58): live returns are measured from the robot itself, so their passing margin and
+    # stop disk use the lidar noise only (no map-pose sigma; disk = swept body + turn_pad + noise); perceived people keep
+    # sigma_k x own sigma, capped at 0.3 m
+    sk = min(0.3, float(e.get("sigma_k", 1.0)) * max(0.0, float(sigma_m or 0.0)))
     F, B, W = c["front"], c["back"], c["half_w"]
-    u = c["noise"] + sk
+    u = c["noise"]
     R_body = math.hypot(max(F, B), W)
-    disk = max(e["disk_m"], R_body + c["turn_pad"]) + u
+    disk = R_body + c["turn_pad"] + u
     P_ = np.zeros((0, 3)) if pts is None or len(pts) == 0 else np.asarray(pts, float).reshape(-1, 3)
     P_ = P_[(P_[:, 2] > c["z_lo"]) & (P_[:, 2] < c["z_hi"])]
     P_ = P_[~_own_body_mask(P_, c)] if len(P_) else P_
@@ -2200,9 +2203,22 @@ class Go2CafeController:
         # steps; if a straight pass cannot be kept (blocked, or the course closes on such a return ahead) the Go2 stops.
         # In-place turns that turn_admission admits are allowed inside the envelope (Dhruv 2026-11-28 15:35, option a)
         self.seat_risk_r, self.person_risk_r = 0.45, 0.30
+        self.envelope_wz_max = 0.3                   # rad/s heading corrections allowed inside the envelope (lighter rules, Dhruv 15:58)
         self.turn_room_max_m = 1.2                  # straight walk (each way) to reach a place where an in-place turn is admitted
         # in-walk safety (go2team_1, 2026-11-27): sigma limit with stationary fixes, people-perception watchdog, live lidar range
-        self.sigma_walk_limit = 0.6          # m: above this no translation; stop, stationary L1 fix, then fail and report
+        self.sigma_walk_limit = 1.0          # m: above this no translation; stop, stationary L1 fix, then fail and report
+        # lighter Go2 rules (Dhruv 2026-11-28 15:58): walk limit 1.0 m (pack sigma_limit_by_robot.go2), walking above 0.6 m own
+        # sigma at <= 0.3 m/s; people disks widened by at most person_sigma_cap; in-place turns need the swept body + noise only
+        self.slow_walk_sigma, self.slow_walk_speed, self.person_sigma_cap = 0.6, 0.3, 0.3
+        try:
+            import yaml
+            from crossbot.agents.team.core.clearance import sigma_limit as _sl
+            _env = yaml.safe_load((REPO / "envs" / "coffee_lab" / "safety.yaml").read_text()) or {}
+            self.sigma_walk_limit = float(_sl(_env, ROBOT))
+            self.slow_walk_sigma = float(_env.get("go2_slow_walk_sigma_m", self.slow_walk_sigma))
+            self.slow_walk_speed = float(_env.get("go2_slow_walk_speed", self.slow_walk_speed))
+        except Exception:
+            pass
         self.sigma_fix_max = 2               # stationary fixes tried before the recovery starts
         self.turn_min_returns = 100          # live L1 returns (height band, own body removed) needed to admit a rotation
         self.turn_wz_eps, self.walk_v_min, self.heading_corr_radius_m = 0.05, 0.05, 0.5   # command_kind thresholds
@@ -2673,12 +2689,14 @@ class Go2CafeController:
             px, py = float(est.get("x", 0.0)), float(est.get("y", 0.0))
             yaw = float(o.yaw) if o is not None and hasattr(o, "yaw") else math.radians(float(est.get("yaw_deg", 0.0)))
             cy_, sy_ = math.cos(yaw), math.sin(yaw)
+            # lighter Go2 rules (Dhruv 15:58): seats are associated with their own radius + noise only (no own-sigma widening,
+            # which made the zone ~1 m wide); remembered people add the own sigma capped at person_sigma_cap
             anchors = [(s_.get("id"), np.asarray(s_["pos"][:2], float), self.seat_risk_r) for s_ in (getattr(getattr(self, "prior", None), "seats", None) or [])]
-            anchors += [(f"person@{q[0]:.2f},{q[1]:.2f}", np.asarray(q[:2], float), self.person_risk_r) for q in self.people_xy()]
+            anchors += [(f"person@{q[0]:.2f},{q[1]:.2f}", np.asarray(q[:2], float), self.person_risk_r + min(sig, getattr(self, "person_sigma_cap", 0.3))) for q in self.people_xy()]
             risk = np.zeros(len(Q), bool)
             for aid, axy, r in anchors:
                 d = axy - np.array([px, py]); ab = np.array([cy_ * d[0] + sy_ * d[1], -sy_ * d[0] + cy_ * d[1]])   # into the base frame
-                hit = np.hypot(Q[:, 0] - ab[0], Q[:, 1] - ab[1]) < r + sig + c["noise"]
+                hit = np.hypot(Q[:, 0] - ab[0], Q[:, 1] - ab[1]) < r + c["noise"]
                 if hit.any():
                     risk |= hit; out["anchors"].append(aid)
         if risk.any():
@@ -2721,6 +2739,12 @@ class Go2CafeController:
             # motion source: no translation; in-place turns stay subject to the live range check below
             self.counts["sigma_hold_ticks"] = self.counts.get("sigma_hold_ticks", 0) + 1
             vx = vy = 0.0
+        elif abs(vx) + abs(vy) > 1e-6 and (self.own_sigma_checked() or 0.0) > getattr(self, "slow_walk_sigma", 0.6):
+            v_ = math.hypot(vx, vy)                 # lighter Go2 rules: between slow_walk_sigma and the walk limit, walk slowly
+            sw_ = getattr(self, "slow_walk_speed", 0.3)
+            if v_ > sw_:
+                self.counts["slow_walk_ticks"] = self.counts.get("slow_walk_ticks", 0) + 1
+                vx, vy = vx * sw_ / v_, vy * sw_ / v_
         kind = self.command_kind(vx, vy, wz)        # classified AFTER the walk gate: a gated mixed command is a turn, no loophole
         if kind == "turn":
             ta = self.turn_admission()
@@ -2761,12 +2785,12 @@ class Go2CafeController:
                                cmd_out=[0.0, 0.0, round(wz, 3)], **{k: v for k, v in se.items() if k != "active"})
                 return 0.0, 0.0, wz
             if kind == "turn" or abs(vy) > 1e-6:
-                why = "turn while translating or sideways step inside the seat/person envelope"
-            elif vx > 0.02 and se["ahead_m"] is not None:
-                why = f"straight course closes on a seat/person return {se['ahead_m']:.2f} m ahead"
+                why = "tight arc or sideways step inside the seat/person envelope"
             else:
-                vx = float(np.clip(vx, -self.pass_speed, self.pass_speed)); wz = 0.0
-                lc2 = self.live_check(vx, 0.0)
+                # lighter Go2 rules (Dhruv 15:58): <= pass_speed with heading corrections up to envelope_wz_max; a return ahead
+                # only slows (the live guard's 0.30 m + noise stop ahead still applies)
+                vx = float(np.clip(vx, -self.pass_speed, self.pass_speed)); wz_m = getattr(self, "envelope_wz_max", 0.3); wz = float(np.clip(wz, -wz_m, wz_m))
+                lc2 = self.live_check(vx, wz)
                 if lc2 is not None and lc2["stop"]:
                     why = f"straight pass blocked: {lc2['reason']}"
             self.counts["seat_envelope_ticks"] = self.counts.get("seat_envelope_ticks", 0) + 1
@@ -2774,11 +2798,11 @@ class Go2CafeController:
                 self.counts["seat_envelope_stops"] = self.counts.get("seat_envelope_stops", 0) + 1
             if self.sim_t - getattr(self, "_seat_ev_t", -1e9) > 1.0:
                 self._seat_ev_t = self.sim_t
-                self.event("seat_envelope", stop=why is not None, reason=why, cmd_kind=kind, cmd_out=[round(vx, 3), 0.0, 0.0] if why is None else [0.0, 0.0, 0.0],
+                self.event("seat_envelope", stop=why is not None, reason=why, cmd_kind=kind, cmd_out=[round(vx, 3), 0.0, round(wz, 3)] if why is None else [0.0, 0.0, 0.0],
                            **{k: v for k, v in se.items() if k != "active"})
             if why is not None:
                 return 0.0, 0.0, 0.0
-            return vx, 0.0, 0.0
+            return vx, 0.0, wz
         if lc is not None and lc["slow"] and vx > self.pass_speed:
             self.counts["live_range_slow_ticks"] = self.counts.get("live_range_slow_ticks", 0) + 1
             vx, wz = self.pass_speed, float(np.clip(wz, -0.5, 0.5))
@@ -2875,11 +2899,11 @@ class Go2CafeController:
         (0.3 m + own pose sigma from the person's edge, person radius 0.25 m) at reduced speed; stopping, turning in place, waiting
         and safe areas keep the 0.5 m disk (+ sigma), enforced in _Nav and by the team's safety agent. Minus the map inflation."""
         sig = self._pass_sigma if getattr(self, "_pass_sigma", None) is not None else self.own_sigma()
-        return max(0.1, self.pass_clear_m + 0.25 + sig - self.prior.inflate_m)
+        return max(0.1, self.pass_clear_m + 0.25 + min(sig, getattr(self, "person_sigma_cap", 0.3)) - self.prior.inflate_m)
 
     def person_disk_ahead(self, pts, look_m: float) -> bool:
         """True if the next look_m metres of the polyline enter a perceived person's 0.5 m disk (+ sigma)."""
-        r = self.disk_m + 0.25 + self.own_sigma(); walked = 0.0
+        r = self.disk_m + 0.25 + min(self.own_sigma(), getattr(self, "person_sigma_cap", 0.3)); walked = 0.0
         for a_, b_ in zip(pts, pts[1:]):
             a_, b_ = np.asarray(a_, float), np.asarray(b_, float); L = float(np.linalg.norm(b_ - a_))
             for s_ in np.linspace(0.0, 1.0, max(2, int(L / 0.05))):
@@ -2980,16 +3004,17 @@ class Go2CafeController:
         out["n_returns"] = int(len(P_))
         if len(P_) < self.turn_min_returns:
             out["reason"] = f"too few live lidar returns ({len(P_)} < {self.turn_min_returns})"; return out
-        base = max(self.disk_m, math.hypot(max(c["front"], c["back"]), c["half_w"]) + c["turn_pad"]) + c["noise"]
-        disk_live = base                      # robot-relative live returns: no global map-pose sigma
-        disk = base + s                       # remembered (map-frame) people: own sigma kept
+        # lighter Go2 rules (Dhruv 2026-11-28 15:58): live returns (furniture, walls, anything the lidar sees) only need the swept
+        # body circle plus lidar noise; remembered people keep the 0.50 m disk + noise + own sigma (capped at person_sigma_cap)
+        disk_live = math.hypot(max(c["front"], c["back"]), c["half_w"]) + c["noise"]
+        disk = max(self.disk_m, disk_live) + c["noise"] + min(s, getattr(self, "person_sigma_cap", 0.3))
         d = np.sort(np.hypot(P_[:, 0], P_[:, 1])); k = int(c["min_pts"])
         near = float(d[min(k, len(d)) - 1])
         out.update(disk_m=round(disk, 3), disk_live_m=round(disk_live, 3), sigma_m=round(s, 3), nearest_return_m=round(near, 3),
                    live_frame="robot base (L1, gravity-levelled)", live_sigma_applied=False)
         if near < disk_live:
             out["reason"] = (f"live lidar return {near:.2f} m from the centre inside the {disk_live:.2f} m turning disk "
-                             f"(0.50 + noise; robot-relative, no map sigma)"); return out
+                             f"(swept body + noise; robot-relative, no map sigma)"); return out
         down = self.people_down_for(self.sim_t)
         if down is not None:
             out["reason"] = f"people perception failing for {down:.1f} s: person disks cannot be kept"; return out
@@ -2997,7 +3022,7 @@ class Go2CafeController:
         dp = min([float(np.linalg.norm(np.asarray(q[:2], float) - p)) - 0.25 - 0.25 for q in self.people_xy()] or [float("inf")])
         out["nearest_person_edge_m"] = None if not math.isfinite(dp) else round(dp, 3)
         if dp < disk:
-            out["reason"] = f"perceived person {dp:.2f} m (edge, incl. 0.25 m std) inside the {disk:.2f} m turning disk (0.50 + noise + own sigma {s:.2f})"; return out
+            out["reason"] = f"perceived person {dp:.2f} m (edge, incl. 0.25 m std) inside the {disk:.2f} m turning disk (0.50 + noise + own sigma {min(s, getattr(self, 'person_sigma_cap', 0.3)):.2f})"; return out
         out["ok"] = True
         return out
 

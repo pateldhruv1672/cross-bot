@@ -283,8 +283,8 @@ class Go2Planner(PlannerAgent):
         except Exception:
             pass
         try:
-            from ..core.clearance import envelope
-            lim = float(envelope(self.ctx.pack)["sigma_limit_m"])
+            from ..core.clearance import envelope, sigma_limit
+            lim = sigma_limit(envelope(self.ctx.pack), self.ctx.robot)
         except Exception:
             lim = 0.6
         from ..core.predict import own_sigma_known
@@ -724,8 +724,8 @@ def rule_advance_walk_gate(step, state, ctx):
         return None
     from ..core.predict import own_sigma_known
     try:
-        from ..core.clearance import envelope
-        lim = float(envelope(ctx.pack)["sigma_limit_m"])
+        from ..core.clearance import envelope, sigma_limit
+        lim = sigma_limit(envelope(ctx.pack), ctx.robot)
     except Exception:
         lim = 0.6
     try:                                   # fresh own pose (the executor's ready.json, rewritten every second) before deciding

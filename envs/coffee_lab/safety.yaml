@@ -1,10 +1,14 @@
 # Safety envelope parameters (Dhruv 2026-11-26 15:40). Pack data, read by crossbot/agents/team/core/clearance.py.
 # Each robot keeps a clearance disk of this radius free of furniture, people and other robots, so it can always turn in place.
-clearance_radius_m: {default: 0.5, g1: 0.5, go2: 0.5}
+clearance_radius_m: {default: 0.5, g1: 0.5, go2: 0.45}   # go2 0.45: swept body (0.43 m) + 2 cm (Dhruv 2026-11-28 15:58: lighter Go2 rules)
 people_clearance_m: 0.5       # robots also respect the resume's human stop distance where it is larger
 sigma_k: 1.0                  # distances are widened by k x reported pose sigma (own + partner's)
 sigma_limit_m: 0.6            # above this own-pose sigma a robot does not walk at all (safe areas included): it stands still,
                               # re-anchors from its own sensors and reports (coordinator F3a-4, 2026-11-28; matches the Go2 navigator)
+sigma_limit_by_robot: {go2: 1.0}   # Dhruv 2026-11-28 15:58 ("lighten the safety rules for robodog"): the Go2 walks up to
+                              # 1.0 m own-pose sigma; above go2_slow_walk_sigma_m it walks at <= go2_slow_walk_speed. Other robots keep sigma_limit_m.
+go2_slow_walk_sigma_m: 0.6
+go2_slow_walk_speed: 0.3
 safe_area_walk_above_limit: false   # true would allow the old exception (walk to a safe area above the limit); needs Dhruv's approval
 safe_area_min_clear_m: 1.0    # safe areas: open-floor zones found in the occupancy map with this much free radius
 safe_area_separation_m: 2.5

@@ -32,6 +32,12 @@ def envelope(pack) -> Dict[str, Any]:
     return out
 
 
+def sigma_limit(env: Dict[str, Any], robot: str) -> float:
+    """Own-pose sigma above which this robot does not walk: per-robot override (sigma_limit_by_robot) else sigma_limit_m."""
+    by = env.get("sigma_limit_by_robot") or {}
+    return float(by.get(robot, env.get("sigma_limit_m", 0.6))) if isinstance(by, dict) else float(env.get("sigma_limit_m", 0.6))
+
+
 def radius(env: Dict[str, Any], robot: str) -> float:
     r = env.get("clearance_radius_m") or {}
     return float(r.get(robot, r.get("default", 0.5))) if isinstance(r, dict) else float(r)

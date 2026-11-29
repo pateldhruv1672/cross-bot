@@ -246,15 +246,16 @@ class SafetyNode(Agent):
         env = CL.envelope(ctx.pack)
         xy, sig = self._own_pose()
         tgt = (step.get("params") or {}).get("target") or ""
-        self._last_checks["localisation"] = {"sigma_m": round(sig, 3), "limit_m": env["sigma_limit_m"]}
-        if xy is not None and sig > float(env["sigma_limit_m"]):
+        lim_ = CL.sigma_limit(env, ctx.robot)
+        self._last_checks["localisation"] = {"sigma_m": round(sig, 3), "limit_m": lim_}
+        if xy is not None and sig > lim_:
             if bool(env.get("safe_area_walk_above_limit")) and str(tgt).startswith("safe_area_"):
                 return None
             if bool(env.get("safe_area_walk_above_limit")):
                 z = CL.nearest_safe_area(ctx, xy, self._robots(), sig)
-                return (f"C2 localisation: own pose sigma {sig:.2f} m > {env['sigma_limit_m']} m; walk to a safe area first "
+                return (f"C2 localisation: own pose sigma {sig:.2f} m > {lim_} m; walk to a safe area first "
                         f"({z['id'] if z else 'none found'} at {z['xy'] if z else '-'}) and re-anchor there")
-            return (f"C2 localisation: own pose sigma {sig:.2f} m > {env['sigma_limit_m']} m: no walk of any kind (safe areas included); "
+            return (f"C2 localisation: own pose sigma {sig:.2f} m > {lim_} m: no walk of any kind (safe areas included); "
                     f"stand still, re-anchor from your own sensors (look around) and report; steps that do not walk remain allowed")
         return None
 
