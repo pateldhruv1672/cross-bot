@@ -524,6 +524,13 @@ class ModelOutcomePredictor:
         out, seen = [], set()
         rows = [(float(r.get("t") or t0), self._sig(r.get("skill"), r.get("params")), r.get("class"), r.get("evidence"), r.get("params"))
                 for r in list(state.get("step_records") or []) if r.get("class") != "verified"]
+        # executed failures recorded only in the team history (executor-side failure without a step record); refusals
+        # (executed False) stay out
+        for h in list(state.get("history") or [])[-4:]:
+            if h.get("executed") and not h.get("ok"):
+                res_ = h.get("result") if isinstance(h.get("result"), dict) else {}
+                ev = h.get("why") or res_.get("failure_reason")
+                rows.append((float(h.get("t") or t0), self._sig(h.get("skill"), h.get("params")), "action_failed", ev, h.get("params")))
         for k, v in ((getattr(ctx, "extra", None) or {}).get("fail_memo") or {}).items():
             rows.append((float(v.get("t") or t0), k, v.get("class"), v.get("evidence"), None))
         for t_, s_, cls, ev, prm in sorted(rows, key=lambda x: -x[0]):
@@ -531,13 +538,35 @@ class ModelOutcomePredictor:
             if s_ in seen or age > self.fail_window_s:
                 continue
             same = s_ == sig
-            shared = bool(mine) and any(e in s_ for e in mine)
+            shared = bool(mine) and bool(mine & self._sig_entities(s_, prm))
             if not (same or shared):
                 continue
             seen.add(s_)
             out.append({"step": s_, "same_step": same, "outcome": cls, "evidence": str(ev)[:240], "age_s": round(age)})
             if len(out) >= 3:
                 break
+        return out
+
+    @staticmethod
+    def _sig_entities(sig: str, params=None) -> Set[str]:
+        """Exact string values in a step's params (from the params dict, else from the JSON after 'skill:'), so mug_1 does not
+        match mug_10 (review note on F6-3)."""
+        if params is None:
+            try:
+                params = _json.loads(sig.split(":", 1)[1])
+            except Exception:
+                return set()
+        out: Set[str] = set()
+        def walk(v):
+            if isinstance(v, str):
+                out.add(v)
+            elif isinstance(v, dict):
+                for x in v.values():
+                    walk(x)
+            elif isinstance(v, (list, tuple)):
+                for x in v:
+                    walk(x)
+        walk(params)
         return out
 
     @staticmethod
