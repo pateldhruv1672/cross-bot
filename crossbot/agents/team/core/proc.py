@@ -234,6 +234,14 @@ def main(argv=None):
     if a.backend == "live" and every_ > 0:
         pump = SightingPump(ctx, (host, int(port)), os.environ["CROSSBOT_WORLD_KEY"], a.ns, every_)
         pump.start()
+    live_ths = []
+    if a.backend == "live" and callable(ctx.extra.get("live_threads")):    # team-provided live threads (Go2 live identity)
+        try:
+            live_ths = list(ctx.extra["live_threads"](ctx, (host, int(port)), os.environ["CROSSBOT_WORLD_KEY"], a.ns) or [])
+            for th in live_ths:
+                th.start()
+        except Exception as e:
+            ctx.journal("live_threads_error", reason=f"{type(e).__name__}: {e}"[:300])
     t0 = time.time()
     while not stop["v"] and time.time() - t0 < a.max_s:
         try:
@@ -244,6 +252,9 @@ def main(argv=None):
     if pump is not None:
         pump.stop_ev.set()
         ctx.journal("sighting_pump_stats", **pump.stats)
+    for th in live_ths:
+        getattr(th, "stop_ev", threading.Event()).set()
+        ctx.journal("live_thread_stats", name=th.name, stats=getattr(th, "stats", None), latency=getattr(th, "latency", None))
     ctx.journal("offline")
 
 

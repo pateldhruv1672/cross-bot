@@ -19,6 +19,7 @@ import json
 import math
 import os
 import re
+import threading
 import time
 from typing import Any, Dict, List, Optional
 
@@ -38,6 +39,12 @@ def fallback(ctx, fid: str, where: str, why: str):
             ctx.fallback(fid, where, why)
         else:
             ctx.journal("fallback_used", **rec)
+
+
+def survey_registers() -> bool:
+    """livePerception: in live mode the survey registers no new customer (the live, Cosmos-confirmed path does); only the
+    baseline fallback flag (CROSSBOT_GO2_SURVEY_REGISTRATION=1, or the live identity switched off) brings survey-end registration back."""
+    return os.environ.get("CROSSBOT_GO2_SURVEY_REGISTRATION", "0") == "1" or os.environ.get("CROSSBOT_GO2_LIVE_IDENTITY", "1") == "0"
 
 
 # ------------------------------------------------------------------ shared registry (Store-backed)
@@ -495,13 +502,19 @@ Answer only JSON: {{"plan": [<one step as {{"skill": "<name>", "params": {{...}}
         c = cust.get(person) or {}
         sv, orders = getattr(self, "_duty_served", None) or {"ok": False, "error": "not read"}, getattr(self, "_duty_orders", None) or {"ok": False, "error": "not read"}
         seated = c.get("posture") == "sitting" or bool(c.get("table"))
-        bad = (f"kind {kind!r} is not serve_coffee" if kind != "serve_coffee" else
-               f"{person!r} is not a present customer in memory" if c.get("status") != "present" else
-               f"{person} is not seated (posture {c.get('posture')!r}, table {c.get('table')!r})" if not seated else
-               f"served status of {person} is unknown ({sv.get('error')}): an absent fact is only 'not served' after a successful read" if not sv.get("ok") else
-               f"{person} is already served this visit (shared memory)" if (sv["by"].get(person) or {}).get("served") else
-               f"task log unreadable ({orders.get('error')}): cannot rule out an active order" if not orders.get("ok") else
-               f"an active order for {person} exists ({orders['by'][person]})" if orders["by"].get(person) else None)
+        checks = (
+            (lambda: kind != "serve_coffee", lambda: f"kind {kind!r} is not serve_coffee"),
+            (lambda: c.get("status") != "present", lambda: f"{person!r} is not a present customer in memory"),
+            (lambda: not seated, lambda: f"{person} is not seated (posture {c.get('posture')!r}, table {c.get('table')!r})"),
+            # livePerception: a customer a live camera track created is not ordered for until Cosmos confirmed it is a person
+            (lambda: bool(c.get("registered_live")) and c.get("live_validation") not in (None, "confirmed"),
+             lambda: f"{person} is a live camera customer not yet confirmed by Cosmos (validation {c.get('live_validation')!r}): no order until confirmed"),
+            (lambda: not sv.get("ok"), lambda: f"served status of {person} is unknown ({sv.get('error')}): an absent fact is only 'not served' after a successful read"),
+            (lambda: bool((sv["by"].get(person) or {}).get("served")), lambda: f"{person} is already served this visit (shared memory)"),
+            (lambda: not orders.get("ok"), lambda: f"task log unreadable ({orders.get('error')}): cannot rule out an active order"),
+            (lambda: bool(orders["by"].get(person)), lambda: f"an active order for {person} exists ({orders['by'][person]})"),
+        )
+        bad = next((msg() for cond, msg in checks if cond()), None)
         if bad:
             self.ctx.journal("duty_offer_refused", step=step, reason=bad); return None
         try:
@@ -637,15 +650,41 @@ class Go2CustomerMemory(VerifierAgent):
         dets, vis, mode = self.detections(state)
         regions = list(((state.get("step") or {}).get("params") or {}).get("targets") or
                        ((state.get("result") or {}).get("measured") or {}).get("target_regions") or ["seating_area"])
-        out = self.ctx.extra["cm_agent"].invoke({"detections": dets, "visible": vis, "regions": regions, "t": round(time.time(), 2)})
+        lk = self.ctx.extra.setdefault("registry_lock", threading.RLock())     # livePerception: one writer at a time
+        with lk:
+            live_before = {k for k, c in reg.customers.items() if c.get("registered_live")}
+            agent = self.ctx.extra["cm_agent"]
+            if mode == "live" and survey_registers() is False:
+                agent = self.ctx.extra.get("cm_agent_survey") or agent      # live mode: misses counted, never registered here
+            out = agent.invoke({"detections": dets, "visible": vis, "regions": regions, "t": round(time.time(), 2)})
+            self._consistency(out, live_before, mode)
+            return self._check_rest(out, reg, res, mode)
+
+    def _consistency(self, out, live_before, mode) -> None:
+        """livePerception: the survey is a consistency check of the live registrations, not the registration path. A person the
+        live path had not registered but the survey did is listed (fallback GO2-LIVE-MISS: survey-end registration)."""
+        if mode != "live" or os.environ.get("CROSSBOT_GO2_LIVE_IDENTITY", "1") == "0":
+            return
+        dec = out.get("decisions") or []
+        known_live = [d["id"] for d in dec if d.get("decision") == "known" and d.get("id") in live_before]
+        known_old = [d["id"] for d in dec if d.get("decision") == "known" and d.get("id") not in live_before]
+        misses = [{"xy": d.get("xy"), "table": d.get("table")} for d in dec if d.get("decision") == "survey_miss"]
+        new_at_end = [d["id"] for d in dec if d.get("id") and d.get("decision") not in ("known", "left")]
+        self.ctx.journal("survey_consistency", matched_live=known_live, matched_earlier=known_old, misses=misses, n_misses=len(misses),
+                         registered_at_survey_end=new_at_end, left=[d["id"] for d in dec if d.get("decision") == "left"])
+        if new_at_end:                                    # only with the baseline flag (survey_registers)
+            fallback(self.ctx, "GO2-LIVE-MISS", "go2_customer_memory (survey end)",
+                     "survey-end registration enabled by the baseline flag: a person the live camera agent had not registered was registered at survey end")
+
+    def _check_rest(self, out, reg, res, mode):
         now = time.time()
-        for d in out["decisions"]:
+        for d in [d for d in out["decisions"] if d.get("id")]:      # survey misses (live mode) carry no customer
             c = reg.customers.get(d["id"])
             if c is not None:
                 c["last_seen_wall"] = now if d.get("decision") != "left" else c.get("last_seen_wall")
         reg.save()
         if self.ctx.store is not None:          # identities the Go2 decided, as shared facts (source perception/inference)
-            for d in out["decisions"]:
+            for d in [d for d in out["decisions"] if d.get("id")]:
                 c = reg.customers.get(d["id"]) or {}
                 if d.get("decision") == "left":
                     self.ctx.store.put(("world",), f"go2:left:{d['id']}", {"subject": d["id"], "predicate": "left", "obj": c.get("table") or "cafe",
@@ -810,7 +849,11 @@ def build_team(ctx) -> RobotTeam:
     except Exception:
         ctx.extra["priors"] = {}
     reg = StoreRegistry(ctx)
+    from .live_identity import SnapDict, live_threads
+    reg.customers = SnapDict(reg.customers)            # livePerception: the live identity thread adds customers concurrently
     ctx.extra["registry"] = reg
+    ctx.extra.setdefault("registry_lock", threading.RLock())
+    ctx.extra["live_threads"] = live_threads
     ctx.extra["stops_at_waiting_points"] = True     # tables: walk to a waiting point chosen at decision time (core.clearance)
     llm = None
     if getattr(ctx, "planner", None) is not None:
@@ -825,6 +868,8 @@ def build_team(ctx) -> RobotTeam:
             except Exception:
                 return None
     ctx.extra["cm_agent"] = build_customer_memory_agent(reg, llm=llm, arrival_id=None, arrival_evidence=arrival_evidence_from(ctx.mem))
+    ctx.extra["cm_agent_survey"] = build_customer_memory_agent(reg, llm=llm, arrival_id=None, arrival_evidence=arrival_evidence_from(ctx.mem),
+                                                               register_new=False)     # live mode survey: consistency check only
     planner = Go2Planner(AgentSpec("go2_planner", "planner", "goal-level planner; chooses one step (look around, advance on live clearance, survey, navigate, offer) from memory",
                                    tools=["look_around", "advance", "survey", "navigate_to", "offer_handover", "claim", "accept", "complete"], model="qwen3.5-35b-a3b"), ctx)
     agents = [

@@ -56,7 +56,8 @@ class Registry:
         os.replace(tmp, self.path)
 
     def present(self):
-        return {k: v for k, v in self.customers.items() if v.get("status") != "left"}
+        # livePerception: a customer whose live track Cosmos rejected is not present (never matched, offered or delivered to)
+        return {k: v for k, v in self.customers.items() if v.get("status") not in ("left", "rejected")}
 
     def new_id(self, preferred: Optional[str]):
         if preferred and preferred not in self.customers:
@@ -86,7 +87,8 @@ def qwen_json(url: str, key: str, model: str, prompt: str, timeout: float = 60.0
 
 def build_customer_memory_agent(registry: Registry, *, llm: Optional[Callable[[str], Optional[Dict[str, Any]]]] = None,
                                 gate_m: float = 0.8, arrival_id: Optional[str] = None, misses_to_leave: int = 2,
-                                arrival_evidence: Optional[Callable[[List[float], List[List[float]]], Optional[str]]] = None):
+                                arrival_evidence: Optional[Callable[[List[float], List[List[float]]], Optional[str]]] = None,
+                                register_new: bool = True):
     """Compiled LangGraph graph. `llm(prompt) -> dict|None` answers the re-identification question (Qwen)."""
 
     def associate(s: CMState) -> CMState:
@@ -171,6 +173,15 @@ Answer only JSON: {{"same_as": "<customer id or null>", "confidence": <0-1>, "wh
                 c["last_seen_sim"], c["last_seen_by"] = float(m["t_sim"]), m.get("seen_by")
             decisions.append({"k": m.get("k"), "id": m["id"], "decision": "known", "how": m["how"], "xy": c["xy"], "table": c["table"]})
         others_all = [list(c["xy"][:2]) for c in registry.present().values() if c.get("xy")] + [list(x["xy"][:2]) for x in s["unmatched"]]
+        if not register_new:
+            # livePerception (survey as a consistency check): a person no live, Cosmos-confirmed track registered is counted as a
+            # miss; nothing is written to the registry and no customer fact follows (only the baseline flag registers here)
+            for d in s["unmatched"]:
+                decisions.append({"k": d.get("k"), "id": None, "decision": "survey_miss", "xy": [round(v, 3) for v in d["xy"][:2]],
+                                  "table": d.get("table"), "how": "not matched to a remembered customer; not registered (live mode)"})
+                log.append(f"register: survey miss at {[round(v, 2) for v in d['xy'][:2]]} counted, not registered (live mode)")
+            registry.surveyed |= set(regions)
+            return {"decisions": decisions, "log": log}
         for d in s["unmatched"]:
             # a NEW ARRIVAL only where an earlier survey actually saw that place (and nobody remembered was there), or where the
             # robots' own anonymous sightings show a person walking up to this place (E4; e2ediag_3a: the guest walked in while
@@ -198,7 +209,7 @@ Answer only JSON: {{"same_as": "<customer id or null>", "confidence": <0-1>, "wh
         return {"decisions": decisions, "log": log}
 
     def departures(s: CMState) -> CMState:
-        seen = {d["id"] for d in s["decisions"]}
+        seen = {d.get("id") for d in s["decisions"] if d.get("id")}
         vis = s.get("visible") or []
         log, dec = list(s.get("log", [])), list(s["decisions"])
         for cid, c in registry.present().items():
@@ -220,6 +231,8 @@ Answer only JSON: {{"same_as": "<customer id or null>", "confidence": <0-1>, "wh
         registry.save()
         facts = []
         for d in s["decisions"]:
+            if not d.get("id"):                           # a survey miss (live mode): counted, no registry entry, no fact
+                continue
             c = registry.customers[d["id"]]
             if d["decision"] == "left":
                 facts.append(["left", d["id"], c.get("table")])

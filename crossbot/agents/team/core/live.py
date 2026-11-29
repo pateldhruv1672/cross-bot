@@ -252,6 +252,67 @@ class CoreLiveWorldServer(LiveWorldServer):
                 out.append(dict(v["fact"]))
         return out + volatile
 
+    def ready_person_tracks(self, robot: str) -> Dict[str, Any]:
+        """livePerception: the executor's anonymous person tracks (ready.json "person_tracks", camera agent + tracker + Cosmos
+        validation). Latest version per track wins: a track's payload stays pending, whatever later snapshots say, until the reader
+        acknowledges that version (op 'tracks_ack'); a newer version replaces an unacknowledged older one (the track state is
+        cumulative). Handed-out versions are leased like sightings. Also returns the other robots' own published poses
+        (ready.json robot_pose_lab), so the reader can tell a robot from a person without simulator state."""
+        ex = self.routes.get(robot)
+        rd = self.ready(ex) if ex else None
+        lk = self.__dict__.setdefault("_sightings_lock", threading.Lock())
+        pend = self.__dict__.setdefault("_tracks_pending", {})
+        done = self.__dict__.setdefault("_tracks_done", {})
+        now_ = self._sightings_now()
+        out = []
+        with lk:
+            for tr in (rd or {}).get("person_tracks") or []:
+                tid, ver = str(tr.get("track_id")), int(tr.get("version") or 0)
+                k = (robot, tid)
+                if done.get(k, -1) >= ver:
+                    continue
+                cur = pend.get(k)
+                if cur is None or cur["version"] < ver:
+                    pend[k] = {"track": dict(tr), "version": ver, "lease_until": 0.0, "first_t": now_ if cur is None else cur["first_t"]}
+            for k in [k for k in pend if k[0] == robot]:
+                v = pend[k]
+                if now_ - v["first_t"] > self.sightings_pending_ttl_s and v["lease_until"] <= now_:
+                    pend.pop(k)
+                    with self.lock:
+                        self.calls.append((robot, "track_expired", f"{k[1]} v{v['version']}", False))
+                    continue
+                if v["lease_until"] > now_:
+                    continue
+                v["lease_until"] = now_ + self.sightings_lease_s
+                out.append({**v["track"], "_key": [robot, k[1], v["version"]]})
+        poses = {}
+        for r_, ex_ in self.routes.items():
+            if r_ == robot:
+                continue
+            try:
+                p_ = (self.ready(ex_) or {}).get("robot_pose_lab")
+                if p_:
+                    poses[r_] = [float(p_[0]), float(p_[1])]
+            except Exception:
+                pass
+        return {"tracks": out, "robot_poses": poses, "t_sim": (rd or {}).get("t_sim"), "backend": "live (executor ready.json person_tracks)"}
+
+    def ack_tracks(self, keys) -> int:
+        lk = self.__dict__.setdefault("_sightings_lock", threading.Lock())
+        pend = self.__dict__.setdefault("_tracks_pending", {})
+        done = self.__dict__.setdefault("_tracks_done", {})
+        n = 0
+        with lk:
+            for k in keys or []:
+                try:
+                    kk, ver = (str(k[0]), str(k[1])), int(k[2])
+                except Exception:
+                    continue
+                done[kk] = max(done.get(kk, -1), ver); n += 1
+                if kk in pend and pend[kk]["version"] <= ver:
+                    pend.pop(kk)
+        return n
+
     # ---------------- protocol ----------------
     def handle(self, op: str, *a):
         if op == "sightings":         # perceptionGaps 3: anonymous person sightings only (E4), polled by the team's sighting pump
@@ -259,6 +320,10 @@ class CoreLiveWorldServer(LiveWorldServer):
             return {"facts": self.ready_person_facts(robot), "backend": "live (executor ready.json person_observations)"}
         if op == "sightings_ack":     # the caller stored these sightings in memory; only now do they leave the pending buffer
             return {"acked": self.ack_sightings(a[1] if len(a) > 1 else [])}
+        if op == "tracks":            # livePerception: the camera agent's person tracks, for the team's live identity
+            return self.ready_person_tracks(a[0])
+        if op == "tracks_ack":
+            return {"acked": self.ack_tracks(a[1] if len(a) > 1 else [])}
         if op == "sightings_stats":
             return {"pending": len(self.__dict__.get("_sightings_pending") or {}), "acked": len(self.__dict__.get("_sightings_done") or ()),
                     "expired": list(self.__dict__.get("_sightings_expired") or [])[-50:]}

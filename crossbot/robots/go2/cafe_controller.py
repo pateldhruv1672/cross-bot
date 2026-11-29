@@ -425,8 +425,7 @@ class Planner:
 
 
 # ============================================================================================ perception (worker thread)
-class Sam3Busy(RuntimeError):
-    """The SAM 3 lock is held by another call of this process (a non-blocking person check was skipped, not failed)."""
+from .live_perception import Sam3Busy, Sam3Scheduler, PersonTracker, ValidationQueue, assign_table   # noqa: E402  (livePerception)
 
 
 class Perceiver:
@@ -449,10 +448,13 @@ class Perceiver:
         # server (no queue), i.e. a runaway answer under max_tokens 2000. Bounded attempts; the retry adds a repetition penalty.
         self.cosmos_attempts = ((256, 40.0, None), (160, 30.0, {"repetition_penalty": 1.1}))
         self.last_finish = None
-        # one SAM 3 call at a time from this process (the server serves one client): the scan worker waits for the lock; the
-        # scan-time person check (its own worker, perceptionGaps 2) only tries it and skips the check when a scan holds it
-        self.sam3_lock = threading.Lock()
-        self.sam3_lock_wait_s = 2 * (self.sam3_connect_s + self.sam3_call_s) + 5.0    # longest one locked call can last (with retry)
+        self._validate = None                     # injectable Cosmos validation (offline replays)
+        # livePerception: ONE SAM 3 client per robot (the server serves one client). Every call goes through the scheduler's
+        # owner thread: scan > walking safety check / re-anchoring > live check, latest live frame wins. Blocking callers wait
+        # at most sam3_lock_wait_s (the longest one call can last, with its retry).
+        self.sam3_lock_wait_s = 2 * (self.sam3_connect_s + self.sam3_call_s) + 5.0
+        self.sched = Sam3Scheduler(self._segment_call)
+        self.done_t: Dict[str, float] = {}
 
     # ---- SAM 3
     # Sam3Client now connects per request with its own connect/read deadlines (the server serves ONE client at a time, so a held
@@ -503,29 +505,27 @@ class Perceiver:
         self.err = "SAM 3 unavailable: " + "; ".join(errs)
         return False
 
-    def segment(self, rgb, concepts, blocking: bool = True):
-        lk = self.sam3_lock                      # the lock this call took: a pool reset may swap in a fresh one meanwhile
-        ok = lk.acquire(timeout=self.sam3_lock_wait_s) if blocking else lk.acquire(blocking=False)
-        if not ok:
-            if not blocking:
-                raise Sam3Busy("SAM 3 is in use by a scan of this robot; person check skipped")
-            raise TimeoutError(f"SAM 3 lock not free in {self.sam3_lock_wait_s:.1f} s (another call of this robot holds it)")
-        self.lock_owner = {"thread": threading.get_ident(), "t": time.time(), "lock": id(lk)}
+    def segment(self, rgb, concepts, blocking: bool = True, kind: Optional[str] = None):
+        """One SAM 3 request through the scheduler. kind: scan / walk / anchor (blocking callers) or live (lowest priority,
+        latest frame wins: raises Sam3Busy when a newer frame replaced it). blocking=False is a live request with one attempt."""
+        kind = kind or ("scan" if blocking else "live")
+        fut = self.sched.submit(rgb, concepts, kind=kind, retry=blocking)
         try:
-            return self._segment_locked(rgb, concepts, retry=blocking)
+            return fut.result(timeout=self.sam3_lock_wait_s)
+        except TimeoutError:
+            raise TimeoutError(f"SAM 3 request ({kind}) not answered in {self.sam3_lock_wait_s:.1f} s")
         finally:
-            if (getattr(self, "lock_owner", None) or {}).get("lock") == id(lk):
-                self.lock_owner = None
-            lk.release()
+            self.done_t[kind] = time.time()          # when a request of this kind last finished (the camera agent defers to scans)
 
-    def reset_sam3_lock(self) -> bool:
-        """Perception pool reset: a stalled worker may still hold the lock; give the replacement pool a fresh lock (the old call
-        releases its own lock when its deadline ends). Returns whether the old lock was held."""
-        held = self.sam3_lock.locked()
-        self.sam3_lock = threading.Lock()
-        return held
+    def reset_sam3(self, why: str = "") -> Optional[dict]:
+        """A worker outlived its deadline: fail the in-flight SAM 3 call for its caller and start a fresh scheduler owner thread
+        (drops the connection; the next call reconnects). Returns the abandoned call (kind, age) or None."""
+        b = self.sched.reset(why)
+        self.seg = None
+        return b
 
-    def _segment_locked(self, rgb, concepts, retry: bool = True):
+    def _segment_call(self, rgb, concepts, retry: bool = True):
+        """Runs ONLY on the scheduler's owner thread."""
         if self._segment is not None:
             return self._segment(rgb, concepts)
         if self.seg is None and not self.connect():
@@ -603,6 +603,28 @@ class Perceiver:
             return None, [], "error: " + "; ".join(notes)
         except Exception as e:
             return None, [], f"error: {type(e).__name__}: {str(e)[:140]}"
+
+    def validate(self, crop) -> Dict[str, Any]:
+        """livePerception: Cosmos question about one tracked person's crop -> {"state": confirmed|rejected|unclear, "posture",
+        "appearance", "why", "model"}. Never called from the control loop (validation worker only)."""
+        if self._validate is not None:
+            return self._validate(crop)
+        q = ('Is there a real human person (not a robot, statue or picture) in this image? Answer only JSON: {"person": true|false, '
+             '"posture": "sitting|standing|walking|unknown", "appearance": "short description of clothing and hair", "why": "<short>"}')
+        url = os.environ.get("CROSSBOT_COSMOS_VALIDATE_URL", self.cosmos_url).rstrip("/")
+        model = os.environ.get("CROSSBOT_COSMOS_VALIDATE_MODEL", "cosmos-reason2-8b")
+        txt = self._chat(url, model, [self._img(crop, ".png"), {"type": "text", "text": q}], 160, 40)
+        s_, e_ = txt.find("{"), txt.rfind("}")
+        try:
+            a = json.loads(txt[s_:e_ + 1]) if s_ >= 0 else {}
+        except Exception:
+            a = {}
+        p_ = a.get("person")
+        st = "confirmed" if p_ is True else ("rejected" if p_ is False else "unclear")
+        post = str(a.get("posture") or "").lower()
+        return {"state": st, "posture": post if post in ("sitting", "standing", "walking") else None,
+                "appearance": (str(a.get("appearance"))[:200] if a.get("appearance") else None), "why": str(a.get("why") or txt[-120:])[:160],
+                "model": model}
 
     def describe(self, crop):
         if self._describe is not None:
@@ -731,7 +753,7 @@ def people_job(perc, process, K, frame, matcher=None, sigma=0.3, blocking=True) 
     out = {"sim_t": frame["sim_t"], "people": [], "map_points": backproject(dep, K, frame["T_wc"], stride=6), "origin": frame["T_wc"][:3, 3],
            "pose_yaw": float(frame["pose"][2])}
     try:
-        dets = perc.segment(rgb, ["person"]) if blocking else perc.segment(rgb, ["person"], blocking=False)
+        dets = perc.segment(rgb, ["person"], kind="walk") if blocking else perc.segment(rgb, ["person"], blocking=False)
     except Sam3Busy as e:
         out["skipped"] = str(e)
         return out
@@ -762,14 +784,45 @@ def people_job(perc, process, K, frame, matcher=None, sigma=0.3, blocking=True) 
         pw = backproject(dep, K, frame["T_wc"], mask=sel)
         pw = pw[(pw[:, 2] > 0.05) & (pw[:, 2] < 2.2)]
         if len(pw) >= 50:
-            out["people"].append({"xy": [round(float(v), 3) for v in np.median(pw[:, :2], 0)], "range_m": round(zm, 2), "score": round(float(d.score), 2)})
+            x0, y0, x1, y1 = (int(v) for v in d.box_xyxy)
+            H_, W_ = rgb.shape[:2]
+            out["people"].append({"xy": [round(float(v), 3) for v in np.median(pw[:, :2], 0)], "range_m": round(zm, 2), "score": round(float(d.score), 2),
+                                  # livePerception: depth height (posture while still) and a crop for the Cosmos validation (memory only)
+                                  "z_top": round(float(np.percentile(pw[:, 2], 97)), 3), "clipped_top": bool(y0 <= 2),
+                                  "_crop": np.ascontiguousarray(rgb[max(0, y0 - 20):min(H_, y1 + 20), max(0, x0 - 20):min(W_, x1 + 20)])})
+    return out
+
+
+def _no_crop(people):
+    return [{k: v for k, v in p_.items() if k != "_crop"} for p_ in people or []]
+
+
+def _scan_people(sc) -> List[Dict[str, Any]]:
+    """A scan view's accepted persons in the camera-agent format (with the scan's Cosmos point confirmation and a crop)."""
+    out, rgb = [], sc.get("rgb")
+    for d in sc.get("dets", []) or []:
+        if not (d.get("accepted") and d.get("xy")):
+            continue
+        p_ = {"xy": list(d["xy"]), "z_top": d.get("z_top"), "clipped_top": d.get("clipped_top"), "range_m": d.get("range_m"),
+              "score": d.get("score"), "vlm_confirmed": d.get("vlm_confirmed"), "vlm_posture": d.get("vlm_posture"), "appearance": d.get("appearance")}
+        if rgb is not None and d.get("crop"):
+            x0, y0, x1, y1 = (int(v) for v in d["crop"]); p_["_crop"] = np.ascontiguousarray(rgb[y0:y1, x0:x1])
+        out.append(p_)
+    return out
+
+
+def _live_job(perc, process, K, frame) -> Dict[str, Any]:
+    """Camera agent frame (livePerception): SAM 3 person masks (lowest scheduler priority, latest frame wins) + aligned depth ->
+    floor positions, depth height and crops. No map match (the safety checks do that)."""
+    t0 = time.time()
+    out = people_job(perc, process, K, frame, None, 0.3, blocking=False)
+    out["camera_agent"] = True; out["worker_s"] = round(time.time() - t0, 3)
     return out
 
 
 def _scan_watch_job(perc, process, K, frame) -> Dict[str, Any]:
     """people_job during a scan's scan_wait / describe_wait (perceptionGaps 2): non-blocking SAM 3, no map match."""
     t0 = time.time()
-    perc.watch_thread = threading.get_ident()      # lets an abandonment tell whether this worker still holds the SAM 3 lock
     out = people_job(perc, process, K, frame, None, 0.3, blocking=False)
     out["scan_watch"] = True; out["worker_s"] = round(time.time() - t0, 3)
     return out
@@ -782,7 +835,7 @@ def anchor_job(perc, process, K, frame, matcher, sigma) -> Dict[str, Any]:
     rgb = pr["rgb"]; dep = pr["aligned_mm"].astype(np.float32) / 1000.0
     masked = 0
     try:
-        for d in perc.segment(rgb, ["person"]):
+        for d in perc.segment(rgb, ["person"], kind="anchor"):
             if _label(d) == "person" and float(d.score) >= 0.35:
                 mk = cv2.dilate(np.asarray(d.mask, bool).astype(np.uint8), np.ones((21, 21), np.uint8)) > 0
                 dep[mk] = np.nan; masked += 1
@@ -847,32 +900,7 @@ def fuse(scans, prior: MapPrior, pos_std: Optional[float] = None, own_sigma: Opt
     persons = []
     for c in cl:
         best = max(c["views"], key=lambda v: v["n_points"])
-        seat, sd = prior.nearest_seat(c["xy"])
-        s2 = 2.0 * float(pos_std if pos_std is not None else 0.25)
-        ot = min(tabs, key=lambda t: float(np.linalg.norm(t["xy"] - c["xy"]))) if tabs else None
-        if ot is not None and np.linalg.norm(ot["xy"] - c["xy"]) < 1.3 and ot["mapped_id"]:
-            table, tsrc = ot["mapped_id"], "observed table (SAM 3 + depth) %.2f m away, id from the map" % float(np.linalg.norm(ot["xy"] - c["xy"]))
-            dmap = {k: float(np.linalg.norm(v["centre"] - ot["xy"])) for k, v in prior.tables.items()}
-            rivals = sorted(k for k, v in dmap.items() if k != table and v <= dmap.get(table, 0.0) + s2)
-            if rivals:
-                table, tsrc = None, (f"ambiguous under pose uncertainty (2 std = {s2:.2f} m): the observed table's map id could be "
-                                     f"{ot['mapped_id']} or {', '.join(rivals)}; no table assigned")
-        elif sigma_limit is not None and (own_sigma is None or own_sigma > sigma_limit):
-            table = None
-            tsrc = (f"no table observed in this frame and own sigma {'unknown' if own_sigma is None else f'{own_sigma:.2f} m'} > {sigma_limit:.2f} m: the layout-prior seat "
-                    f"table ({seat['table']}, nearest seat {sd:.2f} m) is not used")
-        else:
-            per_table = {}
-            for s_ in prior.seats:
-                d_ = float(np.linalg.norm(s_["pos"] - c["xy"]))
-                per_table[s_["table"]] = min(per_table.get(s_["table"], 9e9), d_)
-            table = seat["table"] if sd < 1.0 else None
-            tsrc = "layout prior: table of the nearest mapped seat (%.2f m); no observed table near" % sd
-            rivals = sorted(k for k, v in per_table.items() if table is not None and k != table and v <= sd + s2)
-            if rivals:
-                tsrc = (f"ambiguous under pose uncertainty (2 std = {s2:.2f} m): nearest mapped seat {seat['id']} ({table}, {sd:.2f} m), "
-                        f"but a seat of {', '.join(rivals)} is within {sd + s2:.2f} m; no table assigned")
-                table = None
+        table, tsrc, seat, sd = assign_table(c["xy"], prior, tabs, pos_std, own_sigma, sigma_limit)     # livePerception: one rule
         tops = [v["z_top"] for v in c["views"] if not v.get("clipped_top")]
         if best.get("vlm_posture"):
             posture, psrc = best.get("vlm_posture"), "VLM"
@@ -1760,6 +1788,8 @@ class SurveyTask:
             if not sc.get("error"):                       # perceptionGaps 1: this view's persons (SAM 3 + VLM + depth) as sightings now
                 c._note_people([d["xy"] for d in sc.get("dets", []) if d.get("accepted") and d.get("xy")], float(sc.get("sim_t") or t), source="scan",
                              confirmed=True)
+                c._note_tables(sc)                          # livePerception: the view is a high-priority camera-agent frame
+                c._live_ingest({"sim_t": sc.get("sim_t"), "people": _scan_people(sc)}, "scan")
             c.event("scan", tag=sc.get("tag"), persons=sum(1 for d in sc.get("dets", []) if d.get("accepted")),
                     tables=sum(1 for d in sc.get("tables", []) if "xy" in d), error=sc.get("error"))
             err_ = str(sc.get("error") or "")
@@ -2243,6 +2273,18 @@ class Go2CafeController:
         self.scan_watch_s = float(os.environ.get("CROSSBOT_GO2_SCAN_WATCH_S", "2.0"))                   # 0 disables
         self.ready_now = False
         self.watch_fut, self.watch_fut_t, self.last_watch_t = None, 0.0, -1e9   # scan-time watch: own future + bookkeeping
+        # livePerception (Dhruv 2026-11-29 03:32): the camera agent, always on (idle, walking, survey). Its own worker; the control
+        # step only hands it the latest frame and drains finished results (never waits). Its SAM 3 calls are the scheduler's lowest
+        # priority (latest frame wins); a safety person check or a scan frame in the same period stands in for its own call.
+        self.live_on = os.environ.get("CROSSBOT_GO2_LIVE_PERCEPTION", "1") != "0"
+        self.live_period_s = float(os.environ.get("CROSSBOT_GO2_LIVE_PERIOD_S", "0.5"))     # 2 frames per sim s
+        self.tracker = PersonTracker()
+        self.live_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="go2-camera-agent")
+        self.vlm_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="go2-cosmos-validate")
+        self.vq = ValidationQueue(lambda crop: self.vlm_pool.submit(self.perc.validate, crop))
+        self.live_fut, self.live_fut_t, self.last_live_t, self.last_frame_t = None, 0.0, -1e9, -1e9
+        self.obs_tables: List[dict] = []                 # tables seen by scans (SAM 3 + depth): live table assignment
+        self.live_latency: List[dict] = []               # per new track: frame time -> drained (sim s, wall s); for the report
         self.scan_watch_stall_s = 60.0                   # a watch check never lasts longer than its SAM 3 deadlines (15 + 25 s)
         self.task, self.active, self.events = None, None, []
         self.map_fut, self.last_map_t, self.last_fetch_t, self.sim_t = None, -1e9, -1e9, 0.0
@@ -2364,6 +2406,7 @@ class Go2CafeController:
                 "speed_factor": self.speed_factor, "frame": "coffee_lab", "entity_aliases": {},
                 "explored": {r: self.obs.coverage(r) for r in regions}, "identity_owner": "go2_team",
                 "person_observations": self.person_observations() if bound else [],
+                "person_tracks": self.person_tracks() if bound else [],          # livePerception: the camera agent's tracks
                 "fallbacks_standing": ([F7] if self.body_pose_is_sim() else [LDOCK]) + [L1] + ([GO2OBS] if getattr(self.body, "policy_obs", "sim") == "sim" else []), **({"bind_error": self.body.err} if not bound and getattr(self.body, "err", None) else {})}
 
     def start(self, cmd: dict) -> Optional[dict]:
@@ -2418,6 +2461,7 @@ class Go2CafeController:
                     self.body.fetch_latest(); self.last_fetch_t = sim_t
                     self._localize(sim_t)
                 self._people_tick(sim_t)
+                self._live_tick(sim_t)
                 self._lidar_tick(sim_t)
             return None
         if self.body.fallen():
@@ -2429,6 +2473,7 @@ class Go2CafeController:
         self._trail_tick()
         self._map_tick(sim_t)
         self._people_tick(sim_t)
+        self._live_tick(sim_t)
         self._anchor_tick(sim_t)
         self._lidar_tick(sim_t)
         return self.task.step(sim_t)
@@ -2662,13 +2707,19 @@ class Go2CafeController:
         self.pool.shutdown(wait=False, cancel_futures=True)
         try:
             self.watch_pool.shutdown(wait=False, cancel_futures=True)
+            self.live_pool.shutdown(wait=False, cancel_futures=True)
+            self.vlm_pool.shutdown(wait=False, cancel_futures=True)
+            self.perc.sched.close()
         except Exception:
             pass
         try:
             self.obs.save(self.map_dir, "final")
         except Exception:
             pass
-        _jdump(self.exec_dir / "controller_report.json", {"counts": self.counts, "explored_map": self.obs.summary(), "events": self.events[-2500:]})
+        _jdump(self.exec_dir / "controller_report.json", {"counts": self.counts, "explored_map": self.obs.summary(), "events": self.events[-2500:],
+                                                          "live_perception": {"on": getattr(self, "live_on", False), "latency": getattr(self, "live_latency", []),
+                                                                              "sam3": self.perc.sched.stats, "validation": self.vq.stats,
+                                                                              "tracks": self.person_tracks()}})
         if getattr(self.body, "score_log", None):                   # SCORING ONLY (after-run odometry error), never read in the run
             _jdump(self.score_dir / "odometry_scoring.json", {"scoring_only": True, "samples": self.body.score_log})
         self.body.stop()
@@ -2685,9 +2736,10 @@ class Go2CafeController:
             pass
         self.map_fut = self.people_fut = self.anchor_fut = None
         self._anchor_pending = False
-        try:                                   # a stalled worker may hold the SAM 3 lock: the replacement pool gets a fresh one
-            if self.perc.reset_sam3_lock():
-                self.event("sam3_lock_reset", why=str(why)[:160])
+        try:                                   # a stalled worker's SAM 3 call: failed for its caller, fresh scheduler owner thread
+            b_ = self.perc.reset_sam3(str(why)[:160])
+            if b_:
+                self.event("sam3_reset", why=str(why)[:160], abandoned=b_)
         except Exception:
             pass
         try:
@@ -3171,8 +3223,10 @@ class Go2CafeController:
                 self._apply_walking_match(r)
                 self.obs.integrate(r["origin"], r["map_points"]); self.counts["map_frames"] += 1
                 self._note_people([p_["xy"] for p_ in r.get("people", [])], float(r["sim_t"]))
+                if not r.get("error") and not r.get("skipped"):
+                    self._live_ingest(r, "person_check")      # livePerception: the safety check's frame feeds the tracker too
                 if r.get("people"):
-                    self.event("people_seen", sim_t_frame=r["sim_t"], people=r["people"])
+                    self.event("people_seen", sim_t_frame=r["sim_t"], people=_no_crop(r["people"]))
                 if r.get("error"):
                     self.event("people_error", error=r["error"][:200]); self.people_down(float(r.get("sim_t") or t))
                 else:
@@ -3190,10 +3244,10 @@ class Go2CafeController:
             # worker still holds the SAM 3 lock, the next caller gets a fresh lock (its own call releases only the old one)
             self.counts["scan_watch_abandoned"] = self.counts.get("scan_watch_abandoned", 0) + 1
             held = False
-            try:
-                own = getattr(self.perc, "lock_owner", None) or {}
-                if self.perc.sam3_lock.locked() and own.get("thread") is not None and own.get("thread") == getattr(self.perc, "watch_thread", None):
-                    held = self.perc.reset_sam3_lock()
+            try:                                       # its SAM 3 call still in flight: fail it, fresh owner thread for the next caller
+                inf_ = self.perc.sched.in_flight()
+                if inf_ and inf_.get("kind") == "live":
+                    held = bool(self.perc.reset_sam3("scan-time check abandoned"))
             except Exception:
                 pass
             self.event("scan_watch_abandoned", after_s=round(time.time() - float(self.watch_fut_t), 1), sam3_lock_reset=bool(held))
@@ -3218,18 +3272,137 @@ class Go2CafeController:
                     self._note_people([p_["xy"] for p_ in r.get("people", [])], float(r["sim_t"]))
                     self.counts["scan_watch_checks"] = self.counts.get("scan_watch_checks", 0) + 1
                     if r.get("people"):
-                        self.event("people_seen", sim_t_frame=r["sim_t"], people=r["people"], during="scan")
+                        self.event("people_seen", sim_t_frame=r["sim_t"], people=_no_crop(r["people"]), during="scan")
             except Exception as e:                         # a raised watch worker: counted only, watchdog untouched
                 self.counts["scan_watch_errors"] = self.counts.get("scan_watch_errors", 0) + 1
                 self.event("scan_watch_error", error=f"{type(e).__name__}: {e}"[:200])
             self.watch_fut = None
         busy_scan = isinstance(self.task, SurveyTask) and self.task.stage in ("scan_wait", "describe_wait")
-        if (busy_scan and self.scan_watch_s and getattr(self, "watch_fut", None) is None
+        if (busy_scan and self.scan_watch_s and not getattr(self, "live_on", False) and getattr(self, "watch_fut", None) is None
                 and t - float(getattr(self, "last_watch_t", -1e9)) >= self.scan_watch_s):
             fr = self.capture()
             if fr is not None:
                 self.watch_fut = self.watch_pool.submit(_scan_watch_job, self.perc, self.body.process, self.body.K, fr)
                 self.watch_fut_t, self.last_watch_t = time.time(), t
+
+
+    # ---------------- livePerception: camera agent, tracker, Cosmos validation ----------------
+    def _live_tick(self, t) -> None:
+        """Control-step side of the camera agent: drain a finished frame, start the next one (latest frame), collect Cosmos
+        answers. Constant time, never waits; the work runs on the camera-agent and validation workers."""
+        if not getattr(self, "live_on", False) or not self.body.ensure_bound():
+            return
+        lf = self.live_fut
+        if lf is not None and not lf.done() and time.time() - self.live_fut_t > self.scan_watch_stall_s:
+            self.counts["live_abandoned"] = self.counts.get("live_abandoned", 0) + 1
+            reset_ = None
+            try:
+                inf_ = self.perc.sched.in_flight()
+                if inf_ and inf_.get("kind") == "live":
+                    reset_ = self.perc.reset_sam3("camera-agent frame abandoned")
+            except Exception:
+                pass
+            self.event("live_abandoned", after_s=round(time.time() - self.live_fut_t, 1), sam3_reset=bool(reset_))
+            old_ = self.live_pool
+            self.live_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="go2-camera-agent")
+            try:
+                old_.shutdown(wait=False, cancel_futures=True)
+            except Exception:
+                pass
+            self.live_fut = lf = None
+        if lf is not None and lf.done():
+            self.live_fut = None
+            try:
+                r = lf.result()
+                if r.get("skipped"):
+                    self.counts["live_superseded"] = self.counts.get("live_superseded", 0) + 1
+                elif r.get("error"):                      # counted only: the people watchdog belongs to the safety checks
+                    self.counts["live_errors"] = self.counts.get("live_errors", 0) + 1
+                    if self.counts["live_errors"] in (1, 10, 100):
+                        self.event("live_error", error=str(r["error"])[:200], n=self.counts["live_errors"])
+                else:
+                    self.counts["live_frames"] = self.counts.get("live_frames", 0) + 1
+                    self._note_people([p_["xy"] for p_ in r.get("people", [])], float(r["sim_t"]))
+                    self._live_ingest(r, "camera_agent")
+                    if r.get("people"):
+                        self.event("people_seen", sim_t_frame=r["sim_t"], people=_no_crop(r["people"]), during="camera_agent")
+            except Exception as e:
+                self.counts["live_errors"] = self.counts.get("live_errors", 0) + 1
+                self.event("live_error", error=f"{type(e).__name__}: {e}"[:200])
+        if (self.live_fut is None and t - self.last_live_t >= self.live_period_s and t - self.last_frame_t >= 0.9 * self.live_period_s
+                and not self._scan_sam_due()):
+            fr = self.capture()
+            if fr is not None:
+                self.live_fut = self.live_pool.submit(_live_job, self.perc, self.body.process, self.body.K, fr)
+                self.live_fut_t, self.last_live_t = time.time(), t
+        for tid, res, fsim in self.vq.pump():
+            if self.tracker.apply_validation(tid, res, fsim):
+                self.ready_now = True
+                self.event("person_validated", track=tid, frame_sim_t=fsim, **{k: res.get(k) for k in ("state", "posture", "appearance", "wall_s", "why")})
+        for gone in self.tracker.prune(t):
+            (getattr(self, "live_crops", None) or {}).pop(gone, None)
+
+    def _live_ingest(self, r, source: str, scan: Optional[dict] = None) -> None:
+        """One frame's persons (camera agent, safety check or scan view) into the tracker; new or changed tracks go to the
+        Cosmos validation queue (bounded, latest crop wins) and make the host publish at once."""
+        if not getattr(self, "live_on", False):
+            return
+        fs = float(r.get("sim_t") or self.sim_t)
+        self.last_frame_t = max(self.last_frame_t, fs)
+        dets = [{k: v for k, v in p_.items() if k != "_crop"} for p_ in r.get("people", [])]
+        n0 = self.tracker.n
+        changed = self.tracker.update(dets, fs, source)
+        crops = getattr(self, "live_crops", None)
+        if crops is None:
+            crops = self.live_crops = {}
+        for p_, tid in zip(r.get("people", []), self.tracker.last_ids):
+            if p_.get("_crop") is not None:
+                crops[tid] = p_["_crop"]
+            if p_.get("vlm_confirmed"):                   # a scan view's Cosmos point inside the mask: confirmed by the scan
+                self.tracker.apply_validation(tid, {"state": "confirmed", "posture": p_.get("vlm_posture"), "appearance": p_.get("appearance"),
+                                                    "model": f"{self.perc.vlm} pointing (survey scan)", "why": "VLM point inside the SAM 3 mask"}, fs)
+        for tid in changed:
+            tr = self.tracker.tracks.get(tid) or {}
+            st = (tr.get("validation") or {}).get("state")
+            new = int(tid.rsplit("-", 1)[1]) > n0
+            if new:
+                self.live_latency.append({"track": tid, "frame_sim_t": fs, "drained_sim_t": round(self.sim_t, 3), "wall": round(time.time(), 3),
+                                          "source": source})
+                self.live_latency = self.live_latency[-400:]
+            if st != "confirmed" or new:
+                self.vq.want(tid, crops.get(tid), fs, "new track" if new else f"changed ({tr.get('motion')}, {tr.get('posture')})", force=new)
+        if changed:
+            self.ready_now = True
+
+    def _scan_sam_due(self) -> bool:
+        """A survey / look_around view is settling or its SAM 3 call has not finished: the camera agent makes no SAM 3 call of its
+        own (the view is itself a camera frame for the tracker), so scans never wait behind a live check."""
+        tk = self.task
+        if not isinstance(tk, SurveyTask):
+            return False
+        if tk.stage == "settle":
+            return True
+        if tk.stage == "scan_wait":
+            return float(self.perc.done_t.get("scan", 0.0)) < float(getattr(tk, "fut_t", 0.0) or 0.0)
+        return False
+
+    def _track_annotate(self, row) -> Dict[str, Any]:
+        sig_c = self.own_sigma_checked()
+        pos_std = 0.25 + float(self.own_sigma())
+        table, tsrc, seat, sd = assign_table(row["xy"], self.prior, self.obs_tables, pos_std, sig_c, self.sigma_walk_limit)
+        return {"std": round(pos_std, 3), "table": table, "table_source": tsrc, "nearest_seat": seat["id"] if sd < 1.0 else None,
+                "seat_dist_m": round(float(sd), 3), "observer": ROBOT,
+                "sensor": "go2 head D435i: SAM 3 person mask + aligned depth (camera agent / person checks / survey scans), Cosmos validation"}
+
+    def person_tracks(self) -> List[Dict[str, Any]]:
+        return self.tracker.publish(self._track_annotate) if getattr(self, "live_on", False) else []
+
+    def _note_tables(self, sc) -> None:
+        """Tables a scan view measured (SAM 3 + depth) for the live table assignment: newest per mapped table."""
+        for tb in sc.get("tables", []) or []:
+            if "xy" not in tb or not tb.get("mapped_id"):
+                continue
+            self.obs_tables = [o for o in self.obs_tables if o["mapped_id"] != tb["mapped_id"]] + [{"xy": np.asarray(tb["xy"], float), "mapped_id": tb["mapped_id"]}]
 
     def _note_people(self, xys, sim_t: float, source: str = "people_check", confirmed: bool = False) -> None:
         """Person floor positions from this robot's own head camera at frame time sim_t: navigation obstacles (nav_people keeps
