@@ -3309,6 +3309,17 @@ def run_from_spout(ep, o=None, goal=None, side=None):
         _hook("after_slide_out", ep, side)          # primitive mode: wrist re-observation of the cup as soon as it is out of the brew head (F9)
     if _SPLIT["mode"] == "pick":            # F8: pick from the machine slot = grasp, lift, slide out of the brew head
         return {"ok": True, "picked": True, "failure": None, "arm": side, "skill": "run_from_spout", "slide_out_raise": getattr(ep, "slide_out_raise", None)}
+    if _fx("carry_start_escape", 1):
+        # fixBuild3ah (60029b on c801970, handover place 0007): after the slide-out the MEASURED left arm sat 6.4 mm from stand_1
+        # (elbow sphere; command 7.9 mm, measured J2 0.72 deg below the command), inside cuRobo's margin, so the carry start was
+        # infeasible: ik_rank returned 0 solutions and plan_pose status none for every placing yaw. Same certified command-space
+        # start escape (cup attached) as before the slide-out; None (no motion) when the measured start is already free.
+        pc0_ = _cup_pose(ep)
+        esc_c_ = _escape_start(ep, side, osph, obs=obs, label="carry.start", attach=_held_model(o, pc0_["pos"], pc0_["quat"]),
+                               other_held=_other_held(ep, side), grip=C.GRIPPER_CLOSED)
+        if isinstance(getattr(ep, "grasp_diag", None), dict):
+            ep.grasp_diag["carry_start_escape"] = esc_c_
+        ep.carry_start_escape = esc_c_
     tcp, _ = _tcp(ep, side); off0 = tcp - np.asarray(_cup_pose(ep)["pos"]); p0 = _cup_pose(ep)
     spot = np.array([goal["xy"][0], goal["xy"][1], goal["z_base"] + 0.003])
     # cup-reliability round 1: the placing tool yaw may differ from the reach-in yaw (axisymmetric cup): plan the carry
@@ -3327,7 +3338,8 @@ def run_from_spout(ep, o=None, goal=None, side=None):
             why.append(f"descend {dd:+d}: " + str(r4.get("status") or r4.get("error"))); continue
         gq = gq_d; dt = _tool_axis({"yaw": math.atan2(dt[1], dt[0]) + dy}); break
     else:
-        return {"ok": False, "failure": "plan carry/descend to the goal: " + "; ".join(why[:6]), "arm": side}
+        return {"ok": False, "failure": "plan carry/descend to the goal: " + "; ".join(why[:6]), "arm": side,
+                "carry_start_escape": getattr(ep, "carry_start_escape", None)}
     held_follow(ep, side, r3["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
     ep.phase = "descend"
     # re-plan the descend from the measured state (the carry was executed with tracking error); same attach rules
@@ -3343,7 +3355,8 @@ def run_from_spout(ep, o=None, goal=None, side=None):
     ep.phase = "settle"; ep.step(int(0.8 * PHYS_HZ))
     s = cfg["tasks"]["cup_place"]["success"]
     chk = success.placed(ep.track[-12:], goal["xy"], goal["z_base"], s["pos_tol_m"], s["upright_tol_deg"], s["stable_s"], ep.grip_closed[-12:], REC_HZ)
-    return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side, "retreat_planned": bool(r5.get("success")), "mix": list(mix), "mix_tried": tried}
+    return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side, "retreat_planned": bool(r5.get("success")), "mix": list(mix), "mix_tried": tried,
+            "carry_start_escape": getattr(ep, "carry_start_escape", None)}
 
 
 def run_make_coffee(ep):
@@ -5712,6 +5725,8 @@ def run_station_primitives(ep):
                 r_ = run_side_place(ep, o_p, goal, side, lidded=False); release = dst["xy"]
         finally:
             _SPLIT["mode"] = None
+        if "carry_start_escape" in r_:           # fixBuild3ah: held-cup start escape before the carry (None = start was free)
+            meas["carry_start_escape"] = r_.get("carry_start_escape")
         rt_ = {k_: r_.get(k_) for k_ in ("retreat_planned", "retreat_mode", "retreat_tries", "retreat_escape") if k_ in r_}
         if rt_:          # fixBuild3y: the release retreat is reported (run 6 0009 left the open gripper at the cup unreported)
             meas["release_retreat"] = rt_
