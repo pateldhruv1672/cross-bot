@@ -2972,23 +2972,78 @@ def _tool_dir_from_quat(quat):
     return np.array([2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)])
 
 
-def _escape_start(ep, side, osph, obs=None, label="retreat"):
+def _attach_moved(side, attach, q_ref, q_new):
+    """fixBuild3ad: a held payload given in the world frame at joints q_ref, re-expressed after the tool moved to q_new (rigid
+    transform of the tool pose by planner FK; box pose and explicit spheres). Unchanged when q_new equals q_ref."""
+    if attach is None or np.allclose(np.asarray(q_ref, float)[:7], np.asarray(q_new, float)[:7], atol=1e-7):
+        return attach
+    fa = pl.fk(side=side, q=[float(v) for v in list(q_ref)[:7]]); fb = pl.fk(side=side, q=[float(v) for v in list(q_new)[:7]])
+    Ra, Rb = _qmat(fa["quat"]), _qmat(fb["quat"]); pa, pb = np.asarray(fa["pos"], float), np.asarray(fb["pos"], float); Rd = Rb @ Ra.T
+    mv = lambda p_: (Rd @ (np.asarray(p_, float) - pa) + pb).tolist()
+    qa_ = list(fa["quat"]); qd_ = W.qmul(list(fb["quat"]), [qa_[0], -qa_[1], -qa_[2], -qa_[3]])
+    out = dict(attach)
+    if attach.get("box") is not None:
+        b_ = dict(attach["box"]); b_["pos"] = mv(b_["pos"]); b_["quat"] = W.qmul(qd_, list(b_.get("quat") or [1.0, 0.0, 0.0, 0.0])); out["box"] = b_
+    if attach.get("spheres") is not None:
+        out["spheres"] = [mv(s_[:3]) + [float(s_[3])] for s_ in attach["spheres"]]
+    return out
+
+
+def _escape_start(ep, side, osph, obs=None, label="retreat", attach=None, other_held=None, grip=None):
     """fixBuild3y (agentic run 6, 0009/0010/0012): after a table place with a low grasp the open gripper rested 5.07 mm above
     the table, inside cuRobo's 5 mm margin, so the START state was infeasible and every retreat plan (9 tries) and every later
     approach plan (29) failed; the open gripper stayed around the cup. If the current joints are in collision for the planner,
-    lift the tool straight up a few mm (IK seeded at the current joints, joint-interpolated path, max 6 deg per joint) before
-    planning. Accepted only if the path never comes closer than 1 mm to an obstacle unpadded, the margin violations are a prefix
-    (moving away), the end state is free and the path is free of self-collision and joint-window limits. Labelled
-    XARM-START-ESCAPE. Returns None when the start is already free."""
+    lift the tool straight up a few mm (IK, joint-interpolated path, max 6 deg per joint) before planning. Accepted only if the
+    path never comes closer than 1 mm to an obstacle unpadded, the margin violations are a prefix (moving away), the end state
+    is free and the path is free of self-collision and joint-window limits. Labelled XARM-START-ESCAPE. None when already free.
+    fixBuild3ad (agentic run 8 0009 on 77323be; 60012 on 77323be): the 8 mm lift was planned from the MEASURED joints, which sit
+    below the command under gravity (J2 ~0.7 deg), so the command first dropped to the sagged pose and the arm rose only 0.6 mm
+    (tool 6.93 -> 6.8 mm above the table, still inside the margin); all 9 retreat plans then failed and the open gripper stayed
+    around the cup. Now (as fixBuild3ab) the lift starts from the last COMMANDED joints when the measured-to-command gap is at most
+    REPICK_CMD_GAP_MAX_DEG, its target is the commanded tool pose raised by dz, and the path is certified from the measured joints
+    (measured start + commanded path). After the move the MEASURED joints are checked; if they are still inside the margin the next
+    larger lift is tried. With attach (held cup) the same lift frees a held-cup start (slide out of the brew head)."""
     obs = W.static_obstacles(geo) if obs is None else obs
-    q0 = [float(v) for v in ep.q(side)[:7]]
-    c0 = pl.check_path(side=side, q_path=[q0, q0], obstacles=obs, other_spheres=osph, check_gripper=True)
+    held_ = attach is not None; grip = C.GRIPPER_OPEN if grip is None else grip
+    q_att = np.asarray(ep.q(side), float)[:7]          # the held-cup payload is given in the world at the measured start
+
+    def _chk(qp, ob_, os_, gr_=True, kk_=None):
+        # the held payload moves with the tool: re-express it at the first sample of this check (rigid tool transform from q_att)
+        if kk_ is None:
+            kk_ = {"other_held": other_held} if other_held is not None else {}
+            if held_:
+                kk_["attach"] = _attach_moved(side, attach, q_att, qp[0])
+        return pl.check_path(side=side, q_path=[list(map(float, x)) for x in qp], obstacles=ob_, other_spheres=os_, check_gripper=gr_, **kk_)
+
+    def _unp(c_):
+        g_ = c_.get("gate") or {}; vs_ = [((g_.get(k_) or {}).get("unpadded_min_mm")) for k_ in (("gripper", "held") if held_ else ("gripper",))]
+        vs_ = [float(v_) for v_ in vs_ if v_ is not None]
+        return min(vs_) if vs_ else 0.0
+
+    def _ob(c_):
+        g_ = c_.get("gate") or {}; k_ = "held" if (held_ and (g_.get("held") or {}).get("unpadded_min_mm") is not None) else "gripper"
+        return (g_.get(k_) or {}).get("unpadded_obstacle")
+
+    qm0 = np.asarray(ep.q(side), float)[:7]
+    c0 = _chk([qm0, qm0], obs, osph)
     if c0.get("success"):
         return None
-    f0 = pl.fk(side=side, q=q0); tcp0 = np.asarray(f0["pos"], float); qa = np.asarray(q0, float); tried = []
-    start_gate = (c0.get("gate") or {}).get("gripper") or {}
+    start_gap = round(_unp(c0), 2); start_obj = _ob(c0)
+    cs_ = {"applied": False}
+    tg_ = (getattr(ep, "tgt", None) or {}).get(side)
+    if tg_ is not None and _fx("escape_command_space", 1):
+        qc_ = np.asarray(tg_[0], float)[:7]; gp_ = float(np.degrees(np.abs(qc_ - qm0)).max()); cs_["gap_deg"] = round(gp_, 2)
+        lim_ = float(_fx("escape_cmd_gap_max_deg", REPICK_CMD_GAP_MAX_DEG))
+        if gp_ <= lim_:
+            cs_["applied"] = True
+        else:
+            cs_["why"] = "measured-to-command gap %.2f deg over %.1f deg: lift planned from the measured joints" % (gp_, lim_)
+    qbase = np.asarray(tg_[0], float)[:7] if cs_["applied"] else qm0
+    f0 = pl.fk(side=side, q=qbase.tolist()); tcp0 = np.asarray(f0["pos"], float); tried = []; moved = None
     for dz in ESCAPE_DZ_M:
-        ik = pl.ik_rank(side=side, q_now=q0, poses=[{"pos": (tcp0 + np.array([0.0, 0.0, dz])).tolist(), "quat": list(f0["quat"])}], obstacles=obs, other_spheres=osph)
+        qm = np.asarray(ep.q(side), float)[:7]
+        qa = np.asarray(ep.tgt[side][0], float)[:7] if cs_["applied"] else qm
+        ik = pl.ik_rank(side=side, q_now=qa.tolist(), poses=[{"pos": (tcp0 + np.array([0.0, 0.0, dz])).tolist(), "quat": list(f0["quat"])}], obstacles=obs, other_spheres=osph)
         if not ik.get("success"):
             tried.append({"dz_mm": dz * 1e3, "why": "ik: %s" % ik.get("status")}); continue
         q1 = np.asarray(ik["per_pose"][0]["q"], float); dmax = float(np.degrees(np.abs(q1 - qa)).max())
@@ -2996,35 +3051,65 @@ def _escape_start(ep, side, osph, obs=None, label="retreat"):
             tried.append({"dz_mm": dz * 1e3, "why": "ik needs %.1f deg on one joint" % dmax}); continue
         n = max(2, int(math.ceil(dmax / 0.25)) + 1)
         path = [(qa + (q1 - qa) * t).tolist() for t in np.linspace(0.0, 1.0, n)]
-        cf = pl.check_path(side=side, q_path=path, obstacles=[], other_spheres=None, check_gripper=False)
-        ct = pl.check_path(side=side, q_path=path, obstacles=obs, other_spheres=osph, check_gripper=True)
-        g = (ct.get("gate") or {}).get("gripper") or {}; bad = int(ct.get("curobo_infeasible") or 0)
-        tail = pl.check_path(side=side, q_path=path[bad:] if bad < n else [path[-1], path[-1]], obstacles=obs, other_spheres=osph, check_gripper=True) if bad < n else {"success": False}
-        zs = [pl.fk(side=side, q=p_)["pos"][2] for p_ in path]
+        pathm = [qm.tolist()] + path if cs_["applied"] else path          # certified from the measured joints
+        cf = _chk(path, [], None, False, {})
+        ct = _chk(pathm, obs, osph); bad = int(ct.get("curobo_infeasible") or 0); nm = len(pathm)
+        tail = _chk(pathm[bad:] if bad < nm - 1 else [pathm[-1], pathm[-1]], obs, osph) if bad < nm else {"success": False}
+        zs = [pl.fk(side=side, q=p_)["pos"][2] for p_ in pathm]
         rise = all(b_ >= a_ - 1e-4 for a_, b_ in zip(zs, zs[1:]))
-        unp = g.get("unpadded_min_mm"); unp = float(unp) if unp is not None else 0.0
+        unp = _unp(ct)
         why = None if (cf.get("success") and tail.get("success") and ct.get("curobo_first_infeasible") in (0, None) and rise and unp >= 1.0) else \
             "not accepted: self/limits %s, free tail %s, rises %s, unpadded min %.2f mm" % (cf.get("success"), tail.get("success"), rise, unp)
         if why:
             tried.append({"dz_mm": dz * 1e3, "why": why}); continue
-        ep.follow(side, {"q": path, "dt": max(0.05, (dz / 0.01) / (n - 1))}, C.GRIPPER_OPEN)
-        out = {"ok": True, "dz_mm": round(dz * 1e3, 1), "joint_max_deg": round(dmax, 2), "samples": n, "in_margin_prefix": bad,
-               "start_gripper_gap_mm": start_gate.get("unpadded_min_mm"), "start_obstacle": start_gate.get("unpadded_obstacle"), "tried": tried}
-        _fallback("XARM-START-ESCAPE", label, "start state inside the planner margin (%s, %s mm unpadded): straight %.0f mm lift before planning"
-                  % (start_gate.get("unpadded_obstacle"), start_gate.get("unpadded_min_mm"), dz * 1e3))
-        return out
-    return {"ok": False, "start_gripper_gap_mm": start_gate.get("unpadded_min_mm"), "start_obstacle": start_gate.get("unpadded_obstacle"), "tried": tried,
-            "status": c0.get("status")}
+        tr_ = {"q": path, "dt": max(0.05, (dz / 0.01) / (n - 1))}
+        held_follow(ep, side, tr_, grip) if held_ else ep.follow(side, tr_, grip)
+        qe = np.asarray(ep.q(side), float)[:7]; ce = _chk([qe, qe], obs, osph)
+        moved = {"dz_mm": round(dz * 1e3, 1), "joint_max_deg": round(dmax, 2), "samples": n, "in_margin_prefix": bad,
+                 "measured_end_free": bool(ce.get("success")), "measured_end_gap_mm": round(_unp(ce), 2),
+                 "measured_rise_mm": round((pl.fk(side=side, q=qe.tolist())["pos"][2] - pl.fk(side=side, q=qm0.tolist())["pos"][2]) * 1e3, 1)}
+        if ce.get("success"):
+            out = dict(moved, ok=True, command_space=cs_, start_gripper_gap_mm=start_gap, start_obstacle=start_obj, tried=tried, held=held_)
+            _fallback("XARM-START-ESCAPE", label, "start state inside the planner margin (%s, %s mm unpadded): straight %.0f mm lift%s before planning; measured end %.1f mm"
+                      % (start_obj, start_gap, dz * 1e3, " in command space" if cs_["applied"] else "", moved["measured_end_gap_mm"]))
+            return out
+        tried.append(dict(moved, why="moved; measured end still inside the margin"))
+    if moved is not None:
+        _fallback("XARM-START-ESCAPE", label, "start state inside the planner margin (%s, %s mm unpadded): lifted up to %.0f mm%s but the measured end is still inside the margin (%.1f mm)"
+                  % (start_obj, start_gap, moved["dz_mm"], " in command space" if cs_["applied"] else "", moved["measured_end_gap_mm"]))
+    return {"ok": False, "moved": moved is not None, "command_space": cs_, "start_gripper_gap_mm": start_gap, "start_obstacle": start_obj, "tried": tried,
+            "status": c0.get("status"), "held": held_}
 
 
-def _pick_start_free(ep, side, src_xyz, cup_h=0.10):
+OTHER_ARM_NEAR_M = 0.10           # fixBuild3ad: the other arm's measured spheres closer than this to the cup column -> clear it before a pick
+OTHER_ARM_CLEAR_FAILED = "OTHER-ARM-CLEAR-FAILED"   # fixBuild3ad: distinct pick outcome: the other arm could not be cleared, nothing moved for the pick
+
+
+def _arm_near_object(ep, side, xyz, h=0.10, r=0.045):
+    """fixBuild3ad: smallest gap (m) between the arm's collision spheres at its MEASURED joints (planner FK) and the cup column at
+    the remembered position (radius r, height h). Shared memory + own joint encoders only; no simulator state."""
+    best = None
+    try:
+        c0 = np.asarray(xyz, float)
+        for s_ in pl.spheres(side=side, q=ep.q(side).tolist()):
+            cx_, cy_, cz_, rr_ = [float(v) for v in s_[:4]]
+            dxy = max(0.0, math.hypot(cx_ - c0[0], cy_ - c0[1]) - r)
+            dzz = 0.0 if c0[2] <= cz_ <= c0[2] + h else min(abs(cz_ - c0[2]), abs(cz_ - c0[2] - h))
+            d_ = math.hypot(dxy, dzz) - rr_; best = d_ if best is None else min(best, d_)
+    except Exception as ex_:
+        return {"near": None, "error": "%s: %s" % (type(ex_).__name__, str(ex_)[:120])}
+    lim_ = float(_fx("other_arm_near_m", OTHER_ARM_NEAR_M))
+    return {"near": best is not None and best < lim_, "min_gap_m": None if best is None else round(best, 3), "limit_m": lim_}
+
+
+def _pick_start_free(ep, side, src_xyz, cup_h=0.10, reset_backout=True):
     """fixBuild3y (agentic run 6 0010/0012): a pick that starts with the open gripper still at the cup (an earlier release
     without retreat) cannot plan any approach: the start is inside the cup and support. Before planning: escape a start inside
     the planner margin (_escape_start), and when the tool is at the remembered cup (xy within 5 cm, at grasp height) back off
     along the tool axis (_retreat). Remembered cup position only (shared memory), no simulator state. None when not needed."""
     other = "right" if side == "left" else "left"; osph = pl.spheres(side=other, q=ep.q(other).tolist())
     esc = _escape_start(ep, side, osph, label="pick.start")
-    if esc is None or esc.get("ok"):          # fixBuild3aa: the start is validated free (or escaped by a certified lift): planned motion may resume
+    if reset_backout and (esc is None or esc.get("ok")):          # fixBuild3aa: the start is validated free (or escaped by a certified lift): planned motion may resume
         ep._backout_refused = None
     f = pl.fk(side=side, q=[float(v) for v in ep.q(side)[:7]]); tcp = np.asarray(f["pos"], float)
     d_xy = float(np.linalg.norm(tcp[:2] - np.asarray(src_xyz[:2], float))); z0 = float(src_xyz[2])
@@ -3048,7 +3133,7 @@ def _retreat(ep, side, tcp, dt, gq, osph):
     # fixBuild3k: retries on by default (3h 60004: the tray retreat was not planned and the open gripper stayed around the cup)
     dists = (0.10, 0.10, 0.08, 0.12, 0.10, 0.08) if _fx("retreat_retry", True) else (0.10,)
     esc = _escape_start(ep, side, osph)          # fixBuild3y: a release inside the planner margin made every retreat plan fail
-    if esc is not None and esc.get("ok"):
+    if esc is not None and (esc.get("ok") or esc.get("moved")):         # fixBuild3ad: also after a lift that did not fully free it
         tcp = _tcp(ep, side)[0]
     for n_, d_ in enumerate(dists):
         r_ = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - d_ * dt).tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
@@ -3147,6 +3232,16 @@ def run_from_spout(ep, o=None, goal=None, side=None):
     elif _SPLIT["mode"] != "place":          # F8: in place mode the slide out already happened in pick
         ep.phase = "slide_out"
         pc_ = _cup_pose(ep)
+        if _fx("slide_out_start_escape", 1):
+            # fixBuild3ad (60012 on 77323be): after the replayed lift the held cup sat 1.98 mm above the base plinth (inside the margin;
+            # measured arm below the command), so the start was infeasible and every slide-out and raise plan returned status none.
+            # Free the start with the certified command-space lift (cup attached) before planning; the slide-out pads are unchanged.
+            esc_ = _escape_start(ep, side, osph, obs=_slide_pad(obs), label="slide_out.start", attach=_held_model(o, pc_["pos"], pc_["quat"]),
+                                 other_held=_other_held(ep, side), grip=C.GRIPPER_CLOSED)
+            if isinstance(getattr(ep, "grasp_diag", None), dict):
+                ep.grasp_diag["slide_out_escape"] = esc_
+            if esc_ is not None and (esc_.get("ok") or esc_.get("moved")):
+                pc_ = _cup_pose(ep); tcp, _ = _tcp(ep, side)
         segs_, inf_ = _slide_out_raise(side, ep.q(side).tolist(), tcp, gq, dt, obs, osph,
                                        lambda dz: _held_model(o, [pc_["pos"][0], pc_["pos"][1], pc_["pos"][2] + dz], pc_["quat"]),
                                        upright=_upright(ep, side), other_held=_other_held(ep, side))
@@ -4855,11 +4950,25 @@ def run_station_primitives(ep):
         ok = [s for s, ds in d.items() if max(ds) <= ARM_REACH_M]
         return (min(ok, key=lambda s: max(d[s])) if ok else None), d
 
-    def clear_other(side):
+    def clear_other(side, near_xyz=None, cup_h=0.10):
         other = "right" if side == "left" else "left"
-        if not away[other] or (_CUPEST is not None and _CUPEST.held == other):
+        if _CUPEST is not None and _CUPEST.held == other:
             return None
+        # fixBuild3ad (agentic run 8 0010/0012 on 77323be): the left gripper stayed open around the cup after a place without
+        # retreat; the clear home planned from that start (inside the margin) failed silently and the right arm's grasp goals all
+        # collided with the left arm. Before a pick: clear the other arm when it is flagged away OR its measured spheres are within
+        # OTHER_ARM_NEAR_M of the remembered cup; first recover its start (command-space escape, back off along the tool axis at the
+        # cup), then the checked plan home. The caller refuses the pick when this fails.
+        near_ = _arm_near_object(ep, other, near_xyz, cup_h) if near_xyz is not None else None
+        if not away[other] and not (near_ or {}).get("near"):
+            return None
+        rec_ = _pick_start_free(ep, other, near_xyz, cup_h, reset_backout=False) if near_xyz is not None else None
         r_ = _clear_arm(ep, other, ep.sc["objects"][0]); away[other] = not r_["ok"]
+        r_ = dict(r_, near=near_, start_recovery=rec_)
+        if near_xyz is not None:
+            r_["near_after"] = _arm_near_object(ep, other, near_xyz, cup_h)
+            if r_["ok"] and (r_["near_after"] or {}).get("near"):
+                r_.update(ok=False, failure="cleared home but its measured spheres are still %.3f m from the cup (limit %.2f m)" % (r_["near_after"]["min_gap_m"], r_["near_after"]["limit_m"]))
         stages.append(dict(r_, stage="arm_clear_%s" % other)); return r_
 
     def fact_obs(eid, rm, sensor):
@@ -5396,7 +5505,12 @@ def run_station_primitives(ep):
                 CALIB_INFO.update(done=True, why="calibration failed: %s: %s" % (type(ex_).__name__, str(ex_)[:160]))
         if _cal_refuse(side):
             return False, _cal_refuse(side), {"measured": dict(meas, station_calibration=calibration())}
-        clear_other(side); o_p = ep.sc["objects"][0]; ep.grasp_diag = None
+        oc_ = clear_other(side, near_xyz=src["xyz"], cup_h=float(SIZE["model"].get("h", 0.1)))      # fixBuild3ad
+        if oc_ is not None:
+            meas["other_arm_clear"] = {k_: oc_.get(k_) for k_ in ("ok", "failure", "arm", "near", "near_after", "start_recovery", "max_single_joint_deg", "lifted_first_m")}
+            if not oc_.get("ok"):
+                return False, "%s: %s arm could not be cleared before the pick (%s); nothing moved for the pick" % (OTHER_ARM_CLEAR_FAILED, oc_.get("arm"), oc_.get("failure")), {"measured": meas}
+        o_p = ep.sc["objects"][0]; ep.grasp_diag = None
         if TRACE is not None:
             TRACE.reset("pick %s for %s (%s arm)" % (eid, ft, side))
         ep._repick = pm_ if (pm_ is not None and pm_.get("arm") == side) else None; ep._repick_result = None; ep._repick_rejected = None
@@ -5531,7 +5645,7 @@ def run_station_primitives(ep):
         if rt_:          # fixBuild3y: the release retreat is reported (run 6 0009 left the open gripper at the cup unreported)
             meas["release_retreat"] = rt_
             if rt_.get("retreat_planned") is False:
-                _fallback("XARM-RETREAT-NONE", "place", "no retreat after the release: the open gripper stays at the cup; the next pick backs off first")
+                _fallback("XARM-RETREAT-NONE", "place", "no retreat after the release: the open gripper stays at the cup; the next pick (either arm) recovers and clears it first, a failed clear refuses that pick")
         r_["stage"] = "place:%s->%s" % (eid, tid); stages.append(r_)
         return after_place(eid, tid, dst, r_, release, meas)
 
