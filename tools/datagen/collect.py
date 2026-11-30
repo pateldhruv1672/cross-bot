@@ -904,6 +904,15 @@ def _slide_out_raise(side, q0, tcp0, quat, dt, obs, osph, attach_at, **kw):
         info["start_check"] = st_
     except Exception as ex_:
         info["start_check"] = {"error": "%s: %s" % (type(ex_).__name__, str(ex_)[:160])}
+    # fixBuild3t (coordinator): save the planning world so the failed slide out can be replayed offline with the same planner
+    # calls (plan_waypoints / check_path: default-padded obstacles, slide-pad names, the opposite arm, the held cup as attached).
+    try:
+        jd_ = lambda v: v.tolist() if hasattr(v, "tolist") else str(v)
+        info["world"] = json.loads(json.dumps({"side": side, "q0": list(q0)[:7], "tcp0": list(tcp0), "quat": list(quat), "dt": list(dt),
+                                               "obstacles": obs_raw, "slide_padded": [b.get("name") for b in obs if b.get("gripper_pad_scale") is not None],
+                                               "other_spheres": osph, "attach_at_0": attach_at(0.0), "kw": dict(kw)}, default=jd_))
+    except Exception as ex_:
+        info["world"] = {"error": "%s: %s" % (type(ex_).__name__, str(ex_)[:160])}
     return None, info
 
 
