@@ -423,20 +423,39 @@ class Episode:
                 sw_["end_err_after_settle_deg"] = (getattr(self, "last_settle", None) or {}).get("max_joint_err_deg"); sw_["settle_s"] = settle_s
                 self.slow_swings = list(getattr(self, "slow_swings", None) or []) + [sw_]; self._last_swing = None
 
-    def settle(self, side, max_s):
+    def settle(self, side, max_s, _retry=True):
         """Hold the final target until the joints stop converging (bounded). Without it the next segment was planned from
         a state still lagging the previous trajectory by up to 6 deg on joint 2 (flow_v1: the slide into the cup slot then
         started 30 mm low and drove the cup into the drip-tray edge). Steady gravity sag (~0.6 deg) remains."""
-        c = self.ctl[side]; prev = None; k = 0
+        c = self.ctl[side]; prev = None; k = 0; j2tr = []
         while k < int(max_s * PHYS_HZ):
-            err = float(np.max(np.abs(np.degrees(self.tgt[side][0] - self.q(side)))))
+            ev_ = np.degrees(self.tgt[side][0] - self.q(side)); err = float(np.max(np.abs(ev_)))
+            if len(j2tr) < 60 and k % (4 * SUB) == 0:
+                j2tr.append(round(float(ev_[1]), 2))         # fixBuild3i: joint 2 error across the settle window
             if err < SETTLE_TOL_DEG or (prev is not None and prev - err < 0.002):
                 break
             prev = err; self.step(SUB); k += SUB
         e_deg = np.degrees(self.tgt[side][0] - self.q(side)); j = int(np.argmax(np.abs(e_deg)))
         self.last_settle = {"side": side, "steps": k, "max_joint_err_deg": round(err, 3), "worst_joint": j + 1,
                             "joint_err_deg": [round(float(v), 2) for v in e_deg],
-                            "target_deg": [round(float(v), 1) for v in np.degrees(self.tgt[side][0])], "phase": self.phase}
+                            "target_deg": [round(float(v), 1) for v in np.degrees(self.tgt[side][0])], "phase": self.phase,
+                            "j2_err_trace_deg": j2tr, "j2_trace_dt_s": round(4 * SUB / PHYS_HZ, 4)}
+        if err > TRACK_FAIL_DEG and _retry:
+            # fixBuild3i (coordinator): one more settle window, holding the same target for SETTLE_RETRY_S without the convergence
+            # break (no gain change), then judge again; listed as XARM-SETTLE-RETRY
+            first = dict(self.last_settle); kk = 0
+            while kk < int(SETTLE_RETRY_S * PHYS_HZ):
+                self.step(SUB); kk += SUB
+            e2 = np.degrees(self.tgt[side][0] - self.q(side)); err2 = float(np.max(np.abs(e2)))
+            ev = {"side": side, "phase": self.phase, "first": first, "retry_s": SETTLE_RETRY_S, "err_after_retry_deg": round(err2, 3),
+                  "joint_err_after_retry_deg": [round(float(v), 2) for v in e2], "recovered": err2 <= TRACK_FAIL_DEG}
+            self.settle_retries = list(getattr(self, "settle_retries", None) or []) + [ev]
+            _fallback("XARM-SETTLE-RETRY", self.phase or "settle", "%s joint %d %.1f deg off after settle; %.1f deg after a %.1f s retry (%s)" % (
+                side, j + 1, err, err2, SETTLE_RETRY_S, "recovered" if err2 <= TRACK_FAIL_DEG else "still off"))
+            if err2 > TRACK_FAIL_DEG:
+                self._raise_track(side, e2, err2)
+            self.last_settle = dict(first, max_joint_err_deg=round(err2, 3), joint_err_deg=[round(float(v), 2) for v in e2], after_retry=True)
+            return
         if err > TRACK_FAIL_DEG:
             # flow_v5: an RRT approach swept joint 3 by ~200 deg; the simulated arm stalled at 2.6 rad (blocked) while the
             # expert kept executing the next segments from the wrong place. Stop the attempt instead.
@@ -444,6 +463,14 @@ class Episode:
             raise TrackingError(f"{side} arm did not reach the end of the planned trajectory: max joint error {err:.1f} deg (phase {self.phase}; "
                                 f"joint {j + 1} error {e_deg[j]:+.1f} deg at target {np.degrees(self.tgt[side][0][j]):.1f} deg; "
                                 f"all errors {[round(float(v), 1) for v in e_deg]})")
+
+    def _raise_track(self, side, e_deg, err):
+        j = int(np.argmax(np.abs(e_deg)))
+        self.last_settle = dict(getattr(self, "last_settle", None) or {}, max_joint_err_deg=round(err, 3), worst_joint=j + 1,
+                                joint_err_deg=[round(float(v), 2) for v in e_deg], after_retry=True)
+        raise TrackingError(f"{side} arm did not reach the end of the planned trajectory after a settle retry: max joint error {err:.1f} deg (phase {self.phase}; "
+                            f"joint {j + 1} error {e_deg[j]:+.1f} deg at target {np.degrees(self.tgt[side][0][j]):.1f} deg; "
+                            f"all errors {[round(float(v), 1) for v in e_deg]})")
 
     def grip(self, side, to, secs, squeeze=0.06, rate=0.9):
         """Ramp the gripper drive. Closing is force-limited like the real gripper: the target never runs more than
@@ -625,6 +652,31 @@ def _press_physics_diag(ep, side, b, q7):
 
 
 PRESS_OVERSHOOT_M = 0.006       # 4.5 mm gave 3.47 mm travel (TCP ~3.5 mm axially short in sim): 6 mm puts the TCP at the face plane
+PRESS_CORR_TOL_M = 0.0015       # fixBuild3i: pre-press TCP (FK of the measured joints) within this of the planned pre-press pose
+PRESS_CORR_MAX_M = 0.030        # ... correction offset never larger than this
+PRESS_MOTION_COS_MIN = 0.7      # press motion evidence: push force at least this aligned with the press axis
+PRESS_LATERAL_MAX_M = 0.004     # ... and the TCP at the hold within this of the button axis (sideways)
+
+
+def _press_correct(ep, side, pre, qd, obs, osph):
+    """fixBuild3i (coordinator, 60006: TCP 23 mm below the push point at the hold, J2 2.1 deg off under load): before the push,
+    re-measure the TCP from FK of the measured joints at the pre-press pose and correct onto it with short collision-checked moves
+    (closed loop on the robot's own joints; no gain change). The accumulated offset is also applied to the push target."""
+    comp = np.zeros(3); steps = []
+    for i in range(3):
+        tcp, _ = _tcp(ep, side); e = np.asarray(pre, float) - np.asarray(tcp, float)
+        steps.append({"err_mm": [round(float(v) * 1e3, 2) for v in e], "norm_mm": round(float(np.linalg.norm(e)) * 1e3, 2)})
+        if np.linalg.norm(e) < PRESS_CORR_TOL_M or i == 2:
+            break
+        c2 = comp + e
+        if np.linalg.norm(c2) > PRESS_CORR_MAX_M:
+            steps[-1]["stopped"] = "correction would exceed %.0f mm" % (PRESS_CORR_MAX_M * 1e3); break
+        r_ = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (np.asarray(pre, float) + c2).tolist(), "quat": qd}], obstacles=obs, other_spheres=osph)
+        if not r_.get("success"):
+            steps[-1]["stopped"] = "correction move not plannable: %s" % str(r_.get("status") or r_.get("error"))[:80]; break
+        comp = c2; ep.phase = "press_correct"; ep.follow(side, r_["traj"], ep.tgt[side][1]); ep.step(int(0.1 * PHYS_HZ))
+    return {"comp": comp, "comp_mm": [round(float(v) * 1e3, 2) for v in comp], "steps": steps,
+            "ok": steps[-1]["norm_mm"] <= PRESS_CORR_TOL_M * 1e3, "source": "TCP from FK of the measured joints"}
 
 
 def run_press(ep, button=None, expect=None, side=None):
@@ -667,9 +719,12 @@ def run_press(ep, button=None, expect=None, side=None):
     if not r1.get("success"):
         return {"ok": False, "failure": "plan pre-press/stroke: " + "; ".join(why), "arm": side}
     ep.phase = "approach"; ep.follow(side, r1["traj"], ep.tgt[side][1])
-    ep.step(int(0.2 * PHYS_HZ)); _hook("press_pre", ep, side)       # primitive mode: effort baseline at the pre-press pose
+    ep.step(int(0.2 * PHYS_HZ))
+    corr = _press_correct(ep, side, pre, qd, obs, osph)
+    _hook("press_pre", ep, side)       # primitive mode: effort baseline at the (corrected) pre-press pose
     ep.phase = "press"
-    r2 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": push.tolist(), "quat": qd}], obstacles=obs, other_spheres=osph)
+    push_cmd = np.asarray(push, float) + corr["comp"]
+    r2 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": push_cmd.tolist(), "quat": qd}], obstacles=obs, other_spheres=osph)
     if not r2.get("success"):
         return {"ok": False, "failure": "plan press: " + str(r2.get("status") or r2.get("error")), "arm": side}
     ep.follow(side, r2["traj"], ep.tgt[side][1]); ep.step(int(0.3 * PHYS_HZ))
@@ -678,7 +733,9 @@ def run_press(ep, button=None, expect=None, side=None):
     _, nrm = W.button_frame(geo["machine"]["features"], b)
     diag = {"tcp_minus_push_mm": [round(float(v) * 1000, 1) for v in (np.asarray(tcp_end) - push)],
             "axial_short_mm": round(float(np.dot(np.asarray(tcp_end) - push, nrm)) * 1000, 1),
-            "travel_at_hold_mm": round(float(T.button_travel().get(b, 0.0)) * 1000, 2), "line_hits": line_hits}
+            "travel_at_hold_mm": round(float(T.button_travel().get(b, 0.0)) * 1000, 2), "line_hits": line_hits,
+            "press_correction": {k_: v_ for k_, v_ in corr.items() if k_ != "comp"},
+            "lateral_off_axis_mm": round(float(np.linalg.norm((np.asarray(tcp_end) - push) - np.dot(np.asarray(tcp_end) - push, nrm) * np.asarray(nrm))) * 1000, 2)}
     if os.environ.get("CROSSBOT_PRESS_DIAG"):
         try:
             diag["physics"] = _press_physics_diag(ep, side, b, ep.q(side))
@@ -2289,6 +2346,20 @@ def _recover_to(ep, side, q_goal, obs, osph):
     return {"ok": True, "travel_deg": round(joint_travel_deg(ep.q(side), r_["traj"]["q"]), 0)}
 
 
+READY_LIMIT_MARGIN_DEG = 10.0
+SETTLE_RETRY_S = 1.0               # fixBuild3i: one extra settle window before a TrackingError (XARM-SETTLE-RETRY)
+XARM7_LIMITS_DEG = ((-360, 360), (-118, 120), (-360, 360), (-11, 225), (-360, 360), (-97, 180), (-360, 360))     # xarm7 URDF
+
+
+def _near_limit(q, margin_deg=None):
+    m = READY_LIMIT_MARGIN_DEG if margin_deg is None else margin_deg
+    for v, (lo, hi) in zip(list(q)[:7], XARM7_LIMITS_DEG):
+        d = math.degrees(float(v))
+        if d - lo < m or hi - d < m:
+            return True
+    return False
+
+
 def _ensure_ready(ep, side, o, goal, obs, osph, zf):
     """fixBuild3c (coordinator, 60001 root cause): from HOME the side-grasp IK of the table and slot grasps sits on a far branch
     (ranked travel 455-909 deg, joint 7 about 180 deg), so a per-skill reconfiguration over the 450 deg cap was needed. Define a
@@ -2303,8 +2374,13 @@ def _ensure_ready(ep, side, o, goal, obs, osph, zf):
         return ep._ready_diag
     if _SPLIT["mode"] == "place" or (getattr(ep, "holding", None) or {}).get(side):
         return getattr(ep, "_ready_diag", None)
-    cap = _refuse_cap(); cap7 = _refuse_cap7()
-    diag = {"side": side, "cap_deg": cap}
+    cap = _refuse_cap()
+    # fixBuild3i (3g 60001: with the slow-swing policy the refusal cap is infinite, so a READY was chosen at J2 -117.7 deg, at the
+    # -118 deg limit, from which the grasps needed 568/612 deg, more than from HOME): READY candidates are scored with the FIXED grasp
+    # travel caps whatever the swing policy, rejected within READY_LIMIT_MARGIN_DEG of a joint limit, and kept only if their grasp
+    # travel beats HOME's
+    scap = float(_fx("travel_cap_deg", 450.0)); scap7 = float(_fx("j7_travel_cap_deg", 360.0))
+    diag = {"side": side, "cap_deg": cap, "score_cap_deg": scap, "score_cap_j7_deg": scap7, "limit_margin_deg": READY_LIMIT_MARGIN_DEG}
     try:
         d = _spout_dir(side, goal["xy"], SPOUT_MIXES[0]); th = math.atan2(d[1], d[0])
         gt = W.side_grasp_candidates(o, th, spread_deg=(0,), z_frac=zf)[0]
@@ -2324,14 +2400,20 @@ def _ensure_ready(ep, side, o, goal, obs, osph, zf):
                     r2 = _rank1(side, r_[0], PR[k2], obs, osph)
                     if r2 is not None:
                         cands.append(("%s pre-grasp re-seeded from the %s one" % (k2, k), r2[0]))
-        scored = []
+        h_t = _rank1(side, q0, G["table"], obs, osph); h_s = _rank1(side, q0, G["slot"], obs, osph)
+        home_sum = (h_t[1] if h_t else float("inf")) + (h_s[1] if h_s else float("inf"))
+        scored = []; rej = {"over_cap": 0, "near_limit": 0, "not_better_than_home": 0}
         for nm, qc in cands:
+            if _near_limit(qc):
+                rej["near_limit"] += 1; continue
             rt = _rank1(side, qc, G["table"], obs, osph); rs = _rank1(side, qc, G["slot"], obs, osph)
-            if rt is None or rt[1] > cap or rt[2] > cap7:
-                continue
-            ok_s = rs is not None and rs[1] <= cap and rs[2] <= cap7
-            scored.append((0 if ok_s else 1, rt[1] + (rs[1] if ok_s else 0.0), nm, qc, rt[1], rs[1] if rs else None))
-        scored.sort(key=lambda x: (x[0], x[1]))
+            if rt is None or rt[1] > scap or rt[2] > scap7:
+                rej["over_cap"] += 1; continue
+            ok_s = rs is not None and rs[1] <= scap and rs[2] <= scap7
+            if not ok_s or rt[1] + rs[1] >= home_sum:
+                rej["not_better_than_home"] += 1; continue
+            scored.append((0, rt[1] + rs[1], nm, qc, rt[1], rs[1]))
+        scored.sort(key=lambda x: (x[0], x[1])); diag["rejected"] = rej; diag["home_grasp_travel_sum_deg"] = None if home_sum == float("inf") else round(home_sum, 0)
         diag["candidates"] = [{"source": s_[2], "table_grasp_travel_deg": round(s_[4], 0), "slot_grasp_travel_deg": None if s_[5] is None else round(s_[5], 0),
                                "slot_reachable": s_[0] == 0} for s_ in scored[:6]]
         diag["from_home_ranked"] = {"table": None, "slot": None}
@@ -5054,6 +5136,25 @@ def run_station_primitives(ep):
         return dict(rec, stored=True, fact_id=fid)
 
     PRESS = {}
+    PRESS_EMPTY_FILL = 0.10
+
+    def _press_motion(r_, P_):
+        """fixBuild3i robot-side button-motion evidence: fingertip travel along the press axis >= the travel minimum, the push force
+        mostly along the axis (cos >= PRESS_MOTION_COS_MIN) and the TCP at the hold within PRESS_LATERAL_MAX_M of the button axis.
+        Joint encoders + joint efforts only; the simulator's button state is evaluation only."""
+        tr = P_.get("travel_m"); fv = P_.get("force_vec_n"); fa = P_.get("force_along_press_n"); pd_ = r_.get("press_diag") or {}
+        lat = pd_.get("lateral_off_axis_mm"); cos_ = None
+        if fv is not None and fa is not None and float(np.linalg.norm(fv)) > 1e-6:
+            cos_ = float(fa) / float(np.linalg.norm(fv))
+        why = []
+        if tr is None or tr < PRESS_TRAVEL_MIN_M:
+            why.append("travel %s mm < %.1f" % (None if tr is None else round(tr * 1e3, 2), PRESS_TRAVEL_MIN_M * 1e3))
+        if cos_ is None or cos_ < PRESS_MOTION_COS_MIN:
+            why.append("force not along the axis (cos %s < %.2f)" % (None if cos_ is None else round(cos_, 2), PRESS_MOTION_COS_MIN))
+        if lat is None or lat > PRESS_LATERAL_MAX_M * 1e3:
+            why.append("TCP %s mm off the button axis (max %.0f)" % (lat, PRESS_LATERAL_MAX_M * 1e3))
+        return {"motion_ok": not why, "why": "; ".join(why) or "ok", "travel_mm": None if tr is None else round(tr * 1e3, 2),
+                "force_cos_along_axis": None if cos_ is None else round(cos_, 3), "force_vec_n": fv, "lateral_off_axis_mm": lat}
 
     def press_pre(ep_, side):
         PRESS["pre"] = _efforts(ep_, side)
@@ -5100,17 +5201,24 @@ def run_station_primitives(ep):
         refusal = BREWS.press_refusal("customer_cup" if mc0 is not None and in_slot_now(mc0["xyz"], mem) else None)
         if refusal:                    # never a second cycle into a brewed cup (fill not being visible is not a reason to press)
             return False, refusal, {"measured": {"press_refused": "cup already brewed", "brew": BREWS.brewed.get("customer_cup")}}
-        clear_other(side); PRESS.clear()
-        _HOOKS["press_pre"] = press_pre; _HOOKS["press_hold"] = press_hold
-        try:
-            r_ = run_press(ep, button=button, expect={"brewing": button}, side=side)
-        finally:
-            _HOOKS.pop("press_pre", None); _HOOKS.pop("press_hold", None)
-        r_["stage"] = "press:%s" % button; stages.append(r_); away[side] = True
+        attempts = []
+        for att_i in (1, 2):           # fixBuild3i: one re-press when the robot-side motion evidence is missing
+            clear_other(side); PRESS.clear()
+            _HOOKS["press_pre"] = press_pre; _HOOKS["press_hold"] = press_hold
+            try:
+                r_ = run_press(ep, button=button, expect={"brewing": button}, side=side)
+            finally:
+                _HOOKS.pop("press_pre", None); _HOOKS.pop("press_hold", None)
+            r_["stage"] = "press:%s" % button; stages.append(r_); away[side] = True
+            mo_ = _press_motion(r_, PRESS)
+            attempts.append(dict(mo_, attempt=att_i, correction=(r_.get("press_diag") or {}).get("press_correction")))
+            if mo_["motion_ok"] or att_i == 2 or str(r_.get("failure") or "").startswith(("plan ", "fingers did not close")):
+                break
+            _fallback("XARM-REPRESS", "press", "no button-motion evidence on press %d (%s); pressing once more" % (att_i, mo_["why"]))
         meas = {"arm": side, "arm_dist_m": dist, "sensed_travel_mm": None if "travel_m" not in PRESS else round(PRESS["travel_m"] * 1e3, 2),
                 "sensed_force_along_press_n": PRESS.get("force_along_press_n"), "sensed_force_vec_n": PRESS.get("force_vec_n"),
                 "effort_api": (PRESS.get("hold") or {}).get("api"), "travel_min_mm": PRESS_TRAVEL_MIN_M * 1e3, "force_min_n": PRESS_FORCE_MIN_N,
-                "motion_ok": bool(r_.get("failure") is None or r_.get("ok")) and "travel_m" in PRESS}
+                "motion_ok": attempts[-1]["motion_ok"], "motion_evidence": attempts}
         ev_ = {"sim_check": r_.get("check"), "sim_ok": bool(r_.get("ok")), "sim_failure": r_.get("failure"), "sim_travel_mm": (r_.get("press_diag") or {}).get("travel_at_hold_mm")}
         vd = SP.press_verdict(PRESS.get("travel_m"), PRESS.get("axial_short_m"), PRESS.get("force_along_press_n"), travel_min_m=PRESS_TRAVEL_MIN_M,
                               short_min_m=PRESS_SHORT_MIN_M, force_min_n=PRESS_FORCE_MIN_N, base_reads=BASE_READS)
@@ -5122,7 +5230,9 @@ def run_station_primitives(ep):
         meas["sensed_axial_short_mm"] = None if PRESS.get("axial_short_m") is None else round(PRESS["axial_short_m"] * 1e3, 2)
         meas["contact_rule"] = "push force >= %.1f N (joint efforts) or arm pushed back >= %.1f mm" % (PRESS_FORCE_MIN_N, PRESS_SHORT_MIN_M * 1e3)
         meas["press_verdict"] = {k: vd[k] for k in ("pressed", "travel_ok", "force_ok", "short_ok")}
-        pressed = vd["pressed"]
+        pressed = vd["pressed"] and meas["motion_ok"]
+        if vd["pressed"] and not meas["motion_ok"]:
+            return False, "press contact sensed but no button-motion evidence after %d attempt(s): %s" % (len(attempts), attempts[-1]["why"]), {"measured": meas, "evaluation_only": ev_}
         if not pressed:
             return False, "press not sensed: travel %s mm (min %.1f), force %s N (min %.1f)%s" % (meas["sensed_travel_mm"], PRESS_TRAVEL_MIN_M * 1e3, PRESS.get("force_along_press_n"), PRESS_FORCE_MIN_N,
                                                                                          ("; " + str(r_.get("failure"))) if r_.get("failure") else ""), {"measured": meas, "evaluation_only": ev_}
@@ -5167,8 +5277,21 @@ def run_station_primitives(ep):
                                        "why": ("fill ASSUMED after the verified press and full machine cycle (see fill_assumption); no liquid-level check"
                                                if fx_a is not None else "post-brew wrist look skipped by run profile (camera fill verification deferred); fill unknown")}
         elif mc is not None and in_slot_now(mc["xyz"], scene_from_memory()):
-            fm, fx_ = fill_in_slot(side_pref=side)
+            fm, fx_ = fill_in_slot(side_pref=side); views_ = [side]
+            if not (fm or {}).get("interior_visible"):          # fixBuild3i: try the other wrist before calling the fill unseen
+                oth = "right" if side == "left" else "left"
+                try:
+                    fm2, fx2 = fill_in_slot(side_pref=oth); views_.append(oth)
+                    if (fm2 or {}).get("interior_visible"):
+                        fm, fx_ = fm2, fx2
+                except Exception as ex_:
+                    views_.append("%s: %s" % (oth, str(ex_)[:60]))
             meas["fill_after_brew"] = fm; facts += fx_          # contents(cup, coffee) only when the camera measured it
+            if (fm or {}).get("interior_visible") and fm.get("fill") is not None and float(fm["fill"]) < PRESS_EMPTY_FILL:
+                return False, "button motion evidenced but the cup reads empty after the brew (fill %.2f, views %s)" % (float(fm["fill"]), views_), {"measured": meas, "evaluation_only": ev_}
+            if not (fm or {}).get("interior_visible"):
+                meas["fill_disclosure"] = {"assumed": True, "views_tried": views_ + ["bird_eye (in the slot views above)"],
+                                           "why": "no view could see the liquid; fill assumed after the evidenced press and the full machine cycle (acceptance policy: assumed and disclosed)"}
         else:
             meas["fill_after_brew"] = {"fill": None, "interior_visible": False, "why": "no cup in the machine slot according to memory"}
         ev_["sim_fill_fraction_after_look"] = ep.fill_fraction
