@@ -567,6 +567,41 @@ def _cup_in_tool(ep, side):
     return [round(float(v) * 1000, 2) for v in R.T @ (np.asarray(_cup_pose(ep)["pos"], float) - t)]
 
 
+REPICK_TOL_M = 0.005        # placement-memory re-pick: cup seen within this of its stored post-release pose (xy and rim height)
+REPICK_TILT_RIM_M = 0.005   # tilt proxy: rim no more than 5 mm lower than stored (yaw of the axisymmetric cup is not observable)
+
+
+def _repick_plans(ep, side, rp, obs_grasp, obs, osph):
+    """Placement-memory re-pick (Dhruv 2026-11-29): plan with cuRobo, fresh collision checks against the current world, to the
+    configurations stored at release: (1) current -> the arm's configuration after its retreat (pre-grasp, cup modelled as an
+    obstacle), (2) pre-grasp -> the release configuration (fingers go round the cup: cup not an obstacle), (3) release ->
+    the configuration before the final lowering (lift). Goals are joint configurations, so the IK branch is the one that held
+    this cup at this spot; nothing is replayed. Returns {"success", "r", "cand", "line", "why"}."""
+    qe = rp.get("retreat_end_q"); qr = rp.get("release_q"); qp = rp.get("pre_release_q") or qe
+    if not qe or not qr:
+        return {"success": False, "why": "placement memory has no release/retreat configuration"}
+    a_ = pl.plan_cspace(side=side, q_start=ep.q(side).tolist(), q_goal=list(qe), obstacles=obs_grasp, other_spheres=osph)
+    if not a_.get("success"):
+        return {"success": False, "why": "stored pre-grasp configuration not plannable now: %s" % a_.get("status")}
+    g_ = pl.plan_cspace(side=side, q_start=list(qe), q_goal=list(qr), obstacles=obs, other_spheres=osph)
+    if not g_.get("success"):
+        return {"success": False, "why": "stored release configuration not plannable from the pre-grasp: %s" % g_.get("status")}
+    l_ = pl.plan_cspace(side=side, q_start=list(qr), q_goal=list(qp), obstacles=obs, other_spheres=osph)
+    if not l_.get("success"):
+        return {"success": False, "why": "lift back to the stored pre-release configuration not plannable: %s" % l_.get("status")}
+    pe = pl.fk(side=side, q=list(qe)); pr = pl.fk(side=side, q=list(qr))
+    ax = np.asarray(pr["pos"], float) - np.asarray(pe["pos"], float)
+    cand = {"pos": list(pr["pos"]), "quat": list(pr["quat"]), "yaw": float(math.atan2(ax[1], ax[0])), "source": "placement memory (release configuration FK)"}
+    cal = _cal(side)
+    if cal:
+        X = _xcal()
+        cand.update(pos_station=X.apply(cal, cand["pos"]).tolist(), quat_station=X.quat_yaw(cand["quat"], cal["yaw_deg"]), yaw_station=cand["yaw"] + math.radians(cal["yaw_deg"]))
+    trav = float(np.degrees(np.abs(np.asarray(a_["traj"]["q"], float)[:, :7] - np.asarray(a_["traj"]["q"][0], float)[:7]).max(0)).sum())
+    return {"success": True, "cand": cand, "line": [list(pe["pos"]), list(pr["pos"])],
+            "r": {"success": True, "approach": a_["traj"], "grasp": g_["traj"], "lift": l_["traj"]},
+            "diag": {"approach_travel_deg": round(trav, 0), "insert_chord_mm": round(float(np.linalg.norm(ax)) * 1e3, 1), "planner": "cuRobo plan_cspace x3 (fresh collision check)"}}
+
+
 def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10, -20, 20), accept=None, z_frac=None):
     """Side grasp with the tool axis along world yaw theta (+spread). `accept(r, g)` may veto a planned grasp before any
     motion (used to pre-check that the carry/slide after this grasp is plannable). Returns (candidate, None) or (None, err)."""
@@ -592,7 +627,19 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
     # grasp several times and keep the plan with the least joint travel; collision checks and gates are the planner's own.
     n_try = max(1, int(_fx("approach_plans", 1))); ok_sum = float(_fx("approach_ok_sum_deg", 450.0)); tries = []; fails = {}
     staged = False; gd_stage = {}
-    for k, gk in enumerate(g):
+    rp_ = getattr(ep, "_repick", None); rk_ = None
+    if rp_ is not None and rp_.get("arm") == side and _CUPEST is not None:       # placement memory: stored configurations first
+        rk_ = _repick_plans(ep, side, rp_, obs_grasp, obs, osph)
+        if rk_.get("success") and accept is not None:
+            ok_a, why_a = accept(rk_["r"], rk_["cand"])
+            if not ok_a:
+                rk_ = dict(rk_, success=False, why="placement-memory grasp fails the follow-on check: %s" % why_a)
+        ep._repick_result = dict(rk_, r=None)
+        if rk_.get("success"):
+            g = [rk_["cand"]]; r = dict(rk_["r"], goal_index=0)
+        else:
+            rk_ = None
+    for k, gk in enumerate([] if rk_ else g):
         best = None
         for t_ in range(n_try):
             r = pl.plan_grasp(side=side, q_start=ep.q(side).tolist(), grasps=[gk], obstacles=obs_grasp, other_spheres=osph, approach=approach, lift=lift, lift_axis="x", lift_sign=1.0, **_grasp_tol())   # tool +x is up
@@ -642,7 +689,9 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
             r = best[1]; r["goal_index"] = k; break
         r = {"success": False}
     ep.approach_tries = tries
-    gd = {"fix": dict(FIX), "approach_plans": list(tries), "plan_failures": dict(fails), "theta_deg": round(math.degrees(theta), 2),
+    if rk_:
+        tries.append({"cand": 0, "sum_deg": rk_["diag"]["approach_travel_deg"], "source": "placement memory"})
+    gd = {"fix": dict(FIX), "approach_plans": list(tries), "repick": None if getattr(ep, "_repick_result", None) is None else {k__: v__ for k__, v__ in ep._repick_result.items() if k__ not in ("r",)}, "plan_failures": dict(fails), "theta_deg": round(math.degrees(theta), 2),
           "spread_deg": list(spread), "approach_m": approach, "lift_m": lift, "n_candidates": len(g),
           "cup_in_tool_source": "robot estimate (perceived cup before the grasp; in-hand estimate after)",
           "staging": gd_stage or None, "approach_limit_deg": ok_sum, "calibration": _cal_summary(side)}
@@ -664,7 +713,16 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
             gd["before_insert_check"] = pre
             if not pre.get("ok", True):
                 return None, pre.get("why") or "cup not where it was perceived before the insert"
-        ins = _straight_insert(ep, side, r, gc, obs_grasp, osph) if _CUPEST is not None else {"ok": True, "traj": r["grasp"], "source": "planner grasp segment (lab mode)"}
+        if rk_ and att_ == 0:          # placement-memory re-pick: camera check at the pre-grasp pose against the stored pose
+            vchk = _repick_verify(pre, rp_)
+            gd["repick_camera_check"] = vchk
+            if vchk.get("moved"):
+                _back_out(ep, side, r["approach"]["q"], r["approach"]["dt"]); ep._repick_moved = vchk
+                return None, "cup moved since it was placed (%s): placement memory invalidated" % vchk.get("why")
+        if rk_ and att_ == 0:
+            ins = {"ok": True, "traj": r["grasp"], "line": rk_["line"], "source": "placement memory: cuRobo plan_cspace to the stored release configuration"}
+        else:
+            ins = _straight_insert(ep, side, r, gc, obs_grasp, osph) if _CUPEST is not None else {"ok": True, "traj": r["grasp"], "source": "planner grasp segment (lab mode)"}
         gd["insert"] = {k__: v__ for k__, v__ in ins.items() if k__ not in ("traj", "lift")}
         if not ins.get("ok"):
             return None, ins["why"]
@@ -730,6 +788,24 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
     if _SPLIT["mode"] == "pick":
         _SPLIT["state"] = {"side": side, "theta": float(theta), "spread": tuple(spread), "cand": _cal_station(g[r["goal_index"]]), "grasp_diag": gd}
     return _cal_station(g[r["goal_index"]]), None
+
+
+def _repick_verify(pre, rp):
+    """Camera check of a placement-memory re-pick at the pre-grasp pose (wrist + bird-eye, before_insert): seen within
+    REPICK_TOL_M (xy) and REPICK_TILT_RIM_M (rim height) of the stored post-release pose -> verified. Seen farther -> moved
+    (memory invalidated, normal perception pick). Not seen (e.g. under the brew head) -> not camera-verified: stated in the
+    receipt (fallback XARM-REPICK-UNSEEN) and the stored configuration is used."""
+    st = (rp or {}).get("cup_after_release") or {}
+    sx = st.get("xyz")
+    if not pre or not pre.get("seen") or sx is None:
+        return {"verified": False, "moved": False, "seen": bool(pre and pre.get("seen")), "fallback": "XARM-REPICK-UNSEEN",
+                "why": "cup not seen at the pre-grasp pose: stored release pose used without a camera check"}
+    d_xy = float(np.hypot(pre["seen_xy"][0] - sx[0], pre["seen_xy"][1] - sx[1]))
+    rim_s = st.get("rim_z"); d_rim = None if rim_s is None or pre.get("rim_z") is None else float(rim_s) - float(pre["rim_z"])
+    moved = d_xy > REPICK_TOL_M or (d_rim is not None and d_rim > REPICK_TILT_RIM_M)
+    return {"verified": not moved, "moved": moved, "seen": True, "d_xy_mm": round(d_xy * 1e3, 1), "rim_drop_mm": None if d_rim is None else round(d_rim * 1e3, 1),
+            "tol_mm": {"xy": REPICK_TOL_M * 1e3, "rim_drop": REPICK_TILT_RIM_M * 1e3},
+            "why": "seen %.1f mm from the stored pose%s" % (d_xy * 1e3, "" if d_rim is None else ", rim %.1f mm lower" % (d_rim * 1e3))}
 
 
 PRE_INSERT_SHIFT_M = 0.012       # cup seen this far from where it was perceived before the insert: moved
@@ -3181,11 +3257,17 @@ PRESS_SHORT_MIN_M = 0.001    # or: the stiff arm stopped this far short of the c
 FINGERTIP_BEYOND_TCP_M = 0.0025   # gripper geometry: closed fingertip face beyond the TCP along the press axis (press calibration: 4.5 mm push -> 3.47 mm travel with the TCP 3.5 mm short)
 SKILLS_SPEC = {
     "look": {"params": {"target": "optional: 'station' (default) | 'espresso_machine' | an entity id", "arm": "optional 'left'|'right' (espresso_machine only)"},
-             "effect": "perceive and write to memory; cups: position, size from depth, fill level from depth when visible from above"},
+             "effect": "perceive and write to memory; cups: position, size from depth, fill level from depth when visible from above. The station look also looks at the "
+                       "espresso machine when it is not in memory yet, so one opening inspect stores everything the task needs (machine with spout and buttons, tray, "
+                       "handover coaster, cup pose and size). With several cups the order's cup is chosen by its declared appearance; still ambiguous after a re-look = refusal"},
     "pick": {"params": {"entity": "entity id (cups only)", "for_target": "entity id the object will be placed on next; required when picking from a table surface, optional from the machine slot", "arm": "optional"},
-             "effect": "approach, grasp, lift (and slide out of the machine slot); verified by finger contact (drive stopped short of closed + grip effort), camera re-perception in hand (rise with the lift, centred between the pads)"},
+             "effect": "approach, grasp, lift (and slide out of the machine slot); verified by finger contact (drive stopped short of closed + grip effort), camera re-perception in hand (rise with the lift, centred between the pads). "
+                       "If memory holds has_repick_pose(entity, support) the station picks it with the arm and the joint configurations stored when it was placed "
+                       "(cuRobo plans them fresh; a camera check at the pre-grasp pose; cup moved more than 5 mm -> memory invalidated, normal pick). "
+                       "If the cup size is not yet measured it re-inspects the station once itself"},
     "place": {"params": {"entity": "the held entity", "target": "espresso_machine | station_table (xarm_station: a free table spot the station picks from its bird-eye obstacles and remembered fixtures) | handover_coaster | serving_tray | any remembered surface entity", "arm": "ignored: the holding arm places"},
-              "effect": "carry, set down, release, retreat; refuses if the entity is not held (place never grasps); verified by re-perception and the measured support"},
+              "effect": "carry, set down, release, retreat; refuses if the entity is not held (place never grasps); verified by re-perception and the measured support. "
+                        "On success it stores the placement (arm, release configuration, approach/retreat path, cup pose after release) and publishes has_repick_pose(entity, target)"},
     "press": {"params": {"entity": "espresso_machine", "button": "one_cup (default) | two_cups | other machine buttons", "arm": "optional"},
               "effect": "press the button; success from the robot's own sensing (fingertip travel past the cap from kinematics + push force from joint efforts); then wait the machine's specified brew time. A cup already brewed is never pressed again. Profile verified-press-assumed-fill: after a verified press with the cup measured in the slot and the full cycle, the fill is ASSUMED (assumed_contents, not measured; no liquid-level check)"}}
 
@@ -3354,10 +3436,46 @@ def run_station_primitives(ep):
                 if to >= 0.2:
                     _CUPEST.on_close(ep, side, fr, float(to))
                 else:
+                    if _CUPEST.held == side:       # placement memory: the configuration at which the held cup was released
+                        ep._release = {"side": side, "q": ep.q(side).tolist(), "k": int(ep.k)}
                     _CUPEST.on_open(ep, side)
             return out
         return g_
     ep.grip = _grip_hook(_orig_grip); ep.grip_settle = _grip_hook(_orig_settle)
+    _orig_follow = ep.follow; ep._seg_log = []; ep._release = None; ep._repick = None
+
+    def _follow_log(side, traj, grip, *a_, **k_):         # executed planned segments (phase, start/end joints) for placement memory
+        q0_ = ep.q(side).tolist(); k0_ = int(ep.k)
+        out_ = _orig_follow(side, traj, grip, *a_, **k_)
+        ep._seg_log.append({"phase": ep.phase, "side": side, "k0": k0_, "k1": int(ep.k), "q0": q0_, "q1": ep.q(side).tolist()})
+        del ep._seg_log[:-200]
+        return out_
+    ep.follow = _follow_log
+
+    def placement_write(eid, rec):
+        f_ = MEM.mg.assert_fact(eid, "placement_memory", json.dumps(rec, default=float), observer=MEM.robot, confidence=1.0,
+                                source="interaction", evidence=["xarm place receipt"])
+        return getattr(f_, "id", None)
+
+    def placement_read(eid):
+        try:
+            g_ = MEM._MG(MEM.store, namespace=MEM.ns, dynamic_types=("person", "cup"))
+            f_ = g_.current(g_.canonical(eid) if eid in g_.entities else eid, "placement_memory")
+            if f_ is None:
+                return None
+            return dict(json.loads(f_.obj), fact_id=f_.id)
+        except Exception as ex_:
+            return {"read_error": "%s: %s" % (type(ex_).__name__, str(ex_)[:120])}
+
+    def placement_forget(eid, why):
+        try:
+            f_ = MEM.mg.current(eid, "placement_memory")
+            if f_ is not None:
+                MEM.mg.retract(f_.id, time.time()); MEM.log.append({"op": "retract", "entity": eid, "predicate": "placement_memory", "why": why})
+                return f_.id
+        except Exception as ex_:
+            MEM.log.append({"op": "retract_error", "entity": eid, "why": "%s: %s" % (type(ex_).__name__, str(ex_)[:120])})
+        return None
 
     def _cup_r_at(h_):          # declared cup profile (configs/assets/d00864.json cone + sleeve); scoring geometry only
         try:
@@ -3689,6 +3807,11 @@ def run_station_primitives(ep):
                 ambiguous_why = "customer cup ambiguous after a re-look: %d cup candidates, Cosmos votes %s (declared appearance: %s)" % (
                     len((cd.get("identity") or {}).get("clusters") or []), [c_["cosmos_votes"] for c_ in (cd.get("identity") or {}).get("clusters") or []], _cup_query())
             if cup is not None:
+                pmi_ = placement_read("customer_cup")
+                if pmi_ and not pmi_.get("read_error") and (pmi_.get("cup_after_release") or {}).get("xyz"):
+                    d_ = float(np.hypot(cup["xy"][0] - pmi_["cup_after_release"]["xyz"][0], cup["xy"][1] - pmi_["cup_after_release"]["xyz"][1]))
+                    if d_ > REPICK_TOL_M:
+                        meas["placement_memory_invalidated"] = {"fact_id": placement_forget("customer_cup", "seen %.1f mm from the stored pose at inspect" % (d_ * 1e3)), "d_mm": round(d_ * 1e3, 1)}
                 sens = "+".join(cup.get("views", [])) or "cameras"
                 rm = remember("customer_cup", "paper coffee cup", [cup["xy"][0], cup["xy"][1], cup["z_base"]], sensor=sens, etype="cup", ev=["cosmos+sam3+depth"])
                 facts.append(fact_obs("customer_cup", rm, sens))
@@ -3738,6 +3861,12 @@ def run_station_primitives(ep):
                                       objects=[ep.sc["objects"][0]] if MEM.recall("customer_cup") is not None else [])
                 except Exception as ex_:
                     CALIB_INFO.update(done=True, why="calibration failed: %s: %s" % (type(ex_).__name__, str(ex_)[:160]))
+        if tgt == "station" and not MEM.recall("espresso_machine") and _fx("inspect_gathers_all", True):
+            # opening inspect gathers everything the task needs (Dhruv 2026-11-29): the machine pose (spout and button follow from
+            # the measured machine model) is looked at here too, so later steps do not refuse for missing info
+            ok_m, why_m, ex_m = p_look({"target": "espresso_machine"})
+            facts += [f_ for f_ in (ex_m or {}).get("facts") or [] if f_.get("p") != "inspected_by"]
+            meas["machine_look"] = {"ok": bool(ok_m), "why": why_m, "measured": (ex_m or {}).get("measured")}
         meas["station_calibration"] = calibration()
         if ambiguous_why:
             return False, ambiguous_why, {"facts": facts, "measured": meas, "evaluation_only": ev_}
@@ -3869,8 +3998,12 @@ def run_station_primitives(ep):
             return False, "already holding %s with the %s arm" % ((_SPLIT.get("state") or {}).get("eid"), _CUPEST.held), {}
         if eid != "customer_cup":
             return False, "no grasp model for %s at this station (cups only)" % eid, {}
+        reinsp = None
         if not BASE_READS and not SIZE_CAT and SIZE["source"] != "depth":   # strict: never grasp on the catalogue prior (XS1)
-            return False, "cup size not measured from depth yet (%s): inspect the station again" % SIZE["source"], {}
+            ok_l, why_l, _ex = p_look({"target": "station"}); mem = scene_from_memory()    # missing info: the skill re-inspects once itself
+            reinsp = {"ok": bool(ok_l), "why": why_l, "size_source": SIZE["source"]}
+            if SIZE["source"] != "depth":
+                return False, "cup size not measured from depth even after a re-inspect (%s; inspect: %s)" % (SIZE["source"], why_l or "ok"), {"measured": {"reinspect": reinsp}}
         src = mem.get(eid)
         if src is None:
             return False, "%s not in memory (look first)" % eid, {}
@@ -3883,8 +4016,12 @@ def run_station_primitives(ep):
         if not slot and dst is None:
             return False, "pick from a table surface needs for_target (the grasp is chosen so the following place is plannable)", {}
         pts = [src["xyz"]] + ([dst["xy"]] if dst else [])
-        side, dist = arm_for(pts, prm.get("arm"))
-        meas = {"from": [round(v, 4) for v in src["xyz"]], "source_kind": "machine_slot" if slot else "surface", "for_target": ft, "arm": side, "arm_dist_m": dist, "reach_limit_m": ARM_REACH_M}
+        pm_ = placement_read(eid) if not BASE_READS else None
+        if pm_ is not None and pm_.get("read_error"):
+            pm_ = None
+        side, dist = arm_for(pts, prm.get("arm") or (pm_ or {}).get("arm"))
+        meas = {"from": [round(v, 4) for v in src["xyz"]], "source_kind": "machine_slot" if slot else "surface", "for_target": ft, "arm": side, "arm_dist_m": dist, "reach_limit_m": ARM_REACH_M,
+                "reinspect": reinsp}
         if side is None:
             return False, "no single arm reaches %s%s (per-arm distances %s m, limit %.2f m)" % (eid, (" and " + ft) if ft else "", dist, ARM_REACH_M), {"measured": meas}
         if slot and dst is not None and dst["kind"] == "machine_slot":
@@ -3901,6 +4038,9 @@ def run_station_primitives(ep):
         clear_other(side); o_p = ep.sc["objects"][0]; ep.grasp_diag = None
         if TRACE is not None:
             TRACE.reset("pick %s for %s (%s arm)" % (eid, ft, side))
+        ep._repick = pm_ if (pm_ is not None and pm_.get("arm") == side) else None; ep._repick_result = None; ep._repick_moved = None
+        meas["placement_memory"] = None if pm_ is None else {"found": True, "arm": pm_.get("arm"), "target": pm_.get("target"), "fact_id": pm_.get("fact_id"),
+                                                               "used": ep._repick is not None, "why_not": None if ep._repick is not None else "stored for the %s arm" % pm_.get("arm")}
         goal = {"type": "place", "xy": (dst or {"xy": src["xyz"][:2]})["xy"], "z_base": (dst or {"z_base": top})["z_base"], "arm": side}
         if slot:
             fn, lift = run_from_spout, SPOUT_LIFT_M
@@ -3909,7 +4049,7 @@ def run_station_primitives(ep):
         else:
             fn, lift = run_side_place, 0.05
         _HOOKS["after_slide_out"] = after_slide_out
-        if not slot:
+        if not slot or ep._repick is not None:      # re-pick from memory: camera check at the pre-grasp pose also in the slot
             _HOOKS["before_insert"] = before_insert
         _SPLIT.update(mode="pick", state=None)
         if _CUPEST is not None:
@@ -3917,6 +4057,12 @@ def run_station_primitives(ep):
         ev_t = {}
         try:
             r_ = fn(ep, o_p, goal, side) if fn is run_side_place else fn(ep, o=o_p, goal=goal, side=side)
+            if not r_.get("picked") and getattr(ep, "_repick_moved", None):      # cup moved since its placement: memory invalidated, normal pick once
+                placement_forget(eid, "cup moved since placement: " + str(ep._repick_moved.get("why")))
+                _fallback("XARM-REPICK-MOVED", "pick", "placement memory invalidated (%s); normal perception pick" % ep._repick_moved.get("why"))
+                meas["placement_memory"] = dict(meas.get("placement_memory") or {}, invalidated=ep._repick_moved, first_attempt=r_.get("failure"))
+                ep._repick = None; ep._repick_moved = None; _SPLIT.update(mode="pick", state=None)
+                r_ = fn(ep, o_p, goal, side) if fn is run_side_place else fn(ep, o=o_p, goal=goal, side=side)
         finally:
             _SPLIT["mode"] = None; _HOOKS.pop("after_slide_out", None); _HOOKS.pop("before_insert", None)
             if _CUPEST is not None:
@@ -3933,6 +4079,16 @@ def run_station_primitives(ep):
                 TRACE.reset(None)
         away[side] = True; r_["stage"] = "pick:%s" % eid; stages.append(r_); meas["skill"] = fn.__name__
         meas["grasp_diag"] = getattr(ep, "grasp_diag", None)
+        rr_ = getattr(ep, "_repick_result", None)
+        if ep._repick is not None:
+            meas["placement_memory"] = dict(meas.get("placement_memory") or {}, plan=None if rr_ is None else {k_: v_ for k_, v_ in rr_.items() if k_ != "r"},
+                                            camera_check=(meas["grasp_diag"] or {}).get("repick_camera_check"))
+            if rr_ is not None and not rr_.get("success"):
+                _fallback("XARM-REPICK-PLAN", "pick", "placement memory not usable: %s; normal perception pick" % rr_.get("why"))
+            cc_ = (meas["grasp_diag"] or {}).get("repick_camera_check") or {}
+            if cc_.get("fallback"):
+                _fallback(cc_["fallback"], "pick", cc_.get("why"))
+        ep._repick = None
         if not r_.get("picked"):
             _SPLIT["state"] = None
             return False, "grasp: %s" % (r_.get("failure") or "skill ended without a grasp"), {"measured": dict(meas, skill_failure=r_.get("failure")), "evaluation_only": ev_t}
@@ -3951,6 +4107,8 @@ def run_station_primitives(ep):
         if ok and meas.get("fill"):
             facts += fill_facts(eid, meas["fill"]["fill"])
         why = None if ok else "grasp not verified: %s" % {k: chk.get(k) for k in ("contact", "not_fully_closed", "rose_with_lift", "centred_between_pads", "upright_in_hand", "seen_in_hand")}
+        if ok and pm_ is not None:           # the placed cup has been picked: its placement memory no longer holds
+            placement_forget(eid, "picked")
         return ok, why, {"facts": facts, "measured": meas, "evaluation_only": ev_}
 
     def p_place(prm):
@@ -3979,6 +4137,7 @@ def run_station_primitives(ep):
         if d_side > ARM_REACH_M:
             return False, "the %s arm holds %s but %s is %.2f m from its base (limit %.2f m): put it down on a surface both arms reach" % (side, eid, tid, d_side, ARM_REACH_M), {"measured": meas}
         clear_other(side); o_p = ep.sc["objects"][0]; goal = {"type": "place", "xy": dst["xy"], "z_base": dst["z_base"], "arm": side}
+        ep._place_k0 = int(ep.k); ep._release = None
         _SPLIT["mode"] = "place"
         try:
             if skill == "run_to_spout":
@@ -4075,7 +4234,42 @@ def run_station_primitives(ep):
         facts = [{"s": eid, "p": "on", "o": tid, "source": on_src, "support_measured": sid == tid, "position": [round(v, 4) for v in rm["xyz"]]}] if ok else []
         if ok and isinstance(meas.get("fill"), dict) and meas["fill"].get("fill") is not None:
             facts += fill_facts(eid, meas["fill"]["fill"])
+        if ok:
+            pmr = placement_record(eid, tid, dst, rm, cup, src_tag, meas)
+            meas["placement_memory"] = pmr
+            if pmr.get("stored"):
+                facts.append({"s": eid, "p": "has_repick_pose", "o": tid, "arm": pmr["arm"], "source": "xarm place receipt (stored release configuration)",
+                              "position": [round(v, 4) for v in rm["xyz"]]})
         return ok, why, {"facts": facts, "measured": meas, "evaluation_only": ev_}
+
+    def placement_record(eid, tid, dst, rm, cup, src_tag, meas):
+        """Placement memory (Dhruv 2026-11-29): after a verified place, store in shared memory (fact placement_memory) and the
+        receipt: object, support, arm, grasp in the cup, release configuration, the executed approach/retreat segments, the
+        cup pose measured after release (camera, else proprioception, stated) and sim time. A later pick of this object plans
+        to the stored configurations (camera-verified, _repick_plans)."""
+        rel = getattr(ep, "_release", None); k0 = int(getattr(ep, "_place_k0", 0) or 0)
+        if not rel:
+            return {"stored": False, "why": "no release configuration recorded"}
+        side = rel["side"]; segs = [x for x in ep._seg_log if x["side"] == side and x["k0"] >= k0]
+        before = [x for x in segs if x["k1"] <= rel["k"]]; after = [x for x in segs if x["k0"] >= rel["k"]]
+        if not after:
+            return {"stored": False, "why": "no retreat segment after the release"}
+        st_ = _SPLIT.get("state") or {}
+        rec = {"object": eid, "target": tid, "support_kind": dst.get("kind"), "arm": side, "release_q": [round(float(v), 6) for v in rel["q"]],
+               "retreat_end_q": [round(float(v), 6) for v in after[0]["q1"]], "retreat_phase": after[0]["phase"],
+               "pre_release_q": [round(float(v), 6) for v in before[-1]["q0"]] if before else None, "pre_release_phase": before[-1]["phase"] if before else None,
+               "approach_path": [{"phase": x["phase"], "q0": [round(float(v), 5) for v in x["q0"]], "q1": [round(float(v), 5) for v in x["q1"]]} for x in before[-3:]],
+               "retreat_path": [{"phase": x["phase"], "q0": [round(float(v), 5) for v in x["q0"]], "q1": [round(float(v), 5) for v in x["q1"]]} for x in after[:2]],
+               "grasp_in_cup": (st_.get("cand") or {}).get("tcp_above_cup_base_mm") if isinstance(st_.get("cand"), dict) else None,
+               "grasp_candidate": {k_: st_["cand"][k_] for k_ in ("pos", "quat", "yaw") if isinstance(st_.get("cand"), dict) and k_ in st_["cand"]},
+               "cup_after_release": {"xyz": [round(float(v), 5) for v in rm["xyz"]], "rim_z": None if cup.get("rim_z") is None else round(float(cup["rim_z"]), 5),
+                                     "source": src_tag},
+               "sim_t": round(ep.k / PHYS_HZ, 3)}
+        try:
+            fid = placement_write(eid, rec)
+        except Exception as ex_:
+            return dict(rec, stored=False, why="memory write failed: %s: %s" % (type(ex_).__name__, str(ex_)[:120]))
+        return dict(rec, stored=True, fact_id=fid)
 
     PRESS = {}
 

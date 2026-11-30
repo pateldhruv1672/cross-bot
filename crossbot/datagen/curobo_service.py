@@ -447,6 +447,24 @@ class PlannerService:
             self._upright(side, out, upright)
         return out
 
+    def plan_cspace(self, side, q_start, q_goal, obstacles, other_spheres=None, attach=None, max_attempts=8, other_held=None, check_gripper=False):
+        """Collision-free trajectory to a JOINT configuration (cuRobo MotionPlanner.plan_cspace), checked against the current
+        world. Used for the placement-memory re-pick: the goal is the stored release configuration, so the IK branch is the
+        one that already held this cup there; the path is planned fresh, never replayed."""
+        try:
+            self._prep(side, obstacles, other_spheres, attach, q_start, other_held)
+        except SupportError as e:
+            return {"success": False, "status": str(e)}
+        r = self.mp.plan_cspace(self._js(q_goal), self._js(q_start), max_attempts=max_attempts)
+        ok = r is not None and bool(r.success.any())
+        out = {"success": ok, "status": str(getattr(r, "status", None)) if r is not None else "none"}
+        if attach:
+            out["attach_info"] = getattr(self, "last_attach", None)
+        if ok:
+            out["traj"] = self._traj(r.get_interpolated_plan(), getattr(r, "path_buffer_last_tstep", None))
+            self._held_gate(side, out, attach, obstacles, q_start, check_gripper)
+        return out
+
     def _path_samples(self, side, q_list, q_start):
         """Batched FK along [q_start] + q_list, densified (joint-linear, densify_path) until no gripper/held sphere
         moves more than GATE_STEP_M between samples. Returns (tool 4x4 list, gripper spheres (N,G,4), held (N,H,4))."""
