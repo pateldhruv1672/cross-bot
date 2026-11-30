@@ -876,6 +876,14 @@ def _slide_out_raise(side, q0, tcp0, quat, dt, obs, osph, attach_at, **kw):
     not plannable, raise the held cup straight up by 5, 10 then 15 mm (cuRobo plan_waypoints, cup attached, same obstacles: the
     brew group above bounds the raise) and slide out from there. Returns (list of trajectories or None, info)."""
     tried = []; obs_raw = obs; obs = _slide_pad(obs)
+    def _world_():   # fixBuild3u: same content as the fixBuild3t failure dump, for a successful plan with a large swing
+        try:
+            jd_ = lambda v: v.tolist() if hasattr(v, "tolist") else str(v)
+            return json.loads(json.dumps({"side": side, "q0": list(q0)[:7], "tcp0": list(tcp0), "quat": list(quat), "dt": list(dt), "obstacles": obs_raw,
+                                          "slide_padded": [b.get("name") for b in obs if b.get("gripper_pad_scale") is not None],
+                                          "other_spheres": osph, "attach_at_0": attach_at(0.0), "kw": dict(kw)}, default=jd_))
+        except Exception as ex_:
+            return {"error": "%s: %s" % (type(ex_).__name__, str(ex_)[:160])}
     for dz in tuple(_fx("slide_out_raise_m", SLIDE_RAISE_M)):
         dz = float(dz); qs = list(q0); p0 = np.asarray(tcp0, float).copy(); segs = []
         if dz > 0:
@@ -888,7 +896,21 @@ def _slide_out_raise(side, q0, tcp0, quat, dt, obs, osph, attach_at, **kw):
                                obstacles=obs, other_spheres=osph, attach=attach_at(dz), **kw)
         if r2.get("success"):
             segs.append(r2["traj"])
-            return segs, {"raise_mm": round(dz * 1e3, 1), "tried": tried}
+            ok_info = {"raise_mm": round(dz * 1e3, 1), "tried": tried}
+            # fixBuild3u (3r 60036): the 153 mm straight slide out was planned with 409 deg of summed joint travel (the same move
+            # without obstacles plans at 84 deg; 60001 executed 80 deg) and left J2 at 96 deg, from which no carry to the handover
+            # spot was plannable. Record the planned travel always; above 150 deg also save the planning world for an offline replay.
+            try:
+                tv_ = 0.0
+                for sg_ in segs:
+                    qq_ = np.asarray(sg_["q"], float)[:, :7]
+                    tv_ += float(np.degrees(np.abs(np.diff(qq_, axis=0)).sum()))
+                ok_info["joint_travel_deg"] = round(tv_, 1)
+                if tv_ > 150.0:
+                    ok_info["world"] = _world_()
+            except Exception as ex_:
+                ok_info["joint_travel_deg"] = "error %s" % type(ex_).__name__
+            return segs, ok_info
         tried.append({"raise_mm": round(dz * 1e3, 1), "step": "slide_out", "status": str(r2.get("status") or r2.get("error"))[:80]})
     info = {"raise_mm": None, "tried": tried}
     # fixBuild3s diagnostic (3q/3j 60001: no plan at raise 0/5/10/15 mm; a raise "none" is a failed terminal IK, the slide out a
