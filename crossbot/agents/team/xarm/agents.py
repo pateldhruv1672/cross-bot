@@ -44,6 +44,15 @@ def brew_prompt(env, mount):
     )
 
 
+PLACEMENT_MEMORY_PROMPT = (
+    "\nPLACEMENT MEMORY: when memory holds has_repick_pose(<object>, <support>), the station stored how that object was released on that "
+    "support (the arm, its joint configurations and the cup pose seen after release). To take it again, call pick on <object> with that "
+    "fact's arm (params.arm), for_target as usual; the station plans to the stored configuration, checks the cup with the cameras first "
+    "and falls back to a normal perception pick if the cup moved. Do not inspect again before that pick just to find the cup. "
+    "The first station inspect stores what the whole task needs (machine with spout and buttons, tray, handover coaster, cup pose and size); "
+    "inspect again only if a skill result says something is missing or moved.")
+
+
 def holding_of(state, arms) -> Dict[str, Optional[str]]:
     h = dict(((state.get("scratch") or {}).get("holding")) or {})
     return {a: h.get(a) for a in arms}
@@ -316,6 +325,8 @@ class XarmPlanner(PlannerAgent):
             preds |= {p for _, p, _, _ in list(ifs) + list(thens)}
         if self.model.live and uses_assumed_fill(self.ctx):
             preds.update(("brewed_with", "assumed_contents"))
+        if self.model.live:
+            preds.add("has_repick_pose")        # published by a verified place (placement memory)
         return sorted(p for p in preds if isinstance(p, str) and p)
 
     def prompt(self, state, check) -> str:
@@ -345,6 +356,8 @@ class XarmPlanner(PlannerAgent):
                      "unless the active brew policy requires a destination for the brewed cup.")
         if self.model.live and t["kind"] == "serve_coffee" and uses_assumed_fill(self.ctx):
             base += brew_prompt(t["env"], self.model.mount)
+        if self.model.live:
+            base += PLACEMENT_MEMORY_PROMPT
         return base + (f"\n\nYOUR TEAM (agents inside this robot; you are its planner):\n{self.team_text()}\n"
                        f"The core checks only the step you choose against shared memory and declared rules, then safety can veto it before execution. The memory audit then "
                        f"checks that what you expected really happened. In every plan step also give \"expect\": the facts you predict will hold "
