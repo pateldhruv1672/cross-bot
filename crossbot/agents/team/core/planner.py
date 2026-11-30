@@ -85,6 +85,51 @@ def repetition(text: str, n: int = 12, min_count: int = 3, flag_repeats: int = 1
             "repeated_share": round(share, 3), "top": " ".join(top[0])[:160] if top else None}
 
 
+def post_json(url: str, body: Dict[str, Any], headers: Dict[str, str], where: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """Non-streamed JSON POST with the planner's dead-connection rules (CONNECT_S connect, IDLE_S per read; whitespace
+    keep-alives are not progress; TOTAL_S only if set) and ONE retry on a timeout or connection error, labelled
+    PLANNER-TIMEOUT-RETRY; a second one raises PlannerUnavailable. Returns (parsed body, meta {attempts, latency_s,
+    retry_fallback}). HTTP errors raise unchanged (urllib.error.HTTPError), without a retry."""
+    import time
+    data, t, retry = json.dumps(body).encode(), time.time(), None
+    for attempt in (1, 2):
+        ta = time.time()
+        conn = None
+        try:
+            conn, resp = QwenPlanner._open(None, url, data, headers)
+            buf, t_prog = bytearray(), time.time()
+            while True:
+                part = resp.read1(65536) if hasattr(resp, "read1") else resp.read(65536)
+                if not part:
+                    break
+                now = time.time()
+                if TOTAL_S > 0 and now - ta > TOTAL_S:
+                    raise PlannerStall(f"call exceeded CROSSBOT_PLANNER_TOTAL_S={TOTAL_S:.0f} s")
+                if part.strip():
+                    t_prog = now
+                elif IDLE_S > 0 and now - t_prog > IDLE_S:
+                    raise PlannerStall(f"no response data for {now - t_prog:.0f} s (keep-alives only)")
+                buf += part
+            doc = json.loads(bytes(buf).decode("utf-8", "replace"))
+            return doc, {"attempts": attempt, "latency_s": round(time.time() - t, 1), "retry_fallback": retry}
+        except Exception as e:
+            elapsed = round(time.time() - ta, 1)
+            why = f"{type(e).__name__}: {_http_detail(e)}"[:300]
+            if not _retryable(e):
+                raise
+            if attempt == 1:
+                retry = {"id": "PLANNER-TIMEOUT-RETRY", "where": where, "elapsed_s": elapsed,
+                         "why": f"attempt 1 failed after {elapsed} s ({why}); retried once with the same request"}
+                continue
+            raise PlannerUnavailable(f"planner_unavailable: {why} (attempt 2 after {elapsed} s; total {round(time.time() - t, 1)} s)") from e
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+    raise PlannerUnavailable("planner_unavailable: no attempt made")
+
 class QwenPlanner:
     """The ONE planner client for every robot team. Qwen3.5-35B with thinking ON and the model card's thinking-mode sampling,
     a fresh seed per call (logged), NO max_tokens, no total time limit (Dhruv 2026-11-26: no budget of any kind); only a dead
@@ -132,20 +177,20 @@ class QwenPlanner:
         return c.url + "/chat/completions", body, {"Authorization": "Bearer " + auth, "Content-Type": "application/json"}
 
     def _open(self, url: str, body: bytes, headers: Dict[str, str]):
-        """POST with a CONNECT_S connect timeout, then IDLE_S per read. Returns the http.client response (status 200) or raises
-        urllib.error.HTTPError with the server's body (same text as before: 'HTTP Error <code>: <reason>')."""
-        import http.client, urllib.error, urllib.parse
-        u = urllib.parse.urlsplit(url)
-        cls = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
-        conn = cls(u.hostname, u.port, timeout=CONNECT_S)
-        conn.connect()
-        conn.sock.settimeout(IDLE_S if IDLE_S > 0 else None)
-        conn.request("POST", (u.path or "/") + (("?" + u.query) if u.query else ""), body=body, headers=headers)
-        resp = conn.getresponse()
-        if resp.status != 200:                                              # body kept for _http_detail after the close
-            import io
-            raise urllib.error.HTTPError(url, resp.status, resp.reason, resp.headers, io.BytesIO(resp.read()))
-        return conn, resp
+        """POST through urllib.request.urlopen (looked up at call time, so a harness that wraps it, e.g. the G1 top-camera
+        harness's paid-call cap, still sees every request including a retry). Connect and response head are bounded by
+        CONNECT_S on OpenRouter (it answers the head at once and then sends keep-alives) and by max(CONNECT_S, IDLE_S) on the
+        local server (its head can wait for prefill); every later read by IDLE_S. Returns (closer, response); a non-200 status
+        raises urllib.error.HTTPError as before."""
+        import urllib.request
+        req = urllib.request.Request(url, data=body, headers=headers)
+        head_s = CONNECT_S if "openrouter.ai" in url else max(CONNECT_S, IDLE_S)
+        resp = urllib.request.urlopen(req, timeout=head_s if head_s > 0 else None)
+        try:                                                                # per-read idle timeout on the open socket
+            resp.fp.raw._sock.settimeout(IDLE_S if IDLE_S > 0 else None)
+        except Exception:
+            pass                                                            # wrapped response: reads keep the head timeout
+        return resp, resp
 
     def _attempt(self, prompt: str, key: Optional[str], seed: int, t: float) -> Dict[str, Any]:
         """One streamed call; returns the parsed stream or raises (PlannerStall on no progress)."""

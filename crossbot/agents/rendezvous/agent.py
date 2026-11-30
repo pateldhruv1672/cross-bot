@@ -119,11 +119,18 @@ class Executor:
 
 # ------------------------------------------------------------------ planner calls (own context per robot)
 class Planner:
-    def __init__(self, robot: str, out: Path):
+    def __init__(self, robot: str, out: Path, fallbacks: Optional[Dict[str, dict]] = None):
         from crossbot.agents.team.core.planner import QwenPlanner
         self.robot, self.out = robot, out / "planner_calls"; self.out.mkdir(parents=True, exist_ok=True)
         self.qp = QwenPlanner(provider="openrouter")                 # pinned model, structured, fail closed
         self.n = 0
+        self.fallbacks = fallbacks if fallbacks is not None else {}  # the agent's run fallbacks (PLANNER-TIMEOUT-RETRY rows)
+
+    def _retry(self, kind: str, meta) -> None:
+        """A dead connection retried once (core planner rules) is listed in the run's fallbacks, one row per retry."""
+        rf = (meta or {}).get("retry_fallback")
+        if rf:
+            self.fallbacks[f"PLANNER-TIMEOUT-RETRY:{self.n:02d}_{kind}"] = {**rf, "robot": self.robot, "call": kind}
 
     def _save(self, kind, prompt, out, raw, dt, meta):
         self.n += 1
@@ -135,12 +142,13 @@ class Planner:
         t = time.time()
         out, raw, dt = self.qp.ask_json(prompt, key="decision")
         self._save("negotiate", prompt, out, raw, time.time() - t, self.qp.last_meta)
+        self._retry("negotiate", self.qp.last_meta)
         return (out or {}).get("decision") or {}
 
     def quick(self, prompt: str) -> dict:
-        """Short call, reasoning OFF, small prompt (gap response). Same pinned model and routing, fail closed."""
-        import urllib.request
-        from crossbot.agents.team.core.planner import OPENROUTER_MODEL, OPENROUTER_ROUTING
+        """Short call, reasoning OFF, small prompt (gap response). Same pinned model and routing, fail closed. Connect/idle
+        timeouts and one labelled retry as the core planner (post_json); a second dead connection raises planner_unavailable."""
+        from crossbot.agents.team.core.planner import OPENROUTER_MODEL, OPENROUTER_ROUTING, post_json
         key = os.environ.get("OPENROUTER_API_KEY")
         if not key:
             raise RuntimeError("OPENROUTER_API_KEY not in this process environment")
@@ -149,12 +157,11 @@ class Planner:
                 "response_format": {"type": "json_schema", "json_schema": {"name": "reply", "schema": {"type": "object",
                     "properties": {"slowdown_frac": {"type": "number"}, "why": {"type": "string"}}, "required": ["slowdown_frac", "why"]}}}}
         t = time.time()
-        req = urllib.request.Request(OR_URL, data=json.dumps(body).encode(), headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
-        with urllib.request.urlopen(req) as r:
-            doc = json.loads(r.read().decode())
+        doc, meta = post_json(OR_URL, body, {"Authorization": "Bearer " + key, "Content-Type": "application/json"}, "rendezvous.Planner.quick")
         txt = doc["choices"][0]["message"]["content"]
         out = json.loads(txt)
-        self._save("gap_quick", prompt, out, txt, time.time() - t, {"usage": doc.get("usage"), "provider": doc.get("provider")})
+        self._save("gap_quick", prompt, out, txt, time.time() - t, {"usage": doc.get("usage"), "provider": doc.get("provider"), **meta})
+        self._retry("gap_quick", meta)
         return out
 
 
@@ -166,11 +173,11 @@ class Agent:
         self.out = Path(a.out); self.out.mkdir(parents=True, exist_ok=True)
         self.store, self.log, self.canvas = memory(a.ns, a.memory_env)
         self.ex = Executor(Path(a.live), a.executor, a.robot)
-        self.planner = Planner(a.robot, self.out)
+        self.fallbacks: Dict[str, dict] = {}
+        self.planner = Planner(a.robot, self.out, self.fallbacks)
         self.vmax = float(self.data["speeds_mps"][self.robot]); self.inflate = 0.35 if self.robot == "g1" else 0.30
         self.vmin = float((self.data.get("speeds_min_mps") or {}).get(self.robot, 0.0))
         self.peer = None; self.seen = 0; self.events: List[dict] = []
-        self.fallbacks: Dict[str, dict] = {}
         self.phase, self.leg_route, self.ref_route, self.goal_tab = "init", None, None, None
         self.factor, self.agreed_factor = 1.0, 1.0
         self.journal_f = open(self.out / "journal.jsonl", "a", encoding="utf-8")
