@@ -165,6 +165,8 @@ for i in range(a.tables):
     xf.AddTranslateOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Vec3d(*map(float, off)))
     geo = MT.table_geometry(*lay["pose"]); geo["stand"] = cs.stand_pose(SETUP)
     T = CoffeeStationTask(stage, root=root, offset=off, shared=(i == 0)); arms = T.build(geo)
+    from crossbot.datagen import sim_fidelity as _SF
+    SIM_FIDELITY = _SF.apply(stage, list(arms.values()))     # SIM-ONLY 64/4 solver iterations (labelled)
     # The pinned D00154 SimReady USD carries its own /World/physicsScene and an articulation root (/World/part_00); its
     # default prim is /World, so every referenced machine adds a second physics scene ("Physics scenes stepping is not
     # the same", GPU broadphase errors) and a nested articulation root inside the machine articulation. With 8 tables
@@ -181,7 +183,7 @@ for i in range(a.tables):
     cps = scene.camera_poses(root)
     rigs = {} if a.no_rigs else {n: D435iRig(stage, f"{pp}/d435i_{n}", pos, q, fps=CL.REC_HZ, seed=1000 + 10 * i + k) for k, (n, (pp, pos, q)) in enumerate(cps.items())
             if not (PLAN and PLAN["tables"][i].get("role") == "imagination" and n != "bird_eye")}   # imagination tables (harness lookahead): bird-eye only; rigs carry no physics
-    c = Ctx(); c.i = i; c.fix = (PLAN["tables"][i].get("fix") or {}) if PLAN else {}; c.fix_label = (PLAN["tables"][i].get("label") or "") if PLAN else ""; c.role = (PLAN["tables"][i].get("role") or "real") if PLAN else "real"; c.root = root; c.offset = off; c.layout = lay; c.geo = geo; c.T = T; c.arms = arms; c.rigs = rigs
+    c = Ctx(); c.i = i; c.fix = (PLAN["tables"][i].get("fix") or {}) if PLAN else {}; c.fix_label = (PLAN["tables"][i].get("label") or "") if PLAN else ""; c.role = (PLAN["tables"][i].get("role") or "real") if PLAN else "real"; c.root = root; c.offset = off; c.layout = lay; c.geo = geo; c.T = T; c.arms = arms; c.rigs = rigs; c.sim_fidelity = SIM_FIDELITY
     c.rig_nominal = {n: (pos, q) for n, (pp, pos, q) in cps.items()}; c.S = randomize.SceneSampler(cfg, geo)
     c.make_ctl = (lambda o: (lambda path: LocalArm(Articulation(path), XformPrim(f"{path}/gripper/xarm_gripper_base_link"), o)))(off)
     ctxs.append(c)
@@ -636,7 +638,7 @@ for b in ([int(PLAN["batch"])] if PLAN else range(a.start_batch, a.start_batch +
                            "layout_id": c.layout["id"], "machine_pose_local": {"x": c.layout["pose"][0], "y": c.layout["pose"][1], "facing_deg": c.layout["pose"][2]},
                            "layout_precheck": c.layout.get("precheck"), "scheduler": "cooperative greenlets: one physics step + one render per tick for all tables; planner calls pause sim time for every table",
                            "lighting_applied": lighting, "lighting_note": "stage-wide dome/key light shared by all tables: this batch applied table %d's draw; scene.lighting of other tables NOT applied" % min(scs),
-                           "fill_override": fills[c.i], "rootcause_fix": {"label": c.fix_label, "knobs": c.fix}, "physx": PHYSX_GPU, "machine_asset_fixes": ASSET_FIXES, "cell_partitions": PARTITIONS, "spawn_adjustments": sc.get("multitable_adjustments", [])},
+                           "fill_override": fills[c.i], "rootcause_fix": {"label": c.fix_label, "knobs": c.fix}, "physx": PHYSX_GPU, "machine_asset_fixes": ASSET_FIXES, "sim_fidelity": getattr(c, "sim_fidelity", None), "cell_partitions": PARTITIONS, "spawn_adjustments": sc.get("multitable_adjustments", [])},
             "spawn_height": sc.get("spawn_height"),
             "tray_support": __import__("crossbot.datagen.tray_support", fromlist=["mode"]).mode(),
             "arm_roles": {"A": c.S.arm_a(), "B": "right" if c.S.arm_a() == "left" else "left", "rule": "A = arm nearest the control panel (SceneSampler.arm_a)"},

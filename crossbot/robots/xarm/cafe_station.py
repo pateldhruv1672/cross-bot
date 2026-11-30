@@ -252,6 +252,8 @@ class CafeStation:
         for s, p in arms.items():
             if not stage.GetPrimAtPath(p):
                 raise RuntimeError(f"xarm station: arm prim {p} missing in the cafe stage")
+        from crossbot.datagen import sim_fidelity as _SF
+        self.sim_fidelity = _SF.apply(stage, list(arms.values()))      # SIM-ONLY 64/4 solver iterations (labelled, Dhruv 2026-11-29 16:28)
         cup_prim = "/World/Props/mug_1"; tray_prim = "/World/Props/tray"
         cup_body = _rigid_body_under(stage, cup_prim)
         if cup_body is None:
@@ -410,6 +412,7 @@ class CafeStation:
         d.setdefault("catalog", {"skills": ["inspect", "pick", "place", "press"],
                                  "params": {"inspect": ["target"], "pick": ["object", "for_target"], "place": ["object", "target"], "press": ["device", "button"]},
                                  "cmd_arm": "cmd.arm is honoured; the call is refused (never switched) when that arm cannot reach"})
+        d["sim_fidelity"] = getattr(self, "sim_fidelity", None)
         d.update({"skills": list(self.skills), "state": "busy" if self.busy else self.state, "profile": self.profile,
                   "robot_pose_lab": (self.sc or {}).get("cafe", {}).get("station_offset_world_m"),
                   "pose_source": "declared station mount (envs/coffee_lab layout.yaml xarm_station.pos, yaw 0)",
