@@ -1372,7 +1372,7 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
                        "tcp": [round(float(v), 4) for v in gc["pos"]], "tcp_above_cup_base_mm": round((float(gc["pos"][2]) - float(o["pos"][2])) * 1e3, 1),
                        "tcp_station": None if "pos_station" not in gc else [round(float(v), 4) for v in gc["pos_station"]]}
     gd["finger_before_approach_rad"] = _finger(ep, side)
-    pre = None; tries_c = []; n_re = int(_fx("grasp_recentre_tries", 2))
+    pre = None; tries_c = []; n_re = int(_fx("grasp_recentre_tries", 2)); mon = None
     for att_ in range(n_re + 1):
         ep.phase = "approach"; ep.follow(side, r["approach"], C.GRIPPER_OPEN)
         gd["finger_after_approach_rad"] = _finger(ep, side); gd["cup_in_tool_after_approach_mm"] = _cup_in_tool(ep, side)
@@ -1420,7 +1420,7 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
             tol_x = float(_SLOT_GEOM[0]["exec_m"]) if (slot and _SLOT_GEOM[0]) else float(_fx("insert_track_tol_m", 0.010))
             mon = _follow_line(ep, side, ins["traj"], C.GRIPPER_OPEN, ins["line"], tol_x, probe=slot, ref_q=ins.get("ref_q"),
                                world={"obstacles": obs_grasp, "osph": osph})
-            gd["insert"]["executed"] = {k__: v__ for k__, v__ in mon.items() if k__ not in ("done_q", "probe_eval", "cmd_q")}
+            gd["insert"]["executed"] = {k__: v__ for k__, v__ in mon.items() if k__ not in ("done_q", "probe_eval", "cmd_q", "final_correction_rad")}
             if slot:
                 ep._slot_eval = {"insert": mon.get("probe_eval"), "insert_max_off_line_mm": mon.get("max_off_line_mm")}
                 gd["slot_cost"] = {"execution_off_line_mm": mon.get("max_off_line_mm"), "exec_stop_mm": round(tol_x * 1e3, 1), "contact_during_insert": mon.get("probe"),
@@ -1489,6 +1489,35 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
     # chain1 (opt-in FIX["lift_slowdown"]): with a full cup the shoulder joint lagged the lift by 5-6 deg (chain7, right arm,
     # 50 mm in 0.5 s) and the hand swung back 18 mm, dragging the cup off-centre; stretch the lift's time step instead
     lift_traj = r["lift"] if not _fx("lift_slowdown") else dict(r["lift"], dt=r["lift"]["dt"] * float(_fx("lift_slowdown")))
+    # fixBuild3ae (60021 and 60029 on e306098, slot re-pick): the 3aa correction held the measured arm on the planned insert (command
+    # 0.74-0.80 deg above it on J2, ~7 mm), but the lift was commanded as planned, from the UNcorrected insert end: its first command
+    # dropped 6.3 mm, the arm pushed the held cup onto the drip tray, and the 20 mm lift raised it only 13.6 mm (camera 9.3 / 11.4 mm,
+    # needs 12): 'grasp not verified'. Carry the insert's final correction (constant, J1-2 only, inside the 3aa screen) through the
+    # lift, when no re-centre moved the arm after the insert. The shifted lift is checked from the measured joints (arm and gripper,
+    # target cup exempt as in the insert); the held cup is not in that check: the measured arm follows the planned lift, which was
+    # planned with the cup attached. Not certified -> the lift as planned (old behaviour). FIX lift_carry_correction=0 = old lift.
+    lc_ = {"event": "lift_carry_correction", "applied": False}
+    cc_ = mon.get("final_correction_rad") if (isinstance(mon, dict) and mon.get("ok")) else None
+    if cc_ is not None and _fx("lift_carry_correction", 1):
+        rc_ = (gd.get("centring") or {}).get("recentre")
+        if isinstance(rc_, dict) and rc_.get("ok"):
+            lc_["why"] = "a re-centre moved the arm after the insert: lift as planned"
+        elif float(np.abs(np.asarray(cc_, float)).max()) > 0.0:
+            qL_ = np.asarray(lift_traj["q"], float).copy(); qL_[:, :7] = qL_[:, :7] + np.asarray(cc_, float)[:7]
+            qm_ = np.asarray(ep.q(side), float)[:7]
+            ck_ = pl.check_path(side=side, q_path=[qm_.tolist()] + [list(map(float, x[:7])) for x in qL_], obstacles=_corr_obs({"obstacles": obs_grasp}),
+                                other_spheres=osph, check_gripper=True)
+            lc_.update(correction_deg=np.degrees(np.asarray(cc_, float)).round(2).tolist(),
+                       check_from_measured={"ok": bool(ck_.get("success")), "status": str(ck_.get("status"))[:120]})
+            if ck_.get("success"):
+                lift_traj = dict(lift_traj, q=qL_.tolist()); lc_["applied"] = True
+            else:
+                lc_["why"] = "shifted lift not certified from the measured joints: lift as planned"
+        else:
+            lc_["why"] = "no correction at the insert end"
+    elif cc_ is None:
+        lc_["why"] = "no insert correction to carry"
+    gd["lift_carry_correction"] = lc_
     ep.phase = "lift"; ep.follow(side, lift_traj, C.GRIPPER_CLOSED); ep.step(30)
     if slot and _EVAL_BP[0] is not None and getattr(ep, "obj_path", None):        # evaluation only: cup tilt after the lift
         try:
@@ -1844,6 +1873,7 @@ def _follow_line(ep, side, traj, grip, line, tol, probe=False, ref_q=None, world
         ex_["error_correction"] = corr_()
         if CS["on"]:
             ex_["cmd_q"] = [np.asarray(x, float).tolist() for x in CS["cmd"]]
+            ex_["final_correction_rad"] = [float(v) for v in CS["c"]]          # fixBuild3ae: carried into the lift
         if not probe:
             return ex_
         dt_ = None if pr["dtau"] is None else [round(float(v), 2) for v in pr["dtau"]]
