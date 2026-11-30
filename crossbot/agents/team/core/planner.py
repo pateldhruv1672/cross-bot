@@ -13,14 +13,44 @@ QWEN_MODEL = os.environ.get("CROSSBOT_QWEN_MODEL", "qwen3.5-35b-a3b")
 
 # Opt-in hosted provider for single, explicitly launched trials. Default "local" = the Spark vLLM path above, unchanged.
 # "openrouter": the same model card and the same request (thinking ON, thinking sampling, per-call seed, JSON-schema answer,
-# streamed, no max_tokens, no HTTP timeout) sent to OpenRouter. The key is read ONLY from the process environment
+# streamed, no max_tokens, no total time limit) sent to OpenRouter. The key is read ONLY from the process environment
 # (OPENROUTER_API_KEY, injected per run by the launcher) and is never written to meta, logs or files. Routing requires
 # providers that honour every parameter sent (require_parameters) and FP8 weights like the local server, with no provider
-# fallback. Every failure raises and latches the planner off for the rest of the process: no free-text fallback, no retry.
+# fallback. Every failure raises and latches the planner off for the rest of the process: no free-text fallback. The one
+# exception is a dead connection (below): one retry, labelled PLANNER-TIMEOUT-RETRY, then planner_unavailable.
 PROVIDER = os.environ.get("CROSSBOT_PLANNER_PROVIDER", "local").strip().lower()
 OPENROUTER_URL = "https://openrouter.ai/api/v1"
 OPENROUTER_MODEL = "qwen/qwen3.5-35b-a3b"
 OPENROUTER_ROUTING = {"only": ["deepinfra"], "quantizations": ["fp8"], "require_parameters": True, "allow_fallbacks": False}
+
+# Dead-connection detection, not a budget (agentic xArm run 15, 2026-11-30: the first OpenRouter call sat >12 min on an
+# established connection with nothing arriving; the provider answered a fresh request in 1.9 s). A reasoning stream that is
+# progressing is never cut: the idle clock restarts on every data event, and there is no total limit unless one is set.
+#   CONNECT_S  TCP/TLS connect;
+#   IDLE_S     longest wait for the next data event of the stream (and for the response head). OpenRouter's
+#              ': OPENROUTER PROCESSING' keep-alive comments do NOT count as progress, so a provider that never starts is caught;
+#   TOTAL_S    optional cap on one call (0 = none, the default; single calls up to 471 s were seen and are legitimate).
+# A timeout or connection error is retried ONCE with the same request and seed (labelled PLANNER-TIMEOUT-RETRY with the elapsed
+# time); a second one raises PlannerUnavailable ('planner_unavailable: ...'). HTTP errors are not retried (unchanged).
+CONNECT_S = float(os.environ.get("CROSSBOT_PLANNER_CONNECT_S", "30"))
+IDLE_S = float(os.environ.get("CROSSBOT_PLANNER_IDLE_S", "120"))
+TOTAL_S = float(os.environ.get("CROSSBOT_PLANNER_TOTAL_S", "0"))
+
+
+class PlannerStall(TimeoutError):
+    """The stream made no progress for IDLE_S (or exceeded TOTAL_S): treated like a socket timeout."""
+
+
+class PlannerUnavailable(RuntimeError):
+    """The planner call failed twice on a timeout or connection error; str() starts with 'planner_unavailable:'."""
+
+
+def _retryable(e: Exception) -> bool:
+    import http.client, socket, urllib.error
+    if isinstance(e, urllib.error.HTTPError):
+        return False                                   # the server answered: not a dead connection (unchanged behaviour)
+    return isinstance(e, (PlannerStall, socket.timeout, TimeoutError, ConnectionError, http.client.RemoteDisconnected,
+                          http.client.IncompleteRead, urllib.error.URLError, OSError))
 
 
 # Qwen3.5-35B-A3B model card, thinking mode: never greedy (greedy decoding in thinking mode loops; 2026-11-26 the 788 prompt
@@ -57,7 +87,8 @@ def repetition(text: str, n: int = 12, min_count: int = 3, flag_repeats: int = 1
 
 class QwenPlanner:
     """The ONE planner client for every robot team. Qwen3.5-35B with thinking ON and the model card's thinking-mode sampling,
-    a fresh seed per call (logged), NO max_tokens, NO HTTP timeout (Dhruv 2026-11-26: no budget of any kind). The reply is
+    a fresh seed per call (logged), NO max_tokens, no total time limit (Dhruv 2026-11-26: no budget of any kind); only a dead
+    connection is detected (CONNECT_S / IDLE_S above) and retried once. The reply is
     streamed; reasoning stays in reasoning_content (server --reasoning-parser qwen3) and the answer is decoded under a JSON
     schema. Every call leaves `last_meta` (seed, finish_reason, usage incl. reasoning tokens, latency, repetition diagnostic,
     full reasoning_content and content). finish_reason 'length' can only mean the context is full: callers log CONTEXT_FULL.
@@ -81,6 +112,7 @@ class QwenPlanner:
         import random
         self._rng = random.Random(seed)
         self.calls, self.unstructured_fallbacks, self.context_full, self.repetition_flags = 0, 0, 0, 0
+        self.timeout_retries, self.unavailable = 0, 0
         self.last_meta: Dict[str, Any] = {}
 
     def request(self, prompt: str, key: Optional[str], seed: int):
@@ -99,58 +131,125 @@ class QwenPlanner:
             body["response_format"] = {"type": "json_schema", "json_schema": {"name": "reply", "schema": reply_schema(key)}}
         return c.url + "/chat/completions", body, {"Authorization": "Bearer " + auth, "Content-Type": "application/json"}
 
-    def _post(self, prompt: str, key: Optional[str], seed: int) -> Tuple[str, float]:
-        import time, urllib.request
-        if self._dead:
-            raise RuntimeError(f"openrouter planner disabled after an earlier failure: {self._dead}")
+    def _open(self, url: str, body: bytes, headers: Dict[str, str]):
+        """POST with a CONNECT_S connect timeout, then IDLE_S per read. Returns the http.client response (status 200) or raises
+        urllib.error.HTTPError with the server's body (same text as before: 'HTTP Error <code>: <reason>')."""
+        import http.client, urllib.error, urllib.parse
+        u = urllib.parse.urlsplit(url)
+        cls = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
+        conn = cls(u.hostname, u.port, timeout=CONNECT_S)
+        conn.connect()
+        conn.sock.settimeout(IDLE_S if IDLE_S > 0 else None)
+        conn.request("POST", (u.path or "/") + (("?" + u.query) if u.query else ""), body=body, headers=headers)
+        resp = conn.getresponse()
+        if resp.status != 200:                                              # body kept for _http_detail after the close
+            import io
+            raise urllib.error.HTTPError(url, resp.status, resp.reason, resp.headers, io.BytesIO(resp.read()))
+        return conn, resp
+
+    def _attempt(self, prompt: str, key: Optional[str], seed: int, t: float) -> Dict[str, Any]:
+        """One streamed call; returns the parsed stream or raises (PlannerStall on no progress)."""
+        import time
         url, body, headers = self.request(prompt, key, seed)
-        req = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers)
-        t = time.time()
         rs, cs, finish, usage, t_first = [], [], None, {}, None
         served, gen_id, done = None, None, False
+        st = {"served": None, "gen_id": None}
+        conn = None
         try:
-            with urllib.request.urlopen(req) as resp:                       # no timeout
-                for raw in resp:
-                    line = raw.decode("utf-8", "replace").strip()
-                    if not line.startswith("data:"):
-                        continue                                            # also OpenRouter ': OPENROUTER PROCESSING' keep-alives
-                    data = line[5:].strip()
-                    if data == "[DONE]":
-                        done = True
-                        break
-                    ev = json.loads(data)
-                    if ev.get("error") and self.provider == "openrouter":   # OpenRouter mid-stream error (HTTP status already 200)
-                        er = ev["error"]
-                        raise RuntimeError(f"stream error {er.get('code')}: {str(er.get('message'))[:200]}")
-                    served, gen_id = ev.get("provider") or served, ev.get("id") or gen_id
-                    if ev.get("usage"):
-                        usage = ev["usage"]
-                    for ch in ev.get("choices") or []:
-                        d = ch.get("delta") or {}
-                        r_ = d.get("reasoning_content") or d.get("reasoning")
-                        if r_:
-                            rs.append(r_); t_first = t_first or time.time()
-                        if d.get("content"):
-                            cs.append(d["content"]); t_first = t_first or time.time()
-                        if ch.get("finish_reason"):
-                            finish = ch["finish_reason"]
+            conn, resp = self._open(url, json.dumps(body).encode(), headers)
+            t_data = time.time()                                            # idle clock: request sent, head received
+            while True:
+                raw = resp.readline()
+                if not raw:
+                    break
+                now = time.time()
+                if TOTAL_S > 0 and now - t > TOTAL_S:
+                    raise PlannerStall(f"call exceeded CROSSBOT_PLANNER_TOTAL_S={TOTAL_S:.0f} s")
+                line = raw.decode("utf-8", "replace").strip()
+                if not line.startswith("data:"):
+                    if IDLE_S > 0 and now - t_data > IDLE_S:                # keep-alives only: the provider is not producing
+                        raise PlannerStall(f"no stream data for {now - t_data:.0f} s (keep-alives only)")
+                    continue                                                # also OpenRouter ': OPENROUTER PROCESSING' keep-
+                t_data = now
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    done = True
+                    break
+                ev = json.loads(data)
+                if ev.get("error") and self.provider == "openrouter":   # OpenRouter mid-stream error (HTTP status already 200)
+                    er = ev["error"]
+                    raise RuntimeError(f"stream error {er.get('code')}: {str(er.get('message'))[:200]}")
+                served, gen_id = ev.get("provider") or served, ev.get("id") or gen_id
+                st["served"], st["gen_id"] = served, gen_id
+                if ev.get("usage"):
+                    usage = ev["usage"]
+                for ch in ev.get("choices") or []:
+                    d = ch.get("delta") or {}
+                    r_ = d.get("reasoning_content") or d.get("reasoning")
+                    if r_:
+                        rs.append(r_); t_first = t_first or time.time()
+                    if d.get("content"):
+                        cs.append(d["content"]); t_first = t_first or time.time()
+                    if ch.get("finish_reason"):
+                        finish = ch["finish_reason"]
             if self.provider == "openrouter" and (not done or finish in (None, "error")):
                 raise RuntimeError(f"incomplete stream (done={done}, finish_reason={finish})")
         except Exception as e:
-            if self.provider == "openrouter":
-                self._dead = f"{type(e).__name__}: {_http_detail(e)}"[:300]
-                self.last_meta = {"seed": int(seed), "provider": "openrouter", "served_by": served, "generation_id": gen_id,
-                                  "error": self._dead, "latency_s": round(time.time() - t, 1)}
+            e.planner_stream = st                                           # served_by / generation id for the error meta
             raise
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+        return {"rs": rs, "cs": cs, "finish": finish, "usage": usage, "t_first": t_first, "served": served, "gen_id": gen_id}
+
+    def _post(self, prompt: str, key: Optional[str], seed: int) -> Tuple[str, float]:
+        import time
+        if self._dead:
+            raise RuntimeError(f"openrouter planner disabled after an earlier failure: {self._dead}")
+        t = time.time()
+        retry = None
+        for attempt in (1, 2):
+            ta = time.time()
+            try:
+                r = self._attempt(prompt, key, seed, ta)
+                break
+            except Exception as e:
+                elapsed = round(time.time() - ta, 1)
+                why = f"{type(e).__name__}: {_http_detail(e)}"[:300]
+                st = getattr(e, "planner_stream", None) or {}
+                if attempt == 1 and _retryable(e):                          # one retry, same request and seed, labelled
+                    self.timeout_retries += 1
+                    retry = {"id": "PLANNER-TIMEOUT-RETRY", "where": "QwenPlanner._post",
+                             "why": f"attempt 1 failed after {elapsed} s ({why}); retried once with the same request and seed",
+                             "elapsed_s": elapsed, "served_by": st.get("served"), "generation_id": st.get("gen_id"),
+                             "connect_s": CONNECT_S, "idle_s": IDLE_S, "total_s": TOTAL_S or None}
+                    continue
+                err = why
+                if _retryable(e):                                           # second dead connection: clear failure, never a hang
+                    self.unavailable += 1
+                    err = f"planner_unavailable: {why} (attempt {attempt} after {elapsed} s; total {round(time.time() - t, 1)} s)"
+                if self.provider == "openrouter":
+                    self._dead = err[:300]
+                self.last_meta = {"seed": int(seed), "provider": self.provider, "served_by": st.get("served"), "generation_id": st.get("gen_id"),
+                                  "error": err[:300], "latency_s": round(time.time() - t, 1), "attempts": attempt, "retry_fallback": retry,
+                                  "fallback": None}
+                if _retryable(e):
+                    raise PlannerUnavailable(err) from e
+                raise
+        rs, cs, finish, usage, t_first, served, gen_id = (r[k] for k in ("rs", "cs", "finish", "usage", "t_first", "served", "gen_id"))
         dt = time.time() - t
         reasoning, content = "".join(rs), "".join(cs)
         rep = repetition(reasoning)
         det = usage.get("completion_tokens_details") or {}
         self.last_meta = {"seed": int(seed), "finish_reason": finish, "prompt_tokens": usage.get("prompt_tokens"),
                           "completion_tokens": usage.get("completion_tokens"), "reasoning_tokens": det.get("reasoning_tokens"),
-                          "latency_s": round(dt, 1), "first_token_s": round(t_first - t, 1) if t_first else None,
+                          "latency_s": round(dt, 1), "first_token_s": round(t_first - ta, 1) if t_first else None,
                           "structured": key is not None, "thinking": True, "sampling": THINKING_SAMPLING, "max_tokens": None,
-                          "timeout_s": None, "reasoning_chars": len(reasoning), "content_chars": len(content), "repetition": rep,
+                          "timeout_s": {"connect": CONNECT_S, "idle": IDLE_S, "total": TOTAL_S or None}, "attempts": 2 if retry else 1,
+                          "retry_fallback": retry, "reasoning_chars": len(reasoning), "content_chars": len(content), "repetition": rep,
                           "fallback": None, "reasoning_content": reasoning, "content": content,
                           "provider": self.provider, "served_by": served, "generation_id": gen_id, "cost": usage.get("cost"),
                           "length_cause": None if finish != "length" else ("provider output cap" if self.provider == "openrouter" else "context full")}

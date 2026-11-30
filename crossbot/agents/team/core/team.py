@@ -48,11 +48,15 @@ class PlannerAgent(Agent):
         fb = m.get("fallback")
         if fb:
             self.ctx.fallback(fb["id"], f"{fb['where']} <- {where}", fb["why"], task=task_id)
+        rf = m.get("retry_fallback")                     # a dead connection retried once (PLANNER-TIMEOUT-RETRY, with elapsed time)
+        if rf:
+            self.ctx.fallback(rf["id"], f"{rf['where']} <- {where}", rf["why"], task=task_id)
         if (m.get("repetition") or {}).get("flag"):
             self.ctx.journal("planner_repetition", task=task_id, where=where, seed=m.get("seed"), **{k: m["repetition"].get(k) for k in ("max_repeats", "repeated_share", "top")})
         self.ctx.journal("planner_call", task=task_id, where=where, **{k: m.get(k) for k in ("seed", "finish_reason", "prompt_tokens", "completion_tokens",
                                                                                          "reasoning_tokens", "latency_s", "provider", "served_by",
-                                                                                         "generation_id", "cost", "length_cause")})
+                                                                                         "generation_id", "cost", "length_cause",
+                                                                                         "attempts", "error")})
         if m.get("finish_reason") == "length":
             self.ctx.journal("CONTEXT_FULL", task=task_id, where=where, prompt_tokens=m.get("prompt_tokens"),
                              completion_tokens=m.get("completion_tokens"), latency_s=m.get("latency_s"))
@@ -538,6 +542,7 @@ class PlannerAgent(Agent):
         try:
             out, txt, dt = self.ctx.planner.ask_json(prompt, key="plan")
         except Exception as e:
+            self.planner_meta("plan_step", state["task"]["task_id"])      # journals the failed call and any retry fallback
             return self.fail(state, f"planner unreachable: {type(e).__name__}: {str(e)[:200]}")
         calls += 1
         meta = self.planner_meta("plan_step", state["task"]["task_id"])
