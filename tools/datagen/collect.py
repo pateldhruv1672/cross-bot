@@ -4682,7 +4682,9 @@ SKILLS_SPEC = {
              "effect": "perceive and write to memory; cups: position, size from depth, fill level from depth when visible from above. The station look also looks at the "
                        "espresso machine when it is not in memory yet, so one opening inspect stores everything the task needs (machine with spout and buttons, tray, "
                        "handover coaster, cup pose and size). With several cups the order's cup is chosen by its declared appearance; still ambiguous after a re-look = refusal"},
-    "pick": {"params": {"entity": "entity id (cups only)", "for_target": "entity id the object will be placed on next; required when picking from a table surface, optional from the machine slot", "arm": "optional"},
+    "pick": {"params": {"entity": "entity id (cups only)", "for_target": "entity id of the object's NEXT destination (where the following place puts it), never the surface it stands on now; "
+                                                    "the grasp is shaped for that destination, so a cup going into the machine slot must be picked with for_target=espresso_machine. "
+                                                    "Required when picking from a table surface, optional from the machine slot", "arm": "optional"},
              "effect": "approach, grasp, lift (and slide out of the machine slot); verified by finger contact (drive stopped short of closed + grip effort), camera re-perception in hand (rise with the lift, centred between the pads). "
                        "If memory holds has_repick_pose(entity, support) the station picks it with the arm and the joint configurations stored when it was placed "
                        "(cuRobo plans them fresh; a camera check at the pre-grasp pose; cup moved more than 5 mm -> memory invalidated, normal pick). "
@@ -5557,7 +5559,7 @@ def run_station_primitives(ep):
             r_ = MEM.recall(eid); side, dist = arm_for([r_["xyz"]] if r_ else [[0, 0]], prm.get("arm"))
             return (r_ is not None and side is not None), None if (r_ is not None and side is not None) else "not in memory or out of reach", {"measured": {"arm_candidate": side, "arm_dist_m": dist}}
         if _CUPEST is not None and _CUPEST.held is not None:
-            return False, "already holding %s with the %s arm" % ((_SPLIT.get("state") or {}).get("eid"), _CUPEST.held), {}
+            return False, "already holding %s with the %s arm: pick never re-grasps a held cup; place it (on its destination, or on a table spot to grasp it again)" % ((_SPLIT.get("state") or {}).get("eid"), _CUPEST.held), {}
         if eid != "customer_cup":
             return False, "no grasp model for %s at this station (cups only)" % eid, {}
         reinsp = None
@@ -5719,7 +5721,8 @@ def run_station_primitives(ep):
         if skill == "run_to_spout" and dst["kind"] != "machine_slot":
             return False, "the grasp was made for the machine slot (pick for_target=espresso_machine); place it there or put it down and pick again", {"measured": meas}
         if skill != "run_to_spout" and dst["kind"] == "machine_slot":
-            return False, "the grasp was not made for the machine slot; pick with for_target=espresso_machine", {"measured": meas}
+            return False, ("the grasp was not made for the machine slot (pick for_target was not the machine): put %s down on a table spot first (place target=xarm_station), "
+                           "then pick it again with for_target=%s" % (prm.get("entity") or prm.get("object") or eid, prm.get("target") or tid)), {"measured": meas}
         d_side = float(np.linalg.norm(np.asarray(geo["arm_bases"][side], float) - np.asarray(dst["xy"], float))); meas["arm_to_target_m"] = round(d_side, 3)
         if d_side > ARM_REACH_M:
             return False, "the %s arm holds %s but %s is %.2f m from its base (limit %.2f m): put it down on a surface both arms reach" % (side, eid, tid, d_side, ARM_REACH_M), {"measured": meas}
