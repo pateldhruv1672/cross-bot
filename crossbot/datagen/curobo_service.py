@@ -455,7 +455,7 @@ class PlannerService:
         return out
 
     def plan_cspace(self, side, q_start, q_goal, obstacles, other_spheres=None, attach=None, max_attempts=8, other_held=None, check_gripper=False,
-                    disable_contact=False):
+                    disable_contact=False, upright=None):
         """Collision-free trajectory to a JOINT configuration (cuRobo MotionPlanner.plan_cspace), checked against the current
         world. Used for the placement-memory re-pick: the goal is the stored release configuration, so the IK branch is the
         one that already held this cup there; the path is planned fresh, never replayed. disable_contact=True lets only the
@@ -478,6 +478,7 @@ class PlannerService:
         if ok:
             out["traj"] = self._traj(r.get_interpolated_plan(), getattr(r, "path_buffer_last_tstep", None))
             self._held_gate(side, out, attach, obstacles, q_start, check_gripper)
+            self._upright(side, out, upright)
         return out
 
     def _path_samples(self, side, q_list, q_start):
@@ -648,14 +649,17 @@ class PlannerService:
             out["goal_index"] = int(gi.reshape(-1)[0].item()) if gi is not None else None
         return out
 
-    def ik_rank(self, side, q_now, poses, obstacles, other_spheres=None, return_seeds=16):
+    def ik_rank(self, side, q_now, poses, obstacles, other_spheres=None, return_seeds=16, attach=None, other_held=None):
         """orig15 F-SWING: collision-checked IK (cuRobo IKSolver.solve_goalset) for ALL poses at once, seeded from and ranked
         against the current joints. Returns, per pose, the successful solution with the least joint travel from q_now
         (sum over joints 1-6 of |q - q_now|, deg; joint 7 = flange roll, reported as j7_deg, only breaks ties), so the caller can
         choose a candidate and refuse a large reconfiguration before
         any motion. At most 16 poses (the planner's max_goalset)."""
         poses = list(poses)[:16]
-        self._prep(side, obstacles, other_spheres, None, q_now)
+        try:
+            self._prep(side, obstacles, other_spheres, attach, q_now, other_held)       # attach: carried cup moves with the hand in the IK collision check
+        except SupportError as e:
+            return {"success": False, "status": str(e), "per_pose": []}
         res = self.mp.ik_solver.solve_goalset(self._goal(side, poses), return_seeds=int(return_seeds), current_state=self._js(q_now))
         if res is None or res.solution is None:
             return {"success": False, "status": "ik returned None", "per_pose": []}

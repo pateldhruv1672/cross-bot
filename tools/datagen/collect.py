@@ -88,7 +88,92 @@ def check_travel(ep, side, traj, where=None):
         ep.travel_refused = list(getattr(ep, "travel_refused", None) or []) + [rec]
         raise TravelCapError("%s arm: planned %s segment would move %.0f deg of joint travel (limit %.0f deg); refused before any motion"
                              % (side, rec["phase"], tv, cap))
+    Q7 = np.asarray(traj["q"], float)
+    if Q7.ndim == 2 and Q7.shape[1] >= 7:
+        j7 = float(np.degrees(np.abs(Q7[:, 6] - float(np.asarray(ep.q(side), float)[6])).max()))
+        cap7 = float(_fx("j7_travel_cap_deg", J7_TRAVEL_CAP_DEG))
+        if j7 > cap7:
+            rec = {"phase": where or getattr(ep, "phase", None), "side": side, "j7_deg": round(j7, 0), "cap_deg": cap7}
+            ep.travel_refused = list(getattr(ep, "travel_refused", None) or []) + [rec]
+            raise TravelCapError("%s arm: planned %s segment would turn joint 7 by %.0f deg (limit %.0f deg); refused before any motion"
+                                 % (side, rec["phase"], j7, cap7))
     return tv
+J7_TRAVEL_CAP_DEG = 360.0      # fixBuild3 (coordinator): joint 7 (flange roll) gets its own bound so a wrist wrap cannot slip through
+_EVAL_BP = [None]              # evaluation-only truth reader, set by the station runner; used only for evaluation_only receipts
+_SLOT_GEOM = [None]            # slot-pick limits for the current _side_pick (from _slot_limits), read by _grasp_tol/_straight_insert
+SLOT_MARGIN_M = 0.0025         # clearance margin below the measured gap (Dhruv 18:24: 2-3 mm)
+SLOT_EXEC_CAP_M = 0.015        # execution drift stop never above 15 mm
+HAND_RADIUS_M = 0.16           # robot spheres within this of the TCP count as the hand (fingers, knuckles, gripper body)
+
+
+def _box_sdf(p, b):
+    """Signed distance (m) from point p to a world box {pos, quat (wxyz), dims}; negative inside."""
+    R = _qmat(b.get("quat", [1, 0, 0, 0])); d = R.T @ (np.asarray(p, float) - np.asarray(b["pos"], float)); h = np.asarray(b["dims"], float) / 2.0
+    q = np.abs(d) - h
+    return float(np.linalg.norm(np.maximum(q, 0.0)) + min(float(q.max()), 0.0))
+
+
+def _slot_limits(side, q_path, obs, cup_box, n_pts=8):
+    """fixBuild3 (Dhruv 18:24): straightness limits for a pick from the machine slot derived from the measured slot geometry.
+    Along the insert path (n_pts samples) the hand (cuRobo collision spheres within HAND_RADIUS_M of the TCP, with their
+    radii) is checked against every world/machine box (gap to the wall) and against the cup box (finger-to-cup gap). The
+    planned off-line limit and the execution drift stop are the smaller gap minus SLOT_MARGIN_M, the stop capped at
+    SLOT_EXEC_CAP_M. Relaxation only: where the geometry gives less than today's limits (5 mm planned, 10 mm stop) those stay.
+    Box model of the cup (inscribing its cylinder at the sides, conservative at the corners)."""
+    Q = np.asarray(q_path, float)
+    if Q.ndim != 2 or len(Q) < 2:
+        return None
+    idx = sorted(set(np.linspace(0, len(Q) - 1, min(n_pts, len(Q))).round().astype(int).tolist()))
+    wall = (float("inf"), None, None); cup = (float("inf"), None)
+    for i in idx:
+        tcp = np.asarray(pl.fk(side=side, q=Q[i][:7].tolist())["pos"], float)
+        S_ = [s_ for s_ in pl.spheres(side=side, q=Q[i][:7].tolist()) if np.linalg.norm(np.asarray(s_[:3], float) - tcp) < HAND_RADIUS_M]
+        for b in obs:
+            for s_ in S_:
+                d_ = _box_sdf(s_[:3], b) - float(s_[3])
+                if d_ < wall[0]:
+                    wall = (d_, b.get("name"), int(i))
+        if cup_box is not None:
+            for s_ in S_:
+                d_ = _box_sdf(s_[:3], cup_box) - float(s_[3])
+                if d_ < cup[0]:
+                    cup = (d_, int(i))
+    gap = min(wall[0], cup[0])
+    der = gap - SLOT_MARGIN_M
+    exec_m = min(SLOT_EXEC_CAP_M, der) if der > float(_fx("insert_track_tol_m", 0.010)) else float(_fx("insert_track_tol_m", 0.010))
+    plan_m = min(exec_m, der) if der > float(_fx("insert_path_tol_m", 0.005)) else float(_fx("insert_path_tol_m", 0.005))
+    return {"wall_gap_mm": round(wall[0] * 1e3, 1), "wall_obstacle": wall[1], "wall_at_sample": wall[2], "cup_gap_mm": round(cup[0] * 1e3, 1),
+            "cup_at_sample": cup[1], "margin_mm": SLOT_MARGIN_M * 1e3, "derived_mm": round(der * 1e3, 1),
+            "planned_limit_mm": round(plan_m * 1e3, 1), "exec_stop_mm": round(exec_m * 1e3, 1), "planned_m": plan_m, "exec_m": exec_m,
+            "relaxed": bool(exec_m > float(_fx("insert_track_tol_m", 0.010)) + 1e-9),
+            "how": "min over %d path samples of (hand sphere surface to box) for machine/world boxes and the cup box, minus %.1f mm; stop capped at %.0f mm; never below 5/10 mm" % (
+                len(idx), SLOT_MARGIN_M * 1e3, SLOT_EXEC_CAP_M * 1e3)}
+
+
+def _ranked_goal_plan(side, q_start, goals, obs, osph, attach=None, upright=None, other_held=None, check_gripper=False):
+    """fixBuild3 (coordinator): carry/staging goals the way the approach does it: cuRobo goal-set IK over the goal poses,
+    seeded from and ranked by joint travel from q_start (joints 1-6, joint 7 bounded separately), then plan_cspace to the
+    least-travel configuration under the travel caps. Returns the plan dict (success, traj, ik_rank) or None if no ranked
+    configuration plans."""
+    cap = float(_fx("travel_cap_deg", TRAVEL_CAP_DEG)); cap7 = float(_fx("j7_travel_cap_deg", J7_TRAVEL_CAP_DEG))
+    rk = pl.call("ik_rank", side=side, q_now=list(q_start)[:7], poses=list(goals), obstacles=obs, other_spheres=osph, attach=attach, other_held=other_held)
+    tried = []
+    for d in rk.get("per_pose") or []:
+        if float(d["travel_deg"]) > cap or float(d.get("j7_deg", 0.0)) > cap7:
+            tried.append({"goal": d["index"], "travel_deg": d["travel_deg"], "j7_deg": d.get("j7_deg"), "why": "over cap"}); continue
+        r = pl.plan_cspace(side=side, q_start=list(q_start), q_goal=list(d["q"]), obstacles=obs, other_spheres=osph, attach=attach, other_held=other_held,
+                           check_gripper=check_gripper, upright=upright)
+        if not r.get("success"):
+            tried.append({"goal": d["index"], "travel_deg": d["travel_deg"], "why": str(r.get("status"))[:60]}); continue
+        tv = joint_travel_deg(q_start, r["traj"]["q"])
+        if tv > cap:
+            tried.append({"goal": d["index"], "travel_deg": round(tv, 0), "why": "path over cap"}); continue
+        r["ik_rank"] = {"goal_index": d["index"], "ik_travel_deg": d["travel_deg"], "path_travel_deg": round(tv, 0), "tried": tried}
+        r["goal_index"] = d["index"]
+        return r
+    return {"success": False, "status": "no ranked goal configuration plannable", "ik_rank": {"tried": tried, "n_solutions": rk.get("n_solutions"), "status": rk.get("status") or rk.get("error")}}
+
+
 HOME = np.array([0.0, -0.6, 0.0, 1.0, 0.0, 1.6, 0.0])
 QX = None
 
@@ -689,7 +774,7 @@ def _ik_ranked_grasp(ep, side, g, approach, lift, obs_grasp, osph, accept):
         out["why"] = "no collision-free IK for any approach pose (%s)" % str(rk.get("status") or rk.get("error"))[:80]; return out
     for d in per:
         k = int(d["index"]); gk = g[k]
-        if float(d["travel_deg"]) > cap:
+        if float(d["travel_deg"]) > cap or float(d.get("j7_deg", 0.0)) > float(_fx("j7_travel_cap_deg", J7_TRAVEL_CAP_DEG)):
             fail_("approach IK over the travel cap"); continue
         ca = pl.plan_cspace(side=side, q_start=q0, q_goal=list(d["q"]), obstacles=obs_grasp, other_spheres=osph)
         if not ca.get("success"):
@@ -716,7 +801,7 @@ def _ik_ranked_grasp(ep, side, g, approach, lift, obs_grasp, osph, accept):
     return out
 
 
-def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10, -20, 20), accept=None, z_frac=None):
+def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10, -20, 20), accept=None, z_frac=None, slot=False):
     """Side grasp with the tool axis along world yaw theta (+spread). `accept(r, g)` may veto a planned grasp before any
     motion (used to pre-check that the carry/slide after this grasp is plannable). Returns (candidate, None) or (None, err)."""
     if _SPLIT["mode"] == "place":           # F8: the grasp was made by pick; resume from it without moving
@@ -733,6 +818,15 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
     # the whole world and only lets the grasp-contact links (fingers) touch during insertion/lift. Leaving the cup out
     # let the free-space approach sweep through it (flow_v2: the paper cup was knocked over before the grasp).
     obs_grasp = obs + [W.object_box(o, name="grasp_target")]
+    _SLOT_GEOM[0] = None; ep._slot_eval = None; cupb_ = W.object_box(o, name="cup_gap", pad=0.0) if slot else None
+
+    def slot_geom_(qp, src_):
+        try:
+            g_ = _slot_limits(side, qp, obs, cupb_)
+            return dict(g_, source=src_) if g_ else None
+        except Exception as ex_:
+            ep._slot_geom_error = "%s: %s" % (type(ex_).__name__, str(ex_)[:120])
+            return None
     # cuRobo's goalset picks the grasp first and then fails if THAT grasp's approach pose is unreachable, so try the
     # candidates one at a time (closest to the requested axis first)
     r = None; why = "no candidate"
@@ -755,6 +849,10 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
             g = [rk_["cand"]]; r = dict(rk_["r"], goal_index=0); ep._taught_out = rk_["r"].get("taught_out")
         else:
             rk_ = None
+    if slot and rp_ is not None and (rp_.get("retreat_path") or []):      # fixBuild3: limits from this slot's recorded slide-out
+        rs_ = _rev_seg(rp_["retreat_path"][0])
+        if rs_ is not None:
+            _SLOT_GEOM[0] = slot_geom_(rs_["q"], "recorded slide-out of this slot (placement memory)")
     ikr_ = None
     if not rk_ and _fx("ik_rank_approach", True):
         # F-SWING: rank every candidate's approach pose by collision-checked IK joint travel from the current joints (one
@@ -852,6 +950,10 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
                     vchk["seen_xy"] = pre["seen_xy"]; vchk["rim_z"] = pre["rim_z"]
                 ep._repick_rejected = vchk
                 return None, "placement-memory camera verification rejected (%s)" % vchk.get("why")
+        if slot and _SLOT_GEOM[0] is None:
+            _SLOT_GEOM[0] = slot_geom_(r["grasp"]["q"], "planned insert")
+        if slot:
+            gd["slot_limits"] = None if _SLOT_GEOM[0] is None else {k__: v__ for k__, v__ in _SLOT_GEOM[0].items() if k__ not in ("planned_m", "exec_m")}
         if rk_ and att_ == 0:
             ins = {"ok": True, "traj": r["grasp"], "line": rk_["line"], "source": "placement memory: recorded retreat reversed (teach-and-repeat)"}
         else:
@@ -867,8 +969,14 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
             ins = dict(ins, traj=dict(ins["traj"], dt=float(ins["traj"]["dt"]) * isl_)); gd["insert"]["slowdown"] = isl_
         ep.phase = "insert"
         if _CUPEST is not None:
-            mon = _follow_line(ep, side, ins["traj"], C.GRIPPER_OPEN, ins["line"], float(_fx("insert_track_tol_m", 0.010)))
-            gd["insert"]["executed"] = {k__: v__ for k__, v__ in mon.items() if k__ != "done_q"}
+            tol_x = float(_SLOT_GEOM[0]["exec_m"]) if (slot and _SLOT_GEOM[0]) else float(_fx("insert_track_tol_m", 0.010))
+            mon = _follow_line(ep, side, ins["traj"], C.GRIPPER_OPEN, ins["line"], tol_x, probe=slot)
+            gd["insert"]["executed"] = {k__: v__ for k__, v__ in mon.items() if k__ not in ("done_q", "probe_eval")}
+            if slot:
+                ep._slot_eval = {"insert": mon.get("probe_eval"), "insert_max_off_line_mm": mon.get("max_off_line_mm")}
+                gd["slot_cost"] = {"execution_off_line_mm": mon.get("max_off_line_mm"), "exec_stop_mm": round(tol_x * 1e3, 1), "contact_during_insert": mon.get("probe"),
+                                   "camera_before": "before_insert_check (seen_xy, rim_z)", "camera_at_close": "centring (along/across mm)",
+                                   "camera_after": "cup_estimate_events reobserve_after_slide_out (estimate_minus_seen_mm)"}
             if not mon["ok"]:
                 _back_out(ep, side, mon["done_q"], ins["traj"]["dt"])
                 return None, mon["why"]
@@ -916,6 +1024,12 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
     # 50 mm in 0.5 s) and the hand swung back 18 mm, dragging the cup off-centre; stretch the lift's time step instead
     lift_traj = r["lift"] if not _fx("lift_slowdown") else dict(r["lift"], dt=r["lift"]["dt"] * float(_fx("lift_slowdown")))
     ep.phase = "lift"; ep.follow(side, lift_traj, C.GRIPPER_CLOSED); ep.step(30)
+    if slot and _EVAL_BP[0] is not None and getattr(ep, "obj_path", None):        # evaluation only: cup tilt after the lift
+        try:
+            from crossbot.datagen import spawn_height as _SH
+            ep._slot_eval = dict(ep._slot_eval or {}, cup_tilt_after_lift_deg=round(float(_SH.tilt_deg(_EVAL_BP[0](ep.obj_path)["quat"])), 2))
+        except Exception:
+            pass
     gd["finger_after_lift_rad"] = _finger(ep, side); gd["cup_in_tool_after_lift_mm"] = _cup_in_tool(ep, side); gd["cup_tilt_after_lift_deg"] = _cup_tilt(ep)
     if _CUPEST is not None:      # primitive mode: held check from the fingers (encoder stop or grip effort over the free-close baseline), not the simulated cup
         contact_, cd_ = _grip_contact(ep, side)
@@ -1106,7 +1220,7 @@ def _straight_insert(ep, side, r, gc, obs, osph):
     of it, so the COMMANDED insert was curved, and the planner had the finger links' collisions off for the insert, so the
     cup did not stop it. Uses the planner's grasp segment only when its FK path is measured straight (FIX insert_path_tol_m /
     insert_path_tol_deg), else plans a straight waypoint segment from the arm's actual pose; neither straight -> refused."""
-    tol_m = float(_fx("insert_path_tol_m", 0.005)); tol_deg = float(_fx("insert_path_tol_deg", 3.0))
+    tol_m = float(_SLOT_GEOM[0]["planned_m"]) if _SLOT_GEOM[0] else float(_fx("insert_path_tol_m", 0.005)); tol_deg = float(_fx("insert_path_tol_deg", 3.0))
     t0_, _ = _tcp(ep, side); a_ = np.asarray(t0_, float); b_ = np.asarray(gc["pos"], float)
     out = {"tol_mm": round(tol_m * 1e3, 1), "tol_deg": tol_deg, "line": [a_.round(4).tolist(), b_.round(4).tolist()]}
 
@@ -1151,27 +1265,66 @@ def _grasp_tol():
     own constrained grasp/lift phases; its default 2 cm / 10 deg let a 130 mm slot reach-in bow 10.5 mm in 60001). FIX
     insert_path_tol_m / insert_path_tol_deg (default 5 mm, 3 deg), plus one double-pass refinement. Needs the planner
     service with path_tol support (crossbot/datagen/curobo_service.py on this commit)."""
-    m_ = float(_fx("insert_path_tol_m", 0.005)); r_ = math.radians(float(_fx("insert_path_tol_deg", 3.0)))
+    g_ = _SLOT_GEOM[0]          # fixBuild3: slot picks use the limit derived from the measured slot clearance
+    m_ = float(g_["planned_m"]) if g_ else float(_fx("insert_path_tol_m", 0.005)); r_ = math.radians(float(_fx("insert_path_tol_deg", 3.0)))
     return {"path_tol": [m_, r_], "lift_path_tol": [m_, r_], "double_pass": True}
 
 
-def _follow_line(ep, side, traj, grip, line, tol):
+def _follow_line(ep, side, traj, grip, line, tol, probe=False):
     """ep.follow for the insert, stopping as soon as the TCP (joint FK) leaves the straight insert line by more than `tol`
-    (before any contact: the fingers are open). Returns {ok, max_off_line_mm, done_q (states executed), why}."""
+    (before any contact: the fingers are open). Returns {ok, max_off_line_mm, done_q (states executed), why}.
+    probe=True (slot picks, fixBuild3): every 3rd waypoint also samples the arm's joint efforts (contact evidence from the
+    robot's own sensing: largest change from the first sample) and, evaluation only, the simulated cup's displacement and tilt."""
     check_travel(ep, side, traj)
     ep.acting = side
     a_, b_ = np.asarray(line[0], float), np.asarray(line[1], float); L = float(np.linalg.norm(b_ - a_)); u_ = (b_ - a_) / max(L, 1e-9)
     q = np.array(traj["q"]); n = max(1, int(round(traj["dt"] * PHYS_HZ))); worst = 0.0
+    pr = {"tau0": None, "dtau": None, "n": 0, "api": None}; pe = {"pos0": None, "tilt0": None, "disp_mm": 0.0, "dtilt_deg": 0.0}
+
+    def sample_(k):
+        if not probe or k % 3:
+            return
+        try:
+            e_ = _efforts(ep, side); t_ = e_.get("tau"); pr["api"] = e_.get("api")
+            if t_ is not None:
+                t_ = np.asarray(t_, float)
+                if pr["tau0"] is None:
+                    pr["tau0"] = t_
+                else:
+                    d_ = np.abs(t_ - pr["tau0"]); pr["dtau"] = d_ if pr["dtau"] is None else np.maximum(pr["dtau"], d_)
+                pr["n"] += 1
+        except Exception:
+            pass
+        try:
+            if _EVAL_BP[0] is not None and getattr(ep, "obj_path", None):
+                from crossbot.datagen import spawn_height as _SH
+                bp_ = _EVAL_BP[0](ep.obj_path); p_ = np.asarray(bp_["pos"], float); ti_ = float(_SH.tilt_deg(bp_["quat"]))
+                if pe["pos0"] is None:
+                    pe["pos0"] = p_; pe["tilt0"] = ti_
+                else:
+                    pe["disp_mm"] = max(pe["disp_mm"], float(np.linalg.norm(p_ - pe["pos0"])) * 1e3); pe["dtilt_deg"] = max(pe["dtilt_deg"], abs(ti_ - pe["tilt0"]))
+        except Exception:
+            pass
+
+    def extra_():
+        if not probe:
+            return {}
+        dt_ = None if pr["dtau"] is None else [round(float(v), 2) for v in pr["dtau"]]
+        return {"probe": {"effort_api": pr["api"], "samples": pr["n"], "max_effort_change": dt_,
+                          "max_effort_change_arm_Nm": None if dt_ is None else round(max(dt_[:7]), 2)},
+                "probe_eval": {"cup_max_displacement_mm": round(pe["disp_mm"], 1), "cup_max_tilt_change_deg": round(pe["dtilt_deg"], 2),
+                               "source": "simulator truth, evaluation only"}}
     for k in range(len(q)):
         nxt = q[min(k + 1, len(q) - 1)]
         for i in range(n):
             ep.tgt[side] = (q[k] + (nxt - q[k]) * (i + 1) / n, grip); ep.step()
         t_, _ = _tcp(ep, side); d_ = np.asarray(t_, float) - a_; off = float(np.linalg.norm(d_ - (d_ @ u_) * u_)); worst = max(worst, off)
+        sample_(k)
         if off > tol:
-            return {"ok": False, "max_off_line_mm": round(worst * 1e3, 1), "stopped_at": k, "n": len(q), "done_q": q[:k + 1].tolist(),
-                    "why": "insert left its straight line by %.1f mm (limit %.1f mm) at %d/%d: stopped before contact, backed out" % (off * 1e3, tol * 1e3, k, len(q))}
+            return dict({"ok": False, "max_off_line_mm": round(worst * 1e3, 1), "stopped_at": k, "n": len(q), "done_q": q[:k + 1].tolist(), "tol_mm": round(tol * 1e3, 1),
+                         "why": "insert left its straight line by %.1f mm (limit %.1f mm) at %d/%d: stopped before contact, backed out" % (off * 1e3, tol * 1e3, k, len(q))}, **extra_())
     ep.settle(side, SETTLE_MAX_S)
-    return {"ok": True, "max_off_line_mm": round(worst * 1e3, 1), "done_q": q.tolist()}
+    return dict({"ok": True, "max_off_line_mm": round(worst * 1e3, 1), "done_q": q.tolist(), "tol_mm": round(tol * 1e3, 1)}, **extra_())
 
 
 def _back_out(ep, side, q_done, dt):
@@ -1249,12 +1402,25 @@ STAGE_DZ_M = 0.12          # staging pose this far above the approach pose (tool
 
 def _stage_above(ep, side, gk, approach, obs, osph):
     """Collision-checked move to a staging pose above the grasp's approach pose (same tool orientation), slowed down by
-    FIX['stage_slowdown'] (default 2) so a large reconfiguration is tracked away from the cup. Returns a diagnostic dict."""
+    FIX['stage_slowdown'] (default 2) so a large reconfiguration is tracked away from the cup. Returns a diagnostic dict.
+    fixBuild3: the staging poses are solved together as a cuRobo goal set seeded from the current joints and ranked by
+    joint travel (_ranked_goal_plan); the per-pose plan_pose loop remains as a listed fallback under the travel cap."""
     # confirm-after run 1: the single staging pose 0.12 m above the approach pose was not plannable from the left arm's start
     # configuration (planner status none after plan_retry), so the pick was refused. Try a small set of staging poses (higher,
     # lower, backed off along the approach axis), all collision-checked from the current configuration; keep the least travel.
     ax = _tool_axis(gk); ap = np.asarray(gk["pos"], float) - approach * ax
     cands = [(STAGE_DZ_M, 0.0), (0.08, 0.0), (0.16, 0.0), (STAGE_DZ_M, 0.06), (0.08, 0.06), (0.20, 0.0)]
+    sl = float(_fx("stage_slowdown", 2.0))
+    if _fx("ik_rank_approach", True):
+        goals_ = [{"pos": (ap - b_ * ax + np.array([0.0, 0.0, z_])).tolist(), "quat": list(gk["quat"])} for z_, b_ in cands]
+        rr_ = _ranked_goal_plan(side, ep.q(side).tolist(), goals_, obs, osph)
+        if rr_.get("success"):
+            k_ = int(rr_["goal_index"]); dz_, back_ = cands[k_]
+            out = {"tried": [], "ik_rank": rr_.get("ik_rank"), "pose": [round(float(v), 4) for v in goals_[k_]["pos"]], "dz_m": dz_, "back_m": back_,
+                   "travel_deg": rr_["ik_rank"]["path_travel_deg"], "source": "ranked goal-set IK + plan_cspace"}
+            tr_ = dict(rr_["traj"], dt=rr_["traj"]["dt"] * sl) if sl and sl != 1.0 else rr_["traj"]
+            ep.phase = "stage"; ep.follow(side, tr_, C.GRIPPER_OPEN); out.update(ok=True, slowdown=sl); return out
+        _fallback("XARM-STAGE-UNRANKED", "pick", "ranked staging found no configuration (%s); per-pose plan_pose under the travel cap" % str(rr_.get("ik_rank"))[:160])
     best_ = None; tried_ = []
     for dz_, back_ in cands:
         st_ = ap - back_ * ax + np.array([0.0, 0.0, dz_])
@@ -1272,7 +1438,7 @@ def _stage_above(ep, side, gk, approach, obs, osph):
         out.update(ok=False, why="no staging pose plannable (%d tried)" % len(cands)); return out
     _, st, rs, dz_, back_ = best_
     out.update(pose=[round(float(v), 4) for v in st], dz_m=dz_, back_m=back_, travel_deg=round(best_[0], 0))
-    sl = float(_fx("stage_slowdown", 2.0)); tr_ = dict(rs["traj"], dt=rs["traj"]["dt"] * sl) if sl and sl != 1.0 else rs["traj"]
+    tr_ = dict(rs["traj"], dt=rs["traj"]["dt"] * sl) if sl and sl != 1.0 else rs["traj"]
     ep.phase = "stage"; ep.follow(side, tr_, C.GRIPPER_OPEN); out.update(ok=True, slowdown=sl); return out
 
 
@@ -1389,6 +1555,11 @@ def carry_plan(side, q_start, goal, obs, osph, attach, upright, other_held=None)
     orientation cost: the free-space plan is checked along its path by the service; if it tilts too far (serve_v1: the
     empty cup went to 179 deg), fall back to straight Cartesian segments at the goal orientation (up to a clear height,
     across, down to the goal), whose path orientation tolerance is 8 deg."""
+    if _fx("ik_rank_approach", True):        # fixBuild3: goal-set IK ranked by travel from the current joints, then plan_cspace
+        rr_ = _ranked_goal_plan(side, q_start, [goal], obs, osph, attach=attach, upright=upright, other_held=other_held)
+        if rr_.get("success"):
+            return rr_
+        _fallback("XARM-GOAL-UNRANKED", "carry", "ranked carry goal not plannable (%s); cuRobo plan_pose under the travel cap" % str(rr_.get("ik_rank"))[:160])
     r = pl.plan_pose(side=side, q_start=list(q_start), goal=goal, obstacles=obs, other_spheres=osph, attach=attach, upright=upright, other_held=other_held)
     if r.get("success") or "upright_violation" not in str(r.get("status")):
         return r
@@ -2042,7 +2213,7 @@ def run_from_spout(ep, o=None, goal=None, side=None):
             r2 = pl.plan_waypoints(side=side, q_start=list(q0), waypoints=[{"pos": (tcp0 - 0.14 * dt).tolist(), "quat": cand["quat"]}], obstacles=obs, other_spheres=osph, attach=hm)
             return (True, None) if r2.get("success") else (False, f"precheck slide out {mix}: " + str(r2.get("status") or r2.get("error")))
         ep.phase = "grasp_plan"
-        cand, err = _side_pick(ep, side, o, theta, lift, osph, approach=SPOUT_SLIDE_M, spread=RETRIEVE_SPREAD, accept=accept)
+        cand, err = _side_pick(ep, side, o, theta, lift, osph, approach=SPOUT_SLIDE_M, spread=RETRIEVE_SPREAD, accept=accept, slot=True)
         tried.append({"mix": mix, "error": err})
         if cand is not None:
             break
@@ -3563,7 +3734,7 @@ def run_station_primitives(ep):
     cat_model = dict(o0["dims"])
     SIZE = {"model": dict(cat_model), "source": "catalogue", "measured": None}
     CUPINFO = {"bottom_z": None, "bottom_source": None, "fill": None}
-    _orig_bp = T.body_pose; _orig_grip = ep.grip; _orig_settle = ep.grip_settle
+    _orig_bp = T.body_pose; _orig_grip = ep.grip; _orig_settle = ep.grip_settle; _EVAL_BP[0] = _orig_bp      # evaluation-only receipts
     perc = {"mode": "primitives", "memory": {"namespace": MEM.ns, "uri": MEM.uri, "writer": MEM.robot, "log": MEM.log}, "calls": srv.log,
             "baseline_flags": {"sim_reads": BASE_READS, "place_grasps": BASE_PLACE, "cup_size_catalogue": SIZE_CAT},
             "declared_interface_facts": ["station calibration: arm bases, table height, camera mounts", "machine model: slot, buttons, button travel spec, brew time per button",
@@ -4245,6 +4416,7 @@ def run_station_primitives(ep):
                     except Exception as ex2_:
                         ev_t["grasp_trace_write_error"] = str(ex2_)[:120]
                 TRACE.reset(None)
+        ev_t["slot_cost"] = getattr(ep, "_slot_eval", None)          # fixBuild3: evaluation-only cost of the slot limits
         away[side] = True; r_["stage"] = "pick:%s" % eid; stages.append(r_); meas["skill"] = fn.__name__
         meas["grasp_diag"] = getattr(ep, "grasp_diag", None)
         rr_ = getattr(ep, "_repick_result", None)

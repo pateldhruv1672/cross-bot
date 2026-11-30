@@ -18,7 +18,7 @@ ss -ltn | grep -q "100.104.2.79:$PORT " || { echo "cuRobo planner :$PORT not lis
 for p in 8001 18741 7731; do ss -ltn | grep -q "127.0.0.1:$p " || { echo "local service :$p not listening (ss)"; exit 3; }; done
 [ -n "$NAME" ] || NAME="prims_${SCENE}_$(date +%m%d_%H%M%S)"
 OUT="$OUT_ROOT/$NAME"; mkdir -p "$OUT/live/station"
-FIX='{"grip_until_settled": true, "grip_hold_margin": 0.1, "approach_plans": 5, "approach_ok_sum_deg": 450, "retreat_retry": true, "clear_arm_a": true, "plan_retry": 3, "lift_slowdown": 3.0, "descend_fallback": true, "place_extra_dz": 0.004, "place_yaw_retry": true, "travel_cap_deg": 450, "ik_rank_approach": true, "insert_slowdown": 3.0}'
+FIX='{"grip_until_settled": true, "grip_hold_margin": 0.1, "approach_plans": 5, "approach_ok_sum_deg": 450, "retreat_retry": true, "clear_arm_a": true, "plan_retry": 3, "lift_slowdown": 3.0, "descend_fallback": true, "place_extra_dz": 0.004, "place_yaw_retry": true, "travel_cap_deg": 450, "ik_rank_approach": true, "insert_slowdown": 3.0, "j7_travel_cap_deg": 360}'
 printf '%s' "{\"batch\": 0, \"tables\": [{\"layout\": \"L0\", \"task\": \"cup_place\", \"variant\": \"make_coffee\", \"index\": $SCENE, \"fill\": null, \"scale\": 1.0, \"fix\": $FIX, \"label\": \"scene $SCENE\", \"role\": \"real\"}]}" > "$OUT/plan.json"
 echo "HEAD $(git rev-parse HEAD) dirty=$(git status --porcelain | grep -vc '^?? .autopush-skip$') scene=$SCENE tray=$TRAY mode=primitives host=$(hostname) cache=$CACHE setup=${CROSSBOT_SETUP:-setup.json} tray_pose=${CROSSBOT_TRAY_POSE:-sampled} port=$PORT started=$(date -Iseconds)" > "$OUT/run_header.txt"
 export CROSSBOT_XARM_TRAY=$TRAY      # g1_flat = G1 FLAT_TRAY (Dhruv 2026-11-26); fixture_v1 = labelled baseline
