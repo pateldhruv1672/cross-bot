@@ -356,7 +356,7 @@ class XarmPlanner(PlannerAgent):
             rows.append(f"- {e} ({kind}{sup}): " + ", ".join(cells))
         hold = ", ".join(f"arm '{arm}' holds {v['holding'][arm] or 'nothing'}" for arm in arms)
         both = [e for e in pts if all(distance(a, pts[e]) <= a.reach for a in arms.values()) and attrs.get(e, {}).get("support") is True]
-        table = f"\nThe station table itself ({self.model.mount}) is a support every arm reaches: name it as the target or for_target to put an object back on the table (the station picks a free spot)." if self.model.live and self.model.mount else ""
+        table = f"\nThe station table itself ({self.model.mount}) is a support: name it as the target or for_target to put an object back on the table. The station picks a free spot, inside every arm's reach when there is one, and the place result says which arms reach it (reachable_by on the on fact); an arm that does not reach that spot cannot pick from it." if self.model.live and self.model.mount else ""
         unseen = [e for e in self.required_ids(state) if e not in pts]
         reach = ", ".join(f"{arm} {a.reach:.2f} m" for arm, a in arms.items())
         return (f"{self.ctx.robot} is a fixed station with {len(arms)} arms (reach: {reach}). Every pick, place and press is done by ONE named "
