@@ -1014,6 +1014,9 @@ def _replay_checks(ep, side, o, ins, lift, out_, obs, osph):
     return rep_
 
 
+REPICK_CMD_GAP_MAX_DEG = 2.0      # fixBuild3z: largest commanded-vs-measured gap at the release that the re-pick corrects
+
+
 def _repick_plans(ep, side, o, rp, obs_grasp, obs, osph):
     """Placement-memory re-pick as teach-and-repeat (Dhruv 2026-11-29, fixBuild3): the place recorded the commanded joint paths
     it executed; the re-pick runs them in reverse instead of planning new ones. (1) cuRobo plan_cspace from the current joints
@@ -1032,6 +1035,18 @@ def _repick_plans(ep, side, o, rp, obs_grasp, obs, osph):
     out_ = _rev_seg(si_)
     if ins is None or lift is None:
         return {"success": False, "why": "placement memory has no recorded retreat/lower commanded path"}
+    # fixBuild3z (60004 on 84046e0: re-pick cup 7.3 mm across / 7 mm along off the pads, 4 tries, while the camera saw it unmoved):
+    # the slide-out was planned from the MEASURED joints at release, which sit about 0.8 deg in J2 below the commanded ones
+    # (steady drive error under gravity), so its reversed path ended on the measured release pose as a COMMAND and the arm sagged a
+    # second time. Teach-and-repeat in command space: ramp the reversed slide-out so it ends on the lower's last commanded joints,
+    # the command that produced the release pose (the reversed lower starts there). Applied only when the gap is small.
+    q_cmd_rel = np.asarray(((lo_ or {}).get("commanded_path") or {}).get("q", [[]])[-1] or [], float)
+    if q_cmd_rel.size == 7 and _fx("repick_command_space", True):
+        gap_ = q_cmd_rel - np.asarray(ins["q"][-1], float)
+        if float(np.degrees(np.abs(gap_)).max()) <= REPICK_CMD_GAP_MAX_DEG:
+            n_ = len(ins["q"])
+            ins = dict(ins, q=[(np.asarray(q_, float) + gap_ * (i_ / max(n_ - 1, 1))).tolist() for i_, q_ in enumerate(ins["q"])],
+                       command_space_gap_deg=np.degrees(gap_).round(2).tolist())
     cap = _refuse_cap()
     for nm_, tr_ in (("reversed %s" % segs_a[0].get("phase"), ins), ("reversed %s" % lo_.get("phase"), lift), ("reversed slide_in", out_)):
         if tr_ is not None and joint_travel_deg(tr_["q"][0], tr_["q"]) > cap:
