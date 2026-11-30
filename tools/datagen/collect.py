@@ -4728,7 +4728,7 @@ def _cup_inside_z(frames, xy, r, zlo, zhi, min_down=0.5):
     return {"median_z": float(np.median(a)), "n": int(a.size), "views": used}
 
 
-def _rim_down(frames, xy, r_top, z_sup, min_down=0.5):
+def _rim_down(frames, xy, r_top, z_sup, min_down=0.5, z_max=None):
     """fixBuild3k: cup rim height from cameras looking DOWN (bird-eye; a wrist only when it looks down): depth points in the annulus
     0.75 r_top .. r_top + 2 mm around the cup axis and 3-25 cm above the support, 90th percentile. Side views are excluded: in 3h 60004
     the left wrist saw the cup from the side with the gripper around it and its top read 28 mm low. None = rim not visible."""
@@ -4741,13 +4741,13 @@ def _rim_down(frames, xy, r_top, z_sup, min_down=0.5):
         z = d[v, u]; x = (u - K[0, 2]) * z / K[0, 0]; y = (v - K[1, 2]) * z / K[1, 1]
         Pw = T_[:3, :3] @ np.stack([x, y, z]) + T_[:3, 3:4]
         rr = np.hypot(Pw[0] - xy[0], Pw[1] - xy[1])
-        m = (rr > 0.75 * r_top) & (rr < r_top + 0.002) & (Pw[2] > z_sup + 0.03) & (Pw[2] < z_sup + 0.25)
+        m = (rr > 0.75 * r_top) & (rr < r_top + 0.002) & (Pw[2] > z_sup + 0.03) & (Pw[2] < (z_sup + 0.25 if z_max is None else min(z_sup + 0.25, z_max)))
         if int(m.sum()) > 30:
             zs.append(Pw[2][m]); used.append(n)
     if not zs:
         return None
     a = np.concatenate(zs)
-    return {"rim_z": float(np.percentile(a, 90)), "n": int(a.size), "views": used}
+    return {"rim_z": float(np.percentile(a, 90)), "n": int(a.size), "views": used, "p50_z": float(np.percentile(a, 50))}
 
 
 def _tray_support(frames, xyz, yaw_deg, top, table_size, cup_xy=None):
@@ -5445,6 +5445,23 @@ def run_station_primitives(ep):
                                   "downward_rims_m": down_, "fused_rim_m": round(float(cup["rim_z"]), 4), "views": cup.get("views")}
             chk["rise_mm"] = round((z_rise - src_z) * 1e3, 1)
             chk["rose_with_lift"] = (z_rise - src_z) >= 0.6 * lift
+            # fixBuild3ag (record only; the decision above is unchanged): the same rise from the annulus rim estimator the place check
+            # uses (_rim_down: downward depth, annulus 0.75 r_top..r_top+2 mm around the seen cup axis, 90th percentile). Rise study
+            # (riseCheckStudy, 45 Spark picks): the see_cup mask-top rim reads a filled cup ~2 mm lower than an empty one and the slot
+            # adds 0..-3 mm; on 15 filled cups at rest the annulus read with sd 0.8 mm vs 2.05. "bounded" caps the annulus at 15 mm
+            # above the see_cup rim so surfaces above the cup (brew head, portafilter handle) cannot enter it.
+            try:
+                r_top_ = float(SIZE["model"]["top_d"]) / 2; h_ = float(SIZE["model"]["h"])
+                ra_ = _rim_down(fr, seen[:2], r_top_, float(src_z))
+                rb_ = _rim_down(fr, seen[:2], r_top_, float(src_z), z_max=float(cup["rim_z"]) + 0.015)
+                chk["rise_annulus_mm"] = None if ra_ is None else round((ra_["rim_z"] - h_ - src_z) * 1e3, 1)
+                chk["rise_annulus_bounded_mm"] = None if rb_ is None else round((rb_["rim_z"] - h_ - src_z) * 1e3, 1)
+                chk["rise_annulus_source"] = {"rule": "record only: annulus rim (90th pct) minus cup height minus source base; decision uses rise_mm",
+                                              "plain": None if ra_ is None else {"rim_z": round(ra_["rim_z"], 4), "p50_z": round(ra_["p50_z"], 4), "n": ra_["n"], "views": ra_["views"]},
+                                              "bounded": None if rb_ is None else {"rim_z": round(rb_["rim_z"], 4), "p50_z": round(rb_["p50_z"], 4), "n": rb_["n"], "views": rb_["views"],
+                                                                                   "z_max": round(float(cup["rim_z"]) + 0.015, 4)}}
+            except Exception as e_:
+                chk["rise_annulus_source"] = {"error": str(e_)[:160]}
             tp, tq = _tcp(ep, side); rel = _qwxyz_rot(_qwxyz_inv(list(tq)), np.asarray(seen) - np.asarray(tp))
             chk["cup_in_tool_mm"] = [round(float(v) * 1e3, 1) for v in rel]
             chk["centred_between_pads"] = abs(float(rel[1])) <= 0.008
