@@ -58,6 +58,45 @@ def holding_of(state, arms) -> Dict[str, Optional[str]]:
     return {a: h.get(a) for a in arms}
 
 
+def holding_after(holding, step, res, robot) -> Dict[str, Optional[str]]:
+    """Per-arm occupancy after one executed station call, from that call's own receipt: the station's held field when the
+    body record carries it (the arm holding the cup, or None), else the receipt's facts (a successful pick seen as
+    held_by(object, robot) on an arm; a successful place of the object releases whichever arm held it unless the station
+    measured it still held). Independent of the memory audit verdict, which can lag the receipt (agentic run 2: place 0005
+    released the cup but the cache kept left=mug_1 and every press was vetoed)."""
+    out = dict(holding)
+    if not res or res.get("not_executed"):
+        return out
+    params = step.get("params") or {}
+    obj = params.get("object")
+    if "held" in res and (res["held"] is None or res["held"] in out):
+        cup = obj if obj is not None else next((v for v in out.values() if v), None)
+        for a in out:
+            if out[a] is not None and (out[a] == cup or res["held"] is None):
+                out[a] = None
+        if res["held"] is not None and cup is not None:
+            out[res["held"]] = cup
+        return out
+    if not res.get("success"):
+        return out
+    seen = [f for f in res.get("facts_seen") or [] if isinstance(f, dict)]
+    if step.get("skill") == "pick":
+        f = next((f for f in seen if (f.get("subject"), f.get("predicate"), f.get("obj")) == (obj, "held_by", robot)), None)
+        arm = (f or {}).get("arm") or step.get("arm")
+        if f is not None and arm in out:
+            for a in out:
+                if out[a] == obj:
+                    out[a] = None
+            out[arm] = obj
+    elif step.get("skill") == "place":
+        still = (res.get("measured") or {}).get("still_held_by") if isinstance(res.get("measured"), dict) else None
+        if not still:
+            for a in out:
+                if out[a] == obj:
+                    out[a] = None
+    return out
+
+
 CAL_NS, CAL_KEY = "station_calibration", "last"
 CAL_MAX_AGE_S = 12 * 3600      # a remembered declaration older than this is not reused (env CROSSBOT_XARM_CAL_MAX_AGE_S)
 
@@ -542,12 +581,11 @@ class XarmAudit(MemoryAuditNode):
                                    {"robot": self.ctx.robot, "agent": self.name, "conflict": conflict, "t": time.time()})
             out["feedback"] = ((out.get("feedback") or "") + " Memory audit: " + conflict).strip()
             out["fails_in_row"] = int(state.get("fails_in_row") or 0) + 1
-        elif entry.get("ok"):
-            arm, obj = step.get("arm"), (step.get("params") or {}).get("object")
-            if step["skill"] == "pick" and arm in holding:
-                holding[arm] = obj
-            elif step["skill"] == "place" and arm in holding:
-                holding[arm] = None
+        before = dict(holding)
+        holding = holding_after(holding, step, res, self.ctx.robot)    # the one place arm occupancy changes
+        if holding != before:
+            self.ctx.journal("holding_update", agent=self.name, task=(state.get("task") or {}).get("task_id"), skill=step.get("skill"),
+                             before=before, after=holding, held=res.get("held", "not transported"), seq=res.get("seq"))
         pred = sc.get("prediction") or {}
         exp = expect_list(pred.get("planner_expect"))
         held = []
