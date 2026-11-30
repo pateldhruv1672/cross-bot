@@ -699,6 +699,52 @@ def _rev_seg(seg):
     return {"dt": float(cp["dt"]), "q": [list(map(float, x)) for x in q[::-1]]}
 
 
+def _quat_wxyz(R):
+    """Rotation matrix -> unit quaternion (w, x, y, z)."""
+    R = np.asarray(R, float); t = np.trace(R)
+    if t > 0:
+        s_ = math.sqrt(t + 1.0) * 2; return [0.25 * s_, (R[2, 1] - R[1, 2]) / s_, (R[0, 2] - R[2, 0]) / s_, (R[1, 0] - R[0, 1]) / s_]
+    i = int(np.argmax(np.diag(R))); j, k = (i + 1) % 3, (i + 2) % 3
+    s_ = math.sqrt(1.0 + R[i, i] - R[j, j] - R[k, k]) * 2; q = [0.0, 0.0, 0.0, 0.0]
+    q[0] = (R[k, j] - R[j, k]) / s_; q[i + 1] = 0.25 * s_; q[j + 1] = (R[j, i] + R[i, j]) / s_; q[k + 1] = (R[k, i] + R[i, k]) / s_
+    return q
+
+
+def _replay_checks(ep, side, o, ins, lift, out_, obs, osph):
+    """fixBuild3 follow-up (coordinator review of 015fa58): collision-check every replayed teach-and-repeat segment against the
+    CURRENT world before anything moves, with cuRobo's exact feasibility check plus the clearance gate (planner check_path):
+    insert (empty hand; machine, other objects, the opposite arm's current spheres and held object; the cup itself is the grasp
+    target and is excluded, its finger gap is reported by _slot_limits), lift (cup attached at the grasp, the support it rests on
+    declared with the contact band) and out of the slot (cup attached where the lift leaves it). Fails closed on any sample."""
+    oh = _other_held(ep, side); rep_ = {"ok": True, "failed": None, "status": "ok", "segments": {}}
+    p = _cup_pose(ep); hm = _held_model(o, p["pos"], p["quat"])
+    sup, con = place_contact(obs, [float(p["pos"][0]), float(p["pos"][1])], float(p["pos"][2]), p["pos"])
+    hm_lift = dict(hm, support=sup, contact=con) if sup else dict(hm)
+    hm_out = None
+    if out_ is not None:
+        f0 = pl.fk(side=side, q=list(lift["q"][0])); f1 = pl.fk(side=side, q=list(out_["q"][0]))
+        T0 = np.eye(4); T0[:3, :3] = _qmat(f0["quat"]); T0[:3, 3] = f0["pos"]
+        T1 = np.eye(4); T1[:3, :3] = _qmat(f1["quat"]); T1[:3, 3] = f1["pos"]
+        Tc = np.eye(4); Tc[:3, :3] = _qmat(p["quat"]); Tc[:3, 3] = p["pos"]
+        Tn = T1 @ np.linalg.inv(T0) @ Tc
+        hm_out = _held_model(o, Tn[:3, 3].tolist(), _quat_wxyz(Tn[:3, :3]))
+    for nm_, tr_, att_ in (("insert", ins, None), ("lift", lift, hm_lift), ("out", out_, hm_out)):
+        if tr_ is None:
+            continue
+        try:
+            r_ = pl.call("check_path", side=side, q_path=tr_["q"], obstacles=obs, other_spheres=osph, attach=att_, other_held=oh, check_gripper=True)
+        except Exception as ex_:
+            r_ = {"success": False, "status": "check_path error %s: %s" % (type(ex_).__name__, str(ex_)[:120])}
+        g_ = r_.get("gate") or {}
+        rep_["segments"][nm_] = {"ok": bool(r_.get("success")), "status": str(r_.get("status"))[:160], "samples": r_.get("samples"),
+                                 "curobo_infeasible": r_.get("curobo_infeasible"), "curobo_first_infeasible": r_.get("curobo_first_infeasible"),
+                                 "margin_mm": r_.get("margin_mm"), "gripper": g_.get("gripper"), "held": g_.get("held"),
+                                 "support": None if att_ is None else att_.get("support")}
+        if not r_.get("success"):
+            rep_.update(ok=False, failed=nm_, status=str(r_.get("status"))[:200]); break
+    return rep_
+
+
 def _repick_plans(ep, side, o, rp, obs_grasp, obs, osph):
     """Placement-memory re-pick as teach-and-repeat (Dhruv 2026-11-29, fixBuild3): the place recorded the commanded joint paths
     it executed; the re-pick runs them in reverse instead of planning new ones. (1) cuRobo plan_cspace from the current joints
@@ -730,6 +776,10 @@ def _repick_plans(ep, side, o, rp, obs_grasp, obs, osph):
     pe = pl.fk(side=side, q=list(ins["q"][0])); pr = pl.fk(side=side, q=list(ins["q"][-1]))
     ax = np.asarray(pr["pos"], float) - np.asarray(pe["pos"], float); tool = _qmat(pr["quat"])[:, 2]
     cand = {"pos": list(pr["pos"]), "quat": list(pr["quat"]), "yaw": float(math.atan2(tool[1], tool[0])), "source": "placement memory (recorded release configuration FK)"}
+    chk = _replay_checks(ep, side, o, ins, lift, out_, obs, osph)       # fixBuild3 follow-up: every replayed segment, current world
+    if not chk["ok"]:
+        return {"success": False, "why": "replayed %s fails the collision check against the current world: %s" % (chk["failed"], chk["status"]),
+                "diag": {"replay_check": chk}}
     cal = _cal(side)
     if cal:
         X = _xcal()
@@ -737,7 +787,7 @@ def _repick_plans(ep, side, o, rp, obs_grasp, obs, osph):
     return {"success": True, "cand": cand, "line": [list(pe["pos"]), list(pr["pos"])],
             "r": {"success": True, "approach": a_["traj"], "grasp": ins, "lift": lift, "taught_out": out_},
             "diag": {"approach_travel_deg": round(trav, 0), "insert_chord_mm": round(float(np.linalg.norm(ax)) * 1e3, 1),
-                     "insert_points": len(ins["q"]), "lift_points": len(lift["q"]), "out_points": None if out_ is None else len(out_["q"]),
+                     "insert_points": len(ins["q"]), "lift_points": len(lift["q"]), "out_points": None if out_ is None else len(out_["q"]), "replay_check": chk,
                      "source": "teach-and-repeat: recorded %s / %s / %s reversed; cuRobo plan_cspace only to its start" % (
                          segs_a[0].get("phase"), lo_.get("phase"), None if si_ is None else "slide_in")}}
 

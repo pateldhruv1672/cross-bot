@@ -606,6 +606,46 @@ class PlannerService:
             self._upright(side, out, upright)
         return out
 
+    def check_path(self, side, q_path, obstacles, other_spheres=None, attach=None, other_held=None, check_gripper=True, max_step_rad=0.01):
+        """Collision check of a GIVEN joint path against the current world (fixBuild3 follow-up: teach-and-repeat replays).
+        The path is densified to <= max_step_rad per joint step, then (1) cuRobo's own exact feasibility check (the graph
+        planner's sample feasibility: world cuboids padded by PAD, other-arm spheres, the attached held object, self
+        collision, joint limits) on every sample, and (2) the independent clearance gate used for planned held segments
+        (_held_gate: held object and gripper links, certified clearance >= 0 against padded boxes; support unpadded with the
+        contact band). Fails closed if any sample is infeasible or the certified clearance is below the margin."""
+        Q = np.asarray(q_path, float)[:, :7]
+        if Q.ndim != 2 or len(Q) < 1:
+            return {"success": False, "status": "empty path"}
+        try:
+            self._prep(side, obstacles, other_spheres, attach, Q[0].tolist(), other_held)
+        except SupportError as e:
+            return {"success": False, "status": str(e)}
+        D = [Q[0]]
+        for a, b in zip(Q[:-1], Q[1:]):
+            n = max(1, int(np.ceil(np.abs(b - a).max() / max(max_step_rad, 1e-4))))
+            D.extend(a + (b - a) * (i / n) for i in range(1, n + 1))
+        D = np.asarray(D)
+        out = {"samples": int(len(D)), "margin_mm": PAD * 1e3}
+        gp = getattr(self.mp, "graph_planner", None); res = getattr(gp, "resources", None)
+        if res is None or not hasattr(res, "check_samples_feasibility"):
+            out.update(success=False, status="cuRobo feasibility check unavailable"); return out
+        X = self.torch.zeros(len(D), self.dof, device="cuda"); X[:, :7] = self.torch.tensor(D, dtype=self.torch.float32, device="cuda")
+        feas = []
+        for i in range(0, len(D), 64):
+            f = res.check_samples_feasibility(X[i:i + 64]).reshape(-1)
+            feas.extend(bool(v) for v in f.cpu().numpy().tolist())
+        bad = [i for i, v in enumerate(feas) if not v]
+        out["curobo_infeasible"] = len(bad); out["curobo_first_infeasible"] = bad[0] if bad else None
+        g = {"success": True, "traj": {"q": D.round(6).tolist(), "dt": 1 / 60}}
+        self._held_gate(side, g, attach, obstacles, Q[0].tolist(), check_gripper)
+        out["gate"] = g.get("gate")
+        if bad:
+            out.update(success=False, status="cuRobo: %d of %d samples in collision or infeasible (first at %d)" % (len(bad), len(D), bad[0])); return out
+        if not g.get("success"):
+            out.update(success=False, status=str(g.get("status"))); return out
+        out.update(success=True, status="ok"); return out
+
+
     def attach_slots(self):
         """Live attached_object slot count (the collector picks the held-cup layout from it)."""
         try:
