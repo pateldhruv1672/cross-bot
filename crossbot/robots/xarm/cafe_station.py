@@ -502,6 +502,7 @@ class CafeStation:
 
         def cafe_follow(ep, side, traj, grip, settle_s=CL.SETTLE_MAX_S):
             import numpy as np
+            CL.check_travel(ep, side, traj)          # F-SWING: refuse a large reconfiguration before any motion
             ep.acting = side
             if grip > 0.2 and (getattr(ep, "grip_hold", None) or {}).get(side) is not None:
                 grip = ep.grip_hold[side]

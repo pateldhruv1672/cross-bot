@@ -305,6 +305,12 @@ def arm_bases(setup: Dict) -> Dict[str, np.ndarray]:
     return out
 
 
+# orig15 F-SWING (60021): cuRobo's final IK seed ranking weighs the joint distance from the start state at its default 5.0
+# against pose errors normalised by the tolerance, so a wrap-around branch of the +-360 deg joints (1/3/5/7) could rank first
+# and the arm executed a ~1000 deg reconfiguration. Raise the start-distance weight (cuRobo's own ik_cspace_rank_weight);
+# pose accuracy is still enforced by the success tolerance. CROSSBOT_IK_CSPACE_RANK_WEIGHT overrides it.
+IK_CSPACE_RANK_WEIGHT = float(os.environ.get("CROSSBOT_IK_CSPACE_RANK_WEIGHT", "30"))
+
 GRASP_PATH_TOL = (0.005, 0.0523599)      # insertion / lift straight-line tracking tolerance (m, rad): 5 mm, 3 deg
 
 
@@ -320,7 +326,8 @@ class PlannerService:
         empty = {"cuboid": {"_dummy": {"dims": [0.01, 0.01, 0.01], "pose": [5.0, 5.0, -5.0, 1, 0, 0, 0]}}}
         cfg = MotionPlannerCfg.create(robot=str(CFG), scene_model=empty, collision_cache={"cuboid": CUBOID_CACHE, "mesh": 4}, self_collision_check=self_collision_check,
                                       max_goalset=16, interpolation_dt=interpolation_dt, graph_planner_algorithm="rrt",
-                                      position_tolerance=0.004, orientation_tolerance=0.03)
+                                      position_tolerance=0.004, orientation_tolerance=0.03,
+                                      ik_cspace_rank_weight=IK_CSPACE_RANK_WEIGHT)
         self.mp = MotionPlanner(cfg)
         t = time.time(); self.mp.warmup(enable_graph=True, num_warmup_iterations=3); self.warmup_s = time.time() - t
         # link_base is bolted to the table top: its fitted spheres (+ the 6 mm buffer) always touch the table slab, which
@@ -447,15 +454,23 @@ class PlannerService:
             self._upright(side, out, upright)
         return out
 
-    def plan_cspace(self, side, q_start, q_goal, obstacles, other_spheres=None, attach=None, max_attempts=8, other_held=None, check_gripper=False):
+    def plan_cspace(self, side, q_start, q_goal, obstacles, other_spheres=None, attach=None, max_attempts=8, other_held=None, check_gripper=False,
+                    disable_contact=False):
         """Collision-free trajectory to a JOINT configuration (cuRobo MotionPlanner.plan_cspace), checked against the current
         world. Used for the placement-memory re-pick: the goal is the stored release configuration, so the IK branch is the
-        one that already held this cup there; the path is planned fresh, never replayed."""
+        one that already held this cup there; the path is planned fresh, never replayed. disable_contact=True lets only the
+        robot config's grasp-contact links (fingers, knuckles) touch, exactly as cuRobo's plan_grasp does for its grasp phase:
+        the final regrasp segment ends with the fingers around the cup, which stays in the world for every other link."""
         try:
             self._prep(side, obstacles, other_spheres, attach, q_start, other_held)
         except SupportError as e:
             return {"success": False, "status": str(e)}
-        r = self.mp.plan_cspace(self._js(q_goal), self._js(q_start), max_attempts=max_attempts)
+        contact = list(self.mp.kinematics.config.kinematics_config.grasp_contact_link_names or []) if (disable_contact and not attach) else []
+        if contact: self.mp.disable_link_collision(contact)
+        try:
+            r = self.mp.plan_cspace(self._js(q_goal), self._js(q_start), max_attempts=max_attempts)
+        finally:
+            if contact: self.mp.enable_link_collision(contact); self.mp.disable_link_collision(["link_base"])
         ok = r is not None and bool(r.success.any())
         out = {"success": ok, "status": str(getattr(r, "status", None)) if r is not None else "none"}
         if attach:
@@ -632,6 +647,34 @@ class PlannerService:
             gi = getattr(r, "goalset_index", None)
             out["goal_index"] = int(gi.reshape(-1)[0].item()) if gi is not None else None
         return out
+
+    def ik_rank(self, side, q_now, poses, obstacles, other_spheres=None, return_seeds=16):
+        """orig15 F-SWING: collision-checked IK (cuRobo IKSolver.solve_goalset) for ALL poses at once, seeded from and ranked
+        against the current joints. Returns, per pose, the successful solution with the least joint travel from q_now
+        (sum over joints 1-6 of |q - q_now|, deg; joint 7 = flange roll, reported as j7_deg, only breaks ties), so the caller can
+        choose a candidate and refuse a large reconfiguration before
+        any motion. At most 16 poses (the planner's max_goalset)."""
+        poses = list(poses)[:16]
+        self._prep(side, obstacles, other_spheres, None, q_now)
+        res = self.mp.ik_solver.solve_goalset(self._goal(side, poses), return_seeds=int(return_seeds), current_state=self._js(q_now))
+        if res is None or res.solution is None:
+            return {"success": False, "status": "ik returned None", "per_pose": []}
+        sol = res.solution.reshape(-1, res.solution.shape[-1]).cpu().numpy()
+        ok = res.success.reshape(-1).cpu().numpy().astype(bool)
+        gi = res.goalset_index.reshape(-1).cpu().numpy().astype(int) if getattr(res, "goalset_index", None) is not None else np.zeros(len(sol), int)
+        q0 = np.asarray(q_now, float)[:7]
+        best = {}
+        for i in range(len(sol)):
+            if not ok[i] or i >= len(gi):
+                continue
+            g = int(gi[i])
+            if g >= len(poses):
+                continue
+            tv = float(np.degrees(np.abs(sol[i, :6] - q0[:6])).sum()); j7 = float(np.degrees(abs(sol[i, 6] - q0[6])))
+            if g not in best or (tv, j7) < (best[g]["travel_deg"], best[g]["j7_deg"]):
+                best[g] = {"index": g, "q": sol[i, :7].round(6).tolist(), "travel_deg": round(tv, 1), "j7_deg": round(j7, 1)}
+        per = sorted(best.values(), key=lambda d: (d["travel_deg"], d["j7_deg"]))
+        return {"success": bool(per), "per_pose": per, "n_poses": len(poses), "n_solutions": int(ok.sum()), "rank_weight": IK_CSPACE_RANK_WEIGHT}
 
     def handle(self, m):
         op = m.pop("op")

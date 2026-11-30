@@ -9,7 +9,7 @@ Set-Location (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
 if (-not (Test-Path envs\coffee_lab\assets\simready\espresso_visual)) { "missing espresso_visual asset (box proxy would be built)"; exit 2 }
 if (-not $Name) { $Name = "prims_{0}_{1}" -f $Scene,(Get-Date -Format MMdd_HHmmss) }
 $Out = "C:\Users\Dhruv\robotics\sim-eval\xarm-prims\$Name"; New-Item -ItemType Directory -Force "$Out\live\station" | Out-Null
-$fix = '{"grip_until_settled": true, "grip_hold_margin": 0.1, "approach_plans": 5, "approach_ok_sum_deg": 450, "retreat_retry": true, "clear_arm_a": true, "plan_retry": 3, "lift_slowdown": 3.0, "descend_fallback": true, "place_extra_dz": 0.004, "place_yaw_retry": true}'
+$fix = '{"grip_until_settled": true, "grip_hold_margin": 0.1, "approach_plans": 5, "approach_ok_sum_deg": 450, "retreat_retry": true, "clear_arm_a": true, "plan_retry": 3, "lift_slowdown": 3.0, "descend_fallback": true, "place_extra_dz": 0.004, "place_yaw_retry": true, "travel_cap_deg": 450, "ik_rank_approach": true, "insert_slowdown": 3.0}'
 $plan = '{"batch": 0, "tables": [{"layout": "L0", "task": "cup_place", "variant": "make_coffee", "index": ' + $Scene + ', "fill": null, "scale": 1.0, "fix": ' + $fix + ', "label": "scene ' + $Scene + '", "role": "real"}]}'
 [IO.File]::WriteAllText("$Out\plan.json", $plan)
 "HEAD $(git rev-parse HEAD) dirty=$((git status --porcelain | Measure-Object).Count) scene=$Scene tray=$Tray mode=primitives started=$(Get-Date -Format o)" | Out-File "$Out\run_header.txt"

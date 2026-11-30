@@ -54,6 +54,41 @@ TRACK_FAIL_DEG = 3.0                            # still further than this from t
 
 class TrackingError(RuntimeError):
     pass
+
+
+class TravelCapError(RuntimeError):
+    pass
+
+
+# orig15 F-SWING (60021): an executed staging move took the left arm through ~1000 deg of joint travel (wrap-around IK branch)
+# and every later attempt failed from there. Every executed segment (pick approach, staging, re-approach, place, look, home) is
+# checked BEFORE any motion: the sum over joints 1-6 of the largest excursion from the current joints must stay under
+# FIX travel_cap_deg (default 450 deg); otherwise TravelCapError, and nothing moves. Joint 7 (flange roll) is left out: it turns
+# the gripper about its own axis and sweeps almost nothing, and the valid reach into the machine slot needs ~170 deg of it.
+# Recorded segments (4 runs, 115 segments): every completed one <= 318 deg on joints 1-6; the bad staging moves 818 deg (60004)
+# and ~760 deg (60021).
+TRAVEL_CAP_DEG = 450.0
+
+
+def joint_travel_deg(q_now, q_traj):
+    """Sum over arm joints 1-6 of the largest |q - q_now| along the trajectory (deg); joint 7 (flange roll) excluded."""
+    Q = np.asarray(q_traj, float)
+    if Q.ndim != 2 or len(Q) == 0:
+        return 0.0
+    Q = np.vstack([np.asarray(q_now, float)[:6][None], Q[:, :6]])
+    return float(np.degrees(np.abs(Q - Q[0]).max(0)).sum())
+
+
+def check_travel(ep, side, traj, where=None):
+    """Refuse a planned segment whose joint travel exceeds the cap, before any motion (raises TravelCapError)."""
+    cap = float(_fx("travel_cap_deg", TRAVEL_CAP_DEG))
+    tv = joint_travel_deg(ep.q(side), traj["q"])
+    if tv > cap:
+        rec = {"phase": where or getattr(ep, "phase", None), "side": side, "travel_deg": round(tv, 0), "cap_deg": cap}
+        ep.travel_refused = list(getattr(ep, "travel_refused", None) or []) + [rec]
+        raise TravelCapError("%s arm: planned %s segment would move %.0f deg of joint travel (limit %.0f deg); refused before any motion"
+                             % (side, rec["phase"], tv, cap))
+    return tv
 HOME = np.array([0.0, -0.6, 0.0, 1.0, 0.0, 1.6, 0.0])
 QX = None
 
@@ -252,6 +287,7 @@ class Episode:
                 self.brew_log.append({"t": round(self.k / PHYS_HZ, 3), "fraction": round(f, 3), "volume_ml": round(p["volume_ml"], 1), "mass_kg": round(p["mass_kg"], 5)})
 
     def follow(self, side, traj, grip, settle_s=SETTLE_MAX_S):
+        check_travel(self, side, traj)
         self.acting = side
         if grip > 0.2 and (getattr(self, "grip_hold", None) or {}).get(side) is not None:      # cup-rootcause grip1: no jump to full close while holding
             grip = self.grip_hold[side]
@@ -573,7 +609,8 @@ REPICK_TOL_M = 0.005        # placement-memory re-pick: cup seen within this of 
 def _repick_plans(ep, side, o, rp, obs_grasp, obs, osph):
     """Placement-memory re-pick (Dhruv 2026-11-29): plan with cuRobo, fresh collision checks against the current world, to the
     configurations stored at release: (1) current -> the arm's configuration after its retreat (pre-grasp, cup modelled as an
-    obstacle), (2) pre-grasp -> the release configuration (keep the target in the collision world), (3) release ->
+    obstacle), (2) pre-grasp -> the release configuration (the cup stays in the world; only the grasp-contact links may touch
+    it on this segment, as cuRobo's plan_grasp does for its grasp phase), (3) release ->
     the configuration before the final lowering with an attached cup. Goals are joint configurations, so the IK branch is the one that held
     this cup at this spot; nothing is replayed. Returns {"success", "r", "cand", "line", "why"}."""
     qe = rp.get("retreat_end_q"); qr = rp.get("release_q"); qp = rp.get("pre_release_q")
@@ -582,7 +619,12 @@ def _repick_plans(ep, side, o, rp, obs_grasp, obs, osph):
     a_ = pl.plan_cspace(side=side, q_start=ep.q(side).tolist(), q_goal=list(qe), obstacles=obs_grasp, other_spheres=osph)
     if not a_.get("success"):
         return {"success": False, "why": "stored pre-grasp configuration not plannable now: %s" % a_.get("status")}
-    g_ = pl.plan_cspace(side=side, q_start=list(qe), q_goal=list(qr), obstacles=obs_grasp, other_spheres=osph)
+    trav_a = joint_travel_deg(ep.q(side), a_["traj"]["q"])
+    if trav_a > float(_fx("travel_cap_deg", TRAVEL_CAP_DEG)):
+        return {"success": False, "why": "move to the stored pre-grasp configuration would travel %.0f deg (limit %.0f)" % (trav_a, float(_fx("travel_cap_deg", TRAVEL_CAP_DEG)))}
+    # fixBuild1 60001: with the cup a full obstacle this segment can never be planned (at the release configuration the fingers
+    # surround the cup); exempt only the grasp-contact links, exactly as cuRobo's plan_grasp does for its grasp phase
+    g_ = pl.plan_cspace(side=side, q_start=list(qe), q_goal=list(qr), obstacles=obs_grasp, other_spheres=osph, disable_contact=True)
     if not g_.get("success"):
         return {"success": False, "why": "stored release configuration not plannable from the pre-grasp: %s" % g_.get("status")}
     shape = _segment_shape(side, g_["traj"])
@@ -607,6 +649,65 @@ def _repick_plans(ep, side, o, rp, obs_grasp, obs, osph):
     return {"success": True, "cand": cand, "line": [list(pe["pos"]), list(pr["pos"])],
             "r": {"success": True, "approach": a_["traj"], "grasp": g_["traj"], "lift": l_["traj"]},
             "diag": {"approach_travel_deg": round(trav, 0), "insert_chord_mm": round(float(np.linalg.norm(ax)) * 1e3, 1), "planner": "cuRobo plan_cspace x3 (fresh collision check)"}}
+
+
+def _concat_traj(a, b):
+    """Two joint trajectories as one (resampled to the smaller time step)."""
+    dt = min(float(a["dt"]), float(b["dt"]))
+
+    def rs_(t):
+        Q = np.asarray(t["q"], float)
+        if len(Q) < 2 or abs(float(t["dt"]) - dt) < 1e-9:
+            return Q
+        T = np.arange(len(Q)) * float(t["dt"]); Tn = np.arange(0.0, T[-1] + 1e-9, dt)
+        return np.stack([np.interp(Tn, T, Q[:, j]) for j in range(Q.shape[1])], 1)
+    A, B = rs_(a), rs_(b); n = min(A.shape[1], B.shape[1])
+    return {"dt": dt, "q": np.vstack([A[:, :n], B[1:, :n] if len(B) > 1 else B[:, :n]]).round(6).tolist()}
+
+
+def _ik_ranked_grasp(ep, side, g, approach, lift, obs_grasp, osph, accept):
+    """F-SWING fix (cuRobo features): goalset IK over all candidates' approach poses ranked by joint travel from the current
+    joints (planner op ik_rank), refusal over the travel cap, plan_cspace to the chosen approach configuration, then
+    plan_grasp from that configuration (its goalset IK is seeded there, so it keeps the same branch). Returns a dict with
+    success, r (approach = cspace move + plan_grasp approach, grasp, lift, goal_index), tries, fails, ranked."""
+    cap = float(_fx("travel_cap_deg", TRAVEL_CAP_DEG)); q0 = ep.q(side).tolist()[:7]
+    aps = [{"pos": (np.asarray(gk["pos"], float) - approach * _tool_axis(gk)).tolist(), "quat": list(gk["quat"])} for gk in g]
+    rk = pl.call("ik_rank", side=side, q_now=q0, poses=aps, obstacles=obs_grasp, other_spheres=osph)
+    per = rk.get("per_pose") or []
+    out = {"success": False, "ranked": [{k_: v_ for k_, v_ in d.items() if k_ != "q"} for d in per], "cap_deg": cap, "tries": [], "fails": {},
+           "n_candidates": len(g), "rank_weight": rk.get("rank_weight"), "status": rk.get("status") or rk.get("error")}
+
+    def fail_(w_):
+        out["fails"][w_[:80]] = out["fails"].get(w_[:80], 0) + 1
+    if not per:
+        out["why"] = "no collision-free IK for any approach pose (%s)" % str(rk.get("status") or rk.get("error"))[:80]; return out
+    for d in per:
+        k = int(d["index"]); gk = g[k]
+        if float(d["travel_deg"]) > cap:
+            fail_("approach IK over the travel cap"); continue
+        ca = pl.plan_cspace(side=side, q_start=q0, q_goal=list(d["q"]), obstacles=obs_grasp, other_spheres=osph)
+        if not ca.get("success"):
+            fail_("approach cspace: %s" % ca.get("status")); continue
+        tv = joint_travel_deg(q0, ca["traj"]["q"])
+        if tv > cap:
+            fail_("approach path over the travel cap"); continue
+        rg = pl.plan_grasp(side=side, q_start=list(d["q"]), grasps=[gk], obstacles=obs_grasp, other_spheres=osph, approach=approach, lift=lift,
+                           lift_axis="x", lift_sign=1.0, **_grasp_tol())
+        if not rg.get("success"):
+            fail_("plan_grasp from the ranked approach: %s" % (rg.get("status") or rg.get("error"))); continue
+        r = {"success": True, "approach": _concat_traj(ca["traj"], rg["approach"]), "grasp": rg["grasp"], "lift": rg["lift"], "goal_index": k,
+             "path_tol": rg.get("path_tol")}
+        tv_all = joint_travel_deg(q0, r["approach"]["q"])
+        if tv_all > cap:
+            fail_("approach + plan_grasp approach over the travel cap"); continue
+        if accept is not None:
+            ok_, why_ = accept(r, gk)
+            if not ok_:
+                fail_(str(why_)); continue
+        out["tries"].append({"cand": k, "sum_deg": round(tv_all, 0), "ik_travel_deg": d["travel_deg"], "source": "ik_rank + plan_cspace + plan_grasp"})
+        out.update(success=True, r=r, chosen=k); return out
+    out["why"] = "; ".join("%s x%d" % (k_, v_) for k_, v_ in out["fails"].items())[:240]
+    return out
 
 
 def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10, -20, 20), accept=None, z_frac=None):
@@ -648,7 +749,20 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
             g = [rk_["cand"]]; r = dict(rk_["r"], goal_index=0)
         else:
             rk_ = None
-    for k, gk in enumerate([] if rk_ else g):
+    ikr_ = None
+    if not rk_ and _fx("ik_rank_approach", True):
+        # F-SWING: rank every candidate's approach pose by collision-checked IK joint travel from the current joints (one
+        # cuRobo goalset IK), refuse those over the travel cap, then plan_cspace to the chosen configuration and cuRobo's
+        # plan_grasp (straight insert + lift) from there. All before any motion.
+        ikr_ = _ik_ranked_grasp(ep, side, g, approach, lift, obs_grasp, osph, accept)
+        if ikr_.get("success"):
+            r = ikr_["r"]; tries.extend(ikr_["tries"])
+        else:
+            for w_, c_ in (ikr_.get("fails") or {}).items():
+                fails[("ik_rank: " + str(w_))[:80]] = c_
+            _fallback("XARM-APPROACH-UNRANKED", "pick", "ranked-IK approach found no candidate (%s); per-candidate cuRobo plan_grasp, travel cap still enforced"
+                      % str(ikr_.get("why"))[:160])
+    for k, gk in enumerate([] if (rk_ or (ikr_ and ikr_.get("success"))) else g):
         best = None
         for t_ in range(n_try):
             r = pl.plan_grasp(side=side, q_start=ep.q(side).tolist(), grasps=[gk], obstacles=obs_grasp, other_spheres=osph, approach=approach, lift=lift, lift_axis="x", lift_sign=1.0, **_grasp_tol())   # tool +x is up
@@ -703,7 +817,9 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
     gd = {"fix": dict(FIX), "approach_plans": list(tries), "repick": None if getattr(ep, "_repick_result", None) is None else {k__: v__ for k__, v__ in ep._repick_result.items() if k__ not in ("r",)}, "plan_failures": dict(fails), "theta_deg": round(math.degrees(theta), 2),
           "spread_deg": list(spread), "approach_m": approach, "lift_m": lift, "n_candidates": len(g),
           "cup_in_tool_source": "robot estimate (perceived cup before the grasp; in-hand estimate after)",
-          "staging": gd_stage or None, "approach_limit_deg": ok_sum, "calibration": _cal_summary(side)}
+          "staging": gd_stage or None, "approach_limit_deg": ok_sum, "calibration": _cal_summary(side),
+          "ik_rank": None if ikr_ is None else {k__: v__ for k__, v__ in ikr_.items() if k__ not in ("r",)},
+          "travel_cap_deg": float(_fx("travel_cap_deg", TRAVEL_CAP_DEG))}
     ep.grasp_diag = gd
     if not r or not r.get("success"):
         gd["failure"] = str(why)[:200]
@@ -737,6 +853,12 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
         gd["insert"] = {k__: v__ for k__, v__ in ins.items() if k__ not in ("traj", "lift")}
         if not ins.get("ok"):
             return None, ins["why"]
+        # fixBuild1 60001: the planned insert was straight within 5 mm but drifted 10.2 mm when executed: joints 1/3/6 ran at 45-61
+        # deg/s for a 10 cm/s reach-in and joint 1 lagged 1.3 deg (~27 ms). Slow only the insert (time dilation of the planned
+        # segment, FIX insert_slowdown); the 10 mm guard is unchanged.
+        isl_ = float(_fx("insert_slowdown", 1.0) or 1.0)
+        if isl_ != 1.0:
+            ins = dict(ins, traj=dict(ins["traj"], dt=float(ins["traj"]["dt"]) * isl_)); gd["insert"]["slowdown"] = isl_
         ep.phase = "insert"
         if _CUPEST is not None:
             mon = _follow_line(ep, side, ins["traj"], C.GRIPPER_OPEN, ins["line"], float(_fx("insert_track_tol_m", 0.010)))
@@ -1030,6 +1152,7 @@ def _grasp_tol():
 def _follow_line(ep, side, traj, grip, line, tol):
     """ep.follow for the insert, stopping as soon as the TCP (joint FK) leaves the straight insert line by more than `tol`
     (before any contact: the fingers are open). Returns {ok, max_off_line_mm, done_q (states executed), why}."""
+    check_travel(ep, side, traj)
     ep.acting = side
     a_, b_ = np.asarray(line[0], float), np.asarray(line[1], float); L = float(np.linalg.norm(b_ - a_)); u_ = (b_ - a_) / max(L, 1e-9)
     q = np.array(traj["q"]); n = max(1, int(round(traj["dt"] * PHYS_HZ))); worst = 0.0
@@ -1132,7 +1255,9 @@ def _stage_above(ep, side, gk, approach, obs, osph):
         rs_ = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": st_.tolist(), "quat": list(gk["quat"])}, obstacles=obs, other_spheres=osph)
         if not rs_.get("success"):
             tried_.append({"dz_m": dz_, "back_m": back_, "ok": False, "status": str(rs_.get("status") or rs_.get("error"))[:60]}); continue
-        qq_ = np.asarray(rs_["traj"]["q"], float)[:, :7]; tv_ = float(np.degrees(np.abs(qq_ - qq_[0]).max(0)).sum())
+        tv_ = joint_travel_deg(ep.q(side), rs_["traj"]["q"])
+        if tv_ > float(_fx("travel_cap_deg", TRAVEL_CAP_DEG)):          # F-SWING: refused before motion
+            tried_.append({"dz_m": dz_, "back_m": back_, "ok": False, "travel_deg": round(tv_, 0), "status": "joint travel over the cap"}); continue
         tried_.append({"dz_m": dz_, "back_m": back_, "ok": True, "travel_deg": round(tv_, 0)})
         if best_ is None or tv_ < best_[0]:
             best_ = (tv_, st_, rs_, dz_, back_)
