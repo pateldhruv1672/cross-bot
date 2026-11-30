@@ -1493,10 +1493,18 @@ def _straight_insert(ep, side, r, gc, obs, osph):
     def straight(sh_):
         return bool(sh_) and "error" not in sh_ and sh_["max_off_line_mm"] <= tol_m * 1e3 and sh_["max_tool_axis_yaw_change_deg"] <= tol_deg
     sh0 = _segment_shape(side, r.get("grasp")); out["planner_segment"] = sh0
-    if straight(sh0):
+    # fixBuild3q (3p 60001, 3j 60021: planned slot inserts bowed 10.4 mm, accepted under the 15 mm slot limit, and the arm's tracking
+    # added ~5 mm, so execution stopped at 15.2-15.6 mm): a planned segment may use only the 5 mm straight tolerance; a more bowed
+    # one is first replaced by cuRobo's straight waypoint segment at 5 mm, and kept (within the slot limit) only when that fails.
+    tol_t = min(tol_m, float(_fx("insert_path_tol_m", 0.005)))
+    if straight(sh0) and sh0["max_off_line_mm"] <= tol_t * 1e3 + 1e-6:
         out.update(ok=True, traj=r["grasp"], source="planner grasp segment (FK path measured straight)"); return out
     rw = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": b_.tolist(), "quat": list(gc["quat"])}], obstacles=obs,
-                           other_spheres=osph, disable_contact=True, path_tol=(tol_m, math.radians(tol_deg)), final_tol=(0.003, math.radians(2.0)))
+                           other_spheres=osph, disable_contact=True, path_tol=(tol_t, math.radians(tol_deg)), final_tol=(0.003, math.radians(2.0)))
+    sh_t = _segment_shape(side, rw["traj"]) if rw.get("success") else None
+    if straight(sh0) and not (sh_t is not None and straight(sh_t) and sh_t["max_off_line_mm"] < sh0["max_off_line_mm"]):
+        out["straight_unavailable"] = {"status": str(rw.get("status") or rw.get("error"))[:80], "segment": sh_t, "tol_mm": round(tol_t * 1e3, 1)}
+        out.update(ok=True, traj=r["grasp"], source="planner grasp segment (within the slot limit; no straighter %.0f mm segment)" % (tol_t * 1e3)); return out
     if not rw.get("success"):
         out.update(ok=False, why="insert not straight (planner segment %s mm off the line) and no straight insert plannable: %s" % (
             (sh0 or {}).get("max_off_line_mm"), str(rw.get("status") or rw.get("error"))[:80])); return out
@@ -1512,6 +1520,9 @@ def _straight_insert(ep, side, r, gc, obs, osph):
         rl = pl.plan_waypoints(side=side, q_start=qe_new.tolist() + list(np.asarray(rw["traj"]["q"], float)[-1][7:]), waypoints=[{"pos": up, "quat": list(gc["quat"])}],
                                obstacles=obs, other_spheres=osph, disable_contact=True)
         if not rl.get("success"):
+            if straight(sh0):      # fixBuild3q: the 5 mm segment was optional; keep the slot-limit plan
+                out["straight_unavailable"] = {"status": "lift from the straight insert not plannable: %s" % str(rl.get("status") or rl.get("error"))[:80], "tol_mm": round(tol_t * 1e3, 1)}
+                out.pop("traj", None); out.update(ok=True, traj=r["grasp"], source="planner grasp segment (within the slot limit; straight insert's lift not plannable)"); return out
             out.update(ok=False, why="straight insert ends in another arm configuration and its lift is not plannable: %s" % str(rl.get("status") or rl.get("error"))[:80]); return out
         out["lift"] = rl["traj"]; out["lift_source"] = "replanned straight lift %.0f mm from the straight insert's end" % (lz * 1e3)
     return out
