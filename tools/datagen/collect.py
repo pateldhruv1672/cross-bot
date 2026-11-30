@@ -95,6 +95,9 @@ def _refuse_cap7():
 
 SWING_SPEED_DEG_S = 30.0       # slow-swing policy: peak joint speed limit for a segment over the travel threshold
 SWING_SETTLE_S = 4.0           # ... and a longer settle window before the next phase (60004: return_home 9 deg short after 1 s)
+CLEAR_SWING_PHASES = ("clear", "return_home", "return_ready")   # fixBuild3aa (60002 0008): free-space clear/return moves also
+CLEAR_SWING_JOINT_DEG = 60.0   # ... take the slow swing when ONE joint travels more than this (J2 128 deg at 61 deg/s wedged the arm)
+CLEAR_SWING_SPEED_DEG_S = 20.0 # ... at this peak joint speed (30 deg/s clear moves still lagged 12.8 deg on 60036)
 # fixBuild3j (3h 60006: held cup tilted 11.7 deg > the 11 deg tilt guard 2 s into the carry): while a cup is carried (tilt guard
 # active) every move is time-scaled so the peak joint speed stays at or below HELD_SPEED_DEG_S. Basis, from the tilt guard: at the
 # 30 deg/s swing limit the worst unblocked peak tracking error seen was 6.0 deg (3e 60004); half the speed keeps that lag ~3 deg, so
@@ -111,6 +114,8 @@ INSERT_CORR_GAIN = 2.0                 # 1/s: correction rate per degree of meas
 INSERT_CORR_RATE_DEG_S = 2.0           # largest change of the correction
 INSERT_CORR_STEPS_DEG = (1.5, 0.75)    # envelope half-widths tried, largest first
 INSERT_CORR_JOINTS = (0, 1)            # joints 1 and 2 (indices); the other joints are never corrected
+INSERT_CORR_TRANSITION_MAX_DEG = 2.0   # largest measured-to-command gap a corrected segment may start from (else the insert stops)
+BACKOUT_REFUSED = "BACKOUT-REFUSED"   # distinct outcome: the checked back-out was refused, the arm stays at its stop state
 _PL_LIMITS = {}
 
 
@@ -127,7 +132,8 @@ def _planner_limits_rad(side):
 
 
 def _corr_envelope(side, Q, world):
-    """fixBuild3aa: certify the correction envelope before a fresh insert. The planned insert Q (planner joints) must itself pass
+    """fixBuild3aa: SCREEN the correction range before a fresh insert (a sample, not a continuous certificate: the certificate
+    is the per-segment check of the path actually commanded, measured state first, in _follow_line). The planned insert Q (planner joints) must itself pass
     check_path in the planning world (obstacles + other arm, gripper checked); then every offset of Q by s1*m on joint 1 and s2*m on
     joint 2 (s in -1, 0, 1; corners and edge midpoints) must pass check_path and stay inside the planner's joint limits. Returns
     {m_deg (0 = refused), joints, checks, why, tried}."""
@@ -167,7 +173,8 @@ def _back_out_checked(ep, side, q_cmd_done, dt, world):
         return {"ok": True, "moved": False, "why": "nothing executed"}
     r_ = pl.check_path(side=side, q_path=path, obstacles=world["obstacles"], other_spheres=world["osph"], check_gripper=True)
     if not r_.get("success"):
-        return {"ok": False, "moved": False, "start_gap_deg": round(gap, 2), "why": "back-out not certified: %s" % str(r_.get("status"))[:100]}
+        ep._backout_refused = {"side": side, "q": qm, "why": str(r_.get("status"))[:100]}   # _back_out refuses unchecked motion until cleared
+        return {"ok": False, "moved": False, "outcome": BACKOUT_REFUSED, "start_gap_deg": round(gap, 2), "why": "%s: back-out not certified: %s" % (BACKOUT_REFUSED, str(r_.get("status"))[:100])}
     ep.phase = "back_out"; ep.follow(side, {"q": path, "dt": dt}, C.GRIPPER_OPEN)
     return {"ok": True, "moved": True, "start_gap_deg": round(gap, 2), "points": len(path), "source": "commanded insert reversed, from the measured stop state"}
 
@@ -199,20 +206,28 @@ def check_travel(ep, side, traj, where=None):
     Q7 = np.asarray(traj["q"], float); j7 = 0.0
     if Q7.ndim == 2 and Q7.shape[1] >= 7:
         j7 = float(np.degrees(np.abs(Q7[:, 6] - float(np.asarray(ep.q(side), float)[6])).max()))
-    if tv <= cap and j7 <= cap7:
+    ph = where or getattr(ep, "phase", None); mj = 0.0
+    if Q7.ndim == 2 and Q7.shape[1] >= 7:
+        mj = float(np.degrees(np.abs(Q7[:, :7] - np.asarray(ep.q(side), float)[:7][None]).max()))
+    clear_trig = bool(ph in CLEAR_SWING_PHASES and mj > float(_fx("clear_swing_joint_deg", CLEAR_SWING_JOINT_DEG)) and _fx("clear_swing", 1))
+    if tv <= cap and j7 <= cap7 and not clear_trig:
         return traj
-    ph = where or getattr(ep, "phase", None)
-    if _swing_policy() == "refuse":
+    if _swing_policy() == "refuse" and not (tv <= cap and j7 <= cap7):
         rec = {"phase": ph, "side": side, "travel_deg": round(tv, 0), "j7_deg": round(j7, 0), "cap_deg": cap}
         ep.travel_refused = list(getattr(ep, "travel_refused", None) or []) + [rec]
         raise TravelCapError("%s arm: planned %s segment would move %.0f deg of joint travel, joint 7 %.0f deg (limits %.0f / %.0f deg); refused before any motion"
                              % (side, ph, tv, j7, cap, cap7))
     dt = float(traj["dt"]); Qa = np.vstack([np.asarray(ep.q(side), float)[:7][None], Q7[:, :7]])
     v = float(np.degrees(np.abs(np.diff(Qa, axis=0))).max() / max(dt, 1e-6)) if len(Qa) > 1 else 0.0
-    sc = max(1.0, v / float(_fx("swing_speed_deg_s", SWING_SPEED_DEG_S)))
+    lim_ = float(_fx("swing_speed_deg_s", SWING_SPEED_DEG_S))
+    if clear_trig:
+        lim_ = min(lim_, float(_fx("clear_swing_speed_deg_s", CLEAR_SWING_SPEED_DEG_S)))
+    sc = max(1.0, v / lim_)
     ep._last_swing = {"event": "slow_swing", "phase": ph, "side": side, "travel_deg": round(tv, 0), "j7_deg": round(j7, 0), "threshold_deg": cap,
+                      "trigger": "clear/return single-joint travel %.0f deg > %.0f" % (mj, float(_fx("clear_swing_joint_deg", CLEAR_SWING_JOINT_DEG))) if clear_trig and tv <= cap and j7 <= cap7 else "travel cap",
+                      "max_single_joint_deg": round(mj, 0),
                       "peak_joint_speed_deg_s": round(v, 1), "time_scale": round(sc, 2), "peak_joint_speed_after_deg_s": round(v / sc, 1),
-                      "speed_limit_deg_s": float(_fx("swing_speed_deg_s", SWING_SPEED_DEG_S)), "duration_s": round(dt * sc * len(Q7), 1)}
+                      "speed_limit_deg_s": lim_, "duration_s": round(dt * sc * len(Q7), 1)}
     return dict(traj, dt=dt * sc)
 
 
@@ -1403,7 +1418,9 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
             if not mon["ok"]:
                 if (mon.get("error_correction") or {}).get("applied"):          # fixBuild3aa: commanded path reversed, checked from the measured stop
                     bo_ = _back_out_checked(ep, side, mon["done_q"], ins["traj"]["dt"], {"obstacles": obs_grasp, "osph": osph}); gd["insert"]["back_out"] = bo_
-                    return None, mon["why"] + ("" if bo_.get("ok") else "; %s: the arm stays at the stop pose" % bo_.get("why"))
+                    if not bo_.get("ok"):
+                        return None, "%s (insert stopped: %s; the arm stays at the stop pose)" % (bo_.get("why"), mon["why"])
+                    return None, mon["why"]
                 _back_out(ep, side, mon["done_q"], ins["traj"]["dt"])
                 return None, mon["why"]
         else:
@@ -1418,13 +1435,17 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
         if ctr.get("ok"):
             break
         if rk_:
-            _insert_back(ep, side, ins, mon, {"obstacles": obs_grasp, "osph": osph})
+            bo_ = _insert_back(ep, side, ins, mon, {"obstacles": obs_grasp, "osph": osph})
+            if bo_ is not None and not bo_.get("ok"):
+                gd["insert"]["back_out"] = bo_
+                return None, "%s (stored grasp failed centring: %s; the arm stays at the insert end)" % (bo_.get("why"), ctr.get("why"))
             return None, "stored grasp failed centring: %s" % ctr.get("why")
         # off-centre (e2ediag_8 no-baseline diagnostic: 7.7 mm along, re-centre move not plannable): back out along the insert to
         # the approach pose (fingers clear of the cup), shift the grasp target by the measured offset and approach again
         bo_ = _insert_back(ep, side, ins, mon, {"obstacles": obs_grasp, "osph": osph})        # fixBuild3aa: corrected path, checked
         if bo_ is not None and not bo_.get("ok"):
-            return None, ctr["why"] + "; %s: the arm stays at the insert end" % bo_.get("why")
+            gd["insert"]["back_out"] = bo_
+            return None, "%s (%s; the arm stays at the insert end)" % (bo_.get("why"), ctr["why"])
         if att_ >= n_re or ctr.get("along_axis_mm") is None:
             return None, ctr["why"] + " (after %d re-approach%s)" % (att_, "" if att_ == 1 else "es")
         ax_ = _tool_axis(gc)[:2]; la_ = np.array([-ax_[1], ax_[0]])
@@ -1793,13 +1814,14 @@ def _follow_line(ep, side, traj, grip, line, tol, probe=False, ref_q=None, world
         CS["why"] = None if CS["on"] else "refused: %s" % CS["env"].get("why")
 
     def corr_():
-        base_ = {"event": "insert_error_correction", "applied": bool(CS["on"]), "why": CS["why"], "envelope": CS["env"], "input": "measured joints only"}
+        base_ = {"event": "insert_error_correction", "applied": bool(CS["on"]), "why": CS["why"], "screen": CS["env"], "input": "measured joints only",
+                 "certificate": "each executed segment, measured joints first, checked by check_path before it is commanded; the screen is a sample"}
         if not CS["on"]:
             return base_
         qm_ = np.asarray(ep.q(side), float)[:7]
         return dict(base_, peak_correction_deg=np.degrees(CS["peak"]).round(2).tolist(), peak_correction_max_deg=round(float(np.degrees(CS["peak"]).max()), 2),
                     final_correction_deg=np.degrees(CS["c"]).round(2).tolist(), peak_joint_error_deg=np.degrees(CS["err_peak"]).round(2).tolist(),
-                    residual_off_line_mm=round(worst * 1e3, 1), segments_held=CS["held"], gain_per_s=CS["gain"], rate_deg_s=round(math.degrees(CS["rate"]), 2),
+                    residual_off_line_mm=round(worst * 1e3, 1), segments_held=CS["held"], peak_measured_to_command_gap_deg=round(CS.get("gap_peak", 0.0), 2), gain_per_s=CS["gain"], rate_deg_s=round(math.degrees(CS["rate"]), 2),
                     last_command_minus_measured_deg=round(float(np.degrees(np.abs(np.asarray(CS["cmd"][-1], float)[:7] - qm_)).max()), 2),
                     note="the next motion is planned from the measured joints: its first command differs from the last insert command by last_command_minus_measured_deg")
 
@@ -1824,10 +1846,18 @@ def _follow_line(ep, side, traj, grip, line, tol, probe=False, ref_q=None, world
             tseg_ = n / PHYS_HZ; c1_ = c0_.copy()
             for j_ in INSERT_CORR_JOINTS:
                 c1_[j_] = float(np.clip(c0_[j_] + np.clip(CS["gain"] * e_[j_] * tseg_, -CS["rate"] * tseg_, CS["rate"] * tseg_), -CS["m"], CS["m"]))
-            seg_ = [(np.asarray(q[k], float)[:7] + c0_).tolist(), (np.asarray(nxt, float)[:7] + c1_).tolist()]
+            # the arm is at the MEASURED joints, not at the last command: the checked path starts there (measured -> current command
+            # -> next corrected command), and a measured-to-command gap above INSERT_CORR_TRANSITION_MAX_DEG stops the insert
+            qm0_ = np.asarray(ep.q(side), float)[:7]; cmd0_ = np.asarray(q[k], float)[:7] + c0_
+            gap_ = float(np.degrees(np.abs(cmd0_ - qm0_)).max()); CS["gap_peak"] = max(CS.get("gap_peak", 0.0), gap_)
+            if gap_ > float(_fx("insert_corr_transition_max_deg", INSERT_CORR_TRANSITION_MAX_DEG)):
+                return dict({"ok": False, "max_off_line_mm": round(worst * 1e3, 1), "stopped_at": k, "n": len(q), "tol_mm": round(tol * 1e3, 1),
+                             "done_q": [np.asarray(x, float).tolist() for x in CS["cmd"]],
+                             "why": "measured-to-command gap %.2f deg over %.2f deg at %d/%d: corrected insert stopped before contact" % (gap_, float(_fx("insert_corr_transition_max_deg", INSERT_CORR_TRANSITION_MAX_DEG)), k, len(q))}, **extra_())
+            seg_ = [qm0_.tolist(), cmd0_.tolist(), (np.asarray(nxt, float)[:7] + c1_).tolist()]
             if not pl.check_path(side=side, q_path=seg_, obstacles=world["obstacles"], other_spheres=world["osph"], check_gripper=True).get("success"):
                 c1_ = c0_; CS["held"] += 1
-                seg_ = [seg_[0], (np.asarray(nxt, float)[:7] + c1_).tolist()]
+                seg_ = [seg_[0], seg_[1], (np.asarray(nxt, float)[:7] + c1_).tolist()]
                 if not pl.check_path(side=side, q_path=seg_, obstacles=world["obstacles"], other_spheres=world["osph"], check_gripper=True).get("success"):
                     return dict({"ok": False, "max_off_line_mm": round(worst * 1e3, 1), "stopped_at": k, "n": len(q), "tol_mm": round(tol * 1e3, 1),
                                  "done_q": [np.asarray(x, float).tolist() for x in CS["cmd"]],
@@ -1859,6 +1889,8 @@ def _follow_line(ep, side, traj, grip, line, tol, probe=False, ref_q=None, world
 
 def _back_out(ep, side, q_done, dt):
     """Reverse the executed part of a segment with the gripper open (the path just driven, so it is collision-free)."""
+    if getattr(ep, "_backout_refused", None):        # fixBuild3aa: never an unchecked motion after a refused checked back-out
+        return
     qd = list(q_done)
     if len(qd) >= 2:
         ep.phase = "back_out"; ep.follow(side, {"q": qd[::-1], "dt": dt}, C.GRIPPER_OPEN)
@@ -2807,7 +2839,7 @@ def run_to_spout(ep, o=None, goal=None, side=None):
                 tried.append({"mix": mix, "slot_dd": sdd, "regrasp": "slot yaw" if regrasp == (0,) else "re-yawed", "error": err})
                 if cand is not None:
                     slot = slot_c; break
-                if err and err.startswith("grasp slipped"):
+                if err and (err.startswith("grasp slipped") or err.startswith(BACKOUT_REFUSED)):        # fixBuild3aa: no further motion
                     return {"ok": False, "failure": err, "arm": side, "mix_tried": tried}
             if cand is not None:
                 break
@@ -2951,6 +2983,8 @@ def _pick_start_free(ep, side, src_xyz, cup_h=0.10):
     along the tool axis (_retreat). Remembered cup position only (shared memory), no simulator state. None when not needed."""
     other = "right" if side == "left" else "left"; osph = pl.spheres(side=other, q=ep.q(other).tolist())
     esc = _escape_start(ep, side, osph, label="pick.start")
+    if esc is None or esc.get("ok"):          # fixBuild3aa: the start is validated free (or escaped by a certified lift): planned motion may resume
+        ep._backout_refused = None
     f = pl.fk(side=side, q=[float(v) for v in ep.q(side)[:7]]); tcp = np.asarray(f["pos"], float)
     d_xy = float(np.linalg.norm(tcp[:2] - np.asarray(src_xyz[:2], float))); z0 = float(src_xyz[2])
     near = bool(d_xy < PICK_START_NEAR_M and z0 <= float(tcp[2]) <= z0 + cup_h + 0.03)
@@ -2998,15 +3032,16 @@ def _clear_arm(ep, side, o):
     # through a distractor cube, 25 deg tracking error); same object set as the side place (run_side_place)
     obs = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + [W.object_box(_obj_now(ep, o))] + \
         [W.object_box(x) for x in ep.sc["objects"] if x.get("role") == "distractor" and x is not o]
-    hf = pl.fk(side=side, q=HOME.tolist()); best = None; n_ok = 0
-    for _ in range(5):
+    hf = pl.fk(side=side, q=HOME.tolist()); best = None; n_ok = 0; cands_ = []
+    for _ in range(5):          # fixBuild3aa (60002): the home TCP pose has several IK branches; keep the certified plan whose
         r_ = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": list(hf["pos"]), "quat": list(hf["quat"])}, obstacles=obs, other_spheres=osph)
-        if not r_.get("success"):
+        if not r_.get("success"):  # largest single-joint travel is smallest (then the smallest sum), not the first under 450 deg
             continue
-        n_ok += 1; qa = np.asarray(r_["traj"]["q"], float)[:, :7]; s_ = float(np.degrees(np.abs(qa - qa[0]).max(0)).sum())
-        if best is None or s_ < best[0]:
-            best = (s_, r_)
-        if s_ <= 450.0:
+        n_ok += 1; qa = np.asarray(r_["traj"]["q"], float)[:, :7]; tr_ = np.degrees(np.abs(qa - qa[0]).max(0)); s_ = float(tr_.sum())
+        cands_.append([round(float(tr_.max()), 0), round(s_, 0)])
+        if best is None or (float(tr_.max()), s_) < (best[2], best[0]):
+            best = (s_, r_, float(tr_.max()))
+        if float(tr_.max()) <= CLEAR_SWING_JOINT_DEG:
             break
     lifted = False
     if best is None:
@@ -3021,16 +3056,18 @@ def _clear_arm(ep, side, o):
             for _ in range(5):
                 r_ = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": list(hf["pos"]), "quat": list(hf["quat"])}, obstacles=obs, other_spheres=osph)
                 if r_.get("success"):
-                    qa = np.asarray(r_["traj"]["q"], float)[:, :7]; s_ = float(np.degrees(np.abs(qa - qa[0]).max(0)).sum())
-                    if best is None or s_ < best[0]:
-                        best = (s_, r_)
+                    qa = np.asarray(r_["traj"]["q"], float)[:, :7]; tr_ = np.degrees(np.abs(qa - qa[0]).max(0)); s_ = float(tr_.sum())
+                    cands_.append([round(float(tr_.max()), 0), round(s_, 0)])
+                    if best is None or (float(tr_.max()), s_) < (best[2], best[0]):
+                        best = (s_, r_, float(tr_.max()))
                     n_ok += 1
-                    if s_ <= 450.0:
+                    if float(tr_.max()) <= CLEAR_SWING_JOINT_DEG:
                         break
     if best is None:
         return {"ok": False, "failure": "no plan to the home pose" + (f" (also after lifting {lifted} m)" if lifted else " (lift failed too)"), "arm": side}
     ep.phase = "clear"; ep.follow(side, best[1]["traj"], C.GRIPPER_OPEN)
-    return {"ok": True, "failure": None, "arm": side, "joint_travel_sum_deg": round(best[0], 0), "plans_ok": n_ok, "lifted_first_m": lifted or None}
+    return {"ok": True, "failure": None, "arm": side, "joint_travel_sum_deg": round(best[0], 0), "max_single_joint_deg": round(best[2], 0),
+            "candidates_max_sum_deg": cands_, "plans_ok": n_ok, "lifted_first_m": lifted or None}
 
 
 def run_from_spout(ep, o=None, goal=None, side=None):
@@ -3054,7 +3091,7 @@ def run_from_spout(ep, o=None, goal=None, side=None):
         tried.append({"mix": mix, "error": err})
         if cand is not None:
             break
-        if err and err.startswith("grasp slipped"):
+        if err and (err.startswith("grasp slipped") or err.startswith(BACKOUT_REFUSED)):        # fixBuild3aa: no further motion
             return {"ok": False, "failure": err, "arm": side, "mix_tried": tried}
     if cand is None:
         return {"ok": False, "failure": "no plannable diagonal reach-in: " + "; ".join(str(t["error"]) for t in tried), "arm": side, "mix_tried": tried}
@@ -5343,7 +5380,7 @@ def run_station_primitives(ep):
         ev_t = {}
         try:
             r_ = fn(ep, o_p, goal, side) if fn is run_side_place else fn(ep, o=o_p, goal=goal, side=side)
-            if not r_.get("picked") and ep._repick_rejected:
+            if not r_.get("picked") and ep._repick_rejected and not str(r_.get("failure") or "").startswith(BACKOUT_REFUSED):   # fixBuild3aa: no retry from a refused back-out
                 reject = ep._repick_rejected
                 if reject.get("moved"):
                     placement_forget(eid, "cup moved since placement: " + reject["why"])
