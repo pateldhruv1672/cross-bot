@@ -54,6 +54,10 @@ $hdr | ConvertTo-Json | Out-File -Encoding utf8 "$Out\run_header.json"
 
 # 1) station executor (visible Isaac) in the shared database + namespace
 $env:CROSSBOT_MEMORY_ENV = $NeoEnv; $env:CROSSBOT_MEMORY_NS = $Ns; $env:CROSSBOT_MEMORY_WRITER = "xarm7_bimanual"; $env:CROSSBOT_TRIAL_PROFILE = $TrialProfile
+# The station executor (tools/datagen/collect.py) reads its brew profile from CROSSBOT_RUN_PROFILE, not CROSSBOT_TRIAL_PROFILE; unset it
+# defaults to strict, which publishes neither brewed_with nor assumed_contents (agentic xArm run 4: verified press, no brew facts).
+# Same two settings as the cafe host's station (crossbot/robots/xarm/cafe_station.py): both trial profiles skip the post-brew look.
+$env:CROSSBOT_RUN_PROFILE = $TrialProfile; $env:CROSSBOT_POST_BREW_LOOK = "0"
 Start-Process powershell -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "$PrimsWorktree\tools\datagen\run_primitives_laptop.ps1", "-Scene", "$Scene", "-Name", "$Name", "-Port", "$Port" `
   -WorkingDirectory $PrimsWorktree -RedirectStandardOutput "$Out\station_console.log" -RedirectStandardError "$Out\station_console.err"
 
