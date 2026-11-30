@@ -1,5 +1,5 @@
-"""Policy evaluation from recorded runs: paired A/B tests (with CUPED variance reduction) and
-training-vs-inference distribution shift / drift analysis.
+"""Policy evaluation from recorded runs: paired A/B tests (with CUPED variance reduction),
+training-vs-inference distribution shift / drift, and each model run against the scripted run of the same scene.
 
 Inputs (see reduce_episodes.py and reduce_training.py):
   --rollouts DIR   reduced evaluation runs (*.json.gz, one per run root)
@@ -89,7 +89,9 @@ def episode_metrics(r):
     q = np.array([t[9] if right else t[8] for t in sub], float)
     a = np.array([(t[15] if right else t[14]) or (t[9] if right else t[8]) for t in sub], float)
     tt = np.array([t[0] for t in sub], float); tt -= tt[0]
-    return dict(n=len(sub), c0=C[0], cend=C[-1], min_tcp=float(dtcp.min()), lift=float(C[:, 2].max() - C[0, 2]),
+    tcp = R if right else L
+    grip = np.array([(t[7] if right else t[6]) or 0.0 for t in sub], float)
+    return dict(n=len(sub), tcp=tcp, grip=grip, c0=C[0], cend=C[-1], min_tcp=float(dtcp.min()), lift=float(C[:, 2].max() - C[0, 2]),
                 max_disp=float(np.linalg.norm(C[:, :2] - C[0, :2], axis=1).max()), tilt_end=float(tilts[-1]),
                 pressed=one >= BUTTON_M, wrong_btn=other >= BUTTON_M, q=q, a=a, t=tt)
 
@@ -241,22 +243,99 @@ def main():
         AC.append(dict(set=st, skill=sk, policy=pol, dq_med=np.median(dq), dq_p95=np.percentile(dq, 95), jump_p95=np.percentile(jump, 95), jump_p99=np.percentile(jump, 99), jump_max=float(jump.max())))
     AC = pd.DataFrame(AC)
 
+
+    # ---------- scripted vs model ----------
+    # (e) joint-state distributions: scripted demonstrations (training data), the cuRobo expert on the same scenes, each fine-tuned model
+    def qstats(x):
+        p = np.percentile(x, [5, 25, 50, 75, 95]); return dict(p5=p[0], p25=p[1], med=p[2], p75=p[3], p95=p[4], mean=float(x.mean()), sd=float(x.std()))
+    JS = []
+    for sk in tr:
+        for j in range(7): JS.append(dict(set="demos", skill=sk, policy="scripted demos (training)", joint=j + 1, frames=len(tr[sk]["q"]), **qstats(tr[sk]["q"][:, j])))
+    pooled = {}
+    for r in rows:
+        if r.get("n", 0) < MIN_POLICY_STEPS: continue
+        key = ("dev" if r["scene"] >= 60000 else "train", r["skill"], r["policy"]); pooled.setdefault(key, []).append(r["q"])
+    for (st, sk, pol), qs in pooled.items():
+        q = np.vstack(qs)
+        for j in range(7): JS.append(dict(set=st, skill=sk, policy=pol, joint=j + 1, frames=len(q), **qstats(q[:, j])))
+    JS = pd.DataFrame(JS)
+
+    # (f) each model run against the scripted run of the SAME scene, step by step
+    #     reference: cuRobo expert (dev scenes), replayed demo (training scenes, S1), recorded demo of that run (S2-S4, joints only)
+    wrapd = lambda a, b: (a - b + np.pi) % (2 * np.pi) - np.pi
+    demo = {}
+    for e in np.unique(TR["episode_index"]):
+        m = TR["episode_index"] == e; sk = SKILL_ID[int(Counter(TR["skill.id"][m].tolist()).most_common(1)[0][0])]; off = 8 if sk == "S4" else 0
+        demo[(tr_eps[int(e)]["index"], sk)] = dict(q=TR["observation.state"][m][:, off:off + 7].astype(float), t=TR["time.sim_s"][m] - TR["time.sim_s"][m][0], tcp=None, grip=None)
+    valid = [r for r in rows if r.get("n", 0) >= MIN_POLICY_STEPS]
+    refs = {(r["scene"], "S1"): r for r in valid if r["policy"] in REFERENCES}
+    def ref_of(r):
+        if r["skill"] == "S1" and (r["scene"], "S1") in refs: x = refs[(r["scene"], "S1")]; return dict(q=x["q"], t=x["t"], tcp=x["tcp"], grip=x["grip"], kind=x["policy"])
+        d = demo.get((r["scene"], r["skill"])); return None if d is None else dict(d, kind="recorded demo")
+    SV, SVC, FIRST = [], [], []
+    for r in valid:
+        if r["policy"] in REFERENCES: continue
+        ref = ref_of(r)
+        if ref is None: continue
+        rel = r["skill"] != "S1"          # S2-S4 start after an expert prefix that can end in another arm configuration: compare motion from each run's own start
+        n, m = len(r["q"]), len(ref["q"]); idx = np.minimum(np.arange(n), m - 1)
+        dq = wrapd(r["q"] - (r["q"][0] if rel else 0), ref["q"][idx] - (ref["q"][0] if rel else 0))
+        jd = np.linalg.norm(dq, axis=1)
+        td = np.linalg.norm(r["tcp"] - ref["tcp"][idx], axis=1) * 1000 if ref["tcp"] is not None else None
+        pdv = cKDTree(ref["tcp"]).query(r["tcp"])[0] * 1000 if ref["tcp"] is not None else None
+        def first_sustained(mask):
+            run = np.convolve(mask.astype(int), np.ones(8, int), "valid"); return float(r["t"][int(np.argmax(run >= 8))]) if (run >= 8).any() else None
+        k = int(np.argmax((np.abs(dq) > 0.25).any(1))) if (np.abs(dq) > 0.25).any() else None
+        w = r["t"] <= max(20.0, ref["t"][-1]); st = "dev" if r["scene"] >= 60000 else "train"
+        SV.append(dict(policy=r["policy"], set=st, skill=r["skill"], scene=r["scene"], reference=ref["kind"], relative_to_start=rel,
+                       t_joint_split=first_sustained(jd > 0.5), first_joint=(int(np.argmax(np.abs(dq[k]))) + 1 if k is not None else None),
+                       t_path_split=(first_sustained(pdv > 50) if pdv is not None else None), joint_dev_mean=float(jd[w].mean()),
+                       tcp_dev_mean_mm=(float(td[w].mean()) if td is not None else None), path_dev_mean_mm=(float(pdv[w].mean()) if pdv is not None else None),
+                       **{f"j{j + 1}_dev": float(np.abs(dq[w, j]).mean()) for j in range(7)}))
+        sec = np.floor(r["t"]).astype(int)
+        for s in np.unique(sec[sec <= 40]):
+            mm = sec == s
+            SVC.append(dict(policy=r["policy"], set=st, skill=r["skill"], scene=r["scene"], sec=int(s), joint_dev=float(np.median(jd[mm])),
+                            tcp_dev_mm=(float(np.median(td[mm])) if td is not None else None), **{f"j{j + 1}": float(np.median(np.abs(dq[mm, j]))) for j in range(7)}))
+    SV, SVC = pd.DataFrame(SV), pd.DataFrame(SVC)
+    agg = {"joint_dev": "median", "tcp_dev_mm": "median", **{f"j{j}": "median" for j in range(1, 8)}}
+    sv_curves = SVC.groupby(["set", "skill", "policy", "sec"]).agg({**agg, "scene": "size"}).rename(columns={"scene": "n"}).reset_index()
+
+    # (g) per-scene trajectories at 5 Hz for side-by-side plots (reference + every model on that scene)
+    TRAJ = {}
+    def pack(t, q, tcp=None, grip=None):
+        s = slice(None, None, 3); o = dict(t=np.round(t[s], 2).tolist(), q=np.round(q[s], 3).tolist())
+        if tcp is not None: o["tcp"] = np.round(tcp[s] * 1000).astype(int).tolist()
+        if grip is not None: o["grip"] = np.round(grip[s], 3).tolist()
+        return o
+    for r in valid:
+        if r["policy"] in REFERENCES: continue
+        ref = ref_of(r)
+        if ref is None: continue
+        st = "dev" if r["scene"] >= 60000 else "train"; key = f"{st}_{r['skill']}_{r['scene']}"
+        if key not in TRAJ: TRAJ[key] = dict(set=st, skill=r["skill"], scene=int(r["scene"]), reference=dict(name=ref["kind"], **pack(ref["t"], ref["q"], ref["tcp"], ref["grip"])), runs=[])
+        TRAJ[key]["runs"].append(dict(policy=r["policy"], **pack(r["t"], r["q"], r["tcp"], r["grip"])))
+
     M = ED.merge(E[["policy", "set", "skill", "scene", "reach_gap_mm"]], on=["policy", "set", "skill", "scene"])
     L = M[(M.set == "dev") & (M.skill == "S1") & ~M.policy.isin(REFERENCES)]
     rho, p_rho = spearmanr(L.frac_out, L.reach_gap_mm)
 
     # ---------- write ----------
-    E.drop(columns=["q", "a", "t", "c0", "cend"]).to_csv(os.path.join(A.out, "episodes.csv"), index=False)
+    E.drop(columns=["q", "a", "t", "c0", "cend", "tcp", "grip"]).to_csv(os.path.join(A.out, "episodes.csv"), index=False)
     C.to_csv(os.path.join(A.out, "comparisons.csv"), index=False)
     ED.to_csv(os.path.join(A.out, "drift_episodes.csv"), index=False); curves.to_csv(os.path.join(A.out, "drift_curves.csv"), index=False)
     JB.to_csv(os.path.join(A.out, "joint_shift.csv"), index=False); AC.to_csv(os.path.join(A.out, "action_shift.csv"), index=False)
+    JS.to_csv(os.path.join(A.out, "joint_stats.csv"), index=False); SV.to_csv(os.path.join(A.out, "scripted_vs_model.csv"), index=False)
+    sv_curves.to_csv(os.path.join(A.out, "scripted_vs_model_curves.csv"), index=False)
+    json.dump(TRAJ, open(os.path.join(A.out, "trajectories.json"), "w"))
     res = dict(comparisons=C.to_dict("records"), summary=summ, excluded=excluded.to_dict("records"),
-               episodes=E.drop(columns=["q", "a", "t", "c0", "cend", "steps"], errors="ignore").to_dict("records"),
+               episodes=E.drop(columns=["q", "a", "t", "c0", "cend", "tcp", "grip", "steps"], errors="ignore").to_dict("records"),
                scenes=dict(train_starts=TS.to_dict("records"), eval=EV.to_dict("records"), train_spacing_mm=dict(p50=float(np.median(self_mm)), p95=float(np.percentile(self_mm, 95)))),
                support={k: dict(p50=v["p50"], p99=v["p99"]) for k, v in SUP.items()}, drift_episodes=ED.to_dict("records"),
                drift_curves=curves.to_dict("records"), joint_shift=JB.to_dict("records"), joint_hist=HIST, action_shift=AC.to_dict("records"),
-               drift_vs_reach=dict(spearman_rho=float(rho), p=float(p_rho), n=int(len(L))))
-    json.dump(res, open(os.path.join(A.out, "results.json"), "w"), default=lambda o: o.item() if hasattr(o, "item") else (o.tolist() if hasattr(o, "tolist") else str(o)))
+               drift_vs_reach=dict(spearman_rho=float(rho), p=float(p_rho), n=int(len(L))),
+               joint_stats=JS.to_dict("records"), scripted_vs_model=SV.to_dict("records"), sv_curves=sv_curves.to_dict("records"))
+    json.dump(res, open(os.path.join(A.out, "results.json"), "w"), default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o))
     print("episodes", len(E), "comparisons", len(C), "drift rows", len(DR))
 
 if __name__ == "__main__":
