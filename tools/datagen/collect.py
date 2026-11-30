@@ -138,7 +138,10 @@ def _slot_limits(side, q_path, obs, cup_box, n_pts=8):
                 d_ = _box_sdf(s_[:3], cup_box) - float(s_[3])
                 if d_ < cup[0]:
                     cup = (d_, int(i))
-    gap = min(wall[0], cup[0])
+    # fixBuild3b (coordinator, 60001): the fingers surround the target cup by design (hand-to-cup -3.0 mm there), so the lateral
+    # clearance that bounds the drift is hand-to-machine/world only; the cup gap is reported, and cup contact is judged by the
+    # joint-effort change and the camera before/after.
+    gap = wall[0]
     der = gap - SLOT_MARGIN_M
     exec_m = min(SLOT_EXEC_CAP_M, der) if der > float(_fx("insert_track_tol_m", 0.010)) else float(_fx("insert_track_tol_m", 0.010))
     plan_m = min(exec_m, der) if der > float(_fx("insert_path_tol_m", 0.005)) else float(_fx("insert_path_tol_m", 0.005))
@@ -146,7 +149,7 @@ def _slot_limits(side, q_path, obs, cup_box, n_pts=8):
             "cup_at_sample": cup[1], "margin_mm": SLOT_MARGIN_M * 1e3, "derived_mm": round(der * 1e3, 1),
             "planned_limit_mm": round(plan_m * 1e3, 1), "exec_stop_mm": round(exec_m * 1e3, 1), "planned_m": plan_m, "exec_m": exec_m,
             "relaxed": bool(exec_m > float(_fx("insert_track_tol_m", 0.010)) + 1e-9),
-            "how": "min over %d path samples of (hand sphere surface to box) for machine/world boxes and the cup box, minus %.1f mm; stop capped at %.0f mm; never below 5/10 mm" % (
+            "how": "min over %d path samples of (hand sphere surface to box) for machine/world boxes only (target cup excluded, its gap reported), minus %.1f mm; stop capped at %.0f mm; never below 5/10 mm" % (
                 len(idx), SLOT_MARGIN_M * 1e3, SLOT_EXEC_CAP_M * 1e3)}
 
 
@@ -1005,10 +1008,10 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
         if slot:
             gd["slot_limits"] = None if _SLOT_GEOM[0] is None else {k__: v__ for k__, v__ in _SLOT_GEOM[0].items() if k__ not in ("planned_m", "exec_m")}
         if rk_ and att_ == 0:
-            ins = {"ok": True, "traj": r["grasp"], "line": rk_["line"], "source": "placement memory: recorded retreat reversed (teach-and-repeat)"}
+            ins = {"ok": True, "traj": r["grasp"], "line": rk_["line"], "ref_q": r["grasp"]["q"], "source": "placement memory: recorded retreat reversed (teach-and-repeat)"}
         else:
             ins = _straight_insert(ep, side, r, gc, obs_grasp, osph) if _CUPEST is not None else {"ok": True, "traj": r["grasp"], "source": "planner grasp segment (lab mode)"}
-        gd["insert"] = {k__: v__ for k__, v__ in ins.items() if k__ not in ("traj", "lift")}
+        gd["insert"] = {k__: v__ for k__, v__ in ins.items() if k__ not in ("traj", "lift", "ref_q")}
         if not ins.get("ok"):
             return None, ins["why"]
         # fixBuild1 60001: the planned insert was straight within 5 mm but drifted 10.2 mm when executed: joints 1/3/6 ran at 45-61
@@ -1020,7 +1023,7 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
         ep.phase = "insert"
         if _CUPEST is not None:
             tol_x = float(_SLOT_GEOM[0]["exec_m"]) if (slot and _SLOT_GEOM[0]) else float(_fx("insert_track_tol_m", 0.010))
-            mon = _follow_line(ep, side, ins["traj"], C.GRIPPER_OPEN, ins["line"], tol_x, probe=slot)
+            mon = _follow_line(ep, side, ins["traj"], C.GRIPPER_OPEN, ins["line"], tol_x, probe=slot, ref_q=ins.get("ref_q"))
             gd["insert"]["executed"] = {k__: v__ for k__, v__ in mon.items() if k__ not in ("done_q", "probe_eval")}
             if slot:
                 ep._slot_eval = {"insert": mon.get("probe_eval"), "insert_max_off_line_mm": mon.get("max_off_line_mm")}
@@ -1320,7 +1323,7 @@ def _grasp_tol():
     return {"path_tol": [m_, r_], "lift_path_tol": [m_, r_], "double_pass": True}
 
 
-def _follow_line(ep, side, traj, grip, line, tol, probe=False):
+def _follow_line(ep, side, traj, grip, line, tol, probe=False, ref_q=None):
     """ep.follow for the insert, stopping as soon as the TCP (joint FK) leaves the straight insert line by more than `tol`
     (before any contact: the fingers are open). Returns {ok, max_off_line_mm, done_q (states executed), why}.
     probe=True (slot picks, fixBuild3): every 3rd waypoint also samples the arm's joint efforts (contact evidence from the
@@ -1329,6 +1332,19 @@ def _follow_line(ep, side, traj, grip, line, tol, probe=False):
     ep.acting = side
     a_, b_ = np.asarray(line[0], float), np.asarray(line[1], float); L = float(np.linalg.norm(b_ - a_)); u_ = (b_ - a_) / max(L, 1e-9)
     q = np.array(traj["q"]); n = max(1, int(round(traj["dt"] * PHYS_HZ))); worst = 0.0
+    # fixBuild3b: a REPLAYED path is guarded against the recorded path itself (distance from the executed TCP to the polyline
+    # through the FK of the commanded points), not the chord between its ends; the commanded path's own off-chord bow is reported.
+    RP = None; ref_info = None; lag_ = 0.0
+    if ref_q is not None and len(ref_q) >= 2:
+        RP = np.asarray([pl.fk(side=side, q=list(map(float, x[:7])))["pos"] for x in ref_q], float)
+        dc_ = RP - a_; bow_ = float(np.linalg.norm(dc_ - np.outer(dc_ @ u_, u_), axis=1).max())
+        ref_info = {"reference": "recorded path (FK of the commanded points)", "commanded_off_chord_mm": round(bow_ * 1e3, 1), "points": int(len(RP))}
+
+    def poly_off_(t_):
+        A_ = RP[:-1]; B_ = RP[1:]; AB = B_ - A_; L2 = np.maximum((AB * AB).sum(1), 1e-12)
+        w_ = np.clip(((t_ - A_) * AB).sum(1) / L2, 0.0, 1.0); C_ = A_ + AB * w_[:, None]
+        return float(np.linalg.norm(C_ - t_, axis=1).min())
+    worst_chord = 0.0
     pr = {"tau0": None, "dtau": None, "n": 0, "api": None}; pe = {"pos0": None, "tilt0": None, "disp_mm": 0.0, "dtilt_deg": 0.0}
 
     def sample_(k):
@@ -1357,22 +1373,29 @@ def _follow_line(ep, side, traj, grip, line, tol, probe=False):
             pass
 
     def extra_():
+        ex_ = {} if ref_info is None else {"reference": dict(ref_info, executed_off_chord_mm=round(worst_chord * 1e3, 1), executed_off_recorded_path_mm=round(worst * 1e3, 1),
+                                                             same_index_tracking_error_mm=round(lag_ * 1e3, 1))}
         if not probe:
-            return {}
+            return ex_
         dt_ = None if pr["dtau"] is None else [round(float(v), 2) for v in pr["dtau"]]
         return {"probe": {"effort_api": pr["api"], "samples": pr["n"], "max_effort_change": dt_,
                           "max_effort_change_arm_Nm": None if dt_ is None else round(max(dt_[:7]), 2)},
                 "probe_eval": {"cup_max_displacement_mm": round(pe["disp_mm"], 1), "cup_max_tilt_change_deg": round(pe["dtilt_deg"], 2),
-                               "source": "simulator truth, evaluation only"}}
+                               "source": "simulator truth, evaluation only"}, **ex_}
     for k in range(len(q)):
         nxt = q[min(k + 1, len(q) - 1)]
         for i in range(n):
             ep.tgt[side] = (q[k] + (nxt - q[k]) * (i + 1) / n, grip); ep.step()
-        t_, _ = _tcp(ep, side); d_ = np.asarray(t_, float) - a_; off = float(np.linalg.norm(d_ - (d_ @ u_) * u_)); worst = max(worst, off)
+        t_, _ = _tcp(ep, side); d_ = np.asarray(t_, float) - a_; off_c = float(np.linalg.norm(d_ - (d_ @ u_) * u_)); worst_chord = max(worst_chord, off_c)
+        if RP is not None:
+            tt_ = np.asarray(t_, float); off = poly_off_(tt_); lag_ = max(lag_, float(np.linalg.norm(tt_ - RP[min(k, len(RP) - 1)])))
+        else:
+            off = off_c
+        worst = max(worst, off)
         sample_(k)
         if off > tol:
             return dict({"ok": False, "max_off_line_mm": round(worst * 1e3, 1), "stopped_at": k, "n": len(q), "done_q": q[:k + 1].tolist(), "tol_mm": round(tol * 1e3, 1),
-                         "why": "insert left its straight line by %.1f mm (limit %.1f mm) at %d/%d: stopped before contact, backed out" % (off * 1e3, tol * 1e3, k, len(q))}, **extra_())
+                         "why": "insert left its %s by %.1f mm (limit %.1f mm) at %d/%d: stopped before contact, backed out" % ("recorded path" if RP is not None else "straight line", off * 1e3, tol * 1e3, k, len(q))}, **extra_())
     ep.settle(side, SETTLE_MAX_S)
     return dict({"ok": True, "max_off_line_mm": round(worst * 1e3, 1), "done_q": q.tolist(), "tol_mm": round(tol * 1e3, 1)}, **extra_())
 
