@@ -687,8 +687,12 @@ def _press_physics_diag(ep, side, b, q7):
 PRESS_OVERSHOOT_M = 0.006       # 4.5 mm gave 3.47 mm travel (TCP ~3.5 mm axially short in sim): 6 mm puts the TCP at the face plane
 PRESS_CORR_TOL_M = 0.0015       # fixBuild3i: pre-press TCP (FK of the measured joints) within this of the planned pre-press pose
 PRESS_CORR_MAX_M = 0.030        # ... correction offset never larger than this
-PRESS_MOTION_COS_MIN = 0.7      # press motion evidence: push force at least this aligned with the press axis
-PRESS_LATERAL_MAX_M = 0.004     # ... and the TCP at the hold within this of the button axis (sideways)
+# fixBuild3l: thresholds set from the labelled presses so far (robot-side value; evaluation-only button travel as the label):
+#   real presses (sim travel 4.0 mm, brewed): 3h 60004 cos 0.84; 3j 60036 cos 0.65/0.66, TCP 6.3/4.8 mm off axis;
+#   3j 60006 cos 0.67/0.69, 6.3/6.1 mm;  false press (3e 60006, travel 0.0): cos 0.12, TCP ~23 mm below the push point.
+# The 0.7 / 4 mm first guess rejected every real press of 3j; 0.5 / 10 mm keeps a wide margin to the false press.
+PRESS_MOTION_COS_MIN = 0.5      # press motion evidence: push force at least this aligned with the press axis
+PRESS_LATERAL_MAX_M = 0.010     # ... and the TCP at the hold within this of the button axis (sideways)
 
 
 def _press_correct(ep, side, pre, qd, obs, osph):
