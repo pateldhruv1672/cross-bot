@@ -2463,15 +2463,19 @@ def _ensure_ready(ep, side, o, goal, obs, osph, zf):
         diag["from_home_ranked"] = {"table": None, "slot": None}
         for k in ("table", "slot"):
             r_ = _rank1(side, q0, G[k], obs, osph); diag["from_home_ranked"][k] = None if r_ is None else round(r_[1], 0)
+        # fixBuild3p (3m 60001: the HOME->READY swing passed 45 mm into the cup it was about to pick and knocked it over, then the
+        # table grasp closed on nothing): the skills exclude the target cup from their obstacles for the grasp itself, but the READY
+        # move is free-space travel, so the perceived cup is an obstacle there (and in the stall recovery).
+        obs_mv = obs + [W.object_box(o)]
         for s_ in scored[:4]:
             qc = s_[3]; segs = []
-            a_ = pl.plan_cspace(side=side, q_start=q0, q_goal=qc, obstacles=obs, other_spheres=osph)
+            a_ = pl.plan_cspace(side=side, q_start=q0, q_goal=qc, obstacles=obs_mv, other_spheres=osph)
             if a_.get("success") and joint_travel_deg(q0, a_["traj"]["q"]) <= cap:
                 segs = [a_["traj"]]
             else:
                 qm = ((np.asarray(q0[:7]) + np.asarray(qc[:7])) / 2.0).tolist()
-                m1 = pl.plan_cspace(side=side, q_start=q0, q_goal=qm, obstacles=obs, other_spheres=osph)
-                m2 = pl.plan_cspace(side=side, q_start=qm, q_goal=qc, obstacles=obs, other_spheres=osph) if m1.get("success") else {}
+                m1 = pl.plan_cspace(side=side, q_start=q0, q_goal=qm, obstacles=obs_mv, other_spheres=osph)
+                m2 = pl.plan_cspace(side=side, q_start=qm, q_goal=qc, obstacles=obs_mv, other_spheres=osph) if m1.get("success") else {}
                 if m1.get("success") and m2.get("success") and joint_travel_deg(q0, m1["traj"]["q"]) <= cap and joint_travel_deg(qm, m2["traj"]["q"]) <= cap:
                     segs = [m1["traj"], m2["traj"]]
             if not segs:
@@ -2484,7 +2488,7 @@ def _ensure_ready(ep, side, o, goal, obs, osph, zf):
             except TrackingError as te_:
                 # fixBuild3g: never leave the arm at a stalled pose (3f 60001: every approach plan from there failed); return to the
                 # start configuration, record the stall, and fall back to no READY (skills start from the start configuration)
-                stl = _ready_stall(ep, side, qs_, obs, osph, te_); stl["recovery"] = _recover_to(ep, side, q0, obs, osph)
+                stl = _ready_stall(ep, side, qs_, obs_mv, osph, te_); stl["recovery"] = _recover_to(ep, side, q0, obs_mv, osph)
                 diag["stall"] = stl; _fallback("XARM-READY-STALL-RECOVERED" if stl["recovery"].get("ok") else "XARM-READY-STALL",
                                               "pick", "HOME->READY move stalled (%s); recovery %s" % (str(te_)[:80], stl["recovery"]))
                 diag.update(ok=False, why="READY move stalled: %s" % str(te_)[:160]); ep._ready_diag = diag
