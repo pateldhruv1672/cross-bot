@@ -96,6 +96,12 @@ def _refuse_cap7():
 SWING_SPEED_DEG_S = 30.0       # slow-swing policy: peak joint speed limit for a segment over the travel threshold
 SWING_SETTLE_S = 4.0           # ... and a longer settle window before the next phase (60004: return_home 9 deg short after 1 s)
 CLEAR_SWING_PHASES = ("clear", "return_home", "return_ready")   # fixBuild3aa (60002 0008): free-space clear/return moves also
+# returnHomeFix (Dhruv 2026-11-30 13:03: after placing the cup on the tray the right arm must go back to its initial pose; coordinator
+# 13:3x: only there by default): after a successful cup release (and back-off) on the serving tray, the arm that placed returns to its
+# joint pose recorded at station start. Within RETURN_HOME_TOL_DEG it is already home; the return counts as reached within
+# RETURN_HOME_OK_DEG (max joint error after a settle). No other primitive, and no failed skill, moves an arm home.
+RETURN_HOME_TOL_DEG = 1.0
+RETURN_HOME_OK_DEG = 2.0
 CLEAR_SWING_JOINT_DEG = 60.0   # ... take the slow swing when ONE joint travels more than this (J2 128 deg at 61 deg/s wedged the arm)
 CLEAR_SWING_SPEED_DEG_S = 20.0 # ... at this peak joint speed (30 deg/s clear moves still lagged 12.8 deg on 60036)
 CLEAR_SWING_LARGE_SPEED_DEG_S = 10.0   # fixBuild3ai: large clear/return moves (60021b 0008: 169 deg, peak err 22.7; 60029c 0008: 331 deg total,
@@ -4915,6 +4921,9 @@ def run_station_primitives(ep):
     TABLE = {"home": None, "spot": None}   # the cup's own earlier table spot (preferred place spot) and the last chosen spot
     srv = PrimitiveServer(os.environ["CROSSBOT_LIVE_DIR"], ns)
     stages = []; away = {"left": False, "right": False}; slot_spot = {}
+    # returnHomeFix: each arm's joint pose at station start (measured joint state), where the arm that placed the cup on the tray returns
+    HOME_START = {s_: np.asarray(ep.q(s_), float)[:7].copy() for s_ in ("left", "right")}
+    HOME_SRC = "measured arm joint state at station start (run_station_primitives entry, before the first primitive)"
     global _CUPEST
     BASE_READS = os.environ.get("CROSSBOT_SIM_READS_BASELINE") == "1"
     BASE_PLACE = os.environ.get("CROSSBOT_PLACE_GRASPS_BASELINE") == "1"
@@ -5092,6 +5101,48 @@ def run_station_primitives(ep):
             if r_["ok"] and (r_["near_after"] or {}).get("near"):
                 r_.update(ok=False, failure="cleared home but its measured spheres are still %.3f m from the cup (limit %.2f m)" % (r_["near_after"]["min_gap_m"], r_["near_after"]["limit_m"]))
         stages.append(dict(r_, stage="arm_clear_%s" % other)); return r_
+
+    def arm_home(side, why):
+        """returnHomeFix: return `side` to its station-start joint pose. cuRobo plan_cspace, collision-checked against the PERCEIVED
+        world (fixed station geometry, perceived fixtures, the cup and table obstacles from memory / the last bird-eye inspect, the other
+        arm's spheres), followed at the normal speed limits (phase return_home: slow-swing caps). If the start state has no plan, lift
+        straight up 6 / 10 cm first and retry. No plan home: reported (ok False), the arm is flagged away; nothing else moves it."""
+        qh = HOME_START[side]; rec = {"arm": side, "trigger": why, "home_source": HOME_SRC, "home_q_deg": np.degrees(qh).round(2).tolist()}
+        if (_CUPEST is not None and _CUPEST.held == side) or (getattr(ep, "holding", None) or {}).get(side):
+            return dict(rec, ok=None, skipped="arm holds the cup")
+        e0 = float(np.degrees(np.abs(np.asarray(ep.q(side), float)[:7] - qh)).max()); rec["start_err_deg"] = round(e0, 2)
+        if e0 <= RETURN_HOME_TOL_DEG:
+            away[side] = False
+            return dict(rec, ok=True, already_home=True, final_joint_err_deg=round(e0, 2))
+        if _CUPEST is None or _CUPEST.held is None:
+            scene_from_memory()                     # freshest perceived world (the cup where it was just placed)
+        other = "right" if side == "left" else "left"; osph = pl.spheres(side=other, q=ep.q(other).tolist())
+        obs = W.static_obstacles(geo) + W.fixture_obstacles(ep.sc) + [W.object_box(o_) for o_ in ep.sc["objects"]]
+        t0_ = ep.k; tried = []; lifted = None
+        r_ = pl.plan_cspace(side=side, q_start=ep.q(side).tolist(), q_goal=qh.tolist(), obstacles=obs, other_spheres=osph)
+        tried.append({"from": "current", "ok": bool(r_.get("success")), "status": None if r_.get("success") else str(r_.get("status"))[:120]})
+        if not r_.get("success"):
+            cur = pl.fk(side=side, q=ep.q(side).tolist())
+            for dz in (0.06, 0.10):
+                rl = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": [cur["pos"][0], cur["pos"][1], cur["pos"][2] + dz], "quat": list(cur["quat"])},
+                                  obstacles=obs, other_spheres=osph)
+                if not rl.get("success"):
+                    tried.append({"from": "lift %.2f m" % dz, "ok": False, "status": str(rl.get("status"))[:120]}); continue
+                ep.phase = "return_home"; ep.follow(side, rl["traj"], C.GRIPPER_OPEN); lifted = dz
+                r_ = pl.plan_cspace(side=side, q_start=ep.q(side).tolist(), q_goal=qh.tolist(), obstacles=obs, other_spheres=osph)
+                tried.append({"from": "after lift %.2f m" % dz, "ok": bool(r_.get("success")), "status": None if r_.get("success") else str(r_.get("status"))[:120]})
+                break
+        rec.update(tried=tried, lifted_first_m=lifted)
+        if not r_.get("success"):
+            away[side] = True
+            e1 = float(np.degrees(np.abs(np.asarray(ep.q(side), float)[:7] - qh)).max())
+            return dict(rec, ok=False, failure="no collision-free path to the start pose (arm not home)", final_joint_err_deg=round(e1, 2))
+        rec["joint_travel_deg"] = round(joint_travel_deg(ep.q(side), r_["traj"]["q"]), 1)
+        ep.phase = "return_home"; ep.follow(side, r_["traj"], C.GRIPPER_OPEN); ep.step(int(0.3 * PHYS_HZ))
+        ej = np.degrees(np.abs(np.asarray(ep.q(side), float)[:7] - qh)); e1 = float(ej.max())
+        ok_ = e1 <= RETURN_HOME_OK_DEG; away[side] = not ok_
+        return dict(rec, ok=ok_, failure=None if ok_ else "arm stopped %.1f deg from the start pose (limit %.1f)" % (e1, RETURN_HOME_OK_DEG),
+                    final_joint_err_deg=round(e1, 2), final_joint_err_per_joint_deg=ej.round(2).tolist(), sim_s=round((ep.k - t0_) / PHYS_HZ, 2))
 
     def fact_obs(eid, rm, sensor):
         return {"s": eid, "p": "observed_at", "o": sensor, "source": "perception", "position": [round(v, 4) for v in rm["xyz"]],
@@ -6244,6 +6295,22 @@ def run_station_primitives(ep):
             if sk == "pick" and getattr(ep, "grasp_diag", None) is not None:
                 # confirm-after run 1: a TrackingError in the insert dropped grasp_diag (approach plans, staging, checks) from the receipt
                 extra["measured"] = {"grasp_diag": ep.grasp_diag, "grasp_diag_note": "pick ended in an exception; grasp_diag as far as it got"}
+        if ok and sk == "place" and canon(prm.get("target")) == "serving_tray" and _fx("return_home_after_tray", 1):
+            # returnHomeFix: the cup is on the tray (this result stands as reported); the arm that released it now returns to its
+            # station-start joint pose. Homing is reported separately (return_home) and never changes or undoes the place outcome.
+            ms_ = extra.get("measured") or {}; s_ = ms_.get("arm") or ms_.get("held_by") or prm.get("arm") or "right"
+            try:
+                rh_ = arm_home(s_, "after place(%s, serving_tray) released the cup" % (prm.get("entity") or prm.get("object") or "cup"))
+            except Exception as e_h:
+                away[s_] = True
+                rh_ = {"arm": s_, "ok": False, "failure": "return home raised %s: %s" % (type(e_h).__name__, str(e_h)[:200]), "home_source": HOME_SRC}
+            extra = dict(extra, return_home=rh_)
+            if rh_.get("ok") is False:
+                extra["homing_incomplete"] = {"arm": s_, "why": rh_.get("failure"), "final_joint_err_deg": rh_.get("final_joint_err_deg"),
+                                              "note": "placement outcome unchanged; the arm is NOT at its start pose"}
+                extra["facts"] = list(extra.get("facts") or []) + [
+                    {"s": "xarm7_bimanual", "p": "arm_not_home", "o": s_, "arm": s_,
+                     "source": "joint state after the checked return home: %s (max joint error %s deg)" % (rh_.get("failure"), rh_.get("final_joint_err_deg"))}]
         fbs = list(_LEDGER.values()); _LEDGER = None
         for f_ in fbs:
             k_ = (f_["id"], f_["where"]); all_fb[k_] = dict(all_fb.get(k_, dict(f_, count=0)), count=all_fb.get(k_, {"count": 0})["count"] + f_["count"])
