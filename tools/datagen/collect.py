@@ -1503,16 +1503,40 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
         if isinstance(rc_, dict) and rc_.get("ok"):
             lc_["why"] = "a re-centre moved the arm after the insert: lift as planned"
         elif float(np.abs(np.asarray(cc_, float)).max()) > 0.0:
-            qL_ = np.asarray(lift_traj["q"], float).copy(); qL_[:, :7] = qL_[:, :7] + np.asarray(cc_, float)[:7]
-            qm_ = np.asarray(ep.q(side), float)[:7]
-            ck_ = pl.check_path(side=side, q_path=[qm_.tolist()] + [list(map(float, x[:7])) for x in qL_], obstacles=_corr_obs({"obstacles": obs_grasp}),
-                                other_spheres=osph, check_gripper=True)
-            lc_.update(correction_deg=np.degrees(np.asarray(cc_, float)).round(2).tolist(),
-                       check_from_measured={"ok": bool(ck_.get("success")), "status": str(ck_.get("status"))[:120]})
-            if ck_.get("success"):
-                lift_traj = dict(lift_traj, q=qL_.tolist()); lc_["applied"] = True
-            else:
-                lc_["why"] = "shifted lift not certified from the measured joints: lift as planned"
+            # fixBuild3af (agentic run 10 0008 on c801970): the fully shifted lift was refused (cuRobo: 3 of 20 samples, first at 17,
+            # i.e. the top of the lift; the planned lift already passes 12 mm (padded) from the portafilter handle with the gripper),
+            # so the lift ran as planned and the cup rose too little again. Taper: the first lift command keeps the full insert
+            # correction (no drop), the correction then shrinks linearly to end_fraction of it at the lift end. Largest certified
+            # end_fraction of (1, 0.75, 0.5, 0.25, 0) wins, each checked from the measured joints as before (arm and gripper, target cup
+            # exempt). Expected measured rise = lift - (1 - end_fraction) x the TCP shift of the correction at the lift end (the arm is
+            # assumed to keep the same sag as at the insert end). None certified -> the lift as planned.
+            qm_ = np.asarray(ep.q(side), float)[:7]; c7_ = np.asarray(cc_, float)[:7]; q0L_ = np.asarray(lift_traj["q"], float)
+            qe_ = q0L_[-1, :7]
+            sag_mm_ = float(np.linalg.norm(np.asarray(pl.fk(side=side, q=list(map(float, qe_ + c7_)))["pos"], float)
+                                           - np.asarray(pl.fk(side=side, q=list(map(float, qe_)))["pos"], float)) * 1e3)
+            lift_mm_ = float(np.linalg.norm(np.asarray(pl.fk(side=side, q=list(map(float, qe_)))["pos"], float)
+                                            - np.asarray(pl.fk(side=side, q=list(map(float, q0L_[0, :7])))["pos"], float)) * 1e3)
+            lc_.update(correction_deg=np.degrees(c7_).round(2).tolist(), correction_tcp_mm=round(sag_mm_, 2), planned_lift_mm=round(lift_mm_, 2), tried=[])
+            for al_ in (1.0, 0.75, 0.5, 0.25, 0.0):
+                w_ = np.linspace(1.0, al_, len(q0L_))[:, None]
+                qL_ = q0L_.copy(); qL_[:, :7] = qL_[:, :7] + w_ * c7_
+                ck_ = pl.check_path(side=side, q_path=[qm_.tolist()] + [list(map(float, x[:7])) for x in qL_], obstacles=_corr_obs({"obstacles": obs_grasp}),
+                                    other_spheres=osph, check_gripper=True)
+                gg_ = ((ck_.get("gate") or {}).get("gripper") or {}) if isinstance(ck_.get("gate"), dict) else {}
+                lc_["tried"].append({"end_fraction": al_, "ok": bool(ck_.get("success")), "status": str(ck_.get("status"))[:100],
+                                     "curobo_first_infeasible": ck_.get("curobo_first_infeasible"), "samples": ck_.get("samples"),
+                                     "gripper_obstacle": gg_.get("obstacle"), "gripper_min_mm": gg_.get("min_mm"),
+                                     "gripper_unpadded_obstacle": gg_.get("unpadded_obstacle"), "gripper_unpadded_min_mm": gg_.get("unpadded_min_mm"),
+                                     "expected_measured_rise_mm": round(lift_mm_ - (1.0 - al_) * sag_mm_, 1)})
+                if ck_.get("success"):
+                    lift_traj = dict(lift_traj, q=qL_.tolist())
+                    lc_.update(applied=True, end_fraction=al_, expected_measured_rise_mm=round(lift_mm_ - (1.0 - al_) * sag_mm_, 1))
+                    lc_["check_from_measured"] = {"ok": True, "status": str(ck_.get("status"))[:120]}
+                    break
+            if not lc_["applied"]:
+                lc_["check_from_measured"] = {"ok": False, "status": lc_["tried"][0]["status"]}
+                lc_["expected_measured_rise_mm"] = round(lift_mm_ - sag_mm_, 1)
+                lc_["why"] = "no tapered lift certified from the measured joints (end fractions 1 to 0): lift as planned"
         else:
             lc_["why"] = "no correction at the insert end"
     elif cc_ is None:
