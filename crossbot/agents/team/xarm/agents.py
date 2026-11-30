@@ -53,6 +53,23 @@ PLACEMENT_MEMORY_PROMPT = (
     "inspect again only if a skill result says something is missing or moved.")
 
 
+def station_profile_mismatch(ctx, step, res) -> Optional[str]:
+    """The station's brew profile, from its own press receipt (measured.fill_assumption.profile), when it differs from this
+    run's trial profile. Under a different profile the station never publishes brewed_with / assumed_contents, so the goal
+    cannot hold however often the planner inspects (agentic xArm run 4: the station ran strict because the launcher did not
+    pass CROSSBOT_RUN_PROFILE; 13 more planner calls followed a verified press). None when they agree or it is not stated."""
+    if step.get("skill") != "press" or not isinstance(res, dict):
+        return None
+    meas = res.get("measured") if isinstance(res.get("measured"), dict) else {}
+    fa = meas.get("fill_assumption") if isinstance(meas.get("fill_assumption"), dict) else {}
+    station = fa.get("profile")
+    run = getattr(ctx.pack, "profile", None)
+    if not station or not run or station == run:
+        return None
+    return (f"station executor runs brew profile {station!r} but this run's trial profile is {run!r}: the station will not publish "
+            f"brewed_with or assumed_contents for this press (launch configuration error, not a robot failure)")
+
+
 def holding_of(state, arms) -> Dict[str, Optional[str]]:
     h = dict(((state.get("scratch") or {}).get("holding")) or {})
     return {a: h.get(a) for a in arms}
@@ -569,6 +586,11 @@ class XarmAudit(MemoryAuditNode):
             if isinstance(pos, (list, tuple)) and len(pos) == 3 and isinstance(f.get("subject"), str):
                 poses[f["subject"]] = {"position": [float(x) for x in pos], "source": f.get("source"), "t": f.get("t") or time.time(),
                                        "provenance": f.get("provenance")}
+        prof_err = station_profile_mismatch(self.ctx, step, res)
+        if prof_err:                                  # listed, never silent: the brew facts this step expects cannot appear
+            self.ctx.fallback("XARM-STATION-PROFILE", "xarm_audit", prof_err)
+            entry = {**entry, "ok": False, "why": "; ".join([x for x in [entry.get("why")] if x] + [prof_err])[:400]}
+            out["feedback"] = ((out.get("feedback") or "") + " Memory audit: " + prof_err).strip()
         meas = res.get("measured") or {}
         cal = meas.get("station_calibration") or ({"arm_bases": meas["arm_bases"], "reach_m": meas.get("reach_m")} if meas.get("arm_bases") else None)
         arms = self.model.arms(cal or sc.get("calibration"))
