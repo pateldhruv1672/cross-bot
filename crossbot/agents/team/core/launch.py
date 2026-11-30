@@ -210,9 +210,38 @@ def host_stop_reason(live_dir, live_routes, t_start, results=None, stale_s: floa
     return None
 
 
+def active_task_threads(out, procs) -> Dict[str, Any]:
+    """Robots whose team is still inside a task thread (proc_state.json 'active' with a task; proc.py clears it when the thread
+    ends). The task tree can look settled while that thread is still running finish(): ho.complete is published before
+    follow_ons(), which is a planner call (16-171 s in agentic xArm run 11), so ending the run on the task tree alone SIGTERMs the
+    planner mid-call and the follow-on (deliver_tray) is never offered. Duty threads are listed but do not hold the run: they are
+    not part of the request's task tree. A robot whose process has exited is listed as stale and does not hold the run either."""
+    active, duty, stale = [], [], []
+    for r, p in dict(procs or {}).items():
+        path = Path(out) / "local" / r / "proc_state.json"
+        try:
+            act = json.loads(path.read_text()).get("active")
+        except FileNotFoundError:
+            act = None
+        except Exception as ex:                       # unreadable: assume busy (the wait is bounded and labelled)
+            act = {"thread": None, "task": "unknown", "kind": None, "read_error": f"{type(ex).__name__}: {str(ex)[:120]}"}
+        if not act:
+            continue
+        row = {"robot": r, "thread": act.get("thread"), "task": act.get("task"), "kind": act.get("kind")}
+        if act.get("read_error"):
+            row["read_error"] = act["read_error"]
+        if p.poll() is not None:
+            stale.append({**row, "exit_code": p.poll()})
+        elif act.get("task") is None:
+            duty.append(row)
+        else:
+            active.append(row)
+    return {"active": active, "duty": duty, "stale": stale}
+
+
 def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, timeout_s="default", done_event=None,
         backend="symbolic", live_dir=None, live_routes=None, planner="qwen", approvals="auto", keep_ns=False, events=None, mode="team",
-        quiet_s=25.0, ns=None, scenario=None, done_offer=None, ready_wait_s=600.0, layout_priors="pack", preintake=True, done_task=None,
+        quiet_s=25.0, settle_wait_s=300.0, ns=None, scenario=None, done_offer=None, ready_wait_s=600.0, layout_priors="pack", preintake=True, done_task=None,
         trial_profile=None):
     from ....core.envpack import load_envpack
     if trial_profile:                         # every robot process inherits it (their packs load the same profile)
@@ -327,6 +356,7 @@ def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, ti
                       evidence=[], causes=[], payload=payload, event_id=f"{root}:offer")
         pending = list(events or [])           # [{"at_s": 30, "set_fact": [s, p, o]}]: PRIVILEGED scenario events (a guest arrives)
         done, quiet_since, offer_since, host_check_t = None, None, None, 0.0
+        threads_idle_since, settle_waits = None, []      # task threads still running finish()/follow-ons when the tree looked settled
         OPEN = ("offered", "claimed", "accepted", "in_progress")
         while (timeout_s is None or time.time() - t0 < timeout_s) and done is None:
             if done_event is None and root and not done_task:     # team mode default: the request's task tree has settled (no pack event needed)
@@ -334,10 +364,28 @@ def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, ti
                 rt = next((x for x in ts if x["task_id"] == root), None)
                 if rt and rt.get("status") not in OPEN and not any(x.get("status") in OPEN for x in ts):
                     quiet_since = quiet_since or time.time()
-                    if time.time() - quiet_since >= quiet_s:
-                        done = {"kind": "tasks_settled", "root_status": rt.get("status"), "t": time.time()}
+                    th = active_task_threads(out, procs)
+                    if th["active"]:
+                        threads_idle_since = None
+                        if not settle_waits or settle_waits[-1]["active"] != th["active"]:
+                            settle_waits.append({"t": time.time(), "active": th["active"], "duty": th["duty"], "stale": th["stale"]})
+                            timeline.append({"kind": "settle_wait_active_thread", **settle_waits[-1]})
+                        if time.time() - quiet_since >= settle_wait_s:     # bounded: end LABELLED, never as a clean settle
+                            done = {"kind": "settled_with_active_thread", "root_status": rt.get("status"), "active": th["active"],
+                                    "duty": th["duty"], "stale": th["stale"], "waited_s": round(time.time() - quiet_since, 1),
+                                    "settle_wait_s": settle_wait_s, "t": time.time()}
+                            timeline.append({"kind": "settled_with_active_thread", **{k_: done[k_] for k_ in ("active", "waited_s")}, "t": time.time()})
+                    else:
+                        threads_idle_since = threads_idle_since or time.time()
+                        # quiet_s after the tree settled AND after the last task thread ended: a follow-on offered at the end of
+                        # finish() is in the EventLog before the thread clears 'active', so the next tree check sees it and resets
+                        if time.time() - quiet_since >= quiet_s and time.time() - threads_idle_since >= (quiet_s if settle_waits else 0.0):
+                            done = {"kind": "tasks_settled", "root_status": rt.get("status"), "t": time.time()}
+                            if settle_waits or th["duty"] or th["stale"]:
+                                done.update({"waited_for_threads": settle_waits, "duty": th["duty"], "stale": th["stale"],
+                                             "waited_s": round(time.time() - quiet_since, 1)})
                 else:
-                    quiet_since = None
+                    quiet_since, threads_idle_since = None, None
             for ev in list(pending):
                 if time.time() - t0 >= float(ev.get("at_s", 0)):
                     if backend == "live":       # no symbolic world edits in live runs
@@ -420,7 +468,7 @@ def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, ti
                   "tasks": tasks, "timeline": timeline, "summary": summ}
         (out / "report.json").write_text(json.dumps(report, indent=1, default=str))
         short = {k_: report[k_] for k_ in ("namespace", "wall_s", "privileged_ground_truth", "world_calls_by_robot")}
-        short.update({"mode": mode, "fallbacks": summ["fallbacks"], "done": done, "delivered_ground_truth": all(truth.values()) if truth else None, "n_agents_total": summ["n_agents_total"], "n_agents_ran": summ["n_agents_ran"],
+        short.update({"mode": mode, "fallbacks": summ["fallbacks"], "done": done, "settle": ({"outcome": (done or {}).get("kind"), "active_at_end": (done or {}).get("active"), "waited_for_threads": settle_waits} if (settle_waits or (done or {}).get("kind") == "settled_with_active_thread") else None), "delivered_ground_truth": all(truth.values()) if truth else None, "n_agents_total": summ["n_agents_total"], "n_agents_ran": summ["n_agents_ran"],
                       "handovers": summ["handovers"], "transitions": dict(summ["handover_transitions"]),
                       "per_robot": {r: {k_: p[k_] for k_ in ("n_agents", "agents_that_ran", "visits_per_agent", "planner_calls", "vetoes", "errors",
                                                          "loop_guards", "duty_decisions", "follow_on_decisions", "follow_ons_not_offered", "unregistered_refs")}
@@ -452,6 +500,8 @@ def main(argv=None):
     ap.add_argument("--events", default="[]"); ap.add_argument("--keep-ns", action="store_true")
     ap.add_argument("--ns", default=None, help="run namespace (test:agent_teams:*), shared with live executors via CROSSBOT_MEMORY_NS")
     ap.add_argument("--scenario", default="[]", help='JSON list [{"entity":"guest_1","type":"person","fact":["sitting_at","guest_1","table_a"]}]')
+    ap.add_argument("--settle-wait", type=float, default=300.0, help="team mode: max seconds to wait, after the task tree settled, for a "
+                    "robot still inside a task thread (finish/follow-ons); the run then ends labelled settled_with_active_thread")
     ap.add_argument("--done-offer", default=None, help="stop once a task of this kind has been offered (partial-team runs)")
     ap.add_argument("--ready-wait", type=float, default=600.0)
     ap.add_argument("--done-task", default=None, help="stop when a task of this kind reaches a terminal state (joined runs: one not terminal at join)")
@@ -477,7 +527,7 @@ def main(argv=None):
               teams=dict(x.split("=", 1) for x in a.teams), timeout_s="default" if a.timeout is None else a.timeout, done_event=a.done_event, backend=a.backend,
               live_dir=a.live_dir, live_routes=dict(x.split("=", 1) for x in a.live_route), planner=a.planner, approvals=a.approvals,
               keep_ns=a.keep_ns, events=_json_arg(a.events), mode=a.mode, ns=a.ns, scenario=_json_arg(a.scenario),
-              done_offer=a.done_offer, ready_wait_s=a.ready_wait, layout_priors=a.layout_priors, preintake=not a.no_preintake, done_task=a.done_task,
+              done_offer=a.done_offer, settle_wait_s=a.settle_wait, ready_wait_s=a.ready_wait, layout_priors=a.layout_priors, preintake=not a.no_preintake, done_task=a.done_task,
               trial_profile=a.trial_profile)
     print(Path(a.out, "summary.json").read_text())
 
