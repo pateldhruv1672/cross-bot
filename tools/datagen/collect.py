@@ -1523,7 +1523,12 @@ def _centre_check(ep, side, gc, pre, o, obs, osph):
     if abs(a0) > max_mv:
         out.update(ok=False, why="cup %.1f mm off the pad centre along the approach axis, more than the %.0f mm re-centre move: not grasped" % (a0 * 1e3, max_mv * 1e3)); return out
     goal = np.asarray(t0, float).copy(); goal[:2] = goal[:2] + a0 * ax; goal = _cal_inv(side, goal)     # station -> FK frame
-    rs = pl.plan_pose(side=side, q_start=ep.q(side).tolist(), goal={"pos": goal.tolist(), "quat": list(gc["quat"])}, obstacles=obs, other_spheres=osph)
+    # fixBuild3e (3d 60001: 'not plannable, status none'): the fingers already surround the cup, so a free-space plan_pose with the
+    # grasp target as an obstacle starts in collision. Re-centre as a straight tool-axis move (cuRobo plan_waypoints, grasp-contact
+    # links exempt as in the insert) with the target cup left out of the obstacle set; everything else stays checked.
+    obs_rc = [b for b in obs if b.get("name") not in ("grasp_target", "cup_gap")]
+    rs = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": goal.tolist(), "quat": list(gc["quat"])}], obstacles=obs_rc, other_spheres=osph)
+    out["recentre_planner"] = "plan_waypoints (straight, target cup exempt)"
     if not rs.get("success"):
         out.update(ok=False, recentre={"ok": False, "status": str(rs.get("status") or rs.get("error"))[:120]},
                    why="cup %.1f mm off the pad centre along the approach axis; re-centre move not plannable: not grasped" % (a0 * 1e3)); return out
