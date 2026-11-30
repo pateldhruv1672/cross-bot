@@ -2200,6 +2200,37 @@ def _rank1(side, q_now, pose, obs, osph):
     return (list(pp[0]["q"]), float(pp[0]["travel_deg"]), float(pp[0].get("j7_deg", 0.0))) if pp else None
 
 
+def _ready_stall(ep, side, q_cmd, obs, osph, err):
+    """fixBuild3g (3f 60001: HOME->READY slow swing, joint 3 stalled 95.7 deg short of -329 deg while the command kept moving; static
+    gravity torque there is ~8 Nm of the 30 Nm drive limit, so not torque-limited). Record what the robot itself can measure: the
+    measured and commanded joints and cuRobo's check of the measured configuration against the modelled world (in collision there =
+    a modelled obstacle; free there = something the planner world does not contain)."""
+    qm = [float(v) for v in ep.q(side).tolist()[:7]]
+    d = {"error": str(err)[:300], "q_measured_deg": [round(math.degrees(v), 1) for v in qm],
+         "q_commanded_deg": None if q_cmd is None else [round(math.degrees(float(v)), 1) for v in list(q_cmd)[:7]]}
+    try:
+        r_ = pl.call("check_path", side=side, q_path=[qm, qm], obstacles=obs, other_spheres=osph, attach=None, check_gripper=True)
+        g_ = r_.get("gate") or {}
+        d["check_measured"] = {"ok": bool(r_.get("success")), "status": str(r_.get("status"))[:160], "curobo_infeasible": r_.get("curobo_infeasible"),
+                               "gripper": g_.get("gripper")}
+    except Exception as ex_:
+        d["check_measured"] = {"error": "%s: %s" % (type(ex_).__name__, str(ex_)[:120])}
+    return d
+
+
+def _recover_to(ep, side, q_goal, obs, osph):
+    """fixBuild3g: after a stalled move, return to a known configuration (cuRobo plan_cspace from the measured joints, collision-
+    checked, slow-swing policy applies) so the next skill does not start from the stalled pose."""
+    r_ = pl.plan_cspace(side=side, q_start=ep.q(side).tolist(), q_goal=list(q_goal), obstacles=obs, other_spheres=osph)
+    if not r_.get("success"):
+        return {"ok": False, "status": str(r_.get("status") or r_.get("error"))[:120]}
+    try:
+        ep.phase = "recover"; ep.follow(side, r_["traj"], C.GRIPPER_OPEN)
+    except TrackingError as ex_:
+        return {"ok": False, "status": "recovery move stalled: %s" % str(ex_)[:160]}
+    return {"ok": True, "travel_deg": round(joint_travel_deg(ep.q(side), r_["traj"]["q"]), 0)}
+
+
 def _ensure_ready(ep, side, o, goal, obs, osph, zf):
     """fixBuild3c (coordinator, 60001 root cause): from HOME the side-grasp IK of the table and slot grasps sits on a far branch
     (ranked travel 455-909 deg, joint 7 about 180 deg), so a per-skill reconfiguration over the 450 deg cap was needed. Define a
@@ -2262,9 +2293,19 @@ def _ensure_ready(ep, side, o, goal, obs, osph, zf):
             if not segs:
                 continue
             sl = float(_fx("stage_slowdown", 2.0)); tv = []; qs_ = q0
-            for tr in segs:
-                tv.append(round(joint_travel_deg(qs_, tr["q"]), 0)); qs_ = tr["q"][-1]
-                ep.phase = "to_ready"; ep.follow(side, dict(tr, dt=tr["dt"] * sl), C.GRIPPER_OPEN)
+            try:
+                for tr in segs:
+                    tv.append(round(joint_travel_deg(qs_, tr["q"]), 0)); qs_ = tr["q"][-1]
+                    ep.phase = "to_ready"; ep.follow(side, dict(tr, dt=tr["dt"] * sl), C.GRIPPER_OPEN)
+            except TrackingError as te_:
+                # fixBuild3g: never leave the arm at a stalled pose (3f 60001: every approach plan from there failed); return to the
+                # start configuration, record the stall, and fall back to no READY (skills start from the start configuration)
+                stl = _ready_stall(ep, side, qs_, obs, osph, te_); stl["recovery"] = _recover_to(ep, side, q0, obs, osph)
+                diag["stall"] = stl; _fallback("XARM-READY-STALL-RECOVERED" if stl["recovery"].get("ok") else "XARM-READY-STALL",
+                                              "pick", "HOME->READY move stalled (%s); recovery %s" % (str(te_)[:80], stl["recovery"]))
+                diag.update(ok=False, why="READY move stalled: %s" % str(te_)[:160]); ep._ready_diag = diag
+                _fallback("XARM-READY-UNAVAILABLE", "pick", diag["why"][:200] + "; skills start from the start configuration")
+                return diag
             st[side] = list(qc); ep._ready = st
             diag.update(ok=True, source=s_[2], q=[round(float(v), 4) for v in qc], segments=len(segs), travel_deg=tv,
                         table_grasp_travel_from_ready_deg=round(s_[4], 0), slot_grasp_travel_from_ready_deg=None if s_[5] is None else round(s_[5], 0))
