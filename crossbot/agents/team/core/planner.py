@@ -97,6 +97,7 @@ def post_json(url: str, body: Dict[str, Any], headers: Dict[str, str], where: st
         conn = None
         try:
             conn, resp = QwenPlanner._open(None, url, data, headers)
+            idle_applied = getattr(resp, "_crossbot_idle_applied", None)
             buf, t_prog = bytearray(), time.time()
             while True:
                 part = resp.read1(65536) if hasattr(resp, "read1") else resp.read(65536)
@@ -111,7 +112,8 @@ def post_json(url: str, body: Dict[str, Any], headers: Dict[str, str], where: st
                     raise PlannerStall(f"no response data for {now - t_prog:.0f} s (keep-alives only)")
                 buf += part
             doc = json.loads(bytes(buf).decode("utf-8", "replace"))
-            return doc, {"attempts": attempt, "latency_s": round(time.time() - t, 1), "retry_fallback": retry}
+            return doc, {"attempts": attempt, "latency_s": round(time.time() - t, 1), "retry_fallback": retry,
+                         "idle_applied": idle_applied, "idle_s": IDLE_S}
         except Exception as e:
             elapsed = round(time.time() - ta, 1)
             why = f"{type(e).__name__}: {_http_detail(e)}"[:300]
@@ -186,10 +188,16 @@ class QwenPlanner:
         req = urllib.request.Request(url, data=body, headers=headers)
         head_s = CONNECT_S if "openrouter.ai" in url else max(CONNECT_S, IDLE_S)
         resp = urllib.request.urlopen(req, timeout=head_s if head_s > 0 else None)
+        idle_applied = False
         try:                                                                # per-read idle timeout on the open socket
             resp.fp.raw._sock.settimeout(IDLE_S if IDLE_S > 0 else None)
+            idle_applied = True
         except Exception:
             pass                                                            # wrapped response: reads keep the head timeout
+        self_ = self if isinstance(self, QwenPlanner) else None
+        if self_ is not None:
+            self_._idle_applied = idle_applied                              # reported in last_meta (a run shows it)
+        resp._crossbot_idle_applied = idle_applied
         return resp, resp
 
     def _attempt(self, prompt: str, key: Optional[str], seed: int, t: float) -> Dict[str, Any]:
@@ -201,6 +209,7 @@ class QwenPlanner:
         st = {"served": None, "gen_id": None}
         conn = None
         try:
+            self._idle_applied = None
             conn, resp = self._open(url, json.dumps(body).encode(), headers)
             t_data = time.time()                                            # idle clock: request sent, head received
             while True:
@@ -280,6 +289,7 @@ class QwenPlanner:
                     self._dead = err[:300]
                 self.last_meta = {"seed": int(seed), "provider": self.provider, "served_by": st.get("served"), "generation_id": st.get("gen_id"),
                                   "error": err[:300], "latency_s": round(time.time() - t, 1), "attempts": attempt, "retry_fallback": retry,
+                                  "idle_applied": getattr(self, "_idle_applied", None),
                                   "fallback": None}
                 if _retryable(e):
                     raise PlannerUnavailable(err) from e
@@ -294,6 +304,7 @@ class QwenPlanner:
                           "latency_s": round(dt, 1), "first_token_s": round(t_first - ta, 1) if t_first else None,
                           "structured": key is not None, "thinking": True, "sampling": THINKING_SAMPLING, "max_tokens": None,
                           "timeout_s": {"connect": CONNECT_S, "idle": IDLE_S, "total": TOTAL_S or None}, "attempts": 2 if retry else 1,
+                          "idle_applied": getattr(self, "_idle_applied", None),
                           "retry_fallback": retry, "reasoning_chars": len(reasoning), "content_chars": len(content), "repetition": rep,
                           "fallback": None, "reasoning_content": reasoning, "content": content,
                           "provider": self.provider, "served_by": served, "generation_id": gen_id, "cost": usage.get("cost"),

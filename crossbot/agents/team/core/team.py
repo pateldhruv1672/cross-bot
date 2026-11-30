@@ -56,7 +56,7 @@ class PlannerAgent(Agent):
         self.ctx.journal("planner_call", task=task_id, where=where, **{k: m.get(k) for k in ("seed", "finish_reason", "prompt_tokens", "completion_tokens",
                                                                                          "reasoning_tokens", "latency_s", "provider", "served_by",
                                                                                          "generation_id", "cost", "length_cause",
-                                                                                         "attempts", "error")})
+                                                                                         "attempts", "error", "idle_applied")})
         if m.get("finish_reason") == "length":
             self.ctx.journal("CONTEXT_FULL", task=task_id, where=where, prompt_tokens=m.get("prompt_tokens"),
                              completion_tokens=m.get("completion_tokens"), latency_s=m.get("latency_s"))
@@ -550,7 +550,7 @@ class PlannerAgent(Agent):
         pdir.mkdir(parents=True, exist_ok=True)
         head = {k: meta.get(k) for k in ("seed", "finish_reason", "prompt_tokens", "completion_tokens", "reasoning_tokens", "latency_s",
                                          "first_token_s", "structured", "thinking", "sampling", "max_tokens", "timeout_s", "reasoning_chars",
-                                         "content_chars", "repetition", "fallback", "provider", "served_by", "generation_id", "cost",
+                                         "content_chars", "repetition", "fallback", "provider", "served_by", "generation_id", "cost", "idle_applied",
                                          "length_cause")}
         (pdir / f"{state['task']['task_id']}_{calls:02d}.txt").write_text(prompt + "\n\n===== META =====\n" + json.dumps(head, default=str)
                                                                          + "\n\n===== REPLY =====\n" + txt, encoding="utf-8")
