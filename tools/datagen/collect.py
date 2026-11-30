@@ -131,6 +131,15 @@ def _planner_limits_rad(side):
     return _PL_LIMITS[side]
 
 
+CORR_EXEMPT = ("grasp_target", "cup_gap")   # fixBuild3ac (60007: every fresh insert refused): the target cup is exempt in the 3aa checks,
+                                             # as in the insert planner and the re-centre; machine, table, other arm and gripper stay checked
+
+
+def _corr_obs(world):
+    """fixBuild3ac: obstacle set for the 3aa checks (screen, per-segment, checked back-out) = the planning world minus the target cup."""
+    return [b for b in (world or {}).get("obstacles") or [] if b.get("name") not in CORR_EXEMPT]
+
+
 def _corr_envelope(side, Q, world):
     """fixBuild3aa: SCREEN the correction range before a fresh insert (a sample, not a continuous certificate: the certificate
     is the per-segment check of the path actually commanded, measured state first, in _follow_line). The planned insert Q (planner joints) must itself pass
@@ -140,9 +149,9 @@ def _corr_envelope(side, Q, world):
     lim = _planner_limits_rad(side); Q = np.asarray(Q, float); n_chk = 0
     if lim is None:
         return {"m_deg": 0.0, "why": "planner joint limits not reported", "checks": 0}
-    nom = pl.check_path(side=side, q_path=Q[:, :7].tolist(), obstacles=world["obstacles"], other_spheres=world["osph"], check_gripper=True); n_chk += 1
+    nom = pl.check_path(side=side, q_path=Q[:, :7].tolist(), obstacles=_corr_obs(world), other_spheres=world["osph"], check_gripper=True); n_chk += 1
     if not nom.get("success"):
-        return {"m_deg": 0.0, "why": "planned insert not certified in the planning world: %s" % nom.get("status"), "checks": n_chk}
+        return {"m_deg": 0.0, "why": "planned insert not certified in the planning world (target cup exempt): %s" % nom.get("status"), "checks": n_chk}
     tried = []
     for m_deg in INSERT_CORR_STEPS_DEG:
         m = math.radians(m_deg); bad = None
@@ -154,7 +163,7 @@ def _corr_envelope(side, Q, world):
                 Qd = Q[:, :7] + d
                 if (Qd < lim[0]).any() or (Qd > lim[1]).any():
                     bad = "joint limit at offset (%+.2f, %+.2f) deg" % (s1 * m_deg, s2 * m_deg); continue
-                r_ = pl.check_path(side=side, q_path=Qd.tolist(), obstacles=world["obstacles"], other_spheres=world["osph"], check_gripper=True); n_chk += 1
+                r_ = pl.check_path(side=side, q_path=Qd.tolist(), obstacles=_corr_obs(world), other_spheres=world["osph"], check_gripper=True); n_chk += 1
                 if not r_.get("success"):
                     bad = "offset (%+.2f, %+.2f) deg: %s" % (s1 * m_deg, s2 * m_deg, str(r_.get("status"))[:80])
         if bad is None:
@@ -171,7 +180,7 @@ def _back_out_checked(ep, side, q_cmd_done, dt, world):
     gap = float(np.degrees(np.abs(np.asarray(path[1]) - np.asarray(qm))).max()) if len(path) > 1 else 0.0
     if len(path) < 2:
         return {"ok": True, "moved": False, "why": "nothing executed"}
-    r_ = pl.check_path(side=side, q_path=path, obstacles=world["obstacles"], other_spheres=world["osph"], check_gripper=True)
+    r_ = pl.check_path(side=side, q_path=path, obstacles=_corr_obs(world), other_spheres=world["osph"], check_gripper=True)
     if not r_.get("success"):
         ep._backout_refused = {"side": side, "q": qm, "why": str(r_.get("status"))[:100]}   # _back_out refuses unchecked motion until cleared
         return {"ok": False, "moved": False, "outcome": BACKOUT_REFUSED, "start_gap_deg": round(gap, 2), "why": "%s: back-out not certified: %s" % (BACKOUT_REFUSED, str(r_.get("status"))[:100])}
@@ -1859,10 +1868,10 @@ def _follow_line(ep, side, traj, grip, line, tol, probe=False, ref_q=None, world
                              "done_q": [np.asarray(x, float).tolist() for x in CS["cmd"]],
                              "why": "measured-to-command gap %.2f deg over %.2f deg at %d/%d: corrected insert stopped before contact" % (gap_, float(_fx("insert_corr_transition_max_deg", INSERT_CORR_TRANSITION_MAX_DEG)), k, len(q))}, **extra_())
             seg_ = [qm0_.tolist(), cmd0_.tolist(), (np.asarray(nxt, float)[:7] + c1_).tolist()]
-            if not pl.check_path(side=side, q_path=seg_, obstacles=world["obstacles"], other_spheres=world["osph"], check_gripper=True).get("success"):
+            if not pl.check_path(side=side, q_path=seg_, obstacles=_corr_obs(world), other_spheres=world["osph"], check_gripper=True).get("success"):
                 c1_ = c0_; CS["held"] += 1
                 seg_ = [seg_[0], seg_[1], (np.asarray(nxt, float)[:7] + c1_).tolist()]
-                if not pl.check_path(side=side, q_path=seg_, obstacles=world["obstacles"], other_spheres=world["osph"], check_gripper=True).get("success"):
+                if not pl.check_path(side=side, q_path=seg_, obstacles=_corr_obs(world), other_spheres=world["osph"], check_gripper=True).get("success"):
                     return dict({"ok": False, "max_off_line_mm": round(worst * 1e3, 1), "stopped_at": k, "n": len(q), "tol_mm": round(tol * 1e3, 1),
                                  "done_q": [np.asarray(x, float).tolist() for x in CS["cmd"]],
                                  "why": "corrected insert segment %d/%d not certified (held correction too): stopped before contact, backed out" % (k, len(q))}, **extra_())
