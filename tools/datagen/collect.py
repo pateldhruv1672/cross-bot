@@ -847,6 +847,9 @@ def _quat_wxyz(R):
 SLIDE_RAISE_M = (0.0, 0.005, 0.010, 0.015)
 PLANNER_PAD_M = 0.005              # curobo_service.PAD: world-box inflation per side
 SLIDE_PLINTH_PAD_M = 0.004         # fixBuild3h (Dhruv 20:0x 'loosen it'): held cup vs machine_base_plinth, slide out only
+SLIDE_BODY_PAD_M = 0.004           # fixBuild3m (coordinator; 3j 60007 and 3e 60021: held cup -0.2/-0.3 mm vs machine_machine_body in the
+                                   # slide-out precheck, raise search did not clear it): same 4 mm margin for the machine body, slide out only
+_SLIDE_PAD_LOG = []                # fixBuild3m: every slide-out planning call that used the reduced margins (disclosed per receipt)
 
 
 def _slide_pad(obs):
@@ -854,12 +857,16 @@ def _slide_pad(obs):
     the held cup may pass the machine_base_plinth with FIX['slide_plinth_pad_m'] (default 4 mm) of padding instead of 5 mm. Only that
     box changes: cuRobo's world box and the gate's held-cup check use 4 mm; the gate checks the gripper against it at the full 5 mm
     (gripper_pad_scale). Every other box, phase and clearance is unchanged; actual collisions (unpadded overlap) are still refused."""
-    k = float(_fx("slide_plinth_pad_m", SLIDE_PLINTH_PAD_M)) / PLANNER_PAD_M
-    out = []
+    kk = {"machine_base_plinth": float(_fx("slide_plinth_pad_m", SLIDE_PLINTH_PAD_M)) / PLANNER_PAD_M,
+          "machine_machine_body": float(_fx("slide_body_pad_m", SLIDE_BODY_PAD_M)) / PLANNER_PAD_M}      # fixBuild3m: machine body too
+    out = []; used = []
     for b in obs:
-        if b.get("name") == "machine_base_plinth":
-            ps = float(b.get("pad_scale", 1.0)); b = dict(b, pad_scale=ps * k, gripper_pad_scale=ps)
+        k = kk.get(b.get("name"))
+        if k is not None:
+            ps = float(b.get("pad_scale", 1.0)); b = dict(b, pad_scale=ps * k, gripper_pad_scale=ps); used.append(b.get("name"))
         out.append(b)
+    if used:
+        _SLIDE_PAD_LOG.append(tuple(sorted(used)))
     return out
 
 
@@ -5441,7 +5448,7 @@ def run_station_primitives(ep):
         if sk not in H:
             srv.reply(ep, cmd, False, "unknown primitive %s; this executor offers %s" % (sk, sorted(H))); continue
         ep.chain_stage = "%s %s" % (sk, prm.get("entity") or prm.get("target") or ""); ep.phase = sk; _plog("primitive " + sk, ep, params=prm)
-        _LEDGER = {}; n_ev = len(_CUPEST.events) if _CUPEST else 0; n_sw = len(getattr(ep, "slow_swings", None) or []); n_td = len(getattr(ep, "track_diags", None) or [])
+        _LEDGER = {}; n_ev = len(_CUPEST.events) if _CUPEST else 0; n_sw = len(getattr(ep, "slow_swings", None) or []); n_td = len(getattr(ep, "track_diags", None) or []); n_sp = len(_SLIDE_PAD_LOG)
         try:
             ok, why, extra = H[sk](prm)
         except Exception as ex:
@@ -5454,6 +5461,13 @@ def run_station_primitives(ep):
             k_ = (f_["id"], f_["where"]); all_fb[k_] = dict(all_fb.get(k_, dict(f_, count=0)), count=all_fb.get(k_, {"count": 0})["count"] + f_["count"])
         extra = dict(extra, fallbacks=fbs, cup_size_source=SIZE["source"], held=None if _CUPEST is None else _CUPEST.held,
                      slow_swings=list(getattr(ep, "slow_swings", None) or [])[n_sw:], tracking_diag=list(getattr(ep, "track_diags", None) or [])[n_td:])
+        if len(_SLIDE_PAD_LOG) > n_sp:          # fixBuild3m disclosure: reduced held-cup margins were used in this call's slide-out planning
+            extra["slide_out_padding"] = {"planning_calls": len(_SLIDE_PAD_LOG) - n_sp, "boxes": sorted({b for t in _SLIDE_PAD_LOG[n_sp:] for b in t}),
+                                          "held_cup_pad_mm": {"machine_base_plinth": round(float(_fx("slide_plinth_pad_m", SLIDE_PLINTH_PAD_M)) * 1e3, 1),
+                                                              "machine_machine_body": round(float(_fx("slide_body_pad_m", SLIDE_BODY_PAD_M)) * 1e3, 1)},
+                                          "gripper_pad_mm": round(PLANNER_PAD_M * 1e3, 1), "other_boxes_pad_mm": round(PLANNER_PAD_M * 1e3, 1),
+                                          "scope": "slide out of the brew head only; a planning margin that applies to the real robot too",
+                                          "note": "cuRobo pads per box, so in those calls the arm links also see these two boxes at the reduced margin; the gate keeps the gripper at the full margin; unpadded overlap is still refused"}
         if "facts" in extra:
             extra["facts"] = callers_ids(extra["facts"], prm_raw)
         if _CUPEST is not None and len(_CUPEST.events) > n_ev:
