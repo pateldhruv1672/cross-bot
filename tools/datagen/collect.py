@@ -4089,6 +4089,8 @@ CUP_SUPPORT_TOL_M = 0.004   # measured surface around the cup base within this o
 SURFACE_SECTORS = 8            # annulus around a standing object split into angular sectors (one-plane test)
 SURFACE_MIN_SECTORS = 6        # at least this many sectors with >= 20 depth points, else no support fact
 SURFACE_PLANE_SPREAD_MM = 4.0  # sector medians within this count as one plane (recorded: <= 2.4 single, >= 9 two surfaces)
+SURFACE_DROP_MIN_KEEP = 6      # fixBuild3n: the single highest sector may be set aside only when at least this many sectors remain
+CUP_BASE_TOL_M = 0.005         # fixBuild3n: measured cup base within this of the matched support surface (else not standing on it)
 TRAY_SUPPORT_TOL_M = 0.006   # measured tray floor within this of (table plane + declared floor thickness) counts as resting on the table
 ARM_REACH_M = float(os.environ.get("CROSSBOT_ARM_REACH_M", "0.75"))
 SLOT_MATCH_M = 0.04          # an entity within this of the machine's slot spot counts as standing in the machine
@@ -4244,8 +4246,32 @@ def _surface_around(frames, xy, r_in, r_out, zlo, zhi):
     ang = np.concatenate(angs); sec = ((ang + math.pi) / (2 * math.pi) * SURFACE_SECTORS).astype(int) % SURFACE_SECTORS
     meds = [float(np.median(a[sec == s])) for s in range(SURFACE_SECTORS) if int((sec == s).sum()) >= 20]
     spread = round((max(meds) - min(meds)) * 1e3, 2) if len(meds) >= SURFACE_MIN_SECTORS else None
+    stats = [[s, round(float(np.median(a[sec == s])), 5), int((sec == s).sum())] for s in range(SURFACE_SECTORS) if int((sec == s).sum()) >= 20]
     return {"median_z": float(np.median(a)), "iqr_mm": round(float(q3 - q1) * 1e3, 2), "n": int(a.size), "views": used,
-            "sector_median_spread_mm": spread, "sectors": len(meds)}
+            "sector_median_spread_mm": spread, "sectors": len(meds), "sector_stats": stats}
+
+
+def _plane_test(srf, limit_mm=SURFACE_PLANE_SPREAD_MM):
+    # fixBuild3n one-plane test on the ring around a standing object. Same 4 mm limit on the spread of sector medians. If all
+    # sectors exceed it, the single HIGHEST sector may be set aside when at least SURFACE_DROP_MIN_KEEP sectors remain: an object lying
+    # next to the cup (agentic run 60004: a red cup on its side at 71-74 mm from the cup axis) raises one sector, while a support
+    # step (tray floor or wall vs table) spans several sectors and still fails. Returns (ok, evidence).
+    st = sorted(srf.get("sector_stats") or [], key=lambda r: r[1])
+    ev = {"limit_mm": limit_mm, "sectors": len(st)}
+    if len(st) < SURFACE_MIN_SECTORS:
+        ev["why"] = "surface around the cup seen in only %d of %d sectors" % (len(st), SURFACE_SECTORS); return False, ev
+    meds = [r[1] for r in st]
+    ev["spread_all_mm"] = round((meds[-1] - meds[0]) * 1e3, 2)
+    if ev["spread_all_mm"] <= limit_mm:
+        ev["rule"] = "all sectors"; return True, ev
+    if len(st) - 1 >= SURFACE_DROP_MIN_KEEP:
+        ev["dropped_sector"] = {"sector": st[-1][0], "above_lowest_mm": ev["spread_all_mm"], "points": st[-1][2]}
+        ev["spread_kept_mm"] = round((meds[-2] - meds[0]) * 1e3, 2)
+        if ev["spread_kept_mm"] <= limit_mm:
+            ev["rule"] = "highest sector set aside (one raised sector = object beside the cup; a support step spans several)"; return True, ev
+    ev["why"] = "surface around the cup is not one plane (sector medians %.1f mm apart%s)" % (
+        ev["spread_all_mm"], "; %.1f mm without the highest sector" % ev["spread_kept_mm"] if "spread_kept_mm" in ev else "")
+    return False, ev
 
 
 def run_station_primitives(ep):
@@ -4502,10 +4528,9 @@ def run_station_primitives(ep):
         ev = {"surface": srf, "cup_base_z": round(float(xyz[2]), 4)}
         if srf is None:
             ev["why"] = "no downward view of the surface around the cup"; return None, ev
-        if srf.get("sector_median_spread_mm") is None:
-            ev["why"] = "surface around the cup seen in only %d of %d sectors" % (srf.get("sectors", 0), SURFACE_SECTORS); return None, ev
-        if srf["sector_median_spread_mm"] > SURFACE_PLANE_SPREAD_MM:
-            ev["why"] = "surface around the cup is not one plane (sector medians %.1f mm apart)" % srf["sector_median_spread_mm"]; return None, ev
+        pl_ok, pl_ev = _plane_test(srf); ev["plane_test"] = pl_ev
+        if not pl_ok:
+            ev["why"] = pl_ev["why"]; return None, ev
         cands = []
         tr = MEM.recall("serving_tray")
         if tr is not None:
@@ -4525,6 +4550,12 @@ def run_station_primitives(ep):
             ok_ = ok_[:1]                    # the tray footprint lies on the table: inside it the tray floor is the support
         if len(ok_) != 1:
             ev["why"] = "no support matches the measured surface" if not ok_ else "more than one support matches"; return None, ev
+        # fixBuild3n: the cup must stand ON the matched surface: its measured base (rim minus cup height) within CUP_BASE_TOL_M.
+        # On the sight that first measures the cup height from depth the base equals the assumed support by construction.
+        ev["cup_base_minus_support_mm"] = round((float(xyz[2]) - ok_[0][1]) * 1e3, 1); ev["cup_height_source"] = SIZE["source"]
+        if abs(float(xyz[2]) - ok_[0][1]) > CUP_BASE_TOL_M:
+            ev["why"] = "cup base %.1f mm from the %s surface (limit %.0f mm): not standing on it" % (
+                ev["cup_base_minus_support_mm"], ok_[0][0].replace("_", " "), CUP_BASE_TOL_M * 1e3); return None, ev
         return ok_[0][0], ev
 
     def support_fact(eid, sid, ev, position):
