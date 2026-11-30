@@ -750,6 +750,32 @@ def _quat_wxyz(R):
     return q
 
 
+SLIDE_RAISE_M = (0.0, 0.005, 0.010, 0.015)
+
+
+def _slide_out_raise(side, q0, tcp0, quat, dt, obs, osph, attach_at, **kw):
+    """fixBuild3f (3e 60001): the held cup's slide out of the brew head passed 5.4 mm above the base plinth, inside cuRobo's 5 mm
+    padding (replayed out: 2 of 70 samples infeasible; planned slide out: status none). Try the slide out as planned first; if it is
+    not plannable, raise the held cup straight up by 5, 10 then 15 mm (cuRobo plan_waypoints, cup attached, same obstacles: the
+    brew group above bounds the raise) and slide out from there. Returns (list of trajectories or None, info)."""
+    tried = []
+    for dz in tuple(_fx("slide_out_raise_m", SLIDE_RAISE_M)):
+        dz = float(dz); qs = list(q0); p0 = np.asarray(tcp0, float).copy(); segs = []
+        if dz > 0:
+            ru = pl.plan_waypoints(side=side, q_start=qs, waypoints=[{"pos": (p0 + np.array([0.0, 0.0, dz])).tolist(), "quat": list(quat)}],
+                                   obstacles=obs, other_spheres=osph, attach=attach_at(0.0), **kw)
+            if not ru.get("success"):
+                tried.append({"raise_mm": round(dz * 1e3, 1), "step": "raise", "status": str(ru.get("status") or ru.get("error"))[:80]}); continue
+            segs.append(ru["traj"]); qs = list(ru["traj"]["q"][-1]); p0 = p0 + np.array([0.0, 0.0, dz])
+        r2 = pl.plan_waypoints(side=side, q_start=qs, waypoints=[{"pos": (p0 - 0.14 * np.asarray(dt, float)).tolist(), "quat": list(quat)}],
+                               obstacles=obs, other_spheres=osph, attach=attach_at(dz), **kw)
+        if r2.get("success"):
+            segs.append(r2["traj"])
+            return segs, {"raise_mm": round(dz * 1e3, 1), "tried": tried}
+        tried.append({"raise_mm": round(dz * 1e3, 1), "step": "slide_out", "status": str(r2.get("status") or r2.get("error"))[:80]})
+    return None, {"raise_mm": None, "tried": tried}
+
+
 def _replay_checks(ep, side, o, ins, lift, out_, obs, osph):
     """fixBuild3 follow-up (coordinator review of 015fa58): collision-check every replayed teach-and-repeat segment against the
     CURRENT world before anything moves, with cuRobo's exact feasibility check plus the clearance gate (planner check_path):
@@ -787,6 +813,10 @@ def _replay_checks(ep, side, o, ins, lift, out_, obs, osph):
                                  "margin_mm": r_.get("margin_mm"), "gripper": g_.get("gripper"), "held": g_.get("held"),
                                  "support": None if att_ is None else att_.get("support")}
         if not r_.get("success"):
+            if nm_ == "out":
+                # fixBuild3f: the recorded slide_in reversed is refused, but insert and lift were checked clean: keep them and plan the
+                # slide out freshly (with the raise search) after the lift; listed as a fallback by the caller
+                rep_["out_refused"] = str(r_.get("status"))[:200]; continue
             rep_.update(ok=False, failed=nm_, status=str(r_.get("status"))[:200]); break
     if rep_["ok"] and _fx("replay_negative_control", True):
         # fixBuild3e (coordinator): one-off negative control, no motion. The same lift check with the nearest machine box
@@ -846,6 +876,9 @@ def _repick_plans(ep, side, o, rp, obs_grasp, obs, osph):
     if not chk["ok"]:
         return {"success": False, "why": "replayed %s fails the collision check against the current world: %s" % (chk["failed"], chk["status"]),
                 "diag": {"replay_check": chk}}
+    if chk.get("out_refused"):
+        out_ = None
+        _fallback("XARM-REPICK-OUT-PLANNED", "pick", "recorded slide_in reversed refused by the replay check (%s); insert and lift replayed, slide out planned" % chk["out_refused"][:80])
     cal = _cal(side)
     if cal:
         X = _xcal()
@@ -2458,9 +2491,10 @@ def run_from_spout(ep, o=None, goal=None, side=None):
         def accept(r, cand, mix=mix):
             dt = _tool_axis(cand); q0 = r["lift"]["q"][-1]
             tcp0 = np.asarray(cand["pos"], float) + np.array([0, 0, lift])
-            hm = _held_model(o, [o["pos"][0], o["pos"][1], o["pos"][2] + lift], W.yaw_quat(o["yaw_deg"]))
-            r2 = pl.plan_waypoints(side=side, q_start=list(q0), waypoints=[{"pos": (tcp0 - 0.14 * dt).tolist(), "quat": cand["quat"]}], obstacles=obs, other_spheres=osph, attach=hm)
-            return (True, None) if r2.get("success") else (False, f"precheck slide out {mix}: " + str(r2.get("status") or r2.get("error")))
+            qo_ = W.yaw_quat(o["yaw_deg"])
+            segs_, inf_ = _slide_out_raise(side, q0, tcp0, cand["quat"], dt, obs, osph,
+                                           lambda dz: _held_model(o, [o["pos"][0], o["pos"][1], o["pos"][2] + lift + dz], qo_))
+            return (True, None) if segs_ else (False, f"precheck slide out {mix} (raise search {inf_['tried']}): not plannable")
         ep.phase = "grasp_plan"
         cand, err = _side_pick(ep, side, o, theta, lift, osph, approach=SPOUT_SLIDE_M, spread=RETRIEVE_SPREAD, accept=accept, slot=True)
         tried.append({"mix": mix, "error": err})
@@ -2480,15 +2514,18 @@ def run_from_spout(ep, o=None, goal=None, side=None):
         _hook("after_slide_out", ep, side)
     elif _SPLIT["mode"] != "place":          # F8: in place mode the slide out already happened in pick
         ep.phase = "slide_out"
-        r2 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - 0.14 * dt).tolist(), "quat": gq}], obstacles=obs, other_spheres=osph, attach=held(ep, o),
-                               upright=_upright(ep, side), other_held=_other_held(ep, side))
-        if not r2.get("success"):
-            return {"ok": False, "failure": "plan slide out: " + str(r2.get("status") or r2.get("error")), "arm": side,
-                    "slide_reply": {k_: v_ for k_, v_ in r2.items() if k_ not in ("traj", "rejected_traj") and len(json.dumps(v_, default=str)) < 600}}
-        held_follow(ep, side, r2["traj"], C.GRIPPER_CLOSED, ep.time_scaling)
+        pc_ = _cup_pose(ep)
+        segs_, inf_ = _slide_out_raise(side, ep.q(side).tolist(), tcp, gq, dt, obs, osph,
+                                       lambda dz: _held_model(o, [pc_["pos"][0], pc_["pos"][1], pc_["pos"][2] + dz], pc_["quat"]),
+                                       upright=_upright(ep, side), other_held=_other_held(ep, side))
+        ep.slide_out_raise = inf_
+        if not segs_:
+            return {"ok": False, "failure": "plan slide out (raise search up to 15 mm): " + json.dumps(inf_["tried"])[:300], "arm": side, "slide_out_raise": inf_}
+        for tr_ in segs_:
+            held_follow(ep, side, tr_, C.GRIPPER_CLOSED, ep.time_scaling)
         _hook("after_slide_out", ep, side)          # primitive mode: wrist re-observation of the cup as soon as it is out of the brew head (F9)
     if _SPLIT["mode"] == "pick":            # F8: pick from the machine slot = grasp, lift, slide out of the brew head
-        return {"ok": True, "picked": True, "failure": None, "arm": side, "skill": "run_from_spout"}
+        return {"ok": True, "picked": True, "failure": None, "arm": side, "skill": "run_from_spout", "slide_out_raise": getattr(ep, "slide_out_raise", None)}
     tcp, _ = _tcp(ep, side); off0 = tcp - np.asarray(_cup_pose(ep)["pos"]); p0 = _cup_pose(ep)
     spot = np.array([goal["xy"][0], goal["xy"][1], goal["z_base"] + 0.003])
     # cup-reliability round 1: the placing tool yaw may differ from the reach-in yaw (axisymmetric cup): plan the carry
