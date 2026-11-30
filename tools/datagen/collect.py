@@ -101,6 +101,82 @@ SWING_SETTLE_S = 4.0           # ... and a longer settle window before the next 
 # the planned upright bound plus the lag stays inside the 11 deg guard. Labelled event 'held_carry_slow', not a fallback.
 HELD_SPEED_DEG_S = 15.0
 INSERT_SPEED_DEG_S = 4.0      # fixBuild3x: peak joint speed of a grasp insert (3w 60001: joint 1 erred 0.98 deg while joints 4/6 ran at 13.5/11.1 deg/s)
+# fixBuild3aa (84046e0 60000; coordinator insertDriftDecision (a), revised after review): during a FRESH grasp insert the measured
+# joints trail the command (joint 1 lag grew 0.23 -> 1.02 deg at about 1 deg/s; joint 2 sat 0.5-0.8 deg low under gravity) and the TCP
+# left the 10 mm line guard even at 4 deg/s. Servo-like outer loop on the MEASURED joints, joints 1-2 only, inside a correction
+# envelope the planner certified before the insert (every +-m offset of the planned insert on those joints checked collision-free
+# with the gripper and inside the planner's joint limits, m = 1.5 deg, else 0.75 deg, else refused), and each corrected segment is
+# checked again before it is commanded. Never applied to replayed (teach-and-repeat) paths. FIX insert_error_correction=0 = old insert.
+INSERT_CORR_GAIN = 2.0                 # 1/s: correction rate per degree of measured error
+INSERT_CORR_RATE_DEG_S = 2.0           # largest change of the correction
+INSERT_CORR_STEPS_DEG = (1.5, 0.75)    # envelope half-widths tried, largest first
+INSERT_CORR_JOINTS = (0, 1)            # joints 1 and 2 (indices); the other joints are never corrected
+_PL_LIMITS = {}
+
+
+def _planner_limits_rad(side):
+    """Joint limits the planner enforces (ping: joint_limits_deg, the windowed planning URDF), cached. None if not reported."""
+    if side not in _PL_LIMITS:
+        try:
+            jl = (pl.call("ping") or {}).get("joint_limits_deg") or {}
+            _PL_LIMITS[side] = None if len(jl) < 7 else (np.radians([jl["joint%d" % (j + 1)][0] for j in range(7)]),
+                                                         np.radians([jl["joint%d" % (j + 1)][1] for j in range(7)]))
+        except Exception:
+            _PL_LIMITS[side] = None
+    return _PL_LIMITS[side]
+
+
+def _corr_envelope(side, Q, world):
+    """fixBuild3aa: certify the correction envelope before a fresh insert. The planned insert Q (planner joints) must itself pass
+    check_path in the planning world (obstacles + other arm, gripper checked); then every offset of Q by s1*m on joint 1 and s2*m on
+    joint 2 (s in -1, 0, 1; corners and edge midpoints) must pass check_path and stay inside the planner's joint limits. Returns
+    {m_deg (0 = refused), joints, checks, why, tried}."""
+    lim = _planner_limits_rad(side); Q = np.asarray(Q, float); n_chk = 0
+    if lim is None:
+        return {"m_deg": 0.0, "why": "planner joint limits not reported", "checks": 0}
+    nom = pl.check_path(side=side, q_path=Q[:, :7].tolist(), obstacles=world["obstacles"], other_spheres=world["osph"], check_gripper=True); n_chk += 1
+    if not nom.get("success"):
+        return {"m_deg": 0.0, "why": "planned insert not certified in the planning world: %s" % nom.get("status"), "checks": n_chk}
+    tried = []
+    for m_deg in INSERT_CORR_STEPS_DEG:
+        m = math.radians(m_deg); bad = None
+        for s1 in (-1, 0, 1):
+            for s2 in (-1, 0, 1):
+                if bad is not None or (s1 == 0 and s2 == 0):
+                    continue
+                d = np.zeros(7); d[INSERT_CORR_JOINTS[0]] = s1 * m; d[INSERT_CORR_JOINTS[1]] = s2 * m
+                Qd = Q[:, :7] + d
+                if (Qd < lim[0]).any() or (Qd > lim[1]).any():
+                    bad = "joint limit at offset (%+.2f, %+.2f) deg" % (s1 * m_deg, s2 * m_deg); continue
+                r_ = pl.check_path(side=side, q_path=Qd.tolist(), obstacles=world["obstacles"], other_spheres=world["osph"], check_gripper=True); n_chk += 1
+                if not r_.get("success"):
+                    bad = "offset (%+.2f, %+.2f) deg: %s" % (s1 * m_deg, s2 * m_deg, str(r_.get("status"))[:80])
+        if bad is None:
+            return {"m_deg": m_deg, "joints": [j + 1 for j in INSERT_CORR_JOINTS], "checks": n_chk, "tried": tried}
+        tried.append({"m_deg": m_deg, "why": bad})
+    return {"m_deg": 0.0, "why": "no certified correction envelope", "checks": n_chk, "tried": tried}
+
+
+def _back_out_checked(ep, side, q_cmd_done, dt, world):
+    """fixBuild3aa: back out after a corrected insert along the joints actually COMMANDED (corrected), reversed, starting from the
+    MEASURED stop state. The whole path (measured state first) is checked in the planning world before anything moves; if it does
+    not pass, the arm stays where it stopped (no unchecked fallback) and the caller reports it."""
+    qm = [float(v) for v in ep.q(side)[:7]]; path = [qm] + [list(map(float, x[:7])) for x in list(q_cmd_done)[::-1]]
+    gap = float(np.degrees(np.abs(np.asarray(path[1]) - np.asarray(qm))).max()) if len(path) > 1 else 0.0
+    if len(path) < 2:
+        return {"ok": True, "moved": False, "why": "nothing executed"}
+    r_ = pl.check_path(side=side, q_path=path, obstacles=world["obstacles"], other_spheres=world["osph"], check_gripper=True)
+    if not r_.get("success"):
+        return {"ok": False, "moved": False, "start_gap_deg": round(gap, 2), "why": "back-out not certified: %s" % str(r_.get("status"))[:100]}
+    ep.phase = "back_out"; ep.follow(side, {"q": path, "dt": dt}, C.GRIPPER_OPEN)
+    return {"ok": True, "moved": True, "start_gap_deg": round(gap, 2), "points": len(path), "source": "commanded insert reversed, from the measured stop state"}
+
+
+def _insert_back(ep, side, ins, mon_, world):
+    """Back out of an insert: the corrected path through _back_out_checked when a correction was applied, else as before."""
+    if mon_ is not None and (mon_.get("error_correction") or {}).get("applied"):
+        return _back_out_checked(ep, side, mon_.get("cmd_q") or [], ins["traj"]["dt"], world)
+    _back_out(ep, side, ins["traj"]["q"], ins["traj"]["dt"]); return None
 
 
 def _insert_speed_cap(traj):
@@ -1313,17 +1389,21 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
         if sp_["time_scale"] > 1.0:
             ins = dict(ins, traj=dict(ins["traj"], dt=float(ins["traj"]["dt"]) * sp_["time_scale"]))
         gd["insert"]["speed_cap"] = sp_
-        ep.phase = "insert"
+        ep.phase = "insert"; mon = None
         if _CUPEST is not None:
             tol_x = float(_SLOT_GEOM[0]["exec_m"]) if (slot and _SLOT_GEOM[0]) else float(_fx("insert_track_tol_m", 0.010))
-            mon = _follow_line(ep, side, ins["traj"], C.GRIPPER_OPEN, ins["line"], tol_x, probe=slot, ref_q=ins.get("ref_q"))
-            gd["insert"]["executed"] = {k__: v__ for k__, v__ in mon.items() if k__ not in ("done_q", "probe_eval")}
+            mon = _follow_line(ep, side, ins["traj"], C.GRIPPER_OPEN, ins["line"], tol_x, probe=slot, ref_q=ins.get("ref_q"),
+                               world={"obstacles": obs_grasp, "osph": osph})
+            gd["insert"]["executed"] = {k__: v__ for k__, v__ in mon.items() if k__ not in ("done_q", "probe_eval", "cmd_q")}
             if slot:
                 ep._slot_eval = {"insert": mon.get("probe_eval"), "insert_max_off_line_mm": mon.get("max_off_line_mm")}
                 gd["slot_cost"] = {"execution_off_line_mm": mon.get("max_off_line_mm"), "exec_stop_mm": round(tol_x * 1e3, 1), "contact_during_insert": mon.get("probe"),
                                    "camera_before": "before_insert_check (seen_xy, rim_z)", "camera_at_close": "centring (along/across mm)",
                                    "camera_after": "cup_estimate_events reobserve_after_slide_out (estimate_minus_seen_mm)"}
             if not mon["ok"]:
+                if (mon.get("error_correction") or {}).get("applied"):          # fixBuild3aa: commanded path reversed, checked from the measured stop
+                    bo_ = _back_out_checked(ep, side, mon["done_q"], ins["traj"]["dt"], {"obstacles": obs_grasp, "osph": osph}); gd["insert"]["back_out"] = bo_
+                    return None, mon["why"] + ("" if bo_.get("ok") else "; %s: the arm stays at the stop pose" % bo_.get("why"))
                 _back_out(ep, side, mon["done_q"], ins["traj"]["dt"])
                 return None, mon["why"]
         else:
@@ -1338,11 +1418,13 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
         if ctr.get("ok"):
             break
         if rk_:
-            _back_out(ep, side, ins["traj"]["q"], ins["traj"]["dt"])
+            _insert_back(ep, side, ins, mon, {"obstacles": obs_grasp, "osph": osph})
             return None, "stored grasp failed centring: %s" % ctr.get("why")
         # off-centre (e2ediag_8 no-baseline diagnostic: 7.7 mm along, re-centre move not plannable): back out along the insert to
         # the approach pose (fingers clear of the cup), shift the grasp target by the measured offset and approach again
-        _back_out(ep, side, ins["traj"]["q"], ins["traj"]["dt"])
+        bo_ = _insert_back(ep, side, ins, mon, {"obstacles": obs_grasp, "osph": osph})        # fixBuild3aa: corrected path, checked
+        if bo_ is not None and not bo_.get("ok"):
+            return None, ctr["why"] + "; %s: the arm stays at the insert end" % bo_.get("why")
         if att_ >= n_re or ctr.get("along_axis_mm") is None:
             return None, ctr["why"] + " (after %d re-approach%s)" % (att_, "" if att_ == 1 else "es")
         ax_ = _tool_axis(gc)[:2]; la_ = np.array([-ax_[1], ax_[0]])
@@ -1646,7 +1728,7 @@ def _grasp_tol():
     return {"path_tol": [m_, r_], "lift_path_tol": [m_, r_], "double_pass": True}
 
 
-def _follow_line(ep, side, traj, grip, line, tol, probe=False, ref_q=None):
+def _follow_line(ep, side, traj, grip, line, tol, probe=False, ref_q=None, world=None):
     """ep.follow for the insert, stopping as soon as the TCP (joint FK) leaves the straight insert line by more than `tol`
     (before any contact: the fingers are open). Returns {ok, max_off_line_mm, done_q (states executed), why}.
     probe=True (slot picks, fixBuild3): every 3rd waypoint also samples the arm's joint efforts (contact evidence from the
@@ -1697,9 +1779,36 @@ def _follow_line(ep, side, traj, grip, line, tol, probe=False, ref_q=None):
         except Exception:
             pass
 
+    knob_ = bool(int(_fx("insert_error_correction", 1) or 0))
+    CS = {"on": False, "why": None, "env": None, "c": np.zeros(7), "peak": np.zeros(7), "err_peak": np.zeros(7), "held": 0, "cmd": [np.asarray(q[0], float)],
+          "gain": float(_fx("insert_corr_gain", INSERT_CORR_GAIN)), "rate": math.radians(float(_fx("insert_corr_rate_deg_s", INSERT_CORR_RATE_DEG_S))), "m": 0.0}
+    if RP is not None:
+        CS["why"] = "replayed (teach-and-repeat) path: never corrected"
+    elif not knob_:
+        CS["why"] = "FIX insert_error_correction=0"
+    elif world is None:
+        CS["why"] = "no planning world given"
+    else:
+        CS["env"] = _corr_envelope(side, q, world); CS["m"] = math.radians(CS["env"]["m_deg"]); CS["on"] = CS["m"] > 0
+        CS["why"] = None if CS["on"] else "refused: %s" % CS["env"].get("why")
+
+    def corr_():
+        base_ = {"event": "insert_error_correction", "applied": bool(CS["on"]), "why": CS["why"], "envelope": CS["env"], "input": "measured joints only"}
+        if not CS["on"]:
+            return base_
+        qm_ = np.asarray(ep.q(side), float)[:7]
+        return dict(base_, peak_correction_deg=np.degrees(CS["peak"]).round(2).tolist(), peak_correction_max_deg=round(float(np.degrees(CS["peak"]).max()), 2),
+                    final_correction_deg=np.degrees(CS["c"]).round(2).tolist(), peak_joint_error_deg=np.degrees(CS["err_peak"]).round(2).tolist(),
+                    residual_off_line_mm=round(worst * 1e3, 1), segments_held=CS["held"], gain_per_s=CS["gain"], rate_deg_s=round(math.degrees(CS["rate"]), 2),
+                    last_command_minus_measured_deg=round(float(np.degrees(np.abs(np.asarray(CS["cmd"][-1], float)[:7] - qm_)).max()), 2),
+                    note="the next motion is planned from the measured joints: its first command differs from the last insert command by last_command_minus_measured_deg")
+
     def extra_():
         ex_ = {} if ref_info is None else {"reference": dict(ref_info, executed_off_chord_mm=round(worst_chord * 1e3, 1), executed_off_recorded_path_mm=round(worst * 1e3, 1),
                                                              same_index_tracking_error_mm=round(lag_ * 1e3, 1))}
+        ex_["error_correction"] = corr_()
+        if CS["on"]:
+            ex_["cmd_q"] = [np.asarray(x, float).tolist() for x in CS["cmd"]]
         if not probe:
             return ex_
         dt_ = None if pr["dtau"] is None else [round(float(v), 2) for v in pr["dtau"]]
@@ -1709,8 +1818,31 @@ def _follow_line(ep, side, traj, grip, line, tol, probe=False, ref_q=None):
                                "source": "simulator truth, evaluation only"}, **ex_}
     for k in range(len(q)):
         nxt = q[min(k + 1, len(q) - 1)]
+        c0_ = CS["c"].copy(); c1_ = c0_
+        if CS["on"]:          # fixBuild3aa: per-segment correction from the measured joints, inside the certified envelope, segment re-checked
+            e_ = np.asarray(q[k], float)[:7] - np.asarray(ep.q(side), float)[:7]; CS["err_peak"] = np.maximum(CS["err_peak"], np.abs(e_))
+            tseg_ = n / PHYS_HZ; c1_ = c0_.copy()
+            for j_ in INSERT_CORR_JOINTS:
+                c1_[j_] = float(np.clip(c0_[j_] + np.clip(CS["gain"] * e_[j_] * tseg_, -CS["rate"] * tseg_, CS["rate"] * tseg_), -CS["m"], CS["m"]))
+            seg_ = [(np.asarray(q[k], float)[:7] + c0_).tolist(), (np.asarray(nxt, float)[:7] + c1_).tolist()]
+            if not pl.check_path(side=side, q_path=seg_, obstacles=world["obstacles"], other_spheres=world["osph"], check_gripper=True).get("success"):
+                c1_ = c0_; CS["held"] += 1
+                seg_ = [seg_[0], (np.asarray(nxt, float)[:7] + c1_).tolist()]
+                if not pl.check_path(side=side, q_path=seg_, obstacles=world["obstacles"], other_spheres=world["osph"], check_gripper=True).get("success"):
+                    return dict({"ok": False, "max_off_line_mm": round(worst * 1e3, 1), "stopped_at": k, "n": len(q), "tol_mm": round(tol * 1e3, 1),
+                                 "done_q": [np.asarray(x, float).tolist() for x in CS["cmd"]],
+                                 "why": "corrected insert segment %d/%d not certified (held correction too): stopped before contact, backed out" % (k, len(q))}, **extra_())
+            CS["c"] = c1_; CS["peak"] = np.maximum(CS["peak"], np.abs(c1_))
         for i in range(n):
-            ep.tgt[side] = (q[k] + (nxt - q[k]) * (i + 1) / n, grip); ep.step()
+            qp_ = q[k] + (nxt - q[k]) * (i + 1) / n
+            if CS["on"]:
+                qc_ = np.array(qp_, float); qc_[:7] = qc_[:7] + c0_ + (c1_ - c0_) * (i + 1) / n
+                ep.tgt[side] = (qc_, grip)
+            else:
+                ep.tgt[side] = (qp_, grip)
+            ep.step()
+        if CS["on"]:
+            cn_ = np.array(nxt, float); cn_[:7] = cn_[:7] + c1_; CS["cmd"].append(cn_)
         t_, _ = _tcp(ep, side); d_ = np.asarray(t_, float) - a_; off_c = float(np.linalg.norm(d_ - (d_ @ u_) * u_)); worst_chord = max(worst_chord, off_c)
         if RP is not None:
             tt_ = np.asarray(t_, float); off = poly_off_(tt_); lag_ = max(lag_, float(np.linalg.norm(tt_ - RP[min(k, len(RP) - 1)])))
@@ -1719,7 +1851,7 @@ def _follow_line(ep, side, traj, grip, line, tol, probe=False, ref_q=None):
         worst = max(worst, off)
         sample_(k)
         if off > tol:
-            return dict({"ok": False, "max_off_line_mm": round(worst * 1e3, 1), "stopped_at": k, "n": len(q), "done_q": q[:k + 1].tolist(), "tol_mm": round(tol * 1e3, 1),
+            return dict({"ok": False, "max_off_line_mm": round(worst * 1e3, 1), "stopped_at": k, "n": len(q), "done_q": [np.asarray(x, float).tolist() for x in CS["cmd"]] if CS["on"] else q[:k + 1].tolist(), "tol_mm": round(tol * 1e3, 1),
                          "why": "insert left its %s by %.1f mm (limit %.1f mm) at %d/%d: stopped before contact, backed out" % ("recorded path" if RP is not None else "straight line", off * 1e3, tol * 1e3, k, len(q))}, **extra_())
     ep.settle(side, SETTLE_MAX_S)
     return dict({"ok": True, "max_off_line_mm": round(worst * 1e3, 1), "done_q": q.tolist(), "tol_mm": round(tol * 1e3, 1)}, **extra_())
