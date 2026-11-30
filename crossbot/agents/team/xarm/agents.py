@@ -408,7 +408,10 @@ class XarmPlanner(PlannerAgent):
             base += ("\nA pick from a table or other flat support MUST include params.for_target (the station refuses it otherwise): the support you intend "
                      "to place the object on next. Choose it from the goal, world rules and measured reach; the same arm "
                      "must reach both the object and that support. If the destination pose is missing, inspect it first. "
-                     "This selects a compatible grasp, not a place command. From the machine slot the argument is optional "
+                     "The station derives the grasp from that destination; for_target is not a way to reuse an earlier grasp. "
+                     "It is never the receptacle the object stands in now (a machine slot holds one object: the object cannot be "
+                     "placed back into the slot it occupies); a flat support such as the station table may be named again to move the "
+                     "object to another spot on it. From the machine slot the argument is optional "
                      "unless the active brew policy requires a destination for the brewed cup.")
         if self.model.live and t["kind"] == "serve_coffee" and uses_assumed_fill(self.ctx):
             base += brew_prompt(t["env"], self.model.mount)
@@ -463,6 +466,18 @@ class XarmSafety(SafetyNode):
                         "fill is assumed, not measured, and must not be checked by pressing again"]
             if sk == "pick" and params.get("object") in brewed_in_slot and not params.get("for_target"):
                 return ["pick of a brewed cup from the spout needs params.for_target: name the designated support"]
+        if self.live and sk == "pick":
+            obj, ft = params.get("object"), params.get("for_target")
+            sup = next((o for s, p, o in facts if s == obj and p in ("on", "inside")), None)
+            pe = self.model.pri.get(sup) if sup else None
+            slot = attrs.get(sup, {}).get("_type") == "device" or (pe is not None and getattr(pe, "place_point", None) is not None)
+            if ft and sup and ft == sup and slot:
+                # agentic run 7, 0011: after two failed re-picks the planner asked pick(mug_1, for_target=coffee_machine) with the
+                # cup already in the slot, to "reuse the brew grasp". A receptacle (device or declared place point) holds the one
+                # object; it cannot be its next destination. A flat support (station table) stays allowed: the station picks
+                # another free spot on it, which is how an object is moved within reach of the other arm.
+                return [f"pick of {obj} for_target {ft}: memory has {obj} on {sup} now, and a receptacle cannot be the next "
+                        f"destination of the object already in it; for_target names where {obj} goes next"]
         if self.live and sk == "pick" and not params.get("for_target"):
             obj = params.get("object")
             sup = next((o for s, p, o in facts if s == obj and p in ("on", "inside")), None)
