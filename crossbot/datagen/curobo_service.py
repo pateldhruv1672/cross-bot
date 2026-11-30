@@ -305,6 +305,9 @@ def arm_bases(setup: Dict) -> Dict[str, np.ndarray]:
     return out
 
 
+GRASP_PATH_TOL = (0.005, 0.0523599)      # insertion / lift straight-line tracking tolerance (m, rad): 5 mm, 3 deg
+
+
 class PlannerService:
     def __init__(self, interpolation_dt: float = 1.0 / 60.0, self_collision_check: bool = True):
         import torch
@@ -586,13 +589,24 @@ class PlannerService:
         quat = self.torch.tensor(np.array(Q), dtype=self.torch.float32, device="cuda").reshape(1, n, 1, 1, 4)
         return GoalToolPose(tool_frames=self.mp.tool_frames, position=pos, quaternion=quat)
 
-    def plan_grasp(self, side, q_start, grasps, obstacles, other_spheres=None, approach=0.10, lift=0.10, lift_axis="z", lift_sign=-1.0):
-        """Goalset of top-down grasp poses -> approach (collision-free), straight insertion, straight lift."""
+    def plan_grasp(self, side, q_start, grasps, obstacles, other_spheres=None, approach=0.10, lift=0.10, lift_axis="z", lift_sign=-1.0,
+                   path_tol=GRASP_PATH_TOL, lift_path_tol=GRASP_PATH_TOL, double_pass=True):
+        """Goalset of grasp poses -> approach (collision-free), linear insertion, linear lift (cuRobo 0.9 plan_grasp).
+        cuRobo selects one goal from the set with its IK solver, whose ranking includes the joint distance from q_start
+        (ik_cspace_rank_weight). The insertion and lift are TrajOpt phases that track a straight Cartesian reference from
+        the reached approach pose; their tracking tolerance defaults to 2 cm / 10 deg in cuRobo, which let inserts bow 14 mm
+        (r5 slot pick) and 84 mm (confirm-after run 1). We pass path_tol (default GRASP_PATH_TOL, 5 mm / 3 deg) and one
+        time-optimal refinement pass (double_pass)."""
         self._prep(side, obstacles, other_spheres, None, q_start)
         r = self.mp.plan_grasp(self._goal(side, grasps), self._js(q_start), grasp_approach_offset=-abs(approach), grasp_lift_offset=float(lift_sign) * abs(lift),
-                               grasp_approach_in_tool_frame=True, grasp_lift_in_tool_frame=True, grasp_lift_axis=lift_axis)   # tool z points down: -offset = up
+                               grasp_approach_in_tool_frame=True, grasp_lift_in_tool_frame=True, grasp_lift_axis=lift_axis,   # tool z points down: -offset = up
+                               use_double_pass_trajopt_for_constrained_phases=bool(double_pass),
+                               grasp_path_tolerance=(float(path_tol[0]), float(path_tol[1])), lift_path_tolerance=(float(lift_path_tol[0]), float(lift_path_tol[1])))
         ok = r.success is not None and bool(r.success.any())
-        out = {"success": ok, "status": str(getattr(r, "status", None))}
+        out = {"success": ok, "status": str(getattr(r, "status", None)), "path_tol": [float(path_tol[0]), float(path_tol[1])], "n_goals": len(grasps)}
+        for ph in ("approach_success", "grasp_success", "lift_success"):
+            v = getattr(r, ph, None)
+            out[ph] = bool(v.any()) if v is not None else None
         if ok:
             out["approach"] = self._traj(r.approach_interpolated_trajectory, r.approach_interpolated_last_tstep)
             out["grasp"] = self._traj(r.grasp_interpolated_trajectory, r.grasp_interpolated_last_tstep)

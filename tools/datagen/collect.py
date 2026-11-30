@@ -595,7 +595,7 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
     for k, gk in enumerate(g):
         best = None
         for t_ in range(n_try):
-            r = pl.plan_grasp(side=side, q_start=ep.q(side).tolist(), grasps=[gk], obstacles=obs_grasp, other_spheres=osph, approach=approach, lift=lift, lift_axis="x", lift_sign=1.0)   # tool +x is up
+            r = pl.plan_grasp(side=side, q_start=ep.q(side).tolist(), grasps=[gk], obstacles=obs_grasp, other_spheres=osph, approach=approach, lift=lift, lift_axis="x", lift_sign=1.0, **_grasp_tol())   # tool +x is up
             if not r.get("success"):
                 why = "plan side grasp: " + str(r.get("status") or r.get("error")); fails[why[:80]] = fails.get(why[:80], 0) + 1; continue
             if accept is not None:
@@ -619,7 +619,7 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
             if stg.get("ok"):
                 best = None
                 for t_ in range(n_try):
-                    r = pl.plan_grasp(side=side, q_start=ep.q(side).tolist(), grasps=[gk], obstacles=obs_grasp, other_spheres=osph, approach=approach, lift=lift, lift_axis="x", lift_sign=1.0)
+                    r = pl.plan_grasp(side=side, q_start=ep.q(side).tolist(), grasps=[gk], obstacles=obs_grasp, other_spheres=osph, approach=approach, lift=lift, lift_axis="x", lift_sign=1.0, **_grasp_tol())
                     if not r.get("success"):
                         why = "plan side grasp after staging: " + str(r.get("status") or r.get("error")); fails[why[:80]] = fails.get(why[:80], 0) + 1; continue
                     if accept is not None:
@@ -697,7 +697,7 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
         gc = dict(gc, pos=[float(gc["pos"][0]) + shf_[0], float(gc["pos"][1]) + shf_[1], float(gc["pos"][2])])
         if "pos_station" in gc:
             gc["pos_station"] = [float(gc["pos_station"][0]) + sh_[0], float(gc["pos_station"][1]) + sh_[1], float(gc["pos_station"][2])]
-        r2 = pl.plan_grasp(side=side, q_start=ep.q(side).tolist(), grasps=[gc], obstacles=obs_grasp, other_spheres=osph, approach=approach, lift=lift, lift_axis="x", lift_sign=1.0)
+        r2 = pl.plan_grasp(side=side, q_start=ep.q(side).tolist(), grasps=[gc], obstacles=obs_grasp, other_spheres=osph, approach=approach, lift=lift, lift_axis="x", lift_sign=1.0, **_grasp_tol())
         if not r2.get("success"):
             return None, ctr["why"] + "; re-approach to the corrected target not plannable: %s" % str(r2.get("status") or r2.get("error"))[:80]
         qa2 = np.asarray(r2["approach"]["q"], float)[:, :7]; s2 = float(np.degrees(np.abs(qa2 - qa2[0]).max(0)).sum())
@@ -928,6 +928,15 @@ def _lift_dz(r, side):
         return max(0.02, float(b_["pos"][2]) - float(a_["pos"][2]))
     except Exception:
         return 0.10
+
+
+def _grasp_tol():
+    """orig15 F-INS: cuRobo plan_grasp tracks its insertion and lift as straight Cartesian lines within this tolerance (cuRobo's
+    own constrained grasp/lift phases; its default 2 cm / 10 deg let a 130 mm slot reach-in bow 10.5 mm in 60001). FIX
+    insert_path_tol_m / insert_path_tol_deg (default 5 mm, 3 deg), plus one double-pass refinement. Needs the planner
+    service with path_tol support (crossbot/datagen/curobo_service.py on this commit)."""
+    m_ = float(_fx("insert_path_tol_m", 0.005)); r_ = math.radians(float(_fx("insert_path_tol_deg", 3.0)))
+    return {"path_tol": [m_, r_], "lift_path_tol": [m_, r_], "double_pass": True}
 
 
 def _follow_line(ep, side, traj, grip, line, tol):
