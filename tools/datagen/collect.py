@@ -124,6 +124,8 @@ def check_travel(ep, side, traj, where=None):
     return dict(traj, dt=dt * sc)
 
 
+PLACE_UPRIGHT_TOL_M = 0.012    # fixBuild3e: seen cup height (rim - base) within this of the model height = upright
+PLACE_BASE_TOL_M = 0.010       # ... and its base within this of the target support height
 J7_TRAVEL_CAP_DEG = 360.0      # fixBuild3 (coordinator): joint 7 (flange roll) gets its own bound so a wrist wrap cannot slip through
 _EVAL_BP = [None]              # evaluation-only truth reader, set by the station runner; used only for evaluation_only receipts
 _SLOT_GEOM = [None]            # slot-pick limits for the current _side_pick (from _slot_limits), read by _grasp_tol/_straight_insert
@@ -786,6 +788,26 @@ def _replay_checks(ep, side, o, ins, lift, out_, obs, osph):
                                  "support": None if att_ is None else att_.get("support")}
         if not r_.get("success"):
             rep_.update(ok=False, failed=nm_, status=str(r_.get("status"))[:200]); break
+    if rep_["ok"] and _fx("replay_negative_control", True):
+        # fixBuild3e (coordinator): one-off negative control, no motion. The same lift check with the nearest machine box
+        # (not the declared support) moved toward the hand by its measured gap + 20 mm must FAIL; if it passes, the check is blind.
+        try:
+            g_ = rep_["segments"].get("lift") or {}; sup_ = set((hm_lift or {}).get("support") or [])
+            mid = lift["q"][len(lift["q"]) // 2]; tcp = np.asarray(pl.fk(side=side, q=list(mid))["pos"], float)
+            bx = [b for b in obs if str(b.get("name", "")).startswith("machine") and b.get("name") not in sup_]
+            nb = (g_.get("gripper") or {}).get("obstacle")
+            b0 = next((b for b in bx if b.get("name") == nb), None) or min(bx, key=lambda b: float(np.linalg.norm(np.asarray(b["pos"], float) - tcp)))
+            d_ = tcp - np.asarray(b0["pos"], float); d_[2] = 0.0; d_ = d_ / max(float(np.linalg.norm(d_)), 1e-9)
+            gap = float((g_.get("gripper") or {}).get("unpadded_min_mm") or 30.0) / 1e3; sh = d_ * (gap + 0.02)
+            obs_n = [dict(b, pos=(np.asarray(b["pos"], float) + sh).tolist()) if b is b0 else b for b in obs]
+            rn = pl.call("check_path", side=side, q_path=lift["q"], obstacles=obs_n, other_spheres=osph, attach=hm_lift, other_held=oh, check_gripper=True)
+            rep_["negative_control"] = {"segment": "lift", "obstacle": b0.get("name"), "shift_mm": round(float(np.linalg.norm(sh)) * 1e3, 1), "expected": "fail",
+                                        "check_ok": bool(rn.get("success")), "status": str(rn.get("status"))[:160], "curobo_infeasible": rn.get("curobo_infeasible"),
+                                        "passed_control": not bool(rn.get("success"))}
+            if rn.get("success"):
+                rep_.update(ok=False, failed="negative_control", status="replay lift check did not detect a machine box moved into the hand path (blind check): refused")
+        except Exception as ex_:
+            rep_["negative_control"] = {"error": "%s: %s" % (type(ex_).__name__, str(ex_)[:160])}
     return rep_
 
 
@@ -4218,6 +4240,37 @@ def run_station_primitives(ep):
                 % ((ev["surface"]["median_z"] - top) * 1e3, sid.replace("_", " ")))
         return {"s": eid, "p": "on", "o": sid, "position": position, "source": src_}
 
+    def verify_place_camera(release, z_base_t):
+        """fixBuild3e: after release and retreat, a wrist camera looks into the slot at the release spot (look_into_cup, any arm not
+        holding anything, within reach). Pass = cup seen within pos_tol of the release xy, seen height (rim - base) within
+        PLACE_UPRIGHT_TOL_M of the model height and base within PLACE_BASE_TOL_M of the support. Camera only; no simulator reads."""
+        h_ = float(SIZE["model"]["h"]); rim_ = float(z_base_t) + h_
+        mm_ = MEM.recall("espresso_machine"); cp_ = geo["machine"]["features"]["cup_place"]
+        front = np.subtract(cp_[:2], mm_["xyz"][:2]) if mm_ is not None else np.subtract(cp_[:2], geo["machine"]["pos"][:2])
+        out = {"tried": [], "tol_mm": {"xy": s_cfg["pos_tol_m"] * 1e3, "height": PLACE_UPRIGHT_TOL_M * 1e3, "base": PLACE_BASE_TOL_M * 1e3}}
+        for s_ in ("left", "right"):
+            if _CUPEST is not None and _CUPEST.held == s_:
+                continue
+            if float(np.linalg.norm(np.asarray(geo["arm_bases"][s_], float) - np.asarray(release[:2], float))) > ARM_REACH_M:
+                continue
+            fr_, ld = look_into_cup(ep, s_, list(release[:2]), rim_, front, [ep.sc["objects"][0]])
+            if fr_ is None:
+                out["tried"].append({"arm": s_, "look": str(ld)[:160]}); continue
+            cv, _cd = see_cup({"%s_wrist" % s_: fr_}, near=list(release[:2]), near_tol=0.06)
+            home = return_home(ep, s_, [ep.sc["objects"][0]]); away[s_] = not home
+            if cv is None:
+                out["tried"].append({"arm": s_, "seen": False}); continue
+            ht = None if cv.get("rim_z") is None else float(cv["rim_z"]) - float(cv["z_base"])
+            dxy = _xy_mm([cv["xy"][0], cv["xy"][1], cv["z_base"]], release)
+            up = ht is not None and abs(ht - h_) <= PLACE_UPRIGHT_TOL_M and abs(float(cv["z_base"]) - float(z_base_t)) <= PLACE_BASE_TOL_M
+            okv = bool(up and dxy is not None and dxy <= s_cfg["pos_tol_m"] * 1e3)
+            out.update(arm=s_, seen=True, cup=cv, seen_height_mm=None if ht is None else round(ht * 1e3, 1), model_height_mm=round(h_ * 1e3, 1),
+                       base_minus_target_mm=round((float(cv["z_base"]) - float(z_base_t)) * 1e3, 1), xy_err_mm=dxy, upright=bool(up), ok=okv,
+                       why=None if okv else ("cup seen but not upright on the support" if not up else "cup seen %.0f mm from the release spot" % dxy))
+            return out
+        out.update(seen=False, ok=False, why="no wrist view found the cup at the release spot")
+        return out
+
     def fill_in_slot(side_pref=None):
         """Fill of the cup standing in the machine: a wrist camera looks into it at an angle (the bird-eye view is blocked
         by the brew head). Returns (fill dict, facts). fill dict always says whether the interior was seen."""
@@ -4764,6 +4817,17 @@ def run_station_primitives(ep):
             else:           # no stand-in from the placement target (F9 closed): without a proprioceptive estimate the place is not verified
                 meas.update(skill_ok=bool(r_.get("ok")), release_xy=[round(v, 4) for v in release], perceived=None, release_estimate=None)
                 return False, "cup hidden under the brew head and no proprioceptive release estimate (joint FK x in-hand offset): not verified", {"measured": meas}
+        if cup is not None and src_tag.startswith("proprioception") and _fx("place_camera_verify", True):
+            # fixBuild3e (coordinator, 3c 60001: place and press reported ok with the cup on its side 225 mm away): after release and
+            # retreat a wrist camera must see the cup upright on the support at the release spot, else the place fails
+            vchk = verify_place_camera(release, dst["z_base"]); meas["post_release_camera"] = {k_: v_ for k_, v_ in vchk.items() if k_ != "cup"}
+            if not vchk.get("ok"):
+                meas.update(skill_ok=bool(r_.get("ok")), release_xy=[round(v, 4) for v in release], perceived=None)
+                tpe_ = _orig_bp(ep.obj_path)
+                return False, "post-release camera check failed: %s" % vchk.get("why"), {"measured": meas, "evaluation_only": {
+                    "truth_cup_xy": [round(float(v), 4) for v in tpe_["pos"]], "truth_tilt_deg": round(float(success.tilt_deg(tpe_["quat"])), 1), "sim_place_check": {"ok": bool(r_.get("ok")), "reason": r_.get("failure")}}}
+            cv_ = vchk["cup"]; cup = {"xy": cv_["xy"], "z_base": cv_["z_base"], "rim_z": cv_.get("rim_z"), "views": cv_.get("views", [])}
+            src_tag = "cosmos+sam3+depth (post-release wrist look into the slot)"; std_c = 0.003
         if cup is None:
             cup, cd = see_cup(fr)
         if cup is None:          # one more look with fresh frames (0.3 s later): perception of a just-released cup can miss once
@@ -4795,6 +4859,12 @@ def run_station_primitives(ep):
         ev_["sim_place_check"] = {"ok": bool(r_.get("ok")), "reason": r_.get("failure")}
         ok = reached and at_target           # verified by re-perception (RGB-D + Cosmos + SAM 3) or the proprioceptive release estimate
         why = None if ok else (str(r_.get("failure")) if not reached else ("not re-perceived after the motion" if rm is None else "re-perceived %.1f mm from the release spot" % err))
+        if ok and cup is not None and cup.get("rim_z") is not None and _fx("place_camera_verify", True):      # fixBuild3e: upright on the support
+            ht_ = float(cup["rim_z"]) - float(cup["z_base"]); h_m = float(SIZE["model"]["h"])
+            meas["upright_check"] = {"seen_height_mm": round(ht_ * 1e3, 1), "model_height_mm": round(h_m * 1e3, 1), "base_minus_target_mm": round((float(cup["z_base"]) - float(dst["z_base"])) * 1e3, 1),
+                                     "tol_mm": [PLACE_UPRIGHT_TOL_M * 1e3, PLACE_BASE_TOL_M * 1e3]}
+            if abs(ht_ - h_m) > PLACE_UPRIGHT_TOL_M or abs(float(cup["z_base"]) - float(dst["z_base"])) > PLACE_BASE_TOL_M:
+                ok = False; why = "cup not upright on the support after release (seen height %.0f mm vs %.0f mm, base %+.0f mm)" % (ht_ * 1e3, h_m * 1e3, (float(cup["z_base"]) - float(dst["z_base"])) * 1e3)
         sid = None
         if rm is not None:                    # measured support after release: must agree with the target, else the place failed
             sid, sev = cup_support(fr, rm["xyz"]); meas["cup_support"] = dict(sev, support=sid)
