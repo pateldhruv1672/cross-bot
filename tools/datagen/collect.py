@@ -751,6 +751,22 @@ def _quat_wxyz(R):
 
 
 SLIDE_RAISE_M = (0.0, 0.005, 0.010, 0.015)
+PLANNER_PAD_M = 0.005              # curobo_service.PAD: world-box inflation per side
+SLIDE_PLINTH_PAD_M = 0.004         # fixBuild3h (Dhruv 20:0x 'loosen it'): held cup vs machine_base_plinth, slide out only
+
+
+def _slide_pad(obs):
+    """fixBuild3h planning margin (applies to the real robot too, not a sim-only setting): during the slide out of the brew head
+    the held cup may pass the machine_base_plinth with FIX['slide_plinth_pad_m'] (default 4 mm) of padding instead of 5 mm. Only that
+    box changes: cuRobo's world box and the gate's held-cup check use 4 mm; the gate checks the gripper against it at the full 5 mm
+    (gripper_pad_scale). Every other box, phase and clearance is unchanged; actual collisions (unpadded overlap) are still refused."""
+    k = float(_fx("slide_plinth_pad_m", SLIDE_PLINTH_PAD_M)) / PLANNER_PAD_M
+    out = []
+    for b in obs:
+        if b.get("name") == "machine_base_plinth":
+            ps = float(b.get("pad_scale", 1.0)); b = dict(b, pad_scale=ps * k, gripper_pad_scale=ps)
+        out.append(b)
+    return out
 
 
 def _slide_out_raise(side, q0, tcp0, quat, dt, obs, osph, attach_at, **kw):
@@ -758,7 +774,7 @@ def _slide_out_raise(side, q0, tcp0, quat, dt, obs, osph, attach_at, **kw):
     padding (replayed out: 2 of 70 samples infeasible; planned slide out: status none). Try the slide out as planned first; if it is
     not plannable, raise the held cup straight up by 5, 10 then 15 mm (cuRobo plan_waypoints, cup attached, same obstacles: the
     brew group above bounds the raise) and slide out from there. Returns (list of trajectories or None, info)."""
-    tried = []
+    tried = []; obs = _slide_pad(obs)
     for dz in tuple(_fx("slide_out_raise_m", SLIDE_RAISE_M)):
         dz = float(dz); qs = list(q0); p0 = np.asarray(tcp0, float).copy(); segs = []
         if dz > 0:
@@ -804,7 +820,7 @@ def _replay_checks(ep, side, o, ins, lift, out_, obs, osph):
         if tr_ is None:
             continue
         try:
-            r_ = pl.call("check_path", side=side, q_path=tr_["q"], obstacles=obs, other_spheres=osph, attach=att_, other_held=oh, check_gripper=True)
+            r_ = pl.call("check_path", side=side, q_path=tr_["q"], obstacles=(_slide_pad(obs) if nm_ == "out" else obs), other_spheres=osph, attach=att_, other_held=oh, check_gripper=True)
         except Exception as ex_:
             r_ = {"success": False, "status": "check_path error %s: %s" % (type(ex_).__name__, str(ex_)[:120])}
         g_ = r_.get("gate") or {}
@@ -1726,6 +1742,48 @@ def _upright(ep, side):
     _, tq = _tcp(ep, side); return {"axis_tool": HS.up_axis_in_tool(tq, _cup_pose(ep)["quat"]), "max_tilt_deg": lim["plan_max_deg"]}
 
 
+def _carry_diag(side, q_start, goal, obs, osph, attach, other_held=None):
+    """fixBuild3h (laptop 3e 60004: 'plan carry: None' with nothing else recorded): when a carry is not plannable, check (1) the
+    carry START configuration with the cup attached (cuRobo feasibility + the clearance gate) and its measured cup tilt, and
+    (2) every goal-set IK configuration of the carry goal with the cup carried rigidly to it (same checks + the cup tilt there).
+    Diagnostic only; nothing moves."""
+    d = {}
+    def chk(q):
+        try:
+            r_ = pl.call("check_path", side=side, q_path=[list(q)[:7], list(q)[:7]], obstacles=obs, other_spheres=osph, attach=att_q(q), other_held=other_held, check_gripper=True)
+        except Exception as ex_:
+            return {"error": "%s: %s" % (type(ex_).__name__, str(ex_)[:120])}
+        g_ = r_.get("gate") or {}
+        return {"ok": bool(r_.get("success")), "status": str(r_.get("status"))[:140], "curobo_infeasible": r_.get("curobo_infeasible"),
+                "held": g_.get("held"), "gripper": g_.get("gripper")}
+    T0 = None
+    if attach and attach.get("box"):
+        f0 = pl.fk(side=side, q=list(q_start)); T0 = np.eye(4); T0[:3, :3] = _qmat(f0["quat"]); T0[:3, 3] = f0["pos"]
+    def att_q(q):
+        if T0 is None or not attach.get("spheres"):
+            return attach
+        f1 = pl.fk(side=side, q=list(q)); T1 = np.eye(4); T1[:3, :3] = _qmat(f1["quat"]); T1[:3, 3] = f1["pos"]
+        M = T1 @ np.linalg.inv(T0)
+        sp_ = [(M @ np.r_[np.asarray(s_[:3], float), 1.0])[:3].tolist() + [float(s_[3])] for s_ in attach["spheres"]]
+        bx = dict(attach["box"]); bx["pos"] = (M @ np.r_[np.asarray(bx["pos"], float), 1.0])[:3].tolist()
+        return dict(attach, spheres=sp_, box=bx)
+    def tilt_q(q):
+        if T0 is None:
+            return None
+        f1 = pl.fk(side=side, q=list(q)); R = _qmat(f1["quat"]) @ _qmat(pl.fk(side=side, q=list(q_start))["quat"]).T
+        up = R @ np.array([0.0, 0.0, 1.0]); return round(float(np.degrees(np.arccos(np.clip(up[2], -1, 1)))), 1)
+    d["start"] = chk(q_start)
+    try:
+        rk = pl.call("ik_rank", side=side, q_now=list(q_start)[:7], poses=[goal], obstacles=obs, other_spheres=osph, attach=attach, other_held=other_held)
+        d["goal_ik"] = {"n_solutions": rk.get("n_solutions"), "status": str(rk.get("status") or rk.get("error"))[:120], "per_goal_q": []}
+        for e_ in (rk.get("per_pose") or [])[:6]:
+            d["goal_ik"]["per_goal_q"].append({"travel_deg": e_.get("travel_deg"), "j7_deg": e_.get("j7_deg"),
+                                                 "cup_tilt_change_deg": tilt_q(e_["q"]), "check": chk(e_["q"])})
+    except Exception as ex_:
+        d["goal_ik"] = {"error": "%s: %s" % (type(ex_).__name__, str(ex_)[:120])}
+    return d
+
+
 def carry_plan(side, q_start, goal, obs, osph, attach, upright, other_held=None):
     """Collision-free carry that keeps the held cup within upright['max_tilt_deg'] of vertical. cuRobo 0.9 has no path
     orientation cost: the free-space plan is checked along its path by the service; if it tilts too far (serve_v1: the
@@ -2402,6 +2460,8 @@ def run_to_spout(ep, o=None, goal=None, side=None):
     ep.phase = "carry"; ep.tilt_guard.active = True
     r2 = carry_plan(side, ep.q(side).tolist(), {"pos": pre.tolist(), "quat": gq}, obs, osph, held(ep, o), _upright(ep, side), _other_held(ep, side))
     if not r2.get("success"):
+        diag["carry_diag"] = _carry_diag(side, ep.q(side).tolist(), {"pos": pre.tolist(), "quat": gq}, obs, osph, held(ep, o), _other_held(ep, side))
+        diag["carry_reply"] = {k_: v_ for k_, v_ in r2.items() if k_ not in ("traj", "rejected_traj") and len(json.dumps(v_, default=str)) < 800}
         return {"ok": False, "failure": "plan carry: " + str(r2.get("status") or r2.get("error")), "arm": side, "mix": mix, "diag": diag}
     ctraj = r2["traj"] if not _fx("carry_slowdown") else dict(r2["traj"], dt=r2["traj"]["dt"] * float(_fx("carry_slowdown")))
     held_follow(ep, side, ctraj, C.GRIPPER_CLOSED, ep.time_scaling)

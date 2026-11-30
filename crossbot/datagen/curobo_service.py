@@ -541,7 +541,10 @@ class PlannerService:
         # UNPADDED: the fingers legitimately come within the 5 mm planning margin of the surface they place onto, but
         # they must not enter it. Every other box is checked padded.
         boxes_sup = [b for b in boxes_all if b.get("name") in ctx["support"]]
-        pg = path_clearance(G, boxes_held, ctx["other"])
+        # fixBuild3h: a box may carry a separate gripper padding (gripper_pad_scale) when the held object's margin to it was reduced
+        # for one phase (slide out vs machine_base_plinth); the gripper keeps its full margin to that box
+        boxes_grip = [dict(b, pad_scale=b["gripper_pad_scale"]) if "gripper_pad_scale" in b else b for b in boxes_held]
+        pg = path_clearance(G, boxes_grip, ctx["other"])
         if boxes_sup:
             ps = path_clearance(G, boxes_sup, (), pad=0.0)
             if ps["certified_m"] < pg["certified_m"]:
