@@ -2800,6 +2800,19 @@ COSMOS = os.environ.get("CROSSBOT_COSMOS", "1") != "0"          # perceived mode
 COSMOS_CUP_Q = "Point to the disposable paper coffee cup (not a mug with a handle)."
 
 
+def _cup_query():
+    """Cosmos question for the ORDER's cup, from its declared catalogue appearance (configs/assets cup profile). The D00864
+    to-go cup has a cardboard sleeve (cup.sleeve_z_m); the plain question picked a plain white or red paper cup standing next
+    to it in 60004/60036 (orig15 F-ID, offline check: fixBuild1/cosmosSleeveCheck). Declared interface fact, not scene state."""
+    try:
+        cu = ACFG.get("cup") or {}
+        if cu.get("sleeve_z_m"):
+            return "Point to the paper coffee cup that has a cardboard sleeve around it (not a plain cup without a sleeve, not a mug with a handle)."
+    except Exception:
+        pass
+    return COSMOS_CUP_Q
+
+
 def perceive_cup(ep, frames, model, near=None, near_tol=0.06):
     """Cup axis xy + base height from SAM 3 masks + depth over the given frames. model = the cup's catalogue entry
     (top_d, h). Candidates must match the catalogue radius (+-6 mm) and, if `near` is given, lie within near_tol of it.
@@ -2812,7 +2825,7 @@ def perceive_cup(ep, frames, model, near=None, near_tol=0.06):
         # agrees when its box holds the point (20 px margin); see below for views where it does not.
         pt = None; view = []
         if COSMOS:
-            pt, raw = SO.cosmos_point(fr["rgb"], COSMOS_CUP_Q)
+            pt, raw = SO.cosmos_point(fr["rgb"], _cup_query())
             cosmos[n] = {"point_px": None if pt is None else [round(pt[0], 1), round(pt[1], 1)], "raw": raw if pt is None else None}
         # scene 700: SAM 3 returns no mask for "paper coffee cup" on the plain white cup, but finds it as "cup"; the
         # catalogue-radius and no-handle checks below still reject mugs
@@ -2843,13 +2856,33 @@ def perceive_cup(ep, frames, model, near=None, near_tol=0.06):
             cosmos[n]["agrees_with_sam3"] = bool(agree)
     if not cands:
         return None, {"n_candidates": 0, "cosmos": cosmos}
-    best = max(cands, key=lambda c: c["score"])
-    grp = [c for c in cands if np.hypot(c["xy"][0] - best["xy"][0], c["xy"][1] - best["xy"][1]) < 0.015]
+    # orig15 F-ID: identity of the ORDER's cup. Candidates from all views are clustered by position (15 mm); each cluster gets
+    # one Cosmos vote per view whose point (asked with the declared appearance, _cup_query) falls on one of its masks. One
+    # cluster: that cup. Several: the cluster with the most votes, never the top SAM 3 score alone; no votes or a tie =
+    # ambiguous (the caller looks once more, then refuses; a refusal is a failure, not a pass).
+    clusters = []
+    for c in sorted(cands, key=lambda c: -c["score"]):
+        for cl in clusters:
+            if np.hypot(c["xy"][0] - cl["xy"][0], c["xy"][1] - cl["xy"][1]) < 0.015:
+                cl["m"].append(c); break
+        else:
+            clusters.append({"xy": list(c["xy"]), "m": [c]})
+    for cl in clusters:
+        cl["votes"] = len({c["sensor"] for c in cl["m"] if c.get("cosmos_point")}); cl["score"] = max(c["score"] for c in cl["m"])
+    clusters.sort(key=lambda cl: (-cl["votes"], -cl["score"]))
+    ident = {"clusters": [{"xy": [round(v, 4) for v in cl["xy"]], "views": sorted({c["sensor"] for c in cl["m"]}), "cosmos_votes": cl["votes"],
+                           "sam3_score": round(cl["score"], 3), "radius_mm": round(1e3 * float(np.median([c["radius"] for c in cl["m"]])), 1)} for cl in clusters],
+             "query": _cup_query()}
+    if len(clusters) > 1 and (clusters[0]["votes"] == 0 or clusters[0]["votes"] == clusters[1]["votes"]):
+        ident["ambiguous"] = True
+        return None, {"n_candidates": len(cands), "cosmos": cosmos, "ambiguous": True, "identity": ident}
+    ident["chosen"] = 0; ident["rule"] = "single cup" if len(clusters) == 1 else "most Cosmos votes (declared appearance)"
+    grp = clusters[0]["m"]
     w = np.array([1.0 / max(c["sigma_xy_m"], 5e-4) ** 2 for c in grp]); xy = (np.array([c["xy"] for c in grp]) * w[:, None]).sum(0) / w.sum()
     rim = float(np.average([c["rim_z"] for c in grp], weights=w))
     return {"xy": xy.tolist(), "rim_z": rim, "z_base": None if model.get("h") is None else rim - float(model["h"]), "views": [c["sensor"] for c in grp],
             "scores": [round(c["score"], 3) for c in grp], "radius": [round(c["radius"], 4) for c in grp],
-            "cosmos_selected": [bool(c.get("cosmos_point")) for c in grp], "cosmos": cosmos}, {"n_candidates": len(cands), "cosmos": cosmos}
+            "cosmos_selected": [bool(c.get("cosmos_point")) for c in grp], "cosmos": cosmos, "identity": ident}, {"n_candidates": len(cands), "cosmos": cosmos, "identity": ident}
 
 
 def _cup_dict(o, cup):
@@ -3408,6 +3441,10 @@ def run_station_primitives(ep):
         """Cosmos + SAM 3 + depth; size from depth on first sight on a known support (rim minus support height)."""
         mdl = SIZE["model"] if (SIZE["source"] != "catalogue" or SIZE_CAT) else {"top_d": None, "h": None}
         cup, cd = perceive_cup(ep, frames, mdl, near=near, near_tol=near_tol)
+        if cup is None and cd.get("ambiguous"):        # orig15 F-ID: one re-look (fresh frames from every camera) before refusing
+            ep.step(SUB); fr2_ = rig_frames(list(rigs), ep=ep)
+            cup, cd2 = perceive_cup(ep, fr2_, mdl, near=near, near_tol=near_tol)
+            cd = dict(cd2, first_look=cd.get("identity"), relook=True)
         if cup is None:
             return None, cd
         r_med = float(np.median(cup["radius"]))
@@ -3535,7 +3572,7 @@ def run_station_primitives(ep):
         return out, []
 
     def p_look(prm):
-        tgt = canon(prm.get("target") or prm.get("entity") or "station"); mem = scene_from_memory(); facts = []; meas = {}
+        tgt = canon(prm.get("target") or prm.get("entity") or "station"); mem = scene_from_memory(); facts = []; meas = {}; ambiguous_why = None
         if tgt in ("xarm_station", "station", "station_table", "xarm7_bimanual"):
             tgt = "station"
         if tgt == "espresso_machine":
@@ -3638,6 +3675,10 @@ def run_station_primitives(ep):
             # remembered cup stands on the table (not in the machine slot); a cup remembered elsewhere gives no size here
             on_table = (not mem["customer_cup"]) or (abs(float(mem["customer_cup"]["xyz"][2]) - top) < 0.01 and not in_slot_now(mem["customer_cup"]["xyz"], mem))
             cup, cd = see_cup(fr, near=near, near_tol=0.08 if near else 0.5, support_z=top if on_table else None)
+            meas["cup_identity"] = cd.get("identity") if cup is None else cup.get("identity")
+            if cup is None and cd.get("ambiguous"):
+                ambiguous_why = "customer cup ambiguous after a re-look: %d cup candidates, Cosmos votes %s (declared appearance: %s)" % (
+                    len((cd.get("identity") or {}).get("clusters") or []), [c_["cosmos_votes"] for c_ in (cd.get("identity") or {}).get("clusters") or []], _cup_query())
             if cup is not None:
                 sens = "+".join(cup.get("views", [])) or "cameras"
                 rm = remember("customer_cup", "paper coffee cup", [cup["xy"][0], cup["xy"][1], cup["z_base"]], sensor=sens, etype="cup", ev=["cosmos+sam3+depth"])
@@ -3689,6 +3730,8 @@ def run_station_primitives(ep):
                 except Exception as ex_:
                     CALIB_INFO.update(done=True, why="calibration failed: %s: %s" % (type(ex_).__name__, str(ex_)[:160]))
         meas["station_calibration"] = calibration()
+        if ambiguous_why:
+            return False, ambiguous_why, {"facts": facts, "measured": meas, "evaluation_only": ev_}
         if not facts:
             return False, "nothing perceived for target %s" % tgt, {"measured": meas}
         facts.append({"s": "xarm_station" if tgt == "station" else tgt, "p": "inspected_by", "o": "xarm7_bimanual"})
