@@ -100,6 +100,17 @@ SWING_SETTLE_S = 4.0           # ... and a longer settle window before the next 
 # 30 deg/s swing limit the worst unblocked peak tracking error seen was 6.0 deg (3e 60004); half the speed keeps that lag ~3 deg, so
 # the planned upright bound plus the lag stays inside the 11 deg guard. Labelled event 'held_carry_slow', not a fallback.
 HELD_SPEED_DEG_S = 15.0
+INSERT_SPEED_DEG_S = 4.0      # fixBuild3x: peak joint speed of a grasp insert (3w 60001: joint 1 erred 0.98 deg while joints 4/6 ran at 13.5/11.1 deg/s)
+
+
+def _insert_speed_cap(traj):
+    """fixBuild3x: uniform time scale so the planned insert's peak joint speed stays at or below FIX insert_speed_deg_s
+    (default INSERT_SPEED_DEG_S). Returns the labelled event (scale 1.0 = unchanged)."""
+    dt = float(traj["dt"]); Q = np.asarray(traj["q"], float)[:, :7]
+    v = float(np.degrees(np.abs(np.diff(Q, axis=0))).max() / max(dt, 1e-6)) if len(Q) > 1 else 0.0
+    lim = float(_fx("insert_speed_deg_s", INSERT_SPEED_DEG_S)); sc = max(1.0, v / lim)
+    return {"event": "insert_slow", "peak_joint_speed_deg_s": round(v, 1), "time_scale": round(sc, 3), "peak_joint_speed_after_deg_s": round(v / sc, 1),
+            "speed_limit_deg_s": lim, "duration_s": round(dt * sc * len(Q), 1)}
 
 
 def check_travel(ep, side, traj, where=None):
@@ -1278,6 +1289,15 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
         isl_ = float(_fx("insert_slowdown", 1.0) or 1.0)
         if isl_ != 1.0:
             ins = dict(ins, traj=dict(ins["traj"], dt=float(ins["traj"]["dt"]) * isl_)); gd["insert"]["slowdown"] = isl_
+        # fixBuild3x (3w 60001, right-arm tray pick: the insert was planned straight within 0.8 mm but left its line by 10.5 mm
+        # (limit 10) at 17/32 and the pick stopped; 3r 60001 passed the same insert at 8.9 mm). Joint 1 started settled (-0.01 deg) and
+        # itself moved at <= 3.3 deg/s, yet its error grew to 0.98 deg (~9 mm at this reach) while joints 4 and 6 ran at 13.5 and
+        # 11.1 deg/s: the reaction of the faster wrist joints on joint 1. Time-scale the insert so no joint exceeds
+        # INSERT_SPEED_DEG_S (here x3.4: speeds /3.4, accelerations /11). Labelled event insert_slow; the 10 mm guard is unchanged.
+        sp_ = _insert_speed_cap(ins["traj"])
+        if sp_["time_scale"] > 1.0:
+            ins = dict(ins, traj=dict(ins["traj"], dt=float(ins["traj"]["dt"]) * sp_["time_scale"]))
+        gd["insert"]["speed_cap"] = sp_
         ep.phase = "insert"
         if _CUPEST is not None:
             tol_x = float(_SLOT_GEOM[0]["exec_m"]) if (slot and _SLOT_GEOM[0]) else float(_fx("insert_track_tol_m", 0.010))
