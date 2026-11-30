@@ -3481,8 +3481,51 @@ def held_follow(ep, side, traj, grip, log=None):
     ts = LIDM.time_scale_factor([f["pos"] for f in fk], [f["quat"] for f in fk], traj["dt"] * step)
     if log is not None:
         log.append({k: round(v, 4) for k, v in ts.items()})
-    ep.follow(side, dict(traj, dt=traj["dt"] * ts["s"]), grip)
+    try:
+        ep.follow(side, dict(traj, dt=traj["dt"] * ts["s"]), grip)
+    except HS.TiltAbort as ex_t:
+        rr_ = _tilt_retrace(ep, side, traj, grip, ts["s"])
+        ep.tilt_retrace = rr_
+        raise HS.TiltAbort("%s; %s" % (ex_t, rr_.get("summary")))
     return ts
+
+
+def _tilt_retrace(ep, side, traj, grip, scale):
+    """fixBuild3ak (agentic run 14 0008): after a TiltAbort during a held motion, move back along the part of the path already
+    executed (collision-free: the arm and the held cup just traversed it) to the motion start, with the guard suspended, so the cup
+    is held as it was before the motion and the station reports a failed skill instead of ending. Same time scale as the motion."""
+    def tilt_now():
+        try:
+            return float(success.tilt_deg(_tilt_pose(ep)["quat"]))
+        except Exception:
+            return None
+    t0 = tilt_now(); rec = {"tilt_at_abort_deg": None if t0 is None else round(t0, 2), "phase": getattr(ep, "phase", None)}
+    if not _fx("tilt_retrace", 1):
+        rec["summary"] = "no retrace (tilt_retrace=0)"; return rec
+    Q = np.asarray(traj["q"], float)
+    if Q.ndim != 2 or len(Q) == 0:
+        rec["summary"] = "no executed path to retrace"; return rec
+    qm = np.asarray(ep.q(side), float)[:Q.shape[1]]
+    i = int(np.argmin(np.abs(Q - qm[None]).max(axis=1)))
+    back = [qm.tolist()] + Q[i::-1].tolist()
+    g = getattr(ep, "tilt_guard", None); was = bool(g is not None and g.active); ph = ep.phase
+    if g is not None:
+        g.active = False
+    ep.phase = "tilt_retrace"
+    try:
+        ep.follow(side, {"q": back, "dt": float(traj["dt"]) * float(scale)}, grip)
+    except Exception as ex_r:
+        rec["retrace_error"] = "%s: %s" % (type(ex_r).__name__, str(ex_r)[:200])
+    finally:
+        ep.phase = ph
+        if g is not None:
+            g.active = was
+    t1 = tilt_now()
+    rec.update({"path_index": i, "path_len": int(len(Q)), "retraced_points": len(back), "tilt_after_deg": None if t1 is None else round(t1, 2),
+                "source": "robot estimate (joint FK times the in-hand offset)"})
+    rec["summary"] = "retraced %d of %d path points to the motion start, held cup tilt %s -> %s deg (robot estimate)%s" % (
+        i + 1, len(Q), rec["tilt_at_abort_deg"], rec["tilt_after_deg"], "; retrace error: " + rec["retrace_error"] if "retrace_error" in rec else "")
+    return rec
 
 
 def lid_grasp_order(cands, lid_xy, cup_xy):
@@ -4683,7 +4726,7 @@ SKILLS_SPEC = {
                        "espresso machine when it is not in memory yet, so one opening inspect stores everything the task needs (machine with spout and buttons, tray, "
                        "handover coaster, cup pose and size). With several cups the order's cup is chosen by its declared appearance; still ambiguous after a re-look = refusal"},
     "pick": {"params": {"entity": "entity id (cups only)", "for_target": "entity id of the object's NEXT destination (where the following place puts it), never the surface it stands on now; "
-                                                    "the grasp is shaped for that destination, so a cup going into the machine slot must be picked with for_target=espresso_machine. "
+                                                    "the grasp is shaped for that destination, so a cup going into the machine slot must be picked with for_target=<the machine's entity id>. "
                                                     "Required when picking from a table surface, optional from the machine slot", "arm": "optional"},
              "effect": "approach, grasp, lift (and slide out of the machine slot); verified by finger contact (drive stopped short of closed + grip effort), camera re-perception in hand (rise with the lift, centred between the pads). "
                        "If memory holds has_repick_pose(entity, support) the station picks it with the arm and the joint configurations stored when it was placed "
@@ -5431,11 +5474,24 @@ def run_station_primitives(ep):
         # fixBuild3y (agentic run 6 0009): the spot was chosen for the holding arm only (0.90 m from the other arm), so the cup
         # could not be passed on. Prefer a free spot inside EVERY arm's reach (arm bases and reach, not the scene); else as before.
         # nearest to the middle of the arms' common work area (prefer_xy None), so either arm reaches it with margin
-        spot, diag = SP.free_table_spot(arm_bases=dict(geo["arm_bases"]), reach_all=True, **dict(kw_, prefer_xy=None))
-        if spot is None:
-            why_shared = diag.get("why")
-            spot, diag = SP.free_table_spot(arm_bases=bases, **kw_)
-            diag["shared_region"] = "no free spot every arm reaches: %s" % why_shared
+        rej_ = []
+        for try_ in range(max(1, int(_fx("table_spot_plane_tries", 4)))):
+            kw_["avoid_discs"] = discs + [(r_["xy"][0], r_["xy"][1], cr + 0.02) for r_ in rej_]
+            spot, diag = SP.free_table_spot(arm_bases=dict(geo["arm_bases"]), reach_all=True, **dict(kw_, prefer_xy=None))
+            if spot is None:
+                why_shared = diag.get("why")
+                spot, diag = SP.free_table_spot(arm_bases=bases, **kw_)
+                diag["shared_region"] = "no free spot every arm reaches: %s" % why_shared
+            if spot is None:
+                break
+            pc_ = spot_plane(spot); diag["plane_check"] = pc_
+            if pc_.get("ok") is not False:
+                break
+            rej_.append({"xy": [round(float(spot[0]), 4), round(float(spot[1]), 4)], "plane_check": pc_}); spot = None
+        if rej_:
+            diag = dict(diag or {}, rejected_not_flat=rej_)
+            if spot is None and not diag.get("why"):
+                diag["why"] = "no flat free spot: %d candidate spots were not one plane at the table height" % len(rej_)
         if spot is not None:
             diag["arms_reaching"] = sorted(s_ for s_, b_ in geo["arm_bases"].items()
                                            if math.hypot(spot[0] - float(b_[0]), spot[1] - float(b_[1])) <= ARM_REACH_M - 0.05)
@@ -5443,6 +5499,28 @@ def run_station_primitives(ep):
             return None, "station_table: %s" % diag.get("why")
         TABLE["spot"] = spot
         return {"kind": "surface", "xy": spot, "z_base": top, "spot": diag}, None
+
+    def spot_plane(xy):
+        """fixBuild3ak (agentic run 14 0006): the table under a chosen spot must be one plane at the table height before a cup is set
+        down there. The spot (-0.035, 0.005) had sector medians 4.8 mm apart; the cup came to rest leaning 5.8 deg, the re-pick held it
+        tilted and the carry aborted. Bird-eye depth over the cup footprint plus 25 mm (obstacles are kept 30 mm clear); all sectors within the one-plane limit (no
+        sector set aside: under a free spot there should be nothing) and the median within the support tolerance of the table top.
+        No downward view -> ok None (unverified, spot kept)."""
+        if not _fx("table_spot_plane_check", 1):
+            return {"ok": None, "why": "check off (table_spot_plane_check=0)"}
+        try:
+            fr_ = rig_frames(["bird_eye"], ep=ep)
+        except Exception as e_:
+            return {"ok": None, "why": "no bird-eye frame: %s" % str(e_)[:120]}
+        r_ = float(SIZE["model"]["top_d"]) / 2
+        srf_ = _surface_around(fr_, xy, 0.0, r_ + 0.025, top - 0.03, top + 0.04)
+        if srf_ is None:
+            return {"ok": None, "why": "no downward view of the spot"}
+        _, ev_ = _plane_test(srf_)
+        sp_ = ev_.get("spread_all_mm"); off_ = round((float(srf_["median_z"]) - top) * 1e3, 1)
+        ok_ = sp_ is not None and sp_ <= SURFACE_PLANE_SPREAD_MM and abs(off_) <= CUP_SUPPORT_TOL_M * 1e3
+        return {"ok": bool(ok_), "spread_all_mm": sp_, "sectors": ev_.get("sectors"), "median_above_table_mm": off_, "n": srf_["n"],
+                "limits_mm": [SURFACE_PLANE_SPREAD_MM, round(CUP_SUPPORT_TOL_M * 1e3, 1)], "views": srf_.get("views")}
 
     def in_slot_now(xyz, mem):
         return bool(mem["espresso_machine"]) and float(np.linalg.norm(np.subtract(xyz[:2], slot_xy()))) < SLOT_MATCH_M
@@ -5719,7 +5797,7 @@ def run_station_primitives(ep):
         side = st["arm"]; meas["arm"] = side; meas["held_by"] = side
         skill = st["skill"]
         if skill == "run_to_spout" and dst["kind"] != "machine_slot":
-            return False, "the grasp was made for the machine slot (pick for_target=espresso_machine); place it there or put it down and pick again", {"measured": meas}
+            return False, "the grasp was made for the machine slot (picked with for_target=the machine); place it there, or put it down on a table spot and pick it again for the new destination", {"measured": meas}
         if skill != "run_to_spout" and dst["kind"] == "machine_slot":
             return False, ("the grasp was not made for the machine slot (pick for_target was not the machine): put %s down on a table spot first (place target=xarm_station), "
                            "then pick it again with for_target=%s" % (prm.get("entity") or prm.get("object") or eid, prm.get("target") or tid)), {"measured": meas}
@@ -6135,10 +6213,34 @@ def run_station_primitives(ep):
             srv.reply(ep, cmd, False, "unknown primitive %s; this executor offers %s" % (sk, sorted(H))); continue
         ep.chain_stage = "%s %s" % (sk, prm.get("entity") or prm.get("target") or ""); ep.phase = sk; _plog("primitive " + sk, ep, params=prm)
         _LEDGER = {}; n_ev = len(_CUPEST.events) if _CUPEST else 0; n_sw = len(getattr(ep, "slow_swings", None) or []); n_td = len(getattr(ep, "track_diags", None) or []); n_sp = len(_SLIDE_PAD_LOG)
+        tg0_ = getattr(ep, "tilt_guard", None)
+        if tg0_ is not None and getattr(ep, "_tilt_limit_orig", None) is not None:     # fixBuild3ak: restore the guard limit once the cup is upright again
+            try:
+                if float(success.tilt_deg(_tilt_pose(ep)["quat"])) < float(ep._tilt_limit_orig):
+                    tg0_.limit = float(ep._tilt_limit_orig); ep._tilt_limit_orig = None
+            except Exception:
+                pass
+        ep.tilt_retrace = None
         try:
             ok, why, extra = H[sk](prm)
         except Exception as ex:
             ok, why, extra = False, "%s: %s" % (type(ex).__name__, str(ex)[:300]), {"traceback": traceback.format_exc()[-1500:]}
+            if isinstance(ex, HS.TiltAbort):
+                # fixBuild3ak (agentic run 14): a tilt abort fails this skill, not the station. The cup stays held (retraced to the
+                # motion start when possible) and its measured tilt is reported; if it is still over the limit, the guard limit is raised
+                # to 3 deg above the current tilt so idle stepping cannot end the episode, and restored once the cup is upright again.
+                ta_ = {"retrace": getattr(ep, "tilt_retrace", None), "held": None if _CUPEST is None else _CUPEST.held}
+                try:
+                    tn_ = float(success.tilt_deg(_tilt_pose(ep)["quat"])); ta_["tilt_now_deg"] = round(tn_, 2)
+                    gl_ = getattr(ep, "tilt_guard", None)
+                    if gl_ is not None and tn_ >= float(gl_.limit):
+                        ep._tilt_limit_orig = float(gl_.limit) if getattr(ep, "_tilt_limit_orig", None) is None else ep._tilt_limit_orig
+                        gl_.limit = tn_ + 3.0; ta_["guard_limit_raised_to_deg"] = round(gl_.limit, 2)
+                    if _CUPEST is not None and _CUPEST.held is not None:
+                        ta_["cup_pose_estimate"] = {"pos": [round(float(v), 4) for v in _tilt_pose(ep)["pos"]], "source": "joint FK times the in-hand offset"}
+                except Exception as e_t:
+                    ta_["tilt_now_error"] = str(e_t)[:160]
+                extra["measured"] = dict(extra.get("measured") or {}, tilt_abort=ta_)
             if sk == "pick" and getattr(ep, "grasp_diag", None) is not None:
                 # confirm-after run 1: a TrackingError in the insert dropped grasp_diag (approach plans, staging, checks) from the receipt
                 extra["measured"] = {"grasp_diag": ep.grasp_diag, "grasp_diag_note": "pick ended in an exception; grasp_diag as far as it got"}
