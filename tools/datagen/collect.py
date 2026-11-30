@@ -4366,7 +4366,9 @@ def run_station_primitives(ep):
     geo_t = json.loads(json.dumps(geo, default=list)); s_cfg = cfg["tasks"][ep.job.task]["success"]
     ns = os.environ.get("CROSSBOT_MEMORY_NS") or "xarm_prims_%s_%d" % (str(sc_t.get("id", "scene")).replace("/", "_"), int(time.time()))
     MEM = StationMemory(ns, robot=os.environ.get("CROSSBOT_MEMORY_WRITER", "xarm_cell"))
-    RUN_PROFILE = os.environ.get("CROSSBOT_RUN_PROFILE", "strict")
+    # fixBuild3v (coordinator, agentic run 4): a launcher that set only the trial profile left the station strict, so no
+    # brewed_with / assumed_contents were published. Fall back to the run's trial profile (same names, e.g. verified-press-assumed-fill).
+    RUN_PROFILE = os.environ.get("CROSSBOT_RUN_PROFILE") or os.environ.get("CROSSBOT_TRIAL_PROFILE") or "strict"
     BREWS = SP.BrewLedger()             # cups brewed in this run (verified press, cup measured in the slot): never pressed again
     TABLE = {"home": None, "spot": None}   # the cup's own earlier table spot (preferred place spot) and the last chosen spot
     srv = PrimitiveServer(os.environ["CROSSBOT_LIVE_DIR"], ns)
@@ -5463,8 +5465,10 @@ def run_station_primitives(ep):
                         "was measured standing in the machine slot (%s, %.1f mm from the slot spot, std %.1f mm)"
                         % (button, meas.get("sensed_travel_mm"), PRESS.get("force_along_press_n"), wlast.get("sensor") or "memory observation",
                            d_slot, 1e3 * float(mc.get("std_m") or 0.0)))
+                # fixBuild3v (core review brewedWithPosition): a fact's position is its SUBJECT's pose (here the machine); the cup
+                # pose already arrives through its own on()/support facts, so it is carried as cup_position, which core ignores.
                 facts.append({"s": "espresso_machine", "p": "brewed_with", "o": "customer_cup", "button": button,
-                              "position": [round(float(v), 4) for v in mc["xyz"]], "source": src_})
+                              "cup_position": [round(float(v), 4) for v in mc["xyz"]], "source": src_})
                 meas["brewed_with"] = {"emitted": True, "cup_slot_distance_mm": round(d_slot, 1), "cup_observation": {k: wlast.get(k) for k in ("sensor", "evidence", "std_m") if k in wlast}}
             else:
                 meas["brewed_with"] = {"emitted": False, "why": "the cup was not measured standing in the machine slot at the press "
