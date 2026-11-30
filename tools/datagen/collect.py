@@ -875,7 +875,7 @@ def _slide_out_raise(side, q0, tcp0, quat, dt, obs, osph, attach_at, **kw):
     padding (replayed out: 2 of 70 samples infeasible; planned slide out: status none). Try the slide out as planned first; if it is
     not plannable, raise the held cup straight up by 5, 10 then 15 mm (cuRobo plan_waypoints, cup attached, same obstacles: the
     brew group above bounds the raise) and slide out from there. Returns (list of trajectories or None, info)."""
-    tried = []; obs = _slide_pad(obs)
+    tried = []; obs_raw = obs; obs = _slide_pad(obs)
     for dz in tuple(_fx("slide_out_raise_m", SLIDE_RAISE_M)):
         dz = float(dz); qs = list(q0); p0 = np.asarray(tcp0, float).copy(); segs = []
         if dz > 0:
@@ -890,7 +890,21 @@ def _slide_out_raise(side, q0, tcp0, quat, dt, obs, osph, attach_at, **kw):
             segs.append(r2["traj"])
             return segs, {"raise_mm": round(dz * 1e3, 1), "tried": tried}
         tried.append({"raise_mm": round(dz * 1e3, 1), "step": "slide_out", "status": str(r2.get("status") or r2.get("error"))[:80]})
-    return None, {"raise_mm": None, "tried": tried}
+    info = {"raise_mm": None, "tried": tried}
+    # fixBuild3s diagnostic (3q/3j 60001: no plan at raise 0/5/10/15 mm; a raise "none" is a failed terminal IK, the slide out a
+    # failed TrajOpt): is the START already inside the planning world? Check the start joints alone (planner check_path, cup
+    # attached as planned) against the slide-out world (slide pads) and the default-padded world. Read-only: nothing moves.
+    try:
+        st_ = {}
+        for nm_, ob_ in (("slide_padded", obs), ("default_padded", obs_raw)):
+            r_ = pl.call("check_path", side=side, q_path=[list(q0)[:7], list(q0)[:7]], obstacles=ob_, other_spheres=osph, attach=attach_at(0.0),
+                         other_held=kw.get("other_held"), check_gripper=True)
+            st_[nm_] = {"success": bool(r_.get("success")), "status": str(r_.get("status"))[:160], "curobo_infeasible": r_.get("curobo_infeasible"),
+                        "gate": r_.get("gate")}
+        info["start_check"] = st_
+    except Exception as ex_:
+        info["start_check"] = {"error": "%s: %s" % (type(ex_).__name__, str(ex_)[:160])}
+    return None, info
 
 
 def _replay_checks(ep, side, o, ins, lift, out_, obs, osph):
@@ -2781,6 +2795,8 @@ def run_from_spout(ep, o=None, goal=None, side=None):
                                        lambda dz: _held_model(o, [pc_["pos"][0], pc_["pos"][1], pc_["pos"][2] + dz], pc_["quat"]),
                                        upright=_upright(ep, side), other_held=_other_held(ep, side))
         ep.slide_out_raise = inf_
+        if isinstance(getattr(ep, "grasp_diag", None), dict):       # fixBuild3s: into the receipt (measured.grasp_diag)
+            ep.grasp_diag["slide_out_raise"] = inf_
         if not segs_:
             return {"ok": False, "failure": "plan slide out (raise search up to 15 mm): " + json.dumps(inf_["tried"])[:300], "arm": side, "slide_out_raise": inf_}
         for tr_ in segs_:
