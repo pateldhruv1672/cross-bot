@@ -1286,6 +1286,10 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
     if _fx("grip_until_settled"):
         gd["settle"] = ep.grip_settle(side, C.GRIPPER_CLOSED, squeeze=_fx("grip_squeeze", 0.06), hold_margin=_fx("grip_hold_margin", 0.10))
     gd["finger_before_lift_rad"] = _finger(ep, side); gd["cup_in_tool_after_close_mm"] = _cup_in_tool(ep, side); gd["cup_tilt_after_close_deg"] = _cup_tilt(ep)
+    _tz_close = float(_tcp(ep, side)[0][2])          # fixBuild3r: grasp height as closed, for the upright-in-hand checks
+    gd["grasp_height"] = {"tcp_above_cup_base_mm": round((_tz_close - float(o["pos"][2])) * 1e3, 1),
+                          "planned_mm": (gd.get("candidate") or {}).get("tcp_above_cup_base_mm"),
+                          "source": "TCP at close (joint FK) minus perceived cup base"}
     # chain1 (opt-in FIX["lift_slowdown"]): with a full cup the shoulder joint lagged the lift by 5-6 deg (chain7, right arm,
     # 50 mm in 0.5 s) and the hand swung back 18 mm, dragging the cup off-centre; stretch the lift's time step instead
     lift_traj = r["lift"] if not _fx("lift_slowdown") else dict(r["lift"], dt=r["lift"]["dt"] * float(_fx("lift_slowdown")))
@@ -1331,6 +1335,21 @@ def _repick_verify(pre, rp):
 PRE_INSERT_SHIFT_M = 0.012       # cup seen this far from where it was perceived before the insert: moved
 PRE_INSERT_RIM_DROP_M = 0.015    # top this much lower than an upright cup of the measured height: tipped
 UPRIGHT_RIM_TOL_M = 0.015        # held cup: seen rim height above the tool axis vs expected from the grasp height
+
+
+def _grasp_above_base_mm(gd):
+    """fixBuild3r (3q 60036): grasp height above the cup base for the upright-in-hand checks. Uses the height MEASURED at the close
+    (TCP from joint FK minus the perceived cup base) when recorded; the planned candidate height only as a fallback. The re-pick
+    from placement memory (recorded retreat reversed) closed about 13 mm below the planned slot grasp (62.4 mm planned, 49.2 mm at
+    the close), so the held cup was refused as not upright (rim 53.2 mm above the tool, 38.0 expected) while its tilt was 1.1 deg.
+    Returns (mm or None, source)."""
+    gd = gd or {}; gh = gd.get("grasp_height") or {}
+    if gh.get("tcp_above_cup_base_mm") is not None:
+        return float(gh["tcp_above_cup_base_mm"]), "measured at close (TCP joint FK minus perceived cup base)"
+    gc = gd.get("candidate") or {}
+    if gc.get("tcp_above_cup_base_mm") is not None:
+        return float(gc["tcp_above_cup_base_mm"]), "planned grasp candidate"
+    return None, None
 # ------------------------------------------------------------------ F8-8 camera-arm calibration (bird-eye + wrist cameras)
 CALIB = {}          # side -> crossbot.robots.xarm.calibration.solve_arm result (+ "applied", "refuse")
 CALIB_INFO = {}     # station-level summary (bird-eye tags, when, views, errors)
@@ -4680,11 +4699,11 @@ def run_station_primitives(ep):
                 # SEEN in the hand (rim from depth) and upright (rim height above the tool axis as expected from the grasp).
                 fr = rig_frames(list(rigs), ep=ep); pz = _cup_pose(ep)["pos"]; h_ = float(SIZE["model"]["h"])
                 cup_h, _cdh = see_cup({k_: fr[k_] for k_ in ("bird_eye", "%s_wrist" % _CUPEST.held) if k_ in fr}, near=pz[:2], near_tol=0.06)
-                gc_ = ((_SPLIT.get("state") or {}).get("grasp_diag") or {}).get("candidate") or {}
+                gh_mm, _gh_src = _grasp_above_base_mm((_SPLIT.get("state") or {}).get("grasp_diag"))
                 tp_h, _q = _tcp(ep, _CUPEST.held)
                 upright = None
-                if cup_h is not None and gc_.get("tcp_above_cup_base_mm") is not None:
-                    upright = abs((float(cup_h["rim_z"]) - float(tp_h[2])) - (h_ - float(gc_["tcp_above_cup_base_mm"]) / 1e3)) <= UPRIGHT_RIM_TOL_M
+                if cup_h is not None and gh_mm is not None:
+                    upright = abs((float(cup_h["rim_z"]) - float(tp_h[2])) - (h_ - gh_mm / 1e3)) <= UPRIGHT_RIM_TOL_M
                 if cup_h is None or not upright:
                     fm = {"fill": None, "interior_visible": False, "held_by": _CUPEST.held, "upright_in_hand": upright,
                           "why": "cup not seen in the hand: fill not measured" if cup_h is None else (
@@ -4883,10 +4902,10 @@ def run_station_primitives(ep):
             chk["centred_between_pads"] = abs(float(rel[1])) <= 0.008
             # upright in the hand: the seen rim must stand above the tool axis by (cup height - grasp height above the cup base);
             # a cup tipped before or during the grasp shows its top far lower (e2ediag_8 repro: cup held at 56 deg tilt)
-            gc_ = (getattr(ep, "grasp_diag", None) or {}).get("candidate") or {}
-            if gc_.get("tcp_above_cup_base_mm") is not None:
-                exp_ = float(SIZE["model"]["h"]) - float(gc_["tcp_above_cup_base_mm"]) / 1e3; got_ = float(cup["rim_z"]) - float(tp[2])
-                chk["rim_above_tool_mm"] = {"expected": round(exp_ * 1e3, 1), "seen": round(got_ * 1e3, 1)}
+            gh_mm, gh_src = _grasp_above_base_mm(getattr(ep, "grasp_diag", None))
+            if gh_mm is not None:
+                exp_ = float(SIZE["model"]["h"]) - gh_mm / 1e3; got_ = float(cup["rim_z"]) - float(tp[2])
+                chk["rim_above_tool_mm"] = {"expected": round(exp_ * 1e3, 1), "seen": round(got_ * 1e3, 1), "grasp_height_source": gh_src}
                 chk["upright_in_hand"] = abs(got_ - exp_) <= UPRIGHT_RIM_TOL_M
             if _CUPEST is not None:
                 _CUPEST.reanchor(ep, seen, "camera in hand after pick (%s)" % "+".join(cup.get("views", [])))
