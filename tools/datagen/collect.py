@@ -98,6 +98,9 @@ SWING_SETTLE_S = 4.0           # ... and a longer settle window before the next 
 CLEAR_SWING_PHASES = ("clear", "return_home", "return_ready")   # fixBuild3aa (60002 0008): free-space clear/return moves also
 CLEAR_SWING_JOINT_DEG = 60.0   # ... take the slow swing when ONE joint travels more than this (J2 128 deg at 61 deg/s wedged the arm)
 CLEAR_SWING_SPEED_DEG_S = 20.0 # ... at this peak joint speed (30 deg/s clear moves still lagged 12.8 deg on 60036)
+CLEAR_SWING_LARGE_SPEED_DEG_S = 10.0   # fixBuild3ai: large clear/return moves (60021b 0008: 169 deg, peak err 22.7; 60029c 0008: 331 deg total,
+CLEAR_SWING_LARGE_TRAVEL_DEG = 300.0   # ... 111 deg single joint at 20 deg/s, peak tracking err 36.8 deg) at this peak joint speed when the total
+CLEAR_SWING_LARGE_JOINT_DEG = 100.0    # ... travel exceeds this or any single joint exceeds this (coordinator 06:3x; no gain change)
 # fixBuild3j (3h 60006: held cup tilted 11.7 deg > the 11 deg tilt guard 2 s into the carry): while a cup is carried (tilt guard
 # active) every move is time-scaled so the peak joint speed stays at or below HELD_SPEED_DEG_S. Basis, from the tilt guard: at the
 # 30 deg/s swing limit the worst unblocked peak tracking error seen was 6.0 deg (3e 60004); half the speed keeps that lag ~3 deg, so
@@ -233,12 +236,19 @@ def check_travel(ep, side, traj, where=None):
     lim_ = float(_fx("swing_speed_deg_s", SWING_SPEED_DEG_S))
     if clear_trig:
         lim_ = min(lim_, float(_fx("clear_swing_speed_deg_s", CLEAR_SWING_SPEED_DEG_S)))
+    large_ = None
+    if ph in CLEAR_SWING_PHASES and _fx("clear_swing", 1) and (tv > float(_fx("clear_swing_large_travel_deg", CLEAR_SWING_LARGE_TRAVEL_DEG))
+                                                            or mj > float(_fx("clear_swing_large_joint_deg", CLEAR_SWING_LARGE_JOINT_DEG))):
+        lim_l_ = float(_fx("clear_swing_large_speed_deg_s", CLEAR_SWING_LARGE_SPEED_DEG_S))
+        large_ = {"applied": lim_l_ < lim_, "speed_limit_deg_s": lim_l_, "total_travel_deg": round(tv, 0), "max_single_joint_deg": round(mj, 0),
+                  "thresholds_deg": [float(_fx("clear_swing_large_travel_deg", CLEAR_SWING_LARGE_TRAVEL_DEG)), float(_fx("clear_swing_large_joint_deg", CLEAR_SWING_LARGE_JOINT_DEG))]}
+        lim_ = min(lim_, lim_l_)
     sc = max(1.0, v / lim_)
     ep._last_swing = {"event": "slow_swing", "phase": ph, "side": side, "travel_deg": round(tv, 0), "j7_deg": round(j7, 0), "threshold_deg": cap,
                       "trigger": "clear/return single-joint travel %.0f deg > %.0f" % (mj, float(_fx("clear_swing_joint_deg", CLEAR_SWING_JOINT_DEG))) if clear_trig and tv <= cap and j7 <= cap7 else "travel cap",
                       "max_single_joint_deg": round(mj, 0),
                       "peak_joint_speed_deg_s": round(v, 1), "time_scale": round(sc, 2), "peak_joint_speed_after_deg_s": round(v / sc, 1),
-                      "speed_limit_deg_s": lim_, "duration_s": round(dt * sc * len(Q7), 1)}
+                      "speed_limit_deg_s": lim_, "duration_s": round(dt * sc * len(Q7), 1), "large_clear_cap": large_}
     return dict(traj, dt=dt * sc)
 
 
