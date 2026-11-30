@@ -606,49 +606,55 @@ def _cup_in_tool(ep, side):
 REPICK_TOL_M = 0.005        # placement-memory re-pick: cup seen within this of its stored post-release pose (xy and rim height)
 
 
+def _rev_seg(seg):
+    """A recorded executed segment's commanded joint path, reversed (teach-and-repeat). None if absent."""
+    cp = (seg or {}).get("commanded_path") or {}; q = cp.get("q") or []
+    if len(q) < 2 or not cp.get("dt"):
+        return None
+    return {"dt": float(cp["dt"]), "q": [list(map(float, x)) for x in q[::-1]]}
+
+
 def _repick_plans(ep, side, o, rp, obs_grasp, obs, osph):
-    """Placement-memory re-pick (Dhruv 2026-11-29): plan with cuRobo, fresh collision checks against the current world, to the
-    configurations stored at release: (1) current -> the arm's configuration after its retreat (pre-grasp, cup modelled as an
-    obstacle), (2) pre-grasp -> the release configuration (the cup stays in the world; only the grasp-contact links may touch
-    it on this segment, as cuRobo's plan_grasp does for its grasp phase), (3) release ->
-    the configuration before the final lowering with an attached cup. Goals are joint configurations, so the IK branch is the one that held
-    this cup at this spot; nothing is replayed. Returns {"success", "r", "cand", "line", "why"}."""
-    qe = rp.get("retreat_end_q"); qr = rp.get("release_q"); qp = rp.get("pre_release_q")
-    if not qe or not qr or not qp:
-        return {"success": False, "why": "placement memory has no release/retreat configuration"}
-    a_ = pl.plan_cspace(side=side, q_start=ep.q(side).tolist(), q_goal=list(qe), obstacles=obs_grasp, other_spheres=osph)
+    """Placement-memory re-pick as teach-and-repeat (Dhruv 2026-11-29, fixBuild3): the place recorded the commanded joint paths
+    it executed; the re-pick runs them in reverse instead of planning new ones. (1) cuRobo plan_cspace from the current joints
+    to the start of the reversed retreat (the end of the slide-out executed right after release), cup modelled as an obstacle,
+    travel cap; the camera check against the stored post-release pose runs at that pose before anything enters (_side_pick);
+    (2) insert = the recorded slide_out reversed (slowed by FIX insert_slowdown, executed under the 10 mm line guard);
+    (3) close; (4) lift = the recorded lower reversed; (5) out of the slot = the recorded slide_in reversed (run_from_spout,
+    time-scaled for the held cup). Those paths were executed collision-free with the cup in this place a minute earlier;
+    nothing is re-planned. fixBuild2 60001: a fresh joint-space line retreat-end -> release bowed 8.9 mm (limit 5).
+    Returns {"success", "r", "cand", "line", "why"}."""
+    segs_b = rp.get("approach_path") or []; segs_a = rp.get("retreat_path") or []
+    ins = _rev_seg(segs_a[0]) if segs_a else None
+    lo_ = segs_b[-1] if segs_b and segs_b[-1].get("phase") in ("lower", "descend") else None
+    lift = _rev_seg(lo_)
+    si_ = segs_b[-2] if len(segs_b) >= 2 and segs_b[-2].get("phase") == "slide_in" else None
+    out_ = _rev_seg(si_)
+    if ins is None or lift is None:
+        return {"success": False, "why": "placement memory has no recorded retreat/lower commanded path"}
+    cap = float(_fx("travel_cap_deg", TRAVEL_CAP_DEG))
+    for nm_, tr_ in (("reversed %s" % segs_a[0].get("phase"), ins), ("reversed %s" % lo_.get("phase"), lift), ("reversed slide_in", out_)):
+        if tr_ is not None and joint_travel_deg(tr_["q"][0], tr_["q"]) > cap:
+            return {"success": False, "why": "%s travels over the cap" % nm_}
+    a_ = pl.plan_cspace(side=side, q_start=ep.q(side).tolist(), q_goal=list(ins["q"][0]), obstacles=obs_grasp, other_spheres=osph)
     if not a_.get("success"):
-        return {"success": False, "why": "stored pre-grasp configuration not plannable now: %s" % a_.get("status")}
-    trav_a = joint_travel_deg(ep.q(side), a_["traj"]["q"])
-    if trav_a > float(_fx("travel_cap_deg", TRAVEL_CAP_DEG)):
-        return {"success": False, "why": "move to the stored pre-grasp configuration would travel %.0f deg (limit %.0f)" % (trav_a, float(_fx("travel_cap_deg", TRAVEL_CAP_DEG)))}
-    # fixBuild1 60001: with the cup a full obstacle this segment can never be planned (at the release configuration the fingers
-    # surround the cup); exempt only the grasp-contact links, exactly as cuRobo's plan_grasp does for its grasp phase
-    g_ = pl.plan_cspace(side=side, q_start=list(qe), q_goal=list(qr), obstacles=obs_grasp, other_spheres=osph, disable_contact=True)
-    if not g_.get("success"):
-        return {"success": False, "why": "stored release configuration not plannable from the pre-grasp: %s" % g_.get("status")}
-    shape = _segment_shape(side, g_["traj"])
-    if not shape or shape.get("error") or shape["max_off_line_mm"] > 5.0 or shape["max_tool_axis_yaw_change_deg"] > 3.0:
-        return {"success": False, "why": "fresh joint-space insertion does not meet the straight-path bound", "shape": shape}
-    pos = rp["cup_after_release"]["xyz"]
-    hm = _held_model(o, pos, W.yaw_quat(o["yaw_deg"]))
-    names, contact = place_contact(obs, pos[:2], pos[2], pos)
-    if names:
-        hm.update(support=names, contact=contact)
-    l_ = pl.plan_cspace(side=side, q_start=list(qr), q_goal=list(qp), obstacles=obs, other_spheres=osph, attach=hm, check_gripper=True)
-    if not l_.get("success"):
-        return {"success": False, "why": "lift back to the stored pre-release configuration not plannable: %s" % l_.get("status")}
-    pe = pl.fk(side=side, q=list(qe)); pr = pl.fk(side=side, q=list(qr))
+        return {"success": False, "why": "start of the recorded retreat not plannable now: %s" % a_.get("status")}
+    trav = joint_travel_deg(ep.q(side), a_["traj"]["q"])
+    if trav > cap:
+        return {"success": False, "why": "move to the start of the recorded retreat would travel %.0f deg (limit %.0f)" % (trav, cap)}
+    pe = pl.fk(side=side, q=list(ins["q"][0])); pr = pl.fk(side=side, q=list(ins["q"][-1]))
     ax = np.asarray(pr["pos"], float) - np.asarray(pe["pos"], float); tool = _qmat(pr["quat"])[:, 2]
-    cand = {"pos": list(pr["pos"]), "quat": list(pr["quat"]), "yaw": float(math.atan2(tool[1], tool[0])), "source": "placement memory (release configuration FK)"}
+    cand = {"pos": list(pr["pos"]), "quat": list(pr["quat"]), "yaw": float(math.atan2(tool[1], tool[0])), "source": "placement memory (recorded release configuration FK)"}
     cal = _cal(side)
     if cal:
         X = _xcal()
         cand.update(pos_station=X.apply(cal, cand["pos"]).tolist(), quat_station=X.quat_yaw(cand["quat"], cal["yaw_deg"]), yaw_station=cand["yaw"] + math.radians(cal["yaw_deg"]))
-    trav = float(np.degrees(np.abs(np.asarray(a_["traj"]["q"], float)[:, :7] - np.asarray(a_["traj"]["q"][0], float)[:7]).max(0)).sum())
     return {"success": True, "cand": cand, "line": [list(pe["pos"]), list(pr["pos"])],
-            "r": {"success": True, "approach": a_["traj"], "grasp": g_["traj"], "lift": l_["traj"]},
-            "diag": {"approach_travel_deg": round(trav, 0), "insert_chord_mm": round(float(np.linalg.norm(ax)) * 1e3, 1), "planner": "cuRobo plan_cspace x3 (fresh collision check)"}}
+            "r": {"success": True, "approach": a_["traj"], "grasp": ins, "lift": lift, "taught_out": out_},
+            "diag": {"approach_travel_deg": round(trav, 0), "insert_chord_mm": round(float(np.linalg.norm(ax)) * 1e3, 1),
+                     "insert_points": len(ins["q"]), "lift_points": len(lift["q"]), "out_points": None if out_ is None else len(out_["q"]),
+                     "source": "teach-and-repeat: recorded %s / %s / %s reversed; cuRobo plan_cspace only to its start" % (
+                         segs_a[0].get("phase"), lo_.get("phase"), None if si_ is None else "slide_in")}}
 
 
 def _concat_traj(a, b):
@@ -735,18 +741,18 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
     # grasp several times and keep the plan with the least joint travel; collision checks and gates are the planner's own.
     n_try = max(1, int(_fx("approach_plans", 1))); ok_sum = float(_fx("approach_ok_sum_deg", 450.0)); tries = []; fails = {}
     staged = False; gd_stage = {}
-    rp_ = getattr(ep, "_repick", None); rk_ = None
+    rp_ = getattr(ep, "_repick", None); rk_ = None; ep._taught_out = None
     if rp_ and getattr(ep, "_repick_rejected", None):
         return None, "placement-memory camera verification rejected; no stored insert attempted"
     if rp_ is not None and rp_.get("arm") == side and _CUPEST is not None:       # placement memory: stored configurations first
         rk_ = _repick_plans(ep, side, o, rp_, obs_grasp, obs, osph)
-        if rk_.get("success") and accept is not None:
+        if rk_.get("success") and accept is not None and rk_["r"].get("taught_out") is None:
             ok_a, why_a = accept(rk_["r"], rk_["cand"])
             if not ok_a:
                 rk_ = dict(rk_, success=False, why="placement-memory grasp fails the follow-on check: %s" % why_a)
         ep._repick_result = dict(rk_, r=None)
         if rk_.get("success"):
-            g = [rk_["cand"]]; r = dict(rk_["r"], goal_index=0)
+            g = [rk_["cand"]]; r = dict(rk_["r"], goal_index=0); ep._taught_out = rk_["r"].get("taught_out")
         else:
             rk_ = None
     ikr_ = None
@@ -847,7 +853,7 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
                 ep._repick_rejected = vchk
                 return None, "placement-memory camera verification rejected (%s)" % vchk.get("why")
         if rk_ and att_ == 0:
-            ins = {"ok": True, "traj": r["grasp"], "line": rk_["line"], "source": "placement memory: cuRobo plan_cspace to the stored release configuration"}
+            ins = {"ok": True, "traj": r["grasp"], "line": rk_["line"], "source": "placement memory: recorded retreat reversed (teach-and-repeat)"}
         else:
             ins = _straight_insert(ep, side, r, gc, obs_grasp, osph) if _CUPEST is not None else {"ok": True, "traj": r["grasp"], "source": "planner grasp segment (lab mode)"}
         gd["insert"] = {k__: v__ for k__, v__ in ins.items() if k__ not in ("traj", "lift")}
@@ -2047,7 +2053,12 @@ def run_from_spout(ep, o=None, goal=None, side=None):
     gq = cand["quat"]; dt = _tool_axis(cand)
     tcp, _ = _tcp(ep, side)
     ep.holding[side] = _holding(o); ep.tilt_guard.active = True
-    if _SPLIT["mode"] != "place":          # F8: in place mode the slide out already happened in pick
+    tout_ = getattr(ep, "_taught_out", None); ep._taught_out = None
+    if _SPLIT["mode"] != "place" and tout_ is not None:      # fixBuild3 teach-and-repeat: recorded slide_in reversed, held-cup time scaling
+        ep.phase = "slide_out"
+        held_follow(ep, side, tout_, C.GRIPPER_CLOSED, ep.time_scaling)
+        _hook("after_slide_out", ep, side)
+    elif _SPLIT["mode"] != "place":          # F8: in place mode the slide out already happened in pick
         ep.phase = "slide_out"
         r2 = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - 0.14 * dt).tolist(), "quat": gq}], obstacles=obs, other_spheres=osph, attach=held(ep, o),
                                upright=_upright(ep, side), other_held=_other_held(ep, side))
