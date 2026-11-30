@@ -183,6 +183,8 @@ def _insert_back(ep, side, ins, mon_, world):
     """Back out of an insert: the corrected path through _back_out_checked when a correction was applied, else as before."""
     if mon_ is not None and (mon_.get("error_correction") or {}).get("applied"):
         return _back_out_checked(ep, side, mon_.get("cmd_q") or [], ins["traj"]["dt"], world)
+    if mon_ is not None and mon_.get("force_checked_back_out"):      # fixBuild3ab: after RECENTRE-REFUSED, checked from the measured state
+        return _back_out_checked(ep, side, mon_.get("cmd_q") or mon_.get("done_q") or ins["traj"]["q"], ins["traj"]["dt"], world)
     _back_out(ep, side, ins["traj"]["q"], ins["traj"]["dt"]); return None
 
 
@@ -1430,11 +1432,13 @@ def _side_pick(ep, side, o, theta, lift, osph, approach=0.10, spread=(0, -10, 10
         gd["finger_after_insert_rad"] = _finger(ep, side); gd["cup_in_tool_before_close_mm"] = _cup_in_tool(ep, side)
         if not (_CUPEST is not None or pre is not None):
             break
-        ctr = _centre_check(ep, side, gc, pre, o, obs_grasp, osph)
+        ctr = _centre_check(ep, side, gc, pre, o, obs_grasp, osph, command_space=bool(rk_))      # fixBuild3ab: replayed re-pick in command space
         tries_c.append(ctr); gd["centring"] = ctr; gd["centring_attempts"] = list(tries_c)
         if ctr.get("ok"):
             break
         if rk_:
+            if ctr.get("outcome") == RECENTRE_REFUSED:        # fixBuild3ab: no unchecked motion after a refused re-centre
+                mon = dict(mon or {}, force_checked_back_out=True)
             bo_ = _insert_back(ep, side, ins, mon, {"obstacles": obs_grasp, "osph": osph})
             if bo_ is not None and not bo_.get("ok"):
                 gd["insert"]["back_out"] = bo_
@@ -1920,7 +1924,10 @@ def _segment_shape(side, traj, n_pts=15):
         return {"error": "%s: %s" % (type(ex_).__name__, str(ex_)[:120])}
 
 
-def _centre_check(ep, side, gc, pre, o, obs, osph):
+RECENTRE_REFUSED = "RECENTRE-REFUSED"   # fixBuild3ab: the command-space re-centre path failed its check from the measured joints
+
+
+def _centre_check(ep, side, gc, pre, o, obs, osph, command_space=False):
     """Before the close (primitive mode): is the cup centred between the pads? Cup centre from the pre-insert sighting (wrist +
     bird-eye; else the perceived cup the grasp was planned on, stated), pad centre = the TCP from joint FK. Offset split along
     the approach axis and across it (the pads close across it). e2ediag_8 788-spot control: pads closed on the empty 16 g cup
@@ -1951,7 +1958,32 @@ def _centre_check(ep, side, gc, pre, o, obs, osph):
     # grasp target as an obstacle starts in collision. Re-centre as a straight tool-axis move (cuRobo plan_waypoints, grasp-contact
     # links exempt as in the insert) with the target cup left out of the obstacle set; everything else stays checked.
     obs_rc = [b for b in obs if b.get("name") not in ("grasp_target", "cup_gap")]
-    rs = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": goal.tolist(), "quat": list(gc["quat"])}], obstacles=obs_rc, other_spheres=osph)
+    # fixBuild3ab (60003 on 01188a2): in the placement-memory re-pick the replayed insert ends exactly on the release command, but the
+    # re-centre was planned from the MEASURED joints (sagged under gravity, 0.8 deg J2) with the measured TCP height as its goal, so it
+    # commanded the sagged pose and the arm sagged again: the command dropped 7 mm, the cup was gripped 52.5 mm above its base instead of
+    # ~61 and slipped. In command space: start from the last commanded joints and move the commanded TCP by the same along-axis offset,
+    # when the measured-to-command gap is at most REPICK_CMD_GAP_MAX_DEG; the path is checked from the measured joints before it is sent.
+    q_meas_ = np.asarray(ep.q(side), float)[:7]; q_start_ = q_meas_; cs_ = {"event": "recentre_command_space", "applied": False}
+    tg_ = (getattr(ep, "tgt", None) or {}).get(side) if command_space else None
+    if tg_ is not None and _fx("recentre_command_space", 1):
+        q_cmd_ = np.asarray(tg_[0], float)[:7]; gapv_ = np.degrees(q_cmd_ - q_meas_); cs_["gap_deg"] = gapv_.round(2).tolist()
+        lim_ = float(_fx("recentre_cmd_gap_max_deg", REPICK_CMD_GAP_MAX_DEG))
+        if float(np.abs(gapv_).max()) <= lim_:
+            dtc_ = np.asarray(pl.fk(side=side, q=q_cmd_.tolist())["pos"], float) - np.asarray(pl.fk(side=side, q=q_meas_.tolist())["pos"], float)
+            goal = goal + dtc_; q_start_ = q_cmd_
+            cs_.update(applied=True, cmd_minus_meas_tcp_mm=(dtc_ * 1e3).round(1).tolist())
+        else:
+            cs_["why"] = "measured-to-command gap %.2f deg over %.1f deg: re-centre planned from the measured joints as before" % (float(np.abs(gapv_).max()), lim_)
+    out["command_space"] = cs_
+    rs = pl.plan_waypoints(side=side, q_start=q_start_.tolist(), waypoints=[{"pos": goal.tolist(), "quat": list(gc["quat"])}], obstacles=obs_rc, other_spheres=osph)
+    if rs.get("success") and cs_["applied"]:
+        qp_ = [q_meas_.tolist()] + [list(np.asarray(x, float)[:7]) for x in rs["traj"]["q"]]
+        ck_ = pl.check_path(side=side, q_path=qp_, obstacles=obs_rc, other_spheres=osph, check_gripper=True)
+        cs_["check_from_measured"] = {"ok": bool(ck_.get("success")), "status": str(ck_.get("status"))[:120]}
+        if not ck_.get("success"):
+            out.update(ok=False, outcome=RECENTRE_REFUSED, recentre={"ok": False, "moved": False, "status": str(ck_.get("status"))[:120]},
+                       why="%s: command-space re-centre path not clear from the measured joints (%s); not moved, not grasped" % (RECENTRE_REFUSED, str(ck_.get("status"))[:80]))
+            return out
     out["recentre_planner"] = "plan_waypoints (straight, target cup exempt)"
     if not rs.get("success"):
         out.update(ok=False, recentre={"ok": False, "status": str(rs.get("status") or rs.get("error"))[:120]},
