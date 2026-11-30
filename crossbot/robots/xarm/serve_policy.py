@@ -115,12 +115,13 @@ def free_table_spot(*, table_size: Sequence[float], top: float, arm_bases: Dict[
                     boxes: Iterable[Dict], cup_r: float, cup_h: float, must_reach: Sequence[Sequence[float]] = (),
                     avoid_discs: Iterable[Tuple[float, float, float]] = (), prefer_xy: Optional[Sequence[float]] = None,
                     clearance: float = 0.03, edge_margin: float = 0.06, base_clear: float = 0.20, reach_margin: float = 0.05,
-                    grid: float = 0.02) -> Tuple[Optional[List[float]], Dict]:
+                    grid: float = 0.02, reach_all: bool = False) -> Tuple[Optional[List[float]], Dict]:
     """A free spot on the station table for the cup: inside the table top (edge margin), clear of every obstacle box (perceived
     bird-eye columns, the machine parts, the tray floor and rims) and of the avoid discs (other supports such as the handover
     coaster, so the measured support is the table) by the cup radius + clearance, at least base_clear from each arm base and
     within reach (minus a margin) of an arm that also reaches every must_reach point. Nearest to prefer_xy (the cup's own
-    earlier table spot when known), else nearest to the middle of the reachable arms' work area. Returns (xy | None, diag)."""
+    earlier table spot when known), else nearest to the middle of the reachable arms' work area. reach_all: the spot must also
+    be within reach of EVERY arm in arm_bases (a spot one arm can hand to the other). Returns (xy | None, diag)."""
     L, W = float(table_size[0]), float(table_size[1]); r = cup_r + clearance
     z_lo, z_hi = top + 0.002, top + cup_h
     bx = [b for b in boxes if b.get("name") != "table"]
@@ -136,19 +137,22 @@ def free_table_spot(*, table_size: Sequence[float], top: float, arm_bases: Dict[
     xs = np.arange(-L / 2 + edge_margin, L / 2 - edge_margin + 1e-9, grid)
     ys = np.arange(-W / 2 + edge_margin, W / 2 - edge_margin + 1e-9, grid)
     cand = sorted(((float(x), float(y)) for x in xs for y in ys), key=lambda p: (p[0] - pref[0]) ** 2 + (p[1] - pref[1]) ** 2)
-    rej = {"reach": 0, "arm_base": 0, "box": 0, "disc": 0}
+    rej = {"reach": 0, "shared": 0, "arm_base": 0, "box": 0, "disc": 0}
     for p in cand:
         d_arm = {s: float(np.linalg.norm(np.asarray(p) - arms[s])) for s in arms}
         if min(d_arm.values()) < base_clear:
             rej["arm_base"] += 1; continue
         if not any(d_arm[s] <= reach_m - reach_margin for s in ok_arms):
             rej["reach"] += 1; continue
+        if reach_all and not all(d_arm[s] <= reach_m - reach_margin for s in arms):
+            rej["shared"] += 1; continue
         if any(math.hypot(p[0] - dx, p[1] - dy) < rd + r for dx, dy, rd in discs):
             rej["disc"] += 1; continue
         hit = next((b.get("name") for b in bx if _box_hits_disc(b, p, r, z_lo, z_hi)), None)
         if hit is not None:
             rej["box"] += 1; continue
         diag.update(rejected=rej, prefer_xy=[round(float(v), 4) for v in pref], spot_from_prefer_m=round(math.hypot(p[0] - pref[0], p[1] - pref[1]), 3),
-                    arm_dist_m={s: round(v, 3) for s, v in d_arm.items()})
+                    arm_dist_m={s: round(v, 3) for s, v in d_arm.items()}, reach_all=reach_all,
+                    arms_reaching=sorted(s for s in arms if d_arm[s] <= reach_m - reach_margin))
         return [round(p[0], 4), round(p[1], 4)], diag
-    diag.update(rejected=rej, why="no free table spot (cup radius + %.0f mm clearance)" % (clearance * 1e3)); return None, diag
+    diag.update(rejected=rej, why="no free table spot (cup radius + %.0f mm clearance)%s" % (clearance * 1e3, " inside every arm's reach" if reach_all else "")); return None, diag

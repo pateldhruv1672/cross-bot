@@ -2741,6 +2741,83 @@ def run_to_spout(ep, o=None, goal=None, side=None):
                          "lower_planned": bool(r3b.get("success")), "tcp_minus_commanded_lower_mm": [round(float(v) * 1000, 1) for v in (np.asarray(tcp_low) - low)]}, "mix_tried": tried}
 
 
+ESCAPE_DZ_M = (0.008, 0.012, 0.02)       # fixBuild3y: straight lifts tried to leave a start inside the planner's margin
+ESCAPE_MAX_JOINT_DEG = 6.0
+PICK_START_NEAR_M = 0.05
+
+
+def _tool_dir_from_quat(quat):
+    """Tool approach axis (gripper z) from a planner wxyz quaternion."""
+    w, x, y, z = [float(v) for v in quat]
+    return np.array([2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)])
+
+
+def _escape_start(ep, side, osph, obs=None, label="retreat"):
+    """fixBuild3y (agentic run 6, 0009/0010/0012): after a table place with a low grasp the open gripper rested 5.07 mm above
+    the table, inside cuRobo's 5 mm margin, so the START state was infeasible and every retreat plan (9 tries) and every later
+    approach plan (29) failed; the open gripper stayed around the cup. If the current joints are in collision for the planner,
+    lift the tool straight up a few mm (IK seeded at the current joints, joint-interpolated path, max 6 deg per joint) before
+    planning. Accepted only if the path never comes closer than 1 mm to an obstacle unpadded, the margin violations are a prefix
+    (moving away), the end state is free and the path is free of self-collision and joint-window limits. Labelled
+    XARM-START-ESCAPE. Returns None when the start is already free."""
+    obs = W.static_obstacles(geo) if obs is None else obs
+    q0 = [float(v) for v in ep.q(side)[:7]]
+    c0 = pl.check_path(side=side, q_path=[q0, q0], obstacles=obs, other_spheres=osph, check_gripper=True)
+    if c0.get("success"):
+        return None
+    f0 = pl.fk(side=side, q=q0); tcp0 = np.asarray(f0["pos"], float); qa = np.asarray(q0, float); tried = []
+    start_gate = (c0.get("gate") or {}).get("gripper") or {}
+    for dz in ESCAPE_DZ_M:
+        ik = pl.ik_rank(side=side, q_now=q0, poses=[{"pos": (tcp0 + np.array([0.0, 0.0, dz])).tolist(), "quat": list(f0["quat"])}], obstacles=obs, other_spheres=osph)
+        if not ik.get("success"):
+            tried.append({"dz_mm": dz * 1e3, "why": "ik: %s" % ik.get("status")}); continue
+        q1 = np.asarray(ik["per_pose"][0]["q"], float); dmax = float(np.degrees(np.abs(q1 - qa)).max())
+        if dmax > ESCAPE_MAX_JOINT_DEG:
+            tried.append({"dz_mm": dz * 1e3, "why": "ik needs %.1f deg on one joint" % dmax}); continue
+        n = max(2, int(math.ceil(dmax / 0.25)) + 1)
+        path = [(qa + (q1 - qa) * t).tolist() for t in np.linspace(0.0, 1.0, n)]
+        cf = pl.check_path(side=side, q_path=path, obstacles=[], other_spheres=None, check_gripper=False)
+        ct = pl.check_path(side=side, q_path=path, obstacles=obs, other_spheres=osph, check_gripper=True)
+        g = (ct.get("gate") or {}).get("gripper") or {}; bad = int(ct.get("curobo_infeasible") or 0)
+        tail = pl.check_path(side=side, q_path=path[bad:] if bad < n else [path[-1], path[-1]], obstacles=obs, other_spheres=osph, check_gripper=True) if bad < n else {"success": False}
+        zs = [pl.fk(side=side, q=p_)["pos"][2] for p_ in path]
+        rise = all(b_ >= a_ - 1e-4 for a_, b_ in zip(zs, zs[1:]))
+        unp = g.get("unpadded_min_mm"); unp = float(unp) if unp is not None else 0.0
+        why = None if (cf.get("success") and tail.get("success") and ct.get("curobo_first_infeasible") in (0, None) and rise and unp >= 1.0) else \
+            "not accepted: self/limits %s, free tail %s, rises %s, unpadded min %.2f mm" % (cf.get("success"), tail.get("success"), rise, unp)
+        if why:
+            tried.append({"dz_mm": dz * 1e3, "why": why}); continue
+        ep.follow(side, {"q": path, "dt": max(0.05, (dz / 0.01) / (n - 1))}, C.GRIPPER_OPEN)
+        out = {"ok": True, "dz_mm": round(dz * 1e3, 1), "joint_max_deg": round(dmax, 2), "samples": n, "in_margin_prefix": bad,
+               "start_gripper_gap_mm": start_gate.get("unpadded_min_mm"), "start_obstacle": start_gate.get("unpadded_obstacle"), "tried": tried}
+        _fallback("XARM-START-ESCAPE", label, "start state inside the planner margin (%s, %s mm unpadded): straight %.0f mm lift before planning"
+                  % (start_gate.get("unpadded_obstacle"), start_gate.get("unpadded_min_mm"), dz * 1e3))
+        return out
+    return {"ok": False, "start_gripper_gap_mm": start_gate.get("unpadded_min_mm"), "start_obstacle": start_gate.get("unpadded_obstacle"), "tried": tried,
+            "status": c0.get("status")}
+
+
+def _pick_start_free(ep, side, src_xyz, cup_h=0.10):
+    """fixBuild3y (agentic run 6 0010/0012): a pick that starts with the open gripper still at the cup (an earlier release
+    without retreat) cannot plan any approach: the start is inside the cup and support. Before planning: escape a start inside
+    the planner margin (_escape_start), and when the tool is at the remembered cup (xy within 5 cm, at grasp height) back off
+    along the tool axis (_retreat). Remembered cup position only (shared memory), no simulator state. None when not needed."""
+    other = "right" if side == "left" else "left"; osph = pl.spheres(side=other, q=ep.q(other).tolist())
+    esc = _escape_start(ep, side, osph, label="pick.start")
+    f = pl.fk(side=side, q=[float(v) for v in ep.q(side)[:7]]); tcp = np.asarray(f["pos"], float)
+    d_xy = float(np.linalg.norm(tcp[:2] - np.asarray(src_xyz[:2], float))); z0 = float(src_xyz[2])
+    near = bool(d_xy < PICK_START_NEAR_M and z0 <= float(tcp[2]) <= z0 + cup_h + 0.03)
+    if esc is None and not near:
+        return None
+    out = {"escape": esc, "tcp_to_cup_xy_mm": round(d_xy * 1e3, 1), "at_cup": near, "back_off": None}
+    if near and (esc is None or esc.get("ok")):
+        r_ = _retreat(ep, side, tcp, _tool_dir_from_quat(f["quat"]), list(f["quat"]), osph)
+        out["back_off"] = {k_: r_.get(k_) for k_ in ("success", "tries", "mode", "dist_m")}
+        _fallback("XARM-PICK-START-BACKOFF", "pick.start", "open gripper at the remembered cup (%.0f mm in xy) before the pick: backed off "
+                  "along the tool axis (%s)" % (d_xy * 1e3, "ok" if r_.get("success") else "failed"))
+    return out
+
+
 def _retreat(ep, side, tcp, dt, gq, osph):
     """Back the open gripper away along the tool axis after a release (same plan as before: straight segment, static
     obstacles). chain1, opt-in FIX["retreat_retry"]: the single 10 cm plan failed intermittently (planner-only replay of
@@ -2748,10 +2825,13 @@ def _retreat(ep, side, tcp, dt, gq, osph):
     the cup for the next stage. With the knob the plan is retried, also at 8 and 12 cm."""
     # fixBuild3k: retries on by default (3h 60004: the tray retreat was not planned and the open gripper stayed around the cup)
     dists = (0.10, 0.10, 0.08, 0.12, 0.10, 0.08) if _fx("retreat_retry", True) else (0.10,)
+    esc = _escape_start(ep, side, osph)          # fixBuild3y: a release inside the planner margin made every retreat plan fail
+    if esc is not None and esc.get("ok"):
+        tcp = _tcp(ep, side)[0]
     for n_, d_ in enumerate(dists):
         r_ = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (tcp - d_ * dt).tolist(), "quat": gq}], obstacles=W.static_obstacles(geo), other_spheres=osph)
         if r_.get("success"):
-            ep.follow(side, r_["traj"], C.GRIPPER_OPEN); return {"success": True, "tries": n_ + 1, "dist_m": d_}
+            ep.follow(side, r_["traj"], C.GRIPPER_OPEN); return {"success": True, "tries": n_ + 1, "dist_m": d_, "escape": esc}
     # no back-off plan (intermittent; station_lowered f1: six tries failed after the handover release, the open fingers stayed
     # around the cup, the arm could not be cleared and the other arm's lift ran into it): rise straight up with the open
     # gripper until the fingers are above the rim, then the caller's clear/home motion starts from a free state
@@ -2759,8 +2839,8 @@ def _retreat(ep, side, tcp, dt, gq, osph):
         r_ = pl.plan_waypoints(side=side, q_start=ep.q(side).tolist(), waypoints=[{"pos": (np.asarray(tcp, float) + np.array([0.0, 0.0, dz])).tolist(), "quat": gq}],
                                obstacles=W.static_obstacles(geo), other_spheres=osph)
         if r_.get("success"):
-            ep.follow(side, r_["traj"], C.GRIPPER_OPEN); return {"success": True, "tries": len(dists), "mode": "vertical_lift", "dist_m": dz}
-    return {"success": False, "tries": len(dists) + 3}
+            ep.follow(side, r_["traj"], C.GRIPPER_OPEN); return {"success": True, "tries": len(dists), "mode": "vertical_lift", "dist_m": dz, "escape": esc}
+    return {"success": False, "tries": len(dists) + 3, "escape": esc}
 
 
 def _clear_arm(ep, side, o):
@@ -3370,7 +3450,7 @@ def run_side_place(ep, o, goal, side, lidded=False):
     ep.phase = "settle"; ep.step(int(0.8 * PHYS_HZ))
     s = cfg["tasks"]["cup_place"]["success"]
     chk = success.placed(ep.track[-12:], goal["xy"], goal["z_base"], s["pos_tol_m"], s["upright_tol_deg"], s["stable_s"], ep.grip_closed[-12:], REC_HZ)
-    return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side, "retreat_planned": bool(r4.get("success")), "retreat_mode": r4.get("mode", "back_off" if r4.get("success") else None), "descend_fallback": bool(getattr(ep, "descend_fallback", False)), "place_yaw_deg": chosen.get("dd", 0), "place_yaw_retry_from": chosen.get("yaw_retry_from"),
+    return {"ok": bool(chk["ok"]), "failure": chk.get("reason"), "check": chk, "arm": side, "retreat_planned": bool(r4.get("success")), "retreat_mode": r4.get("mode", "back_off" if r4.get("success") else None), "retreat_tries": r4.get("tries"), "retreat_escape": r4.get("escape"), "descend_fallback": bool(getattr(ep, "descend_fallback", False)), "place_yaw_deg": chosen.get("dd", 0), "place_yaw_retry_from": chosen.get("yaw_retry_from"),
             "grasp_z_above_base_mm": round((cand["pos"][2] - o["pos"][2]) * 1000, 1), "walled_support": (chosen.get("wall_info") or wall_info) or None}
 
 
@@ -4933,8 +5013,19 @@ def run_station_primitives(ep):
         ho = MEM.recall("handover_coaster")
         discs = [(ho["xyz"][0], ho["xyz"][1], 0.07)] if ho is not None else []
         dims = SIZE["model"]; cr = float(max(dims.get("top_d", 0.0), dims.get("d", 0.0), dims.get("bottom_d", 0.0))) / 2
-        spot, diag = SP.free_table_spot(table_size=geo["table_size"], top=top, arm_bases=bases, reach_m=ARM_REACH_M, boxes=boxes, cup_r=cr,
-                                        cup_h=float(dims.get("h", 0.1)), must_reach=must, avoid_discs=discs, prefer_xy=TABLE["spot"] or TABLE["home"])
+        kw_ = dict(table_size=geo["table_size"], top=top, reach_m=ARM_REACH_M, boxes=boxes, cup_r=cr, cup_h=float(dims.get("h", 0.1)), must_reach=must,
+                   avoid_discs=discs, prefer_xy=TABLE["spot"] or TABLE["home"])
+        # fixBuild3y (agentic run 6 0009): the spot was chosen for the holding arm only (0.90 m from the other arm), so the cup
+        # could not be passed on. Prefer a free spot inside EVERY arm's reach (arm bases and reach, not the scene); else as before.
+        # nearest to the middle of the arms' common work area (prefer_xy None), so either arm reaches it with margin
+        spot, diag = SP.free_table_spot(arm_bases=dict(geo["arm_bases"]), reach_all=True, **dict(kw_, prefer_xy=None))
+        if spot is None:
+            why_shared = diag.get("why")
+            spot, diag = SP.free_table_spot(arm_bases=bases, **kw_)
+            diag["shared_region"] = "no free spot every arm reaches: %s" % why_shared
+        if spot is not None:
+            diag["arms_reaching"] = sorted(s_ for s_, b_ in geo["arm_bases"].items()
+                                           if math.hypot(spot[0] - float(b_[0]), spot[1] - float(b_[1])) <= ARM_REACH_M - 0.05)
         if spot is None:
             return None, "station_table: %s" % diag.get("why")
         TABLE["spot"] = spot
@@ -5096,6 +5187,9 @@ def run_station_primitives(ep):
         _HOOKS["after_slide_out"] = after_slide_out
         if not slot or ep._repick is not None:      # re-pick from memory: camera check at the pre-grasp pose also in the slot
             _HOOKS["before_insert"] = before_insert
+        sr_ = _pick_start_free(ep, side, src["xyz"], float(SIZE["model"].get("h", 0.1)))      # fixBuild3y
+        if sr_ is not None:
+            meas["start_recovery"] = sr_
         _SPLIT.update(mode="pick", state=None)
         if _CUPEST is not None:
             _CUPEST.expect = True
@@ -5208,6 +5302,11 @@ def run_station_primitives(ep):
                 r_ = run_side_place(ep, o_p, goal, side, lidded=False); release = dst["xy"]
         finally:
             _SPLIT["mode"] = None
+        rt_ = {k_: r_.get(k_) for k_ in ("retreat_planned", "retreat_mode", "retreat_tries", "retreat_escape") if k_ in r_}
+        if rt_:          # fixBuild3y: the release retreat is reported (run 6 0009 left the open gripper at the cup unreported)
+            meas["release_retreat"] = rt_
+            if rt_.get("retreat_planned") is False:
+                _fallback("XARM-RETREAT-NONE", "place", "no retreat after the release: the open gripper stays at the cup; the next pick backs off first")
         r_["stage"] = "place:%s->%s" % (eid, tid); stages.append(r_)
         return after_place(eid, tid, dst, r_, release, meas)
 
@@ -5326,6 +5425,8 @@ def run_station_primitives(ep):
                 ok = False; why = "measured support after release is %s, not %s" % (sid, tid)
         on_src = src_tag + ("; support measured: " + (sev.get("rule") or "depth around the cup base") if sid == tid else "; support not separately measured (%s)" % ((meas.get("cup_support") or {}).get("why") or "no view"))
         facts = [{"s": eid, "p": "on", "o": tid, "source": on_src, "support_measured": sid == tid, "position": [round(v, 4) for v in rm["xyz"]]}] if ok else []
+        if facts and (dst.get("spot") or {}).get("arms_reaching"):      # fixBuild3y: which arms can pick it up from there
+            facts[0]["reachable_by"] = list(dst["spot"]["arms_reaching"])
         if ok and isinstance(meas.get("fill"), dict) and meas["fill"].get("fill") is not None:
             facts += fill_facts(eid, meas["fill"]["fill"])
         if ok:
