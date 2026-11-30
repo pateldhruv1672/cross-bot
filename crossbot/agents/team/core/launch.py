@@ -162,6 +162,45 @@ def summarize(out: Path, robots: List[str], tasks, timeline) -> Dict[str, Any]:
             "per_robot": per}
 
 
+def host_stop_reason(live_dir, live_routes, t_start, results=None) -> Optional[str]:
+    """Why the live station is gone, or None. Read every 2 s by run(); any reason ends the run (teams get SIGTERM), so no
+    planner call is made against a simulator that has exited. Agentic xArm run 2 (2026-11-29): Isaac exited at 22:09 but the
+    team kept planning until 22:14, because the primitives station publishes no ready.json state and nothing else was read.
+      * a STOP file in the live dir or an executor's dir (operator, fail-fast watcher, run script);
+      * every routed executor's ready.json state is stopped or failed (cafe station contract);
+      * the station runner's exit marker <run>/exit.txt has an EXIT line written after this run started
+        (run_primitives_laptop.ps1 writes it when Isaac exits);
+      * the bridge's last call to an executor got no result within its timeout (the station stopped answering)."""
+    live = Path(live_dir)
+    exs = list(dict(live_routes or {}).values())
+    for p in [live / "STOP"] + [live / ex / "STOP" for ex in exs]:
+        if p.exists():
+            return f"STOP file {p}"
+    st = {}
+    for ex in exs:
+        try:
+            st[ex] = json.loads((live / ex / "ready.json").read_text(encoding="utf-8")).get("state")
+        except Exception:
+            st[ex] = None
+    if st and all(v in ("stopped", "failed") for v in st.values()):
+        return f"executors report {st}"
+    marker = live.parent / "exit.txt"
+    try:
+        if marker.stat().st_mtime >= float(t_start):
+            raw = marker.read_bytes()               # Windows PowerShell Out-File writes UTF-16 with a BOM
+            text = raw.decode("utf-16", errors="replace") if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else raw.decode("utf-8-sig", errors="replace")
+            line = next((x for x in text.splitlines() if x.startswith("EXIT ")), None)
+            if line:
+                return f"station process exited ({marker}: {line.strip()[:80]})"
+    except OSError:
+        pass
+    for ex in exs:
+        last = next((r for r in reversed(list(results or [])) if r.get("executor") == ex), None)
+        if last and "gave no result within" in str(last.get("failure_reason") or ""):
+            return f"executor {ex} stopped answering ({str(last.get('failure_reason'))[:120]})"
+    return None
+
+
 def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, timeout_s="default", done_event=None,
         backend="symbolic", live_dir=None, live_routes=None, planner="qwen", approvals="auto", keep_ns=False, events=None, mode="team",
         quiet_s=25.0, ns=None, scenario=None, done_offer=None, ready_wait_s=600.0, layout_priors="pack", preintake=True, done_task=None,
@@ -308,14 +347,10 @@ def run(pack_name, request_kind, params, out_dir, *, robots=None, teams=None, ti
                         done = {"kind": "offered:" + done_offer, "task_id": hit.get("task_id"), "status": hit.get("status"), "t": time.time()}
             if backend == "live" and live_routes and done is None and time.time() - host_check_t >= 2.0:
                 host_check_t = time.time()      # the host was stopped (STOP file / window closed): end the run, no more planner calls
-                st_ = {}
-                for ex_ in dict(live_routes).values():
-                    try:
-                        st_[ex_] = json.loads((Path(live_dir) / ex_ / "ready.json").read_text(encoding="utf-8")).get("state")
-                    except Exception:
-                        st_[ex_] = None
-                if st_ and all(v == "stopped" for v in st_.values()):
-                    done = {"kind": "host_stopped", "executors": st_, "t": time.time()}
+                why_ = host_stop_reason(live_dir, live_routes, t0, getattr(srv, "results", None))
+                if why_:
+                    done = {"kind": "host_stopped", "why": why_, "t": time.time()}
+                    timeline.append({"kind": "host_stopped", "why": why_, "t": time.time()})
             for e in log.poll_all(after_seq=cursor):
                 cursor = max(cursor, int(e.get("seq") or 0)); timeline.append(e)
                 if done_event and e.get("kind") == done_event:
