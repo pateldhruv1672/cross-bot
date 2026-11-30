@@ -559,6 +559,8 @@ def _retry_call(op, **kw):
     that succeeded from the same kind of state in chain5) is sent again, unchanged, up to N times. Gate/clearance
     refusals carry a status text and are never retried; every returned plan passed the planner's own checks."""
     r = _plain_call(op, **kw); k = 0
+    if op == "plan_pose" and isinstance(r, dict) and str(r.get("how") or "").startswith("plan_pose (unranked"):    # fixBuild3w
+        CL._fallback("XARM-POSE-UNRANKED", "plan_pose", "no ranked IK solution plannable (%s); cuRobo plan_pose (inside the joint windows)" % str(r.get("ranked"))[:160])
     n = int((getattr(CL, "FIX", None) or {}).get("plan_retry", 0) or 0) if op in ("plan_waypoints", "plan_pose", "plan_grasp") else 0
     while k < n and isinstance(r, dict) and not r.get("success") and str(r.get("status") or r.get("error") or "none").lower() == "none" and not ABORT:
         r = _plain_call(op, **kw); k += 1

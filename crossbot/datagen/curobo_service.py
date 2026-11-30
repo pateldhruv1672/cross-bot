@@ -19,6 +19,31 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 CFG = ROOT / "configs/curobo/xarm7_gripper_planning.yml"
+# fixBuild3w (coordinator root fix, rootFix_jointWindows): the planner uses its own URDF with operating windows as joint limits
+# (configs/curobo/joint_windows.json -> xarm7_gripper_planning.urdf: J1/J3/J5/J7 one 340 deg window, J2/J4/J6 hardware minus
+# 10 deg). With the xarm7_gripper.urdf limits of +-2pi every tool pose had copies a full turn apart and IK/TrajOpt took them
+# (READY J1 wrap 584 deg, 409 deg slide-out, look_into_cup J5 -4.94 rad). CROSSBOT_JOINT_WINDOWS=0 restores the old limits for a
+# labelled comparison only.
+PLANNING_URDF = ROOT / "configs/curobo/xarm7_gripper_planning.urdf"
+WINDOWS_ON = os.environ.get("CROSSBOT_JOINT_WINDOWS", "1") != "0"
+POSE_RANKED_TRIES = 4      # fixBuild3w: plan_pose = ranked IK (least travel) -> plan_cspace to the best solutions, up to this many
+
+
+def planning_cfg_path():
+    """The robot config the planner loads: CFG with urdf_path pointing at this checkout's windowed planning URDF (a resolved copy
+    under /tmp keyed by content), or CFG unchanged when CROSSBOT_JOINT_WINDOWS=0."""
+    if not WINDOWS_ON:
+        return CFG
+    import hashlib, yaml
+    if not PLANNING_URDF.exists():
+        raise FileNotFoundError("%s missing: run tools/curobo/make_planning_urdf.py" % PLANNING_URDF)
+    y = yaml.safe_load(CFG.read_text())
+    y["robot_cfg"]["kinematics"]["urdf_path"] = str(PLANNING_URDF)
+    txt = yaml.safe_dump(y, sort_keys=False)
+    p = Path("/tmp") / ("crossbot_planning_%s.yml" % hashlib.sha256((txt + PLANNING_URDF.read_text()).encode()).hexdigest()[:12])
+    if not p.exists():
+        p.write_text(txt)
+    return p
 AUTH = b"crossbot-datagen"
 PAD = 0.005          # world-obstacle inflation per side (m): covers the <= 3 mm sphere-fit gaps plus margin
 
@@ -324,7 +349,7 @@ class PlannerService:
         setup = load_setup(ROOT)                       # setup.json or CROSSBOT_SETUP (base-spacing variants)
         self.base = arm_bases(setup); self.base_inv = {s: np.linalg.inv(T) for s, T in self.base.items()}
         empty = {"cuboid": {"_dummy": {"dims": [0.01, 0.01, 0.01], "pose": [5.0, 5.0, -5.0, 1, 0, 0, 0]}}}
-        cfg = MotionPlannerCfg.create(robot=str(CFG), scene_model=empty, collision_cache={"cuboid": CUBOID_CACHE, "mesh": 4}, self_collision_check=self_collision_check,
+        cfg = MotionPlannerCfg.create(robot=str(planning_cfg_path()), scene_model=empty, collision_cache={"cuboid": CUBOID_CACHE, "mesh": 4}, self_collision_check=self_collision_check,
                                       max_goalset=16, interpolation_dt=interpolation_dt, graph_planner_algorithm="rrt",
                                       position_tolerance=0.004, orientation_tolerance=0.03,
                                       ik_cspace_rank_weight=IK_CSPACE_RANK_WEIGHT)
@@ -337,6 +362,11 @@ class PlannerService:
         self._attached = False
         self.joint_names = list(self.mp.joint_names)
         self.dof = len(self.joint_names)
+        try:                 # fixBuild3w: the limits the planner actually enforces (reported by ping)
+            lim = self.mp.kinematics.config.kinematics_config.joint_limits.position.cpu().numpy()
+            self.joint_limits_deg = {n: [round(math.degrees(float(lim[0][i])), 2), round(math.degrees(float(lim[1][i])), 2)] for i, n in enumerate(self.joint_names)}
+        except Exception as ex:      # noqa: BLE001
+            self.joint_limits_deg = {"error": "%s: %s" % (type(ex).__name__, str(ex)[:120])}
 
     # ---------------------------------------------------------------- helpers
     def _js(self, q7):
@@ -443,9 +473,35 @@ class PlannerService:
             self._prep(side, obstacles, other_spheres, attach, q_start, other_held)
         except SupportError as e:
             return {"success": False, "status": str(e)}
-        r = self.mp.plan_pose(self._goal(side, [goal]), self._js(q_start), max_attempts=max_attempts)
+        # fixBuild3w (coordinator): no plain plan_pose for arm moves. Goal-set IK (collision-checked, seeded from q_start, inside the
+        # joint windows) ranked by joint travel (J1-6, joint 7 breaks ties), then plan_cspace to the best solutions in turn. cuRobo's
+        # own plan_pose (first feasible IK, now also inside the windows) remains only as a disclosed fallback (how = "plan_pose
+        # (unranked fallback)"; the station lists it as XARM-POSE-UNRANKED).
+        r = None; how = None; rk = {"tried": []}
+        try:
+            res = self.mp.ik_solver.solve_goalset(self._goal(side, [goal]), return_seeds=16, current_state=self._js(q_start))
+            sol = res.solution.reshape(-1, res.solution.shape[-1]).cpu().numpy(); okk = res.success.reshape(-1).cpu().numpy().astype(bool)
+            q0 = np.asarray(q_start, float)[:7]; cands = []
+            for i in range(len(sol)):
+                if okk[i]:
+                    cands.append((float(np.degrees(np.abs(sol[i, :6] - q0[:6])).sum()), float(np.degrees(abs(sol[i, 6] - q0[6]))), sol[i, :7].tolist()))
+            cands.sort(key=lambda c: (c[0], c[1])); uniq = []
+            for c in cands:
+                if all(np.abs(np.asarray(c[2]) - np.asarray(u[2])).max() > 1e-3 for u in uniq):
+                    uniq.append(c)
+            rk["n_solutions"] = len(cands)
+            for tv, j7, qg in uniq[:POSE_RANKED_TRIES]:
+                r_ = self.mp.plan_cspace(self._js(qg), self._js(q_start), max_attempts=max_attempts)
+                ok_ = r_ is not None and bool(r_.success.any())
+                rk["tried"].append({"travel_deg": round(tv, 1), "j7_deg": round(j7, 1), "ok": ok_, "status": None if ok_ else str(getattr(r_, "status", None))})
+                if ok_:
+                    r = r_; how = "ik_rank + plan_cspace"; break
+        except Exception as ex:      # noqa: BLE001
+            rk["error"] = "%s: %s" % (type(ex).__name__, str(ex)[:160])
+        if r is None:
+            r = self.mp.plan_pose(self._goal(side, [goal]), self._js(q_start), max_attempts=max_attempts); how = "plan_pose (unranked fallback)"
         ok = r is not None and bool(r.success.any())
-        out = {"success": ok, "status": str(getattr(r, "status", None)) if r is not None else "none"}
+        out = {"success": ok, "status": str(getattr(r, "status", None)) if r is not None else "none", "how": how, "ranked": rk}
         if attach:
             out["attach_info"] = getattr(self, "last_attach", None)
         if ok:
@@ -726,7 +782,7 @@ class PlannerService:
     def handle(self, m):
         op = m.pop("op")
         if op == "ping":
-            return {"ok": True, "warmup_s": self.warmup_s, "joints": self.joint_names}
+            return {"ok": True, "warmup_s": self.warmup_s, "joints": self.joint_names, "joint_windows": WINDOWS_ON, "joint_limits_deg": self.joint_limits_deg}
         return getattr(self, op)(**m)
 
 

@@ -276,6 +276,8 @@ class CafeStation:
             (status None: cuRobo found no trajectory this time) is sent again unchanged, up to N times. Refusals with a
             status text are never retried; every returned plan passed the planner's own checks. Counted per command."""
             r_ = _plain_call(op, **kw); k_ = 0
+            if op == "plan_pose" and isinstance(r_, dict) and str(r_.get("how") or "").startswith("plan_pose (unranked"):    # fixBuild3w
+                CL._fallback("XARM-POSE-UNRANKED", "plan_pose", "no ranked IK solution plannable (%s); cuRobo plan_pose (inside the joint windows)" % str(r_.get("ranked"))[:160])
             n_ = int((CL.FIX or {}).get("plan_retry", 0) or 0) if op in ("plan_waypoints", "plan_pose", "plan_grasp") else 0
             while k_ < n_ and isinstance(r_, dict) and not r_.get("success") and str(r_.get("status") or r_.get("error") or "none").lower() == "none":
                 r_ = _plain_call(op, **kw); k_ += 1
