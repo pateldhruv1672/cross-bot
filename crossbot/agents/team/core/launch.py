@@ -162,7 +162,7 @@ def summarize(out: Path, robots: List[str], tasks, timeline) -> Dict[str, Any]:
             "per_robot": per}
 
 
-def host_stop_reason(live_dir, live_routes, t_start, results=None) -> Optional[str]:
+def host_stop_reason(live_dir, live_routes, t_start, results=None, stale_s: float = 60.0, now=None) -> Optional[str]:
     """Why the live station is gone, or None. Read every 2 s by run(); any reason ends the run (teams get SIGTERM), so no
     planner call is made against a simulator that has exited. Agentic xArm run 2 (2026-11-29): Isaac exited at 22:09 but the
     team kept planning until 22:14, because the primitives station publishes no ready.json state and nothing else was read.
@@ -170,18 +170,23 @@ def host_stop_reason(live_dir, live_routes, t_start, results=None) -> Optional[s
       * every routed executor's ready.json state is stopped or failed (cafe station contract);
       * the station runner's exit marker <run>/exit.txt has an EXIT line written after this run started
         (run_primitives_laptop.ps1 writes it when Isaac exits);
-      * the bridge's last call to an executor got no result within its timeout (the station stopped answering)."""
+      * the bridge's last call to an executor got no result within its timeout AND that executor's ready.json heartbeat is
+        missing or older than stale_s wall seconds (the station stopped answering). A timeout alone is not enough: the café host
+        refreshes ready.json every second of sim time while it runs, and in e2ediag_4 one Go2 survey call timed out after 1800 s
+        while the host kept running and the Go2 kept working for 39 more minutes; ending the 3-robot run there would have been wrong."""
     live = Path(live_dir)
     exs = list(dict(live_routes or {}).values())
     for p in [live / "STOP"] + [live / ex / "STOP" for ex in exs]:
         if p.exists():
             return f"STOP file {p}"
-    st = {}
+    st, beat = {}, {}
     for ex in exs:
         try:
-            st[ex] = json.loads((live / ex / "ready.json").read_text(encoding="utf-8")).get("state")
+            doc = json.loads((live / ex / "ready.json").read_text(encoding="utf-8"))
+            st[ex] = doc.get("state")
+            beat[ex] = float(doc["t_wall"]) if doc.get("t_wall") is not None else None
         except Exception:
-            st[ex] = None
+            st[ex], beat[ex] = None, None
     if st and all(v in ("stopped", "failed") for v in st.values()):
         return f"executors report {st}"
     marker = live.parent / "exit.txt"
@@ -197,7 +202,11 @@ def host_stop_reason(live_dir, live_routes, t_start, results=None) -> Optional[s
     for ex in exs:
         last = next((r for r in reversed(list(results or [])) if r.get("executor") == ex), None)
         if last and "gave no result within" in str(last.get("failure_reason") or ""):
-            return f"executor {ex} stopped answering ({str(last.get('failure_reason'))[:120]})"
+            now_ = time.time() if now is None else float(now)
+            if beat.get(ex) is not None and now_ - beat[ex] <= float(stale_s):
+                continue                                 # the host still publishes this executor's status: a slow call, not a gone station
+            age = "no heartbeat" if beat.get(ex) is None else f"heartbeat {now_ - beat[ex]:.0f} s old"
+            return f"executor {ex} stopped answering ({str(last.get('failure_reason'))[:120]}; {age})"
     return None
 
 
