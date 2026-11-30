@@ -3807,6 +3807,7 @@ def perceive_cup(ep, frames, model, near=None, near_tol=0.06):
     w = np.array([1.0 / max(c["sigma_xy_m"], 5e-4) ** 2 for c in grp]); xy = (np.array([c["xy"] for c in grp]) * w[:, None]).sum(0) / w.sum()
     rim = float(np.average([c["rim_z"] for c in grp], weights=w))
     return {"xy": xy.tolist(), "rim_z": rim, "z_base": None if model.get("h") is None else rim - float(model["h"]), "views": [c["sensor"] for c in grp],
+            "rims": [round(float(c["rim_z"]), 4) for c in grp],     # fixBuild3o: per-member visible rim (same order as views)
             "scores": [round(c["score"], 3) for c in grp], "radius": [round(c["radius"], 4) for c in grp],
             "cosmos_selected": [bool(c.get("cosmos_point")) for c in grp], "cosmos": cosmos, "identity": ident}, {"n_candidates": len(cands), "cosmos": cosmos, "identity": ident}
 
@@ -4850,8 +4851,18 @@ def run_station_primitives(ep):
         cup, cd = see_cup(fr, near=est[:2] if est is not None else None, near_tol=0.07)
         chk["seen_in_hand"] = cup is not None
         if cup is not None:
-            seen = [cup["xy"][0], cup["xy"][1], cup["z_base"]]; chk["rise_mm"] = round((seen[2] - src_z) * 1e3, 1)
-            chk["rose_with_lift"] = (seen[2] - src_z) >= 0.6 * lift
+            seen = [cup["xy"][0], cup["xy"][1], cup["z_base"]]
+            # fixBuild3o: the rise comes from the HIGHEST rim seen by a downward view (bird-eye; a wrist only when it looks down).
+            # Each candidate's rim is the visible top, a lower bound: in 3m 60036 the held cup out of the slot had bird-eye masks at
+            # 1.059 m and partial masks at 1.031 m (truth 1.0575), and the inverse-variance average with a side-looking wrist read
+            # 9.8 mm low (rise 4.8 mm for a 14 mm rise, grasp refused). Side views stay out of the rise, as in the 3k place check.
+            down_ = [r_ for r_, v_ in zip(cup.get("rims") or [], cup.get("views") or [])
+                     if v_ in fr and np.asarray(fr[v_]["T_world_cam"], float)[2, 2] <= -0.5]
+            z_rise = (max(down_) - float(SIZE["model"]["h"])) if down_ else seen[2]
+            chk["rise_source"] = {"rule": "highest downward-view rim minus cup height" if down_ else "fused rim (no downward view of the cup)",
+                                  "downward_rims_m": down_, "fused_rim_m": round(float(cup["rim_z"]), 4), "views": cup.get("views")}
+            chk["rise_mm"] = round((z_rise - src_z) * 1e3, 1)
+            chk["rose_with_lift"] = (z_rise - src_z) >= 0.6 * lift
             tp, tq = _tcp(ep, side); rel = _qwxyz_rot(_qwxyz_inv(list(tq)), np.asarray(seen) - np.asarray(tp))
             chk["cup_in_tool_mm"] = [round(float(v) * 1e3, 1) for v in rel]
             chk["centred_between_pads"] = abs(float(rel[1])) <= 0.008
