@@ -95,6 +95,11 @@ def _refuse_cap7():
 
 SWING_SPEED_DEG_S = 30.0       # slow-swing policy: peak joint speed limit for a segment over the travel threshold
 SWING_SETTLE_S = 4.0           # ... and a longer settle window before the next phase (60004: return_home 9 deg short after 1 s)
+# fixBuild3j (3h 60006: held cup tilted 11.7 deg > the 11 deg tilt guard 2 s into the carry): while a cup is carried (tilt guard
+# active) every move is time-scaled so the peak joint speed stays at or below HELD_SPEED_DEG_S. Basis, from the tilt guard: at the
+# 30 deg/s swing limit the worst unblocked peak tracking error seen was 6.0 deg (3e 60004); half the speed keeps that lag ~3 deg, so
+# the planned upright bound plus the lag stays inside the 11 deg guard. Labelled event 'held_carry_slow', not a fallback.
+HELD_SPEED_DEG_S = 15.0
 
 
 def check_travel(ep, side, traj, where=None):
@@ -406,6 +411,9 @@ class Episode:
         traj = check_travel(self, side, traj); sw_ = getattr(self, "_last_swing", None)
         if sw_ is not None:
             settle_s = max(settle_s, SWING_SETTLE_S)
+        tg_ = getattr(self, "tilt_guard", None)
+        if tg_ is not None and tg_.active:
+            traj = self._held_slow(side, traj, tg_)
         self.acting = side
         if grip > 0.2 and (getattr(self, "grip_hold", None) or {}).get(side) is not None:      # cup-rootcause grip1: no jump to full close while holding
             grip = self.grip_hold[side]
@@ -422,6 +430,30 @@ class Episode:
             if sw_ is not None:
                 sw_["end_err_after_settle_deg"] = (getattr(self, "last_settle", None) or {}).get("max_joint_err_deg"); sw_["settle_s"] = settle_s
                 self.slow_swings = list(getattr(self, "slow_swings", None) or []) + [sw_]; self._last_swing = None
+
+    def _held_slow(self, side, traj, tg_):
+        dt = float(traj["dt"]); Qa = np.vstack([np.asarray(self.q(side), float)[:7][None], np.asarray(traj["q"], float)[:, :7]])
+        v = float(np.degrees(np.abs(np.diff(Qa, axis=0))).max() / max(dt, 1e-6)) if len(Qa) > 1 else 0.0
+        lim = float(_fx("held_speed_deg_s", HELD_SPEED_DEG_S)); sc = max(1.0, v / lim)
+        ev = {"event": "held_carry_slow", "phase": self.phase, "side": side, "peak_joint_speed_deg_s": round(v, 1), "time_scale": round(sc, 2),
+              "peak_joint_speed_after_deg_s": round(v / sc, 1), "speed_limit_deg_s": lim, "tilt_guard_deg": round(float(tg_.limit), 1),
+              "basis": "worst unblocked peak tracking at 30 deg/s was 6.0 deg (3e 60004); half the speed keeps the lag ~3 deg inside the tilt guard",
+              "duration_s": round(dt * sc * len(Qa), 1)}
+        self.slow_swings = list(getattr(self, "slow_swings", None) or []) + [ev]
+        return dict(traj, dt=dt * sc) if sc > 1.0 else traj
+
+    def _track_diag(self, side, msg):
+        """fixBuild3j: on a TrackingError in ANY move, record measured vs commanded joints and cuRobo's check of the measured
+        configuration against the modelled world (in collision there = a modelled obstacle; free = an unmodelled block or a drive limit)."""
+        try:
+            other = "right" if side == "left" else "left"
+            obs = W.static_obstacles(geo) + W.fixture_obstacles(self.sc) + [W.object_box(o) for o in self.sc["objects"]]
+            osph = pl.spheres(side=other, q=self.q(other).tolist())
+            d = _ready_stall(self, side, self.tgt[side][0], obs, osph, msg)
+        except Exception as ex_:
+            d = {"error": str(msg)[:300], "diag_error": "%s: %s" % (type(ex_).__name__, str(ex_)[:160])}
+        d.update(phase=self.phase, side=side, note="objects at their scene boxes; a held cup is not attached in this check")
+        self.track_diags = list(getattr(self, "track_diags", None) or []) + [d]
 
     def settle(self, side, max_s, _retry=True):
         """Hold the final target until the joints stop converging (bounded). Without it the next segment was planned from
@@ -457,6 +489,7 @@ class Episode:
             self.last_settle = dict(first, max_joint_err_deg=round(err2, 3), joint_err_deg=[round(float(v), 2) for v in e2], after_retry=True)
             return
         if err > TRACK_FAIL_DEG:
+            self._track_diag(side, "max joint error %.1f deg, joint %d" % (err, j + 1))
             # flow_v5: an RRT approach swept joint 3 by ~200 deg; the simulated arm stalled at 2.6 rad (blocked) while the
             # expert kept executing the next segments from the wrong place. Stop the attempt instead.
             # The worst joint, its signed error (target - actual) and the target posture tell gravity sag from a blocked arm.
@@ -465,7 +498,7 @@ class Episode:
                                 f"all errors {[round(float(v), 1) for v in e_deg]})")
 
     def _raise_track(self, side, e_deg, err):
-        j = int(np.argmax(np.abs(e_deg)))
+        j = int(np.argmax(np.abs(e_deg))); self._track_diag(side, "max joint error %.1f deg, joint %d, after the settle retry" % (err, j + 1))
         self.last_settle = dict(getattr(self, "last_settle", None) or {}, max_joint_err_deg=round(err, 3), worst_joint=j + 1,
                                 joint_err_deg=[round(float(v), 2) for v in e_deg], after_retry=True)
         raise TrackingError(f"{side} arm did not reach the end of the planned trajectory after a settle retry: max joint error {err:.1f} deg (phase {self.phase}; "
@@ -5364,7 +5397,7 @@ def run_station_primitives(ep):
         if sk not in H:
             srv.reply(ep, cmd, False, "unknown primitive %s; this executor offers %s" % (sk, sorted(H))); continue
         ep.chain_stage = "%s %s" % (sk, prm.get("entity") or prm.get("target") or ""); ep.phase = sk; _plog("primitive " + sk, ep, params=prm)
-        _LEDGER = {}; n_ev = len(_CUPEST.events) if _CUPEST else 0; n_sw = len(getattr(ep, "slow_swings", None) or [])
+        _LEDGER = {}; n_ev = len(_CUPEST.events) if _CUPEST else 0; n_sw = len(getattr(ep, "slow_swings", None) or []); n_td = len(getattr(ep, "track_diags", None) or [])
         try:
             ok, why, extra = H[sk](prm)
         except Exception as ex:
@@ -5376,7 +5409,7 @@ def run_station_primitives(ep):
         for f_ in fbs:
             k_ = (f_["id"], f_["where"]); all_fb[k_] = dict(all_fb.get(k_, dict(f_, count=0)), count=all_fb.get(k_, {"count": 0})["count"] + f_["count"])
         extra = dict(extra, fallbacks=fbs, cup_size_source=SIZE["source"], held=None if _CUPEST is None else _CUPEST.held,
-                     slow_swings=list(getattr(ep, "slow_swings", None) or [])[n_sw:])
+                     slow_swings=list(getattr(ep, "slow_swings", None) or [])[n_sw:], tracking_diag=list(getattr(ep, "track_diags", None) or [])[n_td:])
         if "facts" in extra:
             extra["facts"] = callers_ids(extra["facts"], prm_raw)
         if _CUPEST is not None and len(_CUPEST.events) > n_ev:
