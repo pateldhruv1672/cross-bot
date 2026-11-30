@@ -48,7 +48,15 @@ class BodyAdapter:
                                                      "evidence": list(out.get("evidence") or [])[:3], "position": e.get("position") or e.get("pos")})
             self.canvas.g.add_entity(**{**{k: e[k] for k in ("id", "type", "label", "aliases") if k in e}, "attrs": attrs})
         n = 0
-        for f in (facts if facts is not None else out.get("facts", [])) or []:
+        facts = list((facts if facts is not None else out.get("facts", [])) or [])
+        # Positions first: a pose observation that detects a move closes the subject's OLD location facts (graph.ingest_observation),
+        # so it must run before this receipt asserts the new location; otherwise it closes the location it reports
+        # (agentic xArm run 2, place 0005: on(mug_1, coffee_machine) asserted and retracted in the same ingest).
+        for f in facts:
+            if f.get("position") is not None and not self.privileged and f["predicate"] not in self.OBJECT_POSITION_PREDICATES:
+                ev0 = list(out.get("evidence") or []) + list(extra_evidence) + ([f"provenance:{f['provenance']}"] if f.get("provenance") else [])
+                self.store_position(f, float(f.get("t") or t), ev0)
+        for f in facts:
             ev = list(out.get("evidence") or []) + list(extra_evidence) + ([f"provenance:{f['provenance']}"] if f.get("provenance") else [])
             if f["predicate"] in ("at_position", "near") and (f.get("position_std") is not None or f.get("position_std_known") is False):
                 # the publisher's own sigma as evidence (memory facts carry no std field); 'unknown' when the executor published
@@ -66,8 +74,6 @@ class BodyAdapter:
                                                            if not self.privileged and type(f.get(k)) is bool})
             if f["predicate"] in self.OBJECT_POSITION_PREDICATES:
                 n += 1; continue                         # the position is the SEEN person's, not the subject robot's pose
-            if f.get("position") is not None and not self.privileged:
-                self.store_position(f, float(f.get("t") or t), ev)
             n += 1
         return n
 
